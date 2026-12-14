@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { AI_DIFFICULTIES, SIM_DT, UNITS } from '../src/game/config.js';
 import { assaultPower, chooseBaseAssault } from '../src/game/ai/baseAssault.js';
+import { columnSpeed } from '../src/game/ai/timedAssault.js';
 import { AIInfluenceMap } from '../src/game/ai/influenceMap.js';
 import {
   AIPerception,
@@ -135,6 +136,9 @@ test('the final approach targets the visible countdown structure while leaving c
     cmd._handleFocusFireAndKiting(army, { units: [], buildings: seen }, null, home, snap);
   focus([distraction]);
   assert.equal(attacks.length, 0, 'a location alone is insufficient for a direct order');
+  focus([distraction, wonder]);
+  assert.equal(attacks.length, 0, 'keep firing in passing when the Wonder is still out of range');
+  for (const unit of army) unit.x = 80;
   focus([distraction, wonder]);
   assert.deepEqual(attacks, [{ ids: army.slice(1).map((u) => u.id), target: wonder.id }]);
   const powers: string[] = [];
@@ -581,4 +585,74 @@ test('a scouted vault with the last missing core can draw the whole column past 
   assert.equal(moves.at(-1)?.ids.length, 16 - cmd.garrisonReserve);
   snap.knownEnemyBuildings.delete(13);
   assert.equal(objective().id, 12, 'socket history cannot restore a vanished building');
+});
+
+test('a timed column keeps its tanks just ahead of the slow battery and releases them on contact', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', difficulty: 'brutal', seed: 31781 });
+  const ai = aiOf(sim) as AICommander;
+  const screen = sim.spawnUnit(ai.team, 'tank', 86, 40)!;
+  const rear = sim.spawnUnit(ai.team, 'siege', 78, 40)!;
+  const target = { x: 260, z: 40 };
+  const clock = strat(sim).wonderVictory;
+  Object.assign(clock, { active: true, timeLeft: 220, team: 0, buildingId: 4555 });
+  const crisis = ai.brain.evaluate(sim, ai.perception.perceive(true)!).crisisState!;
+  ai.lastGoal = { ...ai.lastGoal, crisisState: { ...crisis, targetPos: target } };
+  for (const u of [screen, rear]) {
+    ai.squads.lastWaveIds.add(u.id);
+    Object.assign(u, {
+      state: 'MOVING',
+      moveGoal: { x: 211, z: 40 },
+      waypoints: [target],
+      x: u === screen ? 86 : 78,
+      z: 40,
+    });
+  }
+  assert.ok(screen.speed > rear.speed);
+  assert.equal(columnSpeed(sim, screen), rear.speed);
+  assert.equal(columnSpeed(sim, rear), rear.speed);
+  rear.moveGoal!.x = 95;
+  assert.equal(columnSpeed(sim, screen), screen.speed, 'different route');
+  rear.moveGoal!.x = 211;
+  screen.hitFlash = 1;
+  assert.equal(columnSpeed(sim, screen), screen.speed, 'under fire');
+  screen.hitFlash = 0;
+  sim.teams[ai.team].isHuman = true;
+  assert.equal(columnSpeed(sim, screen), screen.speed, 'never throttle manual groups');
+  sim.teams[ai.team].isHuman = false;
+  clock.active = false;
+  assert.equal(columnSpeed(sim, screen), screen.speed, 'timer stopped');
+});
+
+test('an artillery crew clears a visible forward defense before resuming its queued approach', () => {
+  const { sim, home, cmd, perception, brain, moves, attacks } = battlefield();
+  const enemy = { ...building(401, 1, 210, 'wonder'), wonderStage: 3 };
+  const tower = building(402, 1, 122, 'obelisk');
+  const bystander = building(403, 2, 110, 'turret');
+  const crew = squad(0, 'siege', 1, 100);
+  sim.units = crew;
+  sim.buildings = [home, enemy, tower, bystander];
+  sim.strategy = { wonderVictory: { active: true, team: 1, buildingId: enemy.id, timeLeft: 135 } };
+  const snap = perception.perceive(true)!;
+  cmd._activeCrisisState = brain.evaluate(sim, snap).crisisState!;
+  const u = crew[0];
+  u.state = 'MOVING';
+  u.moveGoal = { x: 155, z: 40 };
+  u.waypoints = [{ x: 210, z: 40 }];
+  cmd.lastWaveIds.add(u.id);
+  const action = (buildings: AIBuildingState[]) =>
+    cmd._handleFocusFireAndKiting(crew, { units: [], buildings }, null, home, snap);
+  action([bystander]);
+  assert.equal(attacks.length, 0);
+  action([bystander, tower]);
+  assert.deepEqual(attacks, [{ ids: [u.id], target: tower.id }]);
+  assert.deepEqual(
+    moves.map((m) => [m.x, m.queue]),
+    [
+      [155, true],
+      [210, true],
+    ]
+  );
+  u.attackTargetId = tower.id;
+  action([tower]);
+  assert.equal(attacks.length, 1, 'no restart while the tower is engaged');
 });

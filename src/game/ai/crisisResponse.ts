@@ -409,7 +409,8 @@ export function evaluateCrisisState(
     }
   } else {
     // Pre-countdown 'alert' checks (strictly FoW-safe)
-    const relicPreAlert = !siegeCtx && sim?.mutators?.relicVictory !== false && coreInfo.maxCount >= 2;
+    const missingOne = Math.max(2, (sim?.relics?.ascendance?.totalCores ?? 3) - 1);
+    const relicPreAlert = !siegeCtx && sim?.mutators?.relicVictory !== false && coreInfo.maxCount >= missingOne;
 
     let stage2WonderTeam = -1;
     if (sim?.mutators?.wonders !== false) {

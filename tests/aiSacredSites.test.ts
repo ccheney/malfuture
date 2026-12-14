@@ -246,3 +246,19 @@ test('a Hard army breaks a live Sacred Resonator countdown by taking and holding
   for (let i = 0; i < 60; i++) sim.step(SIM_DT);
   assert.ok([...ai.squads.sacredCaptureAssignments.values()].includes(site.id), 'retain a sentry on the ring');
 });
+
+test('a force holding two spires can defend a threatened ring and continue toward the last one', () => {
+  const { snap, plan, cmd } = setup();
+  const [first, second, last] = snap.knownSacredSites;
+  first.owner = second.owner = 0;
+  plan();
+  const assigned = (id: string | number) =>
+    [...cmd.sacredCaptureAssignments.values()].filter((value) => value === id).length;
+  assert.ok(assigned(first.id) && assigned(second.id));
+  assert.ok(assigned(last.id) >= 4);
+  first.captureTeam = 1;
+  first.captureProgress = 0.25;
+  plan();
+  assert.ok(assigned(first.id) >= 4);
+  assert.ok(assigned(second.id) && assigned(last.id));
+});

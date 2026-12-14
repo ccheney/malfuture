@@ -51,6 +51,7 @@ import {
   type CounterPlan,
 } from './counterProduction.js';
 import { isCoreCombatUnit, nextCombatPurchase } from './combatProduction.js';
+import { canPrepareSapper, noteSapperOrder, wonderAssault } from './wonderCapture.js';
 import {
   canFundSoon,
   payForUpgrade,
@@ -1815,6 +1816,19 @@ export class AIEconomicSolver {
     const nonWallCount = myBuildings.reduce((acc, b) => acc + (BUILDINGS[b.type]?.isWall ? 0 : 1), 0);
     const atNomadicBuildingCap = nomadicActive && nonWallCount >= nomadicCap;
 
+    // Cover the yard and threatened approaches first. Expanding a full
+    // battery at every outpost leaves little alloy for the field army.
+    const mobile =
+      this.sim.gameMode === 'skirmish' &&
+      !easy &&
+      !counters.hold &&
+      !hasWonder &&
+      !siegeRole &&
+      !nomadicActive &&
+      brainState?.personality !== 'turtle' &&
+      brainState?.opener !== 'fortress';
+    const armorRaid = counters.defense.heavy >= 4 || (counters.defense.siege ?? 0) >= 2;
+    const screenRaid = counters.raids || counters.defense.swarm >= 2 || counters.defense.infantry >= 3;
     const baseDesiredRef = chitin ? Math.min(3, this.maxRefineries + 1) : this.maxRefineries;
     const desiredRefineries = nomadicActive
       ? Math.min(baseDesiredRef, nomadicCap <= 10 ? 1 : 2)
@@ -1823,13 +1837,16 @@ export class AIEconomicSolver {
         : isDef
           ? Math.min(2, baseDesiredRef)
           : baseDesiredRef;
-    const desiredHives = isAtk
-      ? 0
-      : isDef
-        ? Math.max(this.maxHives + 1, chitin ? Math.max(2, Math.round(2 * this.waveScale)) : 2)
-        : chitin
-          ? Math.max(2, Math.round(2 * this.waveScale))
-          : this.maxHives;
+    const desiredHives =
+      mobile && !screenRaid && !chitin
+        ? 1
+        : isAtk
+          ? 0
+          : isDef
+            ? Math.max(this.maxHives + 1, chitin ? Math.max(2, Math.round(2 * this.waveScale)) : 2)
+            : chitin
+              ? Math.max(2, Math.round(2 * this.waveScale))
+              : this.maxHives;
     const effMaxWalls = nomadicActive
       ? nomadicCap <= 10
         ? 0
@@ -1839,24 +1856,29 @@ export class AIEconomicSolver {
         : isDef
           ? this.maxWalls + 12
           : this.maxWalls;
-    const effMaxWallTurrets = nomadicActive
-      ? Math.min(this.maxWallTurrets, 1)
-      : isAtk
-        ? 0
-        : isDef
-          ? this.maxWallTurrets + (easy ? 1 : 3)
-          : this.maxWallTurrets;
-    const effMaxTurrets = nomadicActive
-      ? Math.min(this.maxTurrets, 2)
-      : isAtk
-        ? brainState?.shouldDefend
-          ? 2
-          : easy
+    const effMaxWallTurrets =
+      mobile && !screenRaid
+        ? Math.min(2, this.maxWallTurrets)
+        : nomadicActive
+          ? Math.min(this.maxWallTurrets, 1)
+          : isAtk
             ? 0
-            : 1
-        : isDef
-          ? this.maxTurrets + (easy ? 1 : 3)
-          : this.maxTurrets;
+            : isDef
+              ? this.maxWallTurrets + (easy ? 1 : 3)
+              : this.maxWallTurrets;
+    const effMaxTurrets = mobile
+      ? Math.min(this.maxTurrets, screenRaid ? 5 : 3)
+      : nomadicActive
+        ? Math.min(this.maxTurrets, 2)
+        : isAtk
+          ? brainState?.shouldDefend
+            ? 2
+            : easy
+              ? 0
+              : 1
+          : isDef
+            ? this.maxTurrets + (easy ? 1 : 3)
+            : this.maxTurrets;
     const effMaxSam = !this.allowTech
       ? 0
       : nomadicActive
@@ -1868,25 +1890,30 @@ export class AIEconomicSolver {
           : isDef
             ? this.maxSam + 2
             : this.maxSam;
-    const effMaxObelisks = !this.allowTech
-      ? 0
-      : nomadicActive
+    const effMaxObelisks =
+      mobile && !armorRaid
         ? Math.min(this.maxObelisks, 1)
-        : isAtk
+        : !this.allowTech
           ? 0
-          : isDef
-            ? this.maxObelisks + 1
-            : this.maxObelisks;
+          : nomadicActive
+            ? Math.min(this.maxObelisks, 1)
+            : isAtk
+              ? 0
+              : isDef
+                ? this.maxObelisks + 1
+                : this.maxObelisks;
     const effMaxArtillery =
-      !this.allowTech || easy || !BUILDINGS.artillery
-        ? 0
-        : nomadicActive
-          ? Math.min(this.maxArtillery, 1)
-          : isAtk
-            ? 0
-            : isDef
-              ? this.maxArtillery + 1
-              : this.maxArtillery;
+      mobile && !armorRaid
+        ? Math.min(this.maxArtillery, 1)
+        : !this.allowTech || easy || !BUILDINGS.artillery
+          ? 0
+          : nomadicActive
+            ? Math.min(this.maxArtillery, 1)
+            : isAtk
+              ? 0
+              : isDef
+                ? this.maxArtillery + 1
+                : this.maxArtillery;
     const effMaxSleepers = nomadicActive
       ? 1
       : isAtk
@@ -2073,12 +2100,28 @@ export class AIEconomicSolver {
       refCount >= 2 &&
       ((ts.credits ?? 0) >= 1500 || time >= (earlyAirAffinity ? 220 : 280));
 
+    const cannonPrice = this._getEffectiveCost(BUILDINGS.superweapon);
+    const prepareSiege =
+      mobile &&
+      this.allowTech &&
+      hasTechComplete &&
+      !hasSuperweapon &&
+      factoryCount >= 2 &&
+      !productionReserve &&
+      !crisisMobilizing &&
+      !counters.hold &&
+      counters.fortifications >= 3 &&
+      myUnits.filter((u) => isCoreCombatUnit(u.type) && !u.isDecoy && u.hp > 0).length >= 6 &&
+      (ts.credits ?? 0) >= cannonPrice.credits &&
+      (ts.alloy ?? 0) >= cannonPrice.alloy;
+
     // Aurelia targets +50 surplus Grid Power after War Foundry (+150 after Tier-3 Tech) for Helios Surplus Dividends & shield recharge
     const aureliaPowerTarget = factionId === 'aurelia' && hasFactory ? (hasTech ? 155 : 55) : 45;
     const minPowerMargin = Math.max(
       doomsdayActive && hasTech ? 95 : 45,
       aureliaPowerTarget,
-      contestWithWonder ? 10 - (BUILDINGS.wonder.power ?? 0) : 0
+      contestWithWonder ? 10 - (BUILDINGS.wonder.power ?? 0) : 0,
+      prepareSiege ? 10 - (BUILDINGS.superweapon.power ?? 0) : 0
     );
     const response =
       !easy &&
@@ -2537,6 +2580,9 @@ export class AIEconomicSolver {
     } else if (wantSecondHelipad) {
       desired = 'helipad';
       reason = 'scale_second_helipad';
+    } else if (prepareSiege) {
+      desired = 'superweapon';
+      reason = 'counter_fortress';
     } else if (
       canBuildSleeper &&
       hasRadar &&
@@ -2938,7 +2984,7 @@ export class AIEconomicSolver {
         (siegePressure > 0 ? Math.min(3, Math.ceil(siegePressure * 0.75)) : 0);
     const airCap = Math.min(rawAirCap, Math.max(3, Math.floor(this.maxCombatUnits * 0.25)));
     const fighters = counts.interceptor ?? 0;
-    const canArrive = reinforcementWindow(counters, ts, myBuildings);
+    const canArrive = reinforcementWindow(counters, ts, myBuildings, this.sim.strategy);
     const lastFlight = canArrive && canArrive(UNITS.tank) < 0 && canArrive(UNITS.gunship) >= 0;
     const contestedAirspace =
       !lastFlight && counters.antiAir >= 3 && (counters.assaultSeconds > 0 || siegePressure >= 2);
@@ -3020,7 +3066,7 @@ export class AIEconomicSolver {
       const uDef = resolveUnitDef(uType, factionId) || UNITS[uType];
       if (!uDef || !isAllowedForFaction(uDef, factionId)) return false;
       const isEconWorker = uType === 'harvester' || uType === 'salvager' || Boolean(uDef.isSalvager);
-      if (canArrive && uDef.weapon && canArrive(uDef) < 0 && !localEmergency && uDef.category !== 'droid') return false;
+      if (canArrive && uDef.weapon && canArrive(uDef) < 0 && !localEmergency && !defendingEmptyBase) return false;
       const popCost = uDef.popCost ?? 1;
       // Same rule as the sim: without a yard, one MCV may be queued past the cap (it rebuilds the cap).
       const mcvPopExempt = Boolean(this.sim?.isMcvPopCapExempt?.(this.team, uType));
@@ -3373,8 +3419,29 @@ export class AIEconomicSolver {
       if (needRelicHeistSapper && canAffordType('engineer', true)) {
         return 'engineer';
       }
+      const wonderClock =
+        advanced && reinforceClock && (brainState?.contestKind ?? brainState?.crisisState?.kind) === 'wonder';
+      if (wonderClock && hasRadar && !counts.engineer && canArrive && canAffordType('engineer')) {
+        const assault = wonderAssault(this.sim, this.team, brainState?.crisisState);
+        const engineer = resolveUnitDef('engineer', factionId) ?? UNITS.engineer;
+        if (
+          assault &&
+          canArrive(engineer) >= 5 + Math.max(0, counters.assaultSeconds - assault.timeLeft) &&
+          canPrepareSapper(ts, this.team, assault, myUnits, myBuildings)
+        ) {
+          // Keep the first siege vehicle funded even if the other lane
+          // happens to be buying a screen this tick.
+          const sapper = this._getEffectiveCost(engineer);
+          const siege = this._getEffectiveCost(resolveUnitDef('siege', factionId));
+          if (
+            counts.siege ||
+            (availCredits >= sapper.credits + siege.credits && availAlloy >= sapper.alloy + siege.alloy)
+          )
+            return 'engineer';
+        }
+      }
       const engCap =
-        easy || plannedHeist
+        easy || plannedHeist || wonderClock
           ? 0
           : isAtk
             ? 3
@@ -3391,6 +3458,7 @@ export class AIEconomicSolver {
 
       if (
         !easy &&
+        !wonderClock &&
         hasRadar &&
         lowPowerUrgency &&
         hasKnownPowerLandmark &&
@@ -4049,6 +4117,10 @@ export class AIEconomicSolver {
         const drd = this.chooseNextUnit('droid', ts, myBuildings, myUnits, perceptionSnap, brainState, counters);
         if (!drd || !sim.canQueueProduction?.(this.team, 'droid', drd)) break;
         if (!sim.queueProduction?.(this.team, 'droid', drd)) break;
+        if (drd === 'engineer') {
+          const assault = wonderAssault(sim, this.team, brainState?.crisisState);
+          if (assault) noteSapperOrder(ts, assault.targetBuildingId);
+        }
         queued = true;
         droidQueuedCount++;
         if (!hasFactory) this._preFactoryDroidsQueued++;

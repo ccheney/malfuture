@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { TILE_SIZE } from '../src/engine/math.js';
 import { AIEconomicSolver } from '../src/game/ai/economicSolver.js';
+import { assessCounters, reinforcementWindow } from '../src/game/ai/counterProduction.js';
 import { AIUtilityBrain, type AIBrainState } from '../src/game/ai/utilityBrain.js';
 import type { CounterIntel, RivalIntel } from '../src/game/ai/enemyIntel.js';
 import { AIPerception, type AIPerceptionSnapshot, type ObservedThreats } from '../src/game/ai/perception.js';
@@ -226,6 +227,103 @@ test('a clock changes the mix from a protected siege line to fast aircraft that 
   const exposed = scouting({}, { fortifications: 5 });
   assert.equal(choose('helipad', {}, goal, exposed), 'gunship');
   assert.notEqual(choose('vehicle', {}, goal, exposed), 'siege');
+});
+
+function wonderAssault(seconds: number): AIBrainState {
+  return {
+    ...new AIUtilityBrain(1, 'ironbloom', AI_DIFFICULTIES.hard).lastGoal,
+    contestKind: 'wonder',
+    allInPush: true,
+    crisisStage: 'mobilize',
+    crisisTimeLeft: seconds,
+    crisisTargetPos: { x: 300, z: 200 },
+  };
+}
+
+test('reinforcement estimates use the next online trainer and only orders ahead on its lane', () => {
+  const { sim, team, buildings } = trainingBase('hard');
+  const goal = wonderAssault(50);
+  const mission = assessCounters(sim, 1, null, goal, true);
+  const trainers = buildings.map((b) => ({ ...b, x: 40, z: 200 }));
+  const factory = trainers.find((b) => b.type === 'factory')!;
+  const forward = { ...factory, id: 999, x: 275 };
+  trainers.push(forward);
+  const window = () => reinforcementWindow(mission, team, trainers)!;
+  assert.ok(window()(UNITS.tank) < 0, 'the nearest exit is not necessarily next');
+  assert.ok(window()(UNITS.gunship) > 0);
+  assert.ok(window()(UNITS.engineer) < 0);
+  team.credits = 5000;
+  assert.ok(sim.queueProduction(1, 'vehicle', 'gunship'));
+  assert.ok(window()(UNITS.tank) < 0, 'air orders leave the factory rotation alone');
+  assert.ok(window()(UNITS.gunship) < 0, 'the first gunship occupies the pad');
+  assert.ok(sim.queueProduction(1, 'vehicle', 'tank'));
+  assert.ok(window()(UNITS.tank) > 0, 'the next tank rolls out of the forward factory');
+  team._trainerRoundRobin = { factory: 1 };
+  assert.ok(window()(UNITS.tank) < 0, 'account for the current rotation as well as pending work');
+  team.queues.vehicle.length = 0;
+  assert.ok(window()(UNITS.tank) > 0);
+  const sabotaged = reinforcementWindow(mission, team, trainers, { isBuildingSabotaged: (id) => id === forward.id });
+  assert.ok(sabotaged!(UNITS.tank) < 0);
+  forward.poweredOff = true;
+  assert.ok(window()(UNITS.tank) < 0);
+  assert.equal(reinforcementWindow(mission, team, []), undefined);
+  assert.equal(reinforcementWindow({ ...mission, target: null }, team, trainers), undefined);
+});
+
+test('air missions count scouted defenses along the approach and disregard remote batteries', () => {
+  const { sim, team, solver, buildings, train } = trainingBase('hard');
+  team.credits = 6000;
+  team.alloy = 1600;
+  for (let i = 0; i < 3; i++) train('tank');
+  const goal = wonderAssault(155);
+  const myBuildings = buildings.map((b) => ({ ...b, x: 40, z: 200 }));
+  const units = sim.units.filter((u) => u.team === 1);
+  const snap: Partial<AIPerceptionSnapshot> = {
+    myBuildings,
+    counterIntel: scouting({}, { antiAir: 5 }),
+    knownEnemyBuildings: new Map(),
+  };
+  const pick = () => solver.chooseNextUnit('helipad', team, myBuildings, units, snap, goal);
+  assert.equal(pick(), null, 'retain the broad warning without known positions');
+  for (let id = 1; id <= 3; id++) {
+    snap.knownEnemyBuildings!.set(id, {
+      id,
+      team: 0,
+      type: 'sam',
+      x: 80 + 40 * id,
+      z: 320,
+      tx: 40 + 20 * id,
+      tz: 160,
+      w: 2,
+      h: 2,
+      lastSeen: 0,
+      hpEst: 100,
+      maxHp: 100,
+      isDefense: true,
+      isProduction: false,
+      isYard: false,
+    });
+  }
+  assert.equal(pick(), 'gunship');
+  assert.equal(assessCounters(sim, 1, snap, null, true).antiAir, 5, 'ordinary combat keeps the rival estimate');
+  for (const sam of snap.knownEnemyBuildings!.values()) sam.z = 202;
+  assert.equal(pick(), null, 'the route crosses three live batteries far from the objective');
+  myBuildings.push({ ...myBuildings.find((b) => b.type === 'helipad')!, x: 270, id: 999 });
+  team._trainerRoundRobin = { helipad: 1 };
+  assert.equal(pick(), 'gunship', 'the forward pad avoids the observed batteries');
+  team._trainerRoundRobin.helipad = 0;
+  snap.knownEnemyBuildings!.get(1)!.poweredOff = true;
+  assert.equal(pick(), 'gunship');
+});
+
+test('unreachable infantry orders yield to the deadline unless the base needs immediate cover', () => {
+  const { team, choose, train, yard } = trainingBase('hard');
+  train('tank');
+  const goal = wonderAssault(15);
+  goal.crisisTargetPos = { x: yard.x - 230, z: yard.z };
+  team.credits = 450;
+  assert.equal(choose('droid', {}, goal), null);
+  assert.equal(choose('droid', {}, goal, scouting({ air: 4 })), 'rocket');
 });
 
 test('a long core countdown can fund a lab but a short clock leaves the cash for field units', () => {

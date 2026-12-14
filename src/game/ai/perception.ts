@@ -11,6 +11,7 @@
 
 import { forEachWorldRadiusTile } from '../worldSystemHelpers.js';
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
+import type { SimUnitState } from '../simulation.js';
 import { BUILDINGS, UNITS, REPAIR_CONFIG, SIM_DT, resolveBuildingDef, resolveUnitDef } from '../config.js';
 import { isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
 import { normalizeNomadicCrystalAmount } from '../crystalSim.js';
@@ -659,6 +660,7 @@ export interface AISimulationLike {
   repairBuilding?: (team: number, buildingId: number) => boolean;
   issueMove?: (unitIds: number[], wx: number, wz: number, opts?: { attackMove?: boolean; queue?: boolean }) => void;
   issueAttack?: (unitIds: number[], targetId: number | string) => void;
+  _getEffectiveRange?(team: number, weapon: NonNullable<UnitState['weapon']>, attacker: SimUnitState): number;
   issueEngineerAction?: (unitIds: number[], buildingId: number) => void;
   castPower?: (team: number, powerId: string, wx: number, wz: number) => boolean;
   executeNetCommand?: (team: number, cmd: string, payload?: Record<string, unknown>) => boolean;

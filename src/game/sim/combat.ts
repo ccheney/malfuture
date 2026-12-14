@@ -3,6 +3,7 @@
  */
 
 import { groundMoveCode, movementHeight } from './movementHeight.js';
+import { columnSpeed } from '../ai/timedAssault.js';
 import {
   COLUMN_NEIGHBOR_RADIUS,
   OUTPOST_RADIUS,
@@ -1318,7 +1319,7 @@ export const combatMethods = {
     const scrapSpeedMult = scrapTier >= 2 ? (docBonus?.nitroCharge ? 1.25 : 1.1) : scrapTier >= 1 ? 1.05 : 1.0;
     const stepDist = Math.min(
       dist,
-      u.speed *
+      columnSpeed(this, u) *
         empSpeedMult *
         craterSpeedMult *
         disasterSpeedMult *

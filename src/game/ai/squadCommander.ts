@@ -34,8 +34,9 @@ import {
   quietGuard,
   type Passage,
 } from './countdownPassage.js';
-import { planTimedAssault } from './timedAssault.js';
+import { canFocusObjective, clearApproach, planTimedAssault } from './timedAssault.js';
 import { defendObjectives, friendlyCountdown, friendlyObjectives } from './objectiveDefense.js';
+import { sendWonderSapper } from './wonderCapture.js';
 import { chooseSacredSite, occupySacredSite, sacredLeader } from './sacredSites.js';
 import {
   canCompleteSet,
@@ -2653,26 +2654,70 @@ export class AISquadCommander {
       }
     }
 
+    const objective = !doomsdayActive && visibleCountdownTarget(visibleBuildings, crisisState, perceptionSnap);
+    const cannon = !teamState.lowPower && hasCompleted('superweapon');
+    // A charged dome can absorb an entire Catalyst volley. Disable its
+    // visible source immediately before the strike or as the column arrives.
+    const dome =
+      objective &&
+      visibleBuildings.find(
+        (b) =>
+          b.type === 'aegis_dome' &&
+          isAllyTeamFor(this.sim, crisisState!.enemyTeam, b.team) &&
+          !perceptionSnap?.knownEnemyBuildings?.get(b.id)?.poweredOff &&
+          dist2D(b.x, b.z, objective.x, objective.z) <= AEGIS_SHIELD_RADIUS
+      );
+    const stripShield =
+      objective &&
+      (factionId === 'aurelia' || factionId === 'rustborn') &&
+      (perceptionSnap?.knownEnemyBuildings?.get(objective.id)?.shieldHpEst ?? 0) > 0;
+    const screened = dome || stripShield;
+    const strikeDelay = teamState.powerCooldowns.catalyst_strike || 0;
+    const empDelay = teamState.powerCooldowns.emp_shockwave || 0;
+    const strikeSoon = cannon && strikeDelay <= 10;
+    const window = (crisisState?.timeLeft ?? 0) - 3;
+    const holdEmp = screened && strikeSoon && strikeDelay > 0 && strikeDelay < window;
+    const holdStrike =
+      screened &&
+      empDelay > 0 &&
+      empDelay <= 10 &&
+      empDelay < window &&
+      canCastFactionEmp(factionId, hasCompleted) &&
+      !(dome && perceptionSnap?.knownEnemyBuildings?.get(dome.id)?.empDisabled);
     // 4. Faction-aware EMP Shockwave (Aurelia casts globally in live FoW with online Radar alone!)
-    if (canCastFactionEmp(factionId, hasCompleted, teamState)) {
-      const empTarget = pickFactionEmpTarget({
-        factionId,
-        team: this.team,
-        myUnits,
-        myBuildings,
-        visibleUnits,
-        visibleBuildings,
-        perceptionSnap,
-        fog,
-        home,
-      });
+    if (!holdEmp && canCastFactionEmp(factionId, hasCompleted, teamState)) {
+      const covering =
+        screened &&
+        objective &&
+        (strikeSoon ||
+          myUnits.some(
+            (unit) => this.lastWaveIds.has(unit.id) && dist2D(unit.x, unit.z, objective.x, objective.z) < 33
+          ));
+      // The midpoint is inside EMP range of both the shield source and
+      // the structure. Aurelia and Rustborn can strip its personal shield too.
+      const empTarget =
+        covering && objective
+          ? dome
+            ? { x: (dome.x + objective.x) / 2, z: (dome.z + objective.z) / 2 }
+            : objective
+          : pickFactionEmpTarget({
+              factionId,
+              team: this.team,
+              myUnits,
+              myBuildings,
+              visibleUnits,
+              visibleBuildings,
+              perceptionSnap,
+              fog,
+              home,
+            });
       if (empTarget) {
         this.sim.castPower?.(this.team, 'emp_shockwave', empTarget.x, empTarget.z);
       }
     }
 
     // 5. Unified Faction-Aware Catalyst Strike (Skirmish + Doomsday: Aegis avoidance/saturation, splash clustering, core vaults)
-    if (hasCompleted('superweapon') && !teamState.lowPower) {
+    if (cannon && !holdStrike) {
       const ownTel = doomsdayActive
         ? this.sim.doomsday?.getState?.(this.team)?.teams?.find((t) => t.team === this.team)
         : undefined;
@@ -2692,7 +2737,6 @@ export class AISquadCommander {
         };
         // In skirmish a running victory clock outranks unrelated clusters
         // of buildings. Doomsday retains its own shield and salvo planning.
-        const objective = !doomsdayActive && visibleCountdownTarget(visibleBuildings, crisisState, perceptionSnap);
         const plan = objective
           ? { x: objective.x, z: objective.z, salvoCount: 1 }
           : pickFactionCatalystTarget({
@@ -2775,7 +2819,16 @@ export class AISquadCommander {
       myBuildings,
       // Local strafing and pickup orders clear queued assault waypoints.
       myUnits: this.lastWaveIds.size
-        ? myUnits.filter((u) => u.state !== 'MOVING' || !this.lastWaveIds.has(u.id))
+        ? myUnits.filter(
+            (u) =>
+              !this.lastWaveIds.has(u.id) ||
+              (u.state !== 'MOVING' &&
+                !(
+                  u.type === 'siege' &&
+                  Number.isFinite(this._activeCrisisState?.timeLeft) &&
+                  (this._activeCrisisState?.kind === 'wonder' || this._activeCrisisState?.kind === 'relic')
+                ))
+          )
         : myUnits,
       visibleUnits: visible.units,
       visibleBuildings: visible.buildings,
@@ -3123,6 +3176,11 @@ export class AISquadCommander {
         )
       : [];
     const stealing = this._sendCoreSapper(sappers, myUnits, perceptionSnap, influenceMap, crisisState);
+    const capturing =
+      this.difficulty === 'easy'
+        ? undefined
+        : sendWonderSapper(this.sim, this.team, teamState, sappers, myUnits, this._visibleBuildingsBuf, crisisState);
+    if (capturing) this._releaseUnitFromNonCriticalRoles(capturing.id);
     const contacts = toArray(perceptionSnap?.knownEnemyBuildings);
     // Do not send the other Sappers to sabotage or capture the same vault.
     const knownEnemyBlds = stealing ? contacts.filter((b) => b.id !== stealing.buildingId) : contacts;
@@ -3131,7 +3189,7 @@ export class AISquadCommander {
 
     for (let i = 0; i < sappers.length; i++) {
       const sapper = sappers[i];
-      if (sapper === stealing?.runner || sapper.state === 'ENGINEER_ACTION') continue;
+      if (sapper === stealing?.runner || sapper === capturing || sapper.state === 'ENGINEER_ACTION') continue;
 
       // 1. Repair critical damaged friendly structures
       if (repairTargets.length > 0) {
@@ -3755,6 +3813,14 @@ export class AISquadCommander {
       if (s.owner >= 0 && (!this._isEnemy(s.owner) || now < this._getAttackGraceSec(teamState))) return false;
       return leader < 0 || isAllyTeamFor(this.sim, leader, s.owner);
     });
+    const finalSite =
+      !clock?.active &&
+      held.length >= 2 &&
+      held.length + 1 === sites.length &&
+      targets.length === 1 &&
+      (this.difficulty === 'hard' || this.difficulty === 'brutal' || this.difficulty === 'unfair')
+        ? targets[0]
+        : null;
     const target = threatened ?? chooseSacredSite(targets, perceptionSnap, home, committed);
     if (!target && !held.length) {
       assigned.clear();
@@ -3775,6 +3841,7 @@ export class AISquadCommander {
     );
     let reserve = this.garrisonReserve;
     if (urgent || holdingClock) reserve = (clock?.timeLeft ?? 0) > 60 && pool.length > 3 ? 1 : 0;
+    else if (finalSite && !perceptionSnap?.underAttack) reserve = Math.min(2, reserve);
     else if (important) reserve = Math.min(reserve, Math.ceil(pool.length / 3));
     const committedCount = pool.reduce((n, u) => n + Number(assigned.has(u.id)), 0);
     let budget = Math.max(committedCount, pool.length - reserve);
@@ -3799,7 +3866,10 @@ export class AISquadCommander {
     // Guard quiet sites without spending the last reinforcements before
     // reaching a threatened ring. Share a small force across all three.
     const quiet = held.filter((s) => s !== threatened && (s.owner === this.team || holdingClock));
-    const guards = holdingClock && !threatened && budget >= quiet.length * 2 ? 2 : 1;
+    const guards =
+      (holdingClock && !threatened && budget >= quiet.length * 2) || (finalSite && budget >= quiet.length * 2 + 6)
+        ? 2
+        : 1;
     for (const site of quiet) {
       if (budget <= (threatened ? 1 : 0)) break;
       post(site, guards);
@@ -3816,6 +3886,7 @@ export class AISquadCommander {
       }
       let size = assembling ? 1 : 2;
       if (urgent) size = 12;
+      else if (finalSite && !threatened) size = 12;
       else if (contested || important) {
         if (this.difficulty === 'easy') size = 2;
         else size = important && this.difficulty !== 'normal' ? 6 : 4;
@@ -3824,6 +3895,11 @@ export class AISquadCommander {
       if (!threatened && (contest === 'relic' || contest === 'wonder')) size = Math.min(3, size);
       if (urgent || threatened || !contested || committed.has(target.id) || budget >= Math.min(3, size)) {
         post(target, size);
+      }
+      // A single raider on an owned ring shouldn't recall the entire
+      // contingent already crossing the map to close out a three-site hold.
+      if (finalSite && threatened && (committed.has(finalSite.id) || budget >= 4)) {
+        post(finalSite, contest === 'relic' || contest === 'wonder' ? 3 : 10);
       }
     }
     for (const id of assigned.keys()) if (!retained.has(id)) assigned.delete(id);
@@ -4955,6 +5031,7 @@ export class AISquadCommander {
     }
 
     const readyUnits: AIUnitState[] = [];
+    const visibleSite = timedAssault && visibleCountdownTarget(this._visibleBuildingsBuf, crisis, perceptionSnap);
     let redirectWave = false;
     let activeWaveCount = 0;
     for (let i = 0; i < myUnits.length; i++) {
@@ -4966,17 +5043,20 @@ export class AISquadCommander {
       if (!crisisMobilizing && this._isUnitReserved(u.id, { allowEscort: true })) continue;
       if (crisisMobilizing && this.activeDefendingIds.has(u.id)) continue;
       if (timedAssault && (u.boardTargetId != null || this.mcvEscortIds.has(u.id))) continue;
-      if (timedAssault && crisis.targetPos && (u.anchored || u.anchorTarget)) {
-        // An anchored battery cannot accept a move order. Keep it deployed
-        // only if the objective is already within its firing envelope.
-        if (
-          u.type === 'siege' &&
-          u.anchorTarget !== false &&
-          dist2D(u.x, u.z, crisis.targetPos.x, crisis.targetPos.z) > (u.weapon?.range ?? 21)
-        ) {
-          this.sim.executeNetCommand?.(this.team, 'toggleAnchor', { unitIds: [u.id] });
+      if (timedAssault && u.type === 'siege' && faction === 'ironbloom') {
+        // Resolve deployment once. The range bonus comes online after the
+        // anchor transition, so evaluate the deployed range even in transit.
+        if (visibleSite && canFocusObjective(this.sim, u, visibleSite, true)) {
+          if (!u.anchored && !u.anchorTarget && !u.anchorProgress) {
+            this.sim.executeNetCommand?.(this.team, 'toggleAnchor', { unitIds: [u.id] });
+          }
+          this.lastWaveIds.add(u.id);
+          continue;
         }
-        continue;
+        if (u.anchored || u.anchorTarget) {
+          this.sim.executeNetCommand?.(this.team, 'toggleAnchor', { unitIds: [u.id] });
+          continue;
+        }
       }
       if (timerTarget && this.lastWaveIds.has(u.id) && u.state !== 'IDLE') {
         // Redirect a marching column when the leading countdown changes.
@@ -5040,8 +5120,27 @@ export class AISquadCommander {
         activeWaveCount,
         redirectWave
       )
-    )
+    ) {
+      if (redirectWave && crisis.timeLeft > 100) {
+        // Stop a previous offensive at once. Meet the assembling reinforcements
+        // on our side of the front, without resetting their orders every think.
+        const ids: number[] = [];
+        for (const unit of readyUnits) {
+          if (this.lastWaveIds.delete(unit.id)) ids.push(unit.id);
+        }
+        const destination = crisis.targetPos!;
+        const distance = Math.hypot(destination.x - home.x, destination.z - home.z);
+        const offset = Math.min(0.45, 38 / Math.max(1, distance));
+        if (ids.length)
+          this.sim.issueMove?.(
+            ids,
+            home.x + offset * (destination.x - home.x),
+            home.z + offset * (destination.z - home.z),
+            { attackMove: false }
+          );
+      }
       return;
+    }
     const effectiveWaveSize = timedAssault
       ? readyUnits.length
       : crisisPolicy && crisisPolicy.active
@@ -5319,9 +5418,21 @@ export class AISquadCommander {
       this.sim.executeNetCommand?.(this.team, 'setStance', { unitIds: stanceResetIds, stance: 'aggressive' });
     }
 
-    // During crisis mobilization, if assault units are already close to a visible vault/wonder target, issue direct focused attack
+    // Keep firing en route. Units that reach firing distance take a
+    // direct order from the focus pass on this same decision.
+    if (visibleSite && distSq2D(cx, cz, target.x, target.z) <= 50 * 50) {
+      this.sim.issueMove?.(
+        squad.map((u) => u.id),
+        target.x,
+        target.z,
+        { attackMove: false }
+      );
+      return;
+    }
+    // Other modes retain their direct close-range mobilization orders.
     if (
       crisisMobilizing &&
+      !timedAssault &&
       typeof target.id === 'number' &&
       dist2D(cx, cz, target.x, target.z) <= 24.0 &&
       this._visibleBuildingsBuf.some((vb) => vb.id === target!.id)
@@ -5348,8 +5459,10 @@ export class AISquadCommander {
         z: target.z + ((cz - target.z) * 29) / distance,
       };
       const ids = squad.map((u) => u.id);
-      this.sim.issueMove?.(ids, entry.x, entry.z, { attackMove: false });
-      this.sim.issueMove?.(ids, target.x, target.z, { attackMove: true, queue: true });
+      const bend = timedAssault && influenceMap?.findMarchDetour?.({ x: cx, z: cz }, entry, crisis.timeLeft);
+      if (bend) this.sim.issueMove?.(ids, bend.x, bend.z, { attackMove: false });
+      this.sim.issueMove?.(ids, entry.x, entry.z, { attackMove: false, ...(bend && { queue: true }) });
+      this.sim.issueMove?.(ids, target.x, target.z, { attackMove: !visibleSite, queue: true });
       return;
     }
     // Split fast flanker/air wing onto flank corridor if both wings are large enough (zero-trickle)
@@ -5596,6 +5709,23 @@ export class AISquadCommander {
     const allVisible = [...contacts, ...buildings];
     if (allVisible.length === 0) return;
 
+    const mission = this._activeCrisisState;
+    if (
+      mission &&
+      (mission.kind === 'wonder' || mission.kind === 'relic') &&
+      Number.isFinite(mission.timeLeft) &&
+      this.difficulty !== 'easy' &&
+      this.sim.gameMode === 'skirmish'
+    ) {
+      myUnits = myUnits.filter(
+        (unit) =>
+          !this.lastWaveIds.has(unit.id) ||
+          this.retreatingUnitIds.has(unit.id) ||
+          this.activeDefendingIds.has(unit.id) ||
+          !clearApproach(this.sim, mission, unit, buildings)
+      );
+    }
+
     // On the last approach, keep the column focused on the structure
     // ending the match. Local threat scoring would otherwise redirect the
     // entire force to pickets or turrets at the edge of the base.
@@ -5605,15 +5735,14 @@ export class AISquadCommander {
       const attack: number[] = [];
       for (const u of myUnits) {
         if (
-          !this.lastWaveIds.has(u.id) ||
+          (!this.lastWaveIds.has(u.id) && this.sim.gameMode !== 'skirmish') ||
           !isCombatUnit(u) ||
           u.hasRelicId != null ||
           this.retreatingUnitIds.has(u.id) ||
           this.activeDefendingIds.has(u.id)
         )
           continue;
-        const d = dist2D(u.x, u.z, objective.x, objective.z);
-        if (d > 45 || d < (u.weapon?.minRange ?? 0)) continue;
+        if (!canFocusObjective(this.sim, u, objective)) continue;
         close.add(u.id);
         if (u.attackTargetId !== objective.id) attack.push(u.id);
       }

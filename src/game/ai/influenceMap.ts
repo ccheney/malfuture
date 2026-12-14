@@ -1276,6 +1276,47 @@ export class AIInfluenceMap {
     return best;
   }
 
+  /** Look for one bend around a defended district earlier in the march.
+   * A safe last approach still fails if the road to it runs past multiple
+   * forward bases. Use the same fog-limited grid as the assault destination. */
+  findMarchDetour(from: { x: number; z: number }, to: { x: number; z: number }, secondsLeft: number) {
+    const dx = to.x - from.x;
+    const dz = to.z - from.z;
+    const distance = Math.hypot(dx, dz);
+    const allowance = Math.min(78, (secondsLeft - 32) * 3.2 - distance - 46);
+    if (distance < 85 || allowance < 12) return null;
+    const risk = (ax: number, az: number, bx: number, bz: number) => {
+      const steps = Math.ceil(Math.hypot(bx - ax, bz - az) / this.cellSize);
+      let sum = 0;
+      for (let j = 1; j <= steps; j++) {
+        const x = ax + ((bx - ax) * j) / steps;
+        const z = az + ((bz - az) * j) / steps;
+        sum += Math.max(0, this.sample('threat', x, z) - 1);
+      }
+      return sum;
+    };
+    let best: { x: number; z: number } | null = null;
+    let lowest = 2.5 * risk(from.x, from.z, to.x, to.z) - 12;
+    if (lowest <= 0) return null;
+    for (const fraction of [0.3, 0.55, 0.78]) {
+      for (const offset of [-88, -60, -32, 32, 60, 88]) {
+        const x = from.x + fraction * dx - (offset * dz) / distance;
+        const z = from.z + fraction * dz + (offset * dx) / distance;
+        if (x < 8 || z < 8 || x > this.worldSize - 8 || z > this.worldSize - 8) continue;
+        const { gx, gz } = this.worldToCell(x, z);
+        if (this._walkable[gz * this.gridSize + gx] < 0.65) continue;
+        const extra = Math.hypot(from.x - x, from.z - z) + Math.hypot(to.x - x, to.z - z) - distance;
+        if (extra > allowance || extra > lowest) continue;
+        const cost = extra + 2.5 * (risk(from.x, from.z, x, z) + risk(x, z, to.x, to.z));
+        if (cost < lowest) {
+          lowest = cost;
+          best = { x, z };
+        }
+      }
+    }
+    return best;
+  }
+
   findBestAttackEntry(targetX: number, targetZ: number, preferFlank = false, preferCover = false): AttackEntryResult {
     const tx = Number.isFinite(targetX) ? targetX : this.worldSize * 0.5;
     const tz = Number.isFinite(targetZ) ? targetZ : this.worldSize * 0.5;

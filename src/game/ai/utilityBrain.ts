@@ -17,6 +17,7 @@ import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { DOCTRINES, DIRECTIVES, MARKET_BASE_PRICE, getWonderStageCost } from '../strategySystem.js';
 import { vitrixRecovery } from './workforce.js';
 import { friendlyCountdown } from './objectiveDefense.js';
+import { canCompleteSet, finalCoreBeacon } from './coreMissions.js';
 import {
   createIdleCrisisState,
   evaluateCrisisState,
@@ -918,9 +919,7 @@ export class AIUtilityBrain {
       (sim?.mutators?.sacredVictory !== false &&
         (snap.knownSacredSites?.length ?? 0) >= 3 &&
         unownedSacredSites <= 1) ||
-      (sim?.mutators?.relicVictory !== false &&
-        (snap.knownRelics ?? []).filter((r) => r.socketTeam === this.teamId || r.carrierTeam === this.teamId).length >=
-          2);
+      (sim && (canCompleteSet(sim, this.teamId, snap) || finalCoreBeacon(sim, this.teamId, snap) !== null));
     const exposedBase =
       objective?.canContest &&
       (objective.target.hpEst < objective.target.maxHp * 0.6 || (objective.target.isYard && powerRatio >= 1.6));
@@ -1083,6 +1082,18 @@ export class AIUtilityBrain {
     const directiveReady = !dirState || (dirState.activeTimer <= 0 && dirState.cooldownTimer <= 0);
     if (directiveReady) {
       let chosenEdict: string | null = null;
+      // A short offensive edict would expire on a cross-map march. Save
+      // it for contact with the objective, unless the base needs it now.
+      const destination = goal.allInPush && sim.gameMode === 'skirmish' ? goal.crisisTargetPos : null;
+      let inContact = 0;
+      if (destination) {
+        for (const u of this._getOwnUnits(sim, snap)) {
+          if (!u.weapon || u.weapon.airOnly || u.hasRelicId != null || u.isDecoy || u.hp <= 0) continue;
+          if (Math.hypot(u.x - destination.x, u.z - destination.z) < 62 && ++inContact === 4) break;
+        }
+      }
+      const joiningBattle = inContact >= 4 || (inContact > 0 && (goal.crisisTimeLeft ?? Infinity) < 45);
+      const holdForContact = destination && !joiningBattle && !snap?.underAttack;
       const obsWalls = snap?.observedThreats?.walls || 0;
       const obsSiege = snap?.observedThreats?.siege || 0;
       const directiveMap = DIRECTIVES as Record<string, unknown>;
@@ -1091,8 +1102,9 @@ export class AIUtilityBrain {
         (this.factionId === 'rustborn' || this.personalityId === 'siege') &&
         (goal.shouldAttackWave || (goal.readyCombatCount || 0) >= (goal.targetWaveSize || 10));
       if (
-        ((siegeRole === 'attacker' &&
-          (goal.shouldAttackWave || ((obsWalls >= 1 || obsSiege >= 1) && (goal.readyCombatCount || 0) >= 6))) ||
+        (joiningBattle ||
+          (siegeRole === 'attacker' &&
+            (goal.shouldAttackWave || ((obsWalls >= 1 || obsSiege >= 1) && (goal.readyCombatCount || 0) >= 6))) ||
           (goal.shouldAttackWave && (obsWalls >= 1 || obsSiege >= 1)) ||
           rustbornOrSiegePush) &&
         directiveMap.scorched_earth &&
@@ -1123,13 +1135,20 @@ export class AIUtilityBrain {
       ) {
         chosenEdict = 'silent_grid';
       }
-      if (chosenEdict && sim.executeNetCommand(this.teamId, 'setDirective', { edictId: chosenEdict })) {
+      if (
+        !holdForContact &&
+        chosenEdict &&
+        sim.executeNetCommand(this.teamId, 'setDirective', { edictId: chosenEdict })
+      ) {
         actions.edictId = chosenEdict;
       }
     }
 
     // 3. Black Market rebalancing (including crisis emergency conversions to keep military queues fed)
-    const crisisActive = goal.crisisStage === 'mobilize' || goal.crisisStage === 'desperation';
+    const crisisActive =
+      goal.crisisStage === 'mobilize' ||
+      goal.crisisStage === 'desperation' ||
+      (this.difficulty !== 'easy' && goal.allInPush && sim.gameMode === 'skirmish');
     if (this._marketCooldown <= 0) {
       const nom = snap.nomadicIntel;
       const ddActive = Boolean(snap.doomsdayIntel?.active || sim.gameMode === 'superweapon_race');
@@ -1161,7 +1180,13 @@ export class AIUtilityBrain {
       const price = sim.strategy?.marketPrice || MARKET_BASE_PRICE;
       const sale = Math.min(350, Math.ceil((shortfall * 100) / price));
       const crisisSellAlloy = Boolean(crisisActive && alloy >= 250 && credits < 600 && credits < creditCap - 100);
-      const crisisBuyAlloy = Boolean(crisisActive && credits >= 900 && alloy < 220 && alloy < alloyCap - 40);
+      // A mature refinery can fill the bank while a depleted scrap route
+      // leaves even a single artillery order waiting. Price the next pair
+      // of vehicles against the real market and keep VTX for their chassis.
+      const siegeBudget = crisisActive && goal.contestKind === 'wonder' && hasTech && credits >= 4500;
+      const crisisBuyAlloy = Boolean(
+        crisisActive && credits >= 900 && alloy < (siegeBudget ? 880 : 220) && alloy < alloyCap - 40
+      );
       if (emergencyRefSell || crisisSellAlloy || (sale > 0 && alloy >= sale)) {
         const sellAlloy = sale || Math.min(crisisSellAlloy ? 400 : 350, Math.max(120, Math.round((alloy - 100) * 0.6)));
         if (sim.executeNetCommand(this.teamId, 'tradeMarket', { action: 'sell_alloy', amount: sellAlloy })) {
@@ -1169,7 +1194,9 @@ export class AIUtilityBrain {
           this._marketCooldown = crisisSellAlloy ? 5.0 : 6.0;
         }
       } else if (crisisBuyAlloy) {
-        const spendVtx = Math.min(600, Math.max(200, Math.round((credits - 400) * 0.5)));
+        const spendVtx = siegeBudget
+          ? Math.min(credits - 3000, Math.ceil(((Math.min(1080, alloyCap) - alloy) * price) / 100))
+          : Math.min(600, Math.max(200, Math.round((credits - 400) * 0.5)));
         if (sim.executeNetCommand(this.teamId, 'tradeMarket', { action: 'buy_alloy', amount: spendVtx })) {
           actions.marketTrade = { action: 'buy_alloy', amount: spendVtx };
           this._marketCooldown = 5.0;

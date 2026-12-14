@@ -1,9 +1,21 @@
-import { BUILDINGS, FACTIONS, UNITS, isAllowedForFaction, resolveBuildingDef } from '../config.js';
+import {
+  AI_DIFFICULTIES,
+  BUILDINGS,
+  FACTIONS,
+  UNITS,
+  isAllowedForFaction,
+  resolveBuildingDef,
+  resolveUnitDef,
+} from '../config.js';
+import { distToSegment } from '../map/constants.js';
+import type { SimTeamState } from '../simulation.js';
 import { AEGIS_SHIELD_RADIUS } from '../strategySystem.js';
-import type { BuildingDef, UnitDef } from '../types.js';
+import type { BuildingDef, UnitDef, WeaponDef } from '../types.js';
+import { isEnemyTeamFor } from './aiHelpers.js';
 import { canFundSoon } from './buildingUpgrades.js';
 import { finalCoreVault } from './coreMissions.js';
 import { friendlyCountdown, friendlyObjectives, type FriendlyCountdown } from './objectiveDefense.js';
+import { UNIT_MEMORY_DECAY_SEC } from './perception.js';
 import type {
   AIBuildingState,
   AIPerceptionSnapshot,
@@ -16,6 +28,7 @@ import type { AIBrainState } from './utilityBrain.js';
 
 type Point = { x: number; z: number };
 type Snapshot = Partial<AIPerceptionSnapshot> | null;
+type TrainerStatus = (AISimulationLike['strategy'] & { isBuildingSabotaged?: (id: number) => boolean }) | null;
 const quiet: ObservedThreats = { air: 0, swarm: 0, heavy: 0, walls: 0, infantry: 0, hover: 0, sleepers: 0 };
 
 export interface CounterPlan {
@@ -29,7 +42,71 @@ export interface CounterPlan {
   hold: FriendlyCountdown | null;
   assaultSeconds: number;
   target: Point | null;
+  targetRadius?: number;
   finalVault: boolean;
+}
+
+// Production shares work within a lane and rotates its exits. A gunship
+// ordered alongside a tank advances only the helipad's rotation.
+function trainingLane(
+  trainer: string,
+  ts: AITeamState & Pick<SimTeamState, '_trainerRoundRobin'>,
+  buildings: readonly AIBuildingState[],
+  strategy?: TrainerStatus
+) {
+  const sources = buildings.filter(
+    (b) =>
+      b.type === trainer &&
+      (ts.id == null || b.team === ts.id) &&
+      b.hp > 0 &&
+      !b.poweredOff &&
+      !b.packing &&
+      (b.buildProgress ?? 1) >= 1 &&
+      !strategy?.isBuildingSabotaged?.(b.id)
+  );
+  let cursor = ts._trainerRoundRobin?.[trainer] ?? 0;
+  let work = 0;
+  const infantry = trainer === 'droidbay';
+  const queue = infantry ? ts.queues?.droid : ts.queues?.vehicle;
+  for (const q of queue ?? []) {
+    if (!infantry && (resolveUnitDef(q.type, ts.faction)?.trainer ?? 'factory') !== trainer) continue;
+    work += Math.max(0, q.buildTime - q.progress);
+    cursor++;
+  }
+  return { count: sources.length, next: sources.length ? sources[cursor % sources.length] : undefined, work };
+}
+
+// Only sightings can establish the flight corridor. Retain the aggregate
+// estimate when the commander has no location data for the launch or threats.
+function approachAntiAir(sim: AISimulationLike, team: number, snap: Snapshot, target: Point, fallback: number): number {
+  if (!snap?.myBuildings?.length) return fallback;
+  const start =
+    trainingLane('helipad', sim.teams?.[team] ?? {}, snap.myBuildings, sim.strategy).next ??
+    snap.myBuildings.find((b) => b.type === 'yard' && b.hp > 0);
+  if (!start || !Number.isFinite(start.x) || !Number.isFinite(start.z)) return fallback;
+  const { x, z } = start;
+  const now = snap.time ?? sim.time ?? 0;
+  let located = false;
+  let risk = 0;
+  function consider(contact: Point & { team: number }, weapon: WeaponDef | null | undefined, confidence: number) {
+    if (!weapon?.canHitAir || !(confidence > 0 && confidence <= 1) || !isEnemyTeamFor(sim, team, contact.team)) return;
+    if (!Number.isFinite(contact.x) || !Number.isFinite(contact.z)) return;
+    located = true;
+    // Allow for enemy optics and the spread of the attacking formation.
+    const reach = weapon.range * 1.2 + 8;
+    if (distToSegment(contact.x, contact.z, x, z, target.x, target.z) <= reach) {
+      risk += confidence * (weapon.airOnly ? 1 : 0.5);
+    }
+  }
+  for (const b of snap.knownEnemyBuildings?.values() ?? []) {
+    if (b.poweredOff || b.empDisabled || b.constructing || b.hpEst <= 0 || now - b.lastSeen > 100) continue;
+    consider(b, BUILDINGS[b.type]?.weapon, 1);
+  }
+  for (const u of snap.knownEnemyUnits?.values() ?? []) {
+    if (u.isDecoy || u.isHarvester || u.isMcv || u.hpEst <= 0) continue;
+    consider(u, UNITS[u.type]?.weapon, 1 - (now - u.lastSeen) / UNIT_MEMORY_DECAY_SEC);
+  }
+  return located ? risk : fallback;
 }
 
 /** Keep one opponent's stronghold separate from attacks on our own harvesters. */
@@ -62,6 +139,8 @@ export function assessCounters(
       ? seconds
       : 0;
   const target = assaultSeconds ? (goal?.crisisTargetPos ?? goal?.crisisState?.targetPos ?? null) : null;
+  const targetId = goal?.crisisTargetBuildingId ?? goal?.crisisState?.targetBuildingId;
+  const objective = kind === 'wonder' ? BUILDINGS.wonder : targetId != null && snap?.knownEnemyBuildings?.get(targetId);
   const targetTeam = goal?.crisisState?.enemyTeam ?? -1;
   const focus = intel?.rivals.get(intel.focusTeam);
   const rival = assaultSeconds && targetTeam >= 0 ? intel?.rivals.get(targetTeam) : focus;
@@ -81,6 +160,7 @@ export function assessCounters(
     antiAir = Math.max(antiAir, batteries);
     fortifications = Math.max(fortifications, guns);
   }
+  if (target) antiAir = approachAntiAir(sim, team, snap, target, antiAir);
   const raids = defense.infantry >= 4 || (defense.infantry >= 1 && (focus?.harassment ?? 0) >= 0.3);
   const air = Math.max(pressure.air, defense.air);
   const vault = skirmish && !hold && !assaultSeconds ? finalCoreVault(sim, team, snap) : null;
@@ -95,6 +175,8 @@ export function assessCounters(
     hold,
     assaultSeconds,
     target,
+    // Combat measures reach from the center plus a portion of the footprint.
+    targetRadius: objective ? Math.max(objective.w ?? 1, objective.h ?? 1) * 0.8 : 0,
     finalVault: Boolean(vault && vault.hpEst > 0 && !vault.constructing && (sim.time ?? 0) - vault.lastSeen <= 45),
   };
 }
@@ -154,40 +236,39 @@ export function canSupportHeist(
   return harvesters >= 2 && salvagers >= 1 && escort >= (goal?.shouldDefend ? 6 : 3);
 }
 
+function travelSeconds(order: CounterPlan, start: Point, ts: AITeamState, def: UnitDef): number {
+  if (!order.target) return 0;
+  const distance = Math.hypot(start.x - order.target.x, start.z - order.target.z);
+  const reach = (def.weapon?.range ?? 0) * (ts.research?.has('upg_sat_optics') ? 1.2 : 1) + (order.targetRadius ?? 0);
+  const speed = def.speed * (FACTIONS[ts.faction ?? 'ironbloom']?.speedMult ?? 1);
+  // Allow for the same ground detours and arrival margin as the assault.
+  return (Math.max(0, distance - reach) * (def.flying ? 1 : 1.25)) / speed + 5;
+}
+
 /** Estimated seconds left after the order, pending work on its lane and the trip.
  * Only a public ping or seen objective supplies a destination. */
 export function reinforcementWindow(
   order: CounterPlan,
   ts: AITeamState,
-  buildings: readonly AIBuildingState[]
+  buildings: readonly AIBuildingState[],
+  strategy?: TrainerStatus
 ): ((def: UnitDef) => number) | undefined {
-  if (!order.assaultSeconds) return;
+  const target = order.target;
+  if (!order.assaultSeconds || !target || !buildings.length) return;
   const faction = FACTIONS[ts.faction ?? 'ironbloom'];
-  const speed = (faction?.buildSpeedMult ?? 1) * (ts.powerFactor ?? 1);
-  const lane = (trainer: string) => {
-    let distance = Infinity;
-    let trainers = 0;
-    for (const b of buildings) {
-      if (b.type !== trainer || b.poweredOff || b.packing || (b.buildProgress ?? 1) < 1) continue;
-      trainers++;
-      if (order.target) distance = Math.min(distance, Math.hypot(b.x - order.target.x, b.z - order.target.z));
-    }
-    let work = 0;
-    const queue = trainer === 'droidbay' ? ts.queues?.droid : ts.queues?.vehicle;
-    for (const q of queue ?? []) {
-      if (trainer !== 'droidbay' && (UNITS[q.type]?.trainer ?? 'factory') !== trainer) continue;
-      work += Math.max(0, q.buildTime - q.progress);
-    }
-    return { distance: order.target ? distance : 0, rate: trainers * speed, work };
-  };
-  const foundry = lane('factory');
-  const flight = lane('helipad');
-  const droids = lane('droidbay');
+  const rate =
+    (faction?.buildSpeedMult ?? 1) *
+    (ts.powerFactor ?? 1) *
+    (ts.difficulty === 'unfair' && !ts.isHuman ? AI_DIFFICULTIES.unfair.buildRateMult : 1);
+  const foundry = trainingLane('factory', ts, buildings, strategy);
+  const flight = trainingLane('helipad', ts, buildings, strategy);
+  const droids = trainingLane('droidbay', ts, buildings, strategy);
   return (def) => {
     const row = def.category === 'droid' ? droids : def.trainer === 'helipad' ? flight : foundry;
-    if (!row.rate) return -Infinity;
-    const travel = Math.max(0, row.distance - (def.weapon?.range ?? 0)) / (def.speed * (faction?.speedMult ?? 1));
-    return order.assaultSeconds - (row.work + def.buildTime) / row.rate - travel;
+    if (!row.next || !rate) return -Infinity;
+    return (
+      order.assaultSeconds - (row.work + def.buildTime) / (row.count * rate) - travelSeconds(order, row.next, ts, def)
+    );
   };
 }
 
@@ -249,12 +330,18 @@ export function counterBuilding(
   let turrets = 0;
   let sams = 0;
   let totalSam = 0;
+  let totalEmp = 0;
+  let totalArtillery = 0;
+  let totalTurrets = 0;
   let shielded = false;
   let artillery = false;
   let emp = false;
   for (const b of buildings) {
     if ((b.buildProgress ?? 1) < 1) pendingDraw += Math.max(0, -(BUILDINGS[b.type]?.power ?? 0));
     if (b.type === 'sam') totalSam++;
+    if (b.type === 'emptower') totalEmp++;
+    if (b.type === 'artillery') totalArtillery++;
+    if (b.type === 'turret') totalTurrets++;
     if (!inRange(b, site)) continue;
     if (b.type === 'sam') sams++;
     if (b.type === 'aegis_dome') shielded = true;
@@ -264,6 +351,15 @@ export function counterBuilding(
   }
   const faction = ts.faction ?? 'ironbloom';
   const tryBuild = (type: string, reason: string, guard = false, leadTime = 0): Response | null => {
+    // A change in which outpost was hit last should not consume every
+    // delivery. A winning site still gets its own defensive coverage.
+    if (
+      !hold &&
+      ((type === 'turret' && totalTurrets >= 5) ||
+        (type === 'emptower' && totalEmp >= 2) ||
+        (type === 'artillery' && totalArtillery >= (advanced ? 3 : 1)))
+    )
+      return null;
     const def = resolveBuildingDef(type, faction);
     if (!def || !isAllowedForFaction(def, faction) || !sim.hasPrereqs?.(team, def.prereq)) return null;
     const price = cost(def);
@@ -312,8 +408,7 @@ export function counterBuilding(
     if (shield) return shield;
   }
   if (assault) {
-    const distance = plan.target ? Math.hypot(home.x - plan.target.x, home.z - plan.target.z) : 0;
-    const lead = (u: UnitDef) => u.buildTime + Math.max(0, distance - (u.weapon?.range ?? 0)) / u.speed;
+    const lead = (u: UnitDef) => u.buildTime + travelSeconds(plan, home, ts, u);
     if (
       !has('tech') &&
       (plan.fortifications > 0 || pressure.walls >= 2 || plan.antiAir >= 2 || assaultSeconds >= 135)
@@ -323,6 +418,20 @@ export function counterBuilding(
     }
     const fieldingSiege = units.some((u) => u.type === 'siege') || ts.queues?.vehicle?.some((q) => q.type === 'siege');
     const fundBatteryFirst = has('tech') && !fieldingSiege && lead(UNITS.siege) < assaultSeconds;
+    // Break a covered base from range once the ground column is funded.
+    // Never save for a cannon by draining the last vehicles from the front.
+    if (
+      fieldingSiege &&
+      has('tech') &&
+      !has('superweapon') &&
+      plan.fortifications >= 3 &&
+      units.filter((u) => u.weapon && !u.weapon.airOnly && u.hp > 0 && !u.isDecoy).length >= 10 &&
+      (ts.credits ?? 0) >= BUILDINGS.superweapon.cost &&
+      (ts.alloy ?? 0) >= (BUILDINGS.superweapon.alloyCost ?? 0)
+    ) {
+      const cannon = tryBuild('superweapon', 'breach_fortress', false, 12);
+      if (cannon) return cannon;
+    }
     if (!fundBatteryFirst && !has('helipad') && plan.antiAir < 3)
       return tryBuild('helipad', 'flight_unlock', false, lead(UNITS.gunship));
     return null;
