@@ -4,7 +4,7 @@ import { TILE_SIZE } from '../src/engine/math.js';
 import { AIEconomicSolver } from '../src/game/ai/economicSolver.js';
 import { AIUtilityBrain, type AIBrainState } from '../src/game/ai/utilityBrain.js';
 import type { CounterIntel, RivalIntel } from '../src/game/ai/enemyIntel.js';
-import type { ObservedThreats } from '../src/game/ai/perception.js';
+import { AIPerception, type AIPerceptionSnapshot, type ObservedThreats } from '../src/game/ai/perception.js';
 import { AI_DIFFICULTIES, BUILDINGS, FACTION_ORDER, SIM_DT, UNITS } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
 import { placeNearSpawn } from './helpers.js';
@@ -343,4 +343,81 @@ test('an early warning at a 1,000-credit start keeps smelter savings when a guar
   solver.update(1, { underAttack: true, fog: sim.updateTeamFog(1) }, null, goal);
   assert.equal(solver._savingForBuilding?.type, 'extractor');
   assert.equal(team.credits, 1000 - BUILDINGS.power.cost);
+});
+
+test('Brutal funds one Sapper for the last scouted vault when live troops can escort it', () => {
+  const { sim, solver, team, train, yard } = trainingBase('brutal');
+  const enemy = sim.buildings.find((b) => b.team === 0 && b.type === 'yard')!;
+  assert.ok(placeNearSpawn(sim, 1, 'extractor'));
+  train('salvager');
+  train('tank');
+  train('tank');
+  sim.step(SIM_DT); // Publish the board's core count.
+  const cores = sim.relics.relics;
+  assert.ok(cores.length >= 3);
+  for (let i = 0; i < cores.length; i++) {
+    const vault = i === 0 ? enemy : yard;
+    Object.assign(cores[i], {
+      x: vault.x,
+      z: vault.z,
+      socketTeam: vault.team,
+      socketBuildingId: vault.id,
+      exposed: true,
+    });
+  }
+  const perception = new AIPerception(sim, 1, AI_DIFFICULTIES.brutal);
+  Object.assign(team, { credits: 500, alloy: 160, vtxProcessRate: 45, alloyIncome: 12 });
+  const pick = (
+    intel: Partial<AIPerceptionSnapshot>,
+    units: AIPerceptionSnapshot['myUnits'] = sim.units.filter((u) => u.team === 1)
+  ) =>
+    solver.chooseNextUnit(
+      'droid',
+      team,
+      sim.buildings.filter((b) => b.team === 1),
+      units,
+      intel
+    );
+  assert.ok(sim.spawnUnit(1, 'scout', enemy.x + 8, enemy.z));
+  const seen = perception.perceive(true)!;
+  assert.ok(seen.knownEnemyBuildings.has(enemy.id));
+  assert.notEqual(
+    pick({ ...seen, knownEnemyBuildings: new Map() }),
+    'engineer',
+    'a ping alone cannot identify a vault'
+  );
+  assert.notEqual(
+    pick(
+      seen,
+      seen.myUnits.filter((u) => !u.weapon)
+    ),
+    'engineer',
+    'no escort'
+  );
+  assert.notEqual(
+    pick(
+      seen,
+      seen.myUnits.filter((u) => u.type !== 'harvester')
+    ),
+    'engineer',
+    'worker losses'
+  );
+  assert.equal(pick({ ...seen, counterIntel: scouting({ air: 6 }) }), 'rocket', 'cover an imminent air raid first');
+  assert.equal(pick(seen), 'engineer');
+  team.credits = 350;
+  solver.update(1, seen);
+  assert.equal(team.credits, 350, 'the next delivery can fund the mission');
+  sim.depositCredits(1, 150);
+  solver.update(1, seen);
+  assert.deepEqual(
+    team.queues.droid.map((q) => q.type),
+    ['engineer']
+  );
+  assert.equal(team.alloy + team.credits, 0);
+  sim.depositCredits(1, 2000);
+  sim.depositAlloy(1, 600);
+  assert.notEqual(pick(seen), 'engineer', 'count the paid order');
+  sim._updateProduction(15);
+  assert.ok(sim.units.some((u) => u.team === 1 && u.type === 'engineer'));
+  assert.notEqual(pick(seen), 'engineer', 'count the finished Sapper');
 });

@@ -552,3 +552,33 @@ test('pressure from a neighboring rival breaks a tie between otherwise comparabl
   neighbors.get(2)!.priority = 1;
   assert.equal(target(), 2);
 });
+
+test('a scouted vault with the last missing core can draw the whole column past an easier yard', () => {
+  const { sim, home, perception, cmd, moves } = battlefield();
+  sim.relics = { ascendance: { active: false, totalCores: 3 } };
+  sim.buildings = [home, building(12, 1, 114), building(13, 1, 154, 'tech')];
+  sim.units = squad(0, 'tank', 16, 45);
+  const snap = perception.perceive(true)!;
+  const objective = () => chooseBaseAssault(sim, 0, snap, home, 42, 'hard')!.target;
+  assert.equal(objective().id, 12);
+  snap.knownRelics = [0, 0, 1].map((owner, id) => ({
+    id,
+    x: owner ? 154 : 40,
+    z: 40,
+    socketBuildingId: owner ? 13 : home.id,
+    socketTeam: owner,
+    carrierId: null,
+    carrierTeam: -1,
+    exposed: false,
+    visible: true,
+    lastSeen: 700,
+    cooldown: 0,
+  }));
+  assert.equal(objective().id, 13);
+  cmd.waveTimer = 250;
+  cmd._handleAttackWaves({}, sim.units, sim.fog!, snap, null, null, home);
+  assert.equal(moves.at(-1)?.x, 154);
+  assert.equal(moves.at(-1)?.ids.length, 16 - cmd.garrisonReserve);
+  snap.knownEnemyBuildings.delete(13);
+  assert.equal(objective().id, 12, 'socket history cannot restore a vanished building');
+});

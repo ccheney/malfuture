@@ -2,6 +2,7 @@ import { BUILDINGS, FACTIONS, UNITS, isAllowedForFaction, resolveBuildingDef } f
 import { AEGIS_SHIELD_RADIUS } from '../strategySystem.js';
 import type { BuildingDef, UnitDef } from '../types.js';
 import { canFundSoon } from './buildingUpgrades.js';
+import { finalCoreVault } from './coreMissions.js';
 import { friendlyCountdown, friendlyObjectives, type FriendlyCountdown } from './objectiveDefense.js';
 import type {
   AIBuildingState,
@@ -28,6 +29,7 @@ export interface CounterPlan {
   hold: FriendlyCountdown | null;
   assaultSeconds: number;
   target: Point | null;
+  finalVault: boolean;
 }
 
 /** Keep one opponent's stronghold separate from attacks on our own harvesters. */
@@ -81,6 +83,7 @@ export function assessCounters(
   }
   const raids = defense.infantry >= 4 || (defense.infantry >= 1 && (focus?.harassment ?? 0) >= 0.3);
   const air = Math.max(pressure.air, defense.air);
+  const vault = skirmish && !hold && !assaultSeconds ? finalCoreVault(sim, team, snap) : null;
   return {
     pressure,
     defense,
@@ -92,7 +95,63 @@ export function assessCounters(
     hold,
     assaultSeconds,
     target,
+    finalVault: Boolean(vault && vault.hpEst > 0 && !vault.constructing && (sim.time ?? 0) - vault.lastSeen <= 45),
   };
+}
+
+/** A fresh sighting of the last socket can justify one Sapper ahead of the
+ * next vehicle. A queued squad cannot escort it yet. */
+export function canSupportHeist(
+  counters: CounterPlan,
+  goal: AIBrainState | null,
+  ts: AITeamState,
+  buildings: readonly AIBuildingState[],
+  units: readonly AIUnitState[]
+): boolean {
+  const threats = counters.defense;
+  if (
+    !counters.finalVault ||
+    goal?.allInPush ||
+    ts.lowPower ||
+    counters.raids ||
+    threats.air >= 2 ||
+    threats.heavy >= 2 ||
+    (threats.siege ?? 0) >= 1 ||
+    threats.swarm >= 2 ||
+    ts.queues?.droid?.some((q) => q.type === 'engineer')
+  )
+    return false;
+  let radar = false;
+  let bay = false;
+  let yard = false;
+  for (const b of buildings) {
+    if (b.hp <= 0 || b.packing || b.poweredOff || (b.buildProgress ?? 1) < 1) continue;
+    if (b.type === 'yard' && b.hp >= b.maxHp * 0.75) yard = true;
+    if (b.type === 'radar') radar = true;
+    if (b.type === 'droidbay') bay = true;
+  }
+  if (!yard || !radar || !bay) return false;
+  let escort = 0;
+  let harvesters = 0;
+  let salvagers = 0;
+  for (const u of units) {
+    if (u.hp <= 0 || u.isDecoy) continue;
+    if (u.type === 'engineer') return false;
+    if (
+      u.hp < u.maxHp * 0.5 ||
+      u.hasRelicId != null ||
+      u.garrisonedIn ||
+      u.isBroodling ||
+      u.morphing ||
+      u.boardTargetId != null ||
+      (u.empTimer ?? 0) > 1.5
+    )
+      continue;
+    if (u.type === 'harvester') harvesters++;
+    else if (u.type === 'salvager') salvagers++;
+    else if (!u.flying && !u.anchored && u.type !== 'towrig' && UNITS[u.type]?.weapon) escort++;
+  }
+  return harvesters >= 2 && salvagers >= 1 && escort >= (goal?.shouldDefend ? 6 : 3);
 }
 
 /** Estimated seconds left after the order, pending work on its lane and the trip.

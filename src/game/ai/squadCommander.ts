@@ -28,7 +28,15 @@ import { marchingToObjective, passageObjective, passingRival } from './countdown
 import { planTimedAssault } from './timedAssault.js';
 import { defendObjectives, friendlyCountdown, friendlyObjectives } from './objectiveDefense.js';
 import { chooseSacredSite, occupySacredSite, sacredLeader } from './sacredSites.js';
-import { chooseCoreRun, deliverCore, type RelicAssignment } from './coreMissions.js';
+import {
+  canCompleteSet,
+  chooseCoreRun,
+  CoreRunHistory,
+  deliverCore,
+  finalCoreBeacon,
+  finalCoreVault,
+  type RelicAssignment,
+} from './coreMissions.js';
 import { assaultPower, chooseBaseAssault, hasAssaultForce, minimumColumnSize, rampedWaveSize } from './baseAssault.js';
 import {
   COVER_FIELD_CAPACITY,
@@ -597,6 +605,7 @@ export class AISquadCommander {
   garrisonAssignments: Map<number, number | string>;
   chokeAssignments: Map<number, ChokeAssignment>;
   relicAssignments: Map<number, RelicAssignment>;
+  private readonly _coreRuns = new CoreRunHistory();
   vaultRaidAssignments: Map<number, VaultRaidAssignment>;
   flankAssignments: Map<number, FlankAssignment>;
   ambushUnitIds: Set<number>;
@@ -1155,7 +1164,11 @@ export class AISquadCommander {
         this.relicAssignments.delete(uid);
         continue;
       }
-      if (assign.role === 'return') {
+      if (assign.role === 'collector') {
+        if (u && r && r.carrierId == null && r.socketBuildingId == null && this._coreRuns.active(u, r, assign, now))
+          continue;
+        this._releaseCoreRun(uid, u, assign);
+      } else if (assign.role === 'return') {
         if (!u || u.hasRelicId !== assign.relicId) this.relicAssignments.delete(uid);
       } else if (!u || !r || r.socketBuildingId != null) {
         this.relicAssignments.delete(uid);
@@ -1164,14 +1177,6 @@ export class AISquadCommander {
         if (!carrier || carrier.hasRelicId !== assign.relicId || distSq2D(u.x, u.z, carrier.x, carrier.z) > 36 * 36) {
           this.relicAssignments.delete(uid);
         }
-      } else if (
-        r.carrierId != null ||
-        u.pathBlocked ||
-        now - assign.assignedAt > 125 ||
-        (u.state !== 'MOVING' && distSq2D(u.x, u.z, r.x, r.z) > 4 * 4)
-      ) {
-        // A dead collector or an interrupted route must never prevent a second attempt.
-        this.relicAssignments.delete(uid);
       }
     }
 
@@ -1721,24 +1726,26 @@ export class AISquadCommander {
       }
     }
 
+    // Scout the last vault from its public signal. Its team and location
+    // are public, but the building and its defenses still need live vision.
+    const last =
+      this.difficulty !== 'easy' && !Number.isFinite(this._activeCrisisState?.timeLeft)
+        ? finalCoreBeacon(this.sim, this.team, perceptionSnap)
+        : null;
+    if (
+      last?.exposed &&
+      last.socketBuildingId != null &&
+      !perceptionSnap?.knownEnemyBuildings?.has(last.socketBuildingId)
+    ) {
+      this._scoutCoreSignal(myUnits, last);
+    }
     // A global relic beacon is a scouting lead. Only nearby units can catch
     // a moving carrier and a direct attack requires current line of sight.
     for (const r of perceptionSnap?.exposedRelics ?? []) {
       if (r.carrierId == null || !this._isEnemy(r.carrierTeam)) continue;
       const carrier = visibleUnits.find((u) => u.id === r.carrierId);
       if (!carrier) {
-        if (this.scoutTimer < this.scoutInterval || this.scoutingUnitIds.size >= (this.difficulty === 'easy' ? 1 : 2))
-          continue;
-        if ((this.sim.time ?? 0) < this._getScoutGraceSec(this.sim.teams?.[this.team])) continue;
-        const scout = myUnits.find(
-          (u) =>
-            u.team === this.team &&
-            u.type === 'scout' &&
-            u.state === 'IDLE' &&
-            u.hasRelicId == null &&
-            !this._isUnitReserved(u.id)
-        );
-        if (scout) this._dispatchScout(scout, r);
+        this._scoutCoreSignal(myUnits, r);
         continue;
       }
 
@@ -1763,6 +1770,25 @@ export class AISquadCommander {
       }
       this.sim.issueAttack?.(ids, carrier.id);
     }
+  }
+
+  private _scoutCoreSignal(myUnits: AIUnitState[], target: { x: number; z: number }): void {
+    if (this.scoutTimer < this.scoutInterval || this.scoutingUnitIds.size >= (this.difficulty === 'easy' ? 1 : 2))
+      return;
+    if ((this.sim.time ?? 0) < this._getScoutGraceSec(this.sim.teams?.[this.team])) return;
+    for (const goal of this.scoutTargets.values()) {
+      if (distSq2D(goal.x, goal.z, target.x, target.z) < 12 ** 2) return;
+    }
+    const scout = myUnits.find(
+      (u) =>
+        u.team === this.team &&
+        u.type === 'scout' &&
+        u.state === 'IDLE' &&
+        !u.isDecoy &&
+        u.hasRelicId == null &&
+        !this._isUnitReserved(u.id)
+    );
+    if (scout) this._dispatchScout(scout, target);
   }
 
   _handleNomadicMcvProtectionAndEscort(
@@ -2925,6 +2951,71 @@ export class AISquadCommander {
     return dist2D(refX, refZ, lm.x, lm.z) - bonus;
   }
 
+  private _sendCoreSapper(
+    sappers: AIUnitState[],
+    allies: AIUnitState[],
+    snap: Partial<AIPerceptionSnapshot> | null | undefined,
+    influenceMap: AIInfluenceMap | null | undefined,
+    crisis?: AICrisisState | null
+  ): { runner: AIUnitState; buildingId: number } | undefined {
+    if (!snap || (Number.isFinite(crisis?.timeLeft) && crisis?.kind !== 'relic')) return;
+    const target = findCoreHeistTarget(snap, (t) => this._isEnemy(t));
+    if (!target) return;
+    const active = crisis?.kind === 'relic' && crisis.stage !== 'none';
+    const vault = snap.knownEnemyBuildings?.get(target.buildingId);
+    if (vault && vault.team !== target.team) return;
+    const supported = allies.some((u) => isCombatUnit(u) && distSq2D(u.x, u.z, target.x, target.z) < 24 ** 2);
+    if (!active && target.coreCount < 2) {
+      // Single-core vaults are common in free-for-all. Exploit a breach
+      // during an assault or send a runner for the final missing core.
+      if (
+        this.difficulty === 'easy' ||
+        this.sim.gameMode !== 'skirmish' ||
+        !vault ||
+        this.sim.mutators?.relicVictory === false
+      )
+        return;
+      if (!supported && finalCoreVault(this.sim, this.team, snap)?.id !== vault.id) return;
+    }
+    if (
+      !supported &&
+      crisis?.stage !== 'desperation' &&
+      (influenceMap?.sample?.('threat', target.x, target.z) ?? 0) >= 5
+    )
+      return;
+    let runner: AIUnitState | undefined;
+    let best = Infinity;
+    for (const u of sappers) {
+      if (u.state === 'ENGINEER_ACTION') {
+        if (u.engineerTargetId === target.buildingId) return { runner: u, buildingId: target.buildingId };
+        continue;
+      }
+      if (u.garrisonedIn || u.boardTargetId != null || u.isDecoy || u.morphing) continue;
+      const d = distSq2D(u.x, u.z, target.x, target.z);
+      if (d < best) {
+        runner = u;
+        best = d;
+      }
+    }
+    if (!runner) return;
+    this._releaseUnitFromNonCriticalRoles(runner.id);
+    // One infiltration takes the first core and spills the rest for our
+    // advancing units. Never spend every Sapper on the same socket.
+    if (
+      vault &&
+      (snap.fog?.isWorldVisible?.(vault.x, vault.z) ?? (snap.time != null && vault.lastSeen === snap.time))
+    ) {
+      this.sim.issueEngineerAction?.([runner.id], vault.id);
+    } else if (
+      runner.state !== 'MOVING' ||
+      !runner.moveGoal ||
+      distSq2D(runner.moveGoal.x, runner.moveGoal.z, target.x, target.z) > 10 ** 2
+    ) {
+      this.sim.issueMove?.([runner.id], target.x, target.z, { attackMove: false });
+    }
+    return { runner, buildingId: target.buildingId };
+  }
+
   _handleSappers(
     teamState: AITeamState,
     myBuildings: AIBuildingState[],
@@ -2971,28 +3062,16 @@ export class AISquadCommander {
           (c) => c && !c.sealed && this._doesCryoLeakAffectRoute(c, home, myBuildings, myUnits, perceptionSnap)
         )
       : [];
-    const knownEnemyBlds = toArray(perceptionSnap?.knownEnemyBuildings);
+    const stealing = this._sendCoreSapper(sappers, myUnits, perceptionSnap, influenceMap, crisisState);
+    const contacts = toArray(perceptionSnap?.knownEnemyBuildings);
+    // Do not send the other Sappers to sabotage or capture the same vault.
+    const knownEnemyBlds = stealing ? contacts.filter((b) => b.id !== stealing.buildingId) : contacts;
     const enemyProdBuildings = knownEnemyBlds.filter((b) => SABOTAGE_TARGETS.has(b.type));
     const captureCandidates = isAttacker ? knownEnemyBlds.filter((b) => CITADEL_CAPTURE_TARGETS.has(b.type)) : [];
-    const coreHeistTarget = findCoreHeistTarget(perceptionSnap, (ot) => this._isEnemy(ot));
-    const crisisActive =
-      crisisState?.stage === 'alert' || crisisState?.stage === 'mobilize' || crisisState?.stage === 'desperation';
 
     for (let i = 0; i < sappers.length; i++) {
       const sapper = sappers[i];
-      if (sapper.state === 'ENGINEER_ACTION') continue;
-
-      // 0b. Singularity Core Base Heist (infiltrateSocket on enemy Yard OR Tech Lab — bypasses SABOTAGE_TARGETS exclusion!)
-      if (coreHeistTarget && (crisisActive || coreHeistTarget.coreCount >= 2)) {
-        const nearAlly = myUnits.some(
-          (u) => isCombatUnit(u) && dist2D(u.x, u.z, coreHeistTarget.x, coreHeistTarget.z) < 22
-        );
-        const threat = influenceMap?.sample?.('threat', coreHeistTarget.x, coreHeistTarget.z) || 0;
-        if (crisisState?.stage === 'desperation' || nearAlly || threat < 5.0) {
-          this.sim.issueEngineerAction?.([sapper.id], coreHeistTarget.buildingId);
-          continue;
-        }
-      }
+      if (sapper === stealing?.runner || sapper.state === 'ENGINEER_ACTION') continue;
 
       // 1. Repair critical damaged friendly structures
       if (repairTargets.length > 0) {
@@ -4056,6 +4135,26 @@ export class AISquadCommander {
     }
   }
 
+  private _releaseCoreRun(
+    id: number,
+    unit: AIUnitState | undefined,
+    order: Extract<RelicAssignment, { role: 'collector' }>
+  ): void {
+    // Stop our stale move when someone else took the core. A replacement
+    // order or a queued command belongs to another decision and must survive.
+    if (
+      unit &&
+      unit.hasRelicId == null &&
+      unit.state === 'MOVING' &&
+      order.goal &&
+      order.goal === unit.moveGoal &&
+      !unit.waypoints?.length
+    ) {
+      this.sim.executeNetCommand?.(this.team, 'stop', { unitIds: [id] });
+    }
+    this.relicAssignments.delete(id);
+  }
+
   private _handleRelicPickup(
     myUnits: AIUnitState[],
     myBuildings: AIBuildingState[],
@@ -4065,15 +4164,14 @@ export class AISquadCommander {
   ): void {
     if (!snap?.exposedRelics?.length && !snap?.visibleRelics?.length) return;
     const defender = (snap.siegeContext ?? getMonolithSiegeContext(this.sim, this.team))?.role === 'defender';
-    // Reserve one runner for remote cores. A new drop right beside a
-    // skirmish can always be recovered, even while another runner is out.
+    // Nearby drops can always be recovered, including during another run.
     const claimed = new Set<number>();
     for (const [id, role] of this.relicAssignments) {
       if (role.role !== 'collector') continue;
       const runner = this._liveUnitsMap.get(id);
       const goal = runner?.moveGoal;
       if (crisis && runner && goal && distSq2D(goal.x, goal.z, runner.x, runner.z) > 26 * 26) {
-        this.relicAssignments.delete(id);
+        this._releaseCoreRun(id, runner, role);
       } else {
         claimed.add(role.relicId);
       }
@@ -4087,17 +4185,27 @@ export class AISquadCommander {
         (!defender || distSq2D(home.x, home.z, r.x, r.z) <= 45 * 45)
     );
     if (loose.length === 0) return;
-    const localOnly =
-      crisis ||
-      claimed.size > 0 ||
-      !!snap.underAttack ||
-      (this.sim.time ?? 0) < this._getScoutGraceSec(this.sim.teams?.[this.team]);
+    const now = this.sim.time ?? 0;
+    const grace = now < this._getScoutGraceSec(this.sim.teams?.[this.team]);
+    const finish =
+      !crisis &&
+      !grace &&
+      !defender &&
+      this.difficulty !== 'easy' &&
+      canCompleteSet(this.sim, this.team, snap) &&
+      myUnits.filter(isCombatUnit).length >= 6;
+    const localOnly = crisis || grace || claimed.size >= (finish ? 2 : 1) || (!!snap.underAttack && !finish);
     const task = chooseCoreRun(
       loose,
       myUnits,
-      (u, nearby) =>
-        (nearby || this._availableForCombatOrder(u) || this.scoutingUnitIds.has(u.id)) &&
-        this._canSwitchToCoreDuty(u, nearby),
+      (u, nearby, core) => {
+        if (!this._coreRuns.canTry(u, core, now)) return false;
+        const divert = finish && !u._engagedTargetId && !this.lastWaveIds.has(u.id) && u.state === 'MOVING';
+        return (
+          (nearby || divert || this._availableForCombatOrder(u) || this.scoutingUnitIds.has(u.id)) &&
+          this._canSwitchToCoreDuty(u, nearby || divert)
+        );
+      },
       localOnly
     );
     if (!task) return;
@@ -4118,7 +4226,12 @@ export class AISquadCommander {
     if (collector.hasRelicId != null) {
       this._returnCore(collector, myBuildings);
     } else {
-      this.relicAssignments.set(collector.id, { role: 'collector', relicId: relic.id, assignedAt: this.sim.time ?? 0 });
+      this.relicAssignments.set(collector.id, {
+        role: 'collector',
+        relicId: relic.id,
+        assignedAt: now,
+        goal: collector.moveGoal,
+      });
     }
   }
 

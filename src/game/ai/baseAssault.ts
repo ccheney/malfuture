@@ -1,6 +1,7 @@
 /** Judge a ground assault using the commander's own units and last sightings only. */
 import { BUILDINGS, UNITS } from '../config.js';
 import { isAllyTeamFor, isEnemyTeamFor } from './aiHelpers.js';
+import { finalCoreVault } from './coreMissions.js';
 import {
   computeUnitThreatValue,
   type AIPerceptionSnapshot,
@@ -85,9 +86,20 @@ export function chooseBaseAssault(
   if (!buildings?.size) return null;
   const anchors = new Map<number, { target: KnownEnemyBuilding; value: number }>();
   const now = sim?.time ?? 0;
+  // A socketed core can make a tech center more valuable than the yard
+  // next to it. Require both a known socket and a matching building owner.
+  const vault = sim && finalCoreVault(sim, team, snap);
+  const cores =
+    sim?.mutators?.relics === false ? undefined : snap?.knownRelics?.length ? snap.knownRelics : snap?.exposedRelics;
   for (const b of buildings.values()) {
-    const priority = baseValue(b, sim?.mutators?.wonders !== false);
+    let priority = baseValue(b, sim?.mutators?.wonders !== false);
     if (!priority || sim?.teams?.[b.team]?.defeated || !isEnemyTeamFor(sim, team, b.team)) continue;
+    if (vault?.id === b.id) priority = 110;
+    else if (cores && (b.type === 'yard' || b.type === 'tech')) {
+      for (const core of cores) {
+        if (core.socketBuildingId === b.id && core.socketTeam === b.team) priority += 16;
+      }
+    }
     const travel = Math.hypot(b.x - origin.x, b.z - origin.z);
     const age = Math.max(0, now - b.lastSeen);
     const damaged = 1 - b.hpEst / Math.max(1, b.maxHp);

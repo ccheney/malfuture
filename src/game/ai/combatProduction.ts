@@ -14,6 +14,7 @@ interface ArmyPlan {
   faction: string;
   counters: CounterPlan;
   droidBay: boolean;
+  recoverCore: boolean;
   canArrive?: (def: UnitDef) => number;
   radar: boolean;
   tech: boolean;
@@ -59,6 +60,10 @@ export function nextCombatPurchase(plan: ArmyPlan): CombatPurchase | null {
     largestGap = gap;
   }
 
+  if (plan.recoverCore) {
+    consider('engineer', 1);
+    if (purchase) return purchase;
+  }
   const heavy = Math.min(1, Math.max(threats.heavy, defense.heavy) / 6);
   const fortified = Math.min(1, (threats.walls + fortifications) / 4);
   const swarm = Math.min(1, Math.max(threats.swarm, defense.swarm) / 3);

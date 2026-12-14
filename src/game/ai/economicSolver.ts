@@ -43,9 +43,16 @@ import {
   vitrixRecovery,
 } from './workforce.js';
 import { planResearch } from './research.js';
-import { assessCounters, counterBuilding, reinforcementWindow, type CounterPlan } from './counterProduction.js';
+import {
+  assessCounters,
+  canSupportHeist,
+  counterBuilding,
+  reinforcementWindow,
+  type CounterPlan,
+} from './counterProduction.js';
 import { isCoreCombatUnit, nextCombatPurchase } from './combatProduction.js';
 import {
+  canFundSoon,
   payForUpgrade,
   planSkirmishWonder,
   planYardUpgrade,
@@ -2969,6 +2976,12 @@ export class AIEconomicSolver {
           counters,
           canArrive,
           droidBay: hasDroidBay,
+          recoverCore:
+            advanced &&
+            !crisisMobilizing &&
+            !workforce.priority &&
+            !activeSaving &&
+            canSupportHeist(counters, brainState, ts, myBuildings, myUnits),
           radar: hasRadar,
           tech: hasTech && this.allowTech,
           canAddGunship,
@@ -3348,9 +3361,11 @@ export class AIEconomicSolver {
       const { pendingPower } = this._getPowerAndWorkerCounts(ts, myBuildings, myUnits);
       const lowPowerUrgency =
         Boolean(ts.lowPower) || (ts.powerProduced ?? 0) + pendingPower - (ts.powerConsumed ?? 0) < 35;
+      const plannedHeist = advanced && counters.finalVault;
       const needRelicHeistSapper = Boolean(
         !easy &&
         hasRadar &&
+        !plannedHeist &&
         brainState?.contestKind === 'relic' &&
         (crisisMobilizing || crisisAlert) &&
         (counts.engineer || 0) < 2
@@ -3358,20 +3373,21 @@ export class AIEconomicSolver {
       if (needRelicHeistSapper && canAffordType('engineer', true)) {
         return 'engineer';
       }
-      const engCap = easy
-        ? 0
-        : isAtk
-          ? 3
-          : isDef
-            ? 2
-            : doomsdayStalemate
+      const engCap =
+        easy || plannedHeist
+          ? 0
+          : isAtk
+            ? 3
+            : isDef
               ? 2
-              : unownedLandmarks > 0 ||
-                  unsealedLeaks > 0 ||
-                  brokenBridges > 0 ||
-                  brainState?.personality === 'relic_hunter'
+              : doomsdayStalemate
                 ? 2
-                : 1;
+                : unownedLandmarks > 0 ||
+                    unsealedLeaks > 0 ||
+                    brokenBridges > 0 ||
+                    brainState?.personality === 'relic_hunter'
+                  ? 2
+                  : 1;
 
       if (
         !easy &&
@@ -3782,13 +3798,20 @@ export class AIEconomicSolver {
       !crisisMobilizing &&
       !urgentDefense &&
       coreCount < (stalledFactory ? 8 : hasTech ? 4 : 2);
-    const reserveType = reserveWorker || (reinforce ? (hasTech ? 'railgun' : 'tank') : null);
+    const recoverCore =
+      hasFactory &&
+      this.maxFactories >= 2 &&
+      !reserveWorker &&
+      !crisisMobilizing &&
+      canSupportHeist(counters, brainState, ts, myBuildings, myUnits);
+    const reserveType = reserveWorker || (recoverCore ? 'engineer' : reinforce ? (hasTech ? 'railgun' : 'tank') : null);
     const recovery =
       !crisisMobilizing || counters.assaultSeconds > 90 ? vitrixRecovery(sim, this.team, myBuildings, myUnits) : null;
+    const orderCost = reserveType && this._getEffectiveCost(resolveUnitDef(reserveType, this._getFactionId(ts)));
     const productionReserve =
       recovery ??
-      (reserveType
-        ? { type: reserveType, ...this._getEffectiveCost(resolveUnitDef(reserveType, this._getFactionId(ts))) }
+      (reserveType && orderCost && (!recoverCore || canFundSoon(ts, orderCost.credits, orderCost.alloy))
+        ? { type: reserveType, ...orderCost }
         : null);
 
     // 0. Buy capacity before production spends the next delivery. A mature
@@ -3847,7 +3870,7 @@ export class AIEconomicSolver {
           ts,
           myBuildings,
           myUnits,
-          coreCount === 0 || reserveWorker ? productionReserve : null,
+          coreCount === 0 || reserveWorker || recoverCore ? productionReserve : null,
           canInvest && !yardResult && !productionReserve
         );
         if (typeof result === 'object') savingUpgrade = result;
