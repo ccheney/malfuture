@@ -37,6 +37,21 @@ The old governments vanished into the static. What woke up in the neon dark were
 
 In **MALFUTURE**, you take command of the war that comes after humanity.
 
+## Campaign — The Last District
+
+The last evacuation ship left Vesper eighty-three years ago. The machines at the docks still keep a lane clear for ambulances.
+
+Now a tram has come up out of the drowned part of town with a route to the missing **Singularity Core**. In the old films you can see what one of those things could do. A whole neighborhood rose into orbit, houses and gardens and six feet of good black soil. There was a little girl on a swing. She kept swinging all the way up.
+
+The ground under the ring-cities is turning to white crystal. Five armies have come for the Core. Each has a neighborhood in mind.
+
+Command the foundry crews of **Ironbloom**, run the old medicine routes with **Glassbone**, or follow the **Chitin Covenant** into the living Vitrix under the streets. Bring the **Aurelia Directorate** home after three generations in orbit. Take the **Rustborn** down the last open highway with a town full of passengers and half a tank of diesel.
+
+Somewhere on Vesper there's still a machine selling tickets for the ride.
+
+- **Five commands, forty-five streets, five walkable homes:** Start with any command (Ironbloom offers the gentlest first shift). Each command plays nine chapters across the same twelve days, three optional visits home, and a shared final approach with two passenger choices on every road—ten endings in total.
+- **Offline and accessible out of the box:** Every chapter, archive record, timed transcript, and visual cue runs locally with full keyboard support, silent-mode parity, and eight supported languages. See [The Last District mission book](docs/campaign/README.md) and [Campaign Release Notes](docs/campaign/release-notes.md).
+
 ## How the War Plays Out
 
 Every battle unfolds inside living, destructible megacities drenched in rain, searchlights, and neon signage—and nothing on the map is safe for long.
