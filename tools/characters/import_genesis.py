@@ -15,6 +15,7 @@ from zipfile import ZipFile
 
 import numpy as np
 from scipy.spatial import cKDTree
+import wardrobe
 
 CACHE = Path.home() / ".cache" / "malfuture" / "genesis9.bin"
 BASE = "Genesis 9/Base/"
@@ -114,12 +115,14 @@ def normals(xyz, tris):
     return unit(result)
 
 
-def mesh(xyz, tris, rgb, normal=None):
+def mesh(xyz, tris, rgb, normal=None, weights=None):
     # Compact away all unreferenced vertices and emit the engine's 14 floats.
     used, inverse = np.unique(tris, return_inverse=True)
     v = np.zeros((len(used), 14), dtype="<f4")
     v[:, :3] = xyz[used]
-    v[:, 3:6] = (normals(xyz, tris) if normal is None else normal)[used]
+    v[:, 3:6] = unit((normals(xyz, tris) if normal is None else normal)[used])
+    if weights is not None:
+        v[:, 6:8] = weights[used, :2]
     v[:, 8:11] = np.broadcast_to(rgb, xyz.shape)[used]
     if not np.isfinite(v).all() or len(v) == 0:
         raise ValueError("Invalid mesh")
@@ -131,21 +134,29 @@ def relaxed_pose(doc, xyz, pivots):
     # descendants and twist joints. Apply the same transforms to the shirt.
     parent = {n["id"]: n.get("parent", "").split("#")[-1] for n in doc["node_library"]}
     joints = next(m["skin"]["joints"] for m in doc["modifier_library"] if "skin" in m)
+    weights = np.zeros((len(xyz), 3))
     for side, sign in [("l", 1), ("r", -1)]:
         bone = side + "_upperarm"
         influence = np.zeros(len(xyz))
         for j in joints:
             name = j["id"]
+            level = 0
             while name and name != bone:
+                if name == side + "_hand":
+                    level = 2
+                if name == side + "_forearm":
+                    level = max(level, 1)
                 name = parent.get(name)
             if name and "node_weights" in j:
                 for i, w in j["node_weights"]["values"]:
                     influence[i] += w
+                    weights[i, : level + 1] += w
         theta = -sign * np.clip(influence, 0, 1) * 0.44
         c, s = np.cos(theta), np.sin(theta)
         ox, oy = pivots[bone][:2]
         x, y = xyz[:, 0] - ox, xyz[:, 1] - oy
         xyz[:, 0], xyz[:, 1] = ox + c * x - s * y, oy + s * x + c * y
+    return np.clip(weights, 0, 1)
 
 
 def skin_material(xyz):
@@ -231,12 +242,17 @@ def convert(archive):
             if bone in pivots and channel in ("x", "y", "z"):
                 pivots[bone]["xyz".index(channel)] += op["operations"][1]["val"]
     project = fit(rest, body)
-    relaxed_pose(doc, body, pivots)
-    vertices, tris = subdivide(body, geo["polylist"]["values"])
+    weights = relaxed_pose(doc, body, pivots)
+    cells = geo["polylist"]["values"]
+    sub, tris = subdivide(np.column_stack((body, weights)), cells)
+    vertices, subweights = sub[:, :3], sub[:, 3:]
     # Remove the trunk under the opaque outfit. Preserve the neck, shoulders,
     # upper arms and legs, including all their boundary vertices.
     x, y, _ = vertices[tris].mean(axis=1).T
     covered = (y > 85) & (y < 136) & (abs(x) < np.where(y < 100, 15.5, 14.5))
+    # The shoulders and upper sleeves are always under the fitted shirt,
+    # including when the performer points and the sleeve rotates.
+    covered |= (abs(x) > 10) & (y > 128) & (y < 141)
     skin = skin_material(vertices)
     # Use the authored material boundary, not a spatial mask through the chin.
     cavity = geo["polygon_material_groups"]["values"].index("Mouth Cavity")
@@ -244,8 +260,80 @@ def convert(archive):
     skin[tris[np.tile(np.repeat(inside, 4), 2)]] = color("572337")
     skin_normals = normals(vertices, tris)
     tris_head = tris[y > 149]
-    yield mesh(vertices, tris[~covered], skin, skin_normals)
-
+    yield mesh(vertices, tris[~covered], skin, skin_normals, subweights)
+    # A separate dressed, posed look uses the same base and a slight smile.
+    original = body.copy()
+    for side in ["Left", "Right"]:
+        mod = read_dsf(archive, BASE + "Morphs/Daz 3D/FACS/facs_bs_MouthSmile" + side)[
+            "modifier_library"
+        ][0]
+        data = np.array(mod["morph"]["deltas"]["values"])
+        original[data[:, 0].astype(int)] += data[:, 1:] * 0.56
+    posed, _ = subdivide(original, cells)
+    torso = subweights[:, 0] < 0.5
+    height = posed[:, 1]
+    fabric = torso & (
+        (height < 96 + abs(posed[:, 0]) * 0.34)
+        | ((height > 114 - 0.16 * abs(posed[:, 0])) & (height < 132.6))
+    )
+    posed[fabric] += skin_normals[fabric] * 0.34
+    portrait = list(
+        wardrobe.sol_outfit(
+            mesh,
+            np.column_stack((posed, subweights[:, 0])),
+            tris,
+            normals(posed, tris),
+            skin,
+            color,
+        )
+    )
+    # Fully lined skirt and crop top. Omit the covered surfaces and feet.
+    shaped = wardrobe.face(vertices)
+    hidden = (
+        (abs(x) < np.where(y < 102, 22, 14.5))
+        & (((y > 80) & (y < 97)) | ((y > 114) & (y < 134)))
+    ) | (y < 32)
+    mara = [
+        mesh(
+            shaped,
+            tris[~hidden],
+            wardrobe.portrait_color(vertices, skin),
+            wardrobe.portrait_normals(shaped, normals(shaped, tris)),
+        )
+    ]
+    # June's loose sweater, boots and hair are authored in the viewer.
+    june_shape = wardrobe.face(vertices, june=True)
+    exposed = (
+        ((y > 139) & (abs(x) < 9.5))
+        | ((y > 25) & (y < 86))
+        | ((abs(x) > 24) & (y < 94))
+    )
+    june_skin = wardrobe.portrait_color(vertices, skin)
+    june_skin *= np.array([0.98, 1.0, 0.91])
+    june_shape[:, 0] += (
+        np.sign(vertices[:, 0])
+        * subweights[:, 0]
+        * 5.35
+        * wardrobe.smooth(0, 44, 135 - vertices[:, 1])
+    )
+    # Turn the palms slightly inward around the wrist and spread the fingers
+    # in projection. Keep forearm and cuff contact unchanged.
+    hand = subweights[:, 0] * wardrobe.smooth(0, 9, 91 - vertices[:, 1])
+    angle = hand * 0.62
+    side = np.sign(june_shape[:, 0])
+    dx, dz = abs(june_shape[:, 0]) - 38.1, june_shape[:, 2] - 3.45
+    june_shape[:, 0] = side * (
+        38.1 + dx * np.cos(angle) - dz * np.sin(angle) - hand * 1.14
+    )
+    june_shape[:, 2] = 3.45 + dz * np.cos(angle) + dx * np.sin(angle)
+    june = [
+        mesh(
+            june_shape,
+            tris[exposed],
+            june_skin,
+            wardrobe.portrait_normals(june_shape, normals(june_shape, tris)),
+        )
+    ]
     for directory, file, colors in [
         ("G9 Base Shirt", "G9BaseShirt", ["194452", "172132", "26cbcf", "192333"]),
         ("G9 Base Shorts", "EssentialShortsG9", ["df8744", "31283e", "191a28"]),
@@ -253,8 +341,9 @@ def convert(archive):
         root = ESSENTIALS + directory + "/"
         doc, geo, xyz = part(root + file)
         morph(archive, root + "Morphs/Daz 3D/Base/BaseFeminine_body_bs_Body", xyz)
+        fit_weights = None
         if file == "G9BaseShirt":
-            relaxed_pose(doc, xyz, pivots)
+            fit_weights = relaxed_pose(doc, xyz, pivots)
             # Ease the hem over the shorts. Daz normally does this with a
             # collision modifier at render time.
             amount = np.clip((101 - xyz[:, 1]) / 9, 0, 1)
@@ -262,9 +351,23 @@ def convert(archive):
             xyz[:, 2] = (xyz[:, 2] + 2) * (1 + 0.095 * amount) - 2
         tris, surfaces = triangles(geo)
         normals_all = normals(xyz, tris)
+        if file == "G9BaseShirt":
+            mara.extend(wardrobe.knotted_tee(mesh, xyz, tris, normals_all, color))
+        else:
+            june.append(mesh(xyz, tris, color("39312b"), normals_all))
+            mara.append(
+                mesh(
+                    xyz,
+                    tris[xyz[tris, 1].mean(axis=1) < 96],
+                    color("30202a"),
+                    normals_all,
+                )
+            )
         for i, tint in enumerate(colors):
             if np.any(surfaces == i):
-                yield mesh(xyz, tris[surfaces == i], color(tint), normals_all)
+                yield mesh(
+                    xyz, tris[surfaces == i], color(tint), normals_all, fit_weights
+                )
 
     eye_doc, geo, xyz = part("Genesis 9/Genesis 9 Eyes/Genesis9Eyes")
 
@@ -297,6 +400,19 @@ def convert(archive):
             eyes[(radius < r) & (dz > 0)] = color(tint)
         eyes[(np.hypot(dx + 0.18, dy - 0.22) < 0.095) & (dz > 0)] = color("ffffff")
     yield mesh(xyz, tris, eyes)
+    iris = np.min(
+        [np.linalg.norm((xyz - pivots[s + "_eye"])[:, :2], axis=1) for s in ["l", "r"]],
+        axis=0,
+    )
+    green = eyes.copy()
+    green[(iris < 0.55) & (iris > 0.29)] = color("26ac87")
+    mara.append(mesh(wardrobe.face(xyz), tris, green))
+    amber = eyes.copy()
+    amber[(iris < 0.57) & (iris > 0.28)] = color("97431b")
+    amber[(iris < 0.47) & (iris > 0.28) & (xyz[:, 1] < 158.44)] = color("dc8a38")
+    june.append(mesh(wardrobe.face(xyz, june=True), tris, amber))
+    eyes[(iris < 0.55) & (iris > 0.30)] = color("e27242")
+    portrait.append(mesh(xyz, tris, eyes))
 
     for file, tint in [
         ("Genesis 9/Genesis 9 Eyelashes/Genesis9Eyelashes", "251528"),
@@ -322,6 +438,21 @@ def convert(archive):
             )
             xyz[:, 1] = ridge + (xyz[:, 1] - ridge) * 0.44
         yield mesh(xyz, tris, color(tint))
+        portrait.append(mesh(xyz, tris, color("532634")))
+        june.append(
+            mesh(
+                wardrobe.face(xyz, june=True),
+                tris,
+                color("180f13" if "Eyelashes" in file else "402219"),
+            )
+        )
+        mara.append(
+            mesh(
+                wardrobe.face(xyz),
+                tris,
+                color("311420" if "Eyelashes" in file else "893424"),
+            )
+        )
     _, geo, _ = part(ESSENTIALS + "G9 Base dForce Pixie Hair/dForce Pixie Cut_708408")
     # The dynamic hair asset only contains strands. Use the actual root
     # distribution to fill in the scalp between them, following the skin.
@@ -335,9 +466,12 @@ def convert(archive):
         vertices + 0.06 * skin_normals, head[near], color("164c5b"), skin_normals
     )
     yield hair_mesh(geo, project)
+    yield combine(portrait)
+    yield combine(mara)
+    yield combine(june)
 
 
-def write_preview(path, parts):
+def combine(parts):
     vertices, indices = [], []
     count = 0
     for v, idx in parts:
@@ -348,24 +482,37 @@ def write_preview(path, parts):
     i = np.concatenate(indices).astype("<u4")
     if count > 1_000_000 or len(i) > 6_000_000 or i.max() >= count:
         raise ValueError("Mesh exceeds the limits of the local viewer")
+    return v, i
+
+
+def write_preview(path, parts):
+    *base, hair, portrait, mara, june = parts
+    body = combine(base)
+    v, i = combine([body, hair, portrait, mara, june])
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
         tmp = Path(out.name)
         out.write(
             struct.pack(
-                "<4sIIIII",
+                "<4sIIIIIIIIIII",
                 b"G9MF",
-                2,
-                count,
+                5,
+                len(v),
                 len(i),
-                count - len(vertices[-1]),
-                len(i) - len(indices[-1]),
+                len(body[0]),
+                len(body[1]),
+                len(hair[0]),
+                len(hair[1]),
+                len(portrait[0]),
+                len(portrait[1]),
+                len(mara[0]),
+                len(mara[1]),
             )
         )
         out.write(v.tobytes())
         out.write(i.tobytes())
     os.replace(tmp, path)
-    print(f"Genesis 9 Feminine: {count:,} vertices, {len(i) // 3:,} triangles, {path}")
+    print(f"Genesis 9 Feminine: {len(v):,} vertices, {len(i) // 3:,} triangles, {path}")
 
 
 if __name__ == "__main__":

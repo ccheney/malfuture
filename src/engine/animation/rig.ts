@@ -12,3 +12,30 @@ export function position(m: Float32Array): XYZ {
 export function interpolate(a: XYZ, b: XYZ, u: number): XYZ {
   return [a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u];
 }
+
+export interface Expression {
+  jaw: number;
+  blink: number;
+  gaze: number;
+  anger: number;
+  shock: number;
+  round: number;
+}
+export interface ArmPose {
+  shoulder: XYZ;
+  elbow: XYZ;
+  wrist: XYZ;
+  curl: number;
+  point: number;
+}
+export interface ActingPose extends Expression {
+  x: number;
+  yaw: number;
+  spine: XYZ;
+  head: XYZ;
+  sway: number;
+  hands: [ArmPose, ArmPose];
+  feet: [number, number];
+  lift: [number, number];
+  breath: number;
+}

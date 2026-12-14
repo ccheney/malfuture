@@ -2,7 +2,11 @@ import { Sculpt, paint, ink, aqua, gold, metal, type Section } from '../../asset
 
 // Interpolate each cross-section along the lock so the highlights travel
 // continuously from the crown to the tapered ends.
-function locks(m: Sculpt, tint: ReturnType<typeof paint>, keys: Section[], sides: number) {
+export function locks(m: Sculpt, tint: ReturnType<typeof paint>, keys: Section[], sides: number) {
+  m.loft(tint, smoothSections(keys), sides);
+}
+
+export function smoothSections(keys: Section[]) {
   const rows: Section[] = [];
   for (let j = 0; j < keys.length - 1; j++) {
     const a = keys[Math.max(0, j - 1)],
@@ -24,7 +28,7 @@ function locks(m: Sculpt, tint: ReturnType<typeof paint>, keys: Section[], sides
     }
   }
   rows.push(keys.at(-1)!);
-  m.loft(tint, rows, sides);
+  return rows;
 }
 
 // Original studio accessories in Genesis 9's centimetre space. The imported

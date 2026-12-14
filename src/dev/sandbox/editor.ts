@@ -1,4 +1,3 @@
-import { buildCharacters } from '../../assets/characters/index.js';
 import { installCast } from './scenes/stage.js';
 import { loadGenesis } from './genesis.js';
 import { createViewer } from './viewer.js';
@@ -30,10 +29,8 @@ export async function boot() {
   };
   const imported = loadGenesis();
   const models = createModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, upload);
-  const cast = installCast(gl, models.features);
-  const characters = buildCharacters();
-  const genesis = await imported;
-  characters.unshift(...genesis);
+  const characters = await imported;
+  const cast = installCast(gl, models.features, characters);
   const partCache = new Map<CpuMeshInput, UploadedMeshLike>();
   function sharedPart(mesh: CpuMeshInput) {
     let gpu = partCache.get(mesh);

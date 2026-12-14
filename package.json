@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vp dev",
-    "import:genesis": "python3 tools/characters/import_genesis.py",
+    "import:genesis": "python3 -B tools/characters/import_genesis.py",
     "sandbox": "vp dev --host 127.0.0.1 --open /sandbox.html",
     "build": "vp build",
     "preview": "vp preview",

@@ -1,55 +1,48 @@
-import { buildEchoRig, echoJoints, poseFace, poseLegs } from '../../../assets/characters/echoRig.js';
 import type { ComicRenderer } from '../../../engine/renderer.js';
+import type { CharacterModel } from '../../../assets/characters/index.js';
 import { uploadMesh } from '../../../engine/gl.js';
-import type { ModelMap } from '../../../assets/models.js';
+import type { ModelMap, Vec3Tuple } from '../../../assets/models.js';
 import type { UploadedMeshLike } from '../../../engine/render/programsAndBuffers.js';
 import { sceneItem, deformPart } from '../../../engine/render/sceneCast.js';
 import { depot } from './depot.js';
 import { act, type Actor } from './hall.js';
+import { poseGenesis } from './performer.js';
 
-export function installCast(gl: WebGL2RenderingContext, features: ModelMap<UploadedMeshLike>) {
-  const rig = buildEchoRig();
+export function installCast(
+  gl: WebGL2RenderingContext,
+  features: ModelMap<UploadedMeshLike>,
+  characters: CharacterModel[]
+) {
+  const cast = characters.filter((c) => c.id === 'genesis9' || c.id === 'genesis9-pixie');
+  if (!cast.length) return () => () => [];
   const set = uploadMesh(gl, depot());
-  features.berth = {
-    id: 'berth',
-    parts: { body: { mesh: set, pivot: [0, 0, 0] as [number, number, number], parent: null } },
-    mesh: set,
-  };
-  const shared = new Map<string, UploadedMeshLike>();
-  for (const id of ['driver', 'lookout']) {
+  features.berth = { id: 'berth', parts: { body: { mesh: set, pivot: [0, 0, 0], parent: null } }, mesh: set };
+  for (const c of cast) {
+    const id = 'cast:' + c.id;
     const parts = Object.fromEntries(
-      Object.entries(rig.meshes).map(([key, cpu]) => {
-        const dynamic = key === 'face' || key === 'legs';
-        const mesh = shared.get(key) ?? uploadMesh(gl, cpu, { dynamic });
-        if (!dynamic) shared.set(key, mesh);
-        return [key, { mesh, pivot: [0, 0, 0] as [number, number, number], parent: null }];
-      })
+      Object.entries(c.parts).map(([role, p]) => [
+        role,
+        { mesh: uploadMesh(gl, p.mesh, { dynamic: true }), pivot: [0, 0, 0] as Vec3Tuple, parent: null },
+      ])
     );
     features[id] = { id, parts, mesh: null };
   }
   return (renderer: ComicRenderer) => {
-    const setItem = sceneItem(renderer, 'berth').item;
-    const actors = ['driver', 'lookout'].map((key, id) => {
-      const { item, pose } = sceneItem(renderer, key);
-      const stream = (name: string) =>
-        deformPart(
-          gl,
-          item.model.parts.find((part) => part.role === name)!,
-          rig.meshes[name]
-        );
-      const face = stream('face'),
-        legs = stream('legs');
+    const actors = cast.map((c, id) => {
+      const item = sceneItem(renderer, 'cast:' + c.id);
+      const streams = item.model.parts.map((part) => ({
+        role: part.role!,
+        write: deformPart(gl, part, c.parts[part.role!].mesh),
+      }));
       return {
         item,
         update(t: number) {
           const p = act(t, id as Actor);
-          pose(echoJoints(p));
-          face((rest, out) => poseFace(rest, out, rig.regions, p));
-          legs((rest, out) => poseLegs(rest, out, p));
+          for (const s of streams) s.write((rest, out) => poseGenesis(rest, out, s.role, p));
         },
       };
     });
-    const list = [setItem, ...actors.map((a) => a.item)];
+    const list = [sceneItem(renderer, 'berth'), ...actors.map((a) => a.item)];
     return (t: number) => {
       for (const actor of actors) actor.update(t);
       return list;

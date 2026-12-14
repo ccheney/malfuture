@@ -1,6 +1,5 @@
 import { clamp, lerp, smoothstep } from '../../../engine/math.js';
-import { interpolate, type XYZ } from '../../../engine/animation/rig.js';
-import type { ActingPose, ArmPose } from '../../../assets/characters/echoRig.js';
+import { interpolate, type XYZ, type ActingPose, type ArmPose } from '../../../engine/animation/rig.js';
 
 export type Actor = 0 | 1;
 export const cast = ['Driver', 'Lookout'] as const;

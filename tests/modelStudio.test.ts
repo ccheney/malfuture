@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
-import { buildCharacters } from '../src/assets/characters/index.js';
+import { decodeGenesis } from '../src/dev/sandbox/genesis.js';
+import { fixture } from './genesisFixture.js';
 import { VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
 import { prepareModel } from '../src/engine/render/modelStudio.js';
 import type { ComicRenderer } from '../src/engine/renderer.js';
@@ -8,8 +9,8 @@ import type { ModelPartLike } from '../src/engine/render/programsAndBuffers.js';
 import { BUILDINGS, UNITS } from '../src/game/config.js';
 
 test('the character catalog builds complete, finite game meshes independently of the playable roster', () => {
-  const models = buildCharacters();
-  assert.equal(models[0].id, 'echo');
+  const models = decodeGenesis(fixture());
+  assert.equal(models[0].id, 'june');
   assert.equal(new Set(models.map((c) => c.id)).size, models.length);
   for (const c of models) {
     assert.equal(c.kind, 'character');
@@ -32,7 +33,7 @@ test('the character catalog builds complete, finite game meshes independently of
 });
 
 test('studio framing fits all visible parts at any turntable angle without changing the model', () => {
-  const [c] = buildCharacters();
+  const [c] = decodeGenesis(fixture());
   const parts: ModelPartLike[] = Object.entries(c.parts).map(([role, p]) => ({
     role,
     pivot: p.pivot,

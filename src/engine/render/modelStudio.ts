@@ -16,12 +16,13 @@ uniform vec3 eye;
 uniform sampler2D depthMap;
 uniform float floorY;
 uniform vec3 paper;
+uniform bool matte;
 layout(location=0) out vec4 color;
 layout(location=1) out vec4 normal;
 layout(location=2) out vec4 glow;
 void main(){
   vec2 p = vUv - 0.5;
-  vec3 bg = paper*(1.27 - 1.4*dot(p,p)) + vec3(.03,.055,.07)*vUv.y;
+  vec3 bg = matte ? paper : paper*(1.27 - 1.4*dot(p,p)) + vec3(.03,.055,.07)*vUv.y;
   vec4 farP=invVP*vec4(2.*p,0.,1.);
   vec3 ray=farP.xyz/farP.w-eye;
   float t=(floorY-eye.y)/min(ray.y,-.000001);
@@ -37,7 +38,7 @@ void main(){
   if(t>0. && ray.y<0. && r<13.){
     vec3 ground=bg*.91+vec3(.02,.06,.07)*stripe+vec3(.06)*smoothstep(.93,.99,grid);
     ground*=1.-.4*exp(-r*r*.17)-.46*shade;
-    bg=mix(bg,ground,1.-smoothstep(5.,12.,r));
+    bg=matte ? paper*(1.-.48*shade) : mix(bg,ground,1.-smoothstep(5.,12.,r));
   }
   color=vec4(bg,1.);
   normal=vec4(.5,.5,.4,0.);
@@ -53,6 +54,7 @@ export interface StudioFrame {
 }
 export interface StudioView {
   target?: [number, number, number];
+  matte?: boolean;
   yaw: number;
   pitch: number;
   zoom: number;
@@ -210,10 +212,10 @@ export function createModelStudio(r: ComicRenderer) {
     frameViews.delete(r);
     r._updateEnvironmentLighting(null);
     Vec3.normalize(r.sunDir, [sin(v.light), 0.88, cos(v.light)]);
-    r.sunColor.set([0.86, 0.81, 0.8]);
+    r.sunColor.set(model.fineDetail ? [0.81, 0.76, 0.71] : [0.86, 0.81, 0.8]);
     r.skyAmbient.set([0.41, 0.41, 0.49]);
-    r.shadowTint.set([0.29, 0.25, 0.36]);
-    r._pointLightCount = 2;
+    r.shadowTint.set(model.fineDetail ? [0.37, 0.27, 0.25] : [0.29, 0.25, 0.36]);
+    r._pointLightCount = model.fineDetail ? 0 : 2;
     r._pointLightPosRad.set([5, 3, -3, 11, -5, 0, -4, 11]);
     r._pointLightColor.set([0.04, 0.79, 1, 3.3, 1, 0.11, 0.21, 2.9]);
     Mat4.lookAt(
@@ -243,6 +245,7 @@ export function createModelStudio(r: ComicRenderer) {
     gl.uniformMatrix4fv(uniform('lightVP'), false, r._lightViewProj);
     gl.uniform3fv(uniform('eye'), camera.eye);
     gl.uniform3fv(uniform('paper'), v.paper);
+    gl.uniform1i(uniform('matte'), v.matte ? 1 : 0);
     gl.uniform1f(uniform('floorY'), model.floorY);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, r.shadowDepthTex);
@@ -273,7 +276,7 @@ export function createModelStudio(r: ComicRenderer) {
     }
     // At full length the ink kernels can span several eyelid or nostril
     // contours. Fade their weight until the camera resolves those features.
-    const weight = model.fineDetail ? Math.min(1, 0.49 + 0.155 * v.zoom) : 1;
+    const weight = model.fineDetail ? Math.min(0.83, 0.44 + 0.093 * v.zoom) : 1;
     r._drawCompositePass(camera, 0, weight);
     r.graphics.rayTracing = rayTracing;
     r.graphics.outlines = outlines;

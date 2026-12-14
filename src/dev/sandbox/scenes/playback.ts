@@ -131,7 +131,7 @@ export function screening(stage: (time: number) => RenderableItem[]) {
       const aspect = field.width / field.height;
       const framing = pair ? Math.max(1, 1.27 / Math.max(1, aspect)) : 1;
       draw(
-        { list: stage(time), distance: distance * framing, floorY: -4, crystal: -1 },
+        { list: stage(time), distance: distance * framing, floorY: -4, crystal: -1, fineDetail: true },
         { target, yaw, pitch, zoom: 1, panX: 0, panY: 0, paper, light: 0.045, ink: true }
       );
       const l = currentLine(time);

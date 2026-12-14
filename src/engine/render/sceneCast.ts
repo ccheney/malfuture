@@ -30,16 +30,7 @@ export function sceneItem(renderer: ComicRenderer, key: string) {
     _partMats: matrices,
     _matsReady: true,
   };
-  return {
-    item,
-    pose(bones: Record<string, Float32Array>) {
-      for (const [i, part] of parts.entries()) {
-        const matrix = bones[part.role!];
-        if (!matrix) throw new Error('Missing joint ' + part.role);
-        matrices[i].set(matrix);
-      }
-    },
-  };
+  return item;
 }
 
 // The bind geometry stays immutable. Each actor has private streaming buffers

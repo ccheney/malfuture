@@ -11,6 +11,7 @@ const paper = [
   new Float32Array([0.25, 0.36, 0.44]),
   new Float32Array([0.045, 0.065, 0.12]),
   new Float32Array([0.74, 0.71, 0.66]),
+  new Float32Array([0.585, 0.59, 0.57]),
 ];
 
 export function createViewer(
@@ -22,11 +23,16 @@ export function createViewer(
 ) {
   const canvas = el<HTMLCanvasElement>('field');
   const scene = screening(stage);
+  const hasCast = characters.length > 0;
+  el('scene-mode').hidden = !hasCast;
+  el('categories').querySelector<HTMLButtonElement>('[value=characters]')!.hidden = !hasCast;
   const variant = el<HTMLSelectElement>('variant');
   const search = el<HTMLInputElement>('find-model');
   const zoom = el<HTMLInputElement>('zoom');
   const light = el<HTMLInputElement>('light');
   const backdrop = el<HTMLSelectElement>('paper');
+  backdrop.add(new Option('Studio grey'));
+  let customBackdrop = false;
   const catalog = el('catalog');
   const tabs = el('categories').querySelectorAll('button');
   const view: StudioView = { yaw: 0, pitch: 0, zoom: 1, panX: 0, panY: 0, paper: paper[0], light: -0.55, ink: true };
@@ -44,19 +50,28 @@ export function createViewer(
   }
   function reset(yaw?: number, portrait = false) {
     const character = category === 'characters';
-    const echo = character && selected === 'echo';
-    const genesis = character && selected.startsWith('genesis9');
-    view.yaw = yaw ?? (echo ? 0 : character ? 0.16 : 0.66);
-    view.pitch = yaw === undefined ? (echo ? 0.04 : character ? 0.08 : 0.39) : 0;
-    view.panY = portrait ? (genesis ? 3.22 : 2.94) : 0;
+
+    view.yaw = yaw ?? (character ? 0 : 0.66);
+    view.pitch = yaw === undefined && !character ? 0.39 : 0;
+    view.panY = portrait ? 3.17 : 0;
     view.panX = 0;
-    view.zoom = portrait ? (genesis ? 4.1 : 3.75) : genesis ? 1.03 : character ? 1.14 : 1;
+    const aspect = canvas.clientWidth / Math.max(canvas.clientHeight, 1);
+    view.zoom = portrait
+      ? Math.min(5.75, 3.94 / Math.min(aspect, 1))
+      : character
+        ? Math.min(1.55, 1.03 / Math.min(1, aspect))
+        : 1;
     zoom.value = String(view.zoom);
     setSpin(false);
     dirty = true;
   }
   function select(item: HTMLButtonElement, name: string, model: ModelEntryLike, detail: string) {
     selected = item.value;
+    if (!customBackdrop) {
+      backdrop.selectedIndex = selected === 'june' ? 3 : 0;
+      view.paper = paper[backdrop.selectedIndex];
+      view.matte = backdrop.selectedIndex === 3;
+    }
     pose = prepareModel(renderer, model, selected, variant.value, category);
     el('model-name').textContent = name;
     el('model-detail').textContent = detail;
@@ -151,7 +166,7 @@ export function createViewer(
   el('front').onclick = () => reset(0);
   el('side').onclick = () => reset(Math.PI / 2);
   el('back').onclick = () => reset(Math.PI);
-  el('portrait').onclick = () => reset(selected === 'echo' ? 0 : 0.21, true);
+  el('portrait').onclick = () => reset(0, true);
   zoom.oninput = () => {
     view.zoom = Number(zoom.value);
     dirty = true;
@@ -161,6 +176,8 @@ export function createViewer(
     dirty = true;
   };
   backdrop.onchange = () => {
+    customBackdrop = true;
+    view.matte = backdrop.selectedIndex === 3;
     view.paper = paper[backdrop.selectedIndex];
     dirty = true;
   };
@@ -200,7 +217,7 @@ export function createViewer(
   });
   function sync() {
     active = location.hash === '#models';
-    const inScene = location.hash === '#scene';
+    const inScene = hasCast && location.hash === '#scene';
     document.body.classList.toggle('studio', active);
     document.body.classList.toggle('scene', inScene);
     scene.setActive(inScene);
@@ -208,7 +225,7 @@ export function createViewer(
     el('map-mode').setAttribute('aria-pressed', String(!active && !inScene));
     el('model-mode').setAttribute('aria-pressed', String(active));
     changeMode(active || inScene);
-    if (active && !pose) tabs[0].click();
+    if (active && !pose) tabs[hasCast ? 0 : 1].click();
     dirty = true;
   }
   el('map-mode').onclick = () => {
@@ -244,10 +261,11 @@ export function createViewer(
           yaw: -0.12,
           pitch: 0,
           panX: 0,
-          panY: id.startsWith('genesis9') ? 3.22 : 2.96,
+          panY: 3.22,
           zoom: 3.6,
           ink: true,
           paper: paper[1],
+          matte: false,
         });
         const side = Math.min(canvas.width, canvas.height);
         thumb
