@@ -24,6 +24,23 @@ import {
   type VisibilitySimLike,
   type VisibilityUnitLike,
 } from './visibilityHelpers.js';
+import {
+  createCampaignKnowledgeViewer,
+  getCampaignEntityInspectorView,
+  isCampaignSensoryCueVisible,
+  projectCampaignAudioObservation,
+  projectCampaignCaptionObservation,
+  projectCampaignHudObservation,
+  type CampaignAudioObservation,
+  type CampaignCaptionObservation,
+  type CampaignEntityInspectorView,
+  type CampaignHudObservation,
+  type CampaignInspectableEntity,
+  type CampaignKnowledgeSimLike,
+  type CampaignKnowledgeViewer,
+  type CampaignKnowledgeWorld,
+  type CampaignSensoryCue,
+} from './campaign/knowledgeGate.js';
 
 export { isPhotonicLinkVisibleToViewer, isScrapCrateVisibleToViewer };
 
@@ -398,4 +415,93 @@ export function visibleBeamImpact(
     visible(tx, tz)
     ? { x: tx, z: tz }
     : null;
+}
+
+/**
+ * Observer context for campaign knowledge projections: distinguishes an active fog-bound player,
+ * an observer locked to a team POV (`povTeam >= 0` without `ignoreFog`), and a full omniscient
+ * spectator/replay observer. Pure and read-only; never mutates simulation or ledger state.
+ */
+export interface CampaignObserverContext extends ObserverGateState {
+  /** Locked team POV while observing; null/negative leaves full omniscient spectator vision. */
+  povTeam?: number | null;
+  /** Explicit fog bypass for omniscient observers; always ignored for active players. */
+  ignoreFog?: boolean;
+  isAllyTeam?: (teamA: number, teamB: number) => boolean;
+}
+
+export interface CampaignObserverProjection {
+  readonly observing: boolean;
+  readonly canCommand: boolean;
+  readonly viewer: CampaignKnowledgeViewer;
+  readonly hud: CampaignHudObservation;
+  readonly audio: CampaignAudioObservation;
+  readonly captions: CampaignCaptionObservation;
+}
+
+/** Resolves the strict campaign knowledge viewer boundary from an observer gate context. */
+export function resolveCampaignObserverViewer(ctx: CampaignObserverContext): CampaignKnowledgeViewer {
+  const observing = isObservingState(ctx);
+  if (!observing) {
+    return createCampaignKnowledgeViewer({
+      mode: 'player',
+      viewerTeam: ctx.localTeam,
+      ignoreFog: false,
+      isAllyTeam: ctx.isAllyTeam,
+    });
+  }
+  const hasPovLock =
+    !ctx.ignoreFog && typeof ctx.povTeam === 'number' && Number.isInteger(ctx.povTeam) && ctx.povTeam >= 0;
+  if (hasPovLock) {
+    return createCampaignKnowledgeViewer({
+      mode: 'observer_pov',
+      viewerTeam: ctx.povTeam as number,
+      ignoreFog: false,
+      isAllyTeam: ctx.isAllyTeam,
+    });
+  }
+  return createCampaignKnowledgeViewer({
+    mode: 'observer_all',
+    viewerTeam: -1,
+    ignoreFog: true,
+    isAllyTeam: ctx.isAllyTeam,
+  });
+}
+
+/** Pure, zero-mutation campaign HUD/audio/caption projection honoring player fog vs observer POV vs omniscient mode. */
+export function projectCampaignObserverObservation(
+  sim: CampaignKnowledgeSimLike | null | undefined,
+  world: CampaignKnowledgeWorld,
+  ctx: CampaignObserverContext
+): CampaignObserverProjection {
+  const observing = isObservingState(ctx);
+  const viewer = resolveCampaignObserverViewer(ctx);
+  return {
+    observing,
+    canCommand: !observing,
+    viewer,
+    hud: projectCampaignHudObservation(sim, world, viewer),
+    audio: projectCampaignAudioObservation(sim, world, viewer),
+    captions: projectCampaignCaptionObservation(sim, world, viewer),
+  };
+}
+
+/** Pure, zero-mutation observer-aware campaign entity inspection. */
+export function inspectCampaignEntityForObserver(
+  sim: CampaignKnowledgeSimLike | null | undefined,
+  entity: CampaignInspectableEntity | null | undefined,
+  world: CampaignKnowledgeWorld | null | undefined,
+  ctx: CampaignObserverContext
+): CampaignEntityInspectorView {
+  return getCampaignEntityInspectorView(sim, entity, world, resolveCampaignObserverViewer(ctx));
+}
+
+/** Pure campaign sensory cue visibility check aligned with `ObserverGate` POV and fog boundaries. */
+export function isCampaignCueVisibleToObserver(
+  cue: CampaignSensoryCue,
+  sim: CampaignKnowledgeSimLike | null | undefined,
+  world: CampaignKnowledgeWorld,
+  ctx: CampaignObserverContext
+): boolean {
+  return isCampaignSensoryCueVisible(cue, sim, world, resolveCampaignObserverViewer(ctx));
 }
