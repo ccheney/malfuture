@@ -13,6 +13,7 @@ import {
   normalizeGauntletConfig,
 } from '../config.js';
 import { coreDelayAllowed, executeCoreDelay } from '../coreDelay.js';
+import { availableWonderSapper } from './structureRepair.js';
 import {
   MAPGEN_VERSION,
   type CommandFailure,
@@ -473,6 +474,8 @@ function diffTeams(teams: NetTeamSnapshot[], baseTeams: NetTeamSnapshot[] | unde
       'alloy',
       'alloyIncome',
       'alloyDrain',
+      'upkeepPerMinute',
+      'upkeepShortfallSec',
       'vtxRelayIncome',
       'storageCap',
       'alloyStorageCap',
@@ -1051,6 +1054,8 @@ export const netCommandsMethods = {
         const bId = p.buildingId ?? p.id;
         const b = typeof bId === 'number' ? this.buildingById.get(bId) : undefined;
         if (!b || b.hp <= 0 || b.team !== team) return { code: 'BUILDING_NOT_FOUND' };
+        if (cmd === 'repairBuilding' && !p.togglePower && b.type === 'wonder' && !availableWonderSapper(this, team, b))
+          return { code: 'REJECTED' };
         return null;
       }
       case 'setRally': {
@@ -1388,8 +1393,8 @@ export const netCommandsMethods = {
           this.toggleBuildingPower(team, b.id);
           return true;
         }
-        this.repairBuilding(team, b.id);
-        return true;
+        const repairing = this.repairBuilding(team, b.id);
+        return b.type !== 'wonder' || repairing;
       }
 
       case 'setStance': {
@@ -1695,6 +1700,8 @@ export const netCommandsMethods = {
       alloy: Math.round(t.alloy),
       alloyIncome: r1(t.alloyIncome),
       alloyDrain: r1(t.alloyDrain),
+      upkeepPerMinute: t.upkeepPerMinute,
+      upkeepShortfallSec: t.upkeepShortfallSec,
       vtxRelayIncome: r1(t.vtxRelayIncome),
       storageCap: t.storageCap,
       alloyStorageCap: t.alloyStorageCap || BASE_ALLOY_STORAGE,

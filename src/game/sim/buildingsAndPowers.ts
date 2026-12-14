@@ -2020,7 +2020,12 @@ export const buildingsAndPowersMethods = {
           ((wallFactionId === 'chitin' ? 6.0 : 0) + ((b.wallTier || 1) >= 3 ? 14.0 : 0)) * wallRegenMult
         );
         if (wallRegenRate > 0) {
-          b.hp = Math.min(b.maxHp, b.hp + wallRegenRate * dt);
+          b.hp += this._consumeRepairAlloy(
+            b.team,
+            Math.min(b.maxHp - b.hp, wallRegenRate * dt),
+            REPAIR_CONFIG.selfAlloyPerHp,
+            dt
+          );
         }
       }
 
@@ -2075,26 +2080,16 @@ export const buildingsAndPowersMethods = {
       }
       b.selfRepairCooldown = Math.max(0, (b.selfRepairCooldown || 0) - dt);
 
-      // Building self-repair (manual wrench toggle, uses credits)
-      if (b.repairing && b.hp < b.maxHp) {
-        const heal = Math.min(b.maxHp - b.hp, 25 * dt);
-        if (ts.credits > 0) {
-          const def = BUILDINGS[b.type];
-          const repairCost = (heal / b.maxHp) * (def?.cost || 500) * 0.35;
-          if (ts.credits >= repairCost) {
-            ts.credits -= repairCost;
-            b.hp += heal;
-          } else {
-            b.repairing = false;
-          }
-        } else {
-          b.repairing = false;
-        }
-      } else if (b.hp >= b.maxHp) {
-        b.repairing = false;
+      // The wrench dispatches a Sapper for Wonders. Only physical crews
+      // and depot drones can restore their HP.
+      if (b.type === 'wonder' || b.hp >= b.maxHp) b.repairing = false;
+      if (b.repairing) {
+        const hp = Math.min(b.maxHp - b.hp, REPAIR_CONFIG.manualRate * dt);
+        b.hp += this._consumeRepairAlloy(b.team, hp, REPAIR_CONFIG.manualAlloyPerHp, dt);
+        if (b.hp >= b.maxHp) b.repairing = false;
       }
 
-      if (b.hp < b.maxHp && b.selfRepairCooldown <= 0) {
+      if (b.type !== 'wonder' && b.hp < b.maxHp && b.selfRepairCooldown <= 0) {
         const selfRate = wallDef?.isWall ? REPAIR_CONFIG.wallSelfRate : REPAIR_CONFIG.structureSelfRate;
         const wantHeal = Math.min(b.maxHp - b.hp, selfRate * dt);
         const actualHeal = this._consumeRepairAlloy(b.team, wantHeal, REPAIR_CONFIG.selfAlloyPerHp, dt);

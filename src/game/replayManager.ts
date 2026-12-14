@@ -58,8 +58,9 @@ export const REPLAY_VERSION = 2;
  * crashes. 2.10.0: commander scheduling, base patrols, automatic worker recovery and AI strategy.
  * 2.11.0: crossing movement, faction responses and coordinated victory objectives.
  * 2.12.0: teams can sacrifice banked Cores to delay hostile victory clocks and neutral Cores replenish.
+ * 2.13.0: Repairs consume Alloy, Wonders need crews or depot drones and teams pay VTX upkeep.
  */
-export const REPLAY_SIM_VERSION = '2.12.0';
+export const REPLAY_SIM_VERSION = '2.13.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {
@@ -872,6 +873,12 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     feedInt(t.id ?? i);
     feedInt(t.credits ?? 0);
     feedInt(t.alloy ?? 0);
+    if (t.upkeepPerMinute || t.upkeepShortfallSec) {
+      feedStr('upkeep');
+      feedInt(Math.round((t.upkeepPerMinute ?? 0) * 1000));
+      // Never round unpaid time up across a penalty threshold.
+      feedInt(Math.floor((t.upkeepShortfallSec ?? 0) * 1000));
+    }
     feedInt(t.defeated ? 1 : 0);
     feedInt(typeof t.popCap === 'number' ? t.popCap : 0);
     const tExt = t as typeof t & {

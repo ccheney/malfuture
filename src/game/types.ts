@@ -1188,6 +1188,10 @@ export interface TeamState {
   alloy: number;
   alloyIncome: number;
   alloyDrain: number;
+  /** Current nominal maintenance cost in VTX per minute. */
+  upkeepPerMinute: number;
+  /** Unpaid maintenance expressed as equivalent seconds of upkeep. */
+  upkeepShortfallSec: number;
   vtxRelayIncome: number;
   baseStorage: number;
   storageCap: number;
@@ -1622,6 +1626,8 @@ export interface NetTeamSnapshot {
   alloy: number;
   alloyIncome: number;
   alloyDrain: number;
+  upkeepPerMinute?: number;
+  upkeepShortfallSec?: number;
   vtxRelayIncome: number;
   storageCap: number;
   alloyStorageCap: number;

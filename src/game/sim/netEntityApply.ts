@@ -9,7 +9,7 @@ import {
   resolveBuildingDef,
 } from '../config.js';
 import type { NetSnapshot } from '../types.js';
-import type { SimBuildingState, Simulation } from '../simulation.js';
+import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import { restoreWaypoints } from './commands.js';
 import { applyChitinForm } from './factionMechanics.js';
 import { restoreAirlift, type AirliftState } from './airlift.js';
@@ -74,9 +74,10 @@ export function refreshGuestResearch(sim: Simulation, unitTeams: number, sightTe
   }
 }
 
-export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTeam: number): void {
+export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTeam: number): SimUnitState[] | undefined {
   if (!Array.isArray(snap.units)) return;
   const roster = changedRoster(sim.units, snap.units);
+  let sappers: SimUnitState[] | undefined;
 
   for (let i = 0; i < snap.units.length; i++) {
     const row = snap.units[i];
@@ -186,6 +187,10 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
       }
       if (stance !== undefined) u.stance = stance;
       if (moveGoal !== undefined) u.moveGoal = moveGoal;
+      if (u.isEngineer || type === 'engineer') {
+        u.engineerTargetId = null;
+        if (state === 'ENGINEER_ACTION' && moveGoal) (sappers ??= []).push(u);
+      }
       if (attackTargetId !== undefined) u.attackTargetId = attackTargetId;
       if (engagedTargetId !== undefined) u._engagedTargetId = engagedTargetId;
       if (pathBlockedCode !== undefined) {
@@ -297,6 +302,24 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
       if (!roster.seen.has(sim.units[i].id)) {
         sim.units.splice(i, 1);
       }
+    }
+  }
+  return sappers;
+}
+
+/**
+ * Direct and queued Sapper orders keep the exact building center as their move goal.
+ * Resolve only friendly repairs after this snapshot's roster and diplomacy changes.
+ * This keeps target IDs off the shared wire and distinguishes adjacent buildings.
+ */
+export function resolveGuestRepairTargets(sim: Simulation, sappers: SimUnitState[]): void {
+  for (const u of sappers) {
+    const goal = u.moveGoal;
+    if (!goal || !sim.isAllyTeam(sim.localTeam, u.team)) continue;
+    for (const b of sim.buildings) {
+      if (b.x !== goal.x || b.z !== goal.z || b.hp <= 0) continue;
+      if (sim.isAllyTeam(sim.localTeam, b.team) && sim.isAllyTeam(u.team, b.team)) u.engineerTargetId = b.id;
+      break;
     }
   }
 }

@@ -3,15 +3,13 @@ import { test } from 'vite-plus/test';
 import { CORE_DELAY_SECONDS, coreDelayOffer } from '../src/game/coreDelay.js';
 import { PlaybackController, ReplayManager } from '../src/game/replayManager.js';
 import { Simulation } from '../src/game/simulation.js';
-import type { NetSnapshot } from '../src/game/types.js';
 import { SUPPORTED_COMMANDS } from '../src/net/netSync.js';
-import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 import { placeNearSpawn } from './helpers.js';
 import { makeMonolithSim, makeMonolithSlots } from './modeBatchHelpers.js';
 import {
   asReplaySim,
-  asSimLike,
   computeCheckpointHash,
+  connectGuestSimulation,
   createDirectHostGuestLobby,
   createReplayRustbasinOpts,
   must,
@@ -22,23 +20,10 @@ import {
 
 const cmd = 'sacrificeCore';
 
-function connected() {
-  const { hostSession: host, guestSession: guest, hostRoom } = createDirectHostGuestLobby();
-  host.inMatch = guest.inMatch = true;
-  // Use the wire codec so snapshots cannot share objects with the host.
-  const send = hostRoom.broadcast;
-  hostRoom.broadcast = (frame) => {
-    const bytes = must(encodeBinarySnapshot(frame.snap as NetSnapshot));
-    send({ ...frame, snap: must(decodeBinarySnapshot(bytes)) });
-    return 1;
-  };
-  assert.equal(guest.localTeam, 1);
-  return { host, guest };
-}
-
 test('guest Core orders accept only exact, clock-specific identifiers and bind the sender to its seat', async () => {
   assert.ok(SUPPORTED_COMMANDS.has(cmd));
-  const { host, guest } = connected();
+  const { hostSession: host, guestSession: guest } = createDirectHostGuestLobby();
+  host.inMatch = guest.inMatch = true;
   const received: unknown[] = [];
   host.onCommand = (team, name, payload) => {
     received.push([team, name, payload]);
@@ -94,19 +79,10 @@ function match(isNetClient = false) {
   return sim;
 }
 
-function livePair(sim: Simulation, client: Simulation) {
-  const { host, guest } = connected();
-  guest.onSnapshot = (snap) => assert.ok(client.applyNetSnapshot(snap));
-  host.onCommand = (team, name, payload) => sim.executeNetCommand(team, name, payload);
-  const sync = () => assert.ok(host.broadcastSnapshot(asSimLike(sim), { force: true }));
-  sync();
-  return { host, guest, sync };
-}
-
 test('a guest Core sacrifice reaches the host once, updates its next delta, and replays on the same tick', async () => {
   const sim = match();
   const client = match(true);
-  const { host, guest, sync } = livePair(sim, client);
+  const { host, guest, sync } = connectGuestSimulation(sim, client);
   const clock = strat(sim).wonderVictory;
   const original = clock.timeLeft;
   const order = must(coreDelayOffer(client, 1, 'wonder')?.payload);
@@ -159,7 +135,7 @@ test('the guest can single out a Sacred Resonator countdown without delaying a s
   const sim = match();
   const client = match(true);
   Object.assign(worldMech(sim).sacredVictory, { active: true, team: 0, alliance: 1, timeLeft: 23 });
-  const { guest, sync } = livePair(sim, client);
+  const { guest, sync } = connectGuestSimulation(sim, client);
   const order = must(coreDelayOffer(client, 1, 'sacred')?.payload);
   const original = strat(sim).wonderVictory.timeLeft;
   assert.equal(sim.executeNetCommand(1, cmd, { ...order, kind: 'relic' }), false);
@@ -174,7 +150,7 @@ test('a Monolith attacker can extend the relief clock through the guest command 
   const sim = makeMonolithSim({ slots, localTeam: 0 });
   const client = makeMonolithSim({ slots, localTeam: 1, isNetClient: true });
   bank(sim);
-  const { guest, sync } = livePair(sim, client);
+  const { guest, sync } = connectGuestSimulation(sim, client);
   const order = must(coreDelayOffer(client, 1, 'siege_clock')?.payload);
   const before = must(client.monolithSiege).clockRemainingSec;
   assert.equal((await guest.sendCommandAwaitAck(cmd, order)).status, 'applied');

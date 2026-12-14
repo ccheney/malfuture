@@ -52,7 +52,7 @@ import type {
   SimWreckage,
   Simulation,
 } from '../simulation.js';
-import { createTeamState } from './economy.js';
+import { createTeamState, restoreTeamUpkeep } from './economy.js';
 import { publishInfluenceField } from './textureChanges.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { VALID_STANCES, restoreWaypoints, serializeWaypoints } from './commands.js';
@@ -89,6 +89,8 @@ interface SavedTeamState extends SavedTeamProcessingFields {
   aiDifficulty?: string;
   credits?: number;
   alloy?: number;
+  upkeepPerMinute?: number;
+  upkeepShortfallSec?: number;
   baseStorage?: number;
   baseAlloyStorage?: number;
   defeated?: boolean;
@@ -934,6 +936,8 @@ export const serializationMethods = {
       aiDifficulty: t.difficulty,
       credits: t.credits,
       alloy: t.alloy,
+      upkeepPerMinute: t.upkeepPerMinute,
+      upkeepShortfallSec: t.upkeepShortfallSec,
       rawVtx: t.rawVtx ?? 0,
       rawVtxCap: t.rawVtxCap ?? 0,
       vtxProcessCap: t.vtxProcessCap ?? 0,
@@ -1305,6 +1309,7 @@ export const serializationMethods = {
         ts.isAI = !ts.isHuman && !ts.isWaveDirector;
         ts.credits = st.credits !== undefined && Number.isFinite(st.credits) ? st.credits : ts.credits;
         ts.alloy = st.alloy !== undefined && Number.isFinite(st.alloy) ? st.alloy : ts.alloy;
+        restoreTeamUpkeep(ts, st);
         if (st.rawVtx !== undefined && Number.isFinite(st.rawVtx)) ts.rawVtx = Math.max(0, st.rawVtx);
         if (st.rawVtxCap !== undefined && Number.isFinite(st.rawVtxCap)) ts.rawVtxCap = Math.max(0, st.rawVtxCap);
         if (st.vtxProcessCap !== undefined && Number.isFinite(st.vtxProcessCap)) {

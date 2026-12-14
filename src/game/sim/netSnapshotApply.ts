@@ -34,8 +34,13 @@ import type {
   Simulation,
 } from '../simulation.js';
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
-import { reconcileGuestUnits, reconcileGuestBuildings, refreshGuestResearch } from './netEntityApply.js';
-import { recordAlertPingEntry } from './economy.js';
+import {
+  reconcileGuestUnits,
+  reconcileGuestBuildings,
+  refreshGuestResearch,
+  resolveGuestRepairTargets,
+} from './netEntityApply.js';
+import { recordAlertPingEntry, restoreTeamUpkeep } from './economy.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 import { getSimNetInterpState, type NetDeltaSnapshot, type NetFactionSnapshotFields } from './netCommands.js';
 import type { CraterMineEntry, PhotonicLinkEntry, ScrapCrateEntry, SlagPoolEntry } from './factionMechanics.js';
@@ -278,6 +283,7 @@ export const netSnapshotApplyMethods = {
         if (st.alloyIncome !== undefined) ts.alloyIncome = st.alloyIncome;
         if (st.alloyDrain !== undefined) ts.alloyDrain = st.alloyDrain;
         else ts.alloyDrain = 0;
+        restoreTeamUpkeep(ts, st);
         if (st.vtxRelayIncome !== undefined) ts.vtxRelayIncome = st.vtxRelayIncome;
         else ts.vtxRelayIncome = 0;
         if (st.storageCap !== undefined) ts.storageCap = st.storageCap;
@@ -403,7 +409,7 @@ export const netSnapshotApplyMethods = {
     }
 
     // 2–3. Reconcile both rosters before looking up drones and salvage.
-    reconcileGuestUnits(this, snap, lt);
+    const sappers = reconcileGuestUnits(this, snap, lt);
     let localInfluenceChanged = reconcileGuestBuildings(this, snap, lt);
 
     // 3b. Reconcile live returning drone swarms by ID
@@ -1198,6 +1204,7 @@ export const netSnapshotApplyMethods = {
 
     this._ensureCrystalObstructGrid();
     this._rebuildDiplomacyMatrices();
+    if (sappers) resolveGuestRepairTargets(this, sappers);
     this._rebuildUnitSpatialGrid();
     if (unitResearchChanged) refreshGuestResearch(this, unitResearchChanged, sightResearchChanged);
     this._updateFog();

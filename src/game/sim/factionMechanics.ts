@@ -17,9 +17,10 @@
 
 import { displaceGroundUnit, type GroundMotionFinder } from './groundMotion.js';
 import { groundMoveCode, movementHeight } from './movementHeight.js';
+import { spendRepairAlloy } from './repairCost.js';
 import type { BridgeSpan } from '../map/bridgeGeometry.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
-import { BUILDINGS, CRYSTAL_CONFIG, FACTIONS, UNITS, resolveUnitDef } from '../config.js';
+import { BUILDINGS, CRYSTAL_CONFIG, FACTIONS, REPAIR_CONFIG, UNITS, resolveUnitDef } from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC } from '../crystalSim.js';
 import type { BuildingState, FactionId, PowerDef, TeamState, UnitState, WeaponDef } from '../types.js';
 
@@ -1272,10 +1273,16 @@ export function applyCybertruckWeldAura(
     const dx = other.x - u.x,
       dz = other.z - u.z;
     if (Math.abs(dx) > C.weldAuraRadius || Math.abs(dz) > C.weldAuraRadius) continue;
-    if (isEnemy(sim, u.team, other.team)) continue;
+    // A ceasefire does not authorize spending Alloy on the other army.
+    if (other.team !== u.team) {
+      const allied = sim.isAllyTeam?.(u.team, other.team) ?? !isEnemy(sim, u.team, other.team);
+      if (!allied) continue;
+    }
     if (!isVehicleUnit(other)) continue;
     if (Math.hypot(dx, dz) <= C.weldAuraRadius) {
-      const healed = Math.min(other.maxHp - other.hp, maxHeal);
+      const requested = Math.min(other.maxHp - other.hp, maxHeal);
+      const healed = spendRepairAlloy(sim, u.team, requested, REPAIR_CONFIG.fieldAlloyPerHp, dt);
+      if (healed <= 0) break;
       other.hp += healed;
       totalHealed += healed;
     }
@@ -1796,7 +1803,7 @@ export function stepChitinMycelialCultivation(sim: FactionMechanicsSimLike, dt: 
     if (getTeamFaction(sim, b.team) !== 'chitin') return;
 
     // Passive structure regeneration (+6 HP/s base, +12 HP/s on Vitrix roots)
-    if ((b.buildProgress ?? 1.0) >= 1.0 && b.hp < b.maxHp) {
+    if (b.type !== 'wonder' && (b.buildProgress ?? 1.0) >= 1.0 && b.hp < b.maxHp) {
       let onRoots = false;
       if (cs) {
         const tile = worldToTileSafe(sim, b.x, b.z);
@@ -1806,7 +1813,7 @@ export function stepChitinMycelialCultivation(sim: FactionMechanicsSimLike, dt: 
         }
       }
       const regenRate = onRoots ? C.structureRegenOnRoots : C.structureRegenBase;
-      b.hp = Math.min(b.maxHp, b.hp + regenRate * dt);
+      b.hp += spendRepairAlloy(sim, b.team, Math.min(b.maxHp - b.hp, regenRate * dt), REPAIR_CONFIG.selfAlloyPerHp, dt);
     }
 
     if (!isBuildingOnline(b) || !cs) return;
@@ -3070,6 +3077,7 @@ export function applyFactionEmpEffect(
       affectedCount++;
     };
     const bioHeal = (e: FactionUnitLike | FactionBuildingLike): void => {
+      if (e.type === 'wonder') return;
       e.hp = Math.min(e.maxHp, e.hp + C.empBioHealAmount);
       affectedCount++;
     };
@@ -3529,6 +3537,7 @@ export function stepFactionMechanics(sim: FactionMechanicsSimLike, dt: number): 
     if (!u || u.hp <= 0) continue;
     const fac = getTeamFaction(sim, u.team);
     if (fac === 'ironbloom' && u.type === 'scout') {
+      if ((sim.teams[u.team]?.alloy ?? 0) <= 0) continue;
       damagedVehicles ??= units.filter((v) => v && v.hp > 0 && v.hp < v.maxHp && isVehicleUnit(v));
       if (damagedVehicles.length) applyCybertruckWeldAura(sim, u, dt, damagedVehicles);
     } else if (fac === 'glassbone') {

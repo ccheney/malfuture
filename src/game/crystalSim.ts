@@ -8,9 +8,10 @@
  * - GPU-ready rootTexData (RGBA8) and instanced Float32Array (8 floats/crystal)
  */
 
+import { spendRepairAlloy } from './sim/repairCost.js';
 import { popupText, type SimTextDescriptor } from './simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, clamp, lerp } from '../engine/math.js';
-import { CRYSTAL_CONFIG, FACTIONS } from './config.js';
+import { CRYSTAL_CONFIG, FACTIONS, REPAIR_CONFIG } from './config.js';
 import { BIOME, getSpawnZoneBounds } from './mapGen.js';
 import type { BuildingState, NetCrystalSnapshot, SimulationLike, TeamState, UnitState } from './types.js';
 import { applyRadialBlastDamage, isTileInSpawnBounds } from './worldSystemHelpers.js';
@@ -1612,10 +1613,17 @@ export function applyEnvironmentalHazards(sim: CrystalSimLike | null | undefined
           const regenMult =
             (sim.relics?.getTeamBonuses?.(u.team)?.vitrixRegenMult ?? 1.0) *
             (sim.strategy?.getDoctrineBonuses?.(u.team)?.regenMult ?? 1.0);
-          u.hp = Math.min(u.maxHp, u.hp + factionDef.vitrixRegen * regenMult * dt);
+          const healed = spendRepairAlloy(
+            sim,
+            u.team,
+            Math.min(u.maxHp - u.hp, factionDef.vitrixRegen * regenMult * dt),
+            REPAIR_CONFIG.selfAlloyPerHp,
+            dt
+          );
+          u.hp += healed;
           const prevBioHeal = typeof u._bioHealTimer === 'number' ? u._bioHealTimer : 0;
           u._bioHealTimer = Math.max(0, prevBioHeal - dt);
-          if ((u._bioHealTimer as number) <= 0) {
+          if (healed > 0 && (u._bioHealTimer as number) <= 0) {
             u._bioHealTimer = 0.55;
             const fx = {
               type: 'bio_spark',

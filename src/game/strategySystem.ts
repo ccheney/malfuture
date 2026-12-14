@@ -16,10 +16,20 @@
  */
 
 import { displaceGroundUnit, type GroundMotionFinder } from './sim/groundMotion.js';
+import { spendRepairAlloy } from './sim/repairCost.js';
 import { hullField, debitHull, HULL_LOAD, towPosition } from './sim/hulkSalvage.js';
 import { popupText, type PopupText } from './simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
-import { BUILDINGS, FACTIONS, UNITS, getDefName, getDefShort, getDirectiveText, resolveBuildingDef } from './config.js';
+import {
+  BUILDINGS,
+  FACTIONS,
+  REPAIR_CONFIG,
+  UNITS,
+  getDefName,
+  getDefShort,
+  getDirectiveText,
+  resolveBuildingDef,
+} from './config.js';
 import type {
   BlueprintBuff,
   BuildingState,
@@ -2202,13 +2212,19 @@ export class StrategySystem {
       const rigDef = UNITS[rig.type] as (typeof UNITS)[string] & { repairRate?: number; towRange?: number };
       const repairRate = rigDef?.repairRate ?? 0;
       const repairRange = rigDef?.towRange ?? 6.5;
-      if (repairRate <= 0) continue;
+      if (repairRate <= 0 || (sim?.teams?.[rig.team]?.alloy ?? 0) <= 0) continue;
       let bestAlly: StrategyUnitLike | null = null;
       let bestDistSq = repairRange * repairRange;
       for (let aj = 0; aj < units.length; aj++) {
         const other = units[aj];
-        const otherMaxHp = typeof other.maxHp === 'number' ? other.maxHp : 0;
-        if (!other || other.id === rig.id || other.hp <= 0 || other.hp >= otherMaxHp) continue;
+        if (
+          !other ||
+          other.id === rig.id ||
+          other.hp <= 0 ||
+          typeof other.maxHp !== 'number' ||
+          other.hp >= other.maxHp
+        )
+          continue;
         if (other.flying || other.garrisonedIn || other.category !== 'vehicle') continue;
         if (!this._isAlly(rig.team, other.team)) continue;
         const dSq = (other.x - rig.x) ** 2 + (other.z - rig.z) ** 2;
@@ -2218,7 +2234,8 @@ export class StrategySystem {
         }
       }
       if (bestAlly && typeof bestAlly.maxHp === 'number') {
-        bestAlly.hp = Math.min(bestAlly.maxHp, bestAlly.hp + repairRate * dt);
+        const requested = Math.min(bestAlly.maxHp - bestAlly.hp, repairRate * dt);
+        bestAlly.hp += spendRepairAlloy(sim, rig.team, requested, REPAIR_CONFIG.fieldAlloyPerHp, dt);
       }
     }
 

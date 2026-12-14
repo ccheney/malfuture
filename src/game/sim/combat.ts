@@ -2,7 +2,10 @@
  * Unit spatial grid, separation steering, unit update loop, engineer actions, combat targeting, and path following.
  */
 
+import { upkeepFactor } from './upkeep.js';
 import { groundMoveCode, movementHeight } from './movementHeight.js';
+import { operationalSapper, SAPPER_REACH } from './structureRepair.js';
+import { getBuildingEdgeDist } from '../worldSystemHelpers.js';
 import { columnSpeed } from '../ai/timedAssault.js';
 import {
   COLUMN_NEIGHBOR_RADIUS,
@@ -476,7 +479,10 @@ export const combatMethods = {
       const u = this.units[i];
       if (!u || u.hp <= 0) continue;
 
-      u.cooldown = Math.max(0, u.cooldown - dt * ((u.empTimer || 0) > 0 ? 0.35 : 1.0));
+      u.cooldown = Math.max(
+        0,
+        u.cooldown - dt * upkeepFactor(this.teams[u.team]?.upkeepShortfallSec) * ((u.empTimer || 0) > 0 ? 0.35 : 1.0)
+      );
       u.recoil *= recoilDecay;
       if ((u.blindFlashTimer ?? 0) > 0) {
         u.blindFlashTimer = Math.max(0, u.blindFlashTimer! - dt);
@@ -539,8 +545,8 @@ export const combatMethods = {
           const mult =
             (this.relics?.getTeamBonuses?.(u.team)?.vitrixRegenMult ?? 1.0) *
             (this.strategy?.getDoctrineBonuses?.(u.team)?.regenMult ?? 1.0);
-          if (u.selfRepair > 0) u.hp = Math.min(u.maxHp, u.hp + u.selfRepair * mult * dt);
-          if (vetRegen > 0 && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + vetRegen * mult * dt);
+          const amount = Math.min(u.maxHp - u.hp, ((u.selfRepair || 0) + vetRegen) * mult * dt);
+          u.hp += this._consumeRepairAlloy(u.team, amount, REPAIR_CONFIG.selfAlloyPerHp, dt);
         }
       }
 
@@ -796,13 +802,7 @@ export const combatMethods = {
         return;
       }
 
-      const halfW = target.w * TILE_SIZE * 0.5;
-      const halfH = target.h * TILE_SIZE * 0.5;
-      const edgeDx = Math.max(0, Math.abs(u.x - target.x) - halfW);
-      const edgeDz = Math.max(0, Math.abs(u.z - target.z) - halfH);
-      const edgeDist = Math.hypot(edgeDx, edgeDz);
-
-      if (edgeDist > 2.4) {
+      if (getBuildingEdgeDist(u.x, u.z, target) > SAPPER_REACH) {
         if (u.path.length === 0 || this.tick % 15 === 0) {
           u.path = this._computePathForUnit(u, target.x, target.z);
         }
@@ -819,9 +819,16 @@ export const combatMethods = {
       u.turretYaw = u.yaw;
 
       if (this.isAllyTeam(u.team, target.team)) {
-        // Friendly or allied building: repair continuously at 45 HP/s
-        if (target.hp < target.maxHp) {
-          target.hp = Math.min(target.maxHp, target.hp + 45 * dt);
+        // The Sapper's owner pays only for missing HP. Keep the order
+        // while waiting on Alloy, with no welding effects during a stall.
+        if (target.hp < target.maxHp && (target.buildProgress ?? 1) >= 1) {
+          if (!operationalSapper(u)) return;
+          const wonder = target.type === 'wonder';
+          const rate = wonder ? REPAIR_CONFIG.wonderSapperRate : REPAIR_CONFIG.sapperRate;
+          const cost = wonder ? REPAIR_CONFIG.wonderAlloyPerHp : REPAIR_CONFIG.sapperAlloyPerHp;
+          const restored = this._consumeRepairAlloy(u.team, Math.min(target.maxHp - target.hp, rate * dt), cost, dt);
+          if (restored <= 0) return;
+          target.hp = Math.min(target.maxHp, target.hp + restored);
           u.sparkTimer = Math.max(0, (u.sparkTimer || 0) - dt);
           if (u.sparkTimer <= 0) {
             u.sparkTimer = 0.35;
@@ -1324,6 +1331,7 @@ export const combatMethods = {
     const stepDist = Math.min(
       dist,
       columnSpeed(this, u) *
+        upkeepFactor(this.teams[u.team]?.upkeepShortfallSec) *
         empSpeedMult *
         craterSpeedMult *
         disasterSpeedMult *

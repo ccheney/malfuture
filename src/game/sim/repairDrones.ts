@@ -15,6 +15,7 @@ import type {
 } from '../simulation.js';
 import type { AttackerLike } from './combatDamage.js';
 import { recordKillCredit } from './simHelpers.js';
+import { spendRepairAlloy } from './repairCost.js';
 
 function refreshSwarmTargetPos(
   sim: Simulation,
@@ -248,21 +249,7 @@ export const repairDronesMethods = {
   },
 
   _consumeRepairAlloy(this: Simulation, team: number, hpToHeal: number, alloyPerHp: number, dt: number): number {
-    if (!Number.isFinite(hpToHeal) || hpToHeal <= 0) return 0;
-    const ts = this.teams[team];
-    if (!ts || (ts.alloy ?? 0) <= 0) return 0;
-    const ratePerHp = alloyPerHp > 0 ? alloyPerHp : 0;
-    if (ratePerHp <= 0) return hpToHeal;
-    const fullCost = hpToHeal * ratePerHp;
-    let actualHeal = hpToHeal;
-    let cost = fullCost;
-    if (ts.alloy < fullCost) {
-      actualHeal = ts.alloy / ratePerHp;
-      cost = ts.alloy;
-    }
-    ts.alloy = Math.max(0, ts.alloy - cost);
-    ts.alloyDrain = (ts.alloyDrain || 0) + cost / Math.max(dt, 0.001);
-    return actualHeal;
+    return spendRepairAlloy(this, team, hpToHeal, alloyPerHp, dt);
   },
 
   _getDepotInfluenceSources(this: Simulation, depot: SimBuildingState): InfluenceSource[] {
@@ -494,9 +481,15 @@ export const repairDronesMethods = {
             d.y = lerp(d.y, desiredY, clamp(dt * 8.0, 0, 1));
 
             if ((d.empTimer || 0) <= 1.5) {
-              const healRate = d.healRate || def.healRate || 26;
+              const wonder = tgt.kind === 'building' && tgt.type === 'wonder';
+              const healRate = (d.healRate || def.healRate || 26) * (wonder ? REPAIR_CONFIG.wonderDroneMult : 1);
               const wantHeal = Math.min(tgt.maxHp - tgt.hp, healRate * dt);
-              const healed = this._consumeRepairAlloy(d.team, wantHeal, REPAIR_CONFIG.depotAlloyPerHp, dt);
+              const healed = this._consumeRepairAlloy(
+                d.team,
+                wantHeal,
+                wonder ? REPAIR_CONFIG.wonderAlloyPerHp : REPAIR_CONFIG.depotAlloyPerHp,
+                dt
+              );
               if (healed > 0) {
                 tgt.hp = Math.min(tgt.maxHp, tgt.hp + healed);
                 d.beamActive = true;

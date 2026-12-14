@@ -3,6 +3,7 @@
  * Pure ES module with zero DOM/WebGL dependencies.
  */
 
+import { updateUpkeep } from './sim/upkeep.js';
 import { MAP_SIZE, WORLD_SIZE, clamp, SeededRNG } from '../engine/math.js';
 import {
   SIM_DT,
@@ -2710,6 +2711,7 @@ export class Simulation {
       this._rebuildUnitSpatialGrid();
       this._updateOrbitalSatellite(stepDt);
       this._updateSalvageAndAlloy(stepDt);
+      updateUpkeep(this, stepDt);
       this._updateProduction(stepDt);
       this._updateBuildings(stepDt);
 

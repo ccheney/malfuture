@@ -10,9 +10,12 @@
  *  7. Collapsible Urban Chokepoints
  */
 
+import { upkeepFactor } from './sim/upkeep.js';
 import { popupText, type PopupText } from './simTextKeys.js';
 import { breakWorldStructure } from './sim/structuralDebris.js';
 import { refreshBridgeRiders } from './sim/movementHeight.js';
+import { spendRepairAlloy } from './sim/repairCost.js';
+import { REPAIR_CONFIG } from './config.js';
 import { resolveBridgeGeometry } from './map/bridgeGeometry.js';
 import { onBridgeDeck } from './map/bridgeNavigation.js';
 import { destructionStyle } from './destructionStyle.js';
@@ -1648,28 +1651,30 @@ export class WorldMechanics {
         }
       }
 
-      if (lm.owner >= 0 && lm.type === 'nano_gantry') {
+      if (lm.owner >= 0 && lm.type === 'nano_gantry' && (sim?.teams?.[lm.owner]?.alloy ?? 0) > 0) {
         activeRepairTeams.add(lm.owner);
       }
     }
 
     // Nano-Gantry global out-of-combat mechanical repair (+2.5 HP/s)
     if (activeRepairTeams.size > 0) {
-      const healAmt = 2.5 * dt;
+      const healAmt = TECH_LANDMARKS.nano_gantry.repairPerSec * dt;
       for (let i = 0; i < units.length; i++) {
         const u = units[i];
         if (!u || u.hp <= 0 || u.hp >= u.maxHp) continue;
         if (!activeRepairTeams.has(u.team)) continue;
         if (((u.selfRepairCooldown as number) || 0) <= 0) {
-          u.hp = Math.min(u.maxHp, u.hp + healAmt);
+          const requested = Math.min(u.maxHp - u.hp, healAmt);
+          u.hp += spendRepairAlloy(sim, u.team, requested, REPAIR_CONFIG.fieldAlloyPerHp, dt);
         }
       }
       for (let i = 0; i < buildings.length; i++) {
         const b = buildings[i];
         if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0 || b.hp >= b.maxHp) continue;
-        if (!activeRepairTeams.has(b.team)) continue;
+        if (b.type === 'wonder' || !activeRepairTeams.has(b.team)) continue;
         if (((b.selfRepairCooldown as number) || 0) <= 0) {
-          b.hp = Math.min(b.maxHp, b.hp + healAmt);
+          const requested = Math.min(b.maxHp - b.hp, healAmt);
+          b.hp += spendRepairAlloy(sim, b.team, requested, REPAIR_CONFIG.fieldAlloyPerHp, dt);
         }
       }
     }
@@ -1892,7 +1897,8 @@ export class WorldMechanics {
       if (!sceneRulesOn && isNewSceneRuleItem('garrison', g)) continue;
       if (g.destroyed || g.occupants.length === 0 || g.owner < 0) continue;
 
-      if (g.cooldown > 0) g.cooldown = Math.max(0, g.cooldown - dt);
+      if (g.cooldown > 0)
+        g.cooldown = Math.max(0, g.cooldown - dt * upkeepFactor(sim?.teams?.[g.owner]?.upkeepShortfallSec));
 
       let rocketCount = 0;
       let droidCount = 0;
