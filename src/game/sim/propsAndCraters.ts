@@ -614,7 +614,7 @@ export const propsAndCratersMethods = {
     }
   },
 
-  createCrater(this: Simulation, wx: number, wz: number, radius = 3.0, depth = 0.5): void {
+  createCrater(this: Simulation, wx: number, wz: number, radius = 3.0, depth = 0.5, impactTime?: number): void {
     if (!Number.isFinite(wx) || !Number.isFinite(wz) || radius <= 0 || depth <= 0) return;
     if (!this.map.craterDepth) {
       this.map.craterDepth = new Float32Array(MAP_SIZE * MAP_SIZE);
@@ -684,7 +684,10 @@ export const propsAndCratersMethods = {
     }
 
     this.pathfinder?.invalidateReachabilityCache?.();
-    this.craters.push({ x: wx, z: wz, radius, depth, time: this.time });
+    // Rebuilding terrain after a save or a delayed network delivery must
+    // preserve the original heat age, without replaying impact sounds.
+    const time = typeof impactTime === 'number' && Number.isFinite(impactTime) ? impactTime : this.time;
+    this.craters.push({ x: wx, z: wz, radius, depth, time });
     if (this.crystalSim) {
       this.crystalSim.invalidateWorldHeights?.(minTx - 1, maxTx + 1, minTz - 1, maxTz + 1);
       this.crystalSim._dirty = true;
@@ -693,12 +696,13 @@ export const propsAndCratersMethods = {
       this.craters.shift();
     }
     if (!this._craterHistory) this._craterHistory = [];
-    this._craterHistory.push({ wx, wz, radius, depth });
+    this._craterHistory.push({ wx, wz, radius, depth, time });
     if (this._craterHistory.length > 240) {
       this._craterHistory.shift();
     }
     this._recordNetEvent({
       k: 'crater',
+      time,
       wx: Math.round(wx * 10) / 10,
       wz: Math.round(wz * 10) / 10,
       radius: Math.round(radius * 10) / 10,
@@ -706,7 +710,7 @@ export const propsAndCratersMethods = {
     });
     // The host already sends the impact cue alongside the crater. Rebuilding
     // terrain on the guest must not crowd the original alert out of its queue.
-    if (!this.isNetClient && this._simInitialized && depth >= 0.45) {
+    if (impactTime === undefined && !this.isNetClient && this._simInitialized && depth >= 0.45) {
       this._emitAudioEvent({
         kind: 'crater_impact',
         size: radius >= 3.5 ? 'large' : 'small',

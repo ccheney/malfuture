@@ -286,6 +286,7 @@ interface SavedSalvageNode {
 interface SavedCrater {
   wx?: number;
   wz?: number;
+  time?: number;
   x?: number;
   z?: number;
   radius?: number;
@@ -1434,7 +1435,7 @@ export const serializationMethods = {
       for (let i = 0; i < snap.craters.length; i++) {
         const c = snap.craters[i];
         if (!c) continue;
-        this.createCrater((c.wx ?? c.x) as number, (c.wz ?? c.z) as number, c.radius, c.depth);
+        this.createCrater((c.wx ?? c.x) as number, (c.wz ?? c.z) as number, c.radius, c.depth, c.time ?? 0);
       }
     }
 

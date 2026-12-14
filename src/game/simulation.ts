@@ -837,6 +837,7 @@ export interface AlertPingOptions {
 export interface SimNetEvent {
   seq?: number;
   k: string;
+  time?: number;
   attackerType?: string;
   fx?: Partial<SimEffect>;
   aud?: SimBusAudioEvent;
@@ -1544,7 +1545,7 @@ export class Simulation {
   _collapsingProps: SimProp[];
   _propById: Map<number, SimProp>;
   craters: SimCrater[];
-  _craterHistory?: Array<{ wx: number; wz: number; x?: number; z?: number; radius: number; depth: number }>;
+  _craterHistory?: Array<{ wx: number; wz: number; radius: number; depth: number; time: number }>;
   structuralBreakups: StructuralBreakup[] = [];
   rubblePiles: SimRubblePile[];
   wreckage: SimWreckage[];

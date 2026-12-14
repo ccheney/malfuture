@@ -1092,7 +1092,7 @@ export const netSnapshotApplyMethods = {
             }
           }
         } else if (ev.k === 'crater') {
-          this.createCrater(ev.wx ?? 0, ev.wz ?? 0, ev.radius, ev.depth);
+          this.createCrater(ev.wx ?? 0, ev.wz ?? 0, ev.radius, ev.depth, ev.time);
         } else if (ev.k === 'clearCrystal') {
           this.clearCrystalsInArea(ev.tx ?? 0, ev.tz ?? 0, ev.w ?? 1, ev.h ?? 1);
         } else if (ev.k === 'flat') {

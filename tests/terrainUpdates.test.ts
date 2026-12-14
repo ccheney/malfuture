@@ -120,6 +120,30 @@ test('a guest applies crater events and falls back to the accumulated area when 
   assert.ok(view.draw() < initial.byteLength / 8);
 });
 
+test('older impacts stay cold after a save and a delayed network snapshot', () => {
+  const host = new Simulation(options);
+  host.time = 15;
+  host.createCrater(40, 90, 4, 1);
+  host.time = 76;
+  host.createCrater(300, 80, 4, 1);
+  host.time = 80;
+  const restored = new Simulation(options);
+  assert.ok(restored.restoreState(JSON.parse(JSON.stringify(host.serializeState()))));
+  assert.equal(
+    restored.drainAudioEvents().some((e) => e.kind === 'crater_impact'),
+    false
+  );
+  const guest = new Simulation({ ...options, isNetClient: true });
+  assert.ok(guest.applyNetSnapshot(host.packNetSnapshot(0)));
+  for (const sim of [restored, guest]) {
+    assert.deepEqual(
+      sim.craters.map((c) => c.time),
+      [15, 76]
+    );
+    assert.deepEqual(sim.map.craterDepth, host.map.craterDepth);
+  }
+});
+
 test('collapse motion leaves static scenery cached until the prop and its lights disappear', () => {
   const sim = new Simulation(options);
   const prop = sim.destructibleProps.find((p) => !p.explosive);
