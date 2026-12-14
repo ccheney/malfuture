@@ -91,7 +91,7 @@ test('every transcript line maps to a seek point, with a steady wide camera and 
   for (const shot of shots) assert.deepEqual(shotAt(shot.at, true), shotAt(0, true));
 });
 
-test('the courier boots follow the feet even when texture UVs happen to look like arm weights', () => {
+test('the boots follow the feet even when texture UVs happen to look like arm weights', () => {
   const rest = new Float32Array(VERTEX_STRIDE);
   rest.set([11, 10, 0, 0, 1, 0, 1, 1]);
   const boot = rest.slice(),

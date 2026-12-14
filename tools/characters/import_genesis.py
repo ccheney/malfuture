@@ -193,37 +193,6 @@ def fit(rest, shaped):
     return project
 
 
-def hair_mesh(g, project):
-    # Daz supplies polylines, not renderable faces. Group a deterministic
-    # subset into tapering two-sided ribbons, using a common scalp normal.
-    v = np.array(g["vertices"]["values"], dtype=float)
-    lines = g["polyline_list"]["values"][::11]
-    offsets = project(v[[line[2] for line in lines]])
-    strips, faces, colors, norms = [], [], [], []
-    start = 0
-    palette = [
-        color(t) for t in ("114857", "196577", "236f7c", "338ea0", "215567", "278798")
-    ]
-    for j, (line, delta) in enumerate(zip(lines, offsets)):
-        p = v[line[2:]] + delta
-        if len(p) < 3:
-            continue
-        outward = unit((p - [0, 161, -1]) * [1, 0.84, 0.81])
-        tangent = unit(np.gradient(p, axis=0))
-        width = 0.29 * (1 - np.linspace(0, 1, len(p)) ** 2) + 0.008
-        cross = unit(np.cross(tangent, outward)) * width[:, None]
-        strips.append(np.stack([p - cross, p + cross], axis=1).reshape(-1, 3))
-        norms.append(np.repeat(outward, 2, axis=0))
-        colors.append(np.tile(palette[j % len(palette)], (len(p) * 2, 1)))
-        a = np.arange(start, start + 2 * len(p) - 2, 2)
-        tri = np.stack([a, a + 1, a + 2, a + 2, a + 1, a + 3], axis=1).reshape(-1, 3)
-        faces.extend([tri, tri[:, ::-1]])
-        start += len(p) * 2
-    return mesh(
-        np.vstack(strips), np.vstack(faces), np.vstack(colors), np.vstack(norms)
-    )
-
-
 def convert(archive):
     def part(path):
         d = read_dsf(archive, path)
@@ -246,47 +215,12 @@ def convert(archive):
     cells = geo["polylist"]["values"]
     sub, tris = subdivide(np.column_stack((body, weights)), cells)
     vertices, subweights = sub[:, :3], sub[:, 3:]
-    # Remove the trunk under the opaque outfit. Preserve the neck, shoulders,
-    # upper arms and legs, including all their boundary vertices.
     x, y, _ = vertices[tris].mean(axis=1).T
-    covered = (y > 85) & (y < 136) & (abs(x) < np.where(y < 100, 15.5, 14.5))
-    # The shoulders and upper sleeves are always under the fitted shirt,
-    # including when the performer points and the sleeve rotates.
-    covered |= (abs(x) > 10) & (y > 128) & (y < 141)
     skin = skin_material(vertices)
     # Use the authored material boundary, not a spatial mask through the chin.
     cavity = geo["polygon_material_groups"]["values"].index("Mouth Cavity")
     inside = np.array([f[1] == cavity for f in geo["polylist"]["values"]])
     skin[tris[np.tile(np.repeat(inside, 4), 2)]] = color("572337")
-    skin_normals = normals(vertices, tris)
-    tris_head = tris[y > 149]
-    yield mesh(vertices, tris[~covered], skin, skin_normals, subweights)
-    # A separate dressed, posed look uses the same base and a slight smile.
-    original = body.copy()
-    for side in ["Left", "Right"]:
-        mod = read_dsf(archive, BASE + "Morphs/Daz 3D/FACS/facs_bs_MouthSmile" + side)[
-            "modifier_library"
-        ][0]
-        data = np.array(mod["morph"]["deltas"]["values"])
-        original[data[:, 0].astype(int)] += data[:, 1:] * 0.56
-    posed, _ = subdivide(original, cells)
-    torso = subweights[:, 0] < 0.5
-    height = posed[:, 1]
-    fabric = torso & (
-        (height < 96 + abs(posed[:, 0]) * 0.34)
-        | ((height > 114 - 0.16 * abs(posed[:, 0])) & (height < 132.6))
-    )
-    posed[fabric] += skin_normals[fabric] * 0.34
-    portrait = list(
-        wardrobe.sol_outfit(
-            mesh,
-            np.column_stack((posed, subweights[:, 0])),
-            tris,
-            normals(posed, tris),
-            skin,
-            color,
-        )
-    )
     # Fully lined skirt and crop top. Omit the covered surfaces and feet.
     shaped = wardrobe.face(vertices)
     hidden = (
@@ -299,6 +233,7 @@ def convert(archive):
             tris[~hidden],
             wardrobe.portrait_color(vertices, skin),
             wardrobe.portrait_normals(shaped, normals(shaped, tris)),
+            subweights,
         )
     ]
     # June's loose sweater, boots and hair are authored in the viewer.
@@ -332,28 +267,26 @@ def convert(archive):
             tris[exposed],
             june_skin,
             wardrobe.portrait_normals(june_shape, normals(june_shape, tris)),
+            subweights,
         )
     ]
-    for directory, file, colors in [
-        ("G9 Base Shirt", "G9BaseShirt", ["194452", "172132", "26cbcf", "192333"]),
-        ("G9 Base Shorts", "EssentialShortsG9", ["df8744", "31283e", "191a28"]),
+    for directory, file in [
+        ("G9 Base Shirt", "G9BaseShirt"),
+        ("G9 Base Shorts", "EssentialShortsG9"),
     ]:
         root = ESSENTIALS + directory + "/"
         doc, geo, xyz = part(root + file)
         morph(archive, root + "Morphs/Daz 3D/Base/BaseFeminine_body_bs_Body", xyz)
-        fit_weights = None
+        tris, _ = triangles(geo)
         if file == "G9BaseShirt":
             fit_weights = relaxed_pose(doc, xyz, pivots)
-            # Ease the hem over the shorts. Daz normally does this with a
-            # collision modifier at render time.
-            amount = np.clip((101 - xyz[:, 1]) / 9, 0, 1)
-            xyz[:, 0] *= 1 + 0.075 * amount
-            xyz[:, 2] = (xyz[:, 2] + 2) * (1 + 0.095 * amount) - 2
-        tris, surfaces = triangles(geo)
-        normals_all = normals(xyz, tris)
-        if file == "G9BaseShirt":
-            mara.extend(wardrobe.knotted_tee(mesh, xyz, tris, normals_all, color))
+            mara.extend(
+                wardrobe.knotted_tee(
+                    mesh, xyz, tris, normals(xyz, tris), color, fit_weights
+                )
+            )
         else:
+            normals_all = normals(xyz, tris)
             june.append(mesh(xyz, tris, color("39312b"), normals_all))
             mara.append(
                 mesh(
@@ -363,12 +296,6 @@ def convert(archive):
                     normals_all,
                 )
             )
-        for i, tint in enumerate(colors):
-            if np.any(surfaces == i):
-                yield mesh(
-                    xyz, tris[surfaces == i], color(tint), normals_all, fit_weights
-                )
-
     eye_doc, geo, xyz = part("Genesis 9/Genesis 9 Eyes/Genesis9Eyes")
 
     # Subdivide the eye surface before painting concentric iris details.
@@ -399,7 +326,6 @@ def convert(archive):
         ]:
             eyes[(radius < r) & (dz > 0)] = color(tint)
         eyes[(np.hypot(dx + 0.18, dy - 0.22) < 0.095) & (dz > 0)] = color("ffffff")
-    yield mesh(xyz, tris, eyes)
     iris = np.min(
         [np.linalg.norm((xyz - pivots[s + "_eye"])[:, :2], axis=1) for s in ["l", "r"]],
         axis=0,
@@ -411,12 +337,9 @@ def convert(archive):
     amber[(iris < 0.57) & (iris > 0.28)] = color("97431b")
     amber[(iris < 0.47) & (iris > 0.28) & (xyz[:, 1] < 158.44)] = color("dc8a38")
     june.append(mesh(wardrobe.face(xyz, june=True), tris, amber))
-    eyes[(iris < 0.55) & (iris > 0.30)] = color("e27242")
-    portrait.append(mesh(xyz, tris, eyes))
-
-    for file, tint in [
-        ("Genesis 9/Genesis 9 Eyelashes/Genesis9Eyelashes", "251528"),
-        (ESSENTIALS + "G9 Eyebrows Card Style 01/G9Eyebrows_CS01_8092", "203444"),
+    for file in [
+        "Genesis 9/Genesis 9 Eyelashes/Genesis9Eyelashes",
+        ESSENTIALS + "G9 Eyebrows Card Style 01/G9Eyebrows_CS01_8092",
     ]:
         _, geo, xyz = part(file)
         xyz += project(xyz)
@@ -437,8 +360,6 @@ def convert(archive):
                 u, [0.9, 1.8, 3, 4.1, 5.75], [160, 160.22, 160.52, 160.69, 159.85]
             )
             xyz[:, 1] = ridge + (xyz[:, 1] - ridge) * 0.44
-        yield mesh(xyz, tris, color(tint))
-        portrait.append(mesh(xyz, tris, color("532634")))
         june.append(
             mesh(
                 wardrobe.face(xyz, june=True),
@@ -453,22 +374,7 @@ def convert(archive):
                 color("311420" if "Eyelashes" in file else "893424"),
             )
         )
-    _, geo, _ = part(ESSENTIALS + "G9 Base dForce Pixie Hair/dForce Pixie Cut_708408")
-    # The dynamic hair asset only contains strands. Use the actual root
-    # distribution to fill in the scalp between them, following the skin.
-    roots = np.array(geo["vertices"]["values"])[
-        [strand[2] for strand in geo["polyline_list"]["values"]]
-    ]
-    tree = cKDTree(roots + project(roots))
-    head = tris_head
-    near = tree.query(vertices[head].mean(axis=1))[0] < 1.04
-    yield mesh(
-        vertices + 0.06 * skin_normals, head[near], color("164c5b"), skin_normals
-    )
-    yield hair_mesh(geo, project)
-    yield combine(portrait)
-    yield combine(mara)
-    yield combine(june)
+    return combine(mara), combine(june)
 
 
 def combine(parts):
@@ -486,25 +392,18 @@ def combine(parts):
 
 
 def write_preview(path, parts):
-    *base, hair, portrait, mara, june = parts
-    body = combine(base)
-    v, i = combine([body, hair, portrait, mara, june])
+    mara, june = parts
+    v, i = combine([mara, june])
     path.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
         tmp = Path(out.name)
         out.write(
             struct.pack(
-                "<4sIIIIIIIIIII",
+                "<4sIIIII",
                 b"G9MF",
-                5,
+                6,
                 len(v),
                 len(i),
-                len(body[0]),
-                len(body[1]),
-                len(hair[0]),
-                len(hair[1]),
-                len(portrait[0]),
-                len(portrait[1]),
                 len(mara[0]),
                 len(mara[1]),
             )

@@ -37,7 +37,7 @@ export function poseGenesis(src: Float32Array, out: Float32Array, role: string, 
     let a = base,
       b = chest,
       u = smoothstep(88, 115, y);
-    if (y > 140 || role === 'hair') {
+    if (y > 140 && role !== 'sleeves') {
       a = chest;
       b = head;
       u = smoothstep(140, 149, y);
@@ -50,17 +50,17 @@ export function poseGenesis(src: Float32Array, out: Float32Array, role: string, 
           else if (z > 8.25) y += (158.5 - y) * p.blink * 0.94;
         }
       }
-    } else if ((role === 'body' && src[i + 6] > 0.001) || (role === 'accessories' && ax > 20 && y > 96 && y < 109)) {
+    } else if ((role === 'body' && src[i + 6] > 0.001) || role === 'sleeves') {
       const arm = arms[side],
-        upper = src[i + 6],
-        lower = src[i + 7];
+        upper = role === 'sleeves' ? 1 - smoothstep(130, 140, y) : src[i + 6],
+        lower = role === 'sleeves' ? 1 - smoothstep(106, 117, y) : src[i + 7];
       a = chest;
       b = arm.upper;
       u = upper;
-      if (lower > 0 || role === 'accessories') {
+      if (lower > 0) {
         a = arm.upper;
         b = arm.lower;
-        u = role === 'accessories' ? 1 : lower;
+        u = lower;
       }
       if (y < 92) {
         a = arm.lower;

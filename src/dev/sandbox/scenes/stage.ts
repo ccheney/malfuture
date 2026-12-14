@@ -13,8 +13,8 @@ export function installCast(
   features: ModelMap<UploadedMeshLike>,
   characters: CharacterModel[]
 ) {
-  const cast = characters.filter((c) => c.id === 'genesis9' || c.id === 'genesis9-pixie');
-  if (!cast.length) return () => () => [];
+  const cast = characters.filter((c) => c.id === 'june' || c.id === 'mara');
+  if (cast.length !== 2) return () => () => [];
   const set = uploadMesh(gl, depot());
   features.berth = { id: 'berth', parts: { body: { mesh: set, pivot: [0, 0, 0], parent: null } }, mesh: set };
   for (const c of cast) {

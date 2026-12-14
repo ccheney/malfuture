@@ -14,7 +14,7 @@ const chestnut = paint('41241b'),
   caramel = paint('9f623c'),
   straw = paint('e3ad71');
 
-function hoodie(m: Sculpt) {
+function hoodie(m: Sculpt, sleeves: Sculpt) {
   locks(
     m,
     blue,
@@ -94,7 +94,7 @@ function hoodie(m: Sculpt) {
     sleeve.line(navy, 0.091, [38.5, 90.36, 7.45], [36.93, 91.48, 6.85], [34.17, 94.05, 5.78]);
     sleeve.line(stitch, 0.1, [39.15, 96.88, 4.03], [36, 95, 6.21], [33.96, 94.67, 5.72]);
     sleeve.line(stitch, 0.084, [22.6, 125, 1.54], [24.14, 118.09, 1.79], [27.3, 114.16, 1.91]);
-    m.merge(sleeve, { scale: [side, 1, 1] });
+    sleeves.merge(sleeve, { scale: [side, 1, 1] });
     m.line(navy, 0.11, [side * 15.64, 105.22, 5.89], [side * 13.18, 103.61, 9.14], [side * 10.21, 103.47, 11.41]);
     m.line(stitch, 0.084, [side * 15.75, 109, 2.81], [side * 14.8, 107.13, 5.51], [side * 13.7, 106.29, 7.08]);
     m.line(
@@ -479,8 +479,9 @@ function hair(m: Sculpt) {
 }
 export function juneLook() {
   const m = new Sculpt();
-  hoodie(m);
+  const sleeves = new Sculpt();
+  hoodie(m, sleeves);
   boots(m);
   hair(m);
-  return m.build();
+  return { accessories: m.build(), sleeves: sleeves.build() };
 }

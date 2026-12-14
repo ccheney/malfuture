@@ -40,84 +40,15 @@ def partition(vertices, triangles, distance):
     return np.vstack(additions), np.vstack(groups[0]), np.vstack(groups[1])
 
 
-def panels(mesh, vertices, tris, normals, base, rules):
+def panels(mesh, vertices, tris, normals, base, rules, weights):
     # Rules select successive material regions, from trim to main fabric.
-    data = np.column_stack((vertices, normals, np.broadcast_to(base, vertices.shape)))
+    data = np.column_stack((vertices, normals, weights))
     for field, tint in rules:
         data, tris, group = partition(data, tris, field(*data[:, :3].T))
         if tint is not None and len(group):
-            yield mesh(data[:, :3], group, tint, data[:, 3:6])
+            yield mesh(data[:, :3], group, tint, data[:, 3:6], data[:, 6:])
     if len(tris):
-        yield mesh(data[:, :3], tris, data[:, 6:9], data[:, 3:6])
-
-
-def sol_outfit(mesh, xyz, tris, normals, skin, color):
-    def waist(x):
-        return 95.5 + 0.34 * np.abs(x)
-
-    def hem(x):
-        return 114 - 0.16 * np.abs(x)
-
-    def mark(x, y, z):
-        u = np.abs(x)
-        center = 101 + 0.76 * np.minimum(u, 8) + np.maximum(0, u - 8) * 1.79
-        return np.minimum.reduce([u - 3.8, z + 1, 1.0 - np.abs(y - center)])
-
-    def upper(x, y, z):
-        return np.minimum(132.6 - y, y - hem(x))
-
-    # Separate the arms from the trunk at the armholes using the skin weights.
-    arm = xyz[:, 3] > 0.5
-    limb = arm[tris].sum(axis=1) >= 2
-    body = xyz[:, :3]
-    yield from panels(
-        mesh,
-        body,
-        tris[limb],
-        normals,
-        skin,
-        [
-            (
-                lambda x, y, z: 1.15 - np.abs(y - 122 - 0.48 * (np.abs(x) - 20)),
-                color("4f46ac"),
-            ),
-        ],
-    )
-    yield from panels(
-        mesh,
-        body,
-        tris[~limb],
-        normals,
-        skin,
-        [
-            (lambda x, y, z: 8 - y, None),
-            (
-                lambda x, y, z: np.minimum(
-                    waist(x) - y, np.abs(x) - 13.5 - 0.045 * (y - 95)
-                ),
-                color("2d5155"),
-            ),
-            (
-                lambda x, y, z: np.minimum(waist(x) - y, y - waist(x) + 3.5),
-                color("849659"),
-            ),
-            (lambda x, y, z: waist(x) - y, color("687c48")),
-            (
-                lambda x, y, z: np.minimum(upper(x, y, z), hem(x) + 1.05 - y),
-                color("6497b0"),
-            ),
-            (
-                lambda x, y, z: np.minimum(upper(x, y, z), x - 7 + 0.2 * (y - 120)),
-                color("1f4554"),
-            ),
-            (
-                lambda x, y, z: np.minimum(upper(x, y, z), x - 4 + 0.2 * (y - 120)),
-                color("376971"),
-            ),
-            (upper, color("86a86a")),
-            (mark, color("6846bf")),
-        ],
-    )
+        yield mesh(data[:, :3], tris, base, data[:, 3:6], data[:, 6:])
 
 
 def face(points, *, june=False):
@@ -176,7 +107,7 @@ def portrait_normals(xyz, normals):
     return blended / np.maximum(1e-9, np.linalg.norm(blended, axis=1, keepdims=True))
 
 
-def knotted_tee(mesh, xyz, tris, normals, color):
+def knotted_tee(mesh, xyz, tris, normals, color, weights):
     def neckline(x, y, z):
         return y - 136.3 - 0.055 * x**2
 
@@ -211,4 +142,5 @@ def knotted_tee(mesh, xyz, tris, normals, color):
                 color("994626"),
             ),
         ],
+        weights,
     )

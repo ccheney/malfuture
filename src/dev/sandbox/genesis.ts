@@ -1,16 +1,14 @@
 import { juneLook } from './june.js';
 import { maraLook } from './mara.js';
 import type { CharacterModel } from '../../assets/characters/index.js';
-import { solLook } from './sol.js';
-import { courierLook } from './genesisLook.js';
 import { VERTEX_STRIDE } from '../../engine/meshBuilder.js';
 
 // The private converter emits one interleaved, indexed mesh in the same
 // layout as the procedural characters. Reject stale or incomplete caches.
 export function decodeGenesis(data: ArrayBuffer): CharacterModel[] {
   const header = new DataView(data);
-  const headerSize = 48;
-  if (data.byteLength < headerSize || header.getUint32(0) !== 0x47394d46 || header.getUint32(4, true) !== 5)
+  const headerSize = 24;
+  if (data.byteLength < headerSize || header.getUint32(0) !== 0x47394d46 || header.getUint32(4, true) !== 6)
     throw new Error('Unsupported Genesis preview');
   const vertexCount = header.getUint32(8, true),
     indexCount = header.getUint32(12, true);
@@ -43,57 +41,29 @@ export function decodeGenesis(data: ArrayBuffer): CharacterModel[] {
     startIndex = endIndex;
     return result;
   }
-  const body = section(16),
-    pixie = section(24),
-    sol = section(32),
-    mara = section(40),
+  const mara = section(16),
     june = section();
-  const hoodie = juneLook();
-  const copper = maraLook();
-  const braid = solLook();
-  const look = courierLook();
-  return [
-    {
-      id: 'june',
+  function character(
+    id: string,
+    name: string,
+    body: CharacterModel['parts'][string],
+    look: ReturnType<typeof juneLook>
+  ): CharacterModel {
+    const { accessories, sleeves } = look;
+    return {
+      id,
       kind: 'character',
-      name: 'June',
-      role: 'Genesis 9 · MALFUTURE',
-      mesh: june.mesh,
-      parts: { body: june, accessories: part(hoodie.vertices, hoodie.indices) },
-    },
-    {
-      id: 'mara',
-      kind: 'character',
-      name: 'Mara',
-      role: 'Genesis 9 · MALFUTURE',
-      mesh: mara.mesh,
-      parts: { body: mara, accessories: part(copper.vertices, copper.indices) },
-    },
-    {
-      id: 'sol',
-      kind: 'character',
-      name: 'Sol',
-      role: 'Genesis 9 · MALFUTURE',
-      mesh: sol.mesh,
-      parts: { body: sol, accessories: part(braid.vertices, braid.indices) },
-    },
-    {
-      id: 'genesis9',
-      kind: 'character',
-      name: 'Genesis 9',
-      role: 'Base Feminine · MALFUTURE',
+      name,
+      role: 'MALFUTURE',
       mesh: body.mesh,
-      parts: { body, accessories: part(look.vertices, look.indices) },
-    },
-    {
-      id: 'genesis9-pixie',
-      kind: 'character',
-      name: 'Genesis 9 · Pixie',
-      role: 'Base Feminine · Daz Originals',
-      mesh: body.mesh,
-      parts: { body, hair: pixie },
-    },
-  ];
+      parts: {
+        body,
+        accessories: part(accessories.vertices, accessories.indices),
+        sleeves: part(sleeves.vertices, sleeves.indices),
+      },
+    };
+  }
+  return [character('june', 'June', june, juneLook()), character('mara', 'Mara', mara, maraLook())];
 }
 
 export async function loadGenesis(): Promise<CharacterModel[]> {

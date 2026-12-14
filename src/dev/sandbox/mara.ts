@@ -7,7 +7,7 @@ const leather = paint('3b262c'),
   cotton = paint('d8c7a6'),
   tan = paint('be905c');
 
-export function sneakers(m: Sculpt) {
+function sneakers(m: Sculpt) {
   for (const s of [-1, 1]) {
     const shoe = new Sculpt();
     shoe.loft(piping, [
@@ -58,7 +58,7 @@ export function sneakers(m: Sculpt) {
   }
 }
 
-function separates(m: Sculpt) {
+function separates(m: Sculpt, sleeves: Sculpt) {
   const wool = paint('493339'),
     fold = paint('362127'),
     trim = paint('b66229');
@@ -91,7 +91,7 @@ function separates(m: Sculpt) {
       [-1.55, 4.93, 4.68, 0, 0, 0.33],
       [-1.1, 4.95, 4.8, 0, 0, 0.29],
     ]);
-    m.merge(wrap, { pos: [24 * s, 107, -3.42], rot: [-0.27, 0, 0.37 * s] });
+    sleeves.merge(wrap, { pos: [24 * s, 107, -3.42], rot: [-0.27, 0, 0.37 * s] });
     const sleeve = new Sculpt();
     sleeve.loft(cotton, [
       [-1.33, 5.26, 5.41],
@@ -102,12 +102,12 @@ function separates(m: Sculpt) {
       [-0.84, 5.6, 5.65, 0, 0, 0.46],
       [-0.23, 5.85, 5.9, 0, 0, 0.46],
     ]);
-    m.merge(sleeve, { pos: [19.53 * s, 123.4, -4.35], rot: [-0.03, 0, 0.24 * s] });
+    sleeves.merge(sleeve, { pos: [19.53 * s, 123.4, -4.35], rot: [-0.03, 0, 0.24 * s] });
   }
   for (const y of [88, 91]) {
     const band = new Sculpt();
     band.addCylinder(0, 0, 0, 3.58, 3.56, 0.93, 24, leather);
-    m.merge(band, { pos: [32 - (y - 88) * 0.38, y, 1.98 - (y - 88) * 0.28], rot: [-0.34, 0, 0.38] });
+    sleeves.merge(band, { pos: [32 - (y - 88) * 0.38, y, 1.98 - (y - 88) * 0.28], rot: [-0.34, 0, 0.38] });
   }
   // Taper each pleat into the waistband, with a folded return at the seam.
   const rows = [
@@ -354,7 +354,8 @@ function copper(m: Sculpt) {
 export function maraLook() {
   const m = new Sculpt();
   copper(m);
-  separates(m);
+  const sleeves = new Sculpt();
+  separates(m, sleeves);
   sneakers(m);
-  return m.build();
+  return { accessories: m.build(), sleeves: sleeves.build() };
 }
