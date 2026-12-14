@@ -4,8 +4,11 @@ import { Simulation } from '../src/game/simulation.js';
 import { generateMap, BIOME, STARTER_SCRAP_ALLOY, type GameMapLike } from '../src/game/mapGen.js';
 import { Pathfinder } from '../src/game/pathfinding.js';
 import { maglevBlocksTile } from '../src/game/map/maglevClearance.js';
-import { forEachCardinalNeighbor } from '../src/game/map/constants.js';
+import { CARDINAL_DIRS, forEachCardinalNeighbor } from '../src/game/map/constants.js';
+import { FIELD_DIST_UNREACHABLE } from '../src/game/map/fields.js';
 import { stampSpawnRidges } from '../src/game/map/spawnRidges.js';
+
+const plateauMaps = new Set(['rustbasin', 'vitrix_basin']);
 
 // The graph-only recipe ends before freight, objective and ridge placement.
 // Compare with that terrain to distinguish new rock from existing mesas.
@@ -18,8 +21,15 @@ function newRidges(map: GameMapLike) {
     assert.equal(map.walkGrid[i], 0);
     assert.equal(map.buildGrid[i], 0);
     assert.ok(map.heights[i] > before.heights[i] + 0.5);
-    assert.equal(map.fields?.lanes[i], 0);
-    assert.equal(map.fields?.anchorLanes?.[i], 0);
+    assert.ok(map.fields && map.fields.distToRoad[i] > 0, 'road and track centerlines stay clear');
+    if (plateauMaps.has(map.id)) {
+      // Widened route buffers may extend onto a plateau flank, but the
+      // actual route field must be recomputed with the new blockers.
+      for (const distances of map.fields.spawnPathDistances) assert.equal(distances[i], FIELD_DIST_UNREACHABLE);
+    } else {
+      assert.equal(map.fields?.lanes[i], 0);
+      assert.equal(map.fields?.anchorLanes?.[i], 0);
+    }
     assert.equal(maglevBlocksTile(map.maglevRoute, i), false);
     rock.add(i);
   }
@@ -37,8 +47,7 @@ function newRidges(map: GameMapLike) {
 }
 
 for (const id of [
-  'rustbasin',
-  'vitrix_basin',
+  ...plateauMaps,
   'caldera',
   'terrace_mesa',
   'triad_foundry',
@@ -55,15 +64,22 @@ for (const id of [
     assert.equal(new Set(groups.map((g) => g.length)).size, 1);
     for (const sp of spawns) {
       const flanks = new Set<number>();
+      const sides = new Set<number>();
       for (const group of groups) {
-        const dx = (group[0] % size) - sp.tx,
-          dz = Math.floor(group[0] / size) - sp.tz;
+        const xs = group.map((i) => (i % size) - sp.tx);
+        const zs = group.map((i) => Math.floor(i / size) - sp.tz);
+        const dx = (Math.min(...xs) + Math.max(...xs)) / 2;
+        const dz = (Math.min(...zs) + Math.max(...zs)) / 2;
         if (Math.hypot(dx, dz) > 26) continue;
         flanks.add(Math.sign(dx * (size / 2 - sp.tz) - dz * (size / 2 - sp.tx)));
         assert.ok(group.length >= 9);
-        if (id === 'rustbasin' || id === 'vitrix_basin') {
-          assert.equal(group.length, 9);
-          assert.ok(Math.min(Math.abs(dx), Math.abs(dz)) >= 8, 'rock stays near a corner');
+        if (plateauMaps.has(id)) {
+          const width = Math.max(...xs) - Math.min(...xs) + 1;
+          const depth = Math.max(...zs) - Math.min(...zs) + 1;
+          assert.equal(group.length, 38);
+          assert.equal(Math.min(width, depth), 4);
+          assert.equal(Math.max(width, depth), 11);
+          sides.add(width > depth ? Math.sign(dz) * size : Math.sign(dx));
         }
         for (const i of group)
           forEachCardinalNeighbor(i, size, (n) => {
@@ -73,6 +89,7 @@ for (const id of [
           });
       }
       assert.deepEqual(flanks, new Set([-1, 1]));
+      if (plateauMaps.has(id)) assert.equal(sides.size, 2);
       for (let z = -10; z <= 10; z++)
         for (let x = -10; x <= 10; x++) {
           const i = (sp.tz + z) * size + sp.tx + x;
@@ -83,7 +100,7 @@ for (const id of [
   });
 }
 
-for (const id of ['rustbasin', 'vitrix_basin']) {
+for (const id of plateauMaps) {
   test(`${id} leaves all four plateau sides open and a straight haul to each starter pile`, () => {
     const map = generateMap(id, 1337);
     const sim = new Simulation(map, { mapId: id, enableAI: false });
@@ -101,25 +118,34 @@ for (const id of ['rustbasin', 'vitrix_basin']) {
       const x = sp.tx + Math.round(((pile.tx - sp.tx) * 9) / run);
       const z = sp.tz + Math.round(((pile.tz - sp.tz) * 9) / run);
       assert.ok(sim.pathfinder.hasLineOfSight(x, z, pile.tx, pile.tz, { teamId: team }));
+      assert.ok(
+        map.initialCrystals.some(
+          (c) => Math.hypot(c.tx - sp.tx, c.tz - sp.tz) < 27 && ground.hasLineOfSight(sp.tx, sp.tz, c.tx, c.tz)
+        ),
+        'a direct route to starter Vitrix remains open'
+      );
 
-      // The old rock ring left only a pair of narrow highway exits. Count
-      // uninterrupted lanes over the grade, including actual prop obstacles.
-      for (const [dx, dz] of [
-        [1, 0],
-        [-1, 0],
-        [0, 1],
-        [0, -1],
-      ]) {
+      // Each side retains room for a formation, including scenery. The
+      // two sides without a ridge should remain open nearly edge to edge.
+      let wide = 0;
+      for (const [dx, dz] of CARDINAL_DIRS) {
         let open = 0;
         for (let offset = -9; offset <= 9; offset++) {
           const tx = sp.tx + dz * offset;
           const tz = sp.tz + dx * offset;
           if (ground.hasLineOfSight(tx, tz, tx + dx * 14, tz + dz * 14)) open++;
         }
-        assert.ok(open >= 10, `base ${team} has only ${open} open lanes toward (${dx},${dz})`);
+        assert.ok(open >= 7, `base ${team} has only ${open} open lanes toward (${dx},${dz})`);
+        if (open >= 15) wide++;
       }
+      assert.ok(wide >= 2);
     }
-    for (const ridge of newRidges(map)) assertWallExtension(sim, map, ridge);
+    const ridges = newRidges(map);
+    assert.equal(ridges.length, 2 * map.spawns.length);
+    for (const ridge of ridges) {
+      assert.equal(ridge.length, 38);
+      assertWallExtension(sim, map, ridge);
+    }
   });
 }
 

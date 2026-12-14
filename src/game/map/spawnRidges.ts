@@ -3,12 +3,11 @@ import { computeMapFields, FIELD_DIST_UNREACHABLE, type MapFields } from './fiel
 import { maglevBlocksTile } from './maglevClearance.js';
 import { refreshCornerHeightsAround } from './terrainMesh.js';
 
-// Most flanks shift toward the centre. On raised bases, favour the two
-// nearest free corners instead, leaving the middle of every side open.
-type RidgePosition = number | 'corner';
-const profiles = new Map<string, readonly [halfLength: number, position: RidgePosition]>([
-  ['rustbasin', [2, 'corner']],
-  ['vitrix_basin', [2, 'corner']],
+// Most spurs are offset toward map centre from each flank. The two
+// raised presets instead have a long wall attachment on each of two sides.
+const profiles = new Map<string, readonly [halfLength: number, position: number | 'plateau']>([
+  ['rustbasin', [5, 'plateau']],
+  ['vitrix_basin', [5, 'plateau']],
   ['caldera', [3, 7]],
   ['terrace_mesa', [4, 6]],
   ['triad_foundry', [3, 0]],
@@ -59,12 +58,14 @@ interface Spur {
   along: number;
   across: number;
   half: number;
+  plateau?: boolean;
 }
 
-// Broken back edge, a three-tile-wide crest and thin, low tips. The front
-// face is straight so a one-tile wall can meet either tip without a gap.
-function inSpur(along: number, across: number, half: number) {
-  return Math.abs(across) <= 1 && Math.abs(along) + across + 1 <= half;
+// A straight inside face lets a wall join the rock at either end. The
+// broader plateau crest tapers from two full rows to narrower outer rows.
+function inSpur(along: number, across: number, half: number, plateau = false) {
+  const inset = plateau ? Math.max(0, across) : across + 1;
+  return across >= -1 && across <= (plateau ? 2 : 1) && Math.abs(along) + inset <= half;
 }
 
 function clearFlank(
@@ -73,7 +74,8 @@ function clearFlank(
   reserved: Uint8Array,
   team: number,
   starter: TilePoint,
-  halfLength: number
+  halfLength: number,
+  plateau: boolean
 ) {
   const { size, walkGrid, buildGrid, biomes } = map;
   const spawn = map.spawns[team];
@@ -101,9 +103,8 @@ function clearFlank(
       if (
         Math.max(Math.abs(dx), Math.abs(dz)) < 12 ||
         biomes[i] !== BIOME.DIRT ||
-        fields.lanes[i] ||
-        fields.anchorLanes?.[i] ||
-        fields.distToRoad[i] < 2
+        fields.distToRoad[i] < (plateau ? 1 : 2) ||
+        (!plateau && (fields.lanes[i] || fields.anchorLanes?.[i]))
       )
         continue;
       if (starter && distToSegment(tx, tz, spawn.tx, spawn.tz, starter.tx, starter.tz) < 4) continue;
@@ -132,7 +133,7 @@ function pickFlank(
   clear: Uint8Array,
   side: number,
   half: number,
-  position: RidgePosition
+  position: number
 ): Spur | undefined {
   const { size } = map;
   const fx = size / 2 - spawn.tx,
@@ -147,11 +148,8 @@ function pickFlank(
       if (clear[center] !== ROCK) continue;
       const lateral = (side * (fx * dz - fz * dx)) / norm,
         inward = (fx * dx + fz * dz) / norm;
-      if (lateral < 10 || (position !== 'corner' && inward < -7)) continue;
-      const score =
-        position === 'corner'
-          ? (Math.abs(dx) - 13) ** 2 + (Math.abs(dz) - 13) ** 2
-          : (lateral - FLANK_DISTANCE) ** 2 + (inward - position) ** 2;
+      if (lateral < 10 || inward < -7) continue;
+      const score = (lateral - FLANK_DISTANCE) ** 2 + (inward - position) ** 2;
       if (score >= bestScore) continue;
       const eastWest = Math.abs(dz) > Math.abs(dx);
       const along = eastWest ? 1 : size,
@@ -165,16 +163,87 @@ function pickFlank(
   return best;
 }
 
+interface PlateauRidge extends Spur {
+  dx: number;
+  dz: number;
+  flank: number;
+  score: number;
+}
+
+// The graded slopes can support a four-tile-deep ridge. Keep a clear apron
+// around it and always exclude actual roads, rail, deposits and their direct
+// approaches. Prefer to miss the wider route buffers too. The scene stage
+// computes the final walking lanes around the new terrain.
+function plateauCost(spur: Spur, clear: Uint8Array, fields: MapFields): number {
+  const { center, along, across, half } = spur;
+  let cost = 0;
+  for (let j = -half - 1; j <= half + 1; j++) {
+    for (let k = -2; k <= 3; k++) {
+      const i = center + j * along + k * across;
+      const rock = inSpur(j, k, half, true);
+      if (clear[i] < (rock ? ROCK : SHOULDER)) return Infinity;
+      if (!rock) continue;
+      if (fields.lanes[i]) cost++;
+      if (fields.anchorLanes?.[i]) cost += 2;
+      if (fields.distToRoad[i] < 2) cost += 2;
+    }
+  }
+  return cost;
+}
+
+function pickPlateauRidges(
+  size: number,
+  fields: MapFields,
+  spawn: TilePoint,
+  clear: Uint8Array,
+  half: number
+): Spur[] | undefined {
+  const candidates: PlateauRidge[] = [];
+  const origin = spawn.tz * size + spawn.tx;
+  let best: Spur[] | undefined;
+  let bestScore = Infinity;
+  for (const across of [-size, size, -1, 1]) {
+    const along = Math.abs(across) === 1 ? size : 1;
+    // Aim for half of the 21-tile edge, shifting along it to clear an exit.
+    for (let face = 12; face <= 15; face++) {
+      for (let shift = -11; shift <= 11; shift++) {
+        const center = origin + across * (face + 1) + shift * along;
+        const spur = { center, along, across, half, plateau: true };
+        const score = (face - 12) * 18 + (Math.abs(shift) - 5) ** 2 * 4 + plateauCost(spur, clear, fields);
+        if (score >= bestScore) continue;
+        const dx = (center % size) - spawn.tx;
+        const dz = Math.floor(center / size) - spawn.tz;
+        const flank = Math.sign(dx * (size / 2 - spawn.tz) - dz * (size / 2 - spawn.tx));
+        for (const other of candidates) {
+          if (other.across === across || flank === other.flank) continue;
+          // Keep a walkable gap where two perpendicular ridges approach a corner.
+          if (Math.abs(dx - other.dx) <= half + 3 && Math.abs(dz - other.dz) <= half + 3) continue;
+          if (score + other.score >= bestScore) continue;
+          best = [other, spur];
+          bestScore = score + other.score;
+        }
+        candidates.push({ ...spur, score, dx, dz, flank });
+      }
+    }
+  }
+  return best;
+}
+
 function paintSpur(map: GameMapLike, spur: Spur, used: Set<number>, changed: number[]) {
   const { center, along, across, half } = spur;
   const base = map.heights[center];
   for (let j = -half; j <= half; j++)
-    for (let k = -1; k <= 1; k++) {
-      if (!inSpur(j, k, half)) continue;
+    for (let k = -1; k <= (spur.plateau ? 2 : 1); k++) {
+      if (!inSpur(j, k, half, spur.plateau)) continue;
       const i = center + j * along + k * across;
       map.walkGrid[i] = map.buildGrid[i] = 0;
       map.biomes[i] = BIOME.CLIFF;
-      map.heights[i] = base + 1.34 + Math.min(3, half - Math.abs(j)) * 0.31 + (k === 0 ? 0.29 : 0);
+      map.heights[i] = spur.plateau
+        ? Math.max(base, map.heights[i]) +
+          1.4 +
+          Math.min(3, half - Math.abs(j)) * 0.38 +
+          (k === 0 ? 0.58 : k === 1 ? 0.3 : 0)
+        : base + 1.34 + Math.min(3, half - Math.abs(j)) * 0.31 + (k === 0 ? 0.29 : 0);
       map.moisture[i] = 0.08;
       used.add(i);
       changed.push(i);
@@ -186,18 +255,20 @@ export function stampSpawnRidges(map: GameMapLike, starters: readonly TilePoint[
   const profile = profiles.get(map.id);
   if (!profile) return;
   const [halfLength, position] = profile;
-  // Keep pre-ridge shortest paths to other spawns, resources and contested
-  // objectives. The scene stage derives fresh fields after painting.
   const fields = computeMapFields(map);
   const reserved = reservations(map, starters, used);
-  const masks = map.spawns.map((_, i) => clearFlank(map, fields, reserved, i, starters[i], halfLength));
-  // A custom seed may put an objective on a preferred flank. Shorten every
-  // player's pair together, or leave the layout open for everyone.
-  for (let half = halfLength; half >= 2; half--) {
+  const plateau = position === 'plateau';
+  const masks = map.spawns.map((_, i) => clearFlank(map, fields, reserved, i, starters[i], halfLength, plateau));
+  // Reserve both sides for every player before stamping any rock. Even on
+  // crowded custom seeds the plateau profile never drops below nine tiles long.
+  const minHalf = plateau ? 4 : 2;
+  for (let half = halfLength; half >= minHalf; half--) {
     const plan = map.spawns.flatMap((spawn, i) =>
-      [-1, 1].map((side) => pickFlank(map, spawn, masks[i], side, half, position))
+      position === 'plateau'
+        ? (pickPlateauRidges(map.size, fields, spawn, masks[i], half) ?? [])
+        : [-1, 1].map((side) => pickFlank(map, spawn, masks[i], side, half, position))
     );
-    if (plan.some((p) => !p)) continue;
+    if (plan.length !== map.spawns.length * 2 || plan.some((p) => !p)) continue;
     const changed: number[] = [];
     for (const spur of plan) if (spur) paintSpur(map, spur, used, changed);
     refreshCornerHeightsAround(map, changed);
