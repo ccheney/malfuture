@@ -1124,7 +1124,7 @@
   "uiHud.stats.trait.incendiary": "焼夷 {dps}/秒",
   "uiHud.stats.trait.interceptsSwarms": "群衆迎撃",
   "uiHud.stats.trait.maglevHover": "磁気浮上",
-  "uiHud.stats.trait.maglevHoverTitle": "深水域や浅瀬を滑走可能",
+  "uiHud.stats.trait.maglevHoverTitle": "深い水域、浅瀬、酸の水路を滑走可能",
   "uiHud.stats.trait.minRange": "最小射程 {min}u",
   "uiHud.stats.trait.minRangeTitle": "{min}u より近い標的は攻撃不可",
   "uiHud.stats.trait.piercingLine": "直線貫通",

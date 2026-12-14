@@ -1124,7 +1124,7 @@
   "uiHud.stats.trait.incendiary": "Запальний {dps}/с",
   "uiHud.stats.trait.interceptsSwarms": "Перехоплює рої",
   "uiHud.stats.trait.maglevHover": "Маглев-ховер",
-  "uiHud.stats.trait.maglevHoverTitle": "Плавно ковзає над глибокою водою та бродами",
+  "uiHud.stats.trait.maglevHoverTitle": "Ковзає над глибокою водою, бродами та кислотними каналами",
   "uiHud.stats.trait.minRange": "Мін. дал. {min} од.",
   "uiHud.stats.trait.minRangeTitle": "Не може вести вогонь по цілях ближче за {min} од.",
   "uiHud.stats.trait.piercingLine": "Пробивна лінія",

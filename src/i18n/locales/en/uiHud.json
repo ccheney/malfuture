@@ -1124,7 +1124,7 @@
   "uiHud.stats.trait.incendiary": "Incendiary {dps}/s",
   "uiHud.stats.trait.interceptsSwarms": "Intercepts Swarms",
   "uiHud.stats.trait.maglevHover": "Maglev Hover",
-  "uiHud.stats.trait.maglevHoverTitle": "Glides smoothly across deep water & fords",
+  "uiHud.stats.trait.maglevHoverTitle": "Glides over deep water, fords and acid channels",
   "uiHud.stats.trait.minRange": "Min Range {min}u",
   "uiHud.stats.trait.minRangeTitle": "Cannot engage targets closer than {min}u",
   "uiHud.stats.trait.piercingLine": "Line-Piercing",

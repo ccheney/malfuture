@@ -1124,7 +1124,7 @@
   "uiHud.stats.trait.incendiary": "Поджог {dps}/с",
   "uiHud.stats.trait.interceptsSwarms": "Перехват роёв",
   "uiHud.stats.trait.maglevHover": "Маглев-подвес",
-  "uiHud.stats.trait.maglevHoverTitle": "Плавно скользит над глубокой водой и бродами",
+  "uiHud.stats.trait.maglevHoverTitle": "Скользит над глубокой водой, бродами и кислотными каналами",
   "uiHud.stats.trait.minRange": "Мин. дал. {min} кл.",
   "uiHud.stats.trait.minRangeTitle": "Не может стрелять по целям ближе {min} кл.",
   "uiHud.stats.trait.piercingLine": "Пробивной луч",

@@ -1124,7 +1124,7 @@
   "uiHud.stats.trait.incendiary": "燃烧 {dps}/秒",
   "uiHud.stats.trait.interceptsSwarms": "拦截蜂群",
   "uiHud.stats.trait.maglevHover": "磁浮掠水",
-  "uiHud.stats.trait.maglevHoverTitle": "可平稳掠过深水与浅滩",
+  "uiHud.stats.trait.maglevHoverTitle": "可掠过深水、浅滩和酸液河道",
   "uiHud.stats.trait.minRange": "最小射程 {min}格",
   "uiHud.stats.trait.minRangeTitle": "无法攻击近于 {min} 格的目标",
   "uiHud.stats.trait.piercingLine": "直线穿透",

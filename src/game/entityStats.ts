@@ -1744,7 +1744,7 @@ export function getEntityInspectorData(
         {
           label: t('uiHud.stats.trait.maglevHover', undefined, 'Maglev Hover'),
           kind: 'trait',
-          title: t('uiHud.stats.trait.maglevHoverTitle', undefined, 'Glides smoothly across deep water & fords'),
+          title: t('uiHud.stats.trait.maglevHoverTitle', undefined, 'Glides over deep water, fords and acid channels'),
         },
         'speed'
       );

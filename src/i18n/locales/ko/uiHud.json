@@ -1124,7 +1124,7 @@
   "uiHud.stats.trait.incendiary": "소이 {dps}/초",
   "uiHud.stats.trait.interceptsSwarms": "군체 요격",
   "uiHud.stats.trait.maglevHover": "자기부상 호버",
-  "uiHud.stats.trait.maglevHoverTitle": "깊은 수역과 여울 위를 매끄럽게 활주합니다",
+  "uiHud.stats.trait.maglevHoverTitle": "깊은 물과 여울, 산성 수로 위를 활주합니다",
   "uiHud.stats.trait.minRange": "최소 사거리 {min}u",
   "uiHud.stats.trait.minRangeTitle": "{min}u보다 가까운 표적은 공격할 수 없습니다",
   "uiHud.stats.trait.piercingLine": "직선 관통",

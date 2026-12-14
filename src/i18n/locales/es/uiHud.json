@@ -1124,7 +1124,7 @@
   "uiHud.stats.trait.incendiary": "Incendiario {dps}/s",
   "uiHud.stats.trait.interceptsSwarms": "Intercepta enjambres",
   "uiHud.stats.trait.maglevHover": "Levitación Maglev",
-  "uiHud.stats.trait.maglevHoverTitle": "Se desliza sin esfuerzo sobre aguas profundas y vados",
+  "uiHud.stats.trait.maglevHoverTitle": "Se desliza sobre aguas profundas, vados y canales de ácido",
   "uiHud.stats.trait.minRange": "Alc. mín. {min}u",
   "uiHud.stats.trait.minRangeTitle": "No puede atacar blancos a menos de {min}u",
   "uiHud.stats.trait.piercingLine": "Perfora en línea",

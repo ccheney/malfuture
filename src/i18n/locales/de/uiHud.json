@@ -1124,7 +1124,7 @@
   "uiHud.stats.trait.incendiary": "Brand {dps}/s",
   "uiHud.stats.trait.interceptsSwarms": "Schwarmabwehr",
   "uiHud.stats.trait.maglevHover": "Maglev-Schwebe",
-  "uiHud.stats.trait.maglevHoverTitle": "Gleitet ungehindert über Tiefwasser & Furten",
+  "uiHud.stats.trait.maglevHoverTitle": "Gleitet über Tiefwasser, Furten und Säurekanäle",
   "uiHud.stats.trait.minRange": "Min.-RW {min}u",
   "uiHud.stats.trait.minRangeTitle": "Kann Ziele näher als {min}u nicht beschießen",
   "uiHud.stats.trait.piercingLine": "Durchschlagend",
