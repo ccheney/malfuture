@@ -806,3 +806,286 @@
 :root[data-ui-narrow-w='true'] #front-projection {
   display: none;
 }
+
+/* ============================================================================
+ * Campaign Civilian Archive Reader Drawer (#344)
+ * Encounter-order ledger, linked evidence threads, silent reading & optional
+ * voice controls, #06121a dark ink on cyan fills, zero completion counters.
+ * ============================================================================ */
+
+.campaign-archive-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+.campaign-archive-drawer {
+  --ca-accent: var(--voltaic, #2cf6ff);
+  position: fixed;
+  inset: clamp(18px, 3vh, 38px) clamp(18px, 3vw, 48px);
+  z-index: 84;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr);
+  gap: 12px;
+  padding: 18px 22px;
+  background: linear-gradient(160deg, rgba(10, 18, 28, 0.97), rgba(5, 9, 15, 0.98));
+  border: 1px solid var(--line-mid, rgba(124, 178, 218, 0.36));
+  border-top: 2px solid var(--ca-accent);
+  color: var(--chalk, #e3ebf5);
+  overflow: hidden;
+}
+
+.campaign-archive-drawer[hidden] {
+  display: none;
+}
+
+.campaign-archive-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+}
+
+.campaign-archive-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(18px, 1.8vw, 24px);
+  letter-spacing: 0.08em;
+  color: #f3f7fc;
+}
+
+.campaign-archive-meta {
+  margin: 3px 0 0;
+  font-size: 11px;
+  letter-spacing: 0.1em;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.campaign-archive-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.campaign-archive-replay-badge[hidden] {
+  display: none;
+}
+
+.campaign-archive-drawer .bt.pr,
+.campaign-archive-filter-btn.is-active,
+.campaign-archive-btn-silent.is-active {
+  background: var(--voltaic, #2cf6ff);
+  border-color: var(--voltaic, #2cf6ff);
+  color: #06121a;
+}
+
+.campaign-archive-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.campaign-archive-filter-btn {
+  padding: 5px 10px;
+  border: 1px solid rgba(124, 178, 218, 0.34);
+  background: rgba(11, 20, 32, 0.85);
+  color: var(--chalk, #e3ebf5);
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  cursor: pointer;
+}
+
+.campaign-archive-body {
+  display: grid;
+  grid-template-columns: minmax(250px, 34%) minmax(0, 1fr);
+  gap: 14px;
+  min-height: 0;
+}
+
+.campaign-archive-sidebar,
+.campaign-archive-article {
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
+}
+
+.campaign-archive-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.campaign-archive-list,
+.campaign-archive-recovery-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.campaign-archive-row {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  width: 100%;
+  padding: 9px 11px;
+  border: 1px solid rgba(124, 178, 218, 0.24);
+  border-left: 3px solid transparent;
+  background: rgba(11, 20, 32, 0.72);
+  color: var(--chalk, #e3ebf5);
+  text-align: left;
+  cursor: pointer;
+}
+
+.campaign-archive-row.is-selected {
+  border-color: var(--voltaic, #2cf6ff);
+  border-left-color: var(--voltaic, #2cf6ff);
+  background: var(--voltaic, #2cf6ff);
+  color: #06121a;
+}
+
+.campaign-archive-row-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+}
+
+.campaign-archive-row-date {
+  font-size: 10px;
+  opacity: 0.82;
+}
+
+.campaign-archive-recovery {
+  margin-top: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+}
+
+.campaign-archive-recovery[hidden] {
+  display: none;
+}
+
+.campaign-archive-recovery-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid rgba(124, 178, 218, 0.28);
+  background: rgba(14, 26, 40, 0.8);
+}
+
+.campaign-archive-recovery-title {
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.campaign-archive-recovery-custodian {
+  font-size: 11px;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.campaign-archive-item-title {
+  margin: 6px 0 4px;
+  font-family: var(--font-display);
+  font-size: clamp(18px, 1.7vw, 24px);
+  color: #f3f7fc;
+}
+
+.campaign-archive-item-subtitle {
+  margin: 0 0 10px;
+  font-size: 14px;
+  color: #c2d6e8;
+}
+
+.campaign-archive-dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 12px;
+}
+
+.campaign-archive-audio-desc {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-left: 2px solid var(--ca-accent);
+  background: rgba(8, 16, 26, 0.82);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.45;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.campaign-archive-paragraph {
+  margin: 0 0 12px;
+  font-size: 14px;
+  line-height: 1.62;
+  color: var(--chalk, #e3ebf5);
+}
+
+.campaign-archive-provenance {
+  margin: 12px 0 0;
+  font-size: 11px;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.campaign-archive-threads {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+}
+
+.campaign-archive-threads[hidden] {
+  display: none;
+}
+
+.campaign-archive-thread {
+  margin-top: 8px;
+}
+
+.campaign-archive-thread-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  letter-spacing: 0.05em;
+  color: var(--voltaic, #2cf6ff);
+  margin-bottom: 6px;
+}
+
+.campaign-archive-thread-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.campaign-archive-thread-chip {
+  padding: 4px 8px;
+  border: 1px solid rgba(44, 246, 255, 0.42);
+  background: rgba(9, 19, 30, 0.88);
+  color: var(--chalk, #e3ebf5);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.campaign-archive-thread-chip.is-current {
+  background: var(--voltaic, #2cf6ff);
+  border-color: var(--voltaic, #2cf6ff);
+  color: #06121a;
+}
+
+.campaign-archive-thread-note {
+  padding: 4px 8px;
+  border: 1px solid rgba(124, 178, 218, 0.24);
+  font-size: 11px;
+  color: var(--muted-txt, #9db0c6);
+}
