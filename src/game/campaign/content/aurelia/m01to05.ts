@@ -75,17 +75,19 @@ export type AuCueTuple = readonly [
   critical?: boolean,
 ];
 
+export interface AuBranchOpts {
+  readonly customUnits?: readonly AuUnitTuple[];
+  readonly forcePreset?: 'standard' | 'minimum_surviving' | 'custom';
+  readonly optionalSideJobCompleted?: boolean;
+  readonly orderIds?: readonly string[];
+}
+
 export type AuBranchInput = readonly [
   id: string,
   title: string,
   summary: string,
   emittedCarryoverFlags: Readonly<Record<string, boolean | string | number>>,
-  opts?: {
-    readonly orderIds?: readonly string[];
-    readonly optionalSideJobCompleted?: boolean;
-    readonly forcePreset?: 'standard' | 'minimum_surviving' | 'custom';
-    readonly customUnits?: readonly AuUnitTuple[];
-  },
+  opts?: AuBranchOpts,
 ];
 
 const AU_ALL_CLASSES: readonly CampaignMovementClass[] = [
