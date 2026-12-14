@@ -592,7 +592,7 @@ export function createCampaignInteractivePanels(
         const btnListen = makeBtn(doc, 'bt', 'LISTEN ON RADIO');
         btnListen.addEventListener('click', () => {
           liftCtrl?.listenToGroup(grp.optionId);
-          options.audio.playVoiceLine('voice:sunday:last-lift-making-room');
+          options.audio.playVoiceLine('voice:sunday:day12-making-room');
           radioBox.textContent = grp.callTurns.map((t) => `${t.speakerName}: "${t.line}"`).join('  ');
           renderFreightBoothModal();
         });

@@ -528,7 +528,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       archiveDrawer = createCampaignArchiveDrawer({
         parentEl,
         onPlayVoice: (cueId) => {
-          campaignAudio.playVoiceLine(cueId);
+          campaignAudio.playVoiceLine(cueId, { interrupt: true });
         },
         onLedgerChange: (nextLedger: ArchiveEncounterLedger) => {
           void (async () => {
@@ -809,10 +809,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
           request.scenarioId,
           commandProfile.localStoryFlags
         );
-        let playedVoice = false;
         for (const d of openingDispatches) {
-          emitLiveRadioDispatch(d, sim, { playAudio: !playedVoice || !d.voiceCueId });
-          if (d.voiceCueId) playedVoice = true;
+          emitLiveRadioDispatch(d, sim, { playAudio: true });
         }
         syncHudWithFoWRadio(sim);
 

@@ -13,11 +13,17 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   FRACTURE_STAGE5_CHIME_PROOF_ID,
+  createCampaignLiveAudioPlayer,
   type CampaignLiveAudioPlayer,
 } from '../src/engine/campaign/liveAudioBridge.js';
+import { VOICE_LINE_BY_ID } from '../src/engine/campaign/voiceCatalog.js';
 import { CAMPAIGN_CATALOG } from '../src/game/campaign/catalog.js';
 import { loadAuthoredCampaignMissionMap, loadLastLiftCampaignMap } from '../src/game/campaign/content/index.js';
 import { IRONBLOOM_HOME_MAP_SPEC } from '../src/game/campaign/content/ironbloom/home.js';
+import {
+  buildFoWSafeKnowledgeAndCaptions,
+  resolveMissionOpeningDispatches,
+} from '../src/game/campaign/narrative/liveRadioFeed.js';
 import {
   CampaignScenarioEngine,
   buildLiveCampaignScenarioDef,
@@ -226,10 +232,17 @@ describe('CampaignInteractivePanels', () => {
       expect(ringBtn.textContent).toContain('RING BRASS FREIGHT BELL');
       expect(ringBtn.disabled).toBe(true);
 
-      // Place card in booth for Group 1, then reversibly return it and place Group 2
+      // Place card in booth for Group 1, listen on radio, then reversibly return it and place Group 2
       const boothCards = Array.from(ctrl.root.querySelectorAll<HTMLElement>('.chud-booth-card'));
       expect(boothCards.length).toBe(2);
-      boothCards[0].querySelector<HTMLButtonElement>('.chud-booth-btn-hold')!.click();
+      const listenBtn = boothCards[0].querySelector<HTMLButtonElement>('.bt')!;
+      listenBtn.click();
+      expect(VOICE_LINE_BY_ID.has('voice:sunday:day12-making-room')).toBe(true);
+      expect(audio.playVoiceLine).toHaveBeenCalledWith('voice:sunday:day12-making-room');
+      ctrl.root
+        .querySelectorAll<HTMLElement>('.chud-booth-card')[0]
+        .querySelector<HTMLButtonElement>('.chud-booth-btn-hold')!
+        .click();
       ctrl.root
         .querySelectorAll<HTMLElement>('.chud-booth-card')[0]
         .querySelector<HTMLButtonElement>('.chud-booth-btn-hold')!
@@ -262,6 +275,84 @@ describe('CampaignInteractivePanels', () => {
       ctrl.dispose();
     } finally {
       harness.restore();
+    }
+  });
+
+  it('projects voice_line caption channel ONLY when a recorded voiceCueId is present, and queues back-to-back voice lines', () => {
+    // 1. Unvoiced text+SFX dispatch (ironbloom-03 Tack piano line) in live sight -> local_audio (SOUND), never voice_line (VOICE)
+    const ib03Dispatches = resolveMissionOpeningDispatches('ironbloom', 'ironbloom-03');
+    expect(ib03Dispatches.length).toBeGreaterThan(0);
+    expect(ib03Dispatches[0].voiceCueId).toBeUndefined();
+    expect(ib03Dispatches[0].sfxCueId).toBe('comm:sfx:suspended-piano-plank');
+    const ib03Projected = buildFoWSafeKnowledgeAndCaptions({
+      scenarioId: 'ironbloom-03',
+      commandId: 'ironbloom',
+      dispatches: ib03Dispatches,
+      visibleCoords: ['B1', 'C3'],
+    });
+    expect(ib03Projected.captionObservation.captions[0]?.channel).toBe('local_audio');
+
+    // 2. Voiced dispatch (ironbloom-01 Tack hello-47) in live sight -> voice_line (VOICE)
+    const ib01Dispatches = resolveMissionOpeningDispatches('ironbloom', 'ironbloom-01');
+    expect(ib01Dispatches.length).toBe(2);
+    expect(ib01Dispatches[0].voiceCueId).toBe('voice:venn:ib01-second-shift');
+    expect(ib01Dispatches[1].voiceCueId).toBe('voice:tack:ib01-hello-47');
+    const ib01Projected = buildFoWSafeKnowledgeAndCaptions({
+      scenarioId: 'ironbloom-01',
+      commandId: 'ironbloom',
+      dispatches: ib01Dispatches,
+      visibleCoords: ['B3', 'D4'],
+    });
+    expect(ib01Projected.captionObservation.captions[0]?.channel).toBe('voice_line');
+    expect(ib01Projected.captionObservation.captions[1]?.channel).toBe('voice_line');
+
+    // 3. FIFO voice queue plays second line after first ends, and interrupt preempts immediately
+    const prevAudio = globalThis.Audio;
+    const created: Array<{ url: string; paused: boolean; listeners: Record<string, () => void> }> = [];
+    class FakeAudio {
+      url: string;
+      preload = 'auto';
+      loop = false;
+      volume = 1;
+      currentTime = 0;
+      paused = true;
+      ended = false;
+      listeners: Record<string, () => void> = {};
+      constructor(url: string) {
+        this.url = url;
+        created.push(this);
+      }
+      addEventListener(evt: string, cb: () => void) {
+        this.listeners[evt] = cb;
+      }
+      play() {
+        this.paused = false;
+        return Promise.resolve();
+      }
+      pause() {
+        this.paused = true;
+      }
+    }
+    (globalThis as unknown as { Audio: unknown }).Audio = FakeAudio;
+    try {
+      const player = createCampaignLiveAudioPlayer();
+      expect(player.playVoiceLine('voice:venn:ib01-second-shift')).toBe(true);
+      expect(player.playVoiceLine('voice:tack:ib01-hello-47')).toBe(true);
+      expect(created.length).toBe(1);
+      expect(created[0].url).toContain('venn_ib01_second_shift.mp3');
+
+      // Finish Venn's clip -> Tack's queued clip starts automatically
+      created[0].listeners.ended?.();
+      expect(created.length).toBe(2);
+      expect(created[1].url).toContain('tack_ib01_hello_47.mp3');
+
+      // Archive/manual interrupt preempts immediately
+      expect(player.playVoiceLine('voice:pell:gb01-good-job', { interrupt: true })).toBe(true);
+      expect(created.length).toBe(3);
+      expect(created[2].url).toContain('pell_gb01_good_job.mp3');
+      player.stopAll();
+    } finally {
+      (globalThis as unknown as { Audio: unknown }).Audio = prevAudio;
     }
   });
 });

@@ -1107,7 +1107,9 @@ function describeDispatchSound(dispatch: LiveCampaignRadioDispatch): string {
 /**
  * Pure FoW-safe knowledge and caption builder for `campaignHud.ts` (`knowledgeGate.ts`).
  *
- * - Coordinates in `visibleCoords` project at `current_sight` (`voice_line`) with live `coord`.
+ * - Coordinates in `visibleCoords` project at `current_sight`: `voice_line` ONLY when
+ *   a spoken `voiceCueId` recording is attached, `local_audio` when an unvoiced field
+ *   `sfxCueId` cue is attached, or `phone_call` for text-only radio dispatches.
  * - Coordinates in `exploredCoords` / `briefedCoords` (out of current sight) project as
  *   `known_address_or_rumor` (`phone_call` / `dispatcher_note`), never claiming live sight.
  * - Unexplored coordinates NEVER enter `world`, `hudObservation`, or `captionObservation`:
@@ -1219,14 +1221,16 @@ export function buildFoWSafeKnowledgeAndCaptions(
     const audioCueId = d.voiceCueId ?? d.sfxCueId;
     const coord = d.coord;
 
+    const hasVoiceRecording = Boolean(d.voiceCueId);
+    const hasSfxCue = Boolean(d.sfxCueId);
     const inSight = Boolean(coord && visibleSet.has(coord));
     const inExploredOrBriefed = Boolean(coord && !inSight && (exploredSet.has(coord) || briefedSet.has(coord)));
 
-    if (inSight && coord) {
+    if (inSight && coord && (hasVoiceRecording || hasSfxCue)) {
       const center = resolveCenter(coord);
       sensoryCues.push({
         id: d.id,
-        channel: 'voice_line',
+        channel: hasVoiceRecording ? 'voice_line' : 'local_audio',
         emittedAtTick,
         emittedAtSimSec,
         x: center.x,
@@ -1246,7 +1250,7 @@ export function buildFoWSafeKnowledgeAndCaptions(
         const center = resolveCenter(coord);
         sensoryCues.push({
           id: d.id,
-          channel: 'local_audio',
+          channel: hasVoiceRecording ? 'voice_line' : 'local_audio',
           emittedAtTick,
           emittedAtSimSec,
           x: center.x,
@@ -1260,7 +1264,7 @@ export function buildFoWSafeKnowledgeAndCaptions(
       continue;
     }
 
-    if (inExploredOrBriefed && coord) {
+    if ((inSight || inExploredOrBriefed) && coord) {
       const rumorId = `rumor:${d.id}`;
       const isBriefed = briefedSet.has(coord) && !exploredSet.has(coord);
       knownRumors.push({
