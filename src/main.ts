@@ -179,6 +179,7 @@ import {
   getLocalizedMapIntro,
   getLocalizedMapName,
   getLocalizedModeName,
+  getLocalizedThemeName,
 } from './i18n/catalogFormat.js';
 import {
   formatAudioAnnounceLabel,
@@ -3118,11 +3119,12 @@ async function main(): Promise<void> {
       startPaused: Boolean(opts.startPaused),
     });
 
+    const introTheme = mapGeo.mapTheme?.id ?? procedural?.theme ?? 'wasteland';
     const mapDisplayName =
       mapId === 'procedural'
-        ? mapGeo.name || t('uiFront.main.proceduralSector', undefined, 'Procedural Sector')
+        ? mapGeo.name || getLocalizedThemeName(introTheme)
         : getLocalizedMapName(mapId, mapGeo.name || MAPS[mapId]?.name || mapId);
-    const themeLine = getLocalizedMapIntro(mapId, mapGeo.mapTheme?.id ?? procedural?.theme);
+    const themeLine = getLocalizedMapIntro(mapId, introTheme);
     const accentColor = resolveThemeAccentColor(mapGeo.mapTheme);
 
     if (shouldPlayIntro) {
