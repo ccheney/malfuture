@@ -1481,6 +1481,7 @@ async function main(): Promise<void> {
     });
   };
 
+  let campaignSession: CampaignSessionController | null = null;
   const syncKeybinds = createKeybindSync((map) => saveKeybindMap(map));
   const applyAccessibilitySettings = () => {
     const effectiveReducedMotion = resolveEffectiveReducedMotion(settings.reducedMotionMode);
@@ -1501,6 +1502,10 @@ async function main(): Promise<void> {
     ftueCoach.setReducedMotion(effectiveReducedMotion);
 
     uiState.reducedMotion = effectiveReducedMotion;
+    campaignSession?.syncAccessibilitySettings({
+      soundCaptionsEnabled: Boolean(settings.soundCaptionsEnabled),
+      reducedMotion: effectiveReducedMotion,
+    });
     (audio as { setCaptionsEnabled?: (v: boolean) => void }).setCaptionsEnabled?.(settings.captionsEnabled);
     (camera as { setReducedMotion?: (v: boolean) => void }).setReducedMotion?.(effectiveReducedMotion);
     if (effectiveReducedMotion && activeIntro) {
@@ -1570,6 +1575,10 @@ async function main(): Promise<void> {
       patch.colorblindMode !== undefined ? normalizeColorblindMode(patch.colorblindMode) : prev.colorblindMode,
     captionsEnabled:
       patch.captionsEnabled !== undefined ? Boolean(patch.captionsEnabled) : Boolean(prev.captionsEnabled),
+    soundCaptionsEnabled:
+      patch.soundCaptionsEnabled !== undefined
+        ? Boolean(patch.soundCaptionsEnabled)
+        : Boolean(prev.soundCaptionsEnabled),
     reducedMotionMode:
       patch.reducedMotionMode !== undefined
         ? normalizeReducedMotionMode(patch.reducedMotionMode)
@@ -1577,8 +1586,6 @@ async function main(): Promise<void> {
     hudScale: clamp(Number(patch.hudScale ?? prev.hudScale ?? 1), UI_USER_SCALE_MIN, UI_USER_SCALE_MAX),
     keybinds: patch.keybinds ? normalizeKeybindMap(patch.keybinds) : prev.keybinds,
   });
-
-  let campaignSession: CampaignSessionController | null = null;
 
   const applySettings = (patch: Partial<MainSettings> = {}) => {
     const prevVoice = Boolean(settings.voiceCmdEnabled);
@@ -4631,6 +4638,10 @@ async function main(): Promise<void> {
     },
     getSim: () => sim,
     isReducedMotion: () => normalizeReducedMotionMode(settings.reducedMotion) === 'on',
+    isSoundCaptionsEnabled: () => Boolean(settings.soundCaptionsEnabled),
+    onSoundCaptionsChange: (enabled: boolean) => {
+      applySettings({ soundCaptionsEnabled: enabled });
+    },
   });
 
   dialogs = new DialogsController({

@@ -649,6 +649,7 @@
   "html.settings.cbTritanopia": "蓝黄色盲辅助",
   "html.settings.cbHighContrast": "高对比度",
   "html.settings.captions": "字幕与通讯记录",
+  "html.settings.soundCaptions": "无障碍音效字幕 (CC)",
   "html.settings.reducedMotion": "减弱动态效果",
   "html.settings.motionAuto": "跟随系统",
   "html.settings.motionOn": "开启",

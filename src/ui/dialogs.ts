@@ -1316,6 +1316,7 @@ export interface DialogsSettingsState {
   resetCameraAtStart?: boolean;
   colorblindMode?: ColorblindMode;
   captionsEnabled?: boolean;
+  soundCaptionsEnabled?: boolean;
   reducedMotionMode?: ReducedMotionMode;
   hudScale?: number;
   keybinds?: Partial<KeybindMap>;
@@ -2057,6 +2058,7 @@ export class DialogsController {
   btnReplayCoach: HTMLButtonElement | null;
   setColorblindMode: HTMLSelectElement | null;
   setCaptions: HTMLInputElement | null;
+  setSoundCaptions: HTMLInputElement | null;
   setReducedMotion: HTMLSelectElement | null;
   setHudScale: HTMLInputElement | null;
   valHudScale: HTMLElement | null;
@@ -2505,6 +2507,7 @@ export class DialogsController {
     this.btnReplayCoach = document.getElementById('btn-replay-coach') as HTMLButtonElement | null;
     this.setColorblindMode = document.getElementById('set-colorblind-mode') as HTMLSelectElement | null;
     this.setCaptions = document.getElementById('set-captions') as HTMLInputElement | null;
+    this.setSoundCaptions = document.getElementById('set-sound-captions') as HTMLInputElement | null;
     this.setReducedMotion = document.getElementById('set-reduced-motion') as HTMLSelectElement | null;
     this.setHudScale = document.getElementById('set-hud-scale') as HTMLInputElement | null;
     this.valHudScale = document.getElementById('val-hud-scale');
@@ -3231,6 +3234,7 @@ export class DialogsController {
       });
     }
     bindSwitch(this.setCaptions, 'captionsEnabled');
+    bindSwitch(this.setSoundCaptions, 'soundCaptionsEnabled');
     if (this.setReducedMotion) {
       this.setReducedMotion.addEventListener('change', () => {
         this.onUiClick();
@@ -7476,6 +7480,7 @@ export class DialogsController {
       this.setColorblindMode.value = normalizeColorblindMode(settings.colorblindMode);
     }
     syncChk(this.setCaptions, settings.captionsEnabled);
+    syncChk(this.setSoundCaptions, settings.soundCaptionsEnabled);
     if (this.setReducedMotion && settings.reducedMotionMode != null) {
       this.setReducedMotion.value = normalizeReducedMotionMode(settings.reducedMotionMode);
     }

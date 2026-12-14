@@ -32,7 +32,9 @@ import {
 } from '../src/game/campaign/runtime/index.js';
 import { CAMPAIGN_ENDING_ID } from '../src/game/campaign/types.js';
 import { loadCampaignMap } from '../src/game/map/campaign/index.js';
+import { createCampaignHudController } from '../src/ui/campaignHud.js';
 import { createCampaignInteractivePanels } from '../src/ui/campaignInteractivePanels.js';
+import { DEFAULT_SETTINGS } from '../src/ui/settingsStore.js';
 import { installFrontHarness } from './uiBatchHelpers.js';
 
 function createMockAudio(): CampaignLiveAudioPlayer {
@@ -278,8 +280,11 @@ describe('CampaignInteractivePanels', () => {
     }
   });
 
-  it('projects voice_line caption channel ONLY when a recorded voiceCueId is present, and queues back-to-back voice lines', () => {
-    // 1. Unvoiced text+SFX dispatch (ironbloom-03 Tack piano line) in live sight -> local_audio (SOUND), never voice_line (VOICE)
+  it('hides Closed Captions by default, labels character dialogue COMMS, shows real diegetic sound descriptions, and queues voice lines', () => {
+    // 0. Closed Captions (soundCaptionsEnabled) defaults to OFF in System Settings
+    expect(DEFAULT_SETTINGS.soundCaptionsEnabled).toBe(false);
+
+    // 1. Unvoiced text+SFX dispatch (ironbloom-03 Tack piano line) -> COMMS badge + real diegetic piano caption, zero engine jargon
     const ib03Dispatches = resolveMissionOpeningDispatches('ironbloom', 'ironbloom-03');
     expect(ib03Dispatches.length).toBeGreaterThan(0);
     expect(ib03Dispatches[0].voiceCueId).toBeUndefined();
@@ -291,8 +296,11 @@ describe('CampaignInteractivePanels', () => {
       visibleCoords: ['B1', 'C3'],
     });
     expect(ib03Projected.captionObservation.captions[0]?.channel).toBe('local_audio');
+    expect(ib03Projected.captionObservation.captions[0]?.soundDescription).toBe(
+      'Upright piano chord resonating beneath the bridgehead'
+    );
 
-    // 2. Voiced dispatch (ironbloom-01 Tack hello-47) in live sight -> voice_line (VOICE)
+    // 2. Voiced + plain-text dispatches (ironbloom-01 Venn & Tack) -> voice_line channel, and Tack (no SFX cue) has empty soundDescription
     const ib01Dispatches = resolveMissionOpeningDispatches('ironbloom', 'ironbloom-01');
     expect(ib01Dispatches.length).toBe(2);
     expect(ib01Dispatches[0].voiceCueId).toBe('voice:venn:ib01-second-shift');
@@ -305,6 +313,54 @@ describe('CampaignInteractivePanels', () => {
     });
     expect(ib01Projected.captionObservation.captions[0]?.channel).toBe('voice_line');
     expect(ib01Projected.captionObservation.captions[1]?.channel).toBe('voice_line');
+    expect(ib01Projected.captionObservation.captions[1]?.soundDescription).toBe('');
+
+    // Verify DOM HUD hides CC button and strip by default, and renders COMMS + omits empty bracketed line when enabled
+    const harness = installFrontHarness({ bodyQuery: true });
+    try {
+      const parent = document.createElement('div');
+      document.body.appendChild(parent);
+      const mission = CAMPAIGN_CATALOG.commands.ironbloom.missions[2];
+      const map = loadAuthoredCampaignMissionMap(mission.id, { seed: 40300 });
+      const engine = new CampaignScenarioEngine({
+        definition: buildLiveCampaignScenarioDef(mission, map),
+      });
+      engine.setBriefingPaused(false, 'test');
+
+      const hud = createCampaignHudController({
+        engine,
+        mission,
+        parentEl: parent,
+        startInBriefing: false,
+        captionsEnabled: DEFAULT_SETTINGS.soundCaptionsEnabled,
+        showCaptionsToggle: DEFAULT_SETTINGS.soundCaptionsEnabled,
+        captionObservation: ib03Projected.captionObservation,
+      });
+      expect(hud.captionStrip.hidden).toBe(true);
+      expect(hud.btnCaptionsToggle.hidden).toBe(true);
+
+      // Enable Closed Captions as from Accessibility Settings -> COMMS badge + real piano sound, zero "district audio cue" jargon
+      hud.setShowCaptionsToggle(true);
+      hud.toggleCaptions(true, true);
+      expect(hud.captionStrip.hidden).toBe(false);
+      expect(hud.btnCaptionsToggle.hidden).toBe(false);
+      expect(hud.captionStrip.textContent).toContain('COMMS');
+      expect(hud.captionStrip.textContent).not.toContain('SOUND');
+      expect(hud.captionStrip.textContent).not.toContain('district audio cue');
+      expect(hud.captionStrip.textContent).toContain('[Upright piano chord resonating beneath the bridgehead]');
+
+      // Sync a pure-dialogue caption with no environmental SFX -> zero bracketed [...] sub-line rendered
+      hud.sync({
+        captionObservation: {
+          ...ib01Projected.captionObservation,
+          captions: [ib01Projected.captionObservation.captions[1]],
+        },
+      });
+      expect(hud.captionStrip.querySelector('.chud-caption-sound')).toBeNull();
+      hud.dispose();
+    } finally {
+      harness.restore();
+    }
 
     // 3. FIFO voice queue plays second line after first ends, and interrupt preempts immediately
     const prevAudio = globalThis.Audio;

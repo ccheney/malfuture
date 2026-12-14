@@ -154,6 +154,8 @@ export interface CampaignSessionHost {
   readonly startCampaignMatch: (payload: CampaignMatchLaunchPayload) => CampaignLiveSimHandle | null;
   readonly getSim: () => CampaignLiveSimHandle | null;
   readonly isReducedMotion?: () => boolean;
+  readonly isSoundCaptionsEnabled?: () => boolean;
+  readonly onSoundCaptionsChange?: (enabled: boolean) => void;
 }
 
 export interface CampaignSessionController {
@@ -164,6 +166,10 @@ export interface CampaignSessionController {
   setPaused(paused: boolean): void;
   syncFrame(sim: CampaignLiveSimHandle | null, dtSec: number): void;
   syncAudioSettings(settings: CampaignAudioVolumes): void;
+  syncAccessibilitySettings(settings: {
+    readonly soundCaptionsEnabled?: boolean;
+    readonly reducedMotion?: boolean;
+  }): void;
   getActiveTrackTitle(): string | null;
   isActive(): boolean;
   isOverlayBlockingInput(): boolean;
@@ -418,6 +424,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
   let launchSeq = 0;
 
   const resolveReducedMotion = (): boolean => host.isReducedMotion?.() ?? prefersReducedMotion();
+  const resolveSoundCaptions = (): boolean => Boolean(host.isSoundCaptionsEnabled?.());
 
   const teardownOverlays = (): void => {
     stageOpen = false;
@@ -442,6 +449,20 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       campaignHud = null;
     }
     broadcastPlayer = null;
+  };
+
+  const syncAccessibilitySettings = (acc: {
+    readonly soundCaptionsEnabled?: boolean;
+    readonly reducedMotion?: boolean;
+  }): void => {
+    if (acc.reducedMotion !== undefined) {
+      campaignHud?.setReducedMotion(Boolean(acc.reducedMotion));
+    }
+    if (acc.soundCaptionsEnabled !== undefined && campaignHud) {
+      const enabled = Boolean(acc.soundCaptionsEnabled);
+      campaignHud.setShowCaptionsToggle(enabled);
+      campaignHud.toggleCaptions(enabled, true);
+    }
   };
 
   const syncAudioSettings = (settings: CampaignAudioVolumes): void => {
@@ -789,7 +810,11 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       nextMissionTitle,
       startInBriefing: true,
       reducedMotion: resolveReducedMotion(),
-      captionsEnabled: true,
+      captionsEnabled: resolveSoundCaptions(),
+      showCaptionsToggle: resolveSoundCaptions(),
+      onCaptionsToggle: (enabled) => {
+        host.onSoundCaptionsChange?.(enabled);
+      },
       onOpenArchive: () => {
         void openInMatchArchiveDrawer();
       },
@@ -1264,6 +1289,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     setPaused,
     syncFrame,
     syncAudioSettings,
+    syncAccessibilitySettings,
     getActiveTrackTitle: () => (active ? (campaignAudio.getActiveTrackTitle() ?? 'The Number Nine') : null),
     isActive: () => active,
     isOverlayBlockingInput: () =>

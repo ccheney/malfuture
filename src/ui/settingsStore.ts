@@ -64,6 +64,7 @@ export interface MainSettings extends DialogsSettingsState {
   resetCameraAtStart: boolean;
   colorblindMode: ColorblindMode;
   captionsEnabled: boolean;
+  soundCaptionsEnabled: boolean;
   reducedMotionMode: ReducedMotionMode;
   hudScale: number;
   keybinds: KeybindMap;
@@ -104,6 +105,7 @@ export const DEFAULT_SETTINGS: Readonly<MainSettings> = Object.freeze({
   resetCameraAtStart: DEFAULT_RESET_CAMERA_AT_START,
   colorblindMode: 'normal',
   captionsEnabled: true,
+  soundCaptionsEnabled: false,
   reducedMotionMode: 'auto',
   hudScale: 1,
   keybinds: Object.freeze({ ...DEFAULT_KEYBINDS }) as KeybindMap,
@@ -176,6 +178,7 @@ export function normalizeStoredSettings(
       parsed.resetCameraAtStart !== undefined ? Boolean(parsed.resetCameraAtStart) : fallback.resetCameraAtStart,
     colorblindMode: normalizeColorblindMode(parsed.colorblindMode),
     captionsEnabled: boolOr(parsed.captionsEnabled, true),
+    soundCaptionsEnabled: Boolean(parsed.soundCaptionsEnabled),
     reducedMotionMode: normalizeReducedMotionMode(parsed.reducedMotionMode),
     hudScale: rangeOr(parsed.hudScale, d.hudScale, UI_USER_SCALE_MIN, UI_USER_SCALE_MAX),
     keybinds:

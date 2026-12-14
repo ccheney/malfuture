@@ -1090,18 +1090,48 @@ function worldPointToSurveyCoord(wx: number, wz: number, worldSpan: number): Sur
   return `${SURVEY_GRID_COLS[colIdx]}${SURVEY_GRID_ROWS[rowIdx]}`;
 }
 
+const DIEGETIC_SFX_CAPTION_BY_ID: Readonly<Record<string, string>> = Object.freeze({
+  'comm:sfx:foundry-hammer-horns': 'Foundry shift horns echoing over drop hammers',
+  'comm:sfx:cooling-steel-ticks': 'Cooling steel ticking across the casting beds',
+  'comm:sfx:suspended-piano-plank': 'Upright piano chord resonating beneath the bridgehead',
+  'comm:sfx:maglev-tannoy-lid': 'Platform tannoy hum and under-track hatch clatter',
+  'comm:sfx:rolling-mill-whistle-cut': 'Rolling-mill steam whistle cutting sharply',
+  'comm:sfx:quarry-whistle-dual-mic': 'Quarry shift whistle echoing off wet stone',
+  'comm:sfx:foundry-gate-brakes-chalk': 'Heavy iron gate brakes locking on the sill',
+  'comm:sfx:ironbloom-home-kettle-cards': 'Kettle whistle and time cards stamping in the rack',
+  'comm:sfx:glassbone-knit-catcher-coin': 'Coin ringing into the woven fare catcher',
+  'comm:sfx:glassbone-bottle-tones': 'Glass medicine vials chiming on the counter',
+  'camp:sfx:shutter-latch-phone': 'Iron shutter latch clicking behind a ringing handset',
+  'comm:sfx:glassbone-water-door-brushes': 'Flood-door brushes sweeping across wet tile',
+  'camp:sfx:wet-parcel-ring': 'Damp parcel bell ringing at the counter',
+  'comm:sfx:glassbone-bath-shoes-freight': 'Wooden bath clogs clattering by the freight lift',
+  'comm:sfx:chitin-spoon-empty-cup': 'Single metal spoon tapping an empty tin cup',
+  'comm:sfx:chitin-fare-gate-six-tooth': 'Six-tooth turnstile clicking one notch',
+  'comm:sfx:chitin-tap-shutoff-bite': 'Water valve shutting off over dry stone',
+  'comm:sfx:chitin-wet-hood-drip': 'Condensation dripping onto tunnel plating',
+  'comm:sfx:chitin-filter-pipes-feet': 'Brass filter pipes humming underfoot',
+  'camp:sfx:harbor-flood-gate': 'Harbor sluice gate groaning against the tide',
+  'comm:sfx:aurelia-dawn-glass-nails': 'Rain tapping against high atrium glass',
+  'camp:sfx:white-front-crystal-crack': 'Frost crystals cracking along the seawall',
+  'comm:sfx:rustborn-printer-concrete': 'Impact printer hammering paper ribbon over concrete',
+  'comm:sfx:aurelia-ballot-drum-breath': 'Brass ballot drum turning in the hall',
+  'comm:sfx:aurelia-pier-shelter-bird': 'Seabird calling under the gilded pier canopy',
+  'comm:sfx:aurelia-home-draining-piano': 'Distant upright piano echoing down a draining terrace',
+  'comm:sfx:rustborn-gearbox-belt-sign': 'Idling diesel fan belt and swinging tin sign',
+  'comm:sfx:rustborn-tin-pavement-bell': 'Roadside service bell ringing on asphalt',
+  'comm:sfx:rustborn-closing-knock': 'Knuckles rapping twice on a painted door',
+  'comm:sfx:last-lift-lathe-brass-bell': 'Operating-booth brass freight bell ringing clear',
+  'camp:amb:core-socket-hum': 'Low containment hum rising from the Core socket',
+  'chime:2note:ironbloom': 'Two-note cast-iron departure chime hanging unresolved',
+  'chime:2note:glassbone': 'Two-note optical-glass departure chime hanging unresolved',
+  'chime:2note:chitin': 'Two-note subterranean departure chime hanging unresolved',
+  'chime:2note:aurelia': 'Two-note orbital telemetry chime hanging unresolved',
+  'chime:2note:rustborn': 'Two-note roadside departure chime hanging unresolved',
+});
+
 function describeDispatchSound(dispatch: LiveCampaignRadioDispatch): string {
-  const speakerLabel = dispatch.roleLabel ? `${dispatch.speaker} (${dispatch.roleLabel})` : dispatch.speaker;
-  if (dispatch.voiceCueId && dispatch.sfxCueId) {
-    return `Voice transmission from ${speakerLabel} over field cue.`;
-  }
-  if (dispatch.voiceCueId) {
-    return `Voice transmission from ${speakerLabel}.`;
-  }
-  if (dispatch.sfxCueId) {
-    return `Radio dispatch from ${speakerLabel} with district audio cue.`;
-  }
-  return `Radio dispatch from ${speakerLabel}.`;
+  if (!dispatch.sfxCueId) return '';
+  return DIEGETIC_SFX_CAPTION_BY_ID[dispatch.sfxCueId] ?? '';
 }
 
 /**

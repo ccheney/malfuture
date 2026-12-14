@@ -440,7 +440,7 @@ function captionChannelBadge(channel: CampaignGatedCaption['channel']): Campaign
     case 'phone_call':
       return makeBadge('⚑', 'PHONE', 'warn', 'flag');
     case 'voice_line':
-      return makeBadge('◉', 'VOICE', 'ok', 'circle');
+      return makeBadge('◉', 'COMMS', 'ok', 'circle');
     case 'shutter_latch':
       return makeBadge('▲', 'LATCH', 'warn', 'triangle');
     case 'local_light':
@@ -450,6 +450,13 @@ function captionChannelBadge(channel: CampaignGatedCaption['channel']): Campaign
     default:
       return makeBadge('♪', 'SOUND', 'neutral', 'circle');
   }
+}
+
+function captionItemBadge(c: CampaignGatedCaption): CampaignStatusBadge {
+  if (c.channel === 'local_audio' && c.speaker && c.verbatimText) {
+    return makeBadge('◈', 'COMMS', 'info', 'diamond');
+  }
+  return captionChannelBadge(c.channel);
 }
 
 function inferIrreversibleKind(text: string): CampaignIrreversibleLossKind {
@@ -979,11 +986,12 @@ function buildDiscoveryLog(
   }
 
   for (const d of hudObs?.publicDispatches ?? []) {
+    const cleanSound = d.soundDescription?.trim();
     pushEntry({
       id: `dispatch:${d.id}`,
       kind: 'dispatch',
       title: d.headline,
-      summary: d.soundDescription ? `${d.verbatimText} [${d.soundDescription}]` : d.verbatimText,
+      summary: cleanSound ? `${d.verbatimText} [${cleanSound}]` : d.verbatimText,
       coord: null,
       witnessLabel: d.channel,
       badge: makeBadge('◈', 'DISPATCH', 'info', 'diamond'),
@@ -1001,7 +1009,7 @@ function buildCaptionViews(captionObs: CampaignCaptionObservation | null): reado
         id: c.id,
         tier: c.tier,
         channel: c.channel,
-        badge: captionChannelBadge(c.channel),
+        badge: captionItemBadge(c),
         staleBadge: c.stale ? BADGE_STALE : null,
         speaker: c.speaker ?? c.source,
         verbatimText: c.verbatimText,
@@ -1386,7 +1394,10 @@ function createCaptionEntryNode(doc: Document, item: CampaignCaptionItemView): H
   if (item.verbatimText) {
     row.appendChild(el(doc, 'p', 'chud-caption-verbatim', item.verbatimText));
   }
-  row.appendChild(el(doc, 'p', 'chud-caption-sound', `[${item.soundDescription}]`));
+  const cleanSound = item.soundDescription.trim();
+  if (cleanSound.length > 0) {
+    row.appendChild(el(doc, 'p', 'chud-caption-sound', `[${cleanSound}]`));
+  }
   return row;
 }
 
@@ -1448,6 +1459,8 @@ export interface CampaignHudControllerOptions {
   readonly reopenBriefingOnFreshRestart?: boolean;
   readonly reducedMotion?: boolean;
   readonly captionsEnabled?: boolean;
+  readonly showCaptionsToggle?: boolean;
+  readonly onCaptionsToggle?: (enabled: boolean) => void;
   readonly onDeploy?: () => void;
   readonly onAbandonSideJob?: (sideJobId: string) => void;
   readonly onRetryCheckpoint?: (checkpointId: string) => void;
@@ -1646,8 +1659,9 @@ export class CampaignHudController {
     const railBtns = el(doc, 'div', 'chud-rail-actions');
     this.btnBookToggle = makeBtn(doc, 'bt chud-book-btn', 'BOOK', 'Toggle Briefing Book');
     this.btnBookToggle.setAttribute('aria-expanded', 'false');
-    this.btnCaptionsToggle = makeBtn(doc, 'bt chud-cc-btn', 'CC', 'Toggle Sound Captions');
+    this.btnCaptionsToggle = makeBtn(doc, 'bt chud-cc-btn', 'CC', 'Toggle Closed Captions');
     this.btnCaptionsToggle.setAttribute('aria-pressed', String(this._captionsEnabled));
+    this.btnCaptionsToggle.hidden = options.showCaptionsToggle === false;
     railBtns.appendChild(this.btnBookToggle);
     railBtns.appendChild(this.btnCaptionsToggle);
     railHead.appendChild(railTitleCol);
@@ -2123,9 +2137,18 @@ export class CampaignHudController {
     this.sync();
   }
 
-  toggleCaptions(force?: boolean): boolean {
-    this._captionsEnabled = force !== undefined ? Boolean(force) : !this._captionsEnabled;
+  setShowCaptionsToggle(visible: boolean): void {
+    this.btnCaptionsToggle.hidden = !visible;
+  }
+
+  toggleCaptions(force?: boolean, silent = false): boolean {
+    const next = force !== undefined ? Boolean(force) : !this._captionsEnabled;
+    const changed = next !== this._captionsEnabled;
+    this._captionsEnabled = next;
     this.sync();
+    if (changed && !silent) {
+      this._options.onCaptionsToggle?.(this._captionsEnabled);
+    }
     return this._captionsEnabled;
   }
 
