@@ -25,6 +25,12 @@ import {
   forEachSpatialUnitInBox,
   getFootprintBlocker,
 } from './simHelpers.js';
+import {
+  getCampaignBuildingFailureReason,
+  getCampaignChapterRosterForTeam,
+  getCampaignPlacementFailureReason,
+  type CampaignRosterSimLike,
+} from '../campaign/chapterRoster.js';
 
 export interface PlaceBuildingOptions {
   free?: boolean;
@@ -337,6 +343,13 @@ export const placementMethods = {
     if (!options.free && !isAllowedForFaction(def, factionId)) return 'BLOCKED_TERRAIN';
     if (type === 'wonder' && !options.free && this.mutators?.wonders === false) return 'BLOCKED_TERRAIN';
     if (this.tacticalGauntlet?.active && !options.free) return 'ZERO_BASE_MODE';
+    const rosterPlaceFail = getCampaignPlacementFailureReason(
+      this as unknown as CampaignRosterSimLike,
+      team,
+      type,
+      options
+    );
+    if (rosterPlaceFail) return rosterPlaceFail;
     if (!Number.isInteger(tx) || !Number.isInteger(tz)) return 'BLOCKED_TERRAIN';
     if (!this.map.inBounds(tx, tz) || !this.map.inBounds(tx + def.w - 1, tz + def.h - 1)) {
       return 'BLOCKED_TERRAIN';
@@ -524,8 +537,12 @@ export const placementMethods = {
     if (!free && (!def.buildable || !isAllowedForFaction(def, ts?.faction))) return null;
     if (!free && type === 'wonder' && this.mutators?.wonders === false) return null;
     if (this.tacticalGauntlet?.active && !free) return null;
+    if (getCampaignBuildingFailureReason(this as unknown as CampaignRosterSimLike, team, type, { free }) !== null) {
+      return null;
+    }
     if (!Number.isInteger(tx) || !Number.isInteger(tz)) return null;
-    const fromReady = !free && ts.readyBuilding === type;
+    const activeRoster = getCampaignChapterRosterForTeam(this as unknown as CampaignRosterSimLike, team);
+    const fromReady = !free && !(activeRoster && ts?.isHuman !== false) && ts.readyBuilding === type;
     const fromAIReady = fromReady && Boolean(ts._readyFromAI);
     const instant = !!options.instant || (fromReady && !fromAIReady);
 

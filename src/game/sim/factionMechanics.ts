@@ -19,6 +19,11 @@ import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, CRYSTAL_CONFIG, UNITS } from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC } from '../crystalSim.js';
 import type { BuildingState, FactionId, PowerDef, TeamState, UnitState, WeaponDef } from '../types.js';
+import {
+  canExecuteChitinMorph,
+  canPackRustbornFacility,
+  type CampaignRosterSimLike,
+} from '../campaign/chapterRoster.js';
 
 // ============================================================================
 // Constants
@@ -2012,6 +2017,7 @@ export function startChitinMorph(
       (u.type === 'droid' && morphType === 'purge') ||
       (u.type === 'tank' && (morphType === 'siege' || morphType === 'railgun'));
     if (!validPath) continue;
+    if (!canExecuteChitinMorph(sim as unknown as CampaignRosterSimLike, team, u.type, morphType)) continue;
 
     const fromDef = UNITS[u.type];
     const fromVtx =
@@ -2485,6 +2491,7 @@ export function packRustbornFacility(sim: FactionMechanicsSimLike, team: number,
   const b = sim.buildingById?.get(buildingId) ?? sim.buildings?.find((item) => item && item.id === buildingId) ?? null;
   if (!b || b.team !== team || b.hp <= 0) return false;
   if (!RUSTBORN_PACKABLE_TYPES.has(b.type)) return false;
+  if (!canPackRustbornFacility(sim as unknown as CampaignRosterSimLike, team, b.type)) return false;
   if (b.packing || (b.buildProgress ?? 1.0) < 1.0) return false;
 
   const C = FACTION_MECHANICS_CONSTANTS.rustborn;

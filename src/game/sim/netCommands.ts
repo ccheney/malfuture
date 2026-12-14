@@ -41,6 +41,7 @@ import {
   type SlagPoolEntry,
 } from './factionMechanics.js';
 import { packModeConfigFields, snapshotUnitPrevPose, stepSingleDronePrevAndFlash } from './simHelpers.js';
+import { getCampaignNetCommandFailureReason, type CampaignRosterSimLike } from '../campaign/chapterRoster.js';
 
 interface FactionNetSimHost {
   slagPools?: SlagPoolEntry[];
@@ -908,6 +909,8 @@ export const netCommandsMethods = {
     if (team === undefined || team === null || team < 0 || team >= this.teams.length) return { code: 'REJECTED' };
     if (this.teams[team]?.defeated) return { code: 'TEAM_DEFEATED' };
     const p = payload && typeof payload === 'object' ? payload : {};
+    const campaignFail = getCampaignNetCommandFailureReason(this as unknown as CampaignRosterSimLike, team, cmd, p);
+    if (campaignFail) return campaignFail;
     switch (cmd) {
       case 'trainUnit': {
         const type = p.type ?? p.unitType;
@@ -1103,6 +1106,9 @@ export const netCommandsMethods = {
     if (team === undefined || team === null || team < 0 || team >= this.teams.length) return false;
     if (this.teams[team]?.defeated) return false;
     const p = payload && typeof payload === 'object' ? payload : {};
+    if (getCampaignNetCommandFailureReason(this as unknown as CampaignRosterSimLike, team, cmd, p) !== null) {
+      return false;
+    }
 
     const ownUnitIds = (rawIds: unknown): number[] => {
       const arr = Array.isArray(rawIds) ? rawIds : rawIds != null ? [rawIds] : [];
