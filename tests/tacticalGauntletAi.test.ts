@@ -648,10 +648,8 @@ test('Encounter Director is deterministic and preserves sectors, patrols, alarms
   assert.deepEqual(restored.tacticalGauntlet.getAllSectors(), simA.tacticalGauntlet.getAllSectors());
   assert.equal(checkpointHash(restored), checkpointHash(simA));
 
-  for (let i = 0; i < 20; i++) {
-    simA.step(SIM_DT);
-    restored.step(SIM_DT);
-  }
+  stepTicks(simA, 20);
+  stepTicks(restored, 20);
   assert.equal(checkpointHash(restored), checkpointHash(simA));
 
   assert.equal(restored.teams[1].upkeepPerMinute, 0, 'scripted forces remain exempt after a billing cycle');
