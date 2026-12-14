@@ -2,7 +2,7 @@
  * Shared terrain, spawn, road, and node helpers used across pre-built map recipe modules.
  */
 
-import { clamp, lerp, smoothstep } from '../../engine/math.js';
+import { clamp, lerp } from '../../engine/math.js';
 import { BIOME, fbm2D, paintDisk, computeRegularSpawns, type LegacyMapContext, type SpawnPoint } from './constants.js';
 import { paintAsphaltPolyline } from './roadsAndUrban.js';
 import {
@@ -142,19 +142,18 @@ export function paintDiskZone(
   }
 }
 
-// The 21-tile playfield pad reaches about eight tiles from the centre on
-// the recipe grid. Blend its edges into the surrounding land, leaving the
-// roads and the short wall anchors to their dedicated passes.
-export function gradeSpawnPlateaus(ctx: LegacyMapContext): void {
-  const { GS, heights, biomes, spawns, baseHeight } = ctx;
-  for (const { tx, tz } of spawns) {
-    for (let z = Math.max(0, tz - 12); z <= Math.min(GS - 1, tz + 12); z++) {
-      for (let x = Math.max(0, tx - 12); x <= Math.min(GS - 1, tx + 12); x++) {
-        const idx = z * GS + x;
-        if (biomes[idx] !== BIOME.DIRT) continue;
-        const distance = Math.max(Math.abs(x - tx), Math.abs(z - tz));
-        heights[idx] = lerp(baseHeight, heights[idx], smoothstep(7.5, 12, distance));
-      }
+// The two raised presets share a 14-tile pad on the legacy recipe grid.
+// Keep the full three-tile skirt for highway routing and starter placement.
+// The final openings are cut on the playfield grid in spawnRidges.ts.
+export function paintPlateauRim(ctx: LegacyMapContext, left: number, top: number, height: number): void {
+  const { GS, biomes, heights, walkGrid, buildGrid } = ctx;
+  for (let z = -3; z < 17; z++) {
+    for (let x = -3; x < 17; x++) {
+      if (x >= 0 && z >= 0 && x < 14 && z < 14) continue;
+      const i = (top + z) * GS + left + x;
+      biomes[i] = BIOME.CLIFF;
+      heights[i] = height;
+      walkGrid[i] = buildGrid[i] = 0;
     }
   }
 }

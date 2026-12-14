@@ -8,7 +8,7 @@ import { BIOME, fbm2D, computeRegularSpawns, type LegacyMapContext } from './con
 import {
   createCorner4PSpawns,
   forEachNoiseTile,
-  gradeSpawnPlateaus,
+  paintPlateauRim,
   paintDiskZone,
   paintFlatNoiseTerrain,
   pushCardinalAndDiagSalvageNodes,
@@ -480,9 +480,9 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
       paintCliffMesa(cx, cz, cr, 2.7, biomes, heights, walkGrid, buildGrid, seed + cx + cz, spawns, GS);
     }
 
-    // Keep the ramp highways and open the other approaches to each plateau.
-    gradeSpawnPlateaus(ctx);
+    // Elevated plateau cliff skirts around each spawn with wide asphalt ramps into the basin
     for (const s of spawns) {
+      paintPlateauRim(ctx, s.tx - (s.tx < GC ? 7 : 6), s.tz - (s.tz < GC ? 7 : 6), 1.15);
       const dx = GC - s.tx;
       const dz = GC - s.tz;
       const len = Math.hypot(dx, dz) || 1;

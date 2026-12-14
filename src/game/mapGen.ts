@@ -115,7 +115,7 @@ import { assignSeededPlaceNames } from './map/placeNames.js';
 import { runLegacyMapRecipe } from './map/legacyMaps.js';
 import { generateProceduralMap } from './map/procedural.js';
 import { applyTerrainElevation } from './map/elevation.js';
-import { stampSpawnRidges } from './map/spawnRidges.js';
+import { openPlateauRims, relayWalkTerrain, stampSpawnRidges } from './map/spawnRidges.js';
 
 export type {
   GameMapLike,
@@ -511,6 +511,7 @@ export function generateMap(
     if (autoBridgesBefore) expansionHints.autoBridges = autoBridgesBefore;
     else delete expansionHints.autoBridges;
   };
+  const relayTerrain = () => relayWalkTerrain(id, spawns, roadTerrain);
   const pickRelays = (
     repick: number[] | undefined = survivalMidRelayIndices,
     avoid?: TilePoint[],
@@ -519,9 +520,7 @@ export function generateMap(
     placeContestedSalvageNodes({
       salvageNodes,
       spawns,
-      biomes,
-      heights,
-      walkGrid,
+      ...relayTerrain(),
       seepNodes,
       starterClusters,
       urbanDistricts,
@@ -539,7 +538,7 @@ export function generateMap(
   if (contestedRelays) {
     const tried: TilePoint[] = [];
     for (let round = 0; round < RELAY_REPICK_ROUNDS; round++) {
-      const { outside: rawOutside, costs } = relaysOutsideContestedBandWithCosts(salvageNodes, spawns, roadTerrain);
+      const { outside: rawOutside, costs } = relaysOutsideContestedBandWithCosts(salvageNodes, spawns, relayTerrain());
       const outside = survivalStarterCount > 0 ? rawOutside.filter((i) => i >= survivalStarterCount) : rawOutside;
       if (outside.length === 0) break;
       for (const i of outside) tried.push({ tx: salvageNodes[i].tx, tz: salvageNodes[i].tz });
@@ -643,6 +642,7 @@ export function generateMap(
       trackCounter
     );
 
+    openPlateauRims(map, used);
     attachExpansionFeatures(map, rng, used, expansionHints);
     stampSpawnRidges(map, starterClusters, used);
     // Scene sites (terrain and graph, previews too), then the utility plan with the scene reservations

@@ -16,9 +16,9 @@ const PRESET_IDS = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m
 // Spawns whose #81 start-view sign (a lit scene's skyline sign beyond the 18-tile base stand-off) is in the frame
 // but on a tile the opening reveal leaves unexplored, so the sign is not drawn at hand-over. The opening reveal is
 // a 20-tile circle round the spawn, so only signs in the 18 to 20 tile ring start explored. Measured at the played
-// seeds. Generator 10 opens the plateau edges and places one more sign
-// inside the original reveal radius, with unchanged overall coverage.
+// seeds, including the hand-cut openings in Rustbasin and Vitrix Basin.
 const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
+  'rustbasin:0',
   'bridgehead:0',
   'caldera:0',
   'triad_foundry:1',
@@ -29,8 +29,8 @@ const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
   'fourway_overpass:0',
   'fourway_overpass:1',
   'fourway_overpass:2',
+  'vitrix_basin:0',
   'vitrix_basin:1',
-  'vitrix_basin:3',
   'pentad_concourse:1',
   'pentad_concourse:2',
   'pentad_concourse:4',
@@ -165,5 +165,5 @@ test('opening views have a road out of every frame and 55 visible skyline signs 
     START_VIEW_SIGN_FOGGED_AT_TICK_0,
     'spawns whose start-view sign is fogged are the named ones'
   );
-  assert.equal(seenAtTick0, 55, 'the sign is explored at hand-over at 55 of 106 spawns');
+  assert.equal(seenAtTick0, 54, 'the sign is explored at hand-over at 54 of 106 spawns');
 });

@@ -1563,8 +1563,8 @@ test('MapTheme.ground 3-color palette, 4-tile crater corner sampling, weatherBia
     Math.max(...vitrixCorners) - Math.min(...vitrixCorners) < 0.05,
     `vitrix_basin corner plateaus must be symmetric across all 4 quadrants: ${vitrixCorners.join(', ')}`
   );
-  // Compare the whole wall attachment area on the four rotated starts.
-  // The two ridges can switch sides to clear a road or a starter deposit.
+  // Transposed starts preserve the same original rim and matching openings:
+  // south mirrors east, north mirrors west.
   const vitrixRocks = vitrix.spawns.map((sp) => {
     let count = 0;
     for (let dz = -20; dz <= 20; dz++) {
@@ -1574,7 +1574,7 @@ test('MapTheme.ground 3-color palette, 4-tile crater corner sampling, weatherBia
     }
     return count;
   });
-  assert.deepEqual(vitrixRocks, [76, 76, 76, 76], 'each cardinal start gets the same amount of rock');
+  assert.deepEqual(vitrixRocks, [132, 119, 119, 132], 'the two mirrored pairs retain their original ramp shoulders');
 
   // 5. makeHazardGroundingKit marks passable pieces non-blocking and preserves emitters without warningHue
   const geoKit = getSceneKitById('hazard_geo_wellhead');
