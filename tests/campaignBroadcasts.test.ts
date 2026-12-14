@@ -1,0 +1,548 @@
+import { test } from 'vite-plus/test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { HORIZON_SPECS } from '../src/assets/campaign/horizons.js';
+import { CAMPAIGN_AUDIO_CUE_MAP, isThreeNoteFractureCue } from '../src/engine/campaign/index.js';
+import { CAMPAIGN_CATALOG } from '../src/game/campaign/catalog.js';
+import {
+  CAMPAIGN_BROADCAST_ORDER,
+  CAMPAIGN_COMMAND_ORDER,
+  type CampaignBroadcastId,
+  type CampaignCommandId,
+} from '../src/game/campaign/types.js';
+import { CampaignScenarioEngine } from '../src/game/campaign/runtime/scenarioEngine.js';
+import {
+  CampaignBroadcastPlayer,
+  FORBIDDEN_EARLY_CHIME_CUE_ID,
+  buildBroadcastTranscript,
+  formatBroadcastTranscriptText,
+  resolveBroadcastScript,
+  validateStagedBroadcasts,
+  type BroadcastOrderDispatchRecord,
+  type BroadcastStageResolutionOptions,
+  type ResolvedBroadcastScript,
+} from '../src/game/campaign/broadcasts/index.js';
+import { createCampaignBroadcastStage } from '../src/ui/campaignBroadcast.js';
+import { installGlobalFakeDom } from './testDom.js';
+
+const ROOT = resolve(import.meta.dirname, '..');
+
+function makeClockTestEngine(commandId: CampaignCommandId = 'ironbloom'): CampaignScenarioEngine {
+  const engine = new CampaignScenarioEngine({
+    id: `${commandId}-broadcast-clock-test`,
+    title: 'Broadcast Clock Integration',
+    commandId,
+    objectives: [{ id: 'obj-1', title: 'Hold lane', priority: 'primary', kind: 'reach' }],
+    timers: [{ id: 't-window', label: 'Window', durationSec: 60 }],
+    triggers: [
+      {
+        id: `broadcast_1_handoff_${commandId}`,
+        once: true,
+        actions: [{ kind: 'increment_counter', counter: 'b1_fired', delta: 1 }],
+      },
+      {
+        id: 'broadcast_3_opening_aurelia',
+        once: true,
+        actions: [{ kind: 'increment_counter', counter: 'b3_open', delta: 1 }],
+      },
+      {
+        id: 'broadcast_3_aurelia_vote_restored',
+        once: true,
+        actions: [{ kind: 'increment_counter', counter: 'b3_vote', delta: 1 }],
+      },
+    ],
+  });
+  engine.startTimer('t-window');
+  return engine;
+}
+
+function collectAllResolvedScripts(): ResolvedBroadcastScript[] {
+  const out: ResolvedBroadcastScript[] = [];
+  for (const broadcastId of CAMPAIGN_BROADCAST_ORDER) {
+    for (const commandId of CAMPAIGN_COMMAND_ORDER) {
+      if (broadcastId === 'broadcast-3-public-hearing' && commandId === 'aurelia') {
+        out.push(resolveBroadcastScript(broadcastId, commandId, { aureliaSpireStage: 0 }));
+        out.push(resolveBroadcastScript(broadcastId, commandId, { aureliaSpireStage: 3 }));
+        out.push(
+          resolveBroadcastScript(broadcastId, commandId, { aureliaSpireStage: 3, aureliaVisit2LimoDriven: true })
+        );
+      } else {
+        out.push(resolveBroadcastScript(broadcastId, commandId));
+      }
+    }
+  }
+  return out;
+}
+
+test('all four staged pieces x five commands validate cleanly with zero early 3rd note, zero shattered sky, and 100% real audio cue IDs', () => {
+  const report = validateStagedBroadcasts();
+  assert.equal(report.ok, true, `Unexpected validation issues: ${JSON.stringify(report.issues, null, 2)}`);
+  assert.deepEqual(report.issues, []);
+  assert.equal(report.checkedScripts, 22); // 4*5 + 2 extra Aurelia B3 variants
+
+  const catalogIds = CAMPAIGN_CATALOG.broadcasts.map((b) => b.id);
+  assert.deepEqual(catalogIds, [...CAMPAIGN_BROADCAST_ORDER]);
+
+  const forbiddenTags = new Set<string>(HORIZON_SPECS.intact.forbiddenElements);
+  for (const script of collectAllResolvedScripts()) {
+    assert.equal(script.horizonState, 'intact', `${script.id}:${script.commandId} must stay intact`);
+    assert.equal(script.briefing.horizonState, 'intact');
+    for (const beat of script.beats) {
+      assert.equal(beat.horizonState, 'intact');
+      assert.ok(beat.chimeNoteCount === 0 || beat.chimeNoteCount === 2);
+      for (const tag of beat.visualTags) {
+        assert.equal(forbiddenTags.has(tag), false, `${script.id}/${beat.id} leaked forbidden visual tag ${tag}`);
+      }
+      for (const cueId of beat.audioCueIds) {
+        assert.notEqual(cueId, FORBIDDEN_EARLY_CHIME_CUE_ID);
+        const cue = CAMPAIGN_AUDIO_CUE_MAP.get(cueId);
+        assert.ok(cue, `Unknown audio cue ID "${cueId}" in ${script.id}/${beat.id}`);
+        assert.equal(
+          isThreeNoteFractureCue(cue),
+          false,
+          `Early 3-note chime leak "${cueId}" in ${script.id}/${beat.id}`
+        );
+      }
+    }
+  }
+
+  // Negative audit: validator must reject shattered sky, starfield tag, or 3-note chime leaks.
+  const base = resolveBroadcastScript('opening-film', 'ironbloom');
+  const badScript = {
+    ...base,
+    horizonState: 'fractured' as unknown as 'intact',
+    beats: [
+      {
+        ...base.beats[0],
+        horizonState: 'rising' as unknown as 'intact',
+        visualTags: ['starfield'],
+        audioCueIds: [FORBIDDEN_EARLY_CHIME_CUE_ID],
+        chimeNoteCount: 3 as unknown as 2,
+      },
+    ],
+  };
+  const badReport = validateStagedBroadcasts([badScript]);
+  assert.equal(badReport.ok, false);
+  const codes = new Set(badReport.issues.map((i) => i.code));
+  assert.ok(codes.has('FORBIDDEN_HORIZON'));
+  assert.ok(codes.has('FORBIDDEN_VISUAL_TAG'));
+  assert.ok(codes.has('EARLY_THIRD_NOTE'));
+});
+
+test('opening film stages the Number Nine, red cap, yellow coat boy, pool high board, five vehicles, and intact Vesper with two notes only', () => {
+  const script = resolveBroadcastScript('opening-film', 'glassbone');
+  const text = formatBroadcastTranscriptText(buildBroadcastTranscript(script));
+
+  for (const phrase of [
+    'red bathing cap',
+    'boy in a yellow coat',
+    'high board',
+    'Anyone for the baths?',
+    'steel wedge',
+    'point of glass',
+    'too many knees',
+    'gold coupe',
+    'kitchen chair',
+    'ocean the color of tea',
+    'unbroken curve of Vesper',
+  ]) {
+    assert.ok(text.includes(phrase), `Opening film transcript missing canonical beat detail: "${phrase}"`);
+  }
+
+  const finalBeat = script.beats[script.beats.length - 1];
+  assert.equal(finalBeat.horizonState, 'intact');
+  assert.equal(finalBeat.chimeNoteCount, 2);
+  assert.ok(finalBeat.audioCueIds.includes('chime:2note:glassbone'));
+  assert.equal(finalBeat.audioCueIds.includes(FORBIDDEN_EARLY_CHIME_CUE_ID), false);
+});
+
+test('broadcast 1 stages Pentad Concourse and the five command two-note chime perspectives', () => {
+  const expectedPerCommand: Record<CampaignCommandId, { cue: string; overlay: string; token: string }> = {
+    ironbloom: { cue: 'chime:2note:ironbloom', overlay: 'none', token: 'casting' },
+    glassbone: { cue: 'chime:2note:glassbone', overlay: 'none', token: 'missing interval' },
+    chitin: { cue: 'chime:2note:chitin', overlay: 'none', token: 'teeth' },
+    aurelia: { cue: 'chime:2note:aurelia', overlay: 'aurelia_level_meter', token: 'level meter' },
+    rustborn: { cue: 'chime:2note:rustborn', overlay: 'rustborn_fan_shutoff', token: 'fan belt' },
+  };
+
+  for (const cmd of CAMPAIGN_COMMAND_ORDER) {
+    const script = resolveBroadcastScript('broadcast-1-missing-note', cmd);
+    const chimeBeat = script.beats.find((b) => b.id === 'b1-02-first-resonator');
+    assert.ok(chimeBeat, `Missing first Resonator beat for ${cmd}`);
+    assert.equal(chimeBeat.chimeNoteCount, 2);
+    assert.ok(chimeBeat.audioCueIds.includes(expectedPerCommand[cmd].cue));
+    assert.equal(chimeBeat.visualOverlay, expectedPerCommand[cmd].overlay);
+    assert.ok(chimeBeat.audioDescription.toLowerCase().includes(expectedPerCommand[cmd].token));
+
+    const transcriptText = formatBroadcastTranscriptText(buildBroadcastTranscript(script));
+    assert.ok(transcriptText.includes('glove compartment'));
+    assert.ok(transcriptText.includes('You listen for the Bell.'));
+    assert.ok(transcriptText.includes("What's it sound like?"));
+  }
+});
+
+test('broadcast 2 Night Service plays the active command reply first and all four others on the recording across all five commands', () => {
+  const expectedFirstSpeaker: Record<CampaignCommandId, string> = {
+    ironbloom: 'forge-marshal',
+    glassbone: 'prism-tactician',
+    chitin: 'swarm-oracle',
+    aurelia: 'orbital-director',
+    rustborn: 'scrapjack',
+  };
+
+  for (const cmd of CAMPAIGN_COMMAND_ORDER) {
+    const script = resolveBroadcastScript('broadcast-2-after-four', cmd);
+    const localBeat = script.beats.find((b) => b.id === 'b2-03-circuit-active-command');
+    const recordingBeat = script.beats.find((b) => b.id === 'b2-04-circuit-recording');
+    assert.ok(localBeat && recordingBeat);
+
+    assert.equal(localBeat.turns.length, 1);
+    assert.equal(localBeat.turns[0].speakerId, expectedFirstSpeaker[cmd]);
+    assert.equal(localBeat.turns[0].channelTag, 'live');
+
+    const recordingSpeakers = recordingBeat.turns.filter((t) => t.channelTag === 'recording').map((t) => t.speakerId);
+    assert.equal(recordingSpeakers.length, 4);
+    assert.equal(recordingSpeakers.includes(expectedFirstSpeaker[cmd]), false);
+    assert.equal(new Set([localBeat.turns[0].speakerId, ...recordingSpeakers]).size, 5);
+    assert.equal(recordingBeat.turns[recordingBeat.turns.length - 1].line, 'Since the first night.');
+
+    const text = formatBroadcastTranscriptText(buildBroadcastTranscript(script));
+    assert.ok(text.includes('Can you leave the brush?'));
+    assert.ok(text.includes('Can you leave your face?'));
+    assert.ok(text.includes('Give me the stop number.'));
+    assert.ok(script.briefing.dispatchBoardNote?.includes('Day 7'));
+    assert.ok(script.briefing.dispatchBoardNote?.includes('Day 10'));
+  }
+});
+
+test('broadcast 3 public hearing models Aurelia delayed vote until Sovereign Spire Stage 3 and keeps Nim final turn sealed', () => {
+  // Non-Aurelia commands receive the full hearing & vote immediately in Mission 7 briefing.
+  for (const cmd of ['ironbloom', 'glassbone', 'chitin', 'rustborn'] as const) {
+    const script = resolveBroadcastScript('broadcast-3-public-hearing', cmd);
+    assert.equal(script.signalInterrupted, false);
+    assert.equal(script.voteDelivered, true);
+    assert.equal(script.requiredSpireStage, null);
+    assert.ok(script.briefing.sealedSecretNote?.includes('Tik and Pell'));
+    const text = formatBroadcastTranscriptText(buildBroadcastTranscript(script));
+    assert.ok(text.includes('Madam Mayor, how many people live in Sunday?'));
+    assert.ok(text.includes('Set your heel on Helios.'));
+    assert.ok(text.includes('ticket six hundred and one'));
+    assert.ok(text.includes('Somebody sent a very big car.'));
+  }
+
+  // Aurelia before Stage 3 breaks up right after Orris's 600-seat offer.
+  for (const stage of [0, 1, 2]) {
+    const broken = resolveBroadcastScript('broadcast-3-public-hearing', 'aurelia', { aureliaSpireStage: stage });
+    assert.equal(broken.signalInterrupted, true);
+    assert.equal(broken.voteDelivered, false);
+    assert.equal(broken.requiredSpireStage, 3);
+    assert.equal(broken.briefing.voteDelivered, false);
+    assert.equal(broken.briefing.delayedUntilSpireStage, 3);
+    assert.ok(broken.beats.some((b) => b.segment === 'signal_break' && b.visualOverlay === 'signal_carrier_loss'));
+    assert.equal(
+      broken.beats.some((b) => b.id === 'b3-05-ticket-601-vote'),
+      false
+    );
+  }
+
+  // Aurelia at Stage 3 delivers the delayed vote cleanly without re-dispatching the opening Spire order!
+  const engine = makeClockTestEngine('aurelia');
+  const dispatches: BroadcastOrderDispatchRecord[] = [];
+  const player = new CampaignBroadcastPlayer({
+    defaultCommandId: 'aurelia',
+    scenarioHost: engine,
+    onDispatchOrder: (rec) => dispatches.push(rec),
+  });
+
+  // 1) Play opening segment at Spire stage 0 -> breaks up ('interrupted') and dispatches Spire build order once.
+  const preStage3 = player.play('broadcast-3-public-hearing', { aureliaSpireStage: 0 });
+  player.advance(preStage3.totalDurationMs);
+  assert.equal(player.getState().status, 'interrupted');
+  assert.equal(engine.briefingPaused, false);
+  assert.deepEqual(
+    dispatches.map((d) => d.orderId),
+    ['order-m7-build-spire']
+  );
+  assert.equal(player.getBriefingRecord('broadcast-3-public-hearing', 'aurelia')?.voteDelivered, false);
+
+  // 2) Spire Stage 3 completes -> play full delayed vote (with Visit 2 limousine variant).
+  const postStage3 = player.play('broadcast-3-public-hearing', {
+    aureliaSpireStage: 3,
+    aureliaVisit2LimoDriven: true,
+  });
+  player.advance(postStage3.totalDurationMs);
+  assert.equal(player.getState().status, 'completed');
+  assert.deepEqual(
+    dispatches.map((d) => d.orderId),
+    ['order-m7-build-spire', 'order-m7-receivership-vote'],
+    'Completing Aurelia Stage 3 must NOT re-dispatch the opening Spire order'
+  );
+  assert.equal(player.getBriefingRecord('broadcast-3-public-hearing', 'aurelia')?.voteDelivered, true);
+  assert.equal(engine.serializeState().counters.b3_open, 1);
+  assert.equal(engine.serializeState().counters.b3_vote, 1);
+
+  const limoBeat = postStage3.beats[postStage3.beats.length - 1];
+  assert.ok(limoBeat.turns[0].line.includes('greets you by name'));
+
+  // 3) Replaying the earlier stage-0 segment from archive never downgrades voteDelivered or re-dispatches orders.
+  player.replay('broadcast-3-public-hearing', { aureliaSpireStage: 0 });
+  player.skip();
+  assert.equal(player.getBriefingRecord('broadcast-3-public-hearing', 'aurelia')?.voteDelivered, true);
+  assert.equal(dispatches.length, 2);
+});
+
+test('skipping any film or broadcast leaves the exact same mandatory briefing record and orders as watching in full', () => {
+  const cases: Array<{
+    readonly id: CampaignBroadcastId;
+    readonly cmd: CampaignCommandId;
+    readonly opts?: BroadcastStageResolutionOptions;
+  }> = [];
+
+  for (const id of CAMPAIGN_BROADCAST_ORDER) {
+    for (const cmd of CAMPAIGN_COMMAND_ORDER) {
+      if (id === 'broadcast-3-public-hearing' && cmd === 'aurelia') {
+        cases.push({ id, cmd, opts: { aureliaSpireStage: 0 } });
+        cases.push({ id, cmd, opts: { aureliaSpireStage: 3 } });
+      } else {
+        cases.push({ id, cmd });
+      }
+    }
+  }
+
+  for (const c of cases) {
+    const fullOrders: string[] = [];
+    const skipOrders: string[] = [];
+
+    const fullPlayer = new CampaignBroadcastPlayer({
+      defaultCommandId: c.cmd,
+      onDispatchOrder: (r) => fullOrders.push(r.orderId),
+    });
+    const fullScript = fullPlayer.play(c.id, c.opts);
+    fullPlayer.advance(fullScript.totalDurationMs);
+
+    const skipPlayer = new CampaignBroadcastPlayer({
+      defaultCommandId: c.cmd,
+      onDispatchOrder: (r) => skipOrders.push(r.orderId),
+    });
+    skipPlayer.play(c.id, c.opts);
+    skipPlayer.skip();
+
+    const fullBriefing = fullPlayer.getBriefingRecord(c.id, c.cmd);
+    const skipBriefing = skipPlayer.getBriefingRecord(c.id, c.cmd);
+    assert.ok(fullBriefing && skipBriefing);
+    assert.deepEqual(skipBriefing, fullBriefing, `Briefing mismatch after skip for ${c.id}:${c.cmd}`);
+    assert.deepEqual(skipOrders, fullOrders, `Order dispatch mismatch after skip for ${c.id}:${c.cmd}`);
+  }
+});
+
+test('pause, resume, seek, replay, reduced motion, serialization restore, and scenario clock freeze never dispatch orders twice', () => {
+  const engine = makeClockTestEngine('rustborn');
+  const dispatches: BroadcastOrderDispatchRecord[] = [];
+  const audioCues: string[][] = [];
+
+  const player = new CampaignBroadcastPlayer({
+    defaultCommandId: 'rustborn',
+    reducedMotion: false,
+    scenarioHost: engine,
+    onDispatchOrder: (rec) => dispatches.push(rec),
+    onAudioCue: (cues) => audioCues.push([...cues]),
+  });
+
+  // Advance scenario 1s before broadcast so timer is actively running.
+  engine.step(20);
+  const sceneSecBefore = engine.sceneClockSec;
+  const timerRemBefore = engine.serializeState().timers['t-window']?.remainingMs ?? 0;
+
+  const script = player.play('broadcast-1-missing-note');
+  assert.equal(engine.briefingPaused, true);
+  assert.equal(player.getState().holdingScenarioPause, true);
+  assert.ok(audioCues.length >= 1);
+
+  // While broadcast plays, scenario clock and timers stay frozen.
+  engine.step(40);
+  assert.equal(engine.sceneClockSec, sceneSecBefore);
+  assert.equal(engine.serializeState().timers['t-window']?.remainingMs, timerRemBefore);
+
+  // Pause mid-scene -> advance does nothing, scenario stays paused.
+  player.advance(4000);
+  assert.equal(player.pause(), true);
+  const pausedElapsed = player.getState().elapsedMs;
+  player.advance(10000);
+  assert.equal(player.getState().elapsedMs, pausedElapsed);
+  assert.equal(engine.briefingPaused, true);
+
+  // Toggle reduced motion -> zero camera sweep/shake while subtitles remain complete.
+  player.setReducedMotion(true);
+  const reducedSub = player.getActiveSubtitle();
+  assert.ok(reducedSub);
+  assert.equal(reducedSub.effectiveMotion, 'static_crossfade');
+  assert.equal(reducedSub.cameraSweepEnabled, false);
+  assert.equal(reducedSub.cameraShakeEnabled, false);
+  assert.equal(reducedSub.silentPlayParity, true);
+
+  // Resume and finish full playback.
+  assert.equal(player.resume(), true);
+  player.advance(script.totalDurationMs);
+  assert.equal(player.getState().status, 'completed');
+  assert.equal(engine.briefingPaused, false);
+  assert.equal(dispatches.length, 1);
+  assert.equal(engine.serializeState().counters.b1_fired, 1);
+
+  // Scenario clock and timer resume advancing cleanly after broadcast finishes.
+  engine.step(20);
+  assert.ok(engine.sceneClockSec > sceneSecBefore);
+  assert.ok((engine.serializeState().timers['t-window']?.remainingMs ?? 0) < timerRemBefore);
+
+  // Seek backward over the order beat, pause/resume, skip, and archive replay -> ZERO duplicate dispatches!
+  player.seekBeat(0);
+  player.seekBeat(script.beats.length - 1);
+  player.replay('broadcast-1-missing-note');
+  assert.equal(engine.briefingPaused, true);
+  player.advance(script.totalDurationMs);
+  assert.equal(engine.briefingPaused, false);
+  assert.equal(dispatches.length, 1);
+  assert.equal(engine.serializeState().counters.b1_fired, 1);
+  assert.ok(player.getState().blockedDuplicateDispatchCount >= 1);
+
+  // Bus received order.issued and order.broadcast_played exactly once.
+  const busEvents = engine.bus.getHistory();
+  assert.equal(busEvents.filter((e) => e.kind === 'order.issued').length, 1);
+  assert.equal(busEvents.filter((e) => e.kind === 'order.broadcast_played').length, 1);
+
+  // Snapshot round-trip preserves idempotent ledger across save/reload.
+  const snap = player.serializeState();
+  const restored = new CampaignBroadcastPlayer({
+    defaultCommandId: 'rustborn',
+    scenarioHost: engine,
+    onDispatchOrder: (rec) => dispatches.push(rec),
+  });
+  restored.restoreState(snap);
+  restored.play('broadcast-1-missing-note');
+  restored.skip();
+  assert.equal(dispatches.length, 1, 'Restored player must not dispatch an already-dispatched order');
+  assert.deepEqual(
+    restored.getBriefingRecord('broadcast-1-missing-note', 'rustborn'),
+    player.getBriefingRecord('broadcast-1-missing-note', 'rustborn')
+  );
+});
+
+function collectText(node: {
+  textContent?: string | null;
+  children?: ArrayLike<{ textContent?: string | null; children?: ArrayLike<unknown> }>;
+}): string {
+  const parts: string[] = [];
+  if (node.textContent) parts.push(node.textContent);
+  if (node.children) {
+    for (let i = 0; i < node.children.length; i++) {
+      parts.push(collectText(node.children[i] as typeof node));
+    }
+  }
+  return parts.join(' ');
+}
+
+test('direct-DOM stage UI renders intact horizon, subtitles, transcript drawer, reduced motion, skip briefing, and idempotent replay', () => {
+  const dom = installGlobalFakeDom();
+  try {
+    const dispatches: BroadcastOrderDispatchRecord[] = [];
+    const player = new CampaignBroadcastPlayer({
+      defaultCommandId: 'aurelia',
+      onDispatchOrder: (r) => dispatches.push(r),
+    });
+    let closedBriefingTitle: string | null = null;
+
+    const stage = createCampaignBroadcastStage({
+      player,
+      parentEl: dom.body as unknown as HTMLElement,
+      reducedMotion: false,
+      autoTick: false,
+      onClose: (b) => {
+        closedBriefingTitle = b?.title ?? null;
+      },
+    });
+
+    stage.open('broadcast-1-missing-note', { commandId: 'aurelia' });
+    assert.equal(stage.root.hidden, false);
+    assert.equal(stage.root.getAttribute('data-horizon'), 'intact');
+    assert.equal(stage.root.style.getPropertyValue('--cb-sky-zenith'), HORIZON_SPECS.intact.skyPalette.zenithHex);
+    assert.equal(stage.subtitleRegion.hidden, false);
+
+    // Advance into beat 2 (Aurelia 2-note level meter perspective).
+    stage.advance(7500);
+    assert.equal(stage.root.getAttribute('data-overlay'), 'aurelia_level_meter');
+    assert.ok(collectText(stage.subtitleRegion).includes('You listen for the Bell.'));
+    assert.ok(collectText(stage.subtitleRegion).includes('level meter'));
+    assert.ok(stage.liveRegion.textContent?.includes('First Note'));
+
+    // Toggle subtitles off/on and reduced motion on.
+    stage.btnSubtitles.click();
+    assert.equal(stage.subtitleRegion.hidden, true);
+    assert.equal(stage.btnSubtitles.getAttribute('aria-pressed'), 'false');
+    stage.btnSubtitles.click();
+    assert.equal(stage.subtitleRegion.hidden, false);
+
+    stage.btnReducedMotion.click();
+    assert.equal(stage.root.classList.contains('is-reduced-motion'), true);
+    assert.equal(stage.root.getAttribute('data-motion'), 'static_crossfade');
+
+    // Toggle transcript drawer open -> contains verbatim lines & plain audio descriptions.
+    stage.btnTranscript.click();
+    assert.equal(stage.transcriptDrawer.hidden, false);
+    assert.equal(stage.btnTranscript.getAttribute('aria-expanded'), 'true');
+    assert.ok(collectText(stage.transcriptDrawer).includes('Pentad Concourse'));
+    assert.ok(collectText(stage.transcriptDrawer).includes('glove compartment'));
+
+    // Pause -> Resume -> Skip reveals mandatory briefing card with identical clues.
+    stage.btnPause.click();
+    assert.equal(stage.btnPause.textContent, 'RESUME');
+    stage.btnPause.click();
+    assert.equal(stage.btnPause.textContent, 'PAUSE');
+
+    // Direct-DOM control labels remain concise with zero instructional HUD copy.
+    const buttonLabels = [
+      stage.btnPause.textContent,
+      stage.btnSkip.textContent,
+      stage.btnReplay.textContent,
+      stage.btnTranscript.textContent,
+      stage.btnSubtitles.textContent,
+      stage.btnReducedMotion.textContent,
+      stage.btnContinue.textContent,
+    ].join(' ');
+    assert.equal(/press |click here|use this/i.test(buttonLabels), false);
+
+    stage.btnSkip.click();
+    assert.equal(stage.briefingCard.hidden, false);
+    const briefingText = collectText(stage.briefingCard);
+    assert.ok(briefingText.includes('Order:'));
+    assert.ok(briefingText.includes('Sunken Harbor'));
+    assert.equal(dispatches.length, 1);
+
+    // Replay from briefing card -> returns to beat 1 and skips again with ZERO duplicate dispatches.
+    stage.btnReplay.click();
+    assert.equal(stage.briefingCard.hidden, true);
+    assert.equal(player.getState().currentBeatIndex, 0);
+    stage.btnSkip.click();
+    assert.equal(dispatches.length, 1);
+
+    stage.btnContinue.click();
+    assert.equal(stage.root.hidden, true);
+    assert.equal(closedBriefingTitle, 'The missing note · Before the first field order');
+
+    stage.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+test('campaignBroadcast.css enforces #06121a on cyan fills, reduced-motion overrides, and proper hud.css cascade position', () => {
+  const hudCss = readFileSync(join(ROOT, 'styles/hud.css'), 'utf8');
+  const cbIdx = hudCss.indexOf("@import './hud/campaignBroadcast.css';");
+  const respIdx = hudCss.indexOf("@import './hud/responsive.css';");
+  assert.ok(cbIdx > 0, 'styles/hud.css must import ./hud/campaignBroadcast.css');
+  assert.ok(cbIdx < respIdx, 'campaignBroadcast.css must be imported before responsive.css');
+
+  const css = readFileSync(join(ROOT, 'styles/hud/campaignBroadcast.css'), 'utf8');
+  assert.ok(css.includes('#06121a'), 'campaignBroadcast.css must use #06121a text on cyan fills');
+  assert.ok(css.includes('prefers-reduced-motion: reduce'), 'campaignBroadcast.css must honor prefers-reduced-motion');
+  assert.ok(css.includes('.is-reduced-motion'), 'campaignBroadcast.css must support explicit reduced-motion class');
+});
