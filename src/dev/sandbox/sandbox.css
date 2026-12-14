@@ -583,3 +583,16 @@ body.scene.cinema main {
   width: min(100vw, 177.77778dvh);
   aspect-ratio: 16/9;
 }
+
+body.ui-hidden {
+  grid-template-columns: 1fr;
+  grid-template-rows: 1fr;
+}
+body.ui-hidden aside,
+body.ui-hidden main > :not(#field) {
+  display: none !important;
+}
+body.ui-hidden #field {
+  cursor: none !important;
+  outline: none;
+}

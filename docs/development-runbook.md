@@ -50,6 +50,7 @@ Run `bun run sandbox` to start a loopback-only dev server and open the editor. W
 - Choose a portrait to control that faction. **Place base** adds a tier-four yard, a droid, a tank and an engineer. Select an item and click repeatedly to place more. The search field matches display names and internal IDs.
 - Every faction has full vision and all research. Placement is free and instant. Props with game collision and damage rules keep those rules. Scenery such as a train or a supply pod is decorative. The Resources tab places harvestable crystals and scrap.
 - **Erase** removes individual objects. Right-click or press Escape to return to **Command**, then select units and right-click to give orders. Use WASD, the wheel, middle drag, the minimap and **Full map** to move around.
+- Press **backslash** (`\`) to hide the sandbox controls and capture the entire canvas. Press it again or use **Esc** to restore them. Choose **Full map** first to frame the whole battlefield.
 - **Run** or Space starts and pauses the simulation. **Step** advances one tick. Factions fight automatically in range, with no AI commanders or victory conditions.
 
 #### Model viewer

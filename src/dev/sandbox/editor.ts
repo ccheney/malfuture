@@ -68,6 +68,7 @@ export async function boot() {
   let running = false;
   let inStudio = ['#models', '#scene'].includes(location.hash);
   let overview = false;
+  let uiHidden = false;
 
   function play(value: boolean) {
     running = value;
@@ -163,8 +164,18 @@ export async function boot() {
     palette.report(true);
   });
 
+  function setUiHidden(hidden: boolean) {
+    uiHidden = hidden;
+    document.body.classList.toggle('ui-hidden', hidden);
+    if (hidden) {
+      input.resetInputState();
+      canvas.focus({ preventScroll: true });
+    }
+  }
+
   const mapSignage = renderer.liveSignageEnabled;
   const viewer = createViewer(renderer, characters, propIcons, cast(renderer), (active) => {
+    if (uiHidden) setUiHidden(false);
     inStudio = active;
     renderer.setLiveSignageEnabled(!active && mapSignage);
     resize();
@@ -175,6 +186,18 @@ export async function boot() {
   window.addEventListener(
     'keydown',
     (e) => {
+      const toggle = (e.code === 'Backslash' || e.key === '\\') && !e.metaKey && !e.ctrlKey && !e.altKey && !e.shiftKey;
+      if (toggle || (uiHidden && e.key === 'Escape')) {
+        if (
+          e.isComposing ||
+          (e.target instanceof HTMLElement && e.target.matches('input, textarea, [contenteditable]'))
+        )
+          return;
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        if (!e.repeat) setUiHidden(!uiHidden);
+        return;
+      }
       if (!inStudio && e.key === 'Escape' && palette.tool) {
         palette.command();
         e.stopImmediatePropagation();
@@ -187,8 +210,9 @@ export async function boot() {
     (e) => {
       const tool = palette.tool;
       if (inStudio || !tool || e.button === 1) return;
-      canvas.focus();
       e.stopImmediatePropagation();
+      if (uiHidden) return;
+      canvas.focus();
       if (e.button === 2) {
         palette.command();
         return;
@@ -229,7 +253,8 @@ export async function boot() {
     sim.drainAudioEvents();
     ui.orderMarkers.length = 0;
     const tool = palette.tool;
-    const hover = input.pointerInside ? input.screenToWorld(input.pointerClientX, input.pointerClientY) : null;
+    const hover =
+      !uiHidden && input.pointerInside ? input.screenToWorld(input.pointerClientX, input.pointerClientY) : null;
     const brush = tool && tool !== 'erase' ? tool : null;
     const box = brush && hover ? footprint(brush, hover.wx, hover.wz) : null;
     const m = ui.marquee;
@@ -246,8 +271,7 @@ export async function boot() {
       sim as unknown as RenderSimulationLike,
       camera as unknown as RenderCameraLike,
       {
-        selectedIds: new Set(ui.selectedIds),
-
+        selectedIds: uiHidden ? null : new Set(ui.selectedIds),
         paused: !running,
         hoverWorld: hover,
         placement: brush && box ? { ...box, type: brush.type, valid: sim.canStamp(brush, box) } : null,
@@ -255,7 +279,7 @@ export async function boot() {
       now / 1000,
       running ? sim.accumulator / SIM_DT : 1
     );
-    if (!overview)
+    if (!overview && !uiHidden)
       minimap.render(sim as unknown as MinimapSimLike, camera as unknown as MinimapCameraLike, sim.time, {
         ignoreFog: true,
       });
