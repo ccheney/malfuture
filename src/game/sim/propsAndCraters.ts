@@ -248,7 +248,10 @@ export const propsAndCratersMethods = {
     this._propHash.clear();
     this._propById.clear();
 
-    const props = this.map.props || [];
+    this._registerMapProps(this.map.props || []);
+  },
+
+  _registerMapProps(this: Simulation, props: SimProp[]): void {
     const spawns = this.map.spawns || [];
     const spawnBounds = spawns.map((s) => getSpawnZoneBounds(s));
     const salvageNodes = this.map.salvageNodes || [];
