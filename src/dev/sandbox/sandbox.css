@@ -456,3 +456,18 @@ body.studio #field:active {
 #categories button:nth-child(n + 4) {
   grid-column: span 3;
 }
+@media (max-width: 640px) {
+  #catalog.people {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    align-content: start;
+  }
+  #catalog.people canvas {
+    width: 58px;
+    height: 58px;
+  }
+  #catalog.people button {
+    font-size: 16px;
+    gap: 8px;
+  }
+}

@@ -41,11 +41,12 @@ export function createViewer(
   }
   function reset(yaw?: number, portrait = false) {
     const character = category === 'characters';
-    view.yaw = yaw ?? (character ? 0.16 : 0.66);
-    view.pitch = yaw === undefined ? (character ? 0.08 : 0.39) : 0;
+    const echo = character && selected === 'echo';
+    view.yaw = yaw ?? (echo ? 0 : character ? 0.16 : 0.66);
+    view.pitch = yaw === undefined ? (echo ? 0.04 : character ? 0.08 : 0.39) : 0;
     view.panY = portrait ? 2.94 : 0;
     view.panX = 0;
-    view.zoom = portrait ? 3.75 : 1;
+    view.zoom = portrait ? 3.75 : echo ? 1.14 : 1;
     zoom.value = String(view.zoom);
     setSpin(false);
     dirty = true;
@@ -146,7 +147,7 @@ export function createViewer(
   el('front').onclick = () => reset(0);
   el('side').onclick = () => reset(Math.PI / 2);
   el('back').onclick = () => reset(Math.PI);
-  el('portrait').onclick = () => reset(0.21, true);
+  el('portrait').onclick = () => reset(selected === 'echo' ? 0 : 0.21, true);
   zoom.oninput = () => {
     view.zoom = Number(zoom.value);
     dirty = true;
@@ -215,9 +216,22 @@ export function createViewer(
       if (!pose || !renderer._shadersReady || renderer._contextLost || (!dirty && !spin)) return;
       if (spin) view.yaw += dt * 0.56;
       draw ??= createModelStudio(renderer);
-      const thumb = catalog.querySelector<HTMLCanvasElement>('button[aria-pressed=true] canvas:not([data-drawn])');
-      if (thumb) {
-        draw(pose, { ...view, yaw: -0.49, pitch: 0, panX: 0, panY: 2.96, zoom: 3.6, ink: true, paper: paper[1] });
+      for (const thumb of catalog.querySelectorAll<HTMLCanvasElement>('button canvas:not([data-drawn])')) {
+        const id = thumb.closest('button')!.value;
+        const character = lib.features?.[`character:${id}`];
+        if (!character) continue;
+        const thumbnailPose =
+          id === selected ? pose : prepareModel(renderer, character, id, variant.value, 'characters');
+        draw(thumbnailPose, {
+          ...view,
+          yaw: -0.12,
+          pitch: 0,
+          panX: 0,
+          panY: 2.96,
+          zoom: 3.6,
+          ink: true,
+          paper: paper[1],
+        });
         const side = Math.min(canvas.width, canvas.height);
         thumb
           .getContext('2d')

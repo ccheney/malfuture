@@ -39,17 +39,26 @@ export class Sculpt extends MeshBuilder {
         return [x + w * Math.sin(t), y + rise * Math.sin(t), z + d * Math.cos(t)];
       })
     );
+    this.surface(mat, rings);
+    for (const j of [0, rows.length - 1]) {
+      const [y, , , x = 0, z = 0] = rows[j];
+      for (let i = 0; i < sides; i++)
+        this.addTriangle([x, y, z], rings[j][i], rings[j][(i + 1) % sides], null, null, null, mat, [0, j ? 1 : -1, 0]);
+    }
+  }
+  surface(mat: MeshBuildOpts, rings: Point[][]) {
+    const sides = rings[0].length;
     const normals = rings.map((ring, j) =>
       ring.map((_, i) =>
         normal(
           delta(ring[(i + 1) % sides], ring[(i + sides - 1) % sides]),
-          delta(rings[Math.min(j + 1, rows.length - 1)][i], rings[Math.max(j - 1, 0)][i])
+          delta(rings[Math.min(j + 1, rings.length - 1)][i], rings[Math.max(j - 1, 0)][i])
         )
       )
     );
     for (let i = 0; i < sides; i++) {
       const k = (i + 1) % sides;
-      for (let j = 1; j < rows.length; j++) {
+      for (let j = 1; j < rings.length; j++) {
         const start = this.vertexCount;
         const a = rings[j - 1],
           b = rings[j],
@@ -59,10 +68,6 @@ export class Sculpt extends MeshBuilder {
         const v = this._verts;
         const ns = [na[i], na[k], nb[k], na[i], nb[k], nb[i]];
         for (let n = start; n < this.vertexCount; n++) v.set(ns[n - start], n * VERTEX_STRIDE + 3);
-      }
-      for (const j of [0, rows.length - 1]) {
-        const [y, , , x = 0, z = 0] = rows[j];
-        this.addTriangle([x, y, z], rings[j][i], rings[j][k], null, null, null, mat, [0, j ? 1 : -1, 0]);
       }
     }
   }
