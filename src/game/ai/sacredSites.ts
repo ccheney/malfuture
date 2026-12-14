@@ -2,6 +2,7 @@
 import { pointToSegmentDist } from '../map/worldGraph.js';
 import { isAllyTeamFor } from './aiHelpers.js';
 import { openingAt } from './battleOpenings.js';
+import { assaultPower } from './baseAssault.js';
 import type { AIPerceptionSnapshot, AISimulationLike, AIUnitState, KnownSacredSite } from './perception.js';
 import type { VisibleEnemyLike } from './squadCommander.js';
 
@@ -54,7 +55,13 @@ export function chooseSacredSite(
     }
     const travel = home ? distance(home, site) + (crossingCut(snap, home, site) ? 75 : 0) : 0;
     const gap = openingAt(snap, site.owner, site);
-    const opportunity = gap && gap.remaining <= 6 && travel <= 100 ? 34 : 0;
+    let opportunity = 0;
+    if (gap && travel <= 100 && snap?.myUnits) {
+      const nearby = snap.myUnits.filter((u) => !u.flying && !u.anchored && distance(site, u) <= 100);
+      if (assaultPower(nearby) >= Math.max(6, 1.5 * gap.remaining, opposition)) {
+        opportunity = 34 + Math.min(42, 2 * gap.loss);
+      }
+    }
     const cost = travel + Math.min(70, opposition * 5) - (committed?.has(site.id) ? 55 : 0) - opportunity;
     if (cost < bestCost) {
       bestCost = cost;

@@ -86,7 +86,7 @@ export function planTimedAssault(
   for (const u of snap?.knownEnemyUnits?.values() ?? []) {
     if (u.isDecoy || !UNITS[u.type]?.weapon || distance(u) > 40 || (sim.time ?? 0) - u.lastSeen > 6) continue;
     if (isAllyTeamFor(sim, crisis.enemyTeam, u.team)) defenders += u.threatValue;
-    else if (isEnemyTeamFor(sim, crisis.enemyTeam, u.team)) otherAttackers++;
+    else if (isEnemyTeamFor(sim, crisis.enemyTeam, u.team) && snap?.fog?.isWorldVisible?.(u.x, u.z)) otherAttackers++;
   }
   const weak = target && target.hpEst < target.maxHp * 0.55;
   const opening = (weak || otherAttackers >= 4) && eta <= 40;

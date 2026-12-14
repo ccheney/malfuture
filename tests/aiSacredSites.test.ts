@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { evaluateCrisisState } from '../src/game/ai/crisisResponse.js';
+import { chooseSacredSite } from '../src/game/ai/sacredSites.js';
 import {
   AIPerception,
   type AISimulationLike,
@@ -16,6 +17,17 @@ import { aiOf, worldMech } from './simBatchHelpers.js';
 function spire(id: string, owner: number, x: number): KnownSacredSite {
   return { id, owner, x, z: 60, tx: x / 2, tz: 30, captureProgress: 0, captureTeam: -1, lastSeen: 600 };
 }
+
+test('only a nearby force strong enough to take the exposed spire diverts from a closer one', () => {
+  const { snap, units, home } = setup();
+  const sites = [spire('near', 2, 80), spire('breach', 1, 101)];
+  const choose = () => chooseSacredSite(sites, snap, home)?.id;
+  assert.equal(choose(), 'near');
+  snap.battleOpenings = [{ team: 1, x: 101, z: 60, remaining: 10.2, loss: 28 }];
+  assert.equal(choose(), 'breach');
+  for (const unit of units) unit.z += 180;
+  assert.equal(choose(), 'near');
+});
 
 function setup() {
   const sites = [spire('near', 2, 80), spire('west', 1, 130), spire('east', 1, 180)];

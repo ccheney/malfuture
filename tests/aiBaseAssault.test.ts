@@ -698,6 +698,9 @@ test('a nearby army exploits visible losses after the first besieger is gone, ev
 
 test('lost sight, a strong defense and a distant or tiny force cannot trigger an opportunistic wave', () => {
   for (const clock of [false, true]) {
+    const blind = observeSiege(clock);
+    blind.act(0, false);
+    assert.equal(blind.moves.length, 0, 'the first attackers might also have left the fogged battlefield');
     const { act, moves } = observeSiege(clock);
     assert.equal(act(11).battleOpenings?.length, 0);
     assert.equal(moves.length, 0);
