@@ -34,7 +34,7 @@ import type {
   Simulation,
 } from '../simulation.js';
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
-import { reconcileGuestUnits, reconcileGuestBuildings } from './netEntityApply.js';
+import { reconcileGuestUnits, reconcileGuestBuildings, refreshGuestResearch } from './netEntityApply.js';
 import { recordAlertPingEntry } from './economy.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 import { getSimNetInterpState, type NetDeltaSnapshot, type NetFactionSnapshotFields } from './netCommands.js';
@@ -264,6 +264,8 @@ export const netSnapshotApplyMethods = {
 
     // 1. Sync team state & stats
     const lt = this.localTeam ?? 0;
+    let unitResearchChanged = 0;
+    let sightResearchChanged = 0;
     if (Array.isArray(snap.teams)) {
       for (let i = 0; i < snap.teams.length; i++) {
         const st = snap.teams[i] as Partial<NetSnapshot['teams'][number]> | null | undefined;
@@ -337,7 +339,21 @@ export const netSnapshotApplyMethods = {
           ts.isAI = false;
         }
         if (Array.isArray(st.research)) {
-          ts.research = new Set(st.research);
+          const previous = ts.research;
+          const next = new Set(st.research);
+          const sightChanged =
+            previous.has('upg_sensors') !== next.has('upg_sensors') ||
+            previous.has('upg_sat_optics') !== next.has('upg_sat_optics');
+          if (sightChanged) sightResearchChanged |= 1 << i;
+          if (
+            sightChanged ||
+            previous.has('upg_harv_boost') !== next.has('upg_harv_boost') ||
+            previous.has('upg_rad_shield') !== next.has('upg_rad_shield') ||
+            previous.has('upg_armor_hp') !== next.has('upg_armor_hp')
+          ) {
+            unitResearchChanged |= 1 << i;
+          }
+          ts.research = next;
         }
         if (st.queues) {
           ts.queues = {
@@ -1183,6 +1199,7 @@ export const netSnapshotApplyMethods = {
     this._ensureCrystalObstructGrid();
     this._rebuildDiplomacyMatrices();
     this._rebuildUnitSpatialGrid();
+    if (unitResearchChanged) refreshGuestResearch(this, unitResearchChanged, sightResearchChanged);
     this._updateFog();
     return true;
   },

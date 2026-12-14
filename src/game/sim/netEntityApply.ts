@@ -49,6 +49,30 @@ function deriveGuestProcessingActive(
   return false;
 }
 
+function sightBonus(team: Simulation['teams'][number] | undefined): number {
+  return (team?.research.has('upg_sensors') ? 3 : 0) + (team?.research.has('upg_sat_optics') ? 4 : 0);
+}
+
+/** Refresh derived fields once per change, without replaying host research events or fog updates. */
+export function refreshGuestResearch(sim: Simulation, unitTeams: number, sightTeams: number): void {
+  for (const u of sim.units) {
+    if (!(unitTeams & (1 << u.team))) continue;
+    // The ordinary stat calculation also heals an increase in maximum HP.
+    // The host has already included all damage and healing in the packet.
+    const { hp, maxHp } = u;
+    sim._recalcUnitStats(u);
+    u.hp = hp;
+    u.maxHp = maxHp;
+  }
+  if (!sightTeams) return;
+  for (const b of sim.buildings) {
+    if (!(sightTeams & (1 << b.team))) continue;
+    const team = sim.teams[b.team];
+    const def = resolveBuildingDef(b.type, team?.faction);
+    if (def) b.sight = def.sight + sightBonus(team);
+  }
+}
+
 export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTeam: number): void {
   if (!Array.isArray(snap.units)) return;
   const roster = changedRoster(sim.units, snap.units);
@@ -427,7 +451,6 @@ export function reconcileGuestBuildings(sim: Simulation, snap: NetSnapshot, loca
       const wx = (tx + def.w * 0.5) * TILE_SIZE;
       const wz = (tz + def.h * 0.5) * TILE_SIZE;
       const wy = sim.map.getHeightAtWorld(wx, wz);
-      const sightBonus = (ts?.research?.has('upg_sensors') ? 3 : 0) + (ts?.research?.has('upg_sat_optics') ? 4 : 0);
       const created: SimBuildingState & NetBuildingInterpFields = {
         id,
         kind: 'building',
@@ -442,7 +465,7 @@ export function reconcileGuestBuildings(sim: Simulation, snap: NetSnapshot, loca
         z: wz,
         hp,
         maxHp,
-        sight: def.sight + sightBonus,
+        sight: def.sight + sightBonus(ts),
         weapon: def.weapon ? { ...def.weapon } : null,
         requiresPower: !!def.requiresPower,
         poweredOff,
