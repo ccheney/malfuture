@@ -11,6 +11,8 @@
  */
 
 import { HORIZON_SPECS } from '../assets/campaign/horizons.js';
+import { resolveAssetUrl } from '../engine/assetUrl.js';
+import type { CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
 import {
   CampaignBroadcastPlayer,
   buildBroadcastTranscript,
@@ -41,8 +43,35 @@ const OVERLAY_BADGE_LABELS: Readonly<Record<BroadcastVisualOverlay, string>> = O
   kitchen_porcelain_switch: 'PORCELAIN SWITCH · HELIOS + TRIAD',
 });
 
+const BROADCAST_BEAT_ART: Readonly<Record<string, string>> = Object.freeze({
+  'of-01-red-bathing-cap': './assets/campaign/broadcasts/of-01-red-bathing-cap.jpg',
+  'of-02-municipal-pool': './assets/campaign/broadcasts/of-02-municipal-pool.jpg',
+  'of-03-second-circuit': './assets/campaign/broadcasts/of-03-second-circuit.jpg',
+  'of-04-anyone-for-the-baths': './assets/campaign/broadcasts/of-04-anyone-for-the-baths.jpg',
+  'of-05-five-waiting-vehicles': './assets/campaign/broadcasts/of-05-five-waiting-vehicles.jpg',
+  'of-06-intact-vesper-two-notes': './assets/campaign/broadcasts/of-06-intact-vesper-two-notes.jpg',
+  'b1-04-dawn-ticket-disk': './assets/campaign/broadcasts/of-06-intact-vesper-two-notes.jpg',
+  'b2-03-circuit-active-command': './assets/campaign/broadcasts/of-05-five-waiting-vehicles.jpg',
+});
+
+function resolveBroadcastBeatArtUrl(broadcastId: CampaignBroadcastId, beatId: string): string {
+  const exact = BROADCAST_BEAT_ART[beatId];
+  if (exact) return resolveAssetUrl(exact);
+  if (broadcastId === 'broadcast-1-missing-note') {
+    return resolveAssetUrl('./assets/campaign/broadcasts/b1-missing-note.jpg');
+  }
+  if (broadcastId === 'broadcast-2-after-four') {
+    return resolveAssetUrl('./assets/campaign/broadcasts/b2-night-service.jpg');
+  }
+  if (broadcastId === 'broadcast-3-public-hearing') {
+    return resolveAssetUrl('./assets/campaign/broadcasts/b3-public-hearing.jpg');
+  }
+  return resolveAssetUrl('./assets/campaign/broadcasts/of-06-intact-vesper-two-notes.jpg');
+}
+
 export interface CampaignBroadcastStageOptions {
   readonly player?: CampaignBroadcastPlayer;
+  readonly audioPlayer?: CampaignLiveAudioPlayer | null;
   readonly parentEl?: HTMLElement | null;
   readonly reducedMotion?: boolean;
   readonly autoTick?: boolean;
@@ -138,17 +167,24 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   root.style.setProperty('--cb-polar-cap', intact.planetAndOcean.polarCapHex ?? '#ebf1ef');
   root.style.setProperty('--cb-accent', COMMAND_ACCENTS.ironbloom);
 
-  // Visual intact-horizon backdrop
+  // Visual intact-horizon backdrop + full-bleed cinematic artwork plate
   const backdrop = createEl(doc, 'div', 'cb-horizon-backdrop');
   backdrop.setAttribute('aria-hidden', 'true');
   const skyBand = createEl(doc, 'div', 'cb-horizon-sky');
   const polarBand = createEl(doc, 'div', 'cb-horizon-polar');
   const skylineBand = createEl(doc, 'div', 'cb-horizon-skyline');
   const oceanBand = createEl(doc, 'div', 'cb-horizon-ocean');
+  const artPlate = doc.createElement('img');
+  artPlate.className = 'cb-art-plate';
+  artPlate.alt = '';
+  artPlate.decoding = 'async';
+  const artVignette = createEl(doc, 'div', 'cb-art-vignette');
   backdrop.appendChild(skyBand);
   backdrop.appendChild(polarBand);
   backdrop.appendChild(skylineBand);
   backdrop.appendChild(oceanBand);
+  backdrop.appendChild(artPlate);
+  backdrop.appendChild(artVignette);
 
   // Header bar
   const header = createEl(doc, 'header', 'cb-header');
@@ -285,8 +321,11 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   let lastPlayOptions: BroadcastPlayOptions | undefined;
   let renderedTranscriptKey = '';
   let renderedBeatStepKey = '';
+  let lastRenderedArtUrl = '';
+  let lastPlayedAudioBeatKey = '';
   let rafId: number | null = null;
   let lastRafMs = 0;
+  const audioPlayer = options.audioPlayer ?? null;
 
   const autoTickEnabled =
     options.autoTick !== undefined ? Boolean(options.autoTick) : typeof requestAnimationFrame === 'function';
@@ -406,6 +445,23 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
       beatTitleEl.textContent = cue.title;
       beatNarrationEl.textContent = cue.narration;
 
+      const artUrl = resolveBroadcastBeatArtUrl(script.id, cue.beatId);
+      if (artUrl !== lastRenderedArtUrl) {
+        lastRenderedArtUrl = artUrl;
+        artPlate.src = artUrl;
+      }
+
+      const activeBeat = script.beats[cue.beatIndex];
+      const audioBeatKey = `${script.id}:${cue.beatId}:${state.status}`;
+      if (audioPlayer && activeBeat && state.status === 'playing' && audioBeatKey !== lastPlayedAudioBeatKey) {
+        lastPlayedAudioBeatKey = audioBeatKey;
+        audioPlayer.setPaused(false);
+        audioPlayer.playBroadcastBeat({
+          id: activeBeat.id,
+          audioCueIds: activeBeat.audioCueIds,
+        });
+      }
+
       const badgeText = OVERLAY_BADGE_LABELS[cue.visualOverlay];
       overlayChip.textContent = badgeText;
       overlayChip.hidden = !badgeText;
@@ -437,6 +493,8 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     beatCard.hidden = finished;
     briefingCard.hidden = !finished;
     if (finished) {
+      audioPlayer?.stopBroadcast();
+      lastPlayedAudioBeatKey = '';
       const stored = player.getBriefingRecord(script.id, script.commandId) ?? script.briefing;
       renderBriefing(stored, state.status);
     }
@@ -498,6 +556,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   const open = (broadcastId: CampaignBroadcastId, playOpts?: BroadcastPlayOptions) => {
     lastBroadcastId = broadcastId;
     lastPlayOptions = playOpts;
+    lastPlayedAudioBeatKey = '';
     player.play(broadcastId, playOpts);
     sync();
     startRaf();
@@ -509,6 +568,8 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     const merged: Omit<BroadcastPlayOptions, 'mode'> = { ...lastPlayOptions, ...playOpts };
     lastBroadcastId = id;
     lastPlayOptions = merged;
+    lastPlayedAudioBeatKey = '';
+    audioPlayer?.stopBroadcast();
     player.replay(id, merged);
     sync();
     startRaf();
@@ -516,16 +577,20 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
 
   const pause = () => {
     player.pause();
+    audioPlayer?.setPaused(true);
     sync();
   };
 
   const resume = () => {
     player.resume();
+    audioPlayer?.setPaused(false);
     sync();
     startRaf();
   };
 
   const skip = () => {
+    audioPlayer?.stopBroadcast();
+    lastPlayedAudioBeatKey = '';
     player.skip();
     sync();
   };
@@ -535,6 +600,8 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     const briefing = prevScript
       ? (player.getBriefingRecord(prevScript.id, prevScript.commandId) ?? prevScript.briefing)
       : null;
+    audioPlayer?.stopBroadcast();
+    lastPlayedAudioBeatKey = '';
     player.close();
     transcriptOpen = false;
     sync();
@@ -627,6 +694,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     sync,
     dispose: () => {
       stopRaf();
+      audioPlayer?.stopBroadcast();
       keyTarget.removeEventListener?.('keydown', onKeyDown);
       player.close();
       root.remove();

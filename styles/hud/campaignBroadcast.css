@@ -88,6 +88,39 @@
   opacity: 0.88;
 }
 
+.cb-art-plate {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 42%;
+  opacity: 0.92;
+  transform: scale(1.02);
+  transition: opacity 0.45s ease;
+}
+
+.campaign-broadcast-stage:not(.is-reduced-motion) .cb-art-plate {
+  animation: cb-ken-burns 26s ease-in-out infinite alternate;
+}
+
+.cb-art-vignette {
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(180deg, rgba(5, 9, 15, 0.78) 0%, rgba(5, 9, 15, 0.12) 22%, rgba(5, 9, 15, 0.18) 58%, rgba(5, 9, 15, 0.92) 92%, rgba(5, 9, 15, 0.98) 100%),
+    radial-gradient(ellipse at center, transparent 48%, rgba(5, 9, 15, 0.56) 100%);
+}
+
+@keyframes cb-ken-burns {
+  0% {
+    transform: scale(1.01) translate3d(0, 0, 0);
+  }
+  100% {
+    transform: scale(1.07) translate3d(-0.8%, -0.6%, 0);
+  }
+}
+
 /* Header */
 .cb-header,
 .cb-stage-body,
@@ -140,17 +173,30 @@
 /* Main Beat & Briefing Cards */
 .cb-stage-body {
   display: grid;
-  place-items: center;
+  place-items: end center;
   min-height: 0;
   overflow: auto;
+  padding-bottom: 6px;
 }
 
-.cb-beat-card,
+.cb-beat-card {
+  width: min(760px, 100%);
+  padding: 14px 20px;
+  --c: 10px;
+  --ln: var(--cb-accent);
+  background: rgba(6, 12, 20, 0.82);
+  backdrop-filter: blur(8px);
+  transition: opacity 0.28s ease;
+}
+
 .cb-briefing-card {
+  align-self: center;
   width: min(820px, 100%);
   padding: 20px 24px;
   --c: 12px;
   --ln: var(--cb-accent);
+  background: rgba(6, 12, 20, 0.92);
+  backdrop-filter: blur(10px);
   transition: opacity 0.28s ease;
 }
 

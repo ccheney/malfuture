@@ -139,6 +139,7 @@ import { bindRovingGroup, focusFirstInteractive, syncRovingTabindex } from './fr
 import { bindSettingsTabs } from './settingsTabs.js';
 import { FrontViewHost, type FrontViewId } from './frontViewHost.js';
 import { FrontMenuController } from './frontMenu.js';
+import type { CampaignLaunchRequest, CampaignProfileStorageLike } from './frontCampaign.js';
 import { FrontMultiplayerController } from './frontMultiplayer.js';
 import { FrontRoomController } from './frontRoom.js';
 import { FrontSetupController } from './frontSetup.js';
@@ -1406,6 +1407,8 @@ export interface DialogsControllerOptions {
   onDeploy?: (config: unknown) => void;
   onStartSkirmish?: (config: unknown) => void;
   onGuidedSkirmish?: (config: unknown) => void;
+  onLaunchCampaign?: (request: CampaignLaunchRequest) => void | Promise<void>;
+  campaignStorage?: CampaignProfileStorageLike | null;
   onPauseChange?: (paused: boolean) => void;
   onReplay?: (config?: unknown) => void;
   onNewSeedRematch?: (config?: unknown) => void;
@@ -1771,6 +1774,8 @@ export class DialogsController {
   onDeploy: (config: unknown) => void;
   onStartSkirmish: (config: unknown) => void;
   onGuidedSkirmish: (config: unknown) => void;
+  onLaunchCampaign: (request: CampaignLaunchRequest) => void | Promise<void>;
+  campaignStorage: CampaignProfileStorageLike | null;
   onPauseChange: (paused: boolean) => void;
   onReplay: (config?: unknown) => void;
   onNewSeedRematch: (config?: unknown) => void;
@@ -2153,6 +2158,8 @@ export class DialogsController {
     onDeploy,
     onStartSkirmish,
     onGuidedSkirmish,
+    onLaunchCampaign,
+    campaignStorage,
     onPauseChange,
     onReplay,
     onNewSeedRematch,
@@ -2210,6 +2217,8 @@ export class DialogsController {
     this.onDeploy = deployHandler;
     this.onStartSkirmish = deployHandler;
     this.onGuidedSkirmish = onGuidedSkirmish || deployHandler;
+    this.onLaunchCampaign = onLaunchCampaign || (() => {});
+    this.campaignStorage = campaignStorage ?? null;
     this.onPauseChange = onPauseChange || (() => {});
     this.onReplay = onReplay || (() => {});
     this.onNewSeedRematch = onNewSeedRematch || this.onReplay;
@@ -2696,6 +2705,11 @@ export class DialogsController {
         this.onUiClick();
         this.openSettings(this._lastSettings, { currentlyPaused: true });
       },
+      onLaunchCampaign: (request) => {
+        this.onUiClick();
+        return this.onLaunchCampaign(request);
+      },
+      campaignStorage: this.campaignStorage,
       getBriefContext: (mode) => this._buildFrontBriefContext(mode),
       renderMapThumbnail: (mapId, canvas) => this._renderFrontThumbnail(mapId, canvas),
     });

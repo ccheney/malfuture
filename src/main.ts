@@ -122,6 +122,10 @@ import {
 } from './game/input.js';
 import { VoiceCommander, type VoiceCommandResult } from './game/voiceCommander.js';
 import { encodeBase64, StorageManager } from './game/storageManager.js';
+import type { CampaignScenarioRuntimeDef } from './game/campaign/runtime/types.js';
+import type { CampaignGameMap } from './game/map/campaign/types.js';
+import { createCampaignSessionController, type CampaignSessionController } from './ui/campaignSession.js';
+import { isCampaignDetachmentSelectionMode } from './game/campaign/runtime/index.js';
 import type { SavePayloadLike } from './game/storageWorker.js';
 import {
   ReplayManager,
@@ -385,6 +389,8 @@ interface MatchOpts extends PartialModeConfigFields {
   startPaused?: boolean;
   immediateAudio?: boolean;
   forceFtue?: boolean;
+  campaignMap?: CampaignGameMap | null;
+  campaignScenario?: CampaignScenarioRuntimeDef | null;
   [key: string]: unknown;
 }
 
@@ -1570,6 +1576,8 @@ async function main(): Promise<void> {
     keybinds: patch.keybinds ? normalizeKeybindMap(patch.keybinds) : prev.keybinds,
   });
 
+  let campaignSession: CampaignSessionController | null = null;
+
   const applySettings = (patch: Partial<MainSettings> = {}) => {
     const prevVoice = Boolean(settings.voiceCmdEnabled);
     const prevVoicesDisabled = settings.voicesDisabled;
@@ -1591,7 +1599,14 @@ async function main(): Promise<void> {
     ambience.setMuted(uiState.muted);
     music.setMasterVolume(settings.masterVol);
     music.setVolume(settings.musicVol);
-    music.setMuted(uiState.musicMuted);
+    music.setMuted(Boolean(campaignSession?.isActive()) || uiState.musicMuted);
+    campaignSession?.syncAudioSettings({
+      master: settings.masterVol,
+      music: settings.musicVol,
+      sfx: settings.sfxVol,
+      voice: settings.voicesDisabled ? 0 : settings.sfxVol,
+      muted: uiState.musicMuted && uiState.muted,
+    });
     renderer?.setGraphicsOptions({
       quality: settings.quality,
       outlines: settings.outlines,
@@ -2242,8 +2257,11 @@ async function main(): Promise<void> {
     if (!sim) return;
     const localTeam = getLocalTeam();
     const gameMode = sim.gameMode;
+    const includeAllDetachment = isCampaignDetachmentSelectionMode(sim);
     const ids = sim.units
-      .filter((u) => u && !u.dead && u.hp > 0 && u.team === localTeam && isArmyUnit(u, gameMode))
+      .filter(
+        (u) => u && !u.dead && u.hp > 0 && u.team === localTeam && (includeAllDetachment || isArmyUnit(u, gameMode))
+      )
       .map((u) => u.id);
     if (ids.length > 0) {
       uiState.selectedIds = ids;
@@ -2780,6 +2798,9 @@ async function main(): Promise<void> {
   };
 
   const startSkirmish = (opts: MatchOpts = {}) => {
+    if (!opts.campaignScenario) {
+      campaignSession?.teardown();
+    }
     localAi.releaseSessions?.();
     spectatorBypass.handle({ kind: 'start-match', isReplay: Boolean(opts.isReplay) });
     if (!opts.isReplay) {
@@ -2958,13 +2979,20 @@ async function main(): Promise<void> {
               : getSelectableMapPlayerCounts(mapId) && rawSlots && rawSlots.length >= 2
                 ? { players: rawSlots.length }
                 : undefined);
-    const map = generateMap(mapId, mapSeed, mapGenOpts);
-    const { map: _ignoredMapName, ...simMatchOpts } = matchConfig;
-    sim = new Simulation(map, {
+    const map = opts.campaignMap ?? generateMap(mapId, mapSeed, mapGenOpts);
+    const {
+      map: _ignoredMapName,
+      campaignMap: _ignoredCampaignMap,
+      campaignScenario,
+      ...simMatchOpts
+    } = matchConfig as MatchOpts;
+    const activeCampaignScenario = opts.campaignScenario ?? campaignScenario ?? null;
+    sim = new Simulation(map as unknown as Simulation['map'], {
       ...simMatchOpts,
       dayNightEnabled: simDayNightEnabled,
       weatherEnabled: simWeatherEnabled,
       ...(simTimeOfDay !== undefined ? { timeOfDay: simTimeOfDay } : {}),
+      ...(activeCampaignScenario ? { campaignScenario: activeCampaignScenario } : {}),
       enableAI: !isNetClient,
       localTeam,
       isNetClient,
@@ -3050,7 +3078,9 @@ async function main(): Promise<void> {
         ? sim.units.find(
             (u) => u && !u.dead && u.hp > 0 && u.team === resolvedLocalTeam && isGauntletCombatOrSpecialistUnit(u)
           )
-        : null;
+        : !yard
+          ? sim.units.find((u) => u && !u.dead && u.hp > 0 && u.team === resolvedLocalTeam)
+          : null;
     const startX = yard
       ? yard.x
       : gauntletLead
@@ -3368,18 +3398,20 @@ async function main(): Promise<void> {
     } else {
       music.setContext({ ...matchMusicContext, mode: opts.startPaused ? 'menu' : 'ambient' });
     }
-    ftueCoach.startMatch(sim as unknown as FtueSimLike, {
-      force: Boolean(opts.forceFtue),
-      gameMode: sim.gameMode,
-      isObserver: !(resolvedLocalTeam >= 0),
-      isReplay: Boolean(opts.isReplay),
-      isMultiplayer: Boolean(opts.isMultiplayer || isNetClient || netSession.isOnline()),
-      isLoadedSave: false,
-      startPaused: Boolean(opts.startPaused),
-      awaitHandover: Boolean(activeIntro || playOpeningGlide || loadingScreenHoldsIntro),
-      localTeam: resolvedLocalTeam,
-      factionId: resolvedPlayerFaction,
-    });
+    if (!sim.campaignRuntime) {
+      ftueCoach.startMatch(sim as unknown as FtueSimLike, {
+        force: Boolean(opts.forceFtue),
+        gameMode: sim.gameMode,
+        isObserver: !(resolvedLocalTeam >= 0),
+        isReplay: Boolean(opts.isReplay),
+        isMultiplayer: Boolean(opts.isMultiplayer || isNetClient || netSession.isOnline()),
+        isLoadedSave: false,
+        startPaused: Boolean(opts.startPaused),
+        awaitHandover: Boolean(activeIntro || playOpeningGlide || loadingScreenHoldsIntro),
+        localTeam: resolvedLocalTeam,
+        factionId: resolvedPlayerFaction,
+      });
+    }
     dialogs.frontMenu.recordMatchStart({
       startPaused: opts.startPaused,
       isReplay: opts.isReplay,
@@ -4537,6 +4569,52 @@ async function main(): Promise<void> {
     startSkirmish({ ...baseOpts, ...opts, startPaused: false });
   };
 
+  campaignSession = createCampaignSessionController({
+    storageManager: storage,
+    closeFrontMenu: () => {
+      dialogs.frontMenu.closeCampaign({ restoreFocus: false });
+      dialogs.closeAll();
+      dialogs.hasActiveMatch = true;
+    },
+    openCampaignDesk: async () => {
+      dialogs.hasActiveMatch = false;
+      dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings, view: 'menu' });
+      await dialogs.frontMenu.openCampaign();
+    },
+    setPaused: (paused: boolean) => {
+      setPaused(paused);
+    },
+    setSkirmishMusicSuppressed: (suppressed: boolean) => {
+      music.setMuted(suppressed || uiState.musicMuted);
+    },
+    getAudioSettings: () => ({
+      master: settings.masterVol,
+      music: settings.musicVol,
+      sfx: settings.sfxVol,
+      voice: settings.voicesDisabled ? 0 : settings.sfxVol,
+      muted: uiState.musicMuted && uiState.muted,
+    }),
+    startCampaignMatch: (payload) => {
+      unlockAudio();
+      startSkirmish({
+        mapId: payload.map.campaign.spec.id,
+        campaignMap: payload.map,
+        campaignScenario: payload.scenarioDef,
+        playerFaction: payload.request.commandId,
+        aiFaction: payload.aiFaction,
+        difficulty: payload.aiDifficulty,
+        seed: payload.seed,
+        localTeam: 0,
+        startPaused: payload.startPaused,
+        matchIntroMode: 'never',
+        resetCameraAtStart: true,
+      });
+      return sim;
+    },
+    getSim: () => sim,
+    isReducedMotion: () => normalizeReducedMotionMode(settings.reducedMotion) === 'on',
+  });
+
   dialogs = new DialogsController({
     onDeploy: handleDeployMatch,
     onStartSkirmish: handleDeployMatch,
@@ -4544,6 +4622,8 @@ async function main(): Promise<void> {
       const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
       handleDeployMatch({ ...opts, forceFtue: true });
     },
+    onLaunchCampaign: (request) => campaignSession?.launch(request),
+    campaignStorage: storage,
     onSurrender: handleSurrender,
     onLobbyOpen: ({ isPauseMenu }) => {
       spectatorBypass.handle({
@@ -7637,13 +7717,26 @@ async function main(): Promise<void> {
     );
   };
 
+  const getHudMusicState = () => {
+    const st = music.getState();
+    const campTitle = campaignSession?.getActiveTrackTitle();
+    if (!campTitle) return st;
+    return {
+      ...st,
+      trackId: '',
+      title: campTitle,
+      tag: 'The Last District OST',
+      muted: Boolean(uiState.musicMuted),
+    };
+  };
+
   // Expose QA & Inspection API on window.__MALFUTURE__
   window.__MALFUTURE__ = {
     getMetrics: () => ({
       ...metrics,
       ...(typeof renderer?.getStats === 'function' ? renderer.getStats() : {}),
     }),
-    getMusicState: () => music.getState(),
+    getMusicState: () => getHudMusicState(),
     triggerBattleMusic: () => {
       unlockAudio();
       music.notifyCombat(8, true);
@@ -8315,7 +8408,7 @@ async function main(): Promise<void> {
       doomsdayCueTracker.seedFromSim(cueView);
     }
 
-    if (sim && sim.gameOver && !endgameShown && !defeatSequencePending) {
+    if (sim && sim.gameOver && !sim.campaignRuntime && !endgameShown && !defeatSequencePending) {
       const finishedSim = sim;
       // Guests learn the result only from a snapshot that carries it: send it now, unthrottled (a
       // no-op when the frame that ended the match already sent it).
@@ -8790,7 +8883,8 @@ async function main(): Promise<void> {
       (metrics as Record<string, unknown>).audioTelemetry = uiState.showDebug
         ? (audio.getAudioTelemetry?.() ?? null)
         : null;
-      hud.update(renderSim as unknown as HudSimLike, uiState, metrics, music.getState());
+      hud.update(renderSim as unknown as HudSimLike, uiState, metrics, getHudMusicState());
+      campaignSession?.syncFrame(sim, rawDt);
       if (observerHud?.active) {
         const pbState = replayManager.playback ? replayManager.playback.getState() : null;
         const obsSig = `${simTick}|${observerHud.activeTab}|${observerHud.povMode}|${observerHud.graphMetric}|${observerHud.casterVisible ? 1 : 0}|${pbState ? `${pbState.paused ? 1 : 0}:${pbState.seeking ? 1 : 0}:${pbState.seekTargetTick}:${pbState.speed}:${pbState.ended ? 1 : 0}:${pbState.currentTick}:${pbState.totalTicks}` : ''}|${sim.winner ?? ''}`;

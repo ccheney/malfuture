@@ -28,6 +28,7 @@ import {
   getRememberedTechLandmark,
 } from './fogMemory.js';
 import { isGauntletCombatOrSpecialistUnit } from './tacticalGauntletSystem.js';
+import { isCampaignDetachmentSelectionMode } from './campaign/runtime/liveMissionBuilder.js';
 import { pickMapObjectAtScreen } from './mapObjects.js';
 import { isTauriRuntime } from '../net/tauriRuntime.js';
 import type { BuildingDef, BuildingState, SimulationLike, UnitDef, UnitState } from './types.js';
@@ -3078,9 +3079,10 @@ export class InputController {
       }
     }
 
-    // Prioritize combat units over workers (harvesters, salvagers, engineers) when mixed
+    // Prioritize combat units over workers (harvesters, salvagers, engineers) when mixed,
+    // except during detachment-only campaign chapters where escorted buses & specialists move with the squad.
     if (picked.length > 0) {
-      const combat = picked.filter((u) => !isWorkerUnit(u));
+      const combat = isCampaignDetachmentSelectionMode(sim) ? picked : picked.filter((u) => !isWorkerUnit(u));
       const finalUnits = combat.length > 0 ? combat : picked;
       const ids = finalUnits.map((u) => u.id);
       this.uiState.selectedMapObject = null;

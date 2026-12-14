@@ -39,6 +39,8 @@ import {
 } from '../game/fogMemory.js';
 import { getStarshieldPositions } from '../game/sim/buildingsAndPowers.js';
 import { regionStylesForMap, resolveRegionDistrictStyle } from '../game/map/mapThemes.js';
+import { collectCampaignWorldMarkers, type CampaignScenarioEngine } from '../game/campaign/runtime/index.js';
+import type { CampaignGameMap } from '../game/map/campaign/types.js';
 import {
   isEnemySleeperHiddenToViewer,
   isAlertForViewer,
@@ -1850,6 +1852,7 @@ export class MinimapController {
 
     // Tactical Gauntlet Objectives, Checkpoints, Skydrops & FoW-Gated Sector Alarms (#213)
     this._drawGauntletMarkers(ctx, sim, playerTeam, ignoreFog, W, H, timeSec);
+    this._drawCampaignMarkers(ctx, sim, W, H, timeSec);
 
     // Electromagnetic Scanline / Static Interference during Ion Storm
     if (sim.disasters?.ionStormActive || sim.disasterSystem?.ionStormActive || sim.ionStormActive) {
@@ -2996,6 +2999,63 @@ export class MinimapController {
       ctx.lineWidth = 1;
       ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz);
       ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
+      ctx.restore();
+    }
+  }
+
+  _drawCampaignMarkers(
+    ctx: CanvasRenderingContext2D,
+    sim: MinimapSimLike,
+    W: number,
+    H: number,
+    timeSec: number
+  ): void {
+    const rawSim = sim as unknown as {
+      campaignRuntime?: CampaignScenarioEngine | null;
+      map?: (CampaignGameMap & { isCampaignMap?: boolean }) | null;
+    };
+    const engine = rawSim.campaignRuntime;
+    const cmap = rawSim.map;
+    if (!engine || !cmap?.isCampaignMap) return;
+    const markers = collectCampaignWorldMarkers(engine, cmap);
+    if (markers.length === 0) return;
+    const reducedMotion = isReducedMotionPreferred();
+    const pulse = reducedMotion ? 0.75 : 0.55 + 0.45 * Math.abs(Math.sin(timeSec * 3.6));
+
+    for (const m of markers) {
+      const px = (m.x / WORLD_SIZE) * W;
+      const py = (m.z / WORLD_SIZE) * H;
+      const isPrimary = m.tone === 'primary' || m.tone === 'extract';
+      const fillHex = m.tone === 'extract' ? '#9eff38' : m.tone === 'primary' ? '#2cf6ff' : '#f5b93b';
+
+      if (isPrimary) {
+        ctx.save();
+        ctx.strokeStyle = fillHex;
+        ctx.globalAlpha = 0.45 + pulse * 0.45;
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(px, py, 5.2 + pulse * 3.0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const sz = isPrimary ? 5.0 : 3.8;
+      ctx.save();
+      ctx.translate(px, py);
+      ctx.rotate(Math.PI / 4);
+      ctx.fillStyle = fillHex;
+      ctx.strokeStyle = '#06121a';
+      ctx.lineWidth = 1.2;
+      ctx.fillRect(-sz * 0.5, -sz * 0.5, sz, sz);
+      ctx.strokeRect(-sz * 0.5, -sz * 0.5, sz, sz);
+      ctx.restore();
+
+      ctx.save();
+      ctx.font = '700 8px "JetBrains Mono", monospace';
+      ctx.fillStyle = '#06121a';
+      ctx.fillText(m.coord, px + 6, py + 4);
+      ctx.fillStyle = fillHex;
+      ctx.fillText(m.coord, px + 5, py + 3);
       ctx.restore();
     }
   }

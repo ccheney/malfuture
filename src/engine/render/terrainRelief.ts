@@ -8,6 +8,7 @@ import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { getLandscapePlan } from './landscapePlan.js';
 import { waterWind } from './shoreline.js';
 import { drawWorldRim, initWorldRim, releaseWorldRim } from './worldRim.js';
+import { resolveHorizonPassPlan } from './livingSurface.js';
 import type { RenderMapLike, RendererContext } from './programsAndBuffers.js';
 
 type Point = [number, number, number];
@@ -461,7 +462,9 @@ export function initTerrainRelief(ctx: RendererContext, map: RenderMapLike | nul
 }
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 export function drawTerrainRelief(ctx: RendererContext, shadow = false) {
-  if (!shadow) drawWorldRim(ctx);
+  if (!shadow && resolveHorizonPassPlan(ctx.map).passes.drawWorldRim) {
+    drawWorldRim(ctx);
+  }
   const data = uploaded.get(ctx);
   if (!data) return;
   const { span, offsets, vao } = data;

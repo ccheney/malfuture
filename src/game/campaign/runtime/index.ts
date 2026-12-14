@@ -23,3 +23,13 @@ export {
   type CampaignCommandDraft,
   type CampaignReplayVerification,
 } from './commandLog.js';
+export {
+  buildLiveCampaignScenarioDef,
+  collectCampaignWorldMarkers,
+  isCampaignDetachmentSelectionMode,
+  objectiveCoordVisitedFlag,
+  objectiveDoneFlag,
+  resolveCampaignCellWorldCenter,
+  type CampaignWorldMarker,
+  type CampaignWorldMarkerTone,
+} from './liveMissionBuilder.js';

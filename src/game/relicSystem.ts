@@ -281,7 +281,8 @@ export class RelicSystem {
       return;
     }
 
-    // Fallback symmetric mid-map placements when map lacks relicSpawns
+    // Fallback symmetric mid-map placements when map lacks relicSpawns (never on authored campaign maps)
+    if ((sim.map as { isCampaignMap?: boolean } | undefined)?.isCampaignMap) return;
     const mid = WORLD_SIZE * 0.5;
     const offset = WORLD_SIZE * 0.14;
     const fallbackPts = [

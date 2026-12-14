@@ -13,6 +13,7 @@ import { syncFogMemory } from '../fogMemory.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer, isIonStormActive } from '../visibilityHelpers.js';
 import { PROP_HASH_CELL } from './propsAndCraters.js';
 import { getStarshieldPositions } from './buildingsAndPowers.js';
+import { initCampaignStartingForces } from './campaignMissionRuntime.js';
 import { forEachIntactPropInCellRange } from './simHelpers.js';
 
 const WONDER_COUNTDOWN_REVEAL_RADIUS = 10;
@@ -235,6 +236,7 @@ function resolveTeamSpawns(sim: Simulation): Array<{ tx: number; tz: number } | 
 
 export const environmentAndFogMethods = {
   _initStartingForces(this: Simulation): void {
+    if (initCampaignStartingForces(this)) return;
     const spawns = this.map.spawns || [];
     const teamSpawns = resolveTeamSpawns(this);
     const centerTile = MAP_SIZE * 0.5;

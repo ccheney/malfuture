@@ -2607,3 +2607,11 @@ body.observer-mode .doomsday-stack {
 .gauntlet-cp-chip.is-reached .gauntlet-cp-dot {
   background: #6df28a;
 }
+
+/* Hide economy currencies, power grid, and orbital-sat telemetry on zero-production campaign detachment chapters */
+#app[data-campaign-detachment='true'] #res-vtx-mod,
+#app[data-campaign-detachment='true'] #btn-alloy-market,
+#app[data-campaign-detachment='true'] #res-power-row,
+#app[data-campaign-detachment='true'] #orbital-status-pill {
+  display: none !important;
+}

@@ -374,9 +374,13 @@ export function createAiControllersForSim(
   isGauntletExcluded: (teamIndex: number) => boolean
 ): SimAIController[] {
   const controllers: SimAIController[] = [];
+  const isCampaignMap = Boolean(sim.campaignRuntime && (sim.map as { isCampaignMap?: boolean } | null)?.isCampaignMap);
   for (let i = 0; i < sim.teams.length; i++) {
     const t = sim.teams[i];
     if (!t.isHuman && t.isAI !== false && !t.isWaveDirector && !isGauntletExcluded(i)) {
+      if (isCampaignMap && !sim.buildings.some((b) => b && b.hp > 0 && b.team === i)) {
+        continue;
+      }
       controllers.push(new AIController(sim, i, { difficulty: t.difficulty }) as unknown as SimAIController);
     }
   }

@@ -135,6 +135,7 @@ import {
   type SlagPoolEntry,
 } from './sim/factionMechanics.js';
 import { createAiControllersForSim, snapshotUnitPrevPose, stepDronePrevAndDecay } from './sim/simHelpers.js';
+import { stepCampaignMissionRuntime } from './sim/campaignMissionRuntime.js';
 
 export interface SimQueueItem extends ProductionQueueItem {
   cost?: number;
@@ -1748,6 +1749,10 @@ export class Simulation {
     this.nextEntityId = 1;
 
     this.map = (providedMap || generateMap(mapId, this.seed, procedural)) as SimMap;
+    if ((this.map as { isCampaignMap?: boolean }).isCampaignMap) {
+      if (mutators?.caches === undefined) this.mutators.caches = 'off';
+      if (mutators?.disasters === undefined) this.mutators.disasters = 'off';
+    }
     if (!this.map.craterDepth) {
       this.map.craterDepth = new Float32Array(MAP_SIZE * MAP_SIZE);
     }
@@ -2777,7 +2782,10 @@ export class Simulation {
       this._checkLocalAlerts();
     }
 
-    this.campaignRuntime?.stepFromSimulation(this, stepDt, cinLocked);
+    if (this.campaignRuntime) {
+      stepCampaignMissionRuntime(this, stepDt);
+      this.campaignRuntime.stepFromSimulation(this, stepDt, cinLocked);
+    }
     this._checkVictory();
   }
 

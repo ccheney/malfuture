@@ -1,4 +1,5 @@
 import { BUILDINGS, UNITS } from '../config.js';
+import { isCampaignDetachmentSelectionMode } from '../campaign/runtime/liveMissionBuilder.js';
 import type { Simulation } from '../simulation.js';
 
 export const UPKEEP_GRACE_SEC = 30;
@@ -41,10 +42,12 @@ export function updateUpkeep(sim: Simulation, dt: number): void {
     }
   }
 
+  const campaignNoEconomy = isCampaignDetachmentSelectionMode(sim);
+
   for (const team of teams) {
-    // Scripted forces have no operating economy. Use the saved encounter
-    // roster here because lobby slot flags are absent after loading.
-    const scripted = sim.tacticalGauntlet?.active && sim.tacticalGauntlet.isHostileTeam(team.id);
+    // Scripted forces and detachment-only campaign chapters have no operating economy.
+    // Use the saved encounter roster here because lobby slot flags are absent after loading.
+    const scripted = campaignNoEconomy || (sim.tacticalGauntlet?.active && sim.tacticalGauntlet.isHostileTeam(team.id));
     if (team.defeated || team.isWaveDirector || scripted || !team.upkeepPerMinute) {
       team.upkeepPerMinute = team.upkeepShortfallSec = 0;
       continue;

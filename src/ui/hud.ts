@@ -74,6 +74,12 @@ import {
   type CampaignRosterSimLike,
   type RustbornPackableFacilityType,
 } from '../game/campaign/chapterRoster.js';
+import {
+  collectCampaignWorldMarkers,
+  isCampaignDetachmentSelectionMode,
+  type CampaignScenarioEngine,
+} from '../game/campaign/runtime/index.js';
+import type { CampaignGameMap } from '../game/map/campaign/types.js';
 import { repairControl, repairModeLabel } from './repairControl.js';
 import { DROPSHIP_CAPACITY } from '../game/sim/airliftRules.js';
 import { UPKEEP_GRACE_SEC, upkeepFactor } from '../game/sim/upkeep.js';
@@ -5946,9 +5952,20 @@ export class HUDController {
     let harvCount = 0;
     let armyCount = 0;
     const gameMode = (sim as { gameMode?: string }).gameMode;
+    const isCampaignDetachment = isCampaignDetachmentSelectionMode(sim);
+    const appEl = typeof document !== 'undefined' ? document.getElementById('app') : null;
+    if (appEl) {
+      if (isCampaignDetachment) {
+        if (appEl.dataset.campaignDetachment !== 'true') appEl.dataset.campaignDetachment = 'true';
+      } else if (appEl.dataset.campaignDetachment) {
+        delete appEl.dataset.campaignDetachment;
+      }
+    }
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam) continue;
-      if (isHarvesterDockUnit(u)) harvCount++;
+      if (isCampaignDetachment) {
+        armyCount++;
+      } else if (isHarvesterDockUnit(u)) harvCount++;
       // Same rule as the F2 select: salvage crawlers, tow rigs, engineers and MCVs are not army.
       else if (isArmyUnit(u, gameMode)) armyCount++;
     }
@@ -9904,6 +9921,7 @@ export class HUDController {
       this._drawOrderMarkers(ctx, uiState, viewProj, w, h, timeSec);
       this._drawDoomsdayStrikeReticles(ctx, sim, uiState, viewProj, w, h, timeSec);
       this._drawFtueObjectiveCue(ctx, sim, uiState, viewProj, w, h, timeSec);
+      this._drawCampaignObjectivePins(ctx, sim, uiState, viewProj, w, h, timeSec);
       this._drawFloatingPopups(ctx, sim, viewProj, w, h);
     }
 
@@ -10795,15 +10813,26 @@ export class HUDController {
 
     // Off-screen directional chevron clamped inside unobstructed playfield frame
     const { ax, ay, angle } = this._computeOffscreenEdgeAnchor(scr, target.x, wy, target.z, viewProj, bounds);
+    this._drawOffscreenChevron(ctx, ax, ay, angle, color, '#070b11', 10);
+  }
 
+  _drawOffscreenChevron(
+    ctx: CanvasRenderingContext2D,
+    ax: number,
+    ay: number,
+    angle: number,
+    fillHex: string,
+    strokeHex: string,
+    tipX: number
+  ): void {
     ctx.save();
     ctx.translate(ax, ay);
     ctx.rotate(angle);
-    ctx.fillStyle = color;
-    ctx.strokeStyle = '#070b11';
+    ctx.fillStyle = fillHex;
+    ctx.strokeStyle = strokeHex;
     ctx.lineWidth = 2.5;
     ctx.beginPath();
-    ctx.moveTo(10, 0);
+    ctx.moveTo(tipX, 0);
     ctx.lineTo(-6, -7);
     ctx.lineTo(-3, 0);
     ctx.lineTo(-6, 7);
@@ -10811,6 +10840,130 @@ export class HUDController {
     ctx.stroke();
     ctx.fill();
     ctx.restore();
+  }
+
+  /** Renders world-space tactical objective beacons, offscreen chevrons, and named actor pills for campaign missions. */
+  _drawCampaignObjectivePins(
+    ctx: CanvasRenderingContext2D,
+    sim: HudSimLike,
+    uiState: Record<string, any>,
+    viewProj: Float32Array | number[],
+    w: number,
+    h: number,
+    timeSec: number
+  ): void {
+    const rawSim = sim as unknown as {
+      campaignRuntime?: CampaignScenarioEngine | null;
+      map?: (CampaignGameMap & { isCampaignMap?: boolean }) | null;
+      units?: Array<{ id: number; x: number; y?: number; z: number; hp: number; dead?: boolean; team: number }>;
+    };
+    const engine = rawSim.campaignRuntime;
+    const cmap = rawSim.map;
+    if (!engine || !cmap?.isCampaignMap || w <= 0 || h <= 0) return;
+
+    const reducedMotion = Boolean(uiState?.reducedMotion);
+    const bounds = {
+      minX: 24,
+      maxX: Math.max(120, w - 258),
+      minY: 64,
+      maxY: Math.max(140, h - 88),
+    };
+    const { minX, maxX, minY, maxY } = bounds;
+    const markers = collectCampaignWorldMarkers(engine, cmap);
+
+    for (let i = 0; i < markers.length; i++) {
+      const m = markers[i];
+      const wy = (cmap.getHeightAtWorld?.(m.x, m.z) ?? 0) + 0.75;
+      const scr = projectToScreen(m.x, wy, m.z, viewProj, w, h, this._projScratch);
+      const isPrimary = m.tone === 'primary' || m.tone === 'extract';
+      const fillHex = m.tone === 'extract' ? '#9eff38' : m.tone === 'primary' ? '#2cf6ff' : '#f5b93b';
+
+      if (scr && scr.visible && scr.x >= minX && scr.x <= maxX && scr.y >= minY && scr.y <= maxY) {
+        const pulse = reducedMotion ? 0 : Math.sin(timeSec * 3.8 + i * 1.1) * 3.0;
+        const r = (isPrimary ? 15 : 11) + pulse;
+
+        ctx.save();
+        ctx.strokeStyle = 'rgba(6, 12, 20, 0.9)';
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        this._traceOverlayDiamond(ctx, scr.x, scr.y, r);
+        ctx.stroke();
+
+        ctx.strokeStyle = fillHex;
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+
+        const text = m.sublabel ? `${m.label} · ${m.sublabel}` : m.label;
+        ctx.font = '700 11px "Chakra Petch", "JetBrains Mono", monospace';
+        const tw = ctx.measureText(text).width;
+        const pw = tw + 16;
+        const ph = 22;
+        const px = clamp(scr.x - pw * 0.5, minX + 4, maxX - pw - 4);
+        const py = clamp(scr.y - r - ph - 8, minY + 4, maxY - ph - 4);
+
+        ctx.fillStyle = isPrimary ? fillHex : 'rgba(8, 15, 24, 0.92)';
+        ctx.fillRect(px, py, pw, ph);
+        ctx.strokeStyle = isPrimary ? '#06121a' : fillHex;
+        ctx.lineWidth = 1.5;
+        ctx.strokeRect(px, py, pw, ph);
+
+        ctx.fillStyle = isPrimary ? '#06121a' : fillHex;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(text, px + pw * 0.5, py + ph * 0.5 + 0.5);
+        ctx.restore();
+      } else if (isPrimary) {
+        const { ax, ay, angle } = this._computeOffscreenEdgeAnchor(scr, m.x, wy, m.z, viewProj, bounds);
+        this._drawOffscreenChevron(ctx, ax, ay, angle, fillHex, '#06121a', 11);
+
+        ctx.save();
+        ctx.font = '700 10px "JetBrains Mono", monospace';
+        const tag = `${m.coord}`;
+        const tw = ctx.measureText(tag).width + 10;
+        const tx = clamp(ax - Math.cos(angle) * 20 - tw * 0.5, minX + 4, maxX - tw - 4);
+        const ty = clamp(ay - Math.sin(angle) * 20 - 9, minY + 4, maxY - 20);
+        ctx.fillStyle = fillHex;
+        ctx.fillRect(tx, ty, tw, 18);
+        ctx.strokeStyle = '#06121a';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(tx, ty, tw, 18);
+        ctx.fillStyle = '#06121a';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(tag, tx + tw * 0.5, ty + 9.5);
+        ctx.restore();
+      }
+    }
+
+    const flags = engine.getState().flags;
+    const namedUnits: Array<{ id: number; label: string }> = [
+      { id: Number(flags['ib01:may_bus_unit_id'] ?? 0), label: 'MAY · SHIFT BUS' },
+      { id: Number(flags['ib01:brother_bus_unit_id'] ?? 0), label: 'BROTHER · SHIFT BUS' },
+      { id: Number(flags['ib01:tack_unit_id'] ?? 0), label: 'TACK' },
+    ];
+    for (const nu of namedUnits) {
+      if (!nu.id) continue;
+      const unit = rawSim.units?.find((u) => u && !u.dead && u.hp > 0 && u.id === nu.id);
+      if (!unit) continue;
+      const uy = (cmap.getHeightAtWorld?.(unit.x, unit.z) ?? 0) + 2.8;
+      const scr = projectToScreen(unit.x, uy, unit.z, viewProj, w, h, this._projScratch);
+      if (!scr || !scr.visible || scr.x < minX || scr.x > maxX || scr.y < minY || scr.y > maxY) continue;
+      ctx.save();
+      ctx.font = '700 10px "Chakra Petch", "JetBrains Mono", monospace';
+      const tw = ctx.measureText(nu.label).width + 12;
+      const px = scr.x - tw * 0.5;
+      const py = scr.y - 24;
+      ctx.fillStyle = 'rgba(6, 18, 26, 0.9)';
+      ctx.fillRect(px, py, tw, 18);
+      ctx.strokeStyle = '#9eff38';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(px, py, tw, 18);
+      ctx.fillStyle = '#9eff38';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(nu.label, px + tw * 0.5, py + 9.5);
+      ctx.restore();
+    }
   }
 
   /**
