@@ -12,6 +12,7 @@
  */
 
 import { FACTIONS } from '../config.js';
+import { coreDelayOffer, type DelayKind } from '../coreDelay.js';
 import { assaultPower, chooseBaseAssault, hasAssaultForce, rampedWaveSize } from './baseAssault.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { DOCTRINES, DIRECTIVES, MARKET_BASE_PRICE, getWonderStageCost } from '../strategySystem.js';
@@ -100,6 +101,7 @@ export interface StrategicDecisionActions {
   edictId?: string;
   marketTrade?: { action: string; amount: number };
   advancedWonder?: number;
+  delayedVictory?: DelayKind;
 }
 
 export const AI_PERSONALITIES: Readonly<Record<AIPersonalityId, AIPersonalitySpec>> = Object.freeze({
@@ -1067,6 +1069,28 @@ export class AIUtilityBrain {
     const siegeCtx = snap.siegeContext ?? getMonolithSiegeContext(sim, this.teamId);
     const siegeRole = siegeCtx?.role ?? null;
     const actions: StrategicDecisionActions = {};
+
+    // Another commander may already have bought a minute this tick. Read
+    // the public clocks again, including Siege, without a cached goal or
+    // Easy's combat overrides. Keep the core when our own clock wins first.
+    if (
+      !sim.gameOver &&
+      (sim.strategy?.wonderVictory?.active || sim.worldMechanics?.sacredVictory?.active || sim.monolithSiege?.active) &&
+      !friendlyCountdown(sim, this.teamId)
+    ) {
+      const { kind, timeLeft } = evaluateCrisisState(sim, this.teamId, undefined);
+      if (kind && kind !== 'relic' && timeLeft > 0 && timeLeft <= 30) {
+        const offer = coreDelayOffer(sim, this.teamId, kind);
+        if (
+          offer?.payload &&
+          offer.remaining > 0 &&
+          offer.banked > 0 &&
+          sim.executeNetCommand(this.teamId, 'sacrificeCore', offer.payload)
+        ) {
+          actions.delayedVictory = kind;
+        }
+      }
+    }
 
     // 1. Choose branching Doctrine once Tech Lab (Resonance Lab) is completed
     const completedTech = myBuildings.some((b) => b.type === 'tech' && (b.buildProgress ?? 1.0) >= 1.0);
