@@ -16,7 +16,8 @@ export function trackVictoryClocks(sim, seconds) {
     const buildingId = kind === 'wonder' ? clock?.buildingId : undefined;
     let event = active.get(kind);
     if (event && (!clock?.active || clock.team !== event.team || buildingId !== event.buildingId)) {
-      close(kind, event.destroyedAt != null ? 'destroyed' : 'interrupted');
+      const endedByMatch = sim.gameOver && !clock?.active && kind !== 'wonder';
+      close(kind, event.destroyedAt != null ? 'destroyed' : endedByMatch ? 'other-win' : 'interrupted');
       event = null;
     }
     if (!clock?.active) return;
@@ -24,7 +25,7 @@ export function trackVictoryClocks(sim, seconds) {
     if (!event) {
       event = { kind, team: clock.team, start: seconds(), buildingId, duration: clock.duration };
       if (target) Object.assign(event, {
-        maxHp: target.maxHp, minHp: target.hp, damageByTeam: {}, peakByTeam: {},
+        maxHp: target.maxHp, minHp: target.hp, damageByTeam: {}, peakByTeam: {}, peakCommitted: {},
         liveRivals: sim.teams.filter((t) => !t.defeated && sim.isEnemyTeam(t.id, clock.team)).length,
         peakAttackers: 0, peakDefenders: 0, secondsUnderPressure: 0,
       });
@@ -34,10 +35,21 @@ export function trackVictoryClocks(sim, seconds) {
     event.remaining = Math.round(clock.timeLeft * 100) / 100;
     if (!sample || !target || !event.peakByTeam) return;
     const counts = new Uint16Array(sim.teams.length);
+    const marching = new Uint16Array(sim.teams.length);
     let attackers = 0;
     let defenders = 0;
     for (const u of sim.units) {
       if (u.hp <= 0 || u.isDecoy || u.garrisonedIn != null || !u.weapon) continue;
+      if (!u.weapon.airOnly && sim.isEnemyTeam(u.team, event.team)) {
+        // Orders and actual arrivals are deliberately separate. A simultaneous
+        // commitment can still be cut off on the road or die at the perimeter.
+        const destination = u.waypoints?.at(-1) ?? u.moveGoal;
+        if (u.attackTargetId === buildingId ||
+            (destination && (u.state === 'MOVING' || u.state === 'ATTACK_MOVE') &&
+             Math.hypot(destination.x - target.x, destination.z - target.z) <= 12)) {
+          marching[u.team]++;
+        }
+      }
       if (Math.hypot(u.x - target.x, u.z - target.z) > 40) continue;
       if (sim.isAllyTeam(u.team, event.team)) defenders++;
       else if (!u.weapon.airOnly && sim.isEnemyTeam(u.team, event.team)) {
@@ -47,6 +59,7 @@ export function trackVictoryClocks(sim, seconds) {
     }
     for (let i = 0; i < counts.length; i++) {
       if (counts[i]) event.peakByTeam[i] = Math.max(event.peakByTeam[i] ?? 0, counts[i]);
+      if (marching[i]) event.peakCommitted[i] = Math.max(event.peakCommitted[i] ?? 0, marching[i]);
     }
     event.peakAttackers = Math.max(event.peakAttackers, attackers);
     event.peakDefenders = Math.max(event.peakDefenders, defenders);
@@ -71,7 +84,8 @@ export function trackVictoryClocks(sim, seconds) {
     },
     finish() {
       for (const [kind, event] of active) {
-        const won = sim.gameOver && sim.winningTeam === event.team && event.remaining <= 0;
+        const reason = kind === 'wonder' ? 'wonder_ascendance' : kind === 'core' ? 'relic_ascendance' : 'sacred_resonator';
+        const won = sim.gameOver && sim.winningTeam === event.team && sim.victoryReason === reason;
         close(kind, event.destroyedAt != null ? 'destroyed' : won ? 'won' : sim.gameOver ? 'other-win' : 'time-limit');
       }
       return history;
