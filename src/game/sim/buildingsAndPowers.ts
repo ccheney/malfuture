@@ -2191,7 +2191,7 @@ export const buildingsAndPowersMethods = {
         if ((b.empTimer || 0) > 1.5) continue;
 
         const effRange = this._getEffectiveRange(b.team, b.weapon, b);
-        const target = this._findBestTarget(b.x, b.z, b.team, effRange, b.weapon);
+        const target = this._findBestTarget(b.x, b.z, b.team, effRange, b.weapon, b);
 
         // Active EMP Pylon also auto-pulses if hostile swarm/missile projectiles or active drone swarms enter range
         let incomingSwarm: (typeof this.activeSwarms)[number] | (typeof this.projectiles)[number] | undefined;

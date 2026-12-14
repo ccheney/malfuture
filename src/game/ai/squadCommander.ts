@@ -24,7 +24,16 @@ import { getBuildingEdgeDist } from '../worldSystemHelpers.js';
 import type { WeaponDef } from '../types.js';
 import { countsTowardCombatLimit, isAllyTeamFor, isEnemyTeamFor, openingCombatLimit } from './aiHelpers.js';
 import { directAirWing } from './airWing.js';
-import { marchingToObjective, passageObjective, passingRival } from './countdownPassage.js';
+import {
+  atOutpost,
+  bypassOutpost,
+  insideYard,
+  marchingToObjective,
+  passageObjective,
+  passingRival,
+  quietGuard,
+  type Passage,
+} from './countdownPassage.js';
 import { planTimedAssault } from './timedAssault.js';
 import { defendObjectives, friendlyCountdown, friendlyObjectives } from './objectiveDefense.js';
 import { chooseSacredSite, occupySacredSite, sacredLeader } from './sacredSites.js';
@@ -1321,15 +1330,13 @@ export class AISquadCommander {
         evaluateCrisisState(this.sim, this.team, perceptionSnap, (ot) => this._isEnemy(ot), this.difficulty));
     this._activeCrisisState = crisisState;
     const passage = passageObjective(this.sim, this.team, crisisState);
-    // Keep all contacts available for base defense. Field maneuvers and
-    // area powers should not start a fight between columns on the road.
+    // Field maneuvers and powers follow the same rules as automatic fire.
     const advancing = passage && myUnits.some((u) => marchingToObjective(u, passage));
     const fieldContacts = advancing
-      ? {
-          units: visible.units.filter((u) => !passingRival(this.sim, this.team, passage, u, visible.units)),
-          buildings: visible.buildings,
-        }
-      : visible;
+      ? this._columnContacts(visible, passage)
+      : passage
+        ? { units: this._postContacts(visible.units, myBuildings, passage), buildings: visible.buildings }
+        : visible;
 
     const crisisMobilizing = Number.isFinite(crisisState.timeLeft);
     const siegeProto = getSiegeProtocolDirective(this.sim, this.team, perceptionSnap);
@@ -2238,6 +2245,33 @@ export class AISquadCommander {
     return friendlyCountdown(this.sim, this.team) !== null;
   }
 
+  private _columnContacts(visible: { units: VisibleEnemyLike[]; buildings: VisibleEnemyLike[] }, goal: Passage) {
+    const posts: VisibleEnemyLike[] = [];
+    const buildings: VisibleEnemyLike[] = [];
+    for (const b of visible.buildings) {
+      (bypassOutpost(this.sim, this.team, goal, b) ? posts : buildings).push(b);
+    }
+    const units = visible.units.filter(
+      (u) =>
+        !passingRival(this.sim, this.team, goal, u, visible.units) &&
+        !(quietGuard(u) && posts.some((b) => b.team === u.team && atOutpost(u, b)))
+    );
+    return { units, buildings };
+  }
+
+  private _postContacts(contacts: VisibleEnemyLike[], buildings: AIBuildingState[], goal: Passage) {
+    return contacts.filter((u) => {
+      if (!passingRival(this.sim, this.team, goal, u, contacts, true)) return true;
+      let nearby = false;
+      for (const b of buildings) {
+        if (b.team !== this.team || b.hp <= 0) continue;
+        if (insideYard(u, b)) return true;
+        if (atOutpost(u, b)) nearby = true;
+      }
+      return !nearby;
+    });
+  }
+
   _handleDefense(
     myBuildings: AIBuildingState[],
     myUnits: AIUnitState[],
@@ -2253,6 +2287,26 @@ export class AISquadCommander {
     if (crisisState?.stage === 'desperation' || (crisisState && crisisState.maxDefenseFraction <= 0)) {
       this.activeDefendingIds.clear();
       return;
+    }
+    const passage = passageObjective(this.sim, this.team, crisisState);
+    let ignoredColumn = false;
+    if (passage && visibleUnits.length) {
+      const contacts = this._postContacts(visibleUnits, myBuildings, passage);
+      ignoredColumn = contacts.length !== visibleUnits.length;
+      if (ignoredColumn && this.activeDefendingIds.size) {
+        // End only our tracked defensive chases when the target is now
+        // visibly transiting. Human and unrelated attack orders stay intact.
+        const release: number[] = [];
+        for (const id of this.activeDefendingIds) {
+          const target = this._liveUnitsMap.get(id)?.attackTargetId;
+          if (target != null && visibleUnits.some((u) => u.id === target && !contacts.includes(u))) {
+            release.push(id);
+            this.activeDefendingIds.delete(id);
+          }
+        }
+        if (release.length) this.sim.executeNetCommand?.(this.team, 'stop', { unitIds: release });
+      }
+      visibleUnits = contacts;
     }
     const isDefender = siegeCtx?.role === 'defender';
     if (isDefender) {
@@ -2344,7 +2398,13 @@ export class AISquadCommander {
       this._handleDefenderCounterSally(myBuildings, myUnits, visibleUnits, home);
     }
 
-    if (!threat && !crisisMobilizing && perceptionSnap?.underAttack && perceptionSnap.baseThreatPos) {
+    if (
+      !threat &&
+      !crisisMobilizing &&
+      perceptionSnap?.underAttack &&
+      perceptionSnap.baseThreatPos &&
+      (!ignoredColumn || perceptionSnap.recentDamageEvents?.some((event) => (this.sim.time ?? 0) - event.time < 4.5))
+    ) {
       const hotspot = influenceMap?.getHomeDefenseHotspot?.(home.x, home.z) || perceptionSnap.baseThreatPos;
       if (hotspot && Number.isFinite(hotspot.x) && Number.isFinite(hotspot.z)) {
         threat = { id: null, x: hotspot.x, z: hotspot.z, flying: false };
@@ -5505,22 +5565,24 @@ export class AISquadCommander {
     home: { x: number; z: number },
     perceptionSnap?: Partial<AIPerceptionSnapshot> | null
   ): void {
-    // Recheck after dispatch: a wave can start on this very decision.
-    // Nonparticipants, especially idle home guards, still see every enemy.
+    // Recheck after dispatch. A wave can start on this very decision.
     const goal = passageObjective(this.sim, this.team, this._activeCrisisState);
-    if (goal && visible.units.length) {
-      const contacts = visible.units.filter((u) => !passingRival(this.sim, this.team, goal, u, visible.units));
-      if (contacts.length !== visible.units.length) {
-        const column: AIUnitState[] = [];
-        const guards: AIUnitState[] = [];
-        for (const u of myUnits) {
-          (marchingToObjective(u, goal) ? column : guards).push(u);
-        }
-        if (column.length) this._focusGroup(column, contacts, visible.buildings, influenceMap, home, perceptionSnap);
-        myUnits = guards;
+    let contacts = visible.units;
+    if (goal && (visible.units.length || visible.buildings.length)) {
+      const column: AIUnitState[] = [];
+      const guards: AIUnitState[] = [];
+      for (const u of myUnits) {
+        (marchingToObjective(u, goal) ? column : guards).push(u);
       }
+      if (column.length) {
+        const targets = this._columnContacts(visible, goal);
+        this._focusGroup(column, targets.units, targets.buildings, influenceMap, home, perceptionSnap);
+      }
+      myUnits = guards;
+      if (guards.length)
+        contacts = this._postContacts(visible.units, perceptionSnap?.myBuildings ?? this._myBuildingsBuf, goal);
     }
-    if (myUnits.length) this._focusGroup(myUnits, visible.units, visible.buildings, influenceMap, home, perceptionSnap);
+    if (myUnits.length) this._focusGroup(myUnits, contacts, visible.buildings, influenceMap, home, perceptionSnap);
   }
 
   private _focusGroup(

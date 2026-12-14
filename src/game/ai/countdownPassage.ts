@@ -28,6 +28,7 @@ interface Marcher {
 
 /** Only observable motion and current combat are used for a rival. Never read its orders or waypoints. */
 interface Contact extends Point {
+  type?: string;
   team?: number;
   state?: string;
   yaw?: number;
@@ -37,10 +38,20 @@ interface Contact extends Point {
   isDecoy?: boolean;
   _engagedTargetId?: number | string | null;
   anchored?: boolean;
+  firingRevealTimer?: number;
   weapon?: { airOnly?: boolean } | null;
 }
 
 export const COLUMN_NEIGHBOR_RADIUS = 12;
+export const OUTPOST_RADIUS = 30;
+export const YARD_PERIMETER = 22;
+
+interface Outpost extends Point {
+  type: string;
+  team?: number;
+  weapon?: unknown;
+  cooldown?: number;
+}
 
 export type Passage = AICrisisState & { targetPos: Point };
 
@@ -133,29 +144,68 @@ export function reinforcesPassage(goal: Passage, rival: Contact, peer: Contact):
   return dx * dx + dz * dz <= COLUMN_NEIGHBOR_RADIUS * COLUMN_NEIGHBOR_RADIUS && heading(goal, peer) >= 0.55;
 }
 
+function rivalResponder(sim: PassageWorld, team: number, goal: Passage, other: number | undefined): boolean {
+  return (
+    other != null &&
+    other !== team &&
+    other !== goal.enemyTeam &&
+    !!sim.isEnemyTeam?.(team, other) &&
+    !!sim.isEnemyTeam(other, goal.enemyTeam) &&
+    !!controller(sim, other)
+  );
+}
+
+/** A marching squad should not be the one to open fire on a quiet outpost. */
+export function bypassOutpost(sim: PassageWorld, team: number, goal: Passage, post: Outpost): boolean {
+  return (
+    post.type !== 'yard' &&
+    post.type !== 'wonder' &&
+    (!post.weapon || (post.cooldown ?? 0) <= 0) &&
+    rivalResponder(sim, team, goal, post.team)
+  );
+}
+
+export function insideYard(unit: Point, b: Outpost): boolean {
+  const dx = unit.x - b.x;
+  const dz = unit.z - b.z;
+  return b.type === 'yard' && dx * dx + dz * dz <= YARD_PERIMETER * YARD_PERIMETER;
+}
+
+export function atOutpost(unit: Point, b: Point): boolean {
+  const dx = unit.x - b.x;
+  const dz = unit.z - b.z;
+  return dx * dx + dz * dz <= OUTPOST_RADIUS * OUTPOST_RADIUS;
+}
+
+/** Ignore uninvolved guards and workers only beside a visible outpost. */
+export function quietGuard(u: Contact): boolean {
+  return (
+    ((u.state === 'IDLE' && !!u.weapon) || u.type === 'harvester' || u.type === 'salvager') &&
+    u.hasRelicId == null &&
+    u._engagedTargetId == null &&
+    (u.firingRevealTimer ?? 0) <= 0 &&
+    !u.isDecoy &&
+    !u.anchored
+  );
+}
+
 /** Call only for live, visible enemies. A defender, carrier or attacker remains a target. */
 export function passingRival(
   sim: PassageWorld,
   team: number,
   goal: Passage,
   rival: Contact,
-  formation?: readonly Contact[] | (() => boolean)
+  formation?: readonly Contact[] | (() => boolean),
+  guardingPost = false
 ): boolean {
-  const other = rival.team;
-  if (
-    other == null ||
-    other === team ||
-    other === goal.enemyTeam ||
-    rival.hasRelicId != null ||
-    rival.isDecoy ||
-    !sim.isEnemyTeam?.(other, goal.enemyTeam) ||
-    !controller(sim, other)
-  )
-    return false;
+  if (rival.hasRelicId != null || rival.isDecoy || !rivalResponder(sim, team, goal, rival.team)) return false;
+  // Sentries need evidence of an advancing group, not just a single
+  // vehicle headed in the same direction. Break off as soon as it fires.
+  if (guardingPost && ((rival.firingRevealTimer ?? 0) > 0 || !movingFighter(rival))) return false;
   if (rival._engagedTargetId != null) return rival._engagedTargetId === goal.targetBuildingId;
   if (!movingFighter(rival)) return false;
   const forward = heading(goal, rival);
-  if (forward >= 0.55) return true;
+  if (!guardingPost && forward >= 0.55) return true;
   // A single tank can turn sideways to round a building while the rest
   // of the visible column advances. Do not extend this to a retreat.
   if (forward < -0.15 || !formation) return false;

@@ -301,6 +301,7 @@ export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog
   units?: UnitState[];
   unitById?: Map<number, UnitState>;
   isEnemyTeam?: (teamA: number, teamB: number) => boolean;
+  _passingGarrison?: (team: number, unit: UnitState) => boolean;
   _getAlliance?: (team: number) => number;
   recalculateEconomy?: () => void;
   spawnUnit?: (team: number, type: string, x: number, z: number, yaw?: number) => UnitState | null;
@@ -1909,7 +1910,11 @@ export class WorldMechanics {
         g.x,
         g.z,
         range,
-        (u) => u.hp > 0 && Boolean(sim?.isEnemyTeam?.(g.owner, u.team)) && (!u.flying || canHitAir)
+        (u) =>
+          u.hp > 0 &&
+          Boolean(sim?.isEnemyTeam?.(g.owner, u.team)) &&
+          (!u.flying || canHitAir) &&
+          !sim?._passingGarrison?.(g.owner, u)
       );
 
       if (target) {

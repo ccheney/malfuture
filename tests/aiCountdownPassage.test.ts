@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { SIM_DT } from '../src/game/config.js';
-import { Simulation } from '../src/game/simulation.js';
+import { Simulation, type SimUnitState, type SimBuildingState } from '../src/game/simulation.js';
 import { placeNearSpawn } from './helpers.js';
-import { aiOf, strat } from './simBatchHelpers.js';
+import { aiOf, strat, worldMech } from './simBatchHelpers.js';
 import { createIdleCrisisState, type AICrisisState } from '../src/game/ai/crisisResponse.js';
 import { marchingToObjective, passageObjective, passingRival } from '../src/game/ai/countdownPassage.js';
 
@@ -219,4 +219,113 @@ test('only the corresponding enabled public victory clock can authorize passage'
   sim.mutators.wonders = true;
   sim.isNetClient = true;
   assert.equal(passageObjective(sim, 1, crisis), null, 'guests never decide who to pass');
+});
+
+function outpostEncounter() {
+  const battle = encounter();
+  const { sim, crisis, refresh } = battle;
+  crisis.stage = 'alert';
+  crisis.timeLeft = 220;
+  strat(sim).wonderVictory.timeLeft = 220;
+  const post = sim.placeBuilding(1, 'turret', 80, 45, { free: true, instant: true, ignoreInfluence: true });
+  assert.ok(post);
+  const spawn = (team: number, dx: number, dz: number) =>
+    sim.spawnUnit(team, 'tank', post.x + dx, post.z + dz, Math.PI / 2)!;
+  const column = [spawn(2, -8, 6), spawn(2, -6, 6), spawn(2, -4, 6)];
+  const guards = [spawn(1, 0, 4), spawn(1, 2, 4)];
+  sim.issueMove(
+    column.map((u) => u.id),
+    goal.x,
+    goal.z,
+    { attackMove: true }
+  );
+  refresh();
+  const target = (u: SimUnitState | SimBuildingState) =>
+    sim._findBestTarget(u.x, u.z, u.team, u.weapon!.range, u.weapon, u);
+  return { ...battle, post, column, guards, target };
+}
+
+test('a visible column passes a rival AI outpost without provoking its turret or pulling in guards', () => {
+  const { sim, post, guards, column, target, crisis, refresh } = outpostEncounter();
+  const home = { x: 305, z: 325 };
+  const defense = aiOf(sim).squads;
+  const observed = { myBuildings: [post], underAttack: true, baseThreatPos: column[0] };
+  defense._handleDefense([post], guards, column, observed, null, home, null, crisis);
+  assert.equal(defense.activeDefendingIds.size, 0, 'a sighting by itself is not a raid');
+  defense._handleFocusFireAndKiting(guards, { units: column, buildings: [] }, null, home, observed);
+  aiOf(sim, 1).squads._handleFocusFireAndKiting(column, { units: guards, buildings: [post] }, null, home);
+  for (const unit of [...guards, ...column]) {
+    assert.equal(unit.attackTargetId, null);
+    assert.equal(target(unit), null);
+  }
+  for (let i = 0; i < 15; i++) {
+    sim._updateBuildings(SIM_DT);
+    for (const unit of [...guards, ...column]) sim._updateCombatUnit(unit, SIM_DT);
+    refresh();
+  }
+  assert.equal(post.cooldown, 0);
+  assert.equal(target(post), null);
+  assert.ok(column[0].x > post.x - 8);
+  sim.issueAttack(column[0].id, post.id);
+  assert.equal(target(post)?.id, column[0].id, 'a direct attack immediately breaks passage for its issuer');
+  defense._handleDefense([post], guards, column, observed, null, home, null, crisis);
+  assert.equal(guards[0].attackTargetId, column[0].id);
+});
+
+test('outposts continue to target lone raiders, shooters, carriers and humans during a shared countdown', () => {
+  const { sim, post, column, target } = outpostEncounter();
+  const [lead, second, third] = column;
+  lead.hasRelicId = 4;
+  assert.equal(target(post)?.id, lead.id);
+  lead.hasRelicId = null;
+  lead.firingRevealTimer = 0.5;
+  assert.equal(target(post)?.id, lead.id);
+  lead.firingRevealTimer = 0;
+  sim.teams[2].isHuman = true;
+  assert.equal(target(post)?.team, 2);
+  sim.teams[2].isHuman = false;
+  sim.teams[1].isHuman = true;
+  assert.equal(target(post)?.team, 2);
+  sim.teams[1].isHuman = false;
+  second.hp = third.hp = 0;
+  assert.equal(target(post)?.id, lead.id, 'a lone raider cannot claim formation protection');
+});
+
+test('an occupied ruin withholds its volley until a member of the passing column attacks', () => {
+  const { sim, post, column, refresh } = outpostEncounter();
+  const world = worldMech(sim);
+  const ruin = world.garrisons[0];
+  ruin.x = post.x - 6;
+  ruin.z = post.z + 12;
+  ruin.cooldown = 0;
+  const droid = sim.spawnUnit(1, 'droid', ruin.x, ruin.z)!;
+  assert.ok(world.enterGarrison(droid, ruin.id));
+  refresh();
+  const before = column.map((u) => u.hp);
+  world._updateGarrisons(SIM_DT);
+  assert.equal(ruin.cooldown, 0);
+  assert.deepEqual(
+    column.map((u) => u.hp),
+    before
+  );
+  sim.issueAttack(column[0].id, post.id);
+  world._updateGarrisons(SIM_DT);
+  assert.ok(ruin.cooldown > 0);
+  assert.ok(column[0].hp < before[0]);
+});
+
+test('an AI yard is protected even when an enemy column appears to be traveling toward a third team', () => {
+  const { sim, refresh } = encounter();
+  const yard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard')!;
+  const troops = [1, 2, 3].map((i) => sim.spawnUnit(2, 'tank', yard.x + 8, yard.z + i * 2)!);
+  const sentry = sim.spawnUnit(1, 'tank', yard.x + 9, yard.z)!;
+  sim.issueMove(
+    troops.map((u) => u.id),
+    goal.x,
+    goal.z
+  );
+  for (const u of troops) u.yaw = Math.atan2(goal.x - u.x, goal.z - u.z);
+  refresh();
+  const target = sim._findBestTarget(sentry.x, sentry.z, 1, 12, sentry.weapon, sentry);
+  assert.ok(troops.some((u) => u.id === target?.id));
 });

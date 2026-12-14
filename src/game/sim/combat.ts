@@ -5,6 +5,11 @@
 import { groundMoveCode, movementHeight } from './movementHeight.js';
 import {
   COLUMN_NEIGHBOR_RADIUS,
+  OUTPOST_RADIUS,
+  atOutpost,
+  bypassOutpost,
+  insideYard,
+  quietGuard,
   marchingToObjective,
   passageObjective,
   passingRival,
@@ -34,24 +39,60 @@ import {
   unitTeamBit,
 } from './simHelpers.js';
 
-function ignorePassingColumn(sim: Simulation, team: number, goal: Passage, unit: SimUnitState): boolean {
+function ignorePassingColumn(
+  sim: Simulation,
+  team: number,
+  goal: Passage,
+  unit: SimUnitState,
+  marching: boolean,
+  staticDefense: boolean
+): boolean {
   const fog = sim.teamFogs[team];
   if (!fog?.isWorldVisible?.(unit.x, unit.z) || isEnemyUnitConcealedToViewer(unit, sim, team)) return false;
-  return passingRival(sim, team, goal, unit, () =>
-    forEachSpatialUnitInRadius(
+  if (marching && quietGuard(unit)) {
+    return forEachSpatialBuildingInRadius(
       sim,
       unit.x,
       unit.z,
-      COLUMN_NEIGHBOR_RADIUS,
-      sim._unitGridCells,
-      (peer) =>
-        peer.team === unit.team &&
-        peer.hp > 0 &&
-        !!fog.isWorldVisible?.(peer.x, peer.z) &&
-        !isEnemyUnitConcealedToViewer(peer, sim, team) &&
-        reinforcesPassage(goal, unit, peer)
-    )
+      OUTPOST_RADIUS,
+      (b) =>
+        b.hp > 0 &&
+        b.team === unit.team &&
+        atOutpost(unit, b) &&
+        !!fog.isWorldVisible?.(b.x, b.z) &&
+        !isEnemySleeperHiddenToViewer(b, sim, team) &&
+        bypassOutpost(sim, team, goal, b)
+    );
+  }
+  const passing = passingRival(
+    sim,
+    team,
+    goal,
+    unit,
+    () =>
+      forEachSpatialUnitInRadius(
+        sim,
+        unit.x,
+        unit.z,
+        COLUMN_NEIGHBOR_RADIUS,
+        sim._unitGridCells,
+        (peer) =>
+          peer.team === unit.team &&
+          peer.hp > 0 &&
+          !!fog.isWorldVisible?.(peer.x, peer.z) &&
+          !isEnemyUnitConcealedToViewer(peer, sim, team) &&
+          reinforcesPassage(goal, unit, peer)
+      ),
+    !marching
   );
+  if (!passing || marching) return passing;
+  let nearby = staticDefense;
+  const home = forEachSpatialBuildingInRadius(sim, unit.x, unit.z, OUTPOST_RADIUS, (b) => {
+    if (b.hp <= 0 || b.team !== team) return;
+    if (atOutpost(unit, b)) nearby = true;
+    return insideYard(unit, b);
+  });
+  return nearby && !home;
 }
 
 function forEachCell3x3<T>(
@@ -991,7 +1032,7 @@ export const combatMethods = {
       }
 
       if (stance === 'guard' && u.guardAnchor && u.state === 'IDLE') {
-        target = this._findBestTarget(u.guardAnchor.x, u.guardAnchor.z, u.team, scanRange, weapon);
+        target = this._findBestTarget(u.guardAnchor.x, u.guardAnchor.z, u.team, scanRange, weapon, u);
       } else {
         target = this._findBestTarget(u.x, u.z, u.team, scanRange, weapon, u);
       }
@@ -1346,6 +1387,13 @@ export const combatMethods = {
     return false;
   },
 
+  // Occupied ruins use their own targeting loop, but follow the same
+  // rule as a tower owned by that commander.
+  _passingGarrison(this: Simulation, team: number, unit: SimUnitState): boolean {
+    const goal = passageObjective(this, team);
+    return !!goal && ignorePassingColumn(this, team, goal, unit, false, true);
+  },
+
   _findBestTarget(
     this: Simulation,
     x: number,
@@ -1353,9 +1401,10 @@ export const combatMethods = {
     team: number,
     maxRange: number,
     weapon: WeaponDef | null = null,
-    actor?: SimUnitState
+    actor?: SimUnitState | SimBuildingState
   ): SimTarget | null {
-    let passage: Passage | null | undefined;
+    const passage = actor ? passageObjective(this, team) : null;
+    const marching = !!passage && actor?.kind === 'unit' && marchingToObjective(actor, passage);
     const canHitAir = Boolean(weapon?.canHitAir);
     const airOnly = Boolean(weapon?.airOnly);
     const minRange = weapon?.minRange ?? 0;
@@ -1401,13 +1450,7 @@ export const combatMethods = {
             if (!this.isEnemyTeam(team, u.team)) continue;
             if (airOnly ? isEnemyUnitConcealedToViewer(u, this, team) : this.hazards?.isUnitConcealed?.(u, team))
               continue;
-            if (actor && (actor.state === 'MOVING' || actor.state === 'ATTACK_MOVE')) {
-              if (passage === undefined) {
-                const goal = passageObjective(this, team);
-                passage = goal && marchingToObjective(actor, goal) ? goal : null;
-              }
-              if (passage && ignorePassingColumn(this, team, passage, u)) continue;
-            }
+            if (passage && ignorePassingColumn(this, team, passage, u, marching, actor?.kind === 'building')) continue;
             bestScore = score;
             bestUnitIdx = uIdx;
             best = u;
@@ -1416,7 +1459,7 @@ export const combatMethods = {
       }
     }
 
-    return best ?? findSecondaryTarget(this, x, z, team, maxRange, weapon, minRange);
+    return best ?? findSecondaryTarget(this, x, z, team, maxRange, weapon, minRange, marching ? passage : null);
   },
 
   isUnitBehindFriendlyWall(
@@ -1518,7 +1561,8 @@ function findSecondaryTarget(
   team: number,
   maxRange: number,
   weapon: WeaponDef | null,
-  minRange: number
+  minRange: number,
+  mission: Passage | null
 ): SimTarget | null {
   const canHitAir = weapon?.canHitAir;
   const airOnly = weapon?.airOnly;
@@ -1536,6 +1580,7 @@ function findSecondaryTarget(
       const d2 = dx * dx + dz * dz;
       if (d2 >= minRange2 && d2 <= lim * lim) {
         if (b.type === 'sleeper' && sim.sleepers && !sim.sleepers.isVisibleToTeam(b, team)) return;
+        if (mission && sim.teamFogs[team]?.isWorldVisible?.(b.x, b.z) && bypassOutpost(sim, team, mission, b)) return;
         const d = Math.sqrt(d2);
         const score = d + (b.weapon ? -1.5 : 3.0);
         const bIdx = b._simIdx ?? i;
@@ -1581,6 +1626,19 @@ function findSecondaryTarget(
       if (!g || g.destroyed || !g.occupants?.length || g.owner < 0 || !sim.isEnemyTeam(team, g.owner)) continue;
       const dist = distanceInRange(g, x, z, minRange, maxRange + (g.radius || 2.2));
       if (dist < bestScore) {
+        if (
+          mission &&
+          sim.teamFogs[team]?.isWorldVisible?.(g.x, g.z) &&
+          bypassOutpost(sim, team, mission, {
+            x: g.x,
+            z: g.z,
+            type: 'garrison',
+            team: g.owner,
+            weapon: true,
+            cooldown: Number(g.cooldown),
+          })
+        )
+          continue;
         bestScore = dist;
         best = sim._getPooledStringTarget(
           'garrison:' + g.id,
