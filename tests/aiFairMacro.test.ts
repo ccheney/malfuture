@@ -4,6 +4,7 @@ import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
 import { AI_DIFFICULTIES, BUILDINGS, SIM_DT } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
 import { AIEconomicSolver } from '../src/game/ai/economicSolver.js';
+import { AIPerception } from '../src/game/ai/perception.js';
 import { AIUtilityBrain } from '../src/game/ai/utilityBrain.js';
 
 function mockBld(id: number, type: string, tx: number, tz: number, extra: Record<string, unknown> = {}) {
@@ -483,7 +484,11 @@ test('AIUtilityBrain respects getWonderStageCost, picks shortest-timeLeft contes
       relics: [{ id: 1, x: 100, z: 100, socketTeam: 0, socketBuildingId: 77 }],
     },
   };
-  const crisisDesp = brain.evaluate(multiCountdownSim, {}, null, 2.0);
+  const hidden = brain.evaluate(multiCountdownSim, {}, null, 2.0);
+  assert.equal(hidden.crisisTargetBuildingId, null, 'a countdown alone must not reveal a hidden socket');
+  multiCountdownSim.relics.relics[0].exposed = true;
+  const intel = new AIPerception(multiCountdownSim, 1, AI_DIFFICULTIES.hard);
+  const crisisDesp = brain.evaluate(multiCountdownSim, intel.perceive(true)!, null, 2.0);
   assert.equal(
     crisisDesp.contestKind,
     'relic',

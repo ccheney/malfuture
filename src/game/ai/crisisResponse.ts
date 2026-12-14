@@ -13,7 +13,8 @@
  * - Pure read-only evaluation; never mutates simulation state.
  */
 
-import { isEnemyTeamFor } from './aiHelpers.js';
+import { isAllyTeamFor, isEnemyTeamFor } from './aiHelpers.js';
+import { chooseSacredSite, sacredLeader } from './sacredSites.js';
 import {
   getMonolithSiegeContext,
   type AIDifficultyConfig,
@@ -198,7 +199,8 @@ function resolveCrisisTarget(
   kind: Exclude<AICrisisKind, null>,
   enemyTeam: number,
   snap: Partial<AIPerceptionSnapshot> | null | undefined,
-  isEnemy: EnemyCheckFn
+  isEnemy: EnemyCheckFn,
+  sim: AISimulationLike | null | undefined
 ): { targetPos: { x: number; z: number } | null; targetBuildingId: number | null } {
   if (kind === 'relic') {
     const heist = findCoreHeistTarget(snap, (t) => isEnemy(t) && (enemyTeam < 0 || t === enemyTeam));
@@ -266,26 +268,13 @@ function resolveCrisisTarget(
 
   if (kind === 'sacred') {
     const sites = snap?.knownSacredSites || [];
-    const enemySites = sites.filter(
-      (s) => s && s.owner >= 0 && isEnemy(s.owner) && (enemyTeam < 0 || s.owner === enemyTeam)
-    );
-    const pool = enemySites.length > 0 ? enemySites : sites.filter((s) => s && s.owner >= 0 && isEnemy(s.owner));
-    if (pool.length > 0) {
-      const home = getHomeAnchor(snap);
-      let chosen = pool[0];
-      if (home) {
-        let bestDist = Infinity;
-        for (let i = 0; i < pool.length; i++) {
-          const s = pool[i];
-          const d = Math.hypot(s.x - home.x, s.z - home.z);
-          if (d < bestDist) {
-            bestDist = d;
-            chosen = s;
-          }
-        }
-      }
-      return { targetPos: { x: chosen.x, z: chosen.z }, targetBuildingId: null };
-    }
+    // The public clock confirms that every spire is held, even if the
+    // last visit to a known site was before the enemy took it.
+    const pool = sim?.worldMechanics?.sacredVictory?.active
+      ? sites
+      : sites.filter((s) => isAllyTeamFor(sim, enemyTeam, s.owner));
+    const chosen = chooseSacredSite(pool, snap, getHomeAnchor(snap));
+    if (chosen) return { targetPos: { x: chosen.x, z: chosen.z }, targetBuildingId: null };
     return findFallbackEnemyAnchor(snap, enemyTeam, isEnemy);
   }
 
@@ -441,21 +430,10 @@ export function evaluateCrisisState(
       }
     }
 
-    let sacredPreTeam = -1;
-    if (!siegeCtx && sim?.mutators?.sacredVictory !== false) {
-      const sites = perceptionSnap?.knownSacredSites || [];
-      const counts = new Map<number, number>();
-      for (let i = 0; i < sites.length; i++) {
-        const s = sites[i];
-        if (!s || s.owner < 0 || !isEnemy(s.owner)) continue;
-        const next = (counts.get(s.owner) ?? 0) + 1;
-        counts.set(s.owner, next);
-        if (next >= 2) {
-          sacredPreTeam = s.owner;
-          break;
-        }
-      }
-    }
+    const sacredPreTeam =
+      !siegeCtx && sim?.mutators?.sacredVictory !== false
+        ? sacredLeader(sim, perceptionSnap?.knownSacredSites ?? [], isEnemy)
+        : -1;
 
     if (relicPreAlert) {
       stage = 'alert';
@@ -485,7 +463,7 @@ export function evaluateCrisisState(
         )
       : coreInfo.maxCount;
 
-  const { targetPos, targetBuildingId } = resolveCrisisTarget(kind, enemyTeam, perceptionSnap, isEnemy);
+  const { targetPos, targetBuildingId } = resolveCrisisTarget(kind, enemyTeam, perceptionSnap, isEnemy, sim);
   const suppressRetreatMicro =
     stage === 'desperation' || (stage === 'mobilize' && timeLeft < MOBILIZE_SUPPRESS_RETREAT_SEC);
   const forceMilitarySpend = stage === 'mobilize' || stage === 'desperation';

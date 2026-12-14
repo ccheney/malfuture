@@ -103,6 +103,7 @@ export interface AIUnitState extends Partial<UnitState> {
   maxHp: number;
   garrisonedIn?: number | string | null;
   attackTargetId?: number | string | null;
+  waypoints?: ReadonlyArray<{ x: number; z: number }>;
   towingTargetId?: number | null;
   cooldown?: number;
   isMcv?: boolean;
@@ -433,6 +434,7 @@ export interface AISimulationLike {
   };
   teams?: AITeamState[];
   units?: AIUnitState[];
+  unitById?: ReadonlyMap<number, AIUnitState>;
   buildings?: AIBuildingState[];
   salvageNodes?: AISalvageNode[];
   scrapFields?: AIScrapField[];
@@ -2560,24 +2562,22 @@ export class AIPerception {
       const isVis = isWorldVis(fog, sx, sz);
       const isExp = isWorldExp(fog, sx, sz);
       const isOurs = ownerLive >= 0 && (ownerLive === this.team || this.isAlly(ownerLive));
-      if (!isVis && !isExp && !isOurs) continue;
-
       const key = s.id ?? i + 1;
       const prev = this._sacredSiteMap.get(key);
+      if (!isVis && !isExp && !isOurs && !prev) continue;
+      // Losing a friendly site is known to its owners. The new occupier
+      // and the progress of any unseen capture are not.
+      const rememberedOwner = prev && !this.isAlly(prev.owner) ? prev.owner : -1;
       this._sacredSiteMap.set(key, {
         id: key,
         tx: typeof s.tx === 'number' ? s.tx : Math.floor(sx / TILE_SIZE),
         tz: typeof s.tz === 'number' ? s.tz : Math.floor(sz / TILE_SIZE),
         x: sx,
         z: sz,
-        owner: isVis || isOurs ? ownerLive : (prev?.owner ?? -1),
-        captureTeam: isVis ? (typeof s.captureTeam === 'number' ? s.captureTeam : -1) : (prev?.captureTeam ?? -1),
-        captureProgress: isVis
-          ? typeof s.captureProgress === 'number'
-            ? s.captureProgress
-            : 0
-          : (prev?.captureProgress ?? 0),
-        lastSeen: now,
+        owner: isVis || isOurs ? ownerLive : rememberedOwner,
+        captureTeam: isVis && typeof s.captureTeam === 'number' ? s.captureTeam : -1,
+        captureProgress: isVis && typeof s.captureProgress === 'number' ? s.captureProgress : 0,
+        lastSeen: isVis ? now : (prev?.lastSeen ?? 0),
       });
     }
     this.knownSacredSites = Array.from(this._sacredSiteMap.values());

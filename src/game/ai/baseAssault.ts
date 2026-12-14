@@ -51,7 +51,10 @@ export function hasAssaultForce(count: number, power: number, targetSize: number
   return power >= minimumPower;
 }
 
-function baseValue(b: KnownEnemyBuilding): number {
+function baseValue(b: KnownEnemyBuilding, wonderVictory: boolean): number {
+  // A nearly complete Wonder can start a win timer. Give it enough weight
+  // to draw a column past an undefended yard on the way there.
+  if (wonderVictory && b.type === 'wonder' && (b.wonderStage ?? 1) >= 2) return 105;
   if (b.type === 'yard') return 70;
   if (b.type === 'superweapon' || b.type === 'wonder') return 64;
   if (b.isProduction || b.type === 'factory' || b.type === 'helipad' || b.type === 'droidbay') return 56;
@@ -83,7 +86,7 @@ export function chooseBaseAssault(
   const anchors = new Map<number, { target: KnownEnemyBuilding; value: number }>();
   const now = sim?.time ?? 0;
   for (const b of buildings.values()) {
-    const priority = baseValue(b);
+    const priority = baseValue(b, sim?.mutators?.wonders !== false);
     if (!priority || sim?.teams?.[b.team]?.defeated || !isEnemyTeamFor(sim, team, b.team)) continue;
     const travel = Math.hypot(b.x - origin.x, b.z - origin.z);
     const age = Math.max(0, now - b.lastSeen);

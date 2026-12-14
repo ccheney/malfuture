@@ -81,6 +81,51 @@ test('a six-player assault compares forces at one known base, including its alli
   assert.equal(plan('hard')?.canContest, false);
 });
 
+test('a visible second-stage Wonder is a more urgent objective than a nearby ordinary yard', () => {
+  const { sim, home, army, perception, brain } = battlefield();
+  const wonder = { ...building(12, 2, 150, 'wonder'), wonderStage: 2 };
+  sim.buildings = [home, building(22, 1, 115), wonder];
+  sim.units = army;
+  const snap = perception.perceive()!;
+  assert.equal(brain.evaluate(sim, snap).contestKind, 'wonder');
+  assert.equal(chooseBaseAssault(sim, 0, snap, home, assaultPower(army), 'hard')?.target.id, wonder.id);
+  sim.mutators = { wonders: false };
+  assert.equal(chooseBaseAssault(sim, 0, snap, home, assaultPower(army), 'hard')?.target.id, 22);
+});
+
+test('an imminent Wonder win redirects a marching wave once, without giving away a hidden target', () => {
+  const { sim, home, cmd, perception, brain, moves, attacks } = battlefield();
+  const column = squad(0, 'tank', 12, 58);
+  const wonder = { ...building(12, 2, 270, 'wonder'), wonderStage: 3 };
+  sim.buildings = [home, building(2, 1, 118), wonder];
+  sim.units = column;
+  sim.strategy = { wonderVictory: { active: true, team: 2, buildingId: 12, timeLeft: 48 } };
+  for (const u of column) {
+    u.state = 'MOVING';
+    u.moveGoal = { x: 89, z: 40 };
+    u.waypoints = [{ x: 118, z: 40 }];
+    cmd.lastWaveIds.add(u.id);
+  }
+  const snap = perception.perceive()!;
+  snap.wonderPingTarget = { team: 2, time: 700, x: 270, z: 40 };
+  const goal = brain.evaluate(sim, snap);
+  assert.equal(goal.crisisTargetBuildingId, null);
+  assert.equal(goal.crisisStage, 'desperation');
+  const respond = () => cmd._handleAttackWaves({}, column, sim.fog ?? null, snap, null, goal, home);
+  respond();
+  assert.equal(moves.length, 2);
+  assert.equal(moves[1].x, 270);
+  assert.equal(moves[1].queue, true);
+  assert.equal(moves[1].ids.length, column.length);
+  for (const u of column) {
+    u.moveGoal = { x: 241, z: 40 };
+    u.waypoints = [{ x: 270, z: 40 }];
+  }
+  respond();
+  assert.equal(moves.length, 2, 'the queued destination already matches the imminent win');
+  assert.deepEqual(attacks, [], 'the ping permits travel, not a targeted attack through fog');
+});
+
 test('a small incursion draws a local response while the armored column continues to a remembered yard', () => {
   const { sim, home, exposed, army, perception, cmd, brain, attacks, moves } = battlefield();
   const reserve = squad(0, 'droid', AI_DIFFICULTIES.hard.garrisonReserve, 40);

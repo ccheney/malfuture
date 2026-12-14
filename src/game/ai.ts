@@ -170,6 +170,9 @@ export class AICommander implements AIControllerState {
     const ts = this.sim.teams?.[this.team];
     if (!ts || ts.defeated) return;
 
+    // Automatic pickup follows unit movement. Redirect before the next
+    // movement tick, even between tactical decisions or during opening grace.
+    this.squads.secureCarriers();
     this._elapsed += dt;
     if (this._elapsed <= 1e-9) return;
 
