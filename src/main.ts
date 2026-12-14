@@ -45,6 +45,7 @@ import {
 } from './engine/cameraPath.js';
 import {
   INTRO_STINGER_SKIP_FADE_SEC,
+  INTRO_TITLE_START_SEC,
   INTRO_WAVE_PRE_FRONT,
   MATCH_INTRO_DURATION_SEC,
   introDayGradeAt,
@@ -175,9 +176,9 @@ import { initI18n } from './i18n/index.js';
 import { getContentLocale, t } from './i18n/format.js';
 import {
   getLocalizedFactionName,
+  getLocalizedMapIntro,
   getLocalizedMapName,
   getLocalizedModeName,
-  getLocalizedThemeDesc,
 } from './i18n/catalogFormat.js';
 import {
   formatAudioAnnounceLabel,
@@ -3051,7 +3052,7 @@ async function main(): Promise<void> {
     const mapGeo = (sim.map || {}) as unknown as IntroMapLike &
       OpeningGlideMapLike & {
         name?: string;
-        mapTheme?: { brief?: string; signTone?: string; sky?: { haze?: string }; music?: string };
+        mapTheme?: { id?: string; signTone?: string; sky?: { haze?: string }; music?: string };
         tunnels?: Array<unknown>;
         edgePortals?: Array<unknown>;
         stealthParks?: Array<unknown>;
@@ -3121,11 +3122,7 @@ async function main(): Promise<void> {
       mapId === 'procedural'
         ? mapGeo.name || t('uiFront.main.proceduralSector', undefined, 'Procedural Sector')
         : getLocalizedMapName(mapId, mapGeo.name || MAPS[mapId]?.name || mapId);
-    const themeKey = mapId === 'procedural' ? String(opts.procedural?.theme || '') : mapId;
-    const themeLine =
-      (themeKey ? getLocalizedThemeDesc(themeKey, mapGeo.mapTheme?.brief) : mapGeo.mapTheme?.brief) ||
-      (MAPS[mapId]?.subtitle ? t(`maps.${mapId}.subtitle`, undefined, MAPS[mapId].subtitle) : '') ||
-      t('uiFront.main.orbitalSectorDeployment', undefined, 'ORBITAL SECTOR DEPLOYMENT');
+    const themeLine = getLocalizedMapIntro(mapId, mapGeo.mapTheme?.id ?? procedural?.theme);
     const accentColor = resolveThemeAccentColor(mapGeo.mapTheme);
 
     if (shouldPlayIntro) {
@@ -8055,8 +8052,8 @@ async function main(): Promise<void> {
       // Day-start grade: dark while the wave runs, released to the map's own time of day by hand-over
       renderer?.setIntroDayGrade?.(introDayGradeAt(tSec, true));
 
-      // 4.0s: decoration landmark pass + title card + intro stinger hit
-      if (tSec >= 4.0) hitIntroTitle(activeIntro);
+      // Leave the full reading window before the camera hands off to the HUD.
+      if (tSec >= INTRO_TITLE_START_SEC) hitIntroTitle(activeIntro);
 
       // 7.5s: settle on default Yard pose + open ambient music
       if (tSec >= 7.5 && !activeIntro.ambientOpened) {

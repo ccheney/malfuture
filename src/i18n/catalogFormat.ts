@@ -114,6 +114,12 @@ export function getLocalizedMapDesc(mapId: string, fallback?: string): string {
   return t(`maps.${mapId}.desc`, undefined, canonical);
 }
 
+/** The opening's local story is separate from the tactical briefing in the map browser. */
+export function getLocalizedMapIntro(mapId: string, proceduralTheme?: string): string {
+  const theme = mapId === 'procedural' ? proceduralTheme || 'wasteland' : mapId;
+  return t(`maps.theme.${theme}.intro`, undefined, '');
+}
+
 /** Resolve a localized map theme name (archetype or preset theme). */
 export function getLocalizedThemeName(themeId: string, fallback?: string): string {
   const canonical =
