@@ -107,7 +107,7 @@ import { evaluateGauntletMedal, isGauntletCombatOrSpecialistUnit } from '../game
 import { CRYSTAL_NONE, CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE } from '../game/crystalSim.js';
 import { RELIC_REVEAL_TIME } from '../game/relicSystem.js';
 import { DIRECTIVES, DOCTRINES } from '../game/strategySystem.js';
-import { SUPPORTED_COMMANDS } from './netSync.js';
+import { CAMPAIGN_NET_COMMANDS, SUPPORTED_COMMANDS } from './netSync.js';
 import {
   computeNomadicReserveMetrics,
   hasSiegeWaveIntelCore,
@@ -3140,6 +3140,13 @@ export class WebMcpBridge {
     const sim = this._getSim();
     if (!sim) {
       return { ok: false, error: 'No active match simulation' };
+    }
+    if (CAMPAIGN_NET_COMMANDS.has(cmd) && (!sim.campaignRuntime || (sim.gameMode && sim.gameMode !== 'skirmish'))) {
+      return {
+        ok: false,
+        reason: 'UNSUPPORTED_COMMAND',
+        error: `Campaign command "${cmd}" is not supported outside an active campaign scenario`,
+      };
     }
     if (sim.gameOver) {
       return { ok: false, error: 'Match is already over' };

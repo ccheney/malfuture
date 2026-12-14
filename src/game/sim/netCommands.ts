@@ -91,6 +91,7 @@ function getCampaignScenarioCommandFailure(
   p: Record<string, unknown>
 ): CommandFailure | null {
   if (!CAMPAIGN_NET_COMMANDS.has(cmd)) return null;
+  if (sim.gameMode !== 'skirmish') return { code: 'REJECTED' };
   const rt = sim.campaignRuntime;
   if (!rt || team !== rt.playerTeam) return { code: 'REJECTED' };
   const sanitized = sanitizeCampaignCommandPayload(cmd as CampaignNetCommandName, p);
@@ -98,10 +99,12 @@ function getCampaignScenarioCommandFailure(
   const sp = sanitized.payload;
   const state = rt.getState();
 
+  const lookupSideJob = (sideJobId: string) =>
+    Object.prototype.hasOwnProperty.call(state.sideJobs, sideJobId) ? state.sideJobs[sideJobId] : undefined;
+
   switch (cmd as CampaignNetCommandName) {
     case 'campaign_accept_side_job': {
-      const sideJobId = sp.sideJobId as string;
-      const sj = state.sideJobs[sideJobId];
+      const sj = lookupSideJob(sp.sideJobId as string);
       if (!sj) return { code: 'UNKNOWN_TYPE' };
       if (sj.status !== 'available') return { code: 'REJECTED' };
       if (typeof sp.unitId === 'number') {
@@ -111,8 +114,7 @@ function getCampaignScenarioCommandFailure(
       return null;
     }
     case 'campaign_abandon_side_job': {
-      const sideJobId = sp.sideJobId as string;
-      const sj = state.sideJobs[sideJobId];
+      const sj = lookupSideJob(sp.sideJobId as string);
       if (!sj) return { code: 'UNKNOWN_TYPE' };
       if (sj.status !== 'active') return { code: 'REJECTED' };
       return null;
@@ -1780,7 +1782,7 @@ export const netCommandsMethods = {
 
       case 'campaign_accept_side_job': {
         const rt = this.campaignRuntime;
-        if (!rt || team !== rt.playerTeam) return false;
+        if (this.gameMode !== 'skirmish' || !rt || team !== rt.playerTeam) return false;
         const sanitized = sanitizeCampaignCommandPayload('campaign_accept_side_job', p);
         if (!sanitized.ok) return false;
         const sideJobId = sanitized.payload.sideJobId as string;
@@ -1794,7 +1796,7 @@ export const netCommandsMethods = {
 
       case 'campaign_abandon_side_job': {
         const rt = this.campaignRuntime;
-        if (!rt || team !== rt.playerTeam) return false;
+        if (this.gameMode !== 'skirmish' || !rt || team !== rt.playerTeam) return false;
         const sanitized = sanitizeCampaignCommandPayload('campaign_abandon_side_job', p);
         if (!sanitized.ok) return false;
         return rt.abandonSideJob(
@@ -1805,7 +1807,7 @@ export const netCommandsMethods = {
 
       case 'campaign_retry_checkpoint': {
         const rt = this.campaignRuntime;
-        if (this.isNetClient || !rt || team !== rt.playerTeam) return false;
+        if (this.isNetClient || this.gameMode !== 'skirmish' || !rt || team !== rt.playerTeam) return false;
         const sanitized = sanitizeCampaignCommandPayload('campaign_retry_checkpoint', p);
         if (!sanitized.ok) return false;
         if (rt.getState().committedIrreversibleEventIds.includes(CAMPAIGN_LAST_LIFT_DOCKED_EVENT_ID)) return false;
@@ -1819,7 +1821,7 @@ export const netCommandsMethods = {
 
       case 'campaign_restart_mission': {
         const rt = this.campaignRuntime;
-        if (this.isNetClient || !rt || team !== rt.playerTeam) return false;
+        if (this.isNetClient || this.gameMode !== 'skirmish' || !rt || team !== rt.playerTeam) return false;
         rt.cleanRestart({ clearPaidRewards: false }, this);
         if (this.teams[team]) {
           this.teams[team].defeated = false;
@@ -1830,7 +1832,7 @@ export const netCommandsMethods = {
 
       case 'campaign_set_briefing_pause': {
         const rt = this.campaignRuntime;
-        if (!rt || team !== rt.playerTeam) return false;
+        if (this.gameMode !== 'skirmish' || !rt || team !== rt.playerTeam) return false;
         const sanitized = sanitizeCampaignCommandPayload('campaign_set_briefing_pause', p);
         if (!sanitized.ok) return false;
         rt.setBriefingPaused(sanitized.payload.paused as boolean, sanitized.payload.reason as string);
@@ -1839,7 +1841,7 @@ export const netCommandsMethods = {
 
       case 'campaign_select_lift_choice': {
         const rt = this.campaignRuntime;
-        if (!rt || team !== rt.playerTeam) return false;
+        if (this.gameMode !== 'skirmish' || !rt || team !== rt.playerTeam) return false;
         const sanitized = sanitizeCampaignCommandPayload('campaign_select_lift_choice', p);
         if (!sanitized.ok) return false;
         const optionId = sanitized.payload.optionId as string;

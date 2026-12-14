@@ -79,7 +79,7 @@ import {
 } from '../game/campaign/checkpoints.js';
 
 export type { BufferedNetSnapshot, CampaignNetCommandName, NetDeltaSnapshot };
-export { CAMPAIGN_NET_COMMAND_LIST };
+export { CAMPAIGN_NET_COMMAND_LIST, CAMPAIGN_NET_COMMANDS };
 export type SupportedNetCommandName = NetCommandName | CampaignNetCommandName;
 
 export {
@@ -225,6 +225,15 @@ function extractSanitizedIntIds(raw: unknown, maxLen = 64): number[] {
   return out;
 }
 
+const FORBIDDEN_PROTO_KEYS: ReadonlySet<string> = new Set(['__proto__', 'constructor', 'prototype']);
+
+function hasForbiddenPrototypeKey(raw: Record<string, unknown>): boolean {
+  for (const key of FORBIDDEN_PROTO_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(raw, key)) return true;
+  }
+  return false;
+}
+
 /**
  * Validates and strips guest command payloads for sensitive, faction-asymmetry,
  * and campaign orders before they reach the authoritative host handler.
@@ -234,6 +243,13 @@ export function sanitizeGuestCommandPayload(
   raw: Record<string, unknown>
 ): { ok: true; payload: Record<string, unknown> } | { ok: false; reason: string } {
   if (CAMPAIGN_NET_COMMANDS.has(cmd)) {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw) || hasForbiddenPrototypeKey(raw)) {
+      return { ok: false, reason: 'REJECTED' };
+    }
+    const idField = cmd === 'campaign_retry_checkpoint' ? raw.checkpointId : raw.sideJobId;
+    if (typeof idField === 'string' && FORBIDDEN_PROTO_KEYS.has(idField.trim())) {
+      return { ok: false, reason: cmd === 'campaign_retry_checkpoint' ? 'REJECTED' : 'UNKNOWN_TYPE' };
+    }
     return sanitizeCampaignCommandPayload(cmd as CampaignNetCommandName, raw);
   }
   switch (cmd) {
@@ -2652,6 +2668,14 @@ export class NetSession {
   // In-Game Authoritative RTS Sync: Commands & ~12 Hz Snapshots
   // =========================================================================
 
+  /** Campaign commands are never valid in lobby setup or competitive multiplayer lobby rooms. */
+  _campaignCommandBlockReason(cmd: string): 'NOT_IN_MATCH' | 'UNSUPPORTED_COMMAND' | null {
+    if (!CAMPAIGN_NET_COMMANDS.has(cmd)) return null;
+    if (!this.inMatch) return 'NOT_IN_MATCH';
+    if (this.lobbyState !== null) return 'UNSUPPORTED_COMMAND';
+    return null;
+  }
+
   /**
    * Send an RTS player command.
    * - Guest: transmits `{ t: 'cmd', cmd, payload }` to Host.
@@ -2662,6 +2686,9 @@ export class NetSession {
     if (this.isSpectatorHost || this.localTeam < 0) return false;
     if (!SUPPORTED_COMMANDS.has(cmd)) {
       this._emitError(new Error(`Unsupported multiplayer command: "${cmd}"`));
+      return false;
+    }
+    if (this._campaignCommandBlockReason(cmd) !== null) {
       return false;
     }
 
@@ -2747,11 +2774,16 @@ export class NetSession {
     { timeoutMs = COMMAND_ACK_TIMEOUT_MS, requestId }: { timeoutMs?: number; requestId?: string } = {}
   ): Promise<NetCommandAck> {
     const cleanReqId = normalizeRequestId(requestId);
-    if (this.isSpectatorHost || this.localTeam < 0 || !SUPPORTED_COMMANDS.has(cmd)) {
+    const campaignBlock = this._campaignCommandBlockReason(cmd);
+    if (this.isSpectatorHost || this.localTeam < 0 || !SUPPORTED_COMMANDS.has(cmd) || campaignBlock !== null) {
       return Promise.resolve({
         seq: 0,
         status: 'rejected',
-        reason: !SUPPORTED_COMMANDS.has(cmd) ? 'UNSUPPORTED_COMMAND' : 'NO_SEAT',
+        reason: !SUPPORTED_COMMANDS.has(cmd)
+          ? 'UNSUPPORTED_COMMAND'
+          : campaignBlock !== null
+            ? campaignBlock
+            : 'NO_SEAT',
         ...(cleanReqId ? { requestId: cleanReqId } : {}),
       });
     }
@@ -3644,6 +3676,10 @@ export class NetSession {
     }
     const cmd = msg.cmd;
     if (typeof cmd !== 'string' || !SUPPORTED_COMMANDS.has(cmd)) {
+      sendReject('UNSUPPORTED_COMMAND');
+      return;
+    }
+    if (CAMPAIGN_NET_COMMANDS.has(cmd) && this.lobbyState !== null) {
       sendReject('UNSUPPORTED_COMMAND');
       return;
     }
