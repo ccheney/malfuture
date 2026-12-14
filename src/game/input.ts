@@ -707,8 +707,10 @@ const PAN_KEY_TO_CODE: Readonly<Record<string, string>> = Object.freeze({
 export const NATIVE_RTS_LOCK_KEYS = Object.freeze(['Escape', 'KeyW', 'KeyR', 'Tab', 'KeyT', 'KeyN']);
 const CAMERA_BOOKMARK_CODES = Object.freeze(['F1', 'F2', 'F3', 'F4']);
 
-function isComposingOrDeadKey(e: Pick<KeyboardEvent, 'isComposing' | 'key'>): boolean {
-  return Boolean(e.isComposing || e.key === 'Dead' || e.key === 'Process' || e.key === 'Unidentified');
+function isComposingOrDeadKey(e: Pick<KeyboardEvent, 'isComposing' | 'key'> & { keyCode?: number }): boolean {
+  return Boolean(
+    e.isComposing || e.keyCode === 229 || e.key === 'Dead' || e.key === 'Process' || e.key === 'Unidentified'
+  );
 }
 
 function isTextInputElement(el: unknown): boolean {
@@ -840,6 +842,13 @@ export class InputController {
   _lastClickEntityId: number | null;
   _queuedModeOrderIssued: boolean = false;
   _ctrlShortcutSawPan: boolean = false;
+  _edgeScrollSuppressedByKeys: boolean = false;
+  _edgeSuppressX: number = Number.NaN;
+  _edgeSuppressY: number = Number.NaN;
+  _panKeyRepeated: Set<string> = new Set();
+  _panKeySoloSinceDown: Set<string> = new Set();
+  _lastPanKeyEventAt: Map<string, number> = new Map();
+  _framesSincePanKeyEvent: Map<string, number> = new Map();
   _lastGroupTapTime: number;
   _lastGroupTapNum: number;
   groups: Map<number, Set<number>>;
@@ -1491,10 +1500,24 @@ export class InputController {
     this.uiState.hoveredMapObject = hit ? { kind: hit.kind, id: hit.id } : null;
   }
 
+  private _clearHeldPanKeys(): void {
+    for (const code of PAN_CODES) {
+      this.keysDown.delete(code);
+    }
+    this._panKeyRepeated.clear();
+    this._panKeySoloSinceDown.clear();
+    this._lastPanKeyEventAt.clear();
+    this._framesSincePanKeyEvent.clear();
+    this._ctrlShortcutSawPan = false;
+  }
+
   resetInputState() {
     this._leaveMap();
     this.keysDown.clear();
-    this._ctrlShortcutSawPan = false;
+    this._clearHeldPanKeys();
+    this._edgeScrollSuppressedByKeys = false;
+    this._edgeSuppressX = Number.NaN;
+    this._edgeSuppressY = Number.NaN;
     if (!this.isPointerLocked()) {
       this.pointerInside = false;
     }
@@ -1549,18 +1572,31 @@ export class InputController {
       opts
     );
     if (typeof document !== 'undefined') {
-      document.documentElement?.addEventListener(
-        'mouseleave',
-        () => {
-          if (!this.isPointerLocked()) {
+      const clearUnlockedPointerInside = () => {
+        this._lastUnlockedClientX = Number.NaN;
+        this._lastUnlockedClientY = Number.NaN;
+        if (!this.isPointerLocked()) {
+          this.pointerInside = false;
+        }
+        this._clearPropHover();
+      };
+      document.documentElement?.addEventListener('mouseleave', clearUnlockedPointerInside, opts);
+      document.addEventListener?.('pointerleave', clearUnlockedPointerInside, opts);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener(
+        'mouseout',
+        (e: MouseEvent) => {
+          const toEl = e.relatedTarget ?? (e as MouseEvent & { toElement?: unknown }).toElement;
+          if (!toEl && !this.isPointerLocked()) {
+            this._lastUnlockedClientX = Number.NaN;
+            this._lastUnlockedClientY = Number.NaN;
             this.pointerInside = false;
+            this._clearPropHover();
           }
-          this._clearPropHover();
         },
         opts
       );
-    }
-    if (typeof window !== 'undefined') {
       window.addEventListener(
         'pointermove',
         (e) => {
@@ -1571,7 +1607,30 @@ export class InputController {
             }
             return;
           }
+          if ((e.metaKey || e.altKey || e.ctrlKey) && this.keysDown.size > 0) {
+            this._clearHeldPanKeys();
+          }
           if (!this.isPointerLocked()) {
+            const winW = window.innerWidth || 0;
+            const winH = window.innerHeight || 0;
+            if (
+              Number.isFinite(e.clientX) &&
+              Number.isFinite(e.clientY) &&
+              (e.clientX < 0 || e.clientY < 0 || (winW > 0 && e.clientX >= winW) || (winH > 0 && e.clientY >= winH))
+            ) {
+              this.pointerInside = false;
+              this._clearPropHover();
+              return;
+            }
+            if (
+              this._edgeScrollSuppressedByKeys &&
+              Number.isFinite(e.clientX) &&
+              Number.isFinite(e.clientY) &&
+              (!Number.isFinite(this._edgeSuppressX) ||
+                Math.hypot(e.clientX - this._edgeSuppressX, e.clientY - this._edgeSuppressY) >= 3)
+            ) {
+              this._edgeScrollSuppressedByKeys = false;
+            }
             this._sampleUnlockedMovementScale(e);
             this._pointerOverHud = Boolean(e.target && e.target !== this.canvas && e.target !== window);
             this._updatePointerPos(e);
@@ -1610,6 +1669,9 @@ export class InputController {
     this.canvas.addEventListener(
       'pointerdown',
       (e) => {
+        if ((e.metaKey || e.altKey || e.ctrlKey) && this.keysDown.size > 0) {
+          this._clearHeldPanKeys();
+        }
         if (this._isBlocked()) {
           this.releaseLocks();
           return;
@@ -1942,6 +2004,9 @@ export class InputController {
           return;
         }
         if (this.isModalOpen()) return;
+        if ((e.metaKey || e.altKey || e.ctrlKey) && this.keysDown.size > 0) {
+          this._clearHeldPanKeys();
+        }
         if (this.isPointerLocked()) {
           let cur: HTMLElement | null = this._getHudElementAtVirtualCursor().el;
           while (cur && cur.tagName !== 'BODY' && cur.tagName !== 'HTML') {
@@ -2017,24 +2082,54 @@ export class InputController {
         captureOpts
       );
 
+      // Capture-phase guard for bare camera pan keys so focused HUD buttons or macOS Press-and-Hold
+      // accent popups never intercept W/A/S/D/Arrows or swallow their subsequent keyup.
+      window.addEventListener(
+        'keydown',
+        (e: KeyboardEvent) => {
+          if (!PAN_CODES.has(e.code)) return;
+          if (e.metaKey || e.ctrlKey || e.altKey || isComposingOrDeadKey(e)) return;
+          if (this._isBlocked() || isTextInputElement(e.target) || this._isTextInputFocused()) return;
+          if (typeof document !== 'undefined' && document.activeElement?.tagName === 'BUTTON') {
+            (document.activeElement as HTMLElement).blur?.();
+          }
+          e.preventDefault?.();
+        },
+        captureOpts
+      );
       window.addEventListener('keydown', (e) => this._onKeyDown(e), opts);
+      const clearPanOnComposition = () => this._clearHeldPanKeys();
+      window.addEventListener('compositionstart', clearPanOnComposition, captureOpts);
+      window.addEventListener('compositionupdate', clearPanOnComposition, captureOpts);
+      window.addEventListener('compositionend', clearPanOnComposition, captureOpts);
       // Capture-phase keyup so stopPropagation() anywhere can never swallow a key release
       window.addEventListener(
         'keyup',
         (e) => {
-          if (META_CODES.has(e.code) || e.metaKey || ALT_CODES.has(e.code) || isComposingOrDeadKey(e) || !e.code) {
-            this.keysDown.clear();
-            this._ctrlShortcutSawPan = false;
-          } else if (CTRL_CODES.has(e.code) && this._ctrlShortcutSawPan) {
-            this._ctrlShortcutSawPan = false;
-            for (const code of PAN_CODES) {
-              this.keysDown.delete(code);
+          if (
+            META_CODES.has(e.code) ||
+            e.metaKey ||
+            ALT_CODES.has(e.code) ||
+            e.altKey ||
+            isComposingOrDeadKey(e) ||
+            !e.code
+          ) {
+            // Note: preserve e.key fallback test when !e.code && PAN_KEY_TO_CODE matches, else clear all
+            const keyFallback = !e.code && typeof e.key === 'string' ? PAN_KEY_TO_CODE[e.key.toLowerCase()] : undefined;
+            if (keyFallback && !e.metaKey && !e.altKey && !isComposingOrDeadKey(e)) {
+              this._deletePanCode(keyFallback);
+            } else {
+              this.keysDown.clear();
+              this._clearHeldPanKeys();
             }
+          } else if (CTRL_CODES.has(e.code) || e.ctrlKey) {
+            this._deletePanCode(e.code);
+            this._clearHeldPanKeys();
           } else {
-            this.keysDown.delete(e.code);
+            this._deletePanCode(e.code);
             const keyFallback = typeof e.key === 'string' ? PAN_KEY_TO_CODE[e.key.toLowerCase()] : undefined;
             if (keyFallback) {
-              this.keysDown.delete(keyFallback);
+              this._deletePanCode(keyFallback);
             }
           }
           if (
@@ -3914,30 +4009,41 @@ export class InputController {
     });
   }
 
+  private _deletePanCode(code: string): void {
+    this.keysDown.delete(code);
+    this._panKeyRepeated.delete(code);
+    this._panKeySoloSinceDown.delete(code);
+    this._lastPanKeyEventAt.delete(code);
+    this._framesSincePanKeyEvent.delete(code);
+  }
+
   _onKeyDown(e: KeyboardEvent): void {
     // macOS swallows letter keyup events while Meta/Cmd or Alt/Option (dead keys) is held
     if (META_CODES.has(e.code) || e.metaKey || ALT_CODES.has(e.code) || e.altKey || isComposingOrDeadKey(e)) {
       this.keysDown.clear();
-      this._ctrlShortcutSawPan = false;
+      this._clearHeldPanKeys();
       if (META_CODES.has(e.code)) return;
     }
     if (this._isBlocked()) {
       this.keysDown.clear();
-      this._ctrlShortcutSawPan = false;
+      this._clearHeldPanKeys();
       this.releaseLocks();
       return;
     }
     if (isTextInputElement(e.target) || this._isTextInputFocused()) {
       this.keysDown.clear();
-      this._ctrlShortcutSawPan = false;
+      this._clearHeldPanKeys();
       this.releaseLocks();
       return;
     }
 
-    const hasModifier = Boolean(e.metaKey || e.ctrlKey || e.altKey);
-    if (e.ctrlKey && PAN_CODES.has(e.code)) {
-      this._ctrlShortcutSawPan = true;
+    // Pressing Ctrl while WASD is already held (e.g. Ctrl+1..9 squad bind or macOS Ctrl+Click)
+    // swallows subsequent letter keyups in Chromium/WebKit — clear held pan keys immediately.
+    if (CTRL_CODES.has(e.code) || e.ctrlKey) {
+      this._clearHeldPanKeys();
     }
+
+    const hasModifier = Boolean(e.metaKey || e.ctrlKey || e.altKey);
     if (this.nativeRtsControls) {
       const inFullscreen = typeof document !== 'undefined' && Boolean(document.fullscreenElement);
       if (
@@ -3953,8 +4059,30 @@ export class InputController {
     }
 
     if (!hasModifier) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      // Any new non-repeat key press interrupts OS key-repeat on previously held pan keys
+      for (const heldPan of [...this._panKeySoloSinceDown]) {
+        if (heldPan !== e.code) {
+          this._panKeySoloSinceDown.delete(heldPan);
+        }
+      }
       if (PAN_CODES.has(e.code)) {
         e.preventDefault?.();
+        if (!this.isPointerLocked()) {
+          this._edgeScrollSuppressedByKeys = true;
+          const rect = this._getCanvasRect();
+          this._edgeSuppressX = rect.left + this.pointerClientX;
+          this._edgeSuppressY = rect.top + this.pointerClientY;
+        }
+        const wasDown = this.keysDown.has(e.code);
+        if (!wasDown) {
+          this._panKeySoloSinceDown.add(e.code);
+          this._panKeyRepeated.delete(e.code);
+        } else if (e.repeat) {
+          this._panKeyRepeated.add(e.code);
+        }
+        this._lastPanKeyEventAt.set(e.code, now);
+        this._framesSincePanKeyEvent.set(e.code, 0);
       }
       this.keysDown.add(e.code);
     }
@@ -4605,6 +4733,24 @@ export class InputController {
       this.releasePointerLock();
     }
 
+    // Self-heal any solo repeating pan key whose OS auto-repeat stream died without a keyup
+    if (this._panKeyRepeated.size > 0) {
+      const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      for (const code of [...this._panKeyRepeated]) {
+        if (!this.keysDown.has(code)) {
+          this._deletePanCode(code);
+          continue;
+        }
+        if (!this._panKeySoloSinceDown.has(code)) continue;
+        const frames = (this._framesSincePanKeyEvent.get(code) ?? 0) + 1;
+        this._framesSincePanKeyEvent.set(code, frames);
+        const lastAt = this._lastPanKeyEventAt.get(code) ?? now;
+        if (frames >= 5 && now - lastAt > 550) {
+          this._deletePanCode(code);
+        }
+      }
+    }
+
     let forward = 0;
     let right = 0;
     if (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp')) forward += 1;
@@ -4614,7 +4760,14 @@ export class InputController {
 
     const activeTag = typeof document !== 'undefined' ? document.activeElement?.tagName : '';
     const typingInField = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';
-    if (this.edgeScrollEnabled && this.pointerInside && !this._leftDown && !this._midDragging && !typingInField) {
+    const allowEdgeScroll =
+      this.edgeScrollEnabled &&
+      this.pointerInside &&
+      !this._leftDown &&
+      !this._midDragging &&
+      !typingInField &&
+      (this.isPointerLocked() || !this._edgeScrollSuppressedByKeys);
+    if (allowEdgeScroll) {
       const margin = 20;
       const winW = typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 0;
       const winH = typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 0;

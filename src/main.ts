@@ -6799,6 +6799,7 @@ async function main(): Promise<void> {
     onUiNotify: (msg: string) => hud.showToast?.(msg, 2600),
     isModalOpen: () =>
       dialogs.isAnyModalOpen() ||
+      Boolean(campaignSession?.isOverlayBlockingInput()) ||
       Boolean(
         typeof document !== 'undefined' &&
         (document.body?.classList?.contains('is-booting') || document.body?.classList?.contains('in-lobby'))

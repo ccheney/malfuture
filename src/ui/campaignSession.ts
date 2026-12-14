@@ -1272,7 +1272,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       stageOpen ||
       Boolean(archiveDrawer?.isOpen()) ||
       Boolean(interactivePanels?.isModalBlockingInput()) ||
-      Boolean(campaignHud && (campaignHud.surface !== 'live' || campaignHud.briefingBookOpen)),
+      Boolean(campaignHud && campaignHud.surface !== 'live'),
     teardown,
   };
 }
