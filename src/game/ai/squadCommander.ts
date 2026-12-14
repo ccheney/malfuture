@@ -31,6 +31,7 @@ import {
   marchingToObjective,
   passageObjective,
   passingRival,
+  pursuingWonder,
   quietGuard,
   type Passage,
 } from './countdownPassage.js';
@@ -2262,9 +2263,10 @@ export class AISquadCommander {
   }
 
   private _postContacts(contacts: VisibleEnemyLike[], buildings: AIBuildingState[], goal: Passage) {
+    const committed = pursuingWonder(this.sim, this.team, goal);
     return contacts.filter((u) => {
       if (!passingRival(this.sim, this.team, goal, u, contacts, true)) return true;
-      let nearby = false;
+      let nearby = committed;
       for (const b of buildings) {
         if (b.team !== this.team || b.hp <= 0) continue;
         if (insideYard(u, b)) return true;

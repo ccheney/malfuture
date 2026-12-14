@@ -329,3 +329,78 @@ test('an AI yard is protected even when an enemy column appears to be traveling 
   const target = sim._findBestTarget(sentry.x, sentry.z, 1, 12, sentry.weapon, sentry);
   assert.ok(troops.some((u) => u.id === target?.id));
 });
+
+test('a Wonder march passes rival workers on their routes and outposts already firing elsewhere', () => {
+  const { sim, a, b, refresh, acquire } = encounter();
+  b.hp = 0;
+  const hauler = sim.spawnUnit(2, 'salvager', a.x + 4, a.z)!;
+  refresh();
+  assert.equal(acquire(), undefined, 'a worker away from a post should not provoke a fight');
+  strat(sim).wonderVictory.active = false;
+  assert.equal(acquire(), hauler.id, 'ordinary competition resumes when the countdown ends');
+  const { post, target, column, guards } = outpostEncounter();
+  post.cooldown = 0.6;
+  for (const guard of guards) guard.hp = 0;
+  assert.equal(target(column[0]), null, 'a tower cooldown does not identify its target');
+});
+
+test('an outpost recognizes a fast straggler by motion and still responds to a direct attack', () => {
+  const { sim, post, column, target, refresh } = outpostEncounter();
+  const [lead, second, third] = column;
+  second.hp = third.hp = 0;
+  lead.vx = 4;
+  lead.vz = 0;
+  refresh();
+  assert.equal(target(post), null);
+  sim.issueAttack(lead.id, post.id);
+  assert.equal(target(post)?.id, lead.id);
+});
+
+test('a committed army and its outposts keep restraint through bends and bursts of passing fire', () => {
+  const { sim, post, guards, column, target, crisis } = outpostEncounter();
+  const commander = aiOf(sim).squads;
+  const own = guards[0];
+  commander.lastWaveIds.add(own.id);
+  sim.issueMove(own.id, goal.x, goal.z);
+  for (const u of column) {
+    u.vx = -2;
+    u.vz = 4;
+    u.firingRevealTimer = 1;
+  }
+  assert.equal(target(post), null);
+  assert.equal(target(own), null);
+  const patrol = guards[1];
+  commander._handleDefense([post], [patrol], column, { myBuildings: [post] }, null, { x: 305, z: 325 }, null, crisis);
+  assert.equal(patrol.attackTargetId, null);
+  sim.issueAttack(column[0].id, post.id);
+  assert.equal(target(post)?.id, column[0].id, 'a direct aggressor is still a threat');
+  strat(sim).wonderVictory.active = false;
+  assert.equal(target(own)?.team, 2);
+});
+
+test('a visible rival engaging the leader’s defenses keeps passage while our sighting is current', () => {
+  const { sim, a, b, acquire } = encounter();
+  const controller = aiOf(sim);
+  const tower = placeNearSpawn(sim, 0, 'turret')!;
+  assert.ok(tower);
+  sim.time = 101;
+  sim.issueAttack(b.id, tower.id);
+  b._engagedTargetId = tower.id;
+  b.firingRevealTimer = 1;
+  const seen = { team: 0, lastSeen: 101 };
+  controller.knownEnemyBuildings.set(tower.id, {
+    ...seen,
+    ...tower,
+    team: 0,
+    isDefense: true,
+    isProduction: false,
+    isYard: false,
+    hpEst: tower.hp,
+  });
+  assert.equal(acquire(), undefined, 'a stopped battery is still helping');
+  sim.time += 3;
+  assert.equal(acquire(), b.id, 'a stale sighting is insufficient');
+  sim.issueAttack(b.id, a.id);
+  b._engagedTargetId = a.id;
+  assert.equal(acquire(), b.id, 'a direct attack remains hostile');
+});

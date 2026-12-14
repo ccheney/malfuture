@@ -4,9 +4,16 @@ import type { AICrisisState } from './crisisResponse.js';
 type Point = { x: number; z: number };
 type Clock = { active?: boolean; team?: unknown; timeLeft?: unknown };
 type Seat = { isHuman?: boolean; isWaveDirector?: boolean; defeated?: boolean };
-type Controller = { team?: number; lastGoal?: { crisisState?: AICrisisState } };
+type Controller = {
+  team?: number;
+  lastGoal?: { crisisState?: AICrisisState };
+  squads?: { lastWaveIds?: ReadonlySet<number> };
+  knownEnemyBuildings?: ReadonlyMap<number, { team: number; lastSeen: number }>;
+  knownEnemyUnits?: ReadonlyMap<number, { team: number; lastSeen: number }>;
+};
 
 interface PassageWorld {
+  time?: number;
   gameOver?: boolean;
   isNetClient?: boolean;
   aiControllers?: readonly unknown[];
@@ -102,8 +109,15 @@ export function passageObjective(sim: PassageWorld, team: number, goal?: AICrisi
 /** Verify the actor's own terminal order, including the attack queued after its approach. */
 export function marchingToObjective(unit: Marcher, goal: Passage): boolean {
   if (unit.hasRelicId != null) return false;
-  if (unit.attackTargetId != null) return unit.attackTargetId === goal.targetBuildingId;
-  if (unit.state !== 'MOVING' && unit.state !== 'ATTACK_MOVE') return false;
+  if (unit.attackTargetId != null && unit.attackTargetId === goal.targetBuildingId) return true;
+  // A battery may be clearing a forward tower with the original approach
+  // still queued behind it. That is still part of the same assault.
+  if (
+    unit.state !== 'MOVING' &&
+    unit.state !== 'ATTACK_MOVE' &&
+    !(unit.state === 'ATTACKING' && unit.waypoints?.length)
+  )
+    return false;
   const end = unit.waypoints?.at(-1) ?? unit.moveGoal;
   if (!end) return false;
   const dx = end.x - goal.targetPos.x;
@@ -144,7 +158,7 @@ export function reinforcesPassage(goal: Passage, rival: Contact, peer: Contact):
   return dx * dx + dz * dz <= COLUMN_NEIGHBOR_RADIUS * COLUMN_NEIGHBOR_RADIUS && heading(goal, peer) >= 0.55;
 }
 
-function rivalResponder(sim: PassageWorld, team: number, goal: Passage, other: number | undefined): boolean {
+export function rivalResponder(sim: PassageWorld, team: number, goal: Passage, other: number | undefined): boolean {
   return (
     other != null &&
     other !== team &&
@@ -155,8 +169,16 @@ function rivalResponder(sim: PassageWorld, team: number, goal: Passage, other: n
   );
 }
 
-/** A marching squad should not be the one to open fire on a quiet outpost. */
+/** A commander with a column in the field can exercise restraint across
+ * its own patrols and outposts. No access to a rival's orders is needed. */
+export function pursuingWonder(sim: PassageWorld, team: number, goal: Passage): boolean {
+  return goal.kind === 'wonder' && !!controller(sim, team)?.squads?.lastWaveIds?.size;
+}
+
+/** A tower on cooldown could be firing at the leader. Marchers should
+ * not start a second fight just because the other outpost fired a shot. */
 export function bypassOutpost(sim: PassageWorld, team: number, goal: Passage, post: Outpost): boolean {
+  if (goal.kind === 'wonder') return rivalResponder(sim, team, goal, post.team);
   return (
     post.type !== 'yard' &&
     post.type !== 'wonder' &&
@@ -199,6 +221,39 @@ export function passingRival(
   guardingPost = false
 ): boolean {
   if (rival.hasRelicId != null || rival.isDecoy || !rivalResponder(sim, team, goal, rival.team)) return false;
+  if (goal.kind === 'wonder') {
+    // Harvester sniping, even well outside a base, draws a response from
+    // nearby outposts. Keep the column on the clock instead.
+    if (
+      !guardingPost &&
+      (rival.type === 'harvester' || rival.type === 'salvager' || rival.type === 'towrig' || rival.type === 'mcv')
+    )
+      return true;
+    if (rival._engagedTargetId != null && rival._engagedTargetId === goal.targetBuildingId) return true;
+    // A formation stops moving to fight its way past the Wonder owner's
+    // defenses. Compare observed combat with our own recent sightings.
+    if (typeof rival._engagedTargetId === 'number') {
+      const observer = controller(sim, team);
+      const target =
+        observer?.knownEnemyBuildings?.get(rival._engagedTargetId) ??
+        observer?.knownEnemyUnits?.get(rival._engagedTargetId);
+      if (target && target.team === goal.enemyTeam && (sim.time ?? 0) - target.lastSeen <= 2) return true;
+    }
+    // A column may have to turn away from the goal or stop briefly at a
+    // choke. A shot in passing does not establish who was under attack.
+    // A directed attack, on the other hand, is still grounds for defense.
+    if (pursuingWonder(sim, team, goal) && (movingFighter(rival) || quietGuard(rival))) return true;
+    // A fast vehicle can pull ahead of its escort or disappear around a
+    // bend. Real forward motion is stronger evidence than facing alone.
+    if (
+      movingFighter(rival) &&
+      (rival.firingRevealTimer ?? 0) <= 0 &&
+      rival._engagedTargetId == null &&
+      (rival.vx ?? 0) ** 2 + (rival.vz ?? 0) ** 2 > 0.25 &&
+      heading(goal, rival) >= 0.55
+    )
+      return true;
+  }
   // Sentries need evidence of an advancing group, not just a single
   // vehicle headed in the same direction. Break off as soon as it fires.
   if (guardingPost && ((rival.firingRevealTimer ?? 0) > 0 || !movingFighter(rival))) return false;

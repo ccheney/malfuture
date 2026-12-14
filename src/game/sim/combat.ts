@@ -14,6 +14,8 @@ import {
   marchingToObjective,
   passageObjective,
   passingRival,
+  pursuingWonder,
+  rivalResponder,
   reinforcesPassage,
   type Passage,
 } from '../ai/countdownPassage.js';
@@ -49,8 +51,10 @@ function ignorePassingColumn(
   staticDefense: boolean
 ): boolean {
   const fog = sim.teamFogs[team];
-  if (!fog?.isWorldVisible?.(unit.x, unit.z) || isEnemyUnitConcealedToViewer(unit, sim, team)) return false;
-  if (marching && quietGuard(unit)) {
+  if (!fog?.isWorldVisible?.(unit.x, unit.z) || isEnemyUnitConcealedToViewer(unit, sim, team))
+    return goal.kind === 'wonder' && rivalResponder(sim, team, goal, unit.team);
+  if (marching && quietGuard(unit) && (goal.kind !== 'wonder' || unit.state === 'IDLE')) {
+    if (pursuingWonder(sim, team, goal) && rivalResponder(sim, team, goal, unit.team)) return true;
     return forEachSpatialBuildingInRadius(
       sim,
       unit.x,
@@ -87,7 +91,7 @@ function ignorePassingColumn(
     !marching
   );
   if (!passing || marching) return passing;
-  let nearby = staticDefense;
+  let nearby = staticDefense || pursuingWonder(sim, team, goal);
   const home = forEachSpatialBuildingInRadius(sim, unit.x, unit.z, OUTPOST_RADIUS, (b) => {
     if (b.hp <= 0 || b.team !== team) return;
     if (atOutpost(unit, b)) nearby = true;
@@ -1416,6 +1420,7 @@ export const combatMethods = {
   ): SimTarget | null {
     const passage = actor ? passageObjective(this, team) : null;
     const marching = !!passage && actor?.kind === 'unit' && marchingToObjective(actor, passage);
+    const focused = !!passage && (marching || pursuingWonder(this, team, passage));
     const canHitAir = Boolean(weapon?.canHitAir);
     const airOnly = Boolean(weapon?.airOnly);
     const minRange = weapon?.minRange ?? 0;
@@ -1470,7 +1475,7 @@ export const combatMethods = {
       }
     }
 
-    return best ?? findSecondaryTarget(this, x, z, team, maxRange, weapon, minRange, marching ? passage : null);
+    return best ?? findSecondaryTarget(this, x, z, team, maxRange, weapon, minRange, focused ? passage : null);
   },
 
   isUnitBehindFriendlyWall(
@@ -1591,7 +1596,12 @@ function findSecondaryTarget(
       const d2 = dx * dx + dz * dz;
       if (d2 >= minRange2 && d2 <= lim * lim) {
         if (b.type === 'sleeper' && sim.sleepers && !sim.sleepers.isVisibleToTeam(b, team)) return;
-        if (mission && sim.teamFogs[team]?.isWorldVisible?.(b.x, b.z) && bypassOutpost(sim, team, mission, b)) return;
+        if (
+          mission &&
+          (mission.kind === 'wonder' || sim.teamFogs[team]?.isWorldVisible?.(b.x, b.z)) &&
+          bypassOutpost(sim, team, mission, b)
+        )
+          return;
         const d = Math.sqrt(d2);
         const score = d + (b.weapon ? -1.5 : 3.0);
         const bIdx = b._simIdx ?? i;
@@ -1608,6 +1618,7 @@ function findSecondaryTarget(
     for (let i = 0; i < sim.repairDrones.length; i++) {
       const d = sim.repairDrones[i];
       if (!d || d.hp <= 0 || !sim.isEnemyTeam(team, d.team)) continue;
+      if (mission?.kind === 'wonder' && rivalResponder(sim, team, mission, d.team)) continue;
       const score = distanceInRange(d, x, z, minRange, maxRange + (d.radius || 0.45)) + 3.0;
       if (score < bestScore) {
         bestScore = score;
@@ -1620,6 +1631,7 @@ function findSecondaryTarget(
     for (let i = 0; i < sim.unitRepairDrones.length; i++) {
       const d = sim.unitRepairDrones[i];
       if (!d || d.hp <= 0 || !sim.isEnemyTeam(team, d.team)) continue;
+      if (mission?.kind === 'wonder' && rivalResponder(sim, team, mission, d.team)) continue;
       const score = distanceInRange(d, x, z, minRange, maxRange + (d.radius || 0.22)) + 2.6;
       if (score < bestScore) {
         bestScore = score;
