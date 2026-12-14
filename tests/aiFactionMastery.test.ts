@@ -387,6 +387,31 @@ test('Glassbone Vector Laser scores total enemy value along 11-tile radial beam 
   assert.ok(Math.hypot(cloakEmp.x - 71, cloakEmp.z - 70) <= 3);
 });
 
+test('Ironbloom deploys at upgraded range and packs up when its spotter loses contact', () => {
+  const { sim } = makeMockSim();
+  const siege = makeUnit(2, 'siege', 0, 42, 40);
+  const target = makeVis(12, 'tank', 74, 40);
+  const research = new Set<string>();
+  const run = (visibleUnits: FactionVisibleEnemy[]) =>
+    executeFactionTactics({
+      sim,
+      team: 0,
+      teamState: { faction: 'ironbloom', research },
+      myBuildings: [],
+      myUnits: [siege],
+      visibleUnits,
+      visibleBuildings: [],
+      fog: null,
+      home: { x: 40, z: 40 },
+    }).actionsIssued;
+  assert.deepEqual(run([target]), []);
+  research.add('upg_sat_optics');
+  assert.ok(run([target]).includes('ironbloom:anchor:2'));
+  siege.anchored = true;
+  assert.deepEqual(run([target]), []);
+  assert.ok(run([]).includes('ironbloom:unanchor:2'));
+});
+
 test('a quiet Glassbone pylon releases its ambush droid without taking over a guard post', () => {
   const { sim, cmds } = makeMockSim({ time: 10 });
   const state = createFactionTacticsState();

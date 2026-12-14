@@ -208,6 +208,30 @@ test('a large attack can recall nearby reinforcements while the base is threaten
   assert.equal(moves.length, 0);
 });
 
+test('gunships can reach visible deployed Striders behind a tank screen without following them through fog', () => {
+  const { sim, home, cmd, attacks, perception } = battlefield();
+  const air = squad(0, 'gunship', 2, 44);
+  const line = squad(0, 'tank', 3, 51);
+  const [escort] = squad(1, 'tank', 1, 61);
+  const [siege] = squad(1, 'siege', 1, 76);
+  siege.anchored = true;
+  const defenders = [...line, ...air];
+  sim.units = [...defenders, escort, siege];
+  sim.buildings = [home];
+  const snap = perception.perceive()!;
+  cmd._handleDefense([home], defenders, [escort, siege], snap, null, home);
+  assert.deepEqual(attacks.find((a) => a.target === siege.id)?.ids, air.map((u) => u.id).reverse());
+  assert.deepEqual(new Set(attacks.find((a) => a.target === escort.id)?.ids), new Set(line.map((u) => u.id)));
+  attacks.length = 0;
+  cmd._handleDefense([home], defenders, [], snap, null, home);
+  assert.equal(attacks.length, 0, 'a remembered position is not a live target');
+  cmd._handleDefense([home], defenders, [siege], snap, null, home);
+  assert.ok(
+    attacks.some((a) => a.target === siege.id),
+    'the battery alone is already within firing distance of the yard'
+  );
+});
+
 test('focus fire stays on each front and leaves marching attack orders intact', () => {
   const { cmd, home, attacks } = battlefield();
   const left = squad(0, 'tank', 3, 58);

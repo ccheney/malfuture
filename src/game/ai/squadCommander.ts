@@ -117,6 +117,7 @@ export interface VisibleEnemyLike {
   x: number;
   z: number;
   flying?: boolean;
+  anchored?: boolean;
   isAir?: boolean;
   category?: string;
   inCover?: boolean;
@@ -2168,6 +2169,10 @@ export class AISquadCommander {
     }
 
     const skirmish = !siegeCtx && !crisisMobilizing && (!this.sim.gameMode || this.sim.gameMode === 'skirmish');
+    const watchForSiege =
+      skirmish && (this.difficulty === 'hard' || this.difficulty === 'brutal' || this.difficulty === 'unfair');
+    let battery: VisibleEnemyLike | null = null;
+    let closestBattery = Infinity;
     let threat: { id: number | null; x: number; z: number; flying?: boolean } | null = null;
     let bestScore = Infinity;
     let attackerPower = 0;
@@ -2175,13 +2180,21 @@ export class AISquadCommander {
     for (const enemy of visibleUnits) {
       const weapon = enemy.weapon ?? UNITS[enemy.type]?.weapon;
       if (skirmish && (enemy.isDecoy || !weapon || weapon.airOnly)) continue;
+      // Deployed Striders with optics can fire from beyond the normal
+      // alarm radius. Allow for their reach and a building's footprint,
+      // using the visible stance without reading the opponent's research.
+      const deployed = watchForSiege && enemy.type === 'siege' && enemy.anchored;
       let nearBase = false;
       for (const b of myBuildings) {
         if (crisisMobilizing && b.type !== 'yard' && b.type !== 'factory') continue;
         const d2 = distSq2D(enemy.x, enemy.z, b.x, b.z);
-        const radius = b.type === 'repairbay' || b.type === 'yard' || b.type === 'tech' ? 30 : 26;
+        const radius = deployed ? 40 : b.type === 'repairbay' || b.type === 'yard' || b.type === 'tech' ? 30 : 26;
         if (d2 >= radius * radius) continue;
         nearBase = true;
+        if (deployed && d2 < closestBattery) {
+          closestBattery = d2;
+          battery = enemy;
+        }
         if (d2 < bestScore) {
           bestScore = d2;
           threat = enemy;
@@ -2262,12 +2275,14 @@ export class AISquadCommander {
       return;
     }
 
+    const canStrikeBattery = (u: AIUnitState) =>
+      battery && u.type === 'gunship' && distSq2D(u.x, u.z, battery.x, battery.z) <= 42 * 42;
     const defenders: AIUnitState[] = [];
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
       if (!isCombatUnit(u)) continue;
       if (this.retreatingUnitIds.has(u.id) || this.sallyUnitIds.has(u.id) || u.hasRelicId != null) continue;
-      if (threat.flying && !u.weapon?.canHitAir) continue;
+      if (threat.flying && !u.weapon?.canHitAir && !canStrikeBattery(u)) continue;
       // A remote skirmish should not drag the army back across the whole map.
       if (
         skirmish &&
@@ -2302,14 +2317,20 @@ export class AISquadCommander {
       defenders.sort((a, b) => distSq2D(a.x, a.z, x, z) - distSq2D(b.x, b.z, x, z));
       const budget = Math.max(threat.id == null ? 5 : 2, attackerPower * 1.4);
       let power = 0;
-      let count = 0;
-      while (count < defenders.length && (count < 2 || power < budget)) {
-        const unit = defenders[count++];
+      let strikers = 0;
+      selectedDefenders = [];
+      for (const unit of defenders) {
+        const canStrike = canStrikeBattery(unit);
+        if (selectedDefenders.length >= 2 && power >= budget) {
+          if (!battery || strikers >= 2) break;
+          if (!canStrike) continue;
+        }
+        selectedDefenders.push(unit);
+        if (canStrike) strikers++;
         power += computeUnitThreatValue(unit, UNITS[unit.type]);
         this._releaseUnitFromNonCriticalRoles(unit.id);
         this.lastWaveIds.delete(unit.id);
       }
-      selectedDefenders = defenders.slice(0, count);
     } else if (crisisMobilizing && crisisState) {
       const totalCombat = myUnits.filter((u) => isCombatUnit(u) && u.hasRelicId == null).length;
       const cap = Math.max(0, Math.floor(totalCombat * crisisState.maxDefenseFraction));
@@ -2331,9 +2352,14 @@ export class AISquadCommander {
     // Approach the location of distant raids. A direct order follows a moving
     // unit around every corner, even after it has left the threatened area.
     const attack: number[] = [];
+    const strike: number[] = [];
     const approach: number[] = [];
     for (const u of selectedDefenders) {
-      if (threat.id != null && (!skirmish || distSq2D(u.x, u.z, threat.x, threat.z) <= 35 * 35)) {
+      // Let the ground screen engage the front rank. Only commit local
+      // gunships to an exposed battery inside the normal pursuit leash.
+      if (battery && canStrikeBattery(u)) {
+        if (u.attackTargetId !== battery.id) strike.push(u.id);
+      } else if (threat.id != null && (!skirmish || distSq2D(u.x, u.z, threat.x, threat.z) <= 35 * 35)) {
         if (u.attackTargetId !== threat.id) attack.push(u.id);
       } else if (
         u.state === 'IDLE' ||
@@ -2344,6 +2370,7 @@ export class AISquadCommander {
       }
     }
     if (attack.length && threat.id != null) this.sim.issueAttack?.(attack, threat.id);
+    if (strike.length && battery) this.sim.issueAttack?.(strike, battery.id);
     if (approach.length) this.sim.issueMove?.(approach, threat.x, threat.z, { attackMove: approach.length >= 4 });
   }
 
@@ -5435,11 +5462,11 @@ export class AISquadCommander {
         }
         // Combined-arms counter-battery hunt: gunship / skimmer / scout dive enemy siege, railgun, and artillery
         if (FLANK_HUNTER_TYPES.has(u.type) && visibleCounterBattery.length > 0) {
-          const huntRange = u.type === 'gunship' ? 28.0 : 22.0;
           let bestHunt: VisibleEnemyLike | null = null;
           let bestHuntScore = -Infinity;
           for (let j = 0; j < visibleCounterBattery.length; j++) {
             const e = visibleCounterBattery[j];
+            const huntRange = u.type !== 'gunship' ? 22 : e.anchored && this.activeDefendingIds.has(u.id) ? 42 : 28;
             const d = dist2D(u.x, u.z, e.x, e.z);
             if (d > huntRange) continue;
             if (

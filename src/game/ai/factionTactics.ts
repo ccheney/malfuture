@@ -432,14 +432,15 @@ function runIronbloomTactics(
   now: number,
   actions: string[]
 ): void {
-  const { sim, team, myUnits, visibleUnits, visibleBuildings, perceptionSnap, home } = ctx;
+  const { sim, team, myUnits, visibleUnits, visibleBuildings, teamState, home } = ctx;
 
-  // 1. Siege Anchor toggle in 13..25.5u band; unanchor on retreat or < 8.5u / > 26.5u
-  const knownBlds = Array.from(perceptionSnap?.knownEnemyBuildings?.values() ?? []);
+  // Only deploy for a target the spotters can still see. A remembered
+  // building outside current vision can otherwise pin a siege unit forever.
+  const optics = teamState.research?.has('upg_sat_optics') ? 1.2 : 1;
+  const reach = (UNITS.siege.weapon?.range ?? 21) * FACTION_MECHANICS_CONSTANTS.ironbloom.siegeAnchorRangeMult * optics;
   const siegeTargets: Array<{ x: number; z: number }> = [
     ...visibleUnits.filter((e) => !e.flying && !e.isDecoy),
     ...visibleBuildings,
-    ...knownBlds,
   ];
   for (let i = 0; i < myUnits.length; i++) {
     const u = myUnits[i];
@@ -451,8 +452,8 @@ function runIronbloomTactics(
       if (d < nearest) nearest = d;
     }
     const isRet = retreating.has(u.id);
-    const shouldAnchor = !isAnchored && !isRet && nearest >= 13.0 && nearest <= 25.5;
-    const shouldUnanchor = isAnchored && (isRet || nearest > 26.5 || nearest < 8.5);
+    const shouldAnchor = !isAnchored && !isRet && nearest >= 13.0 && nearest <= reach - 1;
+    const shouldUnanchor = isAnchored && (isRet || nearest > reach || nearest < 8.5);
     if (shouldAnchor || shouldUnanchor) {
       const ok =
         sim.executeNetCommand?.(team, 'toggleAnchor', { unitIds: [u.id] }) ||
