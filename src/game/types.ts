@@ -1840,6 +1840,16 @@ export interface SimulationLike {
     getState?: () => GauntletState;
     [key: string]: unknown;
   } | null;
+  campaignRuntime?: {
+    readonly scenarioId: string;
+    readonly difficulty: string;
+    readonly briefingPaused: boolean;
+    readonly outcome: 'running' | 'victory' | 'defeat';
+    setBriefingPaused: (paused: boolean, reason?: string) => void;
+    suppressesCompetingEnding: (kind: 'elimination' | 'wonder' | 'relic' | 'resonator') => boolean;
+    getState: () => unknown;
+    [key: string]: unknown;
+  } | null;
   mutators?: Partial<MatchMutators> & Record<string, unknown>;
   teams?: TeamState[];
   units?: UnitState[];

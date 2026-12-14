@@ -40,6 +40,11 @@ import { WaveSurvivalSystem } from './waveSurvivalSystem.js';
 import { NomadicSystem } from './nomadicSystem.js';
 import { SuperweaponModeSystem } from './superweaponMode.js';
 import { TacticalGauntletSystem } from './tacticalGauntletSystem.js';
+import {
+  CampaignScenarioEngine,
+  type CampaignScenarioRuntimeDef,
+  type CampaignScenarioRuntimeInput,
+} from './campaign/runtime/index.js';
 import type {
   CommandFailure,
   BlueprintBuff,
@@ -1439,6 +1444,7 @@ export interface SimulationOptions {
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   superweaponRaceConfig?: Partial<SuperweaponRaceConfig> | null;
   gauntletConfig?: Partial<GauntletConfig> | null;
+  campaignScenario?: CampaignScenarioRuntimeDef | CampaignScenarioRuntimeInput | null;
   dayNightEnabled?: boolean;
   timeOfDay?: number;
   weatherEnabled?: boolean;
@@ -1461,6 +1467,7 @@ export class Simulation {
   nomadic: NomadicSystem | null;
   doomsday: SuperweaponModeSystem | null;
   tacticalGauntlet: TacticalGauntletSystem | null;
+  campaignRuntime: CampaignScenarioEngine | null;
   mutators: Record<string, unknown>;
   victoryReason: string | null;
   startingCredits: number;
@@ -1677,6 +1684,7 @@ export class Simulation {
       superweaponConfig = null,
       superweaponRaceConfig = null,
       gauntletConfig = null,
+      campaignScenario = null,
     } = options;
 
     this.isNetClient = Boolean(isNetClient);
@@ -1695,6 +1703,7 @@ export class Simulation {
     this.nomadic = null;
     this.doomsday = null;
     this.tacticalGauntlet = null;
+    this.campaignRuntime = null;
     this.mutators = {
       ...MUTATOR_DEFAULTS,
       ...(mutators && typeof mutators === 'object' ? mutators : {}),
@@ -1719,6 +1728,10 @@ export class Simulation {
     }
     this.victoryReason = null;
     this.seed = resolveMapSeed(mapId, seed);
+    if (campaignScenario) {
+      this.campaignRuntime = new CampaignScenarioEngine(campaignScenario, { seed: this.seed });
+      this.campaignRuntime.applySuppressionToMutators(this.mutators);
+    }
     this.rng = new SeededRNG(this.seed);
     this.tick = 0;
     this.time = 0;
@@ -2248,6 +2261,7 @@ export class Simulation {
     if (this.gameMode === 'tactical_gauntlet') {
       this.tacticalGauntlet = new TacticalGauntletSystem(this);
     }
+    this.campaignRuntime?.enforceSuppressionOnSim(this);
     this._rebuildEntityIndexMaps();
     this._rebuildDiplomacyMatrices();
     this.recalculateEconomy();
@@ -2697,6 +2711,7 @@ export class Simulation {
     }
 
     const cinLocked = this.isCinematicLocked();
+    this.campaignRuntime?.enforceSuppressionOnSim(this);
 
     if (!cinLocked) {
       this._rebuildUnitSpatialGrid();
@@ -2752,6 +2767,7 @@ export class Simulation {
       this._checkLocalAlerts();
     }
 
+    this.campaignRuntime?.stepFromSimulation(this, stepDt, cinLocked);
     this._checkVictory();
   }
 
@@ -2936,6 +2952,10 @@ export class Simulation {
 
   _checkVictory(): void {
     if (this.gameOver) return;
+    if (this.campaignRuntime) {
+      if (this.campaignRuntime.applyOutcomeToSimulation(this)) return;
+      if (this.campaignRuntime.suppressesCompetingEnding('elimination')) return;
+    }
     if (this.gameMode === 'siege_protocol') {
       this._checkSiegeProtocolVictory();
       return;
