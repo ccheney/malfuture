@@ -624,17 +624,26 @@ export function runAureliaFullCampaignPlaythrough(mode: AureliaCampaignRunMode):
       errors.push(`${mode}:${authored.missionId}: expected victory, got ${executed.run.report.outcome}`);
     }
 
-    const discoveries =
-      mode === 'full_discovery'
-        ? authored.discoveries.map((d) => ({
-            id: d.id,
-            kind: 'witnessed' as const,
-            title: d.label,
-            summary: d.summary,
-            missionId: authored.missionId,
-            coord: d.coord,
-          }))
-        : [];
+    const discoveries: Array<{
+      id: string;
+      kind: 'witnessed';
+      title: string;
+      summary: string;
+      missionId: string;
+      coord: (typeof authored.discoveries)[number]['coord'];
+    }> = [];
+    if (mode === 'full_discovery') {
+      for (const item of authored.discoveries) {
+        discoveries.push({
+          coord: item.coord,
+          id: item.id,
+          kind: 'witnessed',
+          missionId: authored.missionId,
+          summary: item.summary,
+          title: item.label,
+        });
+      }
+    }
 
     const victory = recordMissionVictory(store, {
       missionId: authored.missionId,
