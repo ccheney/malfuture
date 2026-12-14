@@ -1355,7 +1355,7 @@ export class HtmlSignageAtlas {
 
         this._boundOnPaint = (ev?: Event & { changedElements?: unknown[] }) => {
           this._paintPending = false;
-          if (!this.texture || !this._atlasEl || this.gl.isContextLost?.()) return;
+          if (!this.enabled || !this.texture || !this._atlasEl || this.gl.isContextLost?.()) return;
           try {
             const resized = this._ensureTextureSize(true);
             const drawableGl = this.gl as DrawableWebGL2Context;

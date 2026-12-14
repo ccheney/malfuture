@@ -52,6 +52,12 @@ Run `bun run sandbox` to start a loopback-only dev server and open the editor. W
 - **Erase** removes individual objects. Right-click or press Escape to return to **Command**, then select units and right-click to give orders. Use WASD, the wheel, middle drag, the minimap and **Full map** to move around.
 - **Run** or Space starts and pauses the simulation. **Step** advances one tick. Factions fight automatically in range, with no AI commanders or victory conditions.
 
+#### Model viewer
+
+Open `/sandbox.html#models` or switch from **Map** to **Models**. Switching pauses the simulation and keeps the current map edits. Choose a character, unit, building, prop or resource. The faction selector changes unit and building variants. Drag to orbit, use the wheel to zoom, and Shift-drag or right-drag to pan. **Portrait** frames the character’s head and shoulders. **Turntable** rotates the camera around a static pose.
+
+To add another character, create a builder in `src/assets/characters/` that returns a named group of `MeshBuilder` parts including `body`. Author the standing pose facing +Z with Y up, using the same origin for all parts. Register the builder with a unique ID, name and role in `buildCharacters()` in `src/assets/characters/index.ts`. Relay uses centimetres. The viewer fits the complete mesh automatically. The sandbox uploads these parts to the game renderer and uses its cel shading, shadows, bloom and ink. Character assets stay outside skirmish and multiplayer.
+
 ### Commands (`package.json`)
 
 | Command | Action |

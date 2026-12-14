@@ -24,9 +24,36 @@
         <button id="fit">Full map</button>
       </section>
       <div id="readout"><b id="active-map"></b><output id="counts"></output></div>
+      <section id="studio-tools" class="model-ui">
+        <button id="home-view">Reset view</button>
+        <button id="front">Front</button>
+        <button id="side">Side</button>
+        <button id="back">Back</button>
+        <button id="portrait">Portrait</button>
+      </section>
+      <div id="caption" class="model-ui"><strong id="model-name"></strong><span id="model-detail"></span></div>
     </main>
     <aside>
       <header><h1>Sandbox</h1><span>Local dev</span></header>
+      <div id="modes" class="row">
+        <button id="map-mode">Map</button><button id="model-mode">Models</button>
+      </div>
+      <section id="library" class="model-ui">
+        <div class="row" id="categories">
+          <button value="characters">Characters</button><button value="units">Units</button>
+          <button value="buildings">Buildings</button><button value="props">Props</button><button value="resources">Resources</button>
+        </div>
+        <select id="variant" aria-label="Faction variant"></select>
+        <input type="search" id="find-model" aria-label="Search models" />
+        <div id="catalog"></div>
+        <section id="studio-controls">
+          <div class="row"><button id="spin" aria-pressed="false">Turntable</button><button id="ink" aria-pressed="true">Ink</button></div>
+          <label>Zoom<input id="zoom" type="range" min="0.55" max="6" step="0.01" value="1" /></label>
+          <label>Light<input id="light" type="range" min="-180" max="180" value="-32" /></label>
+          <label>Backdrop<select id="paper"><option>Slate</option><option>Midnight</option><option>Paper</option></select></label>
+          <output id="geometry"></output>
+        </section>
+      </section>
       <form id="maps">
         <select id="map" aria-label="Map"></select>
         <div id="generator" hidden>

@@ -11,7 +11,7 @@ export const el = <T extends HTMLElement = HTMLElement>(id: string) => document.
 const button = (id: string) => el<HTMLButtonElement>(id);
 const select = (id: string) => el<HTMLSelectElement>(id);
 
-function humanize(key: string) {
+export function humanize(key: string) {
   return key
     .replace(/([a-z])([A-Z])/g, '$1 $2')
     .replaceAll('_', ' ')

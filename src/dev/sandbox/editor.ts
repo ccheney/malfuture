@@ -1,3 +1,5 @@
+import { buildCharacters } from '../../assets/characters/index.js';
+import { createViewer } from './viewer.js';
 import { createModelLibrary } from '../../assets/models.js';
 import { RTSCamera } from '../../engine/camera.js';
 import { createGL, uploadMesh, type CpuMeshInput } from '../../engine/gl.js';
@@ -19,11 +21,19 @@ import { footprint, SandboxWorld } from './world.js';
 export async function boot() {
   const canvas = el<HTMLCanvasElement>('field');
   const gl = createGL(canvas);
-  const models = createModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, (mesh: CpuMeshInput) => {
+  const upload = (mesh: CpuMeshInput) => {
     const gpu: UploadedMeshLike = uploadMesh(gl, mesh);
     gpu.bounds = computeVertexBounds(mesh.vertices, 14);
     return gpu;
-  });
+  };
+  const models = createModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, upload);
+  const characters = buildCharacters();
+  for (const { id, parts } of characters) {
+    const rig = Object.fromEntries(
+      Object.entries(parts).map(([role, part]) => [role, { ...part, mesh: upload(part.mesh) }])
+    );
+    models.features[`character:${id}`] = { id, parts: rig, mesh: rig.body.mesh };
+  }
   // Treat scenery from the other model groups as static props here. Keep the
   // original groups available to their live simulation renderers.
   models.props = { ...models.ambient, ...models.debris, ...models.expansion, ...models.wave2, ...models.props };
@@ -44,6 +54,7 @@ export async function boot() {
   };
   let sim: SandboxWorld;
   let running = false;
+  let inStudio = location.hash === '#models';
   let overview = false;
 
   function play(value: boolean) {
@@ -58,6 +69,7 @@ export async function boot() {
   const input = new InputController(canvas, {
     camera: camera as unknown as InputCameraLike,
     getSim: inputSim,
+    isModalOpen: () => inStudio,
     uiState: ui,
     nativeRtsControls: false,
     edgeScrollEnabled: false,
@@ -81,8 +93,9 @@ export async function boot() {
     onPanCamera: (x, z) => camera.jumpTo(x, z, true),
   });
   const resize = () => {
-    const ratio = Math.min(1.5, devicePixelRatio);
     const { clientWidth: w, clientHeight: h } = canvas;
+    // Give fine ink and facial details two samples per axis at desktop sizes.
+    const ratio = inStudio ? Math.min(2, Math.sqrt(5_000_000 / Math.max(1, w * h))) : Math.min(1.5, devicePixelRatio);
     renderer.resize(Math.round(w * ratio), Math.round(h * ratio));
     camera.setAspect(w, h);
     if (overview) view(WORLD_SIZE / 2, WORLD_SIZE / 2, true);
@@ -133,10 +146,19 @@ export async function boot() {
     palette.report(true);
   });
 
+  const mapSignage = renderer.liveSignageEnabled;
+  const viewer = createViewer(renderer, characters, propIcons, (active) => {
+    inStudio = active;
+    renderer.setLiveSignageEnabled(!active && mapSignage);
+    resize();
+    input.resetInputState();
+    el('marquee').hidden = true;
+    if (active) play(false);
+  });
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.key === 'Escape' && palette.tool) {
+      if (!inStudio && e.key === 'Escape' && palette.tool) {
         palette.command();
         e.stopImmediatePropagation();
       }
@@ -147,7 +169,7 @@ export async function boot() {
     'pointerdown',
     (e) => {
       const tool = palette.tool;
-      if (!tool || e.button === 1) return;
+      if (inStudio || !tool || e.button === 1) return;
       canvas.focus();
       e.stopImmediatePropagation();
       if (e.button === 2) {
@@ -179,6 +201,11 @@ export async function boot() {
   function frame(now: number) {
     const dt = Math.min((now - then) / 1000, 0.15);
     then = now;
+    if (inStudio) {
+      viewer.frame(dt);
+      requestAnimationFrame(frame);
+      return;
+    }
     input.update(dt);
     camera.update(dt);
     if (running) sim.update(dt * parseFloat(speed.value));

@@ -327,3 +327,132 @@ footer {
     overflow: visible;
   }
 }
+#modes button,
+#studio-controls button {
+  flex: 1;
+}
+.model-ui,
+body.studio aside > :not(.model-ui, header, #modes),
+body.studio main > :not(.model-ui, #field) {
+  display: none;
+}
+body.studio #field {
+  cursor: grab !important;
+}
+body.studio #field:active {
+  cursor: grabbing !important;
+}
+.studio #library {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 380px;
+  gap: 10px;
+}
+.studio #studio-tools {
+  display: flex;
+  gap: 4px;
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  flex-wrap: wrap;
+}
+.studio #caption {
+  display: grid;
+  position: absolute;
+  bottom: 20px;
+  left: 20px;
+  padding: 9px 16px;
+  background: #06121ae8;
+  border-left: 3px solid var(--aqua);
+  pointer-events: none;
+}
+#caption strong {
+  font:
+    700 24px Chakra,
+    sans-serif;
+}
+#model-detail {
+  color: #b3cbd9;
+}
+#catalog {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 64px;
+  flex: 1;
+  scrollbar-width: thin;
+}
+#catalog button {
+  text-align: left;
+  display: flex;
+  gap: 11px;
+  align-items: center;
+  padding: 5px 9px;
+  min-height: 48px;
+  flex: none;
+}
+#catalog img {
+  width: 44px;
+  height: 44px;
+  background: var(--ink);
+  border-radius: 2px;
+}
+#studio-controls {
+  border-top: 1px solid var(--edge);
+  display: grid;
+  gap: 14px;
+  padding-top: 14px;
+}
+#studio-controls label {
+  display: grid;
+  align-items: center;
+  grid-template-columns: 78px auto;
+}
+#studio-controls input {
+  padding: 0;
+  accent-color: var(--aqua);
+  cursor: pointer;
+}
+#geometry {
+  color: #b3cbd9;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  .studio #studio-tools button {
+    font-size: 12px;
+    padding: 5px;
+  }
+  .studio #caption {
+    bottom: 6px;
+    left: 6px;
+  }
+  .studio #caption strong {
+    font-size: 16px;
+  }
+}
+#catalog.people button {
+  padding: 0;
+  gap: 16px;
+  font:
+    700 20px Chakra,
+    sans-serif;
+}
+#catalog.people canvas {
+  width: 88px;
+  height: 88px;
+}
+#categories {
+  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+}
+#categories button {
+  font-size: 14px;
+  grid-column: span 2;
+  padding: 8px 1px;
+}
+#categories button:nth-child(n + 4) {
+  grid-column: span 3;
+}

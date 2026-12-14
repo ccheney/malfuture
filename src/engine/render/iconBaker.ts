@@ -166,7 +166,7 @@ export { fitIcon as fitBuildingIcon };
 
 // A unit's rest pose is its chain of parent-local pivots. Sampling idle motion
 // would displace parts and could pick up a live unit's cached movement.
-function poseUnitIconPart(out: Float32Array, part: ModelPartLike, parts: readonly ModelPartLike[]): void {
+export function poseUnitIconPart(out: Float32Array, part: ModelPartLike, parts: readonly ModelPartLike[]): void {
   Mat4.identity(out);
   let joint: ModelPartLike | null | undefined = part;
   for (let i = 0; joint && i < parts.length; i++) {
