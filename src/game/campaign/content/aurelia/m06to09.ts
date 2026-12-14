@@ -873,6 +873,8 @@ export const AURELIA_09_MISSION: AuthoredCampaignMission = buildAureliaMission({
         'aurelia.m9_missed_surge_recovered': true,
         'aurelia.m9_water_drop_recovered': true,
         'aurelia.m9_lectern_plaque_recovered': true,
+        'aurelia.lectern_plaque_recovered': true,
+        'local-au-lectern-plaque': 'recover-plaque-bird-says-where',
         'aurelia.m9_hotel_response': 'quiet_passage',
         'aurelia.m9_bird_word': 'where',
         'aurelia.m9_bell_handed_to_ironbloom_0455': true,
@@ -887,6 +889,8 @@ export const AURELIA_09_MISSION: AuthoredCampaignMission = buildAureliaMission({
         'aurelia.m9_bell_received_0446': true,
         'aurelia.m9_crossing_route': 'hotel_covered_pools',
         'aurelia.m9_lectern_plaque_recovered': true,
+        'aurelia.lectern_plaque_recovered': true,
+        'local-au-lectern-plaque': 'recover-plaque-bird-says-where',
         'aurelia.m9_hotel_response': 'raised_blinds_calmed_with_menu',
         'aurelia.m9_bird_word': 'where',
         'aurelia.m9_bell_handed_to_ironbloom_0455': true,
@@ -942,6 +946,8 @@ export const AURELIA_09_MISSION: AuthoredCampaignMission = buildAureliaMission({
     'aurelia.m9_bell_handed_to_ironbloom_0455': true,
     'aurelia.m9_eleven_seconds_crossed': true,
     'aurelia.m9_lectern_plaque_recovered': true,
+    'aurelia.lectern_plaque_recovered': true,
+    'local-au-lectern-plaque': 'recover-plaque-bird-says-where',
     'aurelia.m9_bird_word': 'where',
     'aurelia.m9_ready_for_last_lift': true,
   },
@@ -1243,11 +1249,13 @@ export function rehearseAurelia09ElevenSeconds(
   opts: {
     readonly hotelResponse?: 'quiet_passage' | 'raised_blinds_calmed_with_menu';
     readonly simulateMissedSurgeAndWaterDrop?: boolean;
+    readonly recoverLecternPlaque?: boolean;
     readonly difficulty?: CampaignDifficultyId;
   } = {}
 ): Aurelia09ElevenSecondsResult {
   const hotelResponse = opts.hotelResponse ?? 'quiet_passage';
   const simulateDrop = opts.simulateMissedSurgeAndWaterDrop ?? true;
+  const recoverPlaque = opts.recoverLecternPlaque ?? true;
 
   // Live #349 CoreRelaySystem exercising Leg 3 -> Leg 4 (04:46 Rustborn Technical -> Aurelia Valkyrie Skimmer)
   // and Leg 4 -> Leg 5 (04:55 Aurelia Valkyrie Skimmer -> Ironbloom K-9 Striker).
@@ -1383,13 +1391,16 @@ export function rehearseAurelia09ElevenSeconds(
   relay.step();
 
   const run = rehearseAuthoredMission(AURELIA_09_MISSION, {
-    routeId: `au09-${hotelResponse}-${simulateDrop ? 'missed-surge' : 'clean'}`,
+    routeId: `au09-${hotelResponse}-${simulateDrop ? 'missed-surge' : 'clean'}${recoverPlaque ? '' : '-no-plaque'}`,
     routeKind: hotelResponse === 'raised_blinds_calmed_with_menu' ? 'branch' : 'standard',
     difficulty: opts.difficulty ?? 'standard',
+    includeSideJob: recoverPlaque,
     emittedCarryoverFlags: {
       'aurelia.m9_hotel_response': hotelResponse,
       'aurelia.m9_missed_surge_recovered': simulateDrop,
-      'aurelia.m9_lectern_plaque_recovered': true,
+      'aurelia.m9_lectern_plaque_recovered': recoverPlaque,
+      'aurelia.lectern_plaque_recovered': recoverPlaque,
+      'local-au-lectern-plaque': recoverPlaque ? 'recover-plaque-bird-says-where' : 'skip-plaque-distant-whistle',
       'aurelia.m9_bird_word': 'where',
       'aurelia.m9_bell_handed_to_ironbloom_0455': true,
     },
@@ -1413,7 +1424,7 @@ export function rehearseAurelia09ElevenSeconds(
     cooldownBetweenSurgesSec: 25,
     playableWithoutClockDisplay: true,
     hotelResponse,
-    lecternPlaqueRecovered: true,
+    lecternPlaqueRecovered: recoverPlaque,
     birdWord: 'where',
     silentBirdWingVisible: true,
     gateGoldReflectionPaired: true,
