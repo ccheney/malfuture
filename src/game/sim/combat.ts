@@ -2,6 +2,7 @@
  * Unit spatial grid, separation steering, unit update loop, engineer actions, combat targeting, and path following.
  */
 
+import { groundMoveCode, movementHeight } from './movementHeight.js';
 import {
   COLUMN_NEIGHBOR_RADIUS,
   marchingToObjective,
@@ -589,12 +590,12 @@ export const combatMethods = {
       if (sx !== 0 || sz !== 0) {
         const nextX = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
         const nextZ = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
-        const moveCode = u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
-        if (this.pathfinder.isWorldWalkableFast(nextX, nextZ, this._getAlliance(u.team), moveCode, u.team)) {
+        const moveCode = groundMoveCode(u);
+        if (this.pathfinder.canMoveWorldFast(u.x, u.z, nextX, nextZ, this._getAlliance(u.team), moveCode, u.team)) {
           neighborReach = Math.max(neighborReach, movedUnitReach(u, nextX, nextZ));
           u.x = nextX;
           u.z = nextZ;
-          u.y = this.map.getHeightAtWorld(u.x, u.z) + (moveCode === 1 ? u.hoverOffset || 0.35 : 0);
+          u.y = movementHeight(this, u, u.x, u.z);
         }
       }
     }
@@ -1205,8 +1206,20 @@ export const combatMethods = {
     const dz = wp.z - u.z;
     const dist = Math.hypot(dx, dz);
 
+    const alliance = this._getAlliance(u.team);
+    const moveCode = u.flying ? 2 : groundMoveCode(u);
     const arriveDist = u.flying ? 0.65 : u.hasRelicId != null && u.path.length > 1 ? 0.72 : 0.45;
-    if (dist < arriveDist || (!u.flying && u.path.length > 1 && dist < 1.65 && (u.stuckTimer || 0) >= 0.75)) {
+    const near = dist < arriveDist || (!u.flying && u.path.length > 1 && dist < 1.65 && (u.stuckTimer || 0) >= 0.75);
+    // A short cut around the corner may put a vehicle across a rail or
+    // into deep water. Finish the turn before consuming that waypoint.
+    const next = u.path[1];
+    if (
+      near &&
+      (!next ||
+        u.flying ||
+        dist < 1e-6 ||
+        this.pathfinder.canMoveWorldFast(u.x, u.z, next.x, next.z, alliance, moveCode, u.team))
+    ) {
       u.path.shift();
       u.stuckTimer = 0;
       u.lastDistToWaypoint = Infinity;
@@ -1273,32 +1286,23 @@ export const combatMethods = {
     const nx = clamp(u.x + dirX * stepDist, 1.0, WORLD_SIZE - 1.0);
     const nz = clamp(u.z + dirZ * stepDist, 1.0, WORLD_SIZE - 1.0);
 
-    const alliance = this._getAlliance(u.team);
-    const moveCode = u.flying ? 2 : u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
-    const hoverLift = moveCode === 1 ? u.hoverOffset || 0.35 : 0;
-    const applyFullStep = (yOffset: number): void => {
+    if (u.flying || this.pathfinder.canMoveWorldFast(u.x, u.z, nx, nz, alliance, moveCode, u.team)) {
       u.vx = (nx - u.x) / dt;
       u.vz = (nz - u.z) / dt;
       u.x = nx;
       u.z = nz;
-      u.y = this.map.getHeightAtWorld(u.x, u.z) + yOffset;
-    };
-    if (u.flying) {
-      // Flying Gunships soar smoothly over rivers, cliffs, and structures
-      applyFullStep(u.hoverHeight);
-    } else if (this.pathfinder.isWorldWalkableFast(nx, nz, alliance, moveCode, u.team)) {
-      applyFullStep(hoverLift);
-    } else if (this.pathfinder.isWorldWalkableFast(nx, u.z, alliance, moveCode, u.team)) {
+      u.y = movementHeight(this, u, u.x, u.z);
+    } else if (nx !== u.x && this.pathfinder.canMoveWorldFast(u.x, u.z, nx, u.z, alliance, moveCode, u.team)) {
       u.x = nx;
-      u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
-    } else if (this.pathfinder.isWorldWalkableFast(u.x, nz, alliance, moveCode, u.team)) {
+      u.y = movementHeight(this, u, u.x, u.z);
+    } else if (nz !== u.z && this.pathfinder.canMoveWorldFast(u.x, u.z, u.x, nz, alliance, moveCode, u.team)) {
       u.z = nz;
-      u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
+      u.y = movementHeight(this, u, u.x, u.z);
     } else if (!this.pathfinder.isWorldWalkableFast(u.x, u.z, alliance, moveCode, u.team)) {
       // Unit is currently trapped on an unwalkable tile (e.g. inside a structure footprint): guide straight out to nearest walkable ground
       const curTile = this.map.worldToTile(u.x, u.z);
       const goalTile = this.map.worldToTile(wp.x, wp.z);
-      const movementClass = u.movementClass || (u.maglev ? 'hover' : 'ground');
+      const movementClass = moveCode === 1 ? 'hover' : 'ground';
       const escapeTile = this.pathfinder.findNearestWalkable(curTile.tx, curTile.tz, 6, goalTile.tx, goalTile.tz, {
         teamAlliance: alliance,
         teamId: u.team,
@@ -1317,7 +1321,7 @@ export const combatMethods = {
           u.x = clamp(u.x + (edx / ed) * escStep, 1.0, WORLD_SIZE - 1.0);
           u.z = clamp(u.z + (edz / ed) * escStep, 1.0, WORLD_SIZE - 1.0);
         }
-        u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
+        u.y = movementHeight(this, u, u.x, u.z);
         u.stuckTimer = 0;
       } else {
         u.stuckTimer += dt * 2;

@@ -2,6 +2,7 @@
  * Full simulation save-state serialization and restoration.
  */
 
+import { movementHeight } from './movementHeight.js';
 import { exportFogMemory, importFogMemory, type FogMemorySnapshot } from '../fogMemory.js';
 import { restoreCommanderOrders, saveCommanderOrders, type SavedCommanderOrder } from '../ai/savedOrders.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../../engine/math.js';
@@ -1612,7 +1613,7 @@ export const serializationMethods = {
         u.id = su.id;
         u.x = su.x;
         u.z = su.z;
-        u.y = this.map.getHeightAtWorld(su.x, su.z) + (u.hoverHeight || 0);
+        u.y = movementHeight(this, u, u.x, u.z);
         u.prevX = u.x;
         u.prevZ = u.z;
         u.yaw = su.yaw || 0;

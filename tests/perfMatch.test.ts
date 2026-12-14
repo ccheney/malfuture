@@ -782,7 +782,7 @@ test('a unit pushed across a cell edge affects later units outside its original 
   // Isolate the sequential separation sweep from terrain and combat orders.
   sim.units.length = 0;
   sim._updateCombatUnit = () => {};
-  sim.pathfinder.isWorldWalkableFast = () => true;
+  sim.pathfinder.canMoveWorldFast = () => true;
   const add = (x: number) => {
     const unit = must(sim.spawnUnit(0, 'droid', 105, 105));
     unit.x = x;

@@ -11,6 +11,18 @@
 import * as world from '../engine/math.js';
 import { BUILDINGS } from './config.js';
 import { BIOME } from './mapGen.js';
+import {
+  BRIDGE_BLOCKED,
+  BRIDGE_DECK,
+  BRIDGE_END,
+  BRIDGE_GAP,
+  COLLAPSED_CHOKE,
+  NEAR_BRIDGE,
+  compileBridgeNavigation,
+  crossesBridgeBarrier,
+  type CrossingRoster,
+  type NavigableBridge,
+} from './map/bridgeNavigation.js';
 import type { BuildingState, TeamState, UnitState } from './types.js';
 
 // Resolve the fixed board dimensions and terrain codes once, outside the
@@ -45,6 +57,8 @@ export interface PathfinderMapLike {
   biomes?: Uint8Array;
   heights?: Float32Array;
   walkGrid: Uint8Array;
+  bridges?: readonly NavigableBridge[];
+  viaducts?: readonly NavigableBridge[];
   worldToTile: (wx: number, wz: number) => TileCoord;
   tileToWorld: (tx: number, tz: number) => WorldCoord;
 }
@@ -87,8 +101,31 @@ type ResolvedPathOptions = ReturnType<typeof resolvePathOptions>;
 // visibility query cannot borrow the marks from an unrelated search.
 const NO_SEARCH = 0x10000;
 
-function canClimb(biomes: Uint8Array, heights: Float32Array, a: number, b: number): boolean {
-  return biomes[a] === RAMP || biomes[b] === RAMP || Math.abs(heights[a] - heights[b]) <= GROUND_STEP_THRESHOLD;
+function canClimb(biomes: Uint8Array, heights: Float32Array, a: number, b: number, crossings?: Uint8Array): boolean {
+  // Craters under an intact span do not change the road gradient.
+  return (
+    biomes[a] === RAMP ||
+    biomes[b] === RAMP ||
+    Math.abs(heights[a] - heights[b]) <= GROUND_STEP_THRESHOLD ||
+    !!(crossings && crossings[a] & crossings[b] & BRIDGE_DECK)
+  );
+}
+
+function canClimbCorner(
+  biomes: Uint8Array,
+  heights: Float32Array,
+  from: number,
+  a: number,
+  b: number,
+  to: number,
+  crossings?: Uint8Array
+): boolean {
+  return (
+    canClimb(biomes, heights, from, a, crossings) &&
+    canClimb(biomes, heights, from, b, crossings) &&
+    canClimb(biomes, heights, a, to, crossings) &&
+    canClimb(biomes, heights, b, to, crossings)
+  );
 }
 
 const SQRT2 = Math.SQRT2;
@@ -96,6 +133,7 @@ const OCTILE_D = SQRT2 - 2.0;
 
 const NB_DX = new Int8Array([1, -1, 0, 0, 1, -1, 1, -1]);
 const NB_DZ = new Int8Array([0, 0, 1, -1, 1, 1, -1, -1]);
+const NB_INDEX = Int16Array.from(NB_DX, (dx, i) => dx + NB_DZ[i] * MAP_SIZE);
 const NB_COST = [1.0, 1.0, 1.0, 1.0, SQRT2, SQRT2, SQRT2, SQRT2] as const;
 // Required 4-bit cardinal walk+step mask for diagonals (bit 0:+X, 1:-X, 2:+Z, 3:-Z)
 const NB_DIAG_REQ = new Uint8Array([0, 0, 0, 0, 1 | 4, 2 | 4, 1 | 8, 2 | 8]);
@@ -257,6 +295,7 @@ export class Pathfinder {
   _heap: MinHeap;
   _gridVersion: number;
   private readonly _goalProbe = new Int32Array(12);
+  private _crossings: ReturnType<typeof compileBridgeNavigation>;
 
   constructor(map: PathfinderMapLike) {
     this.map = map;
@@ -276,10 +315,16 @@ export class Pathfinder {
     this._stamp = 0;
     this._heap = new MinHeap();
     this._gridVersion = 1;
+    this._crossings = compileBridgeNavigation(
+      { bridges: [...(map.bridges ?? []), ...(map.viaducts ?? [])] },
+      NB_DX,
+      NB_DZ
+    );
   }
 
-  /** Call after changing terrain, obstacles or gate permissions in place. */
-  invalidateReachabilityCache(): void {
+  /** Supply the live roster after bridge destruction, repairs or restore. */
+  invalidateReachabilityCache(crossings?: CrossingRoster): void {
+    if (crossings) this._crossings = compileBridgeNavigation(crossings, NB_DX, NB_DZ);
     this._gridVersion = (this._gridVersion + 1) >>> 0;
     if (this._gridVersion === 0) this._gridVersion = 1;
     exhaustedSearches.delete(this);
@@ -389,25 +434,41 @@ export class Pathfinder {
     }
 
     const biome = this.map.biomes ? this.map.biomes[idx] : DIRT;
+    const crossing = this._crossings ? this._crossings.tiles[idx] : 0;
     if (moveCode === 1) {
-      if (biome === CLIFF) return false;
-      if (biome === WATER || biome === SEEP || biome === FORD || biome === RAMP) return true;
+      if (biome === CLIFF || crossing & COLLAPSED_CHOKE) return false;
+      if (biome === WATER || biome === SEEP || biome === FORD || biome === RAMP || crossing & BRIDGE_GAP) return true;
       return this.map.walkGrid[idx] === 1;
     }
 
     // Ground units: blocked by CLIFF, SEEP, WATER; allowed on FORD, RAMP, and walkable land
-    if (biome === CLIFF || biome === SEEP || biome === WATER) return false;
+    if (biome === CLIFF || crossing & (BRIDGE_BLOCKED | COLLAPSED_CHOKE)) return false;
+    // A wet tile straddling an abutment extends beyond the deck. Never
+    // turn the exposed part into a ford just because its centre is dry.
+    if (biome === SEEP || biome === WATER) return (crossing & (BRIDGE_DECK | BRIDGE_END)) === BRIDGE_DECK;
     return this.map.walkGrid[idx] === 1;
   }
 
   _canStepBetweenFast(ax: number, az: number, bx: number, bz: number, moveCode: number): boolean {
     if (moveCode !== 0) return true;
+    if (
+      this._crossings &&
+      (this._crossings.tiles[az * MAP_SIZE + ax] & NEAR_BRIDGE || Math.abs(bx - ax) > 1 || Math.abs(bz - az) > 1) &&
+      crossesBridgeBarrier(
+        this._crossings.spans,
+        (ax + 0.5) * TILE_SIZE,
+        (az + 0.5) * TILE_SIZE,
+        (bx + 0.5) * TILE_SIZE,
+        (bz + 0.5) * TILE_SIZE
+      )
+    )
+      return false;
     const heights = this.map?.heights;
     const biomes = this.map?.biomes;
     if (!heights || !biomes) return true;
     const idxA = az * MAP_SIZE + ax;
     const idxB = bz * MAP_SIZE + bx;
-    return canClimb(biomes, heights, idxA, idxB);
+    return canClimb(biomes, heights, idxA, idxB, this._crossings?.tiles);
   }
 
   canStepBetweenTiles(ax: number, az: number, bx: number, bz: number, movementClass: string = 'ground'): boolean {
@@ -430,6 +491,14 @@ export class Pathfinder {
     if (wx < 0 || wx >= WORLD_SIZE || wz < 0 || wz >= WORLD_SIZE) return false;
     const tx = Math.floor(wx / TILE_SIZE);
     const tz = Math.floor(wz / TILE_SIZE);
+    const crossings = this._crossings;
+    if (
+      moveCode === 0 &&
+      crossings &&
+      crossings.tiles[tz * MAP_SIZE + tx] & NEAR_BRIDGE &&
+      crossesBridgeBarrier(crossings.spans, wx, wz, (tx + 0.5) * TILE_SIZE, (tz + 0.5) * TILE_SIZE)
+    )
+      return false;
     return this._isTileWalkableFast(tx, tz, teamAlliance, moveCode, teamId);
   }
 
@@ -441,6 +510,96 @@ export class Pathfinder {
   ): boolean {
     const { teamAlliance, teamId, moveCode } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
     return this.isWorldWalkableFast(wx, wz, teamAlliance, moveCode, teamId);
+  }
+
+  /**
+   * Sweep from the unit's actual position, including off-centre waypoints,
+   * slides and crowd pushes. Check every tile boundary crossed, even when
+   * both endpoints are legal and the step skips a whole obstacle. Allow a
+   * unit to step out of a newly occupied starting cell.
+   */
+  canMoveWorldFast(
+    x: number,
+    z: number,
+    endX: number,
+    endZ: number,
+    teamAlliance: number,
+    moveCode: number,
+    teamId = -1,
+    avoidFord = false
+  ): boolean {
+    if (!(
+      x >= 0 &&
+      x < WORLD_SIZE &&
+      z >= 0 &&
+      z < WORLD_SIZE &&
+      endX >= 0 &&
+      endX < WORLD_SIZE &&
+      endZ >= 0 &&
+      endZ < WORLD_SIZE
+    ))
+      return false;
+    if (moveCode === 2) return true;
+    let tx = Math.floor(x / TILE_SIZE);
+    let tz = Math.floor(z / TILE_SIZE);
+    const gx = Math.floor(endX / TILE_SIZE);
+    const gz = Math.floor(endZ / TILE_SIZE);
+    if (!this._isTileWalkableFast(gx, gz, teamAlliance, moveCode, teamId)) return false;
+    const noFords = avoidFord && moveCode === 0 ? this.map.biomes : undefined;
+    if (noFords && noFords[tz * MAP_SIZE + tx] === FORD) return false;
+    const dx = Math.abs(endX - x);
+    const dz = Math.abs(endZ - z);
+    const crossings = this._crossings;
+    if (moveCode === 0 && crossings) {
+      if (
+        (dx > TILE_SIZE || dz > TILE_SIZE || crossings.tiles[tz * MAP_SIZE + tx] & NEAR_BRIDGE) &&
+        crossesBridgeBarrier(crossings.spans, x, z, endX, endZ)
+      )
+        return false;
+      // A rail tip can split one tile into two regions. Crowd pressure
+      // must not strand a unit on the wrong side of its own waypoint.
+      if (
+        crossings.tiles[gz * MAP_SIZE + gx] & BRIDGE_END &&
+        crossesBridgeBarrier(crossings.spans, endX, endZ, (gx + 0.5) * TILE_SIZE, (gz + 0.5) * TILE_SIZE)
+      )
+        return false;
+    }
+    if (tx === gx && tz === gz) return true;
+
+    const biomes = moveCode === 0 ? this.map.biomes : undefined;
+    const heights = biomes ? this.map.heights : undefined;
+    const sx = x < endX ? 1 : -1;
+    const sz = z < endZ ? 1 : -1;
+    // Compare the distance to the next X and Z grid lines in the
+    // same parameter space, without division by near-zero components.
+    let nextX = (sx > 0 ? (tx + 1) * TILE_SIZE - x : x - tx * TILE_SIZE) * dz;
+    let nextZ = (sz > 0 ? (tz + 1) * TILE_SIZE - z : z - tz * TILE_SIZE) * dx;
+    while (tx !== gx || tz !== gz) {
+      const stepX = tx !== gx && (tz === gz || nextX <= nextZ);
+      const stepZ = tz !== gz && (tx === gx || nextZ <= nextX);
+      const nx = stepX ? tx + sx : tx;
+      const nz = stepZ ? tz + sz : tz;
+      const current = tz * MAP_SIZE + tx;
+      const next = nz * MAP_SIZE + nx;
+      if (noFords && noFords[next] === FORD) return false;
+      if ((nx !== gx || nz !== gz) && !this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) return false;
+      if (stepX && stepZ) {
+        if (
+          !this._isTileWalkableFast(nx, tz, teamAlliance, moveCode, teamId) ||
+          !this._isTileWalkableFast(tx, nz, teamAlliance, moveCode, teamId)
+        )
+          return false;
+        const a = tz * MAP_SIZE + nx;
+        const b = nz * MAP_SIZE + tx;
+        if (noFords && (noFords[a] === FORD || noFords[b] === FORD)) return false;
+        if (biomes && heights && !canClimbCorner(biomes, heights, current, a, b, next, crossings?.tiles)) return false;
+      } else if (biomes && heights && !canClimb(biomes, heights, current, next, crossings?.tiles)) return false;
+      tx = nx;
+      tz = nz;
+      if (stepX) nextX += dz * TILE_SIZE;
+      if (stepZ) nextZ += dx * TILE_SIZE;
+    }
+    return true;
   }
 
   findNearestWalkable(
@@ -462,7 +621,14 @@ export class Pathfinder {
     const heights = this.map?.heights;
     const cIdx = cz * MAP_SIZE + cx;
     const cBiome = biomes ? biomes[cIdx] : DIRT;
-    const originBlockedTerrain = moveCode === 0 && (cBiome === CLIFF || cBiome === WATER || cBiome === SEEP);
+    // A point on a rail or a missing span has no legal outgoing edge.
+    // Search nearby rings as for water instead of flooding from inside it.
+    const originBlockedTerrain =
+      moveCode === 0 &&
+      (cBiome === CLIFF ||
+        cBiome === WATER ||
+        cBiome === SEEP ||
+        (this._crossings && this._crossings.tiles[cIdx] & (BRIDGE_BLOCKED | COLLAPSED_CHOKE)));
 
     const scoreCandidate = (nx: number, nz: number): number =>
       Math.hypot(nx - cx, nz - cz) + Math.hypot(nx - preferTowardsX, nz - preferTowardsZ) * 0.05;
@@ -592,6 +758,7 @@ export class Pathfinder {
     const biomes = moveCode === 0 ? this.map.biomes : undefined;
     const heights = biomes ? this.map.heights : undefined;
     const noFords = avoidFord ? biomes : undefined;
+    const crossingTiles = this._crossings?.tiles;
     const visited = this._visitStamp;
     let cx = x0;
     let cz = z0;
@@ -606,6 +773,24 @@ export class Pathfinder {
     // opened is walkable, but heights, fords and corners still need checks.
     if (!(visited[current] >= open) && !this._isTileWalkableFast(cx, cz, teamAlliance, moveCode, teamId)) return false;
     if (noFords && noFords[current] === FORD) return false;
+    // A narrow diagonal deck can be only two tiles wide. Bresenham's
+    // conservative side samples would reject turns the wheels never take.
+    if (
+      moveCode === 0 &&
+      this._crossings &&
+      (this._crossings.tiles[current] | this._crossings.tiles[z1 * MAP_SIZE + x1]) & NEAR_BRIDGE
+    ) {
+      return this.canMoveWorldFast(
+        (x0 + 0.5) * TILE_SIZE,
+        (z0 + 0.5) * TILE_SIZE,
+        (x1 + 0.5) * TILE_SIZE,
+        (z1 + 0.5) * TILE_SIZE,
+        teamAlliance,
+        moveCode,
+        teamId,
+        avoidFord
+      );
+    }
     while (cx !== x1 || cz !== z1) {
       const e2 = 2 * err;
       const stepX = e2 > -dz;
@@ -627,22 +812,24 @@ export class Pathfinder {
           (noFords && (noFords[a] === FORD || noFords[b] === FORD))
         )
           return false;
-        if (
-          heights &&
-          biomes &&
-          (!canClimb(biomes, heights, current, a) ||
-            !canClimb(biomes, heights, current, b) ||
-            !canClimb(biomes, heights, a, next) ||
-            !canClimb(biomes, heights, b, next))
-        )
-          return false;
-      } else if (heights && biomes && !canClimb(biomes, heights, current, next)) return false;
+        if (heights && biomes && !canClimbCorner(biomes, heights, current, a, b, next, crossingTiles)) return false;
+      } else if (heights && biomes && !canClimb(biomes, heights, current, next, crossingTiles)) return false;
 
       cx = nx;
       cz = nz;
       current = next;
     }
-    return true;
+    return (
+      moveCode !== 0 ||
+      !this._crossings ||
+      !crossesBridgeBarrier(
+        this._crossings.spans,
+        (x0 + 0.5) * TILE_SIZE,
+        (z0 + 0.5) * TILE_SIZE,
+        (x1 + 0.5) * TILE_SIZE,
+        (z1 + 0.5) * TILE_SIZE
+      )
+    );
   }
 
   smoothTilePath(
@@ -820,6 +1007,8 @@ export class Pathfinder {
     // either end bypasses the limit, as in _canStepBetweenFast.
     const biomes = moveCode === 0 ? this.map.biomes : undefined;
     const heights = biomes ? this.map.heights : undefined;
+    const bridgeEdges = moveCode === 0 ? this._crossings?.edges : undefined;
+    const crossingTiles = this._crossings?.tiles;
     let probeAfter = partialBound < 0 ? 48 : -1;
     while (heap.size > 0) {
       if (--probeAfter === 0 && this.sealedGoal(startIdx, goalIdx, teamAlliance, moveCode, teamId)) {
@@ -859,9 +1048,11 @@ export class Pathfinder {
       const curG = this._gScore[curIdx];
       const checkHeight = heights && biomes && biomes[curIdx] !== RAMP;
       const height = checkHeight ? heights[curIdx] : 0;
+      const blocked = bridgeEdges ? bridgeEdges[curIdx] : 0;
       let cardinalOk = 0;
 
       for (let i = 0; i < 8; i++) {
+        if (blocked & (1 << i)) continue;
         if (i >= 4) {
           const req = NB_DIAG_REQ[i];
           if ((cardinalOk & req) !== req) continue;
@@ -870,7 +1061,7 @@ export class Pathfinder {
         const nz = cz + NB_DZ[i];
         if (i < 4 && (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE)) continue;
 
-        const nIdx = nz * MAP_SIZE + nx;
+        const nIdx = curIdx + NB_INDEX[i];
         const state = this._visitStamp[nIdx];
         if (i >= 4 && state === closed) continue;
 
@@ -879,11 +1070,23 @@ export class Pathfinder {
         const opened = state >= open;
         if (!opened && !this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
         // A non-finite height fails the same positive step test as line of sight.
-        if (checkHeight && biomes[nIdx] !== RAMP && !(Math.abs(heights[nIdx] - height) <= GROUND_STEP_THRESHOLD))
+        if (
+          checkHeight &&
+          biomes[nIdx] !== RAMP &&
+          !(Math.abs(heights[nIdx] - height) <= GROUND_STEP_THRESHOLD) &&
+          !(crossingTiles && crossingTiles[nIdx] & crossingTiles[curIdx] & BRIDGE_DECK)
+        )
           continue;
         if (i < 4) {
           cardinalOk |= 1 << i;
           if (state === closed) continue;
+        } else if (
+          heights &&
+          biomes &&
+          (!canClimb(biomes, heights, curIdx + NB_DX[i], nIdx, crossingTiles) ||
+            !canClimb(biomes, heights, nIdx - NB_DX[i], nIdx, crossingTiles))
+        ) {
+          continue;
         }
 
         const cost = NB_COST[i];
@@ -948,6 +1151,18 @@ export class Pathfinder {
   findPathWorld(wx0: number, wz0: number, wx1: number, wz1: number, options: PathOptions = {}): WorldCoord[] {
     const start = this.map.worldToTile(wx0, wz0);
     const goal = this.map.worldToTile(wx1, wz1);
+    const { teamAlliance, moveCode, teamId } = resolvePathOptions(options);
+    if (
+      moveCode === 0 &&
+      options.smooth !== false &&
+      this._crossings &&
+      (this._crossings.tiles[start.tz * MAP_SIZE + start.tx] | this._crossings.tiles[goal.tz * MAP_SIZE + goal.tx]) &
+        NEAR_BRIDGE &&
+      this._isTileWalkableFast(start.tx, start.tz, teamAlliance, moveCode, teamId) &&
+      this.canMoveWorldFast(wx0, wz0, wx1, wz1, teamAlliance, moveCode, teamId, true)
+    ) {
+      return [{ x: clamp(wx1, 1, WORLD_SIZE - 1), z: clamp(wz1, 1, WORLD_SIZE - 1) }];
+    }
     const tilePath = this.worldRoute(start, goal, options);
     if (tilePath.length === 0) return [];
 
@@ -956,14 +1171,33 @@ export class Pathfinder {
       waypoints.push(this.map.tileToWorld(tilePath[i].tx, tilePath[i].tz));
     }
 
-    // A blocked goal ends on the safe perimeter, even when that is the
-    // starting tile. Otherwise keep the requested position inside the tile.
+    // A tile-centre line can be clear while a unit starts or ends off to
+    // one side of it. Retain a centre waypoint on either end only where the
+    // exact world segment would otherwise clip a rail, shore or obstacle.
+    const first = tilePath[0];
     const last = tilePath[tilePath.length - 1];
-    if (last.tx === goal.tx && last.tz === goal.tz && this.isWorldWalkable(wx1, wz1, options)) {
-      waypoints.push({ x: clamp(wx1, 1, WORLD_SIZE - 1), z: clamp(wz1, 1, WORLD_SIZE - 1) });
-    } else {
-      waypoints.push(this.map.tileToWorld(last.tx, last.tz));
+    const center = this.map.tileToWorld(last.tx, last.tz);
+    const direct =
+      last.tx === goal.tx && last.tz === goal.tz && this.isWorldWalkableFast(wx1, wz1, teamAlliance, moveCode, teamId);
+    const end = direct ? { x: clamp(wx1, 1, WORLD_SIZE - 1), z: clamp(wz1, 1, WORLD_SIZE - 1) } : center;
+    if (moveCode !== 2) {
+      const next = waypoints[0] ?? end;
+      const origin = this.map.tileToWorld(first.tx, first.tz);
+      if (
+        (origin.x !== wx0 || origin.z !== wz0) &&
+        !this.canMoveWorldFast(wx0, wz0, next.x, next.z, teamAlliance, moveCode, teamId)
+      )
+        waypoints.unshift(origin);
+      const prev = waypoints[waypoints.length - 1];
+      if (
+        (center.x !== end.x || center.z !== end.z) &&
+        (prev || (wx0 === origin.x && wz0 === origin.z)) &&
+        !this.canMoveWorldFast(prev?.x ?? wx0, prev?.z ?? wz0, end.x, end.z, teamAlliance, moveCode, teamId)
+      ) {
+        waypoints.push(center);
+      }
     }
+    waypoints.push(end);
     return waypoints;
   }
 

@@ -2,6 +2,7 @@
  * Build influence fields, exit aprons, wall tiers/connections, crystal clearing, and building placement validation.
  */
 
+import { groundMoveCode, movementHeight } from './movementHeight.js';
 import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import * as CONFIG from '../config.js';
@@ -899,7 +900,7 @@ export const placementMethods = {
       if (u.hp <= 0 || u.flying) continue;
       if (u.x >= padMinX && u.x <= padMaxX && u.z >= padMinZ && u.z <= padMaxZ) {
         const alliance = this._getAlliance(u.team);
-        const moveCode = u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
+        const moveCode = groundMoveCode(u);
         const isValidExitPos = (cx: number, cz: number): boolean => {
           const x = clamp(cx, 1, WORLD_SIZE - 1);
           const z = clamp(cz, 1, WORLD_SIZE - 1);
@@ -944,7 +945,7 @@ export const placementMethods = {
         if (destX !== null && destZ !== null) {
           u.x = destX;
           u.z = destZ;
-          u.y = this.map.getHeightAtWorld(u.x, u.z) + (moveCode === 1 ? u.hoverOffset || 0.35 : 0);
+          u.y = movementHeight(this, u, u.x, u.z);
         }
       }
     }

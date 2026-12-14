@@ -24,7 +24,13 @@ import { PALETTE, getPalette, isSolarpunkMap } from '../assets/palette.js';
 import { buildExpansionModels } from '../assets/expansionModels.js';
 import { buildSolarpunkBridgeExpansionModels } from '../assets/solarpunk/index.js';
 import { MeshBuilder } from './meshBuilder.js';
-import { buildFilletedMaglevPath, computeMaglevBridgeClearanceY, sampleClosedPath } from '../game/worldMechanics.js';
+import {
+  buildFilletedMaglevPath,
+  computeMaglevBridgeClearanceY,
+  distanceToBridgeObb,
+  getBridgeObbList,
+  sampleClosedPath,
+} from '../game/worldMechanics.js';
 import { isNewSceneRuleItem } from '../game/expansionConfig.js';
 import { forEachActiveTechLandmark } from '../game/worldSystemHelpers.js';
 import {
@@ -43,6 +49,7 @@ import {
 import { uploadMesh, destroyMesh, type GpuMesh } from './gl.js';
 import * as SubRender from './render/subRendererCommon.js';
 import { SubRendererBase, type SubRendererProgramSpec } from './render/subRendererCommon.js';
+import { resolveBridgeGeometry } from '../game/map/bridgeGeometry.js';
 import type { CatenaryLink, TrackMarkerPost } from '../game/map/constants.js';
 import { CATENARY_LINK_CAP } from '../game/map/propPlacement.js';
 import {
@@ -368,41 +375,6 @@ function getSimBridges(sim: any): any[] {
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function resolveBridgeGeometry(br: any): {
-  lenTiles: number;
-  axis: string;
-  wx: number;
-  wz: number;
-  lenWorld: number;
-  yaw: number;
-  dx: number;
-  dz: number;
-  px: number;
-  pz: number;
-  deckY: number;
-} {
-  const lenTiles = br.length || 6;
-  const axis = br.axis || 'z';
-  const wx = br.x ?? br.wx ?? ((br.tx ?? 0) + (axis === 'x' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
-  const wz = br.z ?? br.wz ?? ((br.tz ?? 0) + (axis === 'z' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
-  const lenWorld = lenTiles * TILE_SIZE;
-  const yaw = Number.isFinite(br.yaw) ? br.yaw : axis === 'x' ? Math.PI * 0.5 : 0;
-  return {
-    lenTiles,
-    axis,
-    wx,
-    wz,
-    lenWorld,
-    yaw,
-    dx: Math.sin(yaw),
-    dz: Math.cos(yaw),
-    px: Math.cos(yaw),
-    pz: -Math.sin(yaw),
-    deckY: br.y ?? 0.22,
-  };
-}
-
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
 function resolveBridgeKioskXZ(br: any): [number | null, number | null] {
   return [
     br.kioskX ?? (br.kioskTx !== undefined ? (br.kioskTx + 0.5) * TILE_SIZE : null),
@@ -552,6 +524,9 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     if (spline.points.length < 3 || spline.totalLen <= 1) return null;
 
     const stepCount = Math.max(48, Math.min(340, Math.round(spline.totalLen / 2.6)));
+    // Track supports are permanent. Leave the road and both approaches
+    // clear even if the crossing is damaged when the track is baked.
+    const roads = getBridgeObbList([...(sim?.map?.bridges ?? []), ...(sim?.map?.viaducts ?? [])]);
     const rings: Array<{ x: number; z: number; y: number; groundY: number; rx: number; rz: number; yaw: number }> = [];
     for (let i = 0; i < stepCount; i++) {
       const d = (i / stepCount) * spline.totalLen;
@@ -670,7 +645,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       mb.addBox(a.x, a.y + 0.07, a.z, 1.38, 0.07, 0.28, { ...gunmetalMat, rot: [0, a.yaw, 0] });
       mb.addBox(a.x, a.y + 0.09, a.z, 0.42, 0.08, 0.16, { ...coilMat, rot: [0, a.yaw, 0] });
 
-      if (i % 4 === 0) {
+      if (i % 4 === 0 && !roads.some((road) => distanceToBridgeObb(a.x, a.z, road, 2.6, 0.45) === 0)) {
         const pierTop = a.y - 0.32;
         const pierBot = a.groundY - 0.55;
         const pierH = Math.max(0.6, pierTop - pierBot);

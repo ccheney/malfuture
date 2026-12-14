@@ -514,6 +514,19 @@ export function getRememberedBridge(
   return { state: 'intact', holoTeam: -1, hp: br.maxHp ?? br.hp ?? 0, holoTimer: 0 };
 }
 
+/** An interpolated unit may ask for its surface between simulation ticks.
+ * Drawing it must not introduce a new observation into a replay or save. */
+export function bridgeStateForDrawing(
+  sim: unknown,
+  bridge: Parameters<typeof getRememberedBridge>[1],
+  team: number
+): string {
+  const fog = getEffectiveFog(sim, team);
+  if (!fog || bridgeVisible(fog, bridge)) return bridge.state ?? 'intact';
+  const saved = getBucket(sim, team, false)?.get(entityKey('bridge', bridge)) as RememberedBridgeState | undefined;
+  return saved?.state ?? 'intact';
+}
+
 export function getRememberedChoke(
   sim: unknown,
   ch: Segment & {

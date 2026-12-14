@@ -246,7 +246,7 @@ export function buildInfrastructure(models: ModelMap<CpuMesh>) {
   for (const id of ['viaductDeck', 'causewayCulvert']) {
     const span = id === 'viaductDeck',
       length = span ? 3.6 : 3.2,
-      edge = span ? 1.62 : 1.72;
+      edge = 2.62;
     install(models, id, (m) => {
       m.box(0, 0.02, 0, edge * 2 - 0.255, 0.04, length, iron);
       for (let i = -1; i <= 1; i++) m.plate(0, 0.047, (i * length) / 3, 0.083, 0.68, porcelain, true);
@@ -262,13 +262,13 @@ export function buildInfrastructure(models: ModelMap<CpuMesh>) {
             m.addCylinder(s * 1.931, -0.192, 0.56 * d, 0.364, 0.364, 0.73, 8, { ...copper, axis: 'x' });
             m.addCylinder(s * 2.284, -0.192, 0.56 * d, 0.268, 0.268, 0.06, 8, { ...ink, axis: 'x' });
           }
-          m.beam([x, 0.399, z], [s * 1.447, 2.046, z], 0.084, steel);
-          m.box(s * 1.294, 2.04, z, 0.448, 0.12, 0.191, amber, 0, 0.181 * s);
+          m.beam([x, 0.399, z], [s * 2.535, 2.046, z], 0.084, steel);
+          m.box(s * 2.5, 2.04, z, 0.448, 0.12, 0.191, amber, 0, 0.181 * s);
         }
         m.box(x, -0.425, 0, 0.29, 0.237, length, steel);
       }
-      if (!span) for (const z of [-0.356, 0.356]) m.box(1.779, 0.645, z, 0.073, 0.558, 0.073, steel);
-      m.box(span ? 1.717 : 1.823, span ? 0.302 : 0.922, 0, 0.12, 0.331, span ? 1.34 : 0.984, blue);
+      if (!span) for (const z of [-0.356, 0.356]) m.box(2.761, 0.645, z, 0.073, 0.558, 0.073, steel);
+      m.box(2.798, span ? 0.302 : 0.922, 0, 0.12, 0.331, span ? 1.34 : 0.984, blue);
     });
   }
 

@@ -867,6 +867,7 @@ export interface RenderMapLike {
   worldToTile?: (wx: number, wz: number) => { tx: number; tz: number };
   geoVents?: Array<Record<string, any>>;
   bridges?: Array<Record<string, any>>;
+  viaducts?: Array<Record<string, any>>;
   tunnels?: Array<Record<string, any>>;
   edgePortals?: Array<Record<string, any>>;
   ambientEmitters?: Array<Record<string, any>>;

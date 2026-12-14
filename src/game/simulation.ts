@@ -1133,6 +1133,7 @@ export interface SimPathfinder {
   clearPropTiles: (tiles?: number[]) => void;
   _isTileWalkableFast: (tx: number, tz: number, teamAlliance: number, moveCode: number, teamId?: number) => boolean;
   isWorldWalkableFast: (wx: number, wz: number, teamAlliance: number, moveCode: number, teamId?: number) => boolean;
+  canMoveWorldFast: Pathfinder['canMoveWorldFast'];
   hasLineOfSight: (
     x0: number,
     z0: number,

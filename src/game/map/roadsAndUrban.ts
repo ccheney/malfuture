@@ -3,6 +3,7 @@
  */
 
 import { MAP_SIZE, clamp, type SeededRNG } from '../../engine/math.js';
+import { bridgeDecksOverlap } from './bridgeGeometry.js';
 import {
   BIOME,
   LEGACY_GEN_SIZE,
@@ -698,7 +699,7 @@ export function buildMapBridges(
     revertBridgeWaterDeck(map, ax, az, bx, bz, bridges);
   }
 
-  return reconcileBridgeSidesWithPlaces(map, bridges);
+  return reconcileBridgeSidesWithPlaces(map, bridges, usedCrystalSet);
 }
 
 function forEachRoadCrossing(
@@ -846,7 +847,7 @@ function revertBridgeWaterDeck(
   }
 }
 
-function reconcileBridgeSidesWithPlaces(map: GameMapLike, bridges: MapBridge[]): MapBridge[] {
+function reconcileBridgeSidesWithPlaces(map: GameMapLike, bridges: MapBridge[], used: Set<number> | null): MapBridge[] {
   if (bridges.length === 0) return bridges;
   const { biomes, heights, walkGrid, buildGrid, spawns } = map;
   const districts = map.urbanDistricts || [];
@@ -997,9 +998,18 @@ function reconcileBridgeSidesWithPlaces(map: GameMapLike, bridges: MapBridge[]):
       const br = active[i];
       const aOk = res.sideOk(res.brEnds[i].aComps, i);
       const bOk = res.sideOk(res.brEnds[i].bComps, i);
-      if (aOk && bOk) {
+      // Two road links can nominate intersecting decks. Preserve the first
+      // one with viable approaches and revert the conflicting paving.
+      if (aOk && bOk && !keep.some((other) => bridgeDecksOverlap(br, other))) {
         keep.push(br);
       } else {
+        // On an overlapping branch the dry road still ends here. Keep
+        // the normal 3x3 approach clear so traffic can turn back out.
+        if (aOk && bOk && used) {
+          for (let dz = -1; dz <= 1; dz++) {
+            for (let dx = -1; dx <= 1; dx++) used.add((br.kioskTz + dz) * MAP_SIZE + br.kioskTx + dx);
+          }
+        }
         droppedAny = true;
         const brAx = br.ax ?? br.tx;
         const brAz = br.az ?? br.tz;

@@ -11,6 +11,7 @@ import {
 import type { NetSnapshot } from '../types.js';
 import type { SimBuildingState, Simulation } from '../simulation.js';
 import { restoreWaypoints } from './commands.js';
+import { applyChitinForm } from './factionMechanics.js';
 import { restoreAirlift, type AirliftState } from './airlift.js';
 import type { NetBuildingInterpFields } from './netCommands.js';
 
@@ -131,6 +132,9 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
     roster?.seen.add(id);
     let u = roster ? roster.byId.get(id) : sim.units[i];
     if (u) {
+      if (u.type !== type && sim.teams[team]?.faction === 'chitin') {
+        applyChitinForm(u, type, sim.teams[team].research);
+      }
       if (hp < u.hp) {
         u.hitFlash = 1.0;
         if (u.team === localTeam && sim._simInitialized) {

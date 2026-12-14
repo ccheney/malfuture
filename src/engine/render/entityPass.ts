@@ -4,6 +4,8 @@
  */
 
 import { prepareBreakups, resetStructureDebris } from './structuralDebris.js';
+import { visibleBridgeSurface } from './bridgeSurface.js';
+import { groundLift } from '../../game/sim/movementHeight.js';
 import { disposeMeshSections } from './fractureMesh.js';
 import {
   applyUnitJoint,
@@ -1352,6 +1354,7 @@ export const entityPassMethods = {
     }
 
     // Units
+    const bridgeY = visibleBridgeSurface(sim, this.ignoreFog);
     for (let i = 0, units = sim?.units || []; i < units.length; i++) {
       const u = units[i] as RenderEntityData | undefined;
       if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
@@ -1381,12 +1384,12 @@ export const entityPassMethods = {
       if (isFlying) {
         const hoverH = optNum(u.hoverHeight) ?? UNITS[uType]?.hoverHeight ?? 3.8;
         wy += hoverH + (reducedMotion ? 0 : Math.sin(time * 4 + numVal(u.id, i)) * 0.14);
-      } else if (u.maglev || UNITS[uType]?.maglev) {
-        const hoverOff = optNum(u.hoverOffset) ?? UNITS[uType]?.hoverOffset ?? 0.35;
-        wy =
-          (optNum(u.y) !== undefined ? numVal(u.y, wy) : wy) + hoverOff + Math.sin(time * 6 + numVal(u.id, i)) * 0.05;
-      } else if (optNum(u.y) !== undefined) {
-        wy = numVal(u.y, wy);
+      } else {
+        const isMaglev = u.maglev || UNITS[uType]?.maglev;
+        const lift = isMaglev ? optNum(u.hoverOffset) || UNITS[uType]?.hoverOffset || 0.35 : groundLift(u);
+        const deck = bridgeY?.(wx, wz, wy, lift > 0);
+        wy = deck !== undefined ? deck + lift : (optNum(u.y) ?? wy + lift);
+        if (isMaglev && !reducedMotion) wy += Math.sin(time * 6 + numVal(u.id, i)) * 0.05;
       }
       const uYaw = numVal(u.yaw, 0);
       const yaw = lerpAngle(numVal(u.prevYaw, uYaw), uYaw, alpha);

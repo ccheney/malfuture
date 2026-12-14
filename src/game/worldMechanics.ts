@@ -12,6 +12,9 @@
 
 import { popupText, type PopupText } from './simTextKeys.js';
 import { breakWorldStructure } from './sim/structuralDebris.js';
+import { refreshBridgeRiders } from './sim/movementHeight.js';
+import { resolveBridgeGeometry } from './map/bridgeGeometry.js';
+import { onBridgeDeck } from './map/bridgeNavigation.js';
 import { destructionStyle } from './destructionStyle.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../engine/math.js';
 import { GARRISON_TYPES, TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
@@ -496,6 +499,7 @@ export class WorldMechanics {
     this._initGarrisons();
     this._initSacredSites();
     this._initCollapsibleChokes();
+    this.sim?.pathfinder?.invalidateReachabilityCache?.(this);
   }
 
   get maglevTrain(): MaglevTrain | null {
@@ -1087,6 +1091,9 @@ export class WorldMechanics {
   }
 
   private _syncWorldGraphCrossingStates(): void {
+    // Rebuild the collision masks once after the complete batch of
+    // bridge/choke changes, including a full save or guest restore.
+    this.sim?.pathfinder?.invalidateReachabilityCache?.(this);
     const links = this.sim?.map?.worldGraph?.links;
     if (!Array.isArray(links) || links.length === 0) return;
 
@@ -1114,6 +1121,7 @@ export class WorldMechanics {
   _setBridgeWalkability(bridge: BridgeEntry, walkable: boolean): void {
     const map = this.sim?.map;
     if (!map?.walkGrid) return;
+    refreshBridgeRiders(this.sim, bridge);
     for (let i = 0; i < bridge.tiles.length; i++) {
       const t = bridge.tiles[i];
       if (t.idx >= 0 && t.idx < map.walkGrid.length) {
@@ -1123,12 +1131,11 @@ export class WorldMechanics {
         }
       }
     }
-    this.sim?.pathfinder?.invalidateReachabilityCache?.();
   }
 
   private _forEachGroundUnit(visitor: (u: UnitState) => void): void {
     forEachLivingUnit(this.sim, (u) => {
-      if (u.flying || u.maglev || u.movementClass === 'hover') return;
+      if (u.flying || u.maglev || u.movementClass === 'hover' || u.canCrossWater) return;
       visitor(u);
     });
   }
@@ -1153,11 +1160,11 @@ export class WorldMechanics {
     this._setBridgeWalkability(b, false);
     this._syncWorldGraphCrossingStates();
 
-    // Sink any non-flying units currently crossing the bridge span
-    const tileSet = new Set(b.tiles.map((t) => t.idx));
+    // Test the actual span. Raster tiles include some dry ground beside
+    // diagonal bridges and omit some of the deck above the water.
+    const span = resolveBridgeGeometry(b);
     this._forEachGroundUnit((u) => {
-      const ut = worldToTileSafe(this.sim, u.x, u.z);
-      if (tileSet.has(ut.tz * MAP_SIZE + ut.tx)) {
+      if (onBridgeDeck(span, u.x, u.z)) {
         this.sim?.damageUnit?.(u, u.hp + 9999, null, { isAcidSink: true });
       }
     });
@@ -1232,6 +1239,7 @@ export class WorldMechanics {
     target.holoActive = true;
     this._netVer++;
     this._setBridgeWalkability(target, true);
+    this._reblockClosedCrossings();
     this._syncWorldGraphCrossingStates();
 
     this.sim?.pushEffect?.({
@@ -1478,7 +1486,6 @@ export class WorldMechanics {
         map.walkGrid[t.idx] = blocked ? 0 : (t.prevWalk ?? 1);
       }
     }
-    this.sim?.pathfinder?.invalidateReachabilityCache?.();
   }
 
   private _isWaveDirectorAttacker(attacker: { team?: number } | null | undefined): boolean {
@@ -1556,6 +1563,7 @@ export class WorldMechanics {
     c.debrisHp = 0;
     this._netVer++;
     this._setChokeWalkability(c, false);
+    this._reblockClosedCrossings();
     this._syncWorldGraphCrossingStates();
 
     if (attacker && (attacker.team ?? -1) >= 0 && typeof this.sim?.depositAlloy === 'function') {

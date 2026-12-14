@@ -4,6 +4,7 @@
  * Core Vault socketing, 3-tier Faction Apex Protocols, Base Heists, and Ascendance Victory.
  */
 
+import { displaceGroundUnit } from './sim/groundMotion.js';
 import { popupText, type PopupText } from './simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { UNITS, FACTIONS } from './config.js';
@@ -650,11 +651,7 @@ export class RelicSystem {
         const push = 1.8 * falloff;
         const tx = clamp(u.x + nx * push, 1.0, WORLD_SIZE - 1.0);
         const tz = clamp(u.z + nz * push, 1.0, WORLD_SIZE - 1.0);
-        if (!sim.pathfinder || sim.pathfinder.isWorldWalkable?.(tx, tz, sim._getAlliance?.(u.team) ?? -1)) {
-          u.x = tx;
-          u.z = tz;
-          u.y = getGroundY(sim, tx, tz);
-        }
+        displaceGroundUnit(sim, u, tx, tz);
       }
 
       // Pulse damage to hostile units (or all nearby if neutral drop)
