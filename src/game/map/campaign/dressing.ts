@@ -86,6 +86,7 @@ const PROFILE_CATALOGS: Readonly<Record<CampaignDressingProfileId, DressingProfi
       'frontierBrazier',
       'stringLightPole',
       'chevronPostRow',
+      'hologramProjectorPad',
       'coneRow',
       'campaign_door_shutter_open',
     ],
@@ -118,7 +119,7 @@ const PROFILE_CATALOGS: Readonly<Record<CampaignDressingProfileId, DressingProfi
       'arcologyBlock',
       'megaplexBlock',
     ],
-    arches: ['neonLanternArch', 'crosswalkSignalArch'],
+    arches: ['highwayGantrySpan', 'neonLanternArch', 'crosswalkSignalArch'],
     curbDetails: [
       'stringLightPole',
       'reflectorPostRow',
@@ -157,12 +158,13 @@ const PROFILE_CATALOGS: Readonly<Record<CampaignDressingProfileId, DressingProfi
       'estateTideLab',
       'rockCrag',
     ],
-    arches: ['crosswalkSignalArch'],
+    arches: ['highwayGantrySpan', 'crosswalkSignalArch'],
     curbDetails: [
       'frontierBrazier',
       'steamVentGrate',
       'barrelCluster',
       'cableSpool',
+      'hologramProjectorPad',
       'sporeFern',
       'marshFungus',
       'ashMothSwarm',
@@ -196,10 +198,11 @@ const PROFILE_CATALOGS: Readonly<Record<CampaignDressingProfileId, DressingProfi
       'spCypressPair',
       'spBlossomTree',
     ],
-    arches: ['spCivicMosaicArch', 'spVinePergolaArch'],
+    arches: ['highwayGantrySpan', 'spCivicMosaicArch', 'spVinePergolaArch'],
     curbDetails: [
       'spArtNouveauLamp',
       'spSolarBollardRow',
+      'spNoticeBoard',
       'spPergolaBench',
       'spAmphoraPlanters',
       'spTerracedPlanter',
@@ -246,6 +249,7 @@ const PROFILE_CATALOGS: Readonly<Record<CampaignDressingProfileId, DressingProfi
       'cableSpool',
       'palletStack',
       'stringLightPole',
+      'hologramProjectorPad',
       'frontierBrazier',
       'campaign_door_shutter_open',
     ],
@@ -288,6 +292,7 @@ const PROFILE_CATALOGS: Readonly<Record<CampaignDressingProfileId, DressingProfi
       'tarpedCargo',
       'reflectorPostRow',
       'steamVentGrate',
+      'hologramProjectorPad',
       'frontierBrazier',
       'campaign_door_shutter_open',
     ],
@@ -929,8 +934,13 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
         } else {
           const onStreet = tx % 9 === 0 || tx % 9 === 1 || tz % 9 === 0 || tz % 9 === 1;
           if (!onStreet && farFromList(placedBuildings, tx, tz, 4.6) && hash2D(tx, tz, seed + 1601) < 0.42) {
+            const useBillboard = distOut <= 3.4 && hash2D(tx + 31, tz + 13, seed + 1607) < 0.24;
             const bIdx = Math.floor(hash2D(tx + 23, tz + 17, seed + 1613) * profile.buildings.length);
-            const bType = profile.buildings[bIdx % profile.buildings.length];
+            const bType = useBillboard
+              ? hash2D(tx + 17, tz + 29, seed + 1619) < 0.68
+                ? 'holoBillboard'
+                : 'neonBillboardStack'
+              : profile.buildings[bIdx % profile.buildings.length];
             const fpTiles = blockingFootprintTiles(bType, tx, tz, MAP_SIZE);
             if (fpTiles.every((fIdx) => playableMask[fIdx] === 0 && offstageRibbonMask[fIdx] === 0)) {
               pushHorizonProp(
@@ -1086,14 +1096,14 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
           placeStrictlyPassablePlayProp(paintType, pt.tx, pt.tz, segYaw, 1.0, { minMicroDist: 3.5 });
         }
 
-        // Occasional passable overhead gantries/arches on wider arterial/highway roads.
+        // Passable overhead highway gantries & arches on wider arterial/highway roads.
         if (
           road.widthTiles >= 3 &&
           road.cls !== 'track' &&
-          li % 16 === 8 &&
+          li % 12 === 6 &&
           bridgeAndCrossingMask[idx] === 0 &&
           !isNearAnyTarget(pt.tx, pt.tz, 3) &&
-          farFromList(placedArches, pt.tx, pt.tz, 13.0)
+          farFromList(placedArches, pt.tx, pt.tz, 9.5)
         ) {
           const archType = profile.arches[(ri + li) % profile.arches.length];
           if (placeStrictlyPassablePlayProp(archType, pt.tx, pt.tz, segYaw, 1.0, { minMicroDist: 2.5 })) {
