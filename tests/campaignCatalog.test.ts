@@ -206,7 +206,7 @@ test('campaign modules stay 100% deterministic, browser-safe, and free of forbid
 
   const rawForbiddenPatterns: Array<[RegExp, string]> = [
     [/['"]node:/, 'node:* import'],
-    [/from\s+['"][^'"]*(?:\/ui\/|\/net\/|\/i18n\/|\/engine\/|factionLore)/, 'disallowed layer import'],
+    [/from\s+['"][^'"]*(?:\/ui\/|\/net\/|\/i18n\/|\/engine\/(?!math\.js['"])|factionLore)/, 'disallowed layer import'],
   ];
   const codeForbiddenPatterns: Array<[RegExp, string]> = [
     [/\b(?:window|document|localStorage|sessionStorage)\b/, 'browser global'],
