@@ -42,6 +42,16 @@ bun run verify:all
 cargo test --manifest-path src-tauri/Cargo.toml
 ```
 
+### Local sandbox
+
+Run `bun run sandbox` to start a loopback-only dev server and open the editor. With `bun run dev` already running, open `/sandbox.html` on localhost. The production build excludes this page. The sandbox runs a fresh, silent simulation in memory with no multiplayer, recording or saves. Reloading, loading a map or rerolling clears your edits.
+
+- Choose a preset and **Load map**, or choose **Custom procedural** to set the theme, spawn count, resources, city density, water and seed. **Reroll** gives the current settings a new seed.
+- Choose a portrait to control that faction. **Place base** adds a tier-four yard, a droid, a tank and an engineer. Select an item and click repeatedly to place more. The search field matches display names and internal IDs.
+- Every faction has full vision and all research. Placement is free and instant. Props with game collision and damage rules keep those rules. Scenery such as a train or a supply pod is decorative. The Resources tab places harvestable crystals and scrap.
+- **Erase** removes individual objects. Right-click or press Escape to return to **Command**, then select units and right-click to give orders. Use WASD, the wheel, middle drag, the minimap and **Full map** to move around.
+- **Run** or Space starts and pauses the simulation. **Step** advances one tick. Factions fight automatically in range, with no AI commanders or victory conditions.
+
 ### Commands (`package.json`)
 
 | Command | Action |

@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vp dev",
+    "sandbox": "vp dev --host 127.0.0.1 --open /sandbox.html",
     "build": "vp build",
     "preview": "vp preview",
     "check": "vp check",
