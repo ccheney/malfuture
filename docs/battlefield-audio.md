@@ -14,9 +14,17 @@ Two primary combat events within 1.25 seconds can open the shroud layer. A three
 
 The background mix reads the existing event stream. It cannot trigger pings, alerts, captions, battle music or vision. A visible beam endpoint has its own cue, so it does not also advertise the hidden origin. Ordinary hidden movement, gathering and repairs stay silent. Only visible tiles contribute terrain and building information. A viewer change, seek, pause, mute or long camera jump clears the battle bed.
 
+## Announcements
+
+Voices play by default. **Settings → Game & Audio → Audio Mixer → Disable Voices** stops the current line, clears pending lines and remembers the choice. Notices still appear at the lower left even with subtitles off. Music, sound effects and local voice commands have independent controls.
+
+- Routine speech starts at most twice per 15 seconds, with a separate 16-second gap between production callouts. Combat, core and critical warnings have their own priorities.
+- Core pickups and drops share a 20-second quiet period. Swapping the core again during that period extends it. Securing a core has a separate callout. The pickup and drop effects share a five-second gap.
+- The latest handoff updates the existing notice near that fight. When a repeat map ping is suppressed, the HUD can still show a visible handoff or a friendly recovery. It never adds a new global ping for that fallback.
+
 ## Mix priorities
 
-- **Orders and speech** play immediately. Speech ducks effects and music, including cuts around 2.7 kHz and 2.35 kHz respectively. The local 64-event queue sheds routine work and secondary hits before announcements. See the [research on auditory scene analysis](https://pmc.ncbi.nlm.nih.gov/articles/PMC3602423/) and [frequency-selective gain control](https://www.fabfilter.com/help/pro-q/using/dynamic-eq).
+- **Orders** play immediately. Speech ducks effects and music, including cuts around 2.7 kHz and 2.35 kHz respectively. The local 64-event queue sheds routine work and secondary hits before announcements. See the [research on auditory scene analysis](https://pmc.ncbi.nlm.nih.gov/articles/PMC3602423/) and [frequency-selective gain control](https://www.fabfilter.com/help/pro-q/using/dynamic-eq).
 - **Routine work** stays near the base. Salvage crawlers and harvesters never trigger the vehicle start sound. Their engine loops have a 28-unit range, a slower fade-in and a lower level. Gathering uses two metal-shuffle takes, distinct from repair welding. Many sparks can share one audible pickup.
 - **Combat** keeps a short armor hit distinct from a full destruction. At decode time, `transients.ts` measures the loudest 100 ms of each combat take using frequency-weighted energy, bounds gain against the peak and removes excess leading and trailing silence. During dense firing, the mixer reduces secondary accents and reserves more of the available level for large events. It preserves the faction EQ and chooses a different take on each rotation.
 - **Ambient beds** retain map and weather character. Unexplored districts share a centered, low-pass bed by type. Local one-shots and directional placement require exploration. A high-pass filter keeps subsonic wind out of the compressor.
