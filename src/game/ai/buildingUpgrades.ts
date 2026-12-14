@@ -1,5 +1,8 @@
-import { YARD_TIERS } from '../config.js';
-import type { AIBuildingState, AISimulationLike, AITeamState } from './perception.js';
+import { BUILDINGS, YARD_TIERS } from '../config.js';
+import { getWonderStageCost } from '../strategySystem.js';
+import { isCoreCombatUnit } from './combatProduction.js';
+import type { AIBuildingState, AISimulationLike, AITeamState, AIUnitState } from './perception.js';
+import type { AIBrainState } from './utilityBrain.js';
 
 interface UpgradePrice {
   tier: number;
@@ -72,6 +75,54 @@ export function canFundSoon(team: AITeamState, credits: number, alloy: number): 
     (team.credits ?? 0) + 30 * refining >= credits &&
     (team.alloy ?? 0) + 30 * smelting >= alloy
   );
+}
+
+/** A rival can hold two cores for an entire match. A warning alone shouldn't
+ * stop a defended skirmish base from competing for its own victory clock. */
+export function planSkirmishWonder(
+  sim: AISimulationLike,
+  team: number,
+  ts: AITeamState,
+  buildings: readonly AIBuildingState[],
+  units: readonly AIUnitState[],
+  goal: AIBrainState | null
+): { type: 'wonder'; credits: number; alloy: number; tier: number } | null {
+  if (
+    sim.gameMode !== 'skirmish' ||
+    sim.mutators?.wonders === false ||
+    ts.lowPower ||
+    sim.strategy?.wonderVictory?.active ||
+    goal?.allInPush ||
+    goal?.crisisStage === 'mobilize' ||
+    goal?.crisisStage === 'desperation'
+  )
+    return null;
+  const wonder = buildings.find((b) => b.type === 'wonder' && b.hp > 0);
+  const stage = wonder ? (sim.strategy?.wonderStages?.[wonder.id] ?? wonder.wonderStage ?? 1) : 0;
+  if (stage >= 3 || (wonder && (wonder.buildProgress ?? 1) < 1)) return null;
+  const builder =
+    goal?.personality === 'turtle' ||
+    goal?.personality === 'boom' ||
+    goal?.opener === 'fortress' ||
+    goal?.opener === 'tech_boom';
+  // Builders can lead the race. Other commanders get a way out of an
+  // extended stalemate, after spending the midgame on mobile forces.
+  if (!wonder && (sim.time ?? 0) < (builder ? 24 : 32) * 60) return null;
+  if (buildings.some((b) => b.type === 'yard' && b.hp < b.maxHp * 0.75)) return null;
+  let ready = 0;
+  for (const u of units) {
+    if (isCoreCombatUnit(u.type) && u.hp > 0 && !u.isDecoy && u.hasRelicId == null) ready++;
+  }
+  if (ready < (wonder ? 4 : 6)) return null;
+  const cost = (amount: number) => sim.getEffectiveCost?.(team, amount, 'building') ?? amount;
+  const price = wonder
+    ? getWonderStageCost(sim, team)
+    : {
+        vtx: cost(BUILDINGS.wonder.cost),
+        alloy: cost(BUILDINGS.wonder.alloyCost || 0),
+      };
+  if (!canFundSoon(ts, price.vtx, price.alloy)) return null;
+  return { type: 'wonder', credits: price.vtx, alloy: price.alloy, tier: stage + 1 };
 }
 
 /**

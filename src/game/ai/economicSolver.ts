@@ -46,6 +46,7 @@ import { planResearch } from './research.js';
 import { isCoreCombatUnit, nextCombatPurchase } from './combatProduction.js';
 import {
   payForUpgrade,
+  planSkirmishWonder,
   planYardUpgrade,
   storageTurnover,
   type UpgradeCandidate,
@@ -1995,6 +1996,15 @@ export class AIEconomicSolver {
     const fastEconomy = this.maxFactories >= 2 && this.sim.gameMode === 'skirmish';
     const matureEconomy = fastEconomy && hasRadarComplete && refCount >= 2 && hasFactory;
     const expandStorage = matureEconomy && !(brainState?.shouldDefend && brainState.readyCombatCount < 3);
+    const contestWithWonder =
+      matureEconomy &&
+      this.allowTech &&
+      hasTechComplete &&
+      !hasWonder &&
+      !productionReserve &&
+      !this._savingForYard &&
+      !crisisMobilizing &&
+      planSkirmishWonder(this.sim, this.team, ts, myBuildings, myUnits, brainState);
 
     const wantSecondFactory =
       factoryCount === 1 &&
@@ -2034,7 +2044,11 @@ export class AIEconomicSolver {
 
     // Aurelia targets +50 surplus Grid Power after War Foundry (+150 after Tier-3 Tech) for Helios Surplus Dividends & shield recharge
     const aureliaPowerTarget = factionId === 'aurelia' && hasFactory ? (hasTech ? 155 : 55) : 45;
-    const minPowerMargin = Math.max(doomsdayActive && hasTech ? 95 : 45, aureliaPowerTarget);
+    const minPowerMargin = Math.max(
+      doomsdayActive && hasTech ? 95 : 45,
+      aureliaPowerTarget,
+      contestWithWonder ? 10 - (BUILDINGS.wonder.power ?? 0) : 0
+    );
     if (crisisMobilizing) {
       // Crisis military override: during mobilize/desperation, skip walls/silos/wonders/passive structures
       if (rates.powerMargin < 20 || (rates.lowPower && rates.pendingPower === 0)) {
@@ -2531,18 +2545,19 @@ export class AIEconomicSolver {
       desired = 'sam';
       reason = 'extra_sam';
     } else if (
-      !siegeRole &&
-      !crisisAlert &&
-      this.allowTech &&
-      hasTech &&
-      !hasWonder &&
-      this.sim.mutators?.wonders !== false &&
-      !easy &&
-      (brainState?.topGoal === 'advanceWonder' ||
-        ((personality === 'turtle' || personality === 'boom' || opener === 'fortress' || opener === 'tech_boom') &&
-          time > 380 &&
-          (ts.credits ?? 0) >= 3400 &&
-          (ts.alloy ?? 0) >= 1050))
+      contestWithWonder ||
+      (!siegeRole &&
+        !crisisAlert &&
+        this.allowTech &&
+        hasTech &&
+        !hasWonder &&
+        this.sim.mutators?.wonders !== false &&
+        !easy &&
+        (brainState?.topGoal === 'advanceWonder' ||
+          ((personality === 'turtle' || personality === 'boom' || opener === 'fortress' || opener === 'tech_boom') &&
+            time > 380 &&
+            (ts.credits ?? 0) >= 3400 &&
+            (ts.alloy ?? 0) >= 1050)))
     ) {
       desired = 'wonder';
       reason = 'wonder_finisher';
@@ -2842,12 +2857,20 @@ export class AIEconomicSolver {
     const patrolSize = hasHelipad ? Math.min(Math.ceil((obs.air ?? 0) / 2), Math.ceil(airCap / 2)) : 0;
     const leviCap = this.difficulty === 'unfair' ? 3 : this.difficulty === 'brutal' ? 2 : 1;
     const armySize = combatCount + queuedCombatCount;
+    // A live countdown can last several minutes. Keep producing a mixed
+    // relief force until the last minute, when waiting for alloy is too slow.
+    const reinforceClock =
+      advanced &&
+      this.sim.gameMode === 'skirmish' &&
+      crisisMobilizing &&
+      !crisisDesperation &&
+      (brainState?.crisisTimeLeft ?? 0) > 60;
     const buildArmy =
       (advanced || (this.difficulty === 'normal' && hasRadar)) &&
       hasFactory &&
       !siegeRole &&
       this.sim.gameMode !== 'siege_protocol' &&
-      !crisisMobilizing &&
+      (!crisisMobilizing || reinforceClock) &&
       !((brainState?.shouldDefend || perceptionSnap?.underAttack) && armySize < 3);
     // Save through the next delivery, but don't wait for a resource we can't
     // store or for a dry smelter to supply an expensive unit on trickle alone.
@@ -2867,7 +2890,11 @@ export class AIEconomicSolver {
             harvCount || ts.vtxProcessRate || ts.vtxRelayIncome
               ? Math.max(availCredits, (ts.storageCap ?? Infinity) - creditReserve)
               : availCredits,
-          alloy: Math.min(ts.alloyStorageCap ?? Infinity, (ts.alloy || 0) + (ts.alloyIncome || 0) * 20) - alloyReserve,
+          alloy:
+            Math.min(
+              ts.alloyStorageCap ?? Infinity,
+              (ts.alloy || 0) + (ts.alloyIncome || 0) * (reinforceClock ? 10 : 20)
+            ) - alloyReserve,
           cost: (def) => this._getEffectiveCost(def),
         })
       : null;
@@ -3653,7 +3680,7 @@ export class AIEconomicSolver {
     // 0. Buy capacity before production spends the next delivery. A mature
     // skirmish base can briefly save for one upgrade, but must release the
     // funds immediately when its workers or defenders need replacing.
-    let savingUpgrade: UpgradeSaving | null = null;
+    let savingUpgrade: SavingTarget | null = null;
     this._savingForYard = null;
     if (crisisMobilizing || migratingHold) {
       this._savingForResearch = null;
@@ -3704,6 +3731,17 @@ export class AIEconomicSolver {
       if (!recovery && !this._savingForYard && !savingUpgrade && !urgentDefense && !savingCoreMacro) {
         const result = this._tryUpgradeSilos(ts, myBuildings, myUnits, productionReserve, developing && !yardResult);
         if (typeof result === 'object') savingUpgrade = result;
+      }
+      // Stage purchases go through the strategic command pass. Keep one
+      // payment available until it runs, rechecking the army and economy.
+      if (
+        developing &&
+        !savingUpgrade &&
+        !this._savingForYard &&
+        !productionReserve &&
+        this._hasBuilding(myBuildings, 'wonder', true)
+      ) {
+        savingUpgrade = planSkirmishWonder(sim, this.team, ts, myBuildings, myUnits, brainState);
       }
     }
 

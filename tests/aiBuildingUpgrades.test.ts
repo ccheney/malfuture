@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
-import { payForUpgrade, planYardUpgrade } from '../src/game/ai/buildingUpgrades.js';
+import { payForUpgrade, planSkirmishWonder, planYardUpgrade } from '../src/game/ai/buildingUpgrades.js';
 import { AIEconomicSolver } from '../src/game/ai/economicSolver.js';
+import { AIUtilityBrain } from '../src/game/ai/utilityBrain.js';
 import { AI_DIFFICULTIES, FACILITY_TIERS, SILO_TIER2_UPGRADE, SIM_DT, YARD_TIERS } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
+import { getWonderStageCost } from '../src/game/strategySystem.js';
 import { placeNearSpawn } from './helpers.js';
 
 test('upgrade the yard that sets the population cap, including the bonus from expansion yards', () => {
@@ -134,4 +136,63 @@ test('a mature Hard base builds both stores and pays for all five upgrade paths 
   for (const type of ['silo', 'alloysilo']) {
     assert.equal(sim.buildings.filter((b) => b.team === 1 && b.type === type).length, 1);
   }
+});
+
+test('a two-core warning allows a funded Wonder race, while a running enemy clock takes priority', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 31781, aiFaction: 'ironbloom', enableAI: false });
+  const ts = sim.teams[1];
+  const brain = new AIUtilityBrain(1, ts.faction, AI_DIFFICULTIES.hard);
+  const goal = {
+    ...brain.lastGoal,
+    personality: 'turtle' as const,
+    crisisStage: 'alert' as const,
+    contestKind: 'relic' as const,
+  };
+  for (const type of [
+    'power',
+    'power',
+    'power',
+    'power',
+    'power',
+    'refinery',
+    'extractor',
+    'factory',
+    'factory',
+    'radar',
+    'tech',
+    'silo',
+    'alloysilo',
+  ]) {
+    assert.ok(placeNearSpawn(sim, 1, type), type);
+  }
+  const yard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard')!;
+  for (let i = 0; i < 6; i++) assert.ok(sim.spawnUnit(1, 'tank', yard.x + 9, yard.z));
+  const buildings = () => sim.buildings.filter((b) => b.team === 1);
+  const units = sim.units.filter((u) => u.team === 1);
+  const plan = (allInPush = false) => planSkirmishWonder(sim, 1, ts, buildings(), units, { ...goal, allInPush });
+  Object.assign(ts, { credits: 4800, alloy: 1600 });
+  assert.equal(plan(), null, 'opening budget stays with the army');
+  sim.time = 1800;
+  assert.equal(plan(true), null, 'mobilize for a real countdown');
+  sim.mutators.wonders = false;
+  assert.equal(plan(), null);
+  sim.mutators.wonders = true;
+  assert.equal(plan()?.tier, 1);
+  const wonder = placeNearSpawn(sim, 1, 'wonder')!;
+  assert.ok(wonder);
+  const price = getWonderStageCost(sim, 1);
+  ts.credits = price.vtx - 100;
+  ts.alloy = price.alloy;
+  ts.vtxProcessRate = 10;
+  assert.deepEqual(plan(), { type: 'wonder', tier: 2, credits: price.vtx, alloy: price.alloy });
+  ts.credits = price.vtx;
+  const actions = brain.executeStrategicDecisions(sim, { myBuildings: buildings(), myUnits: units }, goal);
+  assert.equal(actions.advancedWonder, wonder.id);
+  assert.equal(ts.credits, 0);
+  assert.equal(ts.alloy, 0);
+  assert.equal(plan(), null, 'no hold without a source of alloy');
+  ts.credits = price.vtx;
+  ts.alloy = price.alloy;
+  assert.equal(plan()?.tier, 3);
+  assert.equal(plan(true), null);
 });

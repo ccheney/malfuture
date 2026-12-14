@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { AIEconomicSolver } from '../src/game/ai/economicSolver.js';
+import { AIUtilityBrain, type AIBrainState } from '../src/game/ai/utilityBrain.js';
 import type { ObservedThreats } from '../src/game/ai/perception.js';
 import { AI_DIFFICULTIES, SIM_DT, UNITS } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
@@ -18,7 +19,7 @@ function trainingBase(difficulty: 'hard' | 'brutal') {
   for (let i = 0; i < 6; i++) train('harvester');
   const team = sim.teams[1];
   team.alloy = 1000;
-  const choose = (lane: string, threats: Partial<ObservedThreats> = {}) =>
+  const choose = (lane: string, threats: Partial<ObservedThreats> = {}, goal: AIBrainState | null = null) =>
     solver.chooseNextUnit(
       lane,
       team,
@@ -26,7 +27,8 @@ function trainingBase(difficulty: 'hard' | 'brutal') {
       sim.units.filter((u) => u.team === 1),
       {
         observedThreats: { air: 0, heavy: 0, walls: 0, infantry: 0, swarm: 0, hover: 0, sleepers: 0, ...threats },
-      }
+      },
+      goal
     );
   return { sim, solver, team, train, choose, yard };
 }
@@ -70,6 +72,28 @@ test('an established Hard column can save for a command vehicle despite competin
   team.credits = 4000;
   team.alloy = 900;
   assert.notEqual(choose('vehicle', { heavy: 6 }), 'leviathan');
+});
+
+test('a long Wonder clock still calls for siege vehicles before the last emergency wave', () => {
+  const { sim, team, train, choose } = trainingBase('brutal');
+  sim.time = 1700;
+  for (let i = 0; i < 3; i++) train('tank');
+  const goal: AIBrainState = {
+    ...new AIUtilityBrain(1, 'ironbloom', AI_DIFFICULTIES.brutal).lastGoal,
+    allInPush: true,
+    contestKind: 'wonder',
+    crisisStage: 'mobilize',
+    crisisTimeLeft: 152,
+  };
+  const defenses = { walls: 12 };
+  team.credits = 650;
+  assert.equal(choose('droid', defenses, goal), null);
+  team.credits = UNITS.siege.cost;
+  assert.equal(choose('vehicle', defenses, goal), 'siege');
+  team.credits = 650;
+  goal.crisisStage = 'desperation';
+  goal.crisisTimeLeft = 40;
+  assert.ok(choose('droid', defenses, goal), 'do not hold the last available reinforcements');
 });
 
 function trainArmy(difficulty: 'hard' | 'brutal', heavy: number) {
