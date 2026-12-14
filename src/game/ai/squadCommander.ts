@@ -3981,6 +3981,16 @@ export class AISquadCommander {
     );
     if (!task) return;
     const { collector, relic } = task;
+    // A sapper already at a broken crossing can open it instantly. Do
+    // this before planning the core route, without sending it on a detour.
+    if (collector.type === 'engineer' && this.sim.mutators?.bridges !== false) {
+      const bridge = snap.knownBridges?.find(
+        (b) =>
+          b.state === 'destroyed' && distSq2D(collector.x, collector.z, b.kioskX ?? b.x, b.kioskZ ?? b.z) <= 4.5 ** 2
+      );
+      if (bridge)
+        this.sim.executeNetCommand?.(this.team, 'hackBridge', { unitIds: [collector.id], bridgeId: bridge.id });
+    }
     if (!this.sim.executeNetCommand?.(this.team, 'pickupRelic', { unitIds: [collector.id], relicId: relic.id })) return;
     this._releaseUnitFromNonCriticalRoles(collector.id);
     this.lastWaveIds.delete(collector.id);

@@ -42,7 +42,9 @@ test('AI difficulty pacing: Easy is forgiving with zero early rushes while Hard/
     let maxCombatSeen = 0;
     for (let t = 0; t < 7200; t++) {
       sim.step(SIM_DT);
-      const comb = sim.units.filter((u) => u.team === 1 && u.hp > 0 && u.type !== 'harvester').length;
+      // Both worker types are unarmed. An active salvage route shouldn't
+      // make the same eight fighters count as a nine-unit rush.
+      const comb = sim.units.filter((u) => u.team === 1 && u.hp > 0 && u.weapon).length;
       if (comb > maxCombatSeen) maxCombatSeen = comb;
     }
 
