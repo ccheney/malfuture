@@ -35,7 +35,7 @@ import {
   syncGroundDecalFogAndRules,
 } from '../src/engine/render/groundLayers.js';
 import { TERRAIN_CEL_FS } from '../src/engine/shaders.js';
-import { describeMapObject, getInspectableMapObjects } from '../src/game/mapObjects.js';
+import { describeMapObject, getInspectableMapObjects, pickMapObjectAtScreen } from '../src/game/mapObjects.js';
 import { getEntityInspectorData } from '../src/game/entityStats.js';
 import { FOG_VISIBLE } from '../src/game/fogOfWar.js';
 
@@ -425,34 +425,33 @@ test('cover ring and inspector: only a generated field counts, gated by fog and 
 
   const simObj = sim as unknown as Parameters<typeof describeMapObject>[0];
 
-  // No generated field for this site: no badge even if the kit could host one
+  // The generated field is the sole target. Its host scenery has no
+  // hitbox of its own, even when the field is hidden or disabled.
+  const field = { kind: 'cover_field', id: cf.id };
+  const scene = { kind: 'vignette', id: site.id };
+  const pickCover = () => pickMapObjectAtScreen(simObj, 0, 0, 0, null, 0, 0, { wx: cf.x, wz: cf.z });
   sim.map.coverFields = [];
-  const none = describeMapObject(simObj, { kind: 'vignette', id: site.id }, 0);
-  assert.ok(none);
-  assert.equal(
-    none.badges.some((b) => /COVER/i.test(b)),
-    false
-  );
+  assert.equal(describeMapObject(simObj, scene, 0), null);
+  assert.equal(describeMapObject(simObj, field, 0), null);
 
   sim.map.coverFields = [cf];
-  const shown = describeMapObject(simObj, { kind: 'vignette', id: site.id }, 0)!;
-  assert.ok(shown.badges.some((b) => /INFANTRY COVER/i.test(b)));
-  assert.ok(/except radiation/.test(shown.howToUse) && /does not stack with wall cover/.test(shown.howToUse));
+  assert.equal(pickCover()?.id, cf.id);
+  const shown = describeMapObject(simObj, field, 0)!;
+  assert.equal(shown.cover, cf);
+  assert.match(shown.ringBadge, /INFANTRY COVER/);
+  assert.match(shown.benefit, /non-radiation/);
+  assert.match(shown.benefit, /does not stack with wall cover/);
+  assert.equal(describeMapObject(simObj, scene, 0), null);
 
   fog.grid.fill(0);
-  const hidden = describeMapObject(simObj, { kind: 'vignette', id: site.id }, 0)!;
-  assert.equal(
-    hidden.badges.some((b) => /COVER/i.test(b)),
-    false
-  );
+  assert.equal(pickCover(), null);
+  assert.equal(describeMapObject(simObj, field, 0), null);
 
   fog.grid.fill(FOG_VISIBLE);
   sim.mutators.sceneRules = false;
-  const off = describeMapObject(simObj, { kind: 'vignette', id: site.id }, 0)!;
-  assert.equal(
-    off.badges.some((b) => /COVER/i.test(b)),
-    false
-  );
+  assert.equal(pickCover(), null);
+  assert.equal(describeMapObject(simObj, field, 0), null);
+  assert.equal(describeMapObject(simObj, scene, 0), null);
 
   // Unit inspector: infantry in the field show the buff and 22%, a tank shows nothing
   sim.mutators.sceneRules = true;

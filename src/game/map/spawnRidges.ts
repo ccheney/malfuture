@@ -1,4 +1,4 @@
-import { BIOME, distToSegment, markMaskDisk, type GameMapLike, type TilePoint } from './constants.js';
+import { BIOME, OCTO_DIRS, distToSegment, markMaskDisk, type GameMapLike, type TilePoint } from './constants.js';
 import { computeMapFields, FIELD_DIST_UNREACHABLE, type MapFields } from './fields.js';
 import { maglevBlocksTile } from './maglevClearance.js';
 import { refreshCornerHeightsAround } from './terrainMesh.js';
@@ -173,6 +173,68 @@ function paintSpur(map: GameMapLike, spur: Spur, used: Set<number>, changed: num
       used.add(i);
       changed.push(i);
     }
+}
+
+// Mirror the north-east base's three gaps onto the south-west base.
+// Keep the elbow above the right edge and the two short ramp shoulders.
+function rustbasinOpening(x: number, z: number): boolean {
+  return (z <= -7 && x <= 0) || (x >= 8 && z >= -7) || (x < 0 && z > 0);
+}
+
+// Relative to the southern base, keep both corners of the outer edge
+// and the long right-hand face. The left-hand opening meets the road.
+function vitrixOpening(across: number, out: number): boolean {
+  return (out > 10 && across >= -7 && across <= 8) || (across < -10 && out <= 9 && out >= -10);
+}
+
+type RimTerrain = Pick<GameMapLike, 'biomes' | 'walkGrid' | 'heights'>;
+
+function hasPlateauRim(id: string): boolean {
+  return id === 'rustbasin' || id === 'vitrix_basin';
+}
+
+function cutRims(id: string, spawns: readonly TilePoint[], terrain: RimTerrain, opened?: (i: number) => void): void {
+  const size = Math.sqrt(terrain.biomes.length);
+  const mid = size / 2;
+  for (const sp of spawns) {
+    const east = sp.tx > mid;
+    const vertical = Math.abs(sp.tz - mid) > Math.abs(sp.tx - mid);
+    const outward = (vertical ? sp.tz : sp.tx) > mid ? 1 : -1;
+    for (let dz = -14; dz <= 14; dz++)
+      for (let dx = -14; dx <= 14; dx++) {
+        const i = (sp.tz + dz) * size + sp.tx + dx;
+        if (terrain.biomes[i] !== BIOME.CLIFF) continue;
+        const open =
+          id === 'rustbasin'
+            ? rustbasinOpening(east ? dx : -dx, east ? dz : -dz)
+            : vitrixOpening(vertical ? dx : dz, outward * (vertical ? dz : dx));
+        if (!open) continue;
+        // Retain the rim's intermediate height as the step from pad to valley.
+        terrain.biomes[i] = BIOME.DIRT;
+        terrain.walkGrid[i] = 1;
+        opened?.(i);
+      }
+  }
+}
+
+// Relays use the final walking distances. Keep the authored terrain intact
+// for roads and the original starter resource picks.
+export function relayWalkTerrain(id: string, spawns: readonly TilePoint[], terrain: RimTerrain): RimTerrain {
+  if (!hasPlateauRim(id)) return terrain;
+  const projected = { biomes: terrain.biomes.slice(), walkGrid: terrain.walkGrid.slice(), heights: terrain.heights };
+  cutRims(id, spawns, projected);
+  return projected;
+}
+
+export function openPlateauRims(map: GameMapLike, used: Set<number>): void {
+  if (!hasPlateauRim(map.id)) return;
+  cutRims(map.id, map.spawns, map, (i) => {
+    map.buildGrid[i] = 1;
+    map.moisture[i] = 0.16;
+    // District props can extend one tile beyond their anchor.
+    used.add(i);
+    for (const [x, z] of OCTO_DIRS) used.add(i + z * map.size + x);
+  });
 }
 
 /** Plan all starts together on the final road, freight and resource layout. */

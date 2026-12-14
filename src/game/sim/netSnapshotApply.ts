@@ -34,8 +34,13 @@ import type {
   Simulation,
 } from '../simulation.js';
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
-import { reconcileGuestUnits, reconcileGuestBuildings } from './netEntityApply.js';
-import { recordAlertPingEntry } from './economy.js';
+import {
+  reconcileGuestUnits,
+  reconcileGuestBuildings,
+  refreshGuestResearch,
+  resolveGuestRepairTargets,
+} from './netEntityApply.js';
+import { recordAlertPingEntry, restoreTeamUpkeep } from './economy.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 import {
   getSimNetInterpState,
@@ -270,6 +275,8 @@ export const netSnapshotApplyMethods = {
 
     // 1. Sync team state & stats
     const lt = this.localTeam ?? 0;
+    let unitResearchChanged = 0;
+    let sightResearchChanged = 0;
     if (Array.isArray(snap.teams)) {
       for (let i = 0; i < snap.teams.length; i++) {
         const st = snap.teams[i] as Partial<NetSnapshot['teams'][number]> | null | undefined;
@@ -282,6 +289,7 @@ export const netSnapshotApplyMethods = {
         if (st.alloyIncome !== undefined) ts.alloyIncome = st.alloyIncome;
         if (st.alloyDrain !== undefined) ts.alloyDrain = st.alloyDrain;
         else ts.alloyDrain = 0;
+        restoreTeamUpkeep(ts, st);
         if (st.vtxRelayIncome !== undefined) ts.vtxRelayIncome = st.vtxRelayIncome;
         else ts.vtxRelayIncome = 0;
         if (st.storageCap !== undefined) ts.storageCap = st.storageCap;
@@ -343,7 +351,21 @@ export const netSnapshotApplyMethods = {
           ts.isAI = false;
         }
         if (Array.isArray(st.research)) {
-          ts.research = new Set(st.research);
+          const previous = ts.research;
+          const next = new Set(st.research);
+          const sightChanged =
+            previous.has('upg_sensors') !== next.has('upg_sensors') ||
+            previous.has('upg_sat_optics') !== next.has('upg_sat_optics');
+          if (sightChanged) sightResearchChanged |= 1 << i;
+          if (
+            sightChanged ||
+            previous.has('upg_harv_boost') !== next.has('upg_harv_boost') ||
+            previous.has('upg_rad_shield') !== next.has('upg_rad_shield') ||
+            previous.has('upg_armor_hp') !== next.has('upg_armor_hp')
+          ) {
+            unitResearchChanged |= 1 << i;
+          }
+          ts.research = next;
         }
         if (st.queues) {
           ts.queues = {
@@ -393,7 +415,7 @@ export const netSnapshotApplyMethods = {
     }
 
     // 2–3. Reconcile both rosters before looking up drones and salvage.
-    reconcileGuestUnits(this, snap, lt);
+    const sappers = reconcileGuestUnits(this, snap, lt);
     let localInfluenceChanged = reconcileGuestBuildings(this, snap, lt);
 
     // 3b. Reconcile live returning drone swarms by ID
@@ -683,6 +705,9 @@ export const netSnapshotApplyMethods = {
     // their new owners before influence, sleepers and strategy read them.
     this._rebuildEntityIndexMaps();
     if (localInfluenceChanged) {
+      // Invalidate guest source and district tint caches on receipt, even
+      // when multiple snapshots arrive between frames.
+      this._influenceVersion++;
       this._rebuildInfluenceField();
     }
 
@@ -1083,7 +1108,7 @@ export const netSnapshotApplyMethods = {
             }
           }
         } else if (ev.k === 'crater') {
-          this.createCrater(ev.wx ?? 0, ev.wz ?? 0, ev.radius, ev.depth);
+          this.createCrater(ev.wx ?? 0, ev.wz ?? 0, ev.radius, ev.depth, ev.time);
         } else if (ev.k === 'clearCrystal') {
           this.clearCrystalsInArea(ev.tx ?? 0, ev.tz ?? 0, ev.w ?? 1, ev.h ?? 1);
         } else if (ev.k === 'flat') {
@@ -1189,7 +1214,9 @@ export const netSnapshotApplyMethods = {
 
     this._ensureCrystalObstructGrid();
     this._rebuildDiplomacyMatrices();
+    if (sappers) resolveGuestRepairTargets(this, sappers);
     this._rebuildUnitSpatialGrid();
+    if (unitResearchChanged) refreshGuestResearch(this, unitResearchChanged, sightResearchChanged);
     this._updateFog();
     return true;
   },

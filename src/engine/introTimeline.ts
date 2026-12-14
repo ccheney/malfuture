@@ -11,6 +11,11 @@ import { clamp } from './math.js';
 /** Length of the staged intro, in seconds. Also the multiplayer agreed-start timeout (#108). */
 export const MATCH_INTRO_DURATION_SEC = 10;
 
+// Cue the title as the curtain clears. The caption finishes fading in
+// 0.76 s later, leaving six seconds to read before the fade at 8 s.
+export const INTRO_TITLE_START_SEC = 1.2;
+export const INTRO_TITLE_HOLD_MS = (8 - INTRO_TITLE_START_SEC) * 1000;
+
 /** A skip cuts the intro stinger with this short fade (a natural ending lets it ring out). */
 export const INTRO_STINGER_SKIP_FADE_SEC = 0.25;
 

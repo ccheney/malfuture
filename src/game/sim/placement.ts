@@ -2,6 +2,7 @@
  * Build influence fields, exit aprons, wall tiers/connections, crystal clearing, and building placement validation.
  */
 
+import { groundMoveCode, movementHeight } from './movementHeight.js';
 import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import * as CONFIG from '../config.js';
@@ -19,6 +20,7 @@ import { CRYSTAL_NONE } from '../crystalSim.js';
 import type { PlacementFailureReason } from '../types.js';
 import type { InfluenceSource, SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import { PROP_HASH_CELL, isUrbanBuildingProp } from './propsAndCraters.js';
+import { publishInfluenceField } from './textureChanges.js';
 import {
   forEachFootprintTile,
   forEachIntactPropInCellRange,
@@ -153,10 +155,6 @@ export const placementMethods = {
     const field = this.influenceField;
     const sources = this.getInfluenceSources(this.localTeam ?? 0);
     field.fill(0);
-    if (sources.length === 0) {
-      this.influenceDirty = true;
-      return;
-    }
     const sCount = sources.length;
     for (let s = 0; s < sCount; s++) {
       const src = sources[s];
@@ -190,7 +188,7 @@ export const placementMethods = {
         }
       }
     }
-    this.influenceDirty = true;
+    publishInfluenceField(this);
   },
 
   getWallTier(this: Simulation, team: number): number {
@@ -684,6 +682,7 @@ export const placementMethods = {
       }
     });
     if (crushedAnyProp) {
+      this._crystalObstructDirty = true;
       this.propsVersion++;
       this.propsDirty = true;
       if (urbanSalvageCount > 0 && ts) {
@@ -918,7 +917,7 @@ export const placementMethods = {
       if (u.hp <= 0 || u.flying) continue;
       if (u.x >= padMinX && u.x <= padMaxX && u.z >= padMinZ && u.z <= padMaxZ) {
         const alliance = this._getAlliance(u.team);
-        const moveCode = u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
+        const moveCode = groundMoveCode(u);
         const isValidExitPos = (cx: number, cz: number): boolean => {
           const x = clamp(cx, 1, WORLD_SIZE - 1);
           const z = clamp(cz, 1, WORLD_SIZE - 1);
@@ -963,7 +962,7 @@ export const placementMethods = {
         if (destX !== null && destZ !== null) {
           u.x = destX;
           u.z = destZ;
-          u.y = this.map.getHeightAtWorld(u.x, u.z) + (moveCode === 1 ? u.hoverOffset || 0.35 : 0);
+          u.y = movementHeight(this, u, u.x, u.z);
         }
       }
     }

@@ -4,6 +4,8 @@
 
 import { clamp } from '../../engine/math.js';
 import { enqueueLocalSound } from './effectAudio.js';
+import { availableWonderSapper } from './structureRepair.js';
+import { MAX_UPKEEP_SHORTFALL_SEC } from './upkeep.js';
 import { simText, type SimTextDescriptor } from '../simTextKeys.js';
 import {
   STARTING_CREDITS,
@@ -109,6 +111,8 @@ export function createTeamState(id: number, factionId: string, meta: CreateTeamM
     alloy: STARTING_ALLOY,
     alloyIncome: BASE_ALLOY_TRICKLE,
     alloyDrain: 0,
+    upkeepPerMinute: 0,
+    upkeepShortfallSec: 0,
     vtxRelayIncome: 0,
     baseStorage,
     storageCap: baseStorage,
@@ -147,6 +151,19 @@ export function createTeamState(id: number, factionId: string, meta: CreateTeamM
       research: [],
     },
   };
+}
+
+/** A legacy save or full guest snapshot carries no upkeep fields. */
+export function restoreTeamUpkeep(
+  team: SimTeamState,
+  { upkeepPerMinute, upkeepShortfallSec }: Partial<Pick<SimTeamState, 'upkeepPerMinute' | 'upkeepShortfallSec'>>
+): void {
+  team.upkeepPerMinute =
+    typeof upkeepPerMinute === 'number' && Number.isFinite(upkeepPerMinute) ? Math.max(0, upkeepPerMinute) : 0;
+  team.upkeepShortfallSec =
+    typeof upkeepShortfallSec === 'number' && Number.isFinite(upkeepShortfallSec)
+      ? clamp(upkeepShortfallSec, 0, MAX_UPKEEP_SHORTFALL_SEC)
+      : 0;
 }
 
 function beginBuildingTierUpgrade(
@@ -1633,6 +1650,10 @@ export const economyMethods = {
   repairBuilding(this: Simulation, team: number, buildingId: number): boolean {
     const b = this.buildingById.get(buildingId);
     if (!b || b.team !== team || b.hp <= 0) return false;
+    if (b.type === 'wonder') {
+      const worker = availableWonderSapper(this, team, b);
+      return !!worker && this.issueEngineerAction([worker.id], b.id);
+    }
     b.repairing = !b.repairing;
     if (b.repairing && b.hp < b.maxHp) this._emitAudioEvent({ kind: 'repair_weld', team, wx: b.x, wz: b.z });
     return b.repairing;

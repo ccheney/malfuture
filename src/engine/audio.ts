@@ -192,6 +192,8 @@ export type VoiceCategory =
   | 'recon'
   | 'relic_transit'
   | 'relic_milestone'
+  | 'resources'
+  | 'command'
   | 'strategic'
   | 'wave'
   | 'macro';
@@ -675,13 +677,13 @@ export const VOICE_COOLDOWNS: Record<string, number> = {
   unit_under_attack: 14,
   harvester_under_attack: 10,
   enemy_detected: 28,
-  low_power: 28,
-  silos_full: 28,
-  insufficient_funds: 5,
+  low_power: 45,
+  silos_full: 45,
+  insufficient_funds: 15,
   construction_complete: 2.5,
   unit_ready: 2.5,
-  research_complete: 2.5,
-  superweapon_ready: 2.5,
+  research_complete: 12,
+  superweapon_ready: 15,
   relic_picked_up: 8,
   relic_dropped: 6,
   enemy_relic_socketed: 8,
@@ -690,8 +692,8 @@ export const VOICE_COOLDOWNS: Record<string, number> = {
   voice_online: 4,
   voice_cmd_ack: 0.6,
   voice_cmd_denied: 1.5,
-  yard_under_attack: 18,
-  yard_critical: 12,
+  yard_under_attack: 24,
+  yard_critical: 22,
   yard_lost: 15,
   victory_signoff: 15,
   defeat_signoff: 15,
@@ -777,6 +779,11 @@ export const VOICE_CATEGORY: Record<string, VoiceCategory> = {
   relic_stolen: 'relic_milestone',
   relic_secured: 'relic_milestone',
   enemy_relic_socketed: 'relic_milestone',
+  low_power: 'resources',
+  silos_full: 'resources',
+  insufficient_funds: 'resources',
+  voice_cmd_ack: 'command',
+  voice_cmd_denied: 'command',
   doomsday_built: 'strategic',
   doomsday_ready: 'strategic',
   doomsday_launch: 'strategic',
@@ -798,10 +805,20 @@ export const VOICE_CATEGORY_COOLDOWNS: Record<VoiceCategory, number> = {
   recon: 28,
   relic_transit: 20,
   relic_milestone: 8,
+  resources: 12,
+  command: 6,
   strategic: 4,
   wave: 4,
-  macro: 8,
+  macro: 16,
 };
+
+// Different routine cues used to fill every gap left by one another. Keep two starts
+// per 15 s, leaving core, combat and critical warnings on their own escalation rules.
+const ROUTINE_WINDOW_SEC = 15;
+const ROUTINE_LIMIT = 2;
+function isRoutineVoice(priority: number, category: VoiceCategory | null): boolean {
+  return priority < 4 && category !== 'combat_alert' && category !== 'relic_transit' && category !== 'relic_milestone';
+}
 
 const COMBAT_ALERT_RANK: Record<string, number> = {
   unit_under_attack: 1,
@@ -1158,6 +1175,7 @@ export class AudioEngine {
   private _voiceBuffers: Map<string, AudioBuffer>;
   private _voiceVariants: Map<string, AudioBuffer[]>;
   private _voiceLoading: Map<string, Promise<AudioBuffer | null>>;
+  private _voicesDisabled = false;
   private _voiceQueue: QueuedAnnouncement[];
   private _voicePlaying: boolean;
   private _activeAnnouncement: QueuedAnnouncement | null;
@@ -1167,7 +1185,7 @@ export class AudioEngine {
   private _voiceDrainTimer: ReturnType<typeof setTimeout> | null;
   private _voiceSafetyTimer: ReturnType<typeof setTimeout> | null;
   private _voiceGeneration: number;
-  private _lastCueTime: Map<string, number>;
+  private readonly _routineStarts: number[] = [];
   private _lastCueReadyAt: Map<string, number>;
   private _lastCategoryReadyAt: Map<VoiceCategory, number>;
   private _categoryHistory: Map<VoiceCategory, number[]>;
@@ -1269,7 +1287,6 @@ export class AudioEngine {
     this._voiceDrainTimer = null;
     this._voiceSafetyTimer = null;
     this._voiceGeneration = 0;
-    this._lastCueTime = new Map();
     this._lastCueReadyAt = new Map();
     this._lastCategoryReadyAt = new Map();
     this._categoryHistory = new Map();
@@ -1417,7 +1434,7 @@ export class AudioEngine {
 
       // Dedicated announcer bus routed directly to mastering compressor + voiceAnalyser tap
       this.voiceGain = this.ctx.createGain();
-      this.voiceGain.gain.value = this.muted ? 0 : clamp(this.volume * 1.18, 0, 1.25);
+      this.voiceGain.gain.value = this.muted || this._voicesDisabled ? 0 : clamp(this.volume * 1.18, 0, 1.25);
 
       if (typeof this.ctx.createAnalyser === 'function') {
         try {
@@ -1653,7 +1670,7 @@ export class AudioEngine {
   }
 
   preloadVoices(faction = this.localFaction, locale: SupportedLocale = this.voiceLocale): void {
-    if (!this.ctx || typeof fetch !== 'function') return;
+    if (this._voicesDisabled || !this.ctx || typeof fetch !== 'function') return;
     const fac = normalizeFaction(faction, this.localFaction);
     const loc = normalizeVoiceLocale(locale);
     const preloadKey = `${loc}/${fac}`;
@@ -1673,6 +1690,7 @@ export class AudioEngine {
   ): Promise<AudioBuffer | null> {
     const candidates = getVoiceFallbackUrls(locale, fac, fileCue);
     for (const relUrl of candidates) {
+      if (this._voicesDisabled) return null;
       try {
         const res = await fetch(resolveAssetUrl(relUrl));
         if (!res.ok) continue;
@@ -2137,7 +2155,8 @@ export class AudioEngine {
 
   playStaticBurst(durationSec = 0.65, gain = 0.42): boolean {
     if (!this.ctx || this.ctx.state !== 'running' || this.muted) return false;
-    const out = this.voiceGain || this.sfxGain;
+    // Signal loss is an effect even when the announcer is switched off.
+    const out = this._voicesDisabled ? this.sfxGain : this.voiceGain || this.sfxGain;
     if (!out) return false;
     const t0 = this.ctx.currentTime || 0;
     const dur = clamp(durationSec, 0.1, 2.5);
@@ -2723,6 +2742,20 @@ export class AudioEngine {
     return this.muted;
   }
 
+  /** Disable the announcer only. The HUD handles notifications without waiting for a voice slot. */
+  setVoicesDisabled(disabled: boolean): void {
+    if (this._voicesDisabled === disabled) return;
+    this._voicesDisabled = disabled;
+    if (disabled) {
+      this.clearAnnouncements({ stopActive: true, resetCooldowns: true });
+      this._resumeWaitSince = null;
+      this._voicePreloadedFactions.clear();
+    } else {
+      this.preloadVoices();
+    }
+    this._syncGains();
+  }
+
   setCaptionsEnabled(enabled: boolean): void {
     this.captionsEnabled = Boolean(enabled);
   }
@@ -2767,7 +2800,7 @@ export class AudioEngine {
     }
     if (this.voiceGain) {
       this.voiceGain.gain.cancelScheduledValues?.(now);
-      const voiceTarget = this.muted ? 0 : clamp(this.volume * 1.18, 0, 1.25);
+      const voiceTarget = this.muted || this._voicesDisabled ? 0 : clamp(this.volume * 1.18, 0, 1.25);
       if (typeof this.voiceGain.gain.setTargetAtTime === 'function') {
         this.voiceGain.gain.setTargetAtTime(voiceTarget, now, 0.02);
       } else {
@@ -3643,7 +3676,7 @@ export class AudioEngine {
     }
 
     if (resetCooldowns) {
-      this._lastCueTime.clear();
+      this._routineStarts.length = 0;
       this._lastCueReadyAt.clear();
       this._lastCategoryReadyAt.clear();
       this._categoryHistory.clear();
@@ -3687,6 +3720,31 @@ export class AudioEngine {
     );
   }
 
+  // A new pickup or drop invalidates an older report still waiting to be read.
+  // If the first report has already played, wait for a quiet period after the
+  // latest exchange. Settling a core at a base has its own announcement.
+  private _noteCoreExchange(now: number, cue?: string): void {
+    const stale = this._voiceQueue.findIndex((item) => item.category === 'relic_transit' && item.cue !== cue);
+    if (stale >= 0) this._voiceQueue.splice(stale, 1);
+    // A cold download can still be pending after the carrier is gone. Let a
+    // line already on the air finish, but never start one with stale news.
+    const active = this._activeAnnouncement;
+    if (
+      active?.category === 'relic_transit' &&
+      active.cue !== cue &&
+      !this._activeVoiceSource &&
+      this._voiceSafetyTimer === null
+    ) {
+      this._voiceGeneration++;
+      this._stopActiveVoice(0);
+      this._scheduleDrain(0);
+    }
+    const ready = this._lastCategoryReadyAt.get('relic_transit');
+    if (ready !== undefined && now < ready) {
+      this._lastCategoryReadyAt.set('relic_transit', Math.max(ready, now + VOICE_CATEGORY_COOLDOWNS.relic_transit));
+    }
+  }
+
   /**
    * Write the cooldown and suppression stamps for a line that is starting to play.
    * Nothing is stamped at enqueue time, so a cue that expires or is evicted while
@@ -3695,7 +3753,7 @@ export class AudioEngine {
    */
   private _commitAnnouncementStamps(item: QueuedAnnouncement, now: number): void {
     const cooldown = VOICE_COOLDOWNS[item.cue] ?? 3.0;
-    this._lastCueTime.set(item.cue, now);
+    if (isRoutineVoice(item.priority, item.category)) this._routineStarts.push(now);
     this._lastCueReadyAt.set(item.cue, Math.max(this._lastCueReadyAt.get(item.cue) ?? -999, now + cooldown));
     if (item.category) {
       this._lastCategoryReadyAt.set(
@@ -3713,7 +3771,7 @@ export class AudioEngine {
   }
 
   playAnnouncement(cue: string, faction = this.localFaction): boolean {
-    if (!cue || typeof cue !== 'string') return false;
+    if (this._voicesDisabled || !cue || typeof cue !== 'string') return false;
     const normalizedCue = cue.toLowerCase();
     if (!VOICE_CUES_SET.has(normalizedCue)) return false;
     const audioAudible = this._effectsAudible();
@@ -3726,9 +3784,17 @@ export class AudioEngine {
 
     const priority = VOICE_PRIORITY[normalizedCue] ?? 1;
     const cat = VOICE_CATEGORY[normalizedCue] ?? null;
+    if (cat === 'relic_transit' || cat === 'relic_milestone') this._noteCoreExchange(now, normalizedCue);
 
     // Fatigue counts raw triggers, before any refusal below
     const fatigueMult = cat ? this._recordCategoryTrigger(cat, now) : 1.0;
+    if (isRoutineVoice(priority, cat)) {
+      while (this._routineStarts.length && now - this._routineStarts[0] >= ROUTINE_WINDOW_SEC)
+        this._routineStarts.shift();
+      // Pending lines reserve a slot, but a line that expires returns it.
+      const pending = this._voiceQueue.filter((item) => isRoutineVoice(item.priority, item.category)).length;
+      if (this._routineStarts.length + pending >= ROUTINE_LIMIT) return false;
+    }
 
     // Avoid duplicate queued or active identical cue (except Tier 5 signoffs which preempt)
     if (priority < 5) {
@@ -3860,7 +3926,12 @@ export class AudioEngine {
   private _drainVoiceQueue(at?: number): void {
     const now = at ?? this._voiceNowSec();
     this._pruneExpiredAnnouncements(now);
-    if (this._voicePlaying || this._voiceQueue.length === 0) return;
+    if (this._voicePlaying) return;
+    if (this._voiceQueue.length === 0) {
+      // The next report can expire or become obsolete during the breathing gap.
+      if (this._voiceDuckActive && !this._defeatMixActive) this.setVoiceDucking(false);
+      return;
+    }
 
     // Enforce global breathing gap since last finished voice line (1.2s Tier 1-3, 0s Tier 4-5)
     const peek = this._voiceQueue[0];
@@ -5100,6 +5171,10 @@ export class AudioEngine {
     { wx = null, wz = null, faction = this.localFaction, gain = 1.0 }: ExpansionSfxOptions = {}
   ): boolean {
     if (!cue || typeof cue !== 'string') return false;
+    // Each exchange emits a sound event even when its map ping or speech was
+    // suppressed. Count it before the 3–6 second effect's own playback gate.
+    const exchange = cue === 'relic_pickup' || cue === 'relic_dropped';
+    if (exchange) this._noteCoreExchange(this._voiceNowSec());
     if (this.muted || this.volume <= 0.005 || this.masterVolume <= 0.005) return false;
     const isNonCritical = NON_CRITICAL_RAPID_CUES.has(cue);
     const isCataclysmCue = cue === 'orbital_reentry' || cue === 'orbital_impact' || cue === 'orbital_aftershock';
@@ -5119,8 +5194,8 @@ export class AudioEngine {
         : this._spatialParams(wx, wz, { maxDist: 120, minGain: 0.12, panScale: 0.72 });
     if (!sp.audible) return false;
     const finalGain = gain * sp.gain;
-    const minCooldown = EXPANSION_CUE_COOLDOWNS[cue] ?? 0.12;
-    if (!this._ready(`exp_${cue}`, minCooldown)) return false;
+    const minCooldown = exchange ? 5 : (EXPANSION_CUE_COOLDOWNS[cue] ?? 0.12);
+    if (!this._ready(exchange ? 'exp_relic_transit' : `exp_${cue}`, minCooldown)) return false;
     const sampleCue = cue === 'orbital_aftershock' ? 'orbital_impact' : cue;
     const res = this._playSample(sampleCue, {
       ...sp,

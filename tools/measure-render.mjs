@@ -1,12 +1,14 @@
 /**
- * node tools/measure-render.mjs [map ID] [--stress] [--advance] [--profile] [--images] [--signage]
+ * node tools/measure-render.mjs [map ID] [--stress] [--advance] [--battlefronts] [--profile] [--images] [--signage]
  * Compare coarse chunks vs. per-instance clipping in the same high-quality scene.
  * Interleave blocks to limit thermal drift. Exclude warm-up and switch frames.
  * Compare G-buffer bytes against both the reference and a repeated draw.
  * --stress deploys six armies. --advance steps the simulation and pans the
  * camera. Compare that mode across revisions at the same frame sequence.
+ * --battlefronts deploys three simultaneous fights. Measure the normal clipped
+ * renderer over 330 moving frames after 30 warm-up frames at the center battle.
  * --profile samples upload and draw call sites on two untimed warm-up frames.
- * --images hashes the final composited pixels on three unsampled clipped frames.
+ * --images hashes the final composited pixels at regular intervals.
  * --signage draws live signs with repeatable Canvas2D atlas updates. Count buffer
  * submissions for signage and pre-bloom effects separately from texture uploads.
  * --warmup checks pipeline coverage and pixels on repeated match starts in an untimed run.
@@ -15,7 +17,7 @@
 import { parseArgs } from 'node:util';
 import { runInLocalPage, runToolMain } from './cdp-browser.mjs';
 
-async function runInPage(mapId, { stress, advance, profile, images, signage, warmup }) {
+async function runInPage(mapId, { stress, advance, battlefronts, profile, images, signage, warmup }) {
   const { SeededRNG } = await import('/src/engine/math.ts');
   const rng = new SeededRNG(137);
   Math.random = () => rng.next();
@@ -37,19 +39,41 @@ async function runInPage(mapId, { stress, advance, profile, images, signage, war
     return uploaded;
   });
   const renderer = await ComicRenderer.createAsync(canvas, models, { liveSignageEnabled: signage });
-  const { matchConfig, deployArmies } = await import('/tools/bench/scenarios.mjs');
+  const { matchConfig, deployArmies, deployBattlefronts } = await import('/tools/bench/scenarios.mjs');
   const sim = new Simulation(stress ? matchConfig(6, mapId) : { mapId, seed: 1337 });
   if (stress) {
     if (sim.teams.length !== 6) throw new Error('Stress runs need a six-player map');
-    deployArmies(sim, 6, 80);
+    if (battlefronts) deployBattlefronts(sim);
+    else deployArmies(sim, 6, 80);
   }
+  const initialUnits = sim.units.length;
   renderer.initMap(sim.map);
-  for (let i = 0; i < 60; i++) sim.step();
+  for (let i = 0; i < (battlefronts ? 40 : 60); i++) sim.step();
   const timer = gl.getExtension('EXT_disjoint_timer_query_webgl2');
   const prepare = renderer._prepareVisiblePropBatches;
   const coarse = (cam, light) => prepare.call(renderer, cam, light);
-  const counters = () => ({ uploads: 0, bytes: 0, instances: 0, signageBytes: 0, preBloomBytes: 0, signs: 0 });
+  const counters = () => ({
+    uploads: 0, bytes: 0, instances: 0, signageBytes: 0, preBloomBytes: 0, signs: 0,
+    ...(battlefronts && { terrainVertexBytes: 0, heightFieldBytes: 0 }),
+  });
   const counts = counters();
+  let terrainCpuMs = 0;
+  if (battlefronts) {
+    const sync = renderer._syncDynamicTerrain.bind(renderer);
+    renderer._syncDynamicTerrain = (state) => {
+      const before = counts.bytes;
+      const start = performance.now();
+      sync(state);
+      terrainCpuMs = performance.now() - start;
+      counts.terrainVertexBytes = counts.bytes - before;
+    };
+    const image = gl.texSubImage2D.bind(gl);
+    gl.texSubImage2D = (...args) => {
+      // The building height field stores two bytes per texel (RG8).
+      if (args[8] === renderer.groundLayers.heightFieldPixels) counts.heightFieldBytes += args[4] * args[5] * 2;
+      image(...args);
+    };
+  }
   if (signage) {
     const atlas = renderer.signageAtlas;
     const update = atlas.update.bind(atlas);
@@ -111,7 +135,8 @@ async function runInPage(mapId, { stress, advance, profile, images, signage, war
     return { mapId, stress, signage, ...await auditWarmup(renderer, sim, cameras, digest) };
   }
   const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
-  for (const pose of poses) {
+  const frameCount = battlefronts ? 360 : 144;
+  for (const pose of battlefronts ? [poses[1]] : poses) {
     renderer.ignoreFog = pose !== poses[0];
     const camera = new Camera({ ...pose, aspect: canvas.width / canvas.height });
     const times = [[], []];
@@ -120,10 +145,13 @@ async function runInPage(mapId, { stress, advance, profile, images, signage, war
     const profileSites = profile ? {} : undefined;
     const finalFrames = [];
     const queries = [];
-    for (let i = 0; i < 144; i++) {
+    const terrainTimes = [];
+    let peakProjectiles = 0;
+    let peakParticles = 0;
+    for (let i = 0; i < frameCount; i++) {
       await frame();
-      const mode = Math.floor(i / 12) % 2;
-      const sample = i >= 24 && i % 12 >= 2;
+      const mode = battlefronts ? 1 : Math.floor(i / 12) % 2;
+      const sample = battlefronts ? i >= 30 : i >= 24 && i % 12 >= 2;
       sites = i === 12 || i === 13 ? profileSites : undefined;
       if (advance) {
         if (i % 3 === 0) sim.step();
@@ -133,11 +161,17 @@ async function runInPage(mapId, { stress, advance, profile, images, signage, war
       const q = timer && sample ? gl.createQuery() : null;
       counts.uploads = counts.bytes = counts.instances = 0;
       counts.signageBytes = counts.preBloomBytes = counts.signs = 0;
+      if (battlefronts) counts.heightFieldBytes = 0;
       if (q) gl.beginQuery(timer.TIME_ELAPSED_EXT, q);
       const start = performance.now();
       renderer.render(sim, camera, null, 3 + i / 60, advance ? (i % 3) / 3 : 1);
       if (sample) {
         times[mode].push(performance.now() - start);
+        if (battlefronts) {
+          terrainTimes.push(terrainCpuMs);
+          peakProjectiles = Math.max(peakProjectiles, sim.projectiles.length);
+          peakParticles = Math.max(peakParticles, renderer._particles.length);
+        }
         for (const key of Object.keys(counts)) totals[mode][key] += counts[key];
       }
       if (i % 12 === 11) stats[mode] = { ...counts, ...renderer.getStats() };
@@ -190,7 +224,7 @@ async function runInPage(mapId, { stress, advance, profile, images, signage, war
       coarse(this._ambientCullBounds, this._shadowCullBounds);
       differences = compare();
     };
-    renderer.render(sim, camera, null, 3 + 144 / 60, 1);
+    renderer.render(sim, camera, null, 3 + frameCount / 60, 1);
     renderer._drawGBufferPass = draw;
     const overlayHashes = signage && images ? await Promise.all(readScene().map(digest)) : undefined;
     const error = gl.getError();
@@ -208,6 +242,15 @@ async function runInPage(mapId, { stress, advance, profile, images, signage, war
     const percentile = (values, p) => values.sort((a, b) => a - b)[Math.ceil(values.length * p) - 1] ?? null;
     const summary = (i) => ({
       ...stats[i],
+      ...(battlefronts && {
+        measuredFrames: times[i].length,
+        initialUnits,
+        peakProjectiles,
+        peakParticles,
+        meanTerrainVertexBytes: totals[i].terrainVertexBytes / times[i].length,
+        meanHeightFieldBytes: totals[i].heightFieldBytes / times[i].length,
+        p95TerrainCpuMs: percentile(terrainTimes, 0.95),
+      }),
       meanUploads: totals[i].uploads / times[i].length,
       meanBytes: totals[i].bytes / times[i].length,
       meanInstances: totals[i].instances / times[i].length,
@@ -220,11 +263,11 @@ async function runInPage(mapId, { stress, advance, profile, images, signage, war
       p95GpuMs: percentile(gpu[i], 0.95),
       gpuSamples: gpu[i].length,
     });
-    results.push({ pose, tick: sim.tick, units: sim.units.length, coarse: summary(0), clipped: summary(1),
+    results.push({ pose, tick: sim.tick, units: sim.units.length, coarse: battlefronts ? undefined : summary(0), clipped: summary(1),
       control, differences, hashes: await hashes, overlayHashes, finalFrames: images ? await Promise.all(finalFrames) : undefined, profileSites });
   }
   const debug = gl.getExtension('WEBGL_debug_renderer_info');
-  return { mapId, stress, advance, signage, browser: navigator.userAgent, renderer: debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),
+  return { mapId, stress, advance, ...(battlefronts && { battlefronts }), signage, browser: navigator.userAgent, renderer: debug && gl.getParameter(debug.UNMASKED_RENDERER_WEBGL),
     graphics: renderer.graphics, results };
 }
 
@@ -233,6 +276,7 @@ runToolMain(async () => {
     allowPositionals: true,
     options: {
       stress: { type: 'boolean', default: false },
+      battlefronts: { type: 'boolean', default: false },
       advance: { type: 'boolean', default: false },
       profile: { type: 'boolean', default: false },
       images: { type: 'boolean', default: false },
@@ -241,6 +285,10 @@ runToolMain(async () => {
     },
   });
   if (positionals.length > 1) throw new Error('Expected a single map ID');
+  if (values.battlefronts) {
+    values.stress = true;
+    values.advance = true;
+  }
   if (values.warmup && (values.images || values.profile || values.advance)) {
     throw new Error('Warmup runs its own camera and image checks. Use only --stress or --signage with it.');
   }

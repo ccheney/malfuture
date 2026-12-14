@@ -37,7 +37,41 @@ const COMBAT_CUE_SEVERITY: Record<string, number> = {
   unit_under_attack: 2,
   harvester_under_attack: 3,
   under_attack: 4,
+  yard_under_attack: 5,
+  yard_critical: 6,
+  yard_lost: 7,
 };
+
+const CORE_STATUS = new Set([
+  'enemy_relic',
+  'relic_picked_up',
+  'relic_dropped',
+  'relic_stolen',
+  'relic_secured',
+  'enemy_relic_socketed',
+]);
+
+/**
+ * Repeated handoffs at one location can be missing from the ping stream.
+ * The pickup/drop effect precedes its ping in the same batch. Fill just
+ * those gaps for fights the viewer sees or a friendly pickup, without
+ * creating a global map ping or identifying the carrier in the fog.
+ */
+export function unannouncedCoreCue(
+  kind: 'relic_pickup' | 'relic_dropped',
+  next: { kind: string; cue?: string } | undefined,
+  visible: boolean,
+  friendly: boolean
+): string | null {
+  const pickup = kind === 'relic_pickup';
+  if (!visible && !(pickup && friendly)) return null;
+  const announced =
+    next?.kind === 'announce' &&
+    (pickup ? next.cue === 'relic_picked_up' || next.cue === 'enemy_relic' : next.cue === 'relic_dropped');
+  if (announced) return null;
+  if (!pickup) return 'relic_dropped';
+  return friendly ? 'relic_picked_up' : 'enemy_relic';
+}
 
 /** Siege Protocol alert families supporting [B] JUMP and clean merging (#188). */
 export const SIEGE_ALERT_FAMILIES = new Set(['wave_telegraph', 'wave_boss', 'wave_event']);
@@ -88,6 +122,7 @@ const COMBAT_PING_KINDS = new Set(['attack', 'unit_attack', 'enemy']);
 
 /** The merge family of an announcer cue and its ping kind, or null for a notice with no place. */
 export function alertFamilyFor(cue?: string | null, pingKind?: string | null): string | null {
+  if (cue && CORE_STATUS.has(cue)) return 'core_status';
   if (cue === 'doomsday_launch' || cue === 'catalyst_launch' || pingKind === 'doomsday_launch') {
     return 'doomsday_launch';
   }
@@ -259,8 +294,15 @@ export class AlertStackModel {
           return c;
         }
         if (family === 'wave_event' && c.title === input.title) return c;
-        // Outside combat, mcv_transit, and wave_event, a place can hold different events (a core detected, then dropped).
-        if (family !== 'combat' && family !== 'mcv_transit' && family !== 'wave_event' && c.title !== input.title) {
+        // A new carrier replaces the previous status at this fight. Discovery
+        // and unrelated events at the same location keep their own chips.
+        if (
+          family !== 'core_status' &&
+          family !== 'combat' &&
+          family !== 'mcv_transit' &&
+          family !== 'wave_event' &&
+          c.title !== input.title
+        ) {
           continue;
         }
         const d = Math.hypot(c.x - (input.x as number), c.z - (input.z as number));
@@ -283,7 +325,8 @@ export class AlertStackModel {
     const severity = input.severity || 0;
     const match = this.findMatch(input, now);
     if (match) {
-      match.count += 1;
+      // The number of handoffs is not a count of cores.
+      if (match.family !== 'core_status') match.count += 1;
       match.refreshedAt = now;
       match.expiresAt = Math.max(match.expiresAt, now + ttl);
       if (severity >= match.severity) {

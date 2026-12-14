@@ -8,6 +8,7 @@ import { BIOME, fbm2D, computeRegularSpawns, type LegacyMapContext } from './con
 import {
   createCorner4PSpawns,
   forEachNoiseTile,
+  paintPlateauRim,
   paintDiskZone,
   paintFlatNoiseTerrain,
   pushCardinalAndDiagSalvageNodes,
@@ -481,27 +482,7 @@ export function applyCoreMultiRecipe(ctx: LegacyMapContext): boolean {
 
     // Elevated plateau cliff skirts around each spawn with wide asphalt ramps into the basin
     for (const s of spawns) {
-      const isWest = s.tx < GC;
-      const isNorth = s.tz < GC;
-      const b = {
-        minX: isWest ? s.tx - 7 : s.tx - 6,
-        maxX: isWest ? s.tx + 6 : s.tx + 7,
-        minZ: isNorth ? s.tz - 7 : s.tz - 6,
-        maxZ: isNorth ? s.tz + 6 : s.tz + 7,
-      };
-      for (let tz = b.minZ - 3; tz <= b.maxZ + 3; tz++) {
-        for (let tx = b.minX - 3; tx <= b.maxX + 3; tx++) {
-          if (tx < 1 || tx >= GS - 1 || tz < 1 || tz >= GS - 1) continue;
-          const inside = tx >= b.minX && tx <= b.maxX && tz >= b.minZ && tz <= b.maxZ;
-          if (!inside) {
-            const idx = tz * GS + tx;
-            biomes[idx] = BIOME.CLIFF;
-            heights[idx] = 1.15;
-            walkGrid[idx] = 0;
-            buildGrid[idx] = 0;
-          }
-        }
-      }
+      paintPlateauRim(ctx, s.tx - (s.tx < GC ? 7 : 6), s.tz - (s.tz < GC ? 7 : 6), 1.15);
       const dx = GC - s.tx;
       const dz = GC - s.tz;
       const len = Math.hypot(dx, dz) || 1;

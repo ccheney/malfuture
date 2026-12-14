@@ -1,4 +1,5 @@
-import { TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
+import { WORLD_SIZE, clamp } from '../../engine/math.js';
+import { resolveBridgeGeometry } from './bridgeGeometry.js';
 
 export interface FilletedPathPoint {
   x: number;
@@ -220,41 +221,25 @@ export function getBridgeObbList(bridges: ReadonlyArray<Record<string, any>> | u
   let mask = 0;
   for (let i = 0; i < len; i++) {
     const br = bridges[i];
-    if (br && br.state !== 'destroyed') mask |= 1 << (i & 30);
+    if (br && br.state !== 'destroyed') mask |= 1 << i;
   }
   const cached = _bridgeObbCache.get(bridges);
-  if (cached && cached.len === len && cached.mask === mask) return cached.obbs;
+  if (len <= 32 && cached && cached.len === len && cached.mask === mask) return cached.obbs;
   const out: BridgeObb[] = [];
   for (let i = 0; i < bridges.length; i++) {
     const br = bridges[i];
     if (!br || br.state === 'destroyed') continue;
-    const lenTiles = Number(br.length) || 6;
-    const axis = br.axis || 'z';
-    const cx =
-      typeof br.x === 'number'
-        ? br.x
-        : typeof br.wx === 'number'
-          ? br.wx
-          : ((Number(br.tx) || 0) + (axis === 'x' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
-    const cz =
-      typeof br.z === 'number'
-        ? br.z
-        : typeof br.wz === 'number'
-          ? br.wz
-          : ((Number(br.tz) || 0) + (axis === 'z' ? lenTiles * 0.5 : 0.5)) * TILE_SIZE;
-    const yaw = typeof br.yaw === 'number' && Number.isFinite(br.yaw) ? br.yaw : axis === 'x' ? Math.PI * 0.5 : 0;
-    const dx = Math.sin(yaw);
-    const dz = Math.cos(yaw);
+    const span = resolveBridgeGeometry(br);
     out.push({
-      cx,
-      cz,
-      dx,
-      dz,
-      px: Math.cos(yaw),
-      pz: -Math.sin(yaw),
-      halfLen: lenTiles * TILE_SIZE * 0.5 + 1.8,
+      cx: span.wx,
+      cz: span.wz,
+      dx: span.dx,
+      dz: span.dz,
+      px: span.px,
+      pz: span.pz,
+      halfLen: span.lenWorld * 0.5 + 1.8,
       halfWid: 3.4,
-      deckY: typeof br.y === 'number' && Number.isFinite(br.y) ? br.y : 0.22,
+      deckY: span.deckY,
     });
   }
   _bridgeObbCache.set(bridges, { mask, len, obbs: out });

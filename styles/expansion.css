@@ -674,6 +674,14 @@
   max-width: min(368px, calc(var(--ui-vw, 100vw) - 640px));
 }
 
+#app:has(> #ascendance-banner:not([hidden])) {
+  --below-ascendance: calc(80px + var(--ascendance-height, 142px));
+}
+
+#app:has(> .hudv2-diplomacy-drawer:not([hidden])):has(> #ascendance-banner:not([hidden])) {
+  --below-ascendance: calc(116px + var(--ascendance-height, 142px));
+}
+
 #app:has(> .hudv2-diplomacy-drawer:not([hidden])) > #ascendance-banner {
   top: 104px;
 }
@@ -739,6 +747,94 @@ body.observer-mode #app > #ascendance-banner {
 
 .ascendance-row[hidden] {
   display: none;
+}
+
+.core-delay-action {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  cursor: default;
+}
+
+.core-delay-action[hidden] {
+  display: none;
+}
+
+.core-delay-button {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid #2cf6ffab;
+  background: #0a303b;
+  color: #cbfcff;
+  font: 700 13px/1.15 var(--font-ui, sans-serif);
+  cursor: pointer;
+}
+
+.core-delay-time,
+.core-delay-remaining {
+  flex-shrink: 0;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.core-delay-time {
+  color: var(--voltaic, #2cf6ff);
+  font-weight: 800;
+}
+
+.core-delay-button:enabled:hover,
+.core-delay-button:enabled:active {
+  color: #06121a;
+  background: var(--voltaic, #2cf6ff);
+}
+
+.core-delay-button:enabled:hover .core-delay-time,
+.core-delay-button:enabled:active .core-delay-time {
+  color: inherit;
+}
+
+.core-delay-button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.core-delay-button:disabled {
+  border-color: #496371;
+  background: #0a1620;
+  color: #a5b9c4;
+  cursor: default;
+}
+
+.core-delay-button:disabled .core-delay-time {
+  color: inherit;
+}
+
+.core-delay-remaining {
+  color: #d4e4ed;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.monolith-siege-pill .core-delay-action {
+  gap: 6px;
+}
+
+.monolith-siege-pill .core-delay-button {
+  min-height: 26px;
+  padding: 3px 5px;
+  font-size: 11px;
+  gap: 4px;
+}
+
+.monolith-siege-pill .core-delay-remaining {
+  font-size: 10.5px;
 }
 
 .ascendance-head {

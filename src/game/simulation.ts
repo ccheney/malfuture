@@ -3,6 +3,7 @@
  * Pure ES module with zero DOM/WebGL dependencies.
  */
 
+import { updateUpkeep } from './sim/upkeep.js';
 import { MAP_SIZE, WORLD_SIZE, clamp, SeededRNG } from '../engine/math.js';
 import {
   SIM_DT,
@@ -842,6 +843,7 @@ export interface AlertPingOptions {
 export interface SimNetEvent {
   seq?: number;
   k: string;
+  time?: number;
   attackerType?: string;
   fx?: Partial<SimEffect>;
   aud?: SimBusAudioEvent;
@@ -1137,6 +1139,7 @@ export interface SimPathfinder {
   clearPropTiles: (tiles?: number[]) => void;
   _isTileWalkableFast: (tx: number, tz: number, teamAlliance: number, moveCode: number, teamId?: number) => boolean;
   isWorldWalkableFast: (wx: number, wz: number, teamAlliance: number, moveCode: number, teamId?: number) => boolean;
+  canMoveWorldFast: Pathfinder['canMoveWorldFast'];
   hasLineOfSight: (
     x0: number,
     z0: number,
@@ -1194,6 +1197,10 @@ export interface SimSerializableSubsystem {
 }
 
 export interface SimRelicSystem extends SimSerializableSubsystem {
+  sacrifices: number[];
+  replenishAt: number;
+  sacrificeCore: (team: number, id: number) => boolean;
+  markNetDirty: () => void;
   relics: SimRelicEntry[];
   cores: Array<{ socketBuildingId?: number | null; [key: string]: unknown }>;
   ascendance?: { active?: boolean; [key: string]: unknown } | null;
@@ -1231,6 +1238,7 @@ export interface SimCacheVaultSystem extends SimSerializableSubsystem {
 }
 
 export interface SimWorldMechanics extends SimSerializableSubsystem {
+  markNetDirty: () => void;
   sacredSites: Array<Record<string, unknown>>;
   techLandmarks: Array<{
     id: number | string;
@@ -1345,6 +1353,7 @@ export interface SimHazardSystem extends SimSerializableSubsystem {
 }
 
 export interface SimStrategySystem extends SimSerializableSubsystem {
+  markNetDirty: () => void;
   diplomacy?: Record<string, { stance: string; [key: string]: unknown }>;
   update: (dt: number) => void;
   getTeamPowerBonus?: (team: number) => number;
@@ -1551,7 +1560,7 @@ export class Simulation {
   _collapsingProps: SimProp[];
   _propById: Map<number, SimProp>;
   craters: SimCrater[];
-  _craterHistory?: Array<{ wx: number; wz: number; x?: number; z?: number; radius: number; depth: number }>;
+  _craterHistory?: Array<{ wx: number; wz: number; radius: number; depth: number; time: number }>;
   structuralBreakups: StructuralBreakup[] = [];
   rubblePiles: SimRubblePile[];
   wreckage: SimWreckage[];
@@ -2717,6 +2726,7 @@ export class Simulation {
       this._rebuildUnitSpatialGrid();
       this._updateOrbitalSatellite(stepDt);
       this._updateSalvageAndAlloy(stepDt);
+      updateUpkeep(this, stepDt);
       this._updateProduction(stepDt);
       this._updateBuildings(stepDt);
 

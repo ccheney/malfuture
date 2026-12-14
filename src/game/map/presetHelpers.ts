@@ -142,6 +142,22 @@ export function paintDiskZone(
   }
 }
 
+// The two raised presets share a 14-tile pad on the legacy recipe grid.
+// Keep the full three-tile skirt for highway routing and starter placement.
+// The final openings are cut on the playfield grid in spawnRidges.ts.
+export function paintPlateauRim(ctx: LegacyMapContext, left: number, top: number, height: number): void {
+  const { GS, biomes, heights, walkGrid, buildGrid } = ctx;
+  for (let z = -3; z < 17; z++) {
+    for (let x = -3; x < 17; x++) {
+      if (x >= 0 && z >= 0 && x < 14 && z < 14) continue;
+      const i = (top + z) * GS + left + x;
+      biomes[i] = BIOME.CLIFF;
+      heights[i] = height;
+      walkGrid[i] = buildGrid[i] = 0;
+    }
+  }
+}
+
 /**
  * Paints a list of solid cliff bank rectangles.
  */

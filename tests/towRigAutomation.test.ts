@@ -9,6 +9,7 @@ import {
   TOW_AUTO_LOW_HP,
   TOW_AUTO_RETREAT_S,
   TOW_AUTO_GUARD_LEASH,
+  TOW_AUTO_HOME_LEASH,
   TOW_AUTO_MANUAL_RESUME_S,
   TOW_AUTO_PASS_TICKS,
   type TowAutoEntry,
@@ -283,14 +284,10 @@ test('a tow order out of range drives the rig over and latches, even once the te
 });
 
 test('auto-salvage state survives save/restore and the net snapshot', () => {
-  const { sim, ref } = setup();
-  const far = pointAlongPath(sim, ref, 60);
-  const wreck = pushWreck(sim, far);
-  must(sim.spawnUnit(0, 'scout', far.x + 1, far.z, 0));
-  const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
-  runPass(sim);
+  const { sim, wreck, rig } = fetchUnderway();
   const before = must(entryOf(sim, rig));
   assert.equal(before.mode, 'fetch');
+  assert.equal(before.targetId, wreck.id);
 
   const restored = makeSim();
   restored.restoreState(sim.serializeState());
@@ -487,14 +484,9 @@ test('a tow order on one team leaves another team’s claim on the same wreck al
 
 test('Hold set mid-fetch or mid-haul stops the rig where it is', () => {
   {
-    const { sim, ref } = setup();
-    const far = pointAlongPath(sim, ref, 50);
-    pushWreck(sim, far);
-    must(sim.spawnUnit(0, 'scout', far.x + 1, far.z, 0));
-    const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
-    runPass(sim);
+    const { sim, rig } = fetchUnderway('field');
     assert.equal(entryOf(sim, rig)?.mode, 'fetch');
-    run(sim, 1);
+    assert.equal(rig.state, 'MOVING');
     assert.ok(sim.executeNetCommand(0, 'setStance', { unitIds: [rig.id], stance: 'hold' }));
     runPass(sim);
     assert.equal(entryOf(sim, rig)?.mode, 'guard');
@@ -619,11 +611,19 @@ interface AutoInternals {
   addHotZone(team: number, x: number, z: number, now: number): void;
 }
 
-/** A rig on its way to a wreck 40 units out, with a scout keeping the wreck in sight. */
-function fetchUnderway(): { sim: Simulation; ref: { x: number; z: number }; wreck: Wreck; rig: SimUnitState } {
+/** Keep the wreck within the home leash even on a straight road out of the base. */
+function fetchUnderway(start: 'refinery' | 'field' = 'refinery'): {
+  sim: Simulation;
+  ref: { x: number; z: number };
+  wreck: Wreck;
+  rig: SimUnitState;
+} {
   const { sim, ref } = setup();
-  const { wreck } = spottedWreck(sim, ref, 40);
-  const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
+  const { wreck } = spottedWreck(sim, ref, TOW_AUTO_HOME_LEASH);
+  // Stop tests need open ground where harvesters leaving the refinery
+  // cannot push an idle rig through unit separation.
+  const at = start === 'field' ? pointAlongPath(sim, ref, 15) : { x: ref.x, z: ref.z + 3 };
+  const rig = must(sim.spawnUnit(0, 'towrig', at.x, at.z, 0));
   runPass(sim);
   assert.equal(entryOf(sim, rig)?.targetId, wreck.id, 'the rig sets out for the wreck');
   run(sim, 2);
@@ -662,7 +662,8 @@ test('a rig hit on its way to a wreck drops the job, marks the spot for the team
 });
 
 test('a rig hit with no base left to go home to stops instead of driving on to the wreck', () => {
-  const { sim, wreck, rig } = fetchUnderway();
+  const { sim, wreck, rig } = fetchUnderway('field');
+  assert.equal(rig.state, 'MOVING');
   for (const b of sim.buildings) {
     if (b.team === 0 && ['refinery', 'smelter', 'yard', 'extractor'].includes(b.type)) b.hp = 0;
   }
@@ -679,6 +680,7 @@ test('a rig hit with no base left to go home to stops instead of driving on to t
   sim.damageUnit(rig, 60, null);
   runPass(sim);
   assert.equal(entryOf(sim, rig)?.mode, 'retreat', 'the rig retreats');
+  assert.equal(rig.state, 'IDLE', 'with no base the rig cancels the fetch move');
   const before = Math.hypot(wreck.x - rig.x, wreck.z - rig.z);
   run(sim, 2);
   const goal = rig.moveGoal;

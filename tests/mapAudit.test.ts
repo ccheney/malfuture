@@ -86,10 +86,10 @@ function collectReports(): CollectedReports {
     sim.getTeamFog(0)?.grid.fill(FOG_VISIBLE);
     const simLike = sim as unknown as Parameters<typeof getInspectableMapObjects>[0];
     for (const obj of getInspectableMapObjects(simLike, 0)) {
-      if (obj.kind === 'vignette') continue;
+      assert.notEqual(obj.kind, 'vignette', `${key}: decorative scenery must be absent from the picker`);
       const picked = pickMapObjectAtScreen(simLike, 0, 0, 0, null, 0, 0, { wx: obj.x, wz: obj.z });
       const text = `${key}: pick at ${obj.kind} ${obj.id} returned ${picked ? picked.kind : 'nothing'}`;
-      if (!picked || picked.kind === 'vignette') pickProblems.push(text);
+      if (!picked) pickProblems.push(text);
       else if (picked.kind !== obj.kind) objectiveOverlaps.push(text);
     }
   };
@@ -256,7 +256,7 @@ test('Map audit sweep shards: the 200 configs are covered exactly once by the sh
 test('Phase 2a Map Audit: all 21 presets enforce the scene kit rows (#55)', () => {
   const { presets: reports, pickProblems, objectiveOverlaps } = collectReports();
   assertEveryMap('presets', reports, (report) => assertPhase2aRows(report.mapId, report));
-  assert.deepEqual(pickProblems.slice(0, 10), [], `${pickProblems.length} objective picks returned a scene card (#51)`);
+  assert.deepEqual(pickProblems.slice(0, 10), [], `${pickProblems.length} objective picks returned nothing (#51)`);
   console.info('[mapAudit] Objective picks that return another objective (not scene cards):', objectiveOverlaps.length);
   console.info('[mapAudit] Phase 2a Presets Summary:', JSON.stringify(summarizePhase2a('presets-21', reports)));
 });

@@ -4,8 +4,10 @@ import { BIOME, generateMap } from '../src/game/mapGen.js';
 import { composeNeighborhoods } from '../src/engine/render/neighborhoods.js';
 import { getLandscapePlan, paintLandscape } from '../src/engine/render/landscapePlan.js';
 import { indexGroundCover, updateGroundCover, releaseGroundCover } from '../src/engine/render/groundCover.js';
+import { prepareSwarmFlight } from '../src/engine/render/swarmFlight.js';
+import { cropTypes } from '../src/assets/environment/farmland.js';
 import { woodlandTypes } from '../src/assets/environment/woodlands.js';
-import type { RendererContext, RenderableItem } from '../src/engine/render/programsAndBuffers.js';
+import type { RendererContext } from '../src/engine/render/programsAndBuffers.js';
 import { maglevClearance } from '../src/game/map/maglevClearance.js';
 import { STREET_STAGE, FRONTAGE_DEPTH } from '../src/game/map/cityGrowth.js';
 import { TILE_SIZE } from '../src/engine/math.js';
@@ -71,7 +73,7 @@ test('only drawn entities open the canopy; roots clear at buildings and craters 
   const craterDepth = new Float32Array(64);
   const ctx = { map: { craterDepth }, mapSize: 8, _propBatches: [batch] } as unknown as RendererContext;
   indexGroundCover(ctx);
-  const unit = { wx: 5, wz: 5, inCamera: true, inShadow: true, entity: { team: 0 } } as RenderableItem;
+  const unit = { wx: 5, wz: 5, inCamera: true, inShadow: true, isBuilding: false, entity: { team: 0, kind: 'unit' } };
   updateGroundCover(ctx, [unit], null);
   assert.ok(data[6] < -1 && data[3] === 1);
   batch._dirty = false;
@@ -87,5 +89,50 @@ test('only drawn entities open the canopy; roots clear at buildings and craters 
   craterDepth[18] = 0;
   updateGroundCover(ctx, [], null, 2);
   assert.equal(data[3], 1);
+  releaseGroundCover(ctx);
+});
+
+test('a swarm flying over grain never cuts holes through the field or invalidates its instance buffer', () => {
+  const type = cropTypes.grain[0];
+  const props = Array.from({ length: 25 }, (_, i) => ({
+    type,
+    stage: 'crop',
+    x: 11 + (i % 5) * 2,
+    z: 11 + Math.floor(i / 5) * 2,
+  }));
+  const data = new Float32Array(props.flatMap(({ x, z }) => [x, 0, z, 1, 0, 0.4, -1, 0.4]));
+  const before = data.slice();
+  const batch = { type, chunks: [{ props, data }], _dirty: false };
+  const ctx = {
+    mapSize: 16,
+    _propBatches: [batch],
+    _isFriendlyTeam: () => true,
+    sampleTerrainHeight: () => 0,
+  } as unknown as RendererContext;
+  indexGroundCover(ctx);
+  const swarm = { id: 1, team: 0, count: 24, x: 15, z: 15, phase: 'attacking' };
+  for (let i = 0; i < 30; i++) {
+    const flight = prepareSwarmFlight(ctx, { activeSwarms: [swarm], time: i / 30 }, 1, null)!;
+    assert.equal(flight.count, swarm.count);
+    const items = flight.pool.map((entity) => ({
+      entity,
+      wx: entity.x,
+      wz: entity.z,
+      inCamera: true,
+      inShadow: true,
+      isBuilding: false,
+    }));
+    updateGroundCover(ctx, items, null);
+    assert.equal(batch._dirty, false);
+  }
+  // A flying wreck uses the building draw pass, but has no ground footprint.
+  const center = { wx: 15, wz: 15, inCamera: true, inShadow: true, isBuilding: true, entity: { flying: true } };
+  updateGroundCover(ctx, [center], null);
+  assert.deepEqual(data, before);
+  const vehicle = { ...center, isBuilding: false, entity: { team: 0, kind: 'unit', type: 'tank' } };
+  updateGroundCover(ctx, [vehicle], null);
+  assert.equal(data[12 * 8 + 3], 0);
+  updateGroundCover(ctx, [], null);
+  assert.deepEqual(data, before);
   releaseGroundCover(ctx);
 });

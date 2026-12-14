@@ -6,6 +6,7 @@
  * and tears down synchronously (<1 ms) when skipped.
  */
 
+import { INTRO_TITLE_HOLD_MS } from '../engine/introTimeline.js';
 import { t } from '../i18n/format.js';
 
 export interface MatchIntroTitleOptions {
@@ -205,7 +206,7 @@ export function createMatchIntroOverlay(parentEl?: HTMLElement | null): MatchInt
     void titleCard.offsetWidth;
     titleCard.classList.add('is-visible');
 
-    // Fast fade-in (~0.28s), hold ~2.0s, fade out over ~1.0s
+    // Both the flyover and the static reduced-motion card get the full reading window.
     fadeOutTimer = setTimeout(() => {
       fadeOutTimer = null;
       titleCard.classList.remove('is-visible');
@@ -220,7 +221,7 @@ export function createMatchIntroOverlay(parentEl?: HTMLElement | null): MatchInt
           root.classList.remove('is-reduced-motion', 'is-retracting');
         }
       }, 1050);
-    }, 2280);
+    }, INTRO_TITLE_HOLD_MS);
   };
 
   const setCurtainOpacity = (opacity: number) => {

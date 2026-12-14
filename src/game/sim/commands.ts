@@ -11,6 +11,7 @@ import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { airliftMethods } from './airlift.js';
 import { inDropshipRange } from './airliftRules.js';
 import { canAttackLayer } from './airCombat.js';
+import { groundMoveCode } from './movementHeight.js';
 import {
   assignHarvesterCrystalPath,
   getFootprintBlocker,
@@ -153,8 +154,7 @@ export const commandsMethods = {
       return [{ x: tx, z: tz }];
     }
     const alliance = this._getAlliance(u.team);
-    const movementClass = u.movementClass || (u.maglev ? 'hover' : 'ground');
-    const moveCode = movementClass === 'hover' || u.canCrossWater ? 1 : 0;
+    const movementClass = groundMoveCode(u) ? 'hover' : 'ground';
     const path = this.pathfinder.findPathWorld(u.x, u.z, tx, tz, {
       teamAlliance: alliance,
       teamId: u.team,
@@ -169,25 +169,14 @@ export const commandsMethods = {
       u.pathBlocked = true;
       u.pathBlockedReason = 'no_path';
     }
-    if (!this.pathfinder.isWorldWalkableFast(tx, tz, alliance, moveCode, u.team)) {
-      const partial = this.pathfinder.findPathWorld(u.x, u.z, tx, tz, {
-        teamAlliance: alliance,
-        teamId: u.team,
-        movementClass,
-        allowPartial: true,
-      });
-      if (partial.length > 0) return partial;
-      const startTile = this.map.worldToTile(u.x, u.z);
-      const goalTile = this.map.worldToTile(tx, tz);
-      const nearest = this.pathfinder.findNearestWalkable(goalTile.tx, goalTile.tz, 14, startTile.tx, startTile.tz, {
-        teamAlliance: alliance,
-        teamId: u.team,
-        movementClass,
-      });
-      if (nearest) return [this.map.tileToWorld(nearest.tx, nearest.tz)];
-      return [];
-    }
-    return [{ x: tx, z: tz }];
+    // A walkable goal may be on a disconnected shore. Advance only as
+    // far as a real path reaches, never directly toward an isolated tile.
+    return this.pathfinder.findPathWorld(u.x, u.z, tx, tz, {
+      teamAlliance: alliance,
+      teamId: u.team,
+      movementClass,
+      allowPartial: true,
+    });
   },
 
   setUnitStance(this: Simulation, unitIds: number | number[], stance: string): boolean {
@@ -366,6 +355,7 @@ export const commandsMethods = {
         this.issueEngineerAction([u.id], target.id, { queue });
         return;
       }
+      if (target.kind === 'building' && this.isAllyTeam(u.team, target.team)) return;
       if (!u.weapon || !canAttackLayer(u.weapon, target.flying)) return;
       if (typeof target.team === 'number' && this.isEnemyTeam(u.team, target.team)) {
         const concealed =

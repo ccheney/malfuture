@@ -8,7 +8,14 @@ import { popupText, type PopupText } from './simTextKeys.js';
 import { breakWorldStructure } from './sim/structuralDebris.js';
 import { destructionStyle } from './destructionStyle.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, SeededRNG, clamp, lerpAngle } from '../engine/math.js';
-import { RESEARCH, RESEARCH_ORDER, UNITS, VETERANCY, getUnitVetXpThreshold, resolveUnitDef } from './config.js';
+import {
+  getFactionResearchOrder,
+  UNITS,
+  VETERANCY,
+  getUnitVetXpThreshold,
+  resolveResearchDef,
+  resolveUnitDef,
+} from './config.js';
 import { detonateCrystal } from './crystalSim.js';
 import type { CrystalSimLike } from './crystalSim.js';
 import type { SimulationLike, TeamState, UnitState } from './types.js';
@@ -155,7 +162,7 @@ export interface CacheVaultSimLike extends Omit<SimulationLike, 'map' | 'relics'
   spawnUnit?: (team: number, type: string, x: number, z: number, yaw?: number) => unknown;
   createCrater?: (x: number, z: number, radius: number, depth: number) => void;
   damageUnit?: (unit: UnitState, dmg: number, source: unknown, opts?: Record<string, unknown>) => void;
-  _applyResearchBonus?: (team: number, techId: string) => void;
+  _applyResearchBonuses?: (team: number, techId: string) => void;
   recalculateEconomy?: () => void;
 }
 
@@ -944,14 +951,18 @@ export class CacheVaultSystem {
     } else if (vault.rewardType === 'tech') {
       const ts = sim?.teams?.[team];
       if (ts && ts.research) {
-        const unresearched = RESEARCH_ORDER.filter((id) => RESEARCH[id] && !ts.research.has(id));
+        // Free discoveries bypass building requirements and costs. Keep faction
+        // restrictions and paid projects intact, with one draw in catalog order.
+        const unresearched = getFactionResearchOrder(ts.faction).filter(
+          (id) => !ts.research.has(id) && !ts.queues?.research?.some((q) => q.id === id || q.type === id)
+        );
         if (unresearched.length > 0) {
           const pickIdx = rngInt(this._rng(), 0, unresearched.length - 1, this._fallbackRng);
           const techId = unresearched[pickIdx];
           ts.research.add(techId);
-          sim._applyResearchBonus?.(team, techId);
-          sim.recalculateEconomy?.();
-          const techName = RESEARCH[techId]?.short || techId;
+          if (sim._applyResearchBonuses) sim._applyResearchBonuses(team, techId);
+          else sim.recalculateEconomy?.();
+          const techName = resolveResearchDef(techId, ts.faction)?.short || techId;
           this._emitPopup(
             popupText('popup.vaultTech', { name: techName, researchId: techId, faction: ts.faction || 'ironbloom' }),
             vault.x,

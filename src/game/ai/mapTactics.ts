@@ -114,6 +114,7 @@ export interface DisasterAdaptationResult {
 export interface GarrisonEjectResult {
   eligibleInfantry: AIUnitState[];
   ejectedGarrisonIds: Array<number | string>;
+  unsafeGarrisonIds: Set<number | string>;
 }
 
 export interface StealthSweepTarget {
@@ -509,13 +510,14 @@ export function handleGarrisonEjectAndFilter(
 ): GarrisonEjectResult {
   const eligibleInfantry = myUnits.filter((u) => isGarrisonEligibleInfantry(u));
   const ejectedGarrisonIds: Array<number | string> = [];
+  const unsafeGarrisonIds = new Set<number | string>();
   if (!sim || !perceptionSnap) {
-    return { eligibleInfantry, ejectedGarrisonIds };
+    return { eligibleInfantry, ejectedGarrisonIds, unsafeGarrisonIds };
   }
 
   const garrisons = perceptionSnap.knownGarrisons || [];
   if (garrisons.length === 0) {
-    return { eligibleInfantry, ejectedGarrisonIds };
+    return { eligibleInfantry, ejectedGarrisonIds, unsafeGarrisonIds };
   }
 
   const now = perceptionSnap.time ?? sim.time ?? 0;
@@ -527,7 +529,7 @@ export function handleGarrisonEjectAndFilter(
 
   for (let i = 0; i < garrisons.length; i++) {
     const g = garrisons[i];
-    if (!g || g.destroyed || g.owner !== teamId || g.occupantCount <= 0) continue;
+    if (!g || g.destroyed) continue;
 
     const hpFrac = g.maxHp > 0 ? g.hp / g.maxHp : 1;
     const lowHp = hpFrac < GARRISON_LOW_HP_FRAC;
@@ -541,6 +543,11 @@ export function handleGarrisonEjectAndFilter(
         break;
       }
     }
+
+    // The same hazard must also prevent immediate re-entry after evacuation,
+    // including when the last occupant leaving turns the strongpoint neutral.
+    if (lowHp || clearerNearby) unsafeGarrisonIds.add(g.id);
+    if (g.owner !== teamId || g.occupantCount <= 0) continue;
 
     let crisisEject = false;
     if (inCrisis) {
@@ -568,7 +575,7 @@ export function handleGarrisonEjectAndFilter(
     }
   }
 
-  return { eligibleInfantry, ejectedGarrisonIds };
+  return { eligibleInfantry, ejectedGarrisonIds, unsafeGarrisonIds };
 }
 
 /**
@@ -677,40 +684,47 @@ export function handleInteractiveMapPlays(
     | null
     | undefined;
   const train = maglev?.active !== false ? maglev?.train : null;
-  if (
-    enemyOwnsWaystation &&
-    train &&
-    train.hp > 0 &&
-    train.state !== 'derailed' &&
-    isFogVisible(fog, train.x, train.z)
-  ) {
+  const trainVisible =
+    enemyOwnsWaystation && train && isFogVisible(fog, train.x, train.z) && train.hp > 0 && train.state !== 'derailed';
+  if (train) {
     const candidates: number[] = [];
-    for (let ui = 0; ui < myUnits.length; ui++) {
-      const u = myUnits[ui];
-      if (busyUnitIds.has(u.id) || !isCombatUnit(u)) continue;
-      if (
-        u.state &&
-        u.state !== 'IDLE' &&
-        u.state !== 'ATTACK_MOVE' &&
-        u.state !== 'MOVE' &&
-        u.state !== 'MOVING' &&
-        u.state !== 'ATTACK' &&
-        u.state !== 'ATTACKING'
-      ) {
+    const release: number[] = [];
+    let engaged = 0;
+    for (const u of myUnits) {
+      if (u.team !== teamId || busyUnitIds.has(u.id)) continue;
+      const distance = trainVisible ? Math.hypot(u.x - train.x, u.z - train.z) : Infinity;
+      if (u.attackTargetId === 'maglev:train') {
+        // Do not pursue a passing train across the map, or refresh an order
+        // already in progress on every tactical update.
+        if (distance > MAGLEV_ENGAGE_RADIUS) release.push(u.id);
+        else {
+          engaged++;
+          busyUnitIds.add(u.id);
+        }
         continue;
       }
-      if (Math.hypot(u.x - train.x, u.z - train.z) <= MAGLEV_ENGAGE_RADIUS) {
-        candidates.push(u.id);
-      }
+      if (
+        distance > MAGLEV_ENGAGE_RADIUS ||
+        u.state !== 'IDLE' ||
+        u.hasRelicId != null ||
+        u.isDecoy ||
+        u.boardTargetId != null ||
+        !isCombatUnit(u)
+      )
+        continue;
+      const weapon = u.weapon ?? UNITS[u.type]?.weapon;
+      if (weapon && !weapon.airOnly && distance <= weapon.range + 2) candidates.push(u.id);
     }
-    if (candidates.length >= MAGLEV_MIN_SQUAD) {
+    if (release.length) sim.executeNetCommand?.(teamId, 'stop', { unitIds: release });
+    const ids = candidates.slice(0, Math.max(0, MAGLEV_MIN_SQUAD - engaged));
+    if (ids.length && engaged + ids.length >= MAGLEV_MIN_SQUAD) {
       const ordered =
-        Boolean(sim.executeNetCommand?.(teamId, 'attackTarget', { unitIds: candidates, targetId: 'maglev:train' })) ||
-        (typeof sim.issueAttack === 'function' ? (sim.issueAttack(candidates, 'maglev:train'), true) : false);
+        Boolean(sim.executeNetCommand?.(teamId, 'attackTarget', { unitIds: ids, targetId: 'maglev:train' })) ||
+        (typeof sim.issueAttack === 'function' ? (sim.issueAttack(ids, 'maglev:train'), true) : false);
       if (ordered) {
-        for (let ci = 0; ci < candidates.length; ci++) {
-          busyUnitIds.add(candidates[ci]);
-          maglevAttackUnitIds.push(candidates[ci]);
+        for (const id of ids) {
+          busyUnitIds.add(id);
+          maglevAttackUnitIds.push(id);
         }
       }
     }

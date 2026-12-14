@@ -312,35 +312,40 @@ test('patrolling UGVs attack an enemy that walks into the base, stay on patrol, 
   const sentry = pack[0];
   for (let i = 0; i < 400 && !(entryOf(sim, sentry)?.mode === 'dwell' && sentry.state === 'IDLE'); i++)
     sim.step(SIM_DT);
-  must(entryOf(sim, sentry)).until = sim.time + 120;
+  const post = must(entryOf(sim, sentry));
+  const resumeAt = post.until;
+  post.until = sim.time + 120;
   const start = pointOutside(sim, 4);
   const enemy = must(sim.spawnUnit(1, 'droid', start.x, start.z, 0));
   enemy.hp = enemy.maxHp = 1400;
   sim.issueMove([enemy.id], sentry.x, sentry.z);
   const firing = new Set<string>();
-  let lastHp = enemy.hp;
+  const fire = sim._fireWeapon.bind(sim);
+  sim._fireWeapon = (attacker, weapon, target) => {
+    const shooter = pack.find((u) => u.id === attacker.id);
+    if (shooter && target.id === enemy.id) firing.add(must(entryOf(sim, shooter)).mode);
+    fire(attacker, weapon, target);
+  };
   let twin: Simulation | null = null;
   for (let i = 0; i < Math.round(60 / SIM_DT) && enemy.hp > 0; i++) {
     sim.step(SIM_DT);
-    if (enemy.hp < lastHp) {
-      for (const u of pack.filter((p) => p.hp > 0)) {
-        if (Math.hypot(u.x - enemy.x, u.z - enemy.z) <= 11.5) firing.add(entryOf(sim, u)?.mode ?? 'none');
-      }
-      if (!twin) {
-        twin = makeSim();
-        twin.restoreState(JSON.parse(JSON.stringify(sim.serializeState())));
-        assertLockstep(sim, twin, 6, [...pack.map((u) => u.id), enemy.id]);
-      }
+    if (!twin && enemy.hp < enemy.maxHp) {
+      twin = makeSim();
+      assert.ok(twin.restoreState(JSON.parse(JSON.stringify(sim.serializeState()))));
+      assertLockstep(sim, twin, 6, [...pack.map((u) => u.id), enemy.id]);
     }
-    lastHp = enemy.hp;
     for (const u of pack) {
       if (u.hp > 0) assert.equal(entryOf(sim, u)?.manual, false, 'a fight is not a player order');
     }
   }
+  assert.ok(twin, 'the save was replayed during combat');
   assert.ok(enemy.hp <= 0, 'the intruder was destroyed');
   assert.ok(firing.has('travel') && firing.has('dwell'), `units fought from patrol drives and stops: ${[...firing]}`);
   const alive = pack.filter((u) => u.hp > 0);
   assert.ok(alive.length > 0);
+  // If the sentry survived, release the test's forced pause before checking
+  // that every surviving unit resumes choosing its own destinations.
+  if (post.mode === 'dwell') post.until = resumeAt;
   const seqAfterFight = alive.map((u) => must(entryOf(sim, u)).seq);
   run(sim, 15);
   alive.forEach((u, i) => assert.ok(must(entryOf(sim, u)).seq > seqAfterFight[i], 'it picked a new patrol point'));
@@ -374,7 +379,7 @@ test('a team with two bases patrols each with its own units, and a team with no 
   homeA.forEach((u, i) => assert.ok(Math.hypot(u.x - parked[i].x, u.z - parked[i].z) < 0.5, 'no yard, no patrol'));
 });
 
-test('UGVs on AI teams, on net clients and in Tactical Gauntlet are left alone', () => {
+test('UGVs with AI disabled, on net clients and in Tactical Gauntlet are left alone', () => {
   {
     const sim = makeSim();
     const [u] = spawnPack(sim, 'droid', 1, 1);
@@ -382,7 +387,7 @@ test('UGVs on AI teams, on net clients and in Tactical Gauntlet are left alone',
     assert.equal(sim.teams[1].isHuman, false);
     run(sim, 10);
     assert.equal(entryOf(sim, u), undefined);
-    assert.ok(Math.hypot(u.x - start.x, u.z - start.z) < 1, 'an AI unit is left to its AI');
+    assert.ok(Math.hypot(u.x - start.x, u.z - start.z) < 1, 'a disabled opponent must stay put');
   }
   {
     const sim = makeSim();
@@ -402,18 +407,47 @@ test('UGVs on AI teams, on net clients and in Tactical Gauntlet are left alone',
   }
 });
 
-test('AI takeover hands a team’s UGVs to the AI and reclaiming the seat puts them back on patrol', () => {
+test('AI takeover and human reclaim keep an existing base patrol running', () => {
   const sim = makeSim();
   const [u] = spawnPack(sim, 'droid', 1);
   const auto = strat(sim).ugvPatrol;
   runPass(sim);
-  assert.ok(auto.entries.has(u.id));
+  const entry = must(auto.entries.get(u.id));
   assert.ok(sim.executeNetCommand(0, 'aiTakeover', { difficulty: 'normal' }));
   runPass(sim);
-  assert.equal(auto.entries.has(u.id), false);
+  assert.equal(auto.entries.get(u.id), entry);
+  assert.ok(auto.isOnPatrol(u.id));
   assert.ok(sim.executeNetCommand(0, 'humanReclaim', {}));
   runPass(sim);
-  assert.equal(auto.entries.get(u.id)?.manual, depth(sim, u.x, u.z) < 0);
+  assert.equal(auto.entries.get(u.id), entry);
+  assert.ok(auto.isOnPatrol(u.id));
+});
+
+test('AI droids patrol between orders, yield to an assignment and report that state to guests', () => {
+  const options = { ...SIM_OPTIONS, enableAI: true, difficulty: 'easy' };
+  const sim = new Simulation(options);
+  const auto = strat(sim).ugvPatrol;
+  const [droid, rocket, purge] = ['droid', 'rocket', 'purge'].map((type, i) => {
+    const yard = yardOf(sim, 1);
+    return must(sim.spawnUnit(1, type, yard.x + 5 + i * 2, yard.z + 8));
+  });
+  const start = { x: droid.x, z: droid.z };
+  run(sim, 4);
+  for (const u of [droid, rocket, purge]) {
+    assert.ok(auto.isOnPatrol(u.id), u.type);
+    assert.ok(depth(sim, u.x, u.z, 1) >= 0);
+  }
+  assert.ok(Math.hypot(droid.x - start.x, droid.z - start.z) > 2);
+  const guest = new Simulation({ ...options, isNetClient: true });
+  guest.applyNetSnapshot(sim.packNetSnapshot());
+  assert.deepEqual(strat(guest).ugvPatrol.packNet(), auto.packNet());
+
+  sim.issueMove([droid.id], start.x, start.z);
+  assert.equal(auto.isOnPatrol(droid.id), false);
+  assert.equal(auto.entries.get(droid.id)?.manual, true);
+  sim.issueStop([droid.id]);
+  run(sim, UGV_PATROL_MANUAL_RESUME_S + 1);
+  assert.ok(auto.isOnPatrol(droid.id), 'resume when available at home');
 });
 
 test('a save taken mid-patrol plays out the same once restored', () => {

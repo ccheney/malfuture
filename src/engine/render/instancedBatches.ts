@@ -5,6 +5,7 @@
  */
 
 import { gatherCrystalInstances } from './crystalBatches.js';
+import { visibleBridgeSurface } from './bridgeSurface.js';
 import { CHUNK_GRID, ChunkMask } from './chunkMask.js';
 import { indexGroundCover, releaseGroundCover } from './groundCover.js';
 import { variantSource, softScenery } from '../../assets/environment/catalog.js';
@@ -685,8 +686,16 @@ export const instancedBatchesMethods = {
     return out;
   },
 
-  _updateAmbientBatches(this: RendererContext, sim: RenderSimulationLike | null | undefined, camera: CameraLike): void {
+  _updateAmbientBatches(
+    this: RendererContext,
+    sim: RenderSimulationLike | null | undefined,
+    camera: CameraLike,
+    world = sim
+  ): void {
     const gl = this.gl;
+    // Under load, sim can be just the sampled traffic lists. Preserve the
+    // original world's bridge and visibility data for all quality levels.
+    const bridgeY = visibleBridgeSurface(world, this.ignoreFog);
     const bounds = this._computeAmbientCullBounds(camera);
     this._ambientCullBounds = bounds;
     const { minX, maxX, minZ, maxZ } = bounds;
@@ -702,7 +711,7 @@ export const instancedBatchesMethods = {
         gl,
         batch,
         list,
-        sim,
+        world,
         minX,
         maxX,
         minZ,
@@ -710,7 +719,8 @@ export const instancedBatchesMethods = {
         (item, i, count, wx, wyBase, wz, data, o) => {
           if (kind === 'groundCar' && item.alive === false) return false;
           const scale = item.scale ?? 1.0;
-          const wy = kind === 'civilian' ? wyBase + Math.abs(Math.sin(item.bobPhase || 0)) * 0.024 * scale : wyBase;
+          const floor = kind === 'hoverCar' ? wyBase : (bridgeY?.(wx, wz, wyBase) ?? wyBase);
+          const wy = kind === 'civilian' ? floor + Math.abs(Math.sin(item.bobPhase || 0)) * 0.024 * scale : floor;
           data[o] = wx;
           data[o + 1] = wy;
           data[o + 2] = wz;
@@ -724,7 +734,7 @@ export const instancedBatchesMethods = {
       );
     };
 
-    if (isSolarpunkMap(sim?.map || this.map)) {
+    if (isSolarpunkMap(world?.map || this.map)) {
       if (this._ambientBatches.hoverCar) this._ambientBatches.hoverCar.count = 0;
       if (this._ambientBatches.groundCar) this._ambientBatches.groundCar.count = 0;
     } else {

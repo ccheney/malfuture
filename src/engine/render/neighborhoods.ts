@@ -1,5 +1,6 @@
 import { buildFilletedMaglevPath, type FilletedPathPoint } from '../../game/map/maglevPath.js';
 import { maglevClearance } from '../../game/map/maglevClearance.js';
+import { resolveBridgeGeometry, type BridgeGeometry } from '../../game/map/bridgeGeometry.js';
 import { getLandscapePlan, type LandscapePlan } from './landscapePlan.js';
 import { dressHinterland, frontierLot } from './hinterland.js';
 import { STREET_STAGE } from '../../game/map/cityGrowth.js';
@@ -121,6 +122,30 @@ export class ScenicLot {
   }
   get scale() {
     return (this.source.scale ?? 1) * this.scaleFactor;
+  }
+}
+
+// Street dressing uses tile centres. A diagonal span can be over a metre
+// off that grid, enough to put a lamp post in a lane. Fit the decorative
+// hardware to the span while preserving its source prop's damage state.
+class DeckFixture extends ScenicLot {
+  private readonly centreX: number;
+  private readonly centreZ: number;
+  private readonly base: number;
+  constructor(source: PropInstanceLike, span: BridgeGeometry, along: number, base: number) {
+    super(source, source.type, '', 1 / (source.scale || 1), span.yaw - (source.yaw ?? 0));
+    this.centreX = span.wx + span.dx * along;
+    this.centreZ = span.wz + span.dz * along;
+    this.base = base;
+  }
+  override get x() {
+    return this.centreX;
+  }
+  override get z() {
+    return this.centreZ;
+  }
+  override get y() {
+    return this.base;
   }
 }
 
@@ -352,6 +377,7 @@ const overTrack = new Set([
   'bridgeSuspensionPylon',
   'bridgePierColumn',
   'viaductDeck',
+  'causewayCulvert',
   'spStoneArchBridgePylon',
   'monorailStation',
   'spTransitPavilion',
@@ -394,7 +420,17 @@ export function composeNeighborhoods(
   const landscape = getLandscapePlan(map);
   const plans = map.urbanDistricts.map((d, i) => planDistrict(d, i, seed));
   const wet = waterDistance(b, size);
+  const spans = [...(map.bridges ?? []), ...(map.viaducts ?? [])].map(resolveBridgeGeometry);
   const scenery: PropInstanceLike[] = props.map((p) => {
+    if (p.type === 'viaductDeck' || p.type === 'causewayCulvert') {
+      for (const span of spans) {
+        const dx = (p.x ?? 0) - span.wx;
+        const dz = (p.z ?? 0) - span.wz;
+        const along = dx * span.dx + dz * span.dz;
+        if (Math.abs(along) > span.lenWorld * 0.5 || Math.abs(dx * span.px + dz * span.pz) > TILE_SIZE) continue;
+        return new DeckFixture(p, span, along, map.getHeightAtWorld?.(span.wx, span.wz) ?? p.y ?? 0);
+      }
+    }
     const x = Math.floor((p.x ?? 0) / TILE_SIZE),
       z = Math.floor((p.z ?? 0) / TILE_SIZE);
     const r = hash2D(x, z, seed + 831),

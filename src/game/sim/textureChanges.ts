@@ -1,6 +1,21 @@
 // One 250 ms replay frame at 8× can advance 40 simulation ticks at 20 Hz.
 const HISTORY = 40;
 
+// The local build frontier changes independently of other teams' buildings.
+// All views share the pixels, but each consumes its own last revision. Keep
+// this publication counter separate from the simulation's adjacency cache.
+const influenceRevisions = new WeakMap<object, number>();
+let nextInfluenceRevision = 1;
+
+export function publishInfluenceField(sim: { influenceField: Uint8Array; influenceDirty: boolean }): void {
+  sim.influenceDirty = true;
+  influenceRevisions.set(sim.influenceField, nextInfluenceRevision++);
+}
+
+export function influenceFieldRevision(field?: ArrayLike<number>): number | undefined {
+  return field && influenceRevisions.get(field);
+}
+
 interface TextureBounds {
   x0: number;
   z0: number;

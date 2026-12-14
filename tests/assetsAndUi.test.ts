@@ -3156,6 +3156,7 @@ test('Issue #61: 100% of rule kits have ring, FoW-gated minimap glyph, and numer
   h.runTells(decoSim, fogGrid, 1.0, { includeRelics: true });
   assert.equal(h.markCalls.length, 0, '0 decoration kits may emit ground markings');
   assert.equal(h.getDrawOps(), 0, '0 decoration kits may emit minimap glyphs');
+  assert.deepEqual(getInspectableMapObjects(asSimLike(decoSim), 0), [], 'decoration kits cannot receive picks');
 });
 
 test('Issue #61: explored-but-fogged rule kits display last-seen owner instead of unrevealed capture state, and sceneRules:false hides new rule tells', () => {
@@ -4257,9 +4258,9 @@ test('Phase 5 signage poster art (#98): all 8 PNGs are 256x256 on disk and wired
 });
 
 // ============================================================================
-// Phase 5 (#99): Bespoke SceneKit Inspector Lore and place names
+// Phase 5 (#99): Bespoke SceneKit lore and place names
 // ============================================================================
-test('Phase 5 (#99): inspector shows site.name + bespoke kit lore', async () => {
+test('Phase 5 (#99): named scenery keeps its lore without creating interactive sites', async () => {
   const { SCENE_KIT_LORE, getSceneKitLore } = await import('../src/game/mapObjects.js');
   const { TIER3_PLACE_KITS } = await import('../src/game/map/sceneKits/tier3Places.js');
 
@@ -4295,31 +4296,20 @@ test('Phase 5 (#99): inspector shows site.name + bespoke kit lore', async () => 
     seenLore.add(entry.lore);
   }
 
-  // 2. Inspector returns canonical site.name + bespoke kit lore + optional cosmetic localAi lore override
+  // Lore remains available to the map tools. Even a named, explored
+  // scene with a custom story cannot open a card on the battlefield.
   const simLike = asSimLike(sim);
   sim.getTeamFog(0).grid.fill(FOG_VISIBLE);
   const scenicSite = sites.find((s) => !s.rule && !s.hazardKind && s.kitId && SCENE_KIT_LORE[s.kitId]);
-  assert.ok(scenicSite && scenicSite.kitId, 'Expected at least one non-rule scenic SceneSite');
-  const inspectables = getInspectableMapObjects(simLike, 0);
-  const vgStub = inspectables.find(
-    (o) => o.kind === 'vignette' && Math.hypot(o.x - scenicSite.x, o.z - scenicSite.z) <= 2.0
-  );
-  assert.ok(vgStub, 'Expected inspectable vignette stub for scenic SceneSite');
-
-  const desc = describeMapObject(simLike, vgStub, 0);
-  assert.ok(desc);
-  assert.equal(desc.title, scenicSite.name, 'Inspector title must match canonical seeded site.name');
-  assert.equal(desc.benefit, getSceneKitLore(scenicSite.kitId, scenicSite.state, scenicSite.zone).lore);
-  assert.equal(desc.subtitle.includes('CIVIC INFRASTRUCTURE LANDMARK'), false);
-
-  // Cosmetic localAi override replaces lore line cleanly without touching canonical place name
+  assert.ok(scenicSite?.name && scenicSite.kitId, 'Expected a named non-rule scene');
+  const lore = getSceneKitLore(scenicSite.kitId, scenicSite.state, scenicSite.zone);
+  assert.ok(lore.lore.startsWith(SCENE_KIT_LORE[scenicSite.kitId].lore));
   (sim.map as unknown as { aiSiteLore?: Record<string, string> }).aiSiteLore = {
     [scenicSite.id]: '<b>Neon freight</b> drones idle beside the bay.',
   };
-  const aiDesc = describeMapObject(simLike, vgStub, 0);
-  assert.ok(aiDesc);
-  assert.equal(aiDesc.title, scenicSite.name, 'AI lore override must preserve canonical site.name');
-  assert.equal(aiDesc.benefit, 'Neon freight drones idle beside the bay.');
+  const scene = { kind: 'vignette', id: scenicSite.id };
+  assert.equal(describeMapObject(simLike, scene, 0), null);
+  for (const obj of getInspectableMapObjects(simLike, 0)) assert.notEqual(obj.kind, scene.kind);
 });
 
 test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starshield preservation, callsign parity & doctrine sync', () => {

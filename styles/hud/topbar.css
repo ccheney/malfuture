@@ -675,6 +675,18 @@
 .mode-banner[data-mode-tone='lime'] {
   --ln: var(--acid-lime);
 }
+.mode-banner[data-mode-icon='repair'] {
+  height: auto;
+  min-height: 44px;
+  padding-block: 6px;
+}
+.mode-banner[data-mode-icon='repair'] .mode-banner-title {
+  font-family: var(--font-ui);
+  font-size: 12px;
+  line-height: 1.25;
+  letter-spacing: 0.025em;
+  white-space: pre-line;
+}
 .mode-banner[data-mode-tone='vermilion'] {
   --ln: var(--vermilion);
 }
@@ -1878,11 +1890,7 @@
 }
 
 #app:has(> #ascendance-banner:not([hidden])) .doomsday-stack {
-  top: 192px;
-}
-
-#app:has(> .hudv2-diplomacy-drawer:not([hidden])):has(> #ascendance-banner:not([hidden])) .doomsday-stack {
-  top: 228px;
+  top: var(--below-ascendance, 228px);
 }
 
 body.is-match-intro .doomsday-stack {

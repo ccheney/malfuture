@@ -613,6 +613,7 @@
   "html.settings.musicVol": "사운드트랙 음악",
   "html.settings.muteSfx": "효과음 음소거",
   "html.settings.muteMusic": "음악 음소거",
+  "html.settings.disableVoices": "음성 안내 끄기",
   "html.settings.testSfxBtn": "효과음 시험",
   "html.settings.nextTrackBtn": "다음 트랙",
   "html.settings.secSimCamera": "시뮬레이션 및 카메라",

@@ -3,10 +3,12 @@
  */
 
 import { MAP_SIZE, clamp, type SeededRNG } from '../../engine/math.js';
+import { bridgeDecksOverlap } from './bridgeGeometry.js';
 import {
   BIOME,
   LEGACY_GEN_SIZE,
   distToSegment,
+  floodWalkableReach,
   getBridgeEndpoints,
   isInsideSpawnBuildZone,
   labelAsphaltComponents,
@@ -554,20 +556,28 @@ export function buildBridgeDescriptor(
         ];
   let kioskTx: number | null = null;
   let kioskTz: number | null = null;
+  // A dry approach can lead to an uninhabited island. A sapper must
+  // be able to reach the controls after this span has disappeared.
+  const repairWalk = walkGrid.slice();
+  for (const idx of tileSet) repairWalk[idx] = 0;
+  let isolatedBank = false;
   for (const [ex, ez, ox, oz] of endOrder) {
-    for (let step = 1; step <= 6 && kioskTx === null; step++) {
-      for (const side of [0, 1, -1, 2, -2]) {
+    // Where only one bank is accessible, keep its approach free for
+    // traffic. Prefer the shoulder two tiles back from the ramp.
+    const steps = isolatedBank ? [2, 3, 4, 5, 6, 1] : [1, 2, 3, 4, 5, 6];
+    const sides = isolatedBank ? [2, -2, 1, -1, 0] : [0, 1, -1, 2, -2];
+    for (const step of steps) {
+      for (const side of sides) {
         const kx = clamp(Math.round(ex + ox * step - oz * side), 4, MAP_SIZE - 5);
         const kz = clamp(Math.round(ez + oz * step + ox * side), 4, MAP_SIZE - 5);
         const kIdx = kz * MAP_SIZE + kx;
         if (
-          walkGrid[kIdx] !== 1 ||
+          repairWalk[kIdx] !== 1 ||
           biomes[kIdx] === BIOME.SEEP ||
           biomes[kIdx] === BIOME.WATER ||
           biomes[kIdx] === BIOME.CLIFF
         )
           continue;
-        if (tileSet.has(kIdx)) continue;
         if (isInsideSpawnBuildZone(kx, kz, spawns)) continue;
         if (usedCrystalSet && usedCrystalSet.has(kIdx)) continue;
         let nearSalv = false;
@@ -578,20 +588,23 @@ export function buildBridgeDescriptor(
           }
         }
         if (nearSalv) continue;
+        const bank = floodWalkableReach(repairWalk, biomes, map.heights, MAP_SIZE, kx, kz);
+        if (spawns.length && !spawns.some((s) => bank[s.tz * MAP_SIZE + s.tx])) {
+          // Skip all other candidates on this disconnected piece of land.
+          isolatedBank = true;
+          for (let i = 0; i < bank.length; i++) if (bank[i]) repairWalk[i] = 0;
+          continue;
+        }
         kioskTx = kx;
         kioskTz = kz;
         break;
       }
+      if (kioskTx !== null) break;
     }
     if (kioskTx !== null) break;
   }
 
-  if (kioskTx === null || kioskTz === null) {
-    kioskTx = clamp(Math.round(ax), 4, MAP_SIZE - 5);
-    kioskTz = clamp(Math.round(az), 4, MAP_SIZE - 5);
-    const fallbackIdx = kioskTz * MAP_SIZE + kioskTx;
-    if (walkGrid[fallbackIdx] !== 1) return null;
-  }
+  if (kioskTx === null || kioskTz === null) return null;
 
   const centerWorld = map.tileToWorld(cx, cz);
   const kioskWorld = map.tileToWorld(kioskTx, kioskTz);
@@ -698,7 +711,7 @@ export function buildMapBridges(
     revertBridgeWaterDeck(map, ax, az, bx, bz, bridges);
   }
 
-  return reconcileBridgeSidesWithPlaces(map, bridges);
+  return reconcileBridgeSidesWithPlaces(map, bridges, usedCrystalSet);
 }
 
 function forEachRoadCrossing(
@@ -846,7 +859,7 @@ function revertBridgeWaterDeck(
   }
 }
 
-function reconcileBridgeSidesWithPlaces(map: GameMapLike, bridges: MapBridge[]): MapBridge[] {
+function reconcileBridgeSidesWithPlaces(map: GameMapLike, bridges: MapBridge[], used: Set<number> | null): MapBridge[] {
   if (bridges.length === 0) return bridges;
   const { biomes, heights, walkGrid, buildGrid, spawns } = map;
   const districts = map.urbanDistricts || [];
@@ -997,9 +1010,18 @@ function reconcileBridgeSidesWithPlaces(map: GameMapLike, bridges: MapBridge[]):
       const br = active[i];
       const aOk = res.sideOk(res.brEnds[i].aComps, i);
       const bOk = res.sideOk(res.brEnds[i].bComps, i);
-      if (aOk && bOk) {
+      // Two road links can nominate intersecting decks. Preserve the first
+      // one with viable approaches and revert the conflicting paving.
+      if (aOk && bOk && !keep.some((other) => bridgeDecksOverlap(br, other))) {
         keep.push(br);
       } else {
+        // On an overlapping branch the dry road still ends here. Keep
+        // the normal 3x3 approach clear so traffic can turn back out.
+        if (aOk && bOk && used) {
+          for (let dz = -1; dz <= 1; dz++) {
+            for (let dx = -1; dx <= 1; dx++) used.add((br.kioskTz + dz) * MAP_SIZE + br.kioskTx + dx);
+          }
+        }
         droppedAny = true;
         const brAx = br.ax ?? br.tx;
         const brAz = br.az ?? br.tz;

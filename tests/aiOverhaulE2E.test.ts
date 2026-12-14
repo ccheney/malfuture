@@ -71,14 +71,19 @@ test('Hard AI mobilizes a cohesive combined-arms assault against a player holdin
 
   // Track assault wave moves headed toward the player's core-holding Yard
   const assaultWaves: Array<{ count: number; distToVault: number }> = [];
+  const committed = new Set<number>();
   const origMove = sim.issueMove.bind(sim);
   sim.issueMove = (ids, x, z, opts) => {
     const list = Array.isArray(ids) ? ids : [ids];
     const first = sim.units.find((u) => u.id === list[0]);
-    if (first && first.team === 1 && opts?.attackMove) {
+    // A visible vault gets a non-chasing approach followed by direct fire.
+    // Count the initial commitment once, excluding individual route resumes.
+    if (first?.team === 1 && (opts?.attackMove || (opts?.queue && ai.squads.lastWaveIds.has(first.id)))) {
       const distToVault = Math.hypot(x - playerYard.x, z - playerYard.z);
-      if (distToVault < 45) {
-        assaultWaves.push({ count: list.length, distToVault });
+      if (distToVault < 45 && list.some((id) => !committed.has(id))) {
+        const fresh = list.filter((id) => !committed.has(id));
+        assaultWaves.push({ count: fresh.length, distToVault });
+        for (const id of fresh) committed.add(id);
       }
     }
     return origMove(ids, x, z, opts);
@@ -90,6 +95,9 @@ test('Hard AI mobilizes a cohesive combined-arms assault against a player holdin
   }
 
   assert.equal(ai.lastGoal.crisisStage, 'mobilize', 'Hard AI should be in mobilize crisis stage at ~115-140s left');
+  const distance = (p: { x: number; z: number }) => Math.hypot(p.x - playerYard.x, p.z - playerYard.z);
+  const advancing = sim.units.filter((u) => committed.has(u.id) && distance(u) < distance(aiYard) - 20);
+  assert.ok(advancing.length >= 5, 'the column must actually advance toward the vault');
   assert.ok(
     assaultWaves.some((w) => w.count >= 8),
     `expected Hard AI to launch a cohesive >= 8-unit assault wave toward player core vault, saw: ${JSON.stringify(assaultWaves)}`

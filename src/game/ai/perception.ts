@@ -11,7 +11,9 @@
 
 import { forEachWorldRadiusTile } from '../worldSystemHelpers.js';
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
-import { BUILDINGS, UNITS, REPAIR_CONFIG, resolveBuildingDef, resolveUnitDef } from '../config.js';
+import type { SimUnitState } from '../simulation.js';
+import { BUILDINGS, UNITS, REPAIR_CONFIG, SIM_DT, resolveBuildingDef, resolveUnitDef } from '../config.js';
+import { isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
 import { normalizeNomadicCrystalAmount } from '../crystalSim.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import type {
@@ -21,6 +23,7 @@ import type {
   CoverField,
   CrossingKind,
   DoomsdayTelemetryState,
+  EntityLossRecord,
   GauntletCheckpoint,
   GauntletObjective,
   MonolithSiegeState,
@@ -31,6 +34,10 @@ import type {
 } from '../types.js';
 import { AEGIS_SHIELD_MAX_HP } from '../strategySystem.js';
 import { forEachMapTile, isAllyTeamFor, isEnemyTeamFor } from './aiHelpers.js';
+import { countBuildingThreat, countUnitThreat, EnemyIntel, type CounterIntel } from './enemyIntel.js';
+import { BattleMemory, type BattleOpening } from './battleOpenings.js';
+
+export type { CounterIntel, RivalIntel } from './enemyIntel.js';
 
 export const PERCEPTION_UPDATE_INTERVAL = 0.5;
 export const UNIT_MEMORY_DECAY_SEC = 16.0;
@@ -103,6 +110,7 @@ export interface AIUnitState extends Partial<UnitState> {
   maxHp: number;
   garrisonedIn?: number | string | null;
   attackTargetId?: number | string | null;
+  waypoints?: ReadonlyArray<{ x: number; z: number }>;
   towingTargetId?: number | null;
   cooldown?: number;
   isMcv?: boolean;
@@ -318,6 +326,8 @@ export interface AINomadicOasisLike {
 
 export interface AISimulationLike {
   aiControllers?: readonly unknown[];
+  tick?: number;
+  _recentLosses?: readonly EntityLossRecord[];
   seed?: number;
   time?: number;
   gameOver?: boolean;
@@ -433,6 +443,7 @@ export interface AISimulationLike {
   };
   teams?: AITeamState[];
   units?: AIUnitState[];
+  unitById?: ReadonlyMap<number, AIUnitState>;
   buildings?: AIBuildingState[];
   salvageNodes?: AISalvageNode[];
   scrapFields?: AIScrapField[];
@@ -484,6 +495,7 @@ export interface AISimulationLike {
   } | null;
   pathfinder?: {
     buildingGrid?: Uint8Array;
+    hasLineOfSight?: (ax: number, az: number, bx: number, bz: number, options: { teamId: number }) => boolean;
     isWorldWalkable?: (wx: number, wz: number, opts?: { teamAlliance?: number; movementClass?: string }) => boolean;
   } | null;
   relics?: {
@@ -598,6 +610,8 @@ export interface AISimulationLike {
     skydropCooldowns?: Record<number, number>;
   } | null;
   strategy?: {
+    marketPrice?: number;
+    ugvPatrol?: { isOnPatrol: (unitId: number) => boolean };
     doctrines?: Record<number, unknown>;
     directives?: Record<number, { activeTimer: number; cooldownTimer: number } | undefined>;
     shieldDomes?: Map<number, { buildingId: number; team: number; shieldHp: number; maxShieldHp: number }>;
@@ -613,6 +627,7 @@ export interface AISimulationLike {
     bounties?: Record<number, { contributors?: Record<number, number> } | undefined>;
     getDiplomacy?: (teamA: number, teamB: number) => string;
     isBuildingLockedDown?: (building: never) => boolean;
+    getDirectiveBonuses?: (team: number) => { researchCostMult?: number } | null;
     isDirectiveUnlocked?: (team: number, edictId: string) => boolean;
     harpoonTarget?: (rig: unknown, targetId: number) => unknown;
   } | null;
@@ -646,6 +661,7 @@ export interface AISimulationLike {
   repairBuilding?: (team: number, buildingId: number) => boolean;
   issueMove?: (unitIds: number[], wx: number, wz: number, opts?: { attackMove?: boolean; queue?: boolean }) => void;
   issueAttack?: (unitIds: number[], targetId: number | string) => void;
+  _getEffectiveRange?(team: number, weapon: NonNullable<UnitState['weapon']>, attacker: SimUnitState): number;
   issueEngineerAction?: (unitIds: number[], buildingId: number) => void;
   castPower?: (team: number, powerId: string, wx: number, wz: number) => boolean;
   executeNetCommand?: (team: number, cmd: string, payload?: Record<string, unknown>) => boolean;
@@ -673,6 +689,7 @@ export interface KnownEnemyBuilding {
   maxShieldHp?: number;
   poweredOff?: boolean;
   empDisabled?: boolean;
+  constructing?: boolean;
   wonderStage?: number;
 }
 
@@ -1204,6 +1221,8 @@ export interface AIPerceptionSnapshot {
   knownEnemyUnits: Map<number, KnownEnemyUnit>;
   knownNeutralGuards: Map<number, KnownNeutralGuard>;
   observedThreats: ObservedThreats;
+  counterIntel?: CounterIntel;
+  battleOpenings?: readonly BattleOpening[];
   inferredEnemySpawns: InferredSpawn[];
   inferredEnemyBases: InferredBase[];
   exposedRelics: KnownRelic[];
@@ -1246,14 +1265,9 @@ const DEFENSE_BUILDING_TYPES = new Set([
 
 const PRODUCTION_BUILDING_TYPES = new Set(['droidbay', 'factory', 'helipad']);
 
-const WALL_BUILDING_TYPES = new Set(['wall', 'wallturret', 'wallgate']);
-
-const HEAVY_UNIT_TYPES = new Set(['tank', 'siege', 'railgun', 'leviathan']);
-
-const INFANTRY_UNIT_TYPES = new Set(['droid', 'rocket', 'purge', 'engineer']);
-
 const UNIT_THREAT_WEIGHTS: Record<string, number> = {
   harvester: 0.5,
+  salvager: 0.5,
   engineer: 0.5,
   mcv: 0.8,
   towrig: 1.2,
@@ -1313,7 +1327,7 @@ function getMovementClass(u: AIUnitState, def: UnitDef | undefined): string {
   return 'ground';
 }
 
-function computeUnitThreatValue(u: AIUnitState, def: UnitDef | undefined): number {
+export function computeUnitThreatValue(u: AIUnitState, def: UnitDef | undefined): number {
   const base = UNIT_THREAT_WEIGHTS[u.type] ?? Math.max(0.6, ((def?.cost || 300) + (def?.alloyCost || 0) * 1.5) / 260);
   const maxHp = Math.max(1, u.maxHp || def?.hp || 100);
   const hpFrac = clamp((u.hp ?? maxHp) / maxHp, 0, 1);
@@ -1356,6 +1370,12 @@ function isBuildingInLiveVision(
 }
 
 export class AIPerception {
+  private readonly _battles = new BattleMemory();
+  private readonly _enemyIntel = new EnemyIntel();
+  private _counterIntel?: CounterIntel;
+  private _lastOwnLoss?: EntityLossRecord;
+  private readonly _freshLosses: EntityLossRecord[] = [];
+  private readonly _visiblePods: AISleeperRecord[] = [];
   sim: AISimulationLike;
   team: number;
   diffConfig: AIDifficultyConfig;
@@ -1435,7 +1455,6 @@ export class AIPerception {
   _prevFriendlyHp: Map<number, number>;
   _nextFriendlyHp: Map<number, number>;
   _visibleBuildingIds: Set<number>;
-  _aliveEnemyBuildingById: Map<number, AIBuildingState>;
   _neutralGuardById: Map<number, AINeutralGuardRecord>;
 
   constructor(sim: AISimulationLike, teamId: number, diffConfig: AIDifficultyConfig = {}) {
@@ -1505,7 +1524,6 @@ export class AIPerception {
     this._prevFriendlyHp = new Map();
     this._nextFriendlyHp = new Map();
     this._visibleBuildingIds = new Set();
-    this._aliveEnemyBuildingById = new Map();
     this._neutralGuardById = new Map();
   }
 
@@ -1546,6 +1564,13 @@ export class AIPerception {
   _runPerception(): AIPerceptionSnapshot {
     const sim = this.sim;
     const now = sim.time !== undefined && Number.isFinite(sim.time) ? sim.time : 0;
+    if (now < this._lastPerceiveTime) {
+      this._lastOwnLoss = undefined;
+      this.knownEnemyUnits.clear();
+      this.knownEnemyBuildings.clear();
+      this._prevFriendlyHp.clear();
+      this.recentDamageEvents.length = 0;
+    }
     this._lastPerceiveTime = now;
     this._hasPerceived = true;
 
@@ -1588,6 +1613,22 @@ export class AIPerception {
 
     // 5. Aggregate observed threat breakdown
     this._updateObservedThreats(fog);
+    this._counterIntel = this._enemyIntel.update({
+      now,
+      home: this._getHomeCenter(myBuildings),
+      buildings: myBuildings,
+      workers: myUnits.filter((u) => u.type === 'harvester' || u.type === 'salvager' || u.type === 'mcv'),
+      knownBuildings: this.knownEnemyBuildings,
+      knownUnits: this.knownEnemyUnits,
+      pods: this._visiblePods,
+      unitMemory: UNIT_MEMORY_DECAY_SEC,
+      damage: this.recentDamageEvents,
+      losses: this._collectOwnLosses(now),
+      factionOf: (team) => {
+        const player = sim.teams?.[team];
+        return !this.isEnemy(team) || player?.defeated ? null : player?.faction || player?.factionId || '';
+      },
+    });
 
     // 6. Infer likely unvisited enemy spawns & known base clusters
     this._updateInferredSpawns(myBuildings, fog);
@@ -1615,7 +1656,27 @@ export class AIPerception {
     this._updateGauntletIntel();
 
     this._cachedSnapshot = this._buildSnapshot();
+    if (this.diffConfig.id !== 'easy')
+      this._cachedSnapshot.battleOpenings = this._battles.observe(sim, this._cachedSnapshot);
     return this._cachedSnapshot;
+  }
+
+  // The loss feed includes every player. Retain only our own events, once
+  // apiece, even if a loss arrives after our perception pass on the same tick.
+  private _collectOwnLosses(now: number): readonly EntityLossRecord[] {
+    const fresh = this._freshLosses;
+    fresh.length = 0;
+    const log = this.sim._recentLosses;
+    if (!log?.length) return fresh;
+    const tick = this.sim.tick ?? Math.round(now / SIM_DT);
+    for (let i = log.length - 1; i >= 0; i--) {
+      const loss = log[i];
+      if (loss.team !== this.team) continue;
+      if (loss === this._lastOwnLoss) break;
+      if (loss.tick <= tick && loss.tick >= tick - 2 / SIM_DT) fresh.push(loss);
+    }
+    if (fresh.length) this._lastOwnLoss = fresh[0];
+    return fresh;
   }
 
   _updateDamageEvents(myBuildings: AIBuildingState[], myUnits: AIUnitState[], now: number): void {
@@ -1651,7 +1712,7 @@ export class AIPerception {
 
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
-      if (u.type !== 'harvester' && u.type !== 'mcv') continue;
+      if (u.type !== 'harvester' && u.type !== 'salvager' && u.type !== 'mcv') continue;
       const key = u.id * 2 + 1;
       const prevHp = prevMap.get(key);
       nextHp.set(key, u.hp);
@@ -1675,14 +1736,10 @@ export class AIPerception {
   _perceiveEnemyBuildings(buildings: AIBuildingState[], fog: AIFogLike | null, now: number): void {
     const visibleIds = this._visibleBuildingIds;
     visibleIds.clear();
-    const aliveEnemyById = this._aliveEnemyBuildingById;
-    aliveEnemyById.clear();
 
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (!b || b.hp <= 0 || !this.isEnemy(b.team)) continue;
-      aliveEnemyById.set(b.id, b);
-
       if (!isBuildingInLiveVision(fog, b)) continue;
 
       if (b.type === 'sleeper') {
@@ -1716,6 +1773,7 @@ export class AIPerception {
           : undefined;
       const poweredOff = Boolean(b.poweredOff);
       const empDisabled = (b.empTimer || 0) > 1.5;
+      const constructing = (b.buildProgress ?? 1) < 1;
       const wonderStage =
         b.type === 'wonder' ? (this.sim.strategy?.wonderStages?.[b.id] ?? b.wonderStage ?? 1) : undefined;
       if (existing) {
@@ -1737,6 +1795,7 @@ export class AIPerception {
         existing.maxShieldHp = maxShieldHp;
         existing.poweredOff = poweredOff;
         existing.empDisabled = empDisabled;
+        existing.constructing = constructing;
         existing.wonderStage = wonderStage;
       } else {
         this.knownEnemyBuildings.set(b.id, {
@@ -1759,20 +1818,17 @@ export class AIPerception {
           maxShieldHp,
           poweredOff,
           empDisabled,
+          constructing,
           wonderStage,
         });
       }
     }
 
-    // Prune knownEnemyBuildings ONLY when live FoW sees that tile empty
+    // Only rechecking the old footprint can disprove a sighting. Whether
+    // the same ID still exists elsewhere under fog is private.
     if (fog) {
       for (const [id, rec] of this.knownEnemyBuildings.entries()) {
-        if (visibleIds.has(id)) continue;
-        if (!isBuildingInLiveVision(fog, rec)) continue;
-        const stillThere = aliveEnemyById.get(id);
-        if (!stillThere || stillThere.hp <= 0) {
-          this.knownEnemyBuildings.delete(id);
-        }
+        if (!visibleIds.has(id) && isBuildingInLiveVision(fog, rec)) this.knownEnemyBuildings.delete(id);
       }
     }
   }
@@ -1789,7 +1845,7 @@ export class AIPerception {
 
     if (!fog) return;
 
-    const hazards = this.sim.hazards;
+    const visibility = { hazards: this.sim.hazards ?? undefined };
     // Cover is judged only against fields this team has explored, as the player's ring is
     this._refreshKnownCoverFields(fog, now, this.sim.mutators?.sceneRules !== false);
     const coverFields = this.knownCoverFields;
@@ -1797,10 +1853,7 @@ export class AIPerception {
       const u = units[i];
       if (!u || u.hp <= 0 || u.garrisonedIn || !this.isEnemy(u.team)) continue;
       if (!isWorldVis(fog, u.x, u.z)) continue;
-      if (hazards && typeof hazards.isUnitConcealed === 'function' && hazards.isUnitConcealed(u as never, this.team)) {
-        continue;
-      }
-      if (u.stealthed && !u.relicExposed) continue;
+      if (isEnemyUnitConcealedToViewer(u, visibility, this.team)) continue;
 
       const enemyFaction = this.sim.teams?.[u.team]?.faction || this.sim.teams?.[u.team]?.factionId;
       const def: UnitDef | undefined = resolveUnitDef(u.type, enemyFaction) || UNITS[u.type];
@@ -1910,7 +1963,7 @@ export class AIPerception {
   }
 
   _updateObservedThreats(fog: AIFogLike | null): void {
-    const counts: ObservedThreats = {
+    const counts: Required<ObservedThreats> = {
       air: 0,
       swarm: 0,
       heavy: 0,
@@ -1923,23 +1976,12 @@ export class AIPerception {
 
     const countedSleeperBuildingIds = new Set<number>();
     for (const rec of this.knownEnemyBuildings.values()) {
-      if (rec.type === 'helipad') counts.air += 2;
-      if (rec.type === 'hive') counts.swarm += 2;
-      if (WALL_BUILDING_TYPES.has(rec.type)) counts.walls += 1;
-      if (rec.type === 'droidbay') counts.infantry += 1;
-      if (rec.type === 'factory') counts.heavy += 1;
-      if (rec.type === 'artillery') {
-        counts.siege = (counts.siege || 0) + 2;
-        counts.heavy += 1;
-        counts.walls += 1;
-      }
-      if (rec.type === 'sleeper') {
-        counts.sleepers += 1;
-        countedSleeperBuildingIds.add(rec.id);
-      }
+      countBuildingThreat(counts, rec.type);
+      if (rec.type === 'sleeper') countedSleeperBuildingIds.add(rec.id);
     }
 
     // Count exposed/sensor-revealed sleepers if not already counted via buildings
+    this._visiblePods.length = 0;
     const sleepers = this.sim.sleepers?.sleepers;
     if (fog && Array.isArray(sleepers)) {
       for (let i = 0; i < sleepers.length; i++) {
@@ -1954,20 +1996,13 @@ export class AIPerception {
           continue;
         }
         counts.sleepers += 1;
+        this._visiblePods.push(s);
       }
     }
 
     for (const rec of this.knownEnemyUnits.values()) {
       if (rec.isDecoy) continue;
-      if (rec.flying || UNITS[rec.type]?.flying) counts.air += 1;
-      if (rec.type === 'swarmer') counts.swarm += 1;
-      if (HEAVY_UNIT_TYPES.has(rec.type)) {
-        counts.heavy += rec.type === 'leviathan' ? 3 : 1;
-      }
-      if (rec.type === 'siege') counts.siege = (counts.siege || 0) + 2;
-      else if (rec.type === 'railgun') counts.siege = (counts.siege || 0) + 1;
-      if (INFANTRY_UNIT_TYPES.has(rec.type)) counts.infantry += 1;
-      if (rec.movementClass === 'hover' || rec.type === 'skimmer') counts.hover += 1;
+      countUnitThreat(counts, rec);
     }
 
     this.observedThreats = counts;
@@ -2085,7 +2120,6 @@ export class AIPerception {
 
     // Build confirmed enemy base anchors strictly from knownEnemyBuildings
     const confirmedBases: InferredBase[] = [];
-    const seenClusters: InferredBase[] = [];
     const prioritized = Array.from(this.knownEnemyBuildings.values()).sort((a, b) => {
       const aRank = a.isYard ? 3 : a.isProduction ? 2 : 1;
       const bRank = b.isYard ? 3 : b.isProduction ? 2 : 1;
@@ -2095,9 +2129,11 @@ export class AIPerception {
     for (let i = 0; i < prioritized.length; i++) {
       const b = prioritized[i];
       let cluster: InferredBase | null = null;
-      for (let c = 0; c < seenClusters.length; c++) {
-        if (Math.hypot(b.x - seenClusters[c].x, b.z - seenClusters[c].z) <= 28) {
-          cluster = seenClusters[c];
+      // Competing expansions can be adjacent. Never credit one opponent
+      // with another's yard, even if their structures share a relay.
+      for (const base of confirmedBases) {
+        if (base.team === b.team && Math.hypot(b.x - base.x, b.z - base.z) <= 28) {
+          cluster = base;
           break;
         }
       }
@@ -2115,7 +2151,6 @@ export class AIPerception {
           confirmed: true,
           kind: 'confirmed_base',
         };
-        seenClusters.push(cluster);
         confirmedBases.push(cluster);
       } else {
         cluster.buildingCount = (cluster.buildingCount || 0) + 1;
@@ -2556,24 +2591,22 @@ export class AIPerception {
       const isVis = isWorldVis(fog, sx, sz);
       const isExp = isWorldExp(fog, sx, sz);
       const isOurs = ownerLive >= 0 && (ownerLive === this.team || this.isAlly(ownerLive));
-      if (!isVis && !isExp && !isOurs) continue;
-
       const key = s.id ?? i + 1;
       const prev = this._sacredSiteMap.get(key);
+      if (!isVis && !isExp && !isOurs && !prev) continue;
+      // Losing a friendly site is known to its owners. The new occupier
+      // and the progress of any unseen capture are not.
+      const rememberedOwner = prev && !this.isAlly(prev.owner) ? prev.owner : -1;
       this._sacredSiteMap.set(key, {
         id: key,
         tx: typeof s.tx === 'number' ? s.tx : Math.floor(sx / TILE_SIZE),
         tz: typeof s.tz === 'number' ? s.tz : Math.floor(sz / TILE_SIZE),
         x: sx,
         z: sz,
-        owner: isVis || isOurs ? ownerLive : (prev?.owner ?? -1),
-        captureTeam: isVis ? (typeof s.captureTeam === 'number' ? s.captureTeam : -1) : (prev?.captureTeam ?? -1),
-        captureProgress: isVis
-          ? typeof s.captureProgress === 'number'
-            ? s.captureProgress
-            : 0
-          : (prev?.captureProgress ?? 0),
-        lastSeen: now,
+        owner: isVis || isOurs ? ownerLive : rememberedOwner,
+        captureTeam: isVis && typeof s.captureTeam === 'number' ? s.captureTeam : -1,
+        captureProgress: isVis && typeof s.captureProgress === 'number' ? s.captureProgress : 0,
+        lastSeen: isVis ? now : (prev?.lastSeen ?? 0),
       });
     }
     this.knownSacredSites = Array.from(this._sacredSiteMap.values());
@@ -2758,6 +2791,8 @@ export class AIPerception {
     let bestDist = Infinity;
 
     for (const e of this.knownEnemyUnits.values()) {
+      // Passing workers are economic targets, not an attack on the base.
+      if (e.isHarvester || e.type === 'salvager' || e.isDecoy) continue;
       // Prioritize enemies currently visible or very recently spotted near home
       if (now - e.lastSeen > 4.0) continue;
       if (fog && !isWorldVis(fog, e.x, e.z) && now - e.lastSeen > 2.0) continue;
@@ -2774,7 +2809,7 @@ export class AIPerception {
       if (!bestThreat) {
         for (let i = 0; i < myUnits.length; i++) {
           const u = myUnits[i];
-          if (u.type !== 'harvester') continue;
+          if (u.type !== 'harvester' && u.type !== 'salvager') continue;
           const d = Math.hypot(e.x - u.x, e.z - u.z);
           if (d < 16 && d < bestDist) {
             bestDist = d;
@@ -3568,6 +3603,7 @@ export class AIPerception {
       knownEnemyUnits: this.knownEnemyUnits,
       knownNeutralGuards: this.knownNeutralGuards,
       observedThreats: { ...this.observedThreats },
+      counterIntel: this._counterIntel,
       inferredEnemySpawns: this.inferredEnemySpawns,
       inferredEnemyBases: this.inferredEnemyBases,
       exposedRelics: this.exposedRelics,

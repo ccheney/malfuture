@@ -387,6 +387,64 @@ test('Glassbone Vector Laser scores total enemy value along 11-tile radial beam 
   assert.ok(Math.hypot(cloakEmp.x - 71, cloakEmp.z - 70) <= 3);
 });
 
+test('Ironbloom deploys at upgraded range and packs up when its spotter loses contact', () => {
+  const { sim } = makeMockSim();
+  const siege = makeUnit(2, 'siege', 0, 42, 40);
+  const target = makeVis(12, 'tank', 74, 40);
+  const research = new Set<string>();
+  const run = (visibleUnits: FactionVisibleEnemy[]) =>
+    executeFactionTactics({
+      sim,
+      team: 0,
+      teamState: { faction: 'ironbloom', research },
+      myBuildings: [],
+      myUnits: [siege],
+      visibleUnits,
+      visibleBuildings: [],
+      fog: null,
+      home: { x: 40, z: 40 },
+    }).actionsIssued;
+  assert.deepEqual(run([target]), []);
+  research.add('upg_sat_optics');
+  assert.ok(run([target]).includes('ironbloom:anchor:2'));
+  siege.anchored = true;
+  assert.deepEqual(run([target]), []);
+  assert.ok(run([]).includes('ironbloom:unanchor:2'));
+});
+
+test('a quiet Glassbone pylon releases its ambush droid without taking over a guard post', () => {
+  const { sim, cmds } = makeMockSim({ time: 10 });
+  const state = createFactionTacticsState();
+  const droid = makeUnit(1, 'droid', 0, 40, 40, { stance: 'aggressive' });
+  const guard = makeUnit(2, 'droid', 0, 42, 40, { stance: 'hold' });
+  const run = (visibleUnits: FactionVisibleEnemy[]) =>
+    executeFactionTactics({
+      sim,
+      state,
+      team: 0,
+      teamState: { faction: 'glassbone' },
+      myBuildings: [makeBld(3, 'relay_pylon', 0, 40, 40)],
+      myUnits: [droid, guard],
+      visibleUnits,
+      visibleBuildings: [],
+      home: { x: 40, z: 40 },
+      fog: null,
+    });
+  run([]);
+  assert.equal(cmds.length, 0);
+  run([makeVis(4, 'tank', 54, 40)]);
+  droid.stance = 'hold';
+  droid.stealthed = true;
+  run([]);
+  assert.deepEqual(
+    cmds.map(({ payload }) => [payload.unitIds, payload.stance]),
+    [
+      [[1], 'hold'],
+      [[1], 'aggressive'],
+    ]
+  );
+});
+
 test('Glassbone Optical Veil stages cloak units on hold then releases aggressive ambush burst + hover droid water flank', () => {
   assert.equal(isGlassboneWaterFlankEligible({ type: 'droid' }, 'glassbone'), true);
   assert.equal(isGlassboneWaterFlankEligible({ type: 'tank' }, 'ironbloom'), false);

@@ -432,14 +432,15 @@ function runIronbloomTactics(
   now: number,
   actions: string[]
 ): void {
-  const { sim, team, myUnits, visibleUnits, visibleBuildings, perceptionSnap, home } = ctx;
+  const { sim, team, myUnits, visibleUnits, visibleBuildings, teamState, home } = ctx;
 
-  // 1. Siege Anchor toggle in 13..25.5u band; unanchor on retreat or < 8.5u / > 26.5u
-  const knownBlds = Array.from(perceptionSnap?.knownEnemyBuildings?.values() ?? []);
+  // Only deploy for a target the spotters can still see. A remembered
+  // building outside current vision can otherwise pin a siege unit forever.
+  const optics = teamState.research?.has('upg_sat_optics') ? 1.2 : 1;
+  const reach = (UNITS.siege.weapon?.range ?? 21) * FACTION_MECHANICS_CONSTANTS.ironbloom.siegeAnchorRangeMult * optics;
   const siegeTargets: Array<{ x: number; z: number }> = [
     ...visibleUnits.filter((e) => !e.flying && !e.isDecoy),
     ...visibleBuildings,
-    ...knownBlds,
   ];
   for (let i = 0; i < myUnits.length; i++) {
     const u = myUnits[i];
@@ -451,8 +452,8 @@ function runIronbloomTactics(
       if (d < nearest) nearest = d;
     }
     const isRet = retreating.has(u.id);
-    const shouldAnchor = !isAnchored && !isRet && nearest >= 13.0 && nearest <= 25.5;
-    const shouldUnanchor = isAnchored && (isRet || nearest > 26.5 || nearest < 8.5);
+    const shouldAnchor = !isAnchored && !isRet && nearest >= 13.0 && nearest <= reach - 1;
+    const shouldUnanchor = isAnchored && (isRet || nearest > reach || nearest < 8.5);
     if (shouldAnchor || shouldUnanchor) {
       const ok =
         sim.executeNetCommand?.(team, 'toggleAnchor', { unitIds: [u.id] }) ||
@@ -543,12 +544,22 @@ function runGlassboneTactics(
         nearestPylon = onlinePylons[pi];
       }
     }
-    if (!nearestPylon) continue;
+    const startedAt = st.cloakStageStartedAt.get(u.id);
+    const nearEnemy = nearestPylon && findNearestEnemy(u.x, u.z, visAll, 24.0);
+    // A permanent hold at a quiet pylon can pin every new patrol droid.
+    // Release only a hold this tactic owns, leaving guard posts alone.
+    if (!nearestPylon || (u.type === 'droid' && !nearEnemy)) {
+      if (startedAt !== undefined) {
+        st.cloakStageStartedAt.delete(u.id);
+        if (u.stance === 'hold') {
+          sim.executeNetCommand?.(team, 'setStance', { unitIds: [u.id], stance: 'aggressive' });
+          actions.push(`glassbone:veil_release:${u.id}`);
+        }
+      }
+      continue;
+    }
 
     const inVeil = nearestPylonDist <= veilRadius;
-    const nearEnemy = findNearestEnemy(u.x, u.z, visAll, 24.0);
-    const startedAt = st.cloakStageStartedAt.get(u.id);
-
     if (inVeil) {
       if (u.stealthed) {
         // Cloaked and enemy in ambush range: release into aggressive ambush burst (+35%/+50%)
@@ -568,9 +579,9 @@ function runGlassboneTactics(
           heldElapsed < stageHoldSec + 0.5 &&
           (u.state === 'IDLE' || u.stance === 'hold' || !u.state)
         ) {
-          if (startedAt === undefined) st.cloakStageStartedAt.set(u.id, now);
           if (u.stance !== 'hold') {
             if (sim.executeNetCommand?.(team, 'setStance', { unitIds: [u.id], stance: 'hold' })) {
+              st.cloakStageStartedAt.set(u.id, now);
               actions.push(`glassbone:veil_hold:${u.id}`);
             }
           }
@@ -592,10 +603,9 @@ function runGlassboneTactics(
         const sz = clamp(nearestPylon.z + (dz / dLen) * 5.0, 4, WORLD_SIZE - 4);
         st.kitingCooldowns.set(u.id, now + 4.0);
         sim.issueMove?.([u.id], sx, sz, { attackMove: false });
-        if (u.stance !== 'hold') {
-          sim.executeNetCommand?.(team, 'setStance', { unitIds: [u.id], stance: 'hold' });
+        if (u.stance !== 'hold' && sim.executeNetCommand?.(team, 'setStance', { unitIds: [u.id], stance: 'hold' })) {
+          st.cloakStageStartedAt.set(u.id, now);
         }
-        st.cloakStageStartedAt.set(u.id, now);
         actions.push(`glassbone:veil_stage:${u.id}`);
       }
     }

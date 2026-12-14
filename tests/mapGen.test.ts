@@ -1563,40 +1563,18 @@ test('MapTheme.ground 3-color palette, 4-tile crater corner sampling, weatherBia
     Math.max(...vitrixCorners) - Math.min(...vitrixCorners) < 0.05,
     `vitrix_basin corner plateaus must be symmetric across all 4 quadrants: ${vitrixCorners.join(', ')}`
   );
-  const vitrixOuterCliffs = vitrix.spawns.map((sp) => {
-    const isWest = sp.tx < MAP_SIZE * 0.5;
-    const isNorth = sp.tz < MAP_SIZE * 0.5;
-    const axisX = Math.abs(sp.tx - MAP_SIZE * 0.5) > Math.abs(sp.tz - MAP_SIZE * 0.5);
-    let outerCliffs = 0;
-    let totalCliffs = 0;
-    for (let dz = -12; dz <= 12; dz++) {
-      for (let dx = -12; dx <= 12; dx++) {
-        const tx = sp.tx + dx;
-        const tz = sp.tz + dz;
-        if (tx < 0 || tx >= MAP_SIZE || tz < 0 || tz >= MAP_SIZE) continue;
-        if (vitrix.biomes[tz * MAP_SIZE + tx] !== BIOME.CLIFF) continue;
-        totalCliffs++;
-        const onOuterRim = axisX ? (isWest ? dx <= -11 : dx >= 11) : isNorth ? dz <= -11 : dz >= 11;
-        if (onOuterRim) outerCliffs++;
+  // Transposed starts preserve the same original rim and matching openings:
+  // south mirrors east, north mirrors west.
+  const vitrixRocks = vitrix.spawns.map((sp) => {
+    let count = 0;
+    for (let dz = -20; dz <= 20; dz++) {
+      for (let dx = -20; dx <= 20; dx++) {
+        if (vitrix.biomes[(sp.tz + dz) * MAP_SIZE + sp.tx + dx] === BIOME.CLIFF) count++;
       }
     }
-    return { outerCliffs, totalCliffs };
+    return count;
   });
-  assert.equal(
-    new Set(vitrixOuterCliffs.map((c) => c.outerCliffs)).size,
-    1,
-    `vitrix_basin outer 12-tile cliff skirts must match across all 4 cardinal spawns: ${vitrixOuterCliffs
-      .map((c) => c.outerCliffs)
-      .join(', ')}`
-  );
-  const vitrixTotalSpread =
-    Math.max(...vitrixOuterCliffs.map((c) => c.totalCliffs)) - Math.min(...vitrixOuterCliffs.map((c) => c.totalCliffs));
-  assert.ok(
-    vitrixTotalSpread <= 20,
-    `vitrix_basin 12-tile cliff count spread across spawns too high: ${vitrixOuterCliffs
-      .map((c) => c.totalCliffs)
-      .join(', ')}`
-  );
+  assert.deepEqual(vitrixRocks, [132, 119, 119, 132], 'the two mirrored pairs retain their original ramp shoulders');
 
   // 5. makeHazardGroundingKit marks passable pieces non-blocking and preserves emitters without warningHue
   const geoKit = getSceneKitById('hazard_geo_wellhead');

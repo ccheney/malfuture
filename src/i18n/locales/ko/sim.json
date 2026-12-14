@@ -46,6 +46,7 @@
   "sim.economy.relayOnlineAlert": "인양 중계기 가동 (+{aly} 합금, +{scrap} 고철/초, +{vtx} VTX, +{raw} 원석/초)",
   "sim.economy.relayLostPopup": "중계기 상실",
   "sim.economy.useMcvRelocate": "MCV [U]로 기지 이동",
+  "sim.alert.coreSacrificed": "코어 소모 · +60초",
   "sim.alert.underAttack": "공격받는 중!",
   "sim.alert.baseUnderAttack": "기지가 공격받고 있습니다!",
   "sim.alert.baseUnderAttackPing": "기지 피격",

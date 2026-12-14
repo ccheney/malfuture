@@ -50,8 +50,17 @@ function capture(players, ticks, mapId, reinforcements, seed) {
   pf.findPathWorld = function (...args) {
     let group = groups.at(-1);
     if (!group || group.version !== pf._gridVersion) {
+      // The wide demolition tiles alone don't describe the deck rails.
+      // Keep one copy of the geometry per change to the crossing roster.
+      const bridges = host.worldMechanics?.bridges ?? [];
+      const collapsibleChokes = host.worldMechanics?.collapsibleChokes ?? [];
+      const same = (prev, live) => prev?.length === live.length && live.every((span, i) =>
+        span.id === prev[i].id && span.state === prev[i].state
+      );
+      const unchanged = same(group?.crossings.bridges, bridges) && same(group?.crossings.collapsibleChokes, collapsibleChokes);
       group = {
         version: pf._gridVersion,
+        crossings: unchanged ? group.crossings : structuredClone({bridges, collapsibleChokes}),
         map: copyLayers(pf.map, ['walkGrid', 'biomes', 'heights'], group?.map),
         grid: copyLayers(pf, ['buildingGrid', 'propGrid', 'gateTeamGrid', 'gateOwnerGrid', 'allyMatrix'], group?.grid),
         requests: [],
@@ -77,11 +86,13 @@ function capture(players, ticks, mapId, reinforcements, seed) {
 function replay({ groups, coordinates }, verify) {
   const map = { ...coordinates, ...groups[0].map };
   const pf = new Pathfinder(map);
+  let previousCrossings;
   let orders = 0, searches = 0, waypoints = 0, elapsed = 0;
   for (const group of groups) {
     Object.assign(map, group.map);
     Object.assign(pf, group.grid);
-    pf.invalidateReachabilityCache();
+    pf.invalidateReachabilityCache(previousCrossings === group.crossings ? undefined : group.crossings);
+    previousCrossings = group.crossings;
     const start = performance.now();
     for (const { args, path } of group.requests) {
       const previous = pf._stamp;

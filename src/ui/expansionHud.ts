@@ -14,6 +14,7 @@ import { isNewSceneRuleItem } from '../game/expansionConfig.js';
 import { forEachActiveTechLandmark } from '../game/worldSystemHelpers.js';
 import { collectSelectedAliveEntities, isFriendlyTeamRelation } from '../net/modeTelemetry.js';
 import { CachedDomController, formatCeilClockMmSs } from './domUtils.js';
+import { CoreDelayActions } from './coreDelayAction.js';
 import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
 import {
   attachFallbackTooltip,
@@ -49,6 +50,7 @@ export interface ExpansionMutators {
 }
 
 export interface ExpansionHudCallbacks extends HudCallbacks {
+  onDispatchCommand?: (cmd: string, payload: Record<string, unknown>) => boolean;
   onMutatorChange?: (next: ExpansionMutators, key: string, value: unknown) => void;
 }
 
@@ -427,6 +429,7 @@ export function buildInspectorExtras(
 }
 
 export class ExpansionHud extends CachedDomController {
+  private readonly coreDelays: CoreDelayActions;
   root: HTMLElement | null;
   cb: ExpansionHudCallbacks;
   dockEl: HTMLElement | null;
@@ -481,6 +484,7 @@ export class ExpansionHud extends CachedDomController {
     super();
     this.root = root || (typeof document !== 'undefined' ? document.getElementById('app') : null);
     this.cb = callbacks || {};
+    this.coreDelays = new CoreDelayActions(this.cb);
 
     this.dockEl = null;
     this.vaultEl = null;
@@ -1140,6 +1144,7 @@ export class ExpansionHud extends CachedDomController {
           kickerRow.append(beacon, kicker);
 
           const titleEl = document.createElement('span');
+          titleEl.id = `ascendance-${spec.key}-title`;
           titleEl.className = 'ascendance-title';
           titleEl.textContent = spec.title;
 
@@ -1171,6 +1176,13 @@ export class ExpansionHud extends CachedDomController {
           el.appendChild(row);
         }
         this.ascendanceEl = el;
+        // Other alerts stack below the visible clocks. Measure only when
+        // rows appear, wrap, or gain a Core action, never in the frame loop.
+        if (typeof ResizeObserver !== 'undefined') {
+          new ResizeObserver(() => {
+            if (!el.hidden) el.parentElement?.style.setProperty('--ascendance-height', `${el.offsetHeight}px`);
+          }).observe(el);
+        }
       }
 
       this.relicAscRow = this.ascendanceEl.querySelector('#ascendance-relic-row');
@@ -1190,6 +1202,9 @@ export class ExpansionHud extends CachedDomController {
       this.wonderAscHolder = this.ascendanceEl.querySelector('#ascendance-wonder-holder');
       this.wonderAscClock = this.ascendanceEl.querySelector('#ascendance-wonder-clock');
       this.wonderAscFill = this.ascendanceEl.querySelector('#ascendance-wonder-fill');
+      this.coreDelays.mount('sacred', this.sacredAscRow);
+      this.coreDelays.mount('wonder', this.wonderAscRow);
+      this.coreDelays.mount('siege_clock', document.getElementById('monolith-siege-pill'));
     }
 
     if (host && this.ascendanceEl.parentElement !== host) {
@@ -1945,8 +1960,7 @@ export class ExpansionHud extends CachedDomController {
     const showRelicAsc = Boolean((relicAsc?.active || relicSys?.ascendanceActive) && relicTimeLeft > 0);
 
     // 2. Sacred Resonator Hold Countdown (360s)
-    const sacredHud =
-      typeof worldSys?.getSacredHudState === 'function' ? worldSys.getSacredHudState() : worldSys?.sacred || null;
+    const sacredHud = worldSys?.getSacredHudState?.() ?? worldSys?.sacredVictory ?? worldSys?.sacred ?? null;
     const sacredTimeLeft = sacredHud?.active
       ? Math.max(0, Number(sacredHud.timeLeft ?? 0))
       : Number(worldSys?.sacredVictoryTimer ?? 0) > 0 && worldSys?.sacredVictoryActive
@@ -1959,6 +1973,10 @@ export class ExpansionHud extends CachedDomController {
     const wonderTimeLeft = wonderVictory?.active ? Math.max(0, Number(wonderVictory.timeLeft ?? 0)) : 0;
     const showWonderAsc = Boolean(wonderVictory?.active && wonderTimeLeft > 0);
 
+    const playable = !isObserver && playerTeam >= 0 && !sim.gameOver;
+    this.coreDelays.sync('sacred', sim, playerTeam, playable && showSacredAsc);
+    this.coreDelays.sync('wonder', sim, playerTeam, playable && showWonderAsc);
+    this.coreDelays.sync('siege_clock', sim, playerTeam, playable && sim.gameMode === 'monolith_siege');
     const anyAsc = showRelicAsc || showSacredAsc || showWonderAsc;
     this._setHidden('ascHidden', this.ascendanceEl, !anyAsc);
     if (!anyAsc) return;
@@ -2044,8 +2062,8 @@ export class ExpansionHud extends CachedDomController {
       relicAsc?.team ?? relicSys?.ascendanceTeam ?? -1,
       relicAsc?.allianceTeam ?? relicSys?.ascendanceAlliance ?? null
     );
-    const heldSites = sacredHud?.heldCount ?? 3;
-    const totalSites = sacredHud?.totalSites ?? 3;
+    const totalSites = sacredHud?.totalSites ?? worldSys?.sacredSites?.length ?? 3;
+    const heldSites = sacredHud?.heldCount ?? totalSites;
     syncRow(
       'ascSacred',
       'sacred',
@@ -2058,7 +2076,7 @@ export class ExpansionHud extends CachedDomController {
       sacredTimeLeft,
       Math.max(1, Number(sacredHud?.duration ?? 360)),
       sacredHud?.team ?? worldSys?.sacredControlTeam ?? -1,
-      sacredHud?.allianceTeam ?? worldSys?.sacredControlAlliance ?? null,
+      sacredHud?.allianceTeam ?? sacredHud?.alliance ?? worldSys?.sacredControlAlliance ?? null,
       `${heldSites}/${totalSites} · `
     );
     syncRow(

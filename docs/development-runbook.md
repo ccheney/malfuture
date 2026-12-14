@@ -65,8 +65,35 @@ Run `bun run sandbox` to start a loopback-only dev server and open the editor. W
 | `bun run test` | Run all TypeScript Vite+ test suites in `tests/` (`vp test --reporter=agent`) |
 | `bun run build` / `bun run preview` | Build production web bundle into `dist/` (including `dist/_i18n/<locale>/`) and preview locally |
 | `bun run balance` | Run offline headless AI mirror-match balance checks (`bun tools/mirror-balance.mjs`) |
+| `bun tools/measure-ai.mjs` | Spectate six Brutal AIs for up to 40 game minutes and report economy, production, raids and tick costs |
+| `node tools/measure-gameplay.mjs fronts --live --frames 840` | Run three simultaneous battles in Chrome with the normal frame clock and automatic graphics relief |
+| `node tools/measure-render.mjs helios_commons --battlefronts` | Profile terrain uploads and renderer CPU and GPU time during a 504-unit stress test |
 | `bun run tauri:dev` / `bun run tauri:build` | Run or package the native Tauri v2 desktop app (`src-tauri/`) |
 | `bun run tauri:build:locale <locale>` | Build a slim single-locale Tauri desktop bundle (`en`, `zh-CN`, `ru`, `de`, `es`, `ko`, `ja`) |
+
+### Checking AI pacing and large battles
+
+Use ordinary starts to measure how much an AI can produce. The following runs use the same 20 Hz simulation as the game.
+
+```bash
+bun tools/measure-ai.mjs --difficulty hard --seed 1337
+bun tools/measure-ai.mjs --map six_sector_ring --difficulty hard --random --idle --seed 31781
+bun tools/measure-ai.mjs --difficulty brutal --random --seed 73099 --ticks 72000
+```
+
+The default lineup includes all five factions. `--random` draws a reproducible lineup without advancing the simulation’s random stream. `--idle` leaves the first seat under human control with no orders. The other runs use an observer so the game can continue after the first seat falls.
+
+Compare matching five-minute checkpoints on the same engine and seed.
+
+- `homeScrapMined` counts only the starting owner’s crawlers, even if a rival later empties that pile. `maxTier` records completed building upgrades. `paidResearchSec` records when commanders ordered research. `researchSec` records when bonuses became active, including free vault discoveries.
+- `trained` counts completed production, including twin spawns, and excludes starting troops, reinforcements, decoys and troops leaving garrisons. `pressureSeconds` counts one-second samples when at least five ground-capable combatants were within 40 world units of the same live enemy starting yard. Use `firstYardHitSec`, `yardLostSec` and structure losses to check actual damage.
+- `corePickups` and `coresDelivered` count successful transfers. `siteCaptures` and `peakSites` sample spire ownership each second. `contestedSiteSeconds` sums seconds per spire with ground-capable troops from at least two opponents within 16 world units. Two simultaneous fights can contribute two seconds in one sample.
+
+For performance tests, `bun tools/measure-ai.mjs --stress --ticks 2400` adds 80 units per team, including armor, artillery, aircraft and drone carriers. Compare step times against the 50 ms simulation budget. Use the Chrome commands above to measure rendering separately. The live run reports frame intervals and counts at relief levels 0 through 4. Without `--live`, the driver supplies fixed 60 Hz timestamps and disables relief for repeatable comparisons. Repeat runs on the same machine and engine. Changes in AI decisions can change the number of surviving units and the amount of work per frame.
+
+For a sustained load, run `node tools/measure-gameplay.mjs fronts --live --sustain --frames 7200`. Every five game seconds the driver restores each surviving side to 80 armed units. The report includes the minimum and maximum unit count and the number of reinforcements. These synthetic troops are only for performance testing.
+
+Use `reliefChanges` to see whether a level change came from CPU pressure or frame timing. `frameInterval` includes the entire run after the first sample. `intervalAfterBatch` and `intervalBetweenBatches` separate intervals immediately following reinforcements from other intervals. `reinforcementBatch` measures the synthetic deployment work itself, outside the game’s frame callback. Set `CHROME_BIN` to compare on the same browser build.
 
 ## Web deployment (Vercel)
 

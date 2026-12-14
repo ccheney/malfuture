@@ -2,6 +2,26 @@
  * Unit spatial grid, separation steering, unit update loop, engineer actions, combat targeting, and path following.
  */
 
+import { upkeepFactor } from './upkeep.js';
+import { groundMoveCode, movementHeight } from './movementHeight.js';
+import { operationalSapper, SAPPER_REACH } from './structureRepair.js';
+import { getBuildingEdgeDist } from '../worldSystemHelpers.js';
+import { columnSpeed } from '../ai/timedAssault.js';
+import {
+  COLUMN_NEIGHBOR_RADIUS,
+  OUTPOST_RADIUS,
+  atOutpost,
+  bypassOutpost,
+  insideYard,
+  quietGuard,
+  marchingToObjective,
+  passageObjective,
+  passingRival,
+  pursuingWonder,
+  rivalResponder,
+  reinforcesPassage,
+  type Passage,
+} from '../ai/countdownPassage.js';
 import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
 import { EMP_FIRE_THRESHOLD, RECOIL_DECAY, REPAIR_CONFIG, BUILDINGS, UNITS, VETERANCY } from '../config.js';
@@ -24,6 +44,64 @@ import {
   unitGridTeamMasks,
   unitTeamBit,
 } from './simHelpers.js';
+
+function ignorePassingColumn(
+  sim: Simulation,
+  team: number,
+  goal: Passage,
+  unit: SimUnitState,
+  marching: boolean,
+  staticDefense: boolean
+): boolean {
+  const fog = sim.teamFogs[team];
+  if (!fog?.isWorldVisible?.(unit.x, unit.z) || isEnemyUnitConcealedToViewer(unit, sim, team))
+    return goal.kind === 'wonder' && rivalResponder(sim, team, goal, unit.team);
+  if (marching && quietGuard(unit) && (goal.kind !== 'wonder' || unit.state === 'IDLE')) {
+    if (pursuingWonder(sim, team, goal) && rivalResponder(sim, team, goal, unit.team)) return true;
+    return forEachSpatialBuildingInRadius(
+      sim,
+      unit.x,
+      unit.z,
+      OUTPOST_RADIUS,
+      (b) =>
+        b.hp > 0 &&
+        b.team === unit.team &&
+        atOutpost(unit, b) &&
+        !!fog.isWorldVisible?.(b.x, b.z) &&
+        !isEnemySleeperHiddenToViewer(b, sim, team) &&
+        bypassOutpost(sim, team, goal, b)
+    );
+  }
+  const passing = passingRival(
+    sim,
+    team,
+    goal,
+    unit,
+    () =>
+      forEachSpatialUnitInRadius(
+        sim,
+        unit.x,
+        unit.z,
+        COLUMN_NEIGHBOR_RADIUS,
+        sim._unitGridCells,
+        (peer) =>
+          peer.team === unit.team &&
+          peer.hp > 0 &&
+          !!fog.isWorldVisible?.(peer.x, peer.z) &&
+          !isEnemyUnitConcealedToViewer(peer, sim, team) &&
+          reinforcesPassage(goal, unit, peer)
+      ),
+    !marching
+  );
+  if (!passing || marching) return passing;
+  let nearby = staticDefense || pursuingWonder(sim, team, goal);
+  const home = forEachSpatialBuildingInRadius(sim, unit.x, unit.z, OUTPOST_RADIUS, (b) => {
+    if (b.hp <= 0 || b.team !== team) return;
+    if (atOutpost(unit, b)) nearby = true;
+    return insideYard(unit, b);
+  });
+  return nearby && !home;
+}
 
 function forEachCell3x3<T>(
   sim: Simulation,
@@ -401,7 +479,10 @@ export const combatMethods = {
       const u = this.units[i];
       if (!u || u.hp <= 0) continue;
 
-      u.cooldown = Math.max(0, u.cooldown - dt * ((u.empTimer || 0) > 0 ? 0.35 : 1.0));
+      u.cooldown = Math.max(
+        0,
+        u.cooldown - dt * upkeepFactor(this.teams[u.team]?.upkeepShortfallSec) * ((u.empTimer || 0) > 0 ? 0.35 : 1.0)
+      );
       u.recoil *= recoilDecay;
       if ((u.blindFlashTimer ?? 0) > 0) {
         u.blindFlashTimer = Math.max(0, u.blindFlashTimer! - dt);
@@ -464,8 +545,8 @@ export const combatMethods = {
           const mult =
             (this.relics?.getTeamBonuses?.(u.team)?.vitrixRegenMult ?? 1.0) *
             (this.strategy?.getDoctrineBonuses?.(u.team)?.regenMult ?? 1.0);
-          if (u.selfRepair > 0) u.hp = Math.min(u.maxHp, u.hp + u.selfRepair * mult * dt);
-          if (vetRegen > 0 && u.hp < u.maxHp) u.hp = Math.min(u.maxHp, u.hp + vetRegen * mult * dt);
+          const amount = Math.min(u.maxHp - u.hp, ((u.selfRepair || 0) + vetRegen) * mult * dt);
+          u.hp += this._consumeRepairAlloy(u.team, amount, REPAIR_CONFIG.selfAlloyPerHp, dt);
         }
       }
 
@@ -561,12 +642,12 @@ export const combatMethods = {
       if (sx !== 0 || sz !== 0) {
         const nextX = clamp(u.x + sx * dt, 1.0, WORLD_SIZE - 1.0);
         const nextZ = clamp(u.z + sz * dt, 1.0, WORLD_SIZE - 1.0);
-        const moveCode = u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
-        if (this.pathfinder.isWorldWalkableFast(nextX, nextZ, this._getAlliance(u.team), moveCode, u.team)) {
+        const moveCode = groundMoveCode(u);
+        if (this.pathfinder.canMoveWorldFast(u.x, u.z, nextX, nextZ, this._getAlliance(u.team), moveCode, u.team)) {
           neighborReach = Math.max(neighborReach, movedUnitReach(u, nextX, nextZ));
           u.x = nextX;
           u.z = nextZ;
-          u.y = this.map.getHeightAtWorld(u.x, u.z) + (moveCode === 1 ? u.hoverOffset || 0.35 : 0);
+          u.y = movementHeight(this, u, u.x, u.z);
         }
       }
     }
@@ -608,6 +689,7 @@ export const combatMethods = {
           u.stuckTimer = 0;
           return true;
         }
+        if (target.kind === 'building' && this.isAllyTeam(u.team, target.team)) continue;
         if (!u.weapon || !canAttackLayer(u.weapon, target.flying)) {
           continue;
         }
@@ -720,13 +802,7 @@ export const combatMethods = {
         return;
       }
 
-      const halfW = target.w * TILE_SIZE * 0.5;
-      const halfH = target.h * TILE_SIZE * 0.5;
-      const edgeDx = Math.max(0, Math.abs(u.x - target.x) - halfW);
-      const edgeDz = Math.max(0, Math.abs(u.z - target.z) - halfH);
-      const edgeDist = Math.hypot(edgeDx, edgeDz);
-
-      if (edgeDist > 2.4) {
+      if (getBuildingEdgeDist(u.x, u.z, target) > SAPPER_REACH) {
         if (u.path.length === 0 || this.tick % 15 === 0) {
           u.path = this._computePathForUnit(u, target.x, target.z);
         }
@@ -743,9 +819,16 @@ export const combatMethods = {
       u.turretYaw = u.yaw;
 
       if (this.isAllyTeam(u.team, target.team)) {
-        // Friendly or allied building: repair continuously at 45 HP/s
-        if (target.hp < target.maxHp) {
-          target.hp = Math.min(target.maxHp, target.hp + 45 * dt);
+        // The Sapper's owner pays only for missing HP. Keep the order
+        // while waiting on Alloy, with no welding effects during a stall.
+        if (target.hp < target.maxHp && (target.buildProgress ?? 1) >= 1) {
+          if (!operationalSapper(u)) return;
+          const wonder = target.type === 'wonder';
+          const rate = wonder ? REPAIR_CONFIG.wonderSapperRate : REPAIR_CONFIG.sapperRate;
+          const cost = wonder ? REPAIR_CONFIG.wonderAlloyPerHp : REPAIR_CONFIG.sapperAlloyPerHp;
+          const restored = this._consumeRepairAlloy(u.team, Math.min(target.maxHp - target.hp, rate * dt), cost, dt);
+          if (restored <= 0) return;
+          target.hp = Math.min(target.maxHp, target.hp + restored);
           u.sparkTimer = Math.max(0, (u.sparkTimer || 0) - dt);
           if (u.sparkTimer <= 0) {
             u.sparkTimer = 0.35;
@@ -942,7 +1025,16 @@ export const combatMethods = {
         : target.kind === 'building'
           ? isEnemySleeperHiddenToViewer(target, this, u.team, false)
           : false);
-    if (target && (target.hp <= 0 || !weapon || !canAttackLayer(weapon, target.flying) || targetConcealed)) {
+    // A Sapper may have captured the building while the column was moving.
+    // Its ID is unchanged and the structure can still have full health.
+    if (
+      target &&
+      (target.hp <= 0 ||
+        !weapon ||
+        !canAttackLayer(weapon, target.flying) ||
+        targetConcealed ||
+        (target.kind === 'building' && this.isAllyTeam(u.team, target.team)))
+    ) {
       u.attackTargetId = null;
       target = null;
     }
@@ -962,9 +1054,9 @@ export const combatMethods = {
       }
 
       if (stance === 'guard' && u.guardAnchor && u.state === 'IDLE') {
-        target = this._findBestTarget(u.guardAnchor.x, u.guardAnchor.z, u.team, scanRange, weapon);
+        target = this._findBestTarget(u.guardAnchor.x, u.guardAnchor.z, u.team, scanRange, weapon, u);
       } else {
-        target = this._findBestTarget(u.x, u.z, u.team, scanRange, weapon);
+        target = this._findBestTarget(u.x, u.z, u.team, scanRange, weapon, u);
       }
     }
 
@@ -975,7 +1067,7 @@ export const combatMethods = {
         this._advanceWaypointOrPatrol(u);
       }
       if (weapon) {
-        const opp = this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon);
+        const opp = this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon, u);
         if (opp) this._aimAndFire(u, opp, dt);
         else u.turretYaw = lerpAngle(u.turretYaw, u.yaw, clamp(u.turnRate * dt, 0, 1));
       }
@@ -995,7 +1087,7 @@ export const combatMethods = {
         if (stance === 'hold') u.attackTargetId = null;
         target =
           minWeaponRange > 0 && dist < minWeaponRange
-            ? this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon)
+            ? this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon, u)
             : null;
       } else if (stance === 'guard' && u.guardAnchor && dist > effectiveRange && u.state !== 'ATTACKING') {
         const anchorDist = Math.hypot(target.x - u.guardAnchor.x, target.z - u.guardAnchor.z);
@@ -1012,7 +1104,7 @@ export const combatMethods = {
 
       if (minWeaponRange > 0 && dist < minWeaponRange) {
         // Enemy is inside minimum range blind spot: prefer another valid target outside minRange, or back up if able.
-        const alt = this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon);
+        const alt = this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon, u);
         if (alt && (u.attackTargetId == null || stance === 'hold' || isAnchored)) {
           target = alt;
           u._engagedTargetId = typeof target.id === 'number' ? target.id : null;
@@ -1177,8 +1269,20 @@ export const combatMethods = {
     const dz = wp.z - u.z;
     const dist = Math.hypot(dx, dz);
 
+    const alliance = this._getAlliance(u.team);
+    const moveCode = u.flying ? 2 : groundMoveCode(u);
     const arriveDist = u.flying ? 0.65 : u.hasRelicId != null && u.path.length > 1 ? 0.72 : 0.45;
-    if (dist < arriveDist || (!u.flying && u.path.length > 1 && dist < 1.65 && (u.stuckTimer || 0) >= 0.75)) {
+    const near = dist < arriveDist || (!u.flying && u.path.length > 1 && dist < 1.65 && (u.stuckTimer || 0) >= 0.75);
+    // A short cut around the corner may put a vehicle across a rail or
+    // into deep water. Finish the turn before consuming that waypoint.
+    const next = u.path[1];
+    if (
+      near &&
+      (!next ||
+        u.flying ||
+        dist < 1e-6 ||
+        this.pathfinder.canMoveWorldFast(u.x, u.z, next.x, next.z, alliance, moveCode, u.team))
+    ) {
       u.path.shift();
       u.stuckTimer = 0;
       u.lastDistToWaypoint = Infinity;
@@ -1226,7 +1330,8 @@ export const combatMethods = {
     const scrapSpeedMult = scrapTier >= 2 ? (docBonus?.nitroCharge ? 1.25 : 1.1) : scrapTier >= 1 ? 1.05 : 1.0;
     const stepDist = Math.min(
       dist,
-      u.speed *
+      columnSpeed(this, u) *
+        upkeepFactor(this.teams[u.team]?.upkeepShortfallSec) *
         empSpeedMult *
         craterSpeedMult *
         disasterSpeedMult *
@@ -1245,32 +1350,23 @@ export const combatMethods = {
     const nx = clamp(u.x + dirX * stepDist, 1.0, WORLD_SIZE - 1.0);
     const nz = clamp(u.z + dirZ * stepDist, 1.0, WORLD_SIZE - 1.0);
 
-    const alliance = this._getAlliance(u.team);
-    const moveCode = u.flying ? 2 : u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
-    const hoverLift = moveCode === 1 ? u.hoverOffset || 0.35 : 0;
-    const applyFullStep = (yOffset: number): void => {
+    if (u.flying || this.pathfinder.canMoveWorldFast(u.x, u.z, nx, nz, alliance, moveCode, u.team)) {
       u.vx = (nx - u.x) / dt;
       u.vz = (nz - u.z) / dt;
       u.x = nx;
       u.z = nz;
-      u.y = this.map.getHeightAtWorld(u.x, u.z) + yOffset;
-    };
-    if (u.flying) {
-      // Flying Gunships soar smoothly over rivers, cliffs, and structures
-      applyFullStep(u.hoverHeight);
-    } else if (this.pathfinder.isWorldWalkableFast(nx, nz, alliance, moveCode, u.team)) {
-      applyFullStep(hoverLift);
-    } else if (this.pathfinder.isWorldWalkableFast(nx, u.z, alliance, moveCode, u.team)) {
+      u.y = movementHeight(this, u, u.x, u.z);
+    } else if (nx !== u.x && this.pathfinder.canMoveWorldFast(u.x, u.z, nx, u.z, alliance, moveCode, u.team)) {
       u.x = nx;
-      u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
-    } else if (this.pathfinder.isWorldWalkableFast(u.x, nz, alliance, moveCode, u.team)) {
+      u.y = movementHeight(this, u, u.x, u.z);
+    } else if (nz !== u.z && this.pathfinder.canMoveWorldFast(u.x, u.z, u.x, nz, alliance, moveCode, u.team)) {
       u.z = nz;
-      u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
+      u.y = movementHeight(this, u, u.x, u.z);
     } else if (!this.pathfinder.isWorldWalkableFast(u.x, u.z, alliance, moveCode, u.team)) {
       // Unit is currently trapped on an unwalkable tile (e.g. inside a structure footprint): guide straight out to nearest walkable ground
       const curTile = this.map.worldToTile(u.x, u.z);
       const goalTile = this.map.worldToTile(wp.x, wp.z);
-      const movementClass = u.movementClass || (u.maglev ? 'hover' : 'ground');
+      const movementClass = moveCode === 1 ? 'hover' : 'ground';
       const escapeTile = this.pathfinder.findNearestWalkable(curTile.tx, curTile.tz, 6, goalTile.tx, goalTile.tz, {
         teamAlliance: alliance,
         teamId: u.team,
@@ -1289,7 +1385,7 @@ export const combatMethods = {
           u.x = clamp(u.x + (edx / ed) * escStep, 1.0, WORLD_SIZE - 1.0);
           u.z = clamp(u.z + (edz / ed) * escStep, 1.0, WORLD_SIZE - 1.0);
         }
-        u.y = this.map.getHeightAtWorld(u.x, u.z) + hoverLift;
+        u.y = movementHeight(this, u, u.x, u.z);
         u.stuckTimer = 0;
       } else {
         u.stuckTimer += dt * 2;
@@ -1314,14 +1410,25 @@ export const combatMethods = {
     return false;
   },
 
+  // Occupied ruins use their own targeting loop, but follow the same
+  // rule as a tower owned by that commander.
+  _passingGarrison(this: Simulation, team: number, unit: SimUnitState): boolean {
+    const goal = passageObjective(this, team);
+    return !!goal && ignorePassingColumn(this, team, goal, unit, false, true);
+  },
+
   _findBestTarget(
     this: Simulation,
     x: number,
     z: number,
     team: number,
     maxRange: number,
-    weapon: WeaponDef | null = null
+    weapon: WeaponDef | null = null,
+    actor?: SimUnitState | SimBuildingState
   ): SimTarget | null {
+    const passage = actor ? passageObjective(this, team) : null;
+    const marching = !!passage && actor?.kind === 'unit' && marchingToObjective(actor, passage);
+    const focused = !!passage && (marching || pursuingWonder(this, team, passage));
     const canHitAir = Boolean(weapon?.canHitAir);
     const airOnly = Boolean(weapon?.airOnly);
     const minRange = weapon?.minRange ?? 0;
@@ -1367,6 +1474,7 @@ export const combatMethods = {
             if (!this.isEnemyTeam(team, u.team)) continue;
             if (airOnly ? isEnemyUnitConcealedToViewer(u, this, team) : this.hazards?.isUnitConcealed?.(u, team))
               continue;
+            if (passage && ignorePassingColumn(this, team, passage, u, marching, actor?.kind === 'building')) continue;
             bestScore = score;
             bestUnitIdx = uIdx;
             best = u;
@@ -1375,7 +1483,7 @@ export const combatMethods = {
       }
     }
 
-    return best ?? findSecondaryTarget(this, x, z, team, maxRange, weapon, minRange);
+    return best ?? findSecondaryTarget(this, x, z, team, maxRange, weapon, minRange, focused ? passage : null);
   },
 
   isUnitBehindFriendlyWall(
@@ -1477,7 +1585,8 @@ function findSecondaryTarget(
   team: number,
   maxRange: number,
   weapon: WeaponDef | null,
-  minRange: number
+  minRange: number,
+  mission: Passage | null
 ): SimTarget | null {
   const canHitAir = weapon?.canHitAir;
   const airOnly = weapon?.airOnly;
@@ -1495,6 +1604,12 @@ function findSecondaryTarget(
       const d2 = dx * dx + dz * dz;
       if (d2 >= minRange2 && d2 <= lim * lim) {
         if (b.type === 'sleeper' && sim.sleepers && !sim.sleepers.isVisibleToTeam(b, team)) return;
+        if (
+          mission &&
+          (mission.kind === 'wonder' || sim.teamFogs[team]?.isWorldVisible?.(b.x, b.z)) &&
+          bypassOutpost(sim, team, mission, b)
+        )
+          return;
         const d = Math.sqrt(d2);
         const score = d + (b.weapon ? -1.5 : 3.0);
         const bIdx = b._simIdx ?? i;
@@ -1511,6 +1626,7 @@ function findSecondaryTarget(
     for (let i = 0; i < sim.repairDrones.length; i++) {
       const d = sim.repairDrones[i];
       if (!d || d.hp <= 0 || !sim.isEnemyTeam(team, d.team)) continue;
+      if (mission?.kind === 'wonder' && rivalResponder(sim, team, mission, d.team)) continue;
       const score = distanceInRange(d, x, z, minRange, maxRange + (d.radius || 0.45)) + 3.0;
       if (score < bestScore) {
         bestScore = score;
@@ -1523,6 +1639,7 @@ function findSecondaryTarget(
     for (let i = 0; i < sim.unitRepairDrones.length; i++) {
       const d = sim.unitRepairDrones[i];
       if (!d || d.hp <= 0 || !sim.isEnemyTeam(team, d.team)) continue;
+      if (mission?.kind === 'wonder' && rivalResponder(sim, team, mission, d.team)) continue;
       const score = distanceInRange(d, x, z, minRange, maxRange + (d.radius || 0.22)) + 2.6;
       if (score < bestScore) {
         bestScore = score;
@@ -1540,6 +1657,19 @@ function findSecondaryTarget(
       if (!g || g.destroyed || !g.occupants?.length || g.owner < 0 || !sim.isEnemyTeam(team, g.owner)) continue;
       const dist = distanceInRange(g, x, z, minRange, maxRange + (g.radius || 2.2));
       if (dist < bestScore) {
+        if (
+          mission &&
+          sim.teamFogs[team]?.isWorldVisible?.(g.x, g.z) &&
+          bypassOutpost(sim, team, mission, {
+            x: g.x,
+            z: g.z,
+            type: 'garrison',
+            team: g.owner,
+            weapon: true,
+            cooldown: Number(g.cooldown),
+          })
+        )
+          continue;
         bestScore = dist;
         best = sim._getPooledStringTarget(
           'garrison:' + g.id,

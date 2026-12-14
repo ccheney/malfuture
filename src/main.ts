@@ -20,7 +20,7 @@ import { WakeLockManager } from './engine/wakeLock.js';
 import { blastCue, collectBattleActivity } from './engine/acoustics/battle.js';
 import { CombatClusters } from './engine/acoustics/clusters.js';
 import { MovementAudio } from './engine/movementAudio.js';
-import { AudioEngine, shouldVoiceAnnounceEvent } from './engine/audio.js';
+import { AudioEngine, shouldVoiceAnnounceEvent, VOICE_CUES } from './engine/audio.js';
 import {
   isAlertForViewer,
   newestViewerAlertSince,
@@ -45,6 +45,7 @@ import {
 } from './engine/cameraPath.js';
 import {
   INTRO_STINGER_SKIP_FADE_SEC,
+  INTRO_TITLE_START_SEC,
   INTRO_WAVE_PRE_FRONT,
   MATCH_INTRO_DURATION_SEC,
   introDayGradeAt,
@@ -152,7 +153,7 @@ import {
   type HudSimLike,
   type PerfGovernorState,
 } from './ui/hud.js';
-import { alertToastOptions, type AlertToastOptions } from './ui/alertStack.js';
+import { alertToastOptions, unannouncedCoreCue, type AlertToastOptions } from './ui/alertStack.js';
 import { MinimapController, minimapViewOptions, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
 import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
 import {
@@ -175,9 +176,10 @@ import { initI18n } from './i18n/index.js';
 import { getContentLocale, t } from './i18n/format.js';
 import {
   getLocalizedFactionName,
+  getLocalizedMapIntro,
   getLocalizedMapName,
   getLocalizedModeName,
-  getLocalizedThemeDesc,
+  getLocalizedThemeName,
 } from './i18n/catalogFormat.js';
 import {
   formatAudioAnnounceLabel,
@@ -189,7 +191,7 @@ import {
 } from './i18n/simFormat.js';
 import type { NetKickCode, NetSystemChatEvent } from './game/simTextKeys.js';
 import { BootSplashController } from './ui/bootSplash.js';
-import { HoloCommsController } from './ui/holoComms.js';
+import { getTransmissionMetaForCue, HoloCommsController } from './ui/holoComms.js';
 import { FtueCoachController, resetFtueState, type FtueObjectiveTarget, type FtueSimLike } from './ui/ftueCoach.js';
 import { UpdateNoticeController } from './ui/updateNotice.js';
 import { recordMatchResult } from './ui/matchHistory.js';
@@ -695,6 +697,7 @@ async function main(): Promise<void> {
   let mpStatusAccum = 0;
   let lastCataclysmMusic = false;
   let lastYardHpRatio = 1.0;
+  let lastYardNotice = -Infinity;
   let hadLocalYard = false;
   let defeatSequencePending = false;
   let currentReplaySpeed = 1;
@@ -727,6 +730,17 @@ async function main(): Promise<void> {
     // off an audible line still opens the card, without its caption text or a log entry.
     holoComms.showTransmission({ cue, faction, transmitMs: Number(durationSec) * 1000, captions });
   });
+
+  // Direct callouts with no corresponding simulation alert. Use their
+  // localized headline even if both speech and captions are switched off.
+  const voiceOrNotice = (cue: string, faction: string, yard?: { x: number; z: number }) => {
+    if (audio.playAnnouncement(cue, faction)) return;
+    const now = performance.now();
+    if (cue === 'yard_under_attack' && now - lastYardNotice < 8000) return;
+    if (yard) lastYardNotice = now;
+    const { title, durationMs } = getTransmissionMetaForCue(cue, faction);
+    hudRef?.showToast(title, durationMs, alertToastOptions(cue, yard ? 'attack' : null, yard?.x, yard?.z));
+  };
 
   const appElForCursor = document.getElementById('app');
   const virtualCursorEl = document.getElementById('virtual-cursor-overlay');
@@ -1015,6 +1029,7 @@ async function main(): Promise<void> {
     mode === 'on' ? true : mode === 'off' ? false : prefersReducedMotion();
 
   let settings: MainSettings = loadSettings();
+  audio.setVoicesDisabled(settings.voicesDisabled);
   let savedCameraHeight: number = (() => {
     const h = loadIntroSettings().savedCameraHeight;
     return typeof h === 'number' && Number.isFinite(h) ? clamp(h, camera.minHeight, camera.maxHeight) : camera.height;
@@ -1513,6 +1528,7 @@ async function main(): Promise<void> {
     masterVol: clamp(Number(patch.masterVol ?? prev.masterVol), 0, 1),
     sfxVol: clamp(Number(patch.sfxVol ?? prev.sfxVol), 0, 1),
     musicVol: clamp(Number(patch.musicVol ?? prev.musicVol), 0, 1),
+    voicesDisabled: (patch.voicesDisabled ?? prev.voicesDisabled) === true,
     panSpeed: clamp(Number(patch.panSpeed ?? prev.panSpeed), 0.5, 2.0),
     simSpeed: (patch.simSpeed ?? prev.simSpeed) === 2 ? 2 : 1,
     quality:
@@ -1556,6 +1572,7 @@ async function main(): Promise<void> {
 
   const applySettings = (patch: Partial<MainSettings> = {}) => {
     const prevVoice = Boolean(settings.voiceCmdEnabled);
+    const prevVoicesDisabled = settings.voicesDisabled;
     settings = {
       ...mergeSettingsPatch(settings, patch),
       simSpeed: (patch.simSpeed ?? settings.simSpeed) === 2 ? 2 : 1,
@@ -1568,6 +1585,7 @@ async function main(): Promise<void> {
     audio.setMasterVolume(settings.masterVol);
     audio.setVolume(settings.sfxVol);
     audio.setMuted(uiState.muted);
+    if (settings.voicesDisabled !== prevVoicesDisabled) audio.setVoicesDisabled(settings.voicesDisabled);
     ambience.setMasterVolume(settings.masterVol);
     ambience.setVolume(settings.sfxVol);
     ambience.setMuted(uiState.muted);
@@ -1599,7 +1617,7 @@ async function main(): Promise<void> {
     }
     voiceCommander?.setEnabled(settings.voiceCmdEnabled);
     if (!prevVoice && settings.voiceCmdEnabled) {
-      audio.playAnnouncement?.('voice_online', sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom');
+      voiceOrNotice('voice_online', sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom');
     }
     syncVoiceBtnUi();
     if (inputRef) {
@@ -2754,6 +2772,7 @@ async function main(): Promise<void> {
     canvasCssDirty = true;
 
     lastYardHpRatio = 1.0;
+    lastYardNotice = -Infinity;
     hadLocalYard = false;
     accumulator = 0;
     autosaveAccum = 0;
@@ -3051,7 +3070,7 @@ async function main(): Promise<void> {
     const mapGeo = (sim.map || {}) as unknown as IntroMapLike &
       OpeningGlideMapLike & {
         name?: string;
-        mapTheme?: { brief?: string; signTone?: string; sky?: { haze?: string }; music?: string };
+        mapTheme?: { id?: string; signTone?: string; sky?: { haze?: string }; music?: string };
         tunnels?: Array<unknown>;
         edgePortals?: Array<unknown>;
         stealthParks?: Array<unknown>;
@@ -3117,15 +3136,12 @@ async function main(): Promise<void> {
       startPaused: Boolean(opts.startPaused),
     });
 
+    const introTheme = mapGeo.mapTheme?.id ?? procedural?.theme ?? 'wasteland';
     const mapDisplayName =
       mapId === 'procedural'
-        ? mapGeo.name || t('uiFront.main.proceduralSector', undefined, 'Procedural Sector')
+        ? mapGeo.name || getLocalizedThemeName(introTheme)
         : getLocalizedMapName(mapId, mapGeo.name || MAPS[mapId]?.name || mapId);
-    const themeKey = mapId === 'procedural' ? String(opts.procedural?.theme || '') : mapId;
-    const themeLine =
-      (themeKey ? getLocalizedThemeDesc(themeKey, mapGeo.mapTheme?.brief) : mapGeo.mapTheme?.brief) ||
-      (MAPS[mapId]?.subtitle ? t(`maps.${mapId}.subtitle`, undefined, MAPS[mapId].subtitle) : '') ||
-      t('uiFront.main.orbitalSectorDeployment', undefined, 'ORBITAL SECTOR DEPLOYMENT');
+    const themeLine = getLocalizedMapIntro(mapId, introTheme);
     const accentColor = resolveThemeAccentColor(mapGeo.mapTheme);
 
     if (shouldPlayIntro) {
@@ -6044,7 +6060,7 @@ async function main(): Promise<void> {
     const localTeam = getLocalTeam();
     const localFaction = sim?.teams?.[localTeam]?.faction || 'ironbloom';
     if (isObserving() && !isVoiceActionAllowedWhileObserving(cmd.action)) {
-      audio.playAnnouncement?.('voice_cmd_denied', localFaction);
+      voiceOrNotice('voice_cmd_denied', localFaction);
       return false;
     }
     let ok = true;
@@ -6179,7 +6195,7 @@ async function main(): Promise<void> {
       const label = cmd.canonicalLabel || cmd.action;
       hudRef?.showToast?.(t('uiFront.main.voiceAck', { label }, `VOICE: ${label}`), 1800);
     } else if (!sim?.gameOver) {
-      audio.playAnnouncement?.('voice_cmd_denied', localFaction);
+      voiceOrNotice('voice_cmd_denied', localFaction);
     }
     return ok;
   };
@@ -6199,7 +6215,10 @@ async function main(): Promise<void> {
     },
     onUnrecognized: (transcript: string) => {
       const localFaction = sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom';
-      if (!sim?.gameOver) audio.playAnnouncement?.('voice_cmd_denied', localFaction);
+      if (!sim?.gameOver) {
+        if (transcript) audio.playAnnouncement('voice_cmd_denied', localFaction);
+        else voiceOrNotice('voice_cmd_denied', localFaction);
+      }
       if (transcript) {
         hudRef?.showToast?.(
           t('uiFront.main.voiceUnrecognized', { transcript }, `Voice unrecognized: "${transcript}"`),
@@ -7027,7 +7046,10 @@ async function main(): Promise<void> {
               audio.playRadarPing?.(ev.pingKind, fac);
               handledAlert = true;
             }
-            const toastMsg = announceToastText(ev.cue, fac) || formatAudioAnnounceLabel(ev) || null;
+            const toastMsg =
+              announceToastText(ev.cue, fac) ||
+              formatAudioAnnounceLabel(ev) ||
+              (ev.cue && VOICE_CUES.includes(ev.cue) ? getTransmissionMetaForCue(ev.cue, fac).title : null);
             if (toastMsg) {
               // The alert stack merges same-family chips near each other (presentation only).
               hud.showToast?.(toastMsg, ev.pingKind ? 4200 : 2800, alertToastOptions(ev.cue, ev.pingKind, wx, wz));
@@ -7242,6 +7264,12 @@ async function main(): Promise<void> {
           case 'relic_alert':
           case 'relic_dropped':
           case 'ion_thunder':
+            if (ev.kind === 'relic_pickup' || ev.kind === 'relic_dropped') {
+              const friendly = evTeamIdx != null && (evTeamIdx === localTeam || sim.isAllyTeam(localTeam, evTeamIdx));
+              const cue = unannouncedCoreCue(ev.kind, drained[i + 1], cueVisible(wx, wz), friendly);
+              const notice = cue && announceToastText(cue, localFaction);
+              if (notice) hud.showToast(notice, 4200, alertToastOptions(cue, 'relic', wx, wz));
+            }
             audio.playExpansionSfx?.(ev.kind, {
               wx,
               wz,
@@ -8055,8 +8083,8 @@ async function main(): Promise<void> {
       // Day-start grade: dark while the wave runs, released to the map's own time of day by hand-over
       renderer?.setIntroDayGrade?.(introDayGradeAt(tSec, true));
 
-      // 4.0s: decoration landmark pass + title card + intro stinger hit
-      if (tSec >= 4.0) hitIntroTitle(activeIntro);
+      // Leave the full reading window before the camera hands off to the HUD.
+      if (tSec >= INTRO_TITLE_START_SEC) hitIntroTitle(activeIntro);
 
       // 7.5s: settle on default Yard pose + open ambient music
       if (tSec >= 7.5 && !activeIntro.ambientOpened) {
@@ -8238,11 +8266,11 @@ async function main(): Promise<void> {
         const maxHp = Math.max(1, yard.maxHp || BUILDINGS.yard?.hp || 2000);
         const hpRatio = clamp(yard.hp / maxHp, 0, 1);
         if (hpRatio < lastYardHpRatio - 0.005) {
-          holoComms.notifyYardDamage(hpRatio, { faction: localFaction });
+          holoComms.notifyYardDamage(hpRatio, { faction: localFaction, forceOpen: !settings.voicesDisabled });
           if (hpRatio <= 0.25 && lastYardHpRatio > 0.25) {
-            audio.playAnnouncement?.('yard_critical', localFaction);
+            voiceOrNotice('yard_critical', localFaction, yard);
           } else {
-            audio.playAnnouncement?.('yard_under_attack', localFaction);
+            voiceOrNotice('yard_under_attack', localFaction, yard);
           }
           if (hpRatio <= 0.5 && lastYardHpRatio > 0.5) {
             triggerAiBanter(localFaction, 'yard_breach', { hpRatio });
@@ -8254,8 +8282,8 @@ async function main(): Promise<void> {
       } else if (hadLocalYard && localTeam >= 0 && !sim.gameOver) {
         hadLocalYard = false;
         lastYardHpRatio = 0;
-        holoComms.notifyYardDamage(0, { faction: localFaction });
-        audio.playAnnouncement?.('yard_lost', localFaction);
+        holoComms.notifyYardDamage(0, { faction: localFaction, forceOpen: !settings.voicesDisabled });
+        voiceOrNotice('yard_lost', localFaction);
       }
     }
     if (netSession.isOnline()) {

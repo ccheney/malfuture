@@ -15,8 +15,12 @@
  *   6. 15 Asymmetric Commander Powers (Recon, EMP, Catalyst x 5 factions).
  */
 
+import { displaceGroundUnit, type GroundMotionFinder } from './groundMotion.js';
+import { groundMoveCode, movementHeight } from './movementHeight.js';
+import { spendRepairAlloy } from './repairCost.js';
+import type { BridgeSpan } from '../map/bridgeGeometry.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
-import { BUILDINGS, CRYSTAL_CONFIG, UNITS } from '../config.js';
+import { BUILDINGS, CRYSTAL_CONFIG, FACTIONS, REPAIR_CONFIG, UNITS, resolveUnitDef } from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC } from '../crystalSim.js';
 import type { BuildingState, FactionId, PowerDef, TeamState, UnitState, WeaponDef } from '../types.js';
 import {
@@ -440,12 +444,15 @@ export interface FactionMechanicsSimLike {
   salvageNodes?: Array<{ id?: number; x: number; z: number; owner?: number }>;
   crystalSim?: FactionCrystalSimLike | null;
   crystalObstructGrid?: Uint8Array | null;
-  pathfinder?: {
-    buildingGrid?: Uint8Array | null;
-    propGrid?: Uint8Array | null;
-    isTileWalkable?: (tx: number, tz: number) => boolean;
-    updateBuildingObstacles?: (buildings: unknown[], teams: unknown[]) => void;
-  } | null;
+  _getAlliance?: (team: number) => number;
+  pathfinder?:
+    | (GroundMotionFinder & {
+        buildingGrid?: Uint8Array | null;
+        propGrid?: Uint8Array | null;
+        isTileWalkable?: (tx: number, tz: number) => boolean;
+        updateBuildingObstacles?: (buildings: unknown[], teams: unknown[]) => void;
+      })
+    | null;
   map?: {
     inBounds?: (tx: number, tz: number) => boolean;
     walkGrid?: Uint8Array;
@@ -463,6 +470,7 @@ export interface FactionMechanicsSimLike {
     streetTransformers?: Array<{ id?: number | string; x: number; z: number; destroyed?: boolean; hp?: number }>;
   } | null;
   worldMechanics?: {
+    bridges?: readonly BridgeSpan[];
     techLandmarks?: Array<{ id?: number | string; type?: string; x: number; z: number; owner?: number }>;
   } | null;
   isEnemyTeam?: (teamA: number, teamB: number) => boolean;
@@ -1270,10 +1278,16 @@ export function applyCybertruckWeldAura(
     const dx = other.x - u.x,
       dz = other.z - u.z;
     if (Math.abs(dx) > C.weldAuraRadius || Math.abs(dz) > C.weldAuraRadius) continue;
-    if (isEnemy(sim, u.team, other.team)) continue;
+    // A ceasefire does not authorize spending Alloy on the other army.
+    if (other.team !== u.team) {
+      const allied = sim.isAllyTeam?.(u.team, other.team) ?? !isEnemy(sim, u.team, other.team);
+      if (!allied) continue;
+    }
     if (!isVehicleUnit(other)) continue;
     if (Math.hypot(dx, dz) <= C.weldAuraRadius) {
-      const healed = Math.min(other.maxHp - other.hp, maxHeal);
+      const requested = Math.min(other.maxHp - other.hp, maxHeal);
+      const healed = spendRepairAlloy(sim, u.team, requested, REPAIR_CONFIG.fieldAlloyPerHp, dt);
+      if (healed <= 0) break;
       other.hp += healed;
       totalHealed += healed;
     }
@@ -1794,7 +1808,7 @@ export function stepChitinMycelialCultivation(sim: FactionMechanicsSimLike, dt: 
     if (getTeamFaction(sim, b.team) !== 'chitin') return;
 
     // Passive structure regeneration (+6 HP/s base, +12 HP/s on Vitrix roots)
-    if ((b.buildProgress ?? 1.0) >= 1.0 && b.hp < b.maxHp) {
+    if (b.type !== 'wonder' && (b.buildProgress ?? 1.0) >= 1.0 && b.hp < b.maxHp) {
       let onRoots = false;
       if (cs) {
         const tile = worldToTileSafe(sim, b.x, b.z);
@@ -1804,7 +1818,7 @@ export function stepChitinMycelialCultivation(sim: FactionMechanicsSimLike, dt: 
         }
       }
       const regenRate = onRoots ? C.structureRegenOnRoots : C.structureRegenBase;
-      b.hp = Math.min(b.maxHp, b.hp + regenRate * dt);
+      b.hp += spendRepairAlloy(sim, b.team, Math.min(b.maxHp - b.hp, regenRate * dt), REPAIR_CONFIG.selfAlloyPerHp, dt);
     }
 
     if (!isBuildingOnline(b) || !cs) return;
@@ -1866,6 +1880,93 @@ export function getCorrosionDamageTakenMult(
   return 1 + C.corrosionDamageTakenPerStack * stacks;
 }
 
+// Combat's spatial grid predates separation, airlifts, and deaths. Re-index
+// ground targets lazily after corrosion. Include one full leap in each cell
+// so later droids still see earlier leapers in the adjacent nine cells.
+const CHITIN = FACTION_MECHANICS_CONSTANTS.chitin;
+const POUNCE_CELL_SIZE = (CHITIN.pounceRangeTiles + CHITIN.pounceLungeTiles) * TILE_SIZE + 1e-6;
+const POUNCE_DIM = Math.ceil(WORLD_SIZE / POUNCE_CELL_SIZE);
+interface PounceIndex {
+  heads: Int32Array;
+  next: Int32Array;
+}
+const pounceIndices = new WeakMap<FactionUnitLike[], PounceIndex>();
+
+function pounceCell(coord: number): number {
+  return clamp(Math.floor(coord / POUNCE_CELL_SIZE), 0, POUNCE_DIM - 1);
+}
+
+function indexPounceTargets(units: FactionUnitLike[]): PounceIndex {
+  let index = pounceIndices.get(units);
+  if (!index) {
+    index = { heads: new Int32Array(POUNCE_DIM * POUNCE_DIM), next: new Int32Array(units.length) };
+    pounceIndices.set(units, index);
+  }
+  if (index.next.length < units.length) index.next = new Int32Array(units.length * 2);
+  const { heads, next } = index;
+  heads.fill(-1);
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || u.hp <= 0 || u.flying) continue;
+    const cell = pounceCell(u.z) * POUNCE_DIM + pounceCell(u.x);
+    next[i] = heads[cell];
+    heads[cell] = i;
+  }
+  return index;
+}
+
+function findPounceTarget(
+  sim: FactionMechanicsSimLike,
+  u: FactionUnitLike,
+  index: PounceIndex
+): FactionUnitLike | null {
+  const { heads, next } = index;
+  const cx = pounceCell(u.x);
+  const cz = pounceCell(u.z);
+  let bestIdx = -1;
+  let bestDist = CHITIN.pounceRangeTiles * TILE_SIZE;
+  for (let z = Math.max(0, cz - 1); z <= Math.min(POUNCE_DIM - 1, cz + 1); z++) {
+    for (let x = Math.max(0, cx - 1); x <= Math.min(POUNCE_DIM - 1, cx + 1); x++) {
+      for (let j = heads[z * POUNCE_DIM + x]; j >= 0; j = next[j]) {
+        const other = sim.units[j];
+        if (other.team === u.team) continue;
+        const dx = other.x - u.x;
+        const dz = other.z - u.z;
+        if (Math.abs(dx) > bestDist || Math.abs(dz) > bestDist) continue;
+        if (!isEnemy(sim, u.team, other.team)) continue;
+        const d = Math.hypot(dx, dz);
+        // The ordered scan picks the last unit on an exact tie.
+        if (d > 1.8 && (d < bestDist || (d === bestDist && j > bestIdx))) {
+          bestDist = d;
+          bestIdx = j;
+        }
+      }
+    }
+  }
+  return bestIdx < 0 ? null : sim.units[bestIdx];
+}
+
+// A cocoon keeps its unit id. Both the host and a guest that already owns
+// the old row need the same chassis a fresh spawn or save restore gets.
+export function applyChitinForm(u: FactionUnitLike, type: string, research?: ReadonlySet<string>) {
+  const def = resolveUnitDef(type, 'chitin');
+  if (!def) return;
+  u.type = type;
+  u.category = def.category;
+  u.speed = def.speed * FACTIONS.chitin.speedMult;
+  u.turnRate = def.turnRate;
+  u.radius = def.radius;
+  u.sight = def.sight + (research?.has('upg_sensors') ? 3 : 0) + (research?.has('upg_sat_optics') ? 4 : 0);
+  u.radResist = FACTIONS.chitin.vitrixImmune ? 1 : def.radResist;
+  u.popCost = def.popCost;
+  u.weapon = def.weapon ? { ...def.weapon } : null;
+  u.maglev = !!def.maglev;
+  u.hoverOffset = def.hoverOffset || 0;
+  u.canCrossWater = !!def.canCrossWater;
+  u.movementClass = groundMoveCode(def) ? 'hover' : 'ground';
+  return def;
+}
+
 /**
  * Ticks Corrosive Bile (6 DPS per stack), runs Chitin Mantis Stalker (`droid`) auto
  * Pounce Leap (6.0-tile lunge onto targets within 7.0 range, 8.0s CD), and ticks
@@ -1881,7 +1982,7 @@ export function stepChitinCombatPassives(sim: FactionMechanicsSimLike, dt: numbe
   forEachAliveBuilding(sim, {}, (b) => tickEntityCorrosion(sim, b, true, dt));
 
   // 2. Mantis Stalker Pounce Leap & Cocoon Morphing
-  const pounceMaxRange = C.pounceRangeTiles * TILE_SIZE;
+  let pounceIndex: PounceIndex | undefined;
   const pounceMaxLunge = C.pounceLungeTiles * TILE_SIZE;
 
   for (let i = 0; i < units.length; i++) {
@@ -1901,22 +2002,13 @@ export function stepChitinCombatPassives(sim: FactionMechanicsSimLike, dt: numbe
       u.morphProgress = nextProg;
 
       if (nextProg >= 1.0) {
-        const targetType = morphDest;
-        const def = UNITS[targetType];
+        const def = applyChitinForm(u, morphDest, sim.teams[u.team]?.research);
         const hpRatio = clamp(u.hp / Math.max(1, u.maxHp), 0.1, 1.0);
         const facHpMult = sim.getFaction?.(u.team)?.hpMult ?? 1.0;
-        u.type = targetType;
         if (def) {
-          u.category = def.category;
           u.maxHp = Math.round(def.hp * facHpMult);
           u.hp = Math.max(1, Math.round(u.maxHp * hpRatio));
-          u.speed = def.speed;
-          u.turnRate = def.turnRate;
-          u.radius = def.radius;
-          u.sight = def.sight;
-          u.radResist = def.radResist;
-          u.popCost = def.popCost;
-          u.weapon = def.weapon ? { ...def.weapon } : null;
+          u.y = movementHeight(sim, u, u.x, u.z);
         }
         u.morphTargetType = null;
         u.morphTarget = null;
@@ -1942,21 +2034,8 @@ export function stepChitinCombatPassives(sim: FactionMechanicsSimLike, dt: numbe
       u.leapCooldown = nextLeapCd;
       u.pounceCooldown = nextLeapCd;
       if (nextLeapCd <= 0) {
-        let bestTarget: FactionUnitLike | null = null;
-        let bestDist = pounceMaxRange;
-        for (let j = 0; j < units.length; j++) {
-          const other = units[j];
-          if (!other || other.hp <= 0 || other.flying) continue;
-          const dx = other.x - u.x;
-          const dz = other.z - u.z;
-          if (Math.abs(dx) > bestDist || Math.abs(dz) > bestDist) continue;
-          if (!isEnemy(sim, u.team, other.team)) continue;
-          const d = Math.hypot(dx, dz);
-          if (d > 1.8 && d <= bestDist) {
-            bestDist = d;
-            bestTarget = other;
-          }
-        }
+        pounceIndex ??= indexPounceTargets(units);
+        const bestTarget = findPounceTarget(sim, u, pounceIndex);
         if (bestTarget) {
           const dx = bestTarget.x - u.x;
           const dz = bestTarget.z - u.z;
@@ -1964,16 +2043,16 @@ export function stepChitinCombatPassives(sim: FactionMechanicsSimLike, dt: numbe
           const stopPad = (u.radius ?? 0.36) + (bestTarget.radius ?? 0.5) + 0.35;
           const lunge = Math.min(pounceMaxLunge, Math.max(0, dist - stopPad));
           if (lunge > 0.2) {
-            u.x = clamp(u.x + (dx / dist) * lunge, 1, WORLD_SIZE - 1);
-            u.z = clamp(u.z + (dz / dist) * lunge, 1, WORLD_SIZE - 1);
-            u.y = getHeightSafe(sim, u.x, u.z);
+            const x = clamp(u.x + (dx / dist) * lunge, 1, WORLD_SIZE - 1);
+            const z = clamp(u.z + (dz / dist) * lunge, 1, WORLD_SIZE - 1);
+            if (!displaceGroundUnit(sim, u, x, z, true)) continue;
             u.yaw = Math.atan2(dx, dz);
             u.leapCooldown = C.pounceCooldownSec;
             u.pounceCooldown = C.pounceCooldownSec;
             sim.pushEffect?.({
               type: 'pounce_leap',
               x: u.x,
-              y: u.y + 0.5,
+              y: (u.y ?? 0) + 0.5,
               z: u.z,
               radius: 1.4,
               life: 0.35,
@@ -2734,8 +2813,9 @@ export function fireRustbornHarpoon(
   const minDist = (rig.radius ?? 0.84) + (targetUnit.radius ?? 0.8) + 0.6;
   if (dist > minDist) {
     const tug = Math.min(0.45, dist - minDist);
-    targetUnit.x = clamp(targetUnit.x + (dx / dist) * tug, 1, WORLD_SIZE - 1);
-    targetUnit.z = clamp(targetUnit.z + (dz / dist) * tug, 1, WORLD_SIZE - 1);
+    const x = clamp(targetUnit.x + (dx / dist) * tug, 1, WORLD_SIZE - 1);
+    const z = clamp(targetUnit.z + (dz / dist) * tug, 1, WORLD_SIZE - 1);
+    displaceGroundUnit(sim, targetUnit, x, z);
   }
   return true;
 }
@@ -2772,8 +2852,9 @@ export function stepRustbornHarpoons(sim: FactionMechanicsSimLike, dt: number): 
         const minDist = (rig.radius ?? 0.84) + (u.radius ?? 0.8) + 0.6;
         if (dist > minDist && dist <= C.harpoonRange * 1.5) {
           const pull = Math.min(C.harpoonPullSpeed * dt, dist - minDist);
-          u.x = clamp(u.x + (dx / dist) * pull, 1, WORLD_SIZE - 1);
-          u.z = clamp(u.z + (dz / dist) * pull, 1, WORLD_SIZE - 1);
+          const x = clamp(u.x + (dx / dist) * pull, 1, WORLD_SIZE - 1);
+          const z = clamp(u.z + (dz / dist) * pull, 1, WORLD_SIZE - 1);
+          displaceGroundUnit(sim, u, x, z);
         }
       }
     }
@@ -3003,6 +3084,7 @@ export function applyFactionEmpEffect(
       affectedCount++;
     };
     const bioHeal = (e: FactionUnitLike | FactionBuildingLike): void => {
+      if (e.type === 'wonder') return;
       e.hp = Math.min(e.maxHp, e.hp + C.empBioHealAmount);
       affectedCount++;
     };
@@ -3048,8 +3130,9 @@ export function applyFactionEmpEffect(
       u.shieldRegenDelay = Math.max(u.shieldRegenDelay ?? 0, CA.empShieldRegenDelay);
       if (!u.flying && d > 0.25) {
         const step = Math.min(pullWorld, d);
-        u.x = clamp(u.x + ((gx - u.x) / d) * step, 1, WORLD_SIZE - 1);
-        u.z = clamp(u.z + ((gz - u.z) / d) * step, 1, WORLD_SIZE - 1);
+        const x = clamp(u.x + ((gx - u.x) / d) * step, 1, WORLD_SIZE - 1);
+        const z = clamp(u.z + ((gz - u.z) / d) * step, 1, WORLD_SIZE - 1);
+        displaceGroundUnit(sim, u, x, z);
       }
       affectedCount++;
     });
@@ -3461,6 +3544,7 @@ export function stepFactionMechanics(sim: FactionMechanicsSimLike, dt: number): 
     if (!u || u.hp <= 0) continue;
     const fac = getTeamFaction(sim, u.team);
     if (fac === 'ironbloom' && u.type === 'scout') {
+      if ((sim.teams[u.team]?.alloy ?? 0) <= 0) continue;
       damagedVehicles ??= units.filter((v) => v && v.hp > 0 && v.hp < v.maxHp && isVehicleUnit(v));
       if (damagedVehicles.length) applyCybertruckWeldAura(sim, u, dt, damagedVehicles);
     } else if (fac === 'glassbone') {

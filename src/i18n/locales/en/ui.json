@@ -613,6 +613,7 @@
   "html.settings.musicVol": "SOUNDTRACK MUSIC",
   "html.settings.muteSfx": "MUTE SFX AUDIO",
   "html.settings.muteMusic": "MUTE MUSIC",
+  "html.settings.disableVoices": "DISABLE VOICES",
   "html.settings.testSfxBtn": "TEST SFX",
   "html.settings.nextTrackBtn": "NEXT TRACK",
   "html.settings.secSimCamera": "SIMULATION & CAMERA",

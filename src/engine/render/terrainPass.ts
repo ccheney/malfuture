@@ -3,6 +3,9 @@
  * influence/crater texture upload, and terrain G-Buffer draw pass.
  */
 
+import { visitTerrainChanges } from '../../game/sim/terrainChanges.js';
+import { influenceFieldRevision } from '../../game/sim/textureChanges.js';
+import { uploadBufferSlice } from './partBatchPool.js';
 import { uploadMapRect } from './mapTextureUpload.js';
 import { drawTerrainRelief } from './terrainRelief.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
@@ -26,6 +29,9 @@ import {
   syncGroundLightFogAndDestruction,
   type HeightFieldBuildingSyncOptions,
 } from './groundLayers.js';
+
+const CRATER_HEAT_SECONDS = 24;
+const CRATER_REFRESH_SECONDS = 1.5;
 
 const _hfSyncOptsCache = new WeakMap<
   RendererContext,
@@ -359,38 +365,45 @@ export const terrainPassMethods = {
 
   _syncDynamicTerrain(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {
     if (!sim || !this.map || !this._terrainVerts || !this.terrainMesh?.vbo) return;
-    const fullDirty = Boolean(sim.terrainFullDirty);
-    if (!fullDirty && (sim.terrainVersion === undefined || sim.terrainVersion === this._lastTerrainVersion)) return;
+    const version = sim.terrainVersion;
+    if (version === undefined ? !sim.terrainFullDirty : version === this._lastTerrainVersion) return;
 
-    const bounds = fullDirty
-      ? { minTx: 0, maxTx: this.mapSize - 1, minTz: 0, maxTz: this.mapSize - 1 }
-      : sim.terrainDirtyBounds;
-    if (bounds) {
-      const res = deformTerrainVertices(
-        this.map as Parameters<typeof deformTerrainVertices>[0],
-        this._terrainVerts,
-        bounds.minTx,
-        bounds.maxTx,
-        bounds.minTz,
-        bounds.maxTz
-      );
-      if (res && res.maxTileIdx >= res.minTileIdx) {
-        const floatsPerTile = 4 * VERTEX_STRIDE_FLOATS; // 56 floats per tile
-        const startFloat = Math.max(0, res.minTileIdx * floatsPerTile);
-        const endFloat = Math.min(this._terrainVerts.length, (res.maxTileIdx + 1) * floatsPerTile);
-        if (endFloat > startFloat) {
-          const gl = this.gl;
-          gl.bindBuffer(gl.ARRAY_BUFFER, this.terrainMesh.vbo);
-          gl.bufferSubData(gl.ARRAY_BUFFER, startFloat * 4, this._terrainVerts.subarray(startFloat, endFloat));
-          gl.bindBuffer(gl.ARRAY_BUFFER, null);
+    const gl = this.gl;
+    const map = this.map as Parameters<typeof deformTerrainVertices>[0];
+    const vertices = this._terrainVerts;
+    const vbo = this.terrainMesh.vbo;
+    const size = this.mapSize;
+    const spans: ReturnType<typeof deformTerrainVertices>[] = [];
+    const patch = (minTx: number, maxTx: number, minTz: number, maxTz: number) => {
+      spans.push(deformTerrainVertices(map, vertices, minTx, maxTx, minTz, maxTz));
+    };
+    const from = Math.max(0, this._lastTerrainVersion ?? 0);
+    if (version === undefined || !visitTerrainChanges(map, from, version, patch)) {
+      const bounds = sim.terrainDirtyBounds;
+      if (sim.terrainFullDirty) patch(0, size - 1, 0, size - 1);
+      else if (bounds) patch(bounds.minTx, bounds.maxTx, bounds.minTz, bounds.maxTz);
+    }
+    if (spans.length) {
+      // Submitting every row separately can stall the GPU on a live mesh.
+      // Group nearby edits, skipping gaps larger than eight full tile rows.
+      gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+      const stride = 4 * VERTEX_STRIDE_FLOATS;
+      spans.sort((a, b) => a.minTileIdx - b.minTileIdx);
+      let { minTileIdx, maxTileIdx } = spans[0];
+      for (let i = 1; i <= spans.length; i++) {
+        const next = spans[i];
+        if (next && next.minTileIdx - maxTileIdx <= size * 8) {
+          maxTileIdx = Math.max(maxTileIdx, next.maxTileIdx);
+          continue;
         }
+        const start = minTileIdx * stride;
+        const end = Math.min(vertices.length, (maxTileIdx + 1) * stride);
+        if (end > start) uploadBufferSlice(gl, vertices, end - start, start);
+        if (next) ({ minTileIdx, maxTileIdx } = next);
       }
-      sim.terrainDirtyBounds = null;
-      if (fullDirty) sim.terrainFullDirty = false;
+      gl.bindBuffer(gl.ARRAY_BUFFER, null);
     }
-    if (sim.terrainVersion !== undefined) {
-      this._lastTerrainVersion = sim.terrainVersion;
-    }
+    if (version !== undefined) this._lastTerrainVersion = version;
     this._lastCraterTexVersion = -1;
   },
 
@@ -685,12 +698,17 @@ export const terrainPassMethods = {
     const size = this.mapSize;
     const total = size * size;
     const simTime = sim.time ?? 0;
-    const craters = sim.craters || [];
-    const hasFreshCraters = craters.length > 0 && simTime - (craters[craters.length - 1]?.bornAt ?? -99) < 24.0;
-    const heatTick = hasFreshCraters && simTime - this._lastCraterHeatRefresh >= 1.5;
+    const heatTick = simTime < this._lastCraterHeatRefresh || simTime >= (this._nextCraterHeatRefresh ?? Infinity);
 
-    const infDirty = Boolean(sim.influenceDirty) || sim !== this._lastInfluenceSim;
-    const craterDirty = sim.terrainVersion !== undefined && sim.terrainVersion !== this._lastCraterTexVersion;
+    const revision = influenceFieldRevision(sim.influenceField);
+    const infDirty =
+      sim !== this._lastInfluenceSim ||
+      (revision === undefined ? Boolean(sim.influenceDirty) : revision !== this._lastInfluenceRevision);
+    const latest = sim.terrainVersion === undefined ? sim.craters?.at(-1) : undefined;
+    const craterDirty =
+      sim.terrainVersion === undefined
+        ? latest !== this._lastUnversionedCrater
+        : sim.terrainVersion !== this._lastCraterTexVersion;
 
     if (!infDirty && !craterDirty && !heatTick) return;
 
@@ -707,14 +725,25 @@ export const terrainPassMethods = {
       pix[o + 3] = 255;
     }
 
-    // Stamp glowing fresh impact heat into B channel for recent deep craters
-    if (craters.length > 0) {
+    // The sim publishes impact time in seconds. Some callers use bornAt.
+    // Never treat retained terrain geometry as a new impact on every upload.
+    let lastExpiry = -Infinity;
+    let nextRefresh = Infinity;
+    const craters = sim.craters;
+    if (craters) {
       for (let i = 0; i < craters.length; i++) {
         const c = craters[i];
         if (!c || (c.depth ?? 0) < 0.45) continue;
-        const age = Math.max(0, simTime - (c.bornAt ?? simTime));
-        if (age >= 24.0) continue;
-        const heat = clamp(1.0 - age / 24.0, 0, 1);
+        const impact = c.time ?? c.bornAt;
+        if (impact === undefined || !Number.isFinite(impact)) continue;
+        if (impact > simTime) {
+          nextRefresh = Math.min(nextRefresh, impact);
+          continue;
+        }
+        const age = simTime - impact;
+        if (age >= CRATER_HEAT_SECONDS) continue;
+        lastExpiry = Math.max(lastExpiry, impact + CRATER_HEAT_SECONDS);
+        const heat = 1 - age / CRATER_HEAT_SECONDS;
         const cx = Math.floor((c.x ?? 0) / TILE_SIZE);
         const cz = Math.floor((c.z ?? 0) / TILE_SIZE);
         const rTiles = Math.max(1, Math.ceil(((c.radius ?? 2.5) * 0.72) / TILE_SIZE));
@@ -737,26 +766,25 @@ export const terrainPassMethods = {
     }
 
     this._uploadMapTex(this.influenceTex, pix, size, size);
-    if (infDirty) {
-      sim.influenceDirty = false;
-      sim._influenceVersion = (sim._influenceVersion || 0) + 1;
-    }
+    this._lastInfluenceRevision = revision;
     this._lastInfluenceSim = sim;
+    this._lastUnversionedCrater = latest;
     if (sim.terrainVersion !== undefined) {
       this._lastCraterTexVersion = sim.terrainVersion;
     }
-    if (heatTick || craterDirty) {
-      this._lastCraterHeatRefresh = simTime;
-    }
+    // Schedule one final clear even when the last ember expires between
+    // regular samples. No periodic uploads remain once the field is cold.
+    this._lastCraterHeatRefresh = simTime;
+    this._nextCraterHeatRefresh =
+      lastExpiry > simTime ? Math.min(nextRefresh, lastExpiry, simTime + CRATER_REFRESH_SECONDS) : nextRefresh;
   },
 
   _updateGroundLayers(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {
     if (!this.groundLayers) return;
-    const gl = this.gl;
     const size = this.groundLayers.size;
     const ignoreFog = Boolean(this.ignoreFog);
     rewindGroundLayersIfTickWentBack(this.groundLayers, sim, sim?.map || this.map);
-    // Buildings run on their own signature, so a building placed or destroyed reaches the
+    // Buildings have their own stamps, so a building placed or destroyed reaches the
     // occluder channel on the next frame whether or not the light map changed.
     if (
       this.heightFieldTex &&
@@ -768,19 +796,14 @@ export const terrainPassMethods = {
         getHeightFieldSyncOpts(this, sim, ignoreFog)
       )
     ) {
-      gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex);
-      gl.texSubImage2D(
-        gl.TEXTURE_2D,
-        0,
-        0,
-        0,
+      uploadMapRect(
+        this,
+        this.heightFieldTex,
+        this.groundLayers.heightFieldPixels,
         size,
-        size,
-        gl.RG,
-        gl.UNSIGNED_BYTE,
-        this.groundLayers.heightFieldPixels
+        this.groundLayers.heightDirtyRect ?? null,
+        2
       );
-      gl.bindTexture(gl.TEXTURE_2D, null);
     }
 
     if (this.decalMapTex) {

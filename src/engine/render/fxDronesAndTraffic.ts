@@ -4,6 +4,7 @@
  */
 
 import { drawSwarmTrails } from './swarmFlight.js';
+import { visibleBridgeSurface } from './bridgeSurface.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { PALETTE, isSolarpunkMap } from '../../assets/palette.js';
 import { BUILDINGS, SIM_DT } from '../../game/config.js';
@@ -1055,6 +1056,7 @@ export const fxDronesAndTrafficMethods = {
 
     // Crisp miniature headlight glint & slim red taillight streaks for visible ground traffic
     const groundTraffic = sim?.groundTraffic || [];
+    const bridgeY = visibleBridgeSurface(sim, this.ignoreFog);
     for (let i = 0; i < groundTraffic.length; i++) {
       if (scaleTraffic && Math.floor((i + 1) * trafficScale) <= Math.floor(i * trafficScale)) continue;
       const car = groundTraffic[i];
@@ -1067,7 +1069,8 @@ export const fxDronesAndTrafficMethods = {
       const fz = Math.cos(yaw);
       const rx = -fz;
       const rz = fx;
-      const gy = (car.y !== undefined ? car.y : this.sampleTerrainHeight(car.x, car.z)) + 0.068 * sc;
+      const terrainY = car.y ?? this.sampleTerrainHeight(car.x, car.z);
+      const gy = (bridgeY?.(car.x, car.z, terrainY) ?? terrainY) + 0.068 * sc;
       const side = 0.056 * sc;
       const nose = 0.205 * sc;
       const rear = 0.205 * sc;

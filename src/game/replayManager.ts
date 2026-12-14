@@ -55,9 +55,13 @@ export const REPLAY_VERSION = 2;
  * across multiple refineries and crystal tiles, preserve partial harvest progress, and unload
  * faster at power-adjacent refineries. 2.8.0: two-stage raw Vitrix/Scrap processing pipeline
  * with diminishing-returns facility slots, T1-T3 Refinery & Scrap Smelter upgrades, and economy
- * processing research.
+ * processing research. 2.9.0: field disasters, sectional salvage, air transport and aircraft
+ * crashes. 2.10.0: commander scheduling, base patrols, automatic worker recovery and AI strategy.
+ * 2.11.0: crossing movement, faction responses and coordinated victory objectives.
+ * 2.12.0: teams can sacrifice banked Cores to delay hostile victory clocks and neutral Cores replenish.
+ * 2.13.0: Repairs consume Alloy, Wonders need crews or depot drones and teams pay VTX upkeep.
  */
-export const REPLAY_SIM_VERSION = '2.9.0';
+export const REPLAY_SIM_VERSION = '2.13.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {
@@ -830,8 +834,12 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
       h = Math.imul(h, 0x01000193);
     }
   };
+  type DelayClock = { active?: boolean; team?: number; timeLeft?: number; buildingId?: number | null };
   const simAny = sim as ReplaySimLike & {
     nextId?: number;
+    relics?: { sacrifices?: number[]; replenishAt?: number } | null;
+    strategy?: { wonderVictory?: DelayClock };
+    worldMechanics?: { sacredVictory?: DelayClock };
     salvageNodes?: Array<{ id?: number; remaining?: number; amount?: number }>;
     craters?: Array<unknown>;
     wreckage?: Array<unknown>;
@@ -841,6 +849,23 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
   feedInt(sim.tick ?? 0);
   feedInt(simAny.nextId ?? 0);
 
+  // Keep earlier recordings comparable until the first Core is spent.
+  const { sacrifices = [], replenishAt = 0 } = simAny.relics ?? {};
+  if (replenishAt || sacrifices.some((count) => count > 0)) {
+    feedStr('coreDelay');
+    feedInt(sacrifices.length);
+    for (const count of sacrifices) feedInt(count);
+    feedInt(Math.round(replenishAt * 1000));
+    // The same spend on a different clock must diverge too. Monolith's own checksum covers relief.
+    for (const clock of [simAny.strategy?.wonderVictory, simAny.worldMechanics?.sacredVictory]) {
+      feedInt(clock?.active ? 1 : 0);
+      if (!clock?.active) continue;
+      feedInt(clock.team ?? -1);
+      feedInt(clock.buildingId ?? 0);
+      feedInt(Math.round((clock.timeLeft ?? 0) * 1000));
+    }
+  }
+
   const teams = Array.isArray(sim.teams) ? sim.teams : [];
   feedInt(teams.length);
   for (let i = 0; i < teams.length; i++) {
@@ -849,6 +874,12 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     feedInt(t.id ?? i);
     feedInt(t.credits ?? 0);
     feedInt(t.alloy ?? 0);
+    if (t.upkeepPerMinute || t.upkeepShortfallSec) {
+      feedStr('upkeep');
+      feedInt(Math.round((t.upkeepPerMinute ?? 0) * 1000));
+      // Never round unpaid time up across a penalty threshold.
+      feedInt(Math.floor((t.upkeepShortfallSec ?? 0) * 1000));
+    }
     feedInt(t.defeated ? 1 : 0);
     feedInt(typeof t.popCap === 'number' ? t.popCap : 0);
     const tExt = t as typeof t & {

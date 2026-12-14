@@ -2123,7 +2123,7 @@ test('Alloy Smelter smelts overflow VTX into Alloy, never below the reserve line
   const smelted = ts.alloy - trickle * steps * SIM_DT;
   assert.ok(Math.abs(smelted - SMELTER_ALLOY_PER_SEC * 5) < 0.05, `5 s of smelting yields ~5 Alloy (got ${smelted})`);
   assert.ok(
-    Math.abs(ts.storageCap - ts.credits - smelted * SMELTER_VTX_PER_ALLOY) < 0.5,
+    Math.abs(ts.storageCap - ts.credits - (5 * ts.upkeepPerMinute) / 60 - smelted * SMELTER_VTX_PER_ALLOY) < 0.5,
     'Smelting costs SMELTER_VTX_PER_ALLOY VTX per Alloy'
   );
   assert.ok(Math.abs(ts.alloyIncome - trickle - SMELTER_ALLOY_PER_SEC) < 0.01, 'Alloy income shows the smelting');
@@ -2131,7 +2131,12 @@ test('Alloy Smelter smelts overflow VTX into Alloy, never below the reserve line
   // Just above the line: smelting stops at the line.
   ts.credits = reserve + 2;
   for (let i = 0; i < 40; i++) sim.step(SIM_DT);
-  assert.ok(Math.abs(ts.credits - reserve) < 1e-6, `Smelting stops at the reserve line (${ts.credits} vs ${reserve})`);
+  // Only upkeep may spend the reserve once the smelter stops.
+  const afterUpkeep = reserve - (2 * ts.upkeepPerMinute) / 60;
+  assert.ok(
+    Math.abs(ts.credits - afterUpkeep) < 1e-6,
+    `Smelting stops at the reserve line (${ts.credits} vs ${afterUpkeep})`
+  );
 
   // Full Alloy storage: VTX is kept.
   ts.credits = ts.storageCap;

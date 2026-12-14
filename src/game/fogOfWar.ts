@@ -37,6 +37,20 @@ function packedGrid(grid: Uint8Array): Uint32Array | undefined {
   return words;
 }
 
+// A zero byte means shroud. Borrow between bytes can affect the individual
+// bits of the result, but never whether the result is zero.
+function shroudBits(word: number): number {
+  return (word - 0x01010101) & ~word & 0x80808080;
+}
+
+// Preserve neighboring tiles and exclude them from the exploration test,
+// even when the adjacent byte belongs to a different row.
+function revealEdge(words: Uint32Array, index: number, mask: number): number {
+  const prior = words[index];
+  words[index] = (prior & ~mask) | (VISIBLE_BYTES & mask);
+  return shroudBits(prior | ~mask);
+}
+
 // Values are 0 (unexplored), 1 (memory) or 2 (visible). Shift the
 // visibility bit into the memory bit in four independent bytes at once.
 export function decayVisibility(grid: Uint8Array): void {
@@ -108,7 +122,7 @@ export class FogOfWar {
     const minZ = Math.max(0, Math.floor(centerTz - r));
     const maxZ = Math.min(maxCoord, Math.ceil(centerTz + r));
     const grid = this.grid;
-    const words = packedGrid(grid);
+    const words = IS_LITTLE_ENDIAN && !(grid.length & 3) ? packedGrid(grid) : undefined;
     let newlyExplored = 0;
 
     for (let tz = minZ; tz <= maxZ; tz++) {
@@ -143,23 +157,27 @@ export class FogOfWar {
         const row = tz * size;
         const start = row + sx;
         const end = row + ex + 1;
-        let i = start;
         if (words) {
-          while (i < end && i & 3) {
+          let i = start >>> 2;
+          const last = (end - 1) >>> 2;
+          // One full byte per tile, from the first tile through end - 1.
+          const left = -1 << ((start & 3) * 8);
+          const right = -1 >>> ((-end & 3) * 8);
+          if (i === last) {
+            newlyExplored |= revealEdge(words, i, left & right);
+          } else {
+            newlyExplored |= revealEdge(words, i++, left);
+            for (; i < last; i++) {
+              newlyExplored |= shroudBits(words[i]);
+              words[i] = VISIBLE_BYTES;
+            }
+            newlyExplored |= revealEdge(words, last, right);
+          }
+        } else {
+          for (let i = start; i < end; i++) {
             newlyExplored |= Number(grid[i] === FOG_UNEXPLORED);
-            grid[i++] = FOG_VISIBLE;
+            grid[i] = FOG_VISIBLE;
           }
-          // A zero byte means shroud. Detect it before writing all four
-          // visible tiles. Borrow between bytes cannot change the yes/no result.
-          for (; i + 4 <= end; i += 4) {
-            const w = words[i >>> 2];
-            newlyExplored |= (w - 0x01010101) & ~w & 0x80808080;
-            words[i >>> 2] = VISIBLE_BYTES;
-          }
-        }
-        for (; i < end; i++) {
-          newlyExplored |= Number(grid[i] === FOG_UNEXPLORED);
-          grid[i] = FOG_VISIBLE;
         }
       }
     }

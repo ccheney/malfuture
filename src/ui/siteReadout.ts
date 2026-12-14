@@ -1,7 +1,6 @@
 import { getRememberedBridge, getRememberedChoke } from '../game/fogMemory.js';
 import { bridgeDisplayName } from '../game/map/wayfindingSigns.js';
 import { getLocalizedSceneLabel } from '../i18n/catalogFormat.js';
-import { formatPlaceName } from '../i18n/simFormat.js';
 import { getCrystalUnitValue, CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC, CRYSTAL_STARFIRE } from '../game/crystalSim.js';
 import { clamp, TILE_SIZE } from '../engine/math.js';
 import { t, getContentLocale, formatNumber } from '../i18n/format.js';
@@ -89,12 +88,6 @@ export function siteReadout(
     barText = info.barText.split(' · ')[0];
     progress = info.barRatio;
   };
-  const map = sim.map as
-    | (NonNullable<SimulationLike['map']> & {
-        sceneSites?: SceneSite[];
-        vignettes?: Array<{ id?: string | number; kind?: string }>;
-      })
-    | undefined;
   switch (kind) {
     case 'salvage_relay': {
       title = t('uiHud.ftue.salvageRelay', undefined, info.title);
@@ -406,35 +399,16 @@ export function siteReadout(
       benefit = text('story', '{site} is a local landmark in this sector.', { site: subtitle });
       break;
     }
-    case 'vignette':
     case 'cover_field': {
       const cover = info.cover;
-      if (kind === 'vignette') {
-        const scene =
-          map?.sceneSites?.find((s) => s.id === id) ??
-          map?.sceneSites?.find((s) => Math.hypot(s.x - info.x, s.z - info.z) < 2.5);
-        const vignette = map?.vignettes?.find((v, i) => (v.id ?? 4000 + i) === id);
-        const kit = scene?.kitId ?? vignette?.kind;
-        const place = text('zone', 'Landmark');
-        subtitle = kit ? getLocalizedSceneLabel(kit, place) : place;
-        if (scene) title = formatPlaceName(scene);
-        if (scene?.state) ringBadge = text('state' + scene.state[0].toUpperCase() + scene.state.slice(1), active);
-        detail = howToUse = text('scenery', 'Landmark · no capture or pickup');
-        benefit =
-          getContentLocale() === 'en'
-            ? info.benefit
-            : text('story', '{site} is a local landmark in this sector.', { site: subtitle });
-      }
       if (cover) {
         const pct = Math.round((1 - cover.damageMult) * 100);
-        detail = text('cover', 'Infantry · −{pct}% damage', { pct });
-        if (kind === 'cover_field') {
-          title = t('uiHud.ftue.coverField', undefined, 'Cover field');
-          subtitle = map?.sceneSites?.find((s) => s.id === cover.siteId)?.name ?? radius(cover.radius);
-        }
+        const sites = (sim.map as { sceneSites?: SceneSite[] } | undefined)?.sceneSites;
+        title = t('uiHud.ftue.coverField', undefined, 'Cover field');
+        subtitle = sites?.find((s) => s.id === cover.siteId)?.name ?? radius(cover.radius);
         ringBadge = radius(cover.radius);
         howToUse = t('uiHud.stats.badge.coverField', { pct }, info.howToUse);
-        if (!benefit) benefit = detail;
+        detail = benefit = text('cover', 'Infantry · −{pct}% damage', { pct });
       }
       break;
     }

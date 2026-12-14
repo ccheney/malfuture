@@ -1057,15 +1057,21 @@ test('Tow-Rig tow + alloy salvage, Leviathan command aura, Compound Lockdown 60%
     ignoreInfluence: true,
   });
   assert.ok(ref);
-  const rig = must(sim.spawnUnit(0, 'towrig', ref.x + 2, ref.z));
-  const stunnedFoe = must(sim.spawnUnit(1, 'tank', rig.x + 2, rig.z));
+  // Approach from the north so only this refinery can accept the load.
+  const edgeZ = ref.z - ref.h * TILE_SIZE * 0.5;
+  const rig = must(sim.spawnUnit(0, 'towrig', ref.x, edgeZ - 6));
+  const stunnedFoe = must(sim.spawnUnit(1, 'tank', rig.x, rig.z - 2));
   stunnedFoe.empTimer = 6.0;
 
   assert.ok(sim.executeNetCommand(0, 'towTarget', { unitIds: [rig.id], targetId: stunnedFoe.id }));
   const scrapBefore = sim.teams[0].rawScrap;
-  rig.x = ref.x;
-  rig.z = ref.z + 2;
-  s.update(0.1);
+  sim.issueMove(rig.id, ref.x, edgeZ - 1);
+  for (let i = 0; i < 30 && rig.towingTargetId != null; i++) {
+    sim._followPath(rig, SIM_DT);
+    s.update(SIM_DT);
+    if (edgeZ - rig.z > 3.5) assert.equal(sim.teams[0].rawScrap, scrapBefore);
+  }
+  assert.ok(rig.z < edgeZ && edgeZ - rig.z <= 3.5, 'delivery occurs outside the refinery within the pickup radius');
   assert.ok(sim.teams[0].rawScrap > scrapBefore, 'Delivering towed target to Refinery awards Raw Scrap for smelting');
 
   const lev = must(sim.spawnUnit(0, 'leviathan', ref.x + 12, ref.z));
@@ -1307,6 +1313,12 @@ test('Phase 2b (#56-#59): Watch Post 10u radar, Fortified Ruin 3-unit cap, Seala
   const vtx = Math.round((vx0 + vx1) * 0.5);
   const vtz = Math.round((vz0 + vz1) * 0.5);
   const vw = orbMap.tileToWorld(vtx, vtz);
+  const axis = Math.abs(vx1 - vx0) >= Math.abs(vz1 - vz0) ? 'x' : 'z';
+  const length = 6;
+  // Place the test kiosk on the approach, one tile beyond the end of the deck.
+  const kioskTx = axis === 'x' ? vtx - length / 2 - 1 : vtx;
+  const kioskTz = axis === 'z' ? vtz - length / 2 - 1 : vtz;
+  const kiosk = orbMap.tileToWorld(kioskTx, kioskTz);
   must(orbMap.viaducts).push({
     id: 'viaduct_test_0',
     kind: 'viaduct',
@@ -1318,12 +1330,12 @@ test('Phase 2b (#56-#59): Watch Post 10u radar, Fortified Ruin 3-unit cap, Seala
     az: vz0,
     bx: vx1,
     bz: vz1,
-    length: 6,
-    axis: Math.abs(vx1 - vx0) >= Math.abs(vz1 - vz0) ? 'x' : 'z',
-    kioskTx: vtx,
-    kioskTz: vtz,
-    kioskX: vw.x,
-    kioskZ: vw.z,
+    length,
+    axis,
+    kioskTx,
+    kioskTz,
+    kioskX: kiosk.x,
+    kioskZ: kiosk.z,
     tiles: [{ tx: vtx, tz: vtz }],
   });
   roadLinkForViaduct.crossings.push({
@@ -1483,3 +1495,42 @@ for (const [kind, makeRig] of Object.entries(CAPTURE_POINT_RIGS)) {
     });
   }
 }
+
+test('a captured structure drops old attack orders and is safe from a closing friendly shot', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 31781, enableAI: false });
+  const site = must(placeNearSpawn(sim, 1, 'wonder'));
+  const tank = must(sim.spawnUnit(0, 'tank', site.x + 11, site.z));
+  const runner = must(sim.spawnUnit(0, 'engineer', site.x + site.w + 1, site.z));
+  sim.issueAttack([tank.id], site.id);
+  sim.issueAttack([tank.id], site.id, { queue: true });
+  assert.equal(tank.attackTargetId, site.id);
+  assert.equal(tank.waypoints.length, 1);
+  assert.ok(sim.issueEngineerAction([runner.id], site.id));
+  sim._updateEngineer(runner, SIM_DT);
+  assert.equal(site.team, 0);
+  const hp = site.hp;
+  sim._updateCombatUnit(tank, SIM_DT);
+  assert.equal(tank.attackTargetId, null);
+  assert.equal(tank.state, 'IDLE');
+  assert.equal(tank.waypoints.length, 0);
+  sim.issueAttack([tank.id], site.id);
+  assert.equal(tank.attackTargetId, null);
+  const shell = {
+    type: 'shell',
+    team: 0,
+    attackerId: tank.id,
+    targetId: site.id,
+    tx: site.x,
+    ty: site.y,
+    tz: site.z,
+    damage: 650,
+    splash: 1.2,
+  } as SimProjectile;
+  sim._detonateProjectile(shell);
+  assert.equal(site.hp, hp);
+  const repairer = must(sim.spawnUnit(0, 'engineer', site.x + site.w + 1, site.z));
+  site.hp -= 10;
+  sim.issueAttack([repairer.id], site.id);
+  sim._updateEngineer(repairer, SIM_DT);
+  assert.ok(site.hp > hp - 10, 'friendly engineering orders still repair a captured building');
+});

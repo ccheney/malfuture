@@ -4,6 +4,7 @@
  */
 
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import type { CrossingRoster } from './map/bridgeNavigation.js';
 import { TECH_LANDMARKS, isNewSceneRuleItem } from './expansionConfig.js';
 import type { PopupText, SimTextDescriptor, SimTextParams } from './simTextKeys.js';
 import type { BuildingState, SimulationLike, TeamState, UnitState } from './types.js';
@@ -39,7 +40,7 @@ export interface WorldPathfinderLike {
     pz?: number,
     alliance?: number
   ) => { tx: number; tz: number } | null;
-  invalidateReachabilityCache?: () => void;
+  invalidateReachabilityCache?: (crossings?: CrossingRoster) => void;
 }
 
 export interface WorldAudioAlertHooks {

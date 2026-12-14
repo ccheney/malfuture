@@ -2,8 +2,10 @@
  * Unit/building production queues, research upgrades, veterancy promotion, unit spawning, and visual queue sync.
  */
 
+import { movementHeight } from './movementHeight.js';
 import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
+import { BIOME } from '../map/constants.js';
 import {
   BUILDINGS,
   CHITIN_ACID_SURGE_HP_MULT,
@@ -995,7 +997,12 @@ export const productionMethods = {
     const alliance = this._getAlliance(team);
     if (!flying && !this.pathfinder.isWorldWalkable(sx, sz, { teamAlliance: alliance, teamId: team, movementClass })) {
       const t = this.map.worldToTile(sx, sz);
-      const safe = this.pathfinder.findNearestWalkable(t.tx, t.tz, 8, t.tx, t.tz, {
+      // An orbital drop or spawn request can land more than eight tiles
+      // from shore. Search out to dry ground instead of creating a stranded
+      // vehicle in a deep lake or toxic pool.
+      const biome = this.map.biomes[t.tz * this.map.size + t.tx];
+      const inWater = biome === BIOME.WATER || biome === BIOME.SEEP;
+      const safe = this.pathfinder.findNearestWalkable(t.tx, t.tz, inWater ? this.map.size : 8, t.tx, t.tz, {
         teamAlliance: alliance,
         teamId: team,
         movementClass,
@@ -1004,10 +1011,10 @@ export const productionMethods = {
         const w = this.map.tileToWorld(safe.tx, safe.tz);
         sx = w.x;
         sz = w.z;
-      }
+      } else if (inWater) return null;
     }
 
-    const sy = this.map.getHeightAtWorld(sx, sz) + hoverHeight;
+    const sy = movementHeight(this, def, sx, sz);
     const docHpMult = this.strategy?.getDoctrineBonuses?.(team)?.hpMult ?? 1.0;
     const armorMult = type !== 'harvester' && type !== 'salvager' && ts?.research?.has('upg_armor_hp') ? 1.2 : 1.0;
     const overdriveHpMult =

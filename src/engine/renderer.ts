@@ -1833,7 +1833,7 @@ ComicRenderer.prototype._updateAmbientBatches = function (
   camera: CameraLike
 ): void {
   const scale = getEffectiveTrafficScale(this.perfRelief);
-  return origUpdateAmbientBatches.call(this, getTrafficScaledSim(sim, scale), camera);
+  return origUpdateAmbientBatches.call(this, getTrafficScaledSim(sim, scale), camera, sim);
 };
 
 /**

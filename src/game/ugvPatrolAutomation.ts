@@ -1,5 +1,5 @@
 /**
- * UGV auto-patrol for human teams, every faction.
+ * UGV auto-patrol for active human and AI teams, every faction.
  *
  * Every armed droid-class unit (the Union's K-9 Striker, Tread-Mule Salvo and Slag-Burner UGV, and
  * their counterparts in the other factions) patrols its team's base on its own. The base is the
@@ -7,11 +7,10 @@
  * with the units that are in it, and a team with no yard has no base to patrol. Each unit picks its
  * own random points across its base, drives there by attack-move, waits a moment and moves on, so a
  * pack spreads out instead of travelling as one group. It fights the usual way and is called back
- * with a plain move once a chase takes it well outside the base. A player order takes a unit over
+ * with a plain move once a chase takes it well outside the base. A commander order takes a unit over
  * until it has sat idle inside a base for a while; Hold stance turns the automation off for that
  * unit. A unit that first turns up outside every base, such as one sent to a rally point beyond the
- * walls, stays under the player's control. AI teams, net clients and Tactical Gauntlet runs are
- * left alone.
+ * walls, stays under the commander's control. Net clients and Tactical Gauntlet runs are left alone.
  *
  * Waypoints come from a hash of the unit id and a saved per-unit counter, not the sim RNG, so the
  * pass never shifts other systems' random draws and a restored save plays on the same way.
@@ -103,6 +102,7 @@ export interface UgvPatrolSim extends Pick<
   TowAutoSim,
   'tick' | 'time' | 'isNetClient' | 'teams' | 'tacticalGauntlet' | 'issueMove' | 'issueStop'
 > {
+  aiControllers?: ReadonlyArray<{ team: number }>;
   units?: UgvUnit[];
   buildings?: Array<{ type: string; team: number; hp: number; x: number; z: number; buildProgress?: number }>;
   unitById?: Map<number, UgvUnit>;
@@ -140,11 +140,12 @@ export function isPatrolUgvType(type: string | undefined): boolean {
   return Boolean(def && def.category === 'droid' && def.weapon && !def.isEngineer && type !== 'engineer');
 }
 
-/** True when `team` is a live human seat on a sim that runs the automation. */
+/** A disabled opponent or a scripted wave director has no commander to patrol for. */
 function isPatrolTeam(sim: UgvPatrolSim | null | undefined, team: number): boolean {
   if (sim == null || sim.isNetClient === true || sim.tacticalGauntlet?.active === true) return false;
   const seat = sim.teams?.[team];
-  return seat != null && seat.isHuman === true && seat.defeated !== true && seat.isWaveDirector !== true;
+  if (!seat || seat.defeated || seat.isWaveDirector) return false;
+  return seat.isHuman === true || !!sim.aiControllers?.some((commander) => commander.team === team);
 }
 
 function num(n: unknown, fallback: number): number {
@@ -258,6 +259,14 @@ export class UgvPatrolAutomation {
   /** True when this team's UGVs patrol on their own. */
   isTeamAutomated(team: number): boolean {
     return isPatrolTeam(this.host.sim, team);
+  }
+
+  /** A commander can interrupt routine duty without diverting a queued or explicit order. */
+  isOnPatrol(unitId: number): boolean {
+    const entry = this.entries.get(unitId);
+    if (!entry || entry.manual || entry.mode === 'idle') return false;
+    const u = this.host.sim?.unitById?.get(unitId);
+    return !!u && u.stance !== 'hold' && isUnitAvailable(u) && this.followsOwnMove(u, entry);
   }
 
   /** A player order reached these units: any UGV among them follows it and stops patrolling for now. */
@@ -452,8 +461,9 @@ export class UgvPatrolAutomation {
       const tx = Math.floor(x / TILE_SIZE);
       const tz = Math.floor(z / TILE_SIZE);
       if (!this.isOpenTile(area, u.team, movementClass, tx, tz)) continue;
-      // The tile centre, so the goal the unit stores matches the one kept here.
-      return { x: (tx + 0.5) * TILE_SIZE, z: (tz + 0.5) * TILE_SIZE };
+      // The pathfinder preserves exact destinations on open ground. Keep
+      // each unit's sampled point so different draws in one tile stay distinct.
+      return { x, z };
     }
     return null;
   }
@@ -508,9 +518,10 @@ export class UgvPatrolAutomation {
       if (!entry.manual) this.startDwell(entry, now, 0.5, 2.5);
       return true;
     }
-    const before = `${entry.mode}|${entry.manual}`;
+    const mode = entry.mode;
+    const manual = entry.manual;
     this.step(u, entry, area, passDt, now);
-    return `${entry.mode}|${entry.manual}` !== before;
+    return entry.mode !== mode || entry.manual !== manual;
   }
 
   private step(u: UgvUnit, entry: UgvPatrolEntry, area: PatrolArea | null, passDt: number, now: number): void {

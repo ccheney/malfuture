@@ -613,6 +613,7 @@
   "html.settings.musicVol": "МУЗИКА САУНДТРЕКУ",
   "html.settings.muteSfx": "ВИМКНУТИ ЕФЕКТИ",
   "html.settings.muteMusic": "ВИМКНУТИ МУЗИКУ",
+  "html.settings.disableVoices": "ВИМКНУТИ ОЗВУЧЕННЯ",
   "html.settings.testSfxBtn": "ТЕСТ ЗВУКУ",
   "html.settings.nextTrackBtn": "НАСТУПНИЙ ТРЕК",
   "html.settings.secSimCamera": "СИМУЛЯЦІЯ ТА КАМЕРА",

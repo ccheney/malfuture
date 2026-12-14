@@ -1281,6 +1281,7 @@ export interface DialogsSettingsState {
   sfxMuted?: boolean;
   musicMute?: boolean;
   musicMuted?: boolean;
+  voicesDisabled?: boolean;
   edgeScroll?: boolean;
   showDebug?: boolean;
   simSpeed?: number;
@@ -2012,6 +2013,7 @@ export class DialogsController {
   valPanSpeed: HTMLElement | null;
   setSfxMute: HTMLInputElement | null;
   setMusicMute: HTMLInputElement | null;
+  setVoicesDisabled: HTMLInputElement | null;
   setEdgeScroll: HTMLInputElement | null;
   setShowDebug: HTMLInputElement | null;
   setSimSpeed: HTMLButtonElement | null;
@@ -2451,6 +2453,7 @@ export class DialogsController {
     this.valPanSpeed = document.getElementById('val-pan-speed');
     this.setSfxMute = document.getElementById('set-sfx-mute') as HTMLInputElement | null;
     this.setMusicMute = document.getElementById('set-music-mute') as HTMLInputElement | null;
+    this.setVoicesDisabled = document.getElementById('set-voices-disabled') as HTMLInputElement | null;
     this.setEdgeScroll = document.getElementById('set-edge-scroll') as HTMLInputElement | null;
     this.setShowDebug = document.getElementById('set-show-debug') as HTMLInputElement | null;
     this.setSimSpeed = document.getElementById('set-sim-speed') as HTMLButtonElement | null;
@@ -3177,6 +3180,7 @@ export class DialogsController {
     };
     bindSwitch(this.setSfxMute, 'sfxMuted');
     bindSwitch(this.setMusicMute, 'musicMuted');
+    bindSwitch(this.setVoicesDisabled, 'voicesDisabled');
     bindSwitch(this.setEdgeScroll, 'edgeScroll');
     bindSwitch(this.setShowDebug, 'showDebug');
     bindSwitch(this.setOutlines, 'outlines');
@@ -7419,6 +7423,7 @@ export class DialogsController {
     };
     syncChk(this.setSfxMute, settings.sfxMuted);
     syncChk(this.setMusicMute, settings.musicMuted);
+    syncChk(this.setVoicesDisabled, settings.voicesDisabled);
     syncChk(this.setEdgeScroll, settings.edgeScroll);
     syncChk(this.setShowDebug, settings.showDebug);
     syncChk(this.setOutlines, settings.outlines);

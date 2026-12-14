@@ -14,6 +14,8 @@ import {
   type VisibilityUnitLike,
 } from '../../game/visibilityHelpers.js';
 import { STATUS } from './unitStatus.js';
+import { visibleBridgeSurface } from './bridgeSurface.js';
+import { groundLift } from '../../game/sim/movementHeight.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
 import { isLiveEntity, numVal, optNum, strVal } from './subRendererCommon.js';
@@ -351,6 +353,7 @@ export const placementOverlayMethods = {
     }
 
     const units = sim?.units || [];
+    const bridgeY = visibleBridgeSurface(sim, this.ignoreFog);
     for (let i = 0; i < units.length; i++) {
       const u = units[i] as RenderEntityData | undefined;
       if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
@@ -376,9 +379,11 @@ export const placementOverlayMethods = {
 
       const uType = strVal(u.type);
       const unitDef = UNITS[uType];
-      const groundY = this.sampleTerrainHeight(ux, uz);
+      const terrainY = this.sampleTerrainHeight(ux, uz);
+      const deck = bridgeY?.(ux, uz, terrainY, groundLift(u) > 0);
+      const groundY = deck ?? terrainY;
       const isFlying = Boolean(u.flying || unitDef?.flying);
-      const uy = isFlying ? groundY : (optNum(u.y) ?? groundY);
+      const uy = isFlying || deck !== undefined ? groundY : (optNum(u.y) ?? groundY);
       const rawRad = u.radius ?? unitDef?.radius ?? 0.65;
       const rad = rawRad * getUnitVisualScale(uType) + 0.2;
 

@@ -5,7 +5,8 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import middleware, { resolveMiddlewareTarget } from '../middleware.js';
 import { shouldCopyStaticAsset } from '../vite.config.js';
-import { SIM_DT } from '../src/game/config.js';
+import { MAPS, SIM_DT } from '../src/game/config.js';
+import { ARCHETYPE_THEMES } from '../src/game/map/mapThemes.js';
 import { localizeHtmlDocument, localizeManifest } from '../src/i18n/buildHtml.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { computeSimCheckpointHash, type ReplaySimLike } from '../src/game/replayManager.js';
@@ -29,6 +30,7 @@ import {
   formatSimAlert,
   formatSimPopup,
   getLocale,
+  getLocalizedMapIntro,
   initI18n,
   loadLocaleCatalog,
   negotiateLocale,
@@ -190,6 +192,29 @@ test('world rewards, launch messages and faction names follow the viewer locale 
         assert.notEqual(stage, 'STAGE SEPARATION');
       }
       assert.equal(JSON.stringify([world, yard]), initial);
+    }
+  } finally {
+    await initI18n({ locale: 'en', applyDom: false });
+  }
+});
+
+test('every preset and procedural theme has its own localized story for the opening card', async () => {
+  const presets = Object.keys(MAPS).filter((id) => id !== 'procedural');
+  const themes = Object.keys(ARCHETYPE_THEMES);
+  try {
+    for (const locale of SUPPORTED_LOCALES) {
+      await setLocaleForTest(locale);
+      const catalog = await loadLocaleCatalog(locale);
+      const stories = new Set<string>();
+      for (const id of [...presets, ...themes]) {
+        const line = themes.includes(id) ? getLocalizedMapIntro('procedural', id) : getLocalizedMapIntro(id);
+        const key = `maps.theme.${id}`;
+        assert.equal(line, catalog[`${key}.intro`], `${locale} / ${id}`);
+        assert.notEqual(line, catalog[`${key}.desc`], 'the card should not repeat the map browser');
+        assert.ok(line.trim().length > 0 && !stories.has(line), `${locale} / ${id}`);
+        stories.add(line);
+      }
+      assert.equal(getLocalizedMapIntro('procedural'), getLocalizedMapIntro('procedural', 'wasteland'));
     }
   } finally {
     await initI18n({ locale: 'en', applyDom: false });

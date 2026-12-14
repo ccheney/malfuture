@@ -1,7 +1,7 @@
 // Phase 6 review fixes (#103 to #111): skip guard, HUD inert and live title, intro decision order, multiplayer
 // hold and command queue, stinger hand-over, continuous glide and frame footprint, wave and day-start grade.
 // Everything here runs on small hand-made inputs; per-preset measurements are taken elsewhere.
-import { test } from 'vite-plus/test';
+import { test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -26,6 +26,8 @@ import {
 import {
   INTRO_GRADE_HOLD_END_SEC,
   INTRO_GRADE_RELEASE_END_SEC,
+  INTRO_TITLE_HOLD_MS,
+  INTRO_TITLE_START_SEC,
   INTRO_WAVE_END_SEC,
   INTRO_WAVE_START_SEC,
   MATCH_INTRO_DURATION_SEC,
@@ -448,17 +450,34 @@ test('Overlay: the title is announced through a polite live region and the root 
   overlay.dispose();
 });
 
-test('Overlay: a natural ending while the title is still up hides the root once the title fades', async () => {
+test('the story stays readable until the last second of letterbox, including reduced motion and late handoff', () => {
   const { app } = makeDoc();
   const overlay = createMatchIntroOverlay(app as unknown as HTMLElement);
-  overlay.showLetterbox();
-  overlay.showTitleCard({ mapName: 'Caldera', themeLine: '', accentColor: '#2cf6ff' });
-  overlay.retractLetterboxAndShowHud();
-  assert.equal(overlay.root.hidden, false);
-  await new Promise((r) => setTimeout(r, 2280 + 1050 + 60));
-  assert.equal(overlay.root.hidden, true);
-  assert.equal(overlay.root.classList.contains('is-retracting'), false);
-  overlay.dispose();
+  const title = { mapName: 'Twin Seep Caldera', themeLine: 'Both vents erupted.', accentColor: '#2cf6ff' };
+  vi.useFakeTimers();
+  try {
+    assert.ok(INTRO_TITLE_HOLD_MS - 760 >= 6000, 'at least six seconds after caption fade-in');
+    assert.equal(INTRO_TITLE_START_SEC + INTRO_TITLE_HOLD_MS / 1000 + 1, 9, 'fade ends as the HUD returns');
+    for (const reduced of [false, true]) {
+      if (reduced) overlay.showReducedMotionTitle(title);
+      else {
+        overlay.showLetterbox();
+        overlay.showTitleCard(title);
+        overlay.retractLetterboxAndShowHud();
+      }
+      vi.advanceTimersByTime(INTRO_TITLE_HOLD_MS - 1);
+      assert.equal(overlay.root.hidden, false);
+      assert.equal(overlay.titleCard.classList.contains('is-visible'), true);
+      vi.advanceTimersByTime(1);
+      assert.equal(overlay.titleCard.classList.contains('is-fading-out'), true);
+      vi.advanceTimersByTime(1050);
+      assert.equal(overlay.root.hidden, true);
+      assert.equal(overlay.root.classList.contains('is-retracting'), false);
+    }
+  } finally {
+    overlay.dispose();
+    vi.useRealTimers();
+  }
 });
 
 // ---------------------------------------------------------------------------

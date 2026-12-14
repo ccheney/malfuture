@@ -15,10 +15,21 @@
  *     and only while the `diplomacy` match rule is on (`canUseDiplomacy`)
  */
 
+import { displaceGroundUnit, type GroundMotionFinder } from './sim/groundMotion.js';
+import { spendRepairAlloy } from './sim/repairCost.js';
 import { hullField, debitHull, HULL_LOAD, towPosition } from './sim/hulkSalvage.js';
 import { popupText, type PopupText } from './simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
-import { BUILDINGS, FACTIONS, UNITS, getDefName, getDefShort, getDirectiveText, resolveBuildingDef } from './config.js';
+import {
+  BUILDINGS,
+  FACTIONS,
+  REPAIR_CONFIG,
+  UNITS,
+  getDefName,
+  getDefShort,
+  getDirectiveText,
+  resolveBuildingDef,
+} from './config.js';
 import type {
   BlueprintBuff,
   BuildingState,
@@ -338,6 +349,7 @@ export interface StrategyHulkLike {
 }
 
 export interface StrategySimLike extends Omit<SimulationLike, 'teams' | 'buildings' | 'units'> {
+  pathfinder?: GroundMotionFinder | null;
   teams?: StrategyTeamLike[];
   buildings?: StrategyBuildingLike[];
   units?: StrategyUnitLike[];
@@ -851,7 +863,7 @@ export class StrategySystem {
   activeTows: TowEntry[];
   /** Human teams' tow rigs fetching wrecks and guarding harvesters on their own. */
   towAuto: TowRigAutomation;
-  /** Human teams' UGVs patrolling the base on their own. */
+  /** Idle combat UGVs patrolling the base between commander orders. */
   ugvPatrol: UgvPatrolAutomation;
   lockdowns: Record<string, LockdownState>;
   sabotages: Record<string, SabotageState>;
@@ -2012,30 +2024,40 @@ export class StrategySystem {
         continue;
       }
 
+      let towed: StrategyUnitLike | null = null;
       let targetObj: { id: number; x?: number; z?: number; y?: number; [key: string]: unknown } | null = null;
       if (tow.targetKind === 'unit') {
         const tCand = uMap ? uMap.get(tow.targetId) : units.find((u) => u && u.id === tow.targetId);
-        targetObj = tCand && tCand.hp > 0 ? tCand : null;
+        towed = tCand && tCand.hp > 0 ? tCand : null;
+        targetObj = towed;
       } else if (tow.targetKind === 'wreck') {
         targetObj = (sim?.wreckage || []).find((w) => w && w.id === tow.targetId) || null;
       } else if (tow.targetKind === 'hulk' && tow.hullScrap) {
         // Only the extracted load follows the truck. Never write to the crash site here.
         targetObj = { id: tow.targetId };
       }
-      if (!targetObj) {
+      const hitch = towPosition(rig);
+      // The back of a turning rig can swing over the bank. Shorten the
+      // tether on a tight turn and release it if a barrier cuts both paths.
+      if (
+        !targetObj ||
+        (towed &&
+          !towed.flying &&
+          !displaceGroundUnit(sim, towed, hitch.x, hitch.z) &&
+          !displaceGroundUnit(sim, towed, rig.x, rig.z))
+      ) {
         rig.towingTargetId = null;
         rig.towingTargetKind = null;
         this.activeTows.splice(i, 1);
         continue;
       }
-      const { x: newX, z: newZ } = towPosition(rig);
-      if (tow.targetKind !== 'hulk') {
-        targetObj.x = newX;
-        targetObj.z = newZ;
-        targetObj.y = getGroundY(sim, newX, newZ);
+      if (tow.targetKind === 'wreck' || towed?.flying) {
+        targetObj.x = hitch.x;
+        targetObj.z = hitch.z;
+        targetObj.y = getGroundY(sim, hitch.x, hitch.z);
       }
-      tow.x = newX;
-      tow.z = newZ;
+      tow.x = towed?.x ?? hitch.x;
+      tow.z = towed?.z ?? hitch.z;
       if (tow.targetKind === 'unit') {
         targetObj.empTimer = Math.max(Number(targetObj.empTimer) || 0, 1.0);
       }
@@ -2129,8 +2151,6 @@ export class StrategySystem {
     // Tick live-harpoon cooldowns & drag/slow timers + Rustborn auto-harpoon acquisition
     const maxBreakDist = TOWRIG_HARPOON_RANGE * 1.5;
     const harpoonRangeSq = TOWRIG_HARPOON_RANGE * TOWRIG_HARPOON_RANGE;
-    const pathfinder = (sim as { pathfinder?: { isWorldWalkable?: (x: number, z: number, ally?: number) => boolean } })
-      ?.pathfinder;
     for (let ui = 0; ui < units.length; ui++) {
       const u = units[ui];
       if (!u || u.hp <= 0) continue;
@@ -2160,11 +2180,7 @@ export class StrategySystem {
             const pull = Math.min(dist - 2.5, 1.8 * dt);
             const nx = clamp(u.x + (dx / dist) * pull, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
             const nz = clamp(u.z + (dz / dist) * pull, TILE_SIZE, WORLD_SIZE - TILE_SIZE);
-            if (!pathfinder?.isWorldWalkable || pathfinder.isWorldWalkable(nx, nz, sim?._getAlliance?.(u.team) ?? -1)) {
-              u.x = nx;
-              u.z = nz;
-              u.y = getGroundY(sim, nx, nz);
-            }
+            displaceGroundUnit(sim, u, nx, nz);
           }
         }
       }
@@ -2196,13 +2212,19 @@ export class StrategySystem {
       const rigDef = UNITS[rig.type] as (typeof UNITS)[string] & { repairRate?: number; towRange?: number };
       const repairRate = rigDef?.repairRate ?? 0;
       const repairRange = rigDef?.towRange ?? 6.5;
-      if (repairRate <= 0) continue;
+      if (repairRate <= 0 || (sim?.teams?.[rig.team]?.alloy ?? 0) <= 0) continue;
       let bestAlly: StrategyUnitLike | null = null;
       let bestDistSq = repairRange * repairRange;
       for (let aj = 0; aj < units.length; aj++) {
         const other = units[aj];
-        const otherMaxHp = typeof other.maxHp === 'number' ? other.maxHp : 0;
-        if (!other || other.id === rig.id || other.hp <= 0 || other.hp >= otherMaxHp) continue;
+        if (
+          !other ||
+          other.id === rig.id ||
+          other.hp <= 0 ||
+          typeof other.maxHp !== 'number' ||
+          other.hp >= other.maxHp
+        )
+          continue;
         if (other.flying || other.garrisonedIn || other.category !== 'vehicle') continue;
         if (!this._isAlly(rig.team, other.team)) continue;
         const dSq = (other.x - rig.x) ** 2 + (other.z - rig.z) ** 2;
@@ -2212,7 +2234,8 @@ export class StrategySystem {
         }
       }
       if (bestAlly && typeof bestAlly.maxHp === 'number') {
-        bestAlly.hp = Math.min(bestAlly.maxHp, bestAlly.hp + repairRate * dt);
+        const requested = Math.min(bestAlly.maxHp - bestAlly.hp, repairRate * dt);
+        bestAlly.hp += spendRepairAlloy(sim, rig.team, requested, REPAIR_CONFIG.fieldAlloyPerHp, dt);
       }
     }
 

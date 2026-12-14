@@ -3,6 +3,7 @@
  */
 
 import { destructionStyle } from '../destructionStyle.js';
+import { publishTerrainChange } from './terrainChanges.js';
 import { beginBreakup } from './structuralDebris.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, URBAN_BUILDING_SALVAGE_ALLOY } from '../config.js';
@@ -10,6 +11,7 @@ import { BIOME, getSpawnZoneBounds } from '../mapGen.js';
 import { deriveStablePropId } from '../map/constants.js';
 import { computeCraterBounds, forEachCraterCorner } from '../map/terrainMesh.js';
 import { CRYSTAL_NONE } from '../crystalSim.js';
+import { refreshCrystalObstructions } from './crystalObstructions.js';
 import { WAVE4_CITY_PROP_STATS } from '../../assets/cityPropsWave4.js';
 import { WAVE5_CITY_PROP_STATS } from '../../assets/cityPropsWave5.js';
 import { WAVE6_CITY_PROP_STATS, WAVE6_PASSABLE_PROP_TYPES } from '../../assets/cityPropsWave6.js';
@@ -150,6 +152,7 @@ export const propsAndCratersMethods = {
       this.terrainDirtyBounds.maxTz = Math.max(this.terrainDirtyBounds.maxTz, dMaxTz);
     }
     this.terrainVersion++;
+    publishTerrainChange(this.map, this.terrainVersion, dMinTx, dMaxTx, dMinTz, dMaxTz);
   },
 
   _pushRubble(this: Simulation, x: number, z: number, scale = 1.0, yaw: number | null = null): void {
@@ -355,57 +358,11 @@ export const propsAndCratersMethods = {
   },
 
   _rebuildCrystalObstructGrid(this: Simulation): void {
-    const N = MAP_SIZE * MAP_SIZE;
-    if (!this.crystalObstructGrid || this.crystalObstructGrid.length !== N) {
-      this.crystalObstructGrid = new Uint8Array(N);
-    } else {
-      this.crystalObstructGrid.fill(0);
-    }
-    const propGrid = this.pathfinder?.propGrid;
-    if (propGrid) {
-      for (let i = 0; i < N; i++) {
-        if (propGrid[i]) this.crystalObstructGrid[i] = 1;
-      }
-    }
-    const props = this.map?.props || [];
-    for (let i = 0; i < props.length; i++) {
-      const p = props[i];
-      if (!p || p.state === 'collapsing' || p.state === 'destroyed') continue;
-      if (p.type === 'skyDrone' || p.type === 'acidIslet') continue;
-      const scale = Number.isFinite(p.baseScale) ? p.baseScale : Number.isFinite(p.scale) ? p.scale : 1.0;
-      let visR = 0.85 * scale;
-      if (p.propId) {
-        visR = Math.max(1.25, (p.radius || 1.5) * 0.92);
-      } else if (p.type === 'rockCrag') {
-        visR = 1.55 * scale;
-      } else if (p.type === 'treeCluster') {
-        visR = 1.35 * scale;
-      }
-      const visR2 = visR * visR;
-      const minTx = clamp(Math.floor((p.x - visR) / TILE_SIZE), 0, MAP_SIZE - 1);
-      const maxTx = clamp(Math.floor((p.x + visR) / TILE_SIZE), 0, MAP_SIZE - 1);
-      const minTz = clamp(Math.floor((p.z - visR) / TILE_SIZE), 0, MAP_SIZE - 1);
-      const maxTz = clamp(Math.floor((p.z + visR) / TILE_SIZE), 0, MAP_SIZE - 1);
-      for (let tz = minTz; tz <= maxTz; tz++) {
-        const wz = (tz + 0.5) * TILE_SIZE;
-        const dz = wz - p.z;
-        const rowOff = tz * MAP_SIZE;
-        for (let tx = minTx; tx <= maxTx; tx++) {
-          const wx = (tx + 0.5) * TILE_SIZE;
-          const dx = wx - p.x;
-          if (dx * dx + dz * dz <= visR2) {
-            this.crystalObstructGrid[rowOff + tx] = 1;
-          }
-        }
-      }
-    }
-    this._crystalObstructDirty = false;
+    refreshCrystalObstructions(this, true);
   },
 
   _ensureCrystalObstructGrid(this: Simulation): void {
-    if (this._crystalObstructDirty) {
-      this._rebuildCrystalObstructGrid();
-    }
+    if (this._crystalObstructDirty) refreshCrystalObstructions(this, false);
   },
 
   _scrubObstructedCrystals(this: Simulation): void {
@@ -630,15 +587,19 @@ export const propsAndCratersMethods = {
       prop.y = prop.baseY - p * p * (6.2 * scale);
       prop.yaw =
         (prop.baseYaw ?? prop.yaw) + Math.sin(p * Math.PI * 14.0 + (prop.propId || 0)) * 0.045 * (1.0 - p * 0.4);
-      dirty = true;
 
       if (p >= 0.6 && prop.blocksPath) {
         prop.blocksPath = false;
         this.pathfinder.clearPropTiles(prop.blockedTiles);
         this._unlockDemolishedTiles(prop.blockedTiles);
+        // The first refresh hid the collapsing prop but retained its collision tiles.
+        if (prop.blockedTiles?.length) this._crystalObstructDirty = true;
       }
 
       if (p >= 1.0) {
+        // Static batches already hid the prop when it started collapsing.
+        // Motion reads the live pose. Refresh baked lights on destruction.
+        dirty = true;
         prop.state = 'destroyed';
         prop.scale = 0.0;
         prop.blocksPath = false;
@@ -656,7 +617,7 @@ export const propsAndCratersMethods = {
     }
   },
 
-  createCrater(this: Simulation, wx: number, wz: number, radius = 3.0, depth = 0.5): void {
+  createCrater(this: Simulation, wx: number, wz: number, radius = 3.0, depth = 0.5, impactTime?: number): void {
     if (!Number.isFinite(wx) || !Number.isFinite(wz) || radius <= 0 || depth <= 0) return;
     if (!this.map.craterDepth) {
       this.map.craterDepth = new Float32Array(MAP_SIZE * MAP_SIZE);
@@ -726,7 +687,10 @@ export const propsAndCratersMethods = {
     }
 
     this.pathfinder?.invalidateReachabilityCache?.();
-    this.craters.push({ x: wx, z: wz, radius, depth, time: this.time });
+    // Rebuilding terrain after a save or a delayed network delivery must
+    // preserve the original heat age, without replaying impact sounds.
+    const time = typeof impactTime === 'number' && Number.isFinite(impactTime) ? impactTime : this.time;
+    this.craters.push({ x: wx, z: wz, radius, depth, time });
     if (this.crystalSim) {
       this.crystalSim.invalidateWorldHeights?.(minTx - 1, maxTx + 1, minTz - 1, maxTz + 1);
       this.crystalSim._dirty = true;
@@ -735,12 +699,13 @@ export const propsAndCratersMethods = {
       this.craters.shift();
     }
     if (!this._craterHistory) this._craterHistory = [];
-    this._craterHistory.push({ wx, wz, radius, depth });
+    this._craterHistory.push({ wx, wz, radius, depth, time });
     if (this._craterHistory.length > 240) {
       this._craterHistory.shift();
     }
     this._recordNetEvent({
       k: 'crater',
+      time,
       wx: Math.round(wx * 10) / 10,
       wz: Math.round(wz * 10) / 10,
       radius: Math.round(radius * 10) / 10,
@@ -748,7 +713,7 @@ export const propsAndCratersMethods = {
     });
     // The host already sends the impact cue alongside the crater. Rebuilding
     // terrain on the guest must not crowd the original alert out of its queue.
-    if (!this.isNetClient && this._simInitialized && depth >= 0.45) {
+    if (impactTime === undefined && !this.isNetClient && this._simInitialized && depth >= 0.45) {
       this._emitAudioEvent({
         kind: 'crater_impact',
         size: radius >= 3.5 ? 'large' : 'small',

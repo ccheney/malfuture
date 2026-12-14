@@ -13,9 +13,10 @@ import { computeSimCheckpointHash, ReplayManager, type ReplaySimLike } from '../
 import { Simulation } from '../src/game/simulation.js';
 import type { SleeperSystem } from '../src/game/sleeperSystem.js';
 import type { StrategySystem } from '../src/game/strategySystem.js';
-import type { FactionId, SimulationLike } from '../src/game/types.js';
+import type { FactionId, NetSnapshot, SimulationLike } from '../src/game/types.js';
 import type { WorldMechanics } from '../src/game/worldMechanics.js';
 import { NetSession, type NetSessionOptions } from '../src/net/netSync.js';
+import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 
 export function asSimLike(sim: Simulation): SimulationLike {
   return sim as unknown as SimulationLike;
@@ -342,4 +343,22 @@ export function createDirectHostGuestLobby(
     guestSession,
     getGuestStartCfg: () => guestStartCfg,
   };
+}
+
+/** Bind two simulations to the direct host/guest transport, including real binary keyframes and deltas. */
+export function connectGuestSimulation(sim: Simulation, client: Simulation) {
+  const { hostSession: host, guestSession: guest, hostRoom } = createDirectHostGuestLobby();
+  host.inMatch = guest.inMatch = true;
+  assert.equal(guest.localTeam, client.localTeam);
+  const send = hostRoom.broadcast;
+  hostRoom.broadcast = (frame) => {
+    const bytes = must(encodeBinarySnapshot(frame.snap as NetSnapshot));
+    send({ ...frame, snap: must(decodeBinarySnapshot(bytes)) });
+    return 1;
+  };
+  guest.onSnapshot = (snap) => assert.ok(client.applyNetSnapshot(snap));
+  host.onCommand = (team, name, payload) => sim.executeNetCommand(team, name, payload);
+  const sync = () => assert.ok(host.broadcastSnapshot(asSimLike(sim), { force: true }));
+  sync();
+  return { host, guest, sync };
 }

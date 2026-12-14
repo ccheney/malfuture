@@ -9,8 +9,9 @@ import {
   resolveBuildingDef,
 } from '../config.js';
 import type { NetSnapshot } from '../types.js';
-import type { SimBuildingState, Simulation } from '../simulation.js';
+import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import { restoreWaypoints } from './commands.js';
+import { applyChitinForm } from './factionMechanics.js';
 import { restoreAirlift, type AirliftState } from './airlift.js';
 import type { NetBuildingInterpFields } from './netCommands.js';
 
@@ -49,9 +50,34 @@ function deriveGuestProcessingActive(
   return false;
 }
 
-export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTeam: number): void {
+function sightBonus(team: Simulation['teams'][number] | undefined): number {
+  return (team?.research.has('upg_sensors') ? 3 : 0) + (team?.research.has('upg_sat_optics') ? 4 : 0);
+}
+
+/** Refresh derived fields once per change, without replaying host research events or fog updates. */
+export function refreshGuestResearch(sim: Simulation, unitTeams: number, sightTeams: number): void {
+  for (const u of sim.units) {
+    if (!(unitTeams & (1 << u.team))) continue;
+    // The ordinary stat calculation also heals an increase in maximum HP.
+    // The host has already included all damage and healing in the packet.
+    const { hp, maxHp } = u;
+    sim._recalcUnitStats(u);
+    u.hp = hp;
+    u.maxHp = maxHp;
+  }
+  if (!sightTeams) return;
+  for (const b of sim.buildings) {
+    if (!(sightTeams & (1 << b.team))) continue;
+    const team = sim.teams[b.team];
+    const def = resolveBuildingDef(b.type, team?.faction);
+    if (def) b.sight = def.sight + sightBonus(team);
+  }
+}
+
+export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTeam: number): SimUnitState[] | undefined {
   if (!Array.isArray(snap.units)) return;
   const roster = changedRoster(sim.units, snap.units);
+  let sappers: SimUnitState[] | undefined;
 
   for (let i = 0; i < snap.units.length; i++) {
     const row = snap.units[i];
@@ -107,6 +133,9 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
     roster?.seen.add(id);
     let u = roster ? roster.byId.get(id) : sim.units[i];
     if (u) {
+      if (u.type !== type && sim.teams[team]?.faction === 'chitin') {
+        applyChitinForm(u, type, sim.teams[team].research);
+      }
       if (hp < u.hp) {
         u.hitFlash = 1.0;
         if (u.team === localTeam && sim._simInitialized) {
@@ -158,6 +187,10 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
       }
       if (stance !== undefined) u.stance = stance;
       if (moveGoal !== undefined) u.moveGoal = moveGoal;
+      if (u.isEngineer || type === 'engineer') {
+        u.engineerTargetId = null;
+        if (state === 'ENGINEER_ACTION' && moveGoal) (sappers ??= []).push(u);
+      }
       if (attackTargetId !== undefined) u.attackTargetId = attackTargetId;
       if (engagedTargetId !== undefined) u._engagedTargetId = engagedTargetId;
       if (pathBlockedCode !== undefined) {
@@ -269,6 +302,24 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
       if (!roster.seen.has(sim.units[i].id)) {
         sim.units.splice(i, 1);
       }
+    }
+  }
+  return sappers;
+}
+
+/**
+ * Direct and queued Sapper orders keep the exact building center as their move goal.
+ * Resolve only friendly repairs after this snapshot's roster and diplomacy changes.
+ * This keeps target IDs off the shared wire and distinguishes adjacent buildings.
+ */
+export function resolveGuestRepairTargets(sim: Simulation, sappers: SimUnitState[]): void {
+  for (const u of sappers) {
+    const goal = u.moveGoal;
+    if (!goal || !sim.isAllyTeam(sim.localTeam, u.team)) continue;
+    for (const b of sim.buildings) {
+      if (b.x !== goal.x || b.z !== goal.z || b.hp <= 0) continue;
+      if (sim.isAllyTeam(sim.localTeam, b.team) && sim.isAllyTeam(u.team, b.team)) u.engineerTargetId = b.id;
+      break;
     }
   }
 }
@@ -427,7 +478,6 @@ export function reconcileGuestBuildings(sim: Simulation, snap: NetSnapshot, loca
       const wx = (tx + def.w * 0.5) * TILE_SIZE;
       const wz = (tz + def.h * 0.5) * TILE_SIZE;
       const wy = sim.map.getHeightAtWorld(wx, wz);
-      const sightBonus = (ts?.research?.has('upg_sensors') ? 3 : 0) + (ts?.research?.has('upg_sat_optics') ? 4 : 0);
       const created: SimBuildingState & NetBuildingInterpFields = {
         id,
         kind: 'building',
@@ -442,7 +492,7 @@ export function reconcileGuestBuildings(sim: Simulation, snap: NetSnapshot, loca
         z: wz,
         hp,
         maxHp,
-        sight: def.sight + sightBonus,
+        sight: def.sight + sightBonus(ts),
         weapon: def.weapon ? { ...def.weapon } : null,
         requiresPower: !!def.requiresPower,
         poweredOff,

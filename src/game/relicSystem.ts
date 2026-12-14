@@ -4,7 +4,9 @@
  * Core Vault socketing, 3-tier Faction Apex Protocols, Base Heists, and Ascendance Victory.
  */
 
+import { displaceGroundUnit } from './sim/groundMotion.js';
 import { popupText, type PopupText } from './simTextKeys.js';
+import { CORE_DELAY_SECONDS, MAX_CORE_SACRIFICES } from './coreDelay.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
 import { UNITS, FACTIONS } from './config.js';
 import type { BuildingState, RelicTeamBonuses, SimulationLike, TeamState, UnitState } from './types.js';
@@ -212,6 +214,8 @@ function getBuildingEdgeDist(
 
 export class RelicSystem {
   sim: RelicSimLike;
+  sacrifices: number[];
+  replenishAt = 0;
   relics: RelicEntry[];
   nextRelicId: number;
   dropBunkerCooldowns: Record<string | number, number>;
@@ -231,6 +235,7 @@ export class RelicSystem {
 
   constructor(sim: RelicSimLike) {
     this.sim = sim;
+    this.sacrifices = (sim.teams ?? []).map(() => 0);
     this.relics = [];
     this.nextRelicId = 1;
     this.dropBunkerCooldowns = {};
@@ -451,6 +456,12 @@ export class RelicSystem {
       lastAlertTime: -999,
     };
     this.relics.push(relic);
+    // A newly unclaimed Core breaks the all-Core hold immediately, even
+    // when the drop occurs after the objective update on this tick.
+    const previousCount = this.ascendance.totalCores;
+    this.ascendance.totalCores = this.relics.length;
+    if (this.ascendance.active) this._resetAscendance(true, previousCount, this.relics.length);
+    if (this.relics.length >= 3) this.replenishAt = 0;
     this._netVer++;
     if (relic.exposed && sim?._simInitialized) {
       this._emitAudio('relic_alert', { x: relic.x, z: relic.z, relicId: relic.id });
@@ -650,11 +661,7 @@ export class RelicSystem {
         const push = 1.8 * falloff;
         const tx = clamp(u.x + nx * push, 1.0, WORLD_SIZE - 1.0);
         const tz = clamp(u.z + nz * push, 1.0, WORLD_SIZE - 1.0);
-        if (!sim.pathfinder || sim.pathfinder.isWorldWalkable?.(tx, tz, sim._getAlliance?.(u.team) ?? -1)) {
-          u.x = tx;
-          u.z = tz;
-          u.y = getGroundY(sim, tx, tz);
-        }
+        displaceGroundUnit(sim, u, tx, tz);
       }
 
       // Pulse damage to hostile units (or all nearby if neutral drop)
@@ -688,6 +695,59 @@ export class RelicSystem {
 
   getMaxTeamCores(): number {
     return Math.max(MAX_VAULT_CORES, this.relics.length);
+  }
+
+  /** Remove the socket itself so heists, destruction and bonuses see the
+   * same remaining inventory. This never touches cargo or an ally's bank. */
+  sacrificeCore(team: number, id: number): boolean {
+    if (!this.sim.teams?.[team] || (this.sacrifices[team] ?? 0) >= MAX_CORE_SACRIFICES) return false;
+    const index = this.relics.findIndex(
+      (r) => r.id === id && r.socketTeam === team && r.socketBuildingId != null && r.carrierId == null
+    );
+    if (index < 0) return false;
+    this.relics.splice(index, 1);
+    this.sacrifices[team] = (this.sacrifices[team] ?? 0) + 1;
+    this.ascendance.totalCores = this.relics.length;
+    if (this.relics.length < 3 && this.sim.mutators?.relicVictory !== false) {
+      if (!this.replenishAt) this.replenishAt = (this.sim.time ?? 0) + CORE_DELAY_SECONDS;
+      if (this.ascendance.active) this._resetAscendance(true, this.relics.length + 1, this.relics.length);
+    }
+    this._netVer++;
+    return true;
+  }
+
+  // Ascendance needs at least three Cores. A vault reward or orbital
+  // crash can fill the gap first. Otherwise introduce a fresh neutral
+  // Core at an original pickup site, away from the surviving Cores.
+  private replenishCore(): void {
+    const now = this.sim.time ?? 0;
+    if (!this.replenishAt || this.sim.gameOver || now < this.replenishAt) return;
+    this.replenishAt = 0;
+    this._netVer++;
+    if (this.relics.length >= 3 || this.sim.mutators?.relicVictory === false || this.sim.mutators?.relics === false)
+      return;
+    let site = { x: WORLD_SIZE / 2, z: WORLD_SIZE / 2 };
+    let best = -1;
+    for (const spawn of this.sim.map?.relicSpawns ?? []) {
+      const candidate = resolveSpawnCoords(this.sim, spawn);
+      if (!candidate) continue;
+      let separation = Infinity;
+      for (const r of this.relics) separation = Math.min(separation, Math.hypot(candidate.x - r.x, candidate.z - r.z));
+      if (separation > best) {
+        site = candidate;
+        best = separation;
+      }
+    }
+    this.spawnRelicAt(site.x, site.z, { source: 'replenishment', expose: true, cooldown: 2 });
+    if (this.relics.length < 3) this.replenishAt = now + CORE_DELAY_SECONDS;
+  }
+
+  private restoreSpending(data: { sacrifices?: number[]; replenishAt?: number }): void {
+    this.sacrifices = (this.sim.teams ?? []).map((_, team) => {
+      const value = data.sacrifices?.[team] ?? 0;
+      return Number.isInteger(value) ? clamp(value, 0, MAX_CORE_SACRIFICES) : 0;
+    });
+    this.replenishAt = Number.isFinite(data.replenishAt) ? Math.max(0, data.replenishAt ?? 0) : 0;
   }
 
   trySocket(unit: UnitState, building: BuildingState): RelicEntry | null {
@@ -1140,6 +1200,7 @@ export class RelicSystem {
 
   update(dt: number): void {
     if (!this.sim || dt <= 0) return;
+    if (this.replenishAt) this.replenishCore();
 
     // Tick Ironbloom Drop-Bunker cooldowns
     let dirty = false;
@@ -1341,6 +1402,8 @@ export class RelicSystem {
 
   serialize() {
     return {
+      sacrifices: [...this.sacrifices],
+      replenishAt: this.replenishAt,
       nextRelicId: this.nextRelicId,
       revealAnnounced: this._revealAnnounced,
       dropBunkerCooldowns: { ...this.dropBunkerCooldowns },
@@ -1353,6 +1416,8 @@ export class RelicSystem {
     data:
       | {
           nextRelicId?: number;
+          sacrifices?: number[];
+          replenishAt?: number;
           revealAnnounced?: boolean;
           dropBunkerCooldowns?: Record<string | number, number>;
           ascendance?: Partial<AscendanceState>;
@@ -1362,6 +1427,7 @@ export class RelicSystem {
       | undefined
   ): boolean {
     if (!data || typeof data !== 'object') return false;
+    this.restoreSpending(data);
     this.nextRelicId = typeof data.nextRelicId === 'number' && Number.isFinite(data.nextRelicId) ? data.nextRelicId : 1;
     this._revealAnnounced = Boolean(data.revealAnnounced);
     this.dropBunkerCooldowns = { ...(data.dropBunkerCooldowns || {}) };
@@ -1392,6 +1458,8 @@ export class RelicSystem {
   packNet() {
     const r1 = (n: number) => Math.round((n || 0) * 10) / 10;
     return {
+      sacrifices: [...this.sacrifices],
+      replenishAt: this.replenishAt,
       relics: this.relics.map((r): RelicNetRow => [
         r.id,
         r1(r.x),
@@ -1422,6 +1490,8 @@ export class RelicSystem {
     data:
       | {
           relics?: RelicNetRow[];
+          sacrifices?: number[];
+          replenishAt?: number;
           ascendance?: number[];
           dropBunkerCooldowns?: Record<string | number, number>;
         }
@@ -1429,6 +1499,7 @@ export class RelicSystem {
       | undefined
   ): boolean {
     if (!data || typeof data !== 'object') return false;
+    this.restoreSpending(data);
     if (Array.isArray(data.relics)) {
       const byId = new Map(this.relics.map((r) => [r.id, r]));
       const next: RelicEntry[] = [];
@@ -1464,6 +1535,7 @@ export class RelicSystem {
         next.push(r);
       }
       this.relics = next;
+      this.ascendance.totalCores = next.length;
       const units = this.sim?.units;
       if (Array.isArray(units)) {
         const relicByCarrierId = new Map<number, RelicEntry>();

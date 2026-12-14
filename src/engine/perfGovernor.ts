@@ -13,7 +13,8 @@
 export const PRESSURE_STATES = Object.freeze(['nominal', 'fair', 'serious', 'critical'] as const);
 export type PressureState = (typeof PRESSURE_STATES)[number];
 export type ReliefLevel = 0 | 1 | 2 | 3 | 4;
-export type ReliefSource = 'none' | 'disabled' | 'pressure-observer' | 'long-animation-frame' | 'frame-time';
+type FrameSource = 'long-animation-frame' | 'frame-time';
+export type ReliefSource = 'none' | 'disabled' | 'pressure-observer' | FrameSource;
 
 export interface PerfReliefSpec {
   readonly level: ReliefLevel;
@@ -182,6 +183,10 @@ const DEFAULT_OPTIONS = {
   ignoreDtAboveMs: 1000,
 };
 
+// Allow for delayed callbacks. Long Animation Frames only report stalls, so a
+// longer silence between them can also mean the intervening frames were fast.
+const FRAME_GRACE_MS = 500;
+
 function defaultNow(): number {
   if (typeof performance !== 'undefined' && typeof performance.now === 'function') {
     return performance.now();
@@ -259,7 +264,7 @@ export class PerfGovernor {
   private _emaFrameMs!: number;
   private _hasFrameSample!: boolean;
   private _lastFrameSampleMs!: number;
-  private _lastSource!: ReliefSource;
+  private _frameSource!: FrameSource;
   private _activeReliefSource!: ReliefSource;
   private _l1SinceMs!: number | null;
   private _l2SinceMs!: number | null;
@@ -352,10 +357,15 @@ export class PerfGovernor {
    */
   recordFrameMs(dtMs: number, nowMs?: number): void {
     if (this._destroyed || !this._enabled) return;
+    const now = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : this._now();
+    this._recordSample(dtMs, now, 'frame-time');
+  }
+
+  private _recordSample(dtMs: number, now: number, source: FrameSource): void {
     if (!Number.isFinite(dtMs) || dtMs <= 0) return;
+    this._expireFrames(now, source, dtMs);
     if (dtMs > this._ignoreDtAboveMs) return;
 
-    const now = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : this._now();
     const clamped = Math.min(dtMs, this._maxDtSampleMs);
 
     if (!this._hasFrameSample) {
@@ -365,11 +375,8 @@ export class PerfGovernor {
       this._emaFrameMs = this._emaFrameMs * (1 - this._emaAlpha) + clamped * this._emaAlpha;
     }
     this._lastFrameSampleMs = now;
-    if (this._lastSource === 'none') {
-      this._lastSource = 'frame-time';
-    }
-
-    this._evaluate(now);
+    this._frameSource = source;
+    this._evaluate(now, true);
   }
 
   /**
@@ -381,9 +388,9 @@ export class PerfGovernor {
 
     const now = typeof nowMs === 'number' && Number.isFinite(nowMs) ? nowMs : this._now();
     const prevKey = this._snapshotKey();
+    this._expireFrames(now);
     this._pressureState = state;
     this._hasPressureSample = true;
-    this._lastSource = 'pressure-observer';
 
     const emittedDuringEval = this._evaluate(now);
     if (!emittedDuringEval && this._snapshotKey() !== prevKey) {
@@ -463,7 +470,7 @@ export class PerfGovernor {
     this._emaFrameMs = 0;
     this._hasFrameSample = false;
     this._lastFrameSampleMs = -Infinity;
-    this._lastSource = 'none';
+    this._frameSource = 'frame-time';
     this._activeReliefSource = 'none';
     this._l1SinceMs = null;
     this._l2SinceMs = null;
@@ -562,15 +569,11 @@ export class PerfGovernor {
         if (!entries.length) return;
         const now = this._now();
         // Only act as a fallback signal when RAF recordFrameMs() is not actively feeding samples.
-        if (this._hasFrameSample && now - this._lastFrameSampleMs < 500) {
+        if (this._frameSource === 'frame-time' && now - this._lastFrameSampleMs < this._ignoreDtAboveMs) {
           return;
         }
         for (const entry of entries) {
-          const duration = Number(entry?.duration);
-          if (Number.isFinite(duration) && duration > 0) {
-            this._lastSource = 'long-animation-frame';
-            this.recordFrameMs(duration, now);
-          }
+          this._recordSample(Number(entry?.duration), now, 'long-animation-frame');
         }
       });
       observer.observe({ type: 'long-animation-frame', buffered: false });
@@ -578,6 +581,39 @@ export class PerfGovernor {
     } catch (_err) {
       this._loafObserver = null;
     }
+  }
+
+  private _expireFrames(now: number, source = this._frameSource, duration = 0): void {
+    if (!this._hasFrameSample) return;
+    const maxGap = FRAME_GRACE_MS + (source === 'frame-time' ? this._ignoreDtAboveMs : duration);
+    if (source === this._frameSource && now - this._lastFrameSampleMs <= maxGap) {
+      if (duration <= this._ignoreDtAboveMs) return;
+      // At roughly 1 FPS, alternating just above and below the suspension
+      // cutoff must not keep resetting an already critical run. The outlier
+      // itself is still excluded from the average and cannot raise relief.
+      if (
+        source === 'frame-time' &&
+        duration <= maxGap &&
+        this._emaFrameMs >= this._l4FrameMs &&
+        (typeof document === 'undefined' || !document.hidden)
+      ) {
+        this._lastFrameSampleMs = now;
+        return;
+      }
+    }
+    // A loading frame, a suspended tab or a switch back to RAF starts a new
+    // series. CPU pressure persists independently until its observer changes it.
+    this._hasFrameSample = false;
+    this._emaFrameMs = 0;
+    this._lastFrameSampleMs = -Infinity;
+    this._clearEscalationsAbove(pressureToDemand(this._pressureState));
+  }
+
+  private _clearEscalationsAbove(level: ReliefLevel): void {
+    if (level < 4) this._l4SinceMs = null;
+    if (level < 3) this._l3SinceMs = null;
+    if (level < 2) this._l2SinceMs = null;
+    if (level < 1) this._l1SinceMs = null;
   }
 
   private _computeFrameDemand(): ReliefLevel | null {
@@ -590,7 +626,7 @@ export class PerfGovernor {
     return null; // Deadband between calmFrameMs and l1FrameMs
   }
 
-  private _evaluate(now: number): boolean {
+  private _evaluate(now: number, newFrame = false): boolean {
     if (this._destroyed || !this._enabled) return false;
 
     const prevKey = this._snapshotKey();
@@ -602,49 +638,41 @@ export class PerfGovernor {
     const frameAllowsStepDown = this._level >= 2 ? effectiveFrameDemand <= this._level - 1 : frameDemand === 0;
     const pressureAllowsStepDown = pressureDemand <= this._level - 1;
 
+    this._clearEscalationsAbove(desiredLevel);
     if (desiredLevel > this._level) {
       this._calmSinceMs = null;
       if (desiredLevel >= 1 && this._l1SinceMs === null) this._l1SinceMs = now;
       if (desiredLevel >= 2 && this._l2SinceMs === null) this._l2SinceMs = now;
-      else if (desiredLevel < 2) this._l2SinceMs = null;
       if (desiredLevel >= 3 && this._l3SinceMs === null) this._l3SinceMs = now;
-      else if (desiredLevel < 3) this._l3SinceMs = null;
       if (desiredLevel >= 4 && this._l4SinceMs === null) this._l4SinceMs = now;
-      else if (desiredLevel < 4) this._l4SinceMs = null;
 
+      // Only another frame can confirm sustained slow rendering. A timer or
+      // pressure callback must never promote an isolated stall to L4.
+      const confirmed = newFrame ? desiredLevel : pressureDemand;
       let nextLevel: ReliefLevel = this._level;
-      if (desiredLevel >= 4 && this._l4SinceMs !== null && now - this._l4SinceMs >= this._criticalEscalateMs) {
+      if (confirmed >= 4 && this._l4SinceMs !== null && now - this._l4SinceMs >= this._criticalEscalateMs) {
         nextLevel = 4;
-      } else if (desiredLevel >= 3 && this._l3SinceMs !== null && now - this._l3SinceMs >= this._criticalEscalateMs) {
+      } else if (confirmed >= 3 && this._l3SinceMs !== null && now - this._l3SinceMs >= this._criticalEscalateMs) {
         nextLevel = 3;
-      } else if (desiredLevel >= 2 && this._l2SinceMs !== null && now - this._l2SinceMs >= this._criticalEscalateMs) {
+      } else if (confirmed >= 2 && this._l2SinceMs !== null && now - this._l2SinceMs >= this._criticalEscalateMs) {
         nextLevel = 2;
-      } else if (this._level === 0 && this._l1SinceMs !== null && now - this._l1SinceMs >= this._seriousEscalateMs) {
+      } else if (
+        confirmed >= 1 &&
+        this._level === 0 &&
+        this._l1SinceMs !== null &&
+        now - this._l1SinceMs >= this._seriousEscalateMs
+      ) {
         nextLevel = 1;
       }
 
       if (nextLevel > this._level) {
         this._level = nextLevel;
-        this._activeReliefSource =
-          pressureDemand >= nextLevel
-            ? 'pressure-observer'
-            : this._lastSource === 'long-animation-frame'
-              ? 'long-animation-frame'
-              : 'frame-time';
+        this._activeReliefSource = pressureDemand >= nextLevel ? 'pressure-observer' : this._frameSource;
       }
     } else if (desiredLevel === this._level) {
-      if (desiredLevel < 4) this._l4SinceMs = null;
-      if (desiredLevel < 3) this._l3SinceMs = null;
-      if (desiredLevel < 2) this._l2SinceMs = null;
-      if (desiredLevel < 1) this._l1SinceMs = null;
       this._calmSinceMs = null;
     } else {
       // desiredLevel < this._level: step down one level at a time after sustained calm cooldown.
-      if (desiredLevel < 4) this._l4SinceMs = null;
-      if (desiredLevel < 3) this._l3SinceMs = null;
-      if (desiredLevel < 2) this._l2SinceMs = null;
-      if (desiredLevel === 0) this._l1SinceMs = null;
-
       if (pressureAllowsStepDown && frameAllowsStepDown) {
         if (this._calmSinceMs === null) {
           this._calmSinceMs = now;
@@ -660,7 +688,7 @@ export class PerfGovernor {
       }
     }
 
-    this._syncTimer(now);
+    this._syncTimer(now, pressureDemand);
 
     if (this._snapshotKey() !== prevKey) {
       this._emitChange();
@@ -669,21 +697,13 @@ export class PerfGovernor {
     return false;
   }
 
-  private _syncTimer(now: number): void {
+  private _syncTimer(now: number, pressureDemand: ReliefLevel): void {
     let nextTarget: number | null = null;
 
-    if (this._l4SinceMs !== null && this._level < 4) {
-      nextTarget = this._l4SinceMs + this._criticalEscalateMs;
+    if (pressureDemand >= 2 && this._l2SinceMs !== null && this._level < 2) {
+      nextTarget = this._l2SinceMs + this._criticalEscalateMs;
     }
-    if (this._l3SinceMs !== null && this._level < 3) {
-      const l3Target = this._l3SinceMs + this._criticalEscalateMs;
-      nextTarget = nextTarget === null ? l3Target : Math.min(nextTarget, l3Target);
-    }
-    if (this._l2SinceMs !== null && this._level < 2) {
-      const l2Target = this._l2SinceMs + this._criticalEscalateMs;
-      nextTarget = nextTarget === null ? l2Target : Math.min(nextTarget, l2Target);
-    }
-    if (this._l1SinceMs !== null && this._level < 1) {
+    if (pressureDemand >= 1 && this._l1SinceMs !== null && this._level < 1) {
       const l1Target = this._l1SinceMs + this._seriousEscalateMs;
       nextTarget = nextTarget === null ? l1Target : Math.min(nextTarget, l1Target);
     }
@@ -708,7 +728,9 @@ export class PerfGovernor {
       this._timerId = null;
       this._timerTargetMs = null;
       if (!this._destroyed && this._enabled) {
-        this._evaluate(this._now());
+        const time = this._now();
+        this._expireFrames(time);
+        this._evaluate(time);
       }
     }, delayMs);
   }
