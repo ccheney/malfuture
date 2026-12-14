@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b50-void" cx="42%" cy="50%" r="60%">
+      <stop offset="0%" stop-color="#063a4c" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#063a4c" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <filter id="b50-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-1.8" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="1.8" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b50-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#010508"/>
+  <rect width="512" height="256" fill="url(#b50-void)"/>
+  <!-- Full-height architectural stack of capsule shells bleeding vertically -->
+  <g filter="url(#b50-cg)"><rect x="18" y="16" width="64" height="46" rx="8" fill="#041a24" stroke="#2eeeff" stroke-opacity="0.65" stroke-width="2"/><circle cx="70" cy="28" r="3" fill="#52ff78"/><rect x="92" y="16" width="64" height="46" rx="8" fill="#041a24" stroke="#2eeeff" stroke-opacity="0.65" stroke-width="2"/><circle cx="144" cy="28" r="3" fill="#52ff78"/><rect x="18" y="74" width="64" height="46" rx="8" fill="#041a24" stroke="#2eeeff" stroke-opacity="0.65" stroke-width="2"/><circle cx="70" cy="86" r="3" fill="#52ff78"/><rect x="92" y="74" width="64" height="46" rx="8" fill="#3c1e06" stroke="#ffaa28" stroke-opacity="1" stroke-width="3"/><circle cx="144" cy="86" r="3" fill="#ffaa28"/><rect x="102" y="96" width="38" height="12" rx="3" fill="#ffaa28" fill-opacity="0.48"/><rect x="18" y="132" width="64" height="46" rx="8" fill="#041a24" stroke="#2eeeff" stroke-opacity="0.65" stroke-width="2"/><circle cx="70" cy="144" r="3" fill="#52ff78"/><rect x="92" y="132" width="64" height="46" rx="8" fill="#041a24" stroke="#2eeeff" stroke-opacity="0.65" stroke-width="2"/><circle cx="144" cy="144" r="3" fill="#52ff78"/><rect x="18" y="190" width="64" height="46" rx="8" fill="#041a24" stroke="#2eeeff" stroke-opacity="0.65" stroke-width="2"/><circle cx="70" cy="202" r="3" fill="#52ff78"/><rect x="92" y="190" width="64" height="46" rx="8" fill="#041a24" stroke="#2eeeff" stroke-opacity="0.65" stroke-width="2"/><circle cx="144" cy="202" r="3" fill="#52ff78"/></g>
+  <line x1="176" y1="0" x2="176" y2="256" stroke="#2eeeff" stroke-opacity="0.32" stroke-width="1.5"/>
+  <!-- Integrated architectural facade neon signage -->
+  <g filter="url(#b50-cg)">
+    <text x="344" y="48" text-anchor="middle" font-family="'Courier New', monospace" font-size="11.5" font-weight="800" letter-spacing="4.2" fill="#ffaa28">MICRO-CAPSULE HOTEL</text>
+    <path d="M 226 79.44 V 73.2 Q 226 66 218.8 66 H 203.2 Q 196 66 196 73.2 V 90.31 Q 196 93.91 203.2 93.91 H 214.26 Q 217.5 93.91 217.5 97.15 V 102.26 Q 217.5 105.5 214.26 105.5 H 207.74 Q 204.5 105.5 204.5 102.26 V 100.56 H 196 V 106.8 Q 196 114 203.2 114 H 218.8 Q 226 114 226 106.8 V 89.69 Q 226 86.09 218.8 86.09 H 207.74 Q 204.5 86.09 204.5 82.85 V 77.74 Q 204.5 74.5 207.74 74.5 H 214.26 Q 217.5 74.5 217.5 77.74 V 79.44 Z M 232 66 H 240.5 V 105.5 H 262 V 114 H 232 Z M 268 66 H 298 V 74.5 H 276.5 V 86.09 H 295 V 93.91 H 276.5 V 105.5 H 298 V 114 H 268 Z M 304 66 H 334 V 74.5 H 312.5 V 86.09 H 331 V 93.91 H 312.5 V 105.5 H 334 V 114 H 304 Z M 340 66 H 359.8 Q 370 66 370 76.2 V 83.64 Q 370 93.84 359.8 93.84 H 348.5 V 114 H 340 Z M 353.09 73.48 H 357.34 Q 361.93 73.48 361.93 78.07 V 81.77 Q 361.93 86.36 357.34 86.36 H 353.09 Q 348.5 86.36 348.5 81.77 V 78.07 Q 348.5 73.48 353.09 73.48 Z M 376 66 H 393.33 Q 404.13 66 404.13 76.8 V 83.1 Q 404.13 89.04 397.65 89.04 Q 406 91.32 406 100.44 V 102.6 Q 406 114 394.6 114 H 376 Z M 389.36 72.97 H 391.19 Q 396.06 72.97 396.06 77.83 V 78.57 Q 396.06 83.43 391.19 83.43 H 389.36 Q 384.5 83.43 384.5 78.57 V 77.83 Q 384.5 72.97 389.36 72.97 Z M 389.63 94.31 H 392.8 Q 397.93 94.31 397.93 99.44 V 101.56 Q 397.93 106.69 392.8 106.69 H 389.63 Q 384.5 106.69 384.5 101.56 V 99.44 Q 384.5 94.31 389.63 94.31 Z M 419.2 66 H 434.8 Q 442 66 442 73.2 V 106.8 Q 442 114 434.8 114 H 419.2 Q 412 114 412 106.8 V 73.2 Q 412 66 419.2 66 Z M 422 74.5 H 432 Q 433.5 74.5 433.5 76 V 104 Q 433.5 105.5 432 105.5 H 422 Q 420.5 105.5 420.5 104 V 76 Q 420.5 74.5 422 74.5 Z M 448 66 H 457.52 L 463 86.43 L 468.48 66 H 478 L 467.95 90 L 478 114 H 468.48 L 463 93.57 L 457.52 114 H 448 L 458.05 90 Z" fill="#eefcff" fill-rule="evenodd"/>
+    <rect x="218" y="138" width="252" height="34" rx="17" fill="#082a16" stroke="#52ff78" stroke-width="2.6"/>
+    <circle cx="240" cy="155" r="5.5" fill="#52ff78"/>
+    <text x="352" y="160" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="13.5" font-weight="900" letter-spacing="1.4" fill="#8cff9e">VACANCY · 14 VTX/HR</text>
+    <text x="344" y="206" text-anchor="middle" font-family="'Courier New', monospace" font-size="11" font-weight="700" letter-spacing="2.2" fill="#8ef4ff">FILTERED O2 · ANONYMOUS KEYCARD</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b50-crt)"/>
+</svg>

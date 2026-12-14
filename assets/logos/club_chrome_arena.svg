@@ -1,0 +1,70 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b49-void" cx="50%" cy="50%" r="62%">
+      <stop offset="0%" stop-color="#720c08" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#720c08" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="b49-steel" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="52%" stop-color="#ffd8a8"/>
+      <stop offset="100%" stop-color="#ff4818"/>
+    </linearGradient>
+    
+    <filter id="b49-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.4" dy="-0.3" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.4" dy="0.3" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b49-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.36"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.23"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#040101"/>
+  <!-- Brutalist Constructivist diagonal crimson slash -->
+  <polygon points="0,0 512,0 512,96 0,188" fill="#8e0a12" fill-opacity="0.45"/>
+  <line x1="0" y1="188" x2="512" y2="96" stroke="#ff3818" stroke-width="3.2" filter="url(#b49-cg)"/>
+  <!-- Interlocking upper + lower chrome mechanical bear-trap mandible jaws on bottom-left -->
+  <g filter="url(#b49-cg)" fill="#180404" stroke="#ffe448" stroke-width="2.8" stroke-linejoin="round">
+    <polygon points="36,154 186,154 176,174 156,158 134,180 112,158 90,180 68,158 46,174"/>
+    <polygon points="46,204 68,186 90,208 112,186 134,208 156,186 176,204 186,226 36,226"/>
+    <line x1="44" y1="216" x2="178" y2="216" stroke="#ff3818" stroke-width="2.2"/>
+  </g>
+  <!-- Split-level kinetic 3D extruded IRON / JAW -->
+  <g transform="skewX(-12) translate(22 0)" filter="url(#b49-cg)">
+    <path d="M 47.55 58 H 62.67 V 120 H 47.55 Z M 73.22 58 H 105.95 Q 121.22 58 121.22 73.28 V 77.44 Q 121.22 92.72 112.06 92.72 L 121.22 120 H 105.7 L 96.92 92.72 H 86.72 V 120 H 73.22 Z M 92.2 69.88 H 102.92 Q 108.4 69.88 108.4 75.36 V 75.36 Q 108.4 80.84 102.92 80.84 H 92.2 Q 86.72 80.84 86.72 75.36 V 75.36 Q 86.72 69.88 92.2 69.88 Z M 134.06 58 H 174.38 Q 178.22 58 178.22 61.84 V 116.16 Q 178.22 120 174.38 120 H 134.06 Q 130.22 120 130.22 116.16 V 61.84 Q 130.22 58 134.06 58 Z M 145.22 71.5 H 163.22 Q 164.72 71.5 164.72 73 V 105 Q 164.72 106.5 163.22 106.5 H 145.22 Q 143.72 106.5 143.72 105 V 73 Q 143.72 71.5 145.22 71.5 Z M 187.22 58 H 201.97 L 222.4 102.64 V 58 H 235.22 V 120 H 220.48 L 200.05 75.36 V 120 H 187.22 Z" fill="#8c0c14" fill-rule="evenodd" fill-opacity="1" transform="translate(-7 8)"/>
+    <path d="M 47.55 58 H 62.67 V 120 H 47.55 Z M 73.22 58 H 105.95 Q 121.22 58 121.22 73.28 V 77.44 Q 121.22 92.72 112.06 92.72 L 121.22 120 H 105.7 L 96.92 92.72 H 86.72 V 120 H 73.22 Z M 92.2 69.88 H 102.92 Q 108.4 69.88 108.4 75.36 V 75.36 Q 108.4 80.84 102.92 80.84 H 92.2 Q 86.72 80.84 86.72 75.36 V 75.36 Q 86.72 69.88 92.2 69.88 Z M 134.06 58 H 174.38 Q 178.22 58 178.22 61.84 V 116.16 Q 178.22 120 174.38 120 H 134.06 Q 130.22 120 130.22 116.16 V 61.84 Q 130.22 58 134.06 58 Z M 145.22 71.5 H 163.22 Q 164.72 71.5 164.72 73 V 105 Q 164.72 106.5 163.22 106.5 H 145.22 Q 143.72 106.5 143.72 105 V 73 Q 143.72 71.5 145.22 71.5 Z M 187.22 58 H 201.97 L 222.4 102.64 V 58 H 235.22 V 120 H 220.48 L 200.05 75.36 V 120 H 187.22 Z" fill="#8c0c14" fill-rule="evenodd" fill-opacity="1" transform="translate(-5.6 6.4)"/>
+    <path d="M 47.55 58 H 62.67 V 120 H 47.55 Z M 73.22 58 H 105.95 Q 121.22 58 121.22 73.28 V 77.44 Q 121.22 92.72 112.06 92.72 L 121.22 120 H 105.7 L 96.92 92.72 H 86.72 V 120 H 73.22 Z M 92.2 69.88 H 102.92 Q 108.4 69.88 108.4 75.36 V 75.36 Q 108.4 80.84 102.92 80.84 H 92.2 Q 86.72 80.84 86.72 75.36 V 75.36 Q 86.72 69.88 92.2 69.88 Z M 134.06 58 H 174.38 Q 178.22 58 178.22 61.84 V 116.16 Q 178.22 120 174.38 120 H 134.06 Q 130.22 120 130.22 116.16 V 61.84 Q 130.22 58 134.06 58 Z M 145.22 71.5 H 163.22 Q 164.72 71.5 164.72 73 V 105 Q 164.72 106.5 163.22 106.5 H 145.22 Q 143.72 106.5 143.72 105 V 73 Q 143.72 71.5 145.22 71.5 Z M 187.22 58 H 201.97 L 222.4 102.64 V 58 H 235.22 V 120 H 220.48 L 200.05 75.36 V 120 H 187.22 Z" fill="#8c0c14" fill-rule="evenodd" fill-opacity="1" transform="translate(-4.2 4.8)"/>
+    <path d="M 47.55 58 H 62.67 V 120 H 47.55 Z M 73.22 58 H 105.95 Q 121.22 58 121.22 73.28 V 77.44 Q 121.22 92.72 112.06 92.72 L 121.22 120 H 105.7 L 96.92 92.72 H 86.72 V 120 H 73.22 Z M 92.2 69.88 H 102.92 Q 108.4 69.88 108.4 75.36 V 75.36 Q 108.4 80.84 102.92 80.84 H 92.2 Q 86.72 80.84 86.72 75.36 V 75.36 Q 86.72 69.88 92.2 69.88 Z M 134.06 58 H 174.38 Q 178.22 58 178.22 61.84 V 116.16 Q 178.22 120 174.38 120 H 134.06 Q 130.22 120 130.22 116.16 V 61.84 Q 130.22 58 134.06 58 Z M 145.22 71.5 H 163.22 Q 164.72 71.5 164.72 73 V 105 Q 164.72 106.5 163.22 106.5 H 145.22 Q 143.72 106.5 143.72 105 V 73 Q 143.72 71.5 145.22 71.5 Z M 187.22 58 H 201.97 L 222.4 102.64 V 58 H 235.22 V 120 H 220.48 L 200.05 75.36 V 120 H 187.22 Z" fill="#8c0c14" fill-rule="evenodd" fill-opacity="1" transform="translate(-2.8 3.2)"/>
+    <path d="M 47.55 58 H 62.67 V 120 H 47.55 Z M 73.22 58 H 105.95 Q 121.22 58 121.22 73.28 V 77.44 Q 121.22 92.72 112.06 92.72 L 121.22 120 H 105.7 L 96.92 92.72 H 86.72 V 120 H 73.22 Z M 92.2 69.88 H 102.92 Q 108.4 69.88 108.4 75.36 V 75.36 Q 108.4 80.84 102.92 80.84 H 92.2 Q 86.72 80.84 86.72 75.36 V 75.36 Q 86.72 69.88 92.2 69.88 Z M 134.06 58 H 174.38 Q 178.22 58 178.22 61.84 V 116.16 Q 178.22 120 174.38 120 H 134.06 Q 130.22 120 130.22 116.16 V 61.84 Q 130.22 58 134.06 58 Z M 145.22 71.5 H 163.22 Q 164.72 71.5 164.72 73 V 105 Q 164.72 106.5 163.22 106.5 H 145.22 Q 143.72 106.5 143.72 105 V 73 Q 143.72 71.5 145.22 71.5 Z M 187.22 58 H 201.97 L 222.4 102.64 V 58 H 235.22 V 120 H 220.48 L 200.05 75.36 V 120 H 187.22 Z" fill="#8c0c14" fill-rule="evenodd" fill-opacity="1" transform="translate(-1.4 1.6)"/>
+    <path d="M 47.55 58 H 62.67 V 120 H 47.55 Z M 73.22 58 H 105.95 Q 121.22 58 121.22 73.28 V 77.44 Q 121.22 92.72 112.06 92.72 L 121.22 120 H 105.7 L 96.92 92.72 H 86.72 V 120 H 73.22 Z M 92.2 69.88 H 102.92 Q 108.4 69.88 108.4 75.36 V 75.36 Q 108.4 80.84 102.92 80.84 H 92.2 Q 86.72 80.84 86.72 75.36 V 75.36 Q 86.72 69.88 92.2 69.88 Z M 134.06 58 H 174.38 Q 178.22 58 178.22 61.84 V 116.16 Q 178.22 120 174.38 120 H 134.06 Q 130.22 120 130.22 116.16 V 61.84 Q 130.22 58 134.06 58 Z M 145.22 71.5 H 163.22 Q 164.72 71.5 164.72 73 V 105 Q 164.72 106.5 163.22 106.5 H 145.22 Q 143.72 106.5 143.72 105 V 73 Q 143.72 71.5 145.22 71.5 Z M 187.22 58 H 201.97 L 222.4 102.64 V 58 H 235.22 V 120 H 220.48 L 200.05 75.36 V 120 H 187.22 Z" fill="#ffffff" fill-rule="evenodd"/>
+    <path d="M 297.5 118 H 312 V 179.52 Q 312 184 307.52 184 H 260.48 Q 256 184 256 179.52 V 161.56 H 270.5 V 168 Q 270.5 169.5 272 169.5 H 296 Q 297.5 169.5 297.5 168 Z M 339.92 118 H 360.08 L 378 184 H 362.34 L 355.62 171.68 H 344.38 L 337.66 184 H 322 Z M 348.5 135.11 H 351.5 L 357.27 158.92 H 342.73 Z M 388 118 H 400.47 L 405.84 169.66 L 415.8 140.44 H 426.28 L 436.24 169.66 L 441.61 118 H 454.08 L 442.72 184 H 429.75 L 421.04 156.03 L 412.33 184 H 399.36 Z" fill="#8c0c14" fill-rule="evenodd" fill-opacity="1" transform="translate(-7 8)"/>
+    <path d="M 297.5 118 H 312 V 179.52 Q 312 184 307.52 184 H 260.48 Q 256 184 256 179.52 V 161.56 H 270.5 V 168 Q 270.5 169.5 272 169.5 H 296 Q 297.5 169.5 297.5 168 Z M 339.92 118 H 360.08 L 378 184 H 362.34 L 355.62 171.68 H 344.38 L 337.66 184 H 322 Z M 348.5 135.11 H 351.5 L 357.27 158.92 H 342.73 Z M 388 118 H 400.47 L 405.84 169.66 L 415.8 140.44 H 426.28 L 436.24 169.66 L 441.61 118 H 454.08 L 442.72 184 H 429.75 L 421.04 156.03 L 412.33 184 H 399.36 Z" fill="#8c0c14" fill-rule="evenodd" fill-opacity="1" transform="translate(-5.6 6.4)"/>
+    <path d="M 297.5 118 H 312 V 179.52 Q 312 184 307.52 184 H 260.48 Q 256 184 256 179.52 V 161.56 H 270.5 V 168 Q 270.5 169.5 272 169.5 H 296 Q 297.5 169.5 297.5 168 Z M 339.92 118 H 360.08 L 378 184 H 362.34 L 355.62 171.68 H 344.38 L 337.66 184 H 322 Z M 348.5 135.11 H 351.5 L 357.27 158.92 H 342.73 Z M 388 118 H 400.47 L 405.84 169.66 L 415.8 140.44 H 426.28 L 436.24 169.66 L 441.61 118 H 454.08 L 442.72 184 H 429.75 L 421.04 156.03 L 412.33 184 H 399.36 Z" fill="#8c0c14" fill-rule="evenodd" fill-opacity="1" transform="translate(-4.2 4.8)"/>
+    <path d="M 297.5 118 H 312 V 179.52 Q 312 184 307.52 184 H 260.48 Q 256 184 256 179.52 V 161.56 H 270.5 V 168 Q 270.5 169.5 272 169.5 H 296 Q 297.5 169.5 297.5 168 Z M 339.92 118 H 360.08 L 378 184 H 362.34 L 355.62 171.68 H 344.38 L 337.66 184 H 322 Z M 348.5 135.11 H 351.5 L 357.27 158.92 H 342.73 Z M 388 118 H 400.47 L 405.84 169.66 L 415.8 140.44 H 426.28 L 436.24 169.66 L 441.61 118 H 454.08 L 442.72 184 H 429.75 L 421.04 156.03 L 412.33 184 H 399.36 Z" fill="#8c0c14" fill-rule="evenodd" fill-opacity="1" transform="translate(-2.8 3.2)"/>
+    <path d="M 297.5 118 H 312 V 179.52 Q 312 184 307.52 184 H 260.48 Q 256 184 256 179.52 V 161.56 H 270.5 V 168 Q 270.5 169.5 272 169.5 H 296 Q 297.5 169.5 297.5 168 Z M 339.92 118 H 360.08 L 378 184 H 362.34 L 355.62 171.68 H 344.38 L 337.66 184 H 322 Z M 348.5 135.11 H 351.5 L 357.27 158.92 H 342.73 Z M 388 118 H 400.47 L 405.84 169.66 L 415.8 140.44 H 426.28 L 436.24 169.66 L 441.61 118 H 454.08 L 442.72 184 H 429.75 L 421.04 156.03 L 412.33 184 H 399.36 Z" fill="#8c0c14" fill-rule="evenodd" fill-opacity="1" transform="translate(-1.4 1.6)"/>
+    <path d="M 297.5 118 H 312 V 179.52 Q 312 184 307.52 184 H 260.48 Q 256 184 256 179.52 V 161.56 H 270.5 V 168 Q 270.5 169.5 272 169.5 H 296 Q 297.5 169.5 297.5 168 Z M 339.92 118 H 360.08 L 378 184 H 362.34 L 355.62 171.68 H 344.38 L 337.66 184 H 322 Z M 348.5 135.11 H 351.5 L 357.27 158.92 H 342.73 Z M 388 118 H 400.47 L 405.84 169.66 L 415.8 140.44 H 426.28 L 436.24 169.66 L 441.61 118 H 454.08 L 442.72 184 H 429.75 L 421.04 156.03 L 412.33 184 H 399.36 Z" fill="url(#b49-steel)" fill-rule="evenodd"/>
+  </g>
+  <g filter="url(#b49-cg)">
+    <text x="466" y="46" text-anchor="end" font-family="'Courier New', monospace" font-size="12" font-weight="900" letter-spacing="3.5" fill="#ffe448">DOCK 14 FIGHT PIT</text>
+    <text x="358" y="218" text-anchor="middle" font-family="'Courier New', monospace" font-size="11.5" font-weight="900" letter-spacing="3" fill="#ff9468">HEAVY AUGMENT BOUTS · 23:00</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b49-crt)"/>
+</svg>

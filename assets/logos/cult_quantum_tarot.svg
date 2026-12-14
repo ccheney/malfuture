@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b66-void" cx="28%" cy="50%" r="62%">
+      <stop offset="0%" stop-color="#421478" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#421478" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <filter id="b66-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-1.8" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="1.8" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b66-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#03010a"/>
+  <rect width="512" height="256" fill="url(#b66-void)"/>
+  <!-- Intricate occult vector astrolabe & double-slit probability eye -->
+  <g filter="url(#b66-cg)" fill="none">
+    <circle cx="124" cy="128" r="96" stroke="#ffd858" stroke-width="2"/>
+    <circle cx="124" cy="128" r="70" stroke="#b668ff" stroke-width="1.6" stroke-dasharray="10 6"/>
+    <line x1="198" y1="128" x2="220" y2="128" stroke="#ffd858" stroke-width="2.4"/><line x1="205.14" y1="149.74" x2="216.73" y2="152.85" stroke="#ffd858" stroke-width="1.2"/><line x1="196.75" y1="170" x2="207.14" y2="176" stroke="#ffd858" stroke-width="1.2"/><line x1="176.33" y1="180.33" x2="191.88" y2="195.88" stroke="#ffd858" stroke-width="2.4"/><line x1="166" y1="200.75" x2="172" y2="211.14" stroke="#ffd858" stroke-width="1.2"/><line x1="145.74" y1="209.14" x2="148.85" y2="220.73" stroke="#ffd858" stroke-width="1.2"/><line x1="124" y1="202" x2="124" y2="224" stroke="#ffd858" stroke-width="2.4"/><line x1="102.26" y1="209.14" x2="99.15" y2="220.73" stroke="#ffd858" stroke-width="1.2"/><line x1="82" y1="200.75" x2="76" y2="211.14" stroke="#ffd858" stroke-width="1.2"/><line x1="71.67" y1="180.33" x2="56.12" y2="195.88" stroke="#ffd858" stroke-width="2.4"/><line x1="51.25" y1="170" x2="40.86" y2="176" stroke="#ffd858" stroke-width="1.2"/><line x1="42.86" y1="149.74" x2="31.27" y2="152.85" stroke="#ffd858" stroke-width="1.2"/><line x1="50" y1="128" x2="28" y2="128" stroke="#ffd858" stroke-width="2.4"/><line x1="42.86" y1="106.26" x2="31.27" y2="103.15" stroke="#ffd858" stroke-width="1.2"/><line x1="51.25" y1="86" x2="40.86" y2="80" stroke="#ffd858" stroke-width="1.2"/><line x1="71.67" y1="75.67" x2="56.12" y2="60.12" stroke="#ffd858" stroke-width="2.4"/><line x1="82" y1="55.25" x2="76" y2="44.86" stroke="#ffd858" stroke-width="1.2"/><line x1="102.26" y1="46.86" x2="99.15" y2="35.27" stroke="#ffd858" stroke-width="1.2"/><line x1="124" y1="54" x2="124" y2="32" stroke="#ffd858" stroke-width="2.4"/><line x1="145.74" y1="46.86" x2="148.85" y2="35.27" stroke="#ffd858" stroke-width="1.2"/><line x1="166" y1="55.25" x2="172" y2="44.86" stroke="#ffd858" stroke-width="1.2"/><line x1="176.33" y1="75.67" x2="191.88" y2="60.12" stroke="#ffd858" stroke-width="2.4"/><line x1="196.75" y1="86" x2="207.14" y2="80" stroke="#ffd858" stroke-width="1.2"/><line x1="205.14" y1="106.26" x2="216.73" y2="103.15" stroke="#ffd858" stroke-width="1.2"/>
+    <polygon points="124,48 188,168 60,168" stroke="#64f4ff" stroke-opacity="0.72" stroke-width="1.8"/>
+    <polygon points="124,208 188,88 60,88" stroke="#ff66d4" stroke-opacity="0.72" stroke-width="1.8"/>
+    <path d="M 86 128 Q 124 98 162 128 Q 124 158 86 128 Z" fill="#120428" stroke="#ffd858" stroke-width="2.8"/>
+    <circle cx="124" cy="128" r="10" fill="#64f4ff"/>
+    <circle cx="124" cy="128" r="4" fill="#ffffff"/>
+  </g>
+  <g filter="url(#b66-cg)">
+    <text x="356" y="64" text-anchor="middle" font-family="'Georgia', serif" font-size="13" font-style="italic" letter-spacing="5" fill="#d49cff">PROBABILITY ORACLE</text>
+    <text x="356" y="114" text-anchor="middle" font-family="'Georgia', serif" font-size="38" font-weight="700" letter-spacing="4" fill="#ffe272">QUANTUM</text>
+    <text x="356" y="158" text-anchor="middle" font-family="'Georgia', serif" font-size="38" font-weight="700" letter-spacing="8" fill="#ffffff">TAROT</text>
+    <line x1="236" y1="176" x2="476" y2="176" stroke="#ffd858" stroke-width="1.6"/>
+    <text x="356" y="202" text-anchor="middle" font-family="'Courier New', monospace" font-size="11.5" font-weight="700" letter-spacing="1.8" fill="#64f4ff">TIMELINE COLLAPSED · 99.4%</text>
+    <text x="356" y="224" text-anchor="middle" font-family="'Courier New', monospace" font-size="10" font-weight="700" letter-spacing="2.2" fill="#e2b4ff">MADAME NYX · NEON ALLEY 07</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b66-crt)"/>
+</svg>

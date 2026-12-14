@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <filter id="b24-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-1.8" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="1.8" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="7.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.88"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b24-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#070a02"/>
+  <g><line x1="-60" y1="0" x2="-146" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="-32" y1="0" x2="-118" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="-4" y1="0" x2="-90" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="24" y1="0" x2="-62" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="52" y1="0" x2="-34" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="80" y1="0" x2="-6" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="108" y1="0" x2="22" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="136" y1="0" x2="50" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="164" y1="0" x2="78" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="192" y1="0" x2="106" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="220" y1="0" x2="134" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="248" y1="0" x2="162" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="276" y1="0" x2="190" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="304" y1="0" x2="218" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="332" y1="0" x2="246" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="360" y1="0" x2="274" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="388" y1="0" x2="302" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="416" y1="0" x2="330" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="444" y1="0" x2="358" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="472" y1="0" x2="386" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="500" y1="0" x2="414" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="528" y1="0" x2="442" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/><line x1="556" y1="0" x2="470" y2="256" stroke="#d8ff1e" stroke-opacity="0.22" stroke-width="2.4"/></g>
+  <!-- Stark Swiss vertical crimson telemetry stripe on far left -->
+  <rect x="0" y="0" width="18" height="256" fill="#ff2424"/>
+  <!-- Cropped Bauhaus dome umbrella bleeding off bottom-left with dissolving drips -->
+  <g filter="url(#b24-cg)">
+    <path d="M 38 178 A 82 82 0 0 1 202 178 Z" fill="#d8ff1e"/>
+    <path d="M 120 178 V 236 C 120 250 96 250 96 236" fill="none" stroke="#d8ff1e" stroke-width="8" stroke-linecap="round"/>
+    <!-- Dissolving corrosive bite marks on umbrella edge -->
+    <circle cx="82" cy="126" r="10" fill="#070a02"/>
+    <circle cx="152" cy="138" r="13" fill="#070a02"/>
+    <circle cx="118" cy="108" r="7" fill="#070a02"/>
+  </g>
+  <!-- Monumental Swiss typographic hierarchy -->
+  <g filter="url(#b24-cg)">
+    <rect x="222" y="28" width="254" height="30" fill="#d8ff1e"/>
+    <text x="349" y="49" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="16" font-weight="900" letter-spacing="3.2" fill="#070a02">ACID RAIN ALERT</text>
+    <text x="222" y="160" font-family="'Arial Black', sans-serif" font-size="36" font-weight="900" fill="#ff2e2e">pH</text>
+    <path d="M 286 102.08 V 82.96 Q 286 78 290.96 78 H 343.04 Q 348 78 348 82.96 V 126.61 Q 348 128.59 343.04 128.59 H 304.73 Q 302.5 128.59 302.5 130.82 V 147.5 H 348 V 164 H 286 V 115.39 Q 286 113.41 290.96 113.41 H 329.27 Q 331.5 113.41 331.5 111.18 V 96.73 Q 331.5 94.5 329.27 94.5 H 304.73 Q 302.5 94.5 302.5 96.73 V 102.08 Z M 361.3 148.32 H 376.98 V 164 H 361.3 Z M 397.86 96.97 L 413.83 78 H 422.08 V 164 H 403.93 V 100.28 L 397.86 111.82 Z" fill="#ffffff" fill-rule="evenodd"/>
+    <text x="222" y="198" font-family="'Courier New', monospace" font-size="14" font-weight="900" letter-spacing="3" fill="#d8ff1e">SEAL VISOR IMMEDIATELY</text>
+    <text x="222" y="226" font-family="'Courier New', monospace" font-size="10.5" font-weight="700" letter-spacing="2" fill="#9eb848">MUNICIPAL ATMOSPHERE BUREAU</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b24-crt)"/>
+</svg>

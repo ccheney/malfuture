@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b16-void" cx="48%" cy="52%" r="62%">
+      <stop offset="0%" stop-color="#6e2806" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#6e2806" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <filter id="b16-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-1.8" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="1.8" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.4" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="b16-hbleed" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="24 1.4" result="streak"/>
+      <feComponentTransfer in="streak">
+        <feFuncA type="linear" slope="0.45"/>
+      </feComponentTransfer>
+    </filter>
+    
+    <pattern id="b16-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#020203"/>
+  <rect width="512" height="256" fill="url(#b16-void)"/>
+  <!-- Sweeping neon tube ribbon weaving behind RUST & TONIC -->
+  <g filter="url(#b16-cg)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M 30 144 H 204 L 246 74 H 482" stroke="#26f4e4" stroke-width="3.2" stroke-opacity="0.72"/>
+    <path d="M 30 152 H 198 L 240 82 H 482" stroke="#ff7c18" stroke-width="1.8" stroke-opacity="0.52"/>
+  </g>
+  <!-- Center-cutout skewed neon highball glass acting as the "&" centerpiece -->
+  <g transform="rotate(-11 224 128)" filter="url(#b16-cg)">
+    <polygon points="196,72 252,72 242,172 206,172" fill="#ff5408" fill-opacity="0.22" stroke="#36f8ea" stroke-width="3.4"/>
+    <polygon points="201,106 247,106 241,168 207,168" fill="#ff7414" fill-opacity="0.72"/>
+    <rect x="210" y="122" width="13" height="13" rx="2" transform="rotate(14 216 128)" fill="none" stroke="#fff4d8" stroke-width="2"/>
+    <rect x="225" y="136" width="12" height="12" rx="2" transform="rotate(-16 231 142)" fill="none" stroke="#fff4d8" stroke-width="2"/>
+    <polyline points="236,36 224,96 234,96 218,148" fill="none" stroke="#ffe438" stroke-width="3.2" stroke-linecap="round"/>
+  </g>
+  <!-- Hollow double-tube glowing bent-neon RUST & TONIC interlocking across the glass -->
+  <g filter="url(#b16-hbleed)">
+    <path d="M 46 74 H 71.19 Q 84 74 84 86.81 V 90.31 Q 84 103.12 76.31 103.12 L 84 126 H 72.5 L 66 103.12 H 56 V 126 H 46 Z M 61.76 82.8 H 68.74 Q 74.5 82.8 74.5 88.56 V 88.56 Q 74.5 94.32 68.74 94.32 H 61.76 Q 56 94.32 56 88.56 V 88.56 Q 56 82.8 61.76 82.8 Z M 92 74 H 102 V 114.08 Q 102 116 103.92 116 H 118.08 Q 120 116 120 114.08 V 74 H 130 V 116.88 Q 130 126 120.88 126 H 101.12 Q 92 126 92 116.88 Z M 176 88.56 V 83.12 Q 176 74 166.88 74 H 147.12 Q 138 74 138 83.12 V 100.04 Q 138 104.6 147.12 104.6 H 161.9 Q 166 104.6 166 108.7 V 111.9 Q 166 116 161.9 116 H 152.1 Q 148 116 148 111.9 V 111.44 H 138 V 116.88 Q 138 126 147.12 126 H 166.88 Q 176 126 176 116.88 V 99.96 Q 176 95.4 166.88 95.4 H 152.1 Q 148 95.4 148 91.3 V 88.1 Q 148 84 152.1 84 H 161.9 Q 166 84 166 88.1 V 88.56 Z M 184 74 H 222 V 84 H 208.2 V 126 H 197.8 V 84 H 184 Z" fill="#ff7818" fill-rule="evenodd"/>
+    <path d="M 256 120 H 292 V 130 H 279.2 V 170 H 268.8 V 130 H 256 Z M 307.64 120 H 326.36 Q 335 120 335 128.64 V 161.36 Q 335 170 326.36 170 H 307.64 Q 299 170 299 161.36 V 128.64 Q 299 120 307.64 120 Z M 310.5 130 H 323.5 Q 325 130 325 131.5 V 158.5 Q 325 160 323.5 160 H 310.5 Q 309 160 309 158.5 V 131.5 Q 309 130 310.5 130 Z M 342 120 H 352.93 L 368.5 156 V 120 H 378 V 170 H 367.07 L 351.5 134 V 170 H 342 Z M 386.15 120 H 397.35 V 170 H 386.15 Z M 441.5 136.5 V 128.64 Q 441.5 120 432.86 120 H 414.14 Q 405.5 120 405.5 128.64 V 161.36 Q 405.5 170 414.14 170 H 432.86 Q 441.5 170 441.5 161.36 V 153.5 H 431.5 V 158.5 Q 431.5 160 430 160 H 417 Q 415.5 160 415.5 158.5 V 131.5 Q 415.5 130 417 130 H 430 Q 431.5 130 431.5 131.5 V 136.5 Z" fill="#2cf4e6" fill-rule="evenodd"/>
+  </g>
+  <g filter="url(#b16-cg)">
+    <path d="M 46 74 H 71.19 Q 84 74 84 86.81 V 90.31 Q 84 103.12 76.31 103.12 L 84 126 H 72.5 L 66 103.12 H 56 V 126 H 46 Z M 61.76 82.8 H 68.74 Q 74.5 82.8 74.5 88.56 V 88.56 Q 74.5 94.32 68.74 94.32 H 61.76 Q 56 94.32 56 88.56 V 88.56 Q 56 82.8 61.76 82.8 Z M 92 74 H 102 V 114.08 Q 102 116 103.92 116 H 118.08 Q 120 116 120 114.08 V 74 H 130 V 116.88 Q 130 126 120.88 126 H 101.12 Q 92 126 92 116.88 Z M 176 88.56 V 83.12 Q 176 74 166.88 74 H 147.12 Q 138 74 138 83.12 V 100.04 Q 138 104.6 147.12 104.6 H 161.9 Q 166 104.6 166 108.7 V 111.9 Q 166 116 161.9 116 H 152.1 Q 148 116 148 111.9 V 111.44 H 138 V 116.88 Q 138 126 147.12 126 H 166.88 Q 176 126 176 116.88 V 99.96 Q 176 95.4 166.88 95.4 H 152.1 Q 148 95.4 148 91.3 V 88.1 Q 148 84 152.1 84 H 161.9 Q 166 84 166 88.1 V 88.56 Z M 184 74 H 222 V 84 H 208.2 V 126 H 197.8 V 84 H 184 Z" fill="#1a0902" fill-opacity="0.5" stroke="#ff9a2e" stroke-width="3.4" fill-rule="evenodd"/>
+    <path d="M 46 74 H 71.19 Q 84 74 84 86.81 V 90.31 Q 84 103.12 76.31 103.12 L 84 126 H 72.5 L 66 103.12 H 56 V 126 H 46 Z M 61.76 82.8 H 68.74 Q 74.5 82.8 74.5 88.56 V 88.56 Q 74.5 94.32 68.74 94.32 H 61.76 Q 56 94.32 56 88.56 V 88.56 Q 56 82.8 61.76 82.8 Z M 92 74 H 102 V 114.08 Q 102 116 103.92 116 H 118.08 Q 120 116 120 114.08 V 74 H 130 V 116.88 Q 130 126 120.88 126 H 101.12 Q 92 126 92 116.88 Z M 176 88.56 V 83.12 Q 176 74 166.88 74 H 147.12 Q 138 74 138 83.12 V 100.04 Q 138 104.6 147.12 104.6 H 161.9 Q 166 104.6 166 108.7 V 111.9 Q 166 116 161.9 116 H 152.1 Q 148 116 148 111.9 V 111.44 H 138 V 116.88 Q 138 126 147.12 126 H 166.88 Q 176 126 176 116.88 V 99.96 Q 176 95.4 166.88 95.4 H 152.1 Q 148 95.4 148 91.3 V 88.1 Q 148 84 152.1 84 H 161.9 Q 166 84 166 88.1 V 88.56 Z M 184 74 H 222 V 84 H 208.2 V 126 H 197.8 V 84 H 184 Z" fill="none" stroke="#fff2c2" stroke-width="1.2" fill-rule="evenodd"/>
+    <path d="M 256 120 H 292 V 130 H 279.2 V 170 H 268.8 V 130 H 256 Z M 307.64 120 H 326.36 Q 335 120 335 128.64 V 161.36 Q 335 170 326.36 170 H 307.64 Q 299 170 299 161.36 V 128.64 Q 299 120 307.64 120 Z M 310.5 130 H 323.5 Q 325 130 325 131.5 V 158.5 Q 325 160 323.5 160 H 310.5 Q 309 160 309 158.5 V 131.5 Q 309 130 310.5 130 Z M 342 120 H 352.93 L 368.5 156 V 120 H 378 V 170 H 367.07 L 351.5 134 V 170 H 342 Z M 386.15 120 H 397.35 V 170 H 386.15 Z M 441.5 136.5 V 128.64 Q 441.5 120 432.86 120 H 414.14 Q 405.5 120 405.5 128.64 V 161.36 Q 405.5 170 414.14 170 H 432.86 Q 441.5 170 441.5 161.36 V 153.5 H 431.5 V 158.5 Q 431.5 160 430 160 H 417 Q 415.5 160 415.5 158.5 V 131.5 Q 415.5 130 417 130 H 430 Q 431.5 130 431.5 131.5 V 136.5 Z" fill="#021818" fill-opacity="0.5" stroke="#30f6ea" stroke-width="3.4" fill-rule="evenodd"/>
+    <path d="M 256 120 H 292 V 130 H 279.2 V 170 H 268.8 V 130 H 256 Z M 307.64 120 H 326.36 Q 335 120 335 128.64 V 161.36 Q 335 170 326.36 170 H 307.64 Q 299 170 299 161.36 V 128.64 Q 299 120 307.64 120 Z M 310.5 130 H 323.5 Q 325 130 325 131.5 V 158.5 Q 325 160 323.5 160 H 310.5 Q 309 160 309 158.5 V 131.5 Q 309 130 310.5 130 Z M 342 120 H 352.93 L 368.5 156 V 120 H 378 V 170 H 367.07 L 351.5 134 V 170 H 342 Z M 386.15 120 H 397.35 V 170 H 386.15 Z M 441.5 136.5 V 128.64 Q 441.5 120 432.86 120 H 414.14 Q 405.5 120 405.5 128.64 V 161.36 Q 405.5 170 414.14 170 H 432.86 Q 441.5 170 441.5 161.36 V 153.5 H 431.5 V 158.5 Q 431.5 160 430 160 H 417 Q 415.5 160 415.5 158.5 V 131.5 Q 415.5 130 417 130 H 430 Q 431.5 130 431.5 131.5 V 136.5 Z" fill="none" stroke="#e4ffff" stroke-width="1.2" fill-rule="evenodd"/>
+    <text x="128" y="198" text-anchor="middle" font-family="'Courier New', monospace" font-size="11" font-weight="700" letter-spacing="3.2" fill="#ffb868">SYNTH-BOURBON</text>
+    <text x="372" y="198" text-anchor="middle" font-family="'Courier New', monospace" font-size="11" font-weight="700" letter-spacing="3.2" fill="#82fff4">OPEN 24/7 · DIVE BAR</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b16-crt)"/>
+</svg>

@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b56-void" cx="30%" cy="50%" r="62%">
+      <stop offset="0%" stop-color="#10444e" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#10444e" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <pattern id="b56-smask-pat" width="8" height="3.8" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.13" fill="#ffffff"/>
+    </pattern>
+    <mask id="b56-smask">
+      <rect width="512" height="256" fill="url(#b56-smask-pat)"/>
+    </mask>
+    
+    <filter id="b56-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-1.8" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="1.8" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b56-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.32"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.21"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#02060a"/>
+  <rect width="512" height="256" fill="url(#b56-void)"/>
+  <!-- Sleek low-poly faceted robo-hound / cyber-cat profile sculpted in mint & coral -->
+  <g filter="url(#b56-cg)">
+    <polygon points="44,116 32,34 86,84 134,84 166,42 158,124 146,178 96,214 48,178" fill="#58f8dc" fill-opacity="0.32" mask="url(#b56-smask)"/>
+    <polygon points="44,116 32,34 86,84 134,84 166,42 158,124 146,178 96,214 48,178" fill="none" stroke="#64f8dc" stroke-width="3" stroke-linejoin="round"/>
+    <!-- Faceted internal polygon wireframe seams -->
+    <polyline points="44,116 96,138 158,124" fill="none" stroke="#ff749c" stroke-width="1.8"/>
+    <polyline points="86,84 96,138 134,84" fill="none" stroke="#64f8dc" stroke-opacity="0.6" stroke-width="1.4"/>
+    <line x1="96" y1="138" x2="96" y2="214" stroke="#64f8dc" stroke-opacity="0.55" stroke-width="1.4"/>
+    <!-- Sleek optical visor bar + glowing pink heart nose -->
+    <polygon points="56,112 146,112 138,132 64,132" fill="#06141e" stroke="#42f6ff" stroke-width="2"/>
+    <circle cx="80" cy="122" r="5" fill="#42f6ff"/>
+    <circle cx="122" cy="122" r="5" fill="#42f6ff"/>
+    <polygon points="88,154 104,154 96,166" fill="#ff5888"/>
+  </g>
+  <g filter="url(#b56-cg)">
+    <text x="342" y="48" text-anchor="middle" font-family="'Courier New', monospace" font-size="11.5" font-weight="800" letter-spacing="4.2" fill="#64f8dc">SYNTHETIC COMPANIONS</text>
+    <path d="M 196 66 H 205.29 L 218.93 100.56 V 66 H 227 V 114 H 217.71 L 204.07 79.44 V 114 H 196 Z M 233 66 H 264 V 74.5 H 241.5 V 86.09 H 260.9 V 93.91 H 241.5 V 105.5 H 264 V 114 H 233 Z M 277.44 66 H 293.56 Q 301 66 301 73.44 V 106.56 Q 301 114 293.56 114 H 277.44 Q 270 114 270 106.56 V 73.44 Q 270 66 277.44 66 Z M 280 74.5 H 291 Q 292.5 74.5 292.5 76 V 104 Q 292.5 105.5 291 105.5 H 280 Q 278.5 105.5 278.5 104 V 76 Q 278.5 74.5 280 74.5 Z M 309.69 86.39 H 323.53 V 93.61 H 309.69 Z M 332.22 66 H 352.68 Q 363.22 66 363.22 76.54 V 83.3 Q 363.22 93.84 352.68 93.84 H 340.72 V 114 H 332.22 Z M 345.46 73.48 H 350.4 Q 355.15 73.48 355.15 78.22 V 81.62 Q 355.15 86.36 350.4 86.36 H 345.46 Q 340.72 86.36 340.72 81.62 V 78.22 Q 340.72 73.48 345.46 73.48 Z M 379.83 66 H 389.61 L 400.22 114 H 391.04 L 387.32 103.24 H 382.12 L 378.4 114 H 369.22 Z M 383.22 76.03 H 386.22 L 388.03 95.76 H 381.41 Z M 406.22 66 H 413.53 L 416.1 105.59 L 421.44 82.32 H 427.58 L 432.92 105.59 L 435.49 66 H 442.8 L 436.72 114 H 429.12 L 424.51 91.46 L 419.9 114 H 412.3 Z M 479.8 79.44 V 73.44 Q 479.8 66 472.36 66 H 456.24 Q 448.8 66 448.8 73.44 V 90.19 Q 448.8 93.91 456.24 93.91 H 467.95 Q 471.3 93.91 471.3 97.26 V 102.15 Q 471.3 105.5 467.95 105.5 H 460.65 Q 457.3 105.5 457.3 102.15 V 100.56 H 448.8 V 106.56 Q 448.8 114 456.24 114 H 472.36 Q 479.8 114 479.8 106.56 V 89.81 Q 479.8 86.09 472.36 86.09 H 460.65 Q 457.3 86.09 457.3 82.74 V 77.85 Q 457.3 74.5 460.65 74.5 H 467.95 Q 471.3 74.5 471.3 77.85 V 79.44 Z" fill="#ff7c9e" fill-rule="evenodd"/>
+    <text x="342" y="154" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="22" font-weight="900" letter-spacing="8" fill="#ffffff">ROBO-PETS</text>
+    <line x1="206" y1="170" x2="478" y2="170" stroke="#64f8dc" stroke-width="2"/>
+    <text x="342" y="198" text-anchor="middle" font-family="'Courier New', monospace" font-size="11.5" font-weight="700" letter-spacing="2" fill="#b4fff0">50-YEAR BATTERY · ZERO ALLERGIES</text>
+    <text x="342" y="220" text-anchor="middle" font-family="'Courier New', monospace" font-size="10.5" font-weight="700" letter-spacing="2.4" fill="#ffd878">CANINE · FELINE · OWL IN STOCK</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b56-crt)"/>
+</svg>

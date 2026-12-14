@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b35-void" cx="50%" cy="48%" r="58%">
+      <stop offset="0%" stop-color="#06344a" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#06344a" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <filter id="b35-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-1.4" dy="-0.2" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="1.4" dy="0.2" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="1.8" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="7.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.88"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b35-crt" width="2.8" height="2.8" patternUnits="userSpaceOnUse">
+      <rect width="2.8" height="1.06" fill="#000000" fill-opacity="0.36"/>
+      <rect width="0.78" height="2.8" fill="#000000" fill-opacity="0.23"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#01060c"/>
+  <rect width="512" height="256" fill="url(#b35-void)"/>
+  <g><line x1="32" y1="0" x2="32" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="64" y1="0" x2="64" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="96" y1="0" x2="96" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="128" y1="0" x2="128" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="160" y1="0" x2="160" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="192" y1="0" x2="192" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="224" y1="0" x2="224" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="256" y1="0" x2="256" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="288" y1="0" x2="288" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="320" y1="0" x2="320" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="352" y1="0" x2="352" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="384" y1="0" x2="384" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="416" y1="0" x2="416" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="448" y1="0" x2="448" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="480" y1="0" x2="480" y2="256" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="0" y1="32" x2="512" y2="32" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="0" y1="64" x2="512" y2="64" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="0" y1="96" x2="512" y2="96" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="0" y1="128" x2="512" y2="128" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="0" y1="160" x2="512" y2="160" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="0" y1="192" x2="512" y2="192" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/><line x1="0" y1="224" x2="512" y2="224" stroke="#1888a8" stroke-opacity="0.14" stroke-width="1"/></g>
+  <!-- Crisp MIL-STD vector plotter boolean circuit -->
+  <g filter="url(#b35-cg)" fill="none" stroke="#42f4ff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round">
+    <line x1="78" y1="68" x2="152" y2="68"/><line x1="78" y1="100" x2="152" y2="100"/>
+    <line x1="78" y1="146" x2="152" y2="146"/><line x1="78" y1="178" x2="152" y2="178"/>
+    <!-- XOR -->
+    <path d="M 142 54 Q 158 84 142 114"/>
+    <path d="M 150 54 Q 166 84 150 114 H 184 Q 214 114 228 84 Q 214 54 184 54 Z" fill="#051c2c"/>
+    <!-- NAND -->
+    <path d="M 150 132 H 190 A 30 30 0 0 1 190 192 H 150 Z" fill="#051c2c"/>
+    <circle cx="226" cy="162" r="5.5" fill="#01060c"/>
+    <!-- Interconnects -->
+    <polyline points="228,84 268,84 268,108 300,108"/>
+    <polyline points="232,162 268,162 268,136 300,136"/>
+    <!-- Final AND -->
+    <path d="M 300 92 H 340 A 30 30 0 0 1 340 152 H 300 Z" fill="#051c2c"/>
+    <line x1="370" y1="122" x2="430" y2="122" stroke="#ffe438" stroke-width="3.2"/>
+    <circle cx="430" cy="122" r="5.5" fill="#ffe438" stroke="none"/>
+  </g>
+  <g filter="url(#b35-cg)" font-family="'Courier New', monospace" font-weight="700">
+    <text x="58" y="73" font-size="14" fill="#98faff">A</text>
+    <text x="58" y="105" font-size="14" fill="#98faff">B</text>
+    <text x="58" y="151" font-size="14" fill="#98faff">C</text>
+    <text x="58" y="183" font-size="14" fill="#98faff">D</text>
+    <text x="182" y="88" text-anchor="middle" font-size="11" fill="#ffffff">XOR</text>
+    <text x="182" y="166" text-anchor="middle" font-size="11" fill="#ffffff">NAND</text>
+    <text x="330" y="126" text-anchor="middle" font-size="11" fill="#ffffff">AND</text>
+    <text x="446" y="127" font-size="16" fill="#ffe438">Q=1</text>
+    <text x="256" y="226" text-anchor="middle" font-size="13.5" letter-spacing="2.2" fill="#e6fcff">MIN(ABCD)<tspan baseline-shift="sub" font-size="10">2</tspan>  --&gt;  //NULL.SYN</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b35-crt)"/>
+</svg>

@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b43-void" cx="50%" cy="50%" r="60%">
+      <stop offset="0%" stop-color="#78061c" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#78061c" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="b43-oni" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff3c54"/>
+      <stop offset="55%" stop-color="#c4082c"/>
+      <stop offset="100%" stop-color="#480418"/>
+    </linearGradient>
+    <linearGradient id="b43-horn" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff5818"/>
+      <stop offset="100%" stop-color="#fff472"/>
+    </linearGradient>
+    
+    <pattern id="b43-smask-pat" width="8" height="3.8" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.13" fill="#ffffff"/>
+    </pattern>
+    <mask id="b43-smask">
+      <rect width="512" height="256" fill="url(#b43-smask-pat)"/>
+    </mask>
+    
+    <filter id="b43-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.4" dy="-0.3" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.4" dy="0.3" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="b43-vbleed" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.4 28" result="streak"/>
+      <feComponentTransfer in="streak">
+        <feFuncA type="linear" slope="0.5"/>
+      </feComponentTransfer>
+    </filter>
+    
+    <pattern id="b43-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#020102"/>
+  <rect width="512" height="256" fill="url(#b43-void)"/>
+  <!-- Dramatic crimson background sun disc & katana framing lines -->
+  <circle cx="256" cy="130" r="108" fill="none" stroke="#ff2442" stroke-opacity="0.32" stroke-width="2" stroke-dasharray="28 12"/>
+  <line x1="20" y1="128" x2="144" y2="128" stroke="#3cf6ff" stroke-width="2.2" filter="url(#b43-cg)"/>
+  <line x1="368" y1="128" x2="492" y2="128" stroke="#3cf6ff" stroke-width="2.2" filter="url(#b43-cg)"/>
+  <g filter="url(#b43-vbleed)"><path d="M 256 36 L 344 74 L 360 156 L 318 228 L 194 228 L 152 156 L 168 74 Z" fill="#ff1434"/></g>
+  <!-- Sweeping samurai cyber-oni horns + scanline armor face -->
+  <g filter="url(#b43-cg)">
+    <path d="M 188 76 C 148 54 128 24 138 6 C 166 28 194 46 218 56 Z" fill="url(#b43-horn)"/>
+    <path d="M 324 76 C 364 54 384 24 374 6 C 346 28 318 46 294 56 Z" fill="url(#b43-horn)"/>
+    <path d="M 256 36 L 344 74 L 360 156 L 318 228 L 194 228 L 152 156 L 168 74 Z" fill="url(#b43-oni)" mask="url(#b43-smask)"/>
+    <path d="M 256 36 L 344 74 L 360 156 L 318 228 L 194 228 L 152 156 L 168 74 Z" fill="none" stroke="#ff3858" stroke-width="3.2"/>
+    <!-- Cyber-armor cheek plate seams -->
+    <polyline points="154,142 198,162 206,216" fill="none" stroke="#ff9852" stroke-width="2.4"/>
+    <polyline points="358,142 314,162 306,216" fill="none" stroke="#ff9852" stroke-width="2.4"/>
+    <!-- Third eye diamond + razor cyan optical visor slits -->
+    <polygon points="256,58 270,82 256,102 242,82" fill="#42f6ff"/>
+    <polygon points="184,112 244,128 238,144 190,136" fill="#42f6ff"/>
+    <polygon points="328,112 268,128 274,144 322,136" fill="#42f6ff"/>
+    <!-- Mechanical grimace jaw & chrome fangs -->
+    <polygon points="204,174 308,174 294,214 218,214" fill="#050104" stroke="#ffe448" stroke-width="2.6"/>
+    <polygon points="214,174 226,204 238,174" fill="#ffffff"/>
+    <polygon points="274,174 286,204 298,174" fill="#ffffff"/>
+    <polygon points="242,214 256,188 270,214" fill="#ffe448"/>
+  </g>
+  <rect width="512" height="256" fill="url(#b43-crt)"/>
+</svg>

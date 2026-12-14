@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b59-void" cx="26%" cy="50%" r="58%">
+      <stop offset="0%" stop-color="#64080c" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#64080c" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <filter id="b59-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b59-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.36"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.23"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#060102"/>
+  <rect width="512" height="256" fill="url(#b59-void)"/>
+  <!-- Left: Circular Air-Defense PPI Radar Lock-On Scope + EMP Arc -->
+  <g filter="url(#b59-cg)">
+    <circle cx="114" cy="128" r="96" fill="#140305" stroke="#ff2428" stroke-width="2.4"/>
+    <circle cx="114" cy="128" r="64" fill="none" stroke="#ff2428" stroke-opacity="0.48" stroke-width="1.4" stroke-dasharray="8 6"/>
+    <circle cx="114" cy="128" r="32" fill="none" stroke="#ff2428" stroke-opacity="0.48" stroke-width="1.4"/>
+    <line x1="18" y1="128" x2="210" y2="128" stroke="#ff2428" stroke-opacity="0.35" stroke-width="1.2"/>
+    <line x1="114" y1="32" x2="114" y2="224" stroke="#ff2428" stroke-opacity="0.35" stroke-width="1.2"/>
+    <!-- Radar sweep wedge -->
+    <polygon points="114,128 192,72 210,128" fill="#ff2428" fill-opacity="0.22"/>
+    <!-- Target quad-drone reticle + jagged EMP strike bolt -->
+    <g stroke="#ffe438" stroke-width="2.8" fill="none">
+      <line x1="84" y1="104" x2="144" y2="152"/><line x1="144" y1="104" x2="84" y2="152"/>
+      <rect x="102" y="116" width="24" height="24" rx="4" fill="#ffe438"/>
+      <circle cx="84" cy="104" r="10"/><circle cx="144" cy="104" r="10"/>
+      <circle cx="84" cy="152" r="10"/><circle cx="144" cy="152" r="10"/>
+    </g>
+    <polyline points="114,32 104,76 124,84 114,116" fill="none" stroke="#42f6ff" stroke-width="3.2"/>
+    <line x1="48" y1="62" x2="180" y2="194" stroke="#ff2028" stroke-width="7"/>
+  </g>
+  <g filter="url(#b59-cg)">
+    <rect x="234" y="34" width="248" height="26" fill="#ff2028"/>
+    <text x="358" y="52" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="14" font-weight="900" letter-spacing="3" fill="#ffffff">AIRSPACE RESTRICTED</text>
+    <path d="M 234 74 H 245.47 L 260.02 115.76 V 74 H 270 V 132 H 258.53 L 243.97 90.24 V 132 H 234 Z M 278.88 74 H 309.12 Q 312 74 312 76.88 V 129.12 Q 312 132 309.12 132 H 278.88 Q 276 132 276 129.12 V 76.88 Q 276 74 278.88 74 Z M 288 84.5 H 300 Q 301.5 84.5 301.5 86 V 120 Q 301.5 121.5 300 121.5 H 288 Q 286.5 121.5 286.5 120 V 86 Q 286.5 84.5 288 84.5 Z M 321.12 98.54 H 337.2 V 107.46 H 321.12 Z M 346.32 74 H 382.32 V 84.5 H 356.82 V 98.17 H 377.28 V 107.83 H 356.82 V 132 H 346.32 Z M 388.32 74 H 398.82 V 121.5 H 424.32 V 132 H 388.32 Z M 430.32 74 H 441.34 L 448.32 98.15 L 455.3 74 H 466.32 L 454.05 105.32 V 132 H 442.59 V 105.32 Z" fill="#ffe438" fill-rule="evenodd"/>
+    <text x="358" y="168" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="16" font-weight="900" letter-spacing="1.6" fill="#ffffff">UNREGISTERED DRONES</text>
+    <text x="358" y="194" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="16" font-weight="900" letter-spacing="1.8" fill="#ff3c44">INTERCEPTED BY EMP</text>
+    <text x="358" y="224" text-anchor="middle" font-family="'Courier New', monospace" font-size="10" font-weight="700" letter-spacing="2" fill="#d89898">SECTOR DEFENSE · ORD. 19-C</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b59-crt)"/>
+</svg>

@@ -43,12 +43,14 @@ export function createMipmappedAtlasTexture(
     LINEAR?: number;
   };
   const minFilter = glAny.LINEAR_MIPMAP_LINEAR ?? glAny.LINEAR ?? 0x2703;
-  return createTexture2D(gl, width, height, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
+  const tex = createTexture2D(gl, width, height, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, null, {
     minFilter,
     magFilter: gl.LINEAR,
     wrapS: gl.CLAMP_TO_EDGE,
     wrapT: gl.CLAMP_TO_EDGE,
   });
+  applyAtlasTextureAnisotropy(gl, tex, false);
+  return tex;
 }
 
 export function generateTextureMipmapsSafe(
@@ -118,7 +120,7 @@ export function applyAtlasTextureAnisotropy(
   if (anisoExt && typeof glExt.getParameter === 'function') {
     const maxAniso = glExt.getParameter(anisoExt.MAX_TEXTURE_MAX_ANISOTROPY_EXT);
     if (Number.isFinite(maxAniso) && maxAniso >= 2) {
-      glExt.texParameterf(glExt.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxAniso));
+      glExt.texParameterf(glExt.TEXTURE_2D, anisoExt.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(16, maxAniso));
     }
   }
   if (!alreadyBound) glExt.bindTexture(glExt.TEXTURE_2D, null);
@@ -147,4 +149,125 @@ export function deleteAtlasTexture(
   if (freeGpu && texture && gl && !gl.isContextLost?.()) {
     gl.deleteTexture(texture);
   }
+}
+
+export interface AtlasRect {
+  readonly x: number;
+  readonly y: number;
+  readonly w: number;
+  readonly h: number;
+}
+
+export function computeScaledAtlasDimensions(
+  gl: WebGL2RenderingContext,
+  width: number,
+  height: number,
+  useDpr: boolean
+): { w: number; h: number } {
+  const scale = useDpr ? getEffectiveAtlasDpr(gl, width) : 1;
+  return {
+    w: Math.max(1, Math.round(width * scale)),
+    h: Math.max(1, Math.round(height * scale)),
+  };
+}
+
+export function createDrawableAtlasRoot(canvas: DrawableCanvasLike, rootId: string): HTMLDivElement {
+  if (canvas.getAttribute('content') !== 'drawable') {
+    canvas.setAttribute('content', 'drawable');
+  }
+  const root = document.createElement('div');
+  root.id = rootId;
+  root.setAttribute('drawable', '');
+  root.setAttribute('aria-hidden', 'true');
+  return root;
+}
+
+export function uploadDrawableAtlasElements(params: {
+  gl: WebGL2RenderingContext;
+  texture: WebGLTexture;
+  slots: readonly AtlasRect[];
+  elements: readonly (HTMLElement | null | undefined)[];
+  elToSlotIdx: ReadonlyMap<unknown, number>;
+  pendingDirtySlots: Set<number>;
+  ev?: Event & { changedElements?: unknown[] };
+  resized: boolean;
+  atlasWidth: number;
+  atlasHeight: number;
+  texWidth: number;
+  texHeight: number;
+}): number[] {
+  const { gl, texture, slots, elements, elToSlotIdx, pendingDirtySlots, ev, resized } = params;
+  const drawableGl = gl as DrawableWebGL2Context;
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+
+  const changedIds: number[] = [];
+  const rawChanged = ev && 'changedElements' in ev && Array.isArray(ev.changedElements) ? ev.changedElements : null;
+  if (rawChanged) {
+    for (let c = 0; c < rawChanged.length; c++) {
+      const idx = elToSlotIdx.get(rawChanged[c]);
+      if (idx !== undefined) changedIds.push(idx);
+    }
+  }
+
+  const full = resized || pendingDirtySlots.size === slots.length;
+  const dirtyIds = full ? slots.map((_, i) => i) : changedIds.length > 0 ? changedIds : Array.from(pendingDirtySlots);
+  pendingDirtySlots.clear();
+
+  if (!dirtyIds.length) {
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return [];
+  }
+
+  const scaleX = params.texWidth / Math.max(1, params.atlasWidth);
+  const scaleY = params.texHeight / Math.max(1, params.atlasHeight);
+  const uploaded: number[] = [];
+  for (const idx of dirtyIds) {
+    const slot = slots[idx];
+    const el = elements[idx];
+    if (!slot || !el) continue;
+    drawableGl.texElementSubImage2D?.(gl.TEXTURE_2D, 0, Math.round(slot.x * scaleX), Math.round(slot.y * scaleY), el);
+    uploaded.push(idx);
+  }
+  if (typeof gl.generateMipmap === 'function') {
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+  gl.bindTexture(gl.TEXTURE_2D, null);
+  return uploaded;
+}
+
+export function uploadFallbackCanvasRects(
+  gl: WebGL2RenderingContext,
+  texture: WebGLTexture,
+  sourceCanvas: HTMLCanvasElement | OffscreenCanvas,
+  atlasWidth: number,
+  slots: readonly AtlasRect[],
+  dirtyIndices: readonly number[],
+  maxSubRects = 6
+): void {
+  if (!dirtyIndices.length || gl.isContextLost?.()) return;
+  gl.bindTexture(gl.TEXTURE_2D, texture);
+  const hasSubRect =
+    typeof gl.pixelStorei === 'function' &&
+    gl.UNPACK_ROW_LENGTH !== undefined &&
+    gl.UNPACK_SKIP_PIXELS !== undefined &&
+    gl.UNPACK_SKIP_ROWS !== undefined;
+  if (hasSubRect && dirtyIndices.length <= maxSubRects) {
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, atlasWidth);
+    for (const idx of dirtyIndices) {
+      const s = slots[idx];
+      if (!s) continue;
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, s.x);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, s.y);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, s.x, s.y, s.w, s.h, gl.RGBA, gl.UNSIGNED_BYTE, sourceCanvas);
+    }
+    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+  } else {
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, sourceCanvas);
+  }
+  if (typeof gl.generateMipmap === 'function') {
+    gl.generateMipmap(gl.TEXTURE_2D);
+  }
+  gl.bindTexture(gl.TEXTURE_2D, null);
 }

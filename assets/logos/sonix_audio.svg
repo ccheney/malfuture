@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b40-void" cx="50%" cy="48%" r="60%">
+      <stop offset="0%" stop-color="#084654" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#084654" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="b40-chrome" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="46%" stop-color="#98faff"/>
+      <stop offset="52%" stop-color="#143a68"/>
+      <stop offset="58%" stop-color="#ff3878"/>
+      <stop offset="100%" stop-color="#e8ffff"/>
+    </linearGradient>
+    
+    <pattern id="b40-smask-pat" width="8" height="3.6" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.09" fill="#ffffff"/>
+    </pattern>
+    <mask id="b40-smask">
+      <rect width="512" height="256" fill="url(#b40-smask-pat)"/>
+    </mask>
+    
+    <filter id="b40-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.4" dy="-0.3" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.4" dy="0.3" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="b40-hbleed" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="32 1.2" result="streak"/>
+      <feComponentTransfer in="streak">
+        <feFuncA type="linear" slope="0.52"/>
+      </feComponentTransfer>
+    </filter>
+    
+    <pattern id="b40-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#010306"/>
+  <rect width="512" height="256" fill="url(#b40-void)"/>
+  <!-- Full-width translucent hi-fi frequency bars glowing behind wordmark -->
+  <g mask="url(#b40-smask)" filter="url(#b40-cg)"><rect x="36" y="101" width="14" height="26" fill="#ff2468" fill-opacity="0.32"/><rect x="62.5" y="92" width="14" height="44" fill="#38f6dc" fill-opacity="0.32"/><rect x="89" y="80" width="14" height="68" fill="#2898ff" fill-opacity="0.32"/><rect x="115.5" y="68" width="14" height="92" fill="#ff2468" fill-opacity="0.32"/><rect x="142" y="83" width="14" height="62" fill="#38f6dc" fill-opacity="0.32"/><rect x="168.5" y="95" width="14" height="38" fill="#2898ff" fill-opacity="0.32"/><rect x="195" y="74" width="14" height="80" fill="#ff2468" fill-opacity="0.32"/><rect x="221.5" y="60" width="14" height="108" fill="#38f6dc" fill-opacity="0.32"/><rect x="248" y="78" width="14" height="72" fill="#2898ff" fill-opacity="0.32"/><rect x="274.5" y="91" width="14" height="46" fill="#ff2468" fill-opacity="0.32"/><rect x="301" y="71" width="14" height="86" fill="#38f6dc" fill-opacity="0.32"/><rect x="327.5" y="86" width="14" height="56" fill="#2898ff" fill-opacity="0.32"/><rect x="354" y="97" width="14" height="34" fill="#ff2468" fill-opacity="0.32"/><rect x="380.5" y="81" width="14" height="66" fill="#38f6dc" fill-opacity="0.32"/><rect x="407" y="66" width="14" height="96" fill="#2898ff" fill-opacity="0.32"/><rect x="433.5" y="87" width="14" height="54" fill="#ff2468" fill-opacity="0.32"/><rect x="460" y="99" width="14" height="30" fill="#38f6dc" fill-opacity="0.32"/></g>
+  <g transform="skewX(-10) translate(20 0)" filter="url(#b40-hbleed)">
+    <path d="M 77 74 H 94.92 L 108 133.6 L 121.08 74 H 139 L 116.96 152 H 99.04 Z M 165.88 74 H 198.12 Q 213 74 213 88.88 V 137.12 Q 213 152 198.12 152 H 165.88 Q 151 152 151 137.12 V 88.88 Q 151 74 165.88 74 Z M 170.36 90 H 193.64 Q 197 90 197 93.36 V 132.64 Q 197 136 193.64 136 H 170.36 Q 167 136 167 132.64 V 93.36 Q 167 90 170.36 90 Z M 225 74 H 242.92 L 256 106.28 L 269.08 74 H 287 L 265.32 113 L 287 152 H 269.08 L 256 119.72 L 242.92 152 H 225 L 246.68 113 Z M 299 74 H 361 V 90 H 315 V 105.64 H 354.8 V 120.36 H 315 V 136 H 361 V 152 H 299 Z M 373 74 H 389 V 136 H 435 V 152 H 373 Z" fill="#38f6dc" fill-rule="evenodd"/>
+  </g>
+  <!-- Sculpted 1980s chrome horizon-reflection VOXEL -->
+  <g transform="skewX(-10) translate(20 0)" filter="url(#b40-cg)">
+    <path d="M 77 74 H 94.92 L 108 133.6 L 121.08 74 H 139 L 116.96 152 H 99.04 Z M 165.88 74 H 198.12 Q 213 74 213 88.88 V 137.12 Q 213 152 198.12 152 H 165.88 Q 151 152 151 137.12 V 88.88 Q 151 74 165.88 74 Z M 170.36 90 H 193.64 Q 197 90 197 93.36 V 132.64 Q 197 136 193.64 136 H 170.36 Q 167 136 167 132.64 V 93.36 Q 167 90 170.36 90 Z M 225 74 H 242.92 L 256 106.28 L 269.08 74 H 287 L 265.32 113 L 287 152 H 269.08 L 256 119.72 L 242.92 152 H 225 L 246.68 113 Z M 299 74 H 361 V 90 H 315 V 105.64 H 354.8 V 120.36 H 315 V 136 H 361 V 152 H 299 Z M 373 74 H 389 V 136 H 435 V 152 H 373 Z" fill="none" stroke="#ff2468" stroke-width="1.6" stroke-opacity="0.33" transform="translate(-15 15)"/>
+    <path d="M 77 74 H 94.92 L 108 133.6 L 121.08 74 H 139 L 116.96 152 H 99.04 Z M 165.88 74 H 198.12 Q 213 74 213 88.88 V 137.12 Q 213 152 198.12 152 H 165.88 Q 151 152 151 137.12 V 88.88 Q 151 74 165.88 74 Z M 170.36 90 H 193.64 Q 197 90 197 93.36 V 132.64 Q 197 136 193.64 136 H 170.36 Q 167 136 167 132.64 V 93.36 Q 167 90 170.36 90 Z M 225 74 H 242.92 L 256 106.28 L 269.08 74 H 287 L 265.32 113 L 287 152 H 269.08 L 256 119.72 L 242.92 152 H 225 L 246.68 113 Z M 299 74 H 361 V 90 H 315 V 105.64 H 354.8 V 120.36 H 315 V 136 H 361 V 152 H 299 Z M 373 74 H 389 V 136 H 435 V 152 H 373 Z" fill="none" stroke="#38f6dc" stroke-width="1.6" stroke-opacity="0.51" transform="translate(-10 10)"/>
+    <path d="M 77 74 H 94.92 L 108 133.6 L 121.08 74 H 139 L 116.96 152 H 99.04 Z M 165.88 74 H 198.12 Q 213 74 213 88.88 V 137.12 Q 213 152 198.12 152 H 165.88 Q 151 152 151 137.12 V 88.88 Q 151 74 165.88 74 Z M 170.36 90 H 193.64 Q 197 90 197 93.36 V 132.64 Q 197 136 193.64 136 H 170.36 Q 167 136 167 132.64 V 93.36 Q 167 90 170.36 90 Z M 225 74 H 242.92 L 256 106.28 L 269.08 74 H 287 L 265.32 113 L 287 152 H 269.08 L 256 119.72 L 242.92 152 H 225 L 246.68 113 Z M 299 74 H 361 V 90 H 315 V 105.64 H 354.8 V 120.36 H 315 V 136 H 361 V 152 H 299 Z M 373 74 H 389 V 136 H 435 V 152 H 373 Z" fill="none" stroke="#ff2468" stroke-width="1.6" stroke-opacity="0.68" transform="translate(-5 5)"/>
+    <path d="M 77 74 H 94.92 L 108 133.6 L 121.08 74 H 139 L 116.96 152 H 99.04 Z M 165.88 74 H 198.12 Q 213 74 213 88.88 V 137.12 Q 213 152 198.12 152 H 165.88 Q 151 152 151 137.12 V 88.88 Q 151 74 165.88 74 Z M 170.36 90 H 193.64 Q 197 90 197 93.36 V 132.64 Q 197 136 193.64 136 H 170.36 Q 167 136 167 132.64 V 93.36 Q 167 90 170.36 90 Z M 225 74 H 242.92 L 256 106.28 L 269.08 74 H 287 L 265.32 113 L 287 152 H 269.08 L 256 119.72 L 242.92 152 H 225 L 246.68 113 Z M 299 74 H 361 V 90 H 315 V 105.64 H 354.8 V 120.36 H 315 V 136 H 361 V 152 H 299 Z M 373 74 H 389 V 136 H 435 V 152 H 373 Z" fill="url(#b40-chrome)" stroke="#ffffff" stroke-width="1.4" fill-rule="evenodd"/>
+  </g>
+  <!-- Razor acoustic center pulse cutting across bottom -->
+  <g filter="url(#b40-cg)">
+    <polyline points="24,186 156,186 172,170 186,200 202,176 214,186 488,186" fill="none" stroke="#38f6dc" stroke-width="2.4"/>
+    <text x="256" y="222" text-anchor="middle" font-family="'Courier New', monospace" font-size="12" font-weight="800" letter-spacing="4.8" fill="#a8faff">HOLO-ACOUSTIC SYSTEMS · 32-BIT</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b40-crt)"/>
+</svg>

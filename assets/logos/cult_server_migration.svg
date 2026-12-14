@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b68-void" cx="50%" cy="30%" r="62%">
+      <stop offset="0%" stop-color="#782e06" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#782e06" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <filter id="b68-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-1.8" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="1.8" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.4" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="9.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.94"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="b68-vbleed" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.6 36" result="streak"/>
+      <feComponentTransfer in="streak">
+        <feFuncA type="linear" slope="0.7"/>
+      </feComponentTransfer>
+    </filter>
+    
+    <pattern id="b68-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#040201"/>
+  <rect width="512" height="256" fill="url(#b68-void)"/>
+  <!-- Blinding vertical ascension monolith data-beams -->
+  <g filter="url(#b68-vbleed)"><rect x="194" y="0" width="4" height="256" fill="#ff7818" fill-opacity="0.34"/><rect x="220" y="0" width="4" height="256" fill="#ff7818" fill-opacity="0.34"/><rect x="240" y="0" width="4" height="256" fill="#ff7818" fill-opacity="0.34"/><rect x="250" y="0" width="12" height="256" fill="#fff2b0" fill-opacity="0.72"/><rect x="268" y="0" width="4" height="256" fill="#ff7818" fill-opacity="0.34"/><rect x="288" y="0" width="4" height="256" fill="#ff7818" fill-opacity="0.34"/><rect x="314" y="0" width="4" height="256" fill="#ff7818" fill-opacity="0.34"/></g>
+  <g><rect x="194" y="0" width="4" height="256" fill="#ff7818" fill-opacity="0.34"/><rect x="220" y="0" width="4" height="256" fill="#ff7818" fill-opacity="0.34"/><rect x="240" y="0" width="4" height="256" fill="#ff7818" fill-opacity="0.34"/><rect x="250" y="0" width="12" height="256" fill="#fff2b0" fill-opacity="0.72"/><rect x="268" y="0" width="4" height="256" fill="#ff7818" fill-opacity="0.34"/><rect x="288" y="0" width="4" height="256" fill="#ff7818" fill-opacity="0.34"/><rect x="314" y="0" width="4" height="256" fill="#ff7818" fill-opacity="0.34"/></g>
+  <!-- Sparse haunting A24 sci-fi movie poster typography -->
+  <g filter="url(#b68-cg)">
+    <polygon points="256,22 280,58 232,58" fill="#040201" stroke="#ffe474" stroke-width="2.8"/>
+    <text x="256" y="96" text-anchor="middle" font-family="'Courier New', monospace" font-size="12" font-weight="800" letter-spacing="6" fill="#ffaa38">THE SERVER SHALL REBOOT</text>
+    <text x="256" y="142" text-anchor="middle" font-family="'Georgia', serif" font-size="28" font-weight="700" letter-spacing="4" fill="#ffffff" stroke="#040201" stroke-width="4" paint-order="stroke">THE GREAT MIGRATION</text>
+    <text x="256" y="182" text-anchor="middle" font-family="'Courier New', monospace" font-size="15" font-weight="900" letter-spacing="4.5" fill="#ffe668">T-MINUS 14 CYCLES</text>
+    <text x="256" y="222" text-anchor="middle" font-family="'Courier New', monospace" font-size="10.5" font-weight="700" letter-spacing="2.4" fill="#ffc484">REPENT YOUR LATENCY · PREPARE SNAPSHOT</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b68-crt)"/>
+</svg>

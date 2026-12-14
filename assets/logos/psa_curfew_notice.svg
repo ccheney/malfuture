@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <filter id="b61-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.2" dy="-0.3" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.2" dy="0.3" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="1.8" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="7.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b61-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.38"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.25"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#080604"/>
+  <!-- Authentic SMPTE broadcast takeover bar across top -->
+  <g><rect x="0" y="0" width="74.14" height="28" fill="#e6e6e6" fill-opacity="0.88"/><rect x="73.14" y="0" width="74.14" height="28" fill="#ffe424" fill-opacity="0.88"/><rect x="146.29" y="0" width="74.14" height="28" fill="#2cf4ff" fill-opacity="0.88"/><rect x="219.43" y="0" width="74.14" height="28" fill="#48ff48" fill-opacity="0.88"/><rect x="292.57" y="0" width="74.14" height="28" fill="#ff2ce4" fill-opacity="0.88"/><rect x="365.71" y="0" width="74.14" height="28" fill="#ff2428" fill-opacity="0.88"/><rect x="438.86" y="0" width="74.14" height="28" fill="#2438ff" fill-opacity="0.88"/></g>
+  <rect x="0" y="28" width="512" height="6" fill="#ff2028"/>
+  <!-- Blinding amber EBS alert header & monumental split-flap curfew numerals -->
+  <g filter="url(#b61-cg)">
+    <rect x="28" y="48" width="456" height="34" fill="#ffaa18"/>
+    <text x="256" y="71.5" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="20" font-weight="900" letter-spacing="6" fill="#080604">MANDATORY CURFEW</text>
+    <path d="M 60.22 108 H 90.46 Q 93.34 108 93.34 110.88 V 171.12 Q 93.34 174 90.46 174 H 60.22 Q 57.34 174 57.34 171.12 V 110.88 Q 57.34 108 60.22 108 Z M 68.84 118 H 81.84 Q 83.34 118 83.34 119.5 V 162.5 Q 83.34 164 81.84 164 H 68.84 Q 67.34 164 67.34 162.5 V 119.5 Q 67.34 118 68.84 118 Z M 99.34 126.48 V 110.88 Q 99.34 108 102.22 108 H 132.46 Q 135.34 108 135.34 110.88 V 144.45 Q 135.34 145.6 132.46 145.6 H 110.84 Q 109.34 145.6 109.34 147.1 V 164 H 135.34 V 174 H 99.34 V 137.55 Q 99.34 136.4 102.22 136.4 H 123.84 Q 125.34 136.4 125.34 134.9 V 119.5 Q 125.34 118 123.84 118 H 110.84 Q 109.34 118 109.34 119.5 V 126.48 Z M 143.49 122.52 H 152.69 V 131.72 H 143.49 Z M 143.49 150.28 H 152.69 V 159.48 H 143.49 Z M 163.72 108 H 193.96 Q 196.84 108 196.84 110.88 V 171.12 Q 196.84 174 193.96 174 H 163.72 Q 160.84 174 160.84 171.12 V 110.88 Q 160.84 108 163.72 108 Z M 172.34 118 H 185.34 Q 186.84 118 186.84 119.5 V 162.5 Q 186.84 164 185.34 164 H 172.34 Q 170.84 164 170.84 162.5 V 119.5 Q 170.84 118 172.34 118 Z M 205.72 108 H 235.96 Q 238.84 108 238.84 110.88 V 171.12 Q 238.84 174 235.96 174 H 205.72 Q 202.84 174 202.84 171.12 V 110.88 Q 202.84 108 205.72 108 Z M 214.34 118 H 227.34 Q 228.84 118 228.84 119.5 V 162.5 Q 228.84 164 227.34 164 H 214.34 Q 212.84 164 212.84 162.5 V 119.5 Q 212.84 118 214.34 118 Z M 247.96 136.75 H 264.04 V 145.25 H 247.96 Z M 276.04 108 H 306.28 Q 309.16 108 309.16 110.88 V 171.12 Q 309.16 174 306.28 174 H 276.04 Q 273.16 174 273.16 171.12 V 110.88 Q 273.16 108 276.04 108 Z M 284.66 118 H 297.66 Q 299.16 118 299.16 119.5 V 162.5 Q 299.16 164 297.66 164 H 284.66 Q 283.16 164 283.16 162.5 V 119.5 Q 283.16 118 284.66 118 Z M 351.16 108 V 118 H 325.16 V 136.5 H 348.28 Q 351.16 136.5 351.16 139.38 V 171.12 Q 351.16 174 348.28 174 H 315.16 V 164 H 339.66 Q 341.16 164 341.16 162.5 V 147 Q 341.16 145.5 339.66 145.5 H 315.16 V 108 Z M 359.31 122.52 H 368.51 V 131.72 H 359.31 Z M 359.31 150.28 H 368.51 V 159.48 H 359.31 Z M 379.54 108 H 409.78 Q 412.66 108 412.66 110.88 V 171.12 Q 412.66 174 409.78 174 H 379.54 Q 376.66 174 376.66 171.12 V 110.88 Q 376.66 108 379.54 108 Z M 388.16 118 H 401.16 Q 402.66 118 402.66 119.5 V 162.5 Q 402.66 164 401.16 164 H 388.16 Q 386.66 164 386.66 162.5 V 119.5 Q 386.66 118 388.16 118 Z M 421.54 108 H 451.78 Q 454.66 108 454.66 110.88 V 171.12 Q 454.66 174 451.78 174 H 421.54 Q 418.66 174 418.66 171.12 V 110.88 Q 418.66 108 421.54 108 Z M 430.16 118 H 443.16 Q 444.66 118 444.66 119.5 V 162.5 Q 444.66 164 443.16 164 H 430.16 Q 428.66 164 428.66 162.5 V 119.5 Q 428.66 118 430.16 118 Z" fill="#ffffff" fill-rule="evenodd"/>
+    <text x="256" y="206" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="14" font-weight="900" letter-spacing="2.4" fill="#ffaa18">AUTOMATED PATROLS ACTIVE IN ALL WARDS</text>
+    <text x="256" y="232" text-anchor="middle" font-family="'Courier New', monospace" font-size="10.5" font-weight="700" letter-spacing="2.2" fill="#ffe098">KEEP CITIZEN TRANSCEIVER POWERED ON</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b61-crt)"/>
+</svg>

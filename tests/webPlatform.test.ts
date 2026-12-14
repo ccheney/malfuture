@@ -1329,10 +1329,12 @@ test('HtmlSignageAtlas falls back to Canvas2D, extracts disaster/prop-HP state; 
       ignoreFog: true,
       sampleTerrainHeight: () => 3.5,
     });
-    assert.equal(quads.length, 3);
+    assert.equal(quads.length, 5);
     assert.ok(quads[0].glitchAmt > 0.5, 'Damaged prop (<60% HP) must set glitchAmt > 0');
-    assert.equal(quads[1].glitchAmt, 0, 'Healthy prop (>=60% HP) must have glitchAmt === 0');
-    assert.ok(quads[2].cy > 3.5, 'Waystation signage quad must elevate by sampleTerrainHeight fallback');
+    assert.ok(quads[1].glitchAmt > 0.5, 'Damaged double-sided prop back face must set glitchAmt > 0');
+    assert.equal(quads[2].glitchAmt, 0, 'Healthy prop (>=60% HP) must have glitchAmt === 0');
+    assert.equal(quads[3].glitchAmt, 0, 'Healthy double-sided prop back face must have glitchAmt === 0');
+    assert.ok(quads[4].cy > 3.5, 'Waystation signage quad must elevate by sampleTerrainHeight fallback');
 
     // 2. HDR + Display-P3 caps & composite.frag uniforms
     const capsHeadless = detectDisplayColorCaps();

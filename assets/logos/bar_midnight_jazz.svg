@@ -1,0 +1,52 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b52-void" cx="28%" cy="56%" r="64%">
+      <stop offset="0%" stop-color="#0c2a78" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#0c2a78" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <filter id="b52-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-1.8" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="1.8" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b52-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#020512"/>
+  <rect width="512" height="256" fill="url(#b52-void)"/>
+  <!-- Sweeping brass soundwave ripples radiating across deep cobalt void -->
+  <g filter="url(#b52-cg)"><circle cx="136" cy="148" r="48" fill="none" stroke="#ffd858" stroke-opacity="0.45" stroke-width="1.8"/><circle cx="136" cy="148" r="86" fill="none" stroke="#3c9cff" stroke-opacity="0.37" stroke-width="1.8"/><circle cx="136" cy="148" r="128" fill="none" stroke="#ffd858" stroke-opacity="0.29" stroke-width="1.8"/><circle cx="136" cy="148" r="174" fill="none" stroke="#3c9cff" stroke-opacity="0.21" stroke-width="1.8"/></g>
+  <!-- Dramatic cropped minimalist neon brass horn bleeding off bottom-left -->
+  <g filter="url(#b52-cg)" fill="none" stroke-linecap="round">
+    <path d="M 38 42 L 76 58 L 90 198 C 94 234 134 236 146 204 L 160 156" stroke="#ffd858" stroke-width="8"/>
+    <ellipse cx="164" cy="146" rx="28" ry="13" transform="rotate(18 164 146)" fill="#241604" stroke="#ffd858" stroke-width="5"/>
+  </g>
+  <!-- Blue Note modernist asymmetric editorial typography (ZERO border box!) -->
+  <g filter="url(#b52-cg)">
+    <text x="474" y="64" text-anchor="end" font-family="'Courier New', monospace" font-size="11.5" font-weight="700" letter-spacing="4.5" fill="#68c4ff">ROOFTOP 88</text>
+    <text x="474" y="120" text-anchor="end" font-family="'Georgia', serif" font-size="38" font-weight="700" letter-spacing="3" fill="#f0f8ff">BLUE CHROME</text>
+    <text x="474" y="176" text-anchor="end" font-family="'Arial Black', sans-serif" font-size="48" font-weight="900" font-style="italic" letter-spacing="12" fill="#ffd858">JAZZ</text>
+    <text x="474" y="218" text-anchor="end" font-family="'Courier New', monospace" font-size="11" font-weight="700" letter-spacing="2.8" fill="#8cc8ff">ANALOG SYNTHS &amp; BRASS · NIGHTLY</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b52-crt)"/>
+</svg>

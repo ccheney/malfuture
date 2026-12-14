@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b45-void" cx="50%" cy="50%" r="62%">
+      <stop offset="0%" stop-color="#64101c" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#64101c" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <pattern id="b45-smask-pat" width="8" height="4.2" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.35" fill="#ffffff"/>
+    </pattern>
+    <mask id="b45-smask">
+      <rect width="512" height="256" fill="url(#b45-smask-pat)"/>
+    </mask>
+    
+    <filter id="b45-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b45-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.32"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.21"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#040202"/>
+  <rect width="512" height="256" fill="url(#b45-void)"/>
+  <g><polygon points="256,128 576,128 572.87,155.91" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 556.7,196.4 538.49,221.96" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 501.13,256.56 470.03,276.68" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 416,301.21 375.76,313.46" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 311.57,324.96 267.05,327.88" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 200.43,324.96 157,318.19" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 96,301.21 58.89,285.56" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 10.87,256.56 -15.44,233.92" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 -44.7,196.4 -57.03,169.51" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 -64,128 -60.87,100.09" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 -44.7,59.6 -26.49,34.04" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 10.87,-0.56 41.97,-20.68" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 96,-45.21 136.24,-57.46" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 200.43,-68.96 244.95,-71.88" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 311.57,-68.96 355,-62.19" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 416,-45.21 453.11,-29.56" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 501.13,-0.56 527.44,22.08" fill="#ff2442" fill-opacity="0.16"/><polygon points="256,128 556.7,59.6 569.03,86.49" fill="#ff2442" fill-opacity="0.16"/></g>
+  <!-- Scanlined vermilion rising sun halo behind Maneki-Bot -->
+  <circle cx="256" cy="128" r="96" fill="#ff2038" fill-opacity="0.72" mask="url(#b45-smask)" filter="url(#b45-cg)"/>
+  <circle cx="256" cy="128" r="96" fill="none" stroke="#ffe448" stroke-width="2.6" filter="url(#b45-cg)"/>
+  <!-- Sharp geometric cyber-neko silhouette -->
+  <g filter="url(#b45-cg)">
+    <!-- Articulated waving cyber-paw -->
+    <path d="M 188 152 L 154 102 C 146 86 168 72 182 88 L 204 128 Z" fill="#fff8e8" stroke="#ffe038" stroke-width="2.6"/>
+    <!-- Pointy mecha cat ears -->
+    <polygon points="200,88 190,34 234,68" fill="#fff8e8" stroke="#ffe038" stroke-width="2.8"/>
+    <polygon points="312,88 322,34 278,68" fill="#fff8e8" stroke="#ffe038" stroke-width="2.8"/>
+    <polygon points="204,76 198,48 222,68" fill="#ff2442"/>
+    <polygon points="308,76 314,48 290,68" fill="#ff2442"/>
+    <!-- Head & sleek visor display -->
+    <rect x="194" y="64" width="124" height="74" rx="28" fill="#fff8e8" stroke="#ffe038" stroke-width="3"/>
+    <rect x="208" y="84" width="96" height="30" rx="15" fill="#06141e" stroke="#3cf6ff" stroke-width="2"/>
+    <!-- Happy glowing cyan LED crescent eyes -->
+    <path d="M 224 102 Q 236 88 248 102" fill="none" stroke="#3cf6ff" stroke-width="4" stroke-linecap="round"/>
+    <path d="M 264 102 Q 276 88 288 102" fill="none" stroke="#3cf6ff" stroke-width="4" stroke-linecap="round"/>
+    <!-- Body + red collar + luminous gold Koban coin -->
+    <rect x="200" y="142" width="112" height="84" rx="28" fill="#fff8e8" stroke="#ffe038" stroke-width="3"/>
+    <rect x="198" y="138" width="116" height="12" rx="6" fill="#ff2038"/>
+    <circle cx="256" cy="146" r="8" fill="#ffe438"/>
+    <ellipse cx="256" cy="186" rx="22" ry="30" fill="#ffe032" stroke="#ff6618" stroke-width="2.6"/>
+    <polygon points="256,166 266,186 256,206 246,186" fill="#ff2442"/>
+  </g>
+  <rect width="512" height="256" fill="url(#b45-crt)"/>
+</svg>

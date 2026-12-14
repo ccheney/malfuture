@@ -69,43 +69,135 @@ export interface FacadeSign {
 export const cityScreens: Record<string, FacadeSign[]> = {};
 for (const [id, [w, d, h, form]] of Object.entries(towers)) {
   const tall = form === 'lantern' || form === 'sail' || form === 'obelisk';
-  cityScreens[id] = tall
-    ? [{ x: -w * 0.26, y: h * 0.47, z: d * 0.466, w: w * 0.205, h: h * 0.32, yaw: 0, slotType: 'tall' }]
+  const lobbyH = Math.min(h * 0.175, w * 0.4);
+  const lobbyW = Math.min(w * 0.8, lobbyH * 2.04);
+  const sideH = Math.min(h * 0.175, d * 0.38);
+  const sideW = Math.min(d * 0.76, sideH * 2.04);
+  const screens: FacadeSign[] = tall
+    ? [
+        { x: -w * 0.26, y: h * 0.47, z: d * 0.466, w: w * 0.205, h: h * 0.32, yaw: 0, slotType: 'tall' },
+        { x: 0, y: h * 0.192, z: -d * 0.508, w: lobbyW, h: lobbyH, yaw: Math.PI, slotType: 'billboard' },
+      ]
     : [
         {
           x: 0,
           y: h * 0.192,
           z: d * 0.508,
-          w: w * 0.73,
-          h: Math.min(h * 0.121, w * 0.31),
+          w: lobbyW,
+          h: lobbyH,
           yaw: 0,
-          slotType: form === 'bridge' ? 'roster' : 'wide',
+          slotType: form === 'bridge' ? 'roster' : 'billboard',
+        },
+        {
+          x: 0,
+          y: h * 0.192,
+          z: -d * 0.508,
+          w: lobbyW,
+          h: lobbyH,
+          yaw: Math.PI,
+          slotType: 'billboard',
         },
       ];
+
+  // Side-wall 2:1 billboard mounted flush on the lobby plinth so buildings glow from all camera angles
+  if (w >= 1.85 && d >= 1.65) {
+    screens.push({
+      x: w * 0.508,
+      y: h * 0.192,
+      z: 0,
+      w: sideW,
+      h: sideH,
+      yaw: Math.PI * 0.5,
+      slotType: 'billboard',
+    });
+  }
+
+  // High skyline crown / skybridge 2:1 billboards visible even from zoomed-out RTS camera height
+  if (form === 'bridge' || form === 'gate') {
+    const bridgeY = (form === 'gate' ? 0.44 : 0.62) * h;
+    const bw = w * 0.62;
+    const bh = Math.min(bw * 0.5, h * 0.115);
+    screens.push(
+      { x: 0, y: bridgeY, z: d * 0.308, w: bw, h: bh, yaw: 0, slotType: 'billboard' },
+      { x: 0, y: bridgeY, z: -d * 0.308, w: bw, h: bh, yaw: Math.PI, slotType: 'billboard' }
+    );
+  } else if (form === 'needle' || form === 'sail' || form === 'obelisk' || form === 'vault') {
+    const cw = w * 0.82;
+    const ch = Math.min(cw * 0.5, h * 0.125);
+    screens.push(
+      { x: 0, y: h * 0.67, z: d * 0.478, w: cw, h: ch, yaw: 0, slotType: 'billboard' },
+      { x: 0, y: h * 0.67, z: -d * 0.478, w: cw, h: ch, yaw: Math.PI, slotType: 'billboard' }
+    );
+  } else if (form === 'step' || form === 'pagoda' || form === 'garden' || form === 'offset' || form === 'stack') {
+    const lobby = h * 0.21;
+    const steps = form === 'pagoda' ? 7 : form === 'garden' ? 4 : 5;
+    const dy = (h * 0.95 - lobby) / steps;
+    const f1 = form === 'offset' || form === 'stack' ? 0.78 : 0.96 - (form === 'step' ? 0.142 : 0.085);
+    const offsetX = form === 'offset' || form === 'stack' ? -w * 0.088 : 0;
+    const sw = w * f1 * 0.72;
+    const sh = Math.min(sw * 0.5, dy * 0.84);
+    screens.push({
+      x: offsetX,
+      y: lobby + dy * 1.48,
+      z: d * f1 * 0.5 + 0.048,
+      w: sw,
+      h: sh,
+      yaw: 0,
+      slotType: 'billboard',
+    });
+  } else if (form === 'coil' || form === 'dish') {
+    const cw = w * 0.68;
+    const ch = cw * 0.5;
+    screens.push({
+      x: 0,
+      y: h * 0.56,
+      z: w * 0.455,
+      w: cw,
+      h: ch,
+      yaw: 0,
+      slotType: 'billboard',
+    });
+  }
+
+  cityScreens[id] = screens;
 }
 cityScreens.vertSignTower.push(
   { x: 0.46, y: 4.71, z: 0.824, w: 0.39, h: 2.42, yaw: 0, slotType: 'hotel' },
-  { x: 0, y: 1.485, z: 0.884, w: 1.382, h: 0.524, yaw: 0, slotType: 'marquee' },
+  { x: 0, y: 1.485, z: 0.884, w: 1.382, h: 0.524, yaw: 0, slotType: 'billboard' },
   { x: 0, y: 7.021, z: 0.758, w: 1.081, h: 0.629, yaw: 0, slotType: 'roster' }
 );
 export function panel(m: Workshop, s: FacadeSign) {
   const { x, y, z, w, h, yaw } = s;
-  const front = Math.cos(yaw);
-  m.box(x, y, z - front * 0.078, w + 0.124, h + 0.115, 0.122, ink);
-  m.box(x, y + h * 0.5 + 0.049, z, 0.89 * w, 0.036, 0.036, primary);
-  m.box(x - w * 0.36, y - h * 0.5 - 0.053, z, w * 0.25, 0.027, 0.024, secondary);
-  m.box(x, y, z - front * 0.022, w, h, 0.014, glass);
+  const nx = Math.sin(yaw);
+  const nz = Math.cos(yaw);
+  const sideX = Math.abs(nx) > 0.5;
+  const boxOriented = (cx: number, cy: number, cz: number, bw: number, bh: number, bd: number, mat: Paint) =>
+    sideX ? m.box(cx, cy, cz, bd, bh, bw, mat) : m.box(cx, cy, cz, bw, bh, bd, mat);
+  boxOriented(x - nx * 0.078, y, z - nz * 0.078, w + 0.124, h + 0.115, 0.122, ink);
+  boxOriented(x, y + h * 0.5 + 0.049, z, 0.89 * w, 0.036, 0.036, primary);
+  boxOriented(
+    x - Math.cos(yaw) * w * 0.36,
+    y - h * 0.5 - 0.053,
+    z + Math.sin(yaw) * w * 0.36,
+    w * 0.25,
+    0.027,
+    0.024,
+    secondary
+  );
+  boxOriented(x - nx * 0.022, y, z - nz * 0.022, w, h, 0.014, glass);
   // A geometric fallback when live signs are off.
-  for (let i = -2; i <= 2; i++)
-    m.box(
-      x + i * w * 0.13,
+  for (let i = -2; i <= 2; i++) {
+    const along = i * w * 0.13;
+    boxOriented(
+      x + Math.cos(yaw) * along - nx * 0.01,
       y,
-      z - front * 0.01,
+      z - Math.sin(yaw) * along - nz * 0.01,
       w * 0.055,
       h * (i === 0 ? 0.69 : Math.abs(i) === 1 ? 0.44 : 0.25),
       0.006,
       i === 0 ? light : primary
     );
+  }
 }
 
 function lift(m: Workshop, x: number, y: number, z: number, height: number, glow: Paint) {

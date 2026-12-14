@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b38-void" cx="48%" cy="46%" r="62%">
+      <stop offset="0%" stop-color="#421288" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#421288" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="b38-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#58ffdc"/>
+      <stop offset="50%" stop-color="#e8d4ff"/>
+      <stop offset="100%" stop-color="#b468ff"/>
+    </linearGradient>
+    
+    <pattern id="b38-smask-pat" width="8" height="3.6" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.09" fill="#ffffff"/>
+    </pattern>
+    <mask id="b38-smask">
+      <rect width="512" height="256" fill="url(#b38-smask-pat)"/>
+    </mask>
+    
+    <filter id="b38-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="b38-vbleed" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.4 24" result="streak"/>
+      <feComponentTransfer in="streak">
+        <feFuncA type="linear" slope="0.45"/>
+      </feComponentTransfer>
+    </filter>
+    
+    <pattern id="b38-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#020106"/>
+  <rect width="512" height="256" fill="url(#b38-void)"/>
+  <!-- Vertical violet phosphor shimmer -->
+  <g filter="url(#b38-vbleed)">
+    <path d="M 130 91.92 V 85.52 Q 130 74 118.48 74 H 93.52 Q 82 74 82 85.52 V 105.76 Q 82 111.52 93.52 111.52 H 112.82 Q 118 111.52 118 116.7 V 120.82 Q 118 126 112.82 126 H 99.18 Q 94 126 94 120.82 V 120.08 H 82 V 126.48 Q 82 138 93.52 138 H 118.48 Q 130 138 130 126.48 V 106.24 Q 130 100.48 118.48 100.48 H 99.18 Q 94 100.48 94 95.3 V 91.18 Q 94 86 99.18 86 H 112.82 Q 118 86 118 91.18 V 91.92 Z M 214 74 H 227.31 L 242.32 102.16 L 257.33 74 H 270.64 V 138 H 259.36 V 91.92 L 246.38 117.52 H 238.26 L 225.28 91.92 V 138 H 214 Z M 280.64 74 H 293.75 L 317.24 120.08 V 74 H 328.64 V 138 H 315.53 L 292.04 91.92 V 138 H 280.64 Z M 340.02 74 H 353.46 V 138 H 340.02 Z M 364.84 74 H 378.28 L 388.84 100.96 L 399.4 74 H 412.84 L 395.83 106 L 412.84 138 H 399.4 L 388.84 111.04 L 378.28 138 H 364.84 L 381.85 106 Z" fill="#9c48ff" fill-rule="evenodd"/>
+  </g>
+  <!-- Sculptural SOMNIX with luminous mint crescent forming the O -->
+  <g filter="url(#b38-cg)">
+    <path d="M 130 91.92 V 85.52 Q 130 74 118.48 74 H 93.52 Q 82 74 82 85.52 V 105.76 Q 82 111.52 93.52 111.52 H 112.82 Q 118 111.52 118 116.7 V 120.82 Q 118 126 112.82 126 H 99.18 Q 94 126 94 120.82 V 120.08 H 82 V 126.48 Q 82 138 93.52 138 H 118.48 Q 130 138 130 126.48 V 106.24 Q 130 100.48 118.48 100.48 H 99.18 Q 94 100.48 94 95.3 V 91.18 Q 94 86 99.18 86 H 112.82 Q 118 86 118 91.18 V 91.92 Z M 214 74 H 227.31 L 242.32 102.16 L 257.33 74 H 270.64 V 138 H 259.36 V 91.92 L 246.38 117.52 H 238.26 L 225.28 91.92 V 138 H 214 Z M 280.64 74 H 293.75 L 317.24 120.08 V 74 H 328.64 V 138 H 315.53 L 292.04 91.92 V 138 H 280.64 Z M 340.02 74 H 353.46 V 138 H 340.02 Z M 364.84 74 H 378.28 L 388.84 100.96 L 399.4 74 H 412.84 L 395.83 106 L 412.84 138 H 399.4 L 388.84 111.04 L 378.28 138 H 364.84 L 381.85 106 Z" fill="url(#b38-grad)" mask="url(#b38-smask)" fill-rule="evenodd"/>
+    <path d="M 130 91.92 V 85.52 Q 130 74 118.48 74 H 93.52 Q 82 74 82 85.52 V 105.76 Q 82 111.52 93.52 111.52 H 112.82 Q 118 111.52 118 116.7 V 120.82 Q 118 126 112.82 126 H 99.18 Q 94 126 94 120.82 V 120.08 H 82 V 126.48 Q 82 138 93.52 138 H 118.48 Q 130 138 130 126.48 V 106.24 Q 130 100.48 118.48 100.48 H 99.18 Q 94 100.48 94 95.3 V 91.18 Q 94 86 99.18 86 H 112.82 Q 118 86 118 91.18 V 91.92 Z M 214 74 H 227.31 L 242.32 102.16 L 257.33 74 H 270.64 V 138 H 259.36 V 91.92 L 246.38 117.52 H 238.26 L 225.28 91.92 V 138 H 214 Z M 280.64 74 H 293.75 L 317.24 120.08 V 74 H 328.64 V 138 H 315.53 L 292.04 91.92 V 138 H 280.64 Z M 340.02 74 H 353.46 V 138 H 340.02 Z M 364.84 74 H 378.28 L 388.84 100.96 L 399.4 74 H 412.84 L 395.83 106 L 412.84 138 H 399.4 L 388.84 111.04 L 378.28 138 H 364.84 L 381.85 106 Z" fill="none" stroke="#ffffff" stroke-opacity="0.55" stroke-width="1.2" fill-rule="evenodd"/>
+    <!-- Interlocked glowing crescent moon acting as the 'O' -->
+    <path d="M 196 76 A 34 34 0 1 0 196 136 A 24 24 0 1 1 196 76 Z" fill="#58ffdc"/>
+    <circle cx="194" cy="106" r="4" fill="#ffffff"/>
+    <!-- Hypnotic neural sleep double-helix waveform beneath -->
+    <polyline points="44,174 50,176.83 56,179.57 62,182.14 68,184.45 74,186.42 80,188.01 86,189.16 92,189.82 98,189.99 104,189.66 110,188.83 116,187.53 122,185.81 128,183.71 134,181.31 140,178.67 146,175.89 152,173.05 158,170.24 164,167.55 170,165.06 176,162.86 182,161 188,159.56 194,158.57 200,158.06 206,158.06 212,158.57 218,159.56 224,161 230,162.86 236,165.06 242,167.55 248,170.24 254,173.05 260,175.89 266,178.67 272,181.31 278,183.71 284,185.81 290,187.53 296,188.83 302,189.66 308,189.99 314,189.82 320,189.16 326,188.01 332,186.42 338,184.45 344,182.14 350,179.57 356,176.83 362,174 368,171.17 374,168.43 380,165.86 386,163.55 392,161.58 398,159.99 404,158.84 410,158.18 416,158.01 422,158.34 428,159.17 434,160.47 440,162.19 446,164.29 452,166.69 458,169.33 464,172.11" fill="none" stroke="#58ffdc" stroke-width="2.6"/>
+    <polyline points="44,174 50,171.17 56,168.43 62,165.86 68,163.55 74,161.58 80,159.99 86,158.84 92,158.18 98,158.01 104,158.34 110,159.17 116,160.47 122,162.19 128,164.29 134,166.69 140,169.33 146,172.11 152,174.95 158,177.76 164,180.45 170,182.94 176,185.14 182,187 188,188.44 194,189.43 200,189.94 206,189.94 212,189.43 218,188.44 224,187 230,185.14 236,182.94 242,180.45 248,177.76 254,174.95 260,172.11 266,169.33 272,166.69 278,164.29 284,162.19 290,160.47 296,159.17 302,158.34 308,158.01 314,158.18 320,158.84 326,159.99 332,161.58 338,163.55 344,165.86 350,168.43 356,171.17 362,174 368,176.83 374,179.57 380,182.14 386,184.45 392,186.42 398,188.01 404,189.16 410,189.82 416,189.99 422,189.66 428,188.83 434,187.53 440,185.81 446,183.71 452,181.31 458,178.67 464,175.89" fill="none" stroke="#c074ff" stroke-width="2.6"/>
+    <text x="256" y="218" text-anchor="middle" font-family="'Courier New', monospace" font-size="11.5" font-weight="700" letter-spacing="4.2" fill="#d4b4ff">NEURAL SLEEP PHARMA · 18-MIN REM</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b38-crt)"/>
+</svg>

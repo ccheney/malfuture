@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    <radialGradient id="dx-bg" cx="50%" cy="54%" r="54%">
+      <stop offset="0%" stop-color="#141826"/>
+      <stop offset="52%" stop-color="#06080f"/>
+      <stop offset="100%" stop-color="#020306"/>
+    </radialGradient>
+    <radialGradient id="dx-aura-warm" cx="38%" cy="62%" r="36%">
+      <stop offset="0%" stop-color="#ff6e1a" stop-opacity="0.22"/>
+      <stop offset="65%" stop-color="#ff6e1a" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#ff6e1a" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="dx-aura-cool" cx="66%" cy="42%" r="36%">
+      <stop offset="0%" stop-color="#2c8aff" stop-opacity="0.24"/>
+      <stop offset="65%" stop-color="#2c8aff" stop-opacity="0.07"/>
+      <stop offset="100%" stop-color="#2c8aff" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="dx-cyan" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#90f6ff"/>
+      <stop offset="100%" stop-color="#3ed2ff"/>
+    </linearGradient>
+    <linearGradient id="dx-orange" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff8c28"/>
+      <stop offset="100%" stop-color="#f24e08"/>
+    </linearGradient>
+    <linearGradient id="dx-blue" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#4066ff"/>
+      <stop offset="100%" stop-color="#1832e8"/>
+    </linearGradient>
+    <!-- Crisp selective front-weave clip: smooth diagonal band passing cleanly OVER only the upper-right shoulder of 'n' -->
+    <clipPath id="dx-weave-over">
+      <polygon points="210,44 352,44 268,144 210,144"/>
+    </clipPath>
+    
+    <filter id="dx-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.4" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="7.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.82"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="dx-vscan" width="2.4" height="3" patternUnits="userSpaceOnUse">
+      <rect width="2.4" height="1.15" fill="#000" fill-opacity="0.22"/>
+      <rect width="0.9" height="3" fill="#000" fill-opacity="0.13"/>
+    </pattern>
+  </defs>
+
+  <rect width="512" height="256" fill="url(#dx-bg)"/>
+  <rect width="512" height="256" fill="url(#dx-aura-warm)"/>
+  <rect width="512" height="256" fill="url(#dx-aura-cool)"/>
+
+  <!-- 3 Bold Diagonal Racing Stripes sweeping cleanly behind the letterforms & soaring up-right -->
+  <g filter="url(#dx-glow)">
+    <path d="M 316 46 H 342 L 212 176 H 186 Z" fill="url(#dx-cyan)"/>
+    <path d="M 350 46 H 376 L 246 176 H 220 Z" fill="url(#dx-orange)"/>
+    <path d="M 384 46 H 410 L 280 176 H 254 Z" fill="url(#dx-blue)"/>
+    <path d="M 316 46 H 342 L 212 176 H 186 Z M 350 46 H 376 L 246 176 H 220 Z M 384 46 H 410 L 280 176 H 254 Z" fill="url(#dx-vscan)"/>
+  </g>
+
+  <!-- Subtle dark contrast halo separating white letterforms cleanly from the glowing stripes behind -->
+  <g transform="translate(13.3, 0)">
+    <g opacity="0.55">
+      <path d="M 82 150 A 24 24 0 1 0 130 150 A 24 24 0 1 0 82 150 Z M 94.6 150 A 11.4 11.4 0 1 0 117.4 150 A 11.4 11.4 0 1 0 94.6 150 Z M 339.4 150 A 24 24 0 1 0 387.4 150 A 24 24 0 1 0 339.4 150 Z M 352 150 A 11.4 11.4 0 1 0 374.8 150 A 11.4 11.4 0 1 0 352 150 Z" fill="#04060d" fill-rule="evenodd" stroke="#04060d" stroke-width="5.5" stroke-linejoin="round"/>
+      <path d="M 117.4 104 H 130 V 174 H 117.4 Z M 135.4 126 H 148 V 151.44 A 9.96 9.96 0 0 0 167.92 151.44 V 126 H 180.52 V 151.44 A 22.56 22.56 0 0 1 135.4 151.44 Z M 167.92 126 H 180.52 V 192 H 167.92 Z M 185.92 126 H 198.52 V 174 H 185.92 Z M 185.92 148.56 A 22.56 22.56 0 0 1 231.04 148.56 V 174 H 218.44 V 148.56 A 9.96 9.96 0 0 0 198.52 148.56 Z M 284.44 150 A 24 24 0 1 0 280.52 163.15 L 269.98 156.25 A 11.4 11.4 0 1 1 271.84 150 Z M 244 145.34 H 284.44 V 154.66 H 244 Z M 289.84 126 H 304.2 L 311.92 145.21 L 319.64 126 H 334 L 319.1 150 L 334 174 H 319.64 L 311.92 154.79 L 304.2 174 H 289.84 L 304.74 150 Z" fill="#04060d" fill-rule="nonzero" stroke="#04060d" stroke-width="5.5" stroke-linejoin="round"/>
+    </g>
+    <!-- RGB chromatic edge fringe -->
+    <g transform="translate(-2.0, 0.7)" opacity="0.62">
+      <path d="M 82 150 A 24 24 0 1 0 130 150 A 24 24 0 1 0 82 150 Z M 94.6 150 A 11.4 11.4 0 1 0 117.4 150 A 11.4 11.4 0 1 0 94.6 150 Z M 339.4 150 A 24 24 0 1 0 387.4 150 A 24 24 0 1 0 339.4 150 Z M 352 150 A 11.4 11.4 0 1 0 374.8 150 A 11.4 11.4 0 1 0 352 150 Z" fill="#ff6814" fill-rule="evenodd"/>
+      <path d="M 117.4 104 H 130 V 174 H 117.4 Z M 135.4 126 H 148 V 151.44 A 9.96 9.96 0 0 0 167.92 151.44 V 126 H 180.52 V 151.44 A 22.56 22.56 0 0 1 135.4 151.44 Z M 167.92 126 H 180.52 V 192 H 167.92 Z M 185.92 126 H 198.52 V 174 H 185.92 Z M 185.92 148.56 A 22.56 22.56 0 0 1 231.04 148.56 V 174 H 218.44 V 148.56 A 9.96 9.96 0 0 0 198.52 148.56 Z M 284.44 150 A 24 24 0 1 0 280.52 163.15 L 269.98 156.25 A 11.4 11.4 0 1 1 271.84 150 Z M 244 145.34 H 284.44 V 154.66 H 244 Z M 289.84 126 H 304.2 L 311.92 145.21 L 319.64 126 H 334 L 319.1 150 L 334 174 H 319.64 L 311.92 154.79 L 304.2 174 H 289.84 L 304.74 150 Z" fill="#ff6814" fill-rule="nonzero"/>
+    </g>
+    <g transform="translate(2.0, -0.7)" opacity="0.62">
+      <path d="M 82 150 A 24 24 0 1 0 130 150 A 24 24 0 1 0 82 150 Z M 94.6 150 A 11.4 11.4 0 1 0 117.4 150 A 11.4 11.4 0 1 0 94.6 150 Z M 339.4 150 A 24 24 0 1 0 387.4 150 A 24 24 0 1 0 339.4 150 Z M 352 150 A 11.4 11.4 0 1 0 374.8 150 A 11.4 11.4 0 1 0 352 150 Z" fill="#34e4ff" fill-rule="evenodd"/>
+      <path d="M 117.4 104 H 130 V 174 H 117.4 Z M 135.4 126 H 148 V 151.44 A 9.96 9.96 0 0 0 167.92 151.44 V 126 H 180.52 V 151.44 A 22.56 22.56 0 0 1 135.4 151.44 Z M 167.92 126 H 180.52 V 192 H 167.92 Z M 185.92 126 H 198.52 V 174 H 185.92 Z M 185.92 148.56 A 22.56 22.56 0 0 1 231.04 148.56 V 174 H 218.44 V 148.56 A 9.96 9.96 0 0 0 198.52 148.56 Z M 284.44 150 A 24 24 0 1 0 280.52 163.15 L 269.98 156.25 A 11.4 11.4 0 1 1 271.84 150 Z M 244 145.34 H 284.44 V 154.66 H 244 Z M 289.84 126 H 304.2 L 311.92 145.21 L 319.64 126 H 334 L 319.1 150 L 334 174 H 319.64 L 311.92 154.79 L 304.2 174 H 289.84 L 304.74 150 Z" fill="#34e4ff" fill-rule="nonzero"/>
+    </g>
+    <!-- Crisp, 100% legible pure white rounded geometric wordmark: dynexo -->
+    <g filter="url(#dx-glow)">
+      <path d="M 82 150 A 24 24 0 1 0 130 150 A 24 24 0 1 0 82 150 Z M 94.6 150 A 11.4 11.4 0 1 0 117.4 150 A 11.4 11.4 0 1 0 94.6 150 Z M 339.4 150 A 24 24 0 1 0 387.4 150 A 24 24 0 1 0 339.4 150 Z M 352 150 A 11.4 11.4 0 1 0 374.8 150 A 11.4 11.4 0 1 0 352 150 Z" fill="#f9fcff" fill-rule="evenodd"/>
+      <path d="M 117.4 104 H 130 V 174 H 117.4 Z M 135.4 126 H 148 V 151.44 A 9.96 9.96 0 0 0 167.92 151.44 V 126 H 180.52 V 151.44 A 22.56 22.56 0 0 1 135.4 151.44 Z M 167.92 126 H 180.52 V 192 H 167.92 Z M 185.92 126 H 198.52 V 174 H 185.92 Z M 185.92 148.56 A 22.56 22.56 0 0 1 231.04 148.56 V 174 H 218.44 V 148.56 A 9.96 9.96 0 0 0 198.52 148.56 Z M 284.44 150 A 24 24 0 1 0 280.52 163.15 L 269.98 156.25 A 11.4 11.4 0 1 1 271.84 150 Z M 244 145.34 H 284.44 V 154.66 H 244 Z M 289.84 126 H 304.2 L 311.92 145.21 L 319.64 126 H 334 L 319.1 150 L 334 174 H 319.64 L 311.92 154.79 L 304.2 174 H 289.84 L 304.74 150 Z" fill="#f9fcff" fill-rule="nonzero"/>
+    </g>
+  </g>
+
+  <!-- Clean over-weave: no abrupt horizontal chop — cyan ribbon sits cleanly behind 'e' and sweeps unbroken out the top! -->
+  <rect x="64" y="44" width="384" height="148" fill="url(#dx-vscan)" opacity="0.38"/>
+
+  <g filter="url(#dx-glow)">
+    <text x="256" y="212" text-anchor="middle" font-family="'Arial', 'Helvetica Neue', sans-serif" font-size="11.2" font-weight="700" letter-spacing="1.45" fill="#eaf8ff">HUMAN PERFORMANCE SYSTEMS</text>
+  </g>
+</svg>

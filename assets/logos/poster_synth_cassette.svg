@@ -1,0 +1,73 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b47-void" cx="50%" cy="50%" r="62%">
+      <stop offset="0%" stop-color="#3a0a5c" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#3a0a5c" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="b47-tape" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff28a8"/>
+      <stop offset="50%" stop-color="#ffae24"/>
+      <stop offset="100%" stop-color="#3cf6ff"/>
+    </linearGradient>
+    
+    <pattern id="b47-smask-pat" width="8" height="3.6" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.09" fill="#ffffff"/>
+    </pattern>
+    <mask id="b47-smask">
+      <rect width="512" height="256" fill="url(#b47-smask-pat)"/>
+    </mask>
+    
+    <filter id="b47-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.2" dy="-0.3" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.2" dy="0.3" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b47-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#020108"/>
+  <rect width="512" height="256" fill="url(#b47-void)"/>
+  <!-- Magnetic tape waveforms shooting cleanly out of left & right sides -->
+  <g filter="url(#b47-cg)" fill="none">
+    <polyline points="12,128 15.22,133.38 18.44,138.3 21.67,141.68 24.89,142.66 28.11,140.79 31.33,136.17 34.56,129.49 37.78,121.92 41,114.92 44.22,109.94 47.44,108.13 50.67,110.1 53.89,115.73 57.11,124.16 60.33,133.91 63.56,143.14 66.78,150 70,153 73.22,151.31 76.44,145 79.67,135.03 82.89,123.16 86.11,111.59 89.33,102.6 92.56,98.06 95.78,99.08 99,105.73 102.22,116.98 105.44,130.87 108.67,144.83 111.89,156.17 115.11,162.58 118.33,162.61 121.56,156 124.78,143.75 128,128" stroke="#3cf6ff" stroke-width="2.6"/>
+    <polyline points="384,128 387.22,143.75 390.44,156 393.67,162.61 396.89,162.58 400.11,156.17 403.33,144.83 406.56,130.87 409.78,116.98 413,105.73 416.22,99.08 419.44,98.06 422.67,102.6 425.89,111.59 429.11,123.16 432.33,135.03 435.56,145 438.78,151.31 442,153 445.22,150 448.44,143.14 451.67,133.91 454.89,124.16 458.11,115.73 461.33,110.1 464.56,108.13 467.78,109.94 471,114.92 474.22,121.92 477.44,129.49 480.67,136.17 483.89,140.79 487.11,142.66 490.33,141.68 493.56,138.3 496.78,133.38 500,128" stroke="#ff2ec8" stroke-width="2.6"/>
+  </g>
+  <!-- Dynamically tilted retro synthwave microcassette shell -->
+  <g transform="rotate(-6 256 128)" filter="url(#b47-cg)">
+    <rect x="128" y="48" width="256" height="160" rx="14" fill="#090418" stroke="#42f6ff" stroke-width="3.6"/>
+    <rect x="146" y="64" width="220" height="24" rx="4" fill="url(#b47-tape)" mask="url(#b47-smask)"/>
+    <rect x="146" y="96" width="220" height="66" rx="8" fill="#140626" stroke="#ff2ec8" stroke-width="2.4"/>
+    <!-- Twin glowing tape reels + center meter window -->
+    <circle cx="198" cy="129" r="21" fill="#05020e" stroke="#ffe438" stroke-width="3"/>
+    <circle cx="198" cy="129" r="8" fill="#ffe438"/>
+    <circle cx="314" cy="129" r="21" fill="#05020e" stroke="#ffe438" stroke-width="3"/>
+    <circle cx="314" cy="129" r="8" fill="#ffe438"/>
+    <rect x="232" y="116" width="48" height="26" rx="3" fill="#05020e" stroke="#42f6ff" stroke-width="2"/>
+    <line x1="238" y1="129" x2="274" y2="129" stroke="#ff2ec8" stroke-width="2.5" stroke-dasharray="6 4"/>
+    <!-- Lower trapezoidal capstan bridge -->
+    <polygon points="168,208 184,174 328,174 344,208" fill="#120624" stroke="#ff2ec8" stroke-width="2.4"/>
+    <circle cx="204" cy="192" r="5" fill="#42f6ff"/>
+    <circle cx="308" cy="192" r="5" fill="#42f6ff"/>
+    <rect x="238" y="186" width="36" height="10" rx="2" fill="#ffe438"/>
+  </g>
+  <rect width="512" height="256" fill="url(#b47-crt)"/>
+</svg>

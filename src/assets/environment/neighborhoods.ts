@@ -56,8 +56,32 @@ export const fringe = [
   'waterFarm',
 ];
 export const spHomes = ['copperTerrace', 'reedHouse', 'solarCloister', 'citrusCourt', 'weaversHall', 'lilyMarket'];
-for (const id of [...shops, 'tramHotel', 'capsuleWalkup', 'lilyMarket']) {
-  cityScreens[id] = [{ x: 0, y: 0.76, z: 0.872, w: 1.28, h: 0.285, yaw: 0, slotType: 'marquee' }];
+const apartmentLevels = [5, 4, 6, 5, 4, 4, 4, 5, 4];
+apartments.forEach((id, idx) => {
+  const levels = apartmentLevels[idx];
+  const top = 0.98 + levels * 0.584;
+  const mounts = [
+    { x: 0, y: top + 0.46, z: 0.62, w: 1.48, h: 0.74, yaw: 0, slotType: 'billboard' },
+    { x: 0, y: 2.08, z: -0.84, w: 1.36, h: 0.68, yaw: Math.PI, slotType: 'billboard' },
+  ];
+  if (id === 'tramHotel' || id === 'capsuleWalkup') {
+    mounts.unshift({ x: 0, y: 0.76, z: 0.872, w: 1.28, h: 0.285, yaw: 0, slotType: 'marquee' });
+  }
+  cityScreens[id] = mounts;
+});
+shops.forEach((id, idx) => {
+  const h = 1.21 + (idx % 3) * 0.37;
+  cityScreens[id] = [
+    { x: 0, y: 0.76, z: 0.872, w: 1.28, h: 0.285, yaw: 0, slotType: 'marquee' },
+    { x: 0, y: h + 0.62, z: 0.62, w: 1.44, h: 0.72, yaw: 0, slotType: 'billboard' },
+  ];
+});
+cityScreens.lilyMarket = [
+  { x: 0, y: 0.76, z: 0.872, w: 1.28, h: 0.285, yaw: 0, slotType: 'marquee' },
+  { x: 0, y: 2.57, z: 0.62, w: 1.44, h: 0.72, yaw: 0, slotType: 'billboard' },
+];
+for (const id of ['copperTerrace', 'solarCloister', 'weaversHall']) {
+  cityScreens[id] = [{ x: -0.2, y: 1.88, z: 0.42, w: 1.18, h: 0.59, yaw: 0, slotType: 'billboard' }];
 }
 const flavors = [porcelain, copper, steel, trim, blue, cedar, brass, iron];
 
@@ -98,7 +122,14 @@ function apartment(m: Workshop, id: string, n: number) {
   if (n === 6) {
     for (const s of [false, true]) m.box(0.949, top * 0.78, 0, 0.091, s ? 0.18 : 0.62, s ? 0.62 : 0.18, light);
   }
-  if (cityScreens[id]) panel(m, cityScreens[id][0]);
+  if (cityScreens[id]) {
+    for (const s of cityScreens[id]) {
+      panel(m, s);
+      if (s.y > top) {
+        for (const sx of [-0.52, 0.52]) m.box(sx, top + 0.14, s.z - 0.06, 0.075, 0.34, 0.075, iron);
+      }
+    }
+  }
 }
 
 function shop(m: Workshop, id: string, n: number) {
@@ -110,7 +141,12 @@ function shop(m: Workshop, id: string, n: number) {
   for (let i = -3; i <= 3; i++) m.plate(i * 0.22, 0.384, 0.784, 0.184, 0.368, i === -1 ? glass : i > 1 ? mint : amber);
   m.box(0, 0.969, 0.715, 1.99, 0.085, 0.624, casing);
   m.box(0, 1.008, 0.952, 1.827, 0.046, 0.111, n % 2 ? primary : secondary);
-  panel(m, cityScreens[id][0]);
+  for (const s of cityScreens[id] || []) {
+    panel(m, s);
+    if (s.y > h) {
+      for (const sx of [-0.52, 0.52]) m.box(sx, h + 0.24, s.z - 0.06, 0.07, 0.34, 0.07, steel);
+    }
+  }
   for (const sign of [-1, 1]) {
     m.box(0.811 * sign, 0.548, 0.91, 0.074, 0.828, 0.066, steel);
     m.box(0.811 * sign, 0.493, 0.955, 0.044, 0.312, 0.038, primary);
@@ -141,7 +177,7 @@ function shop(m: Workshop, id: string, n: number) {
   else m.mast(0.75, h + 0.19, -0.52, 0.63);
 }
 
-function cottage(m: Workshop, n: number, sun: boolean) {
+function cottage(m: Workshop, n: number, sun: boolean, id?: string) {
   const crop = n >= 7;
   const wall = sun ? porcelain : n % 2 ? steel : trim;
   const roof = sun ? copper : n % 3 === 0 ? iron : n % 3 === 1 ? cedar : blue;
@@ -185,11 +221,17 @@ function cottage(m: Workshop, n: number, sun: boolean) {
   }
   m.box(0.831, 0.406, 0.679, 0.081, 0.48, 0.084, steel);
   m.box(0.821, 0.657, 0.679, 0.139, 0.124, 0.123, mint);
+  if (id && cityScreens[id]) {
+    for (const s of cityScreens[id]) {
+      panel(m, s);
+      for (const sx of [-0.42, 0.42]) m.box(s.x + sx, s.y - 0.42, s.z - 0.06, 0.065, 0.36, 0.065, brass);
+    }
+  }
 }
 
 export function buildNeighborhoods(models: ModelMap<CpuMesh>) {
   apartments.forEach((id, i) => install(models, id, (m) => apartment(m, id, i)));
   shops.forEach((id, i) => install(models, id, (m) => shop(m, id, i)));
-  fringe.forEach((id, i) => install(models, id, (m) => cottage(m, i, false)));
-  spHomes.forEach((id, i) => install(models, id, (m) => (i === 5 ? shop(m, id, 5) : cottage(m, i, true))));
+  fringe.forEach((id, i) => install(models, id, (m) => cottage(m, i, false, id)));
+  spHomes.forEach((id, i) => install(models, id, (m) => (i === 5 ? shop(m, id, 5) : cottage(m, i, true, id))));
 }

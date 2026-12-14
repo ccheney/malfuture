@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b70-void" cx="46%" cy="50%" r="62%">
+      <stop offset="0%" stop-color="#422c04" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#422c04" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <filter id="b70-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-1.4" dy="-0.2" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="1.4" dy="0.2" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="1.8" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="7.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.88"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="b70-hbleed" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="18 0.8" result="streak"/>
+      <feComponentTransfer in="streak">
+        <feFuncA type="linear" slope="0.34"/>
+      </feComponentTransfer>
+    </filter>
+    
+    <pattern id="b70-crt" width="2.8" height="2.8" patternUnits="userSpaceOnUse">
+      <rect width="2.8" height="1.06" fill="#000000" fill-opacity="0.44"/>
+      <rect width="0.78" height="2.8" fill="#000000" fill-opacity="0.29"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#040301"/>
+  <rect width="512" height="256" fill="url(#b70-void)"/>
+  <!-- Raw memory address gutter + phosphor-bloomed VT100 disassembly (ZERO card border!) -->
+  <g font-family="'Courier New', monospace" font-weight="700">
+    <g fill="#7c5c18" font-size="12.5">
+      <text x="28" y="68">00401000</text>
+      <text x="28" y="100">00401003</text>
+      <text x="28" y="132">00401006</text>
+      <text x="28" y="164">00401009</text>
+      <text x="28" y="196">0040100D</text>
+    </g>
+    <line x1="108" y1="36" x2="108" y2="216" stroke="#7c5c18" stroke-opacity="0.45" stroke-width="1.2"/>
+    <g filter="url(#b70-cg)" font-size="21">
+      <text x="128" y="68" fill="#ffe066">MOV  AX, 0xCAFE</text>
+      <text x="128" y="100" fill="#ffe066">XOR  AX, 0x1337</text>
+      <text x="128" y="132" fill="#ffe066">ROL  AX, 4</text>
+      <text x="128" y="164" fill="#52ff78">CMP  AX, [PORT]</text>
+      <text x="128" y="196" fill="#ff5448">JE   //RING0.SYN</text>
+      <rect x="342" y="180" width="12" height="18" fill="#ffe066"/>
+    </g>
+    <text x="28" y="232" font-size="10" letter-spacing="2.4" fill="#a87a1c">RING-0 // NO RESUME REQUIRED</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b70-crt)"/>
+</svg>

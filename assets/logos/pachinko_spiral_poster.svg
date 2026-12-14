@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b18-void" cx="50%" cy="50%" r="60%">
+      <stop offset="0%" stop-color="#42085c" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#42085c" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="b18-steel" cx="35%" cy="30%" r="65%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="50%" stop-color="#7ef8ff"/>
+      <stop offset="100%" stop-color="#143268"/>
+    </radialGradient>
+    
+    <filter id="b18-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.2" dy="-0.3" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.2" dy="0.3" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b18-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.32"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.21"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#020106"/>
+  <rect width="512" height="256" fill="url(#b18-void)"/>
+  <g filter="url(#b18-cg)">
+    <circle cx="256" cy="128" r="22" fill="none" stroke="#ff24a8" stroke-opacity="0.67" stroke-width="2.2" stroke-dasharray="14 8"/><circle cx="256" cy="128" r="48" fill="none" stroke="#2cf4ff" stroke-opacity="0.61" stroke-width="2.2" stroke-dasharray="14 8"/><circle cx="256" cy="128" r="74" fill="none" stroke="#ff24a8" stroke-opacity="0.56" stroke-width="2.2" stroke-dasharray="14 8"/><circle cx="256" cy="128" r="100" fill="none" stroke="#2cf4ff" stroke-opacity="0.5" stroke-width="2.2" stroke-dasharray="14 8"/><circle cx="256" cy="128" r="126" fill="none" stroke="#ff24a8" stroke-opacity="0.44" stroke-width="2.2" stroke-dasharray="14 8"/><circle cx="256" cy="128" r="152" fill="none" stroke="#2cf4ff" stroke-opacity="0.39" stroke-width="2.2" stroke-dasharray="14 8"/><circle cx="256" cy="128" r="178" fill="none" stroke="#ff24a8" stroke-opacity="0.33" stroke-width="2.2" stroke-dasharray="14 8"/><circle cx="256" cy="128" r="204" fill="none" stroke="#2cf4ff" stroke-opacity="0.27" stroke-width="2.2" stroke-dasharray="14 8"/><circle cx="256" cy="128" r="230" fill="none" stroke="#ff24a8" stroke-opacity="0.21" stroke-width="2.2" stroke-dasharray="14 8"/>
+    <circle cx="289.12" cy="128" r="3.2" fill="url(#b18-steel)"/><circle cx="199.02" cy="155.24" r="4.6" fill="#ffe438"/><circle cx="264.35" cy="78.33" r="6" fill="#ff2ca8"/><circle cx="322.69" cy="173.38" r="7.4" fill="url(#b18-steel)"/><circle cx="136.42" cy="116.96" r="8.8" fill="#ffe438"/><circle cx="367.26" cy="91.07" r="3.2" fill="#ff2ca8"/><circle cx="219.32" cy="199.19" r="4.6" fill="url(#b18-steel)"/><circle cx="186.88" cy="58.57" r="6" fill="#ffe438"/><circle cx="404.44" cy="156.28" r="7.4" fill="#ff2ca8"/><circle cx="102.93" cy="160.97" r="8.8" fill="url(#b18-steel)"/><circle cx="329.22" cy="46.36" r="3.2" fill="#ffe438"/><circle cx="309.75" cy="217.4" r="4.6" fill="#ff2ca8"/><circle cx="94.99" cy="79.32" r="6" fill="url(#b18-steel)"/><circle cx="443.85" cy="106.45" r="7.4" fill="#ffe438"/><circle cx="141.93" cy="212.66" r="8.8" fill="#ff2ca8"/><circle cx="229.75" cy="22.37" r="3.2" fill="url(#b18-steel)"/><circle cx="416.4" cy="198.52" r="4.6" fill="#ffe438"/><circle cx="40.99" cy="132.65" r="6" fill="#ff2ca8"/><circle cx="412.27" cy="46.86" r="7.4" fill="url(#b18-steel)"/><circle cx="245.59" cy="245.58" r="8.8" fill="#ffe438"/><circle cx="108.23" cy="35.63" r="3.2" fill="#ff2ca8"/><circle cx="489.39" cy="144.38" r="4.6" fill="url(#b18-steel)"/><circle cx="58.8" cy="199.6" r="6" fill="#ffe438"/><circle cx="380.04" cy="240.92" r="8.8" fill="url(#b18-steel)"/><circle cx="14.09" cy="87.74" r="3.2" fill="#ffe438"/><circle cx="490.47" cy="71.47" r="4.6" fill="#ff2ca8"/><circle cx="495.84" cy="193.75" r="8.8" fill="#ff2ca8"/><circle cx="29.23" cy="36.39" r="7.4" fill="url(#b18-steel)"/><circle cx="56.12" cy="240.75" r="3.2" fill="#ff2ca8"/><circle cx="458.76" cy="244.59" r="6" fill="#ffe438"/>
+    <!-- Blinding geometric diamond prize core -->
+    <polygon points="256,74 304,128 256,182 208,128" fill="#050312" stroke="#ffe438" stroke-width="3.6"/>
+    <polygon points="256,94 286,128 256,162 226,128" fill="#ff24a8" fill-opacity="0.72" stroke="#5cf8ff" stroke-width="2.4"/>
+    <polygon points="256,112 270,128 256,144 242,128" fill="#ffffff"/>
+  </g>
+  <rect width="512" height="256" fill="url(#b18-crt)"/>
+</svg>

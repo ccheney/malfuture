@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b32-void" cx="50%" cy="42%" r="60%">
+      <stop offset="0%" stop-color="#4c2c06" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#4c2c06" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <filter id="b32-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.2" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.2" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="b32-vbleed" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="1.4 34" result="streak"/>
+      <feComponentTransfer in="streak">
+        <feFuncA type="linear" slope="0.7"/>
+      </feComponentTransfer>
+    </filter>
+    
+    <pattern id="b32-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.32"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.21"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#020205"/>
+  <rect width="512" height="256" fill="url(#b32-void)"/>
+  <g><line x1="-240" y1="256" x2="176" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="-178" y1="256" x2="186" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="-116" y1="256" x2="196" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="-54" y1="256" x2="206" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="8" y1="256" x2="216" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="70" y1="256" x2="226" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="132" y1="256" x2="236" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="194" y1="256" x2="246" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="256" y1="256" x2="256" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="318" y1="256" x2="266" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="380" y1="256" x2="276" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="442" y1="256" x2="286" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="504" y1="256" x2="296" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="566" y1="256" x2="306" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="628" y1="256" x2="316" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="690" y1="256" x2="326" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="752" y1="256" x2="336" y2="188" stroke="#3cf8ff" stroke-opacity="0.32" stroke-width="1"/><line x1="0" y1="194" x2="512" y2="194" stroke="#3cf8ff" stroke-opacity="0.24" stroke-width="1"/><line x1="0" y1="204" x2="512" y2="204" stroke="#3cf8ff" stroke-opacity="0.24" stroke-width="1"/><line x1="0" y1="218" x2="512" y2="218" stroke="#3cf8ff" stroke-opacity="0.24" stroke-width="1"/><line x1="0" y1="236" x2="512" y2="236" stroke="#3cf8ff" stroke-opacity="0.24" stroke-width="1"/></g>
+  <line x1="0" y1="188" x2="512" y2="188" stroke="#ffd448" stroke-opacity="0.6" stroke-width="1.5"/>
+  <!-- Blinding vertical singularity beam -->
+  <rect x="252" y="0" width="8" height="256" fill="#ffd858" filter="url(#b32-vbleed)"/>
+  <g filter="url(#b32-cg)">
+    <!-- Intersecting Keplerian brass & cyan orbital rings -->
+    <ellipse cx="256" cy="112" rx="188" ry="42" fill="none" stroke="#ff3848" stroke-width="2" transform="rotate(-14 256 112)"/>
+    <ellipse cx="256" cy="112" rx="188" ry="42" fill="none" stroke="#ffd848" stroke-width="2" transform="rotate(14 256 112)"/>
+    <ellipse cx="256" cy="112" rx="126" ry="74" fill="none" stroke="#3cf8ff" stroke-opacity="0.58" stroke-width="1.6"/>
+    <!-- Floating brutalist obsidian inverted monolith pyramid -->
+    <polygon points="184,48 328,48 256,192" fill="#04040a" stroke="#ffd848" stroke-width="3.2"/>
+    <polygon points="256,48 328,48 256,192" fill="#181224" fill-opacity="0.5"/>
+    <!-- Blinding horizontal cyan slit-eye -->
+    <path d="M 218 96 Q 256 76 294 96 Q 256 116 218 96 Z" fill="#02060c" stroke="#3cf8ff" stroke-width="2.6"/>
+    <circle cx="256" cy="96" r="8" fill="#ffffff"/>
+  </g>
+  <rect width="512" height="256" fill="url(#b32-crt)"/>
+</svg>

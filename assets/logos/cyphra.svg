@@ -1,0 +1,137 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    <radialGradient id="cp-bg" cx="46%" cy="52%" r="56%">
+      <stop offset="0%" stop-color="#140c18"/>
+      <stop offset="56%" stop-color="#040308"/>
+      <stop offset="100%" stop-color="#010102"/>
+    </radialGradient>
+    <clipPath id="cp-prism-clip">
+      <path d="M 134 62 L 184 92 V 164 L 134 194 L 84 164 V 92 Z M 134 102 L 158 128 L 134 154 L 110 128 Z" clip-rule="evenodd"/>
+    </clipPath>
+    
+    <filter id="cp-smear" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="22 3.5"/>
+    </filter>
+    
+    <filter id="cp-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="6.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.85"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="cp-txt-glow" x="-30%" y="-30%" width="160%" height="160%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="SourceGraphic" stdDeviation="5.8" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.85"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="cp-scan" width="4" height="3" patternUnits="userSpaceOnUse">
+      <rect width="4" height="1.32" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+
+  <rect width="512" height="256" fill="url(#cp-bg)"/>
+
+  <!-- Anamorphic Horizontal Rainbow CRT Light-Smear -->
+  <g filter="url(#cp-smear)" opacity="0.5">
+    <rect x="82" y="68" width="116" height="20" fill="#52e848"/>
+    <rect x="72" y="96" width="156" height="22" fill="#ffb818"/>
+    <rect x="70" y="124" width="210" height="22" fill="#ff2c28"/>
+    <rect x="84" y="152" width="358" height="20" fill="#ff1e7a"/>
+    <rect x="92" y="176" width="350" height="18" fill="#1caaff"/>
+  </g>
+
+  <!-- Extended Hot Magenta & Cyan-Blue Scanline Rails -->
+  <g filter="url(#cp-glow)">
+    <rect x="134" y="152" width="308" height="2.75" fill="#ff1e7a"/>
+    <rect x="134" y="156.2" width="308" height="2.75" fill="#ff1e7a"/>
+    <rect x="134" y="160.4" width="308" height="2.75" fill="#ff1e7a"/>
+    <rect x="134" y="164.6" width="308" height="2.75" fill="#ff1e7a"/>
+    <rect x="134" y="168.8" width="308" height="2.75" fill="#ff1e7a"/>
+    <rect x="134" y="176" width="308" height="2.75" fill="#1caaff"/>
+    <rect x="134" y="180.2" width="308" height="2.75" fill="#1caaff"/>
+    <rect x="134" y="184.4" width="308" height="2.75" fill="#1caaff"/>
+    <rect x="134" y="188.6" width="308" height="2.75" fill="#1caaff"/>
+    <rect x="134" y="192.8" width="308" height="2.75" fill="#1caaff"/>
+  </g>
+
+  <!-- 6-Band Rainbow CRT Scanline Hex-Prism Emblem (100% geometric, zero fruit silhouette!) -->
+  <g filter="url(#cp-glow)">
+    <g clip-path="url(#cp-prism-clip)">
+      <rect x="78" y="62" width="114" height="2.75" fill="#4ee848"/>
+      <rect x="78" y="66.2" width="114" height="2.75" fill="#4ee848"/>
+      <rect x="78" y="70.4" width="114" height="2.75" fill="#4ee848"/>
+      <rect x="78" y="74.6" width="114" height="2.75" fill="#4ee848"/>
+      <rect x="78" y="78.8" width="114" height="2.75" fill="#4ee848"/>
+      <rect x="78" y="83" width="114" height="2.75" fill="#4ee848"/>
+      <rect x="78" y="88" width="114" height="2.75" fill="#ffe424"/>
+      <rect x="78" y="92.2" width="114" height="2.75" fill="#ffe424"/>
+      <rect x="78" y="96.4" width="114" height="2.75" fill="#ffe424"/>
+      <rect x="78" y="100.6" width="114" height="2.75" fill="#ffe424"/>
+      <rect x="78" y="104.8" width="114" height="2.75" fill="#ffe424"/>
+      <rect x="78" y="110" width="114" height="2.75" fill="#ff8a14"/>
+      <rect x="78" y="114.2" width="114" height="2.75" fill="#ff8a14"/>
+      <rect x="78" y="118.4" width="114" height="2.75" fill="#ff8a14"/>
+      <rect x="78" y="122.6" width="114" height="2.75" fill="#ff8a14"/>
+      <rect x="78" y="126.8" width="114" height="2.75" fill="#ff8a14"/>
+      <rect x="78" y="132" width="114" height="2.75" fill="#ff2828"/>
+      <rect x="78" y="136.2" width="114" height="2.75" fill="#ff2828"/>
+      <rect x="78" y="140.4" width="114" height="2.75" fill="#ff2828"/>
+      <rect x="78" y="144.6" width="114" height="2.75" fill="#ff2828"/>
+      <rect x="78" y="148.8" width="114" height="2.75" fill="#ff2828"/>
+      <rect x="78" y="152" width="114" height="2.75" fill="#ff1e7a"/>
+      <rect x="78" y="156.2" width="114" height="2.75" fill="#ff1e7a"/>
+      <rect x="78" y="160.4" width="114" height="2.75" fill="#ff1e7a"/>
+      <rect x="78" y="164.6" width="114" height="2.75" fill="#ff1e7a"/>
+      <rect x="78" y="168.8" width="114" height="2.75" fill="#ff1e7a"/>
+      <rect x="78" y="176" width="114" height="2.75" fill="#1caaff"/>
+      <rect x="78" y="180.2" width="114" height="2.75" fill="#1caaff"/>
+      <rect x="78" y="184.4" width="114" height="2.75" fill="#1caaff"/>
+      <rect x="78" y="188.6" width="114" height="2.75" fill="#1caaff"/>
+      <rect x="78" y="192.8" width="114" height="2.75" fill="#1caaff"/>
+    </g>
+    <!-- Crisp inner diamond highlight glint -->
+    <polygon points="134,116 144,128 134,140 124,128" fill="#ffffff" fill-opacity="0.88"/>
+  </g>
+
+  <!-- Clean dark knockout halo around wordmark so 'y' and 'p' descenders slice cleanly across the magenta rail -->
+  <path d="M 287.32 127 A 21 21 0 1 0 329.32 127 A 21 21 0 1 0 287.32 127 Z M 299.12 127 A 9.2 9.2 0 1 0 317.52 127 A 9.2 9.2 0 1 0 299.12 127 Z M 406.48 127 A 21 21 0 1 0 448.48 127 A 21 21 0 1 0 406.48 127 Z M 418.28 127 A 9.2 9.2 0 1 0 436.68 127 A 9.2 9.2 0 1 0 418.28 127 Z" fill="#020205" fill-rule="evenodd" stroke="#020205" stroke-width="6.2" stroke-linejoin="round"/>
+      <path d="M 240.09 114.8 A 21 21 0 1 0 240.09 139.2 L 230.49 132.35 A 9.2 9.2 0 1 1 230.49 121.65 Z M 244.24 106 H 256.04 V 128.26 A 7.94 7.94 0 0 0 271.92 128.26 V 106 H 283.72 V 128.26 A 19.74 19.74 0 0 1 244.24 128.26 Z M 271.92 106 H 283.72 V 173 H 271.92 Z M 287.32 106 H 299.12 V 173 H 287.32 Z M 332.92 86 H 344.72 V 148 H 332.92 Z M 332.92 125.74 A 19.74 19.74 0 0 1 372.4 125.74 V 148 H 360.6 V 125.74 A 7.94 7.94 0 0 0 344.72 125.74 Z M 376 106 H 387.8 V 113.32 Q 393.97 106 402.88 106 V 117.56 Q 389.26 117.56 387.8 123.64 V 148 H 376 Z M 436.68 106 H 448.48 V 148 H 436.68 Z" fill="#020205" fill-rule="nonzero" stroke="#020205" stroke-width="6.2" stroke-linejoin="round"/>
+
+  <!-- RGB Chromatic Fringe + Pure White Lowercase Wordmark: cyphra -->
+  <g transform="translate(-1.8, 0)" opacity="0.6">
+    <path d="M 287.32 127 A 21 21 0 1 0 329.32 127 A 21 21 0 1 0 287.32 127 Z M 299.12 127 A 9.2 9.2 0 1 0 317.52 127 A 9.2 9.2 0 1 0 299.12 127 Z M 406.48 127 A 21 21 0 1 0 448.48 127 A 21 21 0 1 0 406.48 127 Z M 418.28 127 A 9.2 9.2 0 1 0 436.68 127 A 9.2 9.2 0 1 0 418.28 127 Z" fill="#ff5424" fill-rule="evenodd"/>
+      <path d="M 240.09 114.8 A 21 21 0 1 0 240.09 139.2 L 230.49 132.35 A 9.2 9.2 0 1 1 230.49 121.65 Z M 244.24 106 H 256.04 V 128.26 A 7.94 7.94 0 0 0 271.92 128.26 V 106 H 283.72 V 128.26 A 19.74 19.74 0 0 1 244.24 128.26 Z M 271.92 106 H 283.72 V 173 H 271.92 Z M 287.32 106 H 299.12 V 173 H 287.32 Z M 332.92 86 H 344.72 V 148 H 332.92 Z M 332.92 125.74 A 19.74 19.74 0 0 1 372.4 125.74 V 148 H 360.6 V 125.74 A 7.94 7.94 0 0 0 344.72 125.74 Z M 376 106 H 387.8 V 113.32 Q 393.97 106 402.88 106 V 117.56 Q 389.26 117.56 387.8 123.64 V 148 H 376 Z M 436.68 106 H 448.48 V 148 H 436.68 Z" fill="#ff5424" fill-rule="nonzero"/>
+  </g>
+  <g transform="translate(1.8, 0)" opacity="0.6">
+    <path d="M 287.32 127 A 21 21 0 1 0 329.32 127 A 21 21 0 1 0 287.32 127 Z M 299.12 127 A 9.2 9.2 0 1 0 317.52 127 A 9.2 9.2 0 1 0 299.12 127 Z M 406.48 127 A 21 21 0 1 0 448.48 127 A 21 21 0 1 0 406.48 127 Z M 418.28 127 A 9.2 9.2 0 1 0 436.68 127 A 9.2 9.2 0 1 0 418.28 127 Z" fill="#24d8ff" fill-rule="evenodd"/>
+      <path d="M 240.09 114.8 A 21 21 0 1 0 240.09 139.2 L 230.49 132.35 A 9.2 9.2 0 1 1 230.49 121.65 Z M 244.24 106 H 256.04 V 128.26 A 7.94 7.94 0 0 0 271.92 128.26 V 106 H 283.72 V 128.26 A 19.74 19.74 0 0 1 244.24 128.26 Z M 271.92 106 H 283.72 V 173 H 271.92 Z M 287.32 106 H 299.12 V 173 H 287.32 Z M 332.92 86 H 344.72 V 148 H 332.92 Z M 332.92 125.74 A 19.74 19.74 0 0 1 372.4 125.74 V 148 H 360.6 V 125.74 A 7.94 7.94 0 0 0 344.72 125.74 Z M 376 106 H 387.8 V 113.32 Q 393.97 106 402.88 106 V 117.56 Q 389.26 117.56 387.8 123.64 V 148 H 376 Z M 436.68 106 H 448.48 V 148 H 436.68 Z" fill="#24d8ff" fill-rule="nonzero"/>
+  </g>
+  <g filter="url(#cp-txt-glow)">
+    <path d="M 287.32 127 A 21 21 0 1 0 329.32 127 A 21 21 0 1 0 287.32 127 Z M 299.12 127 A 9.2 9.2 0 1 0 317.52 127 A 9.2 9.2 0 1 0 299.12 127 Z M 406.48 127 A 21 21 0 1 0 448.48 127 A 21 21 0 1 0 406.48 127 Z M 418.28 127 A 9.2 9.2 0 1 0 436.68 127 A 9.2 9.2 0 1 0 418.28 127 Z" fill="#f8fcff" fill-rule="evenodd"/>
+      <path d="M 240.09 114.8 A 21 21 0 1 0 240.09 139.2 L 230.49 132.35 A 9.2 9.2 0 1 1 230.49 121.65 Z M 244.24 106 H 256.04 V 128.26 A 7.94 7.94 0 0 0 271.92 128.26 V 106 H 283.72 V 128.26 A 19.74 19.74 0 0 1 244.24 128.26 Z M 271.92 106 H 283.72 V 173 H 271.92 Z M 287.32 106 H 299.12 V 173 H 287.32 Z M 332.92 86 H 344.72 V 148 H 332.92 Z M 332.92 125.74 A 19.74 19.74 0 0 1 372.4 125.74 V 148 H 360.6 V 125.74 A 7.94 7.94 0 0 0 344.72 125.74 Z M 376 106 H 387.8 V 113.32 Q 393.97 106 402.88 106 V 117.56 Q 389.26 117.56 387.8 123.64 V 148 H 376 Z M 436.68 106 H 448.48 V 148 H 436.68 Z" fill="#f8fcff" fill-rule="nonzero"/>
+    <path d="M 287.32 127 A 21 21 0 1 0 329.32 127 A 21 21 0 1 0 287.32 127 Z M 299.12 127 A 9.2 9.2 0 1 0 317.52 127 A 9.2 9.2 0 1 0 299.12 127 Z M 406.48 127 A 21 21 0 1 0 448.48 127 A 21 21 0 1 0 406.48 127 Z M 418.28 127 A 9.2 9.2 0 1 0 436.68 127 A 9.2 9.2 0 1 0 418.28 127 Z" fill="url(#cp-scan)" fill-rule="evenodd" opacity="0.48"/>
+      <path d="M 240.09 114.8 A 21 21 0 1 0 240.09 139.2 L 230.49 132.35 A 9.2 9.2 0 1 1 230.49 121.65 Z M 244.24 106 H 256.04 V 128.26 A 7.94 7.94 0 0 0 271.92 128.26 V 106 H 283.72 V 128.26 A 19.74 19.74 0 0 1 244.24 128.26 Z M 271.92 106 H 283.72 V 173 H 271.92 Z M 287.32 106 H 299.12 V 173 H 287.32 Z M 332.92 86 H 344.72 V 148 H 332.92 Z M 332.92 125.74 A 19.74 19.74 0 0 1 372.4 125.74 V 148 H 360.6 V 125.74 A 7.94 7.94 0 0 0 344.72 125.74 Z M 376 106 H 387.8 V 113.32 Q 393.97 106 402.88 106 V 117.56 Q 389.26 117.56 387.8 123.64 V 148 H 376 Z M 436.68 106 H 448.48 V 148 H 436.68 Z" fill="url(#cp-scan)" fill-rule="nonzero" opacity="0.48"/>
+  </g>
+
+  <rect x="316" y="152" width="128" height="21" fill="#030208" fill-opacity="0.9"/>
+  <g filter="url(#cp-txt-glow)">
+    <text x="440" y="161.5" text-anchor="end" font-family="'Arial', 'Helvetica Neue', sans-serif" font-size="8.2" font-weight="700" letter-spacing="0.6" fill="#f4fbff">PERSONAL COMPUTING</text>
+    <text x="440" y="170.8" text-anchor="end" font-family="'Arial', 'Helvetica Neue', sans-serif" font-size="8.2" font-weight="700" letter-spacing="0.6" fill="#f4fbff">INDUSTRIES</text>
+  </g>
+</svg>

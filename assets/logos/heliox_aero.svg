@@ -1,0 +1,89 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b37-void" cx="36%" cy="50%" r="62%">
+      <stop offset="0%" stop-color="#642408" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#642408" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="b37-flame" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#ff2814"/>
+      <stop offset="55%" stop-color="#ff9418"/>
+      <stop offset="100%" stop-color="#fff482"/>
+    </linearGradient>
+    <linearGradient id="b37-chrome" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ffffff"/>
+      <stop offset="52%" stop-color="#dcf6ff"/>
+      <stop offset="100%" stop-color="#6ee4ff"/>
+    </linearGradient>
+    
+    <pattern id="b37-smask-pat" width="8" height="3.8" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.28" fill="#ffffff"/>
+    </pattern>
+    <mask id="b37-smask">
+      <rect width="512" height="256" fill="url(#b37-smask-pat)"/>
+    </mask>
+    
+    <filter id="b37-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2.2" dy="-0.3" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2.2" dy="0.3" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.92"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="b37-hbleed" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="30 1.2" result="streak"/>
+      <feComponentTransfer in="streak">
+        <feFuncA type="linear" slope="0.55"/>
+      </feComponentTransfer>
+    </filter>
+    
+    <pattern id="b37-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#010205"/>
+  <rect width="512" height="256" fill="url(#b37-void)"/>
+  <!-- Sweeping planetary orbital trajectory ring passing behind & in front of HELIOX -->
+  <ellipse cx="238" cy="116" rx="206" ry="52" fill="none" stroke="#36e8ff" stroke-width="2.6" transform="rotate(-14 238 116)" filter="url(#b37-cg)"/>
+  <!-- Sculpted scanline delta-dart launching up-left, interlocked with wordmark -->
+  <g filter="url(#b37-cg)">
+    <polygon points="94,30 144,174 94,142 44,174" fill="url(#b37-flame)" mask="url(#b37-smask)"/>
+    <polygon points="94,30 144,174 94,142 44,174" fill="none" stroke="#ffffff" stroke-width="2.6" stroke-linejoin="round"/>
+    <polygon points="94,74 114,136 94,122 74,136" fill="#010205"/>
+  </g>
+  <!-- Horizontal flame-cyan anamorphic phosphor flare behind wordmark -->
+  <g transform="skewX(-12) translate(24 0)" filter="url(#b37-hbleed)">
+    <path d="M 146 84 H 159 V 110.02 H 179 V 84 H 192 V 148 H 179 V 121.98 H 159 V 148 H 146 Z M 201 84 H 247 V 97 H 214 V 110.02 H 242.4 V 121.98 H 214 V 135 H 247 V 148 H 201 Z M 256 84 H 269 V 135 H 302 V 148 H 256 Z M 312.5 84 H 327.06 V 148 H 312.5 Z M 348.59 84 H 372.51 Q 383.55 84 383.55 95.04 V 136.96 Q 383.55 148 372.51 148 H 348.59 Q 337.55 148 337.55 136.96 V 95.04 Q 337.55 84 348.59 84 Z M 352.23 97 H 368.87 Q 370.55 97 370.55 98.68 V 133.32 Q 370.55 135 368.87 135 H 352.23 Q 350.55 135 350.55 133.32 V 98.68 Q 350.55 97 352.23 97 Z M 392.55 84 H 407.11 L 415.55 110.54 L 423.99 84 H 438.55 L 423.12 116 L 438.55 148 H 423.99 L 415.55 121.46 L 407.11 148 H 392.55 L 407.98 116 Z" fill="#ff7818" fill-rule="evenodd"/>
+  </g>
+  <!-- Custom extruded Eurostile HELIOX -->
+  <g transform="skewX(-12) translate(24 0)" filter="url(#b37-cg)">
+    <path d="M 146 84 H 159 V 110.02 H 179 V 84 H 192 V 148 H 179 V 121.98 H 159 V 148 H 146 Z M 201 84 H 247 V 97 H 214 V 110.02 H 242.4 V 121.98 H 214 V 135 H 247 V 148 H 201 Z M 256 84 H 269 V 135 H 302 V 148 H 256 Z M 312.5 84 H 327.06 V 148 H 312.5 Z M 348.59 84 H 372.51 Q 383.55 84 383.55 95.04 V 136.96 Q 383.55 148 372.51 148 H 348.59 Q 337.55 148 337.55 136.96 V 95.04 Q 337.55 84 348.59 84 Z M 352.23 97 H 368.87 Q 370.55 97 370.55 98.68 V 133.32 Q 370.55 135 368.87 135 H 352.23 Q 350.55 135 350.55 133.32 V 98.68 Q 350.55 97 352.23 97 Z M 392.55 84 H 407.11 L 415.55 110.54 L 423.99 84 H 438.55 L 423.12 116 L 438.55 148 H 423.99 L 415.55 121.46 L 407.11 148 H 392.55 L 407.98 116 Z" fill="#0c2668" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-7 8)"/>
+    <path d="M 146 84 H 159 V 110.02 H 179 V 84 H 192 V 148 H 179 V 121.98 H 159 V 148 H 146 Z M 201 84 H 247 V 97 H 214 V 110.02 H 242.4 V 121.98 H 214 V 135 H 247 V 148 H 201 Z M 256 84 H 269 V 135 H 302 V 148 H 256 Z M 312.5 84 H 327.06 V 148 H 312.5 Z M 348.59 84 H 372.51 Q 383.55 84 383.55 95.04 V 136.96 Q 383.55 148 372.51 148 H 348.59 Q 337.55 148 337.55 136.96 V 95.04 Q 337.55 84 348.59 84 Z M 352.23 97 H 368.87 Q 370.55 97 370.55 98.68 V 133.32 Q 370.55 135 368.87 135 H 352.23 Q 350.55 135 350.55 133.32 V 98.68 Q 350.55 97 352.23 97 Z M 392.55 84 H 407.11 L 415.55 110.54 L 423.99 84 H 438.55 L 423.12 116 L 438.55 148 H 423.99 L 415.55 121.46 L 407.11 148 H 392.55 L 407.98 116 Z" fill="#0c2668" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-5.6 6.4)"/>
+    <path d="M 146 84 H 159 V 110.02 H 179 V 84 H 192 V 148 H 179 V 121.98 H 159 V 148 H 146 Z M 201 84 H 247 V 97 H 214 V 110.02 H 242.4 V 121.98 H 214 V 135 H 247 V 148 H 201 Z M 256 84 H 269 V 135 H 302 V 148 H 256 Z M 312.5 84 H 327.06 V 148 H 312.5 Z M 348.59 84 H 372.51 Q 383.55 84 383.55 95.04 V 136.96 Q 383.55 148 372.51 148 H 348.59 Q 337.55 148 337.55 136.96 V 95.04 Q 337.55 84 348.59 84 Z M 352.23 97 H 368.87 Q 370.55 97 370.55 98.68 V 133.32 Q 370.55 135 368.87 135 H 352.23 Q 350.55 135 350.55 133.32 V 98.68 Q 350.55 97 352.23 97 Z M 392.55 84 H 407.11 L 415.55 110.54 L 423.99 84 H 438.55 L 423.12 116 L 438.55 148 H 423.99 L 415.55 121.46 L 407.11 148 H 392.55 L 407.98 116 Z" fill="#0c2668" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-4.2 4.8)"/>
+    <path d="M 146 84 H 159 V 110.02 H 179 V 84 H 192 V 148 H 179 V 121.98 H 159 V 148 H 146 Z M 201 84 H 247 V 97 H 214 V 110.02 H 242.4 V 121.98 H 214 V 135 H 247 V 148 H 201 Z M 256 84 H 269 V 135 H 302 V 148 H 256 Z M 312.5 84 H 327.06 V 148 H 312.5 Z M 348.59 84 H 372.51 Q 383.55 84 383.55 95.04 V 136.96 Q 383.55 148 372.51 148 H 348.59 Q 337.55 148 337.55 136.96 V 95.04 Q 337.55 84 348.59 84 Z M 352.23 97 H 368.87 Q 370.55 97 370.55 98.68 V 133.32 Q 370.55 135 368.87 135 H 352.23 Q 350.55 135 350.55 133.32 V 98.68 Q 350.55 97 352.23 97 Z M 392.55 84 H 407.11 L 415.55 110.54 L 423.99 84 H 438.55 L 423.12 116 L 438.55 148 H 423.99 L 415.55 121.46 L 407.11 148 H 392.55 L 407.98 116 Z" fill="#0c2668" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-2.8 3.2)"/>
+    <path d="M 146 84 H 159 V 110.02 H 179 V 84 H 192 V 148 H 179 V 121.98 H 159 V 148 H 146 Z M 201 84 H 247 V 97 H 214 V 110.02 H 242.4 V 121.98 H 214 V 135 H 247 V 148 H 201 Z M 256 84 H 269 V 135 H 302 V 148 H 256 Z M 312.5 84 H 327.06 V 148 H 312.5 Z M 348.59 84 H 372.51 Q 383.55 84 383.55 95.04 V 136.96 Q 383.55 148 372.51 148 H 348.59 Q 337.55 148 337.55 136.96 V 95.04 Q 337.55 84 348.59 84 Z M 352.23 97 H 368.87 Q 370.55 97 370.55 98.68 V 133.32 Q 370.55 135 368.87 135 H 352.23 Q 350.55 135 350.55 133.32 V 98.68 Q 350.55 97 352.23 97 Z M 392.55 84 H 407.11 L 415.55 110.54 L 423.99 84 H 438.55 L 423.12 116 L 438.55 148 H 423.99 L 415.55 121.46 L 407.11 148 H 392.55 L 407.98 116 Z" fill="#0c2668" fill-rule="evenodd" fill-opacity="0.95" transform="translate(-1.4 1.6)"/>
+    <path d="M 146 84 H 159 V 110.02 H 179 V 84 H 192 V 148 H 179 V 121.98 H 159 V 148 H 146 Z M 201 84 H 247 V 97 H 214 V 110.02 H 242.4 V 121.98 H 214 V 135 H 247 V 148 H 201 Z M 256 84 H 269 V 135 H 302 V 148 H 256 Z M 312.5 84 H 327.06 V 148 H 312.5 Z M 348.59 84 H 372.51 Q 383.55 84 383.55 95.04 V 136.96 Q 383.55 148 372.51 148 H 348.59 Q 337.55 148 337.55 136.96 V 95.04 Q 337.55 84 348.59 84 Z M 352.23 97 H 368.87 Q 370.55 97 370.55 98.68 V 133.32 Q 370.55 135 368.87 135 H 352.23 Q 350.55 135 350.55 133.32 V 98.68 Q 350.55 97 352.23 97 Z M 392.55 84 H 407.11 L 415.55 110.54 L 423.99 84 H 438.55 L 423.12 116 L 438.55 148 H 423.99 L 415.55 121.46 L 407.11 148 H 392.55 L 407.98 116 Z" fill="url(#b37-chrome)" fill-rule="evenodd"/>
+  </g>
+  <!-- Glowing thruster rule + minimal corporate tagline -->
+  <g filter="url(#b37-cg)">
+    <rect x="150" y="164" width="322" height="4" fill="url(#b37-flame)"/>
+    <text x="311" y="192" text-anchor="middle" font-family="'Arial', sans-serif" font-size="12" font-weight="800" letter-spacing="4.2" fill="#88f4ff">ORBITAL PROPULSION DYNAMICS</text>
+    <text x="311" y="214" text-anchor="middle" font-family="'Courier New', monospace" font-size="10" font-weight="700" letter-spacing="3" fill="#ff9e42">LEO TO LAGRANGE // HEAVY LIFT</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b37-crt)"/>
+</svg>

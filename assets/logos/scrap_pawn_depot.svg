@@ -1,0 +1,68 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b23-void" cx="36%" cy="50%" r="62%">
+      <stop offset="0%" stop-color="#243a04" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#243a04" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <pattern id="b23-smask-pat" width="8" height="4.2" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.35" fill="#ffffff"/>
+    </pattern>
+    <mask id="b23-smask">
+      <rect width="512" height="256" fill="url(#b23-smask-pat)"/>
+    </mask>
+    
+    <filter id="b23-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="7.6" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.88"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b23-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#040502"/>
+  <rect width="512" height="256" fill="url(#b23-void)"/>
+  <!-- Brutalist diagonal industrial hazard stripes slashing top-right & bottom-right corners -->
+  <g fill="#ffe01a" fill-opacity="0.88">
+    <polygon points="410,0 442,0 512,70 512,102"/>
+    <polygon points="462,0 494,0 512,18 512,50"/>
+  </g>
+  <!-- Oversized cropped monumental "8" bleeding vertically -->
+  <g filter="url(#b23-cg)">
+    <path d="M 27.68 20 H 150.32 Q 162 20 162 31.68 V 224.32 Q 162 236 150.32 236 H 27.68 Q 16 236 16 224.32 V 31.68 Q 16 20 27.68 20 Z M 53.5 52.4 H 124.5 Q 126 52.4 126 53.9 V 106.7 Q 126 108.2 124.5 108.2 H 53.5 Q 52 108.2 52 106.7 V 53.9 Q 52 52.4 53.5 52.4 Z M 53.5 147.8 H 124.5 Q 126 147.8 126 149.3 V 202.1 Q 126 203.6 124.5 203.6 H 53.5 Q 52 203.6 52 202.1 V 149.3 Q 52 147.8 53.5 147.8 Z" fill="#0c3a16" fill-rule="evenodd" fill-opacity="0.9" transform="translate(8 8)"/>
+    <path d="M 27.68 20 H 150.32 Q 162 20 162 31.68 V 224.32 Q 162 236 150.32 236 H 27.68 Q 16 236 16 224.32 V 31.68 Q 16 20 27.68 20 Z M 53.5 52.4 H 124.5 Q 126 52.4 126 53.9 V 106.7 Q 126 108.2 124.5 108.2 H 53.5 Q 52 108.2 52 106.7 V 53.9 Q 52 52.4 53.5 52.4 Z M 53.5 147.8 H 124.5 Q 126 147.8 126 149.3 V 202.1 Q 126 203.6 124.5 203.6 H 53.5 Q 52 203.6 52 202.1 V 149.3 Q 52 147.8 53.5 147.8 Z" fill="#0c3a16" fill-rule="evenodd" fill-opacity="0.9" transform="translate(6.4 6.4)"/>
+    <path d="M 27.68 20 H 150.32 Q 162 20 162 31.68 V 224.32 Q 162 236 150.32 236 H 27.68 Q 16 236 16 224.32 V 31.68 Q 16 20 27.68 20 Z M 53.5 52.4 H 124.5 Q 126 52.4 126 53.9 V 106.7 Q 126 108.2 124.5 108.2 H 53.5 Q 52 108.2 52 106.7 V 53.9 Q 52 52.4 53.5 52.4 Z M 53.5 147.8 H 124.5 Q 126 147.8 126 149.3 V 202.1 Q 126 203.6 124.5 203.6 H 53.5 Q 52 203.6 52 202.1 V 149.3 Q 52 147.8 53.5 147.8 Z" fill="#0c3a16" fill-rule="evenodd" fill-opacity="0.9" transform="translate(4.8 4.8)"/>
+    <path d="M 27.68 20 H 150.32 Q 162 20 162 31.68 V 224.32 Q 162 236 150.32 236 H 27.68 Q 16 236 16 224.32 V 31.68 Q 16 20 27.68 20 Z M 53.5 52.4 H 124.5 Q 126 52.4 126 53.9 V 106.7 Q 126 108.2 124.5 108.2 H 53.5 Q 52 108.2 52 106.7 V 53.9 Q 52 52.4 53.5 52.4 Z M 53.5 147.8 H 124.5 Q 126 147.8 126 149.3 V 202.1 Q 126 203.6 124.5 203.6 H 53.5 Q 52 203.6 52 202.1 V 149.3 Q 52 147.8 53.5 147.8 Z" fill="#0c3a16" fill-rule="evenodd" fill-opacity="0.9" transform="translate(3.2 3.2)"/>
+    <path d="M 27.68 20 H 150.32 Q 162 20 162 31.68 V 224.32 Q 162 236 150.32 236 H 27.68 Q 16 236 16 224.32 V 31.68 Q 16 20 27.68 20 Z M 53.5 52.4 H 124.5 Q 126 52.4 126 53.9 V 106.7 Q 126 108.2 124.5 108.2 H 53.5 Q 52 108.2 52 106.7 V 53.9 Q 52 52.4 53.5 52.4 Z M 53.5 147.8 H 124.5 Q 126 147.8 126 149.3 V 202.1 Q 126 203.6 124.5 203.6 H 53.5 Q 52 203.6 52 202.1 V 149.3 Q 52 147.8 53.5 147.8 Z" fill="#0c3a16" fill-rule="evenodd" fill-opacity="0.9" transform="translate(1.6 1.6)"/>
+    <path d="M 27.68 20 H 150.32 Q 162 20 162 31.68 V 224.32 Q 162 236 150.32 236 H 27.68 Q 16 236 16 224.32 V 31.68 Q 16 20 27.68 20 Z M 53.5 52.4 H 124.5 Q 126 52.4 126 53.9 V 106.7 Q 126 108.2 124.5 108.2 H 53.5 Q 52 108.2 52 106.7 V 53.9 Q 52 52.4 53.5 52.4 Z M 53.5 147.8 H 124.5 Q 126 147.8 126 149.3 V 202.1 Q 126 203.6 124.5 203.6 H 53.5 Q 52 203.6 52 202.1 V 149.3 Q 52 147.8 53.5 147.8 Z" fill="#48ff64" mask="url(#b23-smask)" fill-rule="evenodd"/>
+    <path d="M 27.68 20 H 150.32 Q 162 20 162 31.68 V 224.32 Q 162 236 150.32 236 H 27.68 Q 16 236 16 224.32 V 31.68 Q 16 20 27.68 20 Z M 53.5 52.4 H 124.5 Q 126 52.4 126 53.9 V 106.7 Q 126 108.2 124.5 108.2 H 53.5 Q 52 108.2 52 106.7 V 53.9 Q 52 52.4 53.5 52.4 Z M 53.5 147.8 H 124.5 Q 126 147.8 126 149.3 V 202.1 Q 126 203.6 124.5 203.6 H 53.5 Q 52 203.6 52 202.1 V 149.3 Q 52 147.8 53.5 147.8 Z" fill="none" stroke="#c8ffd0" stroke-width="2.8" fill-rule="evenodd"/>
+  </g>
+  <!-- Heavy stenciled PAWN lockup -->
+  <g filter="url(#b23-cg)">
+    <text x="196" y="48" font-family="'Courier New', monospace" font-size="14" font-weight="900" letter-spacing="5" fill="#48ff64">LUCKY // 24H SALVAGE</text>
+    <path d="M 196 62 H 233.16 Q 250 62 250 78.84 V 83.44 Q 250 100.28 233.16 100.28 H 210 V 128 H 196 Z M 216.82 74.32 H 229.88 Q 236.7 74.32 236.7 81.14 V 81.14 Q 236.7 87.96 229.88 87.96 H 216.82 Q 210 87.96 210 81.14 V 81.14 Q 210 74.32 216.82 74.32 Z M 277.28 62 H 296.72 L 314 128 H 298.88 L 292.4 115.24 H 281.6 L 275.12 128 H 260 Z M 285.5 78.52 H 288.5 L 293.99 102.92 H 280.01 Z M 324 62 H 336.04 L 341.2 114.15 L 350.8 84.44 H 360.92 L 370.52 114.15 L 375.68 62 H 387.72 L 376.78 128 H 364.25 L 355.86 99.49 L 347.47 128 H 334.94 Z M 397.72 62 H 413.02 L 438.42 109.52 V 62 H 451.72 V 128 H 436.43 L 411.02 80.48 V 128 H 397.72 Z" fill="#ffe224" fill-rule="evenodd"/>
+    <rect x="196" y="144" width="276" height="36" fill="#48ff64"/>
+    <text x="334" y="168.5" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="19" font-weight="900" letter-spacing="2.2" fill="#041206">WE BUY CHROME</text>
+    <text x="334" y="208" text-anchor="middle" font-family="'Courier New', monospace" font-size="11.5" font-weight="700" letter-spacing="2" fill="#ffd868">IMPLANTS · CORES · NO RECEIPT</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b23-crt)"/>
+</svg>

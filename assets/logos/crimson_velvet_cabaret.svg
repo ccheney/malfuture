@@ -1,0 +1,83 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b15-void" cx="32%" cy="52%" r="60%">
+      <stop offset="0%" stop-color="#880628" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#880628" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="b15-fig" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#ff88a8"/>
+      <stop offset="45%" stop-color="#ff1a54"/>
+      <stop offset="100%" stop-color="#9e0844"/>
+    </linearGradient>
+    
+    <pattern id="b15-smask-pat" width="8" height="4.4" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.38" fill="#ffffff"/>
+    </pattern>
+    <mask id="b15-smask">
+      <rect width="512" height="256" fill="url(#b15-smask-pat)"/>
+    </mask>
+    
+    <filter id="b15-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2" dy="-0.3" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2" dy="0.3" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2.2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="9" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <filter id="b15-hbleed" x="-45%" y="-45%" width="190%" height="190%" color-interpolation-filters="sRGB">
+      <feGaussianBlur in="SourceGraphic" stdDeviation="32 1.4" result="streak"/>
+      <feComponentTransfer in="streak">
+        <feFuncA type="linear" slope="0.58"/>
+      </feComponentTransfer>
+    </filter>
+    
+    <pattern id="b15-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#020103"/>
+  <rect width="512" height="256" fill="url(#b15-void)"/>
+  <!-- Moody Venetian blind shadow bars across left backdrop -->
+  <g fill="#ff1248" fill-opacity="0.09">
+    <rect x="0" y="34" width="236" height="6"/><rect x="0" y="54" width="236" height="6"/>
+    <rect x="0" y="74" width="236" height="6"/><rect x="0" y="94" width="236" height="6"/>
+    <rect x="0" y="114" width="236" height="6"/><rect x="0" y="134" width="236" height="6"/>
+    <rect x="0" y="154" width="236" height="6"/><rect x="0" y="174" width="236" height="6"/>
+  </g>
+  <!-- Horizontal crimson phosphor smear behind figure -->
+  <g filter="url(#b15-hbleed)">
+    <path d="M 116 256 C 110 218 98 192 98 164 C 98 142 114 128 118 112 C 122 96 106 76 82 54 L 94 44 C 120 68 134 86 142 86 C 150 86 164 68 190 44 L 202 54 C 178 76 162 96 166 112 C 170 128 186 142 186 164 C 186 192 174 218 168 256 Z" fill="#ff1248"/>
+    <circle cx="142" cy="54" r="19" fill="#ff3c78"/>
+  </g>
+  <!-- Scanline-carved neon silhouette + spotlight arc -->
+  <g filter="url(#b15-cg)" mask="url(#b15-smask)">
+    <circle cx="142" cy="54" r="17" fill="url(#b15-fig)"/>
+    <path d="M 116 256 C 110 218 98 192 98 164 C 98 142 114 128 118 112 C 122 96 106 76 82 54 L 94 44 C 120 68 134 86 142 86 C 150 86 164 68 190 44 L 202 54 C 178 76 162 96 166 112 C 170 128 186 142 186 164 C 186 192 174 218 168 256 Z" fill="url(#b15-fig)"/>
+  </g>
+  <path d="M 68 256 V 104 A 74 74 0 0 1 216 104 V 256" fill="none" stroke="#ff2864" stroke-opacity="0.45" stroke-width="2" filter="url(#b15-cg)"/>
+  <!-- Ultra-sleek high-fashion neon noir editorial lockup floating in open black void -->
+  <g filter="url(#b15-cg)">
+    <text x="364" y="88" text-anchor="middle" font-family="'Georgia', serif" font-size="13" font-style="italic" letter-spacing="6" fill="#ff7ca8">MIDNIGHT CABARET</text>
+    <text x="364" y="138" text-anchor="middle" font-family="'Georgia', serif" font-size="40" font-weight="700" letter-spacing="5" fill="#fff2f6">CRIMSON</text>
+    <text x="364" y="176" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="26" font-weight="900" font-style="italic" letter-spacing="11" fill="#ff2458">MIRAGE</text>
+    <line x1="258" y1="194" x2="470" y2="194" stroke="#ff2458" stroke-width="1.4"/>
+    <text x="364" y="218" text-anchor="middle" font-family="'Courier New', monospace" font-size="10.5" font-weight="700" letter-spacing="2.8" fill="#ffb8cc">RED LANTERN WALK · NO RECORDING</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b15-crt)"/>
+</svg>

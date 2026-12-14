@@ -131,14 +131,18 @@ export const ARCHITECTURE_LIGHT_EMITTERS: Record<string, CityLightEmitter> = {
 };
 
 export const ARCHITECTURE_SIGNAGE_MOUNTS: Record<string, Wave7SignageMount[]> = {
-  spSupertreeTower: [{ x: 0, y: 0.72, z: 1.38, w: 1.18, h: 0.34, yaw: 0, slotType: 'monument' }],
+  spSupertreeTower: [
+    { x: 0, y: 0.72, z: 1.38, w: 1.18, h: 0.34, yaw: 0, slotType: 'monument' },
+    { x: 0, y: 1.92, z: 1.02, w: 1.24, h: 0.62, yaw: 0, slotType: 'billboard' },
+  ],
   spVerticalForestTower: [
-    { x: 0, y: 1.42, z: 1.26, w: 1.12, h: 0.36, yaw: 0, slotType: 'wide' },
-    { x: 1.26, y: 2.95, z: 0, w: 0.88, h: 0.34, yaw: Math.PI * 0.5, slotType: 'wide' },
+    { x: 0, y: 1.42, z: 1.26, w: 1.28, h: 0.64, yaw: 0, slotType: 'billboard' },
+    { x: 0, y: 2.95, z: -1.26, w: 1.24, h: 0.62, yaw: Math.PI, slotType: 'billboard' },
+    { x: 1.26, y: 2.95, z: 0, w: 1.12, h: 0.56, yaw: Math.PI * 0.5, slotType: 'billboard' },
   ],
   spArtNouveauHall: [
-    { x: 0, y: 2.48, z: 1.54, w: 1.52, h: 0.34, yaw: 0, slotType: 'marquee' },
-    { x: 0, y: 2.48, z: -1.54, w: 1.52, h: 0.34, yaw: Math.PI, slotType: 'marquee' },
+    { x: 0, y: 2.48, z: 1.54, w: 1.52, h: 0.58, yaw: 0, slotType: 'billboard' },
+    { x: 0, y: 2.48, z: -1.54, w: 1.52, h: 0.58, yaw: Math.PI, slotType: 'billboard' },
   ],
 };
 

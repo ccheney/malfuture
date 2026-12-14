@@ -22,6 +22,12 @@ import {
   SIGNAGE_SLOTS_BY_KIND,
   type SignageState,
 } from '../htmlSignageAtlas.js';
+import {
+  CorpBillboardAtlas,
+  getCorpSlotUv,
+  resolveCyclingCorpBillboard,
+  type CyclingCorpBillboardPick,
+} from '../corpBillboardAtlas.js';
 import { sampleTileFogState } from './groundLayers.js';
 import { SignageBatch } from './signageInstances.js';
 import {
@@ -83,7 +89,7 @@ export interface SignageQuad {
   glitchAmt: number;
   emissive: number;
   seed: number;
-  atlas?: 'live' | 'wayfinding';
+  atlas?: 'live' | 'wayfinding' | 'corp';
   tier?: 'street';
   slotIndex?: number;
   dead?: boolean;
@@ -127,6 +133,7 @@ export interface SignageCollectOptions extends SignageWorldContextOptions {
   waystations?: PropInstanceLike[];
   wayfindingPlan?: WayfindingPlan | null;
   reactiveState?: ReactiveSignState | null;
+  corpAtlasEnabled?: boolean;
   camTargetX?: number;
   camTargetZ?: number;
   maxDist?: number;
@@ -240,6 +247,7 @@ export interface SignageDrawOptions extends SignageWorldContextOptions {
   program?: ProgramLike | null;
   atlas?: SignageAtlasLike | null;
   wayfindingAtlas?: WayfindingAtlas | null;
+  corpAtlas?: CorpBillboardAtlas | null;
   perfLevel?: number;
   camera?: CameraLike | null;
   staticProps?: PropInstanceLike[];
@@ -256,17 +264,19 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   // Tier 1 — Dedicated Signage & Commercial Landmarks
   holoMall: [
     { x: 0, y: 1.92, z: 1.965, w: 3.84, h: 0.42, yaw: 0, slotType: 'market' },
-    { x: -0.58, y: 4.59, z: 0.565, w: 1.68, h: 0.62, yaw: 0, slotType: 'wide' },
+    { x: -0.58, y: 4.59, z: 0.565, w: 1.68, h: 0.78, yaw: 0, slotType: 'billboard' },
+    { x: -0.58, y: 4.59, z: -0.565, w: 1.68, h: 0.78, yaw: Math.PI, slotType: 'billboard' },
     { x: 2.4, y: 2.15, z: 0.28, w: 0.24, h: 1.64, yaw: 0, slotType: 'tall' },
   ],
   holoArcadePlaza: [
     { x: 0, y: 1.1, z: 0.77, w: 1.88, h: 0.34, yaw: 0, slotType: 'marquee' },
-    { x: -0.62, y: 0.5, z: 0.825, w: 0.64, h: 0.4, yaw: 0, slotType: 'wide' },
+    { x: -0.62, y: 0.5, z: 0.825, w: 0.64, h: 0.4, yaw: 0, slotType: 'billboard' },
     { x: 0.62, y: 0.5, z: 0.825, w: 0.64, h: 0.4, yaw: 0, slotType: 'bounty' },
   ],
   neonCapsuleHotel: [
     { x: -1.045, y: 2.0, z: 0.24, w: 0.38, h: 1.84, yaw: -Math.PI * 0.5, slotType: 'hotel' },
     { x: 0.32, y: 2.88, z: 0.94, w: 0.7, h: 0.15, yaw: 0, slotType: 'marquee' },
+    { x: 0.2, y: 1.92, z: 0.96, w: 1.24, h: 0.62, yaw: 0, slotType: 'billboard' },
   ],
   holoMonument: [{ x: 0, y: 2.22, z: 0.31, w: 0.48, h: 0.48, yaw: 0, slotType: 'monument' }],
   rail_waystation: [{ x: 0, y: 2.25, z: 1.075, w: 2.34, h: 0.3, yaw: 0, slotType: 'maglev' }],
@@ -341,6 +351,12 @@ export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
   // Wave 7 Settlement sign mounts (#72)
   marketStall: [{ x: 0, y: 1.78, z: 0.82, w: 0.86, h: 0.28, yaw: 0, slotType: 'market' }],
   shrineGate: [{ x: 0, y: 2.34, z: 0.16, w: 0.64, h: 0.22, yaw: 0, slotType: 'monument' }],
+
+  // District, roadside & campaign architectural screens with pre-built physical housings
+  skylineDriveIn: [{ x: 0, y: 1.135, z: -0.565, w: 1.6, h: 0.84, yaw: 0, slotType: 'billboard' }],
+  alleyStarlightCinema: [{ x: 0, y: 1.23, z: 0.985, w: 1.72, h: 0.48, yaw: 0, slotType: 'billboard' }],
+  alleyJoystickHall: [{ x: 0, y: 1.48, z: 0.798, w: 1.12, h: 0.72, yaw: 0, slotType: 'billboard' }],
+  alleyHighball: [{ x: 0, y: 1.75, z: 0.03, w: 1.32, h: 0.68, yaw: 0, slotType: 'billboard' }],
 };
 
 for (const [skin, source] of Object.entries(variantSource)) {
@@ -369,6 +385,54 @@ function selectSlotIndex(slotType: string, seedInt: number): number {
   const slotsMap = SIGNAGE_SLOTS_BY_KIND as Record<string, number[]>;
   const choices = slotsMap[slotType] || SIGNAGE_SLOTS_BY_KIND.wide;
   return choices[Math.abs(seedInt) % choices.length];
+}
+
+function selectCorpBillboardSlot(
+  propType: string,
+  slotType: string,
+  mountIdx: number,
+  seedBase: number,
+  wx: number,
+  wz: number,
+  aspect: number,
+  timeSec: number,
+  hasMultipleHumans: boolean
+): CyclingCorpBillboardPick | null {
+  // Never override roster marquees (multiplayer player callsigns) or severely tall/ultra-thin strips.
+  if (propType === 'guestMarquee') return null;
+  if (slotType !== 'billboard' && (aspect < 1.25 || aspect > 3.7)) return null;
+
+  const signHash =
+    (Math.imul(seedBase + 131, 2654435761) ^
+      Math.imul(mountIdx + 17, 1013904223) ^
+      Math.imul(Math.round(wx * 4) + 37, 2246822519) ^
+      Math.imul(Math.round(wz * 4) + 73, 3266489917)) >>>
+    0;
+
+  // Explicit 2:1 billboard mounts, drive-ins, cinema panels, hologram pads & notice boards always show cycling billboards.
+  if (
+    slotType === 'billboard' ||
+    propType === 'cinemaPanel' ||
+    propType === 'hologramProjectorPad' ||
+    propType === 'spNoticeBoard' ||
+    propType === 'skylineDriveIn'
+  ) {
+    return resolveCyclingCorpBillboard(signHash, timeSec);
+  }
+  if (propType === 'holoBillboard') {
+    const keepLiveMod = hasMultipleHumans ? 4 : 7;
+    if (signHash % keepLiveMod === 0) return null;
+    return resolveCyclingCorpBillboard(signHash, timeSec);
+  }
+  if (propType === 'neonBillboardStack' && (mountIdx === 1 || mountIdx === 2)) {
+    return resolveCyclingCorpBillboard(signHash, timeSec);
+  }
+  if (slotType === 'wide' || slotType === 'news' || slotType === 'marquee') {
+    // ~80% bespoke cycling SVG billboards, ~20% live reactive market/bounty/faction ticker signage
+    if (signHash % 5 === 0) return null;
+    return resolveCyclingCorpBillboard(signHash, timeSec);
+  }
+  return null;
 }
 
 function resolveTeamInfluenceTint(sim: RenderSimulationLike | null | undefined, teamId: number): RgbTuple {
@@ -924,6 +988,7 @@ export function collectVisibleSignageQuads({
   sim = null,
   wayfindingPlan = null,
   reactiveState = null,
+  corpAtlasEnabled = false,
   camBounds = null,
   camTargetX = 0,
   camTargetZ = 0,
@@ -953,7 +1018,7 @@ export function collectVisibleSignageQuads({
     glitchAmt: number,
     emissive: number,
     seed: number,
-    atlas: 'live' | 'wayfinding',
+    atlas: 'live' | 'wayfinding' | 'corp',
     slotIndex: number,
     dead: boolean | undefined,
     animMode: number | undefined
@@ -1031,6 +1096,12 @@ export function collectVisibleSignageQuads({
   };
   const maxD2 = maxDist * maxDist;
   const isSolarpunk = isSolarpunkMap(sim?.map);
+  const simTeams = Array.isArray(sim?.teams) ? (sim.teams as Array<{ isHuman?: boolean }>) : [];
+  let humanTeamCount = 0;
+  for (let ti = 0; ti < simTeams.length; ti++) {
+    if (simTeams[ti]?.isHuman) humanTeamCount++;
+  }
+  const hasMultipleHumans = humanTeamCount >= 2;
   const solarpunkNeutralTint: RgbTuple = [0.957, 0.91, 0.808];
   const abandonedAreas = collectAbandonedAreas(sim);
 
@@ -1127,13 +1198,27 @@ export function collectVisibleSignageQuads({
 
     const keys =
       entry && entry.type === type && entry.wx === wx && entry.wz === wz ? entry.wayfindingKeys[m] : undefined;
-    const wfResolved = !isExpansionEntity
-      ? resolveWayfindingSlotForProp(p, wayfindingPlan, mt.slotType, mt.yaw || 0, keys)
-      : -1;
+    const wfResolved =
+      !isExpansionEntity && mt.slotType !== 'billboard'
+        ? resolveWayfindingSlotForProp(p, wayfindingPlan, mt.slotType, mt.yaw || 0, keys)
+        : -1;
     // A plate shows only on a mount whose shape is close to the plate's, so it is never stretched.
     const wfSlot = wfResolved >= 0 && isWayfindingMountCompatible(wfResolved, mt.w, mt.h) ? wfResolved : -1;
     let isWayfinding = wfSlot >= 0;
-    let slotIndex = isWayfinding ? wfSlot : selectSlotIndex(mt.slotType, seedBase + m);
+    const aspect = mt.w / Math.max(0.01, mt.h);
+    const corpPick =
+      corpAtlasEnabled && !isExpansionEntity && !isWayfinding
+        ? selectCorpBillboardSlot(type, mt.slotType, m, seedBase, wx, wz, aspect, time, hasMultipleHumans)
+        : null;
+    let isCorp = corpPick !== null;
+    if (corpPick && corpPick.transitionPulse > 0 && !isSolarpunk && !isDeadSign) {
+      glitchAmt = Math.max(glitchAmt, corpPick.transitionPulse * 0.24);
+    }
+    let slotIndex = isWayfinding
+      ? wfSlot
+      : corpPick !== null
+        ? corpPick.slotIndex
+        : selectSlotIndex(mt.slotType, seedBase + m);
 
     // Reactive district tint & substation "POWER LOST" (#96). A sign copies them only while its own
     // tile is in view; otherwise it keeps what it showed then (nothing, until first seen).
@@ -1168,20 +1253,24 @@ export function collectVisibleSignageQuads({
       }
       if (mem) {
         if (mem.tint) tint = mem.tint;
-        if (mem.powerLost && (mt.slotType === 'power' || mt.slotType === 'wide' || mt.slotType === 'highway')) {
+        if (
+          mem.powerLost &&
+          (mt.slotType === 'power' ||
+            mt.slotType === 'wide' ||
+            mt.slotType === 'billboard' ||
+            mt.slotType === 'highway')
+        ) {
           isWayfinding = false;
+          isCorp = false;
           slotIndex = 9; // sq_telemetry ("POWER LOST") in live atlas
           glitchAmt = Math.max(glitchAmt, 0.35);
         }
       }
     }
 
-    const uv = (isWayfinding ? getWayfindingSlotUv(slotIndex) : getAtlasSlotUv(slotIndex)) as [
-      number,
-      number,
-      number,
-      number,
-    ];
+    const uv = (
+      isCorp ? getCorpSlotUv(slotIndex) : isWayfinding ? getWayfindingSlotUv(slotIndex) : getAtlasSlotUv(slotIndex)
+    ) as [number, number, number, number];
 
     const lx = mt.x * sc;
     const ly = mt.y * heightScale * sc;
@@ -1206,9 +1295,10 @@ export function collectVisibleSignageQuads({
     const hw = mt.w * 0.5 * sc;
     const hh = mt.h * 0.5 * heightScale * sc;
 
-    const animMode = isSolarpunk
-      ? SIGNAGE_ANIM_MODE.STATIC
-      : resolveSignageAnimMode(mt.slotType, slotIndex, isWayfinding, isDeadSign);
+    const animMode =
+      isSolarpunk || isCorp
+        ? SIGNAGE_ANIM_MODE.STATIC
+        : resolveSignageAnimMode(mt.slotType, slotIndex, isWayfinding, isDeadSign);
 
     return allocQuad(
       cx,
@@ -1224,9 +1314,9 @@ export function collectVisibleSignageQuads({
       isDeadSign ? PALETTE.metal.gunmetal : tint,
       // A dead mount neither glitches nor glows (#77); Solarpunk Art Nouveau enamel boards never glitch.
       isSolarpunk ? 0.0 : mt.dead ? 0.0 : isDeadSign ? 0.0 : glitchAmt,
-      mt.dead ? 0 : isDeadSign ? 0.18 : isSolarpunk ? 0.78 : isExpansionEntity ? 1.35 : 1.25,
+      mt.dead ? 0 : isDeadSign ? 0.18 : isSolarpunk ? 0.78 : isCorp ? 1.0 : isExpansionEntity ? 1.35 : 1.25,
       (seedBase + m) * 0.13,
-      isWayfinding ? 'wayfinding' : 'live',
+      isCorp ? 'corp' : isWayfinding ? 'wayfinding' : 'live',
       slotIndex,
       isDeadSign,
       animMode
@@ -1420,6 +1510,7 @@ export class SignagePass {
   gl: GLContextLike;
   batch: SignageBatch | null;
   wayfindingAtlas: WayfindingAtlas | null;
+  corpAtlas: CorpBillboardAtlas | null;
   reactiveState: ReactiveSignState;
   _quadsScratch: SignageQuad[];
   _quadsPool: SignageQuad[];
@@ -1430,6 +1521,7 @@ export class SignagePass {
     this.gl = gl;
     this.batch = new SignageBatch(gl, MAX_STREET_QUADS);
     this.wayfindingAtlas = null;
+    this.corpAtlas = null;
     this.reactiveState = createReactiveSignState();
     this._quadsScratch = [];
     this._quadsPool = [];
@@ -1448,7 +1540,18 @@ export class SignagePass {
     return this.wayfindingAtlas;
   }
 
-  /** Bake the wayfinding atlas for a map ahead of the first draw, behind the intro's curtain (#104). */
+  private _resolveCorpAtlas(
+    explicitAtlas: CorpBillboardAtlas | null | undefined,
+    canvas: HTMLCanvasElement | null | undefined
+  ): CorpBillboardAtlas | null {
+    if (explicitAtlas) return explicitAtlas;
+    if (!this.corpAtlas && typeof this.gl.createTexture === 'function') {
+      this.corpAtlas = new CorpBillboardAtlas(this.gl as unknown as WebGL2RenderingContext, canvas ?? null);
+    }
+    return this.corpAtlas;
+  }
+
+  /** Bake the wayfinding atlas & start decoding corporate SVG billboards ahead of the first draw (#104). */
   warmUpWayfindingAtlas(
     map: WayfindingMapInput | RenderMapLike | null | undefined,
     canvas: HTMLCanvasElement | null | undefined = null,
@@ -1458,6 +1561,7 @@ export class SignagePass {
     if (wfAtlas && map) {
       wfAtlas.ensureBaked(map as unknown as WayfindingMapInput, perfLevel);
     }
+    this._resolveCorpAtlas(null, canvas);
     return wfAtlas;
   }
 
@@ -1472,6 +1576,7 @@ export class SignagePass {
     program,
     atlas,
     wayfindingAtlas = null,
+    corpAtlas = null,
     perfLevel,
     sim,
     camera,
@@ -1497,6 +1602,7 @@ export class SignagePass {
     if (wfAtlas && sim?.map) {
       wfAtlas.ensureBaked(sim.map as unknown as WayfindingMapInput, resolvedPerfLevel);
     }
+    const resolvedCorpAtlas = this._resolveCorpAtlas(corpAtlas, atlas.canvas);
     if (sim) {
       // One writer: the atlas applies these gated values inside its own update(), at its next tick.
       updateReactiveSigns(this.reactiveState, sim, ignoreFog);
@@ -1520,6 +1626,7 @@ export class SignagePass {
       sim,
       wayfindingPlan: wfAtlas?.plan ?? null,
       reactiveState: this.reactiveState,
+      corpAtlasEnabled: Boolean(resolvedCorpAtlas?.enabled && resolvedCorpAtlas?.texture),
       camBounds,
       camTargetX: camera?.targetX ?? 0,
       camTargetZ: camera?.targetZ ?? 0,
@@ -1537,7 +1644,7 @@ export class SignagePass {
       visibleLiveSlots.clear();
       for (let i = 0; i < quads.length; i++) {
         const q = quads[i];
-        if (q.atlas !== 'wayfinding' && typeof q.slotIndex === 'number') {
+        if (q.atlas === 'live' && typeof q.slotIndex === 'number') {
           visibleLiveSlots.add(q.slotIndex);
         }
       }
@@ -1562,6 +1669,10 @@ export class SignagePass {
     gl.activeTexture(tex12);
     gl.bindTexture(gl.TEXTURE_2D, wfAtlas?.texture ?? atlas.texture);
     setStaticSampler(gl2, program, 'uWayfindingTex', u.uWayfindingTex, 12);
+    const tex13 = (gl as unknown as { TEXTURE13?: number }).TEXTURE13 ?? 0x84cd;
+    gl.activeTexture(tex13);
+    gl.bindTexture(gl.TEXTURE_2D, resolvedCorpAtlas?.texture ?? atlas.texture);
+    setStaticSampler(gl2, program, 'uCorpSignageTex', u.uCorpSignageTex, 13);
     if (u.uDeadSignBrightness) gl.uniform1f(u.uDeadSignBrightness, 0.22);
     if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrEnabled ? 1.0 : 0.0);
 
@@ -1590,6 +1701,10 @@ export class SignagePass {
     if (this.wayfindingAtlas) {
       this.wayfindingAtlas.dispose(freeGpu);
       this.wayfindingAtlas = null;
+    }
+    if (this.corpAtlas) {
+      this.corpAtlas.dispose(freeGpu);
+      this.corpAtlas = null;
     }
     if (this.batch) {
       if (freeGpu && !this.gl?.isContextLost?.()) {

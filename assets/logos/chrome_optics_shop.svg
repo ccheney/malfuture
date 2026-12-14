@@ -1,0 +1,64 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 256" width="512" height="256">
+  <defs>
+    
+    <radialGradient id="b21-void" cx="26%" cy="50%" r="58%">
+      <stop offset="0%" stop-color="#063e52" stop-opacity="0.28"/>
+      <stop offset="52%" stop-color="#063e52" stop-opacity="0.06"/>
+      <stop offset="100%" stop-color="#010203" stop-opacity="0"/>
+    </radialGradient>
+    
+    <pattern id="b21-smask-pat" width="8" height="3.6" patternUnits="userSpaceOnUse">
+      <rect width="8" height="2.09" fill="#ffffff"/>
+    </pattern>
+    <mask id="b21-smask">
+      <rect width="512" height="256" fill="url(#b21-smask-pat)"/>
+    </mask>
+    
+    <filter id="b21-cg" x="-28%" y="-28%" width="156%" height="156%" color-interpolation-filters="sRGB">
+      <feOffset in="SourceGraphic" dx="-2" dy="-0.25" result="offR"/>
+      <feColorMatrix in="offR" type="matrix" values="1 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 0.72 0" result="chR"/>
+      <feOffset in="SourceGraphic" dx="2" dy="0.25" result="offB"/>
+      <feColorMatrix in="offB" type="matrix" values="0 0 0 0 0  0 0.25 0 0 0  0 0 1 0 0  0 0 0 0.72 0" result="chB"/>
+      <feBlend in="chR" in2="chB" mode="screen" result="fringe"/>
+      <feBlend in="SourceGraphic" in2="fringe" mode="screen" result="aberrated"/>
+      <feGaussianBlur in="aberrated" stdDeviation="2" result="b1"/>
+      <feGaussianBlur in="aberrated" stdDeviation="8.2" result="b2"/>
+      <feComponentTransfer in="b2" result="b2s">
+        <feFuncA type="linear" slope="0.9"/>
+      </feComponentTransfer>
+      <feMerge>
+        <feMergeNode in="b2s"/>
+        <feMergeNode in="b1"/>
+        <feMergeNode in="aberrated"/>
+      </feMerge>
+    </filter>
+    
+    <pattern id="b21-crt" width="3" height="3" patternUnits="userSpaceOnUse">
+      <rect width="3" height="1.14" fill="#000000" fill-opacity="0.34"/>
+      <rect width="0.84" height="3" fill="#000000" fill-opacity="0.22"/>
+    </pattern>
+  </defs>
+  <rect width="512" height="256" fill="#010305"/>
+  <rect width="512" height="256" fill="url(#b21-void)"/>
+  <!-- Giant cropped bionic eye bleeding off left edge + laser focus ray -->
+  <g filter="url(#b21-cg)">
+    <polygon points="124,128 512,92 512,164" fill="#ff1e56" fill-opacity="0.09"/>
+    <line x1="124" y1="128" x2="504" y2="128" stroke="#ff2864" stroke-opacity="0.48" stroke-width="1.4" stroke-dasharray="10 6"/>
+    <path d="M -24 128 Q 124 24 248 128 Q 124 232 -24 128 Z" fill="#041824" stroke="#42f6ff" stroke-width="3.2"/>
+    <circle cx="124" cy="128" r="56" fill="#28e8ff" fill-opacity="0.34" mask="url(#b21-smask)"/>
+    <circle cx="124" cy="128" r="56" fill="none" stroke="#42f6ff" stroke-width="2.6"/>
+    <line x1="182" y1="128" x2="198" y2="128" stroke="#42f6ff" stroke-width="2.2"/><line x1="186.6" y1="141.31" x2="196.38" y2="143.39" stroke="#42f6ff" stroke-width="1.1"/><line x1="182.47" y1="154.03" x2="191.6" y2="158.1" stroke="#42f6ff" stroke-width="1.1"/><line x1="170.92" y1="162.09" x2="183.87" y2="171.5" stroke="#42f6ff" stroke-width="2.2"/><line x1="166.82" y1="175.56" x2="173.52" y2="182.99" stroke="#42f6ff" stroke-width="1.1"/><line x1="156" y1="183.43" x2="161" y2="192.09" stroke="#42f6ff" stroke-width="1.1"/><line x1="141.92" y1="183.16" x2="146.87" y2="198.38" stroke="#42f6ff" stroke-width="2.2"/><line x1="130.69" y1="191.65" x2="131.74" y2="201.59" stroke="#42f6ff" stroke-width="1.1"/><line x1="117.31" y1="191.65" x2="116.26" y2="201.59" stroke="#42f6ff" stroke-width="1.1"/><line x1="106.08" y1="183.16" x2="101.13" y2="198.38" stroke="#42f6ff" stroke-width="2.2"/><line x1="92" y1="183.43" x2="87" y2="192.09" stroke="#42f6ff" stroke-width="1.1"/><line x1="81.18" y1="175.56" x2="74.48" y2="182.99" stroke="#42f6ff" stroke-width="1.1"/><line x1="77.08" y1="162.09" x2="64.13" y2="171.5" stroke="#42f6ff" stroke-width="2.2"/><line x1="65.53" y1="154.03" x2="56.4" y2="158.1" stroke="#42f6ff" stroke-width="1.1"/><line x1="61.4" y1="141.31" x2="51.62" y2="143.39" stroke="#42f6ff" stroke-width="1.1"/><line x1="66" y1="128" x2="50" y2="128" stroke="#42f6ff" stroke-width="2.2"/><line x1="61.4" y1="114.69" x2="51.62" y2="112.61" stroke="#42f6ff" stroke-width="1.1"/><line x1="65.53" y1="101.97" x2="56.4" y2="97.9" stroke="#42f6ff" stroke-width="1.1"/><line x1="77.08" y1="93.91" x2="64.13" y2="84.5" stroke="#42f6ff" stroke-width="2.2"/><line x1="81.18" y1="80.44" x2="74.48" y2="73.01" stroke="#42f6ff" stroke-width="1.1"/><line x1="92" y1="72.57" x2="87" y2="63.91" stroke="#42f6ff" stroke-width="1.1"/><line x1="106.08" y1="72.84" x2="101.13" y2="57.62" stroke="#42f6ff" stroke-width="2.2"/><line x1="117.31" y1="64.35" x2="116.26" y2="54.41" stroke="#42f6ff" stroke-width="1.1"/><line x1="130.69" y1="64.35" x2="131.74" y2="54.41" stroke="#42f6ff" stroke-width="1.1"/><line x1="141.92" y1="72.84" x2="146.87" y2="57.62" stroke="#42f6ff" stroke-width="2.2"/><line x1="156" y1="72.57" x2="161" y2="63.91" stroke="#42f6ff" stroke-width="1.1"/><line x1="166.82" y1="80.44" x2="173.52" y2="73.01" stroke="#42f6ff" stroke-width="1.1"/><line x1="170.92" y1="93.91" x2="183.87" y2="84.5" stroke="#42f6ff" stroke-width="2.2"/><line x1="182.47" y1="101.97" x2="191.6" y2="97.9" stroke="#42f6ff" stroke-width="1.1"/><line x1="186.6" y1="114.69" x2="196.38" y2="112.61" stroke="#42f6ff" stroke-width="1.1"/>
+    <!-- Hexagonal crimson aperture pupil -->
+    <polygon points="124,96 152,112 152,144 124,160 96,144 96,112" fill="#0a0208" stroke="#ff2864" stroke-width="3.2"/>
+    <circle cx="124" cy="128" r="9" fill="#ff2864"/>
+  </g>
+  <g filter="url(#b21-cg)">
+    <path d="M 248 74 H 264.64 Q 280 74 280 89.36 V 104.64 Q 280 120 264.64 120 H 248 Z M 256.5 82.5 H 263.37 Q 271.5 82.5 271.5 90.64 V 103.36 Q 271.5 111.5 263.37 111.5 H 256.5 Z M 286 74 H 307.12 Q 318 74 318 84.88 V 88.88 Q 318 99.76 311.47 99.76 L 318 120 H 308.23 L 302.7 99.76 H 294.5 V 120 H 286 Z M 299.4 81.48 H 305.03 Q 309.93 81.48 309.93 86.38 V 87.38 Q 309.93 92.28 305.03 92.28 H 299.4 Q 294.5 92.28 294.5 87.38 V 86.38 Q 294.5 81.48 299.4 81.48 Z M 325.7 111.92 H 333.77 V 120 H 325.7 Z M 341.48 74 H 351 L 357.48 110.22 L 363.96 74 H 373.48 L 362.24 120 H 352.72 Z M 379.48 74 H 411.48 V 82.5 H 387.98 V 93.09 H 408.28 V 100.91 H 387.98 V 111.5 H 411.48 V 120 H 379.48 Z M 417.48 74 H 427 L 433.48 93.43 L 439.96 74 H 449.48 L 438.43 97 L 449.48 120 H 439.96 L 433.48 100.57 L 427 120 H 417.48 L 428.52 97 Z" fill="#eefcff" fill-rule="evenodd"/>
+    <text x="366" y="152" text-anchor="middle" font-family="'Arial Black', sans-serif" font-size="22" font-weight="900" letter-spacing="8" fill="#42f6ff">OPTICS</text>
+    <rect x="258" y="170" width="216" height="24" fill="#ff245c"/>
+    <text x="366" y="186.5" text-anchor="middle" font-family="'Courier New', monospace" font-size="12" font-weight="900" letter-spacing="1.8" fill="#ffffff">NEW EYES IN 12 MIN</text>
+    <text x="366" y="216" text-anchor="middle" font-family="'Courier New', monospace" font-size="10" font-weight="700" letter-spacing="2.2" fill="#8ef4ff">THERMAL · ZOOM · NO SERIALS</text>
+  </g>
+  <rect width="512" height="256" fill="url(#b21-crt)"/>
+</svg>
