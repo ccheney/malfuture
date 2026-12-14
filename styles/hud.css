@@ -23,4 +23,5 @@
 @import './hud/console.css';
 @import './hud/mission.css';
 @import './hud/campaignBroadcast.css';
+@import './hud/campaignHud.css';
 @import './hud/responsive.css';

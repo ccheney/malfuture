@@ -1,0 +1,981 @@
+import { test } from 'vite-plus/test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import { CampaignBroadcastPlayer } from '../src/game/campaign/broadcasts/index.js';
+import { getCampaignMission } from '../src/game/campaign/catalog.js';
+import { buildChapterRosterHudView, resolveCampaignChapterRoster } from '../src/game/campaign/chapterRoster.js';
+import {
+  createCampaignKnowledgeViewer,
+  projectCampaignCaptionObservation,
+  projectCampaignHudObservation,
+  type CampaignKnowledgeSimLike,
+  type CampaignKnowledgeWorld,
+} from '../src/game/campaign/knowledgeGate.js';
+import {
+  CampaignScenarioEngine,
+  createRuntimeScenarioFromMission,
+} from '../src/game/campaign/runtime/scenarioEngine.js';
+import {
+  buildCampaignHudViewModel,
+  createCampaignHudController,
+  resolveNextChapterEarnedPlans,
+  type CampaignHudController,
+} from '../src/ui/campaignHud.js';
+import { installFrontHarness } from './uiBatchHelpers.js';
+
+const ROOT = resolve(import.meta.dirname, '..');
+
+interface NodeLike {
+  textContent?: string | null;
+  hidden?: boolean;
+  children?: ArrayLike<NodeLike>;
+}
+
+function collectVisibleText(node: NodeLike): string {
+  if (node.hidden) return '';
+  const parts: string[] = [];
+  if (node.textContent) parts.push(node.textContent);
+  if (node.children) {
+    for (let i = 0; i < node.children.length; i++) {
+      const childText = collectVisibleText(node.children[i]);
+      if (childText) parts.push(childText);
+    }
+  }
+  return parts.join(' ');
+}
+
+function collectAllText(node: NodeLike): string {
+  const parts: string[] = [];
+  if (node.textContent) parts.push(node.textContent);
+  if (node.children) {
+    for (let i = 0; i < node.children.length; i++) {
+      const childText = collectAllText(node.children[i]);
+      if (childText) parts.push(childText);
+    }
+  }
+  return parts.join(' ');
+}
+
+function makeIronbloomMission1Engine(): {
+  mission: NonNullable<ReturnType<typeof getCampaignMission>>;
+  engine: CampaignScenarioEngine;
+  sideJobId: string;
+  rewardId: string;
+  checkpointId: string;
+} {
+  const mission = getCampaignMission('ironbloom-01')!;
+  const findObjId = mission.objectives[0].id;
+  const clearObjId = mission.objectives[1].id;
+  const returnObjId = mission.objectives[2].id;
+  const sideJobId = mission.sideJob!.id;
+  const rewardId = mission.sideJob!.rewardId;
+  const checkpointId = mission.retry.checkpoints[0].id;
+
+  const def = createRuntimeScenarioFromMission(mission, {
+    discoveries: [
+      {
+        id: 'disc-may-bus',
+        coord: 'B3',
+        title: "May's lay-by",
+        summary: 'May holds the first shift bus behind the split hopper.',
+        requestCheckpointId: checkpointId,
+      },
+      {
+        id: 'disc-brother-pit',
+        coord: 'D4',
+        title: "Brother's pit",
+        summary: 'Brother is pinned by the scrap gang beside the mold carts.',
+      },
+    ],
+    holds: [
+      {
+        id: 'hold-gate-47',
+        label: 'Gate 47 Crossing',
+        coord: 'B1',
+        durationSec: 10,
+        onContested: 'decay',
+        onVacated: 'pause',
+      },
+    ],
+    timers: [
+      {
+        id: 'timer-shift-whistle',
+        label: 'Gate 47 Shift Whistle',
+        durationSec: 90,
+        warningThresholdsSec: [45, 15],
+        defeatOnExpire: true,
+        expireDefeatReason: 'Gate 47 closed before both shift buses crossed.',
+        coord: 'B1',
+      },
+    ],
+    sideJobs: [
+      {
+        spec: mission.sideJob!,
+        targetProgress: 2,
+        parcelId: 'steel-dinner-tins',
+        reward: {
+          id: rewardId,
+          summary: mission.sideJob!.rewardSummary,
+          credits: 400,
+          alloy: 120,
+          sideJobId,
+        },
+        allowReacceptAfterAbandon: true,
+      },
+    ],
+    objectiveOverrides: {
+      [findObjId]: {
+        target: 2,
+        counterKey: 'buses_found',
+        completeWhen: { kind: 'counter_at_least', counter: 'buses_found', min: 2 },
+      },
+      [clearObjId]: {
+        completeWhen: { kind: 'flag_equals', flag: 'pit_cleared', value: true },
+      },
+      [returnObjId]: {
+        completeWhen: { kind: 'flag_equals', flag: 'buses_returned', value: true },
+      },
+    },
+    extraObjectives: [
+      {
+        id: 'hidden-secret-ledger',
+        title: 'Secret Foreman Ledger',
+        priority: 'hidden',
+        kind: 'reach',
+        targetCoords: ['E5'],
+      },
+    ],
+  });
+  return {
+    mission,
+    engine: new CampaignScenarioEngine(def, { seed: 77, difficulty: 'standard' }),
+    sideJobId,
+    rewardId,
+    checkpointId,
+  };
+}
+
+function makeFogSimAndWorld(opts: {
+  courierX: number;
+  courierZ: number;
+  courierCoord?: 'A1' | 'B3' | 'E5';
+  courierVisible?: boolean;
+  scanActive?: boolean;
+  witnessPresent?: boolean;
+  courierNote?: string;
+  courierSpeech?: string;
+}): { sim: CampaignKnowledgeSimLike; world: CampaignKnowledgeWorld } {
+  const isVisibleAt = (wx: number, wz: number): boolean => {
+    // Allied starting street near (10, 10) is always in live sight.
+    if (Math.hypot(wx - 10, wz - 10) <= 20) return true;
+    if (opts.courierVisible && Math.hypot(wx - opts.courierX, wz - opts.courierZ) <= 8) return true;
+    return false;
+  };
+
+  const sim: CampaignKnowledgeSimLike = {
+    tick: 120,
+    time: 6.0,
+    localTeam: 0,
+    playerTeam: 0,
+    tileSize: 2,
+    fog: { isWorldVisible: isVisibleAt },
+    units: opts.witnessPresent
+      ? [{ id: 101, type: 'scout', team: 0, x: opts.courierX - 2, z: opts.courierZ - 2, hp: 100, sight: 12 }]
+      : [{ id: 101, type: 'scout', team: 0, x: 10, z: 10, hp: 100, sight: 12 }],
+    buildings: [],
+    reconZones: opts.scanActive
+      ? [{ id: 'scan-1', team: 0, x: opts.courierX, z: opts.courierZ, radius: 14, life: 5, canExposePatrol: true }]
+      : [],
+  };
+
+  const world: CampaignKnowledgeWorld = {
+    scenarioId: 'ironbloom-01',
+    clues: [
+      {
+        id: 'clue-visible-sign',
+        kind: 'note',
+        coord: 'B1',
+        x: 12,
+        z: 10,
+        shapeLabel: 'Gate Notice',
+        scanCanRevealShape: true,
+        witnessedTitle: 'Gate 47 Chalk Roster',
+        witnessedSummary: 'Shift two left six minutes early.',
+        noteText: 'Check lay-by before pit.',
+        witnessRequirement: { requiresCurrentSight: true, maxDistance: 20 },
+      },
+      {
+        id: 'clue-hidden-courier-papers',
+        kind: 'passenger',
+        coord: opts.courierCoord ?? 'E5',
+        x: opts.courierX,
+        z: opts.courierZ,
+        moving: true,
+        shapeLabel: 'Armored Van',
+        scanCanRevealShape: true,
+        witnessedTitle: 'Courier Dispatch Bag',
+        witnessedSummary: 'Sealed docket carried by Dr. Veyra.',
+        passengerIdentity: 'Dr. Veyra',
+        noteText: opts.courierNote ?? 'Cipher Key 99',
+        parcelSummary: 'Sealed Vial',
+        witnessRequirement: { requiresCurrentSight: true, maxDistance: 10 },
+      },
+    ],
+    contacts: [
+      {
+        id: 'moving-courier',
+        entityId: 505,
+        callsign: 'Shadow Courier 7',
+        shapeLabel: 'Armored Van',
+        team: 1,
+        coord: opts.courierCoord ?? 'E5',
+        x: opts.courierX,
+        z: opts.courierZ,
+        alive: true,
+        moving: true,
+        scanCanRevealShape: true,
+        scanExposesPatrol: true,
+        passengerIdentity: 'Dr. Veyra',
+        noteText: opts.courierNote ?? 'Cipher Key 99',
+        parcelSummary: 'Sealed Vial',
+        witnessRequirement: { requiresCurrentSight: true, maxDistance: 10 },
+      },
+    ],
+    structures: [
+      {
+        id: 'struct-gate-house',
+        label: 'Gate 47 House',
+        coord: 'B1',
+        x: 10,
+        z: 10,
+        ownerTeam: 0,
+        status: 'intact',
+      },
+    ],
+    bridges: [],
+    publicDispatches: [
+      {
+        id: 'disp-foundry-bell',
+        channel: 'Public Frequency',
+        scope: 'district',
+        issuedAtTick: 60,
+        issuedAtSimSec: 3,
+        headline: 'Triad whistle delayed six minutes',
+        verbatimText: 'All shifts hold at Gate 47 until the hopper clears.',
+        soundDescription: 'Two low brass whistle notes echoing across steel yard',
+        districtArea: 'Triad Foundry',
+      },
+    ],
+    sensoryCues: [
+      {
+        id: 'cue-visible-whistle',
+        channel: 'local_audio',
+        emittedAtTick: 100,
+        emittedAtSimSec: 5,
+        x: 10,
+        z: 10,
+        coord: 'B1',
+        speaker: 'Gate Keeper',
+        verbatimText: 'Gate 47 winch is holding.',
+        soundDescription: 'Heavy chain winch clanking over steel deck',
+      },
+      {
+        id: 'cue-phone-stale',
+        channel: 'phone_call',
+        emittedAtTick: 40,
+        emittedAtSimSec: 2,
+        speaker: 'Bus Dispatcher',
+        verbatimText: 'May was expected by the south wall.',
+        soundDescription: 'Crackling public handset line',
+        phoneReportId: 'rumor-old-bus',
+      },
+      {
+        id: 'cue-hidden-courier-motor',
+        channel: 'local_audio',
+        emittedAtTick: 115,
+        emittedAtSimSec: 5.75,
+        x: opts.courierX,
+        z: opts.courierZ,
+        coord: opts.courierCoord ?? 'E5',
+        sourceEntityId: 'moving-courier',
+        sourceTeam: 1,
+        speaker: 'Shadow Driver',
+        verbatimText: opts.courierSpeech ?? 'Keep radio silent near sector E5.',
+        soundDescription: 'Hidden twin-turbo idle in fog',
+      },
+    ],
+    teamLedgers: {
+      0: {
+        team: 0,
+        rememberedStructures: {
+          'struct-old-wash': {
+            id: 'struct-old-wash',
+            label: 'Old Bus Wash',
+            coord: 'E2',
+            x: 150,
+            z: 40,
+            ownerTeam: 0,
+            status: 'shutter_closed',
+            observedAtTick: 10,
+            observedAtSimSec: 0.5,
+          },
+        },
+        rememberedBridges: {},
+        witnessedClues: {},
+        knownRumors: [
+          {
+            id: 'rumor-old-bus',
+            kind: 'phone_report',
+            label: "May's Bus Report",
+            coord: 'B3',
+            source: 'Bus Dispatcher',
+            reportedAtTick: 40,
+            reportedAtSimSec: 2,
+            claim: 'Last spotted near the split hopper.',
+            stale: true,
+          },
+        ],
+        receivedPhoneCallIds: ['cue-phone-stale'],
+      },
+    },
+  };
+
+  return { sim, world };
+}
+
+test('pre-play briefing shows stakes, named irreversible losses, surveyed addresses, and freezes scenario clock until Deploy', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  let hud: CampaignHudController | null = null;
+  try {
+    const { mission, engine } = makeIronbloomMission1Engine();
+    engine.startTimer('timer-shift-whistle');
+    const roster = resolveCampaignChapterRoster('ironbloom', 1);
+    const rosterView = buildChapterRosterHudView(roster);
+    let deployedCount = 0;
+
+    hud = createCampaignHudController({
+      engine,
+      mission,
+      parentEl: harness.body as unknown as HTMLElement,
+      rosterView,
+      irreversibleLosses: [
+        {
+          id: 'person-brother',
+          kind: 'person',
+          name: 'Brother (Shift Bus Two)',
+          detail: 'Losing both shift crews ends the roll call.',
+          coord: 'D4',
+        },
+      ],
+      startInBriefing: true,
+      onDeploy: () => {
+        deployedCount += 1;
+      },
+    });
+
+    assert.equal(hud.surface, 'briefing');
+    assert.equal(hud.briefingBackdrop.hidden, false);
+    assert.equal(hud.liveRail.hidden, true);
+    assert.equal(engine.briefingPaused, true, 'Opening briefing must pause scenario clock');
+
+    // Advance engine while briefing is open -> scene clock and active timer must NOT advance!
+    const sceneBefore = engine.sceneClockSec;
+    const remBefore = engine.serializeState().timers['timer-shift-whistle']?.remainingMs;
+    for (let i = 0; i < 40; i++) engine.step();
+    assert.equal(engine.sceneClockSec, sceneBefore, 'Briefing pause must freeze sceneClockSec');
+    assert.equal(engine.serializeState().timers['timer-shift-whistle']?.remainingMs, remBefore);
+
+    // Verify briefing renders order, stakes, named irreversible losses, and ONLY surveyed addresses
+    const briefText = collectVisibleText(hud.briefingModal as unknown as NodeLike);
+    assert.ok(briefText.includes('Six minutes past'));
+    assert.ok(briefText.includes('IRREVERSIBLE LOSSES'));
+    assert.ok(briefText.includes('Brother (Shift Bus Two)'));
+    assert.ok(briefText.includes('Gate 47 Shift Whistle'));
+    assert.ok(briefText.includes('All four search units lost'));
+    assert.ok(briefText.includes("May's lay-by"));
+    assert.ok(briefText.includes('Gate 47'));
+    assert.ok(briefText.includes('DETACHMENT'));
+    // Must NEVER leak hidden objective or unsurveyed full street grid entries like 'Soup kitchen' or 'Clock tower'!
+    assert.equal(briefText.includes('Secret Foreman Ledger'), false);
+    assert.equal(briefText.includes('Clock tower'), false);
+    assert.equal(briefText.includes('Soup kitchen'), false);
+
+    // Deploy resumes engine clock and switches cleanly to concise live HUD
+    hud.btnDeploy.click();
+    assert.equal(deployedCount, 1);
+    assert.equal(hud.surface, 'live');
+    assert.equal(hud.briefingBackdrop.hidden, true);
+    assert.equal(hud.liveRail.hidden, false);
+    assert.equal(engine.briefingPaused, false, 'Deploy must unpause scenario clock');
+
+    for (let i = 0; i < 20; i++) engine.step();
+    assert.ok(engine.sceneClockSec > sceneBefore, 'Scene clock must resume advancing after Deploy');
+    assert.ok((engine.serializeState().timers['timer-shift-whistle']?.remainingMs ?? 0) < (remBefore ?? 0));
+  } finally {
+    hud?.dispose();
+    harness.restore();
+  }
+});
+
+test('concise live HUD shows status, counts, clocks, holds, and delivery markers with ZERO instructional copy or jargon', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  let hud: CampaignHudController | null = null;
+  try {
+    const { mission, engine, sideJobId } = makeIronbloomMission1Engine();
+    engine.setCounter('buses_found', 1);
+    engine.startTimer('timer-shift-whistle');
+    engine.setHoldPresence('hold-gate-47', 2, 0);
+    engine.acceptSideJob(sideJobId, 12);
+    engine.recordDiscovery('disc-may-bus', { witnessUnitId: 12, witnessLabel: 'Striker 1' });
+    // Advance 5 seconds so hold reaches ~50% and timer drops to 01:25
+    for (let i = 0; i < 100; i++) engine.step();
+    // Contest hold briefly to verify non-color CONTESTED badge
+    engine.setHoldPresence('hold-gate-47', 1, 1);
+    engine.step();
+
+    const { sim, world } = makeFogSimAndWorld({ courierX: 170, courierZ: 170 });
+    const viewer = createCampaignKnowledgeViewer({ viewerTeam: 0 });
+    const hudObs = projectCampaignHudObservation(sim, world, viewer);
+    const capObs = projectCampaignCaptionObservation(sim, world, viewer);
+
+    hud = createCampaignHudController({
+      engine,
+      mission,
+      parentEl: harness.body as unknown as HTMLElement,
+      hudObservation: hudObs,
+      captionObservation: capObs,
+      rosterView: buildChapterRosterHudView(resolveCampaignChapterRoster('ironbloom', 1)),
+      startInBriefing: false,
+    });
+
+    const liveText = collectVisibleText(hud.liveRail as unknown as NodeLike);
+    assert.ok(liveText.includes('ACTIVE'));
+    assert.ok(liveText.includes('1/2'), 'Live HUD must show concise numeric objective progress');
+    assert.ok(/\d{2}:\d{2}/.test(liveText), 'Live HUD must show formatted countdown clock');
+    assert.ok(liveText.includes('CONTESTED'), 'Live HUD must show explicit hold status text');
+    assert.ok(
+      liveText.includes('PARCEL') && liveText.includes('Steel Dinner Tins'),
+      'Live HUD must show delivery/parcel marker'
+    );
+    assert.ok(liveText.includes('SIDE LIVE') && liveText.includes('ABANDON'));
+    assert.ok(liveText.includes('3 LOGGED'), 'Live HUD shows witnessed/logged count without spoiling hidden totals');
+    assert.equal(liveText.includes('/2') && liveText.includes('LOGGED /'), false);
+    assert.ok(liveText.includes('FINAL'), 'Irreversible milestones carry explicit FINAL text label');
+
+    // Strictly ZERO instructional copy and ZERO build/transport jargon on direct-DOM live HUD!
+    const combinedLiveSurface = `${liveText} ${collectVisibleText(hud.captionStrip as unknown as NodeLike)}`;
+    assert.equal(
+      /\b(click here|press |tip:|hint:|tutorial|use this|you can |remember to |how to |try to )\b/i.test(
+        combinedLiveSurface
+      ),
+      false,
+      `Live HUD leaked instructional copy: ${combinedLiveSurface}`
+    );
+    assert.equal(
+      /\b(websocket|webrtc|schemaversion|localstorage|simtick|json|ready)\b/i.test(combinedLiveSurface),
+      false,
+      `Live HUD leaked forbidden technical/READY jargon: ${combinedLiveSurface}`
+    );
+    // Chapter 1 detachment-only: zero future chapter plan names!
+    for (const forbiddenFuture of ['Hellfire', 'Railgun', 'Superweapon', 'Tech Lab', 'Artillery', 'Dropship']) {
+      assert.equal(combinedLiveSurface.includes(forbiddenFuture), false);
+    }
+
+    // Verify every rendered badge pairs a geometric glyph + explicit text label + data-shape
+    const badges = hud.root.querySelectorAll('.chud-badge');
+    assert.ok(badges.length >= 6, 'Expected multiple accessible status badges');
+    for (const badge of badges) {
+      const glyph = badge.querySelector('.chud-glyph');
+      const label = badge.querySelector('.chud-badge-label');
+      assert.ok(glyph && glyph.textContent.trim().length > 0, 'Every badge must include a non-color geometric glyph');
+      assert.equal(glyph.getAttribute('aria-hidden'), 'true');
+      assert.ok(label && label.textContent.trim().length > 0, 'Every badge must include an explicit text label');
+      assert.ok(badge.getAttribute('data-shape'), 'Every badge must carry a distinct data-shape attribute');
+    }
+  } finally {
+    hud?.dispose();
+    harness.restore();
+  }
+});
+
+test('skipped opening film or broadcast leaves identical mandatory orders, stakes, addresses, and clues in the briefing book (#343)', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  let hudSkipped: CampaignHudController | null = null;
+  try {
+    const { mission, engine: engSkip } = makeIronbloomMission1Engine();
+    const { engine: engWatch } = makeIronbloomMission1Engine();
+
+    const skipPlayer = new CampaignBroadcastPlayer({ defaultCommandId: 'ironbloom', scenarioHost: engSkip });
+    skipPlayer.play('opening-film', { commandId: 'ironbloom' });
+    skipPlayer.skip();
+    skipPlayer.play('broadcast-1-missing-note', { commandId: 'ironbloom' });
+    skipPlayer.skip();
+
+    const watchPlayer = new CampaignBroadcastPlayer({ defaultCommandId: 'ironbloom', scenarioHost: engWatch });
+    const fullFilm = watchPlayer.play('opening-film', { commandId: 'ironbloom' });
+    watchPlayer.advance(fullFilm.totalDurationMs);
+    const fullScript = watchPlayer.play('broadcast-1-missing-note', { commandId: 'ironbloom' });
+    watchPlayer.advance(fullScript.totalDurationMs);
+
+    const vmSkip = buildCampaignHudViewModel({
+      engine: engSkip,
+      mission,
+      broadcastBriefings: skipPlayer.getBriefingBook(),
+      briefingBookOpen: true,
+    });
+    const vmWatch = buildCampaignHudViewModel({
+      engine: engWatch,
+      mission,
+      broadcastBriefings: watchPlayer.getBriefingBook(),
+      briefingBookOpen: true,
+    });
+
+    assert.equal(vmSkip.briefing.broadcastRecords.length, 2);
+    assert.deepEqual(vmSkip.briefing.broadcastRecords, vmWatch.briefing.broadcastRecords);
+    assert.deepEqual(vmSkip.briefing.knownAddresses, vmWatch.briefing.knownAddresses);
+
+    hudSkipped = createCampaignHudController({
+      engine: engSkip,
+      mission,
+      parentEl: harness.body as unknown as HTMLElement,
+      broadcastPlayer: skipPlayer,
+      startInBriefing: false,
+    });
+    hudSkipped.openBriefingBook('orders');
+
+    const bookOrdersText = collectVisibleText(hudSkipped.bookDrawer as unknown as NodeLike);
+    assert.ok(bookOrdersText.includes('Number Nine'), 'Skipped opening film must stay in briefing book');
+    assert.ok(bookOrdersText.includes('The missing note'), 'Skipped broadcast title must stay in briefing book');
+    assert.ok(bookOrdersText.includes('Order:'), 'Skipped broadcast order must stay in briefing book');
+    assert.ok(bookOrdersText.includes('Stakes:'), 'Skipped broadcast stakes must stay in briefing book');
+    assert.ok(bookOrdersText.includes('Bell'), 'Skipped broadcast mandatory clue must stay in briefing book');
+
+    hudSkipped.selectBookTab('discoveries');
+    const bookAddrText = collectVisibleText(hudSkipped.bookDrawer as unknown as NodeLike);
+    assert.ok(bookAddrText.includes('Pentad Concourse'), 'Skipped broadcast known address must stay in briefing book');
+  } finally {
+    hudSkipped?.dispose();
+    harness.restore();
+  }
+});
+
+test('side-job cancellation cleanly releases assigned unit & parcel from both live HUD and briefing book without duplicating rewards', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  let hud: CampaignHudController | null = null;
+  try {
+    const { mission, engine, sideJobId } = makeIronbloomMission1Engine();
+    const abandonedIds: string[] = [];
+
+    hud = createCampaignHudController({
+      engine,
+      mission,
+      parentEl: harness.body as unknown as HTMLElement,
+      startInBriefing: false,
+      onAbandonSideJob: (id) => abandonedIds.push(id),
+    });
+
+    // Accept side job with unit 42 -> active in live HUD with Abandon button
+    assert.equal(engine.acceptSideJob(sideJobId, 42), true);
+    hud.sync();
+    assert.equal(hud.btnSideJobAbandon.hidden, false);
+    assert.equal(engine.serializeState().attachedParcels.unit_42, 'steel-dinner-tins');
+
+    // Abandon from live HUD button -> releases unit & parcel cleanly, does NOT pay reward
+    hud.btnSideJobAbandon.click();
+    assert.deepEqual(abandonedIds, [sideJobId]);
+    let snap = engine.serializeState();
+    assert.equal(snap.sideJobs[sideJobId].status, 'available');
+    assert.equal(snap.sideJobs[sideJobId].assignedUnitId, null);
+    assert.equal(snap.attachedParcels.unit_42, null);
+    assert.equal(snap.sideJobs[sideJobId].rewardPaid, false);
+    assert.equal(hud.btnSideJobAbandon.hidden, true);
+
+    // Re-accept and abandon from inside Briefing Book Drawer
+    assert.equal(engine.acceptSideJob(sideJobId, 43), true);
+    hud.openBriefingBook('orders');
+    assert.equal(hud.btnBookSideJobAbandon.hidden, false);
+    hud.btnBookSideJobAbandon.click();
+    assert.deepEqual(abandonedIds, [sideJobId, sideJobId]);
+    snap = engine.serializeState();
+    assert.equal(snap.sideJobs[sideJobId].assignedUnitId, null);
+    assert.equal(snap.attachedParcels.unit_43, null);
+    assert.equal(snap.paidRewardIds.length, 0);
+
+    // Re-accept and complete -> reward paid strictly once
+    assert.equal(engine.acceptSideJob(sideJobId, 44), true);
+    engine.progressSideJob(sideJobId, 'tin-1', 'First tin delivered', 1);
+    const done = engine.progressSideJob(sideJobId, 'tin-2', 'Second tin delivered', 1);
+    assert.equal(done.completed, true);
+    assert.equal(done.paidNow, true);
+    hud.sync();
+    assert.equal(hud.btnSideJobAbandon.hidden, true);
+    assert.ok(collectVisibleText(hud.liveRail as unknown as NodeLike).includes('SIDE DONE'));
+  } finally {
+    hud?.dispose();
+    harness.restore();
+  }
+});
+
+test('defeat modal separates checkpoint retry vs fresh restart, preserves one-time favors, and debrief shows ONLY newly earned next-chapter plans', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  let hud: CampaignHudController | null = null;
+  try {
+    const { mission, engine, sideJobId, rewardId, checkpointId } = makeIronbloomMission1Engine();
+    const events: string[] = [];
+
+    hud = createCampaignHudController({
+      engine,
+      mission,
+      parentEl: harness.body as unknown as HTMLElement,
+      startInBriefing: false,
+      onRetryCheckpoint: (cpId) => events.push(`cp:${cpId}`),
+      onFreshRestart: () => events.push('fresh'),
+      onProceed: () => events.push('proceed'),
+      onReturnToDesk: (from) => events.push(`desk:${from}`),
+    });
+
+    // Save a checkpoint via discovery, pay a one-time side job reward, then fail via timer expiry
+    engine.recordDiscovery('disc-may-bus', { witnessUnitId: 7, witnessLabel: 'Striker 7' });
+    engine.acceptSideJob(sideJobId, 7);
+    engine.progressSideJob(sideJobId, 'done', 'Delivered both tins', 2);
+    assert.equal(engine.serializeState().checkpoints.length, 1);
+
+    engine.startTimer('timer-shift-whistle');
+    for (let i = 0; i < 1805; i++) engine.step(); // > 90s -> expires & triggers defeat!
+
+    assert.equal(engine.outcome, 'defeat');
+    assert.equal(hud.surface, 'defeat');
+    assert.equal(hud.defeatBackdrop.hidden, false);
+    const defeatText = collectVisibleText(hud.defeatModal as unknown as NodeLike);
+    assert.ok(defeatText.includes('OPERATION FAILED'));
+    assert.ok(defeatText.includes('Gate 47 closed before both shift buses crossed.'));
+    assert.ok(defeatText.includes('First shift bus located'));
+    assert.ok(defeatText.includes('RETRY CHECKPOINT'));
+    assert.ok(defeatText.includes('FRESH MISSION RESTART'));
+    assert.equal(hud.btnRetryCheckpoint.disabled, false);
+
+    // Retry from checkpoint -> restores running state, keeps one-time favor locked against duplicate payout!
+    hud.btnRetryCheckpoint.click();
+    assert.equal(engine.outcome, 'running');
+    assert.equal(hud.surface, 'live');
+    assert.equal(hud.defeatBackdrop.hidden, true);
+    assert.equal(engine.attemptNumber, 2);
+    assert.ok(engine.serializeState().paidRewardIds.includes(rewardId));
+
+    // Trigger defeat again, then choose Fresh Mission Restart -> checkpoints cleared cleanly
+    engine.startTimer('timer-shift-whistle');
+    for (let i = 0; i < 1805; i++) engine.step();
+    assert.equal(hud.surface, 'defeat');
+    hud.btnFreshRestart.click();
+    assert.equal(engine.outcome, 'running');
+    assert.equal(engine.attemptNumber, 3);
+    assert.equal(engine.serializeState().checkpoints.length, 0);
+
+    // Fail BEFORE any checkpoint exists -> Retry Checkpoint is disabled cleanly
+    engine.startTimer('timer-shift-whistle');
+    for (let i = 0; i < 1805; i++) engine.step();
+    assert.equal(hud.surface, 'defeat');
+    assert.equal(hud.btnRetryCheckpoint.disabled, true);
+    assert.ok(collectVisibleText(hud.defeatModal as unknown as NodeLike).includes('No Checkpoint Saved'));
+
+    // Fresh restart -> complete all primary objectives -> Debrief modal opens automatically!
+    hud.btnFreshRestart.click();
+    engine.recordDiscovery('disc-may-bus', { witnessUnitId: 7, witnessLabel: 'Striker 7' });
+    engine.setCounter('buses_found', 2);
+    engine.setFlag('pit_cleared', true);
+    engine.setFlag('buses_returned', true);
+    engine.step();
+
+    assert.equal(engine.outcome, 'victory');
+    assert.equal(hud.surface, 'debrief');
+    assert.equal(hud.debriefBackdrop.hidden, false);
+
+    const debriefText = collectVisibleText(hud.debriefModal as unknown as NodeLike);
+    assert.ok(debriefText.includes('OPERATION COMPLETE'));
+    assert.ok(debriefText.includes("May's lay-by"), 'Debrief must show logged discoveries');
+    assert.ok(
+      debriefText.includes('A HAT GOING THE WRONG WAY'),
+      'Mission 1 debrief proceeds to newly unlocked Home Visit'
+    );
+
+    // Also verify explicit nextMissionTitle override formats Proceed CTA cleanly
+    hud.sync({ nextMissionTitle: 'Keeping heat' });
+    assert.equal(hud.btnDebriefProceed.textContent, 'NEXT · KEEPING HEAT');
+
+    // Spoiler-safe earned plans check: Ironbloom Ch1 -> Ch2 earns ONLY Chapter 2 standing plans!
+    const earned = hud.viewModel.debrief.earnedPlans.map((p) => p.name);
+    assert.ok(earned.length > 0, 'Winning Chapter 1 must earn Chapter 2 plans');
+    assert.ok(
+      earned.some((n) => /Forge Outpost/i.test(n)),
+      'Ch2 unlocks Tier 1 Forge Outpost'
+    );
+    assert.ok(earned.some((n) => /Turbine|Refinery|Bunker|Striker|Hauler/i.test(n)));
+    // Zero Chapter 3+ items may leak into Chapter 1 debrief!
+    for (const futureItem of ['Radar', 'Citadel', 'Tech Lab', 'Monolith', 'Earthshaker', 'Howitzer', 'Starshield']) {
+      assert.equal(
+        debriefText.includes(futureItem),
+        false,
+        `Chapter 1 debrief leaked future chapter plan "${futureItem}": ${debriefText}`
+      );
+    }
+
+    // Replay debrief never announces already-earned plans as newly unlocked
+    const replayPlans = resolveNextChapterEarnedPlans({
+      commandId: 'ironbloom',
+      mission,
+      isReplay: true,
+    });
+    assert.deepEqual(replayPlans.items, []);
+    assert.ok(replayPlans.note?.includes('Replay'));
+
+    hud.btnDebriefProceed.click();
+    hud.btnDebriefDesk.click();
+    hud.btnDebriefReplay.click();
+    assert.equal(engine.outcome, 'running');
+    assert.equal(hud.surface, 'live');
+    assert.deepEqual(events, [`cp:${checkpointId}`, 'fresh', 'fresh', 'proceed', 'desk:debrief', 'fresh']);
+  } finally {
+    hud?.dispose();
+    harness.restore();
+  }
+});
+
+test('keyboard navigation, focus trapping, focus restoration, and reduced-motion toggling work end-to-end', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  let hud: CampaignHudController | null = null;
+  try {
+    const { mission, engine } = makeIronbloomMission1Engine();
+    hud = createCampaignHudController({
+      engine,
+      mission,
+      parentEl: harness.body as unknown as HTMLElement,
+      startInBriefing: true,
+      reducedMotion: false,
+    });
+
+    // Opening briefing lands focus on DEPLOY button
+    assert.equal(globalThis.document.activeElement as unknown, hud.btnDeploy);
+
+    // Tab inside briefing modal wraps cleanly between visible focusables (never escapes modal)
+    hud.btnDeploy.dispatchEvent({ type: 'keydown', key: 'Tab' } as unknown as Event);
+    assert.equal(globalThis.document.activeElement as unknown, hud.btnBriefingDesk);
+    hud.btnBriefingDesk.dispatchEvent({ type: 'keydown', key: 'Tab', shiftKey: true } as unknown as Event);
+    assert.equal(globalThis.document.activeElement as unknown, hud.btnDeploy);
+
+    // Escape on pre-play briefing deploys and resumes scenario clock
+    hud.btnDeploy.dispatchEvent({ type: 'keydown', key: 'Escape' } as unknown as Event);
+    assert.equal(hud.surface, 'live');
+    assert.equal(engine.briefingPaused, false);
+
+    // Pressing 'B' during live play opens Briefing Book drawer and focuses active tab
+    (globalThis.document as unknown as { dispatchEvent(e: Record<string, unknown>): void }).dispatchEvent({
+      type: 'keydown',
+      key: 'b',
+    });
+    assert.equal(hud.briefingBookOpen, true);
+    assert.equal(hud.bookDrawer.hidden, false);
+    assert.equal(hud.activeBookTab, 'orders');
+
+    // ArrowRight roves cleanly across Briefing Book tabs (orders -> discoveries -> log -> orders)
+    const tabOrders = hud.bookDrawer.querySelector('#chud-tab-orders')!;
+    const tabDisc = hud.bookDrawer.querySelector('#chud-tab-discoveries')!;
+    const tabLog = hud.bookDrawer.querySelector('#chud-tab-log')!;
+    assert.equal(globalThis.document.activeElement as unknown, tabOrders);
+
+    tabOrders.dispatchEvent({ type: 'keydown', key: 'ArrowRight' } as unknown as Event);
+    assert.equal(hud.activeBookTab, 'discoveries');
+    assert.equal(globalThis.document.activeElement as unknown, tabDisc);
+
+    tabDisc.dispatchEvent({ type: 'keydown', key: 'ArrowRight' } as unknown as Event);
+    assert.equal(hud.activeBookTab, 'log');
+    assert.equal(globalThis.document.activeElement as unknown, tabLog);
+
+    tabLog.dispatchEvent({ type: 'keydown', key: 'Home' } as unknown as Event);
+    assert.equal(hud.activeBookTab, 'orders');
+    assert.equal(globalThis.document.activeElement as unknown, tabOrders);
+
+    // Escape closes Briefing Book drawer and restores focus cleanly to btnBookToggle
+    tabOrders.dispatchEvent({ type: 'keydown', key: 'Escape' } as unknown as Event);
+    assert.equal(hud.briefingBookOpen, false);
+    assert.equal(hud.bookDrawer.hidden, true);
+    assert.equal(globalThis.document.activeElement as unknown, hud.btnBookToggle);
+
+    // Reduced-motion toggle updates DOM class and data attribute
+    hud.setReducedMotion(true);
+    assert.equal(hud.root.classList.contains('is-reduced-motion'), true);
+    assert.equal(hud.root.getAttribute('data-reduced-motion'), 'true');
+
+    // Defeat modal lands focus on active retry action and traps Tab cleanly
+    hud.openDefeat();
+    assert.equal(globalThis.document.activeElement as unknown, hud.btnFreshRestart);
+    hud.btnFreshRestart.dispatchEvent({ type: 'keydown', key: 'Tab' } as unknown as Event);
+    assert.equal(globalThis.document.activeElement as unknown, hud.btnDefeatDesk);
+    hud.btnDefeatDesk.dispatchEvent({ type: 'keydown', key: 'Tab' } as unknown as Event);
+    assert.equal(globalThis.document.activeElement as unknown, hud.btnFreshRestart);
+
+    // Debrief modal lands focus on Proceed and traps Tab across Desk -> Replay -> Proceed
+    hud.openDebrief();
+    assert.equal(globalThis.document.activeElement as unknown, hud.btnDebriefProceed);
+    hud.btnDebriefProceed.dispatchEvent({ type: 'keydown', key: 'Tab' } as unknown as Event);
+    assert.equal(globalThis.document.activeElement as unknown, hud.btnDebriefDesk);
+    hud.btnDebriefDesk.dispatchEvent({ type: 'keydown', key: 'Escape' } as unknown as Event);
+    assert.equal(globalThis.document.activeElement as unknown, hud.btnDebriefDesk);
+  } finally {
+    hud?.dispose();
+    harness.restore();
+  }
+});
+
+test('unseen moving target leaks ZERO position, identity, marker, or sound caption into view-model or DOM (FoW parity #332)', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  let hud: CampaignHudController | null = null;
+  try {
+    const { mission, engine } = makeIronbloomMission1Engine();
+    const viewer = createCampaignKnowledgeViewer({ viewerTeam: 0 });
+
+    // Position A: moving enemy courier hidden out of sight at (170, 170)
+    const stateA = makeFogSimAndWorld({
+      courierX: 170,
+      courierZ: 170,
+      courierCoord: 'E5',
+      courierVisible: false,
+      scanActive: false,
+      witnessPresent: false,
+      courierNote: 'Cipher Key 99',
+      courierSpeech: 'Keep radio silent near sector E5.',
+    });
+
+    hud = createCampaignHudController({
+      engine,
+      mission,
+      parentEl: harness.body as unknown as HTMLElement,
+      knowledgeContext: { sim: stateA.sim, world: stateA.world, viewer },
+      startInBriefing: false,
+    });
+
+    const forbiddenSecrets = [
+      'moving-courier',
+      'Shadow Courier 7',
+      'Armored Van',
+      'Dr. Veyra',
+      'Cipher Key 99',
+      'Sealed Vial',
+      'Shadow Driver',
+      'Keep radio silent',
+      'Hidden twin-turbo',
+      'E5',
+      '170',
+    ];
+
+    const vmJsonA = JSON.stringify(hud.viewModel);
+    const fullDomTextA = collectAllText(hud.root as unknown as NodeLike);
+    for (const secret of forbiddenSecrets) {
+      assert.equal(vmJsonA.includes(secret), false, `Unseen moving target leaked "${secret}" into viewModel`);
+      assert.equal(fullDomTextA.includes(secret), false, `Unseen moving target leaked "${secret}" into DOM`);
+    }
+
+    // Visible captions and public dispatches STILL render cleanly for silent play!
+    const captionText = collectVisibleText(hud.captionStrip as unknown as NodeLike);
+    assert.ok(captionText.includes('Gate Keeper'));
+    assert.ok(captionText.includes('Heavy chain winch clanking'));
+    assert.ok(captionText.includes('Bus Dispatcher') && captionText.includes('STALE'));
+
+    // Toggling captions hides the live strip while preserving full history in Briefing Book Audio Log
+    hud.btnCaptionsToggle.click();
+    assert.equal(hud.captionStrip.hidden, true);
+    assert.equal(hud.btnCaptionsToggle.getAttribute('aria-pressed'), 'false');
+    hud.openBriefingBook('log');
+    assert.ok(collectVisibleText(hud.bookDrawer as unknown as NodeLike).includes('Heavy chain winch clanking'));
+    hud.closeBriefingBook();
+    hud.btnCaptionsToggle.click();
+    assert.equal(hud.captionStrip.hidden, false);
+
+    // Position B: unseen courier moves to (162, 158) and changes secret speech/note while STILL unseen ->
+    // viewModel and rendered DOM must stay BIT-IDENTICAL!
+    const stateB = makeFogSimAndWorld({
+      courierX: 162,
+      courierZ: 158,
+      courierCoord: 'E5',
+      courierVisible: false,
+      scanActive: false,
+      witnessPresent: false,
+      courierNote: 'Alternate Secret 42',
+      courierSpeech: 'Divert to north culvert.',
+    });
+    hud.sync({ knowledgeContext: { sim: stateB.sim, world: stateB.world, viewer } });
+    assert.equal(JSON.stringify(hud.viewModel), vmJsonA, 'Hidden moving target motion must not alter viewModel');
+    assert.equal(collectAllText(hud.root as unknown as NodeLike), fullDomTextA, 'Hidden motion must not alter DOM');
+
+    // Radar scan only -> reveals shape_contact ('Armored Van' + SCAN), NEVER identity, note, parcel, or hidden audio!
+    const stateScan = makeFogSimAndWorld({
+      courierX: 162,
+      courierZ: 158,
+      courierCoord: 'E5',
+      courierVisible: false,
+      scanActive: true,
+      witnessPresent: false,
+    });
+    hud.sync({ knowledgeContext: { sim: stateScan.sim, world: stateScan.world, viewer } });
+    const scanText = collectVisibleText(hud.liveRail as unknown as NodeLike);
+    assert.ok(scanText.includes('SCAN') && scanText.includes('Armored Van'));
+    const scanDom = collectAllText(hud.root as unknown as NodeLike);
+    for (const witnessOnly of ['Shadow Courier 7', 'Dr. Veyra', 'Cipher Key 99', 'Sealed Vial', 'Hidden twin-turbo']) {
+      assert.equal(scanDom.includes(witnessOnly), false, `Scan leaked witness-only detail "${witnessOnly}"`);
+    }
+
+    // Friendly witness enters live sight -> reveals witnessed contact + visible local caption!
+    const stateSight = makeFogSimAndWorld({
+      courierX: 162,
+      courierZ: 158,
+      courierCoord: 'E5',
+      courierVisible: true,
+      scanActive: false,
+      witnessPresent: true,
+    });
+    hud.sync({ knowledgeContext: { sim: stateSight.sim, world: stateSight.world, viewer } });
+    assert.ok(collectVisibleText(hud.liveRail as unknown as NodeLike).includes('Shadow Courier 7'));
+    assert.ok(collectVisibleText(hud.captionStrip as unknown as NodeLike).includes('Hidden twin-turbo'));
+
+    // Moving courier leaves sight again -> vanishes from live HUD markers immediately (never frozen in memory!)
+    hud.sync({ knowledgeContext: { sim: stateA.sim, world: stateA.world, viewer } });
+    const afterLeaveRail = collectVisibleText(hud.liveRail as unknown as NodeLike);
+    assert.equal(afterLeaveRail.includes('Shadow Courier 7'), false);
+    assert.equal(afterLeaveRail.includes('Armored Van'), false);
+    assert.equal(collectVisibleText(hud.captionStrip as unknown as NodeLike).includes('Hidden twin-turbo'), false);
+  } finally {
+    hud?.dispose();
+    harness.restore();
+  }
+});
+
+test('campaignHud.css enforces #06121a on cyan fills, non-color markers, [hidden], reduced motion, responsive layout, and hud.css cascade order', () => {
+  const hudCss = readFileSync(join(ROOT, 'styles/hud.css'), 'utf8');
+  const chudIdx = hudCss.indexOf("@import './hud/campaignHud.css';");
+  const respIdx = hudCss.indexOf("@import './hud/responsive.css';");
+  assert.ok(chudIdx > 0, 'styles/hud.css must import ./hud/campaignHud.css');
+  assert.ok(chudIdx < respIdx, 'campaignHud.css must be imported before responsive.css');
+
+  const css = readFileSync(join(ROOT, 'styles/hud/campaignHud.css'), 'utf8');
+  assert.ok(css.includes('#06121a'), 'campaignHud.css must enforce #06121a foreground ink on cyan fills');
+  assert.ok(
+    css.includes('display: none !important;'),
+    'campaignHud.css must enforce [hidden] { display: none !important; }'
+  );
+  assert.ok(css.includes('prefers-reduced-motion: reduce'), 'campaignHud.css must honor prefers-reduced-motion');
+  assert.ok(css.includes('.is-reduced-motion'), 'campaignHud.css must honor explicit .is-reduced-motion class');
+  assert.ok(
+    css.includes('.chud-shape-triangle') && css.includes('.chud-shape-check'),
+    'campaignHud.css must style non-color shapes'
+  );
+  assert.ok(css.includes('@media (max-width: 1120px)'), 'campaignHud.css must include medium viewport layout rules');
+  assert.ok(css.includes('@media (max-width: 900px)'), 'campaignHud.css must include narrow viewport layout rules');
+  assert.ok(css.includes('@media (max-width: 760px)'), 'campaignHud.css must collapse modal grids on small viewports');
+
+  // Verify every cyan-filled selector block pairs color: #06121a
+  assert.match(
+    css,
+    /\.campaign-hud-root\s+\.bt\.pr[\s\S]*?background:\s*var\(--voltaic,\s*#2cf6ff\);[\s\S]*?color:\s*#06121a;/,
+    'Primary cyan buttons, active tabs, and cyan badges must explicitly set color: #06121a'
+  );
+});
