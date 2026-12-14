@@ -19,6 +19,7 @@ import { buildWave2Features } from './wave2Models.js';
 import { buildWave7CityProps } from './cityPropsWave7.js';
 import { buildNativeFactionBuildings } from './buildings/index.js';
 import { buildFactionPropModels } from './factionPropModels.js';
+import { createCampaignProps } from './campaign/props.js';
 
 export type Vec3Tuple = [number, number, number];
 
@@ -620,6 +621,9 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     makeModel,
   });
 
+  const environment = createEnvironment(buildWave7CityProps({ MeshBuilder, M, makePart, makeModel }));
+  const campaignProps = createCampaignProps();
+
   return {
     buildings: {
       ...buildingsByFaction.ironbloom,
@@ -629,7 +633,8 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     buildingsByFaction,
     unitsByFaction,
     crystals: buildCrystals(),
-    ...createEnvironment(buildWave7CityProps({ MeshBuilder, M, makePart, makeModel })),
+    props: environment.props,
+    scenery: { ...environment.scenery, ...campaignProps },
     ambient,
     debris: buildDebrisModels(),
     expansion,
