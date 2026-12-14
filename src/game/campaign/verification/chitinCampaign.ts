@@ -1070,27 +1070,26 @@ export function runChitinCampaignPlaythrough(
 
     const finishTs = deterministicIso(minuteCursor);
     minuteCursor += 12;
-    const victoryRes = recordMissionVictory(store, {
+    const paidRewards =
+      mode === 'full_visits_and_favors' && missionDef.sideJob ? [missionDef.sideJob.rewardId] : [];
+    const witnessedEntries = authored.discoveries.map((entry) => ({
+      coord: entry.coord,
+      id: entry.id,
+      kind: 'witnessed' as const,
       missionId: authored.missionId,
+      summary: entry.summary,
+      title: entry.label,
+    }));
+    const victoryRes = recordMissionVictory(store, {
       commandId: 'chitin',
       difficulty,
+      discoveries: witnessedEntries,
       durationSec: Math.max(1, run.report.elapsedBattleTimeSec),
-      paidSideJobRewardIds:
-        mode === 'full_visits_and_favors' && missionDef.sideJob ? [missionDef.sideJob.rewardId] : [],
-      discoveries: authored.discoveries.map((d) => ({
-        id: d.id,
-        kind: 'witnessed' as const,
-        title: d.label,
-        summary: d.summary,
-        missionId: authored.missionId,
-        coord: d.coord,
-      })),
-      storyFlags: {
-        ...run.carryoverFlags,
-        ...bespoke.extraFlags,
-      },
-      viewedBroadcastIds,
+      missionId: authored.missionId,
+      paidSideJobRewardIds: paidRewards,
+      storyFlags: { ...run.carryoverFlags, ...bespoke.extraFlags },
       timestampIso: finishTs,
+      viewedBroadcastIds,
     });
     store = victoryRes.store;
 
