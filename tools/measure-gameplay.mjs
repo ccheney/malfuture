@@ -1,8 +1,9 @@
 /**
- * node tools/measure-gameplay.mjs [duel|city|battle|ring|fronts] [--frames 390] [--seed 31781] [--live]
+ * node tools/measure-gameplay.mjs [duel|city|battle|ring|fronts] [--frames 390] [--seed 31781] [--live] [--sustain]
  * Run the actual skirmish loop including live signage, the HUD, minimap and effects.
  * By default, give the main callback 60 Hz timestamps for repeatable simulation progress.
  * --live keeps native RAF timing and automatic graphics relief. Match outcomes may vary.
+ * --sustain tops up the three fronts every five game seconds as troops are lost.
  * Results measure main-thread work. Use measure-render.mjs for GPU timings.
  */
 import { parseArgs } from 'node:util';
@@ -27,10 +28,12 @@ function installClock(live) {
   const raf = window.requestAnimationFrame.bind(window);
   let timestamp, remaining, done;
   const rows = [];
+  const changes = [];
   window.playTest = {
-    live,
+    live, changes,
     run(count) {
       rows.length = 0;
+      changes.length = 0;
       remaining = count;
       return new Promise((resolve, reject) => {
         const timeout = setTimeout(() => reject(new Error('Game frame callback stalled or missing')), 30000 + 150 * count);
@@ -52,17 +55,23 @@ function installClock(live) {
       const previous = timestamp ?? now;
       timestamp = live ? now : previous + 1000 / 60;
       if (window.playTest.watchCenter && rows.length % 30 === 0) window.__MALFUTURE__.jumpCamera(192, 192);
+      const injectedMs = window.playTest.reinforce?.() ?? 0;
       const t = performance.now();
       callback(timestamp);
       const duration = performance.now() - t;
       const metrics = window.__MALFUTURE__.getMetrics();
-      rows.push([duration, metrics.simMs, metrics.renderMs, metrics.perfGovernor?.level, timestamp - previous]);
+      const relief = metrics.perfGovernor;
+      if (live && relief && changes.at(-1)?.level !== relief.level) {
+        const { level, source, pressureState, avgFrameMs } = relief;
+        changes.push({ frame: rows.length, level, source, pressureState, avgFrameMs });
+      }
+      rows.push([duration, metrics.simMs, metrics.renderMs, relief?.level, timestamp - previous, injectedMs]);
       if (--remaining === 0) done();
     });
   };
 }
 
-async function startMatch([mapId, players, extra, fronts], seed) {
+async function startMatch([mapId, players, extra, fronts], seed, sustain) {
   const { matchConfig, deployArmies, deployBattlefronts } = await import('/tools/bench/scenarios.mjs');
   const api = window.__MALFUTURE__;
   api.applySettings({ quality: 'high', perfGovernorEnabled: window.playTest.live });
@@ -74,6 +83,21 @@ async function startMatch([mapId, players, extra, fronts], seed) {
     if (sim.aiControllers.length !== 6) throw new Error('Expected all six commanders');
     deployBattlefronts(sim);
     window.playTest.watchCenter = true;
+    if (sustain) {
+      const load = { min: sim.units.length, max: sim.units.length, added: 0, waves: 0 };
+      window.playTest.load = load;
+      let next = sim.time + 5;
+      window.playTest.reinforce = () => {
+        load.min = Math.min(load.min, sim.units.length);
+        if (sim.time < next || sim.gameOver) return 0;
+        const start = performance.now();
+        load.added += deployBattlefronts(sim, true);
+        load.waves++;
+        next += 5;
+        load.max = Math.max(load.max, sim.units.length);
+        return performance.now() - start;
+      };
+    }
   } else deployArmies(sim, players, extra);
   if (extra) api.jumpCamera(192, 192);
   const units = sim.units.length;
@@ -83,6 +107,7 @@ async function startMatch([mapId, players, extra, fronts], seed) {
 }
 
 function distribution(values) {
+  if (!values.length) return null;
   if (!values.every(Number.isFinite)) throw new Error('Missing frame measurements');
   values.sort((a, b) => a - b);
   return {
@@ -106,9 +131,11 @@ async function main() {
       frames: { type: 'string', default: '390' },
       seed: { type: 'string', default: '31781' },
       live: { type: 'boolean', default: false },
+      sustain: { type: 'boolean', default: false },
     },
   });
   const [scenario = 'battle'] = positionals;
+  if (values.sustain && scenario !== 'fronts') throw new Error('--sustain requires fronts');
   if (positionals.length > 1 || !Object.hasOwn(scenarios, scenario)) throw new Error('Choose duel, city, battle, ring or fronts');
   const frames = Number(values.frames);
   const seed = Number(values.seed);
@@ -123,15 +150,16 @@ async function main() {
     const { cdp } = chrome;
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + installClock.toString() + ')(' + values.live + ')' });
     await openGame(cdp, vite.url);
-    const start = await cdp.eval('(' + startMatch.toString() + ')(' + JSON.stringify(scenarios[scenario]) + ',' + seed + ')');
+    const start = await cdp.eval('(' + startMatch.toString() + ')(...' + JSON.stringify([scenarios[scenario], seed, values.sustain]) + ')');
     await cdp.send('Performance.enable');
     const before = await browserMetrics(cdp);
     const rows = await cdp.eval('window.playTest.run(' + frames + ')');
     const after = await browserMetrics(cdp);
+    const reliefChanges = values.live ? await cdp.eval('window.playTest.changes') : undefined;
     const end = await cdp.eval(`(async () => {
       const { computeSimCheckpointHash } = await import('/src/game/replayManager.ts');
       const sim = window.__MALFUTURE__.getSim();
-      return { tick: sim.tick, units: sim.units.length, replay: computeSimCheckpointHash(sim) };
+      return { tick: sim.tick, units: sim.units.length, replay: computeSimCheckpointHash(sim), load: window.playTest.load };
     })()`);
     const fixedMismatch = !values.live && (end.tick !== start.tick + frames / 3 || rows.some((row) => row[3] !== 0));
     if (fixedMismatch || rows.length !== frames || end.tick <= start.tick) {
@@ -139,10 +167,22 @@ async function main() {
     }
     console.log(JSON.stringify({
       scenario, seed, frames, start, end, userAgent: chrome.userAgent,
-      ...(values.live && { framesByReliefLevel: [0, 1, 2, 3, 4].map((level) => rows.filter((r) => r[3] === level).length) }),
+      ...(values.live && {
+        reliefChanges,
+        framesByReliefLevel: [0, 1, 2, 3, 4].map((level) => rows.filter((r) => r[3] === level).length),
+      }),
       milliseconds: {
         // Exclude the first interval, which includes the CDP round trip between blocks.
         ...(values.live && { frameInterval: distribution(rows.slice(1).map((row) => row[4])) }),
+        // A batch is injected before the game callback. Its cost is in the
+        // next RAF interval, so report it separately while keeping every frame above.
+        ...(values.sustain && {
+          reinforcementBatch: distribution(rows.map((r) => r[5]).filter((ms) => ms > 0)),
+          ...(values.live && {
+            intervalAfterBatch: distribution(rows.slice(1).filter((_, i) => rows[i][5] > 0).map((r) => r[4])),
+            intervalBetweenBatches: distribution(rows.slice(1).filter((_, i) => rows[i][5] === 0).map((r) => r[4])),
+          }),
+        }),
         frameCallback: distribution(rows.map((row) => row[0])),
         simulation: distribution(rows.map((row) => row[1])),
         render: distribution(rows.map((row) => row[2])),

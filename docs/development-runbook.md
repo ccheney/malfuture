@@ -81,6 +81,10 @@ Compare matching five-minute checkpoints on the same engine and seed.
 
 For performance tests, `bun tools/measure-ai.mjs --stress --ticks 2400` adds 80 units per team, including armor, artillery, aircraft and drone carriers. Compare step times against the 50 ms simulation budget. Use the Chrome commands above to measure rendering separately. The live run reports frame intervals and counts at relief levels 0 through 4. Without `--live`, the driver supplies fixed 60 Hz timestamps and disables relief for repeatable comparisons. Repeat runs on the same machine and engine. Changes in AI decisions can change the number of surviving units and the amount of work per frame.
 
+For a sustained load, run `node tools/measure-gameplay.mjs fronts --live --sustain --frames 7200`. Every five game seconds the driver restores each surviving side to 80 armed units. The report includes the minimum and maximum unit count and the number of reinforcements. These synthetic troops are only for performance testing.
+
+Use `reliefChanges` to see whether a level change came from CPU pressure or frame timing. `frameInterval` includes the entire run after the first sample. `intervalAfterBatch` and `intervalBetweenBatches` separate intervals immediately following reinforcements from other intervals. `reinforcementBatch` measures the synthetic deployment work itself, outside the game’s frame callback. Set `CHROME_BIN` to compare on the same browser build.
+
 ## Web deployment (Vercel)
 
 Production builds deploy to Vercel (`vercel.json`) with `bun run build` outputting static assets + pre-rendered per-locale HTML/manifests (`dist/_i18n/<locale>/`) to `dist/`, routed by `middleware.ts` via `Accept-Language` and `?lang=` with `Vary: Accept-Language`.
