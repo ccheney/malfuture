@@ -8,16 +8,16 @@
 
 ![MALFUTURE 简体中文界面下的基地防御战，装甲部队正在抵御敌方炮击](docs/gameplay-zh-CN.png)
 
-## 下载桌面客户端（简体中文精简版）
+## 下载桌面客户端
 
-你可以直接在桌面浏览器访问 [malfuture.com](https://malfuture.com) 免费开玩，也可以安装原生桌面客户端，享受离线游玩、全屏光标锁定、完整原声带与自动更新。桌面版**按语言单独打包**，简体中文版仅包含中文界面与全阵营中文语音，轻量无冗余。
+你可以直接在桌面浏览器访问 [malfuture.com](https://malfuture.com) 免费开玩，也可以安装原生桌面客户端，享受离线游玩、全屏光标锁定、完整原声带与自动更新。每个安装包均包含八种语言的界面和语音，游戏会自动选择系统语言。
 
-| 平台 | 简体中文 (`zh-CN`) 直链下载（最新版） |
+| 平台 | 直链下载（最新版） |
 | --- | --- |
-| macOS (Apple Silicon) | [`MALFUTURE-zh-CN-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-macos-arm64.dmg) |
-| macOS (Intel) | [`MALFUTURE-zh-CN-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-macos-x64.dmg) |
-| Windows (x64) | [`MALFUTURE-zh-CN-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-windows-x64-setup.exe) · [`MALFUTURE-zh-CN-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-windows-x64.msi) |
-| Linux (x64) | [`MALFUTURE-zh-CN-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-linux-x64.rpm) |
+| macOS (Apple Silicon) | [`MALFUTURE-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-arm64.dmg) |
+| macOS (Intel) | [`MALFUTURE-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-x64.dmg) |
+| Windows (x64) | [`MALFUTURE-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-windows-x64-setup.exe) · [`MALFUTURE-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-windows-x64.msi) |
+| Linux (x64) | [`MALFUTURE-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.rpm) |
 
 ## 后血肉纪元
 

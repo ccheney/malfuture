@@ -8,16 +8,16 @@
 
 ![Panzer verteidigen eine Basis unter Artilleriebeschuss in MALFUTURE mit deutscher Benutzeroberfläche](docs/gameplay-de.png)
 
-## Desktop-App herunterladen (Deutsche Version)
+## Desktop-App herunterladen
 
-Spiele direkt im Desktop-Browser auf [malfuture.com](https://malfuture.com) oder installiere die native Desktop-App für Offline-Spiele, Vollbild-Mausfang, den kompletten Soundtrack und automatische Updates. Jede Version wird **einzeln pro Sprache** gepackt, sodass du nur die deutschen Texte und deutschen Sprachpakete lädst.
+Spiele direkt im Desktop-Browser auf [malfuture.com](https://malfuture.com) oder installiere die native Desktop-App für Offline-Spiele, Vollbild-Mausfang, den kompletten Soundtrack und automatische Updates. Jeder Download enthält Texte und Sprachausgabe in acht Sprachen. Das Spiel verwendet automatisch deine Systemsprache.
 
-| Plattform | Direkter Download — Deutsch (`de`, neueste Version) |
+| Plattform | Direkter Download (neueste Version) |
 | --- | --- |
-| macOS (Apple Silicon) | [`MALFUTURE-de-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-macos-arm64.dmg) |
-| macOS (Intel) | [`MALFUTURE-de-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-macos-x64.dmg) |
-| Windows (x64) | [`MALFUTURE-de-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-windows-x64-setup.exe) · [`MALFUTURE-de-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-windows-x64.msi) |
-| Linux (x64) | [`MALFUTURE-de-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-linux-x64.rpm) |
+| macOS (Apple Silicon) | [`MALFUTURE-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-arm64.dmg) |
+| macOS (Intel) | [`MALFUTURE-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-x64.dmg) |
+| Windows (x64) | [`MALFUTURE-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-windows-x64-setup.exe) · [`MALFUTURE-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-windows-x64.msi) |
+| Linux (x64) | [`MALFUTURE-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.rpm) |
 
 ## Das Jahrhundert nach dem Fleisch
 

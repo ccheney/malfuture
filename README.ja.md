@@ -8,16 +8,16 @@
 
 ![MALFUTUREの日本語版で、基地のシールド越しに砲撃を迎え撃つ部隊](docs/gameplay-ja.png)
 
-## デスクトップアプリをダウンロード（日本語専用）
+## デスクトップアプリをダウンロード
 
-デスクトップブラウザから [malfuture.com](https://malfuture.com) でそのまま遊べるほか、オフライン対戦・フルスクリーン固定カーソル・全楽曲サウンドトラック・自動アップデートを備えたネイティブ版も用意しています。デスクトップ版は**言語ごとに個別ビルド**されているため、日本語版は日本語UIと日本語ボイスパックのみを軽快にダウンロードできます。
+デスクトップブラウザから [malfuture.com](https://malfuture.com) でそのまま遊べるほか、オフライン対戦・フルスクリーン固定カーソル・全楽曲サウンドトラック・自動アップデートを備えたネイティブ版も用意しています。各インストーラーには8言語のテキストと音声が含まれ、システムの言語が自動的に選ばれます。
 
-| プラットフォーム | 日本語版 (`ja`) 直接ダウンロード（最新リリース） |
+| プラットフォーム | 直接ダウンロード（最新リリース） |
 | --- | --- |
-| macOS (Apple Silicon) | [`MALFUTURE-ja-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-macos-arm64.dmg) |
-| macOS (Intel) | [`MALFUTURE-ja-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-macos-x64.dmg) |
-| Windows (x64) | [`MALFUTURE-ja-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-windows-x64-setup.exe) · [`MALFUTURE-ja-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-windows-x64.msi) |
-| Linux (x64) | [`MALFUTURE-ja-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-linux-x64.rpm) |
+| macOS (Apple Silicon) | [`MALFUTURE-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-arm64.dmg) |
+| macOS (Intel) | [`MALFUTURE-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-x64.dmg) |
+| Windows (x64) | [`MALFUTURE-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-windows-x64-setup.exe) · [`MALFUTURE-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-windows-x64.msi) |
+| Linux (x64) | [`MALFUTURE-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.rpm) |
 
 ## ポスト・フレッシュの世紀
 
