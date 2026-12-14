@@ -266,6 +266,37 @@ test('procedural road branches do not place a second span across a bridge ramp',
   }
 });
 
+test('an island bridge keeps its repair kiosk on the inhabited bank after collapse', () => {
+  const map = generateMap('procedural', 1003, {
+    players: 2,
+    theme: 'acid_marsh',
+    resources: 'rich',
+    urbanDensity: 'standard',
+    waterLevel: 'islands',
+  });
+  const sim = new Simulation(map, { mapId: 'procedural', seed: 1003, enableAI: false });
+  const wm = worldMech(sim);
+  const bridge = must(wm.bridges.find((b) => b.id === 'bridge_7'));
+  assert.ok(wm.destroyBridge(bridge.id));
+  const pf = pathfinderOf(sim);
+  const { kioskX: x, kioskZ: z } = bridge;
+  for (const [team, spawn] of map.spawns.entries()) {
+    const origin = map.tileToWorld(spawn.tx, spawn.tz);
+    const route = pf.findPathWorld(origin.x, origin.z, x, z, { teamId: team, teamAlliance: sim._getAlliance(team) });
+    assert.deepEqual(route.at(-1), { x, z }, 'a sapper from each base can reach the real kiosk');
+  }
+  const home = map.tileToWorld(map.spawns[0].tx, map.spawns[0].tz);
+  const sapper = must(sim.spawnUnit(0, 'engineer', home.x, home.z));
+  assert.ok(sim.executeNetCommand(0, 'hackBridge', { unitIds: [sapper.id], bridgeId: bridge.id }));
+  for (let i = 0; i < 1800 && bridge.state === 'destroyed' && sapper.path.length; i++) {
+    sim.tick++;
+    sim._followPath(sapper, 0.05);
+    wm._updateBridges(0.05);
+  }
+  assert.equal(bridge.state, 'holo');
+  assert.ok(Math.hypot(sapper.x - x, sapper.z - z) <= 2.8);
+});
+
 test('a Chitin tank that morphs in place gains rail-tank movement on the host, an existing guest and reload', () => {
   const opts = { mapId: 'rustbasin', playerFaction: 'chitin', enableAI: false };
   const host = new Simulation(opts);
