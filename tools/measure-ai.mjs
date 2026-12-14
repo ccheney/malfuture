@@ -56,11 +56,29 @@ if (new Set(piles).size !== 6) throw new Error('Expected a separate starter pile
 const teams = sim.teams.map(({ id, faction, isHuman }) => ({
   id, faction, isHuman,
   homeScrapMined: 0, firstScrapSec: null, firstArmorSec: null,
-  trained: {}, peakWorkers: { harvester: 0, salvager: 0 }, maxTier: {},
+  trained: {}, peakWorkers: { harvester: 0, salvager: 0 }, maxTier: {}, researchSec: {}, paidResearchSec: {},
+  corePickups: 0, coresDelivered: 0, siteCaptures: 0, peakSites: 0,
   firstPushSec: null, biggestPush: 0, pressureSeconds: 0, firstYardHitSec: null, yardLostSec: null,
 }));
 const armor = new Set(['tank', 'siege', 'railgun', 'leviathan']);
 const seconds = () => Math.round(sim.tick * SIM_DT * 100) / 100;
+
+// Free discoveries at guarded vaults also appear in the team's research set.
+// Track actual investment separately from the time a bonus becomes active.
+const research = sim.queueResearch.bind(sim);
+sim.queueResearch = (team, id) => {
+  const ordered = research(team, id);
+  if (ordered) teams[team].paidResearchSec[id] = seconds();
+  return ordered;
+};
+for (const [method, counter] of [['tryPickup', 'corePickups'], ['trySocket', 'coresDelivered']]) {
+  const transfer = sim.relics[method].bind(sim.relics);
+  sim.relics[method] = (unit, target) => {
+    const core = transfer(unit, target);
+    if (core) teams[unit.team][counter]++;
+    return core;
+  };
+}
 
 // Count units as they leave their trainers. A generic spawn hook would also count
 // garrison exits, airlift passengers, cache rewards and decoys as new production.
@@ -102,25 +120,43 @@ const timing = [];
 const checkpoints = [];
 let peakUnits = sim.units.length;
 let peakProjectiles = 0;
+let contestedSiteSeconds = 0;
+const sites = sim.worldMechanics.sacredSites;
+const previousOwners = sites.map((site) => site.owner);
 function observeSecond() {
   const visitors = teams.map(() => new Uint16Array(teams.length));
   const workers = teams.map(() => ({ harvester: 0, salvager: 0 }));
+  const nearby = sites.map(() => new Set());
   for (const u of sim.units) {
     if (u.hp <= 0 || u.isDecoy || u.garrisonedIn != null || !teams[u.team]) continue;
     if (u.type === 'harvester' || u.type === 'salvager') workers[u.team][u.type]++;
     if (!u.weapon || u.weapon.airOnly) continue;
+    for (const [i, site] of sites.entries()) {
+      if (Math.hypot(u.x - site.x, u.z - site.z) <= 16) nearby[i].add(u.team);
+    }
     for (const yard of homes) {
       if (yard.hp > 0 && yard.team !== u.team && Math.hypot(u.x - yard.x, u.z - yard.z) <= 40) {
         visitors[u.team][yard.team]++;
       }
     }
   }
+  const held = teams.map(() => 0);
+  for (const [i, site] of sites.entries()) {
+    if (teams[site.owner]) {
+      held[site.owner]++;
+      if (previousOwners[i] !== site.owner) teams[site.owner].siteCaptures++;
+    }
+    previousOwners[i] = site.owner;
+    if (nearby[i].size >= 2) contestedSiteSeconds++;
+  }
   for (const b of sim.buildings) {
-    if (b.hp <= 0 || b.buildProgress < 1 || !['refinery', 'extractor', 'silo', 'alloysilo'].includes(b.type)) continue;
+    if (b.hp <= 0 || b.buildProgress < 1 || !['yard', 'refinery', 'extractor', 'silo', 'alloysilo'].includes(b.type)) continue;
     const tiers = teams[b.team].maxTier;
     tiers[b.type] = Math.max(tiers[b.type] ?? 0, b.yardTier || 1);
   }
   for (const tr of teams) {
+    tr.peakSites = Math.max(tr.peakSites, held[tr.id]);
+    for (const id of sim.teams[tr.id].research) tr.researchSec[id] ??= seconds();
     for (const role of ['harvester', 'salvager']) {
       tr.peakWorkers[role] = Math.max(tr.peakWorkers[role], workers[tr.id][role]);
     }
@@ -142,6 +178,7 @@ function report() {
       structuresLost: st.buildingsLost, defeated: sim.teams[tr.id].defeated,
       vtxEarned: Math.round(st.earned), alloyEarned: Math.round(st.alloyEarned),
       trained: { ...tr.trained }, peakWorkers: { ...tr.peakWorkers }, maxTier: { ...tr.maxTier },
+      researchSec: { ...tr.researchSec }, paidResearchSec: { ...tr.paidResearchSec },
     };
   });
 }
@@ -159,7 +196,7 @@ while (sim.tick < ticks && !sim.gameOver) {
   }
   if (sim.tick % SIM_TICK_HZ === 0) observeSecond();
   if (sim.tick % (300 * SIM_TICK_HZ) === 0 && !sim.gameOver && sim.tick < ticks) {
-    checkpoints.push({ seconds: seconds(), teams: report() });
+    checkpoints.push({ seconds: seconds(), contestedSiteSeconds, teams: report() });
   }
 }
 
@@ -168,7 +205,7 @@ const percentile = (p) => timing[Math.ceil(timing.length * p) - 1];
 const result = {
   map, seed, difficulty, stress: !!values.stress, ticks: sim.tick, seconds: seconds(),
   gameOver: sim.gameOver, winningTeam: sim.winningTeam, victoryReason: sim.victoryReason,
-  peakUnits, peakProjectiles,
+  peakUnits, peakProjectiles, contestedSiteSeconds,
   stepMs: {
     median: percentile(0.5), p95: percentile(0.95), p99: percentile(0.99), max: percentile(1),
     overBudget: timing.filter((v) => v > 1000 * SIM_DT).length,
