@@ -53,14 +53,10 @@ function loadLoreCallsigns(): Record<CampaignCommandId, string> {
   };
 }
 
-function walkTsFiles(dir: string): string[] {
-  const files: string[] = [];
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name);
-    if (entry.isDirectory()) files.push(...walkTsFiles(full));
-    else if (entry.name.endsWith('.ts')) files.push(full);
-  }
-  return files;
+function collectNarrativeTsFiles(dir: string): string[] {
+  return readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .filter((rel) => rel.endsWith('.ts'))
+    .map((rel) => join(dir, rel));
 }
 
 test('full narrative validator passes with disk source resolution and lore.json callsign parity', () => {
@@ -238,7 +234,7 @@ function stripCommentsAndStrings(tsSource: string): string {
 }
 
 test('src/game/campaign/narrative/ stays 100% browser-safe and deterministic', () => {
-  const files = walkTsFiles(join(ROOT, 'src/game/campaign/narrative'));
+  const files = collectNarrativeTsFiles(join(ROOT, 'src/game/campaign/narrative'));
   assert.ok(files.length >= 11, `Expected narrative TS modules, found ${files.length}`);
   const forbiddenCodePatterns = [
     /\bwindow\b/,

@@ -282,6 +282,7 @@ export default defineConfig(({ command }) => {
             'src/game/sim/**/*.ts',
             'src/game/map/**/*.ts',
             'src/game/ai/**/*.ts',
+            'src/game/campaign/**/*.ts',
           ],
           rules: {
             'no-restricted-globals': [
