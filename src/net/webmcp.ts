@@ -67,6 +67,17 @@ import {
   type VisibilitySimLike,
   type VisibilityUnitLike,
 } from '../game/visibilityHelpers.js';
+import {
+  createCampaignKnowledgeViewer,
+  getCampaignEntityInspectorView,
+  projectCampaignWebMcpObservation,
+  type CampaignEntityInspectorView,
+  type CampaignInspectableEntity,
+  type CampaignKnowledgeSimLike,
+  type CampaignKnowledgeViewer,
+  type CampaignKnowledgeWorld,
+  type CampaignWebMcpObservation,
+} from '../game/campaign/knowledgeGate.js';
 import { auditMap } from '../game/map/mapAudit.js';
 import { TILE_SIZE, MAP_SIZE, clamp, compassDirectionFromDelta } from '../engine/math.js';
 import { CAMERA_DEFAULTS } from '../engine/camera.js';
@@ -349,6 +360,7 @@ export interface WebMcpSimLike extends Omit<
     getState?: (viewerTeam?: number) => DoomsdayTelemetryState | null | undefined;
     [key: string]: unknown;
   } | null;
+  campaignKnowledge?: CampaignKnowledgeWorld | null;
   disasters?: {
     activeDisaster?: { type?: string } | null;
     getSortieRangeMult?: (entity: UnitState | BuildingState) => number;
@@ -812,6 +824,8 @@ export interface WebMcpBridgeOptions {
   isObserving?: () => boolean;
   /** Optional FoW/intel bypass for observer/replay WebMCP callers (also active when `localTeam < 0`). */
   ignoreFog?: boolean | (() => boolean);
+  /** Optional campaign knowledge world provider for FoW-safe campaign readouts (#332). */
+  getCampaignKnowledge?: () => CampaignKnowledgeWorld | null;
   onAction?: (info: { cmd: string; payload: Record<string, unknown>; summary: string; remote: boolean }) => void;
   /** Multiplayer link state for `get_match_status.session` (#167). */
   getSessionInfo?: () => WebMcpSessionInfo | null;
@@ -1781,6 +1795,41 @@ export function buildGauntletWebMcpSummary(
   };
 }
 
+export type CampaignKnowledgeWebMcpSummary = CampaignWebMcpObservation;
+
+function resolveWebMcpCampaignViewer(
+  localTeam: number,
+  ignoreFog: boolean,
+  isObserving: boolean
+): CampaignKnowledgeViewer {
+  if (ignoreFog || localTeam < 0) {
+    return createCampaignKnowledgeViewer({ viewerTeam: -1, ignoreFog: true, mode: 'observer_all' });
+  }
+  return createCampaignKnowledgeViewer({
+    viewerTeam: localTeam,
+    ignoreFog: false,
+    mode: isObserving ? 'observer_pov' : 'player',
+  });
+}
+
+/**
+ * Builds the pure, zero-mutation FoW-safe Campaign Knowledge WebMCP readout (null when no campaign
+ * knowledge world is attached). Strictly separates current allied sight, remembered scenes,
+ * known addresses/stale rumors, and district-wide public dispatches without leaking unseen truth.
+ */
+export function buildCampaignKnowledgeWebMcpSummary(
+  sim: WebMcpSimLike | null | undefined,
+  knowledgeWorld?: CampaignKnowledgeWorld | null,
+  localTeam: number = sim?.localTeam ?? 0,
+  ignoreFog = false,
+  isObserving = false
+): CampaignKnowledgeWebMcpSummary | null {
+  const world = knowledgeWorld ?? sim?.campaignKnowledge ?? null;
+  if (!sim || !world) return null;
+  const viewer = resolveWebMcpCampaignViewer(localTeam, Boolean(ignoreFog), Boolean(isObserving));
+  return projectCampaignWebMcpObservation(sim as unknown as CampaignKnowledgeSimLike, world, viewer);
+}
+
 function isUnitIdle(u: UnitState | null | undefined): boolean {
   const st = String(u?.state || '').toUpperCase();
   return !st || st === 'IDLE';
@@ -2504,6 +2553,7 @@ export class WebMcpBridge {
   private _isReplay: () => boolean;
   private _isObserving: () => boolean;
   private _ignoreFog: () => boolean;
+  private _getCampaignKnowledge: (() => CampaignKnowledgeWorld | null) | null;
   private _onAction: (info: {
     cmd: string;
     payload: Record<string, unknown>;
@@ -2569,6 +2619,7 @@ export class WebMcpBridge {
     this._isReplay = typeof opts.isReplay === 'function' ? opts.isReplay : () => false;
     this._isObserving = typeof opts.isObserving === 'function' ? opts.isObserving : () => false;
     this._ignoreFog = typeof opts.ignoreFog === 'function' ? opts.ignoreFog : () => Boolean(opts.ignoreFog);
+    this._getCampaignKnowledge = typeof opts.getCampaignKnowledge === 'function' ? opts.getCampaignKnowledge : null;
     this._onAction = typeof opts.onAction === 'function' ? opts.onAction : () => {};
     this._getSessionInfo = typeof opts.getSessionInfo === 'function' ? opts.getSessionInfo : () => null;
     this._now = typeof opts.now === 'function' ? opts.now : () => Date.now();
@@ -2657,6 +2708,46 @@ export class WebMcpBridge {
     } catch {
       return { ok: true, raw };
     }
+  }
+
+  getCampaignKnowledgeReadout(overrideWorld?: CampaignKnowledgeWorld | null): CampaignKnowledgeWebMcpSummary | null {
+    const sim = this._getSim();
+    const world = overrideWorld ?? this._resolveCampaignKnowledge(sim);
+    if (!sim || !world) return null;
+    return buildCampaignKnowledgeWebMcpSummary(
+      sim,
+      world,
+      this._getLocalTeam(),
+      this._ignoreFog(),
+      this._isObserving()
+    );
+  }
+
+  private _resolveCampaignKnowledge(sim: WebMcpSimLike | null | undefined): CampaignKnowledgeWorld | null {
+    return this._getCampaignKnowledge?.() ?? sim?.campaignKnowledge ?? null;
+  }
+
+  private _inspectCampaignEntityForWebMcp(
+    sim: WebMcpSimLike,
+    world: CampaignKnowledgeWorld,
+    entityId: number | string,
+    entityKind: 'unit' | 'building' | 'bridge' | 'clue' | undefined,
+    localTeam: number
+  ): CampaignEntityInspectorView {
+    const viewer = resolveWebMcpCampaignViewer(localTeam, this._ignoreFog(), this._isObserving());
+    const matchedUnit = (sim.units || []).find((u) => u && (u.id === entityId || String(u.id) === String(entityId)));
+    const matchedBuilding = (sim.buildings || []).find(
+      (b) => b && (b.id === entityId || String(b.id) === String(entityId))
+    );
+    const entity: CampaignInspectableEntity =
+      entityKind === 'bridge' || entityKind === 'clue'
+        ? { id: entityId, kind: entityKind }
+        : matchedUnit && entityKind !== 'building'
+          ? { ...(matchedUnit as unknown as CampaignInspectableEntity), kind: 'unit' }
+          : matchedBuilding && entityKind !== 'unit'
+            ? { ...(matchedBuilding as unknown as CampaignInspectableEntity), kind: 'building' }
+            : { id: entityId, ...(entityKind ? { kind: entityKind } : {}) };
+    return getCampaignEntityInspectorView(sim as unknown as CampaignKnowledgeSimLike, entity, world, viewer);
   }
 
   getUnifiedPhase(): WebMcpUnifiedPhase {
@@ -3518,6 +3609,13 @@ export class WebMcpBridge {
         });
         const winnerDetails = this._resolveWinnerDetails(sim);
         const startingCredits = (sim as { startingCredits?: number }).startingCredits;
+        const campaignKnowledge = buildCampaignKnowledgeWebMcpSummary(
+          sim,
+          this._resolveCampaignKnowledge(sim),
+          localTeam,
+          ignoreFog,
+          this._isObserving()
+        );
         return {
           ok: true,
           mapId,
@@ -3550,6 +3648,7 @@ export class WebMcpBridge {
           underAttack,
           alerts: ownAlerts,
           ...specialMode.fields,
+          ...(campaignKnowledge ? { campaignKnowledge } : {}),
           teams: (sim.teams || []).map((t) => ({
             id: t.id,
             name: t.name || `Team ${t.id + 1}`,
@@ -6760,6 +6859,59 @@ export class WebMcpBridge {
 
     const chatTools = buildChatTools(this._chatLobbyContext());
     tools.push(getTacticalSnapshot, getTacticalDelta, getAdvice, getDecisionOptions, chatTools.getChatHistory);
+
+    if (this._getCampaignKnowledge !== null || Boolean(this._getSim()?.campaignKnowledge)) {
+      const getCampaignKnowledgeTool = this._wrapTool(
+        {
+          name: 'get_campaign_knowledge',
+          description:
+            'Read Fog-of-War-safe campaign knowledge split into current allied sight, remembered scenes, known addresses/rumors, public dispatches, gated audio/captions, and optional entity inspection.',
+          inputSchema: {
+            type: 'object',
+            properties: {
+              entityId: {
+                type: ['string', 'integer'],
+                description: 'Optional entity, structure, bridge, or clue id to inspect safely under FoW.',
+              },
+              entityKind: {
+                type: 'string',
+                enum: ['unit', 'building', 'bridge', 'clue'],
+                description: 'Optional entity kind hint when inspecting an entityId.',
+              },
+            },
+            additionalProperties: false,
+          },
+          annotations: { readOnlyHint: true },
+        },
+        (input: { entityId?: string | number; entityKind?: 'unit' | 'building' | 'bridge' | 'clue' }) => {
+          const { sim, localTeam } = requireActiveSim();
+          const world = this._resolveCampaignKnowledge(sim);
+          if (!world) {
+            return { ok: false, error: 'No active campaign knowledge world is attached' };
+          }
+          const summary = buildCampaignKnowledgeWebMcpSummary(
+            sim,
+            world,
+            localTeam,
+            this._ignoreFog(),
+            this._isObserving()
+          );
+          if (!summary) {
+            return { ok: false, error: 'Unable to project campaign knowledge readout' };
+          }
+          const inspectedEntity =
+            input?.entityId !== undefined
+              ? this._inspectCampaignEntityForWebMcp(sim, world, input.entityId, input.entityKind, localTeam)
+              : undefined;
+          return {
+            ok: true,
+            ...summary,
+            ...(inspectedEntity ? { inspectedEntity } : {}),
+          };
+        }
+      );
+      tools.push(getCampaignKnowledgeTool);
+    }
 
     if (import.meta.env?.DEV && this._allowDevTools !== false) {
       const auditMapTool = this._wrapTool(

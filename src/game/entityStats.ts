@@ -36,6 +36,16 @@ import { formatInteger, t } from '../i18n/format.js';
 import { formatPathBlockedReason } from '../i18n/simFormat.js';
 import type { BonusIconKind } from '../ui/bonusIcons.js';
 import { coverFieldMultiplierAfterWall, getCoverDamageMultiplier } from './sim/combat.js';
+import {
+  createCampaignKnowledgeViewer,
+  getCampaignEntityInspectorView,
+  type CampaignEntityInspectorView,
+  type CampaignInspectableEntity,
+  type CampaignKnowledgeSimLike,
+  type CampaignKnowledgeViewer,
+  type CampaignKnowledgeWorld,
+  type CampaignObservationTier,
+} from './campaign/knowledgeGate.js';
 
 /** "HIVE-TITAN" -> "Hive-Titan": card shorts read as names in chips such as the leviathan aura. */
 function titleCaseShort(short: string): string {
@@ -2225,5 +2235,67 @@ export function getMultiSelectionSummary(
     description: '',
     stats,
     buffs: Array.from(buffMap.values()).slice(0, 6),
+  };
+}
+
+export interface CampaignSafeEntityInspectorOptions {
+  readonly viewer?: CampaignKnowledgeViewer;
+  readonly viewerTeam?: number;
+  readonly ignoreFog?: boolean;
+  readonly campaignWorld?: CampaignKnowledgeWorld | null;
+}
+
+export interface CampaignSafeEntityInspectorResult {
+  readonly visible: boolean;
+  readonly tier: CampaignObservationTier | 'hidden';
+  readonly discoveryMode: CampaignEntityInspectorView['discoveryMode'];
+  readonly campaignView: CampaignEntityInspectorView;
+  readonly inspector: EntityInspectorData | null;
+}
+
+/**
+ * Pure, zero-mutation FoW & campaign knowledge-gated entity inspector.
+ * - Hidden, stealthed, and unseen moving entities return `visible: false, inspector: null`.
+ * - Scan-only contacts (`shape_contact`) and frozen `remembered_scene` structures return `inspector: null`
+ *   so live HP, upgrades, faction traits, or unseen ownership flips never escape through inspector stats.
+ * - Live `current_sight` entities delegate read-only stat breakdown to `getEntityInspectorData`.
+ */
+export function getCampaignSafeEntityInspectorData(
+  sim: SimulationLike | null | undefined,
+  entity: (EntityLike | CampaignInspectableEntity) | null | undefined,
+  options: CampaignSafeEntityInspectorOptions = {}
+): CampaignSafeEntityInspectorResult {
+  const simLike = sim as unknown as CampaignKnowledgeSimLike | null | undefined;
+  const world = options.campaignWorld ?? simLike?.campaignKnowledge ?? null;
+  const viewer =
+    options.viewer ??
+    createCampaignKnowledgeViewer({
+      viewerTeam: options.viewerTeam ?? simLike?.localTeam ?? 0,
+      ignoreFog: Boolean(options.ignoreFog),
+    });
+
+  const campaignView = getCampaignEntityInspectorView(
+    simLike,
+    entity as CampaignInspectableEntity | null | undefined,
+    world,
+    viewer
+  );
+
+  const allowLiveStats =
+    campaignView.visible &&
+    campaignView.tier === 'current_sight' &&
+    (campaignView.discoveryMode === 'live_unit' ||
+      campaignView.discoveryMode === 'live_structure' ||
+      campaignView.discoveryMode === 'witnessed_discovery') &&
+    (campaignView.entityKind === 'unit' || campaignView.entityKind === 'building') &&
+    entity != null &&
+    typeof (entity as EntityLike).type === 'string';
+
+  return {
+    visible: campaignView.visible,
+    tier: campaignView.tier,
+    discoveryMode: campaignView.discoveryMode,
+    campaignView,
+    inspector: allowLiveStats ? getEntityInspectorData(sim, entity as EntityLike) : null,
   };
 }
