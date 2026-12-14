@@ -160,8 +160,10 @@ test('Phase 2a Tier-2 Scene Kits: >=30 kits regroup outskirts scatter, keep loos
     assert.ok(tier2Placed.length >= 12, `${mapId}: expected >=12 Tier-2 scenes placed, got ${tier2Placed.length}`);
   }
 
-  // A kit that needs power or a pipeline is only sited within tap reach of one.
-  const bare = generateMap('rustbasin', resolveMapSeed('rustbasin'), { previewOnly: true });
+  // Use the same eligible footprints for both cases. The stock ridge layout
+  // no longer leaves a free water works site in reach of both utilities.
+  const utilityPreview = () => generateMap('rustbasin', 1337, { previewOnly: true });
+  const bare = utilityPreview();
   bare.worldGraph = createWorldGraph();
   bare.sceneSites = [];
   const waterWorks = TIER2_SCATTER_KITS.find((k) => k.id === 'water_works');
@@ -170,7 +172,7 @@ test('Phase 2a Tier-2 Scene Kits: >=30 kits regroup outskirts scatter, keep loos
   assert.equal(bareRes.sites.length, 0, 'water_works must not be sited with no power or pipeline to tap');
 
   // A site whose feed is lost after planning (the utility planner drops a tap it cannot dress) opens 'abandoned'.
-  const preview = generateMap('rustbasin', resolveMapSeed('rustbasin'), { previewOnly: true });
+  const preview = utilityPreview();
   preview.sceneSites = [];
   const plan = planSceneSites(preview, [{ ...waterWorks, access: 'none' }]);
   assert.ok(plan.sites.length >= 1, 'Expected water_works to be sited beside the power and pipeline network');
