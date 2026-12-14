@@ -49,6 +49,7 @@ export interface StudioFrame {
   crystal: number;
   distance: number;
   floorY: number;
+  fineDetail?: boolean;
 }
 export interface StudioView {
   target?: [number, number, number];
@@ -151,6 +152,7 @@ export function prepareModel(
   });
   return {
     list: [item],
+    fineDetail: character && triangles > 100_000,
     crystal,
     distance: Math.sqrt(radius2) * 5.1,
     triangles,
@@ -261,7 +263,10 @@ export function createModelStudio(r: ComicRenderer) {
       if (!r.bloom) r._ensureBloomTargets();
       r._drawBloomPass();
     }
-    r._drawCompositePass(camera, 0);
+    // At full length the ink kernels can span several eyelid or nostril
+    // contours. Fade their weight until the camera resolves those features.
+    const weight = model.fineDetail ? Math.min(1, 0.49 + 0.155 * v.zoom) : 1;
+    r._drawCompositePass(camera, 0, weight);
     r.graphics.rayTracing = rayTracing;
     r.graphics.outlines = outlines;
     r._shadowDirty = true;

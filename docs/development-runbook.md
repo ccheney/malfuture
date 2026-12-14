@@ -58,6 +58,14 @@ Open `/sandbox.html#models` or switch from **Map** to **Models**. Switching paus
 
 To add another character, create a builder in `src/assets/characters/` that returns a named group of `MeshBuilder` parts including `body`. Author the standing pose facing +Z with Y up, using the same origin for all parts. Register the builder with a unique ID, name and role in `buildCharacters()` in `src/assets/characters/index.ts`. The viewer fits the complete mesh automatically. The sandbox uploads these parts to the game renderer and uses its cel shading, shadows, bloom and ink. Character assets stay outside skirmish and multiplayer.
 
+#### Private Genesis 9 preview
+
+With Python 3, NumPy and SciPy installed, run `bun run import:genesis` using the manual **Genesis 9 Starter Essentials 1 of 3** ZIP from your Daz product library. The converter defaults to `~/Downloads/IM00086958-01_Genesis9StarterEssentials1Of3.zip` and accepts an alternative archive path as its first argument. It reads the DSF data in place, so this workflow does not need Daz Studio.
+
+Open or refresh `/sandbox.html#models` on the local dev server. **Genesis 9** wears the studio's bob, harness and boots. **Genesis 9 · Pixie** shows the included hairstyle. Both use the same Base Feminine head and body, fitted Daz shirt and shorts, a relaxed shoulder pose and the game's vertex colors, cel lighting and outlines. This is a static preview. The converter bakes the shape and pose and approximates strand hair and transparent cards. It does not import Iray materials, animation, or editable morphs.
+
+Only the local developer's cache at `~/.cache/malfuture/genesis9.bin` contains converted geometry. Delete that file and refresh to remove the preview. Keep the source ZIP and cache private. The Vite dev route checks the loopback client, host and same-origin fetch header. Production builds contain neither the route nor the asset.
+
 #### Scene rehearsal
 
 Open `/sandbox.html#scene` for **Vitrix Hall**, a silent 26-second test with Echo in two roles. The transcript and shot list in `src/dev/sandbox/scenes/hall.ts` use seconds from the same clock. Select a line to jump to it. Space pauses or plays, the arrow keys step at 24 fps, and Home and End go to the limits. **Cinema** hides the controls. Click the picture or press Escape to return. **Wide** holds a steady camera. Reduced motion starts paused in that view.

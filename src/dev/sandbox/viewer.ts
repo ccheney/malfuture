@@ -45,11 +45,12 @@ export function createViewer(
   function reset(yaw?: number, portrait = false) {
     const character = category === 'characters';
     const echo = character && selected === 'echo';
+    const genesis = character && selected.startsWith('genesis9');
     view.yaw = yaw ?? (echo ? 0 : character ? 0.16 : 0.66);
     view.pitch = yaw === undefined ? (echo ? 0.04 : character ? 0.08 : 0.39) : 0;
-    view.panY = portrait ? 2.94 : 0;
+    view.panY = portrait ? (genesis ? 3.22 : 2.94) : 0;
     view.panX = 0;
-    view.zoom = portrait ? 3.75 : echo ? 1.14 : 1;
+    view.zoom = portrait ? (genesis ? 4.1 : 3.75) : genesis ? 1.03 : character ? 1.14 : 1;
     zoom.value = String(view.zoom);
     setSpin(false);
     dirty = true;
@@ -243,7 +244,7 @@ export function createViewer(
           yaw: -0.12,
           pitch: 0,
           panX: 0,
-          panY: 2.96,
+          panY: id.startsWith('genesis9') ? 3.22 : 2.96,
           zoom: 3.6,
           ink: true,
           paper: paper[1],

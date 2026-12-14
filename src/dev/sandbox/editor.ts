@@ -1,5 +1,6 @@
 import { buildCharacters } from '../../assets/characters/index.js';
 import { installCast } from './scenes/stage.js';
+import { loadGenesis } from './genesis.js';
 import { createViewer } from './viewer.js';
 import { createModelLibrary } from '../../assets/models.js';
 import { RTSCamera } from '../../engine/camera.js';
@@ -27,12 +28,24 @@ export async function boot() {
     gpu.bounds = computeVertexBounds(mesh.vertices, 14);
     return gpu;
   };
+  const imported = loadGenesis();
   const models = createModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, upload);
   const cast = installCast(gl, models.features);
   const characters = buildCharacters();
+  const genesis = await imported;
+  characters.unshift(...genesis);
+  const partCache = new Map<CpuMeshInput, UploadedMeshLike>();
+  function sharedPart(mesh: CpuMeshInput) {
+    let gpu = partCache.get(mesh);
+    if (!gpu) {
+      gpu = upload(mesh);
+      partCache.set(mesh, gpu);
+    }
+    return gpu;
+  }
   for (const { id, parts } of characters) {
     const rig = Object.fromEntries(
-      Object.entries(parts).map(([role, part]) => [role, { ...part, mesh: upload(part.mesh) }])
+      Object.entries(parts).map(([role, part]) => [role, { ...part, mesh: sharedPart(part.mesh) }])
     );
     models.features[`character:${id}`] = { id, parts: rig, mesh: rig.body.mesh };
   }
