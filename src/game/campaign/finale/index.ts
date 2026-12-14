@@ -1,6 +1,7 @@
 /**
  * Public facade for MALFUTURE · The Last District Day 12 Joint Control,
- * Explicit Return Order, and Fracture Staging (#402).
+ * Explicit Return Order, Fracture Staging (#402), and Post-Fracture
+ * Last Lift Delivery, Ten Outcomes, Epilogue & Skirmish Transition (#403).
  */
 
 export * from './types.js';
@@ -16,3 +17,4 @@ export {
   validateFractureStageContracts,
   verifyFractureStageCheckpoint,
 } from './fractureStage.js';
+export * from './lastLiftDelivery.js';
