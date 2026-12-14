@@ -13,13 +13,23 @@
 
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { getCampaignMission } from '../campaign/catalog.js';
+import { getAuthoredCampaignMission } from '../campaign/content/index.js';
+import { getHomeOutingSpec, getWalkableHomeSpec } from '../campaign/homes/index.js';
 import {
   isCampaignHomeVisitId,
   objectiveCoordVisitedFlag,
   objectiveDoneFlag,
   resolveCampaignCellWorldCenter,
+  resolveEndingWhiteAndLatheCoords,
 } from '../campaign/runtime/liveMissionBuilder.js';
-import { CAMPAIGN_ENDING_ID, type CampaignBasePreset, type SurveyGridCoord } from '../campaign/types.js';
+import {
+  CAMPAIGN_ENDING_ID,
+  type CampaignBasePreset,
+  type CampaignCommandId,
+  type CampaignHomeVisitId,
+  type CampaignMissionDef,
+  type SurveyGridCoord,
+} from '../campaign/types.js';
 import { BUILDINGS } from '../config.js';
 import type { CampaignGameMap } from '../map/campaign/types.js';
 import type { Simulation, SimUnitState } from '../simulation.js';
@@ -192,6 +202,25 @@ function emitCampaignNotice(sim: Simulation, text: string, x: number, z: number,
   sim.pushAlert?.('campaign', text, x, z, 0);
 }
 
+const CORE_CARRIER_UNIT_BY_COMMAND: Readonly<Record<CampaignCommandId, string>> = Object.freeze({
+  ironbloom: 'droid',
+  glassbone: 'engineer',
+  chitin: 'droid',
+  aurelia: 'skimmer',
+  rustborn: 'scout',
+});
+
+function registerNamedHeroUnit(sim: Simulation, unit: SimUnitState | null | undefined, rawLabel: string): void {
+  if (!unit || !sim.campaignRuntime) return;
+  const cleaned = rawLabel
+    .replace(/\s*\([^)]*\)\s*/g, '')
+    .trim()
+    .toUpperCase()
+    .slice(0, 38);
+  if (!cleaned) return;
+  sim.campaignRuntime.setFlag(`campaign:named_unit:${unit.id}`, cleaned);
+}
+
 function findFriendlyUnitsNear(
   sim: Simulation,
   x: number,
@@ -232,6 +261,21 @@ function countHostilesNear(sim: Simulation, x: number, z: number, radius: number
   return count;
 }
 
+function collectProtectedSideJobCoords(mission: CampaignMissionDef | undefined): Set<SurveyGridCoord> {
+  const protectedCoords = new Set<SurveyGridCoord>();
+  if (mission?.sideJob) {
+    protectedCoords.add(mission.sideJob.acceptCoord);
+    if (mission.sideJob.returnCoord) protectedCoords.add(mission.sideJob.returnCoord);
+  }
+  return protectedCoords;
+}
+
+function collectCombatObjectiveCoords(mission: CampaignMissionDef | undefined): SurveyGridCoord[] {
+  return (mission?.objectives ?? [])
+    .filter((o) => o.kind === 'clear' || o.kind === 'defend')
+    .flatMap((o) => o.targetCoords ?? []);
+}
+
 /**
  * Spawns authored campaign forces (detachment-only zero-production Chapter 1 / walkable homes,
  * or chapter starter base + rival outpost for Chapters 2–9). Returns `true` when handled.
@@ -265,27 +309,52 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
   }
 
   const starterBase = cmap.campaign.starterBase;
+  const authored = mission ? getAuthoredCampaignMission(mission.id) : null;
 
-  // Case 0: Day-12 Finale ("The Fracture & The Last Lift") — ceremonial Core delivery detachment
+  // Case 0: Day-12 Finale ("The Fracture & The Last Lift") — ceremonial Core delivery detachment (0 hostiles)
   if (scenarioId === CAMPAIGN_ENDING_ID) {
     if (sim.teams[0]) {
       sim.teams[0].credits = 0;
       sim.teams[0].alloy = 0;
     }
-    spawnDetachmentFormation(sim, 0, ['scout', 'droid', 'droid', 'tank'], startX, startZ, startYaw);
+    const carrierType = CORE_CARRIER_UNIT_BY_COMMAND[engine.definition.commandId] ?? 'scout';
+    const squad = spawnDetachmentFormation(sim, 0, [carrierType, 'scout', 'droid', 'droid'], startX, startZ, startYaw);
+    if (squad[0]) {
+      squad[0].maxHp = Math.max(squad[0].maxHp || 600, 950);
+      squad[0].hp = squad[0].maxHp;
+      registerNamedHeroUnit(sim, squad[0], 'SINGULARITY CORE · 31 KG');
+    }
     return true;
   }
 
-  // Case 1: Zero-production chapters (all Chapter 1 missions, detachment chapters) & walkable homes
+  // Case 1: Zero-production chapters (all Chapter 1 missions, detachment chapters like Glassbone 08) & walkable homes
   if (!starterBase) {
     if (isCampaignHomeVisitId(scenarioId)) {
+      if (/-visit-[123]$/.test(scenarioId)) {
+        const outing = getHomeOutingSpec(scenarioId as CampaignHomeVisitId);
+        const det = outing?.detachment ?? [];
+        for (let i = 0; i < det.length; i++) {
+          const spec = det[i];
+          const pos = resolveCampaignCellWorldCenter(cmap, spec.coord);
+          const wx = pos ? pos.x + (i % 2 === 0 ? -1.4 : 1.4) : startX + i * 2.2;
+          const wz = pos ? pos.z + Math.floor(i / 2) * 2.2 : startZ;
+          const [ux, uz] = resolveClearCampaignPos(sim, wx, wz);
+          const u = sim.spawnUnit(0, spec.unitType, ux, uz, startYaw) as SimUnitState | null;
+          if (u) {
+            registerNamedHeroUnit(sim, u, spec.callsign);
+          }
+        }
+        return true;
+      }
       spawnDetachmentFormation(sim, 0, ['scout'], startX, startZ, startYaw);
       return true;
     }
 
     if (scenarioId === 'ironbloom-01') {
       // Exact canon detachment from 01.md: three K-9 Strikers and one Cybertruck at B2
-      spawnDetachmentFormation(sim, 0, ['droid', 'droid', 'droid', 'scout'], startX, startZ, startYaw);
+      const ibSquad = spawnDetachmentFormation(sim, 0, ['droid', 'droid', 'droid', 'scout'], startX, startZ, startYaw);
+      const cyber = ibSquad.find((u) => u.type === 'scout');
+      if (cyber) registerNamedHeroUnit(sim, cyber, 'CYBERTRUCK SCOUT');
 
       // Authored Scrap Gang pickets at Brother's Pit (D4) and Old Bus Wash (E2), scaled by difficulty
       if (sim.teams.length > 1) {
@@ -304,19 +373,58 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
       return true;
     }
 
-    // Other Chapter 1 detachment-only operations (Glassbone 01, Chitin 01, Aurelia 01, Rustborn 01)
-    spawnDetachmentFormation(sim, 0, ['droid', 'droid', 'droid', 'scout', 'engineer'], startX, startZ, startYaw);
+    // Authored detachment-only operations (Glassbone 01, Chitin 01, Aurelia 01, Rustborn 01, Glassbone 08)
+    let playerDetachmentCount = 0;
+    if (authored && authored.startingDetachment.length > 0) {
+      for (let i = 0; i < authored.startingDetachment.length; i++) {
+        const spec = authored.startingDetachment[i];
+        const pos = resolveCampaignCellWorldCenter(cmap, spec.coord);
+        const ox = ((i % 3) - 1) * 2.2;
+        const oz = Math.floor(i / 3) * 2.2;
+        const [ux, uz] = resolveClearCampaignPos(sim, (pos?.x ?? startX) + ox, (pos?.z ?? startZ) + oz);
+        const u = sim.spawnUnit(0, spec.type, ux, uz, startYaw) as SimUnitState | null;
+        if (u) {
+          const heroMax = Math.max(u.maxHp || 300, spec.maxHp || 0, 520);
+          u.maxHp = heroMax;
+          u.hp = spec.hp && spec.maxHp && spec.hp < spec.maxHp ? Math.max(360, Math.round(heroMax * 0.78)) : heroMax;
+          if (i < 4 && spec.label) registerNamedHeroUnit(sim, u, spec.label);
+          playerDetachmentCount++;
+        }
+      }
+    }
+    if (playerDetachmentCount === 0) {
+      playerDetachmentCount = spawnDetachmentFormation(
+        sim,
+        0,
+        ['droid', 'droid', 'droid', 'scout', 'engineer'],
+        startX,
+        startZ,
+        startYaw
+      ).length;
+    }
+
     if (sim.teams.length > 1) {
-      const clearCoords = (mission?.objectives ?? [])
-        .filter((o) => o.kind === 'clear' || o.kind === 'defend')
-        .flatMap((o) => o.targetCoords ?? []);
+      const diff = engine.difficulty;
+      const smallPlayerSquad = playerDetachmentCount <= 3;
+      const protectedCoords = collectProtectedSideJobCoords(mission);
+      const clearCoords = collectCombatObjectiveCoords(mission);
       const enemySpawn = cmap.campaign.factionSpawns.find((sp) => sp.team !== 0);
-      const picketCoord = clearCoords[0] ?? enemySpawn?.coord ?? 'D4';
-      const pos = resolveCampaignCellWorldCenter(cmap, picketCoord);
-      if (pos) {
-        const diff = engine.difficulty;
+      const encCoords: SurveyGridCoord[] = [];
+      for (const c of clearCoords) {
+        if (!protectedCoords.has(c) && !encCoords.includes(c)) encCoords.push(c);
+      }
+      if (encCoords.length === 0 && enemySpawn && !protectedCoords.has(enemySpawn.coord)) {
+        encCoords.push(enemySpawn.coord);
+      }
+      for (let ei = 0; ei < Math.min(smallPlayerSquad ? 1 : 2, encCoords.length); ei++) {
+        const pos = resolveCampaignCellWorldCenter(cmap, encCoords[ei]);
+        if (!pos || Math.hypot(pos.x - startX, pos.z - startZ) < TILE_SIZE * 14) continue;
         const picket =
-          diff === 'gentle' ? ['droid'] : diff === 'hard' ? ['droid', 'droid', 'scout'] : ['droid', 'droid'];
+          diff === 'gentle' || smallPlayerSquad
+            ? ['droid']
+            : diff === 'hard'
+              ? ['droid', 'droid', 'scout']
+              : ['droid', 'droid'];
         spawnDetachmentFormation(sim, 1, picket, pos.x, pos.z, 0, { holdPosition: true });
       }
     }
@@ -324,6 +432,20 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
   }
 
   // Case 2: Base-building chapters (Chapters 2–9)
+  // Apply returning Home Visit favors (+350 VTX / +150 Alloy field support per active favor + route reveal)
+  const favorCount = Number(engine.getState().flags['home_favor:count'] ?? 0);
+  if (favorCount > 0 && sim.teams[0]) {
+    sim.teams[0].credits += favorCount * 350;
+    sim.teams[0].alloy = (sim.teams[0].alloy ?? 0) + favorCount * 150;
+    const revealCoord = engine.getState().flags['home_favor:reveal_coord'];
+    if (typeof revealCoord === 'string') {
+      const rPos = resolveCampaignCellWorldCenter(cmap, revealCoord as SurveyGridCoord);
+      if (rPos) {
+        sim.getTeamFog?.(0)?.revealCircle?.(rPos.x, rPos.z, TILE_SIZE * 14);
+      }
+    }
+  }
+
   const preset = mission?.economy.basePreset;
   const yardTier = getStarterYardTier(preset);
   tryPlaceStructureNear(sim, 0, 'yard', starterBase.anchorTx, starterBase.anchorTz, { yardTier, maxRadius: 16 });
@@ -348,7 +470,37 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
     }
   }
   engine.setFlag('campaign:starter_building_count', placedNonYard);
-  spawnDetachmentFormation(sim, 0, ['droid', 'droid', 'scout'], startX, startZ + TILE_SIZE * 3, startYaw);
+
+  const combatDetachmentSpecs = (authored?.startingDetachment ?? []).filter(
+    (s) => s.type !== 'harvester' && s.type !== 'salvager'
+  );
+  if (combatDetachmentSpecs.length > 0) {
+    const leadSpecs = combatDetachmentSpecs.slice(0, 4);
+    const unitTypes = leadSpecs.map((s) => s.type);
+    while (unitTypes.length < 3) unitTypes.push('droid');
+    if (!unitTypes.includes('scout') && !unitTypes.includes('airscout') && unitTypes.length < 5) {
+      unitTypes.push('scout');
+    }
+    const spawned = spawnDetachmentFormation(sim, 0, unitTypes, startX, startZ + TILE_SIZE * 3, startYaw);
+    if (spawned[0] && leadSpecs[0]?.label) {
+      registerNamedHeroUnit(sim, spawned[0], leadSpecs[0].label);
+    }
+  } else {
+    spawnDetachmentFormation(sim, 0, ['droid', 'droid', 'scout'], startX, startZ + TILE_SIZE * 3, startYaw);
+  }
+
+  // Spawn authored tactical encounter picket strictly on explicit clear/defend combat cells (clear of base & side streets)
+  if (sim.teams.length > 1 && authored && authored.encounters.length > 0) {
+    const protectedCoords = collectProtectedSideJobCoords(mission);
+    const combatObjCoords = new Set<SurveyGridCoord>(collectCombatObjectiveCoords(mission));
+    for (const enc of authored.encounters) {
+      if (protectedCoords.has(enc.coord) || !combatObjCoords.has(enc.coord)) continue;
+      const pos = resolveCampaignCellWorldCenter(cmap, enc.coord);
+      if (!pos || Math.hypot(pos.x - startX, pos.z - startZ) < TILE_SIZE * 24) continue;
+      spawnDetachmentFormation(sim, 1, ['droid'], pos.x, pos.z, Math.PI, { holdPosition: true });
+      break;
+    }
+  }
 
   // Rival outpost for Chapters 2–9
   if (sim.teams.length > 1) {
@@ -574,8 +726,85 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
 
   stepCampaignDiscoveries(sim);
 
-  // Home visits
+  // Walkable Home Visits (2-step outing + resident greetings + departure bay commit)
   if (isCampaignHomeVisitId(engine.definition.id)) {
+    const visitId = engine.definition.id as CampaignHomeVisitId;
+    if (/-visit-[123]$/.test(visitId)) {
+      const outing = getHomeOutingSpec(visitId);
+      const homeSpec = getWalkableHomeSpec(engine.definition.commandId);
+
+      // Resident proximity greetings
+      for (const res of homeSpec.residents) {
+        const resFlag = `home:resident_talked:${res.id}`;
+        if (!state.flags[resFlag]) {
+          const rPos = resolveCampaignCellWorldCenter(cmap, res.coord);
+          if (rPos && findFriendlyUnitsNear(sim, rPos.x, rPos.z, 8.5).length > 0) {
+            engine.setFlag(resFlag, true);
+            const firstLine = res.dialogueLines[0]?.verbatimText ?? `${res.name} nods from the doorway.`;
+            emitCampaignNotice(
+              sim,
+              `${res.name.toUpperCase()}: "${firstLine.slice(0, 68)}"`,
+              rPos.x,
+              rPos.z,
+              '#2cf6ff'
+            );
+          }
+        }
+      }
+
+      // Step 0 -> Step 1 -> Ready to Return
+      const steps = outing?.steps ?? [];
+      const choices = outing?.choices ?? [];
+      const markOutingReady = () => {
+        engine.setFlag('home:step:1:done', true);
+        engine.setFlag('home:outing_ready', true);
+        engine.setFlag('home:outing_ready_tick', sim.tick);
+        if (!engine.getState().flags['home:selected_choice_id'] && choices[0]) {
+          engine.setFlag('home:selected_choice_id', choices[0].id);
+        }
+      };
+      if (!state.flags['home:step:0:done'] && steps[0]) {
+        const s0 = steps[0];
+        const p0 = resolveCampaignCellWorldCenter(cmap, s0.coord);
+        if (p0 && findFriendlyUnitsNear(sim, p0.x, p0.z, 9.5).length > 0) {
+          engine.setFlag('home:step:0:done', true);
+          emitCampaignNotice(sim, `OUTING [1/2]: ${s0.label.toUpperCase()}`, p0.x, p0.z, '#2cf6ff');
+          if (steps.length < 2) {
+            markOutingReady();
+          }
+        }
+      } else if (state.flags['home:step:0:done'] && !state.flags['home:step:1:done'] && steps[1]) {
+        const s1 = steps[1];
+        const p1 = resolveCampaignCellWorldCenter(cmap, s1.coord);
+        if (p1 && findFriendlyUnitsNear(sim, p1.x, p1.z, 9.5).length > 0) {
+          markOutingReady();
+          emitCampaignNotice(sim, `OUTING COMPLETE · SELECT FAVOR OR RETURN TO DEPARTURE BAY`, p1.x, p1.z, '#9eff38');
+        }
+      }
+
+      const latest = engine.getState().flags;
+      const departRequested = latest['home:depart_requested'] === true;
+      const depCoord = (latest['home:departure_coord'] as SurveyGridCoord | undefined) ?? 'C1';
+      const depPos = resolveCampaignCellWorldCenter(cmap, depCoord);
+      const readyTick = Number(latest['home:outing_ready_tick'] ?? 0);
+      const arrivedAtDepartureAfterOuting =
+        latest['home:outing_ready'] === true &&
+        sim.tick >= readyTick + 12 &&
+        Boolean(depPos && findFriendlyUnitsNear(sim, depPos.x, depPos.z, 9.5).length > 0);
+
+      if (departRequested || arrivedAtDepartureAfterOuting) {
+        engine.setFlag(`${visitId}:completed`, true);
+        emitCampaignNotice(
+          sim,
+          `DEPARTING ${homeSpec.title.toUpperCase()} [${depCoord}]`,
+          depPos?.x ?? 0,
+          depPos?.z ?? 0,
+          '#9eff38'
+        );
+      }
+      return;
+    }
+
     const objCoord = engine.definition.objectives[0]?.targetCoords?.[0];
     const targetCoord = objCoord ?? cmap.campaign.accessTargets[0]?.coord;
     if (targetCoord) {
@@ -588,16 +817,58 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
     return;
   }
 
-  // Day-12 Finale ("The Fracture & The Last Lift")
+  // Day-12 Finale ("The Fracture & The Last Lift") — explicit white-line hold & explicit dock order (#402)
   if (engine.definition.id === CAMPAIGN_ENDING_ID) {
-    const dockCoord =
-      engine.definition.objectives[0]?.targetCoords?.[0] ??
-      cmap.campaign.accessTargets[cmap.campaign.accessTargets.length - 1]?.coord ??
-      'C1';
-    const pos = resolveCampaignCellWorldCenter(cmap, dockCoord);
-    if (pos && findFriendlyUnitsNear(sim, pos.x, pos.z, 10.5).length > 0) {
+    const { whiteCoord, latheCoord } = resolveEndingWhiteAndLatheCoords(engine);
+    const whitePos = resolveCampaignCellWorldCenter(cmap, whiteCoord);
+    const lathePos = resolveCampaignCellWorldCenter(cmap, latheCoord);
+
+    if (
+      !state.flags['ending:at_white_line'] &&
+      whitePos &&
+      findFriendlyUnitsNear(sim, whitePos.x, whitePos.z, 10.5).length > 0
+    ) {
+      engine.setFlag('ending:at_white_line', true);
+      engine.setFlag('ending:white_line_tick', sim.tick);
+      emitCampaignNotice(
+        sim,
+        `WHITE LINE [${whiteCoord}] · HOLDING FOR EXPLICIT RETURN ORDER`,
+        whitePos.x,
+        whitePos.z,
+        '#2cf6ff'
+      );
+      if (whiteCoord === latheCoord && !state.flags['ending:interactive_booth_active']) {
+        // Legacy single-coord map fallback when interactive booth UI is absent
+        engine.setFlag('ending:explicit_dock_ordered', true);
+        engine.setFlag(`${CAMPAIGN_ENDING_ID}:docked`, true);
+      }
+      return;
+    }
+
+    const latest = engine.getState().flags;
+    if (latest['ending:at_white_line'] === true && latest['ending:explicit_dock_ordered'] !== true) {
+      const whiteTick = Number(latest['ending:white_line_tick'] ?? 0);
+      // Explicit move across the white line onto the distinct C2 Joint Yard Lathe cradle after arriving at C3
+      if (
+        whiteCoord !== latheCoord &&
+        sim.tick >= whiteTick + 8 &&
+        lathePos &&
+        findFriendlyUnitsNear(sim, lathePos.x, lathePos.z, 9.0).length > 0
+      ) {
+        engine.setFlag('ending:explicit_dock_ordered', true);
+        emitCampaignNotice(
+          sim,
+          `EXPLICIT RETURN ORDER COMMITTED [${latheCoord}] · SINGULARITY CORE DOCKED`,
+          lathePos.x,
+          lathePos.z,
+          '#9eff38'
+        );
+      }
+    }
+
+    const post = engine.getState().flags;
+    if (post['ending:explicit_dock_ordered'] === true && post['ending:interactive_booth_active'] !== true) {
       engine.setFlag(`${CAMPAIGN_ENDING_ID}:docked`, true);
-      emitCampaignNotice(sim, `WHITE LINE CROSSED [${dockCoord}] · SINGULARITY CORE DOCKED`, pos.x, pos.z, '#9eff38');
     }
     return;
   }
@@ -709,6 +980,29 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
       const nearCount = findFriendlyUnitsNear(sim, pos.x, pos.z, 10.5).length;
       if (nearCount > 0 && state.flags[vFlag] !== true) {
         engine.setFlag(vFlag, true);
+        // Spawn physical escort / Core relay unit at first waypoint of escort or relay_handoff objectives
+        if (
+          (def.kind === 'escort' || def.kind === 'relay_handoff') &&
+          coord === coords[0] &&
+          !state.flags[`spawned_relay:${def.id}`]
+        ) {
+          engine.setFlag(`spawned_relay:${def.id}`, true);
+          const carrierType =
+            def.kind === 'relay_handoff'
+              ? (CORE_CARRIER_UNIT_BY_COMMAND[engine.definition.commandId] ?? 'scout')
+              : 'scout';
+          const [rx, rz] = resolveClearCampaignPos(sim, pos.x + 1.8, pos.z + 1.8);
+          const spawned = sim.spawnUnit(0, carrierType, rx, rz, 0) as SimUnitState | null;
+          if (spawned) {
+            spawned.maxHp = Math.max(spawned.maxHp || 400, 760);
+            spawned.hp = spawned.maxHp;
+            registerNamedHeroUnit(
+              sim,
+              spawned,
+              def.kind === 'relay_handoff' ? 'SINGULARITY CORE CARRIER' : 'CONVOY ESCORT'
+            );
+          }
+        }
       }
       const visited = engine.getState().flags[vFlag] === true;
       if (def.kind === 'clear') {

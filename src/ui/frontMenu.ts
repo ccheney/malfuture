@@ -8,8 +8,16 @@
  */
 
 import { resolveAssetUrl } from '../engine/assetUrl.js';
+import {
+  CAMPAIGN_CATALOG,
+  getCampaignCommand,
+  getCampaignHomeVisit,
+  getCampaignMission,
+} from '../game/campaign/catalog.js';
+import { isCampaignCommandId } from '../game/campaign/profiles.js';
+import { CAMPAIGN_ENDING_ID, type CampaignCommandId } from '../game/campaign/types.js';
 import { MAPS, getMapsForMode, type FactionId } from '../game/config.js';
-import { getLocalizedMapName } from '../i18n/catalogFormat.js';
+import { getLocalizedFactionName, getLocalizedMapName } from '../i18n/catalogFormat.js';
 import { formatDurationClock, formatNumber, t, tPlural } from '../i18n/format.js';
 import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
 import {
@@ -20,9 +28,11 @@ import {
 import { getModeBrief, type LobbyBriefContext, type LobbyGameMode } from './lobbyModeBriefs.js';
 import { TutorialFactionPicker } from './tutorialFaction.js';
 
-// The tutorial is a shortcut to a coached skirmish, never a lobby or network game mode.
-type MenuChoice = LobbyGameMode | 'guided';
+// The tutorial and campaign entries share the menu rail & brief preview without becoming network lobby game modes.
+type MenuChoice = LobbyGameMode | 'guided' | 'campaign';
 export const TUTORIAL_SPOTLIGHT_KEY = 'malfuture.tutorialSpotlight.v1';
+export const CAMPAIGN_MENU_BRIEF_TAGLINE =
+  'THE LAST DISTRICT — Five commands across twelve days on intact Vesper before the Fracture. Walk the district streets, keep the shifts running, and carry one Singularity Core to the Last Lift.';
 const memory = createMemoryStorage();
 
 function shouldFeatureTutorial(): boolean {
@@ -41,6 +51,10 @@ export const FRONT_MENU_MODES: readonly LobbyGameMode[] = Object.freeze([
   'nomadic_mcv',
   'tactical_gauntlet',
 ]);
+
+function isLobbyGameMode(value: unknown): value is LobbyGameMode {
+  return typeof value === 'string' && (FRONT_MENU_MODES as readonly string[]).includes(value);
+}
 
 export const FRONT_MENU_ACCENTS: Readonly<Record<LobbyGameMode, string>> = Object.freeze({
   skirmish: 'var(--voltaic)',
@@ -96,6 +110,15 @@ export interface ContinueAutosaveSummaryLike {
   units?: number;
 }
 
+export interface ContinueCampaignRuntimeLike {
+  readonly scenarioId?: string;
+  readonly definition?: {
+    readonly id?: string;
+    readonly title?: string;
+    readonly commandId?: string;
+  } | null;
+}
+
 export interface ContinueCardInput {
   isPauseMenu: boolean;
   hasActiveMatch: boolean;
@@ -104,6 +127,8 @@ export interface ContinueCardInput {
   activeMode?: LobbyGameMode;
   activeMapName?: string;
   activePlayers?: number;
+  sim?: { readonly campaignRuntime?: ContinueCampaignRuntimeLike | null } | null;
+  campaignRuntime?: ContinueCampaignRuntimeLike | null;
 }
 
 export interface ContinueCardState {
@@ -213,9 +238,59 @@ export function getModeMenuMeta(mode: LobbyGameMode): FrontModeMenuMeta {
   };
 }
 
+function resolveActiveCampaignContinueMeta(
+  runtime: ContinueCampaignRuntimeLike | null | undefined
+): { readonly commandLabel: string; readonly chapterLabel: string } | null {
+  if (!runtime) return null;
+  const scenarioId = String(runtime.scenarioId ?? runtime.definition?.id ?? '').trim();
+  const mission = scenarioId ? getCampaignMission(scenarioId) : undefined;
+  const visit = !mission && scenarioId ? getCampaignHomeVisit(scenarioId) : undefined;
+  const rawCmd = mission?.commandId ?? visit?.commandId ?? runtime.definition?.commandId;
+  const commandId: CampaignCommandId | null = isCampaignCommandId(rawCmd) ? rawCmd : null;
+  const commandLabel = commandId
+    ? getLocalizedFactionName(commandId, getCampaignCommand(commandId).name).toUpperCase()
+    : t('uiFront.campaign.menuTitle', undefined, 'CAMPAIGN').toUpperCase();
+
+  let chapterLabel: string;
+  if (mission) {
+    chapterLabel = t(
+      'uiFront.campaign.chapterBriefing',
+      { chapter: mission.index, title: mission.title },
+      `Chapter ${mission.index} · ${mission.title}`
+    ).toUpperCase();
+  } else if (visit) {
+    chapterLabel = `${getCampaignCommand(visit.commandId).home.title.toUpperCase()} · ${visit.title.toUpperCase()}`;
+  } else if (scenarioId === CAMPAIGN_ENDING_ID) {
+    chapterLabel = CAMPAIGN_CATALOG.ending.title.toUpperCase();
+  } else if (runtime.definition?.title && runtime.definition.title.trim()) {
+    chapterLabel = runtime.definition.title.trim().toUpperCase();
+  } else {
+    chapterLabel = t('uiFront.campaign.title', undefined, 'THE LAST DISTRICT').toUpperCase();
+  }
+
+  return { commandLabel, chapterLabel };
+}
+
 /** Derives the Continue slot presentation from pause/autosave state. */
 export function formatContinueState(input: ContinueCardInput): ContinueCardState {
   if (input.isPauseMenu && input.hasActiveMatch) {
+    const campaignMeta = resolveActiveCampaignContinueMeta(input.campaignRuntime ?? input.sim?.campaignRuntime);
+    if (campaignMeta) {
+      return {
+        visible: true,
+        kind: 'resume_battle',
+        title: t('uiFront.menu.resumeBattle', undefined, 'RESUME BATTLE'),
+        subline: t(
+          'uiFront.menu.pausedCampaignSubline',
+          { command: campaignMeta.commandLabel, chapter: campaignMeta.chapterLabel },
+          `PAUSED CAMPAIGN · ${campaignMeta.commandLabel}\n${campaignMeta.chapterLabel}`
+        ),
+        clock: t('uiFront.menu.live', undefined, 'LIVE'),
+        canResume: true,
+        canDiscard: false,
+      };
+    }
+
     const modeName = getModeBrief(input.activeMode || 'skirmish').name.toUpperCase();
     const mapLabel = (input.activeMapName || t('uiFront.menu.activeSector', undefined, 'ACTIVE SECTOR')).toUpperCase();
     const playersLabel = input.activePlayers
@@ -303,6 +378,7 @@ export class FrontMenuController {
   briefLose: HTMLElement | null;
   btnMatchSetup: HTMLButtonElement | null;
   btnHostOnline: HTMLButtonElement | null;
+  btnOpenCampaignBrief: HTMLButtonElement | null;
   btnGuidedSkirmish: HTMLButtonElement | null;
   btnSettings: HTMLButtonElement | null;
 
@@ -310,6 +386,7 @@ export class FrontMenuController {
   private _choosingFaction = false;
   private readonly _tutorialRow: HTMLButtonElement | null;
   private _selectedMode: MenuChoice = 'skirmish';
+  private _lastCampaignLaunch: CampaignLaunchRequest | null = null;
   private _cb: FrontMenuCallbacks;
   private _bound = false;
 
@@ -332,7 +409,10 @@ export class FrontMenuController {
       this.root && typeof document !== 'undefined'
         ? new FrontCampaignController(this.root, {
             storage: callbacks.campaignStorage,
-            onLaunch: callbacks.onLaunchCampaign,
+            onLaunch: (request) => {
+              this._lastCampaignLaunch = request;
+              return callbacks.onLaunchCampaign?.(request);
+            },
             onBack: () => {
               if (this.root?.dataset) delete this.root.dataset.campaignOpen;
             },
@@ -352,6 +432,7 @@ export class FrontMenuController {
     this.briefLose = byId('front-brief-lose');
     this.btnMatchSetup = byId('btn-front-match-setup') as HTMLButtonElement | null;
     this.btnHostOnline = byId('btn-front-host-online') as HTMLButtonElement | null;
+    this.btnOpenCampaignBrief = this._ensureCampaignBriefButton();
     this.btnGuidedSkirmish = byId('btn-front-guided-skirmish') as HTMLButtonElement | null;
     this.btnSettings = byId('btn-front-settings') as HTMLButtonElement | null;
 
@@ -433,8 +514,40 @@ export class FrontMenuController {
     this.renderBrief();
   }
 
+  private _detectLiveDomCampaignRuntime(): ContinueCampaignRuntimeLike | null {
+    if (typeof document === 'undefined') return null;
+    const hudEl = document.getElementById('campaign-hud-root');
+    if (!hudEl) return null;
+    const domCommand = hudEl.getAttribute('data-command') || undefined;
+    const domTitle = hudEl.querySelector?.('.chud-rail-title')?.textContent?.trim() || undefined;
+    if (this._lastCampaignLaunch && (!domCommand || this._lastCampaignLaunch.commandId === domCommand)) {
+      return {
+        scenarioId: this._lastCampaignLaunch.scenarioId,
+        definition: {
+          id: this._lastCampaignLaunch.scenarioId,
+          commandId: this._lastCampaignLaunch.commandId,
+          title: domTitle,
+        },
+      };
+    }
+    return {
+      scenarioId: '',
+      definition: {
+        commandId: domCommand,
+        title: domTitle,
+      },
+    };
+  }
+
   syncContinue(input: ContinueCardInput): ContinueCardState {
-    const state = formatContinueState(input);
+    let effectiveInput = input;
+    if (input.isPauseMenu && input.hasActiveMatch && !input.campaignRuntime && !input.sim?.campaignRuntime) {
+      const domCampaign = this._detectLiveDomCampaignRuntime();
+      if (domCampaign) {
+        effectiveInput = { ...input, campaignRuntime: domCampaign };
+      }
+    }
+    const state = formatContinueState(effectiveInput);
     if (this.continueBox) {
       this.continueBox.hidden = !state.visible;
       this.continueBox.classList.toggle('is-resume-battle', state.kind === 'resume_battle');
@@ -466,13 +579,19 @@ export class FrontMenuController {
 
   renderBrief(): void {
     const choice = this._selectedMode;
-    const mode = choice === 'guided' ? 'skirmish' : choice;
-    const accent = choice === 'guided' ? 'var(--acid-lime)' : FRONT_MENU_ACCENTS[mode];
+    const isGuided = choice === 'guided';
+    const isCampaign = choice === 'campaign';
+    const mode: LobbyGameMode = isGuided || isCampaign ? 'skirmish' : choice;
+    const accent = isGuided ? 'var(--acid-lime)' : isCampaign ? 'var(--amber)' : FRONT_MENU_ACCENTS[mode];
 
     const projection = this.root?.querySelector<HTMLElement>('#front-projection');
     const model = projection?.querySelector<HTMLImageElement>('img');
     const artwork =
-      choice === 'guided' && this._picker ? TUTORIAL_PROJECTIONS[this._picker.faction] : MODE_PROJECTIONS[mode];
+      isGuided && this._picker
+        ? TUTORIAL_PROJECTIONS[this._picker.faction]
+        : isCampaign
+          ? MODE_PROJECTIONS.monolith_siege
+          : MODE_PROJECTIONS[mode];
     if (projection && model) {
       projection.dataset.mode = choice;
       projection.style.setProperty('--a', accent);
@@ -483,8 +602,12 @@ export class FrontMenuController {
       projection.hidden = false;
     }
     this.briefPanel?.style.setProperty('--a', accent);
-    this.briefPanel?.classList.toggle('is-tutorial', choice === 'guided');
-    if (choice === 'guided') {
+    this.briefPanel?.classList.toggle('is-tutorial', isGuided);
+    this.briefPanel?.classList.toggle('is-campaign', isCampaign);
+    if (this.btnOpenCampaignBrief) {
+      this.btnOpenCampaignBrief.hidden = !isCampaign;
+    }
+    if (isGuided) {
       if (this.briefKind) this.briefKind.textContent = t('html.front.tutorialKind', undefined, 'INTERACTIVE TUTORIAL');
       if (this.briefName) this.briefName.textContent = t('html.front.guidedSkirmish', undefined, 'GUIDED SKIRMISH');
       if (this.briefTag)
@@ -493,6 +616,27 @@ export class FrontMenuController {
           undefined,
           'New to MALFUTURE? A tactical coach guides you through a live match, from powering your base to fielding your first tank.'
         );
+      return;
+    }
+    if (isCampaign) {
+      if (this.briefKind) {
+        this.briefKind.textContent = t('uiFront.campaign.briefKind', undefined, 'STORY CAMPAIGN · 5 COMMANDS');
+      }
+      if (this.briefName) {
+        this.briefName.textContent = t('uiFront.campaign.title', undefined, 'THE LAST DISTRICT');
+      }
+      if (this.briefTag) {
+        this.briefTag.textContent = t('uiFront.campaign.briefOverview', undefined, CAMPAIGN_MENU_BRIEF_TAGLINE);
+      }
+      if (this.briefPlayers) {
+        this.briefPlayers.textContent = t('uiFront.campaign.briefPlayers', undefined, '1P SOLO');
+      }
+      if (this.briefMaps) {
+        this.briefMaps.textContent = t('uiFront.campaign.briefChapters', undefined, '45 MISSIONS · 15 HOME VISITS');
+      }
+      this.briefStrip?.replaceChildren();
+      this.briefWin?.replaceChildren();
+      this.briefLose?.replaceChildren();
       return;
     }
     const meta = getModeMenuMeta(mode);
@@ -599,11 +743,17 @@ export class FrontMenuController {
   }
 
   private _syncRowStates(): void {
-    if (!this.modeList) return;
-    for (const btn of this.modeList.querySelectorAll<HTMLElement>('[data-front-mode]')) {
-      const selected = btn.dataset.frontMode === this._selectedMode;
-      btn.classList.toggle('on', selected);
-      btn.setAttribute('aria-current', selected ? 'true' : 'false');
+    if (this.modeList) {
+      for (const btn of this.modeList.querySelectorAll<HTMLElement>('[data-front-mode]')) {
+        const selected = btn.dataset.frontMode === this._selectedMode;
+        btn.classList.toggle('on', selected);
+        btn.setAttribute('aria-current', selected ? 'true' : 'false');
+      }
+    }
+    if (this.btnCampaign) {
+      const campSelected = this._selectedMode === 'campaign';
+      this.btnCampaign.classList.toggle('on', campSelected);
+      this.btnCampaign.setAttribute('aria-current', campSelected ? 'true' : 'false');
     }
   }
 
@@ -692,6 +842,24 @@ export class FrontMenuController {
     return btn;
   }
 
+  private _ensureCampaignBriefButton(): HTMLButtonElement | null {
+    if (typeof document === 'undefined' || !this.briefPanel) return null;
+    const existing =
+      (document.getElementById('btn-front-open-campaign') as HTMLButtonElement | null) ??
+      this.briefPanel.querySelector<HTMLButtonElement>('#btn-front-open-campaign') ??
+      null;
+    if (existing) return existing;
+    const host = (this.btnMatchSetup?.parentNode as HTMLElement | null) ?? this.briefPanel;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.id = 'btn-front-open-campaign';
+    btn.className = 'bt pr dep';
+    btn.hidden = true;
+    btn.textContent = t('uiFront.campaign.openDeskBtn', undefined, 'COMMAND DESK');
+    host.appendChild(btn);
+    return btn;
+  }
+
   private _syncCampaignEntryBadge(): void {
     if (!this.btnCampaign || !this.campaignDesk) return;
     const badge = this.btnCampaign.querySelector<HTMLElement>('.fm-camp-badge');
@@ -718,11 +886,12 @@ export class FrontMenuController {
     this._bound = true;
 
     if (this.modeList) {
-      const pickFromEvent = (e: Event): MenuChoice | null => {
+      const pickFromEvent = (e: Event): LobbyGameMode | 'guided' | null => {
         const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-front-mode]');
         if (!btn || btn.hidden) return null;
-        const mode = btn.dataset.frontMode as MenuChoice | undefined;
-        return mode && (mode === 'guided' || FRONT_MENU_MODES.includes(mode)) ? mode : null;
+        const mode = btn.dataset.frontMode;
+        if (mode === 'guided' || isLobbyGameMode(mode)) return mode;
+        return null;
       };
       const preview = (e: Event) => {
         const mode = pickFromEvent(e);
@@ -770,21 +939,47 @@ export class FrontMenuController {
       const next = items[nextIdx];
       if (!next) return;
       next.focus?.();
-      const nextMode = next.dataset?.frontMode as MenuChoice | undefined;
-      if (nextMode && (nextMode === 'guided' || FRONT_MENU_MODES.includes(nextMode))) {
-        this.setSelectedMode(nextMode);
+      if (next === this.btnCampaign || next.id === 'btn-front-campaign') {
+        this.setSelectedMode('campaign');
+      } else {
+        const nextMode = next.dataset?.frontMode;
+        if (nextMode === 'guided' || isLobbyGameMode(nextMode)) {
+          this.setSelectedMode(nextMode);
+        }
       }
     });
 
     this.btnMatchSetup?.addEventListener('click', () => {
-      if (this._selectedMode !== 'guided') this._cb.onOpenSetup(this._selectedMode);
+      if (this._selectedMode === 'campaign') {
+        void this.openCampaign(this.btnCampaign);
+      } else if (this._selectedMode !== 'guided') {
+        this._cb.onOpenSetup(this._selectedMode);
+      }
     });
     this.root?.querySelector('#btn-front-start-tutorial')?.addEventListener('click', () => {
       if (this._picker && this._selectedMode === 'guided') this._cb.onGuidedSkirmish(this._picker.faction);
     });
 
     this.btnHostOnline?.addEventListener('click', () => {
-      if (this._selectedMode !== 'guided') this._cb.onHostOnline(this._selectedMode);
+      if (this._selectedMode !== 'guided' && this._selectedMode !== 'campaign') {
+        this._cb.onHostOnline(this._selectedMode);
+      }
+    });
+
+    this.btnOpenCampaignBrief?.addEventListener('click', () => {
+      void this.openCampaign(this.btnCampaign);
+    });
+
+    const previewCampaign = () => {
+      if (!this._choosingFaction) this.setSelectedMode('campaign');
+    };
+    this.btnCampaign?.addEventListener('pointerover', previewCampaign);
+    this.btnCampaign?.addEventListener('pointerenter', previewCampaign);
+    this.btnCampaign?.addEventListener('focus', () => {
+      this.setSelectedMode('campaign');
+    });
+    this.btnCampaign?.addEventListener('focusin', () => {
+      this.setSelectedMode('campaign');
     });
 
     this.btnCampaign?.addEventListener('click', () => {

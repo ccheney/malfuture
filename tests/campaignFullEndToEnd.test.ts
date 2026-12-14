@@ -19,12 +19,16 @@ import {
 import { AURELIA_HOME_MAP_SPEC } from '../src/game/campaign/content/aurelia/home.js';
 import { LITTLE_THINGS_MAP_SPEC } from '../src/game/campaign/content/chitin/home.js';
 import { DEAD_LETTER_OFFICE_MAP_SPEC } from '../src/game/campaign/content/glassbone/home.js';
-import { loadAuthoredCampaignMissionMap } from '../src/game/campaign/content/index.js';
+import { loadAuthoredCampaignMissionMap, loadLastLiftCampaignMap } from '../src/game/campaign/content/index.js';
 import { IRONBLOOM_HOME_MAP_SPEC } from '../src/game/campaign/content/ironbloom/home.js';
 import { RUSTBORN_HOME_MAP_SPEC } from '../src/game/campaign/content/rustborn/home.js';
 import {
+  getHomeFavorsForMission,
+  getHomeOutingSpec,
+  openHomeSessionFromStore,
+} from '../src/game/campaign/homes/index.js';
+import {
   createFreshCampaignProfileStore,
-  recordHomeVisitChoice,
   recordLastFreightCard,
   recordMissionVictory,
   startCampaignRun,
@@ -37,7 +41,7 @@ import {
   isCampaignDetachmentSelectionMode,
   resolveCampaignCellWorldCenter,
 } from '../src/game/campaign/runtime/index.js';
-import type { CampaignCommandId, CampaignMissionId } from '../src/game/campaign/types.js';
+import type { CampaignCommandId } from '../src/game/campaign/types.js';
 import { BUILDINGS, SIM_DT } from '../src/game/config.js';
 import { loadCampaignMap, type CampaignGameMap, type CampaignMapSpec } from '../src/game/map/campaign/index.js';
 import { Simulation } from '../src/game/simulation.js';
@@ -71,6 +75,10 @@ const REQUIRED_BUILD_PLAN: Readonly<Record<string, readonly string[]>> = Object.
   'rustborn-07:claim-middle-island': ['refinery'],
   'rustborn-08:barricade-cheap-lane': ['wall', 'wall', 'wall'],
 });
+
+function countInPlayCampaignProps(map: CampaignGameMap): number {
+  return map.props.filter((p) => p.stage === 'campaign_cell').length;
+}
 
 function countSkirmishClutter(map: CampaignGameMap): number {
   return (
@@ -127,6 +135,14 @@ function walkTeamTo(sim: Simulation, wx: number, wz: number, maxTicks = 2400, ar
       if (alive.every((u) => Math.hypot(u.x - wx, u.z - wz) <= 11.0)) return true;
     } else if (alive.some((u) => Math.hypot(u.x - wx, u.z - wz) <= arriveRadius)) {
       return true;
+    }
+    if (t > 0 && t % 60 === 0 && alive.every((u) => u.state === 'IDLE')) {
+      sim.issueMove(
+        alive.map((u) => u.id),
+        wx,
+        wz,
+        { attackMove: true }
+      );
     }
   }
   return movers.some((u) => !u.dead && u.hp > 0 && Math.hypot(u.x - wx, u.z - wz) <= arriveRadius + 3.0);
@@ -187,7 +203,12 @@ function playCommandEndToEnd(commandId: CampaignCommandId): void {
   for (const mission of cmd.missions) {
     const seed = 40000 + mission.index * 100;
     const map = loadAuthoredCampaignMissionMap(mission.id, { seed });
-    const scenarioDef = buildLiveCampaignScenarioDef(mission, map);
+    const profile = store.commands[commandId];
+    const favorEffects = getHomeFavorsForMission(profile, mission.id);
+    const scenarioDef = buildLiveCampaignScenarioDef(mission, map, {
+      favorEffects,
+      storyFlags: profile.localStoryFlags,
+    });
     const sim = new Simulation(map as unknown as ConstructorParameters<typeof Simulation>[0], {
       playerFaction: commandId,
       aiFaction: commandId === 'aurelia' ? 'rustborn' : 'aurelia',
@@ -207,6 +228,8 @@ function playCommandEndToEnd(commandId: CampaignCommandId): void {
     const rt = sim.campaignRuntime!;
 
     expect(countSkirmishClutter(map), `${mission.id} skirmish clutter`).toBe(0);
+    expect(countInPlayCampaignProps(map), `${mission.id} 3D district set-dressing`).toBeGreaterThanOrEqual(40);
+    expect(scenarioDef.discoveries?.length ?? 0, `${mission.id} authored field discoveries`).toBeGreaterThan(0);
     expect(sim.teams[0].upkeepRate ?? 0, `${mission.id} upkeep disabled`).toBe(0);
     expect(isCampaignDetachmentSelectionMode(sim), `${mission.id} detachment mode`).toBe(detachmentOnly);
 
@@ -346,29 +369,45 @@ function playCommandEndToEnd(commandId: CampaignCommandId): void {
         campaignScenario: homeDef,
       });
       expect(countSkirmishClutter(homeMap), `${visit.id} clutter`).toBe(0);
+      expect(countInPlayCampaignProps(homeMap), `${visit.id} 3D compound props`).toBeGreaterThanOrEqual(35);
       expect(isCampaignDetachmentSelectionMode(hSim), `${visit.id} detachment mode`).toBe(true);
-      expect(collectCampaignWorldMarkers(hSim.campaignRuntime!, homeMap).length, `${visit.id} markers`).toBe(1);
+      expect(
+        collectCampaignWorldMarkers(hSim.campaignRuntime!, homeMap).length,
+        `${visit.id} markers`
+      ).toBeGreaterThanOrEqual(1);
       expect(hSim.units.filter((u) => u.team !== 0).length, `${visit.id} peaceful`).toBe(0);
 
-      const hCoord = homeDef.objectives[0].targetCoords![0];
-      const hPos = resolveCampaignCellWorldCenter(homeMap, hCoord)!;
-      walkTeamTo(hSim, hPos.x, hPos.z, 1800, 8.5);
+      for (const hCoord of homeDef.objectives[0].targetCoords ?? []) {
+        if (hSim.campaignRuntime!.getState().outcome !== 'running') break;
+        const hPos = resolveCampaignCellWorldCenter(homeMap, hCoord)!;
+        walkTeamTo(hSim, hPos.x, hPos.z, 1800, 8.0);
+        for (let t = 0; t < 18 && hSim.campaignRuntime!.getState().outcome === 'running'; t++) {
+          hSim.step(SIM_DT);
+        }
+      }
       expect(hSim.campaignRuntime!.getState().outcome, `${visit.id} outcome`).toBe('victory');
       expect(hSim.gameOver, `${visit.id} gameOver`).toBe(true);
 
-      store = recordHomeVisitChoice(store, {
-        visitId: visit.id,
-        commandId,
-        choiceId: 'completed',
-        timestampIso: '2026-12-14T12:10:00Z',
-      }).store;
+      const outing = getHomeOutingSpec(visit.id)!;
+      const chosenFavorId = outing.choices[0].id;
+      const homeSession = openHomeSessionFromStore(store, commandId, visit.id);
+      const leadId = homeSession.getUnits()[0]?.id ?? 1;
+      homeSession.moveUnitToZone(leadId, 'job_accept_spot');
+      homeSession.acceptOuting(leadId);
+      homeSession.stageOutingOutcome(chosenFavorId);
+      store = homeSession.returnAndCommitOuting(store, '2026-12-14T12:10:00Z').store;
+      expect(store.commands[commandId].homeVisitRecords[visit.id].choiceId, `${visit.id} real favor choice`).toBe(
+        chosenFavorId
+      );
     }
   }
 
-  // Day-12 Finale ("The Fracture & The Last Lift")
-  const m9Map = loadAuthoredCampaignMissionMap(`${commandId}-09` as CampaignMissionId, { seed: 49900 });
-  const endDef = buildLiveEndingScenarioDef(commandId, m9Map);
-  const eSim = new Simulation(m9Map as unknown as ConstructorParameters<typeof Simulation>[0], {
+  // Day-12 Finale ("The Fracture & The Last Lift") on bespoke 55x50 Pentad Joint Yard
+  const jointYardMap = loadLastLiftCampaignMap(commandId, { seed: 49900 });
+  expect(jointYardMap.campaign.spec.id).toBe('last-lift');
+  expect(countInPlayCampaignProps(jointYardMap), `${commandId} Joint Yard 3D props`).toBeGreaterThanOrEqual(50);
+  const endDef = buildLiveEndingScenarioDef(commandId, jointYardMap);
+  const eSim = new Simulation(jointYardMap as unknown as ConstructorParameters<typeof Simulation>[0], {
     playerFaction: commandId,
     aiFaction: 'aurelia',
     difficulty: 'normal',
@@ -378,10 +417,26 @@ function playCommandEndToEnd(commandId: CampaignCommandId): void {
     campaignScenario: endDef,
   });
   expect(isCampaignDetachmentSelectionMode(eSim), `${commandId} ending detachment mode`).toBe(true);
-  expect(collectCampaignWorldMarkers(eSim.campaignRuntime!, m9Map).length, `${commandId} ending marker`).toBe(1);
-  const dockCoord = endDef.objectives[0].targetCoords![0];
-  const dockPos = resolveCampaignCellWorldCenter(m9Map, dockCoord)!;
-  walkTeamTo(eSim, dockPos.x, dockPos.z, 3200, 9.5);
+  expect(eSim.units.filter((u) => u.team !== 0).length, `${commandId} Joint Yard 0 enemies`).toBe(0);
+  expect(
+    collectCampaignWorldMarkers(eSim.campaignRuntime!, jointYardMap).length,
+    `${commandId} ending markers`
+  ).toBeGreaterThanOrEqual(1);
+
+  // Step 1: Reach White Line [C3] — carrier must hold indefinitely (`autoDockAllowed: false`)
+  const [whiteLineCoord, latheCoord] = endDef.objectives[0].targetCoords!;
+  const whitePos = resolveCampaignCellWorldCenter(jointYardMap, whiteLineCoord)!;
+  walkTeamTo(eSim, whitePos.x, whitePos.z, 3200, 8.0);
+  for (let t = 0; t < 25; t++) eSim.step(SIM_DT);
+  expect(eSim.campaignRuntime!.getState().flags['ending:at_white_line'], `${commandId} white-line hold`).toBe(true);
+  expect(eSim.campaignRuntime!.getState().outcome, `${commandId} never auto-docks at white line`).toBe('running');
+
+  // Step 2: Issue explicit return order across the white line onto Lathe [C2]
+  const lathePos = resolveCampaignCellWorldCenter(jointYardMap, latheCoord)!;
+  walkTeamTo(eSim, lathePos.x, lathePos.z, 1800, 8.5);
+  for (let t = 0; t < 15 && eSim.campaignRuntime!.getState().outcome === 'running'; t++) {
+    eSim.step(SIM_DT);
+  }
   expect(eSim.campaignRuntime!.getState().outcome, `${commandId} ending outcome`).toBe('victory');
   expect(eSim.gameOver, `${commandId} ending gameOver`).toBe(true);
 

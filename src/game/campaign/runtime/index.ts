@@ -32,7 +32,11 @@ export {
   isCampaignHomeVisitId,
   objectiveCoordVisitedFlag,
   objectiveDoneFlag,
+  registerAuthoredMissionDiscoveryLookup,
   resolveCampaignCellWorldCenter,
+  resolveEndingWhiteAndLatheCoords,
+  type BuildLiveCampaignScenarioOptions,
   type CampaignWorldMarker,
   type CampaignWorldMarkerTone,
+  type LiveAuthoredDiscoveryItem,
 } from './liveMissionBuilder.js';

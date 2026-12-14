@@ -392,6 +392,7 @@ interface MatchOpts extends PartialModeConfigFields {
   forceFtue?: boolean;
   campaignMap?: CampaignGameMap | null;
   campaignScenario?: CampaignScenarioRuntimeDef | null;
+  enableAI?: boolean;
   [key: string]: unknown;
 }
 
@@ -1606,7 +1607,8 @@ async function main(): Promise<void> {
       music: settings.musicVol,
       sfx: settings.sfxVol,
       voice: settings.voicesDisabled ? 0 : settings.sfxVol,
-      muted: uiState.musicMuted && uiState.muted,
+      muted: uiState.muted,
+      musicMuted: uiState.musicMuted,
     });
     renderer?.setGraphicsOptions({
       quality: settings.quality,
@@ -1676,6 +1678,7 @@ async function main(): Promise<void> {
     if (sim) sim.paused = uiState.paused;
     ambience.setPauseMuted(uiState.paused);
     music.setPauseMuted(uiState.paused);
+    campaignSession?.setPaused(uiState.paused);
     syncWakeLockWanted();
   };
 
@@ -2994,7 +2997,7 @@ async function main(): Promise<void> {
       weatherEnabled: simWeatherEnabled,
       ...(simTimeOfDay !== undefined ? { timeOfDay: simTimeOfDay } : {}),
       ...(activeCampaignScenario ? { campaignScenario: activeCampaignScenario } : {}),
-      enableAI: !isNetClient,
+      enableAI: opts.enableAI !== undefined ? Boolean(opts.enableAI) && !isNetClient : !isNetClient,
       localTeam,
       isNetClient,
     });
@@ -4595,12 +4598,18 @@ async function main(): Promise<void> {
     setSkirmishMusicSuppressed: (suppressed: boolean) => {
       music.setMuted(suppressed || uiState.musicMuted);
     },
+    setHorizonState: (horizonState) => {
+      if (sim) {
+        (sim as unknown as { horizonState?: 'intact' | 'rising' | 'fractured' }).horizonState = horizonState;
+      }
+    },
     getAudioSettings: () => ({
       master: settings.masterVol,
       music: settings.musicVol,
       sfx: settings.sfxVol,
       voice: settings.voicesDisabled ? 0 : settings.sfxVol,
-      muted: uiState.musicMuted && uiState.muted,
+      muted: uiState.muted,
+      musicMuted: uiState.musicMuted,
     }),
     startCampaignMatch: (payload) => {
       unlockAudio();
@@ -4614,6 +4623,7 @@ async function main(): Promise<void> {
         seed: payload.seed,
         localTeam: 0,
         startPaused: payload.startPaused,
+        enableAI: payload.enableAI ?? true,
         matchIntroMode: 'never',
         resetCameraAtStart: true,
       });

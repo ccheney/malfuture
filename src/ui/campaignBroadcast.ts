@@ -3,7 +3,8 @@
  *
  * Renders intact-Vesper horizon framing, verbatim timed subtitles and plain sound
  * descriptions, a toggleable readable transcript drawer, pause/resume/skip/replay
- * controls, reduced-motion static cards, and identical mandatory briefing handoff
+ * controls, interactive `.cbcast-pip` beat indicators, reduced-motion static cards,
+ * live beat audio + 2-note departure chimes, and identical mandatory briefing handoff
  * cards after both full playback and skip.
  *
  * Zero framework overhead, strict `.textContent` escaping, `#06121a` text on cyan
@@ -12,13 +13,14 @@
 
 import { HORIZON_SPECS } from '../assets/campaign/horizons.js';
 import { resolveAssetUrl } from '../engine/assetUrl.js';
-import type { CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
+import type { CampaignBroadcastBeatAudioInput, CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
 import {
   CampaignBroadcastPlayer,
   buildBroadcastTranscript,
   formatBroadcastTimestamp,
   type BroadcastBriefingRecord,
   type BroadcastPlayOptions,
+  type BroadcastPlaybackMode,
   type BroadcastPlaybackState,
   type BroadcastVisualOverlay,
 } from '../game/campaign/broadcasts/index.js';
@@ -54,6 +56,17 @@ const BROADCAST_BEAT_ART: Readonly<Record<string, string>> = Object.freeze({
   'b2-03-circuit-active-command': './assets/campaign/broadcasts/of-05-five-waiting-vehicles.jpg',
 });
 
+const OPENING_FILM_SCORE_CUE_ID = 'comm:score:vesper-opening-nine' as const;
+
+function isScoreAudioCueId(cueId: string): boolean {
+  return (
+    cueId === 'audition:vesper-street-score' ||
+    cueId.startsWith('comm:score:') ||
+    cueId.startsWith('score:') ||
+    cueId.startsWith('music:')
+  );
+}
+
 function resolveBroadcastBeatArtUrl(broadcastId: CampaignBroadcastId, beatId: string): string {
   const exact = BROADCAST_BEAT_ART[beatId];
   if (exact) return resolveAssetUrl(exact);
@@ -69,9 +82,21 @@ function resolveBroadcastBeatArtUrl(broadcastId: CampaignBroadcastId, beatId: st
   return resolveAssetUrl('./assets/campaign/broadcasts/of-06-intact-vesper-two-notes.jpg');
 }
 
+export interface BroadcastStageOpenOptions extends Omit<BroadcastPlayOptions, 'mode'> {
+  readonly mode?: BroadcastPlaybackMode | 'archive_replay';
+}
+
+export interface CampaignBroadcastAudioPlayerLike {
+  setPaused(paused: boolean): void;
+  playBroadcastBeat(beat: CampaignBroadcastBeatAudioInput): void;
+  stopBroadcast(): void;
+  playCommandChime?(commandId: CampaignCommandId): void;
+  playCue?(cueId: string): void;
+}
+
 export interface CampaignBroadcastStageOptions {
   readonly player?: CampaignBroadcastPlayer;
-  readonly audioPlayer?: CampaignLiveAudioPlayer | null;
+  readonly audioPlayer?: CampaignLiveAudioPlayer | CampaignBroadcastAudioPlayerLike | null;
   readonly parentEl?: HTMLElement | null;
   readonly reducedMotion?: boolean;
   readonly autoTick?: boolean;
@@ -92,8 +117,8 @@ export interface CampaignBroadcastStage {
   readonly btnSubtitles: HTMLButtonElement;
   readonly btnReducedMotion: HTMLButtonElement;
   readonly btnContinue: HTMLButtonElement;
-  open(broadcastId: CampaignBroadcastId, options?: BroadcastPlayOptions): void;
-  replay(broadcastId?: CampaignBroadcastId, options?: Omit<BroadcastPlayOptions, 'mode'>): void;
+  open(broadcastId: CampaignBroadcastId, options?: BroadcastStageOpenOptions): void;
+  replay(broadcastId?: CampaignBroadcastId, options?: Omit<BroadcastStageOpenOptions, 'mode'>): void;
   pause(): void;
   resume(): void;
   skip(): void;
@@ -123,6 +148,22 @@ function createActionButton(doc: Document, className: string, label: string, ari
   btn.type = 'button';
   if (ariaLabel) btn.setAttribute('aria-label', ariaLabel);
   return btn;
+}
+
+function normalizePlayOptions(playOpts?: BroadcastStageOpenOptions): BroadcastPlayOptions | undefined {
+  if (!playOpts) return undefined;
+  const normalizedMode: BroadcastPlaybackMode | undefined =
+    playOpts.mode === 'archive_replay' ? 'replay' : playOpts.mode;
+  return {
+    ...(playOpts.commandId !== undefined ? { commandId: playOpts.commandId } : {}),
+    ...(normalizedMode !== undefined ? { mode: normalizedMode } : {}),
+    ...(playOpts.pauseScenarioClock !== undefined ? { pauseScenarioClock: playOpts.pauseScenarioClock } : {}),
+    ...(playOpts.reason !== undefined ? { reason: playOpts.reason } : {}),
+    ...(playOpts.aureliaSpireStage !== undefined ? { aureliaSpireStage: playOpts.aureliaSpireStage } : {}),
+    ...(playOpts.aureliaVisit2LimoDriven !== undefined
+      ? { aureliaVisit2LimoDriven: playOpts.aureliaVisit2LimoDriven }
+      : {}),
+  };
 }
 
 export function createCampaignBroadcastStage(options: CampaignBroadcastStageOptions = {}): CampaignBroadcastStage {
@@ -323,6 +364,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   let renderedBeatStepKey = '';
   let lastRenderedArtUrl = '';
   let lastPlayedAudioBeatKey = '';
+  let openingFilmScoreEnsured = false;
   let rafId: number | null = null;
   let lastRafMs = 0;
   const audioPlayer = options.audioPlayer ?? null;
@@ -413,6 +455,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     root.classList.toggle('is-reduced-motion', state.reducedMotion);
     root.setAttribute('data-reduced-motion', state.reducedMotion ? 'true' : 'false');
     root.setAttribute('data-status', state.status);
+    root.setAttribute('data-mode', state.mode);
 
     btnSubtitles.setAttribute('aria-pressed', state.subtitlesEnabled ? 'true' : 'false');
     btnReducedMotion.setAttribute('aria-pressed', state.reducedMotion ? 'true' : 'false');
@@ -452,14 +495,35 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
       }
 
       const activeBeat = script.beats[cue.beatIndex];
-      const audioBeatKey = `${script.id}:${cue.beatId}:${state.status}`;
-      if (audioPlayer && activeBeat && state.status === 'playing' && audioBeatKey !== lastPlayedAudioBeatKey) {
+      const audioBeatKey = `${script.id}:${cue.beatIndex}:${cue.beatId}`;
+      if (audioPlayer && activeBeat && !finished && audioBeatKey !== lastPlayedAudioBeatKey) {
         lastPlayedAudioBeatKey = audioBeatKey;
-        audioPlayer.setPaused(false);
+        if (state.status === 'playing') {
+          audioPlayer.setPaused(false);
+        }
+        // Guarantee opening-film starts ./assets/music/campaign/vesper-opening-nine.mp3 even if beat cues omit score.
+        if (script.id === 'opening-film') {
+          if (activeBeat.audioCueIds.some(isScoreAudioCueId)) {
+            openingFilmScoreEnsured = true;
+          } else if (!openingFilmScoreEnsured) {
+            openingFilmScoreEnsured = true;
+            audioPlayer.playCue?.(OPENING_FILM_SCORE_CUE_ID);
+          }
+        }
         audioPlayer.playBroadcastBeat({
           id: activeBeat.id,
           audioCueIds: activeBeat.audioCueIds,
+          chimeNoteCount: activeBeat.chimeNoteCount,
+          commandId: script.commandId,
+          aureliaVisit2LimoDriven: Boolean(lastPlayOptions?.aureliaVisit2LimoDriven),
         });
+        if (activeBeat.chimeNoteCount === 2) {
+          if (typeof audioPlayer.playCommandChime === 'function') {
+            audioPlayer.playCommandChime(script.commandId);
+          } else {
+            audioPlayer.playCue?.(script.perspective.chimeCueId);
+          }
+        }
       }
 
       const badgeText = OVERLAY_BADGE_LABELS[cue.visualOverlay];
@@ -495,30 +559,55 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     if (finished) {
       audioPlayer?.stopBroadcast();
       lastPlayedAudioBeatKey = '';
+      openingFilmScoreEnsured = false;
       const stored = player.getBriefingRecord(script.id, script.commandId) ?? script.briefing;
       renderBriefing(stored, state.status);
     }
 
-    // Beat jump dots
+    // Interactive beat pip buttons (.cb-beat-step.cbcast-pip) with click + keyboard seeking
     const stepKey = `${script.id}:${script.commandId}:${script.beats.length}:${script.voteDelivered ? 1 : 0}`;
     if (stepKey !== renderedBeatStepKey) {
       renderedBeatStepKey = stepKey;
+      const totalBeats = script.beats.length;
       beatStepsRow.replaceChildren(
         ...script.beats.map((b, idx) => {
-          const dot = createActionButton(doc, 'cb-beat-step', String(idx + 1), b.title);
-          dot.setAttribute('data-beat-index', String(idx));
-          dot.addEventListener('click', () => {
-            player.seekBeat(idx);
-            sync();
+          const pip = createActionButton(doc, 'cb-beat-step cbcast-pip', String(idx + 1), b.title);
+          pip.setAttribute('data-beat-index', String(idx));
+          pip.setAttribute('data-beat-id', b.id);
+          pip.addEventListener('click', () => {
+            seekAndSync(idx, false);
           });
-          return dot;
+          pip.addEventListener('keydown', (rawEv: Event) => {
+            const ev = rawEv as KeyboardEvent;
+            if (totalBeats <= 1) return;
+            if (ev.key === 'ArrowRight' || ev.key === 'ArrowDown') {
+              ev.preventDefault();
+              seekAndSync((idx + 1) % totalBeats, true);
+            } else if (ev.key === 'ArrowLeft' || ev.key === 'ArrowUp') {
+              ev.preventDefault();
+              seekAndSync((idx - 1 + totalBeats) % totalBeats, true);
+            } else if (ev.key === 'Home') {
+              ev.preventDefault();
+              seekAndSync(0, true);
+            } else if (ev.key === 'End') {
+              ev.preventDefault();
+              seekAndSync(totalBeats - 1, true);
+            }
+          });
+          return pip;
         })
       );
     }
     for (let i = 0; i < beatStepsRow.children.length; i++) {
-      const child = beatStepsRow.children[i];
-      child.classList.toggle('is-active', i === state.currentBeatIndex);
+      const child = beatStepsRow.children[i] as HTMLButtonElement;
+      const isActive = i === state.currentBeatIndex;
+      child.classList.toggle('is-active', isActive);
       child.classList.toggle('is-passed', i < state.currentBeatIndex);
+      if (isActive) {
+        child.setAttribute('aria-current', 'step');
+      } else {
+        child.removeAttribute('aria-current');
+      }
     }
 
     progressFill.style.width = `${Math.round(state.progressRatio * 100)}%`;
@@ -535,6 +624,15 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
       stopRaf();
     }
   };
+
+  function seekAndSync(targetIdx: number, focusPip = false): void {
+    if (!player.seekBeat(targetIdx)) return;
+    sync();
+    if (focusPip) {
+      const targetBtn = beatStepsRow.children[targetIdx] as HTMLElement | undefined;
+      targetBtn?.focus?.();
+    }
+  }
 
   const startRaf = () => {
     if (!autoTickEnabled || rafId !== null || typeof requestAnimationFrame !== 'function') return;
@@ -553,24 +651,36 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     rafId = requestAnimationFrame(tick);
   };
 
-  const open = (broadcastId: CampaignBroadcastId, playOpts?: BroadcastPlayOptions) => {
+  const open = (broadcastId: CampaignBroadcastId, playOpts?: BroadcastStageOpenOptions) => {
+    const forwarded = normalizePlayOptions(playOpts);
     lastBroadcastId = broadcastId;
-    lastPlayOptions = playOpts;
+    lastPlayOptions = forwarded;
     lastPlayedAudioBeatKey = '';
-    player.play(broadcastId, playOpts);
+    openingFilmScoreEnsured = false;
+    player.play(broadcastId, forwarded);
     sync();
     startRaf();
   };
 
-  const replay = (broadcastId?: CampaignBroadcastId, playOpts?: Omit<BroadcastPlayOptions, 'mode'>) => {
+  const replay = (broadcastId?: CampaignBroadcastId, playOpts?: Omit<BroadcastStageOpenOptions, 'mode'>) => {
     const id = broadcastId ?? lastBroadcastId;
     if (!id) return;
-    const merged: Omit<BroadcastPlayOptions, 'mode'> = { ...lastPlayOptions, ...playOpts };
+    const merged = normalizePlayOptions({ ...lastPlayOptions, ...playOpts, mode: 'replay' });
+    const replayOpts: Omit<BroadcastPlayOptions, 'mode'> = {
+      ...(merged?.commandId !== undefined ? { commandId: merged.commandId } : {}),
+      ...(merged?.pauseScenarioClock !== undefined ? { pauseScenarioClock: merged.pauseScenarioClock } : {}),
+      ...(merged?.reason !== undefined ? { reason: merged.reason } : {}),
+      ...(merged?.aureliaSpireStage !== undefined ? { aureliaSpireStage: merged.aureliaSpireStage } : {}),
+      ...(merged?.aureliaVisit2LimoDriven !== undefined
+        ? { aureliaVisit2LimoDriven: merged.aureliaVisit2LimoDriven }
+        : {}),
+    };
     lastBroadcastId = id;
-    lastPlayOptions = merged;
+    lastPlayOptions = { ...replayOpts, mode: 'replay' };
     lastPlayedAudioBeatKey = '';
+    openingFilmScoreEnsured = false;
     audioPlayer?.stopBroadcast();
-    player.replay(id, merged);
+    player.replay(id, replayOpts);
     sync();
     startRaf();
   };
@@ -591,6 +701,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   const skip = () => {
     audioPlayer?.stopBroadcast();
     lastPlayedAudioBeatKey = '';
+    openingFilmScoreEnsured = false;
     player.skip();
     sync();
   };
@@ -602,6 +713,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
       : null;
     audioPlayer?.stopBroadcast();
     lastPlayedAudioBeatKey = '';
+    openingFilmScoreEnsured = false;
     player.close();
     transcriptOpen = false;
     sync();

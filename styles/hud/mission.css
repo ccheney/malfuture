@@ -133,11 +133,29 @@
 #front-menu .fm-sec .bt {
   height: 40px;
 }
-/* The tutorial uses the same mode row and brief as the other choices. */
+/* The tutorial and campaign rows use the same mode list and brief surface as skirmish modes. */
 #front-menu .fm-tutorial[hidden],
 #front-brief:not(.is-tutorial) :is(.fm-lessons, #btn-front-start-tutorial),
-#front-brief.is-tutorial :is(.fm-meta, .fm-strip, .fm-wl, #btn-front-match-setup, #btn-front-host-online) {
+#front-brief:not(.is-campaign) #btn-front-open-campaign,
+#front-brief.is-tutorial :is(.fm-meta, .fm-strip, .fm-wl, #btn-front-match-setup, #btn-front-host-online),
+#front-brief.is-campaign :is(.fm-strip, .fm-wl, #btn-front-match-setup, #btn-front-host-online) {
   display: none;
+}
+
+#front-menu .fm-brief.is-campaign {
+  --ln: color-mix(in srgb, var(--a) 40%, #2a3441);
+}
+
+#front-menu #btn-front-open-campaign {
+  background: var(--voltaic, #2cf6ff);
+  border-color: var(--voltaic, #2cf6ff);
+  color: #06121a;
+}
+
+#front-menu #btn-front-open-campaign:is(:hover, :focus-visible) {
+  background: #9ffbff;
+  border-color: #9ffbff;
+  color: #06121a;
 }
 
 #front-menu .fm-tutorial {
@@ -854,6 +872,10 @@
   border-bottom: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
 }
 
+.campaign-archive-title-wrap {
+  min-width: 0;
+}
+
 .campaign-archive-title {
   margin: 0;
   font-family: var(--font-display);
@@ -869,6 +891,20 @@
   color: var(--muted-txt, #9db0c6);
 }
 
+.campaign-archive-section-kicker,
+.campaign-archive-item-kicker,
+.campaign-archive-section-lb,
+.campaign-archive-collection {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  line-height: 1.3;
+  text-transform: uppercase;
+  color: color-mix(in srgb, var(--ca-accent, var(--voltaic, #2cf6ff)) 68%, #9db0c6);
+}
+
 .campaign-archive-controls {
   display: flex;
   flex-wrap: wrap;
@@ -876,8 +912,15 @@
   gap: 8px;
 }
 
-.campaign-archive-replay-badge[hidden] {
-  display: none;
+.campaign-archive-replay-badge[hidden],
+.campaign-archive-empty[hidden],
+.campaign-archive-date-chip[hidden],
+.campaign-archive-pub-date[hidden],
+.campaign-archive-artifact-date[hidden],
+.campaign-archive-recovery-badge[hidden],
+.campaign-archive-item-subtitle[hidden],
+.campaign-archive-audio-desc[hidden] {
+  display: none !important;
 }
 
 .campaign-archive-drawer .bt.pr,
@@ -903,6 +946,12 @@
   font-size: 11px;
   letter-spacing: 0.06em;
   cursor: pointer;
+}
+
+.campaign-archive-filter-btn:hover:not(.is-active),
+.campaign-archive-filter-btn:focus-visible:not(.is-active) {
+  border-color: var(--voltaic, #2cf6ff);
+  color: var(--voltaic, #2cf6ff);
 }
 
 .campaign-archive-body {
@@ -932,11 +981,27 @@
   gap: 6px;
 }
 
+.campaign-archive-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 164px;
+  padding: 24px 20px;
+  border: 1px dashed rgba(124, 178, 218, 0.3);
+  background: radial-gradient(ellipse at 50% 0%, rgba(44, 246, 255, 0.07), rgba(7, 14, 23, 0.82) 74%);
+  color: var(--muted-txt, #9db0c6);
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
 .campaign-archive-row {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  gap: 3px;
+  gap: 4px;
   width: 100%;
   padding: 9px 11px;
   border: 1px solid rgba(124, 178, 218, 0.24);
@@ -945,6 +1010,12 @@
   color: var(--chalk, #e3ebf5);
   text-align: left;
   cursor: pointer;
+}
+
+.campaign-archive-row:hover:not(.is-selected),
+.campaign-archive-row:focus-visible:not(.is-selected) {
+  border-color: rgba(44, 246, 255, 0.55);
+  background: rgba(16, 28, 44, 0.9);
 }
 
 .campaign-archive-row.is-selected {
@@ -961,9 +1032,49 @@
   letter-spacing: 0.03em;
 }
 
+.campaign-archive-row-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  width: 100%;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.campaign-archive-row-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border: 1px solid rgba(44, 246, 255, 0.42);
+  background: rgba(44, 246, 255, 0.12);
+  color: var(--voltaic, #2cf6ff);
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.campaign-archive-row-badge.is-cyan,
+.campaign-archive-row.is-selected .campaign-archive-row-badge {
+  background: var(--voltaic, #2cf6ff);
+  border-color: rgba(6, 18, 26, 0.56);
+  color: #06121a;
+}
+
 .campaign-archive-row-date {
   font-size: 10px;
   opacity: 0.82;
+}
+
+.campaign-archive-row.is-selected .campaign-archive-row-meta,
+.campaign-archive-row.is-selected .campaign-archive-row-date {
+  color: #06121a;
+  opacity: 0.88;
 }
 
 .campaign-archive-recovery {
@@ -1012,8 +1123,33 @@
 .campaign-archive-dates {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin: 8px 0 12px;
+}
+
+.campaign-archive-date-chip,
+.campaign-archive-pub-date,
+.campaign-archive-artifact-date {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 9px;
+  border: 1px solid rgba(124, 178, 218, 0.36);
+  border-radius: 999px;
+  background: rgba(9, 18, 29, 0.86);
+  color: #c7d8ea;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.campaign-archive-date-chip.is-cyan,
+.campaign-archive-recovery-badge.is-cyan {
+  background: var(--voltaic, #2cf6ff);
+  border-color: var(--voltaic, #2cf6ff);
+  color: #06121a;
 }
 
 .campaign-archive-audio-desc {
@@ -1088,4 +1224,282 @@
   border: 1px solid rgba(124, 178, 218, 0.24);
   font-size: 11px;
   color: var(--muted-txt, #9db0c6);
+}
+
+@media (max-width: 900px) {
+  .campaign-archive-body {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================================================
+ * Command Desk Extensions — Street Archive Button, Home Visit Decline & Favor
+ * Dossier, Day-12 Freight Manifest Card & Viewer Modal, Broadcast Replays
+ * ============================================================================ */
+
+.fcmp-archive-chip[hidden],
+.fcmp-home-history[hidden],
+.fcmp-broadcast-archive[hidden],
+.fcmp-manifest-modal[hidden],
+.fcamp-manifest-modal[hidden] {
+  display: none !important;
+}
+
+.fcmp-head-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fcamp-archive-btn,
+.fcmp-archive-btn {
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid rgba(44, 246, 255, 0.48);
+  background: rgba(9, 20, 32, 0.86);
+  color: var(--voltaic, #2cf6ff);
+  font-family: var(--font-display);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.fcamp-archive-btn:is(:hover, :focus-visible),
+.fcmp-archive-btn:is(:hover, :focus-visible) {
+  background: var(--voltaic, #2cf6ff);
+  border-color: var(--voltaic, #2cf6ff);
+  color: #06121a;
+}
+
+.fcmp-home-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fcmp-home-decline-btn {
+  border-color: rgba(132, 190, 228, 0.34);
+  background: rgba(8, 14, 22, 0.82);
+  color: #c5d6e6;
+}
+
+.fcmp-home-decline-btn:is(:hover, :focus-visible) {
+  border-color: var(--amber, #f5b93b);
+  color: var(--amber, #f5b93b);
+}
+
+.fcmp-home-history {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid rgba(132, 190, 228, 0.22);
+  background: rgba(8, 14, 22, 0.68);
+}
+
+.fcmp-home-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fcmp-home-history-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  border: 1px solid rgba(132, 190, 228, 0.2);
+  border-left: 2px solid var(--a, var(--voltaic, #2cf6ff));
+  background: rgba(10, 18, 28, 0.78);
+}
+
+.fcmp-home-history-item.is-declined {
+  border-left-color: rgba(157, 176, 198, 0.55);
+}
+
+.fcmp-home-history-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fcmp-home-history-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  color: var(--chalk, #e3ebf5);
+}
+
+.fcmp-home-history-choice {
+  font-family: var(--font-display);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  color: #dce8f5;
+}
+
+.fcmp-home-history-summary {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.42;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.fcmp-favor-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.fcamp-favor-pill,
+.fcmp-favor-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid rgba(44, 246, 255, 0.38);
+  border-radius: 999px;
+  background: rgba(44, 246, 255, 0.12);
+  color: #d8f6ff;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+
+.fcamp-favor-pill.is-cyan,
+.fcmp-favor-pill.is-cyan {
+  background: var(--voltaic, #2cf6ff);
+  border-color: var(--voltaic, #2cf6ff);
+  color: #06121a;
+}
+
+.fcamp-manifest-card,
+.fcmp-manifest {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fcmp-manifest-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.fcmp-manifest-view-btn {
+  height: 28px;
+  padding: 0 10px;
+  font-size: 11px;
+}
+
+.fcmp-manifest-view-btn:is(:hover, :focus-visible) {
+  background: var(--voltaic, #2cf6ff);
+  border-color: var(--voltaic, #2cf6ff);
+  color: #06121a;
+}
+
+.fcmp-manifest-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 6px 12px;
+  padding: 8px 10px;
+  border: 1px solid rgba(109, 242, 138, 0.24);
+  background: rgba(6, 13, 18, 0.66);
+  font-size: 12px;
+}
+
+.fcmp-manifest-field {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.fcmp-manifest-field-label {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: #9dc2ae;
+}
+
+.fcmp-manifest-field-val {
+  color: var(--chalk, #e3ebf5);
+  line-height: 1.35;
+}
+
+.fcamp-manifest-modal,
+.fcmp-manifest-modal {
+  position: fixed;
+  inset: clamp(24px, 5vh, 64px) clamp(24px, 8vw, 140px);
+  z-index: 86;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 22px 26px;
+  border: 1px solid rgba(109, 242, 138, 0.48);
+  border-top: 2px solid var(--viridian, #6df28a);
+  background: linear-gradient(165deg, rgba(9, 18, 26, 0.98), rgba(5, 10, 16, 0.99));
+  color: var(--chalk, #e3ebf5);
+  overflow: auto;
+}
+
+.fcmp-manifest-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(124, 178, 218, 0.24);
+}
+
+.fcmp-manifest-modal-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: clamp(18px, 1.8vw, 24px);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #f3f7fc;
+}
+
+.fcmp-manifest-modal-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  border: 1px solid rgba(124, 178, 218, 0.22);
+  background: rgba(10, 19, 30, 0.76);
+}
+
+.fcmp-manifest-modal-text {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.52;
+  color: #dce7f3;
+}
+
+.fcmp-broadcast-archive {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(132, 190, 228, 0.18);
+}
+
+.fcmp-broadcast-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }

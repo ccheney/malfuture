@@ -11,10 +11,11 @@ import { SURVEY_GRID_COLS, SURVEY_GRID_COORDS, SURVEY_GRID_ROWS, type SurveyGrid
 import {
   BIOME,
   MAPGEN_VERSION,
-  deriveStablePropId,
   fbm2D,
   hash2D,
   normalizeSeed,
+  type AmbientEmitterAnchor,
+  type CatenaryLink,
   type CrystalTile,
   type GameMapLike,
   type MapBridge,
@@ -33,7 +34,6 @@ import { addLink, addPlace, createWorldGraph, type Crossing, type CrossingKind }
 import {
   CAMPAIGN_MOVEMENT_CLASSES,
   type CampaignBoundaryBarrierKind,
-  type CampaignCardinalEdge,
   type CampaignCellBlockerSpec,
   type CampaignCellSpec,
   type CampaignCellSurface,
@@ -41,7 +41,6 @@ import {
   type CampaignGameMap,
   type CampaignMapLoadOptions,
   type CampaignMapSpec,
-  type CampaignOuterEdgeStyle,
   type CampaignPlayBounds,
   type CampaignTileRect,
   type ResolvedCampaignAccessTarget,
@@ -52,6 +51,7 @@ import {
   type ResolvedCampaignRoad,
   type ResolvedCampaignStarterBase,
 } from './types.js';
+import { buildCardinalLine, dressCampaignDistrict, resolveOuterEdgeMetrics } from './dressing.js';
 import { assertValidCampaignMapLayout } from './validator.js';
 
 interface LoaderTileArrays {
@@ -64,8 +64,6 @@ interface LoaderTileArrays {
   noBuildMask: Uint8Array;
   infantryOnlyMask: Uint8Array;
 }
-
-const HORIZON_PROP_TYPES = ['habBlock', 'arcologyBlock', 'megaplexBlock', 'neonCapsuleHotel'] as const;
 
 export function isCampaignMap(map: GameMapLike | null | undefined): map is CampaignGameMap {
   return Boolean(
@@ -264,37 +262,6 @@ function stampClosedBoundary(
   }
 }
 
-/**
- * 4-connected cardinal tile line (never jumps diagonally) so stamping a WxW brush guarantees
- * exact corridor width W with zero corner pinches.
- */
-function buildCardinalLine(ax: number, az: number, bx: number, bz: number): TilePoint[] {
-  const pts: TilePoint[] = [];
-  let cx = Math.round(ax);
-  let cz = Math.round(az);
-  const gx = Math.round(bx);
-  const gz = Math.round(bz);
-  pts.push({ tx: cx, tz: cz });
-
-  const totalDx = Math.abs(gx - cx);
-  const totalDz = Math.abs(gz - cz);
-  const sx = cx < gx ? 1 : -1;
-  const sz = cz < gz ? 1 : -1;
-  let err = totalDx - totalDz;
-
-  while (cx !== gx || cz !== gz) {
-    if (cx !== gx && (cz === gz || err >= 0)) {
-      cx += sx;
-      err -= totalDz;
-    } else {
-      cz += sz;
-      err += totalDx;
-    }
-    pts.push({ tx: cx, tz: cz });
-  }
-  return pts;
-}
-
 interface CorridorStampOptions {
   readonly widthTiles: number;
   readonly biome: number;
@@ -380,24 +347,13 @@ function crossingToWorldGraphKind(kind: CampaignCrossingSpec['kind']): CrossingK
   }
 }
 
-function dominantOuterEdge(tx: number, tz: number, playBounds: CampaignPlayBounds): CampaignCardinalEdge {
-  const dxW = playBounds.minTx - tx;
-  const dxE = tx - playBounds.maxTx;
-  const dzN = playBounds.minTz - tz;
-  const dzS = tz - playBounds.maxTz;
-  const maxX = Math.max(dxW, dxE);
-  const maxZ = Math.max(dzN, dzS);
-  if (maxX >= maxZ) return dxW >= dxE ? 'west' : 'east';
-  return dzN >= dzS ? 'north' : 'south';
-}
-
 function paintOuterWorldHorizon(
   spec: CampaignMapSpec,
   playBounds: CampaignPlayBounds,
   cells: Readonly<Record<SurveyGridCoord, ResolvedCampaignCell>>,
   arrays: LoaderTileArrays,
   seed: number,
-  props: MapProp[],
+  offstageRibbonMask: Uint8Array,
   edgePortals: MapEdgePortal[],
   graph: ReturnType<typeof createWorldGraph>
 ): void {
@@ -415,11 +371,7 @@ function paintOuterWorldHorizon(
       const idx = row + tx;
       if (arrays.playableMask[idx] === 1) continue;
 
-      const nearTx = clamp(tx, playBounds.minTx, playBounds.maxTx);
-      const nearTz = clamp(tz, playBounds.minTz, playBounds.maxTz);
-      const distOut = Math.hypot(tx - nearTx, tz - nearTz);
-      const edge = dominantOuterEdge(tx, tz, playBounds);
-      const style: CampaignOuterEdgeStyle = outer[edge] ?? outer.defaultStyle;
+      const { nearTx, nearTz, distOut, style } = resolveOuterEdgeMetrics(tx, tz, playBounds, outer);
       const edgeH = borderHeightAt(nearTx, nearTz);
       const blendT = clamp(distOut / 10, 0, 1);
 
@@ -447,37 +399,6 @@ function paintOuterWorldHorizon(
         arrays.heights[idx] = lerp(edgeH, targetH, blendT);
         arrays.biomes[idx] = onStreet ? BIOME.ASPHALT : BIOME.CONCRETE;
         arrays.moisture[idx] = onStreet ? 0.14 : 0.12;
-
-        // Deterministic receding skyline silhouette props well clear of the playable border.
-        if (
-          !onStreet &&
-          distOut >= 6 &&
-          tx >= 4 &&
-          tx <= MAP_SIZE - 5 &&
-          tz >= 4 &&
-          tz <= MAP_SIZE - 5 &&
-          tx % 9 === 5 &&
-          tz % 9 === 5
-        ) {
-          const pick = hash2D(tx, tz, seed + 883);
-          if (pick < 0.62) {
-            const typeIdx = Math.floor(hash2D(tx + 17, tz + 31, seed + 919) * HORIZON_PROP_TYPES.length);
-            const propType = HORIZON_PROP_TYPES[typeIdx % HORIZON_PROP_TYPES.length];
-            props.push({
-              id: deriveStablePropId('campaign_horizon', idx, 0),
-              stage: 'campaign_horizon',
-              type: propType,
-              tx,
-              tz,
-              x: (tx + 0.5) * TILE_SIZE,
-              y: arrays.heights[idx],
-              z: (tz + 0.5) * TILE_SIZE,
-              yaw: Math.floor(hash2D(tx + 7, tz + 11, seed + 947) * 4) * (Math.PI * 0.5),
-              scale: 0.95 + hash2D(tx + 3, tz + 5, seed + 991) * 0.45,
-              colorStyle: Math.floor(hash2D(tx, tz, seed + 1013) * 10),
-            });
-          }
-        }
       }
     }
   }
@@ -526,18 +447,21 @@ function paintOuterWorldHorizon(
     for (let li = 0; li < line.length; li++) {
       const t = li / Math.max(1, line.length - 1);
       const { tx: cx, tz: cz } = line[li];
-      for (let dz = lo; dz <= hi; dz++) {
+      for (let dz = lo - 1; dz <= hi + 1; dz++) {
         const tz = clamp(cz + dz, 0, MAP_SIZE - 1);
-        for (let dx = lo; dx <= hi; dx++) {
+        for (let dx = lo - 1; dx <= hi + 1; dx++) {
           const tx = clamp(cx + dx, 0, MAP_SIZE - 1);
           const idx = tz * MAP_SIZE + tx;
           if (arrays.playableMask[idx] === 1) continue;
-          arrays.biomes[idx] = biome;
-          arrays.heights[idx] = lerp(startH, targetH, clamp(t * 2.5, 0, 1));
-          arrays.moisture[idx] = moisture;
-          arrays.walkGrid[idx] = 0;
-          arrays.buildGrid[idx] = 0;
-          arrays.noBuildMask[idx] = 1;
+          offstageRibbonMask[idx] = 1;
+          if (dz >= lo && dz <= hi && dx >= lo && dx <= hi) {
+            arrays.biomes[idx] = biome;
+            arrays.heights[idx] = lerp(startH, targetH, clamp(t * 2.5, 0, 1));
+            arrays.moisture[idx] = moisture;
+            arrays.walkGrid[idx] = 0;
+            arrays.buildGrid[idx] = 0;
+            arrays.noBuildMask[idx] = 1;
+          }
         }
       }
     }
@@ -940,8 +864,11 @@ export function loadCampaignMap(spec: CampaignMapSpec, options: CampaignMapLoadO
 
   // 6. Paint continuous outer-world horizon terrain & offstage destination ribbons outside playBounds.
   const props: MapProp[] = [];
+  const ambientEmitters: AmbientEmitterAnchor[] = [];
+  const catenaryLinks: CatenaryLink[] = [];
+  const offstageRibbonMask = new Uint8Array(N);
   const edgePortals: MapEdgePortal[] = [];
-  paintOuterWorldHorizon(spec, playBounds, cells, arrays, seed, props, edgePortals, graph);
+  paintOuterWorldHorizon(spec, playBounds, cells, arrays, seed, offstageRibbonMask, edgePortals, graph);
 
   // 7. Stamp starter income deposits (Vitrix veins, Scrap yards, Seeps).
   const initialCrystals: CrystalTile[] = [];
@@ -1087,29 +1014,29 @@ export function loadCampaignMap(spec: CampaignMapSpec, options: CampaignMapLoadO
     }
   }
 
-  for (const coord of SURVEY_GRID_COORDS) {
-    const cellProps = spec.cells[coord].props ?? [];
-    const rect = cells[coord].rect;
-    for (let pi = 0; pi < cellProps.length; pi++) {
-      const p = cellProps[pi];
-      const pt = resolveCellPoint(rect, { du: p.u - 0.5, dv: p.v - 0.5 });
-      const idx = pt.tz * MAP_SIZE + pt.tx;
-      if (usedResourceTiles.has(idx)) continue;
-      props.push({
-        id: deriveStablePropId('campaign_cell', idx, pi),
-        stage: 'campaign_cell',
-        type: p.type,
-        tx: pt.tx,
-        tz: pt.tz,
-        x: (pt.tx + 0.5) * TILE_SIZE,
-        y: arrays.heights[idx],
-        z: (pt.tz + 0.5) * TILE_SIZE,
-        yaw: p.yaw ?? 0,
-        scale: p.scale ?? 1.0,
-        ...(p.colorStyle !== undefined ? { colorStyle: p.colorStyle } : {}),
-      });
-    }
-  }
+  dressCampaignDistrict({
+    spec,
+    seed,
+    playBounds,
+    cells,
+    heights: arrays.heights,
+    biomes: arrays.biomes,
+    walkGrid: arrays.walkGrid,
+    playableMask: arrays.playableMask,
+    offstageRibbonMask,
+    usedResourceTiles,
+    scrapFields,
+    seepNodes,
+    bridges,
+    roads: resolvedRoads,
+    crossings: resolvedCrossings,
+    spawns: resolvedSpawns,
+    targets: resolvedTargets,
+    ...(resolvedStarterBase ? { starterBase: resolvedStarterBase } : {}),
+    props,
+    ambientEmitters,
+    catenaryLinks,
+  });
 
   // 9. Build final GameMapLike + CampaignGameMap contract.
   const cornerHeights = buildCornerHeights(arrays.heights);
@@ -1172,6 +1099,8 @@ export function loadCampaignMap(spec: CampaignMapSpec, options: CampaignMapLoadO
     spawns,
   });
 
+  baseMap.ambientEmitters = ambientEmitters;
+  baseMap.catenaryLinks = catenaryLinks;
   baseMap.fields = computeMapFields(baseMap);
 
   const campaignMap: CampaignGameMap = Object.assign(baseMap, {

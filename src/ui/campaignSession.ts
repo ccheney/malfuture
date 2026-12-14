@@ -4,6 +4,9 @@
  * Bridges the Campaign Command Desk (`src/ui/frontCampaign.ts`) to the live WebGL2
  * Simulation, intact-Vesper Living Surface renderer, Broadcast/Opening Film stage
  * (`src/ui/campaignBroadcast.ts`), Campaign HUD & Briefing Book (`src/ui/campaignHud.ts`),
+ * Walkable Home Visit & Day-12 Finale interactive panels (`src/ui/campaignInteractivePanels.ts`),
+ * Vesper Street Archive Drawer (`src/ui/campaignArchive.ts`), live radio/voice/chime/score
+ * feed (`src/engine/campaign/liveAudioBridge.ts` + `src/game/campaign/narrative/liveRadioFeed.ts`),
  * chapter roster policy (`src/game/campaign/chapterRoster.ts`), and isolated campaign
  * profile storage (`src/game/storageManager.ts`).
  */
@@ -11,9 +14,15 @@
 import {
   createCampaignLiveAudioPlayer,
   type CampaignAudioVolumes,
+  type CampaignDistrictAmbienceKind,
   type CampaignLiveAudioPlayer,
+  type CampaignLiveScoreRole,
 } from '../engine/campaign/liveAudioBridge.js';
-import { COMMAND_SCORE_MIX_PROFILES, resolveCampaignScoreTrack } from '../engine/campaign/scoreCatalog.js';
+import {
+  createArchiveLedgerFromProfile,
+  syncArchiveLedgerToProfile,
+  type ArchiveEncounterLedger,
+} from '../game/campaign/archive/index.js';
 import { CampaignBroadcastPlayer, type BroadcastBriefingRecord } from '../game/campaign/broadcasts/index.js';
 import {
   CAMPAIGN_CATALOG,
@@ -29,15 +38,31 @@ import {
 import { AURELIA_HOME_MAP_SPEC } from '../game/campaign/content/aurelia/home.js';
 import { LITTLE_THINGS_MAP_SPEC } from '../game/campaign/content/chitin/home.js';
 import { DEAD_LETTER_OFFICE_MAP_SPEC } from '../game/campaign/content/glassbone/home.js';
-import { loadAuthoredCampaignMissionMap } from '../game/campaign/content/index.js';
+import { loadAuthoredCampaignMissionMap, loadLastLiftCampaignMap } from '../game/campaign/content/index.js';
 import { IRONBLOOM_HOME_MAP_SPEC } from '../game/campaign/content/ironbloom/home.js';
 import { RUSTBORN_HOME_MAP_SPEC } from '../game/campaign/content/rustborn/home.js';
+import type { FractureHorizonState } from '../game/campaign/finale/index.js';
+import { getHomeFavorsForMission, getHomeOutingSpec, openHomeSessionFromStore } from '../game/campaign/homes/index.js';
+import type { CampaignKnowledgeSimLike } from '../game/campaign/knowledgeGate.js';
+import {
+  buildFoWSafeKnowledgeAndCaptions,
+  resolveDiscoveryDispatch,
+  resolveMissionOpeningDispatches,
+  resolveObjectiveEventDispatch,
+  type LiveCampaignRadioDispatch,
+  type LiveRadioFeedItemInput,
+} from '../game/campaign/narrative/liveRadioFeed.js';
 import {
   createFreshCampaignProfileStore,
+  declineHomeVisit,
   recordHomeVisitChoice,
   recordLastFreightCard,
   recordMissionVictory,
+  resolveHistoricalChapterPlans,
   startCampaignRun,
+  updateActiveRunCheckpoint,
+  type CampaignCommandProfileRecord,
+  type CampaignDiscoveryRecord,
   type CampaignProfileStore,
 } from '../game/campaign/profiles.js';
 import {
@@ -45,11 +70,13 @@ import {
   buildLiveCampaignScenarioDef,
   buildLiveEndingScenarioDef,
   buildLiveHomeVisitScenarioDef,
+  resolveCampaignCellWorldCenter,
   type CampaignScenarioRuntimeDef,
   type CampaignSimAdapter,
 } from '../game/campaign/runtime/index.js';
 import {
   CAMPAIGN_ENDING_ID,
+  SURVEY_GRID_COORDS,
   buildChapterPlansForMission,
   type CampaignBroadcastId,
   type CampaignCommandId,
@@ -58,12 +85,19 @@ import {
   type CampaignMissionDef,
   type CampaignMissionId,
   type CampaignMissionIndex,
+  type SurveyGridCoord,
 } from '../game/campaign/types.js';
 import { loadCampaignMap, type CampaignGameMap, type CampaignMapSpec } from '../game/map/campaign/index.js';
 import type { CampaignProfilePersistenceLoadResult, StorageManager } from '../game/storageManager.js';
+import { createCampaignArchiveDrawer, type CampaignArchiveDrawer } from './campaignArchive.js';
 import { createCampaignBroadcastStage, type CampaignBroadcastStage } from './campaignBroadcast.js';
 import { createCampaignHudController, type CampaignHudController } from './campaignHud.js';
-import type { CampaignLaunchRequest } from './frontCampaign.js';
+import {
+  createCampaignInteractivePanels,
+  type CampaignInteractivePanelsController,
+  type InteractiveSimLike,
+} from './campaignInteractivePanels.js';
+import { buildArchiveReaderContextForProfile, type CampaignLaunchRequest } from './frontCampaign.js';
 import { prefersReducedMotion } from './introSettings.js';
 
 export interface CampaignMatchLaunchPayload {
@@ -74,13 +108,38 @@ export interface CampaignMatchLaunchPayload {
   readonly aiDifficulty: 'easy' | 'normal' | 'hard';
   readonly seed: number;
   readonly startPaused: boolean;
+  readonly enableAI?: boolean;
 }
 
 export interface CampaignLiveSimHandle {
   readonly tick?: number;
   readonly time?: number;
+  readonly tileSize?: number;
   readonly gameOver?: boolean;
   readonly campaignRuntime?: CampaignScenarioEngine | null;
+  readonly fog?: {
+    readonly isWorldVisible?: (wx: number, wz: number) => boolean;
+    readonly isWorldExplored?: (wx: number, wz: number) => boolean;
+    readonly isVisible?: (tx: number, tz: number) => boolean;
+    readonly isExplored?: (tx: number, tz: number) => boolean;
+  } | null;
+  readonly units?: ReadonlyArray<{
+    readonly id: number;
+    readonly team: number;
+    readonly x: number;
+    readonly z: number;
+    readonly hp: number;
+    readonly maxHp?: number;
+    readonly dead?: boolean;
+  }>;
+  readonly buildings?: ReadonlyArray<{
+    readonly id: number;
+    readonly team: number;
+    readonly x: number;
+    readonly z: number;
+    readonly hp: number;
+  }>;
+  readonly issueMove?: (unitIds: number | number[], wx: number, wz: number) => void;
 }
 
 export interface CampaignSessionHost {
@@ -90,7 +149,8 @@ export interface CampaignSessionHost {
   readonly openCampaignDesk: () => void | Promise<void>;
   readonly setPaused: (paused: boolean) => void;
   readonly setSkirmishMusicSuppressed?: (suppressed: boolean) => void;
-  readonly getAudioSettings?: () => CampaignAudioVolumes & { readonly muted?: boolean };
+  readonly setHorizonState?: (state: FractureHorizonState) => void;
+  readonly getAudioSettings?: () => CampaignAudioVolumes;
   readonly startCampaignMatch: (payload: CampaignMatchLaunchPayload) => CampaignLiveSimHandle | null;
   readonly getSim: () => CampaignLiveSimHandle | null;
   readonly isReducedMotion?: () => boolean;
@@ -101,8 +161,9 @@ export interface CampaignSessionController {
   restartCurrentChapter(): Promise<void>;
   returnToCampaignDesk(): void;
   getMenuSubtitle(): string | null;
+  setPaused(paused: boolean): void;
   syncFrame(sim: CampaignLiveSimHandle | null, dtSec: number): void;
-  syncAudioSettings(settings: CampaignAudioVolumes & { readonly muted?: boolean }): void;
+  syncAudioSettings(settings: CampaignAudioVolumes): void;
   getActiveTrackTitle(): string | null;
   isActive(): boolean;
   isOverlayBlockingInput(): boolean;
@@ -125,6 +186,8 @@ const RIVAL_FACTION_BY_COMMAND: Readonly<Record<CampaignCommandId, CampaignComma
   rustborn: 'aurelia',
 });
 
+const LIVE_CAPTION_LINGER_SEC = 8.5;
+
 function mapCampaignDifficultyToAi(difficulty: CampaignDifficultyId): 'easy' | 'normal' | 'hard' {
   if (difficulty === 'gentle') return 'easy';
   if (difficulty === 'hard') return 'hard';
@@ -138,6 +201,29 @@ function hashSeed(input: string): number {
     h = Math.imul(h, 16777619) >>> 0;
   }
   return (h % 900_000) + 10_000;
+}
+
+function resolvePostChapterHomeVisitId(
+  commandId: CampaignCommandId,
+  chapterIndex: CampaignMissionIndex
+): CampaignHomeVisitId | null {
+  if (chapterIndex === 1) return `${commandId}-visit-1` as CampaignHomeVisitId;
+  if (chapterIndex === 4) return `${commandId}-visit-2` as CampaignHomeVisitId;
+  if (chapterIndex === 7) return `${commandId}-visit-3` as CampaignHomeVisitId;
+  return null;
+}
+
+function resolveNextChapterAfterHomeVisit(visitId: CampaignHomeVisitId): CampaignMissionIndex {
+  if (visitId.endsWith('-visit-1')) return 2;
+  if (visitId.endsWith('-visit-2')) return 5;
+  return 8;
+}
+
+function resolveDistrictAmbienceKind(request: CampaignLaunchRequest): CampaignDistrictAmbienceKind {
+  if (request.kind === 'ending') return 'joint_yard';
+  if (request.kind === 'home_visit') return 'home';
+  if (request.commandId === 'ironbloom') return 'foundry';
+  return 'street';
 }
 
 function resolveBroadcastsBeforeLaunch(
@@ -161,6 +247,7 @@ function resolveBroadcastsBeforeLaunch(
 
 function buildCampaignMapAndScenario(
   request: CampaignLaunchRequest,
+  commandProfile: CampaignCommandProfileRecord,
   seed: number
 ): {
   map: CampaignGameMap;
@@ -168,6 +255,7 @@ function buildCampaignMapAndScenario(
   missionDef: CampaignMissionDef | null;
   nextMissionTitle: string | null;
 } {
+  const cmd = getCampaignCommand(request.commandId);
   if (request.kind === 'mission') {
     const missionId = request.scenarioId as CampaignMissionId;
     const missionDef = getCampaignMission(missionId);
@@ -175,8 +263,24 @@ function buildCampaignMapAndScenario(
       throw new Error(`Unknown campaign mission "${missionId}".`);
     }
     const map = loadAuthoredCampaignMissionMap(missionId, { seed });
-    const scenarioDef = buildLiveCampaignScenarioDef(missionDef, map);
-    const cmd = getCampaignCommand(request.commandId);
+    const favorEffects = getHomeFavorsForMission(commandProfile, missionId);
+    const scenarioDef = buildLiveCampaignScenarioDef(missionDef, map, {
+      favorEffects,
+      storyFlags: commandProfile.localStoryFlags,
+    });
+
+    const postVisitId = !request.isReplay ? resolvePostChapterHomeVisitId(request.commandId, missionDef.index) : null;
+    const postVisitState = postVisitId ? commandProfile.homeVisitStates[postVisitId] : null;
+    if (postVisitId && (postVisitState === 'locked' || postVisitState === 'available')) {
+      const visitDef = getCampaignHomeVisit(postVisitId);
+      return {
+        map,
+        scenarioDef,
+        missionDef,
+        nextMissionTitle: visitDef ? `${cmd.home.title} · ${visitDef.title}` : null,
+      };
+    }
+
     const nextChapter = cmd.missions.find((m) => m.index === ((missionDef.index + 1) as CampaignMissionIndex)) ?? null;
     return {
       map,
@@ -192,16 +296,18 @@ function buildCampaignMapAndScenario(
     const visitId = request.scenarioId as CampaignHomeVisitId;
     const map = loadCampaignMap(HOME_MAP_BY_COMMAND[request.commandId], { seed });
     const scenarioDef = buildLiveHomeVisitScenarioDef(request.commandId, visitId, map);
+    const nextIdx = resolveNextChapterAfterHomeVisit(visitId);
+    const nextChapter = cmd.missions.find((m) => m.index === nextIdx) ?? null;
     return {
       map,
       scenarioDef,
       missionDef: null,
-      nextMissionTitle: null,
+      nextMissionTitle: !request.isReplay && nextChapter ? `Chapter ${nextChapter.index} · ${nextChapter.title}` : null,
     };
   }
 
-  const finalMissionId = `${request.commandId}-09` as CampaignMissionId;
-  const map = loadAuthoredCampaignMissionMap(finalMissionId, { seed });
+  // Day-12 Finale: bespoke 55x50 Pentad Joint Yard (`last-lift`)
+  const map = loadLastLiftCampaignMap(request.commandId, { seed });
   return {
     map,
     scenarioDef: buildLiveEndingScenarioDef(request.commandId, map),
@@ -210,17 +316,101 @@ function buildCampaignMapAndScenario(
   };
 }
 
+function collectCellWorldCenters(
+  map: CampaignGameMap
+): Partial<Readonly<Record<SurveyGridCoord, { readonly x: number; readonly z: number }>>> {
+  const out: Partial<Record<SurveyGridCoord, { readonly x: number; readonly z: number }>> = {};
+  for (const coord of SURVEY_GRID_COORDS) {
+    const pos = resolveCampaignCellWorldCenter(map, coord);
+    if (pos) out[coord] = pos;
+  }
+  return out;
+}
+
+function collectFogCoordVisibility(
+  sim: CampaignLiveSimHandle,
+  cellCenters: Partial<Readonly<Record<SurveyGridCoord, { readonly x: number; readonly z: number }>>>
+): {
+  readonly visibleCoords: ReadonlySet<SurveyGridCoord>;
+  readonly exploredCoords: ReadonlySet<SurveyGridCoord>;
+} {
+  const visible = new Set<SurveyGridCoord>();
+  const explored = new Set<SurveyGridCoord>();
+  const fog = sim.fog;
+  if (!fog) return { visibleCoords: visible, exploredCoords: explored };
+
+  for (const coord of SURVEY_GRID_COORDS) {
+    const pos = cellCenters[coord];
+    if (!pos) continue;
+    const isVis = Boolean(fog.isWorldVisible?.(pos.x, pos.z));
+    const isExp = isVis || Boolean(fog.isWorldExplored?.(pos.x, pos.z));
+    if (isVis) visible.add(coord);
+    if (isExp) explored.add(coord);
+  }
+  return { visibleCoords: visible, exploredCoords: explored };
+}
+
+function evaluateDynamicScoreRole(sim: CampaignLiveSimHandle): CampaignLiveScoreRole {
+  const units = sim.units ?? [];
+  const fog = sim.fog;
+  const friendly: Array<{ x: number; z: number; damaged: boolean }> = [];
+  const visibleHostiles: Array<{ x: number; z: number }> = [];
+
+  for (let i = 0; i < units.length; i++) {
+    const u = units[i];
+    if (!u || u.dead || u.hp <= 0) continue;
+    if (u.team === 0) {
+      friendly.push({
+        x: u.x,
+        z: u.z,
+        damaged: typeof u.maxHp === 'number' && u.maxHp > 0 && u.hp < u.maxHp * 0.92,
+      });
+    } else if (!fog?.isWorldVisible || fog.isWorldVisible(u.x, u.z)) {
+      visibleHostiles.push({ x: u.x, z: u.z });
+    }
+  }
+
+  if (visibleHostiles.length === 0) return 'quiet';
+
+  for (let i = 0; i < friendly.length; i++) {
+    const f = friendly[i];
+    for (let j = 0; j < visibleHostiles.length; j++) {
+      const h = visibleHostiles[j];
+      const d = Math.hypot(f.x - h.x, f.z - h.z);
+      if (d <= 24 || (f.damaged && d <= 36)) {
+        return 'battle';
+      }
+    }
+  }
+  return 'pressure';
+}
+
 export function createCampaignSessionController(host: CampaignSessionHost): CampaignSessionController {
   let active = false;
   let activeRequest: CampaignLaunchRequest | null = null;
   let activeMissionDef: CampaignMissionDef | null = null;
+  let activeMap: CampaignGameMap | null = null;
+  let activeCellCenters: Partial<Readonly<Record<SurveyGridCoord, { readonly x: number; readonly z: number }>>> = {};
+  let activeBriefedCoords: ReadonlySet<SurveyGridCoord> = new Set();
   let broadcastStage: CampaignBroadcastStage | null = null;
   let broadcastPlayer: CampaignBroadcastPlayer | null = null;
   let campaignHud: CampaignHudController | null = null;
+  let interactivePanels: CampaignInteractivePanelsController | null = null;
+  let archiveDrawer: CampaignArchiveDrawer | null = null;
+  let unsubRuntimeEvents: (() => void) | null = null;
+
   const campaignAudio: CampaignLiveAudioPlayer = createCampaignLiveAudioPlayer();
-  let activeTrackTitle: string | null = null;
   let recordedBriefings: BroadcastBriefingRecord[] = [];
   let viewedBroadcastIdsThisRun: CampaignBroadcastId[] = [];
+  let activeRadioItems: Array<{
+    readonly item: LiveRadioFeedItemInput;
+    readonly expiresAtWallSec: number;
+  }> = [];
+  let knownObjectiveStatus = new Map<string, string>();
+  let wallClockSec = 0;
+  let scoreEvalAccumSec = 0;
+  let currentScoreRole: CampaignLiveScoreRole = 'quiet';
+  let deployedLive = false;
   let outcomeHandled = false;
   let lastSyncedTick = -1;
   let syncAccumSec = 0;
@@ -231,9 +421,21 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
 
   const teardownOverlays = (): void => {
     stageOpen = false;
+    if (unsubRuntimeEvents) {
+      unsubRuntimeEvents();
+      unsubRuntimeEvents = null;
+    }
     if (broadcastStage) {
       broadcastStage.dispose();
       broadcastStage = null;
+    }
+    if (interactivePanels) {
+      interactivePanels.dispose();
+      interactivePanels = null;
+    }
+    if (archiveDrawer) {
+      archiveDrawer.dispose();
+      archiveDrawer = null;
     }
     if (campaignHud) {
       campaignHud.dispose();
@@ -242,15 +444,30 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     broadcastPlayer = null;
   };
 
-  const syncAudioSettings = (settings: CampaignAudioVolumes & { readonly muted?: boolean }): void => {
+  const syncAudioSettings = (settings: CampaignAudioVolumes): void => {
     campaignAudio.setVolumes(settings);
     if (settings.muted !== undefined) {
       campaignAudio.setMuted(Boolean(settings.muted));
     }
+    if (settings.musicMuted !== undefined) {
+      campaignAudio.setMusicMuted(Boolean(settings.musicMuted));
+    }
+  };
+
+  const setPaused = (paused: boolean): void => {
+    if (!active) return;
+    const inCeremonyOrBriefing =
+      stageOpen ||
+      outcomeHandled ||
+      !deployedLive ||
+      Boolean(interactivePanels?.isModalBlockingInput()) ||
+      Boolean(campaignHud && campaignHud.surface !== 'live');
+    campaignAudio.setPaused(Boolean(paused) && !inCeremonyOrBriefing);
   };
 
   const teardown = (): void => {
     launchSeq++;
+    campaignAudio.setPaused(false);
     campaignAudio.stopAll();
     host.setSkirmishMusicSuppressed?.(false);
     const appEl = typeof document !== 'undefined' ? document.getElementById('app') : null;
@@ -267,9 +484,17 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     active = false;
     activeRequest = null;
     activeMissionDef = null;
-    activeTrackTitle = null;
+    activeMap = null;
+    activeCellCenters = {};
+    activeBriefedCoords = new Set();
     recordedBriefings = [];
     viewedBroadcastIdsThisRun = [];
+    activeRadioItems = [];
+    knownObjectiveStatus = new Map();
+    wallClockSec = 0;
+    scoreEvalAccumSec = 0;
+    currentScoreRole = 'quiet';
+    deployedLive = false;
     outcomeHandled = false;
     lastSyncedTick = -1;
     syncAccumSec = 0;
@@ -292,9 +517,107 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     }
   };
 
+  const openInMatchArchiveDrawer = async (): Promise<void> => {
+    if (!activeRequest || typeof document === 'undefined') return;
+    const req = activeRequest;
+    const store = await loadStoreSafe();
+    if (!active || activeRequest !== req) return;
+
+    const parentEl = host.parentEl ?? document.getElementById('app') ?? document.body;
+    if (!archiveDrawer) {
+      archiveDrawer = createCampaignArchiveDrawer({
+        parentEl,
+        onPlayVoice: (cueId) => {
+          campaignAudio.playVoiceLine(cueId);
+        },
+        onLedgerChange: (nextLedger: ArchiveEncounterLedger) => {
+          void (async () => {
+            const latest = await loadStoreSafe();
+            const synced = syncArchiveLedgerToProfile(latest, nextLedger, new Date().toISOString());
+            if (synced.addedIds.length > 0) {
+              await persistStoreSafe(synced.store);
+            }
+          })();
+        },
+      });
+    }
+    const profile = store.commands[req.commandId];
+    const ledger = createArchiveLedgerFromProfile(profile, { timestampIso: new Date().toISOString() });
+    const context = buildArchiveReaderContextForProfile(profile);
+    archiveDrawer.open(ledger, context);
+  };
+
+  const emitLiveRadioDispatch = (
+    dispatch: LiveCampaignRadioDispatch,
+    sim: CampaignLiveSimHandle | null,
+    opts?: { readonly playAudio?: boolean; readonly requiresSight?: boolean }
+  ): void => {
+    const tick = sim?.tick ?? 0;
+    const timeSec = sim?.time ?? 0;
+    // Deduplicate identical dispatch IDs already active in the strip
+    activeRadioItems = activeRadioItems.filter((entry) => entry.item.dispatch.id !== dispatch.id);
+    activeRadioItems.push({
+      item: {
+        dispatch,
+        emittedAtTick: tick,
+        emittedAtSimSec: timeSec,
+        requiresSight: opts?.requiresSight,
+      },
+      expiresAtWallSec: wallClockSec + LIVE_CAPTION_LINGER_SEC,
+    });
+    if (activeRadioItems.length > 6) {
+      activeRadioItems = activeRadioItems.slice(activeRadioItems.length - 6);
+    }
+
+    if (opts?.playAudio !== false) {
+      if (dispatch.voiceCueId) {
+        campaignAudio.playVoiceLine(dispatch.voiceCueId);
+      }
+      if (dispatch.sfxCueId) {
+        campaignAudio.playCue(dispatch.sfxCueId);
+      }
+    }
+  };
+
+  const syncHudWithFoWRadio = (
+    sim: CampaignLiveSimHandle,
+    extra?: {
+      readonly newlyGrantedPlans?: Parameters<CampaignHudController['sync']>[0] extends infer P
+        ? P extends { newlyGrantedPlans?: infer G }
+          ? G
+          : never
+        : never;
+    }
+  ): void => {
+    if (!campaignHud || !activeRequest) return;
+    activeRadioItems = activeRadioItems.filter((entry) => entry.expiresAtWallSec > wallClockSec);
+    const { visibleCoords, exploredCoords } = collectFogCoordVisibility(sim, activeCellCenters);
+    const projected = buildFoWSafeKnowledgeAndCaptions({
+      scenarioId: activeRequest.scenarioId,
+      commandId: activeRequest.commandId,
+      dispatches: activeRadioItems.map((entry) => entry.item),
+      visibleCoords,
+      exploredCoords,
+      briefedCoords: activeBriefedCoords,
+      sim: sim as unknown as CampaignKnowledgeSimLike,
+      viewerTeam: 0,
+      tick: sim.tick ?? 0,
+      timeSec: sim.time ?? 0,
+      cellCenters: activeCellCenters,
+    });
+    campaignHud.sync({
+      broadcastBriefings: recordedBriefings,
+      knowledgeContext: projected.knowledgeContext,
+      hudObservation: projected.hudObservation,
+      captionObservation: projected.captionObservation,
+      ...(extra?.newlyGrantedPlans !== undefined ? { newlyGrantedPlans: extra.newlyGrantedPlans } : {}),
+    });
+  };
+
   const playBroadcastQueue = (
     queue: readonly CampaignBroadcastId[],
     commandId: CampaignCommandId,
+    store: CampaignProfileStore,
     seq: number,
     onAllComplete: () => void
   ): void => {
@@ -313,6 +636,14 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       broadcastStage = null;
     }
     stageOpen = true;
+    campaignAudio.setPaused(false);
+    const aureliaProfile = store.commands.aurelia;
+    const aureliaSpireStage = aureliaProfile.completedMissionIds.includes('aurelia-07') ? 3 : 0;
+    const aureliaVisit2LimoDriven = Boolean(
+      aureliaProfile.localStoryFlags['home.visit.aurelia-visit-2.june-drives-personally'] ||
+      aureliaProfile.homeVisitRecords['aurelia-visit-2']?.choiceId === 'june-drives-personally'
+    );
+
     broadcastStage = createCampaignBroadcastStage({
       player: broadcastPlayer,
       audioPlayer: campaignAudio,
@@ -330,19 +661,23 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         broadcastStage?.dispose();
         broadcastStage = null;
         stageOpen = false;
-        playBroadcastQueue(rest, commandId, seq, onAllComplete);
+        playBroadcastQueue(rest, commandId, store, seq, onAllComplete);
       },
     });
     broadcastStage.open(nextId, {
       commandId,
       mode: 'live',
+      aureliaSpireStage,
+      aureliaVisit2LimoDriven,
     });
   };
 
   const mountCampaignHud = (
     sim: CampaignLiveSimHandle,
+    map: CampaignGameMap,
     request: CampaignLaunchRequest,
     missionDef: CampaignMissionDef | null,
+    commandProfile: CampaignCommandProfileRecord,
     nextMissionTitle: string | null,
     wasAlreadyCompleted: boolean,
     seq: number
@@ -354,7 +689,94 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       campaignHud.dispose();
       campaignHud = null;
     }
+    if (interactivePanels) {
+      interactivePanels.dispose();
+      interactivePanels = null;
+    }
+    if (unsubRuntimeEvents) {
+      unsubRuntimeEvents();
+      unsubRuntimeEvents = null;
+    }
+
     const parentEl = host.parentEl ?? (typeof document !== 'undefined' ? document.body : null);
+    const cmd = getCampaignCommand(request.commandId);
+
+    // Seed initial objective status map so runtime transitions emit radio transmissions once
+    knownObjectiveStatus = new Map();
+    for (const [objId, objState] of Object.entries(engine.getState().objectives)) {
+      knownObjectiveStatus.set(objId, objState.status);
+    }
+
+    const chapterLabel = missionDef
+      ? `CHAPTER ${missionDef.index} · DAY ${missionDef.day}`
+      : request.kind === 'home_visit'
+        ? `${cmd.home.title.toUpperCase()} · WALKABLE VISIT`
+        : 'DAY 12 · PENTAD JOINT YARD';
+    const titleLabel = missionDef
+      ? missionDef.title
+      : request.kind === 'home_visit'
+        ? (getCampaignHomeVisit(request.scenarioId as CampaignHomeVisitId)?.title ?? cmd.home.title)
+        : CAMPAIGN_CATALOG.ending.title;
+    const locationLabel = missionDef
+      ? `${missionDef.map.location} · ${missionDef.map.districtTitle}`
+      : request.kind === 'home_visit'
+        ? `${cmd.home.title} · ${cmd.name}`
+        : `${CAMPAIGN_CATALOG.ending.roadChoices[request.commandId].roadName} · Pentad Loading Floor`;
+
+    interactivePanels = createCampaignInteractivePanels({
+      kind: request.kind,
+      commandId: request.commandId,
+      scenarioId: request.scenarioId,
+      chapterLabel,
+      titleLabel,
+      locationLabel,
+      engine,
+      map,
+      sim: sim as unknown as InteractiveSimLike,
+      audio: campaignAudio,
+      parentEl,
+      reducedMotion: resolveReducedMotion(),
+      onEmitRadio: (dispatch) => {
+        emitLiveRadioDispatch(dispatch, sim);
+        syncHudWithFoWRadio(sim);
+      },
+      onHorizonStateChange: (horizonState) => {
+        host.setHorizonState?.(horizonState);
+      },
+      onOpenArchive: () => {
+        void openInMatchArchiveDrawer();
+      },
+    });
+
+    unsubRuntimeEvents = engine.subscribeRuntimeEvents((evt) => {
+      if (seq !== launchSeq) return;
+      if (evt.kind === 'discovery.recorded') {
+        const discDef = engine.definition.discoveries?.find((d) => d.id === evt.payload.discoveryId);
+        const dispatch = resolveDiscoveryDispatch(
+          request.commandId,
+          request.scenarioId,
+          evt.payload.discoveryId,
+          discDef?.title ?? evt.payload.discoveryId,
+          discDef?.summary ?? '',
+          evt.payload.coord
+        );
+        emitLiveRadioDispatch(dispatch, sim);
+        syncHudWithFoWRadio(sim);
+        return;
+      }
+      if (evt.kind === 'checkpoint.requested' && evt.payload.accepted) {
+        const cps = engine.getState().checkpoints;
+        const cp = cps[cps.length - 1];
+        if (cp) {
+          void (async () => {
+            const latestStore = await loadStoreSafe();
+            const updated = updateActiveRunCheckpoint(latestStore, request.commandId, cp, new Date().toISOString());
+            await persistStoreSafe(updated);
+          })();
+        }
+      }
+    });
+
     campaignHud = createCampaignHudController({
       engine,
       sim: sim as unknown as CampaignSimAdapter,
@@ -368,13 +790,32 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       startInBriefing: true,
       reducedMotion: resolveReducedMotion(),
       captionsEnabled: true,
+      onOpenArchive: () => {
+        void openInMatchArchiveDrawer();
+      },
       onDeploy: () => {
         if (seq !== launchSeq) return;
+        deployedLive = true;
+        campaignAudio.setPaused(false);
         host.setPaused(false);
-        const quietSlot = COMMAND_SCORE_MIX_PROFILES[request.commandId].quiet;
-        const track = resolveCampaignScoreTrack(quietSlot.primaryTrackId);
-        activeTrackTitle = track?.title ?? 'Quiet District';
-        campaignAudio.playMissionScore(request.commandId, 'quiet');
+        currentScoreRole = 'quiet';
+        campaignAudio.playCommandChime(request.commandId);
+        campaignAudio.playSceneScore(request.scenarioId, request.commandId, 'quiet');
+        campaignAudio.playDistrictAmbience(request.commandId, resolveDistrictAmbienceKind(request));
+        interactivePanels?.showArrivalBanner();
+
+        const openingDispatches = resolveMissionOpeningDispatches(
+          request.commandId,
+          request.scenarioId,
+          commandProfile.localStoryFlags
+        );
+        let playedVoice = false;
+        for (const d of openingDispatches) {
+          emitLiveRadioDispatch(d, sim, { playAudio: !playedVoice || !d.voiceCueId });
+          if (d.voiceCueId) playedVoice = true;
+        }
+        syncHudWithFoWRadio(sim);
+
         void (async () => {
           const store = await loadStoreSafe();
           const started = startCampaignRun(store, {
@@ -390,13 +831,17 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       },
       onAbandonSideJob: (sideJobId) => {
         engine.abandonSideJob(sideJobId, 'cancelled');
-        campaignHud?.sync();
+        syncHudWithFoWRadio(sim);
       },
       onRetryCheckpoint: (checkpointId) => {
         outcomeHandled = false;
+        deployedLive = true;
         engine.retryFromCheckpoint(checkpointId, sim as unknown as CampaignSimAdapter);
+        currentScoreRole = 'quiet';
+        campaignAudio.setPaused(false);
+        campaignAudio.playSceneScore(request.scenarioId, request.commandId, 'quiet');
         host.setPaused(false);
-        campaignHud?.sync();
+        syncHudWithFoWRadio(sim);
       },
       onFreshRestart: () => {
         if (activeRequest) {
@@ -407,39 +852,94 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         const currentReq = activeRequest;
         teardown();
         host.setPaused(true);
-        if (currentReq && currentReq.kind === 'mission' && currentReq.chapterIndex < 9) {
-          const cmd = getCampaignCommand(currentReq.commandId);
-          const nextIdx = (currentReq.chapterIndex + 1) as CampaignMissionIndex;
-          const nextMission = cmd.missions.find((m) => m.index === nextIdx);
-          if (nextMission) {
-            void launch({
-              ...currentReq,
-              scenarioId: nextMission.id,
-              chapterIndex: nextIdx,
-              mode: 'continue_briefing',
-              isReplay: false,
-              activePlans: nextMission.chapterPlans,
-              restrictedComparedToStanding: false,
-            });
-            return;
-          }
-        }
-        if (currentReq && currentReq.kind === 'mission' && currentReq.chapterIndex === 9) {
-          void launch({
-            ...currentReq,
-            kind: 'ending',
-            scenarioId: CAMPAIGN_ENDING_ID,
-            chapterIndex: 9,
-            mode: 'continue_briefing',
-            isReplay: false,
-          });
+        if (!currentReq) {
+          void host.openCampaignDesk();
           return;
         }
-        void host.openCampaignDesk();
+        void (async () => {
+          const store = await loadStoreSafe();
+          const profile = store.commands[currentReq.commandId];
+          const cmdDef = getCampaignCommand(currentReq.commandId);
+
+          if (currentReq.kind === 'mission') {
+            // Auto-route to newly unlocked Walkable Home Visit after Chapters 1, 4, 7 (when not replaying)
+            const postVisitId = !currentReq.isReplay
+              ? resolvePostChapterHomeVisitId(currentReq.commandId, currentReq.chapterIndex)
+              : null;
+            if (postVisitId && profile.homeVisitStates[postVisitId] === 'available') {
+              await launch({
+                ...currentReq,
+                kind: 'home_visit',
+                scenarioId: postVisitId,
+                chapterIndex: currentReq.chapterIndex,
+                mode: 'home_visit',
+                isReplay: false,
+                activePlans: resolveHistoricalChapterPlans(currentReq.commandId, currentReq.chapterIndex),
+                restrictedComparedToStanding: false,
+              });
+              return;
+            }
+
+            if (currentReq.chapterIndex < 9) {
+              const nextIdx = (currentReq.chapterIndex + 1) as CampaignMissionIndex;
+              const nextMission = cmdDef.missions.find((m) => m.index === nextIdx);
+              if (nextMission) {
+                await launch({
+                  ...currentReq,
+                  kind: 'mission',
+                  scenarioId: nextMission.id,
+                  chapterIndex: nextIdx,
+                  mode: 'continue_briefing',
+                  isReplay: false,
+                  activePlans: nextMission.chapterPlans,
+                  restrictedComparedToStanding: false,
+                });
+                return;
+              }
+            }
+
+            if (currentReq.chapterIndex === 9) {
+              await launch({
+                ...currentReq,
+                kind: 'ending',
+                scenarioId: CAMPAIGN_ENDING_ID,
+                chapterIndex: 9,
+                mode: 'ending',
+                isReplay: false,
+              });
+              return;
+            }
+          } else if (currentReq.kind === 'home_visit' && !currentReq.isReplay) {
+            const visitId = currentReq.scenarioId as CampaignHomeVisitId;
+            const nextIdx = resolveNextChapterAfterHomeVisit(visitId);
+            const nextMission = cmdDef.missions.find((m) => m.index === nextIdx);
+            if (nextMission && profile.unlockedMissionIds.includes(nextMission.id)) {
+              await launch({
+                ...currentReq,
+                kind: 'mission',
+                scenarioId: nextMission.id,
+                chapterIndex: nextIdx,
+                mode: 'continue_briefing',
+                isReplay: false,
+                activePlans: nextMission.chapterPlans,
+                restrictedComparedToStanding: false,
+              });
+              return;
+            }
+          }
+
+          await host.openCampaignDesk();
+        })();
       },
       onReplay: () => {
         if (activeRequest) {
-          void launch({ ...activeRequest, mode: 'replay_mission', isReplay: true });
+          const replayMode =
+            activeRequest.kind === 'home_visit'
+              ? 'replay_home_visit'
+              : activeRequest.kind === 'ending'
+                ? 'replay_ending'
+                : 'replay_mission';
+          void launch({ ...activeRequest, mode: replayMode, isReplay: true });
         }
       },
       onReturnToDesk: () => {
@@ -448,7 +948,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         void host.openCampaignDesk();
       },
     });
-    campaignHud.sync();
+    syncHudWithFoWRadio(sim);
   };
 
   async function launch(request: CampaignLaunchRequest): Promise<void> {
@@ -456,8 +956,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     const seq = ++launchSeq;
     active = true;
     activeRequest = request;
-    activeTrackTitle = 'The Number Nine';
     outcomeHandled = false;
+    deployedLive = false;
     recordedBriefings = [];
     viewedBroadcastIdsThisRun = [];
     const initialAudio = host.getAudioSettings?.();
@@ -471,12 +971,28 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     const wasAlreadyCompleted =
       request.kind === 'mission'
         ? commandProfile.completedMissionIds.includes(request.scenarioId as CampaignMissionId)
-        : false;
+        : request.kind === 'home_visit'
+          ? commandProfile.homeVisitStates[request.scenarioId as CampaignHomeVisitId] === 'completed' ||
+            commandProfile.homeVisitStates[request.scenarioId as CampaignHomeVisitId] === 'declined'
+          : commandProfile.endingCompleted;
     const dueBroadcasts = resolveBroadcastsBeforeLaunch(request, commandProfile.viewedBroadcastIds);
 
     const seed = hashSeed(`${request.commandId}:${request.scenarioId}:${request.difficulty}`);
-    const { map, scenarioDef, missionDef, nextMissionTitle } = buildCampaignMapAndScenario(request, seed);
+    const { map, scenarioDef, missionDef, nextMissionTitle } = buildCampaignMapAndScenario(
+      request,
+      commandProfile,
+      seed
+    );
     activeMissionDef = missionDef;
+    activeMap = map;
+    activeCellCenters = collectCellWorldCenters(map);
+
+    const briefed = new Set<SurveyGridCoord>();
+    for (const obj of scenarioDef.objectives) {
+      if (obj.priority === 'hidden') continue;
+      for (const c of obj.targetCoords ?? []) briefed.add(c);
+    }
+    activeBriefedCoords = briefed;
 
     host.closeFrontMenu();
 
@@ -488,11 +1004,15 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       aiDifficulty: mapCampaignDifficultyToAi(request.difficulty),
       seed,
       startPaused: true,
+      enableAI: request.kind === 'mission',
     });
     if (seq !== launchSeq || !sim) {
       teardown();
       return;
     }
+
+    // Start every campaign map (including Day 12 white-line approach) in intact Vesper horizon until Stage 1 Fracture
+    host.setHorizonState?.('intact');
 
     const resolvedPlans =
       missionDef?.chapterPlans ??
@@ -508,43 +1028,116 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     });
     attachCampaignChapterRoster(sim, rosterPolicy);
 
-    playBroadcastQueue(dueBroadcasts, request.commandId, seq, () => {
-      mountCampaignHud(sim, request, missionDef, nextMissionTitle, wasAlreadyCompleted, seq);
+    playBroadcastQueue(dueBroadcasts, request.commandId, store, seq, () => {
+      mountCampaignHud(sim, map, request, missionDef, commandProfile, nextMissionTitle, wasAlreadyCompleted, seq);
     });
   }
 
   const handleSessionOutcome = (status: 'victory' | 'defeat', sim: CampaignLiveSimHandle): void => {
     if (outcomeHandled || !activeRequest) return;
     outcomeHandled = true;
+    campaignAudio.setPaused(false);
     host.setPaused(true);
 
     const req = activeRequest;
+    currentScoreRole = 'aftermath';
+    campaignAudio.playSceneScore(req.scenarioId, req.commandId, 'aftermath');
+
     const durationSec = Math.max(1, Math.round(sim.time ?? 1));
+    const runtimeState = sim.campaignRuntime?.getState();
+    const runtimeDefs = sim.campaignRuntime?.definition;
+
+    // Collect witnessed field discoveries & completed one-time side-job reward IDs
+    const witnessedDiscoveries: Array<Omit<CampaignDiscoveryRecord, 'firstWitnessedAtIso'>> = [];
+    if (runtimeState && runtimeDefs?.discoveries) {
+      for (const discId of runtimeState.discoveryOrder) {
+        const def = runtimeDefs.discoveries.find((d) => d.id === discId);
+        if (!def) continue;
+        witnessedDiscoveries.push({
+          id: def.id,
+          kind: 'witnessed',
+          title: def.title,
+          summary: def.summary,
+          ...(req.kind === 'mission' ? { missionId: req.scenarioId as CampaignMissionId } : {}),
+          ...(req.kind === 'home_visit' ? { homeVisitId: req.scenarioId as CampaignHomeVisitId } : {}),
+          coord: def.coord,
+        });
+      }
+    }
+
+    const paidSideJobIds: string[] = [];
+    if (runtimeState && runtimeDefs?.sideJobs) {
+      for (const sjDef of runtimeDefs.sideJobs) {
+        const sjState = runtimeState.sideJobs[sjDef.spec.id];
+        if (sjState?.status === 'completed') {
+          paidSideJobIds.push(sjDef.reward?.id ?? sjDef.spec.id);
+        }
+      }
+    }
+
     if (status === 'victory') {
       void (async () => {
         const store = await loadStoreSafe();
         const ts = new Date().toISOString();
         if (req.kind === 'mission') {
+          const storyFlagsPatch: Record<string, boolean | string | number> = {};
+          if (req.scenarioId === 'aurelia-07') {
+            storyFlagsPatch['aurelia.sovereign_spire.stage'] = 3;
+          }
           const res = recordMissionVictory(store, {
             missionId: req.scenarioId as CampaignMissionId,
             commandId: req.commandId,
             difficulty: req.difficulty,
             durationSec,
+            discoveries: witnessedDiscoveries,
+            paidSideJobRewardIds: paidSideJobIds,
+            storyFlags: storyFlagsPatch,
             viewedBroadcastIds: viewedBroadcastIdsThisRun,
             timestampIso: ts,
           });
           await persistStoreSafe(res.store);
+          if (active && activeRequest === req) {
+            syncHudWithFoWRadio(sim, { newlyGrantedPlans: res.grants.newlyGrantedPlans });
+          }
         } else if (req.kind === 'home_visit') {
-          const res = recordHomeVisitChoice(store, {
-            visitId: req.scenarioId as CampaignHomeVisitId,
-            commandId: req.commandId,
-            choiceId: 'completed',
-            timestampIso: ts,
-          });
-          await persistStoreSafe(res.store);
+          const visitId = req.scenarioId as CampaignHomeVisitId;
+          const outing = getHomeOutingSpec(visitId);
+          const rawSelected = runtimeState?.flags['home:selected_choice_id'];
+          if (rawSelected === '__declined__') {
+            const declined = declineHomeVisit(store, {
+              visitId,
+              commandId: req.commandId,
+              timestampIso: ts,
+            });
+            await persistStoreSafe(declined.store);
+          } else if (outing) {
+            const validChoice =
+              (typeof rawSelected === 'string' ? outing.choices.find((c) => c.id === rawSelected) : undefined) ??
+              outing.choices[0];
+            try {
+              const homeSession = openHomeSessionFromStore(store, req.commandId, visitId);
+              const leadId = homeSession.getUnits()[0]?.id ?? 1;
+              homeSession.moveUnitToZone(leadId, 'job_accept_spot');
+              homeSession.acceptOuting(leadId);
+              homeSession.stageOutingOutcome(validChoice.id);
+              const committed = homeSession.returnAndCommitOuting(store, ts);
+              await persistStoreSafe(committed.store);
+            } catch {
+              const fallback = recordHomeVisitChoice(store, {
+                visitId,
+                commandId: req.commandId,
+                choiceId: validChoice.id,
+                choiceSummary: validChoice.summary,
+                discoveries: witnessedDiscoveries,
+                timestampIso: ts,
+              });
+              await persistStoreSafe(fallback.store);
+            }
+          }
         } else if (req.kind === 'ending') {
           const road = CAMPAIGN_CATALOG.ending.roadChoices[req.commandId];
-          const chosenFlag = sim.campaignRuntime?.getState().flags['lift:selected_option_id'];
+          const chosenFlag =
+            runtimeState?.flags['chosen_lift_option_id'] ?? runtimeState?.flags['lift:selected_option_id'];
           const optionId =
             typeof chosenFlag === 'string' && road.options.some((o) => o.id === chosenFlag)
               ? chosenFlag
@@ -559,22 +1152,72 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
           await persistStoreSafe(res.store);
         }
       })();
-      campaignHud?.sync({ broadcastBriefings: recordedBriefings });
+      syncHudWithFoWRadio(sim);
       campaignHud?.openDebrief();
     } else {
-      campaignHud?.sync({ broadcastBriefings: recordedBriefings });
+      syncHudWithFoWRadio(sim);
       campaignHud?.openDefeat();
+    }
+  };
+
+  const checkObjectiveTransitionsForRadio = (sim: CampaignLiveSimHandle): void => {
+    if (!activeRequest || !sim.campaignRuntime) return;
+    const engine = sim.campaignRuntime;
+    const st = engine.getState();
+    for (const objDef of engine.definition.objectives) {
+      if (objDef.priority === 'hidden') continue;
+      const curStatus = st.objectives[objDef.id]?.status;
+      if (!curStatus) continue;
+      const prevStatus = knownObjectiveStatus.get(objDef.id);
+      if (prevStatus === curStatus) continue;
+      knownObjectiveStatus.set(objDef.id, curStatus);
+      if (prevStatus !== undefined && (curStatus === 'active' || curStatus === 'completed')) {
+        const eventKind = curStatus === 'completed' ? 'completed' : 'activated';
+        const dispatch = resolveObjectiveEventDispatch(
+          activeRequest.commandId,
+          activeRequest.scenarioId,
+          objDef.id,
+          eventKind,
+          objDef.title,
+          objDef.targetCoords?.[0]
+        );
+        emitLiveRadioDispatch(dispatch, sim);
+      }
     }
   };
 
   const syncFrame = (sim: CampaignLiveSimHandle | null, dtSec: number): void => {
     if (!active || !sim || !sim.campaignRuntime) return;
+    wallClockSec += Math.max(0, Math.min(dtSec, 0.25));
+    interactivePanels?.tick(dtSec);
+
+    // Dynamic music crossfade between quiet / pressure / battle during live play
+    if (
+      deployedLive &&
+      !outcomeHandled &&
+      activeRequest?.kind === 'mission' &&
+      !interactivePanels?.isModalBlockingInput()
+    ) {
+      scoreEvalAccumSec += dtSec;
+      if (scoreEvalAccumSec >= 0.85) {
+        scoreEvalAccumSec = 0;
+        const desiredRole = evaluateDynamicScoreRole(sim);
+        if (desiredRole !== currentScoreRole) {
+          currentScoreRole = desiredRole;
+          campaignAudio.playSceneScore(activeRequest.scenarioId, activeRequest.commandId, desiredRole);
+        }
+      }
+    }
+
     syncAccumSec += dtSec;
     const tick = sim.tick ?? 0;
-    if (tick !== lastSyncedTick || syncAccumSec >= 0.12) {
+    if (tick !== lastSyncedTick || syncAccumSec >= 0.16) {
+      if (tick !== lastSyncedTick && deployedLive) {
+        checkObjectiveTransitionsForRadio(sim);
+      }
       lastSyncedTick = tick;
       syncAccumSec = 0;
-      campaignHud?.sync({ broadcastBriefings: recordedBriefings });
+      syncHudWithFoWRadio(sim);
     }
     const outcome = sim.campaignRuntime.getState().outcome;
     if (!outcomeHandled && (outcome === 'victory' || outcome === 'defeat')) {
@@ -609,6 +1252,9 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       const label = visit ? visit.title.toUpperCase() : cmd.home.title.toUpperCase();
       return `${label} · ${cmdName}`;
     }
+    if (activeMap?.campaign.spec.id === 'last-lift') {
+      return `${CAMPAIGN_CATALOG.ending.title.toUpperCase()} · PENTAD JOINT YARD · ${cmdName}`;
+    }
     return `${CAMPAIGN_CATALOG.ending.title.toUpperCase()} · ${cmdName}`;
   };
 
@@ -617,11 +1263,16 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     restartCurrentChapter,
     returnToCampaignDesk,
     getMenuSubtitle,
+    setPaused,
     syncFrame,
     syncAudioSettings,
-    getActiveTrackTitle: () => (active ? activeTrackTitle : null),
+    getActiveTrackTitle: () => (active ? (campaignAudio.getActiveTrackTitle() ?? 'The Number Nine') : null),
     isActive: () => active,
-    isOverlayBlockingInput: () => stageOpen || Boolean(campaignHud && activeMissionDef !== undefined && outcomeHandled),
+    isOverlayBlockingInput: () =>
+      stageOpen ||
+      Boolean(archiveDrawer?.isOpen()) ||
+      Boolean(interactivePanels?.isModalBlockingInput()) ||
+      Boolean(campaignHud && (campaignHud.surface !== 'live' || campaignHud.briefingBookOpen)),
     teardown,
   };
 }

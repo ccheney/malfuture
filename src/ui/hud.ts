@@ -10905,7 +10905,14 @@ export class HUDController {
       const wy = (cmap.getHeightAtWorld?.(m.x, m.z) ?? 0) + 0.75;
       const scr = projectToScreen(m.x, wy, m.z, viewProj, w, h, this._projScratch);
       const isPrimary = m.tone === 'primary' || m.tone === 'extract';
-      const fillHex = m.tone === 'extract' ? '#9eff38' : m.tone === 'primary' ? '#2cf6ff' : '#f5b93b';
+      const fillHex =
+        m.tone === 'extract'
+          ? '#9eff38'
+          : m.tone === 'primary'
+            ? '#2cf6ff'
+            : m.tone === 'discovery'
+              ? '#ffd878'
+              : '#f5b93b';
 
       if (scr && scr.visible && scr.x >= minX && scr.x <= maxX && scr.y >= minY && scr.y <= maxY) {
         const pulse = reducedMotion ? 0 : Math.sin(timeSec * 3.8 + i * 1.1) * 3.0;
@@ -10970,6 +10977,14 @@ export class HUDController {
       { id: Number(flags['ib01:brother_bus_unit_id'] ?? 0), label: 'BROTHER · SHIFT BUS' },
       { id: Number(flags['ib01:tack_unit_id'] ?? 0), label: 'TACK' },
     ];
+    for (const [k, v] of Object.entries(flags)) {
+      if (k.startsWith('campaign:named_unit:') && typeof v === 'string' && v.length > 0) {
+        const uid = Number(k.slice('campaign:named_unit:'.length));
+        if (uid > 0 && !namedUnits.some((n) => n.id === uid)) {
+          namedUnits.push({ id: uid, label: v });
+        }
+      }
+    }
     for (const nu of namedUnits) {
       if (!nu.id) continue;
       const unit = rawSim.units?.find((u) => u && !u.dead && u.hp > 0 && u.id === nu.id);

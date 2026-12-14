@@ -13,11 +13,13 @@
 import { TILE_SIZE } from '../../../engine/math.js';
 import type { CampaignGameMap } from '../../map/campaign/types.js';
 import { CAMPAIGN_CATALOG, getCampaignHomeVisit } from '../catalog.js';
+import { getHomeOutingSpec, getWalkableHomeSpec, type CampaignHomeFavorEffect } from '../homes/index.js';
 import {
   CAMPAIGN_ENDING_ID,
   type CampaignCommandId,
   type CampaignHomeVisitId,
   type CampaignMissionDef,
+  type CampaignMissionId,
   type SurveyGridCoord,
   SURVEY_GRID_COORDS,
 } from '../types.js';
@@ -136,7 +138,36 @@ function buildIronbloom01Discoveries(): CampaignDiscoveryDef[] {
   ];
 }
 
-function buildGenericDiscoveries(mission: CampaignMissionDef): CampaignDiscoveryDef[] {
+export interface LiveAuthoredDiscoveryItem {
+  readonly id: string;
+  readonly coord: SurveyGridCoord;
+  readonly label: string;
+  readonly summary: string;
+}
+
+type AuthoredMissionDiscoveryLookup = (
+  missionId: CampaignMissionId
+) => readonly LiveAuthoredDiscoveryItem[] | null | undefined;
+
+let authoredMissionDiscoveryLookup: AuthoredMissionDiscoveryLookup | null = null;
+
+export function registerAuthoredMissionDiscoveryLookup(lookup: AuthoredMissionDiscoveryLookup): void {
+  authoredMissionDiscoveryLookup = lookup;
+}
+
+function buildAuthoredOrGenericDiscoveries(mission: CampaignMissionDef): CampaignDiscoveryDef[] {
+  if (mission.id === 'ironbloom-01') {
+    return buildIronbloom01Discoveries();
+  }
+  const authoredDiscoveries = authoredMissionDiscoveryLookup?.(mission.id);
+  if (authoredDiscoveries && authoredDiscoveries.length > 0) {
+    return authoredDiscoveries.map((d) => ({
+      id: d.id,
+      coord: d.coord,
+      title: d.label,
+      summary: d.summary,
+    }));
+  }
   const out: CampaignDiscoveryDef[] = [];
   const usedCoords = new Set<SurveyGridCoord>();
   const fallbackCoords: readonly SurveyGridCoord[] = ['A2', 'C1', 'E3', 'A4', 'C5'];
@@ -203,15 +234,40 @@ const CH2_BUILD_OBJECTIVE_IDS = new Set<string>([
   'rustborn-02:open-turnout',
 ]);
 
+export interface BuildLiveCampaignScenarioOptions {
+  readonly favorEffects?: readonly CampaignHomeFavorEffect[];
+  readonly storyFlags?: Readonly<Record<string, boolean | string | number>>;
+}
+
 export function buildLiveCampaignScenarioDef(
   mission: CampaignMissionDef,
-  _map?: CampaignGameMap | null
+  _map?: CampaignGameMap | null,
+  options?: BuildLiveCampaignScenarioOptions
 ): CampaignScenarioRuntimeDef {
   const objectiveOverrides: Record<string, Partial<CampaignRuntimeObjectiveDef>> = {};
   const initialFlags: Record<string, boolean | string | number> = {
     'campaign:all_friendly_lost': false,
     'campaign:starter_building_count': 0,
   };
+
+  if (options?.storyFlags) {
+    for (const [k, v] of Object.entries(options.storyFlags)) {
+      if (typeof v === 'boolean' || typeof v === 'string' || typeof v === 'number') {
+        initialFlags[k] = v;
+      }
+    }
+  }
+
+  const favors = options?.favorEffects ?? [];
+  if (favors.length > 0) {
+    initialFlags['home_favor:count'] = favors.length;
+    for (const eff of favors) {
+      initialFlags[`favor:${eff.id}`] = true;
+      if (eff.category === 'favored_route' && eff.coord && !initialFlags['home_favor:reveal_coord']) {
+        initialFlags['home_favor:reveal_coord'] = eff.coord;
+      }
+    }
+  }
 
   for (const obj of mission.objectives) {
     const doneFlag = objectiveDoneFlag(obj.id);
@@ -285,7 +341,7 @@ export function buildLiveCampaignScenarioDef(
     },
   ];
 
-  const discoveries = mission.id === 'ironbloom-01' ? buildIronbloom01Discoveries() : buildGenericDiscoveries(mission);
+  const discoveries = buildAuthoredOrGenericDiscoveries(mission);
 
   const extensions: CampaignMissionRuntimeExtensions = {
     objectiveOverrides,
@@ -311,8 +367,19 @@ export function buildLiveHomeVisitScenarioDef(
 ): CampaignScenarioRuntimeDef {
   const visit = getCampaignHomeVisit(visitId);
   const home = CAMPAIGN_CATALOG.commands[commandId].home;
+  const homeSpec = getWalkableHomeSpec(commandId);
+  const outing = getHomeOutingSpec(visitId);
+  const steps = outing?.steps ?? [];
   const title = visit ? `${home.title} · ${visit.title}` : home.title;
-  const target = resolveHomeVisitTargetCoord(visitId, map);
+  const fallbackTarget = resolveHomeVisitTargetCoord(visitId, map);
+  const departureCoord =
+    homeSpec.zones.find((z) => z.kind === 'departure_bay')?.coord ?? fallbackTarget?.coord ?? ('C1' as SurveyGridCoord);
+  const routeCoords: SurveyGridCoord[] = [];
+  for (const step of steps) {
+    if (routeCoords[routeCoords.length - 1] !== step.coord) routeCoords.push(step.coord);
+  }
+  if (routeCoords[routeCoords.length - 1] !== departureCoord) routeCoords.push(departureCoord);
+
   const objectiveId = `${visitId}:obj:visit`;
   const completedFlag = `${visitId}:completed`;
   return {
@@ -325,7 +392,7 @@ export function buildLiveHomeVisitScenarioDef(
         title: visit ? `${visit.title} at ${home.title}` : `Walk ${home.title}`,
         priority: 'primary',
         kind: 'deliver',
-        ...(target ? { targetCoords: [target.coord] } : {}),
+        targetCoords: routeCoords,
         completeWhen: { kind: 'flag_equals', flag: completedFlag, value: true },
       },
     ],
@@ -360,6 +427,13 @@ export function buildLiveHomeVisitScenarioDef(
       flags: {
         [completedFlag]: false,
         'campaign:all_friendly_lost': false,
+        'home:step:0:done': steps.length < 1,
+        'home:step:1:done': steps.length < 2,
+        'home:outing_ready': steps.length === 0,
+        'home:outing_ready_tick': 0,
+        'home:selected_choice_id': '',
+        'home:depart_requested': false,
+        'home:departure_coord': departureCoord,
       },
       counters: {},
     },
@@ -371,7 +445,12 @@ export function buildLiveEndingScenarioDef(
   map?: CampaignGameMap | null
 ): CampaignScenarioRuntimeDef {
   const road = CAMPAIGN_CATALOG.ending.roadChoices[commandId];
+  const isJointYard = map?.campaign?.specId === 'last-lift' || map?.id === 'last-lift';
   const dock = resolveEndingDockTarget(map);
+  const whiteLineCoord: SurveyGridCoord = isJointYard ? 'C3' : (dock?.coord ?? 'C1');
+  const latheCoord: SurveyGridCoord = isJointYard ? 'C2' : whiteLineCoord;
+  const targetCoords: SurveyGridCoord[] =
+    whiteLineCoord === latheCoord ? [whiteLineCoord] : [whiteLineCoord, latheCoord];
   const objectiveId = `${CAMPAIGN_ENDING_ID}:obj:dock`;
   const dockedFlag = `${CAMPAIGN_ENDING_ID}:docked`;
   return {
@@ -381,10 +460,10 @@ export function buildLiveEndingScenarioDef(
     objectives: [
       {
         id: objectiveId,
-        title: `Bring the Singularity Core across the white line on ${road.roadName}`,
+        title: `Bring the Singularity Core to the white line on ${road.roadName} and issue the explicit return order`,
         priority: 'primary',
         kind: 'deliver',
-        targetCoords: [dock?.coord ?? 'C1'],
+        targetCoords,
         completeWhen: { kind: 'flag_equals', flag: dockedFlag, value: true },
       },
     ],
@@ -419,6 +498,14 @@ export function buildLiveEndingScenarioDef(
       flags: {
         [dockedFlag]: false,
         'campaign:all_friendly_lost': false,
+        'ending:is_joint_yard': isJointYard,
+        'ending:white_line_coord': whiteLineCoord,
+        'ending:lathe_coord': latheCoord,
+        'ending:at_white_line': false,
+        'ending:explicit_dock_ordered': false,
+        'ending:interactive_booth_active': false,
+        chosen_lift_option_id: '',
+        'lift:selected_option_id': '',
       },
       counters: {},
     },
@@ -428,6 +515,19 @@ export function buildLiveEndingScenarioDef(
 function cellLabel(map: CampaignGameMap, coord: SurveyGridCoord): string {
   const cell = map.campaign?.cells?.[coord];
   return (cell?.name || coord).toUpperCase();
+}
+
+export function resolveEndingWhiteAndLatheCoords(engine: CampaignScenarioEngine): {
+  readonly whiteCoord: SurveyGridCoord;
+  readonly latheCoord: SurveyGridCoord;
+} {
+  const flags = engine.getState().flags;
+  const whiteCoord =
+    (flags['ending:white_line_coord'] as SurveyGridCoord | undefined) ??
+    engine.definition.objectives[0]?.targetCoords?.[0] ??
+    'C3';
+  const latheCoord = (flags['ending:lathe_coord'] as SurveyGridCoord | undefined) ?? whiteCoord;
+  return { whiteCoord, latheCoord };
 }
 
 export function collectCampaignWorldMarkers(
@@ -495,8 +595,62 @@ export function collectCampaignWorldMarkers(
     return markers;
   }
 
-  // Walkable home visits (single landmark marker)
+  // Walkable home visits (progressive outing -> departure bay + resident markers)
   if (isCampaignHomeVisitId(engine.definition.id)) {
+    const visitId = engine.definition.id as CampaignHomeVisitId;
+    const hasOutingSpec = /-visit-[123]$/.test(visitId);
+    if (hasOutingSpec) {
+      const outing = getHomeOutingSpec(visitId);
+      const steps = outing?.steps ?? [];
+      const homeSpec = getWalkableHomeSpec(engine.definition.commandId);
+      const step0Done = Boolean(state.flags['home:step:0:done']);
+      const step1Done = Boolean(state.flags['home:step:1:done']);
+      const outingReady = Boolean(state.flags['home:outing_ready']);
+      if (!step0Done && steps[0]) {
+        const s0 = steps[0];
+        pushMarker(
+          `home:${visitId}:step0`,
+          s0.coord,
+          `${s0.coord} · ${s0.label.toUpperCase()}`,
+          'OUTING 1/2',
+          'primary',
+          true
+        );
+      } else if (!step1Done && steps[1]) {
+        const s1 = steps[1];
+        pushMarker(
+          `home:${visitId}:step1`,
+          s1.coord,
+          `${s1.coord} · ${s1.label.toUpperCase()}`,
+          'OUTING 2/2',
+          'primary',
+          true
+        );
+      } else if (outingReady) {
+        const depCoord = (state.flags['home:departure_coord'] as SurveyGridCoord | undefined) ?? 'C1';
+        pushMarker(
+          `home:${visitId}:depart`,
+          depCoord,
+          `${depCoord} · DEPARTURE BAY`,
+          'COMMIT & DEPART',
+          'extract',
+          true
+        );
+      }
+      for (const res of homeSpec.residents) {
+        if (!state.flags[`home:resident_talked:${res.id}`]) {
+          pushMarker(
+            `home:${visitId}:res:${res.id}`,
+            res.coord,
+            `${res.coord} · ${res.name.toUpperCase()}`,
+            'TALK',
+            'secondary',
+            false
+          );
+        }
+      }
+      return markers;
+    }
     const objCoord = engine.definition.objectives[0]?.targetCoords?.[0];
     const target =
       (objCoord ? map.campaign?.accessTargets?.find((t) => t.coord === objCoord) : null) ??
@@ -517,18 +671,27 @@ export function collectCampaignWorldMarkers(
 
   // Day 12 Finale ("The Fracture & The Last Lift")
   if (engine.definition.id === CAMPAIGN_ENDING_ID) {
-    const objCoord =
-      engine.definition.objectives[0]?.targetCoords?.[0] ??
-      map.campaign?.accessTargets?.[map.campaign.accessTargets.length - 1]?.coord ??
-      'C1';
-    pushMarker(
-      `ending:white-line:${objCoord}`,
-      objCoord,
-      `${objCoord} · ${cellLabel(map, objCoord)}`,
-      'WHITE LINE · DOCK CORE',
-      'extract',
-      true
-    );
+    const atWhiteLine = Boolean(state.flags['ending:at_white_line']);
+    const { whiteCoord, latheCoord } = resolveEndingWhiteAndLatheCoords(engine);
+    if (!atWhiteLine) {
+      pushMarker(
+        `ending:white-line:${whiteCoord}`,
+        whiteCoord,
+        `${whiteCoord} · ${cellLabel(map, whiteCoord)}`,
+        'APPROACH WHITE LINE',
+        'primary',
+        true
+      );
+    } else {
+      pushMarker(
+        `ending:lathe:${latheCoord}`,
+        latheCoord,
+        `${latheCoord} · ${cellLabel(map, latheCoord)}`,
+        'EXPLICIT DOCK ORDER',
+        'extract',
+        true
+      );
+    }
     return markers;
   }
 
@@ -615,6 +778,23 @@ export function collectCampaignWorldMarkers(
       'side_job',
       false
     );
+  }
+
+  // Subtle field archive discovery markers (up to 2 undiscovered sites clear of primary pins)
+  let discShown = 0;
+  for (const disc of engine.definition.discoveries ?? []) {
+    if (discShown >= 2) break;
+    if (state.discoveries[disc.id]?.discovered) continue;
+    if (markers.some((m) => m.coord === disc.coord)) continue;
+    pushMarker(
+      `disc:${disc.id}`,
+      disc.coord,
+      `${disc.coord} · ${cellLabel(map, disc.coord)}`,
+      'FIELD ARCHIVE',
+      'discovery',
+      false
+    );
+    discShown++;
   }
 
   return markers;

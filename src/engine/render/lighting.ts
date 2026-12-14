@@ -269,11 +269,30 @@ export interface SceneKitLightSource {
   }>;
 }
 
+const CAMPAIGN_LAMP_SERVICE_RGB = hexToRgb('#fff3cf');
+const CAMPAIGN_LAMP_ANSWERING_RGB = hexToRgb('#7eeeff');
+
 const PROP_LIGHT_EMITTERS: Record<string, CityLightSpec> = {
   ...WAVE5_LIGHT_EMITTERS,
   ...WAVE6_LIGHT_EMITTERS,
   ...WAVE7_LIGHT_EMITTERS,
   ...SOLARPUNK_LIGHT_EMITTERS,
+  campaign_lamp_service_lit: {
+    r: CAMPAIGN_LAMP_SERVICE_RGB[0],
+    g: CAMPAIGN_LAMP_SERVICE_RGB[1],
+    b: CAMPAIGN_LAMP_SERVICE_RGB[2],
+    rad: 10.5,
+    y: 2.05,
+    intensity: 0.86,
+  },
+  campaign_lamp_cut_answering: {
+    r: CAMPAIGN_LAMP_ANSWERING_RGB[0],
+    g: CAMPAIGN_LAMP_ANSWERING_RGB[1],
+    b: CAMPAIGN_LAMP_ANSWERING_RGB[2],
+    rad: 9.8,
+    y: 2.05,
+    intensity: 0.78,
+  },
   streetLamp: { r: 1.0, g: 0.78, b: 0.38, rad: 10.5, y: 2.3, intensity: 0.82 },
   holoBillboard: { r: 0.3, g: 0.94, b: 1.0, rad: 10.5, y: 2.2, intensity: 0.78 },
   neonBillboardStack: { r: 1.0, g: 0.42, b: 0.78, rad: 12.0, y: 3.0, intensity: 0.85 },

@@ -820,6 +820,457 @@
 }
 
 /* ============================================================================
+ * 5. Interactive Panels: Arrival Plate, Walkable Home Drawer & Day-12 Finale
+ * ============================================================================ */
+
+.chud-interactive-root {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  pointer-events: none;
+  font-family: var(--font-body);
+}
+
+.chud-interactive-root [hidden] {
+  display: none !important;
+}
+
+.chud-book-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* Chapter / District Arrival Plate Banner */
+.chud-arrival-banner {
+  position: fixed;
+  top: 56px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 30;
+  min-width: 300px;
+  max-width: min(560px, calc(var(--ui-vw, 100vw) - 340px));
+  padding: 10px 20px 11px;
+  text-align: center;
+  pointer-events: none;
+  --c: 10px;
+  --ln: var(--voltaic, #2cf6ff);
+  background: linear-gradient(180deg, rgba(7, 14, 24, 0.94), rgba(5, 10, 18, 0.88));
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.65);
+  opacity: 1;
+  transition: opacity 0.55s ease, transform 0.55s ease;
+}
+
+.chud-arrival-banner.is-fading {
+  opacity: 0;
+  transform: translateX(-50%) translateY(-6px);
+}
+
+.chud-arrival-eyebrow {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--voltaic, #2cf6ff);
+}
+
+.chud-arrival-title {
+  margin: 3px 0 2px;
+  font-family: var(--font-display);
+  font-size: clamp(16px, 1.8vw, 22px);
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: #f4f8fd;
+}
+
+.chud-arrival-loc {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--muted-txt, #9db0c6);
+}
+
+/* Walkable Home Visit Interactive Drawer */
+.chud-home-panel {
+  position: fixed;
+  top: 404px;
+  right: 12px;
+  bottom: 14px;
+  width: min(336px, calc(var(--ui-vw, 100vw) - 340px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 13px;
+  overflow-y: auto;
+  pointer-events: auto;
+  --c: 12px;
+  --ln: var(--voltaic, #2cf6ff);
+  color: var(--chalk, #e3ebf5);
+}
+
+.chud-home-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+}
+
+.chud-home-head-col {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.chud-home-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: #f3f7fc;
+}
+
+.chud-home-rule {
+  margin: 0;
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.chud-home-quote {
+  padding: 8px 10px;
+  font-size: 12px;
+  line-height: 1.42;
+  color: #eef5fc;
+  background: rgba(8, 16, 27, 0.9);
+  border: 1px solid rgba(44, 246, 255, 0.3);
+  border-left: 3px solid var(--voltaic, #2cf6ff);
+}
+
+.chud-home-sec {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chud-home-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.chud-home-chip {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 10px;
+  letter-spacing: 0.05em;
+}
+
+.chud-home-steps-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chud-home-guide-btn {
+  min-height: 24px;
+  padding: 2px 8px;
+  font-size: 10px;
+}
+
+.chud-home-choices {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.chud-home-choice-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+  width: 100%;
+  padding: 8px 10px;
+  text-align: left;
+  cursor: pointer;
+  color: var(--chalk, #e3ebf5);
+  background: rgba(9, 17, 28, 0.88);
+  border: 1px solid rgba(124, 178, 218, 0.28);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.chud-home-choice-card:is(:hover, :focus-visible) {
+  border-color: rgba(44, 246, 255, 0.65);
+  background: rgba(14, 26, 40, 0.94);
+}
+
+.chud-home-choice-card.is-selected {
+  border-color: var(--voltaic, #2cf6ff);
+  background: rgba(16, 36, 52, 0.94);
+}
+
+.chud-home-choice-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.chud-home-choice-title {
+  font-family: var(--font-display);
+  font-size: 12px;
+  letter-spacing: 0.04em;
+  color: #f3f7fc;
+}
+
+.chud-home-choice-sum {
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.chud-home-foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 6px;
+  border-top: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+}
+
+.chud-home-foot .bt {
+  flex: 1 1 auto;
+  min-height: 30px;
+  font-size: 10.5px;
+}
+
+/* Day-12 Finale Approach Bar & Ceremony Modals */
+.chud-finale-bar {
+  position: fixed;
+  top: 66px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 26;
+  width: min(500px, calc(var(--ui-vw, 100vw) - 620px));
+  min-width: 310px;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 14px;
+  pointer-events: auto;
+  --c: 10px;
+  --ln: var(--voltaic, #2cf6ff);
+  color: var(--chalk, #e3ebf5);
+}
+
+.chud-finale-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chud-finale-bar-title {
+  font-family: var(--font-display);
+  font-size: 12.5px;
+  letter-spacing: 0.08em;
+  color: #f3f7fc;
+}
+
+.chud-finale-bar-copy {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.38;
+  color: #d3e1ef;
+}
+
+.chud-finale-bar-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.chud-finale-bar-actions .bt {
+  min-height: 30px;
+  padding: 4px 12px;
+  font-size: 11px;
+}
+
+.chud-finale-backdrop {
+  z-index: 86;
+}
+
+.chud-finale-modal {
+  width: min(860px, calc(var(--ui-vw, 100vw) - 24px));
+  --ln: var(--voltaic, #2cf6ff);
+}
+
+.chud-finale-stage-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.chud-finale-narration,
+.chud-finale-framing {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.52;
+  color: #eef5fc;
+}
+
+.chud-finale-framing {
+  margin-bottom: 12px;
+  color: #cddbeb;
+}
+
+.chud-finale-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: rgba(8, 15, 25, 0.9);
+  border: 1px solid rgba(44, 246, 255, 0.28);
+  border-left: 3px solid var(--voltaic, #2cf6ff);
+}
+
+.chud-finale-turn {
+  font-size: 13px;
+  line-height: 1.42;
+}
+
+.chud-finale-speaker {
+  color: var(--voltaic, #2cf6ff);
+}
+
+.chud-finale-line {
+  color: #f3f7fc;
+}
+
+.chud-finale-tell {
+  padding: 8px 10px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--muted-txt, #9db0c6);
+  background: rgba(10, 18, 28, 0.78);
+  border: 1px solid rgba(124, 178, 218, 0.22);
+}
+
+.chud-booth-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.chud-booth-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  background: rgba(9, 16, 26, 0.9);
+  border: 1px solid rgba(124, 178, 218, 0.28);
+}
+
+.chud-booth-card.is-reserved {
+  border-color: var(--voltaic, #2cf6ff);
+  background: rgba(14, 32, 48, 0.92);
+}
+
+.chud-booth-card-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.chud-booth-group-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 14px;
+  letter-spacing: 0.05em;
+  color: #f3f7fc;
+}
+
+.chud-booth-desc {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.42;
+  color: #dbe6f2;
+  flex: 1;
+}
+
+.chud-booth-meta {
+  font-size: 11.5px;
+  line-height: 1.36;
+  color: #e8f3ff;
+}
+
+.chud-booth-meta.is-muted {
+  color: var(--muted-txt, #9db0c6);
+}
+
+.chud-booth-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+.chud-booth-card-actions .bt {
+  flex: 1 1 auto;
+  min-height: 30px;
+  font-size: 11px;
+}
+
+.chud-booth-radio {
+  padding: 10px 12px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: #eef5fc;
+  background: rgba(7, 14, 23, 0.92);
+  border: 1px solid rgba(44, 246, 255, 0.32);
+  border-left: 3px solid var(--voltaic, #2cf6ff);
+}
+
+.chud-manifest-sheet {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chud-manifest-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  background: rgba(9, 16, 26, 0.88);
+  border: 1px solid rgba(124, 178, 218, 0.24);
+}
+
+.chud-manifest-k {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  color: var(--muted-txt, #9db0c6);
+}
+
+.chud-manifest-v {
+  font-size: 12.5px;
+  text-align: right;
+  color: #f3f7fc;
+}
+
+/* ============================================================================
  * Responsive Layout Rules (Small & Wide Viewports, Zero HUD Overlap)
  * ============================================================================ */
 
@@ -838,13 +1289,28 @@
   }
 }
 
-@media (max-width: 900px) {
-  .chud-rail {
-    top: 92px;
-    width: min(256px, calc(var(--ui-vw, 100vw) - 24px));
-    max-width: calc(var(--ui-vw, 100vw) - 24px);
-    max-height: calc(var(--ui-vh, 100vh) - 220px);
-  }
+  @media (max-width: 900px) {
+    .chud-rail {
+      top: 92px;
+      width: min(256px, calc(var(--ui-vw, 100vw) - 24px));
+      max-width: calc(var(--ui-vw, 100vw) - 24px);
+      max-height: calc(var(--ui-vh, 100vh) - 220px);
+    }
+
+    .chud-home-panel {
+      left: 12px;
+      right: 12px;
+      top: auto;
+      bottom: 12px;
+      width: auto;
+      max-height: 46vh;
+    }
+
+    .chud-finale-bar,
+    .chud-arrival-banner {
+      width: calc(var(--ui-vw, 100vw) - 32px);
+      max-width: calc(var(--ui-vw, 100vw) - 32px);
+    }
 
   .chud-book-drawer {
     left: 12px;
@@ -865,7 +1331,8 @@
 @media (max-width: 760px) {
   .chud-briefing-grid,
   .chud-debrief-grid,
-  .chud-retry-grid {
+  .chud-retry-grid,
+  .chud-booth-grid {
     grid-template-columns: minmax(0, 1fr);
   }
 
@@ -902,8 +1369,12 @@
 
 .campaign-hud-root.is-reduced-motion,
 .campaign-hud-root.is-reduced-motion *,
+.chud-interactive-root[data-reduced-motion='true'],
+.chud-interactive-root[data-reduced-motion='true'] *,
 :root[data-reduced-motion='true'] .campaign-hud-root,
-:root[data-reduced-motion='true'] .campaign-hud-root * {
+:root[data-reduced-motion='true'] .campaign-hud-root *,
+:root[data-reduced-motion='true'] .chud-interactive-root,
+:root[data-reduced-motion='true'] .chud-interactive-root * {
   animation: none !important;
   transition: none !important;
 }

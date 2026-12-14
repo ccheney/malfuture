@@ -12,15 +12,28 @@
  */
 
 import {
+  createArchiveLedgerFromProfile,
+  syncArchiveLedgerToProfile,
+  type ArchiveEncounterLedger,
+  type ArchiveReaderContext,
+  type ArchiveReaderView,
+} from '../game/campaign/archive/index.js';
+import type { BroadcastPlayOptions } from '../game/campaign/broadcasts/index.js';
+import {
   CAMPAIGN_CATALOG,
   getCampaignCommand,
   getCampaignHomeVisit,
   getCampaignMission,
 } from '../game/campaign/catalog.js';
+import { buildRoadLiftSpec, resolveLastLiftCarryover, resolveLastLiftOutcome } from '../game/campaign/finale/index.js';
+import { getHomeOutingSpec, readCommandHomeFavorLedger } from '../game/campaign/homes/index.js';
+import type { NarrativeDaySlot } from '../game/campaign/narrative/types.js';
 import type { CampaignProfileParseResult } from '../game/campaign/profileMigrations.js';
 import {
   createFreshCampaignProfileStore,
+  declineHomeVisit,
   isCampaignCommandId,
+  listCommandHomeVisitIds,
   resetCommandProfile,
   resolveHistoricalChapterPlans,
   resolvePlaySessionPlans,
@@ -32,6 +45,8 @@ import {
 import {
   CAMPAIGN_DIFFICULTY_ORDER,
   CAMPAIGN_ENDING_ID,
+  makeMissionId,
+  type CampaignBroadcastId,
   type CampaignCatalog,
   type CampaignChapterPlans,
   type CampaignCheckpointSnapshot,
@@ -52,6 +67,8 @@ import {
 } from '../game/storageManager.js';
 import { getLocalizedFactionName } from '../i18n/catalogFormat.js';
 import { formatList, t } from '../i18n/format.js';
+import { createCampaignArchiveDrawer, type CampaignArchiveDrawer } from './campaignArchive.js';
+import { createCampaignBroadcastStage, type CampaignBroadcastStage } from './campaignBroadcast.js';
 import { FACTION_BRIEF_META } from './frontCommanders.js';
 import {
   bindRovingGroup,
@@ -136,10 +153,42 @@ export interface CampaignReplayEntryView {
   readonly launch: CampaignLaunchRequest;
 }
 
+export interface CampaignHomeVisitHistoryEntryView {
+  readonly visitId: CampaignHomeVisitId;
+  readonly visitIndex: CampaignHomeVisitIndex;
+  readonly homeTitle: string;
+  readonly title: string;
+  readonly state: 'completed' | 'declined';
+  readonly statusLabel: string;
+  readonly choiceId: string | null;
+  readonly choiceLabel: string | null;
+  readonly summary: string;
+  readonly favorTitles: readonly string[];
+}
+
+export interface CampaignBroadcastReplayEntryView {
+  readonly broadcastId: CampaignBroadcastId;
+  readonly label: string;
+  readonly title: string;
+  readonly playOptions: BroadcastPlayOptions;
+}
+
 export interface CampaignManifestSummaryView {
   readonly roadName: string;
+  readonly gridCoord: string;
+  readonly callsign: string;
+  readonly optionId: string;
   readonly optionLabel: string;
+  readonly passengerGroup: string;
+  readonly cargoWeightLine: string;
+  readonly dockedAtIso: string;
+  readonly dockedAtLabel: string;
   readonly outcomeSummary: string;
+  readonly arrivalOutcome: string;
+  readonly leftBehindGroup: string;
+  readonly leftBehindCall: string;
+  readonly epilogueHook: string;
+  readonly localModifierSummary: string;
 }
 
 export interface CampaignCommandCardView {
@@ -160,11 +209,14 @@ export interface CampaignCommandCardView {
   readonly currentBriefingTitle: string;
   readonly currentBriefingMeta: string;
   readonly discoveryCount: number;
+  readonly archiveCount: number;
   readonly hasInterruptedRun: boolean;
   readonly interruptedObjectiveLabel: string | null;
   readonly primaryAction: CampaignPrimaryActionView;
   readonly availableHomeVisit: CampaignHomeVisitActionView | null;
+  readonly homeHistory: readonly CampaignHomeVisitHistoryEntryView[];
   readonly replayEntries: readonly CampaignReplayEntryView[];
+  readonly broadcastEntries: readonly CampaignBroadcastReplayEntryView[];
   readonly canReplay: boolean;
   readonly canReset: boolean;
   readonly manifestSummary: CampaignManifestSummaryView | null;
@@ -224,6 +276,7 @@ export interface FrontCampaignCallbacks {
   readonly onBack?: () => void;
   readonly onLaunch?: (request: CampaignLaunchRequest) => void | Promise<void>;
   readonly onStoreChange?: (store: CampaignProfileStore) => void;
+  readonly onOpenBroadcast?: (broadcastId: CampaignBroadcastId, options: BroadcastPlayOptions) => void;
   readonly onUiClick?: () => void;
   readonly storage?: CampaignProfileStorageLike | null;
   readonly catalog?: CampaignCatalog;
@@ -557,6 +610,250 @@ function resolveNextMission(profile: CampaignCommandProfileRecord, catalog: Camp
   return (highestId ? getCampaignMission(highestId, catalog) : undefined) ?? command.missions[0];
 }
 
+function humanizeChoiceSlug(choiceId: string): string {
+  const cleaned = choiceId.replace(/[_-]+/g, ' ').trim();
+  if (!cleaned) return '';
+  return cleaned.charAt(0).toUpperCase() + cleaned.slice(1);
+}
+
+function formatDockedTimestamp(iso: string): string {
+  if (!iso || iso.startsWith('1970-01-01')) {
+    return t('uiFront.campaign.manifestDockedDefault', undefined, 'DAY 12 · 05:02');
+  }
+  const parsed = Date.parse(iso);
+  if (!Number.isFinite(parsed)) {
+    return t('uiFront.campaign.manifestDockedDefault', undefined, 'DAY 12 · 05:02');
+  }
+  const utc = new Date(parsed).toISOString();
+  return `${utc.slice(0, 10)} · ${utc.slice(11, 16)} UTC`;
+}
+
+/**
+ * Resolves the exact spoiler-capped civilian archive reader context for a command profile.
+ */
+export function buildArchiveReaderContextForProfile(
+  profile: CampaignCommandProfileRecord,
+  catalog: CampaignCatalog = CAMPAIGN_CATALOG
+): ArchiveReaderContext {
+  let currentDay: NarrativeDaySlot;
+  if (profile.endingCompleted) {
+    currentDay = 'post-fracture';
+  } else if (profile.endingUnlocked) {
+    currentDay = 12;
+  } else {
+    currentDay = resolveNextMission(profile, catalog).day;
+  }
+
+  const visitIds = listCommandHomeVisitIds(profile.commandId);
+  const completedHomeVisitIds = visitIds.filter((id) => profile.homeVisitStates[id] === 'completed');
+  const declinedHomeVisitIds = visitIds.filter((id) => profile.homeVisitStates[id] === 'declined');
+  const witnessedClueIds = [
+    ...new Set([
+      ...profile.discoveries.map((d) => d.id),
+      ...Object.entries(profile.localStoryFlags)
+        .filter(([, value]) => Boolean(value))
+        .map(([key]) => key),
+    ]),
+  ];
+
+  return {
+    commandId: profile.commandId,
+    currentDay,
+    fractureCompleted: profile.endingCompleted,
+    completedMissionIds: profile.completedMissionIds,
+    completedHomeVisitIds,
+    declinedHomeVisitIds,
+    witnessedClueIds,
+  };
+}
+
+/**
+ * Builds Broadcast archive replay options for a command, preserving Aurelia Spire Stage 3
+ * and Visit 2 limousine rescue continuity for Broadcast 3 (`broadcast-3-public-hearing`).
+ */
+export function buildBroadcastReplayOptions(
+  store: CampaignProfileStore,
+  commandId: CampaignCommandId,
+  broadcastId: CampaignBroadcastId
+): BroadcastPlayOptions {
+  const commandProfile = store.commands[commandId];
+  const aureliaProfile = store.commands.aurelia;
+  if (broadcastId === 'broadcast-3-public-hearing') {
+    const rawAurelia = aureliaProfile as CampaignCommandProfileRecord & {
+      readonly storyFlags?: Readonly<Record<string, unknown>>;
+      readonly homeVisits?: Readonly<Record<string, { readonly status?: string } | undefined>>;
+    };
+    const storyFlags = rawAurelia.localStoryFlags ?? rawAurelia.storyFlags ?? {};
+    const aureliaSpireStage = commandProfile.completedMissionIds.includes('aurelia-07') ? 3 : 0;
+    const aureliaVisit2LimoDriven = Boolean(
+      storyFlags['visit_au_2:limo_rescue'] ||
+      rawAurelia.storyFlags?.['visit_au_2:limo_rescue'] ||
+      storyFlags['aurelia.limo_driver'] ||
+      storyFlags['aurelia.sweeper_knows_name'] ||
+      aureliaProfile.homeVisitStates?.['aurelia-visit-2'] === 'completed' ||
+      aureliaProfile.homeVisitRecords?.['aurelia-visit-2']?.state === 'completed' ||
+      rawAurelia.homeVisits?.['aurelia-visit-2']?.status === 'completed'
+    );
+    return {
+      commandId,
+      mode: 'replay',
+      aureliaSpireStage,
+      aureliaVisit2LimoDriven,
+    };
+  }
+  return {
+    commandId,
+    mode: 'replay',
+  };
+}
+
+function buildHomeVisitHistoryEntries(
+  profile: CampaignCommandProfileRecord,
+  catalog: CampaignCatalog
+): readonly CampaignHomeVisitHistoryEntryView[] {
+  const command = getCampaignCommand(profile.commandId, catalog);
+  const favorLedger = readCommandHomeFavorLedger(profile);
+  const entries: CampaignHomeVisitHistoryEntryView[] = [];
+
+  for (const visitId of listCommandHomeVisitIds(profile.commandId)) {
+    const rec = profile.homeVisitRecords[visitId];
+    const state = profile.homeVisitStates[visitId];
+    if (!rec || (state !== 'completed' && state !== 'declined')) continue;
+    const visitDef = getCampaignHomeVisit(visitId, catalog);
+    if (!visitDef) continue;
+    const outingSpec = getHomeOutingSpec(visitId);
+
+    if (state === 'completed') {
+      const matchedChoice = rec.choiceId ? outingSpec?.choices.find((c) => c.id === rec.choiceId) : undefined;
+      const choiceLabel = matchedChoice
+        ? matchedChoice.label
+        : rec.choiceId && rec.choiceId !== 'completed'
+          ? humanizeChoiceSlug(rec.choiceId)
+          : null;
+      const summary = rec.choiceSummary?.trim() || matchedChoice?.summary || visitDef.nextMissionEffect;
+      const favorTitles = [
+        ...new Set([
+          ...(matchedChoice?.effects.map((e) => e.title) ?? []),
+          ...favorLedger.allEffects.filter((e) => e.visitId === visitId).map((e) => e.title),
+        ]),
+      ];
+      entries.push({
+        visitId,
+        visitIndex: visitDef.visitIndex,
+        homeTitle: command.home.title,
+        title: visitDef.title,
+        state: 'completed',
+        statusLabel: t('uiFront.campaign.homeStatusCompleted', undefined, 'VISIT COMPLETED'),
+        choiceId: rec.choiceId,
+        choiceLabel,
+        summary,
+        favorTitles,
+      });
+    } else {
+      entries.push({
+        visitId,
+        visitIndex: visitDef.visitIndex,
+        homeTitle: command.home.title,
+        title: visitDef.title,
+        state: 'declined',
+        statusLabel: rec.archiveEndingHeard
+          ? t('uiFront.campaign.homeStatusRevisited', undefined, 'ARCHIVED · REVISITED')
+          : t('uiFront.campaign.homeStatusArchived', undefined, 'ARCHIVED FOR LATER'),
+        choiceId: null,
+        choiceLabel: null,
+        summary:
+          outingSpec?.declinedFallbackSummary ||
+          t(
+            'uiFront.campaign.homeDeclinedSummary',
+            undefined,
+            'Archived for later revisit without altering completed chapters.'
+          ),
+        favorTitles: [],
+      });
+    }
+  }
+
+  return entries;
+}
+
+function buildBroadcastEntries(
+  store: CampaignProfileStore,
+  profile: CampaignCommandProfileRecord,
+  catalog: CampaignCatalog
+): readonly CampaignBroadcastReplayEntryView[] {
+  const viewed = new Set<CampaignBroadcastId>(profile.viewedBroadcastIds);
+  const completedCount = profile.completedMissionIds.length;
+  const entries: CampaignBroadcastReplayEntryView[] = [];
+
+  for (const b of catalog.broadcasts) {
+    let unlocked = viewed.has(b.id);
+    if (!unlocked) {
+      if ((b.id === 'opening-film' || b.id === 'broadcast-1-missing-note') && completedCount >= 1) {
+        unlocked = true;
+      } else if (
+        b.id === 'broadcast-2-after-four' &&
+        profile.completedMissionIds.includes(makeMissionId(profile.commandId, 5))
+      ) {
+        unlocked = true;
+      } else if (
+        b.id === 'broadcast-3-public-hearing' &&
+        profile.completedMissionIds.includes(makeMissionId(profile.commandId, 7))
+      ) {
+        unlocked = true;
+      }
+    }
+    if (!unlocked) continue;
+
+    const label =
+      b.id === 'opening-film'
+        ? 'OPENING FILM'
+        : b.id === 'broadcast-1-missing-note'
+          ? 'BROADCAST 1'
+          : b.id === 'broadcast-2-after-four'
+            ? 'BROADCAST 2'
+            : 'BROADCAST 3';
+    entries.push({
+      broadcastId: b.id,
+      label,
+      title: b.title,
+      playOptions: buildBroadcastReplayOptions(store, profile.commandId, b.id),
+    });
+  }
+
+  return entries;
+}
+
+function buildManifestSummaryView(profile: CampaignCommandProfileRecord): CampaignManifestSummaryView | null {
+  if (!profile.endingCompleted || !profile.lastFreightCard) return null;
+  const card = profile.lastFreightCard;
+  const roadSpec = buildRoadLiftSpec(profile.commandId);
+  const chosenGroup = roadSpec.options.find((opt) => opt.optionId === card.optionId);
+  const otherGroup = roadSpec.options.find((opt) => opt.optionId !== card.optionId);
+  const carryover = resolveLastLiftCarryover(undefined, profile);
+  const resolvedOutcome = resolveLastLiftOutcome(profile.commandId, card.optionId, carryover);
+  const cargoWeightLine = chosenGroup
+    ? `Single-car lift load · ${chosenGroup.whatComesUp}`
+    : `Single-car lift load · ${card.optionLabel}`;
+
+  return {
+    roadName: card.roadName,
+    gridCoord: card.gridCoord,
+    callsign: card.callsign?.trim() || getFactionCallsign(profile.commandId),
+    optionId: card.optionId,
+    optionLabel: card.optionLabel,
+    passengerGroup: chosenGroup?.groupTitle ?? card.optionLabel,
+    cargoWeightLine,
+    dockedAtIso: card.dockedAtIso,
+    dockedAtLabel: formatDockedTimestamp(card.dockedAtIso),
+    outcomeSummary: card.outcomeSummary,
+    arrivalOutcome: resolvedOutcome?.arrivalOutcome ?? card.outcomeSummary,
+    leftBehindGroup: resolvedOutcome?.leftBehindTitle ?? otherGroup?.groupTitle ?? '',
+    leftBehindCall: resolvedOutcome?.leftBehindCall ?? '',
+    epilogueHook: card.epilogueHook,
+    localModifierSummary: resolvedOutcome?.localModifierSummary ?? '',
+  };
+}
+
 function buildInterruptedPrimaryStatus(params: {
   readonly profile: CampaignCommandProfileRecord;
   readonly kind: CampaignRunKind;
@@ -834,8 +1131,11 @@ export function buildCampaignMenuViewModel(
     const profile = store.commands[commandId];
     const primary = buildPrimaryAndStatus(profile, catalog);
     const replayEntries = buildReplayEntries(profile, catalog);
+    const broadcastEntries = buildBroadcastEntries(store, profile, catalog);
     const availableHomeVisit = buildAvailableHomeVisit(profile, catalog);
+    const homeHistory = buildHomeVisitHistoryEntries(profile, catalog);
     const recorded = hasRecordedCommandProgress(profile);
+    const distinctDiscoveries = new Set([...profile.discoveries.map((d) => d.id), ...profile.archiveItemIds]).size;
 
     return {
       commandId,
@@ -854,22 +1154,18 @@ export function buildCampaignMenuViewModel(
       currentChapterIndex: primary.currentChapterIndex,
       currentBriefingTitle: primary.currentBriefingTitle,
       currentBriefingMeta: primary.currentBriefingMeta,
-      discoveryCount: profile.discoveries.length,
+      discoveryCount: distinctDiscoveries,
+      archiveCount: profile.archiveItemIds.length,
       hasInterruptedRun: profile.activeRun !== null,
       interruptedObjectiveLabel: primary.interruptedObjectiveLabel,
       primaryAction: primary.primaryAction,
       availableHomeVisit,
+      homeHistory,
       replayEntries,
-      canReplay: replayEntries.length > 0,
+      broadcastEntries,
+      canReplay: replayEntries.length > 0 || broadcastEntries.length > 0,
       canReset: recorded,
-      manifestSummary:
-        profile.endingCompleted && profile.lastFreightCard
-          ? {
-              roadName: profile.lastFreightCard.roadName,
-              optionLabel: profile.lastFreightCard.optionLabel,
-              outcomeSummary: profile.lastFreightCard.outcomeSummary,
-            }
-          : null,
+      manifestSummary: buildManifestSummaryView(profile),
     };
   });
 
@@ -965,19 +1261,31 @@ export class FrontCampaignController {
   readonly detailPromise: HTMLElement;
   readonly detailStatus: HTMLElement;
   readonly detailDiscoveries: HTMLElement;
+  readonly detailArchiveCount: HTMLElement;
+  readonly btnArchive: HTMLButtonElement;
   readonly diffGroup: HTMLElement;
   readonly briefingTitle: HTMLElement;
   readonly briefingMeta: HTMLElement;
   readonly homeRow: HTMLElement;
   readonly btnHomeVisit: HTMLButtonElement;
+  readonly btnDeclineHomeVisit: HTMLButtonElement;
+  readonly homeHistorySection: HTMLElement;
+  readonly homeHistoryList: HTMLElement;
   readonly manifestBox: HTMLElement;
   readonly manifestTitle: HTMLElement;
+  readonly manifestGrid: HTMLElement;
   readonly manifestDetail: HTMLElement;
+  readonly btnViewManifest: HTMLButtonElement;
+  readonly manifestModal: HTMLElement;
+  readonly manifestModalBody: HTMLElement;
+  readonly btnCloseManifest: HTMLButtonElement;
   readonly btnPrimary: HTMLButtonElement;
   readonly btnCleanRestart: HTMLButtonElement;
   readonly btnReplayToggle: HTMLButtonElement;
   readonly replaySection: HTMLElement;
   readonly replayList: HTMLElement;
+  readonly broadcastSubsection: HTMLElement;
+  readonly broadcastList: HTMLElement;
   readonly btnReset: HTMLButtonElement;
   readonly resetConfirmBox: HTMLElement;
   readonly resetConfirmTitle: HTMLElement;
@@ -997,6 +1305,9 @@ export class FrontCampaignController {
   private _selectedCommandId: CampaignCommandId = 'ironbloom';
   private _replayOpen = false;
   private _resetConfirmOpen = false;
+  private _manifestModalOpen = false;
+  private _archiveDrawer: CampaignArchiveDrawer | null = null;
+  private _broadcastStage: CampaignBroadcastStage | null = null;
   private _viewModel: CampaignMenuViewModel;
   private _returnFocusEl: HTMLElement | null = null;
   private _gamepadRaf: number | null = null;
@@ -1080,17 +1391,30 @@ export class FrontCampaignController {
     portraitFrame.appendChild(this.detailPortrait);
 
     const headCopy = makeEl(doc, 'div', 'fcmp-head-copy');
+    const headTop = makeEl(doc, 'div', 'fcmp-head-top');
     const headTags = makeEl(doc, 'div', 'fcmp-head-tags');
     this.detailCallsign = makeEl(doc, 'span', 'fcmp-callsign');
     this.detailStatus = makeEl(doc, 'span', 'ch fcmp-status-chip');
     this.detailDiscoveries = makeEl(doc, 'span', 'ch fcmp-discovery-chip');
     this.detailDiscoveries.hidden = true;
-    headTags.append(this.detailCallsign, this.detailStatus, this.detailDiscoveries);
+    this.detailArchiveCount = makeEl(doc, 'span', 'ch fcmp-archive-chip');
+    this.detailArchiveCount.hidden = true;
+    headTags.append(this.detailCallsign, this.detailStatus, this.detailDiscoveries, this.detailArchiveCount);
+
+    this.btnArchive = makeEl(
+      doc,
+      'button',
+      'bt fcmp-archive-btn fcamp-archive-btn',
+      t('uiFront.campaign.streetArchiveBtn', undefined, 'STREET ARCHIVE')
+    );
+    this.btnArchive.type = 'button';
+    this.btnArchive.id = 'btn-campaign-archive';
+    headTop.append(headTags, this.btnArchive);
 
     this.detailName = makeEl(doc, 'h3', 'fcmp-name');
     this.detailBook = makeEl(doc, 'div', 'fcmp-book');
     this.detailPromise = makeEl(doc, 'p', 'fcmp-promise');
-    headCopy.append(headTags, this.detailName, this.detailBook, this.detailPromise);
+    headCopy.append(headTop, this.detailName, this.detailBook, this.detailPromise);
     detailHead.append(portraitFrame, headCopy);
 
     // Difficulty selector
@@ -1115,7 +1439,7 @@ export class FrontCampaignController {
     this.briefingMeta = makeEl(doc, 'div', 'fcmp-briefing-meta');
     briefingBox.append(this.briefingTitle, this.briefingMeta);
 
-    // Optional available Home Visit banner
+    // Optional available Home Visit banner + secondary Archive for Later decline action
     this.homeRow = makeEl(doc, 'div', 'fcmp-home-row');
     this.homeRow.hidden = true;
     const homeTag = makeEl(
@@ -1124,23 +1448,81 @@ export class FrontCampaignController {
       'lb fcmp-home-tag',
       t('uiFront.campaign.availableHomeBadge', undefined, 'HOME VISIT AVAILABLE')
     );
+    const homeActions = makeEl(doc, 'div', 'fcmp-home-actions');
     this.btnHomeVisit = makeEl(doc, 'button', 'bt fcmp-home-btn');
     this.btnHomeVisit.type = 'button';
     this.btnHomeVisit.id = 'btn-campaign-home-visit';
-    this.homeRow.append(homeTag, this.btnHomeVisit);
+    this.btnDeclineHomeVisit = makeEl(
+      doc,
+      'button',
+      'bt fcmp-home-decline-btn',
+      t('uiFront.campaign.archiveHomeForLater', undefined, 'ARCHIVE FOR LATER')
+    );
+    this.btnDeclineHomeVisit.type = 'button';
+    this.btnDeclineHomeVisit.id = 'btn-campaign-home-decline';
+    homeActions.append(this.btnHomeVisit, this.btnDeclineHomeVisit);
+    this.homeRow.append(homeTag, homeActions);
 
-    // Last Lift manifest card (only shown once completed)
-    this.manifestBox = makeEl(doc, 'div', 'fcmp-manifest');
+    // Completed / declined Home Visit record & returning favor dossier
+    this.homeHistorySection = makeEl(doc, 'div', 'fcmp-home-history');
+    this.homeHistorySection.id = 'campaign-home-history';
+    this.homeHistorySection.hidden = true;
+    this.homeHistorySection.appendChild(
+      makeEl(doc, 'span', 'lb', t('uiFront.campaign.homeHistoryHeading', undefined, 'HOME DOSSIER & RETURNING FAVORS'))
+    );
+    this.homeHistoryList = makeEl(doc, 'div', 'fcmp-home-history-list');
+    this.homeHistorySection.appendChild(this.homeHistoryList);
+
+    // Last Lift manifest card (only shown once completed) + View Manifest modal
+    this.manifestBox = makeEl(doc, 'div', 'fcmp-manifest fcamp-manifest-card');
     this.manifestBox.hidden = true;
+    const manifestHeadRow = makeEl(doc, 'div', 'fcmp-manifest-head');
     const manifestHead = makeEl(
       doc,
       'span',
       'lb',
-      t('uiFront.campaign.manifestHeading', undefined, 'LAST LIFT MANIFEST')
+      t('uiFront.campaign.manifestHeading', undefined, 'LAST FREIGHT MANIFEST')
     );
+    this.btnViewManifest = makeEl(
+      doc,
+      'button',
+      'bt fcmp-manifest-view-btn',
+      t('uiFront.campaign.viewManifestBtn', undefined, 'VIEW MANIFEST')
+    );
+    this.btnViewManifest.type = 'button';
+    this.btnViewManifest.id = 'btn-campaign-view-manifest';
+    this.btnViewManifest.setAttribute('aria-expanded', 'false');
+    this.btnViewManifest.setAttribute('aria-controls', 'campaign-manifest-modal');
+    manifestHeadRow.append(manifestHead, this.btnViewManifest);
     this.manifestTitle = makeEl(doc, 'strong', 'fcmp-manifest-title');
+    this.manifestGrid = makeEl(doc, 'div', 'fcmp-manifest-grid');
     this.manifestDetail = makeEl(doc, 'p', 'fcmp-manifest-detail');
-    this.manifestBox.append(manifestHead, this.manifestTitle, this.manifestDetail);
+    this.manifestBox.append(manifestHeadRow, this.manifestTitle, this.manifestGrid, this.manifestDetail);
+
+    this.manifestModal = makeEl(doc, 'section', 'pl fcmp-manifest-modal fcamp-manifest-modal');
+    this.manifestModal.id = 'campaign-manifest-modal';
+    this.manifestModal.hidden = true;
+    this.manifestModal.setAttribute('role', 'dialog');
+    this.manifestModal.setAttribute('aria-modal', 'true');
+    this.manifestModal.setAttribute(
+      'aria-label',
+      t('uiFront.campaign.manifestModalAria', undefined, 'Last Freight Manifest')
+    );
+    const manifestModalHead = makeEl(doc, 'header', 'fcmp-manifest-modal-head');
+    manifestModalHead.appendChild(
+      makeEl(
+        doc,
+        'h3',
+        'fcmp-manifest-modal-title',
+        t('uiFront.campaign.manifestModalTitle', undefined, 'LAST FREIGHT MANIFEST · DAY 12')
+      )
+    );
+    this.btnCloseManifest = makeEl(doc, 'button', 'bt', t('uiFront.campaign.closeManifestBtn', undefined, 'CLOSE'));
+    this.btnCloseManifest.type = 'button';
+    this.btnCloseManifest.id = 'btn-campaign-manifest-close';
+    manifestModalHead.appendChild(this.btnCloseManifest);
+    this.manifestModalBody = makeEl(doc, 'div', 'fcmp-manifest-modal-body');
+    this.manifestModal.append(manifestModalHead, this.manifestModalBody);
 
     // Separate Action Zone 1: Start / Continue (+ optional clean chapter restart)
     const primaryActions = makeEl(doc, 'div', 'fcmp-actions-primary');
@@ -1201,6 +1583,16 @@ export class FrontCampaignController {
     this.replayList.id = 'campaign-replay-list';
     this.replaySection.appendChild(this.replayList);
 
+    this.broadcastSubsection = makeEl(doc, 'div', 'fcmp-broadcast-archive');
+    this.broadcastSubsection.hidden = true;
+    this.broadcastSubsection.appendChild(
+      makeEl(doc, 'div', 'lb', t('uiFront.campaign.broadcastArchiveTitle', undefined, 'PUBLIC BROADCASTS'))
+    );
+    this.broadcastList = makeEl(doc, 'div', 'fcmp-broadcast-list');
+    this.broadcastList.id = 'campaign-broadcast-list';
+    this.broadcastSubsection.appendChild(this.broadcastList);
+    this.replaySection.appendChild(this.broadcastSubsection);
+
     // Separate Action Zone 3: 2-Step Confirmed Reset panel
     this.resetConfirmBox = makeEl(doc, 'div', 'fcmp-reset-confirm');
     this.resetConfirmBox.id = 'campaign-reset-confirm';
@@ -1231,6 +1623,7 @@ export class FrontCampaignController {
       diffRow,
       briefingBox,
       this.homeRow,
+      this.homeHistorySection,
       this.manifestBox,
       primaryActions,
       secondaryActions,
@@ -1240,7 +1633,7 @@ export class FrontCampaignController {
 
     workspace.append(this.commandRail, this.detailPanel);
     body.append(this.noticeBanner, workspace);
-    this.root.append(bar, body);
+    this.root.append(bar, body, this.manifestModal);
     host.appendChild(this.root);
 
     this._viewModel = buildCampaignMenuViewModel(this._store, {
@@ -1274,6 +1667,36 @@ export class FrontCampaignController {
 
   get isResetConfirmOpen(): boolean {
     return this._resetConfirmOpen;
+  }
+
+  get isArchiveOpen(): boolean {
+    return Boolean(this._archiveDrawer?.isOpen());
+  }
+
+  get archiveDrawer(): CampaignArchiveDrawer | null {
+    return this._archiveDrawer;
+  }
+
+  get isManifestModalOpen(): boolean {
+    return this._manifestModalOpen;
+  }
+
+  private async _persistStoreIfSafe(): Promise<void> {
+    if (!this._viewModel.preservesIncompatibleSave && !this._storageError && this._storage) {
+      await this._storage.saveCampaignProfiles(this._store, { nowIso: this._nowIso() });
+    }
+  }
+
+  private _disposeOverlays(): void {
+    this._manifestModalOpen = false;
+    if (this._archiveDrawer) {
+      this._archiveDrawer.dispose();
+      this._archiveDrawer = null;
+    }
+    if (this._broadcastStage) {
+      this._broadcastStage.dispose();
+      this._broadcastStage = null;
+    }
   }
 
   private _nowIso(): string {
@@ -1384,6 +1807,7 @@ export class FrontCampaignController {
     this._stopGamepadLoop();
     this._replayOpen = false;
     this._resetConfirmOpen = false;
+    this._disposeOverlays();
     this.root.hidden = true;
     this._cb.onBack?.();
     if (options.restoreFocus !== false) {
@@ -1401,8 +1825,16 @@ export class FrontCampaignController {
     if (changed) {
       this._replayOpen = false;
       this._resetConfirmOpen = false;
+      this._manifestModalOpen = false;
     }
     this.render();
+    if (changed && this._archiveDrawer?.isOpen()) {
+      const profile = this._store.commands[this._selectedCommandId];
+      this._archiveDrawer.update(
+        createArchiveLedgerFromProfile(profile, { timestampIso: this._nowIso() }),
+        buildArchiveReaderContextForProfile(profile, this._catalog)
+      );
+    }
     if (opts.focusCard) {
       this.focusSelectedCommandCard();
     }
@@ -1414,9 +1846,103 @@ export class FrontCampaignController {
     this._store = nextStore;
     this._cb.onStoreChange?.(this._store);
     this.render();
-    if (!this._viewModel.preservesIncompatibleSave && !this._storageError && this._storage) {
-      await this._storage.saveCampaignProfiles(this._store, { nowIso: this._nowIso() });
+    await this._persistStoreIfSafe();
+  }
+
+  /** Opens the lazily-created Vesper Street Archive drawer synced to the active command profile. */
+  openArchiveDrawer(selectItemId?: string): ArchiveReaderView {
+    if (!this._archiveDrawer) {
+      this._archiveDrawer = createCampaignArchiveDrawer({
+        parentEl: this.root,
+        onLedgerChange: (nextLedger: ArchiveEncounterLedger) => {
+          void this._handleArchiveLedgerChange(nextLedger);
+        },
+        onClose: () => {
+          if (this.isOpen) {
+            this.btnArchive.focus?.();
+          }
+        },
+      });
     }
+    const profile = this._store.commands[this._selectedCommandId];
+    const ledger = createArchiveLedgerFromProfile(profile, { timestampIso: this._nowIso() });
+    const context = buildArchiveReaderContextForProfile(profile, this._catalog);
+    return this._archiveDrawer.open(ledger, context, selectItemId);
+  }
+
+  closeArchiveDrawer(): void {
+    if (this._archiveDrawer?.isOpen()) {
+      this._archiveDrawer.close();
+    }
+  }
+
+  private async _handleArchiveLedgerChange(nextLedger: ArchiveEncounterLedger): Promise<void> {
+    const synced = syncArchiveLedgerToProfile(this._store, nextLedger, this._nowIso());
+    if (synced.addedIds.length === 0) return;
+    this._store = synced.store;
+    this._cb.onStoreChange?.(this._store);
+    this.render();
+    await this._persistStoreIfSafe();
+  }
+
+  /** Declines an available home visit (`ARCHIVE FOR LATER`), saving the profile and refreshing the desk. */
+  async declineAvailableHomeVisit(visitId?: CampaignHomeVisitId): Promise<CampaignProfileStore> {
+    const targetId = visitId ?? this._viewModel.selectedCommand.availableHomeVisit?.visitId;
+    if (!targetId) return this._store;
+    const res = declineHomeVisit(
+      this._store,
+      {
+        commandId: this._selectedCommandId,
+        visitId: targetId,
+        timestampIso: this._nowIso(),
+      },
+      this._catalog
+    );
+    if (res.store === this._store) return this._store;
+    this._store = res.store;
+    this._cb.onStoreChange?.(this._store);
+    this.render();
+    await this._persistStoreIfSafe();
+    return this._store;
+  }
+
+  /** Toggles the full Day-12 Last Freight Manifest viewer modal for a completed command. */
+  toggleManifestModal(force?: boolean): boolean {
+    if (!this._viewModel.selectedCommand.manifestSummary) {
+      this._manifestModalOpen = false;
+      this.render();
+      return false;
+    }
+    const next = force === undefined ? !this._manifestModalOpen : Boolean(force);
+    this._manifestModalOpen = next;
+    this.render();
+    if (next) {
+      this.btnCloseManifest.focus?.();
+    } else {
+      this.btnViewManifest.focus?.();
+    }
+    return this._manifestModalOpen;
+  }
+
+  /** Opens a broadcast archive replay with full command & Aurelia Broadcast 3 continuity context. */
+  openBroadcastReplay(broadcastId: CampaignBroadcastId): CampaignBroadcastStage {
+    const playOptions = buildBroadcastReplayOptions(this._store, this._selectedCommandId, broadcastId);
+    this._cb.onOpenBroadcast?.(broadcastId, playOptions);
+    if (!this._broadcastStage) {
+      this._broadcastStage = createCampaignBroadcastStage({
+        parentEl: this.root,
+        onClose: () => {
+          if (this.isOpen) {
+            const btn = this.broadcastList.querySelector<HTMLElement>(
+              `[data-campaign-broadcast-replay="${broadcastId}"]`
+            );
+            (btn ?? this.btnReplayToggle).focus?.();
+          }
+        },
+      });
+    }
+    this._broadcastStage.open(broadcastId, playOptions);
+    return this._broadcastStage;
   }
 
   toggleReplayDrawer(force?: boolean): void {
@@ -1430,7 +1956,10 @@ export class FrontCampaignController {
     if (next) this._resetConfirmOpen = false;
     this.render();
     if (next) {
-      focusFirstInteractive(this.replayList, '[data-campaign-replay-target]');
+      const target =
+        focusFirstInteractive(this.replayList, '[data-campaign-replay-target]') ??
+        focusFirstInteractive(this.broadcastList, '[data-campaign-broadcast-replay]');
+      target?.focus?.();
     } else {
       this.btnReplayToggle.focus?.();
     }
@@ -1476,11 +2005,29 @@ export class FrontCampaignController {
     return this._store;
   }
 
-  /** Layered Back/Escape/Controller-B handler: cancels Reset Confirm -> closes Replay -> closes Desk. */
-  handleBackAction(): 'cancelled_reset' | 'closed_replay' | 'closed_desk' {
+  /** Layered Back/Escape/Controller-B handler: cancels Reset -> overlays -> Replay -> closes Desk. */
+  handleBackAction():
+    | 'cancelled_reset'
+    | 'closed_broadcast'
+    | 'closed_archive'
+    | 'closed_manifest'
+    | 'closed_replay'
+    | 'closed_desk' {
     if (this._resetConfirmOpen) {
       this.cancelResetConfirmation();
       return 'cancelled_reset';
+    }
+    if (this._broadcastStage && !this._broadcastStage.root.hidden) {
+      this._broadcastStage.close();
+      return 'closed_broadcast';
+    }
+    if (this._archiveDrawer?.isOpen()) {
+      this._archiveDrawer.close();
+      return 'closed_archive';
+    }
+    if (this._manifestModalOpen) {
+      this.toggleManifestModal(false);
+      return 'closed_manifest';
     }
     if (this._replayOpen) {
       this.toggleReplayDrawer(false);
@@ -1670,6 +2217,16 @@ export class FrontCampaignController {
     } else {
       this.detailDiscoveries.hidden = true;
     }
+    if (sel.archiveCount > 0) {
+      this.detailArchiveCount.hidden = false;
+      this.detailArchiveCount.textContent = t(
+        'uiFront.campaign.archivePapersCount',
+        { count: sel.archiveCount },
+        `${sel.archiveCount} ON FILE`
+      );
+    } else {
+      this.detailArchiveCount.hidden = true;
+    }
 
     // 4. Difficulty selector
     for (const btn of this.diffGroup.querySelectorAll<HTMLButtonElement>('[data-campaign-difficulty]')) {
@@ -1687,7 +2244,7 @@ export class FrontCampaignController {
     this.briefingTitle.textContent = sel.primaryAction.sublabel;
     this.briefingMeta.textContent = sel.currentBriefingMeta;
 
-    // 6. Optional available Home Visit
+    // 6. Optional available Home Visit + Decline (Archive for Later) + Recorded Favor Dossier
     if (sel.availableHomeVisit) {
       this.homeRow.hidden = false;
       this.btnHomeVisit.textContent = t(
@@ -1699,13 +2256,113 @@ export class FrontCampaignController {
       this.homeRow.hidden = true;
     }
 
-    // 7. Last Lift manifest card (only when ending completed)
-    if (sel.manifestSummary) {
-      this.manifestBox.hidden = false;
-      this.manifestTitle.textContent = `${sel.manifestSummary.roadName} · ${sel.manifestSummary.optionLabel}`;
-      this.manifestDetail.textContent = sel.manifestSummary.outcomeSummary;
+    if (sel.homeHistory.length > 0) {
+      this.homeHistorySection.hidden = false;
+      const historyNodes: HTMLElement[] = [];
+      for (const item of sel.homeHistory) {
+        const card = makeEl(doc, 'div', `fcmp-home-history-item${item.state === 'declined' ? ' is-declined' : ''}`);
+        card.dataset.homeVisitId = item.visitId;
+        card.dataset.homeVisitState = item.state;
+
+        const head = makeEl(doc, 'div', 'fcmp-home-history-head');
+        head.append(
+          makeEl(doc, 'strong', 'fcmp-home-history-title', `${item.homeTitle} · ${item.title}`),
+          makeEl(doc, 'span', 'ch', item.statusLabel)
+        );
+        card.appendChild(head);
+
+        if (item.choiceLabel) {
+          card.appendChild(makeEl(doc, 'div', 'fcmp-home-history-choice', item.choiceLabel));
+        }
+        card.appendChild(makeEl(doc, 'p', 'fcmp-home-history-summary', item.summary));
+
+        if (item.favorTitles.length > 0) {
+          const pills = makeEl(doc, 'div', 'fcmp-favor-pills');
+          for (const favorTitle of item.favorTitles) {
+            pills.appendChild(makeEl(doc, 'span', 'fcmp-favor-pill fcamp-favor-pill', favorTitle));
+          }
+          card.appendChild(pills);
+        }
+        historyNodes.push(card);
+      }
+      this.homeHistoryList.replaceChildren(...historyNodes);
     } else {
+      this.homeHistorySection.hidden = true;
+      this.homeHistoryList.replaceChildren();
+    }
+
+    // 7. Last Lift manifest card (only when ending completed — zero grades, zero percentages)
+    if (sel.manifestSummary) {
+      const m = sel.manifestSummary;
+      this.manifestBox.hidden = false;
+      this.manifestTitle.textContent = `${m.roadName} (${m.gridCoord}) · ${m.optionLabel}`;
+
+      const makeManifestField = (label: string, value: string): HTMLElement => {
+        const cell = makeEl(doc, 'div', 'fcmp-manifest-field');
+        cell.append(
+          makeEl(doc, 'span', 'fcmp-manifest-field-label', label),
+          makeEl(doc, 'span', 'fcmp-manifest-field-val', value)
+        );
+        return cell;
+      };
+
+      this.manifestGrid.replaceChildren(
+        makeManifestField(t('uiFront.campaign.manifestCallsign', undefined, 'CALLSIGN'), m.callsign),
+        makeManifestField(
+          t('uiFront.campaign.manifestRoad', undefined, 'APPROACH ROAD'),
+          `${m.roadName} · ${m.gridCoord}`
+        ),
+        makeManifestField(t('uiFront.campaign.manifestPassengers', undefined, 'BOARDED GROUP'), m.passengerGroup),
+        makeManifestField(t('uiFront.campaign.manifestCargo', undefined, 'CARGO & WEIGHT'), m.cargoWeightLine),
+        makeManifestField(t('uiFront.campaign.manifestDocked', undefined, 'DOCKED'), m.dockedAtLabel)
+      );
+      this.manifestDetail.textContent = m.outcomeSummary;
+      this.btnViewManifest.setAttribute('aria-expanded', String(this._manifestModalOpen));
+
+      this.manifestModal.hidden = !this._manifestModalOpen;
+      if (this._manifestModalOpen) {
+        const makeModalBlock = (heading: string, text: string): HTMLElement => {
+          const blk = makeEl(doc, 'div', 'fcmp-manifest-modal-block');
+          blk.append(makeEl(doc, 'span', 'lb', heading), makeEl(doc, 'p', 'fcmp-manifest-modal-text', text));
+          return blk;
+        };
+        const modalBlocks: HTMLElement[] = [
+          makeModalBlock(
+            t('uiFront.campaign.manifestDispatchHeader', undefined, 'JOINT YARD DOCKING RECORD'),
+            `${m.callsign} · ${m.roadName} (${m.gridCoord}) · ${m.dockedAtLabel}`
+          ),
+          makeModalBlock(
+            t('uiFront.campaign.manifestPassengers', undefined, 'BOARDED PASSENGER GROUP'),
+            `${m.passengerGroup} (${m.optionLabel})`
+          ),
+          makeModalBlock(t('uiFront.campaign.manifestCargo', undefined, 'CARGO & WEIGHT'), m.cargoWeightLine),
+          makeModalBlock(t('uiFront.campaign.manifestArrival', undefined, 'UPPER SLAB ARRIVAL'), m.arrivalOutcome),
+        ];
+        if (m.leftBehindGroup || m.leftBehindCall) {
+          const acrossText =
+            m.leftBehindGroup && m.leftBehindCall
+              ? `${m.leftBehindGroup} — ${m.leftBehindCall}`
+              : m.leftBehindCall || m.leftBehindGroup;
+          modalBlocks.push(
+            makeModalBlock(t('uiFront.campaign.manifestAcrossGap', undefined, 'ACROSS THE GAP'), acrossText)
+          );
+        }
+        if (m.localModifierSummary || m.epilogueHook) {
+          const epilogueText = [m.localModifierSummary, m.epilogueHook].filter(Boolean).join(' ');
+          modalBlocks.push(
+            makeModalBlock(t('uiFront.campaign.manifestEpilogue', undefined, 'EPILOGUE RECORD'), epilogueText)
+          );
+        }
+        this.manifestModalBody.replaceChildren(...modalBlocks);
+      } else {
+        this.manifestModalBody.replaceChildren();
+      }
+    } else {
+      this._manifestModalOpen = false;
       this.manifestBox.hidden = true;
+      this.manifestGrid.replaceChildren();
+      this.manifestModal.hidden = true;
+      this.manifestModalBody.replaceChildren();
     }
 
     // 8. Primary Start / Continue / Resume Objective (+ optional Clean Restart)
@@ -1748,8 +2405,40 @@ export class FrontCampaignController {
       replayNodes.push(row);
     }
     this.replayList.replaceChildren(...replayNodes);
-    if (!this.replaySection.hidden) {
+    if (!this.replaySection.hidden && replayNodes.length > 0) {
       syncRovingTabindex(this.replayList, '[data-campaign-replay-target]');
+    }
+
+    if (sel.broadcastEntries.length > 0) {
+      this.broadcastSubsection.hidden = false;
+      const bNodes: HTMLElement[] = [];
+      for (const bEntry of sel.broadcastEntries) {
+        const bRow = makeEl(doc, 'button', 'fcmp-replay-row');
+        bRow.type = 'button';
+        bRow.dataset.campaignBroadcastReplay = bEntry.broadcastId;
+        const left = makeEl(doc, 'span', 'fcmp-replay-copy');
+        const top = makeEl(doc, 'span', 'fcmp-replay-top');
+        top.append(
+          makeEl(doc, 'span', 'fcmp-replay-tag', bEntry.label),
+          makeEl(doc, 'strong', 'fcmp-replay-title', bEntry.title)
+        );
+        left.appendChild(top);
+        const actionTag = makeEl(
+          doc,
+          'span',
+          'fcmp-replay-go',
+          t('uiFront.campaign.watchBroadcast', undefined, 'WATCH')
+        );
+        bRow.append(left, actionTag);
+        bNodes.push(bRow);
+      }
+      this.broadcastList.replaceChildren(...bNodes);
+      if (!this.replaySection.hidden) {
+        syncRovingTabindex(this.broadcastList, '[data-campaign-broadcast-replay]');
+      }
+    } else {
+      this.broadcastSubsection.hidden = true;
+      this.broadcastList.replaceChildren();
     }
 
     // 10. Separate 2-step Confirmed Reset
@@ -1773,6 +2462,7 @@ export class FrontCampaignController {
 
   destroy(): void {
     this._stopGamepadLoop();
+    this._disposeOverlays();
     this._ownedStorage?.destroy();
     this._ownedStorage = null;
   }
@@ -1789,12 +2479,16 @@ export class FrontCampaignController {
   private _collectVisibleDetailControls(): HTMLElement[] {
     const candidates: HTMLElement[] = [
       this.btnBack,
+      this.btnArchive,
       this.btnPrimary,
       this.btnCleanRestart,
       this.btnHomeVisit,
+      this.btnDeclineHomeVisit,
+      this.btnViewManifest,
       this.btnReplayToggle,
       this.btnReset,
       ...this.replayList.querySelectorAll<HTMLElement>('[data-campaign-replay-target]'),
+      ...this.broadcastList.querySelectorAll<HTMLElement>('[data-campaign-broadcast-replay]'),
     ];
     return candidates.filter((el) => !isElementHidden(el, this.root) && !isElementDisabled(el));
   }
@@ -1879,11 +2573,31 @@ export class FrontCampaignController {
       void this._cb.onLaunch?.(clean);
     });
 
+    this.btnArchive.addEventListener('click', () => {
+      this._cb.onUiClick?.();
+      this.openArchiveDrawer();
+    });
+
     this.btnHomeVisit.addEventListener('click', () => {
       const visit = this._viewModel.selectedCommand.availableHomeVisit;
       if (!visit) return;
       this._cb.onUiClick?.();
       void this._cb.onLaunch?.(visit.launch);
+    });
+
+    this.btnDeclineHomeVisit.addEventListener('click', () => {
+      this._cb.onUiClick?.();
+      void this.declineAvailableHomeVisit();
+    });
+
+    this.btnViewManifest.addEventListener('click', () => {
+      this._cb.onUiClick?.();
+      this.toggleManifestModal();
+    });
+
+    this.btnCloseManifest.addEventListener('click', () => {
+      this._cb.onUiClick?.();
+      this.toggleManifestModal(false);
     });
 
     this.btnReplayToggle.addEventListener('click', () => {
@@ -1901,8 +2615,24 @@ export class FrontCampaignController {
       void this._cb.onLaunch?.(entry.launch);
     });
 
+    this.broadcastList.addEventListener('click', (e: Event) => {
+      const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-campaign-broadcast-replay]');
+      const broadcastId = btn?.dataset?.campaignBroadcastReplay as CampaignBroadcastId | undefined;
+      if (!broadcastId) return;
+      const entry = this._viewModel.selectedCommand.broadcastEntries.find((item) => item.broadcastId === broadcastId);
+      if (!entry) return;
+      this._cb.onUiClick?.();
+      this.openBroadcastReplay(entry.broadcastId);
+    });
+
     bindRovingGroup(this.replayList, {
       itemSelector: '[data-campaign-replay-target]',
+      orientation: 'vertical',
+      activateOnMove: false,
+    });
+
+    bindRovingGroup(this.broadcastList, {
+      itemSelector: '[data-campaign-broadcast-replay]',
       orientation: 'vertical',
       activateOnMove: false,
     });

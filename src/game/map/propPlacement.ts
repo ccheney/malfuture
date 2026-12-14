@@ -57,10 +57,21 @@ export const NON_BLOCKING_AMBIENT_PROPS = new Set([
   ...SOLARPUNK_NON_BLOCKING_AMBIENT_PROPS,
 ]);
 
+export const CAMPAIGN_PASSABLE_STREET_PROP_TYPES = [
+  'campaign_paint_loading_bay',
+  'campaign_paint_broken_yellow',
+  'campaign_paint_lane_arrow',
+  'campaign_plate_idle',
+  'campaign_plate_armed',
+  'campaign_plate_handover',
+  'campaign_door_shutter_open',
+] as const;
+
 export const PASSABLE_OVERHEAD_PROPS = new Set<string>([
   ...WAVE6_PASSABLE_PROP_TYPES,
   ...WAVE7_PASSABLE_PROP_TYPES,
   ...SOLARPUNK_PASSABLE_PROP_TYPES,
+  ...CAMPAIGN_PASSABLE_STREET_PROP_TYPES,
 ]);
 
 /** Whether a prop of `type` blocks the tile it stands on for walking (the audit's rule). */

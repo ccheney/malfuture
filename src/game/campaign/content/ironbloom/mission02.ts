@@ -23,12 +23,8 @@ import {
 } from '../../authoring/types.js';
 import { getCampaignMission } from '../../catalog.js';
 import { DEFAULT_CHECKPOINT_PRESERVED_FIELDS, type CampaignDifficultyId, type SurveyGridCoord } from '../../types.js';
-import {
-  CampaignScenarioEngine,
-  computeCanonicalHash,
-  type CampaignScenarioOutcome,
-  type CampaignScenarioRuntimeDef,
-} from '../../runtime/index.js';
+import { CampaignScenarioEngine, computeCanonicalHash } from '../../runtime/scenarioEngine.js';
+import type { CampaignScenarioOutcome, CampaignScenarioRuntimeDef } from '../../runtime/types.js';
 import { CampaignPatrolDirector, type EncounterScenarioDef } from '../../encounters/index.js';
 import { getCampaignNetCommandFailureReason } from '../../chapterRoster.js';
 import {

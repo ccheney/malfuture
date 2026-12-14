@@ -1455,6 +1455,7 @@ export interface CampaignHudControllerOptions {
   readonly onProceed?: () => void;
   readonly onReplay?: () => void;
   readonly onReturnToDesk?: (fromSurface: 'briefing' | 'defeat' | 'debrief') => void;
+  readonly onOpenArchive?: () => void;
 }
 
 export interface CampaignHudSyncOverrides {
@@ -1785,8 +1786,15 @@ export class CampaignHudController {
 
     const bookHead = el(doc, 'header', 'chud-book-head');
     bookHead.appendChild(el(doc, 'h2', 'chud-book-title', 'BRIEFING BOOK'));
+    const bookHeadActions = el(doc, 'div', 'chud-book-head-actions');
+    if (options.onOpenArchive) {
+      const btnBookArchive = makeBtn(doc, 'bt chud-book-archive', 'ARCHIVE', 'Open Street Archive');
+      btnBookArchive.addEventListener('click', () => this._options.onOpenArchive?.());
+      bookHeadActions.appendChild(btnBookArchive);
+    }
     this.btnBookClose = makeBtn(doc, 'bt chud-book-close', 'CLOSE', 'Close Briefing Book');
-    bookHead.appendChild(this.btnBookClose);
+    bookHeadActions.appendChild(this.btnBookClose);
+    bookHead.appendChild(bookHeadActions);
 
     const bookTablist = el(doc, 'div', 'chud-book-tabs');
     bookTablist.setAttribute('role', 'tablist');
@@ -2001,6 +2009,11 @@ export class CampaignHudController {
     this.btnDebriefReplay = makeBtn(doc, 'bt chud-btn-replay', 'REPLAY MISSION');
     this.btnDebriefProceed = makeBtn(doc, 'bt pr chud-btn-proceed', 'PROCEED');
     debriefFoot.appendChild(this.btnDebriefDesk);
+    if (options.onOpenArchive) {
+      const btnDebriefArchive = makeBtn(doc, 'bt chud-btn-archive', 'STREET ARCHIVE');
+      btnDebriefArchive.addEventListener('click', () => this._options.onOpenArchive?.());
+      debriefFoot.appendChild(btnDebriefArchive);
+    }
     debriefFoot.appendChild(this.btnDebriefReplay);
     debriefFoot.appendChild(this.btnDebriefProceed);
     bindRovingGroup(debriefFoot, { itemSelector: 'button', orientation: 'horizontal', activateOnMove: false });
@@ -2036,8 +2049,11 @@ export class CampaignHudController {
     this.btnDefeatDesk.addEventListener('click', () => this._options.onReturnToDesk?.('defeat'));
     this.btnDebriefProceed.addEventListener('click', () => this._options.onProceed?.());
     this.btnDebriefReplay.addEventListener('click', () => {
-      this.freshRestart();
-      this._options.onReplay?.();
+      if (this._options.onReplay) {
+        this._options.onReplay();
+      } else {
+        this.freshRestart();
+      }
     });
     this.btnDebriefDesk.addEventListener('click', () => this._options.onReturnToDesk?.('debrief'));
 
