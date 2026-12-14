@@ -35,6 +35,7 @@ import {
   type Passage,
 } from './countdownPassage.js';
 import { canFocusObjective, clearApproach, planTimedAssault } from './timedAssault.js';
+import { openingAt } from './battleOpenings.js';
 import { defendObjectives, friendlyCountdown, friendlyObjectives } from './objectiveDefense.js';
 import { sendWonderSapper } from './wonderCapture.js';
 import { chooseSacredSite, occupySacredSite, sacredLeader } from './sacredSites.js';
@@ -3737,7 +3738,13 @@ export class AISquadCommander {
     }
     if (ownedRelays >= this.maxRelays || targets.length === 0) return;
 
+    const recentlyExposed = (node: (typeof targets)[number]) => {
+      const gap = openingAt(perceptionSnap, node.owner, node);
+      return !!gap && gap.remaining < 3 && dist2D(node.x, node.z, home.x, home.z) < 85;
+    };
     targets.sort((a, b) => {
+      const chance = Number(recentlyExposed(b)) - Number(recentlyExposed(a));
+      if (chance) return chance;
       const aNeutral = a.owner < 0 ? 0 : 1;
       const bNeutral = b.owner < 0 ? 0 : 1;
       if (aNeutral !== bNeutral) return aNeutral - bNeutral;
@@ -3977,11 +3984,15 @@ export class AISquadCommander {
     });
     if (candidates.length === 0) return;
 
-    candidates.sort(
-      (a, b) =>
-        this._scoreLandmarkForAI(a, home.x, home.z, lowPowerUrgency, needsRecon) -
-        this._scoreLandmarkForAI(b, home.x, home.z, lowPowerUrgency, needsRecon)
-    );
+    const priority = (site: KnownLandmark) => {
+      const gap = openingAt(perceptionSnap, site.owner, site);
+      const nearby = dist2D(home.x, home.z, site.x, site.z) <= 85;
+      return (
+        this._scoreLandmarkForAI(site, home.x, home.z, lowPowerUrgency, needsRecon) -
+        (gap && nearby && gap.remaining < 3 ? 24 : 0)
+      );
+    };
+    candidates.sort((a, b) => priority(a) - priority(b));
 
     const target = candidates[0];
     const targetDist = dist2D(target.x, target.z, home.x, home.z);
@@ -5170,7 +5181,9 @@ export class AISquadCommander {
     }
 
     const bypassCooldown = timedAssault || redirectWave || Boolean(crisisPolicy?.launchImmediately);
-    if (!bypassCooldown && this.waveTimer < effectiveCooldown) return;
+    const waiting = !bypassCooldown && this.waveTimer < effectiveCooldown;
+    const checkOpening = skirmish && !!perceptionSnap?.battleOpenings?.length;
+    if (waiting && !checkOpening) return;
     const minForce = skirmish ? minimumColumnSize(this.difficulty) : effectiveWaveSize;
     if (readyUnits.length < effectiveReserve + minForce) return;
 
@@ -5197,25 +5210,22 @@ export class AISquadCommander {
     readyUnits.sort((a, b) => assaultOrderScore(b) - assaultOrderScore(a));
     const squad = readyUnits.slice(0, readyUnits.length - effectiveReserve);
 
-    if (
+    const priorWave =
       !allInPush &&
       activeWaveCount > 0 &&
       squad.length < targetWaveSize + 2 &&
-      this.waveTimer < effectiveCooldown * 1.25
-    ) {
-      return;
-    }
+      this.waveTimer < effectiveCooldown * 1.25;
 
     // Let reinforcements join a repeat push instead of spending each new
     // tank as it arrives. A long lull still permits a smaller column.
-    if (
+    const regrouping =
       skirmish &&
       isHighAggroDiff &&
       now >= 360 &&
       this.waveTimer < effectiveCooldown * 2.5 &&
-      squad.length < Math.ceil(targetWaveSize * 0.65)
-    )
-      return;
+      squad.length < Math.ceil(targetWaveSize * 0.65);
+    const delay = waiting || priorWave || regrouping;
+    if (delay && !checkOpening) return;
 
     // Plan the route from the troops, so a surviving group can finish the
     // production buildings beside it after the yard falls.
@@ -5236,7 +5246,7 @@ export class AISquadCommander {
     const canRaid = skirmish && isHighAggroDiff && this.waveTimer >= effectiveCooldown * 2 && power >= 8;
     const regularForce = hasAssaultForce(squad.length, power, effectiveWaveSize, this.difficulty);
     const objective =
-      skirmish && (regularForce || canRaid)
+      skirmish && (regularForce || canRaid || (checkOpening && power >= 8))
         ? chooseBaseAssault(
             this.sim,
             this.team,
@@ -5247,9 +5257,11 @@ export class AISquadCommander {
             crisis?.enemyTeam
           )
         : null;
+    if (delay && !objective?.followUp) return;
     // Cut the head-count requirement only for a real strike force able to contest a known base.
     if (squad.length < effectiveWaveSize) {
-      if (!objective?.canContest || (!regularForce && objective.opposition > power * 0.65)) return;
+      if (!objective?.canContest || (!regularForce && !objective.followUp && objective.opposition > power * 0.65))
+        return;
     }
 
     // For a known base, the approach waypoint below doubles as the rally.

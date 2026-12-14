@@ -2,6 +2,7 @@
 import { BUILDINGS, UNITS } from '../config.js';
 import { isAllyTeamFor, isEnemyTeamFor } from './aiHelpers.js';
 import { finalCoreVault } from './coreMissions.js';
+import { openingAt } from './battleOpenings.js';
 import {
   computeUnitThreatValue,
   type AIPerceptionSnapshot,
@@ -67,6 +68,7 @@ export interface AssaultObjective {
   target: KnownEnemyBuilding;
   opposition: number;
   canContest: boolean;
+  followUp?: boolean;
 }
 
 /**
@@ -84,7 +86,7 @@ export function chooseBaseAssault(
 ): AssaultObjective | null {
   const buildings = snap?.knownEnemyBuildings;
   if (!buildings?.size) return null;
-  const anchors = new Map<number, { target: KnownEnemyBuilding; value: number }>();
+  const anchors = new Map<number, { target: KnownEnemyBuilding; value: number; followUp: boolean }>();
   const now = sim?.time ?? 0;
   // A socketed core can make a tech center more valuable than the yard
   // next to it. Require both a known socket and a matching building owner.
@@ -103,14 +105,21 @@ export function chooseBaseAssault(
     const travel = Math.hypot(b.x - origin.x, b.z - origin.z);
     const age = Math.max(0, now - b.lastSeen);
     const damaged = 1 - b.hpEst / Math.max(1, b.maxHp);
-    const value = priority - travel * 0.32 - Math.min(12, age / 6) + damaged * 20;
-    if (value > (anchors.get(b.team)?.value ?? -Infinity)) anchors.set(b.team, { target: b, value });
+    const opening = travel <= 100 && age <= 2 ? openingAt(snap, b.team, b) : undefined;
+    const followUp = !!opening && power >= Math.max(8, opening.remaining * 0.9);
+    const value =
+      priority -
+      travel * 0.32 -
+      Math.min(12, age / 6) +
+      damaged * 20 +
+      (followUp ? Math.min(42, 20 + opening.loss) : 0);
+    if (value > (anchors.get(b.team)?.value ?? -Infinity)) anchors.set(b.team, { target: b, value, followUp });
   }
 
   let best: AssaultObjective | null = null;
   let bestScore = -Infinity;
   const ratio = difficulty === 'easy' ? 1.2 : difficulty === 'normal' ? 1 : difficulty === 'hard' ? 0.85 : 0.78;
-  for (const { target, value } of anchors.values()) {
+  for (const { target, value, followUp } of anchors.values()) {
     const defends = (asset: Point & { team: number }): boolean => {
       const dx = asset.x - target.x;
       const dz = asset.z - target.z;
@@ -138,7 +147,7 @@ export function chooseBaseAssault(
       (target.team === priorityTeam ? 10 : 0) -
       Math.min(60, (30 * opposition) / Math.max(1, power));
     if (!best || (canContest !== best.canContest ? canContest : score > bestScore)) {
-      best = { target, opposition, canContest };
+      best = { target, opposition, canContest, followUp: followUp && canContest };
       bestScore = score;
     }
   }

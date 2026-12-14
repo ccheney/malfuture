@@ -35,6 +35,7 @@ import type {
 import { AEGIS_SHIELD_MAX_HP } from '../strategySystem.js';
 import { forEachMapTile, isAllyTeamFor, isEnemyTeamFor } from './aiHelpers.js';
 import { countBuildingThreat, countUnitThreat, EnemyIntel, type CounterIntel } from './enemyIntel.js';
+import { BattleMemory, type BattleOpening } from './battleOpenings.js';
 
 export type { CounterIntel, RivalIntel } from './enemyIntel.js';
 
@@ -1221,6 +1222,7 @@ export interface AIPerceptionSnapshot {
   knownNeutralGuards: Map<number, KnownNeutralGuard>;
   observedThreats: ObservedThreats;
   counterIntel?: CounterIntel;
+  battleOpenings?: readonly BattleOpening[];
   inferredEnemySpawns: InferredSpawn[];
   inferredEnemyBases: InferredBase[];
   exposedRelics: KnownRelic[];
@@ -1368,6 +1370,7 @@ function isBuildingInLiveVision(
 }
 
 export class AIPerception {
+  private readonly _battles = new BattleMemory();
   private readonly _enemyIntel = new EnemyIntel();
   private _counterIntel?: CounterIntel;
   private _lastOwnLoss?: EntityLossRecord;
@@ -1653,6 +1656,8 @@ export class AIPerception {
     this._updateGauntletIntel();
 
     this._cachedSnapshot = this._buildSnapshot();
+    if (this.diffConfig.id !== 'easy')
+      this._cachedSnapshot.battleOpenings = this._battles.observe(sim, this._cachedSnapshot);
     return this._cachedSnapshot;
   }
 

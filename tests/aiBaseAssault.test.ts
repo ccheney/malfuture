@@ -656,3 +656,64 @@ test('an artillery crew clears a visible forward defense before resuming its que
   action([tower]);
   assert.equal(attacks.length, 1, 'no restart while the tower is engaged');
 });
+
+function observeSiege(clock: boolean) {
+  const { sim, home, cmd, brain, perception, moves } = battlefield();
+  const site = { ...building(50, 1, 128, clock ? 'wonder' : 'yard'), wonderStage: 3 };
+  const defenders = squad(1, 'tank', 12, 131);
+  const rivals = squad(2, 'tank', 8, 115);
+  const own = squad(0, 'tank', 8, 62);
+  sim.units = [...own, ...defenders, ...rivals];
+  sim.buildings = [home, site];
+  if (clock)
+    sim.strategy = { wonderVictory: { team: 1, buildingId: site.id, active: true, timeLeft: 220, duration: 240 } };
+  perception.perceive(true);
+  sim.time = 701;
+  const act = (left: number, visible = true, now = 701) => {
+    sim.time = now;
+    sim.units = [...own, ...defenders.slice(0, left)];
+    sim.fog = { isWorldVisible: () => visible };
+    const snap = perception.perceive(true)!;
+    const goal = brain.evaluate(sim, snap, null, 1.5);
+    cmd.waveTimer = 3;
+    moves.length = 0;
+    cmd._handleAttackWaves({}, own, sim.fog, snap, null, goal, home);
+    return snap;
+  };
+  return { act, moves, own, site };
+}
+
+test('a nearby army exploits visible losses after the first besieger is gone, even with a full-health target', () => {
+  for (const clock of [false, true]) {
+    const { act, moves, own, site } = observeSiege(clock);
+    const snap = act(3);
+    assert.ok(snap.battleOpenings?.length);
+    assert.equal(moves.at(-1)?.x, site.x);
+    assert.ok(moves.at(-1)!.ids.length >= 5);
+    assert.ok(moves.at(-1)!.ids.every((id) => own.some((u) => u.id === id)));
+    assert.equal(act(12, true, 702).battleOpenings?.length, 0, 'a rebuilt screen closes the opening');
+    assert.equal(moves.length, 0);
+  }
+});
+
+test('lost sight, a strong defense and a distant or tiny force cannot trigger an opportunistic wave', () => {
+  for (const clock of [false, true]) {
+    const { act, moves } = observeSiege(clock);
+    assert.equal(act(11).battleOpenings?.length, 0);
+    assert.equal(moves.length, 0);
+    assert.equal(act(0, false, 702).battleOpenings?.length, 0);
+    assert.equal(moves.length, 0);
+    assert.equal(act(0, true, 703).battleOpenings?.length, 0);
+    const far = observeSiege(clock);
+    for (const u of far.own) u.z += 245;
+    far.act(0);
+    assert.equal(far.moves.length, 0);
+    const small = observeSiege(clock);
+    small.own.length = 3;
+    small.act(0);
+    assert.equal(small.moves.length, 0);
+    const stale = observeSiege(clock);
+    assert.equal(stale.act(0, true, 733).battleOpenings?.length, 0);
+    assert.equal(stale.moves.length, 0);
+  }
+});

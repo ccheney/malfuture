@@ -5,6 +5,7 @@ import type { Simulation, SimUnitState } from '../simulation.js';
 import type { VisibleEnemyLike } from './squadCommander.js';
 import { isAllyTeamFor, isEnemyTeamFor } from './aiHelpers.js';
 import { assaultPower } from './baseAssault.js';
+import { openingAt } from './battleOpenings.js';
 import type { AICrisisState } from './crisisResponse.js';
 import type { AIPerceptionSnapshot, AISimulationLike, AITeamState, AIUnitState } from './perception.js';
 
@@ -91,6 +92,11 @@ export function planTimedAssault(
   const opening = (weak || otherAttackers >= 4) && eta <= 40;
   const enough = Math.max(8, Math.min(24, Math.ceil(targetSize * 0.7 + defenses + defenders * 0.22)));
   const column = ready.length >= enough || (ready.length >= 7 && power >= enough * 2);
+  // A rival's assault may already be over. Take the opening before the
+  // defender replaces the screen, even if the structure itself is intact.
+  const gap = openingAt(snap, crisis.enemyTeam, goal);
+  if (gap && eta <= 30 && ready.length >= 5 && power >= Math.max(8, gap.remaining, defenders + 3 * defenses))
+    return true;
   if (redirect && (column || ready.length >= 8) && (eta > 90 || slack < 100 || arrivals[0] < 12)) return true;
   if (sinceWave < 20 && marching > 0) return false;
   if (opening && (column || (ready.length >= 4 && power >= 7))) return true;

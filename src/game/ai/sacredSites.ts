@@ -1,6 +1,7 @@
 /** Decisions for Sacred Resonators use scouted positions and the public victory clock. */
 import { pointToSegmentDist } from '../map/worldGraph.js';
 import { isAllyTeamFor } from './aiHelpers.js';
+import { openingAt } from './battleOpenings.js';
 import type { AIPerceptionSnapshot, AISimulationLike, AIUnitState, KnownSacredSite } from './perception.js';
 import type { VisibleEnemyLike } from './squadCommander.js';
 
@@ -52,7 +53,9 @@ export function chooseSacredSite(
       if (!unit.isDecoy && distance(site, unit) < 16) opposition += unit.threatValue;
     }
     const travel = home ? distance(home, site) + (crossingCut(snap, home, site) ? 75 : 0) : 0;
-    const cost = travel + Math.min(70, opposition * 5) - (committed?.has(site.id) ? 55 : 0);
+    const gap = openingAt(snap, site.owner, site);
+    const opportunity = gap && gap.remaining <= 6 && travel <= 100 ? 34 : 0;
+    const cost = travel + Math.min(70, opposition * 5) - (committed?.has(site.id) ? 55 : 0) - opportunity;
     if (cost < bestCost) {
       bestCost = cost;
       best = site;
