@@ -2229,16 +2229,14 @@ export class FractureStageController {
   }
 
   private _emit(kind: FractureStageEventKind, summary: string, details: Readonly<Record<string, unknown>>): void {
-    this._eventSeq += 1;
-    this._events.push(
-      Object.freeze({
-        seq: this._eventSeq,
-        simTick: this._simTick,
-        kind,
-        summary,
-        details: Object.freeze({ ...details }),
-      })
-    );
+    const entry = Object.freeze({
+      seq: ++this._eventSeq,
+      simTick: this._simTick,
+      kind,
+      summary,
+      details: Object.freeze({ ...details }),
+    });
+    this._events.push(entry);
   }
 }
 
