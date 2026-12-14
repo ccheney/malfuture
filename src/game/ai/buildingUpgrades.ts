@@ -93,6 +93,7 @@ export function planSkirmishWonder(
     ts.lowPower ||
     sim.strategy?.wonderVictory?.active ||
     goal?.allInPush ||
+    goal?.deferWonder ||
     goal?.crisisStage === 'mobilize' ||
     goal?.crisisStage === 'desperation'
   )

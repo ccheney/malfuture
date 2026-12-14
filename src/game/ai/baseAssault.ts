@@ -122,6 +122,7 @@ export function chooseBaseAssault(
     const score =
       value +
       (exposedYard ? 15 : 0) +
+      (snap?.counterIntel?.rivals.get(target.team)?.priority ?? 0) * 12 +
       (target.team === priorityTeam ? 10 : 0) -
       Math.min(60, (30 * opposition) / Math.max(1, power));
     if (!best || (canContest !== best.canContest ? canContest : score > bestScore)) {

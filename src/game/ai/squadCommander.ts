@@ -25,6 +25,7 @@ import type { WeaponDef } from '../types.js';
 import { countsTowardCombatLimit, isAllyTeamFor, isEnemyTeamFor, openingCombatLimit } from './aiHelpers.js';
 import { directAirWing } from './airWing.js';
 import { marchingToObjective, passageObjective, passingRival } from './countdownPassage.js';
+import { planTimedAssault } from './timedAssault.js';
 import { defendObjectives, friendlyCountdown, friendlyObjectives } from './objectiveDefense.js';
 import { chooseSacredSite, occupySacredSite, sacredLeader } from './sacredSites.js';
 import { chooseCoreRun, deliverCore, type RelicAssignment } from './coreMissions.js';
@@ -1325,7 +1326,7 @@ export class AISquadCommander {
         }
       : visible;
 
-    const crisisMobilizing = crisisState.stage === 'mobilize' || crisisState.stage === 'desperation';
+    const crisisMobilizing = Number.isFinite(crisisState.timeLeft);
     const siegeProto = getSiegeProtocolDirective(this.sim, this.team, perceptionSnap);
 
     // A carrier can be a scout, an engineer, or a soldier in a moving column.
@@ -1385,7 +1386,7 @@ export class AISquadCommander {
     // First cover the objective that will end the match. Units already
     // evacuating a blast or returning a core keep their orders.
     let protection: ReturnType<typeof defendObjectives> | undefined;
-    if (winning) {
+    if (winning || crisisMobilizing) {
       const evacuating = new Set([
         ...crash.evacuatedIds,
         ...strikes.scatteredUnitIds,
@@ -1393,6 +1394,8 @@ export class AISquadCommander {
         ...disasterRes.recalledAirIds,
       ]);
       if (evacuating.size) myUnits = myUnits.filter((u) => !evacuating.has(u.id));
+    }
+    if (winning) {
       if (winning.kind === 'sacred') {
         // Keep the ground sentries inside each circle. The mobile force
         // handles attacks on the approaches without vacating the sites.
@@ -1523,7 +1526,7 @@ export class AISquadCommander {
     }
 
     // 9. Tier-4 Leviathan frontline armor escort (stay inside 12-tile command aura)
-    this._handleLeviathanEscorts(myUnits);
+    if (!crisisMobilizing) this._handleLeviathanEscorts(myUnits);
 
     // 10. Urgent Substation capture when short of power, and Fortified Ruin garrisoning/ungarrisoning
     const lowPowerForSub =
@@ -1531,7 +1534,8 @@ export class AISquadCommander {
     if (!crisisMobilizing && lowPowerForSub) {
       this._handleLandmarkCapture(objectiveCtx);
     }
-    this._handleGarrisons(available, perceptionSnap, influenceMap, home, brainState, crisisState.stage);
+    if (!crisisMobilizing)
+      this._handleGarrisons(available, perceptionSnap, influenceMap, home, brainState, crisisState.stage);
 
     // 10b. Salvage Relay 2-unit capture & contesting pairs
     if (!crisisMobilizing) {
@@ -2535,7 +2539,9 @@ export class AISquadCommander {
         (doomsdayActive
           ? this._pickDoomsdayReconTarget(fog, perceptionSnap, home)
           : this._pickReconTarget(fog, perceptionSnap, home, true));
+      const clock = Number.isFinite(crisisState?.timeLeft) ? crisisState?.targetPos : null;
       const tgt =
+        clock ||
         pickFactionReconTarget({
           factionId,
           team: this.team,
@@ -2551,7 +2557,8 @@ export class AISquadCommander {
           isAttacking:
             this.lastWaveIds.size >= 4 || crisisState?.stage === 'mobilize' || crisisState?.stage === 'desperation',
           fallbackReconFn: fallbackRecon,
-        }) || fallbackRecon();
+        }) ||
+        fallbackRecon();
       if (tgt) {
         if (this.sim.castPower?.(this.team, 'recon_sweep', tgt.x, tgt.z)) {
           const key = `${Math.round(tgt.x / 10) * 10},${Math.round(tgt.z / 10) * 10}`;
@@ -4723,7 +4730,13 @@ export class AISquadCommander {
 
     const crisis = crisisState ?? brainState?.crisisState ?? this._activeCrisisState;
     const crisisStage = crisis?.stage ?? brainState?.crisisStage ?? 'none';
-    const crisisMobilizing = crisisStage === 'mobilize' || crisisStage === 'desperation';
+    const timedAssault =
+      (!this.sim.gameMode || this.sim.gameMode === 'skirmish') &&
+      this.difficulty !== 'easy' &&
+      crisis?.targetPos &&
+      Number.isFinite(crisis.timeLeft) &&
+      (crisis.kind === 'wonder' || crisis.kind === 'relic');
+    const crisisMobilizing = timedAssault || crisisStage === 'mobilize' || crisisStage === 'desperation';
     const allInPush = Boolean(brainState?.allInPush || crisisMobilizing || Number.isFinite(crisis?.timeLeft));
     const timerTarget = allInPush ? (crisis?.targetPos ?? brainState?.crisisTargetPos) : null;
     const attackGraceSec = this._getAttackGraceSec(teamState);
@@ -4779,6 +4792,19 @@ export class AISquadCommander {
       if (crisis?.kind === 'sacred' && this.sacredCaptureAssignments.has(u.id)) continue;
       if (!crisisMobilizing && this._isUnitReserved(u.id, { allowEscort: true })) continue;
       if (crisisMobilizing && this.activeDefendingIds.has(u.id)) continue;
+      if (timedAssault && (u.boardTargetId != null || this.mcvEscortIds.has(u.id))) continue;
+      if (timedAssault && crisis.targetPos && (u.anchored || u.anchorTarget)) {
+        // An anchored battery cannot accept a move order. Keep it deployed
+        // only if the objective is already within its firing envelope.
+        if (
+          u.type === 'siege' &&
+          u.anchorTarget !== false &&
+          dist2D(u.x, u.z, crisis.targetPos.x, crisis.targetPos.z) > (u.weapon?.range ?? 21)
+        ) {
+          this.sim.executeNetCommand?.(this.team, 'toggleAnchor', { unitIds: [u.id] });
+        }
+        continue;
+      }
       if (timerTarget && this.lastWaveIds.has(u.id) && u.state !== 'IDLE') {
         // Redirect a marching column when the leading countdown changes.
         // The last waypoint is the actual destination, beyond the approach
@@ -4787,8 +4813,10 @@ export class AISquadCommander {
         if (
           (u.attackTargetId != null && u.attackTargetId === crisis?.targetBuildingId) ||
           (destination && distSq2D(destination.x, destination.z, timerTarget.x, timerTarget.z) <= 18 * 18)
-        )
+        ) {
+          activeWaveCount++;
           continue;
+        }
         if (
           !u.anchored &&
           !u.anchorTarget &&
@@ -4812,7 +4840,7 @@ export class AISquadCommander {
         readyUnits.push(u);
       } else if (
         crisisMobilizing &&
-        (u.state === 'MOVING' || u.state === 'ATTACK_MOVE') &&
+        (u.state === 'MOVING' || u.state === 'ATTACK_MOVE' || (timedAssault && u.state === 'ATTACKING')) &&
         !this.lastWaveIds.has(u.id)
       ) {
         // Recall units previously walking to cover/relays/flanks into the crisis assault force
@@ -4825,8 +4853,25 @@ export class AISquadCommander {
     const crisisPolicy = crisis
       ? computeCrisisWavePolicy(crisis, targetWaveSize, readyUnits.length, this.difficulty)
       : null;
-    const effectiveWaveSize =
-      crisisPolicy && crisisPolicy.active
+    if (
+      timedAssault &&
+      !planTimedAssault(
+        this.sim,
+        this.team,
+        teamState,
+        crisis,
+        perceptionSnap,
+        readyUnits,
+        targetWaveSize,
+        this.waveTimer,
+        activeWaveCount,
+        redirectWave
+      )
+    )
+      return;
+    const effectiveWaveSize = timedAssault
+      ? readyUnits.length
+      : crisisPolicy && crisisPolicy.active
         ? crisisPolicy.minWaveSize
         : allInPush
           ? Math.min(Math.max(8, Math.round(targetWaveSize * 0.75)), targetWaveSize)
@@ -4835,8 +4880,9 @@ export class AISquadCommander {
     // not have to leave half their strength at home to meet a fixed quota.
     const screening = this.activeDefendingIds.size;
     const reserve = Math.min(this.garrisonReserve, Math.max(2, Math.floor((readyUnits.length + screening) / 3)));
-    const effectiveReserve =
-      crisisPolicy && crisisPolicy.active && crisisPolicy.garrisonReserve !== null
+    const effectiveReserve = timedAssault
+      ? 0
+      : crisisPolicy && crisisPolicy.active && crisisPolicy.garrisonReserve !== null
         ? crisisPolicy.garrisonReserve
         : allInPush
           ? siegeRole === 'attacker'
@@ -4851,7 +4897,7 @@ export class AISquadCommander {
       effectiveCooldown = Math.min(effectiveCooldown, crisisPolicy.waveCooldownSec);
     }
 
-    const bypassCooldown = redirectWave || Boolean(crisisPolicy?.launchImmediately);
+    const bypassCooldown = timedAssault || redirectWave || Boolean(crisisPolicy?.launchImmediately);
     if (!bypassCooldown && this.waveTimer < effectiveCooldown) return;
     const minForce = skirmish ? minimumColumnSize(this.difficulty) : effectiveWaveSize;
     if (readyUnits.length < effectiveReserve + minForce) return;

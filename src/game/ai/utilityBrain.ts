@@ -16,6 +16,7 @@ import { assaultPower, chooseBaseAssault, hasAssaultForce, rampedWaveSize } from
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { DOCTRINES, DIRECTIVES, MARKET_BASE_PRICE, getWonderStageCost } from '../strategySystem.js';
 import { vitrixRecovery } from './workforce.js';
+import { friendlyCountdown } from './objectiveDefense.js';
 import {
   createIdleCrisisState,
   evaluateCrisisState,
@@ -75,6 +76,7 @@ export interface AIBrainState {
   shouldExpand: boolean;
   shouldTech: boolean;
   allInPush?: boolean;
+  deferWonder?: boolean;
   contestKind?: 'sacred' | 'wonder' | 'relic' | null;
   crisisStage?: AICrisisStage;
   crisisState?: AICrisisState;
@@ -681,7 +683,8 @@ export class AIUtilityBrain {
     if (siegeRole === 'defender' && siegeCtx && siegeCtx.breachPhase !== 'intact') {
       defendRaw += siegeCtx.breachPhase === 'inner_keep' ? 0.35 : 0.2;
     }
-    const defendHome = clamp(defendRaw * w.defendHome, 0, 1.5);
+    const protecting = friendlyCountdown(sim, this.teamId) !== null;
+    const defendHome = protecting ? 1.5 : clamp(defendRaw * w.defendHome, 0, 1.5);
 
     // 2. Expand Economy
     const harvDeficit = targetHarvs > 0 ? clamp((targetHarvs - harvCount) / targetHarvs, 0, 1) : 0;
@@ -715,7 +718,9 @@ export class AIUtilityBrain {
     const bridgesOn = sim?.mutators?.bridges !== false;
     // The clock is public. The target comes only from this commander's
     // sightings and public pings, even if several victory timers overlap.
-    const threat = evaluateCrisisState(sim, this.teamId, snap, (ot) => this._isEnemyTeam(sim, ot));
+    const threat = protecting
+      ? createIdleCrisisState()
+      : evaluateCrisisState(sim, this.teamId, snap, (ot) => this._isEnemyTeam(sim, ot));
     const siegeProto = getSiegeProtocolDirective(sim, this.teamId, snap);
     const allInPush = Number.isFinite(threat.timeLeft);
     // Easy contests a live timer with ordinary waves, without the emergency
@@ -837,6 +842,7 @@ export class AIUtilityBrain {
       (!sim?.gameMode || sim.gameMode === 'skirmish') &&
       !siegeCtx &&
       !allInPush &&
+      !protecting &&
       !nom?.active &&
       !doomsdayActive &&
       time >= attackGraceSec &&
@@ -851,7 +857,7 @@ export class AIUtilityBrain {
     const powerRatio = myPower / enemyPower;
 
     let launchRaw = 0.04;
-    if (siegeRole === 'defender' || siegeProto.suppressOffensiveWaves) {
+    if (protecting || siegeRole === 'defender' || siegeProto.suppressOffensiveWaves) {
       launchRaw = 0.02;
     } else if (allInPush) {
       launchRaw = readyCombatCount >= 4 ? 1.28 : 0.78;
@@ -887,15 +893,47 @@ export class AIUtilityBrain {
       extDiff.allowEarlyHarass && typeof extDiff.earlyHarassSec === 'number'
         ? Math.min(attackGraceSec, extDiff.earlyHarassSec)
         : Math.min(attackGraceSec, 75);
-    if (harvRaidChance > 0 && harvRaidTarget && readyCombatCount >= 4 && time >= harassTimeGate) {
+    if (
+      !protecting &&
+      !allInPush &&
+      harvRaidChance > 0 &&
+      harvRaidTarget &&
+      readyCombatCount >= 4 &&
+      time >= harassTimeGate
+    ) {
       harassRaw = 0.35 + harvRaidChance * 0.85 + (underAttack ? -0.25 : 0.1);
     }
     const harassHarvesters = clamp(harassRaw * w.harassHarvesters * openerMod.harass, 0, 1.3);
 
     // 7. Late-game finishers: Advance Wonder & Build Superweapon (skip Wonder advancement during enemy countdown crisis)
-    const stoppingEnemyCountdown = allInPush;
+    // A base about to fall, or a final core or spire within reach, is often
+    // a faster finish than buying three stages and defending a new clock.
+    // Leave a path out of a long stalemate even with split map control.
+    const builder =
+      this.personalityId === 'turtle' ||
+      this.personalityId === 'boom' ||
+      this.openerId === 'fortress' ||
+      this.openerId === 'tech_boom';
+    const closeToObjective =
+      (sim?.mutators?.sacredVictory !== false &&
+        (snap.knownSacredSites?.length ?? 0) >= 3 &&
+        unownedSacredSites <= 1) ||
+      (sim?.mutators?.relicVictory !== false &&
+        (snap.knownRelics ?? []).filter((r) => r.socketTeam === this.teamId || r.carrierTeam === this.teamId).length >=
+          2);
+    const exposedBase =
+      objective?.canContest &&
+      (objective.target.hpEst < objective.target.maxHp * 0.6 || (objective.target.isYard && powerRatio >= 1.6));
+    const deferWonder =
+      protecting ||
+      allInPush ||
+      (sim?.gameMode === 'skirmish' &&
+        !wonder &&
+        ((underAttack && readyCombatCount < 8) ||
+          time < (builder ? 11 : 19) * 60 ||
+          (time < (builder ? 28 : 36) * 60 && (closeToObjective || exposedBase || readyCombatCount < 8))));
     let wonderRaw = 0;
-    if (!siegeCtx && !stoppingEnemyCountdown && allowTech && hasTech) {
+    if (!siegeCtx && !deferWonder && allowTech && hasTech) {
       const wonderStage = wonder ? (sim?.strategy?.wonderStages?.[wonder.id] ?? wonder.wonderStage ?? 1) : 0;
       const wonderStageCost = this._getWonderStageCost(sim);
       if (wonder && wonderStage < 3 && (wonder.buildProgress ?? 1) >= 1) {
@@ -955,7 +993,11 @@ export class AIUtilityBrain {
     const shouldExpand = expandEconomy >= 0.52;
     const shouldTech = allowTech && techUp >= 0.52;
     const shouldAttackWave =
-      siegeRole === 'defender' || siegeProto.suppressOffensiveWaves || mcvEmergency || (nom?.active && !nom.hasYard)
+      protecting ||
+      siegeRole === 'defender' ||
+      siegeProto.suppressOffensiveWaves ||
+      mcvEmergency ||
+      (nom?.active && !nom.hasYard)
         ? false
         : allInPush
           ? readyCombatCount >= Math.min(4, targetWaveSize)
@@ -971,6 +1013,7 @@ export class AIUtilityBrain {
       shouldExpand,
       shouldTech,
       allInPush,
+      deferWonder,
       contestKind,
       crisisStage,
       crisisState,
@@ -1158,7 +1201,13 @@ export class AIUtilityBrain {
     }
 
     // 4. Advance owned Wonder when rich (skip when stopping an enemy countdown crisis)
-    if (this._wonderCooldown <= 0 && !crisisActive && !goal.allInPush) {
+    if (
+      this._wonderCooldown <= 0 &&
+      !crisisActive &&
+      !goal.allInPush &&
+      !goal.deferWonder &&
+      !friendlyCountdown(sim, this.teamId)
+    ) {
       const wonder = myBuildings.find((b) => b.type === 'wonder' && (b.buildProgress ?? 1.0) >= 1.0);
       if (wonder) {
         const stage = sim.strategy?.wonderStages?.[wonder.id] ?? wonder.wonderStage ?? 1;

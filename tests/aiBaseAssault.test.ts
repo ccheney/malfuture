@@ -474,3 +474,81 @@ test('a Hard mixed column reaches and destroys an unprotected scouted base after
   assert.ok(peak >= 5, 'the actual troops arrive together');
   assert.equal(sim.winner, 1);
 });
+
+test('six independent commanders use the leading public Wonder clock to rally and attack as groups', () => {
+  const { sim, home, moves } = battlefield();
+  const target = { ...building(122, 0, 192, 'wonder'), wonderStage: 3 };
+  sim.strategy = { wonderVictory: { team: 0, active: true, buildingId: target.id, timeLeft: 239, duration: 240 } };
+  sim.buildings = [target, ...[1, 2, 3, 4, 5].map((t) => building(200 + t, t, 40 + t * 8))];
+  sim.units = sim.teams!.flatMap((_, t) => [...squad(t, 'tank', 10, 40 + t * 8), ...squad(t, 'siege', 3, 46 + t * 8)]);
+  for (const [team, state] of sim.teams!.entries()) {
+    const commander = new AISquadCommander(sim, team, AI_DIFFICULTIES.hard);
+    const perception = new AIPerception(sim, team, AI_DIFFICULTIES.hard);
+    const brain = new AIUtilityBrain(team, 'ironbloom', AI_DIFFICULTIES.hard, team);
+    const own: AIUnitState[] = sim.units.filter((u) => u.team === team);
+    const snap = perception.perceive(true)!;
+    const decide = (seconds: number) => {
+      sim.strategy!.wonderVictory!.timeLeft = seconds;
+      const goal = brain.evaluate(sim, snap);
+      commander.waveTimer = 150;
+      commander._handleAttackWaves(state, own, sim.fog!, snap, null, goal, home);
+      return goal;
+    };
+    moves.length = 0;
+    const initial = decide(239);
+    assert.equal(initial.deferWonder, true);
+    assert.equal(initial.allInPush, team !== 0);
+    assert.equal(moves.length, 0, 'no premature rush across the map');
+    const goal = decide(116);
+    if (team === 0) {
+      assert.equal(goal.shouldDefend, true);
+      assert.equal(goal.shouldAttackWave, false);
+      assert.equal(moves.length, 0);
+    } else {
+      assert.equal(moves.length, 2);
+      assert.equal(moves[0].attackMove, false);
+      assert.equal(moves[1].queue, true);
+      assert.equal(moves[1].x, target.x);
+      assert.deepEqual(new Set(moves[1].ids), new Set(own.map((u) => u.id)));
+    }
+  }
+});
+
+test('the same public window sends distant forces first and waits briefly for a paid siege unit', () => {
+  const { sim, home, moves, brain, perception, cmd } = battlefield();
+  const target = { ...building(401, 1, 200, 'wonder'), wonderStage: 3 };
+  sim.strategy = { wonderVictory: { team: 1, active: true, buildingId: target.id, timeLeft: 158, duration: 240 } };
+  sim.buildings = [home, target, building(12, 1, 195, 'artillery'), building(13, 1, 186, 'turret')];
+  const army = squad(0, 'tank', 16, 40);
+  sim.units = army;
+  const snap = perception.perceive(true)!;
+  const queued = { type: 'siege', progress: 14, buildTime: 18.5 };
+  const queues = { vehicle: [queued], droid: [], building: [], research: [] };
+  const dispatch = (units: AIUnitState[]) => {
+    moves.length = 0;
+    cmd.waveTimer = 100;
+    cmd._handleAttackWaves({ queues }, units, sim.fog!, snap, null, brain.evaluate(sim, snap), home);
+    return moves.at(-1)?.ids.length ?? 0;
+  };
+  assert.equal(dispatch(army), 0, 'finish the strider');
+  queues.vehicle.length = 0;
+  assert.equal(dispatch(squad(0, 'tank', 16, 130)), 0, 'short approach still has time to assemble');
+  assert.equal(dispatch(army.slice(0, 3)), 0, 'do not feed an early trickle into a fort');
+  assert.equal(dispatch(army), 16, 'no income and no vehicle due, take the window');
+  sim.strategy.wonderVictory!.timeLeft = 47;
+  queues.vehicle.push(queued);
+  assert.equal(dispatch(army.slice(0, 4)), 4, 'last useful departure takes priority over reinforcements');
+});
+
+test('pressure from a neighboring rival breaks a tie between otherwise comparable objectives', () => {
+  const { sim, home, perception } = battlefield();
+  sim.buildings = [home, building(15, 1, 122), building(16, 2, 132)];
+  sim.units = [];
+  const snap = perception.perceive(true)!;
+  const target = () => chooseBaseAssault(sim, 0, snap, home, 20, 'hard')!.target.team;
+  assert.equal(target(), 1);
+  const neighbors = snap.counterIntel!.rivals;
+  neighbors.get(1)!.priority = 0;
+  neighbors.get(2)!.priority = 1;
+  assert.equal(target(), 2);
+});
