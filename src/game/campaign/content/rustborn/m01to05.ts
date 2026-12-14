@@ -142,22 +142,23 @@ export function rbDisc(
 
 export function rbEnc(
   id: string,
-  coord: SurveyGridCoord,
-  originCoord: SurveyGridCoord,
-  triggerKind: AuthoredMissionEncounter['triggerKind'],
-  clearedOutcome: AuthoredMissionEncounter['clearedOutcome'],
-  telegraphVisual: string,
-  captionFallback: string
+  cell: SurveyGridCoord,
+  from: SurveyGridCoord,
+  trigger: AuthoredMissionEncounter['triggerKind'],
+  outcome: AuthoredMissionEncounter['clearedOutcome'],
+  visual: string,
+  caption: string
 ): AuthoredMissionEncounter {
-  return Object.freeze({
+  const encounter: AuthoredMissionEncounter = {
     id,
-    coord,
-    originCoord,
-    triggerKind,
-    clearedOutcome,
-    telegraphVisual,
-    captionFallback,
-  });
+    coord: cell,
+    originCoord: from,
+    triggerKind: trigger,
+    clearedOutcome: outcome,
+    telegraphVisual: visual,
+    captionFallback: caption,
+  };
+  return Object.freeze(encounter);
 }
 
 export function rbSilent(
@@ -170,32 +171,45 @@ export function rbSilent(
   return Object.freeze({ id, audioCueId, visualEquivalent, captionText, critical });
 }
 
+export interface RbBranchOptions {
+  readonly customSteps?: readonly CampaignRehearsalStep[];
+  readonly customUnits?: readonly CampaignRehearsalDetachmentUnit[];
+  readonly forcePreset?: 'standard' | 'minimum_surviving' | 'custom';
+  readonly optionalSideJobCompleted?: boolean;
+  readonly orderIds?: readonly string[];
+}
+
 export function rbBranch(
   id: string,
   title: string,
   summary: string,
-  emittedCarryoverFlags: Readonly<Record<string, boolean | string | number>>,
-  opts?: {
-    readonly orderIds?: readonly string[];
-    readonly optionalSideJobCompleted?: boolean;
-    readonly forcePreset?: 'standard' | 'minimum_surviving' | 'custom';
-    readonly customUnits?: readonly CampaignRehearsalDetachmentUnit[];
-    readonly customSteps?: readonly CampaignRehearsalStep[];
-  }
+  flags: Readonly<Record<string, boolean | string | number>>,
+  opts?: RbBranchOptions
 ): AuthoredMissionBranchSpec {
-  return Object.freeze({
+  const branch: {
+    id: string;
+    title: string;
+    summary: string;
+    emittedCarryoverFlags: Readonly<Record<string, boolean | string | number>>;
+    orderIds?: readonly string[];
+    optionalSideJobCompleted?: boolean;
+    forcePreset?: 'standard' | 'minimum_surviving' | 'custom';
+    customUnits?: readonly CampaignRehearsalDetachmentUnit[];
+    customSteps?: readonly CampaignRehearsalStep[];
+  } = {
     id,
     title,
     summary,
-    emittedCarryoverFlags: Object.freeze({ ...emittedCarryoverFlags }),
-    ...(opts?.orderIds ? { orderIds: Object.freeze([...opts.orderIds]) } : {}),
-    ...(opts?.optionalSideJobCompleted !== undefined
-      ? { optionalSideJobCompleted: opts.optionalSideJobCompleted }
-      : {}),
-    ...(opts?.forcePreset ? { forcePreset: opts.forcePreset } : {}),
-    ...(opts?.customUnits ? { customUnits: Object.freeze([...opts.customUnits]) } : {}),
-    ...(opts?.customSteps ? { customSteps: Object.freeze([...opts.customSteps]) } : {}),
-  });
+    emittedCarryoverFlags: Object.freeze({ ...flags }),
+  };
+  if (opts?.orderIds) branch.orderIds = Object.freeze([...opts.orderIds]);
+  if (opts?.optionalSideJobCompleted !== undefined) {
+    branch.optionalSideJobCompleted = opts.optionalSideJobCompleted;
+  }
+  if (opts?.forcePreset) branch.forcePreset = opts.forcePreset;
+  if (opts?.customUnits) branch.customUnits = Object.freeze([...opts.customUnits]);
+  if (opts?.customSteps) branch.customSteps = Object.freeze([...opts.customSteps]);
+  return Object.freeze(branch);
 }
 
 export function rbMission(spec: AuthoredCampaignMission): AuthoredCampaignMission {
