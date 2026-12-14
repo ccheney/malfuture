@@ -65,6 +65,7 @@ import {
   CAMPAIGN_ENDING_ID,
   type CampaignCommandId,
   type CampaignEndingId,
+  type CampaignHomeVisitId,
   type SurveyGridCoord,
 } from '../types.js';
 import type { FractureStageController } from './fractureStage.js';
@@ -790,9 +791,19 @@ function readIntRangeFlag(
   return Math.max(min, Math.min(max, Math.floor(raw)));
 }
 
+function isHomeVisitDeclined(profile: CampaignCommandProfileRecord | undefined, visitId: CampaignHomeVisitId): boolean {
+  if (!profile) return false;
+  return (
+    profile.homeVisitStates?.[visitId] === 'declined' ||
+    profile.homeVisitRecords?.[visitId]?.state === 'declined' ||
+    profile.homeVisitRecords?.[visitId]?.archivedFromDecline === true
+  );
+}
+
 /**
  * Resolves deterministic local carryover flags for all five commands from explicit
- * config overrides and/or `#331` `profile.localStoryFlags`.
+ * config overrides and/or `#331` `profile.localStoryFlags` (respecting declined
+ * between-chapter home visits so omitted flags never default to accepted outcomes).
  */
 export function resolveLastLiftCarryover(
   input?: LastLiftCarryoverInput,
@@ -804,7 +815,13 @@ export function resolveLastLiftCarryover(
   const rawTractors = readIntRangeFlag(
     input?.survivingTractorCount,
     flags,
-    ['rustborn.surviving_tractors', 'rustborn.tractor_count', 'tractorCount', 'local-rb-tractors'],
+    [
+      'rustborn.surviving_tractors',
+      'rustborn.m8_surviving_tractors',
+      'rustborn.tractor_count',
+      'tractorCount',
+      'local-rb-tractors',
+    ],
     TRACTOR_COUNT_RULES.min,
     TRACTOR_COUNT_RULES.max,
     5
@@ -827,23 +844,29 @@ export function resolveLastLiftCarryover(
     rillKeptVoice: readBoolFlag(
       input?.rillKeptVoice,
       flags,
-      ['rill-voice-released', 'glassbone.rill_voice_kept', 'local-gb-rill-voice'],
-      ['false', '0', 'keep-cash-rill-distrusts', 'silent'],
+      [
+        'rill-voice-released',
+        'glassbone.rill_voice_kept',
+        'glassbone.m2.rill_released',
+        'glassbone.m2.rill_choice',
+        'local-gb-rill-voice',
+      ],
+      ['false', '0', 'keep-cash-rill-distrusts', 'kept_bribe', 'silent'],
       true
     ),
     staircaseAccountSettled: readBoolFlag(
       input?.staircaseAccountSettled,
       flags,
-      ['glassbone.stair_lamp_lit', 'local-gb-stair-lamp', 'pay-stair-lamp-lit'],
+      ['glassbone.capsule_lamp_lit', 'glassbone.stair_lamp_lit', 'local-gb-stair-lamp', 'pay-stair-lamp-lit'],
       ['false', '0', 'skip-stair-visit'],
-      true
+      !isHomeVisitDeclined(profile, 'glassbone-visit-2')
     ),
     dogSilhouetteKept: readBoolFlag(
       input?.dogSilhouetteKept,
       flags,
-      ['glassbone.dog_silhouette_kept', 'glassbone.outdoor_dog_screen'],
+      ['glassbone.outdoor_screen_dog', 'glassbone.dog_silhouette_kept', 'glassbone.outdoor_dog_screen'],
       ['false', '0'],
-      true
+      !isHomeVisitDeclined(profile, 'glassbone-visit-3')
     ),
     tikPrivateMemoryKept: true,
     grandmotherReunited: readBoolFlag(
@@ -851,12 +874,12 @@ export function resolveLastLiftCarryover(
       flags,
       ['chitin.grandmother_reunited', 'local-ch-grandmother'],
       ['false', '0', 'cold-pot-left-with-drawing'],
-      true
+      !isHomeVisitDeclined(profile, 'chitin-visit-3')
     ),
     clutchesSaved: readIntRangeFlag(
       input?.clutchesSaved,
       flags,
-      ['chitin.clutches_saved', 'chitin.living_clutches'],
+      ['chitin.clutches_saved', 'chitin.m3_clutches_saved', 'chitin.living_clutches'],
       2,
       3,
       3
@@ -867,19 +890,19 @@ export function resolveLastLiftCarryover(
       flags,
       ['aurelia.gale_nameplate_accepted', 'aurelia.hotel_lodgers_nameplate'],
       ['false', '0', 'declined'],
-      true
+      !isHomeVisitDeclined(profile, 'aurelia-visit-3')
     ),
     lecternPlaqueRecovered: readBoolFlag(
       input?.lecternPlaqueRecovered,
       flags,
-      ['aurelia.lectern_plaque_recovered', 'local-au-lectern-plaque'],
+      ['aurelia.lectern_plaque_recovered', 'aurelia.m9_lectern_plaque_recovered', 'local-au-lectern-plaque'],
       ['false', '0', 'skip-plaque-distant-whistle'],
       true
     ),
     printedStreetName: readStringFlag(
       input?.printedStreetName,
       flags,
-      ['rustborn.printed_street_name', 'rustborn.street_name', 'local-rb-street-name'],
+      ['rustborn.printed_street_name', 'rustborn.street_name', 'rustborn-07.street_name', 'local-rb-street-name'],
       'Route 04'
     ),
     survivingTractorCount: TRACTOR_COUNT_RULES.computeBellCount(rawTractors),

@@ -1070,8 +1070,7 @@ export function runChitinCampaignPlaythrough(
 
     const finishTs = deterministicIso(minuteCursor);
     minuteCursor += 12;
-    const paidRewards =
-      mode === 'full_visits_and_favors' && missionDef.sideJob ? [missionDef.sideJob.rewardId] : [];
+    const paidRewards = mode === 'full_visits_and_favors' && missionDef.sideJob ? [missionDef.sideJob.rewardId] : [];
     const witnessedEntries = authored.discoveries.map((entry) => ({
       coord: entry.coord,
       id: entry.id,

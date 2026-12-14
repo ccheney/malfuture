@@ -629,7 +629,7 @@ export function runAureliaFullCampaignPlaythrough(mode: AureliaCampaignRunMode):
       kind: 'witnessed';
       title: string;
       summary: string;
-      missionId: string;
+      missionId: CampaignMissionId;
       coord: (typeof authored.discoveries)[number]['coord'];
     }> = [];
     if (mode === 'full_discovery') {
@@ -1637,12 +1637,10 @@ function runAureliaLastLiftForMode(
   const visit3Declined = profile.homeVisitStates['aurelia-visit-3'] === 'declined';
   const expectedLodgerNameplate = runReport.homeCarryForward.lodgersArrangement.twoGoldShapesInDawnWindow;
 
-  // When Visit 3 was declined (archived without choice flags), pass explicit hotelLodgersGaleNameplate
-  // derived from Aurelia's home carry-forward summary so the epilogue reflects the declined visit accurately.
+  // Declined Visit 3 now resolves hotelLodgersGaleNameplate: false natively via resolveLastLiftCarryover (#411).
   const controller = new LastLiftDeliveryController({
     playerCommandId: 'aurelia',
     profile,
-    carryover: visit3Declined ? { hotelLodgersGaleNameplate: expectedLodgerNameplate } : undefined,
     dockedAtIso: '2026-11-12T05:05:00.000Z',
   });
 

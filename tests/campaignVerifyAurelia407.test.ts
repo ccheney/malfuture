@@ -176,7 +176,7 @@ describe('Aurelia Directorate Full-Campaign Verification (#407)', () => {
     expect(handoff.lastLiftMissedDiscoveries.galeGuestChairArrives).toBe(true);
     expect(handoff.lastLiftMissedDiscoveries.profileCarryoverLecternPlaque).toBe(false);
     expect(handoff.lastLiftMissedDiscoveries.resolvedHotelLodgersNameplate).toBe(false);
-    expect(handoff.lastLiftMissedDiscoveries.declinedVisit3FallbackNoted).toBe(true);
+    expect(handoff.lastLiftMissedDiscoveries.declinedVisit3FallbackNoted).toBe(false);
     expect(handoff.lastLiftMissedDiscoveries.epilogueStageOrderMatch).toBe(true);
     expect(handoff.lastLiftMissedDiscoveries.closingBeatKind).toBe('inquiry');
   });

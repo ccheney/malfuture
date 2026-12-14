@@ -1080,6 +1080,7 @@ export const CHITIN_MISSION_09: AuthoredCampaignMission = Object.freeze<Authored
       'chitin.m8_paired_wall_marks',
     ],
     emittedFlags: {
+      'chitin.m9_bell_received_from_glassbone_0419': true,
       'chitin.m9_bell_received_from_glassbone_0410': true,
       'chitin.m9_bell_handed_to_rustborn_0431': true,
       'chitin.m9_diesel_cut_ready': true,
