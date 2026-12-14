@@ -1,20 +1,17 @@
 /**
- * Smart OS, CPU architecture, and locale desktop installer resolver (`src/net/desktopDownload.ts`).
+ * Smart OS and CPU architecture desktop installer resolver (`src/net/desktopDownload.ts`).
  *
  * Used on https://malfuture.com to wire the "Desktop App" download pill directly to the
- * matching per-locale native installer on GitHub Releases (e.g., Apple Silicon vs Intel
+ * matching multilingual installer on GitHub Releases (e.g., Apple Silicon vs Intel
  * macOS, Windows x64, Linux x64). Returns `null` inside the Tauri desktop app or on mobile.
  */
 
-import { getContentLocale } from '../i18n/format.js';
-import type { SupportedLocale } from '../i18n/types.js';
 import { isTauriRuntime } from './tauriRuntime.js';
 
 export type DesktopTargetId = 'macos-arm64' | 'macos-x64' | 'windows-x64' | 'linux-x64';
 
 export interface DesktopDownloadTarget {
   target: DesktopTargetId;
-  locale: SupportedLocale;
   platformLabel: 'macOS' | 'Windows' | 'Linux';
   filename: string;
   url: string;
@@ -48,15 +45,11 @@ const ARTIFACT_BY_TARGET: Record<DesktopTargetId, { suffix: string; platformLabe
   'linux-x64': { suffix: 'linux-x64.AppImage', platformLabel: 'Linux' },
 };
 
-export function buildDesktopDownloadTarget(
-  target: DesktopTargetId,
-  locale: SupportedLocale = getContentLocale()
-): DesktopDownloadTarget {
+export function buildDesktopDownloadTarget(target: DesktopTargetId): DesktopDownloadTarget {
   const spec = ARTIFACT_BY_TARGET[target];
-  const filename = `MALFUTURE-${locale}-${spec.suffix}`;
+  const filename = `MALFUTURE-${spec.suffix}`;
   return {
     target,
-    locale,
     platformLabel: spec.platformLabel,
     filename,
     url: `${RELEASE_DOWNLOAD_BASE}/${filename}`,
@@ -98,13 +91,10 @@ function isMobileEnvironment(ua: string, uaDataMobile: boolean | undefined): boo
 }
 
 /**
- * Resolves the best native desktop installer for the visitor's OS, CPU architecture,
- * and active locale. Returns `null` inside the Tauri desktop app or on mobile devices.
+ * Resolves the best native desktop installer for the visitor's OS and CPU architecture.
+ * Returns `null` inside the Tauri desktop app or on mobile devices.
  */
-export async function detectDesktopDownloadTarget(
-  locale: SupportedLocale = getContentLocale(),
-  env: DesktopDetectEnv = {}
-): Promise<DesktopDownloadTarget | null> {
+export async function detectDesktopDownloadTarget(env: DesktopDetectEnv = {}): Promise<DesktopDownloadTarget | null> {
   const inTauri = env.inTauri ?? isTauriRuntime();
   if (inTauri) return null;
 
@@ -135,15 +125,15 @@ export async function detectDesktopDownloadTarget(
 
   if (/\b(?:macos|mac os|macintosh|macintel|darwin)\b/.test(combinedPlatform)) {
     const renderer = env.webglRenderer !== undefined ? env.webglRenderer : probeWebglRenderer();
-    return buildDesktopDownloadTarget(resolveMacTarget(hiArch, renderer), locale);
+    return buildDesktopDownloadTarget(resolveMacTarget(hiArch, renderer));
   }
 
   if (/\b(?:windows|win32|win64|wow64)\b/.test(combinedPlatform)) {
-    return buildDesktopDownloadTarget('windows-x64', locale);
+    return buildDesktopDownloadTarget('windows-x64');
   }
 
   if (/\b(?:linux|x11|cros|chrome os)\b/.test(combinedPlatform)) {
-    return buildDesktopDownloadTarget('linux-x64', locale);
+    return buildDesktopDownloadTarget('linux-x64');
   }
 
   return null;

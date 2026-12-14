@@ -611,13 +611,13 @@ test('listenTauriWindowRefocus subscribes to malfuture://window-refocus events',
   unlisten();
 });
 
-test('detectDesktopDownloadTarget resolves exact OS, architecture, and locale installers on web and hides in Tauri/mobile', async () => {
+test('detectDesktopDownloadTarget resolves the shared installer for each OS and architecture on web and hides in Tauri/mobile', async () => {
   assert.equal(
-    await detectDesktopDownloadTarget('en', { inTauri: true, userAgent: 'Macintosh', platform: 'MacIntel' }),
+    await detectDesktopDownloadTarget({ inTauri: true, userAgent: 'Macintosh', platform: 'MacIntel' }),
     null
   );
   assert.equal(
-    await detectDesktopDownloadTarget('en', {
+    await detectDesktopDownloadTarget({
       inTauri: false,
       userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)',
       platform: 'iPhone',
@@ -626,7 +626,7 @@ test('detectDesktopDownloadTarget resolves exact OS, architecture, and locale in
     null
   );
 
-  const macArm = await detectDesktopDownloadTarget('ja', {
+  const macArm = await detectDesktopDownloadTarget({
     inTauri: false,
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)',
     platform: 'MacIntel',
@@ -636,13 +636,10 @@ test('detectDesktopDownloadTarget resolves exact OS, architecture, and locale in
       getHighEntropyValues: async () => ({ platform: 'macOS', architecture: 'arm', bitness: '64' }),
     },
   });
-  assert.deepEqual(macArm, buildDesktopDownloadTarget('macos-arm64', 'ja'));
-  assert.equal(
-    macArm?.url,
-    'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ja-macos-arm64.dmg'
-  );
+  assert.deepEqual(macArm, buildDesktopDownloadTarget('macos-arm64'));
+  assert.equal(macArm?.url, 'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-arm64.dmg');
 
-  const macIntelSafari = await detectDesktopDownloadTarget('de', {
+  const macIntelSafari = await detectDesktopDownloadTarget({
     inTauri: false,
     userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Safari/605.1.15',
     platform: 'MacIntel',
@@ -652,10 +649,10 @@ test('detectDesktopDownloadTarget resolves exact OS, architecture, and locale in
   assert.equal(macIntelSafari?.target, 'macos-x64');
   assert.equal(
     macIntelSafari?.url,
-    'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-de-macos-x64.dmg'
+    'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-x64.dmg'
   );
 
-  const win = await detectDesktopDownloadTarget('ko', {
+  const win = await detectDesktopDownloadTarget({
     inTauri: false,
     userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)',
     platform: 'Win32',
@@ -664,10 +661,10 @@ test('detectDesktopDownloadTarget resolves exact OS, architecture, and locale in
   assert.equal(win?.target, 'windows-x64');
   assert.equal(
     win?.url,
-    'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-ko-windows-x64-setup.exe'
+    'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-windows-x64-setup.exe'
   );
 
-  const linux = await detectDesktopDownloadTarget('zh-CN', {
+  const linux = await detectDesktopDownloadTarget({
     inTauri: false,
     userAgent: 'Mozilla/5.0 (X11; Linux x86_64)',
     platform: 'Linux x86_64',
@@ -676,7 +673,7 @@ test('detectDesktopDownloadTarget resolves exact OS, architecture, and locale in
   assert.equal(linux?.target, 'linux-x64');
   assert.equal(
     linux?.url,
-    'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-zh-CN-linux-x64.AppImage'
+    'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.AppImage'
   );
 });
 

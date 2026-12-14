@@ -10,14 +10,14 @@
 
 ## Завантажити версію для ПК
 
-Грайте просто у браузері на [malfuture.com](https://malfuture.com/?lang=uk) або встановіть нативний додаток для ПК — з офлайн-режимом, повноекранним керуванням, повним саундтреком та автоматичними оновленнями. Збірки скомпоновані **окремо для кожної мови**, тож ви завантажуєте лише українське озвучення та інтерфейс.
+Грайте просто у браузері на [malfuture.com](https://malfuture.com/?lang=uk) або встановіть нативний додаток для ПК — з офлайн-режимом, повноекранним керуванням, повним саундтреком та автоматичними оновленнями. Кожна версія містить тексти й озвучення вісьмома мовами. Гра автоматично вибирає мову системи.
 
-| Платформа | Пряме завантаження — Українська (`uk`, останній реліз) |
+| Платформа | Пряме завантаження (останній реліз) |
 | --- | --- |
-| macOS (Apple Silicon) | [`MALFUTURE-uk-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-uk-macos-arm64.dmg) |
-| macOS (Intel) | [`MALFUTURE-uk-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-uk-macos-x64.dmg) |
-| Windows (x64) | [`MALFUTURE-uk-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-uk-windows-x64-setup.exe) · [`MALFUTURE-uk-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-uk-windows-x64.msi) |
-| Linux (x64) | [`MALFUTURE-uk-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-uk-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-uk-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-uk-linux-x64.rpm) |
+| macOS (Apple Silicon) | [`MALFUTURE-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-arm64.dmg) |
+| macOS (Intel) | [`MALFUTURE-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-x64.dmg) |
+| Windows (x64) | [`MALFUTURE-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-windows-x64-setup.exe) · [`MALFUTURE-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-windows-x64.msi) |
+| Linux (x64) | [`MALFUTURE-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.rpm) |
 
 ## Століття після плоті
 

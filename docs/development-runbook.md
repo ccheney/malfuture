@@ -10,19 +10,19 @@ This runbook covers local development, verification gates, architecture overview
 | --- | --- |
 | `src/main.ts` | Application boot, game loop, settings, autosave, and `window.__MALFUTURE__` bridge |
 | `src/game/` | 20 Hz simulation facade (`simulation.ts`), `sim/` modules, map generator (`map/`), Cognitive AI (`ai/`), mode directors, input, replays, voice commander |
-| `src/i18n/` | Zero-dependency i18n engine, 7 launch locales (`en`, `zh-CN`, `ru`, `de`, `es`, `ko`, `ja`), CLDR plurals, voice grammars, build-time HTML localizer |
+| `src/i18n/` | Zero-dependency i18n engine, 8 launch locales (`en`, `zh-CN`, `ru`, `de`, `es`, `ko`, `ja`, `uk`), CLDR plurals, voice grammars, build-time HTML localizer |
 | `src/engine/` | WebGL2 MRT renderer facade (`renderer.ts`), `render/` pass modules, 32 GLSL ES 3.00 shaders (`shaders/`), camera, audio/vocoder, music, perf governor |
 | `src/assets/` | Procedural 3D building, unit, and city prop geometry plus faction palettes |
 | `src/ui/` | Direct-DOM HUD, lobby setup, map browser, tech tree, minimap, dialogs, update notices, keybind store |
 | `src/net/` | WebRTC P2P transport, SNAP/snapshot sync, matchmaking client, browser WebCrypto PQC, Tauri bridge, WebMCP bridge |
 | `src/ai/` | On-device Chrome Built-in AI manager and deterministic offline fallbacks |
-| `src-tauri/` | Tauri v2 native desktop app, per-locale configs (`locales/tauri.<locale>.conf.json`), signed auto-updater |
+| `src-tauri/` | Tauri v2 native desktop app, multilingual releases and optional local language configs, signed auto-updater |
 | `styles/` | Hand-authored modular CSS (`hud.css` manifest importing `hud/*.css`) |
 | `api/` | Five Vercel TypeScript serverless endpoints (`signal.ts`, `matchmake.ts`, `replays.ts`, `replay-page.ts`, `replay-og.ts`) and `_`-prefixed helpers |
 | `middleware.ts` | Zero-dependency Vercel Edge Routing Middleware for `Accept-Language` / `?lang=` localized HTML & manifest delivery |
 | `assets/` | Static runtime audio (`music/`, `sfx/`, `sfx/voices/<locale>/`), fonts, posters, portraits, localized OG cards (`og/`) |
 | `tests/` | TypeScript Vite+ test suites covering simulation, maps, AI, shaders, UI, i18n, PQC, signaling, networking, replays, and WebMCP |
-| `tools/` | Offline GLSL validator (`verify-shaders.mjs`), AI mirror-balance runner, per-locale Tauri build/staging scripts, voice splitting, screenshot capture |
+| `tools/` | Offline GLSL validator (`verify-shaders.mjs`), AI mirror-balance runner, multilingual desktop release tooling, voice splitting, screenshot capture |
 
 See the [performance study](performance.md) and [WebRTC codec comparison](multiplayer-performance.md) for reproducible benchmarks and version checks.
 
@@ -69,7 +69,7 @@ Run `bun run sandbox` to start a loopback-only dev server and open the editor. W
 | `node tools/measure-gameplay.mjs fronts --live --frames 840` | Run three simultaneous battles in Chrome with the normal frame clock and automatic graphics relief |
 | `node tools/measure-render.mjs helios_commons --battlefronts` | Profile terrain uploads and renderer CPU and GPU time during a 504-unit stress test |
 | `bun run tauri:dev` / `bun run tauri:build` | Run or package the native Tauri v2 desktop app (`src-tauri/`) |
-| `bun run tauri:build:locale <locale>` | Build a slim single-locale Tauri desktop bundle (`en`, `zh-CN`, `ru`, `de`, `es`, `ko`, `ja`) |
+| `bun run tauri:build:locale <locale>` | Build a single-language desktop bundle for local testing (`en`, `zh-CN`, `ru`, `de`, `es`, `ko`, `ja`, `uk`) |
 
 ### Checking AI pacing and large battles
 

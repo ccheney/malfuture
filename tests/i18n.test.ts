@@ -588,6 +588,11 @@ test('build-time HTML/manifest localizer and slim per-locale Tauri asset filter 
     assert.equal(manifest.lang, loc);
     assert.ok(manifest.name && manifest.name.includes('MALFUTURE'));
 
+    const voice = join(assetsDir, `sfx/voices/${loc}/ironbloom/unit_ready.mp3`);
+    const preview = join(assetsDir, `og/og-image-${loc}.png`);
+    assert.equal(shouldCopyStaticAsset(voice, assetsDir, null, true), true);
+    assert.equal(shouldCopyStaticAsset(preview, assetsDir, null, true), false);
+    assert.equal(shouldCopyStaticAsset(preview, assetsDir, null), true);
     // Slim Tauri build filter: keeps target locale's voices & OG card, prunes other locales
     assert.equal(
       shouldCopyStaticAsset(join(assetsDir, `sfx/voices/${loc}/ironbloom/unit_ready.mp3`), assetsDir, loc),

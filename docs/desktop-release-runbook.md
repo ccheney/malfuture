@@ -1,24 +1,24 @@
 # Desktop release runbook
 
-Pushing a `v*` tag starts [Release (Web + Desktop)](../.github/workflows/desktop-release.yml). The workflow prepares a draft, builds 32 locale/platform combinations, and promotes the draft only after verifying every asset. Production Vercel deployment and release publication run in parallel after packaging succeeds.
+Pushing a `v*` tag starts [Release (Web + Desktop)](../.github/workflows/desktop-release.yml). The workflow prepares a draft, builds one multilingual app for each of four platform targets, and promotes the draft only after verifying every asset. Production Vercel deployment and release publication run in parallel after packaging succeeds.
 
 ## Build and transfer plan
 
 | Work | Where it runs | Parallelism |
 | --- | --- | --- |
-| Mac compilation | Dedicated Mac Studio runner, label `malfuture-release-studio` | One job, separate Apple Silicon and Intel workspaces and persistent Cargo targets, eight locales each |
-| Windows x64 | GitHub-hosted Windows | Eight jobs, one locale each |
-| Linux x64 | GitHub-hosted Ubuntu 22.04 | Four jobs, two locales each |
-| Mac packaging and signing | GitHub-hosted macOS | Four jobs, four locales each, split by architecture |
+| Mac compilation | Dedicated Mac Studio runner, label `malfuture-release-studio` | One job, separate Apple Silicon and Intel workspaces and persistent Cargo targets |
+| Windows x64 | GitHub-hosted Windows | One job |
+| Linux x64 | GitHub-hosted Ubuntu 22.04 | One job |
+| Mac packaging and signing | GitHub-hosted macOS | Two jobs, one per architecture |
 | Draft checks, publication and web deployment | GitHub-hosted Ubuntu | Two jobs |
 
-Windows and Linux start alongside the Studio. Only the Studio compiles Mac executables. It runs Tauri with `--no-bundle` and sends a single lossless Zstandard archive. A 1 GiB window lets adjacent executables share identical embedded media. The four Mac jobs extract only their files, check the SHA-256 hashes and architectures, then run `tauri bundle`. Apple Developer ID signing, app and DMG notarization, stapling, Gatekeeper checks and updater signing stay on hosted runners. The release workflow passes no signing keys to the Studio.
+Windows and Linux start alongside the Studio. Only the Studio compiles Mac executables. It runs Tauri with `--no-bundle` and sends a single lossless Zstandard archive. A 1 GiB window lets adjacent executables share identical embedded media. The two Mac jobs extract only their files, check the SHA-256 hashes and architectures, then run `tauri bundle`. Apple Developer ID signing, app and DMG notarization, stapling, Gatekeeper checks and updater signing stay on hosted runners. The release workflow passes no signing keys to the Studio.
 
-Each packaging job uploads directly to the same draft and passes only checksums and updater metadata to the publisher. The publisher checks the complete set of 112 packages and signatures against GitHub's [release asset digests](https://docs.github.com/en/rest/releases/assets), validates 32 platform entries, creates nine manifests and `SHA256SUMS.txt`, and checks all 122 assets before publishing. The publisher never needs to download or re-upload the installers. A successful publication retains the existing latest-release-only rotation policy. Old Git tags remain. Temporary Actions artifacts are deleted after success or expire after one day.
+Each packaging job uploads directly to the same draft and passes only checksums and updater metadata to the publisher. The publisher checks the complete set of 14 packages and signatures against GitHub's [release asset digests](https://docs.github.com/en/rest/releases/assets), validates four platform entries, creates nine manifests and `SHA256SUMS.txt`, and checks all 24 assets before publishing. The publisher never needs to download or re-upload the installers. A successful publication retains the existing latest-release-only rotation policy. Old Git tags remain. Temporary Actions artifacts are deleted after success or expire after one day.
 
 The schedule and release checks live in [desktop.mjs](../tools/release/desktop.mjs). Use `bun run verify:release` to test the worker allocation, job guard, manifests, checksums and failure cases locally. Run `actionlint` from the repository root with ShellCheck installed to validate both workflows.
 
-### Measured release times
+### Historical release times before multilingual packaging
 
 | Elapsed time | [v1.2.1](https://github.com/ccheney/malfuture/actions/runs/48873839025) | [v1.3.0 replacement](https://github.com/ccheney/malfuture/actions/runs/48896427813) |
 | --- | ---: | ---: |
@@ -32,8 +32,6 @@ The schedule and release checks live in [desktop.mjs](../tools/release/desktop.m
 The rows overlap. The replacement saved 64m 15s of elapsed time. Summing individual job durations gives 244 runner minutes before and 251 after, including eight minutes on the Studio. This is wall time across jobs, without billing multipliers. The replacement used a warm Studio cache. Windows and Linux populated caches on master. Apple queues, GitHub runner availability, network speed and cache state can all change the next result.
 
 For v1.3.0 the Studio compiled and archived 16 executables in 4m 36s, then uploaded 725 MB in 2m 55s. The unpacked executables totaled 7.17 GB. The [published release](https://github.com/ccheney/malfuture/releases/tag/v1.3.0) contains 32.17 GB across 122 files. The replacement used the original v1.3.0 commit. Including the [canceled run](https://github.com/ccheney/malfuture/actions/runs/48891415179), the one-time rollout took 59m 18s from the initial tag push through web deployment.
-
-Mac signing, notarization and uploads now finish last. If that remains true across releases, measure overlapping uploads of fully stapled locale bundles with the next locale's notarization. Keep the checksum and signature checks after all modifications to each installer.
 
 ### Studio operations
 
@@ -61,7 +59,9 @@ Every command carries one or more tags:
 
 ## How installed clients receive updates
 
-The desktop app runs `UpdateNoticeController` (`src/ui/updateNotice.ts`) backed by `tauri-plugin-updater` and `tauri-plugin-process` (`src-tauri/src/lib.rs`). Desktop installers are built **per locale** (`en`, `zh-CN`, `ru`, `de`, `es`, `ko`, `ja`, `uk`) using `MALFUTURE_BUNDLE_LOCALE=<locale>` and `src-tauri/locales/tauri.<locale>.conf.json` so each bundle only ships its own language's voice pack and catalogs. Installed clients check `https://github.com/ccheney/malfuture/releases/latest/download/latest-<locale>.json` (with `latest.json` published as an alias for `latest-en.json` for `v1.0.0` backward compatibility) at four points:
+The desktop app runs `UpdateNoticeController` (`src/ui/updateNotice.ts`) backed by `tauri-plugin-updater` and `tauri-plugin-process` (`src-tauri/src/lib.rs`). Since v1.7.2, each installer includes all eight catalogs and voice packs. The game detects the operating system language on startup. CI sets `MALFUTURE_DESKTOP=1` to omit website previews and pre-rendered pages. Leave `MALFUTURE_BUNDLE_LOCALE` unset for these releases.
+
+The shared updater endpoint is `https://github.com/ccheney/malfuture/releases/latest/download/latest.json`. Keep publishing identical `latest-<locale>.json` aliases so earlier installs receive the same signed updates. The desktop app checks for updates at the following times.
 
 1. Immediately on app launch (`start()` forces a check).
 2. Every 5 minutes (`DEFAULT_DESKTOP_UPDATE_POLL_MS = 300_000`) while open on a non-gameplay screen (lobby, debrief, or replay briefing).
@@ -81,13 +81,13 @@ bun run verify:all && cargo test --manifest-path src-tauri/Cargo.toml
 #    (keep all three identical; mismatch breaks tag/updater version matching)
 
 # 3. [operator] Commit version bump, tag vX.Y.Z, and push (triggers .github/workflows/desktop-release.yml)
-git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
+git add index.html package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
 tag="v$(node -p "require('./package.json').version")"
 git commit -m "chore(desktop): release $tag"
 git tag "$tag"
 git push origin master "$tag"
 
-# 4. [safe] Wait for all 32 desktop variants, Vercel prod deploy, and auto-published GitHub Release
+# 4. [safe] Wait for all four desktop targets, Vercel prod deploy, and auto-published GitHub Release
 gh run watch
 
 # 5. [safe] Verify latest.json is reachable and lists all platforms
@@ -126,7 +126,7 @@ cargo test --manifest-path src-tauri/Cargo.toml
 
 The verification gate includes the release tests, repository invariants, shader validation and strict TypeScript checks.
 
-### 2. Bump the semantic version in all three manifests
+### 2. Bump the semantic version in all three manifests and the boot screen
 
 `[operator]` Pick the next SemVer version (`X.Y.Z`, for example `1.0.1`) that is strictly greater than the previous GitHub Release. Update `"version"` in all three files to the exact same value:
 
@@ -134,7 +134,7 @@ The verification gate includes the release tests, repository invariants, shader 
 2. `src-tauri/tauri.conf.json` (`"version": "1.0.1"`)
 3. `src-tauri/Cargo.toml` (`version = "1.0.1"`)
 
-Then refresh `src-tauri/Cargo.lock` so Cargo does not reject a lockfile mismatch in CI:
+Update the boot version in `index.html`. Then refresh `src-tauri/Cargo.lock` so Cargo does not reject a lockfile mismatch in CI:
 
 ```bash
 # [safe] Refresh Cargo.lock and confirm the Rust crate still passes tests
@@ -150,7 +150,7 @@ Rollback: `git checkout -- package.json src-tauri/tauri.conf.json src-tauri/Carg
 `[operator]` Commit the bump on `master`, create an annotated or lightweight tag `vX.Y.Z`, and push both the commit and the tag. Pushing a `v*` tag triggers `.github/workflows/desktop-release.yml`.
 
 ```bash
-git add package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
+git add index.html package.json src-tauri/tauri.conf.json src-tauri/Cargo.toml src-tauri/Cargo.lock
 tag="v$(node -p "require('./package.json').version")"
 git commit -m "chore(desktop): release $tag"
 git tag "$tag"
@@ -191,7 +191,7 @@ The Windows and Linux jobs can restore Rust caches from master. Only one worker 
 
 ### 5. Confirm rollout
 
-Publishing automatically updates the per-locale updater URLs. Rolling a release back to a draft stops new downloads but cannot undo an installed update. Ship a higher patch version to correct a released build.
+Publication updates the shared manifest and all eight compatibility URLs. Rolling a release back to a draft stops new downloads but cannot undo an installed update. Ship a higher patch version to correct a released build.
 
 ```bash
 # [operator] Halt rollout of a bad release

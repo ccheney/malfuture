@@ -8,16 +8,16 @@
 
 ![Defensa de una base bajo fuego de artillería en MALFUTURE con la interfaz en español](docs/gameplay-es.png)
 
-## Descargar la aplicación de escritorio (Español)
+## Descargar la aplicación de escritorio
 
-Juega directamente en tu navegador de escritorio en [malfuture.com](https://malfuture.com), o instala la aplicación nativa para jugar sin conexión, con modo pantalla completa, toda la banda sonora y actualizaciones automáticas. Cada instalador se compila **por idioma**, así que la versión en español incluye únicamente los textos y voces en español sin descargas innecesarias.
+Juega directamente en tu navegador de escritorio en [malfuture.com](https://malfuture.com), o instala la aplicación nativa para jugar sin conexión, con modo pantalla completa, toda la banda sonora y actualizaciones automáticas. Cada descarga incluye textos y voces en ocho idiomas. El juego usa automáticamente el idioma del sistema.
 
-| Plataforma | Descarga directa — Español (`es`, última versión) |
+| Plataforma | Descarga directa (última versión) |
 | --- | --- |
-| macOS (Apple Silicon) | [`MALFUTURE-es-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-macos-arm64.dmg) |
-| macOS (Intel) | [`MALFUTURE-es-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-macos-x64.dmg) |
-| Windows (x64) | [`MALFUTURE-es-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-windows-x64-setup.exe) · [`MALFUTURE-es-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-windows-x64.msi) |
-| Linux (x64) | [`MALFUTURE-es-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-es-linux-x64.rpm) |
+| macOS (Apple Silicon) | [`MALFUTURE-macos-arm64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-arm64.dmg) |
+| macOS (Intel) | [`MALFUTURE-macos-x64.dmg`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-x64.dmg) |
+| Windows (x64) | [`MALFUTURE-windows-x64-setup.exe`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-windows-x64-setup.exe) · [`MALFUTURE-windows-x64.msi`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-windows-x64.msi) |
+| Linux (x64) | [`MALFUTURE-linux-x64.AppImage`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.AppImage) · [`.deb`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.deb) · [`.rpm`](https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.rpm) |
 
 ## El Siglo Poscarne
 

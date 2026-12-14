@@ -7,7 +7,7 @@ import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const locales = ['en', 'zh-CN', 'ru', 'de', 'es', 'ko', 'ja', 'uk'];
-const platforms = {
+export const platforms = {
   'macos-arm64': ['darwin-aarch64', '.app.tar.gz', '.dmg'],
   'macos-x64': ['darwin-x86_64', '.app.tar.gz', '.dmg'],
   'windows-x64': ['windows-x86_64', '-setup.exe', '.msi', '.msi.sig'],
@@ -15,16 +15,11 @@ const platforms = {
 };
 
 export function schedule() {
-  const native = [];
-  const mac = [];
-  for (const platform of Object.keys(platforms)) {
-    const isMac = platform.startsWith('macos');
-    const size = isMac ? 4 : platform === 'windows-x64' ? 1 : 2;
-    for (let i = 0; i < locales.length; i += size) {
-      (isMac ? mac : native).push({ platform, locales: locales.slice(i, i + size).join(' ') });
-    }
-  }
-  return { mac, native };
+  const targets = Object.keys(platforms).map((platform) => ({ platform }));
+  return {
+    native: targets.filter(({ platform }) => !platform.startsWith('macos-')),
+    mac: targets.filter(({ platform }) => platform.startsWith('macos-')),
+  };
 }
 
 export function releaseTag(raw, version) {
@@ -64,13 +59,13 @@ function prepare() {
       '-F',
       'draft=true',
       '-f',
-      'body=Per-locale desktop installers, notarized macOS bundles, SHA256SUMS.txt and signed updater manifests. Web deployment at malfuture.com.',
+      'body=Each desktop download includes all eight languages and voice packs. The game uses your system language automatically. Signed updates and checksums are included. Play online at malfuture.com.',
       '--jq',
       '.id'
     );
   console.log('Preparing draft ' + tag + ' at ' + sha);
   const { native, mac } = schedule();
-  for (const [name, value] of Object.entries({ tag, sha, id, native, mac, locales: locales.join(' ') })) {
+  for (const [name, value] of Object.entries({ tag, sha, id, native, mac })) {
     appendFileSync(
       process.env.GITHUB_OUTPUT,
       name + '=' + (Array.isArray(value) ? JSON.stringify(value) : value) + '\n'
@@ -80,11 +75,8 @@ function prepare() {
 
 function expectedPackages() {
   const packages = new Set();
-  for (const locale of locales) {
-    for (const [platform, [, update, ...rest]] of Object.entries(platforms)) {
-      for (const suffix of [update, update + '.sig', ...rest])
-        packages.add('MALFUTURE-' + locale + '-' + platform + suffix);
-    }
+  for (const [platform, [, update, ...rest]] of Object.entries(platforms)) {
+    for (const suffix of [update, update + '.sig', ...rest]) packages.add('MALFUTURE-' + platform + suffix);
   }
   return packages;
 }
@@ -123,19 +115,18 @@ export function assemble(staged, output, tag, repository, assets) {
   const files = readdirSync(staged, { recursive: true }).map((f) => join(staged, f));
   const sums = checksums(files);
   verifyAssets(sums, assets, true);
-  const metadata = new Set();
+  const updates = new Map();
   for (const path of files.filter((f) => f.endsWith('.meta.json'))) {
     const meta = JSON.parse(read(path));
-    const { locale, platformKey, updaterPlatform, updaterAsset, signature } = meta;
+    const { platformKey, updaterPlatform, updaterAsset, signature } = meta;
     const spec = platforms[platformKey];
-    const key = locale + '--' + platformKey;
     if (
-      !locales.includes(locale) ||
+      !Object.hasOwn(platforms, platformKey) ||
       !spec ||
-      metadata.has(key) ||
-      basename(path) !== key + '.meta.json' ||
+      updates.has(updaterPlatform) ||
+      basename(path) !== platformKey + '.meta.json' ||
       spec[0] !== updaterPlatform ||
-      updaterAsset !== 'MALFUTURE-' + locale + '-' + platformKey + spec[1] ||
+      updaterAsset !== 'MALFUTURE-' + platformKey + spec[1] ||
       !signature ||
       (createHash('sha256').update(signature).digest('hex') !== sums.get(updaterAsset + '.sig') &&
         createHash('sha256')
@@ -144,14 +135,29 @@ export function assemble(staged, output, tag, repository, assets) {
     ) {
       throw new Error('Invalid updater metadata: ' + path);
     }
-    metadata.add(key);
+    updates.set(updaterPlatform, {
+      signature,
+      url: `https://github.com/${repository}/releases/download/${tag}/${updaterAsset}`,
+    });
   }
-  if (metadata.size !== locales.length * Object.keys(platforms).length)
-    throw new Error('Missing locale/platform metadata');
+  if (updates.size !== Object.keys(platforms).length) throw new Error('Missing platform metadata');
   mkdirSync(output, { recursive: true });
-  execFileSync('bun', ['tools/package-tauri-locale-assets.mjs', 'manifests', staged, tag, repository, output], {
-    stdio: 'inherit',
-  });
+  const manifest =
+    JSON.stringify(
+      {
+        version: tag.replace(/^v/, ''),
+        notes: 'MALFUTURE ' + tag,
+        pub_date: new Date().toISOString(),
+        platforms: Object.fromEntries(updates),
+      },
+      null,
+      2
+    ) + '\n';
+  // Installed single-language apps still poll latest-<locale>.json. Their
+  // first multilingual update moves them onto the shared latest.json URL.
+  for (const name of ['latest.json', ...locales.map((l) => 'latest-' + l + '.json')]) {
+    writeFileSync(join(output, name), manifest);
+  }
   const addFile = (name) =>
     sums.set(
       name,

@@ -26,12 +26,15 @@ function resolveBundleLocale(): SupportedLocale | null {
 export function shouldCopyStaticAsset(
   src: string,
   assetsDir: string,
-  bundleLocale: SupportedLocale | null = null
+  bundleLocale: SupportedLocale | null = null,
+  desktop = false
 ): boolean {
   const parts = relative(assetsDir, src).split(sep);
   const name = parts[parts.length - 1].toLowerCase();
   if (parts[0] === 'fonts' && name.endsWith('.woff2')) return false;
   if (parts.length > 1 && PNG_SOURCE_DIRS.includes(parts[0]) && name.endsWith('.png')) return false;
+  // Social preview images belong to the website. Desktop still needs all voices.
+  if (desktop && parts[0] === 'og') return false;
   if (bundleLocale) {
     if (parts[0] === 'sfx' && parts[1] === 'voices' && parts.length >= 3) {
       const voiceLocale = parts[2];
@@ -83,7 +86,7 @@ function resolveBuildId(command: string): string {
  * and a fresh `version.json` deployment stamp into `dist/` so dynamic runtime
  * URLs resolve and live clients detect newly deployed builds automatically.
  */
-function copyStaticRuntimeAssets(buildId: string, bundleLocale: SupportedLocale | null) {
+function copyStaticRuntimeAssets(buildId: string, bundleLocale: SupportedLocale | null, desktop: boolean) {
   return {
     name: 'copy-static-runtime-assets',
     closeBundle() {
@@ -96,7 +99,7 @@ function copyStaticRuntimeAssets(buildId: string, bundleLocale: SupportedLocale 
         cpSync(staticAssetsSrc, staticAssetsDst, {
           recursive: true,
           force: false,
-          filter: (src) => shouldCopyStaticAsset(src, staticAssetsSrc, bundleLocale),
+          filter: (src) => shouldCopyStaticAsset(src, staticAssetsSrc, bundleLocale, desktop),
         });
       }
       for (const file of ['manifest.webmanifest', 'robots.txt', 'sitemap.xml']) {
@@ -127,7 +130,7 @@ function copyStaticRuntimeAssets(buildId: string, bundleLocale: SupportedLocale 
             'utf8'
           );
         }
-      } else if (builtHtml) {
+      } else if (builtHtml && !desktop) {
         // Web build: emit pre-rendered per-locale HTML + manifests for Vercel Edge Middleware SEO.
         for (const loc of SUPPORTED_LOCALES) {
           const locDir = resolve(outDir, '_i18n', loc);
@@ -174,7 +177,9 @@ const BANNED_FRAMEWORK_PATTERNS = [
 
 export default defineConfig(({ command }) => {
   const buildId = resolveBuildId(command);
+  const desktop = process.env.MALFUTURE_DESKTOP === '1';
   const bundleLocale = resolveBundleLocale();
+  if (desktop && bundleLocale) throw new Error('Multilingual releases cannot pin a single locale');
   const appVersion = String(
     (JSON.parse(readFileSync(resolve(import.meta.dirname, 'package.json'), 'utf8')) as { version?: string }).version ||
       ''
@@ -205,7 +210,7 @@ export default defineConfig(({ command }) => {
         },
       },
     },
-    plugins: [pruneNonBundledLocales(bundleLocale), copyStaticRuntimeAssets(buildId, bundleLocale)],
+    plugins: [pruneNonBundledLocales(bundleLocale), copyStaticRuntimeAssets(buildId, bundleLocale, desktop)],
     fmt: {
       singleQuote: true,
       semi: true,

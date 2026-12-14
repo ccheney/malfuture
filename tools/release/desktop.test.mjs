@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
@@ -10,23 +10,8 @@ import { assemble, locales, releaseTag, schedule, verifyAssets } from './desktop
 
 test('each installer is assigned to one worker, with distinct artifact names', () => {
   const { native, mac } = schedule();
-  const destinations = new Set();
-  const ids = new Set();
-  for (const job of [...native, ...mac]) {
-    const batch = job.locales.split(' ');
-    ids.add(job.platform + '-' + batch[0]);
-    assert.equal(mac.includes(job), job.platform.startsWith('macos-'));
-    for (const locale of batch) {
-      const key = job.platform + '/' + locale;
-      assert.ok(!destinations.has(key));
-      destinations.add(key);
-    }
-  }
-  assert.equal(ids.size, native.length + mac.length);
-  assert.equal(destinations.size, 32);
-  for (const platform of ['macos-arm64', 'macos-x64', 'linux-x64', 'windows-x64']) {
-    for (const locale of locales) assert.ok(destinations.has(platform + '/' + locale));
-  }
+  assert.deepEqual(native, [{ platform: 'windows-x64' }, { platform: 'linux-x64' }]);
+  assert.deepEqual(mac, [{ platform: 'macos-arm64' }, { platform: 'macos-x64' }]);
   assert.equal(releaseTag('', '1.3.0'), 'v1.3.0');
   assert.equal(releaseTag('v1.3.0', '2.0.0'), 'v1.3.0');
   for (const name of ['master', 'v1.0', 'v1.0.0/other', 'v1.0.0\nref', 'v1.2.3;echo'])
@@ -72,19 +57,17 @@ test('full receipt assembly checks every installer, signature, updater URL and d
     ['linux-x64', 'linux-x86_64', '.AppImage', '.deb', '.rpm'],
   ];
   const data = [];
-  for (const locale of locales) {
-    for (const [platformKey, updaterPlatform, ext, ...extra] of entries) {
-      const prefix = 'MALFUTURE-' + locale + '-' + platformKey;
-      const updaterAsset = prefix + ext;
-      const signature = 'test-' + prefix;
-      const meta = { locale, platformKey, updaterPlatform, updaterAsset, signature };
-      writeFileSync(join(dir, locale + '--' + platformKey + '.meta.json'), JSON.stringify(meta));
-      for (const suffix of [ext, ext + '.sig', ...extra]) {
-        const name = prefix + suffix;
-        const hash = sha(suffix === ext + '.sig' ? signature + '\n' : name);
-        assets.push({ name, state: 'uploaded', size: 100, digest: 'sha256:' + hash });
-        data.push(hash + (platformKey === 'windows-x64' ? ' *' : '  ') + name);
-      }
+  for (const [platformKey, updaterPlatform, ext, ...extra] of entries) {
+    const prefix = 'MALFUTURE-' + platformKey;
+    const updaterAsset = prefix + ext;
+    const signature = 'test-' + prefix;
+    const meta = { platformKey, updaterPlatform, updaterAsset, signature };
+    writeFileSync(join(dir, platformKey + '.meta.json'), JSON.stringify(meta));
+    for (const suffix of [ext, ext + '.sig', ...extra]) {
+      const name = prefix + suffix;
+      const hash = sha(suffix === ext + '.sig' ? signature + '\n' : name);
+      assets.push({ name, state: 'uploaded', size: 100, digest: 'sha256:' + hash });
+      data.push(hash + (platformKey === 'windows-x64' ? ' *' : '  ') + name);
     }
   }
   const receipt = join(dir, 'test.sha256');
@@ -95,30 +78,36 @@ test('full receipt assembly checks every installer, signature, updater URL and d
   assert.throws(check, /duplicate/);
   writeFileSync(receipt, data.join('\r\n') + '\r\n');
   const sums = check();
-  assert.equal(sums.size, 122);
+  assert.equal(sums.size, 24);
   const manifest = (locale) =>
     JSON.parse(readFileSync(join(output, locale ? 'latest-' + locale + '.json' : 'latest.json'), 'utf8'));
   assert.deepEqual(manifest(), manifest('en'));
   for (const locale of locales) {
+    assert.deepEqual(manifest(locale), manifest());
     const { platforms } = manifest(locale);
     for (const [platform, id, ext] of entries) {
-      const name = 'MALFUTURE-' + locale + '-' + platform;
+      const name = 'MALFUTURE-' + platform;
       assert.equal(platforms[id].signature, 'test-' + name);
       assert.equal(platforms[id].url, 'https://github.com/example/game/releases/download/v1.3.0/' + name + ext);
     }
   }
-  const all = [...sums].map(([name, hash]) => ({ name, digest: 'sha256:' + hash, size: 100, state: 'uploaded' }));
+  const all = [...sums].map(([name, hash]) => ({
+    name,
+    digest: 'sha256:' + hash,
+    size: 100,
+    state: 'uploaded',
+  }));
   verifyAssets(sums, all);
   assert.throws(() => verifyAssets(sums, all.slice(1)), /Missing draft/);
   for (const patch of [{ size: 0 }, { state: 'starter' }, { digest: 'sha256:bad' }]) {
     assert.throws(() => verifyAssets(sums, [{ ...all[0], ...patch }, ...all.slice(1)]), /corrupt/);
   }
-  const damaged = join(dir, 'uk--windows-x64.meta.json');
+  const damaged = join(dir, 'windows-x64.meta.json');
   const row = JSON.parse(readFileSync(damaged, 'utf8'));
   writeFileSync(damaged, JSON.stringify({ ...row, signature: 'wrong' }));
   assert.throws(check, /Invalid updater metadata/);
   rmSync(damaged);
-  assert.throws(check, /Missing locale/);
+  assert.throws(check, /Missing platform/);
 });
 
 test('staging ignores Linux deployment tools and requires exactly one matching signed game', () => {
@@ -148,10 +137,48 @@ test('the signed archive, updater key and authenticated metadata must all match'
   const seal = sign(null, Buffer.concat([signature, Buffer.from(comment)]), privateKey);
   const body = ['untrusted comment: test', encoded(signed), 'trusted comment: ' + comment, encoded(seal)].join('\n');
   await verifyBundleSignature(path, encoded(body), pub);
+
+  // Run the actual CI staging command with a disposable key and nested bundle directories.
+  mkdirSync(join(dir, 'src-tauri'));
+  writeFileSync(join(dir, 'src-tauri', 'tauri.conf.json'), JSON.stringify({ plugins: { updater: { pubkey: pub } } }));
+  for (const [platform, suffixes] of [
+    ['windows-x64', ['-setup.exe', '.msi']],
+    ['macos-arm64', ['.app.tar.gz', '.dmg']],
+    ['macos-x64', ['.app.tar.gz', '.dmg']],
+    ['linux-x64', ['.AppImage', '.deb', '.rpm']],
+  ]) {
+    const bundle = join(dir, platform, 'bundle');
+    const output = join(dir, platform, 'output');
+    mkdirSync(join(bundle, 'nested'), { recursive: true });
+    const expected = [platform + '.meta.json'];
+    for (const suffix of suffixes) {
+      const file = join(bundle, 'nested', 'game' + suffix);
+      const name = 'MALFUTURE-' + platform + suffix;
+      expected.push(name);
+      writeFileSync(file, data);
+      if (suffix === suffixes[0] || suffix === '.msi') {
+        writeFileSync(file + '.sig', encoded(body) + '\n');
+        expected.push(name + '.sig');
+      }
+    }
+    const staged = spawnSync('bun', [join(import.meta.dirname, 'stage.mjs'), platform, bundle, output], {
+      cwd: dir,
+      encoding: 'utf8',
+    });
+    assert.equal(staged.status, 0, staged.stderr);
+    assert.deepEqual(readdirSync(output).sort(), expected.sort());
+    const receipt = JSON.parse(readFileSync(join(output, platform + '.meta.json'), 'utf8'));
+    assert.equal(receipt.updaterAsset, 'MALFUTURE-' + platform + suffixes[0]);
+    assert.equal(receipt.signature, encoded(body));
+  }
+
   await assert.rejects(verifyBundleSignature(path, encoded(body.replace(comment, 'file:other')), pub), /metadata/);
   const wrongKey = Buffer.from(key);
   wrongKey[3] ^= 1;
-  await assert.rejects(verifyBundleSignature(path, encoded(body), encoded('test\n' + encoded(wrongKey))), /format or key/);
+  await assert.rejects(
+    verifyBundleSignature(path, encoded(body), encoded('test\n' + encoded(wrongKey))),
+    /format or key/
+  );
   writeFileSync(path, 'unrelated appimage');
   await assert.rejects(verifyBundleSignature(path, encoded(body), pub), /does not match/);
 });

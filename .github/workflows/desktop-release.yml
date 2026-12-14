@@ -27,7 +27,6 @@ jobs:
       tag: ${{ steps.plan.outputs.tag }}
       sha: ${{ steps.plan.outputs.sha }}
       id: ${{ steps.plan.outputs.id }}
-      locales: ${{ steps.plan.outputs.locales }}
       native: ${{ steps.plan.outputs.native }}
       mac: ${{ steps.plan.outputs.mac }}
     steps:
@@ -49,13 +48,12 @@ jobs:
     timeout-minutes: 90
     env:
       DEVELOPER_DIR: /Applications/Xcode.app/Contents/Developer
-      LOCALES: ${{ needs.prepare.outputs.locales }}
     steps:
       - uses: actions/checkout@v7
         with:
           ref: ${{ needs.prepare.outputs.sha }}
           persist-credentials: false
-      - name: Build the 16 native executables with persistent Cargo targets
+      - name: Build one multilingual executable for each Mac architecture
         shell: bash
         run: |
           set -euo pipefail
@@ -72,18 +70,13 @@ jobs:
           mkdir -p "$output" "$RUNNER_TEMP/intel"
           # The two Vite builds write dist/. Never share that directory between architectures.
           git archive HEAD | tar -xf - -C "$RUNNER_TEMP/intel"
-          read -ra locales <<< "$LOCALES"
           build_arch() (
             cd "$1"
             export CARGO_TARGET_DIR="$root/target-$2"
             bun install --frozen-lockfile
-            for locale in "${locales[@]}"; do
-              echo "Building $2 $locale"
-              MALFUTURE_BUNDLE_LOCALE="$locale" bunx --bun tauri build --no-bundle --target "$3" \
-                --config src-tauri/tauri.release.conf.json \
-                --config "src-tauri/locales/tauri.$locale.conf.json"
-              cp -c "$CARGO_TARGET_DIR/$3/release/malfuture" "$output/$locale.$2"
-            done
+            MALFUTURE_DESKTOP=1 bunx --bun tauri build --no-bundle --target "$3" \
+              --config src-tauri/tauri.release.conf.json
+            cp -c "$CARGO_TARGET_DIR/$3/release/malfuture" "$output/malfuture.$2"
           )
           build_arch "$GITHUB_WORKSPACE" arm64 aarch64-apple-darwin &
           arm=$!
@@ -95,7 +88,7 @@ jobs:
           test "$failed" = 0
           cd "$output"
           shasum -a 256 -- *.arm64 *.x64 > SHA256SUMS
-          # A 1 GiB window matches the same embedded media across adjacent 430 MiB executables.
+          # A 1 GiB window matches the same embedded media across both Mac executables.
           COPYFILE_DISABLE=1 tar -cf - -- SHA256SUMS *.arm64 *.x64 | zstd -q -T2 -3 --long=30 -o "$RUNNER_TEMP/mac.tar.zst"
           ls -lh "$RUNNER_TEMP/mac.tar.zst"
       - uses: actions/upload-artifact@v7
@@ -121,7 +114,6 @@ jobs:
       tag: ${{ needs.prepare.outputs.tag }}
       draft: ${{ needs.prepare.outputs.id }}
       platform: ${{ matrix.platform }}
-      locales: ${{ matrix.locales }}
     secrets: inherit
 
   mac:
@@ -138,7 +130,6 @@ jobs:
       tag: ${{ needs.prepare.outputs.tag }}
       draft: ${{ needs.prepare.outputs.id }}
       platform: ${{ matrix.platform }}
-      locales: ${{ matrix.locales }}
     secrets: inherit
 
   publish-release:
