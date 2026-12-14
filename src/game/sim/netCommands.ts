@@ -42,6 +42,18 @@ import {
 } from './factionMechanics.js';
 import { packModeConfigFields, snapshotUnitPrevPose, stepSingleDronePrevAndFlash } from './simHelpers.js';
 import { getCampaignNetCommandFailureReason, type CampaignRosterSimLike } from '../campaign/chapterRoster.js';
+import {
+  CAMPAIGN_LAST_LIFT_DOCKED_EVENT_ID,
+  CAMPAIGN_NET_COMMANDS,
+  captureSimCampaignState,
+  findCampaignLiftOption,
+  sanitizeCampaignCommandPayload,
+  type CampaignCheckpointSimLike,
+  type CampaignNetCommandName,
+  type SerializedCampaignSimState,
+} from '../campaign/checkpoints.js';
+import { CAMPAIGN_ENDING_ID } from '../campaign/types.js';
+import type { CampaignSideJobAbandonReason } from '../campaign/runtime/types.js';
 
 interface FactionNetSimHost {
   slagPools?: SlagPoolEntry[];
@@ -60,6 +72,76 @@ export interface NetFactionSnapshotFields {
   photonicLinks?: unknown[][];
   scrapCrates?: unknown[][];
   craterMines?: unknown[][];
+}
+
+export interface NetCampaignSnapshotFields {
+  campaign?: SerializedCampaignSimState | null;
+}
+
+function isCampaignRetryOrRestartCommand(cmd: string): boolean {
+  return cmd === 'campaign_retry_checkpoint' || cmd === 'campaign_restart_mission';
+}
+
+function getCampaignScenarioCommandFailure(
+  sim: Simulation,
+  team: number,
+  cmd: string,
+  p: Record<string, unknown>
+): CommandFailure | null {
+  if (!CAMPAIGN_NET_COMMANDS.has(cmd)) return null;
+  const rt = sim.campaignRuntime;
+  if (!rt || team !== rt.playerTeam) return { code: 'REJECTED' };
+  const sanitized = sanitizeCampaignCommandPayload(cmd as CampaignNetCommandName, p);
+  if (!sanitized.ok) return { code: sanitized.reason as CommandFailure['code'] };
+  const sp = sanitized.payload;
+  const state = rt.getState();
+
+  switch (cmd as CampaignNetCommandName) {
+    case 'campaign_accept_side_job': {
+      const sideJobId = sp.sideJobId as string;
+      const sj = state.sideJobs[sideJobId];
+      if (!sj) return { code: 'UNKNOWN_TYPE' };
+      if (sj.status !== 'available') return { code: 'REJECTED' };
+      if (typeof sp.unitId === 'number') {
+        const u = sim.unitById.get(sp.unitId);
+        if (!u || u.hp <= 0 || u.team !== team) return { code: 'NOT_YOUR_UNIT' };
+      }
+      return null;
+    }
+    case 'campaign_abandon_side_job': {
+      const sideJobId = sp.sideJobId as string;
+      const sj = state.sideJobs[sideJobId];
+      if (!sj) return { code: 'UNKNOWN_TYPE' };
+      if (sj.status !== 'active') return { code: 'REJECTED' };
+      return null;
+    }
+    case 'campaign_retry_checkpoint': {
+      if (sim.isNetClient) return { code: 'REJECTED' };
+      if (state.committedIrreversibleEventIds.includes(CAMPAIGN_LAST_LIFT_DOCKED_EVENT_ID)) {
+        return { code: 'REJECTED' };
+      }
+      const targetId = (sp.checkpointId as string | undefined) ?? state.latestCheckpointId;
+      if (!targetId || !state.checkpoints.some((cp) => cp.checkpointId === targetId)) {
+        return { code: 'REJECTED' };
+      }
+      return null;
+    }
+    case 'campaign_restart_mission': {
+      return sim.isNetClient ? { code: 'REJECTED' } : null;
+    }
+    case 'campaign_set_briefing_pause':
+      return null;
+    case 'campaign_select_lift_choice': {
+      const optionId = sp.optionId as string;
+      if (!findCampaignLiftOption(rt.definition.commandId, optionId)) {
+        return { code: 'UNKNOWN_TYPE' };
+      }
+      if (state.flags.lift_choice_committed === true) {
+        return { code: 'REJECTED' };
+      }
+      return null;
+    }
+  }
 }
 
 const VALID_MORPH_TARGETS: ReadonlySet<string> = new Set(['purge', 'siege', 'railgun']);
@@ -230,7 +312,8 @@ export interface NetCrystalDelta {
   seepReserves?: number[];
 }
 
-export interface NetDeltaSnapshot extends Omit<NetSnapshot, 'crystals'>, NetFactionSnapshotFields {
+export interface NetDeltaSnapshot
+  extends Omit<NetSnapshot, 'crystals'>, NetFactionSnapshotFields, NetCampaignSnapshotFields {
   delta?: boolean;
   baseNetSeq?: number;
   removedUnits?: number[];
@@ -709,8 +792,8 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     }
   }
 
-  const baseExt = baseSnap as NetSnapshot & NetFactionSnapshotFields;
-  const fullRebuilt: NetSnapshot & NetFactionSnapshotFields = {
+  const baseExt = baseSnap as NetSnapshot & NetFactionSnapshotFields & NetCampaignSnapshotFields;
+  const fullRebuilt: NetSnapshot & NetFactionSnapshotFields & NetCampaignSnapshotFields = {
     mapgenVersion: deltaSnap.mapgenVersion ?? baseSnap.mapgenVersion,
     netSeq: deltaSnap.netSeq,
     serverTime: deltaSnap.serverTime,
@@ -787,6 +870,13 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
       ? { craterMines: deltaSnap.craterMines }
       : baseExt.craterMines !== undefined
         ? { craterMines: baseExt.craterMines }
+        : {}),
+    ...(deltaSnap.campaign !== undefined
+      ? deltaSnap.campaign !== null
+        ? { campaign: deltaSnap.campaign }
+        : {}
+      : baseExt.campaign !== undefined
+        ? { campaign: baseExt.campaign }
         : {}),
     events: deltaSnap.events || [],
   };
@@ -907,8 +997,12 @@ export const netCommandsMethods = {
     payload: Record<string, unknown> = {}
   ): CommandFailure | null {
     if (team === undefined || team === null || team < 0 || team >= this.teams.length) return { code: 'REJECTED' };
-    if (this.teams[team]?.defeated) return { code: 'TEAM_DEFEATED' };
     const p = payload && typeof payload === 'object' ? payload : {};
+    if (CAMPAIGN_NET_COMMANDS.has(cmd)) {
+      if (this.teams[team]?.defeated && !isCampaignRetryOrRestartCommand(cmd)) return { code: 'TEAM_DEFEATED' };
+      return getCampaignScenarioCommandFailure(this, team, cmd, p);
+    }
+    if (this.teams[team]?.defeated) return { code: 'TEAM_DEFEATED' };
     const campaignFail = getCampaignNetCommandFailureReason(this as unknown as CampaignRosterSimLike, team, cmd, p);
     if (campaignFail) return campaignFail;
     switch (cmd) {
@@ -1104,7 +1198,7 @@ export const netCommandsMethods = {
     payload: Record<string, unknown> = {}
   ): boolean {
     if (team === undefined || team === null || team < 0 || team >= this.teams.length) return false;
-    if (this.teams[team]?.defeated) return false;
+    if (this.teams[team]?.defeated && !(this.campaignRuntime && isCampaignRetryOrRestartCommand(cmd))) return false;
     const p = payload && typeof payload === 'object' ? payload : {};
     if (getCampaignNetCommandFailureReason(this as unknown as CampaignRosterSimLike, team, cmd, p) !== null) {
       return false;
@@ -1673,6 +1767,92 @@ export const netCommandsMethods = {
         );
       }
 
+      case 'campaign_accept_side_job': {
+        const rt = this.campaignRuntime;
+        if (!rt || team !== rt.playerTeam) return false;
+        const sanitized = sanitizeCampaignCommandPayload('campaign_accept_side_job', p);
+        if (!sanitized.ok) return false;
+        const sideJobId = sanitized.payload.sideJobId as string;
+        const unitId = sanitized.payload.unitId as number | undefined;
+        if (unitId !== undefined) {
+          const u = this.unitById.get(unitId);
+          if (!u || u.hp <= 0 || u.team !== team) return false;
+        }
+        return rt.acceptSideJob(sideJobId, unitId);
+      }
+
+      case 'campaign_abandon_side_job': {
+        const rt = this.campaignRuntime;
+        if (!rt || team !== rt.playerTeam) return false;
+        const sanitized = sanitizeCampaignCommandPayload('campaign_abandon_side_job', p);
+        if (!sanitized.ok) return false;
+        return rt.abandonSideJob(
+          sanitized.payload.sideJobId as string,
+          sanitized.payload.reason as CampaignSideJobAbandonReason
+        );
+      }
+
+      case 'campaign_retry_checkpoint': {
+        const rt = this.campaignRuntime;
+        if (this.isNetClient || !rt || team !== rt.playerTeam) return false;
+        const sanitized = sanitizeCampaignCommandPayload('campaign_retry_checkpoint', p);
+        if (!sanitized.ok) return false;
+        if (rt.getState().committedIrreversibleEventIds.includes(CAMPAIGN_LAST_LIFT_DOCKED_EVENT_ID)) return false;
+        const ok = rt.retryFromCheckpoint(sanitized.payload.checkpointId as string | undefined, this);
+        if (ok && this.teams[team]) {
+          this.teams[team].defeated = false;
+          this.teams[team].surrendered = false;
+        }
+        return ok;
+      }
+
+      case 'campaign_restart_mission': {
+        const rt = this.campaignRuntime;
+        if (this.isNetClient || !rt || team !== rt.playerTeam) return false;
+        rt.cleanRestart({ clearPaidRewards: false }, this);
+        if (this.teams[team]) {
+          this.teams[team].defeated = false;
+          this.teams[team].surrendered = false;
+        }
+        return true;
+      }
+
+      case 'campaign_set_briefing_pause': {
+        const rt = this.campaignRuntime;
+        if (!rt || team !== rt.playerTeam) return false;
+        const sanitized = sanitizeCampaignCommandPayload('campaign_set_briefing_pause', p);
+        if (!sanitized.ok) return false;
+        rt.setBriefingPaused(sanitized.payload.paused as boolean, sanitized.payload.reason as string);
+        return true;
+      }
+
+      case 'campaign_select_lift_choice': {
+        const rt = this.campaignRuntime;
+        if (!rt || team !== rt.playerTeam) return false;
+        const sanitized = sanitizeCampaignCommandPayload('campaign_select_lift_choice', p);
+        if (!sanitized.ok) return false;
+        const optionId = sanitized.payload.optionId as string;
+        const resolved = findCampaignLiftOption(rt.definition.commandId, optionId);
+        if (!resolved) return false;
+        if (rt.getState().flags.lift_choice_committed === true) return false;
+        rt.setFlag('chosen_lift_option_id', resolved.optionId);
+        if (sanitized.payload.commit === true) {
+          rt.setFlag('lift_choice_committed', true);
+          rt.commitIrreversibleEvent(CAMPAIGN_LAST_LIFT_DOCKED_EVENT_ID);
+          rt.bus.publish(
+            'order.lift_selected',
+            {
+              endingId: CAMPAIGN_ENDING_ID,
+              commandId: rt.definition.commandId,
+              optionId: resolved.optionId,
+              roadName: resolved.roadName,
+            },
+            { simTick: rt.simTick, simSec: rt.simSec }
+          );
+        }
+        return true;
+      }
+
       default:
         return false;
     }
@@ -2038,6 +2218,7 @@ export const netCommandsMethods = {
       : [];
 
     const mapgenVersion = this.map?.mapgenVersion ?? MAPGEN_VERSION;
+    const campaign = captureSimCampaignState(this as unknown as CampaignCheckpointSimLike, { includeLogs: false });
     const validBaseline =
       baseline &&
       typeof baseline === 'object' &&
@@ -2046,7 +2227,7 @@ export const netCommandsMethods = {
     const crystals = this.crystalSim?.packNet?.(validBaseline ? baseline.crystals?.tiles : undefined) || null;
 
     if (!validBaseline) {
-      const fullSnap: NetSnapshot & NetFactionSnapshotFields = {
+      const fullSnap: NetSnapshot & NetFactionSnapshotFields & NetCampaignSnapshotFields = {
         mapgenVersion,
         eventSeq: this._netEventSeq,
         tick: this.tick,
@@ -2095,6 +2276,7 @@ export const netCommandsMethods = {
         photonicLinks,
         scrapCrates,
         craterMines,
+        ...(campaign ? { campaign } : {}),
         events,
       };
       return fullSnap;
@@ -2251,11 +2433,12 @@ export const netCommandsMethods = {
     );
     if (gauntletDelta !== undefined) deltaSnap.tacticalGauntlet = gauntletDelta;
 
-    const baseExt = baseline as NetSnapshot & NetFactionSnapshotFields;
+    const baseExt = baseline as NetSnapshot & NetFactionSnapshotFields & NetCampaignSnapshotFields;
     if (!deepEqualJson(slagPools, baseExt.slagPools ?? [])) deltaSnap.slagPools = slagPools;
     if (!deepEqualJson(photonicLinks, baseExt.photonicLinks ?? [])) deltaSnap.photonicLinks = photonicLinks;
     if (!deepEqualJson(scrapCrates, baseExt.scrapCrates ?? [])) deltaSnap.scrapCrates = scrapCrates;
     if (!deepEqualJson(craterMines, baseExt.craterMines ?? [])) deltaSnap.craterMines = craterMines;
+    if (!deepEqualJson(campaign, baseExt.campaign ?? null)) deltaSnap.campaign = campaign;
 
     return deltaSnap as unknown as NetSnapshot;
   },

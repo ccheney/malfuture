@@ -55,6 +55,12 @@ import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { VALID_STANCES, restoreWaypoints, serializeWaypoints } from './commands.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 import { packAirlift, restoreAirlift, type AirliftState } from './airlift.js';
+import {
+  applySimCampaignState,
+  captureSimCampaignState,
+  type CampaignCheckpointSimLike,
+  type SerializedCampaignSimState,
+} from '../campaign/checkpoints.js';
 
 type SavedTeamProcessingFields = Partial<
   Pick<
@@ -386,6 +392,7 @@ interface SavedSnapshot extends MatchModeAndSystemFields {
   scrapCrates?: ScrapCrateEntry[];
   craterMines?: CraterMineEntry[];
   nextFactionMechId?: number;
+  campaign?: SerializedCampaignSimState | null;
 }
 
 interface FactionMechCollectionsHost {
@@ -417,6 +424,7 @@ export interface SimKeyframe {
   readonly fogMemory: FogMemorySnapshot;
   /** Path of each value left out -> the marker that stands for it in `graph`. */
   readonly transients: Readonly<Record<string, object>>;
+  readonly campaign?: SerializedCampaignSimState | null;
 }
 
 export interface CloneSimGraphOptions {
@@ -781,12 +789,14 @@ export const serializationMethods = {
     const memo = new Map<unknown, unknown>([[this, graph]]);
     const self = this as unknown as Record<string, unknown>;
     for (const k of Object.keys(self)) graph[k] = cloneSimGraph(self[k], memo, { skip, copyBuffer, reuse });
+    const campaign = captureSimCampaignState(this as unknown as CampaignCheckpointSimLike);
     return {
       kind: 'sim-keyframe',
       tick: this.tick,
       graph,
       fogMemory: cloneSimGraph(exportFogMemory(this)),
       transients,
+      ...(campaign ? { campaign } : {}),
     };
   },
 
@@ -824,6 +834,9 @@ export const serializationMethods = {
     }
     Object.assign(self, next);
     importFogMemory(this, cloneSimGraph(kf.fogMemory));
+    if (kf.campaign) {
+      applySimCampaignState(this as unknown as CampaignCheckpointSimLike, kf.campaign);
+    }
 
     // The crystal world-position caches hold heights; recompute them against the restored map.
     const cs = this.crystalSim as unknown as Record<string, unknown> | null;
@@ -1242,6 +1255,10 @@ export const serializationMethods = {
             ? { nextFactionMechId: fSim._nextFactionMechId }
             : {}),
         };
+      })(),
+      ...(() => {
+        const campaign = captureSimCampaignState(this as unknown as CampaignCheckpointSimLike);
+        return campaign ? { campaign } : {};
       })(),
     };
   },
@@ -2032,6 +2049,9 @@ export const serializationMethods = {
       this.tacticalGauntlet.markNetDirty();
     } else {
       this.tacticalGauntlet = null;
+    }
+    if (snap.campaign) {
+      applySimCampaignState(this as unknown as CampaignCheckpointSimLike, snap.campaign);
     }
     this.pathfinder?.invalidateReachabilityCache?.();
     this._updateFog();

@@ -37,8 +37,14 @@ import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
 import { reconcileGuestUnits, reconcileGuestBuildings } from './netEntityApply.js';
 import { recordAlertPingEntry } from './economy.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
-import { getSimNetInterpState, type NetDeltaSnapshot, type NetFactionSnapshotFields } from './netCommands.js';
+import {
+  getSimNetInterpState,
+  type NetCampaignSnapshotFields,
+  type NetDeltaSnapshot,
+  type NetFactionSnapshotFields,
+} from './netCommands.js';
 import type { CraterMineEntry, PhotonicLinkEntry, ScrapCrateEntry, SlagPoolEntry } from './factionMechanics.js';
+import { applySimCampaignState, type CampaignCheckpointSimLike } from '../campaign/checkpoints.js';
 
 interface FactionNetApplyHost {
   slagPools?: SlagPoolEntry[];
@@ -889,6 +895,10 @@ export const netSnapshotApplyMethods = {
     if (snap.caches) this.caches?.applyNet?.(snap.caches);
     if (snap.worldMechanics) this.worldMechanics?.applyNet?.(snap.worldMechanics);
     if (snap.disasters) this.disasters?.applyNet?.(snap.disasters);
+    const campaignSnap = (snap as NetSnapshot & NetCampaignSnapshotFields).campaign;
+    if (campaignSnap) {
+      applySimCampaignState(this as unknown as CampaignCheckpointSimLike, campaignSnap, { isNetClient: true });
+    }
 
     // 5. Replay incremental combat / destruction / terrain events (deduplicated by seq)
     if (Array.isArray(snap.events)) {
