@@ -47,6 +47,7 @@ import {
 } from '../game/campaign/runtime/index.js';
 import {
   CAMPAIGN_ENDING_ID,
+  buildChapterPlansForMission,
   type CampaignBroadcastId,
   type CampaignCommandId,
   type CampaignDifficultyId,
@@ -306,8 +307,10 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     campaignAudio.stopAll();
     host.setSkirmishMusicSuppressed?.(false);
     const appEl = typeof document !== 'undefined' ? document.getElementById('app') : null;
-    if (appEl?.dataset.campaignDetachment) {
+    if (appEl) {
+      delete appEl.dataset.campaignActive;
       delete appEl.dataset.campaignDetachment;
+      delete appEl.dataset.campaignNoSat;
     }
     const currentSim = host.getSim();
     if (currentSim) {
@@ -468,6 +471,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
               chapterIndex: nextIdx,
               mode: 'continue_briefing',
               isReplay: false,
+              activePlans: nextMission.chapterPlans,
+              restrictedComparedToStanding: false,
             });
             return;
           }
@@ -531,14 +536,17 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       return;
     }
 
+    const resolvedPlans =
+      missionDef?.chapterPlans ??
+      (request.kind === 'mission'
+        ? buildChapterPlansForMission(request.commandId, request.chapterIndex)
+        : request.activePlans);
     const detachmentOnly =
-      request.kind === 'mission' && request.chapterIndex === 1 && request.activePlans.maxYardTier === 0;
-    const rosterPolicy = createCampaignChapterRosterFromPlans(
-      request.commandId,
-      request.chapterIndex,
-      request.activePlans,
-      { detachmentOnly }
-    );
+      request.kind === 'home_visit' ||
+      (request.kind === 'mission' && request.chapterIndex === 1 && resolvedPlans.maxYardTier === 0);
+    const rosterPolicy = createCampaignChapterRosterFromPlans(request.commandId, request.chapterIndex, resolvedPlans, {
+      detachmentOnly,
+    });
     attachCampaignChapterRoster(sim, rosterPolicy);
 
     playBroadcastQueue(dueBroadcasts, request.commandId, seq, () => {

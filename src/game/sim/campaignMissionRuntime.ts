@@ -499,10 +499,16 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
     if (state.flags[doneFlag] === true) continue;
 
     if (def.kind === 'build') {
-      const nonYardBuilt = sim.buildings.filter(
+      const completed = sim.buildings.filter(
         (b) => b && b.hp > 0 && b.team === 0 && b.type !== 'yard' && (b.buildProgress ?? 1) >= 1
-      ).length;
-      if (nonYardBuilt >= 2) {
+      );
+      const isIb02Online = def.id === 'ironbloom-02:bring-foundry-online';
+      const satisfied = isIb02Online
+        ? completed.some((b) => b.type === 'power') &&
+          completed.some((b) => b.type === 'refinery') &&
+          completed.some((b) => b.type === 'droidbay')
+        : completed.length >= 2;
+      if (satisfied) {
         engine.setFlag(doneFlag, true);
         const homePos = sim.buildings.find((b) => b.team === 0 && b.hp > 0);
         emitCampaignNotice(

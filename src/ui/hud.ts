@@ -3938,6 +3938,15 @@ export class HUDController {
           intel.style.top = `${Math.ceil((c.bottom + 8) / izoom)}px`;
         }
       }
+      const chudRail = document.querySelector<HTMLElement>('.chud-rail');
+      if (chudRail && !chudRail.hidden) {
+        chudRail.style.removeProperty('top');
+        const rr = chudRail.getBoundingClientRect();
+        if (rr.height > 0 && c.bottom + 6 > rr.top && c.left < rr.right && c.right > rr.left) {
+          const rzoom = Number.parseFloat(getComputedStyle(chudRail).zoom) || 1;
+          chudRail.style.top = `${Math.ceil((c.bottom + 8) / rzoom)}px`;
+        }
+      }
     };
     const ro = new ResizeObserver(fit);
     ro.observe(chips);
@@ -5952,13 +5961,31 @@ export class HUDController {
     let harvCount = 0;
     let armyCount = 0;
     const gameMode = (sim as { gameMode?: string }).gameMode;
+    const isCampaignActive = Boolean(
+      (sim as { campaignRuntime?: unknown }).campaignRuntime &&
+      (sim.map as { isCampaignMap?: boolean } | null)?.isCampaignMap
+    );
     const isCampaignDetachment = isCampaignDetachmentSelectionMode(sim);
+    const chapterRoster = isCampaignActive
+      ? getCampaignChapterRosterForTeam(sim as unknown as CampaignRosterSimLike, playerTeam)
+      : null;
+    const campaignNoSat = isCampaignActive && (!chapterRoster || !chapterRoster.allowedBuildings.has('launchpad'));
     const appEl = typeof document !== 'undefined' ? document.getElementById('app') : null;
     if (appEl) {
+      if (isCampaignActive) {
+        if (appEl.dataset.campaignActive !== 'true') appEl.dataset.campaignActive = 'true';
+      } else if (appEl.dataset.campaignActive) {
+        delete appEl.dataset.campaignActive;
+      }
       if (isCampaignDetachment) {
         if (appEl.dataset.campaignDetachment !== 'true') appEl.dataset.campaignDetachment = 'true';
       } else if (appEl.dataset.campaignDetachment) {
         delete appEl.dataset.campaignDetachment;
+      }
+      if (campaignNoSat) {
+        if (appEl.dataset.campaignNoSat !== 'true') appEl.dataset.campaignNoSat = 'true';
+      } else if (appEl.dataset.campaignNoSat) {
+        delete appEl.dataset.campaignNoSat;
       }
     }
     for (const u of sim.units || []) {

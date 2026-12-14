@@ -1750,6 +1750,7 @@ export class Simulation {
 
     this.map = (providedMap || generateMap(mapId, this.seed, procedural)) as SimMap;
     if ((this.map as { isCampaignMap?: boolean }).isCampaignMap) {
+      if (mutators?.relics === undefined) this.mutators.relics = false;
       if (mutators?.caches === undefined) this.mutators.caches = 'off';
       if (mutators?.disasters === undefined) this.mutators.disasters = 'off';
     }

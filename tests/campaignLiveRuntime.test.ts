@@ -3,6 +3,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'vite-plus/test';
 import { getCampaignMission } from '../src/game/campaign/catalog.js';
+import {
+  attachCampaignChapterRoster,
+  createCampaignChapterRosterFromPlans,
+  getCampaignHudRosterView,
+} from '../src/game/campaign/chapterRoster.js';
 import { loadAuthoredCampaignMissionMap } from '../src/game/campaign/content/index.js';
 import {
   buildLiveCampaignScenarioDef,
@@ -156,6 +161,15 @@ describe('Campaign Live Runtime & Skirmish Clutter Isolation', () => {
       sim2.buildings.some((b) => b.team === 0 && b.type === 'yard'),
       'Chapter 2 spawns authored starter Construction Yard'
     );
+    const ch2Roster = createCampaignChapterRosterFromPlans('ironbloom', 2, m2.chapterPlans, {
+      detachmentOnly: false,
+    });
+    attachCampaignChapterRoster(sim2, ch2Roster);
+    const hudView = getCampaignHudRosterView(sim2, 0, 'ironbloom');
+    assert.equal(hudView.hasAnyProduction, true, 'Chapter 2 must show production build tabs in sidebar');
+    assert.ok(hudView.itemsByTab.structures.includes('power'), 'Chapter 2 must allow building Turbine Plant');
+    assert.ok(hudView.itemsByTab.structures.includes('refinery'), 'Chapter 2 must allow building Vitrix Refinery');
+    assert.ok(hudView.itemsByTab.structures.includes('droidbay'), 'Chapter 2 must allow building UGV Assembly Bunker');
   });
 
   test('All 9 packaged campaign broadcast plates exist locally', () => {

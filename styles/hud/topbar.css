@@ -2608,10 +2608,23 @@ body.observer-mode .doomsday-stack {
   background: #6df28a;
 }
 
-/* Hide economy currencies, power grid, and orbital-sat telemetry on zero-production campaign detachment chapters */
-#app[data-campaign-detachment='true'] #res-vtx-mod,
-#app[data-campaign-detachment='true'] #btn-alloy-market,
-#app[data-campaign-detachment='true'] #res-power-row,
+/* Prevent skirmish Core Vault / intel dock from colliding behind Campaign HUD rail on all campaign chapters */
+#app[data-campaign-active='true'] #expansion-hud-dock {
+  display: none !important;
+}
+#app[data-campaign-active='true'] #hud-intel-column {
+  left: 320px;
+}
+#app[data-campaign-no-sat='true'] #orbital-status-pill {
+  display: none !important;
+}
+
+/* Hide economy currencies, pop cap, power grid, and orbital-sat telemetry on zero-production campaign detachment chapters */
+#app[data-campaign-detachment='true'] .ribbon-resources,
+#app[data-campaign-detachment='true'] .ribbon-resources + .strip-divider,
 #app[data-campaign-detachment='true'] #orbital-status-pill {
   display: none !important;
+}
+#app[data-campaign-detachment='true'] #hud-system-bar {
+  margin-left: auto;
 }

@@ -1635,7 +1635,8 @@ export class ExpansionHud extends CachedDomController {
       )
     );
 
-    const relicsDisabled = sim.mutators?.relics === false && totalCores === 0;
+    const isCampaignMap = Boolean((sim.map as { isCampaignMap?: boolean } | null)?.isCampaignMap);
+    const relicsDisabled = (sim.mutators?.relics === false || isCampaignMap) && totalCores === 0;
     const hideVault = relicsDisabled && !bunkerUnlocked && !skyDropUnlocked;
     this._setHidden('vaultHidden', this.vaultEl, hideVault);
     if (hideVault) {
