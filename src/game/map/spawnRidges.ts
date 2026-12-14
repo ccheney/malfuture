@@ -3,9 +3,12 @@ import { computeMapFields, FIELD_DIST_UNREACHABLE, type MapFields } from './fiel
 import { maglevBlocksTile } from './maglevClearance.js';
 import { refreshCornerHeightsAround } from './terrainMesh.js';
 
-// Half-length of the spur and preferred displacement towards map centre
-// from either flank. A positive offset leaves a more sheltered approach.
-const profiles = new Map<string, readonly [halfLength: number, forward: number]>([
+// Most flanks shift toward the centre. On raised bases, favour the two
+// nearest free corners instead, leaving the middle of every side open.
+type RidgePosition = number | 'corner';
+const profiles = new Map<string, readonly [halfLength: number, position: RidgePosition]>([
+  ['rustbasin', [2, 'corner']],
+  ['vitrix_basin', [2, 'corner']],
   ['caldera', [3, 7]],
   ['terrace_mesa', [4, 6]],
   ['triad_foundry', [3, 0]],
@@ -129,7 +132,7 @@ function pickFlank(
   clear: Uint8Array,
   side: number,
   half: number,
-  forward: number
+  position: RidgePosition
 ): Spur | undefined {
   const { size } = map;
   const fx = size / 2 - spawn.tx,
@@ -144,8 +147,11 @@ function pickFlank(
       if (clear[center] !== ROCK) continue;
       const lateral = (side * (fx * dz - fz * dx)) / norm,
         inward = (fx * dx + fz * dz) / norm;
-      if (lateral < 10 || inward < -7) continue;
-      const score = (lateral - FLANK_DISTANCE) ** 2 + (inward - forward) ** 2;
+      if (lateral < 10 || (position !== 'corner' && inward < -7)) continue;
+      const score =
+        position === 'corner'
+          ? (Math.abs(dx) - 13) ** 2 + (Math.abs(dz) - 13) ** 2
+          : (lateral - FLANK_DISTANCE) ** 2 + (inward - position) ** 2;
       if (score >= bestScore) continue;
       const eastWest = Math.abs(dz) > Math.abs(dx);
       const along = eastWest ? 1 : size,
@@ -179,7 +185,7 @@ function paintSpur(map: GameMapLike, spur: Spur, used: Set<number>, changed: num
 export function stampSpawnRidges(map: GameMapLike, starters: readonly TilePoint[], used: Set<number>): void {
   const profile = profiles.get(map.id);
   if (!profile) return;
-  const [halfLength, forward] = profile;
+  const [halfLength, position] = profile;
   // Keep pre-ridge shortest paths to other spawns, resources and contested
   // objectives. The scene stage derives fresh fields after painting.
   const fields = computeMapFields(map);
@@ -189,7 +195,7 @@ export function stampSpawnRidges(map: GameMapLike, starters: readonly TilePoint[
   // player's pair together, or leave the layout open for everyone.
   for (let half = halfLength; half >= 2; half--) {
     const plan = map.spawns.flatMap((spawn, i) =>
-      [-1, 1].map((side) => pickFlank(map, spawn, masks[i], side, half, forward))
+      [-1, 1].map((side) => pickFlank(map, spawn, masks[i], side, half, position))
     );
     if (plan.some((p) => !p)) continue;
     const changed: number[] = [];

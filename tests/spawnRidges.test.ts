@@ -1,7 +1,8 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { Simulation } from '../src/game/simulation.js';
-import { generateMap, BIOME, type GameMapLike } from '../src/game/mapGen.js';
+import { generateMap, BIOME, STARTER_SCRAP_ALLOY, type GameMapLike } from '../src/game/mapGen.js';
+import { Pathfinder } from '../src/game/pathfinding.js';
 import { maglevBlocksTile } from '../src/game/map/maglevClearance.js';
 import { forEachCardinalNeighbor } from '../src/game/map/constants.js';
 import { stampSpawnRidges } from '../src/game/map/spawnRidges.js';
@@ -36,6 +37,8 @@ function newRidges(map: GameMapLike) {
 }
 
 for (const id of [
+  'rustbasin',
+  'vitrix_basin',
   'caldera',
   'terrace_mesa',
   'triad_foundry',
@@ -58,6 +61,10 @@ for (const id of [
         if (Math.hypot(dx, dz) > 26) continue;
         flanks.add(Math.sign(dx * (size / 2 - sp.tz) - dz * (size / 2 - sp.tx)));
         assert.ok(group.length >= 9);
+        if (id === 'rustbasin' || id === 'vitrix_basin') {
+          assert.equal(group.length, 9);
+          assert.ok(Math.min(Math.abs(dx), Math.abs(dz)) >= 8, 'rock stays near a corner');
+        }
         for (const i of group)
           forEachCardinalNeighbor(i, size, (n) => {
             if (group.includes(n)) return;
@@ -76,10 +83,47 @@ for (const id of [
   });
 }
 
-test('ground and hover units must go around rock, and the player can extend it with a wall', () => {
-  const map = generateMap('caldera');
-  const [ridge] = newRidges(map);
-  const sim = new Simulation(map, { mapId: map.id, enableAI: false });
+for (const id of ['rustbasin', 'vitrix_basin']) {
+  test(`${id} leaves all four plateau sides open and a straight haul to each starter pile`, () => {
+    const map = generateMap(id, 1337);
+    const sim = new Simulation(map, { mapId: id, enableAI: false });
+    const piles = sim.scrapFields.filter((f) => f.isStarter);
+    assert.equal(piles.length, map.spawns.length);
+
+    // Check the finished terrain and scenery without the yard occupying the origin.
+    const ground = new Pathfinder(map);
+    ground.propGrid.set(sim.pathfinder.propGrid);
+    for (const [team, sp] of map.spawns.entries()) {
+      const pile = piles[team];
+      assert.equal(pile.amount, STARTER_SCRAP_ALLOY);
+      assert.equal(ground.findPath(sp.tx, sp.tz, pile.tx, pile.tz).length, 2);
+      const run = Math.max(Math.abs(pile.tx - sp.tx), Math.abs(pile.tz - sp.tz));
+      const x = sp.tx + Math.round(((pile.tx - sp.tx) * 9) / run);
+      const z = sp.tz + Math.round(((pile.tz - sp.tz) * 9) / run);
+      assert.ok(sim.pathfinder.hasLineOfSight(x, z, pile.tx, pile.tz, { teamId: team }));
+
+      // The old rock ring left only a pair of narrow highway exits. Count
+      // uninterrupted lanes over the grade, including actual prop obstacles.
+      for (const [dx, dz] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ]) {
+        let open = 0;
+        for (let offset = -9; offset <= 9; offset++) {
+          const tx = sp.tx + dz * offset;
+          const tz = sp.tz + dx * offset;
+          if (ground.hasLineOfSight(tx, tz, tx + dx * 14, tz + dz * 14)) open++;
+        }
+        assert.ok(open >= 10, `base ${team} has only ${open} open lanes toward (${dx},${dz})`);
+      }
+    }
+    for (const ridge of newRidges(map)) assertWallExtension(sim, map, ridge);
+  });
+}
+
+function assertWallExtension(sim: Simulation, map: GameMapLike, ridge: number[]): void {
   const { size } = map;
   const tx = ridge[0] % size,
     tz = Math.floor(ridge[0] / size);
@@ -100,10 +144,17 @@ test('ground and hover units must go around rock, and the player can extend it w
   const wall = sim.placeBuilding(team, 'wall', x, z, { instant: true, free: true });
   assert.ok(wall);
   assert.equal(sim.pathfinder.isTileWalkable(x, z), false);
+}
+
+test('ground and hover units must go around rock, and the player can extend it with a wall', () => {
+  const map = generateMap('caldera');
+  const [ridge] = newRidges(map);
+  const sim = new Simulation(map, { mapId: map.id, enableAI: false });
+  assertWallExtension(sim, map, ridge);
 });
 
 test('open presets and a formation that cannot fit at every start stay open', () => {
-  const map = generateMap('rustbasin', undefined, { previewOnly: true });
+  const map = generateMap('quadrant_megaplex', undefined, { previewOnly: true });
   assert.equal(newRidges(map).length, 0);
   const occupied = new Set<number>();
   const sp = map.spawns[1];

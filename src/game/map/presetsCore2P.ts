@@ -4,7 +4,7 @@
 
 import { clamp, lerp, smoothstep } from '../../engine/math.js';
 import { BIOME, fbm2D, paintDisk, type LegacyMapContext } from './constants.js';
-import { forEachNoiseTile, paintCliffRects, paintDiskZone } from './presetHelpers.js';
+import { forEachNoiseTile, gradeSpawnPlateaus, paintCliffRects, paintDiskZone } from './presetHelpers.js';
 import { paintAsphaltPolyline } from './roadsAndUrban.js';
 import { paintCliffMesa, paintFordCrossing, paintSeepStream, paintWaterBay } from './terrainSculpting.js';
 
@@ -184,13 +184,11 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
     paintDisk(walkGrid, GC, GC, 2.3, 1, GS);
     paintDisk(buildGrid, GC, GC, 2.3, 0, GS);
 
-    // Elevated SW & NE base plateaus (14x14 build zones + ramps + feeder highways)
+    // Raised corner bases with open slopes beside the feeder highways.
+    ctx.baseHeight = 2.0;
+    gradeSpawnPlateaus(ctx);
     const plateaus = [
       {
-        x0: 9,
-        z0: 120,
-        x1: 22,
-        z1: 133,
         ramps: [
           [
             [16, 119],
@@ -216,10 +214,6 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
         ],
       },
       {
-        x0: 121,
-        z0: 10,
-        x1: 134,
-        z1: 23,
         ramps: [
           [
             [127, 24],
@@ -247,19 +241,6 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
     ];
 
     for (const p of plateaus) {
-      for (let tz = p.z0 - 3; tz <= p.z1 + 3; tz++) {
-        for (let tx = p.x0 - 3; tx <= p.x1 + 3; tx++) {
-          if (tx < 0 || tx >= GS || tz < 0 || tz >= GS) continue;
-          const idx = tz * GS + tx;
-          const inside = tx >= p.x0 && tx <= p.x1 && tz >= p.z0 && tz <= p.z1;
-          if (!inside) {
-            biomes[idx] = BIOME.CLIFF;
-            heights[idx] = 1.1;
-            walkGrid[idx] = 0;
-            buildGrid[idx] = 0;
-          }
-        }
-      }
       for (const ramp of p.ramps) {
         paintAsphaltPolyline(
           ramp,
@@ -318,8 +299,6 @@ export function applyCore2PRecipe(ctx: LegacyMapContext): boolean {
     }
     paintCliffMesa(52, 22, 4.0, 2.45, biomes, heights, walkGrid, buildGrid, seed + 173, ctx.spawns, GS);
     paintCliffMesa(91, 121, 4.0, 2.45, biomes, heights, walkGrid, buildGrid, seed + 197, ctx.spawns, GS);
-
-    ctx.baseHeight = 2.0;
 
     seepNodes.push(
       { tx: 61, tz: 66, variant: 2 },

@@ -16,10 +16,9 @@ const PRESET_IDS = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m
 // Spawns whose #81 start-view sign (a lit scene's skyline sign beyond the 18-tile base stand-off) is in the frame
 // but on a tile the opening reveal leaves unexplored, so the sign is not drawn at hand-over. The opening reveal is
 // a 20-tile circle round the spawn, so only signs in the 18 to 20 tile ring start explored. Measured at the played
-// seeds. Generator 8 brings one more opening sign into explored terrain,
-// with the same number of served starts and the same fog radius.
+// seeds. Generator 10 opens the plateau edges and places one more sign
+// inside the original reveal radius, with unchanged overall coverage.
 const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
-  'rustbasin:0',
   'bridgehead:0',
   'caldera:0',
   'triad_foundry:1',
@@ -31,7 +30,7 @@ const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
   'fourway_overpass:1',
   'fourway_overpass:2',
   'vitrix_basin:1',
-  'vitrix_basin:2',
+  'vitrix_basin:3',
   'pentad_concourse:1',
   'pentad_concourse:2',
   'pentad_concourse:4',
@@ -106,7 +105,7 @@ function roadLeavesStartFrame(map: GeneratedMap, sp: { tx: number; tz: number })
   return false;
 }
 
-test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out of every frame, the #81 lit skyline sign at 96 of 106 spawns and explored at tick 0 at 54 (#111, #112, #224)', () => {
+test('opening views have a road out of every frame and 55 visible skyline signs across 106 starts', () => {
   assert.equal(PRESET_IDS.length, 27);
   const failures: string[] = [];
   const fogged: string[] = [];
@@ -166,5 +165,5 @@ test('Phase 6 Acceptance [5/5]: start viewports on the played seed: a road out o
     START_VIEW_SIGN_FOGGED_AT_TICK_0,
     'spawns whose start-view sign is fogged are the named ones'
   );
-  assert.equal(seenAtTick0, 54, 'the sign is explored at hand-over at 54 of 106 spawns');
+  assert.equal(seenAtTick0, 55, 'the sign is explored at hand-over at 55 of 106 spawns');
 });
