@@ -6,6 +6,7 @@ import type { AIBuildingState, AISimulationLike, AIUnitState } from '../src/game
 import { SIM_DT } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
 import { getBuildingEdgeDist } from '../src/game/worldSystemHelpers.js';
+import { relicsOf } from './simBatchHelpers.js';
 
 function encounter(type: string, difficulty: 'easy' | 'hard' | 'brutal' = 'hard') {
   const sim = new Simulation({ mapId: 'rustbasin', seed: 7170, difficulty, aiFaction: 'ironbloom' });
@@ -133,6 +134,55 @@ test('an anchored carrier packs up and delivers instead of resuming combat', () 
   assert.equal(unit.anchorTarget, false);
   assert.equal(ai.squads.relicAssignments.get(unit.id)?.role, 'return');
   finish();
+});
+
+test('a reloaded commander cancels its own interception when the carrier escapes', () => {
+  const { sim, ai, unit, core, enemy } = encounter('tank');
+  const runner = sim.spawnUnit(0, 'scout', unit.x - 8, unit.z)!;
+  core.x = runner.x;
+  core.z = runner.z;
+  assert.ok(sim.relics.tryPickup(runner, core.id));
+  sim.step(SIM_DT);
+  assert.equal(ai.squads.relicAssignments.get(unit.id)?.role, 'interceptor');
+  const restored = new Simulation({ mapId: 'rustbasin', seed: 7170, difficulty: 'hard', aiFaction: 'ironbloom' });
+  assert.ok(restored.restoreState(JSON.parse(JSON.stringify(sim.serializeState()))));
+  const commander = restored.aiControllers[0] as AICommander;
+  const interceptor = restored.unitById.get(unit.id)!;
+  assert.equal(interceptor.attackTargetId, runner.id);
+  assert.equal(commander.squads.relicAssignments.get(unit.id)?.role, 'interceptor');
+  const escaped = restored.unitById.get(runner.id)!;
+  escaped.x = enemy.x;
+  escaped.z = enemy.z;
+  const vault = restored.buildingById.get(enemy.id)!;
+  assert.ok(relicsOf(restored).trySocket(escaped, vault));
+  restored._updateFog();
+  restored.step(SIM_DT);
+  assert.notEqual(interceptor.attackTargetId, runner.id);
+  assert.equal(commander.squads.relicAssignments.has(unit.id), false);
+  const guest = new Simulation({ mapId: 'rustbasin', seed: 7170, isNetClient: true });
+  assert.ok(guest.applyNetSnapshot(restored.packNetSnapshot(0)));
+  assert.equal(guest.aiControllers.length, 0);
+  assert.notEqual(guest.unitById.get(unit.id)?.attackTargetId, runner.id);
+});
+
+test('a reloaded Glassbone commander releases its own temporary hold without changing a guard post', () => {
+  const config = { mapId: 'rustbasin', seed: 7170, difficulty: 'hard', aiFaction: 'glassbone' };
+  const sim = new Simulation(config);
+  const ai = sim.aiControllers[0] as AICommander;
+  const yard = sim.buildings.find((b) => b.team === ai.team && b.type === 'yard')!;
+  const held = sim.spawnUnit(ai.team, 'droid', yard.x + 10, yard.z)!;
+  const guard = sim.spawnUnit(ai.team, 'droid', yard.x + 13, yard.z)!;
+  sim.setUnitStance([held.id, guard.id], 'hold');
+  ai.squads._factionTacticsState.cloakStageStartedAt.set(held.id, sim.time);
+  const restored = new Simulation(config);
+  assert.ok(restored.restoreState(JSON.parse(JSON.stringify(sim.serializeState()))));
+  restored.step(SIM_DT);
+  assert.equal(restored.unitById.get(held.id)?.stance, 'aggressive');
+  assert.equal(restored.unitById.get(guard.id)?.stance, 'hold');
+  const guest = new Simulation({ ...config, isNetClient: true });
+  assert.ok(guest.applyNetSnapshot(restored.packNetSnapshot(0)));
+  assert.equal(guest.unitById.get(held.id)?.stance, 'aggressive');
+  assert.equal(guest.unitById.get(guard.id)?.stance, 'hold');
 });
 
 test('delivery tries the nearest completed vault, falls back when unreachable, and ignores a captured one', () => {

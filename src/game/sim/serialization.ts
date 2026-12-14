@@ -3,6 +3,7 @@
  */
 
 import { exportFogMemory, importFogMemory, type FogMemorySnapshot } from '../fogMemory.js';
+import { restoreCommanderOrders, saveCommanderOrders, type SavedCommanderOrder } from '../ai/savedOrders.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../../engine/math.js';
 import {
   BASE_STORAGE,
@@ -349,6 +350,7 @@ interface SavedSnapshot extends MatchModeAndSystemFields {
   teams?: SavedTeamState[];
   buildings?: SavedBuildingState[];
   units?: SavedUnitState[];
+  commanderOrders?: SavedCommanderOrder[];
   projectiles?: SimProjectile[];
   activeSwarms?: SimActiveSwarm[];
   repairDrones?: SimRepairDrone[];
@@ -1189,6 +1191,7 @@ export const serializationMethods = {
       teams,
       buildings,
       units,
+      commanderOrders: saveCommanderOrders(this),
       ...(this.projectiles.length > 0 ? { projectiles: this.projectiles.map((p) => ({ ...p })) } : {}),
       activeSwarms: this.activeSwarms.map((s) => ({ ...s })),
       repairDrones: this.repairDrones.map((d) => ({ ...d })),
@@ -2048,6 +2051,7 @@ export const serializationMethods = {
     this.recalculateEconomy();
     this._rebuildInfluenceField();
     this._rebuildEntityIndexMaps();
+    restoreCommanderOrders(this, snap.commanderOrders);
     this._rebuildDiplomacyMatrices();
     this._rebuildUnitSpatialGrid();
     this._checkVictory();
