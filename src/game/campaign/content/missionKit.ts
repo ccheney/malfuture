@@ -190,10 +190,10 @@ export interface AuthoredMissionMatrixSummary {
 const DEFAULT_BASE_STRUCTURES: Readonly<Record<string, readonly string[]>> = {
   yard: ['yard'],
   working_yard: ['yard', 'power', 'refinery'],
-  works: ['yard', 'power', 'refinery', 'droidbay', 'smelter', 'factory'],
-  district: ['yard', 'power', 'refinery', 'droidbay', 'smelter', 'factory', 'radar'],
-  citadel: ['yard', 'power', 'refinery', 'droidbay', 'smelter', 'factory', 'radar', 'techlab'],
-  citadel_t4: ['yard', 'power', 'refinery', 'droidbay', 'smelter', 'factory', 'radar', 'techlab'],
+  works: ['yard', 'power', 'refinery', 'droidbay', 'extractor', 'factory'],
+  district: ['yard', 'power', 'refinery', 'droidbay', 'extractor', 'factory', 'radar'],
+  citadel: ['yard', 'power', 'refinery', 'droidbay', 'extractor', 'factory', 'radar', 'tech', 'repairbay'],
+  citadel_t4: ['yard', 'power', 'refinery', 'droidbay', 'extractor', 'factory', 'radar', 'tech', 'repairbay'],
 };
 
 const ALL_GROUND_AIR_CLASSES: readonly CampaignMovementClass[] = [
