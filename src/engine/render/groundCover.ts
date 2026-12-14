@@ -69,7 +69,7 @@ function coverAmount(plant: Plant, amount: number) {
 }
 export function updateGroundCover(
   ctx: RendererContext,
-  drawList: RenderableItem[],
+  drawList: readonly Pick<RenderableItem, 'wx' | 'wz' | 'inCamera' | 'inShadow' | 'isBuilding' | 'entity'>[],
   ui: RenderUiStateLike | null | undefined,
   terrainVersion = 0
 ) {
@@ -111,10 +111,12 @@ export function updateGroundCover(
   };
   for (const item of drawList) {
     const e = item.entity;
-    if (!item.inCamera && !item.inShadow) continue;
+    if ((!item.inCamera && !item.inShadow) || e.flying) continue;
+    // Swarm poses and rockets also carry a team color. Only units on the
+    // ground should part vegetation as they pass over a tile.
     if (item.isBuilding)
       cover(item.wx, item.wz, (e.w ?? 2) * 0.5 * TILE_SIZE + 0.42, (e.h ?? 2) * 0.5 * TILE_SIZE + 0.42, true);
-    else if (e.team !== undefined && item.inCamera && !e.flying) cover(item.wx, item.wz, 3.12, 3.12, false);
+    else if (item.inCamera && e.kind === 'unit') cover(item.wx, item.wz, 3.12, 3.12, false);
   }
   const ghost = ui?.placement;
   if (ghost?.tx !== undefined && ghost.tz !== undefined) {
