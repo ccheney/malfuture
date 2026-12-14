@@ -722,7 +722,7 @@ export const IRONBLOOM_02_AUTHORING_PACKAGE: IsolatedMissionAuthoringPackage = {
   objectives: [
     {
       id: 'ironbloom-02:bring-foundry-online',
-      title: 'Place turbine, refinery, and UGV Assembly Bunker',
+      title: 'Place Blast-Stack Turbine, Smelter Refinery, and UGV Assembly Bunker',
       priority: 'primary',
       kind: 'reach',
       targetCoords: ['C3', 'C4', 'D4'],
@@ -1008,7 +1008,7 @@ export function runIronbloom02Scenario(options: Ironbloom02RunOptions = {}): Iro
     objectives: [
       {
         id: 'ironbloom-02:bring-foundry-online',
-        title: 'Place turbine, refinery, and UGV Assembly Bunker',
+        title: 'Place Blast-Stack Turbine, Smelter Refinery, and UGV Assembly Bunker',
         priority: 'primary',
         kind: 'build',
         targetCoords: ['C4', 'D4'],

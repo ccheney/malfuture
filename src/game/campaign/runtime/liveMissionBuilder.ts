@@ -152,6 +152,12 @@ export function buildLiveCampaignScenarioDef(
     initialFlags['ib01:tack_unit_id'] = 0;
   }
 
+  if (mission.id === 'ironbloom-02') {
+    initialFlags['ib02:has_power'] = false;
+    initialFlags['ib02:has_refinery'] = false;
+    initialFlags['ib02:has_droidbay'] = false;
+  }
+
   const sideJobs: CampaignSideJobRuntimeDef[] = [];
   if (mission.sideJob) {
     sideJobs.push({
@@ -286,8 +292,28 @@ export function collectCampaignWorldMarkers(
     return markers;
   }
 
+  // Tailored faction-authentic build guidance for Ironbloom 02 ("Keeping heat")
+  if (engine.definition.id === 'ironbloom-02') {
+    const buildObj = state.objectives['ironbloom-02:bring-foundry-online'];
+    if (buildObj && buildObj.status === 'active') {
+      const hasPower = Boolean(state.flags['ib02:has_power']);
+      const hasRef = Boolean(state.flags['ib02:has_refinery']);
+      const hasBay = Boolean(state.flags['ib02:has_droidbay']);
+      if (!hasPower) {
+        pushMarker('ib02:power', 'D4', 'D4 · BLAST-STACK TURBINE', 'BUILD HERE', 'primary', true);
+      }
+      const yardRemaining: string[] = [];
+      if (!hasRef) yardRemaining.push('SMELTER REFINERY');
+      if (!hasBay) yardRemaining.push('UGV BUNKER');
+      if (yardRemaining.length > 0) {
+        pushMarker('ib02:yard', 'C4', 'C4 · UNION FOUNDRY-YARD', `BUILD ${yardRemaining.join(' & ')}`, 'primary', true);
+      }
+    }
+  }
+
   // Generic active objectives for all other 44 missions, 5 homes, and Day 12 finale
   for (const def of engine.definition.objectives) {
+    if (engine.definition.id === 'ironbloom-02' && def.id === 'ironbloom-02:bring-foundry-online') continue;
     const st = state.objectives[def.id];
     if (!st || st.status !== 'active') continue;
     const coords = def.targetCoords && def.targetCoords.length > 0 ? def.targetCoords : [];
@@ -310,7 +336,7 @@ export function collectCampaignWorldMarkers(
         `obj:${def.id}:${coord}`,
         coord,
         `${coord} · ${cellLabel(map, coord)}`,
-        def.kind.toUpperCase(),
+        def.kind === 'build' ? 'BUILD ZONE' : def.kind.toUpperCase(),
         tone,
         def.priority === 'primary'
       );

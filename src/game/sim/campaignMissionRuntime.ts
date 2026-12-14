@@ -183,10 +183,14 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
   const startZ = playerSpawn ? (playerSpawn.tz + 0.5) * TILE_SIZE : WORLD_SIZE * 0.5;
   const startYaw = playerSpawn?.facingYaw ?? 0;
 
-  // Apply authored chapter starting resources (clean 0/0 on zero-production Chapter 1)
+  // Apply authored chapter starting resources (clean 0/0 on zero-production Chapter 1).
+  // All five Chapter 2 bare-yard starts include a prepaid/waived first power structure (+550 VTX + 100 reserve)
+  // so placing power before the $2000 refinery never softlocks the player at $1950 with zero income.
   if (sim.teams[0]) {
     if (mission) {
-      sim.teams[0].credits = mission.economy.credits;
+      const ch2PowerWaiver =
+        mission.index === 2 && mission.economy.basePreset === 'yard' ? (BUILDINGS.power?.cost ?? 550) + 100 : 0;
+      sim.teams[0].credits = mission.economy.credits + ch2PowerWaiver;
       sim.teams[0].alloy = mission.economy.alloy;
     } else if (!cmap.campaign.starterBase) {
       sim.teams[0].credits = 0;
@@ -503,11 +507,15 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
         (b) => b && b.hp > 0 && b.team === 0 && b.type !== 'yard' && (b.buildProgress ?? 1) >= 1
       );
       const isIb02Online = def.id === 'ironbloom-02:bring-foundry-online';
-      const satisfied = isIb02Online
-        ? completed.some((b) => b.type === 'power') &&
-          completed.some((b) => b.type === 'refinery') &&
-          completed.some((b) => b.type === 'droidbay')
-        : completed.length >= 2;
+      const hasPower = completed.some((b) => b.type === 'power');
+      const hasRefinery = completed.some((b) => b.type === 'refinery');
+      const hasDroidbay = completed.some((b) => b.type === 'droidbay');
+      if (isIb02Online) {
+        if (hasPower !== Boolean(state.flags['ib02:has_power'])) engine.setFlag('ib02:has_power', hasPower);
+        if (hasRefinery !== Boolean(state.flags['ib02:has_refinery'])) engine.setFlag('ib02:has_refinery', hasRefinery);
+        if (hasDroidbay !== Boolean(state.flags['ib02:has_droidbay'])) engine.setFlag('ib02:has_droidbay', hasDroidbay);
+      }
+      const satisfied = isIb02Online ? hasPower && hasRefinery && hasDroidbay : completed.length >= 2;
       if (satisfied) {
         engine.setFlag(doneFlag, true);
         const homePos = sim.buildings.find((b) => b.team === 0 && b.hp > 0);

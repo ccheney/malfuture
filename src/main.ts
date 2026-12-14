@@ -125,6 +125,7 @@ import { encodeBase64, StorageManager } from './game/storageManager.js';
 import type { CampaignScenarioRuntimeDef } from './game/campaign/runtime/types.js';
 import type { CampaignGameMap } from './game/map/campaign/types.js';
 import { createCampaignSessionController, type CampaignSessionController } from './ui/campaignSession.js';
+import { getCampaignHudRosterView } from './game/campaign/chapterRoster.js';
 import { isCampaignDetachmentSelectionMode } from './game/campaign/runtime/index.js';
 import type { SavePayloadLike } from './game/storageWorker.js';
 import {
@@ -4728,8 +4729,18 @@ async function main(): Promise<void> {
       endScreenDismissed = true;
       syncWebMcp();
     },
-    onCommandMenuAction: async (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => {
+    onCommandMenuAction: async (
+      action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish' | 'restart_chapter' | 'campaign_desk'
+    ) => {
       const priorPaused = netSession.isOnline() ? false : dialogs._wasPausedBeforeModal;
+      if (action === 'restart_chapter') {
+        await campaignSession?.restartCurrentChapter();
+        return;
+      }
+      if (action === 'campaign_desk') {
+        campaignSession?.returnToCampaignDesk();
+        return;
+      }
       if (action === 'settings') {
         dialogs.openSettings(settings, { currentlyPaused: priorPaused });
       } else if (action === 'saves') {
@@ -5663,13 +5674,24 @@ async function main(): Promise<void> {
                   { players: playersCount, mode: modeName },
                   `${playersCount}P ${modeName}`
                 );
+      const isCampaign = Boolean(campaignSession?.isActive());
+      const campRoster =
+        isCampaign && sim
+          ? getCampaignHudRosterView(
+              sim as unknown as Parameters<typeof getCampaignHudRosterView>[0],
+              getLocalTeam(),
+              sim.teams?.[getLocalTeam()]?.faction || 'ironbloom'
+            )
+          : null;
       dialogs.openCommandMenu({
         currentlyPaused: uiState.paused,
         isOnline: netSession.isOnline(),
         matchTimeSec: sim?.time || 0,
-        subtitle: `${mapName} · ${modeTag} · ${facName}`,
+        subtitle: (isCampaign && campaignSession?.getMenuSubtitle()) || `${mapName} · ${modeTag} · ${facName}`,
         // Replay viewers and spectating hosts hold no team to give up.
         canSurrender: !replayManager.playback && observerGate.canSurrender(Boolean(sim?.gameOver)),
+        isCampaign,
+        hideTechTree: Boolean(campRoster?.restricted && !campRoster.showTechTreeButton),
       });
     },
     onToggleRepairMode: () => {

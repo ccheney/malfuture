@@ -95,6 +95,9 @@ export interface CampaignSessionHost {
 
 export interface CampaignSessionController {
   launch(request: CampaignLaunchRequest): Promise<void>;
+  restartCurrentChapter(): Promise<void>;
+  returnToCampaignDesk(): void;
+  getMenuSubtitle(): string | null;
   syncFrame(sim: CampaignLiveSimHandle | null, dtSec: number): void;
   syncAudioSettings(settings: CampaignAudioVolumes & { readonly muted?: boolean }): void;
   getActiveTrackTitle(): string | null;
@@ -608,8 +611,41 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     }
   };
 
+  const restartCurrentChapter = async (): Promise<void> => {
+    if (!activeRequest) return;
+    await launch({
+      ...activeRequest,
+      mode: 'clean_restart_chapter',
+      activePlans: activeMissionDef?.chapterPlans ?? activeRequest.activePlans,
+    });
+  };
+
+  const returnToCampaignDesk = (): void => {
+    teardown();
+    host.setPaused(true);
+    void host.openCampaignDesk();
+  };
+
+  const getMenuSubtitle = (): string | null => {
+    if (!active || !activeRequest) return null;
+    const cmd = getCampaignCommand(activeRequest.commandId);
+    const cmdName = cmd.name.toUpperCase();
+    if (activeMissionDef) {
+      return `CHAPTER ${activeMissionDef.index} · ${activeMissionDef.title.toUpperCase()} · ${cmdName}`;
+    }
+    if (activeRequest.kind === 'home_visit') {
+      const visit = getCampaignHomeVisit(activeRequest.scenarioId as CampaignHomeVisitId);
+      const label = visit ? visit.title.toUpperCase() : cmd.home.title.toUpperCase();
+      return `${label} · ${cmdName}`;
+    }
+    return `${CAMPAIGN_CATALOG.ending.title.toUpperCase()} · ${cmdName}`;
+  };
+
   return {
     launch,
+    restartCurrentChapter,
+    returnToCampaignDesk,
+    getMenuSubtitle,
     syncFrame,
     syncAudioSettings,
     getActiveTrackTitle: () => (active ? activeTrackTitle : null),

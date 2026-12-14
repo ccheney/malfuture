@@ -136,7 +136,13 @@ export const IRONBLOOM_COMMAND: CampaignCommandDef = {
       ],
       base: ['yard', 2500, 0, 'Bare Union Foundry-Yard, one K-9, prepaid Blast-Stack Turbine docket'],
       objectives: [
-        ['bring-foundry-online', 'Place turbine, refinery, and UGV Assembly Bunker', 'primary', 'build', ['C4', 'D4']],
+        [
+          'bring-foundry-online',
+          'Place Blast-Stack Turbine, Smelter Refinery, and UGV Assembly Bunker',
+          'primary',
+          'build',
+          ['C4', 'D4'],
+        ],
         [
           'hold-casting-beds',
           'Keep both casting beds manned and hot through three raids until the mold cools',

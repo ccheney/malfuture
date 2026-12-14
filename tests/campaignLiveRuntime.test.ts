@@ -161,6 +161,19 @@ describe('Campaign Live Runtime & Skirmish Clutter Isolation', () => {
       sim2.buildings.some((b) => b.team === 0 && b.type === 'yard'),
       'Chapter 2 spawns authored starter Construction Yard'
     );
+    const ch2StartCredits = sim2.teams[0].credits;
+    assert.ok(
+      ch2StartCredits >= 2550,
+      'Chapter 2 must fund both Blast-Stack Turbine ($550) and Smelter Refinery ($2000) in either build order'
+    );
+    for (let i = 0; i < 60; i++) sim2.step(SIM_DT);
+    assert.equal(sim2.teams[0].upkeepPerMinute, 0, 'Campaign mode disables unit/building maintenance upkeep');
+    assert.equal(sim2.teams[0].credits, ch2StartCredits, 'Chapter 2 starting VTX does not bleed from upkeep');
+    const ch2Markers = collectCampaignWorldMarkers(sim2.campaignRuntime!, map2);
+    assert.ok(
+      ch2Markers.some((m) => m.coord === 'D4' && m.label.includes('BLAST-STACK TURBINE')),
+      'Chapter 2 D4 beacon uses faction-authentic Blast-Stack Turbine naming'
+    );
     const ch2Roster = createCampaignChapterRosterFromPlans('ironbloom', 2, m2.chapterPlans, {
       detachmentOnly: false,
     });

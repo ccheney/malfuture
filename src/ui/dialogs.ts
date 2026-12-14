@@ -1461,7 +1461,9 @@ export interface DialogsControllerOptions {
   onModalOpen?: () => void;
   onModalClose?: () => void;
   onEndgameClose?: () => void;
-  onCommandMenuAction?: (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => void;
+  onCommandMenuAction?: (
+    action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish' | 'restart_chapter' | 'campaign_desk'
+  ) => void;
 }
 
 type GeneratedMapPreview = ReturnType<typeof generateMap>;
@@ -1786,7 +1788,9 @@ export class DialogsController {
   onUiClick: () => void;
   onSurrender: () => void;
   onLobbyOpen: (info: { isPauseMenu: boolean }) => void;
-  onCommandMenuAction: (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => void;
+  onCommandMenuAction: (
+    action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish' | 'restart_chapter' | 'campaign_desk'
+  ) => void;
   onFactionPreview: (factionId: string) => void;
   onSettingsChange: (patch: DialogsSettingsState) => void;
   onTestSfx: () => void;
@@ -1999,6 +2003,7 @@ export class DialogsController {
   btnCmdSaves: HTMLButtonElement | null;
   btnCmdTech: HTMLButtonElement | null;
   btnCmdManual: HTMLButtonElement | null;
+  btnCmdRestartChapter: HTMLButtonElement | null;
   btnCmdSkirmish: HTMLButtonElement | null;
   btnMenuSurrender: HTMLButtonElement | null;
   btnMenuSurrenderLabel: HTMLElement | null;
@@ -2432,6 +2437,7 @@ export class DialogsController {
     this.btnCmdSaves = document.getElementById('btn-cmd-saves') as HTMLButtonElement | null;
     this.btnCmdTech = document.getElementById('btn-cmd-tech') as HTMLButtonElement | null;
     this.btnCmdManual = document.getElementById('btn-cmd-manual') as HTMLButtonElement | null;
+    this.btnCmdRestartChapter = document.getElementById('btn-cmd-restart-chapter') as HTMLButtonElement | null;
     this.btnCmdSkirmish = document.getElementById('btn-cmd-skirmish') as HTMLButtonElement | null;
     this.btnMenuSurrender = document.getElementById('btn-surrender') as HTMLButtonElement | null;
     this.btnMenuSurrenderLabel = document.getElementById('btn-surrender-label');
@@ -8207,11 +8213,16 @@ export class DialogsController {
       dialog.close('resume');
     });
 
-    const navTo = (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish'): void => {
+    const navTo = (
+      action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish' | 'restart_chapter' | 'campaign_desk'
+    ): void => {
       // Keep the command menu behind reversible panels. Closing the panel
       // restores focus here without briefly unpausing the simulation.
-      if (action === 'skirmish' || action === 'saves') dialog.close('nav');
-      else this.onUiClick();
+      if (action === 'skirmish' || action === 'saves' || action === 'restart_chapter' || action === 'campaign_desk') {
+        dialog.close('nav');
+      } else {
+        this.onUiClick();
+      }
       this.onCommandMenuAction(action);
     };
 
@@ -8219,7 +8230,11 @@ export class DialogsController {
     this.btnCmdSaves?.addEventListener('click', () => navTo('saves'));
     this.btnCmdTech?.addEventListener('click', () => navTo('tech'));
     this.btnCmdManual?.addEventListener('click', () => navTo('manual'));
-    this.btnCmdSkirmish?.addEventListener('click', () => navTo('skirmish'));
+    this.btnCmdRestartChapter?.addEventListener('click', () => navTo('restart_chapter'));
+    this.btnCmdSkirmish?.addEventListener('click', () => {
+      if (this.btnCmdSkirmish?.dataset.campaignMode === 'true') navTo('campaign_desk');
+      else navTo('skirmish');
+    });
 
     this.btnMenuSurrender?.addEventListener('click', () => {
       this.onUiClick();
@@ -8239,6 +8254,8 @@ export class DialogsController {
     subtitle = '',
     canSurrender = true,
     menuOnly = false,
+    isCampaign = false,
+    hideTechTree = false,
   }: {
     currentlyPaused?: boolean;
     isOnline?: boolean;
@@ -8248,6 +8265,10 @@ export class DialogsController {
     canSurrender?: boolean;
     /** True when opened from non-match screens (boot splash, main menu, intro) so match-only actions stay hidden. */
     menuOnly?: boolean;
+    /** True during active campaign chapters so Restart Chapter & Campaign Desk replace skirmish controls. */
+    isCampaign?: boolean;
+    /** True on early campaign chapters before research unlocks. */
+    hideTechTree?: boolean;
   } = {}): void {
     if (!this.commandMenuDialog || this.commandMenuDialog.open) return;
     const opener = document.activeElement;
@@ -8282,13 +8303,27 @@ export class DialogsController {
     if (resumeKbd) {
       resumeKbd.hidden = Boolean(menuOnly);
     }
-    if (this.btnCmdSaves)
-      this.btnCmdSaves.hidden = Boolean(menuOnly && (!this.skirmishDialog?.open || this._lobbyMode === 'multiplayer'));
-    if (this.btnCmdTech) this.btnCmdTech.hidden = Boolean(menuOnly);
-    if (this.btnCmdSkirmish) this.btnCmdSkirmish.hidden = Boolean(menuOnly);
+    if (this.btnCmdSaves) {
+      this.btnCmdSaves.hidden =
+        Boolean(isCampaign) || Boolean(menuOnly && (!this.skirmishDialog?.open || this._lobbyMode === 'multiplayer'));
+    }
+    if (this.btnCmdTech) this.btnCmdTech.hidden = Boolean(menuOnly || hideTechTree);
+    if (this.btnCmdRestartChapter) {
+      this.btnCmdRestartChapter.hidden = Boolean(menuOnly || !isCampaign);
+    }
+    if (this.btnCmdSkirmish) {
+      this.btnCmdSkirmish.hidden = Boolean(menuOnly);
+      this.btnCmdSkirmish.dataset.campaignMode = isCampaign ? 'true' : 'false';
+      const skirmishLabel = this.btnCmdSkirmish.querySelector('span[data-i18n]');
+      if (skirmishLabel) {
+        skirmishLabel.textContent = isCampaign
+          ? 'CAMPAIGN DESK'
+          : t('html.dialogs.commandMenu.skirmishBtn', undefined, 'SKIRMISH SETUP');
+      }
+    }
     if (this.btnMenuSurrender) {
       this.btnMenuSurrender.hidden =
-        Boolean(menuOnly) || !isCommandMenuSurrenderShown(this.hasActiveMatch, canSurrender);
+        Boolean(menuOnly || isCampaign) || !isCommandMenuSurrenderShown(this.hasActiveMatch, canSurrender);
     }
     if (this.btnCmdQuit) {
       this.btnCmdQuit.hidden = !isTauriRuntime();
