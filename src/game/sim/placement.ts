@@ -664,6 +664,7 @@ export const placementMethods = {
       }
     });
     if (crushedAnyProp) {
+      this._crystalObstructDirty = true;
       this.propsVersion++;
       this.propsDirty = true;
       if (urbanSalvageCount > 0 && ts) {

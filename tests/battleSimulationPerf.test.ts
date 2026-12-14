@@ -91,6 +91,46 @@ test('crystal growth keeps overlapping prop footprints and collision tiles throu
   assert.deepEqual(refresh(), [0, 0, 1]);
 });
 
+test('collapse and foundation clearing invalidate cached crystal blockers as soon as collision opens', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const falling = sim.destructibleProps.find((p) => !p.explosive && p.blockedTiles.length && p.state === 'intact');
+  assert.ok(falling);
+  const tower = sim.destructibleProps.find(
+    (p) => p.blockedTiles.length >= 2 && p.state === 'intact' && Math.hypot(p.x - falling.x, p.z - falling.z) > 20
+  );
+  assert.ok(tower);
+  // Isolate the two footprints from neighboring scenery.
+  sim.map.props = [falling, tower];
+  sim._initDestructibleProps();
+  const grid = sim.crystalObstructGrid;
+  assert.ok(grid);
+  const [fallen] = falling.blockedTiles;
+  const [foundation, adjacent] = tower.blockedTiles;
+  sim.damageProp(falling, falling.hp);
+  sim._ensureCrystalObstructGrid();
+  assert.equal(grid[fallen], 1, 'the animation still blocks the tile');
+  sim._updateCollapsingProps(0.9);
+  assert.equal(sim.pathfinder.propGrid[fallen], 0);
+  sim._ensureCrystalObstructGrid();
+  assert.equal(grid[fallen], 0, 'growth resumes before the animation finishes');
+
+  assert.equal(grid[adjacent], 1);
+  const wall = sim.placeBuilding(0, 'wall', foundation % MAP_SIZE, Math.floor(foundation / MAP_SIZE), {
+    free: true,
+    instant: true,
+    ignoreInfluence: true,
+  });
+  assert.ok(wall);
+  assert.equal(tower.state, 'destroyed');
+  assert.equal(sim.pathfinder.buildingGrid[adjacent], 0);
+  sim._ensureCrystalObstructGrid();
+  assert.equal(grid[adjacent], 0, 'the other half of the bulldozed footprint is free');
+  assert.equal(sim.crystalObstructGrid, grid);
+  const cached = grid.slice();
+  sim._rebuildCrystalObstructGrid();
+  assert.deepEqual(sim.crystalObstructGrid, cached);
+});
+
 test('route smoothing borrows walkability only from the current search, including gates and corner heights', () => {
   const size = MAP_SIZE * MAP_SIZE;
   const heights = new Float32Array(size);

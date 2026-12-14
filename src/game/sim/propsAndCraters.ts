@@ -589,6 +589,8 @@ export const propsAndCratersMethods = {
         prop.blocksPath = false;
         this.pathfinder.clearPropTiles(prop.blockedTiles);
         this._unlockDemolishedTiles(prop.blockedTiles);
+        // The first refresh hid the collapsing prop but retained its collision tiles.
+        if (prop.blockedTiles?.length) this._crystalObstructDirty = true;
       }
 
       if (p >= 1.0) {
