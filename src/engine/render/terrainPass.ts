@@ -30,6 +30,9 @@ import {
   type HeightFieldBuildingSyncOptions,
 } from './groundLayers.js';
 
+const CRATER_HEAT_SECONDS = 24;
+const CRATER_REFRESH_SECONDS = 1.5;
+
 const _hfSyncOptsCache = new WeakMap<
   RendererContext,
   { sim: RenderSimulationLike | null | undefined; opts: HeightFieldBuildingSyncOptions }
@@ -695,15 +698,17 @@ export const terrainPassMethods = {
     const size = this.mapSize;
     const total = size * size;
     const simTime = sim.time ?? 0;
-    const craters = sim.craters || [];
-    const hasFreshCraters = craters.length > 0 && simTime - (craters[craters.length - 1]?.bornAt ?? -99) < 24.0;
-    const heatTick = hasFreshCraters && simTime - this._lastCraterHeatRefresh >= 1.5;
+    const heatTick = simTime < this._lastCraterHeatRefresh || simTime >= (this._nextCraterHeatRefresh ?? Infinity);
 
     const revision = influenceFieldRevision(sim.influenceField);
     const infDirty =
       sim !== this._lastInfluenceSim ||
       (revision === undefined ? Boolean(sim.influenceDirty) : revision !== this._lastInfluenceRevision);
-    const craterDirty = sim.terrainVersion !== undefined && sim.terrainVersion !== this._lastCraterTexVersion;
+    const latest = sim.terrainVersion === undefined ? sim.craters?.at(-1) : undefined;
+    const craterDirty =
+      sim.terrainVersion === undefined
+        ? latest !== this._lastUnversionedCrater
+        : sim.terrainVersion !== this._lastCraterTexVersion;
 
     if (!infDirty && !craterDirty && !heatTick) return;
 
@@ -720,14 +725,25 @@ export const terrainPassMethods = {
       pix[o + 3] = 255;
     }
 
-    // Stamp glowing fresh impact heat into B channel for recent deep craters
-    if (craters.length > 0) {
+    // The sim publishes impact time in seconds. Some callers use bornAt.
+    // Never treat retained terrain geometry as a new impact on every upload.
+    let lastExpiry = -Infinity;
+    let nextRefresh = Infinity;
+    const craters = sim.craters;
+    if (craters) {
       for (let i = 0; i < craters.length; i++) {
         const c = craters[i];
         if (!c || (c.depth ?? 0) < 0.45) continue;
-        const age = Math.max(0, simTime - (c.bornAt ?? simTime));
-        if (age >= 24.0) continue;
-        const heat = clamp(1.0 - age / 24.0, 0, 1);
+        const impact = c.time ?? c.bornAt;
+        if (impact === undefined || !Number.isFinite(impact)) continue;
+        if (impact > simTime) {
+          nextRefresh = Math.min(nextRefresh, impact);
+          continue;
+        }
+        const age = simTime - impact;
+        if (age >= CRATER_HEAT_SECONDS) continue;
+        lastExpiry = Math.max(lastExpiry, impact + CRATER_HEAT_SECONDS);
+        const heat = 1 - age / CRATER_HEAT_SECONDS;
         const cx = Math.floor((c.x ?? 0) / TILE_SIZE);
         const cz = Math.floor((c.z ?? 0) / TILE_SIZE);
         const rTiles = Math.max(1, Math.ceil(((c.radius ?? 2.5) * 0.72) / TILE_SIZE));
@@ -752,12 +768,15 @@ export const terrainPassMethods = {
     this._uploadMapTex(this.influenceTex, pix, size, size);
     this._lastInfluenceRevision = revision;
     this._lastInfluenceSim = sim;
+    this._lastUnversionedCrater = latest;
     if (sim.terrainVersion !== undefined) {
       this._lastCraterTexVersion = sim.terrainVersion;
     }
-    if (heatTick || craterDirty) {
-      this._lastCraterHeatRefresh = simTime;
-    }
+    // Schedule one final clear even when the last ember expires between
+    // regular samples. No periodic uploads remain once the field is cold.
+    this._lastCraterHeatRefresh = simTime;
+    this._nextCraterHeatRefresh =
+      lastExpiry > simTime ? Math.min(nextRefresh, lastExpiry, simTime + CRATER_REFRESH_SECONDS) : nextRefresh;
   },
 
   _updateGroundLayers(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {

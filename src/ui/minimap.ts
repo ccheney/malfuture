@@ -890,6 +890,7 @@ export class MinimapController {
   private _influenceImage32: Uint32Array | null;
   private _lastInfSim: MinimapSimLike | null;
   private _lastInfVer: number;
+  private _lastInfColor = '';
   private _bezelCanvas: HTMLCanvasElement;
   private _bezelCtx: CanvasRenderingContext2D;
   private _bezelSizeKey: string;
@@ -1349,15 +1350,16 @@ export class MinimapController {
     if (infField && infField.length >= MAP_SIZE * MAP_SIZE) {
       const revision = influenceFieldRevision(infField);
       const infVer = revision ?? sim._influenceVersion ?? (sim.buildings?.length || 0);
+      const teamHex = this._teamColorHex(sim, playerTeam);
       const needsInfRebuild =
         this._lastInfSim !== sim ||
         this._lastInfVer !== infVer ||
+        this._lastInfColor !== teamHex ||
         (revision === undefined && Boolean(sim.influenceDirty));
 
       if (needsInfRebuild) {
         const iData32 = this._influenceImage32;
         const iData = this._influenceImage.data;
-        const teamHex = this._teamColorHex(sim, playerTeam);
         const hr = parseInt(teamHex.slice(1, 3), 16) || 44;
         const hg = parseInt(teamHex.slice(3, 5), 16) || 246;
         const hb = parseInt(teamHex.slice(5, 7), 16) || 255;
@@ -1397,6 +1399,7 @@ export class MinimapController {
         this._influenceCtx.putImageData(this._influenceImage, 0, 0);
         this._lastInfSim = sim;
         this._lastInfVer = infVer;
+        this._lastInfColor = teamHex;
       }
 
       const isPlacing = this._appEl?.dataset?.cursor === 'place';

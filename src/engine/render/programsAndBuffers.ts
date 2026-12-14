@@ -932,7 +932,7 @@ export interface RenderSimulationLike {
   influenceDirty?: boolean;
   _influenceVersion?: number;
   influenceField?: ArrayLike<number>;
-  craters?: Array<{ x?: number; z?: number; depth?: number; bornAt?: number; radius?: number }>;
+  craters?: Array<{ x?: number; z?: number; depth?: number; time?: number; bornAt?: number; radius?: number }>;
   salvageNodes?: Array<{
     id: number;
     x: number;
@@ -1335,6 +1335,8 @@ export interface RendererContext
   _lastInfluenceSim: unknown;
   _lastInfluenceRevision?: number;
   _lastCraterHeatRefresh: number;
+  _nextCraterHeatRefresh?: number;
+  _lastUnversionedCrater?: object;
   _lastFogRef: unknown;
   _lastRootRef: unknown;
   _lastCrystalRef: unknown;
