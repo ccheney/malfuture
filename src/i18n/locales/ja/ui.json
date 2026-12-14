@@ -613,6 +613,7 @@
   "html.settings.musicVol": "サウンドトラックBGM",
   "html.settings.muteSfx": "効果音をミュート",
   "html.settings.muteMusic": "BGMをミュート",
+  "html.settings.disableVoices": "ボイスをオフ",
   "html.settings.testSfxBtn": "効果音テスト",
   "html.settings.nextTrackBtn": "次の曲",
   "html.settings.secSimCamera": "シミュレーション＆カメラ",

@@ -613,6 +613,7 @@
   "html.settings.musicVol": "原声配乐",
   "html.settings.muteSfx": "静音游戏音效",
   "html.settings.muteMusic": "静音配乐",
+  "html.settings.disableVoices": "关闭语音播报",
   "html.settings.testSfxBtn": "测试音效",
   "html.settings.nextTrackBtn": "下一曲",
   "html.settings.secSimCamera": "模拟与镜头",

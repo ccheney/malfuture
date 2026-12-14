@@ -613,6 +613,7 @@
   "html.settings.musicVol": "MÚSICA DE BANDA SONORA",
   "html.settings.muteSfx": "SILENCIAR EFECTOS SFX",
   "html.settings.muteMusic": "SILENCIAR MÚSICA",
+  "html.settings.disableVoices": "DESACTIVAR VOCES",
   "html.settings.testSfxBtn": "PROBAR SFX",
   "html.settings.nextTrackBtn": "SIGUIENTE PISTA",
   "html.settings.secSimCamera": "SIMULACIÓN Y CÁMARA",

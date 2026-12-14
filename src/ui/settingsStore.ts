@@ -37,6 +37,7 @@ export interface MainSettings extends DialogsSettingsState {
   musicVol: number;
   sfxMuted: boolean;
   musicMuted: boolean;
+  voicesDisabled: boolean;
   panSpeed: number;
   edgeScroll: boolean;
   simSpeed: 1 | 2;
@@ -76,6 +77,7 @@ export const DEFAULT_SETTINGS: Readonly<MainSettings> = Object.freeze({
   musicVol: 0.5,
   sfxMuted: false,
   musicMuted: false,
+  voicesDisabled: false,
   panSpeed: 1.0,
   edgeScroll: true,
   simSpeed: 1,
@@ -140,6 +142,7 @@ export function normalizeStoredSettings(
     musicVol: rangeOr(parsed.musicVol, d.musicVol, 0, 1),
     sfxMuted: Boolean(parsed.sfxMuted),
     musicMuted: Boolean(parsed.musicMuted),
+    voicesDisabled: parsed.voicesDisabled === true,
     panSpeed: rangeOr(parsed.panSpeed, d.panSpeed, 0.5, 2.0),
     edgeScroll: migratedRts ? boolOr(parsed.edgeScroll, true) : true,
     simSpeed: parsed.simSpeed === 2 ? 2 : 1,

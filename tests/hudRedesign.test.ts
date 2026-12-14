@@ -1888,6 +1888,7 @@ const NON_DEFAULT_PATCHES: Record<string, Partial<StoredSettingsShape>> = {
   musicVol: { musicVol: 10 / 100 }, // also the HUD jukebox volume
   sfxMuted: { sfxMuted: true }, // switch and M hotkey
   musicMuted: { musicMuted: true }, // switch, N hotkey and boot splash music toggle
+  voicesDisabled: { voicesDisabled: true },
   panSpeed: { panSpeed: 175 / 100 }, // slider 50..200
   edgeScroll: { edgeScroll: false },
   simSpeed: { simSpeed: 2 }, // 1x/2x buttons and the speed hotkey
@@ -1955,6 +1956,20 @@ test('Settings persistence: every setting keeps a non-default value through a re
     applyAndSave(s, loadStoredSettings(s), { hudScale });
     assert.equal(loadStoredSettings(s).hudScale, hudScale);
   }
+});
+
+test('Settings persistence: voices default on and their switch leaves sound, captions and local commands alone', () => {
+  assert.equal(loadStoredSettings(memoryStorage()).voicesDisabled, false);
+  const storage = memoryStorage({
+    [SETTINGS_STORAGE_KEY]: JSON.stringify({ captionsEnabled: false, voiceCmdEnabled: true }),
+  });
+  const old = loadStoredSettings(storage);
+  assert.equal(old.voicesDisabled, false);
+  applyAndSave(storage, old, { voicesDisabled: true });
+  const muted = loadStoredSettings(storage);
+  assert.deepEqual(muted, { ...old, voicesDisabled: true });
+  applyAndSave(storage, muted, { voicesDisabled: false });
+  assert.deepEqual(loadStoredSettings(storage), old);
 });
 
 test('Settings persistence: every Settings control and hotkey writes a real settings key through applySettings', () => {
@@ -2143,6 +2158,7 @@ test('Settings persistence: the Settings dialog shows the reloaded values', () =
   const switches: Record<string, keyof StoredSettingsShape> = {
     setSfxMute: 'sfxMuted',
     setMusicMute: 'musicMuted',
+    setVoicesDisabled: 'voicesDisabled',
     setEdgeScroll: 'edgeScroll',
     setShowDebug: 'showDebug',
     setOutlines: 'outlines',

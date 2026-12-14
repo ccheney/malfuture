@@ -1017,6 +1017,7 @@ async function main(): Promise<void> {
     mode === 'on' ? true : mode === 'off' ? false : prefersReducedMotion();
 
   let settings: MainSettings = loadSettings();
+  audio.setVoicesDisabled(settings.voicesDisabled);
   let savedCameraHeight: number = (() => {
     const h = loadIntroSettings().savedCameraHeight;
     return typeof h === 'number' && Number.isFinite(h) ? clamp(h, camera.minHeight, camera.maxHeight) : camera.height;
@@ -1515,6 +1516,7 @@ async function main(): Promise<void> {
     masterVol: clamp(Number(patch.masterVol ?? prev.masterVol), 0, 1),
     sfxVol: clamp(Number(patch.sfxVol ?? prev.sfxVol), 0, 1),
     musicVol: clamp(Number(patch.musicVol ?? prev.musicVol), 0, 1),
+    voicesDisabled: (patch.voicesDisabled ?? prev.voicesDisabled) === true,
     panSpeed: clamp(Number(patch.panSpeed ?? prev.panSpeed), 0.5, 2.0),
     simSpeed: (patch.simSpeed ?? prev.simSpeed) === 2 ? 2 : 1,
     quality:
@@ -1558,6 +1560,7 @@ async function main(): Promise<void> {
 
   const applySettings = (patch: Partial<MainSettings> = {}) => {
     const prevVoice = Boolean(settings.voiceCmdEnabled);
+    const prevVoicesDisabled = settings.voicesDisabled;
     settings = {
       ...mergeSettingsPatch(settings, patch),
       simSpeed: (patch.simSpeed ?? settings.simSpeed) === 2 ? 2 : 1,
@@ -1570,6 +1573,7 @@ async function main(): Promise<void> {
     audio.setMasterVolume(settings.masterVol);
     audio.setVolume(settings.sfxVol);
     audio.setMuted(uiState.muted);
+    if (settings.voicesDisabled !== prevVoicesDisabled) audio.setVoicesDisabled(settings.voicesDisabled);
     ambience.setMasterVolume(settings.masterVol);
     ambience.setVolume(settings.sfxVol);
     ambience.setMuted(uiState.muted);
