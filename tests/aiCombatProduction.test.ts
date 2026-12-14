@@ -57,6 +57,21 @@ test('Hard saves through cheaper purchases and reserves only what can be produce
   assert.equal(choose('droid'), null, 'one wave is enough until the foundry can supply more armor');
 });
 
+test('an established Hard column can save for a command vehicle despite competing reinforcements', () => {
+  const { sim, team, train, choose } = trainingBase('hard');
+  sim.time = 900;
+  for (const type of ['tank', 'tank', 'siege', 'railgun', 'rocket', 'rocket', 'droid', 'droid']) train(type);
+  team.credits = 2000;
+  assert.equal(choose('vehicle', { heavy: 6 }), null);
+  assert.equal(choose('droid', { heavy: 6 }), null);
+  team.credits = UNITS.leviathan.cost;
+  assert.equal(choose('vehicle', { heavy: 6 }), 'leviathan');
+  assert.ok(sim.queueProduction(1, 'vehicle', 'leviathan'));
+  team.credits = 4000;
+  team.alloy = 900;
+  assert.notEqual(choose('vehicle', { heavy: 6 }), 'leviathan');
+});
+
 function trainArmy(difficulty: 'hard' | 'brutal', heavy: number) {
   const { sim, team, choose } = trainingBase(difficulty);
   sim.time = 360;
