@@ -3621,6 +3621,12 @@ async function main(): Promise<void> {
       if (!parsed || parsed.v !== 1 || !parsed.sim || !parsed.matchConfig || !parsed.summary) {
         return null;
       }
+      const savedMapId = String(parsed.matchConfig.mapId || parsed.matchConfig.map || '');
+      const hasCampaignRuntime = Boolean((parsed.sim as { campaignRuntime?: unknown }).campaignRuntime);
+      if (savedMapId.startsWith('campaign_') || hasCampaignRuntime) {
+        void storage.deleteSlot('autosave').catch(() => {});
+        return null;
+      }
       try {
         validateSavedMatchPayload(parsed, MAPGEN_VERSION);
       } catch (err) {
@@ -3650,6 +3656,7 @@ async function main(): Promise<void> {
 
   const saveAutosave = () => {
     if (netSession.isOnline() || replayManager.playback) return false;
+    if (campaignSession?.isActive() || sim?.campaignRuntime) return false;
     if (!sim || sim.gameOver || sim.winner != null) return false;
     const payload = buildSavePayload();
     if (!payload) return false;
