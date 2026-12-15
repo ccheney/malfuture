@@ -48,6 +48,7 @@ import { combatCueTeam } from './combatCues.js';
 import { losePassengers } from './airlift.js';
 import { isAirOnly } from './airCombat.js';
 import { loseFlight } from './logistics.js';
+import { LOGISTICS } from './logisticsConfig.js';
 import { noteHullDamage } from './logisticsTriage.js';
 import { isSupportVehicle } from './supportOrders.js';
 import {
@@ -291,15 +292,26 @@ export const combatDamageMethods = {
         }
       });
     }
-    if (canHitAir && this.repairDrones && this.repairDrones.length > 0) {
+    if (this.repairDrones?.length) {
+      // Low-flying rig drones can catch fragments without making ground fire
+      // target aircraft. Air-capable attacks use the original damage path once.
+      const kind = resolveProjectileKind(weaponInfo, attacker);
+      const fragments =
+        kind === 'artillery' || kind === 'mortar'
+          ? LOGISTICS.artillerySplash
+          : kind === 'shell'
+            ? LOGISTICS.shellSplash
+            : 0;
+      const source = attackerTeam >= 0 ? attackerTeam : weaponInfo && 'team' in weaponInfo ? weaponInfo.team : -1;
       for (let i = 0; i < this.repairDrones.length; i++) {
         const dr = this.repairDrones[i];
         if (!dr || dr.hp <= 0 || dr.id === excludeId) continue;
-        if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, dr.team)) continue;
+        if (!canHitAir && (!fragments || dr.ownerUnitId == null || airOnly)) continue;
+        if (source >= 0 && !this.isEnemyTeam(source, dr.team)) continue;
         const d = Math.hypot(dr.x - wx, dr.z - wz);
         if (d <= radius + (dr.radius || 0.45)) {
           const falloff = 1.0 - 0.5 * clamp(d / (radius + (dr.radius || 0.45)), 0, 1);
-          this._applyWeaponDamage(dr, splashDmg * falloff, weaponInfo, attacker);
+          this._applyWeaponDamage(dr, splashDmg * falloff * (canHitAir ? 1 : fragments), weaponInfo, attacker);
         }
       }
     }

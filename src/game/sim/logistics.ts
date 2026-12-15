@@ -1,6 +1,7 @@
 /** A heavy drone exists as a combat target only while airborne. The parent bay owns
  * its HP, even when docked. Reservations are derived from active locks each scan. */
 import { REPAIR_CONFIG, normalizeFactionId } from '../config.js';
+import { hash2D } from '../map/constants.js';
 import type { SimRepairDrone, SimUnitState, Simulation } from '../simulation.js';
 import { LEVIATHAN_DRONE_SPEED_MULT } from '../strategySystem.js';
 import { LOGISTICS } from './logisticsConfig.js';
@@ -139,16 +140,37 @@ function fly(sim: Simulation, d: SimRepairDrone, dt: number, x: number, y: numbe
   d.y += (Math.max(sim.map.getHeightAtWorld(d.x, d.z) + 0.8, y) - d.y) * Math.min(1, dt * 9);
 }
 
+/** Keep two repair links on opposite arcs. Independent changes of speed, radius and
+ * altitude use the simulation clock so a reload never rerolls the flight path. */
+function orbit(sim: Simulation, d: SimRepairDrone, target: Patient, side: number, y: number, dt: number): void {
+  const mutual = target.kind === 'repair_drone' && target.ownerUnitId != null && target.targetId === d.id;
+  const pivot = mutual ? Math.min(target.id, d.id) : target.id;
+  const t = sim.time;
+  const path = hash2D(pivot, 0, sim.seed);
+  // A mutual repair needs equal and opposite displacements to keep its midpoint steady.
+  const phase = hash2D(mutual ? Math.max(d.id, target.id) : d.id, pivot, sim.seed) * Math.PI * 2;
+  const pace = (path < 0.5 ? -1 : 1) * (1.55 + hash2D(pivot, 1, sim.seed));
+  const opposite = mutual ? d.id > target.id : side > 0;
+  const angle = path * Math.PI * 2 + pace * t + (opposite ? Math.PI : 0) + 0.46 * Math.sin(t * 2.1 + phase);
+  const swing = 0.42 * Math.sin(t * 2.73 + phase) + 0.22 * Math.cos(t * 1.39 - phase);
+  const lift = 0.48 * Math.sin(t * 2.34 - phase) + 0.2 * Math.sin(t * 4.1 + phase);
+  let x = target.x,
+    z = target.z;
+  let radius = Math.min(LOGISTICS.beamRange - 0.7, target.radius + 1.45 + swing);
+  if (mutual) {
+    // Both drones use the same pre-step midpoint, never each other's new position.
+    x = ((d.prevX ?? d.x) + (target.prevX ?? target.x)) * 0.5;
+    z = ((d.prevZ ?? d.z) + (target.prevZ ?? target.z)) * 0.5;
+    radius = 1.35 + 0.4 * swing;
+  }
+  fly(sim, d, dt, x + radius * Math.cos(angle), y + lift, z + radius * Math.sin(angle));
+}
+
 function pursue(sim: Simulation, d: SimRepairDrone, target: Patient, side: number, dt: number): void {
   d.lockTime = (d.lockTime ?? 0) + dt;
-  const inRange = distanceSquared(d, target) <= LOGISTICS.beamRange ** 2;
-  const offset = inRange ? side * (target.radius + 1.25) : 0;
-  // Hold separate shoulders. A drone repairing another drone must never chase its altitude upward.
   const y = target.kind === 'unit' ? target.y + 2.6 : sim.map.getHeightAtWorld(target.x, target.z) + 3.2;
-  // Two damaged drones can help each other. Do not let a mutual lock drag both out of reach.
-  if (inRange && target.kind === 'repair_drone' && target.ownerUnitId != null && target.targetId === d.id)
-    fly(sim, d, dt, d.x, y, d.z);
-  else fly(sim, d, dt, target.x + offset, y, target.z + Math.abs(offset) * 0.35);
+  if (distanceSquared(d, target) <= LOGISTICS.beamRange ** 2) orbit(sim, d, target, side, y, dt);
+  else fly(sim, d, dt, target.x, y, target.z);
   const dist = Math.sqrt(distanceSquared(d, target));
   if (dist <= LOGISTICS.beamRange) {
     d.phase = 'repairing';
@@ -224,7 +246,7 @@ export function updateLogistics(sim: Simulation, dt: number): void {
   }
 
   const perches = new Set<number>();
-  const ready: { d: SimRepairDrone; target: Patient; side: number }[] = [];
+  const assigned: { d: SimRepairDrone; target: Patient; side: number }[] = [];
   for (const [rig, bays] of flights)
     for (const bay of bays) {
       let d = bay.drone;
@@ -241,19 +263,21 @@ export function updateLogistics(sim: Simulation, dt: number): void {
       if (!target) continue;
       const side = perches.has(target.id) ? 1 : -1;
       perches.add(target.id);
-      pursue(sim, d, target, side, dt);
-      if (d.phase === 'repairing') ready.push({ d, target, side });
-      else d.beamActive = false;
+      assigned.push({ d, target, side });
     }
+
+  // Both halves of a mutual repair must see the new locks on the first tick.
+  for (const { d, target, side } of assigned) pursue(sim, d, target, side, dt);
 
   // Movement is complete before any transfer. A drone in flight to a patient or blocked
   // by EMP cannot consume its first-beam rate, and displaced patients are checked again.
   const served = new Map<number, number>();
-  for (const { d, target, side } of ready) {
+  for (const { d, target, side } of assigned) {
     const n = served.get(target.id) ?? 0;
     const rate = n === 0 ? LOGISTICS.healRate : LOGISTICS.secondHealRate;
     const rig = sim.unitById.get(d.ownerUnitId!)!;
     d.beamActive =
+      d.phase === 'repairing' &&
       n < 2 &&
       inReach(sim, rig, target) &&
       distanceSquared(d, target) <= LOGISTICS.beamRange ** 2 &&
@@ -261,7 +285,7 @@ export function updateLogistics(sim: Simulation, dt: number): void {
     if (d.beamActive) served.set(target.id, n + 1);
   }
   // A second beam can finish a patient while the first is still lit.
-  for (const { d, target } of ready) if (target.hp >= target.maxHp) d.beamActive = false;
+  for (const { d, target } of assigned) if (target.hp >= target.maxHp) d.beamActive = false;
   for (let i = sim.repairDrones.length - 1; i >= 0; i--) {
     const d = sim.repairDrones[i];
     if (d.ownerUnitId == null) continue;

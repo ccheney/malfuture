@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
-import { REPAIR_CONFIG, SIM_DT } from '../src/game/config.js';
+import { BUILDINGS, REPAIR_CONFIG, SIM_DT, UNITS } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
 import { updateLogistics } from '../src/game/sim/logistics.js';
+import { LOGISTICS } from '../src/game/sim/logisticsConfig.js';
 import { must, strat, computeCheckpointHash } from './simBatchHelpers.js';
 import { placeNearSpawn } from './helpers.js';
 import { encodeBinarySnapshot, decodeBinarySnapshot } from '../src/net/snapshotBinary.js';
@@ -110,6 +111,97 @@ test('overlapping allied flights cap repairs, bill providers alone and respect b
   step();
   close(tank.hp, after + 30);
   assert.ok(sim.repairDrones.every((d) => !d.beamActive));
+});
+
+test('a pair circles all four quadrants at varying radii and heights without losing its beams', () => {
+  const { sim, spawn, step } = setup();
+  const tank = spawn('tank', 4);
+  tank.hp -= 650;
+  step(24);
+  const [a, b] = sim.repairDrones;
+  const sectors = new Set<number>();
+  const heights: number[] = [],
+    radii: number[] = [];
+  const hp = tank.hp;
+  for (let i = 0; i < 120; i++) {
+    const x = a.x,
+      z = a.z;
+    step();
+    assert.ok(a.beamActive && b.beamActive);
+    assert.ok(Math.hypot(a.x - x, a.z - z) <= SIM_DT * LOGISTICS.droneSpeed + 1e-8);
+    assert.ok(Math.hypot(a.x - b.x, a.z - b.z) > 2);
+    const dx = a.x - tank.x,
+      dz = a.z - tank.z;
+    sectors.add(Number(dx > 0) + 2 * Number(dz > 0));
+    radii.push(Math.hypot(dx, dz));
+    heights.push(a.y);
+  }
+  assert.equal(sectors.size, 4);
+  assert.ok(Math.max(...radii) - Math.min(...radii) > 0.6);
+  assert.ok(Math.max(...heights) - Math.min(...heights) > 0.5);
+  close(tank.hp - hp, 180);
+});
+
+test('mutual repairs orbit a shared center without drifting out of range', () => {
+  const { sim, spawn, step, rig } = setup();
+  const tank = spawn('tank', 2);
+  tank.hp -= 300;
+  step(3);
+  // Leave only the two wounded craft available on the next triage scan.
+  rig.logisticsSlots![2] = 0;
+  const [a, b] = sim.repairDrones;
+  tank.hp = tank.maxHp;
+  a.x = rig.x - 1;
+  b.x = rig.x + 1;
+  a.z = b.z = rig.z;
+  sim.damageRepairDrone(a, 140);
+  sim.damageRepairDrone(b, 140);
+  const x = rig.x,
+    z = rig.z;
+  for (let i = 0; i < 60; i++) {
+    sim.step();
+    if (i < 5) continue;
+    assert.ok(a.beamActive && b.beamActive);
+    assert.equal(a.targetId, b.id);
+    assert.equal(b.targetId, a.id);
+    assert.ok(Math.hypot((a.x + b.x) / 2 - x, (a.z + b.z) / 2 - z) < 0.1);
+  }
+});
+
+test('nearby shells chip rig drones and repeated artillery can destroy them without targeting aircraft', () => {
+  const { sim, spawn, step, rig } = setup();
+  spawn('tank', 2).hp -= 600;
+  step(12);
+  const d = must(sim.repairDrones[0]);
+  const enemy = spawn('siege', 11, 2);
+  const ship = spawn('gunship', 2);
+  ship.x = d.x;
+  ship.z = d.z;
+  const depotDrone = { ...d, id: sim.nextEntityId++, ownerUnitId: undefined };
+  sim.repairDrones.push(depotDrone);
+  const shell = must(UNITS.tank.weapon);
+  const mortar = must(UNITS.siege.weapon);
+  const artillery = must(BUILDINGS.artillery.weapon);
+  const blast = (weapon: typeof shell, offset = 0) =>
+    sim._applySplash(d.x + offset, d.z, weapon.splash, weapon.damage * 0.75, enemy, null, weapon);
+  blast(mortar, mortar.splash + d.radius + 0.1);
+  sim._applySplash(d.x, d.z, 3, 100, rig, null, mortar);
+  sim._applySplash(d.x, d.z, 3, 100, enemy, d.id, mortar);
+  close(d.hp, d.maxHp);
+  blast(shell);
+  close(d.hp, 180 - 5.952);
+  blast(artillery);
+  close(d.hp, 180 - 5.952 - 21.75);
+  close(rig.logisticsSlots![d.slotIndex!], d.hp);
+  assert.equal(d.hitFlash, 1);
+  for (let i = 0; i < 7; i++) blast(mortar);
+  assert.ok(d.hp > 0);
+  blast(mortar);
+  assert.equal(d.hp, 0);
+  assert.equal(d.beamActive, false);
+  assert.equal(rig.logisticsSlots![d.slotIndex!], 0);
+  close(depotDrone.hp, depotDrone.maxHp);
+  close(ship.hp, ship.maxHp);
 });
 
 test('heavy drones reject buildings, their own rig, cargo, garrisons and enemies', () => {
@@ -328,6 +420,10 @@ test('damaged drone flight survives save, binary snapshot, delta handoff and own
   }
   check(restored);
   const next = reconstructFullNetSnapshot(snap, sim.packNetSnapshot(0, snap));
+  const afterLoad = must(restored.repairDroneById.get(d.id));
+  close(afterLoad.x, d.x);
+  close(afterLoad.y, d.y);
+  close(afterLoad.z, d.z);
   apply(next);
   check(guest);
   close(restored.teams[0].alloy, sim.teams[0].alloy);

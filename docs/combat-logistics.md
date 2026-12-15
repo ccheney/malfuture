@@ -92,7 +92,9 @@ When a patient leaves the 12-unit radius, the drone switches to an ally in range
 
 Each rig owns three permanent slots. Each slot remembers its drone's HP through docking. A damaged idle drone can stay out for a sibling to repair. Docking never heals it for free. Losing a drone removes one lock. Rebuild one empty bay at a time in 15 seconds, starting after four seconds without damage to the rig or its flight. Pause progress under renewed fire. Replacements cost time only.
 
-Enemy units that can hit air can select and destroy individual drones. EMP on one stops its work. EMP on the rig suspends all three beams and fabrication until recovery. Pulling the rig back draws its flight away from hostile air defenses.
+While repairing, drones circle the patient at varying heights, radii and speeds. A second drone uses the opposite arc. Two drones repairing each other circle their shared midpoint. The game derives flight paths from the match seed, simulation clock and entity IDs so the same flight continues after a save or replay.
+
+Enemy units that can hit air can select and destroy individual drones. A ground blast can also catch a low-flying rig drone inside its splash radius. Mortars and artillery pass along 25% of the splash damage and tank shells pass along 16%. Distance falloff, drone armor and command protection still apply. A direct anti-air hit follows the normal air damage rules. EMP on one drone stops its work. EMP on the rig suspends all three beams and fabrication until recovery. Pulling the rig back draws its flight away from hostile air defenses.
 
 On rig death, invalidate its three slots **before any further repair**. Remove deployed drones from targeting and release their reservations immediately. Carry each last pose and velocity into a visual fall. Docked drones burn inside the wreck. Cancel replacements. Another rig cannot adopt a falling drone. A crash deals zero damage, creates no salvage and grants no additional kills.
 
