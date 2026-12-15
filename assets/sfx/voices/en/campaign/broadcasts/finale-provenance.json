@@ -41,7 +41,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 114,
-        "send": 0.185
+        "send": 0.346
       }
     },
     {
@@ -59,7 +59,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -77,7 +77,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 114,
-        "send": 0.185
+        "send": 0.346
       }
     },
     {
@@ -95,7 +95,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -175,7 +175,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -192,7 +192,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 91,
-        "send": 0.135
+        "send": 0.27
       }
     },
     {
@@ -209,7 +209,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -226,7 +226,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 91,
-        "send": 0.135
+        "send": 0.27
       }
     },
     {
@@ -327,7 +327,7 @@
       "credits": 285.9714,
       "narrationMaster": {
         "f0Before": 179.37,
-        "f0": 174.11,
+        "f0": 173.22,
         "originalWpm": 202,
         "wpm": 179,
         "ratio": 1.13,
@@ -407,7 +407,7 @@
       "credits": 239.976,
       "narrationMaster": {
         "f0Before": 196.5,
-        "f0": 189.41,
+        "f0": 190.03,
         "originalWpm": 167,
         "wpm": 167,
         "ratio": 1.0,
@@ -545,7 +545,7 @@
       "credits": 411.9588,
       "narrationMaster": {
         "f0Before": 196.4,
-        "f0": 187.74,
+        "f0": 187.89,
         "originalWpm": 207,
         "wpm": 183,
         "ratio": 1.13,
@@ -630,7 +630,7 @@
       "credits": 250.9749,
       "narrationMaster": {
         "f0Before": 155.39,
-        "f0": 162.89,
+        "f0": 163.28,
         "originalWpm": 178,
         "wpm": 171,
         "ratio": 1.0407374368123699,
@@ -748,7 +748,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -766,7 +766,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -784,7 +784,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -801,7 +801,7 @@
       "credits": 895.9104,
       "narrationMaster": {
         "f0Before": 170.98,
-        "f0": 173.33,
+        "f0": 173.37,
         "originalWpm": 186,
         "wpm": 171,
         "ratio": 1.0880954299991938,
@@ -829,7 +829,7 @@
       "credits": 699.93,
       "narrationMaster": {
         "f0Before": 158.6,
-        "f0": 166.82,
+        "f0": 166.55,
         "originalWpm": 184,
         "wpm": 171,
         "ratio": 1.0764741468275152,
@@ -899,7 +899,7 @@
       "credits": 408.9591,
       "narrationMaster": {
         "f0Before": 162.72,
-        "f0": 171.01,
+        "f0": 170.85,
         "originalWpm": 189,
         "wpm": 171,
         "ratio": 1.104267761602588,
@@ -953,7 +953,7 @@
       "credits": 617.9382,
       "narrationMaster": {
         "f0Before": 173.6,
-        "f0": 175.18,
+        "f0": 175.39,
         "originalWpm": 196,
         "wpm": 173,
         "ratio": 1.13,
@@ -1197,7 +1197,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -1236,7 +1236,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -1254,7 +1254,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -1293,7 +1293,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -1332,7 +1332,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -1371,7 +1371,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -1389,7 +1389,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -1407,7 +1407,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -1467,7 +1467,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -1485,7 +1485,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -1503,7 +1503,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 115,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -1521,7 +1521,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -1539,7 +1539,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -1557,7 +1557,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     }
   ],
@@ -1573,7 +1573,7 @@
         "fare"
       ],
       "durationMs": 95369,
-      "integratedLufs": -17.47,
+      "integratedLufs": -17.48,
       "truePeakDbfs": -3.61
     },
     {
@@ -1595,8 +1595,8 @@
         "yard-triad-2"
       ],
       "durationMs": 14085,
-      "integratedLufs": -17.6,
-      "truePeakDbfs": -3.03
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.65
     },
     {
       "file": "yard-3.mp3",
@@ -1640,8 +1640,8 @@
         "landing-ironbloom"
       ],
       "durationMs": 16791,
-      "integratedLufs": -17.63,
-      "truePeakDbfs": -3.7
+      "integratedLufs": -17.66,
+      "truePeakDbfs": -3.51
     },
     {
       "file": "lift-ironbloom-0.mp3",
@@ -1667,7 +1667,7 @@
         "landing-glassbone"
       ],
       "durationMs": 13893,
-      "integratedLufs": -17.53,
+      "integratedLufs": -17.73,
       "truePeakDbfs": -3.67
     },
     {
@@ -1720,9 +1720,9 @@
       "parts": [
         "landing-aurelia"
       ],
-      "durationMs": 25911,
-      "integratedLufs": -17.6,
-      "truePeakDbfs": -3.5
+      "durationMs": 25913,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.65
     },
     {
       "file": "lift-aurelia-0.mp3",
@@ -1747,9 +1747,9 @@
       "parts": [
         "landing-rustborn"
       ],
-      "durationMs": 15342,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.64
+      "durationMs": 15338,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.45
     },
     {
       "file": "lift-rustborn-0.mp3",
@@ -1787,9 +1787,9 @@
         "yolk",
         "bowl"
       ],
-      "durationMs": 100813,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.21
+      "durationMs": 100815,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.49
     },
     {
       "file": "after-hospital.mp3",
@@ -1797,8 +1797,8 @@
         "avenue"
       ],
       "durationMs": 43156,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.6
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.51
     },
     {
       "file": "after-ironbloom.mp3",
@@ -1807,9 +1807,9 @@
         "venn-0",
         "stamp"
       ],
-      "durationMs": 67400,
+      "durationMs": 67399,
       "integratedLufs": -17.53,
-      "truePeakDbfs": -3.51
+      "truePeakDbfs": -3.53
     },
     {
       "file": "after-ironbloom-lost.mp3",
@@ -1819,7 +1819,7 @@
         "stamp"
       ],
       "durationMs": 63372,
-      "integratedLufs": -17.54,
+      "integratedLufs": -17.53,
       "truePeakDbfs": -3.53
     },
     {
@@ -1830,8 +1830,8 @@
         "teacher"
       ],
       "durationMs": 60746,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.65
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.57
     },
     {
       "file": "after-glassbone-silent.mp3",
@@ -1840,9 +1840,9 @@
         "rill-1",
         "teacher"
       ],
-      "durationMs": 61825,
+      "durationMs": 61826,
       "integratedLufs": -17.53,
-      "truePeakDbfs": -3.63
+      "truePeakDbfs": -3.57
     },
     {
       "file": "after-chitin.mp3",
@@ -1888,7 +1888,7 @@
       ],
       "durationMs": 98856,
       "integratedLufs": -17.54,
-      "truePeakDbfs": -3.51
+      "truePeakDbfs": -3.62
     },
     {
       "file": "after-aurelia-children.mp3",
@@ -1911,8 +1911,8 @@
         "harbor"
       ],
       "durationMs": 99148,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.64
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.53
     },
     {
       "file": "after-rustborn.mp3",
@@ -1924,8 +1924,8 @@
         "knock"
       ],
       "durationMs": 70212,
-      "integratedLufs": -17.48,
-      "truePeakDbfs": -3.33
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.54
     },
     {
       "file": "after-rustborn-school.mp3",
@@ -1937,8 +1937,8 @@
         "knock"
       ],
       "durationMs": 74932,
-      "integratedLufs": -17.45,
-      "truePeakDbfs": -2.69
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.16
     }
   ]
 }

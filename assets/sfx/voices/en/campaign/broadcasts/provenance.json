@@ -41,7 +41,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 114,
-        "send": 0.185
+        "send": 0.346
       }
     },
     {
@@ -80,7 +80,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 114,
-        "send": 0.185
+        "send": 0.346
       }
     },
     {
@@ -266,7 +266,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 143,
-        "send": 0.135
+        "send": 0.27
       }
     },
     {
@@ -284,7 +284,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 129,
-        "send": 0.142
+        "send": 0.281
       }
     },
     {
@@ -323,7 +323,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 143,
-        "send": 0.135
+        "send": 0.27
       }
     },
     {
@@ -361,7 +361,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 129,
-        "send": 0.142
+        "send": 0.281
       }
     },
     {
@@ -378,7 +378,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -395,7 +395,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 129,
-        "send": 0.142
+        "send": 0.281
       }
     },
     {
@@ -412,7 +412,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -450,7 +450,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 129,
-        "send": 0.142
+        "send": 0.281
       }
     },
     {
@@ -530,7 +530,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 157,
-        "send": 0.163
+        "send": 0.313
       }
     },
     {
@@ -547,7 +547,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -564,7 +564,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 157,
-        "send": 0.163
+        "send": 0.313
       }
     },
     {
@@ -602,7 +602,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -619,7 +619,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 157,
-        "send": 0.163
+        "send": 0.313
       }
     },
     {
@@ -658,7 +658,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 91,
-        "send": 0.135
+        "send": 0.27
       }
     },
     {
@@ -696,7 +696,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 96,
-        "send": 0.126
+        "send": 0.257
       }
     },
     {
@@ -714,7 +714,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -745,7 +745,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -762,7 +762,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -801,7 +801,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -819,7 +819,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 157,
-        "send": 0.163
+        "send": 0.313
       }
     },
     {
@@ -857,7 +857,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -895,7 +895,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -912,7 +912,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -929,7 +929,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -946,7 +946,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -963,7 +963,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -980,7 +980,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -1139,7 +1139,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -1178,7 +1178,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -1216,7 +1216,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -1233,7 +1233,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -1272,7 +1272,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -1289,7 +1289,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -1306,7 +1306,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -1344,7 +1344,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -1404,7 +1404,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -1421,7 +1421,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 157,
-        "send": 0.163
+        "send": 0.313
       }
     },
     {
@@ -1460,7 +1460,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 157,
-        "send": 0.163
+        "send": 0.313
       }
     }
   ],
@@ -1473,7 +1473,7 @@
         "mirror"
       ],
       "durationMs": 61518,
-      "integratedLufs": -17.56,
+      "integratedLufs": -17.57,
       "truePeakDbfs": -3.54
     },
     {
@@ -1508,7 +1508,7 @@
       "driverEffect": {
         "bands": 16,
         "carrierHz": 114,
-        "send": 0.185
+        "send": 0.346
       }
     },
     {
@@ -1540,7 +1540,7 @@
         "seller-view"
       ],
       "durationMs": 26696,
-      "integratedLufs": -17.46,
+      "integratedLufs": -17.47,
       "truePeakDbfs": -3.56
     },
     {
@@ -1553,8 +1553,8 @@
         "reply-7"
       ],
       "durationMs": 20819,
-      "integratedLufs": -17.39,
-      "truePeakDbfs": -2.55
+      "integratedLufs": -17.46,
+      "truePeakDbfs": -3.47
     },
     {
       "file": "b1-03-second-note-hum.mp3",
@@ -1585,7 +1585,7 @@
         "reply-11"
       ],
       "durationMs": 34075,
-      "integratedLufs": -17.47,
+      "integratedLufs": -17.48,
       "truePeakDbfs": -3.4
     },
     {
@@ -1596,7 +1596,7 @@
         "reply-13"
       ],
       "durationMs": 20665,
-      "integratedLufs": -17.56,
+      "integratedLufs": -17.57,
       "truePeakDbfs": -3.78
     },
     {
@@ -1607,7 +1607,7 @@
       ],
       "durationMs": 20299,
       "integratedLufs": -17.58,
-      "truePeakDbfs": -3.47
+      "truePeakDbfs": -3.51
     },
     {
       "file": "b2-04-circuit-recording-ironbloom.mp3",
@@ -1620,8 +1620,8 @@
         "reply-19"
       ],
       "durationMs": 20765,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.45
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.56
     },
     {
       "file": "b2-03-circuit-active-command-glassbone.mp3",
@@ -1644,8 +1644,8 @@
         "reply-19"
       ],
       "durationMs": 22244,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.07
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.26
     },
     {
       "file": "b2-03-circuit-active-command-chitin.mp3",
@@ -1668,8 +1668,8 @@
         "reply-19"
       ],
       "durationMs": 20164,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -2.51
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.01
     },
     {
       "file": "b2-03-circuit-active-command-aurelia.mp3",
@@ -1678,7 +1678,7 @@
         "call-aurelia"
       ],
       "durationMs": 21697,
-      "integratedLufs": -17.57,
+      "integratedLufs": -17.6,
       "truePeakDbfs": -3.51
     },
     {
@@ -1692,8 +1692,8 @@
         "reply-19"
       ],
       "durationMs": 19367,
-      "integratedLufs": -17.56,
-      "truePeakDbfs": -3.89
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.26
     },
     {
       "file": "b2-03-circuit-active-command-rustborn.mp3",
@@ -1702,7 +1702,7 @@
         "call-rustborn"
       ],
       "durationMs": 20259,
-      "integratedLufs": -17.59,
+      "integratedLufs": -17.61,
       "truePeakDbfs": -3.51
     },
     {
@@ -1716,8 +1716,8 @@
         "reply-19"
       ],
       "durationMs": 20804,
-      "integratedLufs": -17.54,
-      "truePeakDbfs": -2.73
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.63
     },
     {
       "file": "b2-05-june-stop-number.mp3",
@@ -1730,7 +1730,7 @@
       ],
       "durationMs": 26147,
       "integratedLufs": -17.53,
-      "truePeakDbfs": -3.78
+      "truePeakDbfs": -2.28
     },
     {
       "file": "b3-01-opening-exchange.mp3",
@@ -1744,8 +1744,8 @@
         "reply-28"
       ],
       "durationMs": 49433,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.66
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.52
     },
     {
       "file": "b3-01-opening-exchange-break.mp3",
@@ -1758,8 +1758,8 @@
         "reply-27"
       ],
       "durationMs": 46923,
-      "integratedLufs": -17.54,
-      "truePeakDbfs": -3.66
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.52
     },
     {
       "file": "b3-02-aurelia-signal-break.mp3",
@@ -1806,8 +1806,8 @@
         "june-forty"
       ],
       "durationMs": 52104,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.43
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.33
     },
     {
       "file": "b3-05-ticket-601-vote.mp3",
@@ -1819,8 +1819,8 @@
         "vote"
       ],
       "durationMs": 30255,
-      "integratedLufs": -17.42,
-      "truePeakDbfs": -3.1
+      "integratedLufs": -17.45,
+      "truePeakDbfs": -3.25
     },
     {
       "file": "b3-06-very-big-car.mp3",
@@ -1831,8 +1831,8 @@
         "scratch"
       ],
       "durationMs": 20517,
-      "integratedLufs": -17.63,
-      "truePeakDbfs": -3.73
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.78
     },
     {
       "file": "b3-06-very-big-car-june.mp3",
@@ -1844,8 +1844,8 @@
         "sweep-greeting"
       ],
       "durationMs": 24808,
-      "integratedLufs": -17.57,
-      "truePeakDbfs": -3.73
+      "integratedLufs": -17.61,
+      "truePeakDbfs": -3.76
     }
   ]
 }

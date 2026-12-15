@@ -659,41 +659,41 @@ type VoiceRow = readonly [
 ];
 
 const FIELD_MASTERS: Readonly<Record<string, readonly [string, string, VoiceRow[11]]>> = {
-  'ironbloom-02': ['102JiCDvnPWoi6SQoAtJ', 'pqHfZKP75CvOlQylNhV4', [9381, -17.57, -3.8, 981, 80.4, 15.0, 4.6]],
-  'ironbloom-03': ['cQjDCqEUQ28KxcPBsPSm', 'iP95p4xoKVk53GoZ742B', [5108, -17.62, -3.62, 711, 89.3, 9.9, 0.8]],
-  'ironbloom-04': ['sNd8e9FxRSnacwOfYjZp', 'pqHfZKP75CvOlQylNhV4', [7523, -17.68, -3.74, 934, 83.8, 12.1, 4.2]],
-  'ironbloom-05': ['P4WisCkBvZrkHGlByTeV', 'iP95p4xoKVk53GoZ742B', [6362, -17.33, -3.58, 874, 85.8, 9.8, 4.3]],
-  'ironbloom-06': ['gk5pe5fijoCbb4X2mxTQ', 'iP95p4xoKVk53GoZ742B', [5805, -17.73, -3.03, 823, 89.9, 5.8, 4.2]],
-  'glassbone-02': ['EUUNnCFRbxtbG9UjHHMw', 'XrExE9yKIg1WjnnlVkGX', [6269, -17.63, -3.77, 1099, 85.2, 8.7, 6.2]],
-  'glassbone-03': ['TZ2APbYvRfPigLUSq5fY', 'XrExE9yKIg1WjnnlVkGX', [6362, -17.6, -3.63, 1135, 80.1, 12.2, 7.7]],
-  'glassbone-04': ['wjs10lY5a3XPXeKorJKt', 'XrExE9yKIg1WjnnlVkGX', [7988, -17.48, -3.43, 1038, 82.5, 11.0, 6.5]],
-  'glassbone-06': ['MrABixqLZ0tKfHKhYHXm', 'XrExE9yKIg1WjnnlVkGX', [6223, -17.63, -2.41, 1538, 75.5, 13.2, 11.3]],
-  'glassbone-07': ['PIt8rEkKULarwZl9HSf0', 'XrExE9yKIg1WjnnlVkGX', [6687, -17.37, -3.08, 1317, 75.4, 14.7, 9.9]],
+  'ironbloom-02': ['102JiCDvnPWoi6SQoAtJ', 'pqHfZKP75CvOlQylNhV4', [9381, -17.59, -3.7, 992, 80.1, 15.2, 4.6]],
+  'ironbloom-03': ['cQjDCqEUQ28KxcPBsPSm', 'iP95p4xoKVk53GoZ742B', [5108, -17.7, -3.66, 715, 89.2, 9.9, 0.9]],
+  'ironbloom-04': ['sNd8e9FxRSnacwOfYjZp', 'pqHfZKP75CvOlQylNhV4', [7523, -17.65, -3.73, 933, 83.7, 12.1, 4.2]],
+  'ironbloom-05': ['P4WisCkBvZrkHGlByTeV', 'iP95p4xoKVk53GoZ742B', [6362, -17.51, -3.61, 876, 85.6, 10.0, 4.4]],
+  'ironbloom-06': ['gk5pe5fijoCbb4X2mxTQ', 'iP95p4xoKVk53GoZ742B', [5805, -17.77, -3.65, 826, 89.7, 5.8, 4.5]],
+  'glassbone-02': ['EUUNnCFRbxtbG9UjHHMw', 'XrExE9yKIg1WjnnlVkGX', [6269, -17.68, -3.43, 1078, 85.3, 8.8, 5.9]],
+  'glassbone-03': ['TZ2APbYvRfPigLUSq5fY', 'XrExE9yKIg1WjnnlVkGX', [6362, -17.58, -3.46, 1177, 79.7, 11.9, 8.4]],
+  'glassbone-04': ['wjs10lY5a3XPXeKorJKt', 'XrExE9yKIg1WjnnlVkGX', [7988, -17.5, -3.63, 1024, 82.8, 10.9, 6.3]],
+  'glassbone-06': ['MrABixqLZ0tKfHKhYHXm', 'XrExE9yKIg1WjnnlVkGX', [6223, -17.72, -2.33, 1485, 76.0, 13.2, 10.8]],
+  'glassbone-07': ['PIt8rEkKULarwZl9HSf0', 'XrExE9yKIg1WjnnlVkGX', [6687, -17.36, -3.27, 1308, 75.5, 14.7, 9.7]],
   'chitin-03': ['PedPX8Va5usc3x2Z7NlW', 'cgSgspJ2msm6clMCkdW9', [3204, -17.67, -3.2, 3312, 45.3, 24.3, 30.4]],
   'chitin-04': ['9n7NPHSl7pNYjW6hdXVq', 'xlicDQTKpL4FQEp0IehJ', [6177, -17.9, -1.98, 2931, 48.4, 24.5, 27.1]],
   'chitin-05': ['fuZo6MQ2ZXxwY4Pota40', 'xlicDQTKpL4FQEp0IehJ', [6177, -18.72, -3.13, 1917, 66.4, 19.1, 14.5]],
   'chitin-06': ['ZTk2OfP6Vg9rMp6M85k1', 'cgSgspJ2msm6clMCkdW9', [4876, -17.62, -3.34, 3113, 44.0, 26.3, 29.7]],
   'chitin-07': ['YpfmvVYP9pZS8icTQouP', 'xlicDQTKpL4FQEp0IehJ', [3483, -17.53, -3.0, 2807, 49.6, 23.6, 26.8]],
   'chitin-08': ['vBOVdY9zOnQ7yDtM9LF9', 'xlicDQTKpL4FQEp0IehJ', [1997, -17.78, -3.3, 3235, 50.8, 17.2, 32.0]],
-  'aurelia-02': ['FWUNsetNiec8kTpAH4UB', 'EXAVITQu4vr4xnSDxMaL', [7523, -17.48, -4.8, 826, 91.0, 4.0, 5.0]],
-  'aurelia-03': ['WOcJH9HPZzLSTIyphCGJ', 'EXAVITQu4vr4xnSDxMaL', [6409, -17.6, -5.15, 1035, 87.2, 5.1, 7.7]],
-  'aurelia-04': ['LlCFWy2zSuqfnKfZbrEU', 'pNInz6obpgDQGcFmaJgB', [6960, -17.5, -3.71, 888, 85.0, 11.0, 4.0]],
-  'aurelia-05': ['L0q2iVHOr8FTupTYVM7O', 'EXAVITQu4vr4xnSDxMaL', [6827, -17.52, -5.1, 743, 92.9, 2.1, 5.0]],
-  'aurelia-06': ['fwy8WGONTMLO2lZfHfsW', 'EXAVITQu4vr4xnSDxMaL', [6409, -17.64, -4.54, 981, 89.4, 4.2, 6.4]],
-  'aurelia-07': ['dPHWqCaOye9djpwBoKRo', 'EXAVITQu4vr4xnSDxMaL', [5805, -17.47, -3.92, 780, 92.5, 2.4, 5.2]],
-  'rustborn-02': ['kRZNUaLTY9bWCBFEAUVw', 'nyQ6Ftl3gFwx4EgtQvN1', [7600, -17.61, -3.59, 681, 93.0, 4.7, 2.2]],
-  'rustborn-03': ['yUXksLfA8JNDQuiqiPWB', 'FNhoq0qHG3T8YOWzBtd6', [7360, -17.33, -3.71, 830, 84.7, 13.9, 1.4]],
-  'rustborn-05': ['NUzpVABKM8Dcj4aUDDxY', 'nyQ6Ftl3gFwx4EgtQvN1', [3840, -17.55, -3.65, 564, 93.9, 4.4, 1.6]],
-  'rustborn-06': ['yyDEJgSeT9ErLyQZpssI', 'nyQ6Ftl3gFwx4EgtQvN1', [7680, -17.57, -3.75, 493, 96.0, 2.3, 1.7]],
-  'rustborn-07': ['3VRDbjIwTj7RzYRoadrV', 'nyQ6Ftl3gFwx4EgtQvN1', [7760, -17.71, -3.82, 561, 94.0, 4.7, 1.3]],
-  'rustborn-08': ['bAKx3HCi5RfutfeN9u7p', 'nyQ6Ftl3gFwx4EgtQvN1', [6080, -17.53, -3.7, 616, 93.4, 5.2, 1.3]],
-  'glassbone-05': ['kuSLV2oygOfCcEvUyP1H', 'XrExE9yKIg1WjnnlVkGX', [6362, -17.53, -3.47, 1195, 78.4, 13.0, 8.6]],
-  'glassbone-09': ['OqbZsveG7Otfe06XfSsz', 'XrExE9yKIg1WjnnlVkGX', [5248, -17.59, -4.08, 940, 84.1, 10.3, 5.7]],
-  'rustborn-09': ['jz3O1jaVFgLPAKU6fQoS', 'nyQ6Ftl3gFwx4EgtQvN1', [7840, -17.71, -4.06, 574, 94.0, 4.6, 1.3]],
-  'aurelia-01': ['Lj0CyIZJoxiMYPKIYs3S', 'EXAVITQu4vr4xnSDxMaL', [5666, -17.6, -4.12, 881, 90.1, 3.0, 6.9]],
-  'aurelia-09': ['OBvT8nFPhukkWDaNcoRe', 'EXAVITQu4vr4xnSDxMaL', [7105, -17.56, -4.9, 850, 91.6, 3.7, 4.6]],
-  'ironbloom-08': ['1MZRVYHv5tSEVliXoJDJ', 'pqHfZKP75CvOlQylNhV4', [9706, -17.44, -4.01, 963, 78.5, 18.6, 2.9]],
-  'ironbloom-09': ['UDUAa1009fQsQuVdNhtn', 'iP95p4xoKVk53GoZ742B', [2136, -17.54, -3.78, 690, 88.6, 10.1, 1.4]],
+  'aurelia-02': ['FWUNsetNiec8kTpAH4UB', 'EXAVITQu4vr4xnSDxMaL', [7523, -17.5, -4.3, 803, 91.3, 4.1, 4.7]],
+  'aurelia-03': ['WOcJH9HPZzLSTIyphCGJ', 'EXAVITQu4vr4xnSDxMaL', [6409, -17.55, -3.84, 1049, 86.9, 5.0, 8.0]],
+  'aurelia-04': ['LlCFWy2zSuqfnKfZbrEU', 'pNInz6obpgDQGcFmaJgB', [6960, -17.65, -3.73, 844, 85.8, 10.7, 3.5]],
+  'aurelia-05': ['L0q2iVHOr8FTupTYVM7O', 'EXAVITQu4vr4xnSDxMaL', [6827, -17.52, -4.43, 723, 93.3, 2.0, 4.7]],
+  'aurelia-06': ['fwy8WGONTMLO2lZfHfsW', 'EXAVITQu4vr4xnSDxMaL', [6409, -17.68, -3.04, 924, 90.1, 4.3, 5.6]],
+  'aurelia-07': ['dPHWqCaOye9djpwBoKRo', 'EXAVITQu4vr4xnSDxMaL', [5805, -17.94, -3.64, 771, 92.6, 2.4, 5.0]],
+  'rustborn-02': ['kRZNUaLTY9bWCBFEAUVw', 'nyQ6Ftl3gFwx4EgtQvN1', [7600, -17.77, -3.61, 665, 93.4, 4.5, 2.2]],
+  'rustborn-03': ['yUXksLfA8JNDQuiqiPWB', 'FNhoq0qHG3T8YOWzBtd6', [7360, -17.56, -3.45, 818, 85.0, 13.7, 1.4]],
+  'rustborn-05': ['NUzpVABKM8Dcj4aUDDxY', 'nyQ6Ftl3gFwx4EgtQvN1', [3840, -17.6, -3.7, 551, 94.3, 4.2, 1.6]],
+  'rustborn-06': ['yyDEJgSeT9ErLyQZpssI', 'nyQ6Ftl3gFwx4EgtQvN1', [7680, -17.71, -3.6, 483, 96.3, 2.2, 1.5]],
+  'rustborn-07': ['3VRDbjIwTj7RzYRoadrV', 'nyQ6Ftl3gFwx4EgtQvN1', [7760, -17.77, -3.62, 558, 94.1, 4.7, 1.3]],
+  'rustborn-08': ['bAKx3HCi5RfutfeN9u7p', 'nyQ6Ftl3gFwx4EgtQvN1', [6080, -17.63, -3.86, 607, 93.6, 5.1, 1.3]],
+  'glassbone-05': ['kuSLV2oygOfCcEvUyP1H', 'XrExE9yKIg1WjnnlVkGX', [6362, -17.59, -3.52, 1164, 79.1, 12.8, 8.2]],
+  'glassbone-09': ['OqbZsveG7Otfe06XfSsz', 'XrExE9yKIg1WjnnlVkGX', [5248, -17.57, -3.78, 937, 84.0, 10.3, 5.8]],
+  'rustborn-09': ['jz3O1jaVFgLPAKU6fQoS', 'nyQ6Ftl3gFwx4EgtQvN1', [7840, -17.75, -3.77, 568, 94.2, 4.5, 1.3]],
+  'aurelia-01': ['Lj0CyIZJoxiMYPKIYs3S', 'EXAVITQu4vr4xnSDxMaL', [5666, -17.57, -3.82, 872, 90.2, 2.9, 6.8]],
+  'aurelia-09': ['OBvT8nFPhukkWDaNcoRe', 'EXAVITQu4vr4xnSDxMaL', [7105, -17.53, -3.53, 865, 91.4, 3.8, 4.8]],
+  'ironbloom-08': ['1MZRVYHv5tSEVliXoJDJ', 'pqHfZKP75CvOlQylNhV4', [9706, -17.45, -3.5, 961, 78.5, 18.7, 2.9]],
+  'ironbloom-09': ['UDUAa1009fQsQuVdNhtn', 'iP95p4xoKVk53GoZ742B', [2136, -17.61, -3.7, 685, 88.7, 10.2, 1.1]],
 };
 function fieldVoiceRow(missionId: string): VoiceRow {
   const { speakerId, text, voiceCueId } = FIELD_DISPATCHES[missionId];
@@ -731,7 +731,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'nine_driver_opening_baths',
     ['9VuWl6MwYjGhyZWjGYxK'],
     ['cjVigY5qzO86Huf0OWal'],
-    [1254, -17.61, -3.84, 903, 77.9, 21.3, 0.7],
+    [1254, -17.84, -3.65, 857, 79.7, 19.6, 0.7],
     [[0, 947, 'Anyone for the baths?', 'Tram doorway PA rings over cold seawater pouring onto dry asphalt.']],
     'Number Nine porcelain driver calls calmly over the municipal tram PA as seawater spills from the doors.',
   ],
@@ -747,7 +747,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'nine_driver_white_line_fare',
     ['j3bk0uiN9P2N2TxUITqF'],
     ['cjVigY5qzO86Huf0OWal'],
-    [6505, -17.74, -3.63, 1365, 57.9, 39.3, 2.8],
+    [6505, -17.81, -3.54, 1369, 58.1, 39.1, 2.8],
     [
       [0, 1726, 'I’ve got a fare for the inspection shop.', 'Narrowband municipal tram radio keying open at 05:02.'],
       [
@@ -779,7 +779,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'broadcast1_missing_note_salvager',
     ['9L6xKX7pwLIWPZRgcCnc'],
     ['CwhRBWXzGAHq8TQ4Fs17'],
-    [4467, -17.7, -3.55, 679, 90.9, 8.0, 1.1],
+    [4467, -17.76, -3.68, 681, 90.8, 8.1, 1.1],
     [
       [0, 1233, 'You listen for the Bell.', 'Open Pentad Concourse platform air after the first Resonator tone.'],
       [
@@ -805,7 +805,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'sweeper_night_service_call',
     ['OD8pKDU3qHU0LeJvs5pi'],
     ['SAz9YHcvj6GT2YYXdXww'],
-    [5434, -17.75, -3.6, 1200, 64.9, 33.8, 1.4],
+    [5434, -17.97, -3.17, 1194, 65.7, 32.9, 1.4],
     [
       [0, 1299, 'It says every twenty minutes.', 'Tinny public callbox radio from an unlit closed viaduct stop.'],
       [1650, 2595, 'Where’s the open section?', 'Unruffled machine voice over distant white-front radio static.'],
@@ -826,7 +826,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'june_night_service_stop_number',
     ['fEJCnXY9Q0atGjLp6gar'],
     ['EXAVITQu4vr4xnSDxMaL'],
-    [2325, -17.49, -3.88, 744, 89.2, 9.6, 1.2],
+    [2325, -17.49, -3.95, 742, 89.4, 9.4, 1.2],
     [
       [
         0,
@@ -851,7 +851,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'orris_hearing_sunday_count',
     ['Hhq9HrCdXtjY24aGjOvF'],
     ['pNInz6obpgDQGcFmaJgB'],
-    [7040, -17.72, -3.62, 934, 83.5, 12.4, 4.1],
+    [7040, -17.8, -3.27, 945, 83.0, 12.6, 4.4],
     [
       [
         0,
@@ -876,7 +876,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'orris_hearing_aurelia_breakup',
     ['Hhq9HrCdXtjY24aGjOvF'],
     ['pNInz6obpgDQGcFmaJgB'],
-    [7040, -17.88, -3.68, 935, 79.0, 20.5, 0.5],
+    [7040, -17.73, -3.63, 930, 79.0, 20.5, 0.6],
     [
       [
         0,
@@ -907,7 +907,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'sunday_hearing_ticket_601',
     ['2hH78qFemic0iBHukuhE'],
     ['nyQ6Ftl3gFwx4EgtQvN1'],
-    [8240, -17.53, -3.31, 566, 94.8, 3.6, 1.6],
+    [8240, -17.56, -3.35, 560, 94.9, 3.4, 1.7],
     [
       [
         0,
@@ -937,7 +937,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'sweeper_hearing_missed_visit',
     ['zKxLmKpiv06wjRl2uSt0'],
     ['SAz9YHcvj6GT2YYXdXww'],
-    [3788, -18.04, -3.4, 1352, 75.1, 15.5, 9.4],
+    [3788, -17.69, -3.37, 1325, 75.7, 15.0, 9.3],
     [
       [
         0,
@@ -967,7 +967,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'sweeper_hearing_visited_by_june',
     ['kFfibbR70p75SFoDl9SE'],
     ['SAz9YHcvj6GT2YYXdXww'],
-    [6322, -17.74, -3.59, 1140, 75.9, 20.3, 3.8],
+    [6322, -17.79, -3.29, 1115, 76.3, 20.0, 3.7],
     [
       [0, 1394, 'Somebody sent a very big car.', 'Sweeper recognizes the player directly beside Pentad’s glass doors.'],
       [1936, 3627, 'I know your voice from the viaduct, Director.', 'Completed Aurelia Visit 2 recognition cue.'],
@@ -993,7 +993,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'noreen_radio_884_blue_soap',
     ['NGSZrvURpeJxQifyzih5'],
     ['R3QJYqqioGZ3Zw1ia9En'],
-    [9520, -17.88, -3.66, 727, 93.0, 3.2, 3.8],
+    [9520, -17.88, -3.71, 763, 92.7, 3.1, 4.3],
     [
       [
         0,
@@ -1030,7 +1030,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'venn_ib01_second_shift',
     ['dqqiB1XwN9dpl12BD6It'],
     ['pqHfZKP75CvOlQylNhV4'],
-    [9195, -17.56, -3.51, 1168, 70.8, 26.7, 2.4],
+    [9195, -17.56, -3.52, 1178, 70.8, 26.7, 2.5],
     [
       [0, 1045, 'Gate Forty-Seven.', 'Foundry yard PA tannoy opening on Day 1 morning.'],
       [1645, 2676, 'Excuse me, Marshal.', 'Venn corrects himself to the new walking title.'],
@@ -1056,7 +1056,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'venn_ib08_had_the_floor',
     ['uzuxaXwovfzPlO00xqN9'],
     ['pqHfZKP75CvOlQylNhV4'],
-    [7523, -17.93, -3.87, 719, 86.3, 13.2, 0.5],
+    [7523, -17.94, -3.59, 717, 86.7, 12.9, 0.4],
     [
       [
         0,
@@ -1081,7 +1081,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'venn_ib08_cab_thin',
     ['uzuxaXwovfzPlO00xqN9'],
     ['pqHfZKP75CvOlQylNhV4'],
-    [7445, -17.81, -3.81, 908, 81.4, 18.5, 0.1],
+    [7445, -17.96, -3.59, 904, 82.1, 17.8, 0.1],
     [
       [
         0,
@@ -1107,7 +1107,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'gate47_ib01_scale_ten_tons',
     ['eboUVan4Y1joIeGrwC0t'],
     ['nPczCjzI2devNBz1zQrb'],
-    [3396, -17.9, -3.76, 1097, 67.4, 31.5, 1.1],
+    [3396, -17.89, -3.68, 1101, 67.2, 31.8, 1.0],
     [
       [0, 910, 'Ten tons even.', 'Gate 47 threshold horn echoes across the steel bay as both buses cross.'],
       [1334, 3115, 'Gate Forty-Seven threshold cleared.', 'Resonant iron-well reflection confirms passage.'],
@@ -1126,7 +1126,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'gate47_ib09_pleasant_day',
     ['AF3EQYjol1YRUQBTvkWI'],
     ['nPczCjzI2devNBz1zQrb'],
-    [7549, -17.91, -3.62, 1102, 70.4, 27.5, 2.1],
+    [7549, -17.9, -3.73, 1102, 70.2, 27.7, 2.1],
     [
       [
         0,
@@ -1152,7 +1152,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'gate47_ib09_archival_decade',
     ['AF3EQYjol1YRUQBTvkWI'],
     ['nPczCjzI2devNBz1zQrb'],
-    [7575, -17.82, -3.55, 948, 80.7, 18.8, 0.5],
+    [7575, -17.89, -3.28, 941, 80.9, 18.6, 0.5],
     [
       [0, 1965, 'Thirty-one degrees and rising.', 'Archival decades-earlier magnetic tape playback of Gate 47’s horn.'],
       [2201, 3127, 'Light traffic.', 'Warm tape flutter and narrowed high end inside deep steel-well reverb.'],
@@ -1179,7 +1179,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'tack_ib01_hello_47',
     ['42RZVfHWzzMBgo9ljl5U'],
     ['iP95p4xoKVk53GoZ742B'],
-    [2847, -18.03, -3.47, 863, 88.9, 6.1, 4.9],
+    [2847, -17.98, -3.68, 868, 88.6, 6.6, 4.8],
     [
       [0, 652, 'Plus lunch.', 'Tack chimes in from beneath Brother’s axle as the scale digit rolls over.'],
       [1603, 2509, 'Hello, Forty-Seven.', 'Warm street-level greeting to the former west gate.'],
@@ -1198,7 +1198,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'tack_optional_weld_bark',
     ['hHV9tt4pf1zVYELsU96Y'],
     ['iP95p4xoKVk53GoZ742B'],
-    [7288, -17.82, -3.07, 1079, 82.7, 9.5, 7.8],
+    [7288, -17.9, -3.29, 1046, 83.1, 9.7, 7.2],
     [
       [
         0,
@@ -1224,7 +1224,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'radio_announcer_ib07_recall',
     ['Xzzk7bxvrjSJ0BSu2Mni'],
     ['HWWrpkZp1tOF9N7Hko0Y'],
-    [9120, -17.64, -3.85, 977, 84.5, 10.1, 5.5],
+    [9120, -17.66, -3.5, 955, 84.9, 10.0, 5.2],
     [
       [
         0,
@@ -1256,7 +1256,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'pell_gb01_good_job',
     ['LDz5AKBm1tSPzQ3FSpxz'],
     ['XrExE9yKIg1WjnnlVkGX'],
-    [7602, -17.67, -3.0, 1310, 76.4, 14.5, 9.1],
+    [7602, -17.74, -3.18, 1289, 76.7, 14.5, 8.8],
     [
       [
         0,
@@ -1282,7 +1282,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'pell_gb05_confession',
     ['1GJnU5jVsCR9L0qI5eN1'],
     ['XrExE9yKIg1WjnnlVkGX'],
-    [8202, -17.85, -2.34, 1480, 71.6, 18.2, 10.2],
+    [8202, -17.9, -3.36, 1450, 72.2, 17.9, 9.9],
     [
       [
         0,
@@ -1308,7 +1308,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'pell_gb09_handover_witness',
     ['3kNEh2vcOUfidYqzL6Tz'],
     ['XrExE9yKIg1WjnnlVkGX'],
-    [7158, -17.84, -3.41, 1084, 77.6, 16.2, 6.2],
+    [7158, -17.84, -3.6, 1075, 77.9, 15.8, 6.3],
     [
       [
         0,
@@ -1343,7 +1343,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'pell_gb09_radio_relay',
     ['3kNEh2vcOUfidYqzL6Tz'],
     ['XrExE9yKIg1WjnnlVkGX'],
-    [7131, -17.81, -3.47, 1014, 73.8, 25.3, 0.9],
+    [7131, -17.95, -3.41, 1002, 74.5, 24.6, 0.9],
     [
       [
         0,
@@ -1379,7 +1379,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'pell_optional_route_bark',
     ['5jKh6fUq1VMYaoK1ymDO'],
     ['XrExE9yKIg1WjnnlVkGX'],
-    [7419, -17.52, -3.55, 1494, 72.2, 15.7, 12.1],
+    [7419, -17.6, -3.22, 1457, 72.8, 15.5, 11.6],
     [
       [0, 1541, 'If you skipped the dead-letter chute,', 'Optional missed-visit courier bark (interruptible).'],
       [
@@ -1539,7 +1539,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'director_pre_change_gale_mic',
     ['RpPtpO19mLKqzmXvj5V9'],
     ['hpp4J3VqNfWAUOO0d1Us'],
-    [7280, -17.84, -2.74, 1750, 49.1, 45.8, 5.0],
+    [7280, -18.04, -3.41, 1713, 50.3, 45.0, 4.7],
     [
       [
         0,
@@ -1569,7 +1569,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'director_au08_midbreath_shift',
     ['RpPtpO19mLKqzmXvj5V9', 'a9MAwwhIDi6XZFQOXXPv'],
     ['hpp4J3VqNfWAUOO0d1Us', 'lx89UDneDIMTZMGHnvS1'],
-    [10059, -17.43, -3.82, 501, 94.6, 4.1, 1.3],
+    [10059, -17.42, -3.71, 481, 95.2, 3.5, 1.2],
     [
       [
         0,
@@ -1641,7 +1641,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'june_au08_borrow_face',
     ['9pjnOeEQETzaJhKlz9m8'],
     ['EXAVITQu4vr4xnSDxMaL'],
-    [4859, -17.35, -4.21, 723, 91.6, 5.2, 3.2],
+    [4859, -17.36, -4.11, 710, 91.9, 5.1, 3.0],
     [
       [
         0,
@@ -1670,7 +1670,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'june_optional_missed_visit_audit',
     ['5JFLCpnqjpCOEwLHXqSR'],
     ['EXAVITQu4vr4xnSDxMaL'],
-    [6687, -17.8, -3.87, 726, 91.8, 6.0, 2.2],
+    [6687, -17.82, -3.75, 725, 91.8, 6.0, 2.2],
     [
       [
         0,
@@ -1700,7 +1700,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'orris_au08_act_of_nature',
     ['BJCsPPpKavVnVO18Ery0'],
     ['pNInz6obpgDQGcFmaJgB'],
-    [4960, -17.58, -3.25, 1069, 78.6, 16.3, 5.1],
+    [4960, -17.72, -3.5, 1095, 78.2, 16.2, 5.6],
     [
       [
         0,
@@ -1726,7 +1726,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'coil_rb01_two_features',
     ['FpmcLkVaaLUNlDxMenek'],
     ['FNhoq0qHG3T8YOWzBtd6'],
-    [7120, -17.53, -3.44, 799, 85.3, 12.9, 1.8],
+    [7120, -17.68, -3.53, 773, 85.9, 12.5, 1.6],
     [
       [0, 2059, 'You’ve got that noise again.', 'Close rolling-garage cab voice over idling Technical diff.'],
       [2060, 3955, 'Good, you’ve got two features.', 'Dry smoky comic timing inside the garage cab.'],
@@ -1747,7 +1747,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'coil_rb04_original_kite',
     ['XSYW7qTvFjocgqUyQvQD'],
     ['FNhoq0qHG3T8YOWzBtd6'],
-    [8240, -17.5, -3.33, 845, 84.5, 14.3, 1.2],
+    [8240, -17.75, -3.53, 829, 84.9, 13.9, 1.2],
     [
       [0, 1779, 'They can have the office.', 'Roadside CB radio narrowband cut from the Harbor Exchange free span.'],
       [1780, 4239, 'We have the original original.', 'Same smoky Coil timbre cutting through causeway static.'],
@@ -1772,7 +1772,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'coil_optional_missed_visit_bark',
     ['dZ01TXE9LjJqIMIXQPOD'],
     ['FNhoq0qHG3T8YOWzBtd6'],
-    [6720, -17.5, -3.53, 846, 88.6, 9.9, 1.5],
+    [6720, -17.69, -3.63, 834, 88.6, 9.8, 1.6],
     [
       [
         0,
@@ -1799,7 +1799,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'day12_yard_clerk_helios_away',
     ['JhEDoiV82LNroF4Atm4P'],
     ['HWWrpkZp1tOF9N7Hko0Y'],
-    [5520, -17.3, -3.45, 930, 86.0, 8.8, 5.2],
+    [5520, -17.31, -3.72, 898, 86.5, 8.6, 4.9],
     [
       [0, 1459, 'Helios away.', 'Joint Construction Yard loading-floor PA rings out on the first Fracture pulse.'],
       [1460, 3119, 'Next, Triad.', 'Urgent lift-sequence callout across all five channels.'],
@@ -1819,7 +1819,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'sunday_last_lift_making_room',
     ['bw1BrXMtXaQ8INA93Rxj'],
     ['nyQ6Ftl3gFwx4EgtQvN1'],
-    [5280, -17.56, -4.77, 725, 87.2, 11.4, 1.4],
+    [5280, -17.49, -3.98, 714, 87.4, 11.2, 1.4],
     [
       [0, 899, 'Room.', 'Mayor Sunday answers from the serving window on the School road lift.'],
       [

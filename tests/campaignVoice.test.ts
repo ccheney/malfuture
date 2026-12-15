@@ -195,7 +195,7 @@ test('all 75 local voice MP3s exist on disk with valid ffprobe audio, voice LUFS
       assert.equal(pFile.machineVoice, undefined, entry.id);
     } else {
       assert.equal(pFile.machineVoice?.bands, 16, entry.id);
-      assert.ok(pFile.machineVoice && pFile.machineVoice.send > 0 && pFile.machineVoice.send < 0.2, entry.id);
+      assert.ok(pFile.machineVoice && pFile.machineVoice.send >= 0.2 && pFile.machineVoice.send <= 0.35, entry.id);
       if (entry.directorVoiceState === 'midbreath_shift') assert.ok(pFile.machineVoice.endMs! < entry.durationMs);
     }
     assert.equal(entry.modelId, sourceMap.get(entry.sourceIds[0])?.modelId, entry.id);

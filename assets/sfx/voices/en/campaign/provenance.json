@@ -1620,12 +1620,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 15718,
-      "integratedLufs": -17.61,
+      "integratedLufs": -17.84,
       "loudnessRangeLu": 0.0,
-      "truePeakDbfs": -3.84,
-      "spectralCentroidHz": 903,
-      "lowBandRatioPct": 77.9,
-      "presenceBandRatioPct": 21.3,
+      "truePeakDbfs": -3.65,
+      "spectralCentroidHz": 857,
+      "lowBandRatioPct": 79.7,
+      "presenceBandRatioPct": 19.6,
       "highBandRatioPct": 0.7,
       "speechSpansMs": [
         [
@@ -1636,7 +1636,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 114,
-        "send": 0.185
+        "send": 0.346
       }
     },
     {
@@ -1659,12 +1659,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 78725,
-      "integratedLufs": -17.74,
-      "loudnessRangeLu": 1.4,
-      "truePeakDbfs": -3.63,
-      "spectralCentroidHz": 1365,
-      "lowBandRatioPct": 57.9,
-      "presenceBandRatioPct": 39.3,
+      "integratedLufs": -17.81,
+      "loudnessRangeLu": 1.3,
+      "truePeakDbfs": -3.54,
+      "spectralCentroidHz": 1369,
+      "lowBandRatioPct": 58.1,
+      "presenceBandRatioPct": 39.1,
       "highBandRatioPct": 2.8,
       "speechSpansMs": [
         [
@@ -1683,7 +1683,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 114,
-        "send": 0.185
+        "send": 0.346
       }
     },
     {
@@ -1706,12 +1706,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 54275,
-      "integratedLufs": -17.7,
+      "integratedLufs": -17.76,
       "loudnessRangeLu": 0.6,
-      "truePeakDbfs": -3.55,
-      "spectralCentroidHz": 679,
-      "lowBandRatioPct": 90.9,
-      "presenceBandRatioPct": 8.0,
+      "truePeakDbfs": -3.68,
+      "spectralCentroidHz": 681,
+      "lowBandRatioPct": 90.8,
+      "presenceBandRatioPct": 8.1,
       "highBandRatioPct": 1.1,
       "speechSpansMs": [
         [
@@ -1726,7 +1726,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -1749,12 +1749,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 65873,
-      "integratedLufs": -17.75,
-      "loudnessRangeLu": 0.9,
-      "truePeakDbfs": -3.6,
-      "spectralCentroidHz": 1200,
-      "lowBandRatioPct": 64.9,
-      "presenceBandRatioPct": 33.8,
+      "integratedLufs": -17.97,
+      "loudnessRangeLu": 1.0,
+      "truePeakDbfs": -3.17,
+      "spectralCentroidHz": 1194,
+      "lowBandRatioPct": 65.7,
+      "presenceBandRatioPct": 32.9,
       "highBandRatioPct": 1.4,
       "speechSpansMs": [
         [
@@ -1777,7 +1777,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 157,
-        "send": 0.163
+        "send": 0.313
       }
     },
     {
@@ -1802,10 +1802,10 @@
       "sizeBytes": 28570,
       "integratedLufs": -17.49,
       "loudnessRangeLu": 0.0,
-      "truePeakDbfs": -3.88,
-      "spectralCentroidHz": 744,
-      "lowBandRatioPct": 89.2,
-      "presenceBandRatioPct": 9.6,
+      "truePeakDbfs": -3.95,
+      "spectralCentroidHz": 742,
+      "lowBandRatioPct": 89.4,
+      "presenceBandRatioPct": 9.4,
       "highBandRatioPct": 1.2,
       "speechSpansMs": [
         [
@@ -1816,7 +1816,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -1839,13 +1839,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 85308,
-      "integratedLufs": -17.72,
+      "integratedLufs": -17.8,
       "loudnessRangeLu": 1.7,
-      "truePeakDbfs": -3.62,
-      "spectralCentroidHz": 934,
-      "lowBandRatioPct": 83.5,
-      "presenceBandRatioPct": 12.4,
-      "highBandRatioPct": 4.1,
+      "truePeakDbfs": -3.27,
+      "spectralCentroidHz": 945,
+      "lowBandRatioPct": 83.0,
+      "presenceBandRatioPct": 12.6,
+      "highBandRatioPct": 4.4,
       "speechSpansMs": [
         [
           0,
@@ -1863,7 +1863,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -1886,13 +1886,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 99728,
-      "integratedLufs": -17.53,
-      "loudnessRangeLu": 2.7,
-      "truePeakDbfs": -3.31,
-      "spectralCentroidHz": 566,
-      "lowBandRatioPct": 94.8,
-      "presenceBandRatioPct": 3.6,
-      "highBandRatioPct": 1.6,
+      "integratedLufs": -17.56,
+      "loudnessRangeLu": 2.8,
+      "truePeakDbfs": -3.35,
+      "spectralCentroidHz": 560,
+      "lowBandRatioPct": 94.9,
+      "presenceBandRatioPct": 3.4,
+      "highBandRatioPct": 1.7,
       "speechSpansMs": [
         [
           0,
@@ -1910,7 +1910,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -1933,13 +1933,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 46125,
-      "integratedLufs": -18.04,
-      "loudnessRangeLu": 1.3,
-      "truePeakDbfs": -3.4,
-      "spectralCentroidHz": 1352,
-      "lowBandRatioPct": 75.1,
-      "presenceBandRatioPct": 15.5,
-      "highBandRatioPct": 9.4,
+      "integratedLufs": -17.69,
+      "loudnessRangeLu": 1.2,
+      "truePeakDbfs": -3.37,
+      "spectralCentroidHz": 1325,
+      "lowBandRatioPct": 75.7,
+      "presenceBandRatioPct": 15.0,
+      "highBandRatioPct": 9.3,
       "speechSpansMs": [
         [
           0,
@@ -1953,7 +1953,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 157,
-        "send": 0.163
+        "send": 0.313
       }
     },
     {
@@ -1976,13 +1976,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 76531,
-      "integratedLufs": -17.74,
-      "loudnessRangeLu": 1.7,
-      "truePeakDbfs": -3.59,
-      "spectralCentroidHz": 1140,
-      "lowBandRatioPct": 75.9,
-      "presenceBandRatioPct": 20.3,
-      "highBandRatioPct": 3.8,
+      "integratedLufs": -17.79,
+      "loudnessRangeLu": 1.8,
+      "truePeakDbfs": -3.29,
+      "spectralCentroidHz": 1115,
+      "lowBandRatioPct": 76.3,
+      "presenceBandRatioPct": 20.0,
+      "highBandRatioPct": 3.7,
       "speechSpansMs": [
         [
           0,
@@ -2000,7 +2000,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 157,
-        "send": 0.163
+        "send": 0.313
       }
     },
     {
@@ -2024,12 +2024,12 @@
       "bitRateKbps": 96,
       "sizeBytes": 115088,
       "integratedLufs": -17.88,
-      "loudnessRangeLu": 2.7,
-      "truePeakDbfs": -3.66,
-      "spectralCentroidHz": 727,
-      "lowBandRatioPct": 93.0,
-      "presenceBandRatioPct": 3.2,
-      "highBandRatioPct": 3.8,
+      "loudnessRangeLu": 2.6,
+      "truePeakDbfs": -3.71,
+      "spectralCentroidHz": 763,
+      "lowBandRatioPct": 92.7,
+      "presenceBandRatioPct": 3.1,
+      "highBandRatioPct": 4.3,
       "speechSpansMs": [
         [
           0,
@@ -2047,7 +2047,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -2072,11 +2072,11 @@
       "sizeBytes": 111013,
       "integratedLufs": -17.56,
       "loudnessRangeLu": 1.9,
-      "truePeakDbfs": -3.51,
-      "spectralCentroidHz": 1168,
+      "truePeakDbfs": -3.52,
+      "spectralCentroidHz": 1178,
       "lowBandRatioPct": 70.8,
       "presenceBandRatioPct": 26.7,
-      "highBandRatioPct": 2.4,
+      "highBandRatioPct": 2.5,
       "speechSpansMs": [
         [
           0,
@@ -2098,7 +2098,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -2121,13 +2121,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 90951,
-      "integratedLufs": -17.93,
+      "integratedLufs": -17.94,
       "loudnessRangeLu": 3.6,
-      "truePeakDbfs": -3.87,
-      "spectralCentroidHz": 719,
-      "lowBandRatioPct": 86.3,
-      "presenceBandRatioPct": 13.2,
-      "highBandRatioPct": 0.5,
+      "truePeakDbfs": -3.59,
+      "spectralCentroidHz": 717,
+      "lowBandRatioPct": 86.7,
+      "presenceBandRatioPct": 12.9,
+      "highBandRatioPct": 0.4,
       "speechSpansMs": [
         [
           0,
@@ -2145,7 +2145,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -2168,13 +2168,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 41423,
-      "integratedLufs": -17.9,
+      "integratedLufs": -17.89,
       "loudnessRangeLu": 1.3,
-      "truePeakDbfs": -3.76,
-      "spectralCentroidHz": 1097,
-      "lowBandRatioPct": 67.4,
-      "presenceBandRatioPct": 31.5,
-      "highBandRatioPct": 1.1,
+      "truePeakDbfs": -3.68,
+      "spectralCentroidHz": 1101,
+      "lowBandRatioPct": 67.2,
+      "presenceBandRatioPct": 31.8,
+      "highBandRatioPct": 1.0,
       "speechSpansMs": [
         [
           0,
@@ -2188,7 +2188,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 91,
-        "send": 0.145
+        "send": 0.285
       }
     },
     {
@@ -2211,12 +2211,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 91264,
-      "integratedLufs": -17.91,
-      "loudnessRangeLu": 2.1,
-      "truePeakDbfs": -3.62,
+      "integratedLufs": -17.9,
+      "loudnessRangeLu": 1.9,
+      "truePeakDbfs": -3.73,
       "spectralCentroidHz": 1102,
-      "lowBandRatioPct": 70.4,
-      "presenceBandRatioPct": 27.5,
+      "lowBandRatioPct": 70.2,
+      "presenceBandRatioPct": 27.7,
       "highBandRatioPct": 2.1,
       "speechSpansMs": [
         [
@@ -2239,7 +2239,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 91,
-        "send": 0.135
+        "send": 0.27
       }
     },
     {
@@ -2262,13 +2262,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 34840,
-      "integratedLufs": -18.03,
+      "integratedLufs": -17.98,
       "loudnessRangeLu": 0.0,
-      "truePeakDbfs": -3.47,
-      "spectralCentroidHz": 863,
-      "lowBandRatioPct": 88.9,
-      "presenceBandRatioPct": 6.1,
-      "highBandRatioPct": 4.9,
+      "truePeakDbfs": -3.68,
+      "spectralCentroidHz": 868,
+      "lowBandRatioPct": 88.6,
+      "presenceBandRatioPct": 6.6,
+      "highBandRatioPct": 4.8,
       "speechSpansMs": [
         [
           0,
@@ -2282,7 +2282,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 154,
-        "send": 0.14
+        "send": 0.278
       }
     },
     {
@@ -2305,13 +2305,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 88129,
-      "integratedLufs": -17.82,
+      "integratedLufs": -17.9,
       "loudnessRangeLu": 2.0,
-      "truePeakDbfs": -3.07,
-      "spectralCentroidHz": 1079,
-      "lowBandRatioPct": 82.7,
-      "presenceBandRatioPct": 9.5,
-      "highBandRatioPct": 7.8,
+      "truePeakDbfs": -3.29,
+      "spectralCentroidHz": 1046,
+      "lowBandRatioPct": 83.1,
+      "presenceBandRatioPct": 9.7,
+      "highBandRatioPct": 7.2,
       "speechSpansMs": [
         [
           0,
@@ -2329,7 +2329,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 154,
-        "send": 0.14
+        "send": 0.278
       }
     },
     {
@@ -2352,13 +2352,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 110386,
-      "integratedLufs": -17.64,
+      "integratedLufs": -17.66,
       "loudnessRangeLu": 1.8,
-      "truePeakDbfs": -3.85,
-      "spectralCentroidHz": 977,
-      "lowBandRatioPct": 84.5,
-      "presenceBandRatioPct": 10.1,
-      "highBandRatioPct": 5.5,
+      "truePeakDbfs": -3.5,
+      "spectralCentroidHz": 955,
+      "lowBandRatioPct": 84.9,
+      "presenceBandRatioPct": 10.0,
+      "highBandRatioPct": 5.2,
       "speechSpansMs": [
         [
           0,
@@ -2376,7 +2376,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -2399,13 +2399,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 91891,
-      "integratedLufs": -17.67,
+      "integratedLufs": -17.74,
       "loudnessRangeLu": 2.0,
-      "truePeakDbfs": -3.0,
-      "spectralCentroidHz": 1310,
-      "lowBandRatioPct": 76.4,
+      "truePeakDbfs": -3.18,
+      "spectralCentroidHz": 1289,
+      "lowBandRatioPct": 76.7,
       "presenceBandRatioPct": 14.5,
-      "highBandRatioPct": 9.1,
+      "highBandRatioPct": 8.8,
       "speechSpansMs": [
         [
           0,
@@ -2427,7 +2427,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 147,
-        "send": 0.092
+        "send": 0.205
       }
     },
     {
@@ -2450,13 +2450,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 99101,
-      "integratedLufs": -17.85,
-      "loudnessRangeLu": 1.1,
-      "truePeakDbfs": -2.34,
-      "spectralCentroidHz": 1480,
-      "lowBandRatioPct": 71.6,
-      "presenceBandRatioPct": 18.2,
-      "highBandRatioPct": 10.2,
+      "integratedLufs": -17.9,
+      "loudnessRangeLu": 1.2,
+      "truePeakDbfs": -3.36,
+      "spectralCentroidHz": 1450,
+      "lowBandRatioPct": 72.2,
+      "presenceBandRatioPct": 17.9,
+      "highBandRatioPct": 9.9,
       "speechSpansMs": [
         [
           0,
@@ -2478,7 +2478,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 147,
-        "send": 0.092
+        "send": 0.205
       }
     },
     {
@@ -2503,11 +2503,11 @@
       "sizeBytes": 86562,
       "integratedLufs": -17.84,
       "loudnessRangeLu": 1.5,
-      "truePeakDbfs": -3.41,
-      "spectralCentroidHz": 1084,
-      "lowBandRatioPct": 77.6,
-      "presenceBandRatioPct": 16.2,
-      "highBandRatioPct": 6.2,
+      "truePeakDbfs": -3.6,
+      "spectralCentroidHz": 1075,
+      "lowBandRatioPct": 77.9,
+      "presenceBandRatioPct": 15.8,
+      "highBandRatioPct": 6.3,
       "speechSpansMs": [
         [
           0,
@@ -2525,7 +2525,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 147,
-        "send": 0.092
+        "send": 0.205
       }
     },
     {
@@ -2548,13 +2548,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 89697,
-      "integratedLufs": -17.52,
-      "loudnessRangeLu": 0.9,
-      "truePeakDbfs": -3.55,
-      "spectralCentroidHz": 1494,
-      "lowBandRatioPct": 72.2,
-      "presenceBandRatioPct": 15.7,
-      "highBandRatioPct": 12.1,
+      "integratedLufs": -17.6,
+      "loudnessRangeLu": 1.0,
+      "truePeakDbfs": -3.22,
+      "spectralCentroidHz": 1457,
+      "lowBandRatioPct": 72.8,
+      "presenceBandRatioPct": 15.5,
+      "highBandRatioPct": 11.6,
       "speechSpansMs": [
         [
           0,
@@ -2572,7 +2572,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 147,
-        "send": 0.092
+        "send": 0.205
       }
     },
     {
@@ -2713,13 +2713,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 88129,
-      "integratedLufs": -17.84,
-      "loudnessRangeLu": 1.8,
-      "truePeakDbfs": -2.74,
-      "spectralCentroidHz": 1750,
-      "lowBandRatioPct": 49.1,
-      "presenceBandRatioPct": 45.8,
-      "highBandRatioPct": 5.0,
+      "integratedLufs": -18.04,
+      "loudnessRangeLu": 1.6,
+      "truePeakDbfs": -3.41,
+      "spectralCentroidHz": 1713,
+      "lowBandRatioPct": 50.3,
+      "presenceBandRatioPct": 45.0,
+      "highBandRatioPct": 4.7,
       "speechSpansMs": [
         [
           0,
@@ -2733,7 +2733,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -2818,13 +2818,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 58977,
-      "integratedLufs": -17.35,
-      "loudnessRangeLu": 0.3,
-      "truePeakDbfs": -4.21,
-      "spectralCentroidHz": 723,
-      "lowBandRatioPct": 91.6,
-      "presenceBandRatioPct": 5.2,
-      "highBandRatioPct": 3.2,
+      "integratedLufs": -17.36,
+      "loudnessRangeLu": 0.2,
+      "truePeakDbfs": -4.11,
+      "spectralCentroidHz": 710,
+      "lowBandRatioPct": 91.9,
+      "presenceBandRatioPct": 5.1,
+      "highBandRatioPct": 3.0,
       "speechSpansMs": [
         [
           0,
@@ -2838,7 +2838,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -2861,10 +2861,10 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 80920,
-      "integratedLufs": -17.8,
-      "loudnessRangeLu": 2.3,
-      "truePeakDbfs": -3.87,
-      "spectralCentroidHz": 726,
+      "integratedLufs": -17.82,
+      "loudnessRangeLu": 2.2,
+      "truePeakDbfs": -3.75,
+      "spectralCentroidHz": 725,
       "lowBandRatioPct": 91.8,
       "presenceBandRatioPct": 6.0,
       "highBandRatioPct": 2.2,
@@ -2881,7 +2881,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -2904,13 +2904,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 60231,
-      "integratedLufs": -17.58,
-      "loudnessRangeLu": 0.8,
-      "truePeakDbfs": -3.25,
-      "spectralCentroidHz": 1069,
-      "lowBandRatioPct": 78.6,
-      "presenceBandRatioPct": 16.3,
-      "highBandRatioPct": 5.1,
+      "integratedLufs": -17.72,
+      "loudnessRangeLu": 1.0,
+      "truePeakDbfs": -3.5,
+      "spectralCentroidHz": 1095,
+      "lowBandRatioPct": 78.2,
+      "presenceBandRatioPct": 16.2,
+      "highBandRatioPct": 5.6,
       "speechSpansMs": [
         [
           0,
@@ -2924,7 +2924,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -2947,13 +2947,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 86249,
-      "integratedLufs": -17.53,
-      "loudnessRangeLu": 1.6,
-      "truePeakDbfs": -3.44,
-      "spectralCentroidHz": 799,
-      "lowBandRatioPct": 85.3,
-      "presenceBandRatioPct": 12.9,
-      "highBandRatioPct": 1.8,
+      "integratedLufs": -17.68,
+      "loudnessRangeLu": 1.4,
+      "truePeakDbfs": -3.53,
+      "spectralCentroidHz": 773,
+      "lowBandRatioPct": 85.9,
+      "presenceBandRatioPct": 12.5,
+      "highBandRatioPct": 1.6,
       "speechSpansMs": [
         [
           0,
@@ -2975,7 +2975,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 115,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -2998,12 +2998,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 99728,
-      "integratedLufs": -17.5,
-      "loudnessRangeLu": 1.5,
-      "truePeakDbfs": -3.33,
-      "spectralCentroidHz": 845,
-      "lowBandRatioPct": 84.5,
-      "presenceBandRatioPct": 14.3,
+      "integratedLufs": -17.75,
+      "loudnessRangeLu": 1.4,
+      "truePeakDbfs": -3.53,
+      "spectralCentroidHz": 829,
+      "lowBandRatioPct": 84.9,
+      "presenceBandRatioPct": 13.9,
       "highBandRatioPct": 1.2,
       "speechSpansMs": [
         [
@@ -3022,7 +3022,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 115,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -3045,13 +3045,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 81547,
-      "integratedLufs": -17.5,
-      "loudnessRangeLu": 0.7,
-      "truePeakDbfs": -3.53,
-      "spectralCentroidHz": 846,
+      "integratedLufs": -17.69,
+      "loudnessRangeLu": 0.8,
+      "truePeakDbfs": -3.63,
+      "spectralCentroidHz": 834,
       "lowBandRatioPct": 88.6,
-      "presenceBandRatioPct": 9.9,
-      "highBandRatioPct": 1.5,
+      "presenceBandRatioPct": 9.8,
+      "highBandRatioPct": 1.6,
       "speechSpansMs": [
         [
           0,
@@ -3065,7 +3065,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 115,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -3088,13 +3088,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 67127,
-      "integratedLufs": -17.3,
-      "loudnessRangeLu": 0.7,
-      "truePeakDbfs": -3.45,
-      "spectralCentroidHz": 930,
-      "lowBandRatioPct": 86.0,
-      "presenceBandRatioPct": 8.8,
-      "highBandRatioPct": 5.2,
+      "integratedLufs": -17.31,
+      "loudnessRangeLu": 0.9,
+      "truePeakDbfs": -3.72,
+      "spectralCentroidHz": 898,
+      "lowBandRatioPct": 86.5,
+      "presenceBandRatioPct": 8.6,
+      "highBandRatioPct": 4.9,
       "speechSpansMs": [
         [
           0,
@@ -3112,7 +3112,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -3135,12 +3135,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 64306,
-      "integratedLufs": -17.56,
-      "loudnessRangeLu": 1.7,
-      "truePeakDbfs": -4.77,
-      "spectralCentroidHz": 725,
-      "lowBandRatioPct": 87.2,
-      "presenceBandRatioPct": 11.4,
+      "integratedLufs": -17.49,
+      "loudnessRangeLu": 1.6,
+      "truePeakDbfs": -3.98,
+      "spectralCentroidHz": 714,
+      "lowBandRatioPct": 87.4,
+      "presenceBandRatioPct": 11.2,
       "highBandRatioPct": 1.4,
       "speechSpansMs": [
         [
@@ -3155,7 +3155,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -3178,13 +3178,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 85308,
-      "integratedLufs": -17.88,
+      "integratedLufs": -17.73,
       "loudnessRangeLu": 2.6,
-      "truePeakDbfs": -3.68,
-      "spectralCentroidHz": 935,
+      "truePeakDbfs": -3.63,
+      "spectralCentroidHz": 930,
       "lowBandRatioPct": 79.0,
       "presenceBandRatioPct": 20.5,
-      "highBandRatioPct": 0.5,
+      "highBandRatioPct": 0.6,
       "speechSpansMs": [
         [
           0,
@@ -3202,7 +3202,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -3225,12 +3225,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 90010,
-      "integratedLufs": -17.81,
-      "loudnessRangeLu": 2.5,
-      "truePeakDbfs": -3.81,
-      "spectralCentroidHz": 908,
-      "lowBandRatioPct": 81.4,
-      "presenceBandRatioPct": 18.5,
+      "integratedLufs": -17.96,
+      "loudnessRangeLu": 2.4,
+      "truePeakDbfs": -3.59,
+      "spectralCentroidHz": 904,
+      "lowBandRatioPct": 82.1,
+      "presenceBandRatioPct": 17.8,
       "highBandRatioPct": 0.1,
       "speechSpansMs": [
         [
@@ -3249,7 +3249,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -3272,12 +3272,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 91578,
-      "integratedLufs": -17.82,
-      "loudnessRangeLu": 2.4,
-      "truePeakDbfs": -3.55,
-      "spectralCentroidHz": 948,
-      "lowBandRatioPct": 80.7,
-      "presenceBandRatioPct": 18.8,
+      "integratedLufs": -17.89,
+      "loudnessRangeLu": 2.5,
+      "truePeakDbfs": -3.28,
+      "spectralCentroidHz": 941,
+      "lowBandRatioPct": 80.9,
+      "presenceBandRatioPct": 18.6,
       "highBandRatioPct": 0.5,
       "speechSpansMs": [
         [
@@ -3300,7 +3300,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 91,
-        "send": 0.135
+        "send": 0.27
       }
     },
     {
@@ -3323,12 +3323,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 86249,
-      "integratedLufs": -17.81,
+      "integratedLufs": -17.95,
       "loudnessRangeLu": 0.5,
-      "truePeakDbfs": -3.47,
-      "spectralCentroidHz": 1014,
-      "lowBandRatioPct": 73.8,
-      "presenceBandRatioPct": 25.3,
+      "truePeakDbfs": -3.41,
+      "spectralCentroidHz": 1002,
+      "lowBandRatioPct": 74.5,
+      "presenceBandRatioPct": 24.6,
       "highBandRatioPct": 0.9,
       "speechSpansMs": [
         [
@@ -3347,7 +3347,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 147,
-        "send": 0.092
+        "send": 0.205
       }
     },
     {
@@ -3414,13 +3414,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 121671,
-      "integratedLufs": -17.43,
-      "loudnessRangeLu": 0.9,
-      "truePeakDbfs": -3.82,
-      "spectralCentroidHz": 501,
-      "lowBandRatioPct": 94.6,
-      "presenceBandRatioPct": 4.1,
-      "highBandRatioPct": 1.3,
+      "integratedLufs": -17.42,
+      "loudnessRangeLu": 0.8,
+      "truePeakDbfs": -3.71,
+      "spectralCentroidHz": 481,
+      "lowBandRatioPct": 95.2,
+      "presenceBandRatioPct": 3.5,
+      "highBandRatioPct": 1.2,
       "speechSpansMs": [
         [
           0,
@@ -3446,7 +3446,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114,
+        "send": 0.238,
         "endMs": 2425
       }
     },
@@ -3470,12 +3470,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 113520,
-      "integratedLufs": -17.57,
+      "integratedLufs": -17.59,
       "loudnessRangeLu": 1.9,
-      "truePeakDbfs": -3.8,
-      "spectralCentroidHz": 981,
-      "lowBandRatioPct": 80.4,
-      "presenceBandRatioPct": 15.0,
+      "truePeakDbfs": -3.7,
+      "spectralCentroidHz": 992,
+      "lowBandRatioPct": 80.1,
+      "presenceBandRatioPct": 15.2,
       "highBandRatioPct": 4.6,
       "speechSpansMs": [
         [
@@ -3486,7 +3486,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -3509,13 +3509,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 62111,
-      "integratedLufs": -17.62,
-      "loudnessRangeLu": 0.6,
-      "truePeakDbfs": -3.62,
-      "spectralCentroidHz": 711,
-      "lowBandRatioPct": 89.3,
+      "integratedLufs": -17.7,
+      "loudnessRangeLu": 0.5,
+      "truePeakDbfs": -3.66,
+      "spectralCentroidHz": 715,
+      "lowBandRatioPct": 89.2,
       "presenceBandRatioPct": 9.9,
-      "highBandRatioPct": 0.8,
+      "highBandRatioPct": 0.9,
       "speechSpansMs": [
         [
           0,
@@ -3525,7 +3525,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 154,
-        "send": 0.14
+        "send": 0.278
       }
     },
     {
@@ -3548,11 +3548,11 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 90951,
-      "integratedLufs": -17.68,
+      "integratedLufs": -17.65,
       "loudnessRangeLu": 1.5,
-      "truePeakDbfs": -3.74,
-      "spectralCentroidHz": 934,
-      "lowBandRatioPct": 83.8,
+      "truePeakDbfs": -3.73,
+      "spectralCentroidHz": 933,
+      "lowBandRatioPct": 83.7,
       "presenceBandRatioPct": 12.1,
       "highBandRatioPct": 4.2,
       "speechSpansMs": [
@@ -3564,7 +3564,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -3587,13 +3587,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 77158,
-      "integratedLufs": -17.33,
+      "integratedLufs": -17.51,
       "loudnessRangeLu": 1.3,
-      "truePeakDbfs": -3.58,
-      "spectralCentroidHz": 874,
-      "lowBandRatioPct": 85.8,
-      "presenceBandRatioPct": 9.8,
-      "highBandRatioPct": 4.3,
+      "truePeakDbfs": -3.61,
+      "spectralCentroidHz": 876,
+      "lowBandRatioPct": 85.6,
+      "presenceBandRatioPct": 10.0,
+      "highBandRatioPct": 4.4,
       "speechSpansMs": [
         [
           0,
@@ -3603,7 +3603,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 154,
-        "send": 0.14
+        "send": 0.278
       }
     },
     {
@@ -3626,13 +3626,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 70575,
-      "integratedLufs": -17.73,
-      "loudnessRangeLu": 3.5,
-      "truePeakDbfs": -3.03,
-      "spectralCentroidHz": 823,
-      "lowBandRatioPct": 89.9,
+      "integratedLufs": -17.77,
+      "loudnessRangeLu": 3.4,
+      "truePeakDbfs": -3.65,
+      "spectralCentroidHz": 826,
+      "lowBandRatioPct": 89.7,
       "presenceBandRatioPct": 5.8,
-      "highBandRatioPct": 4.2,
+      "highBandRatioPct": 4.5,
       "speechSpansMs": [
         [
           0,
@@ -3642,7 +3642,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 154,
-        "send": 0.14
+        "send": 0.278
       }
     },
     {
@@ -3665,13 +3665,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 75904,
-      "integratedLufs": -17.63,
-      "loudnessRangeLu": 1.3,
-      "truePeakDbfs": -3.77,
-      "spectralCentroidHz": 1099,
-      "lowBandRatioPct": 85.2,
-      "presenceBandRatioPct": 8.7,
-      "highBandRatioPct": 6.2,
+      "integratedLufs": -17.68,
+      "loudnessRangeLu": 1.4,
+      "truePeakDbfs": -3.43,
+      "spectralCentroidHz": 1078,
+      "lowBandRatioPct": 85.3,
+      "presenceBandRatioPct": 8.8,
+      "highBandRatioPct": 5.9,
       "speechSpansMs": [
         [
           0,
@@ -3681,7 +3681,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 147,
-        "send": 0.092
+        "send": 0.205
       }
     },
     {
@@ -3704,13 +3704,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 77158,
-      "integratedLufs": -17.6,
-      "loudnessRangeLu": 0.7,
-      "truePeakDbfs": -3.63,
-      "spectralCentroidHz": 1135,
-      "lowBandRatioPct": 80.1,
-      "presenceBandRatioPct": 12.2,
-      "highBandRatioPct": 7.7,
+      "integratedLufs": -17.58,
+      "loudnessRangeLu": 0.8,
+      "truePeakDbfs": -3.46,
+      "spectralCentroidHz": 1177,
+      "lowBandRatioPct": 79.7,
+      "presenceBandRatioPct": 11.9,
+      "highBandRatioPct": 8.4,
       "speechSpansMs": [
         [
           0,
@@ -3720,7 +3720,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 147,
-        "send": 0.092
+        "send": 0.205
       }
     },
     {
@@ -3743,13 +3743,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 96593,
-      "integratedLufs": -17.48,
+      "integratedLufs": -17.5,
       "loudnessRangeLu": 1.2,
-      "truePeakDbfs": -3.43,
-      "spectralCentroidHz": 1038,
-      "lowBandRatioPct": 82.5,
-      "presenceBandRatioPct": 11.0,
-      "highBandRatioPct": 6.5,
+      "truePeakDbfs": -3.63,
+      "spectralCentroidHz": 1024,
+      "lowBandRatioPct": 82.8,
+      "presenceBandRatioPct": 10.9,
+      "highBandRatioPct": 6.3,
       "speechSpansMs": [
         [
           0,
@@ -3759,7 +3759,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 147,
-        "send": 0.092
+        "send": 0.205
       }
     },
     {
@@ -3782,13 +3782,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 75591,
-      "integratedLufs": -17.63,
-      "loudnessRangeLu": 1.1,
-      "truePeakDbfs": -2.41,
-      "spectralCentroidHz": 1538,
-      "lowBandRatioPct": 75.5,
+      "integratedLufs": -17.72,
+      "loudnessRangeLu": 1.2,
+      "truePeakDbfs": -2.33,
+      "spectralCentroidHz": 1485,
+      "lowBandRatioPct": 76.0,
       "presenceBandRatioPct": 13.2,
-      "highBandRatioPct": 11.3,
+      "highBandRatioPct": 10.8,
       "speechSpansMs": [
         [
           0,
@@ -3798,7 +3798,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 147,
-        "send": 0.092
+        "send": 0.205
       }
     },
     {
@@ -3821,13 +3821,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 80920,
-      "integratedLufs": -17.37,
-      "loudnessRangeLu": 1.2,
-      "truePeakDbfs": -3.08,
-      "spectralCentroidHz": 1317,
-      "lowBandRatioPct": 75.4,
+      "integratedLufs": -17.36,
+      "loudnessRangeLu": 1.1,
+      "truePeakDbfs": -3.27,
+      "spectralCentroidHz": 1308,
+      "lowBandRatioPct": 75.5,
       "presenceBandRatioPct": 14.7,
-      "highBandRatioPct": 9.9,
+      "highBandRatioPct": 9.7,
       "speechSpansMs": [
         [
           0,
@@ -3837,7 +3837,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 147,
-        "send": 0.092
+        "send": 0.205
       }
     },
     {
@@ -4064,13 +4064,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 90951,
-      "integratedLufs": -17.48,
-      "loudnessRangeLu": 0.6,
-      "truePeakDbfs": -4.8,
-      "spectralCentroidHz": 826,
-      "lowBandRatioPct": 91.0,
-      "presenceBandRatioPct": 4.0,
-      "highBandRatioPct": 5.0,
+      "integratedLufs": -17.5,
+      "loudnessRangeLu": 0.5,
+      "truePeakDbfs": -4.3,
+      "spectralCentroidHz": 803,
+      "lowBandRatioPct": 91.3,
+      "presenceBandRatioPct": 4.1,
+      "highBandRatioPct": 4.7,
       "speechSpansMs": [
         [
           0,
@@ -4080,7 +4080,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -4103,13 +4103,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 77785,
-      "integratedLufs": -17.6,
-      "loudnessRangeLu": 0.9,
-      "truePeakDbfs": -5.15,
-      "spectralCentroidHz": 1035,
-      "lowBandRatioPct": 87.2,
-      "presenceBandRatioPct": 5.1,
-      "highBandRatioPct": 7.7,
+      "integratedLufs": -17.55,
+      "loudnessRangeLu": 0.8,
+      "truePeakDbfs": -3.84,
+      "spectralCentroidHz": 1049,
+      "lowBandRatioPct": 86.9,
+      "presenceBandRatioPct": 5.0,
+      "highBandRatioPct": 8.0,
       "speechSpansMs": [
         [
           0,
@@ -4119,7 +4119,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -4142,13 +4142,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 84368,
-      "integratedLufs": -17.5,
-      "loudnessRangeLu": 0.9,
-      "truePeakDbfs": -3.71,
-      "spectralCentroidHz": 888,
-      "lowBandRatioPct": 85.0,
-      "presenceBandRatioPct": 11.0,
-      "highBandRatioPct": 4.0,
+      "integratedLufs": -17.65,
+      "loudnessRangeLu": 0.8,
+      "truePeakDbfs": -3.73,
+      "spectralCentroidHz": 844,
+      "lowBandRatioPct": 85.8,
+      "presenceBandRatioPct": 10.7,
+      "highBandRatioPct": 3.5,
       "speechSpansMs": [
         [
           0,
@@ -4158,7 +4158,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 111,
-        "send": 0.105
+        "send": 0.225
       }
     },
     {
@@ -4182,12 +4182,12 @@
       "bitRateKbps": 96,
       "sizeBytes": 82800,
       "integratedLufs": -17.52,
-      "loudnessRangeLu": 0.7,
-      "truePeakDbfs": -5.1,
-      "spectralCentroidHz": 743,
-      "lowBandRatioPct": 92.9,
-      "presenceBandRatioPct": 2.1,
-      "highBandRatioPct": 5.0,
+      "loudnessRangeLu": 0.8,
+      "truePeakDbfs": -4.43,
+      "spectralCentroidHz": 723,
+      "lowBandRatioPct": 93.3,
+      "presenceBandRatioPct": 2.0,
+      "highBandRatioPct": 4.7,
       "speechSpansMs": [
         [
           0,
@@ -4197,7 +4197,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -4220,13 +4220,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 77785,
-      "integratedLufs": -17.64,
-      "loudnessRangeLu": 1.2,
-      "truePeakDbfs": -4.54,
-      "spectralCentroidHz": 981,
-      "lowBandRatioPct": 89.4,
-      "presenceBandRatioPct": 4.2,
-      "highBandRatioPct": 6.4,
+      "integratedLufs": -17.68,
+      "loudnessRangeLu": 1.1,
+      "truePeakDbfs": -3.04,
+      "spectralCentroidHz": 924,
+      "lowBandRatioPct": 90.1,
+      "presenceBandRatioPct": 4.3,
+      "highBandRatioPct": 5.6,
       "speechSpansMs": [
         [
           0,
@@ -4236,7 +4236,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -4259,13 +4259,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 70575,
-      "integratedLufs": -17.47,
+      "integratedLufs": -17.94,
       "loudnessRangeLu": 2.7,
-      "truePeakDbfs": -3.92,
-      "spectralCentroidHz": 780,
-      "lowBandRatioPct": 92.5,
+      "truePeakDbfs": -3.64,
+      "spectralCentroidHz": 771,
+      "lowBandRatioPct": 92.6,
       "presenceBandRatioPct": 2.4,
-      "highBandRatioPct": 5.2,
+      "highBandRatioPct": 5.0,
       "speechSpansMs": [
         [
           0,
@@ -4275,7 +4275,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -4298,12 +4298,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 91891,
-      "integratedLufs": -17.61,
-      "loudnessRangeLu": 2.3,
-      "truePeakDbfs": -3.59,
-      "spectralCentroidHz": 681,
-      "lowBandRatioPct": 93.0,
-      "presenceBandRatioPct": 4.7,
+      "integratedLufs": -17.77,
+      "loudnessRangeLu": 2.2,
+      "truePeakDbfs": -3.61,
+      "spectralCentroidHz": 665,
+      "lowBandRatioPct": 93.4,
+      "presenceBandRatioPct": 4.5,
       "highBandRatioPct": 2.2,
       "speechSpansMs": [
         [
@@ -4314,7 +4314,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -4337,12 +4337,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 89070,
-      "integratedLufs": -17.33,
-      "loudnessRangeLu": 2.0,
-      "truePeakDbfs": -3.71,
-      "spectralCentroidHz": 830,
-      "lowBandRatioPct": 84.7,
-      "presenceBandRatioPct": 13.9,
+      "integratedLufs": -17.56,
+      "loudnessRangeLu": 2.1,
+      "truePeakDbfs": -3.45,
+      "spectralCentroidHz": 818,
+      "lowBandRatioPct": 85.0,
+      "presenceBandRatioPct": 13.7,
       "highBandRatioPct": 1.4,
       "speechSpansMs": [
         [
@@ -4353,7 +4353,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 115,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -4376,12 +4376,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 46751,
-      "integratedLufs": -17.55,
+      "integratedLufs": -17.6,
       "loudnessRangeLu": 0.8,
-      "truePeakDbfs": -3.65,
-      "spectralCentroidHz": 564,
-      "lowBandRatioPct": 93.9,
-      "presenceBandRatioPct": 4.4,
+      "truePeakDbfs": -3.7,
+      "spectralCentroidHz": 551,
+      "lowBandRatioPct": 94.3,
+      "presenceBandRatioPct": 4.2,
       "highBandRatioPct": 1.6,
       "speechSpansMs": [
         [
@@ -4392,7 +4392,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -4415,13 +4415,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 92831,
-      "integratedLufs": -17.57,
+      "integratedLufs": -17.71,
       "loudnessRangeLu": 4.7,
-      "truePeakDbfs": -3.75,
-      "spectralCentroidHz": 493,
-      "lowBandRatioPct": 96.0,
-      "presenceBandRatioPct": 2.3,
-      "highBandRatioPct": 1.7,
+      "truePeakDbfs": -3.6,
+      "spectralCentroidHz": 483,
+      "lowBandRatioPct": 96.3,
+      "presenceBandRatioPct": 2.2,
+      "highBandRatioPct": 1.5,
       "speechSpansMs": [
         [
           0,
@@ -4431,7 +4431,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -4454,11 +4454,11 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 94085,
-      "integratedLufs": -17.71,
+      "integratedLufs": -17.77,
       "loudnessRangeLu": 1.7,
-      "truePeakDbfs": -3.82,
-      "spectralCentroidHz": 561,
-      "lowBandRatioPct": 94.0,
+      "truePeakDbfs": -3.62,
+      "spectralCentroidHz": 558,
+      "lowBandRatioPct": 94.1,
       "presenceBandRatioPct": 4.7,
       "highBandRatioPct": 1.3,
       "speechSpansMs": [
@@ -4470,7 +4470,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -4493,12 +4493,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 73710,
-      "integratedLufs": -17.53,
-      "loudnessRangeLu": 0.5,
-      "truePeakDbfs": -3.7,
-      "spectralCentroidHz": 616,
-      "lowBandRatioPct": 93.4,
-      "presenceBandRatioPct": 5.2,
+      "integratedLufs": -17.63,
+      "loudnessRangeLu": 0.3,
+      "truePeakDbfs": -3.86,
+      "spectralCentroidHz": 607,
+      "lowBandRatioPct": 93.6,
+      "presenceBandRatioPct": 5.1,
       "highBandRatioPct": 1.3,
       "speechSpansMs": [
         [
@@ -4509,7 +4509,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -4532,13 +4532,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 77158,
-      "integratedLufs": -17.53,
-      "loudnessRangeLu": 2.1,
-      "truePeakDbfs": -3.47,
-      "spectralCentroidHz": 1195,
-      "lowBandRatioPct": 78.4,
-      "presenceBandRatioPct": 13.0,
-      "highBandRatioPct": 8.6,
+      "integratedLufs": -17.59,
+      "loudnessRangeLu": 2.0,
+      "truePeakDbfs": -3.52,
+      "spectralCentroidHz": 1164,
+      "lowBandRatioPct": 79.1,
+      "presenceBandRatioPct": 12.8,
+      "highBandRatioPct": 8.2,
       "speechSpansMs": [
         [
           0,
@@ -4548,7 +4548,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 147,
-        "send": 0.092
+        "send": 0.205
       }
     },
     {
@@ -4571,13 +4571,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 63679,
-      "integratedLufs": -17.59,
-      "loudnessRangeLu": 0.8,
-      "truePeakDbfs": -4.08,
-      "spectralCentroidHz": 940,
-      "lowBandRatioPct": 84.1,
+      "integratedLufs": -17.57,
+      "loudnessRangeLu": 0.7,
+      "truePeakDbfs": -3.78,
+      "spectralCentroidHz": 937,
+      "lowBandRatioPct": 84.0,
       "presenceBandRatioPct": 10.3,
-      "highBandRatioPct": 5.7,
+      "highBandRatioPct": 5.8,
       "speechSpansMs": [
         [
           0,
@@ -4587,7 +4587,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 147,
-        "send": 0.092
+        "send": 0.205
       }
     },
     {
@@ -4610,12 +4610,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 95026,
-      "integratedLufs": -17.71,
+      "integratedLufs": -17.75,
       "loudnessRangeLu": 1.7,
-      "truePeakDbfs": -4.06,
-      "spectralCentroidHz": 574,
-      "lowBandRatioPct": 94.0,
-      "presenceBandRatioPct": 4.6,
+      "truePeakDbfs": -3.77,
+      "spectralCentroidHz": 568,
+      "lowBandRatioPct": 94.2,
+      "presenceBandRatioPct": 4.5,
       "highBandRatioPct": 1.3,
       "speechSpansMs": [
         [
@@ -4626,7 +4626,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 109,
-        "send": 0.118
+        "send": 0.244
       }
     },
     {
@@ -4649,13 +4649,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 68694,
-      "integratedLufs": -17.6,
+      "integratedLufs": -17.57,
       "loudnessRangeLu": 1.0,
-      "truePeakDbfs": -4.12,
-      "spectralCentroidHz": 881,
-      "lowBandRatioPct": 90.1,
-      "presenceBandRatioPct": 3.0,
-      "highBandRatioPct": 6.9,
+      "truePeakDbfs": -3.82,
+      "spectralCentroidHz": 872,
+      "lowBandRatioPct": 90.2,
+      "presenceBandRatioPct": 2.9,
+      "highBandRatioPct": 6.8,
       "speechSpansMs": [
         [
           0,
@@ -4665,7 +4665,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -4688,13 +4688,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 85935,
-      "integratedLufs": -17.56,
-      "loudnessRangeLu": 1.3,
-      "truePeakDbfs": -4.9,
-      "spectralCentroidHz": 850,
-      "lowBandRatioPct": 91.6,
-      "presenceBandRatioPct": 3.7,
-      "highBandRatioPct": 4.6,
+      "integratedLufs": -17.53,
+      "loudnessRangeLu": 1.4,
+      "truePeakDbfs": -3.53,
+      "spectralCentroidHz": 865,
+      "lowBandRatioPct": 91.4,
+      "presenceBandRatioPct": 3.8,
+      "highBandRatioPct": 4.8,
       "speechSpansMs": [
         [
           0,
@@ -4704,7 +4704,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 163,
-        "send": 0.091
+        "send": 0.203
       }
     },
     {
@@ -4727,12 +4727,12 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 117282,
-      "integratedLufs": -17.44,
+      "integratedLufs": -17.45,
       "loudnessRangeLu": 1.2,
-      "truePeakDbfs": -4.01,
-      "spectralCentroidHz": 963,
+      "truePeakDbfs": -3.5,
+      "spectralCentroidHz": 961,
       "lowBandRatioPct": 78.5,
-      "presenceBandRatioPct": 18.6,
+      "presenceBandRatioPct": 18.7,
       "highBandRatioPct": 2.9,
       "speechSpansMs": [
         [
@@ -4743,7 +4743,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 122,
-        "send": 0.114
+        "send": 0.238
       }
     },
     {
@@ -4766,13 +4766,13 @@
       "channels": 1,
       "bitRateKbps": 96,
       "sizeBytes": 26376,
-      "integratedLufs": -17.54,
+      "integratedLufs": -17.61,
       "loudnessRangeLu": 0.0,
-      "truePeakDbfs": -3.78,
-      "spectralCentroidHz": 690,
-      "lowBandRatioPct": 88.6,
-      "presenceBandRatioPct": 10.1,
-      "highBandRatioPct": 1.4,
+      "truePeakDbfs": -3.7,
+      "spectralCentroidHz": 685,
+      "lowBandRatioPct": 88.7,
+      "presenceBandRatioPct": 10.2,
+      "highBandRatioPct": 1.1,
       "speechSpansMs": [
         [
           0,
@@ -4782,7 +4782,7 @@
       "machineVoice": {
         "bands": 16,
         "carrierHz": 154,
-        "send": 0.14
+        "send": 0.278
       }
     }
   ],
