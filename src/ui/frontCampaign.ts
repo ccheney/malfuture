@@ -299,7 +299,7 @@ export function hasRecordedCommandProgress(profile: CampaignCommandProfileRecord
   if (profile.completedMissionIds.length > 0) return true;
   if (profile.activeRun !== null) return true;
   if (profile.discoveries.length > 0) return true;
-  if (profile.archiveItemIds.length > 0) return true;
+  // Reading the morning paper on a fresh desk does not start Chapter 1.
   if (profile.viewedBroadcastIds.length > 0) return true;
   if (profile.endingCompleted) return true;
   if (Object.keys(profile.localStoryFlags).length > 0) return true;
@@ -1136,7 +1136,7 @@ export function buildCampaignMenuViewModel(
     const availableHomeVisit = buildAvailableHomeVisit(profile, catalog);
     const homeHistory = buildHomeVisitHistoryEntries(profile, catalog);
     const recorded = hasRecordedCommandProgress(profile);
-    const distinctDiscoveries = new Set([...profile.discoveries.map((d) => d.id), ...profile.archiveItemIds]).size;
+    const distinctDiscoveries = new Set(profile.discoveries.map((d) => d.id)).size;
 
     return {
       commandId,
@@ -1165,7 +1165,7 @@ export function buildCampaignMenuViewModel(
       replayEntries,
       broadcastEntries,
       canReplay: replayEntries.length > 0 || broadcastEntries.length > 0,
-      canReset: recorded,
+      canReset: recorded || profile.archiveItemIds.length > 0,
       manifestSummary: buildManifestSummaryView(profile),
     };
   });

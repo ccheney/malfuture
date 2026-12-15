@@ -61,7 +61,11 @@ export interface CampaignLiveAudioPlayerOptions {
   readonly crossfadeMs?: number;
 }
 
+/** Returns a stop handle scoped to this particular replay, or null when muted/unavailable. */
+export type PlayCampaignRecording = (url: string, onFinish: () => void) => (() => void) | null;
+
 export interface CampaignLiveAudioPlayer {
+  playRecording: PlayCampaignRecording;
   setMuted(muted: boolean): void;
   setMusicMuted(musicMuted: boolean): void;
   setPaused(paused: boolean): void;
@@ -387,6 +391,12 @@ export function createCampaignLiveAudioPlayer(
   let voiceEl: HTMLAudioElement | null = null;
   let voiceUrl: string | null = null;
   const voiceQueue: string[] = [];
+  let finishReplay: (() => void) | undefined;
+  const releaseReplay = () => {
+    const done = finishReplay;
+    finishReplay = undefined;
+    done?.();
+  };
   let chimeEl: HTMLAudioElement | null = null;
   let chimeUrl: string | null = null;
   let chimeStartedAtBeat: string | null = null;
@@ -597,7 +607,8 @@ export function createCampaignLiveAudioPlayer(
     if (!paused) safePlay(ambEl);
   };
 
-  const startVoiceUrlImmediate = (url: string): boolean => {
+  const startVoiceUrlImmediate = (url: string, onFinish?: () => void): boolean => {
+    releaseReplay();
     const seq = ++voiceSeq;
     stopAudioElement(voiceEl);
     voiceEl = createAudioElement(url);
@@ -609,9 +620,11 @@ export function createCampaignLiveAudioPlayer(
       return false;
     }
     voiceSpeaking = true;
+    finishReplay = onFinish;
     applyVolumes();
     const onDone = () => {
       if (seq !== voiceSeq) return;
+      releaseReplay();
       voiceEl = null;
       voiceUrl = null;
       const nextQueued = voiceQueue.shift();
@@ -624,14 +637,14 @@ export function createCampaignLiveAudioPlayer(
     };
     voiceEl.addEventListener?.('ended', onDone, { once: true });
     voiceEl.addEventListener?.('error', onDone, { once: true });
-    if (!paused) {
+    if (!paused || onFinish) {
       safePlay(voiceEl, onDone);
     }
     return true;
   };
 
   const playVoiceUrl = (url: string, interrupt = false): boolean => {
-    if (interrupt) {
+    if (interrupt || finishReplay) {
       voiceQueue.length = 0;
       return startVoiceUrlImmediate(url);
     }
@@ -864,14 +877,31 @@ export function createCampaignLiveAudioPlayer(
     ambUrl = null;
   };
 
-  const stopBroadcast = (): void => {
-    lastBeatId = null;
+  const stopSpeech = (): void => {
     voiceSeq += 1;
     voiceQueue.length = 0;
     stopAudioElement(voiceEl);
     voiceEl = null;
     voiceUrl = null;
     voiceSpeaking = false;
+    releaseReplay();
+  };
+
+  const playRecording: PlayCampaignRecording = (url, onFinish) => {
+    if (muted || !masterVol || !voiceVol) return null;
+    voiceQueue.length = 0;
+    if (!startVoiceUrlImmediate(url, onFinish) || !finishReplay) return null;
+    const seq = voiceSeq;
+    return () => {
+      if (voiceSeq !== seq || !finishReplay) return;
+      stopSpeech();
+      applyVolumes();
+    };
+  };
+
+  const stopBroadcast = (): void => {
+    lastBeatId = null;
+    stopSpeech();
     stopAmbience();
     stopAudioElement(chimeEl);
     chimeEl = null;
@@ -929,6 +959,7 @@ export function createCampaignLiveAudioPlayer(
     playBroadcastBeat,
     getBroadcastTimeMs: () =>
       lastBeatId && voiceEl && !voiceEl.ended && !voiceEl.error ? Math.floor(voiceEl.currentTime * 1000) : null,
+    playRecording,
     playMissionScore,
     playSceneScore,
     playCommandChime,

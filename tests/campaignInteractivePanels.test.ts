@@ -52,6 +52,7 @@ function createMockAudio(): CampaignLiveAudioPlayer {
     playDistrictAmbience: vi.fn(),
     playVoiceLine: vi.fn(() => true),
     playCue: vi.fn(),
+    playRecording: vi.fn(),
     stopAmbience: vi.fn(),
     stopBroadcast: vi.fn(),
     stopAll: vi.fn(),
@@ -448,6 +449,25 @@ describe('CampaignInteractivePanels', () => {
       expect(player.playVoiceLine('voice:pell:gb01-good-job', { interrupt: true })).toBe(true);
       expect(created.length).toBe(3);
       expect(created[2].url).toContain('pell_gb01_good_job.mp3');
+
+      const finished = vi.fn();
+      const stop = player.playRecording('archive/press-day-01.mp3', finished)!;
+      const reading = created.at(-1)!;
+      expect(created[2].paused).toBe(true);
+      expect(reading.paused).toBe(false);
+      reading.currentTime = 2;
+      stop();
+      expect(reading.paused).toBe(true);
+      expect(reading.currentTime).toBe(0);
+      expect(finished).toHaveBeenCalledTimes(1);
+      const oldStop = player.playRecording('field-call.mp3', finished)!;
+      player.playVoiceLine('voice:tack:ib01-hello-47');
+      oldStop();
+      expect(created.at(-1)?.paused).toBe(false);
+      expect(finished).toHaveBeenCalledTimes(2);
+      player.playRecording('archive/press-day-02.mp3', finished);
+      created.at(-1)!.listeners.ended();
+      expect(finished).toHaveBeenCalledTimes(3);
       player.stopAll();
 
       vi.useFakeTimers();

@@ -11,12 +11,16 @@
  * zero completion counters, and zero instructional HUD copy.
  */
 
+import { createCampaignLiveAudioPlayer, type PlayCampaignRecording } from '../engine/campaign/liveAudioBridge.js';
+import { resolveCampaignVoiceUrl } from '../engine/campaign/voiceCatalog.js';
+import { loadStoredSettings } from './settingsStore.js';
 import { reserveButtonLabels } from './domUtils.js';
 import { FACTION_BRIEF_META } from './frontCommanders.js';
 import {
   CIVILIAN_ARCHIVE_COLLECTION_BY_ID,
   createArchiveVoiceController,
   projectArchiveReaderView,
+  recordArchiveEncounter,
   recoverMissedArchiveItem,
   sanitizeArchiveText,
   type ArchiveCollectionId,
@@ -30,6 +34,7 @@ import {
 } from '../game/campaign/archive/index.js';
 
 export interface CampaignArchiveDrawerOptions {
+  readonly playRecording?: PlayCampaignRecording;
   readonly parentEl?: HTMLElement | null;
   readonly silentReadingMode?: boolean;
   readonly voicePlaybackEnabled?: boolean;
@@ -47,7 +52,6 @@ export interface CampaignArchiveDrawer {
   readonly recoverySection: HTMLElement;
   readonly investigationsList: HTMLElement;
   readonly replayBadge: HTMLElement;
-  readonly btnSilentMode: HTMLButtonElement;
   readonly btnVoiceToggle: HTMLButtonElement;
   readonly btnClose: HTMLButtonElement;
   open(ledger: ArchiveEncounterLedger, context: ArchiveReaderContext, selectItemId?: string): ArchiveReaderView;
@@ -94,11 +98,19 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
   doc.getElementById('campaign-archive-drawer')?.remove();
   doc.getElementById('campaign-archive-live')?.remove();
 
+  const deskAudio = options.playRecording || options.onPlayVoice ? null : createCampaignLiveAudioPlayer();
+  let stopRecording: (() => void) | null = null;
+  let previousFocus: HTMLElement | null = null;
   const voice = createArchiveVoiceController({
     silentReadingMode: options.silentReadingMode,
     voicePlaybackEnabled: options.voicePlaybackEnabled,
     onPlayCue: options.onPlayVoice,
-    onStopCue: options.onStopVoice,
+    onStopCue: (cue, reason) => {
+      const stop = stopRecording;
+      stopRecording = null;
+      stop?.();
+      options.onStopVoice?.(cue, reason);
+    },
   });
 
   const liveRegion = el(doc, 'div', 'campaign-archive-live');
@@ -125,13 +137,11 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
   const headerControls = el(doc, 'div', 'campaign-archive-controls');
   const replayBadge = el(doc, 'span', 'ch ch-warn campaign-archive-replay-badge');
   replayBadge.hidden = true;
-  const btnSilentMode = btn(doc, 'bt campaign-archive-btn-silent', 'SILENT MODE');
-  const btnVoiceToggle = btn(doc, 'bt pr campaign-archive-btn-voice', 'LISTEN');
-  reserveButtonLabels(btnVoiceToggle, 'LISTEN', 'STOP VOICE');
+  const btnVoiceToggle = btn(doc, 'bt pr campaign-archive-btn-voice', 'Play reading');
+  reserveButtonLabels(btnVoiceToggle, 'Play reading', 'Stop');
   const btnClose = btn(doc, 'bt campaign-archive-btn-close', 'CLOSE');
   headerControls.appendChild(replayBadge);
-  headerControls.appendChild(btnSilentMode);
-  headerControls.appendChild(btnVoiceToggle);
+
   headerControls.appendChild(btnClose);
   header.appendChild(titleWrap);
   header.appendChild(headerControls);
@@ -145,20 +155,25 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
   const body = el(doc, 'div', 'campaign-archive-body');
 
   const sidebar = el(doc, 'aside', 'campaign-archive-sidebar pl');
-  const encounterHeading = el(doc, 'div', 'lb campaign-archive-section-lb', 'ENCOUNTER ORDER');
+  const encounterHeading = el(doc, 'div', 'lb campaign-archive-section-lb', 'Your collection');
   const encounterList = el(doc, 'div', 'campaign-archive-list');
   encounterList.setAttribute('role', 'listbox');
   encounterList.setAttribute('aria-label', 'Encountered archive items');
 
   const recoverySection = el(doc, 'div', 'campaign-archive-recovery');
   recoverySection.hidden = true;
-  const recoveryHeading = el(doc, 'div', 'lb campaign-archive-section-lb', 'DESK RECOVERY');
+  const recoveryHeading = el(doc, 'div', 'lb campaign-archive-section-lb', 'Available copies');
   const recoveryList = el(doc, 'div', 'campaign-archive-recovery-list');
   recoverySection.appendChild(recoveryHeading);
+  recoverySection.appendChild(
+    el(doc, 'p', 'campaign-archive-help', 'Add a copy to keep it in your collection. This won’t change the mission.')
+  );
   recoverySection.appendChild(recoveryList);
 
   sidebar.appendChild(encounterHeading);
   sidebar.appendChild(encounterList);
+  const newsstand = el(doc, 'section', 'campaign-newsstand');
+  sidebar.appendChild(newsstand);
   sidebar.appendChild(recoverySection);
 
   const articlePane = el(doc, 'article', 'campaign-archive-article pl');
@@ -175,12 +190,16 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
   articleDatesRow.appendChild(articleArtifactDateEl);
   articleDatesRow.appendChild(articleRecoveryBadgeEl);
 
+  const playback = el(doc, 'div', 'campaign-archive-player');
+  const playbackNote = el(doc, 'span', 'campaign-archive-help');
+  playbackNote.setAttribute('role', 'status');
+  playback.append(btnVoiceToggle, playbackNote);
   const articleAudioDescEl = el(doc, 'p', 'campaign-archive-audio-desc');
   const articleTranscriptWrap = el(doc, 'div', 'campaign-archive-transcript');
   const articleSourceEl = el(doc, 'p', 'campaign-archive-provenance nm');
 
   const threadsWrap = el(doc, 'section', 'campaign-archive-threads');
-  const threadsHeading = el(doc, 'div', 'lb campaign-archive-section-lb', 'LINKED EVIDENCE');
+  const threadsHeading = el(doc, 'div', 'lb campaign-archive-section-lb', 'Related stories');
   const investigationsList = el(doc, 'div', 'campaign-archive-thread-list');
   threadsWrap.appendChild(threadsHeading);
   threadsWrap.appendChild(investigationsList);
@@ -188,10 +207,13 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
   articlePane.appendChild(articleCollectionEl);
   articlePane.appendChild(articleTitleEl);
   articlePane.appendChild(articleSubtitleEl);
-  articlePane.appendChild(articleDatesRow);
+
+  articlePane.appendChild(playback);
   articlePane.appendChild(articleAudioDescEl);
   articlePane.appendChild(articleTranscriptWrap);
-  articlePane.appendChild(articleSourceEl);
+  const sources = el(doc, 'details', 'campaign-archive-sources');
+  sources.append(el(doc, 'summary', '', 'Source details'), articleDatesRow, articleSourceEl);
+  articlePane.appendChild(sources);
   articlePane.appendChild(threadsWrap);
 
   body.appendChild(sidebar);
@@ -243,18 +265,21 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
       buttons.push(tab);
     }
     filterBar.replaceChildren(...buttons);
+    filterBar.hidden = presentCols.size < 2;
   };
 
   const renderArticle = (view: ArchiveReaderView, entry: ProjectedArchiveEntry | null) => {
     const vState = voice.getState();
-    btnSilentMode.setAttribute('aria-pressed', vState.silentReadingMode ? 'true' : 'false');
-    btnSilentMode.classList.toggle('is-active', vState.silentReadingMode);
-
+    playback.hidden = !entry || vState.silentReadingMode;
+    sources.hidden = !entry;
+    playbackNote.textContent = '';
     if (!entry) {
       articleCollectionEl.textContent = 'STREET ARCHIVE';
-      articleTitleEl.textContent = 'NO PAPERS ON FILE';
-      articleSubtitleEl.textContent = '';
-      articleSubtitleEl.hidden = true;
+      articleTitleEl.textContent = 'No stories saved yet';
+      articleSubtitleEl.textContent = view.recoverableOpportunities.length
+        ? 'Choose an available copy to read it here.'
+        : 'Letters, recordings and newspapers you find in Vesper will appear here.';
+      articleSubtitleEl.hidden = false;
       articlePubDateEl.textContent =
         view.effectiveDay === 'post-fracture' ? 'POST-FRACTURE' : `DAY ${String(view.effectiveDay)}`;
       articleArtifactDateEl.hidden = true;
@@ -265,7 +290,7 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
       articleSourceEl.textContent = '';
       threadsWrap.hidden = true;
       btnVoiceToggle.disabled = true;
-      btnVoiceToggle.textContent = 'LISTEN';
+      btnVoiceToggle.textContent = 'Play reading';
       return;
     }
 
@@ -297,8 +322,8 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
       articleRecoveryBadgeEl.hidden = true;
     }
 
-    articleAudioDescEl.textContent = `[Audio: ${entry.audioDescription}]`;
-    articleAudioDescEl.hidden = false;
+    articleAudioDescEl.textContent = entry.audioDescription;
+    articleAudioDescEl.hidden = !vState.silentReadingMode;
 
     const paragraphs = sanitizeArchiveText(entry.silentReadingText)
       .split(/\n+/)
@@ -306,13 +331,11 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
       .map((p) => el(doc, 'p', 'campaign-archive-paragraph', p));
     articleTranscriptWrap.replaceChildren(...paragraphs);
 
-    articleSourceEl.textContent = entry.recoveredViaAlternate
-      ? `${entry.item.primaryDiscoveryLocation.placeLabel} · ${entry.recoveryBadgeLabel ?? 'RECOVERED'}`
-      : entry.item.primaryDiscoveryLocation.placeLabel;
+    articleSourceEl.textContent = entry.item.primaryDiscoveryLocation.placeLabel;
 
     const isPlayingThis = vState.activeItemId === entry.item.itemId;
     btnVoiceToggle.disabled = vState.silentReadingMode || !entry.voiceAvailable;
-    btnVoiceToggle.textContent = isPlayingThis ? 'STOP VOICE' : 'LISTEN';
+    btnVoiceToggle.textContent = isPlayingThis ? 'Stop' : 'Play reading';
     btnVoiceToggle.setAttribute('aria-pressed', isPlayingThis ? 'true' : 'false');
 
     // Linked investigations touching this item (strictly already-discovered items only)
@@ -359,7 +382,7 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
       const info = el(doc, 'div', 'campaign-archive-recovery-info');
       info.appendChild(el(doc, 'div', 'campaign-archive-recovery-title', opp.title));
       info.appendChild(el(doc, 'div', 'campaign-archive-recovery-custodian', opp.recoveryPath.custodian));
-      const action = btn(doc, 'bt pr campaign-archive-btn-recover', 'RECOVER', `Recover ${opp.title}`);
+      const action = btn(doc, 'bt pr campaign-archive-btn-recover', 'Add copy', `Add ${opp.title} to your collection`);
       action.addEventListener('click', () => recoverOpportunity(opp.itemId));
       row.appendChild(info);
       row.appendChild(action);
@@ -385,10 +408,7 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
     root.setAttribute('data-silent-mode', view.silentReadingMode ? 'true' : 'false');
     root.style.setProperty('--ca-accent', FACTION_BRIEF_META[view.commandId].color);
 
-    timelineMeta.textContent =
-      view.effectiveDay === 'post-fracture'
-        ? `${view.commandId.toUpperCase()} · POST-FRACTURE`
-        : `${view.commandId.toUpperCase()} · DAY ${String(view.effectiveDay)}`;
+    timelineMeta.textContent = 'Letters, newspapers and recordings collected by your faction in Vesper.';
 
     if (view.replayActive) {
       replayBadge.textContent = `CHAPTER REPLAY · DAY ${String(view.effectiveDay)}`;
@@ -426,7 +446,18 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
       voice.stop('item_change');
     }
     renderArticle(view, activeEntry);
-    renderRecovery(view.recoverableOpportunities);
+    newsstand.hidden = !view.availableDayItems.length;
+    newsstand.replaceChildren(el(doc, 'div', 'lb campaign-archive-section-lb', 'Newspapers & radio'));
+    for (const item of view.availableDayItems) {
+      const row = btn(doc, 'campaign-archive-row', '');
+      row.append(
+        el(doc, 'span', 'campaign-archive-row-title', item.title),
+        el(doc, 'span', 'campaign-archive-row-date nm', item.publicationDate)
+      );
+      row.addEventListener('click', () => readEdition(item.itemId));
+      newsstand.appendChild(row);
+    }
+    renderRecovery(view.replayActive ? [] : view.recoverableOpportunities);
 
     if (activeEntry) {
       liveRegion.textContent = `${activeEntry.item.title} · ${activeEntry.item.publicationDate}`;
@@ -444,9 +475,20 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
     if (context.silentReadingMode !== undefined) {
       voice.setSilentReadingMode(context.silentReadingMode);
     }
+    activeCollectionFilter = 'all';
     if (selectId) selectedItemId = selectId;
+    if (root.hidden) previousFocus = doc.activeElement as HTMLElement | null;
     root.hidden = false;
-    const view = sync();
+    let view = sync();
+    // A first visit opens the public paper for this day. Only entries
+    // admitted by the timeline and knowledge gates can be read or saved.
+    if (view && !selectId && !view.entries.length && !view.replayActive) {
+      const paper = view.availableDayItems.find(
+        (item) => item.inWorldDay === view?.effectiveDay && item.collectionId === 'city/press'
+      );
+      if (paper && readEdition(paper.itemId)) view = currentView;
+    }
+    btnClose.focus?.();
     return view as ArchiveReaderView;
   };
 
@@ -472,6 +514,7 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
       voice.stop('item_change');
     }
     selectedItemId = itemId;
+    articlePane.scrollTop = 0;
     sync();
     return true;
   }
@@ -493,9 +536,36 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
     if (!currentView || !selectedItemId) return false;
     const entry = currentView.entries.find((e) => e.item.itemId === selectedItemId);
     if (!entry) return false;
-    const started = voice.playItem(entry.item);
+    if (!voice.playItem(entry.item)) return false;
+    // The optional production cue can refer to music or an entire cast.
+    // A reading is always keyed by the exact item the player opened.
+    if (!options.onPlayVoice) {
+      if (deskAudio) {
+        const settings = loadStoredSettings();
+        deskAudio.setVolumes({
+          master: settings.masterVol,
+          voice: settings.voicesDisabled ? 0 : settings.sfxVol,
+          muted: settings.sfxMuted,
+        });
+      }
+      const play = options.playRecording ?? deskAudio?.playRecording;
+      const url = resolveCampaignVoiceUrl('assets/sfx/voices/en/campaign/archive/' + entry.item.itemId + '.mp3');
+      stopRecording =
+        play?.(url, () => {
+          if (voice.getState().activeItemId !== entry.item.itemId) return;
+          stopRecording = null;
+          voice.stop('user_stop');
+          sync();
+        }) ?? null;
+      if (!stopRecording) {
+        voice.stop('user_stop');
+        sync();
+        playbackNote.textContent = 'Reading unavailable. Check voice volume in Settings.';
+        return false;
+      }
+    }
     sync();
-    return started;
+    return true;
   };
 
   const stopVoice = (reason: ArchiveVoiceStopReason = 'user_stop'): void => {
@@ -508,13 +578,26 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
     sync();
   };
 
+  function readEdition(itemId: string): boolean {
+    if (!currentLedger || !currentContext || !currentView?.availableDayItems.some((item) => item.itemId === itemId))
+      return false;
+    const res = recordArchiveEncounter(currentLedger, { itemId, context: currentContext });
+    return res.added && openNewEntry(res.ledger, itemId);
+  }
+
   function recoverOpportunity(itemId: string): boolean {
     if (!currentLedger || !currentContext) return false;
     const res = recoverMissedArchiveItem(currentLedger, { itemId, context: currentContext });
-    if (!res.added) return false;
-    currentLedger = res.ledger;
+    return res.added && openNewEntry(res.ledger, itemId);
+  }
+
+  function openNewEntry(ledger: ArchiveEncounterLedger, itemId: string) {
+    voice.stop('item_change');
+    currentLedger = ledger;
     selectedItemId = itemId;
-    options.onLedgerChange?.(currentLedger);
+    activeCollectionFilter = 'all';
+    articlePane.scrollTop = 0;
+    if (!currentView?.replayActive) options.onLedgerChange?.(currentLedger);
     sync();
     return true;
   }
@@ -522,10 +605,11 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
   const close = (): void => {
     voice.handleClose();
     root.hidden = true;
+    previousFocus?.focus?.();
+    previousFocus = null;
     options.onClose?.();
   };
 
-  btnSilentMode.addEventListener('click', () => toggleSilentReadingMode());
   btnVoiceToggle.addEventListener('click', () => {
     const st = voice.getState();
     if (st.activeItemId && st.activeItemId === selectedItemId) stopVoice('user_stop');
@@ -536,7 +620,15 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
   const onKeyDown = (raw: Event) => {
     if (root.hidden || !currentView) return;
     const e = raw as KeyboardEvent;
-    if (e.key === 'Escape') {
+    if (e.key === 'Tab') {
+      const controls = [...root.querySelectorAll<HTMLElement>('button:not([disabled]), summary')].filter(
+        (b) => !b.closest('[hidden]')
+      );
+      if (!controls.length) return;
+      const index = controls.indexOf(doc.activeElement as HTMLElement);
+      e.preventDefault();
+      controls[(index + (e.shiftKey ? -1 : 1) + controls.length) % controls.length].focus();
+    } else if (e.key === 'Escape') {
       e.preventDefault();
       close();
     } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
@@ -561,7 +653,6 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
     recoverySection,
     investigationsList,
     replayBadge,
-    btnSilentMode,
     btnVoiceToggle,
     btnClose,
     open,

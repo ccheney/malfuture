@@ -601,9 +601,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     if (!archiveDrawer) {
       archiveDrawer = createCampaignArchiveDrawer({
         parentEl,
-        onPlayVoice: (cueId) => {
-          campaignAudio.playVoiceLine(cueId, { interrupt: true });
-        },
+        playRecording: campaignAudio.playRecording,
         onLedgerChange: (nextLedger: ArchiveEncounterLedger) => {
           enqueueWrite(async () => {
             const latest = await loadStoreSafe();
@@ -618,7 +616,12 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     const profile = store.commands[req.commandId];
     const ledger = createArchiveLedgerFromProfile(profile, { timestampIso: new Date().toISOString() });
     const context = buildArchiveReaderContextForProfile(profile);
-    archiveDrawer.open(ledger, context);
+    archiveDrawer.open(
+      ledger,
+      req.isReplay && req.kind === 'mission'
+        ? { ...context, replayMissionId: req.scenarioId as CampaignMissionId }
+        : context
+    );
   };
 
   const emitLiveRadioDispatch = (

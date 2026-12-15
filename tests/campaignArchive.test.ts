@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
@@ -501,8 +502,9 @@ test('direct-DOM civilian archive drawer renders encounter order, linked threads
     assert.equal(drawer.toggleSilentReadingMode(true), true);
     assert.equal(drawer.playSelectedVoice(), false);
     assert.equal(drawer.btnVoiceToggle.disabled, true);
-    const audioDescNode = drawer.articlePane.querySelector('.campaign-archive-audio-desc');
-    assert.ok(audioDescNode?.textContent?.includes('[Audio:'), 'Silent reading must retain plain audio description');
+    const audioDescNode = drawer.articlePane.querySelector<HTMLElement>('.campaign-archive-audio-desc');
+    assert.equal(audioDescNode?.textContent, view.entries[2].audioDescription);
+    assert.equal(audioDescNode?.hidden, false);
 
     // Scenery-loss desk recovery works directly from drawer
     assert.equal(drawer.recoverySection.hidden, false);
@@ -575,5 +577,66 @@ test('src/game/campaign/archive/ stays 100% pure, deterministic, and browser-saf
     for (const pattern of forbiddenImports) {
       assert.equal(pattern.test(raw), false, `${rel} matched forbidden import ${pattern}`);
     }
+  }
+});
+
+test('every visible archive text matches one unique packaged English reading', () => {
+  const dir = join(ROOT, 'assets/sfx/voices/en/campaign/archive');
+  const ledger = JSON.parse(readFileSync(join(dir, 'provenance.json'), 'utf8')) as {
+    files: { itemId: string; textSha256: string; audioSha256: string; integratedLufs: number; truePeakDbtp: number }[];
+  };
+  const hash = (data: Buffer | string) => createHash('sha256').update(data).digest('hex');
+  assert.equal(ledger.files.length, CIVILIAN_ARCHIVE_ITEMS.length);
+  assert.equal(new Set(ledger.files.map((f) => f.audioSha256)).size, CIVILIAN_ARCHIVE_ITEMS.length);
+  for (const item of CIVILIAN_ARCHIVE_ITEMS) {
+    const record = ledger.files.find((f) => f.itemId === item.itemId)!;
+    assert.equal(hash(sanitizeArchiveText(item.silentTranscriptText)), record.textSha256, item.itemId);
+    assert.equal(hash(readFileSync(join(dir, item.itemId + '.mp3'))), record.audioSha256, item.itemId);
+    assert.ok(Math.abs(record.integratedLufs + 17.5) < 1 && record.truePeakDbtp <= -1);
+  }
+});
+
+test('the first newspaper is readable, and switching entries, stopping, finishing or closing releases its own audio', () => {
+  const dom = installGlobalFakeDom();
+  try {
+    const plays: string[] = [];
+    const stops: string[] = [];
+    const finishes: (() => void)[] = [];
+    const drawer = createCampaignArchiveDrawer({
+      playRecording: (url, done) => {
+        plays.push(url);
+        finishes.push(done);
+        return () => {
+          stops.push(url);
+          done();
+        };
+      },
+    });
+    const view = drawer.open(createArchiveLedger('ironbloom'), {
+      commandId: 'ironbloom',
+      currentDay: 1,
+      fractureCompleted: false,
+    });
+    assert.equal(view.entries[0].item.itemId, 'press-day-01');
+    assert.ok(view.availableDayItems.every((item) => item.inWorldDay === 1));
+    drawer.btnVoiceToggle.click();
+    assert.match(plays[0], /archive\/press-day-01\.mp3$/);
+    assert.equal(drawer.btnVoiceToggle.textContent, 'Stop');
+    drawer.btnVoiceToggle.click();
+    assert.deepEqual(stops, [plays[0]]);
+    assert.equal(drawer.btnVoiceToggle.textContent, 'Play reading');
+    drawer.btnVoiceToggle.click();
+    assert.ok(drawer.recoverOpportunity(view.recoverableOpportunities[0].itemId));
+    assert.equal(stops.length, 2);
+    drawer.btnVoiceToggle.click();
+    assert.notEqual(plays[2], plays[0]);
+    finishes[2]();
+    assert.equal(drawer.btnVoiceToggle.getAttribute('aria-pressed'), 'false');
+    drawer.btnVoiceToggle.click();
+    drawer.close();
+    assert.equal(stops.length, 3);
+    drawer.dispose();
+  } finally {
+    dom.restore();
   }
 });
