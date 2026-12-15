@@ -147,7 +147,7 @@ import {
   ReplayEventTracker,
   runEnvironmentOverride,
 } from './game/replaySession.js';
-import { copyTextToClipboard } from './ui/domUtils.js';
+import { reserveButtonLabels, copyTextToClipboard } from './ui/domUtils.js';
 import {
   DoomsdayCueTracker,
   HUDController,
@@ -2354,6 +2354,12 @@ async function main(): Promise<void> {
   const replayProgressEl = document.getElementById('replay-progress');
   const replayProgressFillEl = document.getElementById('replay-progress-fill');
   const btnReplayToggle = document.getElementById('btn-replay-toggle');
+  reserveButtonLabels(
+    btnReplayToggle,
+    t('uiFront.main.replayRestart', undefined, 'RESTART'),
+    t('uiFront.main.replayPause', undefined, 'PAUSE'),
+    t('uiFront.saves.playBtn', undefined, 'PLAY')
+  );
   const btnReplayExit = document.getElementById('btn-replay-exit');
   const replayPovSelect = document.getElementById('replay-pov-select') as HTMLSelectElement | null;
   const replayPovTrigger = document.getElementById('replay-pov-trigger') as HTMLButtonElement | null;

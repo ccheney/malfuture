@@ -130,7 +130,7 @@ import {
   resolveTacticalGauntletContext,
   tallyGauntletObjectives,
 } from '../net/modeTelemetry.js';
-import { formatCeilClockMmSs, formatPopupText } from './domUtils.js';
+import { reserveButtonLabels, setToggleLabel, formatCeilClockMmSs, formatPopupText } from './domUtils.js';
 import { getBonusIconSvg } from './bonusIcons.js';
 import {
   attachFallbackTooltip,
@@ -2980,7 +2980,8 @@ export class HUDController {
   /** Sim time of the newest hit alert already used to refresh a combat chip. */
   _lastAlertTouchTime = -1;
   _cmdPackKeySpan: HTMLSpanElement | null = null;
-  _cmdPackTextNode: Text | null = null;
+  _lastPackTarget = '';
+  _cmdPackTextNode: HTMLSpanElement | null = null;
   _cmdPowerLedSpan: HTMLSpanElement | null = null;
   _cmdPowerTextSpan: HTMLSpanElement | null = null;
   _lastPackYardState: boolean | null = null;
@@ -3040,6 +3041,12 @@ export class HUDController {
     this.nomadicActionBtn = document.getElementById('nomadic-action-btn') as HTMLButtonElement | null;
     this.nomadicActionKeyEl = document.getElementById('nomadic-action-key');
     this.nomadicActionLabelEl = document.getElementById('nomadic-action-label');
+    reserveButtonLabels(
+      this.nomadicActionLabelEl,
+      t('uiHud.nomadic.actionPack', undefined, 'PACK'),
+      t('uiHud.nomadic.actionJump', undefined, 'JUMP'),
+      t('uiHud.nomadic.actionLost', undefined, 'LOST')
+    );
     this.nomadicIntegrityBarEl = document.getElementById('nomadic-integrity-bar');
     this.nomadicIntegrityFillEl = document.getElementById('nomadic-integrity-fill');
     this.nomadicIntegrityTextEl = document.getElementById('nomadic-integrity-text');
@@ -3547,6 +3554,7 @@ export class HUDController {
       const scopeBtn = document.createElement('button');
       scopeBtn.type = 'button';
       scopeBtn.textContent = t('uiHud.chat.scopeAll', undefined, 'ALL');
+      reserveButtonLabels(scopeBtn, scopeBtn.textContent, t('uiHud.chat.scopeAlly', undefined, 'ALLY'));
       scopeBtn.title = t('uiHud.chat.scopeToggleTip', undefined, 'Toggle All / Ally chat');
       scopeBtn.style.cssText = [
         'padding:3px 6px',
@@ -4885,9 +4893,12 @@ export class HUDController {
     compactBtn.type = 'button';
     compactBtn.className = this._compactLockedCats ? 'bt prod-compact-btn is-active' : 'bt prod-compact-btn';
     compactBtn.setAttribute('aria-pressed', String(this._compactLockedCats));
-    compactBtn.textContent = this._compactLockedCats
-      ? t('uiHud.prod.availableFirstOn', undefined, 'AVAILABLE FIRST: ON')
-      : t('uiHud.prod.compactLocked', undefined, 'COMPACT LOCKED');
+    setToggleLabel(
+      compactBtn,
+      this._compactLockedCats,
+      t('uiHud.prod.availableFirstOn', undefined, 'AVAILABLE FIRST: ON'),
+      t('uiHud.prod.compactLocked', undefined, 'COMPACT LOCKED')
+    );
     compactBtn.addEventListener('click', () => {
       this._compactLockedCats = !this._compactLockedCats;
       try {
@@ -8343,28 +8354,27 @@ export class HUDController {
       if (canShowPackYard && selectedYard) {
         const isPacking = Boolean(selectedYard.packing);
         const mcvShort = getDefShort(UNITS.mcv, teamFaction).toUpperCase();
-        const packText = isPacking
-          ? ` ${t('uiHud.cmd.cancelPack', undefined, 'CANCEL PACK')}`
-          : ` ${t('uiHud.cmd.packTo', { target: mcvShort }, `PACK TO ${mcvShort}`)}`;
-        if (
-          this._lastPackYardState !== isPacking ||
-          !this._cmdPackTextNode ||
-          this._cmdPackTextNode.textContent !== packText
-        ) {
+        if (this._lastPackYardState !== isPacking || !this._cmdPackTextNode || this._lastPackTarget !== mcvShort) {
           this._lastPackYardState = isPacking;
+          this._lastPackTarget = mcvShort;
           if (!this._cmdPackKeySpan || !this._cmdPackTextNode) {
             this.cmdPackYard.replaceChildren();
             const k = document.createElement('span');
             k.className = 'k cmd-key';
             k.textContent = formatKeyCodeLabel(this._keybinds.packDeploy);
-            const textNode = document.createTextNode(packText);
+            const textNode = document.createElement('span');
             this.cmdPackYard.append(k, textNode);
             this._cmdPackKeySpan = k;
             this._cmdPackTextNode = textNode;
           } else {
             this._cmdPackKeySpan.textContent = formatKeyCodeLabel(this._keybinds.packDeploy);
-            this._cmdPackTextNode.textContent = packText;
           }
+          setToggleLabel(
+            this._cmdPackTextNode,
+            isPacking,
+            t('uiHud.cmd.cancelPack', undefined, 'CANCEL PACK'),
+            t('uiHud.cmd.packTo', { target: mcvShort }, `PACK TO ${mcvShort}`)
+          );
         }
       }
     }
@@ -8407,6 +8417,7 @@ export class HUDController {
         : null;
       this._setHidden('cmdRepairHidden', this.cmdRepair, !action);
       if (action) {
+        if (this._domCache.cmdRepairText !== action.label) reserveButtonLabels(this.cmdRepair, ...action.labels);
         this._setText('cmdRepairText', this.cmdRepair, action.label);
         if (this.cmdRepair.disabled !== action.disabled) this.cmdRepair.disabled = action.disabled;
         if (this.cmdRepair.title !== action.title) this.cmdRepair.title = action.title;
@@ -8433,17 +8444,16 @@ export class HUDController {
             led.className = 'power-led';
             led.setAttribute('aria-hidden', 'true');
             const lbl = document.createElement('span');
-            lbl.textContent = isOff
-              ? t('uiHud.cmd.powerOff', undefined, 'POWER: OFF')
-              : t('uiHud.cmd.powerOn', undefined, 'POWER: ON');
             this.cmdPowerToggle.append(led, lbl);
             this._cmdPowerLedSpan = led;
             this._cmdPowerTextSpan = lbl;
-          } else {
-            this._cmdPowerTextSpan.textContent = isOff
-              ? t('uiHud.cmd.powerOff', undefined, 'POWER: OFF')
-              : t('uiHud.cmd.powerOn', undefined, 'POWER: ON');
           }
+          setToggleLabel(
+            this._cmdPowerTextSpan,
+            isOff,
+            t('uiHud.cmd.powerOff', undefined, 'POWER: OFF'),
+            t('uiHud.cmd.powerOn', undefined, 'POWER: ON')
+          );
           this.cmdPowerToggle.classList.toggle('power-off', isOff);
           this.cmdPowerToggle.setAttribute('aria-pressed', String(isOff));
         }

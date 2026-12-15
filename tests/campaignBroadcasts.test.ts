@@ -479,6 +479,13 @@ test('cinematics show only the current spoken phrase on request and honor system
     assert.equal(stage.root.style.getPropertyValue('--cb-sky-zenith'), HORIZON_SPECS.intact.skyPalette.zenithHex);
     assert.equal(stage.subtitleRegion.hidden, true);
     assert.equal(stage.btnSubtitles.getAttribute('aria-pressed'), 'false');
+    const footprint = stage.btnPause.getAttribute('data-button-labels');
+    assert.deepEqual(footprint?.split('\n'), ['PAUSE', 'RESUME']);
+    stage.btnPause.click();
+    assert.equal(stage.btnPause.textContent, 'RESUME');
+    assert.equal(stage.btnPause.getAttribute('data-button-labels'), footprint);
+    stage.btnPause.click();
+    assert.equal(stage.btnPause.textContent, 'PAUSE');
     for (const selector of [
       '.cb-btn-reduced-motion',
       '.cb-btn-transcript',

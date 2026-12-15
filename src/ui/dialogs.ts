@@ -121,6 +121,8 @@ export {
 import { normalizeRoomCode } from '../net/p2p.js';
 import { isTeamResearchDone } from '../net/modeTelemetry.js';
 import {
+  reserveButtonLabels,
+  setToggleLabel,
   copyTextToClipboard,
   handleRovingTabKeydown,
   setButtonPressedState,
@@ -6727,9 +6729,12 @@ export class DialogsController {
         const rdyBtn = doc.createElement('button') as HTMLButtonElement;
         rdyBtn.type = 'button';
         rdyBtn.className = `fc-rdy mp-ready-inline-btn${slot.ready ? ' ok is-ready' : ''}`;
-        rdyBtn.textContent = slot.ready
-          ? t('uiFront.room.ready', undefined, 'READY')
-          : t('uiFront.room.readyUp', undefined, 'READY UP');
+        setToggleLabel(
+          rdyBtn,
+          Boolean(slot.ready),
+          t('uiFront.room.ready', undefined, 'READY'),
+          t('uiFront.room.readyUp', undefined, 'READY UP')
+        );
         rdyBtn.setAttribute('aria-pressed', String(Boolean(slot.ready)));
         rdyBtn.addEventListener('click', () => {
           this.onUiClick();
@@ -7623,14 +7628,21 @@ export class DialogsController {
     if (this.btnInstallVoicePack) {
       const canInstall = Boolean(supported && status === 'downloadable' && !downloading);
       this.btnInstallVoicePack.disabled = !canInstall;
+      const labels = {
+        installing: t('uiFront.settings.voice.btnInstalling', undefined, 'Installing…'),
+        ready: t('uiFront.settings.voice.btnReady', undefined, 'Voice Pack Ready'),
+        browser: t('uiFront.settings.voice.btnBrowserSpeech', undefined, 'Browser Speech Active'),
+        install: t('uiFront.settings.voice.btnInstall', undefined, 'INSTALL VOICE PACK'),
+      };
+      reserveButtonLabels(this.btnInstallVoicePack, ...Object.values(labels));
       this.btnInstallVoicePack.textContent =
         downloading || status === 'downloading'
-          ? t('uiFront.settings.voice.btnInstalling', undefined, 'Installing…')
+          ? labels.installing
           : localAvailable || status === 'available'
-            ? t('uiFront.settings.voice.btnReady', undefined, 'Voice Pack Ready')
+            ? labels.ready
             : status === 'legacy' && supported
-              ? t('uiFront.settings.voice.btnBrowserSpeech', undefined, 'Browser Speech Active')
-              : t('uiFront.settings.voice.btnInstall', undefined, 'INSTALL VOICE PACK');
+              ? labels.browser
+              : labels.install;
     }
   }
 
@@ -7686,14 +7698,21 @@ export class DialogsController {
     if (this.btnDownloadLocalAi) {
       const canDownload = supported && (availability === 'downloadable' || availability === 'available' || stalled);
       this.btnDownloadLocalAi.disabled = (downloading && !stalled) || !canDownload;
+      const labels = {
+        downloading: t('uiFront.settings.localAi.btnDownloading', undefined, 'Downloading AI…'),
+        retry: t('uiFront.settings.localAi.btnRetry', undefined, 'Retry Download'),
+        ready: t('uiFront.settings.localAi.btnReady', undefined, 'On-Device AI Ready'),
+        download: t('uiFront.settings.localAi.btnDownload', undefined, 'Download On-Device AI'),
+      };
+      reserveButtonLabels(this.btnDownloadLocalAi, ...Object.values(labels));
       this.btnDownloadLocalAi.textContent =
         downloading && !stalled
-          ? t('uiFront.settings.localAi.btnDownloading', undefined, 'Downloading AI…')
+          ? labels.downloading
           : stalled
-            ? t('uiFront.settings.localAi.btnRetry', undefined, 'Retry Download')
+            ? labels.retry
             : availability === 'available'
-              ? t('uiFront.settings.localAi.btnReady', undefined, 'On-Device AI Ready')
-              : t('uiFront.settings.localAi.btnDownload', undefined, 'Download On-Device AI');
+              ? labels.ready
+              : labels.download;
     }
   }
 
@@ -7713,9 +7732,12 @@ export class DialogsController {
         this.btnFullscreenRts.hidden = true;
       } else {
         this.btnFullscreenRts.hidden = false;
-        this.btnFullscreenRts.textContent = fullscreen
-          ? t('uiFront.settings.fullscreen.exit', undefined, 'EXIT FULLSCREEN')
-          : t('uiFront.settings.fullscreen.enter', undefined, 'FULLSCREEN RTS MODE');
+        setToggleLabel(
+          this.btnFullscreenRts,
+          fullscreen,
+          t('uiFront.settings.fullscreen.exit', undefined, 'EXIT FULLSCREEN'),
+          t('uiFront.settings.fullscreen.enter', undefined, 'FULLSCREEN RTS MODE')
+        );
       }
     }
     if (!this.nativeRtsStatus) return;
@@ -8545,7 +8567,7 @@ export class DialogsController {
       const capturing = this._capturingKeybindAction === actionId;
       const keyLabel = formatKeyCodeLabel(this._keybinds[actionId]);
       btn.classList.toggle('is-capturing', capturing);
-      btn.textContent = capturing ? t('uiFront.settings.pressKey', undefined, 'PRESS KEY…') : keyLabel;
+      setToggleLabel(btn, capturing, t('uiFront.settings.pressKey', undefined, 'PRESS KEY…'), keyLabel);
       btn.setAttribute('aria-pressed', String(capturing));
       btn.setAttribute(
         'aria-label',

@@ -2,6 +2,7 @@
  * the playhead in live and archive playback. The deterministic player also
  * supports silent play and scene seeks without an audio device.
  */
+import { reserveButtonLabels } from './domUtils.js';
 import { CampaignSpeechClock } from './campaignSpeechClock.js';
 import { FACTION_BRIEF_META } from './frontCommanders.js';
 import { HORIZON_SPECS } from '../assets/campaign/horizons.js';
@@ -239,6 +240,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
 
   const controlsRow = createEl(doc, 'div', 'cb-control-buttons');
   const btnPause = createActionButton(doc, 'bt cb-btn-pause', 'PAUSE');
+  reserveButtonLabels(btnPause, 'PAUSE', 'RESUME');
   const btnSkip = createActionButton(doc, 'bt pr cb-btn-skip', 'SKIP');
   const btnReplay = createActionButton(doc, 'bt cb-btn-replay', 'REPLAY');
   const btnSubtitles = createActionButton(doc, 'bt cb-btn-subtitles', 'SUBTITLES');

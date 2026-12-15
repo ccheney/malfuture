@@ -11,6 +11,7 @@
  *     3-part Epilogue, and physical `CampaignFreightManifestCard`.
  */
 
+import { reserveButtonLabels } from './domUtils.js';
 import { FRACTURE_STAGE5_CHIME_PROOF_ID, type CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
 import { sceneTrack, type BroadcastRecording } from '../game/campaign/broadcasts/recordings.js';
 import type { CampaignCommandProfileRecord } from '../game/campaign/profiles.js';
@@ -513,6 +514,7 @@ export function createCampaignInteractivePanels(
       syncLine();
     });
     const pauseButton = makeBtn(doc, 'bt', 'PAUSE');
+    reserveButtonLabels(pauseButton, 'PAUSE', 'RESUME');
     pauseButton.addEventListener('click', () => {
       paused = !paused;
       options.audio.setPaused(paused);
@@ -616,6 +618,7 @@ export function createCampaignInteractivePanels(
         'bt pr chud-finale-btn-primary',
         epilogueIdx + 1 < endingScenes.length ? 'CONTINUE' : 'VIEW FREIGHT MANIFEST'
       );
+      reserveButtonLabels(btnNext, 'CONTINUE', 'VIEW FREIGHT MANIFEST');
       btnNext.addEventListener('click', advanceEnding);
       foot.appendChild(btnNext);
       modalBox.replaceChildren(head, body, foot);
@@ -702,6 +705,7 @@ export function createCampaignInteractivePanels(
           isHeld ? 'bt chud-booth-btn-hold' : 'bt pr chud-booth-btn-hold',
           isHeld ? 'RETURN CARD' : 'PLACE CARD IN BOOTH'
         );
+        reserveButtonLabels(btnHold, 'RETURN CARD', 'PLACE CARD IN BOOTH');
         btnHold.addEventListener('click', () => {
           if (!liftCtrl) return;
           if (isHeld) {
@@ -810,6 +814,7 @@ export function createCampaignInteractivePanels(
         activeFractureIdx + 1 < FRACTURE_SEQUENCE_STAGES.length ? 'CONTINUE' : 'OPEN FREIGHT BOOTH'
       );
       btnSkipToBooth.addEventListener('click', () => enterFreightBooth());
+      reserveButtonLabels(btnNextStage, 'CONTINUE', 'OPEN FREIGHT BOOTH');
       btnNextStage.addEventListener('click', () => stepNextFractureStage());
       foot.append(btnSkipToBooth, btnNextStage);
 

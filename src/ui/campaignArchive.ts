@@ -11,6 +11,7 @@
  * zero completion counters, and zero instructional HUD copy.
  */
 
+import { reserveButtonLabels } from './domUtils.js';
 import { FACTION_BRIEF_META } from './frontCommanders.js';
 import {
   CIVILIAN_ARCHIVE_COLLECTION_BY_ID,
@@ -126,6 +127,7 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
   replayBadge.hidden = true;
   const btnSilentMode = btn(doc, 'bt campaign-archive-btn-silent', 'SILENT MODE');
   const btnVoiceToggle = btn(doc, 'bt pr campaign-archive-btn-voice', 'LISTEN');
+  reserveButtonLabels(btnVoiceToggle, 'LISTEN', 'STOP VOICE');
   const btnClose = btn(doc, 'bt campaign-archive-btn-close', 'CLOSE');
   headerControls.appendChild(replayBadge);
   headerControls.appendChild(btnSilentMode);

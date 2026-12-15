@@ -1,3 +1,4 @@
+import { reserveButtonLabels } from './domUtils.js';
 import { CampaignPictures } from './campaignPictures.js';
 import type { CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
 import { sceneTrack } from '../game/campaign/broadcasts/recordings.js';
@@ -81,6 +82,7 @@ export function playCampaignStory(
     pause.textContent = paused ? 'RESUME' : 'PAUSE';
     audio.setPaused(paused);
   });
+  reserveButtonLabels(pause, 'PAUSE', 'RESUME');
   function start() {
     const scene = scenes[index];
     heading.textContent = scene.title;

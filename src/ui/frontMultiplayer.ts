@@ -6,6 +6,7 @@
  * live mode filtering. Rooms missing `gameMode` are treated as `skirmish`.
  */
 
+import { reserveButtonLabels } from './domUtils.js';
 import { MAPS } from '../game/config.js';
 import { getLocalizedMapName, getLocalizedModeName } from '../i18n/catalogFormat.js';
 import { t } from '../i18n/format.js';
@@ -222,6 +223,11 @@ export class FrontMultiplayerController {
     this.callsignInput = byId('mp-callsign') as HTMLInputElement | null;
     this.qmSizeGroup = byId('mp-qm-size');
     this.btnQuickMatch = byId('btn-mp-quickmatch') as HTMLButtonElement | null;
+    reserveButtonLabels(
+      this.btnQuickMatch,
+      this.btnQuickMatch?.textContent ?? '',
+      t('uiFront.mp.searching', undefined, 'SEARCHING…')
+    );
     this.btnHost = byId('btn-mp-host') as HTMLButtonElement | null;
     this.roomInput = byId('mp-room-input') as HTMLInputElement | null;
     this.btnJoin = byId('btn-mp-join') as HTMLButtonElement | null;
