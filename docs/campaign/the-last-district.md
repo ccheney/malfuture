@@ -2,7 +2,7 @@
 
 *A reading draft for five commands*
 
-Start with **The Number Nine** and **The Missing Note**. Choose a command and follow its nine chapters. Two calls on the public frequency belong to every route. They’re printed together after the fifth campaign. After the eighth chapter read **The lamp at the clinic**. The five roads meet at **The White Line**. Follow your own road at the lift and read the outcome of the choice you made. After the last lift, read the letter home for the command you chose.
+Each faction opens with its own prologue and follows nine chapters. The Stories tab on the command desk holds the shared prologue in order, beginning with **The Number Nine**, then **The Missing Note** and **The Twelve Days**. Later broadcasts still play during the campaign.
 
 ## The Number Nine
 

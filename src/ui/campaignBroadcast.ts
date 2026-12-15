@@ -61,6 +61,7 @@ export interface CampaignBroadcastStageOptions {
   readonly parentEl?: HTMLElement | null;
   readonly reducedMotion?: boolean;
   readonly autoTick?: boolean;
+  readonly navigation?: { readonly label: string; readonly back: () => void };
   readonly onClose?: (briefing: BroadcastBriefingRecord | null) => void;
 }
 
@@ -183,6 +184,11 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   const header = createEl(doc, 'header', 'cb-header');
   const titleEl = createEl(doc, 'h2', 'cb-title');
   header.appendChild(titleEl);
+  if (options.navigation) {
+    const back = createActionButton(doc, 'bt cb-back', options.navigation.label);
+    back.addEventListener('click', options.navigation.back);
+    header.appendChild(back);
+  }
   const stageBody = createEl(doc, 'div', 'cb-stage-body');
   // Briefing handoff card (shown after completion, skip, or signal breakup)
   const briefingCard = createEl(doc, 'div', 'cb-briefing-card pl');
@@ -622,9 +628,11 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     const state = player.getState();
     if (root.hidden || state.status === 'idle') return;
     const e = raw as KeyboardEvent;
+    if (e.defaultPrevented) return;
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (state.status === 'playing' || state.status === 'paused') skip();
+      if (options.navigation) options.navigation.back();
+      else if (state.status === 'playing' || state.status === 'paused') skip();
       else close();
     } else if (e.key === ' ' && (e.target as HTMLElement | null)?.tagName !== 'BUTTON') {
       if (state.status === 'playing') {

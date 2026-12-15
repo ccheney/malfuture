@@ -466,12 +466,12 @@ export class FrontMenuController {
     return Boolean(this.campaignDesk?.isOpen);
   }
 
-  async openCampaign(returnFocusTo?: HTMLElement | null): Promise<void> {
+  async openCampaign(returnFocusTo?: HTMLElement | null, selectedCommandId?: CampaignCommandId): Promise<void> {
     if (!this.campaignDesk) return;
     this._choosingFaction = false;
     if (this.root?.dataset) this.root.dataset.campaignOpen = 'true';
     this._cb.onOpenCampaign?.();
-    await this.campaignDesk.open({ returnFocusTo: returnFocusTo ?? this.btnCampaign });
+    await this.campaignDesk.open({ returnFocusTo: returnFocusTo ?? this.btnCampaign, selectedCommandId });
     this._syncCampaignEntryBadge();
   }
 

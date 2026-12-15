@@ -1,4 +1,4 @@
-import type { CampaignMissionDef } from '../game/campaign/types.js';
+import type { CampaignCommandId, CampaignMissionDef } from '../game/campaign/types.js';
 import { reserveButtonLabels } from './domUtils.js';
 import { CampaignPictures } from './campaignPictures.js';
 import type { CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
@@ -10,6 +10,21 @@ export interface StoryScene {
   readonly id: string;
   readonly title: string;
   readonly art: string;
+}
+
+export const twelveDays: StoryScene = {
+  id: 'twelve-days',
+  title: 'The Twelve Days',
+  art: 'of-06-intact-vesper-two-notes',
+};
+
+export function factionOpening(command: CampaignCommandId, title: string): StoryScene {
+  return { id: command + '-prologue', title, art: command };
+}
+
+export interface StoryNavigation {
+  readonly label: string;
+  readonly back: () => void;
 }
 
 // Resolve once so mission-time preloading follows the exact playback branch.
@@ -37,7 +52,8 @@ export function playCampaignStory(
   scenes: readonly StoryScene[],
   reducedMotion: boolean,
   onFinish: () => void,
-  prepared?: CampaignPictures
+  prepared?: CampaignPictures,
+  navigation?: StoryNavigation
 ): () => void {
   if (!scenes.length) throw new Error('A campaign reading needs at least one scene');
   const doc = parent.ownerDocument;
@@ -57,7 +73,14 @@ export function playCampaignStory(
   const pictures = prepared ?? new CampaignPictures(doc);
   background.appendChild(pictures.layer);
   el('div', 'cb-art-vignette', background);
-  const heading = el('h2', 'cb-title', el('header', 'cb-header'));
+  const header = el('header', 'cb-header');
+  const heading = el('h2', 'cb-title', header);
+  if (navigation) {
+    const back = el('button', 'bt cb-back', header);
+    back.type = 'button';
+    back.textContent = navigation.label;
+    back.addEventListener('click', navigation.back);
+  }
   const subtitles = el('div', 'cb-subtitles');
   const caption = el('p', 'cb-caption', subtitles);
   const who = el('strong', 'cb-subtitle-speaker', caption);
@@ -160,15 +183,18 @@ export function playCampaignStory(
   toggle.setAttribute('aria-pressed', String(captions));
   function key(e: KeyboardEvent) {
     if (e.key === 'Tab') {
-      const list = [...buttons.querySelectorAll('button')];
+      const list = [...root.querySelectorAll('button')];
       const current = list.findIndex((b) => b === doc.activeElement);
       list[(current + (e.shiftKey ? -1 : 1) + list.length) % list.length].focus();
     } else if (e.key === 'Escape') {
-      if (!e.repeat) skip.click();
+      if (!e.repeat) {
+        if (navigation) navigation.back();
+        else skip.click();
+      }
     } else if (e.key === ' ' || e.key === 'Enter') {
       if (!e.repeat) {
         const focus = doc.activeElement;
-        if (focus instanceof HTMLButtonElement && buttons.contains(focus)) focus.click();
+        if (focus instanceof HTMLButtonElement && root.contains(focus)) focus.click();
         else pause.click();
       }
     } else return;

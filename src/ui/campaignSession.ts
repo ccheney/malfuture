@@ -31,7 +31,11 @@ import {
   syncArchiveLedgerToProfile,
   type ArchiveEncounterLedger,
 } from '../game/campaign/archive/index.js';
-import { CampaignBroadcastPlayer, type BroadcastBriefingRecord } from '../game/campaign/broadcasts/index.js';
+import {
+  CampaignBroadcastPlayer,
+  resolveBroadcastScript,
+  type BroadcastBriefingRecord,
+} from '../game/campaign/broadcasts/index.js';
 import {
   CAMPAIGN_CATALOG,
   getCampaignCommand,
@@ -99,7 +103,7 @@ import { loadCampaignMap, type CampaignGameMap, type CampaignMapSpec } from '../
 import type { CampaignProfilePersistenceLoadResult, StorageManager } from '../game/storageManager.js';
 import { createCampaignArchiveDrawer, type CampaignArchiveDrawer } from './campaignArchive.js';
 import { CampaignCoach, type CampaignControls } from './campaignCoach.js';
-import { missionClosingScenes, playCampaignStory, type StoryScene } from './campaignStory.js';
+import { factionOpening, missionClosingScenes, playCampaignStory, type StoryScene } from './campaignStory.js';
 import { CampaignPictures } from './campaignPictures.js';
 import { createCampaignBroadcastStage, type CampaignBroadcastStage } from './campaignBroadcast.js';
 import { createCampaignHudController, type CampaignHudController } from './campaignHud.js';
@@ -157,7 +161,7 @@ export interface CampaignSessionHost {
   readonly storageManager: StorageManager;
   readonly parentEl?: HTMLElement | null;
   readonly closeFrontMenu: () => void;
-  readonly openCampaignDesk: () => void | Promise<void>;
+  readonly openCampaignDesk: (commandId?: CampaignCommandId) => void | Promise<void>;
   readonly setPaused: (paused: boolean) => void;
   readonly setSkirmishMusicSuppressed?: (suppressed: boolean) => void;
   readonly setHorizonState?: (state: FractureHorizonState) => void;
@@ -254,10 +258,7 @@ function resolveBroadcastsBeforeLaunch(
   if (request.mode === 'resume_checkpoint' || request.mode === 'resume_interrupted') return [];
   const viewed = new Set(viewedBroadcastIds);
   const due: CampaignBroadcastId[] = [];
-  if (request.chapterIndex === 1) {
-    if (!viewed.has('opening-film')) due.push('opening-film');
-    if (!viewed.has('broadcast-1-missing-note')) due.push('broadcast-1-missing-note');
-  } else if (request.chapterIndex === 5 && !viewed.has('broadcast-2-after-four')) {
+  if (request.chapterIndex === 5 && !viewed.has('broadcast-2-after-four')) {
     due.push('broadcast-2-after-four');
   } else if (request.chapterIndex === 7 && !viewed.has('broadcast-3-public-hearing')) {
     due.push('broadcast-3-public-hearing');
@@ -440,6 +441,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
   let stageOpen = false;
   let stopStory: (() => void) | null = null;
   let droveLimo = false;
+  let returnCommand: CampaignCommandId | undefined;
   let closingScenes: StoryScene[] = [];
   let closingPictures: CampaignPictures | undefined;
 
@@ -463,7 +465,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         stageOpen = false;
         done();
       },
-      prepared
+      prepared,
+      !deployedLive ? { label: 'Back to factions', back: () => returnToCampaignDesk() } : undefined
     );
   };
   let launchSeq = 0;
@@ -583,7 +586,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
   const showDesk = async () => {
     const seq = launchSeq;
     await pendingWrite;
-    if (seq === launchSeq) await host.openCampaignDesk();
+    if (seq === launchSeq) await host.openCampaignDesk(returnCommand);
   };
 
   const loadStoreSafe = async (): Promise<CampaignProfileStore> => {
@@ -744,6 +747,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       parentEl: host.parentEl ?? (typeof document !== 'undefined' ? document.body : null),
       reducedMotion: resolveReducedMotion(),
       autoTick: true,
+      navigation: { label: 'Back to factions', back: () => returnToCampaignDesk() },
       onClose: (briefing) => {
         if (seq !== launchSeq) return;
         if (briefing) {
@@ -1085,7 +1089,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
             }
           }
 
-          await host.openCampaignDesk();
+          await host.openCampaignDesk(currentReq.commandId);
         })();
       },
       onReplay: () => {
@@ -1115,6 +1119,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     const seq = ++launchSeq;
     active = true;
     activeRequest = request;
+    returnCommand = request.commandId;
     outcomeHandled = false;
     deployedLive = false;
     recordedBriefings = [];
@@ -1139,6 +1144,13 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
             commandProfile.homeVisitStates[request.scenarioId as CampaignHomeVisitId] === 'declined'
           : commandProfile.endingCompleted;
     const dueBroadcasts = resolveBroadcastsBeforeLaunch(request, commandProfile.viewedBroadcastIds);
+    // World stories live on the desk. Keep the orders and evidence available
+    // even on a fresh command, without marking a broadcast watched.
+    if (request.kind === 'mission' && request.chapterIndex === 1) {
+      recordedBriefings = (['opening-film', 'broadcast-1-missing-note'] as const).map(
+        (id) => resolveBroadcastScript(id, request.commandId).briefing
+      );
+    }
 
     const seed = hashSeed(`${request.commandId}:${request.scenarioId}:${request.difficulty}`);
     const { map, scenarioDef, missionDef, nextMissionTitle } = buildCampaignMapAndScenario(
@@ -1222,9 +1234,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         request.mode !== 'clean_restart_chapter';
       const art = request.commandId;
       if (fresh && request.kind === 'mission' && request.chapterIndex === 1) {
-        if (dueBroadcasts.includes('broadcast-1-missing-note'))
-          scenes.push({ id: 'twelve-days', title: 'The Twelve Days', art: 'of-06-intact-vesper-two-notes' });
-        scenes.push({ id: art + '-prologue', title: getCampaignCommand(art).name, art });
+        scenes.push(factionOpening(art, getCampaignCommand(art).bookTitle));
       } else if (fresh && request.kind === 'home_visit') {
         const visit = getCampaignHomeVisit(request.scenarioId as CampaignHomeVisitId);
         scenes.push({ id: request.scenarioId, title: visit?.title ?? getCampaignCommand(art).home.title, art });
@@ -1495,11 +1505,11 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     });
   };
 
-  const returnToCampaignDesk = (): void => {
+  function returnToCampaignDesk(): void {
     teardown();
     host.setPaused(true);
     void showDesk();
-  };
+  }
 
   const getMenuSubtitle = (): string | null => {
     if (!active || !activeRequest) return null;

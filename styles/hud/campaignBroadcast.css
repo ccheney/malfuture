@@ -490,3 +490,6 @@
 .chud-finale-backdrop.is-story:has(.cb-art-stack:empty) {
   background: rgba(5, 8, 13, .35);
 }
+.cb-header:has(.cb-back) {display:flex;align-items:center;justify-content:space-between;gap:12px;z-index:3;}
+.cb-header[hidden] {display:none;}
+.cb-header .cb-back {background:#081422df;padding:8px 14px;flex:none;}

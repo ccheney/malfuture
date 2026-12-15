@@ -4602,10 +4602,10 @@ async function main(): Promise<void> {
       dialogs.closeAll();
       dialogs.hasActiveMatch = true;
     },
-    openCampaignDesk: async () => {
+    openCampaignDesk: async (commandId) => {
       dialogs.hasActiveMatch = false;
       dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings, view: 'menu' });
-      await dialogs.frontMenu.openCampaign();
+      await dialogs.frontMenu.openCampaign(undefined, commandId);
     },
     setPaused: (paused: boolean) => {
       setPaused(paused);

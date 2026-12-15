@@ -804,3 +804,48 @@ describe('Issue #336: Campaign command desk from main menu', () => {
     }
   });
 });
+
+test('Stories follows the selected faction and Back returns to the exact story without starting a mission', async () => {
+  const dom = createCampaignFrontHarness();
+  const launches: CampaignLaunchRequest[] = [];
+  const storage = createStorage(dom.storage as unknown as Storage);
+  const desk = new FrontCampaignController(dom.frontMenu as unknown as HTMLElement, {
+    storage,
+    onLaunch: (r) => {
+      launches.push(r);
+    },
+  });
+  try {
+    await desk.open({ selectedCommandId: 'glassbone' });
+    desk.btnStories.click();
+    const list = desk.root.querySelector<HTMLElement>('#campaign-stories')!;
+    assert.equal(list.hidden, false);
+    for (const command of CAMPAIGN_COMMAND_ORDER) {
+      desk.selectCommand(command);
+      const ids = [...list.querySelectorAll<HTMLElement>('.fcmp-film')].map((el) => el.dataset.story);
+      assert.deepEqual(ids, [command + '-prologue', 'opening-film', 'broadcast-1-missing-note', 'twelve-days']);
+    }
+    for (const id of ['opening-film', 'broadcast-1-missing-note'] as const) {
+      const target = list.querySelector<HTMLElement>('[data-story="' + id + '"]')!;
+      desk.openBroadcastReplay(id, target);
+      const selection = desk.selectedCommandId;
+      desk.handleControllerInput('prev_command');
+      assert.equal(desk.selectedCommandId, selection);
+      assert.equal(desk.handleBackAction(), 'closed_broadcast');
+      assert.equal(globalThis.document.activeElement as unknown, target);
+    }
+    assert.equal(launches.length, 0);
+    assert.equal(desk.handleBackAction(), 'closed_stories');
+    assert.equal(list.hidden, true);
+    assert.equal(desk.detailPanel.hidden, false);
+    assert.equal(desk.selectedCommandId, 'rustborn');
+    desk.btnPrimary.click();
+    assert.equal(launches[0].commandId, 'rustborn');
+    desk.close();
+    await desk.open();
+    assert.equal(desk.selectedCommandId, 'rustborn');
+  } finally {
+    desk.destroy();
+    dom.restore();
+  }
+});

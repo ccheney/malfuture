@@ -78,6 +78,11 @@ import {
   syncRovingTabindex,
 } from './frontKeyboard.js';
 import { resolveAssetUrl } from '../engine/assetUrl.js';
+import { createCampaignStories } from './campaignStories.js';
+import { playCampaignStory, type StoryScene } from './campaignStory.js';
+import { createCampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
+import { loadStoredSettings } from './settingsStore.js';
+import { prefersReducedMotion } from './introSettings.js';
 import { portraitUrl } from './holoPortrait.js';
 
 export type CampaignLaunchMode =
@@ -1164,7 +1169,7 @@ export function buildCampaignMenuViewModel(
       homeHistory,
       replayEntries,
       broadcastEntries,
-      canReplay: replayEntries.length > 0 || broadcastEntries.length > 0,
+      canReplay: replayEntries.length > 0,
       canReset: recorded || profile.archiveItemIds.length > 0,
       manifestSummary: buildManifestSummaryView(profile),
     };
@@ -1285,8 +1290,6 @@ export class FrontCampaignController {
   readonly btnReplayToggle: HTMLButtonElement;
   readonly replaySection: HTMLElement;
   readonly replayList: HTMLElement;
-  readonly broadcastSubsection: HTMLElement;
-  readonly broadcastList: HTMLElement;
   readonly btnReset: HTMLButtonElement;
   readonly resetConfirmBox: HTMLElement;
   readonly resetConfirmTitle: HTMLElement;
@@ -1309,6 +1312,12 @@ export class FrontCampaignController {
   private _manifestModalOpen = false;
   private _archiveDrawer: CampaignArchiveDrawer | null = null;
   private _broadcastStage: CampaignBroadcastStage | null = null;
+  private _storyOrigin: HTMLElement | null = null;
+  private _stopStory: (() => void) | null = null;
+  private readonly stories: ReturnType<typeof createCampaignStories>;
+  readonly btnStories: HTMLButtonElement;
+  readonly btnCampaign: HTMLButtonElement;
+  private _pickedCommand = false;
   private _viewModel: CampaignMenuViewModel;
   private _returnFocusEl: HTMLElement | null = null;
   private _gamepadRaf: number | null = null;
@@ -1341,9 +1350,21 @@ export class FrontCampaignController {
     barLeft.append(this.btnBack, barTitle);
 
     const barRight = makeEl(doc, 'div', 'fcmp-bar-right');
-    barRight.appendChild(
-      makeEl(doc, 'span', 'ch fcmp-count-chip', t('uiFront.campaign.commandsBadge', undefined, '5 COMMANDS'))
-    );
+    this.btnCampaign = makeEl(doc, 'button', 'bt fcmp-mode', 'Campaign');
+    this.btnStories = makeEl(doc, 'button', 'bt fcmp-mode', 'Stories');
+    this.btnCampaign.type = this.btnStories.type = 'button';
+    this.btnCampaign.setAttribute('aria-controls', 'campaign-command-detail');
+    this.btnStories.setAttribute('aria-controls', 'campaign-stories');
+    this.btnCampaign.addEventListener('click', () => this.showStories(false));
+    this.btnStories.addEventListener('click', () => this.showStories(true));
+    barRight.append(this.btnCampaign, this.btnStories);
+    bindRovingGroup(barRight, {
+      itemSelector: 'button',
+      orientation: 'horizontal',
+      activateOnMove: true,
+      isSelected: (el) => el.getAttribute('aria-pressed') === 'true',
+    });
+    this.stories = createCampaignStories(doc, (scene, origin) => this.watchStory(scene, origin));
     bar.append(barLeft, barRight);
 
     // Body container
@@ -1584,16 +1605,6 @@ export class FrontCampaignController {
     this.replayList.id = 'campaign-replay-list';
     this.replaySection.appendChild(this.replayList);
 
-    this.broadcastSubsection = makeEl(doc, 'div', 'fcmp-broadcast-archive');
-    this.broadcastSubsection.hidden = true;
-    this.broadcastSubsection.appendChild(
-      makeEl(doc, 'div', 'lb', t('uiFront.campaign.broadcastArchiveTitle', undefined, 'PUBLIC BROADCASTS'))
-    );
-    this.broadcastList = makeEl(doc, 'div', 'fcmp-broadcast-list');
-    this.broadcastList.id = 'campaign-broadcast-list';
-    this.broadcastSubsection.appendChild(this.broadcastList);
-    this.replaySection.appendChild(this.broadcastSubsection);
-
     // Separate Action Zone 3: 2-Step Confirmed Reset panel
     this.resetConfirmBox = makeEl(doc, 'div', 'fcmp-reset-confirm');
     this.resetConfirmBox.id = 'campaign-reset-confirm';
@@ -1632,7 +1643,7 @@ export class FrontCampaignController {
       this.resetConfirmBox
     );
 
-    workspace.append(this.commandRail, this.detailPanel);
+    workspace.append(this.commandRail, this.detailPanel, this.stories.root);
     body.append(this.noticeBanner, workspace);
     this.root.append(bar, body, this.manifestModal);
     host.appendChild(this.root);
@@ -1689,6 +1700,10 @@ export class FrontCampaignController {
   }
 
   private _disposeOverlays(): void {
+    this._stopStory?.();
+    this._stopStory = null;
+    this._storyOrigin = null;
+    this.setDeskInert(false);
     this._manifestModalOpen = false;
     if (this._archiveDrawer) {
       this._archiveDrawer.dispose();
@@ -1764,7 +1779,7 @@ export class FrontCampaignController {
       }
 
       const preferred = result.interruptedCommands[0] ?? result.store.lastPlayedCommandId;
-      if (preferred && isCampaignCommandId(preferred)) {
+      if (!this._pickedCommand && preferred && isCampaignCommandId(preferred)) {
         this._selectedCommandId = preferred;
       }
     } catch {
@@ -1782,6 +1797,10 @@ export class FrontCampaignController {
   ): Promise<CampaignMenuViewModel> {
     const active = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
     this._returnFocusEl = options.returnFocusTo ?? active;
+    if (options.selectedCommandId) this._pickedCommand = true;
+    this.stories.root.hidden = true;
+    this.detailPanel.hidden = false;
+    if (this.detailPanel.parentElement?.parentElement) this.detailPanel.parentElement.parentElement.scrollTop = 0;
     if (options.selectedCommandId && isCampaignCommandId(options.selectedCommandId)) {
       this._selectedCommandId = options.selectedCommandId;
     }
@@ -1791,10 +1810,7 @@ export class FrontCampaignController {
 
     if (!options.skipLoad) {
       await this.refreshFromStorage();
-      if (options.selectedCommandId && isCampaignCommandId(options.selectedCommandId)) {
-        this._selectedCommandId = options.selectedCommandId;
-        this.render();
-      }
+      if (!this.isOpen) return this._viewModel;
     } else {
       this.render();
     }
@@ -1822,8 +1838,12 @@ export class FrontCampaignController {
   selectCommand(commandId: CampaignCommandId, opts: { focusCard?: boolean } = {}): void {
     if (!isCampaignCommandId(commandId)) return;
     const changed = commandId !== this._selectedCommandId;
+    this._pickedCommand = true;
     this._selectedCommandId = commandId;
     if (changed) {
+      this.detailPanel.scrollTop = 0;
+      this.stories.root.scrollTop = 0;
+      if (this.detailPanel.parentElement?.parentElement) this.detailPanel.parentElement.parentElement.scrollTop = 0;
       this._replayOpen = false;
       this._resetConfirmOpen = false;
       this._manifestModalOpen = false;
@@ -1925,24 +1945,70 @@ export class FrontCampaignController {
     return this._manifestModalOpen;
   }
 
+  private showStories(open: boolean) {
+    this._replayOpen = false;
+    this._resetConfirmOpen = false;
+    this.stories.root.hidden = !open;
+    this.detailPanel.hidden = open;
+    const body = this.detailPanel.parentElement?.parentElement;
+    if (body) body.scrollTop = 0;
+    this.render();
+    (open ? this.btnStories : this.btnCampaign).focus?.();
+  }
+
+  private setDeskInert(hidden: boolean) {
+    for (const selector of ['.fcmp-bar', '.fcmp-body']) {
+      const pane = this.root.querySelector<HTMLElement>(selector);
+      if (pane) pane.inert = hidden;
+    }
+  }
+
+  private returnFromStory() {
+    this._stopStory?.();
+    this._stopStory = null;
+    this.setDeskInert(false);
+    if (this.isOpen) (this._storyOrigin ?? this.btnStories).focus?.();
+    this._storyOrigin = null;
+  }
+
+  private watchStory(scene: StoryScene | CampaignBroadcastId, origin: HTMLButtonElement) {
+    if (this._stopStory || (this._broadcastStage && !this._broadcastStage.root.hidden)) return;
+    if (typeof scene === 'string') {
+      this.openBroadcastReplay(scene, origin);
+      return;
+    }
+    this._storyOrigin = origin;
+    this.setDeskInert(true);
+    const settings = loadStoredSettings();
+    const audio = createCampaignLiveAudioPlayer({
+      master: settings.masterVol,
+      voice: settings.voicesDisabled ? 0 : settings.sfxVol,
+      muted: settings.sfxMuted,
+    });
+    const back = () => this.returnFromStory();
+    this._stopStory = playCampaignStory(this.root, audio, [scene], prefersReducedMotion(), back, undefined, {
+      label: 'Back to stories',
+      back,
+    });
+  }
+
   /** Opens a broadcast archive replay with full command & Aurelia Broadcast 3 continuity context. */
-  openBroadcastReplay(broadcastId: CampaignBroadcastId): CampaignBroadcastStage {
+  openBroadcastReplay(broadcastId: CampaignBroadcastId, origin?: HTMLElement): CampaignBroadcastStage {
     const playOptions = buildBroadcastReplayOptions(this._store, this._selectedCommandId, broadcastId);
     this._cb.onOpenBroadcast?.(broadcastId, playOptions);
-    if (!this._broadcastStage) {
-      this._broadcastStage = createCampaignBroadcastStage({
-        parentEl: this.root,
-        onClose: () => {
-          if (this.isOpen) {
-            const btn = this.broadcastList.querySelector<HTMLElement>(
-              `[data-campaign-broadcast-replay="${broadcastId}"]`
-            );
-            (btn ?? this.btnReplayToggle).focus?.();
-          }
-        },
-      });
-    }
+    this._broadcastStage?.dispose();
+    this._storyOrigin = origin ?? this.btnStories;
+    this.setDeskInert(true);
+    this._broadcastStage = createCampaignBroadcastStage({
+      parentEl: this.root,
+      navigation: {
+        label: this.stories.root.hidden ? 'Back to factions' : 'Back to stories',
+        back: () => this._broadcastStage?.close(),
+      },
+      onClose: () => this.returnFromStory(),
+    });
     this._broadcastStage.open(broadcastId, playOptions);
+    this._broadcastStage.btnPause.focus?.();
     return this._broadcastStage;
   }
 
@@ -1957,10 +2023,7 @@ export class FrontCampaignController {
     if (next) this._resetConfirmOpen = false;
     this.render();
     if (next) {
-      const target =
-        focusFirstInteractive(this.replayList, '[data-campaign-replay-target]') ??
-        focusFirstInteractive(this.broadcastList, '[data-campaign-broadcast-replay]');
-      target?.focus?.();
+      focusFirstInteractive(this.replayList, '[data-campaign-replay-target]');
     } else {
       this.btnReplayToggle.focus?.();
     }
@@ -2009,6 +2072,8 @@ export class FrontCampaignController {
   /** Layered Back/Escape/Controller-B handler: cancels Reset -> overlays -> Replay -> closes Desk. */
   handleBackAction():
     | 'cancelled_reset'
+    | 'closed_stories'
+    | 'closed_story'
     | 'closed_broadcast'
     | 'closed_archive'
     | 'closed_manifest'
@@ -2017,6 +2082,10 @@ export class FrontCampaignController {
     if (this._resetConfirmOpen) {
       this.cancelResetConfirmation();
       return 'cancelled_reset';
+    }
+    if (this._stopStory) {
+      this.returnFromStory();
+      return 'closed_story';
     }
     if (this._broadcastStage && !this._broadcastStage.root.hidden) {
       this._broadcastStage.close();
@@ -2033,6 +2102,11 @@ export class FrontCampaignController {
     if (this._replayOpen) {
       this.toggleReplayDrawer(false);
       return 'closed_replay';
+    }
+    if (!this.stories.root.hidden) {
+      this.showStories(false);
+      this.focusSelectedCommandCard();
+      return 'closed_stories';
     }
     this.close({ restoreFocus: true });
     return 'closed_desk';
@@ -2065,6 +2139,28 @@ export class FrontCampaignController {
       return true;
     }
 
+    // Overlay input must never select a faction or launch a mission underneath.
+    const overlay = this._archiveDrawer?.isOpen()
+      ? this._archiveDrawer.root
+      : this._broadcastStage && !this._broadcastStage.root.hidden
+        ? this._broadcastStage.root
+        : this._stopStory
+          ? this.root.querySelector<HTMLElement>('.cb-story')
+          : null;
+    if (overlay || this._stopStory) {
+      if (!overlay || action === 'prev_command' || action === 'next_command') return true;
+      const buttons = [...overlay.querySelectorAll<HTMLButtonElement>('button')].filter(
+        (btn) => !isElementHidden(btn, overlay) && !btn.disabled
+      );
+      const i = buttons.indexOf(document.activeElement as HTMLButtonElement);
+      if (action === 'confirm') buttons[i]?.click();
+      else if (buttons.length)
+        buttons[(i + buttons.length + (action === 'left' || action === 'up' ? -1 : 1)) % buttons.length].focus();
+      return true;
+    }
+    if ((this._resetConfirmOpen || this._manifestModalOpen) && (action === 'prev_command' || action === 'next_command'))
+      return true;
+
     if (action === 'prev_command' || action === 'next_command') {
       const order = this._catalog.commandOrder;
       const idx = order.indexOf(this._selectedCommandId);
@@ -2080,7 +2176,7 @@ export class FrontCampaignController {
     if (action === 'confirm') {
       if (active && this._isInside(active, this.commandRail)) {
         this._cb.onUiClick?.();
-        this.btnPrimary.focus?.();
+        this.focusCommandAction();
         return true;
       }
       if (active && this._isInside(active, this.root) && !isElementDisabled(active)) {
@@ -2143,6 +2239,14 @@ export class FrontCampaignController {
     const vm = this._viewModel;
     const sel = vm.selectedCommand;
 
+    const reading = !this.stories.root.hidden;
+    this.btnCampaign.setAttribute('aria-pressed', String(!reading));
+    this.btnStories.setAttribute('aria-pressed', String(reading));
+    this.btnCampaign.tabIndex = reading ? -1 : 0;
+    this.btnStories.tabIndex = reading ? 0 : -1;
+    this.detailPanel.hidden = reading;
+    if (reading) this.stories.render(sel);
+
     // 1. Save notice banner
     if (vm.saveNotice && !this._noticeDismissed) {
       this.noticeBanner.hidden = false;
@@ -2164,7 +2268,7 @@ export class FrontCampaignController {
       btn.style.setProperty('--a', cmd.accent);
       btn.setAttribute('role', 'tab');
       btn.setAttribute('aria-selected', String(isSelected));
-      btn.setAttribute('aria-controls', 'campaign-command-detail');
+      btn.setAttribute('aria-controls', reading ? 'campaign-stories' : 'campaign-command-detail');
 
       const thumb = makeEl(doc, 'span', 'fcmp-card-portrait');
       thumb.setAttribute('aria-hidden', 'true');
@@ -2204,7 +2308,7 @@ export class FrontCampaignController {
     this.detailPanel.dataset.command = sel.commandId;
     this.detailPanel.style.setProperty(
       '--vesper',
-      `url("${resolveAssetUrl('./assets/campaign/broadcasts/of-06-intact-vesper-two-notes.jpg')}")`
+      `url("${resolveAssetUrl('./assets/campaign/broadcasts/' + sel.commandId + '.jpg')}")`
     );
     this.detailPanel.style.setProperty('--progress', String(sel.completedMissions));
     this.detailPortrait.src = sel.portraitSrc;
@@ -2415,38 +2519,6 @@ export class FrontCampaignController {
       syncRovingTabindex(this.replayList, '[data-campaign-replay-target]');
     }
 
-    if (sel.broadcastEntries.length > 0) {
-      this.broadcastSubsection.hidden = false;
-      const bNodes: HTMLElement[] = [];
-      for (const bEntry of sel.broadcastEntries) {
-        const bRow = makeEl(doc, 'button', 'fcmp-replay-row');
-        bRow.type = 'button';
-        bRow.dataset.campaignBroadcastReplay = bEntry.broadcastId;
-        const left = makeEl(doc, 'span', 'fcmp-replay-copy');
-        const top = makeEl(doc, 'span', 'fcmp-replay-top');
-        top.append(
-          makeEl(doc, 'span', 'fcmp-replay-tag', bEntry.label),
-          makeEl(doc, 'strong', 'fcmp-replay-title', bEntry.title)
-        );
-        left.appendChild(top);
-        const actionTag = makeEl(
-          doc,
-          'span',
-          'fcmp-replay-go',
-          t('uiFront.campaign.watchBroadcast', undefined, 'WATCH')
-        );
-        bRow.append(left, actionTag);
-        bNodes.push(bRow);
-      }
-      this.broadcastList.replaceChildren(...bNodes);
-      if (!this.replaySection.hidden) {
-        syncRovingTabindex(this.broadcastList, '[data-campaign-broadcast-replay]');
-      }
-    } else {
-      this.broadcastSubsection.hidden = true;
-      this.broadcastList.replaceChildren();
-    }
-
     // 10. Separate 2-step Confirmed Reset
     if (!sel.canReset) this._resetConfirmOpen = false;
     this.btnReset.disabled = !sel.canReset;
@@ -2482,10 +2554,18 @@ export class FrontCampaignController {
     return false;
   }
 
+  private focusCommandAction() {
+    if (this.stories.root.hidden) this.btnPrimary.focus?.();
+    else this.stories.root.querySelector<HTMLButtonElement>('.fcmp-film')?.focus?.();
+  }
+
   private _collectVisibleDetailControls(): HTMLElement[] {
     const candidates: HTMLElement[] = [
       this.btnBack,
       this.btnArchive,
+      this.btnCampaign,
+      this.btnStories,
+      ...this.stories.root.querySelectorAll<HTMLElement>('.fcmp-film'),
       this.btnPrimary,
       this.btnCleanRestart,
       this.btnHomeVisit,
@@ -2494,7 +2574,6 @@ export class FrontCampaignController {
       this.btnReplayToggle,
       this.btnReset,
       ...this.replayList.querySelectorAll<HTMLElement>('[data-campaign-replay-target]'),
-      ...this.broadcastList.querySelectorAll<HTMLElement>('[data-campaign-broadcast-replay]'),
     ];
     return candidates.filter((el) => !isElementHidden(el, this.root) && !isElementDisabled(el));
   }
@@ -2528,7 +2607,7 @@ export class FrontCampaignController {
           e.preventDefault();
           this._cb.onUiClick?.();
           this.selectCommand(cid);
-          this.btnPrimary.focus?.();
+          this.focusCommandAction();
         }
       }
     });
@@ -2621,24 +2700,8 @@ export class FrontCampaignController {
       void this._cb.onLaunch?.(entry.launch);
     });
 
-    this.broadcastList.addEventListener('click', (e: Event) => {
-      const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-campaign-broadcast-replay]');
-      const broadcastId = btn?.dataset?.campaignBroadcastReplay as CampaignBroadcastId | undefined;
-      if (!broadcastId) return;
-      const entry = this._viewModel.selectedCommand.broadcastEntries.find((item) => item.broadcastId === broadcastId);
-      if (!entry) return;
-      this._cb.onUiClick?.();
-      this.openBroadcastReplay(entry.broadcastId);
-    });
-
     bindRovingGroup(this.replayList, {
       itemSelector: '[data-campaign-replay-target]',
-      orientation: 'vertical',
-      activateOnMove: false,
-    });
-
-    bindRovingGroup(this.broadcastList, {
-      itemSelector: '[data-campaign-broadcast-replay]',
       orientation: 'vertical',
       activateOnMove: false,
     });
