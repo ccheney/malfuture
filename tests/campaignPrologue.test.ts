@@ -61,7 +61,7 @@ it('recognizes a shared opening viewed on any legacy command and rejects malform
   expect(read({ ...legacy, worldPrologue: { sceneId: 'yard-1', cueIndex: 4 } })).toBeNull();
 });
 
-it('backs out on a spoken line, resumes in sync, then runs directly into the selected opening', () => {
+function playbackHarness() {
   const harness = installFrontHarness({ bodyQuery: true });
   let frame: FrameRequestCallback;
   vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
@@ -73,6 +73,21 @@ it('backs out on a spoken line, resumes in sync, then runs directly into the sel
   const parent = document.createElement('div');
   Object.defineProperty(parent, 'ownerDocument', { value: document });
   const audio = createCampaignLiveAudioPlayer();
+  return {
+    parent,
+    audio,
+    step: (time: number) => frame(time),
+    restore() {
+      audio.stopAll();
+      vi.restoreAllMocks();
+      vi.unstubAllGlobals();
+      harness.restore();
+    },
+  };
+}
+
+it('backs out on a spoken line, resumes in sync, then runs directly into the selected opening', () => {
+  const { parent, audio, step, restore } = playbackHarness();
   let cursor: number | null = 0;
   const beats = vi.spyOn(audio, 'playBroadcastBeat').mockImplementation(() => {});
   const chimes = vi.spyOn(audio, 'playCommandChime').mockImplementation(() => {});
@@ -100,7 +115,7 @@ it('backs out on a spoken line, resumes in sync, then runs directly into the sel
     const stop = launch();
     const at = sceneTrack(first).cues[6].startMs;
     cursor = at + 200;
-    frame!(100);
+    step(100);
     stop();
     expect(saved).toEqual({ sceneId: first, cueIndex: 6 });
     expect(finish).not.toHaveBeenCalled();
@@ -111,9 +126,9 @@ it('backs out on a spoken line, resumes in sync, then runs directly into the sel
     for (const part of preparePrologue({ commandId: 'glassbone', progress: null, save: vi.fn() }).scenes) {
       expect(beats).toHaveBeenLastCalledWith(expect.objectContaining({ id: part.id }));
       cursor = part.recording.durationMs - 1;
-      frame!((now += 250));
+      step((now += 250));
       cursor = null;
-      for (let i = 0; i < 4; i++) frame!((now += 250));
+      for (let i = 0; i < 4; i++) step((now += 250));
     }
     expect(chimes).toHaveBeenCalledTimes(2);
     expect(saved).toBe('complete');
@@ -128,25 +143,12 @@ it('backs out on a spoken line, resumes in sync, then runs directly into the sel
     parent.querySelector<HTMLButtonElement>('.cb-btn-skip')!.click();
     expect(finish).toHaveBeenCalledTimes(2);
   } finally {
-    audio.stopAll();
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    harness.restore();
+    restore();
   }
 });
 
 it('the last radio exchange finishes before the closing story and cannot start after leaving', () => {
-  const harness = installFrontHarness({ bodyQuery: true });
-  let next: FrameRequestCallback;
-  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
-    next = cb;
-    return 1;
-  });
-  vi.stubGlobal('cancelAnimationFrame', vi.fn());
-  vi.spyOn(CampaignPictures.prototype, 'whenFirstReady').mockImplementation((start) => start());
-  const parent = document.createElement('div');
-  Object.defineProperty(parent, 'ownerDocument', { value: document });
-  const audio = createCampaignLiveAudioPlayer();
+  const { parent, audio, step, restore } = playbackHarness();
   const play = vi.spyOn(audio, 'playBroadcastBeat').mockImplementation(() => {});
   let waiting = true;
   audio.hasFieldSpeech = () => waiting;
@@ -163,18 +165,16 @@ it('the last radio exchange finishes before the closing story and cannot start a
     const cancel = launch();
     expect(play).not.toHaveBeenCalled();
     cancel();
-    next!(performance.now());
+    step(performance.now());
     expect(play).not.toHaveBeenCalled();
     const stop = launch();
-    next!(performance.now());
+    step(performance.now());
     expect(play).not.toHaveBeenCalled();
     waiting = false;
-    next!(performance.now());
+    step(performance.now());
     expect(play).toHaveBeenCalledTimes(1);
     stop();
   } finally {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-    harness.restore();
+    restore();
   }
 });
