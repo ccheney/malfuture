@@ -189,6 +189,8 @@ test('all 75 local voice MP3s exist on disk with valid ffprobe audio, voice LUFS
     const pFile = provByPath.get(entry.packagedPath);
     assert.ok(pFile, `Missing provenance record for ${entry.packagedPath}`);
     assert.equal(pFile.durationMs, entry.durationMs, `${entry.id}: catalog durationMs must match provenance`);
+    assert.equal(entry.voiceIds[0], pFile.voiceId, entry.id);
+    assert.equal(entry.modelId, sourceMap.get(entry.sourceIds[0])?.modelId, entry.id);
     for (const sid of entry.sourceIds) {
       assert.ok(sourceMap.has(sid), `Unknown sourceId ${sid} on ${entry.id}`);
     }
@@ -383,6 +385,7 @@ test('every mandatory and optional voice entry carries strictly ordered, bounded
       prevEnd = cue.endMs;
     }
     assert.ok(entry.silentEquivalent.fullText.length > 0);
+    assert.doesNotMatch(entry.silentEquivalent.fullText, /\[.*?\]/, entry.id);
     assert.ok(entry.silentEquivalent.audioDescription.length >= 15);
   }
 
@@ -589,7 +592,7 @@ test('the change in the Director’s voice preserves speakerId while measurably 
   assert.equal(before.changed, false);
   assert.equal(before.state, 'borrowed_gale');
   assert.equal(before.medium, 'orbital_telemetry');
-  assert.equal(before.activeVoiceId, 'pFZP5JQG7iQjIQuC4Bku');
+  assert.equal(before.activeVoiceId, 'hpp4J3VqNfWAUOO0d1Us');
 
   const preLine = ctrl.playContextualLine('au-08-act-of-nature', 1000, { speakerId: 'orbital-director' });
   assert.equal(preLine.admitted, true);
@@ -599,7 +602,7 @@ test('the change in the Director’s voice preserves speakerId while measurably 
   // Trigger the canonical Aurelia M8 mid-breath voice revocation
   const changeEvt = ctrl.triggerDirectorVoiceChange(9000);
   assert.equal(changeEvt.speakerId, 'orbital-director');
-  assert.equal(changeEvt.previousVoiceId, 'pFZP5JQG7iQjIQuC4Bku');
+  assert.equal(changeEvt.previousVoiceId, 'hpp4J3VqNfWAUOO0d1Us');
   assert.equal(changeEvt.nextVoiceId, 'lx89UDneDIMTZMGHnvS1');
   assert.equal(changeEvt.previousMedium, 'orbital_telemetry');
   assert.equal(changeEvt.nextMedium, 'private_close');
