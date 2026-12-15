@@ -4,7 +4,7 @@
 
 This casting bible defines the vocal identities, source permissions, ElevenLabs MCP provenance, spatial/medium filter chains, timed transcripts, alternate readings, and silent-mode readable parity for **MALFUTURE: The Last District**.
 
-The canonical runtime contracts live in [voiceCatalog.ts](../../src/engine/campaign/voiceCatalog.ts) and [voiceController.ts](../../src/engine/campaign/voiceController.ts), backed by 40 local 96 kbps mono MP3 recordings and [provenance.json](../../assets/sfx/voices/en/campaign/provenance.json) under `assets/sfx/voices/en/campaign/`, verified end-to-end by [campaignVoice.test.ts](../../tests/campaignVoice.test.ts).
+The canonical runtime contracts live in [voiceCatalog.ts](../../src/engine/campaign/voiceCatalog.ts) and [voiceController.ts](../../src/engine/campaign/voiceController.ts), backed by 75 local 96 kbps mono MP3 recordings and [provenance.json](../../assets/sfx/voices/en/campaign/provenance.json) under `assets/sfx/voices/en/campaign/`, verified end-to-end by [campaignVoice.test.ts](../../tests/campaignVoice.test.ts).
 
 ---
 
@@ -14,7 +14,7 @@ Campaign voices move continuously between private rooms, open streets, municipal
 
 - **Core vocal invariance**: Every character retains a single primary ElevenLabs `voice_id` and delivery cadence across private, public, and degraded channels. When Chair Venn drops from an outdoor PA speaker into a captured cab mic (`ironbloom-08`), or Pell moves from private confession (`glassbone-05`) to the brass quarry-to-filter radio (`chitin-09`), the bandwidth tightens while phrasing, pitch center, and rhythm remain immediately recognizable.
 - **One deliberate narrative exception — The Director’s Voice Change**: From Day 1 (`aurelia-01`) through the Day 11 cancellation desk (`aurelia-08`), the Orbital Director wears Grandmother Gale’s inherited throat microphone and gold faceplate (`pFZP5JQG7iQjIQuC4Bku`, patrician British RP on `orbital_telemetry`). The moment the Director broadcasts June’s 05:17 sea-gate photograph to Vesper, the board revokes the inherited voice mid-breath, leaving the Director’s own small, high, unfiltered native voice (`lx89UDneDIMTZMGHnvS1` on `private_close`). The speaker ID (`orbital-director`) never changes; the acoustic medium and timbre shift permanently.
-- **Zero remote runtime playback**: All 40 voice recordings ship locally under `assets/sfx/voices/en/campaign/*.mp3` and resolve exclusively via `resolveAssetUrl()` from `src/engine/assetUrl.ts`. No runtime CDN or streaming dependency is permitted.
+- **Zero remote runtime playback**: All 75 voice recordings ship locally under `assets/sfx/voices/en/campaign/*.mp3` and resolve exclusively via `resolveAssetUrl()` from `src/engine/assetUrl.ts`. No runtime CDN or streaming dependency is permitted.
 
 ---
 
@@ -100,3 +100,9 @@ All six medium presets protect the **2.7 kHz speech intelligibility pocket** and
 - **Timed Transcripts**: Every single mandatory and optional voice entry defines strictly ordered, non-overlapping `TimedTranscriptCue` spans (`0 <= startMs < endMs <= durationMs`) aligned to measured `ffprobe` durations and detected speech boundaries, carrying `speaker`, `medium`, verbatim `text`, and plain `audioCueDescription`.
 - **Interrupted Barks**: Optional barks (`interruptible: true`) preempt cleanly when a mandatory briefing or urgent player order arrives (`interruptWithUrgentOrder()` / `playEntry()`). The controller immediately releases the interrupted audio handle (zero orphan handles), records exact `interruptedAtMs`, `spokenCues`, and `droppedCues`, and guarantees stale future captions never leak onto the HUD.
 - **Sound-Disabled / Silent-Mode Parity**: Calling `setSoundDisabled(true)` suppresses all audio handles (`activeAudioHandleCount === 0`, `audioSuppressed === true`) while running the exact same queue, interruption, missed-visit, Gate 47, and Director-change state machine. `renderSilentVoiceFeed(nowMs)` and `getReadableCaptionSnapshot(nowMs)` emit identical speaker labels, medium badges, active timed transcript cues, and plain audio descriptions — including explicit cues for the Director’s mid-breath voice revocation — guaranteeing 100% playability with sound off.
+
+## 7. Field dispatches
+
+The [mission sheets](operations/README.md) supply the opening exchanges. For the 28 previously silent mission openings, [field dispatches](../../src/game/campaign/narrative/fieldDispatches.ts) adapt a short exchange into one speaker's account. The same text drives the briefing, timed transcript and offline caption. Seven more readings keep later confessions, handovers and closing scenes out of the opening brief. Ten missions retain their original leads. The first transmission plays at briefing, can be replayed there, and continues across deployment. Tack answers the scale on the return to Gate 47.
+
+The second session used 1,836 credits for 35 additional Flash 2.5 masters on the original flow. This brings the total to 69 masters and 75 packaged recordings. All new takes use the nine returning cast voices listed above. The [ledger](../../assets/sfx/voices/en/campaign/provenance.json) records the source, script, mono encode, measured loudness, true peak and duration for each take. The original session accounting in section 3 is historical.

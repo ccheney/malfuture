@@ -1,3 +1,5 @@
+import { CAMPAIGN_CATALOG } from '../src/game/campaign/catalog.js';
+import { resolveMissionOpeningDispatches } from '../src/game/campaign/narrative/liveRadioFeed.js';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { execFileSync, spawnSync } from 'node:child_process';
@@ -149,7 +151,7 @@ function measureVoiceBandBalance(absPath: string): {
   };
 }
 
-test('all 40 local voice MP3s exist on disk with valid ffprobe audio, voice LUFS budget, provenance, and zero remote URLs', () => {
+test('all 75 local voice MP3s exist on disk with valid ffprobe audio, voice LUFS budget, provenance, and zero remote URLs', () => {
   const prov = loadVoiceProvenance();
   assert.equal(prov.issue, '#348');
   assert.equal(prov.elevenLabsFlowId, CAMPAIGN_VOICE_FLOW_ID);
@@ -160,7 +162,7 @@ test('all 40 local voice MP3s exist on disk with valid ffprobe audio, voice LUFS
   );
   assert.equal(prov.totalPackagedMp3Files, CAMPAIGN_VOICE_LINES.length);
   assert.equal(prov.files.length, ALL_PACKAGED_CAMPAIGN_VOICE_PATHS.length);
-  assert.equal(prov.files.length, 40, 'Expected 40 packaged campaign voice MP3 files');
+  assert.equal(prov.files.length, 75, 'Expected 75 packaged campaign voice MP3 files');
 
   const sourceMap = new Map(prov.mcpSources.map((s) => [s.sourceId, s]));
   for (const s of prov.mcpSources) {
@@ -693,4 +695,16 @@ test('sound-disabled mode emits an identical readable transcript feed with zero 
   assert.equal(soundOff.feed[2].speakerId, 'sweeper');
   assert.equal(soundOff.feed[3].mediumBadge, '[GATE 47 MEGAPHONE]');
   assert.equal(soundOff.feed[4].directorVoiceState, 'midbreath_shift');
+});
+
+test('all 45 live missions open with a playable lead and no gate greeting before the rescue', () => {
+  for (const cmd of Object.values(CAMPAIGN_CATALOG.commands)) {
+    for (const mission of cmd.missions) {
+      const [lead] = resolveMissionOpeningDispatches(mission.commandId, mission.id);
+      const recording = VOICE_LINE_BY_ID.get(lead.voiceCueId ?? '');
+      assert.ok(recording, mission.id);
+      assert.ok(recording.silentEquivalent.fullText.trim(), mission.id);
+      if (mission.id === 'ironbloom-01') assert.equal(lead.speaker, 'Chair Venn');
+    }
+  }
 });

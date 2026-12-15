@@ -540,9 +540,9 @@ test('#409 Check 2d: large-string layout budgets and non-color timed-action equi
 test('#409 Check 3a: locale voice packaging filter (MALFUTURE_BUNDLE_LOCALE) and missing-audio recovery never throw or stall objectives', async () => {
   const assetsDir = join(ROOT, 'assets');
   const sampleEntry = CAMPAIGN_VOICE_LINES[0];
-  assert.equal(CAMPAIGN_VOICE_LINES.length, 40);
+  assert.equal(CAMPAIGN_VOICE_LINES.length, 75);
 
-  // All 40 English packaged campaign MP3s exist locally on disk
+  // All 75 English packaged campaign MP3s exist locally on disk
   for (const line of CAMPAIGN_VOICE_LINES) {
     assert.ok(existsSync(join(ROOT, line.packagedPath)), `Missing local voice MP3: ${line.packagedPath}`);
   }
@@ -675,7 +675,7 @@ test('#409 Check 3b: offline reading (archive, broadcasts, voices, epilogues) ha
     assert.equal(offlineAudit.ok, true);
     assert.ok(offlineAudit.checkedArchiveItems >= 50);
     assert.equal(offlineAudit.checkedBroadcastScripts, 20);
-    assert.equal(offlineAudit.checkedVoicePaths, 40);
+    assert.equal(offlineAudit.checkedVoicePaths, 75);
     assert.equal(offlineAudit.checkedEpilogueStages, 30);
 
     const bundle = buildOfflineArchiveReaderBundle(view, loc, cat);

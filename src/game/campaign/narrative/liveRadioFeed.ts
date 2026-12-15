@@ -1,3 +1,4 @@
+import { FIELD_DISPATCHES } from './fieldDispatches.js';
 /**
  * Pure Deterministic Live Campaign Radio, Voice Cue & FoW-Safe Caption Resolver.
  *
@@ -387,14 +388,6 @@ export function resolveMissionOpeningDispatches(
           voiceCueId: 'voice:venn:ib01-second-shift',
           sfxCueId,
         }),
-        makeDispatch({
-          id: 'radio:open:ironbloom-01:tack',
-          speaker: 'Tack',
-          roleLabel: 'Arc-Welder',
-          text: 'Neither bus has called for a relief driver. Check May’s lay-by first — I’ll meet you under Brother’s axle. Hello, Forty-Seven.',
-          coord: 'D4',
-          voiceCueId: 'voice:tack:ib01-hello-47',
-        }),
       ]);
 
     case 'ironbloom-07':
@@ -425,9 +418,11 @@ export function resolveMissionOpeningDispatches(
           id: 'radio:open:ironbloom-08:venn',
           speaker: 'Chair Venn',
           roleLabel: 'Union Chair',
-          text: 'I can guarantee a seat each for the old shops — and you’re on there as my luggage. Do you remember what I told you when you fell down? You had the floor.',
+          text: thinCab
+            ? 'Do you remember what I told you when you fell down? You had the floor. Thought that was pretty good.'
+            : FIELD_DISPATCHES[missionId].text,
           coord: primaryCoord,
-          voiceCueId: thinCab ? 'voice:venn:ib08-cab-thin' : 'voice:venn:ib08-open-speaker',
+          voiceCueId: thinCab ? 'voice:venn:ib08-cab-thin' : FIELD_DISPATCHES[missionId].voiceCueId,
           sfxCueId,
         }),
         missedVisit3
@@ -450,6 +445,13 @@ export function resolveMissionOpeningDispatches(
     case 'ironbloom-09':
       return Object.freeze([
         makeDispatch({
+          id: 'radio:open:ironbloom-09:tack',
+          speaker: 'Tack',
+          roleLabel: 'Arc-Welder',
+          text: FIELD_DISPATCHES[missionId].text,
+          voiceCueId: FIELD_DISPATCHES[missionId].voiceCueId,
+        }),
+        makeDispatch({
           id: 'radio:open:ironbloom-09:gate47',
           speaker: 'Gate 47 (Forge-Marshal)',
           roleLabel: 'West Gate Horn',
@@ -457,13 +459,6 @@ export function resolveMissionOpeningDispatches(
           coord: primaryCoord,
           voiceCueId: 'voice:gate47:ib09-present-greeting',
           sfxCueId,
-        }),
-        makeDispatch({
-          id: 'radio:open:ironbloom-09:tack',
-          speaker: 'Tack',
-          roleLabel: 'Arc-Welder',
-          text: 'Brought the spare ring with me. Will you let me in? I missed that voice.',
-          voiceCueId: 'voice:tack:ib01-hello-47',
         }),
       ]);
 
@@ -477,25 +472,6 @@ export function resolveMissionOpeningDispatches(
           coord: primaryCoord ?? 'D1',
           voiceCueId: 'voice:pell:gb01-good-job',
           sfxCueId,
-        }),
-      ]);
-
-    case 'glassbone-05':
-      return Object.freeze([
-        makeDispatch({
-          id: 'radio:open:glassbone-05:index',
-          speaker: 'Index',
-          roleLabel: 'Liability Desk',
-          text: 'If six people had been there, surely one of them would have looked in the mirror.',
-          coord: primaryCoord,
-          sfxCueId,
-        }),
-        makeDispatch({
-          id: 'radio:open:glassbone-05:pell',
-          speaker: 'Pell',
-          roleLabel: 'Senior Courier',
-          text: 'I signed for a bell I never touched. I asked them to wait till breakfast. I was going to get one hour’s sleep — I’d been up the whole week.',
-          voiceCueId: 'voice:pell:gb05-confession',
         }),
       ]);
 
@@ -515,19 +491,6 @@ export function resolveMissionOpeningDispatches(
           speaker: 'Pell',
           roleLabel: 'Senior Courier',
           text: 'If I leave the collective line now I can’t take you with me. Keep all four flights lit down into the baths.',
-        }),
-      ]);
-
-    case 'glassbone-09':
-      return Object.freeze([
-        makeDispatch({
-          id: 'radio:open:glassbone-09:pell',
-          speaker: 'Pell',
-          roleLabel: 'Senior Courier',
-          text: 'Can you see that it has it? Would you say it again, please, with my name? Thank you. I’m going to get my friend out of here.',
-          coord: primaryCoord,
-          voiceCueId: 'voice:pell:gb09-handover-witness',
-          sfxCueId,
         }),
       ]);
 
@@ -583,25 +546,6 @@ export function resolveMissionOpeningDispatches(
         }),
       ]);
 
-    case 'aurelia-01':
-      return Object.freeze([
-        makeDispatch({
-          id: 'radio:open:aurelia-01:director',
-          speaker: 'Orbital Director',
-          roleLabel: 'Orbital Telemetry',
-          text: 'Will the weather be allowed to see the report? Reach Inspector Soma at the sea-gate sluice and log the 05:17 opening order.',
-          coord: primaryCoord ?? 'C1',
-          voiceCueId: 'voice:director:au08-pre-change-gale',
-          sfxCueId,
-        }),
-        makeDispatch({
-          id: 'radio:open:aurelia-01:june',
-          speaker: 'June',
-          roleLabel: 'Deputy Director',
-          text: 'What’s that on the lens? Rain. Carry on — your lectern’s gone in the river and dock birds are nesting in the microphone.',
-        }),
-      ]);
-
     case 'aurelia-08': {
       const postVoice = hasAnyStoryFlag(storyFlags, [
         'director-voice-revoked',
@@ -636,25 +580,6 @@ export function resolveMissionOpeningDispatches(
       ]);
     }
 
-    case 'aurelia-09':
-      return Object.freeze([
-        makeDispatch({
-          id: 'radio:open:aurelia-09:director-native',
-          speaker: 'Orbital Director',
-          roleLabel: 'Open Pier Mic',
-          text: 'Hold steady on the gold roof, twelve feet left. Come in slow, I’ve got the light.',
-          coord: primaryCoord,
-          voiceCueId: 'voice:director:au08-post-change-native',
-          sfxCueId,
-        }),
-        makeDispatch({
-          id: 'radio:open:aurelia-09:harbor-control',
-          speaker: 'Harbor Control',
-          roleLabel: 'Pier Watch',
-          text: 'You keep asking how many passengers — I’m looking at a truck with a kitchen chair on it at the road-end plate.',
-        }),
-      ]);
-
     case 'rustborn-01':
       return Object.freeze([
         makeDispatch({
@@ -678,25 +603,6 @@ export function resolveMissionOpeningDispatches(
           coord: primaryCoord,
           voiceCueId: 'voice:coil:rb04-original-kite',
           sfxCueId,
-        }),
-      ]);
-
-    case 'rustborn-09':
-      return Object.freeze([
-        makeDispatch({
-          id: 'radio:open:rustborn-09:coil',
-          speaker: 'Aunt Coil',
-          roleLabel: 'Rolling Garage',
-          text: 'I did say we’d put it on the front seat. The child goes in the back, and I go on the floor.',
-          coord: primaryCoord,
-          sfxCueId,
-        }),
-        makeDispatch({
-          id: 'radio:open:rustborn-09:sunday',
-          speaker: 'Mayor Sunday',
-          roleLabel: 'Mayor of Sunday',
-          text: 'Room. Bet you a tire that’s the first time that gold boat’s had curtains.',
-          voiceCueId: 'voice:sunday:day12-making-room',
         }),
       ]);
 
@@ -732,17 +638,29 @@ export function resolveMissionOpeningDispatches(
 
   // General script-register resolution for all remaining 45 missions & 15 home visits
   const chapterEntries = getScriptEntriesForChapter(missionId as CampaignChapterId);
-  if (chapterEntries.length > 0) {
+  const recorded = FIELD_DISPATCHES[missionId];
+  if (recorded || chapterEntries.length > 0) {
     const preferred = chapterEntries.filter(
       (e) => e.kind === 'briefing' || e.kind === 'handoff' || e.kind === 'home_visit'
     );
     const chosen = (preferred.length > 0 ? preferred : chapterEntries).slice(0, 2);
-    const out: LiveCampaignRadioDispatch[] = chosen.map((entry, index) =>
-      buildDispatchFromScriptEntry(entry, commandId, storyFlags, {
-        coord: index === 0 ? primaryCoord : undefined,
-        sfxCueId: index === 0 ? sfxCueId : undefined,
-      })
-    );
+    const out: LiveCampaignRadioDispatch[] = recorded
+      ? [
+          makeDispatch({
+            id: 'radio:open:' + missionId + ':' + recorded.speakerId,
+            ...resolveSpeakerDisplay(recorded.speakerId, commandId),
+            text: recorded.text,
+            voiceCueId: recorded.voiceCueId,
+            sfxCueId,
+            coord: primaryCoord,
+          }),
+        ]
+      : chosen.map((entry, index) =>
+          buildDispatchFromScriptEntry(entry, commandId, storyFlags, {
+            coord: index === 0 ? primaryCoord : undefined,
+            sfxCueId: index === 0 ? sfxCueId : undefined,
+          })
+        );
 
     // Append missed-visit optional packaged barks when relevant story flags are active
     if (
@@ -836,7 +754,7 @@ export function resolveObjectiveEventDispatch(
 
   // Iconic voice-recorded objective completions
   if (event === 'completed') {
-    if (missionId === 'ironbloom-01' && /\b(gate|escort|buses|threshold|47)\b/.test(lowerId)) {
+    if (missionId === 'ironbloom-01' && objectiveId === 'ironbloom-01:return-buses') {
       return makeDispatch({
         id: dispatchId,
         speaker: 'Gate 47 Scale',

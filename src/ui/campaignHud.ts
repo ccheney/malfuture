@@ -1438,6 +1438,7 @@ function trapTabFocus(e: KeyboardEvent, container: HTMLElement, doc: Document): 
 // ============================================================================
 
 export interface CampaignHudControllerOptions {
+  readonly transmission?: { readonly speaker: string; readonly text: string; readonly replay: () => void };
   readonly engine: CampaignScenarioEngine;
   readonly sim?: CampaignSimAdapter | null;
   readonly mission?: CampaignMissionDef | null;
@@ -1742,7 +1743,13 @@ export class CampaignHudController {
 
     const briefBody = el(doc, 'div', 'chud-modal-body chud-briefing-grid');
     const briefLeft = el(doc, 'div', 'chud-brief-col');
-    briefLeft.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'CURRENT ORDER'));
+    const speaker = el(doc, 'div', 'lb chud-sec-lb chud-speaker', options.transmission?.speaker ?? 'CURRENT ORDER');
+    if (options.transmission) {
+      const replay = makeBtn(doc, 'bt chud-replay', '▶', 'Replay transmission');
+      replay.addEventListener('click', options.transmission.replay);
+      speaker.appendChild(replay);
+    }
+    briefLeft.appendChild(speaker);
     this._briefOrderEl = el(doc, 'p', 'chud-order-copy');
     briefLeft.appendChild(this._briefOrderEl);
 
@@ -2652,7 +2659,7 @@ export class CampaignHudController {
     }
     this._briefBadgesSlot.replaceChildren(...headBadges);
 
-    this._briefOrderEl.textContent = brief.order;
+    this._briefOrderEl.textContent = this._options.transmission ? `“${this._options.transmission.text}”` : brief.order;
     this._briefStakesEl.textContent = brief.stakes;
     this._renderIrreversibleLossList(this._briefLossesList, brief.irreversibleLosses);
     this._briefObjList.replaceChildren(...brief.objectives.map((o) => createObjectiveRowNode(doc, o, false)));

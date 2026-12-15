@@ -1,3 +1,4 @@
+import { FIELD_DISPATCHES } from '../../game/campaign/narrative/fieldDispatches.js';
 /**
  * Campaign Cast, Source Permissions, Timed Transcripts, Locale Variants, and
  * Spatial/Medium Filter Catalog for MALFUTURE: The Last District (#348).
@@ -648,6 +649,65 @@ type VoiceRow = readonly [
     readonly homeVisitChapterId?: string;
   },
 ];
+
+const FIELD_MASTERS: Readonly<Record<string, readonly [string, string, VoiceRow[11]]>> = {
+  'ironbloom-02': ['102JiCDvnPWoi6SQoAtJ', 'pqHfZKP75CvOlQylNhV4', [9381, -16.99, -3.51, 2932, 45.5, 30.6, 24.0]],
+  'ironbloom-03': ['cQjDCqEUQ28KxcPBsPSm', 'iP95p4xoKVk53GoZ742B', [5108, -17.26, -3.26, 1601, 65.2, 25.7, 9.1]],
+  'ironbloom-04': ['sNd8e9FxRSnacwOfYjZp', 'pqHfZKP75CvOlQylNhV4', [7523, -17.04, -3.4, 2855, 48.4, 28.2, 23.4]],
+  'ironbloom-05': ['P4WisCkBvZrkHGlByTeV', 'iP95p4xoKVk53GoZ742B', [6362, -17.1, -3.46, 2281, 55.1, 25.4, 19.5]],
+  'ironbloom-06': ['gk5pe5fijoCbb4X2mxTQ', 'iP95p4xoKVk53GoZ742B', [5805, -18.24, -3.52, 2147, 62.2, 18.8, 19.0]],
+  'glassbone-02': ['EUUNnCFRbxtbG9UjHHMw', 'XrExE9yKIg1WjnnlVkGX', [6269, -17.27, -3.27, 3056, 48.2, 22.7, 29.0]],
+  'glassbone-03': ['TZ2APbYvRfPigLUSq5fY', 'XrExE9yKIg1WjnnlVkGX', [6362, -17.47, -3.47, 3164, 42.7, 26.6, 30.6]],
+  'glassbone-04': ['wjs10lY5a3XPXeKorJKt', 'XrExE9yKIg1WjnnlVkGX', [7988, -16.94, -3.12, 3027, 44.2, 26.6, 29.2]],
+  'glassbone-06': ['MrABixqLZ0tKfHKhYHXm', 'XrExE9yKIg1WjnnlVkGX', [6223, -17.24, -3.32, 3525, 40.1, 25.2, 34.7]],
+  'glassbone-07': ['PIt8rEkKULarwZl9HSf0', 'XrExE9yKIg1WjnnlVkGX', [6687, -16.9, -3.15, 3063, 41.9, 28.5, 29.6]],
+  'chitin-03': ['PedPX8Va5usc3x2Z7NlW', 'cgSgspJ2msm6clMCkdW9', [3204, -17.67, -3.2, 3312, 45.3, 24.3, 30.4]],
+  'chitin-04': ['9n7NPHSl7pNYjW6hdXVq', 'xlicDQTKpL4FQEp0IehJ', [6177, -17.9, -1.98, 2931, 48.4, 24.5, 27.1]],
+  'chitin-05': ['fuZo6MQ2ZXxwY4Pota40', 'xlicDQTKpL4FQEp0IehJ', [6177, -18.72, -3.13, 1917, 66.4, 19.1, 14.5]],
+  'chitin-06': ['ZTk2OfP6Vg9rMp6M85k1', 'cgSgspJ2msm6clMCkdW9', [4876, -17.62, -3.34, 3113, 44.0, 26.3, 29.7]],
+  'chitin-07': ['YpfmvVYP9pZS8icTQouP', 'xlicDQTKpL4FQEp0IehJ', [3483, -17.53, -3.0, 2807, 49.6, 23.6, 26.8]],
+  'chitin-08': ['vBOVdY9zOnQ7yDtM9LF9', 'xlicDQTKpL4FQEp0IehJ', [1997, -17.78, -3.3, 3235, 50.8, 17.2, 32.0]],
+  'aurelia-02': ['FWUNsetNiec8kTpAH4UB', 'EXAVITQu4vr4xnSDxMaL', [7523, -16.16, -3.44, 2927, 54.6, 17.2, 28.2]],
+  'aurelia-03': ['WOcJH9HPZzLSTIyphCGJ', 'EXAVITQu4vr4xnSDxMaL', [6409, -16.77, -4.48, 3363, 47.0, 17.7, 35.3]],
+  'aurelia-04': ['ztj15Eyc87HcBUcFuEAh', 'JBFqnCBsd6RMkjVDRZzb', [5991, -16.93, -3.37, 2600, 57.9, 17.9, 24.2]],
+  'aurelia-05': ['L0q2iVHOr8FTupTYVM7O', 'EXAVITQu4vr4xnSDxMaL', [6827, -16.89, -3.87, 2891, 58.1, 13.8, 28.2]],
+  'aurelia-06': ['fwy8WGONTMLO2lZfHfsW', 'EXAVITQu4vr4xnSDxMaL', [6409, -17.22, -4.37, 3020, 54.9, 15.4, 29.7]],
+  'aurelia-07': ['dPHWqCaOye9djpwBoKRo', 'EXAVITQu4vr4xnSDxMaL', [5805, -18.11, -4.73, 2656, 60.5, 13.0, 26.5]],
+  'rustborn-02': ['z3kMpIH0rIzJAhdi0mAs', 'hpp4J3VqNfWAUOO0d1Us', [7152, -17.2, -3.53, 3753, 49.7, 13.6, 36.8]],
+  'rustborn-03': ['HX9c30umfmGShin9ZJyP', 'cVOjvbxC2c4mOyGcx3AH', [6734, -17.17, -3.18, 3193, 49.4, 20.9, 29.6]],
+  'rustborn-05': ['Db4jrgYV1IohrF0LRTeo', 'hpp4J3VqNfWAUOO0d1Us', [3251, -16.64, -3.63, 3097, 54.4, 14.5, 31.2]],
+  'rustborn-06': ['Pkh9NGQ4fvX9TIBVVr6k', 'hpp4J3VqNfWAUOO0d1Us', [6920, -17.08, -3.54, 3821, 48.6, 12.4, 39.0]],
+  'rustborn-07': ['brgzafsrjcBfV6RhgJnf', 'hpp4J3VqNfWAUOO0d1Us', [6780, -16.74, -3.58, 3824, 49.9, 13.3, 36.8]],
+  'rustborn-08': ['pQ5xKH760hw2vWLq6883', 'hpp4J3VqNfWAUOO0d1Us', [4969, -15.95, -3.54, 2857, 57.6, 16.7, 25.7]],
+  'glassbone-05': ['kuSLV2oygOfCcEvUyP1H', 'XrExE9yKIg1WjnnlVkGX', [6362, -17.2, -3.19, 3074, 44.6, 24.6, 30.8]],
+  'glassbone-09': ['OqbZsveG7Otfe06XfSsz', 'XrExE9yKIg1WjnnlVkGX', [5248, -16.72, -3.38, 2941, 45.2, 26.5, 28.4]],
+  'rustborn-09': ['4MQxcvxvCLD9fvedJgsV', 'hpp4J3VqNfWAUOO0d1Us', [7152, -17.21, -3.46, 3251, 57.3, 11.9, 30.8]],
+  'aurelia-01': ['Lj0CyIZJoxiMYPKIYs3S', 'EXAVITQu4vr4xnSDxMaL', [5666, -16.91, -3.83, 3008, 55.5, 15.0, 29.5]],
+  'aurelia-09': ['OBvT8nFPhukkWDaNcoRe', 'EXAVITQu4vr4xnSDxMaL', [7105, -17.22, -5.22, 2860, 56.7, 15.9, 27.4]],
+  'ironbloom-08': ['1MZRVYHv5tSEVliXoJDJ', 'pqHfZKP75CvOlQylNhV4', [9706, -16.79, -3.53, 2617, 44.3, 37.0, 18.8]],
+  'ironbloom-09': ['UDUAa1009fQsQuVdNhtn', 'iP95p4xoKVk53GoZ742B', [2136, -17.52, -3.46, 1666, 64.1, 26.1, 9.8]],
+};
+function fieldVoiceRow(missionId: string): VoiceRow {
+  const { speakerId, text, voiceCueId } = FIELD_DISPATCHES[missionId];
+  const [generation, voice, metrics] = FIELD_MASTERS[missionId];
+  const description = 'Opening transmission from ' + VOICE_CAST_BY_SPEAKER_ID.get(speakerId)!.displayName + '.';
+  return [
+    voiceCueId,
+    'dispatch-' + missionId,
+    null,
+    'comm:voice:field-dispatches',
+    speakerId,
+    'mandatory',
+    'private_close',
+    'default',
+    'dispatch_' + missionId.replace('-', '_'),
+    [generation],
+    [voice],
+    metrics,
+    [[0, metrics[0], text, description]],
+    description,
+  ];
+}
 
 const VOICE_ROWS: readonly VoiceRow[] = [
   // Pack 1 — comm:voice:opening-nine-driver
@@ -1771,6 +1831,7 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     ],
     'Mayor Sunday speaks directly from her kitchen serving window at the School road freight lift.',
   ],
+  ...Object.keys(FIELD_DISPATCHES).map(fieldVoiceRow),
 ];
 
 export const CAMPAIGN_VOICE_LINES: readonly CampaignVoiceEntry[] = Object.freeze(

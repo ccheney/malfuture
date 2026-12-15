@@ -11,6 +11,7 @@
  * profile storage (`src/game/storageManager.ts`).
  */
 
+import { VOICE_LINE_BY_ID } from '../engine/campaign/voiceCatalog.js';
 import {
   createCampaignLiveAudioPlayer,
   type CampaignAudioVolumes,
@@ -573,6 +574,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     sim: CampaignLiveSimHandle | null,
     opts?: { readonly playAudio?: boolean; readonly requiresSight?: boolean }
   ): void => {
+    const recording = dispatch.voiceCueId ? VOICE_LINE_BY_ID.get(dispatch.voiceCueId) : null;
+    if (recording) dispatch = { ...dispatch, text: recording.silentEquivalent.fullText };
     const tick = sim?.tick ?? 0;
     const timeSec = sim?.time ?? 0;
     // Deduplicate identical dispatch IDs already active in the strip
@@ -584,7 +587,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         emittedAtSimSec: timeSec,
         requiresSight: opts?.requiresSight,
       },
-      expiresAtWallSec: wallClockSec + LIVE_CAPTION_LINGER_SEC,
+      expiresAtWallSec: wallClockSec + Math.max(LIVE_CAPTION_LINGER_SEC, (recording?.durationMs ?? 0) / 1000 + 0.5),
     });
     if (activeRadioItems.length > 6) {
       activeRadioItems = activeRadioItems.slice(activeRadioItems.length - 6);
@@ -798,7 +801,22 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       }
     });
 
+    const openings = resolveMissionOpeningDispatches(
+      request.commandId,
+      request.scenarioId,
+      commandProfile.localStoryFlags
+    );
+    const lead = openings[0];
+    const recording = lead?.voiceCueId ? VOICE_LINE_BY_ID.get(lead.voiceCueId) : undefined;
+    const playBriefing = () => {
+      if (!recording || seq !== launchSeq) return;
+      campaignAudio.setPaused(false);
+      campaignAudio.playVoiceLine(recording.id, { interrupt: true });
+    };
     campaignHud = createCampaignHudController({
+      transmission: recording
+        ? { speaker: lead.speaker, text: recording.silentEquivalent.fullText, replay: playBriefing }
+        : undefined,
       engine,
       sim: sim as unknown as CampaignSimAdapter,
       mission: missionDef,
@@ -827,15 +845,12 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         campaignAudio.playCommandChime(request.commandId);
         campaignAudio.playSceneScore(request.scenarioId, request.commandId, 'quiet');
         campaignAudio.playDistrictAmbience(request.commandId, resolveDistrictAmbienceKind(request));
-        interactivePanels?.showArrivalBanner();
-
-        const openingDispatches = resolveMissionOpeningDispatches(
-          request.commandId,
-          request.scenarioId,
-          commandProfile.localStoryFlags
-        );
-        for (const d of openingDispatches) {
-          emitLiveRadioDispatch(d, sim, { playAudio: true });
+        for (const d of openings) {
+          // The briefing already owns the first voice. Preserve the scene sound and
+          // caption history on deployment without starting that take a second time.
+          const spoken = d === lead && Boolean(recording);
+          if (spoken && d.sfxCueId) campaignAudio.playCue(d.sfxCueId);
+          emitLiveRadioDispatch(d, sim, { playAudio: !spoken });
         }
         syncHudWithFoWRadio(sim);
 
@@ -972,6 +987,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       },
     });
     syncHudWithFoWRadio(sim);
+    playBriefing();
   };
 
   async function launch(request: CampaignLaunchRequest): Promise<void> {
@@ -1205,6 +1221,19 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
           objDef.targetCoords?.[0]
         );
         emitLiveRadioDispatch(dispatch, sim);
+        if (dispatch.voiceCueId === 'voice:gate47:ib01-scale') {
+          const greeting = VOICE_LINE_BY_ID.get('voice:tack:ib01-hello-47');
+          if (greeting)
+            emitLiveRadioDispatch(
+              {
+                id: 'radio:gate:tack',
+                speaker: 'Tack',
+                text: greeting.silentEquivalent.fullText,
+                voiceCueId: greeting.id,
+              },
+              sim
+            );
+        }
       }
     }
   };

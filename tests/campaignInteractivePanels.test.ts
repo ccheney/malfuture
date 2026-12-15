@@ -284,15 +284,15 @@ describe('CampaignInteractivePanels', () => {
     // 0. Closed Captions (soundCaptionsEnabled) defaults to OFF in System Settings
     expect(DEFAULT_SETTINGS.soundCaptionsEnabled).toBe(false);
 
-    // 1. Unvoiced text+SFX dispatch (ironbloom-03 Tack piano line) -> COMMS badge + real diegetic piano caption, zero engine jargon
+    // Keep the unvoiced version of the piano scene as a silent-mode fixture.
     const ib03Dispatches = resolveMissionOpeningDispatches('ironbloom', 'ironbloom-03');
     expect(ib03Dispatches.length).toBeGreaterThan(0);
-    expect(ib03Dispatches[0].voiceCueId).toBeUndefined();
+    expect(ib03Dispatches[0].voiceCueId).toBe('voice:tack:dispatch-ironbloom-03');
     expect(ib03Dispatches[0].sfxCueId).toBe('comm:sfx:suspended-piano-plank');
     const ib03Projected = buildFoWSafeKnowledgeAndCaptions({
       scenarioId: 'ironbloom-03',
       commandId: 'ironbloom',
-      dispatches: ib03Dispatches,
+      dispatches: [{ ...ib03Dispatches[0], voiceCueId: undefined }],
       visibleCoords: ['B1', 'C3'],
     });
     expect(ib03Projected.captionObservation.captions[0]?.channel).toBe('local_audio');
@@ -300,15 +300,24 @@ describe('CampaignInteractivePanels', () => {
       'Upright piano chord resonating beneath the bridgehead'
     );
 
-    // 2. Voiced + plain-text dispatches (ironbloom-01 Venn & Tack) -> voice_line channel, and Tack (no SFX cue) has empty soundDescription
+    // 2. Venn opens the mission. Tack is still missing until the rescue.
     const ib01Dispatches = resolveMissionOpeningDispatches('ironbloom', 'ironbloom-01');
-    expect(ib01Dispatches.length).toBe(2);
+    expect(ib01Dispatches.length).toBe(1);
     expect(ib01Dispatches[0].voiceCueId).toBe('voice:venn:ib01-second-shift');
-    expect(ib01Dispatches[1].voiceCueId).toBe('voice:tack:ib01-hello-47');
+    expect(ib01Dispatches[0].text).not.toContain('Tack');
     const ib01Projected = buildFoWSafeKnowledgeAndCaptions({
       scenarioId: 'ironbloom-01',
       commandId: 'ironbloom',
-      dispatches: ib01Dispatches,
+      dispatches: [
+        ...ib01Dispatches,
+        {
+          id: 'radio:test:tack',
+          speaker: 'Tack',
+          voiceCueId: 'voice:tack:ib01-hello-47',
+          text: 'Hello, Forty-Seven.',
+          coord: 'D4',
+        },
+      ],
       visibleCoords: ['B3', 'D4'],
     });
     expect(ib01Projected.captionObservation.captions[0]?.channel).toBe('voice_line');

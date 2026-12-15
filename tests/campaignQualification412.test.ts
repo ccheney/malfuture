@@ -391,9 +391,9 @@ describe('Campaign Qualification — Web & Offline Desktop (#412)', () => {
       assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'de'), true);
     }
 
-    // 40 Voice MP3s: copied for web & en desktop, pruned cleanly for non-en slim desktop
-    assert.equal(ALL_PACKAGED_CAMPAIGN_VOICE_PATHS.length, 40);
-    assert.equal(CAMPAIGN_VOICE_LINES.length, 40);
+    // 75 Voice MP3s: copied for web & en desktop, pruned cleanly for non-en slim desktop
+    assert.equal(ALL_PACKAGED_CAMPAIGN_VOICE_PATHS.length, 75);
+    assert.equal(CAMPAIGN_VOICE_LINES.length, 75);
     for (const relPath of ALL_PACKAGED_CAMPAIGN_VOICE_PATHS) {
       assert.equal(hasRemoteUrl(relPath), false, `Remote URL leak in voice ${relPath}`);
       const fullPath = resolve(ROOT_DIR, relPath);
@@ -440,7 +440,7 @@ describe('Campaign Qualification — Web & Offline Desktop (#412)', () => {
       const leaks = scanCampaignCatalogForLeaks(locale, catalog);
       assert.equal(leaks.ok, true, `${locale} leak scan failed: ${JSON.stringify(leaks.violations)}`);
 
-      // Offline readability (zero remote URLs across locale, 70 archive docs, 20 scripts, 40 voices, 30 epilogue renders)
+      // Offline readability (zero remote URLs across locale, 70 archive docs, 20 scripts, 75 voices, 30 epilogue renders)
       const offlineAudit = auditOfflineCampaignReadability(locale, catalog);
       assert.equal(
         offlineAudit.ok,
