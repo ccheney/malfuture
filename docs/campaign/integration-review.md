@@ -10,6 +10,8 @@ A [map plan](../../src/game/map/campaign/landmarks.ts) places 213 mission landma
 
 The [home maps](../../src/game/campaign/content/homeMaps.ts) use the visit number to select the neighborhood. The 15 visits and 45 chapter maps loaded with the authored seed and the three command desk difficulty seeds, for 240 checks. [District tests](../../tests/campaignDistricts.test.ts) cover all 45 mission plans, every home visit, the model geometry and open arrival tiles.
 
+The [home panel](../../src/ui/campaignHomePanel.ts) separates optional conversations from the errand. Once the crew finishes, each decision shows the affected chapters and their actual starting supplies. Only a confirmed choice or a confirmed skip ends the visit. Passing through the departure bay cannot select a favor. Replaying a visit leaves its original outcome intact.
+
 | Command | What to look for at home |
 | --- | --- |
 | Ironbloom | A clock office on four legs above the entrance lane. The hopper stool sits beneath the clock, between two banks of hot kilns. |
@@ -38,7 +40,7 @@ The 93 Markdown files under this directory at the start of review had no missing
 
 - **Field objectives.** The [live rules](../../src/game/sim/campaignFieldOps.ts) track the actual carrier, the dropped cargo location and the guards at each station. Losing a guard pauses the shared clock. The research orders check the extractor, factory, yard tier and completed upgrade. The public hearing waits for the third Spire stage. Some captures and harvests still resolve on reaching named locations. The detailed operation sheets describe further interactions, including moving trains, the mirror fox and changing flood routes.
 - **First missions.** Glassbone can split the bikes or use the spare mirror. Five lamps start when the line holds. A second bike can recover the medicine after a loss. Chitin's injured pair can heal on either living patch. Aurelia boards the stranded survey party before returning to the freight shed. Rustborn has to bring the wreck and the Technical to the garage. [Regression tests](../../tests/campaignFieldOps.test.ts) exercise recovery across a save, missed deliveries and incomplete upgrades.
-- **Defenses.** [Sixteen operations](../../src/game/campaign/runtime/fieldRules.ts) now have individual garrison counts, durations and raid schedules. The two beds in Keeping Heat need separate guards for six minutes. The five toll plates in No Fixed Address need five units at once. Heat loss, crane jams and independent battery life are still playtest targets in the mission ledger.
+- **Defenses.** [Sixteen operations](../../src/game/campaign/runtime/fieldRules.ts) now have individual garrison counts, durations and raid schedules. Keeping Heat requires two minutes with a separate guard at each bed. Raids depart at 6, 44 and 91 seconds of protected time. The first approaches the west bed, the second the east bed and the third both. The timer pauses if either position is lost or contested. All 15 other defense schedules are unchanged. The five toll plates in No Fixed Address need five units at once. Heat loss, crane jams and independent battery life are still playtest targets in the mission ledger.
 - **Consequences.** The route taken to Venn's cab and the notched bottle for Rill feed their respective closing variants. Live operations still implement a subset of the 120 branches and 95 encounters in the authored packages. Review the consequences of every optional choice with a saved campaign.
 - **The Bell.** Chapter nine now tracks a physical carrier through each command’s leg and supports recovery on the ground. The commands remain separate campaign runs. The final yard checks the actual carrier at the white line before the explicit return order.
 - **Release scope.** The campaign recordings are English only. Recheck non-English labels and audio fallback in the installed desktop builds. The checks here cover the browser game, simulation and production web bundle.
@@ -78,6 +80,8 @@ Run `bun tools/probe-campaign-routes.mjs` for the full sweep or append a mission
 
 ### Chrome playthroughs
 
+On a fresh profile, the clerk’s hat was returned after reviewing and changing a provisional choice. The result screen named Chapter 2 and its grant of 1,050 Vitrix and 450 Alloy. A second run confirmed that leaving without a favor saves a decline. The live Keeping Heat HUD showed both guards, the remaining cooling time and the next raid, and the mission ended in victory.
+
 Each [Legend](legends.md) joined in the intended chapter on an isolated profile without a completed ending. Selecting each with **0** exposed the right action card. The Great Gate, Street Eyes, Living District, 05:17 Photograph and Roadside Workshop all started their corresponding cooldowns. [Simulation tests](../../tests/campaignLegendDeployment.test.ts) cover checkpoint restoration, cargo custody and recovery.
 
 All five first home visits opened through the campaign menu in fresh Chromium test profiles with chapter one completed. The overview frames the headquarters and public court. The signage check exercised native HTML-in-Canvas in Chromium. At the same fixed instant the Time Office clock showed midnight in Chicago and 11:30 in Kolkata. Both shaders received the same hand angles.
@@ -99,7 +103,7 @@ The counts use each authored map’s default seed. They include props inside the
 | Issue | Mission sheet | Tiles | Street props | Probe | Speaker | Next live acceptance check |
 | --- | --- | --- | ---: | ---: | --- | --- |
 | [#356](https://github.com/ccheney/malfuture/issues/356) | [Six minutes past](operations/ironbloom/01.md) | 60 × 55 | 1590 | 40 s | Chair Venn | Find Brother first, lose the truck and finish with one Striker. Prove two tin deliveries change the laundry gate. |
-| [#357](https://github.com/ccheney/malfuture/issues/357) | [Keeping heat](operations/ironbloom/02.md) | 80 × 65 | 2130 | 414 s | Chair Venn | Hold each bed through the crane jam and all three raids. Confirm the guard, first load and four new Strikers start the clock. |
+| [#357](https://github.com/ccheney/malfuture/issues/357) | [Keeping heat](operations/ironbloom/02.md) | 80 × 65 | 2130 | 206 s | Chair Venn | Hold each bed through the crane jam and all three raids. Confirm the guard, first load and four new Strikers start the clock. |
 | [#358](https://github.com/ccheney/malfuture/issues/358) | [Time and a half](operations/ironbloom/03.md) | 110 × 90 | 2940 | 144 s | Tack | Collapse the bridge, float the mold and check the 90-second rescue against Bast’s ledger. |
 | [#359](https://github.com/ccheney/malfuture/issues/359) | [Picket](operations/ironbloom/04.md) | 115 × 120 | 4210 | 144 s | Chair Venn | Compare an occupied office with a held platform as the archive car passes the gap. |
 | [#360](https://github.com/ccheney/malfuture/issues/360) | [The rolling mill](operations/ironbloom/05.md) | 130 × 140 | 3790 | 94 s | Tack | Take the employee stair and change ballot weights without destroying the mill. |

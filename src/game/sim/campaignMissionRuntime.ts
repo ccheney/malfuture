@@ -41,7 +41,7 @@ import {
   stepStreetEyes,
   stepWatch,
 } from './campaignFieldOps.js';
-import { isDelivery } from '../campaign/runtime/fieldRules.js';
+import { FOUNDRY_RAIDS, isDelivery } from '../campaign/runtime/fieldRules.js';
 import { BUILDINGS } from '../config.js';
 import type { CampaignGameMap } from '../map/campaign/types.js';
 import type { Simulation, SimUnitState } from '../simulation.js';
@@ -1012,6 +1012,23 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
         (p) => countHostilesNear(sim, p.x, p.z, 14) > 0,
         (target, index) => {
           if (!sim.teams[1]) return;
+          if (chapter === 'ironbloom-02') {
+            const size = engine.difficulty === 'hard' || (index === 0 && engine.difficulty !== 'gentle') ? 2 : 1;
+            for (const [from, to] of FOUNDRY_RAIDS[index].lanes) {
+              const entry = cmap.campaign.cells[from].worldCenter;
+              const bed = cmap.campaign.cells[to].worldCenter;
+              const crew = Array.from({ length: size }, (_, n) => (n === 0 && to === 'D3' ? 'scout' : 'droid'));
+              const wave = spawnDetachmentFormation(sim, 1, crew, entry.x, entry.z, 0);
+              if (wave.length)
+                sim.issueMove(
+                  wave.map((u) => u.id),
+                  bed.x,
+                  bed.z,
+                  { attackMove: true }
+                );
+            }
+            return;
+          }
           const approaches = cmap.campaign.factionSpawns.filter((p) => p.team !== 0);
           const donor = approaches[index % approaches.length];
           if (!donor) return;

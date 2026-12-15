@@ -8,10 +8,25 @@ interface Watch {
   readonly raids: readonly number[];
 }
 
+// The first two shifts come down the footbridge and cart span. The last
+// one divides between the two approaches. Times use guarded seconds.
+export const FOUNDRY_RAIDS = [
+  { at: 6, target: 'Bed one', lanes: [['B1', 'B3']] },
+  { at: 44, target: 'Bed two', lanes: [['D1', 'D3']] },
+  {
+    at: 91,
+    target: 'Both beds',
+    lanes: [
+      ['B1', 'B3'],
+      ['D1', 'D3'],
+    ],
+  },
+] as const;
+
 // Some objectives have extra approach markers (the severed root, the lifts).
 // Only actual stations count, and each needs its own guard.
 export const WATCHES: Readonly<Record<string, Watch>> = {
-  'ironbloom-02': { posts: ['B3', 'D3'], needed: 2, seconds: 360, raids: [35, 120, 255] },
+  'ironbloom-02': { posts: ['B3', 'D3'], needed: 2, seconds: 120, raids: FOUNDRY_RAIDS.map((raid) => raid.at) },
   'ironbloom-03': { posts: ['C3'], needed: 1, seconds: 25, raids: [6] },
   'ironbloom-04': { posts: ['B3', 'D3'], needed: 2, seconds: 36, raids: [10] },
   'ironbloom-06': { posts: ['C2', 'C4'], needed: 2, seconds: 24, raids: [] },

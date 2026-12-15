@@ -33,6 +33,7 @@ import {
   type BroadcastKnownAddress,
 } from '../game/campaign/broadcasts/index.js';
 import { chapterEnding } from '../game/campaign/narrative/chapterEndings.js';
+import { castingProgress, type CastingProgress } from './campaignCasting.js';
 import { WATCHES } from '../game/campaign/runtime/fieldRules.js';
 import { objectiveCoordVisitedFlag } from '../game/campaign/runtime/liveMissionBuilder.js';
 import { getCampaignCommand, getCampaignHomeVisit, getCampaignMission } from '../game/campaign/catalog.js';
@@ -122,6 +123,7 @@ export interface CampaignIrreversibleLossEntry {
 }
 
 export interface CampaignObjectiveView {
+  readonly cooling?: CastingProgress;
   readonly id: string;
   readonly title: string;
   readonly priority: CampaignObjectivePriority;
@@ -1093,6 +1095,7 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
     // Never reveal hidden objectives while pending or active (only once resolved/discovered).
     if (def.priority === 'hidden' && (st.status === 'pending' || st.status === 'active')) continue;
     let countText: string | null = null;
+    let cooling: CastingProgress | undefined;
     if (def.holdId && state.holds[def.holdId]) {
       const holdPct = Math.round(state.holds[def.holdId].progressRatio * 100);
       countText = `${holdPct}%`;
@@ -1119,6 +1122,11 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
         const needed = watch?.needed ?? 1;
         coord = watch?.posts.find((c) => !state.flags['guard:' + c]) ?? coord;
         countText = held < needed ? held + '/' + needed + ' guarded' : seconds + ' s';
+        if (def.id === 'ironbloom-02:hold-casting-beds') {
+          cooling = castingProgress(state.counters['hold_ms:' + def.id] ?? 0, held);
+          countText = cooling.time;
+          coord = null;
+        }
       } else if (def.id === 'aurelia-01:recover-shore-party' && !state.flags[objectiveCoordVisitedFlag(def.id, 'C4')]) {
         countText = Math.floor((state.counters['soma:boarding'] ?? 0) / 3000) + '/3 carts';
         coord = 'C4';
@@ -1140,6 +1148,7 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
         status: st.status,
         badge: objectiveStatusBadge(st.status, def.priority),
         countText,
+        ...(cooling ? { cooling } : {}),
         coord,
         irreversible: Boolean(def.irreversible),
         irreversibleBadge: def.irreversible ? BADGE_IRREVERSIBLE_LIVE : null,
@@ -1441,6 +1450,20 @@ function createObjectiveRowNode(doc: Document, obj: CampaignObjectiveView, compa
   li.setAttribute('data-objective-id', obj.id);
   li.setAttribute('data-status', obj.status);
 
+  if (obj.cooling && compact) {
+    const { time, guarded, next, percent, paused } = obj.cooling;
+    li.classList.add('chud-cooling');
+    li.appendChild(el(doc, 'strong', 'chud-cooling-title', 'Guard both casting beds'));
+    const phase = el(doc, 'span', 'chud-cooling-phase');
+    phase.append(el(doc, 'span', '', guarded), el(doc, 'span', 'nm', time));
+    const bar = el(doc, 'span', 'chud-cooling-track');
+    const fill = el(doc, 'span', 'chud-cooling-fill');
+    fill.style.width = percent + '%';
+    bar.appendChild(fill);
+    li.dataset.paused = String(paused);
+    li.append(phase, bar, el(doc, 'span', 'chud-cooling-raid', next));
+    return li;
+  }
   li.appendChild(createBadgeNode(doc, obj.badge));
   li.appendChild(el(doc, 'span', 'chud-obj-title', obj.title));
 

@@ -1,7 +1,7 @@
 import type { CampaignGameMap } from '../map/campaign/types.js';
 import type { Simulation, SimUnitState } from '../simulation.js';
 import type { CampaignRuntimeObjectiveDef, CampaignRuntimeStateSnapshot } from '../campaign/runtime/types.js';
-import { CORE_PLATES, DELIVERY_LABELS, WATCHES } from '../campaign/runtime/fieldRules.js';
+import { FOUNDRY_RAIDS, CORE_PLATES, DELIVERY_LABELS, WATCHES } from '../campaign/runtime/fieldRules.js';
 import { objectiveCoordVisitedFlag } from '../campaign/runtime/liveMissionBuilder.js';
 import type { SurveyGridCoord } from '../campaign/types.js';
 import { UNITS } from '../config.js';
@@ -53,7 +53,8 @@ export function stepWatch(
       const coord = staffed[i % staffed.length],
         cell = sim.map.campaign.cells[coord];
       reinforce(cell.worldCenter, i);
-      notice(sim, 'Approaching ' + cell.name + ' · raid ' + (i + 1) + ' of ' + watch.raids.length, cell.worldCenter);
+      const destination = engine.scenarioId === 'ironbloom-02' ? FOUNDRY_RAIDS[i].target : cell.name;
+      notice(sim, 'Approaching ' + destination + ' · raid ' + (i + 1) + ' of ' + watch.raids.length, cell.worldCenter);
     }
   }
   return held && elapsed >= watch.seconds * 1000;

@@ -1580,3 +1580,24 @@ button.field-place:hover {color:#fff;}
   color:#f0f6fc;
 }
 .chud-rail.is-home .chud-obj-list {display:none;}
+
+.chud-rail .chud-obj-row.chud-cooling {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 6px;
+  width: 100%;
+  color: var(--chalk, #e3ebf5);
+}
+.chud-cooling-phase {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px;
+  color: var(--voltaic);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.chud-cooling[data-paused='true'] .chud-cooling-phase {color:#ffd68d;}
+.chud-cooling-track { height:4px; background:#2a4254; }
+.chud-cooling-fill { display:block;height:100%;background:var(--voltaic); }
+.chud-cooling-raid { color:#c5d7e6; font-size:14px; font-weight:500; }

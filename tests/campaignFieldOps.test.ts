@@ -1,3 +1,4 @@
+import { buildCampaignHudViewModel } from '../src/ui/campaignHud.js';
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { getCampaignMission } from '../src/game/campaign/catalog.js';
@@ -168,4 +169,51 @@ test('the first pair survives the fence and mends on the living patches', () => 
   assert.ok(troops[0].hp > 0 && troops[0].hp < troops[0].maxHp);
   for (let i = 0; i < 24; i++) tick();
   assert.equal(troops[0].hp, troops[0].maxHp);
+});
+
+test('Keeping heat advances only with separate guards and warns before its three live raids', () => {
+  const { sim, map, e, put, tick, troops } = mission('ironbloom-02');
+  const id = 'ironbloom-02:hold-casting-beds';
+  const key = 'hold_ms:' + id;
+  const casting = () => buildCampaignHudViewModel({ engine: e }).live.objectives.find((o) => o.id === id)?.cooling;
+  const arrivals = () => sim.units.filter((u) => u.team !== 0 && !u.dead && u.hp > 0);
+  e.setFlag('obj:ironbloom-02:bring-foundry-online:done', true);
+  for (let i = 0; i < 4; i++) tick();
+  assert.equal(e.getState().objectives[id].status, 'active');
+  put(0, 'B3');
+  tick();
+  assert.ok(casting()?.paused);
+  if (troops.length < 2) {
+    const east = map.campaign.cells.D3.worldCenter;
+    troops.push(sim.spawnUnit(0, 'droid', east.x, east.z)!);
+  }
+  put(1, 'D3');
+  tick();
+  assert.equal(casting()?.time, 'Cools in 2:00');
+  assert.match(casting()!.next, /Raid 1.*Bed one/);
+  const initial = arrivals().length;
+  e.setCounter(key, 5950);
+  tick();
+  assert.equal(arrivals().length - initial, 2);
+  tick();
+  assert.equal(arrivals().length - initial, 2);
+  e.setCounter(key, 43950);
+  tick();
+  assert.equal(arrivals().length - initial, 3);
+  assert.match(casting()!.next, /Raid 2.*Bed two/);
+  e.setCounter(key, 90950);
+  tick();
+  assert.equal(arrivals().length - initial, 5);
+  assert.match(casting()!.next, /Raid 3.*Both beds/);
+  for (const coord of ['B1', 'D1'] as const) {
+    const pos = map.campaign.cells[coord].worldCenter;
+    assert.ok(
+      arrivals()
+        .slice(-2)
+        .some((u) => Math.hypot(u.x - pos.x, u.z - pos.z) < 6)
+    );
+  }
+  e.setCounter(key, 119950);
+  tick();
+  assert.equal(e.getState().outcome, 'victory');
 });
