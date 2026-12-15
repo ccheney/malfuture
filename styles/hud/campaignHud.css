@@ -1048,13 +1048,16 @@ button.field-place:hover {color:#fff;}
 }
 
 .chud-home-benefit {
-  display: grid;
-  gap: 3px;
-  padding-top: 8px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 2px 10px;
+  padding-top: 5px;
   border-top: 1px solid var(--line-dim);
 }
 
 .chud-home-benefit ul {
+  width: 100%;
   padding-left: 18px;
   font-size: 14px;
 }
@@ -1094,9 +1097,34 @@ button.field-place:hover {color:#fff;}
   }
 }
 
+/* Keep the center squad bar clear where the two columns share space. */
 @media (max-width: 1200px) {
   .chud-home-panel {
-    max-height: calc(100vh - 508px * var(--hud-scale));
+    top: calc(398px * var(--hud-scale));
+    max-height: calc(100vh - 500px * var(--hud-scale));
+  }
+}
+
+@media (max-width: 1200px) and (max-height: 740px) {
+  .chud-home-panel {
+    width: min(374px, 100vw - 24px);
+    padding: 9px 12px;
+    gap: 6px;
+    font-size: 14px;
+  }
+  .chud-home-head { font-size: 11px; }
+  .chud-home-title { font-size: 17px; }
+  .chud-home-content { gap: 3px; }
+  .chud-home-row {
+    padding-block: 3px;
+    gap: 2px;
+  }
+  .chud-home-foot { padding-top: 5px; }
+  .chud-home-panel .bt { min-height: 29px; }
+  .chud-home-supplies,
+  .chud-home-target,
+  .chud-home-benefit ul {
+    font-size: 13px;
   }
 }
 
