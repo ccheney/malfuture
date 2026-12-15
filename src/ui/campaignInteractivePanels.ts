@@ -12,6 +12,8 @@
  */
 
 import { FRACTURE_STAGE5_CHIME_PROOF_ID, type CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
+import { sceneTrack, type BroadcastRecording } from '../game/campaign/broadcasts/recordings.js';
+import { CampaignSpeechClock } from './campaignSpeechClock.js';
 import { CAMPAIGN_CATALOG } from '../game/campaign/catalog.js';
 import {
   FRACTURE_SEQUENCE_STAGES,
@@ -400,7 +402,11 @@ export function createCampaignInteractivePanels(
     let nextDispatchIdx = 0;
     const otherDispatches = fractureCtrl.getOtherLegDispatches();
     let activeFractureIdx = 0;
-    let fractureStageTimerSec = 0;
+    let narration: BroadcastRecording | null = null;
+    let speechClock = new CampaignSpeechClock();
+    let elapsedMs = 0;
+    let subtitles = false;
+    let playedThirdNote = false;
     let epilogueIdx = 0;
 
     // Compact live white-line / approach bar
@@ -433,6 +439,38 @@ export function createCampaignInteractivePanels(
     modalBackdrop.appendChild(modalBox);
     root.appendChild(modalBackdrop);
 
+    const sceneLine = makeEl(doc, 'p', 'chud-finale-dialogue');
+    const subtitleButton = makeBtn(doc, 'bt chud-finale-subtitles', 'SUBTITLES');
+    const syncLine = () => {
+      subtitleButton.setAttribute('aria-pressed', String(subtitles));
+      const cue = narration?.cues.find((c) => elapsedMs >= c.startMs && elapsedMs < c.endMs);
+      const text = cue ? (cue.speaker ? cue.speaker + ' · ' : '') + cue.text : '';
+      if (sceneLine.textContent !== text) sceneLine.textContent = text;
+      sceneLine.hidden = !subtitles || !text;
+    };
+    subtitleButton.addEventListener('click', () => {
+      subtitles = !subtitles;
+      syncLine();
+    });
+    const playScene = (id: string) => {
+      elapsedMs = 0;
+      speechClock = new CampaignSpeechClock();
+      narration = sceneTrack(id);
+      options.audio.playBroadcastBeat({ id, speechPath: narration.path, audioCueIds: [] });
+      syncLine();
+    };
+    const finishScene = () => {
+      if (narration) options.audio.stopBroadcast();
+      narration = null;
+      modalBackdrop.classList.remove('is-story');
+    };
+    const soundThirdNote = () => {
+      if (playedThirdNote) return;
+      playedThirdNote = true;
+      options.audio.playFractureThreeNoteChime(FRACTURE_STAGE5_CHIME_PROOF_ID);
+      options.audio.playCue('comm:score:fracture-containment-coda');
+    };
+
     btnGuideWhiteLine.addEventListener('click', () => {
       const whiteCoord =
         (options.engine.getState().flags['ending:white_line_coord'] as SurveyGridCoord | undefined) ?? 'C3';
@@ -440,6 +478,7 @@ export function createCampaignInteractivePanels(
     });
 
     const renderManifestModal = (): void => {
+      finishScene();
       if (!liftCtrl) return;
       const card = liftCtrl.getFreightManifestCard();
       const outcome = liftCtrl.getCommittedOutcome();
@@ -497,28 +536,27 @@ export function createCampaignInteractivePanels(
         options.audio.playCue('sfx:campaign/rustborn_closing_knock');
       }
 
+      const id =
+        stg.id === 'personal_closing'
+          ? 'after-' + options.commandId
+          : stg.id === 'month11_containment'
+            ? 'after-pool'
+            : 'after-hospital';
+      playScene(id);
       const head = makeEl(doc, 'header', 'chud-modal-head');
-      const tCol = makeEl(doc, 'div', 'chud-modal-title-col');
-      tCol.append(
-        makeEl(
-          doc,
-          'div',
-          'lb chud-sec-lb',
-          `EPILOGUE ${epilogueIdx + 1} OF 3 · ${stg.timeHorizonLabel.toUpperCase()}`
-        ),
-        makeEl(doc, 'h2', 'chud-modal-title', stg.title)
-      );
-      head.append(tCol, makeEl(doc, 'span', 'chud-badge chud-tone-info', `◆ ${stg.timeHorizonLabel.toUpperCase()}`));
-
+      head.appendChild(makeEl(doc, 'h2', 'chud-modal-title', stg.title.replace(/^.+? Closing · /, '')));
       const body = makeEl(doc, 'div', 'chud-modal-body chud-finale-stage-body');
+      // The written ending keeps the passenger and story choices for this run.
       body.appendChild(makeEl(doc, 'p', 'chud-finale-narration', stg.narration));
-      body.appendChild(makeEl(doc, 'div', 'chud-finale-tell', stg.visibleTell));
-
+      const subtitlesSlot = makeEl(doc, 'div', 'chud-finale-slot');
+      subtitlesSlot.appendChild(sceneLine);
+      body.appendChild(subtitlesSlot);
       const foot = makeEl(doc, 'footer', 'chud-modal-foot');
+      foot.appendChild(subtitleButton);
       const btnNext = makeBtn(
         doc,
         'bt pr chud-finale-btn-primary',
-        epilogueIdx + 1 < stages.length ? 'CONTINUE EPILOGUE' : 'VIEW FREIGHT MANIFEST'
+        epilogueIdx + 1 < stages.length ? 'CONTINUE' : 'VIEW FREIGHT MANIFEST'
       );
       btnNext.addEventListener('click', () => {
         if (epilogueIdx + 1 < stages.length) {
@@ -649,8 +687,8 @@ export function createCampaignInteractivePanels(
         fractureCtrl.advance(2500);
       }
       options.onHorizonStateChange?.('fractured');
-      options.audio.playFractureThreeNoteChime(FRACTURE_STAGE5_CHIME_PROOF_ID);
-      options.audio.playCue('comm:score:fracture-containment-coda');
+      finishScene();
+      soundThirdNote();
 
       if (!liftCtrl) {
         liftCtrl = LastLiftDeliveryController.fromFractureStage(fractureCtrl, {
@@ -665,9 +703,8 @@ export function createCampaignInteractivePanels(
 
     const stepNextFractureStage = (): void => {
       if (activeFractureIdx + 1 < FRACTURE_SEQUENCE_STAGES.length) {
+        fractureCtrl.advance(FRACTURE_SEQUENCE_STAGES[activeFractureIdx].durationMs);
         activeFractureIdx++;
-        fractureStageTimerSec = options.reducedMotion ? 999 : 3.4;
-        fractureCtrl.advance(3500);
         renderFractureStageModal();
       } else {
         enterFreightBooth();
@@ -681,52 +718,28 @@ export function createCampaignInteractivePanels(
       approachCard.hidden = true;
 
       options.onHorizonStateChange?.(stg.horizonState);
-      if (stg.soundsThirdNote) {
-        options.audio.playFractureThreeNoteChime(FRACTURE_STAGE5_CHIME_PROOF_ID);
-        options.audio.playCue('comm:score:fracture-containment-coda');
-      }
-
+      modalBackdrop.classList.add('is-story');
+      playScene('yard-' + (activeFractureIdx + 1));
+      if (stg.soundsThirdNote) soundThirdNote();
+      const titles = [
+        'The Workshop',
+        'The First Lift',
+        'Across the Canal',
+        'The Spare Ring',
+        'The Third Note',
+        'Vesper',
+      ];
       const head = makeEl(doc, 'header', 'chud-modal-head');
-      const tCol = makeEl(doc, 'div', 'chud-modal-title-col');
-      tCol.append(
-        makeEl(
-          doc,
-          'div',
-          'lb chud-sec-lb',
-          `THE FRACTURE · STAGE ${activeFractureIdx + 1} OF ${FRACTURE_SEQUENCE_STAGES.length}`
-        ),
-        makeEl(doc, 'h2', 'chud-modal-title', stg.title)
-      );
-      const hBadge = makeEl(
-        doc,
-        'span',
-        `chud-badge ${stg.soundsThirdNote ? 'chud-tone-cyan' : 'chud-tone-warn'}`,
-        stg.soundsThirdNote ? '◆ THREE-NOTE CHIME' : `▲ HORIZON: ${stg.horizonState.toUpperCase()}`
-      );
-      head.append(tCol, hBadge);
-
-      const body = makeEl(doc, 'div', 'chud-modal-body chud-finale-stage-body');
-      body.appendChild(makeEl(doc, 'p', 'chud-finale-narration', stg.narration));
-      if (stg.turns.length > 0) {
-        const turnsBox = makeEl(doc, 'div', 'chud-finale-turns');
-        for (const turn of stg.turns) {
-          const row = makeEl(doc, 'div', 'chud-finale-turn');
-          row.append(
-            makeEl(doc, 'strong', 'chud-finale-speaker', `${turn.speakerName}: `),
-            makeEl(doc, 'span', 'chud-finale-line', `"${turn.line}"`)
-          );
-          turnsBox.appendChild(row);
-        }
-        body.appendChild(turnsBox);
-      }
-      body.appendChild(makeEl(doc, 'div', 'chud-finale-tell', stg.visibleTell));
-
+      head.appendChild(makeEl(doc, 'h2', 'chud-modal-title', titles[activeFractureIdx]));
+      const body = makeEl(doc, 'div', 'chud-finale-slot');
+      body.appendChild(sceneLine);
       const foot = makeEl(doc, 'footer', 'chud-modal-foot');
-      const btnSkipToBooth = makeBtn(doc, 'bt', 'PROCEED TO FREIGHT BOOTH');
+      foot.appendChild(subtitleButton);
+      const btnSkipToBooth = makeBtn(doc, 'bt', 'SKIP');
       const btnNextStage = makeBtn(
         doc,
         'bt pr chud-finale-btn-primary',
-        activeFractureIdx + 1 < FRACTURE_SEQUENCE_STAGES.length ? 'NEXT STAGE' : 'OPEN FREIGHT BOOTH'
+        activeFractureIdx + 1 < FRACTURE_SEQUENCE_STAGES.length ? 'CONTINUE' : 'OPEN FREIGHT BOOTH'
       );
       btnSkipToBooth.addEventListener('click', () => enterFreightBooth());
       btnNextStage.addEventListener('click', () => stepNextFractureStage());
@@ -742,7 +755,6 @@ export function createCampaignInteractivePanels(
       options.engine.setFlag('ending:explicit_dock_ordered', true);
       uiStage = 'fracture_sequence';
       activeFractureIdx = 0;
-      fractureStageTimerSec = options.reducedMotion ? 999 : 3.4;
       renderFractureStageModal();
     };
 
@@ -796,11 +808,11 @@ export function createCampaignInteractivePanels(
         return;
       }
 
-      if (uiStage === 'fracture_sequence' && !options.reducedMotion) {
-        fractureStageTimerSec -= dtSec;
-        if (fractureStageTimerSec <= 0) {
-          stepNextFractureStage();
-        }
+      if (narration && (uiStage === 'fracture_sequence' || uiStage === 'epilogue')) {
+        const duration = narration.durationMs + 900;
+        elapsedMs += speechClock.advance(options.audio, elapsedMs, duration, dtSec * 1000);
+        syncLine();
+        if (uiStage === 'fracture_sequence' && !options.reducedMotion && elapsedMs >= duration) stepNextFractureStage();
       }
     };
   }
@@ -827,6 +839,7 @@ export function createCampaignInteractivePanels(
     tick,
     isModalBlockingInput: () => finaleModalOpen,
     dispose: () => {
+      if (options.kind === 'ending') options.audio.stopBroadcast();
       if (typeof root.remove === 'function') root.remove();
       else root.parentNode?.removeChild?.(root);
     },

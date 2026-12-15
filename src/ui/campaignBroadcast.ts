@@ -2,6 +2,7 @@
  * the playhead in live and archive playback. The deterministic player also
  * supports silent play and scene seeks without an audio device.
  */
+import { CampaignSpeechClock } from './campaignSpeechClock.js';
 import { FACTION_BRIEF_META } from './frontCommanders.js';
 import { HORIZON_SPECS } from '../assets/campaign/horizons.js';
 import { resolveAssetUrl } from '../engine/assetUrl.js';
@@ -299,15 +300,12 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   const ownedAudio = options.audioPlayer === undefined ? createCampaignLiveAudioPlayer() : null;
   const audioPlayer = options.audioPlayer ?? ownedAudio;
   let lastCaption = '';
-  let lastClockMs = 0;
-  let stalledMs = 0;
+  let clock = new CampaignSpeechClock();
   let chimePlayed = false;
   const stopScene = () => {
     if (ownedAudio) ownedAudio.stopAll();
     else audioPlayer?.stopBroadcast();
     lastPlayedAudioBeatKey = '';
-    lastClockMs = 0;
-    stalledMs = 0;
   };
 
   const autoTickEnabled =
@@ -398,8 +396,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
       if (audioPlayer && activeBeat && !finished && audioBeatKey !== lastPlayedAudioBeatKey) {
         lastPlayedAudioBeatKey = audioBeatKey;
         chimePlayed = false;
-        lastClockMs = 0;
-        stalledMs = 0;
+        clock = new CampaignSpeechClock();
         audioPlayer.setPaused(state.status === 'paused');
         // Guarantee opening-film starts ./assets/music/campaign/vesper-opening-nine.mp3 even if beat cues omit score.
         if (script.id === 'opening-film') {
@@ -527,16 +524,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     const before = player.getState();
     if (before.status !== 'playing' || !before.activeSubtitle) return before;
     const cue = before.activeSubtitle;
-    let delta = dtMs;
-    const clock = audioPlayer?.getBroadcastTimeMs?.();
-    if (clock != null) {
-      // A slow decode or a buffering pause must hold the picture. The final
-      // millisecond belongs to the media until ended, even on the last slide.
-      stalledMs = clock > lastClockMs ? 0 : stalledMs + Math.min(250, dtMs);
-      lastClockMs = clock;
-      if (stalledMs < 15000) delta = Math.max(0, Math.min(cue.endMs - 1, cue.startMs + clock) - before.elapsedMs);
-      else audioPlayer?.stopBroadcast();
-    }
+    const delta = clock.advance(audioPlayer, before.elapsedMs - cue.startMs, cue.endMs - cue.startMs, dtMs);
     const next = player.advance(delta);
     sync();
     return next;

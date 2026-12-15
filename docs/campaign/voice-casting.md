@@ -4,7 +4,7 @@
 
 This casting bible defines the vocal identities, source permissions, ElevenLabs MCP provenance, spatial/medium filter chains, timed transcripts, alternate readings, and silent-mode readable parity for **MALFUTURE: The Last District**.
 
-The canonical runtime contracts live in [voiceCatalog.ts](../../src/engine/campaign/voiceCatalog.ts) and [voiceController.ts](../../src/engine/campaign/voiceController.ts), backed by 75 local 96 kbps mono MP3 recordings and [provenance.json](../../assets/sfx/voices/en/campaign/provenance.json) under `assets/sfx/voices/en/campaign/`, verified end-to-end by [campaignVoice.test.ts](../../tests/campaignVoice.test.ts).
+The field and radio contracts live in [voiceCatalog.ts](../../src/engine/campaign/voiceCatalog.ts) and [voiceController.ts](../../src/engine/campaign/voiceController.ts), backed by 75 local 96 kbps mono MP3 recordings and [provenance.json](../../assets/sfx/voices/en/campaign/provenance.json) under `assets/sfx/voices/en/campaign/`, verified end-to-end by [campaignVoice.test.ts](../../tests/campaignVoice.test.ts).
 
 ---
 
@@ -13,46 +13,46 @@ The canonical runtime contracts live in [voiceCatalog.ts](../../src/engine/campa
 Campaign voices move continuously between private rooms, open streets, municipal tannoys, iron gate horns, sterile orbital faceplates, and unreliable fading radios. Medium filters color the space and hardware — never the identity of the speaker:
 
 - **Core vocal invariance**: Every character retains a single primary ElevenLabs `voice_id` and delivery cadence across private, public, and degraded channels. When Chair Venn drops from an outdoor PA speaker into a captured cab mic (`ironbloom-08`), or Pell moves from private confession (`glassbone-05`) to the brass quarry-to-filter radio (`chitin-09`), the bandwidth tightens while phrasing, pitch center, and rhythm remain immediately recognizable.
-- **One deliberate narrative exception — The Director’s Voice Change**: From Day 1 (`aurelia-01`) through the Day 11 cancellation desk (`aurelia-08`), the Orbital Director wears Grandmother Gale’s inherited throat microphone and gold faceplate (`pFZP5JQG7iQjIQuC4Bku`, patrician British RP on `orbital_telemetry`). The moment the Director broadcasts June’s 05:17 sea-gate photograph to Vesper, the board revokes the inherited voice mid-breath, leaving the Director’s own small, high, unfiltered native voice (`lx89UDneDIMTZMGHnvS1` on `private_close`). The speaker ID (`orbital-director`) never changes; the acoustic medium and timbre shift permanently.
-- **Zero remote runtime playback**: All 75 voice recordings ship locally under `assets/sfx/voices/en/campaign/*.mp3` and resolve exclusively via `resolveAssetUrl()` from `src/engine/assetUrl.ts`. No runtime CDN or streaming dependency is permitted.
+- **One deliberate narrative exception — The Director’s Voice Change**: From Day 1 (`aurelia-01`) through the Day 11 cancellation desk (`aurelia-08`), the Orbital Director wears Grandmother Gale’s inherited throat microphone and gold faceplate (`hpp4J3VqNfWAUOO0d1Us`, formal American English on `orbital_telemetry`). The moment the Director broadcasts June’s 05:17 sea-gate photograph to Vesper, the board revokes the inherited voice mid-breath, leaving the Director’s own small, high, unfiltered native voice (`lx89UDneDIMTZMGHnvS1` on `private_close`). The speaker ID (`orbital-director`) never changes; the acoustic medium and timbre shift permanently.
+- **Zero remote runtime playback**: All 120 campaign recordings ship under `assets/sfx/voices/en/campaign/` and resolve exclusively via `resolveAssetUrl()` from `src/engine/assetUrl.ts`. No runtime CDN or streaming dependency is permitted.
 
 ---
 
 ## 2. Campaign Cast & Source Permissions
 
-All 34 ElevenLabs speech masters were synthesized under the authenticated ElevenLabs MCP **Starter** paid account (`tier: "starter"`, `status: "active"`) using verified voice IDs returned by `creative_list_voices` (`model_id: "eleven_flash_v2_5"`, `generations_count: 1`), inside shared flow **`pRUcXEmpdNppwtKXbNm2`**. Paid-tier commercial synthesis rights cover all local packaged outputs; local downloads are explicitly approved by Issue `#348`; no raw voice models are redistributed and no talent endorsement is implied.
+The English cast uses locally packaged ElevenLabs recordings. The original sessions used Flash 2.5. The American recast and narrated scenes use Eleven v4. The source ledgers identify the take and voice used for each role in flow `pRUcXEmpdNppwtKXbNm2`.
 
 | Speaker ID (`#327`) | Character | Faction | ElevenLabs `voice_id` | Voice Name & Category | Mediums | Vocal Direction & Identity Invariants |
 | --- | --- | --- | --- | --- | --- | --- |
 | `pell` | **Pell** | Glassbone | `XrExE9yKIg1WjnnlVkGX` | Matilda (`premade`) | `private_close`, `street_witness`, `radio_unreliable` | Weary, matter-of-fact American alto; holds unmistakable phrasing from quiet Bed 12 briefings to Day-12 brass radio. |
 | `tik` | **Tik** | Chitin | `cgSgspJ2msm6clMCkdW9` | Jessica (`premade`) | `private_close`, `radio_unreliable` | Bright, light, singular youthful voice — never insect-layered; survives bathhouse shaft radio fading. |
-| `aunt-coil` | **Aunt Coil** | Rustborn | `cVOjvbxC2c4mOyGcx3AH` | Jessica — Engaging, textured (`professional`) | `private_close`, `radio_unreliable` | Smoky, wry road-mechanic alto; dry timing cuts through both cab chatter and Harbor Exchange CB static. |
+| `aunt-coil` | **Aunt Coil** | Rustborn | `FNhoq0qHG3T8YOWzBtd6` | Allison (`professional`) | `private_close`, `radio_unreliable` | Southern US road mechanic with dry timing and a quick retort. Keep the twang through the CB filter. |
 | `venn` | **Chair Venn** | Ironbloom | `pqHfZKP75CvOlQylNhV4` | Bill (`premade`) | `public_tannoy`, `radio_unreliable`, `private_close` | Weathered older American baritone; deliberate union-hall cadence survives the thin M8 cab microphone. |
-| `orris` | **First Director Orris** | Aurelia | `JBFqnCBsd6RMkjVDRZzb` | George (`premade`) | `orbital_telemetry`, `public_tannoy`, `radio_unreliable`, `private_close` | Poised British boardroom baritone; RP diction stays clear across Spire carrier dropouts. |
+| `orris` | **First Director Orris** | Aurelia | `pNInz6obpgDQGcFmaJgB` | Adam (`premade`) | `orbital_telemetry`, `public_tannoy`, `radio_unreliable`, `private_close` | A composed American boardroom voice. Crisp consonants carry through Spire dropouts. |
 | `june` | **June** | Aurelia | `EXAVITQu4vr4xnSDxMaL` | Sarah (`premade`) | `private_close`, `radio_unreliable`, `orbital_telemetry` | Calm, attentive young American voice; immediate contrast against Orris even on a shared gold faceplate. |
-| `orbital-director` *(pre-change)* | **Orbital Director** *(Borrowed Gale Voice)* | Aurelia | `pFZP5JQG7iQjIQuC4Bku` | Lily (`premade`) | `orbital_telemetry` | Weighted, patrician British RP throat-mic voice inherited from Grandmother Gale (Days 1–11 pre-broadcast). |
+| `orbital-director` *(pre-change)* | **Orbital Director** *(Borrowed Gale Voice)* | Aurelia | `hpp4J3VqNfWAUOO0d1Us` | Bella (`premade`) | `orbital_telemetry` | A formal American voice inherited from Grandmother Gale until the Day 11 broadcast. |
 | `orbital-director` *(post-change)* | **Orbital Director** *(Native Voice)* | Aurelia | `lx89UDneDIMTZMGHnvS1` | Bloom (`professional`) | `private_close` | Small, delicate, unadorned native voice exposed mid-breath when Gale’s faceplate voice is revoked (`aurelia-08` / `09`). |
 | `forge-marshal` / `gate-scale` | **Gate 47 & Scale** | Ironbloom | `nPczCjzI2devNBz1zQrb` | Brian (`premade`) | `gate_megaphone` | Deep, calm municipal baritone projected through Gate 47’s industrial horn across Day 1 scale, Day 12 lowering, and archival tape. |
 | `tack` | **Tack** | Ironbloom | `iP95p4xoKVk53GoZ742B` | Chris (`premade`) | `street_witness`, `private_close` | Warm, quick-footed working-class voice; contrasts clearly with Venn’s elder weight and Gate 47’s horn. |
 | `nine-driver` | **Number Nine Driver** | Neutral | `cjVigY5qzO86Huf0OWal` | Eric (`premade`) | `public_tannoy`, `radio_unreliable` | Calm, courteous municipal transit tenor delivering the 31-kilo Bell fare like routine passenger service. |
 | `sweeper` | **Night Service Sweeper** | Neutral | `SAz9YHcvj6GT2YYXdXww` | River (`premade`) | `radio_unreliable`, `street_witness` | Dry, unhurried, gender-neutral civic road-machine voice from Day 5 viaduct call to Day 10 Pentad carpet. |
-| `sunday` | **Mayor Sunday** | Rustborn | `hpp4J3VqNfWAUOO0d1Us` | Bella (`premade`) | `public_tannoy`, `street_witness` | Warm, steady matriarchal alto; unflappable civic warmth contrasting with Coil’s drier edge. |
+| `sunday` | **Mayor Sunday** | Rustborn | `nyQ6Ftl3gFwx4EgtQvN1` | Dolly (`professional`) | `public_tannoy`, `street_witness` | Warm Southern drawl and unhurried civic authority. Sunday also reads the Rustborn closing passage. |
 | `long-mother` | **Long Mother** | Chitin | `xlicDQTKpL4FQEp0IehJ` | Autumn (`professional`) | `street_witness`, `private_close` | Deep smoky alto carrying immense patience; sharp register contrast against Tik’s solo voice. |
-| `noreen-fruit` | **Noreen Fruit (88.4)** | Neutral | `Xb7hH8MSUJpSbSDYk0k2` | Alice (`premade`) | `radio_unreliable` | Warm British late-night radio host handling live 88.4 FM air checks and polite soap-color corrections. |
-| `radio-announcer` / `yard-clerk` | **Union Radio & Joint Yard Clerk** | Ironbloom / Neutral | `onwK4e9ZLuTAKqWW03F9` | Daniel (`premade`) | `public_tannoy` | Crisp formal public-service broadcaster reading Triad recall terms and Fracture lift calls. |
+| `noreen-fruit` | **Noreen Fruit (88.4)** | Neutral | `R3QJYqqioGZ3Zw1ia9En` | Erin – Rock Radio Storyteller (`professional`) | `radio_unreliable` | American late-night host handling live 88.4 FM air checks and soap-color corrections. |
+| `radio-announcer` / `yard-clerk` | **Union Radio & Joint Yard Clerk** | Ironbloom / Neutral | `HWWrpkZp1tOF9N7Hko0Y` | Jeff Wells (`professional`) | `public_tannoy` | Clear American public address voice reading Triad recall terms and Fracture lift calls. |
 | `salvager-orange-cab` | **Orange-Cab Salvager** | Neutral | `CwhRBWXzGAHq8TQ4Fs17` | Roger (`premade`) | `street_witness` | Laid-back street baritone on Pentad Concourse during Broadcast 1 (*The Missing Note*). |
 
 ---
 
-## 3. ElevenLabs MCP Credit & Packaging Ledger
+## 3. Original #348 session ledger (historical)
 
 - **Shared ElevenLabs Flow ID**: `pRUcXEmpdNppwtKXbNm2` (*MALFUTURE Campaign Voices (#348)*)
 - **Model**: `eleven_flash_v2_5` (`generations_count: 1` for every master)
 - **Total Masters Synthesized**: **34** (plus **6** deterministic `ffmpeg` spatial/medium/transition derivations = **40 packaged MP3s**)
 - **Encoding**: 44.1 kHz, mono (1 ch), 96 kbps CBR MP3, zero ID3 padding bloat (~3.02 MB total across all 40 files)
-- **Loudness & True Peak Audit**: Every packaged MP3 sits strictly inside `CATEGORY_LOUDNESS_BUDGETS.voice` (**−19.0 to −14.0 LUFS**, measured range **−17.8 to −16.5 LUFS**) with zero clipping (measured true peaks **−3.6 to −1.3 dBFS**, strictly below the **−1.0 dBFS** ceiling).
+- **Loudness & True Peak Audit**: The original masters sat inside `CATEGORY_LOUDNESS_BUDGETS.voice` (**−19.0 to −14.0 LUFS**, measured range **−17.8 to −16.5 LUFS**) with zero clipping (measured true peaks **−3.6 to −1.3 dBFS**, strictly below the **−1.0 dBFS** ceiling).
 - **Credits Spent (`#348`)**: **1,814.50 billed credits** (`1,815` account usage delta from `59,582` → `61,397`; **23,819 credits remaining** out of `85,216` — 18.1% of the 10,000-credit budget cap).
-- **Full per-file provenance**: [assets/sfx/voices/en/campaign/provenance.json](../../assets/sfx/voices/en/campaign/provenance.json) records every file’s `voiceId`, `flowId`, `nodeId`, `sessionId`, `generationId`, `modelId`, `sourcePermission`, measured `durationMs`, EBU R128 `integratedLufs` / `truePeakDbfs`, and spectral metrics.
+- **Current per-file provenance**: [assets/sfx/voices/en/campaign/provenance.json](../../assets/sfx/voices/en/campaign/provenance.json) records every file’s `voiceId`, `flowId`, `nodeId`, `sessionId`, `generationId`, `modelId`, `sourcePermission`, measured `durationMs`, EBU R128 `integratedLufs` / `truePeakDbfs`, and spectral metrics.
 
 ---
 
@@ -73,10 +73,10 @@ All six medium presets protect the **2.7 kHz speech intelligibility pocket** and
 
 | Comparison Pair | File A → File B | Measured Shift (Verified via `ffprobe` / PCM Spectrum) |
 | --- | --- | --- |
-| **Director’s Voice Change** | `director_pre_change_gale_mic.mp3` → `director_post_change_native.mp3` | Centroid drops **1350 Hz → 730 Hz** (`−620 Hz`); orbital midrange presence (1.5–4 kHz) releases **26.2% → 2.0%** (`−24.2 pp`), with `director_au08_midbreath_shift.mp3` bridging mid-breath at **1124 Hz / 11.9%**. |
+| **Director’s Voice Change** | `director_pre_change_gale_mic.mp3` → `director_post_change_native.mp3` | The centroid drops from 1,752 Hz to 730 Hz. Presence at 1.5–4 kHz falls from 46.4% to 2.0%. The transition uses the same two source takes. |
 | **Chair Venn Open PA vs Cab Mic** | `venn_ib08_had_the_floor.mp3` → `venn_ib08_cab_thin.mp3` | Low-band body drops **82.9% → 58.1%** (`−24.8 pp`) while narrow cab presence jumps **17.0% → 41.9%** (`+24.9 pp`). |
 | **Gate 47 Present vs Archival Tape** | `gate47_ib09_pleasant_day.mp3` → `gate47_ib09_archival_decade.mp3` | Both hold Gate 47’s horn profile (`~54–55%` low / `~44–46%` horn band) while archival tape narrows upper centroid **1617 Hz → 1382 Hz**. |
-| **Orris Clear PA vs Spire Breakup** | `orris_hearing_sunday_count.mp3` → `orris_hearing_aurelia_breakup.mp3` | Low band drops **76.5% → 51.9%** with two controlled carrier dips while preserving British RP clarity. |
+| **Orris Clear PA vs Spire Breakup** | `orris_hearing_sunday_count.mp3` → `orris_hearing_aurelia_breakup.mp3` | Low-band energy falls from 83.5% to 79.3% while two carrier dips interrupt the sentence. |
 | **Pell Direct Witness vs Brass Radio** | `pell_gb09_handover_witness.mp3` → `pell_gb09_radio_relay.mp3` | High-band air rolls off **3.1% → 0.8%** and centroid tightens **2112 Hz → 1677 Hz** across the brass relay line. |
 | **Tik Close vs Bathhouse Shaft Radio** | `tik_ch01_get_out.mp3` → `tik_gb08_radio_fading.mp3` | Midband concentration rises **25.9% → 50.3%** with subterranean shaft reflection and fade modulation. |
 
@@ -106,3 +106,19 @@ All six medium presets protect the **2.7 kHz speech intelligibility pocket** and
 The [mission sheets](operations/README.md) supply the opening exchanges. For the 28 previously silent mission openings, [field dispatches](../../src/game/campaign/narrative/fieldDispatches.ts) adapt a short exchange into one speaker's account. The same text drives the briefing, timed transcript and offline caption. Seven more readings keep later confessions, handovers and closing scenes out of the opening brief. Ten missions retain their original leads. The first transmission plays at briefing, can be replayed there, and continues across deployment. Tack answers the scale on the return to Gate 47.
 
 The second session used 1,836 credits for 35 additional Flash 2.5 masters on the original flow. This brings the total to 69 masters and 75 packaged recordings. All new takes use the nine returning cast voices listed above. The [ledger](../../assets/sfx/voices/en/campaign/provenance.json) records the source, script, mono encode, measured loudness, true peak and duration for each take. Tack’s original recording combined his first greeting with the final approach. The first chapter now ends the take after “Hello, Forty-Seven.” A separate Day 12 reading carries the second half. The original session accounting in section 3 is historical.
+
+## 8. English story recordings
+
+The [opening and three public broadcasts](../../assets/sfx/voices/en/campaign/broadcasts/provenance.json) have 32 different edits. The [ending](../../assets/sfx/voices/en/campaign/broadcasts/finale-provenance.json) has six Fracture scenes, two passenger outcomes and five command closings. These 45 edits ship alongside the 75 field recordings. The ledgers describe the selected performances. Their credit totals cover the source jobs used in the edits and exclude superseded sessions.
+
+Erin (`R3QJYqqioGZ3Zw1ia9En`) tells the story in American English. Her voice stays the same when the player changes commands. The opening runs from “Somebody tied a red bathing cap” through “kitchen chairs” in one take. Keep the telling conversational through the end of the sentence. Use pauses for the turn of a scene. The actors can still lean into humor, surprise and disbelief. [ElevenLabs performance directions](https://elevenlabs.io/docs/overview/capabilities/text-to-speech/best-practices) stay in the session notes, outside the subtitles.
+
+Rustborn speakers have distinct Southern US voices. Dolly plays Mayor Sunday, Allison plays Aunt Coil and Boone (`xiyHt09wl4mDxnQ0J8kE`) plays Scrapjack. Boone and Bella also voice the [English Rustborn and Aurelia radio calls](../../tools/voice-scripts/english-radio-provenance.json). Other languages keep their existing game audio. Translated campaign speech is deferred.
+
+### Mixing and timing
+
+- The narrator's median pace across 37 passages is 138 words per minute. Adjust pace and median pitch independently, keeping the pitch contour of individual words. Match the spectrum against the opening and ride the gain between sentences before leveling the scene.
+- The direct signal carries the consonants. Mix in a formant-preserving double a fourth below at 14.5%, a 12-band vocoder at 8.4% (97 and 146 Hz carriers) and a narrow radio return at 9% (67 Hz modulation and a 5.26 ms delay). Gate the hiss with the speech envelope. These layers are baked into the recording. Playing it through the tactical vocoder again would double the effect.
+- Finished story files measure −17.65 to −17.50 LUFS with true peaks at or below −1.53 dBTP. The street and rain beds use separate gain trims of 0.29 and 0.098. One ambience loop plays at a time and fades in over 800 ms. Hold music under the speech through pauses.
+- [Cue times](../../src/game/campaign/broadcasts/recordings.ts) follow the encoded English track. [Playback](../../src/ui/campaignSpeechClock.ts) holds the picture during loading, speech and pause. Missing audio uses the authored scene clock. The tram chimes after “rings twice.” The third note stays reserved for the Fracture.
+- Keep the subtitle slot fixed even when empty. Start with subtitles off and show only the spoken lines when enabled. The written ending preserves the player's individual passenger and route choices.

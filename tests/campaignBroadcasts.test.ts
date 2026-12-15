@@ -23,6 +23,8 @@ import {
   type BroadcastStageResolutionOptions,
   type ResolvedBroadcastScript,
 } from '../src/game/campaign/broadcasts/index.js';
+import { sceneTrack } from '../src/game/campaign/broadcasts/recordings.js';
+import { mp3DurationSeconds } from './helpers.js';
 import { createCampaignBroadcastStage } from '../src/ui/campaignBroadcast.js';
 import { installGlobalFakeDom } from './testDom.js';
 
@@ -611,4 +613,36 @@ test('media time holds the image across buffering and pause. A finished or unava
     stage.dispose();
     dom.restore();
   }
+});
+
+test('story masters keep a single speaking voice and their encoded timing through the finale', () => {
+  const dir = join(ROOT, 'assets/sfx/voices/en/campaign/broadcasts');
+  const narrators = new Set<string>();
+  const files = new Set<string>();
+  for (const ledger of ['provenance.json', 'finale-provenance.json']) {
+    const { takes, scenes } = JSON.parse(readFileSync(join(dir, ledger), 'utf8')) as {
+      takes: { speaker: string; voiceId: string; direction: string; narrationMaster?: { wpm: number } }[];
+      scenes: { file: string; durationMs: number; integratedLufs: number; truePeakDbfs: number }[];
+    };
+    for (const take of takes) {
+      if (take.speaker !== 'narrator') continue;
+      narrators.add(take.voiceId);
+      assert.doesNotMatch(take.direction, /\[[^\]]*(whisper|softly|quietly|hushed)/i);
+      assert.ok(take.narrationMaster && take.narrationMaster.wpm <= 150, take.direction);
+    }
+    for (const scene of scenes) {
+      files.add(scene.file);
+      const track = sceneTrack(scene.file.slice(0, -4));
+      const encodedMs = mp3DurationSeconds(readFileSync(join(ROOT, track.path))) * 1000;
+      // Raw MP3 frame counts include the Info frame, encoder delay and final padding.
+      const frameMs = (1152 * 1000) / 44100;
+      const overhead = encodedMs - track.durationMs;
+      assert.ok(overhead >= -1 && overhead <= frameMs * 3 + 1, scene.file);
+      assert.equal(track.durationMs, scene.durationMs);
+      assert.equal(track.cues.at(-1)?.endMs, scene.durationMs);
+      assert.ok(Math.abs(scene.integratedLufs + 17.5) < 1 && scene.truePeakDbfs <= -1, scene.file);
+    }
+  }
+  assert.equal(narrators.size, 1);
+  assert.equal(files.size, 45);
 });

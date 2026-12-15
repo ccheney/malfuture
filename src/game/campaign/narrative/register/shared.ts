@@ -290,7 +290,7 @@ export const SHARED_SCRIPT_ENTRIES: readonly ScriptEntry[] = Object.freeze([
             'public_frequency',
             { required: ['aurelia-visit-2-limo-driven'] }
           ),
-          'Somebody sent a very big car. (The sweeper greets you by name and clears a clean path straight to the microphone.)',
+          'Somebody sent a very big car. I know your voice from the viaduct, Director. Let me clear a path for you.',
           src('docs/campaign/operations/aurelia/home.md', 'After High water mark · The very big car', [33, 33]),
           'local_choice'
         ),

@@ -1,0 +1,432 @@
+{
+  "flowId": "pRUcXEmpdNppwtKXbNm2",
+  "provider": "ElevenLabs",
+  "model": "eleven_v4",
+  "production": "English narration and cast. Local masters only. Narrator combines direct speech with a 14.5% formant-preserving lower double, 8.4% 12-band 97/146 Hz carrier vocoder, 67 Hz modulation at reduced depth, 5.26 ms comb delay and gated hiss. See docs/campaign/voice-casting.md.",
+  "credits": 2709.345,
+  "takes": [
+    {
+      "key": "yard-1",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "VB89E0rnl0AjVVFkZdw2",
+      "sessionId": "s7flKKaWnp4cFAuzFSBS",
+      "generationId": "wKg1yLoI2CVJbStnc2Dm",
+      "direction": "[warm conversational storytelling] The Striker crosses the white paint. All the lamps go out, except one, over the lathe. On the workshop floor, a half-finished vehicle stands up on its wheels.",
+      "duration": 10.32,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 175.67,
+        "f0": 169.36,
+        "originalWpm": 163,
+        "wpm": 138,
+        "ratio": 1.181743552448169,
+        "pitchRatio": 0.9495867251095804
+      }
+    },
+    {
+      "key": "yard-2",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "5u9PKTJcD9o6nEIzTxab",
+      "sessionId": "oJSLSTGsw2xZPGZxcm4w",
+      "generationId": "NhKRbdva1Bxd3hk6phx9",
+      "direction": "[slowly] For a few seconds, the Bell does exactly what everyone hoped. [short pause] The clerk strikes the first district off the list.",
+      "duration": 9.12,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 150.89,
+        "f0": 163.59,
+        "originalWpm": 132,
+        "wpm": 125,
+        "ratio": 1.0493395595123798,
+        "pitchRatio": 1.0776148187421302
+      }
+    },
+    {
+      "key": "yard-clerk-1",
+      "speaker": "dispatch",
+      "voiceId": "HWWrpkZp1tOF9N7Hko0Y",
+      "voice": "Jeff Wells - Authoritative and Deep",
+      "nodeId": "yKijK7L8jR6hzdxuvZRH",
+      "sessionId": "ejb1M9Kiv6v55m0RTswc",
+      "generationId": "G6QSBfVzykJBYTM8Z0Xl",
+      "direction": "[briskly] Helios away. Next, Triad.",
+      "duration": 2.48,
+      "accent": "american"
+    },
+    {
+      "key": "yard-triad-1",
+      "speaker": "forge-marshal",
+      "voiceId": "nPczCjzI2devNBz1zQrb",
+      "voice": "Brian - Deep, Resonant and Comforting",
+      "nodeId": "WBhSDm9b1AZwaFB2itvO",
+      "sessionId": "Ho2wxIPV5ENHxncsXOYO",
+      "generationId": "kEl9Z3U3y5be7RXdm7R9",
+      "direction": "[confused] We're up already.",
+      "duration": 1.68,
+      "accent": "american"
+    },
+    {
+      "key": "yard-clerk-2",
+      "speaker": "dispatch",
+      "voiceId": "HWWrpkZp1tOF9N7Hko0Y",
+      "voice": "Jeff Wells - Authoritative and Deep",
+      "nodeId": "xmTilmipJIYz2loFz6M8",
+      "sessionId": "oXQ5JgDNSxQqsCbhnrZr",
+      "generationId": "VEfdZEAJ3Ietl4veld49",
+      "direction": "[concerned] Can you put somebody on who can see the street?",
+      "duration": 2.56,
+      "accent": "american"
+    },
+    {
+      "key": "yard-triad-2",
+      "speaker": "forge-marshal",
+      "voiceId": "nPczCjzI2devNBz1zQrb",
+      "voice": "Brian - Deep, Resonant and Comforting",
+      "nodeId": "7338QnYCEqmp6hsyT9lh",
+      "sessionId": "yIG8DqUpb8GrQtrBCdIf",
+      "generationId": "5frpk46klPiSuKhJyhtJ",
+      "direction": "[hushed] I can see underneath it.",
+      "duration": 1.84,
+      "accent": "american"
+    },
+    {
+      "key": "yard-3",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "5IBSsp0qN4CGDXnpwF5G",
+      "sessionId": "Uehn3UyzRW1WQA37GLvf",
+      "generationId": "D2UI5x58pQWJftumF5Hm",
+      "direction": "[warm conversational storytelling] A drain cover lifts half an inch. Water stands up in a clear column, with a fish turning inside. [short pause] Across the canal, a laundromat lifts out of the row. In its window, our own street rises faster.",
+      "duration": 13.52,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 171.55,
+        "f0": 169.21,
+        "originalWpm": 164,
+        "wpm": 137,
+        "ratio": 1.1942971264739701,
+        "pitchRatio": 0.9683095307490526
+      }
+    },
+    {
+      "key": "yard-4",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "gvqvIMsvf6XkfinI7tqv",
+      "sessionId": "zCXrvIZo71haaQP6i3br",
+      "generationId": "P5mXf7NuISuzLyjvJz9e",
+      "direction": "[warm conversational storytelling] Under the sea, the roots have joined the platforms together. Every stop on the line has called for passage. Tack trips the spare ring into place. For one beautiful turn it holds. [short pause] Then the teeth of the first ring come up through the second.",
+      "duration": 15.52,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 177.62,
+        "f0": 168.2,
+        "originalWpm": 170,
+        "wpm": 140,
+        "ratio": 1.2182182426801929,
+        "pitchRatio": 0.9410280373831775
+      }
+    },
+    {
+      "key": "yard-5",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "ue92AMaYKGpfD92KNbRQ",
+      "sessionId": "KZqPRL78R8I3PLiZ59Hw",
+      "generationId": "f7ksjId0zMVwldK8H4Jt",
+      "direction": "[awed] A square of cottages takes the polar shelf up with it. Three old quarry cuts open all the way down to light. The sea rises in shining ropes and breaks into a billion pieces of ice.",
+      "duration": 13.12,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 196.25,
+        "f0": 170.27,
+        "originalWpm": 165,
+        "wpm": 139,
+        "ratio": 1.187426283218056,
+        "pitchRatio": 0.8678343949044586
+      }
+    },
+    {
+      "key": "yard-6",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "oKjs0Xp8KtREGfz3YjNd",
+      "sessionId": "Z16tzZeyNhf8b5TayDJm",
+      "generationId": "gjn3uKxLUSWTb1c15QS8",
+      "direction": "[warm conversational storytelling] A highway sign points into space. [short pause] Behind it hangs Vesper, with three bright wounds around the pole. [pause] On the Striker’s little tray, a circle of ticket paper.",
+      "duration": 10.8,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 177.82,
+        "f0": 168.05,
+        "originalWpm": 150,
+        "wpm": 138,
+        "ratio": 1.090443101297918,
+        "pitchRatio": 0.9401608368012596
+      }
+    },
+    {
+      "key": "after-pool",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "yMsV3JXK4wgXQlzMUs3E",
+      "sessionId": "vGnFWKFm7OPjBu9Hhs0N",
+      "generationId": "nYMD5LzYur9ELmVb55TT",
+      "direction": "[storytelling] Eleven months later, under the old municipal pool, all five commands bring a piece of the new case. [short pause] A runner carries a Core into the yard. A machine finishes early. [warmly] For once, the roof stays on.",
+      "duration": 13.52,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 174.69,
+        "f0": 167.86,
+        "originalWpm": 160,
+        "wpm": 129,
+        "ratio": 1.2427086461185197,
+        "pitchRatio": 0.9539601579941611
+      }
+    },
+    {
+      "key": "after-hospital",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "4cbKF7ibT86xpqBrJb52",
+      "sessionId": "68uGLqKYupHn1ryAvO04",
+      "generationId": "GvELciBVG43F0vdQOeDT",
+      "direction": "[warm conversational storytelling] The drawings go out free. Before the broadcast ends, two armies have laid claim to a Core on the hospital roof. [short pause] By dawn, a construction yard stands at either end of the avenue.",
+      "duration": 11.52,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 161.16,
+        "f0": 165.27,
+        "originalWpm": 172,
+        "wpm": 137,
+        "ratio": 1.255,
+        "pitchRatio": 1.019776619508563
+      }
+    },
+    {
+      "key": "after-ironbloom",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "3LBSbyuE6ebjVWauNAuY",
+      "sessionId": "g1l80x17fmwZdKBejxxg",
+      "generationId": "8BYl4R5D5mQIzgAcW5HO",
+      "direction": "[warmly] At six minutes past six, Tack reaches your old number. He asks for a name instead. [short pause] You give him the name of the street on the outside of the gate.",
+      "duration": 9.12,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 197.8,
+        "f0": 171.75,
+        "originalWpm": 197,
+        "wpm": 145,
+        "ratio": 1.3656170099615594,
+        "pitchRatio": 0.8623660262891809
+      }
+    },
+    {
+      "key": "after-glassbone",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "aCSwC3xHUbHiCi6gHj6O",
+      "sessionId": "JHIkhDNgFg4XiKUrNli1",
+      "generationId": "RxXG4wkTRrc2LzHLP7gf",
+      "direction": "[warm conversational storytelling] Pell switches off the collective line. She gets it wrong twice. [short pause] The third time through, she plays the whole departure chime by herself.",
+      "duration": 8.4,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 166.29,
+        "f0": 167.88,
+        "originalWpm": 164,
+        "wpm": 141,
+        "ratio": 1.1672784518339352,
+        "pitchRatio": 0.9935612484214326
+      }
+    },
+    {
+      "key": "after-chitin",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "xfFVcULOJdMenRgxB8kX",
+      "sessionId": "UrocHr5UBs821ltgr6zK",
+      "generationId": "l5W7fioo3jAZc65wBoj1",
+      "direction": "[warm conversational storytelling] You turn the drawing over to share it. In one corner, in scratches small enough to miss, are two words. [short pause] For you. [pause] You fold it back up.",
+      "duration": 10,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 170.31,
+        "f0": 167.31,
+        "originalWpm": 162,
+        "wpm": 139,
+        "ratio": 1.1662686567164178,
+        "pitchRatio": 0.9741218953672715
+      }
+    },
+    {
+      "key": "after-aurelia",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "RUj2flXCDiQlKDl8r8Nu",
+      "sessionId": "mfbbM6oaFmCpFZtAZNQq",
+      "generationId": "qxmBR4hFqodtXBEANhWs",
+      "direction": "[warm conversational storytelling] Orris calls to file a claim for the loss of one planet. June gets as far as the box for the name of the owner. [short pause] They spend the rest of the afternoon on the line.",
+      "duration": 9.6,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 170.22,
+        "f0": 166.95,
+        "originalWpm": 219,
+        "wpm": 146,
+        "ratio": 1.4982876712328768,
+        "pitchRatio": 0.9745470567500882
+      }
+    },
+    {
+      "key": "after-rustborn",
+      "speaker": "sunday",
+      "voiceId": "nyQ6Ftl3gFwx4EgtQvN1",
+      "voice": "Dolly - Southern Hospitality",
+      "nodeId": "HMtZBoj7xm1TuKrICllp",
+      "sessionId": "zEPX8loeNsCAkOl0tulL",
+      "generationId": "Vs8Mm87luMJaZDuHicW4",
+      "direction": "[softly] Sunday’s odometer turns through a long row of zeroes. She switches off the engine. [pause] For the first time in eighty-four years, you hear somebody knocking on the front door.",
+      "duration": 12.4,
+      "accent": "en-us-southern"
+    }
+  ],
+  "scenes": [
+    {
+      "file": "yard-1.mp3",
+      "parts": [
+        "yard-1"
+      ],
+      "durationMs": 12856,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.37
+    },
+    {
+      "file": "yard-2.mp3",
+      "parts": [
+        "yard-2",
+        "yard-clerk-1",
+        "yard-triad-1",
+        "yard-clerk-2",
+        "yard-triad-2"
+      ],
+      "durationMs": 19323,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.19
+    },
+    {
+      "file": "yard-3.mp3",
+      "parts": [
+        "yard-3"
+      ],
+      "durationMs": 16807,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.19
+    },
+    {
+      "file": "yard-4.mp3",
+      "parts": [
+        "yard-4"
+      ],
+      "durationMs": 19427,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.07
+    },
+    {
+      "file": "yard-5.mp3",
+      "parts": [
+        "yard-5"
+      ],
+      "durationMs": 16239,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.36
+    },
+    {
+      "file": "yard-6.mp3",
+      "parts": [
+        "yard-6"
+      ],
+      "durationMs": 12417,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.22
+    },
+    {
+      "file": "after-pool.mp3",
+      "parts": [
+        "after-pool"
+      ],
+      "durationMs": 17271,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.16
+    },
+    {
+      "file": "after-hospital.mp3",
+      "parts": [
+        "after-hospital"
+      ],
+      "durationMs": 15051,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.24
+    },
+    {
+      "file": "after-ironbloom.mp3",
+      "parts": [
+        "after-ironbloom"
+      ],
+      "durationMs": 13065,
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.3
+    },
+    {
+      "file": "after-glassbone.mp3",
+      "parts": [
+        "after-glassbone"
+      ],
+      "durationMs": 10453,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.29
+    },
+    {
+      "file": "after-chitin.mp3",
+      "parts": [
+        "after-chitin"
+      ],
+      "durationMs": 12169,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.24
+    },
+    {
+      "file": "after-aurelia.mp3",
+      "parts": [
+        "after-aurelia"
+      ],
+      "durationMs": 14997,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.66
+    },
+    {
+      "file": "after-rustborn.mp3",
+      "parts": [
+        "after-rustborn"
+      ],
+      "durationMs": 13048,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.58
+    }
+  ]
+}

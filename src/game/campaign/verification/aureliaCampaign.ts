@@ -1150,9 +1150,8 @@ function runAureliaBroadcastAlignmentAudit(): AureliaBroadcastAlignmentAudit {
 
   const visitedSweeperLine = b3Visited.beats.find((b) => b.id === 'b3-06-very-big-car')?.turns[0]?.line ?? '';
   const declinedSweeperLine = b3Declined.beats.find((b) => b.id === 'b3-06-very-big-car')?.turns[0]?.line ?? '';
-  const b3SweeperVisitedMatches = visitedSweeperLine.toLowerCase().includes('greets you by name');
-  const b3SweeperDeclinedMatches =
-    declinedSweeperLine === 'Somebody sent a very big car.' && !declinedSweeperLine.toLowerCase().includes('name');
+  const b3SweeperVisitedMatches = visitedSweeperLine.includes('I know your voice from the viaduct, Director.');
+  const b3SweeperDeclinedMatches = declinedSweeperLine === 'Somebody sent a very big car.';
 
   return Object.freeze({
     openingHorizonIntact,

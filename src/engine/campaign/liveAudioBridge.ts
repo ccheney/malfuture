@@ -340,6 +340,9 @@ export function resolveCampaignCueMediaUrl(
     };
   }
 
+  if (cueId === 'sfx:amb_rain_metal')
+    return { kind: 'ambience', url: resolveAssetUrl('./assets/sfx/amb_rain_metal.mp3') };
+
   if (cueId.startsWith('sfx:')) {
     const stem = cueId.slice('sfx:'.length);
     return { kind: 'sfx', url: resolveAssetUrl(`./assets/sfx/${stem}.mp3`) };
@@ -389,6 +392,13 @@ export function createCampaignLiveAudioPlayer(
   let chimeStartedAtBeat: string | null = null;
   const activeSfx = new Set<HTMLAudioElement>();
   let lastBeatId: string | null = null;
+  let ambienceFade: ReturnType<typeof globalThis.setInterval> | null = null;
+  let ambienceLevel = 1;
+  let ambienceGain = DISTRICT_AMBIENCE_BASE_GAIN as number;
+  const clearAmbienceFade = () => {
+    if (ambienceFade !== null) globalThis.clearInterval(ambienceFade);
+    ambienceFade = null;
+  };
 
   const clearCrossfadeTimer = (): void => {
     if (crossfadeTimer !== null) {
@@ -409,7 +419,11 @@ export function createCampaignLiveAudioPlayer(
   };
 
   const applyVolumes = (): void => {
-    const duck = voiceSpeaking ? VOICE_SPEAKING_DUCK_FACTOR : 1.0;
+    // Keep the bed steady through breaths and between consecutive shots.
+    // The rain measures -14 LUFS and the street -23.6. Their gains put both
+    // about 16 dB below the -17.5 LUFS dialogue with equal slider settings.
+    const cinematic = lastBeatId !== null;
+    const duck = cinematic ? 0.37 : voiceSpeaking ? VOICE_SPEAKING_DUCK_FACTOR : 1.0;
     const masterEff = muted ? 0 : masterVol;
     const scoreEff = muted || musicMuted ? 0 : masterVol;
 
@@ -419,16 +433,20 @@ export function createCampaignLiveAudioPlayer(
       }
     }
     if (ambEl) {
-      ambEl.volume = safeClamp(masterEff * sfxVol * DISTRICT_AMBIENCE_BASE_GAIN * duck, 0, 1);
+      ambEl.volume = safeClamp(
+        masterEff * sfxVol * ambienceLevel * (cinematic ? ambienceGain : DISTRICT_AMBIENCE_BASE_GAIN * duck),
+        0,
+        1
+      );
     }
     if (voiceEl) {
       voiceEl.volume = safeClamp(masterEff * voiceVol, 0, 1);
     }
     if (chimeEl) {
-      chimeEl.volume = safeClamp(masterEff * sfxVol * 0.84, 0, 1);
+      chimeEl.volume = safeClamp(masterEff * sfxVol * (cinematic ? 0.39 : 0.84), 0, 1);
     }
     for (const sfx of activeSfx) {
-      sfx.volume = safeClamp(masterEff * sfxVol * 0.78, 0, 1);
+      sfx.volume = safeClamp(masterEff * sfxVol * (cinematic ? 0.22 : voiceSpeaking ? 0.38 : 0.78), 0, 1);
     }
   };
 
@@ -557,11 +575,24 @@ export function createCampaignLiveAudioPlayer(
       if (!paused && ambEl.paused) safePlay(ambEl);
       return;
     }
+    clearAmbienceFade();
     stopAudioElement(ambEl);
     ambEl = createAudioElement(url);
     ambUrl = url;
     if (!ambEl) return;
     ambEl.loop = true;
+    ambienceGain = url.endsWith('/amb_rain_metal.mp3') ? 0.098 : 0.29;
+    ambienceLevel = lastBeatId ? 0 : 1;
+    if (ambienceLevel === 0) {
+      let step = 0;
+      ambienceFade = globalThis.setInterval(() => {
+        if (paused) return;
+        step++;
+        ambienceLevel = (1 - Math.cos((Math.PI * step) / 20)) / 2;
+        if (step >= 20) clearAmbienceFade();
+        applyVolumes();
+      }, 40);
+    }
     applyVolumes();
     if (!paused) safePlay(ambEl);
   };
@@ -693,6 +724,7 @@ export function createCampaignLiveAudioPlayer(
     // Earlier standalone readings must not interrupt it.
     if (beat.speechPath) playVoiceUrl(resolveAssetUrl(beat.speechPath), true);
     let voiceFired = Boolean(beat.speechPath);
+    let bed: string | null = null;
     for (const cueId of beat.audioCueIds) {
       if (cueId === 'chime:3note:fracture') continue;
       let resolvedBeatVoiceCueId = cueId;
@@ -712,13 +744,14 @@ export function createCampaignLiveAudioPlayer(
       } else if (media.kind === 'score') {
         playScoreUrl(media.url);
       } else if (media.kind === 'ambience') {
-        playAmbienceUrl(media.url);
+        bed = media.url;
       } else if (isChimeCueId(cueId)) {
         playChimeUrl(media.url, beat.id);
       } else {
         playSfxUrl(media.url);
       }
     }
+    if (bed) playAmbienceUrl(bed);
   };
 
   const playMissionScore = (commandId: CampaignCommandId, role: CampaignLiveScoreRole = 'quiet'): void => {
@@ -825,6 +858,7 @@ export function createCampaignLiveAudioPlayer(
   };
 
   const stopAmbience = (): void => {
+    clearAmbienceFade();
     stopAudioElement(ambEl);
     ambEl = null;
     ambUrl = null;

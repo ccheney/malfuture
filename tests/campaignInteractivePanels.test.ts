@@ -229,6 +229,11 @@ describe('CampaignInteractivePanels', () => {
       btnExplicitDock.click();
       expect(ctrl.isModalBlockingInput()).toBe(true);
 
+      expect(audio.playBroadcastBeat).toHaveBeenCalledWith(expect.objectContaining({ id: 'yard-1' }));
+      expect(ctrl.root.querySelector('.chud-finale-tell')).toBeNull();
+      expect(ctrl.root.querySelector<HTMLElement>('.chud-finale-dialogue')!.hidden).toBe(true);
+      ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-subtitles')!.click();
+      expect(ctrl.root.querySelector<HTMLElement>('.chud-finale-dialogue')!.hidden).toBe(false);
       // Step through all 6 Fracture stages -> verifies horizon transitions & Stage-5 3-note chime
       for (let s = 0; s < 6; s++) {
         const nextStageBtn = ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-btn-primary')!;
@@ -276,6 +281,8 @@ describe('CampaignInteractivePanels', () => {
       }
       expect(audio.playCue).toHaveBeenCalledWith('sfx:campaign/rustborn_closing_knock');
 
+      expect(audio.playBroadcastBeat).toHaveBeenCalledWith(expect.objectContaining({ id: 'after-rustborn' }));
+      expect(audio.playFractureThreeNoteChime).toHaveBeenCalledTimes(1);
       // Final Manifest Card -> RECORD MANIFEST & FINISH sets `the-fracture-last-lift:docked = true`
       const manifestRows = ctrl.root.querySelectorAll('.chud-manifest-row');
       expect(manifestRows.length).toBeGreaterThanOrEqual(4);
@@ -383,7 +390,14 @@ describe('CampaignInteractivePanels', () => {
 
     // 3. FIFO voice queue plays second line after first ends, and interrupt preempts immediately
     const prevAudio = globalThis.Audio;
-    const created: Array<{ url: string; paused: boolean; listeners: Record<string, () => void> }> = [];
+    const created: Array<{
+      url: string;
+      paused: boolean;
+      loop: boolean;
+      volume: number;
+      currentTime: number;
+      listeners: Record<string, () => void>;
+    }> = [];
     class FakeAudio {
       url: string;
       preload = 'auto';
@@ -426,7 +440,39 @@ describe('CampaignInteractivePanels', () => {
       expect(created.length).toBe(3);
       expect(created[2].url).toContain('pell_gb01_good_job.mp3');
       player.stopAll();
+
+      vi.useFakeTimers();
+      player.setVolumes({ master: 1, music: 1, sfx: 1, voice: 1 });
+      player.playBroadcastBeat({
+        id: 'of-03-second-circuit',
+        speechPath: './assets/sfx/voices/en/campaign/broadcasts/of-03-second-circuit.mp3',
+        audioCueIds: ['comm:amb:vesper-busy-street-bed', 'sfx:amb_rain_metal', 'comm:sfx:tram-ticket-punch-doors'],
+      });
+      const active = created.filter((item) => !item.paused);
+      const rain = active.find((item) => item.url.endsWith('amb_rain_metal.mp3'))!;
+      expect(active.filter((item) => item.loop)).toEqual([rain]);
+      expect(rain.volume).toBe(0);
+      vi.advanceTimersByTime(400);
+      expect(rain.volume).toBeCloseTo(0.049, 3);
+      player.setPaused(true);
+      vi.advanceTimersByTime(600);
+      expect(rain.volume).toBeCloseTo(0.049, 3);
+      player.setPaused(false);
+      vi.advanceTimersByTime(400);
+      expect(rain.volume).toBeCloseTo(0.098, 3);
+      const narration = active.find((item) => item.url.endsWith('of-03-second-circuit.mp3'))!;
+      expect(narration.volume).toBe(1);
+      expect(active.find((item) => item.url.endsWith('tram_ticket_punch_doors.mp3'))?.volume).toBeCloseTo(0.22);
+      narration.currentTime = 8.75;
+      expect(player.getBroadcastTimeMs?.()).toBe(8750);
+      narration.listeners.ended();
+      expect(player.getBroadcastTimeMs?.()).toBeNull();
+      expect(rain.volume).toBeCloseTo(0.098, 3);
+      player.stopAll();
+      expect(rain.paused).toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
     } finally {
+      vi.useRealTimers();
       (globalThis as unknown as { Audio: unknown }).Audio = prevAudio;
     }
   });

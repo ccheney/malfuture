@@ -377,5 +377,5 @@
 }
 .campaign-broadcast-stage.is-reduced-motion .cb-art-plate {animation: none;transition: none;}
 @media (prefers-reduced-motion: reduce) {
-  .campaign-broadcast-stage:not(.is-reduced-motion) .cb-art-plate { animation: none;transition:none; }
+  :where(:root:not([data-reduced-motion='false'])) .campaign-broadcast-stage:not(.is-reduced-motion) .cb-art-plate { animation: none;transition:none; }
 }

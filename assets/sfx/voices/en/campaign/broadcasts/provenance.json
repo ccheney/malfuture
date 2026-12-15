@@ -2,96 +2,168 @@
   "flowId": "pRUcXEmpdNppwtKXbNm2",
   "provider": "ElevenLabs",
   "model": "eleven_v4",
-  "production": "English narration and cast. Local masters only. Broadcast edits use a parallel filtered return, 67 Hz sine modulation, 5.26 ms delay and a gated noise floor. See docs/campaign/voice-casting.md.",
-  "credits": 5393.0,
+  "production": "English narration and cast. Local masters only. Narrator combines direct speech with a 14.5% formant-preserving lower double, 8.4% 12-band 97/146 Hz carrier vocoder, 67 Hz modulation at reduced depth, 5.26 ms comb delay and gated hiss. See docs/campaign/voice-casting.md.",
+  "credits": 5556.5,
   "takes": [
     {
       "key": "of-01",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "kgu9bWuA1KVhlo5ZFc9L",
-      "sessionId": "8HBOjSAC5j46IGhFKLJX",
-      "generationId": "XWOPcQIDINCA5KLcCutv",
-      "direction": "[warmly] Somebody tied a red bathing cap to the mirror of the Number Nine. [short pause] A boy in a yellow coat runs alongside, slapping the windows. His mother catches him by the hood. [softly] The luggage racks are full of kitchen chairs.",
-      "duration": 13.52
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "LYSpNfoeYQOhXNVTz6pT",
+      "sessionId": "8qjA9otSHWIdV4mjdVgY",
+      "generationId": "sBJM7Pig8Hj3t9PCIzN5",
+      "direction": "[warm conversational storytelling] Somebody tied a red bathing cap to the mirror of the Number Nine. A boy in a yellow coat runs alongside, slapping the windows. His mother catches him by the hood. The luggage racks are full of kitchen chairs.",
+      "duration": 13.12,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 175.69,
+        "f0": 168.19,
+        "originalWpm": 178,
+        "wpm": 142,
+        "ratio": 1.255,
+        "pitchRatio": 0.9494979793955262
+      }
     },
     {
       "key": "of-02",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "Bi6TuybipfN9apQlveWc",
-      "sessionId": "I1zSXKahDT4CjVul1TRN",
-      "generationId": "k4k82ZGzM18vRc25XLMs",
-      "direction": "[quietly] Through the pool windows, a woman stands at the end of the high board. Beyond her, a ship lifts out of the sea on a column of white fire. [pause] She waits for the water to settle.",
-      "duration": 11.6
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "bh3suZjf6QaCXEzksFzs",
+      "sessionId": "VzJsV6sTxUMIeQWoERIR",
+      "generationId": "tFQLqkzsLxEwNnwD2FjI",
+      "direction": "[warm conversational storytelling] Through the pool windows, a woman stands at the end of the high board. Beyond her, a ship lifts out of the sea on a column of white fire. [pause] She waits for the water to settle.",
+      "duration": 11.84,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 162.51,
+        "f0": 166.58,
+        "originalWpm": 182,
+        "wpm": 146,
+        "ratio": 1.2495372084413179,
+        "pitchRatio": 1.012717371238693
+      }
     },
     {
       "key": "of-03",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "Y3DGpNs2EMIhRGPtsZkK",
-      "sessionId": "6zfl25lR8jLTlPGKFGlS",
-      "generationId": "js4s2foSnlEz4PdnUyuJ",
-      "direction": "[slowly] The tram comes round the bend again. [short pause] The boy is gone. A tree has grown through the roof and died there. Fifty feet of green water cover the pool. [quietly] The ticket punch is down to the cardboard.",
-      "duration": 14
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "hNMFDVA2hB9SJDcGgRXv",
+      "sessionId": "3J1UxxpBO0mAztgUObdb",
+      "generationId": "yvcdniQLVUerjAZjTqnU",
+      "direction": "[warm conversational storytelling] The tram comes round the bend again. [short pause] The boy is gone. A tree has grown through the roof and died there. Fifty feet of green water cover the pool. The ticket punch is down to the cardboard.",
+      "duration": 12.16,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 161.52,
+        "f0": 165.27,
+        "originalWpm": 183,
+        "wpm": 145,
+        "ratio": 1.255,
+        "pitchRatio": 1.0178826151560179
+      }
     },
     {
       "key": "of-04",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "J2nUoaigrx4gTdm7uGZl",
-      "sessionId": "wsndD2e4tk9Eb038Lya6",
-      "generationId": "Soj8OHp1W6aAd1iQzWcU",
-      "direction": "[softly] The driver turns its porcelain face towards the empty seats.",
-      "duration": 4.08
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "7SQA7YznJaIAuXES3LlR",
+      "sessionId": "ZMs4P0q4W20HFXOtlEa9",
+      "generationId": "Fc4GFliReB5Xz49gxcRW",
+      "direction": "[warm conversational storytelling] The driver turns its porcelain face towards the empty seats.",
+      "duration": 3.84,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 167.82,
+        "f0": 165.87,
+        "originalWpm": 156,
+        "wpm": 131,
+        "ratio": 1.1895798597607947,
+        "pitchRatio": 0.9860529138362532
+      }
     },
     {
       "key": "of-04b",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "9oLF1RFZnFlBeBHNYD3K",
-      "sessionId": "fzB4tr5Jtr4eBZnlaHsp",
-      "generationId": "XulWHhnZgQGEufqv9YIw",
-      "direction": "[quietly] The doors open. Seawater pours out onto dry pavement.",
-      "duration": 4.64
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "WsbmZX15KF5bkdfBK3by",
+      "sessionId": "0MWzp8OSKykhdYxomzCJ",
+      "generationId": "hlHSBKcV3hsHnRUiwBGw",
+      "direction": "[warm conversational storytelling] The doors open. Seawater pours out onto dry pavement.",
+      "duration": 4.64,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 146.45,
+        "f0": 162.72,
+        "originalWpm": 116,
+        "wpm": 113,
+        "ratio": 1.03,
+        "pitchRatio": 1.1051314441789006
+      }
     },
     {
       "key": "of-05",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "seOZU58D8a9xTp1TPe6t",
-      "sessionId": "PLaPkw5MLhCm5PzdysHk",
-      "generationId": "rrrJaDpKdaPZgmOhj6sC",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "ytqndurXoSaKQGzMr7Km",
+      "sessionId": "VwxMo6bUmApirscrQrPP",
+      "generationId": "fdAX0uAjxs0Kjwf0jJp8",
       "direction": "[curious] A steel wedge idles at the curb. Beside it, a courier balances on a point of glass. Something with too many knees unfolds from a drain. A gold coupe floats above the puddles. [wryly] Last comes a truck with a kitchen chair bolted to the back.",
-      "duration": 16.72
+      "duration": 16.16,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 164.99,
+        "f0": 164.48,
+        "originalWpm": 167,
+        "wpm": 138,
+        "ratio": 1.2112280183242206,
+        "pitchRatio": 1.0000503060791563
+      }
     },
     {
       "key": "of-06",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "vfQJWbhtCsNW2RtST5Ue",
-      "sessionId": "NKMkvRVOyd0T19cTc736",
-      "generationId": "7wQYLYrmYpHu0PkhFrMH",
-      "direction": "[warmly] Beyond the roofs lies an ocean the color of tea. The city lights still join along the unbroken curve of Vesper. [short pause] The tram rings twice. [hushed] Somewhere under the ocean, something very big rings back.",
-      "duration": 14.64
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "nYBlxk6edmqqZjKVSSV4",
+      "sessionId": "uMFJIv3dhmavhyljjI6f",
+      "generationId": "mhLnnBudmsvE7BP7exgD",
+      "direction": "[warm conversational storytelling] Beyond the roofs lies an ocean the color of tea. The city lights still join along the unbroken curve of Vesper. [short pause] The tram rings twice. Somewhere under the ocean, something very big rings back.",
+      "duration": 13.76,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 171.26,
+        "f0": 167.35,
+        "originalWpm": 148,
+        "wpm": 131,
+        "ratio": 1.1300380888613084,
+        "pitchRatio": 0.9696613336447507
+      }
     },
     {
       "key": "b1-01",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "f3Ow87OcbNhtUVibyQ46",
-      "sessionId": "rd6cillIAR7kSswbdpPl",
-      "generationId": "8s5dLtGkDkbrMPvxsWfx",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "IyUJ4qQk2Hrp7xeTJ3ia",
+      "sessionId": "fjzySxhqTUzWu3Y7iZzV",
+      "generationId": "yJNGIT0kEKCb13cA2Ahc",
       "direction": "[storytelling] The night before the tram came up, a salvager at Pentad Concourse tried to buy half a ticket. His passenger had no legs.",
-      "duration": 7.92
+      "duration": 8,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 182.98,
+        "f0": 170.29,
+        "originalWpm": 172,
+        "wpm": 138,
+        "ratio": 1.2543864013266999,
+        "pitchRatio": 0.918442452727074
+      }
     },
     {
       "key": "reply-1",
@@ -102,7 +174,8 @@
       "sessionId": "19LdNw6a4tauKRiXppAI",
       "generationId": "B3TJB6NQwr6uciRuluNK",
       "direction": "[briskly] Do you occupy a seat?",
-      "duration": 1.6
+      "duration": 1.6,
+      "accent": "american"
     },
     {
       "key": "reply-2",
@@ -113,7 +186,8 @@
       "sessionId": "UugrPqdfS9y2m0sWiQ5j",
       "generationId": "yebZdH6arWULpe6ii9ku",
       "direction": "[deadpan] I'm occupying his glove compartment.",
-      "duration": 2.48
+      "duration": 2.48,
+      "accent": "american"
     },
     {
       "key": "reply-3",
@@ -124,18 +198,28 @@
       "sessionId": "CuDqor9HkCybN26a80qc",
       "generationId": "OUXsQLZZDoUvARQ8s2LG",
       "direction": "[cheerfully] Then you'll get an excellent view on the bends.",
-      "duration": 2.8
+      "duration": 2.8,
+      "accent": "american"
     },
     {
       "key": "b1-02",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "KZyyrM3PWnmKRRcA3JR1",
-      "sessionId": "oeuSANltRcDKRW0H22wA",
-      "generationId": "KcKLftEpKZmwD7myKzIp",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "iANYUSP7ZwcDLrkZq5eE",
+      "sessionId": "HVyIeNS5FTSicJLuBlQl",
+      "generationId": "MJJtceNlWaFzWAUcRBs6",
       "direction": "[warmly] At the first note, the whole queue stands up. The salvager lifts his passenger onto the roof of the cab.",
-      "duration": 6.96
+      "duration": 6.96,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 191.44,
+        "f0": 171.08,
+        "originalWpm": 172,
+        "wpm": 140,
+        "ratio": 1.2328196183831799,
+        "pitchRatio": 0.8853677392394483
+      }
     },
     {
       "key": "reply-4",
@@ -146,7 +230,8 @@
       "sessionId": "MlhV2nWzQktVCTaSErsL",
       "generationId": "ugLG8KDqihOgAUywHXFS",
       "direction": "[curious] What do I do?",
-      "duration": 1.44
+      "duration": 1.44,
+      "accent": "american"
     },
     {
       "key": "reply-5",
@@ -157,7 +242,8 @@
       "sessionId": "JQM5F9nLOP9RvYPEeOIn",
       "generationId": "NcgIyTyKUTKeqgk8friM",
       "direction": "[softly] You listen for the Bell.",
-      "duration": 1.76
+      "duration": 1.76,
+      "accent": "american"
     },
     {
       "key": "reply-6",
@@ -168,7 +254,8 @@
       "sessionId": "nBgd9EIZfXUXG9c2EPgP",
       "generationId": "yVC0W5AREweaR6Y2gAIY",
       "direction": "[confused] I thought we lost it.",
-      "duration": 1.6
+      "duration": 1.6,
+      "accent": "american"
     },
     {
       "key": "reply-7",
@@ -179,18 +266,28 @@
       "sessionId": "BYH2EgP0MinYnQmTuQHb",
       "generationId": "nTur2OIlGeXBWQGiOICv",
       "direction": "[dryly] Well, it wouldn't be much of a job if we knew where it was.",
-      "duration": 3.44
+      "duration": 3.44,
+      "accent": "american"
     },
     {
       "key": "b1-03",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "3oZ8U8ZR0TnxX82xtw5L",
-      "sessionId": "x421p4VLgZ4TfwggxnVU",
-      "generationId": "0H49bIyuwKtcujF2lcXB",
-      "direction": "[softly] The second note dies away. Everyone waits.",
-      "duration": 3.68
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "xiY0xOpURhjMrOGdz5gi",
+      "sessionId": "mcPZiVE1ILgHW7AVl2IS",
+      "generationId": "3zSDbvqjnMFjtxwlguu4",
+      "direction": "[warm conversational storytelling] The second note dies away. Everyone waits.",
+      "duration": 3.68,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 140.69,
+        "f0": 157.76,
+        "originalWpm": 114,
+        "wpm": 111,
+        "ratio": 1.03,
+        "pitchRatio": 1.1434167318217356
+      }
     },
     {
       "key": "reply-8",
@@ -201,40 +298,68 @@
       "sessionId": "bK98rP06S4sfC3TaCh9c",
       "generationId": "ulaGM4RGQ5rCUALPw8DJ",
       "direction": "[curious] What's it sound like?",
-      "duration": 1.52
+      "duration": 1.52,
+      "accent": "american"
     },
     {
       "key": "b1-03b",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "6NaDuabSTJAdK83kSTIG",
-      "sessionId": "CmDKDfWDLnPoL9TjlWzJ",
-      "generationId": "aTFmYk8Mn3iKimNKrgvK",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "xw69P8gWhWuDUIV2cSY2",
+      "sessionId": "9peSDOU56jId5ZQLLxRV",
+      "generationId": "o07ByjqMLVWFOK6m40xE",
       "direction": "[amused] The salvager starts to hum. Someone picks a different note. [warmly] Soon the whole platform is singing, each in a slightly different key.",
-      "duration": 9.44
+      "duration": 9.04,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 195.57,
+        "f0": 173.18,
+        "originalWpm": 146,
+        "wpm": 128,
+        "ratio": 1.144982315560839,
+        "pitchRatio": 0.8702607761926676
+      }
     },
     {
       "key": "b1-04",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "zIMhv77cWRomLWpCzCnd",
-      "sessionId": "4nzUXnOf9X2HlKomFMj6",
-      "generationId": "KEN8cEfvqzgiAK3WVETW",
-      "direction": "[quietly] At dawn, the Number Nine climbs the ramp. A little circle of ticket paper falls through a hole in the floor.",
-      "duration": 6.72
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "OFz7VR4npFSmVeLYnBt3",
+      "sessionId": "JZTdpnPIExYxJ5ds82eN",
+      "generationId": "G5b44COaoLcMv3iSGIkU",
+      "direction": "[warm conversational storytelling] At dawn, the Number Nine climbs the ramp. A little circle of ticket paper falls through a hole in the floor.",
+      "duration": 6.88,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 192.09,
+        "f0": 170.2,
+        "originalWpm": 183,
+        "wpm": 146,
+        "ratio": 1.2543803759158967,
+        "pitchRatio": 0.8829470560674684
+      }
     },
     {
       "key": "b2-01",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "jMgoK7IalEuBnlSVtszP",
-      "sessionId": "caLvNYtuFlglPmxFxrK9",
-      "generationId": "exljKWoTTXgrPTb0gB2u",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "QCggog21yVOBD2oGzsjD",
+      "sessionId": "OtZQEWDIlkYspJGCWDf5",
+      "generationId": "jQU8gPAn9oArw7iXI41a",
       "direction": "[storytelling] A call comes in from the end of the viaduct. Under a white lamp, a street sweeper waits. Its brush is down to a few stiff wires.",
-      "duration": 8.8
+      "duration": 8.64,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 160.03,
+        "f0": 165.05,
+        "originalWpm": 188,
+        "wpm": 149,
+        "ratio": 1.255,
+        "pitchRatio": 1.0257770418046617
+      }
     },
     {
       "key": "reply-9",
@@ -245,18 +370,20 @@
       "sessionId": "Cmw5njeNY1osCFXrNkIK",
       "generationId": "GPxexiiLUkBGC91bGNWT",
       "direction": "[patiently] It says every twenty minutes.",
-      "duration": 2.48
+      "duration": 2.48,
+      "accent": "american"
     },
     {
       "key": "reply-10",
       "speaker": "dispatch",
-      "voiceId": "onwK4e9ZLuTAKqWW03F9",
-      "voice": "Daniel - Steady Broadcaster",
-      "nodeId": "vpf5B8ICyjmRP703xOzO",
-      "sessionId": "fR0Xsjf0BoXfGPYcTxxo",
-      "generationId": "cj9rQWClIR6pps1jggoH",
+      "voiceId": "HWWrpkZp1tOF9N7Hko0Y",
+      "voice": "Jeff Wells - Authoritative and Deep",
+      "nodeId": "e8SGHZETdpGnGBsht4kO",
+      "sessionId": "LQz2At2KKAe0bgKQCEF2",
+      "generationId": "SbcVtmDNip7kPpVbKbgg",
       "direction": "[briskly] You're calling from a closed section.",
-      "duration": 2.16
+      "duration": 2.08,
+      "accent": "american"
     },
     {
       "key": "reply-11",
@@ -267,29 +394,40 @@
       "sessionId": "nANRKOM4Ruq90K6pk3HB",
       "generationId": "yzznrbriW4INMh8wrfdR",
       "direction": "[confused] Where's the open section?",
-      "duration": 2
+      "duration": 2,
+      "accent": "american"
     },
     {
       "key": "b2-02",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "ICGFs3EriKaP1fPqFoBa",
-      "sessionId": "3oQmCdds97wgn7hrZVP2",
-      "generationId": "U2MCugjMwCnlt9rqYH8E",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "bPcrrFb0O9s5toYUyNL8",
+      "sessionId": "ikPDhBJB2IFHbuphHLbe",
+      "generationId": "u1ApSSr1gEDyHL8z8fDZ",
       "direction": "[matter of fact] The nearest medicine route passes within a few yards of the stop. [short pause] Then somebody turns the map sideways. [dryly] It's nine floors up.",
-      "duration": 8.32
+      "duration": 8.64,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 175.15,
+        "f0": 166.72,
+        "originalWpm": 153,
+        "wpm": 124,
+        "ratio": 1.2342994902033044,
+        "pitchRatio": 0.9519012275192692
+      }
     },
     {
       "key": "reply-12",
       "speaker": "dispatch",
-      "voiceId": "onwK4e9ZLuTAKqWW03F9",
-      "voice": "Daniel - Steady Broadcaster",
-      "nodeId": "U9i6eTi1ghghawArGFLt",
-      "sessionId": "FemOWj84HfEAB5aNAjbA",
-      "generationId": "p5o4ciX0sBbWGQWpS889",
+      "voiceId": "HWWrpkZp1tOF9N7Hko0Y",
+      "voice": "Jeff Wells - Authoritative and Deep",
+      "nodeId": "bBjYWuT7JZiEFN8U4Rgh",
+      "sessionId": "y5gPdrVPpXWPnlIJQYme",
+      "generationId": "pVU7JgggX6FY4wBkNosF",
       "direction": "[cautiously] Can you get up stairs?",
-      "duration": 1.92
+      "duration": 2.24,
+      "accent": "american"
     },
     {
       "key": "reply-13",
@@ -300,18 +438,28 @@
       "sessionId": "a6mFLvAWQ6NW735e7lMN",
       "generationId": "Lx8MnrPMrORIlRe4ySmp",
       "direction": "[dryly] Going down's all right.",
-      "duration": 1.84
+      "duration": 1.84,
+      "accent": "american"
     },
     {
       "key": "b2-03",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "qx1numICO9648CqMlpbs",
-      "sessionId": "A5ubqRSdGLK4iUFxehl1",
-      "generationId": "sLIOP9WTJ56l6OqTCluY",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "GkEthJCteO6u4sLFDaMz",
+      "sessionId": "mdMr6YYwAsSP2lm0lNDh",
+      "generationId": "JRlRlKLdDfkCr69A0GUh",
       "direction": "[calmly] Dispatch puts the call through to you.",
-      "duration": 2.56
+      "duration": 2.48,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 152.88,
+        "f0": 163.57,
+        "originalWpm": 169,
+        "wpm": 146,
+        "ratio": 1.1599646486964206,
+        "pitchRatio": 1.0658006279434853
+      }
     },
     {
       "key": "reply-14",
@@ -322,84 +470,108 @@
       "sessionId": "UtvIYp7jeppDG0bxg2I7",
       "generationId": "l6tENQXu8gy6ptK1fq3W",
       "direction": "[incredulous] We're paying the current on that lamp. Who's driving?",
-      "duration": 3.52
+      "duration": 3.52,
+      "accent": "american"
     },
     {
       "key": "b2-04",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "NISR4jasDbssPFAd7YHK",
-      "sessionId": "GUAmNF74mzIxZNEmS7UX",
-      "generationId": "v0DTUQYzvTCia4Xp3yb2",
-      "direction": "[softly] One by one, the other lines come in.",
-      "duration": 2.96
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "W9kpieWeH98KmZUGnrkx",
+      "sessionId": "Fn6Mz8E33cIYOFCK3qso",
+      "generationId": "YxpW7Zfn3e6lOUGBf5w6",
+      "direction": "[warm conversational storytelling] One by one, the other lines come in.",
+      "duration": 3.04,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 158.11,
+        "f0": 164.02,
+        "originalWpm": 158,
+        "wpm": 138,
+        "ratio": 1.1471128116339124,
+        "pitchRatio": 1.0361691227626335
+      }
     },
     {
       "key": "reply-15",
       "speaker": "scrapjack",
-      "voiceId": "N2lVS1w4EtoT3dr4eOWO",
-      "voice": "Callum - Husky Trickster",
-      "nodeId": "nIc1rLIfdOoB8eC6q1ZV",
-      "sessionId": "RnopNkzjkfQjgPRE6ZH8",
-      "generationId": "Mx2ndPu0MXQTTcNrPaj4",
+      "voiceId": "xiyHt09wl4mDxnQ0J8kE",
+      "voice": "Boone - Warm Southern Country Voice",
+      "nodeId": "VJ1HcRIKX6PxeS3RbTsS",
+      "sessionId": "i25ktBTXeFNIDkAqiODo",
+      "generationId": "jIAFcn4lDh8aQUkPQ7KJ",
       "direction": "[wryly] We can put a vehicle under it if the road company takes a check.",
-      "duration": 4
+      "duration": 3.84,
+      "accent": "en-us-southern"
     },
     {
       "key": "reply-16",
       "speaker": "orbital-director",
-      "voiceId": "pFZP5JQG7iQjIQuC4Bku",
-      "voice": "Lily - Velvety Actress",
-      "nodeId": "XRCHEGK5paAhjcmPnava",
-      "sessionId": "3pfg2yVEIi3BwzI1Uo1U",
-      "generationId": "IGelueGuLRB3yHI8p4mW",
+      "voiceId": "hpp4J3VqNfWAUOO0d1Us",
+      "voice": "Bella - Professional, Bright, Warm",
+      "nodeId": "rKK1a1ekCIr66y9WhSo3",
+      "sessionId": "4gATpECh1BA71XBUnhr9",
+      "generationId": "xn82tWx3J4tK6y4YvxrJ",
       "direction": "[apologetically] We took your last one.",
-      "duration": 2
+      "duration": 1.92,
+      "accent": "american"
     },
     {
       "key": "reply-17",
       "speaker": "swarm-oracle",
-      "voiceId": "NgJT2MH21QwkYX8nxGmP",
-      "voice": "Annabell - Clear, warm female",
-      "nodeId": "z0nvu08TgtsfbEuc6qnr",
-      "sessionId": "EHrjN1gG855sEzWbEQnQ",
-      "generationId": "ut9Avj5XP1tR28wCJCe1",
+      "voiceId": "lx89UDneDIMTZMGHnvS1",
+      "voice": "Bloom - Soft, Sweet & Feminine",
+      "nodeId": "Uj9EQspiLYO3talWNfpL",
+      "sessionId": "OmpvZrDovO9WwRVa2eKp",
+      "generationId": "BTpiap1MIsQgk01YkcRa",
       "direction": "[thoughtfully] There's an entrance below. It would have to leave the brush.",
-      "duration": 3.84
+      "duration": 4,
+      "accent": "american"
     },
     {
       "key": "reply-18",
       "speaker": "prism-tactician",
-      "voiceId": "IKne3meq5aSn9XLyUdCD",
-      "voice": "Charlie - Deep, Confident, Energetic",
-      "nodeId": "qpaEAWGHgCGMzbIq5v3U",
-      "sessionId": "L4isDLCW5YFohIUm3j5t",
-      "generationId": "KWDNoRPLQOtrVFzY3OwK",
+      "voiceId": "bIHbv24MWmeRgasZH58o",
+      "voice": "Will - Relaxed Optimist",
+      "nodeId": "BY1rudNoLlldFI7TMjOx",
+      "sessionId": "LfgVzV67Dxi4G5ztBUQM",
+      "generationId": "dbo3OeTGQ0kT5hpk5dHd",
       "direction": "[concerned] How long has it been out there?",
-      "duration": 2.08
+      "duration": 2.08,
+      "accent": "american"
     },
     {
       "key": "reply-19",
       "speaker": "dispatch",
-      "voiceId": "onwK4e9ZLuTAKqWW03F9",
-      "voice": "Daniel - Steady Broadcaster",
-      "nodeId": "2jbJFBvwJq8J1BOvIpGY",
-      "sessionId": "kALrLPvsYVqcNoA71OaJ",
-      "generationId": "CgbCGpgOfMIakDPS8seQ",
+      "voiceId": "HWWrpkZp1tOF9N7Hko0Y",
+      "voice": "Jeff Wells - Authoritative and Deep",
+      "nodeId": "l2puG4bQcQFN0y6leEnl",
+      "sessionId": "oyDX3uwvgtRrEBXA3RyJ",
+      "generationId": "6dLhmqIkLx0RnG127fWf",
       "direction": "[quietly] Since the first night.",
-      "duration": 1.6
+      "duration": 1.76,
+      "accent": "american"
     },
     {
       "key": "b2-05",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "Ug4X3MIseK4UsXH33mGu",
-      "sessionId": "UPpopVbyYETgTnjUxHgG",
-      "generationId": "qu22PSq04YfoXqyFJB6E",
-      "direction": "[quietly] The sweeper goes back to work on its little patch of road.",
-      "duration": 3.52
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "z2yy6pKzTXsiI5YxU0Y7",
+      "sessionId": "S1HXzpYjmtDVjRjyn9OU",
+      "generationId": "3UdxWIfq2jyHVBsy5P62",
+      "direction": "[warm conversational storytelling] The sweeper goes back to work on its little patch of road.",
+      "duration": 3.6,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 171.71,
+        "f0": 163.52,
+        "originalWpm": 200,
+        "wpm": 146,
+        "ratio": 1.36986301369863,
+        "pitchRatio": 0.967565663036515
+      }
     },
     {
       "key": "reply-20",
@@ -410,7 +582,8 @@
       "sessionId": "qgyKC4OLXp3DbTkgo8AU",
       "generationId": "2Zxe3JM4TX1i8D0QY60y",
       "direction": "[hesitantly] Can you leave the brush?",
-      "duration": 2.32
+      "duration": 2.32,
+      "accent": "american"
     },
     {
       "key": "reply-21",
@@ -421,7 +594,8 @@
       "sessionId": "TXWn1tK5qH0BykveZ6g0",
       "generationId": "ojlS6derWgyx5aWrEVDK",
       "direction": "[deadpan] Can you leave your face?",
-      "duration": 1.84
+      "duration": 1.84,
+      "accent": "american"
     },
     {
       "key": "reply-22",
@@ -432,205 +606,272 @@
       "sessionId": "oWfgo2VP4pJC0G1N2T4w",
       "generationId": "3QLk1hoYsFeqjFTmGX7V",
       "direction": "[firmly] Give me the stop number.",
-      "duration": 1.68
+      "duration": 1.68,
+      "accent": "american"
     },
     {
       "key": "b3-01",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "IzHHqXi2PlhyWMQcvYGR",
-      "sessionId": "Oro51QPgJo1lltSjI07A",
-      "generationId": "1Ij6puqZA8HBRqNx4dZY",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "nor4h6UEtqMwQoZY9z6A",
+      "sessionId": "B9zjtyxC6ftT6NdOLuYB",
+      "generationId": "ZiZokyrpA5aBHMql9ZcY",
       "direction": "[serious] At Pentad, First Director Orris has six hundred seats to give away. He calls the mayor of Sunday to the microphone.",
-      "duration": 7.68
+      "duration": 7.44,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 158.66,
+        "f0": 164.3,
+        "originalWpm": 169,
+        "wpm": 135,
+        "ratio": 1.255,
+        "pitchRatio": 1.033166519601664
+      }
     },
     {
       "key": "reply-23",
       "speaker": "orris",
-      "voiceId": "JBFqnCBsd6RMkjVDRZzb",
-      "voice": "George - Warm, Captivating Storyteller",
-      "nodeId": "Qfye4FUq2jHKFRyT8NrI",
-      "sessionId": "DvxpBrLT9zQVKPivDInR",
-      "generationId": "iz6HDi525Dkpph4X6f5n",
+      "voiceId": "pNInz6obpgDQGcFmaJgB",
+      "voice": "Adam - Dominant, Firm",
+      "nodeId": "DF85IEbq26O8I9vrISzK",
+      "sessionId": "DfdC762uV6j6k8bzNDq6",
+      "generationId": "xCW4rUpfiLvAGz5VXQNB",
       "direction": "[formally] Madam Mayor, how many people live in Sunday?",
-      "duration": 3.28
+      "duration": 3.2,
+      "accent": "american"
     },
     {
       "key": "reply-24",
       "speaker": "sunday",
-      "voiceId": "hpp4J3VqNfWAUOO0d1Us",
-      "voice": "Bella - Professional, Bright, Warm",
-      "nodeId": "X4x7i66LXykRwcHZ9rxU",
-      "sessionId": "FLARtQiSdG1DzLw78XLc",
-      "generationId": "FeL2QT2Il6dbrR8aJCxL",
+      "voiceId": "nyQ6Ftl3gFwx4EgtQvN1",
+      "voice": "Dolly - Southern Hospitality",
+      "nodeId": "X2RmU7E3WI2FVDsHpWMk",
+      "sessionId": "6baoJc75zEk4smkunXg6",
+      "generationId": "RjTNixzi3dwHV3N8Hm8M",
       "direction": "[curious] In winter or in summer?",
-      "duration": 2.16
+      "duration": 2.24,
+      "accent": "en-us-southern"
     },
     {
       "key": "reply-25",
       "speaker": "orris",
-      "voiceId": "JBFqnCBsd6RMkjVDRZzb",
-      "voice": "George - Warm, Captivating Storyteller",
-      "nodeId": "znHtlzew2j39hVZLoXFo",
-      "sessionId": "vchS0UYTIThVpsmJHz1l",
-      "generationId": "SXn15vtTaqS3wU1pWeGb",
+      "voiceId": "pNInz6obpgDQGcFmaJgB",
+      "voice": "Adam - Dominant, Firm",
+      "nodeId": "64HI1zbqjfZre5Rax7Ic",
+      "sessionId": "8oHAGLqDCb6bXtx4bYkf",
+      "generationId": "fu5EjufZXH8E7ucFIN7a",
       "direction": "[impatiently] Today.",
-      "duration": 1.04
+      "duration": 1.04,
+      "accent": "american"
     },
     {
       "key": "reply-26",
       "speaker": "sunday",
-      "voiceId": "hpp4J3VqNfWAUOO0d1Us",
-      "voice": "Bella - Professional, Bright, Warm",
-      "nodeId": "4BCIly3VMEfOK22jDdpH",
-      "sessionId": "oSfYfzNsFPV4fLHTmy1C",
-      "generationId": "og91jHVKTrG4o8hiva5D",
+      "voiceId": "nyQ6Ftl3gFwx4EgtQvN1",
+      "voice": "Dolly - Southern Hospitality",
+      "nodeId": "fKCcLu8RRwzJxmdw502W",
+      "sessionId": "3qwVBdtyNo0aCNcQ4Kys",
+      "generationId": "IYUzMllHUGPyHWXvQ7bA",
       "direction": "[warmly] Well, there's a fellow asleep in the washhouse. He got on at the harbor. [softly] I haven't had the heart to ask if he's staying.",
-      "duration": 7.12
+      "duration": 7.76,
+      "accent": "en-us-southern"
     },
     {
       "key": "reply-27",
       "speaker": "orris",
-      "voiceId": "JBFqnCBsd6RMkjVDRZzb",
-      "voice": "George - Warm, Captivating Storyteller",
-      "nodeId": "ZUfkDLYxyw2LzlvA73mw",
-      "sessionId": "FQrUvo5pS0SfyFdkxJul",
-      "generationId": "v9VdeFeTwUK7IpvhR06B",
+      "voiceId": "pNInz6obpgDQGcFmaJgB",
+      "voice": "Adam - Dominant, Firm",
+      "nodeId": "KXPW5ZrZAJMIhKF6wZLd",
+      "sessionId": "zmrPVi5Beg57vgMDKgGy",
+      "generationId": "8FRpjr32GPXnno6Nb0W2",
       "direction": "[insistent] I have places for six hundred. Tell me how many you want.",
-      "duration": 3.52
+      "duration": 3.44,
+      "accent": "american"
     },
     {
       "key": "reply-28",
       "speaker": "sunday",
-      "voiceId": "hpp4J3VqNfWAUOO0d1Us",
-      "voice": "Bella - Professional, Bright, Warm",
-      "nodeId": "xRg8lciiuVwu28H00ybY",
-      "sessionId": "xjFDkZPaszmzJt6uypWg",
-      "generationId": "a6EuWV9rSzofXgAb2nUg",
+      "voiceId": "nyQ6Ftl3gFwx4EgtQvN1",
+      "voice": "Dolly - Southern Hospitality",
+      "nodeId": "yhH77q5wIkrCY4Eop4rW",
+      "sessionId": "njV0J3Y0mDuzbJwmPasz",
+      "generationId": "7XNz0aSYTQ1Q05qopeX0",
       "direction": "[gently] I'd like you to come down here a minute.",
-      "duration": 2
+      "duration": 2.32,
+      "accent": "en-us-southern"
     },
     {
       "key": "b3-03",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "6jZsEzqRS0H9MinVkPv3",
-      "sessionId": "1IIyLbpD6sOQA0bq2VyX",
-      "generationId": "pfyFBVGJSeXiucnSvwMv",
-      "direction": "[grave] Under the baths, Nim found a living root across the clean ditch. Six thousand people were sleeping above it. [short pause] She lowered the Bell into the diving well. Ila reversed the pumps. Pell signed a false receipt. [softly] Nim slipped through the floor of the freight lift, into the quarry rooms.",
-      "duration": 18.8
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "7dOvnNM4Q4cmJXYtIQRz",
+      "sessionId": "s8r7k6c0rK4qRbH39b6S",
+      "generationId": "Wn5NRnsGwMlUABkn9U6b",
+      "direction": "[warm conversational storytelling] Under the baths, Nim found a living root across the clean ditch. Six thousand people were sleeping above it. [short pause] She lowered the Bell into the diving well. Ila reversed the pumps. Pell signed a false receipt. Nim slipped through the floor of the freight lift, into the quarry rooms.",
+      "duration": 18.16,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 182.22,
+        "f0": 168.78,
+        "originalWpm": 162,
+        "wpm": 134,
+        "ratio": 1.2038030947417024,
+        "pitchRatio": 0.9215640434639447
+      }
     },
     {
       "key": "b3-04",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "BEwYkV2b1kLE2JSWxfr4",
-      "sessionId": "8VcYzuR8S3EfOfuydrKl",
-      "generationId": "joPxuMaWI87pxdtm7i6b",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "wTScVFyIyCNz1g1NYGo9",
+      "sessionId": "Kf4W0O8ne3u8OdGljPmN",
+      "generationId": "4Tl6PaUPAqL6tTjyXJEf",
       "direction": "[curious] Orris steps into Sunday's kitchen. A child has written the names of the districts on the floor in pencil. [short pause] Sunday reaches for a porcelain switch.",
-      "duration": 9.28
+      "duration": 9.12,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 173.79,
+        "f0": 166.89,
+        "originalWpm": 164,
+        "wpm": 131,
+        "ratio": 1.255,
+        "pitchRatio": 0.9580200241670983
+      }
     },
     {
       "key": "reply-29",
       "speaker": "sunday",
-      "voiceId": "hpp4J3VqNfWAUOO0d1Us",
-      "voice": "Bella - Professional, Bright, Warm",
-      "nodeId": "fcd9SQ8cqCNab4A71W3F",
-      "sessionId": "xmjWuvzl0aGDT6gsVDA1",
-      "generationId": "vdOPPvtaMmIFKeGLowpq",
+      "voiceId": "nyQ6Ftl3gFwx4EgtQvN1",
+      "voice": "Dolly - Southern Hospitality",
+      "nodeId": "9r7ZldYS3oIyhtLfCnmY",
+      "sessionId": "hXYbLNl4dgCa9WEDO0oT",
+      "generationId": "7ZI2vLqEsfp0w2gCWe3L",
       "direction": "[patiently] Set your heel on Helios. That's right. [short pause] Now tap.",
-      "duration": 4.4
+      "duration": 4.72,
+      "accent": "en-us-southern"
     },
     {
       "key": "reply-30",
       "speaker": "orris",
-      "voiceId": "JBFqnCBsd6RMkjVDRZzb",
-      "voice": "George - Warm, Captivating Storyteller",
-      "nodeId": "8Ge3KvYiIsXpM3EggcMS",
-      "sessionId": "QE9ZXYZYijz7F4J6u7v1",
-      "generationId": "ShPVneeSbDbypGVaM8ou",
+      "voiceId": "pNInz6obpgDQGcFmaJgB",
+      "voice": "Adam - Dominant, Firm",
+      "nodeId": "TIjuCMxeavNhVDn09rdK",
+      "sessionId": "TmmrtOmu9syXv2mycsKs",
+      "generationId": "Y0OjDmFc9Z93Jzdl7Hz6",
       "direction": "[curious] How old is that switch?",
-      "duration": 2.08
+      "duration": 2.08,
+      "accent": "american"
     },
     {
       "key": "reply-31",
       "speaker": "sunday",
-      "voiceId": "hpp4J3VqNfWAUOO0d1Us",
-      "voice": "Bella - Professional, Bright, Warm",
-      "nodeId": "LenZmhqWPwiz36gFOMXk",
-      "sessionId": "KrS0OTRWsPx6HdIRdvKm",
-      "generationId": "471XYzwa3nMyz20lbCy9",
+      "voiceId": "nyQ6Ftl3gFwx4EgtQvN1",
+      "voice": "Dolly - Southern Hospitality",
+      "nodeId": "DWjFVmJszl4ejedaqhAW",
+      "sessionId": "82P4hXICrH97CMqsppVk",
+      "generationId": "MVDibuHB7fYaERh5poH2",
       "direction": "[wryly] Older than you. Younger than me.",
-      "duration": 2.88
+      "duration": 3.36,
+      "accent": "en-us-southern"
     },
     {
       "key": "b3-05",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "NwFpInqVeRIsTfaDaCTk",
-      "sessionId": "njFXcipgMZhIqhpGQr1i",
-      "generationId": "nk45LTEEJIVhKBIthoMN",
-      "direction": "[softly] Orris takes a little paper bird from his pocket. He smooths it flat against the doorframe.",
-      "duration": 5.92
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "QZ0iGNO0NeJmPZBq2vtv",
+      "sessionId": "gJQo7iIZCN8SET3iUXAH",
+      "generationId": "eJ4dQDg4FfOEyM5qWeTX",
+      "direction": "[warm conversational storytelling] Orris takes a little paper bird from his pocket. He smooths it flat against the doorframe.",
+      "duration": 5.84,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 158.46,
+        "f0": 166.9,
+        "originalWpm": 164,
+        "wpm": 133,
+        "ratio": 1.234637315704582,
+        "pitchRatio": 1.0342559636501325
+      }
     },
     {
       "key": "reply-32",
       "speaker": "orris",
-      "voiceId": "JBFqnCBsd6RMkjVDRZzb",
-      "voice": "George - Warm, Captivating Storyteller",
-      "nodeId": "rFBVnogCRKNaGrZjnAKa",
-      "sessionId": "9gxNl39H5CqVDN5WRG6S",
-      "generationId": "G9fx6WEy4LGxXLN4xxq6",
+      "voiceId": "pNInz6obpgDQGcFmaJgB",
+      "voice": "Adam - Dominant, Firm",
+      "nodeId": "ecE4VOYgvhr0ATR2rxyF",
+      "sessionId": "s1ZIr9lScaJoWL3v2h1C",
+      "generationId": "ulK4CaGTbfJcNJJpdoS0",
       "direction": "[concerned] Can you swear to forty of them?",
-      "duration": 2.24
+      "duration": 2.16,
+      "accent": "american"
     },
     {
       "key": "reply-33",
       "speaker": "sunday",
-      "voiceId": "hpp4J3VqNfWAUOO0d1Us",
-      "voice": "Bella - Professional, Bright, Warm",
-      "nodeId": "0gqOt71t5mpGyUHRE6RK",
-      "sessionId": "hyJUEvTsszQjDwzkEJHU",
-      "generationId": "Irgt3PdLfl46jwqWV7J0",
+      "voiceId": "nyQ6Ftl3gFwx4EgtQvN1",
+      "voice": "Dolly - Southern Hospitality",
+      "nodeId": "45KV3EQraj1hHOfPKBAn",
+      "sessionId": "76XBdlq3eYrMHYF0AQRo",
+      "generationId": "h8TCYw7f9xt8CycAMWrJ",
       "direction": "[firmly] No. [short pause] Can you look me in the eye and tell me what you'll do with ticket six hundred and one?",
-      "duration": 5.36
+      "duration": 5.84,
+      "accent": "en-us-southern"
     },
     {
       "key": "reply-34",
       "speaker": "orris",
-      "voiceId": "JBFqnCBsd6RMkjVDRZzb",
-      "voice": "George - Warm, Captivating Storyteller",
-      "nodeId": "3vSr0Eu5ddv8KUPBNgzf",
-      "sessionId": "Ae3TCjQvK4v0SNsytxAQ",
-      "generationId": "zBlVDV5ds0ilIliLmMQX",
+      "voiceId": "pNInz6obpgDQGcFmaJgB",
+      "voice": "Adam - Dominant, Firm",
+      "nodeId": "rg8pekKF8DtU5s7HcZd4",
+      "sessionId": "4H0aDX2hRuUtVPJPEqf3",
+      "generationId": "xTArHTYrX2dfiOCS05Du",
       "direction": "[softly] I was going to sit down with whoever had it. [short pause] [quietly] I thought it might help if somebody stayed.",
-      "duration": 5.52
+      "duration": 5.28,
+      "accent": "american"
     },
     {
       "key": "b3-05b",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "m4mejWnzIi5S7elGwUqF",
-      "sessionId": "wVx9Kv13MsN8UGYrvAbq",
-      "generationId": "HTD7aLIZzdpopvQgjahW",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "gTCyCo2nXo2Jo2Rcob90",
+      "sessionId": "pO3Q3IhyNBn1cswmlsW6",
+      "generationId": "Utr84RTbIVxUGQwFOn1N",
       "direction": "[warmly] Sunday pulls up a chair. Together they sit through the vote to run the line across all forty districts.",
-      "duration": 6.88
+      "duration": 6.48,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 171.72,
+        "f0": 165.59,
+        "originalWpm": 176,
+        "wpm": 140,
+        "ratio": 1.255,
+        "pitchRatio": 0.9675192173305381
+      }
     },
     {
       "key": "b3-06",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "Ux5A8s1eXF5Ylpi8kX5l",
-      "sessionId": "ut1ya2SsVWbbGoFXQx24",
-      "generationId": "RX7BNnvPZxzs0I9dDs47",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "zZC8kAl9kjYAsGvD728m",
+      "sessionId": "uWWszAF0zeZMCGSxDrB9",
+      "generationId": "SURKVaOtOu5bCgv4r9GT",
       "direction": "[wryly] In the hall, Orris finds the sweeper brushing the carpet. He asks how it got here. Outside, a fan of fine scratches runs down the back window of the Directorate's limousine.",
-      "duration": 12.16
+      "duration": 11.76,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 154.41,
+        "f0": 165.98,
+        "originalWpm": 158,
+        "wpm": 132,
+        "ratio": 1.195873805575298,
+        "pitchRatio": 1.0569244219933942
+      }
     },
     {
       "key": "reply-35",
@@ -641,29 +882,48 @@
       "sessionId": "3zYwJliw6frvrhqx57LB",
       "generationId": "v8Fv4HAPqdIh6TnM619O",
       "direction": "[matter of fact] Somebody sent a very big car.",
-      "duration": 2.56
+      "duration": 2.56,
+      "accent": "american"
     },
     {
       "key": "b3-break",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "GhhTgMvzgC4r0dunEmpg",
-      "sessionId": "kJwEz8fjXtDixp7U3XXV",
-      "generationId": "X8mfQDopp8TpRlviFv4p",
-      "direction": "[hushed] The mayor leans forward. Her mouth moves. [pause] Across Helios, every receiver goes quiet.",
-      "duration": 7.12
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "XQ3FZOKPyS8fo11wcPaz",
+      "sessionId": "dz1zwrzc2PtffnGpg5hB",
+      "generationId": "Vs5QOwJH4eusdSdSD3Xs",
+      "direction": "[warm conversational storytelling] The mayor leans forward. Her mouth moves. [pause] Across Helios, every receiver goes quiet.",
+      "duration": 7.04,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 177.88,
+        "f0": 169.78,
+        "originalWpm": 111,
+        "wpm": 108,
+        "ratio": 1.03,
+        "pitchRatio": 0.939901056892287
+      }
     },
     {
       "key": "b3-restored",
       "speaker": "narrator",
-      "voiceId": "Xb7hH8MSUJpSbSDYk0k2",
-      "voice": "Alice - Clear, Engaging Educator",
-      "nodeId": "Ekaq9QTDOVwoPteSqWi7",
-      "sessionId": "co5XHazsNDozLEolViXi",
-      "generationId": "NhCATHlds62bnUm2qIkj",
-      "direction": "[relieved] High above Helios, the last section of the Spire locks into place. [quietly] The mayor's voice comes through.",
-      "duration": 6.72
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "F2v1u7gID1WZLkYj8qSw",
+      "sessionId": "XqzGCOnk5wb7dIgOLZbG",
+      "generationId": "FVXSbtShMHz6gsQW4H7y",
+      "direction": "[warm conversational storytelling] High above Helios, the last section of the Spire locks into place. The mayor's voice comes through.",
+      "duration": 6.8,
+      "accent": "en-american",
+      "narrationMaster": {
+        "f0Before": 166.17,
+        "f0": 165.1,
+        "originalWpm": 150,
+        "wpm": 140,
+        "ratio": 1.0707829330451046,
+        "pitchRatio": 0.9941559848348078
+      }
     },
     {
       "key": "reply-36",
@@ -674,7 +934,8 @@
       "sessionId": "8kGwLFRuzr1NiFig2klW",
       "generationId": "lbqxpp8F0sT0PeODDE5f",
       "direction": "[warmly] Somebody sent a very big car. I know your voice from the viaduct, Director. Let me clear a path for you.",
-      "duration": 6.56
+      "duration": 6.56,
+      "accent": "american"
     }
   ],
   "scenes": [
@@ -683,27 +944,27 @@
       "parts": [
         "of-01"
       ],
-      "durationMs": 14180,
-      "integratedLufs": -17.41,
-      "truePeakDbfs": -3.32
+      "durationMs": 17010,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.11
     },
     {
       "file": "of-02-municipal-pool.mp3",
       "parts": [
         "of-02"
       ],
-      "durationMs": 12260,
-      "integratedLufs": -17.32,
-      "truePeakDbfs": -2.63
+      "durationMs": 15439,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -2.95
     },
     {
       "file": "of-03-second-circuit.mp3",
       "parts": [
         "of-03"
       ],
-      "durationMs": 14576,
-      "integratedLufs": -17.42,
-      "truePeakDbfs": -3.39
+      "durationMs": 15887,
+      "integratedLufs": -17.64,
+      "truePeakDbfs": -3.19
     },
     {
       "file": "of-04-anyone-for-the-baths.mp3",
@@ -712,27 +973,27 @@
         "../nine_driver_opening_baths.mp3",
         "of-04b"
       ],
-      "durationMs": 11276,
-      "integratedLufs": -17.36,
-      "truePeakDbfs": -2.71
+      "durationMs": 11984,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.17
     },
     {
       "file": "of-05-five-waiting-vehicles.mp3",
       "parts": [
         "of-05"
       ],
-      "durationMs": 17380,
-      "integratedLufs": -17.38,
-      "truePeakDbfs": -3.13
+      "durationMs": 20233,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.14
     },
     {
       "file": "of-06-intact-vesper-two-notes.mp3",
       "parts": [
         "of-06"
       ],
-      "durationMs": 15292,
-      "integratedLufs": -17.36,
-      "truePeakDbfs": -2.67
+      "durationMs": 16209,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.0
     },
     {
       "file": "b1-01-ticket-booth.mp3",
@@ -742,9 +1003,9 @@
         "reply-2",
         "reply-3"
       ],
-      "durationMs": 15917,
-      "integratedLufs": -17.4,
-      "truePeakDbfs": -3.4
+      "durationMs": 18032,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.22
     },
     {
       "file": "b1-02-first-resonator.mp3",
@@ -755,9 +1016,9 @@
         "reply-6",
         "reply-7"
       ],
-      "durationMs": 16375,
-      "integratedLufs": -17.41,
-      "truePeakDbfs": -2.48
+      "durationMs": 17911,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.14
     },
     {
       "file": "b1-03-second-note-hum.mp3",
@@ -766,18 +1027,18 @@
         "reply-8",
         "b1-03b"
       ],
-      "durationMs": 15763,
-      "integratedLufs": -17.37,
-      "truePeakDbfs": -2.41
+      "durationMs": 16813,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.29
     },
     {
       "file": "b1-04-dawn-ticket-disk.mp3",
       "parts": [
         "b1-04"
       ],
-      "durationMs": 7375,
-      "integratedLufs": -17.41,
-      "truePeakDbfs": -3.43
+      "durationMs": 9155,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.18
     },
     {
       "file": "b2-01-closed-section.mp3",
@@ -787,9 +1048,9 @@
         "reply-10",
         "reply-11"
       ],
-      "durationMs": 16538,
-      "integratedLufs": -17.39,
-      "truePeakDbfs": -3.15
+      "durationMs": 18494,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.11
     },
     {
       "file": "b2-02-nine-floors-overhead.mp3",
@@ -798,9 +1059,9 @@
         "reply-12",
         "reply-13"
       ],
-      "durationMs": 12985,
-      "integratedLufs": -17.37,
-      "truePeakDbfs": -2.93
+      "durationMs": 15632,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.22
     },
     {
       "file": "b2-03-circuit-active-command-ironbloom.mp3",
@@ -808,9 +1069,9 @@
         "b2-03",
         "reply-14"
       ],
-      "durationMs": 6806,
-      "integratedLufs": -17.43,
-      "truePeakDbfs": -3.39
+      "durationMs": 7107,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.44
     },
     {
       "file": "b2-04-circuit-recording-ironbloom.mp3",
@@ -822,9 +1083,9 @@
         "reply-18",
         "reply-19"
       ],
-      "durationMs": 17730,
-      "integratedLufs": -17.36,
-      "truePeakDbfs": -1.38
+      "durationMs": 18326,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -1.53
     },
     {
       "file": "b2-05-june-stop-number.mp3",
@@ -834,9 +1095,9 @@
         "reply-21",
         "reply-22"
       ],
-      "durationMs": 10394,
-      "integratedLufs": -17.37,
-      "truePeakDbfs": -1.48
+      "durationMs": 11752,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.01
     },
     {
       "file": "b3-01-opening-exchange.mp3",
@@ -849,18 +1110,18 @@
         "reply-27",
         "reply-28"
       ],
-      "durationMs": 28230,
-      "integratedLufs": -17.46,
-      "truePeakDbfs": -3.15
+      "durationMs": 30757,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.13
     },
     {
       "file": "b3-03-baths-testimony.mp3",
       "parts": [
         "b3-03"
       ],
-      "durationMs": 19460,
-      "integratedLufs": -17.5,
-      "truePeakDbfs": -1.82
+      "durationMs": 22413,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.16
     },
     {
       "file": "b3-04-porcelain-switch.mp3",
@@ -870,9 +1131,9 @@
         "reply-30",
         "reply-31"
       ],
-      "durationMs": 19723,
-      "integratedLufs": -17.39,
-      "truePeakDbfs": -3.12
+      "durationMs": 22672,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.1
     },
     {
       "file": "b3-05-ticket-601-vote.mp3",
@@ -883,9 +1144,9 @@
         "reply-34",
         "b3-05b"
       ],
-      "durationMs": 27259,
-      "integratedLufs": -17.39,
-      "truePeakDbfs": -1.6
+      "durationMs": 29903,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -2.81
     },
     {
       "file": "b3-06-very-big-car.mp3",
@@ -893,9 +1154,9 @@
         "b3-06",
         "reply-35"
       ],
-      "durationMs": 15527,
-      "integratedLufs": -17.39,
-      "truePeakDbfs": -3.05
+      "durationMs": 17431,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.28
     },
     {
       "file": "b2-03-circuit-active-command-glassbone.mp3",
@@ -903,9 +1164,9 @@
         "b2-03",
         "reply-18"
       ],
-      "durationMs": 5373,
-      "integratedLufs": -17.42,
-      "truePeakDbfs": -4.13
+      "durationMs": 5695,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.44
     },
     {
       "file": "b2-04-circuit-recording-glassbone.mp3",
@@ -917,9 +1178,9 @@
         "reply-17",
         "reply-19"
       ],
-      "durationMs": 19163,
-      "integratedLufs": -17.03,
-      "truePeakDbfs": -1.36
+      "durationMs": 19738,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -2.6
     },
     {
       "file": "b2-03-circuit-active-command-chitin.mp3",
@@ -927,9 +1188,9 @@
         "b2-03",
         "reply-17"
       ],
-      "durationMs": 7154,
-      "integratedLufs": -17.44,
-      "truePeakDbfs": -3.61
+      "durationMs": 7615,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.05
     },
     {
       "file": "b2-04-circuit-recording-chitin.mp3",
@@ -941,9 +1202,9 @@
         "reply-18",
         "reply-19"
       ],
-      "durationMs": 17382,
-      "integratedLufs": -17.39,
-      "truePeakDbfs": -1.8
+      "durationMs": 17818,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -2.6
     },
     {
       "file": "b2-03-circuit-active-command-aurelia.mp3",
@@ -951,9 +1212,9 @@
         "b2-03",
         "reply-16"
       ],
-      "durationMs": 5314,
-      "integratedLufs": -17.39,
-      "truePeakDbfs": -3.53
+      "durationMs": 5535,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -2.99
     },
     {
       "file": "b2-04-circuit-recording-aurelia.mp3",
@@ -965,9 +1226,9 @@
         "reply-18",
         "reply-19"
       ],
-      "durationMs": 19222,
-      "integratedLufs": -17.03,
-      "truePeakDbfs": -1.83
+      "durationMs": 19898,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -2.28
     },
     {
       "file": "b3-01-opening-exchange-break.mp3",
@@ -979,27 +1240,27 @@
         "reply-26",
         "reply-27"
       ],
-      "durationMs": 26113,
-      "integratedLufs": -17.41,
-      "truePeakDbfs": -3.16
+      "durationMs": 28322,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.12
     },
     {
       "file": "b3-02-aurelia-signal-break.mp3",
       "parts": [
         "b3-break"
       ],
-      "durationMs": 7725,
-      "integratedLufs": -17.29,
-      "truePeakDbfs": -2.38
+      "durationMs": 7800,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.34
     },
     {
       "file": "b3-02-aurelia-spire-restored.mp3",
       "parts": [
         "b3-restored"
       ],
-      "durationMs": 7380,
-      "integratedLufs": -17.33,
-      "truePeakDbfs": -3.15
+      "durationMs": 7855,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.34
     },
     {
       "file": "b3-06-very-big-car-june.mp3",
@@ -1007,9 +1268,9 @@
         "b3-06",
         "reply-36"
       ],
-      "durationMs": 19535,
-      "integratedLufs": -17.43,
-      "truePeakDbfs": -3.01
+      "durationMs": 21438,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.33
     },
     {
       "file": "b2-03-circuit-active-command-rustborn.mp3",
@@ -1017,9 +1278,9 @@
         "b2-03",
         "reply-15"
       ],
-      "durationMs": 7305,
-      "integratedLufs": -17.41,
-      "truePeakDbfs": -3.25
+      "durationMs": 7455,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.31
     },
     {
       "file": "b2-04-circuit-recording-rustborn.mp3",
@@ -1031,9 +1292,9 @@
         "reply-18",
         "reply-19"
       ],
-      "durationMs": 17231,
-      "integratedLufs": -17.39,
-      "truePeakDbfs": -1.8
+      "durationMs": 17978,
+      "integratedLufs": -17.5,
+      "truePeakDbfs": -2.29
     }
   ]
 }
