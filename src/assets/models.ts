@@ -19,6 +19,7 @@ import { buildWave2Features } from './wave2Models.js';
 import { buildWave7CityProps } from './cityPropsWave7.js';
 import { buildNativeFactionBuildings } from './buildings/index.js';
 import { buildFactionPropModels } from './factionPropModels.js';
+import { buildShiftBus } from './campaign/shiftBuses.js';
 import { createCampaignProps } from './campaign/props.js';
 
 export type Vec3Tuple = [number, number, number];
@@ -639,6 +640,8 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     debris: buildDebrisModels(),
     expansion,
     features: {
+      campaign_bus_may: buildShiftBus('may'),
+      campaign_bus_brother: buildShiftBus('brother'),
       scrapPile,
       wreckagePile: buildWreckagePile(),
       foundation: makeModel('foundation', { footing: makePart(skirt) }),

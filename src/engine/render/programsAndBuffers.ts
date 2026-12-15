@@ -901,6 +901,7 @@ export interface RenderFogLike {
 }
 
 export interface RenderSimulationLike {
+  readonly campaignRuntime?: { readonly scenarioId: string; getFlag?: (key: string) => unknown } | null;
   structuralBreakups?: StructuralBreakup[];
   tick?: number;
   time?: number;

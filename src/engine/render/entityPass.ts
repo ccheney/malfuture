@@ -1361,7 +1361,16 @@ export const entityPassMethods = {
       const uType = strVal(u.type);
       const uTeam = numVal(u.team, 0);
       const teamFaction = strVal(u.faction) || strVal(sim?.teams?.[uTeam]?.faction) || 'ironbloom';
-      const model = this._getUnitModel(uType, teamFaction);
+      const story = sim?.campaignRuntime;
+      const bus =
+        story?.scenarioId === 'ironbloom-01' && uType === 'harvester' && uTeam === 0 && u.id != null
+          ? u.id === story.getFlag?.('ib01:may_bus_unit_id')
+            ? this.modelLibrary?.features?.campaign_bus_may
+            : u.id === story.getFlag?.('ib01:brother_bus_unit_id')
+              ? this.modelLibrary?.features?.campaign_bus_brother
+              : null
+          : null;
+      const model = bus ?? this._getUnitModel(uType, teamFaction);
       if (!model || !Array.isArray(model.parts)) continue;
 
       const ux = numVal(u.x, 0);

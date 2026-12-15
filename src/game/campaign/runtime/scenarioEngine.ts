@@ -1190,6 +1190,11 @@ export class CampaignScenarioEngine {
     );
   }
 
+  // Read a single public actor reference without constructing a full snapshot on every draw.
+  getFlag(flag: string): boolean | string | number | undefined {
+    return this._flags[flag];
+  }
+
   setFlag(flag: string, value: boolean | string | number): void {
     this._flags[flag] = value;
   }
