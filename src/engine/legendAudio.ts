@@ -12,7 +12,13 @@ type Cue = 'select' | 'alternate' | 'awaken' | 'signature';
 type Pending = { cue: Cue; until: number };
 type Playing = { source: AudioBufferSourceNode; gain: GainNode };
 type Bus = 'voice' | 'effect';
-const cues = ['select', 'alternate', 'awaken', 'signature', 'fx'] as const;
+const selectionCues = ['select', 'alternate'] as const;
+const cues = [...selectionCues, 'awaken', 'signature', 'fx'] as const;
+
+function voiceKey(faction: FactionId, cue: Cue, awakened: boolean) {
+  const chorus = faction === 'chitin' && awakened && (cue === 'select' || cue === 'alternate');
+  return faction + (chorus ? '-awakened-' : '-') + cue;
+}
 
 function fadeOut(track: Playing | undefined) {
   if (!track) return;
@@ -22,8 +28,8 @@ function fadeOut(track: Playing | undefined) {
   track.source.stop(now + 0.05);
 }
 
-// All five vocoders are printed into their English masters. Keep the dry and
-// processed paths phase aligned, with no pitch changes or runtime DSP per unit.
+// The character treatments are baked into the English masters. The original
+// performance and both versions of Tik stay at the same playback speed.
 export class LegendAudio {
   private readonly mixer: Mixer;
   private readonly clips = new Map<string, Promise<AudioBuffer | null>>();
@@ -83,7 +89,9 @@ export class LegendAudio {
     }
     if (this.faction === faction) return;
     this.faction = faction;
-    for (const key of [...cues.map((c) => faction + '-' + c), 'core-fx']) void this.clip(key, ctx);
+    const keys = [...cues.map((c) => faction + '-' + c), 'core-fx'];
+    if (faction === 'chitin') keys.push(...selectionCues.map((cue) => voiceKey(faction, cue, true)));
+    for (const key of keys) void this.clip(key, ctx);
   }
   private play(key: string, bus: Bus, volume: number, delay = 0) {
     const ctx = this.mixer.ctx;
@@ -171,6 +179,6 @@ export class LegendAudio {
       this.alternate = !this.alternate;
       this.lastSelection = now;
     }
-    this.play(l.faction + '-' + cue, 'voice', 0.87, selection ? 0 : 0.11);
+    this.play(voiceKey(l.faction, cue, !!l.core), 'voice', 0.87, selection ? 0 : 0.11);
   }
 }

@@ -11,11 +11,16 @@ test('all Legend voice masters match the established character IDs and available
   const records = JSON.parse(
     readFileSync(new URL('../tools/voice-scripts/legends.json', import.meta.url), 'utf8')
   ) as Record<string, { voiceId?: string; generationId: string }>;
+  const campaign = JSON.parse(
+    readFileSync(new URL('../assets/sfx/voices/en/campaign/provenance.json', import.meta.url), 'utf8')
+  ) as { files: { speakerId: string; voiceId: string }[] };
   const ids = new Set<string>();
   const library = ['core-fx'];
   for (const [faction, speaker] of Object.entries(actors)) {
     const id = VOICE_CAST_BY_SPEAKER_ID.get(speaker)?.voiceId;
     assert.ok(id && !ids.has(id));
+    const campaignIds = new Set(campaign.files.filter((row) => row.speakerId === speaker).map((row) => row.voiceId));
+    assert.deepEqual([...campaignIds], [id], speaker);
     ids.add(id);
     for (const event of ['select', 'alternate', 'awaken', 'signature']) {
       const key = faction + '-' + event;
@@ -24,13 +29,19 @@ test('all Legend voice masters match the established character IDs and available
     }
     library.push(faction + '-fx');
   }
+  assert.equal(new Set(library.map((key) => records[key].generationId)).size, library.length);
+  for (const cue of ['select', 'alternate']) {
+    const awakened = 'chitin-awakened-' + cue;
+    library.push(awakened);
+    const original = readFileSync(new URL('chitin-' + cue + '.mp3', bank));
+    assert.ok(!original.equals(readFileSync(new URL(awakened + '.mp3', bank))));
+  }
   assert.deepEqual(
     readdirSync(bank)
       .filter((s) => s.endsWith('.mp3'))
       .sort(),
     library.map((id) => id + '.mp3').sort()
   );
-  assert.equal(new Set(library.map((key) => records[key].generationId)).size, library.length);
   for (const key of library) assert.ok(readFileSync(new URL(key + '.mp3', bank)).length > 8000, key);
 });
 
@@ -113,7 +124,7 @@ test('only confirmed activations play, and loading a hot cooldown or a bound Cor
     f.legend.ready[2] = 145;
     await f.frame(10, false);
     assert.deepEqual(f.started, ['chitin-fx', 'core-fx', 'chitin-awaken', 'chitin-fx', 'chitin-signature']);
-    assert.equal(f.calls.length, 6);
+    assert.equal(f.calls.length, 8);
     f.audio.reset();
     await f.frame(11, false);
     assert.equal(f.started.length, 5);
@@ -125,6 +136,32 @@ test('only confirmed activations play, and loading a hot cooldown or a bound Cor
     f.close();
   }
 });
+test('only Tik uses the full chorus for selection while carrying a bound Core, including restored games', async () => {
+  for (const faction of Object.keys(actors) as Legend['faction'][]) {
+    const f = fixture();
+    try {
+      f.legend.faction = faction;
+      f.legend.core = 5;
+      await f.frame(0, false);
+      await f.frame(1);
+      f.mixer.announcing = true;
+      await f.frame(2, false);
+      f.mixer.announcing = false;
+      await f.frame(21);
+      f.legend.id = 0;
+      f.legend.core = 0;
+      await f.frame(22, false);
+      f.legend.id = 6;
+      await f.frame(42);
+      const prefix = faction === 'chitin' ? 'chitin-awakened' : faction;
+      assert.deepEqual(f.started, [prefix + '-select', prefix + '-alternate', faction + '-select']);
+      assert.equal(f.calls.length, faction === 'chitin' ? 8 : 6);
+    } finally {
+      f.close();
+    }
+  }
+});
+
 test('alerts preempt selection, voices respect preferences, and reselecting cannot spam audio', async () => {
   const f = fixture();
   try {

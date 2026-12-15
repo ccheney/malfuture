@@ -28,17 +28,21 @@ Replays use the recorded match configuration. Saves, keyframes, and deltas carry
 
 ## English radio and ability sounds
 
+[Compare the campaign and Skirmish performances](audio-auditions/campaign-and-legends.mp3). Each pair starts with the campaign voice. Tik’s two Skirmish readings use the same take so you can compare the normal and awakened chorus.
+
 [Listen to the 31-second cast reel](audio-auditions/legends.mp3). Forty-Seven opens, followed by Pell at 0:06, Tik at 0:11, June at 0:17, and Aunt Coil at 0:23. The shared Core chime closes the reel.
 
 The bank in `assets/sfx/legends/` uses the campaign cast. Selection alternates between two short lines per character, with an 18-second cooldown. Finishing Awakening and activating the signature ability each have their own line. A shared Core chime marks the transfer. Each faction also has a distinct ability sound.
 
 | Legend | ElevenLabs voice | Vocal treatment | Ability sound |
 | --- | --- | --- | --- |
-| Forty-Seven | Brian | Low industrial carrier, warm midrange, short steel resonance | Gate stops and pneumatic release |
-| Pell | Matilda | Two harmonic carriers and a close glass reflection | Split prism ping |
-| Tik | Jessica | Light insect flutter, a moving second voice and a narrow resonance | Wing flutter and shell clicks |
-| June | Sarah | Quiet high harmonics and a short, airy shimmer | Lens iris and bell |
-| Aunt Coil | Allison | Low engine pulse and mild saturation under the Southern drawl | Garage ratchet and ignition |
+| Forty-Seven | Brian | 91 Hz gate voice, 27% machine return | Gate stops and pneumatic release |
+| Pell | Matilda | 147 Hz courier voice, 20.5% machine return | Split prism ping |
+| Tik | Jessica | 60% of the insect layers, rising to the full Chitin chorus while awakened | Wing flutter and shell clicks |
+| June | Sarah | 163 Hz faceplate voice, 20.3% machine return | Lens iris and bell |
+| Aunt Coil | Allison | 115 Hz cab radio, 24.4% machine return under the Southern drawl | Garage ratchet and ignition |
+
+Four voices use the carrier and mix levels in the [campaign dialogue records](../../assets/sfx/voices/en/campaign/provenance.json). Tik keeps Jessica’s performance under the [Chitin narration treatment](voice-casting.md#chitin-covenant-narration). Both selection lines have two mixes of the same takes. Awakening and Living District use the full chorus. Losing the Core restores the lighter mix when Tik returns.
 
 The mix keeps each performance at its original speed. The voice and effects buses use separate masters around −17.5 and −24 LUFS respectively. Announcements take precedence over Legend speech. The bank is preloaded for the local player only and uses the existing volume and voice controls.
 
