@@ -1,8 +1,8 @@
 import type { CampaignCommandId } from '../types.js';
 import cuts from './sceneCuts.json';
 
-// Cue offsets follow the final English masters. A scene can have a different
-// cast order or ending according to the listener's command and history.
+// Picture plans use the story ID. The audio path and times depend on which
+// command is telling the story, even when the words and shots are identical.
 export interface BroadcastRecording {
   readonly id: string;
   readonly path: string;
@@ -17,21 +17,34 @@ export interface BroadcastRecording {
   }[];
 }
 
-// The timecodes come from the mastered speech. Offsets are local to each
-// recording, including the alternate passenger, hearing and radio edits.
-interface SceneCut {
-  readonly commandId?: CampaignCommandId;
+type Narration = CampaignCommandId | 'world';
+
+interface PerformanceTiming {
   readonly durationMs: number;
-  readonly cues: readonly (readonly [number, string, string])[];
+  readonly starts: readonly number[];
   readonly chime?: number;
   readonly knock?: number;
 }
 
+interface SceneCut {
+  readonly lines: readonly (readonly [string, string])[];
+  readonly recordings: Readonly<Partial<Record<Narration, PerformanceTiming>>>;
+}
+
 const edits = cuts as unknown as Readonly<Record<string, SceneCut>>;
 
-export function sceneTrack(id: string): BroadcastRecording {
-  const { commandId, durationMs, cues, chime, knock } = edits[id];
-  const folder = commandId ? commandId + '/' : '';
+export function sceneTrack(id: string, commandId?: CampaignCommandId): BroadcastRecording {
+  const scene = edits[id];
+  if (!scene) throw new Error(`Unknown campaign scene ${id}`);
+  const { lines, recordings } = scene;
+  // The world prologue is shared. A single-command scene is unambiguous.
+  // Never silently substitute another command's reading for a missing one.
+  const keys = Object.keys(recordings) as Narration[];
+  const narrator = recordings.world ? 'world' : (commandId ?? (keys.length === 1 ? keys[0] : undefined));
+  const timing = narrator && recordings[narrator];
+  if (!timing) throw new Error(`Missing narration for ${id} (${commandId ?? 'no command'})`);
+  const { durationMs, starts, chime, knock } = timing;
+  const folder = narrator === 'world' ? '' : narrator + '/';
   return Object.freeze({
     id,
     path: `./assets/sfx/voices/en/campaign/broadcasts/${folder}${id}.mp3`,
@@ -39,8 +52,8 @@ export function sceneTrack(id: string): BroadcastRecording {
     chimeAtMs: chime ?? 0,
     knockAtMs: knock ?? 0,
     cues: Object.freeze(
-      cues.map(([startMs, speaker, text], i) =>
-        Object.freeze({ startMs, speaker, text, endMs: cues[i + 1]?.[0] ?? durationMs })
+      lines.map(([speaker, text], i) =>
+        Object.freeze({ startMs: starts[i], speaker, text, endMs: starts[i + 1] ?? durationMs })
       )
     ),
   });

@@ -1237,9 +1237,14 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         scenes.push(factionOpening(art, getCampaignCommand(art).bookTitle));
       } else if (fresh && request.kind === 'home_visit') {
         const visit = getCampaignHomeVisit(request.scenarioId as CampaignHomeVisitId);
-        scenes.push({ id: request.scenarioId, title: visit?.title ?? getCampaignCommand(art).home.title, art });
+        scenes.push({
+          id: request.scenarioId,
+          title: visit?.title ?? getCampaignCommand(art).home.title,
+          art,
+          commandId: request.commandId,
+        });
       } else if (fresh && request.kind === 'ending') {
-        scenes.push({ id: 'last-mile', title: 'The Last Mile', art: 'yard' });
+        scenes.push({ id: 'last-mile', title: 'The Last Mile', art: 'yard', commandId: request.commandId });
       }
       if (scenes.length) campaignAudio.playSceneScore(request.scenarioId, art, 'quiet');
       tell(scenes, () =>

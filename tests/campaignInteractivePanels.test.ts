@@ -230,7 +230,12 @@ describe('CampaignInteractivePanels', () => {
       btnExplicitDock.click();
       expect(ctrl.isModalBlockingInput()).toBe(true);
 
-      expect(audio.playBroadcastBeat).toHaveBeenCalledWith(expect.objectContaining({ id: 'yard-1' }));
+      expect(audio.playBroadcastBeat).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'yard-1',
+          speechPath: './assets/sfx/voices/en/campaign/broadcasts/rustborn/yard-1.mp3',
+        })
+      );
       expect(ctrl.root.querySelector('.chud-finale-tell')).toBeNull();
       const dialogue = ctrl.root.querySelector<HTMLElement>('.chud-finale-dialogue')!;
       const subtitles = ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-subtitles')!;
@@ -291,7 +296,12 @@ describe('CampaignInteractivePanels', () => {
       }
       expect(audio.playCue).toHaveBeenCalledWith('sfx:campaign/rustborn_closing_knock');
 
-      expect(audio.playBroadcastBeat).toHaveBeenCalledWith(expect.objectContaining({ id: 'after-rustborn' }));
+      expect(audio.playBroadcastBeat).toHaveBeenCalledWith(
+        expect.objectContaining({
+          id: 'after-rustborn',
+          speechPath: './assets/sfx/voices/en/campaign/broadcasts/rustborn/after-rustborn.mp3',
+        })
+      );
       expect(audio.playFractureThreeNoteChime).toHaveBeenCalledTimes(1);
       // Final Manifest Card -> RECORD MANIFEST & FINISH sets `the-fracture-last-lift:docked = true`
       const manifestRows = ctrl.root.querySelectorAll('.chud-manifest-row');

@@ -44,7 +44,7 @@ export function createCampaignStories(
     return button;
   }
   function reading(scene: StoryScene, label: string) {
-    const first = timedPictures(sceneTrack(scene.id))[0]?.art ?? scene.art;
+    const first = timedPictures(sceneTrack(scene.id, scene.commandId))[0]?.art ?? scene.art;
     return card(scene, label, scene.title, first);
   }
   world.append(
@@ -76,7 +76,7 @@ export function createCampaignStories(
             chapter === 5 ? 'of-06-intact-vesper-two-notes' : 'hearing-menu'
           )
         );
-      if (entry) unlocked.push(reading({ id: entry.id, title: entry.title, art: id }, entry.label));
+      if (entry) unlocked.push(reading({ id: entry.id, title: entry.title, art: id, commandId: id }, entry.label));
     }
     chaptersTitle.hidden = chapters.hidden = !unlocked.length;
     chapters.replaceChildren(...unlocked);

@@ -1,7 +1,7 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { HORIZON_SPECS } from '../src/assets/campaign/horizons.js';
 import { CAMPAIGN_AUDIO_CUE_MAP, isThreeNoteFractureCue } from '../src/engine/campaign/index.js';
@@ -25,6 +25,7 @@ import {
   type ResolvedBroadcastScript,
 } from '../src/game/campaign/broadcasts/index.js';
 import { timedPictures } from '../src/ui/campaignPictures.js';
+import sceneCuts from '../src/game/campaign/broadcasts/sceneCuts.json';
 import pictureCuts from '../src/game/campaign/broadcasts/pictureCuts.json';
 import installed from '../src/game/campaign/broadcasts/availableStills.json';
 import { sceneTrack } from '../src/game/campaign/broadcasts/recordings.js';
@@ -569,6 +570,9 @@ test('every faction and hearing variant has a complete packaged voice track with
     for (const beat of script.beats) {
       const { recording } = beat;
       paths.add(recording.path);
+      const world = /^(of|b1)-/.test(recording.id);
+      const prefix = './assets/sfx/voices/en/campaign/broadcasts/';
+      assert.equal(recording.path, prefix + (world ? '' : script.commandId + '/') + recording.id + '.mp3');
       assert.ok(beat.durationMs >= recording.durationMs + 850);
       assert.ok(readFileSync(join(ROOT, recording.path)).byteLength > 10_000);
       assert.ok(recording.cues.length > 0 && beat.narration.length > 0);
@@ -590,7 +594,8 @@ test('every faction and hearing variant has a complete packaged voice track with
       );
     }
   }
-  assert.equal(paths.size, 32);
+  // 10 world beats, 25 Night Service edits, 29 hearing edits (including four Aurelia variants).
+  assert.equal(paths.size, 64);
 });
 
 test('media time holds the image across buffering and pause. A finished or unavailable track releases it', () => {
@@ -654,7 +659,7 @@ test('media time holds the image across buffering and pause. A finished or unava
   }
 });
 
-test('campaign masters use the approved cast and keep recordings in sync with captions', () => {
+test('each route keeps its approved narrator, mix and cue times through both endings', () => {
   const cast = {
     ironbloom: ['cymHWdiF8WjUCg6vvFxx', 'foundry'],
     glassbone: ['mqyRCI8OeJTogXjYUGZ5', 'glass-harmony'],
@@ -663,10 +668,10 @@ test('campaign masters use the approved cast and keep recordings in sync with ca
     rustborn: ['9XNfIsDIvdnSURk8DW4z', 'cab-radio'],
     world: ['R3QJYqqioGZ3Zw1ia9En', undefined],
   } as const;
-
   const dir = join(ROOT, 'assets/sfx/voices/en/campaign/broadcasts');
   const narrators = new Set<string>();
   const files = new Set<string>();
+  const performances = new Set<string>();
   for (const ledger of ['provenance.json', 'finale-provenance.json', 'chapter-provenance.json']) {
     const { takes, scenes } = JSON.parse(readFileSync(join(dir, ledger), 'utf8')) as {
       takes: {
@@ -689,6 +694,7 @@ test('campaign masters use the approved cast and keep recordings in sync with ca
         audioSha256?: string;
       }[];
     };
+    assert.deepEqual(new Set(takes.map((t) => t.key)), new Set(scenes.flatMap((s) => s.parts)), ledger);
     for (const take of takes) {
       if (['nine-driver', 'sweeper', 'sunday', 'orris', 'june', 'tack', 'forge-marshal'].includes(take.speaker)) {
         assert.equal(take.machineVoice?.bands, 16, take.direction);
@@ -710,20 +716,18 @@ test('campaign masters use the approved cast and keep recordings in sync with ca
     for (const scene of scenes) {
       assert.ok(!files.has(scene.file), scene.file);
       files.add(scene.file);
+      const owner = scene.commandId ?? 'world';
+      const [voice, effect] = cast[owner];
+      assert.equal(scene.narratorEffect, effect, scene.file);
+      const readers = takes.filter((t) => scene.parts.includes(t.key) && t.speaker === 'narrator');
+      if (scene.commandId) for (const t of readers) performances.add(t.key);
+      assert.ok(readers.length && readers.every((t) => t.voiceId === voice), scene.file);
       const id = scene.file.split('/').at(-1)!.slice(0, -4);
-      const track = sceneTrack(id);
+      const track = sceneTrack(id, scene.commandId);
       assert.equal(track.path, './assets/sfx/voices/en/campaign/broadcasts/' + scene.file);
       const bytes = readFileSync(join(ROOT, track.path));
-      if (scene.commandId) {
-        assert.ok(id.startsWith(scene.commandId + '-'), scene.file);
-        const [voice, effect] = cast[scene.commandId];
-        const readers = takes.filter((t) => scene.parts.includes(t.key) && t.speaker === 'narrator');
-        assert.ok(readers.length && readers.every((t) => t.voiceId === voice), scene.file);
-        assert.equal(scene.narratorEffect, effect, scene.file);
+      if (scene.commandId)
         assert.equal(createHash('sha256').update(bytes).digest('hex'), scene.audioSha256, scene.file);
-      } else if (ledger !== 'provenance.json' && id.includes('chitin')) {
-        assert.equal(scene.narratorEffect, 'chitin-chorus', scene.file);
-      }
       const encodedMs = mp3DurationSeconds(bytes) * 1000;
       // Raw MP3 frame counts include the Info frame, encoder delay and final padding.
       const frameMs = (1152 * 1000) / 44100;
@@ -734,12 +738,34 @@ test('campaign masters use the approved cast and keep recordings in sync with ca
       assert.ok(Math.abs(scene.integratedLufs + 17.5) < 1 && scene.truePeakDbfs <= -1, scene.file);
     }
   }
-  assert.deepEqual(narrators, new Set(Object.values(cast).map(([id]) => id)));
+  assert.equal(narrators.size, 6);
+  assert.equal(performances.size, 258);
+  assert.equal(files.size, 210);
   const packaged = readdirSync(dir, { recursive: true, encoding: 'utf8' })
     .filter((name) => name.endsWith('.mp3'))
     .map((name) => name.replaceAll('\\', '/'));
-  assert.deepEqual(new Set(packaged), files, 'only referenced recordings should ship');
-  assert.equal(files.size, 134);
+  assert.deepEqual(new Set(packaged), files, 'only referenced speech files should ship');
+  for (const command of CAMPAIGN_COMMAND_ORDER) {
+    for (const id of [
+      'clinic',
+      'last-mile',
+      ...Array.from({ length: 6 }, (_, n) => 'yard-' + (n + 1)),
+      'view',
+      'after-pool',
+      'after-hospital',
+    ]) {
+      const track = sceneTrack(id, command);
+      assert.ok(files.has(command + '/' + id + '.mp3'));
+      assert.ok(track.path.endsWith('/' + command + '/' + id + '.mp3'));
+      if (id === 'yard-5') assert.ok(track.chimeAtMs > 0 && track.cues.some((c) => c.startMs === track.chimeAtMs));
+    }
+  }
+  for (const id of ['after-rustborn', 'after-rustborn-school']) {
+    const ending = sceneTrack(id, 'rustborn');
+    assert.match(ending.cues.find((c) => c.startMs === ending.knockAtMs)?.text ?? '', /front of the house/);
+  }
+  assert.throws(() => sceneTrack('yard-1'), /Missing narration/);
+  assert.throws(() => sceneTrack('ironbloom-prologue', 'rustborn'), /Missing narration/);
 });
 
 test('each command has an English prologue, nine chapters, three outings and intact timed subtitles', () => {
@@ -753,8 +779,7 @@ test('each command has an English prologue, nine chapters, three outings and int
       const scene = sceneTrack(id);
       assert.equal(scene.cues[0].startMs, 0);
       assert.equal(scene.cues.at(-1)?.endMs, scene.durationMs);
-      assert.ok(scene.path.includes('/en/campaign/'));
-      if (!id.includes('-visit-')) assert.ok(scene.path.endsWith('/' + command + '/' + id + '.mp3'), id);
+      assert.ok(scene.path.endsWith('/en/campaign/broadcasts/' + command + '/' + id + '.mp3'), id);
       assert.ok(
         scene.cues.every((c) => c.startMs < c.endMs && !/[[\]*]/.test(c.text)),
         id
@@ -805,16 +830,24 @@ test('all campaign still changes use speech cues, and missing art never interrup
     assert.ok(readFileSync(join(ROOT, 'assets/campaign/broadcasts', stem + '.jpg')).length > 20000);
   }
   assert.equal(Object.keys(pictureCuts).length, 134);
-  for (const id of Object.keys(pictureCuts)) {
-    const track = sceneTrack(id);
-    const shots = timedPictures(track, planned);
-    assert.equal(shots[0].startMs, 0, id);
-    assert.equal(new Set(shots.map((f) => f.art)).size, shots.length, id);
-    assert.ok(
-      shots.every((frame, n) => frame.startMs < track.durationMs && (!n || frame.startMs > shots[n - 1].startMs)),
-      id
-    );
-    assert.ok(timedPictures(track).every((frame) => installed.includes(frame.art)));
+  assert.deepEqual(Object.keys(sceneCuts).sort(), Object.keys(pictureCuts).sort());
+  for (const [id, scene] of Object.entries(sceneCuts)) {
+    for (const voice of Object.keys(scene.recordings)) {
+      const track = sceneTrack(id, voice === 'world' ? undefined : (voice as CampaignCommandId));
+      assert.equal(track.cues[0].startMs, 0, id);
+      assert.ok(
+        track.cues.every((c) => c.endMs > c.startMs),
+        id
+      );
+      const shots = timedPictures(track, planned);
+      assert.equal(shots[0].startMs, 0, id);
+      assert.equal(new Set(shots.map((f) => f.art)).size, shots.length, id);
+      assert.ok(
+        shots.every((frame, n) => frame.startMs < track.durationMs && (!n || frame.startMs > shots[n - 1].startMs)),
+        id
+      );
+      assert.ok(timedPictures(track).every((frame) => installed.includes(frame.art)));
+    }
   }
   // The two broadcasts lead into The Twelve Days and then the chosen
   // prologue. Adjacent holds are one shot. Never return to the same still.

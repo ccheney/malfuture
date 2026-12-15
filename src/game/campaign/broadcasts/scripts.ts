@@ -163,10 +163,10 @@ function dialogueTurns(beat: string, recording: ReturnType<typeof sceneTrack>): 
   return Object.freeze(turns);
 }
 
-function finalizeBeats(raw: readonly RawBeatInput[]): readonly BroadcastBeatDef[] {
+function finalizeBeats(commandId: CampaignCommandId, raw: readonly RawBeatInput[]): readonly BroadcastBeatDef[] {
   return Object.freeze(
     raw.map((b, index) => {
-      const recording = sceneTrack(b.recordingId ?? b.id);
+      const recording = sceneTrack(b.recordingId ?? b.id, commandId);
       return Object.freeze({
         id: b.id,
         index,
@@ -482,7 +482,7 @@ function buildOpeningFilm(commandId: CampaignCommandId): ResolvedBroadcastScript
     { triggerId: 'opening_film_complete' }
   );
 
-  const beats = finalizeBeats([
+  const beats = finalizeBeats(commandId, [
     {
       id: 'of-01-red-bathing-cap',
       title: 'The Number Nine · First Circuit',
@@ -653,7 +653,7 @@ function buildBroadcast1MissingNote(commandId: CampaignCommandId): ResolvedBroad
   const perspectiveOverlay: BroadcastVisualOverlay =
     commandId === 'aurelia' ? 'aurelia_level_meter' : commandId === 'rustborn' ? 'rustborn_fan_shutoff' : 'none';
 
-  const beats = finalizeBeats([
+  const beats = finalizeBeats(commandId, [
     {
       id: 'b1-01-ticket-booth',
       title: 'Pentad Concourse · Evening Before Dawn',
@@ -771,7 +771,7 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
     triggerId: `broadcast_2_handoff_${commandId}`,
   });
 
-  const beats = finalizeBeats([
+  const beats = finalizeBeats(commandId, [
     {
       id: 'b2-01-closed-section',
       title: 'Night Service · Closed Section',
@@ -970,7 +970,7 @@ function buildBroadcast3PublicHearing(
       segment: 'signal_break',
     });
 
-    const beats = finalizeBeats(rawBeats);
+    const beats = finalizeBeats(commandId, rawBeats);
     const briefing: BroadcastBriefingRecord = Object.freeze({
       broadcastId: 'broadcast-3-public-hearing',
       commandId,
@@ -1105,7 +1105,7 @@ function buildBroadcast3PublicHearing(
     }
   );
 
-  const beats = finalizeBeats(rawBeats);
+  const beats = finalizeBeats(commandId, rawBeats);
   const allOrders: readonly BroadcastOrderSpec[] = isAurelia
     ? Object.freeze([primaryOrder, aureliaPostVoteOrder])
     : Object.freeze([primaryOrder]);

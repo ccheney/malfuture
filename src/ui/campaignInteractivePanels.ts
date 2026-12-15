@@ -531,7 +531,7 @@ export function createCampaignInteractivePanels(
 
       elapsedMs = 0;
       speechClock = new CampaignSpeechClock();
-      narration = sceneTrack(id);
+      narration = sceneTrack(id, options.commandId);
       options.audio.playBroadcastBeat({ id, speechPath: narration.path, audioCueIds: [] });
       syncLine();
     };

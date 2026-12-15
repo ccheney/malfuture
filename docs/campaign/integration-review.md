@@ -66,7 +66,7 @@ In a separate Ironbloom run I completed both stops at the Time Office, departed 
 
 ### Packaging
 
-The packaging review covered the original 75 English field recordings. The [134 narrated scene edits](voice-casting.md#8-english-story-recordings) now share their English asset directory. I built each of the eight single-language frontends separately and checked the copied files. Only English includes that voice directory. All nine desktop frontend variants retained the 45 effects, 11 score tracks and nine broadcast plates. The [shipping workflow](../../.github/workflows/desktop-packages.yml) sets `MALFUTURE_DESKTOP=1`. Pinning a locale at the same time is rejected by [Vite](../../vite.config.ts). The frontend build does not exercise a signed native installer.
+The packaging review covered the original 75 English field recordings. The [210 recordings for 134 story scenes](voice-casting.md#8-english-story-recordings) share their English asset directory. I built each of the eight single-language frontends separately and checked the copied files. Only English includes that voice directory. All nine desktop frontend variants retained the 45 effects, 11 score tracks and nine broadcast plates. The [shipping workflow](../../.github/workflows/desktop-packages.yml) sets `MALFUTURE_DESKTOP=1`. Pinning a locale at the same time is rejected by [Vite](../../vite.config.ts). The frontend build does not exercise a signed native installer.
 
 ## Mission ledger
 

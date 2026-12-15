@@ -14,7 +14,7 @@ Campaign voices move continuously between private rooms, open streets, municipal
 
 - **Core vocal invariance**: Every character retains a single primary ElevenLabs `voice_id` and delivery cadence across private, public, and degraded channels. When Chair Venn drops from an outdoor PA speaker into a captured cab mic (`ironbloom-08`), or Pell moves from private confession (`glassbone-05`) to the brass quarry-to-filter radio (`chitin-09`), the bandwidth tightens while phrasing, pitch center, and rhythm remain immediately recognizable.
 - **One deliberate narrative exception — The Director’s Voice Change**: From Day 1 (`aurelia-01`) through the Day 11 cancellation desk (`aurelia-08`), the Orbital Director wears Grandmother Gale’s inherited throat microphone and gold faceplate (`hpp4J3VqNfWAUOO0d1Us`, formal American English on `orbital_telemetry`). The moment the Director broadcasts June’s 05:17 sea-gate photograph to Vesper, the board revokes the inherited voice mid-breath, leaving the Director’s own small, high, unfiltered native voice (`lx89UDneDIMTZMGHnvS1` on `private_close`). The speaker ID (`orbital-director`) never changes; the acoustic medium and timbre shift permanently.
-- **Zero remote runtime playback**: All 209 campaign recordings ship under `assets/sfx/voices/en/campaign/` and resolve exclusively via `resolveAssetUrl()` from `src/engine/assetUrl.ts`. No runtime CDN or streaming dependency is permitted.
+- **Zero remote runtime playback**: All 355 English campaign recordings ship under `assets/sfx/voices/en/campaign/` and resolve exclusively via `resolveAssetUrl()` from `src/engine/assetUrl.ts`. No runtime CDN or streaming dependency is permitted.
 
 ---
 
@@ -36,7 +36,7 @@ The English cast uses locally packaged ElevenLabs recordings. The original sessi
 | `tack` | **Tack** | Ironbloom | `iP95p4xoKVk53GoZ742B` | Chris (`premade`) | `street_witness`, `private_close` | Warm, quick-footed working-class voice; contrasts clearly with Venn’s elder weight and Gate 47’s horn. |
 | `nine-driver` | **Number Nine Driver** | Neutral | `cjVigY5qzO86Huf0OWal` | Eric (`premade`) | `public_tannoy`, `radio_unreliable` | Calm, courteous municipal transit tenor delivering the 31-kilo Bell fare like routine passenger service. |
 | `sweeper` | **Night Service Sweeper** | Neutral | `SAz9YHcvj6GT2YYXdXww` | River (`premade`) | `radio_unreliable`, `street_witness` | Dry, unhurried, gender-neutral civic road-machine voice from Day 5 viaduct call to Day 10 Pentad carpet. |
-| `sunday` | **Mayor Sunday** | Rustborn | `nyQ6Ftl3gFwx4EgtQvN1` | Dolly (`professional`) | `public_tannoy`, `street_witness` | Warm Southern drawl and unhurried civic authority. Sunday also reads the Rustborn closing passage. |
+| `sunday` | **Mayor Sunday** | Rustborn | `nyQ6Ftl3gFwx4EgtQvN1` | Dolly (`professional`) | `public_tannoy`, `street_witness` | Warm Southern drawl and unhurried civic authority. Wade narrates the Rustborn endings. |
 | `long-mother` | **Long Mother** | Chitin | `xlicDQTKpL4FQEp0IehJ` | Autumn (`professional`) | `street_witness`, `private_close` | Deep smoky alto carrying immense patience; sharp register contrast against Tik’s solo voice. |
 | `noreen-fruit` | **Noreen Fruit (88.4)** | Neutral | `R3QJYqqioGZ3Zw1ia9En` | Erin – Rock Radio Storyteller (`professional`) | `radio_unreliable` | American late-night host handling live 88.4 FM air checks and soap-color corrections. |
 | `radio-announcer` / `yard-clerk` | **Union Radio & Joint Yard Clerk** | Ironbloom / Neutral | `HWWrpkZp1tOF9N7Hko0Y` | Jeff Wells (`professional`) | `public_tannoy` | Clear American public address voice reading Triad recall terms and Fracture lift calls. |
@@ -109,15 +109,15 @@ The second session used 1,836 credits for 35 additional Flash 2.5 masters on the
 
 ## 8. English story recordings
 
-The [English script](the-last-district.md) plays through 134 scene recordings, alongside the 75 short field dispatches and radio calls.
+The [English script](the-last-district.md) has 134 scenes and 210 recordings. Another 75 clips cover field dispatches and radio calls, and 70 cover the civilian archive.
 
 | Local ledger | Edits | Coverage |
 | --- | ---: | --- |
-| [Chapter recordings](../../assets/sfx/voices/en/campaign/broadcasts/chapter-provenance.json) | 67 | Five introductions, 45 chapter readings, 15 home visits, The Twelve Days and The Lamp at the Clinic |
-| [Public broadcasts](../../assets/sfx/voices/en/campaign/broadcasts/provenance.json) | 32 | The Number Nine, The Missing Note, Night Service and Public Hearing, including the command and hearing variations |
-| [The Last Lift](../../assets/sfx/voices/en/campaign/broadcasts/finale-provenance.json) | 35 | The last mile, six Fracture shots, five landings, ten freight outcomes, the view from the landing, two common codas and ten closing readings |
+| [Chapter recordings](../../assets/sfx/voices/en/campaign/broadcasts/chapter-provenance.json) | 71 | Five introductions, 45 chapter readings, 15 home visits, The Twelve Days and The Lamp at the Clinic |
+| [Public broadcasts](../../assets/sfx/voices/en/campaign/broadcasts/provenance.json) | 64 | The Number Nine, The Missing Note, Night Service and Public Hearing, including the command and hearing variations |
+| [The Last Lift](../../assets/sfx/voices/en/campaign/broadcasts/finale-provenance.json) | 75 | The last mile, six Fracture shots, five landings, ten freight outcomes, the view from the landing, two common codas and ten closing readings |
 
-Each faction has its own English narrator for the opening and all nine main chapters. The same cast covers 11 home visits. Ironbloom visit 1, Chitin visits 1 and 2, and Rustborn visit 1 retain their earlier readings. Shared broadcasts and finale recordings retain their existing cast.
+Each faction keeps its narrator from the opening through nine chapters, three home visits, the clinic, Night Service, the Public Hearing and both endings. Nineteen scenes share a script across all five commands. Each performance has its own recording and cue times. The 11 recordings in the world prologue keep Erin as narrator. Named characters keep their own voices.
 
 | Command | Narrator | Treatment |
 | --- | --- | --- |
@@ -127,19 +127,19 @@ Each faction has its own English narrator for the opening and all nine main chap
 | Aurelia Directorate | Summer | A close throat microphone and a soft choir on vowels |
 | Rustborn Nomads | Wade | A Southern US drawl with tube saturation and a short cab reflection |
 
-The two revisions approved for Chitin and Aurelia use half the previous insect and choir returns. Speech and effects are mixed into each file. Command folders hold the new recordings, with no duplicate loose files. The voice ID, generation ID and processing measurements are in the chapter ledger. The scene ID remains stable so shots still follow the same lines.
+The two revisions approved for Chitin and Aurelia use half the previous insect and choir returns. Speech and effects are mixed into each file. Command folders hold the new recordings, with no duplicate loose files. The three ledgers record the selected take, voice ID and mix measurements. Each of the 258 faction narration passages uses the Command Narration flow identified by `commandNarrationFlowId`. The scene ID selects the script and shot sequence. The command ID selects the audio file and timing, including the Fracture chime and Rustborn door knock.
 
-Erin (`R3QJYqqioGZ3Zw1ia9En`) narrates the shared world prologue in American English. She reads the boy’s question and the driver answers in Eric’s voice. The chair gives the boy’s mother a seat. The cap the boy finds belongs to Nim. Keep the tone conversational through the end of the paragraph. The [ElevenLabs performance directions](https://elevenlabs.io/docs/overview/capabilities/text-to-speech/best-practices) appear only in the ledgers. The 186 new jobs used 66,551.34 credits including the alternate takes. Reused readings retain their original generation IDs.
+Erin (`R3QJYqqioGZ3Zw1ia9En`) narrates the shared world prologue in American English. She reads the boy’s question and the driver answers in Eric’s voice. The chair gives the boy’s mother a seat. The cap the boy finds belongs to Nim. Keep the tone conversational through the end of the paragraph. The [ElevenLabs performance directions](https://elevenlabs.io/docs/overview/capabilities/text-to-speech/best-practices) appear only in the ledgers. Reused readings retain their original generation IDs.
 
 Rustborn speakers have distinct Southern US voices. Dolly plays Mayor Sunday, Allison plays Aunt Coil and Boone (`xiyHt09wl4mDxnQ0J8kE`) plays Scrapjack. Boone and Bella also voice the [English Rustborn and Aurelia radio calls](../../tools/voice-scripts/english-radio-provenance.json). Other languages keep their existing game audio. Translated campaign speech is deferred.
 
 ### Mixing and timing
 
-- The narrator's median pace across the scene ledgers is 171 words per minute. Use the original English takes. Cap any extension at 13% and pitch adjustment at 5% so a short line can keep its natural cadence. Match the spectrum against the opening and ride the gain between sentences before leveling the scene.
+- The median pace across the faction narration takes is 172 words per minute. Use the original English takes. Cap any extension at 13% and pitch adjustment at 5% so a short line can keep its natural cadence. Match the spectrum against the opening and ride the gain between sentences before leveling the scene.
 - For the shared narrator, the direct signal carries the consonants. Mix in a formant-preserving double a fourth below at 14.5%, a 12-band vocoder at 8.4% (97 and 146 Hz carriers) and a narrow radio return at 9% (67 Hz modulation and a 5.26 ms delay). Gate the hiss with the speech envelope. These layers are baked into the recording. Playing it through the tactical vocoder again would double the effect.
 - Machine characters use a separate parallel 16-band vocoder. Measure the speech envelope from 120 Hz to 4.9 kHz, then drive a pair of softened sawtooth carriers a fifth apart. Blend the result under the actor, with a 4.65 ms reflection and gentle ring modulation. The driver uses 114 Hz at 34.6% and the sweeper uses 157 Hz at 31.3%. June and Orris use 20.3% and 22.5%. These settings are in each recording's `machineVoice` entry. `machineQuotes` gives the local in and out times in milliseconds, with the speaker for dialogue inside a longer reading.
 - The machine effect is baked into all 64 applicable field edits. The Director loses it at 2.425 seconds in the faceplate transition. The native voice, the human evacuation call and Chitin speech stay outside this effect.
-- Finished story files measure −17.77 to −17.37 LUFS with true peaks at or below −2.24 dBTP. The street and rain beds use separate gain trims of 0.29 and 0.098. One ambience loop plays at a time and fades in over 800 ms. Hold music under the speech through pauses.
+- Finished story files measure −17.75 to −17.37 LUFS with true peaks at or below −2.07 dBTP. The street and rain beds use separate gain trims of 0.29 and 0.098. One ambience loop plays at a time and fades in over 800 ms. Hold music under the speech through pauses.
 - [Cue times](../../src/game/campaign/broadcasts/recordings.ts) follow the encoded English track. [Playback](../../src/ui/campaignSpeechClock.ts) holds the picture during loading, speech and pause. Missing audio uses the authored scene clock. The tram chimes after “The Nine rang twice.” The third note stays reserved for the Fracture.
 - Keep the subtitle slot fixed even when empty. Show spoken lines by default. Players can turn subtitles off during playback. The selected lift and saved decisions about Venn and Rill determine the closing readings.
 
@@ -149,7 +149,7 @@ The [picture cuts](../../src/game/campaign/broadcasts/pictureCuts.json) pair the
 
 ### Chitin Covenant narration
 
-The new Chitin mix retains Nayva’s delivery and uses a gain of 0.784 on her direct speech. The upper and lower doubles use pitch ratios of 1.535 and 0.825. Their gains are 0.1185 and 0.0615. Flutter, rasp and ring modulation use 0.061, 0.013 and 0.0405 before normalization. All layers follow the source duration. The remaining older Chitin recordings keep the earlier chorus until they can be replaced.
+The Chitin mix retains Nayva’s delivery and uses a gain of 0.784 on her direct speech. The upper and lower doubles use pitch ratios of 1.535 and 0.825. Their gains are 0.1185 and 0.0615. Flutter, rasp and ring modulation use 0.061, 0.013 and 0.0405 before normalization. All layers follow the source duration.
 
 ## 9. Civilian archive readings
 

@@ -10,6 +10,7 @@ export interface StoryScene {
   readonly id: string;
   readonly title: string;
   readonly art: string;
+  readonly commandId?: CampaignCommandId;
 }
 
 export const twelveDays: StoryScene = {
@@ -19,7 +20,7 @@ export const twelveDays: StoryScene = {
 };
 
 export function factionOpening(command: CampaignCommandId, title: string): StoryScene {
-  return { id: command + '-prologue', title, art: command };
+  return { id: command + '-prologue', title, art: command, commandId: command };
 }
 
 export interface StoryNavigation {
@@ -43,7 +44,7 @@ export function missionClosingScenes(mission: CampaignMissionDef, replay: boolea
   }
   scenes.push({ id: mission.id, title: mission.title, art: mission.commandId });
   if (mission.index === 8) scenes.push({ id: 'clinic', title: 'The Lamp at the Clinic', art: 'b2-night-service' });
-  return scenes;
+  return scenes.map((scene) => ({ ...scene, commandId: mission.commandId }));
 }
 
 export function playCampaignStory(
@@ -98,7 +99,7 @@ export function playCampaignStory(
     return b;
   };
   let index = 0;
-  let track = sceneTrack(scenes[0].id);
+  let track = sceneTrack(scenes[0].id, scenes[0].commandId);
   let clock = new CampaignSpeechClock();
   let position = 0;
   let lastTime = 0;
@@ -134,7 +135,7 @@ export function playCampaignStory(
 
     position = lastTime = 0;
     clock = new CampaignSpeechClock();
-    track = sceneTrack(scene.id);
+    track = sceneTrack(scene.id, scene.commandId);
     audio.stopBroadcast();
     audio.setPaused(false);
     paused = false;

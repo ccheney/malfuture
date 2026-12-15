@@ -86,16 +86,19 @@ test('all 45 missions warm exactly the first pair of their closing cut, includin
   for (const mission of missions) {
     for (const replay of [false, true]) {
       const scenes = missionClosingScenes(mission, replay, true);
+      assert.ok(
+        scenes.every((scene) => scene.commandId === mission.commandId),
+        mission.id
+      );
       const restored = mission.id === 'aurelia-07' && !replay;
       assert.equal(scenes[0].id, restored ? 'b3-02-aurelia-spire-restored' : mission.id);
       if (restored) assert.ok(scenes.some((s) => s.id === 'b3-06-very-big-car-june'));
       if (mission.index === 8) assert.equal(scenes.at(-1)?.id, 'clinic');
       const { pictures, images, names, layer } = player();
       pictures.preload(scenes);
-      const expected = [...new Set(scenes.flatMap((s) => timedPictures(sceneTrack(s.id)).map((f) => f.art)))].slice(
-        0,
-        2
-      );
+      const expected = [
+        ...new Set(scenes.flatMap((s) => timedPictures(sceneTrack(s.id, s.commandId)).map((f) => f.art))),
+      ].slice(0, 2);
       assert.deepEqual(
         names(),
         expected.map((art) => art + '.jpg'),
@@ -106,7 +109,7 @@ test('all 45 missions warm exactly the first pair of their closing cut, includin
       images[0].decode.resolve();
       await Promise.resolve();
       assert.equal(layer.children.length, 0);
-      pictures.show(sceneTrack(scenes[0].id), 0, scenes[0].art, scenes[1]?.id, scenes[2]?.id);
+      pictures.show(sceneTrack(scenes[0].id, scenes[0].commandId), 0, scenes[0].art, scenes[1]?.id, scenes[2]?.id);
       assert.equal(layer.firstElementChild, images[0].element);
       assert.equal(names().filter((name) => name === expected[1] + '.jpg').length, 1);
       pictures.clear();

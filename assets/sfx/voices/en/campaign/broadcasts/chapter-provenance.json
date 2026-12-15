@@ -2,8 +2,9 @@
   "provider": "ElevenLabs",
   "model": "eleven_v4",
   "flowId": "pRUcXEmpdNppwtKXbNm2",
-  "production": "English story readings. Command takes use commandNarrationFlowId. The remaining takes use flowId. See docs/campaign/voice-casting.md.",
-  "credits": 37538.74575,
+  "commandNarrationFlowId": "jQ501gH2TYwpkCPajgyj",
+  "production": "English. Cast and signal chain in docs/campaign/voice-casting.md. Shared recordings and character dialogue retain their original takes.",
+  "credits": 40033.95525,
   "takes": [
     {
       "key": "ironbloom__ironbloom-prologue",
@@ -55,24 +56,24 @@
       ]
     },
     {
-      "key": "ironbloom-visit-1",
+      "key": "ironbloom__ironbloom-visit-1",
       "speaker": "narrator",
-      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
-      "voice": "Erin – Rock Radio Storyteller",
-      "nodeId": "DJ0sutYdNJTJ1XLTz7By",
-      "sessionId": "Fwqfpv0eLMEePkz36rGE",
-      "generationId": "zTxaTIwvUCQaxJH9wfWA",
-      "direction": "[warm conversational storytelling] The time clerk needs her hat to catch the bus. It's just gone by for the third time on a baggage tractor. When you catch up to it you find three brass numbers stamped through the felt. The clerk, the canteen singer and a press at the kiln all have a pretty good claim. Tomorrow morning, when the shift starts, look for the one you gave it to.",
-      "duration": 19.36,
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "vK1SZE2nThhoMjDD8uVw",
+      "sessionId": "BAT4XlXhCFfekXWSsi87",
+      "generationId": "rl2hTLO6hN5I1UaTQBUd",
+      "direction": "[gruff, reflective] The time clerk needs her hat to catch the bus. It's just gone by for the third time on a baggage tractor. When you catch up to it you find three brass numbers stamped through the felt. The clerk, the canteen singer and a press at the kiln all have a pretty good claim. Tomorrow morning, when the shift starts, look for the one you gave it to.",
+      "duration": 18.96,
       "accent": "en-american",
-      "credits": 376.9623,
+      "credits": 362,
       "narrationMaster": {
-        "f0Before": 180.46,
-        "f0": 174.88,
-        "originalWpm": 211,
-        "wpm": 186,
+        "f0Before": 122.22,
+        "originalWpm": 215,
+        "wpm": 190,
         "ratio": 1.13,
-        "pitchRatio": 0.9689958993682811
+        "pitchRatio": 0.956
       }
     },
     {
@@ -724,24 +725,24 @@
       }
     },
     {
-      "key": "chitin-visit-1",
+      "key": "chitin__chitin-visit-1",
       "speaker": "narrator",
-      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
-      "voice": "Erin – Rock Radio Storyteller",
-      "nodeId": "oN4XJvsg9ZHgDTQD5sbU",
-      "sessionId": "njKA1HhLGzaz1KzLcjyR",
-      "generationId": "VMJK2NMVXQll7t1Ui63j",
-      "direction": "[warm conversational storytelling] Everything rolls downhill in the nursery. When you see an egg rolling up, you follow it. A child on the far side of the wall has been playing with you through a hole. Pass him a spoon and he comes back with an armful. He'll let you keep his little mechanical moon if you like. Consider what he'll be sleeping in if you do.",
-      "duration": 18.32,
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "40foOyHJ3MT3rEHtzWGT",
+      "sessionId": "0YJjujXUzwUJuDKevDl7",
+      "generationId": "lDY6hMGGlRmW0uAlJ2BS",
+      "direction": "[calm, alert] Everything rolls downhill in the nursery. When you see an egg rolling up, you follow it. A child on the far side of the wall has been playing with you through a hole. Pass him a spoon and he comes back with an armful. He'll let you keep his little mechanical moon if you like. Consider what he'll be sleeping in if you do.",
+      "duration": 17.84,
       "accent": "en-american",
-      "credits": 356.9643,
+      "credits": 336.0,
       "narrationMaster": {
-        "f0Before": 177.75,
-        "f0": 176.89,
-        "originalWpm": 210,
-        "wpm": 185,
+        "f0Before": 206.78,
+        "originalWpm": 215,
+        "wpm": 190,
         "ratio": 1.13,
-        "pitchRatio": 0.979957805907173
+        "pitchRatio": 1
       }
     },
     {
@@ -808,24 +809,24 @@
       }
     },
     {
-      "key": "chitin-visit-2",
+      "key": "chitin__chitin-visit-2",
       "speaker": "narrator",
-      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
-      "voice": "Erin – Rock Radio Storyteller",
-      "nodeId": "A7aeEgBjb7Etpg0iXqz3",
-      "sessionId": "XwnMDBrm0i3LhweKEsKa",
-      "generationId": "D3Mp01XWkpBZ12J0Qk4Q",
-      "direction": "[warm conversational storytelling] The miners sent a letter to the sea asking it to leave their house where it was. The postman needs the address again. Try the three tastes they left on the washing line. Get the salt just right and you may hear from the pool. There's also a pond nearby whose oldest inhabitant has been answering the sea's mail for sixty years.",
-      "duration": 19.6,
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "aHZtkaADiqiZvIGkfTOb",
+      "sessionId": "P4XOGKqDoSJDbNEysLGV",
+      "generationId": "RaeV5QkUs8Ar7h8WGDxV",
+      "direction": "[calm, alert] The miners sent a letter to the sea asking it to leave their house where it was. The postman needs the address again. Try the three tastes they left on the washing line. Get the salt just right and you may hear from the pool. There's also a pond nearby whose oldest inhabitant has been answering the sea's mail for sixty years.",
+      "duration": 18.16,
       "accent": "en-american",
-      "credits": 361.9638,
+      "credits": 341.0,
       "narrationMaster": {
-        "f0Before": 190.79,
-        "f0": 184.22,
-        "originalWpm": 190,
-        "wpm": 171,
-        "ratio": 1.1099176512710347,
-        "pitchRatio": 0.952
+        "f0Before": 209.7,
+        "originalWpm": 205,
+        "wpm": 181,
+        "ratio": 1.13,
+        "pitchRatio": 1
       }
     },
     {
@@ -1354,24 +1355,24 @@
       ]
     },
     {
-      "key": "rustborn-visit-1",
+      "key": "rustborn__rustborn-visit-1",
       "speaker": "narrator",
-      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
-      "voice": "Erin – Rock Radio Storyteller",
-      "nodeId": "VoPl40ij1ViQ6TzPntn8",
-      "sessionId": "zZMxBEK6hXXxwNNEL3cP",
-      "generationId": "abS8TUTlsaBXomMKE4tL",
-      "direction": "[warm conversational storytelling] The cement alligator at the animal park has swallowed the garage keys. The man who sold you the keys is standing beside it with a fresh set to sell. Get the jaws open wide enough and you'll find a mailbag full of keys to houses. Coil picks one out. She used to know how to get there through the backyards.",
-      "duration": 17.36,
-      "accent": "en-american",
-      "credits": 339.966,
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "ZcpQSGkS8EniDRE2o6CD",
+      "sessionId": "GmIoXe2j5HZMmXiu6IDq",
+      "generationId": "MThExpoDbB6ikCEXC889",
+      "direction": "[warm, storytelling] The cement alligator at the animal park has swallowed the garage keys. The man who sold you the keys is standing beside it with a fresh set to sell. Get the jaws open wide enough and you'll find a mailbag full of keys to houses. Coil picks one out. She used to know how to get there through the backyards.",
+      "duration": 17.6,
+      "accent": "en-us-southern",
+      "credits": 326.0,
       "narrationMaster": {
-        "f0Before": 195.99,
-        "f0": 187.96,
-        "originalWpm": 207,
-        "wpm": 184,
+        "f0Before": 120.23,
+        "originalWpm": 205,
+        "wpm": 181,
         "ratio": 1.13,
-        "pitchRatio": 0.952
+        "pitchRatio": 1
       }
     },
     {
@@ -1653,34 +1654,166 @@
       ]
     },
     {
-      "key": "clinic",
+      "key": "ironbloom__clinic",
       "speaker": "narrator",
-      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
-      "voice": "Erin – Rock Radio Storyteller",
-      "nodeId": "1jrTRcPgUKah7oMJ4WcB",
-      "sessionId": "BmO4G8dZNJT2JERBc6xx",
-      "generationId": "DI44x5dyJmcJXnouFN3q",
-      "direction": "[warm conversational storytelling] The test goes on until nearly morning. They put a test weight on each platform in turn, with the other thirty-nine lamps burning. Sunday lays a ruler along the last pencil mark. Straight as you please. A station keeper calls Dispatch. Could she turn off her lamp? It's shining in a patient's eyes across the street. Go ahead. A few minutes later she calls back. I've got the switch here in my hand. Where do I turn it off now? An inspector comes down with a weight. It registers at the clinic and nowhere else. Everything he knows how to test is working. In the end he hangs his coat over the light so the patient can sleep.",
-      "duration": 37.52,
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "5jsv2y5zCYKg673yfKk1",
+      "sessionId": "2G22K2JkfIelRiK3Efrx",
+      "generationId": "WFIyPkof29T9tnScugZh",
+      "direction": "[gruff, reflective] The test goes on until nearly morning. They put a test weight on each platform in turn, with the other thirty-nine lamps burning. Sunday lays a ruler along the last pencil mark. Straight as you please. A station keeper calls Dispatch. Could she turn off her lamp? It's shining in a patient's eyes across the street. Go ahead. A few minutes later she calls back. I've got the switch here in my hand. Where do I turn it off now? An inspector comes down with a weight. It registers at the clinic and nowhere else. Everything he knows how to test is working. In the end he hangs his coat over the light so the patient can sleep.",
+      "duration": 38.16,
       "accent": "en-american",
-      "credits": 658.9341,
+      "credits": 644,
       "narrationMaster": {
-        "f0Before": 181.53,
-        "f0": 176.9,
-        "originalWpm": 189,
+        "f0Before": 114.6,
+        "originalWpm": 186,
         "wpm": 171,
-        "ratio": 1.1035050312348034,
-        "pitchRatio": 0.9647578912576433
+        "ratio": 1.0849976093273017,
+        "pitchRatio": 0.956
       },
       "machineQuotes": [
         [
-          21729,
-          22184,
+          21884,
+          22529,
           "dispatch"
         ],
         [
-          25128,
-          28562,
+          25182,
+          29212,
+          "dispatch"
+        ]
+      ]
+    },
+    {
+      "key": "glassbone__clinic",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "L6uHyk5RTPm8ZFIV24kw",
+      "sessionId": "HpLsJiANP0rXqRmT9CwI",
+      "generationId": "CdvSaArLwqWVhUJ0dtOQ",
+      "direction": "[gentle, curious] The test goes on until nearly morning. They put a test weight on each platform in turn, with the other thirty-nine lamps burning. Sunday lays a ruler along the last pencil mark. Straight as you please. A station keeper calls Dispatch. Could she turn off her lamp? It's shining in a patient's eyes across the street. Go ahead. A few minutes later she calls back. I've got the switch here in my hand. Where do I turn it off now? An inspector comes down with a weight. It registers at the clinic and nowhere else. Everything he knows how to test is working. In the end he hangs his coat over the light so the patient can sleep.",
+      "duration": 38.72,
+      "accent": "en-american",
+      "credits": 642,
+      "narrationMaster": {
+        "f0Before": 216.47,
+        "originalWpm": 183,
+        "wpm": 173,
+        "ratio": 1.0569435819041704,
+        "pitchRatio": 1.019
+      },
+      "machineQuotes": [
+        [
+          21310,
+          22322,
+          "dispatch"
+        ],
+        [
+          24523,
+          28410,
+          "dispatch"
+        ]
+      ]
+    },
+    {
+      "key": "chitin__clinic",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "WXux038MVA1P7Iq0o4hD",
+      "sessionId": "7bTLurVpelKM6OTk4pcw",
+      "generationId": "Lyjeg4JY2QQXxkhvP9p9",
+      "direction": "[calm, alert] The test goes on until nearly morning. They put a test weight on each platform in turn, with the other thirty-nine lamps burning. Sunday lays a ruler along the last pencil mark. Straight as you please. A station keeper calls Dispatch. Could she turn off her lamp? It's shining in a patient's eyes across the street. Go ahead. A few minutes later she calls back. I've got the switch here in my hand. Where do I turn it off now? An inspector comes down with a weight. It registers at the clinic and nowhere else. Everything he knows how to test is working. In the end he hangs his coat over the light so the patient can sleep.",
+      "duration": 36.16,
+      "accent": "en-american",
+      "credits": 638.0,
+      "narrationMaster": {
+        "f0Before": 197.4,
+        "originalWpm": 196,
+        "wpm": 173,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      },
+      "machineQuotes": [
+        [
+          21299,
+          22402,
+          "dispatch"
+        ],
+        [
+          24584,
+          28550,
+          "dispatch"
+        ]
+      ]
+    },
+    {
+      "key": "aurelia__clinic",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "DQ65YZLElqQLNfbiJE6P",
+      "sessionId": "6pRHJ6H3CGQ6c29tLUZm",
+      "generationId": "nQajG0zd7epsIhQjWT9D",
+      "direction": "[poised, quietly authoritative] The test goes on until nearly morning. They put a test weight on each platform in turn, with the other thirty-nine lamps burning. Sunday lays a ruler along the last pencil mark. Straight as you please. A station keeper calls Dispatch. Could she turn off her lamp? It's shining in a patient's eyes across the street. Go ahead. A few minutes later she calls back. I've got the switch here in my hand. Where do I turn it off now? An inspector comes down with a weight. It registers at the clinic and nowhere else. Everything he knows how to test is working. In the end he hangs his coat over the light so the patient can sleep.",
+      "duration": 40.24,
+      "accent": "en-british",
+      "credits": 656,
+      "narrationMaster": {
+        "f0Before": 218.24,
+        "originalWpm": 176,
+        "wpm": 169,
+        "ratio": 1.0410907337042832,
+        "pitchRatio": 0.975
+      },
+      "machineQuotes": [
+        [
+          21816,
+          23023,
+          "dispatch"
+        ],
+        [
+          25314,
+          29436,
+          "dispatch"
+        ]
+      ]
+    },
+    {
+      "key": "rustborn__clinic",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "xe93p6QYLpl2qKTKC32e",
+      "sessionId": "S0Pblczc7g6lSFga5cF2",
+      "generationId": "k0dVhp5u2eq4QD25sGpY",
+      "direction": "[warm, storytelling] The test goes on until nearly morning. They put a test weight on each platform in turn, with the other thirty-nine lamps burning. Sunday lays a ruler along the last pencil mark. Straight as you please. A station keeper calls Dispatch. Could she turn off her lamp? It's shining in a patient's eyes across the street. Go ahead. A few minutes later she calls back. I've got the switch here in my hand. Where do I turn it off now? An inspector comes down with a weight. It registers at the clinic and nowhere else. Everything he knows how to test is working. In the end he hangs his coat over the light so the patient can sleep.",
+      "duration": 38.08,
+      "accent": "en-us-southern",
+      "credits": 645.0,
+      "narrationMaster": {
+        "f0Before": 118.65,
+        "originalWpm": 186,
+        "wpm": 169,
+        "ratio": 1.100144199691711,
+        "pitchRatio": 1
+      },
+      "machineQuotes": [
+        [
+          21878,
+          23058,
+          "dispatch"
+        ],
+        [
+          25354,
+          29483,
           "dispatch"
         ]
       ]
@@ -1740,13 +1873,16 @@
       "audioSha256": "f82bf92639d3ccd0f7bf10a06f1d75603906753231011603745a1f32fc7a4ebe"
     },
     {
-      "file": "ironbloom-visit-1.mp3",
+      "file": "ironbloom/ironbloom-visit-1.mp3",
+      "commandId": "ironbloom",
       "parts": [
-        "ironbloom-visit-1"
+        "ironbloom__ironbloom-visit-1"
       ],
-      "durationMs": 22484,
-      "integratedLufs": -17.73,
-      "truePeakDbfs": -3.69
+      "durationMs": 22075,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.43,
+      "narratorEffect": "foundry",
+      "audioSha256": "ca539535fdfc441ba2ec57b8bbf5117c2e19dbd5b72239466a13e2a55a6a991d"
     },
     {
       "file": "ironbloom/ironbloom-02.mp3",
@@ -1910,11 +2046,11 @@
       "parts": [
         "glassbone__glassbone-02"
       ],
-      "durationMs": 54056,
-      "integratedLufs": -17.66,
-      "truePeakDbfs": -3.55,
+      "durationMs": 54054,
+      "integratedLufs": -17.68,
+      "truePeakDbfs": -3.21,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "7f2baadf403be19e4892a089f3d93e29634ea89d8f636675802db4aa2444f29f"
+      "audioSha256": "6e6806b6e0ed3d4c6148d7844f86aae88bdd7d79cf337adbfd55b5ba3f32032b"
     },
     {
       "file": "glassbone/glassbone-03.mp3",
@@ -2049,14 +2185,16 @@
       "audioSha256": "28fd43f3fc21527d232210dffee03d400f78eea21661485dc0cc53af84cf19e8"
     },
     {
-      "file": "chitin-visit-1.mp3",
+      "file": "chitin/chitin-visit-1.mp3",
+      "commandId": "chitin",
       "parts": [
-        "chitin-visit-1"
+        "chitin__chitin-visit-1"
       ],
-      "durationMs": 21290,
-      "integratedLufs": -17.77,
-      "truePeakDbfs": -3.37,
-      "narratorEffect": "chitin-chorus"
+      "durationMs": 20800,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.58,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "c9fa61d0a0ff88bfd4a1828b716dd01e7b1047810287a62ba823f1c7992ac012"
     },
     {
       "file": "chitin/chitin-02.mp3",
@@ -2089,20 +2227,22 @@
         "chitin__chitin-04"
       ],
       "durationMs": 74119,
-      "integratedLufs": -17.54,
-      "truePeakDbfs": -3.4,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.5,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "61ffaba8b45ba0b60263b10c83872f2a78fa9806d8d50a9abb805b9458378e71"
+      "audioSha256": "6eed53fd0e8c68f73c00974b4451dd13bd6d2218d7ebb95ed6eefe0af8662cea"
     },
     {
-      "file": "chitin-visit-2.mp3",
+      "file": "chitin/chitin-visit-2.mp3",
+      "commandId": "chitin",
       "parts": [
-        "chitin-visit-2"
+        "chitin__chitin-visit-2"
       ],
-      "durationMs": 22454,
-      "integratedLufs": -17.59,
-      "truePeakDbfs": -3.62,
-      "narratorEffect": "chitin-chorus"
+      "durationMs": 21221,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.31,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "f8e339283efaa1f554dc462447bdc7edb539184108786ceb5437c7302cb071b2"
     },
     {
       "file": "chitin/chitin-05.mp3",
@@ -2357,13 +2497,16 @@
       "audioSha256": "ba20c19faf893b670aa1b4a824ac1ab37f75b3b0f3c9e3f4f9cc8166b840afea"
     },
     {
-      "file": "rustborn-visit-1.mp3",
+      "file": "rustborn/rustborn-visit-1.mp3",
+      "commandId": "rustborn",
       "parts": [
-        "rustborn-visit-1"
+        "rustborn__rustborn-visit-1"
       ],
-      "durationMs": 20317,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.58
+      "durationMs": 20574,
+      "integratedLufs": -17.7,
+      "truePeakDbfs": -3.44,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "ae8e99352bef0b03c4b356d8b1742fe381dd97c50613884ef55cd77b4469512e"
     },
     {
       "file": "rustborn/rustborn-02.mp3",
@@ -2486,13 +2629,64 @@
       "audioSha256": "256dc7b7a261c14baa81320160f93e50edde3954816b2818819b80d1b2c34c8a"
     },
     {
-      "file": "clinic.mp3",
+      "file": "ironbloom/clinic.mp3",
+      "commandId": "ironbloom",
       "parts": [
-        "clinic"
+        "ironbloom__clinic"
       ],
-      "durationMs": 42096,
-      "integratedLufs": -17.63,
-      "truePeakDbfs": -3.49
+      "durationMs": 42059,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.57,
+      "narratorEffect": "foundry",
+      "audioSha256": "58d941ab0fc3476dd10b775d660a4c01b05ebe928fa65d58f2dd5764142776a5"
+    },
+    {
+      "file": "glassbone/clinic.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__clinic"
+      ],
+      "durationMs": 41532,
+      "integratedLufs": -17.71,
+      "truePeakDbfs": -3.05,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "ef6e2cb7cf6595b5d2c489c94e00f010392ab30bc4e592985ac48a4f34a10fbf"
+    },
+    {
+      "file": "chitin/clinic.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__clinic"
+      ],
+      "durationMs": 41497,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.55,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "3e9d97e7488209fd5b6a8d0a64caa18e4b8c870e45c8897c06db4316bdfe36e6"
+    },
+    {
+      "file": "aurelia/clinic.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__clinic"
+      ],
+      "durationMs": 42536,
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.25,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "3b28743c98d5704b07ab6fe38a2d1d906b78eebbc9b1a6c1551af8981faba3fe"
+    },
+    {
+      "file": "rustborn/clinic.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__clinic"
+      ],
+      "durationMs": 42589,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.45,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "34bd751bce0fe1b5e8470479629139db158d2a47847074a828e68c035188e325"
     },
     {
       "file": "twelve-days.mp3",
@@ -2503,6 +2697,5 @@
       "integratedLufs": -17.58,
       "truePeakDbfs": -3.47
     }
-  ],
-  "commandNarrationFlowId": "jQ501gH2TYwpkCPajgyj"
+  ]
 }
