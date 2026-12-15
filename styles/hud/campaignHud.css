@@ -560,10 +560,6 @@ button.field-place:hover {color:#fff;}
   --ln: var(--vermilion, #ff5a45);
 }
 
-.chud-debrief-modal {
-  --ln: var(--acid-lime, #9eff38);
-}
-
 .chud-modal-head {
   display: flex;
   align-items: flex-start;
@@ -810,26 +806,6 @@ button.field-place:hover {color:#fff;}
   flex: 1;
 }
 
-.chud-debrief-sidejob {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  background: rgba(10, 17, 27, 0.86);
-  border: 1px solid rgba(124, 178, 218, 0.24);
-}
-
-.chud-debrief-sj-title {
-  font-size: 12.5px;
-  color: #f3f7fc;
-}
-
-.chud-debrief-sj-detail {
-  font-size: 11.5px;
-  color: var(--muted-txt, #9db0c6);
-}
-
 .chud-modal-foot {
   display: flex;
   flex-wrap: wrap;
@@ -919,163 +895,209 @@ button.field-place:hover {color:#fff;}
   color: var(--muted-txt, #9db0c6);
 }
 
-/* Walkable Home Visit Interactive Drawer */
+/* Home visits. The current stop, reward review and optional conversations
+   share a single space under the minimap. Keep actions in reach on short screens. */
 .chud-home-panel {
+  --c: 12px;
+  --ln: var(--line-plate);
   position: fixed;
-  top: 404px;
-  right: 12px;
-  bottom: 14px;
-  width: min(336px, calc(var(--ui-vw, 100vw) - 340px));
+  top: calc(402px * var(--hud-scale));
+  right: calc(12px * var(--hud-scale));
+  width: min(356px, 100vw - 24px);
+  max-height: calc(100vh - 414px * var(--hud-scale));
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 11px 13px;
-  overflow-y: auto;
+  padding: 13px 15px;
+  gap: 10px;
+  color: var(--chalk);
   pointer-events: auto;
-  --c: 12px;
-  --ln: var(--voltaic, #2cf6ff);
-  color: var(--chalk, #e3ebf5);
+  font: 500 15px/1.36 var(--font-ui);
+}
+
+.chud-home-panel::before {
+  background: linear-gradient(160deg, #142537, var(--glass-solid) 70%);
+}
+
+.chud-home-panel :is(p, h3, h4, ul) {
+  margin: 0;
 }
 
 .chud-home-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding-bottom: 6px;
-  border-bottom: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+  gap: 6px;
+  font: 700 12px/1.2 var(--font-display);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  border-inline-start: 3px solid var(--chud-accent);
+  padding-inline-start: 8px;
 }
 
-.chud-home-head-col {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
+.chud-home-place {
+  color: #c6d7e9;
+}
+
+.chud-home-status {
+  white-space: nowrap;
+  color: var(--voltaic);
+  font-size: 11px;
+}
+
+.chud-home-content {
+  display: grid;
+  gap: 8px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
 }
 
 .chud-home-title {
-  margin: 0;
-  font-family: var(--font-display);
+  font: 700 20px/1.18 var(--font-display);
+  color: #f4f8fd;
+  text-wrap: balance;
+}
+
+.chud-home-content p {
+  text-wrap: pretty;
+}
+
+.chud-home-panel .bt {
+  min-height: 34px;
+  font-size: 12px;
+  letter-spacing: .05em;
+  white-space: normal;
+}
+
+.chud-home-panel .chud-home-guide-btn {
+  margin-top: 4px;
+  min-height: 38px;
   font-size: 14px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
-  color: #f3f7fc;
-}
-
-.chud-home-rule {
-  margin: 0;
-  font-size: 11.5px;
-  line-height: 1.38;
-  color: var(--muted-txt, #9db0c6);
-}
-
-.chud-home-quote {
-  padding: 8px 10px;
-  font-size: 12px;
-  line-height: 1.42;
-  color: #eef5fc;
-  background: rgba(8, 16, 27, 0.9);
-  border: 1px solid rgba(44, 246, 255, 0.3);
-  border-left: 3px solid var(--voltaic, #2cf6ff);
-}
-
-.chud-home-sec {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.chud-home-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-}
-
-.chud-home-chip {
-  min-height: 24px;
-  padding: 2px 8px;
-  font-size: 10px;
-  letter-spacing: 0.05em;
-}
-
-.chud-home-steps-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.chud-home-guide-btn {
-  min-height: 24px;
-  padding: 2px 8px;
-  font-size: 10px;
-}
-
-.chud-home-choices {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.chud-home-choice-card {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 4px;
-  width: 100%;
-  padding: 8px 10px;
-  text-align: left;
-  cursor: pointer;
-  color: var(--chalk, #e3ebf5);
-  background: rgba(9, 17, 28, 0.88);
-  border: 1px solid rgba(124, 178, 218, 0.28);
-  transition: border-color 0.14s ease, background 0.14s ease;
-}
-
-.chud-home-choice-card:is(:hover, :focus-visible) {
-  border-color: rgba(44, 246, 255, 0.65);
-  background: rgba(14, 26, 40, 0.94);
-}
-
-.chud-home-choice-card.is-selected {
-  border-color: var(--voltaic, #2cf6ff);
-  background: rgba(16, 36, 52, 0.94);
-}
-
-.chud-home-choice-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.chud-home-choice-title {
-  font-family: var(--font-display);
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  color: #f3f7fc;
-}
-
-.chud-home-choice-sum {
-  font-size: 11.5px;
-  line-height: 1.35;
-  color: var(--muted-txt, #9db0c6);
 }
 
 .chud-home-foot {
+  flex: none;
   display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: auto;
-  padding-top: 6px;
-  border-top: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line-dim);
 }
 
 .chud-home-foot .bt {
   flex: 1 1 auto;
-  min-height: 30px;
-  font-size: 10.5px;
+}
+
+.chud-home-foot .chud-home-btn-skip {
+  background: transparent;
+  border-color: transparent;
+  color: #bdcde0;
+}
+
+.chud-home-row {
+  position: relative;
+  display: grid;
+  gap: 3px;
+  width: 100%;
+  text-align: start;
+  cursor: pointer;
+  color: var(--chalk);
+  font: inherit;
+  line-height: 1.24;
+  padding: 9px 26px 9px 11px;
+  background: var(--steel-deep);
+  border: 1px solid var(--line-mid);
+}
+
+.chud-home-row::after {
+  content: '';
+  position: absolute;
+  right: 13px;
+  top: calc(50% - 4px);
+  width: 7px;
+  height: 7px;
+  border: solid var(--voltaic);
+  border-width: 2px 2px 0 0;
+  transform: rotate(45deg);
+}
+
+.chud-home-row:is(:hover, :focus-visible) {
+  border-color: var(--voltaic);
+  background: #122836;
+}
+
+.chud-home-panel :is(button, summary):focus-visible {
+  outline: 2px solid var(--voltaic);
+  outline-offset: -2px;
+}
+
+.chud-home-choice-title {
+  font-weight: 600;
+}
+
+.chud-home-role,
+.chud-home-target {
+  color: #bdd1e6;
+  font-size: 14px;
+}
+
+.chud-home-supplies,
+.chud-home-replay {
+  color: var(--viridian);
+  font-weight: 600;
+  font-size: 14px;
+}
+
+.chud-home-benefit {
+  display: grid;
+  gap: 3px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line-dim);
+}
+
+.chud-home-benefit ul {
+  padding-left: 18px;
+  font-size: 14px;
+}
+
+.chud-home-benefit li::marker {
+  color: var(--voltaic);
+}
+
+.chud-home-quote {
+  line-height: 1.45;
+  font-size: 16px;
+}
+
+.chud-home-street > summary {
+  padding-block: 6px;
+  color: var(--voltaic);
+  cursor: pointer;
+}
+
+.chud-home-street > :is(p, button) {
+  margin-top: 8px;
+}
+
+@media (max-height: 760px) {
+  .chud-home-panel {
+    padding: 11px 13px;
+    gap: 7px;
+  }
+  .chud-home-content {
+    gap: 6px;
+  }
+  .chud-home-row {
+    padding-block: 7px;
+  }
+  .chud-home-foot {
+    padding-top: 7px;
+  }
+}
+
+@media (max-width: 1200px) {
+  .chud-home-panel {
+    max-height: calc(100vh - 508px * var(--hud-scale));
+  }
 }
 
 /* Day-12 Finale Approach Bar & Ceremony Modals */
@@ -1324,15 +1346,6 @@ button.field-place:hover {color:#fff;}
       max-height: calc(var(--ui-vh, 100vh) - 220px);
     }
 
-    .chud-home-panel {
-      left: 12px;
-      right: 12px;
-      top: auto;
-      bottom: 12px;
-      width: auto;
-      max-height: 46vh;
-    }
-
     .chud-finale-bar,
     .chud-arrival-banner {
       width: calc(var(--ui-vw, 100vw) - 32px);
@@ -1539,13 +1552,3 @@ button.field-place:hover {color:#fff;}
   color:#f0f6fc;
 }
 .chud-rail.is-home .chud-obj-list {display:none;}
-.chud-home-panel {bottom:auto;max-height:calc(var(--ui-vh, 100vh) - 422px);}
-.chud-home-panel .chud-home-quote,.chud-home-choice-sum,.chud-home-steps .chud-obj-row {font-size:14px;line-height:1.38;}
-.chud-home-panel .chud-home-choice-title {font-size:14px;}
-.chud-home-panel .chud-residents summary {cursor:pointer; color:#83faff; padding:6px 0;}
-.chud-home-panel .chud-home-foot {position:sticky; bottom:-11px; background:#0e1c2b;padding-block:8px;}
-.chud-home-panel .chud-home-foot .bt {font-size:12px;}
-.chud-home-panel .chud-home-head {display:none;}
-@media(max-width:900px) {
-  .chud-home-panel {bottom:12px;max-height:42vh;}
-}

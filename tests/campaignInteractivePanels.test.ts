@@ -1,7 +1,7 @@
 /**
  * Unit & DOM tests for `src/ui/campaignInteractivePanels.ts`:
  *  1. Chapter / District Arrival Plate Banner (`.chud-arrival-banner`)
- *  2. Walkable Home Visit Interactive Drawer (`.chud-home-panel`) — resident chips,
+ *  2. Walkable Home Visit Interactive Drawer (`.chud-home-panel`) — local stories,
  *     outing guide, reversible returning-favor choice cards, decline, and commit.
  *  3. Day-12 Finale Ceremony — witnessed dispatches, C3 White-Line Hold, explicit
  *     dock order, 6-stage Fracture (Stage-5 3-note chime + horizon callbacks),
@@ -19,7 +19,10 @@ import {
 import { VOICE_LINE_BY_ID } from '../src/engine/campaign/voiceCatalog.js';
 import { CAMPAIGN_CATALOG } from '../src/game/campaign/catalog.js';
 import { loadAuthoredCampaignMissionMap, loadLastLiftCampaignMap } from '../src/game/campaign/content/index.js';
-import { IRONBLOOM_HOME_MAP_SPEC } from '../src/game/campaign/content/ironbloom/home.js';
+import { homeMapForVisit } from '../src/game/campaign/content/homeMaps.js';
+import { getAllHomeOutingSpecs, getHomeOutingSpec } from '../src/game/campaign/homes/index.js';
+import { favorBenefits } from '../src/ui/campaignFavors.js';
+import { homeChoiceSummary } from '../src/ui/campaignHomeStories.js';
 import {
   buildFoWSafeKnowledgeAndCaptions,
   resolveMissionOpeningDispatches,
@@ -30,7 +33,7 @@ import {
   buildLiveEndingScenarioDef,
   buildLiveHomeVisitScenarioDef,
 } from '../src/game/campaign/runtime/index.js';
-import { CAMPAIGN_ENDING_ID } from '../src/game/campaign/types.js';
+import { CAMPAIGN_ENDING_ID, type CampaignHomeVisitId } from '../src/game/campaign/types.js';
 import { loadCampaignMap } from '../src/game/map/campaign/index.js';
 import { createCampaignHudController } from '../src/ui/campaignHud.js';
 import { createCampaignInteractivePanels, lastLiftScenes } from '../src/ui/campaignInteractivePanels.js';
@@ -57,6 +60,37 @@ function createMockAudio(): CampaignLiveAudioPlayer {
     stopBroadcast: vi.fn(),
     stopAll: vi.fn(),
   };
+}
+
+function visitPanel(visitId: CampaignHomeVisitId = 'ironbloom-visit-1', isReplay = false) {
+  const outing = getHomeOutingSpec(visitId)!;
+  const map = loadCampaignMap(homeMapForVisit(visitId), { seed: 42001 });
+  const engine = new CampaignScenarioEngine({
+    definition: buildLiveHomeVisitScenarioDef(outing.commandId, visitId, map),
+  });
+  engine.setBriefingPaused(false, 'test');
+  const issueMove = vi.fn();
+  const onEmitRadio = vi.fn();
+  const audio = createMockAudio();
+  const ctrl = createCampaignInteractivePanels({
+    kind: 'home_visit',
+    commandId: outing.commandId,
+    scenarioId: visitId,
+    chapterLabel: 'Visit',
+    titleLabel: outing.title,
+    locationLabel: outing.homeId,
+    engine,
+    map,
+    sim: { units: [{ id: 1, team: 0, hp: 500 }], issueMove },
+    audio,
+    isReplay,
+    parentEl: document.body,
+    onEmitRadio,
+  });
+  ctrl.tick(0.1);
+  const panel = ctrl.root.querySelector<HTMLElement>('.chud-home-panel')!;
+  const btn = (name: string) => panel.querySelector<HTMLButtonElement>('.chud-home-' + name)!;
+  return { panel, btn, engine, ctrl, issueMove, onEmitRadio, audio };
 }
 
 describe('CampaignInteractivePanels', () => {
@@ -104,76 +138,116 @@ describe('CampaignInteractivePanels', () => {
     }
   });
 
-  it('renders Walkable Home Visit compound chips, reversible favor choices, and commit departure', () => {
+  it('keeps local stories separate from orders and only sends the crew on request', () => {
     const harness = installFrontHarness({ bodyQuery: true });
     try {
-      const parent = document.createElement('div');
-      document.body.appendChild(parent);
-      const map = loadCampaignMap(IRONBLOOM_HOME_MAP_SPEC, { seed: 42001 });
-      const engine = new CampaignScenarioEngine({
-        definition: buildLiveHomeVisitScenarioDef('ironbloom', 'ironbloom-visit-1', map),
-      });
-      engine.setBriefingPaused(false, 'test');
+      const { panel, btn, engine, issueMove, onEmitRadio, ctrl } = visitPanel();
+      expect(panel.hidden).toBe(false);
+      expect(panel.textContent).toContain('Stop the baggage tractor');
+      expect(panel.textContent).not.toContain('Baggage tractors roll');
+      expect(btn('resident')).toBeNull();
+      btn('talk').click();
+      expect(panel.textContent).toContain('Time Office Clerk');
+      expect(panel.textContent).not.toMatch(/\[[A-E][1-5]\]|production|blueprint/i);
+      btn('resident').click();
+      expect(panel.textContent).toContain('My bus leaves in five minutes');
+      expect(onEmitRadio).toHaveBeenCalledWith(expect.objectContaining({ speaker: 'Time Office Clerk' }));
+      expect(engine.getFlag('home:resident_talked:ib-clerk')).toBe(true);
+      expect(issueMove).not.toHaveBeenCalled();
+      btn('visit').click();
+      expect(issueMove).toHaveBeenCalledOnce();
+      btn('vehicle').click();
+      expect(panel.textContent).not.toMatch(/production|blueprint/i);
+      btn('stories').click();
+      btn('back').click();
+      expect(panel.textContent).toContain('Step 1 / 2');
+      expect(engine.getFlag('home:depart_requested')).toBe(false);
+      ctrl.dispose();
+    } finally {
+      harness.restore();
+    }
+  });
 
-      const issueMove = vi.fn();
-      const onEmitRadio = vi.fn();
-      const audio = createMockAudio();
+  it.each(getAllHomeOutingSpecs())('reviews all outcomes and commits one explicit choice for $visitId', (outing) => {
+    const harness = installFrontHarness({ bodyQuery: true });
+    try {
+      const { panel, btn, engine, ctrl, issueMove, onEmitRadio, audio } = visitPanel(outing.visitId);
+      for (const [index, step] of outing.steps.entries()) {
+        expect(btn('btn-depart')).toBeNull();
+        expect(btn('choice-card')).toBeNull();
+        btn('guide-btn').click();
+        expect(issueMove).toHaveBeenCalledTimes(index + 1);
+        engine.setFlag('home:step:' + index + ':done', true);
+        if (step === outing.steps.at(-1)) engine.setFlag('home:outing_ready', true);
+        ctrl.tick(0.1);
+      }
+      expect(btn('btn-depart')).toBeNull();
+      expect(engine.getFlag('home:selected_choice_id')).toBe('');
+      expect(panel.querySelectorAll('.chud-home-choice-card')).toHaveLength(outing.choices.length);
+      for (const [index, choice] of outing.choices.entries()) {
+        const card = panel.querySelectorAll<HTMLButtonElement>('.chud-home-choice-card')[index];
+        card.click();
+        expect(engine.getFlag('home:selected_choice_id')).toBe(choice.id);
+        expect(panel.textContent).toContain(choice.label);
+        expect(panel.textContent).toContain(homeChoiceSummary(choice));
+        for (const benefit of favorBenefits(choice)) {
+          expect(panel.textContent).toContain(benefit.chapter);
+          if (benefit.supplies) expect(panel.textContent).toContain(benefit.supplies);
+          for (const detail of benefit.details) expect(panel.textContent).toContain(detail);
+        }
+        expect(engine.getFlag('home:depart_requested')).toBe(false);
+        expect(onEmitRadio).not.toHaveBeenCalled();
+        btn('change').click();
+        expect(engine.getFlag('home:selected_choice_id')).toBe('');
+        expect(document.activeElement).toBe(card);
+      }
+      btn('choice-card').click();
+      btn('btn-depart').click();
+      expect(engine.getFlag('home:depart_requested')).toBe(true);
+      expect(engine.getFlag('home:selected_choice_id')).toBe(outing.choices[0].id);
+      expect(onEmitRadio).toHaveBeenCalledOnce();
+      expect(audio.playCommandChime).toHaveBeenCalledWith(outing.commandId);
+      expect(panel.hidden).toBe(true);
+      ctrl.dispose();
+    } finally {
+      harness.restore();
+    }
+  });
 
-      const ctrl = createCampaignInteractivePanels({
-        kind: 'home_visit',
-        commandId: 'ironbloom',
-        scenarioId: 'ironbloom-visit-1',
-        chapterLabel: 'FOUNDRY ROW · WALKABLE VISIT',
-        titleLabel: 'Visit 1',
-        locationLabel: 'Ironbloom Syndicate',
-        engine,
-        map,
-        sim: { units: [{ id: 1, team: 0, hp: 500 }], issueMove },
-        audio,
-        parentEl: parent,
-        onEmitRadio,
-      });
+  it('allows a confirmed early departure and preserves the errand on cancellation', () => {
+    const harness = installFrontHarness({ bodyQuery: true });
+    try {
+      const { panel, btn, engine, ctrl } = visitPanel();
+      btn('btn-skip').click();
+      expect(panel.textContent).toContain('Leave without a favor?');
+      btn('cancel').click();
+      expect(engine.getFlag('home:depart_requested')).toBe(false);
+      expect(engine.getFlag('home:selected_choice_id')).toBe('');
+      btn('btn-skip').click();
+      btn('confirm-skip').click();
+      expect(engine.getFlag('home:depart_requested')).toBe(true);
+      expect(engine.getFlag('home:selected_choice_id')).toBe('__declined__');
+      ctrl.dispose();
+    } finally {
+      harness.restore();
+    }
+  });
 
-      ctrl.tick(0.1);
-      const homePanel = ctrl.root.querySelector<HTMLElement>('.chud-home-panel')!;
-      expect(homePanel).toBeTruthy();
-      expect(homePanel.hidden).toBe(false);
-
-      // Talk to resident chip -> moves friendly squad and emits radio caption
-      const chips = Array.from(homePanel.querySelectorAll<HTMLButtonElement>('.chud-home-chip'));
-      expect(chips.length).toBeGreaterThanOrEqual(4);
-      chips[2].click();
-      expect(issueMove).toHaveBeenCalled();
-      expect(onEmitRadio).toHaveBeenCalled();
-
-      // Departure cannot claim the favor before the two physical stops.
-      const departure = homePanel.querySelector<HTMLButtonElement>('.chud-home-btn-depart')!;
-      expect(departure.disabled).toBe(true);
-      departure.click();
-      expect(engine.getState().flags['home:depart_requested']).toBe(false);
-      engine.setFlag('home:step:0:done', true);
-      engine.setFlag('home:step:1:done', true);
+  it('restores an uncommitted choice in a replay without offering new supplies', () => {
+    const harness = installFrontHarness({ bodyQuery: true });
+    try {
+      const { panel, btn, engine, ctrl } = visitPanel('ironbloom-visit-1', true);
       engine.setFlag('home:outing_ready', true);
+      engine.setFlag('home:selected_choice_id', 'return-to-clerk');
       ctrl.tick(0.1);
-      expect(departure.disabled).toBe(false);
-      // Reversible favor choices: select second card, then switch to first card
-      const choiceCards = Array.from(homePanel.querySelectorAll<HTMLButtonElement>('.chud-home-choice-card'));
-      expect(choiceCards.length).toBeGreaterThanOrEqual(2);
-      choiceCards[1].click();
-      const secondId = engine.getState().flags['home:selected_choice_id'];
-      expect(typeof secondId).toBe('string');
-      expect(secondId).not.toBe('');
-
-      choiceCards[0].click();
-      const firstId = engine.getState().flags['home:selected_choice_id'];
-      expect(firstId).not.toBe(secondId);
-
-      // Commit & depart sets depart_requested and plays 2-note command chime
-      const btnDepart = homePanel.querySelector<HTMLButtonElement>('.chud-home-btn-depart')!;
-      btnDepart.click();
-      expect(engine.getState().flags['home:depart_requested']).toBe(true);
-      expect(audio.playCommandChime).toHaveBeenCalledWith('ironbloom');
-
+      expect(panel.textContent).toContain('The clerk catches her bus.');
+      expect(panel.textContent).toContain('Your original choice stays on record.');
+      expect(panel.textContent).not.toMatch(/Vitrix|Alloy/);
+      btn('change').click();
+      expect(panel.textContent).not.toMatch(/Vitrix|Alloy/);
+      btn('choice-card').click();
+      btn('btn-depart').click();
+      expect(engine.getFlag('home:depart_requested')).toBe(true);
       ctrl.dispose();
     } finally {
       harness.restore();

@@ -25,15 +25,10 @@ import {
   LastLiftDeliveryController,
   type FractureHorizonState,
 } from '../game/campaign/finale/index.js';
-import { getHomeOutingSpec, getWalkableHomeSpec } from '../game/campaign/homes/index.js';
+import { mountCampaignHomePanel } from './campaignHomePanel.js';
 import type { LiveCampaignRadioDispatch } from '../game/campaign/narrative/liveRadioFeed.js';
 import { resolveCampaignCellWorldCenter, type CampaignScenarioEngine } from '../game/campaign/runtime/index.js';
-import {
-  CAMPAIGN_ENDING_ID,
-  type CampaignCommandId,
-  type CampaignHomeVisitId,
-  type SurveyGridCoord,
-} from '../game/campaign/types.js';
+import { CAMPAIGN_ENDING_ID, type CampaignCommandId, type SurveyGridCoord } from '../game/campaign/types.js';
 import { getFactionCallsign } from '../game/factionLore.js';
 import type { CampaignGameMap } from '../game/map/campaign/types.js';
 
@@ -97,6 +92,7 @@ export interface CampaignInteractivePanelsOptions {
   readonly sim: InteractiveSimLike;
   readonly audio: CampaignLiveAudioPlayer;
   readonly profile?: CampaignCommandProfileRecord;
+  readonly isReplay?: boolean;
   readonly parentEl?: HTMLElement | null;
   readonly reducedMotion?: boolean;
   readonly onEmitRadio: (dispatch: LiveCampaignRadioDispatch) => void;
@@ -191,230 +187,10 @@ export function createCampaignInteractivePanels(
   // ---------------------------------------------------------------------------
   // 2. Walkable Home Visit Interactive Drawer (All 15 Home Visits)
   // ---------------------------------------------------------------------------
-  let homePanel: HTMLElement | null = null;
-  let syncHomePanel: (() => void) | null = null;
-
-  if (options.kind === 'home_visit' && /-visit-[123]$/.test(options.scenarioId)) {
-    const visitId = options.scenarioId as CampaignHomeVisitId;
-    const homeSpec = getWalkableHomeSpec(options.commandId);
-    const outing = getHomeOutingSpec(visitId);
-    if (outing) {
-      homePanel = makeEl(doc, 'aside', 'chud-home-panel pl');
-      homePanel.setAttribute('aria-label', `${homeSpec.title} — ${outing.title}`);
-
-      const head = makeEl(doc, 'header', 'chud-home-head');
-      const headCol = makeEl(doc, 'div', 'chud-home-head-col');
-      headCol.append(
-        makeEl(doc, 'div', 'lb chud-sec-lb', `${homeSpec.title.toUpperCase()} · VISIT ${outing.visitIndex}`),
-        makeEl(doc, 'h3', 'chud-home-title', outing.title)
-      );
-      head.appendChild(headCol);
-      homePanel.appendChild(head);
-
-      // Quote / inspection readout box
-      const quoteBox = makeEl(doc, 'div', 'chud-home-quote');
-      quoteBox.textContent = homeSpec.publicLineByVisit[outing.visitIndex] ?? outing.sceneryShift;
-      homePanel.appendChild(quoteBox);
-
-      // Compound Views, Residents & Parked Neighbor Vehicles
-      const compoundSec = makeEl(doc, 'details', 'chud-residents');
-      compoundSec.appendChild(makeEl(doc, 'summary', 'lb chud-sec-lb', 'RESIDENTS & NEIGHBORS'));
-      const chipRow = makeEl(doc, 'div', 'chud-home-chips');
-
-      const btnPublicLine = makeBtn(doc, 'bt chud-home-chip', 'PUBLIC LINE');
-      btnPublicLine.addEventListener('click', () => {
-        const line = homeSpec.publicLineByVisit[outing.visitIndex];
-        quoteBox.textContent = `Public line: ${line}`;
-        options.onEmitRadio({
-          id: `home:${visitId}:public-line`,
-          speaker: 'Public Line',
-          text: line,
-        });
-      });
-      chipRow.appendChild(btnPublicLine);
-
-      const btnRosterBoard = makeBtn(doc, 'bt chud-home-chip', 'ROSTER BOARD');
-      btnRosterBoard.addEventListener('click', () => {
-        quoteBox.textContent = `${homeSpec.title} board: ${outing.sceneryShift}`;
-        const z = homeSpec.zones.find((zn) => zn.kind === 'roster_board');
-        if (z) moveFriendlySquadToCoord(options.sim, options.map, z.coord);
-      });
-      chipRow.appendChild(btnRosterBoard);
-
-      for (const res of homeSpec.residents) {
-        const btnRes = makeBtn(doc, 'bt chud-home-chip', `${res.name} [${res.coord}]`);
-        btnRes.addEventListener('click', () => {
-          moveFriendlySquadToCoord(options.sim, options.map, res.coord);
-          options.engine.setFlag(`home:resident_talked:${res.id}`, true);
-          const line = res.dialogueLines[0]?.verbatimText ?? `${res.name} greets the shift.`;
-          quoteBox.textContent = `${res.name}: "${line}"`;
-          options.onEmitRadio({
-            id: `home:${visitId}:res:${res.id}`,
-            speaker: res.name,
-            roleLabel: res.role,
-            text: line,
-            coord: res.coord,
-          });
-        });
-        chipRow.appendChild(btnRes);
-      }
-
-      for (const veh of homeSpec.parkedNeighborVehicles.slice(0, 2)) {
-        const btnVeh = makeBtn(doc, 'bt chud-home-chip', `${veh.displayName} [${veh.coord}]`);
-        btnVeh.addEventListener('click', () => {
-          moveFriendlySquadToCoord(options.sim, options.map, veh.coord);
-          quoteBox.textContent = `${veh.displayName}: ${veh.observationText}`;
-          options.onEmitRadio({
-            id: `home:${visitId}:veh:${veh.id}`,
-            speaker: 'Yard Observation',
-            text: `${veh.displayName} — ${veh.observationText}`,
-            coord: veh.coord,
-          });
-        });
-        chipRow.appendChild(btnVeh);
-      }
-
-      compoundSec.appendChild(chipRow);
-      homePanel.appendChild(compoundSec);
-
-      // Outing Steps
-      const stepsSec = makeEl(doc, 'div', 'chud-home-sec');
-      const stepsHead = makeEl(doc, 'div', 'chud-home-steps-head');
-      stepsHead.appendChild(makeEl(doc, 'div', 'lb chud-sec-lb', 'ERRAND'));
-      const btnGuideNext = makeBtn(doc, 'bt chud-home-guide-btn', 'SEND CREW');
-      stepsHead.appendChild(btnGuideNext);
-      stepsSec.appendChild(stepsHead);
-
-      const stepsList = makeEl(doc, 'ul', 'chud-list chud-home-steps');
-      stepsSec.appendChild(stepsList);
-      homePanel.appendChild(stepsSec);
-
-      // Reversible Returning-Favor Choices
-      const choicesSec = makeEl(doc, 'div', 'chud-home-sec');
-      choicesSec.appendChild(makeEl(doc, 'div', 'lb chud-sec-lb', 'CHOOSE A FAVOR'));
-      const choicesGrid = makeEl(doc, 'div', 'chud-home-choices');
-      choicesSec.appendChild(choicesGrid);
-      homePanel.appendChild(choicesSec);
-
-      // Footer Departure Actions
-      const foot = makeEl(doc, 'footer', 'chud-home-foot');
-      const btnDeclineLeave = makeBtn(doc, 'bt chud-home-btn-skip', 'SKIP VISIT');
-      const btnCommitDepart = makeBtn(doc, 'bt pr chud-home-btn-depart', 'DEPART');
-      foot.append(btnDeclineLeave, btnCommitDepart);
-      homePanel.appendChild(foot);
-
-      btnGuideNext.addEventListener('click', () => {
-        const fl = options.engine.getState().flags;
-        if (!fl['home:step:0:done'] && outing.steps[0]) {
-          moveFriendlySquadToCoord(options.sim, options.map, outing.steps[0].coord);
-        } else if (!fl['home:step:1:done'] && outing.steps[1]) {
-          moveFriendlySquadToCoord(options.sim, options.map, outing.steps[1].coord);
-        } else {
-          const depCoord = (fl['home:departure_coord'] as SurveyGridCoord | undefined) ?? 'C1';
-          moveFriendlySquadToCoord(options.sim, options.map, depCoord);
-        }
-      });
-
-      btnDeclineLeave.addEventListener('click', () => {
-        options.engine.setFlag('home:selected_choice_id', '__declined__');
-        options.engine.setFlag('home:depart_requested', true);
-        options.audio.playCommandChime(options.commandId);
-      });
-
-      btnCommitDepart.addEventListener('click', () => {
-        const fl = options.engine.getState().flags;
-        if (!fl['home:outing_ready']) return;
-        const curChoice = typeof fl['home:selected_choice_id'] === 'string' ? fl['home:selected_choice_id'] : '';
-        if (!curChoice || curChoice === '__declined__') {
-          if (outing.choices[0]) {
-            options.engine.setFlag('home:selected_choice_id', outing.choices[0].id);
-          }
-        }
-        options.engine.setFlag('home:depart_requested', true);
-        options.audio.playCommandChime(options.commandId);
-      });
-
-      let lastSig = '';
-      syncHomePanel = () => {
-        if (!homePanel) return;
-        const st = options.engine.getState();
-        homePanel.hidden = st.outcome !== 'running' || options.engine.briefingPaused;
-        if (homePanel.hidden) return;
-
-        const s0 = Boolean(st.flags['home:step:0:done']);
-        const s1 = Boolean(st.flags['home:step:1:done']);
-        const sel = typeof st.flags['home:selected_choice_id'] === 'string' ? st.flags['home:selected_choice_id'] : '';
-        const ready = Boolean(st.flags['home:outing_ready']);
-        const sig = `${s0}:${s1}:${sel}:${ready}`;
-        if (sig === lastSig) return;
-        lastSig = sig;
-
-        stepsSec.hidden = ready;
-        choicesSec.hidden = !ready;
-        btnCommitDepart.hidden = !ready;
-        btnCommitDepart.disabled = !ready;
-        stepsList.replaceChildren(
-          ...outing.steps.map((step, idx) => {
-            const done = idx === 0 ? s0 : s1;
-            const li = makeEl(doc, 'li', `chud-obj-row${done ? ' is-completed' : ''}`);
-            const badge = makeEl(
-              doc,
-              'span',
-              `chud-badge ${done ? 'chud-tone-ok' : 'chud-tone-info'}`,
-              done ? '✓ DONE' : `◆ STEP ${idx + 1}`
-            );
-            const lbl = makeEl(doc, 'span', 'chud-obj-title', step.label);
-            const crd = makeEl(doc, 'span', 'chud-coord nm', step.coord);
-            li.append(badge, lbl, crd);
-            li.hidden = done || (idx === 1 && !s0);
-            return li;
-          })
-        );
-
-        choicesGrid.replaceChildren(
-          ...outing.choices.map((ch) => {
-            const active = sel === ch.id || (!sel && s0 && s1 && ch.id === outing.choices[0]?.id);
-            const card = makeEl(
-              doc,
-              'button',
-              `chud-home-choice-card${active ? ' is-selected' : ''}`
-            ) as HTMLButtonElement;
-            card.type = 'button';
-            card.setAttribute('aria-pressed', String(active));
-
-            const top = makeEl(doc, 'div', 'chud-home-choice-top');
-            top.append(
-              makeEl(doc, 'strong', 'chud-home-choice-title', ch.label),
-              makeEl(
-                doc,
-                'span',
-                `chud-badge ${active ? 'chud-tone-cyan' : 'chud-tone-neutral'}`,
-                active ? '◆ SELECTED' : '◇'
-              )
-            );
-            const sum = makeEl(doc, 'div', 'chud-home-choice-sum', ch.summary);
-            card.append(top, sum);
-            card.addEventListener('click', () => {
-              if (!options.engine.getState().flags['home:outing_ready']) return;
-              options.engine.setFlag('home:selected_choice_id', ch.id);
-              quoteBox.textContent = ch.endingTranscript;
-              options.onEmitRadio({
-                id: `home:${visitId}:choice:${ch.id}`,
-                speaker: getFactionCallsign(options.commandId),
-                text: ch.endingTranscript,
-              });
-              lastSig = '';
-              syncHomePanel?.();
-              choicesGrid.querySelector<HTMLButtonElement>('.is-selected')?.focus?.();
-            });
-            return card;
-          })
-        );
-      };
-
-      root.appendChild(homePanel);
-    }
-  }
+  const syncHomePanel =
+    options.kind === 'home_visit'
+      ? mountCampaignHomePanel(doc, root, options, (coord) => moveFriendlySquadToCoord(options.sim, options.map, coord))
+      : undefined;
 
   // ---------------------------------------------------------------------------
   // 3. Day-12 Finale Ceremony (White-Line Hold -> 6-Stage Fracture -> Booth -> Epilogue -> Manifest)
