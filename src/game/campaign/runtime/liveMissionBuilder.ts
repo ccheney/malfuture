@@ -316,6 +316,17 @@ export function buildLiveCampaignScenarioDef(
       ['D1']
     );
   }
+  if (mission.id === 'aurelia-01') {
+    describe(
+      'aurelia-01:recover-shore-party',
+      'Meet the three stranded carts at the last span. Keep a Coupe alongside, then escort Soma past the near ramp to the freight shed.',
+      ['C4', 'B4', 'A5']
+    );
+    describe('aurelia-01:open-sea-gate', 'Take Soma across the sluice apron to sign the sea gate permit.', [
+      'C2',
+      'C1',
+    ]);
+  }
   if (mission.id === 'rustborn-01')
     describe(
       'rustborn-01:tow-survey-wreck',

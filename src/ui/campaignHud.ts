@@ -1090,6 +1090,9 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
         const needed = watch?.needed ?? 1;
         coord = watch?.posts.find((c) => !state.flags['guard:' + c]) ?? coord;
         countText = held < needed ? held + '/' + needed + ' guarded' : seconds + ' s';
+      } else if (def.id === 'aurelia-01:recover-shore-party' && !state.flags[objectiveCoordVisitedFlag(def.id, 'C4')]) {
+        countText = Math.floor((state.counters['soma:boarding'] ?? 0) / 3000) + '/3 carts';
+        coord = 'C4';
       } else if (def.id === 'glassbone-01:deliver-medicine') {
         const left = Math.max(0, 150 - Math.floor((state.counters['gb:lamp_ms'] ?? 0) / 1000));
         countText = Math.ceil(left / 30) + '/5 · ' + left + ' s';

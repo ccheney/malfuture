@@ -147,6 +147,17 @@ export function stepFirstShift(sim: Field, state: State, dt: number) {
     }
   }
   if (e.scenarioId === 'chitin-01') {
+    // A nonlethal jolt on the bare cut, followed by a visible recovery.
+    if (!f['stalker:fence']) {
+      const party = sim.units.filter((u) => live(u) && f['stalker:' + u.id]);
+      const first = party.find((u) => distance(u, cells.C1.worldCenter) > 14);
+      if (first) {
+        e.setFlag('stalker:fence', true);
+        const second = party.filter((u) => u !== first).sort((a, b) => distance(a, first) - distance(b, first))[0];
+        for (const u of [first, second]) if (u) u.hp = Math.max(1, u.hp - Math.round(u.maxHp * 0.32));
+        notice(sim, 'The fence caught the front pair. Living crystal will mend them.', first);
+      }
+    }
     for (const u of sim.units)
       if (
         live(u) &&
@@ -186,7 +197,8 @@ export function cargoStop(
   sim: Field,
   state: State,
   def: CampaignRuntimeObjectiveDef,
-  coords: readonly SurveyGridCoord[]
+  coords: readonly SurveyGridCoord[],
+  dt: number
 ) {
   const engine = sim.campaignRuntime!,
     id = engine.scenarioId;
@@ -199,6 +211,13 @@ export function cargoStop(
   const next = stops.find((c) => !state.flags[objectiveCoordVisitedFlag(def.id, c)]);
   if (!next) return true;
   const pos = sim.map.campaign.cells[next].worldCenter;
+  if (id === 'aurelia-01' && next === 'C4') {
+    if (!sim.units.some((u) => fieldUnit(u) && distance(u, pos) <= 10.5)) return false;
+    const elapsed = (state.counters['soma:boarding'] ?? 0) + Math.round(dt * 1000);
+    engine.setCounter('soma:boarding', elapsed);
+    if (elapsed % 3000 === 0) notice(sim, 'Survey cart ' + elapsed / 3000 + ' of 3 clear', pos);
+    if (elapsed < 9000) return false;
+  }
   let carrier = sim.units.find((u) => live(u) && u.id === engine.getFlag('cargo:unit'));
   if (!carrier) {
     if (engine.getFlag('cargo:dropped')) return false;

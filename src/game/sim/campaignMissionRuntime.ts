@@ -1042,7 +1042,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
     } else if (chapter === 'glassbone-01' && def.kind === 'reach') {
       complete = stepStreetEyes(sim, state, def);
     } else if (isDelivery(chapter, def)) {
-      complete = cargoStop(sim, state, def, coords);
+      complete = cargoStop(sim, state, def, coords, dt);
     }
     if (complete !== undefined) {
       if (complete) {
@@ -1064,7 +1064,9 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
       if (!pos) continue;
       const vFlag = objectiveCoordVisitedFlag(def.id, coord);
       const near = findFriendlyUnitsNear(sim, pos.x, pos.z, 10.5);
-      const canVisit = chapter !== 'chitin-01' || near.some((u) => state.flags['stalker:' + u.id]);
+      const canVisit =
+        chapter !== 'chitin-01' ||
+        near.some((u) => state.flags['stalker:' + u.id] && (def.id !== 'chitin-01:heal-on-green' || u.hp >= u.maxHp));
       if (near.length && canVisit && state.flags[vFlag] !== true) engine.setFlag(vFlag, true);
       const visited = engine.getState().flags[vFlag] === true;
       if (def.kind === 'clear') {

@@ -77,6 +77,18 @@ test('mirror permits a solo crossing and the five lamps really do expire', () =>
   tick();
   assert.equal(e.getState().outcome, 'defeat');
 });
+function checkCarrierAtLastTwoStops({ put, tick, e }: Pick<ReturnType<typeof mission>, 'put' | 'tick' | 'e'>) {
+  put(1, 'C2');
+  tick();
+  put(1, 'C1');
+  tick();
+  assert.equal(e.getState().outcome, 'running');
+  put(0, 'C2');
+  tick();
+  put(0, 'C1');
+  tick();
+  assert.equal(e.getState().outcome, 'victory');
+}
 test('both hinges need guards at the same time. The escort cannot deliver the Core by itself', () => {
   const { sim, map, e, put, tick } = mission('ironbloom-09');
   // Isolate the timing check from the picket stationed on the first hinge.
@@ -97,16 +109,7 @@ test('both hinges need guards at the same time. The escort cannot deliver the Co
   put(0, 'E5');
   tick();
   assert.ok(e.getFlag('cargo:unit'));
-  put(1, 'C2');
-  tick();
-  put(1, 'C1');
-  tick();
-  assert.equal(e.getState().outcome, 'running');
-  put(0, 'C2');
-  tick();
-  put(0, 'C1');
-  tick();
-  assert.equal(e.getState().outcome, 'victory');
+  checkCarrierAtLastTwoStops({ put, tick, e });
 });
 test('the survey wreck and the Technical both have to reach the garage', () => {
   const { e, put, tick, troops } = mission('rustborn-01');
@@ -133,4 +136,36 @@ test('the five chapter-three research orders cannot be satisfied by driving thro
     }
     assert.equal(e.getState().objectives[order.id].status, 'active');
   }
+});
+
+test('Soma’s rescue starts at the broken span and all three carts board before the return', () => {
+  const { e, put, tick } = mission('aurelia-01');
+  put(0, 'A5');
+  tick();
+  assert.ok(!e.getFlag('cargo:unit'));
+  put(0, 'C4');
+  for (let i = 0; i < 100; i++) tick();
+  assert.ok(!e.getFlag('cargo:unit'));
+  assert.equal(e.getState().counters['soma:boarding'], 5000);
+  put(0, 'B4');
+  tick();
+  assert.equal(e.getState().counters['soma:boarding'], 5000);
+  put(0, 'C4');
+  for (let i = 0; i < 80; i++) tick();
+  assert.ok(e.getFlag('cargo:unit'));
+  put(0, 'B4');
+  tick();
+  put(0, 'A5');
+  tick();
+  assert.equal(e.getState().objectives['aurelia-01:recover-shore-party'].status, 'completed');
+  checkCarrierAtLastTwoStops({ put, tick, e });
+});
+
+test('the first pair survives the fence and mends on the living patches', () => {
+  const { put, tick, troops } = mission('chitin-01');
+  put(0, 'A3');
+  tick();
+  assert.ok(troops[0].hp > 0 && troops[0].hp < troops[0].maxHp);
+  for (let i = 0; i < 24; i++) tick();
+  assert.equal(troops[0].hp, troops[0].maxHp);
 });
