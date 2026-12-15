@@ -4,7 +4,7 @@
  * Layers every campaign district with faction- and theme-authentic 3D architecture,
  * outer-world horizon skylines/slopes/harbors, non-blocking street markings,
  * landmark exchange plates, curbside micro-dressing, natural flora, atmospheric
- * ambient emitters, and overhead catenary spans — with zero pathfinding perturbation.
+ * ambient emitters, and overhead catenary spans. Only reserved foundations affect walkability.
  *
  * Pure deterministic module: uses only SeededRNG and hash2D; zero DOM, storage,
  * wall-clock timers, unseeded RNG, or engine/render imports.
@@ -23,6 +23,9 @@ import {
   type ScrapFieldSpec,
   type SeepNode,
 } from '../constants.js';
+import { DISTRICT_KIT, districtModelId } from '../../../assets/campaign/districtKit.js';
+import { buildDistrictBlocks } from './districtBlocks.js';
+import { districtFrontages } from './landmarks.js';
 import { resolveStreetScene } from './neighborhoods.js';
 import { blockingFootprintTiles, isWalkBlockingProp } from '../propPlacement.js';
 import type {
@@ -327,6 +330,9 @@ const NATURAL_DIRT_PROPS = [
 ] as const;
 
 const STEAM_PROP_SET = new Set<string>([
+  'campaign_site_castingBed',
+  'campaign_home_ironbloom',
+  'campaign_home_rustborn',
   'steamVentGrate',
   'coolingTowerTwin',
   'worksBellowsHall',
@@ -343,6 +349,8 @@ const FLARE_PROP_SET = new Set<string>([
 ]);
 
 const HOLO_PROP_SET = new Set<string>([
+  'campaign_home_glassbone',
+  'campaign_home_aurelia',
   'hologramProjectorPad',
   'latePharmacy',
   'tramHotel',
@@ -351,6 +359,8 @@ const HOLO_PROP_SET = new Set<string>([
 ]);
 
 const MIST_PROP_SET = new Set<string>([
+  'campaign_home_chitin',
+  'campaign_site_clutch',
   'marshFungus',
   'spLotusReedBed',
   'spConservatoryDome',
@@ -373,6 +383,7 @@ export interface CampaignDressingContext {
   readonly heights: Float32Array;
   readonly biomes: Uint8Array;
   readonly walkGrid: Uint8Array;
+  readonly buildGrid: Uint8Array;
   readonly playableMask: Uint8Array;
   readonly offstageRibbonMask: Uint8Array;
   readonly usedResourceTiles: ReadonlySet<number>;
@@ -784,6 +795,21 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
   }
 
   // =========================================================================
+  // Reserve solid architecture before the approach roads receive signs.
+  buildDistrictBlocks(ctx, {
+    profileId,
+    occupiedTile,
+    roadCoreMask,
+    bridgeAndCrossingMask,
+    resourceKeepout,
+    place(type, tx, tz, yaw, scale, outer) {
+      if (outer) pushHorizonProp(type, tx, tz, yaw, scale);
+      else pushCellProp(type, tx, tz, yaw, scale);
+      placedBuildings.push({ tx, tz });
+      placedMicroProps.push({ tx, tz });
+    },
+  });
+
   // Layer A: Closed-Boundary, Blocker & Deep-Water 3D Architecture (walkGrid === 0)
   // =========================================================================
   // Resolve the 25 survey names once even on maps with thousands of wall tiles.
@@ -1028,7 +1054,8 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
   const playArea = playBounds.widthTiles * playBounds.heightTiles;
   // Cliff buildings are outside the street budget. Reserve space in every cell before
   // the first long arterial can spend the budget on repeated markings.
-  const targetInPlayCap = cellPropSlot + clamp(Math.round(playArea / 38), 144, 520);
+  const frontages = districtFrontages(spec, profileId);
+  const targetInPlayCap = cellPropSlot + 3 * frontages.length + clamp(Math.round(playArea / 26), 190, 680);
 
   const placeStrictlyPassablePlayProp = (
     type: string,
@@ -1036,7 +1063,7 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
     tz: number,
     yaw: number,
     scale = 1.0,
-    options?: { allowNearSpawnOrBase?: boolean; minMicroDist?: number }
+    options?: { allowNearSpawnOrBase?: boolean; minMicroDist?: number; shallow?: boolean }
   ): boolean => {
     if (cellPropSlot >= targetInPlayCap) return false;
     // Hard safety guard: NEVER place a walk-blocking prop on a playable walkable floor tile!
@@ -1048,7 +1075,13 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
     if (playableMask[idx] !== 1 || walkGrid[idx] !== 1 || occupiedTile[idx] !== 0) return false;
     if (resourceKeepout[idx] !== 0) return false;
     const b = biomes[idx];
-    if (b === BIOME.CLIFF || b === BIOME.WATER || b === BIOME.SEEP || b === BIOME.RAMP || b === BIOME.FORD) {
+    if (
+      b === BIOME.CLIFF ||
+      b === BIOME.WATER ||
+      b === BIOME.SEEP ||
+      b === BIOME.RAMP ||
+      (b === BIOME.FORD && !options?.shallow)
+    ) {
       return false;
     }
     if (!options?.allowNearSpawnOrBase) {
@@ -1111,6 +1144,87 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
     });
   }
 
+  // Stage the work at its actual address before spending the street budget.
+  // Prefer a level curb facing the action, outside the driving lane and the
+  // selectable center of the objective. The adjacent tiles carry its tools.
+  const sites: Array<{ tx: number; tz: number }> = [];
+  for (const [coord, style] of frontages) {
+    const { center, rect } = cells[coord];
+    // Inundated blocks keep their submerged landmarks, never the marked crossing itself.
+    const shallow = cells[coord].surface === 'shallow_water';
+    let best: { tx: number; tz: number; score: number } | undefined;
+    const minX = Math.max(playBounds.minTx + 1, rect.minTx - 2);
+    const maxX = Math.min(playBounds.maxTx - 1, rect.maxTx + 2);
+    const minZ = Math.max(playBounds.minTz + 1, rect.minTz - 2);
+    const maxZ = Math.min(playBounds.maxTz - 1, rect.maxTz + 2);
+    for (let tz = minZ; tz <= maxZ; tz++)
+      for (let tx = minX; tx <= maxX; tx++) {
+        const idx = tz * MAP_SIZE + tx;
+        const dist = Math.hypot(tx - center.tx, tz - center.tz);
+        if (
+          dist < 3.6 ||
+          dist > 10 ||
+          !playableMask[idx] ||
+          !walkGrid[idx] ||
+          occupiedTile[idx] ||
+          bridgeAndCrossingMask[idx] ||
+          resourceKeepout[idx] ||
+          roadCoreMask[idx] ||
+          biomes[idx] === BIOME.RAMP ||
+          (biomes[idx] === BIOME.FORD && !shallow) ||
+          biomes[idx] === BIOME.SEEP ||
+          biomes[idx] === BIOME.CLIFF ||
+          biomes[idx] === BIOME.WATER ||
+          isInsideStarterBaseBuffer(tx, tz, 8) ||
+          isNearAnySpawn(tx, tz, 3.8) ||
+          isNearAnyTarget(tx, tz, 3.2) ||
+          !farFromList(placedBuildings, tx, tz, 3.7) ||
+          !farFromList(placedMicroProps, tx, tz, 2.8) ||
+          !farFromList(sites, tx, tz, 5)
+        )
+          continue;
+        let slope = 0;
+        for (const n of [idx - 1, idx + 1, idx - MAP_SIZE, idx + MAP_SIZE]) {
+          slope = Math.max(slope, Math.abs(heights[n] - heights[idx]));
+        }
+        const outside = tx < rect.minTx || tz < rect.minTz || tx > rect.maxTx || tz > rect.maxTz;
+        const score =
+          Math.abs(dist - 5.2) +
+          slope * 2 +
+          (outside ? 6 : 0) +
+          (tz > center.tz ? 1.6 : 0) +
+          hash2D(tx, tz, seed + 818) * 0.48;
+        if (!best || best.score > score) best = { tx, tz, score };
+      }
+    if (!best) continue;
+    const { tx, tz } = best;
+    const angle = (Math.round(Math.atan2(center.tx - tx, center.tz - tz) / (Math.PI / 2)) * Math.PI) / 2;
+    if (
+      !placeStrictlyPassablePlayProp(districtModelId(style), tx, tz, angle, 1.24, {
+        allowNearSpawnOrBase: true,
+        shallow,
+      })
+    )
+      continue;
+    sites.push({ tx, tz });
+    const dx = Math.round(Math.cos(angle)),
+      dz = -Math.round(Math.sin(angle));
+    for (const [i, detail] of DISTRICT_KIT[style].entries()) {
+      const side = i === 0 ? -1 : 1;
+      const x = tx + side * 3 * dx - dz,
+        z = tz + side * 3 * dz + dx;
+      if (
+        roadCoreMask[z * MAP_SIZE + x] ||
+        bridgeAndCrossingMask[z * MAP_SIZE + x] ||
+        isNearAnyTarget(x, z, 2.5) ||
+        isInsideStarterBaseBuffer(x, z, 8) ||
+        isNearAnySpawn(x, z, 3)
+      )
+        continue;
+      placeStrictlyPassablePlayProp(detail, x, z, angle, 0.94, { allowNearSpawnOrBase: true, minMicroDist: 2 });
+    }
+  }
+
   // Stage a small working frontage in each named district. Keep the route down the
   // middle free. Solid architecture only occupies existing impassable ground.
   const corners = [
@@ -1123,7 +1237,7 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
     const cell = cells[coord];
     const { anchor, details } = streets[streetIndex[cell.center.tz * MAP_SIZE + cell.center.tx]];
     const start = Math.floor(hash2D(cell.center.tx, cell.center.tz, seed + 1831) * 4);
-    const wide = cell.rect.maxTx - cell.rect.minTx >= 18;
+    const wide = cell.rect.maxTx - cell.rect.minTx >= 14 || spec.id.includes('home');
     let scenes = 0;
     for (let i = 0; i < 4 && scenes < (wide ? 2 : 1); i++) {
       const [u, v] = corners[(start + i) % 4];

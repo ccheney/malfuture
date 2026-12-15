@@ -19,6 +19,8 @@ import { buildWave2Features } from './wave2Models.js';
 import { buildWave7CityProps } from './cityPropsWave7.js';
 import { buildNativeFactionBuildings } from './buildings/index.js';
 import { buildFactionPropModels } from './factionPropModels.js';
+import { createHomeWorks } from './campaign/homeWorks.js';
+import { createDistrictModels } from './campaign/districtModels.js';
 import { buildShiftBus } from './campaign/shiftBuses.js';
 import { createCampaignProps } from './campaign/props.js';
 
@@ -635,7 +637,7 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     unitsByFaction,
     crystals: buildCrystals(),
     props: environment.props,
-    scenery: { ...environment.scenery, ...campaignProps },
+    scenery: { ...environment.scenery, ...campaignProps, ...createDistrictModels(), ...createHomeWorks() },
     ambient,
     debris: buildDebrisModels(),
     expansion,

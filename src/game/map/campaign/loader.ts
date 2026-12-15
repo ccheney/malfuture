@@ -1022,6 +1022,7 @@ export function loadCampaignMap(spec: CampaignMapSpec, options: CampaignMapLoadO
     heights: arrays.heights,
     biomes: arrays.biomes,
     walkGrid: arrays.walkGrid,
+    buildGrid: arrays.buildGrid,
     playableMask: arrays.playableMask,
     offstageRibbonMask,
     usedResourceTiles,

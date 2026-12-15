@@ -34,6 +34,8 @@ import {
   SOLARPUNK_PASSABLE_PROP_TYPES,
 } from './solarpunkPools.js';
 
+import { DISTRICT_KIT, districtModelId } from '../../assets/campaign/districtKit.js';
+
 const DEFAULT_GRID_SIZE = 192;
 
 export const WAVE6_PROP_TYPES = new Set<string>(Object.keys(WAVE6_CITY_PROP_STATS));
@@ -73,6 +75,7 @@ export const PASSABLE_OVERHEAD_PROPS = new Set<string>([
   ...WAVE7_PASSABLE_PROP_TYPES,
   ...SOLARPUNK_PASSABLE_PROP_TYPES,
   ...CAMPAIGN_PASSABLE_STREET_PROP_TYPES,
+  ...Object.keys(DISTRICT_KIT).map(districtModelId),
 ]);
 
 /** Whether a prop of `type` blocks the tile it stands on for walking (the audit's rule). */

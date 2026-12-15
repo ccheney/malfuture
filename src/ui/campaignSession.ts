@@ -47,12 +47,8 @@ import {
   clearCampaignChapterRoster,
   createCampaignChapterRosterFromPlans,
 } from '../game/campaign/chapterRoster.js';
-import { AURELIA_HOME_MAP_SPEC } from '../game/campaign/content/aurelia/home.js';
-import { LITTLE_THINGS_MAP_SPEC } from '../game/campaign/content/chitin/home.js';
-import { DEAD_LETTER_OFFICE_MAP_SPEC } from '../game/campaign/content/glassbone/home.js';
+import { homeMapForVisit } from '../game/campaign/content/homeMaps.js';
 import { loadAuthoredCampaignMissionMap, loadLastLiftCampaignMap } from '../game/campaign/content/index.js';
-import { IRONBLOOM_HOME_MAP_SPEC } from '../game/campaign/content/ironbloom/home.js';
-import { RUSTBORN_HOME_MAP_SPEC } from '../game/campaign/content/rustborn/home.js';
 import type { FractureHorizonState } from '../game/campaign/finale/index.js';
 import { getHomeFavorsForMission, getHomeOutingSpec, openHomeSessionFromStore } from '../game/campaign/homes/index.js';
 import type { CampaignKnowledgeSimLike } from '../game/campaign/knowledgeGate.js';
@@ -100,7 +96,7 @@ import {
   type CampaignMissionIndex,
   type SurveyGridCoord,
 } from '../game/campaign/types.js';
-import { loadCampaignMap, type CampaignGameMap, type CampaignMapSpec } from '../game/map/campaign/index.js';
+import { loadCampaignMap, type CampaignGameMap } from '../game/map/campaign/index.js';
 import type { CampaignProfilePersistenceLoadResult, StorageManager } from '../game/storageManager.js';
 import { createCampaignArchiveDrawer, type CampaignArchiveDrawer } from './campaignArchive.js';
 import { CampaignCoach, type CampaignControls } from './campaignCoach.js';
@@ -195,14 +191,6 @@ export interface CampaignSessionController {
   isOverlayBlockingInput(): boolean;
   teardown(): void;
 }
-
-const HOME_MAP_BY_COMMAND: Readonly<Record<CampaignCommandId, CampaignMapSpec>> = Object.freeze({
-  ironbloom: IRONBLOOM_HOME_MAP_SPEC,
-  glassbone: DEAD_LETTER_OFFICE_MAP_SPEC,
-  chitin: LITTLE_THINGS_MAP_SPEC,
-  aurelia: AURELIA_HOME_MAP_SPEC,
-  rustborn: RUSTBORN_HOME_MAP_SPEC,
-});
 
 const RIVAL_FACTION_BY_COMMAND: Readonly<Record<CampaignCommandId, CampaignCommandId>> = Object.freeze({
   ironbloom: 'aurelia',
@@ -317,7 +305,7 @@ function buildCampaignMapAndScenario(
 
   if (request.kind === 'home_visit') {
     const visitId = request.scenarioId as CampaignHomeVisitId;
-    const map = loadCampaignMap(HOME_MAP_BY_COMMAND[request.commandId], { seed });
+    const map = loadCampaignMap(homeMapForVisit(visitId), { seed });
     const scenarioDef = buildLiveHomeVisitScenarioDef(request.commandId, visitId, map);
     const nextIdx = resolveNextChapterAfterHomeVisit(visitId);
     const nextChapter = cmd.missions.find((m) => m.index === nextIdx) ?? null;
@@ -1190,6 +1178,10 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
 
     // Start every campaign map (including Day 12 white-line approach) in intact Vesper horizon until Stage 1 Fracture
     host.setHorizonState?.('intact');
+    if (request.kind === 'home_visit') {
+      const court = map.props.find((p) => p.type === 'campaign_home_' + request.commandId);
+      if (court) host.focusLocation?.(court.x, court.z);
+    }
 
     const resolvedPlans =
       missionDef?.chapterPlans ??
