@@ -61,8 +61,9 @@ export const REPLAY_VERSION = 2;
  * 2.12.0: teams can sacrifice banked Cores to delay hostile victory clocks and neutral Cores replenish.
  * 2.13.0: Repairs consume Alloy, Wonders need crews or depot drones and teams pay VTX upkeep.
  * 2.14.0: Armored repair drones, command fields, installed Cores and support formations.
+ * 2.15.0: Rebalanced unit population and AI Yard expansion.
  */
-export const REPLAY_SIM_VERSION = '2.14.0';
+export const REPLAY_SIM_VERSION = '2.15.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {

@@ -24,7 +24,7 @@ const flight = () =>
   });
 const point = { x: 57, z: 349 };
 
-test('Every flight deck fields a distinct escort and a costly, unarmed four-population shuttle', () => {
+test('Every flight deck fields a distinct escort and a costly, unarmed two-population shuttle', () => {
   const names = new Set<string>();
   for (const faction of FACTION_ORDER) {
     const order = getFactionUnitOrder(faction);
@@ -39,7 +39,7 @@ test('Every flight deck fields a distinct escort and a costly, unarmed four-popu
     assert.equal(fighter.weapon?.airOnly, true);
     assert.ok(fighter.speed > carrier.speed);
     assert.equal(carrier.weapon, null);
-    assert.equal(carrier.popCost, 4);
+    assert.equal(carrier.popCost, 2);
     assert.ok(carrier.cost > fighter.cost * 2);
     assert.ok(carrier.prereq.includes('tech'));
   }

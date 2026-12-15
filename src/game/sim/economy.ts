@@ -5,6 +5,7 @@
 import { clamp } from '../../engine/math.js';
 import { enqueueLocalSound } from './effectAudio.js';
 import { isSupportVehicle } from './supportOrders.js';
+import { capacityLimit, yardCapacity } from './population.js';
 import { queuedPopulation } from './commandCore.js';
 import { availableWonderSapper } from './structureRepair.js';
 import { MAX_UPKEEP_SHORTFALL_SEC } from './upkeep.js';
@@ -36,8 +37,6 @@ import {
   POWERS,
   SILO_TIER2_UPGRADE,
   YARD_TIERS,
-  EXPANSION_YARD_POP_BONUS,
-  MAX_TOTAL_POP_CAP,
   getDefName,
   getFacilityPowerDelta,
   isAllowedForFaction,
@@ -791,19 +790,7 @@ export const economyMethods = {
   },
 
   getPopCap(this: Simulation, team: number): number {
-    let maxCap = 0;
-    let yardCount = 0;
-    for (let i = 0; i < this.buildings.length; i++) {
-      const b = this.buildings[i];
-      if (!b || b.team !== team || b.hp <= 0 || b.type !== 'yard') continue;
-      if ((b.buildProgress ?? 1.0) < 1.0 || b.packing) continue;
-      yardCount++;
-      const tier = clamp(b.yardTier || 1, 1, 4);
-      const tCap = YARD_TIERS[tier]?.popCap ?? 75;
-      if (tCap > maxCap) maxCap = tCap;
-    }
-    if (yardCount === 0) return 0;
-    return Math.min(MAX_TOTAL_POP_CAP, maxCap + (yardCount - 1) * EXPANSION_YARD_POP_BONUS);
+    return yardCapacity(this.buildings, team);
   },
 
   getPopUsage(this: Simulation, team: number): { used: number; queued: number; cap: number; maxCap: number } {
@@ -848,7 +835,7 @@ export const economyMethods = {
       used,
       queued,
       cap,
-      maxCap: MAX_TOTAL_POP_CAP,
+      maxCap: capacityLimit(this.nomadicConfig?.maxYardCount),
     };
   },
 

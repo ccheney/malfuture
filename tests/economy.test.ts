@@ -1769,8 +1769,8 @@ test('Yard 4-Tier Upgrades (75->130->200->280), Pop Cap enforcement, upgradeYard
   const fac2 = placeNearAnchor(sim, 0, 'factory', yard);
   assert.ok(fac && fac2);
 
-  // Spawn 16 tanks (48 POP) then fill remaining queue up to 75 POP cap
-  for (let i = 0; i < 16; i++) {
+  // Fill the army to 50 population in tanks, then use both Factory queues.
+  for (let i = 0; i < 50 / UNITS.tank.popCost; i++) {
     sim.spawnUnit(0, 'tank', yard.x + 8 + (i % 4), yard.z + 8 + Math.floor(i / 4));
   }
   let queuedTanks = 0;
@@ -1864,7 +1864,7 @@ test('Yard 4-Tier Upgrades (75->130->200->280), Pop Cap enforcement, upgradeYard
   aiSim.teams[1].credits = 6000;
   aiSim.teams[1].alloy = 2500;
   const aiYard = must(aiSim.buildings.find((b) => b.team === 1 && b.type === 'yard'));
-  for (let i = 0; i < 20; i++) {
+  for (let i = 0; i < 60 / UNITS.tank.popCost; i++) {
     aiSim.spawnUnit(1, 'tank', aiYard.x + 8 + (i % 5), aiYard.z + 8 + Math.floor(i / 5));
   }
   for (let i = 0; i < 240 && aiYard.upgradingTier === 0 && aiYard.yardTier === 1; i++) {

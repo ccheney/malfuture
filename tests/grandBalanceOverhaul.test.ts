@@ -290,15 +290,15 @@ test('damage-dealt vetXp promotes at 4x/10x base HP, ignores repair drones & dec
   assert.equal(attacker.vetRank, 2, 'Crossing 10x base HP promotes to Elite (Rank 2)');
 });
 
-test('YARD_TIERS (75/130/200/280), +30 POP per expansion Yard capped at 340, and 1 POP harvesters/salvagers/scouts', () => {
+test('YARD_TIERS (75/130/200/280), +30 POP per expansion Yard capped at 340, and half-slot workers and one-slot scouts', () => {
   assert.deepEqual(
     [YARD_TIERS[1].popCap, YARD_TIERS[2].popCap, YARD_TIERS[3].popCap, YARD_TIERS[4].popCap],
     [75, 130, 200, 280]
   );
   assert.equal(EXPANSION_YARD_POP_BONUS, 30);
   assert.equal(MAX_TOTAL_POP_CAP, 340);
-  assert.equal(UNITS.harvester.popCost, 1);
-  assert.equal(UNITS.salvager.popCost, 1);
+  assert.equal(UNITS.harvester.popCost, 0.5);
+  assert.equal(UNITS.salvager.popCost, 0.5);
   assert.equal(UNITS.scout.popCost, 1);
 
   const sim = makeSim();
