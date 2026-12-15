@@ -134,3 +134,9 @@ Rustborn speakers have distinct Southern US voices. Dolly plays Mayor Sunday, Al
 The [art ledger](visual-provenance.json) gives both the selected PNG checksum and the shipped JPEG checksum for each shipped painting. The [timecodes](../../src/game/campaign/broadcasts/sceneCuts.json) use milliseconds from the start of the corresponding MP3. Recheck them whenever a take changes.
 
 The [picture cuts](../../src/game/campaign/broadcasts/pictureCuts.json) pair the zero-based index of a spoken cue with its picture in each recording. The [expanded shot list](additional-stills.md) covers the additional paintings. Only names in [the installed list](../../src/game/campaign/broadcasts/availableStills.json) are loaded. The previous picture or the chapter cover stays on screen until the next available shot.
+
+## 9. Civilian archive readings
+
+The [reading ledger](../../assets/sfx/voices/en/campaign/archive/provenance.json) pairs each of the 70 entries with its English ElevenLabs recording. Erin reads the same text the archive displays. The item ID picks the recording, including for entries whose original sound cue describes music, room tone or a cast. The desk and the live mission share the same voice controls.
+
+The readings use the story narrator’s restrained transmission filter and a target of −17.5 LUFS. The [archive tests](../../tests/campaignArchive.test.ts) check the hashes of the visible text and packaged MP3 for each item. A change to the text calls for a new reading of that item.
