@@ -453,7 +453,7 @@ function collectText(node: {
   return parts.join(' ');
 }
 
-test('cinematics show only the current spoken phrase on request and honor system motion settings', () => {
+test('cinematics default to the current spoken phrase and honor subtitle and motion controls', () => {
   const dom = installGlobalFakeDom();
   try {
     const dispatches: BroadcastOrderDispatchRecord[] = [];
@@ -477,8 +477,9 @@ test('cinematics show only the current spoken phrase on request and honor system
     assert.equal(stage.root.hidden, false);
     assert.equal(stage.root.getAttribute('data-horizon'), 'intact');
     assert.equal(stage.root.style.getPropertyValue('--cb-sky-zenith'), HORIZON_SPECS.intact.skyPalette.zenithHex);
-    assert.equal(stage.subtitleRegion.hidden, true);
-    assert.equal(stage.btnSubtitles.getAttribute('aria-pressed'), 'false');
+    assert.equal(stage.subtitleRegion.hidden, false);
+    assert.equal(stage.btnSubtitles.getAttribute('aria-pressed'), 'true');
+    assert.equal(new CampaignBroadcastPlayer({ subtitlesEnabled: false }).getState().subtitlesEnabled, false);
     const footprint = stage.btnPause.getAttribute('data-button-labels');
     assert.deepEqual(footprint?.split('\n'), ['PAUSE', 'RESUME']);
     stage.btnPause.click();
@@ -495,8 +496,6 @@ test('cinematics show only the current spoken phrase on request and honor system
     ]) {
       assert.equal(stage.root.querySelector(selector), null);
     }
-    stage.btnSubtitles.click();
-    assert.equal(stage.subtitleRegion.hidden, false);
     const script = player.getState().script!;
     const next = script.beats[1];
     const reply = next.recording.cues.find((line) => line.text.includes('You listen for the Bell.'))!;
@@ -508,6 +507,9 @@ test('cinematics show only the current spoken phrase on request and honor system
     assert.ok(stage.liveRegion.textContent?.includes('You listen for the Bell.'));
     stage.btnSubtitles.click();
     assert.equal(stage.subtitleRegion.hidden, true);
+    assert.equal(stage.btnSubtitles.getAttribute('aria-pressed'), 'false');
+    stage.btnSubtitles.click();
+    assert.equal(stage.subtitleRegion.hidden, false);
     player.setReducedMotion(true);
     stage.sync();
     assert.equal(stage.root.getAttribute('data-motion'), 'static_crossfade');

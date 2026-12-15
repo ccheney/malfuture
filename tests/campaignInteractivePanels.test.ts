@@ -231,9 +231,14 @@ describe('CampaignInteractivePanels', () => {
 
       expect(audio.playBroadcastBeat).toHaveBeenCalledWith(expect.objectContaining({ id: 'yard-1' }));
       expect(ctrl.root.querySelector('.chud-finale-tell')).toBeNull();
-      expect(ctrl.root.querySelector<HTMLElement>('.chud-finale-dialogue')!.hidden).toBe(true);
-      ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-subtitles')!.click();
-      expect(ctrl.root.querySelector<HTMLElement>('.chud-finale-dialogue')!.hidden).toBe(false);
+      const dialogue = ctrl.root.querySelector<HTMLElement>('.chud-finale-dialogue')!;
+      const subtitles = ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-subtitles')!;
+      expect(dialogue.hidden).toBe(false);
+      expect(subtitles.getAttribute('aria-pressed')).toBe('true');
+      subtitles.click();
+      expect(dialogue.hidden).toBe(true);
+      subtitles.click();
+      expect(dialogue.hidden).toBe(false);
       // Step through all 6 Fracture stages -> verifies horizon transitions & Stage-5 3-note chime
       for (let s = 0; s < 6; s++) {
         const nextStageBtn = ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-btn-primary')!;

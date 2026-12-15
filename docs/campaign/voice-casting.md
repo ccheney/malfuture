@@ -129,7 +129,7 @@ Rustborn speakers have distinct Southern US voices. Dolly plays Mayor Sunday, Al
 - The machine effect is baked into all 64 applicable field edits. The Director loses it at 2.425 seconds in the faceplate transition. The native voice, the human evacuation call and Chitin speech stay outside this effect.
 - Finished story files measure −17.74 to −17.37 LUFS with true peaks at or below −2.28 dBTP. The street and rain beds use separate gain trims of 0.29 and 0.098. One ambience loop plays at a time and fades in over 800 ms. Hold music under the speech through pauses.
 - [Cue times](../../src/game/campaign/broadcasts/recordings.ts) follow the encoded English track. [Playback](../../src/ui/campaignSpeechClock.ts) holds the picture during loading, speech and pause. Missing audio uses the authored scene clock. The tram chimes after “The Nine rang twice.” The third note stays reserved for the Fracture.
-- Keep the subtitle slot fixed even when empty. Start with subtitles off and show only the spoken lines when enabled. The selected lift and saved decisions about Venn and Rill determine the closing readings.
+- Keep the subtitle slot fixed even when empty. Show spoken lines by default. Players can turn subtitles off during playback. The selected lift and saved decisions about Venn and Rill determine the closing readings.
 
 The [art ledger](visual-provenance.json) gives both the selected PNG checksum and the shipped JPEG checksum for each shipped painting. The [timecodes](../../src/game/campaign/broadcasts/sceneCuts.json) use milliseconds from the start of the corresponding MP3. Recheck them whenever a take changes.
 

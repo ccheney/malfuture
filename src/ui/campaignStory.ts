@@ -59,7 +59,7 @@ export function playCampaignStory(
   let position = 0;
   let lastTime = 0;
   let paused = false;
-  let captions = false;
+  let captions = true;
   let disposed = false;
   let frame = 0;
   function draw() {
@@ -136,7 +136,7 @@ export function playCampaignStory(
     toggle.setAttribute('aria-pressed', String(captions));
     draw();
   });
-  toggle.setAttribute('aria-pressed', 'false');
+  toggle.setAttribute('aria-pressed', String(captions));
   function key(e: KeyboardEvent) {
     if (e.key === 'Tab') {
       const list = [...buttons.querySelectorAll('button')];

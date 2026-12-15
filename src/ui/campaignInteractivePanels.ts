@@ -449,7 +449,7 @@ export function createCampaignInteractivePanels(
     let narration: BroadcastRecording | null = null;
     let speechClock = new CampaignSpeechClock();
     let elapsedMs = 0;
-    let subtitles = false;
+    let subtitles = true;
     let playedThirdNote = false;
     let epilogueIdx = 0;
     let endingScenes: StoryScene[] = [];

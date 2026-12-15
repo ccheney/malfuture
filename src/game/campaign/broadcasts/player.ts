@@ -211,7 +211,7 @@ export class CampaignBroadcastPlayer {
   constructor(options?: BroadcastPlayerOptions) {
     this._defaultCommandId = options?.defaultCommandId ?? 'ironbloom';
     this._reducedMotion = Boolean(options?.reducedMotion);
-    this._subtitlesEnabled = options?.subtitlesEnabled === true;
+    this._subtitlesEnabled = options?.subtitlesEnabled ?? true;
     this._audioDescriptionsEnabled = options?.audioDescriptionsEnabled !== false;
     this._scenarioHost = options?.scenarioHost ?? null;
     this._onDispatchOrder = options?.onDispatchOrder ?? null;
@@ -506,7 +506,7 @@ export class CampaignBroadcastPlayer {
 
     this._defaultCommandId = snapshot.defaultCommandId;
     this._reducedMotion = Boolean(snapshot.reducedMotion);
-    this._subtitlesEnabled = Boolean(snapshot.subtitlesEnabled);
+    this._subtitlesEnabled = snapshot.subtitlesEnabled ?? true;
     this._audioDescriptionsEnabled = Boolean(snapshot.audioDescriptionsEnabled);
     this._dispatchedOrderKeys = new Set(snapshot.dispatchedOrderKeys);
     this._dispatchedBroadcastKeys = new Set(snapshot.dispatchedBroadcastKeys);
