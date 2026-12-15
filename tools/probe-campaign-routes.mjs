@@ -6,6 +6,7 @@
  * and paid building orders. No scripted victories, enemy deletion, gifts or teleporting.
  * This is a pacing diagnostic. A win is not proof that the mission's story played.
  */
+import { WATCHES } from '../src/game/campaign/runtime/fieldRules.js';
 import { MAP_SIZE, clamp } from '../src/engine/math.js';
 import { CAMPAIGN_CATALOG } from '../src/game/campaign/catalog.js';
 import {
@@ -114,8 +115,14 @@ function probe(mission) {
     for (let i = 0; i < limit && !sim.gameOver; i++) {
       sim.step(SIM_DT);
       const alive = units.filter((u) => !u.dead && u.hp > 0);
-      const near = (u) => Math.hypot(u.x - x, u.z - z) <= (buses ? 11 : 9.5);
-      if (!alive.length || (buses ? alive.every(near) : alive.some(near))) break;
+      const near = (u) => Math.hypot(u.x - x, u.z - z) <= (buses ? 11 : 8);
+      const cargo = alive.find((u) => u.id === engine.getFlag('cargo:unit'));
+      if (
+        !alive.length ||
+        (buses ? alive.every(near) : cargo && !mission.id.endsWith('-09') ? near(cargo) : alive.some(near))
+      )
+        break;
+      if (cargo && i % 100 === 99 && !near(cargo)) sim.issueMove(cargo.id, x, z);
       if (i > 0 && i % 60 === 0 && alive.every((u) => u.state === 'IDLE')) send();
     }
   };
@@ -136,21 +143,94 @@ function probe(mission) {
         { attackMove: true }
       );
     }
+    if (mission.id === 'glassbone-01') {
+      march('B5');
+      waitUntil(sim, 100, () => engine.getFlag('gb:mirror'));
+    }
     for (let pass = 0; pass < 6 && !sim.gameOver; pass++) {
       const state = engine.getState();
       for (const def of engine.definition.objectives) {
         if (sim.gameOver || state.objectives[def.id]?.status !== 'active') continue;
+        if (def.kind === 'research') {
+          const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard' && b.hp > 0);
+          if (!yard) break;
+          for (const type of ['extractor', 'power', 'factory', 'droidbay']) {
+            if (type === 'droidbay' && mission.commandId !== 'chitin') continue;
+            if (!sim.buildings.some((b) => b.team === 0 && b.hp > 0 && b.type === type)) build(sim, type);
+            if (type === 'extractor' && !engine.getFlag('workshop:kit')) march(def.targetCoords.at(-1));
+          }
+          waitUntil(sim, 2400, () => yard.yardTier >= 2 || sim.upgradeYard(0, yard.id));
+          waitUntil(sim, 1200, () => yard.yardTier >= 2);
+          const tech = mission.chapterPlans.research[0];
+          waitUntil(sim, 2400, () => sim.teams[0].research.has(tech) || sim.queueResearch(0, tech));
+          waitUntil(sim, 1200, () => sim.teams[0].research.has(tech));
+          if (!sim.teams[0].research.has(tech)) break;
+          continue;
+        }
         if (def.kind === 'build') {
           for (const type of buildOrders(mission.index, def.id)) if (!build(sim, type)) break;
+          if (mission.id === 'aurelia-07') {
+            const tower = sim.buildings.find((b) => b.team === 0 && b.type === 'wonder');
+            for (const c of ['A2', 'C4']) {
+              march(c);
+              waitUntil(sim, 50, () => engine.getFlag('spire:shipment:' + c));
+              if (tower) sim.strategy.advanceWonder(0, tower.id);
+            }
+          }
           waitUntil(sim, 10, () => false);
           continue;
         }
+        if (def.kind === 'defend') {
+          const plan = WATCHES[mission.id];
+          const posts = plan.posts.slice(0, plan.needed);
+          for (
+            let t = 0;
+            t < (plan.seconds + 120) * 20 && !sim.gameOver && engine.getState().objectives[def.id]?.status === 'active';
+            t++
+          ) {
+            if (t % 100 === 0) {
+              const units = squad().filter((u) => !u.flying);
+              if (units.length < posts.length * 3 + 2) sim.queueProduction(0, 'droid', 'droid');
+              posts.forEach((coord, i) => {
+                const { x, z } = map.campaign.cells[coord].worldCenter;
+                const ids = units
+                  .filter((u, n) => n % posts.length === i && Math.hypot(u.x - x, u.z - z) > 10)
+                  .map((u) => u.id);
+                if (ids.length) sim.issueMove(ids, x, z);
+              });
+            }
+            sim.step(SIM_DT);
+          }
+          continue;
+        }
+        if (mission.id === 'rustborn-02' && squad().length < 6) {
+          for (let i = 0; i < 4; i++) sim.queueProduction(0, 'droid', 'droid');
+          waitUntil(sim, 800, () => squad().length >= 6);
+        }
+        if (engine.getFlag('cargo:dropped')) {
+          sim.issueMove(
+            squad().map((u) => u.id),
+            engine.getFlag('cargo:x'),
+            engine.getFlag('cargo:z')
+          );
+          waitUntil(sim, 1800, () => !engine.getFlag('cargo:dropped'));
+        }
         for (const coord of def.targetCoords ?? []) {
+          if (engine.getFlag('obj:' + def.id + ':coord:' + coord) && def.kind !== 'clear') continue;
           if (sim.gameOver) break;
           march(coord);
-          if (def.kind === 'defend')
-            waitUntil(sim, 280, () => engine.getState().objectives[def.id]?.status !== 'active');
-          else waitUntil(sim, 10, () => false);
+          const carrier = engine.getFlag('cargo:unit');
+          if (carrier && ['escort', 'relay_handoff', 'deliver'].includes(def.kind)) {
+            const p = map.campaign.cells[coord].worldCenter;
+            sim.issueMove(carrier, p.x, p.z);
+          }
+          waitUntil(
+            sim,
+            500,
+            () =>
+              engine.getFlag('obj:' + def.id + ':coord:' + coord) ||
+              engine.getState().objectives[def.id]?.status !== 'active'
+          );
         }
       }
     }

@@ -1,0 +1,136 @@
+import assert from 'node:assert/strict';
+import { test } from 'vite-plus/test';
+import { getCampaignMission } from '../src/game/campaign/catalog.js';
+import { loadAuthoredCampaignMissionMap } from '../src/game/campaign/content/index.js';
+import { buildLiveCampaignScenarioDef, collectCampaignWorldMarkers } from '../src/game/campaign/runtime/index.js';
+import type { CampaignMissionId, SurveyGridCoord } from '../src/game/campaign/types.js';
+import { Simulation } from '../src/game/simulation.js';
+import { SIM_DT } from '../src/game/config.js';
+
+function mission(id: CampaignMissionId) {
+  const spec = getCampaignMission(id)!;
+  const map = loadAuthoredCampaignMissionMap(id);
+  const sim = new Simulation(map as unknown as Simulation['map'], {
+    seed: map.seed,
+    playerFaction: spec.commandId,
+    aiFaction: 'aurelia',
+    enableAI: false,
+    localTeam: 0,
+    campaignScenario: buildLiveCampaignScenarioDef(spec, map),
+  });
+  const e = sim.campaignRuntime!;
+  const troops = sim.units.filter((u) => u.team === 0 && u.type !== 'harvester' && u.type !== 'salvager');
+  const put = (n: number, c: SurveyGridCoord) => Object.assign(troops[n], map.campaign.cells[c].worldCenter);
+  const tick = () => sim.step(SIM_DT);
+  tick();
+  return { sim, map, e, troops, put, tick };
+}
+
+test('a spare bike cannot sign for the packet until it collects it from the street', () => {
+  const { sim, map, e, troops, put, tick } = mission('glassbone-01');
+  assert.equal(e.getFlag('cargo:unit'), troops[0].id);
+  put(0, 'D4');
+  tick();
+  assert.equal(e.getState().counters['gb:lamp_ms'], undefined);
+  put(1, 'B2');
+  tick();
+  assert.equal(e.getFlag('gb:line'), true);
+  put(1, 'D1');
+  tick();
+  assert.equal(e.getState().outcome, 'running');
+  troops[0].hp = 0;
+  tick();
+  assert.equal(e.getFlag('cargo:dropped'), true);
+  const marker = collectCampaignWorldMarkers(e, map).find((p) => p.id === 'cargo:recovery')!;
+  assert.equal(marker.coord, 'D4');
+  const snapshot = sim.serializeState();
+  put(1, 'D4');
+  tick();
+  assert.equal(e.getFlag('cargo:unit'), troops[1].id);
+  assert.equal(e.getFlag('glassbone.m1.packet_carrier_color'), 'blue');
+  assert.equal(sim.restoreState(snapshot), true);
+  assert.equal(sim.campaignRuntime!.getFlag('cargo:dropped'), true);
+  const courier = sim.units.find((u) => u.id === troops[1].id)!;
+  Object.assign(courier, map.campaign.cells.D4.worldCenter);
+  tick();
+  Object.assign(courier, map.campaign.cells.D1.worldCenter);
+  tick();
+  assert.equal(sim.campaignRuntime!.getState().outcome, 'victory');
+});
+test('mirror permits a solo crossing and the five lamps really do expire', () => {
+  const { e, put, tick } = mission('glassbone-01');
+  put(0, 'D4');
+  tick();
+  put(0, 'B2');
+  tick();
+  assert.equal(e.getFlag('gb:line'), undefined);
+  put(0, 'B5');
+  tick();
+  put(0, 'D4');
+  tick();
+  put(0, 'B2');
+  tick();
+  assert.equal(e.getFlag('glassbone.m1.solo_mirror_whistle'), true);
+  e.setCounter('gb:lamp_ms', 149900);
+  tick();
+  assert.equal(e.getFlag('gb:lamps'), 1);
+  tick();
+  assert.equal(e.getState().outcome, 'defeat');
+});
+test('both hinges need guards at the same time. The escort cannot deliver the Core by itself', () => {
+  const { sim, map, e, put, tick } = mission('ironbloom-09');
+  // Isolate the timing check from the picket stationed on the first hinge.
+  for (const u of sim.units) if (u.team !== 0) Object.assign(u, map.campaign.cells.A5.worldCenter);
+  const timer = 'hold_ms:' + e.definition.objectives[0].id;
+  put(0, 'B2');
+  tick();
+  assert.equal(e.getState().counters[timer] ?? 0, 0);
+  put(1, 'D2');
+  tick();
+  assert.equal(e.getState().counters[timer], 50);
+  put(0, 'B1');
+  tick();
+  assert.equal(e.getState().counters[timer], 50);
+  e.setCounter(timer, 21950);
+  put(0, 'B2');
+  tick();
+  put(0, 'E5');
+  tick();
+  assert.ok(e.getFlag('cargo:unit'));
+  put(1, 'C2');
+  tick();
+  put(1, 'C1');
+  tick();
+  assert.equal(e.getState().outcome, 'running');
+  put(0, 'C2');
+  tick();
+  put(0, 'C1');
+  tick();
+  assert.equal(e.getState().outcome, 'victory');
+});
+test('the survey wreck and the Technical both have to reach the garage', () => {
+  const { e, put, tick, troops } = mission('rustborn-01');
+  put(0, 'D4');
+  tick();
+  assert.ok(!e.getFlag('cargo:unit'));
+  put(1, 'D4');
+  tick();
+  put(1, 'A4');
+  tick();
+  assert.ok(!e.getFlag('garage:repaired'));
+  put(0, 'A4');
+  tick();
+  assert.equal(e.getFlag('garage:repaired'), true);
+  assert.equal(troops[0].hp, troops[0].maxHp);
+});
+test('the five chapter-three research orders cannot be satisfied by driving through the district', () => {
+  for (const id of ['aurelia-03', 'ironbloom-03', 'chitin-03', 'rustborn-03', 'glassbone-03'] as const) {
+    const { e, put, tick } = mission(id);
+    const order = e.definition.objectives[0];
+    for (const c of order.targetCoords ?? []) {
+      put(0, c);
+      tick();
+    }
+    assert.equal(e.getState().objectives[order.id].status, 'active');
+  }
+});

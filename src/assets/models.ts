@@ -19,6 +19,7 @@ import { buildWave2Features } from './wave2Models.js';
 import { buildWave7CityProps } from './cityPropsWave7.js';
 import { buildNativeFactionBuildings } from './buildings/index.js';
 import { buildFactionPropModels } from './factionPropModels.js';
+import { createCourierModels } from './campaign/couriers.js';
 import { createHomeWorks } from './campaign/homeWorks.js';
 import { createDistrictModels } from './campaign/districtModels.js';
 import { buildShiftBus } from './campaign/shiftBuses.js';
@@ -642,6 +643,7 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     debris: buildDebrisModels(),
     expansion,
     features: {
+      ...createCourierModels(),
       campaign_bus_may: buildShiftBus('may'),
       campaign_bus_brother: buildShiftBus('brother'),
       scrapPile,

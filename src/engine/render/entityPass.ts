@@ -1370,7 +1370,13 @@ export const entityPassMethods = {
               ? this.modelLibrary?.features?.campaign_bus_brother
               : null
           : null;
-      const model = bus ?? this._getUnitModel(uType, teamFaction);
+      let bike;
+      if (story?.scenarioId === 'glassbone-01' && uType === 'scout' && uTeam === 0 && u.id != null) {
+        const paint = story.getFlag?.('bike:yellow') === u.id ? 'yellow' : 'blue';
+        const lamps = story.getFlag?.('cargo:unit') === u.id ? Number(story.getFlag?.('gb:lamps') ?? 5) : 0;
+        bike = this.modelLibrary?.features?.['campaign_bike_' + paint + '_' + lamps];
+      }
+      const model = bus ?? bike ?? this._getUnitModel(uType, teamFaction);
       if (!model || !Array.isArray(model.parts)) continue;
 
       const ux = numVal(u.x, 0);

@@ -10,6 +10,7 @@
  * zero DOM, storage, fs, net, engine/render, ui, factionLore, or i18n imports.
  */
 
+import { WATCHES, isDelivery } from './fieldRules.js';
 import { TILE_SIZE } from '../../../engine/math.js';
 import type { CampaignGameMap } from '../../map/campaign/types.js';
 import { CAMPAIGN_CATALOG, getCampaignHomeVisit } from '../catalog.js';
@@ -290,6 +291,38 @@ export function buildLiveCampaignScenarioDef(
     initialFlags['ib01:tack_unit_id'] = 0;
   }
 
+  const describe = (id: string, title: string, targetCoords?: readonly SurveyGridCoord[]) => {
+    objectiveOverrides[id] = { ...objectiveOverrides[id], title, ...(targetCoords ? { targetCoords } : {}) };
+  };
+  if (mission.id === 'ironbloom-08')
+    describe(
+      'ironbloom-08:shear-third-rod',
+      'Reach the old cab first to save Venn. Going straight to the third rod will cost him his life.',
+      ['E2', 'E3']
+    );
+  if (mission.id === 'aurelia-07')
+    describe(
+      'aurelia-07:build-sovereign-spire',
+      'Complete all three Spire stages. Pick up workshop shipments as the tower rises.'
+    );
+  if (mission.id === 'glassbone-01') {
+    describe(
+      'glassbone-01:bridge-street-eyes',
+      'Leave a bike at Parking and send the other to the ramen sign. A spare mirror at the records booth can take the first bike’s place.'
+    );
+    describe(
+      'glassbone-01:deliver-medicine',
+      'Get the medicine to the yellow night intake before all five lamps go out.',
+      ['D1']
+    );
+  }
+  if (mission.id === 'rustborn-01')
+    describe(
+      'rustborn-01:tow-survey-wreck',
+      'Hook the survey wreck with the Tow-Rig. Bring both vehicles back to the garage.'
+    );
+  if (mission.id === 'chitin-01')
+    describe('chitin-01:heal-on-green', 'Mend the injured Stalkers on both patches of living crystal.');
   if (mission.index === 2 && mission.economy.basePreset === 'yard') {
     initialFlags['ch2:has_power'] = false;
     initialFlags['ch2:has_refinery'] = false;
@@ -347,6 +380,17 @@ export function buildLiveCampaignScenarioDef(
       priority: 21,
       reason: 'A shift bus was lost before reaching Gate 47.',
       when: { kind: 'flag_equals', flag: 'ib01:bus_lost', value: true },
+    });
+  }
+  if (mission.id === 'glassbone-01' || mission.id === 'rustborn-01') {
+    const blackout = mission.id === 'glassbone-01';
+    defeatRules.push({
+      id: mission.id + ':delivery-lost',
+      priority: 21,
+      reason: blackout
+        ? 'The last hospital lamp went dark.'
+        : 'A vehicle was lost before the garage could finish the repairs.',
+      when: { kind: 'flag_equals', flag: blackout ? 'gb:blackout' : 'garage:lost', value: true },
     });
   }
   const discoveries = buildAuthoredOrGenericDiscoveries(mission);
@@ -732,12 +776,65 @@ export function collectCampaignWorldMarkers(
     }
   }
 
+  const scenario = engine.definition.id;
+  if (state.flags['cargo:dropped']) {
+    const x = Number(state.flags['cargo:x']),
+      z = Number(state.flags['cargo:z']);
+    const coord = SURVEY_GRID_COORDS.reduce((closest, next) => {
+      const distance = (c: SurveyGridCoord) =>
+        Math.hypot(map.campaign.cells[c].worldCenter.x - x, map.campaign.cells[c].worldCenter.z - z);
+      return distance(next) < distance(closest) ? next : closest;
+    });
+    markers.push({
+      id: 'cargo:recovery',
+      label: 'Recover ' + String(state.flags['cargo:name']),
+      sublabel: 'DROPPED',
+      tone: 'primary',
+      urgent: true,
+      coord,
+      x,
+      z,
+    });
+  }
+  if (
+    scenario === 'glassbone-01' &&
+    !state.flags['gb:line'] &&
+    !state.flags['gb:mirror'] &&
+    engine.difficulty !== 'gentle'
+  ) {
+    pushMarker('gb:mirror', 'B5', 'Records booth', 'SPARE MIRROR', 'secondary', false);
+  }
+  if (
+    scenario === 'glassbone-02' &&
+    !state.flags['gb02:key'] &&
+    Object.values(state.sideJobs).some((job) => job.status === 'active')
+  ) {
+    pushMarker('gb02:key', 'D5', 'Notched bottle', 'FREE RILL', 'side_job', false);
+  }
+  if (scenario === 'aurelia-07') {
+    const stage = state.counters['spire:stage'] ?? 0;
+    for (const [i, c] of (['A2', 'C4'] as const).entries()) {
+      if (stage > i && stage < 3 && !state.flags['spire:shipment:' + c])
+        pushMarker('shipment:' + c, c, cellLabel(map, c), 'WORKSHOP SHIPMENT', 'secondary', false);
+    }
+  }
   // Generic active objectives for all other missions
   for (const def of engine.definition.objectives) {
     if (def.priority === 'hidden' || CH2_BUILD_OBJECTIVE_IDS.has(def.id)) continue;
     const st = state.objectives[def.id];
     if (!st || st.status !== 'active') continue;
-    const coords = def.targetCoords && def.targetCoords.length > 0 ? def.targetCoords : [];
+    if (def.kind === 'research' && def.targetCoords?.length) {
+      const pickup = def.targetCoords.at(-1)!;
+      if (!state.flags['workshop:kit'])
+        pushMarker('workshop:kit', pickup, cellLabel(map, pickup), 'SUPPLIES AFTER EXTRACTOR', 'secondary', false);
+      const yard = map.campaign.starterBase?.anchorCoord ?? def.targetCoords[0];
+      pushMarker('workshop:yard', yard, cellLabel(map, yard), 'UPGRADE & RESEARCH', 'primary', true);
+      continue;
+    }
+    const watch = def.kind === 'defend' ? WATCHES[scenario] : undefined;
+    const coords = watch?.posts ?? def.targetCoords ?? [];
+    const freight = isDelivery(scenario, def);
+    if (freight && state.flags['cargo:dropped']) continue;
     for (const coord of coords) {
       if (!SURVEY_GRID_COORDS.includes(coord)) continue;
       if (
@@ -756,11 +853,26 @@ export function collectCampaignWorldMarkers(
       pushMarker(
         `obj:${def.id}:${coord}`,
         coord,
-        `${coord} · ${cellLabel(map, coord)}`,
-        def.kind === 'build' ? 'BUILD ZONE' : def.kind.toUpperCase(),
+        cellLabel(map, coord),
+        def.id === 'ironbloom-08:shear-third-rod'
+          ? coord === 'E2'
+            ? 'SAVE VENN'
+            : 'CUT ROD'
+          : watch
+            ? state.flags['guard:' + coord]
+              ? 'GUARDED'
+              : 'HOLD'
+            : freight
+              ? state.flags['cargo:unit']
+                ? 'DELIVER'
+                : 'PICK UP'
+              : def.kind === 'build'
+                ? 'BUILD ZONE'
+                : def.kind.toUpperCase(),
         tone,
         def.priority === 'primary'
       );
+      if (freight) break;
     }
   }
 

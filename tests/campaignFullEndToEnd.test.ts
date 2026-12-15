@@ -8,6 +8,7 @@
  * and strict `CampaignProfileStore` progression.
  */
 
+import { WATCHES } from '../src/game/campaign/runtime/fieldRules.js';
 import { describe, expect, it } from 'vitest';
 
 import { MAP_SIZE, clamp } from '../src/engine/math.js';
@@ -42,7 +43,7 @@ import {
   resolveCampaignCellWorldCenter,
 } from '../src/game/campaign/runtime/index.js';
 import type { CampaignCommandId } from '../src/game/campaign/types.js';
-import { BUILDINGS, SIM_DT } from '../src/game/config.js';
+import { BUILDINGS, SIM_DT, UNITS } from '../src/game/config.js';
 import { loadCampaignMap, type CampaignGameMap, type CampaignMapSpec } from '../src/game/map/campaign/index.js';
 import { Simulation } from '../src/game/simulation.js';
 
@@ -297,38 +298,117 @@ function playCommandEndToEnd(commandId: CampaignCommandId): void {
       for (let t = 0; t < 20; t++) sim.step(SIM_DT);
       walkTeamTo(sim, b1.x, b1.z, 2600, 9.0);
     } else {
+      if (mission.id === 'glassbone-01') {
+        const mirror = map.campaign.cells.B5.worldCenter;
+        walkTeamTo(sim, mirror.x, mirror.z, 2400, 7.5);
+        expect(rt.getFlag('gb:mirror')).toBe(true);
+      }
       for (let pass = 0; pass < 6 && rt.getState().outcome === 'running'; pass++) {
         const st = rt.getState();
         let progressed = false;
         for (const def of rt.definition.objectives) {
           if (st.objectives[def.id]?.status !== 'active') continue;
+          if (def.kind === 'research') {
+            const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard' && b.hp > 0)!;
+            for (const type of ['extractor', 'factory', ...(commandId === 'chitin' ? ['droidbay'] : [])]) {
+              const placed = placeBuildingWithRealFunds(sim, type);
+              expect(placed.ok, mission.id + ' ' + placed.reason).toBe(true);
+              if (type === 'extractor') {
+                const pickup = map.campaign.cells[def.targetCoords!.at(-1)!].worldCenter;
+                walkTeamTo(sim, pickup.x, pickup.z, 2600, 8);
+                expect(rt.getFlag('workshop:kit'), mission.id).toBe(true);
+              }
+            }
+            for (let i = 0; i < 3600 && !sim.upgradeYard(0, yard.id); i++) sim.step(SIM_DT);
+            for (let i = 0; i < 1200 && (yard.yardTier ?? 1) < 2; i++) sim.step(SIM_DT);
+            expect(yard.yardTier).toBe(2);
+            const research = mission.chapterPlans.research[0];
+            for (let i = 0; i < 3600 && !sim.queueResearch(0, research); i++) sim.step(SIM_DT);
+            for (let i = 0; i < 1200 && !sim.teams[0].research.has(research); i++) sim.step(SIM_DT);
+            expect(sim.teams[0].research.has(research), mission.id).toBe(true);
+            sim.step(SIM_DT);
+            progressed = true;
+            continue;
+          }
           if (def.kind === 'build') {
             const plan = REQUIRED_BUILD_PLAN[def.id] ?? ['power', 'refinery'];
             for (const bType of plan) {
               const placed = placeBuildingWithRealFunds(sim, bType);
               expect(placed.ok, `${mission.id} ${def.id} place ${bType}: ${placed.reason}`).toBe(true);
             }
+            if (mission.id === 'aurelia-07') {
+              const tower = sim.buildings.find((b) => b.team === 0 && b.type === 'wonder')!;
+              for (const c of ['A2', 'C4'] as const) {
+                const p = map.campaign.cells[c].worldCenter;
+                walkTeamTo(sim, p.x, p.z, 2400, 8);
+                for (let t = 0; t < 20; t++) sim.step(SIM_DT);
+                expect(rt.getFlag('spire:shipment:' + c)).toBe(true);
+                expect(sim.strategy.advanceWonder?.(0, tower.id)).toBeTruthy();
+              }
+            }
             for (let t = 0; t < 10; t++) sim.step(SIM_DT);
             progressed = true;
             continue;
           }
-          for (const coord of def.targetCoords ?? []) {
+          if (def.kind === 'defend') {
+            // Split the detachment. A single squad visiting one pin no longer holds a district.
             if (rt.getState().outcome !== 'running') break;
-            const pos = resolveCampaignCellWorldCenter(map, coord);
-            if (!pos) continue;
-            walkTeamTo(sim, pos.x, pos.z, 2600, 9.5);
-            if (def.kind === 'clear' || def.kind === 'defend') {
-              clearEnemiesNear(sim, pos.x, pos.z, 16.0);
+            const watch = WATCHES[mission.id];
+            const posts = watch.posts.slice(0, watch.needed);
+            for (const coord of posts) {
+              const p = map.campaign.cells[coord].worldCenter;
+              clearEnemiesNear(sim, p.x, p.z);
             }
-            if (def.kind === 'defend') {
-              for (let t = 0; t < 280 && rt.getState().objectives[def.id]?.status === 'active'; t++) {
-                sim.step(SIM_DT);
+            for (
+              let tick = 0;
+              tick < (watch.seconds + 260) * 20 && rt.getState().objectives[def.id].status === 'active';
+              tick++
+            ) {
+              if (tick % 100 === 0) {
+                const units = sim.units.filter(
+                  (u) =>
+                    u.team === 0 &&
+                    u.hp > 0 &&
+                    !u.dead &&
+                    !UNITS[u.type]?.flying &&
+                    u.type !== 'harvester' &&
+                    u.type !== 'salvager'
+                );
+                if (units.length < posts.length * 3 + 2) {
+                  sim.queueProduction(0, 'droid', 'droid');
+                  if (mission.id === 'chitin-07') sim.queueProduction(0, 'vehicle', 'tank');
+                }
+                for (const [i, coord] of posts.entries()) {
+                  const p = map.campaign.cells[coord].worldCenter;
+                  const ids = units
+                    .filter((u, n) => n % posts.length === i && Math.hypot(u.x - p.x, u.z - p.z) > 10)
+                    .map((u) => u.id);
+                  if (ids.length) sim.issueMove(ids, p.x, p.z, { attackMove: !rt.getFlag('guard:' + coord) });
+                }
               }
-            } else {
+              sim.step(SIM_DT);
+            }
+            expect(rt.getState().counters['hold_ms:' + def.id] ?? 0, mission.id).toBeGreaterThanOrEqual(
+              watch.seconds * 1000
+            );
+          } else
+            for (const coord of def.targetCoords ?? []) {
+              if (rt.getState().outcome !== 'running') break;
+              const pos = resolveCampaignCellWorldCenter(map, coord);
+              if (!pos) continue;
+              walkTeamTo(sim, pos.x, pos.z, 2600, 9.5);
+              if (def.kind === 'clear') clearEnemiesNear(sim, pos.x, pos.z, 16);
+              for (
+                let t = 0;
+                t < 200 &&
+                rt.getState().objectives[def.id]?.status === 'active' &&
+                !rt.getFlag('obj:' + def.id + ':coord:' + coord);
+                t++
+              )
+                sim.step(SIM_DT);
               for (let t = 0; t < 10; t++) sim.step(SIM_DT);
             }
-            progressed = true;
-          }
+          progressed = true;
         }
         if (!progressed) break;
       }

@@ -30,6 +30,15 @@ import {
   type CampaignMissionDef,
   type SurveyGridCoord,
 } from '../campaign/types.js';
+import {
+  cargoStop,
+  followCargo,
+  initFieldActors,
+  stepFirstShift,
+  stepStreetEyes,
+  stepWatch,
+} from './campaignFieldOps.js';
+import { isDelivery } from '../campaign/runtime/fieldRules.js';
 import { BUILDINGS } from '../config.js';
 import type { CampaignGameMap } from '../map/campaign/types.js';
 import type { Simulation, SimUnitState } from '../simulation.js';
@@ -366,6 +375,7 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
 
     // Authored detachment-only operations (Glassbone 01, Chitin 01, Aurelia 01, Rustborn 01, Glassbone 08)
     let playerDetachmentCount = 0;
+    const actors: SimUnitState[] = [];
     if (authored && authored.startingDetachment.length > 0) {
       for (let i = 0; i < authored.startingDetachment.length; i++) {
         const spec = authored.startingDetachment[i];
@@ -379,10 +389,12 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
           u.maxHp = heroMax;
           u.hp = spec.hp && spec.maxHp && spec.hp < spec.maxHp ? Math.max(360, Math.round(heroMax * 0.78)) : heroMax;
           if (i < 4 && spec.label) registerNamedHeroUnit(sim, u, spec.label);
+          actors.push(u);
           playerDetachmentCount++;
         }
       }
     }
+    initFieldActors(sim, actors);
     if (playerDetachmentCount === 0) {
       playerDetachmentCount = spawnDetachmentFormation(
         sim,
@@ -466,7 +478,7 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
     (s) => s.type !== 'harvester' && s.type !== 'salvager'
   );
   if (combatDetachmentSpecs.length > 0) {
-    const leadSpecs = combatDetachmentSpecs.slice(0, 4);
+    const leadSpecs = combatDetachmentSpecs.slice(0, scenarioId === 'rustborn-07' ? 5 : 4);
     const unitTypes = leadSpecs.map((s) => s.type);
     while (unitTypes.length < 3) unitTypes.push('droid');
     if (!unitTypes.includes('scout') && !unitTypes.includes('airscout') && unitTypes.length < 5) {
@@ -492,6 +504,10 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
       break;
     }
   }
+
+  // Keeping Heat is a timed defense against three arriving shifts. A full
+  // skirmish base on the western approach would endlessly reinforce those raids.
+  if (scenarioId === 'ironbloom-02') return true;
 
   // Rival outpost for Chapters 2–9
   if (sim.teams.length > 1) {
@@ -861,12 +877,45 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
     return;
   }
 
+  if (engine.scenarioId.endsWith('-01')) stepFirstShift(sim, state, dt);
+  followCargo(sim, state);
   // Active objectives
   for (const def of engine.definition.objectives) {
     const st = state.objectives[def.id];
     if (!st || st.status !== 'active') continue;
     const doneFlag = objectiveDoneFlag(def.id);
     if (state.flags[doneFlag] === true) continue;
+
+    if (def.kind === 'research') {
+      // The salvage crew releases its first kit only once the extractor is running.
+      // This keeps a depleted field from locking the tier and research purchases.
+      const workshop = getCampaignMission(engine.scenarioId);
+      const upgrade = workshop?.chapterPlans.research[0];
+      const built = (type: string) =>
+        sim.buildings.some((b) => b.team === 0 && b.hp > 0 && b.type === type && (b.buildProgress ?? 1) >= 1);
+      const raised = sim.buildings.some((b) => b.team === 0 && b.type === 'yard' && b.hp > 0 && (b.yardTier ?? 1) >= 2);
+      const pickup = def.targetCoords?.at(-1);
+      const machineShop = built('extractor');
+      if (machineShop && pickup && !state.flags['workshop:kit']) {
+        const point = cmap.campaign.cells[pickup].worldCenter;
+        if (
+          findFriendlyUnitsNear(sim, point.x, point.z, 10).some((u) => u.type !== 'harvester' && u.type !== 'salvager')
+        ) {
+          engine.setFlag('workshop:kit', true);
+          sim.teams[0].alloy = (sim.teams[0].alloy ?? 0) + 650;
+          sim.teams[0].credits += 1800;
+          emitCampaignNotice(sim, 'Recovered workshop stock · 650 Alloy and 1,800 Vitrix', point.x, point.z);
+        }
+      }
+      const advanced = built('factory');
+      const trained = !!upgrade && sim.teams[0].research.has(upgrade);
+      engine.setCounter('workshop:tasks', Number(machineShop) + Number(advanced) + Number(raised) + Number(trained));
+      if (machineShop && advanced && raised && trained) {
+        engine.setFlag(doneFlag, true);
+        maybeCaptureNextAuthoredCheckpoint(sim);
+      }
+      continue;
+    }
 
     if (def.kind === 'build') {
       const allCompleted = sim.buildings.filter((b) => b && b.hp > 0 && b.team === 0 && (b.buildProgress ?? 1) >= 1);
@@ -905,7 +954,20 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
       } else if (def.id === 'aurelia-06:launch-starshields') {
         satisfied = countType('launchpad') >= 1;
       } else if (def.id === 'aurelia-07:build-sovereign-spire') {
-        satisfied = countType('wonder') >= 1;
+        const spire = allCompleted.find((b) => b.type === 'wonder');
+        const stage = spire ? (spire.wonderStage ?? 1) : 0;
+        if (stage !== state.counters['spire:stage']) engine.setCounter('spire:stage', stage);
+        // The makers' and wheel yards release a pallet with each rise of the mast.
+        for (const [index, coord] of (['A2', 'C4'] as const).entries()) {
+          const flag = 'spire:shipment:' + coord;
+          const p = cmap.campaign.cells[coord].worldCenter;
+          if (stage <= index || state.flags[flag] || !findFriendlyUnitsNear(sim, p.x, p.z, 10.5).length) continue;
+          engine.setFlag(flag, true);
+          sim.teams[0].alloy = (sim.teams[0].alloy ?? 0) + 750;
+          sim.teams[0].credits += 1200;
+          emitCampaignNotice(sim, 'Workshop shipment · 750 Alloy and 1,200 Vitrix', p.x, p.z);
+        }
+        satisfied = stage >= 3;
       } else if (def.id === 'ironbloom-07:power-halls') {
         satisfied = countType('relay_pylon') >= 2;
       } else if (def.id === 'chitin-07:establish-twin-nests' || def.id === 'rustborn-07:claim-middle-island') {
@@ -928,64 +990,82 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
     const coords = def.targetCoords && def.targetCoords.length > 0 ? def.targetCoords : [];
     if (coords.length === 0) continue;
 
-    if (def.kind === 'defend') {
-      let holdingAny = false;
-      for (const coord of coords) {
-        const pos = resolveCampaignCellWorldCenter(cmap, coord);
-        if (!pos) continue;
-        if (
-          findFriendlyUnitsNear(sim, pos.x, pos.z, 12.0).length > 0 &&
-          countHostilesNear(sim, pos.x, pos.z, 14.0) === 0
-        ) {
-          holdingAny = true;
-          break;
-        }
+    const chapter = engine.scenarioId;
+
+    if (def.id === 'ironbloom-08:shear-third-rod') {
+      const cab = cmap.campaign.cells.E2.worldCenter,
+        rod = cmap.campaign.cells.E3.worldCenter;
+      const intact = state.flags['ib08:secured'] === true || findFriendlyUnitsNear(sim, cab.x, cab.z, 9).length > 0;
+      if (intact && !state.flags['ib08:secured']) {
+        engine.setFlag('ib08:secured', true);
+        engine.setFlag(objectiveCoordVisitedFlag(def.id, 'E2'), true);
+        emitCampaignNotice(sim, 'Cab secured · Venn is coming with us', cab.x, cab.z);
       }
-      if (holdingAny) {
-        const key = `hold_ms:${def.id}`;
-        engine.setCounter(key, Math.round(dt * 1000), 'add');
-        if ((engine.getState().counters[key] ?? 0) >= 12000) {
-          engine.setFlag(doneFlag, true);
-          maybeCaptureNextAuthoredCheckpoint(sim);
-          const pos = resolveCampaignCellWorldCenter(cmap, coords[0]);
-          emitCampaignNotice(sim, `HOLD COMPLETE: ${def.title.toUpperCase()}`, pos?.x ?? 0, pos?.z ?? 0);
-        }
+      if (findFriendlyUnitsNear(sim, rod.x, rod.z, 9).length) {
+        engine.setFlag('ironbloom.venn_alive', intact);
+        engine.setFlag(doneFlag, true);
+        maybeCaptureNextAuthoredCheckpoint(sim);
       }
       continue;
     }
-
+    let complete: boolean | undefined;
+    if (def.kind === 'defend') {
+      complete = stepWatch(
+        sim,
+        state,
+        def,
+        dt,
+        (p) => countHostilesNear(sim, p.x, p.z, 14) > 0,
+        (target, index) => {
+          if (!sim.teams[1]) return;
+          const approaches = cmap.campaign.factionSpawns.filter((p) => p.team !== 0);
+          const donor = approaches[index % approaches.length];
+          if (!donor) return;
+          const strength = engine.difficulty === 'hard' ? 2 : 1;
+          const attackers = spawnDetachmentFormation(
+            sim,
+            1,
+            Array.from({ length: strength }, () => (index % 2 ? 'scout' : 'droid')),
+            (donor.tx + 0.5) * TILE_SIZE,
+            (donor.tz + 0.5) * TILE_SIZE,
+            0
+          );
+          if (attackers.length)
+            sim.issueMove(
+              attackers.map((u) => u.id),
+              target.x,
+              target.z,
+              { attackMove: true }
+            );
+        }
+      );
+    } else if (chapter === 'glassbone-01' && def.kind === 'reach') {
+      complete = stepStreetEyes(sim, state, def);
+    } else if (isDelivery(chapter, def)) {
+      complete = cargoStop(sim, state, def, coords);
+    }
+    if (complete !== undefined) {
+      if (complete) {
+        engine.setFlag(doneFlag, true);
+        maybeCaptureNextAuthoredCheckpoint(sim);
+        const point = cmap.campaign.cells[coords.at(-1)!];
+        emitCampaignNotice(
+          sim,
+          point.name + ' · ' + (def.kind === 'defend' ? 'Position secured' : 'Route complete'),
+          point.worldCenter.x,
+          point.worldCenter.z
+        );
+      }
+      continue;
+    }
     let allSatisfied = true;
     for (const coord of coords) {
       const pos = resolveCampaignCellWorldCenter(cmap, coord);
       if (!pos) continue;
       const vFlag = objectiveCoordVisitedFlag(def.id, coord);
-      const nearCount = findFriendlyUnitsNear(sim, pos.x, pos.z, 10.5).length;
-      if (nearCount > 0 && state.flags[vFlag] !== true) {
-        engine.setFlag(vFlag, true);
-        // Spawn physical escort / Core relay unit at first waypoint of escort or relay_handoff objectives
-        if (
-          (def.kind === 'escort' || def.kind === 'relay_handoff') &&
-          coord === coords[0] &&
-          !state.flags[`spawned_relay:${def.id}`]
-        ) {
-          engine.setFlag(`spawned_relay:${def.id}`, true);
-          const carrierType =
-            def.kind === 'relay_handoff'
-              ? (CORE_CARRIER_UNIT_BY_COMMAND[engine.definition.commandId] ?? 'scout')
-              : 'scout';
-          const [rx, rz] = resolveClearCampaignPos(sim, pos.x + 1.8, pos.z + 1.8);
-          const spawned = sim.spawnUnit(0, carrierType, rx, rz, 0) as SimUnitState | null;
-          if (spawned) {
-            spawned.maxHp = Math.max(spawned.maxHp || 400, 760);
-            spawned.hp = spawned.maxHp;
-            registerNamedHeroUnit(
-              sim,
-              spawned,
-              def.kind === 'relay_handoff' ? 'SINGULARITY CORE CARRIER' : 'CONVOY ESCORT'
-            );
-          }
-        }
-      }
+      const near = findFriendlyUnitsNear(sim, pos.x, pos.z, 10.5);
+      const canVisit = chapter !== 'chitin-01' || near.some((u) => state.flags['stalker:' + u.id]);
+      if (near.length && canVisit && state.flags[vFlag] !== true) engine.setFlag(vFlag, true);
       const visited = engine.getState().flags[vFlag] === true;
       if (def.kind === 'clear') {
         const hostiles = countHostilesNear(sim, pos.x, pos.z, 15.0);
@@ -1006,12 +1086,38 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
   for (const sjDef of engine.definition.sideJobs ?? []) {
     const sjState = engine.getState().sideJobs[sjDef.spec.id];
     if (!sjState || (sjState.status !== 'available' && sjState.status !== 'active')) continue;
+    if (sjState.status === 'active' && engine.scenarioId === 'glassbone-02') {
+      const key = cmap.campaign.cells.D5.worldCenter,
+        shop = cmap.campaign.cells.B3.worldCenter;
+      if (findFriendlyUnitsNear(sim, key.x, key.z, 9).length && !state.flags['gb02:key']) {
+        engine.setFlag('gb02:key', true);
+        emitCampaignNotice(sim, 'Found the notched bottle · take it to Blue Dose for Rill’s release', key.x, key.z);
+      }
+      if (findFriendlyUnitsNear(sim, shop.x, shop.z, 9.5).length) {
+        const released = engine.getFlag('gb02:key') === true;
+        engine.setFlag('glassbone.m2.rill_released', released);
+        if (!released) sim.teams[0].credits += 500;
+        emitCampaignNotice(
+          sim,
+          released ? 'Rill has his voice back' : 'The shop paid for Rill’s silence · 500 Vitrix',
+          shop.x,
+          shop.z
+        );
+      }
+    }
     if (sjState.status === 'available') {
       const acceptPos = resolveCampaignCellWorldCenter(cmap, sjDef.spec.acceptCoord);
       if (acceptPos) {
         const near = findFriendlyUnitsNear(sim, acceptPos.x, acceptPos.z, 9.0);
         if (near.length > 0) {
           engine.acceptSideJob(sjDef.spec.id, near[0].id);
+          if (engine.scenarioId === 'glassbone-02')
+            emitCampaignNotice(
+              sim,
+              'Find the notched bottle before Blue Dose, or take payment for Rill’s silence',
+              acceptPos.x,
+              acceptPos.z
+            );
           if (!sjDef.spec.returnCoord || sjDef.spec.returnCoord === sjDef.spec.acceptCoord) {
             engine.progressSideJob(sjDef.spec.id, 'completed', sjDef.spec.title, 1);
             emitCampaignNotice(sim, `SIDE JOB COMPLETE: ${sjDef.spec.title.toUpperCase()}`, acceptPos.x, acceptPos.z);

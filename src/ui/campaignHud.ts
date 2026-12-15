@@ -30,6 +30,7 @@ import {
   type BroadcastKnownAddress,
 } from '../game/campaign/broadcasts/index.js';
 import { chapterEnding } from '../game/campaign/narrative/chapterEndings.js';
+import { WATCHES } from '../game/campaign/runtime/fieldRules.js';
 import { objectiveCoordVisitedFlag } from '../game/campaign/runtime/liveMissionBuilder.js';
 import { getCampaignCommand, getCampaignHomeVisit, getCampaignMission } from '../game/campaign/catalog.js';
 import { createCampaignChapterRosterFromPlans, type CampaignHudRosterView } from '../game/campaign/chapterRoster.js';
@@ -1077,8 +1078,21 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
           Number(Boolean(state.flags['ib01:may_found'])) + Number(Boolean(state.flags['ib01:brother_found']));
         countText = found + '/2';
         coord = state.flags['ib01:may_found'] ? 'D4' : 'B3';
+      } else if (def.id === 'aurelia-07:build-sovereign-spire') {
+        countText = 'Stage ' + (state.counters['spire:stage'] ?? 0) + '/3';
+      } else if (def.kind === 'research') {
+        countText = (state.counters['workshop:tasks'] ?? 0) + '/4';
       } else if (def.kind === 'defend') {
-        countText = Math.min(12, Math.floor((state.counters['hold_ms:' + def.id] ?? 0) / 1000)) + '/12 s';
+        const watch = WATCHES[state.scenarioId];
+        const duration = watch?.seconds ?? 12;
+        const seconds = Math.ceil(Math.max(0, duration - (state.counters['hold_ms:' + def.id] ?? 0) / 1000));
+        const held = state.counters['watch:staffed'] ?? 0;
+        const needed = watch?.needed ?? 1;
+        coord = watch?.posts.find((c) => !state.flags['guard:' + c]) ?? coord;
+        countText = held < needed ? held + '/' + needed + ' guarded' : seconds + ' s';
+      } else if (def.id === 'glassbone-01:deliver-medicine') {
+        const left = Math.max(0, 150 - Math.floor((state.counters['gb:lamp_ms'] ?? 0) / 1000));
+        countText = Math.ceil(left / 30) + '/5 · ' + left + ' s';
       } else if (targets.length > 1 && def.kind !== 'build' && def.kind !== 'clear') {
         const remaining = targets.filter((c) => !state.flags[objectiveCoordVisitedFlag(def.id, c)]);
         coord = remaining[0] ?? null;
