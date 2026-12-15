@@ -120,6 +120,13 @@ function walkTeamTo(sim: Simulation, wx: number, wz: number, maxTicks = 2400, ar
     if (sim.campaignRuntime?.getState().outcome !== 'running') return true;
     const alive = movers.filter((u) => !u.dead && u.hp > 0);
     if (alive.length === 0) return false;
+    // A fast escort can enter the destination before the carrier. Keep
+    // the delivery order on the actual unit holding the parcel.
+    const carrier = alive.find((u) => u.id === sim.campaignRuntime?.getFlag('cargo:unit'));
+    if (carrier && Math.hypot(carrier.x - wx, carrier.z - wz) > arriveRadius) {
+      if (t % 100 === 0) sim.issueMove(carrier.id, wx, wz);
+      continue;
+    }
     if (isIb01 && arriveRadius <= 9.0) {
       if (alive.every((u) => Math.hypot(u.x - wx, u.z - wz) <= 11.0)) return true;
     } else if (alive.some((u) => Math.hypot(u.x - wx, u.z - wz) <= arriveRadius)) {

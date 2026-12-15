@@ -221,7 +221,7 @@ function isRuntimeInput(
 }
 
 function isUnitEligibleForZone(unit: CampaignSimUnitView, zone: CampaignWorldZone): boolean {
-  if (!unit || unit.hp <= 0) return false;
+  if (!unit || unit.isDecoy || unit.hp <= 0) return false;
   if (zone.excludeEconomyUnits && (unit.type === 'harvester' || unit.type === 'salvager' || unit.isSalvager)) {
     return false;
   }
@@ -2137,7 +2137,7 @@ export class CampaignScenarioEngine {
   private _countSimTeamUnits(sim: CampaignSimAdapter, team: number, unitTypes?: readonly string[]): number {
     let count = 0;
     for (const u of sim.units) {
-      if (!u || u.hp <= 0 || u.team !== team) continue;
+      if (!u || u.isDecoy || u.hp <= 0 || u.team !== team) continue;
       if (unitTypes && unitTypes.length > 0 && !unitTypes.includes(u.type)) continue;
       count += 1;
     }

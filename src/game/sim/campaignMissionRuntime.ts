@@ -12,6 +12,8 @@
  */
 
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
+import { legendAppearance } from '../campaign/runtime/legendAppearances.js';
+import { LEGENDS } from '../legendRoster.js';
 import { getCampaignMission } from '../campaign/catalog.js';
 import { getAuthoredCampaignMission } from '../campaign/content/index.js';
 import { getHomeOutingSpec, getWalkableHomeSpec } from '../campaign/homes/index.js';
@@ -231,7 +233,7 @@ function findFriendlyUnitsNear(
   const out: SimUnitState[] = [];
   for (let i = 0; i < sim.units.length; i++) {
     const u = sim.units[i];
-    if (!u || u.dead || u.hp <= 0 || u.team !== 0) continue;
+    if (!u || u.dead || u.hp <= 0 || u.team !== 0 || u.isDecoy) continue;
     if (infantryOnly && u.type !== 'droid' && u.type !== 'engineer' && u.type !== 'saboteur') continue;
     const dx = u.x - x;
     const dz = u.z - z;
@@ -383,7 +385,11 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
         const ox = ((i % 3) - 1) * 2.2;
         const oz = Math.floor(i / 3) * 2.2;
         const [ux, uz] = resolveClearCampaignPos(sim, (pos?.x ?? startX) + ox, (pos?.z ?? startZ) + oz);
-        const u = sim.spawnUnit(0, spec.type, ux, uz, startYaw) as SimUnitState | null;
+        // Pell already has a municipal inspection chassis in this roster.
+        // Reuse its original position and ID in the nine-unit party.
+        const inspection = scenarioId === 'glassbone-08' && spec.id === 809;
+        const u = sim.spawnUnit(0, inspection ? 'scout' : spec.type, ux, uz, startYaw) as SimUnitState | null;
+        if (inspection && u) engine.setFlag('legend:inspection', u.id);
         if (u) {
           const heroMax = Math.max(u.maxHp || 300, spec.maxHp || 0, 520);
           u.maxHp = heroMax;
@@ -1144,6 +1150,40 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
   }
 }
 
+// The first playable step follows the briefing and precedes the arrival
+// checkpoint. A disabled guest still has a roster slot, including on retry.
+function introduceLegend(sim: Simulation & { map: CampaignGameMap }) {
+  const engine = sim.campaignRuntime!;
+  const { id, commandId } = engine.definition;
+  if (
+    !legendAppearance(commandId, id) ||
+    sim.legends.active ||
+    sim.map.campaign.spec.missionId !== id ||
+    sim.teams[0]?.faction !== commandId
+  )
+    return;
+  const squad = sim.units.filter(
+    (u) =>
+      u.team === 0 && !u.dead && u.hp > 0 && !u.isDecoy && !u.flying && u.type !== 'harvester' && u.type !== 'salvager'
+  );
+  const tractor = commandId === 'rustborn' ? squad.find((u) => u.type === 'towrig') : undefined;
+  const lead = tractor ?? squad[0];
+  if (!lead) return;
+  const [x, z] = resolveClearCampaignPos(sim, lead.x - 2 * TILE_SIZE, lead.z);
+  const inspection = sim.legends.unit(Number(engine.getFlag('legend:inspection')));
+  const guest = sim.legends.joinStory({ x, z }, inspection);
+  if (!guest) return;
+  if (tractor && sim.tick <= 2) {
+    // The workshop has a real job on arrival. One repair restores the
+    // damage, and ignoring it still leaves both tractors fully mobile.
+    tractor.hp = Math.min(tractor.hp, tractor.maxHp - 50);
+  }
+  const name = LEGENDS[commandId].name;
+  registerNamedHeroUnit(sim, sim.legends.unit(guest.id), name);
+  engine.setFlag('legend:arrival', sim.time);
+  emitCampaignNotice(sim, name + ' joined the crew', guest.x, guest.z);
+}
+
 /**
  * Steps live unit-to-objective interactions on authored campaign maps every tick.
  */
@@ -1152,6 +1192,7 @@ export function stepCampaignMissionRuntime(sim: Simulation, dt: number): void {
   const engine = sim.campaignRuntime!;
   if (engine.getState().outcome !== 'running' || engine.briefingPaused) return;
 
+  introduceLegend(sim);
   if (engine.definition.id === 'ironbloom-01') {
     stepIronbloom01(sim);
   } else {
@@ -1166,7 +1207,7 @@ export function stepCampaignMissionRuntime(sim: Simulation, dt: number): void {
   // Defeat condition check: all friendly units & buildings eliminated after match starts
   if (sim.tick > 10) {
     const anyFriendly =
-      sim.units.some((u) => Boolean(u && !u.dead && u.hp > 0 && u.team === 0)) ||
+      sim.units.some((u) => Boolean(u && !u.dead && !u.isDecoy && u.hp > 0 && u.team === 0)) ||
       sim.buildings.some((b) => Boolean(b && b.hp > 0 && b.team === 0));
     if (!anyFriendly) {
       engine.setFlag('campaign:all_friendly_lost', true);

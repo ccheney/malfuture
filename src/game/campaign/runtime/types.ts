@@ -590,6 +590,7 @@ export interface CampaignSimTeamView {
 }
 
 export interface CampaignSimUnitView {
+  isDecoy?: boolean;
   id: number;
   type: string;
   team: number;

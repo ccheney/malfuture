@@ -180,6 +180,9 @@ export class LegendHud {
       if (state === 'active' && this.state === 'awaken') this.controls.toast('Awakening interrupted');
     }
     this.state = state;
+    const story = sim.legends.appearance(l);
+    const intro =
+      !!story && !!u && !selected && now - Number(sim.campaignRuntime?.getFlag('legend:arrival') ?? -99) < 14;
     const socket = selected ? sim.legends.socket(l) : undefined;
     const time = l.channel
       ? countdown(l.channel.ends, now)
@@ -215,6 +218,7 @@ export class LegendHud {
     const count = sim.relics.relics.filter((r) => r.socketTeam === team).length;
     const sig = [
       l.faction,
+      intro,
       l.style,
       hp,
       status,
@@ -262,9 +266,10 @@ export class LegendHud {
     };
     if (!u) {
       text('Field recovery · Sapper nearby for 8s');
-      action(4, 'Rebuild at Yard · 450 VTX', !rebuild);
+      if (!story || sim.legends.yard(team)) action(4, 'Rebuild at Yard · 450 VTX', !rebuild);
       return;
     }
+    if (story && intro) text(story.opening);
     if (!selected) return;
     if (this.confirm) {
       text(
@@ -287,12 +292,12 @@ export class LegendHud {
       action(-2, 'Cancel');
       return;
     }
-    text(memory + (l.faction === 'rustborn' ? ' · ' + l.parts + '/6 parts' : ''));
+    text((story?.role ?? memory) + (l.faction === 'rustborn' ? ' · ' + l.parts + '/6 parts' : ''));
     def.actions.forEach((name, i) => {
-      if (i === def.actions.length - 1 && !l.core) return;
+      if (i === def.actions.length - 1 && !sim.legends.signatureAvailable(l)) return;
       action(i, name + (cds[i] ? ' · ' + cds[i] + 's' : ''), !!cds[i] || !allowed[i], def.tips[i]);
     });
-    if (!l.core && sim.mutators.relics !== false)
+    if (!story && !l.core && sim.mutators.relics !== false)
       action(
         3,
         'Awaken · 1 Core',

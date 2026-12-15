@@ -1,4 +1,5 @@
 import { TILE_SIZE, WORLD_SIZE } from '../../engine/math.js';
+import { legendAppearance } from '../campaign/runtime/legendAppearances.js';
 import { UNITS } from '../config.js';
 import { LEGENDS, type LegendSeats, type Memento } from '../legendRoster.js';
 import type { Simulation, SimUnitState as Unit, SimBuildingState as Building } from '../simulation.js';
@@ -102,6 +103,35 @@ export class LegendSystem {
       if (yard && this.deploy(hero, yard)) this.roster.push(hero);
     }
   }
+  // Story powers are scoped to one authored appearance. Never create a
+  // relic, change the Bell, or consult an earned Skirmish seat here.
+  appearance(l: Legend) {
+    const scenario = this.sim.campaignRuntime?.definition;
+    if (l.team !== 0 || scenario?.commandId !== l.faction) return;
+    return legendAppearance(l.faction, scenario.id);
+  }
+  joinStory(at: Point, inspection?: Unit) {
+    const scenario = this.sim.campaignRuntime?.definition;
+    if (!scenario || this.active) return;
+    const appearance = legendAppearance(scenario.commandId, scenario.id);
+    if (!appearance || this.sim.teams[0]?.faction !== scenario.commandId) return;
+    const memorial =
+      scenario.commandId === 'ironbloom' && this.sim.campaignRuntime?.getFlag('ironbloom.venn_alive') === false;
+    const tapping =
+      scenario.commandId === 'glassbone' && this.sim.campaignRuntime?.getFlag('glassbone.m2.rill_released') === false;
+    const hero = fresh(0, scenario.commandId, memorial || tapping ? 'second' : 'first');
+    if (inspection) {
+      if (scenario.id !== 'glassbone-08' || inspection.team !== 0 || inspection.type !== 'scout' || !living(inspection))
+        return;
+      this.assign(hero, inspection, false);
+    } else if (!this.deploy(hero, at, 'story')) return;
+    if (hero.faction === 'rustborn') hero.parts = 4;
+    this.roster.push(hero);
+    return hero;
+  }
+  signatureAvailable(l: Legend) {
+    return !!l.core || !!this.appearance(l);
+  }
   get active() {
     return this.roster.length > 0;
   }
@@ -153,9 +183,13 @@ export class LegendSystem {
     u.vetRank = 0;
     u.vetXp = 0;
   }
-  private deploy(l: Legend, at: Point, field = false) {
-    const u = this.sim.spawnUnit(l.team, 'scout', at.x, at.z + (field ? 0 : 5));
+  private deploy(l: Legend, at: Point, recovery: 'yard' | 'field' | 'story' = 'yard') {
+    const u = this.sim.spawnUnit(l.team, 'scout', at.x, at.z + (recovery === 'yard' ? 5 : 0));
     if (!u) return false;
+    this.assign(l, u, recovery === 'field');
+    return true;
+  }
+  private assign(l: Legend, u: Unit, field: boolean) {
     l.id = u.id;
     l.x = u.x;
     l.z = u.z;
@@ -164,7 +198,6 @@ export class LegendSystem {
     this.configure(l, u);
     u.maxHp = l.faction === 'ironbloom' ? 820 : l.faction === 'rustborn' ? 760 : 640;
     u.hp = field ? Math.round(u.maxHp * 0.4) : u.maxHp;
-    return true;
   }
   private flash(l: Legend, at: Point, radius = 5) {
     this.sim.pushEffect({
@@ -198,11 +231,14 @@ export class LegendSystem {
     return this.sim.units.filter((u) => this.eligible(u, l.team) && distance(u, l) <= range);
   }
   private vehicles(l: Legend) {
-    return this.nearby(l).filter((u) => u.category === 'vehicle');
+    // The three Shard Skimmers on the stair mission use the droid
+    // chassis. Pell can project them even in this yardless chapter.
+    const skimmers = l.faction === 'glassbone' && this.appearance(l);
+    return this.nearby(l).filter((u) => u.category === 'vehicle' || (skimmers && u.type === 'droid'));
   }
   socket(l: Legend, coreId?: number) {
     const u = this.unit(l.id);
-    if (!living(u) || l.core || u.hasRelicId || this.sim.mutators.relics === false) return;
+    if (this.sim.campaignRuntime || !living(u) || l.core || u.hasRelicId || this.sim.mutators.relics === false) return;
     return this.sim.relics.relics.find(
       (r) =>
         r.socketTeam === l.team &&
@@ -281,7 +317,7 @@ export class LegendSystem {
     if (
       a >= LEGENDS[l.faction].actions.length ||
       now < l.ready[a] ||
-      (a === LEGENDS[l.faction].actions.length - 1 && !l.core)
+      (a === LEGENDS[l.faction].actions.length - 1 && !this.signatureAvailable(l))
     )
       return false;
     const x = typeof p.x === 'number' ? p.x : 0,
@@ -663,7 +699,7 @@ export class LegendSystem {
           (v) => living(v) && v.team === l.team && v.isEngineer && !v.empTimer && distance(v, l) < 4
         );
         l.repair = medic ? l.repair + dt : 0;
-        if (l.repair >= 8) this.deploy(l, l, true);
+        if (l.repair >= 8) this.deploy(l, l, 'field');
         continue;
       }
       const u = this.unit(l.id);

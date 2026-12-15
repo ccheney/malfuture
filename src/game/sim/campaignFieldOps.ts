@@ -10,8 +10,11 @@ type Field = Simulation & { map: CampaignGameMap };
 type Unit = SimUnitState;
 type State = CampaignRuntimeStateSnapshot;
 type Point = { x: number; z: number };
-const live = (u: Unit) => u.team === 0 && !u.dead && u.hp > 0;
+const live = (u: Unit) => u.team === 0 && !u.dead && !u.isDecoy && u.hp > 0;
 const fieldUnit = (u: Unit) => live(u) && !UNITS[u.type]?.flying && u.type !== 'harvester' && u.type !== 'salvager';
+// A Legend escorts the Bell. Assign cargo to the detachment so a guest
+// disabling or recalling the squad never silently takes the carrier role.
+const carrierEligible = (sim: Field, u: Unit) => fieldUnit(u) && !sim.legends.special(u.id);
 const distance = (u: Point, p: Point) => Math.hypot(u.x - p.x, u.z - p.z);
 const notice = (sim: Field, line: string, p: Point) => sim.pushAlert?.('campaign', line, p.x, p.z, 0);
 
@@ -96,7 +99,7 @@ export function followCargo(sim: Field, state: State) {
     engine.setFlag('cargo:dropped', true);
     notice(sim, label + ' dropped · send a ground unit to recover it', point);
   }
-  const replacement = sim.units.find((u) => fieldUnit(u) && distance(u, point) <= 5.5);
+  const replacement = sim.units.find((u) => carrierEligible(sim, u) && distance(u, point) <= 5.5);
   if (replacement) {
     attach(sim, replacement, label);
     if (label === 'Medicine') engine.setFlag('glassbone.m1.packet_recovered_after_loss', true);
@@ -222,7 +225,7 @@ export function cargoStop(
   if (!carrier) {
     if (engine.getFlag('cargo:dropped')) return false;
     // Old checkpoints can start in the middle of a route, before custody was recorded.
-    const candidates = sim.units.filter((u) => fieldUnit(u) && distance(u, pos) <= 10.5);
+    const candidates = sim.units.filter((u) => carrierEligible(sim, u) && distance(u, pos) <= 10.5);
     carrier = tow ? candidates.find((u) => u.type === 'towrig') : candidates[0];
     if (!carrier) return false;
     attach(sim, carrier, label);
