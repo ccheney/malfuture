@@ -1,0 +1,163 @@
+import { resolveAssetUrl } from '../engine/assetUrl.js';
+import type { CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
+import { sceneTrack } from '../game/campaign/broadcasts/recordings.js';
+import { formatBroadcastTimestamp } from '../game/campaign/broadcasts/index.js';
+import { CampaignSpeechClock } from './campaignSpeechClock.js';
+
+export interface StoryScene {
+  readonly id: string;
+  readonly title: string;
+  readonly art: string;
+}
+
+export function storyArt(name: string): string {
+  return resolveAssetUrl('./assets/campaign/broadcasts/' + name + '.jpg');
+}
+
+export function playCampaignStory(
+  parent: HTMLElement,
+  audio: CampaignLiveAudioPlayer,
+  scenes: readonly StoryScene[],
+  reducedMotion: boolean,
+  onFinish: () => void
+): () => void {
+  if (!scenes.length) throw new Error('A campaign reading needs at least one scene');
+  const doc = parent.ownerDocument;
+  const previousFocus = doc.activeElement as HTMLElement | null;
+  const root = doc.createElement('section');
+  root.className = 'campaign-broadcast-stage cb-story';
+  root.classList.toggle('is-reduced-motion', reducedMotion);
+  root.setAttribute('role', 'dialog');
+  root.setAttribute('aria-modal', 'true');
+  const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, container: HTMLElement = root) => {
+    const element = doc.createElement(tag);
+    element.className = cls;
+    container.appendChild(element);
+    return element;
+  };
+  const background = el('div', 'cb-horizon-backdrop');
+  const image = el('img', 'cb-art-plate', background);
+  image.alt = '';
+  el('div', 'cb-art-vignette', background);
+  const heading = el('h2', 'cb-title', el('header', 'cb-header'));
+  const subtitles = el('div', 'cb-subtitles');
+  const caption = el('p', 'cb-caption', subtitles);
+  const who = el('strong', 'cb-subtitle-speaker', caption);
+  const words = el('span', 'cb-subtitle-line', caption);
+  const footer = el('footer', 'cb-controls');
+  const bar = el('div', 'cb-timeline-wrap', footer);
+  const fill = el('i', 'bar-i cb-progress-fill', el('div', 'bar cb-progress-bar', bar));
+  const time = el('span', 'cb-time-readout nm', bar);
+  const buttons = el('div', 'cb-control-buttons', footer);
+  const button = (label: string, cls: string, fn: () => void) => {
+    const b = el('button', 'bt ' + cls, buttons);
+    b.type = 'button';
+    b.textContent = label;
+    b.addEventListener('click', fn);
+    return b;
+  };
+  let index = 0;
+  let track = sceneTrack(scenes[0].id);
+  let clock = new CampaignSpeechClock();
+  let position = 0;
+  let lastTime = 0;
+  let paused = false;
+  let captions = false;
+  let disposed = false;
+  let frame = 0;
+  function draw() {
+    const cue = track.cues.find((c) => position >= c.startMs && position < c.endMs);
+    subtitles.hidden = !captions || !cue;
+    if (words.textContent !== (cue?.text ?? '') || who.textContent !== (cue?.speaker ?? '')) {
+      who.textContent = cue?.speaker ?? '';
+      words.textContent = cue?.text ?? '';
+    }
+    fill.style.width = Math.min(100, (position / track.durationMs) * 100) + '%';
+    const stamp =
+      formatBroadcastTimestamp(Math.min(position, track.durationMs)) +
+      ' / ' +
+      formatBroadcastTimestamp(track.durationMs);
+    if (time.textContent !== stamp) time.textContent = stamp;
+  }
+  const pause = button('PAUSE', 'cb-btn-pause', () => {
+    paused = !paused;
+    pause.textContent = paused ? 'RESUME' : 'PAUSE';
+    audio.setPaused(paused);
+  });
+  function start() {
+    const scene = scenes[index];
+    heading.textContent = scene.title;
+    root.setAttribute('aria-label', scene.title);
+    image.src = storyArt(scene.art);
+    position = lastTime = 0;
+    clock = new CampaignSpeechClock();
+    track = sceneTrack(scene.id);
+    audio.stopBroadcast();
+    audio.setPaused(false);
+    paused = false;
+    pause.textContent = 'PAUSE';
+    audio.playBroadcastBeat({ id: scene.id, speechPath: track.path, audioCueIds: [] });
+    draw();
+  }
+  function stop() {
+    if (disposed) return;
+    disposed = true;
+    cancelAnimationFrame(frame);
+    doc.removeEventListener('keydown', key, true);
+    audio.stopBroadcast();
+    audio.setPaused(false);
+    root.remove();
+    previousFocus?.focus?.();
+  }
+  function next() {
+    if (disposed) return;
+    if (++index < scenes.length) start();
+    else {
+      stop();
+      onFinish();
+    }
+  }
+  function tick(now: number) {
+    if (disposed) return;
+    const dt = lastTime ? Math.max(0, Math.min(now - lastTime, 250)) : 0;
+    lastTime = now;
+    if (!paused) {
+      const duration = track.durationMs + 900;
+      position += clock.advance(audio, position, duration, dt);
+      draw();
+      if (position >= duration) next();
+    }
+    if (!disposed) frame = requestAnimationFrame(tick);
+  }
+  const skip = button('SKIP', 'pr cb-btn-skip', next);
+  button('REPLAY', 'cb-btn-replay', start);
+  const toggle = button('SUBTITLES', 'cb-btn-subtitles', () => {
+    captions = !captions;
+    toggle.setAttribute('aria-pressed', String(captions));
+    draw();
+  });
+  toggle.setAttribute('aria-pressed', 'false');
+  function key(e: KeyboardEvent) {
+    if (e.key === 'Tab') {
+      const list = [...buttons.querySelectorAll('button')];
+      const current = list.findIndex((b) => b === doc.activeElement);
+      list[(current + (e.shiftKey ? -1 : 1) + list.length) % list.length].focus();
+    } else if (e.key === 'Escape') {
+      if (!e.repeat) skip.click();
+    } else if (e.key === ' ' || e.key === 'Enter') {
+      if (!e.repeat) {
+        const focus = doc.activeElement;
+        if (focus instanceof HTMLButtonElement && buttons.contains(focus)) focus.click();
+        else pause.click();
+      }
+    } else return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+  }
+  parent.appendChild(root);
+  doc.addEventListener('keydown', key, true);
+  start();
+  pause.focus?.();
+  frame = requestAnimationFrame(tick);
+  return stop;
+}

@@ -13,6 +13,8 @@
 
 import { FRACTURE_STAGE5_CHIME_PROOF_ID, type CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
 import { sceneTrack, type BroadcastRecording } from '../game/campaign/broadcasts/recordings.js';
+import type { CampaignCommandProfileRecord } from '../game/campaign/profiles.js';
+import { storyArt, type StoryScene } from './campaignStory.js';
 import { CampaignSpeechClock } from './campaignSpeechClock.js';
 import { CAMPAIGN_CATALOG } from '../game/campaign/catalog.js';
 import {
@@ -32,6 +34,44 @@ import {
 } from '../game/campaign/types.js';
 import { getFactionCallsign } from '../game/factionLore.js';
 import type { CampaignGameMap } from '../game/map/campaign/types.js';
+
+// The two groups don't have a universal order (the school comes first
+// for Rustborn). Select by the saved option ID, including on historical runs.
+export function lastLiftScenes(
+  command: CampaignCommandId,
+  choice: string,
+  vennAlive: boolean,
+  rillKeptVoice: boolean
+): StoryScene[] {
+  const second = [
+    'ironbloom-lift-shop',
+    'glassbone-lift-charts',
+    'chitin-lift-nursery',
+    'aurelia-lift-children',
+    'rustborn-lift-school',
+  ].includes(choice);
+  const suffix = {
+    ironbloom: vennAlive ? '' : '-lost',
+    glassbone: rillKeptVoice ? '' : '-silent',
+    chitin: second ? '-nursery' : '',
+    aurelia: second ? '-children' : '',
+    rustborn: second ? '-school' : '',
+  }[command];
+  const title = {
+    ironbloom: 'The Strip Inside the Hull',
+    glassbone: 'The Piano Lesson',
+    chitin: 'For You',
+    aurelia: 'A Room with a View',
+    rustborn: 'The Front Door',
+  }[command];
+  return [
+    { id: 'lift-' + command + '-' + Number(second), title: 'The Last Lift', art: command },
+    { id: 'view', title: 'The View from the Landing', art: 'landing' },
+    { id: 'after-pool', title: 'Eleven Months Later', art: 'yard' },
+    { id: 'after-hospital', title: 'The First Dispute', art: 'glassbone' },
+    { id: 'after-' + command + suffix, title, art: command },
+  ];
+}
 
 export interface InteractiveSimLike {
   readonly units?: ReadonlyArray<{
@@ -54,6 +94,7 @@ export interface CampaignInteractivePanelsOptions {
   readonly map: CampaignGameMap;
   readonly sim: InteractiveSimLike;
   readonly audio: CampaignLiveAudioPlayer;
+  readonly profile?: CampaignCommandProfileRecord;
   readonly parentEl?: HTMLElement | null;
   readonly reducedMotion?: boolean;
   readonly onEmitRadio: (dispatch: LiveCampaignRadioDispatch) => void;
@@ -408,6 +449,10 @@ export function createCampaignInteractivePanels(
     let subtitles = false;
     let playedThirdNote = false;
     let epilogueIdx = 0;
+    let endingScenes: StoryScene[] = [];
+    let knockPlayed = false;
+    let paused = false;
+    let lastHeard: string | undefined;
 
     // Compact live white-line / approach bar
     const approachCard = makeEl(doc, 'aside', 'chud-finale-bar pl');
@@ -452,7 +497,22 @@ export function createCampaignInteractivePanels(
       subtitles = !subtitles;
       syncLine();
     });
-    const playScene = (id: string) => {
+    const pauseButton = makeBtn(doc, 'bt', 'PAUSE');
+    pauseButton.addEventListener('click', () => {
+      paused = !paused;
+      options.audio.setPaused(paused);
+      pauseButton.textContent = paused ? 'RESUME' : 'PAUSE';
+    });
+    const playScene = (id: string, art?: string) => {
+      if (paused) options.audio.setPaused(false);
+      paused = false;
+      pauseButton.textContent = 'PAUSE';
+      if (art) {
+        modalBackdrop.classList.add('is-story');
+        modalBackdrop.style.setProperty('--story-art', 'url("' + storyArt(art) + '")');
+      }
+      knockPlayed = false;
+
       elapsedMs = 0;
       speechClock = new CampaignSpeechClock();
       narration = sceneTrack(id);
@@ -460,6 +520,8 @@ export function createCampaignInteractivePanels(
       syncLine();
     };
     const finishScene = () => {
+      if (paused) options.audio.setPaused(false);
+      paused = false;
       if (narration) options.audio.stopBroadcast();
       narration = null;
       modalBackdrop.classList.remove('is-story');
@@ -525,52 +587,35 @@ export function createCampaignInteractivePanels(
 
     const renderEpilogueModal = (): void => {
       if (!liftCtrl) return;
-      const stages = liftCtrl.getEpilogueStages();
-      if (!stages) {
-        uiStage = 'manifest';
-        renderManifestModal();
-        return;
-      }
-      const stg = stages[epilogueIdx] ?? stages[0];
-      if (stg.id === 'personal_closing' && options.commandId === 'rustborn') {
-        options.audio.playCue('sfx:campaign/rustborn_closing_knock');
-      }
-
-      const id =
-        stg.id === 'personal_closing'
-          ? 'after-' + options.commandId
-          : stg.id === 'month11_containment'
-            ? 'after-pool'
-            : 'after-hospital';
-      playScene(id);
+      const scene = endingScenes[epilogueIdx];
+      playScene(scene.id, scene.art);
       const head = makeEl(doc, 'header', 'chud-modal-head');
-      head.appendChild(makeEl(doc, 'h2', 'chud-modal-title', stg.title.replace(/^.+? Closing · /, '')));
+      head.appendChild(makeEl(doc, 'h2', 'chud-modal-title', scene.title));
       const body = makeEl(doc, 'div', 'chud-modal-body chud-finale-stage-body');
-      // The written ending keeps the passenger and story choices for this run.
-      body.appendChild(makeEl(doc, 'p', 'chud-finale-narration', stg.narration));
       const subtitlesSlot = makeEl(doc, 'div', 'chud-finale-slot');
       subtitlesSlot.appendChild(sceneLine);
       body.appendChild(subtitlesSlot);
       const foot = makeEl(doc, 'footer', 'chud-modal-foot');
-      foot.appendChild(subtitleButton);
+      foot.append(pauseButton, subtitleButton);
       const btnNext = makeBtn(
         doc,
         'bt pr chud-finale-btn-primary',
-        epilogueIdx + 1 < stages.length ? 'CONTINUE' : 'VIEW FREIGHT MANIFEST'
+        epilogueIdx + 1 < endingScenes.length ? 'CONTINUE' : 'VIEW FREIGHT MANIFEST'
       );
-      btnNext.addEventListener('click', () => {
-        if (epilogueIdx + 1 < stages.length) {
-          epilogueIdx++;
-          liftCtrl?.advance(10_000);
-          renderEpilogueModal();
-        } else {
-          uiStage = 'manifest';
-          renderManifestModal();
-        }
-      });
+      btnNext.addEventListener('click', advanceEnding);
       foot.appendChild(btnNext);
       modalBox.replaceChildren(head, body, foot);
     };
+
+    function advanceEnding() {
+      if (++epilogueIdx < endingScenes.length) {
+        if (epilogueIdx > 2) liftCtrl?.advance(10_000);
+        renderEpilogueModal();
+      } else {
+        uiStage = 'manifest';
+        renderManifestModal();
+      }
+    }
 
     const renderFreightBoothModal = (): void => {
       if (!liftCtrl) return;
@@ -605,8 +650,8 @@ export function createCampaignInteractivePanels(
       body.appendChild(makeEl(doc, 'p', 'chud-finale-framing', roadSpec.clerkFraming));
 
       const radioBox = makeEl(doc, 'div', 'chud-booth-radio');
-      const activeHeard = groups.find((g) => g.optionId === choiceState.reservedOptionId) ?? groups[0];
-      radioBox.textContent = activeHeard.callTurns.map((t) => `${t.speakerName}: "${t.line}"`).join('  ');
+      const activeHeard = groups.find((g) => g.optionId === (lastHeard ?? choiceState.reservedOptionId)) ?? groups[0];
+      radioBox.textContent = activeHeard.callTurns.map((t) => t.speakerName + ' · ' + t.line).join('  ');
 
       const grid = makeEl(doc, 'div', 'chud-booth-grid');
       for (const grp of groups) {
@@ -632,8 +677,9 @@ export function createCampaignInteractivePanels(
         const btnListen = makeBtn(doc, 'bt', 'LISTEN ON RADIO');
         btnListen.addEventListener('click', () => {
           liftCtrl?.listenToGroup(grp.optionId);
-          options.audio.playVoiceLine('voice:sunday:day12-making-room');
-          radioBox.textContent = grp.callTurns.map((t) => `${t.speakerName}: "${t.line}"`).join('  ');
+          lastHeard = grp.optionId;
+          options.audio.stopBroadcast();
+          playScene('landing-' + options.commandId);
           renderFreightBoothModal();
         });
 
@@ -647,6 +693,7 @@ export function createCampaignInteractivePanels(
           if (isHeld) {
             liftCtrl.releaseReservation('changed_mind');
           } else {
+            lastHeard = grp.optionId;
             liftCtrl.listenToGroup(grp.optionId);
             liftCtrl.reserveGroup(grp.optionId);
           }
@@ -659,6 +706,9 @@ export function createCampaignInteractivePanels(
       }
 
       body.append(grid, radioBox);
+      const landingSlot = makeEl(doc, 'div', 'chud-finale-slot');
+      landingSlot.appendChild(sceneLine);
+      body.appendChild(landingSlot);
 
       const foot = makeEl(doc, 'footer', 'chud-modal-foot');
       const btnRingBell = makeBtn(doc, 'bt pr chud-finale-btn-primary', 'RING BRASS FREIGHT BELL');
@@ -668,16 +718,19 @@ export function createCampaignInteractivePanels(
         const chosen = choiceState.reservedOptionId;
         const res = liftCtrl.ringFreightBell({ optionId: chosen, explicitBellRing: true });
         if (!res.ok) return;
+        finishScene();
         options.audio.playCue('comm:sfx:last-lift-lathe-brass-bell');
         options.engine.setFlag('chosen_lift_option_id', chosen);
         options.engine.setFlag('lift:selected_option_id', chosen);
         liftCtrl.revealBrokenWorldInReflection();
         liftCtrl.proceedToEpilogue();
+        const { vennAlive, rillKeptVoice } = liftCtrl.getCarryover();
+        endingScenes = lastLiftScenes(options.commandId, chosen, vennAlive, rillKeptVoice);
         epilogueIdx = 0;
         uiStage = 'epilogue';
         renderEpilogueModal();
       });
-      foot.appendChild(btnRingBell);
+      foot.append(subtitleButton, btnRingBell);
 
       modalBox.replaceChildren(head, body, foot);
     };
@@ -692,16 +745,19 @@ export function createCampaignInteractivePanels(
 
       if (!liftCtrl) {
         liftCtrl = LastLiftDeliveryController.fromFractureStage(fractureCtrl, {
+          profile: options.profile,
           reducedMotion: Boolean(options.reducedMotion),
         });
       }
       uiStage = 'freight_booth';
+      playScene('landing-' + options.commandId);
       renderFreightBoothModal();
     };
 
     let renderFractureStageModal: () => void = () => {};
 
     const stepNextFractureStage = (): void => {
+      if (FRACTURE_SEQUENCE_STAGES[activeFractureIdx]?.soundsThirdNote) soundThirdNote();
       if (activeFractureIdx + 1 < FRACTURE_SEQUENCE_STAGES.length) {
         fractureCtrl.advance(FRACTURE_SEQUENCE_STAGES[activeFractureIdx].durationMs);
         activeFractureIdx++;
@@ -718,9 +774,7 @@ export function createCampaignInteractivePanels(
       approachCard.hidden = true;
 
       options.onHorizonStateChange?.(stg.horizonState);
-      modalBackdrop.classList.add('is-story');
-      playScene('yard-' + (activeFractureIdx + 1));
-      if (stg.soundsThirdNote) soundThirdNote();
+      playScene('yard-' + (activeFractureIdx + 1), activeFractureIdx < 2 ? 'yard' : 'fracture');
       const titles = [
         'The Workshop',
         'The First Lift',
@@ -734,7 +788,7 @@ export function createCampaignInteractivePanels(
       const body = makeEl(doc, 'div', 'chud-finale-slot');
       body.appendChild(sceneLine);
       const foot = makeEl(doc, 'footer', 'chud-modal-foot');
-      foot.appendChild(subtitleButton);
+      foot.append(pauseButton, subtitleButton);
       const btnSkipToBooth = makeBtn(doc, 'bt', 'SKIP');
       const btnNextStage = makeBtn(
         doc,
@@ -808,11 +862,19 @@ export function createCampaignInteractivePanels(
         return;
       }
 
-      if (narration && (uiStage === 'fracture_sequence' || uiStage === 'epilogue')) {
+      if (narration && !paused) {
         const duration = narration.durationMs + 900;
         elapsedMs += speechClock.advance(options.audio, elapsedMs, duration, dtSec * 1000);
         syncLine();
-        if (uiStage === 'fracture_sequence' && !options.reducedMotion && elapsedMs >= duration) stepNextFractureStage();
+        if (narration.chimeAtMs && elapsedMs >= narration.chimeAtMs && !playedThirdNote) soundThirdNote();
+        if (narration.knockAtMs && elapsedMs >= narration.knockAtMs && !knockPlayed) {
+          knockPlayed = true;
+          options.audio.playCue('sfx:campaign/rustborn_closing_knock');
+        }
+        if (elapsedMs >= duration && !options.reducedMotion) {
+          if (uiStage === 'fracture_sequence') stepNextFractureStage();
+          else if (uiStage === 'epilogue') advanceEnding();
+        }
       }
     };
   }

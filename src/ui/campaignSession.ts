@@ -98,6 +98,7 @@ import {
 import { loadCampaignMap, type CampaignGameMap, type CampaignMapSpec } from '../game/map/campaign/index.js';
 import type { CampaignProfilePersistenceLoadResult, StorageManager } from '../game/storageManager.js';
 import { createCampaignArchiveDrawer, type CampaignArchiveDrawer } from './campaignArchive.js';
+import { playCampaignStory, type StoryScene } from './campaignStory.js';
 import { createCampaignBroadcastStage, type CampaignBroadcastStage } from './campaignBroadcast.js';
 import { createCampaignHudController, type CampaignHudController } from './campaignHud.js';
 import {
@@ -428,13 +429,33 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
   let outcomeHandled = false;
   let lastSyncedTick = -1;
   let syncAccumSec = 0;
+  const resolveReducedMotion = (): boolean => host.isReducedMotion?.() ?? prefersReducedMotion();
   let stageOpen = false;
+  let stopStory: (() => void) | null = null;
+  let droveLimo = false;
+
+  // The session owns cutscenes, never the simulation. Closing, restarting or
+  // returning to the desk cancels both the media and its pending continuation.
+  const tell = (scenes: StoryScene[], done: () => void) => {
+    const parent = host.parentEl ?? (typeof document !== 'undefined' ? document.body : null);
+    if (!parent || !scenes.length || typeof requestAnimationFrame !== 'function') {
+      done();
+      return;
+    }
+    stageOpen = true;
+    stopStory = playCampaignStory(parent, campaignAudio, scenes, resolveReducedMotion(), () => {
+      stopStory = null;
+      stageOpen = false;
+      done();
+    });
+  };
   let launchSeq = 0;
 
-  const resolveReducedMotion = (): boolean => host.isReducedMotion?.() ?? prefersReducedMotion();
   const resolveSoundCaptions = (): boolean => Boolean(host.isSoundCaptionsEnabled?.());
 
   const teardownOverlays = (): void => {
+    stopStory?.();
+    stopStory = null;
     stageOpen = false;
     if (unsubRuntimeEvents) {
       unsubRuntimeEvents();
@@ -783,6 +804,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       map,
       sim: sim as unknown as InteractiveSimLike,
       audio: campaignAudio,
+      profile: commandProfile,
       parentEl,
       reducedMotion: resolveReducedMotion(),
       onEmitRadio: (dispatch) => {
@@ -1064,6 +1086,9 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     if (seq !== launchSeq) return;
 
     const commandProfile = store.commands[request.commandId];
+    droveLimo =
+      commandProfile.homeVisitRecords['aurelia-visit-2']?.choiceId === 'june-drives-personally' ||
+      Boolean(commandProfile.localStoryFlags['home.visit.aurelia-visit-2.june-drives-personally']);
     const wasAlreadyCompleted =
       request.kind === 'mission'
         ? commandProfile.completedMissionIds.includes(request.scenarioId as CampaignMissionId)
@@ -1147,16 +1172,36 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       }
     }
     playBroadcastQueue(dueBroadcasts, request.commandId, store, seq, () => {
-      mountCampaignHud(
-        sim,
-        map,
-        request,
-        missionDef,
-        commandProfile,
-        nextMissionTitle,
-        wasAlreadyCompleted,
-        seq,
-        restored
+      const scenes: StoryScene[] = [];
+      const fresh =
+        !restored &&
+        request.mode !== 'resume_interrupted' &&
+        request.mode !== 'resume_checkpoint' &&
+        request.mode !== 'clean_restart_chapter';
+      const art = request.commandId;
+      if (fresh && request.kind === 'mission' && request.chapterIndex === 1) {
+        if (dueBroadcasts.includes('broadcast-1-missing-note'))
+          scenes.push({ id: 'twelve-days', title: 'The Twelve Days', art: 'of-06-intact-vesper-two-notes' });
+        scenes.push({ id: art + '-prologue', title: getCampaignCommand(art).name, art });
+      } else if (fresh && request.kind === 'home_visit') {
+        const visit = getCampaignHomeVisit(request.scenarioId as CampaignHomeVisitId);
+        scenes.push({ id: request.scenarioId, title: visit?.title ?? getCampaignCommand(art).home.title, art });
+      } else if (fresh && request.kind === 'ending') {
+        scenes.push({ id: 'last-mile', title: 'The Last Mile', art: 'yard' });
+      }
+      if (scenes.length) campaignAudio.playSceneScore(request.scenarioId, art, 'quiet');
+      tell(scenes, () =>
+        mountCampaignHud(
+          sim,
+          map,
+          request,
+          missionDef,
+          commandProfile,
+          nextMissionTitle,
+          wasAlreadyCompleted,
+          seq,
+          restored
+        )
       );
     });
   }
@@ -1210,6 +1255,16 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         const ts = new Date().toISOString();
         if (req.kind === 'mission') {
           const storyFlagsPatch: Record<string, boolean | string | number> = {};
+          // Preserve explicit outcomes for the two alternate closing readings.
+          // Missing decisions must leave the existing carryover defaults alone.
+          const decision =
+            req.scenarioId === 'ironbloom-08'
+              ? 'ironbloom.venn_alive'
+              : req.scenarioId === 'glassbone-02'
+                ? 'glassbone.m2.rill_released'
+                : null;
+          if (decision && typeof runtimeState?.flags[decision] === 'boolean')
+            storyFlagsPatch[decision] = runtimeState.flags[decision];
           if (req.scenarioId === 'aurelia-07') {
             storyFlagsPatch['aurelia.sovereign_spire.stage'] = 3;
           }
@@ -1282,7 +1337,32 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         }
       });
       syncHudWithFoWRadio(sim);
-      campaignHud?.openDebrief();
+      const scenes: StoryScene[] = [];
+      if (req.kind === 'mission' && activeMissionDef) {
+        // The initial Helios broadcast lost signal before the vote. Completing
+        // the Spire earns the rest of the hearing without replaying its opening.
+        if (req.scenarioId === 'aurelia-07' && !req.isReplay) {
+          const ids = [
+            'b3-02-aurelia-spire-restored',
+            'b3-03-baths-testimony',
+            'b3-04-porcelain-switch',
+            'b3-05-ticket-601-vote',
+            'b3-06-very-big-car' + (droveLimo ? '-june' : ''),
+          ];
+          for (const id of ids) {
+            const art = id.startsWith('b3-03')
+              ? 'of-02-municipal-pool'
+              : id.startsWith('b3-06')
+                ? 'b2-night-service'
+                : 'b3-public-hearing';
+            scenes.push({ id, title: 'Public Hearing', art });
+          }
+        }
+        scenes.push({ id: req.scenarioId, title: activeMissionDef.title, art: req.commandId });
+        if (req.chapterIndex === 8)
+          scenes.push({ id: 'clinic', title: 'The Lamp at the Clinic', art: 'b2-night-service' });
+      }
+      tell(scenes, () => campaignHud?.openDebrief());
     } else {
       syncHudWithFoWRadio(sim);
       campaignHud?.openDefeat();

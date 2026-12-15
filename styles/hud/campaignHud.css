@@ -1128,7 +1128,7 @@
 .chud-finale-backdrop.is-story {
   align-items: end;
   padding-bottom: 6vh;
-  background: linear-gradient(180deg, transparent 18%, rgba(4, 8, 15, 0.78));
+  background: linear-gradient(180deg, rgba(4,8,15,.04) 36%, rgba(4,8,15,.78)), var(--story-art) center / cover no-repeat, #05080d;
   backdrop-filter: none;
 }
 

@@ -33,7 +33,7 @@ import {
 import { CAMPAIGN_ENDING_ID } from '../src/game/campaign/types.js';
 import { loadCampaignMap } from '../src/game/map/campaign/index.js';
 import { createCampaignHudController } from '../src/ui/campaignHud.js';
-import { createCampaignInteractivePanels } from '../src/ui/campaignInteractivePanels.js';
+import { createCampaignInteractivePanels, lastLiftScenes } from '../src/ui/campaignInteractivePanels.js';
 import { DEFAULT_SETTINGS } from '../src/ui/settingsStore.js';
 import { installFrontHarness } from './uiBatchHelpers.js';
 
@@ -255,7 +255,7 @@ describe('CampaignInteractivePanels', () => {
       const listenBtn = boothCards[0].querySelector<HTMLButtonElement>('.bt')!;
       listenBtn.click();
       expect(VOICE_LINE_BY_ID.has('voice:sunday:day12-making-room')).toBe(true);
-      expect(audio.playVoiceLine).toHaveBeenCalledWith('voice:sunday:day12-making-room');
+      expect(audio.playBroadcastBeat).toHaveBeenCalledWith(expect.objectContaining({ id: 'landing-rustborn' }));
       ctrl.root
         .querySelectorAll<HTMLElement>('.chud-booth-card')[0]
         .querySelector<HTMLButtonElement>('.chud-booth-btn-hold')!
@@ -274,8 +274,12 @@ describe('CampaignInteractivePanels', () => {
       ringBtn.click();
       expect(audio.playCue).toHaveBeenCalledWith('comm:sfx:last-lift-lathe-brass-bell');
 
-      // Step through all 3 Epilogue stages (Rustborn stage 3 triggers closing knock!)
-      for (let e = 0; e < 3; e++) {
+      // The selected passengers and the view from the landing precede the three codas.
+      for (let e = 0; e < 5; e++) {
+        if (e === 4) {
+          expect(audio.playCue).not.toHaveBeenCalledWith('sfx:campaign/rustborn_closing_knock');
+          ctrl.tick(120);
+        }
         const epBtn = ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-btn-primary')!;
         epBtn.click();
       }
@@ -476,4 +480,24 @@ describe('CampaignInteractivePanels', () => {
       (globalThis as unknown as { Audio: unknown }).Audio = prevAudio;
     }
   });
+});
+
+it('uses the chosen passengers, Venn and Rill to select the recorded homecoming', () => {
+  for (const [id, first, second, suffix] of [
+    ['ironbloom', 'dies', 'shop', 'lost'],
+    ['glassbone', 'racks', 'charts', 'silent'],
+    ['chitin', 'long-mother', 'nursery', 'nursery'],
+    ['aurelia', 'pots', 'children', 'children'],
+    ['rustborn', 'kitchen', 'school', 'school'],
+  ] as const) {
+    for (const [index, option] of [first, second].entries()) {
+      for (const saved of [true, false]) {
+        const scenes = lastLiftScenes(id, id + '-lift-' + option, saved, saved);
+        expect(scenes[0].id).toBe('lift-' + id + '-' + index);
+        const alt = id === 'ironbloom' || id === 'glassbone' ? !saved : index === 1;
+        expect(scenes.at(-1)?.id).toBe('after-' + id + (alt ? '-' + suffix : ''));
+        expect(scenes.slice(1, 4).map((s) => s.id)).toEqual(['view', 'after-pool', 'after-hospital']);
+      }
+    }
+  }
 });

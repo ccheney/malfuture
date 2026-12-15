@@ -30,7 +30,9 @@ const BROADCAST_BEAT_ART: Readonly<Record<string, string>> = Object.freeze({
   'of-04-anyone-for-the-baths': './assets/campaign/broadcasts/of-04-anyone-for-the-baths.jpg',
   'of-05-five-waiting-vehicles': './assets/campaign/broadcasts/of-05-five-waiting-vehicles.jpg',
   'of-06-intact-vesper-two-notes': './assets/campaign/broadcasts/of-06-intact-vesper-two-notes.jpg',
-  'b1-04-dawn-ticket-disk': './assets/campaign/broadcasts/of-06-intact-vesper-two-notes.jpg',
+  'b1-04-dawn-ticket-disk': './assets/campaign/broadcasts/of-03-second-circuit.jpg',
+  'b3-03-baths-testimony': './assets/campaign/broadcasts/of-02-municipal-pool.jpg',
+  'b3-06-very-big-car': './assets/campaign/broadcasts/b2-night-service.jpg',
   'b2-03-circuit-active-command': './assets/campaign/broadcasts/of-05-five-waiting-vehicles.jpg',
 });
 

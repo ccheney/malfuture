@@ -379,3 +379,15 @@
 @media (prefers-reduced-motion: reduce) {
   :where(:root:not([data-reduced-motion='false'])) .campaign-broadcast-stage:not(.is-reduced-motion) .cb-art-plate { animation: none;transition:none; }
 }
+
+.campaign-broadcast-stage.cb-story {
+  z-index: 94;
+}
+
+.cb-story .cb-timeline-wrap {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.cb-story .cb-control-buttons {
+  justify-content: flex-end;
+}
