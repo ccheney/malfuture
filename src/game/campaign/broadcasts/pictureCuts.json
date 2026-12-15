@@ -5,11 +5,12 @@
   ],
   "ironbloom-01": [
     [0, "ironbloom-buses"],
-    [5, "ironbloom"]
+    [5, "ironbloom-scale"],
+    [7, "finding-a-name"]
   ],
   "ironbloom-visit-1": [
     [0, "ironbloom-buses"],
-    [3, "ironbloom"]
+    [3, "ironbloom-scale"]
   ],
   "ironbloom-02": [
     [0, "nine-kite"],
@@ -19,23 +20,23 @@
   "ironbloom-03": [
     [0, "acid-bridge"],
     [3, "rustborn-tow"],
-    [5, "ironbloom"]
+    [5, "ironbloom-strip"]
   ],
   "ironbloom-04": [
     [0, "glassbone-recovery-train"],
     [2, "ringline-trade"],
-    [6, "glassbone"],
-    [7, "ironbloom"]
+    [5, "glassbone-intake"],
+    [7, "ironbloom-bridge"]
   ],
   "ironbloom-visit-2": [
-    [0, "ironbloom"],
-    [3, "harbor-toll"]
+    [0, "ironbloom-scale"],
+    [3, "ironbloom-strip"]
   ],
   "ironbloom-05": [
-    [0, "acid-bridge"],
+    [0, "ironbloom"],
     [2, "ironbloom-mold"],
     [4, "ironbloom-vote"],
-    [7, "ironbloom"]
+    [7, "gate-lock"]
   ],
   "ironbloom-06": [
     [0, "slag-scales"],
@@ -44,7 +45,7 @@
     [10, "ironbloom-mold"]
   ],
   "ironbloom-07": [
-    [0, "b3-public-hearing"],
+    [0, "hearing-floor"],
     [2, "ironbloom"],
     [4, "ironbloom-vote"],
     [9, "gate-lock"]
@@ -59,19 +60,20 @@
     [4, "gate-lock"]
   ],
   "ironbloom-09": [
-    [0, "ironbloom"],
+    [0, "gate-lock"],
     [3, "aurelia-pier"],
     [5, "ironbloom-bridge"],
     [8, "yard-bearing"]
   ],
   "glassbone-prologue": [
-    [0, "glassbone"],
-    [3, "glassbone-confession"]
+    [0, "glassbone-street"],
+    [3, "glassbone"],
+    [7, "glassbone-confession"]
   ],
   "glassbone-01": [
-    [0, "glassbone"],
-    [3, "service-map"],
-    [6, "glassbone-bed-twelve"],
+    [0, "glassbone-bed-twelve"],
+    [3, "glassbone-street"],
+    [6, "glassbone-intake"],
     [10, "glassbone-return"]
   ],
   "glassbone-visit-1": [
@@ -81,7 +83,7 @@
   "glassbone-02": [
     [0, "glassbone"],
     [2, "glassbone-pharmacy"],
-    [6, "glassbone-recovery-train"],
+    [6, "glassbone-intake"],
     [8, "glassbone-counter"]
   ],
   "glassbone-03": [
@@ -91,9 +93,9 @@
   ],
   "glassbone-04": [
     [0, "glassbone-recovery-train"],
-    [3, "ringline-trade"],
-    [6, "nine-ticket"],
-    [9, "glassbone-street"]
+    [2, "ironbloom-scale"],
+    [5, "ringline-trade"],
+    [8, "glassbone-street"]
   ],
   "glassbone-visit-2": [
     [0, "glassbone-street"],
@@ -105,9 +107,10 @@
     [6, "glassbone-confession"]
   ],
   "glassbone-06": [
-    [0, "of-03-second-circuit"],
+    [0, "service-map"],
+    [2, "of-03-second-circuit"],
     [4, "hearing-well"],
-    [6, "glassbone"],
+    [7, "glassbone-confession"],
     [9, "nine-flood"]
   ],
   "glassbone-07": [
@@ -122,8 +125,9 @@
   ],
   "glassbone-08": [
     [0, "hearing-escape"],
-    [3, "glassbone-street"],
-    [7, "glassbone-core"]
+    [2, "glassbone-core"],
+    [4, "glassbone-street"],
+    [7, "glassbone-piano"]
   ],
   "glassbone-09": [
     [0, "glassbone-core"],
@@ -140,8 +144,9 @@
     [6, "chitin"]
   ],
   "chitin-visit-1": [
-    [0, "chitin-room"],
-    [3, "chitin"]
+    [0, "chitin-egg"],
+    [2, "chitin-room"],
+    [4, "chitin"]
   ],
   "chitin-02": [
     [0, "chitin-nursery"],
@@ -162,7 +167,7 @@
     [15, "chitin-daughter"]
   ],
   "chitin-visit-2": [
-    [0, "chitin-harness"],
+    [0, "chitin-letter"],
     [3, "nine-wave"]
   ],
   "chitin-05": [
@@ -172,13 +177,15 @@
   ],
   "chitin-06": [
     [0, "chitin-nursery"],
-    [5, "slag-scales"],
-    [8, "nine-wave"],
+    [4, "slag-scales"],
+    [7, "chitin-egg"],
+    [9, "slag-spillway"],
     [11, "chitin-room"]
   ],
   "chitin-07": [
     [0, "chitin-daughter"],
-    [4, "chitin-room"],
+    [4, "chitin-silence"],
+    [5, "chitin-harness"],
     [7, "hearing-escape"],
     [9, "chitin"]
   ],
@@ -246,8 +253,9 @@
   ],
   "aurelia-07": [
     [0, "hearing-menu"],
+    [3, "hearing-lottery"],
     [5, "note-spire"],
-    [7, "b3-public-hearing"],
+    [7, "hearing-floor"],
     [9, "aurelia"]
   ],
   "aurelia-visit-3": [
@@ -264,7 +272,7 @@
   "aurelia-09": [
     [0, "rustborn-ramp"],
     [2, "aurelia-pier"],
-    [6, "aurelia"]
+    [6, "june-call"]
   ],
   "rustborn-prologue": [
     [0, "rustborn"],
@@ -289,7 +297,7 @@
     [0, "acid-bridge"],
     [3, "rustborn-tow"],
     [5, "ironbloom-mold"],
-    [7, "rustborn"]
+    [7, "rustborn-door"]
   ],
   "rustborn-04": [
     [0, "harbor-toll"],
@@ -302,7 +310,7 @@
   ],
   "rustborn-05": [
     [0, "rustborn-map"],
-    [4, "rustborn"],
+    [4, "rustborn-door"],
     [8, "nine-kite"]
   ],
   "rustborn-06": [
@@ -327,7 +335,7 @@
     [7, "rustborn"]
   ],
   "rustborn-09": [
-    [0, "filter-handoff"],
+    [0, "chitin-ramp"],
     [2, "rustborn-ramp"],
     [6, "aurelia-pier"],
     [9, "rustborn"]
@@ -400,48 +408,72 @@
     [3, "b2-night-service"]
   ],
   "b2-03-circuit-active-command-ironbloom": [
-    [0, "b2-night-service"],
-    [3, "service-brush"]
+    [0, "service-map"],
+    [3, "service-brush"],
+    [5, "ironbloom"]
   ],
   "b2-04-circuit-recording-ironbloom": [
-    [0, "of-05-five-waiting-vehicles"],
-    [3, "service-map"]
+    [0, "pentad-night"],
+    [1, "rustborn-tow"],
+    [2, "aurelia-window"],
+    [4, "chitin-room"],
+    [5, "glassbone-street"],
+    [6, "service-map"]
   ],
   "b2-03-circuit-active-command-glassbone": [
-    [0, "b2-night-service"],
-    [3, "service-brush"]
+    [0, "service-map"],
+    [3, "service-brush"],
+    [5, "glassbone-street"]
   ],
   "b2-04-circuit-recording-glassbone": [
-    [0, "of-05-five-waiting-vehicles"],
-    [3, "service-map"]
+    [0, "pentad-night"],
+    [1, "ironbloom"],
+    [2, "rustborn-tow"],
+    [3, "aurelia-window"],
+    [5, "chitin-room"],
+    [6, "service-map"]
   ],
   "b2-03-circuit-active-command-chitin": [
-    [0, "b2-night-service"],
-    [3, "service-brush"]
+    [0, "service-map"],
+    [3, "service-brush"],
+    [5, "chitin-room"]
   ],
   "b2-04-circuit-recording-chitin": [
-    [0, "of-05-five-waiting-vehicles"],
-    [3, "service-map"]
+    [0, "pentad-night"],
+    [1, "ironbloom"],
+    [2, "rustborn-tow"],
+    [3, "aurelia-window"],
+    [5, "glassbone-street"],
+    [6, "service-map"]
   ],
   "b2-03-circuit-active-command-aurelia": [
-    [0, "b2-night-service"],
-    [3, "service-brush"]
+    [0, "service-map"],
+    [3, "service-brush"],
+    [5, "aurelia-window"]
   ],
   "b2-04-circuit-recording-aurelia": [
-    [0, "of-05-five-waiting-vehicles"],
-    [3, "service-map"]
+    [0, "pentad-night"],
+    [1, "ironbloom"],
+    [2, "rustborn-tow"],
+    [3, "chitin-room"],
+    [4, "glassbone-street"],
+    [5, "service-map"]
   ],
   "b2-03-circuit-active-command-rustborn": [
-    [0, "b2-night-service"],
-    [3, "service-brush"]
+    [0, "service-map"],
+    [3, "service-brush"],
+    [5, "rustborn-tow"]
   ],
   "b2-04-circuit-recording-rustborn": [
-    [0, "of-05-five-waiting-vehicles"],
-    [3, "service-map"]
+    [0, "pentad-night"],
+    [1, "ironbloom"],
+    [2, "aurelia-window"],
+    [4, "chitin-room"],
+    [5, "glassbone-street"],
+    [6, "service-map"]
   ],
   "b2-05-june-stop-number": [
-    [0, "service-brush"],
-    [2, "service-june"],
+    [0, "service-june"],
     [4, "b2-night-service"],
     [6, "june-call"]
   ],
@@ -488,18 +520,18 @@
   ],
   "b3-05-ticket-601-vote": [
     [0, "b3-public-hearing"],
-    [4, "hearing-menu"],
+    [4, "hearing-lottery"],
     [7, "hearing-chair"]
   ],
   "b3-06-very-big-car": [
-    [0, "b3-public-hearing"],
+    [0, "hearing-floor"],
     [1, "service-brush"],
-    [4, "b2-night-service"]
+    [4, "five-claims"]
   ],
   "b3-06-very-big-car-june": [
-    [0, "b3-public-hearing"],
+    [0, "hearing-floor"],
     [1, "service-brush"],
-    [4, "b2-night-service"]
+    [4, "five-claims"]
   ],
   "last-mile": [
     [0, "glassbone-core"],
@@ -520,7 +552,7 @@
   ],
   "yard-2": [
     [0, "yard-lathe"],
-    [3, "yard"]
+    [3, "pentad-lines"]
   ],
   "yard-3": [
     [0, "fracture"],
@@ -529,77 +561,78 @@
   "yard-4": [
     [0, "yard"],
     [2, "yard-roots"],
-    [5, "clinic-lamp"],
+    [5, "clinic-inspector"],
     [8, "yard-lathe"],
     [9, "yard-bearing"]
   ],
   "yard-5": [
-    [0, "nine-kite"],
+    [0, "kite-rings"],
     [2, "fracture"]
   ],
   "yard-6": [
-    [0, "fracture"],
-    [2, "lift-car"]
+    [0, "landing"],
+    [1, "lift-car"]
   ],
   "landing-ironbloom": [
-    [0, "lift-car"],
+    [0, "ironbloom-strip"],
     [2, "ironbloom"]
   ],
   "lift-ironbloom-0": [
-    [0, "ironbloom"],
-    [1, "lift-car"]
+    [0, "ironbloom-strip"],
+    [2, "yard-lathe"]
   ],
   "lift-ironbloom-1": [
-    [0, "ironbloom"],
-    [1, "lift-car"]
+    [0, "yard-lathe"],
+    [2, "ironbloom-mold"]
   ],
   "landing-glassbone": [
-    [0, "lift-car"],
-    [2, "glassbone"]
+    [0, "glassbone-intake"],
+    [1, "glassbone-street"]
   ],
   "lift-glassbone-0": [
-    [0, "glassbone"],
-    [1, "lift-car"]
+    [0, "glassbone-market"],
+    [3, "glassbone-counter"]
   ],
   "lift-glassbone-1": [
-    [0, "glassbone"],
-    [1, "lift-car"]
+    [0, "service-map"],
+    [2, "glassbone"],
+    [4, "glassbone-counter"]
   ],
   "landing-chitin": [
-    [0, "lift-car"],
-    [2, "chitin"]
+    [0, "chitin-daughter"],
+    [2, "chitin-nursery"]
   ],
   "lift-chitin-0": [
-    [0, "chitin"],
-    [1, "lift-car"]
+    [0, "chitin-awake"],
+    [2, "chitin-silence"]
   ],
   "lift-chitin-1": [
-    [0, "chitin"],
-    [1, "lift-car"]
+    [0, "chitin-room"],
+    [1, "chitin-daughter"]
   ],
   "landing-aurelia": [
-    [0, "lift-car"],
-    [2, "aurelia"]
+    [0, "aurelia-nursery"],
+    [2, "aurelia-luggage"]
   ],
   "lift-aurelia-0": [
-    [0, "aurelia"],
-    [1, "lift-car"]
+    [0, "aurelia-nursery"],
+    [1, "aurelia-window"]
   ],
   "lift-aurelia-1": [
-    [0, "aurelia"],
-    [1, "lift-car"]
+    [0, "service-june"],
+    [1, "aurelia-nursery"]
   ],
   "landing-rustborn": [
-    [0, "lift-car"],
-    [2, "rustborn"]
+    [0, "rustborn-ramp"],
+    [1, "rustborn-door"]
   ],
   "lift-rustborn-0": [
-    [0, "rustborn"],
-    [1, "lift-car"]
+    [0, "rustborn-pie"],
+    [1, "rustborn-ramp"]
   ],
   "lift-rustborn-1": [
-    [0, "rustborn"],
-    [1, "lift-car"]
+    [0, "rustborn-ramp"],
+    [2, "rustborn-door"]
   ],
   "view": [
     [0, "lift-car"],
@@ -618,8 +651,8 @@
   "after-hospital": [
     [0, "glassbone"],
     [4, "ironbloom-mold"],
-    [6, "glassbone-core"],
-    [9, "glassbone-return"]
+    [5, "ironbloom-strip"],
+    [8, "glassbone-return"]
   ],
   "after-ironbloom": [
     [0, "ironbloom-strip"],

@@ -263,8 +263,9 @@ describe('CampaignInteractivePanels', () => {
       // Place card in booth for Group 1, listen on radio, then reversibly return it and place Group 2
       const boothCards = Array.from(ctrl.root.querySelectorAll<HTMLElement>('.chud-booth-card'));
       expect(boothCards.length).toBe(2);
-      const listenBtn = boothCards[0].querySelector<HTMLButtonElement>('.bt')!;
-      listenBtn.click();
+      const calls = ctrl.root.querySelectorAll<HTMLButtonElement>('.chud-replay-call');
+      expect(calls.length).toBe(1);
+      calls[0].click();
       expect(VOICE_LINE_BY_ID.has('voice:sunday:day12-making-room')).toBe(true);
       expect(audio.playBroadcastBeat).toHaveBeenCalledWith(expect.objectContaining({ id: 'landing-rustborn' }));
       ctrl.root

@@ -455,7 +455,6 @@ export function createCampaignInteractivePanels(
     let endingScenes: StoryScene[] = [];
     let knockPlayed = false;
     let paused = false;
-    let lastHeard: string | undefined;
 
     // Compact live white-line / approach bar
     const approachCard = makeEl(doc, 'aside', 'chud-finale-bar pl');
@@ -671,10 +670,6 @@ export function createCampaignInteractivePanels(
       const body = makeEl(doc, 'div', 'chud-modal-body');
       body.appendChild(makeEl(doc, 'p', 'chud-finale-framing', roadSpec.clerkFraming));
 
-      const radioBox = makeEl(doc, 'div', 'chud-booth-radio');
-      const activeHeard = groups.find((g) => g.optionId === (lastHeard ?? choiceState.reservedOptionId)) ?? groups[0];
-      radioBox.textContent = activeHeard.callTurns.map((t) => t.speakerName + ' · ' + t.line).join('  ');
-
       const grid = makeEl(doc, 'div', 'chud-booth-grid');
       for (const grp of groups) {
         const isHeld = choiceState.reservedOptionId === grp.optionId;
@@ -696,15 +691,6 @@ export function createCampaignInteractivePanels(
         card.appendChild(makeEl(doc, 'div', 'chud-booth-meta is-muted', `Remains Below: ${grp.whoStaysBehind}`));
 
         const cActs = makeEl(doc, 'div', 'chud-booth-card-actions');
-        const btnListen = makeBtn(doc, 'bt', 'LISTEN ON RADIO');
-        btnListen.addEventListener('click', () => {
-          liftCtrl?.listenToGroup(grp.optionId);
-          lastHeard = grp.optionId;
-          options.audio.stopBroadcast();
-          playScene('landing-' + options.commandId);
-          renderFreightBoothModal();
-        });
-
         const btnHold = makeBtn(
           doc,
           isHeld ? 'bt chud-booth-btn-hold' : 'bt pr chud-booth-btn-hold',
@@ -716,19 +702,18 @@ export function createCampaignInteractivePanels(
           if (isHeld) {
             liftCtrl.releaseReservation('changed_mind');
           } else {
-            lastHeard = grp.optionId;
             liftCtrl.listenToGroup(grp.optionId);
             liftCtrl.reserveGroup(grp.optionId);
           }
           renderFreightBoothModal();
         });
 
-        cActs.append(btnListen, btnHold);
+        cActs.appendChild(btnHold);
         card.appendChild(cActs);
         grid.appendChild(card);
       }
 
-      body.append(grid, radioBox);
+      body.appendChild(grid);
       const landingSlot = makeEl(doc, 'div', 'chud-finale-slot');
       landingSlot.appendChild(sceneLine);
       body.appendChild(landingSlot);
@@ -753,7 +738,13 @@ export function createCampaignInteractivePanels(
         uiStage = 'epilogue';
         renderEpilogueModal();
       });
-      foot.append(subtitleButton, btnRingBell);
+      // The landing is a single recorded exchange between the two groups.
+      const replay = makeBtn(doc, 'bt chud-replay-call', 'REPLAY CALL');
+      replay.addEventListener('click', () => {
+        options.audio.stopBroadcast();
+        playScene('landing-' + options.commandId);
+      });
+      foot.append(replay, pauseButton, subtitleButton, btnRingBell);
 
       modalBox.replaceChildren(head, body, foot);
     };

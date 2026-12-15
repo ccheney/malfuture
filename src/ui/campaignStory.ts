@@ -243,14 +243,22 @@ export function playCampaignStory(
   // Populate the detached stage first. Neither the empty backdrop nor the
   // first words of the narration should get ahead of a late opening shot.
   pictures.show(track, position, scenes[index].art, scenes[index + 1]?.id, scenes[index + 2]?.id);
-  pictures.whenFirstReady(() => {
+  // A victory can coincide with the last radio exchange. Keep the field
+  // on screen until both sides finish, without blocking on a failed player.
+  const radioDeadline = performance.now() + 15000;
+  function enter() {
     if (disposed) return;
+    if (prepared && audio.hasFieldSpeech?.() && performance.now() < radioDeadline) {
+      frame = requestAnimationFrame(enter);
+      return;
+    }
     parent.appendChild(root);
     doc.addEventListener('keydown', key, true);
     if (intro) doc.defaultView?.addEventListener('pagehide', bookmark);
     start(position);
     pause.focus?.();
     frame = requestAnimationFrame(tick);
-  });
+  }
+  pictures.whenFirstReady(enter);
   return stop;
 }

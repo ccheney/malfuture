@@ -747,7 +747,6 @@ export function resolveObjectiveEventDispatch(
   coord?: SurveyGridCoord
 ): LiveCampaignRadioDispatch {
   const cleanTitle = objectiveTitle.trim() || objectiveId;
-  const lowerId = `${objectiveId} ${cleanTitle}`.toLowerCase();
   const missionDef = getCampaignMission(missionId);
   const landmark = coord && missionDef?.map.grid[coord] ? missionDef.map.grid[coord] : null;
   const dispatchId = `radio:obj:${missionId}:${objectiveId}:${event}`;
@@ -765,7 +764,7 @@ export function resolveObjectiveEventDispatch(
         sfxCueId: 'comm:sfx:foundry-gate-brakes-chalk',
       });
     }
-    if (missionId === 'ironbloom-08' && /\b(venn|cab|rod|viaduct|line)\b/.test(lowerId)) {
+    if (missionId === 'ironbloom-08' && objectiveId === 'ironbloom-08:shear-first-two-rods') {
       return makeDispatch({
         id: dispatchId,
         speaker: 'Chair Venn',
@@ -775,7 +774,7 @@ export function resolveObjectiveEventDispatch(
         voiceCueId: 'voice:venn:ib08-cab-thin',
       });
     }
-    if (missionId === 'ironbloom-09' && /\b(gate|leaf|lower|striker|relay|handoff)\b/.test(lowerId)) {
+    if (missionId === 'ironbloom-09' && objectiveId === 'ironbloom-09:take-bell-and-drop-leaf') {
       return makeDispatch({
         id: dispatchId,
         speaker: 'Gate 47 (Forge-Marshal)',
@@ -786,7 +785,7 @@ export function resolveObjectiveEventDispatch(
         sfxCueId: 'comm:sfx:foundry-gate-brakes-chalk',
       });
     }
-    if (missionId === 'glassbone-05' && /\b(witness|branch|pell|switch|isolate)\b/.test(lowerId)) {
+    if (missionId === 'glassbone-05' && objectiveId === 'glassbone-05:isolate-branches') {
       return makeDispatch({
         id: dispatchId,
         speaker: 'Pell',
@@ -796,7 +795,7 @@ export function resolveObjectiveEventDispatch(
         voiceCueId: 'voice:pell:gb05-confession',
       });
     }
-    if (missionId === 'glassbone-09' && /\b(stalker|plate|handover|relay|bell|filter)\b/.test(lowerId)) {
+    if (missionId === 'glassbone-09' && objectiveId === 'glassbone-09:handoff-filter-plate') {
       return makeDispatch({
         id: dispatchId,
         speaker: 'Pell',
@@ -806,7 +805,7 @@ export function resolveObjectiveEventDispatch(
         voiceCueId: 'voice:pell:gb09-handover-witness',
       });
     }
-    if (missionId === 'aurelia-07' && /\b(spire|wonder|broadcast|transmit)\b/.test(lowerId)) {
+    if (missionId === 'aurelia-07' && objectiveId === 'aurelia-07:build-sovereign-spire') {
       return makeDispatch({
         id: dispatchId,
         speaker: 'Mayor Sunday',
@@ -816,7 +815,7 @@ export function resolveObjectiveEventDispatch(
         voiceCueId: 'voice:sunday:b3-ticket-601',
       });
     }
-    if (missionId === 'aurelia-08' && /\b(office|record|transmit|broadcast|hold|fleet)\b/.test(lowerId)) {
+    if (missionId === 'aurelia-08' && objectiveId === 'aurelia-08:ferry-auditors') {
       return makeDispatch({
         id: dispatchId,
         speaker: 'Orbital Director',

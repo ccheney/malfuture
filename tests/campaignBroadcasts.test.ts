@@ -1,3 +1,4 @@
+import { resolveObjectiveEventDispatch } from '../src/game/campaign/narrative/liveRadioFeed.js';
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
@@ -877,4 +878,51 @@ test('all campaign still changes use speech cues, and missing art never interrup
     opening.cues.find((c) => c.text.includes('kitchen chairs'))?.startMs
   );
   assert.equal(timedPictures(opening, new Set(['of-01-red-bathing-cap'])).length, 1);
+});
+
+test('Night Service follows the actual order of speakers and each freight choice has its own pictures', () => {
+  const artBySpeaker: Record<string, string> = {
+    Ironbloom: 'ironbloom',
+    Glassbone: 'glassbone-street',
+    Chitin: 'chitin-room',
+    Aurelia: 'aurelia-window',
+    Rustborn: 'rustborn-tow',
+    Dispatch: 'service-map',
+  };
+  for (const command of CAMPAIGN_COMMAND_ORDER) {
+    for (const id of ['b2-03-circuit-active-command-', 'b2-04-circuit-recording-']) {
+      const track = sceneTrack(id + command, command);
+      const frames = timedPictures(track);
+      for (const cue of track.cues) {
+        if (artBySpeaker[cue.speaker])
+          assert.equal(frames.findLast((shot) => shot.startMs <= cue.startMs)?.art, artBySpeaker[cue.speaker]);
+      }
+    }
+    const shots = (i: number) => timedPictures(sceneTrack('lift-' + command + '-' + i, command)).map((s) => s.art);
+    assert.notDeepEqual(shots(0), shots(1));
+    assert.ok(!shots(0).includes('lift-car') && !shots(1).includes('lift-car'));
+  }
+});
+
+test('recorded mission lines fire once on their own objective, irrespective of incidental words', () => {
+  const ids = new Set<string>();
+  for (const command of CAMPAIGN_COMMAND_ORDER) {
+    for (const mission of CAMPAIGN_CATALOG.commands[command].missions) {
+      for (const obj of mission.objectives) {
+        const cue = resolveObjectiveEventDispatch(command, mission.id, obj.id, 'completed', obj.title).voiceCueId;
+        const alternate = resolveObjectiveEventDispatch(
+          command,
+          mission.id,
+          obj.id,
+          'completed',
+          'broadcast, gate, office, rod, spire, witness, relay and plate'
+        ).voiceCueId;
+        assert.equal(cue, alternate, obj.id);
+        if (!cue) continue;
+        assert.ok(!ids.has(cue), obj.id);
+        ids.add(cue);
+      }
+    }
+  }
+  assert.equal(ids.size, 7);
 });

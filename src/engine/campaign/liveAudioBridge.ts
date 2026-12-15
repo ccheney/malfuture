@@ -74,6 +74,7 @@ export interface CampaignLiveAudioPlayer {
   getActiveTrackTitle(): string | null;
   playBroadcastBeat(beat: CampaignBroadcastBeatAudioInput): void;
   getBroadcastTimeMs?(): number | null;
+  hasFieldSpeech?(): boolean;
   playMissionScore(commandId: CampaignCommandId, role?: CampaignLiveScoreRole): void;
   playSceneScore(sceneId: string, commandId: CampaignCommandId, role?: CampaignLiveScoreRole): void;
   playCommandChime(commandId: CampaignCommandId): void;
@@ -960,6 +961,8 @@ export function createCampaignLiveAudioPlayer(
     },
     getActiveTrackTitle: () => activeTrackTitle,
     playBroadcastBeat,
+    hasFieldSpeech: () =>
+      !muted && masterVol * voiceVol > 0 && !paused && !finishReplay && lastBeatId === null && voiceSpeaking,
     getBroadcastTimeMs: () =>
       lastBeatId && voiceEl && !voiceEl.ended && !voiceEl.error ? Math.floor(voiceEl.currentTime * 1000) : null,
     playRecording,

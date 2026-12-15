@@ -134,3 +134,47 @@ it('backs out on a spoken line, resumes in sync, then runs directly into the sel
     harness.restore();
   }
 });
+
+it('the last radio exchange finishes before the closing story and cannot start after leaving', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  let next: FrameRequestCallback;
+  vi.stubGlobal('requestAnimationFrame', (cb: FrameRequestCallback) => {
+    next = cb;
+    return 1;
+  });
+  vi.stubGlobal('cancelAnimationFrame', vi.fn());
+  vi.spyOn(CampaignPictures.prototype, 'whenFirstReady').mockImplementation((start) => start());
+  const parent = document.createElement('div');
+  Object.defineProperty(parent, 'ownerDocument', { value: document });
+  const audio = createCampaignLiveAudioPlayer();
+  const play = vi.spyOn(audio, 'playBroadcastBeat').mockImplementation(() => {});
+  let waiting = true;
+  audio.hasFieldSpeech = () => waiting;
+  const launch = () =>
+    playCampaignStory(
+      parent,
+      audio,
+      [{ id: 'ironbloom-01', title: 'Six minutes past', art: 'ironbloom', commandId: 'ironbloom' }],
+      false,
+      vi.fn(),
+      new CampaignPictures(document)
+    );
+  try {
+    const cancel = launch();
+    expect(play).not.toHaveBeenCalled();
+    cancel();
+    next!(performance.now());
+    expect(play).not.toHaveBeenCalled();
+    const stop = launch();
+    next!(performance.now());
+    expect(play).not.toHaveBeenCalled();
+    waiting = false;
+    next!(performance.now());
+    expect(play).toHaveBeenCalledTimes(1);
+    stop();
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+    harness.restore();
+  }
+});
