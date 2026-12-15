@@ -25,3 +25,21 @@ Bring a friendly Sapper close to the recovery marker for eight seconds or rebuil
 A multiplayer host can opt in with **Campaign Legends** in standard Skirmish. The option defaults off. The host associates the peer’s reported mementos with that peer’s resolved faction and seat. Local campaign progress is trusted, as there is no server-side progression authority. A client cannot request a different seat’s Legend through the ability command.
 
 Replays use the recorded match configuration. Saves, keyframes, and deltas carry live Legend state including pending channels, Core identity and recovery. Run `bun run test tests/legends.test.ts` for the targeted simulation and transport checks.
+
+## English radio and ability sounds
+
+[Listen to the 31-second cast reel](audio-auditions/legends.mp3). Forty-Seven opens, followed by Pell at 0:06, Tik at 0:11, June at 0:17, and Aunt Coil at 0:23. The shared Core chime closes the reel.
+
+The bank in `assets/sfx/legends/` uses the campaign cast. Selection alternates between two short lines per character, with an 18-second cooldown. Finishing Awakening and activating the signature ability each have their own line. A shared Core chime marks the transfer. Each faction also has a distinct ability sound.
+
+| Legend | ElevenLabs voice | Vocal treatment | Ability sound |
+| --- | --- | --- | --- |
+| Forty-Seven | Brian | Low industrial carrier, warm midrange, short steel resonance | Gate stops and pneumatic release |
+| Pell | Matilda | Two harmonic carriers and a close glass reflection | Split prism ping |
+| Tik | Jessica | Light insect flutter, a moving second voice and a narrow resonance | Wing flutter and shell clicks |
+| June | Sarah | Quiet high harmonics and a short, airy shimmer | Lens iris and bell |
+| Aunt Coil | Allison | Low engine pulse and mild saturation under the Southern drawl | Garage ratchet and ignition |
+
+The mix keeps each performance at its original speed. The voice and effects buses use separate masters around −17.5 and −24 LUFS respectively. Announcements take precedence over Legend speech. The bank is preloaded for the local player only and uses the existing volume and voice controls.
+
+The recording IDs, prompts and trims are in `tools/voice-scripts/legends.json`. To render the mixes from the original ElevenLabs files, name each file after its generation ID with the .mp3 extension and run `python3 tools/master-legend-audio.py /path/to/originals`. The tool applies the five character vocoders and checks encoded loudness and true peak. No service connection is used during gameplay.

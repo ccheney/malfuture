@@ -1,0 +1,173 @@
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { test } from 'vite-plus/test';
+import { LegendAudio } from '../src/engine/legendAudio.js';
+import { VOICE_CAST_BY_SPEAKER_ID } from '../src/engine/campaign/voiceCatalog.js';
+import type { Legend } from '../src/game/sim/legends.js';
+
+const actors = { ironbloom: 'forge-marshal', glassbone: 'pell', chitin: 'tik', aurelia: 'june', rustborn: 'aunt-coil' };
+test('all Legend voice masters match the established character IDs and available media', () => {
+  const bank = new URL('../assets/sfx/legends/', import.meta.url);
+  const records = JSON.parse(
+    readFileSync(new URL('../tools/voice-scripts/legends.json', import.meta.url), 'utf8')
+  ) as Record<string, { voiceId?: string; generationId: string }>;
+  const ids = new Set<string>();
+  const library = ['core-fx'];
+  for (const [faction, speaker] of Object.entries(actors)) {
+    const id = VOICE_CAST_BY_SPEAKER_ID.get(speaker)?.voiceId;
+    assert.ok(id && !ids.has(id));
+    ids.add(id);
+    for (const event of ['select', 'alternate', 'awaken', 'signature']) {
+      const key = faction + '-' + event;
+      assert.equal(records[key]?.voiceId, id);
+      library.push(key);
+    }
+    library.push(faction + '-fx');
+  }
+  assert.deepEqual(
+    readdirSync(bank)
+      .filter((s) => s.endsWith('.mp3'))
+      .sort(),
+    library.map((id) => id + '.mp3').sort()
+  );
+  assert.equal(new Set(library.map((key) => records[key].generationId)).size, library.length);
+  for (const key of library) assert.ok(readFileSync(new URL(key + '.mp3', bank)).length > 8000, key);
+});
+
+function fixture() {
+  const started: string[] = [],
+    stopped: string[] = [],
+    ducked: boolean[] = [];
+  const calls: string[] = [];
+  const ctx = {
+    currentTime: 0,
+    state: 'running',
+    decodeAudioData: async (bytes: ArrayBuffer) => new TextDecoder().decode(bytes),
+    createGain: () => ({
+      gain: { value: 1, cancelScheduledValues() {}, setTargetAtTime() {} },
+      connect() {},
+      disconnect() {},
+    }),
+    createBufferSource: () => ({
+      buffer: '',
+      context: ctx,
+      connect() {},
+      disconnect() {},
+      start() {
+        started.push(this.buffer);
+      },
+      stop() {
+        stopped.push(this.buffer);
+      },
+    }),
+  };
+  const mixer = {
+    ctx,
+    announcing: false,
+    muted: false,
+    legendVoiceEnabled: true,
+    voiceGain: {},
+    sfxGain: {},
+    setVoiceDucking(on: boolean) {
+      ducked.push(on);
+    },
+  };
+  const audio = new LegendAudio(mixer as unknown as ConstructorParameters<typeof LegendAudio>[0]);
+  const legend = { id: 4, faction: 'chitin', core: 0, ready: [0, 0, 0] } as Legend;
+  const original = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    const id = String(url).split('/').at(-1)!.replace('.mp3', '');
+    calls.push(id);
+    return new Response(id);
+  };
+  const frame = async (time: number, selected = true, enabled = true) => {
+    audio.sync(legend, selected, enabled, time);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  };
+  return {
+    started,
+    stopped,
+    ducked,
+    calls,
+    legend,
+    mixer,
+    audio,
+    frame,
+    close: () => {
+      globalThis.fetch = original;
+    },
+  };
+}
+
+test('only confirmed activations play, and loading a hot cooldown or a bound Core stays quiet', async () => {
+  const f = fixture();
+  try {
+    f.legend.ready[0] = 60;
+    await f.frame(1, false);
+    assert.deepEqual(f.started, []);
+    f.legend.ready[1] = 77;
+    await f.frame(2, false);
+    await f.frame(3, false);
+    f.legend.core = 5;
+    await f.frame(4, false);
+    f.legend.ready[2] = 145;
+    await f.frame(10, false);
+    assert.deepEqual(f.started, ['chitin-fx', 'core-fx', 'chitin-awaken', 'chitin-fx', 'chitin-signature']);
+    assert.equal(f.calls.length, 6);
+    f.audio.reset();
+    await f.frame(11, false);
+    assert.equal(f.started.length, 5);
+    f.legend.core = 0;
+    f.legend.id = 0;
+    await f.frame(12, false);
+    assert.equal(f.ducked.at(-1), false);
+  } finally {
+    f.close();
+  }
+});
+test('alerts preempt selection, voices respect preferences, and reselecting cannot spam audio', async () => {
+  const f = fixture();
+  try {
+    await f.frame(1);
+    f.mixer.announcing = true;
+    await f.frame(2, false);
+    assert.deepEqual(f.stopped, ['chitin-select']);
+    f.mixer.announcing = false;
+    await f.frame(3);
+    await f.frame(20, false);
+    await f.frame(21);
+    assert.deepEqual(f.started, ['chitin-select', 'chitin-alternate']);
+    f.mixer.legendVoiceEnabled = false;
+    f.legend.core = 3;
+    await f.frame(23);
+    assert.equal(f.started.at(-1), 'core-fx');
+    f.mixer.muted = true;
+    f.legend.ready[2] = 170;
+    await f.frame(35);
+    f.mixer.muted = false;
+    await f.frame(36);
+    assert.equal(f.started.length, 3);
+  } finally {
+    f.close();
+  }
+});
+test('silence during pause, before a voice finishes loading and when the command changes', async () => {
+  const f = fixture();
+  try {
+    f.audio.sync(f.legend, true, true, 1);
+    f.audio.reset();
+    await f.frame(2, false, false);
+    assert.deepEqual(f.started, []);
+    f.mixer.announcing = true;
+    await f.frame(6);
+    f.mixer.announcing = false;
+    await f.frame(8);
+    assert.deepEqual(f.started, []);
+    f.legend.ready[0] = 69;
+    await f.frame(9, false, false);
+    await f.frame(10, false, true);
+    assert.deepEqual(f.started, []);
+  } finally {
+    f.close();
+  }
+});

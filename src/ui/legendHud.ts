@@ -3,7 +3,7 @@ import type { Legend } from '../game/sim/legends.js';
 import type { Simulation } from '../game/simulation.js';
 import type { FactionId } from '../game/types.js';
 import type { AudioEngine } from '../engine/audio.js';
-import { resolveAssetUrl } from '../engine/assetUrl.js';
+import { LegendAudio } from '../engine/legendAudio.js';
 
 const masks = {
   ironbloom: 'M5 8H14V28H34V8H43V39H34V34H14V39H5ZM17 11H31V23H17ZM20 15V18H28V15Z',
@@ -41,14 +41,6 @@ export function legendBadge(target: HTMLElement, key: unknown, roster?: LegendRo
   badge.title = def.trait;
   target.appendChild(badge);
 }
-// Offsets align with the cast transcript cues, excluding mission-specific dialogue.
-const excerpts: Record<FactionId, [string, number, number]> = {
-  ironbloom: ['gate47_ib09_pleasant_day', 5.52, 1.85],
-  glassbone: ['pell_optional_route_bark', 4.65, 2.7],
-  chitin: ['tik_optional_spoon_bark', 0, 4.35],
-  aurelia: ['june_optional_missed_visit_audit', 4.65, 1.92],
-  rustborn: ['coil_optional_missed_visit_bark', 5.46, 1.26],
-};
 type Point = { x: number; z: number };
 type Controls = {
   audio: AudioEngine;
@@ -67,16 +59,14 @@ export class LegendHud {
   private waiting = -1;
   private confirm = 0;
   private signature = '';
-  private lastCue = -100;
-  private voice: AudioBufferSourceNode | null = null;
-  private currentClip?: Promise<AudioBuffer>;
+  private readonly comms: LegendAudio;
   private state = '';
   private readonly rivalCores = new Map<number, number>();
   private enabled = false;
-  private selected = false;
   private controls: Controls;
   constructor(controls: Controls, canvas: HTMLCanvasElement) {
     this.controls = controls;
+    this.comms = new LegendAudio(controls.audio);
     this.root.className = 'legend-console pl';
     this.root.hidden = true;
     document.getElementById('top-left-hud')?.prepend(this.root);
@@ -149,47 +139,12 @@ export class LegendHud {
     if (!this.controls.dispatch({ action: a, ...(a === 3 ? { coreId: pending } : {}) }))
       this.controls.toast('Legend order unavailable');
   }
-  private stop() {
-    this.voice?.stop();
-    this.voice = null;
-  }
-  private async speak(l: Legend, s: Simulation) {
-    const audio = this.controls.audio,
-      ctx = audio.ctx;
-    if (!ctx || !audio.voiceGain || audio.muted || audio.announcing || s.time - this.lastCue < 28) return;
-    this.lastCue = s.time;
-    const [stem, start, length] = excerpts[l.faction];
-    try {
-      this.currentClip ??= fetch(resolveAssetUrl('./assets/sfx/voices/en/campaign/' + stem + '.mp3'))
-        .then((r) => r.arrayBuffer())
-        .then((b) => ctx.decodeAudioData(b));
-      const buffer = await this.currentClip;
-      if (!this.enabled || this.simulation !== s || !this.selected || audio.announcing || !audio.voiceGain) return;
-      this.stop();
-      const src = ctx.createBufferSource(),
-        gain = ctx.createGain();
-      src.buffer = buffer;
-      gain.gain.setValueAtTime(0, ctx.currentTime);
-      gain.gain.linearRampToValueAtTime(0.82, ctx.currentTime + 0.03);
-      gain.gain.setValueAtTime(0.82, ctx.currentTime + length - 0.08);
-      gain.gain.linearRampToValueAtTime(0, ctx.currentTime + length);
-      src.connect(gain);
-      gain.connect(audio.voiceGain);
-      src.start(0, start, length);
-      this.voice = src;
-    } catch {
-      this.currentClip = undefined;
-    }
-  }
   sync(sim: Simulation | null, team: number, selectedIds: readonly number[], enabled: boolean) {
     if (this.simulation !== sim) {
-      this.stop();
-      this.currentClip = undefined;
-      this.lastCue = -100;
+      this.comms.reset();
       this.rivalCores.clear();
       this.state = '';
       this.cancel();
-      this.selected = false;
     }
     this.simulation = sim;
     if (sim && enabled && team >= 0) {
@@ -203,20 +158,18 @@ export class LegendHud {
         }
     }
     const l = sim?.legends?.get(team);
+    const selected = !!l?.id && selectedIds.length === 1 && selectedIds[0] === l.id;
+    this.comms.sync(l, selected, enabled, sim?.time ?? 0);
     this.hero = l;
     this.enabled = !!l && enabled;
     this.root.hidden = !this.enabled;
     if (!l || !sim || !enabled) {
       this.cancel();
-      this.stop();
       return;
     }
     const u = sim.legends.unit(l.id),
       now = sim.time,
       def = LEGENDS[l.faction];
-    const selected = !!u && selectedIds.length === 1 && selectedIds[0] === l.id;
-    if (selected && !this.selected) void this.speak(l, sim);
-    this.selected = selected;
     if (!selected && (this.confirm || this.waiting >= 0)) this.cancel();
     if (this.confirm && this.confirm !== sim.legends.socket(l, this.confirm)?.id) this.cancel();
     const state = !u ? 'disabled' : l.core ? 'awakened' : (l.channel?.kind ?? 'active');
