@@ -554,6 +554,7 @@ export interface CampaignAudioObservation {
 }
 
 export interface CampaignGatedCaption {
+  readonly voiceCueId?: string;
   readonly id: string;
   readonly tier: CampaignObservationTier;
   readonly channel: CampaignSensoryChannel;
@@ -1652,6 +1653,7 @@ export function projectCampaignCaptionObservation(
     const gate = evaluateSensoryCueGate(cue, sim, world, viewer);
     if (!gate.permitted) continue;
     captions.push({
+      ...(cue.audioCueId?.startsWith('voice:') ? { voiceCueId: cue.audioCueId } : {}),
       id: cue.id,
       tier: gate.tier,
       channel: cue.channel,

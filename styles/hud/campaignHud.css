@@ -473,33 +473,60 @@
   gap: 10px;
 }
 
-.chud-book-sidejob {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px;
-  background: rgba(12, 22, 34, 0.85);
-  border: 1px solid rgba(44, 246, 255, 0.34);
+/* Mission log. The immediate order and its map links stay above optional reading. */
+.chud-book-drawer {
+  --ln: #486379;
+  padding: 16px 18px;
+  gap: 14px;
 }
-
-.chud-book-sj-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
+.chud-book-drawer::before {background: linear-gradient(155deg,#102332,#08111c 50%,#08121c);}
+.chud-book-head {border: 0; padding: 0;}
+.chud-book-title {font-size: 19px; letter-spacing: .02em; line-height: 1.2; overflow-wrap:anywhere;}
+.chud-book-tabs {gap: 0; border-bottom: 1px solid #385367;}
+.chud-book-tabs .chud-book-tab {
+  font-size:12px; background:transparent; color:#b9cad9; border:0; border-bottom:2px solid transparent; padding:8px;
 }
-
-.chud-book-sj-rule,
-.chud-book-sj-reward {
-  margin: 0;
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--chalk, #e3ebf5);
+.chud-book-drawer .chud-book-tabs .chud-book-tab[aria-selected='true'] {
+  background: #143749; color: var(--voltaic); border-bottom-color:var(--voltaic);
 }
-
-.chud-book-sj-reward {
-  color: var(--muted-txt, #9db0c6);
-}
+.chud-book-body {padding:0 4px 0 0; scrollbar-gutter:stable;}
+.chud-book-panel {gap:0; font-size:15px; line-height:1.42; color:#e1edf7;}
+.chud-book-panel :is(p,h3,h4) {margin:0;}
+.chud-book-panel [hidden] {display:none;}
+.field-current {padding: 4px 0 16px;}
+.field-current + .field-current {border-top:1px solid #304759;padding-top:14px;}
+.field-heading {display:flex;justify-content:space-between;align-items:center;gap:6px;color:#8af1f9;font-weight:600;}
+.field-heading .nm {font-size:14px;}
+.field-current h3 {padding-top:4px; font-size:20px;line-height:1.25; font-weight:600; color:#f3f8ff;}
+.field-places {display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin-top:9px;}
+.field-place {font:inherit; font-size:14px; color:#90efff; background:none; border:0; padding:4px 0;text-align:left;}
+button.field-place {cursor:pointer;text-decoration:underline;text-underline-offset:3px;text-decoration-color:#468897;}
+button.field-place:hover {color:#fff;}
+.field-source,.field-call time {font-size:13px;color:#aec2d5;}
+.field-risks {padding:0 0 0 12px;border-left:2px solid #ff9478; margin:4px 0 18px; font-size:14px; color:#d5e2ec;}
+.field-risks strong {color:#ffad96;}
+.field-risks p {margin-top:3px;}
+.field-fold,.field-archive,.field-call+.field-call,.field-report+.field-report {border-top:1px solid #304759;}
+.field-fold summary {cursor:pointer;padding:11px 0;color:#d7e7f4;font-weight:600;}
+.field-fold summary:hover,.field-fold[open] summary {color:#85f2ff;}
+.field-fold summary::marker {color:#6d9aaf;font-size:.8em;}
+.field-fold-body {display:grid;gap:10px;padding:0 4px 14px;font-size:14px;}
+.field-fold-body button {justify-self:start;}
+.field-step {display:grid;grid-template-columns:36px 1fr;gap:8px;}
+.field-address {display:grid; justify-items:start;}
+.field-empty {padding:2px 0 18px;color:#c1d5e6;}
+.field-archive {padding:15px 0;}
+.field-archive p {margin-top:7px;color:#b9cbdc;font-size:14px;}
+.field-archive button,.field-play {height:30px;padding:4px 12px;}
+.field-call,.field-report {padding:12px 0 15px;}
+.field-call:first-child,.field-report:first-child {padding-top:0;}
+.field-call-head {display:flex; align-items:center; gap:10px; margin-bottom:6px;}
+.field-call-head strong {flex:1;min-width:0;color:#8eeaf8;line-height:1.2;}
+.field-report h4,.field-summary h4 {color:#f3f8ff;font-size:17px; margin:3px 0;}
+.field-summary p+p {margin-top:6px;}
+.field-reports-link {width:100%;border:0;border-top:1px solid #304759;background:transparent;color:#88e8f3;}
+.chud-rail .chud-obj-list,.chud-rail .chud-rail-head {flex:none;}
+.chud-book-drawer :is(button,summary):focus-visible {outline:2px solid var(--voltaic);outline-offset:-2px;}
 
 /* ============================================================================
  * 4. Modals: Pre-Play Briefing, Defeat Retry Choices & Debrief
@@ -1446,7 +1473,7 @@
 .chud-stakes-copy {font-size:15px;line-height:1.42;color:#bfd0de;}
 .chud-briefing-grid .chud-sec-alert {margin-top:15px;}
 .chud-briefing-grid .chud-loss-row {border:0; border-left:2px solid #ff896e;padding:4px 10px; background:none;}
-.chud-briefing-grid .chud-loss-row[data-loss-id^="defeat:"] > .chud-badge {display:none;}
+
 .chud-loss-name {font-size:14px;line-height:1.36;}
 .chud-briefing-modal .chud-obj-row,.chud-book-drawer .chud-obj-row,.chud-debrief-grid .chud-obj-row {
   font-size:15px;
@@ -1467,7 +1494,7 @@
   margin-right:6px;
 }
 .chud-briefing-modal .chud-obj-row.is-completed::before {content:'✓';color:var(--acid-lime);}
-.chud-cp-note,.chud-addr-source,.chud-disc-summary,.chud-bcast-line,.chud-bcast-clue,.chud-book-sj-rule {font-size:13px;line-height:1.45;}
+.chud-cp-note,.chud-addr-source,.chud-disc-summary,.chud-bcast-line,.chud-bcast-clue {font-size:13px;line-height:1.45;}
 .chud-modal .chud-modal-foot {padding:14px 24px;gap:12px;}
 .chud-modal-foot .bt {min-height:40px;min-width:124px;}
 .chud-caption-strip .chud-caption-item {border:0;background:none;padding:0;}
@@ -1475,7 +1502,7 @@
 .chud-caption-strip .chud-caption-time {display:none;}
 .chud-caption-strip .chud-caption-speaker {font-size:13px;}
 .chud-caption-strip .chud-caption-sound {font-size:13px;}
-.chud-book-drawer .chud-order-copy {font-size:16px;}
+
 .chud-addr-name,.chud-disc-title,.chud-plan-name {font-size:14px;}
 @media(max-height:760px),(max-width:760px) {
   .chud-briefing-modal .chud-modal-head {min-height:82px;padding:13px 18px;align-items:flex-start;}

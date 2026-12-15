@@ -164,6 +164,7 @@ export interface CampaignSessionHost {
   readonly startCampaignMatch: (payload: CampaignMatchLaunchPayload) => CampaignLiveSimHandle | null;
   readonly getSim: () => CampaignLiveSimHandle | null;
   readonly getControls?: () => CampaignControls;
+  readonly focusLocation?: (x: number, z: number) => void;
   readonly isReducedMotion?: () => boolean;
   readonly isSoundCaptionsEnabled?: () => boolean;
   readonly onSoundCaptionsChange?: (enabled: boolean) => void;
@@ -904,6 +905,13 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       reducedMotion: resolveReducedMotion(),
       captionsEnabled: resolveSoundCaptions(),
       showCaptionsToggle: resolveSoundCaptions(),
+      playRecording: campaignAudio.playRecording,
+      onFocusLocation: host.focusLocation
+        ? (coord) => {
+            const point = activeCellCenters[coord];
+            if (point) host.focusLocation?.(point.x, point.z);
+          }
+        : undefined,
       onCaptionsToggle: (enabled) => {
         host.onSoundCaptionsChange?.(enabled);
       },
@@ -1074,8 +1082,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         void showDesk();
       },
     });
-    if (missionDef && !request.isReplay && host.getControls)
-      coach = new CampaignCoach(missionDef, campaignHud.liveRail);
+    if (missionDef && host.getControls) coach = new CampaignCoach(missionDef, campaignHud.liveRail);
     syncHudWithFoWRadio(sim);
     playBriefing();
   };

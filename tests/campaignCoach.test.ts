@@ -31,7 +31,7 @@ test('field guide follows selection, movement and camera controls across a resta
   try {
     const coach = start('ironbloom-01');
     coach.update(view, 0, 4, 0);
-    assert.match(text(), /Left-click.*Strikers/);
+    assert.match(text(), /Left-click.*Striker.*drag a box.*Right-click/);
     coach.update({ ...view, paused: true }, 1, 4, 0);
     assert.match(text(), /Left-click/);
     coach.update(view, 1, 4, 0);
@@ -43,8 +43,15 @@ test('field guide follows selection, movement and camera controls across a resta
     assert.match(text(), /drag a box/);
     coach.dispose();
     const next = start('ironbloom-01');
+    assert.match(text(), /Right-click/, 'movement is visible immediately on a fresh deployment');
+    next.update(view, 2, 4, 0);
+    assert.match(text(), /Right-click/);
+    next.command('move', { unitIds: [2, 3] });
     next.update(view, 2, 4, 0);
     assert.match(text(), /wheel/);
+    next.update({ ...view, height: 25 }, 2, 4, 0);
+    assert.match(text(), /mission log/);
+    next.command('book');
     next.update({ ...view, height: 25 }, 2, 4, 0);
     assert.match(text(), /Ctrl/);
     next.command('move', { attackMove: true });

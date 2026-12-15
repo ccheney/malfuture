@@ -20,6 +20,8 @@
  * Zero runtime dependencies, direct DOM only, strict `.textContent` escaping.
  */
 
+import type { PlayCampaignRecording } from '../engine/campaign/liveAudioBridge.js';
+import { createCampaignFieldLog } from './campaignFieldLog.js';
 import { createBriefingPages } from './campaignBriefing.js';
 import { FACTION_BRIEF_META } from './frontCommanders.js';
 import {
@@ -197,6 +199,7 @@ export interface CampaignDiscoveryLogEntry {
 }
 
 export interface CampaignCaptionItemView {
+  readonly voiceCueId?: string;
   readonly id: string;
   readonly tier: CampaignObservationTier;
   readonly channel: CampaignGatedCaption['channel'];
@@ -335,8 +338,8 @@ function makeBadge(
   return Object.freeze({ glyph, label, tone, shape });
 }
 
-const BADGE_IRREVERSIBLE_FULL = makeBadge('▲', 'IRREVERSIBLE', 'alert', 'triangle');
-const BADGE_IRREVERSIBLE_LIVE = makeBadge('▲', 'FINAL', 'alert', 'triangle');
+const BADGE_IRREVERSIBLE_FULL = makeBadge('▲', 'AT RISK', 'alert', 'triangle');
+const BADGE_IRREVERSIBLE_LIVE = makeBadge('▲', 'DEADLINE', 'alert', 'triangle');
 const BADGE_STALE = makeBadge('▲', 'STALE', 'alert', 'triangle');
 
 const DIFFICULTY_BADGES: Readonly<Record<CampaignDifficultyId, CampaignStatusBadge>> = Object.freeze({
@@ -426,7 +429,7 @@ function sideJobStatusBadge(status: CampaignSideJobStatus): CampaignStatusBadge 
     case 'abandoned':
       return makeBadge('⊘', 'ABANDONED', 'warn', 'slash');
     default:
-      return makeBadge('◇', 'SIDE OPEN', 'neutral', 'hollow_diamond');
+      return makeBadge('◇', 'OPTIONAL', 'neutral', 'hollow_diamond');
   }
 }
 
@@ -630,7 +633,6 @@ export function resolveNextChapterEarnedPlans(options: {
   });
 }
 
-const DEFAULT_MILESTONE = 'This choice is final.';
 function buildIrreversibleLossList(
   input: CampaignHudViewModelInput,
   mission: CampaignMissionDef | null
@@ -665,14 +667,12 @@ function buildIrreversibleLossList(
   }
 
   for (const obj of input.engine.definition.objectives) {
-    if (!obj.irreversible || obj.priority === 'hidden') continue;
+    if (!obj.irreversible || obj.priority === 'hidden' || !obj.failDefeatReason) continue;
     add({
       id: `obj:${obj.id}`,
       kind: 'condition',
       name: obj.title,
-      detail: obj.failDefeatReason
-        ? formatCampaignOutcomeReason(obj.failDefeatReason, mission, input.engine)
-        : DEFAULT_MILESTONE,
+      detail: formatCampaignOutcomeReason(obj.failDefeatReason, mission, input.engine),
       ...(obj.targetCoords?.[0] ? { coord: obj.targetCoords[0] } : {}),
     });
   }
@@ -1008,6 +1008,7 @@ function buildCaptionViews(captionObs: CampaignCaptionObservation | null): reado
         tier: c.tier,
         channel: c.channel,
         badge: captionItemBadge(c),
+        voiceCueId: c.voiceCueId,
         staleBadge: c.stale ? BADGE_STALE : null,
         speaker: c.speaker ?? c.source,
         verbatimText: c.verbatimText,
@@ -1160,6 +1161,7 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
 
   const deliveryMarkers = buildDeliveryMarkers(state, hudObs);
   const discoveries = buildDiscoveryLog(engine, state, hudObs);
+  const witnessed = discoveries.filter((d) => d.kind === 'witnessed').length;
   const captions = buildCaptionViews(captionObs);
   const knownAddresses = buildKnownAddresses(input, mission, hudObs, broadcasts);
   const irreversibleLosses = buildIrreversibleLossList(input, mission);
@@ -1283,7 +1285,10 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
     holds: Object.freeze(holds),
     deliveryMarkers: Object.freeze(deliveryMarkers.slice(0, MAX_LIVE_DELIVERY_MARKERS)),
     sideJob,
-    discoveryCountBadge: discoveries.length > 0 ? makeBadge('◉', `${discoveries.length} LOGGED`, 'ok', 'circle') : null,
+    discoveryCountBadge:
+      witnessed > 0
+        ? makeBadge('◉', witnessed === 1 ? '1 FIELD REPORT' : `${witnessed} FIELD REPORTS`, 'ok', 'circle')
+        : null,
     bookBadgeCount: discoveries.length + broadcasts.length,
   });
 
@@ -1307,7 +1312,7 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
     elapsedText,
     attemptText,
     objectives: Object.freeze(objectives),
-    discoveries,
+    discoveries: Object.freeze(discoveries.filter((entry) => entry.kind === 'witnessed')),
     sideJobOutcome: sideJob,
     earnedPlans: nextPlans.items,
     earnedPlansNote: nextPlans.note,
@@ -1386,12 +1391,7 @@ function createObjectiveRowNode(doc: Document, obj: CampaignObjectiveView, compa
     meta.appendChild(el(doc, 'span', 'chud-count nm', obj.countText));
   }
   if (obj.coord) {
-    meta.appendChild(el(doc, 'span', 'chud-coord nm', obj.coord));
-  }
-  if (obj.irreversibleBadge) {
-    meta.appendChild(
-      createBadgeNode(doc, compact ? obj.irreversibleBadge : BADGE_IRREVERSIBLE_FULL, 'chud-irrev-chip')
-    );
+    meta.appendChild(el(doc, 'span', 'chud-coord nm', 'Map ' + obj.coord));
   }
   if (meta.children.length > 0) li.appendChild(meta);
   return li;
@@ -1406,7 +1406,7 @@ function createCaptionEntryNode(doc: Document, item: CampaignCaptionItemView): H
   head.appendChild(createBadgeNode(doc, item.badge));
   if (item.staleBadge) head.appendChild(createBadgeNode(doc, item.staleBadge));
   if (item.speaker) head.appendChild(el(doc, 'strong', 'chud-caption-speaker', item.speaker));
-  if (item.coord) head.appendChild(el(doc, 'span', 'chud-coord nm', item.coord));
+  if (item.coord) head.appendChild(el(doc, 'span', 'chud-coord nm', 'Map ' + item.coord));
   head.appendChild(el(doc, 'span', 'chud-caption-time nm', item.timeText));
   row.appendChild(head);
 
@@ -1426,7 +1426,14 @@ function collectVisibleFocusables(container: HTMLElement): HTMLElement[] {
     for (const child of (node.children || []) as unknown as HTMLElement[]) {
       if (!child || isElementHidden(child, container)) continue;
       const tag = String(child.tagName || '').toUpperCase();
-      const isControl = tag === 'BUTTON' || tag === 'A' || tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA';
+      if (node.tagName === 'DETAILS' && !node.hasAttribute('open') && tag !== 'SUMMARY') continue;
+      const isControl =
+        (tag === 'SUMMARY' && node.classList.contains('field-fold')) ||
+        tag === 'BUTTON' ||
+        tag === 'A' ||
+        tag === 'INPUT' ||
+        tag === 'SELECT' ||
+        tag === 'TEXTAREA';
       if (isControl && !isElementDisabled(child) && child.tabIndex >= 0) {
         out.push(child);
       }
@@ -1482,6 +1489,8 @@ export interface CampaignHudControllerOptions {
   readonly showCaptionsToggle?: boolean;
   readonly onCaptionsToggle?: (enabled: boolean) => void;
   readonly onDeploy?: () => void;
+  readonly onFocusLocation?: (coord: SurveyGridCoord) => void;
+  readonly playRecording?: PlayCampaignRecording;
   readonly onAbandonSideJob?: (sideJobId: string) => void;
   readonly onRetryCheckpoint?: (checkpointId: string) => void;
   readonly onFreshRestart?: () => void;
@@ -1591,18 +1600,8 @@ export class CampaignHudController {
   // Book drawer refs
   private readonly _bookTabButtons: Record<CampaignBookTabId, HTMLButtonElement>;
   private readonly _bookTabPanels: Record<CampaignBookTabId, HTMLElement>;
-  private readonly _bookOrderEl: HTMLElement;
-  private readonly _bookStakesEl: HTMLElement;
-  private readonly _bookLossesList: HTMLUListElement;
-  private readonly _bookObjList: HTMLUListElement;
-  private readonly _bookSideJobBox: HTMLElement;
-  private readonly _bookSideJobHead: HTMLElement;
-  private readonly _bookSideJobRule: HTMLElement;
-  private readonly _bookSideJobReward: HTMLElement;
-  private readonly _bookBcastList: HTMLElement;
-  private readonly _bookAddrList: HTMLUListElement;
-  private readonly _bookDiscList: HTMLUListElement;
-  private readonly _bookCaptionList: HTMLElement;
+  private readonly _fieldLog: ReturnType<typeof createCampaignFieldLog>;
+  private readonly _bookBody: HTMLElement;
 
   // Defeat modal refs
   private readonly _defeatBadgeSlot: HTMLElement;
@@ -1681,7 +1680,7 @@ export class CampaignHudController {
     railTitleCol.appendChild(this._liveTitleEl);
 
     const railBtns = el(doc, 'div', 'chud-rail-actions');
-    this.btnBookToggle = makeBtn(doc, 'bt chud-book-btn', 'BOOK', 'Toggle Briefing Book');
+    this.btnBookToggle = makeBtn(doc, 'bt chud-book-btn', 'LOG', 'Mission log (B)');
     this.btnBookToggle.setAttribute('aria-expanded', 'false');
     this.btnCaptionsToggle = makeBtn(doc, 'bt chud-cc-btn', 'CC', 'Toggle Closed Captions');
     this.btnCaptionsToggle.setAttribute('aria-pressed', String(this._captionsEnabled));
@@ -1784,7 +1783,14 @@ export class CampaignHudController {
       options.irreversibleLosses?.length ||
       options.engine.definition.timers?.some((t) => t.defeatOnExpire)
     )
-      briefLeft.appendChild(el(doc, 'div', 'lb chud-sec-lb chud-sec-alert', 'IRREVERSIBLE LOSSES'));
+      briefLeft.appendChild(
+        el(
+          doc,
+          'div',
+          'lb chud-sec-lb chud-sec-alert',
+          this._mission?.id === 'ironbloom-01' ? 'PROTECT THE CONVOY' : 'FAILURE CONDITIONS'
+        )
+      );
     this._briefLossesList = el(doc, 'ul', 'chud-list chud-losses-list');
     briefLeft.appendChild(this._briefLossesList);
 
@@ -1795,6 +1801,14 @@ export class CampaignHudController {
 
     this._briefCpNote = el(doc, 'div', 'chud-cp-note');
     this._briefCpNote.hidden = true;
+    if (this._mission?.index === 1) {
+      const controls = el(doc, 'div', 'chud-first-move');
+      controls.append(
+        el(doc, 'strong', '', 'Moving your units'),
+        el(doc, 'p', '', 'Left-click one unit or drag a box around several. Right-click the ground to send them there.')
+      );
+      briefRight.appendChild(controls);
+    }
     briefRight.appendChild(this._briefCpNote);
 
     briefBody.appendChild(briefLeft);
@@ -1819,29 +1833,24 @@ export class CampaignHudController {
     this.bookDrawer = el(doc, 'aside', 'chud-book-drawer pl');
     this.bookDrawer.setAttribute('role', 'dialog');
     this.bookDrawer.setAttribute('aria-modal', 'false');
-    this.bookDrawer.setAttribute('aria-label', 'Briefing Book');
+    this.bookDrawer.setAttribute('aria-label', 'Mission log');
     this.bookDrawer.hidden = true;
 
     const bookHead = el(doc, 'header', 'chud-book-head');
-    bookHead.appendChild(el(doc, 'h2', 'chud-book-title', 'BRIEFING BOOK'));
+    bookHead.appendChild(el(doc, 'h2', 'chud-book-title', this._mission?.title ?? 'Mission log'));
     const bookHeadActions = el(doc, 'div', 'chud-book-head-actions');
-    if (options.onOpenArchive) {
-      const btnBookArchive = makeBtn(doc, 'bt chud-book-archive', 'ARCHIVE', 'Open Street Archive');
-      btnBookArchive.addEventListener('click', () => this._options.onOpenArchive?.());
-      bookHeadActions.appendChild(btnBookArchive);
-    }
-    this.btnBookClose = makeBtn(doc, 'bt chud-book-close', 'CLOSE', 'Close Briefing Book');
+    this.btnBookClose = makeBtn(doc, 'bt chud-book-close', 'CLOSE', 'Close mission log');
     bookHeadActions.appendChild(this.btnBookClose);
     bookHead.appendChild(bookHeadActions);
 
     const bookTablist = el(doc, 'div', 'chud-book-tabs');
     bookTablist.setAttribute('role', 'tablist');
-    bookTablist.setAttribute('aria-label', 'Briefing Book Sections');
+    bookTablist.setAttribute('aria-label', 'Mission log sections');
 
     const tabLabels: Readonly<Record<CampaignBookTabId, string>> = {
       orders: 'ORDERS',
-      discoveries: 'DISCOVERIES',
-      log: 'AUDIO LOG',
+      discoveries: 'REPORTS',
+      log: 'RADIO',
     };
     const tabButtons = {} as Record<CampaignBookTabId, HTMLButtonElement>;
     const tabPanels = {} as Record<CampaignBookTabId, HTMLElement>;
@@ -1878,57 +1887,22 @@ export class CampaignHudController {
       },
     });
 
-    // Book Orders panel
-    const ordersPanel = tabPanels.orders;
-    ordersPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'ORDER & STAKES'));
-    this._bookOrderEl = el(doc, 'p', 'chud-order-copy');
-    this._bookStakesEl = el(doc, 'p', 'chud-stakes-copy');
-    ordersPanel.appendChild(this._bookOrderEl);
-    ordersPanel.appendChild(this._bookStakesEl);
-
-    ordersPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb chud-sec-alert', 'IRREVERSIBLE LOSSES'));
-    this._bookLossesList = el(doc, 'ul', 'chud-list chud-losses-list');
-    ordersPanel.appendChild(this._bookLossesList);
-
-    ordersPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'OBJECTIVES'));
-    this._bookObjList = el(doc, 'ul', 'chud-list');
-    ordersPanel.appendChild(this._bookObjList);
-
-    this._bookSideJobBox = el(doc, 'div', 'chud-book-sidejob');
-    this._bookSideJobBox.hidden = true;
-    this._bookSideJobBox.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'SIDE STREET'));
-    this._bookSideJobHead = el(doc, 'div', 'chud-book-sj-head');
-    this._bookSideJobRule = el(doc, 'p', 'chud-book-sj-rule');
-    this._bookSideJobReward = el(doc, 'p', 'chud-book-sj-reward');
-    this.btnBookSideJobAbandon = makeBtn(doc, 'bt dg chud-book-sj-abandon', 'ABANDON SIDE JOB');
-    this.btnBookSideJobAbandon.hidden = true;
-    this._bookSideJobBox.appendChild(this._bookSideJobHead);
-    this._bookSideJobBox.appendChild(this._bookSideJobRule);
-    this._bookSideJobBox.appendChild(this._bookSideJobReward);
-    this._bookSideJobBox.appendChild(this.btnBookSideJobAbandon);
-    ordersPanel.appendChild(this._bookSideJobBox);
-
-    ordersPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'BROADCAST BRIEFINGS'));
-    this._bookBcastList = el(doc, 'div', 'chud-bcast-list');
-    ordersPanel.appendChild(this._bookBcastList);
-
-    // Book Discoveries panel
-    const discPanel = tabPanels.discoveries;
-    discPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'KNOWN ADDRESSES & REPORTS'));
-    this._bookAddrList = el(doc, 'ul', 'chud-list chud-addr-list');
-    discPanel.appendChild(this._bookAddrList);
-
-    discPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'WITNESSED DISCOVERIES'));
-    this._bookDiscList = el(doc, 'ul', 'chud-list chud-disc-list');
-    discPanel.appendChild(this._bookDiscList);
-
-    // Book Audio Log panel
-    const logPanel = tabPanels.log;
-    logPanel.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'CAPTIONED SOUNDS & TRANSMISSIONS'));
-    this._bookCaptionList = el(doc, 'div', 'chud-caption-log');
-    logPanel.appendChild(this._bookCaptionList);
-
+    this._fieldLog = createCampaignFieldLog(doc, {
+      panels: tabPanels,
+      mission: this._mission,
+      archive: options.onOpenArchive,
+      play: options.playRecording,
+      focus: options.onFocusLocation
+        ? (coord) => {
+            this.closeBriefingBook();
+            options.onFocusLocation?.(coord);
+          }
+        : undefined,
+    });
+    this.btnBookSideJobAbandon = this._fieldLog.abandon;
     const bookBody = el(doc, 'div', 'chud-book-body');
+    this._bookBody = bookBody;
+    const { orders: ordersPanel, discoveries: discPanel, log: logPanel } = tabPanels;
     bookBody.appendChild(ordersPanel);
     bookBody.appendChild(discPanel);
     bookBody.appendChild(logPanel);
@@ -2239,6 +2213,7 @@ export class CampaignHudController {
   selectBookTab(tabId: CampaignBookTabId): void {
     if (!BOOK_TAB_ORDER.includes(tabId)) return;
     this._bookTab = tabId;
+    this._bookBody.scrollTop = 0;
     this.sync();
   }
 
@@ -2337,6 +2312,7 @@ export class CampaignHudController {
   }
 
   dispose(): void {
+    this._fieldLog.stopRadio();
     this._unsubEngine?.();
     this._unsubEngine = null;
     this._unsubBroadcast?.();
@@ -2421,6 +2397,7 @@ export class CampaignHudController {
     const e = raw as KeyboardEvent;
     const key = e.key;
 
+    if (this._doc.querySelector?.('.campaign-archive-drawer:not([hidden])')) return;
     const activeModal = this._getActiveModalElement();
     if (activeModal) {
       if (key === 'Tab') {
@@ -2475,6 +2452,7 @@ export class CampaignHudController {
     this.defeatBackdrop.hidden = vm.surface !== 'defeat';
     this.debriefBackdrop.hidden = vm.surface !== 'debrief';
     this.bookDrawer.hidden = !vm.briefingBookOpen || vm.surface !== 'live';
+    if (this.bookDrawer.hidden || this._bookTab !== 'log') this._fieldLog.stopRadio();
 
     this.btnBookToggle.setAttribute('aria-expanded', vm.briefingBookOpen ? 'true' : 'false');
     this.btnCaptionsToggle.setAttribute('aria-pressed', vm.captionsEnabled ? 'true' : 'false');
@@ -2485,7 +2463,14 @@ export class CampaignHudController {
         this._renderLiveHud(vm);
         this._lastRail = current;
       }
-      const book = JSON.stringify([this._bookTab, vm.briefing, vm.live.sideJob, vm.discoveries, vm.captions]);
+      const book = JSON.stringify([
+        this._bookTab,
+        vm.briefing,
+        vm.live.sideJob,
+        vm.discoveries,
+        this._retainedCaptions.size,
+        vm.captions,
+      ]);
       if (book !== this._lastBook) {
         this._renderBookDrawer(vm);
         this._lastBook = book;
@@ -2545,7 +2530,7 @@ export class CampaignHudController {
         li.appendChild(createBadgeNode(doc, h.badge));
         li.appendChild(el(doc, 'span', 'chud-hold-label', h.label));
         li.appendChild(el(doc, 'span', 'chud-count nm', h.percentText));
-        li.appendChild(el(doc, 'span', 'chud-coord nm', h.coord));
+        li.appendChild(el(doc, 'span', 'chud-coord nm', 'Map ' + h.coord));
         return li;
       })
     );
@@ -2560,7 +2545,7 @@ export class CampaignHudController {
         li.setAttribute('data-tier', m.tier);
         li.appendChild(createBadgeNode(doc, m.badge));
         li.appendChild(el(doc, 'span', 'chud-marker-label', m.label));
-        if (m.coord) li.appendChild(el(doc, 'span', 'chud-coord nm', m.coord));
+        if (m.coord) li.appendChild(el(doc, 'span', 'chud-coord nm', 'Map ' + m.coord));
         return li;
       })
     );
@@ -2572,7 +2557,7 @@ export class CampaignHudController {
       this._liveSideJobBox.setAttribute('data-sidejob-status', sj.status);
       this._liveSideJobBadgeSlot.replaceChildren(createBadgeNode(doc, sj.badge));
       this._liveSideJobTitle.textContent = sj.title;
-      const metaParts = [sj.countText, sj.coord].filter((p): p is string => Boolean(p));
+      const metaParts = [sj.countText, 'Map ' + sj.coord].filter((p): p is string => Boolean(p));
       this._liveSideJobMeta.textContent = metaParts.join(' · ');
       this.btnSideJobAbandon.hidden = !sj.canAbandon;
       this.btnSideJobAbandon.disabled = !sj.canAbandon;
@@ -2580,7 +2565,9 @@ export class CampaignHudController {
 
     this._liveDiscSlot.hidden = !live.discoveryCountBadge;
     if (live.discoveryCountBadge) {
-      this._liveDiscSlot.replaceChildren(createBadgeNode(doc, live.discoveryCountBadge));
+      const reports = makeBtn(doc, 'bt field-reports-link', live.discoveryCountBadge.label);
+      reports.addEventListener('click', () => this.openBriefingBook('discoveries'));
+      this._liveDiscSlot.replaceChildren(reports);
     }
   }
 
@@ -2610,64 +2597,13 @@ export class CampaignHudController {
         const li = el(doc, 'li', 'chud-loss-row');
         li.setAttribute('data-loss-id', loss.id);
         li.setAttribute('data-loss-kind', loss.kind);
-        li.appendChild(createBadgeNode(doc, loss.badge));
+
         const body = el(doc, 'div', 'chud-loss-body');
         body.appendChild(el(doc, 'strong', 'chud-loss-name', loss.name));
         body.appendChild(el(doc, 'span', 'chud-loss-detail', loss.detail));
         li.appendChild(body);
-        if (loss.coord) li.appendChild(el(doc, 'span', 'chud-coord nm', loss.coord));
-        return li;
-      })
-    );
-  }
 
-  private _renderAddressList(target: HTMLUListElement, addresses: readonly CampaignAddressView[]): void {
-    const doc = this._doc;
-    if (addresses.length === 0) {
-      target.replaceChildren(el(doc, 'li', 'chud-empty-row', 'No surveyed addresses logged yet.'));
-      return;
-    }
-    target.replaceChildren(
-      ...addresses.map((addr) => {
-        const li = el(doc, 'li', `chud-addr-row${addr.stale ? ' is-stale' : ''}`);
-        li.setAttribute('data-address-id', addr.id);
-        li.appendChild(createBadgeNode(doc, addr.badge));
-        const body = el(doc, 'div', 'chud-addr-body');
-        const headText = addr.district ? `${addr.label} — ${addr.district}` : addr.label;
-        body.appendChild(el(doc, 'strong', 'chud-addr-name', headText));
-        const subText = addr.claim ? `${addr.source}: ${addr.claim}` : addr.source;
-        body.appendChild(el(doc, 'span', 'chud-addr-source', subText));
-        li.appendChild(body);
-        if (addr.coord) li.appendChild(el(doc, 'span', 'chud-coord nm', addr.coord));
         return li;
-      })
-    );
-  }
-
-  private _renderBroadcastRecords(target: HTMLElement, records: readonly BroadcastBriefingRecord[]): void {
-    const doc = this._doc;
-    if (records.length === 0) {
-      target.replaceChildren(el(doc, 'p', 'chud-empty-row', 'No broadcast records attached.'));
-      return;
-    }
-    target.replaceChildren(
-      ...records.map((rec) => {
-        const card = el(doc, 'article', 'chud-bcast-card');
-        card.setAttribute('data-broadcast-id', rec.broadcastId);
-        card.appendChild(el(doc, 'h4', 'chud-bcast-title', rec.title));
-        card.appendChild(el(doc, 'p', 'chud-bcast-line', `Order: ${rec.order}`));
-        card.appendChild(el(doc, 'p', 'chud-bcast-line', `Stakes: ${rec.stakes}`));
-        if (rec.mandatoryClues.length > 0) {
-          const ul = el(doc, 'ul', 'chud-bcast-clues');
-          for (const clue of rec.mandatoryClues) {
-            ul.appendChild(el(doc, 'li', 'chud-bcast-clue', clue.text));
-          }
-          card.appendChild(ul);
-        }
-        if (rec.dispatchBoardNote) {
-          card.appendChild(el(doc, 'p', 'chud-bcast-note', rec.dispatchBoardNote));
-        }
-        return card;
       })
     );
   }
@@ -2675,7 +2611,7 @@ export class CampaignHudController {
   private _renderDiscoveryList(target: HTMLUListElement, list: readonly CampaignDiscoveryLogEntry[]): void {
     const doc = this._doc;
     if (list.length === 0) {
-      target.replaceChildren(el(doc, 'li', 'chud-empty-row', 'No discoveries witnessed yet.'));
+      target.replaceChildren(el(doc, 'li', 'chud-empty-row', 'No field reports from your squad.'));
       return;
     }
     target.replaceChildren(
@@ -2690,7 +2626,7 @@ export class CampaignHudController {
           body.appendChild(el(doc, 'span', 'chud-disc-witness', `Witness: ${d.witnessLabel}`));
         }
         li.appendChild(body);
-        if (d.coord) li.appendChild(el(doc, 'span', 'chud-coord nm', d.coord));
+        if (d.coord) li.appendChild(el(doc, 'span', 'chud-coord nm', 'Map ' + d.coord));
         return li;
       })
     );
@@ -2712,11 +2648,7 @@ export class CampaignHudController {
     this._briefOrderEl.textContent = this._options.transmission ? `“${this._options.transmission.text}”` : brief.order;
     this._briefStakesEl.textContent = brief.stakes;
     this._briefStakesEl.hidden = brief.stakes === brief.order;
-    // The objective itself already carries the irreversible mark.
-    const risks = brief.irreversibleLosses.filter(
-      (loss) => !loss.id.startsWith('obj:') || loss.detail !== DEFAULT_MILESTONE
-    );
-    this._renderIrreversibleLossList(this._briefLossesList, risks.length ? risks : brief.irreversibleLosses);
+    this._renderIrreversibleLossList(this._briefLossesList, brief.irreversibleLosses);
     this._briefObjList.replaceChildren(
       ...brief.objectives.map((o) => createObjectiveRowNode(doc, this._pages ? { ...o, coord: null } : o, false))
     );
@@ -2727,7 +2659,6 @@ export class CampaignHudController {
   }
 
   private _renderBookDrawer(vm: CampaignHudViewModel): void {
-    const doc = this._doc;
     for (const tabId of BOOK_TAB_ORDER) {
       const selected = tabId === this._bookTab;
       const btn = this._bookTabButtons[tabId];
@@ -2740,35 +2671,7 @@ export class CampaignHudController {
       syncRovingTabindex(tablist, 'button', (node) => node.getAttribute('aria-selected') === 'true');
     }
 
-    this._bookOrderEl.textContent = vm.briefing.order;
-    this._bookStakesEl.textContent = vm.briefing.stakes;
-    this._renderIrreversibleLossList(this._bookLossesList, vm.briefing.irreversibleLosses);
-    this._bookObjList.replaceChildren(...vm.live.objectives.map((o) => createObjectiveRowNode(doc, o, false)));
-
-    const sj = vm.live.sideJob;
-    this._bookSideJobBox.hidden = !sj;
-    if (sj) {
-      this._bookSideJobHead.replaceChildren(
-        createBadgeNode(doc, sj.badge),
-        el(doc, 'strong', 'chud-book-sj-title', sj.title),
-        el(doc, 'span', 'chud-coord nm', sj.returnCoord ? `${sj.coord} → ${sj.returnCoord}` : sj.coord)
-      );
-      this._bookSideJobRule.textContent = sj.physicalRule;
-      this._bookSideJobReward.textContent = sj.rewardPaid ? `Paid: ${sj.rewardSummary}` : `Favor: ${sj.rewardSummary}`;
-      this.btnBookSideJobAbandon.hidden = !sj.canAbandon;
-      this.btnBookSideJobAbandon.disabled = !sj.canAbandon;
-    }
-
-    this._renderBroadcastRecords(this._bookBcastList, vm.briefing.broadcastRecords);
-    this._renderAddressList(this._bookAddrList, vm.briefing.knownAddresses);
-    this._renderDiscoveryList(this._bookDiscList, vm.discoveries);
-
-    const allCaptions = [...this._retainedCaptions.values()];
-    if (allCaptions.length === 0) {
-      this._bookCaptionList.replaceChildren(el(doc, 'p', 'chud-empty-row', 'No captioned sounds received yet.'));
-    } else {
-      this._bookCaptionList.replaceChildren(...allCaptions.map((c) => createCaptionEntryNode(doc, c)));
-    }
+    this._fieldLog.render(vm, this._retainedCaptions);
   }
 
   private _renderDefeatModal(defeat: CampaignDefeatView): void {

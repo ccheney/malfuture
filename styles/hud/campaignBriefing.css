@@ -140,3 +140,22 @@
 .chud-rail .bt.chud-guide-button{min-height:23px;padding:2px 6px;font-size:10px;line-height:1;}
 .chud-rail .chud-guide-button[aria-pressed='true']{border-color:#48bfd4;color:#8eeaf8;}
 .chud-guide .chud-guide-button:last-child{font-size:16px;}
+
+.chud-first-move {
+  border-inline-start: 2px solid var(--voltaic);
+  background: #0c2633;
+  padding: 10px 14px;
+  margin-top: 14px;
+  color: #e5f1fc;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.chud-first-move strong { color: #87f2ff; }
+.chud-first-move p { margin: 3px 0 0; }
+.chud-rail .chud-guide { flex: none; padding: 10px; background: #0c2633; border: 0; border-inline-start: 2px solid var(--voltaic); }
+.chud-rail .chud-guide[hidden] { display:none; }
+/* Keep the first movement lesson free of optional work. */
+.chud-rail:has(.chud-guide:not([hidden]):is([data-lesson='select'],[data-lesson='move'])) .chud-sidejob-bar[data-sidejob-status='available'] {display:none;}
+@media (max-height:650px) {
+  .chud-first-move { order:-1; margin-top:0; padding:6px 10px; }
+}

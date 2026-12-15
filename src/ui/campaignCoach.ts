@@ -31,8 +31,8 @@ type Lesson =
   | 'book';
 
 const help: Record<Lesson, [string, string]> = {
-  select: ['Select a unit', 'Left-click one of your units on the ground.'],
-  move: ['Move out', 'Right-click open ground near the first objective marker.'],
+  select: ['Select a unit', 'Left-click a unit or drag a box around several. Right-click open ground to move them.'],
+  move: ['Move out', 'Right-click open ground to move the selected units. Drag a box to select a group.'],
   pan: ['Look ahead', 'Hold W, A, S or D to move the camera toward your objective.'],
   squad: ['Move as a squad', 'Hold the left mouse button and drag a box around several units.'],
   zoom: ['Check the route', 'Scroll the mouse wheel to zoom out for a wider view.'],
@@ -49,7 +49,10 @@ const help: Record<Lesson, [string, string]> = {
   research: ['Improve your forces', 'Open Research and choose an available upgrade.'],
   repair: ['Restore a structure', 'Choose Repair, then select a damaged friendly building.'],
   upgrade: ['Expand the yard', 'Select your yard and choose an available tier upgrade.'],
-  book: ['Review the mission', 'Open Book in the orders panel for objectives, reports and discoveries.'],
+  book: [
+    'Review the mission',
+    'Open the mission log with B. Orders show your next stop. Radio replays calls you’ve received.',
+  ],
 };
 
 const preferenceKey = 'malfuture.campaign.controls.v1';
@@ -79,7 +82,13 @@ export class CampaignCoach {
       /* Private browsing still allows a guide for this match. */
     }
     const { index, chapterPlans, economy } = mission;
-    if (index === 1) this.lessons.push('select', 'move', 'pan', 'squad', 'zoom', 'advance');
+    if (index === 1) {
+      // Chapter one is also the way back into the game after a break. A move
+      // from a previous run or another faction must not skip the first prompt.
+      this.learned.delete('select');
+      this.learned.delete('move');
+      this.lessons.push('select', 'move', 'pan', 'squad', 'zoom', 'book', 'advance');
+    }
     if (index === 2) this.lessons.push('minimap');
     if (index >= 2 && economy.basePreset !== 'none') {
       if (chapterPlans.buildings.length) this.lessons.push('construct');
@@ -123,7 +132,10 @@ export class CampaignCoach {
     this.toggle = button('GUIDE', 'Toggle field guide', () => this.enable(this.disabled || !this.next()));
     this.toggle.setAttribute('aria-pressed', String(!this.disabled && !!this.next()));
     rail.querySelector('.chud-rail-actions')?.appendChild(this.toggle);
-    rail.appendChild(this.panel);
+    const orders = rail.querySelector('.chud-obj-list');
+    if (orders?.after) orders.after(this.panel);
+    else rail.appendChild(this.panel);
+    if (index === 1) this.draw();
   }
   private next() {
     return this.lessons.find((l) => !this.learned.has(l));
@@ -137,7 +149,7 @@ export class CampaignCoach {
   }
   private enable(value: boolean) {
     this.disabled = !value;
-    if (value && !this.next()) for (const l of this.lessons) this.learned.delete(l);
+    if (value) for (const l of this.lessons) this.learned.delete(l);
     this.save();
     this.draw();
   }
@@ -181,8 +193,10 @@ export class CampaignCoach {
     const id = this.disabled ? undefined : this.next();
     let [title, text] = id ? help[id] : ['', ''];
     if (id === 'select' && this.mission.id === 'ironbloom-01')
-      text = 'Left-click one of your K-9 Strikers or the Cybertruck.';
-    if (id === 'move' && this.mission.id === 'ironbloom-01') text = 'Right-click the road near May’s lay-by at B3.';
+      text =
+        'Left-click a K-9 Striker or the Cybertruck, or drag a box around several vehicles. Right-click the road to move.';
+    if (id === 'move' && this.mission.id === 'ironbloom-01')
+      text = 'Right-click the road near May’s lay-by to move. To send more vehicles, drag a box around them first.';
     if (id === 'construct' && state?.placing)
       text = 'Move the footprint onto valid ground and left-click to place the building.';
     if (state && id && ['move', 'advance', 'waypoint', 'group'].includes(id) && !selected) [title, text] = help.select;
@@ -190,6 +204,7 @@ export class CampaignCoach {
     if (this.last === text) return;
     this.last = text;
     this.panel.hidden = !text;
+    this.panel.dataset.lesson = id ?? '';
     this.toggle.setAttribute('aria-pressed', String(!!text));
     this.title.textContent = title;
     this.copy.textContent = text;

@@ -389,10 +389,13 @@ test('pre-play briefing shows stakes, named irreversible losses, surveyed addres
     // Verify briefing renders order, stakes, named irreversible losses, and ONLY surveyed addresses
     const briefText = collectVisibleText(hud.briefingModal as unknown as NodeLike);
     assert.ok(briefText.includes('Six minutes past'));
-    assert.ok(briefText.includes('IRREVERSIBLE LOSSES'));
+    assert.ok(briefText.includes('PROTECT THE CONVOY'));
+    assert.doesNotMatch(briefText, /IRREVERSIBLE|This choice is final/);
+    assert.match(briefText, /Left-click one unit or drag a box.*Right-click/);
     assert.ok(briefText.includes('Brother (Shift Bus Two)'));
     assert.ok(briefText.includes('Gate 47 Shift Whistle'));
-    assert.ok(briefText.includes('All four search units lost'));
+    assert.ok(briefText.includes('Keep at least one search vehicle'));
+    assert.ok(briefText.includes('Losing either bus ends the mission.'));
     assert.ok(briefText.includes("May's lay-by"));
     assert.ok(briefText.includes('Gate 47'));
     assert.ok(briefText.includes('DETACHMENT'));
@@ -471,9 +474,14 @@ test('concise live HUD shows status, counts, clocks, holds, and delivery markers
       'Live HUD must show delivery/parcel marker'
     );
     assert.ok(liveText.includes('SIDE LIVE') && liveText.includes('ABANDON'));
-    assert.ok(liveText.includes('3 LOGGED'), 'Live HUD shows witnessed/logged count without spoiling hidden totals');
+    assert.ok(liveText.includes('2 FIELD REPORTS'), 'Public dispatches are not discoveries');
+    hud.liveRail.querySelector<HTMLButtonElement>('.field-reports-link')!.click();
+    const reports = collectVisibleText(hud.bookDrawer as unknown as NodeLike);
+    assert.match(reports, /Reported by Striker 1/);
+    assert.doesNotMatch(reports, /WITNESSED|IRREVERSIBLE/);
+    hud.closeBriefingBook();
     assert.equal(liveText.includes('/2') && liveText.includes('LOGGED /'), false);
-    assert.ok(liveText.includes('FINAL'), 'Irreversible milestones carry explicit FINAL text label');
+    assert.ok(liveText.includes('DEADLINE'), 'A timer that ends the mission must be identified');
 
     // Strictly ZERO instructional copy and ZERO build/transport jargon on direct-DOM live HUD!
     const combinedLiveSurface = `${liveText} ${collectVisibleText(hud.captionStrip as unknown as NodeLike)}`;
@@ -559,8 +567,12 @@ test('skipped opening film or broadcast leaves identical mandatory orders, stake
     const bookOrdersText = collectVisibleText(hudSkipped.bookDrawer as unknown as NodeLike);
     assert.ok(bookOrdersText.includes('Number Nine'), 'Skipped opening film must stay in briefing book');
     assert.ok(bookOrdersText.includes('The Missing Note'), 'Skipped broadcast title must stay in briefing book');
-    assert.ok(bookOrdersText.includes('Order:'), 'Skipped broadcast order must stay in briefing book');
-    assert.ok(bookOrdersText.includes('Stakes:'), 'Skipped broadcast stakes must stay in briefing book');
+    assert.doesNotMatch(bookOrdersText, /IRREVERSIBLE|This choice is final/);
+    assert.match(bookOrdersText, /Current order/);
+    for (const record of vmSkip.briefing.broadcastRecords) {
+      assert.ok(bookOrdersText.includes(record.order));
+      assert.ok(bookOrdersText.includes(record.stakes));
+    }
     assert.ok(bookOrdersText.includes('Bell'), 'Skipped broadcast mandatory clue must stay in briefing book');
 
     hudSkipped.selectBookTab('discoveries');

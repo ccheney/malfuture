@@ -4645,6 +4645,7 @@ async function main(): Promise<void> {
       return sim;
     },
     getSim: () => sim,
+    focusLocation: (x, z) => camera.jumpTo(x, z),
     getControls: () => ({
       selectedIds: uiState.selectedIds,
       cameraX: camera.targetX,
