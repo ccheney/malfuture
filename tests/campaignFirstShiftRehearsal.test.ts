@@ -734,8 +734,16 @@ describe('Issue #401: Ironbloom First Shift end-to-end rehearsal', () => {
 
       // Tab wraps inside pre-play briefing modal
       sendKey(hudM1.btnDeploy, 'Tab');
-      assertFocused(hudM1.btnBriefingDesk, 'Tab inside briefing reaches Desk');
-      sendKey(hudM1.btnBriefingDesk, 'Tab', { shiftKey: true });
+      const planTab = hudM1.briefingModal.querySelector<HTMLElement>('#plan-tab-mission')!;
+      const mapTab = hudM1.briefingModal.querySelector<HTMLElement>('#plan-tab-map')!;
+      assertFocused(planTab, 'Tab from Deploy reaches the mission tabs');
+      sendKey(planTab, 'ArrowRight');
+      assertFocused(mapTab, 'ArrowRight opens the sector map');
+      assert.equal(hudM1.briefingModal.querySelector<HTMLElement>('#plan-map')!.hidden, false);
+      sendKey(mapTab, 'Escape');
+      assertFocused(planTab, 'Escape returns to orders without deploying');
+      assert.equal(m1Engine.briefingPaused, true);
+      sendKey(planTab, 'Tab', { shiftKey: true });
       assertFocused(hudM1.btnDeploy, 'Shift+Tab inside briefing wraps to Deploy');
 
       // Escape deploys and resumes clock with focus restored onto btnBookToggle
