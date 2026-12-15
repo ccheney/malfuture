@@ -1,181 +1,127 @@
 {
-  "generator": "OpenAI built-in image generation",
+  "source": "Midjourney",
+  "selection": "User-selected PNG masters",
   "artDirectory": "assets/campaign/broadcasts",
-  "templates": {
-    "environment": "A single wide landscape 16:9 full bleed keyframe for the original MALFUTURE RTS campaign. Match the attached game's loading illustration as style reference only. Premium hand-drawn cel-painted science fiction, fine confident dark ink contours, beautiful layered perspective with an expressive, very legible subject, luminous small accents, rich dark blue gunmetal, hard-edged shapes, painterly atmosphere and sharp foreground detail. Vesper is a densely inhabited cyberpunk port megacity of stacked transit viaducts, monolithic angular towers with grids of amber habitation lights, cyan wayfinding strips, industrial machinery, green mineral veins and rain. The images should tell an intimate story. Keep critical detail centered inside the middle 70 percent, with a little quiet space at top left and bottom edge for game UI. No overlay, typography, readable lettering, logos, title, montage, borders, or watermark. No photo or 3D render. ",
-    "cinematic": "Create a single landscape 16:9 grounded cinematic sci-fi matte painting for an original AAA strategy game. Treat this as live-action production concept art, with real actors and practical built props. Physically believable shapes, atmospheric perspective, muted blue slate and warm amber film grade, selective turquoise neon in the architecture, believable restrained lighting, rich texture, worn painted metal, rain. Soft blended edges with fine brush texture like a realist oil painting. No anime, manga, cartoon, graphic novel, hard outlines, cel shading, big eyes, cute androids, airbrushed glamour or hyper-saturated color. No text, typography, UI, titles, letterboxing, watermarks or logos. The game's loading screen is an architectural reference ONLY for the futuristic angular towers, stacked overpasses, glowing green minerals and silhouette of the central spire. Ignore its rendering technique. Keep key details in the central 70 percent."
-  },
+  "encoding": "Full-resolution 2944 × 1648 progressive JPEG, quality 94, 4:4:4 chroma. No cropping or resizing.",
   "images": [
     {
       "file": "of-01-red-bathing-cap.jpg",
       "name": "The driver backs up",
-      "template": "cinematic",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "Inside a worn blue municipal commuter tram, looking out past the profile of the driver in right foreground, an industrial automaton with a faceted ivory ceramic face, two tiny dark camera lenses inset as eyes, cylindrical joints and a practical navy transit uniform and peaked cap. The tram driver turns back. Just through the window a real seven year old boy in a mustard yellow hooded rain slicker runs along an elevated station platform in rain, one palm against the pane. His mother in a petrol blue raincoat catches him by the hood. Natural candid worried expressions, small pensive eyes, believable anatomy. A small red rubber swimming cap lies on an empty blue vinyl seat in the bottom right. Behind them a busy evacuation port with interlocking railways and cyberpunk megatowers. Moody morning light, human warmth, urgent.",
-      "sha256": "b52359944aab8909f928b9a890786dce54108ed64f9fcf4566094bf7dc08984e"
+      "sourceFile": "of-01-red-bathing-cap.png",
+      "sourceSha256": "e5d95475644e5353de177253ebb5ecd2cc85d4d00c4f2d85f62bdc6e3314a258",
+      "sha256": "6b8aeb4a4aaef21ff7a873f599cee030012b0526b9d88a6e099bb800d09acfe9"
     },
     {
       "file": "of-02-municipal-pool.jpg",
       "name": "The high board",
-      "template": "cinematic",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "Wide architectural shot. Inside an empty lap pool facility suspended between two rain-slick megatowers the only person is a small distant silhouette of an adult woman in a navy athletic one-piece swimsuit, seen from far away against a giant window, poised on the high board looking out. No foreground people. A single immense white evacuation ship climbs vertically from the futuristic industrial harbor beyond the glass. Warm engine light reflected in the turbulent water and glazed tiles. Use realistic restrained desaturated color and strong contrast.",
-      "sha256": "960bb5350c5be821a3483e6d72ff2a4af6a3ae3cc55b7859cce0e4f93c51a6d0"
+      "sourceFile": "of-02-municipal-pool.png",
+      "sourceSha256": "5df4d83201ab347315eb0c07fc618816eef8bb23379f3e252a4f9dfaa5abb039",
+      "sha256": "4eda759c8e65c53ca16c4b8e967d12ee36bcd4dad116562fb0af0476074c79b5"
     },
     {
       "file": "of-03-second-circuit.jpg",
       "name": "Eighty-three years later",
-      "template": "environment",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "83 years after the flood, morning rain. A three-quarter view from a pier looking down on the very first twin white headlights of an old streamlined, weathered orange and blue angular sci-fi commuter light-rail tram emerging from a dark tunnel up a ramp through teal foaming floodwater under vast stacked maglev flyovers. Sunken municipal lap pool with lane stripes and corroded diving board visible down in the water, underwater lane stripes. Extraordinarily dense tall cyan and amber megatowers and a green crystal seam turning chalk white.",
-      "sha256": "fa7b844e645c97964a3b93dc0b178f0ed7ee38d843660c405b3993b585bc2449"
+      "sourceFile": "of-03-second-circuit.png",
+      "sourceSha256": "b44b8da16960aa40240706d516c45ac8db8aa00fcf55f47e5f6fee91132cddc5",
+      "sha256": "56ceb6b7b2be3ed1014ac36f332ea5239a893908cacb9ca699e96defd6e87133"
     },
     {
       "file": "of-04-anyone-for-the-baths.jpg",
       "name": "Anyone for the baths?",
-      "template": "cinematic",
-      "references": [
-        "assets/loading-bg.jpg",
-        "of-01-red-bathing-cap.jpg"
-      ],
-      "scene": "The same municipal driver from the second reference 83 years later. Close view of the same weathered faceted ivory ceramic mask, two small dark camera lenses, articulated metal neck and faded navy transit cap, turning over its shoulder to look down completely empty rows of damaged blue seats. No humans. A scrap of red rubber hanging from the mirror. A tidal rush of green harbor water from the flooded floor is draining out the open right hand doors onto the now dry quay. The dense cyberpunk port skyline visible beyond. Lonely, quiet and tactile.",
-      "sha256": "03d54bd7cb2fdf1744da0954e9101225cbf14298c69fc6c0c336ddbfc14aff9c"
+      "sourceFile": "of-04-anyone-for-the-baths.png",
+      "sourceSha256": "dc04ce529e255eebe323280760c4374e86c0bdaaa6b497d3926139840d799177",
+      "sha256": "b580e642eb104e79ffb5bda9233dc59cdc89ccd5c1dd31d947035bdaa05309c2"
     },
     {
       "file": "of-05-five-waiting-vehicles.jpg",
       "name": "Five advance parties",
-      "template": "environment",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "Street-level low angle along wet metal pavement at the harbor. Five very distinct small autonomous vehicles gathering together at the open orange door of a flooded tram at the left edge: a powerful dark low wedge armored truck with orange trim, a tiny sharp faceted translucent blue-glass courier bike, a small intricate many-legged organic armored praying mantis scout crawling from a drain, a gleaming angular gold executive hovercar on blue thrusters, a bulky rust-red salvage pickup with one kitchen chair bolted to the bed. Rain reflections on futuristic street, cyan overhead maglev.",
-      "sha256": "bb9949ef1611a6dbba545409e69ff4f1f4717b9ad3ecddb006d62152371a6f27"
+      "sourceFile": "of-05-five-waiting-vehicles.png",
+      "sourceSha256": "d6d068210c93947574d82bd32ebe813b27c7d15472216cbaed6d8c7388bad829",
+      "sha256": "b957f906db3f495539bec82cea7de38a1ea059eb35700d522957986b4a559959"
     },
     {
       "file": "of-06-intact-vesper-two-notes.jpg",
       "name": "The city around the sea",
-      "template": "environment",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "Epic aerial establishing shot from just above the highest spire. The IMMENSE futuristic port megacity of Vesper at blue hour, with an unbroken horizon. This is a city of towering cyberpunk skyscrapers, narrow downtown waterways, hundreds of lit footbridges, overlapping levels of looping elevated maglev lanes with continuous neon cyan edge light tracing an S across the frame. A giant resonator spire glowing cyan and orange anchors the right third. Bright green Vitrix crystals push through the wet elevated roads. The megacity wraps around a polar sea with an orange dusk rim far in the distance, the skyline gets smaller until it joins into one line of light. No space or broken terrain.",
-      "sha256": "84c53d8d2372f01d02ed4e91ede5a7709dd63d3fab58ced79508466e22c8aafe"
+      "sourceFile": "of-06-intact-vesper-two-notes.png",
+      "sourceSha256": "6e277a0727c586cb8b4788dfb4787a1ad003028e49fa3c51971b2f732adbb458",
+      "sha256": "006c6e568bb61df5014b91fbd1be0a15707b6b6bc382fd7747ade16b7d8399c5"
     },
     {
       "file": "b1-missing-note.jpg",
       "name": "The Missing Note",
-      "template": "environment",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "At the glowing cyan ticket kiosk at Pentad Concourse, an orange battered futuristic yellow cab with its glove compartment open, friendly small round robot head passenger peering out at the ticket-seller robot through the window. Salvager in navy mechanic overalls, metal arms, leans on roof. Hundreds of small cybernetic commuters on stacked platforms stand still against the immense sweeping luminous Resonator tower above the sprawl. Blue evening rain. Focus on the small passenger.",
-      "sha256": "0cecad00825ba887a4c6d186363a0039b2008a658505260483609e5768c3b284"
+      "sourceFile": "b1-missing-note.png",
+      "sourceSha256": "53601fa26120e22bc2c81f04b3114f1ecc42956a9c1e5712bc6994028dc63fa3",
+      "sha256": "d93d19fd92a035e922ee36234fc056f26018060586ea1cea4c07e1a59341dc26"
     },
     {
       "file": "b2-night-service.jpg",
       "name": "Night Service",
-      "template": "environment",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "A small forlorn autonomous wheeled street sweeper, scuffed orange and off-white metal rounded shell, two asymmetrical glass optical sensors and long frayed circular wire broom sweeping a spotless little square of pavement, alone below a solitary white call lamp at the broken end of an elevated off-ramp. Emotional intimate wide shot at street level, the ghost of a blue glass courier bike passing on the maglev bridge nine levels above. A dizzying vertical maze of rainy neon high-rises and suspended roads. Single white pool of light.",
-      "sha256": "a37de92ce19d980b34f3588c9d3d125f55c811c5474a1380211b60b3b6317696"
+      "sourceFile": "b2-night-service.png",
+      "sourceSha256": "17428372cd175108070ec8901c9cea3b097071b40fb70b3eaf59a8ec69cc86cf",
+      "sha256": "51ff5d2ea37567182b163b7c99c18f35be9610dd5fccf5e220aeed39934ffa5b"
     },
     {
       "file": "b3-public-hearing.jpg",
       "name": "Ticket six hundred and one",
-      "template": "cinematic",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "In a grand civic train station filled with galleries of mechanical citizens, an angular gold full-face metal android official in a severe black coat, holding a tiny folded paper bird in his gloved hand, stands on the steps in profile at a microphone across from a warm mobile kitchen on a huge rusty truck. The kitchen itself IS the mayor, with a speaking grille, screen door and single amber-lit lens, pots, pans and pendent lamps. No humans anywhere, extinct. Through the station glass see the luminous layered transit lines of a cyberpunk port megacity. Warm light from the kitchen reflects on the angular smooth metal gold faceplate. Focus on the quiet, intimate moment of decision.",
-      "sha256": "5f7ac6df253a5de4c118eb02af4fcc2605295d66aaa8b7e410958f2d51931e5f"
+      "sourceFile": "b3-public-hearing.png",
+      "sourceSha256": "98e8b387bf3e2fa546980cb0299cf814665cc63e393f8e97be177a5390b079d6",
+      "sha256": "7d18b03e1b9a6d15644685111a21cfe702d6c3cd0ed5a83d14a41690d5cddb3c"
     },
     {
       "file": "ironbloom.jpg",
       "name": "Ironbloom · The Names Inside",
-      "template": "cinematic",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "At street level inside the west gate of a vast iron foundry, glowing casting furnaces illuminating a colossal orange-and-black segmented sliding industrial gate and a worn gear clock. Two chalk boot outlines drawn on the wet metal floor in the foreground. A stocky orange mining mech with workman's hands reaches toward the viewer, with a tiny orange spider-shaped welding maintenance robot beside it. Across the gate a cyan urban megacity in rainy haze. All citizens are machines, no humans.",
-      "sha256": "f9fedf57c516dda6c01c56e8a165f97f1c356d4fc953ae529faddc48f1357305"
+      "sourceFile": "ironbloom.png",
+      "sourceSha256": "27488d7550c4fee400e0d5ad1bd16328cd94e2dc8d13947593a3d1ac3d173515",
+      "sha256": "207893c7ddbb1ee1b24ff50eb34243d2d6ed274d2df48812e9c47257d9404d8e"
     },
     {
       "file": "glassbone.jpg",
       "name": "Glassbone · Proof of Delivery",
-      "template": "cinematic",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "Night rain at Saint Orra's teaching hospital in a dense futuristic metropolis. Two sleek motorcycle-sized many-faceted triangular couriers made of translucent pale blue glass and dark metal are reflected twice in a pair of mysterious green tinted revolving glass hospital doors. One waits for the other. On a high maglev track a thread of light jumps between wet towers. An intimate and melancholy moment, deep cyan optical caustics, no humans.",
-      "sha256": "1bb187542c34c955b91950cdd131be5995b40592017bda5d89360584cb489c12"
+      "sourceFile": "glassbone.png",
+      "sourceSha256": "a04db49bc3cac9af02295e0f6807d9498cb3966b505a06927224c200aa15d455",
+      "sha256": "ae6f2a5aa8ed45c43cd212eef5851f8f70ef90f13601832452d434e46970ee07"
     },
     {
       "file": "chitin.jpg",
       "name": "Chitin · A Private Sunrise",
-      "template": "cinematic",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "A tender intimate moment between two elegant living mantis-like aliens, a tiny curled-up independent bronze mantis in a hollow beside a tin cup and a much larger angular six-limbed arthropod with an iridescent obsidian chitin shell, parted by a wall of luminous green mineral roots and rusted mining equipment. Extreme scale contrast. Far beyond the cave, futuristic mining arcologies and layers of skybridges in the rain. Soft bioluminescent green. No humans.",
-      "sha256": "86784a58bfa76f226309022736635ec63c7c4f5f213110cd08417b4c588d09f9"
+      "sourceFile": "chitin.png",
+      "sourceSha256": "ab2ba6ddd319a5a3515ab9524f3d2822e2481d55e39d4b2762e57bc7109c3c91",
+      "sha256": "ead074471a2b8eb2c5693eb8c6879b78337d3e7b4352d81d820ad2e95adb446d"
     },
     {
       "file": "aurelia.jpg",
       "name": "Aurelia · A room with a view",
-      "template": "cinematic",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "An elegant, weathered two-part gold metal android face mask with a seam down the center and tiny blue optical sensors on an old polished claims office desk beside a copper telephone and a tiny paper crane. Behind the desk a single empty green upholstered chair and huge panoramic window with the glinting cyberpunk harbor and sunbeams breaking through storm clouds. Amber light on gold, intimate painterly still life, no humans.",
-      "sha256": "2205c114eaac14144348822972c3ecf5013be7bcf5aa5a96af178485547d7191"
+      "sourceFile": "aurelia.png",
+      "sourceSha256": "5689139fccd728e12da9d48659b9e58efdf21dad51243990ebff19b6e0f5dec5",
+      "sha256": "4b1cd66d7a12fb697c5d1083a1855610e4eec5c5403706c87f8571d9dcf2f5bb"
     },
     {
       "file": "rustborn.jpg",
       "name": "Rustborn · House on Wheels",
-      "template": "cinematic",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "A huge long-haul salvage convoy snakes through a wet elevated highway interchange. A roadhouse kitchen converted into an enormous rust-red eight-wheeled truck is the focus, its warm serving window, pots and curtains blowing in the wind; tow rigs and salvaged American school buses on giant tractor wheels follow. Dirty diesel, repair lights, heavy tread, a hand-painted road stripe in foreground leads to soaring cyberpunk port megacity far away. No humans.",
-      "sha256": "005265334dd56ebbfda08225f451b53c03070b1fb2ece0736eea9600bb5dfc10"
+      "sourceFile": "rustborn.png",
+      "sourceSha256": "eae952982398e46c158aa1da1bdaa71058c53768d81cd7e00b5e9a343560ce8e",
+      "sha256": "2d65f402d1987f388f556f92bfc069815db7bbaa6301d9ba9b45e01da0deb462"
     },
     {
       "file": "yard.jpg",
       "name": "The White Line",
-      "template": "cinematic",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "The old industrial launch workshop at the center of the city, through an immense open hangar door with sweeping elevated roads outside. A little knee-high quadruped Ironbloom courier robot, orange industrial metal, four sturdy mechanical legs, is standing at a white line carrying a case of intricate nested gyroscope rings with a dark singularity on its open tray. One big amber work lamp over the lathe. Light from a line of white street lamps receding up the hill. No humans.",
-      "sha256": "29e033b232e73f276303105f64c13d388b0dc23c31b6994aaf0e9614069bb6e9"
+      "sourceFile": "yard.png",
+      "sourceSha256": "16fb0eb2e881f3abac35cd6d2a2004892a1bed20b6129d9b1d120365d1079a1c",
+      "sha256": "c95cf10b26460a30b5da2719077f636fe9151f68ddc773355f87f4aad5a5e955"
     },
     {
       "file": "fracture.jpg",
       "name": "The Fracture",
-      "template": "cinematic",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "A dramatic wide cinematic moment of a planetary city breaking apart. View across a canal at a corner glass-fronted laundromat with a row of round washing machines, the building itself and its entire street rising into the air, shedding water and rubble. In the foreground a hovering cylinder of water pours upward from an open drain cover, tiny silver fish turning inside. Illuminated cyberpunk megatowers and stacked viaducts rising on great slabs of rock at different heights in the distance. Blue-green dawn and intense golden light in the fissures. No people.",
-      "sha256": "a39cde6a73b55eaba1903ec92f6924fbc2911739f8bde55edd247762b35945e2"
+      "sourceFile": "fracture.png",
+      "sourceSha256": "b09ea61b190215e002e7ed16a6451e1548d6bf9950952bf3dea9237815ee806e",
+      "sha256": "98e20c154b786abb8ddf3cdd1c07c49761d22f8a9b7e3aae6a376b4242b69e17"
     },
     {
       "file": "landing.jpg",
       "name": "The view from the landing",
-      "template": "cinematic",
-      "references": [
-        "assets/loading-bg.jpg"
-      ],
-      "scene": "A quiet devastating reveal after the city was lifted into orbit. A broken wet highway with a bent road sign ending at the ragged cliff in the foreground, a small apartment block with lights still on in its windows. Stars rising in the gap. A colossal intact ocean planet with three distinct radiant fractures near its north pole fills the background, other city districts on drifting rock shelves in between, glistening particles of ice. Cyan and amber edge lights. Grounded painterly space opera matte painting, no people.",
-      "sha256": "f2b574ebe8a4a6acbff63139c2bf3d94857b1b4e9f1f7e3c7ab9e795a8730b31"
+      "sourceFile": "landing.png",
+      "sourceSha256": "54edc61d1fc632489507e2910397710b89e99a7f8c0d26388ff7d325c09c0a64",
+      "sha256": "ad23aae02a61034a57db562c64279d2059624143c64a02e7ec82bdc2aef12aa3"
     }
   ]
 }
