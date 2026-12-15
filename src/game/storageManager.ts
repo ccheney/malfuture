@@ -6,6 +6,7 @@
  * - Zero runtime npm dependencies
  */
 
+import { legendRoster } from './legendRoster.js';
 import {
   SAVE_SLOT_IDS,
   LEGACY_AUTOSAVE_KEY,
@@ -259,6 +260,7 @@ interface IdbCampaignRecord {
 }
 
 export class StorageManager {
+  legends = legendRoster();
   _options: StorageManagerOptions;
   _useWorker: boolean;
   _legacyKey: string;
@@ -1234,6 +1236,7 @@ export class StorageManager {
       nowIso,
       markInterruptedRuns: options.markInterruptedRuns,
     });
+    this.legends = legendRoster(parsed.store);
     this._campaignSequence = Math.max(this._campaignSequence, parsed.sequence);
 
     if (parsed.quarantinedRaw) {
@@ -1295,6 +1298,7 @@ export class StorageManager {
       // Phase 1: commit new envelope to PRIMARY (if interrupted here, BACKUP remains valid & intact).
       await adapter.write(CAMPAIGN_PROFILE_STORAGE_KEY, serialized);
       this._campaignSequence = sequence;
+      this.legends = legendRoster(store);
 
       // Phase 2: advance BACKUP shadow copy (best-effort; PRIMARY is already safely committed).
       try {
@@ -1344,6 +1348,7 @@ export class StorageManager {
       }
     }
     this._campaignSequence = 0;
+    this.legends = {};
     return { ok: true, platform: adapter.platform, backend: adapter.backendName };
   }
 
