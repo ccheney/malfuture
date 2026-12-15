@@ -1,6 +1,6 @@
 {
   "source": "Midjourney",
-  "selection": "User-selected PNG masters",
+  "selection": "Selected campaign PNGs and additional angles from the same approved render batches",
   "artDirectory": "assets/campaign/broadcasts",
   "encoding": "Full-resolution progressive JPEG, quality 94, 4:4:4 chroma. No cropping or resizing.",
   "images": [
@@ -35,9 +35,13 @@
     {
       "file": "of-05-five-waiting-vehicles.jpg",
       "name": "Five advance parties",
-      "sourceFile": "of-05-five-waiting-vehicles.png",
-      "sourceSha256": "d6d068210c93947574d82bd32ebe813b27c7d15472216cbaed6d8c7388bad829",
-      "sha256": "b957f906db3f495539bec82cea7de38a1ea059eb35700d522957986b4a559959"
+      "sourceFile": "Vehicle-PNG/of-05-five-waiting-vehicles.png",
+      "sourceSha256": "f9c859e5c58e8086b042bd292ae6b8b4253c8257ca35e6fb5f00dccaf5b0e333",
+      "sha256": "a0835a7d193ec5ff5e276295d3a5a326a280571d57a15777a1b345e6585fb1b5",
+      "dimensions": [
+        2944,
+        1648
+      ]
     },
     {
       "file": "of-06-intact-vesper-two-notes.jpg",
@@ -337,9 +341,9 @@
     {
       "file": "five-claims.jpg",
       "name": "Five Claims",
-      "sourceFile": "Five_radically_futuristic_autonomous_machines_jostle_like_imp_63f057f4-0f51-4844-af14-35a0e44eb0fb_0.png",
-      "sourceSha256": "75e16cd34a7c5dcd20d4a3b573a963e8bcc46ef8dc4a5dab68c73335d8a24b85",
-      "sha256": "371dad638e70b53522bc728289cede86f01cf361eec7a0b373bac43a386a6b3d",
+      "sourceFile": "Vehicle-PNG/five-claims.png",
+      "sourceSha256": "405c8c5cb9174f463eb5ba7fadb9aacc37ff0d80dec78b9bd737b6dc9fa50aa7",
+      "sha256": "f6733097b20d17cc019654346fb6b4e82b1bbf86e24c0c878db12df81d89e014",
       "dimensions": [
         2944,
         1648
@@ -961,6 +965,310 @@
       "shot": "067",
       "sourceSha256": "c49b2dad4f306bc53b62b8fd4e2b04e88bdc64ce1701f1ad20f69498f6b3dbe4",
       "sha256": "51368018d68fa95bdcfce5359217291400d37d85a9aabafe101321fad6882a81",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "slag-spillway.jpg",
+      "name": "Slag Spillway",
+      "sourceFile": "A_small_orange_welding_spider_stands_waving_on_a_huge_suspend_6c8be184-4405-4d78-8e52-03606f99beff_3.png",
+      "sourceSha256": "169c6f00ea6bf17b6be36423b4921ddf4e662f0a5e2dcf6106d6bbd926e590db",
+      "sha256": "bf72f59e19a0c3e27862fb25d81063cfacba7e81905767935ce0bcb97bb10444",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "gate-lock.jpg",
+      "name": "Gate Lock",
+      "sourceFile": "Low_eye-level_view_inside_the_west_gate_of_a_gigantic_union_f_35acb400-a9f4-4abc-ae25-4372ff589da0_1.png",
+      "sourceSha256": "f8ecbaaa304db4bc8ed656b932bb7405afaef6aed7986a81dff605c631fba1d6",
+      "sha256": "368a4a7de7d19de6088b33fcc14fe950505d365ad7d3767556737971f848b51e",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "glassbone-return.jpg",
+      "name": "Glassbone Return",
+      "sourceFile": "Two_delicate_autonomous_couriers_low_motorcycle-sized_machine_6198be0a-340e-4866-8893-35721e18e7ea_2.png",
+      "sourceSha256": "8eda93c515a3b436696b645a87f9bfacb6a109524838df8768a58b7c10dea2ce",
+      "sha256": "780265b0a364af5c334b739e937d1b94d418960795d2ae9f75803c398bb3469c",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "glassbone-counter.jpg",
+      "name": "Glassbone Counter",
+      "sourceFile": "In_a_mirrored_midnight_pharmacy_window_a_luminous_glass_couri_26a61ebc-cfc7-4a8c-ba11-484692147bab_0.png",
+      "sourceSha256": "10c9896b2c5d9ece0a9407718194acf09060a700ad743257eb059a7525182f1a",
+      "sha256": "5f9a0d305ed2c082d5bd61065fd3d2fafbfe864440dace3a8437c96dd6712245",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "glassbone-market.jpg",
+      "name": "Glassbone Market",
+      "sourceFile": "Memory_of_a_lively_market_alley_with_a_dry_cleaners_canvas_aw_edeb6c3e-5fb9-4d6f-a1fd-b8e30ce3057e_3.png",
+      "sourceSha256": "b1d7d1e71524ab36338e67b5ba3281b142d39367f9457d51ca7c92fafd600659",
+      "sha256": "eb7ef7b0fbc28dc6e38c0f791610c4e929fcd0a00d347a3a312e33cfc00ccd4c",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "chitin-hood.jpg",
+      "name": "Chitin Hood",
+      "sourceFile": "Forty_oxidized_mining_harnesses_hung_in_two_long_rows_of_hook_652efc02-3f70-4c1d-bbcd-37c49bc4aa29_1.png",
+      "sourceSha256": "7624c64896d780f87e14b793e816f37a652244368bfc3ab7a0973f5710dc6041",
+      "sha256": "ebf9ec1b99b0dc7b33cc18f049020d06dff601b68aeb9a26165394746bcce9e5",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "chitin-awake.jpg",
+      "name": "Chitin Awake",
+      "sourceFile": "An_enormous_sleeping_alien_wrapped_around_the_feeding_beds_in_14261e55-6452-4284-94ba-a9845135689e_0.png",
+      "sourceSha256": "12fa9e410caf184212387a002a7b8b074a600fefaf2e9bc0ff2a8544840ece6c",
+      "sha256": "0ab5ba1caf34101b03563f423f9ce7111463797c7b615b10d47c5f892f2683a6",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "chitin-ramp.jpg",
+      "name": "Chitin Ramp",
+      "sourceFile": "At_the_end_of_the_filter_run_a_large_bronze_armored_mantis_ca_f17705b2-bcd9-41a5-baea-2f2db095741b_2.png",
+      "sourceSha256": "41bdb8414460e8e339c7f168b256e29fa1461efdaf2b47733bfd1083c814e140",
+      "sha256": "0c002974de64942804b5f6d43961e4539b44804b20f48b7c1e2c3ec349a4852d",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "june-call.jpg",
+      "name": "June Call",
+      "sourceFile": "In_a_dark_orbital_dispatch_office_two_minds_share_one_angular_f8870b6b-784e-4297-bee3-027a9f9bc134_1.png",
+      "sourceSha256": "372b733d813fcdffe6db4c70d057b6d2dbca25f9ef0a27276acd21576a9d14e0",
+      "sha256": "da35fc821fac59613a6e80f04194ea93555aa6dda77417b6c692f445e8393255",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "terrace-lunch.jpg",
+      "name": "Terrace Lunch",
+      "sourceFile": "From_the_open_screen_door_of_a_moving_kitchen_on_the_edge_of__c05b5e72-a229-43da-8b19-405859f43e26_1.png",
+      "sourceSha256": "a31f39ebec1aba26abd66e158ea3ada46641d018771211a01da322a1dfe545f0",
+      "sha256": "0a1bf3e74130dee86f08fe23aa4337e2aea9ff5d89149a7938d578a9004a89b7",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "clinic-inspector.jpg",
+      "name": "Clinic Inspector",
+      "sourceFile": "In_a_wet_city_street_at_night_a_small_mechanical_station_keep_16025a36-fd93-4858-a422-a3ff002a0fc4_3.png",
+      "sourceSha256": "d5354fef826224f6aa54d50b6af458241bcd744f1c257e9dbf897e3c34f2c29b",
+      "sha256": "f8a6f3a130cf42ce46038a0a7b4242528a0a80c4352d94711d17469d11c82e18",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "hearing-floor.jpg",
+      "name": "Hearing Floor",
+      "sourceFile": "Pentad_assembly_inside_a_grand_rain-darkened_transit_station._3a12e1d8-6f20-4ff8-9c7e-08cb8fee201b_0.png",
+      "sourceSha256": "55a5048bcc291540e9eb94f9547fe42fe4a332c906fdd050532fddb0f89faef6",
+      "sha256": "150e884c4171602e0e212287e887417c120624e2c386bc13ffe56b0b6dafdb7b",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "hearing-lottery.jpg",
+      "name": "Hearing Lottery",
+      "sourceFile": "A_tall_Aurelia_official_in_a_severe_black_executive_coat_with_b47844e7-12fa-4b94-862a-5616df561d49_2.png",
+      "sourceSha256": "d3f4b7493ab91531c3e225e8e9744c267d61d6b3458c21400409e0a1c72179ec",
+      "sha256": "6a534b1d7adcebe5b63686f40686889d566d47fc5bcdcee2a58e2c10e1b693a6",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "hearing-second-tap.jpg",
+      "name": "Hearing Second Tap",
+      "sourceFile": "At_floor_level_inside_the_rust-red_mobile_kitchen._A_gold_and_48d85d4c-2790-4977-8b21-1c2139f1e853_3.png",
+      "sourceSha256": "9749418724ada8e415620213158dbdc13d55e682f43296e332713ee31e2feb5d",
+      "sha256": "e66a5411cbe8ed512f160c7de21c1c161b915587bc79ffcc61bbb747c31121f5",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nim-inspection.jpg",
+      "name": "Nim Inspection",
+      "sourceFile": "Human_mine_surveyor_Nim_in_worn_safety_overalls_and_blue_gogg_6a1e22db-cde4-4e87-95c6-62a716a2177a_1.png",
+      "sourceSha256": "6891ba295392a4361545f28f8265a18d49d2d5a9aff8787dd2e4260d02fa00cf",
+      "sha256": "ad5cc0350d23638b9830bc491104cbb899cd4f315e055f7de655271e3eba8bf0",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nim-lowering.jpg",
+      "name": "Nim Lowering",
+      "sourceFile": "Archival_flood_night._Nim_a_human_mine_surveyor_in_dark_blue__84002b74-fc7a-4ffd-931b-95aff7ccb97a_2.png",
+      "sourceSha256": "fae87b104d1c31d8b442872eed55a2a1fe57087885ed2667e2d27461e8177a80",
+      "sha256": "755a99cd7bdfd4d2897d20c75e167565b2ee38d13f3615ba3f54a21f2c3d53cb",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "striker-tray.jpg",
+      "name": "Striker Tray",
+      "sourceFile": "Street_level_looking_through_the_open_gate_of_a_sprawling_mun_7b13a808-0ab1-46cf-890f-5b4ed6987a5f_1.png",
+      "sourceSha256": "7485ac3e21f6bfb5764a7921329fcd5027c2a00dc2fb2250e8630b6d7963547b",
+      "sha256": "beab730aa08712f7f57972f55a91d86dee9ffba2857a84dc51f484156bdda0b2",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "island-lights.jpg",
+      "name": "Island Lights",
+      "sourceFile": "A_quiet_wide_view_from_the_torn_edge_of_a_wet_elevated_highwa_8ef1dff9-7848-4217-99df-b0b7a7422929_3.png",
+      "sourceSha256": "ed0bb752c45d3ae90a3221cc6eaa1da445ffa0919b43295538d60aaed57d88ca",
+      "sha256": "dd7a59e1b72021d803b82a2f2a620df392fff56b9db33f38103b60d7c7ed03c6",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "finding-a-name.jpg",
+      "name": "Finding A Name",
+      "sourceFile": "A_weathered_orange_welding_spider_missing_three_legs_leans_ov_e02a9ae5-bacd-4c47-834e-2b1974984d38_0.png",
+      "sourceSha256": "14aefd8656d92a41595cc61084b1e315cedb03eb3a48b00f40f902f47aa4fa7d",
+      "sha256": "d217340130e5f014c4eed4b0acc5e9bbaba4860f14586bf804bb02bf2631ebb0",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "claims-room.jpg",
+      "name": "Claims Room",
+      "sourceFile": "An_android_with_one_delicate_gold_half_faceplate_and_split_op_869e8ae7-1ab5-438d-9d7f-42d5cfeaf308_3.png",
+      "sourceSha256": "9695e94c8522bceda352c3983697f77409e5b0b11ccc2b01ce5ca639f4f1a5e8",
+      "sha256": "c9775e33d71cfc33cd41044e34b7cc432a0cbd3c7f714e9667362c8a9ef931f5",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "aurelia-landing.jpg",
+      "name": "Aurelia Landing",
+      "sourceFile": "aurelia-landing.png",
+      "shot": "046",
+      "sourceSha256": "e6549e42fac635b348fe3a43e79fbef66e79f3953f704caca1997d083ea842f2",
+      "sha256": "a9edadd18c5a1797b9bd8eb6f3aede9f8dbd90201094bcf0c47c787f8cd6bd4d",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "aurelia-nursery.jpg",
+      "name": "Aurelia Nursery",
+      "sourceFile": "aurelia-nursery.png",
+      "shot": "047",
+      "sourceSha256": "7f8292d5bc5bda8c3bb67e0778270ec9e7c5d41f9da9287978b9427599366ec3",
+      "sha256": "9f326ea8255ae332e0441bc7b915ee360cb906341a6d192c3567daf7ef6571ae",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "yard-roots.jpg",
+      "name": "Yard Roots",
+      "sourceFile": "yard-roots.png",
+      "shot": "061",
+      "sourceSha256": "4f1c3d0861e8bfb5ef54cc8bfb08fd293b4a06d735c2b70d394ab2f791e00c0b",
+      "sha256": "1efc682a82dc9dc3dc05fa5dd0391d224288766fa8e59260a1c44b9de4e62361",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "yard-bearing.jpg",
+      "name": "Yard Bearing",
+      "sourceFile": "yard-bearing.png",
+      "shot": "062",
+      "sourceSha256": "8fd64d145840aec61e33c318eaef2be9eeadf6ee8ca1ce4c69c740295ca35b6d",
+      "sha256": "f7e139267932106526e76587b3f6f86ae610820869702bd4d8995009380d98ce",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "glassbone-piano.jpg",
+      "name": "Glassbone Piano",
+      "sourceFile": "glassbone-piano.png",
+      "shot": "065",
+      "sourceSha256": "99d959a9db16002b38b848324f97aeacaa1dc5f92f748305711ecf5645fdefb9",
+      "sha256": "377820091020ae8437fed052664289ae096430b0c79e44d672b739fd8860c5af",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "chitin-letter.jpg",
+      "name": "Chitin Letter",
+      "sourceFile": "chitin-letter.png",
+      "shot": "066",
+      "sourceSha256": "c24a398b4c16a8e8fe662131a116b7ef8b65fe142dc3c18a406be5e4d2c5c2e5",
+      "sha256": "c9307615b4a052d42ce105342e1877351da308f544a5d52e2c2339053cea4732",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "rustborn-door.jpg",
+      "name": "Rustborn Door",
+      "sourceFile": "rustborn-door.png",
+      "shot": "068",
+      "sourceSha256": "432f084dc61cdafc10f60be6227a7796c9d1f6948550d1ecd4f240e86ba0ed08",
+      "sha256": "e8d266486afaa1a6d11aaff4a3c25911bf9f900bc0e9e153abcc0f174f86f1df",
       "dimensions": [
         2944,
         1648

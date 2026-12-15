@@ -40,14 +40,14 @@
   "ironbloom-06": [
     [0, "slag-scales"],
     [1, "chitin-nursery"],
-    [5, "slag-scales"],
+    [5, "slag-spillway"],
     [10, "ironbloom-mold"]
   ],
   "ironbloom-07": [
     [0, "b3-public-hearing"],
     [2, "ironbloom"],
     [4, "ironbloom-vote"],
-    [9, "ironbloom"]
+    [9, "gate-lock"]
   ],
   "ironbloom-visit-3": [
     [0, "ironbloom"],
@@ -56,8 +56,7 @@
   "ironbloom-08": [
     [0, "ironbloom"],
     [2, "hearing-menu"],
-    [4, "ironbloom"],
-    [6, "ironbloom-bridge"]
+    [4, "gate-lock"]
   ],
   "ironbloom-09": [
     [0, "ironbloom"],
@@ -73,7 +72,7 @@
     [0, "glassbone"],
     [3, "service-map"],
     [6, "glassbone-bed-twelve"],
-    [10, "glassbone"]
+    [10, "glassbone-return"]
   ],
   "glassbone-visit-1": [
     [0, "glassbone-street"],
@@ -83,7 +82,7 @@
     [0, "glassbone"],
     [2, "glassbone-pharmacy"],
     [6, "glassbone-recovery-train"],
-    [8, "glassbone-pharmacy"]
+    [8, "glassbone-counter"]
   ],
   "glassbone-03": [
     [0, "glassbone-recovery-train"],
@@ -115,7 +114,7 @@
     [0, "glassbone-street"],
     [3, "glassbone-confession"],
     [6, "glassbone-recovery-train"],
-    [10, "glassbone-street"]
+    [10, "glassbone-market"]
   ],
   "glassbone-visit-3": [
     [0, "glassbone-confession"],
@@ -157,7 +156,7 @@
   "chitin-04": [
     [0, "chitin-harness"],
     [4, "chitin-nursery"],
-    [8, "chitin-harness"],
+    [8, "chitin-hood"],
     [11, "hearing-well"],
     [13, "nine-wave"],
     [15, "chitin-daughter"]
@@ -169,7 +168,7 @@
   "chitin-05": [
     [0, "chitin-daughter"],
     [3, "chitin-room"],
-    [5, "chitin-daughter"]
+    [5, "chitin-awake"]
   ],
   "chitin-06": [
     [0, "chitin-nursery"],
@@ -196,7 +195,7 @@
     [0, "filter-handoff"],
     [3, "chitin-silence"],
     [6, "chitin-daughter"],
-    [7, "chitin-silence"],
+    [7, "chitin-ramp"],
     [9, "rustborn-ramp"]
   ],
   "aurelia-prologue": [
@@ -216,8 +215,8 @@
   ],
   "aurelia-02": [
     [0, "aurelia-nursery"],
-    [4, "service-june"],
-    [6, "aurelia-nursery"]
+    [4, "june-call"],
+    [6, "aurelia"]
   ],
   "aurelia-03": [
     [0, "vitrix-basin"],
@@ -259,7 +258,7 @@
     [0, "aurelia-nursery"],
     [3, "aurelia-packet"],
     [5, "hearing-menu"],
-    [7, "aurelia-packet"],
+    [7, "service-june"],
     [10, "aurelia-pier"]
   ],
   "aurelia-09": [
@@ -309,7 +308,7 @@
   "rustborn-06": [
     [0, "terrace-survey"],
     [4, "rustborn-map"],
-    [7, "terrace-survey"],
+    [7, "terrace-lunch"],
     [10, "hearing-switch"]
   ],
   "rustborn-07": [
@@ -337,8 +336,7 @@
     [0, "terrace-survey"],
     [3, "rustborn-map"],
     [4, "clinic-lamp"],
-    [8, "slag-scales"],
-    [10, "clinic-lamp"]
+    [8, "clinic-inspector"]
   ],
   "twelve-days": [
     [0, "harbor-cut"],
@@ -445,50 +443,48 @@
     [0, "service-brush"],
     [2, "service-june"],
     [4, "b2-night-service"],
-    [6, "service-june"]
+    [6, "june-call"]
   ],
   "b3-01-opening-exchange": [
     [0, "hearing-menu"],
-    [2, "b3-public-hearing"],
+    [2, "hearing-floor"],
     [4, "aurelia-nursery"],
-    [6, "hearing-menu"],
     [8, "b3-public-hearing"],
     [11, "rustborn"],
-    [13, "hearing-menu"]
+    [13, "hearing-lottery"]
   ],
   "b3-01-opening-exchange-break": [
     [0, "hearing-menu"],
-    [2, "b3-public-hearing"],
+    [2, "hearing-floor"],
     [4, "aurelia-nursery"],
-    [6, "hearing-menu"],
     [8, "b3-public-hearing"],
     [11, "rustborn"],
-    [13, "hearing-menu"]
+    [13, "hearing-lottery"]
   ],
   "b3-02-aurelia-signal-break": [[0, "service-june"]],
   "b3-02-aurelia-spire-restored": [[0, "note-spire"]],
   "b3-03-baths-testimony": [
-    [0, "b3-public-hearing"],
+    [0, "hearing-floor"],
     [2, "nine-mirror"],
     [3, "of-02-municipal-pool"],
     [7, "nine-kite"],
-    [9, "hearing-root"],
+    [9, "nim-inspection"],
     [12, "nine-evacuation"],
-    [15, "of-02-municipal-pool"],
+    [15, "nine-wave"],
     [18, "hearing-root"],
     [23, "hearing-well"],
     [24, "nine-flood"],
     [26, "glassbone-confession"],
     [28, "glassbone"],
-    [30, "hearing-well"],
+    [30, "nim-lowering"],
     [31, "hearing-escape"]
   ],
   "b3-04-porcelain-switch": [
     [0, "rustborn-map"],
     [2, "hearing-switch"],
-    [8, "b3-public-hearing"],
-    [10, "hearing-switch"],
-    [12, "terrace-survey"]
+    [6, "hearing-second-tap"],
+    [9, "b3-public-hearing"],
+    [12, "terrace-lunch"]
   ],
   "b3-05-ticket-601-vote": [
     [0, "b3-public-hearing"],
@@ -516,7 +512,7 @@
     [16, "nine-ticket"],
     [18, "hearing-well"],
     [20, "nine-flood"],
-    [22, "yard"]
+    [22, "striker-tray"]
   ],
   "yard-1": [
     [0, "yard"],
@@ -533,8 +529,8 @@
   "yard-4": [
     [0, "yard"],
     [2, "yard-roots"],
-    [4, "clinic-lamp"],
-    [6, "yard-roots"],
+    [5, "clinic-lamp"],
+    [8, "yard-lathe"],
     [9, "yard-bearing"]
   ],
   "yard-5": [
@@ -610,11 +606,10 @@
     [4, "landing"]
   ],
   "after-pool": [
-    [0, "landing"],
+    [0, "island-lights"],
     [4, "yard-roots"],
-    [7, "rustborn"],
-    [12, "hearing-switch"],
-    [15, "rustborn-map"],
+    [8, "rustborn"],
+    [12, "rustborn-map"],
     [17, "ironbloom-mold"],
     [20, "aurelia-nursery"],
     [22, "yard-lathe"],
@@ -624,89 +619,81 @@
     [0, "glassbone"],
     [4, "ironbloom-mold"],
     [6, "glassbone-core"],
-    [9, "glassbone"]
+    [9, "glassbone-return"]
   ],
   "after-ironbloom": [
     [0, "ironbloom-strip"],
     [3, "ironbloom-mold"],
     [6, "ironbloom-vote"],
-    [9, "ironbloom-strip"],
-    [13, "ironbloom"],
-    [15, "ironbloom-strip"]
+    [9, "finding-a-name"],
+    [13, "ironbloom"]
   ],
   "after-ironbloom-lost": [
     [0, "ironbloom-strip"],
     [3, "ironbloom-mold"],
     [7, "ironbloom-vote"],
-    [9, "ironbloom-strip"],
-    [12, "ironbloom"],
-    [14, "ironbloom-strip"]
+    [9, "finding-a-name"],
+    [12, "ironbloom"]
   ],
   "after-glassbone": [
     [0, "glassbone"],
-    [3, "glassbone-piano"],
-    [6, "glassbone-confession"],
+    [2, "glassbone-intake"],
+    [4, "glassbone-confession"],
     [8, "glassbone-piano"],
-    [11, "glassbone-pharmacy"],
-    [13, "glassbone-piano"]
+    [13, "glassbone-street"]
   ],
   "after-glassbone-silent": [
     [0, "glassbone"],
-    [3, "glassbone-piano"],
-    [6, "glassbone-confession"],
+    [2, "glassbone-intake"],
+    [4, "glassbone-confession"],
     [8, "glassbone-piano"],
-    [11, "glassbone-pharmacy"],
-    [13, "glassbone-piano"]
+    [13, "glassbone-street"]
   ],
   "after-chitin": [
     [0, "chitin-letter"],
     [3, "hearing-escape"],
-    [5, "chitin-letter"],
+    [5, "chitin"],
     [8, "chitin-room"],
-    [10, "chitin-nursery"],
-    [12, "chitin-letter"]
+    [10, "chitin-nursery"]
   ],
   "after-chitin-nursery": [
     [0, "chitin-letter"],
     [3, "hearing-escape"],
-    [5, "chitin-letter"],
+    [5, "chitin"],
     [8, "chitin-room"],
-    [10, "chitin-daughter"],
-    [12, "chitin-letter"]
+    [10, "chitin-daughter"]
   ],
   "after-aurelia": [
-    [0, "aurelia"],
+    [0, "claims-room"],
     [4, "aurelia-nursery"],
     [9, "hearing-menu"],
     [12, "aurelia"],
-    [18, "service-june"],
+    [18, "june-call"],
     [21, "aurelia-window"],
-    [25, "aurelia-landing"],
-    [27, "aurelia-window"]
+    [26, "pentad-lines"]
   ],
   "after-aurelia-children": [
-    [0, "aurelia"],
+    [0, "claims-room"],
     [4, "aurelia-nursery"],
-    [10, "hearing-menu"],
+    [9, "hearing-menu"],
     [12, "aurelia"],
-    [18, "service-june"],
+    [18, "june-call"],
     [21, "aurelia-window"],
-    [25, "aurelia-landing"],
-    [27, "aurelia-window"]
+    [26, "pentad-lines"]
   ],
   "after-rustborn": [
     [0, "nine-kite"],
-    [3, "rustborn-door"],
-    [7, "rustborn-map"],
+    [3, "rustborn-map"],
+    [7, "terrace-lunch"],
     [10, "rustborn"],
-    [14, "rustborn-mail"],
+    [13, "rustborn-mail"],
     [16, "rustborn-door"]
   ],
   "after-rustborn-school": [
     [0, "nine-kite"],
-    [3, "rustborn-door"],
-    [5, "rustborn-axle"],
-    [9, "rustborn"],
+    [4, "rustborn-axle"],
+    [7, "terrace-lunch"],
+    [10, "rustborn"],
     [13, "rustborn-mail"],
     [16, "rustborn-door"]
   ]
