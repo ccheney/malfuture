@@ -1410,11 +1410,6 @@
 .chud-rail .chud-sidejob-meta {color:#bbd0e0;}
 .chud-rail .chud-coord {border:0;background:#133a49;color:#77f7fd;}
 .chud-rail .chud-rail-foot {padding:0;border:0;}
-.chud-intel {margin-top:8px;border-block:1px solid #374d60;}
-.chud-intel summary {cursor:pointer;padding:10px 0;color:#9afaff;}
-.chud-intel summary:focus-visible {outline:2px solid var(--voltaic);}
-.chud-intel[open] {padding-bottom:10px;}
-.chud-intel .chud-bcast-section {margin-top:16px;}
 .chud-modal .chud-modal-head {
   border-top:3px solid var(--chud-accent);
   padding:22px 26px;

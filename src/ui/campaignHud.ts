@@ -20,6 +20,7 @@
  * Zero runtime dependencies, direct DOM only, strict `.textContent` escaping.
  */
 
+import { createBriefingPages } from './campaignBriefing.js';
 import { FACTION_BRIEF_META } from './frontCommanders.js';
 import {
   CampaignBroadcastPlayer,
@@ -1583,9 +1584,8 @@ export class CampaignHudController {
   private readonly _briefStakesEl: HTMLElement;
   private readonly _briefLossesList: HTMLUListElement;
   private readonly _briefObjList: HTMLUListElement;
-  private readonly _briefAddrList: HTMLUListElement;
-  private readonly _briefBcastSection: HTMLElement;
-  private readonly _briefBcastList: HTMLElement;
+  private readonly _pages: ReturnType<typeof createBriefingPages> | null;
+  private _lastBrief = '';
   private readonly _briefCpNote: HTMLElement;
 
   // Book drawer refs
@@ -1661,7 +1661,7 @@ export class CampaignHudController {
     this.root.id = 'campaign-hud-root';
     this.root.style.setProperty(
       '--district-art',
-      `url("${resolveAssetUrl('./assets/campaign/broadcasts/of-05-five-waiting-vehicles.jpg')}")`
+      `url("${resolveAssetUrl('./assets/campaign/broadcasts/' + options.engine.definition.commandId + '.jpg')}")`
     );
     this.root.setAttribute('data-command', options.engine.definition.commandId);
     this.root.style.setProperty('--chud-accent', FACTION_BRIEF_META[options.engine.definition.commandId].color);
@@ -1793,23 +1793,9 @@ export class CampaignHudController {
     this._briefObjList = el(doc, 'ul', 'chud-list chud-brief-obj-list');
     briefRight.appendChild(this._briefObjList);
 
-    const intel = el(doc, 'details', 'chud-intel');
-    intel.appendChild(el(doc, 'summary', 'lb chud-sec-lb', 'SURVEY & BROADCASTS'));
-    if (!this._mission) intel.hidden = true;
-    this._briefAddrList = el(doc, 'ul', 'chud-list chud-addr-list');
-    intel.appendChild(this._briefAddrList);
-
-    this._briefBcastSection = el(doc, 'div', 'chud-bcast-section');
-    this._briefBcastSection.hidden = true;
-    this._briefBcastSection.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'BROADCAST RECORD'));
-    this._briefBcastList = el(doc, 'div', 'chud-bcast-list');
-    this._briefBcastSection.appendChild(this._briefBcastList);
-    intel.appendChild(this._briefBcastSection);
-
     this._briefCpNote = el(doc, 'div', 'chud-cp-note');
     this._briefCpNote.hidden = true;
     briefRight.appendChild(this._briefCpNote);
-    briefRight.appendChild(intel);
 
     briefBody.appendChild(briefLeft);
     briefBody.appendChild(briefRight);
@@ -1822,7 +1808,8 @@ export class CampaignHudController {
     bindRovingGroup(briefFoot, { itemSelector: 'button', orientation: 'horizontal', activateOnMove: false });
 
     this.briefingModal.appendChild(briefHead);
-    this.briefingModal.appendChild(briefBody);
+    this._pages = this._mission ? createBriefingPages(doc, this.briefingModal, briefBody, this._mission) : null;
+    if (!this._pages) this.briefingModal.appendChild(briefBody);
     this.briefingModal.appendChild(briefFoot);
     this.briefingBackdrop.appendChild(this.briefingModal);
 
@@ -2443,7 +2430,7 @@ export class CampaignHudController {
       if (key === 'Escape') {
         e.preventDefault();
         if (this._surface === 'briefing') {
-          this.deploy();
+          if (!this._pages?.back()) this.deploy();
         } else if (this._surface === 'defeat') {
           this.btnDefeatDesk.focus?.();
         } else if (this._surface === 'debrief') {
@@ -2510,7 +2497,13 @@ export class CampaignHudController {
       this._renderCaptions(vm);
       this._lastCaptions = captions;
     }
-    if (vm.surface === 'briefing') this._renderBriefingModal(vm.briefing);
+    if (vm.surface === 'briefing') {
+      const key = JSON.stringify(vm.briefing);
+      if (this._lastBrief !== key) {
+        this._lastBrief = key;
+        this._renderBriefingModal(vm.briefing);
+      }
+    }
     if (vm.surface === 'defeat') this._renderDefeatModal(vm.defeat);
     if (vm.surface === 'debrief') this._renderDebriefModal(vm.debrief);
   }
@@ -2724,13 +2717,10 @@ export class CampaignHudController {
       (loss) => !loss.id.startsWith('obj:') || loss.detail !== DEFAULT_MILESTONE
     );
     this._renderIrreversibleLossList(this._briefLossesList, risks.length ? risks : brief.irreversibleLosses);
-    this._briefObjList.replaceChildren(...brief.objectives.map((o) => createObjectiveRowNode(doc, o, false)));
-    this._renderAddressList(this._briefAddrList, brief.knownAddresses);
-
-    this._briefBcastSection.hidden = brief.broadcastRecords.length === 0;
-    if (brief.broadcastRecords.length > 0) {
-      this._renderBroadcastRecords(this._briefBcastList, brief.broadcastRecords);
-    }
+    this._briefObjList.replaceChildren(
+      ...brief.objectives.map((o) => createObjectiveRowNode(doc, this._pages ? { ...o, coord: null } : o, false))
+    );
+    this._pages?.update(brief, this._briefObjList);
 
     this._briefCpNote.hidden = !brief.checkpointNote;
     this._briefCpNote.textContent = brief.checkpointNote ?? '';

@@ -833,6 +833,7 @@ async function main(): Promise<void> {
     return netSession.sendCommandAwaitAck(cmd, payload);
   };
 
+  let campaignSession: CampaignSessionController | null = null;
   const dispatchCommand = (cmd: string, payload: Record<string, unknown> = {}): boolean => {
     if (sim?.isCinematicLocked?.()) {
       return true;
@@ -863,6 +864,7 @@ async function main(): Promise<void> {
     if (replayManager.isRecording() && sim && !sim.gameOver) {
       replayManager.recordCommand(sim.tick, getLocalTeam(), cmd, payload);
     }
+    if (sim?.campaignRuntime) campaignSession?.observeCommand(cmd, payload);
     if (cmd === 'move' && payload.attackMove && sim && Array.isArray(payload.unitIds)) {
       ftueCoach.notifyAttackMove(sim, payload.unitIds);
     }
@@ -1481,7 +1483,6 @@ async function main(): Promise<void> {
     });
   };
 
-  let campaignSession: CampaignSessionController | null = null;
   const syncKeybinds = createKeybindSync((map) => saveKeybindMap(map));
   const applyAccessibilitySettings = () => {
     const effectiveReducedMotion = resolveEffectiveReducedMotion(settings.reducedMotionMode);
@@ -4235,6 +4236,7 @@ async function main(): Promise<void> {
       for (let i = 0; i < batch; i++) {
         if (sim.canQueueProduction(localTeam, cat, type)) {
           if (sim.queueProduction(localTeam, cat, type) !== false) {
+            if (sim.campaignRuntime) campaignSession?.observeCommand('trainUnit');
             queued++;
             if (replayManager.isRecording() && !sim.gameOver) {
               replayManager.recordCommand(sim.tick, localTeam, 'trainUnit', { type, category: cat });
@@ -4637,6 +4639,15 @@ async function main(): Promise<void> {
       return sim;
     },
     getSim: () => sim,
+    getControls: () => ({
+      selectedIds: uiState.selectedIds,
+      cameraX: camera.targetX,
+      cameraZ: camera.targetZ,
+      height: camera.height,
+      groupCount: input?.groups.size ?? 0,
+      placing: uiState.mode === 'place',
+      paused: uiState.paused,
+    }),
     isReducedMotion: () => normalizeReducedMotionMode(settings.reducedMotion) === 'on',
     isSoundCaptionsEnabled: () => Boolean(settings.soundCaptionsEnabled),
     onSoundCaptionsChange: (enabled: boolean) => {
@@ -5514,6 +5525,7 @@ async function main(): Promise<void> {
       if (sim?.isCinematicLocked?.() || isOpeningCameraHeld()) return;
       cancelCameraGlide();
       camera.jumpTo(wx, wz);
+      if (sim?.campaignRuntime) campaignSession?.observeCommand('minimap');
     },
     isAttackMoveMode: () => uiState.mode === 'attackMove',
     onIssueMove: (wx: number, wz: number, queue = false, attackMove = false) => {

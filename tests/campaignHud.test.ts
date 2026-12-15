@@ -401,6 +401,18 @@ test('pre-play briefing shows stakes, named irreversible losses, surveyed addres
     assert.equal(briefText.includes('Clock tower'), false);
     assert.equal(briefText.includes('Soup kitchen'), false);
 
+    assert.equal(hud.briefingModal.querySelector('.chud-intel'), null);
+    const map = hud.briefingModal.querySelector<HTMLElement>('#plan-map')!;
+    assert.ok(map.hidden);
+    hud.briefingModal.querySelector<HTMLButtonElement>('.plan-link')!.click();
+    assert.equal(map.hidden, false);
+    const pins = Array.from(map.querySelectorAll<HTMLElement>('.plan-pin'));
+    assert.deepEqual(pins.map((b) => b.textContent).sort(), ['B1', 'B3', 'D4', 'E2']);
+    assert.equal(pins.find((b) => b.getAttribute('aria-pressed') === 'true')?.textContent, 'B3');
+    assert.ok(!collectVisibleText(map as unknown as NodeLike).includes('Soup kitchen'));
+    hud.briefingModal.querySelector<HTMLButtonElement>('#plan-tab-mission')!.click();
+    assert.ok(map.hidden);
+
     // Deploy resumes engine clock and switches cleanly to concise live HUD
     hud.btnDeploy.click();
     assert.equal(deployedCount, 1);
@@ -759,8 +771,9 @@ test('keyboard navigation, focus trapping, focus restoration, and reduced-motion
 
     // Tab inside briefing modal wraps cleanly between visible focusables (never escapes modal)
     hud.btnDeploy.dispatchEvent({ type: 'keydown', key: 'Tab' } as unknown as Event);
-    assert.equal(globalThis.document.activeElement as unknown, hud.btnBriefingDesk);
-    hud.btnBriefingDesk.dispatchEvent({ type: 'keydown', key: 'Tab', shiftKey: true } as unknown as Event);
+    const missionTab = hud.briefingModal.querySelector<HTMLElement>('#plan-tab-mission')!;
+    assert.ok(globalThis.document.activeElement === missionTab);
+    missionTab.dispatchEvent({ type: 'keydown', key: 'Tab', shiftKey: true } as unknown as Event);
     assert.equal(globalThis.document.activeElement as unknown, hud.btnDeploy);
 
     // Escape on pre-play briefing deploys and resumes scenario clock

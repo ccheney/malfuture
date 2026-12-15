@@ -98,6 +98,7 @@ import {
 import { loadCampaignMap, type CampaignGameMap, type CampaignMapSpec } from '../game/map/campaign/index.js';
 import type { CampaignProfilePersistenceLoadResult, StorageManager } from '../game/storageManager.js';
 import { createCampaignArchiveDrawer, type CampaignArchiveDrawer } from './campaignArchive.js';
+import { CampaignCoach, type CampaignControls } from './campaignCoach.js';
 import { playCampaignStory, type StoryScene } from './campaignStory.js';
 import { createCampaignBroadcastStage, type CampaignBroadcastStage } from './campaignBroadcast.js';
 import { createCampaignHudController, type CampaignHudController } from './campaignHud.js';
@@ -162,12 +163,14 @@ export interface CampaignSessionHost {
   readonly getAudioSettings?: () => CampaignAudioVolumes;
   readonly startCampaignMatch: (payload: CampaignMatchLaunchPayload) => CampaignLiveSimHandle | null;
   readonly getSim: () => CampaignLiveSimHandle | null;
+  readonly getControls?: () => CampaignControls;
   readonly isReducedMotion?: () => boolean;
   readonly isSoundCaptionsEnabled?: () => boolean;
   readonly onSoundCaptionsChange?: (enabled: boolean) => void;
 }
 
 export interface CampaignSessionController {
+  observeCommand(cmd: string, payload?: Record<string, unknown>): void;
   launch(request: CampaignLaunchRequest): Promise<void>;
   restartCurrentChapter(): Promise<void>;
   returnToCampaignDesk(): void;
@@ -430,6 +433,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
   let lastSyncedTick = -1;
   let syncAccumSec = 0;
   const resolveReducedMotion = (): boolean => host.isReducedMotion?.() ?? prefersReducedMotion();
+  let coach: CampaignCoach | null = null;
+  let coachAccum = 0;
   let stageOpen = false;
   let stopStory: (() => void) | null = null;
   let droveLimo = false;
@@ -454,6 +459,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
   const resolveSoundCaptions = (): boolean => Boolean(host.isSoundCaptionsEnabled?.());
 
   const teardownOverlays = (): void => {
+    coach?.dispose();
+    coach = null;
     stopStory?.();
     stopStory = null;
     stageOpen = false;
@@ -1064,6 +1071,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         void showDesk();
       },
     });
+    if (missionDef && !request.isReplay && host.getControls)
+      coach = new CampaignCoach(missionDef, campaignHud.liveRail);
     syncHudWithFoWRadio(sim);
     playBriefing();
   };
@@ -1412,6 +1421,24 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     if (!active || !sim || !sim.campaignRuntime) return;
     wallClockSec += Math.max(0, Math.min(dtSec, 0.25));
     interactivePanels?.tick(dtSec);
+    if (coach && deployedLive && !outcomeHandled && campaignHud?.surface === 'live' && host.getControls) {
+      coachAccum += dtSec;
+      if (coachAccum >= 0.1) {
+        coachAccum = 0;
+        const controls = host.getControls();
+        if (campaignHud.briefingBookOpen) coach.command('book');
+        let available = 0,
+          selected = 0,
+          buildings = 0;
+        for (const unit of sim.units ?? []) {
+          if (unit.team !== 0 || unit.dead || unit.hp <= 0) continue;
+          available++;
+          if (controls.selectedIds.includes(unit.id)) selected++;
+        }
+        for (const building of sim.buildings ?? []) if (building.team === 0 && building.hp > 0) buildings++;
+        coach.update(controls, selected, available, buildings);
+      }
+    }
 
     // Dynamic music crossfade between quiet / pressure / battle during live play
     if (
@@ -1485,6 +1512,9 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     restartCurrentChapter,
     returnToCampaignDesk,
     getMenuSubtitle,
+    observeCommand: (cmd, payload) => {
+      if (deployedLive && !outcomeHandled && !stageOpen) coach?.command(cmd, payload);
+    },
     setPaused,
     syncFrame,
     syncAudioSettings,
