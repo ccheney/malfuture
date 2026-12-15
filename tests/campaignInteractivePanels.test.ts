@@ -145,6 +145,16 @@ describe('CampaignInteractivePanels', () => {
       expect(issueMove).toHaveBeenCalled();
       expect(onEmitRadio).toHaveBeenCalled();
 
+      // Departure cannot claim the favor before the two physical stops.
+      const departure = homePanel.querySelector<HTMLButtonElement>('.chud-home-btn-depart')!;
+      expect(departure.disabled).toBe(true);
+      departure.click();
+      expect(engine.getState().flags['home:depart_requested']).toBe(false);
+      engine.setFlag('home:step:0:done', true);
+      engine.setFlag('home:step:1:done', true);
+      engine.setFlag('home:outing_ready', true);
+      ctrl.tick(0.1);
+      expect(departure.disabled).toBe(false);
       // Reversible favor choices: select second card, then switch to first card
       const choiceCards = Array.from(homePanel.querySelectorAll<HTMLButtonElement>('.chud-home-choice-card'));
       expect(choiceCards.length).toBeGreaterThanOrEqual(2);

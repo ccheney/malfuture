@@ -25,6 +25,7 @@ import {
   type BroadcastBriefingRecord,
   type BroadcastKnownAddress,
 } from '../game/campaign/broadcasts/index.js';
+import { chapterEnding } from '../game/campaign/narrative/chapterEndings.js';
 import { objectiveCoordVisitedFlag } from '../game/campaign/runtime/liveMissionBuilder.js';
 import { getCampaignCommand, getCampaignHomeVisit, getCampaignMission } from '../game/campaign/catalog.js';
 import { createCampaignChapterRosterFromPlans, type CampaignHudRosterView } from '../game/campaign/chapterRoster.js';
@@ -329,7 +330,7 @@ const COMMAND_ACCENT_HEX: Readonly<Record<CampaignCommandId, string>> = Object.f
 
 const BOOK_TAB_ORDER: readonly CampaignBookTabId[] = Object.freeze(['orders', 'discoveries', 'log']);
 const MAX_LIVE_DELIVERY_MARKERS = 6;
-const MAX_LIVE_CAPTIONS = 2;
+const MAX_LIVE_CAPTIONS = 3;
 
 function makeBadge(
   glyph: string,
@@ -1251,7 +1252,8 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
     }
   }
 
-  const missionTitle = mission?.title ?? engine.definition.title;
+  const visit = getCampaignHomeVisit(engine.scenarioId);
+  const missionTitle = mission?.title ?? visit?.title ?? engine.definition.title;
   const elapsedText = formatClockMmSs(state.sceneMs / 1000);
   const attemptText = `ATTEMPT ${state.attemptNumber}`;
 
@@ -1260,13 +1262,17 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
     commandName: commandDef.name,
     callsign: getFactionCallsign(engine.definition.commandId),
     missionTitle,
-    chapterLabel: mission ? `CHAPTER ${mission.index} · DAY ${mission.day}` : 'FIELD OPERATION',
-    locationLabel: mission ? `${mission.map.location} · ${mission.map.districtTitle}` : commandDef.name,
+    chapterLabel: mission ? `CHAPTER ${mission.index} · DAY ${mission.day}` : visit ? 'HOME VISIT' : 'FIELD OPERATION',
+    locationLabel: mission
+      ? `${mission.map.location} · ${mission.map.districtTitle}`
+      : visit
+        ? commandDef.home.title
+        : commandDef.name,
     difficulty: state.difficulty,
     difficultyBadge: diffBadge,
     detachmentOnly,
     order: orderText,
-    stakes: stakesText,
+    stakes: visit?.physicalRule ?? stakesText,
     irreversibleLosses,
     objectives: Object.freeze(objectives),
     knownAddresses,
@@ -1616,6 +1622,7 @@ export class CampaignHudController {
 
   // Debrief modal refs
   private readonly _debriefBadgeSlot: HTMLElement;
+  private readonly _closingScene: HTMLElement;
   private readonly _debriefMissionEl: HTMLElement;
   private readonly _debriefMetaEl: HTMLElement;
   private readonly _debriefObjList: HTMLUListElement;
@@ -1779,7 +1786,12 @@ export class CampaignHudController {
     this._briefStakesEl = el(doc, 'p', 'chud-stakes-copy');
     briefLeft.appendChild(this._briefStakesEl);
 
-    briefLeft.appendChild(el(doc, 'div', 'lb chud-sec-lb chud-sec-alert', 'IRREVERSIBLE LOSSES'));
+    if (
+      this._mission ||
+      options.irreversibleLosses?.length ||
+      options.engine.definition.timers?.some((t) => t.defeatOnExpire)
+    )
+      briefLeft.appendChild(el(doc, 'div', 'lb chud-sec-lb chud-sec-alert', 'IRREVERSIBLE LOSSES'));
     this._briefLossesList = el(doc, 'ul', 'chud-list chud-losses-list');
     briefLeft.appendChild(this._briefLossesList);
 
@@ -1790,6 +1802,7 @@ export class CampaignHudController {
 
     const intel = el(doc, 'details', 'chud-intel');
     intel.appendChild(el(doc, 'summary', 'lb chud-sec-lb', 'SURVEY & BROADCASTS'));
+    if (!this._mission) intel.hidden = true;
     this._briefAddrList = el(doc, 'ul', 'chud-list chud-addr-list');
     intel.appendChild(this._briefAddrList);
 
@@ -2025,12 +2038,16 @@ export class CampaignHudController {
     debriefHead.appendChild(this._debriefBadgeSlot);
 
     const debriefBody = el(doc, 'div', 'chud-modal-body chud-debrief-grid');
+    this._closingScene = el(doc, 'p', 'chud-closing-scene');
+    debriefBody.appendChild(this._closingScene);
     const debriefLeft = el(doc, 'div', 'chud-brief-col');
     this._debriefMetaEl = el(doc, 'div', 'chud-meta-row nm');
     debriefLeft.appendChild(this._debriefMetaEl);
-    debriefLeft.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'OBJECTIVES'));
+    const history = el(doc, 'details', 'chud-intel');
+    history.appendChild(el(doc, 'summary', 'lb chud-sec-lb', 'COMPLETED ORDERS'));
     this._debriefObjList = el(doc, 'ul', 'chud-list');
-    debriefLeft.appendChild(this._debriefObjList);
+    history.appendChild(this._debriefObjList);
+    debriefLeft.appendChild(history);
     debriefLeft.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'SIDE STREET OUTCOME'));
     this._debriefSideJobEl = el(doc, 'div', 'chud-debrief-sidejob');
     debriefLeft.appendChild(this._debriefSideJobEl);
@@ -2039,11 +2056,13 @@ export class CampaignHudController {
     debriefRight.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'DISCOVERIES LOGGED'));
     this._debriefDiscList = el(doc, 'ul', 'chud-list chud-disc-list');
     debriefRight.appendChild(this._debriefDiscList);
-    debriefRight.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'NEW CHAPTER PLANS'));
+    const plans = el(doc, 'details', 'chud-intel');
+    plans.appendChild(el(doc, 'summary', 'lb chud-sec-lb', 'NEW CHAPTER PLANS'));
     this._debriefPlansList = el(doc, 'ul', 'chud-list chud-plans-list');
     this._debriefPlansNote = el(doc, 'p', 'chud-plans-note');
     this._debriefPlansNote.hidden = true;
-    debriefRight.appendChild(this._debriefPlansList);
+    plans.appendChild(this._debriefPlansList);
+    debriefRight.appendChild(plans);
     debriefRight.appendChild(this._debriefPlansNote);
 
     debriefBody.appendChild(debriefLeft);
@@ -2508,6 +2527,7 @@ export class CampaignHudController {
     const { live } = vm;
 
     this._liveTitleEl.textContent = live.missionTitle;
+    this.liveRail.classList.toggle('is-home', Boolean(getCampaignHomeVisit(this._engine.scenarioId)));
     this._liveStatusSlot.replaceChildren(createBadgeNode(doc, live.statusBadge));
     this._liveDetachmentChip.hidden = !live.detachmentOnly;
 
@@ -2596,7 +2616,7 @@ export class CampaignHudController {
   ): void {
     const doc = this._doc;
     if (losses.length === 0) {
-      target.replaceChildren(el(doc, 'li', 'chud-empty-row', 'No irreversible loss flags listed.'));
+      target.replaceChildren();
       return;
     }
     target.replaceChildren(
@@ -2697,7 +2717,7 @@ export class CampaignHudController {
     this._briefLocEl.textContent = brief.locationLabel;
 
     const headBadges: HTMLElement[] = [createBadgeNode(doc, brief.difficultyBadge)];
-    if (brief.detachmentOnly) {
+    if (brief.detachmentOnly && this._mission) {
       headBadges.push(createBadgeNode(doc, makeBadge('◇', 'DETACHMENT', 'neutral', 'hollow_diamond')));
     }
     this._briefBadgesSlot.replaceChildren(...headBadges);
@@ -2801,7 +2821,11 @@ export class CampaignHudController {
       createBadgeNode(doc, debrief.badge),
       createBadgeNode(doc, debrief.difficultyBadge)
     );
+    this._closingScene.textContent =
+      this._mission && this._engine.outcome === 'victory' ? chapterEnding(this._mission) : '';
+    this._closingScene.hidden = !this._closingScene.textContent;
     this._debriefMissionEl.textContent = debrief.missionTitle;
+    if (this._debriefPlansList.parentElement) this._debriefPlansList.parentElement.hidden = !debrief.earnedPlans.length;
     this._debriefMetaEl.textContent = `${debrief.elapsedText} · ${debrief.attemptText}`;
     this._debriefObjList.replaceChildren(...debrief.objectives.map((o) => createObjectiveRowNode(doc, o, false)));
     this._renderDiscoveryList(this._debriefDiscList, debrief.discoveries);

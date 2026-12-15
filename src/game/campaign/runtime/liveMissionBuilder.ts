@@ -397,7 +397,7 @@ export function buildLiveHomeVisitScenarioDef(
     objectives: [
       {
         id: objectiveId,
-        title: visit ? `${visit.title} at ${home.title}` : `Walk ${home.title}`,
+        title: steps[0]?.label ?? visit?.title ?? home.title,
         priority: 'primary',
         kind: 'deliver',
         targetCoords: routeCoords,
@@ -620,7 +620,7 @@ export function collectCampaignWorldMarkers(
         pushMarker(
           `home:${visitId}:step0`,
           s0.coord,
-          `${s0.coord} · ${s0.label.toUpperCase()}`,
+          `${s0.coord} · ${cellLabel(map, s0.coord)}`,
           'OUTING 1/2',
           'primary',
           true
@@ -630,21 +630,14 @@ export function collectCampaignWorldMarkers(
         pushMarker(
           `home:${visitId}:step1`,
           s1.coord,
-          `${s1.coord} · ${s1.label.toUpperCase()}`,
+          `${s1.coord} · ${cellLabel(map, s1.coord)}`,
           'OUTING 2/2',
           'primary',
           true
         );
       } else if (outingReady) {
         const depCoord = (state.flags['home:departure_coord'] as SurveyGridCoord | undefined) ?? 'C1';
-        pushMarker(
-          `home:${visitId}:depart`,
-          depCoord,
-          `${depCoord} · DEPARTURE BAY`,
-          'COMMIT & DEPART',
-          'extract',
-          true
-        );
+        pushMarker(`home:${visitId}:depart`, depCoord, `${depCoord} · DEPARTURE BAY`, 'DEPART', 'extract', true);
       }
       for (const res of homeSpec.residents) {
         if (!state.flags[`home:resident_talked:${res.id}`]) {
@@ -696,7 +689,7 @@ export function collectCampaignWorldMarkers(
         `ending:lathe:${latheCoord}`,
         latheCoord,
         `${latheCoord} · ${cellLabel(map, latheCoord)}`,
-        'EXPLICIT DOCK ORDER',
+        'RETURN THE CORE',
         'extract',
         true
       );
@@ -721,20 +714,17 @@ export function collectCampaignWorldMarkers(
           `ch2:${engine.definition.id}:power`,
           powerCoord,
           `${powerCoord} · ${names.power}`,
-          'BUILD HERE',
+          '',
           'primary',
           true
         );
       }
-      const yardRemaining: string[] = [];
-      if (!hasRef) yardRemaining.push(names.refinery);
-      if (!hasBay) yardRemaining.push(names.droidbay);
-      if (yardRemaining.length > 0) {
+      if (hasPower && (!hasRef || !hasBay)) {
         pushMarker(
           `ch2:${engine.definition.id}:yard`,
           yardCoord,
-          `${yardCoord} · ${names.yard}`,
-          `BUILD ${yardRemaining.join(' & ')}`,
+          `${yardCoord} · ${!hasRef ? names.refinery : names.droidbay}`,
+          '',
           'primary',
           true
         );

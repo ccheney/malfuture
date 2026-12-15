@@ -1171,13 +1171,12 @@ const VOICE_ROWS: readonly VoiceRow[] = [
     'tack_ib01_hello_47',
     ['42RZVfHWzzMBgo9ljl5U'],
     ['iP95p4xoKVk53GoZ742B'],
-    [5224, -17.5, -1.8, 1522, 74.6, 24.4, 1.0],
+    [2847, -18.61, -1.97, 2029, 63.9, 17.5, 18.6],
     [
       [0, 652, 'Plus lunch.', 'Tack chimes in from beneath Brother’s axle as the scale digit rolls over.'],
       [1603, 2509, 'Hello, Forty-Seven.', 'Warm street-level greeting to the former west gate.'],
-      [3099, 4881, 'Brought the spare ring with me. Will you let me in?', 'Open-air Day 12 callback at the gate sill.'],
     ],
-    'Arc-Welder Tack greets Gate Forty-Seven from street level beneath the bus axle and at the Day 12 sill.',
+    'Arc-Welder Tack greets Gate Forty-Seven from street level beneath the bus axle.',
   ],
   [
     'voice:tack:optional-weld-bark',

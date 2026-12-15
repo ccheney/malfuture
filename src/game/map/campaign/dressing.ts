@@ -1080,6 +1080,27 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
     });
   }
 
+  // Keep a clear core for construction. Outside the core, dress the four
+  // approaches in pairs so a newly deployed yard belongs to the district.
+  if (starterBase) {
+    const { anchorTx: x, anchorTz: z } = starterBase;
+    const palette = profile.curbDetails;
+    for (let i = 0; i < 4; i++) {
+      const dx = [1, 0, -1, 0][i],
+        dz = [0, 1, 0, -1][i];
+      for (const side of [-1, 1]) {
+        const tx = x + dx * 10 + dz * side * 5;
+        const tz = z + dz * 10 - dx * side * 5;
+        const idx = tz * MAP_SIZE + tx;
+        if (bridgeAndCrossingMask[idx] || isNearAnyTarget(tx, tz, 3) || isNearAnySpawn(tx, tz, 4)) continue;
+        const type = roadCoreMask[idx]
+          ? 'campaign_paint_lane_arrow'
+          : palette[(i * 2 + (side > 0 ? 1 : 0)) % palette.length];
+        placeStrictlyPassablePlayProp(type, tx, tz, Math.atan2(dx, dz), 1.12, { allowNearSpawnOrBase: true });
+      }
+    }
+  }
+
   // C2. Landmark exchange plates & loading bays at accessTargets.
   for (let i = 0; i < targets.length; i++) {
     const t = targets[i];

@@ -1505,3 +1505,25 @@
   }
   .chud-rail .chud-obj-row {font-size:17px;}
 }
+
+.chud-closing-scene {
+  grid-column:1/-1;
+  margin:0;
+  padding:6px 0 14px;
+  border-bottom:1px solid #34485d;
+  font-size:clamp(17px,1.48vw,21px);
+  line-height:1.45;
+  text-wrap:pretty;
+  color:#f0f6fc;
+}
+.chud-rail.is-home .chud-obj-list {display:none;}
+.chud-home-panel {bottom:auto;max-height:calc(var(--ui-vh, 100vh) - 422px);}
+.chud-home-panel .chud-home-quote,.chud-home-choice-sum,.chud-home-steps .chud-obj-row {font-size:14px;line-height:1.38;}
+.chud-home-panel .chud-home-choice-title {font-size:14px;}
+.chud-home-panel .chud-residents summary {cursor:pointer; color:#83faff; padding:6px 0;}
+.chud-home-panel .chud-home-foot {position:sticky; bottom:-11px; background:#0e1c2b;padding-block:8px;}
+.chud-home-panel .chud-home-foot .bt {font-size:12px;}
+.chud-home-panel .chud-home-head {display:none;}
+@media(max-width:900px) {
+  .chud-home-panel {bottom:12px;max-height:42vh;}
+}

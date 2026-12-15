@@ -426,14 +426,27 @@ function playCommandEndToEnd(commandId: CampaignCommandId): void {
   // Step 1: Reach White Line [C3] — carrier must hold indefinitely (`autoDockAllowed: false`)
   const [whiteLineCoord, latheCoord] = endDef.objectives[0].targetCoords!;
   const whitePos = resolveCampaignCellWorldCenter(jointYardMap, whiteLineCoord)!;
-  walkTeamTo(eSim, whitePos.x, whitePos.z, 3200, 8.0);
+  const carrierId = eSim.campaignRuntime!.getFlag('ending:carrier_id');
+  const escort = eSim.units.find((u) => u.team === 0 && u.id !== carrierId)!;
+  eSim.issueMove([escort.id], whitePos.x, whitePos.z);
+  for (let t = 0; t < 1800 && Math.hypot(escort.x - whitePos.x, escort.z - whitePos.z) > 8; t++) eSim.step(SIM_DT);
+  expect(Math.hypot(escort.x - whitePos.x, escort.z - whitePos.z)).toBeLessThanOrEqual(8);
+  expect(eSim.campaignRuntime!.getFlag('ending:at_white_line')).toBe(false);
+  expect(typeof carrierId).toBe('number');
+  const deliverCore = (pos: { x: number; z: number }) => {
+    const carrier = eSim.units.find((u) => u.id === carrierId)!;
+    eSim.issueMove([carrier.id], pos.x, pos.z);
+    for (let t = 0; t < 1800 && Math.hypot(carrier.x - pos.x, carrier.z - pos.z) > 8 && !eSim.gameOver; t++)
+      eSim.step(SIM_DT);
+  };
+  deliverCore(whitePos);
   for (let t = 0; t < 25; t++) eSim.step(SIM_DT);
   expect(eSim.campaignRuntime!.getState().flags['ending:at_white_line'], `${commandId} white-line hold`).toBe(true);
   expect(eSim.campaignRuntime!.getState().outcome, `${commandId} never auto-docks at white line`).toBe('running');
 
   // Step 2: Issue explicit return order across the white line onto Lathe [C2]
   const lathePos = resolveCampaignCellWorldCenter(jointYardMap, latheCoord)!;
-  walkTeamTo(eSim, lathePos.x, lathePos.z, 1800, 8.5);
+  deliverCore(lathePos);
   for (let t = 0; t < 15 && eSim.campaignRuntime!.getState().outcome === 'running'; t++) {
     eSim.step(SIM_DT);
   }

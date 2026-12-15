@@ -2178,19 +2178,19 @@
       "derivedFromMasters": [
         "tack_ib01_hello_47"
       ],
-      "durationSec": 5.224,
-      "durationMs": 5224,
+      "durationSec": 2.847,
+      "durationMs": 2847,
       "sampleRateHz": 44100,
       "channels": 1,
       "bitRateKbps": 96,
-      "sizeBytes": 62694,
-      "integratedLufs": -17.5,
-      "loudnessRangeLu": 2.9,
-      "truePeakDbfs": -1.8,
-      "spectralCentroidHz": 1522,
-      "lowBandRatioPct": 82.6,
-      "presenceBandRatioPct": 16.5,
-      "highBandRatioPct": 0.9,
+      "sizeBytes": 34526,
+      "integratedLufs": -18.61,
+      "loudnessRangeLu": 0,
+      "truePeakDbfs": -1.97,
+      "spectralCentroidHz": 2029,
+      "lowBandRatioPct": 63.9,
+      "presenceBandRatioPct": 17.5,
+      "highBandRatioPct": 18.6,
       "speechSpansMs": [
         [
           0,
@@ -2199,10 +2199,6 @@
         [
           1603,
           2509
-        ],
-        [
-          3099,
-          4881
         ]
       ]
     },

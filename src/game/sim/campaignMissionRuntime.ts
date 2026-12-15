@@ -187,18 +187,8 @@ function maybeCaptureNextAuthoredCheckpoint(sim: Simulation): void {
     }
   }
 }
-function emitCampaignNotice(sim: Simulation, text: string, x: number, z: number, color = '#2cf6ff'): void {
-  const y = (sim.map?.getHeightAtWorld?.(x, z) ?? 0) + 3.2;
-  sim.popups?.push({
-    text,
-    x,
-    y,
-    z,
-    color,
-    life: 3.4,
-    maxLife: 3.4,
-    team: 0,
-  });
+function emitCampaignNotice(sim: Simulation, text: string, x: number, z: number): void {
+  // One navigable event in the standard alert feed. World labels already mark the location.
   sim.pushAlert?.('campaign', text, x, z, 0);
 }
 
@@ -323,6 +313,7 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
       squad[0].maxHp = Math.max(squad[0].maxHp || 600, 950);
       squad[0].hp = squad[0].maxHp;
       registerNamedHeroUnit(sim, squad[0], 'SINGULARITY CORE · 31 KG');
+      engine.setFlag('ending:carrier_id', squad[0].id);
     }
     return true;
   }
@@ -532,7 +523,7 @@ function stepCampaignDiscoveries(
   for (const disc of engine.definition.discoveries ?? []) {
     if (state.discoveries[disc.id]?.discovered) continue;
     const pos = resolveCampaignCellWorldCenter(cmap, disc.coord);
-    if (!pos) continue;
+    if (!pos || !sim.fog?.isWorldVisible?.(pos.x, pos.z)) continue;
     const near = findFriendlyUnitsNear(sim, pos.x, pos.z, 8.5);
     if (near.length === 0) continue;
     const witness = near[0];
@@ -541,7 +532,7 @@ function stepCampaignDiscoveries(
       ...(resolveWitnessLabel ? { witnessLabel: resolveWitnessLabel(witness) } : {}),
     });
     if (recorded) {
-      emitCampaignNotice(sim, `DISCOVERY [${disc.coord}]: ${disc.title.toUpperCase()}`, pos.x, pos.z, '#9eff38');
+      emitCampaignNotice(sim, `DISCOVERY [${disc.coord}]: ${disc.title.toUpperCase()}`, pos.x, pos.z);
     }
   }
 }
@@ -575,7 +566,7 @@ function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
           sim as unknown as Parameters<typeof engine.requestCheckpoint>[1]
         );
       }
-      emitCampaignNotice(sim, 'MAY FOUND [B3] · SHIFT BUS JOINED DETACHMENT', b3.x, b3.z, '#2cf6ff');
+      emitCampaignNotice(sim, 'MAY · B3', b3.x, b3.z);
     }
   }
 
@@ -590,7 +581,7 @@ function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
           sim as unknown as Parameters<typeof engine.requestCheckpoint>[1]
         );
       }
-      emitCampaignNotice(sim, "BROTHER'S PIT [D4] · CLEAR SCRAP GANG OR BRING WHEEL [E2]", d4.x, d4.z, '#f5b93b');
+      emitCampaignNotice(sim, 'BROTHER’S PIT · D4', d4.x, d4.z);
     }
   }
 
@@ -612,7 +603,7 @@ function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
       if (nearE2.length > 0 && countHostilesNear(sim, e2.x, e2.z, 7.0) === 0) {
         engine.setFlag('ib01:wheel_picked', true);
         engine.setAttachedParcel(`unit_${nearE2[0].id}`, 'loose-bus-wheel');
-        emitCampaignNotice(sim, 'LOOSE WHEEL RECOVERED [E2] · DELIVER TO BROTHER [D4]', e2.x, e2.z, '#2cf6ff');
+        emitCampaignNotice(sim, 'SPARE WHEEL · E2', e2.x, e2.z);
       }
     }
   }
@@ -626,6 +617,10 @@ function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
       const wheelTrade = nearD4.length > 0 && latestFlags['ib01:wheel_picked'] === true;
       const clearedByForce = nearD4.length > 0 && hostilesAtD4 === 0;
       if (wheelTrade || clearedByForce) {
+        if (wheelTrade)
+          for (const [holder, cargo] of Object.entries(engine.getState().attachedParcels)) {
+            if (cargo === 'loose-bus-wheel') engine.setAttachedParcel(holder, null);
+          }
         // On peaceful wheel trade, dismiss remaining D4 scrap gang cleanly
         if (wheelTrade && hostilesAtD4 > 0) {
           for (let i = 0; i < sim.units.length; i++) {
@@ -653,15 +648,7 @@ function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
         if (tack) {
           engine.setFlag('ib01:tack_unit_id', tack.id);
         }
-        emitCampaignNotice(
-          sim,
-          wheelTrade
-            ? 'WHEEL TRADED ON SCALES · BROTHER FREED — ESCORT BUSES TO GATE 47 [B1]'
-            : 'SCRAP GANG CLEARED · BROTHER FREED — ESCORT BUSES TO GATE 47 [B1]',
-          d4.x,
-          d4.z,
-          '#9eff38'
-        );
+        emitCampaignNotice(sim, wheelTrade ? 'WHEEL TRADED · BROTHER FREE' : 'PIT CLEAR · BROTHER FREE', d4.x, d4.z);
       }
     }
   }
@@ -681,7 +668,7 @@ function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
             }
             engine.progressSideJob(sjDef.spec.id, 'tins_picked', 'Dinner tins collected under low awning', 1);
             engine.setFlag('ib01:tins_picked', true);
-            emitCampaignNotice(sim, 'DINNER TINS COLLECTED [B5] · BRING TO CLOTHING LINE [B4]', b5.x, b5.z, '#f5b93b');
+            emitCampaignNotice(sim, 'DINNER TINS · B5', b5.x, b5.z);
           }
         }
       } else if (engine.getState().flags['ib01:tins_delivered'] !== true) {
@@ -695,7 +682,7 @@ function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
               u.hp = Math.min(u.maxHp, u.hp + 180);
             }
           });
-          emitCampaignNotice(sim, 'SIDE JOB COMPLETE · NANO-REPAIR KIT APPLIED', b4.x, b4.z, '#9eff38');
+          emitCampaignNotice(sim, 'SIDE JOB COMPLETE · NANO-REPAIR KIT APPLIED', b4.x, b4.z);
         }
       }
     }
@@ -731,7 +718,7 @@ function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
       const anyFriendlyAtGate = findFriendlyUnitsNear(sim, b1.x, b1.z, 12.0).some(searcher);
       if (anyFriendlyAtGate && mayAtGate && broAtGate) {
         engine.setFlag(objectiveDoneFlag('ironbloom-01:return-buses'), true);
-        emitCampaignNotice(sim, 'GATE 47 · 10.00 TONS + LUNCH · SHIFT SAVED', b1.x, b1.z, '#9eff38');
+        emitCampaignNotice(sim, 'GATE 47 · 10.00 TONS + LUNCH · SHIFT SAVED', b1.x, b1.z);
       }
     }
   }
@@ -759,13 +746,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
           if (rPos && findFriendlyUnitsNear(sim, rPos.x, rPos.z, 8.5).length > 0) {
             engine.setFlag(resFlag, true);
             const firstLine = res.dialogueLines[0]?.verbatimText ?? `${res.name} nods from the doorway.`;
-            emitCampaignNotice(
-              sim,
-              `${res.name.toUpperCase()}: "${firstLine.slice(0, 68)}"`,
-              rPos.x,
-              rPos.z,
-              '#2cf6ff'
-            );
+            emitCampaignNotice(sim, `${res.name.toUpperCase()}: "${firstLine.slice(0, 68)}"`, rPos.x, rPos.z);
           }
         }
       }
@@ -786,7 +767,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
         const p0 = resolveCampaignCellWorldCenter(cmap, s0.coord);
         if (p0 && findFriendlyUnitsNear(sim, p0.x, p0.z, 9.5).length > 0) {
           engine.setFlag('home:step:0:done', true);
-          emitCampaignNotice(sim, `OUTING [1/2]: ${s0.label.toUpperCase()}`, p0.x, p0.z, '#2cf6ff');
+          emitCampaignNotice(sim, `OUTING [1/2]: ${s0.label.toUpperCase()}`, p0.x, p0.z);
           if (steps.length < 2) {
             markOutingReady();
           }
@@ -796,7 +777,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
         const p1 = resolveCampaignCellWorldCenter(cmap, s1.coord);
         if (p1 && findFriendlyUnitsNear(sim, p1.x, p1.z, 9.5).length > 0) {
           markOutingReady();
-          emitCampaignNotice(sim, `OUTING COMPLETE · SELECT FAVOR OR RETURN TO DEPARTURE BAY`, p1.x, p1.z, '#9eff38');
+          emitCampaignNotice(sim, `FAVOR AVAILABLE`, p1.x, p1.z);
         }
       }
 
@@ -816,8 +797,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
           sim,
           `DEPARTING ${homeSpec.title.toUpperCase()} [${depCoord}]`,
           depPos?.x ?? 0,
-          depPos?.z ?? 0,
-          '#9eff38'
+          depPos?.z ?? 0
         );
       }
       return;
@@ -829,7 +809,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
       const pos = resolveCampaignCellWorldCenter(cmap, targetCoord);
       if (pos && findFriendlyUnitsNear(sim, pos.x, pos.z, 9.5).length > 0) {
         engine.setFlag(`${engine.definition.id}:completed`, true);
-        emitCampaignNotice(sim, `HOME VISIT COMPLETE [${targetCoord}]`, pos.x, pos.z, '#9eff38');
+        emitCampaignNotice(sim, `HOME VISIT COMPLETE [${targetCoord}]`, pos.x, pos.z);
       }
     }
     return;
@@ -838,23 +818,18 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
   // Day-12 Finale ("The Fracture & The Last Lift") — explicit white-line hold & explicit dock order (#402)
   if (engine.definition.id === CAMPAIGN_ENDING_ID) {
     const { whiteCoord, latheCoord } = resolveEndingWhiteAndLatheCoords(engine);
+    const carrierId = state.flags['ending:carrier_id'];
     const whitePos = resolveCampaignCellWorldCenter(cmap, whiteCoord);
     const lathePos = resolveCampaignCellWorldCenter(cmap, latheCoord);
 
     if (
       !state.flags['ending:at_white_line'] &&
       whitePos &&
-      findFriendlyUnitsNear(sim, whitePos.x, whitePos.z, 10.5).length > 0
+      findFriendlyUnitsNear(sim, whitePos.x, whitePos.z, 10.5).some((u) => u.id === carrierId)
     ) {
       engine.setFlag('ending:at_white_line', true);
       engine.setFlag('ending:white_line_tick', sim.tick);
-      emitCampaignNotice(
-        sim,
-        `WHITE LINE [${whiteCoord}] · HOLDING FOR EXPLICIT RETURN ORDER`,
-        whitePos.x,
-        whitePos.z,
-        '#2cf6ff'
-      );
+      emitCampaignNotice(sim, `WHITE LINE · ${whiteCoord}`, whitePos.x, whitePos.z);
       if (whiteCoord === latheCoord && !state.flags['ending:interactive_booth_active']) {
         // Legacy single-coord map fallback when interactive booth UI is absent
         engine.setFlag('ending:explicit_dock_ordered', true);
@@ -871,16 +846,11 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
         whiteCoord !== latheCoord &&
         sim.tick >= whiteTick + 8 &&
         lathePos &&
-        findFriendlyUnitsNear(sim, lathePos.x, lathePos.z, 9.0).length > 0
+        !latest['ending:interactive_booth_active'] &&
+        findFriendlyUnitsNear(sim, lathePos.x, lathePos.z, 9.0).some((u) => u.id === carrierId)
       ) {
         engine.setFlag('ending:explicit_dock_ordered', true);
-        emitCampaignNotice(
-          sim,
-          `EXPLICIT RETURN ORDER COMMITTED [${latheCoord}] · SINGULARITY CORE DOCKED`,
-          lathePos.x,
-          lathePos.z,
-          '#9eff38'
-        );
+        emitCampaignNotice(sim, `CORE DOCKED · ${latheCoord}`, lathePos.x, lathePos.z);
       }
     }
 
@@ -950,13 +920,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
         engine.setFlag(doneFlag, true);
         maybeCaptureNextAuthoredCheckpoint(sim);
         const homePos = sim.buildings.find((b) => b.team === 0 && b.hp > 0);
-        emitCampaignNotice(
-          sim,
-          `OBJECTIVE COMPLETE: ${def.title.toUpperCase()}`,
-          homePos?.x ?? 0,
-          homePos?.z ?? 0,
-          '#9eff38'
-        );
+        emitCampaignNotice(sim, `OBJECTIVE COMPLETE: ${def.title.toUpperCase()}`, homePos?.x ?? 0, homePos?.z ?? 0);
       }
       continue;
     }
@@ -984,7 +948,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
           engine.setFlag(doneFlag, true);
           maybeCaptureNextAuthoredCheckpoint(sim);
           const pos = resolveCampaignCellWorldCenter(cmap, coords[0]);
-          emitCampaignNotice(sim, `HOLD COMPLETE: ${def.title.toUpperCase()}`, pos?.x ?? 0, pos?.z ?? 0, '#9eff38');
+          emitCampaignNotice(sim, `HOLD COMPLETE: ${def.title.toUpperCase()}`, pos?.x ?? 0, pos?.z ?? 0);
         }
       }
       continue;
@@ -1034,7 +998,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
       engine.setFlag(doneFlag, true);
       maybeCaptureNextAuthoredCheckpoint(sim);
       const pos = resolveCampaignCellWorldCenter(cmap, coords[0]);
-      emitCampaignNotice(sim, `OBJECTIVE COMPLETE: ${def.title.toUpperCase()}`, pos?.x ?? 0, pos?.z ?? 0, '#9eff38');
+      emitCampaignNotice(sim, `OBJECTIVE COMPLETE: ${def.title.toUpperCase()}`, pos?.x ?? 0, pos?.z ?? 0);
     }
   }
 
@@ -1050,21 +1014,14 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
           engine.acceptSideJob(sjDef.spec.id, near[0].id);
           if (!sjDef.spec.returnCoord || sjDef.spec.returnCoord === sjDef.spec.acceptCoord) {
             engine.progressSideJob(sjDef.spec.id, 'completed', sjDef.spec.title, 1);
-            emitCampaignNotice(
-              sim,
-              `SIDE JOB COMPLETE: ${sjDef.spec.title.toUpperCase()}`,
-              acceptPos.x,
-              acceptPos.z,
-              '#9eff38'
-            );
+            emitCampaignNotice(sim, `SIDE JOB COMPLETE: ${sjDef.spec.title.toUpperCase()}`, acceptPos.x, acceptPos.z);
           } else {
             engine.progressSideJob(sjDef.spec.id, 'accepted', sjDef.spec.title, 1);
             emitCampaignNotice(
               sim,
               `SIDE JOB ACTIVE · DELIVER TO [${sjDef.spec.returnCoord}]`,
               acceptPos.x,
-              acceptPos.z,
-              '#f5b93b'
+              acceptPos.z
             );
           }
         }
@@ -1073,7 +1030,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
       const retPos = resolveCampaignCellWorldCenter(cmap, sjDef.spec.returnCoord);
       if (retPos && findFriendlyUnitsNear(sim, retPos.x, retPos.z, 9.5).length > 0) {
         engine.progressSideJob(sjDef.spec.id, 'delivered', sjDef.spec.title, 1);
-        emitCampaignNotice(sim, `SIDE JOB COMPLETE: ${sjDef.spec.title.toUpperCase()}`, retPos.x, retPos.z, '#9eff38');
+        emitCampaignNotice(sim, `SIDE JOB COMPLETE: ${sjDef.spec.title.toUpperCase()}`, retPos.x, retPos.z);
       }
     }
   }

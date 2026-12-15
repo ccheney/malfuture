@@ -10891,12 +10891,7 @@ export class HUDController {
     if (!engine || !cmap?.isCampaignMap || w <= 0 || h <= 0) return;
 
     const reducedMotion = Boolean(uiState?.reducedMotion);
-    const bounds = {
-      minX: 24,
-      maxX: Math.max(120, w - 258),
-      minY: 64,
-      maxY: Math.max(140, h - 88),
-    };
+    const bounds = this._getPlayfieldOverlayBounds(w, h);
     const { minX, maxX, minY, maxY } = bounds;
     const markers = collectCampaignWorldMarkers(
       engine,

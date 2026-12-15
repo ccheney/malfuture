@@ -98,7 +98,7 @@ export const IRONBLOOM_COMMAND: CampaignCommandDef = {
         'Nano-Repair Kit and pre-opened laundry gate in Keeping heat',
       ],
       checkpoint: ['first-driver', 'First shift bus located', 'gate-47-crossing', 'find-buses'],
-      defeat: ['All four search units lost before both shift buses cross Gate 47'],
+      defeat: ['All four search units lost before both shift buses cross Gate 47', 'May or Brother lost on the road'],
       recoveryNotes: 'Returns to first bus contacted or Gate 47 clock if earlier; supports reverse discovery.',
       difficulty: [
         'Beacon walker stays asleep at the pit',

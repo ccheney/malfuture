@@ -166,17 +166,14 @@ export function createCampaignInteractivePanels(
       head.appendChild(headCol);
       homePanel.appendChild(head);
 
-      const ruleEl = makeEl(doc, 'p', 'chud-home-rule', outing.physicalRule);
-      homePanel.appendChild(ruleEl);
-
       // Quote / inspection readout box
       const quoteBox = makeEl(doc, 'div', 'chud-home-quote');
       quoteBox.textContent = homeSpec.publicLineByVisit[outing.visitIndex] ?? outing.sceneryShift;
       homePanel.appendChild(quoteBox);
 
       // Compound Views, Residents & Parked Neighbor Vehicles
-      const compoundSec = makeEl(doc, 'div', 'chud-home-sec');
-      compoundSec.appendChild(makeEl(doc, 'div', 'lb chud-sec-lb', 'COMPOUND & RESIDENTS'));
+      const compoundSec = makeEl(doc, 'details', 'chud-residents');
+      compoundSec.appendChild(makeEl(doc, 'summary', 'lb chud-sec-lb', 'RESIDENTS & NEIGHBORS'));
       const chipRow = makeEl(doc, 'div', 'chud-home-chips');
 
       const btnPublicLine = makeBtn(doc, 'bt chud-home-chip', 'PUBLIC LINE');
@@ -238,8 +235,8 @@ export function createCampaignInteractivePanels(
       // Outing Steps
       const stepsSec = makeEl(doc, 'div', 'chud-home-sec');
       const stepsHead = makeEl(doc, 'div', 'chud-home-steps-head');
-      stepsHead.appendChild(makeEl(doc, 'div', 'lb chud-sec-lb', 'OUTING ERRAND'));
-      const btnGuideNext = makeBtn(doc, 'bt chud-home-guide-btn', 'SEND DETACHMENT');
+      stepsHead.appendChild(makeEl(doc, 'div', 'lb chud-sec-lb', 'ERRAND'));
+      const btnGuideNext = makeBtn(doc, 'bt chud-home-guide-btn', 'SEND CREW');
       stepsHead.appendChild(btnGuideNext);
       stepsSec.appendChild(stepsHead);
 
@@ -249,15 +246,15 @@ export function createCampaignInteractivePanels(
 
       // Reversible Returning-Favor Choices
       const choicesSec = makeEl(doc, 'div', 'chud-home-sec');
-      choicesSec.appendChild(makeEl(doc, 'div', 'lb chud-sec-lb', 'RETURNING FAVOR CHOICE (REVERSIBLE)'));
+      choicesSec.appendChild(makeEl(doc, 'div', 'lb chud-sec-lb', 'CHOOSE A FAVOR'));
       const choicesGrid = makeEl(doc, 'div', 'chud-home-choices');
       choicesSec.appendChild(choicesGrid);
       homePanel.appendChild(choicesSec);
 
       // Footer Departure Actions
       const foot = makeEl(doc, 'footer', 'chud-home-foot');
-      const btnDeclineLeave = makeBtn(doc, 'bt chud-home-btn-skip', 'ARCHIVE FOR LATER');
-      const btnCommitDepart = makeBtn(doc, 'bt pr chud-home-btn-depart', 'COMMIT & DEPART');
+      const btnDeclineLeave = makeBtn(doc, 'bt chud-home-btn-skip', 'SKIP VISIT');
+      const btnCommitDepart = makeBtn(doc, 'bt pr chud-home-btn-depart', 'DEPART');
       foot.append(btnDeclineLeave, btnCommitDepart);
       homePanel.appendChild(foot);
 
@@ -281,15 +278,13 @@ export function createCampaignInteractivePanels(
 
       btnCommitDepart.addEventListener('click', () => {
         const fl = options.engine.getState().flags;
+        if (!fl['home:outing_ready']) return;
         const curChoice = typeof fl['home:selected_choice_id'] === 'string' ? fl['home:selected_choice_id'] : '';
         if (!curChoice || curChoice === '__declined__') {
           if (outing.choices[0]) {
             options.engine.setFlag('home:selected_choice_id', outing.choices[0].id);
           }
         }
-        options.engine.setFlag('home:step:0:done', true);
-        options.engine.setFlag('home:step:1:done', true);
-        options.engine.setFlag('home:outing_ready', true);
         options.engine.setFlag('home:depart_requested', true);
         options.audio.playCommandChime(options.commandId);
       });
@@ -304,10 +299,15 @@ export function createCampaignInteractivePanels(
         const s0 = Boolean(st.flags['home:step:0:done']);
         const s1 = Boolean(st.flags['home:step:1:done']);
         const sel = typeof st.flags['home:selected_choice_id'] === 'string' ? st.flags['home:selected_choice_id'] : '';
-        const sig = `${s0}:${s1}:${sel}`;
+        const ready = Boolean(st.flags['home:outing_ready']);
+        const sig = `${s0}:${s1}:${sel}:${ready}`;
         if (sig === lastSig) return;
         lastSig = sig;
 
+        stepsSec.hidden = ready;
+        choicesSec.hidden = !ready;
+        btnCommitDepart.hidden = !ready;
+        btnCommitDepart.disabled = !ready;
         stepsList.replaceChildren(
           ...outing.steps.map((step, idx) => {
             const done = idx === 0 ? s0 : s1;
@@ -321,8 +321,7 @@ export function createCampaignInteractivePanels(
             const lbl = makeEl(doc, 'span', 'chud-obj-title', step.label);
             const crd = makeEl(doc, 'span', 'chud-coord nm', step.coord);
             li.append(badge, lbl, crd);
-            li.style.cursor = 'pointer';
-            li.addEventListener('click', () => moveFriendlySquadToCoord(options.sim, options.map, step.coord));
+            li.hidden = done || (idx === 1 && !s0);
             return li;
           })
         );
@@ -336,7 +335,8 @@ export function createCampaignInteractivePanels(
               `chud-home-choice-card${active ? ' is-selected' : ''}`
             ) as HTMLButtonElement;
             card.type = 'button';
-            const cat = ch.effects[0]?.category?.replace(/_/g, ' ').toUpperCase() ?? 'FAVOR';
+            card.setAttribute('aria-pressed', String(active));
+
             const top = makeEl(doc, 'div', 'chud-home-choice-top');
             top.append(
               makeEl(doc, 'strong', 'chud-home-choice-title', ch.label),
@@ -344,12 +344,13 @@ export function createCampaignInteractivePanels(
                 doc,
                 'span',
                 `chud-badge ${active ? 'chud-tone-cyan' : 'chud-tone-neutral'}`,
-                active ? '◆ SELECTED' : cat
+                active ? '◆ SELECTED' : '◇'
               )
             );
             const sum = makeEl(doc, 'div', 'chud-home-choice-sum', ch.summary);
             card.append(top, sum);
             card.addEventListener('click', () => {
+              if (!options.engine.getState().flags['home:outing_ready']) return;
               options.engine.setFlag('home:selected_choice_id', ch.id);
               quoteBox.textContent = ch.endingTranscript;
               options.onEmitRadio({
@@ -359,6 +360,7 @@ export function createCampaignInteractivePanels(
               });
               lastSig = '';
               syncHomePanel?.();
+              choicesGrid.querySelector<HTMLButtonElement>('.is-selected')?.focus?.();
             });
             return card;
           })
@@ -416,7 +418,7 @@ export function createCampaignInteractivePanels(
     );
     const approachActions = makeEl(doc, 'div', 'chud-finale-bar-actions');
     const btnGuideWhiteLine = makeBtn(doc, 'bt chud-finale-btn-guide', 'ADVANCE TO WHITE LINE [C3]');
-    const btnExplicitDock = makeBtn(doc, 'bt pr chud-finale-btn-dock', 'ISSUE EXPLICIT DOCK ORDER');
+    const btnExplicitDock = makeBtn(doc, 'bt pr chud-finale-btn-dock', 'RETURN THE CORE');
     btnExplicitDock.hidden = true;
     approachActions.append(btnGuideWhiteLine, btnExplicitDock);
     approachCard.append(approachHead, approachCopy, approachActions);
@@ -734,7 +736,7 @@ export function createCampaignInteractivePanels(
     };
 
     const beginExplicitFractureSequence = (): void => {
-      if (uiStage !== 'approaching' && uiStage !== 'white_line_hold') return;
+      if (uiStage !== 'white_line_hold' || !options.engine.getFlag('ending:at_white_line')) return;
       fractureCtrl.acceptGateCall({ actingTeam: 0 });
       fractureCtrl.issueExplicitDockOrder({ team: 0, explicitReturnOrder: true });
       options.engine.setFlag('ending:explicit_dock_ordered', true);
@@ -776,14 +778,14 @@ export function createCampaignInteractivePanels(
           approachBadge.className = 'chud-badge chud-tone-cyan';
           approachBadge.textContent = '◆ WHITE LINE HOLD';
           approachCopy.textContent =
-            'Carrier halted at the painted White Line [C3] (31 kg, with case). Issue the explicit return order when ready.';
+            'The carrier is on the paint. Thirty-one kilos, with the case. The yard is waiting for your word.';
           btnGuideWhiteLine.hidden = true;
           btnExplicitDock.hidden = false;
           options.audio.playVoiceLine('voice:nine-driver:white-line-fare');
           options.onEmitRadio({
             id: 'd12:white-line:0502',
             speaker: 'Yard Clerk (05:02)',
-            text: ' Thirty-one kilos, with the case. Standing at the white paint — awaiting explicit return order.',
+            text: 'Thirty-one kilos, with the case. Waiting for your word.',
             coord: 'C3',
           });
         }
