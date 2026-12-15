@@ -4,7 +4,7 @@
 
 ## Districts and home visits
 
-Each of the 45 chapter maps now has ten times as many scenery placements in bounds as it did at `425fea84`. The default maps went from 16,079 to 160,790 placements. These include 6,790 buildings from the new skyline collection and 103,846 ground pieces such as curbs, rails and markings. The extra space at home comes from expanding the playable footprint. See the [district design notes](district-design.md) for dimensions, assignments and sightlines.
+Each of the 45 chapter maps now has ten times as many scenery placements in bounds as it did at `425fea84`. The default maps went from 16,079 to 160,790 placements. The 6,790 skyline lots include 5,431 faction buildings and 1,359 skirmish buildings or signs. The maps also have 103,846 ground pieces such as curbs, rails and markings. The extra space at home comes from expanding the playable footprint. See the [district design notes](district-design.md) for dimensions, assignments and sightlines.
 
 A [map plan](../../src/game/map/campaign/landmarks.ts) places 213 mission landmarks at the addresses described in the field sheets. The 39 missions with a starting yard also have a faction building outside the initial construction area. Solid lots reserve foundations away from roads, crossings, resources and objectives. The props at the delivery points leave room for the player to reach them.
 
@@ -77,6 +77,8 @@ The [built-in end-to-end suite](../../tests/campaignFullEndToEnd.test.ts) traver
 Run `bun tools/probe-campaign-routes.mjs` for the full sweep or append a mission ID for one chapter. The probe pays for production and upgrades, splits guards and recovers dropped cargo. The script never deletes opponents, teleports units or forces a victory.
 
 ### Chrome playthroughs
+
+All five first home visits opened through the campaign menu in fresh Chromium test profiles with chapter one completed. The overview frames the headquarters and public court. The signage check exercised native HTML-in-Canvas in Chromium. At the same fixed instant the Time Office clock showed midnight in Chicago and 11:30 in Kolkata. Both shaders received the same hand angles.
 
 In Chromium, both shift buses reached Gate 47. The gate scale and Tack both finished their lines before the Ironbloom closing narration began. The two Glassbone bikes went to Parking and the ramen sign separately before the yellow bike carried the medicine to night intake. The victory transition played the Glassbone closing track. The [checkpoint test](../../tests/campaignDeskResume.test.ts) covers a return to the desk after May joins, followed by reloading and deploying from the saved objective.
 
