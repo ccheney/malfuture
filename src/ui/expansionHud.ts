@@ -38,6 +38,7 @@ export type CacheMutatorMode = 'off' | 'standard' | 'chaos';
 export type DisasterMutatorMode = 'off' | 'rare' | 'standard' | 'chaos';
 
 export interface ExpansionMutators {
+  legends?: boolean;
   relics: boolean;
   relicVictory: boolean;
   caches: CacheMutatorMode;
@@ -290,6 +291,7 @@ export interface InspectorExtras {
 type AnyRecord = Record<string, any>;
 
 export const EXPANSION_MUTATOR_DEFAULTS: Readonly<ExpansionMutators> = Object.freeze({
+  legends: false,
   relics: true,
   relicVictory: true,
   caches: 'standard',
@@ -325,6 +327,7 @@ function normalizeMutators(raw: Record<string, unknown> = {}): ExpansionMutators
       : EXPANSION_MUTATOR_DEFAULTS.disasters
   ) as DisasterMutatorMode;
   return {
+    legends: src.legends === true,
     relics: src.relics !== undefined ? Boolean(src.relics) : EXPANSION_MUTATOR_DEFAULTS.relics,
     relicVictory: src.relicVictory !== undefined ? Boolean(src.relicVictory) : EXPANSION_MUTATOR_DEFAULTS.relicVictory,
     caches,
@@ -1284,6 +1287,13 @@ export class ExpansionHud extends CachedDomController {
           </div>
         </div>
         <div class="mutator-grid">
+          <div class="mutator-item" data-mutator-item="legends">
+           <div class="mutator-toggle-row">
+            <div class="mutator-label-wrap"><label class="mutator-label" for="mut-legends">Campaign Legends</label>
+            <span class="mutator-sub">Commanders who finished their faction’s story start with its Legend.</span></div>
+            <input type="checkbox" id="mut-legends" class="mutator-switch" data-mutator="legends"${m.legends ? ' checked' : ''}>
+           </div>
+          </div>
           <div class="mutator-item">
             <div class="mutator-toggle-row">
               <div class="mutator-label-wrap">

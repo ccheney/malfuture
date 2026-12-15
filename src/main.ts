@@ -124,6 +124,7 @@ import { VoiceCommander, type VoiceCommandResult } from './game/voiceCommander.j
 import { encodeBase64, StorageManager } from './game/storageManager.js';
 import type { CampaignScenarioRuntimeDef } from './game/campaign/runtime/types.js';
 import type { CampaignGameMap } from './game/map/campaign/types.js';
+import { LegendHud } from './ui/legendHud.js';
 import { createCampaignSessionController, type CampaignSessionController } from './ui/campaignSession.js';
 import { getCampaignHudRosterView } from './game/campaign/chapterRoster.js';
 import { isCampaignDetachmentSelectionMode } from './game/campaign/runtime/index.js';
@@ -360,6 +361,7 @@ interface MatchIntroHooks {
 }
 
 interface MatchOpts extends PartialModeConfigFields {
+  legendSeats?: import('./game/legendRoster.js').LegendSeats;
   mapId?: string;
   map?: string;
   playerFaction?: string;
@@ -665,9 +667,9 @@ async function main(): Promise<void> {
     virtualCursor: { active: false, x: 0, y: 0, mode: 'normal' },
   };
 
-  const netSession = new NetSession();
-  const matchmaker = new MatchmakerClient();
   const storage = new StorageManager();
+  const netSession = new NetSession({ localLegends: () => storage.legends });
+  const matchmaker = new MatchmakerClient();
   const replayManager = new ReplayManager();
   const holoComms = new HoloCommsController({ audio });
   let matchHistoryRecorded = false;
@@ -1749,6 +1751,7 @@ async function main(): Promise<void> {
   bootSplash.setStage(16, t('uiFront.main.boot.displayStorage', undefined, 'INITIALIZING DISPLAY & SAVE STORAGE'));
   await nextFrame();
   await storage.init().catch(() => {});
+  await storage.loadCampaignProfiles({ markInterruptedRuns: false, persistRecovery: false }).catch(() => {});
   const gl = createGL(gameCanvas);
 
   bootSplash.setStage(34, t('uiFront.main.boot.forgingArsenal', undefined, 'FORGING PROCEDURAL 3D ARSENAL'));
@@ -2949,7 +2952,14 @@ async function main(): Promise<void> {
         ? deriveMonolithSiegeSplit(rawSlots, monolithPlayerCount)
         : undefined;
 
+    const legendSeats =
+      opts.isReplay || opts.isMultiplayer || isNetClient || netSession.isOnline()
+        ? opts.legendSeats
+        : !opts.campaignScenario && Object.keys(storage.legends).length
+          ? { [localTeam]: storage.legends }
+          : undefined;
     const matchConfig: MatchOpts = {
+      ...(legendSeats && (!gameMode || gameMode === 'skirmish') ? { legendSeats } : {}),
       mapId,
       map: mapId,
       procedural,
@@ -5572,6 +5582,24 @@ async function main(): Promise<void> {
     return Boolean(sim.executeNetCommand?.(getLocalTeam(), cmd, payload));
   };
 
+  const legendHud = new LegendHud(
+    {
+      audio,
+      select: (id) => hudRef?.cb.onSelectUnit?.(id, true),
+      focus: (p) => camera.jumpTo(p.x, p.z),
+      dispatch: (payload) => runPlayerCommand('legend', payload),
+      toast: (message) => hudRef?.showToast?.(message, 2800),
+      pick: (e) => {
+        const locked = input.isPointerLocked();
+        const hit = input.screenToWorld(
+          locked ? input.pointerClientX : e.clientX,
+          locked ? input.pointerClientY : e.clientY
+        );
+        return hit ? { x: hit.wx, z: hit.wz } : null;
+      },
+    },
+    gameCanvas
+  );
   hud = new HUDController(overlayCanvas, {
     onUiClick: () => audio.playClick(),
     onReconnect: () => {
@@ -8954,6 +8982,17 @@ async function main(): Promise<void> {
         ? (audio.getAudioTelemetry?.() ?? null)
         : null;
       hud.update(renderSim as unknown as HudSimLike, uiState, metrics, getHudMusicState());
+      legendHud.sync(
+        sim,
+        getLocalTeam(),
+        uiState.selectedIds,
+        !modalOpen &&
+          !isObserving() &&
+          !sim.gameOver &&
+          !uiState.paused &&
+          !isOpeningCameraHeld() &&
+          !loadingScreenHoldsIntro
+      );
       campaignSession?.syncFrame(sim, rawDt);
       if (observerHud?.active) {
         const pbState = replayManager.playback ? replayManager.playback.getState() : null;

@@ -255,6 +255,7 @@ export interface BuildCampaignMenuOptions {
 }
 
 export interface CampaignProfileStorageLike {
+  readonly legends?: import('../game/legendRoster.js').LegendRoster;
   loadCampaignProfiles(options?: {
     nowIso?: string;
     markInterruptedRuns?: boolean;

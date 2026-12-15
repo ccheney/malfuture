@@ -1516,6 +1516,17 @@ export class MinimapController {
 
       const px = (wx / WORLD_SIZE) * W;
       const py = (wz / WORLD_SIZE) * H;
+      const legend = sim.legends?.owner(Number(u.id));
+      if (legend) {
+        ctx.save();
+        traceDiamondPath(ctx, px, py, 5);
+        ctx.fillStyle = legend.core ? '#ffcb57' : '#ecfaff';
+        ctx.fill();
+        ctx.strokeStyle = '#071318';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        ctx.restore();
+      }
       if (UNITS[u.type]?.flying) {
         ctx.save();
         traceDiamondPath(ctx, px, py, 3.4);
@@ -2479,6 +2490,7 @@ export class MinimapController {
       if (!r) continue;
       let pos: { wx: number; wz: number } | null = null;
       const isCarried = r.carrierId != null;
+      if (isCarried && sim.legends?.bound(r.carrierId)) continue;
       const isSocketed = r.socketBuildingId != null;
 
       if (isCarried) {

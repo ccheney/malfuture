@@ -1376,7 +1376,19 @@ export const entityPassMethods = {
         const lamps = story.getFlag?.('cargo:unit') === u.id ? Number(story.getFlag?.('gb:lamps') ?? 5) : 0;
         bike = this.modelLibrary?.features?.['campaign_bike_' + paint + '_' + lamps];
       }
-      const model = bus ?? bike ?? this._getUnitModel(uType, teamFaction);
+      const leader = sim?.legends?.get(uTeam);
+      const legend = leader && leader.id === u.id ? leader : null;
+      const variant = legend
+        ? legend.faction + '_' + legend.style + '_' + (legend.core ? 1 : 0)
+        : leader?.sensor === u.id
+          ? teamFaction === 'glassbone'
+            ? 'mirror'
+            : 'shell'
+          : leader?.heart === u.id
+            ? 'heart'
+            : '';
+      const specialModel = variant ? this.modelLibrary?.features?.['legend_' + variant] : null;
+      const model = specialModel ?? bus ?? bike ?? this._getUnitModel(uType, teamFaction);
       if (!model || !Array.isArray(model.parts)) continue;
 
       const ux = numVal(u.x, 0);
@@ -1405,6 +1417,11 @@ export const entityPassMethods = {
         const deck = bridgeY?.(wx, wz, wy, lift > 0);
         wy = deck !== undefined ? deck + lift : (optNum(u.y) ?? wy + lift);
         if (isMaglev && !reducedMotion) wy += Math.sin(time * 6 + numVal(u.id, i)) * 0.05;
+      }
+      if (legend && !reducedMotion) {
+        if (legend.faction === 'aurelia' || legend.faction === 'glassbone')
+          wy += 0.22 + 0.09 * Math.sin(time * 2.7 + uTeam);
+        else if (legend.faction !== 'rustborn') wy += 0.05 * Math.abs(Math.sin(numVal(u.walkPhase, 0)));
       }
       const uYaw = numVal(u.yaw, 0);
       const yaw = lerpAngle(numVal(u.prevYaw, uYaw), uYaw, alpha);
@@ -1445,7 +1462,7 @@ export const entityPassMethods = {
         uScale,
         encodeObjectId(objCounter++),
         this._getEntityTeamColors(sim, u),
-        vetStyle.emissiveBoost,
+        legend?.core && !reducedMotion ? 1.25 + 0.23 * Math.sin(time * 3) : vetStyle.emissiveBoost,
         1.0,
         hitFlash,
         hitPitch,

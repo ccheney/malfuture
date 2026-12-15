@@ -23,6 +23,7 @@ import { createCourierModels } from './campaign/couriers.js';
 import { createHomeWorks } from './campaign/homeWorks.js';
 import { installDistrictLibrary } from './campaign/districtLibrary.js';
 import { createDistrictModels } from './campaign/districtModels.js';
+import { createLegendModels } from './campaign/legends.js';
 import { buildShiftBus } from './campaign/shiftBuses.js';
 import { createCampaignProps } from './campaign/props.js';
 
@@ -648,6 +649,7 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     expansion,
     features: {
       ...createCourierModels(),
+      ...createLegendModels(),
       campaign_bus_may: buildShiftBus('may'),
       campaign_bus_brother: buildShiftBus('brother'),
       scrapPile,

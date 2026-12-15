@@ -1115,6 +1115,9 @@ function normalizeFaction(faction: unknown, fallback = 'ironbloom'): string {
 }
 
 export class AudioEngine {
+  get announcing() {
+    return this._voicePlaying || this._voiceQueue.length > 0;
+  }
   private _world?: WorldMixer;
   private readonly _takes = new WeakMap<AudioBuffer, Take>();
   private _battle?: BattleBeds;

@@ -141,6 +141,7 @@ import { bindRovingGroup, focusFirstInteractive, syncRovingTabindex } from './fr
 import { bindSettingsTabs } from './settingsTabs.js';
 import { FrontViewHost, type FrontViewId } from './frontViewHost.js';
 import { FrontMenuController } from './frontMenu.js';
+import { legendBadge } from './legendHud.js';
 import type { CampaignLaunchRequest, CampaignProfileStorageLike } from './frontCampaign.js';
 import { FrontMultiplayerController } from './frontMultiplayer.js';
 import { FrontRoomController } from './frontRoom.js';
@@ -5816,6 +5817,10 @@ export class DialogsController {
     toggleItem('[data-mutator="sacredVictory"]', hideDiploAndSacred);
     toggleItem('[data-mutator="relicVictory"]', hideRelic);
     toggleItem('[data-mutator="wonders"]', hideWonders);
+    toggleItem(
+      '[data-mutator="legends"]',
+      this._lobbyMode !== 'multiplayer' || this._getLobbyGameMode() !== 'skirmish'
+    );
     this.frontSetup?.syncMutatorBadge(this._getLobbyGameMode(), cfg.variant, this.lobbyState.mutators);
   }
 
@@ -6787,6 +6792,8 @@ export class DialogsController {
     renderFactionBriefCard(this.lobbyFactionBrief, this.lobbyState.slots[index]?.faction, index, (faction) =>
       this._chooseSoloFaction(index, faction)
     );
+    if (index === 0 && this._getLobbyGameMode() === 'skirmish')
+      legendBadge(this.lobbyFactionBrief, this.lobbyState.slots[index]?.faction, this.campaignStorage?.legends);
   }
 
   _renderSummaryPill() {

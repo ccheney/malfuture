@@ -885,7 +885,7 @@ export const lightingMethods = {
     const relicsList = sim?.relics?.relics || [];
     for (let i = 0; i < relicsList.length; i++) {
       const r = relicsList[i];
-      if (!r || r.socketBuildingId) continue;
+      if (!r || r.socketBuildingId || (r.carrierId != null && sim?.legends?.bound(r.carrierId))) continue;
       if (!this._isWorldVisible(sim, r.x, r.z)) continue;
       const dx = r.x - cx;
       const dz = r.z - cz;
