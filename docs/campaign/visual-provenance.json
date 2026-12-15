@@ -278,6 +278,693 @@
         2944,
         1648
       ]
+    },
+    {
+      "file": "kite-rings.jpg",
+      "name": "Kite Rings",
+      "sourceFile": "A_faded_archival_memory_in_warm_daylight._An_entire_square_ne_a90974de-a3d4-4000-80b2-3bc27f52ecbf_2.png",
+      "sourceSha256": "9fc5cd58b19ea4ae4cce85e862a55550422f0b73cc0285ab7213af26b1a1fc02",
+      "sha256": "d9bcd6f7b785f5578a6e903e2fdfaf2552a8d7e4aa677813daf1ba193132f821",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "tram-dawn.jpg",
+      "name": "Tram Dawn",
+      "sourceFile": "Pier-level_view_of_two_warm_headlights_coming_up_through_dark_89f60047-3c2b-4c26-a1a6-3f6b6b3ab10b_2.png",
+      "sourceSha256": "0eb24afe75229c51c6ba6ce24caaee4f870a3fb69e8353dc2f195e8863932f06",
+      "sha256": "fb94522a6a247d3cc47b67503520e84c3eb6d5f511243a6919a3f7f4ee88858b",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "harbor-cut.jpg",
+      "name": "Harbor Cut",
+      "sourceFile": "Pier-level_view_of_two_warm_headlights_coming_up_through_dark_89f60047-3c2b-4c26-a1a6-3f6b6b3ab10b_3.png",
+      "sourceSha256": "878bc599778d576766b94cf98b49006cb31e77443e24357df2dc32a4e9f57f61",
+      "sha256": "a427e14082851dab63ef3eaa4da1c930ea9fdfec40ba5c21a7131951943d6d0a",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "pentad-night.jpg",
+      "name": "Pentad Night",
+      "sourceFile": "A_breathtaking_high_aerial_over_the_cyberpunk_port_metropolis_9c95ea18-493b-4506-b1b5-bd9acce7d142_1.png",
+      "sourceSha256": "a7e78092cc5ddeeb68b600f49419c9d817840e55c42f5582bff8ac6d40fed2d3",
+      "sha256": "215aefffa0215a7eb5a2af2908b5c80986f6b36d232499f55dfef00be58f002d",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "pentad-lines.jpg",
+      "name": "Pentad Lines",
+      "sourceFile": "A_breathtaking_high_aerial_over_the_cyberpunk_port_metropolis_9c95ea18-493b-4506-b1b5-bd9acce7d142_2.png",
+      "sourceSha256": "7eca3e313989c7db0602e0f6f519a1d4d7574f7be46eaa4106f23debcf9dd380",
+      "sha256": "ff1939ecacbe62c5429be4582241f0b8403b297c8bfd7092ee4eadc54f5f0565",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "five-claims.jpg",
+      "name": "Five Claims",
+      "sourceFile": "Five_radically_futuristic_autonomous_machines_jostle_like_imp_63f057f4-0f51-4844-af14-35a0e44eb0fb_0.png",
+      "sourceSha256": "75e16cd34a7c5dcd20d4a3b573a963e8bcc46ef8dc4a5dab68c73335d8a24b85",
+      "sha256": "371dad638e70b53522bc728289cede86f01cf361eec7a0b373bac43a386a6b3d",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "concourse-queue.jpg",
+      "name": "Concourse Queue",
+      "sourceFile": "Night_at_Pentad_Concourse._A_radically_futuristic_orange_auto_c0d79c0e-e256-4a94-bd4f-de4a9a0f8c90_1.png",
+      "sourceSha256": "594e5b0e77b12bd46aaae2a5d0eddd4055309a51447fbed26f2b7a23e81e6b2c",
+      "sha256": "5e57d41a2296be16d12a1e61bd8a99aa11bd004dca204c42714a5b9da1846dc4",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "ironbloom-scale.jpg",
+      "name": "Ironbloom Scale",
+      "sourceFile": "Low_eye-level_view_inside_the_west_gate_of_a_gigantic_union_f_35acb400-a9f4-4abc-ae25-4372ff589da0_0.png",
+      "sourceSha256": "e4db4be11d8874f26fd87f14bdc89f7ee459139c29b0dd42c3eba924bf8f7147",
+      "sha256": "42ff2944ff5ff644f19fb735832e12eead1528fe832a52db542bc28ac96bdc09",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "glassbone-intake.jpg",
+      "name": "Glassbone Intake",
+      "sourceFile": "Two_delicate_autonomous_couriers_low_motorcycle-sized_machine_6198be0a-340e-4866-8893-35721e18e7ea_3.png",
+      "sourceSha256": "2549e75b2b3d5fe1d275d4d086e87de986fd252515e0d6b720d3bdc141f56ba2",
+      "sha256": "bcaf791c17971b4aee6ec27d67ccb32940d0828256d2c503d5c62aaad0d4fcd5",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "note-roof.jpg",
+      "name": "Note Roof",
+      "sourceFile": "note-roof.png",
+      "shot": "013",
+      "sourceSha256": "28968905ce069900610467134cb227ca731930bd6a7b2b15138e48d21cce034d",
+      "sha256": "fbbbf77598e31a10bab1df648ea364e815606b48af0cebaa5d46f98eb663b5e7",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "note-spire.jpg",
+      "name": "Note Spire",
+      "sourceFile": "note-spire.png",
+      "shot": "014",
+      "sourceSha256": "648478614d37b13a4a27d14d5570cfc56ddf75cefc466685c5393e50d775f3b4",
+      "sha256": "bca57558b95c46599bf269f16cbd6c4f41e151c92c8fd0b56d21d96dfb64e9ad",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "note-hum.jpg",
+      "name": "Note Hum",
+      "sourceFile": "note-hum.png",
+      "shot": "015",
+      "sourceSha256": "cf406b53dd0f44cc75e39fcbf70589df231289d723361a59c49fe469485bcef8",
+      "sha256": "8c464b2b92525a53c5d3a88a201cce9cf4a76a4001cec9eb5c4e9a961125ed9c",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "service-map.jpg",
+      "name": "Service Map",
+      "sourceFile": "service-map.png",
+      "shot": "016",
+      "sourceSha256": "cd6bf9e5305a72b5bf14b39703deae1ce33d75e944ef383b670197c24cdab158",
+      "sha256": "27b197621bfc0e05f8a49bdcec856ba9feffdec30e5c6dfed503994eb8362a96",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "service-brush.jpg",
+      "name": "Service Brush",
+      "sourceFile": "service-brush.png",
+      "shot": "017",
+      "sourceSha256": "3c98cdc66217afd9a672cc2a7b865508a373b9ec8c316e4e6bff07f9d30f1bb2",
+      "sha256": "94768af33b0b5067e9f3e3027fbdc8969088ca7c5ec1a36db219d51b9fa0d206",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "service-june.jpg",
+      "name": "Service June",
+      "sourceFile": "service-june.png",
+      "shot": "018",
+      "sourceSha256": "771e0431aa2f4137287023dafdc0fe702129fc8e689be9654aee560bbc9dc5ea",
+      "sha256": "a34800cb9f2e31147cd588c675580d129cc54eb704cc57d633bc85c8af8d69e7",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "hearing-menu.jpg",
+      "name": "Hearing Menu",
+      "sourceFile": "hearing-menu.png",
+      "shot": "019",
+      "sourceSha256": "a2e2389bf53ec8e00b6c9f9e00d1c221ff7708739bea129178d0f3759589351c",
+      "sha256": "915f2c1f6eb53272424db1fe1ba9d4a4ea6ad6583cfd2cdaf50b062f7d72b810",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "hearing-root.jpg",
+      "name": "Hearing Root",
+      "sourceFile": "hearing-root.png",
+      "shot": "020",
+      "sourceSha256": "98e420b36fec985d9fe69b6dab12f2ee90a906be81a1aad06f0c7b17c2bf587a",
+      "sha256": "20d1d27fad3002f3f21e1556ca63729248d418af98218fd78245dc512d329e5d",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "hearing-well.jpg",
+      "name": "Hearing Well",
+      "sourceFile": "hearing-well.png",
+      "shot": "021",
+      "sourceSha256": "8f0477870dfedb8983206f69c309081d68202654f4792ec4c7243c9d0c7d1957",
+      "sha256": "ca8ade58a0566d858a7ca4935d78fb6b27cdc9df7f67908cefb95d490d5cf498",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "hearing-escape.jpg",
+      "name": "Hearing Escape",
+      "sourceFile": "hearing-escape.png",
+      "shot": "022",
+      "sourceSha256": "c25e8a27a3b78be139268c0b8a6a8f4961ebf52144759dbbbc881ebe083010b8",
+      "sha256": "fad331faf46d28daaa2b3a303cc0931361a54e2d837aef5a5a0f50be09fae18a",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "hearing-switch.jpg",
+      "name": "Hearing Switch",
+      "sourceFile": "hearing-switch.png",
+      "shot": "023",
+      "sourceSha256": "1c9e4012c4e15ba261981088299e38192abe27f58da2daf81022ade5ba733496",
+      "sha256": "db8beb983323051e3694d46fdb95f5c4b000ec4dc109488df6559900851337d9",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "hearing-chair.jpg",
+      "name": "Hearing Chair",
+      "sourceFile": "hearing-chair.png",
+      "shot": "024",
+      "sourceSha256": "5a79ef3226e75a6b923d7bcea64866106f38f3990ccd231ab76c745cd38435ae",
+      "sha256": "e1ee4ba8369775151ea3440d63f9cdd278e608dcb5a88fed148dcd72692a8dc7",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "ironbloom-buses.jpg",
+      "name": "Ironbloom Buses",
+      "sourceFile": "ironbloom-buses.png",
+      "shot": "025",
+      "sourceSha256": "c49dfbdadca9c815d7fba22da6ffe50e38473dfd2b33651f56eb6e16cfcca8fe",
+      "sha256": "32be5a7ce04935695a0d40e129f44a68a5bb8a167472be1ee4fa4bc20e09f742",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "ironbloom-mold.jpg",
+      "name": "Ironbloom Mold",
+      "sourceFile": "ironbloom-mold.png",
+      "shot": "026",
+      "sourceSha256": "dfda72e8e83a171a02f9b33580843f815e175aeb60735a0f40656f237e0a8b75",
+      "sha256": "42e87a2892915b84d7633a550f1911b3dd5ab637ecc0b98c094eddaa93950969",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "acid-bridge.jpg",
+      "name": "Acid Bridge",
+      "sourceFile": "acid-bridge.png",
+      "shot": "027",
+      "sourceSha256": "9fb3b1ff567c167816cb5be2a56226327dbdceff2e4c48e6402fea829a7ac216",
+      "sha256": "0bd29f5e0aacae6e4be965f9403ab937a0c4f4f747597b3577a920db9bcf1cf9",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "ringline-trade.jpg",
+      "name": "Ringline Trade",
+      "sourceFile": "ringline-trade.png",
+      "shot": "028",
+      "sourceSha256": "98502e257a9930e5cdd97cfb3f429142c012d00625319b347a930f66128239c5",
+      "sha256": "a22e3174b8c062027feb324b0e338b8add612b1a6739948ec7bef79f5ec6f248",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "ironbloom-vote.jpg",
+      "name": "Ironbloom Vote",
+      "sourceFile": "ironbloom-vote.png",
+      "shot": "029",
+      "sourceSha256": "12090038ae617a0f4bd93cc632d41b28d875efb999dd2a9feb017858529bdc26",
+      "sha256": "e81dbe3049ffaa334286512752a3ce3b413ff218a3d01e2615955e62a4598a2d",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "slag-scales.jpg",
+      "name": "Slag Scales",
+      "sourceFile": "slag-scales.png",
+      "shot": "030",
+      "sourceSha256": "6293c64a512a5730c8c67d4d916fde3606ba5fb545abd32504a100252bc93830",
+      "sha256": "210b739fee027115d13d0bcaf6dfdff537ad925724da845d6c7b681fcaad30af",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "ironbloom-bridge.jpg",
+      "name": "Ironbloom Bridge",
+      "sourceFile": "ironbloom-bridge.png",
+      "shot": "031",
+      "sourceSha256": "f474ca809436ebc95e19f226066ef8bdf0609e1018e47e157818159eca5293cd",
+      "sha256": "575dd9a8d3d4b5c9c1c3e97fa50311ee5470544d89968cf8676c7ecd5c23fab9",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "glassbone-bed-twelve.jpg",
+      "name": "Glassbone Bed Twelve",
+      "sourceFile": "glassbone-bed-twelve.png",
+      "shot": "032",
+      "sourceSha256": "8b63af4899dde99d113e9fbcdd979c3aaac65f704d6317bcb679c3e93e045f7f",
+      "sha256": "8ef9c60119501de4d2e4f0af12f517ed0e1ce7c141a11b476a8a17cb62eb9bd8",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "glassbone-pharmacy.jpg",
+      "name": "Glassbone Pharmacy",
+      "sourceFile": "glassbone-pharmacy.png",
+      "shot": "033",
+      "sourceSha256": "59cb494d72377514026d8a57392b977b1e683dc4a3cb879e3d4c349832cc36d7",
+      "sha256": "5fbff80d606449d394c3ffc3a7cb89dafa399621b165e61f3f33d878831c1148",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "glassbone-street.jpg",
+      "name": "Glassbone Street",
+      "sourceFile": "glassbone-street.png",
+      "shot": "034",
+      "sourceSha256": "7306a9305da84d289320a7bf5946404d13fa2c617a5f11b8999882ea0e8b23a1",
+      "sha256": "cf745e7e5f4a6ea05eda53fe1c0ff6a514fb8805189d515bd6c88be81061a24f",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "glassbone-confession.jpg",
+      "name": "Glassbone Confession",
+      "sourceFile": "glassbone-confession.png",
+      "shot": "035",
+      "sourceSha256": "13e5dbc410df16ee814cb9f3bbf79969c35eb25df8e3ed2a46570195eefea301",
+      "sha256": "af0abb200dd57bbfed57cfba73a636f936b0449419429779b601b76900655cc3",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "glassbone-recovery-train.jpg",
+      "name": "Glassbone Recovery Train",
+      "sourceFile": "glassbone-recovery-train.png",
+      "shot": "036",
+      "sourceSha256": "057ee3d4998ba2fe92b728a8bb96b4113e9356128c224a8e1610f3cae00b45df",
+      "sha256": "62045966898e1c65e1e5dbfa57a62fd32cade2db87a81546abb1e8a3ca38da31",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "glassbone-core.jpg",
+      "name": "Glassbone Core",
+      "sourceFile": "glassbone-core.png",
+      "shot": "037",
+      "sourceSha256": "bf89d3b02a82e662312fa71a2377de4c2d05d67692590979126e4e7c22a2d830",
+      "sha256": "39c46078ea8527f4c1b8d403e9cd96750fda00513635f59b121b3eb62e543065",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "filter-handoff.jpg",
+      "name": "Filter Handoff",
+      "sourceFile": "filter-handoff.png",
+      "shot": "038",
+      "sourceSha256": "262fc8fdbbe4590e1d2f6a2ec92612abced1e0d007a721cb86e558024bc1e39d",
+      "sha256": "a4ae96b1413d623e294a273d83047917619ec4fb65fec49875a7d49d0f946e29",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "chitin-room.jpg",
+      "name": "Chitin Room",
+      "sourceFile": "chitin-room.png",
+      "shot": "039",
+      "sourceSha256": "bc0de7e9b757907cc74157caa8319f505701b19d785de69a244dcdf3b84b2fb5",
+      "sha256": "39303d7e21dbd489e3dddc946dc4d69c6f362281a29c4686b21b08087b02f364",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "vitrix-basin.jpg",
+      "name": "Vitrix Basin",
+      "sourceFile": "vitrix-basin.png",
+      "shot": "040",
+      "sourceSha256": "19858fc860d53eabc9907b717dd46cac38d513bf6f6a5e02b999036694ab5e30",
+      "sha256": "a540ea52a4a786647098eed97a3e242da88af459f5ed2ea3b09afec4c91d8c63",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "chitin-egg.jpg",
+      "name": "Chitin Egg",
+      "sourceFile": "chitin-egg.png",
+      "shot": "041",
+      "sourceSha256": "b4bd87d9a3459024b0fa3627b3fbe0f1e3a00b4c05bc1da7ca57adf1c2b8dbca",
+      "sha256": "ad0b871c70c1ce846f3712280e0c5e3ca9de25bf914b727608d9cba4d25d692e",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "chitin-harness.jpg",
+      "name": "Chitin Harness",
+      "sourceFile": "chitin-harness.png",
+      "shot": "042",
+      "sourceSha256": "abd2b78cf6a13c3a701cd6667a5348e38bbe46c26332efd24f61dabe63c8d543",
+      "sha256": "2676956fa73a37bfce04d7af2fbdf504f94e219452e47ae371b2477da48636ca",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "chitin-daughter.jpg",
+      "name": "Chitin Daughter",
+      "sourceFile": "chitin-daughter.png",
+      "shot": "043",
+      "sourceSha256": "70123c5366720d15c2648a087bef1069d81ebe4358230d62e92f350cddb31ef9",
+      "sha256": "6bd40088e4d860521eb7a16aa8c8cfa3a10d4565c9346fd274df5e9ec0ed9658",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "chitin-nursery.jpg",
+      "name": "Chitin Nursery",
+      "sourceFile": "chitin-nursery.png",
+      "shot": "044",
+      "sourceSha256": "45c8d12d2811e41f535babf713fa28e2dd2908df485c8cf3ae7c1d72b2a17543",
+      "sha256": "81054ddfc0df56473b59725a4abf0ec4f920494a0ac2063395ac6d284a2fdd0e",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "chitin-silence.jpg",
+      "name": "Chitin Silence",
+      "sourceFile": "chitin-silence.png",
+      "shot": "045",
+      "sourceSha256": "cfbfcf1565a627b483ec75682999f94eff0689d76ae487ab48f4b5f7bb5f22f5",
+      "sha256": "f8ae7d2765f5265a864f656274ddea139b367a684fbc39c3ebe8c3a6d2c80695",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "harbor-toll.jpg",
+      "name": "Harbor Toll",
+      "sourceFile": "harbor-toll.png",
+      "shot": "048",
+      "sourceSha256": "ca8e8855428b8561405add399b75a4e7020c4684229eed02b4610b02a174d874",
+      "sha256": "330b5e0704e36e98097471a1f4a70c91058c2e754305ddc14f52b66b6f995cd0",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "aurelia-luggage.jpg",
+      "name": "Aurelia Luggage",
+      "sourceFile": "aurelia-luggage.png",
+      "shot": "049",
+      "sourceSha256": "a90b2af3156e94637164243b0afa01c9df4164eafb89856a6f8ce91189a73fd5",
+      "sha256": "e14a49bc54586ca641cde1e90ea0bb059b3dae1cb0c18eba69ad8ed41c355423",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "terrace-survey.jpg",
+      "name": "Terrace Survey",
+      "sourceFile": "terrace-survey.png",
+      "shot": "050",
+      "sourceSha256": "4edc7bb5605e2a284f37a970fa06baf432747ab7bfab646fdc3575dd0f36d7d1",
+      "sha256": "9eb8988b6571c70c70642764dc043e88579f94ad04996309cdac640145d8597a",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "aurelia-packet.jpg",
+      "name": "Aurelia Packet",
+      "sourceFile": "aurelia-packet.png",
+      "shot": "051",
+      "sourceSha256": "e03b243863d63d3280da5549129e7fa4aa31f15002d1fb70e9a32199bf6d91e1",
+      "sha256": "8a32866ff9e2d1e257c324914043d6dab854e70bd0cc481f8c4bb66b7d063979",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "aurelia-pier.jpg",
+      "name": "Aurelia Pier",
+      "sourceFile": "aurelia-pier.png",
+      "shot": "052",
+      "sourceSha256": "24451dac3f55d5b14632e075ec9d68b3603fd2a5e7aea46924435179093f5d9e",
+      "sha256": "daaca8aaac88fd9ea1ead5baa08f861fc1d38552d6d51117ca28fe2cb542e876",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "rustborn-tow.jpg",
+      "name": "Rustborn Tow",
+      "sourceFile": "rustborn-tow.png",
+      "shot": "053",
+      "sourceSha256": "eeb4831be3b5a89200196b451e27ad4bdf63b166d0f0e4707dd74baaba9a0d75",
+      "sha256": "8827bcb4fd5df50c65c15eba4363636d909b7b0d791bce75ba9f7bc54ca95561",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "rustborn-pie.jpg",
+      "name": "Rustborn Pie",
+      "sourceFile": "rustborn-pie.png",
+      "shot": "054",
+      "sourceSha256": "58dade7416e1595ddc3e8ea1e61fc1104b12715c6c8092724230b671ecdc19e2",
+      "sha256": "bd0a6717ca7456881d6486952242b9be7cef5d40eabc67612c28f9d71f7804ac",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "rustborn-map.jpg",
+      "name": "Rustborn Map",
+      "sourceFile": "rustborn-map.png",
+      "shot": "055",
+      "sourceSha256": "46a96d084713bf798961f02e8817bee51a2fda5360042d87ad7fd5c0b5287a01",
+      "sha256": "8e608e038d2ed19f1821b93b2bb9afdd9915405a7ef2aa9da762cd4673ca2c43",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "rustborn-mail.jpg",
+      "name": "Rustborn Mail",
+      "sourceFile": "rustborn-mail.png",
+      "shot": "056",
+      "sourceSha256": "c00a0dc21378137080dd8568f106e961a4b355519e54d12e0045f4065232b6f9",
+      "sha256": "e4d187c29191c511e534e480afad65a64b3f9d619835288ea1924401e4a19a12",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "rustborn-axle.jpg",
+      "name": "Rustborn Axle",
+      "sourceFile": "rustborn-axle.png",
+      "shot": "057",
+      "sourceSha256": "4585c3c7867a4d40b4f1a9994a6faf0137c7cc2914a04622d6c249d6147ac716",
+      "sha256": "9ea4494b1ba43d53420062cdc0bdddecdc7a42c1444eb2853d19ab64620ee475",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "rustborn-ramp.jpg",
+      "name": "Rustborn Ramp",
+      "sourceFile": "rustborn-ramp.png",
+      "shot": "058",
+      "sourceSha256": "c3261483a23bcb15ec6703d65475024479043338fd7c46182a049de1e44c57f9",
+      "sha256": "8bf099ca016bfadd622c8bdfda869669d8c917e48e535b165bc92c9220b037fe",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "clinic-lamp.jpg",
+      "name": "Clinic Lamp",
+      "sourceFile": "clinic-lamp.png",
+      "shot": "059",
+      "sourceSha256": "d588db3cacc6a8827eabe4380139e16a3e05b6796bde9476d28e3b02bd547833",
+      "sha256": "c9b45feca7a98da23e98b559bee76de3393e84e2108adf5b813352a2951c1c96",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "yard-lathe.jpg",
+      "name": "Yard Lathe",
+      "sourceFile": "yard-lathe.png",
+      "shot": "060",
+      "sourceSha256": "956760edce0dd87278d64199cc3e5769232a993a5f5526705016ccb354be4f74",
+      "sha256": "1fb1fb836a475107c579e58f044d1014f626a02d6cda36d9a9cca0ab0a026161",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "lift-car.jpg",
+      "name": "Lift Car",
+      "sourceFile": "lift-car.png",
+      "shot": "063",
+      "sourceSha256": "ab633f21a576d1b80d6400b21a11b05fa50ac0fabc78b92a50adb7e4bd576c93",
+      "sha256": "38e74916b95c7f98f4c0abd3b18ba983c56dc86e3ac72554b541a8b1581648e4",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "ironbloom-strip.jpg",
+      "name": "Ironbloom Strip",
+      "sourceFile": "ironbloom-strip.png",
+      "shot": "064",
+      "sourceSha256": "8659515e9d1c1295290006e26abbe731c54b6abcc2d989fdd42a3a9bbf7f8289",
+      "sha256": "d0ec57ac2479e18db01fd8c42bad6dd43ba2aca0de10112b3923bc07222bdd85",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "aurelia-window.jpg",
+      "name": "Aurelia Window",
+      "sourceFile": "aurelia-window.png",
+      "shot": "067",
+      "sourceSha256": "c49b2dad4f306bc53b62b8fd4e2b04e88bdc64ce1701f1ad20f69498f6b3dbe4",
+      "sha256": "51368018d68fa95bdcfce5359217291400d37d85a9aabafe101321fad6882a81",
+      "dimensions": [
+        2944,
+        1648
+      ]
     }
   ]
 }

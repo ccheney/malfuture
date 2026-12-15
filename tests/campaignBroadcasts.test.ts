@@ -728,7 +728,7 @@ test('briefings show both lists without disclosures and only a lost transmission
 
 test('all campaign still changes use speech cues, and missing art never interrupts the track', () => {
   const planned = new Set(Object.values(pictureCuts).flatMap((entries) => entries.map((entry) => String(entry[1]))));
-  assert.equal(planned.size, 86);
+  assert.equal(planned.size, 95);
   for (const stem of installed) {
     assert.ok(planned.has(stem));
     assert.ok(readFileSync(join(ROOT, 'assets/campaign/broadcasts', stem + '.jpg')).length > 20000);
@@ -743,6 +743,20 @@ test('all campaign still changes use speech cues, and missing art never interrup
       id
     );
     assert.ok(timedPictures(track).every((frame) => installed.includes(frame.art)));
+  }
+  // The two broadcasts lead into The Twelve Days and then the chosen
+  // prologue. Adjacent holds are one shot. Never return to the same still.
+  for (const command of CAMPAIGN_COMMAND_ORDER) {
+    const journey = [
+      ...Object.keys(pictureCuts).filter((id) => /^(of|b1)-/.test(id)),
+      'twelve-days',
+      command + '-prologue',
+    ];
+    const frames = journey.flatMap((id) => timedPictures(sceneTrack(id), planned).map((shot) => shot.art));
+    const changes = frames.filter((art, i) => art !== frames[i - 1]);
+    assert.equal(new Set(changes).size, changes.length, command);
+    assert.equal(changes.filter((name) => name === 'nine-ticket').length, 1);
+    if (command !== 'chitin') assert.ok(!changes.some((name) => name.startsWith('chitin')));
   }
   const opening = sceneTrack('of-01-red-bathing-cap');
   const frames = timedPictures(opening, planned);

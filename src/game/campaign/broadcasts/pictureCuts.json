@@ -1,9 +1,7 @@
 {
   "ironbloom-prologue": [
     [0, "ironbloom"],
-    [4, "ironbloom-mold"],
-    [7, "ironbloom"],
-    [10, "nine-ticket"]
+    [9, "ironbloom-mold"]
   ],
   "ironbloom-01": [
     [0, "ironbloom-buses"],
@@ -69,8 +67,7 @@
   ],
   "glassbone-prologue": [
     [0, "glassbone"],
-    [3, "glassbone-confession"],
-    [6, "nine-ticket"]
+    [3, "glassbone-confession"]
   ],
   "glassbone-01": [
     [0, "glassbone"],
@@ -203,8 +200,7 @@
     [9, "rustborn-ramp"]
   ],
   "aurelia-prologue": [
-    [0, "nine-kite"],
-    [3, "aurelia"],
+    [0, "aurelia"],
     [6, "service-june"],
     [9, "aurelia-landing"]
   ],
@@ -273,10 +269,8 @@
   ],
   "rustborn-prologue": [
     [0, "rustborn"],
-    [4, "rustborn-tow"],
-    [7, "harbor-toll"],
-    [10, "rustborn"],
-    [13, "nine-ticket"]
+    [6, "harbor-toll"],
+    [9, "rustborn-tow"]
   ],
   "rustborn-01": [
     [0, "rustborn-tow"],
@@ -347,13 +341,12 @@
     [10, "clinic-lamp"]
   ],
   "twelve-days": [
-    [0, "of-03-second-circuit"],
-    [2, "of-06-intact-vesper-two-notes"],
-    [4, "glassbone"],
-    [5, "chitin"],
+    [0, "harbor-cut"],
+    [3, "ironbloom-scale"],
+    [4, "glassbone-intake"],
     [6, "clinic-lamp"],
-    [11, "note-spire"],
-    [14, "nine-kite"]
+    [11, "pentad-lines"],
+    [13, "five-claims"]
   ],
   "of-01-red-bathing-cap": [
     [0, "nine-platform"],
@@ -382,12 +375,12 @@
   "of-05-five-waiting-vehicles": [
     [0, "of-05-five-waiting-vehicles"],
     [2, "nine-kite"],
-    [7, "nine-ticket"]
+    [6, "kite-rings"]
   ],
   "of-06-intact-vesper-two-notes": [[0, "of-06-intact-vesper-two-notes"]],
   "b1-01-ticket-booth": [
-    [0, "note-spire"],
-    [2, "b1-missing-note"]
+    [0, "pentad-night"],
+    [3, "b1-missing-note"]
   ],
   "b1-02-first-resonator": [
     [0, "note-roof"],
@@ -395,13 +388,10 @@
   ],
   "b1-03-second-note-hum": [
     [0, "note-spire"],
-    [4, "note-roof"],
+    [4, "concourse-queue"],
     [7, "note-hum"]
   ],
-  "b1-04-dawn-ticket-disk": [
-    [0, "of-03-second-circuit"],
-    [1, "nine-ticket"]
-  ],
+  "b1-04-dawn-ticket-disk": [[0, "tram-dawn"]],
   "b2-01-closed-section": [
     [0, "of-06-intact-vesper-two-notes"],
     [2, "b2-night-service"],
