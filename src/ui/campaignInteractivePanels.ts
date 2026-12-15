@@ -485,6 +485,7 @@ export function createCampaignInteractivePanels(
     modalBox.setAttribute('role', 'dialog');
     modalBox.setAttribute('aria-modal', 'true');
     const pictures = new CampaignPictures(doc);
+    pictures.preload([{ id: 'yard-1', art: 'yard' }]);
     clearPictures = () => pictures.clear();
     modalBackdrop.append(pictures.layer, modalBox);
     root.appendChild(modalBackdrop);
@@ -534,13 +535,13 @@ export function createCampaignInteractivePanels(
       options.audio.playBroadcastBeat({ id, speechPath: narration.path, audioCueIds: [] });
       syncLine();
     };
-    const finishScene = () => {
+    const finishScene = (keepPictures = false) => {
       if (paused) options.audio.setPaused(false);
       paused = false;
       if (narration) options.audio.stopBroadcast();
       narration = null;
       modalBackdrop.classList.remove('is-story');
-      pictures.clear();
+      if (!keepPictures) pictures.clear();
     };
     const soundThirdNote = () => {
       if (playedThirdNote) return;
@@ -641,6 +642,10 @@ export function createCampaignInteractivePanels(
       const roadSpec = liftCtrl.getRoadLiftSpec();
       const groups = liftCtrl.getAvailableGroups();
       const choiceState = liftCtrl.getChoiceState();
+      if (choiceState.reservedOptionId) {
+        const { vennAlive, rillKeptVoice } = liftCtrl.getCarryover();
+        pictures.preload(lastLiftScenes(options.commandId, choiceState.reservedOptionId, vennAlive, rillKeptVoice));
+      }
 
       const head = makeEl(doc, 'header', 'chud-modal-head');
       const tCol = makeEl(doc, 'div', 'chud-modal-title-col');
@@ -736,7 +741,7 @@ export function createCampaignInteractivePanels(
         const chosen = choiceState.reservedOptionId;
         const res = liftCtrl.ringFreightBell({ optionId: chosen, explicitBellRing: true });
         if (!res.ok) return;
-        finishScene();
+        finishScene(true);
         options.audio.playCue('comm:sfx:last-lift-lathe-brass-bell');
         options.engine.setFlag('chosen_lift_option_id', chosen);
         options.engine.setFlag('lift:selected_option_id', chosen);

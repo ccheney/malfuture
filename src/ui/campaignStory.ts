@@ -1,3 +1,4 @@
+import type { CampaignMissionDef } from '../game/campaign/types.js';
 import { reserveButtonLabels } from './domUtils.js';
 import { CampaignPictures } from './campaignPictures.js';
 import type { CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
@@ -11,12 +12,32 @@ export interface StoryScene {
   readonly art: string;
 }
 
+// Resolve once so mission-time preloading follows the exact playback branch.
+export function missionClosingScenes(mission: CampaignMissionDef, replay: boolean, droveLimo: boolean): StoryScene[] {
+  const scenes: StoryScene[] = [];
+  if (mission.id === 'aurelia-07' && !replay) {
+    // The original transmission broke off before the vote.
+    for (const [id, art] of [
+      ['b3-02-aurelia-spire-restored', 'b3-public-hearing'],
+      ['b3-03-baths-testimony', 'of-02-municipal-pool'],
+      ['b3-04-porcelain-switch', 'b3-public-hearing'],
+      ['b3-05-ticket-601-vote', 'b3-public-hearing'],
+      ['b3-06-very-big-car' + (droveLimo ? '-june' : ''), 'b2-night-service'],
+    ])
+      scenes.push({ id, title: 'Public Hearing', art });
+  }
+  scenes.push({ id: mission.id, title: mission.title, art: mission.commandId });
+  if (mission.index === 8) scenes.push({ id: 'clinic', title: 'The Lamp at the Clinic', art: 'b2-night-service' });
+  return scenes;
+}
+
 export function playCampaignStory(
   parent: HTMLElement,
   audio: CampaignLiveAudioPlayer,
   scenes: readonly StoryScene[],
   reducedMotion: boolean,
-  onFinish: () => void
+  onFinish: () => void,
+  prepared?: CampaignPictures
 ): () => void {
   if (!scenes.length) throw new Error('A campaign reading needs at least one scene');
   const doc = parent.ownerDocument;
@@ -33,7 +54,7 @@ export function playCampaignStory(
     return element;
   };
   const background = el('div', 'cb-horizon-backdrop');
-  const pictures = new CampaignPictures(doc);
+  const pictures = prepared ?? new CampaignPictures(doc);
   background.appendChild(pictures.layer);
   el('div', 'cb-art-vignette', background);
   const heading = el('h2', 'cb-title', el('header', 'cb-header'));
@@ -154,10 +175,16 @@ export function playCampaignStory(
     e.preventDefault();
     e.stopImmediatePropagation();
   }
-  parent.appendChild(root);
-  doc.addEventListener('keydown', key, true);
-  start();
-  pause.focus?.();
-  frame = requestAnimationFrame(tick);
+  // Populate the detached stage first. Neither the empty backdrop nor the
+  // first words of the narration should get ahead of a late opening shot.
+  pictures.show(track, 0, scenes[0].art, scenes[1]?.id, scenes[2]?.id);
+  pictures.whenFirstReady(() => {
+    if (disposed) return;
+    parent.appendChild(root);
+    doc.addEventListener('keydown', key, true);
+    start();
+    pause.focus?.();
+    frame = requestAnimationFrame(tick);
+  });
   return stop;
 }

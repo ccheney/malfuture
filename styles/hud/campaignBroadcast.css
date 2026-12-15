@@ -484,3 +484,9 @@
 .cb-story .cb-control-buttons {
   justify-content: flex-end;
 }
+
+/* A missing or stalled opening still leaves the paused battlefield under the dialogue. */
+.campaign-broadcast-stage.cb-story:has(.cb-art-stack:empty),
+.chud-finale-backdrop.is-story:has(.cb-art-stack:empty) {
+  background: rgba(5, 8, 13, .35);
+}

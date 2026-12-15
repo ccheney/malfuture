@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
+import { CAMPAIGN_CATALOG } from '../src/game/campaign/catalog.js';
+import { missionClosingScenes } from '../src/ui/campaignStory.js';
 import { sceneTrack } from '../src/game/campaign/broadcasts/recordings.js';
 import { CampaignPictures, timedPictures } from '../src/ui/campaignPictures.js';
 import { createFakeElement } from './testDom.js';
@@ -76,4 +78,78 @@ test('look ahead across a one-shot scene and use the very same decoded element a
   pictures.show(next, 0, 'cover', following);
   assert.equal(layer.lastElementChild, images[1].element);
   assert.equal(images.length, 4);
+});
+
+test('all 45 missions warm exactly the first pair of their closing cut, including the restored Spire hearing', async () => {
+  const missions = Object.values(CAMPAIGN_CATALOG.commands).flatMap((command) => command.missions);
+  assert.equal(missions.length, 45);
+  for (const mission of missions) {
+    for (const replay of [false, true]) {
+      const scenes = missionClosingScenes(mission, replay, true);
+      const restored = mission.id === 'aurelia-07' && !replay;
+      assert.equal(scenes[0].id, restored ? 'b3-02-aurelia-spire-restored' : mission.id);
+      if (restored) assert.ok(scenes.some((s) => s.id === 'b3-06-very-big-car-june'));
+      if (mission.index === 8) assert.equal(scenes.at(-1)?.id, 'clinic');
+      const { pictures, images, names, layer } = player();
+      pictures.preload(scenes);
+      const expected = [...new Set(scenes.flatMap((s) => timedPictures(sceneTrack(s.id)).map((f) => f.art)))].slice(
+        0,
+        2
+      );
+      assert.deepEqual(
+        names(),
+        expected.map((art) => art + '.jpg'),
+        mission.id
+      );
+      assert.equal(images.length, 2);
+      images[1].decode.resolve();
+      images[0].decode.resolve();
+      await Promise.resolve();
+      assert.equal(layer.children.length, 0);
+      pictures.show(sceneTrack(scenes[0].id), 0, scenes[0].art, scenes[1]?.id, scenes[2]?.id);
+      assert.equal(layer.firstElementChild, images[0].element);
+      assert.equal(names().filter((name) => name === expected[1] + '.jpg').length, 1);
+      pictures.clear();
+    }
+  }
+});
+
+test('a quick victory waits for the correct opening still and leaving the mission cancels the handoff', async () => {
+  const shots = [{ id: opening.id, art: 'cover' }];
+  for (const cancel of [true, false]) {
+    const { pictures, images } = player();
+    let starts = 0;
+    pictures.preload(shots);
+    pictures.show(opening, 0, 'cover');
+    pictures.whenFirstReady(() => {
+      starts++;
+    });
+    images[1].decode.resolve();
+    await Promise.resolve();
+    assert.equal(starts, 0);
+    if (cancel) pictures.clear();
+    images[0].decode.resolve();
+    await Promise.resolve();
+    assert.equal(starts, cancel ? 0 : 1);
+  }
+});
+
+test('recheck a warmed plate after a long mission without loading another image', async () => {
+  const { pictures, images } = player();
+  pictures.preload([{ id: opening.id, art: 'cover' }]);
+  images[0].decode.resolve();
+  await Promise.resolve();
+  const recheck = Promise.withResolvers<void>();
+  images[0].element.decode = () => recheck.promise;
+  pictures.show(opening, 0, 'cover');
+  let starts = 0;
+  pictures.whenFirstReady(() => {
+    starts++;
+  });
+  assert.equal(starts, 0);
+  recheck.resolve();
+  await Promise.resolve();
+  assert.equal(starts, 1);
+  assert.equal(pictures.layer.firstElementChild, images[0].element);
+  assert.equal(images.length, 3, 'only the next cut was added');
 });

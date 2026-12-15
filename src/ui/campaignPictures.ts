@@ -36,6 +36,8 @@ export class CampaignPictures {
   private following?: string;
   private after?: string;
   private shown = '';
+  private firstReady?: () => void;
+  private deadline?: ReturnType<typeof setTimeout>;
   private current: HTMLImageElement | null = null;
   private beneath: HTMLImageElement | null = null;
   private readonly pending = new Map<string, PendingPicture>();
@@ -65,6 +67,7 @@ export class CampaignPictures {
     entry.image.className = old ? 'cb-art-plate cb-art-enter' : 'cb-art-plate';
     // The outgoing layer stays opaque until the incoming one entirely covers it.
     this.layer.appendChild(entry.image);
+    this.firstReady?.();
   }
 
   private prepare(art: string) {
@@ -89,7 +92,9 @@ export class CampaignPictures {
       this.reveal(art, entry);
     };
     const failed = () => {
-      if (this.pending.get(art) === entry) this.pending.delete(art);
+      if (this.pending.get(art) !== entry) return;
+      this.pending.delete(art);
+      if (art === this.requested) this.firstReady?.();
     };
     if (typeof image.decode !== 'function') {
       image.addEventListener('load', loaded, { once: true });
@@ -97,6 +102,44 @@ export class CampaignPictures {
     }
     image.src = storyArt(art);
     if (typeof image.decode === 'function') void image.decode().then(loaded, failed);
+  }
+
+  // Warm exactly the next two distinct cuts while gameplay owns the screen.
+  // Keep the decoded nodes private until the story actually starts.
+  preload(scenes: readonly { readonly id: string; readonly art: string }[]) {
+    const shots = new Set<string>();
+    for (const scene of scenes) {
+      const plan = plans[scene.id];
+      if (!plan?.length) shots.add(scene.art);
+      for (const [, name] of plan ?? []) {
+        if (installed.has(name)) shots.add(name);
+        if (shots.size === 2) break;
+      }
+      if (shots.size === 2) break;
+    }
+    this.keep(shots);
+  }
+
+  // An early victory can beat the network. Stay on the previous surface until
+  // the opening plate is usable. Missing media must never lock the player in.
+  whenFirstReady(start: () => void) {
+    const opening = this.current;
+    const recheck = opening && typeof opening.decode === 'function';
+    if (!recheck && !this.pending.has(this.requested)) {
+      start();
+      return;
+    }
+    const ready = () => {
+      if (this.firstReady !== ready) return;
+      this.firstReady = undefined;
+      clearTimeout(this.deadline);
+      start();
+    };
+    this.firstReady = ready;
+    this.deadline = setTimeout(ready, 2500);
+    // After a long battle the browser may have evicted the decoded pixels.
+    // Recheck the same element without assigning its URL again.
+    if (recheck) void opening.decode().then(ready, ready);
   }
 
   show(track: BroadcastRecording, offsetMs: number, fallback: string, following?: string, after?: string) {
@@ -123,6 +166,10 @@ export class CampaignPictures {
         if (shots.size >= 3) break;
       }
     }
+    this.keep(shots);
+  }
+
+  private keep(shots: ReadonlySet<string>) {
     for (const [name, entry] of this.pending) {
       if (!shots.has(name)) {
         this.pending.delete(name);
@@ -133,6 +180,8 @@ export class CampaignPictures {
   }
 
   clear() {
+    clearTimeout(this.deadline);
+    this.firstReady = undefined;
     this.requested = this.shown = '';
     this.following = this.after = undefined;
     for (const entry of this.pending.values()) entry.image.removeAttribute('src');

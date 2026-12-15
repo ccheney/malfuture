@@ -1489,6 +1489,8 @@ export interface CampaignHudControllerOptions {
   readonly showCaptionsToggle?: boolean;
   readonly onCaptionsToggle?: (enabled: boolean) => void;
   readonly onDeploy?: () => void;
+  /** The session opens the debrief after the mission's closing scene. */
+  readonly deferDebrief?: boolean;
   readonly onFocusLocation?: (coord: SurveyGridCoord) => void;
   readonly playRecording?: PlayCampaignRecording;
   readonly onAbandonSideJob?: (sideJobId: string) => void;
@@ -2080,7 +2082,7 @@ export class CampaignHudController {
       if (evt.kind === 'outcome.resolved') {
         if (evt.payload.outcome === 'defeat') {
           this.openDefeat();
-        } else {
+        } else if (!this._options.deferDebrief) {
           this.openDebrief();
         }
         return;
@@ -2112,7 +2114,7 @@ export class CampaignHudController {
       this.openBriefing();
     } else if (this._engine.outcome === 'defeat') {
       this.openDefeat();
-    } else if (this._engine.outcome === 'victory') {
+    } else if (this._engine.outcome === 'victory' && !this._options.deferDebrief) {
       this.openDebrief();
     } else {
       this._surface = 'live';
@@ -2292,7 +2294,7 @@ export class CampaignHudController {
     if (this._engine.outcome === 'defeat' && this._surface !== 'defeat') {
       this._surface = 'defeat';
       this._bookOpen = false;
-    } else if (this._engine.outcome === 'victory' && this._surface !== 'debrief') {
+    } else if (this._engine.outcome === 'victory' && this._surface !== 'debrief' && !this._options.deferDebrief) {
       this._surface = 'debrief';
       this._bookOpen = false;
     }
@@ -2396,6 +2398,7 @@ export class CampaignHudController {
     this._handledKeyEvents.add(raw);
     const e = raw as KeyboardEvent;
     const key = e.key;
+    if (this._options.deferDebrief && this._engine.outcome === 'victory' && this._surface !== 'debrief') return;
 
     if (this._doc.querySelector?.('.campaign-archive-drawer:not([hidden])')) return;
     const activeModal = this._getActiveModalElement();

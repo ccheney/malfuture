@@ -99,7 +99,8 @@ import { loadCampaignMap, type CampaignGameMap, type CampaignMapSpec } from '../
 import type { CampaignProfilePersistenceLoadResult, StorageManager } from '../game/storageManager.js';
 import { createCampaignArchiveDrawer, type CampaignArchiveDrawer } from './campaignArchive.js';
 import { CampaignCoach, type CampaignControls } from './campaignCoach.js';
-import { playCampaignStory, type StoryScene } from './campaignStory.js';
+import { missionClosingScenes, playCampaignStory, type StoryScene } from './campaignStory.js';
+import { CampaignPictures } from './campaignPictures.js';
 import { createCampaignBroadcastStage, type CampaignBroadcastStage } from './campaignBroadcast.js';
 import { createCampaignHudController, type CampaignHudController } from './campaignHud.js';
 import {
@@ -439,27 +440,40 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
   let stageOpen = false;
   let stopStory: (() => void) | null = null;
   let droveLimo = false;
+  let closingScenes: StoryScene[] = [];
+  let closingPictures: CampaignPictures | undefined;
 
   // The session owns cutscenes, never the simulation. Closing, restarting or
   // returning to the desk cancels both the media and its pending continuation.
-  const tell = (scenes: StoryScene[], done: () => void) => {
+  const tell = (scenes: StoryScene[], done: () => void, prepared?: CampaignPictures) => {
     const parent = host.parentEl ?? (typeof document !== 'undefined' ? document.body : null);
     if (!parent || !scenes.length || typeof requestAnimationFrame !== 'function') {
+      prepared?.clear();
       done();
       return;
     }
     stageOpen = true;
-    stopStory = playCampaignStory(parent, campaignAudio, scenes, resolveReducedMotion(), () => {
-      stopStory = null;
-      stageOpen = false;
-      done();
-    });
+    stopStory = playCampaignStory(
+      parent,
+      campaignAudio,
+      scenes,
+      resolveReducedMotion(),
+      () => {
+        stopStory = null;
+        stageOpen = false;
+        done();
+      },
+      prepared
+    );
   };
   let launchSeq = 0;
 
   const resolveSoundCaptions = (): boolean => Boolean(host.isSoundCaptionsEnabled?.());
 
   const teardownOverlays = (): void => {
+    closingPictures?.clear();
+    closingPictures = undefined;
+    closingScenes = [];
     coach?.dispose();
     coach = null;
     stopStory?.();
@@ -781,6 +795,12 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
 
     const parentEl = host.parentEl ?? (typeof document !== 'undefined' ? document.body : null);
     const cmd = getCampaignCommand(request.commandId);
+    closingScenes = missionDef ? missionClosingScenes(missionDef, request.isReplay, droveLimo) : [];
+    const prepareClosing = () => {
+      if (!closingScenes.length || !parentEl || typeof requestAnimationFrame !== 'function') return;
+      closingPictures ??= new CampaignPictures(parentEl.ownerDocument ?? document);
+      closingPictures.preload(closingScenes);
+    };
 
     // Seed initial objective status map so runtime transitions emit radio transmissions once
     knownObjectiveStatus = new Map();
@@ -905,6 +925,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       reducedMotion: resolveReducedMotion(),
       captionsEnabled: resolveSoundCaptions(),
       showCaptionsToggle: resolveSoundCaptions(),
+      deferDebrief: closingScenes.length > 0,
       playRecording: campaignAudio.playRecording,
       onFocusLocation: host.focusLocation
         ? (coord) => {
@@ -921,6 +942,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       onDeploy: () => {
         if (seq !== launchSeq) return;
         deployedLive = true;
+        prepareClosing();
         campaignAudio.setPaused(false);
         host.setPaused(false);
         currentScoreRole = 'quiet';
@@ -957,6 +979,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       onRetryCheckpoint: (checkpointId) => {
         outcomeHandled = false;
         deployedLive = true;
+        prepareClosing();
         if (
           !latestBundle ||
           !restoreCampaignCheckpointBundle(sim as unknown as CampaignCheckpointSimLike, latestBundle, {
@@ -1356,33 +1379,12 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         }
       });
       syncHudWithFoWRadio(sim);
-      const scenes: StoryScene[] = [];
-      if (req.kind === 'mission' && activeMissionDef) {
-        // The initial Helios broadcast lost signal before the vote. Completing
-        // the Spire earns the rest of the hearing without replaying its opening.
-        if (req.scenarioId === 'aurelia-07' && !req.isReplay) {
-          const ids = [
-            'b3-02-aurelia-spire-restored',
-            'b3-03-baths-testimony',
-            'b3-04-porcelain-switch',
-            'b3-05-ticket-601-vote',
-            'b3-06-very-big-car' + (droveLimo ? '-june' : ''),
-          ];
-          for (const id of ids) {
-            const art = id.startsWith('b3-03')
-              ? 'of-02-municipal-pool'
-              : id.startsWith('b3-06')
-                ? 'b2-night-service'
-                : 'b3-public-hearing';
-            scenes.push({ id, title: 'Public Hearing', art });
-          }
-        }
-        scenes.push({ id: req.scenarioId, title: activeMissionDef.title, art: req.commandId });
-        if (req.chapterIndex === 8)
-          scenes.push({ id: 'clinic', title: 'The Lamp at the Clinic', art: 'b2-night-service' });
-      }
-      tell(scenes, () => campaignHud?.openDebrief());
+      const prepared = closingPictures;
+      closingPictures = undefined;
+      tell(closingScenes, () => campaignHud?.openDebrief(), prepared);
     } else {
+      closingPictures?.clear();
+      closingPictures = undefined;
       syncHudWithFoWRadio(sim);
       campaignHud?.openDefeat();
     }
