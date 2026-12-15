@@ -23,6 +23,9 @@ import {
   type BroadcastStageResolutionOptions,
   type ResolvedBroadcastScript,
 } from '../src/game/campaign/broadcasts/index.js';
+import { timedPictures } from '../src/ui/campaignPictures.js';
+import pictureCuts from '../src/game/campaign/broadcasts/pictureCuts.json';
+import installed from '../src/game/campaign/broadcasts/availableStills.json';
 import { sceneTrack } from '../src/game/campaign/broadcasts/recordings.js';
 import { mp3DurationSeconds } from './helpers.js';
 import { createCampaignBroadcastStage } from '../src/ui/campaignBroadcast.js';
@@ -640,7 +643,7 @@ test('story masters keep a single speaking voice and their encoded timing throug
     for (const take of takes) {
       if (['nine-driver', 'sweeper', 'sunday', 'orris', 'june', 'tack', 'forge-marshal'].includes(take.speaker)) {
         assert.equal(take.machineVoice?.bands, 16, take.direction);
-        assert.ok(take.machineVoice && take.machineVoice.send > 0 && take.machineVoice.send < 0.2);
+        assert.ok(take.machineVoice && take.machineVoice.send >= 0.2 && take.machineVoice.send <= 0.35);
       }
       if (take.speaker !== 'narrator') continue;
       assert.equal(take.machineVoice, undefined);
@@ -688,4 +691,65 @@ test('each command has an English prologue, nine chapters, three outings and int
     }
     assert.ok(readFileSync(join(ROOT, 'assets/campaign/broadcasts', command + '.jpg')).length > 10000);
   }
+});
+
+test('briefings show both lists without disclosures and only a lost transmission gets a status badge', () => {
+  const dom = installGlobalFakeDom();
+  const stage = createCampaignBroadcastStage({
+    parentEl: dom.body as unknown as HTMLElement,
+    autoTick: false,
+    audioPlayer: null,
+  });
+  try {
+    for (const id of CAMPAIGN_BROADCAST_ORDER) {
+      stage.open(id, { commandId: 'ironbloom' });
+      stage.skip();
+      const card = stage.briefingCard;
+      assert.equal(card.querySelector('details'), null);
+      assert.equal(card.querySelector('summary'), null);
+      assert.equal(card.querySelector('.cb-briefing-status'), null);
+      assert.ok(card.querySelector('.cb-place'));
+      assert.ok(card.querySelector('.cb-district'));
+      const record = stage.player.getState().script!.briefing;
+      assert.equal(card.querySelector('.cb-briefing-clues')!.children.length, record.mandatoryClues.length);
+      assert.equal(card.querySelector('.cb-briefing-addresses')!.children.length, record.knownAddresses.length);
+    }
+    stage.open('broadcast-3-public-hearing', { commandId: 'aurelia', aureliaSpireStage: 0 });
+    stage.advance(stage.player.getState().script!.totalDurationMs);
+    assert.equal(stage.briefingCard.querySelector('.cb-briefing-status')?.textContent, 'SIGNAL LOST');
+    stage.open('opening-film', { commandId: 'aurelia' });
+    stage.skip();
+    assert.equal(stage.briefingCard.querySelector('.cb-briefing-status'), null);
+  } finally {
+    stage.dispose();
+    dom.restore();
+  }
+});
+
+test('all campaign still changes use speech cues, and missing art never interrupts the track', () => {
+  const planned = new Set(Object.values(pictureCuts).flatMap((entries) => entries.map((entry) => String(entry[1]))));
+  assert.equal(planned.size, 85);
+  for (const stem of installed) {
+    assert.ok(planned.has(stem));
+    assert.ok(readFileSync(join(ROOT, 'assets/campaign/broadcasts', stem + '.jpg')).length > 20000);
+  }
+  assert.equal(Object.keys(pictureCuts).length, 134);
+  for (const id of Object.keys(pictureCuts)) {
+    const track = sceneTrack(id);
+    const shots = timedPictures(track, planned);
+    assert.equal(shots[0].startMs, 0, id);
+    assert.ok(
+      shots.every((frame, n) => frame.startMs < track.durationMs && (!n || frame.startMs > shots[n - 1].startMs)),
+      id
+    );
+    assert.ok(timedPictures(track).every((frame) => installed.includes(frame.art)));
+  }
+  const opening = sceneTrack('of-01-red-bathing-cap');
+  const frames = timedPictures(opening, planned);
+  assert.equal(frames.length, 10);
+  assert.equal(
+    frames.find((f) => f.art === 'nine-chair')?.startMs,
+    opening.cues.find((c) => c.text.includes('kitchen chairs'))?.startMs
+  );
+  assert.equal(timedPictures(opening, new Set(['of-01-red-bathing-cap'])).length, 1);
 });

@@ -5,7 +5,7 @@
 import { CampaignSpeechClock } from './campaignSpeechClock.js';
 import { FACTION_BRIEF_META } from './frontCommanders.js';
 import { HORIZON_SPECS } from '../assets/campaign/horizons.js';
-import { resolveAssetUrl } from '../engine/assetUrl.js';
+import { CampaignPictures } from './campaignPictures.js';
 import {
   createCampaignLiveAudioPlayer,
   type CampaignBroadcastBeatAudioInput,
@@ -23,19 +23,6 @@ import type { CampaignBroadcastId, CampaignCommandId } from '../game/campaign/ty
 import { prefersReducedMotion } from './introSettings.js';
 import { loadStoredSettings } from './settingsStore.js';
 
-const BROADCAST_BEAT_ART: Readonly<Record<string, string>> = Object.freeze({
-  'of-01-red-bathing-cap': './assets/campaign/broadcasts/of-01-red-bathing-cap.jpg',
-  'of-02-municipal-pool': './assets/campaign/broadcasts/of-02-municipal-pool.jpg',
-  'of-03-second-circuit': './assets/campaign/broadcasts/of-03-second-circuit.jpg',
-  'of-04-anyone-for-the-baths': './assets/campaign/broadcasts/of-04-anyone-for-the-baths.jpg',
-  'of-05-five-waiting-vehicles': './assets/campaign/broadcasts/of-05-five-waiting-vehicles.jpg',
-  'of-06-intact-vesper-two-notes': './assets/campaign/broadcasts/of-06-intact-vesper-two-notes.jpg',
-  'b1-04-dawn-ticket-disk': './assets/campaign/broadcasts/of-03-second-circuit.jpg',
-  'b3-03-baths-testimony': './assets/campaign/broadcasts/of-02-municipal-pool.jpg',
-  'b3-06-very-big-car': './assets/campaign/broadcasts/b2-night-service.jpg',
-  'b2-03-circuit-active-command': './assets/campaign/broadcasts/of-05-five-waiting-vehicles.jpg',
-});
-
 const OPENING_FILM_SCORE_CUE_ID = 'comm:score:vesper-opening-nine' as const;
 
 function isScoreAudioCueId(cueId: string): boolean {
@@ -47,20 +34,12 @@ function isScoreAudioCueId(cueId: string): boolean {
   );
 }
 
-function resolveBroadcastBeatArtUrl(broadcastId: CampaignBroadcastId, beatId: string): string {
-  const exact = BROADCAST_BEAT_ART[beatId];
-  if (exact) return resolveAssetUrl(exact);
-  if (broadcastId === 'broadcast-1-missing-note') {
-    return resolveAssetUrl('./assets/campaign/broadcasts/b1-missing-note.jpg');
-  }
-  if (broadcastId === 'broadcast-2-after-four') {
-    return resolveAssetUrl('./assets/campaign/broadcasts/b2-night-service.jpg');
-  }
-  if (broadcastId === 'broadcast-3-public-hearing') {
-    return resolveAssetUrl('./assets/campaign/broadcasts/b3-public-hearing.jpg');
-  }
-  return resolveAssetUrl('./assets/campaign/broadcasts/of-06-intact-vesper-two-notes.jpg');
-}
+const broadcastCover: Record<CampaignBroadcastId, string> = {
+  'opening-film': 'of-01-red-bathing-cap',
+  'broadcast-1-missing-note': 'b1-missing-note',
+  'broadcast-2-after-four': 'b2-night-service',
+  'broadcast-3-public-hearing': 'b3-public-hearing',
+};
 
 export interface BroadcastStageOpenOptions extends Omit<BroadcastPlayOptions, 'mode'> {
   readonly mode?: BroadcastPlaybackMode | 'archive_replay';
@@ -213,10 +192,10 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   briefingCard.setAttribute('aria-label', 'Briefing Record');
   briefingCard.hidden = true;
   const briefingTitleEl = createEl(doc, 'h3', 'cb-briefing-title');
-  const briefingStatusChip = createEl(doc, 'span', 'ch cb-briefing-status');
+  const briefingStatusChip = createEl(doc, 'span', 'ch ch-warn cb-briefing-status', 'SIGNAL LOST');
   const briefingHead = createEl(doc, 'div', 'cb-briefing-head');
   briefingHead.appendChild(briefingTitleEl);
-  briefingHead.appendChild(briefingStatusChip);
+
   const briefingOrderEl = createEl(doc, 'p', 'cb-briefing-order');
   const briefingStakesEl = createEl(doc, 'p', 'cb-briefing-stakes');
   const briefingAddressesList = createEl(doc, 'ul', 'cb-briefing-addresses');
@@ -227,19 +206,15 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   const btnContinue = createActionButton(doc, 'bt pr cb-btn-continue', 'CONTINUE');
   briefingActions.appendChild(btnContinue);
 
-  briefingCard.appendChild(briefingHead);
-  briefingCard.appendChild(briefingOrderEl);
-  briefingCard.appendChild(briefingStakesEl);
-  const locations = createEl(doc, 'details', 'cb-locations');
-  locations.appendChild(createEl(doc, 'summary', 'lb cb-section-lb', 'LOCATIONS'));
-  locations.appendChild(briefingAddressesList);
-  briefingCard.appendChild(locations);
-  const notes = createEl(doc, 'details', 'cb-locations');
-  notes.appendChild(createEl(doc, 'summary', 'lb cb-section-lb', 'FIELD NOTES'));
-  notes.appendChild(briefingCluesList);
-  briefingCard.appendChild(notes);
-  briefingCard.appendChild(briefingBoardNoteEl);
-  briefingCard.appendChild(briefingActions);
+  const briefingBody = createEl(doc, 'div', 'cb-briefing-body');
+  const briefingColumns = createEl(doc, 'div', 'cb-briefing-columns');
+  const locations = createEl(doc, 'section', 'cb-locations');
+  locations.append(createEl(doc, 'h4', 'lb cb-section-lb', 'Locations'), briefingAddressesList);
+  const notes = createEl(doc, 'section', 'cb-field-notes');
+  notes.append(createEl(doc, 'h4', 'lb cb-section-lb', 'Field Notes'), briefingCluesList);
+  briefingColumns.append(locations, notes);
+  briefingBody.append(briefingHead, briefingOrderEl, briefingStakesEl, briefingColumns, briefingBoardNoteEl);
+  briefingCard.append(briefingBody, briefingActions);
 
   stageBody.appendChild(briefingCard);
   // The permanent grid row holds a single spoken phrase. Only its contents change.
@@ -293,7 +268,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   let lastBroadcastId: CampaignBroadcastId | null = null;
   let lastPlayOptions: BroadcastPlayOptions | undefined;
   let renderedBeatStepKey = '';
-  let lastRenderedArtUrl = '';
+  const pictures = new CampaignPictures();
   let lastPlayedAudioBeatKey = '';
   let openingFilmScoreEnsured = false;
   let rafId: number | null = null;
@@ -323,25 +298,23 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
 
   const renderBriefing = (briefing: BroadcastBriefingRecord, status: BroadcastPlaybackState['status']) => {
     briefingTitleEl.textContent = briefing.title;
-    if (briefingCard.dataset.broadcastId !== briefing.broadcastId) {
-      locations.open = false;
-      notes.open = false;
-      briefingCard.dataset.broadcastId = briefing.broadcastId;
-    }
-    briefingStatusChip.hidden = status !== 'interrupted';
-    briefingStatusChip.textContent = status === 'interrupted' ? 'SIGNAL LOST' : '';
+    briefingCard.dataset.broadcastId = briefing.broadcastId;
+    briefingBody.scrollTop = 0;
+    briefingHead.replaceChildren(briefingTitleEl);
+    if (status === 'interrupted') briefingHead.appendChild(briefingStatusChip);
     briefingOrderEl.textContent = `Order: ${briefing.order}`;
     briefingStakesEl.textContent = briefing.stakes;
 
     briefingAddressesList.replaceChildren(
-      ...briefing.knownAddresses.map((addr) =>
-        createEl(
-          doc,
-          'li',
-          'cb-briefing-item',
-          `${addr.label} — ${addr.district}${addr.coord ? ` (${addr.coord})` : ''}`
-        )
-      )
+      ...briefing.knownAddresses.map(({ label, district, coord }) => {
+        const row = createEl(doc, 'li', 'cb-briefing-item');
+        const place = createEl(doc, 'strong', 'cb-place', label);
+        const where = createEl(doc, 'span', 'cb-district');
+        if (coord) where.appendChild(createEl(doc, 'span', 'nm cb-coord', coord));
+        where.appendChild(createEl(doc, 'span', 'cb-area', district));
+        row.append(place, where);
+        return row;
+      })
     );
     briefingCluesList.replaceChildren(
       ...briefing.mandatoryClues.map((c) => createEl(doc, 'li', 'cb-briefing-item', c.text))
@@ -387,11 +360,8 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
       root.setAttribute('data-motion', cue.effectiveMotion);
       root.setAttribute('data-overlay', cue.visualOverlay);
       const track = script.beats[cue.beatIndex].recording;
-      const artUrl = resolveBroadcastBeatArtUrl(script.id, cue.beatId);
-      if (artUrl !== lastRenderedArtUrl) {
-        lastRenderedArtUrl = artUrl;
-        artPlate.src = artUrl;
-      }
+      const offset = state.elapsedMs - cue.startMs;
+      pictures.show(track, offset, broadcastCover[script.id], artPlate);
 
       const activeBeat = script.beats[cue.beatIndex];
       const audioBeatKey = `${script.id}:${cue.beatIndex}:${cue.beatId}`;
@@ -419,7 +389,6 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
         });
       }
 
-      const offset = state.elapsedMs - cue.startMs;
       if (
         audioPlayer &&
         state.status === 'playing' &&

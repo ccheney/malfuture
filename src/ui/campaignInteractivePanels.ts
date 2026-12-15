@@ -14,7 +14,8 @@
 import { FRACTURE_STAGE5_CHIME_PROOF_ID, type CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
 import { sceneTrack, type BroadcastRecording } from '../game/campaign/broadcasts/recordings.js';
 import type { CampaignCommandProfileRecord } from '../game/campaign/profiles.js';
-import { storyArt, type StoryScene } from './campaignStory.js';
+import type { StoryScene } from './campaignStory.js';
+import { CampaignPictures } from './campaignPictures.js';
 import { CampaignSpeechClock } from './campaignSpeechClock.js';
 import { CAMPAIGN_CATALOG } from '../game/campaign/catalog.js';
 import {
@@ -486,7 +487,10 @@ export function createCampaignInteractivePanels(
 
     const sceneLine = makeEl(doc, 'p', 'chud-finale-dialogue');
     const subtitleButton = makeBtn(doc, 'bt chud-finale-subtitles', 'SUBTITLES');
+    const pictures = new CampaignPictures();
+    let baseArt: string | undefined;
     const syncLine = () => {
+      if (narration && baseArt) pictures.show(narration, elapsedMs, baseArt, modalBackdrop);
       subtitleButton.setAttribute('aria-pressed', String(subtitles));
       const cue = narration?.cues.find((c) => elapsedMs >= c.startMs && elapsedMs < c.endMs);
       const text = cue ? (cue.speaker ? cue.speaker + ' · ' : '') + cue.text : '';
@@ -507,10 +511,8 @@ export function createCampaignInteractivePanels(
       if (paused) options.audio.setPaused(false);
       paused = false;
       pauseButton.textContent = 'PAUSE';
-      if (art) {
-        modalBackdrop.classList.add('is-story');
-        modalBackdrop.style.setProperty('--story-art', 'url("' + storyArt(art) + '")');
-      }
+      baseArt = art;
+      if (art) modalBackdrop.classList.add('is-story');
       knockPlayed = false;
 
       elapsedMs = 0;

@@ -1,4 +1,4 @@
-import { resolveAssetUrl } from '../engine/assetUrl.js';
+import { CampaignPictures } from './campaignPictures.js';
 import type { CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
 import { sceneTrack } from '../game/campaign/broadcasts/recordings.js';
 import { formatBroadcastTimestamp } from '../game/campaign/broadcasts/index.js';
@@ -8,10 +8,6 @@ export interface StoryScene {
   readonly id: string;
   readonly title: string;
   readonly art: string;
-}
-
-export function storyArt(name: string): string {
-  return resolveAssetUrl('./assets/campaign/broadcasts/' + name + '.jpg');
 }
 
 export function playCampaignStory(
@@ -56,6 +52,7 @@ export function playCampaignStory(
     b.addEventListener('click', fn);
     return b;
   };
+  const pictures = new CampaignPictures();
   let index = 0;
   let track = sceneTrack(scenes[0].id);
   let clock = new CampaignSpeechClock();
@@ -66,6 +63,7 @@ export function playCampaignStory(
   let disposed = false;
   let frame = 0;
   function draw() {
+    pictures.show(track, position, scenes[index].art, image);
     const cue = track.cues.find((c) => position >= c.startMs && position < c.endMs);
     subtitles.hidden = !captions || !cue;
     if (words.textContent !== (cue?.text ?? '') || who.textContent !== (cue?.speaker ?? '')) {
@@ -88,7 +86,7 @@ export function playCampaignStory(
     const scene = scenes[index];
     heading.textContent = scene.title;
     root.setAttribute('aria-label', scene.title);
-    image.src = storyArt(scene.art);
+
     position = lastTime = 0;
     clock = new CampaignSpeechClock();
     track = sceneTrack(scene.id);

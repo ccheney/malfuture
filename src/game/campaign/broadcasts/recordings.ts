@@ -3,6 +3,7 @@ import cuts from './sceneCuts.json';
 // Cue offsets follow the final English masters. A scene can have a different
 // cast order or ending according to the listener's command and history.
 export interface BroadcastRecording {
+  readonly id: string;
   readonly path: string;
   readonly durationMs: number;
   readonly chimeAtMs: number;
@@ -29,6 +30,7 @@ const edits = cuts as unknown as Readonly<Record<string, SceneCut>>;
 export function sceneTrack(id: string): BroadcastRecording {
   const { durationMs, cues, chime, knock } = edits[id];
   return Object.freeze({
+    id,
     path: `./assets/sfx/voices/en/campaign/broadcasts/${id}.mp3`,
     durationMs,
     chimeAtMs: chime ?? 0,

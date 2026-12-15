@@ -603,19 +603,19 @@ function buildOpeningFilm(commandId: CampaignCommandId): ResolvedBroadcastScript
       clue(
         'of-clue-nine-ticket',
         'continuity',
-        'The Number Nine surfaced after eighty-three years with one remaining punched freight ticket; all five advance parties take the same rubbing while the original stays in the punch.',
+        'All five commands copied the freight ticket. The driver kept the original. It’s dated tomorrow.',
         `${F_NOTES}#how-the-pieces-fit`
       ),
       clue(
         'of-clue-red-cap',
         'clue',
-        'A perished red bathing cap hangs on the Nine’s mirror, and the municipal pool from the early evacuations now lies under fifty feet of green water.',
+        'The red cap belonged to a swimmer who got off at the baths. The pool is now fifty feet underwater.',
         `${F_README}#opening-film`
       ),
       clue(
         'of-clue-two-notes',
         'clue',
-        'Vesper’s curve and sea horizon remain intact; the tram rings only two notes and something huge beneath the ocean rings back.',
+        'The Nine rang twice. The answering sound came from beneath the sea.',
         `${F_README}#opening-film`
       ),
     ]),

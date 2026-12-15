@@ -1,0 +1,723 @@
+{
+  "ironbloom-prologue": [
+    [0, "ironbloom"],
+    [4, "ironbloom-mold"],
+    [7, "ironbloom"],
+    [10, "nine-ticket"]
+  ],
+  "ironbloom-01": [
+    [0, "ironbloom-buses"],
+    [5, "ironbloom"]
+  ],
+  "ironbloom-visit-1": [
+    [0, "ironbloom-buses"],
+    [3, "ironbloom"]
+  ],
+  "ironbloom-02": [
+    [0, "nine-kite"],
+    [3, "ironbloom-mold"],
+    [7, "ironbloom"]
+  ],
+  "ironbloom-03": [
+    [0, "acid-bridge"],
+    [3, "rustborn-tow"],
+    [5, "ironbloom"]
+  ],
+  "ironbloom-04": [
+    [0, "glassbone-recovery-train"],
+    [2, "ringline-trade"],
+    [6, "glassbone"],
+    [7, "ironbloom"]
+  ],
+  "ironbloom-visit-2": [
+    [0, "ironbloom"],
+    [3, "harbor-toll"]
+  ],
+  "ironbloom-05": [
+    [0, "acid-bridge"],
+    [2, "ironbloom-mold"],
+    [4, "ironbloom-vote"],
+    [7, "ironbloom"]
+  ],
+  "ironbloom-06": [
+    [0, "slag-scales"],
+    [1, "chitin-nursery"],
+    [5, "slag-scales"],
+    [10, "ironbloom-mold"]
+  ],
+  "ironbloom-07": [
+    [0, "b3-public-hearing"],
+    [2, "ironbloom"],
+    [4, "ironbloom-vote"],
+    [9, "ironbloom"]
+  ],
+  "ironbloom-visit-3": [
+    [0, "ironbloom"],
+    [3, "ironbloom-vote"]
+  ],
+  "ironbloom-08": [
+    [0, "ironbloom"],
+    [2, "hearing-menu"],
+    [4, "ironbloom"],
+    [6, "ironbloom-bridge"]
+  ],
+  "ironbloom-09": [
+    [0, "ironbloom"],
+    [3, "aurelia-pier"],
+    [5, "ironbloom-bridge"],
+    [8, "yard-bearing"]
+  ],
+  "glassbone-prologue": [
+    [0, "glassbone"],
+    [3, "glassbone-confession"],
+    [6, "nine-ticket"]
+  ],
+  "glassbone-01": [
+    [0, "glassbone"],
+    [3, "service-map"],
+    [6, "glassbone-bed-twelve"],
+    [10, "glassbone"]
+  ],
+  "glassbone-visit-1": [
+    [0, "glassbone-street"],
+    [3, "glassbone-pharmacy"]
+  ],
+  "glassbone-02": [
+    [0, "glassbone"],
+    [2, "glassbone-pharmacy"],
+    [6, "glassbone-recovery-train"],
+    [8, "glassbone-pharmacy"]
+  ],
+  "glassbone-03": [
+    [0, "glassbone-recovery-train"],
+    [3, "glassbone-confession"],
+    [6, "glassbone-street"]
+  ],
+  "glassbone-04": [
+    [0, "glassbone-recovery-train"],
+    [3, "ringline-trade"],
+    [6, "nine-ticket"],
+    [9, "glassbone-street"]
+  ],
+  "glassbone-visit-2": [
+    [0, "glassbone-street"],
+    [4, "clinic-lamp"]
+  ],
+  "glassbone-05": [
+    [0, "service-map"],
+    [3, "clinic-lamp"],
+    [6, "glassbone-confession"]
+  ],
+  "glassbone-06": [
+    [0, "of-03-second-circuit"],
+    [4, "hearing-well"],
+    [6, "glassbone"],
+    [9, "nine-flood"]
+  ],
+  "glassbone-07": [
+    [0, "glassbone-street"],
+    [3, "glassbone-confession"],
+    [6, "glassbone-recovery-train"],
+    [10, "glassbone-street"]
+  ],
+  "glassbone-visit-3": [
+    [0, "glassbone-confession"],
+    [2, "glassbone-street"]
+  ],
+  "glassbone-08": [
+    [0, "hearing-escape"],
+    [3, "glassbone-street"],
+    [7, "glassbone-core"]
+  ],
+  "glassbone-09": [
+    [0, "glassbone-core"],
+    [3, "filter-handoff"]
+  ],
+  "chitin-prologue": [
+    [0, "chitin-nursery"],
+    [3, "chitin-room"],
+    [5, "chitin"]
+  ],
+  "chitin-01": [
+    [0, "vitrix-basin"],
+    [3, "chitin-room"],
+    [6, "chitin"]
+  ],
+  "chitin-visit-1": [
+    [0, "chitin-room"],
+    [3, "chitin"]
+  ],
+  "chitin-02": [
+    [0, "chitin-nursery"],
+    [4, "chitin"],
+    [6, "chitin-harness"]
+  ],
+  "chitin-03": [
+    [0, "vitrix-basin"],
+    [2, "chitin-egg"],
+    [7, "chitin"]
+  ],
+  "chitin-04": [
+    [0, "chitin-harness"],
+    [4, "chitin-nursery"],
+    [8, "chitin-harness"],
+    [11, "hearing-well"],
+    [13, "nine-wave"],
+    [15, "chitin-daughter"]
+  ],
+  "chitin-visit-2": [
+    [0, "chitin-harness"],
+    [3, "nine-wave"]
+  ],
+  "chitin-05": [
+    [0, "chitin-daughter"],
+    [3, "chitin-room"],
+    [5, "chitin-daughter"]
+  ],
+  "chitin-06": [
+    [0, "chitin-nursery"],
+    [5, "slag-scales"],
+    [8, "nine-wave"],
+    [11, "chitin-room"]
+  ],
+  "chitin-07": [
+    [0, "chitin-daughter"],
+    [4, "chitin-room"],
+    [7, "hearing-escape"],
+    [9, "chitin"]
+  ],
+  "chitin-visit-3": [
+    [0, "chitin"],
+    [3, "chitin-room"]
+  ],
+  "chitin-08": [
+    [0, "chitin-daughter"],
+    [3, "chitin-harness"],
+    [6, "chitin"]
+  ],
+  "chitin-09": [
+    [0, "filter-handoff"],
+    [3, "chitin-silence"],
+    [6, "chitin-daughter"],
+    [7, "chitin-silence"],
+    [9, "rustborn-ramp"]
+  ],
+  "aurelia-prologue": [
+    [0, "nine-kite"],
+    [3, "aurelia"],
+    [6, "service-june"],
+    [9, "aurelia-landing"]
+  ],
+  "aurelia-01": [
+    [0, "service-june"],
+    [2, "aurelia-landing"],
+    [6, "of-03-second-circuit"],
+    [8, "aurelia-packet"]
+  ],
+  "aurelia-visit-1": [
+    [0, "aurelia-landing"],
+    [3, "aurelia"]
+  ],
+  "aurelia-02": [
+    [0, "aurelia-nursery"],
+    [4, "service-june"],
+    [6, "aurelia-nursery"]
+  ],
+  "aurelia-03": [
+    [0, "vitrix-basin"],
+    [4, "chitin-nursery"],
+    [7, "aurelia"]
+  ],
+  "aurelia-04": [
+    [0, "rustborn"],
+    [3, "harbor-toll"],
+    [6, "aurelia-packet"]
+  ],
+  "aurelia-visit-2": [
+    [0, "service-june"],
+    [2, "b2-night-service"],
+    [4, "service-brush"]
+  ],
+  "aurelia-05": [
+    [0, "glassbone-recovery-train"],
+    [4, "aurelia-luggage"],
+    [8, "aurelia"]
+  ],
+  "aurelia-06": [
+    [0, "aurelia"],
+    [3, "terrace-survey"],
+    [6, "rustborn"],
+    [8, "rustborn-map"]
+  ],
+  "aurelia-07": [
+    [0, "hearing-menu"],
+    [5, "note-spire"],
+    [7, "b3-public-hearing"],
+    [9, "aurelia"]
+  ],
+  "aurelia-visit-3": [
+    [0, "aurelia-nursery"],
+    [3, "aurelia"]
+  ],
+  "aurelia-08": [
+    [0, "aurelia-nursery"],
+    [3, "aurelia-packet"],
+    [5, "hearing-menu"],
+    [7, "aurelia-packet"],
+    [10, "aurelia-pier"]
+  ],
+  "aurelia-09": [
+    [0, "rustborn-ramp"],
+    [2, "aurelia-pier"],
+    [6, "aurelia"]
+  ],
+  "rustborn-prologue": [
+    [0, "rustborn"],
+    [4, "rustborn-tow"],
+    [7, "harbor-toll"],
+    [10, "rustborn"],
+    [13, "nine-ticket"]
+  ],
+  "rustborn-01": [
+    [0, "rustborn-tow"],
+    [2, "of-05-five-waiting-vehicles"],
+    [4, "nine-ticket"],
+    [6, "of-04-anyone-for-the-baths"]
+  ],
+  "rustborn-visit-1": [
+    [0, "rustborn-tow"],
+    [3, "rustborn"]
+  ],
+  "rustborn-02": [
+    [0, "rustborn"],
+    [4, "rustborn-pie"]
+  ],
+  "rustborn-03": [
+    [0, "acid-bridge"],
+    [3, "rustborn-tow"],
+    [5, "ironbloom-mold"],
+    [7, "rustborn"]
+  ],
+  "rustborn-04": [
+    [0, "harbor-toll"],
+    [3, "rustborn"],
+    [6, "rustborn-map"]
+  ],
+  "rustborn-visit-2": [
+    [0, "rustborn"],
+    [3, "terrace-survey"]
+  ],
+  "rustborn-05": [
+    [0, "rustborn-map"],
+    [4, "rustborn"],
+    [8, "nine-kite"]
+  ],
+  "rustborn-06": [
+    [0, "terrace-survey"],
+    [4, "rustborn-map"],
+    [7, "terrace-survey"],
+    [10, "hearing-switch"]
+  ],
+  "rustborn-07": [
+    [0, "b3-public-hearing"],
+    [3, "harbor-toll"],
+    [6, "rustborn-mail"],
+    [9, "clinic-lamp"]
+  ],
+  "rustborn-visit-3": [
+    [0, "rustborn-mail"],
+    [4, "rustborn-axle"]
+  ],
+  "rustborn-08": [
+    [0, "rustborn-ramp"],
+    [4, "rustborn-axle"],
+    [7, "rustborn"]
+  ],
+  "rustborn-09": [
+    [0, "filter-handoff"],
+    [2, "rustborn-ramp"],
+    [6, "aurelia-pier"],
+    [9, "rustborn"]
+  ],
+  "clinic": [
+    [0, "terrace-survey"],
+    [3, "rustborn-map"],
+    [4, "clinic-lamp"],
+    [8, "slag-scales"],
+    [10, "clinic-lamp"]
+  ],
+  "twelve-days": [
+    [0, "of-03-second-circuit"],
+    [2, "of-06-intact-vesper-two-notes"],
+    [4, "glassbone"],
+    [5, "chitin"],
+    [6, "clinic-lamp"],
+    [11, "note-spire"],
+    [14, "nine-kite"]
+  ],
+  "of-01-red-bathing-cap": [
+    [0, "nine-platform"],
+    [2, "of-01-red-bathing-cap"],
+    [3, "nine-hood"],
+    [4, "nine-brake"],
+    [5, "nine-evacuation"],
+    [8, "nine-chair"],
+    [10, "nine-empty-seat"],
+    [12, "of-01-red-bathing-cap"],
+    [14, "nine-mirror"],
+    [16, "nine-long-way"]
+  ],
+  "of-02-municipal-pool": [
+    [0, "of-02-municipal-pool"],
+    [4, "nine-wave"]
+  ],
+  "of-03-second-circuit": [
+    [0, "nine-flood"],
+    [2, "of-03-second-circuit"]
+  ],
+  "of-04-anyone-for-the-baths": [
+    [0, "of-04-anyone-for-the-baths"],
+    [3, "nine-ticket"]
+  ],
+  "of-05-five-waiting-vehicles": [
+    [0, "of-05-five-waiting-vehicles"],
+    [2, "nine-kite"],
+    [7, "nine-ticket"]
+  ],
+  "of-06-intact-vesper-two-notes": [[0, "of-06-intact-vesper-two-notes"]],
+  "b1-01-ticket-booth": [
+    [0, "note-spire"],
+    [2, "b1-missing-note"]
+  ],
+  "b1-02-first-resonator": [
+    [0, "note-roof"],
+    [4, "note-spire"]
+  ],
+  "b1-03-second-note-hum": [
+    [0, "note-spire"],
+    [4, "note-roof"],
+    [7, "note-hum"]
+  ],
+  "b1-04-dawn-ticket-disk": [
+    [0, "of-03-second-circuit"],
+    [1, "nine-ticket"]
+  ],
+  "b2-01-closed-section": [
+    [0, "of-06-intact-vesper-two-notes"],
+    [2, "b2-night-service"],
+    [6, "service-brush"]
+  ],
+  "b2-02-nine-floors-overhead": [
+    [0, "service-map"],
+    [3, "b2-night-service"]
+  ],
+  "b2-03-circuit-active-command-ironbloom": [
+    [0, "b2-night-service"],
+    [3, "service-brush"]
+  ],
+  "b2-04-circuit-recording-ironbloom": [
+    [0, "of-05-five-waiting-vehicles"],
+    [3, "service-map"]
+  ],
+  "b2-03-circuit-active-command-glassbone": [
+    [0, "b2-night-service"],
+    [3, "service-brush"]
+  ],
+  "b2-04-circuit-recording-glassbone": [
+    [0, "of-05-five-waiting-vehicles"],
+    [3, "service-map"]
+  ],
+  "b2-03-circuit-active-command-chitin": [
+    [0, "b2-night-service"],
+    [3, "service-brush"]
+  ],
+  "b2-04-circuit-recording-chitin": [
+    [0, "of-05-five-waiting-vehicles"],
+    [3, "service-map"]
+  ],
+  "b2-03-circuit-active-command-aurelia": [
+    [0, "b2-night-service"],
+    [3, "service-brush"]
+  ],
+  "b2-04-circuit-recording-aurelia": [
+    [0, "of-05-five-waiting-vehicles"],
+    [3, "service-map"]
+  ],
+  "b2-03-circuit-active-command-rustborn": [
+    [0, "b2-night-service"],
+    [3, "service-brush"]
+  ],
+  "b2-04-circuit-recording-rustborn": [
+    [0, "of-05-five-waiting-vehicles"],
+    [3, "service-map"]
+  ],
+  "b2-05-june-stop-number": [
+    [0, "service-brush"],
+    [2, "service-june"],
+    [4, "b2-night-service"],
+    [6, "service-june"]
+  ],
+  "b3-01-opening-exchange": [
+    [0, "hearing-menu"],
+    [2, "b3-public-hearing"],
+    [4, "aurelia-nursery"],
+    [6, "hearing-menu"],
+    [8, "b3-public-hearing"],
+    [11, "rustborn"],
+    [13, "hearing-menu"]
+  ],
+  "b3-01-opening-exchange-break": [
+    [0, "hearing-menu"],
+    [2, "b3-public-hearing"],
+    [4, "aurelia-nursery"],
+    [6, "hearing-menu"],
+    [8, "b3-public-hearing"],
+    [11, "rustborn"],
+    [13, "hearing-menu"]
+  ],
+  "b3-02-aurelia-signal-break": [[0, "service-june"]],
+  "b3-02-aurelia-spire-restored": [[0, "note-spire"]],
+  "b3-03-baths-testimony": [
+    [0, "b3-public-hearing"],
+    [2, "nine-mirror"],
+    [3, "of-02-municipal-pool"],
+    [7, "nine-kite"],
+    [9, "hearing-root"],
+    [12, "nine-evacuation"],
+    [15, "of-02-municipal-pool"],
+    [18, "hearing-root"],
+    [23, "hearing-well"],
+    [24, "nine-flood"],
+    [26, "glassbone-confession"],
+    [28, "glassbone"],
+    [30, "hearing-well"],
+    [31, "hearing-escape"]
+  ],
+  "b3-04-porcelain-switch": [
+    [0, "rustborn-map"],
+    [2, "hearing-switch"],
+    [8, "b3-public-hearing"],
+    [10, "hearing-switch"],
+    [12, "terrace-survey"]
+  ],
+  "b3-05-ticket-601-vote": [
+    [0, "b3-public-hearing"],
+    [4, "hearing-menu"],
+    [7, "hearing-chair"]
+  ],
+  "b3-06-very-big-car": [
+    [0, "b3-public-hearing"],
+    [1, "service-brush"],
+    [4, "b2-night-service"]
+  ],
+  "b3-06-very-big-car-june": [
+    [0, "b3-public-hearing"],
+    [1, "service-brush"],
+    [4, "b2-night-service"]
+  ],
+  "last-mile": [
+    [0, "glassbone-core"],
+    [3, "filter-handoff"],
+    [5, "rustborn-ramp"],
+    [6, "aurelia-pier"],
+    [8, "ironbloom-bridge"],
+    [10, "yard"],
+    [13, "of-04-anyone-for-the-baths"],
+    [16, "nine-ticket"],
+    [18, "hearing-well"],
+    [20, "nine-flood"],
+    [22, "yard"]
+  ],
+  "yard-1": [
+    [0, "yard"],
+    [2, "yard-lathe"]
+  ],
+  "yard-2": [
+    [0, "yard-lathe"],
+    [3, "yard"]
+  ],
+  "yard-3": [
+    [0, "fracture"],
+    [3, "clinic-lamp"]
+  ],
+  "yard-4": [
+    [0, "yard"],
+    [2, "yard-roots"],
+    [4, "clinic-lamp"],
+    [6, "yard-roots"],
+    [9, "yard-bearing"]
+  ],
+  "yard-5": [
+    [0, "nine-kite"],
+    [2, "fracture"]
+  ],
+  "yard-6": [
+    [0, "fracture"],
+    [2, "lift-car"]
+  ],
+  "landing-ironbloom": [
+    [0, "lift-car"],
+    [2, "ironbloom"]
+  ],
+  "lift-ironbloom-0": [
+    [0, "ironbloom"],
+    [1, "lift-car"]
+  ],
+  "lift-ironbloom-1": [
+    [0, "ironbloom"],
+    [1, "lift-car"]
+  ],
+  "landing-glassbone": [
+    [0, "lift-car"],
+    [2, "glassbone"]
+  ],
+  "lift-glassbone-0": [
+    [0, "glassbone"],
+    [1, "lift-car"]
+  ],
+  "lift-glassbone-1": [
+    [0, "glassbone"],
+    [1, "lift-car"]
+  ],
+  "landing-chitin": [
+    [0, "lift-car"],
+    [2, "chitin"]
+  ],
+  "lift-chitin-0": [
+    [0, "chitin"],
+    [1, "lift-car"]
+  ],
+  "lift-chitin-1": [
+    [0, "chitin"],
+    [1, "lift-car"]
+  ],
+  "landing-aurelia": [
+    [0, "lift-car"],
+    [2, "aurelia"]
+  ],
+  "lift-aurelia-0": [
+    [0, "aurelia"],
+    [1, "lift-car"]
+  ],
+  "lift-aurelia-1": [
+    [0, "aurelia"],
+    [1, "lift-car"]
+  ],
+  "landing-rustborn": [
+    [0, "lift-car"],
+    [2, "rustborn"]
+  ],
+  "lift-rustborn-0": [
+    [0, "rustborn"],
+    [1, "lift-car"]
+  ],
+  "lift-rustborn-1": [
+    [0, "rustborn"],
+    [1, "lift-car"]
+  ],
+  "view": [
+    [0, "lift-car"],
+    [4, "landing"]
+  ],
+  "after-pool": [
+    [0, "landing"],
+    [4, "yard-roots"],
+    [7, "rustborn"],
+    [12, "hearing-switch"],
+    [15, "rustborn-map"],
+    [17, "ironbloom-mold"],
+    [20, "aurelia-nursery"],
+    [22, "yard-lathe"],
+    [26, "landing"]
+  ],
+  "after-hospital": [
+    [0, "glassbone"],
+    [4, "ironbloom-mold"],
+    [6, "glassbone-core"],
+    [9, "glassbone"]
+  ],
+  "after-ironbloom": [
+    [0, "ironbloom-strip"],
+    [3, "ironbloom-mold"],
+    [6, "ironbloom-vote"],
+    [9, "ironbloom-strip"],
+    [13, "ironbloom"],
+    [15, "ironbloom-strip"]
+  ],
+  "after-ironbloom-lost": [
+    [0, "ironbloom-strip"],
+    [3, "ironbloom-mold"],
+    [7, "ironbloom-vote"],
+    [9, "ironbloom-strip"],
+    [12, "ironbloom"],
+    [14, "ironbloom-strip"]
+  ],
+  "after-glassbone": [
+    [0, "glassbone"],
+    [3, "glassbone-piano"],
+    [6, "glassbone-confession"],
+    [8, "glassbone-piano"],
+    [11, "glassbone-pharmacy"],
+    [13, "glassbone-piano"]
+  ],
+  "after-glassbone-silent": [
+    [0, "glassbone"],
+    [3, "glassbone-piano"],
+    [6, "glassbone-confession"],
+    [8, "glassbone-piano"],
+    [11, "glassbone-pharmacy"],
+    [13, "glassbone-piano"]
+  ],
+  "after-chitin": [
+    [0, "chitin-letter"],
+    [3, "hearing-escape"],
+    [5, "chitin-letter"],
+    [8, "chitin-room"],
+    [10, "chitin-nursery"],
+    [12, "chitin-letter"]
+  ],
+  "after-chitin-nursery": [
+    [0, "chitin-letter"],
+    [3, "hearing-escape"],
+    [5, "chitin-letter"],
+    [8, "chitin-room"],
+    [10, "chitin-daughter"],
+    [12, "chitin-letter"]
+  ],
+  "after-aurelia": [
+    [0, "aurelia"],
+    [4, "aurelia-nursery"],
+    [9, "hearing-menu"],
+    [12, "aurelia"],
+    [18, "service-june"],
+    [21, "aurelia-window"],
+    [25, "aurelia-landing"],
+    [27, "aurelia-window"]
+  ],
+  "after-aurelia-children": [
+    [0, "aurelia"],
+    [4, "aurelia-nursery"],
+    [10, "hearing-menu"],
+    [12, "aurelia"],
+    [18, "service-june"],
+    [21, "aurelia-window"],
+    [25, "aurelia-landing"],
+    [27, "aurelia-window"]
+  ],
+  "after-rustborn": [
+    [0, "nine-kite"],
+    [3, "rustborn-door"],
+    [7, "rustborn-map"],
+    [10, "rustborn"],
+    [14, "rustborn-mail"],
+    [16, "rustborn-door"]
+  ],
+  "after-rustborn-school": [
+    [0, "nine-kite"],
+    [3, "rustborn-door"],
+    [5, "rustborn-axle"],
+    [9, "rustborn"],
+    [13, "rustborn-mail"],
+    [16, "rustborn-door"]
+  ]
+}
