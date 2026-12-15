@@ -546,7 +546,7 @@ test('skipped opening film or broadcast leaves identical mandatory orders, stake
 
     const bookOrdersText = collectVisibleText(hudSkipped.bookDrawer as unknown as NodeLike);
     assert.ok(bookOrdersText.includes('Number Nine'), 'Skipped opening film must stay in briefing book');
-    assert.ok(bookOrdersText.includes('The missing note'), 'Skipped broadcast title must stay in briefing book');
+    assert.ok(bookOrdersText.includes('The Missing Note'), 'Skipped broadcast title must stay in briefing book');
     assert.ok(bookOrdersText.includes('Order:'), 'Skipped broadcast order must stay in briefing book');
     assert.ok(bookOrdersText.includes('Stakes:'), 'Skipped broadcast stakes must stay in briefing book');
     assert.ok(bookOrdersText.includes('Bell'), 'Skipped broadcast mandatory clue must stay in briefing book');

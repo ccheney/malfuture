@@ -283,7 +283,7 @@ test('broadcast 3 public hearing models Aurelia delayed vote until Sovereign Spi
   assert.equal(engine.serializeState().counters.b3_vote, 1);
 
   const limoBeat = postStage3.beats[postStage3.beats.length - 1];
-  assert.ok(limoBeat.turns[0].line.includes('greets you by name'));
+  assert.ok(limoBeat.turns[0].line.includes('I know your voice from the viaduct, Director.'));
 
   // 3) Replaying the earlier stage-0 segment from archive never downgrades voteDelivered or re-dispatches orders.
   player.replay('broadcast-3-public-hearing', { aureliaSpireStage: 0 });
@@ -441,7 +441,7 @@ function collectText(node: {
   return parts.join(' ');
 }
 
-test('direct-DOM stage UI renders intact horizon, subtitles, transcript drawer, reduced motion, skip briefing, and idempotent replay', () => {
+test('cinematics show only the current spoken phrase on request and honor system motion settings', () => {
   const dom = installGlobalFakeDom();
   try {
     const dispatches: BroadcastOrderDispatchRecord[] = [];
@@ -465,47 +465,40 @@ test('direct-DOM stage UI renders intact horizon, subtitles, transcript drawer, 
     assert.equal(stage.root.hidden, false);
     assert.equal(stage.root.getAttribute('data-horizon'), 'intact');
     assert.equal(stage.root.style.getPropertyValue('--cb-sky-zenith'), HORIZON_SPECS.intact.skyPalette.zenithHex);
-    assert.equal(stage.subtitleRegion.hidden, false);
-
-    // Advance into beat 2 (Aurelia 2-note level meter perspective).
-    stage.advance(7500);
-    assert.equal(stage.root.getAttribute('data-overlay'), 'aurelia_level_meter');
-    assert.ok(collectText(stage.subtitleRegion).includes('You listen for the Bell.'));
-    assert.ok(collectText(stage.subtitleRegion).includes('level meter'));
-    assert.ok(stage.liveRegion.textContent?.includes('First Note'));
-
-    // Toggle subtitles off/on and reduced motion on.
-    stage.btnSubtitles.click();
     assert.equal(stage.subtitleRegion.hidden, true);
     assert.equal(stage.btnSubtitles.getAttribute('aria-pressed'), 'false');
+    for (const selector of [
+      '.cb-btn-reduced-motion',
+      '.cb-btn-transcript',
+      '.cb-transcript-drawer',
+      '.cb-audio-desc',
+      '.cb-beat-card',
+    ]) {
+      assert.equal(stage.root.querySelector(selector), null);
+    }
     stage.btnSubtitles.click();
     assert.equal(stage.subtitleRegion.hidden, false);
-
-    stage.btnReducedMotion.click();
-    assert.equal(stage.root.classList.contains('is-reduced-motion'), true);
+    const script = player.getState().script!;
+    const next = script.beats[1];
+    const reply = next.recording.cues.find((line) => line.text.includes('You listen for the Bell.'))!;
+    stage.advance(script.beats[0].durationMs + reply.startMs);
+    assert.equal(stage.root.getAttribute('data-overlay'), 'aurelia_level_meter');
+    const shown = collectText(stage.subtitleRegion);
+    assert.ok(shown.includes('You listen for the Bell.'));
+    assert.doesNotMatch(shown, /level meter|What do I do|\[|\]/);
+    assert.ok(stage.liveRegion.textContent?.includes('You listen for the Bell.'));
+    stage.btnSubtitles.click();
+    assert.equal(stage.subtitleRegion.hidden, true);
+    player.setReducedMotion(true);
+    stage.sync();
     assert.equal(stage.root.getAttribute('data-motion'), 'static_crossfade');
-
-    // Toggle transcript drawer open -> contains verbatim lines & plain audio descriptions.
-    stage.btnTranscript.click();
-    assert.equal(stage.transcriptDrawer.hidden, false);
-    assert.equal(stage.btnTranscript.getAttribute('aria-expanded'), 'true');
-    assert.ok(collectText(stage.transcriptDrawer).includes('Pentad Concourse'));
-    assert.ok(collectText(stage.transcriptDrawer).includes('glove compartment'));
-
-    // Pause -> Resume -> Skip reveals mandatory briefing card with identical clues.
-    stage.btnPause.click();
-    assert.equal(stage.btnPause.textContent, 'RESUME');
-    stage.btnPause.click();
-    assert.equal(stage.btnPause.textContent, 'PAUSE');
 
     // Direct-DOM control labels remain concise with zero instructional HUD copy.
     const buttonLabels = [
       stage.btnPause.textContent,
       stage.btnSkip.textContent,
       stage.btnReplay.textContent,
-      stage.btnTranscript.textContent,
       stage.btnSubtitles.textContent,
-      stage.btnReducedMotion.textContent,
       stage.btnContinue.textContent,
     ].join(' ');
     assert.equal(/press |click here|use this/i.test(buttonLabels), false);
@@ -526,7 +519,7 @@ test('direct-DOM stage UI renders intact horizon, subtitles, transcript drawer, 
 
     stage.btnContinue.click();
     assert.equal(stage.root.hidden, true);
-    assert.equal(closedBriefingTitle, 'The missing note · Before the first field order');
+    assert.equal(closedBriefingTitle, 'The Missing Note');
 
     stage.dispose();
   } finally {
@@ -545,4 +538,77 @@ test('campaignBroadcast.css enforces #06121a on cyan fills, reduced-motion overr
   assert.ok(css.includes('#06121a'), 'campaignBroadcast.css must use #06121a text on cyan fills');
   assert.ok(css.includes('prefers-reduced-motion: reduce'), 'campaignBroadcast.css must honor prefers-reduced-motion');
   assert.ok(css.includes('.is-reduced-motion'), 'campaignBroadcast.css must support explicit reduced-motion class');
+});
+
+test('every faction and hearing variant has a complete packaged voice track with clean, ordered captions', () => {
+  const paths = new Set<string>();
+  for (const script of collectAllResolvedScripts()) {
+    assert.doesNotMatch(script.title, /opening film|mission|field order/i);
+    for (const beat of script.beats) {
+      const { recording } = beat;
+      paths.add(recording.path);
+      assert.ok(beat.durationMs >= recording.durationMs + 850);
+      assert.ok(readFileSync(join(ROOT, recording.path)).byteLength > 10_000);
+      assert.ok(recording.cues.length > 0 && beat.narration.length > 0);
+      let end = 0;
+      for (const line of recording.cues) {
+        assert.equal(line.startMs, end);
+        assert.ok(line.endMs > line.startMs);
+        assert.doesNotMatch(line.speaker + line.text, /[[\]()"]|opening film|mission four|stage 3/i);
+        end = line.endMs;
+      }
+      assert.equal(end, recording.durationMs);
+      assert.equal(
+        recording.cues
+          .filter((c) => c.speaker)
+          .map((c) => c.text)
+          .join(' '),
+        beat.turns.map((t) => t.line).join(' '),
+        beat.id
+      );
+    }
+  }
+  assert.equal(paths.size, 32);
+});
+
+test('media time holds the image across buffering and pause. A finished or unavailable track releases it', () => {
+  const dom = installGlobalFakeDom();
+  let elapsed: number | null = 0;
+  const tracks: string[] = [];
+  const stage = createCampaignBroadcastStage({
+    parentEl: dom.body as unknown as HTMLElement,
+    autoTick: false,
+    audioPlayer: {
+      setPaused() {},
+      stopBroadcast() {},
+      playBroadcastBeat: (beat) => {
+        tracks.push(beat.speechPath!);
+      },
+      getBroadcastTimeMs: () => elapsed,
+    },
+  });
+  try {
+    stage.open('opening-film', { commandId: 'rustborn' });
+    const first = stage.player.getState().currentBeat!;
+    assert.equal(stage.root.querySelector('.cb-title')?.textContent, 'The Number Nine');
+    assert.equal(stage.advance(20000).currentBeatIndex, 0);
+    elapsed = first.recording.durationMs - 300;
+    assert.equal(stage.advance(50).elapsedMs, elapsed);
+    stage.pause();
+    elapsed += 200;
+    assert.equal(stage.advance(100).elapsedMs, elapsed - 200);
+    stage.resume();
+    assert.equal(stage.advance(1000).currentBeatIndex, 0);
+    elapsed = null;
+    assert.equal(stage.advance(1100).currentBeatIndex, 1);
+    assert.equal(tracks.length, 2);
+    stage.skip();
+    assert.equal(stage.player.getState().status, 'skipped');
+    stage.replay();
+    assert.equal(tracks[2], tracks[0]);
+    assert.equal(stage.advance(first.durationMs).currentBeatIndex, 1);
+  } finally {
+    stage.dispose();
+    dom.restore();
+  }
 });

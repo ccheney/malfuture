@@ -807,7 +807,7 @@ function buildBroadcastEntries(
 
     const label =
       b.id === 'opening-film'
-        ? 'OPENING FILM'
+        ? 'VESPER'
         : b.id === 'broadcast-1-missing-note'
           ? 'BROADCAST 1'
           : b.id === 'broadcast-2-after-four'

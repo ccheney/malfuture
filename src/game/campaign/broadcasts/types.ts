@@ -5,6 +5,7 @@
  * Pure deterministic module: zero DOM, storage, fs, net, engine, ui, or i18n imports.
  */
 
+import type { BroadcastRecording } from './recordings.js';
 import type { CampaignEventBus } from '../events.js';
 import type { CampaignBroadcastId, CampaignCommandId, SurveyGridCoord } from '../types.js';
 
@@ -64,6 +65,7 @@ export interface BroadcastSpeakerTurn {
 }
 
 export interface BroadcastBeatDef {
+  readonly recording: BroadcastRecording;
   readonly id: string;
   readonly index: number;
   readonly title: string;

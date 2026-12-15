@@ -1,6 +1,6 @@
 /* ============================================================================
  * Campaign Opening Film & Public Broadcast Stage Overlay (#343)
- * Intact-Vesper horizon framing, verbatim subtitles, transcript drawer,
+ * Intact-Vesper horizon framing, spoken subtitles,
  * briefing handoff card, and reduced-motion static overrides.
  * ============================================================================ */
 
@@ -28,8 +28,8 @@
   inset: 0;
   z-index: 86;
   display: grid;
-  grid-template-rows: auto minmax(0, 1fr) auto auto;
-  gap: 12px;
+  grid-template-rows: 44px minmax(0, 1fr) clamp(78px, 13vh, 132px) auto;
+  gap: 10px;
   padding: clamp(16px, 2.4vh, 28px) clamp(20px, 3vw, 48px);
   background: var(--void, #05080d);
   color: var(--chalk, #e3ebf5);
@@ -131,66 +131,36 @@
 }
 
 .cb-header {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  padding-bottom: 10px;
-  border-bottom: 1px solid var(--line-dim, rgba(124, 178, 218, 0.24));
+  grid-row: 1;
+  grid-column: 1;
+  align-self: center;
+  border-left: 3px solid var(--cb-accent);
+  padding-left: 14px;
 }
 
 .cb-title {
   margin: 0;
-  font-family: var(--font-display);
-  font-size: clamp(18px, 2vw, 28px);
-  font-weight: 700;
-  letter-spacing: 0.08em;
+  font: 700 clamp(18px, 1.75vw, 28px) / 1.15 var(--font-display);
+  letter-spacing: 0.065em;
   text-transform: uppercase;
   color: #f3f7fc;
+  text-shadow: 0 2px 6px #000;
 }
 
-.cb-subtitle {
-  margin: 4px 0 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted-txt, #9db0c6);
-}
-
-.cb-header-badges {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.cb-overlay-chip[hidden] {
-  display: none;
-}
-
-/* Main Beat & Briefing Cards */
 .cb-stage-body {
+  grid-row: 1 / 4;
+  grid-column: 1;
   display: grid;
-  place-items: end center;
-  min-height: 0;
+  place-items: center;
   overflow: auto;
-  padding-bottom: 6px;
-}
-
-.cb-beat-card {
-  width: min(760px, 100%);
-  padding: 14px 20px;
-  --c: 10px;
-  --ln: var(--cb-accent);
-  background: rgba(6, 12, 20, 0.82);
-  backdrop-filter: blur(8px);
-  transition: opacity 0.28s ease;
+  min-height: 0;
+  pointer-events: none;
 }
 
 .cb-briefing-card {
-  align-self: center;
+  pointer-events: auto;
+  max-height: 100%;
+  overflow-y: auto;
   width: min(820px, 100%);
   padding: 20px 24px;
   --c: 12px;
@@ -200,12 +170,11 @@
   transition: opacity 0.28s ease;
 }
 
-.cb-beat-card[hidden],
+.cb-header[hidden],
 .cb-briefing-card[hidden] {
   display: none;
 }
 
-.cb-beat-header,
 .cb-briefing-head {
   display: flex;
   align-items: center;
@@ -214,12 +183,6 @@
   margin-bottom: 10px;
 }
 
-.cb-beat-counter {
-  font-size: 11px;
-  color: var(--cb-accent);
-}
-
-.cb-beat-title,
 .cb-briefing-title {
   margin: 0 0 10px;
   font-family: var(--font-display);
@@ -227,13 +190,6 @@
   font-weight: 700;
   letter-spacing: 0.05em;
   color: #f3f7fc;
-}
-
-.cb-beat-narration {
-  margin: 0;
-  font-size: clamp(14px, 1.15vw, 16px);
-  line-height: 1.55;
-  color: var(--chalk, #e3ebf5);
 }
 
 .cb-briefing-order {
@@ -291,132 +247,42 @@
   margin-top: 16px;
 }
 
-/* Verbatim Subtitles & Plain Audio Description Bar */
+/* One fixed slot keeps the image, title and playback controls still on every cut. */
 .cb-subtitles {
-  width: min(920px, 100%);
-  margin: 0 auto;
-  padding: 12px 16px;
-  background: rgba(5, 9, 15, 0.9);
-  border: 1px solid var(--line-mid, rgba(124, 178, 218, 0.36));
-  border-left: 3px solid var(--cb-accent);
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
+  grid-row: 3;
+  grid-column: 1;
+  display: grid;
+  place-items: center;
+  min-height: 0;
+  pointer-events: none;
 }
 
-.cb-subtitles[hidden] {
-  display: none;
-}
-
-.cb-subtitle-turns {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
-.cb-subtitle-turn {
+.cb-subtitles[hidden] {display: none;}
+.cb-caption {
   margin: 0;
-  font-size: clamp(13px, 1.1vw, 15px);
-  line-height: 1.45;
-  color: #f3f7fc;
+  max-width: min(100%, 72ch);
+  padding: 9px 18px;
+  background: rgba(3, 10, 17, 0.84);
+  font-size: clamp(17px, 1.45vw, 25px);
+  line-height: 1.38;
+  font-weight: 500;
+  color: #fff;
+  text-align: center;
+  text-wrap: balance;
 }
 
 .cb-subtitle-speaker {
-  font-family: var(--font-display);
-  letter-spacing: 0.04em;
-  color: var(--cb-accent);
+  font-weight: 700;
+  color: color-mix(in srgb,var(--cb-accent),white 58%);
+  margin-right: 0.48em;
 }
 
-.cb-audio-desc {
-  margin: 2px 0 0;
-  font-family: var(--font-mono);
-  font-size: 11px;
-  line-height: 1.4;
-  color: var(--muted-txt, #9db0c6);
-}
-
-.cb-audio-desc[hidden] {
-  display: none;
-}
-
-/* Transcript Drawer */
-.cb-transcript-drawer {
-  position: absolute;
-  top: 72px;
-  right: clamp(16px, 2.5vw, 36px);
-  bottom: 92px;
-  width: min(460px, calc(100vw - 32px));
-  z-index: 6;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  padding: 14px 16px;
-  --c: 10px;
-  --ln: var(--voltaic, #2cf6ff);
-}
-
-.cb-transcript-drawer[hidden] {
-  display: none;
-}
-
-.cb-transcript-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  border-bottom: 1px solid var(--line-dim);
-  padding-bottom: 8px;
-}
-
-.cb-transcript-title {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 13px;
-  letter-spacing: 0.12em;
-  color: var(--voltaic, #2cf6ff);
-}
-
-.cb-transcript-list {
-  flex: 1;
-  min-height: 0;
-  overflow: auto;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  padding-right: 4px;
-}
-
-.cb-transcript-entry {
-  padding-bottom: 10px;
-  border-bottom: 1px solid rgba(124, 178, 218, 0.16);
-}
-
-.cb-transcript-stamp {
-  font-size: 11px;
-  color: var(--voltaic, #2cf6ff);
-  margin-bottom: 4px;
-}
-
-.cb-transcript-narration,
-.cb-transcript-turn,
-.cb-transcript-sound {
-  margin: 3px 0;
-  font-size: 12px;
-  line-height: 1.42;
-}
-
-.cb-transcript-turn {
-  color: #f3f7fc;
-}
-
-.cb-transcript-sound {
-  font-family: var(--font-mono);
-  font-size: 11px;
-  color: var(--muted-txt, #9db0c6);
-}
+.cb-subtitle-speaker:empty {display: none;}
 
 /* Timeline & Controls Footer */
 .cb-controls {
+  grid-row: 4;
+  grid-column: 1;
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -488,74 +354,28 @@
   color: #06121a;
 }
 
-/* Subtle Camera Motion Curves (suppressed completely in reduced-motion mode) */
-@keyframes cb-pull-up {
-  from {
-    transform: translateY(10px);
-  }
-  to {
-    transform: translateY(-6px);
-  }
-}
-
-@keyframes cb-tram-sway {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  50% {
-    transform: translateX(6px);
-  }
-}
-
-@keyframes cb-signal-drop {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  45% {
-    opacity: 0.72;
-  }
-  55% {
-    opacity: 0.94;
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .campaign-broadcast-stage:not(.is-reduced-motion)[data-motion='pull_up_over_intact_vesper'] .cb-horizon-backdrop {
-    animation: cb-pull-up 8s ease-out both;
-  }
-
-  .campaign-broadcast-stage:not(.is-reduced-motion)[data-motion='tram_bend_sway'] .cb-beat-card {
-    animation: cb-tram-sway 5s ease-in-out infinite;
-  }
-
-  .campaign-broadcast-stage:not(.is-reduced-motion)[data-motion='signal_static_dropout'] .cb-beat-card {
-    animation: cb-signal-drop 1.4s steps(2, end) infinite;
-  }
-}
-
-/* Reduced-Motion Overrides: zero camera sweep, zero shake, static cards & gentle crossfade */
-.campaign-broadcast-stage.is-reduced-motion .cb-horizon-backdrop,
-.campaign-broadcast-stage.is-reduced-motion .cb-beat-card,
-:root[data-reduced-motion='true'] .campaign-broadcast-stage .cb-horizon-backdrop,
-:root[data-reduced-motion='true'] .campaign-broadcast-stage .cb-beat-card {
-  animation: none !important;
-  transform: none !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  :where(:root:not([data-reduced-motion='false'])) .campaign-broadcast-stage .cb-horizon-backdrop,
-  :where(:root:not([data-reduced-motion='false'])) .campaign-broadcast-stage .cb-beat-card {
-    animation: none !important;
-    transform: none !important;
-  }
-}
-
+.cb-control-buttons .bt { min-height: 32px; padding-inline: 14px; }
+.cb-btn-subtitles[aria-pressed='true'] { border-color: var(--voltaic); color: var(--voltaic); }
 .cb-locations summary { cursor: pointer; color: #9afaff; }
 .cb-locations summary:focus-visible { outline: 2px solid var(--voltaic); }
-.cb-beat-narration[hidden],.cb-horizon-chip {display:none;}
 .cb-briefing-card .cb-briefing-item, .cb-briefing-card .cb-briefing-stakes {font-size:15px;line-height:1.45;}
 .cb-briefing-card .cb-briefing-order {font-size:18px;line-height:1.4;}
 .cb-briefing-actions .cb-btn-continue {min-height:36px;padding-inline:22px;}
-.cb-subtitle-narration-only {font-size:clamp(16px,1.32vw,21px);line-height:1.4;}
+
+@media(max-width:640px), (max-height:510px) {
+  .campaign-broadcast-stage {
+    padding: 10px 12px;
+    gap: 6px;
+    grid-template-rows: 32px minmax(0, 1fr) 102px auto;
+  }
+  .cb-caption { font-size: 16px; padding: 5px 9px; }
+  .cb-time-readout { display: none; }
+  .cb-timeline-wrap { grid-template-columns: 1fr auto; }
+  .cb-controls { gap: 6px; padding-top: 4px; }
+  .cb-control-buttons { gap: 4px; }
+  .cb-control-buttons .bt { padding-inline: 6px; font-size: 10px; }
+}
+.campaign-broadcast-stage.is-reduced-motion .cb-art-plate {animation: none;transition: none;}
+@media (prefers-reduced-motion: reduce) {
+  .campaign-broadcast-stage:not(.is-reduced-motion) .cb-art-plate { animation: none;transition:none; }
+}

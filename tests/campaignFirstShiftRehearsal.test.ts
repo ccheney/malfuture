@@ -687,22 +687,19 @@ describe('Issue #401: Ironbloom First Shift end-to-end rehearsal', () => {
       assert.equal(launched[0].scenarioId, 'ironbloom-01');
       desk.close({ restoreFocus: false });
 
-      // 2. Broadcast Stage keyboard control: Space pause/resume, Escape transcript -> skip -> close
+      // 2. Broadcast Stage keyboard control: Space pause/resume, Escape skips, then closes
       bcastStage.open('broadcast-1-missing-note', { commandId: 'ironbloom' });
       assert.equal(bcastStage.player.getState().status, 'playing');
       sendKey(globalThis.window, ' ');
       assert.equal(bcastStage.player.getState().status, 'paused');
       sendKey(globalThis.window, ' ');
       assert.equal(bcastStage.player.getState().status, 'playing');
-      bcastStage.toggleTranscript(true);
-      assert.equal(bcastStage.transcriptDrawer.hidden, false);
+      assert.equal(bcastStage.root.querySelector('.cb-transcript-drawer'), null);
       sendKey(globalThis.window, 'Escape');
-      assert.equal(bcastStage.transcriptDrawer.hidden, true, 'First Escape closes transcript drawer');
-      sendKey(globalThis.window, 'Escape');
-      assert.equal(bcastStage.player.getState().status, 'skipped', 'Second Escape skips to mandatory briefing card');
+      assert.equal(bcastStage.player.getState().status, 'skipped', 'First Escape skips to mandatory briefing card');
       assert.equal(bcastStage.briefingCard.hidden, false);
       sendKey(globalThis.window, 'Escape');
-      assert.equal(bcastStage.root.hidden, true, 'Third Escape closes broadcast stage cleanly');
+      assert.equal(bcastStage.root.hidden, true, 'Second Escape closes broadcast stage cleanly');
 
       // 3. Ironbloom 01 Pre-Play Briefing -> Live HUD -> Briefing Book Drawer (B / Arrows / Tab / Escape)
       const m1Mission = getCampaignMission('ironbloom-01')!;

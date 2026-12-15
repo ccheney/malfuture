@@ -4,7 +4,7 @@
  * Plays packaged local campaign MP3s (`assets/music/campaign/`, `assets/sfx/campaign/`,
  * `assets/sfx/voices/en/campaign/`, plus audited `assets/music/` and `assets/sfx/` tracks)
  * through `resolveAssetUrl` with zero remote URLs, dual-deck score crossfades (~900ms),
- * separate music vs master mute, 40 character voice lines with automatic `0.48x` score and
+ * separate music vs master mute, character voices and scene recordings with automatic `0.48x` score and
  * ambience ducking, faction-tuned district ambience beds, 2-note command departure chimes,
  * and strict `day12:fracture:stage5`-gated 3-note Fracture chime playback.
  */
@@ -49,6 +49,7 @@ export interface CampaignAudioVolumes {
 }
 
 export interface CampaignBroadcastBeatAudioInput {
+  readonly speechPath?: string;
   readonly id: string;
   readonly audioCueIds: readonly string[];
   readonly chimeNoteCount?: 0 | 2;
@@ -67,6 +68,7 @@ export interface CampaignLiveAudioPlayer {
   setVolumes(volumes: CampaignAudioVolumes): void;
   getActiveTrackTitle(): string | null;
   playBroadcastBeat(beat: CampaignBroadcastBeatAudioInput): void;
+  getBroadcastTimeMs?(): number | null;
   playMissionScore(commandId: CampaignCommandId, role?: CampaignLiveScoreRole): void;
   playSceneScore(sceneId: string, commandId: CampaignCommandId, role?: CampaignLiveScoreRole): void;
   playCommandChime(commandId: CampaignCommandId): void;
@@ -687,7 +689,10 @@ export function createCampaignLiveAudioPlayer(
   const playBroadcastBeat = (beat: CampaignBroadcastBeatAudioInput): void => {
     if (beat.id === lastBeatId) return;
     lastBeatId = beat.id;
-    let voiceFired = false;
+    // Each scene master contains both the narrator and its cast in dialogue order.
+    // Earlier standalone readings must not interrupt it.
+    if (beat.speechPath) playVoiceUrl(resolveAssetUrl(beat.speechPath), true);
+    let voiceFired = Boolean(beat.speechPath);
     for (const cueId of beat.audioCueIds) {
       if (cueId === 'chime:3note:fracture') continue;
       let resolvedBeatVoiceCueId = cueId;
@@ -853,6 +858,7 @@ export function createCampaignLiveAudioPlayer(
   };
 
   const setPaused = (nextPaused: boolean): void => {
+    if (paused === Boolean(nextPaused)) return;
     paused = Boolean(nextPaused);
     const channels = [deckA.el, deckB.el, ambEl, voiceEl, chimeEl, ...activeSfx];
     for (const ch of channels) {
@@ -887,6 +893,8 @@ export function createCampaignLiveAudioPlayer(
     },
     getActiveTrackTitle: () => activeTrackTitle,
     playBroadcastBeat,
+    getBroadcastTimeMs: () =>
+      lastBeatId && voiceEl && !voiceEl.ended && !voiceEl.error ? Math.floor(voiceEl.currentTime * 1000) : null,
     playMissionScore,
     playSceneScore,
     playCommandChime,

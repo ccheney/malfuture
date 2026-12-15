@@ -211,7 +211,7 @@ export class CampaignBroadcastPlayer {
   constructor(options?: BroadcastPlayerOptions) {
     this._defaultCommandId = options?.defaultCommandId ?? 'ironbloom';
     this._reducedMotion = Boolean(options?.reducedMotion);
-    this._subtitlesEnabled = options?.subtitlesEnabled !== false;
+    this._subtitlesEnabled = options?.subtitlesEnabled === true;
     this._audioDescriptionsEnabled = options?.audioDescriptionsEnabled !== false;
     this._scenarioHost = options?.scenarioHost ?? null;
     this._onDispatchOrder = options?.onDispatchOrder ?? null;

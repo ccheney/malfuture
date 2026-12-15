@@ -12,6 +12,7 @@
  * Pure deterministic module: zero DOM, storage, fs, net, engine, ui, or i18n imports.
  */
 
+import { sceneTrack } from './recordings.js';
 import {
   CAMPAIGN_BROADCAST_ORDER,
   CAMPAIGN_COMMAND_ORDER,
@@ -114,7 +115,7 @@ interface RawBeatInput {
   readonly chimeNoteCount?: 0 | 2;
   readonly audioDescription: string;
   readonly turns?: readonly BroadcastSpeakerTurn[];
-  readonly narration: string;
+  readonly recordingId?: string;
   readonly sourceAnchor: string;
   readonly segment?: BroadcastBeatSegment;
   readonly dispatchOrderIds?: readonly string[];
@@ -122,13 +123,16 @@ interface RawBeatInput {
 
 function finalizeBeats(raw: readonly RawBeatInput[]): readonly BroadcastBeatDef[] {
   return Object.freeze(
-    raw.map((b, index) =>
-      Object.freeze({
+    raw.map((b, index) => {
+      const recording = sceneTrack(b.recordingId ?? b.id);
+      return Object.freeze({
         id: b.id,
         index,
         title: b.title,
         location: b.location,
-        durationMs: b.durationMs,
+        recording,
+        // Preserve intentional silence and a short beat after the last word.
+        durationMs: Math.max(b.durationMs, recording.durationMs + 900),
         horizonState: 'intact' as const,
         cameraMotion: b.cameraMotion,
         reducedMotionPresentation: b.reducedMotionPresentation,
@@ -138,12 +142,15 @@ function finalizeBeats(raw: readonly RawBeatInput[]): readonly BroadcastBeatDef[
         chimeNoteCount: b.chimeNoteCount ?? 0,
         audioDescription: b.audioDescription,
         turns: Object.freeze([...(b.turns ?? [])]),
-        narration: b.narration,
+        narration: recording.cues
+          .filter((c) => !c.speaker)
+          .map((c) => c.text)
+          .join(' '),
         sourceAnchor: b.sourceAnchor,
         segment: b.segment ?? 'main',
         dispatchOrderIds: Object.freeze([...(b.dispatchOrderIds ?? [])]),
-      })
-    )
+      });
+    })
   );
 }
 
@@ -238,7 +245,7 @@ const B1_HANDOFFS: Readonly<Record<CampaignCommandId, CommandMissionHandoff>> = 
       addr("Brother's Pit", 'Triad Foundry', 'D4'),
       addr('Pentad Concourse', 'Pentad Ringline', undefined, 'public_destination'),
     ],
-    clueText: 'The foundry hears the two-note chime as a sound casting; the original ticket stays in the Nine.',
+    clueText: 'The foundry crew takes a rubbing of the stamp. The driver keeps the ticket.',
   },
   glassbone: {
     orderId: 'order-m1-medicine-run',
@@ -447,7 +454,7 @@ function buildOpeningFilm(commandId: CampaignCommandId): ResolvedBroadcastScript
   const openingOrder = orderSpec(
     'order-opening-advance-party',
     'Public Transit Dispatch',
-    `Deploy ${persp.commandName} advance party to meet the Number Nine and collect a rubbing of its single punched ticket.`,
+    `Meet the Number Nine. Bring back a rubbing of the ticket.`,
     { triggerId: 'opening_film_complete' }
   );
 
@@ -467,8 +474,6 @@ function buildOpeningFilm(commandId: CampaignCommandId): ResolvedBroadcastScript
       ],
       audioDescription:
         'Warm morning score over wet Vesper street rails, rolling tires, and small curls of perished red rubber flaking at each bend.',
-      narration:
-        'A perished red bathing cap hangs from the rearview mirror of the Number Nine. Outside, a boy in a yellow coat runs alongside slapping the windows until his mother catches him by the hood; kitchen chairs fill the luggage racks.',
       sourceAnchor: `${F_README}#opening-film`,
     },
     {
@@ -487,8 +492,6 @@ function buildOpeningFilm(commandId: CampaignCommandId): ResolvedBroadcastScript
       audioCueIds: ['comm:score:vesper-opening-nine', 'comm:amb:vesper-busy-street-bed'],
       audioDescription:
         'Distant rocket ignition rises across the harbor glass while chlorinated pool water laps quietly beneath the high board.',
-      narration:
-        'Through the long pool windows a woman in a blue suit stands at the end of the high board. Beyond her, a ship climbs out of the sea on a column of white fire. She waits for the water to settle.',
       sourceAnchor: `${F_README}#opening-film`,
     },
     {
@@ -502,8 +505,6 @@ function buildOpeningFilm(commandId: CampaignCommandId): ResolvedBroadcastScript
       audioCueIds: ['comm:score:vesper-opening-nine', 'sfx:amb_rain_metal', 'comm:sfx:tram-ticket-punch-doors'],
       audioDescription:
         'Score decays into rain-on-metal hush; a small brass punch clips mechanically down to bare cardboard.',
-      narration:
-        'The tram comes around the bend again. The boy is gone, a dead tree pierces the platform roof, and fifty feet of green water cover the pool. Inside, the brass punch is still clipping round holes at the cardboard end of its roll.',
       sourceAnchor: `${F_README}#opening-film`,
     },
     {
@@ -518,8 +519,6 @@ function buildOpeningFilm(commandId: CampaignCommandId): ResolvedBroadcastScript
       audioDescription:
         'Porcelain municipal voice speaks clearly to empty seats; pneumatic doors slide open and seawater pours onto dry pavement.',
       turns: [turn('nine-driver', 'Number Nine Driver', 'Anyone for the baths?', 'local')],
-      narration:
-        'The porcelain-faced municipal driver looks over its shoulder at the empty seats. The doors open and floodwater spills across dry pavement.',
       sourceAnchor: `${F_README}#opening-film`,
     },
     {
@@ -539,7 +538,6 @@ function buildOpeningFilm(commandId: CampaignCommandId): ResolvedBroadcastScript
       audioCueIds: ['comm:amb:vesper-busy-street-bed', 'sfx:amb_rain_metal'],
       audioDescription:
         'Low diesel idle, glass chime shimmer, drain scrape, hover hum, and coughing exhaust gather along the wet curb.',
-      narration: `A steel wedge idles at the curb beside a courier balanced on a point of glass, too many knees unfolding from a drain, a floating gold coupe, and a smoky truck with a kitchen chair bolted to its bed. (${persp.commandName}: ${persp.advanceVehicleCue})`,
       sourceAnchor: `${F_README}#opening-film`,
       dispatchOrderIds: [openingOrder.id],
     },
@@ -559,9 +557,7 @@ function buildOpeningFilm(commandId: CampaignCommandId): ResolvedBroadcastScript
       ],
       audioCueIds: ['comm:score:vesper-opening-nine', persp.chimeCueId],
       chimeNoteCount: 2,
-      audioDescription: `The Number Nine rings twice (${persp.chimePerception}) and something enormous under the tea-colored ocean answers; the third note never sounds.`,
-      narration:
-        'Pull up past the roofs, survey kites, and afternoon clouds to an ocean the color of tea, a single bright white polar cap, and ring-cities joined by evening lights along the unbroken curve of Vesper. The tram rings twice; deep under the ocean, something very big rings back.',
+      audioDescription: `The tram rings twice. A low note answers from beneath the sea.`,
       sourceAnchor: `${F_README}#opening-film`,
     },
   ]);
@@ -569,12 +565,12 @@ function buildOpeningFilm(commandId: CampaignCommandId): ResolvedBroadcastScript
   const briefing: BroadcastBriefingRecord = Object.freeze({
     broadcastId: 'opening-film',
     commandId,
-    title: 'Opening film · The Number Nine',
+    title: 'The Number Nine',
     timing: 'campaign_intro',
     horizonState: 'intact',
     order: openingOrder.summary,
     stakes:
-      'The last evacuation ship left Vesper eighty-three years ago; now the Number Nine has surfaced with a route to the missing Singularity Core as white crystal spreads under the ring-cities.',
+      'Eighty-three years after the last ship left Vesper, a tram has come up from the drowned city. Its ticket may lead to the missing Singularity Core.',
     knownAddresses: Object.freeze([
       addr('Flooded Municipal Swimming Pool & Baths', 'Old Harbor Basin', undefined, 'public_destination'),
       addr('Number Nine Curbside Cut', 'Ring-City Coast', undefined, 'public_destination'),
@@ -606,7 +602,7 @@ function buildOpeningFilm(commandId: CampaignCommandId): ResolvedBroadcastScript
   return Object.freeze({
     id: 'opening-film',
     commandId,
-    title: 'Opening film · The Number Nine',
+    title: 'The Number Nine',
     subtitle: `${persp.commandName} · Intact Vesper`,
     timing: 'campaign_intro',
     sourceSheet: F_README,
@@ -655,8 +651,6 @@ function buildBroadcast1MissingNote(commandId: CampaignCommandId): ResolvedBroad
         turn('glovebox-passenger', 'Passenger', "I'm occupying his glove compartment."),
         turn('ticket-seller', 'Ticket seller', "Then you'll get an excellent view on the bends."),
       ],
-      narration:
-        'Cut back one evening to Pentad Concourse: a booth sells paper tickets to the top of Resonator Spire while a salvager bargains for a passenger with no legs.',
       sourceAnchor: `${F_INTERLUDES}#the-missing-note--before-the-first-field-order`,
     },
     {
@@ -677,7 +671,6 @@ function buildBroadcast1MissingNote(commandId: CampaignCommandId): ResolvedBroad
         turn('glovebox-passenger', 'Passenger', 'I thought we lost it.'),
         turn('salvager-orange-cab', 'Salvager', "Well, it wouldn't be much of a job if we knew where it was."),
       ],
-      narration: `The first Resonator sounds through ${persp.commandName} receivers. The salvager lifts the passenger out of the glove compartment onto the cab roof to listen for the lost Bell.`,
       sourceAnchor: `${F_INTERLUDES}#the-missing-note--before-the-first-field-order`,
     },
     {
@@ -694,8 +687,6 @@ function buildBroadcast1MissingNote(commandId: CampaignCommandId): ResolvedBroad
       audioDescription:
         'After the second note, silence stretches long enough to hear head-stabilizer motors; then the salvager and queue hum competing guesses for the missing third note in different keys.',
       turns: [turn('glovebox-passenger', 'Passenger', "What's it sound like?")],
-      narration:
-        'The second note ends in expectant stillness. The salvager starts to hum; somebody in the queue picks a different note until the whole platform sings in slightly different keys.',
       sourceAnchor: `${F_INTERLUDES}#the-missing-note--before-the-first-field-order`,
     },
     {
@@ -709,7 +700,6 @@ function buildBroadcast1MissingNote(commandId: CampaignCommandId): ResolvedBroad
       audioCueIds: ['comm:sfx:tram-ticket-punch-doors', 'audition:vesper-street-score'],
       audioDescription:
         'Brass ticket punch snaps at dawn as a tiny paper disk drops through the tram floor; field radio opens with the first day-one order.',
-      narration: `At dawn the Number Nine climbs the ramp and a punched paper disk drops through the floor. The feed lands on ${persp.commandName}'s first field order.`,
       sourceAnchor: `${F_INTERLUDES}#the-missing-note--before-the-first-field-order`,
       dispatchOrderIds: [m1Order.id],
     },
@@ -718,7 +708,7 @@ function buildBroadcast1MissingNote(commandId: CampaignCommandId): ResolvedBroad
   const briefing: BroadcastBriefingRecord = Object.freeze({
     broadcastId: 'broadcast-1-missing-note',
     commandId,
-    title: 'The missing note · Before the first field order',
+    title: 'The Missing Note',
     timing: 'before_mission_1',
     horizonState: 'intact',
     order: handoff.order,
@@ -745,7 +735,7 @@ function buildBroadcast1MissingNote(commandId: CampaignCommandId): ResolvedBroad
   return Object.freeze({
     id: 'broadcast-1-missing-note',
     commandId,
-    title: 'The missing note · Before the first field order',
+    title: 'The Missing Note',
     subtitle: `${persp.commandName} · Pentad Concourse`,
     timing: 'before_mission_1',
     sourceSheet: F_INTERLUDES,
@@ -795,8 +785,6 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
         turn('dispatch', 'Dispatch', "You're calling from a closed section."),
         turn('sweeper', 'Sweeper', "Where's the open section?"),
       ],
-      narration:
-        'After mission four, a public call rings into your briefing from an unlit viaduct stop where a small road machine stands with its brush worn to stiff wires.',
       sourceAnchor: `${F_INTERLUDES}#night-service--between-missions-four-and-five`,
     },
     {
@@ -815,12 +803,11 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
         turn('dispatch', 'Dispatch', 'Can you get up stairs?'),
         turn('sweeper', 'Sweeper', "Going down's all right."),
       ],
-      narration:
-        'On the wall map Glassbone’s medicine routes pass within a few meters of the stop—until the view turns sideways and reveals they run nine floors overhead.',
       sourceAnchor: `${F_INTERLUDES}#night-service--between-missions-four-and-five`,
     },
     {
       id: 'b2-03-circuit-active-command',
+      recordingId: `b2-03-circuit-active-command-${commandId}`,
       title: `On The Circuit · ${persp.commandName} First`,
       location: `Public Frequency · ${persp.commandName} Channel`,
       durationMs: 5500,
@@ -831,11 +818,11 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
       audioCueIds: ['music:ghost-frequency', 'comm:voice:broadcast-2-night-service'],
       audioDescription: `The five-command Night Service circuit opens; ${persp.commandName}'s live reply transmits first.`,
       turns: [turn(localSpeakerId, localSpeakerName, localLine, 'live')],
-      narration: `The call goes round the five-faction circuit. You hear ${persp.commandName}'s own answer first.`,
       sourceAnchor: `${F_INTERLUDES}#night-service--between-missions-four-and-five`,
     },
     {
       id: 'b2-04-circuit-recording',
+      recordingId: `b2-04-circuit-recording-${commandId}`,
       title: 'Returning Replies On The Recording',
       location: 'Public Frequency · Five-Command Circuit Playback',
       durationMs: 9500,
@@ -847,8 +834,6 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
       audioDescription:
         'Four recorded command replies come back across the circuit in turn before Dispatch confirms the sweeper has waited since the first night.',
       turns: otherTurns,
-      narration:
-        'The other four commands’ replies return on the circuit recording, and Dispatch confirms the machine has been waiting since the first night.',
       sourceAnchor: `${F_INTERLUDES}#night-service--between-missions-four-and-five`,
     },
     {
@@ -868,8 +853,6 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
         turn('sweeper', 'Sweeper', 'Can you leave your face?'),
         turn('june', 'June', 'Give me the stop number.'),
       ],
-      narration:
-        'In the quiet interval the sweeper resumes working its little patch of road. June looks across at sleeping Orris and asks for the stop number, pinning the viaduct stop to the dispatch board.',
       sourceAnchor: `${F_INTERLUDES}#night-service--between-missions-four-and-five`,
       dispatchOrderIds: [m5Order.id],
     },
@@ -881,7 +864,7 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
   const briefing: BroadcastBriefingRecord = Object.freeze({
     broadcastId: 'broadcast-2-after-four',
     commandId,
-    title: 'Night Service · Between missions four and five',
+    title: 'Night Service',
     timing: 'between_4_and_5',
     horizonState: 'intact',
     order: handoff.order,
@@ -914,7 +897,7 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
   return Object.freeze({
     id: 'broadcast-2-after-four',
     commandId,
-    title: 'Night Service · Between missions four and five',
+    title: 'Night Service',
     subtitle: `${persp.commandName} · Public Frequency Circuit`,
     timing: 'between_4_and_5',
     sourceSheet: F_INTERLUDES,
@@ -978,6 +961,7 @@ function buildBroadcast3PublicHearing(
   const rawBeats: RawBeatInput[] = [
     {
       id: 'b3-01-opening-exchange',
+      recordingId: aureliaDelayed ? 'b3-01-opening-exchange-break' : undefined,
       title: 'Pentad Public Hearing · Opening Exchange',
       location: 'Pentad Assembly Hall · Public Floor',
       durationMs: 9000,
@@ -988,8 +972,6 @@ function buildBroadcast3PublicHearing(
       audioDescription:
         'Assembly chime clears the hall under solemn twilight strings as First Director Orris questions Mayor Sunday on open floor microphones.',
       turns: openingTurns,
-      narration:
-        'Opening exchange at Pentad Assembly: Orris puts six hundred lottery seats on the table and asks how many people live in Sunday today.',
       sourceAnchor: `${F_INTERLUDES}#public-hearing--the-vote-in-mission-seven`,
       segment: 'opening_exchange',
       dispatchOrderIds: [primaryOrder.id],
@@ -1012,8 +994,6 @@ function buildBroadcast3PublicHearing(
       audioCueIds: ['music:ghost-frequency', 'comm:voice:broadcast-3-public-hearing'],
       audioDescription:
         'Orris’s feed fractures into hollow carrier static across Helios Commons; the vote will not come through until Sovereign Spire Stage 3 locks upright and powers the transmitter.',
-      narration:
-        'In Aurelia, the public hearing breaks up before Sunday’s reply. Complete Stage 3 of the Sovereign Spire on C3 Dial terrace and power E3 Broadcast Court to receive the surface vote.',
       sourceAnchor: `${F_INTERLUDES}#public-hearing--the-vote-in-mission-seven`,
       segment: 'signal_break',
     });
@@ -1022,7 +1002,7 @@ function buildBroadcast3PublicHearing(
     const briefing: BroadcastBriefingRecord = Object.freeze({
       broadcastId: 'broadcast-3-public-hearing',
       commandId,
-      title: 'Public hearing · The vote in mission seven (Signal Interrupted)',
+      title: 'Public Hearing',
       timing: 'mission_7_vote',
       horizonState: 'intact',
       order: handoff.order,
@@ -1056,7 +1036,7 @@ function buildBroadcast3PublicHearing(
     return Object.freeze({
       id: 'broadcast-3-public-hearing',
       commandId,
-      title: 'Public hearing · The vote in mission seven',
+      title: 'Public Hearing',
       subtitle: 'Aurelia Directorate · Signal Interrupted Until Spire Stage 3',
       timing: 'mission_7_vote',
       sourceSheet: F_INTERLUDES,
@@ -1085,8 +1065,6 @@ function buildBroadcast3PublicHearing(
       audioCueIds: ['sfx:wonder_stage', 'music:citadel-vespers'],
       audioDescription:
         'Stage 3 of the Sovereign Spire locks upright across Helios Commons; carrier static clears and Pentad’s assembly floor comes through clean.',
-      narration:
-        'With Stage 3 of the Sovereign Spire complete and the transmitter held for forty-five seconds, the delayed Pentad hearing clears across Helios Commons.',
       sourceAnchor: 'docs/campaign/operations/aurelia/07.md#take-the-floor',
       segment: 'delayed_vote',
     });
@@ -1095,7 +1073,7 @@ function buildBroadcast3PublicHearing(
   rawBeats.push(
     {
       id: 'b3-03-baths-testimony',
-      title: 'Testimony · Under The Baths (Up To Nim’s Escape)',
+      title: 'Under the Baths',
       location: 'Archival Evidence · Municipal Pool & Diving Well',
       durationMs: 9500,
       cameraMotion: 'pool_window_pan',
@@ -1104,8 +1082,6 @@ function buildBroadcast3PublicHearing(
       audioCueIds: ['music:citadel-vespers', 'comm:voice:broadcast-3-public-hearing'],
       audioDescription:
         'Measured testimony over low pump-room resonance describes why the old lift had to be stopped and how the diving-well floor slid sideways into the quarry changing rooms.',
-      narration:
-        'During testimony, the floor sees what happened under the baths on the night of the ships: Nim found a Viridian strand crossing the clean ditch beneath six thousand people, lowered the Bell into the diving well while Ila reversed the pumps and Pell signed a false receipt, and escaped through the sliding freight-lift floor into the quarry rooms. The final turn stays sealed for Tik and Pell.',
       sourceAnchor: `${F_FRACTURE}#what-happened-to-the-bell`,
       segment: 'delayed_vote',
     },
@@ -1126,8 +1102,6 @@ function buildBroadcast3PublicHearing(
         turn('orris', 'Orris', 'How old is that switch?'),
         turn('sunday', 'Sunday', 'Older than you. Younger than me.'),
       ],
-      narration:
-        'Orris steps into Sunday’s kitchen where pencil marks label the floor in a child’s hand. June leans down from the other side of his face as Sunday turns a porcelain switch and couples Helios to Triad.',
       sourceAnchor: `${F_INTERLUDES}#public-hearing--the-vote-in-mission-seven`,
       segment: 'delayed_vote',
     },
@@ -1156,14 +1130,13 @@ function buildBroadcast3PublicHearing(
           'I was going to sit down with whoever had it. I thought it might help if somebody stayed.'
         ),
       ],
-      narration:
-        'Orris flattens his folded paper bird against the doorframe. Sunday pulls out a chair and they sit together through the vote to run the line across all forty clean squares.',
       sourceAnchor: `${F_INTERLUDES}#public-hearing--the-vote-in-mission-seven`,
       segment: 'delayed_vote',
       dispatchOrderIds: isAurelia ? [aureliaPostVoteOrder.id] : [],
     },
     {
       id: 'b3-06-very-big-car',
+      recordingId: limoDriven ? 'b3-06-very-big-car-june' : undefined,
       title: 'Somebody Sent A Very Big Car',
       location: 'Pentad Assembly Hall · Glass Exit Doors',
       durationMs: 7000,
@@ -1178,13 +1151,11 @@ function buildBroadcast3PublicHearing(
           'sweeper',
           'Sweeper',
           limoDriven
-            ? 'Somebody sent a very big car. (The sweeper greets you by name and clears a clean path straight to the microphone.)'
+            ? 'Somebody sent a very big car. I know your voice from the viaduct, Director. Let me clear a path for you.'
             : 'Somebody sent a very big car.',
           'local'
         ),
       ],
-      narration:
-        'On the way out Orris stops to ask the viaduct sweeper how it reached Pentad. Beyond the glass doors sits the Directorate’s ceremonial limousine with a fan of fine scratches down its rear window.',
       sourceAnchor: `${F_INTERLUDES}#public-hearing--the-vote-in-mission-seven`,
       segment: 'delayed_vote',
     }
@@ -1198,7 +1169,7 @@ function buildBroadcast3PublicHearing(
   const briefing: BroadcastBriefingRecord = Object.freeze({
     broadcastId: 'broadcast-3-public-hearing',
     commandId,
-    title: 'Public hearing · The vote in mission seven',
+    title: 'Public Hearing',
     timing: 'mission_7_vote',
     horizonState: 'intact',
     order: isAurelia ? aureliaPostVoteOrder.summary : handoff.order,
@@ -1222,7 +1193,7 @@ function buildBroadcast3PublicHearing(
       clue(
         'b3-clue-limo-sweeper',
         'continuity',
-        'The viaduct sweeper arrives at Pentad with a faint stripe down the carpet, rescued by the scuffed ceremonial limousine ("Somebody sent a very big car").',
+        'The viaduct sweeper leaves a faint stripe down the carpet at Pentad. Fresh scratches mark the back window of the ceremonial limousine.',
         `${F_INTERLUDES}#public-hearing--the-vote-in-mission-seven`
       ),
       clue(
@@ -1240,7 +1211,7 @@ function buildBroadcast3PublicHearing(
   return Object.freeze({
     id: 'broadcast-3-public-hearing',
     commandId,
-    title: 'Public hearing · The vote in mission seven',
+    title: 'Public Hearing',
     subtitle: isAurelia
       ? 'Aurelia Directorate · Delayed Vote Restored At Spire Stage 3'
       : `${persp.commandName} · Pentad Assembly Vote`,

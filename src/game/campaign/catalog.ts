@@ -43,7 +43,7 @@ export const CAMPAIGN_ROOT_SOURCE_DOCS = [
 export const CAMPAIGN_BROADCASTS: readonly CampaignBroadcastDef[] = [
   {
     id: 'opening-film',
-    title: 'Opening film · The Number Nine',
+    title: 'The Number Nine',
     sourceSheet: 'docs/campaign/README.md',
     timing: 'campaign_intro',
     skippableWithBriefingFallback: true,
@@ -52,7 +52,7 @@ export const CAMPAIGN_BROADCASTS: readonly CampaignBroadcastDef[] = [
   },
   {
     id: 'broadcast-1-missing-note',
-    title: 'The missing note · Before the first field order',
+    title: 'The Missing Note',
     sourceSheet: 'docs/campaign/interludes.md',
     timing: 'before_mission_1',
     beforeMissionIndex: 1,
@@ -62,7 +62,7 @@ export const CAMPAIGN_BROADCASTS: readonly CampaignBroadcastDef[] = [
   },
   {
     id: 'broadcast-2-after-four',
-    title: 'Night Service · Between missions four and five',
+    title: 'Night Service',
     sourceSheet: 'docs/campaign/interludes.md',
     timing: 'between_4_and_5',
     afterMissionIndex: 4,
@@ -73,7 +73,7 @@ export const CAMPAIGN_BROADCASTS: readonly CampaignBroadcastDef[] = [
   },
   {
     id: 'broadcast-3-public-hearing',
-    title: 'Public hearing · The vote in mission seven',
+    title: 'Public Hearing',
     sourceSheet: 'docs/campaign/interludes.md',
     timing: 'mission_7_vote',
     afterMissionIndex: 6,

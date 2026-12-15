@@ -1,42 +1,26 @@
-/**
- * Direct-DOM Campaign Broadcast & Opening Film Stage Overlay (#343).
- *
- * Renders intact-Vesper horizon framing, verbatim timed subtitles and plain sound
- * descriptions, a toggleable readable transcript drawer, pause/resume/skip/replay
- * controls, interactive `.cbcast-pip` beat indicators, reduced-motion static cards,
- * live beat audio + 2-note departure chimes, and identical mandatory briefing handoff
- * cards after both full playback and skip.
- *
- * Zero framework overhead, strict `.textContent` escaping, `#06121a` text on cyan
- * fills, and zero instructional HUD copy.
+/** The Number Nine and the three public broadcasts. Recorded speech owns
+ * the playhead in live and archive playback. The deterministic player also
+ * supports silent play and scene seeks without an audio device.
  */
-
 import { FACTION_BRIEF_META } from './frontCommanders.js';
 import { HORIZON_SPECS } from '../assets/campaign/horizons.js';
 import { resolveAssetUrl } from '../engine/assetUrl.js';
-import type { CampaignBroadcastBeatAudioInput, CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
+import {
+  createCampaignLiveAudioPlayer,
+  type CampaignBroadcastBeatAudioInput,
+  type CampaignLiveAudioPlayer,
+} from '../engine/campaign/liveAudioBridge.js';
 import {
   CampaignBroadcastPlayer,
-  buildBroadcastTranscript,
   formatBroadcastTimestamp,
   type BroadcastBriefingRecord,
   type BroadcastPlayOptions,
   type BroadcastPlaybackMode,
   type BroadcastPlaybackState,
-  type BroadcastVisualOverlay,
 } from '../game/campaign/broadcasts/index.js';
 import type { CampaignBroadcastId, CampaignCommandId } from '../game/campaign/types.js';
 import { prefersReducedMotion } from './introSettings.js';
-
-const OVERLAY_BADGE_LABELS: Readonly<Record<BroadcastVisualOverlay, string>> = Object.freeze({
-  none: '',
-  aurelia_level_meter: 'LEVEL METER · 2-NOTE TELEMETRY',
-  rustborn_fan_shutoff: 'CAB FAN BELT · OFF',
-  dispatch_map_sideways: 'ELEVATION · +9 FLOORS',
-  viaduct_stop_thumb: 'DISPATCH BOARD · CLOSED STOP',
-  signal_carrier_loss: 'CARRIER LOST · SPIRE STAGE 3',
-  kitchen_porcelain_switch: 'PORCELAIN SWITCH · HELIOS + TRIAD',
-});
+import { loadStoredSettings } from './settingsStore.js';
 
 const BROADCAST_BEAT_ART: Readonly<Record<string, string>> = Object.freeze({
   'of-01-red-bathing-cap': './assets/campaign/broadcasts/of-01-red-bathing-cap.jpg',
@@ -82,6 +66,7 @@ export interface BroadcastStageOpenOptions extends Omit<BroadcastPlayOptions, 'm
 export interface CampaignBroadcastAudioPlayerLike {
   setPaused(paused: boolean): void;
   playBroadcastBeat(beat: CampaignBroadcastBeatAudioInput): void;
+  getBroadcastTimeMs?(): number | null;
   stopBroadcast(): void;
   playCommandChime?(commandId: CampaignCommandId): void;
   playCue?(cueId: string): void;
@@ -101,14 +86,11 @@ export interface CampaignBroadcastStage {
   readonly liveRegion: HTMLElement;
   readonly player: CampaignBroadcastPlayer;
   readonly subtitleRegion: HTMLElement;
-  readonly transcriptDrawer: HTMLElement;
   readonly briefingCard: HTMLElement;
   readonly btnPause: HTMLButtonElement;
   readonly btnSkip: HTMLButtonElement;
   readonly btnReplay: HTMLButtonElement;
-  readonly btnTranscript: HTMLButtonElement;
   readonly btnSubtitles: HTMLButtonElement;
-  readonly btnReducedMotion: HTMLButtonElement;
   readonly btnContinue: HTMLButtonElement;
   open(broadcastId: CampaignBroadcastId, options?: BroadcastStageOpenOptions): void;
   replay(broadcastId?: CampaignBroadcastId, options?: Omit<BroadcastStageOpenOptions, 'mode'>): void;
@@ -116,9 +98,7 @@ export interface CampaignBroadcastStage {
   resume(): void;
   skip(): void;
   close(): void;
-  toggleTranscript(force?: boolean): boolean;
   toggleSubtitles(force?: boolean): boolean;
-  toggleReducedMotion(force?: boolean): boolean;
   advance(dtMs: number): BroadcastPlaybackState;
   sync(): void;
   dispose(): void;
@@ -220,37 +200,10 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   backdrop.appendChild(artPlate);
   backdrop.appendChild(artVignette);
 
-  // Header bar
   const header = createEl(doc, 'header', 'cb-header');
-  const headerMeta = createEl(doc, 'div', 'cb-header-meta');
   const titleEl = createEl(doc, 'h2', 'cb-title');
-  const subtitleEl = createEl(doc, 'p', 'cb-subtitle');
-  headerMeta.appendChild(titleEl);
-  headerMeta.appendChild(subtitleEl);
-
-  const headerBadges = createEl(doc, 'div', 'cb-header-badges');
-  const horizonChip = createEl(doc, 'span', 'ch ch-info cb-horizon-chip', 'INTACT VESPER');
-  const overlayChip = createEl(doc, 'span', 'ch ch-warn cb-overlay-chip');
-  overlayChip.hidden = true;
-  headerBadges.appendChild(horizonChip);
-  headerBadges.appendChild(overlayChip);
-  header.appendChild(headerMeta);
-  header.appendChild(headerBadges);
-
-  // Main viewport stage body
+  header.appendChild(titleEl);
   const stageBody = createEl(doc, 'div', 'cb-stage-body');
-  const beatCard = createEl(doc, 'div', 'cb-beat-card pl');
-  const beatHeader = createEl(doc, 'div', 'cb-beat-header');
-  const beatLocationEl = createEl(doc, 'span', 'cb-beat-location lb');
-  const beatCounterEl = createEl(doc, 'span', 'cb-beat-counter nm');
-  beatHeader.appendChild(beatLocationEl);
-  beatHeader.appendChild(beatCounterEl);
-  const beatTitleEl = createEl(doc, 'h3', 'cb-beat-title');
-  const beatNarrationEl = createEl(doc, 'p', 'cb-beat-narration');
-  beatCard.appendChild(beatHeader);
-  beatCard.appendChild(beatTitleEl);
-  beatCard.appendChild(beatNarrationEl);
-
   // Briefing handoff card (shown after completion, skip, or signal breakup)
   const briefingCard = createEl(doc, 'div', 'cb-briefing-card pl');
   briefingCard.setAttribute('role', 'region');
@@ -278,36 +231,24 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   locations.appendChild(createEl(doc, 'summary', 'lb cb-section-lb', 'LOCATIONS'));
   locations.appendChild(briefingAddressesList);
   briefingCard.appendChild(locations);
-  briefingCard.appendChild(createEl(doc, 'div', 'lb cb-section-lb', 'ON RECORD'));
-  briefingCard.appendChild(briefingCluesList);
+  const notes = createEl(doc, 'details', 'cb-locations');
+  notes.appendChild(createEl(doc, 'summary', 'lb cb-section-lb', 'FIELD NOTES'));
+  notes.appendChild(briefingCluesList);
+  briefingCard.appendChild(notes);
   briefingCard.appendChild(briefingBoardNoteEl);
   briefingCard.appendChild(briefingActions);
 
-  stageBody.appendChild(beatCard);
   stageBody.appendChild(briefingCard);
-
-  // Verbatim timed subtitle & plain audio description bar
+  // The permanent grid row holds a single spoken phrase. Only its contents change.
   const subtitleRegion = createEl(doc, 'div', 'cb-subtitles');
   subtitleRegion.setAttribute('role', 'region');
   subtitleRegion.setAttribute('aria-label', 'Subtitles');
-  const turnsContainer = createEl(doc, 'div', 'cb-subtitle-turns');
-  const audioDescEl = createEl(doc, 'p', 'cb-audio-desc');
-  subtitleRegion.appendChild(turnsContainer);
-  subtitleRegion.appendChild(audioDescEl);
-
-  // Transcript drawer
-  const transcriptDrawer = createEl(doc, 'aside', 'cb-transcript-drawer pl');
-  transcriptDrawer.setAttribute('role', 'region');
-  transcriptDrawer.setAttribute('aria-label', 'Transcript');
-  transcriptDrawer.hidden = true;
-  const transcriptHead = createEl(doc, 'div', 'cb-transcript-head');
-  const transcriptHeading = createEl(doc, 'h3', 'cb-transcript-title', 'TRANSCRIPT');
-  const btnTranscriptClose = createActionButton(doc, 'bt cb-transcript-close', 'CLOSE');
-  transcriptHead.appendChild(transcriptHeading);
-  transcriptHead.appendChild(btnTranscriptClose);
-  const transcriptList = createEl(doc, 'div', 'cb-transcript-list');
-  transcriptDrawer.appendChild(transcriptHead);
-  transcriptDrawer.appendChild(transcriptList);
+  const caption = createEl(doc, 'p', 'cb-caption');
+  const speaker = createEl(doc, 'strong', 'cb-subtitle-speaker');
+  const speech = createEl(doc, 'span', 'cb-subtitle-line');
+  caption.appendChild(speaker);
+  caption.appendChild(speech);
+  subtitleRegion.appendChild(caption);
 
   // Timeline progress & control footer
   const footer = createEl(doc, 'footer', 'cb-controls');
@@ -325,17 +266,12 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   const btnPause = createActionButton(doc, 'bt cb-btn-pause', 'PAUSE');
   const btnSkip = createActionButton(doc, 'bt pr cb-btn-skip', 'SKIP');
   const btnReplay = createActionButton(doc, 'bt cb-btn-replay', 'REPLAY');
-  const btnTranscript = createActionButton(doc, 'bt cb-btn-transcript', 'TRANSCRIPT');
   const btnSubtitles = createActionButton(doc, 'bt cb-btn-subtitles', 'SUBTITLES');
-  const btnReducedMotion = createActionButton(doc, 'bt cb-btn-reduced-motion', 'REDUCED MOTION');
-  btnTranscript.setAttribute('aria-expanded', 'false');
 
   controlsRow.appendChild(btnPause);
   controlsRow.appendChild(btnSkip);
   controlsRow.appendChild(btnReplay);
-  controlsRow.appendChild(btnTranscript);
   controlsRow.appendChild(btnSubtitles);
-  controlsRow.appendChild(btnReducedMotion);
 
   footer.appendChild(timelineWrap);
   footer.appendChild(controlsRow);
@@ -344,7 +280,6 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   root.appendChild(header);
   root.appendChild(stageBody);
   root.appendChild(subtitleRegion);
-  root.appendChild(transcriptDrawer);
   root.appendChild(footer);
 
   if (mountTarget) {
@@ -352,17 +287,28 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     mountTarget.appendChild(liveRegion);
   }
 
-  let transcriptOpen = false;
   let lastBroadcastId: CampaignBroadcastId | null = null;
   let lastPlayOptions: BroadcastPlayOptions | undefined;
-  let renderedTranscriptKey = '';
   let renderedBeatStepKey = '';
   let lastRenderedArtUrl = '';
   let lastPlayedAudioBeatKey = '';
   let openingFilmScoreEnsured = false;
   let rafId: number | null = null;
   let lastRafMs = 0;
-  const audioPlayer = options.audioPlayer ?? null;
+  // Archive replays do not own a running match or its audio bridge.
+  const ownedAudio = options.audioPlayer === undefined ? createCampaignLiveAudioPlayer() : null;
+  const audioPlayer = options.audioPlayer ?? ownedAudio;
+  let lastCaption = '';
+  let lastClockMs = 0;
+  let stalledMs = 0;
+  let chimePlayed = false;
+  const stopScene = () => {
+    if (ownedAudio) ownedAudio.stopAll();
+    else audioPlayer?.stopBroadcast();
+    lastPlayedAudioBeatKey = '';
+    lastClockMs = 0;
+    stalledMs = 0;
+  };
 
   const autoTickEnabled =
     options.autoTick !== undefined ? Boolean(options.autoTick) : typeof requestAnimationFrame === 'function';
@@ -375,49 +321,15 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     lastRafMs = 0;
   };
 
-  const renderTranscript = (state: BroadcastPlaybackState) => {
-    const script = state.script;
-    if (!script) {
-      transcriptList.replaceChildren();
-      renderedTranscriptKey = '';
-      return;
-    }
-    const key = `${script.id}:${script.commandId}:${script.voteDelivered ? 'v' : 'i'}:${script.beats.length}`;
-    if (key === renderedTranscriptKey) return;
-    renderedTranscriptKey = key;
-
-    const transcript = buildBroadcastTranscript(script);
-    const items: HTMLElement[] = [];
-    for (const entry of transcript.entries) {
-      const row = createEl(doc, 'article', 'cb-transcript-entry');
-      row.setAttribute('data-beat-id', entry.beatId);
-      const stamp = createEl(
-        doc,
-        'div',
-        'cb-transcript-stamp nm',
-        `${formatBroadcastTimestamp(entry.startMs)} · ${entry.title}`
-      );
-      const nar = createEl(doc, 'p', 'cb-transcript-narration', entry.narration);
-      row.appendChild(stamp);
-      row.appendChild(nar);
-      for (const turn of entry.turns) {
-        const line = createEl(doc, 'p', 'cb-transcript-turn', `${turn.speakerName}: "${turn.line}"`);
-        row.appendChild(line);
-      }
-      row.appendChild(createEl(doc, 'p', 'cb-transcript-sound', `[${entry.audioDescription}]`));
-      items.push(row);
-    }
-    transcriptList.replaceChildren(...items);
-  };
-
   const renderBriefing = (briefing: BroadcastBriefingRecord, status: BroadcastPlaybackState['status']) => {
     briefingTitleEl.textContent = briefing.title;
-    briefingStatusChip.textContent =
-      status === 'interrupted'
-        ? 'SIGNAL INTERRUPTED · SPIRE STAGE 3'
-        : status === 'skipped'
-          ? 'BRIEFING RECORD'
-          : 'TRANSMISSION COMPLETE';
+    if (briefingCard.dataset.broadcastId !== briefing.broadcastId) {
+      locations.open = false;
+      notes.open = false;
+      briefingCard.dataset.broadcastId = briefing.broadcastId;
+    }
+    briefingStatusChip.hidden = status !== 'interrupted';
+    briefingStatusChip.textContent = status === 'interrupted' ? 'SIGNAL LOST' : '';
     briefingOrderEl.textContent = `Order: ${briefing.order}`;
     briefingStakesEl.textContent = briefing.stakes;
 
@@ -453,9 +365,6 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     root.setAttribute('data-mode', state.mode);
 
     btnSubtitles.setAttribute('aria-pressed', state.subtitlesEnabled ? 'true' : 'false');
-    btnReducedMotion.setAttribute('aria-pressed', state.reducedMotion ? 'true' : 'false');
-    btnTranscript.setAttribute('aria-expanded', transcriptOpen ? 'true' : 'false');
-    transcriptDrawer.hidden = !transcriptOpen;
 
     if (!script || state.status === 'idle') {
       root.hidden = true;
@@ -470,7 +379,6 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     root.style.setProperty('--cb-accent', FACTION_BRIEF_META[script.commandId].color);
 
     titleEl.textContent = script.title;
-    subtitleEl.textContent = script.subtitle;
 
     const cue = state.activeSubtitle;
     const finished = state.status === 'completed' || state.status === 'skipped' || state.status === 'interrupted';
@@ -478,11 +386,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     if (cue) {
       root.setAttribute('data-motion', cue.effectiveMotion);
       root.setAttribute('data-overlay', cue.visualOverlay);
-      beatLocationEl.textContent = cue.location;
-      beatCounterEl.textContent = `${cue.beatIndex + 1} / ${cue.totalBeats}`;
-      beatTitleEl.textContent = cue.title;
-      beatNarrationEl.textContent = cue.narration;
-
+      const track = script.beats[cue.beatIndex].recording;
       const artUrl = resolveBroadcastBeatArtUrl(script.id, cue.beatId);
       if (artUrl !== lastRenderedArtUrl) {
         lastRenderedArtUrl = artUrl;
@@ -493,9 +397,10 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
       const audioBeatKey = `${script.id}:${cue.beatIndex}:${cue.beatId}`;
       if (audioPlayer && activeBeat && !finished && audioBeatKey !== lastPlayedAudioBeatKey) {
         lastPlayedAudioBeatKey = audioBeatKey;
-        if (state.status === 'playing') {
-          audioPlayer.setPaused(false);
-        }
+        chimePlayed = false;
+        lastClockMs = 0;
+        stalledMs = 0;
+        audioPlayer.setPaused(state.status === 'paused');
         // Guarantee opening-film starts ./assets/music/campaign/vesper-opening-nine.mp3 even if beat cues omit score.
         if (script.id === 'opening-film') {
           if (activeBeat.audioCueIds.some(isScoreAudioCueId)) {
@@ -507,55 +412,43 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
         }
         audioPlayer.playBroadcastBeat({
           id: activeBeat.id,
-          audioCueIds: activeBeat.audioCueIds,
+          speechPath: track.path,
+          audioCueIds: activeBeat.audioCueIds.filter((id) => id !== script.perspective.chimeCueId),
           chimeNoteCount: activeBeat.chimeNoteCount,
           commandId: script.commandId,
           aureliaVisit2LimoDriven: Boolean(lastPlayOptions?.aureliaVisit2LimoDriven),
         });
-        if (activeBeat.chimeNoteCount === 2) {
-          if (typeof audioPlayer.playCommandChime === 'function') {
-            audioPlayer.playCommandChime(script.commandId);
-          } else {
-            audioPlayer.playCue?.(script.perspective.chimeCueId);
-          }
-        }
       }
 
-      const badgeText = OVERLAY_BADGE_LABELS[cue.visualOverlay];
-      overlayChip.textContent = badgeText;
-      overlayChip.hidden = !badgeText;
-
-      const showSubtitles = state.subtitlesEnabled && !finished;
-      // Silent beats use the narration as their subtitle. Never print it in both panels.
-      beatNarrationEl.hidden = showSubtitles && cue.turns.length === 0;
-      subtitleRegion.hidden = !showSubtitles;
-      if (showSubtitles) {
-        const turnNodes = cue.turns.map((turn) => {
-          const line = createEl(doc, 'p', 'cb-subtitle-turn');
-          const speaker = createEl(doc, 'strong', 'cb-subtitle-speaker', `${turn.speakerName}: `);
-          const speech = createEl(doc, 'span', 'cb-subtitle-line', turn.line);
-          line.appendChild(speaker);
-          line.appendChild(speech);
-          return line;
-        });
-        if (turnNodes.length === 0) {
-          turnNodes.push(createEl(doc, 'p', 'cb-subtitle-turn cb-subtitle-narration-only', cue.narration));
-        }
-        turnsContainer.replaceChildren(...turnNodes);
-        audioDescEl.textContent = state.audioDescriptionsEnabled ? `[${cue.audioDescription}]` : '';
-        audioDescEl.hidden = !state.audioDescriptionsEnabled;
+      const offset = state.elapsedMs - cue.startMs;
+      if (
+        audioPlayer &&
+        state.status === 'playing' &&
+        activeBeat.chimeNoteCount === 2 &&
+        !chimePlayed &&
+        offset >= track.chimeAtMs
+      ) {
+        chimePlayed = true;
+        if (audioPlayer.playCommandChime) audioPlayer.playCommandChime(script.commandId);
+        else audioPlayer.playCue?.(script.perspective.chimeCueId);
       }
-
-      const spokenSummary =
-        cue.turns.length > 0 ? cue.turns.map((t) => `${t.speakerName}: ${t.line}`).join(' ') : cue.narration;
-      liveRegion.textContent = `${cue.title}. ${spokenSummary}`;
+      const line = track.cues.find((item) => offset >= item.startMs && offset < item.endMs);
+      subtitleRegion.hidden = !state.subtitlesEnabled || finished || !line;
+      const key = !finished && line ? cue.beatId + '-' + line.startMs : '';
+      if (key !== lastCaption) {
+        lastCaption = key;
+        const who = line?.speaker ? line.speaker + ' ' : '';
+        const words = finished ? '' : (line?.text ?? '');
+        speaker.textContent = who;
+        speech.textContent = words;
+        liveRegion.textContent = words ? who + words : '';
+      }
     }
 
-    beatCard.hidden = finished;
+    header.hidden = finished;
     briefingCard.hidden = !finished;
     if (finished) {
-      audioPlayer?.stopBroadcast();
-      lastPlayedAudioBeatKey = '';
+      stopScene();
       openingFilmScoreEnsured = false;
       const stored = player.getBriefingRecord(script.id, script.commandId) ?? script.briefing;
       renderBriefing(stored, state.status);
@@ -615,8 +508,6 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     btnSkip.disabled = finished;
     btnReplay.disabled = false;
 
-    renderTranscript(state);
-
     if (state.status !== 'playing') {
       stopRaf();
     }
@@ -624,11 +515,31 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
 
   function seekAndSync(targetIdx: number, focusPip = false): void {
     if (!player.seekBeat(targetIdx)) return;
+    stopScene();
     sync();
     if (focusPip) {
       const targetBtn = beatStepsRow.children[targetIdx] as HTMLElement | undefined;
       targetBtn?.focus?.();
     }
+  }
+
+  function advance(dtMs: number): BroadcastPlaybackState {
+    const before = player.getState();
+    if (before.status !== 'playing' || !before.activeSubtitle) return before;
+    const cue = before.activeSubtitle;
+    let delta = dtMs;
+    const clock = audioPlayer?.getBroadcastTimeMs?.();
+    if (clock != null) {
+      // A slow decode or a buffering pause must hold the picture. The final
+      // millisecond belongs to the media until ended, even on the last slide.
+      stalledMs = clock > lastClockMs ? 0 : stalledMs + Math.min(250, dtMs);
+      lastClockMs = clock;
+      if (stalledMs < 15000) delta = Math.max(0, Math.min(cue.endMs - 1, cue.startMs + clock) - before.elapsedMs);
+      else audioPlayer?.stopBroadcast();
+    }
+    const next = player.advance(delta);
+    sync();
+    return next;
   }
 
   const startRaf = () => {
@@ -639,8 +550,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
       if (state.status !== 'playing') return;
       const dt = lastRafMs > 0 ? Math.min(250, Math.max(0, nowMs - lastRafMs)) : 16;
       lastRafMs = nowMs;
-      player.advance(dt);
-      sync();
+      advance(dt);
       if (player.getState().status === 'playing') {
         rafId = requestAnimationFrame(tick);
       }
@@ -649,10 +559,21 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   };
 
   const open = (broadcastId: CampaignBroadcastId, playOpts?: BroadcastStageOpenOptions) => {
+    if (ownedAudio) {
+      const settings = loadStoredSettings();
+      ownedAudio.setVolumes({
+        master: settings.masterVol,
+        music: settings.musicVol,
+        sfx: settings.sfxVol,
+        voice: settings.voicesDisabled ? 0 : settings.sfxVol,
+        muted: settings.sfxMuted,
+        musicMuted: settings.musicMuted,
+      });
+    }
+    stopScene();
     const forwarded = normalizePlayOptions(playOpts);
     lastBroadcastId = broadcastId;
     lastPlayOptions = forwarded;
-    lastPlayedAudioBeatKey = '';
     openingFilmScoreEnsured = false;
     player.play(broadcastId, forwarded);
     sync();
@@ -674,9 +595,8 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     };
     lastBroadcastId = id;
     lastPlayOptions = { ...replayOpts, mode: 'replay' };
-    lastPlayedAudioBeatKey = '';
     openingFilmScoreEnsured = false;
-    audioPlayer?.stopBroadcast();
+    stopScene();
     player.replay(id, replayOpts);
     sync();
     startRaf();
@@ -696,8 +616,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   };
 
   const skip = () => {
-    audioPlayer?.stopBroadcast();
-    lastPlayedAudioBeatKey = '';
+    stopScene();
     openingFilmScoreEnsured = false;
     player.skip();
     sync();
@@ -708,31 +627,17 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     const briefing = prevScript
       ? (player.getBriefingRecord(prevScript.id, prevScript.commandId) ?? prevScript.briefing)
       : null;
-    audioPlayer?.stopBroadcast();
-    lastPlayedAudioBeatKey = '';
+    stopScene();
     openingFilmScoreEnsured = false;
     player.close();
-    transcriptOpen = false;
+
     sync();
     options.onClose?.(briefing);
-  };
-
-  const toggleTranscript = (force?: boolean): boolean => {
-    transcriptOpen = force !== undefined ? Boolean(force) : !transcriptOpen;
-    sync();
-    return transcriptOpen;
   };
 
   const toggleSubtitles = (force?: boolean): boolean => {
     const next = force !== undefined ? Boolean(force) : !player.getState().subtitlesEnabled;
     player.setSubtitlesEnabled(next);
-    sync();
-    return next;
-  };
-
-  const toggleReducedMotion = (force?: boolean): boolean => {
-    const next = force !== undefined ? Boolean(force) : !player.getState().reducedMotion;
-    player.setReducedMotion(next);
     sync();
     return next;
   };
@@ -743,10 +648,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   });
   btnSkip.addEventListener('click', skip);
   btnReplay.addEventListener('click', () => replay());
-  btnTranscript.addEventListener('click', () => toggleTranscript());
-  btnTranscriptClose.addEventListener('click', () => toggleTranscript(false));
   btnSubtitles.addEventListener('click', () => toggleSubtitles());
-  btnReducedMotion.addEventListener('click', () => toggleReducedMotion());
   btnContinue.addEventListener('click', close);
 
   const onKeyDown = (raw: Event) => {
@@ -755,8 +657,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     const e = raw as KeyboardEvent;
     if (e.key === 'Escape') {
       e.preventDefault();
-      if (transcriptOpen) toggleTranscript(false);
-      else if (state.status === 'playing' || state.status === 'paused') skip();
+      if (state.status === 'playing' || state.status === 'paused') skip();
       else close();
     } else if (e.key === ' ' && (e.target as HTMLElement | null)?.tagName !== 'BUTTON') {
       if (state.status === 'playing') {
@@ -777,14 +678,11 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     liveRegion,
     player,
     subtitleRegion,
-    transcriptDrawer,
     briefingCard,
     btnPause,
     btnSkip,
     btnReplay,
-    btnTranscript,
     btnSubtitles,
-    btnReducedMotion,
     btnContinue,
     open,
     replay,
@@ -792,18 +690,12 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     resume,
     skip,
     close,
-    toggleTranscript,
     toggleSubtitles,
-    toggleReducedMotion,
-    advance: (dtMs: number) => {
-      const next = player.advance(dtMs);
-      sync();
-      return next;
-    },
+    advance,
     sync,
     dispose: () => {
       stopRaf();
-      audioPlayer?.stopBroadcast();
+      stopScene();
       keyTarget.removeEventListener?.('keydown', onKeyDown);
       player.close();
       root.remove();
