@@ -58,6 +58,7 @@ export const NON_BLOCKING_AMBIENT_PROPS = new Set([
 ]);
 
 export const CAMPAIGN_PASSABLE_STREET_PROP_TYPES = [
+  'campaign_shift_clock',
   'campaign_paint_loading_bay',
   'campaign_paint_broken_yellow',
   'campaign_paint_lane_arrow',

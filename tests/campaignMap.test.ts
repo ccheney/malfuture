@@ -1,3 +1,8 @@
+import {
+  ALL_AUTHORED_CAMPAIGN_MISSION_IDS,
+  loadAuthoredCampaignMissionMap,
+} from '../src/game/campaign/content/index.js';
+import { isWalkBlockingProp } from '../src/game/map/propPlacement.js';
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { BUILDINGS } from '../src/game/config.js';
@@ -438,3 +443,19 @@ test('loads narrow street and flooded harbor deterministically and leaves skirmi
   const procAfter = generateMap('procedural', { seed: 4242, players: 2 });
   assert.equal(hashMapFingerprint(procAfter), procHashBefore, 'Procedural skirmish map drifted after campaign load');
 });
+
+test('all mission streets retain distinct scenery and leave the handoff squares traversable', () => {
+  for (const id of ALL_AUTHORED_CAMPAIGN_MISSION_IDS) {
+    const map = loadAuthoredCampaignMissionMap(id);
+    const props = map.props.filter((p) => p.stage === 'campaign_cell');
+    const details = props.filter((p) => !isWalkBlockingProp(p.type) && !p.type.startsWith('campaign_'));
+    assert.ok(new Set(details.map((p) => p.type)).size >= 10, id);
+    assert.ok(new Set(details.map((p) => (p.x < MAP_SIZE ? 0 : 1) + (p.z < MAP_SIZE ? 0 : 2))).size === 4, id);
+    if (id === 'ironbloom-01') {
+      const arch = props.find((p) => p.type === 'campaign_shift_clock');
+      assert.ok(arch);
+      assert.equal(isWalkBlockingProp(arch.type), false);
+      assert.equal(map.walkGrid[arch.tz! * MAP_SIZE + arch.tx!], 1);
+    }
+  }
+}, 30000);

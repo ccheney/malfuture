@@ -9,7 +9,7 @@
  */
 
 import { BLINK_MODE, VERTEX_STRIDE, type MeshBuildOpts } from '../../engine/meshBuilder.js';
-import { Workshop, paint, type Paint } from '../environment/workshop.js';
+import { Workshop, paint, steel, ink, brass, iron, amber, beacon, light, type Paint } from '../environment/workshop.js';
 import { hexToRgb, type RGB } from '../palette.js';
 import { NON_BUILDING_PROP_TYPES } from '../propClassification.js';
 import type { CpuMesh, MeshBounds, ModelDef, ModelMap } from '../models.js';
@@ -945,6 +945,41 @@ export function buildCampaignPropMesh(id: CampaignPropVariantId): ModelDef<CpuMe
       break;
   }
 
+  return finishProp(id, w);
+}
+
+// The shift clock over the west gate. The open lintel leaves room for both buses.
+// Hands read six minutes past on both approaches to the works.
+function buildShiftClock(): ModelDef<CpuMesh> {
+  const w = new Workshop();
+  for (const side of [-1, 1]) {
+    const x = side * 3.25;
+    w.box(x, 0.32, 0, 1.18, 0.64, 1.56, ink);
+    w.box(x, 2.2, 0, 0.66, 4.4, 0.8, iron);
+    w.box(x, 2.4, 0, 0.23, 3.9, 0.96, brass);
+    w.box(x, 1.05, 0, 0.77, 0.28, 1.02, amber);
+    w.beam([x, 2.55, 0], [side * 1.7, 4.16, 0], 0.3, steel);
+    w.drum(x, 4.75, 0, 0.16, 0.36, beacon);
+  }
+  w.box(0, 4.22, 0, 7.4, 0.64, 1, iron);
+  w.box(0, 3.94, 0, 5.5, 0.09, 1.04, amber);
+  w.box(0, 4.58, 0, 7.56, 0.13, 1.19, brass);
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI) / 6;
+    w.box(0, 5.14, 0, 2.55, 0.68, 0.81, brass, 0, a);
+    w.box(0, 5.14, 0, 2.25, 0.6, 0.86, light, 0, a);
+    w.box(0.97 * Math.sin(a), 5.14 + 0.97 * Math.cos(a), 0, 0.078, 0.16, 0.92, ink, 0, -a);
+  }
+  for (const side of [-1, 1]) {
+    const z = side * 0.48;
+    w.beam([0, 5.14, z], [0.51 * side, 5.84, z], 0.105, ink);
+    w.beam([0, 5.14, z], [0, 5.69, z], 0.135, ink);
+  }
+  w.box(0, 5.14, 0, 0.22, 0.22, 1.02, iron);
+  return finishProp('campaign_shift_clock', w);
+}
+
+function finishProp(id: string, w: Workshop): ModelDef<CpuMesh> {
   const built = w.build();
   const { bounds, lotRadius } = computeMeshBoundsAndRadius(built);
   const mesh: CpuMesh = { ...built, bounds };
@@ -1031,7 +1066,8 @@ export function measureCampaignPropGeometry(
  * so hardware instancing keeps them at 1.0x street scale without megacity skyscraper inflation.
  */
 export function createCampaignProps(): ModelMap<CpuMesh> {
-  const models: ModelMap<CpuMesh> = {};
+  const models: ModelMap<CpuMesh> = { campaign_shift_clock: buildShiftClock() };
+  NON_BUILDING_PROP_TYPES.add('campaign_shift_clock');
   for (const id of CAMPAIGN_PROP_IDS) {
     NON_BUILDING_PROP_TYPES.add(id);
     models[id] = buildCampaignPropMesh(id);

@@ -23,6 +23,7 @@ import {
   type ScrapFieldSpec,
   type SeepNode,
 } from '../constants.js';
+import { resolveStreetScene } from './neighborhoods.js';
 import { blockingFootprintTiles, isWalkBlockingProp } from '../propPlacement.js';
 import type {
   CampaignCardinalEdge,
@@ -785,6 +786,16 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
   // =========================================================================
   // Layer A: Closed-Boundary, Blocker & Deep-Water 3D Architecture (walkGrid === 0)
   // =========================================================================
+  // Resolve the 25 survey names once even on maps with thousands of wall tiles.
+  const streetIndex = new Uint8Array(N);
+  const streets = SURVEY_GRID_COORDS.map((coord, index) => {
+    const cell = cells[coord];
+    const r = cell.rect;
+    for (let row = r.minTz; row <= r.maxTz; row++) {
+      streetIndex.fill(index, row * MAP_SIZE + r.minTx, row * MAP_SIZE + r.maxTx + 1);
+    }
+    return resolveStreetScene(cell, profileId, seed);
+  });
   const archWallAnchors: Array<{ tx: number; tz: number; y: number }> = [];
 
   for (let tz = playBounds.minTz; tz <= playBounds.maxTz; tz++) {
@@ -798,9 +809,11 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
         // Place 3D faction building if >= 4.2 tiles from existing buildings and entire blocking footprint stays on walkGrid === 0 CLIFF/outer tiles.
         if (farFromList(placedBuildings, tx, tz, 4.2)) {
           const startPick = rng.int(0, profile.buildings.length - 1);
+          const landmark = streets[streetIndex[idx]].anchor;
           let chosenType: string | null = null;
-          for (let attempt = 0; attempt < profile.buildings.length; attempt++) {
-            const cand = profile.buildings[(startPick + attempt) % profile.buildings.length];
+          for (let attempt = -1; attempt < profile.buildings.length; attempt++) {
+            const cand = attempt < 0 ? landmark : profile.buildings[(startPick + attempt) % profile.buildings.length];
+            if (!isWalkBlockingProp(cand)) continue;
             const fpTiles = blockingFootprintTiles(cand, tx, tz, MAP_SIZE);
             if (fpTiles.length === 0) continue;
             let contained = true;
@@ -1013,7 +1026,9 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
   // Layer C: Walkable Streets, Roads, Landmarks & Micro-Dressing (walkGrid === 1)
   // =========================================================================
   const playArea = playBounds.widthTiles * playBounds.heightTiles;
-  const targetInPlayCap = clamp(Math.round(playArea / 68), 52, 148);
+  // Cliff buildings are outside the street budget. Reserve space in every cell before
+  // the first long arterial can spend the budget on repeated markings.
+  const targetInPlayCap = cellPropSlot + clamp(Math.round(playArea / 38), 144, 520);
 
   const placeStrictlyPassablePlayProp = (
     type: string,
@@ -1048,6 +1063,15 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
     return true;
   };
 
+  // Gate 47 is the same landmark on the way home. The arch sits across the
+  // approach, leaving the exchange stencil and its objective marker clear.
+  for (const coord of SURVEY_GRID_COORDS) {
+    const cell = cells[coord];
+    if (!/gate 47/i.test(cell.name) && !cell.tags.includes('gate_47')) continue;
+    const { tx, tz } = cell.center;
+    placeStrictlyPassablePlayProp('campaign_shift_clock', tx, tz + 3, 0, 1.16, { allowNearSpawnOrBase: true });
+  }
+
   // C1. Starter base anchor subtle bay stencil (keeping +/-12 tiles around it crisp & clear).
   if (starterBase) {
     placeStrictlyPassablePlayProp('campaign_paint_loading_bay', starterBase.anchorTx, starterBase.anchorTz, 0, 1.0, {
@@ -1064,6 +1088,47 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
       allowNearSpawnOrBase: true,
       minMicroDist: 1.5,
     });
+  }
+
+  // Stage a small working frontage in each named district. Keep the route down the
+  // middle free. Solid architecture only occupies existing impassable ground.
+  const corners = [
+    [0.19, 0.19],
+    [0.81, 0.81],
+    [0.19, 0.81],
+    [0.81, 0.19],
+  ] as const;
+  for (const coord of SURVEY_GRID_COORDS) {
+    const cell = cells[coord];
+    const { anchor, details } = streets[streetIndex[cell.center.tz * MAP_SIZE + cell.center.tx]];
+    const start = Math.floor(hash2D(cell.center.tx, cell.center.tz, seed + 1831) * 4);
+    const wide = cell.rect.maxTx - cell.rect.minTx >= 18;
+    let scenes = 0;
+    for (let i = 0; i < 4 && scenes < (wide ? 2 : 1); i++) {
+      const [u, v] = corners[(start + i) % 4];
+      const { tx, tz } = resolveCellOffsetPoint(cell.rect, u, v);
+      const dx = u < 0.5 ? 1 : -1;
+      const dz = v < 0.5 ? 1 : -1;
+      const yaw = dx > 0 ? Math.PI / 2 : -Math.PI / 2;
+      const place = (type: string, x: number, z: number, angle: number, scale: number) => {
+        const idx = z * MAP_SIZE + x;
+        if (
+          roadCoreMask[idx] ||
+          bridgeAndCrossingMask[idx] ||
+          isNearAnyTarget(x, z, 2.6) ||
+          !farFromList(placedBuildings, x, z, 2.7)
+        )
+          return false;
+        return placeStrictlyPassablePlayProp(type, x, z, angle, scale, { minMicroDist: 1.65 });
+      };
+      // A canopy, yard or work vehicle on the street, with smaller objects on two sides.
+      const primary = !isWalkBlockingProp(anchor) && scenes === 0 ? anchor : details[scenes];
+      if (!place(primary, tx, tz, yaw, 1.08)) continue;
+      scenes++;
+      place(details[2], tx + dx * 2, tz + dz, yaw, 0.93);
+      place(details[3], tx - dx, tz + dz * 2, 0, 1);
+      if (wide) place(details[1], tx + dx * 3, tz - dz * 2, yaw, 1);
+    }
   }
 
   // C3. Authored roads: oriented lane arrows / broken yellow lines, overhead arches, and curbside details.
