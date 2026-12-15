@@ -18,6 +18,7 @@ See the [live integration review](integration-review.md) for measured mission ti
 
 ### What's New
 
+- **Take command of your [Legend](legends.md).** Tik joins in Chapter 7, Pell and Aunt Coil in Chapter 8, and Forty-Seven and June in Chapter 9. Use the portrait or **0** to take control. Finish The Last Lift with either choice to keep that faction’s Legend for standard Skirmish.
 - **A skyline for every command.** Follow the foundry clocks to Gate 47, see the lights come on above the Glassbone pressing shops or drive between Rustborn’s rolling workshops. The five home districts have ten times their previous playable area. All 45 chapters have new street scenes. The headquarters now rise above the surrounding streets, with a wider arrival view at each home. Fifty new high-rises share the skyline with familiar skirmish shops and illuminated signs. Live displays identify the headquarters and carry news and market updates on the streets. Tall campaign buildings and their billboards fade when they come between the camera and a visible unit. The big clock on Ironbloom’s Time Office keeps your local time.
 - **Five independent nine-chapter commands (45 streets):** Start anywhere; each book follows the same twelve days from a distinct perspective, with **Ironbloom Syndicate** offering the gentlest first shift.
   - **Ironbloom Syndicate — *The Names Inside*** (*Time Office* home, Chapters 1–9: *Six minutes past* through *A gate's work*)

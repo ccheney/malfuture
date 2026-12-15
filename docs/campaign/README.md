@@ -2,7 +2,7 @@
 
 *A campaign in five parts. Story treatment and mission book.*
 
-[45 mission maps and five home bases](operations/README.md) · [The Vesper street archive](city/README.md) · [The history of Vesper](vesper.md) · [Technology progression](progression.md)
+[45 mission maps and five home bases](operations/README.md) · [Playable Legends](legends.md) · [The Vesper street archive](city/README.md) · [The history of Vesper](vesper.md) · [Technology progression](progression.md)
 
 Read [the English campaign script](the-last-district.md) for the current scenes, or follow the mission books for the underlying events and battle objectives. For a short trip through the world, try [a night on the town](city/late.md) or [an evening of local radio](city/radio.md). For a single mission with a crew of two, take [the medicine run](operations/glassbone/01.md).
 

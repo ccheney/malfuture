@@ -1,6 +1,6 @@
 # The Last District integration review
 
-**All five commands have a playable path to the ending.** The standard route probe finished all 45 missions with rival AI enabled. Its median was 78 seconds of simulation time on the expanded maps. Playtest the shorter chapters with new players before signing off on pacing.
+**All five commands have a playable path to the ending.** The standard route probe finished all 45 missions with rival AI enabled. Its median was 79 seconds of simulation time on the expanded maps. Playtest the shorter chapters with new players before signing off on pacing.
 
 ## Districts and home visits
 
@@ -72,11 +72,13 @@ The 93 Markdown files under this directory at the start of review had no missing
 
 The [built-in end-to-end suite](../../tests/campaignFullEndToEnd.test.ts) traverses 45 missions, 15 visits and five final yards with real movement and paid placement. It disables rival AI and clears enemies at some objectives. A second check, [the route probe](../../tools/probe-campaign-routes.mjs), runs all 45 missions separately with standard difficulty, rival AI, the desk seed and the historical roster. It uses movement, attack-move, construction and elapsed simulation time. It can read destination coordinates from the catalog and ignores optional jobs. It never gives the player funds, removes opponents or sets story flags.
 
-**The probe won 45 of 45.** The long way round took 21 seconds and A hole in the choir took 578 seconds. These are optimized routes with advance knowledge of the map, excluding films, menus and player thinking time. They do not predict how long a first playthrough takes.
+**The probe won 45 of 45.** The long way round took 21 seconds and A hole in the choir took 558 seconds. These are optimized routes with advance knowledge of the map, excluding films, menus and player thinking time. They do not predict how long a first playthrough takes.
 
 Run `bun tools/probe-campaign-routes.mjs` for the full sweep or append a mission ID for one chapter. The probe pays for production and upgrades, splits guards and recovers dropped cargo. The script never deletes opponents, teleports units or forces a victory.
 
 ### Chrome playthroughs
+
+Each [Legend](legends.md) joined in the intended chapter on an isolated profile without a completed ending. Selecting each with **0** exposed the right action card. The Great Gate, Street Eyes, Living District, 05:17 Photograph and Roadside Workshop all started their corresponding cooldowns. [Simulation tests](../../tests/campaignLegendDeployment.test.ts) cover checkpoint restoration, cargo custody and recovery.
 
 All five first home visits opened through the campaign menu in fresh Chromium test profiles with chapter one completed. The overview frames the headquarters and public court. The signage check exercised native HTML-in-Canvas in Chromium. At the same fixed instant the Time Office clock showed midnight in Chicago and 11:30 in Kolkata. Both shaders received the same hand angles.
 
@@ -104,7 +106,7 @@ The counts use each authored map’s default seed. They include props inside the
 | [#361](https://github.com/ccheney/malfuture/issues/361) | [The weight of a ship](operations/ironbloom/06.md) | 145 × 115 | 4020 | 74 s | Tack | Match both quarry whistles with only the backup phone and one wagon. |
 | [#362](https://github.com/ccheney/malfuture/issues/362) | [A show of hands](operations/ironbloom/07.md) | 155 × 145 | 4350 | 95 s | Union Radio Announcer | Interrupt a three-hall count and complete the manual tally. Verify the replacement chair. |
 | [#363](https://github.com/ccheney/malfuture/issues/363) | [Walk the line](operations/ironbloom/08.md) | 170 × 110 | 4450 | 41 s | Chair Venn | Spare Venn’s cab on the low route and compare the voice at the gate after losing it. |
-| [#364](https://github.com/ccheney/malfuture/issues/364) | [A gate's work](operations/ironbloom/09.md) | 135 × 150 | 4400 | 151 s | Tack | Lower the gate, lose its mounted defenses and recover the dropped case on each bank. |
+| [#364](https://github.com/ccheney/malfuture/issues/364) | [A gate's work](operations/ironbloom/09.md) | 135 × 150 | 4400 | 148 s | Tack | Lower the gate, lose its mounted defenses and recover the dropped case on each bank. |
 
 ### [Glassbone](glassbone.md)
 
@@ -130,7 +132,7 @@ The counts use each authored map’s default seed. They include props inside the
 | [#377](https://github.com/ccheney/malfuture/issues/377) | [Forty hooks](operations/chitin/04.md) | 115 × 105 | 3910 | 67 s | Long Mother | Vent the three galleries in different orders and reroute after the motor is lost. |
 | [#378](https://github.com/ccheney/malfuture/issues/378) | [A body for the journey](operations/chitin/05.md) | 125 × 125 | 3780 | 66 s | Long Mother | Use two surviving beds for all three molts and test road changes with a load already crossing. |
 | [#379](https://github.com/ccheney/malfuture/issues/379) | [The weight of a ship](operations/chitin/06.md) | 135 × 115 | 3550 | 73 s | Tik | Move three groups without paint. Synchronize the marking arm and whistles with the northern scale. |
-| [#380](https://github.com/ccheney/malfuture/issues/380) | [A hole in the choir](operations/chitin/07.md) | 145 × 120 | 3980 | 578 s | Long Mother | Sever the roots and pay for each home locally. Check the rescue on foot. |
+| [#380](https://github.com/ccheney/malfuture/issues/380) | [A hole in the choir](operations/chitin/07.md) | 145 × 120 | 3980 | 558 s | Long Mother | Sever the roots and pay for each home locally. Check the rescue on foot. |
 | [#381](https://github.com/ccheney/malfuture/issues/381) | [What the mouth is for](operations/chitin/08.md) | 175 × 160 | 4380 | 128 s | Long Mother | Clear the boards and close only the outer galleries. Check the paired marks and the returning fox. |
 | [#382](https://github.com/ccheney/malfuture/issues/382) | [The length of a breath](operations/chitin/09.md) | 160 × 75 | 3460 | 35 s | Pell | Recover a wet case after root regrowth and verify the Technical receives it once. |
 
@@ -146,7 +148,7 @@ The counts use each authored map’s default seed. They include props inside the
 | [#388](https://github.com/ccheney/malfuture/issues/388) | [An independent survey](operations/aurelia/06.md) | 165 × 150 | 4530 | 62 s | June | Complete the orbital sequence, two catches and three survey squares on the shortened pass. |
 | [#389](https://github.com/ccheney/malfuture/issues/389) | [The draw](operations/aurelia/07.md) | 150 × 150 | 4230 | 147 s | June | Require all three Spire stages, then send the vote on one tray after a power loss. |
 | [#390](https://github.com/ccheney/malfuture/issues/390) | [Going concern](operations/aurelia/08.md) | 145 × 135 | 4440 | 125 s | June | Cancel at the last pull and switch to the Director’s own voice at publication. |
-| [#391](https://github.com/ccheney/malfuture/issues/391) | [Eleven seconds of gold](operations/aurelia/09.md) | 150 × 115 | 3830 | 78 s | June | Miss the first surge, recover the wet case and use the next eleven-second overlap. |
+| [#391](https://github.com/ccheney/malfuture/issues/391) | [Eleven seconds of gold](operations/aurelia/09.md) | 150 × 115 | 3830 | 79 s | June | Miss the first surge, recover the wet case and use the next eleven-second overlap. |
 
 ### [Rustborn](rustborn.md)
 

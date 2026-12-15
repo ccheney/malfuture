@@ -1,4 +1,20 @@
-# Campaign Legends in Skirmish
+# Campaign Legends
+
+## Taking command on the street
+
+Each Legend joins the detachment after the briefing in one late chapter. Press **0** or click the portrait to select the Legend and center the camera. Select an ability on the card. For a targeted ability, click a destination or a visible target. Escape cancels the order.
+
+| Chapter | Legend | A move to try |
+| --- | --- | --- |
+| [Ironbloom 09 · A gate’s work](operations/ironbloom/09.md) | Forty-Seven | Face the Great Gate toward the raid while the crews hold both hinges. Leave a Striker free to carry the Bell. |
+| [Glassbone 08 · The address on the back](operations/glassbone/08.md) | Pell | Put a mirror at the foot of the stairs. Send echoes ahead of the crew. Use Return to Sender while the mirror is still standing. |
+| [Chitin 07 · A hole in the choir](operations/chitin/07.md) | Tik | Grow a Living District on the more exposed bank. Keep the brood close to its heart while the other nest comes online. |
+| [Aurelia 09 · Eleven seconds of gold](operations/aurelia/09.md) | June | Gather the skimmers before they take fire. Use the Photograph while their shields are full and keep them in frame for six seconds. |
+| [Rustborn 08 · School’s out](operations/rustborn/08.md) | Aunt Coil | The first tow rig arrives with 50 hull damage. Open the workshop alongside it. One of Coil’s four spare parts puts it back in service. |
+
+Campaign appearances work on a first playthrough. The signature ability is available as part of the story. It takes no Core from the vault and leaves the Bell with its crew. Campaign orders use the same cooldowns and recovery rules as Skirmish. Pell has no Yard in the freight district, so keep a Sapper alive. Checkpoints preserve the guest’s condition, active orders and remaining cooldowns.
+
+## Earning a Legend for Skirmish
 
 Finish all nine missions and complete The Last Lift with a faction to unlock its Legend on that profile. Either passenger choice counts. Existing completed profiles qualify. Resetting a command keeps its first memento. A memento changes the model and the name on the command card. Both versions have identical abilities.
 
