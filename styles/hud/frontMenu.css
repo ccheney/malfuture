@@ -1472,3 +1472,101 @@ html.is-tauri .fm-desktop-dl {
 :root[data-reduced-motion='true'] #front-campaign .fcmp-replay-row {
   transition: none;
 }
+
+/* The command books share the last intact view of Vesper from the opening film. */
+#front-campaign .fcmp-body {
+  --desk-pad: clamp(16px, 2vw, 32px);
+  padding-block: clamp(16px, 5vh, 64px);
+}
+.fcmp-view .fcmp-workspace {
+  align-content: start;
+  flex: 0 0 auto;
+}
+.fcmp-view .fcmp-detail {
+  padding: 0 var(--desk-pad) 20px;
+  gap: 14px;
+}
+.fcmp-view .fcmp-head {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: clamp(225px, 33vh, 390px);
+  isolation: isolate;
+  margin-inline: calc(-1 * var(--desk-pad));
+  padding: var(--desk-pad);
+  background: linear-gradient(90deg, #08121fee 3%, #08121fb3 52%, #08121f33),
+    linear-gradient(0deg,#0c1522 0%,transparent 70%), var(--vesper) center 48% / cover;
+  overflow: hidden;
+}
+.fcmp-view .fcmp-head-copy { width: 100%; }
+.fcmp-view .fcmp-head-top { justify-content: flex-start; flex-wrap: wrap; }
+.fcmp-view .fcmp-detail-portrait {
+  position: absolute;
+  inset: auto -2% -2px auto;
+  height: 96%;
+  width: min(41%, 380px);
+  z-index: -1;
+  background: transparent;
+  border: 0;
+  mask-image: radial-gradient(ellipse 46% 69% at 54% 63%, #000 39%, transparent 100%);
+}
+.fcmp-view .fcmp-detail-portrait img {
+  object-fit: contain;
+  object-position: center bottom;
+  mask-image: radial-gradient(ellipse 48% 62% at 50% 59%, #000 52%, transparent 100%);
+}
+.fcmp-view .fcmp-book {
+  margin: 18px 0 6px;
+  max-width: 65%;
+  font-size: clamp(26px, 3.3vw, 54px);
+  font-weight: 800;
+  line-height: 1.02;
+  letter-spacing: 0.015em;
+  text-wrap: balance;
+  color: #f4f8fc;
+}
+.fcmp-view .fcmp-name { font-size: 15px; color: #bdcfdf; }
+.fcmp-view .fcmp-promise {
+  max-width: min(60%,44ch);
+  font-size: clamp(16px,1.26vw,21px);
+  line-height: 1.4;
+  margin-top: 14px;
+}
+.fcmp-view .fcmp-callsign {color: color-mix(in srgb,var(--a),white 44%);}
+.fcmp-view .fcmp-briefing {
+  padding: 6px 0 0;
+  background:none;
+  border:0;
+}
+.fcmp-view .fcmp-briefing::before {
+  content:'';
+  display:block;
+  height:4px;
+  margin-bottom:18px;
+  background:linear-gradient(to right,var(--a) calc(var(--progress) * 100% / 9),#34485d 0);
+  mask-image: repeating-linear-gradient(to right,black 0 calc(100% / 9 - 4px),transparent 0 calc(100% / 9));
+}
+.fcmp-view .fcmp-briefing-title {font-size:19px;}
+.fcmp-view .fcmp-briefing-meta,.fcmp-view .fcmp-card-book {font-size:14px;}
+.fcmp-view .fcmp-diff-row {background:none; border:0; padding:0;}
+.fcmp-view .fcmp-actions-secondary:has(.fcmp-replay-toggle:disabled):has(.fcmp-reset-btn:disabled) {display:none;}
+.fcmp-view .fcmp-primary {clip-path:polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);}
+.fcmp-view .fcmp-card {min-height:clamp(88px,11.6vh,136px);}
+.fcmp-view .fcmp-card-progress {display:none;}
+.fcmp-view .fcmp-card-callsign {color:color-mix(in srgb,var(--a),white 32%);}
+@media (max-width:1120px),(max-height:760px) {
+  #front-campaign .fcmp-body {padding-block:12px;}
+  .fcmp-view .fcmp-head {min-height:220px; padding-block:14px;}
+  .fcmp-view .fcmp-book {font-size:32px; margin-top:8px;}
+  .fcmp-view .fcmp-promise {margin-top:8px; font-size:18px;}
+  .fcmp-view .fcmp-detail {gap:10px; padding-bottom:14px;}
+  .fcmp-view .fcmp-card {min-height:78px;}
+}
+@media (max-width:1120px) {
+  .fcmp-view .fcmp-card-name {font-size:15px; overflow-wrap:anywhere;}
+  .fcmp-view .fcmp-card-callsign {display:none;}
+}
+@media (max-width:650px) {
+  .fcmp-view .fcmp-detail-portrait {opacity:0.48;}
+  .fcmp-view .fcmp-promise,.fcmp-view .fcmp-book {max-width:90%;}
+}

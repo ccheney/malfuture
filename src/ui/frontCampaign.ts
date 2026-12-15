@@ -77,6 +77,7 @@ import {
   isElementHidden,
   syncRovingTabindex,
 } from './frontKeyboard.js';
+import { resolveAssetUrl } from '../engine/assetUrl.js';
 import { portraitUrl } from './holoPortrait.js';
 
 export type CampaignLaunchMode =
@@ -1414,7 +1415,7 @@ export class FrontCampaignController {
     this.detailName = makeEl(doc, 'h3', 'fcmp-name');
     this.detailBook = makeEl(doc, 'div', 'fcmp-book');
     this.detailPromise = makeEl(doc, 'p', 'fcmp-promise');
-    headCopy.append(headTop, this.detailName, this.detailBook, this.detailPromise);
+    headCopy.append(headTop, this.detailBook, this.detailName, this.detailPromise);
     detailHead.append(portraitFrame, headCopy);
 
     // Difficulty selector
@@ -1620,12 +1621,12 @@ export class FrontCampaignController {
     this.detailPanel.append(
       acc,
       detailHead,
-      diffRow,
       briefingBox,
+      diffRow,
       this.homeRow,
-      this.homeHistorySection,
-      this.manifestBox,
       primaryActions,
+      this.manifestBox,
+      this.homeHistorySection,
       secondaryActions,
       this.replaySection,
       this.resetConfirmBox
@@ -2201,6 +2202,11 @@ export class FrontCampaignController {
     // 3. Selected command dossier
     this.detailPanel.style.setProperty('--a', sel.accent);
     this.detailPanel.dataset.command = sel.commandId;
+    this.detailPanel.style.setProperty(
+      '--vesper',
+      `url("${resolveAssetUrl('./assets/campaign/broadcasts/of-06-intact-vesper-two-notes.jpg')}")`
+    );
+    this.detailPanel.style.setProperty('--progress', String(sel.completedMissions));
     this.detailPortrait.src = sel.portraitSrc;
     this.detailCallsign.textContent = sel.callsign;
     this.detailName.textContent = sel.name;

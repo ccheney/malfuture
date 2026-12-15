@@ -281,9 +281,9 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   briefingCard.appendChild(briefingHead);
   briefingCard.appendChild(briefingOrderEl);
   briefingCard.appendChild(briefingStakesEl);
-  briefingCard.appendChild(createEl(doc, 'div', 'lb cb-section-lb', 'KNOWN ADDRESSES'));
+  briefingCard.appendChild(createEl(doc, 'div', 'lb cb-section-lb', 'LOCATIONS'));
   briefingCard.appendChild(briefingAddressesList);
-  briefingCard.appendChild(createEl(doc, 'div', 'lb cb-section-lb', 'MANDATORY CLUES'));
+  briefingCard.appendChild(createEl(doc, 'div', 'lb cb-section-lb', 'ON RECORD'));
   briefingCard.appendChild(briefingCluesList);
   briefingCard.appendChild(briefingBoardNoteEl);
   briefingCard.appendChild(briefingActions);
@@ -424,7 +424,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
           ? 'BRIEFING RECORD'
           : 'TRANSMISSION COMPLETE';
     briefingOrderEl.textContent = `Order: ${briefing.order}`;
-    briefingStakesEl.textContent = `Stakes: ${briefing.stakes}`;
+    briefingStakesEl.textContent = briefing.stakes;
 
     briefingAddressesList.replaceChildren(
       ...briefing.knownAddresses.map((addr) =>

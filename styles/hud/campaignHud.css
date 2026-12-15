@@ -1386,3 +1386,122 @@
     transition: none !important;
   }
 }
+
+/* Match the tactical strip. Reserve the command color for the district edge. */
+.campaign-hud-root .chud-rail,
+.campaign-hud-root .chud-briefing-modal {
+  --ln: #50697c;
+  --bg: #0d1926;
+}
+.chud-rail-head {align-items:center;}
+.chud-rail-title-col {border-inline-start:3px solid var(--chud-accent);padding-inline-start:8px;}
+.chud-rail-title {font-size:14px;line-height:1.25;letter-spacing:0.035em;}
+.chud-rail-status-slot, .chud-detachment-strip {display:none;}
+.chud-rail .chud-obj-row {
+  border:0;
+  background:transparent;
+  gap:8px;
+  padding: 2px 0;
+  line-height:1.33;
+  font-size:15px;
+  font-weight:600;
+}
+.chud-rail .chud-obj-row.is-active > .chud-badge {
+  position:absolute;
+  width:1px;
+  height:1px;
+  clip-path:inset(50%);
+}
+.chud-rail .chud-sidejob-title,.chud-rail .chud-marker-label {font-size:13px;}
+.chud-rail .chud-sidejob-meta,.chud-rail .chud-coord {font-size:12px;}
+.chud-rail .chud-sidejob-meta {color:#bbd0e0;}
+.chud-rail .chud-coord {border:0;background:#133a49;color:#77f7fd;}
+.chud-rail .chud-rail-foot {padding:0;border:0;}
+.chud-intel {margin-top:8px;border-block:1px solid #374d60;}
+.chud-intel summary {cursor:pointer;padding:10px 0;color:#9afaff;}
+.chud-intel summary:focus-visible {outline:2px solid var(--voltaic);}
+.chud-intel[open] {padding-bottom:10px;}
+.chud-intel .chud-bcast-section {margin-top:16px;}
+.chud-modal .chud-modal-head {
+  border-top:3px solid var(--chud-accent);
+  padding:22px 26px;
+}
+.chud-briefing-modal .chud-modal-head {
+  background:linear-gradient(90deg,#0c1927 5%,#0c1927d1 40%,#0c192739 85%),
+    linear-gradient(0deg,#0c19278c,transparent),var(--district-art) center 60% / cover;
+  min-height:126px;
+  align-items:center;
+}
+.chud-briefing-modal .chud-modal-title {font-size:clamp(23px,2.6vw,36px);letter-spacing:.035em;}
+.chud-modal .chud-modal-sub {font-family:inherit;font-size:15px;color:#d3e4f2;}
+.chud-modal .chud-kicker {font-size:12px;color:#b9d2e1;}
+.chud-head-badges {align-self:flex-start;}
+.chud-head-badges .chud-badge {background:#08121ef5;}
+.chud-briefing-modal .chud-modal-body {padding:24px 26px; gap:30px;}
+.chud-briefing-grid {grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);}
+.chud-briefing-grid .chud-sec-lb,.chud-book-panel .chud-sec-lb {font-size:12px;letter-spacing:.09em;}
+.chud-speaker {display:flex;align-items:center;gap:10px;color:#89fbff;}
+.chud-speaker .bt.chud-replay {min-width:30px; min-height:25px;padding:0 7px;color:#89fbff;}
+.chud-briefing-grid .chud-order-copy {
+  font-size:clamp(17px,1.45vw,21px);
+  font-weight:500;
+  line-height:1.38;
+  text-wrap:pretty;
+}
+.chud-stakes-copy {font-size:15px;line-height:1.42;color:#bfd0de;}
+.chud-briefing-grid .chud-sec-alert {margin-top:15px;}
+.chud-briefing-grid .chud-loss-row {border:0; border-left:2px solid #ff896e;padding:4px 10px; background:none;}
+.chud-briefing-grid .chud-loss-row[data-loss-id^="defeat:"] > .chud-badge {display:none;}
+.chud-loss-name {font-size:14px;line-height:1.36;}
+.chud-briefing-modal .chud-obj-row,.chud-book-drawer .chud-obj-row,.chud-debrief-grid .chud-obj-row {
+  font-size:15px;
+  line-height:1.4;
+  align-items:baseline;
+  padding:8px 0;
+  border:0;
+  border-bottom:1px solid #2f4254;
+  background:none;
+}
+.chud-briefing-modal .chud-obj-row > .chud-badge:first-child {display:none;}
+.chud-brief-obj-list {counter-reset:route;}
+.chud-briefing-modal .chud-obj-row::before {
+  counter-increment:route;
+  content:counter(route,decimal-leading-zero);
+  font:600 13px var(--font-mono);
+  color:var(--voltaic);
+  margin-right:6px;
+}
+.chud-briefing-modal .chud-obj-row.is-completed::before {content:'✓';color:var(--acid-lime);}
+.chud-cp-note,.chud-addr-source,.chud-disc-summary,.chud-bcast-line,.chud-bcast-clue,.chud-book-sj-rule {font-size:13px;line-height:1.45;}
+.chud-modal .chud-modal-foot {padding:14px 24px;gap:12px;}
+.chud-modal-foot .bt {min-height:40px;min-width:124px;}
+.chud-caption-strip .chud-caption-item {border:0;background:none;padding:0;}
+.chud-caption-strip .chud-caption-verbatim {font-size:16px;line-height:1.37;}
+.chud-caption-strip .chud-caption-time {display:none;}
+.chud-caption-strip .chud-caption-speaker {font-size:13px;}
+.chud-caption-strip .chud-caption-sound {font-size:13px;}
+.chud-book-drawer .chud-order-copy {font-size:16px;}
+.chud-addr-name,.chud-disc-title,.chud-plan-name {font-size:14px;}
+@media(max-height:760px),(max-width:760px) {
+  .chud-briefing-modal .chud-modal-head {min-height:82px;padding:13px 18px;align-items:flex-start;}
+  .chud-briefing-modal .chud-modal-body {padding:14px 18px;gap:18px;}
+  .chud-modal .chud-modal-foot {padding:10px 18px;}
+  .chud-briefing-modal .chud-obj-row {padding:5px 0;}
+}
+@media(max-width:760px) {
+  .chud-briefing-grid {grid-template-columns:1fr;}
+}
+
+/* The small-window auto scale is tuned for the full production dock. Give
+   paused story panels their own reading size and the physical viewport. */
+@media(max-width:1120px) {
+  .chud-modal-backdrop {
+    zoom: calc(1 / var(--hud-scale, 1));
+    padding: 10px;
+  }
+  .campaign-hud-root .chud-modal {
+    width:min(880px, calc(100vw - 22px));
+    max-height:calc(100vh - 24px);
+  }
+  .chud-rail .chud-obj-row {font-size:17px;}
+}

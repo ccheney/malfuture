@@ -66,6 +66,7 @@ import {
 } from '../game/campaign/types.js';
 import { getDirectiveText, getFactionCallsign, getYardTierName, lookupFactionDefEntry } from '../game/factionLore.js';
 import { DOCTRINES } from '../game/strategySystem.js';
+import { resolveAssetUrl } from '../engine/assetUrl.js';
 import { formatCeilClockMmSs, formatClockMmSs } from './domUtils.js';
 import {
   bindRovingGroup,
@@ -327,7 +328,7 @@ const COMMAND_ACCENT_HEX: Readonly<Record<CampaignCommandId, string>> = Object.f
 
 const BOOK_TAB_ORDER: readonly CampaignBookTabId[] = Object.freeze(['orders', 'discoveries', 'log']);
 const MAX_LIVE_DELIVERY_MARKERS = 6;
-const MAX_LIVE_CAPTIONS = 3;
+const MAX_LIVE_CAPTIONS = 2;
 
 function makeBadge(
   glyph: string,
@@ -633,6 +634,7 @@ export function resolveNextChapterEarnedPlans(options: {
   });
 }
 
+const DEFAULT_MILESTONE = 'This choice is final.';
 function buildIrreversibleLossList(
   input: CampaignHudViewModelInput,
   mission: CampaignMissionDef | null
@@ -674,7 +676,7 @@ function buildIrreversibleLossList(
       name: obj.title,
       detail: obj.failDefeatReason
         ? formatCampaignOutcomeReason(obj.failDefeatReason, mission, input.engine)
-        : 'Irreversible milestone — cannot be undone once committed.',
+        : DEFAULT_MILESTONE,
       ...(obj.targetCoords?.[0] ? { coord: obj.targetCoords[0] } : {}),
     });
   }
@@ -685,7 +687,7 @@ function buildIrreversibleLossList(
       id: `defeat:${i}`,
       kind: inferIrreversibleKind(cond),
       name: cond,
-      detail: 'Ends attempt — recover from checkpoint or fresh restart.',
+      detail: '',
     });
   }
 
@@ -1157,9 +1159,9 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
   const stakesText =
     input.stakes ??
     latestBroadcast?.stakes ??
-    mission?.narrative.openingCue ??
+    (mission ? commandDef.promise : undefined) ??
     mission?.retry.defeatConditions[0] ??
-    'Complete primary orders before operational loss.';
+    commandDef.promise;
 
   const detachmentOnly =
     input.rosterView != null
@@ -1252,7 +1254,7 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
     objectives: Object.freeze(objectives),
     knownAddresses,
     broadcastRecords: Object.freeze([...broadcasts]),
-    checkpointNote: checkpointSpec ? `Checkpoint before ${checkpointSpec.label}` : null,
+    checkpointNote: checkpointSpec ? `Checkpoint · ${checkpointSpec.label}` : null,
   });
 
   const live: CampaignLiveHudView = Object.freeze({
@@ -1640,6 +1642,10 @@ export class CampaignHudController {
 
     this.root = el(doc, 'div', 'campaign-hud-root');
     this.root.id = 'campaign-hud-root';
+    this.root.style.setProperty(
+      '--district-art',
+      `url("${resolveAssetUrl('./assets/campaign/broadcasts/of-05-five-waiting-vehicles.jpg')}")`
+    );
     this.root.setAttribute('data-command', options.engine.definition.commandId);
     this.root.style.setProperty('--chud-accent', COMMAND_ACCENT_HEX[options.engine.definition.commandId]);
 
@@ -1749,11 +1755,10 @@ export class CampaignHudController {
       replay.addEventListener('click', options.transmission.replay);
       speaker.appendChild(replay);
     }
-    briefLeft.appendChild(speaker);
+    if (options.transmission) briefLeft.appendChild(speaker);
     this._briefOrderEl = el(doc, 'p', 'chud-order-copy');
     briefLeft.appendChild(this._briefOrderEl);
 
-    briefLeft.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'STAKES'));
     this._briefStakesEl = el(doc, 'p', 'chud-stakes-copy');
     briefLeft.appendChild(this._briefStakesEl);
 
@@ -1766,20 +1771,22 @@ export class CampaignHudController {
     this._briefObjList = el(doc, 'ul', 'chud-list chud-brief-obj-list');
     briefRight.appendChild(this._briefObjList);
 
-    briefRight.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'KNOWN SURVEYED ADDRESSES'));
+    const intel = el(doc, 'details', 'chud-intel');
+    intel.appendChild(el(doc, 'summary', 'lb chud-sec-lb', 'SURVEY & BROADCASTS'));
     this._briefAddrList = el(doc, 'ul', 'chud-list chud-addr-list');
-    briefRight.appendChild(this._briefAddrList);
+    intel.appendChild(this._briefAddrList);
 
     this._briefBcastSection = el(doc, 'div', 'chud-bcast-section');
     this._briefBcastSection.hidden = true;
     this._briefBcastSection.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'BROADCAST RECORD'));
     this._briefBcastList = el(doc, 'div', 'chud-bcast-list');
     this._briefBcastSection.appendChild(this._briefBcastList);
-    briefRight.appendChild(this._briefBcastSection);
+    intel.appendChild(this._briefBcastSection);
 
     this._briefCpNote = el(doc, 'div', 'chud-cp-note');
     this._briefCpNote.hidden = true;
     briefRight.appendChild(this._briefCpNote);
+    briefRight.appendChild(intel);
 
     briefBody.appendChild(briefLeft);
     briefBody.appendChild(briefRight);
@@ -2437,6 +2444,9 @@ export class CampaignHudController {
     }
   }
 
+  private _lastRail = '';
+  private _lastBook = '';
+  private _lastCaptions = '';
   private _renderAll(vm: CampaignHudViewModel): void {
     this.root.classList.toggle('is-reduced-motion', this._reducedMotion);
     this.root.setAttribute('data-reduced-motion', this._reducedMotion ? 'true' : 'false');
@@ -2453,12 +2463,27 @@ export class CampaignHudController {
     this.btnBookToggle.setAttribute('aria-expanded', vm.briefingBookOpen ? 'true' : 'false');
     this.btnCaptionsToggle.setAttribute('aria-pressed', vm.captionsEnabled ? 'true' : 'false');
 
-    this._renderLiveHud(vm);
-    this._renderCaptions(vm);
-    this._renderBriefingModal(vm.briefing);
-    this._renderBookDrawer(vm);
-    this._renderDefeatModal(vm.defeat);
-    this._renderDebriefModal(vm.debrief);
+    if (showLive) {
+      const current = JSON.stringify(vm.live);
+      if (current !== this._lastRail) {
+        this._renderLiveHud(vm);
+        this._lastRail = current;
+      }
+      const book = JSON.stringify([this._bookTab, vm.briefing, vm.live.sideJob, vm.discoveries, vm.captions]);
+      if (book !== this._lastBook) {
+        this._renderBookDrawer(vm);
+        this._lastBook = book;
+      }
+    }
+    // Rebuilding an unchanged live region makes assistive readers repeat it.
+    const captions = showLive && vm.captionsEnabled ? JSON.stringify(vm.captions) : '';
+    if (captions !== this._lastCaptions) {
+      this._renderCaptions(vm);
+      this._lastCaptions = captions;
+    }
+    if (vm.surface === 'briefing') this._renderBriefingModal(vm.briefing);
+    if (vm.surface === 'defeat') this._renderDefeatModal(vm.defeat);
+    if (vm.surface === 'debrief') this._renderDebriefModal(vm.debrief);
   }
 
   private _renderLiveHud(vm: CampaignHudViewModel): void {
@@ -2469,7 +2494,10 @@ export class CampaignHudController {
     this._liveStatusSlot.replaceChildren(createBadgeNode(doc, live.statusBadge));
     this._liveDetachmentChip.hidden = !live.detachmentOnly;
 
-    this._liveObjList.replaceChildren(...live.objectives.map((o) => createObjectiveRowNode(doc, o, true)));
+    // The book owns the complete sequence. The battlefield only needs current work.
+    const current = live.objectives.filter((o) => o.status === 'active' || o.status === 'failed');
+    const shown = current.length ? current : live.objectives.filter((o) => o.status === 'pending').slice(0, 1);
+    this._liveObjList.replaceChildren(...shown.map((o) => createObjectiveRowNode(doc, o, true)));
 
     // Timers (only active/non-dormant)
     this._liveTimerList.hidden = live.timers.length === 0;
@@ -2500,9 +2528,10 @@ export class CampaignHudController {
     );
 
     // Concise delivery & witness markers (strictly FoW-projected)
-    this._liveMarkerList.hidden = live.deliveryMarkers.length === 0;
+    const markers = live.deliveryMarkers.filter((m) => m.category !== 'survey' && m.category !== 'dispatch');
+    this._liveMarkerList.hidden = markers.length === 0;
     this._liveMarkerList.replaceChildren(
-      ...live.deliveryMarkers.map((m) => {
+      ...markers.map((m) => {
         const li = el(doc, 'li', `chud-marker-row is-${m.category}`);
         li.setAttribute('data-marker-id', m.id);
         li.setAttribute('data-tier', m.tier);
@@ -2646,7 +2675,7 @@ export class CampaignHudController {
 
   private _renderBriefingModal(brief: CampaignBriefingView): void {
     const doc = this._doc;
-    this._briefChapterEl.textContent = `${brief.commandName} · ${brief.callsign} · ${brief.chapterLabel}`;
+    this._briefChapterEl.textContent = `${brief.commandName} · ${brief.chapterLabel}`;
     this._briefTitleEl.textContent = brief.missionTitle;
     this._briefLocEl.textContent = brief.locationLabel;
 
@@ -2654,14 +2683,17 @@ export class CampaignHudController {
     if (brief.detachmentOnly) {
       headBadges.push(createBadgeNode(doc, makeBadge('◇', 'DETACHMENT', 'neutral', 'hollow_diamond')));
     }
-    if (brief.irreversibleLosses.length > 0) {
-      headBadges.push(createBadgeNode(doc, BADGE_IRREVERSIBLE_FULL));
-    }
     this._briefBadgesSlot.replaceChildren(...headBadges);
 
+    this._briefOrderEl.hidden = !this._options.transmission && brief.objectives.length > 0;
     this._briefOrderEl.textContent = this._options.transmission ? `“${this._options.transmission.text}”` : brief.order;
     this._briefStakesEl.textContent = brief.stakes;
-    this._renderIrreversibleLossList(this._briefLossesList, brief.irreversibleLosses);
+    this._briefStakesEl.hidden = brief.stakes === brief.order;
+    // The objective itself already carries the irreversible mark.
+    const risks = brief.irreversibleLosses.filter(
+      (loss) => !loss.id.startsWith('obj:') || loss.detail !== DEFAULT_MILESTONE
+    );
+    this._renderIrreversibleLossList(this._briefLossesList, risks.length ? risks : brief.irreversibleLosses);
     this._briefObjList.replaceChildren(...brief.objectives.map((o) => createObjectiveRowNode(doc, o, false)));
     this._renderAddressList(this._briefAddrList, brief.knownAddresses);
 
