@@ -11,6 +11,7 @@
  * fills, and zero instructional HUD copy.
  */
 
+import { FACTION_BRIEF_META } from './frontCommanders.js';
 import { HORIZON_SPECS } from '../assets/campaign/horizons.js';
 import { resolveAssetUrl } from '../engine/assetUrl.js';
 import type { CampaignBroadcastBeatAudioInput, CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
@@ -26,14 +27,6 @@ import {
 } from '../game/campaign/broadcasts/index.js';
 import type { CampaignBroadcastId, CampaignCommandId } from '../game/campaign/types.js';
 import { prefersReducedMotion } from './introSettings.js';
-
-const COMMAND_ACCENTS: Readonly<Record<CampaignCommandId, string>> = Object.freeze({
-  ironbloom: '#e84c3d',
-  glassbone: '#2cf6ff',
-  chitin: '#6df28a',
-  aurelia: '#f5b93b',
-  rustborn: '#ff8b3d',
-});
 
 const OVERLAY_BADGE_LABELS: Readonly<Record<BroadcastVisualOverlay, string>> = Object.freeze({
   none: '',
@@ -206,7 +199,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   root.style.setProperty('--cb-sky-haze', intact.skyPalette.hazeHex);
   root.style.setProperty('--cb-ocean', intact.planetAndOcean.oceanHex ?? '#4b635b');
   root.style.setProperty('--cb-polar-cap', intact.planetAndOcean.polarCapHex ?? '#ebf1ef');
-  root.style.setProperty('--cb-accent', COMMAND_ACCENTS.ironbloom);
+  root.style.setProperty('--cb-accent', FACTION_BRIEF_META.ironbloom.color);
 
   // Visual intact-horizon backdrop + full-bleed cinematic artwork plate
   const backdrop = createEl(doc, 'div', 'cb-horizon-backdrop');
@@ -281,8 +274,10 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   briefingCard.appendChild(briefingHead);
   briefingCard.appendChild(briefingOrderEl);
   briefingCard.appendChild(briefingStakesEl);
-  briefingCard.appendChild(createEl(doc, 'div', 'lb cb-section-lb', 'LOCATIONS'));
-  briefingCard.appendChild(briefingAddressesList);
+  const locations = createEl(doc, 'details', 'cb-locations');
+  locations.appendChild(createEl(doc, 'summary', 'lb cb-section-lb', 'LOCATIONS'));
+  locations.appendChild(briefingAddressesList);
+  briefingCard.appendChild(locations);
   briefingCard.appendChild(createEl(doc, 'div', 'lb cb-section-lb', 'ON RECORD'));
   briefingCard.appendChild(briefingCluesList);
   briefingCard.appendChild(briefingBoardNoteEl);
@@ -472,7 +467,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     root.setAttribute('data-horizon', script.horizonState);
     root.setAttribute('data-command', script.commandId);
     root.setAttribute('data-broadcast', script.id);
-    root.style.setProperty('--cb-accent', COMMAND_ACCENTS[script.commandId]);
+    root.style.setProperty('--cb-accent', FACTION_BRIEF_META[script.commandId].color);
 
     titleEl.textContent = script.title;
     subtitleEl.textContent = script.subtitle;
@@ -531,6 +526,8 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
       overlayChip.hidden = !badgeText;
 
       const showSubtitles = state.subtitlesEnabled && !finished;
+      // Silent beats use the narration as their subtitle. Never print it in both panels.
+      beatNarrationEl.hidden = showSubtitles && cue.turns.length === 0;
       subtitleRegion.hidden = !showSubtitles;
       if (showSubtitles) {
         const turnNodes = cue.turns.map((turn) => {

@@ -11,6 +11,7 @@
  * zero completion counters, and zero instructional HUD copy.
  */
 
+import { FACTION_BRIEF_META } from './frontCommanders.js';
 import {
   CIVILIAN_ARCHIVE_COLLECTION_BY_ID,
   createArchiveVoiceController,
@@ -26,15 +27,6 @@ import {
   type ProjectedArchiveEntry,
   type RecoverableArchiveOpportunity,
 } from '../game/campaign/archive/index.js';
-import type { CampaignCommandId } from '../game/campaign/narrative/types.js';
-
-const ARCHIVE_ACCENTS: Readonly<Record<CampaignCommandId, string>> = Object.freeze({
-  ironbloom: '#e84c3d',
-  glassbone: '#2cf6ff',
-  chitin: '#6df28a',
-  aurelia: '#f5b93b',
-  rustborn: '#ff8b3d',
-});
 
 export interface CampaignArchiveDrawerOptions {
   readonly parentEl?: HTMLElement | null;
@@ -389,7 +381,7 @@ export function createCampaignArchiveDrawer(options: CampaignArchiveDrawerOption
     root.setAttribute('data-effective-day', String(view.effectiveDay));
     root.setAttribute('data-replay-active', view.replayActive ? 'true' : 'false');
     root.setAttribute('data-silent-mode', view.silentReadingMode ? 'true' : 'false');
-    root.style.setProperty('--ca-accent', ARCHIVE_ACCENTS[view.commandId]);
+    root.style.setProperty('--ca-accent', FACTION_BRIEF_META[view.commandId].color);
 
     timelineMeta.textContent =
       view.effectiveDay === 'post-fracture'

@@ -20,6 +20,7 @@
  * Zero runtime dependencies, direct DOM only, strict `.textContent` escaping.
  */
 
+import { FACTION_BRIEF_META } from './frontCommanders.js';
 import {
   CampaignBroadcastPlayer,
   type BroadcastBriefingRecord,
@@ -319,14 +320,6 @@ export interface CampaignHudViewModel {
   readonly defeat: CampaignDefeatView;
   readonly debrief: CampaignDebriefView;
 }
-
-const COMMAND_ACCENT_HEX: Readonly<Record<CampaignCommandId, string>> = Object.freeze({
-  ironbloom: '#e84c3d',
-  glassbone: '#2cf6ff',
-  chitin: '#6df28a',
-  aurelia: '#f5b93b',
-  rustborn: '#ff8b3d',
-});
 
 const BOOK_TAB_ORDER: readonly CampaignBookTabId[] = Object.freeze(['orders', 'discoveries', 'log']);
 const MAX_LIVE_DELIVERY_MARKERS = 6;
@@ -1671,7 +1664,7 @@ export class CampaignHudController {
       `url("${resolveAssetUrl('./assets/campaign/broadcasts/of-05-five-waiting-vehicles.jpg')}")`
     );
     this.root.setAttribute('data-command', options.engine.definition.commandId);
-    this.root.style.setProperty('--chud-accent', COMMAND_ACCENT_HEX[options.engine.definition.commandId]);
+    this.root.style.setProperty('--chud-accent', FACTION_BRIEF_META[options.engine.definition.commandId].color);
 
     // -----------------------------------------------------------------------
     // 1. Live Battlefield Concise HUD Rail (zero instructional copy)

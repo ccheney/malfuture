@@ -10984,8 +10984,11 @@ export class HUDController {
         }
       }
     }
+    const labelRects: { x: number; y: number; w: number }[] = [];
     for (const nu of namedUnits) {
-      if (!nu.id) continue;
+      // Ordinary numbered squad members already have selection rings. Reserve
+      // overhead labels for the named people, couriers and vehicles in the story.
+      if (!nu.id || / (?:#?\d+|ALPHA|BETA)$/.test(nu.label) || nu.label === 'CYBERTRUCK SCOUT') continue;
       const unit = rawSim.units?.find((u) => u && !u.dead && u.hp > 0 && u.id === nu.id);
       if (!unit || unit.team !== engine.playerTeam) continue;
       const uy = (cmap.getHeightAtWorld?.(unit.x, unit.z) ?? 0) + 2.8;
@@ -10994,8 +10997,15 @@ export class HUDController {
       ctx.save();
       ctx.font = '700 10px "Chakra Petch", "JetBrains Mono", monospace';
       const tw = ctx.measureText(nu.label).width + 12;
-      const px = scr.x - tw * 0.5;
-      const py = scr.y - 24;
+      const px = clamp(scr.x - tw * 0.5, minX, maxX - tw);
+      let py = scr.y - 24;
+      while (py >= minY && labelRects.some((r) => Math.abs(py - r.y) < 21 && px < r.x + r.w + 4 && px + tw + 4 > r.x))
+        py -= 21;
+      if (py < minY) {
+        ctx.restore();
+        continue;
+      }
+      labelRects.push({ x: px, y: py, w: tw });
       ctx.fillStyle = 'rgba(6, 18, 26, 0.9)';
       ctx.fillRect(px, py, tw, 18);
       ctx.strokeStyle = '#9eff38';

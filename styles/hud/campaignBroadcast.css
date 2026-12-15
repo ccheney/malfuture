@@ -551,3 +551,11 @@
     transform: none !important;
   }
 }
+
+.cb-locations summary { cursor: pointer; color: #9afaff; }
+.cb-locations summary:focus-visible { outline: 2px solid var(--voltaic); }
+.cb-beat-narration[hidden],.cb-horizon-chip {display:none;}
+.cb-briefing-card .cb-briefing-item, .cb-briefing-card .cb-briefing-stakes {font-size:15px;line-height:1.45;}
+.cb-briefing-card .cb-briefing-order {font-size:18px;line-height:1.4;}
+.cb-briefing-actions .cb-btn-continue {min-height:36px;padding-inline:22px;}
+.cb-subtitle-narration-only {font-size:clamp(16px,1.32vw,21px);line-height:1.4;}
