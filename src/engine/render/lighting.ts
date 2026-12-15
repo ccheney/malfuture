@@ -1660,6 +1660,8 @@ export const lightingMethods = {
     if (iProg && (this._propBatches.length > 0 || hasShadowAmbients)) {
       gl.useProgram(iProg);
       gl.uniformMatrix4fv(iProg._uniforms.uLightViewProj, false, this._lightViewProj);
+      if (this._timeOfficeClock && iProg._uniforms.uTimeOfficeHands)
+        gl.uniform2fv(iProg._uniforms.uTimeOfficeHands, this._timeOfficeClock.angles);
       if (iProg._uniforms.uTime) {
         gl.uniform1f(iProg._uniforms.uTime, time);
       }

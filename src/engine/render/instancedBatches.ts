@@ -8,6 +8,7 @@ import { gatherCrystalInstances } from './crystalBatches.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
 import { CHUNK_GRID, ChunkMask } from './chunkMask.js';
 import { CUTAWAY_STYLE, indexCampaignCutaways, isCampaignArchitecture } from './campaignCutaways.js';
+import { TimeOfficeClock } from './timeOfficeClock.js';
 import { indexGroundCover, releaseGroundCover } from './groundCover.js';
 import { variantSource, softScenery } from '../../assets/environment/catalog.js';
 import { ClipPlanes, frameViews, packVisibleProps, propRadius } from './propCulling.js';
@@ -212,6 +213,7 @@ export const instancedBatchesMethods = {
       }
     }
     releaseGroundCover(this);
+    this._timeOfficeClock = undefined;
     this._propBatches = [];
   },
 
@@ -239,6 +241,7 @@ export const instancedBatchesMethods = {
     }
 
     let objCounter = 40;
+    if (groups.has('campaign_home_ironbloom')) this._timeOfficeClock = new TimeOfficeClock();
     const chunkSize = Math.max(1, this.mapWorldSize / CHUNK_GRID);
 
     for (const [type, list] of groups.entries()) {
@@ -771,6 +774,8 @@ export const instancedBatchesMethods = {
     if (pProg && (this._propBatches.length > 0 || hasAmbients || hasDebris)) {
       gl.useProgram(pProg);
       this._bindCommonLightingUniforms(pProg, camera, time);
+      if (this._timeOfficeClock && pProg._uniforms.uTimeOfficeHands)
+        gl.uniform2fv(pProg._uniforms.uTimeOfficeHands, this._timeOfficeClock.angles);
 
       for (let i = 0; i < this._propBatches.length; i++) {
         const batch = this._propBatches[i];

@@ -1367,6 +1367,7 @@ export interface RendererContext
   _commonLightingUbo?: WebGLBuffer | null;
   _commonLightingData?: Float32Array;
   _frameRenderSeq?: number;
+  _timeOfficeClock?: import('./timeOfficeClock.js').TimeOfficeClock;
   _commonTexturesBoundSeq?: number;
   _uboSyncedSeq?: number;
   _uboSyncedTime?: number;

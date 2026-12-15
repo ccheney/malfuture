@@ -52,11 +52,14 @@ function clock(w: Workshop, y: number, z: number, r: number) {
     const a = (i * Math.PI) / 6;
     w.box(Math.sin(a) * r * 0.79, y + Math.cos(a) * r * 0.79, z + 0.29, 0.115, i % 3 ? 0.22 : 0.48, 0.09, light, 0, -a);
   }
-  const start = w.vertexCount;
-  w.beam([0, y, z + 0.37], [-r * 0.56, y + 0.2 * r, z + 0.37], 0.16, kiln);
-  w.beam([0, y, z + 0.37], [r * 0.36, y + r * 0.65, z + 0.37], 0.12, light);
-  w.markSpinRange(start, SPIN_PART.PENDULUM, 0, y);
-  w.addCylinder(0, y, z + 0.48, 0.23, 0.23, 0.15, 8, { ...brass, axis: 'z' });
+  // Both hands point straight up before the clock uniforms are applied.
+  const hour = w.vertexCount;
+  w.box(0, y + r * 0.255, z + 0.41, 0.24, r * 0.61, 0.115, kiln);
+  w.markSpinRange(hour, SPIN_PART.CLOCK_HOUR, 0, y);
+  const minute = w.vertexCount;
+  w.box(0, y + r * 0.365, z + 0.55, 0.131, r * 0.83, 0.1, light);
+  w.markSpinRange(minute, SPIN_PART.CLOCK_MINUTE, 0, y);
+  w.addCylinder(0, y, z + 0.62, 0.23, 0.23, 0.15, 8, { ...brass, axis: 'z' });
 }
 
 function timeOffice(w: Workshop) {

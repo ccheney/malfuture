@@ -282,6 +282,7 @@ export class ComicRenderer {
   _commonLightingUbo: WebGLBuffer | null;
   _commonLightingData: Float32Array;
   _frameRenderSeq: number;
+  _timeOfficeClock?: import('./render/timeOfficeClock.js').TimeOfficeClock;
   _commonTexturesBoundSeq: number;
   _uboSyncedSeq: number;
   _uboSyncedTime: number;
@@ -1540,6 +1541,7 @@ export class ComicRenderer {
         this._lastShadowSunZ = this.sunDir[2];
       }
     }
+    this._timeOfficeClock?.update();
     updateGroundCover(this, drawList, uiState, sim?.terrainVersion, camera);
     this._prepareVisiblePropBatches(camBounds, shadowBounds, camera);
     if (drawShadows) this._drawShadowPass(drawList, sim, time);
