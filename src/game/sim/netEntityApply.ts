@@ -11,6 +11,7 @@ import {
 import type { NetSnapshot } from '../types.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import { restoreWaypoints } from './commands.js';
+import { applySupportState, type SupportState } from './supportState.js';
 import { applyChitinForm } from './factionMechanics.js';
 import { restoreAirlift, type AirliftState } from './airlift.js';
 import type { NetBuildingInterpFields } from './netCommands.js';
@@ -211,6 +212,7 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
         restoreAirlift(u, row[34] as AirliftState | undefined);
       }
       if (typeof ufm?.pc === 'number') u.popCost = ufm.pc;
+      applySupportState(u, ufm?.support as SupportState | undefined);
       if (ufm) {
         u.maxShieldHp = typeof ufm.msh === 'number' ? ufm.msh : 0;
         u.shieldHp = typeof ufm.sh === 'number' ? ufm.sh : 0;

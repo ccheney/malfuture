@@ -16,12 +16,18 @@ import type {
 import type { AttackerLike } from './combatDamage.js';
 import { recordKillCredit } from './simHelpers.js';
 import { spendRepairAlloy } from './repairCost.js';
+import { LOGISTICS } from './logisticsConfig.js';
+import { canTargetHeavyDrone, noteHullDamage } from './logisticsTriage.js';
 
 function refreshSwarmTargetPos(
   sim: Simulation,
   s: Simulation['activeSwarms'][number]
 ): { tgt: SimTarget | null; prop: ReturnType<Simulation['_propById']['get']> | null } {
-  const tgt = s.targetId != null ? sim.findEntityById(s.targetId) : null;
+  let tgt = s.targetId != null ? sim.findEntityById(s.targetId) : null;
+  if (tgt && !canTargetHeavyDrone(sim, s.team, tgt)) {
+    tgt = null;
+    s.targetId = null;
+  }
   const prop = s.targetPropId != null ? sim._propById.get(s.targetPropId) : null;
   if (tgt && tgt.hp > 0) {
     s.targetX = tgt.x;
@@ -318,7 +324,7 @@ export const repairDronesMethods = {
     counts.clear();
     for (let i = 0; i < this.repairDrones.length; i++) {
       const rd = this.repairDrones[i];
-      if (!rd || rd.hp <= 0 || rd.phase === 'returning' || rd.targetId == null) continue;
+      if (!rd || rd.ownerUnitId != null || rd.hp <= 0 || rd.phase === 'returning' || rd.targetId == null) continue;
       counts.set(rd.targetId, (counts.get(rd.targetId) || 0) + 1);
     }
 
@@ -366,15 +372,35 @@ export const repairDronesMethods = {
     this: Simulation,
     drone: SimRepairDrone,
     amount: number,
-    attacker: AttackerLike | null = null
+    attacker: AttackerLike | null = null,
+    bypassArmor = false
   ): void {
+    if (drone.hp <= 0 || amount <= 0) return;
+    const owner = drone.ownerUnitId != null ? this.unitById.get(drone.ownerUnitId) : undefined;
+    if (!bypassArmor) {
+      if (drone.ownerUnitId != null) amount *= 1 - LOGISTICS.armorReduction;
+      amount /= this.strategy?.getLeviathanAura?.(drone)?.armorMult ?? 1;
+    }
     applyDroneDamage(drone, amount, () => this.killRepairDrone(drone, attacker));
+    noteHullDamage(this, drone, amount);
+    if (owner && owner.logisticsSlots && drone.slotIndex != null) {
+      owner.logisticsSlots[drone.slotIndex] = drone.hp;
+      owner.logisticsCooldown = LOGISTICS.quietSeconds;
+    }
   },
 
   killRepairDrone(this: Simulation, drone: SimRepairDrone, attacker: AttackerLike | null = null): void {
     if (!drone || drone._deadHandled) return;
     drone._deadHandled = true;
     drone.hp = 0;
+    drone.beamActive = false;
+    if (drone.ownerUnitId != null && drone.slotIndex != null) {
+      const rig = this.unitById.get(drone.ownerUnitId);
+      if (rig?.logisticsSlots) {
+        rig.logisticsSlots[drone.slotIndex] = 0;
+        rig.logisticsCooldown = LOGISTICS.quietSeconds;
+      }
+    }
     const candDepot = this.buildingById.get(drone.depotId);
     const depot = candDepot && candDepot.hp > 0 ? candDepot : undefined;
     if (depot) {
@@ -405,6 +431,7 @@ export const repairDronesMethods = {
         this.repairDrones.splice(i, 1);
         continue;
       }
+      if (d.ownerUnitId != null) continue;
       const candDepot = this.buildingById.get(d.depotId);
       const depot = candDepot && candDepot.hp > 0 && candDepot.type === 'repairbay' ? candDepot : undefined;
       if (!depot) {
@@ -554,7 +581,7 @@ export const repairDronesMethods = {
   },
 
   _ensureUnitRepairDronesDeployed(this: Simulation, unit: SimUnitState): void {
-    if (!unit || unit.hp <= 0 || unit.category !== 'vehicle') return;
+    if (!unit || unit.hp <= 0 || unit.category !== 'vehicle' || unit.type === 'logistics') return;
     if (unit.selfRepairDronesMax === undefined) {
       const def = UNITS[unit.type];
       unit.selfRepairDronesMax = getUnitSelfRepairDroneCount(def);
@@ -639,9 +666,12 @@ export const repairDronesMethods = {
     this: Simulation,
     drone: SimUnitRepairDrone,
     amount: number,
-    attacker: AttackerLike | null = null
+    attacker: AttackerLike | null = null,
+    bypassArmor = false
   ): void {
+    if (!bypassArmor) amount /= this.strategy?.getLeviathanAura?.(drone)?.armorMult ?? 1;
     applyDroneDamage(drone, amount, () => this.killUnitRepairDrone(drone, attacker));
+    noteHullDamage(this, drone, amount);
   },
 
   killUnitRepairDrone(this: Simulation, drone: SimUnitRepairDrone, _attacker: AttackerLike | null = null): void {

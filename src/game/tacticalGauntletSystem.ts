@@ -18,6 +18,7 @@
  */
 
 import { SeededRNG, TILE_SIZE, WORLD_SIZE, clamp } from '../engine/math.js';
+import { isSupportVehicle } from './sim/supportOrders.js';
 import {
   createModeRng,
   createNetSyncTracker,
@@ -281,7 +282,7 @@ export function isGauntletCombatOrSpecialistUnit(
 }
 
 /**
- * The units the ARMY dock button counts and F2 selects: armed units, never harvesters, salvage
+ * The units the ARMY dock button counts and F2 selects: fighters and their support, never harvesters, salvage
  * crawlers, tow rigs (crane-haulers) or MCVs. Tactical Gauntlet also counts its unarmed specialists.
  */
 export function isArmyUnit(
@@ -301,7 +302,7 @@ export function isArmyUnit(
   ) {
     return false;
   }
-  return Boolean(UNITS[t]?.weapon);
+  return isSupportVehicle(t) || Boolean(UNITS[t]?.weapon);
 }
 
 /**

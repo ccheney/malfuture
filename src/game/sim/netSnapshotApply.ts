@@ -3,6 +3,7 @@
  */
 
 import { TILE_SIZE } from '../../engine/math.js';
+import { applyDroneStatus } from './supportState.js';
 import {
   BASE_ALLOY_STORAGE,
   REPAIR_CONFIG,
@@ -555,6 +556,7 @@ export const netSnapshotApplyMethods = {
           existingDrones.set(id, created);
           nextDrones.push(created);
         }
+        applyDroneStatus(nextDrones[nextDrones.length - 1], row[14]);
       }
       this.repairDrones = nextDrones;
     }
@@ -646,6 +648,7 @@ export const netSnapshotApplyMethods = {
           existingMicro.set(id, created);
           nextMicro.push(created);
         }
+        nextMicro[nextMicro.length - 1].recentHullDamage = (row[17] as number[] | undefined)?.slice();
       }
       this.unitRepairDrones = nextMicro;
     }

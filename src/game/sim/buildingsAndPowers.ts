@@ -35,6 +35,7 @@ import type {
   Simulation,
 } from '../simulation.js';
 import { forEachSpatialUnitInBox } from './simHelpers.js';
+import { recordDefenseLock } from './logisticsTriage.js';
 import {
   LAUNCHPAD_STACK,
   CARRIAGE,
@@ -827,7 +828,7 @@ export const buildingsAndPowersMethods = {
             !b.lowPower
         ) ?? null;
 
-      const killedSwarms = this._interceptProjectilesInRadius(gx, gz, radius + 2.0, team);
+      const killedSwarms = this._interceptProjectilesInRadius(gx, gz, radius + 2.0, team, empDur);
 
       applyPowerAreaHit(
         this,
@@ -2187,6 +2188,7 @@ export const buildingsAndPowersMethods = {
 
         const effRange = this._getEffectiveRange(b.team, b.weapon, b);
         const target = this._findBestTarget(b.x, b.z, b.team, effRange, b.weapon, b);
+        if (target) recordDefenseLock(b, target.id, this.tick);
 
         // Active EMP Pylon also auto-pulses if hostile swarm/missile projectiles or active drone swarms enter range
         let incomingSwarm: (typeof this.activeSwarms)[number] | (typeof this.projectiles)[number] | undefined;

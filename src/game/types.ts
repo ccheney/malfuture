@@ -1165,6 +1165,8 @@ export interface CommandFailure {
 }
 
 export interface ProductionQueueItem {
+  /** Reserved socket, or zero for a sealed command reactor. */
+  commandCoreId?: number;
   id?: string;
   type: string;
   progress: number;
@@ -1293,6 +1295,12 @@ export interface UnitState {
   popCost?: number;
   isSalvager?: boolean;
   hasRelicId?: number | null;
+  logisticsSlots?: number[];
+  logisticsCooldown?: number;
+  logisticsRebuild?: number;
+  logisticsDry?: number;
+  recentHullDamage?: number[];
+  supportOrder?: { escortIds: number[]; x: number; z: number };
   cloaked?: boolean;
   stealthed?: boolean;
   pathBlocked?: boolean;
@@ -1520,6 +1528,8 @@ export interface StrategyAdjacencyBonuses {
 }
 
 export interface LeviathanAuraBonuses {
+  active?: boolean;
+  sourceId?: number | null;
   damageMult?: number;
   armorMult?: number;
   [key: string]: unknown;
@@ -1550,6 +1560,7 @@ export type NetCommandName =
   | 'setStance'
   | 'packYard'
   | 'deployMcv'
+  | 'decommissionLeviathan'
   | 'upgradeYard'
   | 'cancelYardUpgrade'
   | 'upgradeSilo'
@@ -1945,7 +1956,9 @@ export interface SimulationLike {
     isDirectiveUnlocked?: (team: number, edictId: string) => boolean;
     getDoctrineBonuses?: (team: number) => StrategyDoctrineBonuses | null;
     getAdjacencyBonus?: (building: BuildingState) => StrategyAdjacencyBonuses | null;
-    getLeviathanAura?: (unit: UnitState) => LeviathanAuraBonuses | null;
+    getLeviathanAura?: (
+      unit: Pick<UnitState, 'team' | 'x' | 'z' | 'hp'> & { kind?: string; type?: string; garrisonedIn?: unknown }
+    ) => LeviathanAuraBonuses | null;
     getBlueprintBuff?: (team: number) => BlueprintBuff | null;
     isBuildingLockedDown?: (building: BuildingState) => boolean;
     getWonderBonuses?: (team: number) => {

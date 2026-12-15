@@ -119,6 +119,14 @@ test('quadratic wave budget B(w) and lull interval T_gap(w) match Siege Protocol
 // 3. 5-Phase Progression, Boss Leviathans & 5-Faction Rotation
 // =========================================================================
 
+test('a solo Standard boss wave can always afford armed escorts for the unarmed flagship', () => {
+  const sim = makeSiegeSim({ siegeConfig: { difficulty: 'standard', variant: 'endless', graceSec: 0 } });
+  const ws = getWaveSurvival(sim);
+  ws._beginTelegraph(10);
+  assert.ok(ws.plannedComposition.some((item) => item.unitType === 'leviathan'));
+  assert.ok(ws.plannedComposition.some((item) => UNITS[item.unitType]?.weapon));
+});
+
 test('5-phase progression unlocks units progressively, spawns Leviathan bosses on Wave 10/15/20, and rotates all 5 factions', () => {
   const sim = makeSiegeSim({
     mapId: 'quadrant_megaplex',
@@ -392,7 +400,7 @@ test('score ledger credits kills, Leviathan boss kills, wreckage reclamation, pe
   ws.waveUnits.set(boss.id, 1);
 
   sim.damageUnit(droid, 5000, { team: 0, kind: 'unit' });
-  sim.damageUnit(boss, 10000, { team: 0, kind: 'unit' });
+  sim.damageUnit(boss, boss.maxHp * 2, { team: 0, kind: 'unit' });
   sim._cleanupDead();
 
   // Credit wreckage reclamation & simulate 6 seconds of income sampling

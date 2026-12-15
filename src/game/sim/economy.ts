@@ -4,6 +4,8 @@
 
 import { clamp } from '../../engine/math.js';
 import { enqueueLocalSound } from './effectAudio.js';
+import { isSupportVehicle } from './supportOrders.js';
+import { queuedPopulation } from './commandCore.js';
 import { availableWonderSapper } from './structureRepair.js';
 import { MAX_UPKEEP_SHORTFALL_SEC } from './upkeep.js';
 import { simText, type SimTextDescriptor } from '../simTextKeys.js';
@@ -224,6 +226,7 @@ function abortBuildingTierUpgrade(
 function removeBuildingAndRefresh(sim: Simulation, idx: number, b: SimBuildingState, team: number): void {
   sim.buildings.splice(idx, 1);
   sim.buildingById.delete(b.id);
+  if (b.type === 'tech') sim.relics?.releaseFromBuilding?.(b, 'sold');
   sim._bldSpatialVer = (sim._bldSpatialVer || 0) + 1;
   sim._influenceVersion = (sim._influenceVersion || 0) + 1;
   sim.pathfinder.updateBuildingObstacles(sim.buildings, sim.teams);
@@ -833,7 +836,10 @@ export const economyMethods = {
         for (let i = 0; i < q.length; i++) {
           // A guest's pending (unconfirmed) entry is presentation only, not population.
           if ((q[i] as { _optCreatedAt?: number })._optCreatedAt !== undefined) continue;
-          queued += resolveUnitDef(q[i].type, ts.faction)?.popCost ?? UNITS[q[i].type]?.popCost ?? 1;
+          queued += queuedPopulation(
+            q[i],
+            resolveUnitDef(q[i].type, ts.faction)?.popCost ?? UNITS[q[i].type]?.popCost ?? 1
+          );
         }
       }
     }
@@ -1086,7 +1092,7 @@ export const economyMethods = {
             const cell = this._unitGridCells[rowOff + cx];
             for (let ui = 0; ui < cell.length; ui++) {
               const u: SimUnitState = cell[ui];
-              if (!u || u.hp <= 0) continue;
+              if (!u || u.hp <= 0 || isSupportVehicle(u.type)) continue;
               const dx = u.x - node.x;
               const dz = u.z - node.z;
               if (dx * dx + dz * dz <= r2) {
@@ -1108,7 +1114,7 @@ export const economyMethods = {
       } else {
         for (let ui = 0; ui < this.units.length; ui++) {
           const u = this.units[ui];
-          if (!u || u.hp <= 0) continue;
+          if (!u || u.hp <= 0 || isSupportVehicle(u.type)) continue;
           if (Math.hypot(u.x - node.x, u.z - node.z) <= 7.5) {
             if (soleTeam === -1) {
               soleTeam = u.team;

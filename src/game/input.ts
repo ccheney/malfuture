@@ -21,6 +21,8 @@ import { CAMERA_DEFAULTS } from '../engine/camera.js';
 import { BUILDINGS, UNITS, getDefName } from './config.js';
 import { canBoardDropship, DROPSHIP_RANGE, inDropshipRange } from './sim/airliftRules.js';
 import { canAttackLayer } from './sim/airCombat.js';
+import { isSupportVehicle } from './sim/supportOrders.js';
+import type { SimRepairDrone } from './simulation.js';
 import {
   getRememberedBridge,
   getRememberedGarrison,
@@ -197,6 +199,7 @@ export interface InputSimLike extends Omit<
   'units' | 'buildings' | 'fog' | 'getTeamFog' | 'relics' | 'caches' | 'worldMechanics' | 'scrapFields'
 > {
   units?: InputUnitLike[];
+  repairDrones?: SimRepairDrone[];
   buildings?: InputBuildingLike[];
   fog?: {
     grid?: ArrayLike<number>;
@@ -3235,7 +3238,9 @@ export class InputController {
     const queue = Boolean(e.shiftKey);
 
     // 1. Check enemy unit or enemy building under cursor -> Attack (or Engineer Capture)
-    const enemyUnit = this._pickUnitAtScreen(sim, this.pointerClientX, this.pointerClientY, (u) => isEnemy(u.team));
+    const enemyDrone = selectedUnits.some((u) => u.weapon?.canHitAir) ? this._pickHostileDrone(sim, isEnemy) : null;
+    const enemyUnit =
+      enemyDrone ?? this._pickUnitAtScreen(sim, this.pointerClientX, this.pointerClientY, (u) => isEnemy(u.team));
     const enemyBuilding = enemyUnit
       ? null
       : this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY, (b) => isEnemy(b.team));
@@ -3276,7 +3281,7 @@ export class InputController {
         this._playAudioOrClick('playError');
         return;
       }
-      this._pushMarker(enemy.x ?? enemy.wx ?? 0, enemy.z ?? enemy.wz ?? 0, 'attack');
+      this._pushMarker(enemy.x, enemy.z, 'attack');
       this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
       return;
     }
@@ -3375,7 +3380,7 @@ export class InputController {
     }
 
     // 2a. Friendly Core Vault structure (Yard or Tech Lab) when Singularity Core carriers are selected -> Dock outside edge
-    const relicCarriers = selectedUnits.filter((u) => u.hasRelicId != null);
+    const relicCarriers = selectedUnits.filter((u) => u.hasRelicId != null && u.type !== 'leviathan');
     if (relicCarriers.length > 0) {
       const friendlyVault = this._pickBuildingAtScreen(
         sim,
@@ -3439,7 +3444,14 @@ export class InputController {
       );
       if (groundRelic) {
         const eligibleIds = selectedUnits
-          .filter((u) => u.type !== 'harvester' && u.type !== 'mcv' && !u.flying && u.hasRelicId == null)
+          .filter(
+            (u) =>
+              u.type !== 'harvester' &&
+              u.type !== 'mcv' &&
+              !isSupportVehicle(u.type) &&
+              !u.flying &&
+              u.hasRelicId == null
+          )
           .map((u) => u.id);
         if (eligibleIds.length > 0) {
           if (!this._dispatch('pickupRelic', { unitIds: eligibleIds, relicId: groundRelic.id })) {
@@ -3691,6 +3703,30 @@ export class InputController {
       }
     }
     return best;
+  }
+
+  /** Hit-test the actual flyer, never its shadow or the end of the repair beam. */
+  _pickHostileDrone(sim: InputSimLike, isEnemy: (team: number) => boolean): SimRepairDrone | null {
+    if (!sim.repairDrones?.length || !this.camera?.viewProj) return null;
+    const { width, height } = this._getCanvasRect();
+    let closest: SimRepairDrone | null = null;
+    let radius = clamp(
+      (15 * CAMERA_DEFAULTS.defaultHeight) /
+        Math.max(12, this.camera.height || this.camera.distance || CAMERA_DEFAULTS.defaultHeight),
+      9,
+      28
+    );
+    for (const d of sim.repairDrones) {
+      if (d.ownerUnitId == null || d.hp <= 0 || !isEnemy(d.team) || !this._isWorldVisible(sim, d.x, d.z)) continue;
+      const p = projectToScreen(d.x, d.y, d.z, this.camera.viewProj, width, height);
+      if (!p?.visible) continue;
+      const dist = Math.hypot(p.x - this.pointerClientX, p.y - this.pointerClientY);
+      if (dist < radius) {
+        radius = dist;
+        closest = d;
+      }
+    }
+    return closest;
   }
 
   _pickUnitAtScreen(

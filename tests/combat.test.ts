@@ -1076,7 +1076,19 @@ test('Tow-Rig tow + alloy salvage, Leviathan command aura, Compound Lockdown 60%
 
   const lev = must(sim.spawnUnit(0, 'leviathan', ref.x + 12, ref.z));
   const wing = must(sim.spawnUnit(0, 'tank', lev.x + 3, lev.z));
-  assert.ok((s.getLeviathanAura(wing).damageMult ?? 0) >= 1.15, 'Leviathan grants +15% command aura to nearby allies');
+  assert.equal(lev.weapon, null);
+  assert.equal(s.getLeviathanAura(lev).active, false);
+  assert.equal(s.getLeviathanAura(wing).damageMult, 1.3);
+  assert.equal(s.getLeviathanAura(wing).armorMult, 4 / 3);
+  wing.x = lev.x + 30;
+  wing.z = lev.z;
+  assert.equal(s.getLeviathanAura(wing).active, true);
+  wing.x += 0.01;
+  assert.equal(s.getLeviathanAura(wing).active, false);
+  wing.x -= 1;
+  lev.empTimer = 0.1;
+  assert.equal(s.getLeviathanAura(wing).active, false);
+  lev.empTimer = 0;
 
   assert.ok(sim.executeNetCommand(0, 'triggerLockdown', { buildingId: ref.id }));
   const hp0 = ref.hp;

@@ -13,6 +13,9 @@ import {
   normalizeGauntletConfig,
 } from '../config.js';
 import { coreDelayAllowed, executeCoreDelay } from '../coreDelay.js';
+import { canDecommissionLeviathan } from './commandCore.js';
+import { canTargetHeavyDrone } from './logisticsTriage.js';
+import { copySupportState, droneStatus } from './supportState.js';
 import { availableWonderSapper } from './structureRepair.js';
 import {
   MAPGEN_VERSION,
@@ -801,6 +804,8 @@ const r2 = (n: number | undefined): number => Math.round((n || 0) * 100) / 100;
 
 function packUnitStatus(u: SimUnitState, defaultPopCost: number | undefined): Record<string, unknown> | null {
   let fields: Record<string, unknown> | null = null;
+  const support = copySupportState(u);
+  if (support) (fields ??= {}).support = support;
   if ((u.maxShieldHp ?? 0) > 0) {
     (fields ??= {}).sh = r1(u.shieldHp ?? 0);
     fields.msh = r1(u.maxShieldHp);
@@ -1033,6 +1038,10 @@ export const netCommandsMethods = {
         }
         return null;
       }
+      case 'decommissionLeviathan':
+        return typeof p.unitId === 'number' && canDecommissionLeviathan(this, team, p.unitId)
+          ? null
+          : { code: 'REJECTED' };
       case 'sacrificeCore':
         return coreDelayAllowed(this, team, p) ? null : { code: 'REJECTED' };
       case 'stop':
@@ -1176,6 +1185,12 @@ export const netCommandsMethods = {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
         const targetId = p.targetId ?? p.id;
         if (ids.length === 0 || (typeof targetId !== 'number' && typeof targetId !== 'string')) return false;
+        const drone = typeof targetId === 'number' ? this.repairDroneById.get(targetId) : null;
+        if (
+          drone?.ownerUnitId != null &&
+          (!canTargetHeavyDrone(this, team, drone) || !ids.some((id) => this.unitById.get(id)?.weapon?.canHitAir))
+        )
+          return false;
         this.issueAttack(ids, targetId, { queue: Boolean(p.queue) });
         return true;
       }
@@ -1404,7 +1419,10 @@ export const netCommandsMethods = {
       }
 
       case 'pickupRelic': {
-        const ids = ownUnitIds(p.unitIds ?? p.ids);
+        const ids = ownUnitIds(p.unitIds ?? p.ids).filter((id) => {
+          const type = this.unitById.get(id)?.type;
+          return type !== 'logistics' && type !== 'leviathan';
+        });
         if (ids.length === 0 || !this.relics) return false;
         const r = this.relics.relics?.find(
           (item) =>
@@ -1427,11 +1445,16 @@ export const netCommandsMethods = {
         if (!this.relics) return false;
         let dropped = false;
         for (let i = 0; i < ids.length; i++) {
-          if (this.relics.dropFromCarrier(ids[i], 'manual')) dropped = true;
+          if (this.unitById.get(ids[i])?.type !== 'leviathan' && this.relics.dropFromCarrier(ids[i], 'manual'))
+            dropped = true;
         }
         return dropped;
       }
 
+      case 'decommissionLeviathan':
+        return (
+          typeof p.unitId === 'number' && Number.isSafeInteger(p.unitId) && this.decommissionLeviathan(team, p.unitId)
+        );
       case 'sacrificeCore':
         return executeCoreDelay(this, team, p);
 
@@ -1728,6 +1751,7 @@ export const netCommandsMethods = {
         })),
         droid: (t.queues?.droid || []).map((q) => ({ type: q.type, progress: r2(q.progress), buildTime: q.buildTime })),
         vehicle: (t.queues?.vehicle || []).map((q) => ({
+          ...(q.commandCoreId != null ? { commandCoreId: q.commandCoreId, cost: q.cost, alloyCost: q.alloyCost } : {}),
           type: q.type,
           progress: r2(q.progress),
           buildTime: q.buildTime,
@@ -1852,7 +1876,12 @@ export const netCommandsMethods = {
     for (let i = 0; i < this.repairDrones.length; i++) {
       const d = this.repairDrones[i];
       if (!d || d.hp <= 0) continue;
-      repairDrones.push([d.id, d.team, d.depotId, ...packCommonRepairDroneFields(d, r2)]);
+      const row = [d.id, d.team, d.depotId, ...packCommonRepairDroneFields(d, r2)];
+      if (d.ownerUnitId != null || d.recentHullDamage?.length || d.empTimer) {
+        row[7] = d.hp;
+        row.push(droneStatus(d));
+      }
+      repairDrones.push(row);
     }
 
     const unitRepairDrones: unknown[][] = [];
@@ -1867,6 +1896,7 @@ export const netCommandsMethods = {
         d.slotCount,
         ...packCommonRepairDroneFields(d, r2),
         r2(d.orbitSeed),
+        ...(d.recentHullDamage?.length ? [d.recentHullDamage.slice()] : []),
       ]);
     }
 

@@ -111,6 +111,7 @@ import { harvesterMethods } from './sim/harvesters.js';
 import { combatMethods } from './sim/combat.js';
 import { weaponsAndProjectilesMethods } from './sim/weaponsAndProjectiles.js';
 import { repairDronesMethods } from './sim/repairDrones.js';
+import { updateLogistics } from './sim/logistics.js';
 import { combatDamageMethods } from './sim/combatDamage.js';
 import { commandsMethods } from './sim/commands.js';
 import { stepAirlifts } from './sim/airlift.js';
@@ -158,6 +159,7 @@ export interface SimTeamState extends TeamState {
 }
 
 export interface SimWaypoint {
+  supportOrder?: UnitState['supportOrder'];
   x: number;
   z: number;
   attackMove?: boolean;
@@ -344,6 +346,12 @@ export interface SimBuildingState extends BuildingState, SimBuildingFactionStatu
 }
 
 export interface SimRepairDrone {
+  ownerUnitId?: number;
+  slotIndex?: number;
+  lockTime?: number;
+  approachTime?: number;
+  approachDistance?: number;
+  recentHullDamage?: number[];
   id: number;
   kind: 'repair_drone';
   team: number;
@@ -381,6 +389,7 @@ export interface SimRepairDrone {
 }
 
 export interface SimUnitRepairDrone {
+  recentHullDamage?: number[];
   id: number;
   kind: 'unit_repair_drone';
   team: number;
@@ -1192,6 +1201,10 @@ export interface SimSerializableSubsystem {
 }
 
 export interface SimRelicSystem extends SimSerializableSubsystem {
+  trySocket: (unit: SimUnitState, building: SimBuildingState, decommission?: boolean) => unknown;
+  getMaxTeamCores: () => number;
+  getTeamCoreCount: (team: number) => number;
+  installCommandCore: (unit: SimUnitState, coreId: number) => boolean;
   sacrifices: number[];
   replenishAt: number;
   sacrificeCore: (team: number, id: number) => boolean;
@@ -1360,7 +1373,7 @@ export interface SimStrategySystem extends SimSerializableSubsystem {
   towAuto?: { isRetreating?: (rigId: number) => boolean; [key: string]: unknown };
   getLogisticsBoost?: (team: number) => number;
   getAdjacencyBonus?: (building: SimBuildingState) => StrategyAdjacencyBonuses | null;
-  getLeviathanAura?: (unit: SimUnitState) => LeviathanAuraBonuses | null;
+  getLeviathanAura?: (unit: SimUnitState | SimRepairDrone | SimUnitRepairDrone) => LeviathanAuraBonuses | null;
   getBlueprintBuff?: (team: number) => BlueprintBuff | null;
   isBuildingLockedDown?: (building: SimBuildingState) => boolean;
   isBuildingSabotaged?: (building: SimBuildingState) => boolean;
@@ -2758,6 +2771,7 @@ export class Simulation {
     if (this.tick % 2 === 0 || this.tick === 1) {
       this._updateFog();
     }
+    if (!cinLocked) updateLogistics(this, stepDt);
     if (this.tick % 10 === 0) {
       this._checkLocalAlerts();
     }

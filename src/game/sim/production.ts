@@ -2,6 +2,14 @@
  * Unit/building production queues, research upgrades, veterancy promotion, unit spawning, and visual queue sync.
  */
 
+import {
+  commandCoreOffer,
+  decommissionTarget,
+  queuedPopulation,
+  retireCommandVehicle,
+  validCommandCore,
+} from './commandCore.js';
+import { LOGISTICS } from './logisticsConfig.js';
 import { movementHeight } from './movementHeight.js';
 import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
@@ -349,16 +357,19 @@ export const productionMethods = {
     if (!this.hasPrereqs(team, def.prereq)) {
       return { code: 'MISSING_PREREQ', missing: this._missingPrereqs(team, def.prereq) };
     }
-    const popCost = def.popCost ?? 1;
+    const order = type === 'leviathan' ? commandCoreOffer(this, team) : null;
+    if (order?.coreId === null) return { code: 'MISSING_PREREQ', missing: ['singularity_core'] };
+    const popCost = order?.popCost ?? def.popCost ?? 1;
     const pop = this.getPopUsage(team);
-    if (!mcvExempt && pop.used + pop.queued + popCost > pop.cap) {
+    if (popCost > 0 && !mcvExempt && pop.used + pop.queued + popCost > pop.cap) {
       return { code: 'POP_CAP', have: pop.cap - pop.used - pop.queued, need: popCost };
     }
     const twinMult = isChitinTwinMantis(this, team, type) ? 1.45 : 1.0;
+    const price = order ?? def;
     return this._fundsFailure(
       team,
-      this.getEffectiveCost(team, Math.round(def.cost * twinMult), 'unit'),
-      this.getEffectiveCost(team, Math.round((def.alloyCost || 0) * twinMult), 'unit')
+      this.getEffectiveCost(team, Math.round(price.cost * twinMult), 'unit'),
+      this.getEffectiveCost(team, Math.round((price.alloyCost || 0) * twinMult), 'unit')
     );
   },
 
@@ -395,9 +406,9 @@ export const productionMethods = {
       ) {
         if (category !== 'building') {
           const uDefCheck = resolveUnitDef(type, tsCheck.faction);
-          const popCost = uDefCheck?.popCost ?? 1;
+          const popCost = type === 'leviathan' ? commandCoreOffer(this, team).popCost : (uDefCheck?.popCost ?? 1);
           const pop = this.getPopUsage(team);
-          if (!this.isMcvPopCapExempt(team, type) && pop.used + pop.queued + popCost > pop.cap) {
+          if (popCost > 0 && !this.isMcvPopCapExempt(team, type) && pop.used + pop.queued + popCost > pop.cap) {
             if (this._simInitialized && this.time - (this._popCapWarnAt ?? -999) >= 3.0) {
               this._popCapWarnAt = this.time;
               const yard = this.buildings.find((b) => b.team === team && b.type === 'yard' && b.hp > 0);
@@ -433,9 +444,10 @@ export const productionMethods = {
         }
         const costKind = category === 'building' ? 'building' : 'unit';
         const twinMult = category !== 'building' && isChitinTwinMantis(this, team, type) ? 1.45 : 1.0;
+        const price = type === 'leviathan' ? commandCoreOffer(this, team) : defCheck;
         if (
-          tsCheck.credits < this.getEffectiveCost(team, Math.round(defCheck.cost * twinMult), costKind) ||
-          (tsCheck.alloy ?? 0) < this.getEffectiveCost(team, Math.round((defCheck.alloyCost || 0) * twinMult), costKind)
+          tsCheck.credits < this.getEffectiveCost(team, Math.round(price.cost * twinMult), costKind) ||
+          (tsCheck.alloy ?? 0) < this.getEffectiveCost(team, Math.round((price.alloyCost || 0) * twinMult), costKind)
         ) {
           this._emitInsufficientFunds(team);
         }
@@ -447,8 +459,11 @@ export const productionMethods = {
     const def = category === 'building' ? resolveBuildingDef(type, ts.faction) : resolveUnitDef(type, ts.faction);
     if (!def) return false;
     const twinMult = category !== 'building' && isChitinTwinMantis(this, team, type) ? 1.45 : 1.0;
-    const creditCost = this.getEffectiveCost(team, Math.round(def.cost * twinMult), costKind);
-    const alloyCost = this.getEffectiveCost(team, Math.round((def.alloyCost || 0) * twinMult), costKind);
+    const order = type === 'leviathan' ? commandCoreOffer(this, team) : null;
+    if (order?.coreId === null) return false;
+    const price = order ?? def;
+    const creditCost = this.getEffectiveCost(team, Math.round(price.cost * twinMult), costKind);
+    const alloyCost = this.getEffectiveCost(team, Math.round((price.alloyCost || 0) * twinMult), costKind);
     ts.credits -= creditCost;
     ts.alloy -= alloyCost;
 
@@ -465,11 +480,20 @@ export const productionMethods = {
     const timeMult = category === 'building' ? (this.doomsday?.getBuildTimeMult?.('building', type) ?? 1.0) : 1.0;
     ts.queues[category].push({
       type,
+      ...(order?.coreId != null ? { commandCoreId: order.coreId } : {}),
       cost: creditCost,
       alloyCost,
       progress: 0,
       buildTime: def.buildTime * timeMult,
     });
+    return true;
+  },
+
+  decommissionLeviathan(this: Simulation, team: number, unitId: number): boolean {
+    if (this.isNetClient) return false;
+    const target = decommissionTarget(this, team, unitId);
+    if (!target || !this.relics.trySocket(target.unit, target.socket, true)) return false;
+    retireCommandVehicle(this, target.unit);
     return true;
   },
 
@@ -822,6 +846,14 @@ export const productionMethods = {
         }
       }
 
+      // Catch stale jobs (including saves predating Core reservations) even while every Factory is offline.
+      for (let i = ts.queues.vehicle.length - 1; i >= 0; i--) {
+        const item = ts.queues.vehicle[i];
+        if (item.type === 'leviathan' && !validCommandCore(this, t, item.commandCoreId)) {
+          refundRemovedQueueItem(ts, ts.queues.vehicle, i);
+        }
+      }
+
       // Per-trainer-lane independent queues: multiple buildings multiply speed & spawn round-robin
       if (!ts._trainerRoundRobin) ts._trainerRoundRobin = {};
       for (let li = 0; li < PRODUCTION_LANES.length; li++) {
@@ -873,13 +905,12 @@ export const productionMethods = {
         item.progress += rate * trainerSpeed;
         if (item.progress >= item.buildTime) {
           const uDef = resolveUnitDef(item.type, ts.faction);
-          const popCost = uDef?.popCost ?? 1;
+          const popCost = queuedPopulation(item, uDef?.popCost ?? 1);
           const pop = this.getPopUsage(t);
-          if (!mcvRecovery && pop.used + popCost > pop.cap) {
+          if (popCost > 0 && !mcvRecovery && pop.used + popCost > pop.cap) {
             item.progress = item.buildTime;
             continue;
           }
-          q.splice(activeIdx, 1);
           const rr = ts._trainerRoundRobin[trainerType] || 0;
           const activeTrainer = trainers[rr % trainers.length];
           ts._trainerRoundRobin[trainerType] = (rr + 1) % trainers.length;
@@ -892,6 +923,21 @@ export const productionMethods = {
             ? this.map.tileToWorld(exitTile.tx, exitTile.tz)
             : { x: activeTrainer.x, z: activeTrainer.z + (uDef?.flying ? 0 : activeTrainer.h) };
           const unit = this.spawnUnit(t, item.type, exitWorld.x, exitWorld.z, activeTrainer.turretYaw);
+          if (!unit) {
+            item.progress = item.buildTime;
+            continue;
+          }
+          if (
+            item.type === 'leviathan' &&
+            item.commandCoreId &&
+            !this.relics.installCommandCore(unit, item.commandCoreId)
+          ) {
+            retireCommandVehicle(this, unit);
+            this.stats[t].unitsBuilt--;
+            refundRemovedQueueItem(ts, q, activeIdx);
+            continue;
+          }
+          q.splice(activeIdx, 1);
           const spawnTwin = Boolean(unit && isChitinTwinMantis(this, t, item.type));
           let twinUnit: SimUnitState | null = null;
           if (spawnTwin && unit) {
@@ -1051,7 +1097,7 @@ export const productionMethods = {
       radius: def.radius,
       sight: def.sight + sightBonus,
       radResist,
-      weapon: def.weapon ? { ...def.weapon } : null,
+      weapon: def.weapon && type !== 'leviathan' && type !== 'logistics' ? { ...def.weapon } : null,
       cooldown: DOUBLE_ZERO,
       recoil: DOUBLE_ZERO,
       walkPhase: returning?.walkPhase ?? this.rng.range(0, Math.PI * 2),
@@ -1120,6 +1166,7 @@ export const productionMethods = {
       badScrapCooldown: new Map(),
     };
     initializeUnitStatus(unit);
+    if (type === 'logistics') unit.logisticsSlots = Array<number>(LOGISTICS.droneCount).fill(LOGISTICS.droneHp);
 
     if (type === 'dropship') {
       unit.passengerCount = 0;

@@ -4,6 +4,7 @@
  * Core Vault socketing, 3-tier Faction Apex Protocols, Base Heists, and Ascendance Victory.
  */
 
+import { CORE_SOCKET_DISTANCE, isCommandCoreReserved } from './sim/commandCore.js';
 import { displaceGroundUnit } from './sim/groundMotion.js';
 import { popupText, type PopupText } from './simTextKeys.js';
 import { CORE_DELAY_SECONDS, MAX_CORE_SACRIFICES } from './coreDelay.js';
@@ -17,6 +18,7 @@ import {
   emitWorldPopup,
   findSafeWalkableSpot as findSafeDropSpot,
   getGroundY,
+  getBuildingEdgeDist,
   resolveWorldPos as resolveSpawnCoords,
   type WorldAudioAlertHooks,
   type WorldPathfinderLike,
@@ -102,6 +104,7 @@ export interface RelicTeamBonusesFull extends RelicTeamBonuses {
 
 export interface RelicSimLike extends Omit<SimulationLike, 'map'>, WorldAudioAlertHooks {
   _simInitialized?: boolean;
+  cancelProduction?: (team: number, category: string, index: number) => boolean;
   victoryReason?: string | null;
   mutators?: { relics?: boolean; relicVictory?: boolean; [key: string]: unknown };
   map?: NonNullable<SimulationLike['map']> & {
@@ -190,7 +193,7 @@ export function getVaultTierSpecs(faction = 'ironbloom') {
 
 function isEligibleCarrier(unit: UnitState | null | undefined): unit is UnitState {
   if (!unit || unit.hp <= 0) return false;
-  if (unit.flying) return false;
+  if (unit.flying || unit.type === 'leviathan' || unit.type === 'logistics') return false;
   if (unit.garrisonedIn) return false;
   if (unit.type === 'harvester' || unit.type === 'salvager' || unit.type === 'mcv' || unit.isMcv) return false;
   const def = UNITS?.[unit.type];
@@ -199,17 +202,6 @@ function isEligibleCarrier(unit: UnitState | null | undefined): unit is UnitStat
   if (unit.hasRelicId) return false;
   if ((unit.empTimer || 0) > 1.5) return false;
   return true;
-}
-
-function getBuildingEdgeDist(
-  unit: { x: number; z: number },
-  building: { x: number; z: number; w?: number; h?: number }
-): number {
-  const halfW = (building.w || 2) * TILE_SIZE * 0.5;
-  const halfH = (building.h || 2) * TILE_SIZE * 0.5;
-  const dx = Math.max(0, Math.abs(unit.x - building.x) - halfW);
-  const dz = Math.max(0, Math.abs(unit.z - building.z) - halfH);
-  return Math.hypot(dx, dz);
 }
 
 export class RelicSystem {
@@ -476,8 +468,10 @@ export class RelicSystem {
       unit._baseSpeedBeforeRelic = unit.speed;
     }
     unit.hasRelicId = relic.id;
-    unit.relicSpeedMult = RELIC_CARRIER_SPEED_MULT;
-    unit.speed = (unit._baseSpeedBeforeRelic as number) * RELIC_CARRIER_SPEED_MULT;
+    if (unit.type === 'leviathan') unit.popCost = 0;
+    const speedMult = unit.type === 'leviathan' ? 1 : RELIC_CARRIER_SPEED_MULT;
+    unit.relicSpeedMult = speedMult;
+    unit.speed = (unit._baseSpeedBeforeRelic as number) * speedMult;
     unit.stealthed = false;
     unit.isStealth = false;
     unit.stealthBlocked = true;
@@ -499,6 +493,7 @@ export class RelicSystem {
       }
     }
     unit.hasRelicId = null;
+    if (unit.type === 'leviathan') unit.popCost = UNITS.leviathan.popCost;
     unit.relicSpeedMult = 1.0;
     unit.stealthBlocked = false;
     unit.canBoardTransport = true;
@@ -585,6 +580,8 @@ export class RelicSystem {
       (r) => r.carrierId === unitId || (unitObj?.hasRelicId && r.id === unitObj.hasRelicId)
     );
     if (!relic) return null;
+    const installed = unitObj?.type === 'leviathan';
+    if (installed && reason !== 'killed') return null;
 
     const prevTeam = relic.carrierTeam;
     const rawX = unitObj?.x ?? (typeof unitOrId === 'object' ? unitOrId.x : undefined) ?? relic.x;
@@ -604,7 +601,7 @@ export class RelicSystem {
     relic.exposed = true;
     this._netVer++;
 
-    this._triggerDropShockwave(relic.x, relic.y, relic.z, prevTeam, unitId);
+    if (!installed) this._triggerDropShockwave(relic.x, relic.y, relic.z, prevTeam, unitId);
     this._emitPopup(popupText('popup.coreDropped'), relic.x, relic.z, prevTeam >= 0 ? prevTeam : 0, '#ff9c38');
     this._emitAudio('relic_dropped', { x: relic.x, z: relic.z, reason, relicId: relic.id });
     {
@@ -701,6 +698,7 @@ export class RelicSystem {
    * same remaining inventory. This never touches cargo or an ally's bank. */
   sacrificeCore(team: number, id: number): boolean {
     if (!this.sim.teams?.[team] || (this.sacrifices[team] ?? 0) >= MAX_CORE_SACRIFICES) return false;
+    if (isCommandCoreReserved(this.sim, team, id)) return false;
     const index = this.relics.findIndex(
       (r) => r.id === id && r.socketTeam === team && r.socketBuildingId != null && r.carrierId == null
     );
@@ -750,7 +748,38 @@ export class RelicSystem {
     this.replenishAt = Number.isFinite(data.replenishAt) ? Math.max(0, data.replenishAt ?? 0) : 0;
   }
 
-  trySocket(unit: UnitState, building: BuildingState): RelicEntry | null {
+  /** Convert a vault socket into a public mobile objective without spending the Core. */
+  installCommandCore(unit: UnitState, coreId: number): boolean {
+    if (unit.type !== 'leviathan' || unit.hp <= 0 || unit.hasRelicId != null) return false;
+    const relic = this.relics.find((r) => r.id === coreId);
+    if (!relic || relic.socketTeam !== unit.team || relic.socketBuildingId == null || relic.carrierId != null)
+      return false;
+    relic.socketBuildingId = null;
+    relic.socketTeam = -1;
+    relic.carrierId = unit.id;
+    relic.carrierTeam = unit.team;
+    relic.x = unit.x;
+    relic.y = unit.y;
+    relic.z = unit.z;
+    relic.exposed = true;
+    relic.cooldown = 0;
+    this._applyCarrierModifiers(unit, relic);
+    if (this.ascendance.active) this._resetAscendance(true, this.ascendance.totalCores, this.relics.length);
+    this._netVer++;
+    return true;
+  }
+
+  /** The reservation belongs to the exact socket. Refund its job once before the owner changes. */
+  private cancelCoreReservation(relic: RelicEntry): void {
+    const team = relic.socketTeam;
+    const queue = this.sim.teams?.[team]?.queues?.vehicle;
+    if (!queue) return;
+    const index = queue.findIndex((item) => item.type === 'leviathan' && item.commandCoreId === relic.id);
+    if (index >= 0) this.sim.cancelProduction?.(team, 'vehicle', index);
+  }
+
+  trySocket(unit: UnitState, building: BuildingState, decommission = false): RelicEntry | null {
+    if (unit?.type === 'leviathan' && !decommission) return null;
     if (!unit || !unit.hasRelicId || !building || building.hp <= 0) return null;
     if ((building.buildProgress ?? 1.0) < 1.0) return null;
     if (building.team !== unit.team) return null;
@@ -760,7 +789,7 @@ export class RelicSystem {
     if (!relic) return null;
 
     if (this.getTeamCoreCount(unit.team) >= this.getMaxTeamCores()) return null;
-    if (getBuildingEdgeDist(unit, building) > 4.5) return null;
+    if (getBuildingEdgeDist(unit.x, unit.z, building) > CORE_SOCKET_DISTANCE) return null;
 
     this._clearCarrierModifiers(unit);
     relic.carrierId = null;
@@ -831,6 +860,7 @@ export class RelicSystem {
       const rawZ = (building.z ?? r.z) + Math.sin(angle) * dist;
       const pos = findSafeDropSpot(this.sim, rawX, rawZ, 6);
 
+      this.cancelCoreReservation(r);
       r.socketBuildingId = null;
       r.socketTeam = -1;
       this._placeRelicOnGround(r, pos, 1.0);
@@ -862,7 +892,7 @@ export class RelicSystem {
     if (!(sapper.isEngineer || sapper.type === 'engineer')) return [];
     if (building.type !== 'yard' && building.type !== 'tech') return [];
     if (!this.sim?.isEnemyTeam?.(sapper.team, building.team)) return [];
-    if (getBuildingEdgeDist(sapper, building) > 3.6) return [];
+    if (getBuildingEdgeDist(sapper.x, sapper.z, building) > 3.6) return [];
 
     const socketed = this.relics.filter((r) => r.socketBuildingId === building.id);
     if (socketed.length === 0) return [];
@@ -872,6 +902,7 @@ export class RelicSystem {
 
     for (let i = 0; i < socketed.length; i++) {
       const r = socketed[i];
+      this.cancelCoreReservation(r);
       r.socketBuildingId = null;
       r.socketTeam = -1;
       r.exposed = true;
@@ -1074,7 +1105,13 @@ export class RelicSystem {
       this.dropFromCarrier(unit, 'killed');
     }
     // Chitin Tier 2 Apex Protocol or Hyper-Brood Swarm doctrine: combat units spawn volatile mini-sporelings on death
-    if (unit.type !== 'harvester' && unit.type !== 'salvager' && unit.type !== 'mcv') {
+    if (
+      unit.type !== 'harvester' &&
+      unit.type !== 'salvager' &&
+      unit.type !== 'mcv' &&
+      unit.type !== 'leviathan' &&
+      unit.type !== 'logistics'
+    ) {
       const bonuses = this.getTeamBonuses(unit.team);
       const docSporelings = Boolean(this.sim?.strategy?.getDoctrineBonuses?.(unit.team)?.deathSporelingsAll);
       if (bonuses.spawnSporelingsOnDeath || docSporelings) {
@@ -1261,13 +1298,13 @@ export class RelicSystem {
         }
 
         // Check return to own Yard or Resonance Lab
-        if (this.getTeamCoreCount(carrier.team) < this.getMaxTeamCores()) {
+        if (carrier.type !== 'leviathan' && this.getTeamCoreCount(carrier.team) < this.getMaxTeamCores()) {
           for (let bi = 0; bi < buildings.length; bi++) {
             const b = buildings[bi];
             if (!b || b.hp <= 0 || b.team !== carrier.team) continue;
             if ((b.buildProgress ?? 1.0) < 1.0) continue;
             if (b.type !== 'yard' && b.type !== 'tech') continue;
-            if (getBuildingEdgeDist(carrier, b) <= 4.5) {
+            if (getBuildingEdgeDist(carrier.x, carrier.z, b) <= CORE_SOCKET_DISTANCE) {
               this.trySocket(carrier, b);
               break;
             }
@@ -1283,6 +1320,7 @@ export class RelicSystem {
             r.x = b.x;
             r.y = ny;
             r.z = b.z;
+            if (r.socketTeam !== b.team) this.cancelCoreReservation(r);
             r.socketTeam = b.team;
             dirty = true;
           }
@@ -1548,7 +1586,10 @@ export class RelicSystem {
           if (!u) continue;
           const carried = relicByCarrierId.get(u.id);
           if (carried) {
-            if (u.hasRelicId !== carried.id || u.relicSpeedMult !== RELIC_CARRIER_SPEED_MULT) {
+            if (
+              u.hasRelicId !== carried.id ||
+              u.relicSpeedMult !== (u.type === 'leviathan' ? 1 : RELIC_CARRIER_SPEED_MULT)
+            ) {
               this._applyCarrierModifiers(u, carried);
             }
           } else if (u.hasRelicId != null) {

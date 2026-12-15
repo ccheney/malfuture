@@ -11,6 +11,8 @@ import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { airliftMethods } from './airlift.js';
 import { inDropshipRange } from './airliftRules.js';
 import { canAttackLayer } from './airCombat.js';
+import { isSupportVehicle, supportFormation, readSupportOrder } from './supportOrders.js';
+import { canTargetHeavyDrone } from './logisticsTriage.js';
 import { groundMoveCode } from './movementHeight.js';
 import {
   assignHarvesterCrystalPath,
@@ -90,6 +92,7 @@ export function serializeWaypoints(
     if (!wp || !Number.isFinite(wp.x) || !Number.isFinite(wp.z)) continue;
     const item: Record<string, unknown> = { x: r2(wp.x), z: r2(wp.z) };
     if (wp.attackMove) item.attackMove = true;
+    if (wp.supportOrder) item.supportOrder = readSupportOrder(wp.supportOrder);
     if (wp.kind && wp.kind !== 'move') item.kind = wp.kind;
     if (wp.targetId != null) item.targetId = wp.targetId;
     if (typeof wp.tx === 'number' && Number.isFinite(wp.tx)) item.tx = wp.tx;
@@ -120,6 +123,7 @@ export function restoreWaypoints(raw: unknown): ExtendedWaypoint[] {
       z: item.z,
       attackMove: Boolean(item.attackMove),
     };
+    if (item.supportOrder) wp.supportOrder = readSupportOrder(item.supportOrder);
     if (
       item.kind === 'move' ||
       item.kind === 'attack' ||
@@ -184,6 +188,7 @@ export const commandsMethods = {
     let changed = false;
     forEachLivingUnit(this, unitIds, (u) => {
       u.stance = stance;
+      if (stance === 'hold' && isSupportVehicle(u.type)) this.issueStop(u.id);
       if (stance === 'guard') {
         u.guardAnchor = { x: u.x, z: u.z };
       } else {
@@ -226,10 +231,13 @@ export const commandsMethods = {
     if (unitsToOrder.length === 0) return;
 
     const cols = Math.ceil(Math.sqrt(unitsToOrder.length));
+    const support = attackMove ? supportFormation(unitsToOrder, gx, gz, queue) : undefined;
     const spacing = 1.9;
 
     for (let i = 0; i < unitsToOrder.length; i++) {
       const u = unitsToOrder[i];
+      if (attackMove && u.stance === 'hold' && isSupportVehicle(u.type)) continue;
+      const order = support?.get(u.id);
       const row = Math.floor(i / cols);
       const col = i % cols;
       const offX = (col - (cols - 1) * 0.5) * spacing;
@@ -241,10 +249,15 @@ export const commandsMethods = {
       const isBusy = isUnitBusyForQueue(u);
       if (queue && isBusy) {
         const wp: ExtendedWaypoint = { x: tx, z: tz, attackMove, kind: 'move' };
+        if (order) wp.supportOrder = order;
         u.waypoints.push(wp);
         u.patrolPoints = [];
       } else {
-        startUnitMove(u, tx, tz, this._computePathForUnit(u, tx, tz), attackMove);
+        startUnitMove(u, tx, tz, order ? [] : this._computePathForUnit(u, tx, tz), attackMove);
+        if (order) {
+          u.supportOrder = order;
+          u.moveGoal = null;
+        }
       }
     }
   },
@@ -357,6 +370,7 @@ export const commandsMethods = {
       }
       if (target.kind === 'building' && this.isAllyTeam(u.team, target.team)) return;
       if (!u.weapon || !canAttackLayer(u.weapon, target.flying)) return;
+      if (!canTargetHeavyDrone(this, u.team, target)) return;
       if (typeof target.team === 'number' && this.isEnemyTeam(u.team, target.team)) {
         const concealed =
           target.kind === 'unit'

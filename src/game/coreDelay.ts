@@ -1,4 +1,5 @@
 import type { Simulation } from './simulation.js';
+import { isCommandCoreReserved } from './sim/commandCore.js';
 import { WORLD_SIZE } from '../engine/math.js';
 import { formatSimTextFallback, simText } from './simTextKeys.js';
 
@@ -72,6 +73,7 @@ export function coreDelayOffer(world: unknown, team: number, kind: DelayKind): O
     coreId = 0;
   for (const r of sim.relics?.relics ?? []) {
     if (r.socketTeam !== team || r.socketBuildingId == null || r.carrierId != null) continue;
+    if (isCommandCoreReserved(sim, team, r.id)) continue;
     banked++;
     if (!coreId || r.id < coreId) coreId = r.id;
   }

@@ -47,6 +47,9 @@ import { coverFieldMultiplierAfterWall, getCoverDamageMultiplier } from './comba
 import { combatCueTeam } from './combatCues.js';
 import { losePassengers } from './airlift.js';
 import { isAirOnly } from './airCombat.js';
+import { loseFlight } from './logistics.js';
+import { noteHullDamage } from './logisticsTriage.js';
+import { isSupportVehicle } from './supportOrders.js';
 import {
   applyRadiusFalloff,
   ensureUnitSpatialGrid,
@@ -176,12 +179,22 @@ export const combatDamageMethods = {
     }
     if (target.kind === 'repair_drone') {
       const mult = weaponInfo?.bonusVsAir || 1.0;
-      this.damageRepairDrone(target, baseDmg * mult, attacker);
+      this.damageRepairDrone(
+        target,
+        baseDmg * mult,
+        attacker,
+        Boolean(weaponInfo && 'bypassArmor' in weaponInfo && weaponInfo.bypassArmor)
+      );
       return;
     }
     if (target.kind === 'unit_repair_drone') {
       const mult = weaponInfo?.bonusVsAir || 1.0;
-      this.damageUnitRepairDrone(target, baseDmg * mult, attacker);
+      this.damageUnitRepairDrone(
+        target,
+        baseDmg * mult,
+        attacker,
+        Boolean(weaponInfo && 'bypassArmor' in weaponInfo && weaponInfo.bypassArmor)
+      );
       return;
     }
     let mult = 1.0;
@@ -487,6 +500,7 @@ export const combatDamageMethods = {
     }
     const prevHp = unit.hp;
     unit.hp -= finalAmount;
+    noteHullDamage(this, unit, finalAmount);
     const realUnitDamage = Math.min(prevHp, finalAmount) + shieldAbsorbed;
     if (realUnitDamage > 0 && !unit.isDecoy && !meta.isRadiation) {
       awardUnitVetXp(this, attacker, unit.team, realUnitDamage);
@@ -683,6 +697,7 @@ export const combatDamageMethods = {
   ): void {
     if (unit._deadHandled) return;
     unit._deadHandled = true;
+    if (unit.type === 'logistics') loseFlight(this, unit);
     this._clearUnitRepairDronesForOwner(unit.id, true);
     unit.hp = 0;
     // Glassbone Mirage Decoys vanish cleanly without kill stats, wreckage, or bounties.
@@ -717,6 +732,7 @@ export const combatDamageMethods = {
     beginUnitBreakup(this, unit, finish, combatCueTeam(attacker));
     const blastProfile = this._getBlastProfile(unit);
     const isVehicle = unit.category === 'vehicle';
+    const support = isSupportVehicle(unit.type);
     const isHeavyVehicle =
       unit.type === 'tank' ||
       unit.type === 'siege' ||
@@ -811,7 +827,7 @@ export const combatDamageMethods = {
       } else if (isHeavyVehicle) {
         this._applyCollateralAoE(unit.x, unit.z, 3.6, 35, attacker, unit.id);
         this._damageNearbyProps(unit.x, unit.z, 3.6, 55, attacker);
-      } else {
+      } else if (!support) {
         this._damageNearbyProps(unit.x, unit.z, 2.8, 30, attacker);
       }
     }
@@ -822,13 +838,14 @@ export const combatDamageMethods = {
     }
     if (!unit.flying) dropUnitSalvage(this, unit, isVehicle, attacker?.team);
     const mechSim = this as unknown as FactionMechanicsSimLike;
-    if (!unit.flying) triggerRustbornNitroCoreBlast(mechSim, unit, attacker);
+    // A support chassis cannot be converted into an offensive death burst by a doctrine.
+    if (!unit.flying && !support) triggerRustbornNitroCoreBlast(mechSim, unit, attacker);
     awardRustbornRaidBounty(mechSim, unit, attacker);
     claimRustbornBountyMark(mechSim, unit);
-    spawnChitinDeathSporelings(mechSim, unit);
+    if (!support) spawnChitinDeathSporelings(mechSim, unit);
     digestChitinBiomass(mechSim, unit, attacker);
     this.relics?.onUnitDeath?.(unit);
-    if (!unit.flying && isVolatileWreck(this, unit.team)) {
+    if (!unit.flying && !support && isVolatileWreck(this, unit.team)) {
       this._applyCollateralAoE(unit.x, unit.z, 3.2, 65, unit, unit.id, 0, true);
     }
   },

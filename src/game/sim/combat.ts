@@ -32,6 +32,8 @@ import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { canAttackLayer } from './airCombat.js';
 import { getPreyChaseSpeedMult, getSiegeAnchorModifiers } from './factionMechanics.js';
 import { isUnitInCombatForSelfRepair } from './repairDrones.js';
+import { stepSupportOrder } from './supportOrders.js';
+import { canTargetHeavyDrone } from './logisticsTriage.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
 import { accumulateSeparationPush } from '../pathfinding.js';
 import {
@@ -675,7 +677,7 @@ export const combatMethods = {
 
       if (kind === 'attack') {
         const target = nextWp.targetId != null ? this.findEntityById(nextWp.targetId) : null;
-        if (!target || target.hp <= 0) {
+        if (!target || target.hp <= 0 || !canTargetHeavyDrone(this, u.team, target)) {
           continue;
         }
         if (u.isEngineer && target.kind === 'building') {
@@ -769,7 +771,9 @@ export const combatMethods = {
 
       u.moveGoal = { x: nextWp.x, z: nextWp.z };
       u.attackMove = !!nextWp.attackMove;
-      u.path = this._computePathForUnit(u, nextWp.x, nextWp.z);
+      u.supportOrder = nextWp.supportOrder;
+      u.path = u.supportOrder ? [] : this._computePathForUnit(u, nextWp.x, nextWp.z);
+      if (u.supportOrder) u.moveGoal = null;
       u.state = nextWp.attackMove ? 'ATTACK_MOVE' : 'MOVING';
       u.guardAnchor = u.stance === 'guard' ? { x: nextWp.x, z: nextWp.z } : null;
       u.stuckTimer = 0;
@@ -938,6 +942,10 @@ export const combatMethods = {
   },
 
   _updateCombatUnit(this: Simulation, u: SimUnitState, dt: number): void {
+    if (u.supportOrder && u.state === 'ATTACK_MOVE') {
+      stepSupportOrder(this, u, dt);
+      return;
+    }
     // Chitin Cocoon Morph immobilizes unit while transforming into its apex form.
     if (u.morphing || (u.morphProgress ?? 0) > 0) {
       u.vx = 0;
@@ -1032,6 +1040,7 @@ export const combatMethods = {
       (target.hp <= 0 ||
         !weapon ||
         !canAttackLayer(weapon, target.flying) ||
+        !canTargetHeavyDrone(this, u.team, target) ||
         targetConcealed ||
         (target.kind === 'building' && this.isAllyTeam(u.team, target.team)))
     ) {
@@ -1062,14 +1071,17 @@ export const combatMethods = {
 
     // 3. Pure MOVING (ignores chasing, fires opportunistically within range)
     if (u.state === 'MOVING') {
+      u._engagedTargetId = null;
       const arrived = this._followPath(u, dt);
       if (arrived) {
         this._advanceWaypointOrPatrol(u);
       }
       if (weapon) {
         const opp = this._findBestTarget(u.x, u.z, u.team, effWeaponRange, weapon, u);
-        if (opp) this._aimAndFire(u, opp, dt);
-        else u.turretYaw = lerpAngle(u.turretYaw, u.yaw, clamp(u.turnRate * dt, 0, 1));
+        if (opp) {
+          u._engagedTargetId = opp.id;
+          this._aimAndFire(u, opp, dt);
+        } else u.turretYaw = lerpAngle(u.turretYaw, u.yaw, clamp(u.turnRate * dt, 0, 1));
       }
       return;
     }
@@ -1626,6 +1638,7 @@ function findSecondaryTarget(
     for (let i = 0; i < sim.repairDrones.length; i++) {
       const d = sim.repairDrones[i];
       if (!d || d.hp <= 0 || !sim.isEnemyTeam(team, d.team)) continue;
+      if (!canTargetHeavyDrone(sim, team, d)) continue;
       if (mission?.kind === 'wonder' && rivalResponder(sim, team, mission, d.team)) continue;
       const score = distanceInRange(d, x, z, minRange, maxRange + (d.radius || 0.45)) + 3.0;
       if (score < bestScore) {

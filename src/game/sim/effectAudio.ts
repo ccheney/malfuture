@@ -53,6 +53,7 @@ function queueRank(cue: SimBusAudioEvent): number {
     case 'superweapon_ready':
       return 3;
     case 'repair_weld':
+    case 'logistics_lock':
     case 'harvest_spark':
     case 'scrap_sift':
     case 'scrap_bolt':
@@ -67,6 +68,7 @@ function queueRank(cue: SimBusAudioEvent): number {
     case 'droid_break':
     case 'drone_launch':
     case 'drone_return':
+    case 'logistics_down':
       return 1;
     case 'explosion':
       return cue.size === 'small' || cue.blastKind === 'debris_puff' ? 1 : 2;

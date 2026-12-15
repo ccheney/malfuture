@@ -34,6 +34,7 @@ import {
 } from './types.js';
 import { versionMismatchError } from './versionRefusal.js';
 import type { SimKeyframe } from './sim/serialization.js';
+import type { SimRepairDrone } from './simulation.js';
 
 export const REPLAY_FORMAT = 'malfreplay';
 export const REPLAY_VERSION = 2;
@@ -59,8 +60,9 @@ export const REPLAY_VERSION = 2;
  * 2.11.0: crossing movement, faction responses and coordinated victory objectives.
  * 2.12.0: teams can sacrifice banked Cores to delay hostile victory clocks and neutral Cores replenish.
  * 2.13.0: Repairs consume Alloy, Wonders need crews or depot drones and teams pay VTX upkeep.
+ * 2.14.0: Armored repair drones, command fields, installed Cores and support formations.
  */
-export const REPLAY_SIM_VERSION = '2.13.0';
+export const REPLAY_SIM_VERSION = '2.14.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {
@@ -836,6 +838,7 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
   type DelayClock = { active?: boolean; team?: number; timeLeft?: number; buildingId?: number | null };
   const simAny = sim as ReplaySimLike & {
     nextId?: number;
+    repairDrones?: SimRepairDrone[];
     relics?: { sacrifices?: number[]; replenishAt?: number } | null;
     strategy?: { wonderVictory?: DelayClock };
     worldMechanics?: { sacredVictory?: DelayClock };
@@ -873,6 +876,12 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     feedInt(t.id ?? i);
     feedInt(t.credits ?? 0);
     feedInt(t.alloy ?? 0);
+    for (const item of t.queues?.vehicle ?? []) {
+      if (item.commandCoreId == null) continue;
+      feedStr('reservedCore');
+      feedInt(item.commandCoreId);
+      feedInt(item.progress * 100);
+    }
     if (t.upkeepPerMinute || t.upkeepShortfallSec) {
       feedStr('upkeep');
       feedInt(Math.round((t.upkeepPerMinute ?? 0) * 1000));
@@ -915,6 +924,19 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     feedInt(Math.round(((u as { shieldHp?: number }).shieldHp ?? 0) * 10));
     feedInt(Math.round(((u as { cargo?: number }).cargo ?? 0) * 10));
     if (u.boardTargetId != null) feedInt(u.boardTargetId);
+    if (u.type === 'leviathan') feedInt(u.hasRelicId ?? 0);
+    if (u.logisticsSlots) {
+      for (const hp of u.logisticsSlots) feedInt(hp * 100);
+      feedInt((u.logisticsCooldown ?? 0) * 1000);
+      feedInt((u.logisticsRebuild ?? 0) * 1000);
+      feedInt((u.logisticsDry ?? 0) * 1000);
+    }
+    if (u.supportOrder) {
+      feedStr('column');
+      feedInt(u.supportOrder.x * 100);
+      feedInt(u.supportOrder.z * 100);
+      for (const id of u.supportOrder.escortIds) feedInt(id);
+    }
     if (u.type === 'dropship') {
       feedInt((u.liftCooldown ?? 0) * 1000);
       feedInt((u.liftOrigin?.x ?? 0) * 100);
@@ -931,6 +953,22 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
         feedInt(passenger.popCost * 2);
       }
     }
+  }
+
+  for (const d of simAny.repairDrones ?? []) {
+    if (d.ownerUnitId == null || d.hp <= 0) continue;
+    feedStr('heavyDrone');
+    feedInt(d.id);
+    feedInt(d.ownerUnitId);
+    feedInt(d.slotIndex ?? 0);
+    feedInt(d.hp * 100);
+    feedInt(d.x * 100);
+    feedInt(d.z * 100);
+    feedStr(d.phase);
+    feedInt(typeof d.targetId === 'number' ? d.targetId : 0);
+    feedInt((d.lockTime ?? 0) * 1000);
+    feedInt((d.empTimer ?? 0) * 1000);
+    feedInt(d.beamActive ? 1 : 0);
   }
 
   const buildings = Array.isArray(sim.buildings)

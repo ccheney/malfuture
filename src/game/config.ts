@@ -411,9 +411,9 @@ export const REPAIR_CONFIG = {
 };
 
 export function getUnitSelfRepairDroneCount(
-  def: { category?: string; radius?: number; hp?: number; popCost?: number } | null | undefined
+  def: { id?: string; category?: string; radius?: number; hp?: number; popCost?: number } | null | undefined
 ): number {
-  if (!def || def.category !== 'vehicle') return 0;
+  if (!def || def.category !== 'vehicle' || def.id === 'logistics') return 0;
   const hp = def.hp ?? 0;
   const r = def.radius ?? 0;
   const pop = def.popCost ?? 0;
@@ -1886,6 +1886,32 @@ export const UNITS: Record<string, UnitDef> = {
     },
     desc: 'Unarmed transport for 4 infantry. Loaded radius 48u. Refuels for 25s after landing. Passengers die in a crash.',
   },
+  logistics: {
+    id: 'logistics',
+    name: 'Combat Logistics Rig',
+    short: 'LOGISTICS',
+    tier: 2,
+    category: 'vehicle',
+    uiCategory: 'drone_air',
+    trainer: 'factory',
+    prereq: ['factory', 'radar'],
+    cost: 1000,
+    alloyCost: 280,
+    popCost: 3,
+    buildTime: 15,
+    hp: 1000,
+    speed: 5.4,
+    turnRate: 4.5,
+    radius: 0.86,
+    sight: 10,
+    radResist: 0.85,
+    weapon: null,
+    factionOverrides: {
+      aurelia: { movementClass: 'hover', canCrossWater: true, maglev: true, hoverOffset: 0.42 },
+      glassbone: { movementClass: 'hover', canCrossWater: true, maglev: true, hoverOffset: 0.42 },
+    },
+    desc: 'Three armored drones repair allied units and drones under fire. Uses Alloy.',
+  },
   swarmer: {
     id: 'swarmer',
     name: 'Hive Carrier',
@@ -2031,6 +2057,7 @@ export const UNIT_ORDER = [
   'siege',
   'railgun',
   'swarmer',
+  'logistics',
   'empwalker',
   'gunship',
   'interceptor',

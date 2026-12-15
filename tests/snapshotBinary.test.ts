@@ -219,12 +219,12 @@ test('binary-only rooms refuse incompatible formats before gameplay', () => {
   const errors: Error[] = [];
   const host = new P2PRoom({ onError: (err) => errors.push(err) });
   host.role = 'host';
-  for (const snapshotCodec of [undefined, 99]) {
+  for (const snapshotCodec of [undefined, 1, 99]) {
     const peer = channel(host, 'guest', 'guest');
     peer.dc.onmessage?.({ data: JSON.stringify({ __p2p: 'hello', snapshotCodec }) });
     assert.equal(host.getPeers().length, 0);
   }
-  assert.equal(errors.length, 2);
+  assert.equal(errors.length, 3);
 });
 
 test('binary-only rooms reject guest snapshot input and respect whole-snapshot backpressure', () => {
@@ -235,7 +235,7 @@ test('binary-only rooms reject guest snapshot input and respect whole-snapshot b
   const ids = ['modern'];
   const snap = fixture();
   assert.equal(modern.dc.binaryType, 'arraybuffer');
-  assert.equal(modern.hello.snapshotCodec, 1);
+  assert.equal(modern.hello.snapshotCodec, 2);
   assert.deepEqual(host.sendSnapshotGroup(ids, snap).delivered, ids);
   const binary = modern.writes[0];
   assert.ok(binary instanceof ArrayBuffer);

@@ -105,6 +105,8 @@ function revealSharedTeamVision(sim: Simulation, fog: SimFog, teamId: number, fa
     for (let i = 0; i < sim.relics.relics.length; i++) {
       const r = sim.relics.relics[i];
       if (r && (r.exposed || r.carrierId != null)) {
+        // The installed Core still has its public beacon. It does not scout for opponents.
+        if (r.carrierId != null && sim.unitById.get(r.carrierId)?.type === 'leviathan') continue;
         fog.revealCircle(r.x / TILE_SIZE, r.z / TILE_SIZE, 3);
       }
     }

@@ -243,7 +243,9 @@ function tileToWorldFallback(map: WaveSimLike['map'], tx: number, tz: number): {
 function getUnitBudgetCost(unitType: string, factionId: FactionId): number {
   const def = UNITS[unitType];
   if (!def) return 200;
-  const base = (def.cost || 150) + (def.alloyCost || 0) * 0.5;
+  // Scripted flagships have no Core or offensive output. Preserve their wave allocation
+  // independently of the skirmish price so the first boss can still bring an escort.
+  const base = def.isLeviathan ? 3625 : (def.cost || 150) + (def.alloyCost || 0) * 0.5;
   const fac = FACTIONS[factionId];
   const mult = fac?.unitCostMult ?? fac?.costMult ?? 1.0;
   return Math.max(80, Math.round(base * mult));
@@ -861,6 +863,9 @@ export class WaveSurvivalSystem {
       remaining -= chosen.cost;
     }
 
+    if (isBoss && !rolled.some((item) => UNITS[item.unitType]?.weapon)) {
+      rolled.push({ unitType: 'tank', veterancy: 0 });
+    }
     // Ensure non-empty fallback wave even if budget math is extreme
     if (rolled.length === 0) {
       rolled.push({ unitType: 'droid', veterancy: 0 }, { unitType: 'droid', veterancy: 0 });

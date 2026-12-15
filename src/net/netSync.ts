@@ -160,6 +160,7 @@ export const SUPPORTED_COMMAND_LIST: readonly NetCommandName[] = Object.freeze([
   'setStance',
   'packYard',
   'deployMcv',
+  'decommissionLeviathan',
   'upgradeYard',
   'cancelYardUpgrade',
   'upgradeSilo',
@@ -225,6 +226,12 @@ function sanitizeGuestCommandPayload(
   raw: Record<string, unknown>
 ): { ok: true; payload: Record<string, unknown> } | { ok: false; reason: string } {
   switch (cmd) {
+    case 'decommissionLeviathan': {
+      const { unitId } = raw;
+      if (typeof unitId !== 'number' || !Number.isSafeInteger(unitId) || unitId <= 0)
+        return { ok: false, reason: 'NOT_YOUR_UNIT' };
+      return { ok: true, payload: { unitId } };
+    }
     case 'sacrificeCore': {
       if (!validDelayPayload(raw)) return { ok: false, reason: 'REJECTED' };
       const { kind, coreId, targetTeam, buildingId } = raw;

@@ -3,6 +3,7 @@
  */
 
 import { movementHeight } from './movementHeight.js';
+import { copySupportState, applySupportState, copyDrone, type SupportState } from './supportState.js';
 import { exportFogMemory, importFogMemory, type FogMemorySnapshot } from '../fogMemory.js';
 import { restoreCommanderOrders, saveCommanderOrders, type SavedCommanderOrder } from '../ai/savedOrders.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../../engine/math.js';
@@ -214,6 +215,7 @@ type SavedFactionUnitFields = Partial<
 > & { anchorTarget?: boolean };
 
 interface SavedUnitState extends SavedFactionUnitFields {
+  support?: SupportState;
   airlift?: AirliftState;
   popCost?: number;
   id: number;
@@ -1041,6 +1043,7 @@ export const serializationMethods = {
       const airlift = packAirlift(u);
       units.push({
         ...(airlift ? { airlift } : {}),
+        support: copySupportState(u),
         popCost: u.popCost,
         id: u.id,
         type: u.type,
@@ -1199,8 +1202,8 @@ export const serializationMethods = {
       commanderOrders: saveCommanderOrders(this),
       ...(this.projectiles.length > 0 ? { projectiles: this.projectiles.map((p) => ({ ...p })) } : {}),
       activeSwarms: this.activeSwarms.map((s) => ({ ...s })),
-      repairDrones: this.repairDrones.map((d) => ({ ...d })),
-      unitRepairDrones: this.unitRepairDrones.map((d) => ({ ...d })),
+      repairDrones: this.repairDrones.map(copyDrone),
+      unitRepairDrones: this.unitRepairDrones.map(copyDrone),
       salvageNodes,
       scrapFields: (this.scrapFields || []).map((sf) => ({ ...sf })),
       nextScrapFieldId: this._nextScrapFieldId || 1,
@@ -1637,6 +1640,7 @@ export const serializationMethods = {
         u.selfRepairActive = Boolean(su.selfRepairActive);
         if (su.selfRepairDronesMax !== undefined) u.selfRepairDronesMax = su.selfRepairDronesMax;
         if (su.selfRepairDrones !== undefined) u.selfRepairDrones = su.selfRepairDrones;
+        applySupportState(u, su.support);
         u._prevHp = u.hp;
         u.cargo = su.cargo || 0;
         u.cargoValue = su.cargoValue || 0;
@@ -1828,7 +1832,7 @@ export const serializationMethods = {
       for (let i = 0; i < snap.repairDrones.length; i++) {
         const rd = snap.repairDrones[i];
         if (!rd) continue;
-        this.repairDrones.push({ ...rd });
+        this.repairDrones.push(copyDrone(rd));
         if ((rd.id || 0) >= this.nextEntityId) this.nextEntityId = rd.id + 1;
       }
     }
@@ -1836,7 +1840,7 @@ export const serializationMethods = {
       for (let i = 0; i < snap.unitRepairDrones.length; i++) {
         const rd = snap.unitRepairDrones[i];
         if (!rd) continue;
-        this.unitRepairDrones.push({ ...rd });
+        this.unitRepairDrones.push(copyDrone(rd));
         if ((rd.id || 0) >= this.nextEntityId) this.nextEntityId = rd.id + 1;
       }
     }

@@ -21,6 +21,7 @@ import type { SimBuildingState, SimProjectile, SimTarget, SimUnitState, Simulati
 import { getStarshieldPositions } from './buildingsAndPowers.js';
 import { combatCueTeam } from './combatCues.js';
 import { airCombatSource, isAirOnly } from './airCombat.js';
+import { canTargetHeavyDrone } from './logisticsTriage.js';
 import {
   FACTION_MECHANICS_CONSTANTS,
   applyLinePiercingSabot,
@@ -126,7 +127,8 @@ function detonateVoltaicCrystalsInSplash(
 export function advanceProjectileTrajectory(sim: Simulation, p: SimProjectile, dt: number): number {
   if (p.type !== 'mortar' && p.type !== 'artillery' && p.targetId) {
     const tgt = sim.findEntityById(p.targetId);
-    if (tgt && tgt.hp > 0 && (tgt.flying || p.type !== 'missile' || !isAirOnly(p))) {
+    if (tgt && !canTargetHeavyDrone(sim, p.team, tgt)) p.targetId = null;
+    else if (tgt && tgt.hp > 0 && (tgt.flying || p.type !== 'missile' || !isAirOnly(p))) {
       p.tx = tgt.x;
       p.ty = tgt.y + (tgt.flying ? 0.1 : 0.6);
       p.tz = tgt.z;
@@ -170,7 +172,8 @@ export const weaponsAndProjectilesMethods = {
     wx: number,
     wz: number,
     radius: number,
-    friendlyTeam: number
+    friendlyTeam: number,
+    empDuration = 3.5
   ): number {
     let killed = 0;
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
@@ -218,7 +221,11 @@ export const weaponsAndProjectilesMethods = {
       if (!d || d.hp <= 0 || !this.isEnemyTeam(friendlyTeam, d.team)) continue;
       if (Math.hypot(d.x - wx, d.z - wz) <= radius + 1.0) {
         this.damageRepairDrone(d, 120, null);
-        killed++;
+        if (d.hp <= 0) killed++;
+        else if (d.ownerUnitId != null) {
+          d.empTimer = Math.max(d.empTimer ?? 0, empDuration);
+          d.beamActive = false;
+        }
       }
     }
     for (let i = this.unitRepairDrones.length - 1; i >= 0; i--) {
@@ -233,6 +240,7 @@ export const weaponsAndProjectilesMethods = {
   },
 
   _fireWeapon(this: Simulation, attacker: SimUnitState | SimBuildingState, weapon: WeaponDef, target: SimTarget): void {
+    if (!canTargetHeavyDrone(this, attacker.team, target)) return;
     if (weapon.airOnly && !target.flying) return;
     // Finite drone magazine check BEFORE triggering cooldown or muzzle flash
     if (weapon.projectile === 'swarm') {
@@ -371,7 +379,13 @@ export const weaponsAndProjectilesMethods = {
     if (weapon.projectile === 'emp_pulse') {
       const pulseR = this._getEffectiveRange(attacker.team, weapon);
       const gy = this.map.getHeightAtWorld(attacker.x, attacker.z);
-      const killed = this._interceptProjectilesInRadius(attacker.x, attacker.z, pulseR, attacker.team);
+      const killed = this._interceptProjectilesInRadius(
+        attacker.x,
+        attacker.z,
+        pulseR,
+        attacker.team,
+        weapon.empDuration || 3.5
+      );
 
       ensureUnitSpatialGrid(this);
       const matched = this._aoeUnitsBuf;
@@ -765,7 +779,12 @@ export const weaponsAndProjectilesMethods = {
       }
     }
 
-    if (target && target.hp > 0 && !(target.kind === 'building' && this.isAllyTeam(p.team, target.team))) {
+    if (
+      target &&
+      target.hp > 0 &&
+      canTargetHeavyDrone(this, p.team, target) &&
+      !(target.kind === 'building' && this.isAllyTeam(p.team, target.team))
+    ) {
       const d = Math.hypot(target.x - p.tx, target.z - p.tz);
       if (d <= 2.2) {
         this._applyWeaponDamage(target, p.damage, p, attacker);
@@ -803,7 +822,7 @@ export const weaponsAndProjectilesMethods = {
     if (p.type === 'emp') {
       const empR = Math.max(2.6, p.splash || 3.2);
       const empDur = p.empDuration || 3.0;
-      this._interceptProjectilesInRadius(p.tx, p.tz, empR + 1.5, p.team);
+      this._interceptProjectilesInRadius(p.tx, p.tz, empR + 1.5, p.team, empDur);
       ensureUnitSpatialGrid(this);
       forEachSpatialUnitInRadius(this, p.tx, p.tz, empR + 2.5, this._unitGridCells, (u) => {
         if (!u || u.hp <= 0 || !this.isEnemyTeam(p.team, u.team)) return;

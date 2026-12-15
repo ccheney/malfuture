@@ -17,6 +17,7 @@
 
 import { displaceGroundUnit, type GroundMotionFinder } from './sim/groundMotion.js';
 import { spendRepairAlloy } from './sim/repairCost.js';
+import { LEVIATHAN_AURA_RADIUS } from './wave2Factions.js';
 import { hullField, debitHull, HULL_LOAD, towPosition } from './sim/hulkSalvage.js';
 import { popupText, type PopupText } from './simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
@@ -462,8 +463,10 @@ export const MARKET_MAX_PRICE = 520;
 
 export const BLUEPRINT_BUFF_DURATION = 60.0;
 export const BLUEPRINT_DAMAGE_MULT = 1.1;
-export const LEVIATHAN_AURA_RADIUS = 12.0;
-export const LEVIATHAN_AURA_MULT = 1.15;
+export { LEVIATHAN_AURA_RADIUS };
+export const LEVIATHAN_DAMAGE_MULT = 1.3;
+export const LEVIATHAN_ARMOR_MULT = 4 / 3;
+export const LEVIATHAN_DRONE_SPEED_MULT = 1.2;
 
 export const LOCKDOWN_DURATION = 12.0;
 export const LOCKDOWN_COOLDOWN = 30.0;
@@ -2277,7 +2280,7 @@ export class StrategySystem {
     this._activeLeviathans.length = 0;
     for (let i = 0; i < len; i++) {
       const u = units[i];
-      if (u && (u.type === 'leviathan' || u.isLeviathan)) {
+      if (u && !u.isDecoy && (u.type === 'leviathan' || u.isLeviathan)) {
         this._activeLeviathans.push(u);
       }
     }
@@ -2286,8 +2289,25 @@ export class StrategySystem {
   // -------------------------------------------------------------------------
   // 8. Tier-4 Mobile Command Leviathan Aura
   // -------------------------------------------------------------------------
-  getLeviathanAura(unit: StrategyUnitLike | null | undefined): LeviathanAuraBonuses {
-    if (!unit || unit.hp <= 0) {
+  getLeviathanAura(
+    unit:
+      | (Pick<UnitState, 'team' | 'x' | 'z' | 'hp'> & {
+          kind?: string;
+          type?: string;
+          isLeviathan?: boolean;
+          garrisonedIn?: unknown;
+        })
+      | null
+      | undefined
+  ): LeviathanAuraBonuses {
+    if (
+      !unit ||
+      unit.hp <= 0 ||
+      unit.type === 'leviathan' ||
+      unit.isLeviathan ||
+      unit.garrisonedIn ||
+      (unit.kind && !['unit', 'repair_drone', 'unit_repair_drone'].includes(unit.kind))
+    ) {
       return { active: false, damageMult: 1.0, armorMult: 1.0, sourceId: null };
     }
     const units = this.sim?.units || [];
@@ -2299,22 +2319,22 @@ export class StrategySystem {
     if (levs.length === 0) {
       return { active: false, damageMult: 1.0, armorMult: 1.0, sourceId: null };
     }
-    const rSq = LEVIATHAN_AURA_RADIUS * LEVIATHAN_AURA_RADIUS;
+    let best = LEVIATHAN_AURA_RADIUS ** 2;
+    let sourceId: number | null = null;
     for (let i = 0; i < levs.length; i++) {
       const cand = levs[i];
-      if (!cand || cand.hp <= 0 || (cand.empTimer || 0) > 1.5) continue;
+      if (!cand || cand.hp <= 0 || cand.garrisonedIn || (cand.empTimer || 0) > 0) continue;
       if (!this._isAlly(cand.team, unit.team)) continue;
       const dx = cand.x - unit.x;
       const dz = cand.z - unit.z;
-      if (dx * dx + dz * dz <= rSq) {
-        return {
-          active: true,
-          damageMult: LEVIATHAN_AURA_MULT,
-          armorMult: LEVIATHAN_AURA_MULT,
-          sourceId: cand.id,
-        };
+      const d2 = dx * dx + dz * dz;
+      if (d2 < best || (d2 === best && (sourceId == null || cand.id < sourceId))) {
+        best = d2;
+        sourceId = cand.id;
       }
     }
+    if (sourceId != null)
+      return { active: true, damageMult: LEVIATHAN_DAMAGE_MULT, armorMult: LEVIATHAN_ARMOR_MULT, sourceId };
     return { active: false, damageMult: 1.0, armorMult: 1.0, sourceId: null };
   }
 

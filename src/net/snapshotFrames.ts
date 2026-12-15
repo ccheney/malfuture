@@ -1,5 +1,7 @@
 export const CHANNEL_MAX_BUFFERED_BYTES = 1024 * 1024;
-export const SNAPSHOT_CODEC_VERSION = 1;
+// V2 rooms require clients that understand logistics flights, Core orders and unarmed command hulls.
+// The byte encoding is unchanged. Older clients silently discard unknown unit rows.
+export const SNAPSHOT_CODEC_VERSION = 2;
 
 // Ordered RTC messages. Index zero starts a new snapshot, including after
 // an interrupted send. At most one partial frame is retained per connection.

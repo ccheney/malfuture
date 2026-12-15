@@ -261,6 +261,7 @@ export const WAVE2_BUILDINGS: Record<'geotap' | 'sleeper' | 'relay_pylon' | 'aeg
 };
 
 export const WAVE2_UNIT_ORDER = ['towrig', 'skimmer', 'leviathan'];
+export const LEVIATHAN_AURA_RADIUS = 30;
 
 export const WAVE2_UNITS: Record<'towrig' | 'skimmer' | 'leviathan', UnitDef> = {
   towrig: {
@@ -360,30 +361,19 @@ export const WAVE2_UNITS: Record<'towrig' | 'skimmer' | 'leviathan', UnitDef> = 
     uiCategory: 'combat',
     trainer: 'factory',
     isLeviathan: true,
-    commandAuraRadius: 11.0,
-    selfRepair: 2.5,
+    commandAuraRadius: LEVIATHAN_AURA_RADIUS,
     prereq: ['factory', 'tech'],
-    cost: 3200,
-    alloyCost: 850,
-    popCost: 8,
-    buildTime: 28.0,
-    hp: 4800,
-    speed: 3.3,
+    cost: 12000,
+    alloyCost: 3400,
+    popCost: 12,
+    buildTime: 72,
+    hp: 12000,
+    speed: 4.4,
     turnRate: 2.6,
     radius: 1.28,
     sight: 14,
     radResist: 1.0,
-    weapon: {
-      damage: 185,
-      range: 16.0,
-      cooldown: 2.0,
-      projectile: 'rail',
-      speed: 0,
-      splash: 2.6,
-      canHitAir: true,
-      bonusVsBuilding: 1.35,
-      bonusVsVehicle: 1.3,
-    },
-    desc: 'Tier-4 super-heavy command juggernaut. Projects a combat aura (+15% ally damage & armor nearby) and crushes fortified bases.',
+    weapon: null,
+    desc: 'Unarmed fleet command. Allies within 15 tiles deal 30% more damage and take 25% less. Heavy repair drones fly 20% faster.',
   },
 };
