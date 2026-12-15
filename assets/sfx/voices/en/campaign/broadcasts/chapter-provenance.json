@@ -1955,8 +1955,9 @@
         "chitin-prologue"
       ],
       "durationMs": 29362,
-      "integratedLufs": -17.47,
-      "truePeakDbfs": -3.79
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.53,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "chitin-01.mp3",
@@ -1964,8 +1965,9 @@
         "chitin-01"
       ],
       "durationMs": 34781,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.79
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.56,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "chitin-visit-1.mp3",
@@ -1973,8 +1975,9 @@
         "chitin-visit-1"
       ],
       "durationMs": 21290,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.66
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.54,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "chitin-02.mp3",
@@ -1982,8 +1985,9 @@
         "chitin-02"
       ],
       "durationMs": 30421,
-      "integratedLufs": -17.65,
-      "truePeakDbfs": -3.76
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.26,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "chitin-03.mp3",
@@ -1991,8 +1995,9 @@
         "chitin-03"
       ],
       "durationMs": 38595,
-      "integratedLufs": -17.54,
-      "truePeakDbfs": -3.55
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.25,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "chitin-04.mp3",
@@ -2000,8 +2005,9 @@
         "chitin-04"
       ],
       "durationMs": 76384,
-      "integratedLufs": -17.5,
-      "truePeakDbfs": -3.55
+      "integratedLufs": -17.75,
+      "truePeakDbfs": -3.51,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "chitin-visit-2.mp3",
@@ -2009,8 +2015,9 @@
         "chitin-visit-2"
       ],
       "durationMs": 22454,
-      "integratedLufs": -17.65,
-      "truePeakDbfs": -3.58
+      "integratedLufs": -17.63,
+      "truePeakDbfs": -3.45,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "chitin-05.mp3",
@@ -2018,8 +2025,9 @@
         "chitin-05"
       ],
       "durationMs": 34254,
-      "integratedLufs": -17.65,
-      "truePeakDbfs": -3.17
+      "integratedLufs": -17.64,
+      "truePeakDbfs": -3.46,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "chitin-06.mp3",
@@ -2027,8 +2035,9 @@
         "chitin-06"
       ],
       "durationMs": 44911,
-      "integratedLufs": -17.49,
-      "truePeakDbfs": -3.61
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.45,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "chitin-07.mp3",
@@ -2036,8 +2045,9 @@
         "chitin-07"
       ],
       "durationMs": 40918,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.77
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.25,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "chitin-visit-3.mp3",
@@ -2045,8 +2055,9 @@
         "chitin-visit-3"
       ],
       "durationMs": 23411,
-      "integratedLufs": -17.48,
-      "truePeakDbfs": -3.59
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.01,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "chitin-08.mp3",
@@ -2055,7 +2066,8 @@
       ],
       "durationMs": 38468,
       "integratedLufs": -17.65,
-      "truePeakDbfs": -3.68
+      "truePeakDbfs": -3.35,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "chitin-09.mp3",
@@ -2063,8 +2075,9 @@
         "chitin-09"
       ],
       "durationMs": 39882,
-      "integratedLufs": -17.58,
-      "truePeakDbfs": -3.6
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.26,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "aurelia-prologue.mp3",

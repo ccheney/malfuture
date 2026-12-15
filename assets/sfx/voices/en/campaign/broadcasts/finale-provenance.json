@@ -1694,8 +1694,9 @@
         "landing-chitin"
       ],
       "durationMs": 18476,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.8
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.57,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "lift-chitin-0.mp3",
@@ -1703,8 +1704,9 @@
         "lift-chitin-0"
       ],
       "durationMs": 16489,
-      "integratedLufs": -17.48,
-      "truePeakDbfs": -3.83
+      "integratedLufs": -17.73,
+      "truePeakDbfs": -3.66,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "lift-chitin-1.mp3",
@@ -1712,8 +1714,9 @@
         "lift-chitin-1"
       ],
       "durationMs": 12698,
-      "integratedLufs": -17.61,
-      "truePeakDbfs": -3.64
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.58,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "landing-aurelia.mp3",
@@ -1852,8 +1855,9 @@
         "letter"
       ],
       "durationMs": 69342,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.56
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.22,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "after-chitin-nursery.mp3",
@@ -1863,8 +1867,9 @@
         "letter"
       ],
       "durationMs": 71660,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.56
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.23,
+      "narratorEffect": "chitin-chorus"
     },
     {
       "file": "after-aurelia.mp3",

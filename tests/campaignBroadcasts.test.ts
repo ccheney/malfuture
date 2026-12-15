@@ -666,7 +666,13 @@ test('story masters keep a single speaking voice and their encoded timing throug
         narrationMaster?: { ratio: number; pitchRatio: number };
         machineVoice?: { bands: number; send: number };
       }[];
-      scenes: { file: string; durationMs: number; integratedLufs: number; truePeakDbfs: number }[];
+      scenes: {
+        file: string;
+        durationMs: number;
+        integratedLufs: number;
+        truePeakDbfs: number;
+        narratorEffect?: string;
+      }[];
     };
     for (const take of takes) {
       if (['nine-driver', 'sweeper', 'sunday', 'orris', 'june', 'tack', 'forge-marshal'].includes(take.speaker)) {
@@ -685,6 +691,8 @@ test('story masters keep a single speaking voice and their encoded timing throug
     }
     for (const scene of scenes) {
       files.add(scene.file);
+      const chitinReading = ledger !== 'provenance.json' && scene.file.includes('chitin');
+      assert.equal(scene.narratorEffect, chitinReading ? 'chitin-chorus' : undefined, scene.file);
       const track = sceneTrack(scene.file.slice(0, -4));
       const encodedMs = mp3DurationSeconds(readFileSync(join(ROOT, track.path))) * 1000;
       // Raw MP3 frame counts include the Info frame, encoder delay and final padding.

@@ -127,13 +127,19 @@ Rustborn speakers have distinct Southern US voices. Dolly plays Mayor Sunday, Al
 - The direct signal carries the consonants. Mix in a formant-preserving double a fourth below at 14.5%, a 12-band vocoder at 8.4% (97 and 146 Hz carriers) and a narrow radio return at 9% (67 Hz modulation and a 5.26 ms delay). Gate the hiss with the speech envelope. These layers are baked into the recording. Playing it through the tactical vocoder again would double the effect.
 - Machine characters use a separate parallel 16-band vocoder. Measure the speech envelope from 120 Hz to 4.9 kHz, then drive a pair of softened sawtooth carriers a fifth apart. Blend the result under the actor, with a 4.65 ms reflection and gentle ring modulation. The driver uses 114 Hz at 34.6% and the sweeper uses 157 Hz at 31.3%. June and Orris use 20.3% and 22.5%. These settings are in each recording's `machineVoice` entry. `machineQuotes` gives the local in and out times in milliseconds, with the speaker for dialogue inside a longer reading.
 - The machine effect is baked into all 64 applicable field edits. The Director loses it at 2.425 seconds in the faceplate transition. The native voice, the human evacuation call and Chitin speech stay outside this effect.
-- Finished story files measure −17.74 to −17.37 LUFS with true peaks at or below −2.28 dBTP. The street and rain beds use separate gain trims of 0.29 and 0.098. One ambience loop plays at a time and fades in over 800 ms. Hold music under the speech through pauses.
+- Finished story files measure −17.75 to −17.37 LUFS with true peaks at or below −2.28 dBTP. The street and rain beds use separate gain trims of 0.29 and 0.098. One ambience loop plays at a time and fades in over 800 ms. Hold music under the speech through pauses.
 - [Cue times](../../src/game/campaign/broadcasts/recordings.ts) follow the encoded English track. [Playback](../../src/ui/campaignSpeechClock.ts) holds the picture during loading, speech and pause. Missing audio uses the authored scene clock. The tram chimes after “The Nine rang twice.” The third note stays reserved for the Fracture.
 - Keep the subtitle slot fixed even when empty. Show spoken lines by default. Players can turn subtitles off during playback. The selected lift and saved decisions about Venn and Rill determine the closing readings.
 
 The [art ledger](visual-provenance.json) gives both the selected PNG checksum and the shipped JPEG checksum for each shipped painting. The [timecodes](../../src/game/campaign/broadcasts/sceneCuts.json) use milliseconds from the start of the corresponding MP3. Recheck them whenever a take changes.
 
 The [picture cuts](../../src/game/campaign/broadcasts/pictureCuts.json) pair the zero-based index of a spoken cue with its picture in each recording. The [expanded shot list](additional-stills.md) covers the additional paintings. Only names in [the installed list](../../src/game/campaign/broadcasts/availableStills.json) are loaded. The previous picture or the chapter cover stays on screen until the next available shot.
+
+### Chitin Covenant narration
+
+The `chitin-chorus` mix is baked into 18 English story tracks, covering the faction opening, all nine chapters, three home visits, the landing, both lift choices and both epilogues. The original narration anchors every word. The two doubles use pitch ratios of 1.535 and 0.825, formant ratios of 1.19 and 0.92 and delays centered on 9 and 18 ms. A flutter follows syllable energy. The high consonants drive a short rasp, and a quiet ring-modulated layer follows the vowels. There is no continuous insect bed.
+
+Both doubles use the original sample count. The recorded timing, subtitle cues and picture cuts stay intact. The shared broadcasts, archive reader and named characters keep their own mixes.
 
 ## 9. Civilian archive readings
 
