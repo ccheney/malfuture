@@ -130,6 +130,34 @@ June gets a room with a view. It's the old claims office on the side of a slab. 
 
 If the gardeners came with you, June spends her mornings interviewing children over the radio for the new bodies. If the children came, they crowd round the receiver to listen to the gardeners describe how tall they're getting.
 
-First Director Orris calls from a public booth on Kite. He wants to file a claim for the loss of one planet. June gets as far as the box for the name of the owner.
+Orris calls from a public booth on Kite.
 
-They spend the rest of the afternoon on the line.
+“I’d like to file a claim,” he says.
+
+June knows his voice before he gets to the end of the sentence. She gets out a form anyway.
+
+“What have you lost?”
+
+“Well,” he says. “Vesper.”
+
+There’s a box for the name of the owner. June leaves it blank.
+
+“Did you really call me up to file a claim, Orris?”
+
+For a while she can hear people going past the booth.
+
+“I wanted to know what you can see from your window.”
+
+June turns her head so he can see.
+
+For most of the time she knew him, that was all she had to do. They wore the same gold face.
+
+She gets up, pulls the phone cord all the way across the office and settles into the green chair by the glass.
+
+“Do you remember the first morning we came down?” she says. “You had to tell me what rain was.”
+
+“Yes.”
+
+“Well, I can see where it’s falling.”
+
+She starts with the harbor. By the time they hang up, the lights are coming on in the streets below her window.

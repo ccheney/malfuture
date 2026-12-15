@@ -4,33 +4,65 @@
 
 [45 mission maps and five home bases](operations/README.md) · [The Vesper street archive](city/README.md) · [The history of Vesper](vesper.md) · [Technology progression](progression.md)
 
-For a first read, start with the film below. For a short trip through the world, try [a night on the town](city/late.md) or [an evening of local radio](city/radio.md). For a single mission with a crew of two, take [the medicine run](operations/glassbone/01.md).
+Read [the English campaign script](the-last-district.md) for the current scenes, or follow the mission books for the underlying events and battle objectives. For a short trip through the world, try [a night on the town](city/late.md) or [an evening of local radio](city/radio.md). For a single mission with a crew of two, take [the medicine run](operations/glassbone/01.md).
 
 ## Opening film
 
-Somebody has tied a red bathing cap around the rearview mirror of the Number Nine. It has perished in the heat. Little curls of rubber come off it every time the driver takes a bend.
+The driver of the Number Nine was pulling out of the station when it heard the banging.
 
-Outside, a boy in a yellow coat runs alongside the tram, slapping the windows one at a time. His mother catches him by the hood. We ride on through a city getting ready to leave.
+A boy in a yellow raincoat was running alongside the tram, slapping the windows. His mother caught him by the hood just before he ran out of platform.
 
-There are kitchen chairs in the luggage racks. The tram passes the long windows of a municipal swimming pool. Through them we see a woman in a blue suit standing at the end of the high board. Beyond her, through the windows on the other side, a ship goes up out of the sea on a column of white fire.
+The tram went another thirty feet. Then it backed up.
 
-The woman waits for the water to settle.
+In those days the ships were still taking people off Vesper. The Nine ran down to the docks, and on sailing days you were lucky to get a foot on the step. A man took one of his kitchen chairs down from the luggage rack for the boy’s mother.
 
-We come around the bend again.
+The boy found a seat up front with a red bathing cap on it.
 
-The boy is gone. A tree has grown through the platform roof and died there. The pool is under fifty feet of green water. Inside the tram the little brass punch is still clipping a round hole out of a roll of tickets. It's down to the cardboard.
+“Is somebody sitting here?”
 
-The driver, a municipal machine with a porcelain face, looks over its shoulder at the empty seats.
+“A lady from the night shift. She got off back there to go swimming. Must’ve forgotten it.”
 
-> "Anyone for the baths?"
+The driver hung the cap on the mirror for her.
 
-The doors open. Water pours out onto dry pavement.
+From the station it was a short walk down the steps to the baths. The tram had to go the long way around, and by the time it drew level with the high windows of the pool, the driver could point her out.
 
-A steel wedge idles at the curb. Beside it, a courier balances on a single bright point of glass. Something with too many knees unfolds from a drain. A gold coupe floats an inch above the puddles. Last to arrive, coughing black smoke, is a truck with a kitchen chair bolted to the bed.
+“There she is.”
 
-Pull up past the roofs, through a flock of survey kites and the afternoon weather. There is an ocean the color of tea, a single bright white cap at the pole, and a chain of cities close enough together for their evening lights to join. Hold on the unbroken curve of **Vesper**.
+The woman was standing at the end of the diving board. The boy pressed his nose to the glass. He wanted to see her jump.
 
-The tram rings twice. Somewhere under the ocean, something very big rings back.
+Out in the harbor a ship went up. The glass rattled against his teeth. A long wave rolled down the pool and broke against the tiles.
+
+By the time the water settled, the tram had gone around the bend.
+
+Years later, on the night the last ship left, the sea came in through the tunnels. The Nine went down on that same bend.
+
+It took eighty-three years to come out the other side.
+
+This morning, at low tide, somebody opened the sea gate. The first thing the crew on the pier saw was a pair of headlights coming up through the water.
+
+The driver brought the tram to a stop. Behind it, fifty feet down, you could still make out the white stripes on the bottom of the pool.
+
+The driver turned to the empty seats.
+
+“Anyone for the baths?”
+
+The doors opened and half the harbor came out.
+
+For eighty-three years the ticket punch had been chewing its way through a roll of damp paper. It was down to the cardboard when the tram picked up the time from the station clock.
+
+Out came one freight ticket.
+
+The date on the ticket was tomorrow.
+
+By noon five armies had sent someone to copy it. They all knew the little mark punched beside the weight. They’d seen it in the old film of the day a neighborhood called Kite went up into orbit. There was a girl on a swing in one of the front yards. She kept swinging all the way up.
+
+The machine that lifted Kite was the Singularity Core. The people who made it stamped a little bell on the case. That was the mark on the ticket.
+
+And beside it, in a row of tiny holes, was the first stop on the missing Bell’s way home.
+
+Up above the harbor, the sound of a tram bell carries a long way between the towers. The Nine rang twice.
+
+Somewhere under the sea, something rang back.
 
 ## Choose a command
 

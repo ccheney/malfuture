@@ -1148,9 +1148,15 @@ function runAureliaBroadcastAlignmentAudit(): AureliaBroadcastAlignmentAudit {
     b3Visited.voteDelivered === true &&
     b3Visited.beats.some((beat) => beat.id === 'b3-02-aurelia-spire-restored');
 
-  const visitedSweeperLine = b3Visited.beats.find((b) => b.id === 'b3-06-very-big-car')?.turns[0]?.line ?? '';
-  const declinedSweeperLine = b3Declined.beats.find((b) => b.id === 'b3-06-very-big-car')?.turns[0]?.line ?? '';
-  const b3SweeperVisitedMatches = visitedSweeperLine.includes('I know your voice from the viaduct, Director.');
+  const sweeperLine = (script: typeof b3Visited) =>
+    script.beats
+      .find((b) => b.id === 'b3-06-very-big-car')
+      ?.turns.filter((t) => t.speakerId === 'sweeper')
+      .map((t) => t.line)
+      .join(' ') ?? '';
+  const visitedSweeperLine = sweeperLine(b3Visited);
+  const declinedSweeperLine = sweeperLine(b3Declined);
+  const b3SweeperVisitedMatches = visitedSweeperLine.includes('Morning, Director.');
   const b3SweeperDeclinedMatches = declinedSweeperLine === 'Somebody sent a very big car.';
 
   return Object.freeze({

@@ -1951,7 +1951,7 @@ function buildPersonalClosingStage(
       return Object.freeze({
         id: 'personal_closing',
         index: 2,
-        title: 'Aurelia Closing · Loss of One Planet',
+        title: 'Aurelia Closing · A Room with a View',
         timeHorizonLabel: 'Orbital Slab Claims Office · Room with a View',
         durationMs: 12_000,
         scoreTrackId: 'low-orbit-calm',
@@ -1964,7 +1964,7 @@ function buildPersonalClosingStage(
           'voice:orris:b3-hearing-clear',
           'comm:voice:aurelia-cast',
         ]),
-        narration: `June gets her room with a view — the old claims office on the side of the slab, with a horizon line painted across the glass where a whole ocean glides past depending on the hour. ${dailyScene} ${chairNote} Then First Director Orris calls from a public booth on Kite to file a claim for the loss of one planet. June gets as far as the box for the name of the owner, and they spend the rest of the afternoon on the line.`,
+        narration: `June gets her room with a view — the old claims office on the side of the slab, with a horizon line painted across the glass where a whole ocean glides past depending on the hour. ${dailyScene} ${chairNote} Orris phones from a booth on Kite. He says he wants to file a claim for Vesper. June leaves the owner’s name blank and asks why he really called. “I wanted to know what you can see from your window.” June turns her head so he can see. For most of the time she knew him, that was all she had to do. They wore the same gold face. She pulls the phone cord across the office and describes the rain falling on the harbor until the streetlights come on.`,
         timedCaptions: Object.freeze([
           makeCaption(
             'ep-au-1',
@@ -1981,7 +1981,7 @@ function buildPersonalClosingStage(
             7800,
             'First Director Orris',
             '[KITE PUBLIC BOOTH]',
-            `First Director Orris calls from a public booth on Kite to file an insurance claim for the loss of one planet. ${chairNote}`,
+            `Orris calls from a booth on Kite. He says he wants to file a claim for Vesper. ${chairNote}`,
             'Public payphone hook clicking open across orbital delay from Kite station.'
           ),
           makeCaption(
@@ -1990,14 +1990,14 @@ function buildPersonalClosingStage(
             12000,
             'June',
             '[CLOSING · INQUIRY]',
-            'June reaches the box for the name of the owner. Neither hangs up; they spend the rest of the afternoon on the line.',
+            'Orris wants to know what she sees. June turns her head out of habit. They used to share a face. She tells him where the rain is falling.',
             'Fountain pen pauses over the paper form as an unhurried afternoon conversation continues.'
           ),
         ]),
         plainAudioDescription:
           'Sparse Low Orbit Calm and a distant draining lobby piano chord settle behind the public payphone chime from Kite as June pauses at the owner line.',
         visibleTell:
-          'Painted white horizon line crosses the claims office glass as a drifting blue ocean slides past; June’s pen rests above "NAME OF OWNER".',
+          'Painted white horizon line crosses the claims office glass as a drifting blue ocean slides past; June stretches the phone cord to the chair beside the glass.',
         reducedMotionFrame: makeFrame(
           'rm-epilogue-aurelia-inquiry',
           'Fixed Closing Frame · Claims Office Glass & Owner Box',

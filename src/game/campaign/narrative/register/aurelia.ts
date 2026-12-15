@@ -463,10 +463,10 @@ export const AURELIA_SCRIPT_ENTRIES: readonly ScriptEntry[] = Object.freeze([
     prereq(
       'au-post-fracture',
       'post-fracture',
-      'After the Fracture; Orris calls from a public booth on Kite to file an insurance claim for one lost planet.',
+      'After the Fracture, Orris calls June in the claims office from a booth on Kite.',
       'public_frequency'
     ),
-    'First Director Orris calls from a public booth on Kite to file a claim for the loss of one planet; June reaches the box for the owner’s name and spends the afternoon on the line.',
+    '“I wanted to know what you can see from your window.” June turns her head so he can see. For most of the time she knew him, that was all she had to do. They wore the same gold face.',
     src(BOOK, 'After the Fracture', [129, 135]),
     { trackedAnchors: ['tenPassengerOutcomes'] }
   ),

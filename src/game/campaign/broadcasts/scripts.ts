@@ -114,11 +114,53 @@ interface RawBeatInput {
   readonly audioCueIds: readonly string[];
   readonly chimeNoteCount?: 0 | 2;
   readonly audioDescription: string;
-  readonly turns?: readonly BroadcastSpeakerTurn[];
   readonly recordingId?: string;
   readonly sourceAnchor: string;
   readonly segment?: BroadcastBeatSegment;
   readonly dispatchOrderIds?: readonly string[];
+}
+
+const commandSpeakers: Readonly<Record<CampaignCommandId, string>> = {
+  ironbloom: 'forge-marshal',
+  rustborn: 'scrapjack',
+  aurelia: 'orbital-director',
+  chitin: 'swarm-oracle',
+  glassbone: 'prism-tactician',
+};
+
+// A single performance may occupy several subtitle slots. Rebuild the
+// dialogue from adjacent cues so the archive and spoken versions agree.
+function dialogueTurns(beat: string, recording: ReturnType<typeof sceneTrack>): readonly BroadcastSpeakerTurn[] {
+  const turns: BroadcastSpeakerTurn[] = [];
+  const { cues } = recording;
+  for (let i = 0; i < cues.length; i++) {
+    const { speaker } = cues[i];
+    if (!speaker) continue;
+    let line = cues[i].text;
+    while (cues[i + 1]?.speaker === speaker) line += ' ' + cues[++i].text;
+    const id = speaker.toLowerCase();
+    const command = Object.hasOwn(commandSpeakers, id) ? commandSpeakers[id as CampaignCommandId] : undefined;
+    const speakerId =
+      command ??
+      (
+        {
+          'Number Nine Driver': 'nine-driver',
+          'Ticket seller': 'ticket-seller',
+          Passenger: 'glovebox-passenger',
+          Salvager: 'salvager-orange-cab',
+        } as Record<string, string>
+      )[speaker] ??
+      id;
+    const channel = command
+      ? beat === 'b2-03-circuit-active-command'
+        ? 'live'
+        : 'recording'
+      : beat.startsWith('of-') || beat === 'b3-06-very-big-car'
+        ? 'local'
+        : 'public_frequency';
+    turns.push(turn(speakerId, speaker, line, channel));
+  }
+  return Object.freeze(turns);
 }
 
 function finalizeBeats(raw: readonly RawBeatInput[]): readonly BroadcastBeatDef[] {
@@ -141,7 +183,7 @@ function finalizeBeats(raw: readonly RawBeatInput[]): readonly BroadcastBeatDef[
         audioCueIds: Object.freeze([...b.audioCueIds]),
         chimeNoteCount: b.chimeNoteCount ?? 0,
         audioDescription: b.audioDescription,
-        turns: Object.freeze([...(b.turns ?? [])]),
+        turns: dialogueTurns(b.id, recording),
         narration: recording.cues
           .filter((c) => !c.speaker)
           .map((c) => c.text)
@@ -201,24 +243,6 @@ export const COMMAND_BROADCAST_PERSPECTIVES: Readonly<Record<CampaignCommandId, 
       chimePerception: 'Heard only after switching off the idling cab fan belt so two distant bell notes cut through.',
       advanceVehicleCue: 'A truck coughing black smoke with a kitchen chair bolted to the bed.',
     }),
-  });
-
-// Canonical Night Service circuit order (docs/campaign/interludes.md lines 51-59)
-const B2_CIRCUIT_ORDER: readonly CampaignCommandId[] = Object.freeze([
-  'ironbloom',
-  'rustborn',
-  'aurelia',
-  'chitin',
-  'glassbone',
-]);
-
-const B2_FACTION_TURNS: Readonly<Record<CampaignCommandId, readonly [speakerId: string, name: string, line: string]>> =
-  Object.freeze({
-    ironbloom: ['forge-marshal', 'Ironbloom (Forge-Marshal)', "We're paying the current on that lamp. Who's driving?"],
-    rustborn: ['scrapjack', 'Rustborn (Scrapjack)', 'We can put a vehicle under it if the road company takes a check.'],
-    aurelia: ['orbital-director', 'Aurelia (Orbital Director)', 'We took your last one.'],
-    chitin: ['swarm-oracle', 'Chitin (Swarm Oracle)', "There's an entrance below. It would have to leave the brush."],
-    glassbone: ['prism-tactician', 'Glassbone (Prism Tactician)', 'How long has it been out there?'],
   });
 
 // Per-command handoff details for Broadcast 1 (before M1), Broadcast 2 (before M5), Broadcast 3 (M7 vote)
@@ -473,7 +497,7 @@ function buildOpeningFilm(commandId: CampaignCommandId): ResolvedBroadcastScript
         'comm:amb:vesper-busy-street-bed',
       ],
       audioDescription:
-        'Warm morning score over wet Vesper street rails, rolling tires, and small curls of perished red rubber flaking at each bend.',
+        'Rain on the glass. A yellow raincoat flashes past and the driver backs up to let a family aboard.',
       sourceAnchor: `${F_README}#opening-film`,
     },
     {
@@ -518,7 +542,6 @@ function buildOpeningFilm(commandId: CampaignCommandId): ResolvedBroadcastScript
       audioCueIds: ['comm:sfx:tram-ticket-punch-doors', 'comm:voice:opening-nine-driver'],
       audioDescription:
         'Porcelain municipal voice speaks clearly to empty seats; pneumatic doors slide open and seawater pours onto dry pavement.',
-      turns: [turn('nine-driver', 'Number Nine Driver', 'Anyone for the baths?', 'local')],
       sourceAnchor: `${F_README}#opening-film`,
     },
     {
@@ -646,11 +669,6 @@ function buildBroadcast1MissingNote(commandId: CampaignCommandId): ResolvedBroad
       ],
       audioDescription:
         'Evening concourse traffic, paper tickets tearing off a roll, and dry banter beside a dented orange salvage cab.',
-      turns: [
-        turn('ticket-seller', 'Ticket seller', 'Do you occupy a seat?'),
-        turn('glovebox-passenger', 'Passenger', "I'm occupying his glove compartment."),
-        turn('ticket-seller', 'Ticket seller', "Then you'll get an excellent view on the bends."),
-      ],
       sourceAnchor: `${F_INTERLUDES}#the-missing-note--before-the-first-field-order`,
     },
     {
@@ -665,12 +683,6 @@ function buildBroadcast1MissingNote(commandId: CampaignCommandId): ResolvedBroad
       audioCueIds: [persp.chimeCueId, 'comm:voice:broadcast-1-missing-note'],
       chimeNoteCount: 2,
       audioDescription: `[Chime — 2 notes, ${persp.commandName}] ${persp.chimePerception} The queue stands up as the salvager lifts the passenger onto the cab roof.`,
-      turns: [
-        turn('glovebox-passenger', 'Passenger', 'What do I do?'),
-        turn('salvager-orange-cab', 'Salvager', 'You listen for the Bell.'),
-        turn('glovebox-passenger', 'Passenger', 'I thought we lost it.'),
-        turn('salvager-orange-cab', 'Salvager', "Well, it wouldn't be much of a job if we knew where it was."),
-      ],
       sourceAnchor: `${F_INTERLUDES}#the-missing-note--before-the-first-field-order`,
     },
     {
@@ -686,7 +698,6 @@ function buildBroadcast1MissingNote(commandId: CampaignCommandId): ResolvedBroad
       chimeNoteCount: 0,
       audioDescription:
         'After the second note, silence stretches long enough to hear head-stabilizer motors; then the salvager and queue hum competing guesses for the missing third note in different keys.',
-      turns: [turn('glovebox-passenger', 'Passenger', "What's it sound like?")],
       sourceAnchor: `${F_INTERLUDES}#the-missing-note--before-the-first-field-order`,
     },
     {
@@ -760,13 +771,6 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
     triggerId: `broadcast_2_handoff_${commandId}`,
   });
 
-  const [localSpeakerId, localSpeakerName, localLine] = B2_FACTION_TURNS[commandId];
-  const otherTurns: BroadcastSpeakerTurn[] = B2_CIRCUIT_ORDER.filter((id) => id !== commandId).map((id) => {
-    const [sid, sname, sline] = B2_FACTION_TURNS[id];
-    return turn(sid, sname, sline, 'recording');
-  });
-  otherTurns.push(turn('dispatch', 'Dispatch', 'Since the first night.', 'public_frequency'));
-
   const beats = finalizeBeats([
     {
       id: 'b2-01-closed-section',
@@ -780,11 +784,6 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
       audioCueIds: ['music:ghost-frequency', 'sfx:amb_rain_metal', 'comm:voice:broadcast-2-night-service'],
       audioDescription:
         'Hollow static underscore and rain over sheet metal as a small road sweeper rings public dispatch from a closed viaduct.',
-      turns: [
-        turn('sweeper', 'Sweeper', 'It says every twenty minutes.'),
-        turn('dispatch', 'Dispatch', "You're calling from a closed section."),
-        turn('sweeper', 'Sweeper', "Where's the open section?"),
-      ],
       sourceAnchor: `${F_INTERLUDES}#night-service--between-missions-four-and-five`,
     },
     {
@@ -799,10 +798,6 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
       audioCueIds: ['music:ghost-frequency', 'comm:voice:broadcast-2-night-service'],
       audioDescription:
         'Map relays click softly as the elevation rotates sideways, showing active medicine routes nine floors above the closed deck.',
-      turns: [
-        turn('dispatch', 'Dispatch', 'Can you get up stairs?'),
-        turn('sweeper', 'Sweeper', "Going down's all right."),
-      ],
       sourceAnchor: `${F_INTERLUDES}#night-service--between-missions-four-and-five`,
     },
     {
@@ -817,7 +812,6 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
       visualOverlay: 'viaduct_stop_thumb',
       audioCueIds: ['music:ghost-frequency', 'comm:voice:broadcast-2-night-service'],
       audioDescription: `The five-command Night Service circuit opens; ${persp.commandName}'s live reply transmits first.`,
-      turns: [turn(localSpeakerId, localSpeakerName, localLine, 'live')],
       sourceAnchor: `${F_INTERLUDES}#night-service--between-missions-four-and-five`,
     },
     {
@@ -833,7 +827,6 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
       audioCueIds: ['music:ghost-frequency', 'comm:voice:broadcast-2-night-service'],
       audioDescription:
         'Four recorded command replies come back across the circuit in turn before Dispatch confirms the sweeper has waited since the first night.',
-      turns: otherTurns,
       sourceAnchor: `${F_INTERLUDES}#night-service--between-missions-four-and-five`,
     },
     {
@@ -848,11 +841,6 @@ function buildBroadcast2NightService(commandId: CampaignCommandId): ResolvedBroa
       audioCueIds: ['music:ghost-frequency', 'sfx:amb_rain_metal', 'comm:voice:broadcast-2-night-service'],
       audioDescription:
         'A faint radio reads the advancing white front while stiff wires scrape wet concrete; June speaks quietly while Orris sleeps in the other half of their shared faceplate.',
-      turns: [
-        turn('june', 'June', 'Can you leave the brush?'),
-        turn('sweeper', 'Sweeper', 'Can you leave your face?'),
-        turn('june', 'June', 'Give me the stop number.'),
-      ],
       sourceAnchor: `${F_INTERLUDES}#night-service--between-missions-four-and-five`,
       dispatchOrderIds: [m5Order.id],
     },
@@ -943,21 +931,6 @@ function buildBroadcast3PublicHearing(
     }
   );
 
-  const openingTurns: BroadcastSpeakerTurn[] = [
-    turn('orris', 'Orris', 'Madam Mayor, how many people live in Sunday?'),
-    turn('sunday', 'Sunday', 'In winter or in summer?'),
-    turn('orris', 'Orris', 'Today.'),
-    turn(
-      'sunday',
-      'Sunday',
-      "Well, there's a fellow asleep in the washhouse. He got on at the harbor. I haven't had the heart to ask if he's staying."
-    ),
-    turn('orris', 'Orris', 'I have places for six hundred. Tell me how many you want.'),
-  ];
-  if (!aureliaDelayed) {
-    openingTurns.push(turn('sunday', 'Sunday', "I'd like you to come down here a minute."));
-  }
-
   const rawBeats: RawBeatInput[] = [
     {
       id: 'b3-01-opening-exchange',
@@ -971,7 +944,6 @@ function buildBroadcast3PublicHearing(
       audioCueIds: ['music:citadel-vespers', 'comm:voice:broadcast-3-public-hearing', 'sfx:amb_oneshot_chime'],
       audioDescription:
         'Assembly chime clears the hall under solemn twilight strings as First Director Orris questions Mayor Sunday on open floor microphones.',
-      turns: openingTurns,
       sourceAnchor: `${F_INTERLUDES}#public-hearing--the-vote-in-mission-seven`,
       segment: 'opening_exchange',
       dispatchOrderIds: [primaryOrder.id],
@@ -1097,11 +1069,6 @@ function buildBroadcast3PublicHearing(
       audioCueIds: ['music:citadel-vespers', 'comm:voice:broadcast-3-public-hearing'],
       audioDescription:
         'Screen door swings open; a heel tap makes the Helios pencil hop alone, then a crisp porcelain switch click couples both Helios and Triad pencils on the second tap.',
-      turns: [
-        turn('sunday', 'Sunday', "Set your heel on Helios. That's right. Now tap."),
-        turn('orris', 'Orris', 'How old is that switch?'),
-        turn('sunday', 'Sunday', 'Older than you. Younger than me.'),
-      ],
       sourceAnchor: `${F_INTERLUDES}#public-hearing--the-vote-in-mission-seven`,
       segment: 'delayed_vote',
     },
@@ -1117,19 +1084,6 @@ function buildBroadcast3PublicHearing(
       audioCueIds: ['music:citadel-vespers', 'comm:voice:broadcast-3-public-hearing', 'sfx:amb_oneshot_chime'],
       audioDescription:
         'Soft paper crease against wood as Orris flattens his folded bird; a kitchen chair slides across linoleum while the assembly chime marks the forty-district vote.',
-      turns: [
-        turn('orris', 'Orris', 'Can you swear to forty of them?'),
-        turn(
-          'sunday',
-          'Sunday',
-          "No. Can you look me in the eye and tell me what you'll do with ticket six hundred and one?"
-        ),
-        turn(
-          'orris',
-          'Orris',
-          'I was going to sit down with whoever had it. I thought it might help if somebody stayed.'
-        ),
-      ],
       sourceAnchor: `${F_INTERLUDES}#public-hearing--the-vote-in-mission-seven`,
       segment: 'delayed_vote',
       dispatchOrderIds: isAurelia ? [aureliaPostVoteOrder.id] : [],
@@ -1146,16 +1100,6 @@ function buildBroadcast3PublicHearing(
       audioCueIds: ['music:citadel-vespers', 'comm:voice:broadcast-3-public-hearing'],
       audioDescription:
         'Stiff wire bristles brush a faint stripe down the assembly carpet outside the glass doors where the Directorate’s scuffed limousine idles.',
-      turns: [
-        turn(
-          'sweeper',
-          'Sweeper',
-          limoDriven
-            ? 'Somebody sent a very big car. I know your voice from the viaduct, Director. Let me clear a path for you.'
-            : 'Somebody sent a very big car.',
-          'local'
-        ),
-      ],
       sourceAnchor: `${F_INTERLUDES}#public-hearing--the-vote-in-mission-seven`,
       segment: 'delayed_vote',
     }
@@ -1333,7 +1277,7 @@ export function validateStagedBroadcasts(
 
     if (script.id === 'broadcast-2-after-four') {
       const localBeat = script.beats.find((b) => b.id === 'b2-03-circuit-active-command');
-      const expectedSpeaker = B2_FACTION_TURNS[script.commandId][0];
+      const expectedSpeaker = commandSpeakers[script.commandId];
       if (!localBeat || localBeat.turns[0]?.speakerId !== expectedSpeaker) {
         issues.push({
           code: 'B2_FIRST_PERSPECTIVE_MISMATCH',

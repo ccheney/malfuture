@@ -138,20 +138,26 @@ test('opening film stages the Number Nine, red cap, yellow coat boy, pool high b
 
   for (const phrase of [
     'red bathing cap',
-    'boy in a yellow coat',
-    'high board',
+    'boy in a yellow raincoat',
+    'Is somebody sitting here?',
+    'diving board',
     'Anyone for the baths?',
-    'steel wedge',
-    'point of glass',
-    'too many knees',
-    'gold coupe',
     'kitchen chair',
-    'ocean the color of tea',
-    'unbroken curve of Vesper',
+    'The date on the ticket was tomorrow.',
+    'five armies',
+    'Singularity Core',
+    'The Nine rang twice.',
   ]) {
     assert.ok(text.includes(phrase), `Opening film transcript missing canonical beat detail: "${phrase}"`);
   }
 
+  assert.deepEqual(script.beats[4].visualTags, [
+    'ironbloom_steel_wedge',
+    'glassbone_bright_glass_courier',
+    'chitin_drain_unfolding',
+    'aurelia_floating_gold_coupe',
+    'rustborn_kitchen_chair_truck',
+  ]);
   const finalBeat = script.beats[script.beats.length - 1];
   assert.equal(finalBeat.horizonState, 'intact');
   assert.equal(finalBeat.chimeNoteCount, 2);
@@ -210,8 +216,8 @@ test('broadcast 2 Night Service plays the active command reply first and all fou
     assert.equal(recordingBeat.turns[recordingBeat.turns.length - 1].line, 'Since the first night.');
 
     const text = formatBroadcastTranscriptText(buildBroadcastTranscript(script));
-    assert.ok(text.includes('Can you leave the brush?'));
-    assert.ok(text.includes('Can you leave your face?'));
+    assert.ok(text.includes('Could you leave the brush behind?'));
+    assert.ok(text.includes('Could you leave your face?'));
     assert.ok(text.includes('Give me the stop number.'));
     assert.ok(script.briefing.dispatchBoardNote?.includes('Day 7'));
     assert.ok(script.briefing.dispatchBoardNote?.includes('Day 10'));
@@ -285,7 +291,8 @@ test('broadcast 3 public hearing models Aurelia delayed vote until Sovereign Spi
   assert.equal(engine.serializeState().counters.b3_vote, 1);
 
   const limoBeat = postStage3.beats[postStage3.beats.length - 1];
-  assert.ok(limoBeat.turns[0].line.includes('I know your voice from the viaduct, Director.'));
+  assert.equal(limoBeat.turns.at(-1)?.speakerId, 'sweeper');
+  assert.match(limoBeat.turns.at(-1)!.line, /Morning, Director/);
 
   // 3) Replaying the earlier stage-0 segment from archive never downgrades voteDelivered or re-dispatches orders.
   player.replay('broadcast-3-public-hearing', { aureliaSpireStage: 0 });
@@ -619,7 +626,7 @@ test('story masters keep a single speaking voice and their encoded timing throug
   const dir = join(ROOT, 'assets/sfx/voices/en/campaign/broadcasts');
   const narrators = new Set<string>();
   const files = new Set<string>();
-  for (const ledger of ['provenance.json', 'finale-provenance.json']) {
+  for (const ledger of ['provenance.json', 'finale-provenance.json', 'chapter-provenance.json']) {
     const { takes, scenes } = JSON.parse(readFileSync(join(dir, ledger), 'utf8')) as {
       takes: { speaker: string; voiceId: string; direction: string; narrationMaster?: { wpm: number } }[];
       scenes: { file: string; durationMs: number; integratedLufs: number; truePeakDbfs: number }[];
@@ -644,5 +651,26 @@ test('story masters keep a single speaking voice and their encoded timing throug
     }
   }
   assert.equal(narrators.size, 1);
-  assert.equal(files.size, 45);
+  assert.equal(files.size, 134);
+});
+
+test('each command has an English prologue, nine chapters, three outings and intact timed subtitles', () => {
+  for (const command of CAMPAIGN_COMMAND_ORDER) {
+    const story = [
+      command + '-prologue',
+      ...Array.from({ length: 9 }, (_, i) => command + '-0' + (i + 1)),
+      ...[1, 2, 3].map((i) => command + '-visit-' + i),
+    ];
+    for (const id of story) {
+      const scene = sceneTrack(id);
+      assert.equal(scene.cues[0].startMs, 0);
+      assert.equal(scene.cues.at(-1)?.endMs, scene.durationMs);
+      assert.ok(scene.path.includes('/en/campaign/'));
+      assert.ok(
+        scene.cues.every((c) => c.startMs < c.endMs && !/[[\]*]/.test(c.text)),
+        id
+      );
+    }
+    assert.ok(readFileSync(join(ROOT, 'assets/campaign/broadcasts', command + '.jpg')).length > 10000);
+  }
 });

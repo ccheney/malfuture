@@ -1,0 +1,2021 @@
+{
+  "provider": "ElevenLabs",
+  "model": "eleven_v4",
+  "flowId": "pRUcXEmpdNppwtKXbNm2",
+  "production": "English story. Performance and mix notes in docs/campaign/voice-casting.md.",
+  "credits": 38699.1297,
+  "takes": [
+    {
+      "key": "ironbloom-prologue",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "86RouLJ2if0vWpPrmDsq",
+      "sessionId": "mVaFsTSqQoEyZo7gruPQ",
+      "generationId": "e1JhkKRFy0AZWIWLp5qN",
+      "direction": "[warm conversational storytelling] At six minutes past six every morning, a traveling crane named Sella used to put three tons on your threshold. You knew it was her by the little bit of weight she took off her left wheel before she turned. You were the west gate of the foundry. The workers called you Forty-Seven. When Sella wore out, the union gave you her job and a body small enough to walk through a door. Chair Venn taught you how. He drew two chalk feet on the casting floor, walked to the far end of the shop and held out his hands. This morning he has a book of names for you. If the fare on the Nine is the Bell, he says, there'll be room to lift every worker on the roll. You turn to the back to find Forty-Seven. The space beside it is blank.",
+      "duration": 43.04,
+      "accent": "en-american",
+      "credits": 754.9245,
+      "narrationMaster": {
+        "f0Before": 167.49,
+        "f0": 165.69,
+        "originalWpm": 202,
+        "wpm": 142,
+        "ratio": 1.423040309116434,
+        "pitchRatio": 0.9876607558660219
+      }
+    },
+    {
+      "key": "ironbloom-01",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "OohaTCs8iuRNaBzhUxM8",
+      "sessionId": "BE54ux3kP8iEQyUWBEaI",
+      "generationId": "rxd9cEH3e3hv56PKdxkZ",
+      "direction": "[warm conversational storytelling] Two shift buses are missing. Their tracks run together through the spilled molding sand. Then one set stops. A scrap crew has Brother up on blocks with the passengers still inside. May could have made the gate half an hour ago. Every time you wave her through, she backs up until Brother can see her in his mirror. When the buses finally cross the scale together, you feel a lunch box get off and walk away. It's a welding spider named Tack. Morning, Forty-Seven, he says. It's been years since somebody said it quite that way, with the easy certainty that you'd know who was coming through.",
+      "duration": 34.88,
+      "accent": "en-american",
+      "credits": 625.9374,
+      "narrationMaster": {
+        "f0Before": 176.29,
+        "f0": 166.84,
+        "originalWpm": 184,
+        "wpm": 135,
+        "ratio": 1.358585181738897,
+        "pitchRatio": 0.9468449713540189
+      }
+    },
+    {
+      "key": "ironbloom-visit-1",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "DJ0sutYdNJTJ1XLTz7By",
+      "sessionId": "Fwqfpv0eLMEePkz36rGE",
+      "generationId": "zTxaTIwvUCQaxJH9wfWA",
+      "direction": "[warm conversational storytelling] The time clerk needs her hat to catch the bus. It's just gone by for the third time on a baggage tractor. When you catch up to it you find three brass numbers stamped through the felt. The clerk, the canteen singer and a press at the kiln all have a pretty good claim. Tomorrow morning, when the shift starts, look for the one you gave it to.",
+      "duration": 19.36,
+      "accent": "en-american",
+      "credits": 376.9623,
+      "narrationMaster": {
+        "f0Before": 180.46,
+        "f0": 168.65,
+        "originalWpm": 211,
+        "wpm": 146,
+        "ratio": 1.4434506962526887,
+        "pitchRatio": 0.928893937714729
+      }
+    },
+    {
+      "key": "ironbloom-02",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "Wkklh6BjmmbQdE1e9grZ",
+      "sessionId": "xu4oI4n6sN11VTgOaOtZ",
+      "generationId": "Go35XnNVoOeDFuxqUIrU",
+      "direction": "[warm conversational storytelling] Venn stops the old film of Kite going up. There's a girl on a swing in a front yard. He runs the film backward until you can see between her feet. There, in the workshop behind her, is half a mold. You've spent the night keeping the casting beds hot enough to open its twin. Inside is a spare ring for the Bell. Venn reads out the names cast into the metal. When he gets to the end, Tack goes on for another twelve. Scaffolding crew, Venn says. They were paid by the day.",
+      "duration": 30,
+      "accent": "en-american",
+      "credits": 505.9494,
+      "narrationMaster": {
+        "f0Before": 161.44,
+        "f0": 165.5,
+        "originalWpm": 188,
+        "wpm": 145,
+        "ratio": 1.3000978817373285,
+        "pitchRatio": 1.018302775024777
+      }
+    },
+    {
+      "key": "ironbloom-03",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "YpJbxc1xbMBX0n3PLhy1",
+      "sessionId": "z9vrFu6gfMppVEEeTatk",
+      "generationId": "OGExhQc9byIe9ZecS01g",
+      "direction": "[warm conversational storytelling] The families of those twelve men still have the other half of the mold. They're across the acid channel, in a yard the Nomads have been paid to clear by sundown. You get the mold back. Whether the weigh office survives or Tack has to pick his own pay slip out of the rubble, he finds the same deduction. Union dues. Paid every week by a man who can't get a seat on the lift. Look at the next line, he says. For eighty-three years the union has been collecting dues from a door.",
+      "duration": 28.32,
+      "accent": "en-american",
+      "credits": 511.9488,
+      "narrationMaster": {
+        "f0Before": 167.16,
+        "f0": 166.66,
+        "originalWpm": 199,
+        "wpm": 145,
+        "ratio": 1.3757128794839941,
+        "pitchRatio": 0.9892749461593683
+      }
+    },
+    {
+      "key": "ironbloom-04",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "CogbsP6CleGWI7cMPbVE",
+      "sessionId": "h09i41SQ0gR7pclRuZNq",
+      "generationId": "QFd9UBl2WUvEp5ig674H",
+      "direction": "[warm conversational storytelling] Venn says Glassbone is raiding the records train. From the station roof you can see the night crew holding a gap open for the couriers. A runner named Pell slips through. She has a receipt for the Bell. Tack trades her a copy of the old weigh slip, and for a minute the two of them sit down on the rail to compare the numbers. The hospital signed for a delivery big enough to put the armored car through the floor. Venn orders you to weld the gap shut. You look down the line to see who's still outside. Then you step through to join them.",
+      "duration": 29.6,
+      "accent": "en-american",
+      "credits": 573.9426,
+      "narrationMaster": {
+        "f0Before": 172.63,
+        "f0": 167.41,
+        "originalWpm": 215,
+        "wpm": 144,
+        "ratio": 1.4917994037179132,
+        "pitchRatio": 0.963315182760818
+      }
+    },
+    {
+      "key": "ironbloom-visit-2",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "iK720fZKWzXNhWJNJtqQ",
+      "sessionId": "kPWyvUE79nA5nRLz3oSM",
+      "generationId": "FGzKLGqgbcn0BXxA3dvx",
+      "direction": "[warm conversational storytelling] Venn sealed the time office but forgot the clock. It's been punching out a shift ticket every minute. Through a narrowing strip of glass the clerk shows you how to prop the grate open. When the paper stops pouring out she sells you one more ticket. On the back she draws the mark that lets one worker cast another's vote. Keep it. You'll see it again at the mill.",
+      "duration": 21.12,
+      "accent": "en-american",
+      "credits": 397.9602,
+      "narrationMaster": {
+        "f0Before": 183.29,
+        "f0": 169.58,
+        "originalWpm": 196,
+        "wpm": 142,
+        "ratio": 1.3842110673300791,
+        "pitchRatio": 0.9171766053794533
+      }
+    },
+    {
+      "key": "ironbloom-05",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "ekN1IAJnrjznkqAiiGbD",
+      "sessionId": "5HMZf9Eq0bvIBPgGaZme",
+      "generationId": "HhMwweqFnUaaCI9XMEXq",
+      "direction": "[warm conversational storytelling] Your own wall crews are holding the bridges against you. Across the river the rolling mill has the only rollers wide enough to repair the ring. You need the mill in one piece, and you need to get inside before the vote. Your dues slip gets you onto the floor. The motion to put the contractors on the lift roll loses by one. You find your number in the voting book. There's a mark beside it. How was I supposed to vote when I was a gate? Venn gives you the same patient smile he used to give you when you fell down. I've always taken care of that for you.",
+      "duration": 32.4,
+      "accent": "en-american",
+      "credits": 589.941,
+      "narrationMaster": {
+        "f0Before": 172.52,
+        "f0": 168.24,
+        "originalWpm": 206,
+        "wpm": 142,
+        "ratio": 1.4493387068508403,
+        "pitchRatio": 0.9638210062601438
+      }
+    },
+    {
+      "key": "ironbloom-06",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "cVbo054O13HHxZ6yhRXa",
+      "sessionId": "eDnf9tI2f3GjfdUHE7lb",
+      "generationId": "MvX4llZptsBoxufGxyP3",
+      "direction": "[warm conversational storytelling] Tack lowers a test block onto a quarry scale. Half a sea away, the ceiling of a nursery comes down six inches. At the second whistle the block drops again. This time you can see the little ones scrambling out from under the falling rock. Now you know why the colony has been trying to drive you off the scale. You open the spillway so the cutters can get at the root connecting the two scales. Tack climbs onto the block and waves at the nursery camera until the last of the little ones are clear. When the root parts, the block comes down. The ceiling stays up. Tack does the figures twice. At that weight the spare ought to last forty lifts, provided someone rides the bearing to check it after each trip. He starts packing his tools.",
+      "duration": 43.12,
+      "accent": "en-american",
+      "credits": 770.9229,
+      "narrationMaster": {
+        "f0Before": 173.59,
+        "f0": 167.49,
+        "originalWpm": 193,
+        "wpm": 138,
+        "ratio": 1.3988618791004575,
+        "pitchRatio": 0.9589279336367301
+      }
+    },
+    {
+      "key": "ironbloom-07",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "lpCpoF8KNtjeWZiSLBeF",
+      "sessionId": "YveZloBYpi65ZMZkrFvH",
+      "generationId": "QiQPW90Dv22rCN9Nkh6d",
+      "direction": "[warm conversational storytelling] Pentad wants forty districts ready to go. Venn has told the cutters to stay home. If you want them back on the job you'll have to call a meeting, and his people have closed the streets between the three union halls. You can tell when the second hall fills up. The stamping comes through the soles of your feet. This time, when they call Forty-Seven, you raise your hand. Across the shop floor the presses raise theirs. By the time anyone thinks to ask Venn for the master key, he's halfway to the west gate.",
+      "duration": 28.08,
+      "accent": "en-american",
+      "credits": 541.9458,
+      "narrationMaster": {
+        "f0Before": 163.26,
+        "f0": 166.42,
+        "originalWpm": 203,
+        "wpm": 145,
+        "ratio": 1.4003503582228083,
+        "pitchRatio": 1.0088460124954062
+      }
+    },
+    {
+      "key": "ironbloom-visit-3",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "NSY5VU5crB6TW463Mrvn",
+      "sessionId": "4McQPCHR6LD06Hmh32zp",
+      "generationId": "4uTmSsfhT6PmDIenyZS0",
+      "direction": "[warm conversational storytelling] The secretary wants music for the departure. Tack can give her the kiln shutter, the clock punch and a kettle that boils a little flat. You try them in different orders as an empty cart goes round the yard. A singer does Venn clearing his throat so well that half the benches fold down. Whatever you leave on the roll tonight is what the workers will play when the doors open.",
+      "duration": 21.04,
+      "accent": "en-american",
+      "credits": 410.9589,
+      "narrationMaster": {
+        "f0Before": 173.39,
+        "f0": 166.65,
+        "originalWpm": 202,
+        "wpm": 143,
+        "ratio": 1.4113568569625414,
+        "pitchRatio": 0.959837937597324
+      }
+    },
+    {
+      "key": "ironbloom-08",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "UUDzOr7s3IBiXeW1IJmz",
+      "sessionId": "JSY3LdrAoXAIlsPFJinV",
+      "generationId": "f5Bkyn8QxCU0aYbd6iyU",
+      "direction": "[warm conversational storytelling] Venn has drawn a chalk line across the approach road. At your end are two little outlines of feet. Orris has promised him a seat for each of the original shops. All Venn has to do is keep you out until the lift leaves. His cab sits over the last lock rod. There's a way around through the coolant works if you want to take him out of it alive. When the cutters get through the rod, both doors begin to fall. You put your shoulders under them. You remember how much they weigh.",
+      "duration": 26.64,
+      "accent": "en-american",
+      "credits": 510.9489,
+      "narrationMaster": {
+        "f0Before": 162.61,
+        "f0": 165.77,
+        "originalWpm": 212,
+        "wpm": 142,
+        "ratio": 1.4857989525407698,
+        "pitchRatio": 1.0121991267449726
+      }
+    },
+    {
+      "key": "ironbloom-09",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "nwjyNtbAayy4EhCVvUgc",
+      "sessionId": "l8X7RsTLh7VxPLHlvooz",
+      "generationId": "fwj89a5OC4PY4g9smRt8",
+      "direction": "[warm conversational storytelling] For the first time in years you can see both sides of yourself. Company armor is coming up the outside road. On the inside, workers are running to help you hold the hinges. Across the water the pier flashes gold. A little Striker takes the Bell off the plate and turns toward you. The road in front of it is gone. You let go of the hinges. For a moment the Striker weighs almost nothing. Then the whole army comes across your back. Down in the bearing, Tack is reading the names inside the ring. He's still reading when the Striker reaches the white line.",
+      "duration": 33.84,
+      "accent": "en-american",
+      "credits": 589.941,
+      "narrationMaster": {
+        "f0Before": 172.8,
+        "f0": 168.17,
+        "originalWpm": 186,
+        "wpm": 138,
+        "ratio": 1.3519273979086504,
+        "pitchRatio": 0.9625347222222221
+      }
+    },
+    {
+      "key": "glassbone-prologue",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "P8gG0eAvcDDCUYG0mFCX",
+      "sessionId": "mpM38Ij7j7DRatB3N7bO",
+      "generationId": "q8h5oB5mdOQVkowWnYEz",
+      "direction": "[warm conversational storytelling] Pell was the runner who came back for you in the blackout. You've been lending each other pieces of glass ever since. On cold mornings she sometimes has your limp. Today she comes up the stairs two at a time. The hospital has sent her a bill for storing the Singularity Core. Can you lend me some money? How much? Eighty-three years' worth. The hospital will settle for the return of the goods. Pell has until closing time to produce a machine that everyone on Vesper has been looking for since the night the ships left. It's her signature on the receipt.",
+      "duration": 31.12,
+      "accent": "en-american",
+      "credits": 589.941,
+      "narrationMaster": {
+        "f0Before": 161.45,
+        "f0": 164.79,
+        "originalWpm": 197,
+        "wpm": 134,
+        "ratio": 1.4719858186388586,
+        "pitchRatio": 1.0182502322700528
+      }
+    },
+    {
+      "key": "glassbone-01",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "zFfp6bwZKiyq782iRpdJ",
+      "sessionId": "QthI9vc3458zD8ZTJMYz",
+      "generationId": "VItNajYGgrrpT6gK2Kt0",
+      "direction": "[warm conversational storytelling] There's one person on the receiving shift who might remember the delivery. She's in Bed Twelve, six blocks away, and the medicine that might clear the clouding in her glass is in your saddlebag. Half the avenue has dropped into a trench. Pell takes the high road through a parking deck so she can flash you the turns as you wind through the alleys below. At the hospital the old runner takes your hand. The instant your glass touches hers, you see Pell come through a pair of green doors with the Bell in her arms. What color were the doors? Pell asks on the way out. Green. Me too. You both turn to look. Through the clear revolving doors of Saint Orra's you can see all the way to Bed Twelve.",
+      "duration": 41.68,
+      "accent": "en-american",
+      "credits": 728.9271,
+      "narrationMaster": {
+        "f0Before": 167.62,
+        "f0": 166.33,
+        "originalWpm": 190,
+        "wpm": 141,
+        "ratio": 1.3500318930950592,
+        "pitchRatio": 0.9870266078033648
+      }
+    },
+    {
+      "key": "glassbone-visit-1",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "5MkfhpehaZJ38bOWzVGn",
+      "sessionId": "ry8XHOKuUW8dRHeHNocv",
+      "generationId": "vx6JsnTb3FFlJglJHAiM",
+      "direction": "[warm conversational storytelling] On your first night home, two children hired you to take an envelope from one floor of a boardinghouse to the next. Their families had forbidden them to talk through the floor. Upstairs, a little girl folded the paper into an enormous ear and lowered it on a ribbon past the window below. You took the long way back to give them time.",
+      "duration": 19.92,
+      "accent": "en-american",
+      "credits": 368.9631,
+      "narrationMaster": {
+        "f0Before": 166.88,
+        "f0": 166.37,
+        "originalWpm": 190,
+        "wpm": 138,
+        "ratio": 1.376794552413553,
+        "pitchRatio": 0.9906495685522532
+      }
+    },
+    {
+      "key": "glassbone-02",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "Zwgt4jQeUpsPkNLfBALn",
+      "sessionId": "GQmkucEt0o7Y10mCrtwI",
+      "generationId": "nPp9qge89KwW0OOkmXgS",
+      "direction": "[warm conversational storytelling] The hospital freezes Pell's accounts. To pay for another day of looking, the two of you take the night shift keeping the pharmacies open. Halfway through the run Pell catches sight of herself in a shop window. She's going the wrong way. The next pair of bikes comes down the hill and there she goes again. You wait to see what happens while everybody's watching the window. A cart backs up to the hospital loading bay. Two men come out carrying a rack of glass ribs. A boy in a blue vest has been trying to warn you. He's got a piece of the pharmacy's glass clamped over his tongue. His name is Rill. He taps the pattern on a bottle against the window until you know which shop did it. At Blue Dose there's money on the counter for keeping quiet. Beside it, within the proprietor's reach, is the key to his jaw.",
+      "duration": 46.48,
+      "accent": "en-american",
+      "credits": 845.9154,
+      "narrationMaster": {
+        "f0Before": 165.87,
+        "f0": 166.53,
+        "originalWpm": 199,
+        "wpm": 140,
+        "ratio": 1.4227124287499162,
+        "pitchRatio": 0.995646590703563
+      }
+    },
+    {
+      "key": "glassbone-03",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "qPUMVlKPoziWQnIi2keT",
+      "sessionId": "G58BXitXzjhh4MRsBPGh",
+      "generationId": "ScevAuJHGwU1BQ26BHST",
+      "direction": "[warm conversational storytelling] The cart belongs to Index, your insurance office. When a runner retires, Index is supposed to keep her memories safe in the glass. There's good money in empty ribs now. Aurelia buys them by the trainload. You call to ask what became of the women in the rack. The families have been informed, says your own voice, about thirty years younger. You sold them the use of it back when you needed the money. You recover two loads before the train pulls out. In one rib you find a whole street where you used to shop. You know how much the fish costs. You know where the dog sleeps. Every shop has the same green door.",
+      "duration": 36.8,
+      "accent": "en-american",
+      "credits": 644.9355,
+      "narrationMaster": {
+        "f0Before": 162.22,
+        "f0": 164.86,
+        "originalWpm": 189,
+        "wpm": 138,
+        "ratio": 1.3730839683048695,
+        "pitchRatio": 1.0142238934779928
+      }
+    },
+    {
+      "key": "glassbone-04",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "4DuBEWtuGt4qdNQqX62K",
+      "sessionId": "WIbS6f32QXrAwv1Bbg89",
+      "generationId": "myKL8QKOtAAnr8h44Y6U",
+      "direction": "[warm conversational storytelling] Pell thinks there's one witness on the Ringline who couldn't have borrowed her memory. The freight scale. Ironbloom is closing the stations. You ride in the shadow of the train until a man on the night crew waves you through a gap in the picket. A welding spider takes a copy of Pell's receipt and hands her the original weight. Thirty-one kilos went down under the baths. Nothing weighing thirty-one kilos came off at the hospital. On the way home you catch sight of that street again. A business card blows against your wheel. You know there was something on the back you wanted to remember, but when you turn it over, it's blank.",
+      "duration": 35.44,
+      "accent": "en-american",
+      "credits": 666.9333,
+      "narrationMaster": {
+        "f0Before": 163.83,
+        "f0": 166.32,
+        "originalWpm": 193,
+        "wpm": 133,
+        "ratio": 1.4489132406047451,
+        "pitchRatio": 1.00592748580846
+      }
+    },
+    {
+      "key": "glassbone-visit-2",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "ZSqpdf6Y8b1iGZ9PbjND",
+      "sessionId": "DWA9mlYGKP0CTO33NbPh",
+      "generationId": "rmknGCE52dcY53kyj821",
+      "direction": "[warm conversational storytelling] You have a check to deliver to a public staircase. Four staircases answer to the description. When you find the right one it lifts its steps for you, uncovering the names of the people who were trampled there in the blackout. Pell sees yours. She closes the lid before you have to ask. The interest on the check will pay for a lamp on the south end of the street.",
+      "duration": 20.64,
+      "accent": "en-american",
+      "credits": 397.9602,
+      "narrationMaster": {
+        "f0Before": 159.96,
+        "f0": 165.51,
+        "originalWpm": 203,
+        "wpm": 142,
+        "ratio": 1.4316805988591343,
+        "pitchRatio": 1.0261515378844712
+      }
+    },
+    {
+      "key": "glassbone-05",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "kLoohYbfa3YTzy2sQvYt",
+      "sessionId": "NdlyXTqEOYRyU1ALeDh5",
+      "generationId": "4WylVZx35A7Bf4N01FRx",
+      "direction": "[warm conversational storytelling] Index offers to trace the memory to the first person who shared it. There's a catch. Each time you cut a branch of the line, every courier on it loses the voice telling her how to get home. You bring them in a few at a time. A volunteer gets turned around near the cinema. You stand under a light she knows until you hear her wheels. Toward morning there's just one light left on the board. You can see it through Pell's coat. I signed for a bell I never touched, she says. I thought we'd have to keep the lie going until breakfast.",
+      "duration": 31.36,
+      "accent": "en-american",
+      "credits": 566.9433,
+      "narrationMaster": {
+        "f0Before": 162.52,
+        "f0": 165.41,
+        "originalWpm": 201,
+        "wpm": 140,
+        "ratio": 1.4356142673728134,
+        "pitchRatio": 1.012665518090081
+      }
+    },
+    {
+      "key": "glassbone-06",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "l9gTIThzAK68TUMwlxc0",
+      "sessionId": "08faDhViGWN3y0tKQvW4",
+      "generationId": "CgKd7NyRafygcLydvdOW",
+      "direction": "[warm conversational storytelling] Pell draws you a map of the way to the baths. Halfway down the page the road runs straight out to sea. You follow it. Under the water, the little marks the old couriers left at each turning are still lit. At the deep end, a groove curves across the tiles toward the changing rooms. Beside it, in a waterproof sleeve, somebody's certificate for swimming one length. You recognize the city seal in the corner. A pair of green doors. Pell opens the part of her memory she's kept to herself. For one second every runner on Vesper stands on the wet tiles and watches the water close over a woman named Nim. It takes you a moment to realize whose hand you're holding.",
+      "duration": 39.92,
+      "accent": "en-american",
+      "credits": 695.9304,
+      "narrationMaster": {
+        "f0Before": 154.39,
+        "f0": 164.31,
+        "originalWpm": 186,
+        "wpm": 135,
+        "ratio": 1.383658624983858,
+        "pitchRatio": 1.057039316017877
+      }
+    },
+    {
+      "key": "glassbone-07",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "2unMkKbSUGHZHnaJPdxt",
+      "sessionId": "L3dMzMLJEr1ze3gedEDL",
+      "generationId": "mdgq6NLY8xXLMng9Kf64",
+      "direction": "[warm conversational storytelling] That morning a woman comes into the office asking for directions to her apartment. You go outside to point it out to her. There's a vacant lot where her building ought to be. As the false receipt comes out of the records, whole streets are disappearing with it. Index has clean copies from the day before Pell signed. If the recovery train gets through, the woman will forget she ever lived there. She'll also forget the last eighty-three years. You stop the train. The runners vote to keep the years. In the last car there's an undelivered message for Pell. An old miner clearing his throat for a long time before he can bring himself to thank her for the green doors.",
+      "duration": 39.36,
+      "accent": "en-american",
+      "credits": 703.9296,
+      "narrationMaster": {
+        "f0Before": 167.64,
+        "f0": 166.46,
+        "originalWpm": 186,
+        "wpm": 134,
+        "ratio": 1.3863757684333353,
+        "pitchRatio": 0.9869291338582679
+      }
+    },
+    {
+      "key": "glassbone-visit-3",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "KvGihRKnifzmJbWp9VBR",
+      "sessionId": "y9tlQPTjpprofbNOglSn",
+      "generationId": "J4cZM2TErk4PkPGGrcT0",
+      "direction": "[warm conversational storytelling] A woman brings the office a shoebox of pictures. She wants to walk to work one more time before her street comes out of the directory. You project the shops onto a blank wall and move them around until she can get past the fishmonger, miss the dog and make the tram with a dry newspaper. There are two ways her walk could have gone. When you show her both, she takes the dog out of one picture and slips it into the other.",
+      "duration": 23.76,
+      "accent": "en-american",
+      "credits": 456.9543,
+      "narrationMaster": {
+        "f0Before": 163.38,
+        "f0": 165.29,
+        "originalWpm": 212,
+        "wpm": 144,
+        "ratio": 1.4738955534975435,
+        "pitchRatio": 1.0082298934998164
+      }
+    },
+    {
+      "key": "glassbone-08",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "8Qca6P4bl6AA5xMuz5sN",
+      "sessionId": "yrNu2DW8qGjBnwl8XKPT",
+      "generationId": "bHnLXC6iIihjDjbUy0iy",
+      "direction": "[warm conversational storytelling] A child from the Covenant gives you the turn you missed. Behind the shoe lockers there's a stair down to the freight office. Would you mind waiting outside? Pell asks. If you go in first I'll remember it your way. You wait. You try to picture the business card that blew against your wheel. A little row of figures comes into focus. From inside the office Pell calls, What's on that card? A price for piano lessons. Oh, good, says Pell. I had a different price. She lets you in. Under the clerk's basket, in a pool of grease, the rings of the Bell are turning.",
+      "duration": 34.56,
+      "accent": "en-american",
+      "credits": 594.9405,
+      "narrationMaster": {
+        "f0Before": 169.11,
+        "f0": 167.31,
+        "originalWpm": 184,
+        "wpm": 137,
+        "ratio": 1.3425750981516824,
+        "pitchRatio": 0.9798279226538938
+      }
+    },
+    {
+      "key": "glassbone-09",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "SSQ6xNPYxltZevnemnnE",
+      "sessionId": "fVHb1xwhzGFklQoih5AR",
+      "generationId": "xxH0oPFhPyx5uyvcd36R",
+      "direction": "[warm conversational storytelling] The moment you pick up the case, every receiver in the city knows where you are. You've made a career out of getting there before anybody knows you're coming. Today Pell has to walk ahead and open the doors. At the filter entrance a Mantis puts two feet around the case. Pell holds out the book. You wait until the full weight leaves your hands. Now, you say. She watches you sign.",
+      "duration": 23.2,
+      "accent": "en-american",
+      "credits": 415.9584,
+      "narrationMaster": {
+        "f0Before": 160.51,
+        "f0": 165.22,
+        "originalWpm": 186,
+        "wpm": 137,
+        "ratio": 1.3617684357061322,
+        "pitchRatio": 1.0232178680456046
+      }
+    },
+    {
+      "key": "chitin-prologue",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "qRAMDohnoOb7HatNA7Hg",
+      "sessionId": "vEnnUafG2URJ7FNFn5mO",
+      "generationId": "sg9ri8V7ypinpTjVrv9z",
+      "direction": "[warm conversational storytelling] You wake up tasting rain. A hundred mouths are open to it. Somewhere down in the warm beds a child has shut hers. You go looking for the sore tooth and find a pair of legs missing under her chin. You grow her another pair. She bites them off. Will you please get out of my room? You laugh. The other mothers wait for you to tell them what was funny. It's the first time you've heard a voice they couldn't hear.",
+      "duration": 26.4,
+      "accent": "en-american",
+      "credits": 444.9555,
+      "narrationMaster": {
+        "f0Before": 171.63,
+        "f0": 166.55,
+        "originalWpm": 186,
+        "wpm": 144,
+        "ratio": 1.2926767463827926,
+        "pitchRatio": 0.9679374235273555
+      }
+    },
+    {
+      "key": "chitin-01",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "RRv7IuceT0se1W6zDB2c",
+      "sessionId": "RwNGDnxPZSxHfV0n11sZ",
+      "generationId": "2poQAFNGKHOssuYOMok9",
+      "direction": "[warm conversational storytelling] There's a strip of bare stone where the surveyors scraped the valley clean. Your front pair limp all the way across it. As soon as their feet touch the green on the other side, you can feel the bones knitting. The child has made a hollow just beyond the last living root. It hurts to get there. She's been there often enough to wear the entrance smooth. What shall I call you? She wants a name nobody else has tasted. She makes the sound of a spoon striking the bottom of a cup. Over the radio it comes out Tik.",
+      "duration": 30.16,
+      "accent": "en-american",
+      "credits": 545.9454,
+      "narrationMaster": {
+        "f0Before": 162.95,
+        "f0": 165.26,
+        "originalWpm": 199,
+        "wpm": 142,
+        "ratio": 1.3996976223839894,
+        "pitchRatio": 1.010441853329242
+      }
+    },
+    {
+      "key": "chitin-visit-1",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "oN4XJvsg9ZHgDTQD5sbU",
+      "sessionId": "njKA1HhLGzaz1KzLcjyR",
+      "generationId": "VMJK2NMVXQll7t1Ui63j",
+      "direction": "[warm conversational storytelling] Everything rolls downhill in the nursery. When you see an egg rolling up, you follow it. A child on the far side of the wall has been playing with you through a hole. Pass him a spoon and he comes back with an armful. He'll let you keep his little mechanical moon if you like. Consider what he'll be sleeping in if you do.",
+      "duration": 18.32,
+      "accent": "en-american",
+      "credits": 356.9643,
+      "narrationMaster": {
+        "f0Before": 177.75,
+        "f0": 169.52,
+        "originalWpm": 210,
+        "wpm": 141,
+        "ratio": 1.4841763130885206,
+        "pitchRatio": 0.9404641350210969
+      }
+    },
+    {
+      "key": "chitin-02",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "vJT8CImDOgnXrw6JCUC7",
+      "sessionId": "R9ZnAnDPUulE7OZVYWLV",
+      "generationId": "YqTqLB1BTziQvt0sw9lH",
+      "direction": "[warm conversational storytelling] Ever since the tram rang, the big Grazers have been walking toward the sea. Their young still expect supper. You bring the first Grazer home by feeding it a little of the field at a time. Behind you the little ones follow in its footprints, testing the new green with their sore feet. As you pull the feed doors shut, Tik slips through. She's counting the hooks on the wall. Forty, she says. You ask her what used to hang there. She has already gone.",
+      "duration": 27.6,
+      "accent": "en-american",
+      "credits": 484.9515,
+      "narrationMaster": {
+        "f0Before": 169.43,
+        "f0": 166.28,
+        "originalWpm": 185,
+        "wpm": 141,
+        "ratio": 1.3072912453733623,
+        "pitchRatio": 0.9782984123236734
+      }
+    },
+    {
+      "key": "chitin-03",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "HwobPeAEp2x4cBHd4L0k",
+      "sessionId": "kXwrmQmqILE5tyIs8cdD",
+      "generationId": "aRa3DS1TpsiI77C0QedP",
+      "direction": "[warm conversational storytelling] The machines from orbit are taking the crystal out from under the outer beds. You can feel each length of trail go dead as the harvesters cross it. You reach the last clutch too late. It's white. Inside one egg a tiny tooth is making the first crack in the shell. You feel the crack open, then feel it start again. You're going to feel it every morning for the rest of your life. Tik leans in and bites through a thread no thicker than a hair. For the first time you hear one of your children die only once. Long Mother asks you to bring Tik home.",
+      "duration": 34.4,
+      "accent": "en-american",
+      "credits": 581.9418,
+      "narrationMaster": {
+        "f0Before": 154.1,
+        "f0": 164.09,
+        "originalWpm": 188,
+        "wpm": 144,
+        "ratio": 1.3102645855946122,
+        "pitchRatio": 1.0587086307592473
+      }
+    },
+    {
+      "key": "chitin-04",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "DgWFnRGgwLqBhbpQNQKA",
+      "sessionId": "Xoj4PsdxSrDkQIXekAXy",
+      "generationId": "QFYyp0k6bbdCrCszw1UC",
+      "direction": "[warm conversational storytelling] Long Mother remembers what hung on the hooks. She takes you down through the old ventilation houses to the mine where the first forty workers left their harnesses. One hood is still wet. Tik has been putting her head inside it while the rest of you sleep. Those forty miners survived a cave-in by sharing air through their filters. Spores grew down the wet hoses. By the time the rescue drill came through, all forty remembered the same sunrise, right down to a little chip of white in the blue sky. Ever since, the Covenant has kept the promise they made in the dark. Anyone who finds a way out shares it. You put your head in the hood. For a moment you have human hands. You're paying out a strap, palm over palm, with something heavy on the end. Long Mother knows the hands. They belonged to Nim. The sunrise was hers, too. She'd seen it from the bottom of a swimming pool. The little white chip was a nick in the enamel of her goggles. She asks you to grow a body big enough to carry the memories of the whole Covenant on one lift. Tik has learned how to close a mind up small. She can go in first and show the others.",
+      "duration": 67.2,
+      "accent": "en-american",
+      "credits": 1156.8843,
+      "narrationMaster": {
+        "f0Before": 162.56,
+        "f0": 165.27,
+        "originalWpm": 193,
+        "wpm": 139,
+        "ratio": 1.3897483567654476,
+        "pitchRatio": 1.0124581692913386
+      }
+    },
+    {
+      "key": "chitin-visit-2",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "A7aeEgBjb7Etpg0iXqz3",
+      "sessionId": "XwnMDBrm0i3LhweKEsKa",
+      "generationId": "D3Mp01XWkpBZ12J0Qk4Q",
+      "direction": "[warm conversational storytelling] The miners sent a letter to the sea asking it to leave their house where it was. The postman needs the address again. Try the three tastes they left on the washing line. Get the salt just right and you may hear from the pool. There's also a pond nearby whose oldest inhabitant has been answering the sea's mail for sixty years.",
+      "duration": 19.6,
+      "accent": "en-american",
+      "credits": 361.9638,
+      "narrationMaster": {
+        "f0Before": 190.79,
+        "f0": 170.11,
+        "originalWpm": 190,
+        "wpm": 142,
+        "ratio": 1.332929584138329,
+        "pitchRatio": 0.8878049164002306
+      }
+    },
+    {
+      "key": "chitin-05",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "YhdlVB93dqtKWdnVyJD4",
+      "sessionId": "9udXCFMYJRUtWLlTTl75",
+      "generationId": "bOqlRcbFJMM8nfFdRXcf",
+      "direction": "[warm conversational storytelling] You keep the feeding beds warm through three molts. By the third, the skin your daughter sheds in her sleep is big enough to close a road. She sleeps with her left foot tucked under, the way you used to. Beside you Tik tries to curl her foot the same way. She takes hold of it with both hands. When the great body opens its eyes, thousands of you ask it to remember the first sunrise. Where's Tik? For an instant the child lets you feel what it would be like to climb inside that mouth.",
+      "duration": 30.56,
+      "accent": "en-american",
+      "credits": 520.9479,
+      "narrationMaster": {
+        "f0Before": 163.23,
+        "f0": 165.85,
+        "originalWpm": 188,
+        "wpm": 146,
+        "ratio": 1.2926669447961179,
+        "pitchRatio": 1.0090001837897444
+      }
+    },
+    {
+      "key": "chitin-06",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "8rATdpm8uBBssoFFxOJq",
+      "sessionId": "HqsyKrctRugBvPA31r3G",
+      "generationId": "llpZFA5fPqJRUT77DsrO",
+      "direction": "[warm conversational storytelling] The nursery ceiling drops six inches. You rush out to drive the Ironbloom column back. A second whistle sounds across the water. The ceiling drops again, though the column hasn't moved. A camera comes on above the scale. Across the sea a small welding spider is standing on a test block, waving both arms at you to get clear. You move the clutches to a patch of ground that stays still. Tik uses the marking arm to draw the shape of the pool for the spider. Then his cutters go to work. When the last root parts, you feel only the weight of the body you're in. You stay there a little longer than you need to. So this is what Tik meant by a room.",
+      "duration": 39.44,
+      "accent": "en-american",
+      "credits": 680.9319,
+      "narrationMaster": {
+        "f0Before": 168.7,
+        "f0": 166.43,
+        "originalWpm": 192,
+        "wpm": 141,
+        "ratio": 1.360412238321302,
+        "pitchRatio": 0.9817960877296977
+      }
+    },
+    {
+      "key": "chitin-07",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "zP7i5WBSkgQFpNfRAtrQ",
+      "sessionId": "FasmIihjCgtcM6yQS4B3",
+      "generationId": "MGsil2Be7GjIN1Ho5936",
+      "direction": "[warm conversational storytelling] Long Mother has seen where the nursery comes in the order of departure. She bars the filter run. If you bring the Bell straight to her, she can still get all of you away in one body. You make a second nest on the other side of the barrier. As soon as both nests can feed themselves, Tik bites through the link. She goes back to the memory in the harness. This time she can turn her head away from the sunrise even while the rest of you are watching it. She tells the couriers where to find the stair. She keeps what Nim did afterward. We promised one another the way out, Long Mother says. I've just told you the way out.",
+      "duration": 35.68,
+      "accent": "en-american",
+      "credits": 655.9344,
+      "narrationMaster": {
+        "f0Before": 155.94,
+        "f0": 164.38,
+        "originalWpm": 207,
+        "wpm": 141,
+        "ratio": 1.470893017836933,
+        "pitchRatio": 1.0482223932281647
+      }
+    },
+    {
+      "key": "chitin-visit-3",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "JkQ4wE63XtFVAEU4BXOw",
+      "sessionId": "clChSNDlkEmWfN6FNtsx",
+      "generationId": "qmpw1Ue0ptEv8xkL4yVt",
+      "direction": "[warm conversational storytelling] With the link down you have to cook for a guest without knowing what she likes. She sniffs at the orange peel and makes a small excavation in your best dish. Then a child on the far side of the wall taps his spoon against a cup. If you've kept the sound for her, she'll tell you whose grandmother she is, and take the long way round to his front door.",
+      "duration": 20.16,
+      "accent": "en-american",
+      "credits": 385.9614,
+      "narrationMaster": {
+        "f0Before": 189.79,
+        "f0": 172.25,
+        "originalWpm": 211,
+        "wpm": 146,
+        "ratio": 1.4473255055446836,
+        "pitchRatio": 0.8915870172295696
+      }
+    },
+    {
+      "key": "chitin-08",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "TAEPpQsucKUA1XUFspeQ",
+      "sessionId": "HTrrGnd102Zf2ccC9ar4",
+      "generationId": "Hja3QEcqc62CivlMpo5a",
+      "direction": "[warm conversational storytelling] Long Mother comes to the mine in the great body. She has put as much of herself into it as she can bear to lose. Across the flats she calls to you in the voice you knew before you had eyes. You get the workers through the side galleries and close them. The middle passage you leave open. Long Mother walks into the space Tik cut in the roots. For the first time in her life she's alone. Tik goes in after her. You can hear them talking all night. You can't make out the words. In the morning the wall is covered in pairs of little scratches.",
+      "duration": 33.76,
+      "accent": "en-american",
+      "credits": 575.9424,
+      "narrationMaster": {
+        "f0Before": 163.11,
+        "f0": 165.42,
+        "originalWpm": 192,
+        "wpm": 142,
+        "ratio": 1.3515999921516664,
+        "pitchRatio": 1.0096174360860768
+      }
+    },
+    {
+      "key": "chitin-09",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "b6Q5KbSLBSD3KaEVJOzS",
+      "sessionId": "inWzixtuztgG7gMslDll",
+      "generationId": "A92LG2UeyaO1Ywql10Dv",
+      "direction": "[warm conversational storytelling] At the first step with the Bell, a hundred mouths start to give the same order. At the second they bite down together. You get the carrier onto bare concrete. The mouths open. All these years you've fed the green so your children could walk on it. Now you turn the Grazers loose to eat a road through it. Long Mother brings her great body alongside to shelter the carrier. She's decided she'd like to see the sky with her own eyes. Tik closes the link. For the last few yards the only sound in the mine is the patter of the carrier's own feet. Then a diesel engine starts up overhead.",
+      "duration": 37.12,
+      "accent": "en-american",
+      "credits": 618.9381,
+      "narrationMaster": {
+        "f0Before": 165.19,
+        "f0": 166.03,
+        "originalWpm": 181,
+        "wpm": 142,
+        "ratio": 1.2761135185231656,
+        "pitchRatio": 0.9990453417277074
+      }
+    },
+    {
+      "key": "aurelia-prologue",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "FX7lQjnHLvUqJwC4D0w7",
+      "sessionId": "urqkHqtmzT3B4RvG7l58",
+      "generationId": "REgYN2iRfoGQveVJpEyx",
+      "direction": "[warm conversational storytelling] Your grandmother practiced the landing speech in the garden on Kite. She'd have you stand by the swing and raise a hand whenever the wind carried her voice away. You wear her throat microphone now. When you speak into it you sound exactly like her. First Director Orris is watching your descent from orbit. Beside him, in the other half of the same gold face, is June. You made her out of the last spare memory in your office. You've been promising her a room with a view. The company sends the lectern down ahead of you. It lands in a foot of harbor mud and starts to play the hymn.",
+      "duration": 33.76,
+      "accent": "en-american",
+      "credits": 617.9382,
+      "narrationMaster": {
+        "f0Before": 165.31,
+        "f0": 165.55,
+        "originalWpm": 197,
+        "wpm": 138,
+        "ratio": 1.4320563127506047,
+        "pitchRatio": 0.9984435303369427
+      }
+    },
+    {
+      "key": "aurelia-01",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "qUbYRS8WJLhib43Qgn32",
+      "sessionId": "9MRcTHipXxF3mOGzlnRR",
+      "generationId": "DnF7RcQkl9oXPxPM51Pt",
+      "direction": "[warm conversational storytelling] What's that on the lens? June asks. You tilt your head back. More of it hits you. Rain, says Orris. Carry on. On the broken bridge a surveyor is trying to get his vehicle across open water by following in the tracks of your hovering cars. By the time you get him and the rest of the shore party to safety the harbor inspector has your order to open the gate. At 5:17 the water draws back. The Nine comes out. A line of green turns white behind it so fast you take it for foam. June takes a picture.",
+      "duration": 33.36,
+      "accent": "en-american",
+      "credits": 532.9467,
+      "narrationMaster": {
+        "f0Before": 166.19,
+        "f0": 166.07,
+        "originalWpm": 180,
+        "wpm": 140,
+        "ratio": 1.2833979497435388,
+        "pitchRatio": 0.9940568024550214
+      }
+    },
+    {
+      "key": "aurelia-visit-1",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "sHJ4TVFBNedHB7jn4DNa",
+      "sessionId": "upomNEroOXsh8kFonjSD",
+      "generationId": "YlE1QYeJwUOaAw9cv35C",
+      "direction": "[warm conversational storytelling] Four hot breakfasts have arrived at a hotel whose guests left eighty-three years ago. The last plate belongs to a green chair. Under the felt June finds your grandmother's name. Bring the eggs in whole and the attendant will show you a film of Gale teaching the chair to climb stairs. Spill the yolk and the cleaner brings you a blotter with the impression of a second signature.",
+      "duration": 22.64,
+      "accent": "en-american",
+      "credits": 413.9586,
+      "narrationMaster": {
+        "f0Before": 184.73,
+        "f0": 170.32,
+        "originalWpm": 180,
+        "wpm": 140,
+        "ratio": 1.2856360825339803,
+        "pitchRatio": 0.911352243815298
+      }
+    },
+    {
+      "key": "aurelia-02",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "EVk538cb8gSW9PYYYDby",
+      "sessionId": "2KqwDxJNDspuCp28wBzq",
+      "generationId": "mf4eSAOpEXjpCxlnUCuk",
+      "direction": "[warm conversational storytelling] The lights go out at the battery nursery. In the dark you can hear Fen, the gardener, running along the glasshouses, shutting off the fountains to buy the seedlings another minute. Each one can hold a young mind from the stations. Up on Kite, children take turns wearing the same few faces. June asks how soon the first new bodies will be ready. Nine days, Fen says, if nobody turns my lights off again. The fleet has fuel to take a tray of samples home. You go out to find enough power to keep the whole nursery lit.",
+      "duration": 32.32,
+      "accent": "en-american",
+      "credits": 551.9448,
+      "narrationMaster": {
+        "f0Before": 160.78,
+        "f0": 165.06,
+        "originalWpm": 182,
+        "wpm": 137,
+        "ratio": 1.328966640655534,
+        "pitchRatio": 1.021785047891529
+      }
+    },
+    {
+      "key": "aurelia-03",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "GGSTk03mOIrzN0RNWlm9",
+      "sessionId": "7OLz7hDCjFgn7RPiB8VJ",
+      "generationId": "OdyrnK6viUR6D2zprofn",
+      "direction": "[warm conversational storytelling] The harvesters report the weight of crystal coming out of the valley every hour. June keeps asking if anyone's counting what's going the other way. At first she thought the little creatures carrying bundles ahead of the convoy were planting something. She gets a camera close enough to see a foot come out of a bundle. There's enough salvage in the flooded yards to let you call the harvesters off early. However far you let them go, June adds a second column to the company books. The first entry reads Passengers, number uncertain.",
+      "duration": 30.4,
+      "accent": "en-american",
+      "credits": 567.9432,
+      "narrationMaster": {
+        "f0Before": 178.83,
+        "f0": 168.41,
+        "originalWpm": 184,
+        "wpm": 129,
+        "ratio": 1.4276168833597853,
+        "pitchRatio": 0.9358111055192081
+      }
+    },
+    {
+      "key": "aurelia-04",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "1IjMQS4clBAfn1ZOPsmB",
+      "sessionId": "p55qDoJC2UgP9gSRPM6y",
+      "generationId": "aSWoHp9uTV4S2TNAl9s2",
+      "direction": "[warm conversational storytelling] Aurelia has bought exclusive use of a toll road. There is a town on it, proceeding at a comfortable thirty miles an hour. Orris wants the deed office taken intact. While the trailer's printer grinds through eighty-three years of payments the last house in town slips over the free span. The town paid for the road. So did every household in it. At the foot of both contracts you find your grandmother's signature. You start to read the terms aloud. Halfway through the first clause June reaches over and turns the microphone off. Read that again, she says. I want to hear what you think.",
+      "duration": 35.76,
+      "accent": "en-american",
+      "credits": 621.9378,
+      "narrationMaster": {
+        "f0Before": 180.65,
+        "f0": 168.33,
+        "originalWpm": 176,
+        "wpm": 136,
+        "ratio": 1.2980220331102437,
+        "pitchRatio": 0.9280957652920011
+      }
+    },
+    {
+      "key": "aurelia-visit-2",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "OWWZwZVlZfmIQTfgHeiB",
+      "sessionId": "kTTDw92OLRathn23nfK5",
+      "generationId": "Dpba9FndvoJqPRIlP8tl",
+      "direction": "[warm conversational storytelling] June borrows the ceremonial limousine to pick up the stranded sweeper. The freight lift is too narrow for the brush, so she gets two airport tractors to lay good hotel carpet across the grating. At the stop she discovers that the brush is too wide for a limousine, too. Does that window go down? Both windows do. If you go with her, the sweeper will know your voice at Pentad. If you have to leave, the attendant sees that a car goes out.",
+      "duration": 26.08,
+      "accent": "en-american",
+      "credits": 472.9527,
+      "narrationMaster": {
+        "f0Before": 189.44,
+        "f0": 169.89,
+        "originalWpm": 191,
+        "wpm": 140,
+        "ratio": 1.362769075149093,
+        "pitchRatio": 0.8929201858108108
+      }
+    },
+    {
+      "key": "aurelia-05",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "BiphdMEJaKsbvMfyoDVJ",
+      "sessionId": "EeVeqOL7oFUwqz1Ov2l5",
+      "generationId": "V46yIFgkVZPL0UNwH9bh",
+      "direction": "[warm conversational storytelling] Five trains are coming in. You have two safe platforms. Orris agrees to pay for the registered tenants. The others, he says, can take the next service. You send him a picture of the white closing over the rails behind the fifth train. By then you've filled the last executive luggage compartment with families. You need someone at the other end who can get them out. Orris meets the train with a screwdriver. He spends six hours taking the doors off their hinges. The bill for his labor arrives before you get to bed.",
+      "duration": 29.44,
+      "accent": "en-american",
+      "credits": 551.9448,
+      "narrationMaster": {
+        "f0Before": 159.3,
+        "f0": 165.9,
+        "originalWpm": 192,
+        "wpm": 137,
+        "ratio": 1.4030955649658192,
+        "pitchRatio": 1.02969868173258
+      }
+    },
+    {
+      "key": "aurelia-06",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "ANOvJykKzfjn1hzbEa5Z",
+      "sessionId": "oCcgqrd0HfNcJLCLwWG7",
+      "generationId": "raIUSqkNGBu9NEW1d1tR",
+      "direction": "[warm conversational storytelling] June wants pictures of every district that could still go up the way Kite did. The claims department's cameras stop at the edge of company property. So you put up five cameras of your own. On the first pass you find a square of clean ground with a kitchen in the middle. On the second you find another kitchen twenty miles away. June enlarges the pictures until you can read the lettering on the screen doors. It's the same kitchen. By the time you catch up with her, the mayor of Sunday has lunch on the table and eighty-three years of measurements under the linoleum.",
+      "duration": 31.68,
+      "accent": "en-american",
+      "credits": 603.9396,
+      "narrationMaster": {
+        "f0Before": 180.93,
+        "f0": 169.99,
+        "originalWpm": 199,
+        "wpm": 136,
+        "ratio": 1.4622187014138763,
+        "pitchRatio": 0.9269225667385176
+      }
+    },
+    {
+      "key": "aurelia-07",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "TekZHbVoa9hcL0mioTAD",
+      "sessionId": "4jwiAx2Xazldi14fGrij",
+      "generationId": "hAzwmZly3kXfJyLwf29o",
+      "direction": "[warm conversational storytelling] Orris works out the seating plan on the back of a menu. One safe lift will take the nursery and six hundred people. He tears the menu into little squares so you can see how the draw will work. When he draws a losing number himself, he folds the ticket into a bird and puts it in his pocket. To give June a chance to present Sunday's plan, you have to get the last section of the Spire up. Until then, the people of Helios can see the mayor's lips move. They can't hear a word. You win the vote. By invoking the evacuation contracts, Orris puts the company in the hands of receivers. Halfway through your victory parade, the ships salute a new commander.",
+      "duration": 38,
+      "accent": "en-american",
+      "credits": 687.9312,
+      "narrationMaster": {
+        "f0Before": 171.53,
+        "f0": 167.12,
+        "originalWpm": 197,
+        "wpm": 140,
+        "ratio": 1.4089119538552106,
+        "pitchRatio": 0.9684026117880253
+      }
+    },
+    {
+      "key": "aurelia-visit-3",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "tDkZX4cf0l2iQrA3pv8p",
+      "sessionId": "sBEM86YW5i1ZCufA82UY",
+      "generationId": "lRwOq9eF3ljgw2xssVu5",
+      "direction": "[warm conversational storytelling] Two children on Kite bought the use of a single body, one by day and one by night. They've both made the last payment. They'd like to come downstairs together. Gale's chair offers its brass nameplate for a second face. Let it go and two small gold profiles appear in the window at dawn. Keep it and June stays up folding a visitor pass until the paper holds a smile. In the corridor outside, your officers have started taking off their own faces.",
+      "duration": 28.4,
+      "accent": "en-american",
+      "credits": 480.9519,
+      "narrationMaster": {
+        "f0Before": 176.72,
+        "f0": 167.64,
+        "originalWpm": 175,
+        "wpm": 137,
+        "ratio": 1.280117294929019,
+        "pitchRatio": 0.9449547306473518
+      }
+    },
+    {
+      "key": "aurelia-08",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "xKXJgnps0Ftu3Sw4BAft",
+      "sessionId": "4NrF3zqbDrFokxnpZaDC",
+      "generationId": "SR1BDBT62vKNsg0Jw2sv",
+      "direction": "[warm conversational storytelling] The receivers are stripping the city of every cradle that could move the nursery. Your officers offer their gold faceplates to pay for one last flight. June offers her half, too. The first office you take gives you back your ships. In the second you find the order that opened the sea gate. There's your signature. Underneath it, Orris's. He has prepared two statements for you. One blames the harbor inspector. The other calls the white an act of nature. You put the order beside June's photograph and send both to every terminal on Vesper. Will the weather be allowed to see the report? That's the last thing you ever say in your grandmother's voice. A pilot calls in. He can't see the pier. You talk him down in a voice so small he asks you to lean a little closer to the microphone.",
+      "duration": 47.28,
+      "accent": "en-american",
+      "credits": 820.9179,
+      "narrationMaster": {
+        "f0Before": 163.06,
+        "f0": 166.25,
+        "originalWpm": 183,
+        "wpm": 130,
+        "ratio": 1.4016622299209995,
+        "pitchRatio": 1.009874892677542
+      }
+    },
+    {
+      "key": "aurelia-09",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "emtbAHr6IEMTcJgOk0ri",
+      "sessionId": "4QtUvfFDTEGyu8gEJU41",
+      "generationId": "l2GVfZgX97if7opHLua0",
+      "direction": "[warm conversational storytelling] The road gives out beneath a Nomad truck just as your skimmer pulls level with it. You take the Bell across the water. Your crews have managed to give you eleven seconds of shelter over the public pier. In the gold light you finally see what became of your lectern. The dockers have cut a little round hole in the front. A bird sticks its head out as you go by. You set the Bell down for the Striker. Orris calls on the private line. If it works, you can have my office. June answers before you can. It has no windows.",
+      "duration": 31.04,
+      "accent": "en-american",
+      "credits": 552.9447,
+      "narrationMaster": {
+        "f0Before": 160.76,
+        "f0": 164.61,
+        "originalWpm": 197,
+        "wpm": 139,
+        "ratio": 1.4157527992732435,
+        "pitchRatio": 1.0218910176660863
+      }
+    },
+    {
+      "key": "rustborn-prologue",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "RRE6U5DaTxvaGQpObWAK",
+      "sessionId": "eQatlNtlIDM9GBbafK8e",
+      "generationId": "8q9Bfm7p4WRoHq0I79t7",
+      "direction": "[warm conversational storytelling] Somewhere up the highway is the kitchen you grew up in. You can smell what's left of her bearings. Everybody calls her Sunday, same as the town. She could put breakfast in sixty people and have the dishes done before the first hill. When the houses got together to elect a mayor, nobody much fancied running against the cook. Last winter you sold the road out of the basin to pay for a new axle. Your partner, Aunt Coil, took her commission. The road company took the kitchen as security. The axle came in the wrong size. Sunday hasn't spoken to you since. This morning you found a dispatch slip under the wiper. Thirty-one kilos to collect at the public baths. You'd know the greasy ring Sunday's coffee cup leaves on a piece of paper anywhere.",
+      "duration": 44.96,
+      "accent": "en-american",
+      "credits": 779.922,
+      "narrationMaster": {
+        "f0Before": 163.01,
+        "f0": 165.89,
+        "originalWpm": 181,
+        "wpm": 132,
+        "ratio": 1.3779449981902951,
+        "pitchRatio": 1.0101325072081468
+      }
+    },
+    {
+      "key": "rustborn-01",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "YC5Np6FKJfSuFQSrAChg",
+      "sessionId": "mNNjRkMkV9f8jm7N3Cgo",
+      "generationId": "v0WtU6R3Co4FwuvtVFxe",
+      "direction": "[warm conversational storytelling] Coil has taken a second job to pay for the fuel to get you to the first. By the time you've towed a dead survey car out of the gully and caught up with the Nine, there are four other outfits taking rubbings of your ticket. Down in the corner is a little bell. You've spent half your childhood scouring bacon grease out of the very same mark on Sunday's best pan. Thirty-one kilos, says Coil. We'll put it on the front seat. Everybody says that the first time, says the driver.",
+      "duration": 28.08,
+      "accent": "en-american",
+      "credits": 510.9489,
+      "narrationMaster": {
+        "f0Before": 168.58,
+        "f0": 167.17,
+        "originalWpm": 197,
+        "wpm": 142,
+        "ratio": 1.38850941277051,
+        "pitchRatio": 0.9823739470874361
+      }
+    },
+    {
+      "key": "rustborn-visit-1",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "VoPl40ij1ViQ6TzPntn8",
+      "sessionId": "zZMxBEK6hXXxwNNEL3cP",
+      "generationId": "abS8TUTlsaBXomMKE4tL",
+      "direction": "[warm conversational storytelling] The cement alligator at the animal park has swallowed the garage keys. The man who sold you the keys is standing beside it with a fresh set to sell. Get the jaws open wide enough and you'll find a mailbag full of keys to houses. Coil picks one out. She used to know how to get there through the backyards.",
+      "duration": 17.36,
+      "accent": "en-american",
+      "credits": 339.966,
+      "narrationMaster": {
+        "f0Before": 195.99,
+        "f0": 172.18,
+        "originalWpm": 207,
+        "wpm": 142,
+        "ratio": 1.463877341488864,
+        "pitchRatio": 0.8687601408235114
+      }
+    },
+    {
+      "key": "rustborn-02",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "ls46oTVBSfc81GBv1raK",
+      "sessionId": "GreHLVcwf78baHV4k1oL",
+      "generationId": "uTd5w2LTJx8rq06RXEs5",
+      "direction": "[warm conversational storytelling] You're down to selling the view. Three paying trucks through the scenic turnout ought to cover the toll bill if the repo crew will leave you the sign. The first driver gets out to take a picture. Then he puts the camera down and asks how fast your town can go. From here you can see the white coming over the ridge. At this rate it'll catch the back end of Sunday just outside the city. An empty pie tin comes rolling down the line from the kitchen. In your family that means come home hungry.",
+      "duration": 27.36,
+      "accent": "en-american",
+      "credits": 527.9472,
+      "narrationMaster": {
+        "f0Before": 180.59,
+        "f0": 168.4,
+        "originalWpm": 211,
+        "wpm": 146,
+        "ratio": 1.4441664079899499,
+        "pitchRatio": 0.9283476382966941
+      }
+    },
+    {
+      "key": "rustborn-03",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "jeHCUzNvGodQc55OxK6m",
+      "sessionId": "3QPSYDT44bNFHgKGUAzX",
+      "generationId": "DxwmUmOqpA4soYMjpNm3",
+      "direction": "[warm conversational storytelling] Coil said the scrapyard was abandoned. A little welding spider leans out of the weigh office to ask what you'd give him for his legs. Ironbloom has come for half a mold. There's enough scrap in the river approach to make your weight without taking the office apart, if you can get it out before the union closes the crossing. As they haul the mold past, you see a whole row of little bells around the rim. Sunday got her pans out of the rejects. She was working the job the night the Core disappeared.",
+      "duration": 27.36,
+      "accent": "en-american",
+      "credits": 535.9464,
+      "narrationMaster": {
+        "f0Before": 167.71,
+        "f0": 167.1,
+        "originalWpm": 208,
+        "wpm": 141,
+        "ratio": 1.4797168285141804,
+        "pitchRatio": 0.9865881581301055
+      }
+    },
+    {
+      "key": "rustborn-04",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "gpQDphK8Q6Swm5Gejwoi",
+      "sessionId": "013eVAlfDOo5tSwfuqcT",
+      "generationId": "CJt9oIzjgXbirnyQyppw",
+      "direction": "[warm conversational storytelling] I said you could sell them a lane. They wanted the whole road, says Coil. I was brought up to listen to the customer. Aurelia is coming for the deed office. You let them have it. The printer takes so long to run off a copy of the contract that you can get the whole town across the free span before anyone reads it. On the far bank the kitchen opens her door. You hit your head on the lintel. You'd forgotten how low it was. You know why I keep rolling? Sunday asks. Repossession. That's why I roll fast.",
+      "duration": 30.48,
+      "accent": "en-american",
+      "credits": 538.9461,
+      "narrationMaster": {
+        "f0Before": 175.27,
+        "f0": 167.88,
+        "originalWpm": 197,
+        "wpm": 141,
+        "ratio": 1.3932699218216518,
+        "pitchRatio": 0.9513658926228105
+      }
+    },
+    {
+      "key": "rustborn-visit-2",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "NMSrT4p0v3LTIwDehGm2",
+      "sessionId": "QTeT2Zt42TiLXIP70Dzp",
+      "generationId": "zZTjTEEsF6Z60LPGv1vH",
+      "direction": "[warm conversational storytelling] A picture of the kitchen standing still would qualify her for the lower rate on buildings. Coil hitches the photographer's backdrop to a tow rig and gets it up to the speed of the house. On the back of the canvas somebody's painted the fence of the garden where Sunday grew up. Turn it around and for the first time in years she slows down of her own accord.",
+      "duration": 20.88,
+      "accent": "en-american",
+      "credits": 392.9607,
+      "narrationMaster": {
+        "f0Before": 173.48,
+        "f0": 167.97,
+        "originalWpm": 198,
+        "wpm": 140,
+        "ratio": 1.4123348773374507,
+        "pitchRatio": 0.9594281761586351
+      }
+    },
+    {
+      "key": "rustborn-05",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "GmZxIp5sVza3YLamULoi",
+      "sessionId": "zg6TSx3JpAXe2Eosx2tR",
+      "generationId": "1cTHkltDH0TN9dU6ZMYz",
+      "direction": "[warm conversational storytelling] Sunday pulls up a corner of the linoleum. There's a survey of the old launch sites under it, worn thin right where you used to sit and swing your heels. Every night for eighty-three years she's put a pencil through a hole in the map and let the road shake it. She can show you where a truck going over a bump in one town will rattle the cups in another. She can also show you the places where the cups stay put. While the bidders chase the convoy through the canyon, you trace a square around Kite, the first neighborhood they sent into orbit. Right there, Sunday says. That's where the kitchen stood. You remember a fence. Where did the garden go? They got it by about six feet.",
+      "duration": 39.04,
+      "accent": "en-american",
+      "credits": 713.9286,
+      "narrationMaster": {
+        "f0Before": 164.34,
+        "f0": 166.88,
+        "originalWpm": 200,
+        "wpm": 141,
+        "ratio": 1.4126652034807452,
+        "pitchRatio": 1.0033333333333334
+      }
+    },
+    {
+      "key": "rustborn-06",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "EreICjmDRathOMjnL3hM",
+      "sessionId": "VrxN0jeIO7xWkuS65Y7c",
+      "generationId": "oaEsx8Fr0NGkMHJnLJhN",
+      "direction": "[warm conversational storytelling] You drive the kitchen around a launch square while the school crosses a scale down in the valley. Sunday watches the tip of her pencil. If the school's weight comes through up here, you'll have to move the whole town and try again. By lunch you've found three more places where the ground can move independently. A fleet officer appears at the screen door. She introduces herself as June and asks to borrow a pencil. She does the arithmetic on the back of a grocery list. With a switch at each stop and time to let the rings cool, forty districts could take turns on the same road into orbit. And what'll you be charging for a ticket? asks Sunday. June turns the grocery list over. There's still room at the bottom.",
+      "duration": 40.64,
+      "accent": "en-american",
+      "credits": 749.925,
+      "narrationMaster": {
+        "f0Before": 182.6,
+        "f0": 170.33,
+        "originalWpm": 195,
+        "wpm": 139,
+        "ratio": 1.402135512290989,
+        "pitchRatio": 0.9199999999999999
+      }
+    },
+    {
+      "key": "rustborn-07",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "0nxQqaP3MrNSHW2I7SUA",
+      "sessionId": "xnYBfSiq3CaXopCiTTbq",
+      "generationId": "8b2eoeQgUDIPDalVFBV3",
+      "direction": "[warm conversational storytelling] You cheer when the vote comes in. Then Glassbone posts the order of departure. Sunday is listed as freight. Somebody with a street address will have to sign for her. There's an old provision in the toll charter. Get a wheel on all five causeways at once and the office has to recognize the road as a single street. You get the wheels in place. Coil comes back with the certificate. It cost her one coin, exactly what the road company paid in the first place. On the dash she's propped a brick against the switch that calls for a ride. Up on the ridge you can see the lamps coming on.",
+      "duration": 33.44,
+      "accent": "en-american",
+      "credits": 617.9382,
+      "narrationMaster": {
+        "f0Before": 168.24,
+        "f0": 165.76,
+        "originalWpm": 201,
+        "wpm": 142,
+        "ratio": 1.4169074004543092,
+        "pitchRatio": 0.9840156918687589
+      }
+    },
+    {
+      "key": "rustborn-visit-3",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "31WSc7JQUd1wQbRXjfRx",
+      "sessionId": "zandnREbyjHUoSZshiBy",
+      "generationId": "Cj9jFtg2GBcrEdOflsIj",
+      "direction": "[warm conversational storytelling] The postman has numbered the houses in the order they're traveling. Every time one overtakes another, he starts over. The first parcel is thirty years of back pay for a family changing a wheel. Follow the smell of burnt sugar and listen for the chain on their front steps. By the time you get back, Coil has gone. The white sheet in the garage is rolled tight around the space where the axle used to be.",
+      "duration": 22.48,
+      "accent": "en-american",
+      "credits": 437.9562,
+      "narrationMaster": {
+        "f0Before": 172.42,
+        "f0": 166.64,
+        "originalWpm": 203,
+        "wpm": 138,
+        "ratio": 1.4690366404048718,
+        "pitchRatio": 0.9642814058693888
+      }
+    },
+    {
+      "key": "rustborn-08",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "iEa58fKuxl7UFjhEPWSl",
+      "sessionId": "wMYKZfb1E0yAUW8UuqQf",
+      "generationId": "l6tJL3gnELFM6DznkPrH",
+      "direction": "[warm conversational storytelling] You find Coil at the wheel of an empty school, rolling downhill toward the company's money house. She means to settle the debt before everybody leaves town. You get her turned around and bring what's left of the tractors up to the mine. Tomorrow the school will have a passenger for every seat. Coil sends you to a locker for your half of the sale money. Inside is an axle. The right size, this time. You have to turn it over to see the maker's plate. It's hers. You carry her back to the kitchen.",
+      "duration": 29.44,
+      "accent": "en-american",
+      "credits": 531.9468,
+      "narrationMaster": {
+        "f0Before": 164.25,
+        "f0": 165.86,
+        "originalWpm": 194,
+        "wpm": 137,
+        "ratio": 1.4171280793114378,
+        "pitchRatio": 1.0037899543378996
+      }
+    },
+    {
+      "key": "rustborn-09",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "emybT0urJnbK9FZUV49I",
+      "sessionId": "02jorWlRiRj0BMJbHU52",
+      "generationId": "k77lZA56HVstvTtzNFK2",
+      "direction": "[warm conversational storytelling] At the mouth of the mine a Mantis sets the Bell down. You lift it into the truck, right where Coil said it would go. The school is coming down for the mine crews. You're going up. Somebody's filled the only passing place with wrecks. You get the last one out just in time. As the empty school goes by you can see the bell rope swinging the length of the aisle. At the foot of the canyon the sea takes the road. A gold skimmer pulls alongside for the handoff. Sunday catches sight of herself in its polished flank, a little house going every bit as fast as the fleet. Bet you a tire, she says, that's the first time that thing's had curtains.",
+      "duration": 37.92,
+      "accent": "en-american",
+      "credits": 675.9324,
+      "narrationMaster": {
+        "f0Before": 165.13,
+        "f0": 166.1,
+        "originalWpm": 198,
+        "wpm": 146,
+        "ratio": 1.3546904803190567,
+        "pitchRatio": 0.9993465754254224
+      }
+    },
+    {
+      "key": "clinic",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "1jrTRcPgUKah7oMJ4WcB",
+      "sessionId": "BmO4G8dZNJT2JERBc6xx",
+      "generationId": "DI44x5dyJmcJXnouFN3q",
+      "direction": "[warm conversational storytelling] The test goes on until nearly morning. They put a test weight on each platform in turn, with the other thirty-nine lamps burning. Sunday lays a ruler along the last pencil mark. Straight as you please. A station keeper calls Dispatch. Could she turn off her lamp? It's shining in a patient's eyes across the street. Go ahead. A few minutes later she calls back. I've got the switch here in my hand. Where do I turn it off now? An inspector comes down with a weight. It registers at the clinic and nowhere else. Everything he knows how to test is working. In the end he hangs his coat over the light so the patient can sleep.",
+      "duration": 37.52,
+      "accent": "en-american",
+      "credits": 658.9341,
+      "narrationMaster": {
+        "f0Before": 181.53,
+        "f0": 169.64,
+        "originalWpm": 189,
+        "wpm": 138,
+        "ratio": 1.3711744308759233,
+        "pitchRatio": 0.9244207568996861
+      }
+    },
+    {
+      "key": "twelve-days",
+      "speaker": "narrator",
+      "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+      "voice": "Erin – Rock Radio Storyteller",
+      "nodeId": "lzNOmNl8feXVHZX86iJY",
+      "sessionId": "8ozxOycmM9SH0kDGSaXW",
+      "generationId": "snaUdHHFrOpMkHgBrwTh",
+      "direction": "[warm conversational storytelling] Opening the sea gate has taken the weight of the harbor off a bed of green crystal. Behind the tram, the bed is turning white. The last human on Vesper died nineteen years ago. The people who live here now grew up in the cabs of cranes and the glass ribs of couriers, or in the warm green seams of the mines. Most of them draw their power from the ground. At a crossing by the water a signalman is waving traffic through. His arm has stuck halfway up. Over the radio you can hear him trying to finish the word clear. That's what happens when the white reaches a machine plugged into the ground. Whatever it was thinking at the time, it goes on thinking. The survey crews give it twelve days to reach Pentad. Every railway around the polar sea comes into Pentad. The five commands agree on one thing. Somewhere under the city is a machine that can lift a piece of ground clean out of the path of the white. Each of them knows exactly which piece it ought to be.",
+      "duration": 59.04,
+      "accent": "en-american",
+      "credits": 994.9005,
+      "narrationMaster": {
+        "f0Before": 159.44,
+        "f0": 164.16,
+        "originalWpm": 188,
+        "wpm": 138,
+        "ratio": 1.3647106331136762,
+        "pitchRatio": 1.0289438033115905
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "file": "ironbloom-prologue.mp3",
+      "parts": [
+        "ironbloom-prologue"
+      ],
+      "durationMs": 61917,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.64
+    },
+    {
+      "file": "ironbloom-01.mp3",
+      "parts": [
+        "ironbloom-01"
+      ],
+      "durationMs": 48087,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.13
+    },
+    {
+      "file": "ironbloom-visit-1.mp3",
+      "parts": [
+        "ironbloom-visit-1"
+      ],
+      "durationMs": 28436,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.67
+    },
+    {
+      "file": "ironbloom-02.mp3",
+      "parts": [
+        "ironbloom-02"
+      ],
+      "durationMs": 39464,
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.38
+    },
+    {
+      "file": "ironbloom-03.mp3",
+      "parts": [
+        "ironbloom-03"
+      ],
+      "durationMs": 39660,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.65
+    },
+    {
+      "file": "ironbloom-04.mp3",
+      "parts": [
+        "ironbloom-04"
+      ],
+      "durationMs": 44857,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.55
+    },
+    {
+      "file": "ironbloom-visit-2.mp3",
+      "parts": [
+        "ironbloom-visit-2"
+      ],
+      "durationMs": 29759,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.39
+    },
+    {
+      "file": "ironbloom-05.mp3",
+      "parts": [
+        "ironbloom-05"
+      ],
+      "durationMs": 47515,
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.57
+    },
+    {
+      "file": "ironbloom-06.mp3",
+      "parts": [
+        "ironbloom-06"
+      ],
+      "durationMs": 61019,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.59
+    },
+    {
+      "file": "ironbloom-07.mp3",
+      "parts": [
+        "ironbloom-07"
+      ],
+      "durationMs": 39998,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.65
+    },
+    {
+      "file": "ironbloom-visit-3.mp3",
+      "parts": [
+        "ironbloom-visit-3"
+      ],
+      "durationMs": 30352,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.63
+    },
+    {
+      "file": "ironbloom-08.mp3",
+      "parts": [
+        "ironbloom-08"
+      ],
+      "durationMs": 40237,
+      "integratedLufs": -17.49,
+      "truePeakDbfs": -3.74
+    },
+    {
+      "file": "ironbloom-09.mp3",
+      "parts": [
+        "ironbloom-09"
+      ],
+      "durationMs": 46442,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.64
+    },
+    {
+      "file": "glassbone-prologue.mp3",
+      "parts": [
+        "glassbone-prologue"
+      ],
+      "durationMs": 46508,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.5
+    },
+    {
+      "file": "glassbone-01.mp3",
+      "parts": [
+        "glassbone-01"
+      ],
+      "durationMs": 56819,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.66
+    },
+    {
+      "file": "glassbone-visit-1.mp3",
+      "parts": [
+        "glassbone-visit-1"
+      ],
+      "durationMs": 27964,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.68
+    },
+    {
+      "file": "glassbone-02.mp3",
+      "parts": [
+        "glassbone-02"
+      ],
+      "durationMs": 66642,
+      "integratedLufs": -17.61,
+      "truePeakDbfs": -3.52
+    },
+    {
+      "file": "glassbone-03.mp3",
+      "parts": [
+        "glassbone-03"
+      ],
+      "durationMs": 51216,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.71
+    },
+    {
+      "file": "glassbone-04.mp3",
+      "parts": [
+        "glassbone-04"
+      ],
+      "durationMs": 52033,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.73
+    },
+    {
+      "file": "glassbone-visit-2.mp3",
+      "parts": [
+        "glassbone-visit-2"
+      ],
+      "durationMs": 30049,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.57
+    },
+    {
+      "file": "glassbone-05.mp3",
+      "parts": [
+        "glassbone-05"
+      ],
+      "durationMs": 45711,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.63
+    },
+    {
+      "file": "glassbone-06.mp3",
+      "parts": [
+        "glassbone-06"
+      ],
+      "durationMs": 55836,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.64
+    },
+    {
+      "file": "glassbone-07.mp3",
+      "parts": [
+        "glassbone-07"
+      ],
+      "durationMs": 55255,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.4
+    },
+    {
+      "file": "glassbone-visit-3.mp3",
+      "parts": [
+        "glassbone-visit-3"
+      ],
+      "durationMs": 35539,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.54
+    },
+    {
+      "file": "glassbone-08.mp3",
+      "parts": [
+        "glassbone-08"
+      ],
+      "durationMs": 47074,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.47
+    },
+    {
+      "file": "glassbone-09.mp3",
+      "parts": [
+        "glassbone-09"
+      ],
+      "durationMs": 32267,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.76
+    },
+    {
+      "file": "chitin-prologue.mp3",
+      "parts": [
+        "chitin-prologue"
+      ],
+      "durationMs": 34680,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.66
+    },
+    {
+      "file": "chitin-01.mp3",
+      "parts": [
+        "chitin-01"
+      ],
+      "durationMs": 42901,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.77
+    },
+    {
+      "file": "chitin-visit-1.mp3",
+      "parts": [
+        "chitin-visit-1"
+      ],
+      "durationMs": 27709,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.6
+    },
+    {
+      "file": "chitin-02.mp3",
+      "parts": [
+        "chitin-02"
+      ],
+      "durationMs": 36626,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.59
+    },
+    {
+      "file": "chitin-03.mp3",
+      "parts": [
+        "chitin-03"
+      ],
+      "durationMs": 45770,
+      "integratedLufs": -17.61,
+      "truePeakDbfs": -3.54
+    },
+    {
+      "file": "chitin-04.mp3",
+      "parts": [
+        "chitin-04"
+      ],
+      "durationMs": 93934,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.37
+    },
+    {
+      "file": "chitin-visit-2.mp3",
+      "parts": [
+        "chitin-visit-2"
+      ],
+      "durationMs": 26815,
+      "integratedLufs": -17.68,
+      "truePeakDbfs": -3.63
+    },
+    {
+      "file": "chitin-05.mp3",
+      "parts": [
+        "chitin-05"
+      ],
+      "durationMs": 40037,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.38
+    },
+    {
+      "file": "chitin-06.mp3",
+      "parts": [
+        "chitin-06"
+      ],
+      "durationMs": 54325,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.52
+    },
+    {
+      "file": "chitin-07.mp3",
+      "parts": [
+        "chitin-07"
+      ],
+      "durationMs": 53017,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.58
+    },
+    {
+      "file": "chitin-visit-3.mp3",
+      "parts": [
+        "chitin-visit-3"
+      ],
+      "durationMs": 29704,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.42
+    },
+    {
+      "file": "chitin-08.mp3",
+      "parts": [
+        "chitin-08"
+      ],
+      "durationMs": 46157,
+      "integratedLufs": -17.67,
+      "truePeakDbfs": -3.63
+    },
+    {
+      "file": "chitin-09.mp3",
+      "parts": [
+        "chitin-09"
+      ],
+      "durationMs": 47906,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.27
+    },
+    {
+      "file": "aurelia-prologue.mp3",
+      "parts": [
+        "aurelia-prologue"
+      ],
+      "durationMs": 48687,
+      "integratedLufs": -17.61,
+      "truePeakDbfs": -3.47
+    },
+    {
+      "file": "aurelia-01.mp3",
+      "parts": [
+        "aurelia-01"
+      ],
+      "durationMs": 43353,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.65
+    },
+    {
+      "file": "aurelia-visit-1.mp3",
+      "parts": [
+        "aurelia-visit-1"
+      ],
+      "durationMs": 29807,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.57
+    },
+    {
+      "file": "aurelia-02.mp3",
+      "parts": [
+        "aurelia-02"
+      ],
+      "durationMs": 43519,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.22
+    },
+    {
+      "file": "aurelia-03.mp3",
+      "parts": [
+        "aurelia-03"
+      ],
+      "durationMs": 44060,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.62
+    },
+    {
+      "file": "aurelia-04.mp3",
+      "parts": [
+        "aurelia-04"
+      ],
+      "durationMs": 47017,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.34
+    },
+    {
+      "file": "aurelia-visit-2.mp3",
+      "parts": [
+        "aurelia-visit-2"
+      ],
+      "durationMs": 36241,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.57
+    },
+    {
+      "file": "aurelia-05.mp3",
+      "parts": [
+        "aurelia-05"
+      ],
+      "durationMs": 42007,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.57
+    },
+    {
+      "file": "aurelia-06.mp3",
+      "parts": [
+        "aurelia-06"
+      ],
+      "durationMs": 47009,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.5
+    },
+    {
+      "file": "aurelia-07.mp3",
+      "parts": [
+        "aurelia-07"
+      ],
+      "durationMs": 54239,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.63
+    },
+    {
+      "file": "aurelia-visit-3.mp3",
+      "parts": [
+        "aurelia-visit-3"
+      ],
+      "durationMs": 37055,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.61
+    },
+    {
+      "file": "aurelia-08.mp3",
+      "parts": [
+        "aurelia-08"
+      ],
+      "durationMs": 66797,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.48
+    },
+    {
+      "file": "aurelia-09.mp3",
+      "parts": [
+        "aurelia-09"
+      ],
+      "durationMs": 44468,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.32
+    },
+    {
+      "file": "rustborn-prologue.mp3",
+      "parts": [
+        "rustborn-prologue"
+      ],
+      "durationMs": 62397,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.33
+    },
+    {
+      "file": "rustborn-01.mp3",
+      "parts": [
+        "rustborn-01"
+      ],
+      "durationMs": 39521,
+      "integratedLufs": -17.64,
+      "truePeakDbfs": -3.53
+    },
+    {
+      "file": "rustborn-visit-1.mp3",
+      "parts": [
+        "rustborn-visit-1"
+      ],
+      "durationMs": 26099,
+      "integratedLufs": -17.64,
+      "truePeakDbfs": -3.48
+    },
+    {
+      "file": "rustborn-02.mp3",
+      "parts": [
+        "rustborn-02"
+      ],
+      "durationMs": 40181,
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.71
+    },
+    {
+      "file": "rustborn-03.mp3",
+      "parts": [
+        "rustborn-03"
+      ],
+      "durationMs": 41185,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.59
+    },
+    {
+      "file": "rustborn-04.mp3",
+      "parts": [
+        "rustborn-04"
+      ],
+      "durationMs": 43156,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.69
+    },
+    {
+      "file": "rustborn-visit-2.mp3",
+      "parts": [
+        "rustborn-visit-2"
+      ],
+      "durationMs": 30190,
+      "integratedLufs": -17.63,
+      "truePeakDbfs": -3.68
+    },
+    {
+      "file": "rustborn-05.mp3",
+      "parts": [
+        "rustborn-05"
+      ],
+      "durationMs": 55850,
+      "integratedLufs": -17.5,
+      "truePeakDbfs": -3.64
+    },
+    {
+      "file": "rustborn-06.mp3",
+      "parts": [
+        "rustborn-06"
+      ],
+      "durationMs": 57586,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.55
+    },
+    {
+      "file": "rustborn-07.mp3",
+      "parts": [
+        "rustborn-07"
+      ],
+      "durationMs": 48066,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.7
+    },
+    {
+      "file": "rustborn-visit-3.mp3",
+      "parts": [
+        "rustborn-visit-3"
+      ],
+      "durationMs": 33710,
+      "integratedLufs": -17.63,
+      "truePeakDbfs": -3.72
+    },
+    {
+      "file": "rustborn-08.mp3",
+      "parts": [
+        "rustborn-08"
+      ],
+      "durationMs": 42321,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -2.41
+    },
+    {
+      "file": "rustborn-09.mp3",
+      "parts": [
+        "rustborn-09"
+      ],
+      "durationMs": 51912,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.47
+    },
+    {
+      "file": "clinic.mp3",
+      "parts": [
+        "clinic"
+      ],
+      "durationMs": 52114,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.62
+    },
+    {
+      "file": "twelve-days.mp3",
+      "parts": [
+        "twelve-days"
+      ],
+      "durationMs": 80954,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.45
+    }
+  ]
+}

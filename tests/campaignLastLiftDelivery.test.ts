@@ -372,7 +372,8 @@ describe('Last Lift Delivery (#403) — Acceptance Check 2: All 10 Outcomes, Loc
       assert.equal(lobbyShifts.localModifierDetails.hotelLodgersGaleNameplate, false);
       assert.ok(withPlate.localModifierSummary.includes('hotel lodgers'));
       const closing = buildEpilogueStages('aurelia', withPlate, resolveLastLiftCarryover())[2];
-      assert.ok(closing.narration.includes('loss of one planet'));
+      assert.ok(closing.narration.includes('They wore the same gold face.'));
+      assert.ok(closing.narration.includes('what you can see from your window'));
       assert.ok(
         optionId === 'aurelia-lift-pots'
           ? closing.narration.includes('interviewing station children over the radio')

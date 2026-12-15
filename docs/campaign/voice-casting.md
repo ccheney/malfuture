@@ -14,7 +14,7 @@ Campaign voices move continuously between private rooms, open streets, municipal
 
 - **Core vocal invariance**: Every character retains a single primary ElevenLabs `voice_id` and delivery cadence across private, public, and degraded channels. When Chair Venn drops from an outdoor PA speaker into a captured cab mic (`ironbloom-08`), or Pell moves from private confession (`glassbone-05`) to the brass quarry-to-filter radio (`chitin-09`), the bandwidth tightens while phrasing, pitch center, and rhythm remain immediately recognizable.
 - **One deliberate narrative exception — The Director’s Voice Change**: From Day 1 (`aurelia-01`) through the Day 11 cancellation desk (`aurelia-08`), the Orbital Director wears Grandmother Gale’s inherited throat microphone and gold faceplate (`hpp4J3VqNfWAUOO0d1Us`, formal American English on `orbital_telemetry`). The moment the Director broadcasts June’s 05:17 sea-gate photograph to Vesper, the board revokes the inherited voice mid-breath, leaving the Director’s own small, high, unfiltered native voice (`lx89UDneDIMTZMGHnvS1` on `private_close`). The speaker ID (`orbital-director`) never changes; the acoustic medium and timbre shift permanently.
-- **Zero remote runtime playback**: All 120 campaign recordings ship under `assets/sfx/voices/en/campaign/` and resolve exclusively via `resolveAssetUrl()` from `src/engine/assetUrl.ts`. No runtime CDN or streaming dependency is permitted.
+- **Zero remote runtime playback**: All 209 campaign recordings ship under `assets/sfx/voices/en/campaign/` and resolve exclusively via `resolveAssetUrl()` from `src/engine/assetUrl.ts`. No runtime CDN or streaming dependency is permitted.
 
 ---
 
@@ -109,16 +109,24 @@ The second session used 1,836 credits for 35 additional Flash 2.5 masters on the
 
 ## 8. English story recordings
 
-The [opening and three public broadcasts](../../assets/sfx/voices/en/campaign/broadcasts/provenance.json) have 32 different edits. The [ending](../../assets/sfx/voices/en/campaign/broadcasts/finale-provenance.json) has six Fracture scenes, two passenger outcomes and five command closings. These 45 edits ship alongside the 75 field recordings. The ledgers describe the selected performances. Their credit totals cover the source jobs used in the edits and exclude superseded sessions.
+The [English script](the-last-district.md) plays through 134 scene recordings, alongside the 75 short field dispatches and radio calls.
 
-Erin (`R3QJYqqioGZ3Zw1ia9En`) tells the story in American English. Her voice stays the same when the player changes commands. The opening runs from “Somebody tied a red bathing cap” through “kitchen chairs” in one take. Keep the telling conversational through the end of the sentence. Use pauses for the turn of a scene. The actors can still lean into humor, surprise and disbelief. [ElevenLabs performance directions](https://elevenlabs.io/docs/overview/capabilities/text-to-speech/best-practices) stay in the session notes, outside the subtitles.
+| Local ledger | Edits | Coverage |
+| --- | ---: | --- |
+| [Chapter recordings](../../assets/sfx/voices/en/campaign/broadcasts/chapter-provenance.json) | 67 | Five introductions, 45 chapter readings, 15 home visits, The Twelve Days and The Lamp at the Clinic |
+| [Public broadcasts](../../assets/sfx/voices/en/campaign/broadcasts/provenance.json) | 32 | The Number Nine, The Missing Note, Night Service and Public Hearing, including the command and hearing variations |
+| [The Last Lift](../../assets/sfx/voices/en/campaign/broadcasts/finale-provenance.json) | 35 | The last mile, six Fracture shots, five landings, ten freight outcomes, the view from the landing, two common codas and ten closing readings |
+
+Erin (`R3QJYqqioGZ3Zw1ia9En`) narrates in American English. She reads the boy’s question and the driver answers in Eric’s voice. The chair gives the boy’s mother a seat. The cap the boy finds belongs to Nim. Keep the tone conversational through the end of the paragraph. The [ElevenLabs performance directions](https://elevenlabs.io/docs/overview/capabilities/text-to-speech/best-practices) appear only in the ledgers. The 186 new jobs used 66,551.34 credits including the alternate takes. Reused readings retain their original generation IDs.
 
 Rustborn speakers have distinct Southern US voices. Dolly plays Mayor Sunday, Allison plays Aunt Coil and Boone (`xiyHt09wl4mDxnQ0J8kE`) plays Scrapjack. Boone and Bella also voice the [English Rustborn and Aurelia radio calls](../../tools/voice-scripts/english-radio-provenance.json). Other languages keep their existing game audio. Translated campaign speech is deferred.
 
 ### Mixing and timing
 
-- The narrator's median pace across 37 passages is 138 words per minute. Adjust pace and median pitch independently, keeping the pitch contour of individual words. Match the spectrum against the opening and ride the gain between sentences before leveling the scene.
+- The narrator's median pace across the scene ledgers is 141 words per minute. Adjust pace and median pitch independently, keeping the pitch contour of individual words. Match the spectrum against the opening and ride the gain between sentences before leveling the scene.
 - The direct signal carries the consonants. Mix in a formant-preserving double a fourth below at 14.5%, a 12-band vocoder at 8.4% (97 and 146 Hz carriers) and a narrow radio return at 9% (67 Hz modulation and a 5.26 ms delay). Gate the hiss with the speech envelope. These layers are baked into the recording. Playing it through the tactical vocoder again would double the effect.
-- Finished story files measure −17.65 to −17.50 LUFS with true peaks at or below −1.53 dBTP. The street and rain beds use separate gain trims of 0.29 and 0.098. One ambience loop plays at a time and fades in over 800 ms. Hold music under the speech through pauses.
+- Finished story files measure −17.76 to −17.37 LUFS with true peaks at or below −2.39 dBTP. The street and rain beds use separate gain trims of 0.29 and 0.098. One ambience loop plays at a time and fades in over 800 ms. Hold music under the speech through pauses.
 - [Cue times](../../src/game/campaign/broadcasts/recordings.ts) follow the encoded English track. [Playback](../../src/ui/campaignSpeechClock.ts) holds the picture during loading, speech and pause. Missing audio uses the authored scene clock. The tram chimes after “rings twice.” The third note stays reserved for the Fracture.
-- Keep the subtitle slot fixed even when empty. Start with subtitles off and show only the spoken lines when enabled. The written ending preserves the player's individual passenger and route choices.
+- Keep the subtitle slot fixed even when empty. Start with subtitles off and show only the spoken lines when enabled. The selected lift and saved decisions about Venn and Rill determine the closing readings.
+
+The [art ledger](visual-provenance.json) gives the reference, prompt template, scene direction and checksum for each of the 17 local paintings. The [timecodes](../../src/game/campaign/broadcasts/sceneCuts.json) use milliseconds from the start of the corresponding MP3. Recheck them whenever a take changes.

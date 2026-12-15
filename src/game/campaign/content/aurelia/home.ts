@@ -785,7 +785,11 @@ export function resolveAureliaHearingSweeperOutcome(
     aureliaVisit2LimoDriven: visitedPersonally,
   });
   const sweeperBeat = broadcast3Script.beats.find((b) => b.id === 'b3-06-very-big-car');
-  const hearingBeatLine = sweeperBeat?.turns[0]?.line ?? 'Somebody sent a very big car.';
+  const hearingBeatLine =
+    sweeperBeat?.turns
+      .filter((t) => t.speakerId === 'sweeper')
+      .map((t) => t.line)
+      .join(' ') ?? 'Somebody sent a very big car.';
 
   return Object.freeze({
     visitedPersonally,

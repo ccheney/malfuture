@@ -200,10 +200,8 @@ describe('Aurelia home ("A desk with a view") (#354)', () => {
     expect(carpeted.hearingSweeper.broadcast3VoiceCueId).toBe('voice:sweeper:b3-visited-by-june');
     expect(carpeted.hearingSweeper.missedVisitBarkCueId).toBeNull();
     expect(carpeted.hearingSweeper.broadcast3Script.id).toBe('broadcast-3-public-hearing');
-    expect(carpeted.hearingSweeper.hearingBeatLine.toLowerCase()).toContain(
-      'i know your voice from the viaduct, director.'
-    );
-    expect(carpeted.hearingSweeper.hearingBeatLine.toLowerCase()).toContain('clear a path for you');
+    expect(carpeted.hearingSweeper.hearingBeatLine.toLowerCase()).toContain('morning, director.');
+    expect(carpeted.hearingSweeper.hearingBeatLine.toLowerCase()).toContain('clear you a way through');
     expect(carpeted.mission7Favors.length).toBeGreaterThan(0);
 
     const detour = rehearseAureliaVeryBigCar({ route: 'department_store_detour', removeAshtrays: true });
