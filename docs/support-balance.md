@@ -1,8 +1,22 @@
 # Combat logistics and fleet command balance
 
-These trials measured the first implementation in `d101da7d`. See [population balance](population-balance.md) for the revised costs, AI production targets and later skirmishes.
+The artillery trials below use the orbiting drones in `006e1803`. The other trials measured the first implementation in `d101da7d`. See [population balance](population-balance.md) for the revised costs, AI production targets and later skirmishes.
 
 **A repair rig paid off between fights. The new Leviathan paid off with a large escort.** Six fresh tanks and a rig beat seven fresh tanks in 6 of 30 trials. After a 30-second regroup with damaged tanks, the rig side won 27 of 30. Against an opponent spending the flagship budget on extra tanks, the new Leviathan lost every trial with 24 escorts and won all 30 with 40 escorts.
+
+## Orbiting drones under artillery fire
+
+Both players deployed 21 fighting vehicles and five rigs, with 30 armored drones available between them. The armies replaced zero, three or five tanks per side with Siege Striders. Every fight used two armies of the same faction on a flat field. Each row includes three seeds per faction for all five factions. Observation stopped at 60 seconds or when a side lost its last fighting vehicle.
+
+| Striders per side | Mean bays taking damage | Mean drones destroyed | Battles with drone losses | Battles reaching 60 seconds |
+| ---: | ---: | ---: | ---: | ---: |
+| 0 | 22.73 | 0 | 0/15 | 10/15 |
+| 3 | 28.33 | 2.93 | 6/15 | 3/15 |
+| 5 | 29.67 | 8.13 | 7/15 | 0/15 |
+
+Each bay counts once if its drone took damage, including a hit the drone later repaired. Destructions count losses to damage, including any rebuilt drone lost again. Crashes after rig destruction are excluded. The three-Strider losses all came from the Ironbloom and Rustborn matchups. With five Striders, both of those factions averaged 20 losses across the two armies. Glassbone tanks fire prisms, so their tank-only matchup caused no shell damage to the drones.
+
+Run `bun tools/support-balance.mjs --artillery --seeds 3 --json` to see the individual results.
 
 ## Repair under focus fire
 

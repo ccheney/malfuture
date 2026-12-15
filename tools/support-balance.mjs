@@ -1,5 +1,5 @@
 /**
- * bun tools/support-balance.mjs [--seeds 2] [--faction chitin] [--filter regroup] [--host] [--air-cover] [--json]
+ * bun tools/support-balance.mjs [--seeds 2] [--faction chitin] [--filter regroup] [--host] [--air-cover] [--artillery] [--json]
  *
  * Deterministic 20 Hz field trials, using ordinary combat, movement, fog and upkeep.
  * Armies are deployed directly. The neutral lane removes the economy, map control,
@@ -27,6 +27,7 @@ const { values } = parseArgs({
     filter: { type: 'string', default: '' },
     host: { type: 'boolean' },
     'air-cover': { type: 'boolean' },
+    artillery: { type: 'boolean' },
     json: { type: 'boolean' },
   },
 });
@@ -210,6 +211,57 @@ function run(spec, faction, seed, team) {
       ? (theirDeaths === theirs.length ? 'draw' : 'loss')
       : (theirDeaths === theirs.length ? 'win' : 'timeout'),
   };
+}
+
+// Same formation on each side. Count wounded bays once even if a damaged
+// drone docks and relaunches with a new ID. Exclude crashes after rig loss.
+function flightLosses(faction, seed, striders) {
+  const sim = arena(faction, seed);
+  const lines = [[], []];
+  for (const side of [0, 1]) {
+    const line = lines[side];
+    for (let row = 0; row < 3; row++) {
+      for (let col = 0; col < 7; col++) {
+        const type = row === 2 && col < striders ? 'siege' : 'tank';
+        line.push(spawn(sim, side, type, 11.6 + row * 2.7, 3.05 * (col - 3) + 0.6 * (row % 2)));
+      }
+    }
+    for (let i = -2; i <= 2; i++) line.push(spawn(sim, side, 'logistics', 20.2, i * 4.25));
+    sim.teams[side].alloy = 3700;
+    sim.issueMove(line.map((u) => u.id), center + (side ? -12 : 12), center, { attackMove: true });
+  }
+  const wounded = new Set();
+  let destroyed = 0;
+  const damage = sim.damageRepairDrone.bind(sim);
+  sim.damageRepairDrone = (d, ...args) => {
+    const before = d.hp;
+    damage(d, ...args);
+    if (d.ownerUnitId == null || d.hp >= before) return;
+    wounded.add(d.ownerUnitId + '/' + d.slotIndex);
+    if (!d.hp) destroyed++;
+  };
+  while (sim.tick < 60 * SIM_TICK_HZ) {
+    sim.step(SIM_DT);
+    if (lines.some((line) => !line.some((u) => u.hp > 0 && u.weapon))) break;
+  }
+  return { faction, seed, striders, wounded: wounded.size, destroyed, seconds: sim.tick / SIM_TICK_HZ };
+}
+
+if (values.artillery) {
+  const results = [];
+  const summary = [0, 3, 5].map((striders) => {
+    const rows = [];
+    for (const faction of factions) {
+      for (let i = 0; i < seeds; i++) rows.push(flightLosses(faction, 1337 + 97 * i, striders));
+    }
+    results.push(...rows);
+    const mean = (key) => round(rows.reduce((sum, row) => sum + row[key], 0) / rows.length);
+    return { striders, n: rows.length, wounded: mean('wounded'), destroyed: mean('destroyed'), seconds: mean('seconds') };
+  });
+  if (values.json) {
+    await new Promise((resolve) => process.stdout.write(JSON.stringify({ summary, results }) + '\n', resolve));
+  } else console.table(summary);
+  process.exit(0);
 }
 
 const trials = [
