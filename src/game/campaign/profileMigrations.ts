@@ -851,11 +851,24 @@ function hydrateFullStore(
     ) ??
     null;
 
+  // Older profiles tracked the original opening under the command that saw it.
+  const saved = rawStore.worldPrologue;
+  const watched =
+    saved === 'complete' ||
+    (saved === undefined &&
+      CAMPAIGN_COMMAND_ORDER.some((id) => commands[id].viewedBroadcastIds.includes('opening-film')));
+  const bookmark =
+    isRecord(saved) &&
+    typeof saved.sceneId === 'string' &&
+    /^(?:of-0[1-6]-[a-z-]+|b1-0[1-4]-[a-z-]+|twelve-days)$/.test(saved.sceneId)
+      ? { sceneId: saved.sceneId, cueIndex: asNonNegativeInt(saved.cueIndex) }
+      : null;
   return {
     schemaVersion: CAMPAIGN_PROFILE_SCHEMA_VERSION,
     createdAtIso,
     updatedAtIso,
     revision,
+    worldPrologue: watched ? 'complete' : bookmark,
     lastPlayedCommandId,
     commands,
   };

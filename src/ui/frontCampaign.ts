@@ -34,6 +34,7 @@ import {
   declineHomeVisit,
   isCampaignCommandId,
   listCommandHomeVisitIds,
+  recordWorldPrologue,
   resetCommandProfile,
   resolveHistoricalChapterPlans,
   resolvePlaySessionPlans,
@@ -78,6 +79,8 @@ import {
   syncRovingTabindex,
 } from './frontKeyboard.js';
 import { resolveAssetUrl } from '../engine/assetUrl.js';
+import { reserveButtonLabels } from './domUtils.js';
+import type { ProloguePart, ProloguePlayback } from './campaignPrologue.js';
 import { createCampaignStories } from './campaignStories.js';
 import { playCampaignStory, type StoryScene } from './campaignStory.js';
 import { createCampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
@@ -1316,6 +1319,8 @@ export class FrontCampaignController {
   private _stopStory: (() => void) | null = null;
   private readonly stories: ReturnType<typeof createCampaignStories>;
   readonly btnStories: HTMLButtonElement;
+  readonly btnPrologue: HTMLButtonElement;
+  private _prologueWrite: Promise<void> | null = null;
   readonly btnCampaign: HTMLButtonElement;
   private _pickedCommand = false;
   private _viewModel: CampaignMenuViewModel;
@@ -1357,9 +1362,13 @@ export class FrontCampaignController {
     this.btnStories.setAttribute('aria-controls', 'campaign-stories');
     this.btnCampaign.addEventListener('click', () => this.showStories(false));
     this.btnStories.addEventListener('click', () => this.showStories(true));
-    barRight.append(this.btnCampaign, this.btnStories);
+    this.btnPrologue = makeEl(doc, 'button', 'bt fcmp-prologue');
+    this.btnPrologue.type = 'button';
+    this.btnPrologue.addEventListener('click', () => this.watchReading([], this.btnPrologue, 'continue'));
+    reserveButtonLabels(this.btnPrologue, 'Play prologue', 'Continue prologue', 'Replay prologue');
+    barRight.append(this.btnPrologue, this.btnCampaign, this.btnStories);
     bindRovingGroup(barRight, {
-      itemSelector: 'button',
+      itemSelector: '.fcmp-mode',
       orientation: 'horizontal',
       activateOnMove: true,
       isSelected: (el) => el.getAttribute('aria-pressed') === 'true',
@@ -1963,33 +1972,87 @@ export class FrontCampaignController {
     }
   }
 
+  private syncPrologueButton() {
+    const progress = this._store.worldPrologue;
+    const started = progress && progress !== 'complete';
+    this.btnPrologue.hidden = this.stories.root.hidden && !started;
+    this.btnPrologue.textContent = started ? 'Continue prologue' : progress ? 'Replay prologue' : 'Play prologue';
+  }
+
+  private savePrologue: ProloguePlayback['save'] = (progress) => {
+    const next = recordWorldPrologue(this._store, progress, this._nowIso());
+    if (next === this._store) return;
+    this._store = next;
+    this._cb.onStoreChange?.(next);
+    this.syncPrologueButton();
+    const save = (this._prologueWrite ?? Promise.resolve())
+      .then(() => this._persistStoreIfSafe())
+      .catch(() => {
+        this._storageError = true;
+      });
+    this._prologueWrite = save;
+    void save.then(() => {
+      if (this._prologueWrite === save) this._prologueWrite = null;
+    });
+  };
+
   private returnFromStory() {
     this._stopStory?.();
     this._stopStory = null;
     this.setDeskInert(false);
-    if (this.isOpen) (this._storyOrigin ?? this.btnStories).focus?.();
+    if (this.isOpen) {
+      const target = this._storyOrigin?.hidden ? this.btnCampaign : this._storyOrigin;
+      (target ?? this.btnStories).focus?.();
+    }
     this._storyOrigin = null;
   }
 
   private watchStory(scene: StoryScene | CampaignBroadcastId, origin: HTMLButtonElement) {
     if (this._stopStory || (this._broadcastStage && !this._broadcastStage.root.hidden)) return;
-    if (typeof scene === 'string') {
-      this.openBroadcastReplay(scene, origin);
-      return;
-    }
+    const id = typeof scene === 'string' ? scene : scene.id;
+    if (id === 'opening-film' || id === 'broadcast-1-missing-note' || id === 'twelve-days') {
+      this.watchReading([], origin, id);
+    } else if (typeof scene === 'string') this.openBroadcastReplay(scene, origin);
+    else this.watchReading([scene], origin);
+  }
+
+  private watchReading(scenes: StoryScene[], origin: HTMLButtonElement, world?: ProloguePart | 'continue') {
+    if (this._stopStory || (this._broadcastStage && !this._broadcastStage.root.hidden)) return;
     this._storyOrigin = origin;
     this.setDeskInert(true);
     const settings = loadStoredSettings();
     const audio = createCampaignLiveAudioPlayer({
       master: settings.masterVol,
+      music: settings.musicVol,
+      musicMuted: settings.musicMuted,
       voice: settings.voicesDisabled ? 0 : settings.sfxVol,
       muted: settings.sfxMuted,
     });
     const back = () => this.returnFromStory();
-    this._stopStory = playCampaignStory(this.root, audio, [scene], prefersReducedMotion(), back, undefined, {
-      label: 'Back to stories',
+    const stop = playCampaignStory(
+      this.root,
+      audio,
+      scenes,
+      prefersReducedMotion(),
       back,
-    });
+      undefined,
+      {
+        label: this.stories.root.hidden ? 'Back to factions' : 'Back to stories',
+        back,
+      },
+      world
+        ? {
+            commandId: this._selectedCommandId,
+            progress: this._store.worldPrologue,
+            save: this.savePrologue,
+            fromPart: world === 'continue' ? undefined : world,
+          }
+        : undefined
+    );
+    this._stopStory = () => {
+      stop();
+      audio.stopAll();
+    };
   }
 
   /** Opens a broadcast archive replay with full command & Aurelia Broadcast 3 continuity context. */
@@ -2239,6 +2302,7 @@ export class FrontCampaignController {
     const vm = this._viewModel;
     const sel = vm.selectedCommand;
 
+    this.syncPrologueButton();
     const reading = !this.stories.root.hidden;
     this.btnCampaign.setAttribute('aria-pressed', String(!reading));
     this.btnStories.setAttribute('aria-pressed', String(reading));
@@ -2563,6 +2627,7 @@ export class FrontCampaignController {
     const candidates: HTMLElement[] = [
       this.btnBack,
       this.btnArchive,
+      this.btnPrologue,
       this.btnCampaign,
       this.btnStories,
       ...this.stories.root.querySelectorAll<HTMLElement>('.fcmp-film'),
@@ -2648,7 +2713,13 @@ export class FrontCampaignController {
 
     this.btnPrimary.addEventListener('click', () => {
       this._cb.onUiClick?.();
-      void this._cb.onLaunch?.(this._viewModel.selectedCommand.primaryAction.launch);
+      const launch = this._viewModel.selectedCommand.primaryAction.launch;
+      if (this._prologueWrite) {
+        void this._prologueWrite.then(() => {
+          if (this.isOpen && !this._stopStory && this._selectedCommandId === launch.commandId)
+            void this._cb.onLaunch?.(launch);
+        });
+      } else void this._cb.onLaunch?.(launch);
     });
 
     this.btnCleanRestart.addEventListener('click', () => {

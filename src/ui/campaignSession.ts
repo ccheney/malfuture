@@ -70,6 +70,7 @@ import {
   recordHomeVisitChoice,
   recordLastFreightCard,
   recordMissionVictory,
+  recordWorldPrologue,
   resolveHistoricalChapterPlans,
   startCampaignRun,
   updateActiveRunCheckpoint,
@@ -103,6 +104,7 @@ import { loadCampaignMap, type CampaignGameMap, type CampaignMapSpec } from '../
 import type { CampaignProfilePersistenceLoadResult, StorageManager } from '../game/storageManager.js';
 import { createCampaignArchiveDrawer, type CampaignArchiveDrawer } from './campaignArchive.js';
 import { CampaignCoach, type CampaignControls } from './campaignCoach.js';
+import type { ProloguePlayback } from './campaignPrologue.js';
 import { factionOpening, missionClosingScenes, playCampaignStory, type StoryScene } from './campaignStory.js';
 import { CampaignPictures } from './campaignPictures.js';
 import { createCampaignBroadcastStage, type CampaignBroadcastStage } from './campaignBroadcast.js';
@@ -447,7 +449,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
 
   // The session owns cutscenes, never the simulation. Closing, restarting or
   // returning to the desk cancels both the media and its pending continuation.
-  const tell = (scenes: StoryScene[], done: () => void, prepared?: CampaignPictures) => {
+  const tell = (scenes: StoryScene[], done: () => void, prepared?: CampaignPictures, prologue?: ProloguePlayback) => {
     const parent = host.parentEl ?? (typeof document !== 'undefined' ? document.body : null);
     if (!parent || !scenes.length || typeof requestAnimationFrame !== 'function') {
       prepared?.clear();
@@ -466,7 +468,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         done();
       },
       prepared,
-      !deployedLive ? { label: 'Back to factions', back: () => returnToCampaignDesk() } : undefined
+      !deployedLive ? { label: 'Back to factions', back: () => returnToCampaignDesk() } : undefined,
+      prologue
     );
   };
   let launchSeq = 0;
@@ -1144,8 +1147,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
             commandProfile.homeVisitStates[request.scenarioId as CampaignHomeVisitId] === 'declined'
           : commandProfile.endingCompleted;
     const dueBroadcasts = resolveBroadcastsBeforeLaunch(request, commandProfile.viewedBroadcastIds);
-    // World stories live on the desk. Keep the orders and evidence available
-    // even on a fresh command, without marking a broadcast watched.
+    // Skipping or bookmarking the prologue must never hide the first mission's evidence.
     if (request.kind === 'mission' && request.chapterIndex === 1) {
       recordedBriefings = (['opening-film', 'broadcast-1-missing-note'] as const).map(
         (id) => resolveBroadcastScript(id, request.commandId).briefing
@@ -1227,6 +1229,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     }
     playBroadcastQueue(dueBroadcasts, request.commandId, store, seq, () => {
       const scenes: StoryScene[] = [];
+      let prologue: ProloguePlayback | undefined;
+      const startScore = () => campaignAudio.playSceneScore(request.scenarioId, request.commandId, 'quiet');
       const fresh =
         !restored &&
         request.mode !== 'resume_interrupted' &&
@@ -1235,6 +1239,23 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       const art = request.commandId;
       if (fresh && request.kind === 'mission' && request.chapterIndex === 1) {
         scenes.push(factionOpening(art, getCampaignCommand(art).bookTitle));
+        // Once started, the shared story belongs to the desk, even if the player
+        // backed out midway and picked a different faction.
+        if (!request.isReplay && request.mode === 'start_fresh' && store.worldPrologue === null) {
+          prologue = {
+            commandId: art,
+            progress: null,
+            save(progress) {
+              if (progress === 'complete') startScore();
+              enqueueWrite(async () => {
+                const latest = await host.storageManager.loadCampaignProfiles({ markInterruptedRuns: false });
+                if (latest.diagnostics.some((d) => d.code === 'UNSUPPORTED_SCHEMA_VERSION')) return;
+                const updated = recordWorldPrologue(latest.store, progress, new Date().toISOString());
+                if (updated !== latest.store) await persistStoreSafe(updated);
+              });
+            },
+          };
+        }
       } else if (fresh && request.kind === 'home_visit') {
         const visit = getCampaignHomeVisit(request.scenarioId as CampaignHomeVisitId);
         scenes.push({
@@ -1246,19 +1267,23 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       } else if (fresh && request.kind === 'ending') {
         scenes.push({ id: 'last-mile', title: 'The Last Mile', art: 'yard', commandId: request.commandId });
       }
-      if (scenes.length) campaignAudio.playSceneScore(request.scenarioId, art, 'quiet');
-      tell(scenes, () =>
-        mountCampaignHud(
-          sim,
-          map,
-          request,
-          missionDef,
-          commandProfile,
-          nextMissionTitle,
-          wasAlreadyCompleted,
-          seq,
-          restored
-        )
+      if (scenes.length && !prologue) startScore();
+      tell(
+        scenes,
+        () =>
+          mountCampaignHud(
+            sim,
+            map,
+            request,
+            missionDef,
+            commandProfile,
+            nextMissionTitle,
+            wasAlreadyCompleted,
+            seq,
+            restored
+          ),
+        undefined,
+        prologue
       );
     });
   }

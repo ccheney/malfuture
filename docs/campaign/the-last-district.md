@@ -2,7 +2,9 @@
 
 *A reading draft for five commands*
 
-Each faction opens with its own prologue and follows nine chapters. The Stories tab on the command desk holds the shared prologue in order, beginning with **The Number Nine**, then **The Missing Note** and **The Twelve Days**. Later broadcasts still play during the campaign.
+The first faction you start on a player profile opens with **The Number Nine**, **The Missing Note** and **The Twelve Days**. They play straight through into that faction’s opening. Later factions start with their own stories.
+
+**Back to Factions** saves the current line. **Continue Prologue** picks up there, even after you switch factions. **Skip Prologue** goes straight to your faction when you start a campaign. The **Stories** tab lets you replay the whole prologue or start from any of its three parts.
 
 ## The Number Nine
 

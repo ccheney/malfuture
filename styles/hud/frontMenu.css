@@ -1573,6 +1573,15 @@ html.is-tauri .fm-desktop-dl {
 
 /* The two views share the same faction rail and selection. */
 .fcmp-workspace > [hidden] {display:none;}
+.fcmp-bar-right .fcmp-prologue {
+  min-height:32px;
+  padding-inline:14px;
+  margin-right:8px;
+  font-size:12px;
+  border-color:var(--voltaic);
+  color:var(--voltaic);
+}
+.fcmp-prologue[hidden] {display:none;}
 .fcmp-bar-right .fcmp-mode {min-height:32px; padding-inline:16px; font-size:12px;}
 .fcmp-bar-right .fcmp-mode[aria-pressed='true'] {
   background:var(--voltaic); color:#06121a; border-color:var(--voltaic);

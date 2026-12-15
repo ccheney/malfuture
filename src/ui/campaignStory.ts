@@ -5,6 +5,7 @@ import type { CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge
 import { sceneTrack } from '../game/campaign/broadcasts/recordings.js';
 import { formatBroadcastTimestamp } from '../game/campaign/broadcasts/index.js';
 import { CampaignSpeechClock } from './campaignSpeechClock.js';
+import { preparePrologue, type ProloguePlayback } from './campaignPrologue.js';
 
 export interface StoryScene {
   readonly id: string;
@@ -12,12 +13,6 @@ export interface StoryScene {
   readonly art: string;
   readonly commandId?: CampaignCommandId;
 }
-
-export const twelveDays: StoryScene = {
-  id: 'twelve-days',
-  title: 'The Twelve Days',
-  art: 'of-06-intact-vesper-two-notes',
-};
 
 export function factionOpening(command: CampaignCommandId, title: string): StoryScene {
   return { id: command + '-prologue', title, art: command, commandId: command };
@@ -50,12 +45,15 @@ export function missionClosingScenes(mission: CampaignMissionDef, replay: boolea
 export function playCampaignStory(
   parent: HTMLElement,
   audio: CampaignLiveAudioPlayer,
-  scenes: readonly StoryScene[],
+  readings: readonly StoryScene[],
   reducedMotion: boolean,
   onFinish: () => void,
   prepared?: CampaignPictures,
-  navigation?: StoryNavigation
+  navigation?: StoryNavigation,
+  prologue?: ProloguePlayback
 ): () => void {
+  const intro = prologue && preparePrologue(prologue);
+  const scenes: readonly StoryScene[] = intro ? [...intro.scenes, ...readings] : readings;
   if (!scenes.length) throw new Error('A campaign reading needs at least one scene');
   const doc = parent.ownerDocument;
   const previousFocus = doc.activeElement as HTMLElement | null;
@@ -98,14 +96,23 @@ export function playCampaignStory(
     b.addEventListener('click', fn);
     return b;
   };
-  let index = 0;
-  let track = sceneTrack(scenes[0].id, scenes[0].commandId);
+  let index = intro?.index ?? 0;
+  const recording = () => intro?.scenes[index]?.recording ?? sceneTrack(scenes[index].id, scenes[index].commandId);
+  let track = recording();
   let clock = new CampaignSpeechClock();
-  let position = 0;
+  let position = intro?.startMs ?? 0;
+  let lastSaveMs = position;
+  let chimePlayed = false;
+  let disposed = false;
+  function bookmark() {
+    if (!prologue || !intro?.scenes[index] || disposed) return;
+    lastSaveMs = position;
+    const cueIndex = track.cues.findLastIndex((cue) => cue.startMs <= position);
+    prologue.save({ sceneId: track.id, cueIndex: Math.max(0, cueIndex) });
+  }
   let lastTime = 0;
   let paused = false;
   let captions = true;
-  let disposed = false;
   let frame = 0;
   function draw() {
     pictures.show(track, position, scenes[index].art, scenes[index + 1]?.id, scenes[index + 2]?.id);
@@ -115,11 +122,18 @@ export function playCampaignStory(
       who.textContent = cue?.speaker ?? '';
       words.textContent = cue?.text ?? '';
     }
-    fill.style.transform = `scaleX(${clock.progressRatio(position, track.durationMs)})`;
-    const stamp =
-      formatBroadcastTimestamp(Math.min(position, track.durationMs)) +
-      ' / ' +
-      formatBroadcastTimestamp(track.durationMs);
+    const part = intro?.scenes[index];
+    if (part && prologue) {
+      if (!paused && part.chime && !chimePlayed && position >= track.chimeAtMs) {
+        chimePlayed = true;
+        audio.playCommandChime(prologue.commandId);
+      }
+      if (position - lastSaveMs >= 15000) bookmark();
+    }
+    const elapsed = position + (part?.offsetMs ?? 0);
+    const total = part && intro ? intro.durationMs : track.durationMs;
+    fill.style.transform = `scaleX(${clock.progressRatio(elapsed, total)})`;
+    const stamp = formatBroadcastTimestamp(Math.min(elapsed, total)) + ' / ' + formatBroadcastTimestamp(total);
     if (time.textContent !== stamp) time.textContent = stamp;
   }
   const pause = button('PAUSE', 'cb-btn-pause', () => {
@@ -128,24 +142,43 @@ export function playCampaignStory(
     audio.setPaused(paused);
   });
   reserveButtonLabels(pause, 'PAUSE', 'RESUME');
-  function start() {
+  const skip = button('SKIP', 'pr cb-btn-skip', () => next(true));
+  if (intro) reserveButtonLabels(skip, 'SKIP PROLOGUE', 'SKIP');
+  function start(startMs = 0) {
     const scene = scenes[index];
+    const part = intro?.scenes[index];
+    skip.textContent = part ? 'SKIP PROLOGUE' : 'SKIP';
     heading.textContent = scene.title;
     root.setAttribute('aria-label', scene.title);
 
-    position = lastTime = 0;
+    position = startMs;
+    lastTime = 0;
     clock = new CampaignSpeechClock();
-    track = sceneTrack(scene.id, scene.commandId);
+    track = recording();
+    chimePlayed = position > track.chimeAtMs;
     audio.stopBroadcast();
     audio.setPaused(false);
     paused = false;
     pause.textContent = 'PAUSE';
-    audio.playBroadcastBeat({ id: scene.id, speechPath: track.path, audioCueIds: [] });
+    if (part) {
+      bookmark();
+      // A bookmark can land in a section whose score began on an earlier track.
+      if (index > 0 && index === intro?.index) audio.playCue('comm:score:vesper-opening-nine');
+    }
+    audio.playBroadcastBeat({
+      id: scene.id,
+      speechPath: track.path,
+      startMs,
+      audioCueIds:
+        startMs > 0 ? (part?.audioCueIds.filter((id) => !id.startsWith('comm:sfx:')) ?? []) : (part?.audioCueIds ?? []),
+    });
     draw();
   }
   function stop() {
     if (disposed) return;
+    bookmark();
     disposed = true;
+    doc.defaultView?.removeEventListener('pagehide', bookmark);
     cancelAnimationFrame(frame);
     doc.removeEventListener('keydown', key, true);
     audio.stopBroadcast();
@@ -154,9 +187,12 @@ export function playCampaignStory(
     root.remove();
     previousFocus?.focus?.();
   }
-  function next() {
+  function next(skipPrologue = false) {
     if (disposed) return;
-    if (++index < scenes.length) start();
+    const wasPrologue = intro?.scenes[index];
+    index = skipPrologue && intro && wasPrologue ? intro.scenes.length : index + 1;
+    if (wasPrologue && !intro?.scenes[index]) prologue?.save('complete');
+    if (index < scenes.length) start();
     else {
       stop();
       onFinish();
@@ -174,8 +210,10 @@ export function playCampaignStory(
     }
     if (!disposed) frame = requestAnimationFrame(tick);
   }
-  const skip = button('SKIP', 'pr cb-btn-skip', next);
-  button('REPLAY', 'cb-btn-replay', start);
+  button('REPLAY', 'cb-btn-replay', () => {
+    if (intro?.scenes[index]) index = 0;
+    start();
+  });
   const toggle = button('SUBTITLES', 'cb-btn-subtitles', () => {
     captions = !captions;
     toggle.setAttribute('aria-pressed', String(captions));
@@ -204,12 +242,13 @@ export function playCampaignStory(
   }
   // Populate the detached stage first. Neither the empty backdrop nor the
   // first words of the narration should get ahead of a late opening shot.
-  pictures.show(track, 0, scenes[0].art, scenes[1]?.id, scenes[2]?.id);
+  pictures.show(track, position, scenes[index].art, scenes[index + 1]?.id, scenes[index + 2]?.id);
   pictures.whenFirstReady(() => {
     if (disposed) return;
     parent.appendChild(root);
     doc.addEventListener('keydown', key, true);
-    start();
+    if (intro) doc.defaultView?.addEventListener('pagehide', bookmark);
+    start(position);
     pause.focus?.();
     frame = requestAnimationFrame(tick);
   });

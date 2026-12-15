@@ -148,7 +148,11 @@ export interface CampaignCommandProfileRecord extends CampaignProfileRecordContr
   readonly activeRun: CampaignActiveRunMarker | null;
 }
 
+// Shared by all five commands. Cue indices survive changes to the recording's tempo.
+export type WorldPrologueProgress = 'complete' | { readonly sceneId: string; readonly cueIndex: number };
+
 export interface CampaignProfileStore {
+  readonly worldPrologue: WorldPrologueProgress | null;
   readonly schemaVersion: typeof CAMPAIGN_PROFILE_SCHEMA_VERSION;
   readonly createdAtIso: string;
   readonly updatedAtIso: string;
@@ -624,8 +628,32 @@ export function createFreshCampaignProfileStore(timestampIso = DEFAULT_PROFILE_T
     createdAtIso: ts,
     updatedAtIso: ts,
     revision: 0,
+    worldPrologue: null,
     lastPlayedCommandId: null,
     commands,
+  };
+}
+
+export function recordWorldPrologue(
+  store: CampaignProfileStore,
+  progress: WorldPrologueProgress,
+  timestampIso: string
+): CampaignProfileStore {
+  const previous = store.worldPrologue;
+  if (
+    previous === progress ||
+    (previous &&
+      previous !== 'complete' &&
+      progress !== 'complete' &&
+      previous.sceneId === progress.sceneId &&
+      previous.cueIndex === progress.cueIndex)
+  )
+    return store;
+  return {
+    ...store,
+    worldPrologue: progress,
+    updatedAtIso: normalizeIsoTimestamp(timestampIso, store.updatedAtIso),
+    revision: store.revision + 1,
   };
 }
 

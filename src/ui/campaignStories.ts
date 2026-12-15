@@ -2,7 +2,8 @@ import type { CampaignCommandCardView } from './frontCampaign.js';
 import type { CampaignBroadcastId } from '../game/campaign/types.js';
 import { sceneTrack } from '../game/campaign/broadcasts/recordings.js';
 import { storyArt, timedPictures } from './campaignPictures.js';
-import { factionOpening, twelveDays, type StoryScene } from './campaignStory.js';
+import { factionOpening, type StoryScene } from './campaignStory.js';
+import { twelveDays } from './campaignPrologue.js';
 
 export function createCampaignStories(
   doc: Document,

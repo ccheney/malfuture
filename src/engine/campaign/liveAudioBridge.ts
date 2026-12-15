@@ -49,6 +49,7 @@ export interface CampaignAudioVolumes {
 }
 
 export interface CampaignBroadcastBeatAudioInput {
+  readonly startMs?: number;
   readonly speechPath?: string;
   readonly id: string;
   readonly audioCueIds: readonly string[];
@@ -607,7 +608,7 @@ export function createCampaignLiveAudioPlayer(
     if (!paused) safePlay(ambEl);
   };
 
-  const startVoiceUrlImmediate = (url: string, onFinish?: () => void): boolean => {
+  const startVoiceUrlImmediate = (url: string, onFinish?: () => void, startMs = 0): boolean => {
     releaseReplay();
     const seq = ++voiceSeq;
     stopAudioElement(voiceEl);
@@ -619,6 +620,8 @@ export function createCampaignLiveAudioPlayer(
       applyVolumes();
       return false;
     }
+    // HTMLMediaElement remembers a seek made before metadata is ready.
+    if (startMs > 0) voiceEl.currentTime = startMs / 1000;
     voiceSpeaking = true;
     finishReplay = onFinish;
     applyVolumes();
@@ -643,10 +646,10 @@ export function createCampaignLiveAudioPlayer(
     return true;
   };
 
-  const playVoiceUrl = (url: string, interrupt = false): boolean => {
+  const playVoiceUrl = (url: string, interrupt = false, startMs = 0): boolean => {
     if (interrupt || finishReplay) {
       voiceQueue.length = 0;
-      return startVoiceUrlImmediate(url);
+      return startVoiceUrlImmediate(url, undefined, startMs);
     }
     if (voiceSpeaking && voiceEl) {
       const tailUrl = voiceQueue.length > 0 ? voiceQueue[voiceQueue.length - 1] : voiceUrl;
@@ -735,7 +738,7 @@ export function createCampaignLiveAudioPlayer(
     lastBeatId = beat.id;
     // Each scene master contains both the narrator and its cast in dialogue order.
     // Earlier standalone readings must not interrupt it.
-    if (beat.speechPath) playVoiceUrl(resolveAssetUrl(beat.speechPath), true);
+    if (beat.speechPath) playVoiceUrl(resolveAssetUrl(beat.speechPath), true, beat.startMs);
     let voiceFired = Boolean(beat.speechPath);
     let bed: string | null = null;
     for (const cueId of beat.audioCueIds) {
