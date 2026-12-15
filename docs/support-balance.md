@@ -1,5 +1,7 @@
 # Combat logistics and fleet command balance
 
+These trials measured the first implementation in `d101da7d`. See [population balance](population-balance.md) for the revised costs, AI production targets and later skirmishes.
+
 **A repair rig paid off between fights. The new Leviathan paid off with a large escort.** Six fresh tanks and a rig beat seven fresh tanks in 6 of 30 trials. After a 30-second regroup with damaged tanks, the rig side won 27 of 30. Against an opponent spending the flagship budget on extra tanks, the new Leviathan lost every trial with 24 escorts and won all 30 with 40 escorts.
 
 ## Repair under focus fire
@@ -60,18 +62,20 @@ In a separate 200-second test, both sides started with factories, research facil
 
 ## Reproduce the trials
 
-Run the [field harness](../tools/support-balance.mjs) from the repository root. Each row covers five same-faction pairings, three seeds (1337, 1434, 1531) and two starting sides. Seeds vary formation spacing and separation. The focus-fire layout stays fixed. The archive contains the original armed unit and simulation. The same harness runs both versions.
+Run the [field harness](../tools/support-balance.mjs) from the repository root. Each row covers five same-faction pairings, three seeds (1337, 1434, 1531) and two starting sides. Seeds vary formation spacing and separation. The focus-fire layout stays fixed. The first archive contains the original armed unit and simulation. The second contains the initial support release.
 
 ```sh
 prior=$(mktemp -d)
 git archive 70e192ad src | tar -x -C "$prior"
+support=$(mktemp -d)
+git archive d101da7d src tests/helpers.ts tools/support-balance.mjs tools/support-ai.mjs | tar -x -C "$support"
 mkdir "$prior/tools"
-cp tools/support-balance.mjs "$prior/tools/"
+cp "$support/tools/support-balance.mjs" "$prior/tools/"
 bun "$prior/tools/support-balance.mjs" --seeds 3
-bun tools/support-balance.mjs --seeds 3
-bun tools/support-balance.mjs --filter 'Focus / rig' --host
-bun tools/support-balance.mjs --air-cover
-bun tools/support-ai.mjs
+bun "$support/tools/support-balance.mjs" --seeds 3
+bun "$support/tools/support-balance.mjs" --filter 'Focus / rig' --host
+bun "$support/tools/support-balance.mjs" --air-cover
+bun "$support/tools/support-ai.mjs"
 ```
 
 Add `--json` to the field harness for the individual trials. The original version skips cases needing rigs. The main comparison covers 270 original and 510 new trials. The host check adds ten and the interceptor scenarios add sixty.

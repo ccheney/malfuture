@@ -8,7 +8,7 @@ The rig rewards close positioning. The Leviathan asks a harder question. Is this
 
 [Midjourney prompts for all five factions](combat-logistics-prompts.md) · [Fleet command specifications](#7-the-apex-leviathan-as-fleet-command) · [Command rings](#8-five-command-hulls-and-fields)
 
-See the [measured balance results](support-balance.md) for the matchup tests and the AI purchase rules. Chapter 9 records the game behavior the design started from.
+See the [support matchups](support-balance.md) and the [population and AI trials](population-balance.md) for measured results. Chapter 9 records the game behavior the design started from.
 
 ## 1. The moment to build around
 
@@ -39,7 +39,7 @@ Build the rig at the **Factory** with **Radar**, at tier 2. Put it alongside the
 | Base specification | Proposed value | Gameplay consequence |
 | --- | --- | --- |
 | Repair rig | 1,000 HP, speed 5.4, sight 10 | Keeps pace with a tank column. Medium durability comes from hull HP, with no special damage reduction. |
-| Production | 1,000 VTX, 280 Alloy, 3 population, 15 seconds | Occupies a Factory slot that could produce another fighting vehicle. The price includes three drones. |
+| Production | 1,000 VTX, 280 Alloy, 2 population, 15 seconds | Occupies a Factory slot that could produce another fighting vehicle. The price includes three drones. |
 | Heavy drone | 180 HP, 20% damage reduction against ordinary hits, speed 20 | 225 effective HP against those hits. Each is a separate flying target. Armor bypass still works. |
 | Reach | 12 world units from rig to patient, 4 from drone to patient, both measured horizontally | Both limits apply during repair. A direct flight from the deck to beam range at the outer edge takes 0.4 seconds after launch. |
 | Repair | 18 HP/s on the first beam, 12 more on the second | 54 HP/s across three patients or 30 plus 18 across two. A single patient can never take a third beam. |
@@ -55,7 +55,9 @@ A base tank deals about 42.8 damage per second before modifiers. Two drones can 
 
 A mixed attack-move puts the rig about four world units behind the group's fighting vehicles. It stops when they engage and resumes with them. Direct movement overrides formation placement. Hold keeps the chassis still while drones work. Stop clears movement. The rig never pursues an enemy or chases a patient on its own.
 
-For computer commanders, start with one rig per six fighting vehicles when Alloy income permits. Attach it to a group and withdraw it below 35% hull. Exclude it from combat strength and minimum attack counts. Neither chassis nor drones can fire, ram for damage, capture, salvage or apply hostile effects.
+Computer commanders aim for **four to eight active rigs** in an established army. They order the first at four deployed fighters, reach a target of four at seven fighters and add one for each additional three fighters up to eight at nineteen. Ground-capable infantry and aircraft count alongside armor. Workers, decoys, support vehicles and passengers do not count. Each rig in production counts toward the target. Replacements can bring total purchases above eight over the course of a match.
+
+The AI keeps enough Alloy for repairs, covers immediate threats first and spreads rigs across fighting groups. Rigs withdraw below 35% hull. They contribute nothing to combat strength or minimum attack counts. Neither chassis nor drones can fire, ram for damage, capture, salvage or apply hostile effects.
 
 A heavy drone can repair a damaged unit belonging to its player or a current ally. Check that the patient is alive, in play and visible to that player before every transfer.
 
