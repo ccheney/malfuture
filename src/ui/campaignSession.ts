@@ -807,7 +807,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     const chapterLabel = missionDef
       ? `CHAPTER ${missionDef.index} · DAY ${missionDef.day}`
       : request.kind === 'home_visit'
-        ? `${cmd.home.title.toUpperCase()} · WALKABLE VISIT`
+        ? cmd.home.title.toUpperCase()
         : 'DAY 12 · PENTAD JOINT YARD';
     const titleLabel = missionDef
       ? missionDef.title
@@ -822,6 +822,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
 
     interactivePanels = createCampaignInteractivePanels({
       kind: request.kind,
+      isReplay: request.isReplay,
       commandId: request.commandId,
       scenarioId: request.scenarioId,
       chapterLabel,
@@ -1354,6 +1355,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
             syncHudWithFoWRadio(sim, { newlyGrantedPlans: res.grants.newlyGrantedPlans });
           }
         } else if (req.kind === 'home_visit') {
+          if (req.isReplay) return;
           const visitId = req.scenarioId as CampaignHomeVisitId;
           const outing = getHomeOutingSpec(visitId);
           const rawSelected = runtimeState?.flags['home:selected_choice_id'];
@@ -1365,9 +1367,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
             });
             await persistStoreSafe(declined.store);
           } else if (outing) {
-            const validChoice =
-              (typeof rawSelected === 'string' ? outing.choices.find((c) => c.id === rawSelected) : undefined) ??
-              outing.choices[0];
+            const validChoice = outing.choices.find((c) => c.id === rawSelected);
+            if (!validChoice) return;
             try {
               const homeSession = openHomeSessionFromStore(store, req.commandId, visitId);
               const leadId = homeSession.getUnits()[0]?.id ?? 1;

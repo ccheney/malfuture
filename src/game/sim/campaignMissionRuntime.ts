@@ -12,6 +12,7 @@
  */
 
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
+import { favorSupplies } from '../campaign/runtime/favorSupport.js';
 import { legendAppearance } from '../campaign/runtime/legendAppearances.js';
 import { LEGENDS } from '../legendRoster.js';
 import { getCampaignMission } from '../campaign/catalog.js';
@@ -444,13 +445,14 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
   // Apply returning Home Visit favors (+350 VTX / +150 Alloy field support per active favor + route reveal)
   const favorCount = Number(engine.getState().flags['home_favor:count'] ?? 0);
   if (favorCount > 0 && sim.teams[0]) {
-    sim.teams[0].credits += favorCount * 350;
-    sim.teams[0].alloy = (sim.teams[0].alloy ?? 0) + favorCount * 150;
+    const support = favorSupplies(favorCount);
+    sim.teams[0].credits += support.vitrix;
+    sim.teams[0].alloy = (sim.teams[0].alloy ?? 0) + support.alloy;
     const revealCoord = engine.getState().flags['home_favor:reveal_coord'];
     if (typeof revealCoord === 'string') {
       const rPos = resolveCampaignCellWorldCenter(cmap, revealCoord as SurveyGridCoord);
       if (rPos) {
-        sim.getTeamFog?.(0)?.revealCircle?.(rPos.x, rPos.z, TILE_SIZE * 14);
+        sim.getTeamFog?.(0)?.revealCircle?.(rPos.x / TILE_SIZE, rPos.z / TILE_SIZE, 14);
       }
     }
   }
@@ -767,8 +769,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
           const rPos = resolveCampaignCellWorldCenter(cmap, res.coord);
           if (rPos && findFriendlyUnitsNear(sim, rPos.x, rPos.z, 8.5).length > 0) {
             engine.setFlag(resFlag, true);
-            const firstLine = res.dialogueLines[0]?.verbatimText ?? `${res.name} nods from the doorway.`;
-            emitCampaignNotice(sim, `${res.name.toUpperCase()}: "${firstLine.slice(0, 68)}"`, rPos.x, rPos.z);
+            emitCampaignNotice(sim, `${res.name} is nearby`, rPos.x, rPos.z);
           }
         }
       }
@@ -779,17 +780,13 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
       const markOutingReady = () => {
         engine.setFlag('home:step:1:done', true);
         engine.setFlag('home:outing_ready', true);
-        engine.setFlag('home:outing_ready_tick', sim.tick);
-        if (!engine.getState().flags['home:selected_choice_id'] && choices[0]) {
-          engine.setFlag('home:selected_choice_id', choices[0].id);
-        }
       };
       if (!state.flags['home:step:0:done'] && steps[0]) {
         const s0 = steps[0];
         const p0 = resolveCampaignCellWorldCenter(cmap, s0.coord);
         if (p0 && findFriendlyUnitsNear(sim, p0.x, p0.z, 9.5).length > 0) {
           engine.setFlag('home:step:0:done', true);
-          emitCampaignNotice(sim, `OUTING [1/2]: ${s0.label.toUpperCase()}`, p0.x, p0.z);
+          emitCampaignNotice(sim, s0.label, p0.x, p0.z);
           if (steps.length < 2) {
             markOutingReady();
           }
@@ -799,29 +796,20 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
         const p1 = resolveCampaignCellWorldCenter(cmap, s1.coord);
         if (p1 && findFriendlyUnitsNear(sim, p1.x, p1.z, 9.5).length > 0) {
           markOutingReady();
-          emitCampaignNotice(sim, `FAVOR AVAILABLE`, p1.x, p1.z);
+          emitCampaignNotice(sim, 'The crew is waiting for your decision', p1.x, p1.z);
         }
       }
 
       const latest = engine.getState().flags;
-      const departRequested = latest['home:depart_requested'] === true;
-      const depCoord = (latest['home:departure_coord'] as SurveyGridCoord | undefined) ?? 'C1';
-      const depPos = resolveCampaignCellWorldCenter(cmap, depCoord);
-      const readyTick = Number(latest['home:outing_ready_tick'] ?? 0);
-      const arrivedAtDepartureAfterOuting =
-        latest['home:outing_ready'] === true &&
-        sim.tick >= readyTick + 12 &&
-        Boolean(depPos && findFriendlyUnitsNear(sim, depPos.x, depPos.z, 9.5).length > 0);
-
-      if (departRequested || arrivedAtDepartureAfterOuting) {
+      // Walking through the departure bay cannot choose a reward. The
+      // player confirms a particular outcome, or explicitly skips the visit.
+      const selected = latest['home:selected_choice_id'];
+      if (
+        latest['home:depart_requested'] === true &&
+        (selected === '__declined__' ||
+          (latest['home:outing_ready'] === true && choices.some((choice) => choice.id === selected)))
+      )
         engine.setFlag(`${visitId}:completed`, true);
-        emitCampaignNotice(
-          sim,
-          `DEPARTING ${homeSpec.title.toUpperCase()} [${depCoord}]`,
-          depPos?.x ?? 0,
-          depPos?.z ?? 0
-        );
-      }
       return;
     }
 

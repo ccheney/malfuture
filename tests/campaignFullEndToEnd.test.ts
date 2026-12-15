@@ -463,11 +463,20 @@ function playCommandEndToEnd(commandId: CampaignCommandId): void {
           hSim.step(SIM_DT);
         }
       }
-      expect(hSim.campaignRuntime!.getState().outcome, `${visit.id} outcome`).toBe('victory');
-      expect(hSim.gameOver, `${visit.id} gameOver`).toBe(true);
-
       const outing = getHomeOutingSpec(visit.id)!;
       const chosenFavorId = outing.choices[0].id;
+      const runtime = hSim.campaignRuntime!;
+      expect(runtime.getFlag('home:outing_ready'), visit.id).toBe(true);
+      expect(runtime.getState().outcome, visit.id + ' waits for the decision even at the departure bay').toBe(
+        'running'
+      );
+      expect(runtime.getFlag('home:selected_choice_id')).toBe('');
+      runtime.setFlag('home:selected_choice_id', chosenFavorId);
+      runtime.setFlag('home:depart_requested', true);
+      for (let step = 0; step < 18 && !hSim.gameOver; step++) hSim.step(SIM_DT);
+      expect(runtime.getState().outcome, `${visit.id} outcome`).toBe('victory');
+      expect(hSim.gameOver, `${visit.id} gameOver`).toBe(true);
+
       const homeSession = openHomeSessionFromStore(store, commandId, visit.id);
       const leadId = homeSession.getUnits()[0]?.id ?? 1;
       homeSession.moveUnitToZone(leadId, 'job_accept_spot');

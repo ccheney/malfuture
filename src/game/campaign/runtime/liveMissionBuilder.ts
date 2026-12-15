@@ -493,7 +493,6 @@ export function buildLiveHomeVisitScenarioDef(
         'home:step:0:done': steps.length < 1,
         'home:step:1:done': steps.length < 2,
         'home:outing_ready': steps.length === 0,
-        'home:outing_ready_tick': 0,
         'home:selected_choice_id': '',
         'home:depart_requested': false,
         'home:departure_coord': departureCoord,
@@ -666,45 +665,18 @@ export function collectCampaignWorldMarkers(
     if (hasOutingSpec) {
       const outing = getHomeOutingSpec(visitId);
       const steps = outing?.steps ?? [];
-      const homeSpec = getWalkableHomeSpec(engine.definition.commandId);
       const step0Done = Boolean(state.flags['home:step:0:done']);
       const step1Done = Boolean(state.flags['home:step:1:done']);
-      const outingReady = Boolean(state.flags['home:outing_ready']);
-      if (!step0Done && steps[0]) {
-        const s0 = steps[0];
+      const current = !step0Done ? steps[0] : !step1Done ? steps[1] : undefined;
+      if (current) {
         pushMarker(
-          `home:${visitId}:step0`,
-          s0.coord,
-          `${s0.coord} · ${cellLabel(map, s0.coord)}`,
-          'OUTING 1/2',
+          `home:${visitId}:step${step0Done ? 1 : 0}`,
+          current.coord,
+          cellLabel(map, current.coord),
+          outing?.title ?? 'Visit',
           'primary',
           true
         );
-      } else if (!step1Done && steps[1]) {
-        const s1 = steps[1];
-        pushMarker(
-          `home:${visitId}:step1`,
-          s1.coord,
-          `${s1.coord} · ${cellLabel(map, s1.coord)}`,
-          'OUTING 2/2',
-          'primary',
-          true
-        );
-      } else if (outingReady) {
-        const depCoord = (state.flags['home:departure_coord'] as SurveyGridCoord | undefined) ?? 'C1';
-        pushMarker(`home:${visitId}:depart`, depCoord, `${depCoord} · DEPARTURE BAY`, 'DEPART', 'extract', true);
-      }
-      for (const res of homeSpec.residents) {
-        if (!state.flags[`home:resident_talked:${res.id}`]) {
-          pushMarker(
-            `home:${visitId}:res:${res.id}`,
-            res.coord,
-            `${res.coord} · ${res.name.toUpperCase()}`,
-            'TALK',
-            'secondary',
-            false
-          );
-        }
       }
       return markers;
     }
