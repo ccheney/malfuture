@@ -1076,7 +1076,7 @@
   "uiHud.stats.maxHpTitle": "基本 {base} HP（有効補正 {delta}）",
   "uiHud.stats.maxHpTitleSurge": "基本 {base} HP（有効補正 {delta}、酸性氾濫 HP+{pct}% 含む）",
   "uiHud.stats.personalShieldTitle": "個人イージス障壁（{cur} / {max}）",
-  "uiHud.stats.popCapTitle": "{yardName} 容量（追加拠点ごとに +30 人口、最大 340）",
+  "uiHud.stats.popCapTitle": "{yardName} 容量（追加拠点ごとに +30 人口、最大 {maxCap}）",
   "uiHud.stats.popCostTitle": "人口枠を {cost} 消費",
   "uiHud.stats.powerDrawTierTitle": "基本 {base}⚡（ティア昇格により {delta}⚡）",
   "uiHud.stats.powerDrawTitle": "電力網消費量",

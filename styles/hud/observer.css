@@ -397,6 +397,16 @@ body.observer-mode #inspector-card {
   font-weight: 700;
 }
 
+/* Keep a half-slot and the capacity on the same line even on a six-team scoreboard. */
+.obs-metric-val.obs-pop-value {
+  flex-shrink: 0;
+  letter-spacing: -0.035em;
+}
+
+.obs-pop-value + .obs-metric-rate {
+  color: #b7c3ec;
+}
+
 .obs-metric-rate {
   color: #6df28a;
   font-size: 8.5px;
@@ -561,6 +571,19 @@ body.observer-mode #inspector-card {
   font-family: var(--font-mono);
   font-size: 10px;
   font-weight: 700;
+}
+
+.obs-prod-team-head > :first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  margin-right: 6px;
+}
+
+.obs-prod-team-head > :last-child {
+  flex: none;
+  white-space: nowrap;
 }
 
 .obs-prod-chips {

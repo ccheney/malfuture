@@ -13,6 +13,7 @@ import {
   POWERS,
   UI_CATEGORIES,
   BASE_ALLOY_STORAGE,
+  MAX_TOTAL_POP_CAP,
   VETERANCY,
   YARD_TIERS,
   FACILITY_TIERS,
@@ -64,6 +65,7 @@ import { PICK_HEIGHT } from '../game/mapObjects.js';
 import { paintSiteReadout, siteReadout } from './siteReadout.js';
 import { airliftActions, drawAirliftRange, passengerManifest } from './airliftHud.js';
 import { acceptsStance, LogisticsBayStrip } from './supportHud.js';
+import { yardCapacity } from '../game/sim/population.js';
 import { canDecommissionLeviathan, commandCoreOffer } from '../game/sim/commandCore.js';
 import { LOGISTICS } from '../game/sim/logisticsConfig.js';
 import { repairControl, repairModeLabel } from './repairControl.js';
@@ -2829,6 +2831,7 @@ export class HUDController {
   alloyRawBadgeEl: HTMLElement | null;
   popRowEl: HTMLElement | null;
   popValEl: HTMLElement | null;
+  popQueuedEl: HTMLElement | null;
   popStorageFillEl: HTMLElement | null;
   resPowerRowEl: HTMLElement | null;
   powerDeltaEl: HTMLElement | null;
@@ -3126,6 +3129,7 @@ export class HUDController {
     this.alloyRawBadgeEl = document.getElementById('alloy-raw-badge');
     this.popRowEl = document.getElementById('res-pop-row');
     this.popValEl = document.getElementById('res-pop-val');
+    this.popQueuedEl = document.getElementById('pop-queued');
     this.popStorageFillEl = document.getElementById('pop-storage-fill');
     this.resPowerRowEl = document.getElementById('res-power-row');
     this.powerDeltaEl = document.getElementById('power-delta');
@@ -4901,7 +4905,7 @@ export class HUDController {
             def.id === 'leviathan' && simForLockCheck
               ? commandCoreOffer(simForLockCheck, lockTeamIdx).popCost
               : (def.popCost ?? 1);
-          popBadge.textContent = `${population}P`;
+          popBadge.textContent = `${formatNumber(population)}P`;
 
           popCapTag = document.createElement('span');
           popCapTag.className = 'prod-pop-cap-tag';
@@ -5548,7 +5552,7 @@ export class HUDController {
         : '';
     const popChip =
       kind === 'unit'
-        ? `<span class="ch info-cost-chip pop ${popBlocked ? 'lack' : ''}">${popCost} ${t('uiHud.resource.pop', undefined, 'POP')}</span>`
+        ? `<span class="ch info-cost-chip pop ${popBlocked ? 'lack' : ''}">${formatNumber(popCost)} ${t('uiHud.resource.pop', undefined, 'POP')}</span>`
         : '';
     if (capFailure) {
       const capHave = capFailure.have ?? 0;
@@ -7023,16 +7027,20 @@ export class HUDController {
 
     const popUsage = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
     if (popUsage && (this.popValEl || this.popRowEl)) {
-      const used = Math.max(0, Math.round(popUsage.used || 0));
-      const queued = Math.max(0, Math.round(popUsage.queued || 0));
-      const cap = Math.max(1, Math.round(popUsage.cap || YARD_TIERS?.[1]?.popCap || 75));
-      const maxCap = Math.max(cap, Math.round(popUsage.maxCap || 340));
-      const ratio = used / cap;
-      const isFull = used >= cap;
+      const used = Math.max(0, popUsage.used ?? 0);
+      const queued = Math.max(0, popUsage.queued ?? 0);
+      const cap = Math.max(0, popUsage.cap ?? YARD_TIERS[1].popCap);
+      const maxCap = Math.max(cap, popUsage.maxCap ?? MAX_TOTAL_POP_CAP);
+      // Reservations affect the available capacity, but are not deployed population yet.
+      const committed = used + queued;
+      const ratio = cap > 0 ? committed / cap : Number(committed > 0);
+      const isFull = committed >= cap;
       const isWarn = !isFull && ratio >= 0.85;
-      if (this.popValEl) {
-        this._setText('popVal', this.popValEl, `${used}/${cap}`);
-      }
+      const deployedText = formatNumber(used);
+      const queuedText = formatNumber(queued);
+      this._setText('popVal', this.popValEl, `${deployedText}/${cap}`);
+      this._setHidden('popQueuedHidden', this.popQueuedEl, queued === 0);
+      this._setText('popQueued', this.popQueuedEl, queued > 0 ? `◷ +${queuedText}` : '');
       if (this.popStorageFillEl) {
         const popPct = clamp(ratio * 100, 0, 100);
         this._setStyleWidth('popStorageW', this.popStorageFillEl, `${popPct.toFixed(1)}%`);
@@ -7042,13 +7050,13 @@ export class HUDController {
         queued > 0
           ? t(
               'uiHud.econ.popQueuedTip',
-              { used, cap, queued, maxCap, yard: popYardName },
-              `Population: ${used}/${cap} (+${queued} queued) · Max ${maxCap} via ${popYardName} tiers`
+              { used: deployedText, cap, queued: queuedText, maxCap, yard: popYardName },
+              'Population: {used}/{cap} (+{queued} queued) · Max {maxCap} via {yard} tiers'
             )
           : t(
               'uiHud.econ.popTip',
-              { used, cap, maxCap, yard: popYardName },
-              `Population: ${used}/${cap} · Max ${maxCap} via ${popYardName} tiers`
+              { used: deployedText, cap, maxCap, yard: popYardName },
+              'Population: {used}/{cap} · Max {maxCap} via {yard} tiers'
             );
       if (this.popRowEl) {
         if (this._domCache.popRowCls !== `${isWarn}|${isFull}`) {
@@ -7059,6 +7067,8 @@ export class HUDController {
         if (this._domCache.popTip !== popTip) {
           this._domCache.popTip = popTip;
           this.popRowEl.dataset.tipDetail = popTip;
+          this.popRowEl.setAttribute('aria-label', popTip);
+          if (this.popRowEl.classList.contains('interest-source')) refreshActiveTooltip(this.hudTooltipPopover);
         }
       }
     }
@@ -7432,7 +7442,7 @@ export class HUDController {
       }
 
       if (popBadge) {
-        popBadge.textContent = `${popCost}P`;
+        popBadge.textContent = `${formatNumber(popCost)}P`;
         popBadge.classList.toggle('is-capped', isPopCapped);
       }
       if (popCapTag) {
@@ -8338,6 +8348,7 @@ export class HUDController {
           };
           const tierDef = {
             ...baseTierDef,
+            popCap: yardCapacity(sim.buildings ?? [], playerTeam, selectedYard.id) || baseTierDef.popCap,
             name: getYardTierName(nextTier, teamFaction),
           };
           const teamObj = sim.teams?.[playerTeam] || {};
@@ -8355,10 +8366,10 @@ export class HUDController {
             canAfford,
             packing: Boolean(selectedYard.packing),
           };
-          yardKey = `yard:${selectedYard.id}:${teamFaction}:idle:${yardTier}:${canAfford ? 1 : 0}:${effCost}:${effAlloy}`;
+          yardKey = `yard:${selectedYard.id}:${teamFaction}:idle:${yardTier}:${tierDef.popCap}:${canAfford ? 1 : 0}:${effCost}:${effAlloy}`;
         } else {
           yardCtrl = { mode: 'max', yardId: selectedYard.id };
-          yardKey = `yard:${selectedYard.id}:${teamFaction}:max:4`;
+          yardKey = `yard:${selectedYard.id}:${teamFaction}:max:4:${yardCapacity(sim.buildings ?? [], playerTeam)}`;
         }
       }
 
@@ -8678,7 +8689,7 @@ export class HUDController {
                 onCancel: () => this.cb.onCancelYardUpgrade?.(activeYardCtrl.yardId),
               });
             } else if (activeYardCtrl.mode === 'max') {
-              const maxTierPop = YARD_TIERS?.[4]?.popCap ?? 280;
+              const maxTierPop = yardCapacity(sim.buildings ?? [], playerTeam) || YARD_TIERS[4].popCap;
               const maxTierName = getYardTierName(4, teamFaction).toUpperCase();
               this._appendTierUpgradeControl(this._expActionsEl, {
                 mode: 'max',

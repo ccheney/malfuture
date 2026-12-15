@@ -1076,7 +1076,7 @@
   "uiHud.stats.maxHpTitle": "База {base} ОЗ ({delta} от активных модификаторов)",
   "uiHud.stats.maxHpTitleSurge": "База {base} ОЗ ({delta} от активных модификаторов, вкл. Кислотный паводок +{pct}% ОЗ)",
   "uiHud.stats.personalShieldTitle": "Личный щит «Эгида» ({cur} / {max})",
-  "uiHud.stats.popCapTitle": "Вместимость «{yardName}» (+30 лимита за доп. штаб, макс. 340)",
+  "uiHud.stats.popCapTitle": "Вместимость «{yardName}» (+30 лимита за доп. штаб, макс. {maxCap})",
   "uiHud.stats.popCostTitle": "Занимает {cost} ед. лимита войск",
   "uiHud.stats.powerDrawTierTitle": "База {base}⚡ ({delta}⚡ от улучшения уровня)",
   "uiHud.stats.powerDrawTitle": "Потребление энергии из сети",

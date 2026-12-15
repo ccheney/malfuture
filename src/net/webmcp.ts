@@ -48,6 +48,7 @@ import type {
   WorldGraph,
 } from '../game/types.js';
 import type { MapDataFields } from '../game/map/constants.js';
+import { yardCapacity } from '../game/sim/population.js';
 import { commandCoreOffer } from '../game/sim/commandCore.js';
 import { isSupportVehicle } from '../game/sim/supportOrders.js';
 import { getSceneKitLore } from '../game/mapObjects.js';
@@ -376,6 +377,7 @@ export interface WebMcpSimLike extends Omit<
     [key: string]: unknown;
   } | null;
   getPopUsage?: (team: number) => { used: number; queued: number; cap: number };
+  isMcvPopCapExempt?: (team: number, type: string) => boolean;
   getEffectiveCost?: (team: number, base: number, kind?: 'unit' | 'building' | 'other') => number;
   hasPrereqs?: (team: number, reqs: string[]) => boolean;
   canQueueProduction?: (team: number, category: string, id: string) => boolean;
@@ -402,6 +404,7 @@ export interface VisibleUnitSummary extends UnitTelemetryExtras {
   state: string;
   stance: string;
   isIdle: boolean;
+  popCost?: number;
   cargo: number;
   cargoCapacity: number;
   hasRelicId: number | null;
@@ -1979,6 +1982,7 @@ export function buildVisibleSnapshot(
       isOwn: u.team === localTeam,
       stance: u.stance || 'aggressive',
       isIdle: isUnitIdle(u),
+      popCost: u.popCost ?? UNITS[u.type]?.popCost ?? 1,
       ...telemetry,
       cargo: u.cargo ? Math.round(u.cargo) : 0,
       cargoCapacity: u.cargoCapacity || u.cargoCap || 0,
@@ -4074,8 +4078,8 @@ export class WebMcpBridge {
                 const popBlocked = Boolean(
                   popCost > 0 &&
                   popUsage &&
-                  popUsage.cap > 0 &&
-                  popUsage.used + popUsage.queued + popCost > popUsage.cap
+                  popUsage.used + popUsage.queued + popCost > popUsage.cap &&
+                  !sim.isMcvPopCapExempt?.(localTeam, def.id)
                 );
                 const canQueue =
                   typeof sim.canQueueProduction === 'function'
@@ -4095,6 +4099,7 @@ export class WebMcpBridge {
                       name: def.name,
                       role,
                       category: def.category,
+                      popCost,
                       desc,
                       ...buildCompactEvalFields(evalInfo, canQueue, unavailableReason),
                     }
@@ -4236,9 +4241,12 @@ export class WebMcpBridge {
           unlocked: Boolean(ts.research?.has?.(d.requiredResearch)),
         }));
 
-        const ownYard = (sim.buildings || []).find(
-          (b) => b && b.team === localTeam && b.hp > 0 && b.type === 'yard' && (b.buildProgress ?? 1) >= 1
-        );
+        const ownYard = (sim.buildings || [])
+          .filter(
+            (b) =>
+              b && b.team === localTeam && b.hp > 0 && b.type === 'yard' && !b.packing && (b.buildProgress ?? 1) >= 1
+          )
+          .sort((a, b) => (b.yardTier || 1) - (a.yardTier || 1))[0];
         const curTier = Math.max(1, Math.min(4, Math.round(ownYard?.yardTier || 1)));
         const nextTierSpec = curTier < 4 ? YARD_TIERS[curTier + 1] : null;
         const yardUpgrading = Boolean(ownYard && (ownYard.upgradingTier || 0) > 0);
@@ -4254,7 +4262,7 @@ export class WebMcpBridge {
               desc: nextTierSpec ? nextTierSpec.desc : YARD_TIERS[curTier]?.desc || '',
               cost: nextYardCost,
               alloyCost: nextYardAlloyCost,
-              popCapAfter: nextTierSpec ? nextTierSpec.popCap : (YARD_TIERS[curTier]?.popCap ?? 120),
+              popCapAfter: yardCapacity(sim.buildings ?? [], localTeam, ownYard.id),
               hpBonusAfter: nextTierSpec ? nextTierSpec.hpBonus : (YARD_TIERS[curTier]?.hpBonus ?? 0),
               powerBonusAfter: nextTierSpec ? nextTierSpec.powerBonus : (YARD_TIERS[curTier]?.powerBonus ?? 0),
               upgrading: yardUpgrading,
@@ -6592,7 +6600,7 @@ export class WebMcpBridge {
       {
         name: 'upgrade_yard',
         description:
-          'Upgrade your Construction Yard to the next tier to raise population cap (32 -> 56 -> 84 -> 120), or cancel an active upgrade with cancel: true.',
+          'Upgrade your Construction Yard to the next tier to raise population cap (75 -> 130 -> 200 -> 280), or cancel an active upgrade with cancel: true.',
         inputSchema: {
           type: 'object',
           properties: {

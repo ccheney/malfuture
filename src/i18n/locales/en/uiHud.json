@@ -1076,7 +1076,7 @@
   "uiHud.stats.maxHpTitle": "Base {base} HP ({delta} from active modifiers)",
   "uiHud.stats.maxHpTitleSurge": "Base {base} HP ({delta} from active modifiers, incl. Acid Surge +{pct}% HP)",
   "uiHud.stats.personalShieldTitle": "Personal Aegis Shield ({cur} / {max})",
-  "uiHud.stats.popCapTitle": "{yardName} capacity (+30 POP / extra Yard, max 340)",
+  "uiHud.stats.popCapTitle": "{yardName} capacity (+30 POP / extra Yard, max {maxCap})",
   "uiHud.stats.popCostTitle": "Uses {cost} population capacity",
   "uiHud.stats.powerDrawTierTitle": "Base {base}⚡ ({delta}⚡ from tier upgrade)",
   "uiHud.stats.powerDrawTitle": "Grid power draw",

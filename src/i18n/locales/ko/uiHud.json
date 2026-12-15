@@ -1076,7 +1076,7 @@
   "uiHud.stats.maxHpTitle": "기본 체력 {base} (활성 보정 {delta})",
   "uiHud.stats.maxHpTitleSurge": "기본 체력 {base} (활성 보정 {delta}, 산성 범람 체력 +{pct}% 포함)",
   "uiHud.stats.personalShieldTitle": "개인 이지스 방어막 ({cur} / {max})",
-  "uiHud.stats.popCapTitle": "{yardName} 수용량 (추가 기지당 인구 +30, 최대 340)",
+  "uiHud.stats.popCapTitle": "{yardName} 수용량 (추가 기지당 인구 +30, 최대 {maxCap})",
   "uiHud.stats.popCostTitle": "인구 한도 {cost} 소모",
   "uiHud.stats.powerDrawTierTitle": "기본 {base}⚡ (티어 증축 {delta}⚡)",
   "uiHud.stats.powerDrawTitle": "전력망 소비량",

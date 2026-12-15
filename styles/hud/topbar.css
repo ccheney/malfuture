@@ -226,6 +226,15 @@
   animation: pulse 1s ease-in-out infinite;
 }
 
+#pop-queued[hidden] {
+  display: none;
+}
+
+#pop-queued {
+  color: #b7c3ec;
+  text-align: right;
+}
+
 .res-pop .res-val {
   color: var(--chalk);
 }

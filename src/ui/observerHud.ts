@@ -9,7 +9,7 @@ import type { ReplayData, ReplayTimelineEvent } from '../game/replayManager.js';
 import { isArmyUnit } from '../game/tacticalGauntletSystem.js';
 import type { SimulationLike } from '../game/types.js';
 import { getLocalizedFactionShort, getLocalizedMapName, getLocalizedModeName } from '../i18n/catalogFormat.js';
-import { t } from '../i18n/format.js';
+import { formatNumber, t } from '../i18n/format.js';
 import { formatEntityDisplayName } from '../i18n/simFormat.js';
 import { formatClockMmSs } from './domUtils.js';
 
@@ -114,6 +114,7 @@ interface ObserverCardView {
   alyVal: HTMLElement;
   alyRate: HTMLElement;
   popVal: HTMLElement;
+  popQueued: HTMLElement;
   pwrVal: HTMLElement;
   yrdVal: HTMLElement;
   armVal: HTMLElement;
@@ -349,9 +350,9 @@ export function computeObserverSnapshot(
       alloy: Math.round(Number(team?.alloy ?? 0)),
       vtxPerMin: rateState?.vtxRate.get(idx) ?? 0,
       alloyPerMin: rateState?.alloyRate.get(idx) ?? Math.round(Number(team?.alloyIncome ?? 0) * 60),
-      popUsed: Math.round(popUsed),
-      popQueued: Math.round(Number(usage?.queued ?? 0)),
-      popCap: Math.round(popCap),
+      popUsed,
+      popQueued: Number(usage?.queued ?? 0),
+      popCap,
       powerProduced: Math.round(Number(team?.powerProduced ?? 0)),
       powerConsumed: Math.round(Number(team?.powerConsumed ?? 0)),
       lowPower: Boolean(team?.lowPower),
@@ -1450,7 +1451,8 @@ export class ObserverHud {
     };
     const vtx = addMetric(t('uiHud.observer.metric.vtx', undefined, 'VTX'), true);
     const aly = addMetric(t('uiHud.observer.metric.aly', undefined, 'ALY'), true);
-    const pop = addMetric(t('uiHud.observer.metric.pop', undefined, 'POP'));
+    const pop = addMetric(t('uiHud.observer.metric.pop', undefined, 'POP'), true);
+    pop.val.classList.add('obs-pop-value');
     const pwr = addMetric(t('uiHud.observer.metric.pwr', undefined, 'PWR'));
     const yrd = addMetric(t('uiHud.observer.metric.yrd', undefined, 'YRD'));
     const arm = addMetric(t('uiHud.observer.metric.arm', undefined, 'ARM'));
@@ -1466,6 +1468,7 @@ export class ObserverHud {
       alyVal: aly.val,
       alyRate: aly.rate!,
       popVal: pop.val,
+      popQueued: pop.rate!,
       pwrVal: pwr.val,
       yrdVal: yrd.val,
       armVal: arm.val,
@@ -1492,7 +1495,8 @@ export class ObserverHud {
     setText(view.vtxRate, s.vtxPerMin > 0 ? `+${formatStat(s.vtxPerMin)}/m` : '');
     setText(view.alyVal, formatStat(s.alloy));
     setText(view.alyRate, s.alloyPerMin > 0 ? `+${formatStat(s.alloyPerMin)}/m` : '');
-    setText(view.popVal, `${s.popUsed}/${s.popCap}`);
+    setText(view.popVal, `${formatNumber(s.popUsed)}/${s.popCap}`);
+    setText(view.popQueued, s.popQueued > 0 ? `◷ +${formatNumber(s.popQueued)}` : '');
     const net = s.powerProduced - s.powerConsumed;
     setText(view.pwrVal, `${net >= 0 ? '+' : ''}${net}`);
     view.pwrVal.classList.toggle('is-low-power', s.lowPower);
@@ -1707,7 +1711,10 @@ export class ObserverHud {
         if (!v) continue;
         setText(v.nameEl, `${s.name} · T${s.yardTier}`);
         const popLbl = t('uiHud.observer.metric.pop', undefined, 'POP');
-        setText(v.popEl, `${s.popUsed}/${s.popCap} ${popLbl}${s.popQueued > 0 ? ` (+${s.popQueued})` : ''}`);
+        setText(
+          v.popEl,
+          `${formatNumber(s.popUsed)}/${s.popCap} ${popLbl}${s.popQueued > 0 ? ` (+${formatNumber(s.popQueued)})` : ''}`
+        );
         // Chips are display only, so replacing them when the queue changes cannot swallow a click.
         const chipKey = s.queues.map((q) => `${q.category}:${q.label}:${q.pct}`).join(',');
         if (chipKey === v.chipKey) continue;

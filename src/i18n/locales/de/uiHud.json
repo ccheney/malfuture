@@ -1076,7 +1076,7 @@
   "uiHud.stats.maxHpTitle": "Basis {base} TP ({delta} durch aktive Modifikatoren)",
   "uiHud.stats.maxHpTitleSurge": "Basis {base} TP ({delta} durch aktive Modifikatoren, inkl. Säureflut +{pct} % TP)",
   "uiHud.stats.personalShieldTitle": "Persönlicher Ägis-Schild ({cur} / {max})",
-  "uiHud.stats.popCapTitle": "{yardName}-Kapazität (+30 POP / weiterer Bauhof, max. 340)",
+  "uiHud.stats.popCapTitle": "{yardName}-Kapazität (+30 POP / weiterer Bauhof, max. {maxCap})",
   "uiHud.stats.popCostTitle": "Belegt {cost} Bevölkerungskapazität",
   "uiHud.stats.powerDrawTierTitle": "Basis {base}⚡ ({delta}⚡ durch Stufenausbau)",
   "uiHud.stats.powerDrawTitle": "Netzenergie-Verbrauch",

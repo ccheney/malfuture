@@ -1076,7 +1076,7 @@
   "uiHud.stats.maxHpTitle": "База {base} ОЗ ({delta} від активних модифікаторів)",
   "uiHud.stats.maxHpTitleSurge": "База {base} ОЗ ({delta} від активних модифікаторів, вкл. Кислотний сплеск +{pct}% ОЗ)",
   "uiHud.stats.personalShieldTitle": "Особистий щит Егіди ({cur} / {max})",
-  "uiHud.stats.popCapTitle": "Ємність «{yardName}» (+30 НАС / дод. Штаб, макс. 340)",
+  "uiHud.stats.popCapTitle": "Ємність «{yardName}» (+30 НАС / дод. Штаб, макс. {maxCap})",
   "uiHud.stats.popCostTitle": "Займає {cost} ліміту населення",
   "uiHud.stats.powerDrawTierTitle": "База {base}⚡ ({delta}⚡ від покращення рівня)",
   "uiHud.stats.powerDrawTitle": "Споживання енергомережі",

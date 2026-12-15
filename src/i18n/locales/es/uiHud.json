@@ -1076,7 +1076,7 @@
   "uiHud.stats.maxHpTitle": "Base {base} PV ({delta} por modificadores activos)",
   "uiHud.stats.maxHpTitleSurge": "Base {base} PV ({delta} por modificadores activos, incl. Oleada Ácida +{pct}% PV)",
   "uiHud.stats.personalShieldTitle": "Escudo Égida personal ({cur} / {max})",
-  "uiHud.stats.popCapTitle": "Capacidad de {yardName} (+30 POB / Base extra, máx. 340)",
+  "uiHud.stats.popCapTitle": "Capacidad de {yardName} (+30 POB / Base extra, máx. {maxCap})",
   "uiHud.stats.popCostTitle": "Consume {cost} de capacidad de población",
   "uiHud.stats.powerDrawTierTitle": "Base {base}⚡ ({delta}⚡ por mejora de nivel)",
   "uiHud.stats.powerDrawTitle": "Consumo eléctrico de red",

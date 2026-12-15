@@ -167,7 +167,14 @@ export function buildDecisionOptions(params: {
         timeSec: Math.round(Number(match.timeSec) || 0),
         faction: match.faction || techOptions.faction || 'unknown',
         defeated: true,
-        economy: { credits: Number(econ.credits ?? 0), alloy: Number(econ.alloy ?? 0), popUsed: 0, popCap: 0 },
+        economy: {
+          credits: Number(econ.credits ?? 0),
+          alloy: Number(econ.alloy ?? 0),
+          popUsed: 0,
+          popDeployed: 0,
+          popQueued: 0,
+          popCap: 0,
+        },
         ownBase: { buildings: {}, units: {} },
       },
       questions: {},
@@ -198,7 +205,10 @@ export function buildDecisionOptions(params: {
 
   const credits = Number(econ.credits ?? 0);
   const alloy = Number(econ.alloy ?? 0);
-  const popUsed = Number(econ.popUsed ?? 0) + Number(econ.popQueued ?? 0);
+  // The decision surface has always used popUsed for the committed total.
+  const popDeployed = Number(econ.popUsed ?? 0);
+  const popQueued = Number(econ.popQueued ?? 0);
+  const popUsed = popDeployed + popQueued;
   const popCap = Number(econ.popCap ?? YARD_TIERS[1]?.popCap ?? 75);
   const queueLengths = (econ.queueLengths || {}) as Record<string, number>;
 
@@ -443,6 +453,8 @@ export function buildDecisionOptions(params: {
       pendingPower,
       lowPower: Boolean(econ.lowPower),
       popUsed,
+      popDeployed,
+      popQueued,
       popCap,
       marketPrice: econ.marketPrice ?? null,
       queues: queueLengths,
@@ -655,12 +667,12 @@ export function buildDecisionOptions(params: {
       const def = resolveUnitDef(id, factionKey) ?? UNITS[id];
       const unitPop = Number(u.popCost ?? def?.popCost ?? 1);
       // MCV is pop-cap exempt in the sim when your Construction Yard has been lost (`isMcvPopCapExempt`).
-      if (id !== 'mcv' && popUsed + unitPop > popCap) continue;
+      if (unitPop > 0 && id !== 'mcv' && popUsed + unitPop > popCap) continue;
       const costStr = Number(u.alloyCost) > 0 ? `${u.cost} cr, ${u.alloyCost} al` : `${u.cost} cr`;
       const statsStr = formatUnitCombatProfile(id);
       const desc = String(u.desc || def?.desc || def?.name || id);
       spendCriteria[`train_${id}`] =
-        `Train ${def?.name || id} (${costStr}, owned: ${unitCounts[id] || 0}${statsStr ? `, ${statsStr}` : ''}): ${desc}`;
+        `Train ${def?.name || id} (${costStr}, ${unitPop} pop, owned: ${unitCounts[id] || 0}${statsStr ? `, ${statsStr}` : ''}): ${desc}`;
       spendActions[`train_${id}`] = { tool: 'train_unit', args: { type: id, count: 1 } };
     }
   }

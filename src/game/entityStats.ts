@@ -5,6 +5,7 @@
 // so clicking any unit or building shows real base -> boosted stats.
 // ============================================================================
 
+import { capacityLimit } from './sim/population.js';
 import { LOGISTICS } from './sim/logisticsConfig.js';
 import type { Simulation } from './simulation.js';
 import { upkeepFactor } from './sim/upkeep.js';
@@ -1284,7 +1285,11 @@ export function getEntityInspectorData(
         value: t('uiHud.stats.value.popCap', { cap: popCap }, `+${popCap} POP`),
         delta: t('uiHud.stats.value.popPerYard', undefined, '+30/Yard'),
         state: yardTier > 1 ? 'buff' : 'normal',
-        title: t('uiHud.stats.popCapTitle', { yardName }, `${yardName} capacity (+30 POP / extra Yard, max 340)`),
+        title: t(
+          'uiHud.stats.popCapTitle',
+          { yardName, maxCap: capacityLimit(sim.nomadicConfig?.maxYardCount) },
+          '{yardName} capacity (+30 POP / extra Yard, max {maxCap})'
+        ),
       });
     }
 
@@ -1675,11 +1680,11 @@ export function getEntityInspectorData(
 
   // Unit Population Cost
   if (unitEntity && unitDef) {
-    const popCost = unitEntity.popCost ?? unitDef.popCost ?? 1;
+    const popCost = formatNumber(unitEntity.popCost ?? unitDef.popCost ?? 1);
     stats.push({
       id: 'popcost',
       label: t('uiHud.stats.label.popCost', undefined, 'POP COST'),
-      value: `${popCost}`,
+      value: popCost,
       delta: '',
       state: 'normal',
       title: t('uiHud.stats.popCostTitle', { cost: popCost }, `Uses ${popCost} population capacity`),
@@ -2266,12 +2271,14 @@ export function getMultiSelectionSummary(
   let armedCount = 0;
   let speedSum = 0;
   let unitCount = 0;
+  let population = 0;
   let netPower = 0;
   let hasPower = false;
   const buffMap = new Map<string, EntityStatBadge>();
 
   for (let i = 0; i < entities.length; i++) {
     const e = entities[i];
+    if (e.kind === 'unit') population += e.popCost ?? UNITS[e.type]?.popCost ?? 1;
     const info = getEntityInspectorData(sim, e);
     for (const s of info.stats) {
       if (s.id === 'dps') {
@@ -2310,6 +2317,15 @@ export function getMultiSelectionSummary(
       id: 'avgspd',
       label: t('uiHud.stats.label.avgSpeed', undefined, 'AVG SPEED'),
       value: `${round1(speedSum / unitCount)}`,
+      delta: '',
+      state: 'normal',
+    });
+  }
+  if (!isBuilding) {
+    stats.push({
+      id: 'popcost',
+      label: t('uiHud.stats.label.popCost', undefined, 'POP COST'),
+      value: formatNumber(population),
       delta: '',
       state: 'normal',
     });

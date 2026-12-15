@@ -1076,7 +1076,7 @@
   "uiHud.stats.maxHpTitle": "基础生命 {base}（当前修正 {delta}）",
   "uiHud.stats.maxHpTitleSurge": "基础生命 {base}（当前修正 {delta}，含酸液渗涌 +{pct}% 生命）",
   "uiHud.stats.personalShieldTitle": "单兵神盾护盾（{cur} / {max}）",
-  "uiHud.stats.popCapTitle": "{yardName} 人口容量（每座额外建造场 +30 人口，最高 340）",
+  "uiHud.stats.popCapTitle": "{yardName} 人口容量（每座额外建造场 +30 人口，最高 {maxCap}）",
   "uiHud.stats.popCostTitle": "占用 {cost} 点人口上限",
   "uiHud.stats.powerDrawTierTitle": "基础耗电 {base}⚡（升级增耗 {delta}⚡）",
   "uiHud.stats.powerDrawTitle": "电网耗电量",

@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { UNITS } from '../src/game/config.js';
-import { getEntityInspectorData } from '../src/game/entityStats.js';
+import { getEntityInspectorData, getMultiSelectionSummary } from '../src/game/entityStats.js';
 import { Simulation } from '../src/game/simulation.js';
 import type { SimulationLike } from '../src/game/types.js';
 import { HUDController, getEffectiveItemCost, type HudSimLike } from '../src/ui/hud.js';
+import { WebMcpBridge, type WebMcpSimLike } from '../src/net/webmcp.js';
+import { buildDecisionOptions } from '../src/net/webmcp/decisionSurface.js';
+import { buildGameRulesBrief } from '../src/net/webmcp/gameRules.js';
+import { computeObserverSnapshot } from '../src/ui/observerHud.js';
+import { createFakeElement } from './testDom.js';
 import { logisticsBays } from '../src/ui/supportHud.js';
 import { must, relicsOf } from './simBatchHelpers.js';
 
@@ -114,4 +119,103 @@ test('only an installed command ship at a vault can issue a single-owner decommi
   assert.equal(actions()[0].disabled, true);
   action.onClick();
   assert.equal(commands.length, 1);
+});
+
+test('the compact population strip and observer retain half-point usage, independent queued costs and zero cap', () => {
+  const usage = { used: 73.5, queued: 0.5, cap: 75, maxCap: 340 };
+  const sim = { teams: [{ id: 0, faction: 'ironbloom' }], getPopUsage: () => usage };
+  const popValEl = createFakeElement();
+  const popRowEl = createFakeElement();
+  const popStorageFillEl = createFakeElement();
+  const popQueuedEl = createFakeElement();
+  const hud = Object.assign(Object.create(HUDController.prototype), {
+    _domCache: {},
+    popValEl,
+    popRowEl,
+    popStorageFillEl,
+    popQueuedEl,
+  });
+  const refresh = () => hud._updateEconomyAndPower(sim, sim.teams[0]);
+  refresh();
+  assert.equal(popValEl.textContent, '73.5/75');
+  assert.match(popQueuedEl.textContent, /\+0\.5/);
+  assert.match(popRowEl.dataset.tipDetail ?? '', /73\.5\/75 \(\+0\.5 queued\)/);
+  assert.equal(popStorageFillEl.style.width, '98.7%');
+  const [snap] = computeObserverSnapshot(sim as never);
+  assert.deepEqual([snap.popUsed, snap.popQueued, snap.popCap], [73.5, 0.5, 75]);
+  usage.used = 74.5;
+  refresh();
+  assert.equal(popRowEl.classList.contains('is-full'), true);
+  usage.queued = 0;
+  refresh();
+  assert.equal(popRowEl.classList.contains('is-full'), false);
+  assert.equal(popQueuedEl.hidden, true);
+  usage.cap = 0;
+  refresh();
+  assert.equal(popValEl.textContent, '74.5/0');
+  assert.equal(popStorageFillEl.style.width, '100.0%');
+});
+
+test('unit costs agree across production previews and single and mixed unit inspectors', () => {
+  const hud = Object.assign(Object.create(HUDController.prototype) as HUDController, {
+    buildInfoCard: createFakeElement(),
+  });
+  const sim = {
+    teams: [{ faction: 'ironbloom' }],
+    localTeam: 0,
+    getPopUsage: () => ({ used: 72, queued: 0.5, cap: 75 }),
+  };
+  const def = UNITS.tank;
+  hud._renderBuildInfoCard('unit', def, sim, '');
+  assert.match(hud.buildInfoCard!.innerHTML, /2\.5 POP/);
+  assert.doesNotMatch(hud.buildInfoCard!.innerHTML, /POP CAP/);
+  const unit = (type: string, popCost: number) =>
+    ({ kind: 'unit', id: 12, type, team: 0, popCost, hp: 80, maxHp: 80 }) as never;
+  const tank = unit('tank', 2.5);
+  const row = getEntityInspectorData(sim as never, tank).stats.find((s) => s.id === 'popcost');
+  assert.equal(row?.value, '2.5');
+  const group = getMultiSelectionSummary(sim as never, [tank, unit('mcv', 1), unit('leviathan', 0)], false);
+  assert.equal(group.stats.find((s) => s.id === 'popcost')?.value, '3.5');
+});
+
+test('WebMCP decisions preserve committed population, show its components and accept exact remaining half points', () => {
+  const surface = buildDecisionOptions({
+    snapshot: { economy: { popUsed: 73.5, popQueued: 1, popCap: 75 } },
+    unitGroups: {},
+    techOptions: {
+      units: [
+        { id: 'harvester', popCost: 0.5, canQueue: true },
+        { id: 'tank', popCost: 2.5, canQueue: true },
+      ],
+    },
+  });
+  const economy = surface.state.economy as Record<string, number>;
+  assert.deepEqual([economy.popUsed, economy.popDeployed, economy.popQueued], [74.5, 73.5, 1]);
+  assert.ok(surface.questions.spend?.criteria.train_harvester);
+  assert.equal(surface.questions.spend?.criteria.train_tank, undefined);
+  const units = buildGameRulesBrief().unitCounterMatrix;
+  assert.equal(units.find((u) => u.id === 'tank')?.popCost, UNITS.tank.popCost);
+});
+
+test('compact WebMCP unit entries expose the exact price of the last half point', async () => {
+  const sim = setup();
+  const bridge = new WebMcpBridge({ getSim: () => sim as unknown as WebMcpSimLike, getLocalTeam: () => 0 });
+  sim.teams[0].credits = 25000;
+  sim.teams[0].alloy = 10000;
+  sim.hasPrereqs = () => true;
+  sim.getPopUsage = () => ({ used: 74, queued: 0.5, cap: 75, maxCap: 340 });
+  const option = async (id: string) => {
+    const result = (await bridge.invokeTool('get_tech_and_build_options', { kind: 'units', id, compact: true })) as {
+      units: { popCost: number; unavailableReason?: string }[];
+    };
+    return result.units[0];
+  };
+  const worker = await option('harvester');
+  assert.equal(worker.popCost, 0.5);
+  assert.equal(worker.unavailableReason, undefined);
+  const tank = await option('tank');
+  assert.equal(tank.popCost, 2.5);
+  assert.equal(tank.unavailableReason, 'pop_cap');
+  sim.getPopUsage = () => ({ used: 74.5, queued: 0, cap: 0, maxCap: 340 });
+  assert.equal((await option('harvester')).unavailableReason, 'pop_cap');
 });
