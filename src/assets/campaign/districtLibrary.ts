@@ -1,3 +1,4 @@
+import { fitCampaignScreen } from './liveSigns.js';
 import { rowHouses } from './rowHouses.js';
 import { ironbloomSkyline } from './homes/ironbloomSkyline.js';
 import { ironbloomTowers } from './homes/ironbloomTowers.js';
@@ -51,8 +52,13 @@ const chapters: Record<CampaignCommandId, Works> = {
 export function installDistrictLibrary(models: ModelMap) {
   installWardDetails(models);
   for (const id of Object.keys(homes) as CampaignCommandId[]) {
-    for (const [name, make] of Object.entries({ ...towers[id], ...rowHouses(id) }))
-      install(models, 'campaign_tower_' + id + '_' + name, make);
+    for (const [name, make] of Object.entries({ ...towers[id], ...rowHouses(id) })) {
+      const model = 'campaign_tower_' + id + '_' + name;
+      install(models, model, (w) => {
+        make(w);
+        fitCampaignScreen(w, model);
+      });
+    }
     for (const [name, make] of Object.entries(homes[id])) install(models, localModelId(id, true, name), make);
     for (const [name, make] of Object.entries(chapters[id])) install(models, localModelId(id, false, name), make);
   }

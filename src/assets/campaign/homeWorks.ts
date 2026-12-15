@@ -1,3 +1,4 @@
+import { fitCampaignScreen } from './liveSigns.js';
 import { clockHouse, mailExchange, lantern, sunCourt, windingHouse } from './homeCrowns.js';
 import { installHomeWings } from './homeWings.js';
 import { BLINK_MODE, SPIN_PART } from '../../engine/meshBuilder.js';
@@ -270,11 +271,20 @@ function attraction(w: Workshop, gator: boolean) {
 
 export function createHomeWorks(): ModelMap {
   const result: ModelMap = {};
-  install(result, 'campaign_home_ironbloom', timeOffice);
-  install(result, 'campaign_home_glassbone', mailTower);
-  install(result, 'campaign_home_chitin', shedRib);
-  install(result, 'campaign_home_aurelia', reception);
-  install(result, 'campaign_home_rustborn', flatbeds);
+  const halls = {
+    ironbloom: timeOffice,
+    glassbone: mailTower,
+    chitin: shedRib,
+    aurelia: reception,
+    rustborn: flatbeds,
+  };
+  for (const [name, make] of Object.entries(halls)) {
+    const model = 'campaign_home_' + name;
+    install(result, model, (w) => {
+      make(w);
+      fitCampaignScreen(w, model);
+    });
+  }
   install(result, 'campaign_home_alligator', (w) => attraction(w, true));
   install(result, 'campaign_home_giraffe', (w) => attraction(w, false));
   installHomeWings(result);
