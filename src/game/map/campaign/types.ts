@@ -7,6 +7,7 @@ import type {
   CampaignBasePreset,
   CampaignCommandId,
   CampaignFootprint,
+  CampaignHomeVisitId,
   CampaignMissionId,
   SurveyGridCol,
   SurveyGridCoord,
@@ -203,6 +204,7 @@ export interface CampaignStarterBaseSpec {
 }
 
 export interface CampaignMapSpec {
+  readonly homeVisitId?: CampaignHomeVisitId;
   readonly id: string;
   readonly missionId?: CampaignMissionId;
   readonly title: string;

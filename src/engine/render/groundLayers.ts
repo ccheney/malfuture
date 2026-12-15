@@ -2470,7 +2470,8 @@ export function bakeGroundHeightField(
   const scale = texSize / worldSize;
   for (let i = 0; i < props.length; i++) {
     const p = props[i];
-    if (!p || p.state === 'destroyed' || LOW_GROUND_CLUTTER_PROPS.has(p.type)) continue;
+    if (!p || p.state === 'destroyed' || p.type.startsWith('campaign_ground_') || LOW_GROUND_CLUTTER_PROPS.has(p.type))
+      continue;
     const pos = resolveFiniteWorldXZ(p);
     if (!pos) continue;
     const [wx, wz] = pos;

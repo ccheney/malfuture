@@ -17,12 +17,8 @@ import {
   attachCampaignChapterRoster,
   createCampaignChapterRosterFromPlans,
 } from '../src/game/campaign/chapterRoster.js';
-import { AURELIA_HOME_MAP_SPEC } from '../src/game/campaign/content/aurelia/home.js';
-import { LITTLE_THINGS_MAP_SPEC } from '../src/game/campaign/content/chitin/home.js';
-import { DEAD_LETTER_OFFICE_MAP_SPEC } from '../src/game/campaign/content/glassbone/home.js';
+import { homeMapForVisit } from '../src/game/campaign/content/homeMaps.js';
 import { loadAuthoredCampaignMissionMap, loadLastLiftCampaignMap } from '../src/game/campaign/content/index.js';
-import { IRONBLOOM_HOME_MAP_SPEC } from '../src/game/campaign/content/ironbloom/home.js';
-import { RUSTBORN_HOME_MAP_SPEC } from '../src/game/campaign/content/rustborn/home.js';
 import {
   getHomeFavorsForMission,
   getHomeOutingSpec,
@@ -44,16 +40,8 @@ import {
 } from '../src/game/campaign/runtime/index.js';
 import type { CampaignCommandId } from '../src/game/campaign/types.js';
 import { BUILDINGS, SIM_DT, UNITS } from '../src/game/config.js';
-import { loadCampaignMap, type CampaignGameMap, type CampaignMapSpec } from '../src/game/map/campaign/index.js';
+import { loadCampaignMap, type CampaignGameMap } from '../src/game/map/campaign/index.js';
 import { Simulation } from '../src/game/simulation.js';
-
-const HOME_SPECS: Readonly<Record<CampaignCommandId, CampaignMapSpec>> = Object.freeze({
-  ironbloom: IRONBLOOM_HOME_MAP_SPEC,
-  glassbone: DEAD_LETTER_OFFICE_MAP_SPEC,
-  chitin: LITTLE_THINGS_MAP_SPEC,
-  aurelia: AURELIA_HOME_MAP_SPEC,
-  rustborn: RUSTBORN_HOME_MAP_SPEC,
-});
 
 const REQUIRED_BUILD_PLAN: Readonly<Record<string, readonly string[]>> = Object.freeze({
   'ironbloom-02:bring-foundry-online': ['power', 'refinery', 'droidbay'],
@@ -437,7 +425,7 @@ function playCommandEndToEnd(commandId: CampaignCommandId): void {
     // Walkable home visits after chapters 1, 4, and 7
     const visit = visitsByAfterMissionId.get(mission.id);
     if (visit) {
-      const homeMap = loadCampaignMap(HOME_SPECS[commandId], { seed: 42000 + mission.index });
+      const homeMap = loadCampaignMap(homeMapForVisit(visit.id), { seed: 42000 + mission.index, strict: true });
       const homeDef = buildLiveHomeVisitScenarioDef(commandId, visit.id, homeMap);
       const hSim = new Simulation(homeMap as unknown as ConstructorParameters<typeof Simulation>[0], {
         playerFaction: commandId,

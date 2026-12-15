@@ -80,6 +80,7 @@ export const PASSABLE_OVERHEAD_PROPS = new Set<string>([
 
 /** Whether a prop of `type` blocks the tile it stands on for walking (the audit's rule). */
 export function isWalkBlockingProp(type: string): boolean {
+  if (type.startsWith('campaign_detail_') || type.startsWith('campaign_ground_')) return false;
   return !PASSABLE_OVERHEAD_PROPS.has(type) && !NON_BLOCKING_AMBIENT_PROPS.has(type);
 }
 

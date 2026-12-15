@@ -717,6 +717,22 @@ function saltSkid(w: Workshop) {
   w.beam([-1.29, 0.29, 0], [-1.54, 0.05, 0.79], 0.1, C.horn);
 }
 
+// The paired eyes have blue seed lanterns above a dark reflected waterline.
+function dewReeds(w: Workshop) {
+  for (const [x, z, h] of [
+    [-0.68, 0.18, 1.21],
+    [-0.42, -0.25, 0.87],
+    [-0.06, -0.11, 1.72],
+    [0.22, 0.26, 0.58],
+    [0.64, -0.17, 1.05],
+  ]) {
+    w.drum(x, h * 0.43, z, 0.046, h * 1.24, C.root, 5, 0.12);
+    w.drum(x, h, z, 0.105, 0.37, glass, 6, 0.18);
+    w.drum(x, h + 0.22, z, 0.027, 0.16, tide, 6, 0.12);
+    w.beam([x, 0.09, z], [x * 1.33, h * 0.71, z + 0.26], 0.069, C.root);
+  }
+}
+
 function tideGauge(w: Workshop) {
   w.box(0, 0.82, 0, 0.49, 1.99, 0.39, steel);
   w.box(0, 0.39, 0, 0.54, 0.94, 0.47, glass);
@@ -872,6 +888,7 @@ export const chitinChapterWorks: Record<string, (w: Workshop) => void> = {
   auctionBalance,
   eelRack,
   tideGauge,
+  dewReeds,
   spratSchool,
   speakingFork,
   listeningBud,

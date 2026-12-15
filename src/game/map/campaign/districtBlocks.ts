@@ -1,5 +1,6 @@
 import { MAP_SIZE } from '../../../engine/math.js';
-import { SURVEY_GRID_COORDS } from '../../campaign/types.js';
+import { homePlans, localModelId } from './districtPlans.js';
+import { SURVEY_GRID_COORDS, type CampaignCommandId } from '../../campaign/types.js';
 import { BIOME, hash2D } from '../constants.js';
 import type { CampaignDressingContext, CampaignDressingProfileId } from './dressing.js';
 
@@ -96,6 +97,8 @@ export function buildDistrictBlocks(ctx: CampaignDressingContext, plan: BlockPla
   const home = spec.id.includes('home');
   if (!home && !spec.missionId && profileId !== 'joint_yard') return;
   const palette = blocks[profileId];
+  const command = (spec.homeVisitId ?? spec.missionId)?.split('-')[0] as CampaignCommandId | undefined;
+  const skyline = command && homePlans[command]?.skyline;
   const roll = (x: number, z: number, i: number) => hash2D(x, z, seed + 13021 + i);
   const local = (n: number) => palette[n % palette.length];
   const lots: { x: number; z: number; r: number }[] = [];
@@ -128,14 +131,29 @@ export function buildDistrictBlocks(ctx: CampaignDressingContext, plan: BlockPla
           continue;
         const rear = i ? side < 0 : side > 0;
         const size = (rear ? 1.55 : 0.88) + roll(x, z, 9) * 0.41;
-        place(
-          local(Math.floor(roll(x, z, 8) * 8)),
-          x,
-          z,
-          i ? (side < 0 ? 0 : Math.PI) : -side * Math.PI * 0.5,
-          size,
-          true
-        );
+        const pick = roll(x, z, 8);
+        let building: string = local(Math.floor(pick * 8)),
+          scale = size;
+        if (command && skyline) {
+          // Taller spires along the far bank. Lower arcades keep the near
+          // perimeter transparent to the command camera.
+          const key = rear
+            ? pick < 0.22
+              ? 'crown'
+              : pick < 0.58
+                ? 'tower'
+                : 'block'
+            : pick < 0.38
+              ? 'corner'
+              : 'arcade';
+          building = 'campaign_tower_' + command + '_' + key;
+          scale = (rear ? (home ? 0.94 : 1.12) : 0.83) + roll(x, z, 11) * 0.24;
+          if (pick > 0.73) {
+            building = localModelId(command, true, skyline[Math.floor(roll(x, z, 44) * skyline.length)]);
+            scale = rear ? 1.04 : 0.74;
+          }
+        }
+        place(building, x, z, i ? (side < 0 ? 0 : Math.PI) : -side * Math.PI * 0.5, scale, true);
         reserve(x, z, 2);
       }
     }
@@ -266,8 +284,11 @@ export function buildDistrictBlocks(ctx: CampaignDressingContext, plan: BlockPla
           ? 'campaign_wing_' + (spec.missionId?.split('-')[0] ?? profileId)
           : local(Math.floor(roll(x, z, 92) * 8));
       const yaw = Math.abs(x - tx) > Math.abs(z - tz) ? ((x > tx ? -1 : 1) * Math.PI) / 2 : z > tz ? Math.PI : 0;
-      const size = height + roll(x, z, 84) * 0.32;
-      if (Math.hypot(tx - x, tz - z) > 4 && lot(x, z, type, size, yaw)) built++;
+      const rise = command && skyline && roll(x, z, 59) < 0.72;
+      const corner = x < tx && z > tz ? 'arcade' : x > tx && z < tz ? 'tower' : 'corner';
+      const model = rise ? 'campaign_tower_' + command + '_' + corner : type;
+      const size = rise ? (corner === 'tower' ? 0.72 : 0.96) + roll(x, z, 71) * 0.1 : height + roll(x, z, 84) * 0.32;
+      if (Math.hypot(tx - x, tz - z) > 4 && lot(x, z, model, size, yaw)) built++;
     }
   }
 }

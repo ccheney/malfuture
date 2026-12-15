@@ -1020,6 +1020,7 @@ export function loadCampaignMap(spec: CampaignMapSpec, options: CampaignMapLoadO
     playBounds,
     cells,
     heights: arrays.heights,
+    moisture: arrays.moisture,
     biomes: arrays.biomes,
     walkGrid: arrays.walkGrid,
     buildGrid: arrays.buildGrid,

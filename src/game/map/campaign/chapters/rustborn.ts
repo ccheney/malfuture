@@ -595,6 +595,11 @@ export const rustbornChapters: ChapterPlan<'rustborn'> = {
     // Mine road. Only the two cleared approaches get the survey tape.
     // Braided white paint follows the sea, beyond the passing recess.
     'rustborn-09': {
+      // Keep the east lay-by and the approach to Collector Ridge clear for the tow rigs.
+      turningBays: [
+        ['C3', 16, 0, 8, 16],
+        ['E2', -11, 0, 8, 16],
+      ],
       surface: 'harbor',
       sites: {
         C3: ['passingGauge', 'redBoard', '@traceFieldRadio', 'measure'],

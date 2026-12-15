@@ -583,6 +583,7 @@ export const ironbloomChapters: ChapterPlan<'ironbloom'> = {
         E2: ['@enamelKilns', '@traceTwinRolls', '@barrelCluster'],
         A3: ['@railContactFrame', '@campaign_door_shutter_open'],
         B3: ['@reclaimPitHoist', 'catchPin', '@cableSpool'],
+        C3: ['@reflectorPostRow', '@campaign_paint_broken_yellow', '@campaign_lamp_cut_answering'],
         D3: ['@reclaimPitHoist', 'catchPin', '@cableSpool'],
         E3: ['@campaign_door_shutter_open', '@dockLight'],
         A4: ['@crosswalkSignalArch', '@securityBarrierArm', 'lunchStop'],

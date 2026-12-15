@@ -25,6 +25,7 @@ import {
 } from '../constants.js';
 import { DISTRICT_KIT, districtModelId } from '../../../assets/campaign/districtKit.js';
 import { buildDistrictBlocks } from './districtBlocks.js';
+import { dressStreets } from './streets.js';
 import { districtFrontages } from './landmarks.js';
 import { resolveStreetScene } from './neighborhoods.js';
 import { blockingFootprintTiles, isWalkBlockingProp } from '../propPlacement.js';
@@ -381,6 +382,7 @@ export interface CampaignDressingContext {
   readonly playBounds: CampaignPlayBounds;
   readonly cells: Readonly<Record<SurveyGridCoord, ResolvedCampaignCell>>;
   readonly heights: Float32Array;
+  readonly moisture: Float32Array;
   readonly biomes: Uint8Array;
   readonly walkGrid: Uint8Array;
   readonly buildGrid: Uint8Array;
@@ -748,7 +750,11 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
       tx,
       tz,
       x: (tx + 0.5) * TILE_SIZE,
-      y: heights[idx],
+      y:
+        (biomes[idx] === BIOME.WATER || biomes[idx] === BIOME.SEEP || biomes[idx] === BIOME.FORD) &&
+        type.startsWith('campaign_')
+          ? Math.max(-0.05, heights[idx])
+          : heights[idx],
       z: (tz + 0.5) * TILE_SIZE,
       yaw,
       scale,
@@ -1389,6 +1395,19 @@ export function dressCampaignDistrict(ctx: CampaignDressingContext): void {
   }
 
   // =========================================================================
+  // Reserve travel corridors and build from the block frontage out to the curb.
+  dressStreets(
+    ctx,
+    {
+      occupied: occupiedTile,
+      roads: roadCoreMask,
+      crossings: bridgeAndCrossingMask,
+      resources: resourceKeepout,
+      place: pushCellProp,
+    },
+    cellPropSlot
+  );
+
   // Layer D: Overhead Catenary Links (capped at <= 28)
   // =========================================================================
   const CATENARY_CAP = 28;
