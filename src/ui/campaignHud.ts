@@ -23,6 +23,9 @@
 import type { PlayCampaignRecording } from '../engine/campaign/liveAudioBridge.js';
 import { createCampaignFieldLog } from './campaignFieldLog.js';
 import { createBriefingPages } from './campaignBriefing.js';
+import { favorBenefits, type FavorBenefit } from './campaignFavors.js';
+import { homeChoiceSummary } from './campaignHomeStories.js';
+import { getHomeOutingSpec } from '../game/campaign/homes/index.js';
 import { FACTION_BRIEF_META } from './frontCommanders.js';
 import {
   CampaignBroadcastPlayer,
@@ -271,9 +274,23 @@ export interface CampaignDefeatView {
   readonly recoveryNotes: string | null;
 }
 
+const VISIT_RESULTS = {
+  secured: 'Favor secured',
+  declined: 'Left without a favor',
+  unrecorded: 'No favor recorded',
+  replay: 'Archive replay',
+} as const;
+
+interface CampaignVisitOutcome {
+  readonly status: keyof typeof VISIT_RESULTS;
+  readonly choice: string | null;
+  readonly story: string | null;
+  readonly benefits: readonly FavorBenefit[];
+}
+
 export interface CampaignDebriefView {
   readonly title: string;
-  readonly badge: CampaignStatusBadge;
+  readonly visitOutcome: CampaignVisitOutcome | null;
   readonly missionTitle: string;
   readonly difficultyBadge: CampaignStatusBadge;
   readonly elapsedText: string;
@@ -1021,6 +1038,18 @@ function buildCaptionViews(captionObs: CampaignCaptionObservation | null): reado
   );
 }
 
+function visitOutcome(visitId: string, selectedId: unknown, replay: boolean): CampaignVisitOutcome {
+  const outing = getHomeOutingSpec(visitId);
+  const choice = outing?.choices.find((item) => item.id === selectedId);
+  const declined = selectedId === '__declined__';
+  return Object.freeze({
+    status: replay ? 'replay' : choice ? 'secured' : declined ? 'declined' : 'unrecorded',
+    choice: choice?.label ?? null,
+    story: choice ? homeChoiceSummary(choice) : declined && outing ? outing.declinedFallbackSummary : null,
+    benefits: choice && !replay ? favorBenefits(choice) : [],
+  });
+}
+
 /**
  * Pure, deterministic, zero-mutation view-model builder for the entire Campaign HUD (#337).
  * Consumes ONLY FoW-projected `CampaignHudObservation` / `CampaignCaptionObservation` when
@@ -1240,21 +1269,31 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
           ? 'briefing'
           : 'live');
 
-  const nextPlans = resolveNextChapterEarnedPlans({
-    commandId: engine.definition.commandId,
-    mission,
-    newlyGrantedPlans: input.newlyGrantedPlans,
-    isReplay: input.isReplay,
-    wasAlreadyCompleted: input.wasAlreadyCompleted,
-  });
+  const visit = getCampaignHomeVisit(engine.scenarioId);
+  const replay = Boolean(input.isReplay || input.wasAlreadyCompleted);
+  const nextPlans = visit
+    ? { items: [], note: null }
+    : resolveNextChapterEarnedPlans({
+        commandId: engine.definition.commandId,
+        mission,
+        newlyGrantedPlans: input.newlyGrantedPlans,
+        isReplay: input.isReplay,
+        wasAlreadyCompleted: input.wasAlreadyCompleted,
+      });
 
   let proceedLabel = 'PROCEED';
-  if (input.nextMissionTitle) {
+  if (visit && input.isReplay) {
+    proceedLabel = 'COMMAND DESK';
+  } else if (input.nextMissionTitle) {
     proceedLabel = `NEXT · ${input.nextMissionTitle.toUpperCase()}`;
+  } else if (visit) {
+    const outing = getHomeOutingSpec(visit.id);
+    const next = outing && getCampaignMission(outing.nextMissionId);
+    proceedLabel = next ? `NEXT · CHAPTER ${next.index} · ${next.title.toUpperCase()}` : 'NEXT CHAPTER';
   } else if (mission) {
-    if (mission.unlocksHomeVisitId) {
-      const visit = getCampaignHomeVisit(mission.unlocksHomeVisitId);
-      proceedLabel = visit ? `HOME · ${visit.title.toUpperCase()}` : 'CONTINUE';
+    if (mission.unlocksHomeVisitId && !replay) {
+      const home = getCampaignHomeVisit(mission.unlocksHomeVisitId);
+      proceedLabel = home ? `HOME · ${home.title.toUpperCase()}` : 'CONTINUE';
     } else if (mission.index < 9) {
       const nextMission = getCampaignMission(
         makeMissionId(mission.commandId, (mission.index + 1) as CampaignMissionIndex)
@@ -1265,7 +1304,6 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
     }
   }
 
-  const visit = getCampaignHomeVisit(engine.scenarioId);
   const missionTitle = mission?.title ?? visit?.title ?? engine.definition.title;
   const elapsedText = formatClockMmSs(state.sceneMs / 1000);
   const attemptText = `ATTEMPT ${state.attemptNumber}`;
@@ -1310,7 +1348,7 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
   });
 
   const defeat: CampaignDefeatView = Object.freeze({
-    title: 'OPERATION FAILED',
+    title: visit ? 'VISIT INTERRUPTED' : 'OPERATION FAILED',
     badge: makeBadge('✕', 'DEFEAT', 'alert', 'cross'),
     missionTitle,
     reasonText: formatCampaignOutcomeReason(state.outcomeReason, mission, engine),
@@ -1322,8 +1360,11 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
   });
 
   const debrief: CampaignDebriefView = Object.freeze({
-    title: 'OPERATION COMPLETE',
-    badge: makeBadge('✓', 'CLEARED', 'ok', 'check'),
+    title: visit ? `Home visit · ${commandDef.home.title}` : 'OPERATION COMPLETE',
+    visitOutcome:
+      visit && state.outcome === 'victory'
+        ? visitOutcome(visit.id, state.flags['home:selected_choice_id'], replay)
+        : null,
     missionTitle,
     difficultyBadge: diffBadge,
     elapsedText,
@@ -1623,6 +1664,7 @@ export class CampaignHudController {
   private readonly _bookBody: HTMLElement;
 
   // Defeat modal refs
+  private readonly _defeatTitleEl: HTMLElement;
   private readonly _defeatBadgeSlot: HTMLElement;
   private readonly _defeatMissionEl: HTMLElement;
   private readonly _defeatReasonEl: HTMLElement;
@@ -1632,15 +1674,10 @@ export class CampaignHudController {
   private readonly _defeatRecoveryEl: HTMLElement;
 
   // Debrief modal refs
-  private readonly _debriefBadgeSlot: HTMLElement;
-  private readonly _closingScene: HTMLElement;
+  private readonly _debriefKicker: HTMLElement;
   private readonly _debriefMissionEl: HTMLElement;
   private readonly _debriefMetaEl: HTMLElement;
-  private readonly _debriefObjList: HTMLUListElement;
-  private readonly _debriefDiscList: HTMLUListElement;
-  private readonly _debriefSideJobEl: HTMLElement;
-  private readonly _debriefPlansList: HTMLUListElement;
-  private readonly _debriefPlansNote: HTMLElement;
+  private readonly _debriefBody: HTMLElement;
 
   constructor(options: CampaignHudControllerOptions) {
     const doc = options.parentEl?.ownerDocument || (typeof document !== 'undefined' ? document : null);
@@ -1938,11 +1975,14 @@ export class CampaignHudController {
     this.defeatModal = el(doc, 'section', 'chud-modal chud-defeat-modal pl');
     this.defeatModal.setAttribute('role', 'dialog');
     this.defeatModal.setAttribute('aria-modal', 'true');
-    this.defeatModal.setAttribute('aria-label', 'Operation Failed — Retry Choices');
+    const homeVisit = Boolean(getCampaignHomeVisit(this._engine.scenarioId));
+    this.defeatModal.setAttribute('aria-labelledby', 'chud-defeat-title');
 
     const defeatHead = el(doc, 'header', 'chud-modal-head');
     const defeatTitleCol = el(doc, 'div', 'chud-modal-title-col');
-    defeatTitleCol.appendChild(el(doc, 'h2', 'chud-modal-title', 'OPERATION FAILED'));
+    this._defeatTitleEl = el(doc, 'h2', 'chud-modal-title');
+    this._defeatTitleEl.id = 'chud-defeat-title';
+    defeatTitleCol.appendChild(this._defeatTitleEl);
     this._defeatMissionEl = el(doc, 'div', 'chud-modal-sub');
     defeatTitleCol.appendChild(this._defeatMissionEl);
     this._defeatBadgeSlot = el(doc, 'div', 'chud-head-badges');
@@ -1965,9 +2005,9 @@ export class CampaignHudController {
 
     const freshCard = el(doc, 'div', 'chud-choice-card chud-choice-fresh');
     freshCard.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'CLEAN START'));
-    freshCard.appendChild(el(doc, 'div', 'chud-choice-title', 'Fresh Mission Restart'));
+    freshCard.appendChild(el(doc, 'div', 'chud-choice-title', homeVisit ? 'Restart visit' : 'Fresh Mission Restart'));
     freshCard.appendChild(el(doc, 'div', 'chud-choice-sub', 'Starts from opening position and clears checkpoints.'));
-    this.btnFreshRestart = makeBtn(doc, 'bt chud-btn-fresh', 'FRESH MISSION RESTART');
+    this.btnFreshRestart = makeBtn(doc, 'bt chud-btn-fresh', homeVisit ? 'RESTART VISIT' : 'FRESH MISSION RESTART');
     freshCard.appendChild(this.btnFreshRestart);
 
     retryChoicesGrid.appendChild(cpCard);
@@ -1992,58 +2032,27 @@ export class CampaignHudController {
     bindRovingGroup(this.defeatModal, { itemSelector: 'button', orientation: 'both', activateOnMove: false });
 
     // -----------------------------------------------------------------------
-    // 6. Debrief Modal (Summary, Discoveries, Side Job, Earned Plans ONLY)
+    // 6. Chapter report or home visit outcome
     // -----------------------------------------------------------------------
     this.debriefBackdrop = el(doc, 'div', 'chud-modal-backdrop chud-debrief-backdrop');
     this.debriefBackdrop.hidden = true;
     this.debriefModal = el(doc, 'section', 'chud-modal chud-debrief-modal pl');
     this.debriefModal.setAttribute('role', 'dialog');
     this.debriefModal.setAttribute('aria-modal', 'true');
-    this.debriefModal.setAttribute('aria-label', 'Operation Debrief');
+    this.debriefModal.setAttribute('aria-labelledby', 'chud-result-title');
 
     const debriefHead = el(doc, 'header', 'chud-modal-head');
-    const debriefTitleCol = el(doc, 'div', 'chud-modal-title-col');
-    debriefTitleCol.appendChild(el(doc, 'h2', 'chud-modal-title', 'OPERATION COMPLETE'));
-    this._debriefMissionEl = el(doc, 'div', 'chud-modal-sub');
-    debriefTitleCol.appendChild(this._debriefMissionEl);
-    this._debriefBadgeSlot = el(doc, 'div', 'chud-head-badges');
-    debriefHead.appendChild(debriefTitleCol);
-    debriefHead.appendChild(this._debriefBadgeSlot);
-
-    const debriefBody = el(doc, 'div', 'chud-modal-body chud-debrief-grid');
-    this._closingScene = el(doc, 'p', 'chud-closing-scene');
-    debriefBody.appendChild(this._closingScene);
-    const debriefLeft = el(doc, 'div', 'chud-brief-col');
+    this._debriefKicker = el(doc, 'div', 'chud-result-kicker');
+    this._debriefMissionEl = el(doc, 'h2', 'chud-modal-title');
+    this._debriefMissionEl.id = 'chud-result-title';
     this._debriefMetaEl = el(doc, 'div', 'chud-meta-row nm');
-    debriefLeft.appendChild(this._debriefMetaEl);
-    const history = el(doc, 'details', 'chud-intel');
-    history.appendChild(el(doc, 'summary', 'lb chud-sec-lb', 'COMPLETED ORDERS'));
-    this._debriefObjList = el(doc, 'ul', 'chud-list');
-    history.appendChild(this._debriefObjList);
-    debriefLeft.appendChild(history);
-    debriefLeft.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'SIDE STREET OUTCOME'));
-    this._debriefSideJobEl = el(doc, 'div', 'chud-debrief-sidejob');
-    debriefLeft.appendChild(this._debriefSideJobEl);
+    debriefHead.append(this._debriefKicker, this._debriefMissionEl, this._debriefMetaEl);
 
-    const debriefRight = el(doc, 'div', 'chud-brief-col');
-    debriefRight.appendChild(el(doc, 'div', 'lb chud-sec-lb', 'DISCOVERIES LOGGED'));
-    this._debriefDiscList = el(doc, 'ul', 'chud-list chud-disc-list');
-    debriefRight.appendChild(this._debriefDiscList);
-    const plans = el(doc, 'details', 'chud-intel');
-    plans.appendChild(el(doc, 'summary', 'lb chud-sec-lb', 'NEW CHAPTER PLANS'));
-    this._debriefPlansList = el(doc, 'ul', 'chud-list chud-plans-list');
-    this._debriefPlansNote = el(doc, 'p', 'chud-plans-note');
-    this._debriefPlansNote.hidden = true;
-    plans.appendChild(this._debriefPlansList);
-    debriefRight.appendChild(plans);
-    debriefRight.appendChild(this._debriefPlansNote);
-
-    debriefBody.appendChild(debriefLeft);
-    debriefBody.appendChild(debriefRight);
+    this._debriefBody = el(doc, 'div', 'chud-modal-body chud-debrief-grid');
 
     const debriefFoot = el(doc, 'footer', 'chud-modal-foot');
     this.btnDebriefDesk = makeBtn(doc, 'bt chud-btn-desk', 'COMMAND DESK');
-    this.btnDebriefReplay = makeBtn(doc, 'bt chud-btn-replay', 'REPLAY MISSION');
+    this.btnDebriefReplay = makeBtn(doc, 'bt chud-btn-replay', homeVisit ? 'REPLAY VISIT' : 'REPLAY MISSION');
     this.btnDebriefProceed = makeBtn(doc, 'bt pr chud-btn-proceed', 'PROCEED');
     debriefFoot.appendChild(this.btnDebriefDesk);
     if (options.onOpenArchive) {
@@ -2056,7 +2065,7 @@ export class CampaignHudController {
     bindRovingGroup(debriefFoot, { itemSelector: 'button', orientation: 'horizontal', activateOnMove: false });
 
     this.debriefModal.appendChild(debriefHead);
-    this.debriefModal.appendChild(debriefBody);
+    this.debriefModal.appendChild(this._debriefBody);
     this.debriefModal.appendChild(debriefFoot);
     this.debriefBackdrop.appendChild(this.debriefModal);
 
@@ -2182,7 +2191,8 @@ export class CampaignHudController {
     this._engine.setBriefingPaused(true, 'campaign_hud:briefing');
     this.sync();
     focusFirstInteractive(this.briefingModal, '.chud-btn-deploy');
-    this._announce(`Mission briefing: ${this._lastViewModel.briefing.missionTitle}.`);
+    const { chapterLabel, missionTitle } = this._lastViewModel.briefing;
+    this._announce(`${chapterLabel}. ${missionTitle}.`);
   }
 
   deploy(): void {
@@ -2255,7 +2265,7 @@ export class CampaignHudController {
     this.sync();
     const preferred = this._lastViewModel.defeat.hasCheckpoint ? '.chud-btn-checkpoint' : '.chud-btn-fresh';
     focusFirstInteractive(this.defeatModal, preferred);
-    this._announce(`Operation failed. ${this._lastViewModel.defeat.reasonText}`);
+    this._announce(`${this._lastViewModel.defeat.title}. ${this._lastViewModel.defeat.reasonText}`);
   }
 
   retryCheckpoint(checkpointId?: string): boolean {
@@ -2283,7 +2293,7 @@ export class CampaignHudController {
       this.sync();
       this._restoreModalFocus(this.btnBookToggle);
     }
-    this._announce('Fresh mission restart started.');
+    this._announce(getCampaignHomeVisit(this._engine.scenarioId) ? 'Visit restarted.' : 'Mission restarted.');
     this._options.onFreshRestart?.();
   }
 
@@ -2291,9 +2301,12 @@ export class CampaignHudController {
     this._captureModalReturnFocus();
     this._bookOpen = false;
     this._surface = 'debrief';
+    this._debriefBody.scrollTop = 0;
     this.sync();
     focusFirstInteractive(this.debriefModal, '.chud-btn-proceed');
-    this._announce(`Operation complete: ${this._lastViewModel.debrief.missionTitle}.`);
+    const { title, missionTitle, visitOutcome } = this._lastViewModel.debrief;
+    const result = visitOutcome ? ` ${VISIT_RESULTS[visitOutcome.status]}. ${visitOutcome.choice ?? ''}` : '';
+    this._announce(`${title}. ${missionTitle}.${result}`);
   }
 
   sync(overrides?: CampaignHudSyncOverrides): CampaignHudViewModel {
@@ -2424,6 +2437,11 @@ export class CampaignHudController {
         trapTabFocus(e, activeModal, this._doc);
         return;
       }
+      if (this._surface === 'debrief' && (key === 'PageDown' || key === 'PageUp')) {
+        e.preventDefault();
+        this._debriefBody.scrollTop += this._debriefBody.clientHeight * (key === 'PageDown' ? 0.9 : -0.9);
+        return;
+      }
       if (key === 'Escape') {
         e.preventDefault();
         if (this._surface === 'briefing') {
@@ -2431,7 +2449,7 @@ export class CampaignHudController {
         } else if (this._surface === 'defeat') {
           this.btnDefeatDesk.focus?.();
         } else if (this._surface === 'debrief') {
-          this.btnDebriefDesk.focus?.();
+          (this.btnDebriefDesk.hidden ? this.btnDebriefProceed : this.btnDebriefDesk).focus?.();
         }
       }
       return;
@@ -2460,6 +2478,7 @@ export class CampaignHudController {
   private _lastRail = '';
   private _lastBook = '';
   private _lastCaptions = '';
+  private _lastDebrief = '';
   private _renderAll(vm: CampaignHudViewModel): void {
     this.root.classList.toggle('is-reduced-motion', this._reducedMotion);
     this.root.setAttribute('data-reduced-motion', this._reducedMotion ? 'true' : 'false');
@@ -2510,7 +2529,15 @@ export class CampaignHudController {
       }
     }
     if (vm.surface === 'defeat') this._renderDefeatModal(vm.defeat);
-    if (vm.surface === 'debrief') this._renderDebriefModal(vm.debrief);
+    if (vm.surface === 'debrief') {
+      const key = JSON.stringify(vm.debrief);
+      if (this._lastDebrief !== key) {
+        this._lastDebrief = key;
+        this._renderDebriefModal(vm.debrief);
+      }
+    } else {
+      this._lastDebrief = '';
+    }
   }
 
   private _renderLiveHud(vm: CampaignHudViewModel): void {
@@ -2630,10 +2657,6 @@ export class CampaignHudController {
 
   private _renderDiscoveryList(target: HTMLUListElement, list: readonly CampaignDiscoveryLogEntry[]): void {
     const doc = this._doc;
-    if (list.length === 0) {
-      target.replaceChildren(el(doc, 'li', 'chud-empty-row', 'No field reports from your squad.'));
-      return;
-    }
     target.replaceChildren(
       ...list.map((d) => {
         const li = el(doc, 'li', 'chud-disc-row');
@@ -2696,6 +2719,7 @@ export class CampaignHudController {
 
   private _renderDefeatModal(defeat: CampaignDefeatView): void {
     const doc = this._doc;
+    this._defeatTitleEl.textContent = defeat.title;
     this._defeatBadgeSlot.replaceChildren(createBadgeNode(doc, defeat.badge));
     this._defeatMissionEl.textContent = defeat.missionTitle;
     this._defeatReasonEl.textContent = defeat.reasonText;
@@ -2723,49 +2747,93 @@ export class CampaignHudController {
 
   private _renderDebriefModal(debrief: CampaignDebriefView): void {
     const doc = this._doc;
-    this._debriefBadgeSlot.replaceChildren(
-      createBadgeNode(doc, debrief.badge),
-      createBadgeNode(doc, debrief.difficultyBadge)
-    );
-    this._closingScene.textContent =
-      this._mission && this._engine.outcome === 'victory' ? chapterEnding(this._mission) : '';
-    this._closingScene.hidden = !this._closingScene.textContent;
+    const visit = debrief.visitOutcome;
+    this._debriefKicker.textContent = this._mission
+      ? `Chapter ${this._mission.index} · ${debrief.title}`
+      : debrief.title;
     this._debriefMissionEl.textContent = debrief.missionTitle;
-    if (this._debriefPlansList.parentElement) this._debriefPlansList.parentElement.hidden = !debrief.earnedPlans.length;
-    this._debriefMetaEl.textContent = `${debrief.elapsedText} · ${debrief.attemptText}`;
-    this._debriefObjList.replaceChildren(...debrief.objectives.map((o) => createObjectiveRowNode(doc, o, false)));
-    this._renderDiscoveryList(this._debriefDiscList, debrief.discoveries);
+    this._debriefMetaEl.hidden = Boolean(visit);
+    this._debriefMetaEl.textContent = visit
+      ? ''
+      : `${debrief.difficultyBadge.label} · ${debrief.elapsedText} · ${debrief.attemptText}`;
+    this.btnDebriefDesk.hidden = Boolean(visit && this._options.isReplay);
+    this.btnDebriefProceed.textContent = debrief.proceedLabel;
+    this._debriefBody.replaceChildren();
 
-    if (debrief.sideJobOutcome) {
-      const sj = debrief.sideJobOutcome;
-      this._debriefSideJobEl.replaceChildren(
-        createBadgeNode(doc, sj.badge),
-        el(doc, 'strong', 'chud-debrief-sj-title', sj.title),
-        el(
-          doc,
-          'span',
-          'chud-debrief-sj-detail',
-          sj.status === 'completed' ? sj.rewardSummary : 'Optional — not completed'
-        )
-      );
-    } else {
-      this._debriefSideJobEl.replaceChildren(el(doc, 'span', 'chud-empty-row', 'None on this operation.'));
+    if (visit) {
+      const outcome = el(doc, 'section', 'chud-visit-outcome');
+      outcome.appendChild(el(doc, 'h3', 'chud-result-label', VISIT_RESULTS[visit.status]));
+      if (visit.choice) outcome.appendChild(el(doc, 'strong', 'chud-visit-choice', visit.choice));
+      if (visit.story) outcome.appendChild(el(doc, 'p', 'chud-visit-story', visit.story));
+      if (visit.status === 'replay') {
+        outcome.appendChild(el(doc, 'p', 'chud-result-note', 'Your original choice and favors are unchanged.'));
+      }
+      this._debriefBody.appendChild(outcome);
+      for (const benefit of visit.benefits) {
+        const chapter = el(doc, 'section', 'chud-favor-chapter');
+        chapter.appendChild(el(doc, 'h3', 'chud-favor-target', benefit.chapter));
+        if (benefit.supplies) {
+          chapter.appendChild(el(doc, 'strong', 'chud-favor-supplies', `At deployment · ${benefit.supplies}`));
+        } else {
+          chapter.appendChild(el(doc, 'span', 'chud-favor-supplies', 'Story only'));
+        }
+        if (benefit.details.length) {
+          const details = el(doc, 'ul', 'chud-favor-details');
+          for (const detail of benefit.details) details.appendChild(el(doc, 'li', '', detail));
+          chapter.appendChild(details);
+        }
+        this._debriefBody.appendChild(chapter);
+      }
+      return;
     }
 
-    this._debriefPlansList.hidden = debrief.earnedPlans.length === 0;
-    this._debriefPlansList.replaceChildren(
-      ...debrief.earnedPlans.map((plan) => {
-        const li = el(doc, 'li', 'chud-plan-row');
-        li.setAttribute('data-plan-id', plan.id);
-        li.appendChild(createBadgeNode(doc, plan.badge));
-        li.appendChild(el(doc, 'span', 'chud-plan-name', plan.name));
-        return li;
-      })
-    );
+    if (this._mission && this._engine.outcome === 'victory') {
+      this._debriefBody.appendChild(el(doc, 'p', 'chud-closing-scene', chapterEnding(this._mission)));
+    }
 
-    this._debriefPlansNote.hidden = !debrief.earnedPlansNote;
-    this._debriefPlansNote.textContent = debrief.earnedPlansNote ?? '';
-    this.btnDebriefProceed.textContent = debrief.proceedLabel;
+    const section = (title: string) => {
+      const block = el(doc, 'section', 'chud-result-section');
+      block.appendChild(el(doc, 'h3', 'chud-result-label', title));
+      this._debriefBody.appendChild(block);
+      return block;
+    };
+    const completed = debrief.objectives.filter((o) => o.status === 'completed');
+    if (completed.length) {
+      const list = el(doc, 'ul', 'chud-list chud-result-orders');
+      for (const order of completed) list.appendChild(el(doc, 'li', '', order.title));
+      section('Completed orders').appendChild(list);
+    }
+    const sj = debrief.sideJobOutcome;
+    if (sj) {
+      const status = { completed: 'completed', abandoned: 'abandoned', active: 'unfinished', available: 'skipped' };
+      const sideJob = section(`Side street · ${status[sj.status]}`);
+      sideJob.appendChild(el(doc, 'strong', 'chud-debrief-sj-title', sj.title));
+      if (sj.status === 'completed') sideJob.appendChild(el(doc, 'p', 'chud-debrief-sj-detail', sj.rewardSummary));
+    }
+    if (debrief.discoveries.length) {
+      const reports = el(doc, 'ul', 'chud-list chud-disc-list');
+      this._renderDiscoveryList(reports, debrief.discoveries);
+      section('Field reports').appendChild(reports);
+    }
+    if (debrief.earnedPlans.length) {
+      const list = el(doc, 'ul', 'chud-list chud-plans-list');
+      const groups = new Map<string, HTMLElement>();
+      for (const plan of debrief.earnedPlans) {
+        let names = groups.get(plan.category);
+        if (!names) {
+          const row = el(doc, 'li', 'chud-plan-row');
+          names = el(doc, 'div', 'chud-plan-names');
+          row.append(createBadgeNode(doc, plan.badge), names);
+          list.appendChild(row);
+          groups.set(plan.category, names);
+        }
+        names.appendChild(el(doc, 'span', 'chud-plan-name', plan.name, { 'data-plan-id': plan.id }));
+      }
+      section('New chapter plans').appendChild(list);
+    }
+    if (debrief.earnedPlansNote) {
+      this._debriefBody.appendChild(el(doc, 'p', 'chud-result-note', debrief.earnedPlansNote));
+    }
   }
 }
 

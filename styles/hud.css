@@ -25,5 +25,6 @@
 @import './hud/campaignBroadcast.css';
 @import './hud/campaignHud.css';
 @import './hud/campaignBriefing.css';
+@import './hud/campaignDebrief.css';
 @import './hud/legends.css';
 @import './hud/responsive.css';

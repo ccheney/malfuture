@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { CampaignBroadcastPlayer } from '../src/game/campaign/broadcasts/index.js';
 import { getCampaignMission } from '../src/game/campaign/catalog.js';
+import { getAllHomeOutingSpecs, getHomeOutingSpec } from '../src/game/campaign/homes/index.js';
+import { buildLiveHomeVisitScenarioDef } from '../src/game/campaign/runtime/liveMissionBuilder.js';
 import { buildChapterRosterHudView, resolveCampaignChapterRoster } from '../src/game/campaign/chapterRoster.js';
 import {
   createCampaignKnowledgeViewer,
@@ -22,13 +24,14 @@ import {
   resolveNextChapterEarnedPlans,
   type CampaignHudController,
 } from '../src/ui/campaignHud.js';
+import { homeChoiceSummary } from '../src/ui/campaignHomeStories.js';
 import { installFrontHarness } from './uiBatchHelpers.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
 
 interface NodeLike {
   textContent?: string | null;
-  hidden?: boolean;
+  hidden?: boolean | 'until-found';
   children?: ArrayLike<NodeLike>;
 }
 
@@ -717,6 +720,8 @@ test('defeat modal separates checkpoint retry vs fresh restart, preserves one-ti
 
     const debriefText = collectVisibleText(hud.debriefModal as unknown as NodeLike);
     assert.ok(debriefText.includes('OPERATION COMPLETE'));
+    assert.match(debriefText, /Completed orders.*Side street · skipped.*Field reports.*New chapter plans/);
+    assert.doesNotMatch(debriefText, /CLEARED|None on this operation|No field reports/);
     assert.ok(debriefText.includes("May's lay-by"), 'Debrief must show logged discoveries');
     assert.ok(
       debriefText.includes('A HAT GOING THE WRONG WAY'),
@@ -761,6 +766,157 @@ test('defeat modal separates checkpoint retry vs fresh restart, preserves one-ti
     assert.deepEqual(events, [`cp:${checkpointId}`, 'fresh', 'fresh', 'proceed', 'desk:debrief', 'fresh']);
   } finally {
     hud?.dispose();
+    harness.restore();
+  }
+});
+
+function homeVisitEngine(visitId: string) {
+  const { commandId, visitId: id } = getHomeOutingSpec(visitId)!;
+  return new CampaignScenarioEngine(buildLiveHomeVisitScenarioDef(commandId, id), { seed: 77, difficulty: 'standard' });
+}
+
+function finishVisit(engine: CampaignScenarioEngine, choiceId: string) {
+  engine.setFlag('home:selected_choice_id', choiceId);
+  engine.setFlag('home:depart_requested', true);
+  engine.setFlag(`${engine.scenarioId}:completed`, true);
+  engine.step();
+  assert.equal(engine.outcome, 'victory');
+}
+
+test('every home debrief uses the final choice and targets its actual chapters, including later and story-only favors', () => {
+  for (const outing of getAllHomeOutingSpecs()) {
+    for (const choice of outing.choices) {
+      const engine = homeVisitEngine(outing.visitId);
+      engine.setFlag('home:outing_ready', true);
+      engine.setFlag('home:selected_choice_id', outing.choices[0].id);
+      assert.equal(buildCampaignHudViewModel({ engine }).debrief.visitOutcome, null);
+      finishVisit(engine, choice.id);
+      const { visitOutcome, earnedPlans, proceedLabel } = buildCampaignHudViewModel({ engine }).debrief;
+      assert.equal(visitOutcome?.status, 'secured');
+      assert.equal(visitOutcome.choice, choice.label);
+      assert.equal(visitOutcome.story, homeChoiceSummary(choice));
+      assert.deepEqual(earnedPlans, []);
+      const next = getCampaignMission(outing.nextMissionId)!;
+      assert.ok(proceedLabel.includes(`CHAPTER ${next.index} · ${next.title.toUpperCase()}`));
+
+      const targets = [...new Set(choice.effects.flatMap((effect) => effect.targetMissionIds))].sort();
+      assert.equal(visitOutcome.benefits.length, targets.length);
+      targets.forEach((id, index) => {
+        const mission = getCampaignMission(id)!;
+        const target = visitOutcome.benefits[index];
+        assert.equal(target.chapter, `Chapter ${mission.index} · ${mission.title}`);
+        const count = choice.effects.filter((effect) => effect.targetMissionIds.includes(id)).length;
+        assert.equal(target.details.length, count);
+        assert.equal(
+          target.supplies,
+          mission.economy.basePreset === 'none'
+            ? ''
+            : `+${(350 * count).toLocaleString('en-US')} Vitrix · +${150 * count} Alloy`
+        );
+      });
+    }
+  }
+});
+
+test('the home result displays the favor, starting bonus and destination without battle boilerplate', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  const engine = homeVisitEngine('ironbloom-visit-1');
+  const events: string[] = [];
+  const hud = createCampaignHudController({
+    engine,
+    parentEl: harness.body as unknown as HTMLElement,
+    startInBriefing: false,
+    onReplay: () => events.push('visit'),
+    onOpenArchive: () => events.push('archive'),
+    onProceed: () => events.push('next'),
+    onReturnToDesk: () => events.push('desk'),
+  });
+  try {
+    finishVisit(engine, 'return-to-clerk');
+    const text = collectVisibleText(hud.debriefModal);
+    assert.match(text, /Home visit · The time office.*A hat going the wrong way/);
+    assert.match(text, /Favor secured.*Return the hat to the clerk.*The clerk catches her bus.*folded newspaper/);
+    assert.match(text, /Chapter 2 · Keeping heat.*\+1,050 Vitrix · \+450 Alloy/);
+    assert.match(text, /Em’s stitched hatband note/);
+    assert.doesNotMatch(
+      text,
+      /CLEARED|STANDARD|ATTEMPT|MISSION|OPERATION|ORDERS|SIDE STREET|DISCOVERIES|FIELD REPORT|press hook/i
+    );
+    const result = hud.debriefModal.querySelector('.chud-visit-outcome');
+    assert.ok(result);
+    hud.sync();
+    assert.equal(hud.debriefModal.querySelector('.chud-visit-outcome'), result);
+    assert.equal(hud.btnDebriefReplay.textContent, 'REPLAY VISIT');
+    assert.equal(globalThis.document.activeElement as unknown, hud.btnDebriefProceed);
+    hud.btnDebriefProceed.click();
+    hud.btnDebriefDesk.click();
+    hud.debriefModal.querySelector<HTMLButtonElement>('.chud-btn-archive')!.click();
+    hud.btnDebriefReplay.click();
+    assert.deepEqual(events, ['next', 'desk', 'archive', 'visit']);
+  } finally {
+    hud.dispose();
+    harness.restore();
+  }
+});
+
+test('declines, missing choices and archive replays never promise new supplies or plans', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  try {
+    for (const [choiceId, isReplay, wasAlreadyCompleted, message] of [
+      ['__declined__', false, false, 'Left without a favor'],
+      ['missing', false, false, 'No favor recorded'],
+      ['press-hook', true, false, 'Your original choice and favors are unchanged.'],
+      ['press-hook', false, true, 'Your original choice and favors are unchanged.'],
+    ] as const) {
+      const engine = homeVisitEngine('ironbloom-visit-1');
+      finishVisit(engine, choiceId);
+      const hud = createCampaignHudController({
+        engine,
+        isReplay,
+        wasAlreadyCompleted,
+        parentEl: harness.body as unknown as HTMLElement,
+      });
+      try {
+        const text = collectVisibleText(hud.debriefModal);
+        assert.ok(text.includes(message));
+        assert.doesNotMatch(text, /Favor secured|Vitrix|Alloy|field book plans|Return the hat to the clerk/);
+        assert.equal(hud.debriefModal.querySelector('.chud-favor-chapter'), null);
+        if (isReplay) {
+          assert.match(text, /Hang the hat on the kiln press hook/);
+          assert.equal(hud.btnDebriefProceed.textContent, 'COMMAND DESK');
+          assert.equal(hud.btnDebriefDesk.hidden, true);
+          hud.btnDebriefReplay.dispatchEvent({ type: 'keydown', key: 'Escape' } as unknown as Event);
+          assert.equal(globalThis.document.activeElement as unknown, hud.btnDebriefProceed);
+        }
+      } finally {
+        hud.dispose();
+      }
+    }
+  } finally {
+    harness.restore();
+  }
+});
+
+test('a lost home escort offers a visit restart without disclosing provisional rewards', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  const engine = homeVisitEngine('ironbloom-visit-1');
+  const hud = createCampaignHudController({
+    engine,
+    parentEl: harness.body as unknown as HTMLElement,
+    startInBriefing: false,
+  });
+  try {
+    engine.setFlag('home:selected_choice_id', 'press-hook');
+    engine.setFlag('campaign:all_friendly_lost', true);
+    engine.step();
+    assert.equal(hud.surface, 'defeat');
+    assert.equal(hud.viewModel.debrief.visitOutcome, null);
+    assert.match(collectVisibleText(hud.defeatModal), /VISIT INTERRUPTED.*Escort unit lost.*RESTART VISIT/);
+    assert.doesNotMatch(collectVisibleText(hud.defeatModal), /mission|secured|Vitrix/i);
+    hud.btnFreshRestart.click();
+    assert.equal(engine.outcome, 'running');
+  } finally {
+    hud.dispose();
     harness.restore();
   }
 });
