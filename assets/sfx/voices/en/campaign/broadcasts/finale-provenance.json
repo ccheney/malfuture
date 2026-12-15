@@ -1694,8 +1694,8 @@
         "landing-chitin"
       ],
       "durationMs": 18476,
-      "integratedLufs": -17.6,
-      "truePeakDbfs": -3.57,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.65,
       "narratorEffect": "chitin-chorus"
     },
     {
@@ -1704,8 +1704,8 @@
         "lift-chitin-0"
       ],
       "durationMs": 16489,
-      "integratedLufs": -17.73,
-      "truePeakDbfs": -3.66,
+      "integratedLufs": -17.68,
+      "truePeakDbfs": -3.68,
       "narratorEffect": "chitin-chorus"
     },
     {
@@ -1714,7 +1714,7 @@
         "lift-chitin-1"
       ],
       "durationMs": 12698,
-      "integratedLufs": -17.59,
+      "integratedLufs": -17.58,
       "truePeakDbfs": -3.58,
       "narratorEffect": "chitin-chorus"
     },
@@ -1855,8 +1855,8 @@
         "letter"
       ],
       "durationMs": 69342,
-      "integratedLufs": -17.57,
-      "truePeakDbfs": -3.22,
+      "integratedLufs": -17.76,
+      "truePeakDbfs": -3.26,
       "narratorEffect": "chitin-chorus"
     },
     {
@@ -1867,8 +1867,8 @@
         "letter"
       ],
       "durationMs": 71660,
-      "integratedLufs": -17.57,
-      "truePeakDbfs": -3.23,
+      "integratedLufs": -17.76,
+      "truePeakDbfs": -3.26,
       "narratorEffect": "chitin-chorus"
     },
     {
