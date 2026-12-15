@@ -21,38 +21,125 @@ export function timedPictures(track: BroadcastRecording, available: ReadonlySet<
   return frames;
 }
 
-// One loading slot per surface. Keep the current picture visible while the
-// browser fetches the next shot, and never let an old request change the view.
+interface PendingPicture {
+  image: HTMLImageElement;
+  ready: boolean;
+}
+
+// Use the very same image element for the speculative decode and for display.
+// There is no second URL load at the cut, even with the HTTP cache disabled.
 export class CampaignPictures {
+  readonly layer: HTMLDivElement;
   private recording: BroadcastRecording | null = null;
   private frames: ReturnType<typeof timedPictures> = [];
+  private requested = '';
+  private following?: string;
+  private after?: string;
   private shown = '';
-  private preload: HTMLImageElement | null = null;
-  private ahead = '';
+  private current: HTMLImageElement | null = null;
+  private beneath: HTMLImageElement | null = null;
+  private readonly pending = new Map<string, PendingPicture>();
+  private readonly doc: Document;
 
-  show(track: BroadcastRecording, offsetMs: number, fallback: string, target: HTMLElement) {
-    if (this.recording !== track) {
+  constructor(doc: Document) {
+    this.doc = doc;
+    this.layer = doc.createElement('div');
+    this.layer.className = 'cb-art-stack';
+    this.layer.setAttribute('aria-hidden', 'true');
+    this.layer.addEventListener('animationend', (event) => {
+      if (event.target !== this.current) return;
+      this.beneath?.remove();
+      this.beneath = null;
+    });
+  }
+
+  private reveal(art: string, entry: PendingPicture) {
+    if (this.requested !== art || this.pending.get(art) !== entry || !entry.ready) return;
+    this.pending.delete(art);
+    this.beneath?.remove();
+    const old = this.current;
+    if (old) old.className = 'cb-art-under';
+    this.beneath = old;
+    this.current = entry.image;
+    this.shown = art;
+    entry.image.className = old ? 'cb-art-plate cb-art-enter' : 'cb-art-plate';
+    // The outgoing layer stays opaque until the incoming one entirely covers it.
+    this.layer.appendChild(entry.image);
+  }
+
+  private prepare(art: string) {
+    if (!art || art === this.shown) return;
+    const known = this.pending.get(art);
+    if (known) {
+      if (art === this.requested) {
+        known.image.fetchPriority = 'high';
+        this.reveal(art, known);
+      }
+      return;
+    }
+    const image = this.doc.createElement('img');
+    const entry = { image, ready: false };
+    this.pending.set(art, entry);
+    image.alt = '';
+    image.decoding = 'async';
+    image.fetchPriority = art === this.requested ? 'high' : 'low';
+    const loaded = () => {
+      if (this.pending.get(art) !== entry) return;
+      entry.ready = true;
+      this.reveal(art, entry);
+    };
+    const failed = () => {
+      if (this.pending.get(art) === entry) this.pending.delete(art);
+    };
+    if (typeof image.decode !== 'function') {
+      image.addEventListener('load', loaded, { once: true });
+      image.addEventListener('error', failed, { once: true });
+    }
+    image.src = storyArt(art);
+    if (typeof image.decode === 'function') void image.decode().then(loaded, failed);
+  }
+
+  show(track: BroadcastRecording, offsetMs: number, fallback: string, following?: string, after?: string) {
+    const changed = this.recording !== track || this.following !== following || this.after !== after;
+    if (changed) {
       this.recording = track;
+      this.following = following;
+      this.after = after;
       this.frames = timedPictures(track);
     }
-    const next = this.frames.findIndex((f) => f.startMs > offsetMs);
-    const current = (next < 0 ? this.frames.length : next) - 1;
+    const current = this.frames.findLastIndex((frame) => frame.startMs <= offsetMs);
     const art = this.frames[current]?.art ?? fallback;
-    if (this.shown !== art) {
-      this.shown = art;
-      const url = storyArt(art);
-      if (target.tagName === 'IMG') (target as HTMLImageElement).src = url;
-      else target.style.setProperty('--story-art', 'url("' + url + '")');
-    }
-    const upcoming = this.frames[next]?.art ?? '';
-    if (upcoming !== this.ahead) {
-      this.ahead = upcoming;
-      this.preload = null;
-      if (upcoming && typeof Image !== 'undefined') {
-        this.preload = new Image();
-        this.preload.decoding = 'async';
-        this.preload.src = storyArt(upcoming);
+    if (!changed && this.requested === art) return;
+    this.requested = art;
+
+    // Keep two distinct shots ahead, including across single-shot recordings.
+    // Only rebuild this window at a cut, never on every animation frame.
+    const shots = new Set([art]);
+    for (let i = current + 1; i < this.frames.length && shots.size < 3; i++) shots.add(this.frames[i].art);
+    for (const id of [following, after]) {
+      if (!id || shots.size >= 3) break;
+      for (const [, name] of plans[id] ?? []) {
+        if (installed.has(name)) shots.add(name);
+        if (shots.size >= 3) break;
       }
     }
+    for (const [name, entry] of this.pending) {
+      if (!shots.has(name)) {
+        this.pending.delete(name);
+        entry.image.removeAttribute('src');
+      }
+    }
+    for (const name of shots) this.prepare(name);
+  }
+
+  clear() {
+    this.requested = this.shown = '';
+    this.following = this.after = undefined;
+    for (const entry of this.pending.values()) entry.image.removeAttribute('src');
+    this.pending.clear();
+    this.current = this.beneath = null;
+    this.layer.replaceChildren();
+    this.recording = null;
+    this.frames = [];
   }
 }

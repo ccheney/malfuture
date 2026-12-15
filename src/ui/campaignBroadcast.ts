@@ -170,16 +170,13 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   const polarBand = createEl(doc, 'div', 'cb-horizon-polar');
   const skylineBand = createEl(doc, 'div', 'cb-horizon-skyline');
   const oceanBand = createEl(doc, 'div', 'cb-horizon-ocean');
-  const artPlate = doc.createElement('img');
-  artPlate.className = 'cb-art-plate';
-  artPlate.alt = '';
-  artPlate.decoding = 'async';
+  const pictures = new CampaignPictures(doc);
   const artVignette = createEl(doc, 'div', 'cb-art-vignette');
   backdrop.appendChild(skyBand);
   backdrop.appendChild(polarBand);
   backdrop.appendChild(skylineBand);
   backdrop.appendChild(oceanBand);
-  backdrop.appendChild(artPlate);
+  backdrop.appendChild(pictures.layer);
   backdrop.appendChild(artVignette);
 
   const header = createEl(doc, 'header', 'cb-header');
@@ -268,7 +265,6 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   let lastBroadcastId: CampaignBroadcastId | null = null;
   let lastPlayOptions: BroadcastPlayOptions | undefined;
   let renderedBeatStepKey = '';
-  const pictures = new CampaignPictures();
   let lastPlayedAudioBeatKey = '';
   let openingFilmScoreEnsured = false;
   let rafId: number | null = null;
@@ -361,7 +357,13 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
       root.setAttribute('data-overlay', cue.visualOverlay);
       const track = script.beats[cue.beatIndex].recording;
       const offset = state.elapsedMs - cue.startMs;
-      pictures.show(track, offset, broadcastCover[script.id], artPlate);
+      pictures.show(
+        track,
+        offset,
+        broadcastCover[script.id],
+        script.beats[cue.beatIndex + 1]?.recording.id,
+        script.beats[cue.beatIndex + 2]?.recording.id
+      );
 
       const activeBeat = script.beats[cue.beatIndex];
       const audioBeatKey = `${script.id}:${cue.beatIndex}:${cue.beatId}`;
@@ -589,7 +591,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     stopScene();
     openingFilmScoreEnsured = false;
     player.close();
-
+    pictures.clear();
     sync();
     options.onClose?.(briefing);
   };
@@ -657,6 +659,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
       stopScene();
       keyTarget.removeEventListener?.('keydown', onKeyDown);
       player.close();
+      pictures.clear();
       root.remove();
       liveRegion.remove();
     },

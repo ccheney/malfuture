@@ -32,8 +32,8 @@ export function playCampaignStory(
     return element;
   };
   const background = el('div', 'cb-horizon-backdrop');
-  const image = el('img', 'cb-art-plate', background);
-  image.alt = '';
+  const pictures = new CampaignPictures(doc);
+  background.appendChild(pictures.layer);
   el('div', 'cb-art-vignette', background);
   const heading = el('h2', 'cb-title', el('header', 'cb-header'));
   const subtitles = el('div', 'cb-subtitles');
@@ -52,7 +52,6 @@ export function playCampaignStory(
     b.addEventListener('click', fn);
     return b;
   };
-  const pictures = new CampaignPictures();
   let index = 0;
   let track = sceneTrack(scenes[0].id);
   let clock = new CampaignSpeechClock();
@@ -63,7 +62,7 @@ export function playCampaignStory(
   let disposed = false;
   let frame = 0;
   function draw() {
-    pictures.show(track, position, scenes[index].art, image);
+    pictures.show(track, position, scenes[index].art, scenes[index + 1]?.id, scenes[index + 2]?.id);
     const cue = track.cues.find((c) => position >= c.startMs && position < c.endMs);
     subtitles.hidden = !captions || !cue;
     if (words.textContent !== (cue?.text ?? '') || who.textContent !== (cue?.speaker ?? '')) {
@@ -104,6 +103,7 @@ export function playCampaignStory(
     doc.removeEventListener('keydown', key, true);
     audio.stopBroadcast();
     audio.setPaused(false);
+    pictures.clear();
     root.remove();
     previousFocus?.focus?.();
   }

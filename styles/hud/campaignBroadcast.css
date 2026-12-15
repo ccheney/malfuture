@@ -88,19 +88,32 @@
   opacity: 0.88;
 }
 
-.cb-art-plate {
+.cb-art-stack {
   position: absolute;
   inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  isolation: isolate;
+}
+
+.cb-horizon-backdrop .cb-art-stack {opacity:0.92;}
+.cb-art-stack > img {
+  position: absolute;
+  inset: 0;
+  display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
   object-position: center 42%;
-  opacity: 0.92;
-  transform: scale(1.02);
-  transition: opacity 0.45s ease;
 }
 
-.campaign-broadcast-stage:not(.is-reduced-motion) .cb-art-plate {
+.cb-art-enter {animation: cb-dissolve 420ms ease-in-out both;}
+@keyframes cb-dissolve {
+  from {opacity:0;}
+  to {opacity:1;}
+}
+
+.campaign-broadcast-stage:not(.is-reduced-motion) .cb-art-stack {
   animation: cb-ken-burns 26s ease-in-out infinite alternate;
 }
 
@@ -448,9 +461,12 @@
   .cb-control-buttons { gap: 4px; }
   .cb-control-buttons .bt { padding-inline: 6px; font-size: 10px; }
 }
-.campaign-broadcast-stage.is-reduced-motion .cb-art-plate {animation: none;transition: none;}
+.campaign-broadcast-stage.is-reduced-motion .cb-art-stack,
+.campaign-broadcast-stage.is-reduced-motion .cb-art-enter,
+.chud-interactive-root[data-reduced-motion='true'] .cb-art-enter { animation: none; }
 @media (prefers-reduced-motion: reduce) {
-  :where(:root:not([data-reduced-motion='false'])) .campaign-broadcast-stage:not(.is-reduced-motion) .cb-art-plate { animation: none;transition:none; }
+  :where(:root:not([data-reduced-motion='false'])) .campaign-broadcast-stage:not(.is-reduced-motion) .cb-art-stack,
+  :where(:root:not([data-reduced-motion='false'])) .cb-art-enter { animation: none; }
 }
 
 .campaign-broadcast-stage.cb-story {

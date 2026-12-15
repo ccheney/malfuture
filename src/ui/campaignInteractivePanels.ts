@@ -419,6 +419,7 @@ export function createCampaignInteractivePanels(
   // 3. Day-12 Finale Ceremony (White-Line Hold -> 6-Stage Fracture -> Booth -> Epilogue -> Manifest)
   // ---------------------------------------------------------------------------
   let finaleModalOpen = false;
+  let clearPictures: (() => void) | undefined;
   let tickFinale: ((dtSec: number) => void) | null = null;
 
   if (options.kind === 'ending') {
@@ -482,15 +483,25 @@ export function createCampaignInteractivePanels(
     const modalBox = makeEl(doc, 'section', 'chud-modal chud-finale-modal pl');
     modalBox.setAttribute('role', 'dialog');
     modalBox.setAttribute('aria-modal', 'true');
-    modalBackdrop.appendChild(modalBox);
+    const pictures = new CampaignPictures(doc);
+    clearPictures = () => pictures.clear();
+    modalBackdrop.append(pictures.layer, modalBox);
     root.appendChild(modalBackdrop);
 
     const sceneLine = makeEl(doc, 'p', 'chud-finale-dialogue');
     const subtitleButton = makeBtn(doc, 'bt chud-finale-subtitles', 'SUBTITLES');
-    const pictures = new CampaignPictures();
     let baseArt: string | undefined;
     const syncLine = () => {
-      if (narration && baseArt) pictures.show(narration, elapsedMs, baseArt, modalBackdrop);
+      if (narration && baseArt) {
+        const fracture = uiStage === 'fracture_sequence';
+        pictures.show(
+          narration,
+          elapsedMs,
+          baseArt,
+          fracture ? 'yard-' + (activeFractureIdx + 2) : endingScenes[epilogueIdx + 1]?.id,
+          fracture ? 'yard-' + (activeFractureIdx + 3) : endingScenes[epilogueIdx + 2]?.id
+        );
+      }
       subtitleButton.setAttribute('aria-pressed', String(subtitles));
       const cue = narration?.cues.find((c) => elapsedMs >= c.startMs && elapsedMs < c.endMs);
       const text = cue ? (cue.speaker ? cue.speaker + ' · ' : '') + cue.text : '';
@@ -527,6 +538,7 @@ export function createCampaignInteractivePanels(
       if (narration) options.audio.stopBroadcast();
       narration = null;
       modalBackdrop.classList.remove('is-story');
+      pictures.clear();
     };
     const soundThirdNote = () => {
       if (playedThirdNote) return;
@@ -903,6 +915,7 @@ export function createCampaignInteractivePanels(
     tick,
     isModalBlockingInput: () => finaleModalOpen,
     dispose: () => {
+      clearPictures?.();
       if (options.kind === 'ending') options.audio.stopBroadcast();
       if (typeof root.remove === 'function') root.remove();
       else root.parentNode?.removeChild?.(root);
