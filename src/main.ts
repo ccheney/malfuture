@@ -123,6 +123,7 @@ import {
 import { VoiceCommander, type VoiceCommandResult } from './game/voiceCommander.js';
 import { encodeBase64, StorageManager } from './game/storageManager.js';
 import type { CampaignScenarioRuntimeDef } from './game/campaign/runtime/types.js';
+import { homeView } from './game/campaign/runtime/homeView.js';
 import type { CampaignGameMap } from './game/map/campaign/types.js';
 import { createCampaignSessionController, type CampaignSessionController } from './ui/campaignSession.js';
 import { getCampaignHudRosterView } from './game/campaign/chapterRoster.js';
@@ -3133,7 +3134,9 @@ async function main(): Promise<void> {
       typeof opts.savedZoom === 'number' && Number.isFinite(opts.savedZoom)
         ? clamp(opts.savedZoom, camera.minHeight, camera.maxHeight)
         : savedCameraHeight;
-    const baseDefaultPose: IntroCameraPose = {
+    const homeArrival = homeView(opts.campaignMap);
+    camera.maxHeight = homeArrival ? 185 : CAMERA_DEFAULTS.maxHeight;
+    const baseDefaultPose: IntroCameraPose = homeArrival ?? {
       x: startX,
       z: startZ,
       height: CAMERA_DEFAULTS.defaultHeight,

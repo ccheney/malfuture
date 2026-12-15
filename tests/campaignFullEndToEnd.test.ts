@@ -436,6 +436,9 @@ function playCommandEndToEnd(commandId: CampaignCommandId): void {
         enableAI: false,
         campaignScenario: homeDef,
       });
+      const hall = homeMap.props.find((p) => p.type === 'campaign_home_' + commandId)!;
+      expect(hSim.fog.isWorldExplored(hall.x, hall.z), visit.id + ' home square visible').toBe(true);
+      expect(hSim.fog.isExplored(0, 0), visit.id + ' outside district').toBe(false);
       expect(countSkirmishClutter(homeMap), `${visit.id} clutter`).toBe(0);
       expect(countInPlayCampaignProps(homeMap), `${visit.id} 3D compound props`).toBeGreaterThanOrEqual(35);
       expect(isCampaignDetachmentSelectionMode(hSim), `${visit.id} detachment mode`).toBe(true);

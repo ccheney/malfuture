@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
+import { campaignHiddenSigns } from '../src/engine/render/campaignCutaways.js';
+import { collectVisibleSignageQuads } from '../src/engine/render/signagePass.js';
 import { RTSCamera } from '../src/engine/camera.js';
 import { indexGroundCover, releaseGroundCover, updateGroundCover } from '../src/engine/render/groundCover.js';
 import { instancedBatchesMethods } from '../src/engine/render/instancedBatches.js';
@@ -162,4 +164,21 @@ test('gallery and market towers cut away, while passing traffic and decorative p
     assert.equal(data[6] < -1, type.startsWith('campaign_tower_'), type);
     releaseGroundCover(ctx);
   }
+});
+
+test('a reused skyline billboard fades with its building only in the obstructed campaign view', () => {
+  const city = fixture('megaTower', [[100, 110]]);
+  const camera = view();
+  const options = { staticProps: city.props, ignoreFog: true, camTargetX: 100, camTargetZ: 110 };
+  updateGroundCover(city.ctx, [unit], null, 0, camera);
+  assert.equal(city.data[6], 5, 'skirmish unaffected');
+  Object.assign(city.props[0], { stage: 'campaign_cell' });
+  indexGroundCover(city.ctx);
+  const visible = () => collectVisibleSignageQuads({ ...options, hiddenProps: campaignHiddenSigns(city.ctx) }).length;
+  assert.ok(visible() > 0);
+  updateGroundCover(city.ctx, [unit], null, 0, camera);
+  assert.equal(visible(), 0);
+  updateGroundCover(city.ctx, [], null, 0, camera);
+  assert.ok(visible() > 0);
+  releaseGroundCover(city.ctx);
 });

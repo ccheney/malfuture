@@ -117,6 +117,7 @@ export interface BuildingSignageLike {
 }
 
 interface SignageWorldContextOptions {
+  hiddenProps?: ReadonlySet<PropInstanceLike>;
   sim?: RenderSimulationLike | null;
   buildings?: ReadonlyArray<BuildingSignageLike>;
   camBounds?: CullBounds | null;
@@ -983,6 +984,7 @@ function copySubstationSeen(mem: SubstationReactiveMemory): void {
  */
 export function collectVisibleSignageQuads({
   staticProps = [],
+  hiddenProps,
   waystations = [],
   buildings = [],
   sim = null,
@@ -1331,7 +1333,7 @@ export function collectVisibleSignageQuads({
     infCache: Map<PropInstanceLike, RgbTuple | null> | null,
     entry?: SignageIndexEntry
   ): void => {
-    if (!p || p.state === 'destroyed') return;
+    if (!p || p.state === 'destroyed' || hiddenProps?.has(p)) return;
     if (p.hp !== undefined && p.hp <= 0) return;
 
     const type = isExpansionEntity ? 'rail_waystation' : p.type;
@@ -1582,6 +1584,7 @@ export class SignagePass {
     camera,
     time = 0,
     staticProps,
+    hiddenProps,
     buildings,
     camBounds,
     ignoreFog = false,
@@ -1621,6 +1624,7 @@ export class SignagePass {
       [];
     const quads = this.collect({
       staticProps,
+      hiddenProps,
       waystations,
       buildings: buildings ?? (sim?.buildings as BuildingSignageLike[] | undefined) ?? [],
       sim,

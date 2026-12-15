@@ -43,7 +43,7 @@ import { BUILDINGS } from '../config.js';
 import type { CampaignGameMap } from '../map/campaign/types.js';
 import type { Simulation, SimUnitState } from '../simulation.js';
 
-function isCampaignSim(sim: Simulation): sim is Simulation & { map: CampaignGameMap } {
+export function isCampaignSim(sim: Simulation): sim is Simulation & { map: CampaignGameMap } {
   return Boolean(sim.campaignRuntime && (sim.map as { isCampaignMap?: boolean } | null)?.isCampaignMap);
 }
 

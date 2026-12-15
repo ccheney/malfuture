@@ -72,6 +72,7 @@ import {
   type ProceduralTexturesLike,
 } from './render/programsAndBuffers.js';
 import { lightingMethods } from './render/lighting.js';
+import { campaignHiddenSigns } from './render/campaignCutaways.js';
 import { updateGroundCover } from './render/groundCover.js';
 import { paintLandscape, paintStreetAprons } from './render/landscapePlan.js';
 import { composeNeighborhoods } from './render/neighborhoods.js';
@@ -1320,6 +1321,7 @@ export class ComicRenderer {
     opts.camera = camera;
     opts.time = time;
     opts.staticProps = this.staticProps;
+    opts.hiddenProps = campaignHiddenSigns(this);
     opts.buildings = sim?.buildings ?? [];
     opts.camBounds = camBounds;
     opts.ignoreFog = this.ignoreFog;

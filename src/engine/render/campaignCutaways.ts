@@ -1,3 +1,4 @@
+import { towerNames } from '../../assets/environment/skyline.js';
 import { TILE_SIZE, clamp } from '../math.js';
 import type { CameraLike, PropBatch, PropInstanceLike, RenderableItem, RendererContext } from './programsAndBuffers.js';
 
@@ -10,7 +11,8 @@ export type CoverItem = Pick<
 // Only static campaign architecture. In particular, no cars, kiosks, or
 // street furniture. The reception halls share a prefix with some attractions.
 const architecture = /^campaign_(?:tower_|monument_|hall_|home_(?:ironbloom|glassbone|chitin|aurelia|rustborn)$)/;
-export const isCampaignArchitecture = (type: string) => architecture.test(type);
+export const isCampaignArchitecture = (type: string, stage?: string) =>
+  architecture.test(type) || ((stage === 'campaign_cell' || stage === 'campaign_horizon') && towerNames.has(type));
 
 // The prop fragment shader keeps three of sixteen ink samples at this style.
 // Shadows, scales, world-space fog and picking IDs are left alone.
@@ -40,9 +42,16 @@ interface District {
   margin: number;
   frame: number;
   faded: Structure[];
+  hiddenSigns: Set<PropInstanceLike>;
 }
 
 const districts = new WeakMap<RendererContext, District>();
+
+// Mounted signs are drawn separately from the facade. Hide the corresponding
+// quads only in the renderer whose camera has cut away that facade.
+export function campaignHiddenSigns(ctx: RendererContext): ReadonlySet<PropInstanceLike> | undefined {
+  return districts.get(ctx)?.hiddenSigns;
+}
 
 function setStyle(p: Structure, style: number) {
   if (p.data[p.styleIndex] === style) return;
@@ -71,10 +80,18 @@ export function indexCampaignCutaways(ctx: RendererContext) {
   const stride = Math.ceil((ctx.mapSize * TILE_SIZE) / binSize);
   let district: District | undefined;
   for (const batch of ctx._propBatches) {
-    if (!isCampaignArchitecture(batch.type)) continue;
+    if (!isCampaignArchitecture(batch.type, batch.chunks[0]?.props[0]?.stage)) continue;
     const bounds = ctx.modelLibrary?.props?.[batch.type]?.bounds ?? batch.parts[0]?.mesh.bounds;
     if (!bounds) continue;
-    district ??= { bins: new Array(stride * stride), stride, maxHeight: -Infinity, margin: 0, frame: 0, faded: [] };
+    district ??= {
+      bins: new Array(stride * stride),
+      stride,
+      maxHeight: -Infinity,
+      margin: 0,
+      frame: 0,
+      faded: [],
+      hiddenSigns: new Set(),
+    };
     for (const { data, props } of batch.chunks)
       for (let o = 0; o < data.length; o += 8) {
         const scale = data[o + 3];
@@ -174,6 +191,7 @@ function trace(district: District, item: CoverItem, camera: CameraLike) {
         if (!p.seen) district.faded.push(p);
         p.seen = frame;
         setStyle(p, CUTAWAY_STYLE);
+        district.hiddenSigns.add(p.prop);
       }
     }
 }
@@ -182,6 +200,7 @@ export function updateCampaignCutaways(ctx: RendererContext, items: readonly Cov
   const district = districts.get(ctx);
   if (!district) return;
   const frame = ++district.frame;
+  district.hiddenSigns.clear();
   // The final render list already excludes hidden/cloaked units. Reject
   // shadow-only actors, fog memories, and non-actor passes (salvage, debris).
   if (camera)

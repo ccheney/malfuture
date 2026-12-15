@@ -1,8 +1,13 @@
 import { rowHouses } from './rowHouses.js';
+import { ironbloomSkyline } from './homes/ironbloomSkyline.js';
 import { ironbloomTowers } from './homes/ironbloomTowers.js';
+import { glassboneSkyline } from './homes/glassboneSkyline.js';
 import { glassboneTowers } from './homes/glassboneTowers.js';
+import { chitinSkyline } from './homes/chitinSkyline.js';
 import { chitinTowers } from './homes/chitinTowers.js';
+import { aureliaSkyline } from './homes/aureliaSkyline.js';
 import { aureliaTowers } from './homes/aureliaTowers.js';
+import { rustbornSkyline } from './homes/rustbornSkyline.js';
 import { rustbornTowers } from './homes/rustbornTowers.js';
 import { install, type Workshop } from '../environment/workshop.js';
 import type { ModelMap } from '../models.js';
@@ -29,11 +34,11 @@ const homes: Record<CampaignCommandId, Works> = {
   rustborn: rustbornWorks,
 };
 const towers: Record<CampaignCommandId, Works> = {
-  ironbloom: ironbloomTowers,
-  glassbone: glassboneTowers,
-  chitin: chitinTowers,
-  aurelia: aureliaTowers,
-  rustborn: rustbornTowers,
+  ironbloom: { ...ironbloomTowers, ...ironbloomSkyline },
+  glassbone: { ...glassboneTowers, ...glassboneSkyline },
+  chitin: { ...chitinTowers, ...chitinSkyline },
+  aurelia: { ...aureliaTowers, ...aureliaSkyline },
+  rustborn: { ...rustbornTowers, ...rustbornSkyline },
 };
 const chapters: Record<CampaignCommandId, Works> = {
   ironbloom: ironbloomChapterWorks,

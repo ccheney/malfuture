@@ -350,7 +350,7 @@ export const instancedBatchesMethods = {
       const chunks = batch.chunks;
       if (!chunks) continue;
       const scaleMult = batch.scaleMult ?? 1.0;
-      const architecture = isCampaignArchitecture(batch.type);
+      const architecture = isCampaignArchitecture(batch.type, chunks[0]?.props[0]?.stage);
 
       let dirty = false;
       for (let c = 0; c < chunks.length; c++) {

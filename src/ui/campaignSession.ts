@@ -1178,11 +1178,6 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
 
     // Start every campaign map (including Day 12 white-line approach) in intact Vesper horizon until Stage 1 Fracture
     host.setHorizonState?.('intact');
-    if (request.kind === 'home_visit') {
-      const court = map.props.find((p) => p.type === 'campaign_home_' + request.commandId);
-      if (court) host.focusLocation?.(court.x, court.z);
-    }
-
     const resolvedPlans =
       missionDef?.chapterPlans ??
       (request.kind === 'mission'

@@ -13,7 +13,7 @@ import { syncFogMemory } from '../fogMemory.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer, isIonStormActive } from '../visibilityHelpers.js';
 import { PROP_HASH_CELL } from './propsAndCraters.js';
 import { getStarshieldPositions } from './buildingsAndPowers.js';
-import { initCampaignStartingForces } from './campaignMissionRuntime.js';
+import { initCampaignStartingForces, isCampaignSim } from './campaignMissionRuntime.js';
 import { forEachIntactPropInCellRange } from './simHelpers.js';
 
 const WONDER_COUNTDOWN_REVEAL_RADIUS = 10;
@@ -49,8 +49,19 @@ function revealTeamInfluence(sim: Simulation, fog: SimFog, teamId: number): void
   }
 }
 
+// The player's noncombat home has a staffed public square. Give the public
+// district its own sight, even on visits where the party arrives elsewhere.
+function revealHomeDistrict(sim: Simulation, fog: SimFog, teamId: number) {
+  if (teamId !== 0 || !isCampaignSim(sim)) return;
+  const visit = sim.map.campaign.spec.homeVisitId;
+  if (!visit || visit !== sim.campaignRuntime?.definition.id) return;
+  const entry = sim.map.campaign.factionSpawns.find((s) => s.team === teamId);
+  if (entry) fog.revealCircle(entry.tx + 0.5, entry.tz + 0.5, 65);
+}
+
 function revealSharedTeamVision(sim: Simulation, fog: SimFog, teamId: number, fallbackSingleSat: boolean): void {
   revealTeamInfluence(sim, fog, teamId);
+  revealHomeDistrict(sim, fog, teamId);
   if (sim.orbitalSats && sim.orbitalSats.length > 0) {
     for (let t = 0; t < sim.orbitalSats.length; t++) {
       const sat = sim.orbitalSats[t];
@@ -439,6 +450,7 @@ export const environmentAndFogMethods = {
       this.fog.update(this, lt);
       const spawnLocal = teamSpawns[lt] || this.map.spawns?.[lt] || this.map.spawns?.[0];
       if (spawnLocal) {
+        revealHomeDistrict(this, this.fog, lt);
         // Reveal 20-tile radius around local team's spawn
         this.fog.revealCircle(spawnLocal.tx + 0.5, spawnLocal.tz + 0.5, 20);
 

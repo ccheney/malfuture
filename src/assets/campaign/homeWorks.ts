@@ -1,3 +1,4 @@
+import { clockHouse, mailExchange, lantern, sunCourt, windingHouse } from './homeCrowns.js';
 import { installHomeWings } from './homeWings.js';
 import { BLINK_MODE, SPIN_PART } from '../../engine/meshBuilder.js';
 import {
@@ -83,7 +84,8 @@ function timeOffice(w: Workshop) {
   w.course(0, 8.88, -0.26, 10.4, 0.36, 4.7, 0.39, iron);
   w.box(0, 9.34, -0.39, 7.68, 0.21, 2.87, copper);
   for (const s of sides) w.vent(s * 2.92, 9.46, -0.35, 1.39, 1.57);
-  clock(w, 8.1, 2.57, 2.21);
+  clockHouse(w);
+  clock(w, 19.55, 2.36, 3.13);
   for (let i = 0; i < 8; i++) w.box(-5.74 + i * 0.54, 0.49 + i * 0.63, -1.71, 0.75, 0.22, 1.56, brass);
   // An upturned hopper and the clerk's ring of time cards.
   w.drum(3.45, 0.72, 2.65, 0.62, 1.51, copper, 8, 1.1);
@@ -127,6 +129,7 @@ function mailTower(w: Workshop) {
   w.box(-2.42, 7.88, -0.32, 1.85, 0.12, 0.21, mint);
   w.box(-2.42, 7.88, -0.32, 0.21, 0.12, 1.85, ultraviolet);
   w.markSpinRange(start, SPIN_PART.RADAR_Y, -2.42, -0.32);
+  mailExchange(w);
 }
 
 function shedRib(w: Workshop) {
@@ -165,6 +168,7 @@ function shedRib(w: Workshop) {
   w.drum(0, 7.05, -0.71, 0.45, 0.9, azure, 12, 1.24);
   w.drum(0, 6.62, -0.71, 1.44, 0.19, mint, 12);
   w.markSpinRange(start, SPIN_PART.BOB_Y, 0, 0);
+  lantern(w);
 }
 
 function reception(w: Workshop) {
@@ -197,6 +201,7 @@ function reception(w: Workshop) {
   w.box(0.27, 4.96, 0, 0.64, 0.47, 0.66, porcelain);
   w.box(-0.65, 5.19, 0, 0.47, 1.03, 0.45, light);
   w.markSpinRange(start, SPIN_PART.RADAR_Y, 0, 0);
+  sunCourt(w);
 }
 
 function flatbeds(w: Workshop) {
@@ -228,6 +233,7 @@ function flatbeds(w: Workshop) {
   w.box(0, 4.13, 0, 4.1, 0.33, 0.33, steel);
   for (const s of sides) w.addCylinder(s * 1.78, 4.13, 0, 0.69, 0.69, 0.45, 10, { ...porcelain, axis: 'x' });
   w.markSpinRange(start, SPIN_PART.PENDULUM, 0, 5.37);
+  windingHouse(w);
 }
 
 // Signs built by the roadside fair, including the hat on the machine that ate the keys.

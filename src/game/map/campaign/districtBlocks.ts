@@ -163,17 +163,30 @@ export function buildDistrictBlocks(ctx: CampaignDressingContext, plan: BlockPla
   // with its lane. Keep the units and the exit in front of the structure.
   const arrival = spawns.find((s) => s.team === 0) ?? cells.C3.center;
   if (home) {
-    const p = arrival;
-    const x = p.tx + 4,
-      z = p.tz - 4;
-    place('campaign_home_' + profileId, x, z, -Math.PI / 4, 1.16, false);
-    reserve(x, z, 4);
-    place('campaign_court_' + profileId, x - 1, z + 1, -Math.PI / 4, 1, false);
+    const expanded = !!spec.homeVisitId;
+    const setback = expanded ? 6 : 4;
+    const x = arrival.tx + setback,
+      z = arrival.tz - setback;
+    place('campaign_home_' + profileId, x, z, -Math.PI / 4, expanded ? 2.32 : 1.16, false);
+    if (expanded) {
+      // Reserve the rotated envelope of the public hall and its overhangs.
+      // The center stays open to traffic underneath the raised entrance.
+      const halfWidth = profileId === 'chitin' ? 13 : 11;
+      for (let dz = -15; dz <= 15; dz++)
+        for (let dx = -15; dx <= 15; dx++) {
+          if (Math.abs(dx + dz) <= halfWidth * Math.SQRT2 && Math.abs(dx - dz) <= 7 * Math.SQRT2)
+            occupiedTile[(z + dz) * MAP_SIZE + x + dx] = 1;
+        }
+    } else reserve(x, z, 4);
+    const apron = expanded ? 3 : 1;
+    place('campaign_court_' + profileId, x - apron, z + apron, -Math.PI / 4, expanded ? 1.16 : 1, false);
     for (const side of [-1, 1]) {
-      const sx = x + side * 5 - 2,
-        sz = z + side * 5 + 2;
-      place('campaign_wing_' + profileId, sx, sz, -Math.PI / 4 - side * 0.45, 1.29, false);
-      reserve(sx, sz, 2);
+      const flank = side * (expanded ? 10 : 5),
+        front = expanded ? 4 : 2;
+      const sx = x + flank - front,
+        sz = z + flank + front;
+      place('campaign_wing_' + profileId, sx, sz, -Math.PI / 4 - side * 0.45, expanded ? 1.51 : 1.29, false);
+      reserve(sx, sz, expanded ? 3 : 2);
     }
   }
 

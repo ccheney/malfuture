@@ -1,3 +1,4 @@
+import { distributeSkyline } from './skyline.js';
 import { MAP_SIZE } from '../../../engine/math.js';
 import { hash2D } from '../constants.js';
 import { isWalkBlockingProp } from '../propPlacement.js';
@@ -455,4 +456,5 @@ export function dressStreets(ctx: CampaignDressingContext, masks: StreetMasks, o
   const area = ctx.playBounds.widthTiles * ctx.playBounds.heightTiles;
   const target = plan.home ? Math.ceil(area / 9) : originalCount * 10;
   new District(ctx, masks, plan, target - originalCount).run();
+  distributeSkyline(ctx, plan.command);
 }

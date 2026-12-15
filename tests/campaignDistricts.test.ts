@@ -1,4 +1,8 @@
 import assert from 'node:assert/strict';
+import { RTSCamera } from '../src/engine/camera.js';
+import { homeView } from '../src/game/campaign/runtime/homeView.js';
+import { towerNames } from '../src/assets/environment/skyline.js';
+import { PROP_SIGNAGE_MOUNTS } from '../src/engine/render/signagePass.js';
 import { test } from 'vite-plus/test';
 import { DISTRICT_KIT, districtModelId } from '../src/assets/campaign/districtKit.js';
 import { createDistrictModels } from '../src/assets/campaign/districtModels.js';
@@ -83,9 +87,16 @@ test('local scenery keys resolve and each faction has a stepped skyline', () => 
 
 function checkChapter(map: ReturnType<typeof loadAuthoredCampaignMissionMap>, id: CampaignMissionId) {
   const faction = id.split('-')[0] as CampaignCommandId;
+  assert.equal(homeView(map), undefined);
   const props = map.props.filter((p) => p.stage === 'campaign_cell');
+  assert.ok(
+    props.some((p) => towerNames.has(p.type)),
+    id
+  );
+  assert.ok(new Set(props.filter((p) => PROP_SIGNAGE_MOUNTS[p.type]).map((p) => p.type)).size >= 8, id);
   const towers = props.filter((p) => p.type.startsWith('campaign_tower_' + faction + '_'));
   assert.ok(towers.length >= 20, id);
+  assert.ok(new Set(towers.map((p) => p.type)).size >= 9, id);
   assert.ok(
     towers.some((p) => p.type.endsWith('_crown') || p.type.endsWith('_tower')),
     id
@@ -126,6 +137,38 @@ test('all 45 operations put the right landmarks within sight of the objective wi
       );
   }
 }, 30000);
+test('the entrance and roof of each headquarters fit the opening view, well above the skyline', () => {
+  const works = createHomeWorks();
+  for (const command of CAMPAIGN_COMMAND_ORDER) {
+    const map = loadCampaignMap(homeMapForVisit(`${command}-visit-1`));
+    const pose = homeView(map)!;
+    const cam = new RTSCamera({
+      targetX: pose.x,
+      targetZ: pose.z,
+      height: pose.height,
+      maxHeight: 185,
+      yawDeg: (pose.yaw * 180) / Math.PI,
+    });
+    const key = 'campaign_home_' + command;
+    const main = map.props.find((p) => p.type === key)!;
+    const v = works[key].mesh!.vertices;
+    const mult = main.scale * 1.2,
+      cos = Math.cos(main.yaw),
+      sin = Math.sin(main.yaw);
+    let peak = 0;
+    for (let i = 0; i < v.length; i += 14) {
+      const x = main.x + mult * (v[i] * cos + v[i + 2] * sin);
+      const y = main.y + mult * v[i + 1] * 1.18;
+      const z = main.z + mult * (v[i + 2] * cos - v[i] * sin);
+      const point = cam.worldToScreen(x, y, z, 1600, 900);
+      assert.ok(point?.visible && point.y > 30 && point.y < 800, key);
+      peak = Math.max(peak, y - main.y);
+    }
+    assert.ok(peak > 65, key);
+    assert.ok(main.scale >= 2.32, key);
+  }
+});
+
 test('all fifteen outings open onto their own court with a different street plan each visit', () => {
   for (const faction of CAMPAIGN_COMMAND_ORDER) {
     const plans = new Set<string>();
@@ -134,7 +177,10 @@ test('all fifteen outings open onto their own court with a different street plan
       const map = loadCampaignMap(spec, { seed: 431, strict: true });
       const types = map.props.filter((p) => p.stage === 'campaign_cell').map((p) => p.type);
       assert.ok(spec.footprint.widthTiles * spec.footprint.heightTiles >= 10 * originalArea[faction], spec.id);
-      assert.ok(types.filter((t) => t.startsWith('campaign_tower_' + faction + '_')).length >= 100, spec.id);
+      const towers = types.filter((t) => t.startsWith('campaign_tower_' + faction + '_'));
+      assert.ok(towers.length >= 100, spec.id);
+      assert.ok(new Set(towers).size >= 15, spec.id);
+      assert.ok(types.filter((t) => towerNames.has(t)).length >= 10, spec.id);
       for (const key of Object.values(homePlans[faction].visits[n]).flat())
         assert.ok(types.includes(localModelId(faction, true, key)), spec.id + ' ' + key);
       for (const piece of ['home', 'wing', 'court'])
