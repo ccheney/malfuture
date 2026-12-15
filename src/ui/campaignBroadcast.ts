@@ -349,7 +349,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
     root.setAttribute('data-broadcast', script.id);
     root.style.setProperty('--cb-accent', FACTION_BRIEF_META[script.commandId].color);
 
-    titleEl.textContent = script.title;
+    if (titleEl.textContent !== script.title) titleEl.textContent = script.title;
 
     const cue = state.activeSubtitle;
     const finished = state.status === 'completed' || state.status === 'skipped' || state.status === 'interrupted';
@@ -472,10 +472,14 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
       }
     }
 
-    progressFill.style.width = `${Math.round(state.progressRatio * 100)}%`;
-    timeReadout.textContent = `${formatBroadcastTimestamp(state.elapsedMs)} / ${formatBroadcastTimestamp(state.totalDurationMs)}`;
+    // Keep fractional pixels even on long recordings. The speech clock already
+    // advances per frame, so pause and seek need no separate animation timer.
+    progressFill.style.transform = `scaleX(${clock.progressRatio(state.elapsedMs, state.totalDurationMs)})`;
+    const stamp = `${formatBroadcastTimestamp(state.elapsedMs)} / ${formatBroadcastTimestamp(state.totalDurationMs)}`;
+    if (timeReadout.textContent !== stamp) timeReadout.textContent = stamp;
 
-    btnPause.textContent = state.status === 'paused' ? 'RESUME' : 'PAUSE';
+    const pauseLabel = state.status === 'paused' ? 'RESUME' : 'PAUSE';
+    if (btnPause.textContent !== pauseLabel) btnPause.textContent = pauseLabel;
     btnPause.disabled = finished;
     btnSkip.disabled = finished;
     btnReplay.disabled = false;

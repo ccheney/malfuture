@@ -70,7 +70,7 @@ export function playCampaignStory(
       who.textContent = cue?.speaker ?? '';
       words.textContent = cue?.text ?? '';
     }
-    fill.style.width = Math.min(100, (position / track.durationMs) * 100) + '%';
+    fill.style.transform = `scaleX(${clock.progressRatio(position, track.durationMs)})`;
     const stamp =
       formatBroadcastTimestamp(Math.min(position, track.durationMs)) +
       ' / ' +

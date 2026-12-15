@@ -393,6 +393,10 @@
 }
 
 .cb-progress-fill {
+  width: 100%;
+  transform: scaleX(0);
+  transform-origin: left center;
+  will-change: transform;
   background: var(--voltaic, #2cf6ff);
 }
 

@@ -610,12 +610,30 @@ test('media time holds the image across buffering and pause. A finished or unava
     stage.open('opening-film', { commandId: 'rustborn' });
     const first = stage.player.getState().currentBeat!;
     assert.equal(stage.root.querySelector('.cb-title')?.textContent, 'The Number Nine');
+    const fill = stage.root.querySelector<HTMLElement>('.cb-progress-fill')!;
     assert.equal(stage.advance(20000).currentBeatIndex, 0);
+    assert.equal(fill.style.transform, 'scaleX(0)', 'buffering holds the bar at the speech position');
+    for (elapsed of [16, 33, 50]) {
+      const state = stage.advance(17);
+      assert.equal(
+        fill.style.transform,
+        `scaleX(${elapsed / state.totalDurationMs})`,
+        'each frame advances within the first percent'
+      );
+    }
+    elapsed = 98;
+    for (const displayedMs of [66, 82, 98, 98]) {
+      const state = stage.advance(16);
+      assert.equal(state.elapsedMs, elapsed, 'pictures and captions still follow the actual media time');
+      assert.equal(fill.style.transform, `scaleX(${displayedMs / state.totalDurationMs})`);
+    }
     elapsed = first.recording.durationMs - 300;
     assert.equal(stage.advance(50).elapsedMs, elapsed);
     stage.pause();
+    const held = fill.style.transform;
     elapsed += 200;
     assert.equal(stage.advance(100).elapsedMs, elapsed - 200);
+    assert.equal(fill.style.transform, held);
     stage.resume();
     assert.equal(stage.advance(1000).currentBeatIndex, 0);
     elapsed = null;
@@ -624,6 +642,7 @@ test('media time holds the image across buffering and pause. A finished or unava
     stage.skip();
     assert.equal(stage.player.getState().status, 'skipped');
     stage.replay();
+    assert.equal(fill.style.transform, 'scaleX(0)');
     assert.equal(tracks[2], tracks[0]);
     assert.equal(stage.advance(first.durationMs).currentBeatIndex, 1);
   } finally {
