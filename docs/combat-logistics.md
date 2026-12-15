@@ -8,7 +8,7 @@ The rig rewards close positioning. The Leviathan asks a harder question. Is this
 
 [Midjourney prompts for all five factions](combat-logistics-prompts.md) · [Fleet command specifications](#7-the-apex-leviathan-as-fleet-command) · [Command rings](#8-five-command-hulls-and-fields)
 
-All proposed values are starting points for playtests. Chapter 9 lists current game behavior separately.
+See the [measured balance results](support-balance.md) for the matchup tests and the AI purchase rules. Chapter 9 records the game behavior the design started from.
 
 ## 1. The moment to build around
 
@@ -73,7 +73,7 @@ Restore hull HP only. Leave shields, ammunition, drone counts and status effects
 
 ## 5. Triage under fire
 
-Every two simulation ticks (100 ms), reassess the local fight. If no damaged allies need it, a spare drone can move toward a full-health unit under fire from three or more enemies. It spends no Alloy and lights no beam until HP drops. Count distinct **visible** hostiles actively engaging each patient in range. Ignore queued orders, hidden sources and stale targets. Separately measure actual hull damage over the last second, before healing. A burst from fog can raise urgency through lost HP without revealing who fired.
+Every two simulation ticks (100 ms), reassess the local fight. If no damaged allies need it, a spare drone can move toward a full-health unit under fire from three or more enemies. It spends no Alloy and lights no beam until HP drops. Count distinct **visible** hostiles actively engaging each patient in range. Ignore queued orders, hidden sources and stale targets. Measure actual hull damage taken within reach of an allied rig over the last second, before healing. A burst from fog can raise urgency through lost HP without revealing who fired.
 
 1. **Cover emergencies first.** A patient qualifies at or below 25% hull, under fire from at least three enemies, or within two seconds of destruction at the recent damage rate. For competing emergencies, serve the shortest estimated survival first, then the lowest HP fraction. Estimate survival by dividing remaining HP by recent damage per second. Treat zero damage as infinite survival time. Assign the nearest available drone to each emergency in that order.
 2. **Use spare drones where they change the outcome.** Give an endangered patient still taking fire a second beam before topping up a safe unit. Assign routine first beams by lowest HP fraction, then higher attacker count, then shorter travel time. Once everyone has coverage, double up on the most damaged eligible patient. Break remaining ties by stable patient and drone IDs. Count inbound assignments. Recalculate after each reservation.
@@ -105,7 +105,7 @@ Turn the most expensive tank into the unit the fleet commander personally positi
 | Tier 4 specification | Proposed base value | Reason |
 | --- | --- | --- |
 | Factory with Tech | 12,000 VTX, 3,400 Alloy, one socketed Singularity Core | 3.75 times the current VTX, four times the Alloy, plus a contested objective. |
-| Commitment | 72 seconds, 12 population | Enough production time to make the escort decision matter. |
+| Commitment | 72 seconds, zero population with a Core, 12 with a sealed reactor | A reserved Core pays the full population cost, even at the cap. |
 | Hull | 12,000 HP, speed 4.4, sight 14 | 2.5 times the current base hull. About 15% slower than a base tank. Keep normal faction modifiers. |
 | Field | Radius 30 world units, or 15 tiles, centered on the hull | 2.5 times the current live radius and 6.25 times the area on open ground. |
 | Fire control | +30% outgoing weapon damage | Apply once at firing. A 100-damage hit becomes 130 before the target's modifiers. |
