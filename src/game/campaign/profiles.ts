@@ -130,6 +130,8 @@ export interface CampaignActiveRunMarker {
   readonly attemptNumber: number;
   readonly interrupted: boolean;
   readonly checkpoint?: CampaignCheckpointSnapshot;
+  /** Profile-only, checksummed snapshot of the active single-player run. */
+  readonly checkpointBundle?: string;
 }
 
 export interface CampaignCommandProfileRecord extends CampaignProfileRecordContract {
@@ -882,18 +884,20 @@ export function updateActiveRunCheckpoint(
   store: CampaignProfileStore,
   commandId: CampaignCommandId,
   checkpoint: CampaignCheckpointSnapshot,
-  timestampIso = DEFAULT_PROFILE_TIMESTAMP_ISO
+  timestampIso = DEFAULT_PROFILE_TIMESTAMP_ISO,
+  checkpointBundle?: string
 ): CampaignProfileStore {
   if (!isCampaignCommandId(commandId)) {
     throw new CampaignProfileError('INVALID_COMMAND', `Unknown campaign command "${String(commandId)}".`);
   }
   const profile = store.commands[commandId];
-  if (!profile.activeRun) return store;
+  if (!profile.activeRun || profile.activeRun.scenarioId !== checkpoint.scenarioId) return store;
   const ts = normalizeIsoTimestamp(timestampIso, store.updatedAtIso);
   const nextRun: CampaignActiveRunMarker = {
     ...profile.activeRun,
     lastHeartbeatAtIso: ts,
     checkpoint,
+    checkpointBundle,
   };
   const nextProfile: CampaignCommandProfileRecord = {
     ...profile,

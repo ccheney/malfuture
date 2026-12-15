@@ -3017,7 +3017,11 @@ export class MinimapController {
     const engine = rawSim.campaignRuntime;
     const cmap = rawSim.map;
     if (!engine || !cmap?.isCampaignMap) return;
-    const markers = collectCampaignWorldMarkers(engine, cmap);
+    const markers = collectCampaignWorldMarkers(
+      engine,
+      cmap,
+      (sim as { fog?: { isWorldVisible?: (x: number, z: number) => boolean } }).fog
+    );
     if (markers.length === 0) return;
     const reducedMotion = isReducedMotionPreferred();
     const pulse = reducedMotion ? 0.75 : 0.55 + 0.45 * Math.abs(Math.sin(timeSec * 3.6));

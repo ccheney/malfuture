@@ -25,6 +25,7 @@ import {
   type BroadcastBriefingRecord,
   type BroadcastKnownAddress,
 } from '../game/campaign/broadcasts/index.js';
+import { objectiveCoordVisitedFlag } from '../game/campaign/runtime/liveMissionBuilder.js';
 import { getCampaignCommand, getCampaignHomeVisit, getCampaignMission } from '../game/campaign/catalog.js';
 import { createCampaignChapterRosterFromPlans, type CampaignHudRosterView } from '../game/campaign/chapterRoster.js';
 import {
@@ -1072,6 +1073,22 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
     } else if (st.target > 1) {
       countText = `${Math.min(st.target, Math.floor(st.progress))}/${st.target}`;
     }
+    let coord = def.targetCoords?.[0] ?? null;
+    if (st.status === 'active' && state.phaseId === 'phase-live') {
+      const targets = def.targetCoords ?? [];
+      if (def.id === 'ironbloom-01:find-buses') {
+        const found =
+          Number(Boolean(state.flags['ib01:may_found'])) + Number(Boolean(state.flags['ib01:brother_found']));
+        countText = found + '/2';
+        coord = state.flags['ib01:may_found'] ? 'D4' : 'B3';
+      } else if (def.kind === 'defend') {
+        countText = Math.min(12, Math.floor((state.counters['hold_ms:' + def.id] ?? 0) / 1000)) + '/12 s';
+      } else if (targets.length > 1 && def.kind !== 'build' && def.kind !== 'clear') {
+        const remaining = targets.filter((c) => !state.flags[objectiveCoordVisitedFlag(def.id, c)]);
+        coord = remaining[0] ?? null;
+        countText = targets.length - remaining.length + '/' + targets.length;
+      }
+    }
     objectives.push(
       Object.freeze({
         id: def.id,
@@ -1081,7 +1098,7 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
         status: st.status,
         badge: objectiveStatusBadge(st.status, def.priority),
         countText,
-        coord: def.targetCoords?.[0] ?? null,
+        coord,
         irreversible: Boolean(def.irreversible),
         irreversibleBadge: def.irreversible ? BADGE_IRREVERSIBLE_LIVE : null,
       })

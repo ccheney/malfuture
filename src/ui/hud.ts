@@ -10898,7 +10898,11 @@ export class HUDController {
       maxY: Math.max(140, h - 88),
     };
     const { minX, maxX, minY, maxY } = bounds;
-    const markers = collectCampaignWorldMarkers(engine, cmap);
+    const markers = collectCampaignWorldMarkers(
+      engine,
+      cmap,
+      (sim as { fog?: { isWorldVisible?: (x: number, z: number) => boolean } }).fog
+    );
 
     for (let i = 0; i < markers.length; i++) {
       const m = markers[i];
@@ -10988,7 +10992,7 @@ export class HUDController {
     for (const nu of namedUnits) {
       if (!nu.id) continue;
       const unit = rawSim.units?.find((u) => u && !u.dead && u.hp > 0 && u.id === nu.id);
-      if (!unit) continue;
+      if (!unit || unit.team !== engine.playerTeam) continue;
       const uy = (cmap.getHeightAtWorld?.(unit.x, unit.z) ?? 0) + 2.8;
       const scr = projectToScreen(unit.x, uy, unit.z, viewProj, w, h, this._projScratch);
       if (!scr || !scr.visible || scr.x < minX || scr.x > maxX || scr.y < minY || scr.y > maxY) continue;

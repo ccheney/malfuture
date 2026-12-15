@@ -181,7 +181,7 @@ function maybeCaptureNextAuthoredCheckpoint(sim: Simulation): void {
   if (defs.length === 0) return;
   const savedIds = new Set(engine.getState().checkpoints.map((cp) => cp.checkpointId));
   for (const cp of defs) {
-    if (!savedIds.has(cp.id)) {
+    if (!cp.triggerObjectiveId && !savedIds.has(cp.id)) {
       engine.requestCheckpoint(cp.id, sim as unknown as Parameters<typeof engine.requestCheckpoint>[1]);
       return;
     }
@@ -570,7 +570,10 @@ function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
         engine.setFlag('ib01:may_bus_unit_id', mayBus.id);
       }
       if (!brotherFound) {
-        engine.requestCheckpoint('ironbloom-01:cp:first-driver');
+        engine.requestCheckpoint(
+          'ironbloom-01:cp:first-driver',
+          sim as unknown as Parameters<typeof engine.requestCheckpoint>[1]
+        );
       }
       emitCampaignNotice(sim, 'MAY FOUND [B3] · SHIFT BUS JOINED DETACHMENT', b3.x, b3.z, '#2cf6ff');
     }
@@ -582,7 +585,10 @@ function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
     if (d4 && findFriendlyUnitsNear(sim, d4.x, d4.z, 11.5).length > 0) {
       engine.setFlag('ib01:brother_found', true);
       if (!mayFound) {
-        engine.requestCheckpoint('ironbloom-01:cp:first-driver');
+        engine.requestCheckpoint(
+          'ironbloom-01:cp:first-driver',
+          sim as unknown as Parameters<typeof engine.requestCheckpoint>[1]
+        );
       }
       emitCampaignNotice(sim, "BROTHER'S PIT [D4] · CLEAR SCRAP GANG OR BRING WHEEL [E2]", d4.x, d4.z, '#f5b93b');
     }
@@ -695,8 +701,24 @@ function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
     }
   }
 
-  // 7. Extract both shift buses through Gate 47 (B1)
+  // Only members of the original search party can escort a bus. An absent bus
+  // used to pass the distance check, allowing an empty gate to win the mission.
   const postFlags = engine.getState().flags;
+  const mayId = Number(postFlags['ib01:may_bus_unit_id']);
+  const broId = Number(postFlags['ib01:brother_bus_unit_id']);
+  const searcher = (u: SimUnitState) =>
+    u.team === 0 && !u.dead && u.hp > 0 && (u.type === 'droid' || u.type === 'scout');
+  if (!sim.units.some(searcher)) {
+    engine.setFlag('campaign:all_friendly_lost', true);
+    return;
+  }
+  const busAlive = (id: number) => sim.units.find((u) => u.id === id && !u.dead && u.hp > 0);
+  const mayUnit = busAlive(mayId);
+  const broUnit = busAlive(broId);
+  if ((mayId > 0 && !mayUnit) || (broId > 0 && !broUnit)) {
+    engine.setFlag('ib01:bus_lost', true);
+    return;
+  }
   if (
     postFlags['ib01:may_found'] === true &&
     postFlags['ib01:brother_freed'] === true &&
@@ -704,13 +726,9 @@ function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
   ) {
     const b1 = resolveCampaignCellWorldCenter(cmap, 'B1');
     if (b1) {
-      const mayId = Number(postFlags['ib01:may_bus_unit_id'] ?? 0);
-      const broId = Number(postFlags['ib01:brother_bus_unit_id'] ?? 0);
-      const mayUnit = mayId > 0 ? sim.units.find((u) => u && !u.dead && u.hp > 0 && u.id === mayId) : null;
-      const broUnit = broId > 0 ? sim.units.find((u) => u && !u.dead && u.hp > 0 && u.id === broId) : null;
-      const mayAtGate = !mayUnit || Math.hypot(mayUnit.x - b1.x, mayUnit.z - b1.z) <= 12.0;
-      const broAtGate = !broUnit || Math.hypot(broUnit.x - b1.x, broUnit.z - b1.z) <= 12.0;
-      const anyFriendlyAtGate = findFriendlyUnitsNear(sim, b1.x, b1.z, 12.0).length > 0;
+      const mayAtGate = mayUnit && Math.hypot(mayUnit.x - b1.x, mayUnit.z - b1.z) <= 12.0;
+      const broAtGate = broUnit && Math.hypot(broUnit.x - b1.x, broUnit.z - b1.z) <= 12.0;
+      const anyFriendlyAtGate = findFriendlyUnitsNear(sim, b1.x, b1.z, 12.0).some(searcher);
       if (anyFriendlyAtGate && mayAtGate && broAtGate) {
         engine.setFlag(objectiveDoneFlag('ironbloom-01:return-buses'), true);
         emitCampaignNotice(sim, 'GATE 47 · 10.00 TONS + LUNCH · SHIFT SAVED', b1.x, b1.z, '#9eff38');
@@ -1075,7 +1093,7 @@ export function stepCampaignMissionRuntime(sim: Simulation, dt: number): void {
     stepGenericCampaignMission(sim, dt);
   }
 
-  // Capture initial authored mission checkpoint once starter forces have settled on tick 2
+  // Only arrival checkpoints belong here. The engine saves objective checkpoints on completion.
   if (sim.tick === 2 && engine.getState().checkpoints.length === 0) {
     maybeCaptureNextAuthoredCheckpoint(sim);
   }

@@ -476,6 +476,7 @@ function sanitizeActiveRun(
     attemptNumber: Math.max(1, asNonNegativeInt(rawRun.attemptNumber, 1)),
     interrupted: Boolean(rawRun.interrupted),
     ...(checkpoint ? { checkpoint } : {}),
+    ...(checkpoint && typeof rawRun.checkpointBundle === 'string' ? { checkpointBundle: rawRun.checkpointBundle } : {}),
   };
 }
 

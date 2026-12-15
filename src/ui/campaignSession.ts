@@ -11,6 +11,13 @@
  * profile storage (`src/game/storageManager.ts`).
  */
 
+import {
+  captureCampaignCheckpointBundle,
+  restoreCampaignCheckpointBundle,
+  serializeCampaignCheckpointBundle,
+  verifyCampaignCheckpointBundle,
+  type CampaignCheckpointSimLike,
+} from '../game/campaign/checkpoints.js';
 import { VOICE_LINE_BY_ID } from '../engine/campaign/voiceCatalog.js';
 import {
   createCampaignLiveAudioPlayer,
@@ -522,9 +529,25 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     syncAccumSec = 0;
   };
 
+  // A fast deploy, checkpoint and debrief can all occur before IndexedDB returns.
+  // Order the complete read/modify/write operations, including transitions to the desk.
+  let pendingWrite = Promise.resolve();
+  const enqueueWrite = (task: () => Promise<void>) => {
+    pendingWrite = pendingWrite.then(task).catch((err: unknown) => {
+      console.warn('Campaign progress could not be saved', err instanceof Error ? err.name : 'StorageError');
+    });
+  };
+  const showDesk = async () => {
+    const seq = launchSeq;
+    await pendingWrite;
+    if (seq === launchSeq) await host.openCampaignDesk();
+  };
+
   const loadStoreSafe = async (): Promise<CampaignProfileStore> => {
     try {
-      const loaded: CampaignProfilePersistenceLoadResult = await host.storageManager.loadCampaignProfiles();
+      const loaded: CampaignProfilePersistenceLoadResult = await host.storageManager.loadCampaignProfiles({
+        markInterruptedRuns: false,
+      });
       return loaded.store;
     } catch {
       return createFreshCampaignProfileStore(new Date().toISOString());
@@ -542,6 +565,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
   const openInMatchArchiveDrawer = async (): Promise<void> => {
     if (!activeRequest || typeof document === 'undefined') return;
     const req = activeRequest;
+    await pendingWrite;
     const store = await loadStoreSafe();
     if (!active || activeRequest !== req) return;
 
@@ -553,13 +577,13 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
           campaignAudio.playVoiceLine(cueId, { interrupt: true });
         },
         onLedgerChange: (nextLedger: ArchiveEncounterLedger) => {
-          void (async () => {
+          enqueueWrite(async () => {
             const latest = await loadStoreSafe();
             const synced = syncArchiveLedgerToProfile(latest, nextLedger, new Date().toISOString());
             if (synced.addedIds.length > 0) {
               await persistStoreSafe(synced.store);
             }
-          })();
+          });
         },
       });
     }
@@ -704,7 +728,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     commandProfile: CampaignCommandProfileRecord,
     nextMissionTitle: string | null,
     wasAlreadyCompleted: boolean,
-    seq: number
+    seq: number,
+    restored: boolean
   ): void => {
     if (seq !== launchSeq) return;
     const engine = sim.campaignRuntime;
@@ -772,6 +797,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       },
     });
 
+    let latestBundle = restored ? commandProfile.activeRun?.checkpointBundle : undefined;
     unsubRuntimeEvents = engine.subscribeRuntimeEvents((evt) => {
       if (seq !== launchSeq) return;
       if (evt.kind === 'discovery.recorded') {
@@ -789,23 +815,33 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         return;
       }
       if (evt.kind === 'checkpoint.requested' && evt.payload.accepted) {
-        const cps = engine.getState().checkpoints;
-        const cp = cps[cps.length - 1];
+        const cp = engine.getState().checkpoints.find((entry) => entry.checkpointId === evt.payload.checkpointId);
         if (cp) {
-          void (async () => {
+          // Capture now, before asynchronous storage or another simulation step can change the world.
+          const saved = serializeCampaignCheckpointBundle(
+            captureCampaignCheckpointBundle(sim as unknown as CampaignCheckpointSimLike, {
+              checkpointId: cp.checkpointId,
+            })
+          );
+          latestBundle = saved;
+          enqueueWrite(async () => {
             const latestStore = await loadStoreSafe();
-            const updated = updateActiveRunCheckpoint(latestStore, request.commandId, cp, new Date().toISOString());
+            const updated = updateActiveRunCheckpoint(
+              latestStore,
+              request.commandId,
+              cp,
+              new Date().toISOString(),
+              saved
+            );
             await persistStoreSafe(updated);
-          })();
+          });
         }
       }
     });
 
-    const openings = resolveMissionOpeningDispatches(
-      request.commandId,
-      request.scenarioId,
-      commandProfile.localStoryFlags
-    );
+    const openings = restored
+      ? []
+      : resolveMissionOpeningDispatches(request.commandId, request.scenarioId, commandProfile.localStoryFlags);
     const lead = openings[0];
     const recording = lead?.voiceCueId ? VOICE_LINE_BY_ID.get(lead.voiceCueId) : undefined;
     const playBriefing = () => {
@@ -814,6 +850,12 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       campaignAudio.playVoiceLine(recording.id, { interrupt: true });
     };
     campaignHud = createCampaignHudController({
+      stakes: restored
+        ? 'Checkpoint · ' +
+          (engine.definition.checkpoints?.find((c) => c.id === request.checkpoint?.checkpointId)?.label ?? titleLabel)
+        : request.mode === 'resume_checkpoint'
+          ? 'This checkpoint is unavailable. Deploy starts the chapter again.'
+          : undefined,
       transmission: recording
         ? { speaker: lead.speaker, text: recording.silentEquivalent.fullText, replay: playBriefing }
         : undefined,
@@ -854,7 +896,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         }
         syncHudWithFoWRadio(sim);
 
-        void (async () => {
+        if (restored) return;
+        enqueueWrite(async () => {
           const store = await loadStoreSafe();
           const started = startCampaignRun(store, {
             commandId: request.commandId,
@@ -865,7 +908,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
             timestampIso: new Date().toISOString(),
           });
           await persistStoreSafe(started.store);
-        })();
+        });
       },
       onAbandonSideJob: (sideJobId) => {
         engine.abandonSideJob(sideJobId, 'cancelled');
@@ -874,7 +917,19 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       onRetryCheckpoint: (checkpointId) => {
         outcomeHandled = false;
         deployedLive = true;
-        engine.retryFromCheckpoint(checkpointId, sim as unknown as CampaignSimAdapter);
+        if (
+          !latestBundle ||
+          !restoreCampaignCheckpointBundle(sim as unknown as CampaignCheckpointSimLike, latestBundle, {
+            expectedMissionId: request.scenarioId,
+            isRetry: true,
+          }).ok
+        ) {
+          engine.retryFromCheckpoint(checkpointId, sim as unknown as CampaignSimAdapter);
+        }
+        activeRadioItems = [];
+        knownObjectiveStatus = new Map(
+          Object.entries(engine.getState().objectives).map(([id, obj]) => [id, obj.status])
+        );
         currentScoreRole = 'quiet';
         campaignAudio.setPaused(false);
         campaignAudio.playSceneScore(request.scenarioId, request.commandId, 'quiet');
@@ -891,10 +946,11 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         teardown();
         host.setPaused(true);
         if (!currentReq) {
-          void host.openCampaignDesk();
+          void showDesk();
           return;
         }
         void (async () => {
+          await pendingWrite;
           const store = await loadStoreSafe();
           const profile = store.commands[currentReq.commandId];
           const cmdDef = getCampaignCommand(currentReq.commandId);
@@ -983,7 +1039,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       onReturnToDesk: () => {
         teardown();
         host.setPaused(true);
-        void host.openCampaignDesk();
+        void showDesk();
       },
     });
     syncHudWithFoWRadio(sim);
@@ -1003,6 +1059,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     if (initialAudio) syncAudioSettings(initialAudio);
     host.setSkirmishMusicSuppressed?.(true);
 
+    await pendingWrite;
     const store = await loadStoreSafe();
     if (seq !== launchSeq) return;
 
@@ -1038,7 +1095,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     const sim = host.startCampaignMatch({
       request,
       map,
-      scenarioDef,
+      scenarioDef: { ...scenarioDef, difficulty: request.difficulty },
       aiFaction: RIVAL_FACTION_BY_COMMAND[request.commandId],
       aiDifficulty: mapCampaignDifficultyToAi(request.difficulty),
       seed,
@@ -1067,8 +1124,40 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     });
     attachCampaignChapterRoster(sim, rosterPolicy);
 
+    let restored = false;
+    const run = commandProfile.activeRun;
+    if (request.mode === 'resume_checkpoint' && run?.scenarioId === request.scenarioId && run.checkpointBundle) {
+      const checked = verifyCampaignCheckpointBundle(run.checkpointBundle, request.scenarioId);
+      if (
+        checked.ok &&
+        checked.bundle.commandId === request.commandId &&
+        checked.bundle.checkpointId === request.checkpoint?.checkpointId &&
+        checked.bundle.payload.runtimeState.difficulty === request.difficulty
+      ) {
+        try {
+          restored = restoreCampaignCheckpointBundle(sim as unknown as CampaignCheckpointSimLike, checked.bundle, {
+            expectedMissionId: request.scenarioId,
+          }).ok;
+        } catch {
+          // A save from an incompatible simulation version must leave the profile intact.
+          teardown();
+          await showDesk();
+          return;
+        }
+      }
+    }
     playBroadcastQueue(dueBroadcasts, request.commandId, store, seq, () => {
-      mountCampaignHud(sim, map, request, missionDef, commandProfile, nextMissionTitle, wasAlreadyCompleted, seq);
+      mountCampaignHud(
+        sim,
+        map,
+        request,
+        missionDef,
+        commandProfile,
+        nextMissionTitle,
+        wasAlreadyCompleted,
+        seq,
+        restored
+      );
     });
   }
 
@@ -1115,7 +1204,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     }
 
     if (status === 'victory') {
-      void (async () => {
+      const viewed = [...viewedBroadcastIdsThisRun];
+      enqueueWrite(async () => {
         const store = await loadStoreSafe();
         const ts = new Date().toISOString();
         if (req.kind === 'mission') {
@@ -1131,7 +1221,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
             discoveries: witnessedDiscoveries,
             paidSideJobRewardIds: paidSideJobIds,
             storyFlags: storyFlagsPatch,
-            viewedBroadcastIds: viewedBroadcastIdsThisRun,
+            viewedBroadcastIds: viewed,
             timestampIso: ts,
           });
           await persistStoreSafe(res.store);
@@ -1190,7 +1280,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
           });
           await persistStoreSafe(res.store);
         }
-      })();
+      });
       syncHudWithFoWRadio(sim);
       campaignHud?.openDebrief();
     } else {
@@ -1289,7 +1379,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
   const returnToCampaignDesk = (): void => {
     teardown();
     host.setPaused(true);
-    void host.openCampaignDesk();
+    void showDesk();
   };
 
   const getMenuSubtitle = (): string | null => {

@@ -341,6 +341,14 @@ export function buildLiveCampaignScenarioDef(
     },
   ];
 
+  if (mission.id === 'ironbloom-01') {
+    defeatRules.push({
+      id: 'ironbloom-01:shift-bus-lost',
+      priority: 21,
+      reason: 'A shift bus was lost before reaching Gate 47.',
+      when: { kind: 'flag_equals', flag: 'ib01:bus_lost', value: true },
+    });
+  }
   const discoveries = buildAuthoredOrGenericDiscoveries(mission);
 
   const extensions: CampaignMissionRuntimeExtensions = {
@@ -532,7 +540,8 @@ export function resolveEndingWhiteAndLatheCoords(engine: CampaignScenarioEngine)
 
 export function collectCampaignWorldMarkers(
   engine: CampaignScenarioEngine,
-  map: CampaignGameMap
+  map: CampaignGameMap,
+  fog?: { isWorldVisible?: (x: number, z: number) => boolean } | null
 ): readonly CampaignWorldMarker[] {
   const state = engine.getState();
   if (state.outcome !== 'running') return [];
@@ -735,7 +744,7 @@ export function collectCampaignWorldMarkers(
 
   // Generic active objectives for all other missions
   for (const def of engine.definition.objectives) {
-    if (CH2_BUILD_OBJECTIVE_IDS.has(def.id)) continue;
+    if (def.priority === 'hidden' || CH2_BUILD_OBJECTIVE_IDS.has(def.id)) continue;
     const st = state.objectives[def.id];
     if (!st || st.status !== 'active') continue;
     const coords = def.targetCoords && def.targetCoords.length > 0 ? def.targetCoords : [];
@@ -785,6 +794,8 @@ export function collectCampaignWorldMarkers(
   for (const disc of engine.definition.discoveries ?? []) {
     if (discShown >= 2) break;
     if (state.discoveries[disc.id]?.discovered) continue;
+    const location = resolveCampaignCellWorldCenter(map, disc.coord);
+    if (!location || !fog?.isWorldVisible?.(location.x, location.z)) continue;
     if (markers.some((m) => m.coord === disc.coord)) continue;
     pushMarker(
       `disc:${disc.id}`,
