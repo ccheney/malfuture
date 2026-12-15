@@ -425,6 +425,7 @@ export interface FactionBeamLike {
 }
 
 export interface FactionMechanicsSimLike {
+  legends?: { special(id: number): boolean };
   tick?: number;
   time?: number;
   rng?: { next: () => number; range?: (min: number, max: number) => number };
@@ -3542,6 +3543,7 @@ export function stepFactionMechanics(sim: FactionMechanicsSimLike, dt: number): 
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (!u || u.hp <= 0) continue;
+    if (sim.legends?.special(u.id)) continue;
     const fac = getTeamFaction(sim, u.team);
     if (fac === 'ironbloom' && u.type === 'scout') {
       if ((sim.teams[u.team]?.alloy ?? 0) <= 0) continue;

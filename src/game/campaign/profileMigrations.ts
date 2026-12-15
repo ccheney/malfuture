@@ -782,6 +782,7 @@ function hydrateCommandRecord(
     viewedBroadcastIds,
     endingUnlocked,
     endingCompleted,
+    ...(raw.legendMemento === 'first' || raw.legendMemento === 'second' ? { legendMemento: raw.legendMemento } : {}),
     lastFreightCard,
     activeRun,
   };

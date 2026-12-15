@@ -5,6 +5,7 @@
 // so clicking any unit or building shows real base -> boosted stats.
 // ============================================================================
 
+import { LEGENDS } from './legendRoster.js';
 import { upkeepFactor } from './sim/upkeep.js';
 import {
   BUILDINGS,
@@ -247,6 +248,30 @@ export function getEntityInspectorData(
     return { role: '', description: '', maxHp: 0, baseHp: 0, hpDelta: 0, stats: [], buffs: [] };
   }
 
+  const hero = sim.legends?.owner(entity.id);
+  if (hero && entity.kind === 'unit') {
+    const { maxHp, speed, sight } = entity;
+    const row = (id: string, label: string, value: string): EntityStatRow => ({
+      id,
+      label,
+      value,
+      delta: '',
+      state: 'normal',
+    });
+    return {
+      role: hero.core ? 'Awakened Legend' : 'Legend',
+      description: LEGENDS[hero.faction].trait,
+      maxHp,
+      baseHp: maxHp,
+      hpDelta: 0,
+      buffs: [],
+      stats: [
+        row('hp', 'Max HP', String(maxHp)),
+        row('speed', 'Speed', formatNumber(speed)),
+        row('sight', 'Sight', sight + 'T'),
+      ],
+    };
+  }
   const team = entity.team ?? 0;
   const ts = sim.teams?.[team];
   const research = ts?.research instanceof Set ? ts.research : new Set(Array.isArray(ts?.research) ? ts.research : []);

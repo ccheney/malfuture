@@ -10,6 +10,7 @@
  *   - Disconnect resilience (Guest mid-match disconnect -> Normal AI takeover; Host disconnect -> clean notice)
  */
 
+import { LEGENDS, type LegendRoster, type LegendSeats } from '../game/legendRoster.js';
 import { decodeBase64, encodeBase64 } from '../game/storageManager.js';
 import {
   normalizeNetKickCode,
@@ -179,6 +180,7 @@ export const SUPPORTED_COMMAND_LIST: readonly SupportedNetCommandName[] = Object
   'surrender',
   'pickupRelic',
   'dropRelic',
+  'legend',
   'sacrificeCore',
   'loadDropship',
   'unloadDropship',
@@ -253,6 +255,20 @@ export function sanitizeGuestCommandPayload(
     return sanitizeCampaignCommandPayload(cmd as CampaignNetCommandName, raw);
   }
   switch (cmd) {
+    case 'legend': {
+      const { action, x, z, coreId } = raw;
+      if (
+        !Number.isInteger(action) ||
+        typeof action !== 'number' ||
+        action < 0 ||
+        action > 4 ||
+        (x !== undefined && !Number.isFinite(x)) ||
+        (z !== undefined && !Number.isFinite(z)) ||
+        (coreId !== undefined && !Number.isSafeInteger(coreId))
+      )
+        return { ok: false, reason: 'REJECTED' };
+      return { ok: true, payload: { action, x, z, coreId } };
+    }
     case 'sacrificeCore': {
       if (!validDelayPayload(raw)) return { ok: false, reason: 'REJECTED' };
       const { kind, coreId, targetTeam, buildingId } = raw;
@@ -347,6 +363,7 @@ export type AiDifficulty = 'easy' | 'normal' | 'hard' | 'brutal' | 'unfair';
 export type ChatScope = 'all' | 'ally' | 'system';
 
 export interface LobbyMutators {
+  legends?: boolean;
   relics: boolean;
   relicVictory: boolean;
   caches: 'off' | 'standard' | 'chaos';
@@ -547,6 +564,7 @@ export interface MatchConfigInput extends SharedMatchConfigFields {
 }
 
 export interface ResolvedMatchConfig {
+  legendSeats?: LegendSeats;
   mapgenVersion?: number;
   mapId: string;
   map: string;
@@ -633,6 +651,7 @@ export interface NetRoomLike {
 }
 
 export interface NetSessionOptions {
+  localLegends?: () => LegendRoster;
   mapgenVersion?: number;
   snapshotIntervalMs?: number;
   introTimeoutMs?: number;
@@ -810,6 +829,7 @@ function makeDefaultMutators(patch: Record<string, unknown> = {}): LobbyMutators
       ? (src.disasters as LobbyMutators['disasters'])
       : 'standard';
   return {
+    legends: src.legends === true,
     relics: src.relics !== undefined ? Boolean(src.relics) : true,
     relicVictory: src.relicVictory !== undefined ? Boolean(src.relicVictory) : true,
     caches,
@@ -1005,7 +1025,18 @@ interface ReplayTxJob {
   timer: ReturnType<typeof setTimeout> | null;
 }
 
+function cleanLedger(data: unknown): LegendRoster {
+  const result: LegendRoster = {};
+  if (data && typeof data === 'object')
+    for (const faction of Object.keys(LEGENDS) as FactionId[]) {
+      const value = (data as LegendRoster)[faction];
+      if (value === 'first' || value === 'second') result[faction] = value;
+    }
+  return result;
+}
 export class NetSession {
+  localLegends: () => LegendRoster = () => ({});
+  private readonly guestLegends = new Map<string, LegendRoster>();
   mapgenVersion: number;
   snapshotIntervalMs: number;
   introTimeoutMs: number;
@@ -1124,6 +1155,7 @@ export class NetSession {
   stats: NetSessionStats;
 
   constructor(opts: NetSessionOptions = {}) {
+    if (opts.localLegends) this.localLegends = opts.localLegends;
     this.mapgenVersion =
       typeof opts.mapgenVersion === 'number' && Number.isFinite(opts.mapgenVersion)
         ? opts.mapgenVersion
@@ -1508,6 +1540,7 @@ export class NetSession {
     this.roomCode = info.roomCode;
     this.localPeerId = info.peerId;
     this.room.setMaxPeers?.(this.isSpectatorHost ? MAX_PLAYERS : MAX_GUEST_PEERS);
+    this.guestLegends.clear();
     this._peerToSlot.clear();
     if (!this.isSpectatorHost) {
       this._peerToSlot.set(this.localPeerId, 0);
@@ -2413,8 +2446,20 @@ export class NetSession {
       }
     }
 
+    // As with other local progression this is peer-reported. The host owns
+    // seat assignment and only accepts the resolved faction's cosmetic.
+    const legendSeats: LegendSeats = {};
+    if (gameMode === 'skirmish' && resolvedMutators.legends) {
+      for (const seat of activeSlots) {
+        if (!seat.isHuman || !seat.peerId) continue;
+        const roster = seat.peerId === this.localPeerId ? this.localLegends() : this.guestLegends.get(seat.peerId);
+        const style = roster?.[seat.faction];
+        if (style) legendSeats[seat.slotIndex] = { [seat.faction]: style };
+      }
+    }
     const resolvedMatchConfig: ResolvedMatchConfig = {
       ...baseConfig,
+      legendSeats,
       mapgenVersion: this.mapgenVersion,
       mapId,
       map: mapId,
@@ -3094,6 +3139,7 @@ export class NetSession {
         // Immediately introduce ourselves to Host with map generator version
         this.room.sendToHost({
           t: 'hello',
+          legends: this.localLegends(),
           name: this.callsign,
           mapgenVersion: this.mapgenVersion,
         });
@@ -3592,6 +3638,7 @@ export class NetSession {
 
     targetSlot.type = 'human';
     targetSlot.peerId = peerId;
+    this.guestLegends.set(peerId, cleanLedger(msg.legends));
     targetSlot.name = cleanName;
     targetSlot.ready = false;
     this._peerToSlot.set(peerId, targetSlot.slotIndex);
@@ -3731,6 +3778,7 @@ export class NetSession {
   }
 
   _handleGuestDisconnected(peerId: string, _reason?: string): void {
+    this.guestLegends.delete(peerId);
     this._cancelReplayTxJob(peerId);
     this._rejectedMidMatchPeers.delete(peerId);
     this._peerAckedNetSeq.delete(peerId);

@@ -3,6 +3,9 @@
  * Manages the 260px Command Sidebar, Vertical Power Meter, Production Cards with custom SVGs,
  * Selected Inspector Card, Top-Left Tactical Strip, and 2D screen-space popups/marquee/markers.
  */
+import { LEGENDS } from '../game/legendRoster.js';
+import { drawLegendSignals } from './legendSignals.js';
+import { portrait } from './legendHud.js';
 import {
   FACTIONS,
   BUILDINGS,
@@ -7883,11 +7886,13 @@ export class HUDController {
     ) as HudEntityDef | undefined;
     const multi = entities.length > 1;
 
-    const emblemKey = multi && selectedUnits.length > 1 ? 'squad' : primary.type;
+    const legend = !multi && !isBuilding ? sim.legends?.owner(Number(primary.id)) : undefined;
+    const emblemKey = legend ? 'legend_' + legend.faction : multi && selectedUnits.length > 1 ? 'squad' : primary.type;
     if (this._lastInspectorKey !== emblemKey && this.inspectorEmblem) {
       this._lastInspectorKey = emblemKey;
-      this.inspectorEmblem.innerHTML =
-        emblemKey === 'squad'
+      this.inspectorEmblem.innerHTML = legend
+        ? portrait(legend.faction)
+        : emblemKey === 'squad'
           ? EMBLEM_SVGS.squad || ''
           : getEntityIconHtml(emblemKey, this._factionIcons) || EMBLEM_SVGS.squad;
     }
@@ -7943,7 +7948,7 @@ export class HUDController {
       this._setText(
         'inspName',
         this.inspectorName,
-        (getDefName(def, ownerTeam?.faction) || primary.type).toUpperCase()
+        (legend ? LEGENDS[legend.faction].name : getDefName(def, ownerTeam?.faction) || primary.type).toUpperCase()
       );
       this._setText(
         'inspSub',
@@ -8223,7 +8228,11 @@ export class HUDController {
             ownerFactionId
           )
         : statsData.description;
-      const fullDesc = multi && hasEngineer ? sapperRepairDetails() : safePrimaryDesc;
+      const fullDesc = legend
+        ? LEGENDS[legend.faction].trait
+        : multi && hasEngineer
+          ? sapperRepairDetails()
+          : safePrimaryDesc;
       const statsKey =
         `${inspRosterView.key}|${fullDesc}|` +
         statsData.stats.map((s) => `${s.id}:${s.value}:${s.delta}:${s.state}`).join(',') +
@@ -9956,6 +9965,7 @@ export class HUDController {
       this._drawMapObjectOverlay(ctx, sim, uiState, viewProj, w, h, timeSec);
       this._drawHarvesterTethers(ctx, sim, uiState, viewProj, w, h);
       this._drawWaypointAndPatrolPaths(ctx, sim, uiState, viewProj, w, h);
+      if (sim.legends?.active) drawLegendSignals(ctx, sim.legends, sim.localTeam ?? -1, viewProj, w, h);
       this._drawEntityOverlays(ctx, sim, uiState, viewProj, w, h);
       this._drawOrderMarkers(ctx, uiState, viewProj, w, h, timeSec);
       this._drawDoomsdayStrikeReticles(ctx, sim, uiState, viewProj, w, h, timeSec);

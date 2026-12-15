@@ -11,6 +11,7 @@
  * profile storage (`src/game/storageManager.ts`).
  */
 
+import { legendBadge } from './legendHud.js';
 import {
   captureCampaignCheckpointBundle,
   restoreCampaignCheckpointBundle,
@@ -1403,6 +1404,14 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
             timestampIso: ts,
           });
           await persistStoreSafe(res.store);
+          if (
+            campaignHud &&
+            res.profile.legendMemento &&
+            !store.commands[req.commandId].legendMemento &&
+            !res.wasReplay
+          ) {
+            legendBadge(campaignHud.debriefModal, req.commandId, { [req.commandId]: res.profile.legendMemento }, true);
+          }
         }
       });
       syncHudWithFoWRadio(sim);

@@ -59,12 +59,13 @@ export function dropUnitSalvage(
   unit: Pick<SimUnitState, 'x' | 'z' | 'type' | 'team'>,
   isVehicle: boolean,
   attackerTeam?: number
-): void {
+) {
+  let pile = null;
   // Every unit leaves WRECK_SALVAGE_FRACTION of its Alloy cost behind as a salvage pile.
   const uDef = resolveUnitDef(unit.type, sim.teams[unit.team]?.faction);
   const uAlloyCost = uDef?.alloyCost || UNITS[unit.type]?.alloyCost || 0;
   if (uAlloyCost > 0) {
-    sim._dropWreckageScrap(unit.x, unit.z, Math.round(uAlloyCost * WRECK_SALVAGE_FRACTION));
+    pile = sim._dropWreckageScrap(unit.x, unit.z, Math.round(uAlloyCost * WRECK_SALVAGE_FRACTION));
   }
   const mechSim = sim as unknown as FactionMechanicsSimLike;
   if (isVehicle) {
@@ -81,4 +82,5 @@ export function dropUnitSalvage(
       }
     }
   }
+  return pile;
 }

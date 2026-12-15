@@ -916,6 +916,7 @@ export const netSnapshotApplyMethods = {
       }));
     }
     if (snap.victoryReason !== undefined) this.victoryReason = snap.victoryReason;
+    if (snap.legends !== undefined) this.legends.restore(snap.legends);
     if (snap.relics) this.relics?.applyNet?.(snap.relics);
     if (snap.caches) this.caches?.applyNet?.(snap.caches);
     if (snap.worldMechanics) this.worldMechanics?.applyNet?.(snap.worldMechanics);

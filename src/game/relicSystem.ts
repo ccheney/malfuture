@@ -190,7 +190,7 @@ export function getVaultTierSpecs(faction = 'ironbloom') {
 
 function isEligibleCarrier(unit: UnitState | null | undefined): unit is UnitState {
   if (!unit || unit.hp <= 0) return false;
-  if (unit.flying) return false;
+  if (unit.flying || unit.isDecoy) return false;
   if (unit.garrisonedIn) return false;
   if (unit.type === 'harvester' || unit.type === 'salvager' || unit.type === 'mcv' || unit.isMcv) return false;
   const def = UNITS?.[unit.type];
@@ -507,7 +507,7 @@ export class RelicSystem {
   }
 
   tryPickup(unit: UnitState, targetRelicId: number | null = null): RelicEntry | null {
-    if (!isEligibleCarrier(unit)) return null;
+    if (!isEligibleCarrier(unit) || this.sim.legends?.special(unit.id)) return null;
     const isSapper = Boolean(unit.isEngineer || unit.type === 'engineer');
     const pickupRadius = isSapper ? 3.0 * 1.35 : 3.0;
 
@@ -587,6 +587,8 @@ export class RelicSystem {
     );
     if (!relic) return null;
 
+    const bound = this.sim.legends?.bound(unitId);
+    if (bound && reason !== 'killed') return null;
     const prevTeam = relic.carrierTeam;
     const rawX = unitObj?.x ?? (typeof unitOrId === 'object' ? unitOrId.x : undefined) ?? relic.x;
     const rawZ = unitObj?.z ?? (typeof unitOrId === 'object' ? unitOrId.z : undefined) ?? relic.z;
@@ -601,11 +603,11 @@ export class RelicSystem {
     relic.x = dropPos.x;
     relic.y = getGroundY(this.sim, dropPos.x, dropPos.z);
     relic.z = dropPos.z;
-    relic.cooldown = reason === 'manual' ? 2.5 : 0.75;
+    relic.cooldown = bound ? 3 : reason === 'manual' ? 2.5 : 0.75;
     relic.exposed = true;
     this._netVer++;
 
-    this._triggerDropShockwave(relic.x, relic.y, relic.z, prevTeam, unitId);
+    if (!bound) this._triggerDropShockwave(relic.x, relic.y, relic.z, prevTeam, unitId);
     this._emitPopup(popupText('popup.coreDropped'), relic.x, relic.z, prevTeam >= 0 ? prevTeam : 0, '#ff9c38');
     this._emitAudio('relic_dropped', { x: relic.x, z: relic.z, reason, relicId: relic.id });
     {
@@ -1235,6 +1237,7 @@ export class RelicSystem {
         dirty = true;
       }
 
+      if (r.carrierId !== null && this.sim.legends?.bound(r.carrierId)) continue;
       if (!r.exposed && (this.sim.time || 0) >= (r.revealAt ?? RELIC_REVEAL_TIME)) {
         r.exposed = true;
         dirty = true;
@@ -1311,7 +1314,7 @@ export class RelicSystem {
               const cell = this.sim._unitGridCells[rowOff + cx];
               for (let ui = 0; ui < cell.length; ui++) {
                 const u = cell[ui];
-                if (!isEligibleCarrier(u)) continue;
+                if (!isEligibleCarrier(u) || this.sim.legends?.special(u.id)) continue;
                 const dx = u.x - r.x;
                 const dz = u.z - r.z;
                 const d2 = dx * dx + dz * dz;
@@ -1341,7 +1344,7 @@ export class RelicSystem {
           for (let ui = 0; ui < units.length; ui++) {
             const u = units[ui];
             if (!(u?.isEngineer || u?.type === 'engineer')) continue;
-            if (!isEligibleCarrier(u)) continue;
+            if (!isEligibleCarrier(u) || this.sim.legends?.special(u.id)) continue;
             if (Math.hypot(u.x - r.x, u.z - r.z) <= 3.0 * 1.35) {
               if (this.tryPickup(u, r.id)) {
                 picked = true;
@@ -1352,7 +1355,7 @@ export class RelicSystem {
           if (!picked) {
             for (let ui = 0; ui < units.length; ui++) {
               const u = units[ui];
-              if (!isEligibleCarrier(u)) continue;
+              if (!isEligibleCarrier(u) || this.sim.legends?.special(u.id)) continue;
               if (Math.hypot(u.x - r.x, u.z - r.z) <= 3.0) {
                 if (this.tryPickup(u, r.id)) break;
               }
@@ -1449,7 +1452,7 @@ export class RelicSystem {
       const r = this.relics[i];
       if (r.carrierId !== null) {
         const carrier = uMap ? uMap.get(r.carrierId) : units.find((u) => u && u.id === r.carrierId);
-        if (carrier) this._applyCarrierModifiers(carrier, r);
+        if (carrier && !this.sim.legends?.bound(carrier.id)) this._applyCarrierModifiers(carrier, r);
       }
     }
     this._netVer++;
@@ -1542,7 +1545,8 @@ export class RelicSystem {
         const relicByCarrierId = new Map<number, RelicEntry>();
         for (let i = 0; i < next.length; i++) {
           const relic = next[i];
-          if (relic.carrierId !== null) relicByCarrierId.set(relic.carrierId, relic);
+          if (relic.carrierId !== null && !this.sim.legends?.bound(relic.carrierId))
+            relicByCarrierId.set(relic.carrierId, relic);
         }
         for (let i = 0; i < units.length; i++) {
           const u = units[i];

@@ -8,6 +8,7 @@
  * Pure state layer: zero DOM, storage, fs, net, engine, i18n, or wall-clock access.
  */
 
+import { earnedMemento, type Memento } from '../legendRoster.js';
 import { CAMPAIGN_CATALOG, getCampaignCommand, getCampaignHomeVisit, getCampaignMission } from './catalog.js';
 import {
   CAMPAIGN_COMMAND_ORDER,
@@ -143,6 +144,7 @@ export interface CampaignCommandProfileRecord extends CampaignProfileRecordContr
   readonly archiveItemIds: readonly string[];
   readonly viewedBroadcastIds: readonly CampaignBroadcastId[];
   readonly endingUnlocked: boolean;
+  readonly legendMemento?: Memento;
   readonly endingCompleted: boolean;
   readonly lastFreightCard: CampaignFreightManifestCard | null;
   readonly activeRun: CampaignActiveRunMarker | null;
@@ -1560,7 +1562,7 @@ export function recordLastFreightCard(
   }
 
   const shouldClearActiveRun = profile.activeRun?.kind === 'ending';
-  const nextProfile: CampaignCommandProfileRecord = {
+  const completed: CampaignCommandProfileRecord = {
     ...profile,
     updatedAtIso: ts,
     endingUnlocked: true,
@@ -1571,6 +1573,8 @@ export function recordLastFreightCard(
     activeCheckpoint: shouldClearActiveRun ? undefined : profile.activeCheckpoint,
   };
 
+  const style = profile.legendMemento ?? earnedMemento(completed);
+  const nextProfile = style ? { ...completed, legendMemento: style } : completed;
   return {
     store: withUpdatedCommand(store, input.commandId, nextProfile, ts, true),
     profile: nextProfile,
@@ -1592,7 +1596,9 @@ export function resetCommandProfile(
     throw new CampaignProfileError('INVALID_COMMAND', `Unknown campaign command "${String(commandId)}".`);
   }
   const ts = normalizeIsoTimestamp(timestampIso, store.updatedAtIso);
-  const fresh = createFreshCommandProfile(commandId, ts);
+  const previous = store.commands[commandId];
+  const style = previous.legendMemento ?? earnedMemento(previous);
+  const fresh = { ...createFreshCommandProfile(commandId, ts), ...(style ? { legendMemento: style } : {}) };
   const nextCommands: Record<CampaignCommandId, CampaignCommandProfileRecord> = {
     ...store.commands,
     [commandId]: fresh,

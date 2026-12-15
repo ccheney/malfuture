@@ -221,6 +221,7 @@ export class FogOfWar {
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u || u.hp <= 0 || u.team !== team) continue;
+      if (u.isDecoy && !u.sight) continue;
       const sight = u.sight || UNITS[u.type]?.sight || 8;
       this.revealCircle(u.x / TILE_SIZE, u.z / TILE_SIZE, sight);
     }

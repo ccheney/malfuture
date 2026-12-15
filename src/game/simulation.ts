@@ -29,6 +29,8 @@ import { FogOfWar } from './fogOfWar.js';
 import { AIController } from './ai.js';
 import { MUTATOR_DEFAULTS } from './expansionConfig.js';
 import { stepStructuralDebris } from './sim/structuralDebris.js';
+import { LegendSystem } from './sim/legends.js';
+import type { LegendSeats } from './legendRoster.js';
 import { RelicSystem } from './relicSystem.js';
 import { CacheVaultSystem, type CacheEntry, type VaultEntry } from './cacheVaultSystem.js';
 import { WorldMechanics } from './worldMechanics.js';
@@ -1433,6 +1435,7 @@ export interface SimulationSlot {
 }
 
 export interface SimulationOptions {
+  legendSeats?: LegendSeats;
   map?: SimMap | null;
   mapId?: string;
   procedural?: Record<string, unknown> | null;
@@ -1650,6 +1653,7 @@ export class Simulation {
   _prevLocalSuperweaponReady: boolean;
   _simInitialized: boolean;
   _popCapWarnAt?: number;
+  legends: LegendSystem;
   relics: SimRelicSystem;
   caches: SimCacheVaultSystem;
   worldMechanics: SimWorldMechanics;
@@ -2242,6 +2246,7 @@ export class Simulation {
     this.relics = new RelicSystem(
       this as unknown as ConstructorParameters<typeof RelicSystem>[0]
     ) as unknown as SimRelicSystem;
+    this.legends = new LegendSystem(this, campaignScenario ? undefined : options.legendSeats);
     this.caches = new CacheVaultSystem(
       this as unknown as ConstructorParameters<typeof CacheVaultSystem>[0]
     ) as unknown as SimCacheVaultSystem;
@@ -2749,6 +2754,7 @@ export class Simulation {
       this._updateAmbientCity(stepDt);
       this._ensureCrystalObstructGrid();
       updateCrystalSim(this as unknown as CrystalSimLike, stepDt);
+      this.legends.update(stepDt);
       this.relics?.update(stepDt);
       this.caches?.update(stepDt);
       this.worldMechanics?.update(stepDt);
