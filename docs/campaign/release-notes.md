@@ -18,6 +18,7 @@ See the [live integration review](integration-review.md) for measured mission ti
 
 ### What's New
 
+- **A skyline for every command.** Follow the foundry clocks to Gate 47, see the lights come on above the Glassbone pressing shops or drive between Rustborn’s rolling workshops. The five home districts have ten times their previous playable area. All 45 chapters have new street scenes. Tall campaign buildings fade when they come between the camera and a visible unit.
 - **Five independent nine-chapter commands (45 streets):** Start anywhere; each book follows the same twelve days from a distinct perspective, with **Ironbloom Syndicate** offering the gentlest first shift.
   - **Ironbloom Syndicate — *The Names Inside*** (*Time Office* home, Chapters 1–9: *Six minutes past* through *A gate's work*)
   - **Glassbone Collective — *Proof of Delivery*** (*Dead-Letter Office* home, Chapters 1–9: *The long way round* through *Hand to hand*)
