@@ -21,6 +21,7 @@ import {
   steel,
   type Paint,
 } from '../environment/workshop.js';
+import { forecourt } from './forecourts.js';
 import { SPIN_PART } from '../../engine/meshBuilder.js';
 import type { ModelMap } from '../models.js';
 import { districtModelId, type DistrictLandmark } from './districtKit.js';
@@ -345,6 +346,11 @@ const sites: Record<DistrictLandmark, (w: Workshop) => void> = {
 };
 export function createDistrictModels(): ModelMap {
   const models: ModelMap = {};
-  for (const [key, build] of Object.entries(sites)) install(models, districtModelId(key), build);
+  for (const key of Object.keys(sites) as DistrictLandmark[]) {
+    install(models, districtModelId(key), (w) => {
+      forecourt(w, key);
+      sites[key](w);
+    });
+  }
   return models;
 }

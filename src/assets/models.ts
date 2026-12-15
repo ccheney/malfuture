@@ -8,7 +8,7 @@ import { detailExpansion } from './environment/expansion.js';
 import { buildSalvageNode, buildScrapPile } from './environment/sites/salvage.js';
 import { reef, mineralSpring, recoveryCache } from './environment/resources.js';
 import { detailTraffic } from './environment/traffic.js';
-import { createEnvironment } from './environment/catalog.js';
+import { createEnvironment, measureLotRadii } from './environment/catalog.js';
 import { buildSwarmDrone } from './swarmDrone.js';
 import { MeshBuilder } from '../engine/meshBuilder.js';
 import { PALETTE, hexToRgb } from './palette.js';
@@ -626,6 +626,8 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
   });
 
   const environment = createEnvironment(buildWave7CityProps({ MeshBuilder, M, makePart, makeModel }));
+  const districtScenery = { ...createDistrictModels(), ...createHomeWorks() };
+  measureLotRadii(districtScenery);
   const campaignProps = createCampaignProps();
 
   return {
@@ -638,7 +640,7 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     unitsByFaction,
     crystals: buildCrystals(),
     props: environment.props,
-    scenery: { ...environment.scenery, ...campaignProps, ...createDistrictModels(), ...createHomeWorks() },
+    scenery: { ...environment.scenery, ...campaignProps, ...districtScenery },
     ambient,
     debris: buildDebrisModels(),
     expansion,
