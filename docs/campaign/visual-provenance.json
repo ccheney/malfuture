@@ -2,7 +2,7 @@
   "source": "Midjourney",
   "selection": "User-selected PNG masters",
   "artDirectory": "assets/campaign/broadcasts",
-  "encoding": "Full-resolution 2944 × 1648 progressive JPEG, quality 94, 4:4:4 chroma. No cropping or resizing.",
+  "encoding": "Full-resolution progressive JPEG, quality 94, 4:4:4 chroma. No cropping or resizing.",
   "images": [
     {
       "file": "of-01-red-bathing-cap.jpg",
@@ -122,6 +122,150 @@
       "sourceFile": "landing.png",
       "sourceSha256": "54edc61d1fc632489507e2910397710b89e99a7f8c0d26388ff7d325c09c0a64",
       "sha256": "ad23aae02a61034a57db562c64279d2059624143c64a02e7ec82bdc2aef12aa3"
+    },
+    {
+      "file": "nine-platform.jpg",
+      "name": "Nine Platform",
+      "sourceFile": "nine-platform.png",
+      "shot": "001",
+      "sourceSha256": "8bcb082c6b56964ea142e479fd41fae0cda255f3fbc34f0d95ff9bbea682a7c0",
+      "sha256": "ce4d11bf64154e18682de5fd009f2d0153e9df8a67bce37c22d1aca3b7d6712b",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-hood.jpg",
+      "name": "Nine Hood",
+      "sourceFile": "nine-hood.png",
+      "shot": "002",
+      "sourceSha256": "324d26d3538ac054dc8bbdbcf3b92b0eba9214aa3d6b54e0a8555d7fd7f1987f",
+      "sha256": "aa401e3b6c9420c4465a2da30791a6df7b442a4c3401a45ec63fdd298cde8adc",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-brake.jpg",
+      "name": "Nine Brake",
+      "sourceFile": "nine-brake.png",
+      "shot": "003",
+      "sourceSha256": "1125ddb69faa1537dd0161d871e5ec47f6821dde7687f3e2efe0a5544314962a",
+      "sha256": "42697c9aa097f057c53e5f0c8a6411855ef7bc804453f81f93b7b9cb6d7d54cd",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-evacuation.jpg",
+      "name": "Nine Evacuation",
+      "sourceFile": "nine-evacuation.png",
+      "shot": "004",
+      "sourceSha256": "291d884fb72a4a8c0f375a3eeba7f39d177b005d8d20c859f1cd24e146f6ef8f",
+      "sha256": "c734d3ec06f3e2d6f40cf99e0412abbe4bfd8ce5ec27e786db4b01345c9ef641",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-chair.jpg",
+      "name": "Nine Chair",
+      "sourceFile": "nine-chair.png",
+      "shot": "005",
+      "sourceSha256": "5421d5fdb2d64fbb87051f8aad7f67f3a7ab366e9b7d0e4c63ff5e30d718f8dc",
+      "sha256": "45dffbc46e06329fb8d93dcd34daa4fe1844e19acf185be01f42913bfc7f783c",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-empty-seat.jpg",
+      "name": "Nine Empty Seat",
+      "sourceFile": "nine-empty-seat.png",
+      "shot": "006",
+      "sourceSha256": "b55551f30c7b5397f0afc58cb5f1f461740da9be3bf9c579d3135155cf5fc7bc",
+      "sha256": "ee959fecf299589bb5c2577cf3ef136f48db8573867cc3838316071054873bfa",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-mirror.jpg",
+      "name": "Nine Mirror",
+      "sourceFile": "nine-mirror.png",
+      "shot": "007",
+      "sourceSha256": "65644e9dc79de9babdbef3315a13bc1c0967f9f01d8daba0b950eded8705980a",
+      "sha256": "bb44ebbc5b85156729ec3d991febe5d7a97190ba79495935464636d9ac7d630c",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-long-way.jpg",
+      "name": "Nine Long Way",
+      "sourceFile": "nine-long-way.png",
+      "shot": "008",
+      "sourceSha256": "b170d9c36e3763b3eea46f33f3a49edefe643cee9ad3db5e3b8fc8528c486afd",
+      "sha256": "45d7979330ff6a1bd97984aecc0e7b21f3d80653d2e327f1f57a6163597661af",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-wave.jpg",
+      "name": "Nine Wave",
+      "sourceFile": "nine-wave.png",
+      "shot": "009",
+      "sourceSha256": "f9b4b091342097804bf48af59aface58a019041d66c04ba19a0d8012de773ca6",
+      "sha256": "85823327101c34c8dcbcb33a93657ad6604417e109187983dde209e490915e1e",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-flood.jpg",
+      "name": "Nine Flood",
+      "sourceFile": "nine-flood.png",
+      "shot": "010",
+      "sourceSha256": "db0924ce6fc649529c30b56fbbda7fb49e6bcdc16ad9771883d72479f0dd5fb3",
+      "sha256": "b4888abb3fe066ee0a5ce8b3426883b39ba7bbf4aaf695c2a3c27c307223784f",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-ticket.jpg",
+      "name": "Nine Ticket",
+      "sourceFile": "nine-ticket.png",
+      "shot": "011",
+      "sourceSha256": "aca49adc8486ada5977a801c48909423faf41337229ebde028e1790ea9691bab",
+      "sha256": "dfba7d734b1ac6e09a829a8f9dd7bdbebdfab9ad2170e3c17a31533cafa79f6a",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-kite.jpg",
+      "name": "Nine Kite",
+      "sourceFile": "nine-kite.png",
+      "shot": "012",
+      "sourceSha256": "eed315fa17cde3473fb7e22fc0016d2a6fe4542945d2c2bb10448bc324dfa8d6",
+      "sha256": "591cfb373f82e077e7546b36d59019b3e3b32880288d3b8a565e837097516874",
+      "dimensions": [
+        2944,
+        1648
+      ]
     }
   ]
 }
