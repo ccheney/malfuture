@@ -266,6 +266,18 @@
         2944,
         1648
       ]
+    },
+    {
+      "file": "nine-running.jpg",
+      "name": "Running alongside the tram",
+      "sourceFile": "Close_side_view_at_platform_height_gray_early_morning_rain._A_bbf7d6ca-6b0f-4b1b-b168-e28481074d39_2.png",
+      "shot": "002 alternate",
+      "sourceSha256": "cd938c2f72a8090f9efa5f205e6562539a260e4d6ca11b8b51d80253cc9050cf",
+      "sha256": "34b4dac413048eed1f6c4f6c7c8ab306b73f4af873c398ca211094a5cd50cb6c",
+      "dimensions": [
+        2944,
+        1648
+      ]
     }
   ]
 }

@@ -728,7 +728,7 @@ test('briefings show both lists without disclosures and only a lost transmission
 
 test('all campaign still changes use speech cues, and missing art never interrupts the track', () => {
   const planned = new Set(Object.values(pictureCuts).flatMap((entries) => entries.map((entry) => String(entry[1]))));
-  assert.equal(planned.size, 85);
+  assert.equal(planned.size, 86);
   for (const stem of installed) {
     assert.ok(planned.has(stem));
     assert.ok(readFileSync(join(ROOT, 'assets/campaign/broadcasts', stem + '.jpg')).length > 20000);
@@ -747,6 +747,12 @@ test('all campaign still changes use speech cues, and missing art never interrup
   const opening = sceneTrack('of-01-red-bathing-cap');
   const frames = timedPictures(opening, planned);
   assert.equal(frames.length, 10);
+  assert.deepEqual(
+    frames.slice(0, 5).map((f) => f.art),
+    ['nine-platform', 'nine-running', 'nine-hood', 'nine-brake', 'nine-evacuation']
+  );
+  const inside = frames.find((f) => f.art === 'of-01-red-bathing-cap')!;
+  assert.equal(inside.startMs, opening.cues.find((c) => c.speaker === 'Number Nine Driver')!.startMs);
   assert.equal(
     frames.find((f) => f.art === 'nine-chair')?.startMs,
     opening.cues.find((c) => c.text.includes('kitchen chairs'))?.startMs
