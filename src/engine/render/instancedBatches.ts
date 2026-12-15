@@ -7,6 +7,7 @@
 import { gatherCrystalInstances } from './crystalBatches.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
 import { CHUNK_GRID, ChunkMask } from './chunkMask.js';
+import { CUTAWAY_STYLE, indexCampaignCutaways, isCampaignArchitecture } from './campaignCutaways.js';
 import { indexGroundCover, releaseGroundCover } from './groundCover.js';
 import { variantSource, softScenery } from '../../assets/environment/catalog.js';
 import { ClipPlanes, frameViews, packVisibleProps, propRadius } from './propCulling.js';
@@ -341,6 +342,7 @@ export const instancedBatchesMethods = {
     // A replay restore advances it past both timelines.
     if (sim.propsVersion === undefined ? !sim.propsDirty : sim.propsVersion === this._lastPropsVersion) return;
     if (sim.propsVersion !== undefined) this._lastPropsVersion = sim.propsVersion;
+    let rebuildCutaways = false;
 
     for (let b = 0; b < this._propBatches.length; b++) {
       const batch = this._propBatches[b];
@@ -348,6 +350,7 @@ export const instancedBatchesMethods = {
       const chunks = batch.chunks;
       if (!chunks) continue;
       const scaleMult = batch.scaleMult ?? 1.0;
+      const architecture = isCampaignArchitecture(batch.type);
 
       let dirty = false;
       for (let c = 0; c < chunks.length; c++) {
@@ -362,7 +365,14 @@ export const instancedBatchesMethods = {
           const wz = p.z ?? 0;
           const sc = p.state === 'destroyed' || p.state === 'collapsing' ? 0.0 : (p.scale ?? 1.0) * scaleMult;
           const yaw = p.yaw ?? 0;
-          const styleIdx = p.colorStyle !== undefined && Number.isFinite(p.colorStyle) ? p.colorStyle : -1.0;
+          // Ignore the temporary screen-door style on unrelated prop revisions.
+          // The cutaway restores the latest source palette when the actor moves.
+          const styleIdx =
+            architecture && data[o + 6] === CUTAWAY_STYLE
+              ? CUTAWAY_STYLE
+              : p.colorStyle !== undefined && Number.isFinite(p.colorStyle)
+                ? p.colorStyle
+                : -1.0;
           if (
             data[o] !== Math.fround(wx) ||
             data[o + 1] !== Math.fround(wy) ||
@@ -384,8 +394,10 @@ export const instancedBatchesMethods = {
 
       if (dirty) {
         batch._dirty = true;
+        if (architecture) rebuildCutaways = true;
       }
     }
+    if (rebuildCutaways) indexCampaignCutaways(this);
   },
 
   _prepareVisiblePropBatches(

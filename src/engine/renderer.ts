@@ -1538,7 +1538,7 @@ export class ComicRenderer {
         this._lastShadowSunZ = this.sunDir[2];
       }
     }
-    updateGroundCover(this, drawList, uiState, sim?.terrainVersion);
+    updateGroundCover(this, drawList, uiState, sim?.terrainVersion, camera);
     this._prepareVisiblePropBatches(camBounds, shadowBounds, camera);
     if (drawShadows) this._drawShadowPass(drawList, sim, time);
     this._drawGBufferPass(drawList, sim, camera, time, uiState);
