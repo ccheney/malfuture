@@ -1,5 +1,7 @@
 # Campaign locales and accessible transcripts verification
 
+> This report records a previous revision. See the [integration review](../integration-review.md) for current playthroughs, voice counts and release gaps.
+
 All eight supported locales (`en`, `de`, `es`, `ja`, `ko`, `ru`, `uk`, `zh-CN`) pass parity, accessible transcript, offline reading, single-locale desktop voice packaging, layout budget, and spoiler exclusion checks for *MALFUTURE: The Last District* (GitHub issue #409).
 
 ## Coverage across all eight locales

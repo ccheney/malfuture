@@ -4,6 +4,10 @@
 
 ---
 
+## Playtest status
+
+See the [live integration review](integration-review.md) for measured mission times, story coverage and release gaps. The feature list below describes the target release. The route probe can currently complete many missions without their full scripted challenges.
+
 ## The Last District
 
 > The last evacuation ship left Vesper eighty-three years ago. The machines at the docks still keep a lane clear for ambulances.
@@ -26,7 +30,7 @@
 - **Day 12 relay, the Fracture, and ten Last Lift endings:** Play any command's final approach (`04:10` → `05:02` radio chain) into the Pentad Joint Yard, choose between two passenger manifests on your road, and carry your command's closing beat into post-Fracture orbit.
 - **Earned plans & non-destructive replays:** Each command unlocks units, structures, and tiers chapter by chapter. Replaying an earlier mission uses that chapter's historical roster without erasing later unlocks, discoveries, or canonical endings; retrying a checkpoint never pays side-job rewards twice.
 - **Living surface & unbroken Vesper horizon:** Pre-Fracture chapters render Vesper's intact continuous coastal sky and receding city horizon, transitioning through the rising sky to the familiar fractured orbital skirmish backdrop only at the Fracture—leaving all existing skirmish and multiplayer maps unchanged.
-- **Offline, localized, and accessible:** All eight launch languages (`en`, `de`, `es`, `ja`, `ko`, `ru`, `uk`, `zh-CN`) include 327 localized campaign strings, silent-mode visual equivalents and captions, non-color timed action indicators, reduced-motion broadcast transcripts, full keyboard navigation, and complete offline playback without external services.
+- **Offline, localized, and accessible:** The catalogs for the eight launch languages (`en`, `de`, `es`, `ja`, `ko`, `ru`, `uk`, `zh-CN`) include 327 campaign keys each. The new radio performances and chapter closings are in English. Some live labels and mission directions still need translations.
 
 ---
 
@@ -39,8 +43,8 @@ Every campaign audio file, visual plate, and 3D prop is packaged locally in the 
 | Campaign Score Tracks | 11 MP3s | `assets/music/campaign/*.mp3` · [`provenance.json`](../../assets/music/campaign/provenance.json) · [`score-production.md`](score-production.md) | 14.01 MiB | Suno `v6` original generations (10 credits in `#346` + 1 reused from `#328`; LUFS-leveled, Fracture-only 3-note chime strictly isolated to `fracture-containment-coda.mp3`) |
 | Audited Library Score Reuse | 46 tracks | `assets/music/*.mp3` (existing soundtrack catalog) | Shared (0 added) | Existing shipped MALFUTURE soundtrack audited for LUFS/true-peak balance and runtime gain trim |
 | Campaign SFX, Ambience & Chimes | 45 MP3s | `assets/sfx/campaign/*.mp3` · [`provenance.json`](../../assets/sfx/campaign/provenance.json) · [`sfx-production.md`](sfx-production.md) | 3.78 MiB | ElevenLabs MCP local synthesis (`flow 8I0ZKljx2eMMrP8L69N5` + `#328` bases); includes 5 two-note faction chimes, 1 Fracture-only 3-note chime, and viewpoint acoustic derivations |
-| Campaign Voice Cast Recordings | 75 MP3s (18 roles / 16 voices) | `assets/sfx/voices/en/campaign/*.mp3` · [`provenance.json`](../../assets/sfx/voices/en/campaign/provenance.json) · [`voice-casting.md`](voice-casting.md) | 5.47 MiB (`en`/web); 0 MiB on non-`en` slim desktop | ElevenLabs MCP Starter commercial local synthesis (`eleven_flash_v2_5`, `flow pRUcXEmpdNppwtKXbNm2`); non-`en` slim desktop bundles prune `en` audio and render full localized timed transcripts automatically |
-| Procedural Scene Props | 15 GPU meshes | `src/assets/campaign/props.ts` (2,882 tris total; max 312 tris/prop) | Procedural (0 external media) | Authored procedural WebGL2 geometry validated for >= 3.0:1 contrast across standard, dark, and deuteranopia/protanopia/tritanopia views |
+| Campaign Voice Cast Recordings | 75 MP3s (18 roles / 16 voices) | `assets/sfx/voices/en/campaign/*.mp3` · [`provenance.json`](../../assets/sfx/voices/en/campaign/provenance.json) · [`voice-casting.md`](voice-casting.md) | 5.44 MiB (`en`/web); 0 MiB on non-`en` slim desktop | ElevenLabs MCP Starter commercial local synthesis (`eleven_flash_v2_5`, `flow pRUcXEmpdNppwtKXbNm2`); single-language builds outside English omit this directory and retain written briefings |
+| Procedural Scene Props | 15 standard props plus Gate 47 and two coaches | `src/assets/campaign/props.ts` (2,882 triangles in the original set and 696 on the clock) | Procedural (0 external media) | The original set has contrast checks. [May and Brother](../../src/assets/campaign/shiftBuses.ts) use 808 and 862 triangles. |
 | Art Kit & Horizon Reference Plates | 10 PNGs (1280×720) | `docs/art-references/campaign/{readability,horizons}/*.png` · [`art-kit.md`](art-kit.md) | Docs only (not shipped in runtime `dist/`) | Captured locally via `tools/capture-campaign-art-kit.mjs` from the live WebGL2 renderer |
 | Campaign Locale Catalogs | 8 JSONs (327 keys each) | `src/i18n/locales/{en,de,es,ja,ko,ru,uk,zh-CN}/campaign.json` | Bundled per locale chunk | Authored in-repo; slim desktop builds (`MALFUTURE_BUNDLE_LOCALE=<locale>`) ship only the target locale chunk |
 
@@ -59,7 +63,7 @@ Campaign profiles use a dedicated versioned envelope (`schemaVersion: 1`) comple
 ### Automated Crash & Corruption Recovery
 1. **Interrupted write recovery:** Every save writes a verified shadow copy to `.bak` before replacing the primary key. If a browser tab closes or desktop app loses power mid-write, startup automatically promotes the last committed `.bak` envelope and persists the repaired primary copy.
 2. **Corrupt payload quarantine:** If both primary and backup payloads are damaged beyond repair, the raw payload is preserved verbatim under `malfuture.campaignProfiles.v1.quarantine` for manual inspection while starting cleanly with fresh command profiles—never blocking app launch or skirmish play.
-3. **Interrupted mid-mission runs:** Any mission left active during an unexpected exit is marked `interrupted` on next startup so the player can either **Resume Checkpoint** (restoring exact deterministic simulation & scenario state without duplicate reward payouts) or **Restart Chapter** cleanly.
+3. **Interrupted mid-mission runs:** Older records that contain a checkpoint label without a matching world snapshot offer a fresh deployment with a notice. New saves include a checksummed checkpoint bundle. Any mission left active during an unexpected exit is marked `interrupted` on next startup so the player can either **Resume Checkpoint** (restoring exact deterministic simulation & scenario state without duplicate reward payouts) or **Restart Chapter** cleanly.
 
 ---
 
@@ -70,4 +74,4 @@ Campaign profiles use a dedicated versioned envelope (`schemaVersion: 1`) comple
 - **Simulation & Networking (`src/game/simulation.ts`, `src/game/sim/netCommands.ts`, `src/net/netSync.ts`):** Campaign logic executes only when `sim.campaignRuntime !== null` in single-player campaign sessions. All six competitive modes (`skirmish`, `siege_protocol`, `monolith_siege`, `superweapon_race`, `nomadic_mcv`, `tactical_gauntlet`), multiplayer lobbies, guest command allowlists, and binary/delta network snapshots reject every `campaign_*` command and omit the `campaign` payload field completely.
 - **Renderer (`src/engine/renderer.ts`, `src/engine/render/livingSurface.ts`):** Living-surface horizon rendering activates exclusively on `isCampaignMap === true` maps; every skirmish and multiplayer map renders the original fractured orbital rim, space sky, homeworld, and orbital islands verbatim.
 - **Persistence (`src/game/storageManager.ts`):** Clearing or rolling back `malfuture.campaignProfiles.v1*` keys resets only campaign state and leaves all skirmish saves, replays, preferences, and desktop updater metadata untouched.
-- **Desktop Packaging (`vite.config.ts`, `tools/release/desktop.mjs`):** All 32 locale/platform desktop installer targets, updater manifests (`latest-<locale>.json`), and Ed25519 signature checks pass unchanged (`bun run verify:release` + `cargo test`).
+- **Desktop Packaging (`vite.config.ts`, `tools/release/desktop.mjs`):** The multilingual desktop frontend includes the English recordings. Separate single-language frontends retain only the selected voice directory. Native signing and update tests are a separate release step.

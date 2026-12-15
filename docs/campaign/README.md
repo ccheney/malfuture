@@ -46,6 +46,8 @@ Start anywhere. Each book covers the same twelve days in nine missions. Ironbloo
 
 ## Reading the campaign
 
+The [integration review](integration-review.md) compares the playable routes with this book and lists the remaining live checks for each chapter.
+
 [The history of Vesper](vesper.md) goes back to the people who built the ring-cities. Read through the return of the Nine for the common briefing. Then pick a command above. The [three broadcasts](interludes.md) play before the first order, after mission four and at the vote in mission seven.
 
 Each command book has nine short chapters. The map links open the full assignments, including optional errands, scenes and consequences. After missions one, four and seven the player can go home for a shorter job. The field guide distinguishes [the game's existing materials from proposed scripts, recordings and artwork](operations/field-guide.md#boundaries-of-the-proposal).

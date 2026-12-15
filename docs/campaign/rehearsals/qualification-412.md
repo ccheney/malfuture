@@ -1,5 +1,7 @@
 # Qualification Report — MALFUTURE: The Last District (#412)
 
+> This report records a previous revision. See the [integration review](../integration-review.md) for current playthroughs, voice counts and release gaps.
+
 *Web and offline desktop release-candidate qualification across all 45 chapters, 5 walkable homes, 10 Last Lift endings, and 8 launch locales.*
 
 - **Source prose:** [`docs/campaign/README.md`](../README.md) · [`docs/campaign/progression.md`](../progression.md) · [`docs/campaign/notes.md`](../notes.md) · [`docs/campaign/operations/README.md`](../operations/README.md)
