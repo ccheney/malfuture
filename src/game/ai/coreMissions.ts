@@ -1,4 +1,6 @@
 /** Singularity Core movement. All orders go through the same commands as a player. */
+import { isSupportVehicle } from '../sim/supportOrders.js';
+import { CORE_SOCKET_DISTANCE } from '../sim/commandCore.js';
 import { UNITS } from '../config.js';
 import { getBuildingEdgeDist } from '../worldSystemHelpers.js';
 import { isEnemyTeamFor } from './aiHelpers.js';
@@ -65,6 +67,50 @@ export function finalCoreVault(
   if (signal?.socketBuildingId == null) return null;
   const vault = snap.knownEnemyBuildings.get(signal.socketBuildingId);
   return vault && vault.team === signal.socketTeam && (vault.type === 'yard' || vault.type === 'tech') ? vault : null;
+}
+
+/** Only risk retiring the flagship when that very transaction starts
+ * Ascendance. A rival holding one other Core keeps our hull in the field. */
+export function returnFinalCommandCore(
+  sim: AISimulationLike,
+  unit: AIUnitState,
+  buildings: readonly AIBuildingState[],
+  snap: Partial<AIPerceptionSnapshot> | null | undefined
+): boolean {
+  if (unit.type !== 'leviathan' || unit.hasRelicId == null) return false;
+  const cores = accountedCores(sim, snap);
+  if (!cores) return false;
+  const alliance = sim.teams?.[unit.team]?.allianceTeam ?? unit.team;
+  for (const core of cores) {
+    if (core.id === unit.hasRelicId) continue;
+    if (
+      core.socketBuildingId == null ||
+      core.socketTeam < 0 ||
+      (sim.teams?.[core.socketTeam]?.allianceTeam ?? core.socketTeam) !== alliance
+    )
+      return false;
+  }
+  const vaults = buildings.filter(
+    (b) =>
+      b.team === unit.team &&
+      b.hp > 0 &&
+      !b.packing &&
+      (b.buildProgress ?? 1) >= 1 &&
+      (b.type === 'yard' || b.type === 'tech')
+  );
+  if (!vaults.length) return false;
+  vaults.sort((a, b) => getBuildingEdgeDist(unit.x, unit.z, a) - getBuildingEdgeDist(unit.x, unit.z, b));
+  const nearest = vaults[0];
+  if (getBuildingEdgeDist(unit.x, unit.z, nearest) <= CORE_SOCKET_DISTANCE)
+    return !!sim.executeNetCommand?.(unit.team, 'decommissionLeviathan', { unitId: unit.id });
+  if (
+    unit.state !== 'MOVING' ||
+    !unit.moveGoal ||
+    getBuildingEdgeDist(unit.moveGoal.x, unit.moveGoal.z, nearest) > CORE_SOCKET_DISTANCE
+  ) {
+    deliverCore(sim, unit, vaults, undefined);
+  }
+  return true;
 }
 
 /** When one or two cores are still loose, a second runner can finish the set. */
@@ -165,7 +211,7 @@ export function deliverCore(
       unit.moveGoal &&
       !unit.waypoints?.length &&
       hasRoute(unit) &&
-      getBuildingEdgeDist(unit.moveGoal.x, unit.moveGoal.z, b) <= 4.5
+      getBuildingEdgeDist(unit.moveGoal.x, unit.moveGoal.z, b) <= CORE_SOCKET_DISTANCE
     )
       return prior;
     vaults.push(b);
@@ -183,7 +229,7 @@ export function deliverCore(
     // That also clears attack waypoints, patrols, and pending engineer orders.
     sim.issueMove?.(ids, vault.x, vault.z, { attackMove: false });
     const goal = unit.moveGoal;
-    if (hasRoute(unit) && (!goal || getBuildingEdgeDist(goal.x, goal.z, vault) <= 4.5)) {
+    if (hasRoute(unit) && (!goal || getBuildingEdgeDist(goal.x, goal.z, vault) <= CORE_SOCKET_DISTANCE)) {
       return { role: 'return', relicId, retryAt: now, goal };
     }
   }
@@ -227,6 +273,7 @@ export function chooseCoreRun(
         u.type === 'salvager' ||
         u.type === 'mcv' ||
         u.isMcv ||
+        isSupportVehicle(u.type) ||
         u.type === 'towrig'
       )
         continue;

@@ -1,3 +1,4 @@
+import { isSupportVehicle } from '../sim/supportOrders.js';
 import { BUILDINGS, UNITS } from '../config.js';
 import type { EntityLossRecord } from '../types.js';
 import type {
@@ -102,10 +103,10 @@ function anticipate(row: Contact): void {
 }
 
 export function countUnitThreat(out: Counts, u: KnownEnemyUnit, weight = 1): void {
+  if (isSupportVehicle(u.type)) return;
   if (u.flying || UNITS[u.type]?.flying) out.air += weight;
   if (u.type === 'swarmer') out.swarm += weight;
-  if (u.type === 'leviathan') out.heavy += 3 * weight;
-  else if (u.type === 'tank' || u.type === 'siege' || u.type === 'railgun') out.heavy += weight;
+  if (u.type === 'tank' || u.type === 'siege' || u.type === 'railgun') out.heavy += weight;
   if (u.type === 'siege') out.siege += 2 * weight;
   else if (u.type === 'railgun') out.siege += weight;
   if (u.type === 'droid' || u.type === 'rocket' || u.type === 'purge' || u.type === 'engineer') out.infantry += weight;
@@ -202,7 +203,7 @@ export class EnemyIntel {
       row.local = Math.max(row.local, local * weight);
       row.proximity = Math.max(row.proximity, proximity * weight);
       if ('threatValue' in asset) {
-        row.soldiers++;
+        if (!isSupportVehicle(asset.type)) row.soldiers++;
         row.force += asset.threatValue * proximity;
         countUnitThreat(row.pressure, asset, proximity);
         if (local) countUnitThreat(row.defense, asset, local);

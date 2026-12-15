@@ -203,7 +203,8 @@ function summarizeForceComposition(
     const def = UNITS[t] as { category?: string; flying?: boolean; air?: boolean } | undefined;
     if (t === 'harvester' || t === 'salvager' || t === 'mcv') economic++;
     else if (def?.flying || def?.air || def?.category === 'air' || t === 'gunship') air++;
-    else if (t === 'engineer' || t === 'towrig' || t === 'empwalker') specialist++;
+    else if (t === 'engineer' || t === 'towrig' || t === 'empwalker' || t === 'leviathan' || t === 'logistics')
+      specialist++;
     else if (def?.category === 'vehicle' || t === 'tank' || t === 'siege' || t === 'railgun' || t === 'flamer') armor++;
     else infantry++;
   }

@@ -227,3 +227,27 @@ test('only revealed sleeper pods count, and a pod attached to a building counts 
   assert.equal(at(1).defense.sleepers, 2);
   assert.equal(ai.observedThreats.sleepers, 2);
 });
+
+test('only visible active support increases the estimated threat of covered attackers, once per service', () => {
+  const { group, ai, at } = scouting();
+  const tank = group(1, 'tank', 62)[0];
+  const weight = (id: number) => ai.getSnapshot().knownEnemyUnits.get(id)?.threatValue;
+  at(1);
+  const base = weight(tank.id)!;
+  const [rig] = group(1, 'logistics', 64);
+  const [flagship, other] = group(1, 'leviathan', 78, 2);
+  at(2);
+  assert.equal(weight(flagship.id), 0);
+  assert.equal(weight(rig.id), 0);
+  const reinforced = weight(tank.id)!;
+  assert.ok(reinforced > base);
+  other.empTimer = 1;
+  at(3);
+  assert.equal(weight(tank.id), reinforced);
+  flagship.stealthed = true;
+  at(4);
+  assert.ok(weight(tank.id)! > base && weight(tank.id)! < reinforced);
+  rig.x = 84;
+  at(5);
+  assert.equal(weight(tank.id), base);
+});

@@ -271,7 +271,7 @@ function sendGuard(
       const gap = distance(e, u);
       if (gap < (u.weapon?.minRange ?? 0)) return false;
       if (gap > (u.type === 'gunship' ? 42 : (u.weapon?.range ?? 10) + 11)) return false;
-      return distance(site, e) <= 26 || e.type === 'siege' || e.type === 'leviathan';
+      return distance(site, e) <= 26 || e.type === 'siege';
     });
     if (target) {
       if (u.attackTargetId !== target.id || u.waypoints?.length) {

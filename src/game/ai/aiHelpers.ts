@@ -3,6 +3,7 @@
  * and squad-commander layers.
  */
 
+import { isSupportVehicle } from '../sim/supportOrders.js';
 import { TILE_SIZE } from '../../engine/math.js';
 import type { AISimulationLike } from './perception.js';
 
@@ -12,7 +13,7 @@ export function openingCombatLimit(difficulty: string, time: number): number {
 }
 
 export function countsTowardCombatLimit(type: string): boolean {
-  return type !== 'harvester' && type !== 'salvager' && type !== 'mcv';
+  return type !== 'harvester' && type !== 'salvager' && type !== 'mcv' && !isSupportVehicle(type);
 }
 
 function getTeamAlliance(sim: AISimulationLike | null | undefined, teamId: number): number | undefined {

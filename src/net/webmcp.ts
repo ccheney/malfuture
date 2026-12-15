@@ -48,6 +48,8 @@ import type {
   WorldGraph,
 } from '../game/types.js';
 import type { MapDataFields } from '../game/map/constants.js';
+import { commandCoreOffer } from '../game/sim/commandCore.js';
+import { isSupportVehicle } from '../game/sim/supportOrders.js';
 import { getSceneKitLore } from '../game/mapObjects.js';
 import { getSceneKitById } from '../game/map/sceneKits/index.js';
 import { ROAD_LINK_CLASSES } from '../game/map/worldGraph.js';
@@ -2071,8 +2073,17 @@ export function buildVisibleSnapshot(
     const state: 'ground' | 'carried' | 'socketed' = isSocketed ? 'socketed' : isCarried ? 'carried' : 'ground';
     const isOwnTeam = ownerTeam === localTeam;
     const isFriendly = ownerTeam !== null && isAllyOrOwn(sim, localTeam, ownerTeam);
-    const actionHint =
-      state === 'ground'
+    const installed =
+      isCarried &&
+      (ownUnits.some((u) => u.id === rawR.carrierId && u.type === 'leviathan') ||
+        visibleEnemyUnits.some((u) => u.id === rawR.carrierId && u.type === 'leviathan'));
+    const actionHint = installed
+      ? isOwnTeam
+        ? 'Installed in fleet command. Decommission beside your Yard or Tech Lab to restore vault bonuses.'
+        : isFriendly
+          ? 'Installed in allied fleet command.'
+          : 'Installed in hostile fleet command. Destruction releases the Core.'
+      : state === 'ground'
         ? 'HIGH PRIORITY: Send unit with pickupRelic (or move within 3u), then escort carrier back to your Yard or Tech Lab to socket.'
         : state === 'carried'
           ? isOwnTeam
@@ -3765,7 +3776,8 @@ export class WebMcpBridge {
         const units = snap.ownUnits.filter((u) => {
           if (idleOnly && !u.isIdle) return false;
           if (cat === 'worker') return u.type === 'harvester' || u.type === 'salvager';
-          if (cat === 'combat') return u.type !== 'harvester' && u.type !== 'salvager' && u.type !== 'mcv';
+          if (cat === 'combat')
+            return u.type !== 'harvester' && u.type !== 'salvager' && u.type !== 'mcv' && !isSupportVehicle(u.type);
           if (cat === 'droid' || cat === 'vehicle') return u.category === cat;
           return true;
         });
@@ -4049,10 +4061,21 @@ export class WebMcpBridge {
         const units = wantUnits
           ? resolveFactionDefs(getFactionUnitOrder(teamFaction), resolveUnitDef)
               .map((def) => {
-                const evalInfo = evaluateBuildCosts(def, 'unit');
-                const popCost = def.popCost ?? 1;
+                const offer = def.id === 'leviathan' ? commandCoreOffer(sim, localTeam) : null;
+                const evalInfo = evaluateBuildCosts(
+                  offer ? { ...def, cost: offer.cost, alloyCost: offer.alloyCost } : def,
+                  'unit'
+                );
+                if (offer?.coreId === null) {
+                  evalInfo.prereqsMet = false;
+                  evalInfo.missingPrereqs.push('singularity_core');
+                }
+                const popCost = offer?.popCost ?? def.popCost ?? 1;
                 const popBlocked = Boolean(
-                  popUsage && popUsage.cap > 0 && popUsage.used + popUsage.queued + popCost > popUsage.cap
+                  popCost > 0 &&
+                  popUsage &&
+                  popUsage.cap > 0 &&
+                  popUsage.used + popUsage.queued + popCost > popUsage.cap
                 );
                 const canQueue =
                   typeof sim.canQueueProduction === 'function'
@@ -4085,7 +4108,12 @@ export class WebMcpBridge {
                       alloyCost: evalInfo.alloyCost,
                       buildTime: def.buildTime,
                       popCost,
-                      ...buildPrereqStatusFields(def.prereq, evalInfo, canQueue, unavailableReason),
+                      ...buildPrereqStatusFields(
+                        offer && offer.coreId !== 0 ? [...def.prereq, 'singularity_core'] : def.prereq,
+                        evalInfo,
+                        canQueue,
+                        unavailableReason
+                      ),
                     };
               })
               .filter(matchesOptionFilters)
@@ -5346,7 +5374,7 @@ export class WebMcpBridge {
       {
         name: 'issue_unit_order',
         description:
-          'Issue tactical orders (move, attackMove, patrol, stop, attackTarget, harvest, salvage, capture, pickupRelic, dropRelic, garrison, ungarrison, setStance) to owned units. move/attackMove/patrol accept EITHER world (x, z) OR tile (tx, tz). harvest auto-targets the nearest visible crystal field if coords are omitted. unitIds accepts an integer array or "army" | "combat" | "idle" | "scouts" | "group:<name>".',
+          'Issue tactical orders (move, attackMove, patrol, stop, attackTarget, harvest, salvage, capture, pickupRelic, dropRelic, decommissionLeviathan, garrison, ungarrison, setStance) to owned units. move/attackMove/patrol accept EITHER world (x, z) OR tile (tx, tz). harvest auto-targets the nearest visible crystal field if coords are omitted. unitIds accepts an integer array or "army" | "combat" | "idle" | "scouts" | "group:<name>".',
         inputSchema: {
           type: 'object',
           properties: {
@@ -5354,7 +5382,7 @@ export class WebMcpBridge {
               type: ['array', 'string'],
               items: { type: 'integer' },
               description:
-                'Owned unit IDs array, or "army" (all combat units), "combat", "idle", "scouts", or "group:<name>"',
+                'Owned unit IDs array, or "army" (includes repair rigs and fleet command), "combat" (excludes both), "idle", "scouts", or "group:<name>"',
             },
             order: {
               type: 'string',
@@ -5369,6 +5397,7 @@ export class WebMcpBridge {
                 'capture',
                 'pickupRelic',
                 'dropRelic',
+                'decommissionLeviathan',
                 'garrison',
                 'ungarrison',
                 'setStance',
@@ -5435,7 +5464,13 @@ export class WebMcpBridge {
           const sel = input.unitIds.trim().toLowerCase();
           const allOwn = (sim.units || []).filter((u) => u && u.hp > 0 && u.team === localTeam);
           if (sel === 'army' || sel === 'combat') {
-            matchedOwnUnits = allOwn.filter((u) => u.type !== 'harvester' && u.type !== 'salvager' && u.type !== 'mcv');
+            matchedOwnUnits = allOwn.filter(
+              (u) =>
+                u.type !== 'harvester' &&
+                u.type !== 'salvager' &&
+                u.type !== 'mcv' &&
+                (sel === 'army' || !isSupportVehicle(u.type))
+            );
           } else if (sel === 'idle') {
             matchedOwnUnits = allOwn.filter(
               (u) =>
@@ -5741,6 +5776,13 @@ export class WebMcpBridge {
             moveTarget = { x: chosen.x, z: chosen.z };
             cmd = 'pickupRelic';
             payload = { unitIds: ownIds, relicId: chosen.id };
+            break;
+          }
+          case 'decommissionLeviathan': {
+            if (!Array.isArray(input.unitIds) || input.unitIds.length !== 1 || matchedOwnUnits[0]?.type !== 'leviathan')
+              return { ok: false, error: 'Select exactly one owned fleet command vehicle.' };
+            cmd = 'decommissionLeviathan';
+            payload = { unitId: ownIds[0] };
             break;
           }
           case 'dropRelic': {

@@ -59,7 +59,7 @@ export function planTimedAssault(
   for (const u of ready) {
     const speed = Math.max(1, u.speed || UNITS[u.type]?.speed || 4);
     arrivals.push((Math.max(0, distance(u) - 16) * (u.flying ? 1 : 1.25)) / speed);
-    if (u.type === 'siege' || u.type === 'railgun' || u.type === 'leviathan') siege++;
+    if (u.type === 'siege' || u.type === 'railgun') siege++;
   }
   arrivals.sort((a, b) => a - b);
   // Allow for a slow artillery line without letting an isolated straggler
@@ -105,8 +105,7 @@ export function planTimedAssault(
   // is worth a short wait at a well-defended site. Never wait on empty stores.
   const incoming = ts.queues?.vehicle?.some(
     (item) =>
-      (item.type === 'siege' || item.type === 'railgun' || item.type === 'leviathan') &&
-      item.buildTime - item.progress <= Math.min(18, slack - 30)
+      (item.type === 'siege' || item.type === 'railgun') && item.buildTime - item.progress <= Math.min(18, slack - 30)
   );
   const canTrain =
     !ts.lowPower &&
@@ -184,7 +183,7 @@ export function columnSpeed(
       v.hasRelicId != null ||
       !v.waypoints?.length ||
       v.stuckTimer > 0.5 ||
-      (v.type !== 'siege' && v.type !== 'railgun' && v.type !== 'leviathan' && v.type !== 'tank')
+      (v.type !== 'siege' && v.type !== 'railgun' && v.type !== 'tank')
     )
       continue;
     const dx = u.x - v.x,
@@ -229,7 +228,7 @@ export function clearApproach(
   if (!end || Math.hypot(end.x - target.x, end.z - target.z) > 18) return false;
   if (unit.attackTargetId != null) return !!unit.waypoints?.length;
   const range = unit.weapon.range;
-  const artillery = unit.type === 'siege' || unit.type === 'railgun' || unit.type === 'leviathan';
+  const artillery = unit.type === 'siege' || unit.type === 'railgun';
   const reach = range + (artillery ? 6 : 4);
   let best: VisibleEnemyLike | undefined;
   let score = Infinity;

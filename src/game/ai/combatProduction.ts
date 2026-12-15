@@ -1,8 +1,8 @@
-import { isAllowedForFaction, resolveUnitDef, UNITS } from '../config.js';
+import { isAllowedForFaction, resolveUnitDef } from '../config.js';
 import type { UnitDef } from '../types.js';
 import type { CounterPlan } from './counterProduction.js';
 
-const CORE_COMBAT_UNITS = new Set(['tank', 'siege', 'railgun', 'swarmer', 'empwalker', 'gunship', 'leviathan']);
+const CORE_COMBAT_UNITS = new Set(['tank', 'siege', 'railgun', 'swarmer', 'empwalker', 'gunship']);
 
 export function isCoreCombatUnit(type: string): boolean {
   return CORE_COMBAT_UNITS.has(type);
@@ -20,7 +20,6 @@ interface ArmyPlan {
   tech: boolean;
   canAddGunship: boolean;
   patrolSize: number;
-  leviathanCap: number;
   population: number;
   credits: number;
   alloy: number;
@@ -88,14 +87,6 @@ export function nextCombatPurchase(plan: ArmyPlan): CombatPurchase | null {
     // perimeter walls. Keep a line of armor in front of the siege vehicles.
     const battery = breach ? Math.min(6, 1.5 + size * 0.12 + fortified) : fortified;
     consider('siege', size * (0.09 + fortified * 0.06) + battery, breach && !counts.tank ? 0.28 : 1);
-    if (size >= 12 && plan.leviathanCap > 0) {
-      // Once there is an escort, value the command vehicle by the number
-      // of tanks it displaces. A one-unit gap otherwise loses every time
-      // the front needs two replacement tanks.
-      const escorted = counts.tank >= 2 && (counts.siege || counts.railgun);
-      const weight = escorted ? (UNITS.leviathan.popCost ?? 1) / (UNITS.tank.popCost ?? 1) : 1;
-      consider('leviathan', Math.min(plan.leviathanCap, 1 + Math.floor(size / 30)), weight);
-    }
   }
   if (plan.radar) {
     consider('swarmer', size * (faction === 'chitin' ? 0.11 : 0.07) + jets + (harassment ? 0.7 : 0));

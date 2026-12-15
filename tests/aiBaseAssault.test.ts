@@ -68,6 +68,64 @@ function battlefield() {
   return { sim, home, exposed, army, perception, cmd, brain, moves, attacks };
 }
 
+test('AI deploys logistics and fleet command behind armor, then withdraws damaged support', () => {
+  const { sim, home, army, cmd, perception, moves } = battlefield();
+  const rig = squad(0, 'logistics', 1, 51)[0];
+  const lev = squad(0, 'leviathan', 1, 52)[0];
+  lev.hasRelicId = 777;
+  sim.buildings = [home];
+  for (const u of army) {
+    u.x += 50;
+    u.state = 'ATTACK_MOVE';
+    cmd.lastWaveIds.add(u.id);
+  }
+  sim.units = [...army, rig, lev];
+  sim.unitById = new Map(sim.units.map((u) => [u.id, u]));
+  sim.relics = { relics: [{ id: 777, carrierId: lev.id, carrierTeam: 0, x: lev.x, z: lev.z }] };
+  const advance = () => {
+    moves.length = 0;
+    cmd.secureCarriers();
+    cmd.update(1, perception.perceive(true));
+  };
+  const orders = (unit: AIUnitState) => moves.filter((m) => m.ids.includes(unit.id));
+  advance();
+  assert.equal(assaultPower([rig, lev]), 0);
+  assert.equal(cmd.relicAssignments.has(lev.id), false);
+  for (const u of [rig, lev]) {
+    assert.equal(orders(u).length, 1);
+    assert.equal(orders(u)[0].attackMove, false);
+    assert.ok(orders(u)[0].x > 85 && orders(u)[0].x < 103);
+    u.x = 98;
+  }
+  assert.ok(orders(lev)[0].x < orders(rig)[0].x);
+  rig.hp = 0.34 * rig.maxHp;
+  lev.hp = 0.39 * lev.maxHp;
+  advance();
+  assert.equal(orders(rig)[0].x, home.x);
+  assert.equal(orders(lev)[0].x, home.x);
+});
+
+test('visible repair rigs and active command hulls are priority targets but never provide direct firepower', () => {
+  const { sim, army, cmd, attacks, home, perception } = battlefield();
+  const enemy = squad(1, 'tank', 1, 60)[0];
+  const rig = squad(1, 'logistics', 1, 61)[0];
+  const lev = squad(1, 'leviathan', 1, 62)[0];
+  const focus = () => {
+    attacks.length = 0;
+    const snap = perception.perceive(true)!;
+    cmd._handleFocusFireAndKiting(army, cmd._collectVisibleEnemies(snap.fog ?? null, snap), null, home, snap);
+    return attacks[0]?.target;
+  };
+  sim.units = [...army, enemy, rig, lev];
+  sim.buildings = [home];
+  assert.equal(focus(), rig.id);
+  rig.x = 222;
+  assert.equal(focus(), lev.id);
+  lev.x = 222;
+  assert.equal(focus(), enemy.id);
+  assert.equal(assaultPower([rig, lev]), 0);
+});
+
 test('a six-player assault compares forces at one known base, including its allies', () => {
   const { sim, home, exposed, army, perception, brain } = battlefield();
   const snap = perception.perceive();

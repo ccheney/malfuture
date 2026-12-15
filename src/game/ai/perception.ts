@@ -9,6 +9,7 @@
  * - Exposed Singularity Relics (`r.exposed || r.carrierId != null`) are global intel as designed.
  */
 
+import { isSupportVehicle } from '../sim/supportOrders.js';
 import { forEachWorldRadiusTile } from '../worldSystemHelpers.js';
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import type { SimUnitState } from '../simulation.js';
@@ -32,7 +33,13 @@ import type {
   UnitDef,
   UnitState,
 } from '../types.js';
-import { AEGIS_SHIELD_MAX_HP } from '../strategySystem.js';
+import { LOGISTICS } from '../sim/logisticsConfig.js';
+import {
+  AEGIS_SHIELD_MAX_HP,
+  LEVIATHAN_AURA_RADIUS,
+  LEVIATHAN_ARMOR_MULT,
+  LEVIATHAN_DAMAGE_MULT,
+} from '../strategySystem.js';
 import { forEachMapTile, isAllyTeamFor, isEnemyTeamFor } from './aiHelpers.js';
 import { countBuildingThreat, countUnitThreat, EnemyIntel, type CounterIntel } from './enemyIntel.js';
 import { BattleMemory, type BattleOpening } from './battleOpenings.js';
@@ -1285,7 +1292,8 @@ const UNIT_THREAT_WEIGHTS: Record<string, number> = {
   dropship: 2.0,
   siege: 5.5,
   railgun: 6.2,
-  leviathan: 12.0,
+  logistics: 0,
+  leviathan: 0,
 };
 
 function isWorldVis(fog: AIFogLike | null, wx: number, wz: number): boolean {
@@ -1849,12 +1857,14 @@ export class AIPerception {
     // Cover is judged only against fields this team has explored, as the player's ring is
     this._refreshKnownCoverFields(fog, now, this.sim.mutators?.sceneRules !== false);
     const coverFields = this.knownCoverFields;
+    const support: AIUnitState[] = [];
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u || u.hp <= 0 || u.garrisonedIn || !this.isEnemy(u.team)) continue;
       if (!isWorldVis(fog, u.x, u.z)) continue;
       if (isEnemyUnitConcealedToViewer(u, visibility, this.team)) continue;
 
+      if (isSupportVehicle(u.type) && !u.isDecoy && (u.empTimer ?? 0) <= 0) support.push(u);
       const enemyFaction = this.sim.teams?.[u.team]?.faction || this.sim.teams?.[u.team]?.factionId;
       const def: UnitDef | undefined = resolveUnitDef(u.type, enemyFaction) || UNITS[u.type];
       const movementClass = getMovementClass(u, def);
@@ -1917,6 +1927,25 @@ export class AIPerception {
           coverDamageMult,
         });
       }
+    }
+    // Price the strength of the supported line, never the replacement cost
+    // of an unarmed hull. Only current sightings can establish coverage.
+    if (!support.length) return;
+    for (const contact of this.knownEnemyUnits.values()) {
+      if (contact.lastSeen !== now || contact.isDecoy || !UNITS[contact.type]?.weapon) continue;
+      let command = false,
+        repair = false;
+      for (const source of support) {
+        if (!isAllyTeamFor(this.sim, contact.team, source.team)) continue;
+        const d2 = (contact.x - source.x) ** 2 + (contact.z - source.z) ** 2;
+        if (source.type === 'leviathan' && d2 <= LEVIATHAN_AURA_RADIUS ** 2) command = true;
+        if (source.type === 'logistics' && d2 <= LOGISTICS.radius ** 2) repair = true;
+        if (command && repair) break;
+      }
+      // The geometric mean gives one weight for offensive and defensive
+      // strength. Discount potential repairs because drone locks are shared.
+      if (command) contact.threatValue *= Math.sqrt(LEVIATHAN_ARMOR_MULT * LEVIATHAN_DAMAGE_MULT);
+      if (repair) contact.threatValue *= 1.12;
     }
   }
 

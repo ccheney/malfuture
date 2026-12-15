@@ -11,6 +11,7 @@
  * Strictly zero FoW-cheating: reads ONLY from `perceptionSnapshot` (plus explored-gated crystals & static terrain).
  */
 
+import { isSupportVehicle } from '../sim/supportOrders.js';
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS } from '../config.js';
 import { getCrystalMaxAmount } from '../crystalSim.js';
@@ -834,6 +835,7 @@ export class AIInfluenceMap {
     for (let i = 0; i < myUnits.length; i++) {
       const u = myUnits[i];
       if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
+      if (isSupportVehicle(u.type)) continue;
       const isHarv = u.type === 'harvester';
       const def = UNITS[u.type];
       const maxHp = Math.max(1, u.maxHp || def?.hp || 100);

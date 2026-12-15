@@ -70,19 +70,83 @@ test('Hard saves through cheaper purchases and reserves only what can be produce
   assert.equal(choose('droid'), null, 'one wave is enough until the foundry can supply more armor');
 });
 
-test('an established Hard column can save for a command vehicle despite competing reinforcements', () => {
-  const { sim, team, train, choose } = trainingBase('hard');
+test('Hard budgets one flagship for twelve fighting vehicles and preserves a winning Core', () => {
+  const { sim, team, train, choose, yard, solver } = trainingBase('hard');
   sim.time = 900;
-  for (const type of ['tank', 'tank', 'siege', 'railgun', 'rocket', 'rocket', 'droid', 'droid']) train(type);
-  team.credits = 2000;
-  assert.equal(choose('vehicle', { heavy: 6 }), null);
-  assert.equal(choose('droid', { heavy: 6 }), null);
-  team.credits = UNITS.leviathan.cost;
-  assert.equal(choose('vehicle', { heavy: 6 }), 'leviathan');
+  Object.assign(team, {
+    storageCap: 20000,
+    alloyStorageCap: 5000,
+    credits: 12000,
+    alloy: 3400,
+    vtxProcessRate: 80,
+    alloyIncome: 25,
+  });
+  const initial = sim.units.filter((u) => u.team === 1 && u.weapon && u.category === 'vehicle').length;
+  for (let i = initial; i < 11; i++) train('tank');
+  train('logistics');
+  train('logistics');
+  train('droid');
+  const core = sim.relics.relics[0];
+  Object.assign(core, { socketTeam: 1, socketBuildingId: yard.id });
+  assert.notEqual(choose('vehicle'), 'leviathan', 'infantry, workers and support do not count toward the escort');
+  train('tank');
+  const clock = sim.relics.ascendance!;
+  Object.assign(clock, { active: true, team: 1, alliance: team.allianceTeam });
+  assert.notEqual(choose('vehicle'), 'leviathan');
+  clock.active = false;
+  core.socketBuildingId = null;
+  assert.notEqual(choose('vehicle'), 'leviathan');
+  core.socketBuildingId = yard.id;
+  // With room for an entire second column, build out the firing line before committing a Core.
+  yard.yardTier = 4;
+  assert.notEqual(choose('vehicle'), 'leviathan');
+  yard.yardTier = 1;
+  team.credits = 11000;
+  assert.equal(choose('vehicle'), null);
+  assert.equal(choose('droid'), null);
+  team.credits = 12000;
+  const { cap, used } = sim.getPopUsage(1);
+  const scout = train('scout')!;
+  scout.popCost = cap - used;
+  assert.equal(sim.getPopUsage(1).used, cap);
+  assert.equal(choose('vehicle'), 'leviathan');
   assert.ok(sim.queueProduction(1, 'vehicle', 'leviathan'));
-  team.credits = 4000;
-  team.alloy = 900;
-  assert.notEqual(choose('vehicle', { heavy: 6 }), 'leviathan');
+  Object.assign(team, { credits: 20000, alloy: 5000 });
+  Object.assign(sim.relics.relics[1], { socketTeam: 1, socketBuildingId: yard.id });
+  assert.notEqual(choose('vehicle'), 'leviathan', 'respect a paid command order');
+  clock.active = true;
+  solver.update(1);
+  assert.ok(
+    !team.queues.vehicle.some((q) => q.type === 'leviathan'),
+    'a new Ascendance clock preserves the winning socket'
+  );
+});
+
+test('AI budgets the sealed command reactor only in Core-free matches', () => {
+  const { sim, team, train, choose } = trainingBase('brutal');
+  sim.time = 900;
+  sim.mutators.relics = false;
+  for (let i = 0; i < 12; i++) train('tank');
+  train('logistics');
+  train('logistics');
+  Object.assign(team, { credits: 12000, alloy: 3400, storageCap: 20000, alloyStorageCap: 5000 });
+  assert.notEqual(choose('vehicle'), 'leviathan');
+  Object.assign(team, { credits: 16000, alloy: 4500 });
+  assert.equal(choose('vehicle'), 'leviathan');
+});
+
+test('each AI faction funds one repair rig per six deployed fighting vehicles and counts queued rigs', () => {
+  for (const faction of FACTION_ORDER) {
+    const { sim, team, train, choose } = trainingBase('hard', faction);
+    Object.assign(team, { credits: 3000, alloy: 1200, alloyIncome: 10 });
+    const initial = sim.units.filter((u) => u.team === 1 && u.weapon && u.category === 'vehicle').length;
+    for (let i = initial; i < 5; i++) train('tank');
+    assert.notEqual(choose('vehicle'), 'logistics', faction);
+    train('tank');
+    assert.equal(choose('vehicle'), 'logistics', faction);
+    assert.ok(sim.queueProduction(1, 'vehicle', 'logistics'));
+    assert.notEqual(choose('vehicle'), 'logistics', faction);
+  }
 });
 
 test('a long Wonder clock still calls for siege vehicles before the last emergency wave', () => {
@@ -130,10 +194,10 @@ function trainArmy(difficulty: 'hard' | 'brutal', heavy: number) {
 test('Brutal builds combined arms from incremental income with competing queues', () => {
   const types = trainArmy('brutal', 0);
   assert.ok(types.filter((type) => type === 'tank').length >= 4);
-  for (const type of ['railgun', 'siege', 'swarmer', 'gunship', 'leviathan']) {
+  for (const type of ['railgun', 'siege', 'swarmer', 'gunship', 'logistics']) {
     assert.ok(types.includes(type), `missing ${type} in ${types.join(', ')}`);
   }
-  assert.equal(types.filter((type) => type === 'leviathan').length, 1, 'count an order while it is training');
+  assert.ok(!types.includes('leviathan'), 'no banked Core');
 });
 
 test('Hard responds to an observed tank mass with more tank destroyers behind an escort', () => {

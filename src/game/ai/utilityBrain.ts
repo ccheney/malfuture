@@ -11,6 +11,7 @@
  *    The AI never changes a diplomatic stance or posts a bounty: diplomacy is between humans only.
  */
 
+import { countsTowardCombatLimit } from './aiHelpers.js';
 import { FACTIONS } from '../config.js';
 import { coreDelayOffer, type DelayKind } from '../coreDelay.js';
 import { assaultPower, chooseBaseAssault, hasAssaultForce, rampedWaveSize } from './baseAssault.js';
@@ -653,7 +654,7 @@ export class AIUtilityBrain {
       const u = myUnits[i];
       if (!u || u.hp <= 0 || u.isDecoy) continue;
       if (u.type === 'harvester') harvCount++;
-      else if (u.type !== 'mcv' && u.type !== 'salvager') combatUnits.push(u);
+      else if (countsTowardCombatLimit(u.type)) combatUnits.push(u);
     }
 
     const readyCombatCount = combatUnits.filter((u) => !u.hasRelicId && u.garrisonedIn == null).length;

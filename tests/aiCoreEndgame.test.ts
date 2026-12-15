@@ -203,3 +203,35 @@ test('one Sapper steals the lone remaining core and actually starts Ascendance o
   assert.equal(timer.team, 1);
   assert.ok(timer.active);
 });
+
+test('the AI can retire command to restore the last missing socket without abandoning it for an incomplete set', () => {
+  const sim = new Simulation({
+    mapId: 'rustbasin',
+    seed: 101,
+    enableAI: false,
+    mutators: { relics: true, relicVictory: true },
+  });
+  const commander = new AISquadCommander(sim, 1, AI_DIFFICULTIES.hard);
+  const perception = new AIPerception(sim, 1, AI_DIFFICULTIES.hard);
+  const yard = sim.buildings.find((b) => b.team === 1 && b.type === 'yard')!;
+  const unit = sim.spawnUnit(1, 'leviathan', yard.x + 5, yard.z)!;
+  unit.x = yard.x + 4;
+  unit.z = yard.z;
+  const relics = sim.relics.relics;
+  const bank = (i: number) =>
+    Object.assign(relics[i], { socketTeam: 1, socketBuildingId: yard.id, exposed: true, x: yard.x, z: yard.z });
+  bank(0);
+  assert.ok(sim.relics.installCommandCore(unit, relics[0].id));
+  const act = () => {
+    sim.relics.update(SIM_DT);
+    commander.update(1, perception.perceive(true));
+  };
+  act();
+  assert.equal(relics[0].carrierId, unit.id);
+  for (let i = 1; i < relics.length; i++) bank(i);
+  act();
+  assert.equal(relics[0].socketBuildingId, yard.id);
+  assert.equal(sim.unitById.has(unit.id), false);
+  sim.relics.update(SIM_DT);
+  assert.equal(sim.relics.ascendance?.active, true);
+});

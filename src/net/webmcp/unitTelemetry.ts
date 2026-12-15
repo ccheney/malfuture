@@ -75,7 +75,8 @@ export function resolveUnitRole(type: string, def?: Partial<UnitDef> | null): Ca
   if (type === 'engineer' || d?.isEngineer) return 'engineer';
   if (d?.flying || type === 'gunship') return 'air';
   if (type === 'scout' || type === 'skimmer') return 'scout';
-  if (type === 'siege' || type === 'railgun' || type === 'leviathan') return 'siege';
+  if (type === 'siege' || type === 'railgun') return 'siege';
+  if (type === 'leviathan' || type === 'logistics') return 'support';
   if (type === 'aa' || type === 'rocket') return 'anti_air';
   if (type === 'empwalker' || type === 'emp_walker' || type === 'aegis' || type === 'disruptor') return 'support';
   if (d?.category === 'droid') return 'infantry';

@@ -76,7 +76,7 @@ export interface DecisionSurfaceContext extends Pick<WebMcpCommandRunnerContext,
 
 const FAST_UNIT_TYPES = new Set(['scout', 'gunship', 'flamer', 'swarmer']);
 const HEAVY_UNIT_TYPES = new Set(['tank', 'railgun', 'siege', 'empwalker', 'rocket', 'purge']);
-const WORKER_OR_AUTO_TYPES = new Set(['harvester', 'salvager', 'mcv', 'towrig']);
+const WORKER_OR_AUTO_TYPES = new Set(['harvester', 'salvager', 'mcv', 'towrig', 'leviathan', 'logistics']);
 const UGV_PATROL_TYPES = new Set(['droid', 'rocket', 'purge']);
 const GARRISONABLE_INFANTRY_TYPES = new Set(['droid', 'rocket', 'sapper']);
 const HIGH_VALUE_ENEMY_BUILDINGS = ['wonder', 'superweapon', 'yard', 'power', 'geotap'] as const;
@@ -233,7 +233,9 @@ export function buildDecisionOptions(params: {
   const idleSalvagers = salvagers.filter((u) => u.isIdle);
   const engineers = ownUnits.filter((u) => u.type === 'engineer');
   const mcvs = ownUnits.filter((u) => u.type === 'mcv');
-  const coreCarriers = ownUnits.filter((u) => u.hasRelicId !== null && u.hasRelicId !== undefined);
+  const coreCarriers = ownUnits.filter(
+    (u) => u.type !== 'leviathan' && u.hasRelicId !== null && u.hasRelicId !== undefined
+  );
   const combatUnits = ownUnits.filter(
     (u) => !WORKER_OR_AUTO_TYPES.has(String(u.type || '')) && u.type !== 'engineer' && u.hasRelicId == null
   );
@@ -401,7 +403,7 @@ export function buildDecisionOptions(params: {
     rules: {
       victoryConditions: victoryConditionsText,
       unitCounters:
-        'Enforcer droids (145 HP) are T1 light infantry countered hard by splash anti-droid vehicles: Thermite Crawler (470 HP, splash 2.0, +45% vs droids, +40% vs bldgs), Aegis Disruptor (580 HP, splash 3.2, +60% vs droids, +100% vs air, EMP stun), and Scrapper Tank (600 HP, splash 1.2). Rocket Troopers (+40% vs armor, +50% vs air), Hover-Skimmers (+25% vs armor), and Maglev Rail-Tanks (+35% vs armor) counter vehicles. Siege Striders (splash 3.0, +40% vs bldgs) and Apex Leviathans (2150 HP, splash 2.6, +15% ally aura) break fortified bases.',
+        'Enforcer droids (145 HP) are T1 light infantry countered hard by splash anti-droid vehicles: Thermite Crawler (470 HP, splash 2.0, +45% vs droids, +40% vs bldgs), Aegis Disruptor (580 HP, splash 3.2, +60% vs droids, +100% vs air, EMP stun), and Scrapper Tank (600 HP, splash 1.2). Rocket Troopers (+40% vs armor, +50% vs air), Hover-Skimmers (+25% vs armor), and Maglev Rail-Tanks (+35% vs armor) counter vehicles. Siege Striders break fortified bases. Unarmed combat logistics rigs repair allied units and drones. The unarmed Apex Leviathan boosts nearby allies. An installed Singularity Core no longer grants vault bonuses and drops on destruction.',
       economy:
         'Harvesters mine Vitrix crystals for Refineries; Yard trickles 0.5 Alloy/s; Alloy Salvage Relays grant passive Alloy/s when captured; Salvagers gather Alloy from scrap fields; Smelters convert overflow Vitrix (>=90% storage) to Alloy; Black Market trades Vitrix and Alloy.',
       powerAndPop:
@@ -771,6 +773,7 @@ export function buildDecisionOptions(params: {
       'siege',
       'railgun',
       'leviathan',
+      'logistics',
       'mcv',
     ]);
     if (nearPopCap && yardUpgrade?.nextTier && !yardUpgrade.canUpgrade && !yardUpgrade.upgrading) {

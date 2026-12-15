@@ -36,7 +36,14 @@ export function buildTacticalAdvice(params: {
   const ts = sim.teams?.[localTeam];
   const ownUnits = snap.ownUnits.filter((u) => u.isOwn);
   const ownBuildings = snap.ownBuildings.filter((b) => b.isOwn);
-  const combatUnits = ownUnits.filter((u) => u.type !== 'harvester' && u.type !== 'salvager' && u.type !== 'mcv');
+  const combatUnits = ownUnits.filter(
+    (u) =>
+      u.type !== 'harvester' &&
+      u.type !== 'salvager' &&
+      u.type !== 'mcv' &&
+      u.type !== 'logistics' &&
+      u.type !== 'leviathan'
+  );
   const harvesters = ownUnits.filter((u) => u.type === 'harvester');
   const yard = ownBuildings.find((b) => b.type === 'yard') || ownBuildings[0] || null;
   const hasPower = ownBuildings.some((b) => b.type === 'power');
@@ -51,7 +58,7 @@ export function buildTacticalAdvice(params: {
   const items: AdviceItem[] = [];
 
   // 1. Escort any own Singularity Core carrier back to Yard/Tech Lab
-  const carrier = ownUnits.find((u) => u.hasRelicId !== null);
+  const carrier = ownUnits.find((u) => u.type !== 'leviathan' && u.hasRelicId != null);
   const socketTarget = ownBuildings.find((b) => !b.constructing && (b.type === 'yard' || b.type === 'tech'));
   if (carrier && socketTarget) {
     items.push({

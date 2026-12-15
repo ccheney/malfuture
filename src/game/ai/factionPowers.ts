@@ -121,7 +121,7 @@ export interface FactionCatalystContext {
   siegeRole?: string | null;
 }
 
-const NON_COMBAT_UNIT_TYPES = new Set(['harvester', 'salvager', 'mcv', 'towrig', 'engineer']);
+const NON_COMBAT_UNIT_TYPES = new Set(['harvester', 'salvager', 'mcv', 'towrig', 'engineer', 'logistics', 'leviathan']);
 const FORTIFICATION_TYPES = new Set([
   'wall',
   'wallturret',
@@ -149,7 +149,16 @@ const AURELIA_EMP_BUILDINGS = new Set([
 ]);
 const SHIELDED_FACTIONS = new Set(['aurelia', 'glassbone']);
 const AOE_COMBO_UNITS = new Set(['flamer', 'siege', 'artillery']);
-const HIGH_VALUE_FIELD_UNITS = new Set(['leviathan', 'siege', 'railgun', 'swarmer', 'gunship', 'tank', 'skimmer']);
+const HIGH_VALUE_FIELD_UNITS = new Set([
+  'leviathan',
+  'logistics',
+  'siege',
+  'railgun',
+  'swarmer',
+  'gunship',
+  'tank',
+  'skimmer',
+]);
 const PRODUCTION_WEIGHTS: Readonly<Record<string, number>> = {
   factory: 3.2,
   droidbay: 2.6,
@@ -554,8 +563,8 @@ export function pickFactionEmpTarget(ctx: FactionEmpContext): FactionPowerTarget
             score += 5.5;
           } else if (u.type === 'skimmer' || u.type === 'railgun') {
             score += 3.2;
-          } else if (u.type === 'leviathan') {
-            score += 2.8;
+          } else if (u.type === 'leviathan' || u.type === 'logistics') {
+            score += u.type === 'leviathan' ? 4.8 : 3.8;
           } else if (u.type === 'tank' || u.flying || u.type === 'siege') {
             score += 2.3;
           } else {
@@ -605,7 +614,8 @@ export function pickFactionEmpTarget(ctx: FactionEmpContext): FactionPowerTarget
           score += takingFire ? 2.4 : 1.5;
         }
         for (let i = 0; i < visAll.length; i++) {
-          if (hypot2D(c.x, c.z, visAll[i].x, visAll[i].z) <= empR) score += 1.2;
+          if (hypot2D(c.x, c.z, visAll[i].x, visAll[i].z) <= empR)
+            score += visAll[i].type === 'leviathan' || visAll[i].type === 'logistics' ? 3.5 : 1.2;
         }
         return score;
       },

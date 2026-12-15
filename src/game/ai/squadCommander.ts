@@ -14,6 +14,7 @@
  *    Sleeper spring triggers, Compound Lockdowns, Commander Powers, and Leviathan aura escorts.
  */
 
+import { isSupportVehicle } from '../sim/supportOrders.js';
 import { WORLD_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { UNITS, POWERS } from '../config.js';
 import { CACHE_TYPES, isNewSceneRuleItem } from '../expansionConfig.js';
@@ -23,6 +24,7 @@ import { AEGIS_SHIELD_MAX_HP, AEGIS_SHIELD_RADIUS, TOWRIG_HARPOON_RANGE } from '
 import { getBuildingEdgeDist } from '../worldSystemHelpers.js';
 import type { WeaponDef } from '../types.js';
 import { countsTowardCombatLimit, isAllyTeamFor, isEnemyTeamFor, openingCombatLimit } from './aiHelpers.js';
+import { followColumns } from './supportColumns.js';
 import { directAirWing } from './airWing.js';
 import {
   atOutpost,
@@ -53,6 +55,7 @@ import {
   deliverCore,
   finalCoreBeacon,
   finalCoreVault,
+  returnFinalCommandCore,
   type RelicAssignment,
 } from './coreMissions.js';
 import { assaultPower, chooseBaseAssault, hasAssaultForce, minimumColumnSize, rampedWaveSize } from './baseAssault.js';
@@ -473,7 +476,8 @@ const HEAVY_CRYO_VEHICLES = new Set(['tank', 'siege', 'harvester', 'mcv', 'towri
 const FOCUS_PRIORITY: Record<string, number> = {
   siege: 100,
   railgun: 98,
-  leviathan: 95,
+  logistics: 99,
+  leviathan: 84,
   artillery: 94,
   aegis_dome: 93,
   obelisk: 92,
@@ -552,6 +556,7 @@ interface ObjectiveContext {
 
 function isNonCombatUtilityUnit(u: AIUnitState): boolean {
   return Boolean(
+    isSupportVehicle(u.type) ||
     u.type === 'dropship' ||
     u.boardTargetId != null ||
     u.type === 'harvester' ||
@@ -584,7 +589,7 @@ function isHighValueRetreatCandidate(u: AIUnitState | null | undefined): boolean
   if (!u || u.hp <= 0 || u.garrisonedIn) return false;
   if (u.hasRelicId != null) return false;
   if (isNonCombatUtilityUnit(u)) return false;
-  return u.category === 'vehicle' || u.type === 'leviathan' || u.type === 'skimmer' || u.type === 'gunship';
+  return u.category === 'vehicle' || u.type === 'skimmer' || u.type === 'gunship';
 }
 
 export class AISquadCommander {
@@ -1325,9 +1330,15 @@ export class AISquadCommander {
 
     const siegeCtx = perceptionSnap?.siegeContext ?? getMonolithSiegeContext(this.sim, this.team);
 
+    // Separate the support line before assigning jobs. In particular, an
+    // installed Core must never trigger collection or return-to-vault orders.
+    const support = myUnits.filter((u) => isSupportVehicle(u.type) && !u.isDecoy);
+    if (support.length) myUnits = myUnits.filter((u) => !isSupportVehicle(u.type));
+
     // 0. Tactical Gauntlet co-op AI ally mode adapter (zero-base RTT objectives)
     if (this.sim?.gameMode === 'tactical_gauntlet' || perceptionSnap?.gauntletIntel?.active) {
       runTacticalGauntletAllyStep(this.sim, this.team, myUnits, perceptionSnap);
+      followColumns(this.sim, support, myUnits, myBuildings, home, this.lastWaveIds, this.retreatingUnitIds);
       return;
     }
 
@@ -1360,22 +1371,16 @@ export class AISquadCommander {
     }
 
     // 1. Immediate survival: Orbital crash evacuation (wx/wz), Doomsday strike Lockdown/scatter, Ion Storm / Acid Surge
-    const crash = handleOrbitalCrashEvacuation(this.sim, myUnits, influenceMap);
+    const mobile = support.length ? myUnits.concat(support) : myUnits;
+    const crash = handleOrbitalCrashEvacuation(this.sim, mobile, influenceMap);
     const strikes = handleDoomsdayIncomingStrikes(
       this.sim,
       this.team,
       myBuildings,
-      myUnits,
+      mobile,
       perceptionSnap?.doomsdayIntel?.incomingThreatStrikes
     );
-    const disasterRes = handleDisasterAdaptations(
-      this.sim,
-      this.team,
-      factionId,
-      myUnits,
-      perceptionSnap,
-      influenceMap
-    );
+    const disasterRes = handleDisasterAdaptations(this.sim, this.team, factionId, mobile, perceptionSnap, influenceMap);
 
     // 1b. Crisis mobilization recall (runs BEFORE defense, cover, flanking, and garrisons so side tasks never starve the assault)
     if (crisisMobilizing) {
@@ -1554,8 +1559,8 @@ export class AISquadCommander {
       );
     }
 
-    // 9. Tier-4 Leviathan frontline armor escort (stay inside 12-tile command aura)
-    if (!crisisMobilizing) this._handleLeviathanEscorts(myUnits);
+    // 9. Keep a small close guard with command, separate from the advancing column.
+    if (!crisisMobilizing && support.length) this._handleLeviathanEscorts(myUnits, support);
 
     // 10. Urgent Substation capture when short of power, and Fortified Ruin garrisoning/ungarrisoning
     const lowPowerForSub =
@@ -1634,6 +1639,20 @@ export class AISquadCommander {
     // 16. Focus-fire & kiting micro for active combat squads (>= 2 on Hard+, >= 4 on Easy/Normal)
     this._handleFocusFireAndKiting(myUnits, visible, influenceMap, home, perceptionSnap);
 
+    if (support.length) {
+      const availableSupport = support.filter(
+        (u) =>
+          !crash.evacuatedIds.includes(u.id) &&
+          !strikes.scatteredUnitIds.includes(u.id) &&
+          !disasterRes.evacuatedAcidUnitIds.includes(u.id) &&
+          !returnFinalCommandCore(this.sim, u, myBuildings, perceptionSnap)
+      );
+      const column = this._myUnitsBuf.filter(
+        (u) => !this.leviathanEscortIds.has(u.id) && !this.relicAssignments.has(u.id)
+      );
+      followColumns(this.sim, availableSupport, column, myBuildings, home, this.lastWaveIds, this.retreatingUnitIds);
+    }
+
     // Dedicated air patrols never consume ground assault slots or receive ground focus-fire orders.
     if (!disasterRes.suppressAirDive && myUnits.some((u) => u.type === 'interceptor' || u.type === 'dropship')) {
       directAirWing({
@@ -1658,7 +1677,14 @@ export class AISquadCommander {
     for (const core of this.sim.relics?.relics ?? []) {
       if (core.carrierTeam !== this.team || core.carrierId == null) continue;
       const unit = index.get(core.carrierId);
-      if (!unit || unit.hp <= 0 || unit.team !== this.team || unit.hasRelicId !== core.id) continue;
+      if (
+        !unit ||
+        unit.hp <= 0 ||
+        unit.team !== this.team ||
+        unit.hasRelicId !== core.id ||
+        isSupportVehicle(unit.type)
+      )
+        continue;
       const mission = this.relicAssignments.get(unit.id);
       // Every new move replaces moveGoal. Let the chosen route run without
       // rebuilding a path each tick, but undo a competing move or queued order.
@@ -1706,7 +1732,8 @@ export class AISquadCommander {
     perceptionSnap?: Partial<AIPerceptionSnapshot> | null
   ): void {
     for (const carrier of myUnits) {
-      if (carrier.team !== this.team || carrier.hasRelicId == null || carrier.hp <= 0) continue;
+      if (carrier.team !== this.team || carrier.hasRelicId == null || carrier.hp <= 0 || isSupportVehicle(carrier.type))
+        continue;
       this._returnCore(carrier, myBuildings);
       const threat = visibleUnits.find(
         (e) => !e.isDecoy && (e.weapon || UNITS[e.type]?.weapon) && distSq2D(e.x, e.z, carrier.x, carrier.z) < 15 * 15
@@ -2174,6 +2201,7 @@ export class AISquadCommander {
       empwalker: 90,
       engineer: 88,
       railgun: 82,
+      logistics: 96,
       leviathan: 75,
       flamer: 65,
       swarmer: 60,
@@ -2614,7 +2642,7 @@ export class AISquadCommander {
             e.type === 'tank' ||
             e.type === 'siege' ||
             e.type === 'railgun' ||
-            e.type === 'leviathan' ||
+            isSupportVehicle(e.type) ||
             e.type === 'flamer'
           ) {
             highVal = true;
@@ -4510,8 +4538,8 @@ export class AISquadCommander {
     }
   }
 
-  _handleLeviathanEscorts(myUnits: AIUnitState[]): void {
-    const leviathans = myUnits.filter((u) => u.type === 'leviathan' || u.isLeviathan);
+  _handleLeviathanEscorts(myUnits: AIUnitState[], support: AIUnitState[] = myUnits): void {
+    const leviathans = support.filter((u) => u.type === 'leviathan' || u.isLeviathan);
     if (leviathans.length === 0) return;
 
     const frontlineTypes = new Set(['tank', 'flamer', 'empwalker', 'purge', 'droid']);
@@ -4543,7 +4571,7 @@ export class AISquadCommander {
         }
       }
 
-      // Keep escorts inside Leviathan's 11-12 tile command aura
+      // Close guards stay within nine world units so flankers cannot isolate command.
       const catchUpIds: number[] = [];
       for (let ei = 0; ei < currentEscorts.length; ei++) {
         const esc = currentEscorts[ei];
@@ -5220,7 +5248,6 @@ export class AISquadCommander {
       const distBonus = dist2D(u.x, u.z, home.x, home.z);
       if (u.type === 'siege') return distBonus + (enemyFortified || crisisMobilizing ? 80 : 45);
       if (u.type === 'empwalker' && (enemyFortified || crisisMobilizing)) return distBonus + 40;
-      if (u.type === 'leviathan') return distBonus + 50;
       if (skirmish && (u.type === 'tank' || u.type === 'railgun' || u.type === 'swarmer')) return distBonus + 30;
       return distBonus;
     };
@@ -5870,6 +5897,7 @@ export class AISquadCommander {
 
         const uRange = u.weapon?.range || (u.type === 'skimmer' ? 12.5 : 11.5);
         const found = this._findClosestVisibleUnit(u, contacts, Infinity, (e, d) => {
+          if (isSupportVehicle(e.type)) return false;
           const eRange = e.weapon?.range || 8;
           if (!isGlassboneVolley && eRange >= uRange - 2.0) return false;
           const triggerDist = isGlassboneVolley ? uRange * 0.85 : Math.min(7.5, eRange + 1.8);
@@ -5955,6 +5983,13 @@ export class AISquadCommander {
     for (let i = 0; i < allVisible.length; i++) {
       const e = allVisible[i];
       if (distSq2D(e.x, e.z, cx, cz) > 26 * 26) continue;
+      // Do not send the whole line through the enemy screen for a durable
+      // flagship. Collapse exposed repairs first, then suppress nearby command.
+      if (
+        isSupportVehicle(e.type) &&
+        !engaged.some((u) => distSq2D(u.x, u.z, e.x, e.z) <= ((u.weapon?.range ?? 10) + 2) ** 2)
+      )
+        continue;
       const score = this._scoreTargetPriority(e, cx, cz, perceptionSnap);
       if (score > bestAnyScore) {
         bestAnyScore = score;

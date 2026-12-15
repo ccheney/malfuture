@@ -438,7 +438,11 @@ export function formatUnitCombatProfile(unitId: string): string {
     if (w.empDuration) parts.push('EMP stun');
   }
   if (def.flying) parts.push('flying');
-  if (def.commandAuraRadius) parts.push('+15% ally aura');
+  if (def.commandAuraRadius)
+    parts.push(
+      `unarmed fleet command, radius ${def.commandAuraRadius}, +30% damage, -25% ordinary damage taken, +20% heavy repair drone speed, no stacking`
+    );
+  if (unitId === 'logistics') parts.push('unarmed, three armored drones repair allied units and drones with Alloy');
   return parts.join(', ');
 }
 

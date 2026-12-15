@@ -179,7 +179,7 @@ function computeSiegeCounters(
       const t = item.unitType;
       if (t === 'gunship' || t === 'swarmer') airCount += item.count;
       else if (t === 'empwalker') empCount += item.count;
-      else if (t === 'siege' || t === 'railgun' || t === 'leviathan') heavySiegeCount += item.count;
+      else if (t === 'siege' || t === 'railgun') heavySiegeCount += item.count;
       else if (t === 'tank' || t === 'flamer') armorCount += item.count;
       else if (t === 'droid' || t === 'skimmer' || t === 'scout' || t === 'purge') swarmCount += item.count;
     }
