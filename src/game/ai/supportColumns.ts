@@ -6,6 +6,19 @@ import type { AIBuildingState, AISimulationLike, AIUnitState } from './perceptio
 type Point = { x: number; z: number };
 const separation = (a: Point, b: Point) => (a.x - b.x) ** 2 + (a.z - b.z) ** 2;
 
+/** Start with four deployed fighters, then grow a four-rig section. Each
+ * additional set of three patients justifies another three-drone flight. */
+export function desiredRepairRigs(units: readonly AIUnitState[]): number {
+  let fighters = 0;
+  for (const u of units) {
+    if (u.hp <= 0 || u.isDecoy || u.garrisonedIn || u.boardTargetId != null || u.hasRelicId != null) continue;
+    const def = UNITS[u.type];
+    if (def?.weapon && !def.isTowRig && !def.weapon.airOnly) fighters++;
+  }
+  if (fighters < 7) return Math.max(0, fighters - 3);
+  return Math.min(8, 4 + Math.floor((fighters - 7) / LOGISTICS.droneCount));
+}
+
 /** Support follows the deployed column. Never send it to a far-off attack
  * target or use a public Core beacon as a substitute for a visible contact. */
 export function followColumns(
@@ -62,8 +75,11 @@ export function followColumns(
       let score = -Infinity;
       let anchor: Point | undefined;
       for (const { lead, mass } of fronts) {
-        const assigned = !command && covered.some((other) => separation(other, lead) < LOGISTICS.radius ** 2);
-        const value = mass * (assigned ? 0.45 : 1) - Math.sqrt(separation(u, lead)) * 0.04;
+        // Two beams can cover one patient. Each extra rig in the same area
+        // makes an uncovered group more valuable, especially after a split.
+        let assigned = 0;
+        if (!command) for (const other of covered) if (separation(other, lead) < LOGISTICS.radius ** 2) assigned++;
+        const value = mass / (1 + assigned) - Math.sqrt(separation(u, lead)) * 0.04;
         if (value > score) {
           score = value;
           anchor = lead;
@@ -73,9 +89,16 @@ export function followColumns(
         // Stay on the homeward side. Protect short-range vehicles first and
         // leave enough room between the frontline and the command hull.
         const range = command ? LEVIATHAN_AURA_RADIUS : LOGISTICS.radius;
-        const setback = Math.min(command ? 8 : 4, range / 2);
-        const f = Math.min(1, setback / Math.max(1, Math.sqrt(separation(home, anchor))));
-        target = { x: anchor.x + f * (home.x - anchor.x), z: anchor.z + f * (home.z - anchor.z) };
+        const neighbors = command ? 0 : covered.filter((p) => separation(p, anchor) < range ** 2).length;
+        const setback = Math.min(command ? 8 : 4 + neighbors, range / 2);
+        const distance = Math.max(1, Math.sqrt(separation(home, anchor)));
+        const dx = (home.x - anchor.x) / distance,
+          dz = (home.z - anchor.z) / distance;
+        const lateral = distance < setback ? 0 : (neighbors % 2 ? 1 : -1) * Math.ceil(neighbors / 2) * 1.8;
+        target = {
+          x: anchor.x + Math.min(distance, setback) * dx - lateral * dz,
+          z: anchor.z + Math.min(distance, setback) * dz + lateral * dx,
+        };
         if (!command) covered.push(target);
       }
     }

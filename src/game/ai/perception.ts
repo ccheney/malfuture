@@ -25,6 +25,7 @@ import type {
   CrossingKind,
   DoomsdayTelemetryState,
   EntityLossRecord,
+  FindPathWorldFn,
   GauntletCheckpoint,
   GauntletObjective,
   MonolithSiegeState,
@@ -501,6 +502,7 @@ export interface AISimulationLike {
     activeCrystalCount?: number;
   } | null;
   pathfinder?: {
+    findPathWorld?: FindPathWorldFn;
     buildingGrid?: Uint8Array;
     hasLineOfSight?: (ax: number, az: number, bx: number, bz: number, options: { teamId: number }) => boolean;
     isWorldWalkable?: (wx: number, wz: number, opts?: { teamAlliance?: number; movementClass?: string }) => boolean;

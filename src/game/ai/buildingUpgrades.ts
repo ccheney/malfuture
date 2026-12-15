@@ -1,4 +1,4 @@
-import { BUILDINGS, YARD_TIERS } from '../config.js';
+import { BUILDINGS, EXPANSION_YARD_POP_BONUS, MAX_TOTAL_POP_CAP, YARD_TIERS } from '../config.js';
 import { getWonderStageCost } from '../strategySystem.js';
 import { isCoreCombatUnit } from './combatProduction.js';
 import type { AIBuildingState, AISimulationLike, AITeamState, AIUnitState } from './perception.js';
@@ -35,13 +35,45 @@ export function storageTurnover(sim: AISimulationLike, team: number, type: 'silo
   return Boolean(capacity && earned && earned >= 2 * capacity);
 }
 
+// Only the strongest Yard supplies the base cap. Expansion Yards can stay at tier one.
+export function capacityYardTarget(sim: AISimulationLike): number {
+  const required = 1 + Math.ceil((MAX_TOTAL_POP_CAP - YARD_TIERS[4].popCap) / EXPANSION_YARD_POP_BONUS);
+  if (sim.gameMode === 'nomadic_mcv' || sim.nomadic?.active)
+    return Math.min(required, sim.nomadic?.config?.maxYardCount ?? sim.nomadicConfig?.maxYardCount ?? 1);
+  return required;
+}
+
+/** Count unfinished expansion sites and outbound MCVs before planning another.
+ * An active tier-four yard removes the early force-size ceiling. The actual
+ * population cap, resource prices and unit production cadence still apply. */
+export function capacityPlan(
+  sim: AISimulationLike,
+  buildings: readonly AIBuildingState[],
+  units: readonly AIUnitState[],
+  ts: AITeamState
+) {
+  let yards = 0;
+  let mature = false;
+  let changing = false;
+  for (const b of buildings) {
+    if (b.type !== 'yard' || b.hp <= 0) continue;
+    yards++;
+    if (b.packing || (b.buildProgress ?? 1) < 1) changing = true;
+    else if (b.yardTier === 4) mature = true;
+  }
+  const target = capacityYardTarget(sim);
+  const inFlight = units.some((u) => u.type === 'mcv' && u.hp > 0) || ts.queues?.vehicle?.some((q) => q.type === 'mcv');
+  return { mature, target, expand: mature && yards < target && !changing && !inFlight };
+}
+
 /** The highest completed yard sets the population limit. Other yards add a flat bonus. */
 export function planYardUpgrade(
   sim: AISimulationLike,
   team: number,
   buildings: AIBuildingState[],
   developing: boolean,
-  recovering: boolean
+  recovering: boolean,
+  atForceLimit = false
 ): UpgradeCandidate | null {
   if (!sim.upgradeYard) return null;
   const pop = sim.getPopUsage?.(team);
@@ -52,7 +84,7 @@ export function planYardUpgrade(
   // A well-established army may fight through several waves without all
   // those units being alive at once. The yard also gains power and health.
   const mobilized = Math.max(total, sim.stats?.[team]?.unitsBuilt ?? 0);
-  if (!nearCap && !(developing && mobilized >= pop.cap * 0.5)) return null;
+  if (!nearCap && !atForceLimit && !(developing && mobilized >= pop.cap * 0.5)) return null;
 
   let yard: AIBuildingState | undefined;
   for (const b of buildings) {

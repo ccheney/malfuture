@@ -101,6 +101,8 @@ test('Hard budgets one flagship for twelve fighting vehicles and preserves a win
   yard.yardTier = 4;
   assert.notEqual(choose('vehicle'), 'leviathan');
   yard.yardTier = 1;
+  // Move inside the fourteen-tank threshold with the current roster's actual population.
+  for (let i = 0; i < 4; i++) train('droid');
   team.credits = 11000;
   assert.equal(choose('vehicle'), null);
   assert.equal(choose('droid'), null);
@@ -135,18 +137,46 @@ test('AI budgets the sealed command reactor only in Core-free matches', () => {
   assert.equal(choose('vehicle'), 'leviathan');
 });
 
-test('each AI faction funds one repair rig per six deployed fighting vehicles and counts queued rigs', () => {
+test('all factions scale from a first rig to four, count paid orders and stop at eight', () => {
   for (const faction of FACTION_ORDER) {
     const { sim, team, train, choose } = trainingBase('hard', faction);
-    Object.assign(team, { credits: 3000, alloy: 1200, alloyIncome: 10 });
-    const initial = sim.units.filter((u) => u.team === 1 && u.weapon && u.category === 'vehicle').length;
-    for (let i = initial; i < 5; i++) train('tank');
-    assert.notEqual(choose('vehicle'), 'logistics', faction);
-    train('tank');
+    Object.assign(team, { credits: 20000, alloy: 7000, alloyIncome: 10 });
+    const initial = sim.units.filter((u) => u.team === 1 && u.weapon).length;
+    for (let i = initial; i < 4; i++) train('tank');
     assert.equal(choose('vehicle'), 'logistics', faction);
     assert.ok(sim.queueProduction(1, 'vehicle', 'logistics'));
-    assert.notEqual(choose('vehicle'), 'logistics', faction);
+    assert.notEqual(choose('vehicle'), 'logistics', 'an order in progress counts');
+    for (let i = 0; i < 4; i++) train('droid');
+    for (let i = 1; i < 4; i++) {
+      assert.equal(choose('vehicle'), 'logistics', faction);
+      train('logistics');
+    }
+    assert.notEqual(choose('vehicle'), 'logistics');
+    for (let i = 0; i < 16; i++) train('rocket');
+    for (let i = 4; i < 8; i++) {
+      assert.equal(choose('vehicle'), 'logistics', faction);
+      train('logistics');
+    }
+    assert.notEqual(choose('vehicle'), 'logistics');
+    const rig = sim.units.find((u) => u.team === 1 && u.type === 'logistics')!;
+    sim.damageUnit(rig, 50000);
+    sim._cleanupDead();
+    assert.equal(choose('vehicle'), 'logistics', 'replace a loss');
   }
+});
+
+test('a rollout between perception scans cannot trigger a ninth rig order', () => {
+  const { sim, solver, team, train, buildings } = trainingBase('brutal', 'rustborn');
+  Object.assign(team, { credits: 18000, alloy: 6500 });
+  for (let i = 0; i < 19; i++) train('droid');
+  for (let i = 0; i < 7; i++) train('logistics');
+  const myUnits = sim.units.filter((u) => u.team === 1);
+  assert.ok(sim.queueProduction(1, 'vehicle', 'logistics'));
+  sim._updateProduction(60);
+  assert.equal(team.queues.vehicle.length, 0);
+  assert.equal(sim.units.filter((u) => u.type === 'logistics' && u.team === 1).length, 8);
+  solver.update(1, { time: sim.time, myUnits, myBuildings: buildings });
+  assert.ok(!team.queues.vehicle.some((q) => q.type === 'logistics'));
 });
 
 test('a long Wonder clock still calls for siege vehicles before the last emergency wave', () => {
@@ -247,6 +277,19 @@ function scouting(threat: Partial<ObservedThreats>, extra: Partial<RivalIntel> =
   };
   return { pressure, defense: rival.defense, focusTeam: rival.team, rivals: new Map([[rival.team, rival]]) };
 }
+
+test('old building damage does not block an established column from replacing repair rigs', () => {
+  const { team, train, choose, yard } = trainingBase('hard');
+  yard.hp = yard.maxHp * 0.6;
+  for (let i = 0; i < 8; i++) train('tank');
+  Object.assign(team, { credits: 5000, alloy: 1000 });
+  assert.equal(choose('vehicle'), 'logistics');
+  const air = scouting({ air: 3 });
+  assert.notEqual(choose('vehicle', {}, null, air), 'logistics');
+  assert.equal(choose('droid', {}, null, air), 'rocket');
+  team.alloy = UNITS.logistics.alloyCost!;
+  assert.notEqual(choose('vehicle'), 'logistics', 'keep enough Alloy for a repair flight');
+});
 
 test('each faction counters screened artillery on the ground and answers mass aircraft even on a tight budget', () => {
   const column = scouting({ heavy: 12, siege: 8 }, { antiAir: 5 });

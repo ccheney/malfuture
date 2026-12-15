@@ -27,6 +27,8 @@ import {
   type KnownEnemyUnit,
   type ObservedThreats,
 } from './ai/perception.js';
+import { capacityYardTarget } from './ai/buildingUpgrades.js';
+import { chooseCapacitySite, YARD_SPACING } from './ai/yardDeployment.js';
 import { getYardDeployBaseTile } from './sim/simHelpers.js';
 import { AIInfluenceMap } from './ai/influenceMap.js';
 import { AIUtilityBrain, type AIBrainState, type AIPersonalityId } from './ai/utilityBrain.js';
@@ -554,8 +556,32 @@ export class AICommander implements AIControllerState {
         }
         this.migrationPhase = 'deploying';
       }
-      const nearYard = yards.some((y) => Math.hypot(u.x - y.x, u.z - y.z) < 22);
-      const shouldTryDeploy = yards.length === 0 || (!nearYard && u.state === 'IDLE' && siegeCtx?.role !== 'defender');
+      const yardTarget = capacityYardTarget(sim);
+      if (isNomadic && yards.length >= yardTarget) continue;
+      if (siegeCtx?.role === 'defender' && yards.length > 0) continue;
+      if (
+        (!isNomadic || this.migrationPhase === 'settled') &&
+        yards.length < yardTarget &&
+        yards.some((y) => (y.yardTier ?? 1) >= 4 && !y.packing && (y.buildProgress ?? 1) >= 1)
+      ) {
+        if (u.state !== 'IDLE') continue;
+        const attempt = this._mcvFailCounts.get(u.id) ?? 0;
+        const site = chooseCapacitySite(sim, this.influenceMap, u, yards, snap?.fog, attempt);
+        if (site?.here) {
+          const yard = sim.deployMcv?.(this.team, u.id);
+          if (yard) {
+            if (typeof yard === 'object') yards.push(yard);
+            this._mcvFailCounts.delete(u.id);
+            continue;
+          }
+        } else if (site) {
+          sim.issueMove?.([u.id], site.x, site.z, { attackMove: false });
+        }
+        this._mcvFailCounts.set(u.id, attempt + 1);
+        continue;
+      }
+      const nearYard = yards.some((y) => Math.hypot(u.x - y.x, u.z - y.z) < YARD_SPACING);
+      const shouldTryDeploy = yards.length === 0 || (!nearYard && u.state === 'IDLE');
       if (shouldTryDeploy) {
         if (sim.deployMcv?.(this.team, u.id)) {
           this._mcvFailCounts.delete(u.id);
@@ -593,8 +619,6 @@ export class AICommander implements AIControllerState {
           sim.issueMove?.([u.id], nudgeX, nudgeZ, { attackMove: false });
           continue;
         }
-
-        if (siegeCtx?.role === 'defender' && yards.length > 0) continue;
 
         const spot = this.influenceMap.findBestExpansionSpot?.(home.x, home.z);
         if (spot && Math.hypot(spot.x - u.x, spot.z - u.z) > 6) {

@@ -30,6 +30,7 @@ import {
   resolveUnitDef,
 } from '../config.js';
 import { commandCoreOffer } from '../sim/commandCore.js';
+import { desiredRepairRigs } from './supportColumns.js';
 import { GEOTAP_SUPPRESS_RADIUS } from '../hazardSystem.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { BIOME } from '../mapGen.js';
@@ -57,6 +58,7 @@ import { canPrepareSapper, noteSapperOrder, wonderAssault } from './wonderCaptur
 import { needsWonderSapper } from './objectiveDefense.js';
 import {
   canFundSoon,
+  capacityPlan,
   payForUpgrade,
   planSkirmishWonder,
   planYardUpgrade,
@@ -226,6 +228,12 @@ function getBuildingGapTiles(
   return Math.hypot(dx, dz);
 }
 
+function canDivertForExpansion(counters: CounterPlan, underAttack?: boolean): boolean {
+  return (
+    !underAttack && !counters.hold && !counters.raids && counters.defense.air < 2 && (counters.defense.siege ?? 0) < 3
+  );
+}
+
 export class AIEconomicSolver {
   sim: AISimulationLike;
   team: number;
@@ -363,8 +371,9 @@ export class AIEconomicSolver {
   }
 
   _getOwnUnits(perceptionSnap?: Partial<AIPerceptionSnapshot> | null): AIUnitState[] {
-    if (Array.isArray(perceptionSnap?.myUnits)) return perceptionSnap.myUnits;
-    return (this.sim?.units || []).filter((u) => u && u.team === this.team && u.hp > 0);
+    // A cached perception can carry the current clock but still predate a
+    // rollout. Pair the live queue with the team's live roster to count once.
+    return this.sim.units?.filter((u) => u && u.team === this.team && u.hp > 0) ?? perceptionSnap?.myUnits ?? [];
   }
 
   _countBuildings(myBuildings: AIBuildingState[], type: string): number {
@@ -2834,6 +2843,8 @@ export class AIEconomicSolver {
     const hasDroidBay = trainerOnline('droidbay');
     const hasRadar = this._hasBuilding(myBuildings, 'radar', true);
     const hasHelipad = trainerOnline('helipad');
+    const rigGoal = hasRadar && hasFactory ? desiredRepairRigs(myUnits) : 0;
+    const needsRig = (counts.logistics ?? 0) < rigGoal;
     const hasTech = this._hasBuilding(myBuildings, 'tech', true);
     const hasRepairBay = this._hasBuilding(myBuildings, 'repairbay', true);
 
@@ -2864,7 +2875,11 @@ export class AIEconomicSolver {
     );
     const defendingEmptyBase = Boolean(brainState?.shouldDefend && combatCount < 3);
     const needHarvUrgent = hasFactory && workforce.next === 'harvester' && workforce.replace && !defendingEmptyBase;
-    const effectiveMaxCombat = Math.min(this.maxCombatUnits, openingCombatLimit(this.difficulty, time));
+    const yards = capacityPlan(this.sim, myBuildings, myUnits, ts);
+    const effectiveMaxCombat = Math.min(
+      yards.mature ? Infinity : this.maxCombatUnits,
+      openingCombatLimit(this.difficulty, time)
+    );
     const atCombatLimit = combatCount + queuedCombatCount >= effectiveMaxCombat;
 
     const popUsage = typeof this.sim?.getPopUsage === 'function' ? this.sim.getPopUsage(this.team) : null;
@@ -2888,7 +2903,7 @@ export class AIEconomicSolver {
       needsWonderSapper(this.team, homeWonder, myUnits, myBuildings, ts.queues?.droid);
     if (
       atCombatLimit &&
-      (category !== 'vehicle' || !hasFactory || (!workforce.next && armedVehicles < 6)) &&
+      (category !== 'vehicle' || !hasFactory || (!workforce.next && !needsRig && armedVehicles < 12)) &&
       !(category === 'droid' && hireSapper)
     )
       return null;
@@ -2969,6 +2984,19 @@ export class AIEconomicSolver {
         Boolean(brainState?.allInPush));
     const crisisDesperation = !easy && crisisStage === 'desperation';
     const crisisAlert = !easy && crisisStage === 'alert';
+    // Reserve room across all three production lanes, including simultaneous
+    // droid and aircraft orders. Recovery and imminent attacks take precedence.
+    const canExpand =
+      !isDef &&
+      !crisisMobilizing &&
+      hasFactory &&
+      !workforce.replace &&
+      !defendingEmptyBase &&
+      canDivertForExpansion(counters, perceptionSnap?.underAttack) &&
+      !vitrixRecovery(this.sim, this.team, myBuildings, myUnits);
+    const expand = yards.expand && canExpand;
+    const populationReserve = expand ? UNITS.mcv.popCost : 0;
+    if (expand && category === 'vehicle' && this.sim.canQueueProduction?.(this.team, 'vehicle', 'mcv')) return 'mcv';
     const suppressAlloyReserve =
       !response && Boolean((brainState?.shouldDefend && !savingProduction && !savingUpgrade) || crisisMobilizing);
     const creditReserve =
@@ -3081,23 +3109,26 @@ export class AIEconomicSolver {
           cost: (def) => this._getEffectiveCost(def),
         })
       : null;
-    // Count deployed armor only. A support purchase must never steal funds
-    // from a countdown assault, a rescue crew or a first air-defense order.
+    // Keep repairing an established column even if old damage remains on a
+    // structure. A first air defense, a rescue or a countdown still comes first.
+    const hasAirCover = counts.rocket || counts.interceptor || counts.empwalker || counts.swarmer;
+    const fieldRepairs = needsRig && rigGoal >= 4 && (!localEmergency || (hasAirCover && !counters.raids));
     const canSupport =
       hasFactory &&
-      armedVehicles >= 6 &&
+      (needsRig || armedVehicles >= 12) &&
       !fundCrew &&
       !workforce.replace &&
       !crisisMobilizing &&
-      !localEmergency &&
       !counters.hold &&
       !counters.finalVault &&
-      !baseTakingHeavyDamage;
+      (fieldRepairs || (!localEmergency && !baseTakingHeavyDamage));
     // The flagship costs roughly fourteen tanks. Small columns benefit more
     // from extra armor while there is still population room to field it.
     const roomForArmor = popCap - popUsedTotal >= 14 * (UNITS.tank.popCost ?? 3);
     const command =
       canSupport &&
+      !localEmergency &&
+      !baseTakingHeavyDamage &&
       hasTech &&
       this.allowTech &&
       armedVehicles >= 12 &&
@@ -3123,11 +3154,7 @@ export class AIEconomicSolver {
           return { type: 'leviathan', lane: 'vehicle', population: command.popCost, ...price };
         }
       }
-      if (
-        hasRadar &&
-        (counts.logistics ?? 0) < Math.floor(armedVehicles / 6) &&
-        population >= (UNITS.logistics.popCost ?? 1)
-      ) {
+      if (needsRig && population >= (UNITS.logistics.popCost ?? 1)) {
         const price = this._getEffectiveCost(UNITS.logistics);
         // Leave enough Alloy to use the drones after the unit leaves the factory.
         if (
@@ -3141,9 +3168,20 @@ export class AIEconomicSolver {
       }
       return null;
     };
+    // Buy the missing counter before adding another repair link. Once that
+    // order is paid, the following Factory slot can go back to logistics.
+    const missingCounter =
+      armyOrder &&
+      !counts[armyOrder.type] &&
+      ((armyOrder.type === 'railgun' && counters.pressure.heavy >= 6) ||
+        (armyOrder.type === 'siege' && counters.pressure.walls >= 4) ||
+        (armyOrder.type === 'skimmer' && (counters.pressure.siege ?? 0) >= 3) ||
+        ((armyOrder.type === 'interceptor' || armyOrder.type === 'rocket') && counters.air >= 2));
     const combatPriority = fundCrew
       ? { type: 'engineer', lane: 'droid', population: UNITS.engineer.popCost ?? 1, ...crewCost }
-      : (supportPurchase() ?? armyOrder);
+      : missingCounter
+        ? armyOrder
+        : (supportPurchase() ?? armyOrder);
     // Cover a first air raid immediately, even if the only other money is
     // reserved for radar or a future SAM. Count paid orders to avoid a rush of rockets.
     if (
@@ -3152,10 +3190,7 @@ export class AIEconomicSolver {
       hasDroidBay &&
       counters.defense.air >= 2 &&
       !workforce.replace &&
-      !counts.rocket &&
-      !counts.interceptor &&
-      !counts.empwalker &&
-      !counts.swarmer &&
+      !hasAirCover &&
       this.sim.canQueueProduction?.(this.team, 'droid', 'rocket')
     )
       return 'rocket';
@@ -3170,6 +3205,8 @@ export class AIEconomicSolver {
       const isEconWorker = uType === 'harvester' || uType === 'salvager' || Boolean(uDef.isSalvager);
       if (canArrive && uDef.weapon && canArrive(uDef) < 0 && !localEmergency && !defendingEmptyBase) return false;
       const popCost = uType === 'leviathan' && command ? command.popCost : (uDef.popCost ?? 1);
+      if (popCost > 0 && populationReserve && uType !== 'mcv' && popCap - popUsedTotal - popCost < populationReserve)
+        return false;
       // Same rule as the sim: without a yard, one MCV may be queued past the cap (it rebuilds the cap).
       const mcvPopExempt = Boolean(this.sim?.isMcvPopCapExempt?.(this.team, uType));
       if (popCost > 0 && !mcvPopExempt && popUsage && popUsedTotal + popCost > popCap) return false;
@@ -3177,6 +3214,7 @@ export class AIEconomicSolver {
       const urgentWorker = uType === workforce.next && (workforce.priority || savingWorker);
       const eff = this._getEffectiveCost(uType === 'leviathan' && command ? command : uDef);
       const effAvailAlloy = ignoreDefenderBuffer ? Math.max(0, (ts.alloy || 0) - alloyReserve) : availAlloy;
+      if (uType === 'logistics' && effAvailAlloy < eff.alloy + 30) return false;
       if (!urgentWorker && (availCredits < eff.credits || effAvailAlloy < eff.alloy)) return false;
       if (
         combatPriority &&
@@ -3250,14 +3288,13 @@ export class AIEconomicSolver {
       // Expansion MCV when rich & economy goal active (respect Nomadic maxYardCount cap)
       const yardCount = nom?.yardCount ?? this._countBuildings(myBuildings, 'yard');
       const maxYardCap = nom?.maxYardCount ?? this.sim?.nomadic?.config?.maxYardCount ?? 99;
-      const canExpandMcv = !nomadicActive || yardCount + (counts.mcv || 0) < maxYardCap;
+      const canExpandMcv =
+        yardCount + (counts.mcv || 0) < (nomadicActive ? Math.min(yards.target, maxYardCap) : yards.target);
       const mcvTimeGate = opener === 'fast_expand' || brainState?.personality === 'boom' || chitin ? 240 : 280;
       if (
         !easy &&
-        !isDef &&
-        !crisisMobilizing &&
+        canExpand &&
         canExpandMcv &&
-        hasFactory &&
         (counts.mcv || 0) === 0 &&
         this._countBuildings(myBuildings, 'refinery') >= 2 &&
         time >= mcvTimeGate &&
@@ -3878,10 +3915,7 @@ export class AIEconomicSolver {
     }
     this._unitProdTimer += dt || 0;
     const myBuildings = this._getOwnBuildings(perceptionSnap);
-    // A worker can leave its queue between perception updates. Use the live
-    // roster then, or that worker would be absent from both counts this tick.
-    const staleRoster = sim.units && perceptionSnap?.time !== undefined && perceptionSnap.time !== sim.time;
-    const myUnits = this._getOwnUnits(staleRoster ? null : perceptionSnap);
+    const myUnits = this._getOwnUnits(perceptionSnap);
     const counters = assessCounters(sim, this.team, perceptionSnap, brainState, this.usesCounters, myBuildings);
     const easy = this.difficulty === 'easy';
     const crisisStage = brainState?.crisisStage ?? 'none';
@@ -3990,13 +4024,34 @@ export class AIEconomicSolver {
         !counters.finalVault &&
         (!crewPop || (crewPop.used ?? 0) + (crewPop.queued ?? 0) < (crewPop.cap ?? Infinity)) &&
         needsWonderSapper(this.team, counters.homeWonder, myUnits, myBuildings, ts.queues?.droid));
-    const reserveType = reserveWorker || (hireSapper ? 'engineer' : reinforce ? (hasTech ? 'railgun' : 'tank') : null);
+    const rigGoal = desiredRepairRigs(myUnits);
+    const reserveRig =
+      hasFactory &&
+      !crisisMobilizing &&
+      !urgentDefense &&
+      !repelRaid &&
+      !workforce.replace &&
+      counters.defense.air < 1 &&
+      !counters.hold &&
+      !counters.finalVault &&
+      (rigGoal >= 4 ||
+        !myBuildings.some((b) => (b.buildProgress ?? 1) >= 1 && !BUILDINGS[b.type]?.isWall && b.hp < b.maxHp * 0.75)) &&
+      this._hasBuilding(myBuildings, 'radar', true) &&
+      myUnits.filter((u) => u.type === 'logistics' && !u.isDecoy && u.hp > 0).length +
+        (ts.queues?.vehicle ?? []).filter((q) => q.type === 'logistics').length <
+        rigGoal;
+    const reserveType =
+      reserveWorker ||
+      (hireSapper ? 'engineer' : reserveRig ? 'logistics' : reinforce ? (hasTech ? 'railgun' : 'tank') : null);
     const recovery =
       !crisisMobilizing || counters.assaultSeconds > 90 ? vitrixRecovery(sim, this.team, myBuildings, myUnits) : null;
     const orderCost = reserveType && this._getEffectiveCost(resolveUnitDef(reserveType, this._getFactionId(ts)));
     const productionReserve =
       recovery ??
-      (reserveType && orderCost && (!hireSapper || canFundSoon(ts, orderCost.credits, orderCost.alloy))
+      (reserveType &&
+      orderCost &&
+      ((reserveType !== 'engineer' && reserveType !== 'logistics') ||
+        canFundSoon(ts, orderCost.credits, orderCost.alloy))
         ? { type: reserveType, ...orderCost }
         : null);
 
@@ -4034,13 +4089,34 @@ export class AIEconomicSolver {
         !recovery &&
         !myBuildings.some((b) => b.upgradingTier);
       const developing = canInvest && hasTech && coreCount >= 2;
-      const yard = planYardUpgrade(sim, this.team, myBuildings, developing, !!recovery);
+      const atForceLimit = hasFactory && !urgentDefense && !reserveWorker && combatCount >= this.maxCombatUnits;
+      const yard = planYardUpgrade(sim, this.team, myBuildings, developing, !!recovery, atForceLimit);
       const yardResult =
         yard &&
         payForUpgrade(ts, [yard], 'yard_upgrade', yard.nearPopCap ? null : productionReserve, (id) =>
           sim.upgradeYard!(this.team, id)
         );
       if (yardResult && typeof yardResult === 'object') this._savingForYard = yardResult;
+      if (
+        !yard &&
+        hasFactory &&
+        !isDefenderRole &&
+        !urgentDefense &&
+        canDivertForExpansion(counters, perceptionSnap?.underAttack) &&
+        !workforce.replace &&
+        !recovery &&
+        capacityPlan(sim, myBuildings, myUnits, ts).expand
+      ) {
+        const price = this._getEffectiveCost(UNITS.mcv);
+        const population = sim.getPopUsage?.(this.team);
+        if (
+          population &&
+          (population.cap ?? 0) - (population.used ?? 0) - (population.queued ?? 0) >= UNITS.mcv.popCost &&
+          canFundSoon(ts, price.credits, price.alloy)
+        ) {
+          this._savingForYard = { type: 'mcv', ...price };
+        }
+      }
 
       const savingCoreMacro = Boolean(
         !easy &&
@@ -4056,7 +4132,7 @@ export class AIEconomicSolver {
           ts,
           myBuildings,
           myUnits,
-          coreCount === 0 || reserveWorker || hireSapper ? productionReserve : null,
+          coreCount === 0 || reserveWorker || hireSapper || reserveRig ? productionReserve : null,
           canInvest && !yardResult && !productionReserve
         );
         if (typeof result === 'object') savingUpgrade = result;
