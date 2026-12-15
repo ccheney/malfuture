@@ -60,6 +60,7 @@ interface VoiceProvenanceSource {
 }
 
 interface VoiceProvenanceFile {
+  machineVoice?: { bands: number; send: number; endMs?: number };
   id: string;
   lineId: string;
   speakerId: string;
@@ -190,6 +191,13 @@ test('all 75 local voice MP3s exist on disk with valid ffprobe audio, voice LUFS
     assert.ok(pFile, `Missing provenance record for ${entry.packagedPath}`);
     assert.equal(pFile.durationMs, entry.durationMs, `${entry.id}: catalog durationMs must match provenance`);
     assert.equal(entry.voiceIds[0], pFile.voiceId, entry.id);
+    if (['tik', 'long-mother'].includes(entry.speakerId) || entry.directorVoiceState === 'native_unfiltered') {
+      assert.equal(pFile.machineVoice, undefined, entry.id);
+    } else {
+      assert.equal(pFile.machineVoice?.bands, 16, entry.id);
+      assert.ok(pFile.machineVoice && pFile.machineVoice.send > 0 && pFile.machineVoice.send < 0.2, entry.id);
+      if (entry.directorVoiceState === 'midbreath_shift') assert.ok(pFile.machineVoice.endMs! < entry.durationMs);
+    }
     assert.equal(entry.modelId, sourceMap.get(entry.sourceIds[0])?.modelId, entry.id);
     for (const sid of entry.sourceIds) {
       assert.ok(sourceMap.has(sid), `Unknown sourceId ${sid} on ${entry.id}`);

@@ -19,11 +19,11 @@
       "credits": 779.922,
       "narrationMaster": {
         "f0Before": 153.93,
-        "f0": 163.75,
+        "f0": 161.32,
         "originalWpm": 192,
-        "wpm": 138,
-        "ratio": 1.3909642713605248,
-        "pitchRatio": 1.0596901188852075
+        "wpm": 171,
+        "ratio": 1.124401913875598,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -37,7 +37,12 @@
       "direction": "[conversational] I've got a fare for the inspection shop.",
       "duration": 2.24,
       "accent": "american",
-      "credits": 56.9943
+      "credits": 56.9943,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 114,
+        "send": 0.185
+      }
     },
     {
       "key": "weight",
@@ -50,7 +55,12 @@
       "direction": "[conversational] Weight?",
       "duration": 0.96,
       "accent": "american",
-      "credits": 23.9976
+      "credits": 23.9976,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.114
+      }
     },
     {
       "key": "case",
@@ -63,7 +73,12 @@
       "direction": "[conversational] Thirty-one kilos, with the case.",
       "duration": 2.48,
       "accent": "american",
-      "credits": 48.9951
+      "credits": 48.9951,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 114,
+        "send": 0.185
+      }
     },
     {
       "key": "relief",
@@ -76,7 +91,12 @@
       "direction": "[relieved] That's a relief. Somebody's written six thousand tons on here.",
       "duration": 4.48,
       "accent": "american",
-      "credits": 72.9927
+      "credits": 72.9927,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.114
+      }
     },
     {
       "key": "fare",
@@ -92,11 +112,11 @@
       "credits": 535.9464,
       "narrationMaster": {
         "f0Before": 173.48,
-        "f0": 166.08,
+        "f0": 173.13,
         "originalWpm": 197,
-        "wpm": 144,
-        "ratio": 1.371518067599682,
-        "pitchRatio": 0.9594281761586351
+        "wpm": 174,
+        "ratio": 1.13,
+        "pitchRatio": 0.9979248328337561
       }
     },
     {
@@ -113,11 +133,11 @@
       "credits": 330.9669,
       "narrationMaster": {
         "f0Before": 170.7,
-        "f0": 165.11,
+        "f0": 175.59,
         "originalWpm": 181,
-        "wpm": 138,
-        "ratio": 1.3069379585795242,
-        "pitchRatio": 0.9722847100175748
+        "wpm": 171,
+        "ratio": 1.0580178516466605,
+        "pitchRatio": 1.0101054481546574
       }
     },
     {
@@ -134,11 +154,11 @@
       "credits": 91.9908,
       "narrationMaster": {
         "f0Before": 153.89,
-        "f0": 163.27,
+        "f0": 161.46,
         "originalWpm": 214,
-        "wpm": 146,
-        "ratio": 1.467710371819961,
-        "pitchRatio": 1.0599213724088636
+        "wpm": 190,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -151,7 +171,12 @@
       "generationId": "G6QSBfVzykJBYTM8Z0Xl",
       "direction": "[briskly] Helios away. Next, Triad.",
       "duration": 2.48,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.114
+      }
     },
     {
       "key": "yard-triad-1",
@@ -163,7 +188,12 @@
       "generationId": "kEl9Z3U3y5be7RXdm7R9",
       "direction": "[confused] We're up already.",
       "duration": 1.68,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 91,
+        "send": 0.135
+      }
     },
     {
       "key": "yard-clerk-2",
@@ -175,7 +205,12 @@
       "generationId": "VEfdZEAJ3Ietl4veld49",
       "direction": "[concerned] Can you put somebody on who can see the street?",
       "duration": 2.56,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.114
+      }
     },
     {
       "key": "yard-triad-2",
@@ -187,7 +222,12 @@
       "generationId": "5frpk46klPiSuKhJyhtJ",
       "direction": "[hushed] I can see underneath it.",
       "duration": 1.84,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 91,
+        "send": 0.135
+      }
     },
     {
       "key": "reflection",
@@ -203,11 +243,11 @@
       "credits": 313.9686,
       "narrationMaster": {
         "f0Before": 164.33,
-        "f0": 166.19,
+        "f0": 172.54,
         "originalWpm": 180,
-        "wpm": 144,
-        "ratio": 1.2478068926166608,
-        "pitchRatio": 1.0033840443011013
+        "wpm": 171,
+        "ratio": 1.0518377391442408,
+        "pitchRatio": 1.0395697681494553
       }
     },
     {
@@ -224,11 +264,11 @@
       "credits": 771.9228,
       "narrationMaster": {
         "f0Before": 169.67,
-        "f0": 166.17,
+        "f0": 173.26,
         "originalWpm": 183,
-        "wpm": 141,
-        "ratio": 1.2942595346858752,
-        "pitchRatio": 0.9771550657158014
+        "wpm": 171,
+        "ratio": 1.070714761587513,
+        "pitchRatio": 1.0147197501031413
       }
     },
     {
@@ -245,11 +285,11 @@
       "credits": 333.9666,
       "narrationMaster": {
         "f0Before": 177.42,
-        "f0": 167.54,
+        "f0": 174.91,
         "originalWpm": 163,
-        "wpm": 137,
-        "ratio": 1.1925697697784798,
-        "pitchRatio": 0.9418971931011161
+        "wpm": 163,
+        "ratio": 1.0,
+        "pitchRatio": 0.9813155224890091
       }
     },
     {
@@ -266,11 +306,11 @@
       "credits": 387.9612,
       "narrationMaster": {
         "f0Before": 157.33,
-        "f0": 164.27,
+        "f0": 165.57,
         "originalWpm": 196,
-        "wpm": 145,
-        "ratio": 1.3497290674672215,
-        "pitchRatio": 1.0404633572745186
+        "wpm": 174,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -287,12 +327,29 @@
       "credits": 285.9714,
       "narrationMaster": {
         "f0Before": 179.37,
-        "f0": 167.82,
+        "f0": 174.11,
         "originalWpm": 202,
-        "wpm": 142,
-        "ratio": 1.4257779962131714,
-        "pitchRatio": 0.933505602943636
-      }
+        "wpm": 179,
+        "ratio": 1.13,
+        "pitchRatio": 0.9733651112226125
+      },
+      "machineQuotes": [
+        [
+          9799,
+          10533,
+          "dispatch"
+        ],
+        [
+          12240,
+          14014,
+          "dispatch"
+        ],
+        [
+          14861,
+          15867,
+          "dispatch"
+        ]
+      ]
     },
     {
       "key": "lift-ironbloom-0",
@@ -308,11 +365,11 @@
       "credits": 214.9785,
       "narrationMaster": {
         "f0Before": 191.77,
-        "f0": 169.87,
+        "f0": 182.26,
         "originalWpm": 212,
-        "wpm": 145,
-        "ratio": 1.4592984501176938,
-        "pitchRatio": 0.8841367262866976
+        "wpm": 187,
+        "ratio": 1.13,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -329,11 +386,11 @@
       "credits": 239.976,
       "narrationMaster": {
         "f0Before": 192.02,
-        "f0": 169.24,
+        "f0": 182.03,
         "originalWpm": 225,
-        "wpm": 148,
-        "ratio": 1.52,
-        "pitchRatio": 0.8832069576085824
+        "wpm": 199,
+        "ratio": 1.13,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -350,12 +407,24 @@
       "credits": 239.976,
       "narrationMaster": {
         "f0Before": 196.5,
-        "f0": 172.62,
+        "f0": 189.41,
         "originalWpm": 167,
-        "wpm": 139,
-        "ratio": 1.2029701398958135,
-        "pitchRatio": 0.8669465648854962
-      }
+        "wpm": 167,
+        "ratio": 1.0,
+        "pitchRatio": 0.952
+      },
+      "machineQuotes": [
+        [
+          8248,
+          9072,
+          "dispatch"
+        ],
+        [
+          10608,
+          13092,
+          "dispatch"
+        ]
+      ]
     },
     {
       "key": "lift-glassbone-0",
@@ -371,11 +440,11 @@
       "credits": 282.9717,
       "narrationMaster": {
         "f0Before": 179.56,
-        "f0": 169.69,
+        "f0": 176.76,
         "originalWpm": 174,
-        "wpm": 137,
-        "ratio": 1.2632666326312183,
-        "pitchRatio": 0.932697705502339
+        "wpm": 171,
+        "ratio": 1.0156971375807942,
+        "pitchRatio": 0.9725996881265314
       }
     },
     {
@@ -392,11 +461,11 @@
       "credits": 315.9684,
       "narrationMaster": {
         "f0Before": 175.7,
-        "f0": 168.24,
+        "f0": 174.92,
         "originalWpm": 195,
-        "wpm": 141,
-        "ratio": 1.3865390114277263,
-        "pitchRatio": 0.9494536141149686
+        "wpm": 172,
+        "ratio": 1.13,
+        "pitchRatio": 0.988474672737621
       }
     },
     {
@@ -413,11 +482,11 @@
       "credits": 300.9699,
       "narrationMaster": {
         "f0Before": 196.49,
-        "f0": 172.34,
+        "f0": 190.15,
         "originalWpm": 180,
-        "wpm": 141,
-        "ratio": 1.270361253469341,
-        "pitchRatio": 0.8669820347091454
+        "wpm": 171,
+        "ratio": 1.0501606127996048,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -434,11 +503,11 @@
       "credits": 248.9751,
       "narrationMaster": {
         "f0Before": 182.65,
-        "f0": 168.75,
+        "f0": 176.2,
         "originalWpm": 191,
-        "wpm": 145,
-        "ratio": 1.3133557921593044,
-        "pitchRatio": 0.9197946892964686
+        "wpm": 171,
+        "ratio": 1.1150758251561106,
+        "pitchRatio": 0.9603750342184505
       }
     },
     {
@@ -455,11 +524,11 @@
       "credits": 204.9795,
       "narrationMaster": {
         "f0Before": 183.07,
-        "f0": 171.6,
+        "f0": 179.72,
         "originalWpm": 203,
-        "wpm": 146,
-        "ratio": 1.390462457513647,
-        "pitchRatio": 0.918074507019173
+        "wpm": 180,
+        "ratio": 1.13,
+        "pitchRatio": 0.9587452886873873
       }
     },
     {
@@ -476,12 +545,34 @@
       "credits": 411.9588,
       "narrationMaster": {
         "f0Before": 196.4,
-        "f0": 171.24,
+        "f0": 187.74,
         "originalWpm": 207,
-        "wpm": 146,
-        "ratio": 1.4177345706289586,
-        "pitchRatio": 0.8673014256619144
-      }
+        "wpm": 183,
+        "ratio": 1.13,
+        "pitchRatio": 0.952
+      },
+      "machineQuotes": [
+        [
+          13618,
+          14692,
+          "dispatch"
+        ],
+        [
+          16104,
+          18353,
+          "dispatch"
+        ],
+        [
+          19178,
+          20432,
+          "dispatch"
+        ],
+        [
+          22342,
+          24884,
+          "dispatch"
+        ]
+      ]
     },
     {
       "key": "lift-aurelia-0",
@@ -497,11 +588,11 @@
       "credits": 175.9824,
       "narrationMaster": {
         "f0Before": 209.35,
-        "f0": 175.38,
+        "f0": 203.11,
         "originalWpm": 179,
-        "wpm": 140,
-        "ratio": 1.2788757238826558,
-        "pitchRatio": 0.8241676618103655
+        "wpm": 171,
+        "ratio": 1.047973917093619,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -518,11 +609,11 @@
       "credits": 203.9796,
       "narrationMaster": {
         "f0Before": 174.09,
-        "f0": 168.44,
+        "f0": 173.92,
         "originalWpm": 209,
-        "wpm": 146,
-        "ratio": 1.4354528765433687,
-        "pitchRatio": 0.9566620713424091
+        "wpm": 185,
+        "ratio": 1.13,
+        "pitchRatio": 0.9953041530242978
       }
     },
     {
@@ -539,12 +630,24 @@
       "credits": 250.9749,
       "narrationMaster": {
         "f0Before": 155.39,
-        "f0": 163.78,
+        "f0": 162.89,
         "originalWpm": 178,
-        "wpm": 142,
-        "ratio": 1.2517707845315218,
-        "pitchRatio": 1.0513308449707188
-      }
+        "wpm": 171,
+        "ratio": 1.0407374368123699,
+        "pitchRatio": 1.045
+      },
+      "machineQuotes": [
+        [
+          12748,
+          13330,
+          "scrapjack"
+        ],
+        [
+          14101,
+          14246,
+          "sunday"
+        ]
+      ]
     },
     {
       "key": "lift-rustborn-0",
@@ -560,11 +663,11 @@
       "credits": 247.9752,
       "narrationMaster": {
         "f0Before": 185.39,
-        "f0": 170.42,
+        "f0": 176.82,
         "originalWpm": 212,
-        "wpm": 144,
-        "ratio": 1.4772953950168421,
-        "pitchRatio": 0.908712983440315
+        "wpm": 188,
+        "ratio": 1.13,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -581,11 +684,11 @@
       "credits": 229.977,
       "narrationMaster": {
         "f0Before": 169.21,
-        "f0": 165.4,
+        "f0": 171.88,
         "originalWpm": 200,
-        "wpm": 146,
-        "ratio": 1.3722086695440046,
-        "pitchRatio": 0.9793493292358607
+        "wpm": 177,
+        "ratio": 1.13,
+        "pitchRatio": 1.0167986525619053
       }
     },
     {
@@ -602,11 +705,11 @@
       "credits": 633.9366,
       "narrationMaster": {
         "f0Before": 170.14,
-        "f0": 167.69,
+        "f0": 173.92,
         "originalWpm": 195,
-        "wpm": 144,
-        "ratio": 1.3515133199552432,
-        "pitchRatio": 0.9749253555895145
+        "wpm": 172,
+        "ratio": 1.13,
+        "pitchRatio": 1.012607264605619
       }
     },
     {
@@ -623,11 +726,11 @@
       "credits": 556.9443,
       "narrationMaster": {
         "f0Before": 170.63,
-        "f0": 167.3,
+        "f0": 173.85,
         "originalWpm": 197,
-        "wpm": 141,
-        "ratio": 1.3938878687847793,
-        "pitchRatio": 0.9726138428177928
+        "wpm": 174,
+        "ratio": 1.13,
+        "pitchRatio": 1.0104172771493876
       }
     },
     {
@@ -641,7 +744,12 @@
       "direction": "[wryly] When's the last time any of you took a corner with breakfast on?",
       "duration": 4.32,
       "accent": "en-us-southern",
-      "credits": 71.9928
+      "credits": 71.9928,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     },
     {
       "key": "egg-real",
@@ -654,7 +762,12 @@
       "direction": "[surprised] Is that a real egg?",
       "duration": 1.84,
       "accent": "american",
-      "credits": 30.9969
+      "credits": 30.9969,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.114
+      }
     },
     {
       "key": "yolk",
@@ -667,7 +780,12 @@
       "direction": "[patiently] Watch the yolk.",
       "duration": 1.68,
       "accent": "en-us-southern",
-      "credits": 26.9973
+      "credits": 26.9973,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     },
     {
       "key": "bowl",
@@ -683,12 +801,19 @@
       "credits": 895.9104,
       "narrationMaster": {
         "f0Before": 170.98,
-        "f0": 166.4,
+        "f0": 173.33,
         "originalWpm": 186,
-        "wpm": 136,
-        "ratio": 1.3694539709389475,
-        "pitchRatio": 0.9709708737864079
-      }
+        "wpm": 171,
+        "ratio": 1.0880954299991938,
+        "pitchRatio": 1.0088606854602877
+      },
+      "machineQuotes": [
+        [
+          55744,
+          56390,
+          "yard-clerk"
+        ]
+      ]
     },
     {
       "key": "avenue",
@@ -704,12 +829,19 @@
       "credits": 699.93,
       "narrationMaster": {
         "f0Before": 158.6,
-        "f0": 164.51,
+        "f0": 166.82,
         "originalWpm": 184,
-        "wpm": 135,
-        "ratio": 1.3616570527345213,
-        "pitchRatio": 1.0334930643127365
-      }
+        "wpm": 171,
+        "ratio": 1.0764741468275152,
+        "pitchRatio": 1.045
+      },
+      "machineQuotes": [
+        [
+          33403,
+          34259,
+          "pell"
+        ]
+      ]
     },
     {
       "key": "hull",
@@ -725,11 +857,11 @@
       "credits": 505.9494,
       "narrationMaster": {
         "f0Before": 174.09,
-        "f0": 167.05,
+        "f0": 173.92,
         "originalWpm": 211,
-        "wpm": 143,
-        "ratio": 1.4730609934693428,
-        "pitchRatio": 0.9566620713424091
+        "wpm": 187,
+        "ratio": 1.13,
+        "pitchRatio": 0.9953041530242978
       }
     },
     {
@@ -746,11 +878,11 @@
       "credits": 207.9792,
       "narrationMaster": {
         "f0Before": 176.03,
-        "f0": 168.73,
+        "f0": 173.38,
         "originalWpm": 210,
-        "wpm": 146,
-        "ratio": 1.4383561643835616,
-        "pitchRatio": 0.9479923876611941
+        "wpm": 186,
+        "ratio": 1.13,
+        "pitchRatio": 0.9870902687041981
       }
     },
     {
@@ -767,12 +899,24 @@
       "credits": 408.9591,
       "narrationMaster": {
         "f0Before": 162.72,
-        "f0": 166.3,
+        "f0": 171.01,
         "originalWpm": 189,
-        "wpm": 140,
-        "ratio": 1.3516983340251374,
-        "pitchRatio": 1.0116297935103244
-      }
+        "wpm": 171,
+        "ratio": 1.104267761602588,
+        "pitchRatio": 1.045
+      },
+      "machineQuotes": [
+        [
+          7786,
+          9302,
+          "tack"
+        ],
+        [
+          10481,
+          11554,
+          "tack"
+        ]
+      ]
     },
     {
       "key": "venn-1",
@@ -788,11 +932,11 @@
       "credits": 161.9838,
       "narrationMaster": {
         "f0Before": 157.16,
-        "f0": 165.69,
+        "f0": 166.08,
         "originalWpm": 228,
-        "wpm": 150,
-        "ratio": 1.52,
-        "pitchRatio": 1.0414049376431662
+        "wpm": 202,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -809,12 +953,24 @@
       "credits": 617.9382,
       "narrationMaster": {
         "f0Before": 173.6,
-        "f0": 166.43,
+        "f0": 175.18,
         "originalWpm": 196,
-        "wpm": 138,
-        "ratio": 1.422878883686357,
-        "pitchRatio": 0.9588824884792626
-      }
+        "wpm": 173,
+        "ratio": 1.13,
+        "pitchRatio": 0.9974078341013826
+      },
+      "machineQuotes": [
+        [
+          30388,
+          32365,
+          "pell"
+        ],
+        [
+          36670,
+          37405,
+          "pell"
+        ]
+      ]
     },
     {
       "key": "rill-0",
@@ -830,11 +986,11 @@
       "credits": 101.9898,
       "narrationMaster": {
         "f0Before": 167.09,
-        "f0": 167.17,
+        "f0": 173.69,
         "originalWpm": 178,
-        "wpm": 146,
-        "ratio": 1.2189459020199676,
-        "pitchRatio": 0.9896181698485845
+        "wpm": 171,
+        "ratio": 1.04073743681237,
+        "pitchRatio": 1.0265276198455922
       }
     },
     {
@@ -851,11 +1007,11 @@
       "credits": 285.9714,
       "narrationMaster": {
         "f0Before": 183.79,
-        "f0": 170.02,
+        "f0": 177.24,
         "originalWpm": 203,
-        "wpm": 146,
-        "ratio": 1.3883746760459088,
-        "pitchRatio": 0.9151439142499592
+        "wpm": 179,
+        "ratio": 1.13,
+        "pitchRatio": 0.9559687687034115
       }
     },
     {
@@ -872,11 +1028,11 @@
       "credits": 122.9877,
       "narrationMaster": {
         "f0Before": 158.33,
-        "f0": 164.41,
+        "f0": 167.46,
         "originalWpm": 177,
-        "wpm": 146,
-        "ratio": 1.2128995433789955,
-        "pitchRatio": 1.0349655782226992
+        "wpm": 171,
+        "ratio": 1.0355750487329436,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -893,11 +1049,11 @@
       "credits": 658.9341,
       "narrationMaster": {
         "f0Before": 162.24,
-        "f0": 165.14,
+        "f0": 170.34,
         "originalWpm": 207,
-        "wpm": 142,
-        "ratio": 1.4551077956561533,
-        "pitchRatio": 1.014119822485207
+        "wpm": 183,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -914,11 +1070,11 @@
       "credits": 171.9828,
       "narrationMaster": {
         "f0Before": 170.01,
-        "f0": 171.61,
+        "f0": 174.5,
         "originalWpm": 197,
-        "wpm": 137,
-        "ratio": 1.4336604080844046,
-        "pitchRatio": 0.9755408505382036
+        "wpm": 174,
+        "ratio": 1.13,
+        "pitchRatio": 1.0131904005646728
       }
     },
     {
@@ -935,11 +1091,11 @@
       "credits": 269.973,
       "narrationMaster": {
         "f0Before": 178.25,
-        "f0": 166.83,
+        "f0": 174.72,
         "originalWpm": 188,
-        "wpm": 144,
-        "ratio": 1.3006292251884009,
-        "pitchRatio": 0.9383029453015428
+        "wpm": 171,
+        "ratio": 1.0964912280701755,
+        "pitchRatio": 0.9779102384291725
       }
     },
     {
@@ -956,11 +1112,11 @@
       "credits": 205.9794,
       "narrationMaster": {
         "f0Before": 177.92,
-        "f0": 167.17,
+        "f0": 173.87,
         "originalWpm": 183,
-        "wpm": 137,
-        "ratio": 1.3341932931660352,
-        "pitchRatio": 0.9397279676258994
+        "wpm": 171,
+        "ratio": 1.0721247563352825,
+        "pitchRatio": 0.9792603417266187
       }
     },
     {
@@ -977,11 +1133,11 @@
       "credits": 233.9766,
       "narrationMaster": {
         "f0Before": 171.29,
-        "f0": 165.75,
+        "f0": 173.02,
         "originalWpm": 195,
-        "wpm": 135,
-        "ratio": 1.4464139352035188,
-        "pitchRatio": 0.9695212797010917
+        "wpm": 173,
+        "ratio": 1.13,
+        "pitchRatio": 1.007487302235974
       }
     },
     {
@@ -998,11 +1154,11 @@
       "credits": 312.9687,
       "narrationMaster": {
         "f0Before": 171.99,
-        "f0": 166.23,
+        "f0": 171.68,
         "originalWpm": 209,
-        "wpm": 146,
-        "ratio": 1.42833277647845,
-        "pitchRatio": 0.9662672248386533
+        "wpm": 185,
+        "ratio": 1.13,
+        "pitchRatio": 1.0044043258328972
       }
     },
     {
@@ -1019,11 +1175,11 @@
       "credits": 74.9925,
       "narrationMaster": {
         "f0Before": 189.12,
-        "f0": 169.76,
+        "f0": 180.75,
         "originalWpm": 171,
-        "wpm": 142,
-        "ratio": 1.2113608505561784,
-        "pitchRatio": 0.8941434010152285
+        "wpm": 171,
+        "ratio": 1.0025062656641606,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -1037,7 +1193,12 @@
       "direction": "[formal] I'd like to file a claim.",
       "duration": 1.84,
       "accent": "american",
-      "credits": 33.9966
+      "credits": 33.9966,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.105
+      }
     },
     {
       "key": "form",
@@ -1053,11 +1214,11 @@
       "credits": 125.9874,
       "narrationMaster": {
         "f0Before": 156.36,
-        "f0": 165.19,
+        "f0": 165.41,
         "originalWpm": 204,
-        "wpm": 144,
-        "ratio": 1.4185335796069554,
-        "pitchRatio": 1.045863392171911
+        "wpm": 180,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -1071,7 +1232,12 @@
       "direction": "[conversational] What have you lost?",
       "duration": 1.52,
       "accent": "american",
-      "credits": 35.9964
+      "credits": 35.9964,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 163,
+        "send": 0.091
+      }
     },
     {
       "key": "vesper",
@@ -1084,7 +1250,12 @@
       "direction": "[hesitant] Well... Vesper.",
       "duration": 2.64,
       "accent": "american",
-      "credits": 25.9974
+      "credits": 25.9974,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.105
+      }
     },
     {
       "key": "blank",
@@ -1100,11 +1271,11 @@
       "credits": 96.9903,
       "narrationMaster": {
         "f0Before": 201.17,
-        "f0": 176.02,
+        "f0": 196.35,
         "originalWpm": 195,
-        "wpm": 137,
-        "ratio": 1.4240400561296083,
-        "pitchRatio": 0.8507675100661133
+        "wpm": 173,
+        "ratio": 1.13,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -1118,7 +1289,12 @@
       "direction": "[gently] Did you really call me up to file a claim, Orris?",
       "duration": 3.52,
       "accent": "american",
-      "credits": 57.9942
+      "credits": 57.9942,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 163,
+        "send": 0.091
+      }
     },
     {
       "key": "passers",
@@ -1134,11 +1310,11 @@
       "credits": 87.9912,
       "narrationMaster": {
         "f0Before": 202.54,
-        "f0": 168.1,
+        "f0": 192.18,
         "originalWpm": 192,
-        "wpm": 146,
-        "ratio": 1.3141127747690347,
-        "pitchRatio": 0.8461627332872519
+        "wpm": 171,
+        "ratio": 1.1219910240718074,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -1152,7 +1328,12 @@
       "direction": "[sincere] I wanted to know what you can see from your window.",
       "duration": 2.72,
       "accent": "american",
-      "credits": 60.9939
+      "credits": 60.9939,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.105
+      }
     },
     {
       "key": "shared",
@@ -1168,11 +1349,11 @@
       "credits": 272.9727,
       "narrationMaster": {
         "f0Before": 170.43,
-        "f0": 168.82,
+        "f0": 176.24,
         "originalWpm": 206,
-        "wpm": 146,
-        "ratio": 1.4085285019885108,
-        "pitchRatio": 0.9735557120225312
+        "wpm": 182,
+        "ratio": 1.13,
+        "pitchRatio": 1.0113096285865164
       }
     },
     {
@@ -1186,7 +1367,12 @@
       "direction": "[warmly] Do you remember the first morning we came down? You had to tell me what rain was.",
       "duration": 4.88,
       "accent": "american",
-      "credits": 89.991
+      "credits": 89.991,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 163,
+        "send": 0.091
+      }
     },
     {
       "key": "yes",
@@ -1199,7 +1385,12 @@
       "direction": "[conversational] Yes.",
       "duration": 0.96,
       "accent": "american",
-      "credits": 20.9979
+      "credits": 20.9979,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.105
+      }
     },
     {
       "key": "falling",
@@ -1212,7 +1403,12 @@
       "direction": "[warmly] Well, I can see where it's falling.",
       "duration": 2.72,
       "accent": "american",
-      "credits": 43.9956
+      "credits": 43.9956,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 163,
+        "send": 0.091
+      }
     },
     {
       "key": "harbor",
@@ -1228,11 +1424,11 @@
       "credits": 145.9854,
       "narrationMaster": {
         "f0Before": 173.94,
-        "f0": 167.59,
+        "f0": 173.73,
         "originalWpm": 212,
-        "wpm": 144,
-        "ratio": 1.4673358024226633,
-        "pitchRatio": 0.9573404622283547
+        "wpm": 187,
+        "ratio": 1.13,
+        "pitchRatio": 0.9959468782338738
       }
     },
     {
@@ -1249,11 +1445,11 @@
       "credits": 322.9677,
       "narrationMaster": {
         "f0Before": 179.0,
-        "f0": 169.33,
+        "f0": 175.54,
         "originalWpm": 196,
-        "wpm": 141,
-        "ratio": 1.3852095023603213,
-        "pitchRatio": 0.9350837988826816
+        "wpm": 173,
+        "ratio": 1.13,
+        "pitchRatio": 0.9748603351955307
       }
     },
     {
@@ -1267,7 +1463,12 @@
       "direction": "[conversational] The first truck to make it all the way back from Kite brings a sack of black dirt. On the label, in brand-new ink, is the name you gave the road. The gardener found your property marker while he was digging under the swing. He thought you might like some of your front yard back.",
       "duration": 15.28,
       "accent": "en-us-southern",
-      "credits": 295.9704
+      "credits": 295.9704,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     },
     {
       "key": "dirt-0",
@@ -1280,7 +1481,12 @@
       "direction": "[conversational] Sunday gives you her biggest baking tray. You spread the dirt in it together, picking out the stones. She makes you put one back. She knows that stone.",
       "duration": 9.6,
       "accent": "en-us-southern",
-      "credits": 167.9832
+      "credits": 167.9832,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     },
     {
       "key": "potatoes",
@@ -1293,7 +1499,12 @@
       "direction": "[teasing] How many potatoes you reckon you're gonna get out of that?",
       "duration": 3.28,
       "accent": "en-us-southern",
-      "credits": 67.9932
+      "credits": 67.9932,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 115,
+        "send": 0.118
+      }
     },
     {
       "key": "engine",
@@ -1306,7 +1517,12 @@
       "direction": "[conversational] Sunday wants to know how many people are coming to supper. You're trying to work that out when you hear a little run of clicks. The kitchen's odometer has rolled through a whole row of zeroes. Sunday switches off her engine. All your life people have come aboard by pulling up alongside, matching speed and stepping across when the two running boards touch. Even the mailman could do it with both hands full.",
       "duration": 24.96,
       "accent": "en-us-southern",
-      "credits": 424.9575
+      "credits": 424.9575,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     },
     {
       "key": "knock",
@@ -1319,7 +1535,12 @@
       "direction": "[conversational] There's a sound at the front of the house. Three knocks, a pause, then another three. It's been eighty-four years since Sunday stood still long enough for anybody to knock on her door. Well, she says. Somebody gonna let 'em in?",
       "duration": 14.96,
       "accent": "en-us-southern",
-      "credits": 243.9756
+      "credits": 243.9756,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     },
     {
       "key": "dirt-1",
@@ -1332,7 +1553,12 @@
       "direction": "[conversational] You plant half the dirt in a hubcap and send the rest to Sunday on the return truck. The school lets you put the hubcap on a sunny windowsill. Three miners volunteer to water it. You write down whose turn it is before they drown the potatoes.",
       "duration": 14.32,
       "accent": "en-us-southern",
-      "credits": 258.9741
+      "credits": 258.9741,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     }
   ],
   "scenes": [
@@ -1346,18 +1572,18 @@
         "relief",
         "fare"
       ],
-      "durationMs": 114285,
-      "integratedLufs": -17.46,
-      "truePeakDbfs": -3.59
+      "durationMs": 95369,
+      "integratedLufs": -17.47,
+      "truePeakDbfs": -3.61
     },
     {
       "file": "yard-1.mp3",
       "parts": [
         "lathe"
       ],
-      "durationMs": 24391,
-      "integratedLufs": -17.68,
-      "truePeakDbfs": -3.6
+      "durationMs": 19898,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.67
     },
     {
       "file": "yard-2.mp3",
@@ -1368,62 +1594,62 @@
         "yard-clerk-2",
         "yard-triad-2"
       ],
-      "durationMs": 15108,
-      "integratedLufs": -17.58,
-      "truePeakDbfs": -3.42
+      "durationMs": 14085,
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.03
     },
     {
       "file": "yard-3.mp3",
       "parts": [
         "reflection"
       ],
-      "durationMs": 22761,
-      "integratedLufs": -17.69,
-      "truePeakDbfs": -3.6
+      "durationMs": 19296,
+      "integratedLufs": -17.64,
+      "truePeakDbfs": -3.65
     },
     {
       "file": "yard-4.mp3",
       "parts": [
         "forty"
       ],
-      "durationMs": 57933,
-      "integratedLufs": -17.54,
-      "truePeakDbfs": -3.69
+      "durationMs": 48066,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.57
     },
     {
       "file": "yard-5.mp3",
       "parts": [
         "rise"
       ],
-      "durationMs": 23979,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.71
+      "durationMs": 20220,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.81
     },
     {
       "file": "yard-6.mp3",
       "parts": [
         "road"
       ],
-      "durationMs": 28263,
-      "integratedLufs": -17.58,
-      "truePeakDbfs": -3.65
+      "durationMs": 23791,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.58
     },
     {
       "file": "landing-ironbloom.mp3",
       "parts": [
         "landing-ironbloom"
       ],
-      "durationMs": 20981,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.58
+      "durationMs": 16791,
+      "integratedLufs": -17.63,
+      "truePeakDbfs": -3.7
     },
     {
       "file": "lift-ironbloom-0.mp3",
       "parts": [
         "lift-ironbloom-0"
       ],
-      "durationMs": 15162,
-      "integratedLufs": -17.59,
+      "durationMs": 11910,
+      "integratedLufs": -17.53,
       "truePeakDbfs": -3.58
     },
     {
@@ -1431,126 +1657,126 @@
       "parts": [
         "lift-ironbloom-1"
       ],
-      "durationMs": 18892,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.25
+      "durationMs": 14251,
+      "integratedLufs": -17.44,
+      "truePeakDbfs": -3.79
     },
     {
       "file": "landing-glassbone.mp3",
       "parts": [
         "landing-glassbone"
       ],
-      "durationMs": 16548,
-      "integratedLufs": -17.57,
-      "truePeakDbfs": -3.14
+      "durationMs": 13893,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.67
     },
     {
       "file": "lift-glassbone-0.mp3",
       "parts": [
         "lift-glassbone-0"
       ],
-      "durationMs": 19883,
+      "durationMs": 16139,
       "integratedLufs": -17.74,
-      "truePeakDbfs": -3.61
+      "truePeakDbfs": -3.68
     },
     {
       "file": "lift-glassbone-1.mp3",
       "parts": [
         "lift-glassbone-1"
       ],
-      "durationMs": 23170,
-      "integratedLufs": -17.67,
-      "truePeakDbfs": -3.68
+      "durationMs": 19032,
+      "integratedLufs": -17.66,
+      "truePeakDbfs": -3.61
     },
     {
       "file": "landing-chitin.mp3",
       "parts": [
         "landing-chitin"
       ],
-      "durationMs": 22178,
-      "integratedLufs": -17.56,
-      "truePeakDbfs": -3.67
+      "durationMs": 18476,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.8
     },
     {
       "file": "lift-chitin-0.mp3",
       "parts": [
         "lift-chitin-0"
       ],
-      "durationMs": 19296,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.79
+      "durationMs": 16489,
+      "integratedLufs": -17.48,
+      "truePeakDbfs": -3.83
     },
     {
       "file": "lift-chitin-1.mp3",
       "parts": [
         "lift-chitin-1"
       ],
-      "durationMs": 15439,
-      "integratedLufs": -17.58,
-      "truePeakDbfs": -3.58
+      "durationMs": 12698,
+      "integratedLufs": -17.61,
+      "truePeakDbfs": -3.64
     },
     {
       "file": "landing-aurelia.mp3",
       "parts": [
         "landing-aurelia"
       ],
-      "durationMs": 32291,
-      "integratedLufs": -17.57,
-      "truePeakDbfs": -3.63
+      "durationMs": 25911,
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.5
     },
     {
       "file": "lift-aurelia-0.mp3",
       "parts": [
         "lift-aurelia-0"
       ],
-      "durationMs": 12121,
-      "integratedLufs": -17.6,
-      "truePeakDbfs": -3.8
+      "durationMs": 10078,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.93
     },
     {
       "file": "lift-aurelia-1.mp3",
       "parts": [
         "lift-aurelia-1"
       ],
-      "durationMs": 14542,
-      "integratedLufs": -17.64,
-      "truePeakDbfs": -3.58
+      "durationMs": 11620,
+      "integratedLufs": -17.72,
+      "truePeakDbfs": -3.67
     },
     {
       "file": "landing-rustborn.mp3",
       "parts": [
         "landing-rustborn"
       ],
-      "durationMs": 18243,
-      "integratedLufs": -17.46,
-      "truePeakDbfs": -3.77
+      "durationMs": 15342,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.64
     },
     {
       "file": "lift-rustborn-0.mp3",
       "parts": [
         "lift-rustborn-0"
       ],
-      "durationMs": 18517,
-      "integratedLufs": -17.69,
-      "truePeakDbfs": -3.32
+      "durationMs": 14354,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.75
     },
     {
       "file": "lift-rustborn-1.mp3",
       "parts": [
         "lift-rustborn-1"
       ],
-      "durationMs": 16723,
-      "integratedLufs": -17.56,
-      "truePeakDbfs": -3.64
+      "durationMs": 13898,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.8
     },
     {
       "file": "view.mp3",
       "parts": [
         "view"
       ],
-      "durationMs": 49870,
-      "integratedLufs": -17.5,
-      "truePeakDbfs": -3.64
+      "durationMs": 41829,
+      "integratedLufs": -17.49,
+      "truePeakDbfs": -3.59
     },
     {
       "file": "after-pool.mp3",
@@ -1561,18 +1787,18 @@
         "yolk",
         "bowl"
       ],
-      "durationMs": 123508,
+      "durationMs": 100813,
       "integratedLufs": -17.51,
-      "truePeakDbfs": -3.42
+      "truePeakDbfs": -3.21
     },
     {
       "file": "after-hospital.mp3",
       "parts": [
         "avenue"
       ],
-      "durationMs": 54398,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.51
+      "durationMs": 43156,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.6
     },
     {
       "file": "after-ironbloom.mp3",
@@ -1581,9 +1807,9 @@
         "venn-0",
         "stamp"
       ],
-      "durationMs": 85002,
+      "durationMs": 67400,
       "integratedLufs": -17.53,
-      "truePeakDbfs": -3.38
+      "truePeakDbfs": -3.51
     },
     {
       "file": "after-ironbloom-lost.mp3",
@@ -1592,9 +1818,9 @@
         "venn-1",
         "stamp"
       ],
-      "durationMs": 80409,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.38
+      "durationMs": 63372,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.53
     },
     {
       "file": "after-glassbone.mp3",
@@ -1603,9 +1829,9 @@
         "rill-0",
         "teacher"
       ],
-      "durationMs": 75081,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.43
+      "durationMs": 60746,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.65
     },
     {
       "file": "after-glassbone-silent.mp3",
@@ -1614,9 +1840,9 @@
         "rill-1",
         "teacher"
       ],
-      "durationMs": 76379,
-      "integratedLufs": -17.54,
-      "truePeakDbfs": -3.43
+      "durationMs": 61825,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.63
     },
     {
       "file": "after-chitin.mp3",
@@ -1625,9 +1851,9 @@
         "tik-0",
         "letter"
       ],
-      "durationMs": 86860,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.59
+      "durationMs": 69342,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.56
     },
     {
       "file": "after-chitin-nursery.mp3",
@@ -1636,9 +1862,9 @@
         "tik-1",
         "letter"
       ],
-      "durationMs": 89593,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.69
+      "durationMs": 71660,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.56
     },
     {
       "file": "after-aurelia.mp3",
@@ -1660,9 +1886,9 @@
         "falling",
         "harbor"
       ],
-      "durationMs": 117292,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.41
+      "durationMs": 98856,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.51
     },
     {
       "file": "after-aurelia-children.mp3",
@@ -1684,9 +1910,9 @@
         "falling",
         "harbor"
       ],
-      "durationMs": 116969,
+      "durationMs": 99148,
       "integratedLufs": -17.53,
-      "truePeakDbfs": -3.53
+      "truePeakDbfs": -3.64
     },
     {
       "file": "after-rustborn.mp3",
@@ -1698,8 +1924,8 @@
         "knock"
       ],
       "durationMs": 70212,
-      "integratedLufs": -17.44,
-      "truePeakDbfs": -3.25
+      "integratedLufs": -17.48,
+      "truePeakDbfs": -3.33
     },
     {
       "file": "after-rustborn-school.mp3",
@@ -1711,8 +1937,8 @@
         "knock"
       ],
       "durationMs": 74932,
-      "integratedLufs": -17.42,
-      "truePeakDbfs": -3.52
+      "integratedLufs": -17.45,
+      "truePeakDbfs": -2.69
     }
   ]
 }

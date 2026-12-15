@@ -19,11 +19,11 @@
       "credits": 653.9346,
       "narrationMaster": {
         "f0Before": 177.2,
-        "f0": 168.12,
+        "f0": 175.17,
         "originalWpm": 208,
-        "wpm": 141,
-        "ratio": 1.472094499125044,
-        "pitchRatio": 0.9428555304740408
+        "wpm": 184,
+        "ratio": 1.13,
+        "pitchRatio": 0.9822234762979686
       }
     },
     {
@@ -37,7 +37,12 @@
       "direction": "[warmly] A lady from the night shift. She got off back there to go swimming. Must've forgotten it.",
       "duration": 5.2,
       "accent": "american",
-      "credits": 97.9902
+      "credits": 97.9902,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 114,
+        "send": 0.185
+      }
     },
     {
       "key": "mirror",
@@ -53,11 +58,11 @@
       "credits": 283.9716,
       "narrationMaster": {
         "f0Before": 179.17,
-        "f0": 167.51,
+        "f0": 177.79,
         "originalWpm": 235,
-        "wpm": 146,
-        "ratio": 1.6110075382994244,
-        "pitchRatio": 0.9343578724116761
+        "wpm": 208,
+        "ratio": 1.13,
+        "pitchRatio": 0.9741725735335157
       }
     },
     {
@@ -71,7 +76,12 @@
       "direction": "[warmly] There she is.",
       "duration": 1.52,
       "accent": "american",
-      "credits": 21.9978
+      "credits": 21.9978,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 114,
+        "send": 0.185
+      }
     },
     {
       "key": "pool",
@@ -87,11 +97,11 @@
       "credits": 353.9646,
       "narrationMaster": {
         "f0Before": 167.66,
-        "f0": 165.49,
+        "f0": 171.95,
         "originalWpm": 191,
-        "wpm": 143,
-        "ratio": 1.341760410347778,
-        "pitchRatio": 0.9868316831683169
+        "wpm": 171,
+        "ratio": 1.1183336828126094,
+        "pitchRatio": 1.023887629726828
       }
     },
     {
@@ -108,11 +118,11 @@
       "credits": 498.9501,
       "narrationMaster": {
         "f0Before": 163.18,
-        "f0": 165.06,
+        "f0": 171.29,
         "originalWpm": 189,
-        "wpm": 142,
-        "ratio": 1.3237756404092678,
-        "pitchRatio": 1.0092572619193527
+        "wpm": 171,
+        "ratio": 1.1026168773890033,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -129,11 +139,11 @@
       "credits": 71.9928,
       "narrationMaster": {
         "f0Before": 166.44,
-        "f0": 166.19,
+        "f0": 171.61,
         "originalWpm": 169,
-        "wpm": 129,
-        "ratio": 1.3091571171578338,
-        "pitchRatio": 0.9928190338860851
+        "wpm": 169,
+        "ratio": 1.0,
+        "pitchRatio": 1.0295602018745496
       }
     },
     {
@@ -150,11 +160,11 @@
       "credits": 327.9672,
       "narrationMaster": {
         "f0Before": 186.74,
-        "f0": 170.85,
+        "f0": 181.45,
         "originalWpm": 194,
-        "wpm": 141,
-        "ratio": 1.3732918246967492,
-        "pitchRatio": 0.9033726036200064
+        "wpm": 171,
+        "ratio": 1.13,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -171,11 +181,11 @@
       "credits": 553.9446,
       "narrationMaster": {
         "f0Before": 174.8,
-        "f0": 167.3,
+        "f0": 174.61,
         "originalWpm": 207,
-        "wpm": 145,
-        "ratio": 1.4268158341155028,
-        "pitchRatio": 0.9534668192219679
+        "wpm": 183,
+        "ratio": 1.13,
+        "pitchRatio": 0.9922768878718534
       }
     },
     {
@@ -192,11 +202,11 @@
       "credits": 139.986,
       "narrationMaster": {
         "f0Before": 167.87,
-        "f0": 166.72,
+        "f0": 171.05,
         "originalWpm": 177,
-        "wpm": 146,
-        "ratio": 1.2140075040259912,
-        "pitchRatio": 0.9858098528623339
+        "wpm": 171,
+        "ratio": 1.0348905972797162,
+        "pitchRatio": 1.0229195210579616
       }
     },
     {
@@ -213,11 +223,11 @@
       "credits": 79.992,
       "narrationMaster": {
         "f0Before": 183.9,
-        "f0": 170.36,
+        "f0": 177.05,
         "originalWpm": 125,
-        "wpm": 113,
-        "ratio": 1.1106815770994878,
-        "pitchRatio": 0.9146982055464926
+        "wpm": 125,
+        "ratio": 1.0,
+        "pitchRatio": 0.9555464926590538
       }
     },
     {
@@ -234,11 +244,11 @@
       "credits": 255.9744,
       "narrationMaster": {
         "f0Before": 176.48,
-        "f0": 169.94,
+        "f0": 176.74,
         "originalWpm": 195,
-        "wpm": 139,
-        "ratio": 1.402982101753238,
-        "pitchRatio": 0.94600861287398
+        "wpm": 173,
+        "ratio": 1.13,
+        "pitchRatio": 0.985210788757933
       }
     },
     {
@@ -252,7 +262,12 @@
       "direction": "[curious] Does he take up a seat?",
       "duration": 1.76,
       "accent": "american",
-      "credits": 32.9967
+      "credits": 32.9967,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 143,
+        "send": 0.135
+      }
     },
     {
       "key": "passenger-seat",
@@ -265,7 +280,12 @@
       "direction": "[matter of fact] I'm in the glove compartment.",
       "duration": 1.76,
       "accent": "american",
-      "credits": 45.9954
+      "credits": 45.9954,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 129,
+        "send": 0.142
+      }
     },
     {
       "key": "seller-look",
@@ -281,11 +301,11 @@
       "credits": 78.9921,
       "narrationMaster": {
         "f0Before": 163.11,
-        "f0": 165.08,
+        "f0": 172.99,
         "originalWpm": 193,
-        "wpm": 144,
-        "ratio": 1.3369915130231198,
-        "pitchRatio": 1.0096174360860768
+        "wpm": 171,
+        "ratio": 1.1278195488721805,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -299,7 +319,12 @@
       "direction": "[amused] Well, you'll get an excellent view on the bends.",
       "duration": 3.36,
       "accent": "american",
-      "credits": 56.9943
+      "credits": 56.9943,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 143,
+        "send": 0.135
+      }
     },
     {
       "key": "resonator",
@@ -315,11 +340,11 @@
       "credits": 202.9797,
       "narrationMaster": {
         "f0Before": 173.67,
-        "f0": 167.0,
+        "f0": 174.82,
         "originalWpm": 183,
-        "wpm": 138,
-        "ratio": 1.330642218888574,
-        "pitchRatio": 0.9585645189151839
+        "wpm": 171,
+        "ratio": 1.0705898604779664,
+        "pitchRatio": 0.997106581447573
       }
     },
     {
@@ -332,7 +357,12 @@
       "generationId": "ugLG8KDqihOgAUywHXFS",
       "direction": "[curious] What do I do?",
       "duration": 1.44,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 129,
+        "send": 0.142
+      }
     },
     {
       "key": "reply-5",
@@ -344,7 +374,12 @@
       "generationId": "NcgIyTyKUTKeqgk8friM",
       "direction": "[softly] You listen for the Bell.",
       "duration": 1.76,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.114
+      }
     },
     {
       "key": "reply-6",
@@ -356,7 +391,12 @@
       "generationId": "yVC0W5AREweaR6Y2gAIY",
       "direction": "[confused] I thought we lost it.",
       "duration": 1.6,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 129,
+        "send": 0.142
+      }
     },
     {
       "key": "reply-7",
@@ -368,7 +408,12 @@
       "generationId": "nTur2OIlGeXBWQGiOICv",
       "direction": "[dryly] Well, it wouldn't be much of a job if we knew where it was.",
       "duration": 3.44,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.114
+      }
     },
     {
       "key": "missing",
@@ -384,11 +429,11 @@
       "credits": 343.9656,
       "narrationMaster": {
         "f0Before": 167.67,
-        "f0": 165.59,
+        "f0": 173.61,
         "originalWpm": 176,
-        "wpm": 130,
-        "ratio": 1.355456667377287,
-        "pitchRatio": 0.9867829665414207
+        "wpm": 171,
+        "ratio": 1.0297482837528606,
+        "pitchRatio": 1.023841474324566
       }
     },
     {
@@ -401,7 +446,12 @@
       "generationId": "ulaGM4RGQ5rCUALPw8DJ",
       "direction": "[curious] What's it sound like?",
       "duration": 1.52,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 129,
+        "send": 0.142
+      }
     },
     {
       "key": "hum",
@@ -417,11 +467,11 @@
       "credits": 214.9785,
       "narrationMaster": {
         "f0Before": 190.22,
-        "f0": 168.76,
+        "f0": 181.82,
         "originalWpm": 197,
-        "wpm": 140,
-        "ratio": 1.4102983119215824,
-        "pitchRatio": 0.8899558406056145
+        "wpm": 174,
+        "ratio": 1.13,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -438,11 +488,11 @@
       "credits": 146.9853,
       "narrationMaster": {
         "f0Before": 169.43,
-        "f0": 165.88,
+        "f0": 172.31,
         "originalWpm": 203,
-        "wpm": 146,
-        "ratio": 1.3900080580177276,
-        "pitchRatio": 0.9782984123236734
+        "wpm": 180,
+        "ratio": 1.13,
+        "pitchRatio": 1.0158029864840938
       }
     },
     {
@@ -459,11 +509,11 @@
       "credits": 419.958,
       "narrationMaster": {
         "f0Before": 169.08,
-        "f0": 166.92,
+        "f0": 173.37,
         "originalWpm": 196,
-        "wpm": 139,
-        "ratio": 1.4056453661071104,
-        "pitchRatio": 0.979971611071682
+        "wpm": 173,
+        "ratio": 1.13,
+        "pitchRatio": 1.017388218594748
       }
     },
     {
@@ -476,7 +526,12 @@
       "generationId": "GPxexiiLUkBGC91bGNWT",
       "direction": "[patiently] It says every twenty minutes.",
       "duration": 2.48,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 157,
+        "send": 0.163
+      }
     },
     {
       "key": "reply-10",
@@ -488,7 +543,12 @@
       "generationId": "SbcVtmDNip7kPpVbKbgg",
       "direction": "[briskly] You're calling from a closed section.",
       "duration": 2.08,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.114
+      }
     },
     {
       "key": "reply-11",
@@ -500,7 +560,12 @@
       "generationId": "yzznrbriW4INMh8wrfdR",
       "direction": "[confused] Where's the open section?",
       "duration": 2,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 157,
+        "send": 0.163
+      }
     },
     {
       "key": "map",
@@ -516,11 +581,11 @@
       "credits": 274.9725,
       "narrationMaster": {
         "f0Before": 201.91,
-        "f0": 172.96,
+        "f0": 193.94,
         "originalWpm": 186,
-        "wpm": 138,
-        "ratio": 1.3552429532522354,
-        "pitchRatio": 0.8482724976474667
+        "wpm": 171,
+        "ratio": 1.0902963623748638,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -533,7 +598,12 @@
       "generationId": "pVU7JgggX6FY4wBkNosF",
       "direction": "[cautiously] Can you get up stairs?",
       "duration": 2.24,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.114
+      }
     },
     {
       "key": "reply-13",
@@ -545,7 +615,12 @@
       "generationId": "Lx8MnrPMrORIlRe4ySmp",
       "direction": "[dryly] Going down's all right.",
       "duration": 1.84,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 157,
+        "send": 0.163
+      }
     },
     {
       "key": "switchboard",
@@ -561,11 +636,11 @@
       "credits": 271.9728,
       "narrationMaster": {
         "f0Before": 169.04,
-        "f0": 165.68,
+        "f0": 172.84,
         "originalWpm": 188,
-        "wpm": 138,
-        "ratio": 1.362092378588622,
-        "pitchRatio": 0.9801632749645055
+        "wpm": 171,
+        "ratio": 1.0964912280701755,
+        "pitchRatio": 1.0175698059630855
       }
     },
     {
@@ -579,7 +654,12 @@
       "direction": "[conversational] We're still paying for the light. Who's supposed to be driving?",
       "duration": 3.44,
       "accent": "american",
-      "credits": 79.992
+      "credits": 79.992,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 91,
+        "send": 0.135
+      }
     },
     {
       "key": "b2-04",
@@ -594,11 +674,11 @@
       "accent": "en-american",
       "narrationMaster": {
         "f0Before": 158.11,
-        "f0": 164.02,
+        "f0": 166.04,
         "originalWpm": 158,
-        "wpm": 138,
-        "ratio": 1.1471128116339124,
-        "pitchRatio": 1.0361691227626335
+        "wpm": 158,
+        "ratio": 1.0,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -612,7 +692,12 @@
       "direction": "[conversational] I can get a truck under there if the road company'll take a check.",
       "duration": 3.36,
       "accent": "en-us-southern",
-      "credits": 82.9917
+      "credits": 82.9917,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 96,
+        "send": 0.126
+      }
     },
     {
       "key": "call-aurelia",
@@ -625,7 +710,12 @@
       "direction": "[conversational] If anyone's thinking of writing a check, we've still got the last one the Nomads gave us.",
       "duration": 4.8,
       "accent": "american",
-      "credits": 105.9894
+      "credits": 105.9894,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.114
+      }
     },
     {
       "key": "call-chitin",
@@ -651,7 +741,12 @@
       "direction": "[conversational] How long has it been waiting?",
       "duration": 1.92,
       "accent": "american",
-      "credits": 45.9954
+      "credits": 45.9954,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.114
+      }
     },
     {
       "key": "reply-19",
@@ -663,7 +758,12 @@
       "generationId": "6dLhmqIkLx0RnG127fWf",
       "direction": "[quietly] Since the first night.",
       "duration": 1.76,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.114
+      }
     },
     {
       "key": "picture",
@@ -679,11 +779,11 @@
       "credits": 213.9786,
       "narrationMaster": {
         "f0Before": 169.49,
-        "f0": 165.98,
+        "f0": 172.09,
         "originalWpm": 164,
-        "wpm": 126,
-        "ratio": 1.2997990909528114,
-        "pitchRatio": 0.978012272110449
+        "wpm": 164,
+        "ratio": 1.0,
+        "pitchRatio": 1.015531889787008
       }
     },
     {
@@ -697,7 +797,12 @@
       "direction": "[concerned] Could you leave the brush behind? Just till we get you home?",
       "duration": 3.92,
       "accent": "american",
-      "credits": 71.9928
+      "credits": 71.9928,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 163,
+        "send": 0.091
+      }
     },
     {
       "key": "sweeper-face",
@@ -710,7 +815,12 @@
       "direction": "[dryly] Could you leave your face?",
       "duration": 1.92,
       "accent": "american",
-      "credits": 33.9966
+      "credits": 33.9966,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 157,
+        "send": 0.163
+      }
     },
     {
       "key": "asleep",
@@ -726,11 +836,11 @@
       "credits": 120.9879,
       "narrationMaster": {
         "f0Before": 175.78,
-        "f0": 166.99,
+        "f0": 173.3,
         "originalWpm": 154,
-        "wpm": 122,
-        "ratio": 1.2603042695518936,
-        "pitchRatio": 0.9490988735919901
+        "wpm": 154,
+        "ratio": 1.0,
+        "pitchRatio": 0.9881385823188076
       }
     },
     {
@@ -743,7 +853,12 @@
       "generationId": "3QLk1hoYsFeqjFTmGX7V",
       "direction": "[firmly] Give me the stop number.",
       "duration": 1.68,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 163,
+        "send": 0.091
+      }
     },
     {
       "key": "seating",
@@ -759,11 +874,11 @@
       "credits": 453.9546,
       "narrationMaster": {
         "f0Before": 165.82,
-        "f0": 165.44,
+        "f0": 171.67,
         "originalWpm": 192,
-        "wpm": 140,
-        "ratio": 1.3738061203902832,
-        "pitchRatio": 0.9958955493909059
+        "wpm": 171,
+        "ratio": 1.1216566005176878,
+        "pitchRatio": 1.0324749728621396
       }
     },
     {
@@ -776,7 +891,12 @@
       "generationId": "xCW4rUpfiLvAGz5VXQNB",
       "direction": "[formally] Madam Mayor, how many people live in Sunday?",
       "duration": 3.2,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.105
+      }
     },
     {
       "key": "reply-24",
@@ -788,7 +908,12 @@
       "generationId": "RjTNixzi3dwHV3N8Hm8M",
       "direction": "[curious] In winter or in summer?",
       "duration": 2.24,
-      "accent": "en-us-southern"
+      "accent": "en-us-southern",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     },
     {
       "key": "reply-25",
@@ -800,7 +925,12 @@
       "generationId": "fu5EjufZXH8E7ucFIN7a",
       "direction": "[impatiently] Today.",
       "duration": 1.04,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.105
+      }
     },
     {
       "key": "reply-26",
@@ -812,7 +942,12 @@
       "generationId": "IYUzMllHUGPyHWXvQ7bA",
       "direction": "[warmly] Well, there's a fellow asleep in the washhouse. He got on at the harbor. [softly] I haven't had the heart to ask if he's staying.",
       "duration": 7.76,
-      "accent": "en-us-southern"
+      "accent": "en-us-southern",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     },
     {
       "key": "reply-27",
@@ -824,7 +959,12 @@
       "generationId": "8FRpjr32GPXnno6Nb0W2",
       "direction": "[insistent] I have places for six hundred. Tell me how many you want.",
       "duration": 3.44,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.105
+      }
     },
     {
       "key": "reply-28",
@@ -836,7 +976,12 @@
       "generationId": "7XNz0aSYTQ1Q05qopeX0",
       "direction": "[gently] I'd like you to come down here a minute.",
       "duration": 2.32,
-      "accent": "en-us-southern"
+      "accent": "en-us-southern",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     },
     {
       "key": "b3-break",
@@ -851,11 +996,11 @@
       "accent": "en-american",
       "narrationMaster": {
         "f0Before": 177.88,
-        "f0": 169.78,
+        "f0": 176.72,
         "originalWpm": 111,
-        "wpm": 108,
-        "ratio": 1.03,
-        "pitchRatio": 0.939901056892287
+        "wpm": 111,
+        "ratio": 1.0,
+        "pitchRatio": 0.9794243310096694
       }
     },
     {
@@ -871,11 +1016,11 @@
       "accent": "en-american",
       "narrationMaster": {
         "f0Before": 166.17,
-        "f0": 165.1,
+        "f0": 172.53,
         "originalWpm": 150,
-        "wpm": 140,
-        "ratio": 1.0707829330451046,
-        "pitchRatio": 0.9941559848348078
+        "wpm": 150,
+        "ratio": 1.0,
+        "pitchRatio": 1.0308268640548837
       }
     },
     {
@@ -892,11 +1037,11 @@
       "credits": 824.9175,
       "narrationMaster": {
         "f0Before": 159.6,
-        "f0": 164.86,
+        "f0": 167.7,
         "originalWpm": 205,
-        "wpm": 137,
-        "ratio": 1.493407448354933,
-        "pitchRatio": 1.0280827067669174
+        "wpm": 181,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -952,11 +1097,11 @@
       "credits": 913.9086,
       "narrationMaster": {
         "f0Before": 172.77,
-        "f0": 166.98,
+        "f0": 174.65,
         "originalWpm": 180,
-        "wpm": 137,
-        "ratio": 1.3206954101087898,
-        "pitchRatio": 0.9626723389477339
+        "wpm": 171,
+        "ratio": 1.0544428918904931,
+        "pitchRatio": 1.0009984372286855
       }
     },
     {
@@ -973,11 +1118,11 @@
       "credits": 191.9808,
       "narrationMaster": {
         "f0Before": 183.13,
-        "f0": 168.96,
+        "f0": 177.47,
         "originalWpm": 183,
-        "wpm": 132,
-        "ratio": 1.386152525732553,
-        "pitchRatio": 0.9178294108010703
+        "wpm": 171,
+        "ratio": 1.0688485920684063,
+        "pitchRatio": 0.9585130781412112
       }
     },
     {
@@ -990,7 +1135,12 @@
       "generationId": "7ZI2vLqEsfp0w2gCWe3L",
       "direction": "[patiently] Set your heel on Helios. That's right. [short pause] Now tap.",
       "duration": 4.72,
-      "accent": "en-us-southern"
+      "accent": "en-us-southern",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     },
     {
       "key": "test",
@@ -1006,11 +1156,11 @@
       "credits": 124.9875,
       "narrationMaster": {
         "f0Before": 186.58,
-        "f0": 173.32,
+        "f0": 180.79,
         "originalWpm": 150,
-        "wpm": 142,
-        "ratio": 1.0579573397380913,
-        "pitchRatio": 0.904001500696752
+        "wpm": 150,
+        "ratio": 1.0,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -1024,7 +1174,12 @@
       "direction": "[encouraging] Again.",
       "duration": 1.12,
       "accent": "en-us-southern",
-      "credits": 19.998
+      "credits": 19.998,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     },
     {
       "key": "jump",
@@ -1040,11 +1195,11 @@
       "credits": 98.9901,
       "narrationMaster": {
         "f0Before": 159.63,
-        "f0": 164.65,
+        "f0": 169.01,
         "originalWpm": 148,
-        "wpm": 140,
-        "ratio": 1.051582112051388,
-        "pitchRatio": 1.0279214433377184
+        "wpm": 148,
+        "ratio": 1.0,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -1057,7 +1212,12 @@
       "generationId": "Y0OjDmFc9Z93Jzdl7Hz6",
       "direction": "[curious] How old is that switch?",
       "duration": 2.08,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.105
+      }
     },
     {
       "key": "reply-31",
@@ -1069,7 +1229,12 @@
       "generationId": "MVDibuHB7fYaERh5poH2",
       "direction": "[wryly] Older than you. Younger than me.",
       "duration": 3.36,
-      "accent": "en-us-southern"
+      "accent": "en-us-southern",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     },
     {
       "key": "heel",
@@ -1085,11 +1250,11 @@
       "credits": 131.9868,
       "narrationMaster": {
         "f0Before": 200.18,
-        "f0": 172.52,
+        "f0": 189.79,
         "originalWpm": 183,
-        "wpm": 146,
-        "ratio": 1.2543803759158967,
-        "pitchRatio": 0.8541342791487662
+        "wpm": 171,
+        "ratio": 1.0709914320685434,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -1103,7 +1268,12 @@
       "direction": "[confident] We've found forty places where we can still do that. Open one line, lift a district, close it. Give the rings a minute. Open the next.",
       "duration": 8.56,
       "accent": "american",
-      "credits": 145.9854
+      "credits": 145.9854,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 163,
+        "send": 0.091
+      }
     },
     {
       "key": "reply-32",
@@ -1115,7 +1285,12 @@
       "generationId": "ulK4CaGTbfJcNJJpdoS0",
       "direction": "[concerned] Can you swear to forty of them?",
       "duration": 2.16,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.105
+      }
     },
     {
       "key": "reply-33",
@@ -1127,7 +1302,12 @@
       "generationId": "h8TCYw7f9xt8CycAMWrJ",
       "direction": "[firmly] No. [short pause] Can you look me in the eye and tell me what you'll do with ticket six hundred and one?",
       "duration": 5.84,
-      "accent": "en-us-southern"
+      "accent": "en-us-southern",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.118
+      }
     },
     {
       "key": "bird",
@@ -1143,11 +1323,11 @@
       "credits": 174.9825,
       "narrationMaster": {
         "f0Before": 156.5,
-        "f0": 164.67,
+        "f0": 163.85,
         "originalWpm": 202,
-        "wpm": 145,
-        "ratio": 1.396468286046649,
-        "pitchRatio": 1.045079872204473
+        "wpm": 179,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -1160,7 +1340,12 @@
       "generationId": "xTArHTYrX2dfiOCS05Du",
       "direction": "[softly] I was going to sit down with whoever had it. [short pause] [quietly] I thought it might help if somebody stayed.",
       "duration": 5.28,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.105
+      }
     },
     {
       "key": "vote",
@@ -1176,11 +1361,11 @@
       "credits": 127.9872,
       "narrationMaster": {
         "f0Before": 158.39,
-        "f0": 163.84,
+        "f0": 166.01,
         "originalWpm": 196,
-        "wpm": 137,
-        "ratio": 1.427546064145675,
-        "pitchRatio": 1.0346379190605468
+        "wpm": 173,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -1197,11 +1382,11 @@
       "credits": 161.9838,
       "narrationMaster": {
         "f0Before": 195.27,
-        "f0": 175.12,
+        "f0": 191.74,
         "originalWpm": 172,
-        "wpm": 141,
-        "ratio": 1.2220928994172866,
-        "pitchRatio": 0.8713366108465203
+        "wpm": 171,
+        "ratio": 1.0059552551102526,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -1215,7 +1400,12 @@
       "direction": "[surprised] How on earth did you get here?",
       "duration": 2.32,
       "accent": "american",
-      "credits": 41.9958
+      "credits": 41.9958,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.105
+      }
     },
     {
       "key": "reply-35",
@@ -1227,7 +1417,12 @@
       "generationId": "v8Fv4HAPqdIh6TnM619O",
       "direction": "[matter of fact] Somebody sent a very big car.",
       "duration": 2.56,
-      "accent": "american"
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 157,
+        "send": 0.163
+      }
     },
     {
       "key": "scratch",
@@ -1243,11 +1438,11 @@
       "credits": 117.9882,
       "narrationMaster": {
         "f0Before": 159.52,
-        "f0": 164.65,
+        "f0": 167.77,
         "originalWpm": 152,
-        "wpm": 128,
-        "ratio": 1.1894331006022971,
-        "pitchRatio": 1.028513039117352
+        "wpm": 152,
+        "ratio": 1.0,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -1261,7 +1456,12 @@
       "direction": "[warmly] Morning, Director. Hang on a second. I'll clear you a way through.",
       "duration": 4.08,
       "accent": "american",
-      "credits": 74.9925
+      "credits": 74.9925,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 157,
+        "send": 0.163
+      }
     }
   ],
   "scenes": [
@@ -1272,9 +1472,9 @@
         "driver-cap",
         "mirror"
       ],
-      "durationMs": 79832,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.35
+      "durationMs": 61518,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.54
     },
     {
       "file": "of-02-municipal-pool.mp3",
@@ -1282,18 +1482,18 @@
         "driver-point",
         "pool"
       ],
-      "durationMs": 29253,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.62
+      "durationMs": 24845,
+      "integratedLufs": -17.64,
+      "truePeakDbfs": -3.68
     },
     {
       "file": "of-03-second-circuit.mp3",
       "parts": [
         "bend"
       ],
-      "durationMs": 38472,
-      "integratedLufs": -17.54,
-      "truePeakDbfs": -3.67
+      "durationMs": 32179,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.59
     },
     {
       "file": "of-04-anyone-for-the-baths.mp3",
@@ -1302,18 +1502,23 @@
         "driver",
         "ticket"
       ],
-      "durationMs": 29043,
-      "integratedLufs": -17.56,
-      "truePeakDbfs": -3.75
+      "durationMs": 24222,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.56,
+      "driverEffect": {
+        "bands": 16,
+        "carrierHz": 114,
+        "send": 0.185
+      }
     },
     {
       "file": "of-05-five-waiting-vehicles.mp3",
       "parts": [
         "copies"
       ],
-      "durationMs": 44075,
-      "integratedLufs": -17.49,
-      "truePeakDbfs": -3.61
+      "durationMs": 35052,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.64
     },
     {
       "file": "of-06-intact-vesper-two-notes.mp3",
@@ -1321,9 +1526,9 @@
         "chime",
         "answer"
       ],
-      "durationMs": 14527,
-      "integratedLufs": -17.76,
-      "truePeakDbfs": -3.53
+      "durationMs": 12940,
+      "integratedLufs": -17.72,
+      "truePeakDbfs": -3.72
     },
     {
       "file": "b1-01-ticket-booth.mp3",
@@ -1334,9 +1539,9 @@
         "seller-look",
         "seller-view"
       ],
-      "durationMs": 30792,
-      "integratedLufs": -17.49,
-      "truePeakDbfs": -3.4
+      "durationMs": 26696,
+      "integratedLufs": -17.46,
+      "truePeakDbfs": -3.56
     },
     {
       "file": "b1-02-first-resonator.mp3",
@@ -1347,9 +1552,9 @@
         "reply-6",
         "reply-7"
       ],
-      "durationMs": 23461,
-      "integratedLufs": -17.43,
-      "truePeakDbfs": -2.63
+      "durationMs": 20819,
+      "integratedLufs": -17.39,
+      "truePeakDbfs": -2.55
     },
     {
       "file": "b1-03-second-note-hum.mp3",
@@ -1358,18 +1563,18 @@
         "reply-8",
         "hum"
       ],
-      "durationMs": 43065,
+      "durationMs": 34056,
       "integratedLufs": -17.54,
-      "truePeakDbfs": -3.52
+      "truePeakDbfs": -3.67
     },
     {
       "file": "b1-04-dawn-ticket-disk.mp3",
       "parts": [
         "disk"
       ],
-      "durationMs": 9980,
+      "durationMs": 8264,
       "integratedLufs": -17.37,
-      "truePeakDbfs": -3.8
+      "truePeakDbfs": -3.85
     },
     {
       "file": "b2-01-closed-section.mp3",
@@ -1379,9 +1584,9 @@
         "reply-10",
         "reply-11"
       ],
-      "durationMs": 40404,
+      "durationMs": 34075,
       "integratedLufs": -17.47,
-      "truePeakDbfs": -3.75
+      "truePeakDbfs": -3.4
     },
     {
       "file": "b2-02-nine-floors-overhead.mp3",
@@ -1390,9 +1595,9 @@
         "reply-12",
         "reply-13"
       ],
-      "durationMs": 24368,
-      "integratedLufs": -17.58,
-      "truePeakDbfs": -3.49
+      "durationMs": 20665,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.78
     },
     {
       "file": "b2-03-circuit-active-command-ironbloom.mp3",
@@ -1400,9 +1605,9 @@
         "switchboard",
         "call-ironbloom"
       ],
-      "durationMs": 24123,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.48
+      "durationMs": 20299,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.47
     },
     {
       "file": "b2-04-circuit-recording-ironbloom.mp3",
@@ -1414,8 +1619,8 @@
         "call-glassbone",
         "reply-19"
       ],
-      "durationMs": 21148,
-      "integratedLufs": -17.55,
+      "durationMs": 20765,
+      "integratedLufs": -17.53,
       "truePeakDbfs": -3.45
     },
     {
@@ -1424,9 +1629,9 @@
         "switchboard",
         "call-glassbone"
       ],
-      "durationMs": 22644,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.53
+      "durationMs": 18819,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.51
     },
     {
       "file": "b2-04-circuit-recording-glassbone.mp3",
@@ -1438,9 +1643,9 @@
         "call-chitin",
         "reply-19"
       ],
-      "durationMs": 22627,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.15
+      "durationMs": 22244,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.07
     },
     {
       "file": "b2-03-circuit-active-command-chitin.mp3",
@@ -1448,9 +1653,9 @@
         "switchboard",
         "call-chitin"
       ],
-      "durationMs": 24724,
-      "integratedLufs": -17.66,
-      "truePeakDbfs": -3.47
+      "durationMs": 20899,
+      "integratedLufs": -17.69,
+      "truePeakDbfs": -3.64
     },
     {
       "file": "b2-04-circuit-recording-chitin.mp3",
@@ -1462,9 +1667,9 @@
         "call-glassbone",
         "reply-19"
       ],
-      "durationMs": 20547,
-      "integratedLufs": -17.57,
-      "truePeakDbfs": -3.63
+      "durationMs": 20164,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -2.51
     },
     {
       "file": "b2-03-circuit-active-command-aurelia.mp3",
@@ -1472,9 +1677,9 @@
         "switchboard",
         "call-aurelia"
       ],
-      "durationMs": 25521,
-      "integratedLufs": -17.56,
-      "truePeakDbfs": -3.68
+      "durationMs": 21697,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.51
     },
     {
       "file": "b2-04-circuit-recording-aurelia.mp3",
@@ -1486,9 +1691,9 @@
         "call-glassbone",
         "reply-19"
       ],
-      "durationMs": 19750,
-      "integratedLufs": -17.54,
-      "truePeakDbfs": -2.81
+      "durationMs": 19367,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.89
     },
     {
       "file": "b2-03-circuit-active-command-rustborn.mp3",
@@ -1496,9 +1701,9 @@
         "switchboard",
         "call-rustborn"
       ],
-      "durationMs": 24084,
-      "integratedLufs": -17.57,
-      "truePeakDbfs": -3.68
+      "durationMs": 20259,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.51
     },
     {
       "file": "b2-04-circuit-recording-rustborn.mp3",
@@ -1510,9 +1715,9 @@
         "call-glassbone",
         "reply-19"
       ],
-      "durationMs": 21187,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -2.85
+      "durationMs": 20804,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -2.73
     },
     {
       "file": "b2-05-june-stop-number.mp3",
@@ -1523,9 +1728,9 @@
         "asleep",
         "reply-22"
       ],
-      "durationMs": 30788,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.91
+      "durationMs": 26147,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.78
     },
     {
       "file": "b3-01-opening-exchange.mp3",
@@ -1538,9 +1743,9 @@
         "reply-27",
         "reply-28"
       ],
-      "durationMs": 55537,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.54
+      "durationMs": 49433,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.66
     },
     {
       "file": "b3-01-opening-exchange-break.mp3",
@@ -1552,27 +1757,27 @@
         "reply-26",
         "reply-27"
       ],
-      "durationMs": 53027,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.41
+      "durationMs": 46923,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.66
     },
     {
       "file": "b3-02-aurelia-signal-break.mp3",
       "parts": [
         "b3-break"
       ],
-      "durationMs": 7840,
-      "integratedLufs": -17.56,
-      "truePeakDbfs": -3.73
+      "durationMs": 7640,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.67
     },
     {
       "file": "b3-02-aurelia-spire-restored.mp3",
       "parts": [
         "b3-restored"
       ],
-      "durationMs": 7895,
-      "integratedLufs": -17.63,
-      "truePeakDbfs": -3.68
+      "durationMs": 7424,
+      "integratedLufs": -17.64,
+      "truePeakDbfs": -3.8
     },
     {
       "file": "b3-03-baths-testimony.mp3",
@@ -1583,9 +1788,9 @@
         "last-district",
         "ditch"
       ],
-      "durationMs": 152747,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.55
+      "durationMs": 121887,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.18
     },
     {
       "file": "b3-04-porcelain-switch.mp3",
@@ -1600,9 +1805,9 @@
         "heel",
         "june-forty"
       ],
-      "durationMs": 56939,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.7
+      "durationMs": 52104,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.43
     },
     {
       "file": "b3-05-ticket-601-vote.mp3",
@@ -1613,9 +1818,9 @@
         "reply-34",
         "vote"
       ],
-      "durationMs": 33975,
-      "integratedLufs": -17.43,
-      "truePeakDbfs": -2.39
+      "durationMs": 30255,
+      "integratedLufs": -17.42,
+      "truePeakDbfs": -3.1
     },
     {
       "file": "b3-06-very-big-car.mp3",
@@ -1625,9 +1830,9 @@
         "reply-35",
         "scratch"
       ],
-      "durationMs": 23366,
-      "integratedLufs": -17.71,
-      "truePeakDbfs": -3.59
+      "durationMs": 20517,
+      "integratedLufs": -17.63,
+      "truePeakDbfs": -3.73
     },
     {
       "file": "b3-06-very-big-car-june.mp3",
@@ -1638,9 +1843,9 @@
         "scratch",
         "sweep-greeting"
       ],
-      "durationMs": 27657,
-      "integratedLufs": -17.56,
-      "truePeakDbfs": -3.59
+      "durationMs": 24808,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.73
     }
   ]
 }

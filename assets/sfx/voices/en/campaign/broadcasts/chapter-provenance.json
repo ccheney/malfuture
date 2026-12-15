@@ -19,11 +19,11 @@
       "credits": 754.9245,
       "narrationMaster": {
         "f0Before": 167.49,
-        "f0": 165.69,
+        "f0": 172.15,
         "originalWpm": 202,
-        "wpm": 142,
-        "ratio": 1.423040309116434,
-        "pitchRatio": 0.9876607558660219
+        "wpm": 179,
+        "ratio": 1.13,
+        "pitchRatio": 1.0246731148128245
       }
     },
     {
@@ -40,12 +40,19 @@
       "credits": 625.9374,
       "narrationMaster": {
         "f0Before": 176.29,
-        "f0": 166.84,
+        "f0": 173.72,
         "originalWpm": 184,
-        "wpm": 135,
-        "ratio": 1.358585181738897,
-        "pitchRatio": 0.9468449713540189
-      }
+        "wpm": 171,
+        "ratio": 1.0763721229679704,
+        "pitchRatio": 0.9860031765840377
+      },
+      "machineQuotes": [
+        [
+          28126,
+          29337,
+          "tack"
+        ]
+      ]
     },
     {
       "key": "ironbloom-visit-1",
@@ -61,11 +68,11 @@
       "credits": 376.9623,
       "narrationMaster": {
         "f0Before": 180.46,
-        "f0": 168.65,
+        "f0": 174.88,
         "originalWpm": 211,
-        "wpm": 146,
-        "ratio": 1.4434506962526887,
-        "pitchRatio": 0.928893937714729
+        "wpm": 186,
+        "ratio": 1.13,
+        "pitchRatio": 0.9689958993682811
       }
     },
     {
@@ -82,12 +89,24 @@
       "credits": 505.9494,
       "narrationMaster": {
         "f0Before": 161.44,
-        "f0": 165.5,
+        "f0": 170.97,
         "originalWpm": 188,
-        "wpm": 145,
-        "ratio": 1.3000978817373285,
-        "pitchRatio": 1.018302775024777
-      }
+        "wpm": 171,
+        "ratio": 1.0994152046783625,
+        "pitchRatio": 1.045
+      },
+      "machineQuotes": [
+        [
+          28993,
+          29952,
+          "venn"
+        ],
+        [
+          31499,
+          32679,
+          "venn"
+        ]
+      ]
     },
     {
       "key": "ironbloom-03",
@@ -103,12 +122,19 @@
       "credits": 511.9488,
       "narrationMaster": {
         "f0Before": 167.16,
-        "f0": 166.66,
+        "f0": 171.55,
         "originalWpm": 199,
-        "wpm": 145,
-        "ratio": 1.3757128794839941,
-        "pitchRatio": 0.9892749461593683
-      }
+        "wpm": 176,
+        "ratio": 1.13,
+        "pitchRatio": 1.026202440775305
+      },
+      "machineQuotes": [
+        [
+          24760,
+          25901,
+          "tack"
+        ]
+      ]
     },
     {
       "key": "ironbloom-04",
@@ -124,11 +150,11 @@
       "credits": 573.9426,
       "narrationMaster": {
         "f0Before": 172.63,
-        "f0": 167.41,
+        "f0": 173.5,
         "originalWpm": 215,
-        "wpm": 144,
-        "ratio": 1.4917994037179132,
-        "pitchRatio": 0.963315182760818
+        "wpm": 190,
+        "ratio": 1.13,
+        "pitchRatio": 1.0016074842147946
       }
     },
     {
@@ -145,11 +171,11 @@
       "credits": 397.9602,
       "narrationMaster": {
         "f0Before": 183.29,
-        "f0": 169.58,
+        "f0": 175.06,
         "originalWpm": 196,
-        "wpm": 142,
-        "ratio": 1.3842110673300791,
-        "pitchRatio": 0.9171766053794533
+        "wpm": 173,
+        "ratio": 1.13,
+        "pitchRatio": 0.9578945932674996
       }
     },
     {
@@ -166,12 +192,24 @@
       "credits": 589.941,
       "narrationMaster": {
         "f0Before": 172.52,
-        "f0": 168.24,
+        "f0": 174.49,
         "originalWpm": 206,
-        "wpm": 142,
-        "ratio": 1.4493387068508403,
-        "pitchRatio": 0.9638210062601438
-      }
+        "wpm": 182,
+        "ratio": 1.13,
+        "pitchRatio": 1.0020867145838164
+      },
+      "machineQuotes": [
+        [
+          25800,
+          28161,
+          "forge-marshal"
+        ],
+        [
+          33710,
+          36207,
+          "venn"
+        ]
+      ]
     },
     {
       "key": "ironbloom-06",
@@ -187,11 +225,11 @@
       "credits": 770.9229,
       "narrationMaster": {
         "f0Before": 173.59,
-        "f0": 167.49,
+        "f0": 174.06,
         "originalWpm": 193,
-        "wpm": 138,
-        "ratio": 1.3988618791004575,
-        "pitchRatio": 0.9589279336367301
+        "wpm": 171,
+        "ratio": 1.13,
+        "pitchRatio": 0.9974508900282275
       }
     },
     {
@@ -208,11 +246,11 @@
       "credits": 541.9458,
       "narrationMaster": {
         "f0Before": 163.26,
-        "f0": 166.42,
+        "f0": 171.79,
         "originalWpm": 203,
-        "wpm": 145,
-        "ratio": 1.4003503582228083,
-        "pitchRatio": 1.0088460124954062
+        "wpm": 180,
+        "ratio": 1.13,
+        "pitchRatio": 1.044744579198824
       }
     },
     {
@@ -229,11 +267,11 @@
       "credits": 410.9589,
       "narrationMaster": {
         "f0Before": 173.39,
-        "f0": 166.65,
+        "f0": 172.98,
         "originalWpm": 202,
-        "wpm": 143,
-        "ratio": 1.4113568569625414,
-        "pitchRatio": 0.959837937597324
+        "wpm": 179,
+        "ratio": 1.13,
+        "pitchRatio": 0.9983130515023935
       }
     },
     {
@@ -250,11 +288,11 @@
       "credits": 510.9489,
       "narrationMaster": {
         "f0Before": 162.61,
-        "f0": 165.77,
+        "f0": 170.72,
         "originalWpm": 212,
-        "wpm": 142,
-        "ratio": 1.4857989525407698,
-        "pitchRatio": 1.0121991267449726
+        "wpm": 187,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -271,11 +309,11 @@
       "credits": 589.941,
       "narrationMaster": {
         "f0Before": 172.8,
-        "f0": 168.17,
+        "f0": 174.5,
         "originalWpm": 186,
-        "wpm": 138,
-        "ratio": 1.3519273979086504,
-        "pitchRatio": 0.9625347222222221
+        "wpm": 171,
+        "ratio": 1.0887146945377626,
+        "pitchRatio": 1.0008680555555554
       }
     },
     {
@@ -292,12 +330,29 @@
       "credits": 589.941,
       "narrationMaster": {
         "f0Before": 161.45,
-        "f0": 164.79,
+        "f0": 169.17,
         "originalWpm": 197,
-        "wpm": 134,
-        "ratio": 1.4719858186388586,
-        "pitchRatio": 1.0182502322700528
-      }
+        "wpm": 174,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
+      },
+      "machineQuotes": [
+        [
+          17370,
+          18647,
+          "pell"
+        ],
+        [
+          19223,
+          19731,
+          "pell"
+        ],
+        [
+          20025,
+          21607,
+          "pell"
+        ]
+      ]
     },
     {
       "key": "glassbone-01",
@@ -313,12 +368,29 @@
       "credits": 728.9271,
       "narrationMaster": {
         "f0Before": 167.62,
-        "f0": 166.33,
+        "f0": 173.14,
         "originalWpm": 190,
-        "wpm": 141,
-        "ratio": 1.3500318930950592,
-        "pitchRatio": 0.9870266078033648
-      }
+        "wpm": 171,
+        "ratio": 1.1112233558945348,
+        "pitchRatio": 1.02407230640735
+      },
+      "machineQuotes": [
+        [
+          32305,
+          34251,
+          "pell"
+        ],
+        [
+          36772,
+          37051,
+          "pell"
+        ],
+        [
+          37461,
+          38251,
+          "pell"
+        ]
+      ]
     },
     {
       "key": "glassbone-visit-1",
@@ -334,11 +406,11 @@
       "credits": 368.9631,
       "narrationMaster": {
         "f0Before": 166.88,
-        "f0": 166.37,
+        "f0": 173.14,
         "originalWpm": 190,
-        "wpm": 138,
-        "ratio": 1.376794552413553,
-        "pitchRatio": 0.9906495685522532
+        "wpm": 171,
+        "ratio": 1.1097019657577678,
+        "pitchRatio": 1.0275047938638542
       }
     },
     {
@@ -355,11 +427,11 @@
       "credits": 845.9154,
       "narrationMaster": {
         "f0Before": 165.87,
-        "f0": 166.53,
+        "f0": 172.55,
         "originalWpm": 199,
-        "wpm": 140,
-        "ratio": 1.4227124287499162,
-        "pitchRatio": 0.995646590703563
+        "wpm": 176,
+        "ratio": 1.13,
+        "pitchRatio": 1.032239102911919
       }
     },
     {
@@ -376,12 +448,19 @@
       "credits": 644.9355,
       "narrationMaster": {
         "f0Before": 162.22,
-        "f0": 164.86,
+        "f0": 170.13,
         "originalWpm": 189,
-        "wpm": 138,
-        "ratio": 1.3730839683048695,
-        "pitchRatio": 1.0142238934779928
-      }
+        "wpm": 171,
+        "ratio": 1.1060259344012207,
+        "pitchRatio": 1.045
+      },
+      "machineQuotes": [
+        [
+          17554,
+          18961,
+          "pell"
+        ]
+      ]
     },
     {
       "key": "glassbone-04",
@@ -397,11 +476,11 @@
       "credits": 666.9333,
       "narrationMaster": {
         "f0Before": 163.83,
-        "f0": 166.32,
+        "f0": 172.37,
         "originalWpm": 193,
-        "wpm": 133,
-        "ratio": 1.4489132406047451,
-        "pitchRatio": 1.00592748580846
+        "wpm": 171,
+        "ratio": 1.1286681715575622,
+        "pitchRatio": 1.041979490935726
       }
     },
     {
@@ -418,11 +497,11 @@
       "credits": 397.9602,
       "narrationMaster": {
         "f0Before": 159.96,
-        "f0": 165.51,
+        "f0": 168.47,
         "originalWpm": 203,
-        "wpm": 142,
-        "ratio": 1.4316805988591343,
-        "pitchRatio": 1.0261515378844712
+        "wpm": 180,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -439,12 +518,24 @@
       "credits": 566.9433,
       "narrationMaster": {
         "f0Before": 162.52,
-        "f0": 165.41,
+        "f0": 170.35,
         "originalWpm": 201,
-        "wpm": 140,
-        "ratio": 1.4356142673728134,
-        "pitchRatio": 1.012665518090081
-      }
+        "wpm": 178,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
+      },
+      "machineQuotes": [
+        [
+          28625,
+          30692,
+          "pell"
+        ],
+        [
+          31608,
+          34896,
+          "pell"
+        ]
+      ]
     },
     {
       "key": "glassbone-06",
@@ -460,11 +551,11 @@
       "credits": 695.9304,
       "narrationMaster": {
         "f0Before": 154.39,
-        "f0": 164.31,
+        "f0": 162.97,
         "originalWpm": 186,
-        "wpm": 135,
-        "ratio": 1.383658624983858,
-        "pitchRatio": 1.057039316017877
+        "wpm": 171,
+        "ratio": 1.0898990964384911,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -481,11 +572,11 @@
       "credits": 703.9296,
       "narrationMaster": {
         "f0Before": 167.64,
-        "f0": 166.46,
+        "f0": 173.23,
         "originalWpm": 186,
-        "wpm": 134,
-        "ratio": 1.3863757684333353,
-        "pitchRatio": 0.9869291338582679
+        "wpm": 171,
+        "ratio": 1.0875766652403365,
+        "pitchRatio": 1.0239799570508232
       }
     },
     {
@@ -502,11 +593,11 @@
       "credits": 456.9543,
       "narrationMaster": {
         "f0Before": 163.38,
-        "f0": 165.29,
+        "f0": 170.61,
         "originalWpm": 212,
-        "wpm": 144,
-        "ratio": 1.4738955534975435,
-        "pitchRatio": 1.0082298934998164
+        "wpm": 188,
+        "ratio": 1.13,
+        "pitchRatio": 1.044160852001469
       }
     },
     {
@@ -523,12 +614,44 @@
       "credits": 594.9405,
       "narrationMaster": {
         "f0Before": 169.11,
-        "f0": 167.31,
+        "f0": 173.67,
         "originalWpm": 184,
-        "wpm": 137,
-        "ratio": 1.3425750981516824,
-        "pitchRatio": 0.9798279226538938
-      }
+        "wpm": 171,
+        "ratio": 1.0761858349577647,
+        "pitchRatio": 1.0172520844420792
+      },
+      "machineQuotes": [
+        [
+          7006,
+          8120,
+          "pell"
+        ],
+        [
+          9740,
+          12382,
+          "pell"
+        ],
+        [
+          23128,
+          24112,
+          "pell"
+        ],
+        [
+          24699,
+          26050,
+          "pell"
+        ],
+        [
+          26636,
+          27470,
+          "pell"
+        ],
+        [
+          28788,
+          29881,
+          "pell"
+        ]
+      ]
     },
     {
       "key": "glassbone-09",
@@ -544,12 +667,19 @@
       "credits": 415.9584,
       "narrationMaster": {
         "f0Before": 160.51,
-        "f0": 165.22,
+        "f0": 169.04,
         "originalWpm": 186,
-        "wpm": 137,
-        "ratio": 1.3617684357061322,
-        "pitchRatio": 1.0232178680456046
-      }
+        "wpm": 171,
+        "ratio": 1.088929219600726,
+        "pitchRatio": 1.045
+      },
+      "machineQuotes": [
+        [
+          22226,
+          22350,
+          "pell"
+        ]
+      ]
     },
     {
       "key": "chitin-prologue",
@@ -565,11 +695,11 @@
       "credits": 444.9555,
       "narrationMaster": {
         "f0Before": 171.63,
-        "f0": 166.55,
+        "f0": 173.28,
         "originalWpm": 186,
-        "wpm": 144,
-        "ratio": 1.2926767463827926,
-        "pitchRatio": 0.9679374235273555
+        "wpm": 171,
+        "ratio": 1.089845826687932,
+        "pitchRatio": 1.0059867156091593
       }
     },
     {
@@ -586,11 +716,11 @@
       "credits": 545.9454,
       "narrationMaster": {
         "f0Before": 162.95,
-        "f0": 165.26,
+        "f0": 170.79,
         "originalWpm": 199,
-        "wpm": 142,
-        "ratio": 1.3996976223839894,
-        "pitchRatio": 1.010441853329242
+        "wpm": 176,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -607,11 +737,11 @@
       "credits": 356.9643,
       "narrationMaster": {
         "f0Before": 177.75,
-        "f0": 169.52,
+        "f0": 176.89,
         "originalWpm": 210,
-        "wpm": 141,
-        "ratio": 1.4841763130885206,
-        "pitchRatio": 0.9404641350210969
+        "wpm": 185,
+        "ratio": 1.13,
+        "pitchRatio": 0.979957805907173
       }
     },
     {
@@ -628,11 +758,11 @@
       "credits": 484.9515,
       "narrationMaster": {
         "f0Before": 169.43,
-        "f0": 166.28,
+        "f0": 173.06,
         "originalWpm": 185,
-        "wpm": 141,
-        "ratio": 1.3072912453733623,
-        "pitchRatio": 0.9782984123236734
+        "wpm": 171,
+        "ratio": 1.080600050851767,
+        "pitchRatio": 1.0158029864840938
       }
     },
     {
@@ -649,11 +779,11 @@
       "credits": 581.9418,
       "narrationMaster": {
         "f0Before": 154.1,
-        "f0": 164.09,
+        "f0": 162.05,
         "originalWpm": 188,
-        "wpm": 144,
-        "ratio": 1.3102645855946122,
-        "pitchRatio": 1.0587086307592473
+        "wpm": 171,
+        "ratio": 1.1015911872705018,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -670,11 +800,11 @@
       "credits": 1156.8843,
       "narrationMaster": {
         "f0Before": 162.56,
-        "f0": 165.27,
+        "f0": 170.9,
         "originalWpm": 193,
-        "wpm": 139,
-        "ratio": 1.3897483567654476,
-        "pitchRatio": 1.0124581692913386
+        "wpm": 171,
+        "ratio": 1.1278195488721805,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -691,11 +821,11 @@
       "credits": 361.9638,
       "narrationMaster": {
         "f0Before": 190.79,
-        "f0": 170.11,
+        "f0": 184.22,
         "originalWpm": 190,
-        "wpm": 142,
-        "ratio": 1.332929584138329,
-        "pitchRatio": 0.8878049164002306
+        "wpm": 171,
+        "ratio": 1.1099176512710347,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -712,11 +842,11 @@
       "credits": 520.9479,
       "narrationMaster": {
         "f0Before": 163.23,
-        "f0": 165.85,
+        "f0": 172.38,
         "originalWpm": 188,
-        "wpm": 146,
-        "ratio": 1.2926669447961179,
-        "pitchRatio": 1.0090001837897444
+        "wpm": 171,
+        "ratio": 1.1022320198401763,
+        "pitchRatio": 1.0448906451020035
       }
     },
     {
@@ -733,11 +863,11 @@
       "credits": 680.9319,
       "narrationMaster": {
         "f0Before": 168.7,
-        "f0": 166.43,
+        "f0": 172.71,
         "originalWpm": 192,
-        "wpm": 141,
-        "ratio": 1.360412238321302,
-        "pitchRatio": 0.9817960877296977
+        "wpm": 171,
+        "ratio": 1.1209565495889826,
+        "pitchRatio": 1.0191167753408419
       }
     },
     {
@@ -754,11 +884,11 @@
       "credits": 655.9344,
       "narrationMaster": {
         "f0Before": 155.94,
-        "f0": 164.38,
+        "f0": 164.09,
         "originalWpm": 207,
-        "wpm": 141,
-        "ratio": 1.470893017836933,
-        "pitchRatio": 1.0482223932281647
+        "wpm": 183,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -775,11 +905,11 @@
       "credits": 385.9614,
       "narrationMaster": {
         "f0Before": 189.79,
-        "f0": 172.25,
+        "f0": 182.28,
         "originalWpm": 211,
-        "wpm": 146,
-        "ratio": 1.4473255055446836,
-        "pitchRatio": 0.8915870172295696
+        "wpm": 187,
+        "ratio": 1.13,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -796,11 +926,11 @@
       "credits": 575.9424,
       "narrationMaster": {
         "f0Before": 163.11,
-        "f0": 165.42,
+        "f0": 171.35,
         "originalWpm": 192,
-        "wpm": 142,
-        "ratio": 1.3515999921516664,
-        "pitchRatio": 1.0096174360860768
+        "wpm": 171,
+        "ratio": 1.1224744325268148,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -817,11 +947,11 @@
       "credits": 618.9381,
       "narrationMaster": {
         "f0Before": 165.19,
-        "f0": 166.03,
+        "f0": 172.86,
         "originalWpm": 181,
-        "wpm": 142,
-        "ratio": 1.2761135185231656,
-        "pitchRatio": 0.9990453417277074
+        "wpm": 171,
+        "ratio": 1.0586811857229281,
+        "pitchRatio": 1.0354591682305225
       }
     },
     {
@@ -838,11 +968,11 @@
       "credits": 617.9382,
       "narrationMaster": {
         "f0Before": 165.31,
-        "f0": 165.55,
+        "f0": 172.11,
         "originalWpm": 197,
-        "wpm": 138,
-        "ratio": 1.4320563127506047,
-        "pitchRatio": 0.9984435303369427
+        "wpm": 175,
+        "ratio": 1.13,
+        "pitchRatio": 1.0348889964309478
       }
     },
     {
@@ -859,12 +989,29 @@
       "credits": 532.9467,
       "narrationMaster": {
         "f0Before": 166.19,
-        "f0": 166.07,
+        "f0": 171.77,
         "originalWpm": 180,
-        "wpm": 140,
-        "ratio": 1.2833979497435388,
-        "pitchRatio": 0.9940568024550214
-      }
+        "wpm": 171,
+        "ratio": 1.0517901468299045,
+        "pitchRatio": 1.0307328960827968
+      },
+      "machineQuotes": [
+        [
+          0,
+          1270,
+          "june"
+        ],
+        [
+          6153,
+          6550,
+          "june"
+        ],
+        [
+          8130,
+          8864,
+          "june"
+        ]
+      ]
     },
     {
       "key": "aurelia-visit-1",
@@ -880,11 +1027,11 @@
       "credits": 413.9586,
       "narrationMaster": {
         "f0Before": 184.73,
-        "f0": 170.32,
+        "f0": 178.64,
         "originalWpm": 180,
-        "wpm": 140,
-        "ratio": 1.2856360825339803,
-        "pitchRatio": 0.911352243815298
+        "wpm": 171,
+        "ratio": 1.0538714276858223,
+        "pitchRatio": 0.9523764412926975
       }
     },
     {
@@ -901,12 +1048,24 @@
       "credits": 551.9448,
       "narrationMaster": {
         "f0Before": 160.78,
-        "f0": 165.06,
+        "f0": 169.51,
         "originalWpm": 182,
-        "wpm": 137,
-        "ratio": 1.328966640655534,
-        "pitchRatio": 1.021785047891529
-      }
+        "wpm": 171,
+        "ratio": 1.0639221816918534,
+        "pitchRatio": 1.045
+      },
+      "machineQuotes": [
+        [
+          22821,
+          23541,
+          "june"
+        ],
+        [
+          24843,
+          26818,
+          "june"
+        ]
+      ]
     },
     {
       "key": "aurelia-03",
@@ -922,11 +1081,11 @@
       "credits": 567.9432,
       "narrationMaster": {
         "f0Before": 178.83,
-        "f0": 168.41,
+        "f0": 174.48,
         "originalWpm": 184,
-        "wpm": 129,
-        "ratio": 1.4276168833597853,
-        "pitchRatio": 0.9358111055192081
+        "wpm": 171,
+        "ratio": 1.0734072022160666,
+        "pitchRatio": 0.9755494044623385
       }
     },
     {
@@ -943,12 +1102,24 @@
       "credits": 621.9378,
       "narrationMaster": {
         "f0Before": 180.65,
-        "f0": 168.33,
+        "f0": 176.6,
         "originalWpm": 176,
-        "wpm": 136,
-        "ratio": 1.2980220331102437,
-        "pitchRatio": 0.9280957652920011
-      }
+        "wpm": 171,
+        "ratio": 1.0302602142941246,
+        "pitchRatio": 0.9682396900083032
+      },
+      "machineQuotes": [
+        [
+          33328,
+          34194,
+          "june"
+        ],
+        [
+          35471,
+          36584,
+          "june"
+        ]
+      ]
     },
     {
       "key": "aurelia-visit-2",
@@ -964,12 +1135,19 @@
       "credits": 472.9527,
       "narrationMaster": {
         "f0Before": 189.44,
-        "f0": 169.89,
+        "f0": 181.09,
         "originalWpm": 191,
-        "wpm": 140,
-        "ratio": 1.362769075149093,
-        "pitchRatio": 0.8929201858108108
-      }
+        "wpm": 171,
+        "ratio": 1.1166720482187062,
+        "pitchRatio": 0.952
+      },
+      "machineQuotes": [
+        [
+          18147,
+          19433,
+          "june"
+        ]
+      ]
     },
     {
       "key": "aurelia-05",
@@ -985,11 +1163,11 @@
       "credits": 551.9448,
       "narrationMaster": {
         "f0Before": 159.3,
-        "f0": 165.9,
+        "f0": 167.91,
         "originalWpm": 192,
-        "wpm": 137,
-        "ratio": 1.4030955649658192,
-        "pitchRatio": 1.02969868173258
+        "wpm": 171,
+        "ratio": 1.120327993897788,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -1006,11 +1184,11 @@
       "credits": 603.9396,
       "narrationMaster": {
         "f0Before": 180.93,
-        "f0": 169.99,
+        "f0": 175.76,
         "originalWpm": 199,
-        "wpm": 136,
-        "ratio": 1.4622187014138763,
-        "pitchRatio": 0.9269225667385176
+        "wpm": 176,
+        "ratio": 1.13,
+        "pitchRatio": 0.9671281711159012
       }
     },
     {
@@ -1027,11 +1205,11 @@
       "credits": 687.9312,
       "narrationMaster": {
         "f0Before": 171.53,
-        "f0": 167.12,
+        "f0": 173.71,
         "originalWpm": 197,
-        "wpm": 140,
-        "ratio": 1.4089119538552106,
-        "pitchRatio": 0.9684026117880253
+        "wpm": 175,
+        "ratio": 1.13,
+        "pitchRatio": 1.0064274470938028
       }
     },
     {
@@ -1048,11 +1226,11 @@
       "credits": 480.9519,
       "narrationMaster": {
         "f0Before": 176.72,
-        "f0": 167.64,
+        "f0": 174.99,
         "originalWpm": 175,
-        "wpm": 137,
-        "ratio": 1.280117294929019,
-        "pitchRatio": 0.9449547306473518
+        "wpm": 171,
+        "ratio": 1.025450951321967,
+        "pitchRatio": 0.9842123132639203
       }
     },
     {
@@ -1069,12 +1247,19 @@
       "credits": 820.9179,
       "narrationMaster": {
         "f0Before": 163.06,
-        "f0": 166.25,
+        "f0": 172.37,
         "originalWpm": 183,
-        "wpm": 130,
-        "ratio": 1.4016622299209995,
-        "pitchRatio": 1.009874892677542
-      }
+        "wpm": 171,
+        "ratio": 1.0686615014694096,
+        "pitchRatio": 1.045
+      },
+      "machineQuotes": [
+        [
+          34935,
+          37046,
+          "orbital-director"
+        ]
+      ]
     },
     {
       "key": "aurelia-09",
@@ -1090,12 +1275,24 @@
       "credits": 552.9447,
       "narrationMaster": {
         "f0Before": 160.76,
-        "f0": 164.61,
+        "f0": 168.62,
         "originalWpm": 197,
-        "wpm": 139,
-        "ratio": 1.4157527992732435,
-        "pitchRatio": 1.0218910176660863
-      }
+        "wpm": 174,
+        "ratio": 1.13,
+        "pitchRatio": 1.045
+      },
+      "machineQuotes": [
+        [
+          27924,
+          30625,
+          "orris"
+        ],
+        [
+          33552,
+          34580,
+          "june"
+        ]
+      ]
     },
     {
       "key": "rustborn-prologue",
@@ -1111,11 +1308,11 @@
       "credits": 779.922,
       "narrationMaster": {
         "f0Before": 163.01,
-        "f0": 165.89,
+        "f0": 171.6,
         "originalWpm": 181,
-        "wpm": 132,
-        "ratio": 1.3779449981902951,
-        "pitchRatio": 1.0101325072081468
+        "wpm": 171,
+        "ratio": 1.0613722919398139,
+        "pitchRatio": 1.045
       }
     },
     {
@@ -1132,12 +1329,29 @@
       "credits": 510.9489,
       "narrationMaster": {
         "f0Before": 168.58,
-        "f0": 167.17,
+        "f0": 173.7,
         "originalWpm": 197,
-        "wpm": 142,
-        "ratio": 1.38850941277051,
-        "pitchRatio": 0.9823739470874361
-      }
+        "wpm": 174,
+        "ratio": 1.13,
+        "pitchRatio": 1.0196642543599477
+      },
+      "machineQuotes": [
+        [
+          23416,
+          25065,
+          "aunt-coil"
+        ],
+        [
+          26455,
+          27641,
+          "aunt-coil"
+        ],
+        [
+          28263,
+          30195,
+          "nine-driver"
+        ]
+      ]
     },
     {
       "key": "rustborn-visit-1",
@@ -1153,11 +1367,11 @@
       "credits": 339.966,
       "narrationMaster": {
         "f0Before": 195.99,
-        "f0": 172.18,
+        "f0": 187.96,
         "originalWpm": 207,
-        "wpm": 142,
-        "ratio": 1.463877341488864,
-        "pitchRatio": 0.8687601408235114
+        "wpm": 184,
+        "ratio": 1.13,
+        "pitchRatio": 0.952
       }
     },
     {
@@ -1174,11 +1388,11 @@
       "credits": 527.9472,
       "narrationMaster": {
         "f0Before": 180.59,
-        "f0": 168.4,
+        "f0": 175.79,
         "originalWpm": 211,
-        "wpm": 146,
-        "ratio": 1.4441664079899499,
-        "pitchRatio": 0.9283476382966941
+        "wpm": 186,
+        "ratio": 1.13,
+        "pitchRatio": 0.9684783210587519
       }
     },
     {
@@ -1195,11 +1409,11 @@
       "credits": 535.9464,
       "narrationMaster": {
         "f0Before": 167.71,
-        "f0": 167.1,
+        "f0": 172.28,
         "originalWpm": 208,
-        "wpm": 141,
-        "ratio": 1.4797168285141804,
-        "pitchRatio": 0.9865881581301055
+        "wpm": 184,
+        "ratio": 1.13,
+        "pitchRatio": 1.0236569077574385
       }
     },
     {
@@ -1216,12 +1430,44 @@
       "credits": 538.9461,
       "narrationMaster": {
         "f0Before": 175.27,
-        "f0": 167.88,
+        "f0": 174.38,
         "originalWpm": 197,
-        "wpm": 141,
-        "ratio": 1.3932699218216518,
-        "pitchRatio": 0.9513658926228105
-      }
+        "wpm": 174,
+        "ratio": 1.13,
+        "pitchRatio": 0.9902864152450505
+      },
+      "machineQuotes": [
+        [
+          0,
+          2358,
+          "scrapjack"
+        ],
+        [
+          2296,
+          3979,
+          "aunt-coil"
+        ],
+        [
+          5641,
+          7505,
+          "aunt-coil"
+        ],
+        [
+          28195,
+          29630,
+          "sunday"
+        ],
+        [
+          31495,
+          32048,
+          "scrapjack"
+        ],
+        [
+          31924,
+          34015,
+          "sunday"
+        ]
+      ]
     },
     {
       "key": "rustborn-visit-2",
@@ -1237,11 +1483,11 @@
       "credits": 392.9607,
       "narrationMaster": {
         "f0Before": 173.48,
-        "f0": 167.97,
+        "f0": 174.7,
         "originalWpm": 198,
-        "wpm": 140,
-        "ratio": 1.4123348773374507,
-        "pitchRatio": 0.9594281761586351
+        "wpm": 175,
+        "ratio": 1.13,
+        "pitchRatio": 0.9979248328337561
       }
     },
     {
@@ -1258,12 +1504,29 @@
       "credits": 713.9286,
       "narrationMaster": {
         "f0Before": 164.34,
-        "f0": 166.88,
+        "f0": 171.9,
         "originalWpm": 200,
-        "wpm": 141,
-        "ratio": 1.4126652034807452,
-        "pitchRatio": 1.0033333333333334
-      }
+        "wpm": 177,
+        "ratio": 1.13,
+        "pitchRatio": 1.0395217232566631
+      },
+      "machineQuotes": [
+        [
+          34433,
+          35190,
+          "sunday"
+        ],
+        [
+          36535,
+          37924,
+          "sunday"
+        ],
+        [
+          42004,
+          43800,
+          "sunday"
+        ]
+      ]
     },
     {
       "key": "rustborn-06",
@@ -1279,12 +1542,19 @@
       "credits": 749.925,
       "narrationMaster": {
         "f0Before": 182.6,
-        "f0": 170.33,
+        "f0": 178.74,
         "originalWpm": 195,
-        "wpm": 139,
-        "ratio": 1.402135512290989,
-        "pitchRatio": 0.9199999999999999
-      }
+        "wpm": 172,
+        "ratio": 1.13,
+        "pitchRatio": 0.9605695509309968
+      },
+      "machineQuotes": [
+        [
+          38049,
+          40071,
+          "sunday"
+        ]
+      ]
     },
     {
       "key": "rustborn-07",
@@ -1300,11 +1570,11 @@
       "credits": 617.9382,
       "narrationMaster": {
         "f0Before": 168.24,
-        "f0": 165.76,
+        "f0": 172.03,
         "originalWpm": 201,
-        "wpm": 142,
-        "ratio": 1.4169074004543092,
-        "pitchRatio": 0.9840156918687589
+        "wpm": 178,
+        "ratio": 1.13,
+        "pitchRatio": 1.0212196861626248
       }
     },
     {
@@ -1321,11 +1591,11 @@
       "credits": 437.9562,
       "narrationMaster": {
         "f0Before": 172.42,
-        "f0": 166.64,
+        "f0": 173.88,
         "originalWpm": 203,
-        "wpm": 138,
-        "ratio": 1.4690366404048718,
-        "pitchRatio": 0.9642814058693888
+        "wpm": 180,
+        "ratio": 1.13,
+        "pitchRatio": 1.0025229091752696
       }
     },
     {
@@ -1342,11 +1612,11 @@
       "credits": 531.9468,
       "narrationMaster": {
         "f0Before": 164.25,
-        "f0": 165.86,
+        "f0": 171.08,
         "originalWpm": 194,
-        "wpm": 137,
-        "ratio": 1.4171280793114378,
-        "pitchRatio": 1.0037899543378996
+        "wpm": 171,
+        "ratio": 1.13,
+        "pitchRatio": 1.0399543378995433
       }
     },
     {
@@ -1363,12 +1633,24 @@
       "credits": 675.9324,
       "narrationMaster": {
         "f0Before": 165.13,
-        "f0": 166.1,
+        "f0": 172.88,
         "originalWpm": 198,
-        "wpm": 146,
-        "ratio": 1.3546904803190567,
-        "pitchRatio": 0.9993465754254224
-      }
+        "wpm": 175,
+        "ratio": 1.13,
+        "pitchRatio": 1.03574456488827
+      },
+      "machineQuotes": [
+        [
+          37687,
+          38761,
+          "sunday"
+        ],
+        [
+          40083,
+          42241,
+          "sunday"
+        ]
+      ]
     },
     {
       "key": "clinic",
@@ -1384,12 +1666,24 @@
       "credits": 658.9341,
       "narrationMaster": {
         "f0Before": 181.53,
-        "f0": 169.64,
+        "f0": 176.57,
         "originalWpm": 189,
-        "wpm": 138,
-        "ratio": 1.3711744308759233,
-        "pitchRatio": 0.9244207568996861
-      }
+        "wpm": 171,
+        "ratio": 1.1035050312348034,
+        "pitchRatio": 0.9647578912576433
+      },
+      "machineQuotes": [
+        [
+          21729,
+          22184,
+          "dispatch"
+        ],
+        [
+          25128,
+          28562,
+          "dispatch"
+        ]
+      ]
     },
     {
       "key": "twelve-days",
@@ -1405,12 +1699,19 @@
       "credits": 994.9005,
       "narrationMaster": {
         "f0Before": 159.44,
-        "f0": 164.16,
+        "f0": 167.03,
         "originalWpm": 188,
-        "wpm": 138,
-        "ratio": 1.3647106331136762,
-        "pitchRatio": 1.0289438033115905
-      }
+        "wpm": 171,
+        "ratio": 1.099462749013455,
+        "pitchRatio": 1.045
+      },
+      "machineQuotes": [
+        [
+          34535,
+          35209,
+          "dispatch"
+        ]
+      ]
     }
   ],
   "scenes": [
@@ -1419,521 +1720,521 @@
       "parts": [
         "ironbloom-prologue"
       ],
-      "durationMs": 61917,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.64
+      "durationMs": 49333,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.5
     },
     {
       "file": "ironbloom-01.mp3",
       "parts": [
         "ironbloom-01"
       ],
-      "durationMs": 48087,
-      "integratedLufs": -17.59,
-      "truePeakDbfs": -3.13
+      "durationMs": 38244,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.57
     },
     {
       "file": "ironbloom-visit-1.mp3",
       "parts": [
         "ironbloom-visit-1"
       ],
-      "durationMs": 28436,
-      "integratedLufs": -17.65,
-      "truePeakDbfs": -3.67
+      "durationMs": 22484,
+      "integratedLufs": -17.73,
+      "truePeakDbfs": -3.69
     },
     {
       "file": "ironbloom-02.mp3",
       "parts": [
         "ironbloom-02"
       ],
-      "durationMs": 39464,
-      "integratedLufs": -17.6,
-      "truePeakDbfs": -3.38
+      "durationMs": 33497,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.49
     },
     {
       "file": "ironbloom-03.mp3",
       "parts": [
         "ironbloom-03"
       ],
-      "durationMs": 39660,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.65
+      "durationMs": 32702,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.67
     },
     {
       "file": "ironbloom-04.mp3",
       "parts": [
         "ironbloom-04"
       ],
-      "durationMs": 44857,
-      "integratedLufs": -17.58,
-      "truePeakDbfs": -3.55
+      "durationMs": 34148,
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.68
     },
     {
       "file": "ironbloom-visit-2.mp3",
       "parts": [
         "ironbloom-visit-2"
       ],
-      "durationMs": 29759,
-      "integratedLufs": -17.59,
-      "truePeakDbfs": -3.39
+      "durationMs": 24442,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.57
     },
     {
       "file": "ironbloom-05.mp3",
       "parts": [
         "ironbloom-05"
       ],
-      "durationMs": 47515,
-      "integratedLufs": -17.6,
-      "truePeakDbfs": -3.57
+      "durationMs": 37266,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.65
     },
     {
       "file": "ironbloom-06.mp3",
       "parts": [
         "ironbloom-06"
       ],
-      "durationMs": 61019,
+      "durationMs": 49426,
       "integratedLufs": -17.55,
-      "truePeakDbfs": -3.59
+      "truePeakDbfs": -3.5
     },
     {
       "file": "ironbloom-07.mp3",
       "parts": [
         "ironbloom-07"
       ],
-      "durationMs": 39998,
-      "integratedLufs": -17.57,
-      "truePeakDbfs": -3.65
+      "durationMs": 32430,
+      "integratedLufs": -17.61,
+      "truePeakDbfs": -3.53
     },
     {
       "file": "ironbloom-visit-3.mp3",
       "parts": [
         "ironbloom-visit-3"
       ],
-      "durationMs": 30352,
-      "integratedLufs": -17.58,
-      "truePeakDbfs": -3.63
+      "durationMs": 24475,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.64
     },
     {
       "file": "ironbloom-08.mp3",
       "parts": [
         "ironbloom-08"
       ],
-      "durationMs": 40237,
-      "integratedLufs": -17.49,
-      "truePeakDbfs": -3.74
+      "durationMs": 30803,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.58
     },
     {
       "file": "ironbloom-09.mp3",
       "parts": [
         "ironbloom-09"
       ],
-      "durationMs": 46442,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.64
+      "durationMs": 37542,
+      "integratedLufs": -17.5,
+      "truePeakDbfs": -3.65
     },
     {
       "file": "glassbone-prologue.mp3",
       "parts": [
         "glassbone-prologue"
       ],
-      "durationMs": 46508,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.5
+      "durationMs": 35866,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.66
     },
     {
       "file": "glassbone-01.mp3",
       "parts": [
         "glassbone-01"
       ],
-      "durationMs": 56819,
+      "durationMs": 46912,
       "integratedLufs": -17.51,
-      "truePeakDbfs": -3.66
+      "truePeakDbfs": -3.65
     },
     {
       "file": "glassbone-visit-1.mp3",
       "parts": [
         "glassbone-visit-1"
       ],
-      "durationMs": 27964,
-      "integratedLufs": -17.56,
-      "truePeakDbfs": -3.68
+      "durationMs": 22697,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.73
     },
     {
       "file": "glassbone-02.mp3",
       "parts": [
         "glassbone-02"
       ],
-      "durationMs": 66642,
-      "integratedLufs": -17.61,
-      "truePeakDbfs": -3.52
+      "durationMs": 53134,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.62
     },
     {
       "file": "glassbone-03.mp3",
       "parts": [
         "glassbone-03"
       ],
-      "durationMs": 51216,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.71
+      "durationMs": 41402,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.46
     },
     {
       "file": "glassbone-04.mp3",
       "parts": [
         "glassbone-04"
       ],
-      "durationMs": 52033,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.73
+      "durationMs": 40700,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.57
     },
     {
       "file": "glassbone-visit-2.mp3",
       "parts": [
         "glassbone-visit-2"
       ],
-      "durationMs": 30049,
-      "integratedLufs": -17.58,
-      "truePeakDbfs": -3.57
+      "durationMs": 23888,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.64
     },
     {
       "file": "glassbone-05.mp3",
       "parts": [
         "glassbone-05"
       ],
-      "durationMs": 45711,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.63
+      "durationMs": 36137,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.61
     },
     {
       "file": "glassbone-06.mp3",
       "parts": [
         "glassbone-06"
       ],
-      "durationMs": 55836,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.64
+      "durationMs": 44175,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.77
     },
     {
       "file": "glassbone-07.mp3",
       "parts": [
         "glassbone-07"
       ],
-      "durationMs": 55255,
-      "integratedLufs": -17.62,
-      "truePeakDbfs": -3.4
+      "durationMs": 43507,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.66
     },
     {
       "file": "glassbone-visit-3.mp3",
       "parts": [
         "glassbone-visit-3"
       ],
-      "durationMs": 35539,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.54
+      "durationMs": 27434,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.64
     },
     {
       "file": "glassbone-08.mp3",
       "parts": [
         "glassbone-08"
       ],
-      "durationMs": 47074,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.47
+      "durationMs": 37893,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.68
     },
     {
       "file": "glassbone-09.mp3",
       "parts": [
         "glassbone-09"
       ],
-      "durationMs": 32267,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.76
+      "durationMs": 25963,
+      "integratedLufs": -17.61,
+      "truePeakDbfs": -3.55
     },
     {
       "file": "chitin-prologue.mp3",
       "parts": [
         "chitin-prologue"
       ],
-      "durationMs": 34680,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.66
+      "durationMs": 29362,
+      "integratedLufs": -17.47,
+      "truePeakDbfs": -3.79
     },
     {
       "file": "chitin-01.mp3",
       "parts": [
         "chitin-01"
       ],
-      "durationMs": 42901,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.77
+      "durationMs": 34781,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.79
     },
     {
       "file": "chitin-visit-1.mp3",
       "parts": [
         "chitin-visit-1"
       ],
-      "durationMs": 27709,
+      "durationMs": 21290,
       "integratedLufs": -17.51,
-      "truePeakDbfs": -3.6
+      "truePeakDbfs": -3.66
     },
     {
       "file": "chitin-02.mp3",
       "parts": [
         "chitin-02"
       ],
-      "durationMs": 36626,
-      "integratedLufs": -17.54,
-      "truePeakDbfs": -3.59
+      "durationMs": 30421,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.76
     },
     {
       "file": "chitin-03.mp3",
       "parts": [
         "chitin-03"
       ],
-      "durationMs": 45770,
-      "integratedLufs": -17.61,
-      "truePeakDbfs": -3.54
+      "durationMs": 38595,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.55
     },
     {
       "file": "chitin-04.mp3",
       "parts": [
         "chitin-04"
       ],
-      "durationMs": 93934,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.37
+      "durationMs": 76384,
+      "integratedLufs": -17.5,
+      "truePeakDbfs": -3.55
     },
     {
       "file": "chitin-visit-2.mp3",
       "parts": [
         "chitin-visit-2"
       ],
-      "durationMs": 26815,
-      "integratedLufs": -17.68,
-      "truePeakDbfs": -3.63
+      "durationMs": 22454,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.58
     },
     {
       "file": "chitin-05.mp3",
       "parts": [
         "chitin-05"
       ],
-      "durationMs": 40037,
-      "integratedLufs": -17.62,
-      "truePeakDbfs": -3.38
+      "durationMs": 34254,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.17
     },
     {
       "file": "chitin-06.mp3",
       "parts": [
         "chitin-06"
       ],
-      "durationMs": 54325,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.52
+      "durationMs": 44911,
+      "integratedLufs": -17.49,
+      "truePeakDbfs": -3.61
     },
     {
       "file": "chitin-07.mp3",
       "parts": [
         "chitin-07"
       ],
-      "durationMs": 53017,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.58
+      "durationMs": 40918,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.77
     },
     {
       "file": "chitin-visit-3.mp3",
       "parts": [
         "chitin-visit-3"
       ],
-      "durationMs": 29704,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.42
+      "durationMs": 23411,
+      "integratedLufs": -17.48,
+      "truePeakDbfs": -3.59
     },
     {
       "file": "chitin-08.mp3",
       "parts": [
         "chitin-08"
       ],
-      "durationMs": 46157,
-      "integratedLufs": -17.67,
-      "truePeakDbfs": -3.63
+      "durationMs": 38468,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.68
     },
     {
       "file": "chitin-09.mp3",
       "parts": [
         "chitin-09"
       ],
-      "durationMs": 47906,
-      "integratedLufs": -17.56,
-      "truePeakDbfs": -3.27
+      "durationMs": 39882,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.6
     },
     {
       "file": "aurelia-prologue.mp3",
       "parts": [
         "aurelia-prologue"
       ],
-      "durationMs": 48687,
-      "integratedLufs": -17.61,
-      "truePeakDbfs": -3.47
+      "durationMs": 38645,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.69
     },
     {
       "file": "aurelia-01.mp3",
       "parts": [
         "aurelia-01"
       ],
-      "durationMs": 43353,
+      "durationMs": 35676,
       "integratedLufs": -17.57,
-      "truePeakDbfs": -3.65
+      "truePeakDbfs": -3.33
     },
     {
       "file": "aurelia-visit-1.mp3",
       "parts": [
         "aurelia-visit-1"
       ],
-      "durationMs": 29807,
-      "integratedLufs": -17.62,
-      "truePeakDbfs": -3.57
+      "durationMs": 24560,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.78
     },
     {
       "file": "aurelia-02.mp3",
       "parts": [
         "aurelia-02"
       ],
-      "durationMs": 43519,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.22
+      "durationMs": 35001,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.68
     },
     {
       "file": "aurelia-03.mp3",
       "parts": [
         "aurelia-03"
       ],
-      "durationMs": 44060,
-      "integratedLufs": -17.59,
-      "truePeakDbfs": -3.62
+      "durationMs": 33332,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.58
     },
     {
       "file": "aurelia-04.mp3",
       "parts": [
         "aurelia-04"
       ],
-      "durationMs": 47017,
-      "integratedLufs": -17.56,
-      "truePeakDbfs": -3.34
+      "durationMs": 37485,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.74
     },
     {
       "file": "aurelia-visit-2.mp3",
       "parts": [
         "aurelia-visit-2"
       ],
-      "durationMs": 36241,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.57
+      "durationMs": 29823,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.71
     },
     {
       "file": "aurelia-05.mp3",
       "parts": [
         "aurelia-05"
       ],
-      "durationMs": 42007,
-      "integratedLufs": -17.59,
-      "truePeakDbfs": -3.57
+      "durationMs": 33682,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.34
     },
     {
       "file": "aurelia-06.mp3",
       "parts": [
         "aurelia-06"
       ],
-      "durationMs": 47009,
-      "integratedLufs": -17.57,
-      "truePeakDbfs": -3.5
+      "durationMs": 36498,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.76
     },
     {
       "file": "aurelia-07.mp3",
       "parts": [
         "aurelia-07"
       ],
-      "durationMs": 54239,
-      "integratedLufs": -17.54,
-      "truePeakDbfs": -3.63
+      "durationMs": 43640,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.64
     },
     {
       "file": "aurelia-visit-3.mp3",
       "parts": [
         "aurelia-visit-3"
       ],
-      "durationMs": 37055,
-      "integratedLufs": -17.57,
-      "truePeakDbfs": -3.61
+      "durationMs": 29823,
+      "integratedLufs": -17.61,
+      "truePeakDbfs": -3.73
     },
     {
       "file": "aurelia-08.mp3",
       "parts": [
         "aurelia-08"
       ],
-      "durationMs": 66797,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.48
+      "durationMs": 51128,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.68
     },
     {
       "file": "aurelia-09.mp3",
       "parts": [
         "aurelia-09"
       ],
-      "durationMs": 44468,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -3.32
+      "durationMs": 35645,
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.5
     },
     {
       "file": "rustborn-prologue.mp3",
       "parts": [
         "rustborn-prologue"
       ],
-      "durationMs": 62397,
-      "integratedLufs": -17.59,
-      "truePeakDbfs": -3.33
+      "durationMs": 48248,
+      "integratedLufs": -17.63,
+      "truePeakDbfs": -2.81
     },
     {
       "file": "rustborn-01.mp3",
       "parts": [
         "rustborn-01"
       ],
-      "durationMs": 39521,
-      "integratedLufs": -17.64,
-      "truePeakDbfs": -3.53
+      "durationMs": 32313,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.66
     },
     {
       "file": "rustborn-visit-1.mp3",
       "parts": [
         "rustborn-visit-1"
       ],
-      "durationMs": 26099,
-      "integratedLufs": -17.64,
-      "truePeakDbfs": -3.48
+      "durationMs": 20317,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.58
     },
     {
       "file": "rustborn-02.mp3",
       "parts": [
         "rustborn-02"
       ],
-      "durationMs": 40181,
-      "integratedLufs": -17.6,
-      "truePeakDbfs": -3.71
+      "durationMs": 31614,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.55
     },
     {
       "file": "rustborn-03.mp3",
       "parts": [
         "rustborn-03"
       ],
-      "durationMs": 41185,
-      "integratedLufs": -17.56,
-      "truePeakDbfs": -3.59
+      "durationMs": 31617,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.54
     },
     {
       "file": "rustborn-04.mp3",
       "parts": [
         "rustborn-04"
       ],
-      "durationMs": 43156,
-      "integratedLufs": -17.54,
+      "durationMs": 35142,
+      "integratedLufs": -17.55,
       "truePeakDbfs": -3.69
     },
     {
@@ -1941,62 +2242,62 @@
       "parts": [
         "rustborn-visit-2"
       ],
-      "durationMs": 30190,
-      "integratedLufs": -17.63,
-      "truePeakDbfs": -3.68
+      "durationMs": 24294,
+      "integratedLufs": -17.66,
+      "truePeakDbfs": -3.8
     },
     {
       "file": "rustborn-05.mp3",
       "parts": [
         "rustborn-05"
       ],
-      "durationMs": 55850,
-      "integratedLufs": -17.5,
-      "truePeakDbfs": -3.64
+      "durationMs": 44815,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.22
     },
     {
       "file": "rustborn-06.mp3",
       "parts": [
         "rustborn-06"
       ],
-      "durationMs": 57586,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.55
+      "durationMs": 46566,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.54
     },
     {
       "file": "rustborn-07.mp3",
       "parts": [
         "rustborn-07"
       ],
-      "durationMs": 48066,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.7
+      "durationMs": 38487,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.54
     },
     {
       "file": "rustborn-visit-3.mp3",
       "parts": [
         "rustborn-visit-3"
       ],
-      "durationMs": 33710,
-      "integratedLufs": -17.63,
-      "truePeakDbfs": -3.72
+      "durationMs": 26102,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.6
     },
     {
       "file": "rustborn-08.mp3",
       "parts": [
         "rustborn-08"
       ],
-      "durationMs": 42321,
-      "integratedLufs": -17.52,
-      "truePeakDbfs": -2.41
+      "durationMs": 33911,
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.46
     },
     {
       "file": "rustborn-09.mp3",
       "parts": [
         "rustborn-09"
       ],
-      "durationMs": 51912,
-      "integratedLufs": -17.52,
+      "durationMs": 43436,
+      "integratedLufs": -17.53,
       "truePeakDbfs": -3.47
     },
     {
@@ -2004,18 +2305,18 @@
       "parts": [
         "clinic"
       ],
-      "durationMs": 52114,
-      "integratedLufs": -17.65,
-      "truePeakDbfs": -3.62
+      "durationMs": 42098,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.44
     },
     {
       "file": "twelve-days.mp3",
       "parts": [
         "twelve-days"
       ],
-      "durationMs": 80954,
-      "integratedLufs": -17.55,
-      "truePeakDbfs": -3.45
+      "durationMs": 65424,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.64
     }
   ]
 }

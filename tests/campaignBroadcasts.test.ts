@@ -628,14 +628,29 @@ test('story masters keep a single speaking voice and their encoded timing throug
   const files = new Set<string>();
   for (const ledger of ['provenance.json', 'finale-provenance.json', 'chapter-provenance.json']) {
     const { takes, scenes } = JSON.parse(readFileSync(join(dir, ledger), 'utf8')) as {
-      takes: { speaker: string; voiceId: string; direction: string; narrationMaster?: { wpm: number } }[];
+      takes: {
+        speaker: string;
+        voiceId: string;
+        direction: string;
+        narrationMaster?: { ratio: number; pitchRatio: number };
+        machineVoice?: { bands: number; send: number };
+      }[];
       scenes: { file: string; durationMs: number; integratedLufs: number; truePeakDbfs: number }[];
     };
     for (const take of takes) {
+      if (['nine-driver', 'sweeper', 'sunday', 'orris', 'june', 'tack', 'forge-marshal'].includes(take.speaker)) {
+        assert.equal(take.machineVoice?.bands, 16, take.direction);
+        assert.ok(take.machineVoice && take.machineVoice.send > 0 && take.machineVoice.send < 0.2);
+      }
       if (take.speaker !== 'narrator') continue;
+      assert.equal(take.machineVoice, undefined);
       narrators.add(take.voiceId);
       assert.doesNotMatch(take.direction, /\[[^\]]*(whisper|softly|quietly|hushed)/i);
-      assert.ok(take.narrationMaster && take.narrationMaster.wpm <= 150, take.direction);
+      // Limit time stretching itself. Short lines and long pauses make a
+      // fixed WPM target distort the actor's natural cadence.
+      assert.ok(take.narrationMaster);
+      assert.ok(take.narrationMaster.ratio >= 1 && take.narrationMaster.ratio <= 1.13, take.direction);
+      assert.ok(Math.abs(take.narrationMaster.pitchRatio - 1) < 0.05, take.direction);
     }
     for (const scene of scenes) {
       files.add(scene.file);

@@ -73,11 +73,11 @@ All six medium presets protect the **2.7 kHz speech intelligibility pocket** and
 
 | Comparison Pair | File A → File B | Measured Shift (Verified via `ffprobe` / PCM Spectrum) |
 | --- | --- | --- |
-| **Director’s Voice Change** | `director_pre_change_gale_mic.mp3` → `director_post_change_native.mp3` | The centroid drops from 1,752 Hz to 730 Hz. Presence at 1.5–4 kHz falls from 46.4% to 2.0%. The transition uses the same two source takes. |
-| **Chair Venn Open PA vs Cab Mic** | `venn_ib08_had_the_floor.mp3` → `venn_ib08_cab_thin.mp3` | Low-band body drops **82.9% → 58.1%** (`−24.8 pp`) while narrow cab presence jumps **17.0% → 41.9%** (`+24.9 pp`). |
-| **Gate 47 Present vs Archival Tape** | `gate47_ib09_pleasant_day.mp3` → `gate47_ib09_archival_decade.mp3` | Both hold Gate 47’s horn profile (`~54–55%` low / `~44–46%` horn band) while archival tape narrows upper centroid **1617 Hz → 1382 Hz**. |
-| **Orris Clear PA vs Spire Breakup** | `orris_hearing_sunday_count.mp3` → `orris_hearing_aurelia_breakup.mp3` | Low-band energy falls from 83.5% to 79.3% while two carrier dips interrupt the sentence. |
-| **Pell Direct Witness vs Brass Radio** | `pell_gb09_handover_witness.mp3` → `pell_gb09_radio_relay.mp3` | High-band air rolls off **3.1% → 0.8%** and centroid tightens **2112 Hz → 1677 Hz** across the brass relay line. |
+| **Director’s Voice Change** | `director_pre_change_gale_mic.mp3` → `director_post_change_native.mp3` | The centroid drops from 1,750 Hz to 730 Hz. Presence at 1.5–4 kHz falls from 45.8% to 2.0%. The transition uses the same two source takes. |
+| **Chair Venn Open PA vs Cab Mic** | `venn_ib08_had_the_floor.mp3` → `venn_ib08_cab_thin.mp3` | The cab mic has 81.4% of its energy below 1.5 kHz, down from 86.3%. Presence rises from 13.2% to 18.5%. |
+| **Gate 47 Present vs Archival Tape** | `gate47_ib09_pleasant_day.mp3` → `gate47_ib09_archival_decade.mp3` | Both use the same 91 Hz machine carrier. The archival tape lowers the spectral centroid from 1,102 Hz to 948 Hz. |
+| **Orris Clear PA vs Spire Breakup** | `orris_hearing_sunday_count.mp3` → `orris_hearing_aurelia_breakup.mp3` | Low-band energy falls from 83.5% to 79.0% while two carrier dips interrupt the sentence. |
+| **Pell Direct Witness vs Brass Radio** | `pell_gb09_handover_witness.mp3` → `pell_gb09_radio_relay.mp3` | Energy above 4 kHz falls from 6.2% to 0.9% across the radio relay. |
 | **Tik Close vs Bathhouse Shaft Radio** | `tik_ch01_get_out.mp3` → `tik_gb08_radio_fading.mp3` | Midband concentration rises **25.9% → 50.3%** with subterranean shaft reflection and fade modulation. |
 
 ---
@@ -123,10 +123,12 @@ Rustborn speakers have distinct Southern US voices. Dolly plays Mayor Sunday, Al
 
 ### Mixing and timing
 
-- The narrator's median pace across the scene ledgers is 141 words per minute. Adjust pace and median pitch independently, keeping the pitch contour of individual words. Match the spectrum against the opening and ride the gain between sentences before leveling the scene.
+- The narrator's median pace across the scene ledgers is 171 words per minute. Use the original English takes. Cap any extension at 13% and pitch adjustment at 5% so a short line can keep its natural cadence. Match the spectrum against the opening and ride the gain between sentences before leveling the scene.
 - The direct signal carries the consonants. Mix in a formant-preserving double a fourth below at 14.5%, a 12-band vocoder at 8.4% (97 and 146 Hz carriers) and a narrow radio return at 9% (67 Hz modulation and a 5.26 ms delay). Gate the hiss with the speech envelope. These layers are baked into the recording. Playing it through the tactical vocoder again would double the effect.
-- Finished story files measure −17.76 to −17.37 LUFS with true peaks at or below −2.39 dBTP. The street and rain beds use separate gain trims of 0.29 and 0.098. One ambience loop plays at a time and fades in over 800 ms. Hold music under the speech through pauses.
-- [Cue times](../../src/game/campaign/broadcasts/recordings.ts) follow the encoded English track. [Playback](../../src/ui/campaignSpeechClock.ts) holds the picture during loading, speech and pause. Missing audio uses the authored scene clock. The tram chimes after “rings twice.” The third note stays reserved for the Fracture.
+- Machine characters use a separate parallel 16-band vocoder. Measure the speech envelope from 120 Hz to 4.9 kHz, then drive a pair of softened sawtooth carriers a fifth apart. Blend the result under the actor, with a 4.65 ms reflection and gentle ring modulation. The driver uses 114 Hz at 18.5% and the sweeper uses 157 Hz at 16.3%. June and Orris use 9.1% and 10.5%. These settings are in each recording's `machineVoice` entry. `machineQuotes` gives the local in and out times in milliseconds, with the speaker for dialogue inside a longer reading.
+- The machine effect is baked into all 64 applicable field edits. The Director loses it at 2.425 seconds in the faceplate transition. The native voice, the human evacuation call and Chitin speech stay outside this effect.
+- Finished story files measure −17.74 to −17.37 LUFS with true peaks at or below −2.51 dBTP. The street and rain beds use separate gain trims of 0.29 and 0.098. One ambience loop plays at a time and fades in over 800 ms. Hold music under the speech through pauses.
+- [Cue times](../../src/game/campaign/broadcasts/recordings.ts) follow the encoded English track. [Playback](../../src/ui/campaignSpeechClock.ts) holds the picture during loading, speech and pause. Missing audio uses the authored scene clock. The tram chimes after “The Nine rang twice.” The third note stays reserved for the Fracture.
 - Keep the subtitle slot fixed even when empty. Start with subtitles off and show only the spoken lines when enabled. The selected lift and saved decisions about Venn and Rill determine the closing readings.
 
-The [art ledger](visual-provenance.json) gives the reference, prompt template, scene direction and checksum for each of the 17 local paintings. The [timecodes](../../src/game/campaign/broadcasts/sceneCuts.json) use milliseconds from the start of the corresponding MP3. Recheck them whenever a take changes.
+The [art ledger](visual-provenance.json) gives both the selected PNG checksum and the shipped JPEG checksum for each of the 17 local paintings. The [timecodes](../../src/game/campaign/broadcasts/sceneCuts.json) use milliseconds from the start of the corresponding MP3. Recheck them whenever a take changes.
