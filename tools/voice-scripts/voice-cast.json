@@ -11,8 +11,8 @@
       "ironbloom": { "voiceId": "HWWrpkZp1tOF9N7Hko0Y", "name": "Jeff Wells - Authoritative and Deep" },
       "glassbone": { "voiceId": "EXAVITQu4vr4xnSDxMaL", "name": "Sarah - Mature, Reassuring, Confident", "gender": "female" },
       "chitin": { "voiceId": "wgHvco1wiREKN0BdyVx5", "name": "Drew - Deep, Soothing" },
-      "aurelia": { "voiceId": "pFZP5JQG7iQjIQuC4Bku", "name": "Lily - Velvety Actress", "gender": "female" },
-      "rustborn": { "voiceId": "SOYHLrjzK2X1ezoPC6cr", "name": "Harry - Fierce Warrior" }
+      "aurelia": { "voiceId": "hpp4J3VqNfWAUOO0d1Us", "name": "Bella - Professional, Bright, Warm", "gender": "female", "modelId": "eleven_v4" },
+      "rustborn": { "voiceId": "xiyHt09wl4mDxnQ0J8kE", "name": "Boone - Warm Southern Country Voice", "gender": "male", "modelId": "eleven_v4" }
     },
     "zh-CN": {
       "ironbloom": { "voiceId": "94HFJpfqKhphkwntWftn", "name": "JZH Chinese" },
