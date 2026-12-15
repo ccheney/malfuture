@@ -890,7 +890,7 @@ export const productionMethods = {
           }
           const trFreezeMult =
             (tr.freezeTimer ?? 0) > 0 ? FACTION_MECHANICS_CONSTANTS.aurelia.regulatoryFreezeQueueMult : teamFreezeMult;
-          trainerSpeed += trMult * trFreezeMult;
+          trainerSpeed += trMult * trFreezeMult * (this.legends?.production(tr) ?? 1);
         }
         const item = q[activeIdx];
         item.progress += rate * trainerSpeed;

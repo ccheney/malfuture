@@ -460,6 +460,7 @@ export const combatDamageMethods = {
       finalAmount = absorbPersonalShield(unit, finalAmount, meta);
       shieldAbsorbed = Math.max(0, prevShield - (unit.shieldHp ?? 0));
       if (shieldAbsorbed > 0) {
+        this.legends?.hurt(unit);
         this._emitAudioEvent({
           kind: unit.shieldHp ? 'aegis_pulse' : 'shield_break',
           wx: unit.x,
@@ -486,12 +487,14 @@ export const combatDamageMethods = {
       }
     }
     const prevHp = unit.hp;
+    if (this.legends?.active) finalAmount = this.legends.intercept(unit, attacker, finalAmount);
+    if (finalAmount > 0) this.legends?.hurt(unit);
     unit.hp -= finalAmount;
     const realUnitDamage = Math.min(prevHp, finalAmount) + shieldAbsorbed;
     if (realUnitDamage > 0 && !unit.isDecoy && !meta.isRadiation) {
       awardUnitVetXp(this, attacker, unit.team, realUnitDamage);
     }
-    if (unit.hp > 0 && !meta.isRadiation) {
+    if (unit.hp > 0 && !meta.isRadiation && !this.legends?.special(unit.id)) {
       tryTriggerMirageDecoy(this as unknown as FactionMechanicsSimLike, unit);
     }
     if (
@@ -649,6 +652,7 @@ export const combatDamageMethods = {
       }
     }
     const prevHp = building.hp;
+    if (this.legends?.active) finalAmount = this.legends.intercept(building, attacker, finalAmount);
     building.hp -= finalAmount;
     const realBuildingDamage = Math.min(prevHp, finalAmount) + shieldAbsorbed;
     if (realBuildingDamage > 0) {
@@ -820,7 +824,9 @@ export const combatDamageMethods = {
       this._scatterCrystalBurst(unit.x, unit.z, unit.cargoVariant || CRYSTAL_VIRIDIAN, 0, 38);
       spillCargo(this, unit);
     }
-    if (!unit.flying) dropUnitSalvage(this, unit, isVehicle, attacker?.team);
+    const pile =
+      !unit.flying && !this.legends?.special(unit.id) ? dropUnitSalvage(this, unit, isVehicle, attacker?.team) : null;
+    this.legends?.onDeath(unit, pile?.id);
     const mechSim = this as unknown as FactionMechanicsSimLike;
     if (!unit.flying) triggerRustbornNitroCoreBlast(mechSim, unit, attacker);
     awardRustbornRaidBounty(mechSim, unit, attacker);

@@ -849,6 +849,7 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     gauntletConfig: deltaSnap.gauntletConfig !== undefined ? deltaSnap.gauntletConfig : baseSnap.gauntletConfig,
     tacticalGauntlet: deltaSnap.tacticalGauntlet !== undefined ? deltaSnap.tacticalGauntlet : baseSnap.tacticalGauntlet,
     victoryReason: deltaSnap.victoryReason !== undefined ? deltaSnap.victoryReason : baseSnap.victoryReason,
+    legends: deltaSnap.legends !== undefined ? deltaSnap.legends : baseSnap.legends,
     relics: deltaSnap.relics !== undefined ? deltaSnap.relics : baseSnap.relics,
     caches: deltaSnap.caches !== undefined ? deltaSnap.caches : baseSnap.caches,
     worldMechanics: deltaSnap.worldMechanics !== undefined ? deltaSnap.worldMechanics : baseSnap.worldMechanics,
@@ -1132,6 +1133,8 @@ export const netCommandsMethods = {
         }
         return null;
       }
+      case 'legend':
+        return this.legends.canAct(team, p) ? null : { code: 'REJECTED' };
       case 'sacrificeCore':
         return coreDelayAllowed(this, team, p) ? null : { code: 'REJECTED' };
       case 'stop':
@@ -1534,6 +1537,8 @@ export const netCommandsMethods = {
         return dropped;
       }
 
+      case 'legend':
+        return this.legends.act(team, p);
       case 'sacrificeCore':
         return executeCoreDelay(this, team, p);
 
@@ -1548,7 +1553,7 @@ export const netCommandsMethods = {
       }
 
       case 'garrison': {
-        const ids = ownUnitIds(p.unitIds ?? p.ids);
+        const ids = ownUnitIds(p.unitIds ?? p.ids).filter((id) => !this.legends.special(id));
         if (ids.length === 0 || !this.worldMechanics) return false;
         const sp = this.worldMechanics.garrisons?.find(
           (g) => g && !g.destroyed && (p.strongpointId == null || g.id === p.strongpointId)
@@ -2279,6 +2284,7 @@ export const netCommandsMethods = {
         nomadic: packVersionedSubsystem(this.nomadic as NetVersionedSubsystem),
         doomsday: packVersionedSubsystem(this.doomsday as NetVersionedSubsystem),
         tacticalGauntlet: packVersionedSubsystem(this.tacticalGauntlet as NetVersionedSubsystem),
+        legends: this.legends.serialize(),
         relics: packVersionedSubsystem(this.relics as NetVersionedSubsystem),
         caches: packVersionedSubsystem(this.caches as NetVersionedSubsystem),
         worldMechanics: packVersionedSubsystem(this.worldMechanics as NetVersionedSubsystem),
@@ -2410,6 +2416,7 @@ export const netCommandsMethods = {
       return undefined;
     };
 
+    if (this.legends.active || baseline.legends) deltaSnap.legends = this.legends.serialize();
     const relicsDelta = diffVersionedSubsystem(this.relics as NetVersionedSubsystem, baseline.relics);
     if (relicsDelta !== undefined) deltaSnap.relics = relicsDelta;
     const cachesDelta = diffVersionedSubsystem(this.caches as NetVersionedSubsystem, baseline.caches);

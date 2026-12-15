@@ -1561,6 +1561,7 @@ export type NetCommandName =
   | 'surrender'
   | 'pickupRelic'
   | 'dropRelic'
+  | 'legend'
   | 'sacrificeCore'
   | 'loadDropship'
   | 'unloadDropship'
@@ -1695,6 +1696,7 @@ export interface MatchModeAndSystemFields {
   gauntletConfig?: GauntletConfig | null;
   tacticalGauntlet?: Record<string, unknown> | null;
   victoryReason?: string | null;
+  legends?: Record<string, unknown> | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
   worldMechanics?: Record<string, unknown> | null;
@@ -1806,6 +1808,7 @@ export interface MatchMutators {
 }
 
 export interface SimulationLike {
+  legends?: import('./sim/legends.js').LegendSystem;
   structuralBreakups?: StructuralBreakup[];
   tick?: number;
   time?: number;

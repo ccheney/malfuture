@@ -528,6 +528,7 @@ export const environmentAndFogMethods = {
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (!u || u.hp <= 0 || !this.isAllyTeam(teamId, u.team)) continue;
+      if (u.isDecoy && !u.sight) continue;
       const sight = u.sight || UNITS[u.type]?.sight || 8;
       tFog.revealCircle(u.x / TILE_SIZE, u.z / TILE_SIZE, sight);
     }
@@ -561,6 +562,7 @@ export const environmentAndFogMethods = {
     for (let i = 0; i < this.units.length; i++) {
       const u = this.units[i];
       if (!u || u.hp <= 0 || u.team === lt || !this.isAllyTeam(lt, u.team)) continue;
+      if (u.isDecoy && !u.sight) continue;
       const sight = u.sight || UNITS[u.type]?.sight || 8;
       this.fog.revealCircle(u.x / TILE_SIZE, u.z / TILE_SIZE, sight);
     }

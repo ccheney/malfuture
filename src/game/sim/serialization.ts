@@ -1245,6 +1245,7 @@ export const serializationMethods = {
       nomadic: this.nomadic?.serialize?.() || null,
       doomsday: this.doomsday?.serialize?.() || null,
       tacticalGauntlet: this.tacticalGauntlet?.serialize?.() || null,
+      legends: this.legends.serialize(),
       relics: this.relics?.serialize?.() || null,
       caches: this.caches?.serialize?.() || null,
       worldMechanics: this.worldMechanics?.serialize?.() || null,
@@ -1992,6 +1993,7 @@ export const serializationMethods = {
     }
     this.victoryReason = snap.victoryReason || null;
     this._rebuildEntityIndexMaps();
+    this.legends.restore(snap.legends);
     if (snap.relics) this.relics?.restore?.(snap.relics);
     if (snap.caches) this.caches?.restore?.(snap.caches);
     if (snap.worldMechanics) this.worldMechanics?.restore?.(snap.worldMechanics);

@@ -2087,7 +2087,7 @@ export function buildVisibleSnapshot(
       exposed?: boolean;
       revealAt?: number;
     };
-    if (seenRelicIds.has(rawR.id)) continue;
+    if (seenRelicIds.has(rawR.id) || (rawR.carrierId != null && sim.legends?.bound(rawR.carrierId))) continue;
     seenRelicIds.add(rawR.id);
     const isCarried = rawR.carrierId != null;
     const isSocketed = rawR.socketBuildingId != null;
