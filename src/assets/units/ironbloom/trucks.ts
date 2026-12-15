@@ -249,3 +249,43 @@ export function hive(ctx: ModelFactoryHelpers) {
   dish.lamps(0, 0.356, 0.044, 0.271, 0.071, p.pilot, 3);
   return finish();
 }
+
+// Slagjaw carries three crosswise press beds between tall tread guards.
+export function slagjaw(ctx: ModelFactoryHelpers) {
+  const { p, body, part, tracks, finish } = rig(ctx, 'logistics', 0.86);
+  tracks(0.529, 0, 0.282, 0.401, 1.94, 4);
+  body.hull(
+    0,
+    [
+      [-0.954, 0.945, 0.214, 0.382],
+      [-0.776, 1.031, 0.118, 0.466],
+      [0.695, 1.031, 0.118, 0.466],
+      [0.936, 0.836, 0.226, 0.356],
+    ],
+    p.steel,
+    p.iron,
+    p.seam
+  );
+  bumper(body, 0.912, 1.123);
+  body.cab(0, 0.39, 0.7, 0.799, 0.368, 0.448);
+  const dies = part('piston', [0, 0.498, -0.112]);
+  for (const i of [-1, 0, 1]) {
+    const z = i * 0.371;
+    body.shell(0, 0.449, z - 0.112, 0.827, 0.109, 0.36, p.red, 0.045, 0.009, p.seam);
+    dies.addBox(0, 0, z, 0.56, 0.147, 0.221, p.black);
+    for (const s of sides) {
+      // Inset orange work lights glow below each armored retaining jaw.
+      dies.addBox(s * 0.165, 0.08, z, 0.043, 0.015, 0.164, p.pulse);
+      body.shell(s * 0.373, 0.485, z - 0.112, 0.185, 0.188, 0.317, p.red, 0.029, 0.015);
+      body.paint(s * 0.394, 0.676, z - 0.112, 0.058, 0.173, p.chalk);
+    }
+    body.stripes(0, 0.558, z + 0.031, 0.446, 0.052);
+  }
+  for (const s of sides) {
+    body.stack(s * 0.318, 0.4, -0.795, 0.476, 0.118);
+    body.addBox(s * 0.473, 0.506, 0.603, 0.166, 0.114, 0.368, p.gold);
+    body.lamps(s * 0.482, 0.498, 0.787, 0.118, 0.082, p.running);
+  }
+  body.vents(0, 0.462, -0.746, 0.327, 0.125, 3);
+  return finish();
+}

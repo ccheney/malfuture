@@ -4,7 +4,7 @@ import { arachnid, belcher, karkinos } from './assault.js';
 import { mantis, ravager, scorpid, weaver } from './broodlings.js';
 import { grazer, scarab } from './gatherers.js';
 import { graft, matriarch, mother } from './hive.js';
-import { maw, sovereign, synapse } from './titans.js';
+import { goreweaver, maw, sovereign, synapse } from './titans.js';
 import { locust, strider, wasp } from './wings.js';
 
 /** Chitin Covenant units share their shells, bones and organs with the growing hive. */
@@ -25,6 +25,7 @@ export function buildUnits(ctx: ModelFactoryHelpers): ModelMap<CpuMesh> {
     interceptor: interceptor(ctx),
     dropship: dropship(ctx),
     swarmer: mother(ctx),
+    logistics: goreweaver(ctx),
     empwalker: synapse(ctx),
     railgun: maw(ctx),
     towrig: graft(ctx),

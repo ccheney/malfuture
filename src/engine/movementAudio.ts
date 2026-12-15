@@ -128,6 +128,26 @@ export class MovementAudio {
       };
       this.cells.set(cell, { motor, score, count: (group?.count ?? 0) + 1 });
     }
+    // One low lift tone per working flight. Negative IDs keep these loops distinct from
+    // chassis motors, and the shared three-voice budget still applies to crowded battles.
+    for (const d of view.repairDrones ?? []) {
+      if (d.ownerUnitId == null || d.hp <= 0 || !d.beamActive || !visible(d.x, d.z) || !visible(d.beamX, d.beamZ))
+        continue;
+      const d2 = (d.x - cx) ** 2 + (d.z - cz) ** 2;
+      if (d2 > 28 ** 2) continue;
+      const id = -d.ownerUnitId;
+      const existing = this.cells.get(id);
+      if (existing) {
+        existing.motor.rate += 0.065;
+        existing.motor.level += 0.04;
+        continue;
+      }
+      this.cells.set(id, {
+        score: (d2 + 20) * (this.playing.has(id) ? 0.6 : 1),
+        count: 1,
+        motor: { id, key: 'turbine', x: d.x, z: d.z, elevation: 3, rate: 0.55, level: 0.24, worker: true },
+      });
+    }
     this.lastCheck = now;
     this.previousX = cx;
     this.previousZ = cz;

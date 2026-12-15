@@ -797,7 +797,7 @@ export const lightingMethods = {
     const leviInt = (1.18 + 0.12 * Math.sin((sim?.time ?? 0) * 2.1)) * nightBoost;
     for (let i = 0; i < leviUnits.length && count < MAX_POINT_LIGHTS; i++) {
       const u = leviUnits[i];
-      if (!u || (u.hp ?? 0) <= 0 || (u.type !== 'leviathan' && !u.isLeviathan)) continue;
+      if (!u || (u.hp ?? 0) <= 0 || (u.empTimer ?? 0) > 0 || (u.type !== 'leviathan' && !u.isLeviathan)) continue;
       const ux = u.x ?? 0;
       const uz = u.z ?? 0;
       if (

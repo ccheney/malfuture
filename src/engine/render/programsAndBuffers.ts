@@ -1086,6 +1086,11 @@ export interface RenderSimulationLike {
     launcherIsBuilding?: boolean;
   }>;
   repairDrones?: Array<{
+    ownerUnitId?: number;
+    slotIndex?: number;
+    targetId?: number | string | null;
+    targetKind?: string;
+    empTimer?: number;
     id?: number;
     team: number;
     hp: number;
@@ -1707,6 +1712,7 @@ export const UNIT_VISUAL_SCALE: Record<string, number> = {
   railgun: 0.74,
   empwalker: 0.74,
   swarmer: 0.74,
+  logistics: 0.74,
   mcv: 0.76,
   gunship: 0.74,
   interceptor: 0.7,

@@ -401,6 +401,22 @@ export function applyUnitJoint(
     case 'lift3':
       rx = speed * 0.49;
       break;
+    case 'sealedCore':
+      ry = t * 0.57;
+      ty = 0.022 * Math.sin(t * 2.3 + id);
+      break;
+    case 'dieL':
+    case 'dieR':
+      tx = (r === 'dieL' ? -1 : 1) * (u.active ? 0.071 + 0.024 * Math.sin(t * 16) : 0.012);
+      break;
+    case 'mirrors':
+      sx = 1 + 0.073 * Math.sin(t * 4 + id);
+      rz = 0.1 * Math.sin(t * 2 + id);
+      break;
+    case 'talons':
+      sy = 1 + 0.16 * Math.sin(t * 9 + id);
+      rx = u.active ? 0.15 : 0.02;
+      break;
     case 'gyroL':
     case 'gyroR':
       ry = (r === 'gyroL' ? -1 : 1) * t * 2.31;

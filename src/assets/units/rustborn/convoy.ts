@@ -6,7 +6,6 @@ import {
   fold,
   hand,
   hull,
-  pennant,
   rig,
   sides,
   stack,
@@ -189,19 +188,70 @@ function landTrain(shop: Shop) {
   return g.finish('mcv', 1.05);
 }
 
-function crown(m: Metal, p: Paint) {
-  m.addCylinder(0, 0.277, -0.094, 0.289, 0.253, 0.142, 8, p.burntIron);
-  m.addCylinder(0, 0.327, -0.094, 0.294, 0.292, 0.059, 8, p.weldedBrass);
-  m.addCylinder(0, 0.386, -0.094, 0.154, 0.195, 0.102, 7, p.rustOrange);
-  m.addCylinder(0, 0.446, -0.094, 0.081, 0.126, 0.053, 7, p.weldArc);
-  for (let i = 0; i < 8; i++) {
-    const a = (i * Math.PI) / 4;
-    m.addPrism(0.226 * Math.cos(a), 0.397, -0.094 + 0.226 * Math.sin(a), 4, 0, 0.09, i % 2 ? 0.178 : 0.259, {
-      ...(i % 2 ? p.zinc : p.hazardAmber),
-      topOffsetX: 0.074 * Math.cos(a),
-      topOffsetZ: 0.074 * Math.sin(a),
-    });
+// Offset hoist leaves three clear slots in the flatbed and one working headlight.
+function pitBoss(shop: Shop) {
+  const g = rig(shop),
+    { body: m, p, part } = g;
+  for (const [i, z] of [-0.752, -0.208, 0.674].entries())
+    axle(g, i, 0.481, z, 0.253, 0.237, i === 1 ? p.zinc : p.hazardAmber);
+  hull(m, 0, 0.331, 0, 0.884, 0.288, 2.038, 0.117, p.scrapIron, 0.938, 0, p.rustPlate);
+  cab(m, p, 0.093, 0.454, 0.648, 0.791, 0.536, 0.62);
+  m.addBox(0.105, 0.563, 0.96, 0.494, 0.179, 0.065, p.sootIron);
+  for (let i = -2; i <= 2; i++) m.addBox(0.105 + i * 0.085, 0.559, 0.998, 0.032, 0.149, 0.027, p.zinc);
+  m.addBox(0.097, 1.044, 0.824, 0.556, 0.066, 0.084, p.oiledSteel);
+  for (let i = -1; i <= 1; i++) m.addBox(0.096 + i * 0.171, 1.053, 0.868, 0.113, 0.045, 0.032, p.strobeAmber);
+  engine(m, p, -0.442, 0.564, 0.671, 0.243, 0.52);
+  stack(m, p, -0.459, 0.683, 0.449, 0.471, 0.066);
+  stack(m, p, -0.478, 0.631, 0.641, 0.318, 0.054);
+  hull(m, 0, 0.361, 1.011, 1.113, 0.189, 0.129, 0.031, p.oiledSteel);
+  caution(m, p, -0.077, 0.367, 1.079, 0.699, 0.085, 7);
+  m.addBox(0.401, 0.389, 1.094, 0.143, 0.095, 0.041, p.weldArc);
+  for (const side of sides)
+    m.addBox(side * 0.48, 0.535, -0.355, 0.27, 0.066, 1.296, side === 1 ? p.rustOrange : p.primer);
+  for (let i = 0; i < 3; i++) {
+    const z = -0.811 + i * 0.387;
+    const plate = [p.rustOrange, p.ochre, p.corrugatedTin][i];
+    hull(m, 0, 0.518, z, 0.816, 0.116, 0.366, 0.053, p.sootIron);
+    for (const side of sides) {
+      m.addBox(side * 0.338, 0.613, z, 0.136, 0.184, 0.294, plate);
+      m.addBox(side * 0.264, 0.629, z, 0.036, 0.063, 0.137, p.dieselEmber);
+    }
+    for (let j = -1; j <= 1; j++) m.addBox(0, 0.587, z + j * 0.087, 0.508, 0.031, 0.051, p.scrapIron);
   }
+  m.addCylinder(-0.468, 0.593, 0.109, 0.145, 0.167, 0.22, 7, p.burntIron);
+  const elbow: Point = [-0.41, 1.172, -0.13],
+    tip: Point = [-0.122, 1.281, -0.766];
+  bar(m, [-0.464, 0.65, 0.113], elbow, 0.119, p.ochre);
+  bar(m, elbow, tip, 0.097, p.hazardAmber, 0.113);
+  bar(m, [-0.459, 0.69, -0.016], [-0.288, 1.195, -0.392], 0.049, p.zinc);
+  m.addCylinder(...elbow, 0.093, 0.093, 0.172, 7, { ...p.oiledSteel, axis: 'x' });
+  const chain = part('antenna', tip);
+  chain.addCylinder(0, -0.152, 0, 0.018, 0.019, 0.311, 5, p.sootIron);
+  chain.addBox(0, -0.326, 0, 0.136, 0.114, 0.126, p.ochre);
+  chain.addBox(0, -0.355, 0, 0.141, 0.035, 0.136, p.zinc);
+  bar(chain, [0, -0.381, 0], [0.061, -0.446, 0], 0.029, p.oiledSteel);
+  bar(chain, [0.061, -0.446, 0], [0.112, -0.399, 0], 0.032, p.oiledSteel);
+  return g.finish('logistics', 0.86);
+}
+
+function radioMast(m: Metal, p: Paint, x: number, z: number, height: number): Point {
+  for (const s of sides) {
+    bar(m, [x + s * 0.084, 0, z], [x + s * 0.017, height, z], 0.032, p.zinc);
+    for (let i = 0; i < 4; i++) {
+      const a = i / 4,
+        b = (i + 1) / 4;
+      bar(
+        m,
+        [x + s * (0.084 - 0.067 * a), a * height, z],
+        [x - s * (0.084 - 0.067 * b), b * height, z],
+        0.021,
+        p.burntIron
+      );
+    }
+  }
+  m.addBox(x, height * 0.84, z, 0.275, 0.025, 0.055, p.ochre);
+  m.addBox(x, height, z, 0.096, 0.098, 0.084, p.strobeEmber);
+  return [x, height, z];
 }
 
 function fortress(shop: Shop) {
@@ -239,34 +289,48 @@ function fortress(shop: Shop) {
       m.addBox(s * 1.057, 0.718, 0.447 * j, 0.043, 0.19, 0.328, j === 1 ? p.hazardAmber : p.rustPlate);
   }
   m.addCylinder(0, 0.902, -0.088, 0.537, 0.612, 0.346, 10, p.oiledSteel);
-  const t = part('turret', [0, 1.049, -0.07]);
-  hull(t, 0, 0.096, 0, 1.32, 0.306, 1.164, 0.276, p.rustOrange, 0.87, -0.061);
-  crown(t, p);
-  for (const s of sides) {
-    const armor = part('vent' + hand(s), [s * 0.551, 0.19, -0.059], 'turret');
-    armor.addBox(s * 0.105, 0, 0, 0.192, 0.246, 0.628, p.primer);
-    for (let k = -1; k <= 1; k++) {
-      armor.addBox(s * 0.137, 0.126, 0.181 * k, 0.179, 0.117, 0.071, { ...p.zinc, rot: [0.41, 0, 0] });
-    }
-    t.addBox(s * 0.267, 0.136, 0.523, 0.428, 0.277, 0.185, p.scrapIron);
-    t.addBox(s * 0.267, 0.284, 0.519, 0.269, 0.029, 0.086, p.hazardAmber);
+
+  // The three radio towers share one articulated platform, so the sagging
+  // signal cables stay attached while the mast whips under braking.
+  hull(m, 0, 1.086, 0, 1.089, 0.183, 1.067, 0.116, p.rustOrange, 0.947, 0, p.primer);
+  m.addCylinder(0, 1.254, 0, 0.407, 0.496, 0.19, 10, p.sootIron);
+  m.addCylinder(0, 1.347, 0, 0.411, 0.413, 0.074, 10, p.weldedBrass);
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    const x = 0.412 * Math.sin(a),
+      z = 0.412 * Math.cos(a);
+    bar(m, [x, 1.317, z], [1.2 * x, 1.879, 1.2 * z], 0.061, p.oiledSteel);
+    m.addBox(1.2 * x, 1.878, 1.2 * z, 0.073, 0.095, 0.076, p.strobeAmber);
   }
-  pennant(part('mast', [-0.391, 0.179, -0.384], 'turret'), p, 0.519, 0.448);
-  const gun = part('barrel', [0, 0.136, 0.512], 'turret');
-  for (const s of sides) {
-    const x = s * 0.267;
-    gun.addCylinder(x, 0, 0.316, 0.124, 0.154, 0.706, 8, { ...p.oiledSteel, axis: 'z' });
-    gun.addCylinder(x, 0, 0.296, 0.168, 0.16, 0.148, 8, { ...p.rustPlate, axis: 'z' });
-    gun.addCylinder(x, 0, 0.86, 0.097, 0.113, 0.778, 8, { ...p.zinc, axis: 'z' });
-    gun.addCylinder(x, 0, 1.172, 0.161, 0.127, 0.396, 8, { ...p.scrapIron, axis: 'z' });
-    gun.addCylinder(x, 0, 1.309, 0.169, 0.171, 0.088, 8, { ...p.hazardAmber, axis: 'z' });
-    gun.addCylinder(x, 0, 1.372, 0.113, 0.117, 0.032, 8, { ...p.sootIron, axis: 'z' });
-    gun.addCylinder(x, 0, 1.39, 0.061, 0.062, 0.017, 8, { ...p.dieselEmber, axis: 'z' });
-    gun.addBox(x, 0.134, 0.575, 0.07, 0.047, 0.348, p.ochre);
+  const dynamo = part('radar', [0, 1.485, 0]);
+  dynamo.addCylinder(0, 0, 0, 0.262, 0.302, 0.25, 8, p.rustPlate);
+  for (let n = 0; n < 6; n++) {
+    const a = (Math.PI * n) / 3;
+    dynamo.addBox(0.284 * Math.sin(a), 0, 0.284 * Math.cos(a), 0.092, 0.245, 0.066, {
+      ...p.dieselEmber,
+      rot: [0, a, 0],
+    });
   }
+  const array = part('mast', [0, 0.943, 0]);
+  const left = radioMast(array, p, -0.887, 0.386, 1.225);
+  const back = radioMast(array, p, -0.25, -0.717, 1.617);
+  const right = radioMast(array, p, 0.764, -0.286, 1.463);
+  array.addPipe([left, [-0.562, 1.026, -0.097], back, [0.168, 1.144, -0.478], right], 0.018, 4, p.sootIron);
+  dynamo.addCylinder(0, 0.217, 0, 0.201, 0.134, 0.203, 8, p.oiledSteel);
+  dynamo.addCylinder(0, 0.322, 0, 0.258, 0.244, 0.057, 8, p.hazardAmber);
+  const cell = part('sealedCore', [0, 2.1, 0]);
+  cell.addCylinder(0, 0, 0, 0.232, 0.213, 0.475, 8, p.sootIron);
+  for (const s of sides) cell.addCylinder(0, s * 0.138, 0, 0.251, 0.251, 0.068, 8, p.weldedBrass);
+  cell.addCylinder(0, 0.25, 0, 0.164, 0.202, 0.087, 8, p.scrapIron);
   return g.finish('leviathan', 1.28);
 }
 
 export function buildConvoy(shop: Shop) {
-  return { towrig: towRig(shop), swarmer: swarmBus(shop), mcv: landTrain(shop), leviathan: fortress(shop) };
+  return {
+    logistics: pitBoss(shop),
+    towrig: towRig(shop),
+    swarmer: swarmBus(shop),
+    mcv: landTrain(shop),
+    leviathan: fortress(shop),
+  };
 }

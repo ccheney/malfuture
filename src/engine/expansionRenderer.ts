@@ -2,7 +2,11 @@ import { FxQuadBatch, type FxQuads } from './render/fxInstances.js';
 import { drawCataclysm } from './render/cataclysmFx.js';
 import { drawDisasterMeshes, drawWreckPiece } from './render/cataclysmMeshes.js';
 import { towPosition, HULL_LOAD, SECTION_SCRAP } from '../game/sim/hulkSalvage.js';
-import { isEnemyUnitConcealedToViewer } from '../game/visibilityHelpers.js';
+import {
+  isEnemyUnitConcealedToViewer,
+  type VisibilityUnitLike,
+  type VisibilitySimLike,
+} from '../game/visibilityHelpers.js';
 import { entranceYaw } from './render/siteContext.js';
 /**
  * ExpansionRenderer — WebGL2 MRT + FX Overlay Renderer for MALFUTURE Expansion.
@@ -824,6 +828,21 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     return true;
   }
 
+  // The Core is a public objective. Only show the seated profile in live
+  // vision so its scale and light never identify a hidden command hull.
+  private _mountedCore(
+    sim: VisibilitySimLike,
+    carrier: (VisibilityUnitLike & { type?: string }) | null,
+    x: number,
+    z: number
+  ) {
+    return (
+      carrier?.type === 'leviathan' &&
+      this._isVisible(sim, x, z) &&
+      !isEnemyUnitConcealedToViewer(carrier, sim, sim.localTeam ?? sim.playerTeam ?? 0, this.renderer?.ignoreFog)
+    );
+  }
+
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private _isExplored(sim: any, wx: number, wz: number): boolean {
     return SubRender.isSubRendererExplored(this.renderer, sim, wx, wz);
@@ -977,8 +996,13 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
         const carrier = resolved.carrier;
         wy = carrier ? (carrier.y ?? this._sampleHeight(sim, wx, wz)) + 1.85 : wy + 1.85;
         if (inBounds(wx, wz, 8.0)) {
-          pushMesh('singularity_core', wx, wy + Math.sin(time * 3.4 + i) * 0.14, wz, {
-            scale: 0.56,
+          // A command hull seats the gyroscope in its emitter cage. Its
+          // local pivot is .95 above mesh origin, unlike a loose pickup.
+          const installed = this._mountedCore(sim, carrier, wx, wz);
+          const scale = installed ? 0.4 : 0.56;
+          const coreY = installed ? wy - 0.95 * scale : wy + Math.sin(time * 3.4 + i) * 0.14;
+          pushMesh('singularity_core', wx, coreY, wz, {
+            scale,
             yaw: time * 0.9,
             team: r.carrierTeam ?? carrier?.team ?? -1,
             emissiveBoost: 1.45,
@@ -1871,8 +1895,8 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       const { wx, wz, carrier } = resolveRelicPosition(sim, r, alpha);
       if (r.carrierId != null) {
         if (!inBounds(wx, wz, 19)) continue;
-        const y =
-          (carrier?.y ?? this._sampleHeight(sim, wx, wz)) + 1.85 + 0.56 * 0.95 + Math.sin(clock * 3.4 + i) * 0.14;
+        const rise = this._mountedCore(sim, carrier, wx, wz) ? 0.11 : 0.56 * 0.95 + Math.sin(clock * 3.4 + i) * 0.14;
+        const y = (carrier?.y ?? this._sampleHeight(sim, wx, wz)) + 1.85 + rise;
         emitSiteSignal(signal, camera, 'carried', wx, y, wz, [1, 0.74, 0.25], i, clock, still, true, true);
       } else if (r.socketBuildingId != null) {
         // One uplink per mast even if several cores share its socket.

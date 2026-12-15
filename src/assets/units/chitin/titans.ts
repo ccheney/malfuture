@@ -1,4 +1,4 @@
-import { C, type Context, creature, enamel, hand, heraldry, pollen, sides } from './anatomy.js';
+import { C, type Context, Cuticle, creature, enamel, hand, heraldry, pollen, sides } from './anatomy.js';
 
 export function synapse(ctx: Context) {
   const bug = creature(ctx, 'empwalker', 0.8);
@@ -165,6 +165,89 @@ export function maw(ctx: Context) {
   return bug.finish();
 }
 
+// A flexible back of overlapping scales wraps around three luminous brood sacs.
+export function goreweaver(ctx: Context) {
+  const bug = creature(ctx, 'logistics', 0.86);
+  const { body } = bug;
+  bug.gait(0.516, [
+    [0.261, 0.358, 0.47, 0.599, 0.561, 0.615, 0.869, 0.084],
+    [0.328, 0, 0.58, 0.766, 0, 0.786, -0.044, 0.098],
+    [0.262, -0.429, 0.511, 0.59, -0.562, 0.692, -0.854, 0.086],
+  ]);
+  body.mask(0.321, 0.814, 0.231, C.lime, false);
+  body.antennae(0.387, 0.826, 0.29);
+  body.stem(
+    [
+      [0, 0.237, -0.975, 0.018],
+      [0, 0.472, -0.612, 0.267],
+      [0, 0.582, -0.161, 0.341],
+      [0, 0.554, 0.21, 0.346],
+      [0, 0.464, 0.573, 0.239],
+      [0, 0.28, 0.823, 0.114],
+    ],
+    [C.seam, C.shell, C.throat, C.shell, C.root],
+    8
+  );
+  const sacs = bug.part('core', [0, 0.712, 0]);
+  for (let i = -3; i <= 3; i++) {
+    const z = 0.236 * i,
+      y = 0.768 - 0.04 * i * i;
+    const w = 0.453 - 0.018 * i * i;
+    body.scute(0, y, z, w, 0.166, 0.247, i % 2 === 0 ? heraldry : enamel);
+    for (const s of sides) {
+      body.stem(
+        [
+          [s * 0.154, y + 0.086, z, 0.026],
+          [s * w * 0.801, y, z - 0.08, 0.071],
+          [s * w * 0.863, y - 0.236, z - 0.137, 0],
+        ],
+        [C.horn, C.ivory],
+        5
+      );
+      body.sac(s * w * 0.872, y - 0.055, z + 0.04, 0.053, 0.055, 0.064, C.acid, C.lime, 5);
+    }
+    if (i % 2 === 0) {
+      sacs.sac(0, y - 0.549, z, 0.182, 0.112, 0.189, C.seam, enamel, 8);
+      sacs.bud(0, y - 0.509, z, 0.128, 0.11, 0.133, C.moss, C.acid);
+    }
+  }
+  return bug.finish();
+}
+
+// Branching receptors opening out of the shell. The crown is repeated around
+// the power sac so all three branches remain clear of the floating core.
+function receptor() {
+  const fan = new Cuticle();
+  fan.stem(
+    [
+      [0, 0, 0, 0.171],
+      [0, 0.267, 0.085, 0.146],
+      [0, 0.538, 0.189, 0.074],
+      [0, 0.811, 0.162, 0.054],
+      [0, 1.032, 0.267, 0],
+    ],
+    [C.shell, heraldry, C.horn, C.ivory],
+    6
+  );
+  for (const s of sides) {
+    fan.stem(
+      [
+        [0, 0.185, 0.048, 0.112],
+        [0.217 * s, 0.446, 0.112, 0.094],
+        [0.281 * s, 0.71, 0.219, 0.072],
+        [0.438 * s, 0.882, 0.156, 0],
+      ],
+      [C.plate, enamel, C.bone],
+      5
+    );
+    fan.thorn(0.217 * s, 0.446, 0.112, 0.082, 0.267 * s, 0.143, 0.021, C.fang);
+    fan.thorn(0.281 * s, 0.71, 0.219, 0.062, -0.092 * s, 0.222, 0.004, C.ivory);
+    fan.sac(0.217 * s, 0.446, 0.189, 0.065, 0.085, 0.068, C.iris, C.gleam, 5);
+  }
+  fan.bud(0, 0.52, 0.225, 0.13, 0.181, 0.121, C.acid, C.lime);
+  return fan;
+}
+
 export function sovereign(ctx: Context) {
   const bug = creature(ctx, 'leviathan', 1.28);
   const { body } = bug;
@@ -184,119 +267,52 @@ export function sovereign(ctx: Context) {
     const z = 0.431 - i * 0.426;
     body.scute(0, 0.769, z, i < 3 ? 1.032 : 0.828, 0.432, 0.531, i % 2 === 0 ? C.bone : enamel);
   }
-  // A radiating fan of six sail bones frames the cell at the top of the crown.
+
+  body.mask(0.645, 0.972, 0.427, C.sun, false);
   for (const s of sides) {
-    const sail = bug.part('fin' + hand(s), [s * 0.497, 0.839, -0.064]);
-    for (let i = 0; i < 3; i++) {
-      const z = -0.602 + i * 0.417,
-        x = 0.368 + 0.109 * i;
-      sail.stem(
-        [
-          [0, -0.093, z, 0.214],
-          [s * x, 0.128, z, 0.243],
-          [s * (x + 0.145), 0.347, z - 0.224, 0.166],
-          [s * (x + 0.204), 0.69 - i * 0.085, z - 0.497, 0],
-        ],
-        [C.shell, heraldry, C.ivory],
-        6
-      );
-      sail.gem(s * x, 0.181, z, 0.114, 0.313, C.moss, C.acid, C.lime, s * 0.084, -0.037);
-      sail.scale(s * (x * 0.725), -0.203, z, s * 1.359, 0.276, 0.376, 0.308, C.plate, C.bone);
-      body.thorn(s * (0.105 + i * 0.14), 0.633, 1.044 - i * 0.032, 0.082, -s * 0.041, -0.224, 0.134, C.fang);
-    }
-  }
-  const { head, throat } = bug.head(0.887, 0.263, [0, 0.091, 0.394]);
-  head.sac(0, 0.139, -0.113, 0.739, 0.436, 0.779, C.seam, C.plate, 9);
-  head.scute(0, 0.431, -0.144, 0.681, 0.282, 0.594, heraldry, enamel);
-  head.scute(0, 0.38, 0.211, 0.542, 0.277, 0.408, C.ivory, heraldry);
-  const heart = bug.part('core', [0, 0.682, -0.291], 'turret');
-  heart.gem(0, -0.203, 0, 0.22, 0.673, C.iris, C.orchid, C.pink, 0, -0.13);
-  for (const s of sides) {
-    head.stem(
+    body.stem(
       [
-        [s * 0.223, 0.453, -0.114, 0.131],
-        [s * 0.326, 0.658, -0.195, 0.116],
-        [s * 0.251, 0.986, -0.372, 0],
+        [0.185 * s, 0.847, 1.137, 0.047],
+        [0.322 * s, 0.919, 1.204, 0.037],
+        [0.448 * s, 0.928, 1.151, 0],
       ],
       [C.horn, C.ivory],
-      6
-    );
-    head.stem(
-      [
-        [s * 0.361, 0.161, 0.056, 0.168],
-        [s * 0.604, 0.367, -0.115, 0.161],
-        [s * 0.652, 0.577, -0.35, 0.11],
-        [s * 0.509, 0.77, -0.761, 0],
-      ],
-      [heraldry, C.horn, C.ivory],
-      6
+      5
     );
     for (let i = 0; i < 3; i++) {
-      head.sac(
-        s * (0.258 + i * 0.143),
-        0.291 + i * 0.043,
-        0.517 - i * 0.112,
-        0.104 - i * 0.012,
-        0.094 - i * 0.008,
-        0.107,
-        C.gold,
-        C.sun,
-        5
-      );
+      body.sac(s * (0.213 + 0.069 * i), 0.817, 1.296 - i * 0.077, 0.046, 0.038, 0.045, C.iris, C.gleam, 5);
     }
-    // The outer jaws part to expose the two glowing inner spines.
-    const jaw = bug.part('jaw' + hand(s), [s * 0.479, 0.077, 0.213], 'turret');
-    jaw.stem(
-      [
-        [0, 0, -0.199, 0.242],
-        [s * 0.173, 0.018, 0.288, 0.234],
-        [s * 0.222, 0.086, 0.717, 0.164],
-        [s * 0.133, 0.179, 1.057, 0.107],
-        [-s * 0.081, 0.341, 1.278, 0],
-      ],
-      [C.plate, heraldry, C.horn, C.ivory],
-      7
-    );
-    for (let i = 0; i < 3; i++) {
-      const z = 0.35 + i * 0.243;
-      jaw.thorn(s * 0.133, 0.068, z, 0.103, -s * 0.22, 0.072, 0.184, C.bone);
-      jaw.thorn(s * 0.251, 0.123, z - 0.165, 0.091, s * 0.159, 0.154, -0.135, C.ivory);
+  }
+  for (const s of sides) {
+    const scales = bug.part('vent' + hand(s), [s * 0.693, 0.941, -0.019]);
+    for (let i = 0; i < 4; i++) {
+      const z = -0.726 + i * 0.429;
+      scales.scale(0, 0, z, s * 1.28, 0.334, 0.378, 0.286, C.plate, enamel);
+      scales.thorn(s * 0.168, 0.088, z, 0.111, s * 0.207, 0.198, -0.295, C.ivory);
+      scales.sac(s * 0.227, 0.063, z + 0.055, 0.065, 0.062, 0.081, C.iris, C.lime, 5);
     }
-    throat.stem(
+  }
+  body.sac(0, 1.126, -0.065, 0.737, 0.322, 0.846, C.seam, heraldry, 10);
+  const fan = receptor();
+  const crown = bug.part('core', [0, 1.171, 0]);
+  for (let i = 0; i < 3; i++) {
+    const a = (i * 2 * Math.PI) / 3 + Math.PI;
+    crown.merge(fan, 0.522 * Math.sin(a), 0, 0.522 * Math.cos(a), 0, a);
+  }
+  crown.bud(0, 0.284, 0, 0.412, 0.281, 0.443, C.nerve, C.orchid);
+  for (const s of sides)
+    crown.stem(
       [
-        [s * 0.268, 0, -0.217, 0.182],
-        [s * 0.319, 0, 0.213, 0.152],
-        [s * 0.347, 0.06, 0.641, 0.104],
-        [s * 0.283, 0.168, 1.218, 0],
+        [s * 0.206, 0.297, 0, 0.112],
+        [s * 0.343, 0.556, -0.012, 0.078],
+        [s * 0.32, 0.738, 0.021, 0.069],
+        [s * 0.256, 0.933, 0, 0],
       ],
-      [C.shell, C.orchid, C.pink],
+      [C.horn, heraldry, C.ivory],
       6
     );
-    throat.stem(
-      [
-        [s * 0.271, -0.032, 0.078, 0.141],
-        [s * 0.379, -0.132, 0.302, 0.101],
-        [s * 0.377, -0.119, 0.711, 0.075],
-        [s * 0.302, 0.012, 1.117, 0],
-      ],
-      [C.horn, C.bone, C.ivory],
-      6
-    );
-  }
-  throat.stem(
-    [
-      [0, 0, -0.219, 0.295],
-      [0, 0, 0.109, 0.31],
-      [0, 0, 0.278, 0.237],
-    ],
-    [C.root, C.seam],
-    10
-  );
-  throat.lip(0, 0, 0.536, 0.284, C.pink, 12);
-  for (let i = 0; i < 12; i++) {
-    const x = Math.cos((i * Math.PI) / 6),
-      y = Math.sin((i * Math.PI) / 6);
-    throat.thorn(x * 0.221, y * 0.221, 0.536, 0.057, -x * 0.111, -y * 0.111, i % 2 === 0 ? 0.121 : 0.076, C.ivory);
-  }
+  const sealed = bug.part('sealedCore', [0, 2.1, 0]);
+  sealed.sac(0, 0, 0, 0.289, 0.356, 0.288, C.throat, C.shell, 9);
+  sealed.scute(0, 0.162, 0, 0.271, 0.167, 0.229, C.horn, enamel);
   return bug.finish();
 }

@@ -17,6 +17,7 @@ import {
   feedVisible,
   type UnitPose,
 } from './unitAnim.js';
+import { prepareHeavyFlight } from './heavyFlight.js';
 import { prepareSwarmFlight } from './swarmFlight.js';
 import { frameViews } from './propCulling.js';
 import { TILE_SIZE, clamp, lerp, lerpAngle, Mat4 } from '../math.js';
@@ -622,6 +623,7 @@ export const entityPassMethods = {
     if (!part || !part.vao || !part.indexCount) return true;
     const role = part.role || 'body';
     if (!isBuilding) {
+      if (role === 'sealedCore') return entity?.hasRelicId != null;
       if (role === 'cargo' && numVal(entity?.cargo, 0) <= 0) return true;
       if (role === 'payload') return !liveTelemetryAllowed || numVal(entity?.passengerCount, 0) <= 0;
       if (part.feedPath) return !entity || !liveTelemetryAllowed || !isCollecting(entity);
@@ -1430,7 +1432,7 @@ export const entityPassMethods = {
         uScale,
         encodeObjectId(objCounter++),
         this._getEntityTeamColors(sim, u),
-        vetStyle.emissiveBoost,
+        uType === 'leviathan' && (u.empTimer ?? 0) > 0 ? 0 : vetStyle.emissiveBoost,
         1.0,
         hitFlash,
         hitPitch,
@@ -1470,9 +1472,12 @@ export const entityPassMethods = {
         }
       }
 
-    // Every visible sortie member is an instance of one of three shared meshes.
-    const flight = prepareSwarmFlight(this, sim, alpha, camBounds);
-    if (flight) {
+    // Both drone families use the same instanced, depth-tested flight pass.
+    const swarms = prepareSwarmFlight(this, sim, alpha, camBounds);
+    const heavy = prepareHeavyFlight(this, sim, alpha, camBounds);
+    for (let kind = 0; kind < 2; kind++) {
+      const flight = kind === 0 ? swarms : heavy;
+      if (!flight) continue;
       for (let k = 0; k < flight.count; k++) {
         const craft = flight.pool[k];
         const model = this.modelLibrary?.ambient?.[craft.type];
@@ -1493,9 +1498,9 @@ export const entityPassMethods = {
           craft.scale,
           encodeObjectId(objCounter++),
           this._getEntityTeamColors(sim, craft),
-          1.18,
+          (craft.empTimer ?? 0) > 0 ? 0 : 1.18,
           1,
-          0,
+          craft.hitFlash ?? 0,
           craft.pitch,
           craft.roll
         );

@@ -890,6 +890,8 @@ const NON_CRITICAL_RAPID_CUES = new Set([
   'harvest',
   'unload',
   'repair_weld',
+  'logistics_lock',
+  'logistics_down',
   'scrap_sift',
   'scrap_bolt',
   'vehicle_move',
@@ -917,6 +919,8 @@ const LOCAL_ONLY_EXPANSION_CUES = new Set([
 
 /** Per-cue minimum cooldowns (seconds) for rate-limited active-work & milestone expansion cues. */
 const EXPANSION_CUE_COOLDOWNS: Readonly<Record<string, number>> = {
+  logistics_lock: 0.55,
+  logistics_down: 0.25,
   vehicle_move: 6.5,
   air_move: 7.0,
   scrap_sift: 6.0,
@@ -933,6 +937,8 @@ const EXPANSION_CUE_COOLDOWNS: Readonly<Record<string, number>> = {
 
 /** Tighter spatial falloff radius for local industrial/production work cues so they stay grounded near camera. */
 const LOCAL_WORK_MAX_DIST: Readonly<Record<string, number>> = {
+  logistics_lock: 36,
+  logistics_down: 46,
   repair_weld: 28,
   scrap_sift: 24,
   scrap_bolt: 28,
@@ -946,6 +952,7 @@ const LOCAL_WORK_MAX_DIST: Readonly<Record<string, number>> = {
 };
 
 const WORK_CUES = new Set([
+  'logistics_lock',
   'harvest',
   'unload',
   'repair_weld',
@@ -5253,11 +5260,17 @@ export class AudioEngine {
         onComplete: disconnectBus,
         outMeta: synthMeta,
       }) ||
-      playWave2SynthFallback(this.ctx, synthBus, cue, finalGain, {
-        delay: sp.world?.initial.delay,
-        onComplete: disconnectBus,
-        outMeta: synthMeta,
-      })
+      playWave2SynthFallback(
+        this.ctx,
+        synthBus,
+        cue === 'logistics_lock' ? cue + '_' + normalizeFaction(faction, this.localFaction) : cue,
+        finalGain,
+        {
+          delay: sp.world?.initial.delay,
+          onComplete: disconnectBus,
+          outMeta: synthMeta,
+        }
+      )
     );
     if (!played) {
       disconnectBus();

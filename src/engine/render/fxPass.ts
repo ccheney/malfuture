@@ -3,6 +3,7 @@
  * catalyst beams, EMP domes, explosions, shock ripples, and bio-sparks.
  */
 
+import { drawCommandFields } from './commandFields.js';
 import { drawBurningSections } from './structuralDebris.js';
 import { drawBuildingWork } from './buildingWorkFx.js';
 import { drawAirlift } from './airliftFx.js';
@@ -1360,6 +1361,7 @@ export const fxPassMethods = {
 
     const fxBounds = this._ambientCullBounds || this._computeAmbientCullBounds(camera);
 
+    drawCommandFields(this, sim, uiState, alpha, fxBounds);
     this._pushSelectionAndUnitAuras(sim, uiState, time, alpha, fxBounds);
     this._pushPlacementOverlay(sim, uiState, time);
     this._pushConstructionFx(sim, camera, time, fxBounds);

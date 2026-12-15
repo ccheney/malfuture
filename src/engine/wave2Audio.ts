@@ -288,6 +288,76 @@ export function playWave2SynthFallback(
 
 function _playWave2Cue(ctx: BaseAudioContext, dest: AudioNode, key: string, g: number): boolean {
   switch (key) {
+    case 'logistics_lock_ironbloom':
+    case 'logistics_lock_rustborn': {
+      const press = key === 'logistics_lock_ironbloom';
+      for (const delay of press ? [0, 0.09, 0.18] : [0, 0.045, 0.085, 0.125]) {
+        _tone(ctx, dest, {
+          type: 'triangle',
+          f0: press ? 430 : 1320,
+          f1: press ? 105 : 540,
+          dur: press ? 0.085 : 0.04,
+          peak: 0.17 * g,
+          delay,
+          drive: true,
+        });
+        _noise(ctx, dest, {
+          mode: 'brown',
+          filterType: 'bandpass',
+          f0: press ? 1120 : 2500,
+          f1: 550,
+          q: 2,
+          dur: 0.06,
+          peak: 0.12 * g,
+          delay,
+        });
+      }
+      return true;
+    }
+    case 'logistics_lock_glassbone':
+    case 'logistics_lock_aurelia': {
+      const glass = key === 'logistics_lock_glassbone';
+      const frequencies = glass ? [1190, 1785, 2380] : [659, 494, 329];
+      frequencies.forEach((hz, i) =>
+        _tone(ctx, dest, {
+          type: 'sine',
+          f0: hz * 1.02,
+          f1: hz,
+          dur: glass ? 0.22 : 0.48,
+          peak: 0.135 * g,
+          delay: i * 0.065,
+        })
+      );
+      return true;
+    }
+    case 'logistics_lock_chitin':
+      _fm(ctx, dest, { c0: 190, c1: 420, modFreq: 36, modDepth: 68, dur: 0.27, peak: 0.18 * g });
+      _noise(ctx, dest, {
+        mode: 'brown',
+        filterType: 'bandpass',
+        f0: 430,
+        f1: 2200,
+        q: 4,
+        dur: 0.21,
+        peak: 0.14 * g,
+        delay: 0.055,
+      });
+      return true;
+    case 'logistics_down':
+      _tone(ctx, dest, { type: 'triangle', f0: 590, f1: 54, dur: 0.47, peak: 0.1 * g });
+      for (const delay of [0.42, 0.53, 0.61]) {
+        _noise(ctx, dest, {
+          mode: 'brown',
+          filterType: 'lowpass',
+          f0: 1600,
+          f1: 170,
+          q: 1,
+          dur: 0.18,
+          peak: 0.1 * g,
+          delay,
+        });
+      }
+      return true;
     case 'sleeper_spring': {
       // Subterranean hatch blow + hydraulic spring uncoil + ambush stinger
       _tone(ctx, dest, { type: 'sine', f0: 145, f1: 38, dur: 0.24, peak: 0.26 * g, drive: true });

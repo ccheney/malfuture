@@ -6,7 +6,7 @@ import { siphon, reclaimer, tractor } from './recovery.js';
 import { bike, dart, mirage } from './airfoils.js';
 import { wraith, helio, spectre } from './armor.js';
 import { stalker, parabola } from './walkers.js';
-import { arcology, flatDeck, apex } from './command.js';
+import { arcology, flatDeck, apex, shardspine } from './command.js';
 
 export function buildUnits(ctx: ModelFactoryHelpers): ModelMap<CpuMesh> {
   const kit = { ctx, p: createGlassbonePalette(ctx.M) };
@@ -26,6 +26,7 @@ export function buildUnits(ctx: ModelFactoryHelpers): ModelMap<CpuMesh> {
     interceptor: interceptor(kit),
     dropship: dropship(kit),
     swarmer: flatDeck(kit),
+    logistics: shardspine(kit),
     empwalker: stalker(kit),
     railgun: spectre(kit),
     towrig: tractor(kit),

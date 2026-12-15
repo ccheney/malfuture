@@ -97,6 +97,37 @@ test('every mobile model has a complete, acyclic local rig, team paint, and inde
   }
 });
 
+test('logistics and fleet command have distinct unarmed hulls with an aligned reactor position', () => {
+  for (const type of ['logistics', 'leviathan']) {
+    const profiles = new Set<string>();
+    for (const faction of FACTION_ORDER) {
+      const model = catalog[faction][type];
+      const label = faction + '.' + type;
+      assert.ok(model?.bounds, label);
+      assert.equal(model.radius, UNITS[type].radius, label);
+      assert.ok(!model.parts.turret && !model.parts.barrel, label);
+      assert.ok(Object.keys(model.parts).length > 1, label);
+      profiles.add(JSON.stringify(model.bounds));
+      if (type === 'leviathan') {
+        const cover = model.parts.sealedCore;
+        assert.ok(cover && !cover.parent, label);
+        assert.ok(Math.abs(cover.pivot[1] * getUnitVisualScale(type) - 1.85) < 0.01, label);
+        const part = { role: 'sealedCore', vao: {}, indexCount: cover.mesh.indices.length };
+        for (const hasRelicId of [null, 0, 17]) {
+          const hidden: boolean = entityPassMethods._shouldSkipPart.call(
+            {} as RendererContext,
+            part,
+            { type, faction, hasRelicId },
+            false
+          );
+          assert.equal(hidden, hasRelicId !== null, label);
+        }
+      }
+    }
+    assert.equal(profiles.size, FACTION_ORDER.length, type);
+  }
+});
+
 test('each gathering rig carries a load from the working edge to the crusher, then sends two streams through the bin lip', () => {
   for (const f of FACTION_ORDER)
     for (const type of ['harvester', 'salvager']) {

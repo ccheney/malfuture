@@ -1,5 +1,5 @@
 import type { ModelFactoryHelpers } from '../../models.js';
-import { type Machine, rig, sides } from './workshop.js';
+import { Machine, rig, sides } from './workshop.js';
 
 function cupola(m: Machine, x: number, y: number, z: number, r: number) {
   const p = m.p;
@@ -324,8 +324,7 @@ export function crucible(ctx: ModelFactoryHelpers) {
   return finish();
 }
 
-// An elevated command bridge straddles the two induction rails. The mast
-// and all four flues move with the upper works, clear of the drive nacelles.
+// Four independent track blocks carry the bridge and its transverse generator.
 export function juggernaut(ctx: ModelFactoryHelpers) {
   const { p, body, part, tracks, finish } = rig(ctx, 'leviathan', 1.28);
   tracks(0.879, -0.576, 0.426, 0.544, 1.063, 2);
@@ -393,79 +392,48 @@ export function juggernaut(ctx: ModelFactoryHelpers) {
     [0.17, 0.594, p.brass],
     [0.17, 0, p.steel],
   ]);
-  const turret = part('turret', [0, 0.816, -0.072]);
-  turret.hull(
-    0,
-    [
-      [-0.842, 0.853, 0.065, 0.358],
-      [-0.562, 1.238, 0.008, 0.492, 1.05],
-      [0.117, 1.368, 0.003, 0.49, 1.125],
-      [0.556, 1.051, 0.055, 0.309],
-    ],
-    p.steel,
-    p.red,
-    p.iron
-  );
+
+  body.shell(0, 0.808, -0.09, 1.427, 0.29, 1.218, p.red, 0.154, 0.086, p.plate);
+  body.cab(0, 0.871, 0.451, 0.996, 0.423, 0.466);
   for (const s of sides) {
-    turret.hull(
-      s * 0.593,
-      [
-        [-0.589, 0.257, 0.089, 0.394],
-        [-0.399, 0.448, 0.033, 0.422, 0.298],
-        [0.182, 0.423, 0.023, 0.422, 0.314],
-        [0.598, 0.226, 0.073, 0.219],
-      ],
-      p.iron,
-      p.chalk,
-      p.gold
-    );
-    turret.addBox(0.729 * s, 0.19, -0.074, 0.209, 0.132, 0.58, p.red);
-    turret.vents(s * 0.606, 0.422, -0.165, 0.221, 0.309, 5, p.lava);
-    turret.lamps(s * 0.586, 0.144, 0.598, 0.171, 0.066, p.lava);
-    turret.stack(0.386 * s, 0.308, -0.602, 0.416, 0.098);
-    turret.stack(0.161 * s, 0.306, -0.663, 0.346, 0.083);
-    turret.addBox(s * 0.327, 0.25, 0.486, 0.435, 0.313, 0.341, p.seam);
-    turret.addBox(s * 0.333, 0.417, 0.379, 0.317, 0.091, 0.357, p.gold);
-    turret.stripes(s * 0.333, 0.462, 0.462, 0.244, 0.114, 4);
+    body.stack(0.499 * s, 0.935, -0.546, 0.817, 0.115);
+    body.stack(0.227 * s, 1.013, -0.609, 0.588, 0.1);
+    body.shell(0.694 * s, 0.739, -0.09, 0.167, 0.674, 0.658, p.red, 0.044, 0.03, p.gold);
+    body.joint(0.716 * s, 1.363, -0.091, s, 0.151, 0.151, p.running);
+    body.stripes(0.588 * s, 1.098, 0.296, 0.118, 0.178, 3);
+    body.strut([s * 0.664, 1.392, -0.039], [s * 0.609, 1.809, 0], 0.093, 0.079, p.iron);
+    body.strut([s * 0.609, 1.809, 0], [s * 0.226, 1.811, 0], 0.127, 0.072, p.red);
+    body.addBox(s * 0.607, 1.841, 0, 0.09, 0.049, 0.089, p.hot);
   }
-  turret.shell(0, 0.434, -0.184, 0.79, 0.243, 0.607, p.plate, 0.108, 0.062, p.iron);
-  turret.shell(0, 0.571, -0.173, 0.786, 0.109, 0.61, p.seam, 0.113, 0.01);
-  turret.shell(0, 0.676, -0.173, 0.809, 0.066, 0.639, p.red, 0.113, 0.023);
-  turret.lamps(0, 0.623, 0.137, 0.558, 0.084, p.hot, 5);
-  turret.chevron(0, 0.742, -0.015, 0.394, 0.155, p.gold);
-  cupola(turret, -0.183, 0.742, -0.28, 0.103);
-  const dish = part('dish', [0.122, 0.735, -0.289], 'turret');
-  dish.addPrism(0, 0.077, 0, 6, 0.039, 0.075, 0.179, p.seam);
-  dish.addBox(0, 0.184, 0, 0.421, 0.135, 0.1, { ...p.chalk, rot: [-0.23, 0, 0] });
-  dish.addBox(0, 0.182, 0.047, 0.338, 0.067, 0.057, p.lava);
-  const barrel = part('barrel', [0, 0.235, 0.511], 'turret');
-  for (const s of sides) {
-    const x = s * 0.326;
-    barrel.drum(x, 0, 0, 8, [
-      [0, 0.158, p.iron],
-      [0.276, 0.172, p.iron],
-      [0.308, 0.151, p.hot],
-      [0.353, 0.16, p.copper],
-      [0.45, 0.119, p.steel],
-      [1.121, 0.11, p.iron],
-    ]);
-    for (const t of sides) {
-      barrel.addBox(x + 0.101 * t, 0, 0.817, 0.082, 0.129, 0.908, p.seam);
-      barrel.addBox(x + 0.102 * t, 0.071, 0.777, 0.061, 0.035, 0.653, p.pulse);
-    }
-    barrel.hull(
-      x,
-      [
-        [1.065, 0.288, -0.105, 0.126],
-        [1.183, 0.357, -0.134, 0.131, 0.301],
-        [1.449, 0.29, -0.11, 0.111],
-      ],
-      p.steel,
-      p.red,
-      p.rim
-    );
-    barrel.lamps(x, 0, 1.449, 0.208, 0.139, p.lava, 1);
-    barrel.paint(x, 0.135, 1.228, 0.23, 0.089, p.chalk);
-  }
+
+  // Three striped flywheels share one physical axle and one moving part.
+  const flywheel = part('flywheel', [0, 1.393, -0.091]);
+  flywheel.addPrism(0, 0, 0, 8, 0.091, 0.091, 1.44, { ...p.iron, axis: 'x' });
+  const wheel = new Machine(p);
+  wheel.turn(0, 0, 0, 12, [
+    [-0.097, 0.193, p.black],
+    [-0.097, 0.309, p.brass],
+    [-0.071, 0.333, p.iron],
+    [-0.021, 0.333, p.red],
+    [0.021, 0.333, p.lava],
+    [0.071, 0.333, p.red],
+    [0.097, 0.309, p.iron],
+    [0.097, 0.193, p.brass],
+    [-0.097, 0.193, p.seam],
+  ]);
+  for (let i = 0; i < 3; i++)
+    wheel.addBox(0, 0, 0, 0.492, 0.085, 0.055, { ...p.steel, rot: [0, (i * Math.PI) / 3, 0] });
+  for (let i = -1; i <= 1; i++) flywheel.merge(wheel, 0.424 * i, 0, 0, 0, 0, Math.PI / 2);
+  body.hoop(0, 1.81, 0, 0.233, 0.096, 0.066, p.brass);
+  const cell = part('sealedCore', [0, 2.1, 0]);
+  cell.turn(0, 0, 0, 8, [
+    [-0.227, 0, p.black],
+    [-0.111, 0.224, p.iron],
+    [0.091, 0.224, p.seam],
+    [0.128, 0.224, p.brass],
+    [0.211, 0.163, p.steel],
+    [0.211, 0, p.iron],
+  ]);
+  cell.stripes(0, 0.211, 0, 0.22, 0.104, 4);
   return finish();
 }

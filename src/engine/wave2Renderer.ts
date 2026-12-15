@@ -19,7 +19,7 @@ import { entranceYaw } from './render/siteContext.js';
  *     - Cryo-Coolant slick cyan shimmer & flash-boil steam clouds
  *     - Street Transformer sparks & Aegis Dome translucent hexagonal energy domes
  *     - Sleeper Ambush reveal ring pulse, Wonder 3-stage monument glow & beacon,
- *       Tow-Rig magnetic tether beam, Leviathan command halo, Logistics Drones,
+ *       Tow-Rig magnetic tether beam, Logistics Drones,
  *       directional sunbeam shafts & neon catenary cables.
  */
 
@@ -2923,7 +2923,7 @@ export class Wave2Renderer extends SubRendererBase<
       }
     });
 
-    // 7. Units: Ripple Wakes, Veterancy Chevrons, Concealed Silhouette Fade, Tow-Rig Tether, Leviathan Halo
+    // 7. Units: Ripple Wakes, Veterancy Chevrons, Concealed Silhouette Fade, Tow-Rig Tether
     const units = sim.units || [];
     let unitById: Map<string | number, any>;
     if (sim.unitById && typeof sim.unitById.get === 'function') {
@@ -2974,34 +2974,6 @@ export class Wave2Renderer extends SubRendererBase<
       // or stacked duplicate ring here.
 
       // Veteran trim is on the mesh. The HUD owns the rank glints.
-
-      // Leviathan subtle bioluminescent illumination field & drifting light motes
-      if (u.type === 'leviathan' || u.isLeviathan) {
-        const auraR = u.auraRadius ?? 11.5;
-        const fieldCol = isFriendly ? [0.1, 0.9, 0.95] : [0.48, 0.42, 1.0];
-        const coreCol = isFriendly ? [0.45, 1.0, 0.92] : [0.68, 0.58, 1.0];
-        const shimmer = 0.985 + 0.015 * Math.sin(time * 1.6 + i);
-        const leviNight = clamp(sim.weather?.nightAmount ?? (sim.map?.forceNight ? 1.0 : 0.0), 0, 1);
-        const fieldAlpha = 0.24 + leviNight * 0.08;
-        const coreAlpha = 0.28 + leviNight * 0.08;
-
-        this._pushGroundQuad(ux, uy + 0.12, uz, auraR * shimmer, fieldCol, 1.15, fieldAlpha, 4.0, 0);
-        this._pushGroundQuad(ux, uy + 0.14, uz, rad * 1.9, coreCol, 1.3, coreAlpha, 1.0, 0);
-
-        for (let m = 0; m < 6; m++) {
-          const seed = (Number(u.id) || i + 1) * 0.73 + m * 1.0472;
-          const lifePhase = (time * (0.28 + (m % 3) * 0.07) + hash01(seed)) % 1;
-          const ang = seed + time * (0.34 + (m % 2) * 0.12) * (m % 2 === 0 ? 1 : -1);
-          const orbitR = lerp(rad * 1.1, auraR * 0.58, hash01(seed * 3.1));
-          const mx = ux + Math.cos(ang) * orbitR;
-          const mz = uz + Math.sin(ang) * orbitR;
-          const my = uy + lerp(0.35, 2.15, lifePhase);
-          const fadeEnv = Math.sin(lifePhase * Math.PI);
-          const mSize = 0.18 + hash01(seed * 5.7) * 0.12;
-          const mAlpha = (0.36 + hash01(seed * 2.3) * 0.16) * fadeEnv;
-          this._pushBillboard(mx, my, mz, mSize, mSize, camera, coreCol, 1.35, mAlpha, 1.0, 0);
-        }
-      }
 
       // Tow-Rig magnetic tether beam
       if (u.type === 'towrig' || u.isTowRig) {

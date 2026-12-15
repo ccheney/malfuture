@@ -9,6 +9,7 @@ import { buildSalvageNode, buildScrapPile } from './environment/sites/salvage.js
 import { reef, mineralSpring, recoveryCache } from './environment/resources.js';
 import { detailTraffic } from './environment/traffic.js';
 import { createEnvironment } from './environment/catalog.js';
+import { buildHeavyDrones } from './logisticsDrones.js';
 import { buildSwarmDrone } from './swarmDrone.js';
 import { MeshBuilder } from '../engine/meshBuilder.js';
 import { PALETTE, hexToRgb } from './palette.js';
@@ -452,6 +453,7 @@ function buildAmbientModels(): ModelMap<CpuMesh> {
   }
 
   return {
+    ...buildHeavyDrones({ MeshBuilder, M, makePart, makeModel }),
     swarmDart: makeModel('swarmDart', { body: makePart(buildSwarmDrone(M, 0)) }),
     swarmKite: makeModel('swarmKite', { body: makePart(buildSwarmDrone(M, 1)) }),
     swarmManta: makeModel('swarmManta', { body: makePart(buildSwarmDrone(M, 2)) }),

@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { SFX_MANIFEST } from '../src/engine/audio.js';
-import { MovementAudio } from '../src/engine/movementAudio.js';
+import { MovementAudio, type Motor } from '../src/engine/movementAudio.js';
 import { Simulation } from '../src/game/simulation.js';
 import { CacheVaultSystem } from '../src/game/cacheVaultSystem.js';
 import { emitWorldAudio } from '../src/game/worldSystemHelpers.js';
@@ -118,4 +118,36 @@ test('movement follows visible acceleration once for a nearby group and stays qu
   tank.x += 1;
   tick(true);
   assert.deepEqual(played, ['vehicle_move']);
+});
+
+test('heavy repair links share one audible motor per rig and cut out on loss or fog', () => {
+  const sim = new Simulation({ enableAI: false, seed: 819 });
+  const rig = sim.spawnUnit(0, 'logistics', 80, 82)!;
+  const target = sim.spawnUnit(0, 'tank', 82, 82)!;
+  rig.x = 80;
+  target.x = 82;
+  rig.z = target.z = 82;
+  target.hp -= 300;
+  for (let i = 0; i < 4; i++) sim.step();
+  const links = sim.repairDrones.filter((d) => d.ownerUnitId === rig.id && d.beamActive);
+  assert.equal(links.length, 2);
+  const audio = new MovementAudio();
+  const hear = (see: boolean) => {
+    let motors: readonly Motor[] = [];
+    sim.time += 0.15;
+    audio.update(sim, false, () => see, 80, 82, {
+      playExpansionSfx: () => true,
+      setMotors: (ms) => {
+        motors = ms;
+      },
+    });
+    return motors.filter((m) => m.id === -rig.id);
+  };
+  const both = hear(true);
+  assert.equal(both.length, 1);
+  links[1].beamActive = false;
+  assert.ok(hear(true)[0].rate < both[0].rate);
+  assert.deepEqual(hear(false), []);
+  sim.killUnit(rig);
+  assert.deepEqual(hear(true), []);
 });

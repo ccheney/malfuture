@@ -147,6 +147,23 @@ test('WAVE2_SFX_MANIFEST and SFX_MANIFEST register all 5 building upgrade & acti
   }
 });
 
+test('Every faction has an audible logistics lock and common flight shutdown', () => {
+  const ctx = createMockWebAudioContext();
+  const dest = ctx.createGain();
+  for (const key of [
+    'logistics_lock_ironbloom',
+    'logistics_lock_glassbone',
+    'logistics_lock_chitin',
+    'logistics_lock_aurelia',
+    'logistics_lock_rustborn',
+    'logistics_down',
+  ]) {
+    const before = ctx.getOscCount();
+    assert.ok(playWave2SynthFallback(ctx as unknown as BaseAudioContext, dest as unknown as AudioNode, key));
+    assert.ok(ctx.getOscCount() > before);
+  }
+});
+
 test('AudioEngine spatial culling, cooldown rate-limiting, and synth dispatch for building cues', () => {
   const ctx = createMockWebAudioContext();
   const MockAudioCtx = function () {

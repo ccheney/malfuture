@@ -1308,7 +1308,7 @@ function emitUnitMechanicsFx(
     }
 
     // 3a. Chitin: ethereal swirling orchid/acid-green mycelial mist around Leviathan
-    if (faction === 'chitin' && (uType === 'leviathan' || u.isLeviathan)) {
+    if (faction === 'chitin' && (uType === 'leviathan' || u.isLeviathan) && (u.empTimer ?? 0) <= 0) {
       emitGroundDisc(
         renderer,
         ux,

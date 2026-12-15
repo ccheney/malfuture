@@ -1,7 +1,6 @@
 import {
   bearing,
   canopy,
-  crown,
   fairing,
   foil,
   hoop,
@@ -17,6 +16,7 @@ import {
   wake,
   type Craft,
   type Forge,
+  type V,
 } from './fabrication.js';
 
 /** A braced quartet of climbing legs on the Archon, taller digitigrade legs
@@ -250,9 +250,87 @@ function arbitrator(make: Forge) {
   return finish();
 }
 
-/** The flagship carries a miniature version of the Citadel crown above its
- * bridge. The whole upper deck slews as one, keeping both broadside batteries
- * and the field generator clear of each other at every heading. */
+// One third of a hollow hover deck. The wedge ends have their own caps so
+// daylight stays visible between the three porcelain cradles.
+function praetor(make: Forge) {
+  const { P, body, part, finish } = make('logistics', 0.86);
+  const deck = new MeshBuilder();
+  const point = (i: number, r: number, y: number): V => {
+    const a = (i - 4) * 0.23;
+    return [Math.sin(a) * r, y, Math.cos(a) * r];
+  };
+  const profile: [number, number][] = [
+    [0.451, 0.146],
+    [0.487, 0.238],
+    [0.806, 0.238],
+    [0.84, 0.196],
+    [0.836, 0.116],
+    [0.732, 0.028],
+    [0.483, 0.058],
+  ];
+  const panels = [P.gold, P.pearlBright, P.factionGold, P.navy, P.solarisSoft, P.navyDeep, P.factionPanel];
+  const section = (i: number) => profile.map(([r, y]) => point(i, r, y));
+  let a = section(0);
+  for (let i = 1; i <= 8; i++) {
+    const b = section(i);
+    for (let j = 0; j < panels.length; j++) {
+      const k = (j + 1) % panels.length;
+      deck.addQuad(a[j], a[k], b[k], b[j], j === 1 && (i === 2 || i === 7) ? P.factionPanel : panels[j]);
+    }
+    a = b;
+  }
+  for (const i of [0, 8]) {
+    const edge = section(i);
+    for (let j = 1; j < edge.length - 1; j++)
+      deck.addTriangle(edge[0], edge[j], edge[j + 1], null, null, null, P.goldDeep, [i === 0 ? -1 : 1, 0, 0]);
+  }
+  deck.addBox(0, 0.127, 0.331, 0.117, 0.101, 0.408, P.gold);
+  deck.addBox(0, 0.181, 0.332, 0.067, 0.015, 0.319, P.conduit);
+  lathe(deck, 0, 0.645, 12, [
+    [0.22, 0.175],
+    [0.262, 0.164, P.navy],
+    [0.286, 0.138, P.gold],
+    [0.286, 0.102, P.factionGold],
+    [0.259, 0.092, P.navyDeep],
+    [0.262, 0.033, P.navy],
+    [0.268, 0.03, P.indicator],
+  ]);
+  // Gold seams follow the panel lines and break up the white arc at icon scale.
+  for (const i of [2, 6]) {
+    const seam = point(i, 0.642, 0.243);
+    deck.addBox(...seam, 0.027, 0.014, 0.289, { ...P.gold, rot: [0, (i - 4) * 0.23, 0] });
+    deck.addBox(...point(i, 0.749, 0.254), 0.055, 0.014, 0.043, P.navy);
+  }
+  radial(body, deck, 3);
+  lathe(body, 0, 0, 12, [
+    [-0.015, 0.136],
+    [0.092, 0.227, P.navy],
+    [0.182, 0.239, P.factionGold],
+    [0.252, 0.29, P.pearl],
+    [0.282, 0.266, P.navy],
+    [0.282, 0.169, P.gold],
+    [0.317, 0.106, P.solarisSoft],
+  ]);
+  const tower = new MeshBuilder();
+  spar(
+    tower,
+    [
+      [0.283, 0, 0.105, 0.113, 0.119],
+      [0.44, 0, 0.092, 0.087, 0.094],
+      [0.813, 0, 0.059, 0.039, 0.048, P.pearl],
+      [0.865, 0, 0.054, 0.026, 0.032, P.gold],
+    ],
+    P.factionPanel,
+    P.gold
+  );
+  radial(body, tower, 3);
+  const dial = part('radar', [0, 0.467, 0]);
+  hoop(dial, 0.207, 0.032, 0.035, P.gold);
+  for (const sign of sides) dial.addBox(0, 0, sign * 0.195, 0.087, 0.056, 0.051, P.solarisGlow);
+  return finish();
+}
+
+/** A three-arch projection chamber over a stepped orbital bridge. */
 function sovereign(make: Forge) {
   const rig = make('leviathan', 1.28),
     { P, body, part, finish } = rig;
@@ -278,7 +356,7 @@ function sovereign(make: Forge) {
       [0.253, 0.392, 0.366, 0.686],
       [0.748, 0.451, 0.328, 0.697],
       [1.019, 0.297, 0.281, 0.599],
-      [1.353, 0.102, 0.301, 0.423],
+      [1.69, 0.077, 0.301, 0.426],
     ],
     P.pearlBright,
     P.factionPanel,
@@ -323,7 +401,7 @@ function sovereign(make: Forge) {
         [0.155, 0.168, 0.321, 0.579],
         [0.537, 0.254, 0.263, 0.669],
         [0.976, 0.176, 0.289, 0.581, -s * 0.064],
-        [1.313, 0.063, 0.348, 0.427, -s * 0.214],
+        [1.404, 0.063, 0.348, 0.427, -s * 0.421],
       ],
       P.pearl,
       P.silverPearl,
@@ -364,131 +442,75 @@ function sovereign(make: Forge) {
   }
   wake(rig, 0.757, 0.461, -1.127, 0.157, 0.267);
   rudders(rig, 0.874, 0.657, -0.847, 0.307, 0.346, 0.214);
-  bearing(body, P, 0.749, 0.578, -0.185);
-  const turret = part('turret', [0, 0.746, -0.185]);
-  shell(
-    turret,
-    0,
-    -0.084,
-    0.244,
-    [
-      [-0.019, 1.032, 1.179],
-      [0.149, 1.239, 1.316, P.navy],
-      [0.193, 1.254, 1.312, P.gold],
-      [0.338, 1.069, 1.146, P.pearl],
-      [0.389, 0.901, 1.083, P.factionPanel],
-    ],
-    P.navyDeep
-  );
-  shell(turret, 0, -0.201, 0.129, [
-    [0.338, 0.819, 0.791],
-    [0.486, 0.683, 0.713, P.factionPanel],
-    [0.559, 0.766, 0.781, P.navy],
-    [0.591, 0.779, 0.79, P.gold],
-    [0.686, 0.551, 0.613, P.pearlBright],
+
+  shell(body, 0, -0.051, 0.21, [
+    [0.521, 1.222, 1.62],
+    [0.832, 1.13, 1.37, P.pearl],
+    [0.873, 1.163, 1.397, P.gold],
+    [0.956, 1.077, 1.27, P.navy],
+    [1.036, 0.908, 1.18, P.factionPanel],
   ]);
-  const barrel = part('barrel', [0, 0.247, 0.334], 'turret');
-  for (const s of sides) {
-    const x = s * 0.413;
-    fairing(
-      turret,
-      x,
-      [
-        [-0.93, 0.097, 0.089, 0.413],
-        [-0.581, 0.196, 0.031, 0.429],
-        [-0.034, 0.236, 0.01, 0.394],
-        [0.341, 0.174, 0.064, 0.352],
-        [0.613, 0.097, 0.111, 0.249],
-      ],
-      P.pearl,
-      P.factionPanel,
-      P.navy,
-      P.gold
-    );
-    spar(
-      turret,
-      [
-        [0.227, s * 0.437, -0.329, 0.141, 0.227],
-        [0.489, s * 0.463, -0.282, 0.123, 0.189],
-        [0.766, s * 0.301, -0.221, 0.081, 0.149, P.gold],
-      ],
-      P.factionGold,
-      P.goldDeep
-    );
-    fairing(
-      turret,
-      s * 0.14,
-      [
-        [0.028, 0.058, 0.314, 0.476],
-        [0.236, 0.111, 0.293, 0.467],
-        [0.552, 0.062, 0.194, 0.318],
-      ],
-      P.factionPanel,
-      P.gold,
-      P.navy,
-      P.solarisGlow
-    );
-    lens(barrel, x, 0, 8, [
-      [0.021, 0.125],
-      [0.311, 0.151, P.navy],
-      [0.394, 0.128, P.gold],
-      [0.619, 0.099, P.solarisSoft],
-      [1.182, 0.098, P.navySlate],
-      [1.34, 0.161, P.gold],
-      [1.565, 0.154, P.factionPanel],
-      [1.597, 0.133, P.gold],
-      [1.597, 0.094, P.solarisGlow],
-      [1.526, 0.083, P.navyDeep],
-    ]);
-    fairing(
-      barrel,
-      x,
-      [
-        [0.472, 0.093, 0.024, 0.098],
-        [0.727, 0.146, -0.04, 0.142],
-        [1.047, 0.132, -0.02, 0.131],
-        [1.317, 0.087, 0.014, 0.089],
-      ],
-      P.pearl,
-      P.factionPanel,
-      P.navy,
-      P.gold
-    );
-    for (const d of sides)
-      barrel.addBox(x + d * 0.137, 0.011, 0.914, 0.037, 0.101, 0.641, { ...P.gold, rot: [0, -d * 0.058, 0] });
-  }
-  crown(turret, P, 0.678, -0.229, 0.243);
-  const ring = part('ring', [0, 0.873, -0.228], 'turret');
-  lathe(
-    ring,
-    0,
-    0,
-    16,
+  lathe(body, 0, 0, 12, [
+    [1.021, 0.521],
+    [1.072, 0.543, P.navy],
+    [1.124, 0.521, P.gold],
+    [1.161, 0.358, P.navyDeep],
+    [1.254, 0.263, P.conduit],
+    [1.292, 0.174, P.pearlBright],
+  ]);
+  const arch = new MeshBuilder();
+  spar(
+    arch,
     [
-      [-0.034, 0.347],
-      [-0.016, 0.347, P.gold],
-      [0.017, 0.347, P.conduit],
-      [0.043, 0.347, P.gold],
-      [0.043, 0.284, P.factionGold],
-      [-0.034, 0.284, P.solarisSoft],
-      [-0.034, 0.347, P.goldDeep],
+      [0.859, 0, 0.478, 0.339, 0.219],
+      [1.291, 0, 0.688, 0.237, 0.167],
+      [1.794, 0, 0.618, 0.146, 0.107, P.pearl],
+      [2.242, 0, 0.516, 0.117, 0.087, P.gold],
+      [2.426, 0, 0.359, 0.092, 0.057, P.gold],
     ],
-    false
+    P.factionPanel,
+    P.gold
   );
-  const jewel = new MeshBuilder();
-  jewel.addBox(0.317, 0, 0, 0.097, 0.109, 0.096, P.pearlBright);
-  jewel.addBox(0.317, 0.063, 0, 0.055, 0.023, 0.052, P.solarisGlow);
-  radial(ring, jewel, 4);
-  const core = part('core', [0, 0.912, -0.228], 'turret');
-  lathe(core, 0, 0, 6, [
-    [-0.204, 0.012],
-    [-0.027, 0.142, P.solarisSoft],
-    [0.045, 0.127, P.solarisGlow],
-    [0.212, 0.014, P.solarisSoft],
+  arch.addBox(0, 1.296, 0.774, 0.104, 0.171, 0.039, P.solarisGlow);
+  radial(body, arch, 3, Math.PI);
+  hoop(body, 0.457, 0.025, 0.047, P.factionGold, 0, 0, 18, 1.637);
+  const lensStand = new MeshBuilder();
+  spar(
+    lensStand,
+    [
+      [1.098, 0, 0.273, 0.212, 0.142],
+      [1.416, 0, 0.469, 0.122, 0.139],
+      [1.675, 0, 0.424, 0.068, 0.092],
+    ],
+    P.navy,
+    P.gold
+  );
+  radial(body, lensStand, 3);
+  const diadem = part('radar', [0, 2.46, 0]);
+  hoop(diadem, 0.408, 0.074, 0.063, P.gold);
+  const tine = new MeshBuilder();
+  spar(
+    tine,
+    [
+      [0, 0, 0.373, 0.116, 0.059],
+      [0.159, 0, 0.401, 0.033, 0.043],
+    ],
+    P.factionGold,
+    P.pearlBright
+  );
+  tine.addBox(0, 0.028, 0.412, 0.067, 0.058, 0.038, P.solarisGlow);
+  radial(diadem, tine, 6);
+  const cell = part('sealedCore', [0, 2.1, 0]);
+  lathe(cell, 0, 0, 8, [
+    [-0.247, 0.09],
+    [-0.119, 0.233, P.navySlate],
+    [0.122, 0.224, P.navyDeep],
+    [0.149, 0.219, P.goldDeep],
+    [0.241, 0.1, P.navy],
   ]);
   return finish();
 }
 
 export function heavy(make: Forge) {
-  return { siege: archon(make), empwalker: arbitrator(make), leviathan: sovereign(make) };
+  return { logistics: praetor(make), siege: archon(make), empwalker: arbitrator(make), leviathan: sovereign(make) };
 }

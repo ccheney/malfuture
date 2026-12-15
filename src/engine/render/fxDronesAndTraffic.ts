@@ -3,6 +3,7 @@
  * 3D battlefield radar alert pings, and hover/ground traffic light trails.
  */
 
+import { drawHeavyLinks } from './heavyFlight.js';
 import { drawSwarmTrails } from './swarmFlight.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
@@ -762,6 +763,7 @@ export const fxDronesAndTrafficMethods = {
     alpha: number,
     fxBounds: CullBounds
   ): void {
+    drawHeavyLinks(this, sim, camera);
     // 2d. Autonomous Base Repair Depot Drones & Self-Repair Micro-Drones
     const repairDrones = sim?.repairDrones || [];
     const fxMinX = fxBounds.minX;
@@ -779,7 +781,7 @@ export const fxDronesAndTrafficMethods = {
     _repairDroneOptsScratch.coreColor = DRONE_CORE_DEFAULT;
     for (let i = 0; i < repairDrones.length; i++) {
       const dr = repairDrones[i];
-      if (!dr || dr.hp <= 0) continue;
+      if (!dr || dr.hp <= 0 || dr.ownerUnitId != null) continue;
       const dx = lerp(dr.prevX ?? dr.x ?? 0, dr.x ?? 0, alpha);
       const dz = lerp(dr.prevZ ?? dr.z ?? 0, dr.z ?? 0, alpha);
       const groundY = this.sampleTerrainHeight(dx, dz);
