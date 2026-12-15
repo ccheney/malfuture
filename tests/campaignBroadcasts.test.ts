@@ -1,6 +1,7 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { HORIZON_SPECS } from '../src/assets/campaign/horizons.js';
 import { CAMPAIGN_AUDIO_CUE_MAP, isThreeNoteFractureCue } from '../src/engine/campaign/index.js';
@@ -653,13 +654,24 @@ test('media time holds the image across buffering and pause. A finished or unava
   }
 });
 
-test('story masters keep a single speaking voice and their encoded timing through the finale', () => {
+test('campaign masters use the approved cast and keep recordings in sync with captions', () => {
+  const cast = {
+    ironbloom: ['cymHWdiF8WjUCg6vvFxx', 'foundry'],
+    glassbone: ['mqyRCI8OeJTogXjYUGZ5', 'glass-harmony'],
+    chitin: ['cfc7wVYq4gw4OpcEEAom', 'chitin-chorus'],
+    aurelia: ['Oqy85UMasXzUjUxF0ta5', 'throat-mic-choir'],
+    rustborn: ['9XNfIsDIvdnSURk8DW4z', 'cab-radio'],
+    world: ['R3QJYqqioGZ3Zw1ia9En', undefined],
+  } as const;
+
   const dir = join(ROOT, 'assets/sfx/voices/en/campaign/broadcasts');
   const narrators = new Set<string>();
   const files = new Set<string>();
   for (const ledger of ['provenance.json', 'finale-provenance.json', 'chapter-provenance.json']) {
     const { takes, scenes } = JSON.parse(readFileSync(join(dir, ledger), 'utf8')) as {
       takes: {
+        key: string;
+        commandId?: CampaignCommandId;
         speaker: string;
         voiceId: string;
         direction: string;
@@ -672,6 +684,9 @@ test('story masters keep a single speaking voice and their encoded timing throug
         integratedLufs: number;
         truePeakDbfs: number;
         narratorEffect?: string;
+        parts: string[];
+        commandId?: CampaignCommandId;
+        audioSha256?: string;
       }[];
     };
     for (const take of takes) {
@@ -682,7 +697,10 @@ test('story masters keep a single speaking voice and their encoded timing throug
       if (take.speaker !== 'narrator') continue;
       assert.equal(take.machineVoice, undefined);
       narrators.add(take.voiceId);
-      assert.doesNotMatch(take.direction, /\[[^\]]*(whisper|softly|quietly|hushed)/i);
+      assert.equal(take.voiceId, cast[take.commandId ?? 'world'][0], take.key);
+      // Summer's approved delivery is "quietly authoritative", at normal speaking volume.
+      const direction = take.direction.replace('[poised, quietly authoritative]', '');
+      assert.doesNotMatch(direction, /\[[^\]]*(whisper|softly|quietly|hushed)/i);
       // Limit time stretching itself. Short lines and long pauses make a
       // fixed WPM target distort the actor's natural cadence.
       assert.ok(take.narrationMaster);
@@ -690,11 +708,23 @@ test('story masters keep a single speaking voice and their encoded timing throug
       assert.ok(Math.abs(take.narrationMaster.pitchRatio - 1) < 0.05, take.direction);
     }
     for (const scene of scenes) {
+      assert.ok(!files.has(scene.file), scene.file);
       files.add(scene.file);
-      const chitinReading = ledger !== 'provenance.json' && scene.file.includes('chitin');
-      assert.equal(scene.narratorEffect, chitinReading ? 'chitin-chorus' : undefined, scene.file);
-      const track = sceneTrack(scene.file.slice(0, -4));
-      const encodedMs = mp3DurationSeconds(readFileSync(join(ROOT, track.path))) * 1000;
+      const id = scene.file.split('/').at(-1)!.slice(0, -4);
+      const track = sceneTrack(id);
+      assert.equal(track.path, './assets/sfx/voices/en/campaign/broadcasts/' + scene.file);
+      const bytes = readFileSync(join(ROOT, track.path));
+      if (scene.commandId) {
+        assert.ok(id.startsWith(scene.commandId + '-'), scene.file);
+        const [voice, effect] = cast[scene.commandId];
+        const readers = takes.filter((t) => scene.parts.includes(t.key) && t.speaker === 'narrator');
+        assert.ok(readers.length && readers.every((t) => t.voiceId === voice), scene.file);
+        assert.equal(scene.narratorEffect, effect, scene.file);
+        assert.equal(createHash('sha256').update(bytes).digest('hex'), scene.audioSha256, scene.file);
+      } else if (ledger !== 'provenance.json' && id.includes('chitin')) {
+        assert.equal(scene.narratorEffect, 'chitin-chorus', scene.file);
+      }
+      const encodedMs = mp3DurationSeconds(bytes) * 1000;
       // Raw MP3 frame counts include the Info frame, encoder delay and final padding.
       const frameMs = (1152 * 1000) / 44100;
       const overhead = encodedMs - track.durationMs;
@@ -704,7 +734,11 @@ test('story masters keep a single speaking voice and their encoded timing throug
       assert.ok(Math.abs(scene.integratedLufs + 17.5) < 1 && scene.truePeakDbfs <= -1, scene.file);
     }
   }
-  assert.equal(narrators.size, 1);
+  assert.deepEqual(narrators, new Set(Object.values(cast).map(([id]) => id)));
+  const packaged = readdirSync(dir, { recursive: true, encoding: 'utf8' })
+    .filter((name) => name.endsWith('.mp3'))
+    .map((name) => name.replaceAll('\\', '/'));
+  assert.deepEqual(new Set(packaged), files, 'only referenced recordings should ship');
   assert.equal(files.size, 134);
 });
 
@@ -720,6 +754,7 @@ test('each command has an English prologue, nine chapters, three outings and int
       assert.equal(scene.cues[0].startMs, 0);
       assert.equal(scene.cues.at(-1)?.endMs, scene.durationMs);
       assert.ok(scene.path.includes('/en/campaign/'));
+      if (!id.includes('-visit-')) assert.ok(scene.path.endsWith('/' + command + '/' + id + '.mp3'), id);
       assert.ok(
         scene.cues.every((c) => c.startMs < c.endMs && !/[[\]*]/.test(c.text)),
         id
