@@ -477,8 +477,8 @@ test('101-track OST catalog (51 ambient incl. 25+ beatless + 25 battle + 25 cata
 //          SAVE/RESTORE, RADAR ALERTS + 30 VOICES, AND P2P MULTIPLAYER SYNC
 // ============================================================================
 
-// 31 (Test #33). 140 Faction Buildings (28x5) + 100 Faction Units (20x5) + Debris Meshes
-test('140 faction buildings (28x5), 100 non-humanoid faction units (20x5), and debris meshes: 0 NaNs & valid geometry per faction', () => {
+// 31 (Test #33). 140 Faction Buildings (28x5) + 105 Faction Units (21x5) + Debris Meshes
+test('140 faction buildings (28x5), 105 non-humanoid faction units (21x5), and debris meshes: 0 NaNs & valid geometry per faction', () => {
   const lib = buildCpuModels();
   assert.ok(
     lib.buildingsByFaction && lib.unitsByFaction,
@@ -493,7 +493,7 @@ test('140 faction buildings (28x5), 100 non-humanoid faction units (20x5), and d
   const buildingTypes = Object.keys(BUILDINGS);
   const unitTypes = Object.keys(UNITS);
   assert.equal(buildingTypes.length, 28);
-  assert.equal(unitTypes.length, 20);
+  assert.equal(unitTypes.length, 21);
 
   const countModelVerts = (model: ModelDef<CpuMesh>): number => {
     let total = 0;
@@ -590,7 +590,7 @@ test('140 faction buildings (28x5), 100 non-humanoid faction units (20x5), and d
       assert.ok(vertSigs.size >= 2, `Unit ${uType} must have distinct faction geometry across factions`);
     }
   }
-  assert.equal(unitCount, 100, 'All 100 faction units validated');
+  assert.equal(unitCount, 105, 'All 105 faction units validated');
 
   assert.ok(countModelVerts(lib.debris.rubbleMound) > 0);
   assert.ok(countModelVerts(lib.debris.unitWreck) > 0);
@@ -4321,7 +4321,7 @@ test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starshield pres
 
   assert.equal(PLAYABLE_FACTIONS.length, 5);
   assert.equal(bIds.length, 28);
-  assert.equal(uIds.length, 20);
+  assert.equal(uIds.length, 21);
   assert.equal(rIds.length, 17);
   assert.equal(pIds.length, 3);
   assert.equal(dIds.length, 3);
@@ -4384,6 +4384,7 @@ test('Issue #125: Complete 5-faction lore coverage, Cybertruck & Starshield pres
   // Distinct faction identity checks (no cross-faction collapse)
   assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(UNITS.droid, f))).size, 5);
   assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(UNITS.tank, f))).size, 5);
+  assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(UNITS.logistics, f))).size, 5);
   assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getDefName(BUILDINGS.yard, f))).size, 5);
   assert.equal(new Set(PLAYABLE_FACTIONS.map((f) => getUiTabLabel('structures', f))).size, 5);
 
@@ -4470,7 +4471,7 @@ test('Issue #125: FACTION_LORE matches the approved name tables A to E cell by c
     cmp(`${fac} callsign`, lore.callsign, want.callsign);
     cells += 3 + 4 + 1;
   }
-  assert.equal(cells, 5 * (2 * (18 + 27 + 3 + 14 + 3) + 4 + 8));
+  assert.equal(cells, 5 * (2 * (19 + 27 + 3 + 14 + 3) + 4 + 8));
   assert.deepEqual(diffs, []);
 });
 
@@ -4555,7 +4556,7 @@ test('Issue #125: veterancy, leviathan aura and Aegis shield chips use the owner
   assert.ok(buffLabelsFor('rustborn').some((l) => l.startsWith('Road-Dog (+')));
 
   // Leviathan aura chip: the short name in title case.
-  sim.strategy.getLeviathanAura = () => ({ damageMult: 1.15, armorMult: 1.15 });
+  sim.strategy.getLeviathanAura = () => ({ active: true, damageMult: 1.3, armorMult: 4 / 3, sourceId: null });
   for (const [fac, aura] of [
     ['ironbloom', 'Ironclad Aura'],
     ['glassbone', 'Apex-Arc Aura'],
@@ -4564,7 +4565,7 @@ test('Issue #125: veterancy, leviathan aura and Aegis shield chips use the owner
     ['rustborn', 'War-Rig Aura'],
   ] as const) {
     const labels = buffLabelsFor(fac);
-    assert.ok(labels.includes(`${aura} (+15% DMG & Armor)`), `${fac} aura chip: ${labels.join(' | ')}`);
+    assert.ok(labels.includes(`${aura} (+30% DMG · −25% incoming)`), `${fac} aura chip: ${labels.join(' | ')}`);
   }
 
   // Aegis shield badge: named from the building owner's faction, not the viewer's.

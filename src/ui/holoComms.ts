@@ -359,7 +359,7 @@ export const CUE_TRANSMISSION_META: Readonly<Record<string, TransmissionMeta>> =
   },
   wave_boss: {
     title: 'LEVIATHAN DETECTED',
-    subtitle: 'Apex siege Leviathan entering sector!',
+    subtitle: 'Leviathan command vehicle entering the sector!',
     severity: 'critical',
     durationMs: 3600,
   },

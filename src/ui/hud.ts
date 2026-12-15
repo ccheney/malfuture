@@ -63,6 +63,9 @@ import { listAmbientSoundtrackTracks } from '../engine/music.js';
 import { PICK_HEIGHT } from '../game/mapObjects.js';
 import { paintSiteReadout, siteReadout } from './siteReadout.js';
 import { airliftActions, drawAirliftRange, passengerManifest } from './airliftHud.js';
+import { acceptsStance, LogisticsBayStrip } from './supportHud.js';
+import { canDecommissionLeviathan, commandCoreOffer } from '../game/sim/commandCore.js';
+import { LOGISTICS } from '../game/sim/logisticsConfig.js';
 import { repairControl, repairModeLabel } from './repairControl.js';
 import { DROPSHIP_CAPACITY } from '../game/sim/airliftRules.js';
 import { UPKEEP_GRACE_SEC, upkeepFactor } from '../game/sim/upkeep.js';
@@ -2280,8 +2283,10 @@ export function getEffectiveItemCost(
   kind: string,
   def: { cost?: number; alloyCost?: number } | Record<string, any> | null | undefined
 ): { vtx: number; alloy: number } {
-  const cost = Number(def?.cost) || 0;
-  const alloyCost = Number(def?.alloyCost) || 0;
+  const price =
+    kind === 'unit' && sim && def && 'id' in def && def.id === 'leviathan' ? commandCoreOffer(sim, team) : def;
+  const cost = Number(price?.cost) || 0;
+  const alloyCost = Number(price?.alloyCost) || 0;
   if (kind === 'research') {
     const mult = sim?.strategy?.getDirectiveBonuses?.(team)?.researchCostMult ?? 1.0;
     return { vtx: Math.round(cost * mult), alloy: alloyCost };
@@ -2428,6 +2433,7 @@ export interface ProductionCardEntry {
   nameEl: HTMLElement | null;
   costEl: HTMLElement;
   alloyEl: HTMLElement;
+  powerEl: HTMLElement;
   pctOverlayEl: HTMLElement;
   pctLabelEl: HTMLElement;
   pctBarEl: HTMLElement;
@@ -2506,6 +2512,8 @@ export const EMBLEM_SVGS: Record<string, string> = {
   gunship: `<svg viewBox="0 0 64 64"><ellipse cx="16" cy="24" rx="10" ry="3.5" fill="#2cf6ff" fill-opacity="0.35" stroke="#111318" stroke-width="2"/><ellipse cx="48" cy="24" rx="10" ry="3.5" fill="#2cf6ff" fill-opacity="0.35" stroke="#111318" stroke-width="2"/><line x1="16" y1="28" x2="48" y2="28" stroke="#111318" stroke-width="5" stroke-linecap="round"/><line x1="16" y1="28" x2="48" y2="28" stroke="#6f7c8c" stroke-width="2.5" stroke-linecap="round"/><polygon points="24,22 32,16 40,22 38,44 32,50 26,44" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="28,28 36,28 35,38 29,38" fill="#2cf6ff" stroke="#111318" stroke-width="1.8"/><polygon points="27,44 37,44 34,54 30,54" fill="#e25236" stroke="#111318" stroke-width="2"/><line x1="32" y1="48" x2="32" y2="59" stroke="#111318" stroke-width="4" stroke-linecap="round"/><line x1="32" y1="48" x2="32" y2="59" stroke="#dfd7c3" stroke-width="1.8" stroke-linecap="round"/></svg>`,
   interceptor: `<svg viewBox="0 0 64 64" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"><path d="M32 4 39 27 58 42 58 47 38 43 43 56 21 56 26 43 6 47 6 42 25 27Z" fill="#8894a2"/><path d="M32 5 39 32 38 51H26L25 32Z" fill="#465362"/><path d="M32 14 36 31 32 35 28 31Z" fill="#2cf6ff"/><path d="M24 33 10 44 23 40ZM40 33 54 44 41 40Z" fill="#f5c438" stroke="none"/><path d="M27 51H37L35 60H29Z" fill="#e25236"/></svg>`,
   dropship: `<svg viewBox="0 0 64 64" stroke="#111318" stroke-width="2.4" stroke-linejoin="round"><path d="M9 16H55V24H9ZM9 40H55V48H9Z" fill="#8894a2"/><g fill="#465362"><circle cx="12" cy="18" r="9"/><circle cx="52" cy="18" r="9"/><circle cx="12" cy="46" r="9"/><circle cx="52" cy="46" r="9"/></g><path d="M20 16 26 7H38L44 16V50L38 57H26L20 50Z" fill="#667588"/><path d="M23 22 28 12H36L41 22Z" fill="#2cf6ff"/><path d="M25 29H39V47H25Z" fill="#f5c438"/><path d="M25 35H39M25 41H39M8 18H16M48 18H56M8 46H16M48 46H56"/></svg>`,
+  logistics: `<svg viewBox="0 0 64 64" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"><path fill="#364251" d="M5 38 30 21 59 28 59 42 33 56 5 50z"/><path fill="#e25236" d="M5 38 30 21 59 28 33 45z"/><path stroke="#ffe69b" stroke-width="4" d="m14 35 16 4m-8-9 16 4m-8-9 16 4"/><path fill="#9eff38" d="M28 4h8v6h6v8h-6v6h-8v-6h-6v-8h6z"/></svg>`,
+  leviathan: `<svg viewBox="0 0 64 64" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"><ellipse cx="32" cy="42" rx="29" ry="13" stroke="#2cf6ff" fill="none" stroke-dasharray="8 3"/><path fill="#536578" d="m8 34 24-9 24 9v7l-24 8-24-8z"/><path fill="#f5c438" d="m15 15 11 12 6-20 6 20 11-12-4 20-13 5-13-5z"/><path fill="#c6ffff" d="m32 23 5 7-5 6-5-6z"/></svg>`,
   swarmer: `<svg viewBox="0 0 64 64"><polygon points="8,42 24,31 54,35 38,49" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><polygon points="14,35 27,25 48,29 36,39" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><rect x="19" y="22" width="24" height="10" rx="2" fill="#e25236" stroke="#111318" stroke-width="2.3"/><polygon points="15,12 24,17 19,21" fill="#2cf6ff" stroke="#111318" stroke-width="1.7"/><polygon points="29,8 37,14 31,18" fill="#f5c438" stroke="#111318" stroke-width="1.7"/><polygon points="43,12 52,18 45,21" fill="#2cf6ff" stroke="#111318" stroke-width="1.7"/><path d="M19 19 L25 24 M32 16 L32 23 M45 19 L39 24" stroke="#2cf6ff" stroke-width="1.8" stroke-dasharray="2 2"/></svg>`,
   empwalker: `<svg viewBox="0 0 64 64"><polygon points="18,22 32,14 46,22 43,35 21,35" fill="#5b6878" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><circle cx="32" cy="18" r="6" fill="#2cf6ff" stroke="#111318" stroke-width="2.2"/><circle cx="32" cy="18" r="14" fill="none" stroke="#2cf6ff" stroke-width="2" stroke-dasharray="4 3"/><path d="M23 35 L17 55 M41 35 L47 55" stroke="#111318" stroke-width="6.5" stroke-linecap="round"/><path d="M23 35 L17 55 M41 35 L47 55" stroke="#465362" stroke-width="3.2" stroke-linecap="round"/></svg>`,
   railgun: `<svg viewBox="0 0 64 64"><polygon points="8,41 26,31 54,35 36,48" fill="#222933" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><ellipse cx="30" cy="49" rx="18" ry="4" fill="none" stroke="#2cf6ff" stroke-width="2.4"/><polygon points="15,34 30,24 48,28 35,38" fill="#6f7c8c" stroke="#111318" stroke-width="2.5" stroke-linejoin="round"/><line x1="34" y1="25" x2="60" y2="15" stroke="#111318" stroke-width="7" stroke-linecap="round"/><line x1="34" y1="25" x2="60" y2="15" stroke="#2cf6ff" stroke-width="2.6" stroke-linecap="round"/><line x1="35" y1="29" x2="60" y2="19" stroke="#dfd7c3" stroke-width="2.2" stroke-linecap="round"/></svg>`,
@@ -2865,6 +2873,7 @@ export class HUDController {
   inspectorCargoLabel: HTMLElement | null;
   inspectorCargoFill: HTMLElement | null;
   inspectorCargoText: HTMLElement | null;
+  private logisticsBays: LogisticsBayStrip | null = null;
   inspectorDroneRow: HTMLElement | null = null;
   inspectorDroneFill: HTMLElement | null = null;
   inspectorDroneText: HTMLElement | null = null;
@@ -3335,6 +3344,8 @@ export class HUDController {
         `<div class="bar-track"><div id="inspector-drone-fill" class="bar-fill drone-fill" style="width:100%;"></div></div>` +
         `<span id="inspector-drone-text" class="bar-value">120 / 120</span>`;
       this.inspectorCargoRow.insertAdjacentElement('afterend', row);
+      this.logisticsBays = new LogisticsBayStrip();
+      row.insertAdjacentElement('afterend', this.logisticsBays.row);
       this.inspectorDroneRow = row;
       this.inspectorDroneFill = row.querySelector('#inspector-drone-fill');
       this.inspectorDroneText = row.querySelector('#inspector-drone-text');
@@ -4439,7 +4450,9 @@ export class HUDController {
 
     const missingId = prereqs.find((p) => !ownedTypes.has(p) && !isResDone(p)) || null;
     if (!missingId) {
-      if (targetKind === 'power') {
+      if (targetKind === 'unit' && targetId === 'leviathan' && commandCoreOffer(sim, playerTeam).coreId === null) {
+        this.showToast(t('uiHud.ascendance.needCore', undefined, 'Need 1 Core'), 2400);
+      } else if (targetKind === 'power') {
         this.cb.onOpenTechTree?.(targetId);
       }
       return;
@@ -4884,7 +4897,11 @@ export class HUDController {
         if (kind === 'unit') {
           popBadge = document.createElement('span');
           popBadge.className = 'prod-pop-badge nm';
-          popBadge.textContent = `${def.popCost ?? 1}P`;
+          const population =
+            def.id === 'leviathan' && simForLockCheck
+              ? commandCoreOffer(simForLockCheck, lockTeamIdx).popCost
+              : (def.popCost ?? 1);
+          popBadge.textContent = `${population}P`;
 
           popCapTag = document.createElement('span');
           popCapTag.className = 'prod-pop-cap-tag';
@@ -4980,6 +4997,7 @@ export class HUDController {
           popBadge,
           popCapTag,
           queueBadge,
+          powerEl,
           costEl,
           alloyEl,
           def,
@@ -5238,10 +5256,16 @@ export class HUDController {
       if (!met) prereqsMet = false;
     }
 
-    const { vtx: effCost, alloy: effAlloy } = getEffectiveItemCost(sim, playerTeam, kind, def);
+    const core = kind === 'unit' && def.id === 'leviathan' && sim ? commandCoreOffer(sim, playerTeam) : null;
+    if (core) {
+      prereqMask += `:${core.coreId}:${core.banked}:${core.ascendance}`;
+      if (core.coreId === null) prereqsMet = false;
+    }
+    const { vtx: effCost, alloy: effAlloy } = getEffectiveItemCost(sim, playerTeam, kind, core ?? def);
     const popUsage = kind === 'unit' && typeof sim?.getPopUsage === 'function' ? sim.getPopUsage(playerTeam) : null;
-    const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
+    const popCost = kind === 'unit' ? (core?.popCost ?? def.popCost ?? 1) : 0;
     const popBlocked = Boolean(
+      popCost > 0 &&
       popUsage &&
       (popUsage.used || 0) + (popUsage.queued || 0) + popCost > (popUsage.cap ?? YARD_TIERS?.[4]?.popCap ?? 280) &&
       !sim?.isMcvPopCapExempt?.(playerTeam, def.id)
@@ -5431,14 +5455,48 @@ export class HUDController {
       if (w?.interceptsSwarms) {
         bonuses.push(t('uiHud.info.bonus.interceptsSwarms', undefined, 'Active Drone-Swarm & Missile Interception'));
       }
-      if (def.maglev) {
+      if (def.id === 'logistics') {
+        const drone = t(
+          `lore.${factionId}.unit.logistics.drone`,
+          undefined,
+          t('uiHud.inspector.drones', undefined, 'DRONES')
+        );
+        stats.push([drone, `${LOGISTICS.droneCount} × ${LOGISTICS.droneHp} HP`]);
+        stats.push([
+          t('uiHud.info.stat.repair', undefined, 'REPAIR'),
+          `${LOGISTICS.droneCount} × ${LOGISTICS.healRate} HP/s`,
+        ]);
+        stats.push([
+          t('uiHud.stats.label.range', undefined, 'RANGE'),
+          t('uiHud.info.unit.tiles', { value: LOGISTICS.radius / TILE_SIZE }, '{value} TILES'),
+        ]);
+      }
+      if (core) {
+        stats.push([
+          t('uiHud.stats.label.range', undefined, 'RANGE'),
+          t('uiHud.info.unit.tiles', { value: def.commandAuraRadius / TILE_SIZE }, '{value} TILES'),
+        ]);
+        if (core.coreId === 0) bonuses.push(t('uiHud.support.sealed', undefined, 'Sealed reactor'));
+        if (core.coreId && core.banked <= 3) {
+          bonuses.push(
+            t(
+              'uiHud.support.coreTier',
+              { from: core.banked, to: core.banked - 1 },
+              'Vault T{from} → T{to} on deployment'
+            )
+          );
+        }
+        if (core.coreId && core.ascendance)
+          bonuses.push(t('uiHud.support.coreVictory', undefined, 'Deployment ends Ascendance'));
+      }
+      if (def.maglev && w) {
         bonuses.push(t('uiHud.info.bonus.maglev', undefined, 'Maglev Hover Chassis + Hypersonic Railgun'));
       }
       if (def.isEngineer) {
         bonuses.push(t('uiHud.info.bonus.engineer', undefined, 'Captures Salvage Relays & enemy structures instantly'));
         bonuses.push(sapperRepairDetails());
       }
-      if (factionDef) {
+      if (factionDef && !core && def.id !== 'logistics') {
         const facName = getLocalizedFactionName(factionDef.id);
         const facTagline = getLocalizedFactionDesc(factionDef.id, factionDef.tagline);
         bonuses.push(`${facName}: ${facTagline}`);
@@ -5473,6 +5531,13 @@ export class HUDController {
       return formatRequirement(pName, met, Boolean((RESEARCH as Record<string, unknown>)[p]));
     });
 
+    if (core && core.coreId !== 0) {
+      prereqNames.push(
+        core.coreId === null
+          ? t('uiHud.ascendance.needCore', undefined, 'Need 1 Core')
+          : formatRequirement(t('uiHud.support.coreCost', undefined, '1 Singularity Core'), true, false)
+      );
+    }
     const pwrChip =
       kind === 'building' && def.power
         ? `<span class="ch info-cost-chip ${def.power >= 0 ? 'pwr-gen' : 'pwr-use'}">${def.power >= 0 ? `+${def.power}` : def.power} ${t('uiHud.resource.pwr', undefined, 'PWR')}</span>`
@@ -7214,13 +7279,15 @@ export class HUDController {
       const cardShort = getDefShort(def, localFactionId);
       const prereqsMet = (def.prereq || []).every((p: string) => ownedTypes.has(p) || isResearchDone(p));
       const alloy = team.alloy ?? 0;
-      const { vtx: effCost, alloy: effAlloyCost } = getEffectiveItemCost(sim, playerTeam, kind, def);
+      const core = kind === 'unit' && def.id === 'leviathan' ? commandCoreOffer(sim, playerTeam) : null;
+      const { vtx: effCost, alloy: effAlloyCost } = getEffectiveItemCost(sim, playerTeam, kind, core ?? def);
       const shortfall = computeBuildShortfall(effCost, effAlloyCost, credits, alloy);
       const affordable = !shortfall.isShort;
       const costText = `$${effCost}`;
       const alloyText = effAlloyCost > 0 ? `${effAlloyCost}A` : '';
-      const popCost = kind === 'unit' ? (def.popCost ?? 1) : 0;
+      const popCost = kind === 'unit' ? (core?.popCost ?? def.popCost ?? 1) : 0;
       const isPopCapped = Boolean(
+        popCost > 0 &&
         kind === 'unit' &&
         popUsage &&
         popUsedQueued + popCost > popCap &&
@@ -7274,7 +7341,8 @@ export class HUDController {
       const pctRounded = Math.round(clamp(pct, 0, 100));
       const cardState = getBuildCardState({
         kind,
-        prereqsMet,
+        // A queued flagship keeps its progress overlay when the last Core is reserved.
+        prereqsMet: prereqsMet && (core?.coreId !== null || count > 0),
         isDone,
         isPlacing: isPlacingState,
         inProgress: pct > 0 || count > 0,
@@ -7284,11 +7352,14 @@ export class HUDController {
       const isLockedCard = cardState === 'locked';
       const isActiveCard = cardState === 'constructing' || cardState === 'training';
       const unaff = cardState === 'short';
-      const stateKey = `${isLockedCard ? 1 : 0}|${isDone ? 1 : 0}|${isPlacingState ? 1 : 0}|${isActiveCard ? 1 : 0}|${isPopCapped ? 1 : 0}|${isCapBlocked ? 1 : 0}|${popCost}|${unaff ? shortfall.label : ''}|${count}|${costText}|${alloyText}|${pctRounded}|${cardShort}`;
+      const stateKey = `${isLockedCard ? 1 : 0}|${isDone ? 1 : 0}|${isPlacingState ? 1 : 0}|${isActiveCard ? 1 : 0}|${isPopCapped ? 1 : 0}|${isCapBlocked ? 1 : 0}|${popCost}|${unaff ? shortfall.label : ''}|${count}|${costText}|${alloyText}|${pctRounded}|${cardShort}|${core?.coreId === null}`;
       if (entry._lastStateKey === stateKey) continue;
       entry._lastStateKey = stateKey;
 
       if (nameEl) nameEl.textContent = cardShort;
+      if (core && entry.powerEl) {
+        entry.powerEl.textContent = core.coreId === 0 ? `${def.buildTime}s` : `${def.buildTime}s · ◆1`;
+      }
       costEl.textContent = costText;
       alloyEl.textContent = alloyText;
 
@@ -7313,7 +7384,12 @@ export class HUDController {
                     ? 'active'
                     : 'ready';
       if (btn.dataset.cardReason !== cardReason) btn.dataset.cardReason = cardReason;
-      if (unaff && shortfall.label) {
+      if (core?.coreId === null && prereqsMet) {
+        btn.setAttribute('aria-description', t('uiHud.ascendance.needCore', undefined, 'Need 1 Core'));
+      } else if (core?.coreId) {
+        const requirement = t('uiHud.support.coreCost', undefined, '1 Singularity Core');
+        btn.setAttribute('aria-description', unaff ? `${requirement} · ${shortfall.label}` : requirement);
+      } else if (unaff && shortfall.label) {
         btn.setAttribute('aria-description', shortfall.label);
       } else {
         btn.removeAttribute('aria-description');
@@ -7780,6 +7856,15 @@ export class HUDController {
       this._setHidden('inspCargoHidden', this.inspectorCargoRow, true);
     }
 
+    // Individual heavy drone states are private to the owner and full-vision observers.
+    this.logisticsBays?.sync(
+      !multi && primary.type === 'logistics' && (primary.team === playerTeam || playerTeam < 0 || uiState.ignoreFog)
+        ? (primary as UnitState)
+        : null,
+      sim.repairDrones ?? [],
+      ownerTeam?.faction || this._activeFaction
+    );
+
     // Drone Reserve Bar (Drone Carrier `swarmer`, Drone Hive `hive`, & Repair Depot `repairbay`)
     if (this.inspectorDroneRow) {
       const droneEnt =
@@ -8036,7 +8121,7 @@ export class HUDController {
     }
 
     const hasUnits = isOwn && selectedUnits.length > 0;
-    const hasCombatUnits = isOwn && selectedUnits.some((u) => Boolean(UNITS[u.type]?.weapon));
+    const hasStanceUnits = isOwn && selectedUnits.some((u) => acceptsStance(u.type));
     const hasMobileCombatUnits =
       isOwn && selectedUnits.some((u) => Boolean(UNITS[u.type]?.weapon) && !u.anchored && u.anchorTarget !== true);
     const hasHarv = isOwn && selectedUnits.some((u) => u.type === 'harvester');
@@ -8055,7 +8140,7 @@ export class HUDController {
     const hasOwnBuilding = finishedOwnBuildings.length > 0;
     const selectedYard = finishedOwnBuildings.find((b) => b.type === 'yard') || null;
 
-    const firstCombatStance = selectedUnits.find((u) => Boolean(UNITS[u.type]?.weapon))?.stance;
+    const firstCombatStance = selectedUnits.find((u) => acceptsStance(u.type))?.stance;
 
     this._setHidden('cmdAttackHidden', this.cmdAttackMove, !hasMobileCombatUnits);
     if (this.cmdPatrol) {
@@ -8113,8 +8198,8 @@ export class HUDController {
       }
     }
     if (this.stanceGroup) {
-      this._setHidden('stanceGroupHidden', this.stanceGroup, !hasCombatUnits);
-      if (hasCombatUnits) {
+      this._setHidden('stanceGroupHidden', this.stanceGroup, !hasStanceUnits);
+      if (hasStanceUnits) {
         const activeStance = this._normalizeStance(firstCombatStance ?? primary.stance);
         if (this._domCache.activeStance !== activeStance) {
           this._domCache.activeStance = activeStance;
@@ -8990,6 +9075,31 @@ export class HUDController {
     }> = [];
     if (this.readOnlyMode || playerTeam < 0) return actions;
 
+    const flagship = ownUnits.length === 1 ? ownUnits[0] : null;
+    if (flagship?.type === 'leviathan' && flagship.team === playerTeam && flagship.hp > 0 && flagship.hasRelicId) {
+      const unitId = flagship.id;
+      const enabled = canDecommissionLeviathan(sim, playerTeam, unitId);
+      actions.push({
+        id: 'decommission',
+        label: t('uiHud.support.decommission', undefined, 'DECOMMISSION'),
+        keyHint: null,
+        className: 'comic-btn cmd-btn cmd-danger',
+        tone: 'amber',
+        title: enabled
+          ? t(
+              'uiHud.support.decommissionTip',
+              undefined,
+              'Retires this vehicle and returns its Core to a nearby vault. No refund.'
+            )
+          : t('uiHud.support.vaultRequired', undefined, 'Requires a nearby vault with a free socket.'),
+        disabled: !enabled,
+        onClick: () => {
+          if (this.readOnlyMode || !enabled || !canDecommissionLeviathan(sim, playerTeam, unitId)) return;
+          if (this.cb.onDispatchCommand?.('decommissionLeviathan', { unitId })) this.cb.onUiClick?.();
+        },
+      });
+    }
+
     const ships = ownUnits.filter((u) => u.type === 'dropship' && u.team === playerTeam && u.hp > 0);
     if (ships.length) {
       actions.push(
@@ -9317,6 +9427,7 @@ export class HUDController {
 
     this._setHidden('inspCargoHidden', this.inspectorCargoRow, true);
     this._setHidden('inspDroneHidden', this.inspectorDroneRow, true);
+    if (this.logisticsBays) this.logisticsBays.row.hidden = true;
     if (this.inspectorDesc) this.inspectorDesc.hidden = true;
     if (this.inspectorStats) this.inspectorStats.hidden = true;
     if (this.inspectorBuffs) this.inspectorBuffs.hidden = true;

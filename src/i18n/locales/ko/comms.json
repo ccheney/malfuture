@@ -81,7 +81,7 @@
   "comms.cue.wave_start.title": "적 공세 돌입",
   "comms.cue.wave_start.subtitle": "적 종대가 외곽 방어선을 돌파합니다.",
   "comms.cue.wave_boss.title": "리바이어던 출현",
-  "comms.cue.wave_boss.subtitle": "최상위 공성 병기 리바이어던이 구역에 진입했습니다!",
+  "comms.cue.wave_boss.subtitle": "지휘 차량 리바이어던이 구역에 진입했습니다!",
   "comms.cue.wave_event.title": "구역 이상 현상",
   "comms.cue.wave_event.subtitle": "외곽 구역에서 전장 돌발 사태가 감지되었습니다.",
   "comms.cue.wave_cleared.title": "공세 격퇴 완료",

@@ -5,6 +5,8 @@
 // so clicking any unit or building shows real base -> boosted stats.
 // ============================================================================
 
+import { LOGISTICS } from './sim/logisticsConfig.js';
+import type { Simulation } from './simulation.js';
 import { upkeepFactor } from './sim/upkeep.js';
 import {
   BUILDINGS,
@@ -32,7 +34,7 @@ import {
   resolveBuildingDef,
   resolveUnitDef,
 } from './config.js';
-import { clamp } from '../engine/math.js';
+import { clamp, TILE_SIZE } from '../engine/math.js';
 import { getLocalizedFactionDesc, getLocalizedFactionName, getLocalizedFactionShort } from '../i18n/catalogFormat.js';
 import { formatInteger, formatNumber, t } from '../i18n/format.js';
 import { formatPathBlockedReason } from '../i18n/simFormat.js';
@@ -134,6 +136,18 @@ function pushAlloyRateStat(stats: EntityStatRow[], effAlloy: number, baseRate: n
 }
 
 type EntityLike = UnitState | BuildingState;
+
+/** Source IDs let overlapping fields count a recipient exactly once. */
+function boostedBy(sim: SimulationLike, source: UnitState): number {
+  let count = 0;
+  const drones = sim as SimulationLike & Partial<Pick<Simulation, 'repairDrones' | 'unitRepairDrones'>>;
+  for (const units of [sim.units, drones.repairDrones, drones.unitRepairDrones]) {
+    for (const unit of units ?? []) {
+      if (unit.hp > 0 && sim.strategy?.getLeviathanAura?.(unit)?.sourceId === source.id) count++;
+    }
+  }
+  return count;
+}
 
 const round1 = (n: number): number => Math.round(n * 10) / 10;
 
@@ -271,7 +285,13 @@ export function getEntityInspectorData(
   const stratDir = sim.strategy?.getDirectiveBonuses?.(team) || null;
   const stratDoc = sim.strategy?.getDoctrineBonuses?.(team) || null;
   const stratAdj = buildingEntity ? sim.strategy?.getAdjacencyBonus?.(buildingEntity) || null : null;
-  const leviAura = unitEntity ? sim.strategy?.getLeviathanAura?.(unitEntity) || null : null;
+  // Do not expose a hidden command source through an enemy's modifiers or recipient count.
+  const viewer = sim.localTeam ?? sim.playerTeam ?? 0;
+  const ownView = viewer < 0 || team === viewer;
+  const leviAura =
+    unitEntity && (ownView || sim.isAllyTeam?.(team, viewer))
+      ? sim.strategy?.getLeviathanAura?.(unitEntity) || null
+      : null;
   const blueprintBuff = sim.strategy?.getBlueprintBuff?.(team) || null;
   const wonderBonus = sim.strategy?.getWonderBonuses?.(team) || null;
   const lockedDown = Boolean(buildingEntity && sim.strategy?.isBuildingLockedDown?.(buildingEntity));
@@ -683,6 +703,45 @@ export function getEntityInspectorData(
     }
   }
 
+  if (unitEntity && (unitEntity.type === 'logistics' || unitDef?.isLeviathan)) {
+    const radius = unitDef?.commandAuraRadius ?? LOGISTICS.radius;
+    stats.push({
+      id: 'supportRange',
+      label: t('uiHud.stats.label.range', undefined, 'RANGE'),
+      value: t('uiHud.info.unit.tiles', { value: radius / TILE_SIZE }, '{value} TILES'),
+      state: 'normal',
+      delta: '',
+    });
+    if (unitEntity.type === 'logistics') {
+      stats.push({
+        id: 'repair',
+        label: t('uiHud.info.stat.repair', undefined, 'REPAIR'),
+        value: `${LOGISTICS.droneCount} × ${LOGISTICS.healRate}/s`,
+        state: 'normal',
+        delta: '',
+      });
+    } else if (ownView) {
+      const count = boostedBy(sim, unitEntity);
+      stats.push({
+        id: 'boosted',
+        label: t('uiHud.support.boosted', undefined, 'BOOSTED'),
+        value: String(count),
+        state: count ? 'buff' : 'normal',
+        delta: '',
+      });
+      pushBadge(
+        buffs,
+        {
+          label: unitEntity.hasRelicId
+            ? t('uiHud.support.installed', undefined, 'Core installed')
+            : t('uiHud.support.sealed', undefined, 'Sealed reactor'),
+          kind: 'trait',
+        },
+        'aura'
+      );
+    }
+  }
+
   // Weapon / Combat stats
   const baseW = def.weapon || entity.weapon;
   const curW = entity.weapon || def.weapon;
@@ -985,7 +1044,7 @@ export function getEntityInspectorData(
       title: t('uiHud.stats.speedTitle', { base: baseSpeed }, `Move speed u/s (base ${baseSpeed})`),
     });
 
-    if (unitEntity.hasRelicId) {
+    if (unitEntity.hasRelicId && !unitDef.isLeviathan) {
       pushBadge(
         buffs,
         {
@@ -1085,11 +1144,18 @@ export function getEntityInspectorData(
     if ((stratDoc?.armorMult ?? 1.0) > 1.0) incomingMult /= stratDoc?.armorMult ?? 1.0;
     if ((leviAura?.armorMult ?? 1.0) > 1.0) {
       incomingMult /= leviAura?.armorMult ?? 1.0;
-      const leviName = titleCaseShort(getDefShort(UNITS.leviathan, factionId));
+      const source = typeof leviAura?.sourceId === 'number' ? sim.unitById?.get(leviAura.sourceId) : undefined;
+      const leviName = titleCaseShort(
+        getDefShort(UNITS.leviathan, source ? (sim.teams?.[source.team]?.faction ?? factionId) : factionId)
+      );
       pushBadge(
         buffs,
         {
-          label: t('uiHud.stats.badge.leviathanAura', { name: leviName }, `${leviName} Aura (+15% DMG & Armor)`),
+          label: t(
+            'uiHud.stats.badge.leviathanAura',
+            { name: leviName },
+            `${leviName} Aura (+30% DMG · −25% incoming)`
+          ),
           kind: 'buff',
         },
         'aura'

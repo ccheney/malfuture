@@ -81,7 +81,7 @@
   "comms.cue.wave_start.title": "ВОЛНА НА ПОДХОДЕ",
   "comms.cue.wave_start.subtitle": "Колонна противника прорывает периметр.",
   "comms.cue.wave_boss.title": "ЗАСЕЧЁН ЛЕВИАФАН",
-  "comms.cue.wave_boss.subtitle": "В сектор входит осадный Левиафан!",
+  "comms.cue.wave_boss.subtitle": "В сектор входит командная машина «Левиафан»!",
   "comms.cue.wave_event.title": "АНОМАЛИЯ В СЕКТОРЕ",
   "comms.cue.wave_event.subtitle": "На периметре зафиксировано особое событие.",
   "comms.cue.wave_cleared.title": "ВОЛНА ПОДАВЛЕНА",

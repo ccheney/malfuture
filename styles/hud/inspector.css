@@ -955,3 +955,41 @@
   animation: none !important;
   transition: none !important;
 }
+
+/* The shapes distinguish bay states even when team colours are remapped. */
+.logistics-bays:not([hidden]) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) repeat(3, minmax(52px, 0.58fr));
+  align-items: center;
+  gap: 5px;
+  margin-top: 2px;
+}
+
+.logistics-bays .bar-label {
+  overflow-wrap: anywhere;
+}
+
+.logistics-bay {
+  color: var(--chalk);
+  font-size: 11px;
+  text-align: center;
+  padding: 2px;
+  background: rgba(132, 190, 228, 0.12);
+  border-bottom: 2px solid currentColor;
+}
+
+.logistics-bay[data-state='repairing'] {
+  color: var(--acid-lime);
+}
+
+.logistics-bay[data-state='flying'] {
+  color: var(--voltaic);
+}
+
+.logistics-bay[data-state='disabled'] {
+  color: #ff8a78;
+}
+
+.logistics-bay[data-state='rebuild'] {
+  color: var(--amber);
+}

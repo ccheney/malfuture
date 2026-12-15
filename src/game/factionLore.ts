@@ -156,7 +156,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       factory: {
         name: 'Heavy War-Foundry',
         short: 'WAR FOUNDR',
-        desc: 'Assembles Furnace Haulers, Magnet-Crawlers, Gantry Flag-Rigs, Cybertrucks, Blast-Furnace Tanks, Anvil HK-Tanks, Rail-Howitzers, Six-Cell Hive-Trucks, Tesla-Goliath Mechs, Crucible Land-Ships, Union Crane-Haulers, Blower Air-Skiffs & Ironclad Juggernauts.',
+        desc: 'Assembles Furnace Haulers, Magnet-Crawlers, Gantry Flag-Rigs, Cybertrucks, Blast-Furnace Tanks, Anvil HK-Tanks, Rail-Howitzers, Six-Cell Hive-Trucks, Tesla-Goliath Mechs, Crucible Land-Ships, Union Crane-Haulers, Blower Air-Skiffs, Slagjaws & Ironclad Juggernauts.',
       },
       helipad: {
         name: 'Armored VTOL Deck',
@@ -216,7 +216,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       radar: {
         name: 'Steel Radar-Array',
         short: 'RADAR ARY',
-        desc: 'LEO uplink array unlocking Thermal Grid-Sweep [V], Blast-Trench Launchpad, Hex-Cell Launch Citadel, Copper Arc-Pylon & Arc-Welder Spiders.',
+        desc: 'LEO uplink array unlocking Thermal Grid-Sweep [V], Blast-Trench Launchpad, Hex-Cell Launch Citadel, Copper Arc-Pylon, Slagjaws & Arc-Welder Spiders.',
       },
       launchpad: {
         name: 'Blast-Trench Launchpad',
@@ -330,6 +330,11 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         short: 'MULE',
         desc: 'Unarmed transport for 4 infantry. Loaded radius 48u. Refuels for 25s after landing. Passengers die in a crash.',
       },
+      logistics: {
+        name: 'Slagjaw',
+        short: 'SLAGJAW',
+        desc: 'Unarmed tracked forge. Three armored Hammerhead drones rivet allied units and drones back together. Uses Alloy.',
+      },
       swarmer: {
         name: 'Six-Cell Hive-Truck',
         short: 'HIVE-TRUCK',
@@ -358,7 +363,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       leviathan: {
         name: 'Ironclad Juggernaut',
         short: 'IRONCLAD',
-        desc: 'Tier-4 Union command super-tank projecting an 11-tile Ironclad Aura (+15% ally DMG & armor) and dual heavy rail cannons.',
+        desc: 'Unarmed Union command crawler. Allies within 15 tiles deal 30% more damage and take 25% less. Heavy repair drones fly 20% faster.',
       },
     }),
     powers: Object.freeze({
@@ -580,7 +585,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       factory: {
         name: 'Gull-Wing Hangar',
         short: 'HANGAR',
-        desc: 'Fabricates Prism Siphon-Barges, Lattice Reclaimers, Arcology Carriers, Refractor Delta-Bikes, Helio-Lance Strikers, Obsidian Wraiths, Parabola Rail-Arcs, Prism Flat-Decks, Halo Null-Stalkers, Spectre Rail-Prongs, Tractor Siphon-Rigs, Refraction Darts & Monolith Apex-Arcs.',
+        desc: 'Fabricates Prism Siphon-Barges, Lattice Reclaimers, Arcology Carriers, Refractor Delta-Bikes, Helio-Lance Strikers, Obsidian Wraiths, Parabola Rail-Arcs, Prism Flat-Decks, Halo Null-Stalkers, Spectre Rail-Prongs, Tractor Siphon-Rigs, Refraction Darts, Shardspines & Monolith Apex-Arcs.',
       },
       helipad: {
         name: 'Diamond Stealth-Pad',
@@ -640,7 +645,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       radar: {
         name: 'Telemetry Needle-Spire',
         short: 'NEEDLE',
-        desc: 'Orbital vector uplink unlocking Optical Refraction Scan [V], Mass-Driver Launchpad, VLS Honeycomb Deck, Obsidian Halo-Pylon & Prism Gyro-Nodes.',
+        desc: 'Orbital vector uplink unlocking Optical Refraction Scan [V], Mass-Driver Launchpad, VLS Honeycomb Deck, Obsidian Halo-Pylon, Shardspines & Prism Gyro-Nodes.',
       },
       launchpad: {
         name: 'Mass-Driver Launchpad',
@@ -754,6 +759,11 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         short: 'MANTA',
         desc: 'Unarmed transport for 4 infantry. Loaded radius 48u. Refuels for 25s after landing. Passengers die in a crash.',
       },
+      logistics: {
+        name: 'Shardspine',
+        short: 'SHARDSPINE',
+        desc: 'Unarmed hover rig. Three armored Splinter drones seal cracks in allied units and drones with refracted light. Uses Alloy.',
+      },
       swarmer: {
         name: 'Prism Flat-Deck',
         short: 'FLAT-DECK',
@@ -782,7 +792,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       leviathan: {
         name: 'Monolith Apex-Arc',
         short: 'APEX-ARC',
-        desc: 'Tier-4 obsidian command vessel radiating an 11-tile Apex-Arc Aura (+15% ally DMG & armor) and twin rail cannons.',
+        desc: 'Unarmed obsidian command vessel. Allies within 15 tiles deal 30% more damage and take 25% less. Heavy repair drones fly 20% faster.',
       },
     }),
     powers: Object.freeze({
@@ -1004,7 +1014,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       factory: {
         name: 'Ribcage Bio-Forge',
         short: 'BIO-FORGE',
-        desc: 'Spawns Myriapod Grazers, Carrion Scarabs, Brood Matriarchs, Locust Skimmers, Acid-Belchers, Karkinos Crushers, Spore-Mortar Arachnids, Brood-Mother Carriers, Synapse Arc-Striders, Maw-Titans, Graft-Beetles, Acid-Striders & Sovereign Hive-Titans.',
+        desc: 'Spawns Myriapod Grazers, Carrion Scarabs, Brood Matriarchs, Locust Skimmers, Acid-Belchers, Karkinos Crushers, Spore-Mortar Arachnids, Brood-Mother Carriers, Synapse Arc-Striders, Maw-Titans, Graft-Beetles, Acid-Striders, Goreweavers & Sovereign Hive-Titans.',
       },
       helipad: {
         name: 'Chitin Perch-Roost',
@@ -1064,7 +1074,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       radar: {
         name: 'Neural Cortex-Spire',
         short: 'CORTEX',
-        desc: 'Telepathic sensory spire unlocking Pheromone Echolocation [V], Spore-Thruster Cradle, Brood-Mound Hive, Bio-Conduit Spire & Weaver Mites.',
+        desc: 'Telepathic sensory spire unlocking Pheromone Echolocation [V], Spore-Thruster Cradle, Brood-Mound Hive, Bio-Conduit Spire, Goreweavers & Weaver Mites.',
       },
       launchpad: {
         name: 'Spore-Thruster Cradle',
@@ -1178,6 +1188,11 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         short: 'BEETLE',
         desc: 'Unarmed transport for 4 infantry. Loaded radius 48u. Refuels for 25s after landing. Passengers die in a crash.',
       },
+      logistics: {
+        name: 'Goreweaver',
+        short: 'GOREWEAVER',
+        desc: 'Unarmed six-legged symbiont. Three armored Marrow Tick drones seal damage to allied units and drones with resin. Uses Alloy.',
+      },
       swarmer: {
         name: 'Brood-Mother Carrier',
         short: 'BROOD-MTHR',
@@ -1206,7 +1221,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       leviathan: {
         name: 'Sovereign Hive-Titan',
         short: 'HIVE-TITAN',
-        desc: 'Tier-4 apex brood behemoth radiating an 11-tile Hive-Titan Aura (+15% ally DMG & armor) and twin bio-rail jaws.',
+        desc: 'Unarmed command organism. Allies within 15 tiles deal 30% more damage and take 25% less. Heavy repair drones fly 20% faster.',
       },
     }),
     powers: Object.freeze({
@@ -1428,7 +1443,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       factory: {
         name: 'Hovercraft Works',
         short: 'HOVERWKS',
-        desc: 'Zero-friction assembly works fabricating Auric Assay-Rigs, Asset Liquidators, Executive Charter-Rigs, Outrider Coupes, Solaris Sweepers, Centurion Hover-Tanks, Archon Siege-Walkers, Regent Drone-Barges, Nullifier Arbitrators, Hyperion Mag-Rails, Claims Recovery-Rigs, Valkyrie Skimmers & Sovereign Dreadnoughts.',
+        desc: 'Zero-friction assembly works fabricating Auric Assay-Rigs, Asset Liquidators, Executive Charter-Rigs, Outrider Coupes, Solaris Sweepers, Centurion Hover-Tanks, Archon Siege-Walkers, Regent Drone-Barges, Nullifier Arbitrators, Hyperion Mag-Rails, Claims Recovery-Rigs, Valkyrie Skimmers, Praetors & Sovereign Dreadnoughts.',
       },
       helipad: {
         name: 'Stratolifter Deck',
@@ -1488,7 +1503,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       radar: {
         name: 'Orbital Telemetry Spire',
         short: 'TELEMETRY',
-        desc: 'Orbital satellite telemetry spire unlocking LEO Compliance Sweep [V], Orbital Starshield Port, Swarm Intercept Nest, Ion Suppression Obelisk & Hostile Auditors.',
+        desc: 'Orbital satellite telemetry spire unlocking LEO Compliance Sweep [V], Orbital Starshield Port, Swarm Intercept Nest, Ion Suppression Obelisk, Praetors & Hostile Auditors.',
       },
       launchpad: {
         name: 'Orbital Starshield Port',
@@ -1602,6 +1617,11 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         short: 'BARGE',
         desc: 'Unarmed transport for 4 infantry. Loaded radius 48u. Refuels for 25s after landing. Passengers die in a crash.',
       },
+      logistics: {
+        name: 'Praetor',
+        short: 'PRAETOR',
+        desc: 'Unarmed hover platform. Three armored Lictor drones press new armor onto allied units and drones. Uses Alloy.',
+      },
       swarmer: {
         name: 'Regent Drone-Barge',
         short: 'REGENT',
@@ -1630,7 +1650,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       leviathan: {
         name: 'Sovereign Dreadnought',
         short: 'SOVEREIGN',
-        desc: 'Tier-4 Sovereign Dreadnought projecting an 11-tile Sovereign Aura (+15% ally DMG & armor) and dual orbital cannons.',
+        desc: 'Unarmed orbital command ship. Allies within 15 tiles deal 30% more damage and take 25% less. Heavy repair drones fly 20% faster.',
       },
     }),
     powers: Object.freeze({
@@ -1852,7 +1872,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       factory: {
         name: 'Diesel War-Garage',
         short: 'GARAGE',
-        desc: 'Builds Guzzler Dozers, Junk-Picker Rigs, Nomad Land-Trains, Dune-Ripper Technicals, Afterburner Halftracks, Brawler Diesel-Tanks, Thunderhead Howitzers, Buzzsaw Cage-Trucks, Spark-Stomper Rigs, Rail-Buster Halftracks, Heavy Salvage Tow-Rigs, Dust-Skiff Hovers & Rust-Crown War-Rigs.',
+        desc: 'Builds Guzzler Dozers, Junk-Picker Rigs, Nomad Land-Trains, Dune-Ripper Technicals, Afterburner Halftracks, Brawler Diesel-Tanks, Thunderhead Howitzers, Buzzsaw Cage-Trucks, Spark-Stomper Rigs, Rail-Buster Halftracks, Heavy Salvage Tow-Rigs, Dust-Skiff Hovers, Pit Bosses & Rust-Crown War-Rigs.',
       },
       helipad: {
         name: 'Rotor-Scrap Pad',
@@ -1912,7 +1932,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       radar: {
         name: 'Rig-Mast Dish Tower',
         short: 'RIG-MAST',
-        desc: 'Tall convoy radar mast unlocking Scrap-Dish Ping [V], Scrap-Gantry Launchpad, Rivet-Drone Cage, Arc-Coil Tesla Rig & Wrench-Rats.',
+        desc: 'Tall convoy radar mast unlocking Scrap-Dish Ping [V], Scrap-Gantry Launchpad, Rivet-Drone Cage, Arc-Coil Tesla Rig, Pit Bosses & Wrench-Rats.',
       },
       launchpad: {
         name: 'Scrap-Gantry Launchpad',
@@ -2026,6 +2046,11 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
         short: 'SKYBUS',
         desc: 'Unarmed transport for 4 infantry. Loaded radius 48u. Refuels for 25s after landing. Passengers die in a crash.',
       },
+      logistics: {
+        name: 'Pit Boss',
+        short: 'PIT BOSS',
+        desc: 'Unarmed convoy workshop. Three armored Chain Dog drones weld patches onto allied units and drones. Uses Alloy.',
+      },
       swarmer: {
         name: 'Buzzsaw Cage-Truck',
         short: 'BUZZSAW',
@@ -2054,7 +2079,7 @@ export const FACTION_LORE: Readonly<Record<FactionId, FactionLorePack>> = Object
       leviathan: {
         name: 'Rust-Crown War-Rig',
         short: 'WAR-RIG',
-        desc: 'Tier-4 Nomad land-fortress projecting an 11-tile War-Rig Aura (+15% ally DMG & armor) and twin siege cannons.',
+        desc: 'Unarmed convoy command fortress. Allies within 15 tiles deal 30% more damage and take 25% less. Heavy repair drones fly 20% faster.',
       },
     }),
     powers: Object.freeze({

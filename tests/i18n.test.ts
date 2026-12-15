@@ -6,8 +6,11 @@ import { join, resolve } from 'node:path';
 import middleware, { resolveMiddlewareTarget } from '../middleware.js';
 import { shouldCopyStaticAsset } from '../vite.config.js';
 import { MAPS, SIM_DT } from '../src/game/config.js';
+import { FACTION_LORE, PLAYABLE_FACTIONS } from '../src/game/factionLore.js';
+import { parseVoiceCommand } from '../src/game/voiceCommander.js';
 import { ARCHETYPE_THEMES } from '../src/game/map/mapThemes.js';
 import { localizeHtmlDocument, localizeManifest } from '../src/i18n/buildHtml.js';
+import { getVoiceGrammar } from '../src/i18n/voiceGrammar.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { computeSimCheckpointHash, type ReplaySimLike } from '../src/game/replayManager.js';
 import { formatSimTextFallback, popupText, SIM_TEXT_TEMPLATES, simText } from '../src/game/simTextKeys.js';
@@ -610,6 +613,50 @@ test('build-time HTML/manifest localizer and slim per-locale Tauri asset filter 
       shouldCopyStaticAsset(join(assetsDir, `sfx/voices/${other}/ironbloom/unit_ready.mp3`), assetsDir, null),
       true
     );
+  }
+});
+
+test('all locales distinguish the five logistics rigs and drones and show the fleet command bonuses', async () => {
+  for (const locale of SUPPORTED_LOCALES) {
+    const catalog = await loadLocaleCatalog(locale);
+    const rigs = new Set<string>();
+    const drones = new Set<string>();
+    for (const faction of PLAYABLE_FACTIONS) {
+      const prefix = `lore.${faction}.unit`;
+      rigs.add(catalog[`${prefix}.logistics.name`]);
+      drones.add(catalog[`${prefix}.logistics.drone`]);
+      const desc = catalog[`${prefix}.leviathan.desc`];
+      for (const value of ['15', '30', '25', '20']) {
+        assert.ok(desc.includes(value), `${locale} ${faction} missing command value ${value}`);
+      }
+      if (locale === 'en') {
+        const units = FACTION_LORE[faction].units;
+        assert.equal(catalog[`${prefix}.logistics.desc`], units.logistics.desc);
+        assert.equal(desc, units.leviathan.desc);
+      }
+    }
+    assert.equal(rigs.size, PLAYABLE_FACTIONS.length, locale);
+    assert.equal(drones.size, PLAYABLE_FACTIONS.length, locale);
+  }
+});
+
+test('localized spoken production orders recognize support roles and faction names', async () => {
+  try {
+    for (const locale of SUPPORTED_LOCALES) {
+      await setLocaleForTest(locale);
+      const grammar = getVoiceGrammar(locale);
+      for (const type of ['logistics', 'leviathan']) {
+        const aliases = grammar.unitAliases.filter(([, id]) => id === type).map(([alias]) => alias);
+        assert.ok(aliases.length > 0, `${locale} ${type} lacks a voice alias`);
+        const names = PLAYABLE_FACTIONS.map((f) => t(`lore.${f}.unit.${type}.name`));
+        for (const name of [...aliases, ...names]) {
+          const command = `${grammar.verbs.train[0]} ${name}`;
+          assert.equal(parseVoiceCommand(command)?.params.unitType, type, `${locale} ${command}`);
+        }
+      }
+    }
+  } finally {
+    await initI18n({ locale: 'en', applyDom: false });
   }
 });
 

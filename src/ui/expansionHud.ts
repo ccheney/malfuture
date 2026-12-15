@@ -2163,6 +2163,7 @@ export class ExpansionHud extends CachedDomController {
 
         // 1. Relic Carrier badge + DROP CORE button
         const carriers = selectedUnits.filter((u) => {
+          if (u.type === 'leviathan') return false;
           if (u.hasRelicId != null && u.hasRelicId !== false) return true;
           return Boolean(relicSys?.getUnitRelic?.(u.id));
         });

@@ -81,7 +81,7 @@
   "comms.cue.wave_start.title": "OLEADA ENTRANTE",
   "comms.cue.wave_start.subtitle": "Columna hostil rompiendo el perímetro.",
   "comms.cue.wave_boss.title": "LEVIATÁN DETECTADO",
-  "comms.cue.wave_boss.subtitle": "¡Leviatán de asedio entrando en el sector!",
+  "comms.cue.wave_boss.subtitle": "¡El vehículo de mando Leviatán entra en el sector!",
   "comms.cue.wave_event.title": "ANOMALÍA DEL SECTOR",
   "comms.cue.wave_event.subtitle": "Evento táctico detectado en el perímetro.",
   "comms.cue.wave_cleared.title": "OLEADA NEUTRALIZADA",

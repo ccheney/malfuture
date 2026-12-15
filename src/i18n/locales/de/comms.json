@@ -81,7 +81,7 @@
   "comms.cue.wave_start.title": "WELLE IM ANMARSCH",
   "comms.cue.wave_start.subtitle": "Feindkolonne durchbricht den Perimeter.",
   "comms.cue.wave_boss.title": "LEVIATHAN GEORTET",
-  "comms.cue.wave_boss.subtitle": "Apex-Belagerungs-Leviathan betritt den Sektor!",
+  "comms.cue.wave_boss.subtitle": "Leviathan-Kommandofahrzeug fährt in den Sektor ein!",
   "comms.cue.wave_event.title": "SEKTOR-ANOMALIE",
   "comms.cue.wave_event.subtitle": "Schlachtfeldereignis im Randsektor erkannt.",
   "comms.cue.wave_cleared.title": "WELLE AUSGESCHALTET",

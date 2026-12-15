@@ -81,7 +81,7 @@
   "comms.cue.wave_start.title": "敌军波次来袭",
   "comms.cue.wave_start.subtitle": "敌方纵队正强行突破外围防线。",
   "comms.cue.wave_boss.title": "侦测到利维坦",
-  "comms.cue.wave_boss.subtitle": "巅峰攻城利维坦已闯入战区！",
+  "comms.cue.wave_boss.subtitle": "利维坦指挥车已进入战区！",
   "comms.cue.wave_event.title": "战区异常",
   "comms.cue.wave_event.subtitle": "外围战区侦测到突发战场事件。",
   "comms.cue.wave_cleared.title": "波次已肃清",

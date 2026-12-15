@@ -81,7 +81,7 @@
   "comms.cue.wave_start.title": "敵ウェーブ接近",
   "comms.cue.wave_start.subtitle": "敵性縦隊が防衛外周へ突入。",
   "comms.cue.wave_boss.title": "リヴァイアサン出現",
-  "comms.cue.wave_boss.subtitle": "超重攻城兵器リヴァイアサンがセクターに進入！",
+  "comms.cue.wave_boss.subtitle": "指揮車両リヴァイアサンがセクターに進入！",
   "comms.cue.wave_event.title": "セクター異常発生",
   "comms.cue.wave_event.subtitle": "外周セクターで戦場異変を検知。",
   "comms.cue.wave_cleared.title": "ウェーブ殲滅完了",

@@ -203,7 +203,9 @@ test('observer host can launch an AI-only room', () => {
   assert.equal(computeRoomReadySummary([{ type: 'human', ready: true }, ai()]).allReady, true);
 });
 
-test('ARMY counts armed units only, the same set F2 selects', () => {
+test('ARMY and F2 include the fighting line and both mobile support roles', () => {
+  assert.equal(isArmyUnit({ type: 'leviathan', hp: 12000 }), true);
+  assert.equal(isArmyUnit({ type: 'logistics', hp: 1000 }), true);
   assert.equal(isArmyUnit({ type: 'salvager', hp: 300, isSalvager: true }), false, 'salvage crawler');
   assert.equal(isArmyUnit({ type: 'harvester', hp: 300 }), false);
   assert.equal(isArmyUnit({ type: 'towrig', hp: 500 }), false, 'crane hauler is non-combat support');

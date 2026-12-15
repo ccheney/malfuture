@@ -49,6 +49,10 @@
         "name": "Rivet-Hind VTOL",
         "short": "RIVET-HIND"
       },
+      "logistics": {
+        "name": "Slagjaw",
+        "short": "SLAGJAW"
+      },
       "swarmer": {
         "name": "Six-Cell Hive-Truck",
         "short": "HIVE-TRUCK"
@@ -329,6 +333,10 @@
       "gunship": {
         "name": "Mirage Wing-VTOL",
         "short": "MIRAGE"
+      },
+      "logistics": {
+        "name": "Shardspine",
+        "short": "SHARDSPINE"
       },
       "swarmer": {
         "name": "Prism Flat-Deck",
@@ -611,6 +619,10 @@
         "name": "Venom-Wasp",
         "short": "VENOM-WASP"
       },
+      "logistics": {
+        "name": "Goreweaver",
+        "short": "GOREWEAVER"
+      },
       "swarmer": {
         "name": "Brood-Mother Carrier",
         "short": "BROOD-MTHR"
@@ -892,6 +904,10 @@
         "name": "Seraph Gunship",
         "short": "SERAPH"
       },
+      "logistics": {
+        "name": "Praetor",
+        "short": "PRAETOR"
+      },
       "swarmer": {
         "name": "Regent Drone-Barge",
         "short": "REGENT"
@@ -1172,6 +1188,10 @@
       "gunship": {
         "name": "Junk-Wasp Gyro",
         "short": "JUNK-GYRO"
+      },
+      "logistics": {
+        "name": "Pit Boss",
+        "short": "PIT BOSS"
       },
       "swarmer": {
         "name": "Buzzsaw Cage-Truck",

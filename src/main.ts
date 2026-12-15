@@ -98,6 +98,8 @@ import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
 import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
 import { getSceneKitLore } from './game/mapObjects.js';
 import { resolveSkirmishSeed } from './game/map/constants.js';
+import { commandCoreOffer, queuedPopulation } from './game/sim/commandCore.js';
+import { acceptsStance } from './ui/supportHud.js';
 import { LEGACY_BUS_CUES } from './game/sim/economy.js';
 import { Simulation, validateSavedMatchPayload, type SimBuildingState, type SimUnitState } from './game/simulation.js';
 import {
@@ -4097,6 +4099,11 @@ async function main(): Promise<void> {
       const cat = def?.category || 'droid';
       const batch = event?.shiftKey ? 5 : 1;
       const activeSim = sim;
+      const commandOffer = type === 'leviathan' ? commandCoreOffer(sim, localTeam) : null;
+      if (commandOffer?.coreId === null) {
+        hud.showToast?.(t('uiHud.ascendance.needCore', undefined, 'Need 1 Core'), 2200);
+        return;
+      }
       const notifyUnitShortfall = () => {
         if (def && activeSim.hasPrereqs(localTeam, def.prereq)) {
           pushFundsToast('unit', def, team.faction);
@@ -4124,7 +4131,8 @@ async function main(): Promise<void> {
             if (isOptimisticQueueEntry(item) && nowMs - (item._optCreatedAt ?? 0) < OPTIMISTIC_QUEUE_TTL_MS) {
               pendingVtx += item._optCost ?? 0;
               pendingAlloy += item._optAlloy ?? 0;
-              if (qName === 'droid' || qName === 'vehicle') pendingPop += UNITS[item.type || '']?.popCost ?? 1;
+              if (qName === 'droid' || qName === 'vehicle')
+                pendingPop += queuedPopulation(item, UNITS[item.type || '']?.popCost ?? 1);
               if (item.type === 'mcv' || UNITS[item.type || '']?.isMcv) pendingMcv++;
             }
           }
@@ -4134,7 +4142,7 @@ async function main(): Promise<void> {
           : { vtx: 0, alloy: 0 };
         let remCredits = (team.credits ?? 0) - pendingVtx;
         let remAlloy = (team.alloy ?? 0) - pendingAlloy;
-        const popCost = def?.popCost ?? 1;
+        const popCost = commandOffer?.popCost ?? def?.popCost ?? 1;
         const pop = typeof sim.getPopUsage === 'function' ? sim.getPopUsage(localTeam) : null;
         let remPop = pop ? pop.cap - (pop.used + pop.queued + pendingPop) : 999;
         // Without a yard the host lets one MCV past the cap (isMcvPopCapExempt); a pending one uses it up.
@@ -4142,6 +4150,8 @@ async function main(): Promise<void> {
         const canPrereqs = def ? sim.hasPrereqs(localTeam, def.prereq) : false;
         let queued = 0;
         for (let i = 0; i < batch; i++) {
+          const coreId = type === 'leviathan' ? commandCoreOffer(sim, localTeam).coreId : undefined;
+          if (coreId === null) break;
           const ackP = sendGuestOptimisticCommand('trainUnit', { type, category: cat });
           if (
             !isObserving() &&
@@ -4151,15 +4161,20 @@ async function main(): Promise<void> {
             Array.isArray(q) &&
             remCredits >= effCost.vtx &&
             remAlloy >= effCost.alloy &&
-            (remPop >= popCost || mcvExemptLeft > 0)
+            (!popCost || remPop >= popCost || mcvExemptLeft > 0)
           ) {
             remCredits -= effCost.vtx;
             remAlloy -= effCost.alloy;
-            if (remPop >= popCost) remPop -= popCost;
+            if (!popCost || remPop >= popCost) remPop -= popCost;
             else mcvExemptLeft--;
             const pending = pushOptimisticQueueEntry(
               q,
-              { type, progress: 0, buildTime: def.buildTime || 6 },
+              {
+                type,
+                progress: 0,
+                buildTime: def.buildTime || 6,
+                ...(coreId !== undefined && { commandCoreId: coreId }),
+              },
               { nowMs, cost: effCost.vtx, alloy: effCost.alloy }
             );
             void ackP?.then((ack) =>
@@ -4171,7 +4186,7 @@ async function main(): Promise<void> {
         if (queued > 0) {
           audio.playBuildStart();
         } else if (def && canPrereqs) {
-          if (pop && remPop < popCost) {
+          if (popCost > 0 && pop && remPop < popCost) {
             hud.showToast?.(t('uiFront.main.popCapReached', undefined, 'Population cap reached'), 2200);
           } else {
             notifyUnitShortfall();
@@ -5756,8 +5771,7 @@ async function main(): Promise<void> {
       if (!sim) return;
       const localTeam = getLocalTeam();
       const units = sim.units.filter(
-        (u) =>
-          u && u.hp > 0 && u.team === localTeam && Boolean(UNITS[u.type]?.weapon) && uiState.selectedIds.includes(u.id)
+        (u) => u && u.hp > 0 && u.team === localTeam && acceptsStance(u.type) && uiState.selectedIds.includes(u.id)
       );
       if (units.length === 0) return;
       const ids = units.map((u) => u.id);
@@ -7293,6 +7307,8 @@ async function main(): Promise<void> {
           case 'wall_upgrade':
           case 'scrap_sift':
           case 'repair_weld':
+          case 'logistics_lock':
+          case 'logistics_down':
           case 'shield_break':
           case 'relay_capture':
           case 'cache_pickup':

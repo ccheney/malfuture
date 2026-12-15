@@ -81,7 +81,7 @@
   "comms.cue.wave_start.title": "WAVE INBOUND",
   "comms.cue.wave_start.subtitle": "Hostile column breaching perimeter.",
   "comms.cue.wave_boss.title": "LEVIATHAN DETECTED",
-  "comms.cue.wave_boss.subtitle": "Apex siege Leviathan entering sector!",
+  "comms.cue.wave_boss.subtitle": "Leviathan command vehicle entering the sector!",
   "comms.cue.wave_event.title": "SECTOR ANOMALY",
   "comms.cue.wave_event.subtitle": "Battlefield event detected in perimeter sector.",
   "comms.cue.wave_cleared.title": "WAVE NEUTRALIZED",

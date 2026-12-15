@@ -5,7 +5,7 @@
  *   command biasing so zero audio/transcripts leave the player's machine.
  * - Exposes a pure, deterministic `parseVoiceCommand(transcript)` helper for
  *   tactical RTS command parsing (selection, camera, build, train, powers, system)
- *   across all 7 launch locales (`en`, `zh-CN`, `ru`, `de`, `es`, `ko`, `ja`).
+ *   across all supported locales.
  * - Handles unavailable APIs, missing local language packs, and permission
  *   denials gracefully with zero thrown errors.
  */
@@ -100,6 +100,8 @@ function buildLoreAliasList(
   genericPhrases: readonly string[]
 ): readonly VoiceAliasRow[] {
   const targets = new Map<string, { id: string; label: string } | 'shared'>();
+  const catalogCategory = { buildings: 'building', units: 'unit', powers: 'power' }[category];
+  const localized = locale !== 'en' && locale === getContentLocale();
   const add = (phrase: string, id: string, label: string) => {
     const clean = normalizeAliasPhrase(phrase);
     const isCjkOrHangul = CJK_NO_SPACE_RE.test(clean) || HANGUL_RE.test(clean);
@@ -117,9 +119,9 @@ function buildLoreAliasList(
       if (words.length >= 3) add(words.slice(-2).join(' '), id, entry.name);
       add(entry.short, id, entry.name);
 
-      if (locale !== 'en') {
-        const nameKey = `lore.${fid}.${category}.${id}.name`;
-        const shortKey = `lore.${fid}.${category}.${id}.short`;
+      if (localized) {
+        const nameKey = `lore.${fid}.${catalogCategory}.${id}.name`;
+        const shortKey = `lore.${fid}.${catalogCategory}.${id}.short`;
         const locName = hasKey(nameKey) ? t(nameKey) : '';
         const locShort = hasKey(shortKey) ? t(shortKey) : '';
         if (locName && locName !== entry.name) {
