@@ -78,8 +78,7 @@ test('each first playthrough reaches the ending without repeating a recording or
         const label = option + ' ' + JSON.stringify(branch);
         const recordings = new Set<string>();
         const pictures = new Map<string, string>();
-        const finale = route.indexOf('last-mile');
-        for (const [index, id] of route.entries()) {
+        for (const id of route) {
           assert(!recordings.has(id), `${label} repeats scene ${id}`);
           recordings.add(id);
           covered.add(id);
@@ -87,8 +86,6 @@ test('each first playthrough reaches the ending without repeating a recording or
           assert.equal(shots[0]?.startMs, 0, `${label} has no opening picture for ${id}`);
           for (const { art } of shots) {
             const file = storyArt(art).split('/').at(-1)!;
-            // The old finale reuses JPEGs. Check every replacement as soon as it ships.
-            if (index >= finale && file.endsWith('.jpg')) continue;
             const source = originals.get(file);
             assert(source, `Missing source for ${file}`);
             assert(!pictures.has(source), `${label} reuses ${pictures.get(source)} in ${id} (${file})`);

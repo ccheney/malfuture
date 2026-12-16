@@ -158,12 +158,7 @@ test('opposite witnesses keep the same actors on the moving train, scale camera 
   cueShot('rustborn-09', 'polished flank', '30', 'sunday', 'skimmer');
 });
 
-// Legacy JPEG cuts have no casting data. A single WebP from either group
-// activates every continuity check for that group, including missing shots.
-const legacyWorld = !shots.some((s) => s.group === 'world') && storyArt('nine-platform').endsWith('.jpg');
-const legacyFinale = !shots.some((s) => s.group === 'finale') && storyArt('finding-a-name').endsWith('.jpg');
-
-test.skipIf(legacyWorld)('the same driver returns after the flood and Night Service has one shared face', () => {
+test('the same driver returns after the flood and Night Service has one shared face', () => {
   cueShot('of-01-red-bathing-cap', 'night shift', 'w-red-bathing-cap', 'nine-driver');
   cueShot('of-01-red-bathing-cap', 'cap on the mirror', 'w-mirror', 'nine-driver');
   cueShot('of-04-anyone-for-the-baths', 'empty seats', 'w-anyone', 'nine-driver');
@@ -173,7 +168,7 @@ test.skipIf(legacyWorld)('the same driver returns after the flood and Night Serv
   cueShot('b3-06-very-big-car-june', 'Morning, Director', 'w-clear', 'sweep');
 });
 
-test.skipIf(legacyWorld)('Night Service cuts to the actual speaker for every player and reply', () => {
+test('Night Service cuts to the actual speaker for every player and reply', () => {
   const portraits: Record<CampaignCommandId, string> = {
     ironbloom: 'forty-seven',
     glassbone: 'prism',
@@ -208,7 +203,6 @@ test('the last carriers match the same transfers in the field and on the freight
   cueShot('rustborn-09', 'gold skimmer pulls alongside', 'r-transfer', 'skimmer');
   cueShot('aurelia-09', 'take the Bell across', 'a-bell', 'skimmer');
   cueShot('ironbloom-09', 'Striker takes the Bell', 'striker-bell', 'striker');
-  if (legacyFinale) return;
   // Match the relay by recipient. A pickup can change the case, plate or
   // background reference while preserving who carries or witnesses the load.
   const handoffs = new Map([
@@ -236,7 +230,6 @@ test('the welder keeps all four legs until the bearing breaks and never regains 
     const wrongBody = afterBreak ? 'tack' : 'hurt';
     assert(!references(row).includes(wrongBody), `${row.scene} / ${row.shot} cannot use ${wrongBody}`);
   }
-  if (legacyFinale) return;
   cueShot('yard-4', 'riding the rings', 'z-oval', 'tack');
   cueShot('yard-4', 'spare into place', 'z-spare', 'tack');
   cueShot('yard-4', 'one whole turn', 'z-true');
@@ -247,22 +240,19 @@ test('the welder keeps all four legs until the bearing breaks and never regains 
   cueShot('after-ironbloom-lost', 'three legs short', 'z-steady', 'hurt');
 });
 
-test.skipIf(legacyFinale)(
-  'the closing recollections return to a single housing before June moves to the window',
-  () => {
-    for (const [scene, memory, window] of [
-      ['after-aurelia', 'z-shared', 'z-long-cord'],
-      ['after-aurelia-children', 'z-before', 'z-green-seat'],
-    ] as const) {
-      cueShot(scene, 'same gold face', memory, 'shared-face');
-      cueShot(scene, 'phone cord', window, 'june');
-    }
-    cueShot('after-chitin', 'six extra legs', 'z-twelve', 'tik');
-    cueShot('after-chitin-nursery', 'six too many', 'z-squeeze', 'tik');
+test('the closing recollections return to a single housing before June moves to the window', () => {
+  for (const [scene, memory, window] of [
+    ['after-aurelia', 'z-shared', 'z-long-cord'],
+    ['after-aurelia-children', 'z-before', 'z-green-seat'],
+  ] as const) {
+    cueShot(scene, 'same gold face', memory, 'shared-face');
+    cueShot(scene, 'phone cord', window, 'june');
   }
-);
+  cueShot('after-chitin', 'six extra legs', 'z-twelve', 'tik');
+  cueShot('after-chitin-nursery', 'six too many', 'z-squeeze', 'tik');
+});
 
-test.skipIf(legacyFinale)('passenger shots and personal outcomes stay on their own side of each choice', () => {
+test('passenger shots and personal outcomes stay on their own side of each choice', () => {
   const lifts: Record<string, string> = {
     'ironbloom-lift-dies': 'z-pass-hot',
     'ironbloom-lift-shop': 'z-late-clamp',

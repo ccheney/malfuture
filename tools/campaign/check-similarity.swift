@@ -8,7 +8,7 @@ import Vision
 
 let usage = """
   swift tools/campaign/check-similarity.swift OUTPUT_DIR [IMAGE_DIR ...]
-  Recursively compare JPEGs and PNGs. Defaults to assets/campaign/broadcasts.
+  Recursively compare WebP, JPEG and PNG images. Defaults to assets/campaign/broadcasts.
   Writes pairs.pdf and report.json. Review similar compositions by eye.
   Exit 1 for byte duplicates, 2 for errors, 0 otherwise.
   """
@@ -134,10 +134,10 @@ func scan(_ directories: [String]) throws -> [Photo] {
       )
     else { throw Failure("Cannot read \(directory)") }
     let urls = files.compactMap { $0 as? URL }.filter {
-      ["png", "jpg", "jpeg"].contains($0.pathExtension.lowercased())
+      ["webp", "png", "jpg", "jpeg"].contains($0.pathExtension.lowercased())
     }
     if let readError { throw readError }
-    guard !urls.isEmpty else { throw Failure("No JPEGs or PNGs in \(directory)") }
+    guard !urls.isEmpty else { throw Failure("No WebP, JPEG or PNG images in \(directory)") }
     let prefix = directories.count == 1 ? "" : "\(index + 1)-\(root.lastPathComponent)/"
     for url in urls.sorted(by: { $0.path < $1.path }) {
       guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true,

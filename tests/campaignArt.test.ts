@@ -5,7 +5,6 @@ import { join, resolve } from 'node:path';
 import { test } from 'vite-plus/test';
 import pictureCuts from '../src/game/campaign/broadcasts/pictureCuts.json';
 import sceneCuts from '../src/game/campaign/broadcasts/sceneCuts.json';
-import legacyStills from '../src/game/campaign/broadcasts/legacyStills.json';
 import { storyArt } from '../src/ui/campaignPictures.js';
 
 const root = resolve(import.meta.dirname, '..');
@@ -22,7 +21,6 @@ type Picture = {
 };
 const read = (name: string) => JSON.parse(readFileSync(join(root, name), 'utf8'));
 const ledger: Picture[] = read('docs/campaign/visual-provenance.json').images;
-const legacy = new Set<string>(legacyStills);
 
 test('every cinematic cut resolves to the checked-in art it was reviewed against', () => {
   const files = new Map(ledger.map((r) => [r.file, r]));
@@ -44,7 +42,7 @@ test('every cinematic cut resolves to the checked-in art it was reviewed against
     assert.equal(hash, r.sha256, name);
     assert(!outputs.has(hash), name);
     outputs.add(hash);
-    if (name.endsWith('.jpg')) continue;
+    assert(name.endsWith('.webp'), name);
     assert(!sources.has(r.sourceSha256), name);
     sources.add(r.sourceSha256);
     assert(!jobs.has(r.job), name);
@@ -68,7 +66,6 @@ test('every cinematic cut resolves to the checked-in art it was reviewed against
       const name = storyArt(art).split('/').at(-1)!;
       const row = files.get(name);
       assert(row, name);
-      if (legacy.has(art)) continue;
       assert(!used.has(art), 'Repeated shot ' + art);
       used.add(art);
       assert.equal(row.scene, scene, name);
@@ -80,5 +77,5 @@ test('every cinematic cut resolves to the checked-in art it was reviewed against
       }
     }
   }
-  assert.equal(used.size + legacy.size, files.size);
+  assert.equal(used.size, files.size);
 });

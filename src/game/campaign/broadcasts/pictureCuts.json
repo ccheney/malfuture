@@ -834,200 +834,305 @@
     [6, "w-clear"]
   ],
   "last-mile": [
-    [0, "glassbone-core"],
-    [3, "filter-handoff"],
-    [5, "rustborn-ramp"],
-    [6, "aurelia-pier"],
-    [8, "ironbloom-bridge"],
-    [10, "yard"],
-    [13, "of-04-anyone-for-the-baths"],
-    [16, "fare-transfer"],
-    [18, "hearing-well"],
-    [20, "nine-flood"],
-    [22, "striker-tray"]
+    [0, "z-departure"],
+    [1, "z-missing-route"],
+    [3, "z-hushed"],
+    [5, "z-passing-place"],
+    [6, "z-surf"],
+    [7, "z-sheet-gold"],
+    [9, "z-small-courier"],
+    [10, "z-white-line"],
+    [11, "z-on-watch"],
+    [13, "z-fare"],
+    [16, "z-tonnage"],
+    [17, "z-deposit"],
+    [19, "z-water-bend"],
+    [21, "z-doors"],
+    [22, "z-ticket"],
+    [23, "z-lamp-hill"]
   ],
   "yard-1": [
-    [0, "yard"],
-    [2, "yard-lathe"]
+    [0, "z-receiving"],
+    [1, "z-task-light"],
+    [2, "z-turning"],
+    [4, "z-first-wheels"]
   ],
   "yard-2": [
-    [0, "yard-lathe"],
-    [3, "pentad-lines"]
+    [0, "z-struck"],
+    [2, "z-already-up"]
   ],
   "yard-3": [
-    [0, "fracture"],
-    [3, "clinic-lamp"]
+    [0, "z-wash"],
+    [2, "z-plate-glass"],
+    [3, "z-coat"],
+    [4, "z-missing-clinic"]
   ],
   "yard-4": [
-    [0, "yard"],
-    [2, "yard-roots"],
-    [5, "clinic-inspector"],
-    [8, "yard-lathe"],
-    [9, "yard-bearing"]
+    [0, "z-helio-stop"],
+    [2, "z-common-rail"],
+    [4, "z-platforms"],
+    [6, "z-white-run"],
+    [7, "z-junction"],
+    [9, "z-oval"],
+    [10, "z-spare"],
+    [11, "z-true"],
+    [12, "z-teeth"]
   ],
   "yard-5": [
-    [0, "kite-rings"],
-    [2, "fracture"]
+    [0, "z-orbit"],
+    [1, "z-rifts"],
+    [2, "z-keels"],
+    [4, "z-third"]
   ],
   "yard-6": [
-    [0, "landing"],
-    [1, "lift-car"]
+    [0, "z-peel"],
+    [2, "z-two-shores"],
+    [4, "z-warm-air"],
+    [5, "z-ring-once"]
   ],
   "landing-ironbloom": [
-    [0, "ironbloom-strip"],
-    [2, "ironbloom"]
+    [0, "z-sunday-best"],
+    [1, "z-travel-shop"],
+    [3, "z-counteroffer"]
   ],
   "lift-ironbloom-0": [
-    [0, "ironbloom-strip"],
-    [2, "yard-lathe"]
+    [0, "z-pass-hot"],
+    [1, "z-another-lift"]
   ],
   "lift-ironbloom-1": [
-    [0, "yard-lathe"],
-    [2, "ironbloom-mold"]
+    [0, "z-late-clamp"],
+    [2, "z-chalk-link"]
   ],
   "landing-glassbone": [
-    [0, "glassbone-intake"],
-    [1, "glassbone-street"]
+    [0, "z-asta"],
+    [1, "z-new-office"],
+    [2, "z-your-square"]
   ],
   "lift-glassbone-0": [
-    [0, "glassbone-market"],
-    [3, "glassbone-counter"]
+    [0, "z-fruit-shop"],
+    [2, "z-price-check"],
+    [3, "z-stamp-racks"]
   ],
   "lift-glassbone-1": [
-    [0, "service-map"],
-    [2, "glassbone"],
-    [4, "glassbone-counter"]
+    [0, "z-odd-street"],
+    [2, "z-eighteen"],
+    [4, "z-stamp-chart"]
   ],
   "landing-chitin": [
-    [0, "chitin-daughter"],
-    [2, "chitin-nursery"]
+    [0, "z-folded-foot"],
+    [1, "z-warm-berth"],
+    [2, "z-crowd"],
+    [3, "z-lost-tik"]
   ],
   "lift-chitin-0": [
-    [0, "chitin-awake"],
-    [2, "chitin-silence"]
+    [0, "z-fish-eye"],
+    [2, "z-solo"]
   ],
   "lift-chitin-1": [
-    [0, "chitin-room"],
-    [1, "chitin-daughter"]
+    [0, "z-wait-next"],
+    [2, "z-rattle"]
   ],
   "landing-aurelia": [
-    [0, "aurelia-nursery"],
-    [2, "aurelia-luggage"]
+    [0, "z-pots"],
+    [2, "z-how-tall"],
+    [4, "z-sun-room"],
+    [5, "z-open-morning"]
   ],
   "lift-aurelia-0": [
-    [0, "aurelia-nursery"],
-    [1, "aurelia-window"]
+    [0, "z-tagged"],
+    [1, "z-without-chin"]
   ],
   "lift-aurelia-1": [
-    [0, "service-june"],
-    [1, "aurelia-nursery"]
+    [0, "z-blink"],
+    [1, "z-knuckle"]
   ],
   "landing-rustborn": [
-    [0, "rustborn-ramp"],
-    [1, "rustborn-door"]
+    [0, "z-mine-water"],
+    [1, "z-serving"],
+    [2, "z-making-room"]
   ],
   "lift-rustborn-0": [
-    [0, "rustborn-pie"],
-    [1, "rustborn-ramp"]
+    [0, "z-absent"],
+    [1, "z-pie-tin"],
+    [2, "z-pickle"]
   ],
   "lift-rustborn-1": [
-    [0, "rustborn-ramp"],
-    [2, "rustborn-door"]
+    [0, "z-tractor-bell"],
+    [1, "z-unspool"],
+    [2, "z-pan"]
   ],
   "view": [
-    [0, "lift-car"],
-    [4, "landing"]
+    [0, "z-winding"],
+    [1, "z-car-stop"],
+    [3, "z-check-in"],
+    [4, "z-sign"],
+    [6, "z-drop"],
+    [7, "z-vesper"],
+    [10, "z-neighbor"]
   ],
   "after-pool": [
-    [0, "island-lights"],
-    [4, "yard-roots"],
-    [8, "rustborn"],
-    [12, "rustborn-map"],
-    [17, "ironbloom-mold"],
-    [20, "aurelia-nursery"],
-    [22, "yard-lathe"],
-    [26, "landing"]
+    [0, "z-under-pool"],
+    [2, "z-porthole"],
+    [4, "z-grain"],
+    [5, "z-dark-center"],
+    [7, "z-test"],
+    [8, "z-drawer"],
+    [9, "z-breakfast"],
+    [12, "z-bank"],
+    [14, "z-sink"],
+    [15, "z-gap"],
+    [17, "z-breakaway"],
+    [18, "z-read-spin"],
+    [19, "z-root-eater"],
+    [20, "z-float"],
+    [21, "z-invert"],
+    [22, "z-carry-sun"],
+    [23, "z-look-up"],
+    [25, "z-batch"],
+    [26, "z-another"]
   ],
   "after-hospital": [
-    [0, "glassbone"],
-    [4, "ironbloom-mold"],
-    [5, "ironbloom-strip"],
-    [8, "glassbone-return"]
+    [0, "z-free-plans"],
+    [1, "z-roof"],
+    [3, "z-dark-side"],
+    [5, "z-vent"],
+    [6, "z-heist"],
+    [7, "z-wake"],
+    [8, "z-grounded"],
+    [9, "z-two-yards"]
   ],
   "after-ironbloom": [
-    [0, "ironbloom-strip"],
-    [3, "ironbloom-mold"],
-    [6, "ironbloom-vote"],
-    [9, "finding-a-name"],
-    [13, "ironbloom"]
+    [0, "z-hull"],
+    [2, "z-dictation"],
+    [4, "z-scaffold"],
+    [5, "z-two-men"],
+    [7, "z-last-in-line"],
+    [9, "z-spelling"],
+    [10, "z-braced"],
+    [11, "z-phase-out"],
+    [13, "z-extra-hand"],
+    [15, "z-give-street"]
   ],
   "after-ironbloom-lost": [
-    [0, "ironbloom-strip"],
-    [3, "ironbloom-mold"],
-    [7, "ironbloom-vote"],
-    [9, "finding-a-name"],
-    [12, "ironbloom"]
+    [0, "z-new-bay"],
+    [1, "z-bench-set"],
+    [3, "z-face-check"],
+    [5, "z-pay-book"],
+    [7, "z-no-chair"],
+    [9, "z-steady"],
+    [10, "z-numbers"],
+    [12, "z-waiters"],
+    [14, "z-imprint"]
   ],
   "after-glassbone": [
-    [0, "glassbone"],
-    [2, "glassbone-intake"],
-    [4, "glassbone-confession"],
-    [8, "glassbone-piano"],
-    [13, "glassbone-street"]
+    [0, "z-keys-arrive"],
+    [2, "z-on-knees"],
+    [4, "z-listeners"],
+    [6, "z-finish-it"],
+    [8, "z-hold-sleeve"],
+    [10, "z-out-loud"],
+    [11, "z-right-note"],
+    [13, "z-fee"]
   ],
   "after-glassbone-silent": [
-    [0, "glassbone"],
-    [2, "glassbone-intake"],
-    [4, "glassbone-confession"],
-    [8, "glassbone-piano"],
-    [13, "glassbone-street"]
+    [0, "z-ferry-lesson"],
+    [2, "z-tile"],
+    [4, "z-chime"],
+    [6, "z-through-her"],
+    [7, "z-off-keys"],
+    [9, "z-stay"],
+    [11, "z-count-glass"],
+    [12, "z-try"],
+    [14, "z-carbon"]
   ],
   "after-chitin": [
-    [0, "chitin-letter"],
-    [3, "hearing-escape"],
-    [5, "chitin"],
-    [8, "chitin-room"],
-    [10, "chitin-nursery"]
+    [0, "z-skin"],
+    [2, "z-drawn-hands"],
+    [4, "z-old-nim"],
+    [5, "z-first-spoon"],
+    [7, "z-tap-name"],
+    [9, "z-underleaf"],
+    [11, "z-twelve"],
+    [12, "z-hesitate"],
+    [14, "z-dedicated"],
+    [15, "z-keep"]
   ],
   "after-chitin-nursery": [
-    [0, "chitin-letter"],
-    [3, "hearing-escape"],
-    [5, "chitin"],
-    [8, "chitin-room"],
-    [10, "chitin-daughter"]
+    [0, "z-mail"],
+    [2, "z-drawing"],
+    [4, "z-years"],
+    [5, "z-lesson"],
+    [7, "z-cup-note"],
+    [8, "z-hollow"],
+    [10, "z-bench-window"],
+    [11, "z-squeeze"],
+    [13, "z-reverse"],
+    [15, "z-private"],
+    [16, "z-folds"]
   ],
   "after-aurelia": [
-    [0, "claims-room"],
-    [4, "aurelia-nursery"],
-    [9, "hearing-menu"],
-    [12, "aurelia"],
-    [18, "june-call"],
-    [21, "aurelia-window"],
-    [26, "pentad-lines"]
+    [0, "z-overhang"],
+    [2, "z-sea-line"],
+    [4, "z-seed-call"],
+    [6, "z-list"],
+    [8, "z-hands"],
+    [9, "z-kite-booth"],
+    [11, "z-paper"],
+    [13, "z-lost-world"],
+    [15, "z-owner"],
+    [16, "z-hush"],
+    [18, "z-turn"],
+    [20, "z-shared"],
+    [22, "z-long-cord"],
+    [24, "z-first-rain"],
+    [25, "z-rainfall"],
+    [27, "z-watch-lights"]
   ],
   "after-aurelia-children": [
-    [0, "claims-room"],
-    [4, "aurelia-nursery"],
-    [9, "hearing-menu"],
-    [12, "aurelia"],
-    [18, "june-call"],
-    [21, "aurelia-window"],
-    [26, "pentad-lines"]
+    [0, "z-kept-room"],
+    [2, "z-blue-hour"],
+    [4, "z-listen-in"],
+    [5, "z-door-marks"],
+    [6, "z-taller"],
+    [9, "z-kite-line"],
+    [11, "z-recognized"],
+    [12, "z-file"],
+    [15, "z-unclaimed"],
+    [16, "z-passers"],
+    [18, "z-see"],
+    [20, "z-before"],
+    [22, "z-green-seat"],
+    [24, "z-word-rain"],
+    [26, "z-showers"],
+    [28, "z-lower-streets"]
   ],
   "after-rustborn": [
-    [0, "nine-kite"],
-    [3, "rustborn-map"],
-    [7, "terrace-lunch"],
-    [10, "rustborn"],
-    [13, "rustborn-mail"],
-    [16, "rustborn-door"]
+    [0, "z-home-soil"],
+    [1, "z-address"],
+    [2, "z-under-swing"],
+    [4, "z-tray"],
+    [6, "z-one-stone"],
+    [7, "z-supper"],
+    [9, "z-mileage"],
+    [10, "z-turn-off"],
+    [12, "z-board"],
+    [14, "z-post"],
+    [15, "z-knock"],
+    [17, "z-let-in"]
   ],
   "after-rustborn-school": [
-    [0, "nine-kite"],
-    [4, "rustborn-axle"],
-    [7, "terrace-lunch"],
-    [10, "rustborn"],
-    [13, "rustborn-mail"],
-    [16, "rustborn-door"]
+    [0, "z-kite-truck"],
+    [1, "z-road-name"],
+    [2, "z-old-lot"],
+    [4, "z-half"],
+    [5, "z-hubcap"],
+    [6, "z-water"],
+    [8, "z-open-line"],
+    [10, "z-turnover"],
+    [11, "z-still"],
+    [13, "z-crossing"],
+    [15, "z-mailman"],
+    [16, "z-knuckles"],
+    [18, "z-somebody"]
   ]
 }
