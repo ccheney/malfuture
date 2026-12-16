@@ -1,11 +1,12 @@
 #!/usr/bin/env bun
 /**
- * bun tools/probe-campaign-routes.mjs [mission-id]
+ * bun tools/probe-campaign-routes.mjs [mission-id] [--difficulty=gentle|standard|hard] [--first-fit]
  *
  * Measure how little play can satisfy each live mission. Use only ordinary movement
  * and paid building orders. No scripted victories, enemy deletion, gifts or teleporting.
  * This is a pacing diagnostic. A win is not proof that the mission's story played.
  */
+import { parseArgs } from 'node:util';
 import { runPilot } from './campaign/runPilot.js';
 import { WATCHES } from '../src/game/campaign/runtime/fieldRules.js';
 import { MAP_SIZE, clamp } from '../src/engine/math.js';
@@ -15,10 +16,22 @@ import {
   createCampaignChapterRosterFromPlans,
 } from '../src/game/campaign/chapterRoster.js';
 import { loadAuthoredCampaignMissionMap } from '../src/game/campaign/content/index.js';
-import { buildLiveCampaignScenarioDef } from '../src/game/campaign/runtime/liveMissionBuilder.js';
+import {
+  buildLiveCampaignScenarioDef,
+  collectCampaignWorldMarkers,
+} from '../src/game/campaign/runtime/liveMissionBuilder.js';
 import { BUILDINGS, SIM_DT } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
 
+const { values, positionals } = parseArgs({
+  args: process.argv.slice(2),
+  options: { difficulty: { type: 'string', default: 'standard' }, 'first-fit': { type: 'boolean' } },
+  allowPositionals: true,
+});
+const { difficulty } = values;
+const ai = { gentle: 'easy', standard: 'normal', hard: 'hard' };
+if (!Object.hasOwn(ai, difficulty) || positionals.length > 1)
+  throw new Error('Expected one optional mission ID and --difficulty=gentle, standard or hard');
 const rivals = {
   ironbloom: 'aurelia',
   glassbone: 'chitin',
@@ -42,10 +55,10 @@ function buildOrders(chapter, objective) {
   return ['power', 'refinery'];
 }
 
-// Match the command desk's deterministic standard-difficulty seed.
+// Match the command desk's deterministic seed for this difficulty.
 function launchSeed(mission) {
   let h = 2166136261;
-  for (const ch of [mission.commandId, mission.id, 'standard'].join(':'))
+  for (const ch of [mission.commandId, mission.id, difficulty].join(':'))
     h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   return (h % 900000) + 10000;
 }
@@ -60,6 +73,20 @@ function build(sim, type) {
   const def = BUILDINGS[type];
   waitUntil(sim, 1800, () => sim.teams[0].credits >= def.cost && sim.teams[0].alloy >= (def.alloyCost ?? 0));
   if (sim.gameOver) return false;
+  const finish = (site) => {
+    waitUntil(sim, 1200, () => site.hp <= 0 || (site.buildProgress ?? 1) >= 1);
+    return site.hp > 0 && (site.buildProgress ?? 1) >= 1;
+  };
+  const engine = sim.campaignRuntime;
+  if (!values['first-fit'] && engine.scenarioId.endsWith('-02')) {
+    const marker = collectCampaignWorldMarkers(engine, sim.map).find(
+      (m) => m.id === 'ch2:' + engine.scenarioId + ':' + type
+    );
+    if (!marker) throw new Error(engine.scenarioId + ' has no site for ' + type);
+    const site = sim.placeBuilding(0, type, engine.getFlag('construction:tx'), engine.getFlag('construction:tz'));
+    if (!site || site.x !== marker.x || site.z !== marker.z) throw new Error('Cannot build at ' + marker.id);
+    return finish(site);
+  }
   for (let r = 2; r <= 24; r++)
     for (let dz = -r; dz <= r; dz++)
       for (let dx = -r; dx <= r; dx++) {
@@ -69,8 +96,7 @@ function build(sim, type) {
         if (sim.getPlacementFailureReason(0, type, tx, tz) !== null) continue;
         const site = sim.placeBuilding(0, type, tx, tz);
         if (!site) continue;
-        waitUntil(sim, 1200, () => site.hp <= 0 || (site.buildProgress ?? 1) >= 1);
-        return site.hp > 0 && (site.buildProgress ?? 1) >= 1;
+        return finish(site);
       }
   return false;
 }
@@ -84,10 +110,10 @@ function probe(mission) {
     seed,
     playerFaction: command,
     aiFaction: rivals[command],
-    difficulty: 'normal',
+    difficulty: ai[difficulty],
     localTeam: 0,
     enableAI: true,
-    campaignScenario: scenario,
+    campaignScenario: { ...scenario, difficulty },
   });
   attachCampaignChapterRoster(
     sim,
@@ -242,9 +268,9 @@ function probe(mission) {
   }
   const state = engine.getState();
   const pending = Object.values(state.objectives).filter((x) => x.status === 'active').length;
-  return { id: mission.id, seed, outcome: state.outcome, seconds: Math.round(sim.time), pending };
+  return { id: mission.id, seed, difficulty, outcome: state.outcome, seconds: Math.round(sim.time), pending };
 }
-const filter = process.argv[2];
+const [filter] = positionals;
 const missions = CAMPAIGN_CATALOG.commandOrder
   .flatMap((c) => CAMPAIGN_CATALOG.commands[c].missions)
   .filter((m) => !filter || m.id === filter);

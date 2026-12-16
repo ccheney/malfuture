@@ -6,7 +6,7 @@
 
 ## Playtest status
 
-See the [live integration review](integration-review.md) for measured mission times, story coverage and release gaps. The feature list below describes the target release. The route probe can currently complete many missions without their full scripted challenges.
+See the [live integration review](integration-review.md) for measured mission times, story coverage and release gaps. The feature list below describes the target release. The [field operations guide](mission-design.md) covers the playable rules and routes through the new objectives.
 
 ## The Last District
 
@@ -17,6 +17,10 @@ See the [live integration review](integration-review.md) for measured mission ti
 > The ground under the ring-cities is turning to white crystal. Five armies have come for the Core. Each has a neighborhood in mind.
 
 ### What's New
+
+- **Field orders.** Nineteen chapters have new tasks. Bid for the Glassbone racks, use a Grazer to clear a crossing, or split the crew between two Rustborn lifting drums.
+- **Faction guides.** Select Guide for a lesson specific to the chapter. When you build your first base, look for sites near your Yard. In Ironbloom, a nearby turbine speeds up training at the bunker.
+- **Word from the district.** Optional requests show what the crew can offer. Look for a message from the people you met in the next briefing.
 
 - **Home visits.** Choose Local stories to meet the neighbors. Finish the errand to see what each choice brings to later chapters. You can change your mind until you confirm departure. The report shows what happened and what you earned.
 - **Keeping heat.** Guard both beds for two minutes. Watch the cooling bar for the next raid. The final wave comes from both sides.
