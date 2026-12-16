@@ -2011,6 +2011,7 @@ export class FrontCampaignController {
       master: settings.masterVol,
       music: settings.musicVol,
       musicMuted: settings.musicMuted,
+      sfx: settings.sfxVol,
       voice: settings.voicesDisabled ? 0 : settings.sfxVol,
       muted: settings.sfxMuted,
     });

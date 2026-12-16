@@ -25,7 +25,6 @@ interface PrologueScene {
   readonly art: string;
   readonly recording: BroadcastRecording;
   readonly audioCueIds: readonly string[];
-  readonly chime: boolean;
   readonly offsetMs: number;
 }
 
@@ -44,14 +43,13 @@ export function preparePrologue({ commandId, progress, fromPart }: ProloguePlayb
         art: id === 'opening-film' ? 'of-01-red-bathing-cap' : 'b1-missing-note',
         recording: beat.recording,
         audioCueIds: beat.audioCueIds.filter((cue) => cue !== script.perspective.chimeCueId),
-        chime: beat.chimeNoteCount === 2,
         offsetMs: durationMs,
       });
       durationMs += beat.recording.durationMs + 900;
     }
   }
   const recording = sceneTrack(twelveDays.id);
-  scenes.push({ ...twelveDays, part: 'twelve-days', recording, audioCueIds: [], chime: false, offsetMs: durationMs });
+  scenes.push({ ...twelveDays, part: 'twelve-days', recording, audioCueIds: [], offsetMs: durationMs });
   durationMs += recording.durationMs;
 
   const bookmark = !fromPart && progress && progress !== 'complete' ? progress : null;

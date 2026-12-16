@@ -90,7 +90,7 @@ it('backs out on a spoken line, resumes in sync, then runs directly into the sel
   const { parent, audio, step, restore } = playbackHarness();
   let cursor: number | null = 0;
   const beats = vi.spyOn(audio, 'playBroadcastBeat').mockImplementation(() => {});
-  const chimes = vi.spyOn(audio, 'playCommandChime').mockImplementation(() => {});
+  const chimes = vi.spyOn(audio, 'playCue').mockImplementation(() => {});
   vi.spyOn(audio, 'getBroadcastTimeMs').mockImplementation(() => cursor);
   const finish = vi.fn();
   let saved: WorldPrologueProgress | null = null;
@@ -125,12 +125,19 @@ it('backs out on a spoken line, resumes in sync, then runs directly into the sel
     let now = 200;
     for (const part of preparePrologue({ commandId: 'glassbone', progress: null, save: vi.fn() }).scenes) {
       expect(beats).toHaveBeenLastCalledWith(expect.objectContaining({ id: part.id }));
+      for (cursor = 0; cursor < part.recording.durationMs; cursor += 250) step((now += 250));
       cursor = part.recording.durationMs - 1;
       step((now += 250));
       cursor = null;
       for (let i = 0; i < 4; i++) step((now += 250));
     }
-    expect(chimes).toHaveBeenCalledTimes(2);
+    expect(chimes.mock.calls.map(([cue]) => cue).filter((id) => id.startsWith('bell:'))).toEqual([
+      'bell:nine',
+      'bell:answer',
+      'bell:tower-first',
+      'bell:tower-second',
+      'bell:queue',
+    ]);
     expect(saved).toBe('complete');
     expect(beats).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'glassbone-prologue' }));
     expect(finish).not.toHaveBeenCalled();

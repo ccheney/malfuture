@@ -3,6 +3,7 @@
  * supports silent play and scene seeks without an audio device.
  */
 import { reserveButtonLabels } from './domUtils.js';
+import { storySoundTrack } from '../engine/campaign/storyBells.js';
 import { CampaignSpeechClock } from './campaignSpeechClock.js';
 import { FACTION_BRIEF_META } from './frontCommanders.js';
 import { HORIZON_SPECS } from '../assets/campaign/horizons.js';
@@ -20,7 +21,7 @@ import {
   type BroadcastPlaybackMode,
   type BroadcastPlaybackState,
 } from '../game/campaign/broadcasts/index.js';
-import type { CampaignBroadcastId, CampaignCommandId } from '../game/campaign/types.js';
+import type { CampaignBroadcastId } from '../game/campaign/types.js';
 import { prefersReducedMotion } from './introSettings.js';
 import { loadStoredSettings } from './settingsStore.js';
 
@@ -51,7 +52,7 @@ export interface CampaignBroadcastAudioPlayerLike {
   playBroadcastBeat(beat: CampaignBroadcastBeatAudioInput): void;
   getBroadcastTimeMs?(): number | null;
   stopBroadcast(): void;
-  playCommandChime?(commandId: CampaignCommandId): void;
+  prepareStorySound?(cueId: string): void;
   playCue?(cueId: string): void;
 }
 
@@ -282,11 +283,12 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
   const audioPlayer = options.audioPlayer ?? ownedAudio;
   let lastCaption = '';
   let clock = new CampaignSpeechClock();
-  let chimePlayed = false;
+  let playSounds: ReturnType<typeof storySoundTrack> | undefined;
   const stopScene = () => {
     if (ownedAudio) ownedAudio.stopAll();
     else audioPlayer?.stopBroadcast();
     lastPlayedAudioBeatKey = '';
+    playSounds = undefined;
   };
 
   const autoTickEnabled =
@@ -377,7 +379,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
       const audioBeatKey = `${script.id}:${cue.beatIndex}:${cue.beatId}`;
       if (audioPlayer && activeBeat && !finished && audioBeatKey !== lastPlayedAudioBeatKey) {
         lastPlayedAudioBeatKey = audioBeatKey;
-        chimePlayed = false;
+        playSounds = storySoundTrack(audioPlayer, track);
         clock = new CampaignSpeechClock();
         audioPlayer.setPaused(state.status === 'paused');
         // Guarantee opening-film starts ./assets/music/campaign/vesper-opening-nine.mp3 even if beat cues omit score.
@@ -399,17 +401,7 @@ export function createCampaignBroadcastStage(options: CampaignBroadcastStageOpti
         });
       }
 
-      if (
-        audioPlayer &&
-        state.status === 'playing' &&
-        activeBeat.chimeNoteCount === 2 &&
-        !chimePlayed &&
-        offset >= track.chimeAtMs
-      ) {
-        chimePlayed = true;
-        if (audioPlayer.playCommandChime) audioPlayer.playCommandChime(script.commandId);
-        else audioPlayer.playCue?.(script.perspective.chimeCueId);
-      }
+      if (state.status === 'playing') playSounds?.(offset);
       const line = track.cues.find((item) => offset >= item.startMs && offset < item.endMs);
       subtitleRegion.hidden = !state.subtitlesEnabled || finished || !line;
       const key = !finished && line ? cue.beatId + '-' + line.startMs : '';

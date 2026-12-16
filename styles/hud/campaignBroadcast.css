@@ -488,15 +488,17 @@
   .cb-control-buttons .bt { padding-inline: 6px; font-size: 10px; }
 }
 .campaign-broadcast-stage.is-reduced-motion .cb-art-stack,
-.campaign-broadcast-stage.is-reduced-motion .cb-art-enter,
-.chud-interactive-root[data-reduced-motion='true'] .cb-art-enter { animation: none; }
+.campaign-broadcast-stage.is-reduced-motion .cb-art-enter { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   :where(:root:not([data-reduced-motion='false'])) .campaign-broadcast-stage:not(.is-reduced-motion) .cb-art-stack,
   :where(:root:not([data-reduced-motion='false'])) .cb-art-enter { animation: none; }
 }
 
+/* In the live finale the parent HUD forms its own stacking context. */
+.chud-interactive-root:has(> .cb-story),
 .campaign-broadcast-stage.cb-story {
   z-index: 94;
+  pointer-events: auto;
 }
 
 .cb-story .cb-timeline-wrap {
@@ -508,8 +510,7 @@
 }
 
 /* A missing or stalled opening still leaves the paused battlefield under the dialogue. */
-.campaign-broadcast-stage.cb-story:has(.cb-art-stack:empty),
-.chud-finale-backdrop.is-story:has(.cb-art-stack:empty) {
+.campaign-broadcast-stage.cb-story:has(.cb-art-stack:empty) {
   background: rgba(5, 8, 13, .35);
 }
 .cb-header:has(.cb-back) {display:flex;align-items:center;justify-content:space-between;gap:12px;z-index:3;}

@@ -49,6 +49,16 @@ From [What survives a second viewing](notes.md#what-survives-a-second-viewing) a
 - **Note 2**: **G5 (783.99 Hz)** — rising open perfect fifth (+7 semitones, ratio `0.8218`), hanging unresolved 1.41 s (2 beats at 85 BPM) after Note 1.
 - **Note 3 (`unlockGate: 'fracture_only'`)**: **C6 (1046.50 Hz)** — struck on the forged rim of old cast steel (`elevenlabs:f5spG78aY2jRDBfM04A7:iXgPiZq1bTRhtaJVaqMA`, 934 Hz fundamental retuned by ratio `1.1205`). **Strictly forbidden** in the opening film, all three broadcasts, all 45 missions, all 5 homes, all 15 home visits, all 5 Day-12 transfers, and all transitions. Enforced programmatically by `validateCampaignAudioSheet()` and `resolveDepartureChimeForScene()`.
 
+### Bells in the illustrated scenes
+
+[The story cue sheet](../../src/engine/campaign/storyBells.ts) follows the same playback position as the subtitles and pictures. [The generator](../../tools/master-campaign-bells.py) synthesizes eleven effects in [the bell library](../../assets/sfx/campaign/bells/) at −18 LUFS before mixing. The five field departure cues below keep their faction treatments.
+
+- The Nine rings C5 and G5. A muffled reply comes from under the water.
+- The two tower strikes straddle separate recordings. Give the passenger time to wait. The six voices in the queue disagree about the pitch.
+- In the fifth Fracture scene, each narrator reaches the reveal at a different time. The low resonance follows the steel attack 3.25 seconds into the shared chime. Skipping the scene leaves it silent.
+- The landing call buffers the brass bell. Reserving a berth is silent. Ringing the bell commits the choice and gives the strike 550 ms before the next line.
+- When the Rustborn school stays below, the surviving tractors determine the ring count. Coil continues the pitch on a pan. In both versions of the Glassbone lesson, Pell misses low and high before finding C6.
+
 ### Auditioned chime recordings & EBU R128 measurements
 
 | Cue ID | Command / Role | Notes | Unlock Gate | File | Dur | Integrated LUFS | LRA | True Peak | Acoustic Treatment |

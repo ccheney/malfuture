@@ -30,8 +30,9 @@ import {
   listCampaignVoicesByLineId,
   resolveCampaignVoiceUrl,
 } from './voiceCatalog.js';
+import { FRACTURE_STAGE5_CHIME_PROOF_ID, storyBellGain } from './storyBells.js';
 
-export const FRACTURE_STAGE5_CHIME_PROOF_ID = 'day12:fracture:stage5' as const;
+export { FRACTURE_STAGE5_CHIME_PROOF_ID };
 export const VOICE_SPEAKING_DUCK_FACTOR = 0.48 as const;
 export const DISTRICT_AMBIENCE_BASE_GAIN = 0.26 as const;
 export const DEFAULT_SCORE_CROSSFADE_MS = 900 as const;
@@ -81,6 +82,7 @@ export interface CampaignLiveAudioPlayer {
   playFractureThreeNoteChime(proofStageId: string): boolean;
   playDistrictAmbience(commandId: CampaignCommandId, kind?: CampaignDistrictAmbienceKind): void;
   playVoiceLine(voiceIdOrCueId: string, options?: { readonly interrupt?: boolean }): boolean;
+  prepareStorySound?(cueId: string): void;
   playCue(cueId: string): void;
   stopAmbience(): void;
   stopBroadcast(): void;
@@ -315,6 +317,10 @@ export function resolveCampaignCueMediaUrl(
     };
   }
 
+  if (storyBellGain(cueId) !== undefined) {
+    return { kind: 'sfx', url: resolveAssetUrl('./assets/sfx/campaign/bells/' + cueId.slice(5) + '.mp3') };
+  }
+
   const directScore = SCORE_BY_CUE_ID.get(cueId);
   if (directScore) {
     return { kind: 'score', url: directScore.url };
@@ -351,6 +357,7 @@ export function resolveCampaignCueMediaUrl(
 
   if (cueId.startsWith('sfx:')) {
     const stem = cueId.slice('sfx:'.length);
+    if (stem.startsWith('campaign/bells/') || stem === 'campaign/chime_3note_fracture') return null;
     return { kind: 'sfx', url: resolveAssetUrl(`./assets/sfx/${stem}.mp3`) };
   }
 
@@ -402,7 +409,19 @@ export function createCampaignLiveAudioPlayer(
   let chimeEl: HTMLAudioElement | null = null;
   let chimeUrl: string | null = null;
   let chimeStartedAtBeat: string | null = null;
-  const activeSfx = new Set<HTMLAudioElement>();
+  const activeSfx = new Map<HTMLAudioElement, number | undefined>();
+  const prepared = new Map<string, HTMLAudioElement>();
+  const prepareStorySound = (cueId: string) => {
+    const media = resolveCampaignCueMediaUrl(cueId);
+    if (media?.kind !== 'sfx' || prepared.has(media.url)) return;
+    const el = createAudioElement(media.url);
+    if (el) prepared.set(media.url, el);
+  };
+  const takeSound = (url: string) => {
+    const el = prepared.get(url) ?? createAudioElement(url);
+    prepared.delete(url);
+    return el;
+  };
   let lastBeatId: string | null = null;
   let ambienceFade: ReturnType<typeof globalThis.setInterval> | null = null;
   let ambienceLevel = 1;
@@ -455,10 +474,11 @@ export function createCampaignLiveAudioPlayer(
       voiceEl.volume = safeClamp(masterEff * voiceVol, 0, 1);
     }
     if (chimeEl) {
-      chimeEl.volume = safeClamp(masterEff * sfxVol * (cinematic ? 0.39 : 0.84), 0, 1);
+      const speechGain = chimeStartedAtBeat === FRACTURE_STAGE5_CHIME_PROOF_ID ? 0.61 : 0.39;
+      chimeEl.volume = safeClamp(masterEff * sfxVol * (cinematic ? speechGain : 0.84), 0, 1);
     }
-    for (const sfx of activeSfx) {
-      sfx.volume = safeClamp(masterEff * sfxVol * (cinematic ? 0.22 : voiceSpeaking ? 0.38 : 0.78), 0, 1);
+    for (const [sfx, gain] of activeSfx) {
+      sfx.volume = safeClamp(masterEff * sfxVol * (gain ?? (cinematic ? 0.22 : voiceSpeaking ? 0.38 : 0.78)), 0, 1);
     }
   };
 
@@ -676,7 +696,7 @@ export function createCampaignLiveAudioPlayer(
     stopAudioElement(chimeEl);
     chimeUrl = url;
     chimeStartedAtBeat = beatContextId ?? lastBeatId;
-    chimeEl = createAudioElement(url);
+    chimeEl = takeSound(url);
     if (!chimeEl) return;
     const current = chimeEl;
     applyVolumes();
@@ -694,10 +714,10 @@ export function createCampaignLiveAudioPlayer(
     }
   };
 
-  const playSfxUrl = (url: string): void => {
-    const el = createAudioElement(url);
+  const playSfxUrl = (url: string, gain?: number): void => {
+    const el = takeSound(url);
     if (!el) return;
-    activeSfx.add(el);
+    activeSfx.set(el, gain);
     applyVolumes();
     const cleanup = () => {
       activeSfx.delete(el);
@@ -713,6 +733,7 @@ export function createCampaignLiveAudioPlayer(
 
   const playCue = (cueId: string, beatId?: string): void => {
     // Strictly honor #328 / #402: never allow the 3-note chime or Fracture coda before Stage 5 unlock.
+    if (cueId === 'bell:third' && (!fractureUnlocked || lastBeatId !== 'yard-5')) return;
     if (cueId === 'chime:3note:fracture' && !fractureUnlocked) {
       return;
     }
@@ -730,7 +751,7 @@ export function createCampaignLiveAudioPlayer(
     } else if (isChimeCueId(cueId)) {
       playChimeUrl(media.url, beatId);
     } else {
-      playSfxUrl(media.url);
+      playSfxUrl(media.url, storyBellGain(cueId));
     }
   };
 
@@ -743,7 +764,7 @@ export function createCampaignLiveAudioPlayer(
     let voiceFired = Boolean(beat.speechPath);
     let bed: string | null = null;
     for (const cueId of beat.audioCueIds) {
-      if (cueId === 'chime:3note:fracture') continue;
+      if (cueId === 'chime:3note:fracture' || cueId.startsWith('bell:')) continue;
       let resolvedBeatVoiceCueId = cueId;
       if (beat.id === 'b3-06-very-big-car' && cueId.startsWith('comm:voice:') && beat.aureliaVisit2LimoDriven) {
         resolvedBeatVoiceCueId = 'voice:sweeper:b3-visited-by-june';
@@ -911,13 +932,14 @@ export function createCampaignLiveAudioPlayer(
     chimeEl = null;
     chimeUrl = null;
     chimeStartedAtBeat = null;
-    for (const sfx of activeSfx) stopAudioElement(sfx);
+    for (const sfx of activeSfx.keys()) stopAudioElement(sfx);
     activeSfx.clear();
     applyVolumes();
   };
 
   const stopAll = (): void => {
     stopBroadcast();
+    prepared.clear();
     clearCrossfadeTimer();
     silenceDeckSlot(deckA);
     silenceDeckSlot(deckB);
@@ -928,7 +950,7 @@ export function createCampaignLiveAudioPlayer(
   const setPaused = (nextPaused: boolean): void => {
     if (paused === Boolean(nextPaused)) return;
     paused = Boolean(nextPaused);
-    const channels = [deckA.el, deckB.el, ambEl, voiceEl, chimeEl, ...activeSfx];
+    const channels = [deckA.el, deckB.el, ambEl, voiceEl, chimeEl, ...activeSfx.keys()];
     for (const ch of channels) {
       if (!ch) continue;
       try {
@@ -972,6 +994,7 @@ export function createCampaignLiveAudioPlayer(
     playFractureThreeNoteChime,
     playDistrictAmbience,
     playVoiceLine,
+    prepareStorySound,
     playCue: (cueId: string) => playCue(cueId),
     stopAmbience,
     stopBroadcast,

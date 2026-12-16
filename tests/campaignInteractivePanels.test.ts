@@ -34,12 +34,18 @@ import {
   buildLiveEndingScenarioDef,
   buildLiveHomeVisitScenarioDef,
 } from '../src/game/campaign/runtime/index.js';
-import { CAMPAIGN_ENDING_ID, type CampaignHomeVisitId } from '../src/game/campaign/types.js';
+import {
+  CAMPAIGN_COMMAND_ORDER,
+  CAMPAIGN_ENDING_ID,
+  type CampaignCommandId,
+  type CampaignHomeVisitId,
+} from '../src/game/campaign/types.js';
 import { loadCampaignMap } from '../src/game/map/campaign/index.js';
 import { createCampaignHudController } from '../src/ui/campaignHud.js';
 import { createCampaignInteractivePanels, lastLiftScenes } from '../src/ui/campaignInteractivePanels.js';
+import { storyArt, timedPictures } from '../src/ui/campaignPictures.js';
 import { DEFAULT_SETTINGS } from '../src/ui/settingsStore.js';
-import { installFrontHarness } from './uiBatchHelpers.js';
+import { createFrontFakeElement, installFrontHarness } from './uiBatchHelpers.js';
 
 function createMockAudio(): CampaignLiveAudioPlayer {
   return {
@@ -92,6 +98,40 @@ function visitPanel(visitId: CampaignHomeVisitId = 'ironbloom-visit-1', isReplay
   const panel = ctrl.root.querySelector<HTMLElement>('.chud-home-panel')!;
   const btn = (name: string) => panel.querySelector<HTMLButtonElement>('.chud-home-' + name)!;
   return { panel, btn, engine, ctrl, issueMove, onEmitRadio, audio };
+}
+
+function finalePanel(commandId: CampaignCommandId, { isReplay = false, reducedMotion = false } = {}) {
+  const parent = document.createElement('div');
+  document.body.appendChild(parent);
+  const map = loadLastLiftCampaignMap(commandId, { seed: 49900 });
+  const engine = new CampaignScenarioEngine({
+    definition: buildLiveEndingScenarioDef(commandId, map),
+  });
+  engine.setBriefingPaused(false, 'test');
+
+  const audio = createMockAudio();
+  const onEmitRadio = vi.fn();
+  const horizonStates: string[] = [];
+
+  const ctrl = createCampaignInteractivePanels({
+    kind: 'ending',
+    commandId,
+    scenarioId: CAMPAIGN_ENDING_ID,
+    chapterLabel: 'DAY 12 · PENTAD JOINT YARD',
+    titleLabel: 'The Fracture & The Last Lift',
+    locationLabel: 'South Ring · Pentad Loading Floor',
+    engine,
+    map,
+    sim: { units: [{ id: 1, team: 0, hp: 1200 }], issueMove: vi.fn() },
+    audio,
+    parentEl: parent,
+    reducedMotion,
+    isReplay,
+    onEmitRadio,
+    onHorizonStateChange: (st) => horizonStates.push(st),
+  });
+
+  return { ctrl, engine, audio, onEmitRadio, horizonStates };
 }
 
 describe('CampaignInteractivePanels', () => {
@@ -255,37 +295,89 @@ describe('CampaignInteractivePanels', () => {
     }
   });
 
+  it.each(CAMPAIGN_COMMAND_ORDER)('plays the full %s finale replay up to each explicit decision', async (commandId) => {
+    const harness = installFrontHarness({
+      bodyQuery: true,
+      createElement(tag) {
+        const element = createFrontFakeElement(tag);
+        if (tag === 'img') element.decode = () => Promise.resolve();
+        return element;
+      },
+    });
+    try {
+      const { ctrl, engine, audio } = finalePanel(commandId, { isReplay: true });
+      engine.setFlag('ending:at_white_line', true);
+      engine.setFlag('ending:explicit_dock_ordered', true);
+      ctrl.tick(0.1);
+      const stage = ctrl.root.querySelector<HTMLElement>('.cb-story')!;
+      const controls = stage.querySelector<HTMLElement>('.cb-control-buttons')!;
+      expect(Array.from(controls.querySelectorAll('button'), (b) => b.textContent)).toEqual([
+        'PAUSE',
+        'SKIP',
+        'REPLAY',
+        'SUBTITLES',
+      ]);
+      expect(stage.classList.contains('campaign-broadcast-stage')).toBe(true);
+      expect(stage.querySelector('.cb-horizon-backdrop')?.querySelector('.cb-art-stack')).toBeTruthy();
+      expect(stage.querySelector('.cb-art-vignette')).toBeTruthy();
+      expect(document.activeElement).toBe(controls.querySelector('.cb-btn-pause'));
+      for (const id of ['yard-1', 'yard-2', 'yard-3', 'yard-4', 'yard-5', 'yard-6', 'landing-' + commandId]) {
+        const track = sceneTrack(id, commandId);
+        await Promise.resolve();
+        const plate = stage.querySelector<HTMLImageElement>('.cb-art-plate')!;
+        expect(plate.src).toBe(storyArt(timedPictures(track)[0].art));
+        expect(ctrl.root.querySelector('.chud-modal')).toBeNull();
+        expect(ctrl.root.querySelector('.cb-control-buttons')).toBe(controls);
+        expect(stage.querySelector('.cb-subtitle-line')?.textContent).toBe(track.cues[0].text);
+        if (id === 'yard-4') {
+          expect(stage.querySelector('.cb-title')?.textContent).toBe('The Spare Ring');
+          expect(stage.getAttribute('aria-label')).toBe('The Spare Ring');
+          const fill = stage.querySelector<HTMLElement>('.cb-progress-fill')!;
+          const time = stage.querySelector('.cb-time-readout')!;
+          const pause = controls.querySelector<HTMLButtonElement>('.cb-btn-pause')!;
+          ctrl.tick(1.5);
+          const progress = fill.style.transform;
+          expect(progress).not.toBe('scaleX(0)');
+          expect(time.textContent).toMatch(/^00:01\.5 \/ /);
+          pause.click();
+          expect(pause.textContent).toBe('RESUME');
+          ctrl.tick(100);
+          expect(fill.style.transform).toBe(progress);
+          controls.querySelector<HTMLButtonElement>('.cb-btn-replay')!.click();
+          expect(pause.textContent).toBe('PAUSE');
+          expect(fill.style.transform).toBe('scaleX(0)');
+          expect(stage.querySelector('.cb-title')?.textContent).toBe('The Spare Ring');
+        }
+        if (id === 'yard-5') controls.querySelector<HTMLButtonElement>('.cb-btn-skip')!.click();
+        else ctrl.tick(track.durationMs / 1000 + 1);
+      }
+      expect(audio.playFractureThreeNoteChime).not.toHaveBeenCalled();
+      expect(audio.playCue).not.toHaveBeenCalledWith('bell:third');
+      expect(ctrl.root.querySelector('.cb-story')).toBeNull();
+      expect(ctrl.root.querySelectorAll('.chud-booth-card')).toHaveLength(2);
+      ctrl.tick(120);
+      expect(ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-btn-primary')!.disabled).toBe(true);
+      ctrl.root.querySelector<HTMLButtonElement>('.chud-booth-btn-hold')!.click();
+      ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-btn-primary')!.click();
+      for (let i = 0; i < 5; i++) {
+        expect(ctrl.root.querySelector('.cb-control-buttons')).toBe(controls);
+        expect(ctrl.root.querySelector('.chud-modal')).toBeNull();
+        ctrl.tick(300);
+      }
+      expect(ctrl.root.querySelector('.cb-story')).toBeNull();
+      expect(vi.mocked(audio.playCue).mock.calls.filter(([cue]) => cue === 'bell:actuator')).toHaveLength(1);
+      expect(ctrl.root.querySelector('.chud-manifest-sheet')).toBeTruthy();
+      expect(engine.getFlag(`${CAMPAIGN_ENDING_ID}:docked`)).not.toBe(true);
+      ctrl.dispose();
+    } finally {
+      harness.restore();
+    }
+  });
+
   it('runs Day-12 Finale from White-Line Hold through 6-stage Fracture, reversible Freight Booth, Epilogue, and Manifest', () => {
     const harness = installFrontHarness({ bodyQuery: true });
     try {
-      const parent = document.createElement('div');
-      document.body.appendChild(parent);
-      const map = loadLastLiftCampaignMap('rustborn', { seed: 49900 });
-      const engine = new CampaignScenarioEngine({
-        definition: buildLiveEndingScenarioDef('rustborn', map),
-      });
-      engine.setBriefingPaused(false, 'test');
-
-      const audio = createMockAudio();
-      const onEmitRadio = vi.fn();
-      const horizonStates: string[] = [];
-
-      const ctrl = createCampaignInteractivePanels({
-        kind: 'ending',
-        commandId: 'rustborn',
-        scenarioId: CAMPAIGN_ENDING_ID,
-        chapterLabel: 'DAY 12 · PENTAD JOINT YARD',
-        titleLabel: 'The Fracture & The Last Lift',
-        locationLabel: 'South Ring · Pentad Loading Floor',
-        engine,
-        map,
-        sim: { units: [{ id: 1, team: 0, hp: 1200 }], issueMove: vi.fn() },
-        audio,
-        parentEl: parent,
-        reducedMotion: true,
-        onEmitRadio,
-        onHorizonStateChange: (st) => horizonStates.push(st),
-      });
+      const { ctrl, engine, audio, onEmitRadio, horizonStates } = finalePanel('rustborn', { reducedMotion: true });
 
       // Approach phase streams witnessed 04:10..04:55 dispatches
       ctrl.tick(2.0);
@@ -312,8 +404,15 @@ describe('CampaignInteractivePanels', () => {
         })
       );
       expect(ctrl.root.querySelector('.chud-finale-tell')).toBeNull();
-      const dialogue = ctrl.root.querySelector<HTMLElement>('.chud-finale-dialogue')!;
-      const subtitles = ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-subtitles')!;
+      const stage = ctrl.root.querySelector<HTMLElement>('.cb-story')!;
+      expect(stage.classList.contains('is-reduced-motion')).toBe(true);
+      const dialogue = stage.querySelector<HTMLElement>('.cb-subtitles')!;
+      const subtitles = stage.querySelector<HTMLButtonElement>('.cb-btn-subtitles')!;
+      const skip = stage.querySelector<HTMLButtonElement>('.cb-btn-skip')!;
+      const pressKey = (key: string) =>
+        document.dispatchEvent({ type: 'keydown', key, stopImmediatePropagation() {} } as KeyboardEvent);
+      pressKey('Tab');
+      expect(document.activeElement).toBe(skip);
       expect(dialogue.hidden).toBe(false);
       expect(subtitles.getAttribute('aria-pressed')).toBe('true');
       subtitles.click();
@@ -322,13 +421,19 @@ describe('CampaignInteractivePanels', () => {
       expect(dialogue.hidden).toBe(false);
       // Step through all 6 Fracture stages -> verifies horizon transitions & Stage-5 3-note chime
       for (let s = 0; s < 6; s++) {
-        const nextStageBtn = ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-btn-primary')!;
-        nextStageBtn.click();
+        if (s === 4) ctrl.tick(sceneTrack('yard-5', 'rustborn').chimeAtMs / 1000 + 0.1);
+        skip.click();
       }
       expect(horizonStates).toContain('intact');
       expect(horizonStates).toContain('rising');
       expect(horizonStates).toContain('fractured');
       expect(audio.playFractureThreeNoteChime).toHaveBeenCalledWith(FRACTURE_STAGE5_CHIME_PROOF_ID);
+
+      expect(stage.querySelector('.cb-title')?.textContent).toBe('The Landing');
+      expect(ctrl.root.querySelector('.chud-booth-grid')).toBeNull();
+      pressKey('Escape');
+      expect(harness.docListeners.get('keydown') ?? []).toHaveLength(0);
+      expect(ctrl.root.querySelector('.cb-story')).toBeNull();
 
       // Now in Two-Group Freight Control Booth: ring bell disabled until berth held
       let ringBtn = ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-btn-primary')!;
@@ -338,11 +443,6 @@ describe('CampaignInteractivePanels', () => {
       // Place card in booth for Group 1, listen on radio, then reversibly return it and place Group 2
       const boothCards = Array.from(ctrl.root.querySelectorAll<HTMLElement>('.chud-booth-card'));
       expect(boothCards.length).toBe(2);
-      const calls = ctrl.root.querySelectorAll<HTMLButtonElement>('.chud-replay-call');
-      expect(calls.length).toBe(1);
-      calls[0].click();
-      expect(VOICE_LINE_BY_ID.has('voice:sunday:day12-making-room')).toBe(true);
-      expect(audio.playBroadcastBeat).toHaveBeenCalledWith(expect.objectContaining({ id: 'landing-rustborn' }));
       ctrl.root
         .querySelectorAll<HTMLElement>('.chud-booth-card')[0]
         .querySelector<HTMLButtonElement>('.chud-booth-btn-hold')!
@@ -356,21 +456,44 @@ describe('CampaignInteractivePanels', () => {
         .querySelector<HTMLButtonElement>('.chud-booth-btn-hold')!
         .click();
 
+      const calls = ctrl.root.querySelectorAll<HTMLButtonElement>('.chud-replay-call');
+      expect(calls.length).toBe(1);
+      calls[0].click();
+      expect(VOICE_LINE_BY_ID.has('voice:sunday:day12-making-room')).toBe(true);
+      expect(audio.playBroadcastBeat).toHaveBeenCalledWith(expect.objectContaining({ id: 'landing-rustborn' }));
+      expect(ctrl.root.querySelector('.cb-story')).toBe(stage);
+      ctrl.tick(30);
+      expect(ctrl.root.querySelectorAll('.chud-booth-card')[1].classList.contains('is-reserved')).toBe(true);
       ringBtn = ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-btn-primary')!;
       expect(ringBtn.disabled).toBe(false);
       ringBtn.click();
-      expect(audio.playCue).toHaveBeenCalledWith('comm:sfx:last-lift-lathe-brass-bell');
+      expect(audio.playCue).toHaveBeenCalledWith('bell:actuator');
+
+      // Pausing the bell also pauses the 550 ms before the first word.
+      const lift = expect.objectContaining({ id: 'lift-rustborn-1' });
+      const pause = stage.querySelector<HTMLButtonElement>('.cb-btn-pause')!;
+      ctrl.tick(0.25);
+      pause.click();
+      ctrl.tick(2);
+      expect(audio.playBroadcastBeat).not.toHaveBeenCalledWith(lift);
+      pause.click();
+      ctrl.tick(0.299);
+      expect(audio.playBroadcastBeat).not.toHaveBeenCalledWith(lift);
+      expect(stage.querySelector<HTMLElement>('.cb-progress-fill')!.style.transform).toBe('scaleX(0)');
+      ctrl.tick(0.001);
+      expect(audio.playBroadcastBeat).toHaveBeenLastCalledWith(lift);
 
       // The selected passengers and the view from the landing precede the three codas.
-      for (let e = 0; e < 5; e++) {
-        if (e === 4) {
-          expect(audio.playCue).not.toHaveBeenCalledWith('sfx:campaign/rustborn_closing_knock');
-          ctrl.tick(120);
-        }
-        const epBtn = ctrl.root.querySelector<HTMLButtonElement>('.chud-finale-btn-primary')!;
-        epBtn.click();
+      for (let e = 0; e < 4; e++) {
+        expect(ctrl.root.querySelector('.cb-btn-skip')).toBe(skip);
+        skip.click();
       }
+      const closing = sceneTrack('after-rustborn', 'rustborn');
+      expect(audio.playCue).not.toHaveBeenCalledWith('sfx:campaign/rustborn_closing_knock');
+      ctrl.tick(closing.knockAtMs / 1000 + 0.1);
       expect(audio.playCue).toHaveBeenCalledWith('sfx:campaign/rustborn_closing_knock');
+      expect(ctrl.root.querySelector('.chud-manifest-sheet')).toBeNull();
+      ctrl.tick((closing.durationMs - closing.knockAtMs) / 1000 + 1);
 
       expect(audio.playBroadcastBeat).toHaveBeenCalledWith(
         expect.objectContaining({

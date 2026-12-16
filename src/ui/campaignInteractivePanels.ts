@@ -12,11 +12,13 @@
  */
 
 import { reserveButtonLabels } from './domUtils.js';
-import { FRACTURE_STAGE5_CHIME_PROOF_ID, type CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
+import type { CampaignLiveAudioPlayer } from '../engine/campaign/liveAudioBridge.js';
 import { sceneTrack, type BroadcastRecording } from '../game/campaign/broadcasts/recordings.js';
 import type { CampaignCommandProfileRecord } from '../game/campaign/profiles.js';
 import type { StoryScene } from './campaignStory.js';
+import { createCampaignStoryStage } from './campaignStoryStage.js';
 import { CampaignPictures } from './campaignPictures.js';
+import { storySoundTrack } from '../engine/campaign/storyBells.js';
 import { CampaignSpeechClock } from './campaignSpeechClock.js';
 import { CAMPAIGN_CATALOG } from '../game/campaign/catalog.js';
 import {
@@ -196,7 +198,7 @@ export function createCampaignInteractivePanels(
   // 3. Day-12 Finale Ceremony (White-Line Hold -> 6-Stage Fracture -> Booth -> Epilogue -> Manifest)
   // ---------------------------------------------------------------------------
   let finaleModalOpen = false;
-  let clearPictures: (() => void) | undefined;
+  let disposeStage: (() => void) | undefined;
   let tickFinale: ((dtSec: number) => void) | null = null;
 
   if (options.kind === 'ending') {
@@ -212,6 +214,7 @@ export function createCampaignInteractivePanels(
       | 'approaching'
       | 'white_line_hold'
       | 'fracture_sequence'
+      | 'landing'
       | 'freight_booth'
       | 'epilogue'
       | 'manifest'
@@ -221,15 +224,23 @@ export function createCampaignInteractivePanels(
     let dispatchTimerSec = 1.5;
     let nextDispatchIdx = 0;
     const otherDispatches = fractureCtrl.getOtherLegDispatches();
-    let activeFractureIdx = 0;
+    // Keep the illustrated landing call in the same run as the fracture,
+    // including picture lookahead across the last cut of the yard.
+    let scenes: StoryScene[] = [
+      'The Workshop',
+      'The First Lift',
+      'Across the Canal',
+      'The Spare Ring',
+      'The Third Note',
+      'Vesper',
+    ].map((title, index) => ({ id: 'yard-' + (index + 1), title, art: index < 2 ? 'yard' : 'fracture' }));
+    scenes.push({ id: 'landing-' + options.commandId, title: 'The Landing', art: 'landing' });
+    let sceneIndex = 0;
     let narration: BroadcastRecording | null = null;
     let speechClock = new CampaignSpeechClock();
     let elapsedMs = 0;
-    let subtitles = true;
-    let playedThirdNote = false;
-    let epilogueIdx = 0;
-    let endingScenes: StoryScene[] = [];
-    let knockPlayed = false;
+    let playSounds: ReturnType<typeof storySoundTrack>;
+    let leadInMs = 0;
     let paused = false;
 
     // Compact live white-line / approach bar
@@ -253,78 +264,74 @@ export function createCampaignInteractivePanels(
     approachCard.append(approachHead, approachCopy, approachActions);
     root.appendChild(approachCard);
 
-    // Full-ceremony modal backdrop (Fracture -> Freight Control Booth -> Epilogue -> Manifest)
+    // Only the passenger choice and the signed manifest need a dialog.
     const modalBackdrop = makeEl(doc, 'div', 'chud-modal-backdrop chud-finale-backdrop');
-    modalBackdrop.hidden = true;
     const modalBox = makeEl(doc, 'section', 'chud-modal chud-finale-modal pl');
     modalBox.setAttribute('role', 'dialog');
     modalBox.setAttribute('aria-modal', 'true');
-    const pictures = new CampaignPictures(doc);
-    pictures.preload([{ id: 'yard-1', art: 'yard' }]);
-    clearPictures = () => pictures.clear();
-    modalBackdrop.append(pictures.layer, modalBox);
-    root.appendChild(modalBackdrop);
+    modalBackdrop.appendChild(modalBox);
 
-    const sceneLine = makeEl(doc, 'p', 'chud-finale-dialogue');
-    const subtitleButton = makeBtn(doc, 'bt chud-finale-subtitles', 'SUBTITLES');
-    let baseArt: string | undefined;
-    const syncLine = () => {
-      if (narration && baseArt) {
-        const fracture = uiStage === 'fracture_sequence';
-        pictures.show(
-          narration,
-          elapsedMs,
-          baseArt,
-          fracture ? 'yard-' + (activeFractureIdx + 2) : endingScenes[epilogueIdx + 1]?.id,
-          fracture ? 'yard-' + (activeFractureIdx + 3) : endingScenes[epilogueIdx + 2]?.id
-        );
-      }
-      subtitleButton.setAttribute('aria-pressed', String(subtitles));
-      const cue = narration?.cues.find((c) => elapsedMs >= c.startMs && elapsedMs < c.endMs);
-      const text = cue ? (cue.speaker ? cue.speaker + ' · ' : '') + cue.text : '';
-      if (sceneLine.textContent !== text) sceneLine.textContent = text;
-      sceneLine.hidden = !subtitles || !text;
+    const pictures = new CampaignPictures(doc);
+    pictures.preload(scenes);
+    const stage = createCampaignStoryStage(doc, pictures, Boolean(options.reducedMotion));
+    disposeStage = () => {
+      stage.unmount();
+      pictures.clear();
     };
-    subtitleButton.addEventListener('click', () => {
-      subtitles = !subtitles;
-      syncLine();
-    });
-    const pauseButton = makeBtn(doc, 'bt', 'PAUSE');
-    reserveButtonLabels(pauseButton, 'PAUSE', 'RESUME');
+    const syncLine = () => {
+      if (!narration) return;
+      pictures.show(
+        narration,
+        elapsedMs,
+        scenes[sceneIndex].art,
+        scenes[sceneIndex + 1]?.id,
+        scenes[sceneIndex + 2]?.id
+      );
+      stage.draw(narration, elapsedMs, speechClock);
+    };
+    const pauseButton = stage.pause;
     pauseButton.addEventListener('click', () => {
       paused = !paused;
       options.audio.setPaused(paused);
       pauseButton.textContent = paused ? 'RESUME' : 'PAUSE';
     });
-    const playScene = (id: string, art?: string) => {
+    const beginReading = (track: BroadcastRecording) => {
+      options.audio.playBroadcastBeat({ id: track.id, speechPath: track.path, audioCueIds: [] });
+    };
+    const playScene = (delayMs = 0) => {
+      const { id, title } = scenes[sceneIndex];
+      modalBackdrop.remove();
+      stage.setTitle(title);
       if (paused) options.audio.setPaused(false);
       paused = false;
       pauseButton.textContent = 'PAUSE';
-      baseArt = art;
-      if (art) modalBackdrop.classList.add('is-story');
-      knockPlayed = false;
+      leadInMs = delayMs;
 
       elapsedMs = 0;
       speechClock = new CampaignSpeechClock();
       narration = sceneTrack(id, options.commandId);
-      options.audio.playBroadcastBeat({ id, speechPath: narration.path, audioCueIds: [] });
+      playSounds = storySoundTrack(
+        options.audio,
+        narration,
+        0,
+        liftCtrl?.getCommittedOutcome()?.localModifierDetails.schoolBellCount
+      );
+      if (!leadInMs) beginReading(narration);
       syncLine();
+      stage.mount(root);
     };
+    stage.replay.addEventListener('click', () => {
+      options.audio.stopBroadcast();
+      playScene();
+    });
     const finishScene = (keepPictures = false) => {
       if (paused) options.audio.setPaused(false);
       paused = false;
       if (narration) options.audio.stopBroadcast();
       narration = null;
-      modalBackdrop.classList.remove('is-story');
+      stage.unmount();
       if (!keepPictures) pictures.clear();
     };
-    const soundThirdNote = () => {
-      if (playedThirdNote) return;
-      playedThirdNote = true;
-      options.audio.playFractureThreeNoteChime(FRACTURE_STAGE5_CHIME_PROOF_ID);
-      options.audio.playCue('comm:score:fracture-containment-coda');
-    };
-
     btnGuideWhiteLine.addEventListener('click', () => {
       const whiteCoord =
         (options.engine.getState().flags['ending:white_line_coord'] as SurveyGridCoord | undefined) ?? 'C3';
@@ -369,51 +376,19 @@ export function createCampaignInteractivePanels(
       const btnFinish = makeBtn(doc, 'bt pr chud-finale-btn-primary', 'RECORD MANIFEST & FINISH');
       btnFinish.addEventListener('click', () => {
         finaleModalOpen = false;
-        modalBackdrop.hidden = true;
+        modalBackdrop.remove();
         uiStage = 'done';
         options.engine.setFlag(`${CAMPAIGN_ENDING_ID}:docked`, true);
       });
       foot.appendChild(btnFinish);
+      modalBox.setAttribute('aria-label', 'Last Freight Manifest');
       modalBox.replaceChildren(head, body, foot);
+      root.appendChild(modalBackdrop);
+      btnFinish.focus?.();
     };
-
-    const renderEpilogueModal = (): void => {
-      if (!liftCtrl) return;
-      const scene = endingScenes[epilogueIdx];
-      playScene(scene.id, scene.art);
-      const head = makeEl(doc, 'header', 'chud-modal-head');
-      head.appendChild(makeEl(doc, 'h2', 'chud-modal-title', scene.title));
-      const body = makeEl(doc, 'div', 'chud-modal-body chud-finale-stage-body');
-      const subtitlesSlot = makeEl(doc, 'div', 'chud-finale-slot');
-      subtitlesSlot.appendChild(sceneLine);
-      body.appendChild(subtitlesSlot);
-      const foot = makeEl(doc, 'footer', 'chud-modal-foot');
-      foot.append(pauseButton, subtitleButton);
-      const btnNext = makeBtn(
-        doc,
-        'bt pr chud-finale-btn-primary',
-        epilogueIdx + 1 < endingScenes.length ? 'CONTINUE' : 'VIEW FREIGHT MANIFEST'
-      );
-      reserveButtonLabels(btnNext, 'CONTINUE', 'VIEW FREIGHT MANIFEST');
-      btnNext.addEventListener('click', advanceEnding);
-      foot.appendChild(btnNext);
-      modalBox.replaceChildren(head, body, foot);
-    };
-
-    function advanceEnding() {
-      if (++epilogueIdx < endingScenes.length) {
-        if (epilogueIdx > 2) liftCtrl?.advance(10_000);
-        renderEpilogueModal();
-      } else {
-        uiStage = 'manifest';
-        renderManifestModal();
-      }
-    }
 
     const renderFreightBoothModal = (): void => {
       if (!liftCtrl) return;
-      finaleModalOpen = true;
-      modalBackdrop.hidden = false;
       const roadSpec = liftCtrl.getRoadLiftSpec();
       const groups = liftCtrl.getAvailableGroups();
       const choiceState = liftCtrl.getChoiceState();
@@ -490,48 +465,48 @@ export function createCampaignInteractivePanels(
       }
 
       body.appendChild(grid);
-      const landingSlot = makeEl(doc, 'div', 'chud-finale-slot');
-      landingSlot.appendChild(sceneLine);
-      body.appendChild(landingSlot);
 
       const foot = makeEl(doc, 'footer', 'chud-modal-foot');
       const btnRingBell = makeBtn(doc, 'bt pr chud-finale-btn-primary', 'RING BRASS FREIGHT BELL');
       btnRingBell.disabled = !choiceState.reservedOptionId;
       btnRingBell.addEventListener('click', () => {
-        if (!liftCtrl || !choiceState.reservedOptionId) return;
+        if (uiStage !== 'freight_booth' || !liftCtrl || !choiceState.reservedOptionId) return;
         const chosen = choiceState.reservedOptionId;
         const res = liftCtrl.ringFreightBell({ optionId: chosen, explicitBellRing: true });
         if (!res.ok) return;
         finishScene(true);
-        options.audio.playCue('comm:sfx:last-lift-lathe-brass-bell');
+        options.audio.playCue('bell:actuator');
         options.engine.setFlag('chosen_lift_option_id', chosen);
         options.engine.setFlag('lift:selected_option_id', chosen);
         liftCtrl.revealBrokenWorldInReflection();
         liftCtrl.proceedToEpilogue();
         const { vennAlive, rillKeptVoice } = liftCtrl.getCarryover();
-        endingScenes = lastLiftScenes(options.commandId, chosen, vennAlive, rillKeptVoice);
-        epilogueIdx = 0;
+        scenes = lastLiftScenes(options.commandId, chosen, vennAlive, rillKeptVoice);
+        sceneIndex = 0;
         uiStage = 'epilogue';
-        renderEpilogueModal();
+        // Keep the attack of the brass bell clear of the first spoken word.
+        playScene(550);
       });
       // The landing is a single recorded exchange between the two groups.
       const replay = makeBtn(doc, 'bt chud-replay-call', 'REPLAY CALL');
       replay.addEventListener('click', () => {
-        options.audio.stopBroadcast();
-        playScene('landing-' + options.commandId);
+        uiStage = 'landing';
+        playScene();
       });
-      foot.append(replay, pauseButton, subtitleButton, btnRingBell);
+      foot.append(replay, btnRingBell);
 
+      modalBox.setAttribute('aria-label', 'Last Lift Freight Booth');
       modalBox.replaceChildren(head, body, foot);
+      if (!modalBackdrop.parentNode) root.appendChild(modalBackdrop);
+      const held = grid.querySelector<HTMLButtonElement>('.is-reserved .chud-booth-btn-hold');
+      (held ?? grid.querySelector<HTMLButtonElement>('.chud-booth-btn-hold'))?.focus();
     };
 
-    const enterFreightBooth = (): void => {
+    const enterLanding = (): void => {
       for (let guard = 0; guard < 120 && fractureCtrl.phase !== 'fractured_complete'; guard++) {
         fractureCtrl.advance(2500);
       }
       options.onHorizonStateChange?.('fractured');
-      finishScene();
-      soundThirdNote();
 
       if (!liftCtrl) {
         liftCtrl = LastLiftDeliveryController.fromFractureStage(fractureCtrl, {
@@ -539,59 +514,43 @@ export function createCampaignInteractivePanels(
           reducedMotion: Boolean(options.reducedMotion),
         });
       }
-      uiStage = 'freight_booth';
-      playScene('landing-' + options.commandId);
-      renderFreightBoothModal();
+      uiStage = 'landing';
+      sceneIndex++;
+      playScene();
     };
 
-    let renderFractureStageModal: () => void = () => {};
+    const playFractureStage = (): void => {
+      options.onHorizonStateChange?.(FRACTURE_SEQUENCE_STAGES[sceneIndex].horizonState);
+      playScene();
+    };
 
-    const stepNextFractureStage = (): void => {
-      if (FRACTURE_SEQUENCE_STAGES[activeFractureIdx]?.soundsThirdNote) soundThirdNote();
-      if (activeFractureIdx + 1 < FRACTURE_SEQUENCE_STAGES.length) {
-        fractureCtrl.advance(FRACTURE_SEQUENCE_STAGES[activeFractureIdx].durationMs);
-        activeFractureIdx++;
-        renderFractureStageModal();
-      } else {
-        enterFreightBooth();
+    // Manual Skip and the end of the recording take the same path. Neither
+    // can choose a carload, ring the bell or commit the manifest.
+    const advanceStory = (): void => {
+      if (uiStage === 'fracture_sequence') {
+        const current = FRACTURE_SEQUENCE_STAGES[sceneIndex];
+        if (sceneIndex + 1 === FRACTURE_SEQUENCE_STAGES.length) return enterLanding();
+        fractureCtrl.advance(current.durationMs);
+        sceneIndex++;
+        playFractureStage();
+      } else if (uiStage === 'landing') {
+        finishScene();
+        uiStage = 'freight_booth';
+        renderFreightBoothModal();
+      } else if (uiStage === 'epilogue') {
+        if (++sceneIndex < scenes.length) {
+          if (sceneIndex > 2) liftCtrl?.advance(10_000);
+          playScene();
+        } else {
+          uiStage = 'manifest';
+          renderManifestModal();
+        }
       }
     };
-
-    renderFractureStageModal = (): void => {
-      const stg = FRACTURE_SEQUENCE_STAGES[activeFractureIdx] ?? FRACTURE_SEQUENCE_STAGES[0];
-      finaleModalOpen = true;
-      modalBackdrop.hidden = false;
-      approachCard.hidden = true;
-
-      options.onHorizonStateChange?.(stg.horizonState);
-      playScene('yard-' + (activeFractureIdx + 1), activeFractureIdx < 2 ? 'yard' : 'fracture');
-      const titles = [
-        'The Workshop',
-        'The First Lift',
-        'Across the Canal',
-        'The Spare Ring',
-        'The Third Note',
-        'Vesper',
-      ];
-      const head = makeEl(doc, 'header', 'chud-modal-head');
-      head.appendChild(makeEl(doc, 'h2', 'chud-modal-title', titles[activeFractureIdx]));
-      const body = makeEl(doc, 'div', 'chud-finale-slot');
-      body.appendChild(sceneLine);
-      const foot = makeEl(doc, 'footer', 'chud-modal-foot');
-      foot.append(pauseButton, subtitleButton);
-      const btnSkipToBooth = makeBtn(doc, 'bt', 'SKIP');
-      const btnNextStage = makeBtn(
-        doc,
-        'bt pr chud-finale-btn-primary',
-        activeFractureIdx + 1 < FRACTURE_SEQUENCE_STAGES.length ? 'CONTINUE' : 'OPEN FREIGHT BOOTH'
-      );
-      btnSkipToBooth.addEventListener('click', () => enterFreightBooth());
-      reserveButtonLabels(btnNextStage, 'CONTINUE', 'OPEN FREIGHT BOOTH');
-      btnNextStage.addEventListener('click', () => stepNextFractureStage());
-      foot.append(btnSkipToBooth, btnNextStage);
-
-      modalBox.replaceChildren(head, body, foot);
-    };
+    stage.skip.addEventListener('click', () => {
+      options.audio.stopBroadcast();
+      advanceStory();
+    });
 
     const beginExplicitFractureSequence = (): void => {
       if (uiStage !== 'white_line_hold' || !options.engine.getFlag('ending:at_white_line')) return;
@@ -599,8 +558,9 @@ export function createCampaignInteractivePanels(
       fractureCtrl.issueExplicitDockOrder({ team: 0, explicitReturnOrder: true });
       options.engine.setFlag('ending:explicit_dock_ordered', true);
       uiStage = 'fracture_sequence';
-      activeFractureIdx = 0;
-      renderFractureStageModal();
+      finaleModalOpen = true;
+      approachCard.hidden = true;
+      playFractureStage();
     };
 
     btnExplicitDock.addEventListener('click', () => beginExplicitFractureSequence());
@@ -654,18 +614,19 @@ export function createCampaignInteractivePanels(
       }
 
       if (narration && !paused) {
+        let dtMs = dtSec * 1000;
+        if (leadInMs > 0) {
+          const used = Math.min(dtMs, leadInMs);
+          leadInMs -= used;
+          if (leadInMs > 0) return;
+          dtMs -= used;
+          beginReading(narration);
+        }
         const duration = narration.durationMs + 900;
-        elapsedMs += speechClock.advance(options.audio, elapsedMs, duration, dtSec * 1000);
+        elapsedMs += speechClock.advance(options.audio, elapsedMs, duration, dtMs);
         syncLine();
-        if (narration.chimeAtMs && elapsedMs >= narration.chimeAtMs && !playedThirdNote) soundThirdNote();
-        if (narration.knockAtMs && elapsedMs >= narration.knockAtMs && !knockPlayed) {
-          knockPlayed = true;
-          options.audio.playCue('sfx:campaign/rustborn_closing_knock');
-        }
-        if (elapsedMs >= duration && !options.reducedMotion) {
-          if (uiStage === 'fracture_sequence') stepNextFractureStage();
-          else if (uiStage === 'epilogue') advanceEnding();
-        }
+        playSounds(elapsedMs);
+        if (elapsedMs >= duration) advanceStory();
       }
     };
   }
@@ -692,7 +653,7 @@ export function createCampaignInteractivePanels(
     tick,
     isModalBlockingInput: () => finaleModalOpen,
     dispose: () => {
-      clearPictures?.();
+      disposeStage?.();
       if (options.kind === 'ending') options.audio.stopBroadcast();
       if (typeof root.remove === 'function') root.remove();
       else root.parentNode?.removeChild?.(root);
