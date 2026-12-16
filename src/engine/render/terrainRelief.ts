@@ -1,6 +1,6 @@
 import { siteContext } from './siteContext.js';
 import { makeSiteGround } from './siteGround.js';
-import { releaseHomeworld } from './homeworld.js';
+import { drawFramedVesper, releaseHomeworld } from './homeworld.js';
 import { maglevClearance } from '../../game/map/maglevClearance.js';
 import { BIOME, fbm2D, hash2D } from '../../game/map/constants.js';
 import { bindVertexLayout, destroyMesh, VERTEX_STRIDE_FLOATS } from '../gl.js';
@@ -462,6 +462,7 @@ export function initTerrainRelief(ctx: RendererContext, map: RenderMapLike | nul
 }
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 export function drawTerrainRelief(ctx: RendererContext, shadow = false) {
+  if (!shadow) drawFramedVesper(ctx);
   if (!shadow && resolveHorizonPassPlan(ctx.map).passes.drawWorldRim) {
     drawWorldRim(ctx);
   }

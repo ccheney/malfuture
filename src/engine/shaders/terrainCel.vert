@@ -12,6 +12,7 @@ layout(location = 4) in vec3 aFlags;
 uniform sampler2D uInfluenceTex;
 uniform vec2 uGrassWind;
 uniform vec3 uHomeworldOrigin;
+uniform mat4 uVesperPose; // only set for a close shot of the intact world
 uniform vec2 uPentadLift; // progress and cinematic weight, both zero in play
 uniform float uShowPlacementGrid;
 uniform vec2 uPlacementCenter;
@@ -114,7 +115,11 @@ void main() {
   // the projected geometry and the view-space normal follow its rotation.
   vWorldPos = worldPos.xyz;
   vWorldNormal = safeNormalize(normal);
-  if (aFlags.x <= -7.0) {
+  bool posed = aFlags.x <= -7.0 && uVesperPose[3][3] > .5;
+  if (posed) {
+    worldPos = uVesperPose * worldPos;
+    normal = normalize(mat3(uVesperPose)*normal);
+  } else if (aFlags.x <= -7.0) {
     if (uPentadLift.y > 0.) {
       vec2 offset = (.5 * uMapWorldSize - uHomeworldOrigin.xz) * uPentadLift.y;
       vec3 pole = normalize(vec3(offset.x, -uHomeworldOrigin.y, offset.y));
@@ -131,7 +136,7 @@ void main() {
   vFlags = aFlags;
   if (aFlags.x > 2.5) vFlags.y = 0.04;
   gl_Position = uViewProj * worldPos;
-  if (aFlags.x <= -7.0) {
+  if (aFlags.x <= -7.0 && !posed) {
     // Project the distant shell with its own far plane. Pulling it toward
     // the eye also pulls nearby ejecta above the terrain at maximum zoom.
     // Keep x, y and w for the original perspective and parallax.

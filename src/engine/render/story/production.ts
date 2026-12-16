@@ -1,3 +1,7 @@
+import { frameVesper } from '../homeworld.js';
+import { setStoryWater } from './water.js';
+import { setStoryEffects } from './effects.js';
+import { stageLaunches } from './launch.js';
 import type { ComicRenderer } from '../../renderer.js';
 import type { BroadcastRecording } from '../../../game/campaign/broadcasts/recordings.js';
 import type { CampaignCommandId } from '../../../game/campaign/types.js';
@@ -107,7 +111,13 @@ export class Production {
       this.camera.lookAt(c.lens, ...origin);
       c.put('story_platform', 0, 0, 0);
     }
-    this.company.place(city, c.landmark || orbital ? [] : c.objects, origin, c.command);
+    const wide = c.landmark || orbital;
+    frameVesper(this.camera, wide ? null : c.vesper, origin, horizon === 'fractured');
+    this.company.place(city, wide ? [] : c.objects, origin, c.command);
+    setStoryWater(renderer, wide ? [] : c.surfaces, origin);
+    const effects = wide ? [] : c.effects;
+    stageLaunches(city, wide ? [] : c.launches, origin, effects, c.command);
+    setStoryEffects(city, effects, origin, c.time);
     renderer.render(city, this.camera, null, c.time, 1);
   }
 
@@ -115,6 +125,7 @@ export class Production {
     if (!this.last) return;
     const r = this.renderer;
 
+    setStoryWater(r, [], []);
     r.setIntroDayGrade(0);
     if (r.map === this.last.map) {
       r.horizonStateOverride = this.previousHorizon;

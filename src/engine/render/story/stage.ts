@@ -1,3 +1,4 @@
+import type { StoryEffectKind } from './effects.js';
 import type { CampaignCommandId } from '../../../game/campaign/types.js';
 
 /** All distances in game world units. Stage floor is y=0. Forward is +Z.
@@ -44,6 +45,32 @@ export interface StoryStage {
     pitch?: number,
     roll?: number
   ): void;
+  // Particle emitter, or vector to the endpoint for arcs, beams and trails.
+  fx(
+    kind: StoryEffectKind,
+    x: number,
+    y: number,
+    z: number,
+    size?: number,
+    strength?: number,
+    dx?: number,
+    dy?: number,
+    dz?: number,
+    seed?: number
+  ): void;
+  // Mean surface level. A positive wave runs from local -Z to +Z.
+  water(
+    x: number,
+    y: number,
+    z: number,
+    width: number,
+    depth: number,
+    yaw?: number,
+    wave?: number,
+    drop?: number
+  ): void;
+  planet(x: number, y: number, z: number, yaw: number, scale: number, pitch?: number, roll?: number): void;
+  launch(x: number, y: number, z: number, scale: number, age: number, mode: 'empty' | 'parked' | 'flight'): void;
   // Show actual mission or home HQ at its natural coordinates. Overrides aim and put.
   establish(distance?: number, yaw?: number, pitch?: number): void;
   // Scene-specific nighttime grade from 0 (day) to 1 (night).

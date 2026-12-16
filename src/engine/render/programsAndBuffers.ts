@@ -394,6 +394,8 @@ export interface OrbitalRocketStageLike {
 }
 
 export interface OrbitalLaunchingRocketLike {
+  /** Uniform presentation scale for a staged flight. Gameplay always uses 1. */
+  readonly storyScale?: number;
   id?: number;
   team?: number;
   buildingId?: number;

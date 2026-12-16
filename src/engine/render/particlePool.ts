@@ -3,6 +3,7 @@
  * (rain, downpour, snow, blizzard, windstorm).
  */
 
+import { drawStoryWeather, getStoryEffects, sampleStoryParticles } from './story/effects.js';
 import { BLAST_MODE, drawDestruction } from './destruction.js';
 import { clamp, lerp } from '../math.js';
 import { isAmbientLifeEnabled, fillOpenFlatDustDevils, fillHighMastLampMoths } from './fxDronesAndTraffic.js';
@@ -106,6 +107,10 @@ function weatherSamples(
 let rainSamples: Float64Array | undefined;
 let snowSamples: Float64Array | undefined;
 let windSamples: Float64Array | undefined;
+function precipitationSamples(snow: boolean): Float64Array {
+  if (snow) return (snowSamples ??= weatherSamples(260, [2.9, 7], [4.3, 11], [7.1, 19]));
+  return (rainSamples ??= weatherSamples(240, [3.1, 1], [5.7, 2], [9.3, 4]));
+}
 
 function emitRuinSmokeWisps(
   ctx: RendererContext,
@@ -422,6 +427,7 @@ export const particlePoolMethods = {
     camera: CameraLike | null | undefined,
     dt: number
   ): void {
+    if (getStoryEffects(sim)) return;
     const effects = sim?.effects || sim?.fx || [];
 
     if (this._seenFxIds.size > 4096) {
@@ -959,7 +965,9 @@ export const particlePoolMethods = {
     sim: RenderSimulationLike | null | undefined,
     camera: CameraLike
   ): void {
-    const list = this._particles;
+    const story = getStoryEffects(sim);
+    const list =
+      story && sim ? sampleStoryParticles(story, this, sim, camera, resolveParticleCap(this)) : this._particles;
     if (list.length === 0) return;
 
     const v = camera.view;
@@ -1130,6 +1138,11 @@ export const particlePoolMethods = {
     camera: CameraLike,
     time: number
   ): void {
+    const story = getStoryEffects(sim);
+    if (story && sim) {
+      drawStoryWeather(story, this, sim, camera, precipitationSamples, WEATHER_SPAN);
+      return;
+    }
     const w = sim?.weather;
     if (!w || w.enabled === false) return;
     const type = w.type || 'clear';
@@ -1151,7 +1164,7 @@ export const particlePoolMethods = {
     const wz = w.windZ || 0.15;
 
     if (isRain) {
-      const samples = (rainSamples ??= weatherSamples(240, [3.1, 1], [5.7, 2], [9.3, 4]));
+      const samples = precipitationSamples(false);
       const count = type === 'downpour' ? samples.length / 3 : 115;
       const fallSpd = type === 'downpour' ? 28.0 : 21.0;
       const skyH = 22.0;
@@ -1216,7 +1229,7 @@ export const particlePoolMethods = {
         }
       }
     } else if (isSnow) {
-      const samples = (snowSamples ??= weatherSamples(260, [2.9, 7], [4.3, 11], [7.1, 19]));
+      const samples = precipitationSamples(true);
       const count = type === 'blizzard' ? samples.length / 3 : 135;
       const fallSpd = type === 'blizzard' ? 6.8 : 2.9;
       const skyH = 19.0;

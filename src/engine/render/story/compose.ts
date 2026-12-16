@@ -1,3 +1,7 @@
+import type { PlanetPose } from '../homeworld.js';
+import type { StoryEffect, StoryEffectKind } from './effects.js';
+import type { StoryWater } from './water.js';
+import type { StoryLaunch } from './launch.js';
 import type { CampaignCommandId } from '../../../game/campaign/types.js';
 import type { BroadcastRecording } from '../../../game/campaign/broadcasts/recordings.js';
 import type { StoryStage } from './stage.js';
@@ -46,6 +50,9 @@ export class Composition implements StoryStage {
   duration = 0;
   time = 0;
   reduced = false;
+  readonly effects: StoryEffect[] = [];
+  readonly surfaces: StoryWater[] = [];
+  readonly launches: StoryLaunch[] = [];
   readonly objects: StoryObject[] = [];
   private readonly pool: StoryObject[] = [];
   readonly lens: Lens = { x: 0, y: 1, z: 0, distance: 11, yaw: 0, pitch: 20, fov: 40 };
@@ -91,6 +98,19 @@ export class Composition implements StoryStage {
     obj.glow = glow;
   }
 
+  fx(kind: StoryEffectKind, x: number, y: number, z: number, size = 1, strength = 1, dx = 0, dy = 0, dz = 0, seed = 0) {
+    if (size > 0 && strength > 0) this.effects.push({ kind, x, y, z, size, strength, dx, dy, dz, seed });
+  }
+  water(x: number, y: number, z: number, width: number, depth: number, yaw = 0, wave = 0, drop = 0) {
+    if (width > 0 && depth > 0) this.surfaces.push({ x, y, z, width, depth, yaw, wave, drop });
+  }
+  vesper: PlanetPose | null = null;
+  planet(x: number, y: number, z: number, yaw: number, scale: number, pitch = 0, roll = 0) {
+    this.vesper = { x, y, z, yaw, scale, pitch, roll };
+  }
+  launch(x: number, y: number, z: number, scale: number, age: number, mode: StoryLaunch['mode']) {
+    this.launches.push({ x, y, z, scale, age, mode });
+  }
   aim(x: number, y: number, z: number, distance: number, yaw = 0, pitch = 20, fov = 40) {
     Object.assign(this.lens, { x, y, z, distance, yaw, pitch, fov });
     this.framed = true;
@@ -132,7 +152,9 @@ export class Composition implements StoryStage {
     this.time = Math.min(frameMs, recording.durationMs) / 1000;
     this.line = recording.cues.findLast((c) => c.startMs <= frameMs)?.text ?? '';
     this.reduced = reduced;
+    this.vesper = null;
     this.objects.length = 0;
+    this.effects.length = this.surfaces.length = this.launches.length = 0;
     this.landmark = false;
     this.rise = null;
     this.grade = 0.08;

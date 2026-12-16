@@ -31,7 +31,15 @@ type Library = Pick<
 // Resolve shared vehicles, architecture, spacecraft and Legend rigs from
 // the exact library used in a match. Namespaced items have explicit paint.
 export function existingModel(lib: Library, name: string): ModelEntryLike | null | undefined {
-  const [kind, command, type] = name.split(':');
+  const [kind, command, type, role] = name.split(':');
+  if (role) {
+    const model = existingModel(lib, [kind, command, type].join(':'));
+    const part = Array.isArray(model?.parts) ? model.parts.find((p) => p.role === role) : model?.parts?.[role];
+    if (!part) return null;
+    // A posed close-up uses the very same mesh and vertices as the field
+    // rig. The scene supplies its world matrix, including the joint pivot.
+    return { parts: [{ ...(part.mesh ?? part), role: 'body', pivot: [0, 0, 0], parent: null }] };
+  }
   if (kind === 'legend') return lib.features?.['legend_' + command + '_' + (type ?? 'first') + '_0'];
   if (kind === 'building') return lib.buildingsByFaction?.[command]?.[type];
   if (kind === 'unit') return lib.unitsByFaction?.[command]?.[type];
@@ -139,10 +147,11 @@ export class StoryCompany {
       if (!model) continue;
       const key = item.model;
       const mob =
-        key.startsWith('legend:') ||
-        key.startsWith('unit:') ||
-        key.startsWith('campaign_bus_') ||
-        key.startsWith('campaign_road_');
+        key.split(':').length < 4 &&
+        (key.startsWith('legend:') ||
+          key.startsWith('unit:') ||
+          key.startsWith('campaign_bus_') ||
+          key.startsWith('campaign_road_'));
       const faction = key.includes(':') ? key.split(':')[1] : command;
       let colorSet = this.paints.get(faction);
       if (!colorSet) {

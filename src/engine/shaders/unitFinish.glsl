@@ -38,5 +38,11 @@ vec3 storyFill(vec3 lit, vec3 paint, vec3 n, float distanceToLens) {
   vec3 cool = vec3(0.41,0.49,0.63);
   vec3 warm = vec3(0.31,0.265,0.212) * band;
   vec3 fill = paint * (cool + warm) * (1.0 - 0.28*uWeatherNight);
-  return mix(lit,max(lit,fill)+vec3(0.032,0.053,0.063)*edge,near);
+  vec3 result = mix(lit,max(lit,fill)+vec3(0.032,0.053,0.063)*edge,near);
+  if (uStoryKey > 1.5) {
+    // Underwater, red falls off first and the far wall dissolves in silt.
+    vec3 transmission = exp(-distanceToLens * vec3(.194,.073,.056));
+    result = mix(vec3(.052,.273,.314),result,transmission);
+  }
+  return result;
 }
