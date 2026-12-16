@@ -187,18 +187,19 @@ describe('Campaign Live Runtime & Skirmish Clutter Isolation', () => {
     assert.ok(hudView.itemsByTab.structures.includes('droidbay'), 'Chapter 2 must allow building UGV Assembly Bunker');
   });
 
-  test('All 9 packaged campaign broadcast plates exist locally', () => {
+  test('Each public transmission has a packaged first frame', () => {
     const dir = path.resolve(process.cwd(), 'assets/campaign/broadcasts');
     const expected = [
-      'of-01-red-bathing-cap.jpg',
-      'of-02-municipal-pool.jpg',
-      'of-03-second-circuit.jpg',
-      'of-04-anyone-for-the-baths.jpg',
-      'of-05-five-waiting-vehicles.jpg',
-      'of-06-intact-vesper-two-notes.jpg',
-      'b1-missing-note.jpg',
-      'b2-night-service.jpg',
-      'b3-public-hearing.jpg',
+      'nine-platform.webp',
+      'w-board.webp',
+      'w-flood.webp',
+      'w-anyone.webp',
+      'w-vehicles.webp',
+      'w-carry.webp',
+      'w-resonator.webp',
+      'w-truce.webp',
+      'w-seating.webp',
+      'w-fold.webp',
     ];
     for (const file of expected) {
       const full = path.join(dir, file);

@@ -54,7 +54,8 @@ test('every cinematic cut resolves to the checked-in art it was reviewed against
     assert.deepEqual(dimensions, r.dimensions, name);
     assert.deepEqual(dimensions, [2944, 1648], name);
     // These original establishing shots are themselves the design references.
-    if (!['p-sella.webp', 'p-west.webp'].includes(name)) assert(r.references.length, name);
+    if (!['p-sella.webp', 'p-west.webp', 'p-signal.webp', 'p-cranes.webp', 'p-ship.webp'].includes(name))
+      assert(r.references.length, name);
   }
   for (const [scene, plan] of Object.entries(pictureCuts)) {
     const track = sceneCuts[scene as keyof typeof sceneCuts];

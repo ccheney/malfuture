@@ -883,12 +883,12 @@ test('all campaign still changes use speech cues, and missing art never interrup
 
 test('Night Service follows the actual order of speakers and each freight choice has its own pictures', () => {
   const artBySpeaker: Record<string, string> = {
-    Ironbloom: 'ironbloom',
-    Glassbone: 'glassbone-street',
-    Chitin: 'chitin-room',
-    Aurelia: 'aurelia-window',
-    Rustborn: 'rustborn-tow',
-    Dispatch: 'service-map',
+    Ironbloom: 'marshal',
+    Glassbone: 'prism',
+    Chitin: 'oracle',
+    Aurelia: 'director',
+    Rustborn: 'jack',
+    Dispatch: 'dispatch',
   };
   for (const command of CAMPAIGN_COMMAND_ORDER) {
     for (const id of ['b2-03-circuit-active-command-', 'b2-04-circuit-recording-']) {
@@ -896,7 +896,10 @@ test('Night Service follows the actual order of speakers and each freight choice
       const frames = timedPictures(track);
       for (const cue of track.cues) {
         if (artBySpeaker[cue.speaker])
-          assert.equal(frames.findLast((shot) => shot.startMs <= cue.startMs)?.art, artBySpeaker[cue.speaker]);
+          assert.equal(
+            frames.findLast((shot) => shot.startMs <= cue.startMs)?.art,
+            'w-' + command[0] + '-' + artBySpeaker[cue.speaker]
+          );
       }
     }
     const shots = (i: number) => timedPictures(sceneTrack('lift-' + command + '-' + i, command)).map((s) => s.art);

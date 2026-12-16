@@ -29,7 +29,7 @@ const frames = timedPictures(opening);
 test('prepare the next two shots and dissolve only when the requested image is decoded', async () => {
   const { pictures, images, names, layer } = player();
   pictures.show(opening, 0, 'cover');
-  assert.deepEqual(names(), ['nine-platform.jpg', 'nine-running.jpg', 'nine-hood.jpg']);
+  assert.deepEqual(names(), ['nine-platform.webp', 'nine-running.webp', 'nine-hood.webp']);
   images[2].decode.resolve();
   images[0].decode.resolve();
   await Promise.resolve();
@@ -69,10 +69,10 @@ test('failed, skipped and disposed decodes cannot replace the last good shot', a
 
 test('look ahead across a one-shot scene and use the very same decoded element at the boundary', async () => {
   const { pictures, images, names, layer } = player();
-  const next = sceneTrack('of-06-intact-vesper-two-notes');
+  const next = sceneTrack('b1-04-dawn-ticket-disk');
   const following = 'b1-01-ticket-booth';
   pictures.show(opening, opening.durationMs - 1, 'cover', next.id, following);
-  assert.deepEqual(names(), ['nine-long-way.jpg', 'of-06-intact-vesper-two-notes.jpg', 'pentad-night.jpg']);
+  assert.deepEqual(names(), ['nine-long-way.webp', 'w-disk.webp', 'w-resonator.webp']);
   images[1].decode.resolve();
   await Promise.resolve();
   pictures.show(next, 0, 'cover', following);

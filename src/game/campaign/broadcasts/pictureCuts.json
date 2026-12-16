@@ -568,18 +568,27 @@
     [10, "r-curtains"]
   ],
   "clinic": [
-    [0, "terrace-survey"],
-    [3, "rustborn-map"],
-    [4, "clinic-lamp"],
-    [8, "clinic-inspector"]
+    [0, "w-test-plate"],
+    [3, "w-straightedge"],
+    [4, "w-wakeful"],
+    [6, "w-switch-out"],
+    [7, "w-scale-visit"],
+    [9, "w-coat"]
   ],
   "twelve-days": [
-    [0, "harbor-cut"],
-    [3, "harbor-shifts"],
-    [4, "glassbone-intake"],
-    [6, "crossing-signal"],
-    [11, "pentad-lines"],
-    [13, "five-claims"]
+    [0, "w-drain"],
+    [1, "w-vein"],
+    [2, "w-human"],
+    [3, "p-work"],
+    [4, "w-glass-veins"],
+    [5, "w-contact"],
+    [6, "p-signal"],
+    [8, "w-syllable"],
+    [9, "w-thought"],
+    [11, "w-twelve"],
+    [12, "w-pentad"],
+    [13, "w-undercity"],
+    [15, "w-claims"]
   ],
   "of-01-red-bathing-cap": [
     [0, "nine-platform"],
@@ -594,180 +603,235 @@
     [16, "nine-long-way"]
   ],
   "of-02-municipal-pool": [
-    [0, "of-02-municipal-pool"],
-    [4, "nine-wave"]
+    [0, "w-board"],
+    [2, "w-nose"],
+    [3, "w-launch"],
+    [4, "w-wave"],
+    [5, "w-past"]
   ],
   "of-03-second-circuit": [
-    [0, "nine-flood"],
-    [2, "nine-last-ship"],
-    [4, "nine-quay"],
-    [5, "nine-cranes"],
-    [7, "nine-watch"],
+    [0, "w-flood"],
+    [2, "p-ship"],
+    [4, "p-wave"],
+    [5, "p-cranes"],
+    [7, "p-watch"],
     [9, "nine-may"],
-    [12, "nine-home"],
-    [14, "nine-depot"],
-    [15, "nine-school"],
-    [16, "nine-submerged"],
-    [18, "of-03-second-circuit"]
+    [12, "p-ride"],
+    [14, "p-depot"],
+    [15, "p-school"],
+    [16, "p-deep"],
+    [18, "w-gate"],
+    [19, "w-headlights"],
+    [21, "w-stripes"]
   ],
   "of-04-anyone-for-the-baths": [
-    [0, "of-04-anyone-for-the-baths"],
-    [3, "nine-ticket"]
+    [0, "w-anyone"],
+    [2, "w-surge"],
+    [3, "w-roll"],
+    [5, "w-synced"],
+    [6, "nine-ticket"]
   ],
   "of-05-five-waiting-vehicles": [
-    [0, "of-05-five-waiting-vehicles"],
-    [2, "nine-kite"],
-    [6, "kite-rings"]
+    [0, "w-vehicles"],
+    [1, "w-rubbing"],
+    [2, "w-kite"],
+    [4, "w-swing"],
+    [6, "w-stamped"],
+    [8, "w-address"]
   ],
-  "of-06-intact-vesper-two-notes": [[0, "of-06-intact-vesper-two-notes"]],
+  "of-06-intact-vesper-two-notes": [
+    [0, "w-carry"],
+    [2, "w-vesper"]
+  ],
   "b1-01-ticket-booth": [
-    [0, "pentad-night"],
-    [3, "b1-missing-note"]
+    [0, "w-resonator"],
+    [2, "w-bargain"],
+    [4, "w-glovebox"],
+    [6, "w-bends"]
   ],
   "b1-02-first-resonator": [
-    [0, "note-roof"],
-    [4, "note-spire"]
+    [0, "w-standing"],
+    [1, "w-rooftop"],
+    [3, "w-listen"],
+    [6, "w-missing"]
   ],
   "b1-03-second-note-hum": [
-    [0, "note-spire"],
-    [4, "concourse-queue"],
-    [7, "note-hum"]
+    [0, "w-then"],
+    [2, "w-third"],
+    [3, "w-second"],
+    [5, "w-wait"],
+    [7, "w-correction"],
+    [9, "w-chorus"]
   ],
-  "b1-04-dawn-ticket-disk": [[0, "tram-dawn"]],
+  "b1-04-dawn-ticket-disk": [[0, "w-disk"]],
   "b2-01-closed-section": [
-    [0, "of-06-intact-vesper-two-notes"],
-    [2, "b2-night-service"],
-    [6, "service-brush"]
+    [0, "w-truce"],
+    [2, "w-white-lamp"],
+    [3, "w-fares"],
+    [4, "w-viaduct"],
+    [6, "w-interval"],
+    [8, "w-closed"]
   ],
   "b2-02-nine-floors-overhead": [
-    [0, "service-map"],
-    [3, "b2-night-service"]
+    [0, "w-service"],
+    [1, "w-crossing"],
+    [3, "w-floors"],
+    [4, "w-stairs"]
   ],
   "b2-03-circuit-active-command-ironbloom": [
-    [0, "service-map"],
-    [3, "service-brush"],
-    [5, "ironbloom"]
+    [0, "w-i-connect"],
+    [3, "w-i-clean"],
+    [5, "w-i-marshal"]
   ],
   "b2-04-circuit-recording-ironbloom": [
-    [0, "pentad-night"],
-    [1, "rustborn-tow"],
-    [2, "aurelia-window"],
-    [4, "chitin-room"],
-    [5, "glassbone-street"],
-    [6, "service-map"]
+    [0, "w-i-lines"],
+    [1, "w-i-jack"],
+    [2, "w-i-director"],
+    [4, "w-i-oracle"],
+    [5, "w-i-prism"],
+    [6, "w-i-dispatch"]
   ],
   "b2-03-circuit-active-command-glassbone": [
-    [0, "service-map"],
-    [3, "service-brush"],
-    [5, "glassbone-street"]
+    [0, "w-g-connect"],
+    [3, "w-g-clean"],
+    [5, "w-g-prism"]
   ],
   "b2-04-circuit-recording-glassbone": [
-    [0, "pentad-night"],
-    [1, "ironbloom"],
-    [2, "rustborn-tow"],
-    [3, "aurelia-window"],
-    [5, "chitin-room"],
-    [6, "service-map"]
+    [0, "w-g-lines"],
+    [1, "w-g-marshal"],
+    [2, "w-g-jack"],
+    [3, "w-g-director"],
+    [5, "w-g-oracle"],
+    [6, "w-g-dispatch"]
   ],
   "b2-03-circuit-active-command-chitin": [
-    [0, "service-map"],
-    [3, "service-brush"],
-    [5, "chitin-room"]
+    [0, "w-c-connect"],
+    [3, "w-c-clean"],
+    [5, "w-c-oracle"]
   ],
   "b2-04-circuit-recording-chitin": [
-    [0, "pentad-night"],
-    [1, "ironbloom"],
-    [2, "rustborn-tow"],
-    [3, "aurelia-window"],
-    [5, "glassbone-street"],
-    [6, "service-map"]
+    [0, "w-c-lines"],
+    [1, "w-c-marshal"],
+    [2, "w-c-jack"],
+    [3, "w-c-director"],
+    [5, "w-c-prism"],
+    [6, "w-c-dispatch"]
   ],
   "b2-03-circuit-active-command-aurelia": [
-    [0, "service-map"],
-    [3, "service-brush"],
-    [5, "aurelia-window"]
+    [0, "w-a-connect"],
+    [3, "w-a-clean"],
+    [5, "w-a-director"]
   ],
   "b2-04-circuit-recording-aurelia": [
-    [0, "pentad-night"],
-    [1, "ironbloom"],
-    [2, "rustborn-tow"],
-    [3, "chitin-room"],
-    [4, "glassbone-street"],
-    [5, "service-map"]
+    [0, "w-a-lines"],
+    [1, "w-a-marshal"],
+    [2, "w-a-jack"],
+    [3, "w-a-oracle"],
+    [4, "w-a-prism"],
+    [5, "w-a-dispatch"]
   ],
   "b2-03-circuit-active-command-rustborn": [
-    [0, "service-map"],
-    [3, "service-brush"],
-    [5, "rustborn-tow"]
+    [0, "w-r-connect"],
+    [3, "w-r-clean"],
+    [5, "w-r-jack"]
   ],
   "b2-04-circuit-recording-rustborn": [
-    [0, "pentad-night"],
-    [1, "ironbloom"],
-    [2, "aurelia-window"],
-    [4, "chitin-room"],
-    [5, "glassbone-street"],
-    [6, "service-map"]
+    [0, "w-r-lines"],
+    [1, "w-r-marshal"],
+    [2, "w-r-director"],
+    [4, "w-r-oracle"],
+    [5, "w-r-prism"],
+    [6, "w-r-dispatch"]
   ],
   "b2-05-june-stop-number": [
-    [0, "service-june"],
-    [4, "b2-night-service"],
-    [6, "june-call"]
+    [0, "w-monitor"],
+    [1, "w-shared"],
+    [2, "w-lean"],
+    [4, "w-your-face"],
+    [5, "w-sideways"]
   ],
   "b3-01-opening-exchange": [
-    [0, "hearing-menu"],
-    [2, "hearing-floor"],
-    [4, "aurelia-nursery"],
-    [8, "b3-public-hearing"],
-    [11, "rustborn"],
-    [13, "hearing-lottery"]
+    [0, "w-seating"],
+    [1, "w-freight-doors"],
+    [3, "w-ground"],
+    [4, "w-nursery"],
+    [6, "w-count"],
+    [8, "w-madam"],
+    [11, "w-washhouse"],
+    [13, "w-invitation"]
   ],
   "b3-01-opening-exchange-break": [
-    [0, "hearing-menu"],
-    [2, "hearing-floor"],
-    [4, "aurelia-nursery"],
-    [8, "b3-public-hearing"],
-    [11, "rustborn"],
-    [13, "hearing-lottery"]
+    [0, "w-fold"],
+    [1, "w-arrival"],
+    [3, "w-boundary"],
+    [4, "w-sapling"],
+    [6, "w-lots"],
+    [8, "w-today"],
+    [11, "w-stowaway"],
+    [13, "w-six-hundred"]
   ],
-  "b3-02-aurelia-signal-break": [[0, "service-june"]],
-  "b3-02-aurelia-spire-restored": [[0, "note-spire"]],
+  "b3-02-aurelia-signal-break": [
+    [0, "w-speaking"],
+    [1, "w-quiet"]
+  ],
+  "b3-02-aurelia-spire-restored": [[0, "w-spire-lock"]],
   "b3-03-baths-testimony": [
-    [0, "hearing-floor"],
-    [2, "nine-mirror"],
-    [3, "of-02-municipal-pool"],
-    [7, "nine-kite"],
-    [9, "nim-inspection"],
-    [12, "nine-evacuation"],
-    [15, "nine-wave"],
-    [18, "hearing-root"],
-    [23, "hearing-well"],
-    [24, "nine-flood"],
-    [26, "glassbone-confession"],
-    [28, "glassbone"],
-    [30, "nim-lowering"],
-    [31, "hearing-escape"]
+    [0, "w-testimony"],
+    [2, "w-red-again"],
+    [3, "w-film"],
+    [5, "w-night-shift"],
+    [6, "w-engineers"],
+    [8, "w-perimeter"],
+    [10, "w-cut"],
+    [11, "w-empty-dock"],
+    [13, "w-ila"],
+    [15, "w-animals"],
+    [16, "w-form"],
+    [18, "w-live-root"],
+    [19, "w-depot"],
+    [20, "w-linked"],
+    [22, "w-hour"],
+    [23, "w-lowering"],
+    [24, "w-reverse"],
+    [25, "w-roofs"],
+    [26, "w-witness"],
+    [28, "w-false"],
+    [30, "w-review"],
+    [31, "w-sideways-floor"],
+    [32, "w-escape"]
   ],
   "b3-04-porcelain-switch": [
-    [0, "rustborn-map"],
-    [2, "hearing-switch"],
-    [6, "hearing-second-tap"],
-    [9, "b3-public-hearing"],
-    [12, "terrace-lunch"]
+    [0, "w-kitchen"],
+    [2, "w-pair"],
+    [3, "w-heel"],
+    [4, "w-first-tap"],
+    [5, "w-switch"],
+    [7, "w-both"],
+    [8, "w-age"],
+    [10, "w-try"],
+    [12, "w-forty"],
+    [13, "w-pulse"]
   ],
   "b3-05-ticket-601-vote": [
-    [0, "b3-public-hearing"],
-    [4, "hearing-lottery"],
-    [7, "hearing-chair"]
+    [0, "w-swear"],
+    [2, "w-which-seat"],
+    [4, "w-bird"],
+    [6, "w-number"],
+    [7, "w-stay"],
+    [9, "w-vote"]
   ],
   "b3-06-very-big-car": [
-    [0, "hearing-floor"],
-    [1, "service-brush"],
-    [4, "five-claims"]
+    [0, "w-stripe"],
+    [1, "w-wire"],
+    [2, "w-how"],
+    [4, "w-scratched"]
   ],
   "b3-06-very-big-car-june": [
-    [0, "hearing-floor"],
-    [1, "service-brush"],
-    [4, "five-claims"]
+    [0, "w-exit"],
+    [1, "w-broom"],
+    [2, "w-ride"],
+    [4, "w-window"],
+    [6, "w-clear"]
   ],
   "last-mile": [
     [0, "glassbone-core"],
@@ -777,7 +841,7 @@
     [8, "ironbloom-bridge"],
     [10, "yard"],
     [13, "of-04-anyone-for-the-baths"],
-    [16, "nine-ticket"],
+    [16, "fare-transfer"],
     [18, "hearing-well"],
     [20, "nine-flood"],
     [22, "striker-tray"]
