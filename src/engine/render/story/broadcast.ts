@@ -1,0 +1,2271 @@
+import { Take } from './aurelia.js';
+import { workshop } from './rustborn.js';
+import { player } from './prologue.js';
+import type { StoryStage } from './stage.js';
+import { marshal } from './ironbloom.js';
+import { prism, pell } from './glassbone.js';
+import { oracle } from './chitin.js';
+
+type V = [number, number, number];
+const ink: V = [0.053, 0.072, 0.104],
+  gun: V = [0.158, 0.212, 0.255],
+  steel: V = [0.446, 0.545, 0.577],
+  gold: V = [0.924, 0.569, 0.194],
+  copper: V = [0.68, 0.293, 0.122],
+  cream: V = [0.939, 0.899, 0.765],
+  turquoise: V = [0.053, 0.402, 0.403],
+  amber: V = [1, 0.636, 0.17],
+  blue: V = [0.214, 0.431, 0.607],
+  cyan: V = [0.089, 0.845, 1],
+  red: V = [0.859, 0.106, 0.046],
+  cocoa: V = [0.441, 0.21, 0.111],
+  root: V = [0.383, 1, 0.289],
+  paper: V = [0.977, 0.929, 0.805],
+  surf: V = [0.538, 0.927, 1],
+  sea: V = [0.06, 0.204, 0.305],
+  plum: V = [0.448, 0.089, 0.208],
+  white: V = [1, 0.975, 0.895];
+const rad = Math.PI / 180,
+  sides = [-1, 1];
+function ease(t: number, a = 0, b = 1) {
+  const f = Math.max(0, Math.min(1, (t - a) / (b - a)));
+  return f * f * (3 - 2 * f);
+}
+function pulse(t: number, mid: number, half: number) {
+  return ease(half - Math.abs(t - mid), 0, half);
+}
+function place(x: number, y: number, z: number, yaw: number, dx: number, dy: number, dz: number): V {
+  const c = Math.cos(rad * yaw),
+    h = Math.sin(rad * yaw);
+  return [x + c * dx + h * dz, y + dy, z - h * dx + c * dz];
+}
+function rod(s: StoryStage, a: V, b: V, width: number, color: V, glow = 0) {
+  const x = b[0] - a[0],
+    y = b[1] - a[1],
+    z = b[2] - a[2],
+    length = Math.hypot(x, y, z);
+  if (length < 0.001) return;
+  s.box(
+    a[0] + x / 2,
+    a[1] + y / 2,
+    a[2] + z / 2,
+    width,
+    width,
+    length,
+    color,
+    glow,
+    Math.atan2(x, z) / rad,
+    -Math.atan2(y, Math.hypot(x, z)) / rad
+  );
+}
+function finger(s: StoryStage, a: V, b: V, color: V = gun, kind = 'point') {
+  rod(s, a, b, 0.069, color);
+  s.put(
+    'bcFilm_' + kind,
+    ...b,
+    Math.atan2(b[0] - a[0], b[2] - a[2]) / rad,
+    1,
+    90 - Math.atan2(b[1] - a[1], Math.hypot(b[0] - a[0], b[2] - a[2])) / rad
+  );
+}
+
+type Role = 'nim' | 'ila' | 'dispatch' | 'salvager' | 'clerk' | 'singer' | 'porter' | 'inspector';
+type Pose = {
+  bend?: number;
+  look?: number;
+  nod?: number;
+  stride?: number;
+  crouch?: number;
+  left?: V;
+  right?: V;
+  tilt?: number;
+  point?: boolean;
+};
+const sleeves: Record<Role, V> = {
+  nim: ink,
+  ila: cream,
+  dispatch: steel,
+  salvager: cocoa,
+  clerk: cream,
+  singer: plum,
+  porter: blue,
+  inspector: gun,
+};
+
+// Pose about the hips. Pin the feet to the ground and solve knees from the
+// moving pelvis so that standing, kneeling and leaning use the same outfit.
+export function actor(s: StoryStage, role: Role, x: number, y: number, z: number, yaw = 0, p: Pose = {}) {
+  const human = role === 'nim' || role === 'ila',
+    step = p.stride ?? 0,
+    crouch = p.crouch ?? 0;
+  const lean = (p.bend ?? 0) + Math.sin(2.6 * s.time + z) * 0.8;
+  const hip = y + 0.92 - 0.48 * crouch - 0.043 * step * step;
+  const local = (dx: number, dy: number, dz: number): V =>
+    place(
+      x,
+      hip,
+      z,
+      yaw,
+      dx,
+      dy * Math.cos(lean * rad) - dz * Math.sin(lean * rad),
+      dz * Math.cos(lean * rad) + dy * Math.sin(lean * rad)
+    );
+  s.put('bcFilm_' + role + 'Body', x, hip, z, yaw, 1, lean);
+  s.put(
+    'bcFilm_' + role + 'Head',
+    ...local(0, human ? 0.626 : 0.732, 0),
+    yaw + (p.look ?? 0),
+    1,
+    lean + (p.nod ?? 0),
+    p.tilt ?? 0
+  );
+  for (const d of sides) {
+    const pelvis = local(d * 0.118, 0, 0);
+    const rise = 0.128 * Math.max(0, -d * step) * (1 - Math.abs(step)) * 4;
+    const ankle = place(x, y, z, yaw, 0.139 * d, 0.114 + rise, d * step * 0.277 + crouch * 0.197);
+    const gap = Math.hypot(hip - ankle[1], d * step * 0.277 + crouch * 0.197);
+    const knee = place(
+      x,
+      (hip + ankle[1]) / 2,
+      z,
+      yaw,
+      0.137 * d,
+      0,
+      Math.sqrt(Math.max(0, 0.413 ** 2 - (gap / 2) ** 2)) + 0.137 * d * step
+    );
+    rod(s, pelvis, knee, human ? 0.136 : 0.119, human ? ink : gun);
+    rod(s, knee, ankle, 0.098, human ? gun : steel);
+    s.put('bcFilm_boot', ...ankle, yaw, 1, step * d * 7);
+    const shoulder = local(d * 0.231, human ? 0.407 : 0.442, 0);
+    const hand = (d === -1 ? p.left : p.right) ?? local(d * 0.315, -0.193, -d * step * 0.265 + 0.075);
+    const elbow: V = [
+      (hand[0] + shoulder[0]) / 2 + 0.085 * d * Math.cos(yaw * rad),
+      (hand[1] + shoulder[1]) / 2 - 0.143,
+      (hand[2] + shoulder[2]) / 2 - 0.123 * Math.cos(yaw * rad),
+    ];
+    rod(s, shoulder, elbow, 0.116, sleeves[role]);
+    if (role === 'ila' && d === 1)
+      rod(
+        s,
+        shoulder,
+        [(shoulder[0] + elbow[0]) / 2, (shoulder[1] + elbow[1]) / 2, (shoulder[2] + elbow[2]) / 2],
+        0.125,
+        turquoise
+      );
+    finger(s, elbow, hand, human ? [0.72, 0.41, 0.25] : steel, human ? 'skinHand' : p.point ? 'point' : 'hand');
+  }
+}
+function sweep(s: StoryStage, x: number, z: number, yaw: number, y = 0, tilt = 0, look = 0, spin = 1) {
+  const brush = place(x, y, z, yaw, 0, 0.015, 0.51);
+  s.put('bcFilm_drive', x, y, z, yaw, 1, tilt);
+  s.put('bcFilm_sight', x, y, z, yaw + look, 1, tilt);
+  s.put('bcFilm_brush', ...brush, yaw + spin * 237 * s.time);
+}
+
+function prop(s: StoryStage, key: string, x = 0, y = 0, z = 0, yaw = 0, size = 1, pitch = 0, roll = 0) {
+  s.put('bcFilm_' + key, x, y, z, yaw, size, pitch, roll);
+}
+function rain(s: StoryStage) {
+  for (const z of [-1, -4]) s.put('auFilm_rain', 0, 5.6 - 5.6 * ((s.time * 1.24) % 1), z);
+}
+function water(s: StoryStage, h: number, rough = 0) {
+  s.box(0, h - 0.103, 0, 43, 0.206, 35, sea);
+  for (let j = -11; j <= 11; j++) {
+    const a = s.time * 1.87 + j * 6;
+    s.box(
+      3.284 * Math.sin(j * 7.27) + 0.81 * Math.cos(a),
+      h + 0.004 + 0.044 * rough,
+      j * 1.193,
+      2.7 + 1.681 * Math.cos(j),
+      0.007 + rough * 0.088,
+      0.067 + 0.083 * rough,
+      j % 3 ? blue : surf,
+      0.15,
+      -3 + 3 * Math.cos(a)
+    );
+    if (rough)
+      prop(
+        s,
+        'spray',
+        Math.cos(j) * 3,
+        h + rough * 0.058 * Math.cos(2 * a),
+        j * 0.462 + 0.348 * Math.sin(a),
+        j * 32,
+        0.387 + 0.081 * Math.sin(a)
+      );
+  }
+}
+function arcade(s: StoryStage, z = -7) {
+  for (let i = -3; i <= 3; i++) prop(s, 'arcade', i * 4.65, 0, z);
+}
+function room(s: StoryStage) {
+  prop(s, 'board');
+  for (const d of sides)
+    for (let i = -1; i <= 1; i++) {
+      prop(s, 'counter', d * 1.344, 0, 2 * i, -90 * d);
+      prop(s, 'gingham', d * 1.612, 0, 2 * i, -90 * d);
+    }
+  for (const d of sides) {
+    s.box(d * 1.177, 1.23, -2.743, 0.947, 2.41, 0.221, turquoise);
+    s.box(d * 0.723, 1.167, -2.607, 0.063, 2.29, 0.123, gold);
+  }
+  s.box(0, 2.436, -2.72, 3.281, 0.389, 0.287, turquoise);
+  s.box(0, 2.619, 0, 3.334, 0.13, 6, gun);
+  for (const z of [-2, 0, 2]) s.box(0, 2.536, z, 0.339, 0.049, 0.189, cream, 0.64);
+}
+function switchPanel(s: StoryStage, x: number, y: number, z: number, on: number) {
+  prop(s, 'contact', x, y, z);
+  prop(s, 'switch', x, y, z + 0.049, 48 - 96 * on);
+}
+function meter(s: StoryStage, x: number, y: number, z: number, angle: number) {
+  prop(s, 'meter', x, y, z);
+  rod(
+    s,
+    [x, y, z + 0.098],
+    [x + 0.156 * Math.sin(angle * rad), y + 0.156 * Math.cos(angle * rad), z + 0.098],
+    0.014,
+    red
+  );
+}
+function clampWeight(s: StoryStage, x: number, y: number, z: number) {
+  s.box(x, y + 0.142, z, 0.289, 0.284, 0.289, ink);
+  for (const d of sides) rod(s, [x + d * 0.083, y + 0.271, z], [x + d * 0.083, y + 0.396, z], 0.031, steel);
+  s.box(x, y + 0.397, z, 0.198, 0.029, 0.035, steel);
+}
+function clinic(s: StoryStage) {
+  const { art, t, u } = s,
+    v = ease(u);
+  s.night(0.627 - 0.066 * s.index);
+  switch (art) {
+    case 'w-test-plate': {
+      water(s, 0.171);
+      s.put('ninePier', 0, 0, 0);
+      s.box(0, 0.662, 0, 2.177, 0.127, 1.963, gold);
+      for (const d of sides) {
+        s.box(d * 0.71, 0.626, 0, 0.129, 0.056, 6, steel);
+        s.box(d * 1.787, 2.613, 0, 0.17, 5.222, 0.228, gun);
+      }
+      // The fortieth light is the clinic itself.
+      for (let i = 0; i < 39; i++) {
+        const x = ((i % 13) - 6) * 1.54,
+          z = -5 - Math.floor(i / 13) * 3.81;
+        prop(s, 'lamp', x, 0.181, z, 0, 0.46);
+        s.box(x, 0.178, z + 0.499, 0.096, 0.008, 0.792 + 0.251 * Math.cos(2 * t + i), white, 0.43);
+      }
+      const fall = ease(u, 0.278, 0.68),
+        y = 2.473 - fall * 1.257 + 0.133 * ease(u, 0.89),
+        x = 0.217 * (1 - fall) * Math.cos(t * 1.86);
+      s.box(x, y, 0, 0.947, 0.974, 0.957, ink);
+      for (const d of sides)
+        for (const e of sides) rod(s, [x + d * 0.432, y + 0.461, 0.421 * e], [x, y + 1.677, 0], 0.059, steel);
+      rod(s, [x, y + 1.64, 0], [0, 6, 0], 0.047, ink);
+      s.aim(0, 1.593 - v * 0.214, 0, 6.32 - v * 2.278, 12 - 16 * v, 27 - 21 * v);
+      break;
+    }
+    case 'w-straightedge': {
+      room(s);
+      const y = 0.071 + 0.412 * (1 - ease(u, 0.086, 0.641));
+      s.box(0, y, -0.159, 1.309, 0.021, 0.079, steel);
+      for (let j = -10; j <= 10; j++)
+        s.box(j * 0.057, y + 0.011, -0.137, 0.006, 0.004, j % 5 === 0 ? 0.053 : 0.024, ink);
+      rod(s, [0.958, 0.536, -0.196], [0.721, 0.555, -0.172], 0.054, gold);
+      rod(s, [0.721, 0.555, -0.172], [0.516, y + 0.022, -0.176], 0.049, copper);
+      prop(s, 'yellow', 0.544 - 1.084 * ease(u, 0.571, 0.925), 0.091, -0.094, -5, 1, 0, 4);
+      s.aim(0.141 - 0.247 * v, 0.109 + 0.36 * (1 - v), -0.148, 2.443 - 1.457 * v, -21 + 31 * v, 17 + 32 * v);
+      break;
+    }
+    case 'w-wakeful': {
+      prop(s, 'lamp', 1.384, 0, -3.082);
+      actor(s, 'porter', 0.72, 0, -3.016, 22, { left: [0.416, 1.63, -2.908], look: -12 - 25 * v });
+      s.box(-0.112, 0.406, 0, 2.713, 0.795, 1.115, cream);
+      s.box(0.228, 0.923, 0, 1.87, 0.293, 1.096, copper);
+      s.box(-0.965, 0.964, 0, 0.552, 0.334, 1.039, white);
+      actor(s, 'clerk', -0.876, 0, 0, 61, {
+        crouch: 0.398,
+        tilt: 17,
+        bend: -14,
+        left: [-0.531, 1.138 + 0.517 * ease(u, 0.25, 0.576), -0.148],
+      });
+      s.box(0, 0.633, -0.951, 5.334, 1.25, 0.145, gun);
+      for (const d of sides) s.box(d * 1.477, 2.123, -0.957, 0.177, 2.049, 0.212, steel);
+      rain(s);
+      s.aim(-0.493, 1.497, 0, 2.131 - 0.331 * v, -9 + 17 * v, -3);
+      break;
+    }
+    case 'w-switch-out': {
+      const x = 0.123 * v,
+        y = 1.123 - 0.087 * v;
+      s.box(-0.41, 1.143, -0.312, 1.104, 2.43, 0.172, turquoise);
+      s.box(-0.107, 1.145, -0.221, 0.154, 0.19, 0.02, ink);
+      prop(s, 'lamp', 0.997, 0, -2.846);
+      finger(s, [0.426, 0.734, 0.189], [x + 0.057, y - 0.079, 0], blue, 'hand');
+      switchPanel(s, x, y, 0, v);
+      for (const d of sides) {
+        rod(s, [x + 0.044 * d, y + 0.115, 0], [x + 0.091 * d, y + 0.189, -0.027], 0.01, copper);
+        rod(s, [x + 0.091 * d, y + 0.189, -0.027], [x + 0.128 * d, y + 0.158, -0.043], 0.01, copper);
+      }
+      s.aim(x, y + 0.015, 0, 0.843 - 0.231 * v, 10 + 2 * v, -9);
+      break;
+    }
+    case 'w-scale-visit': {
+      const y = 0.227 + 0.523 * (1 - ease(u, 0.241, 0.64));
+      arcade(s);
+      s.box(0.526, 0.108, 0, 0.688, 0.223, 0.604, gold);
+      for (let i = 0; i < 6; i++)
+        meter(
+          s,
+          -0.078 - i * 0.531,
+          0.285,
+          0,
+          i === 0 ? -52 + 98 * ease(u, 0.645, 0.726) + 6 * pulse(u, 0.775, 0.084) : -52
+        );
+      clampWeight(s, 0.538, y, 0);
+      actor(s, 'salvager', 0.983, 0, -0.616, -31, { bend: 18 + 19 * v, nod: 19, left: [0.528, y + 0.399, 0] });
+      s.aim(-0.826 + 1.106 * v, 0.796, 0, 3.608 - 0.714 * v, 33 - 28 * v, 17);
+      break;
+    }
+    case 'w-coat': {
+      arcade(s);
+      prop(s, 'lamp', 0, 0, 0);
+      for (const d of sides) rod(s, [-0.95 + 0.259 * d, 0, 0.51], [-0.95 + 0.259 * d, 1.233, 0], 0.078, steel);
+      for (let i = 0; i <= 5; i++) s.box(-0.95, 0.242 * i, 0.511 - 0.102 * i, 0.632, 0.032, 0.139, steel);
+      const cover = ease(u, 0.226, 0.665),
+        x = -0.681 * (1 - cover),
+        y = 2.38 + 0.464 * cover + 0.366 * Math.sin(cover * Math.PI);
+      actor(s, 'inspector', -0.943, 1.211, -0.004, 49, {
+        bend: 18 * cover,
+        nod: -11,
+        right: [x - 0.207, y - 0.026, 0.34],
+        left: [x + 0.145, y - 0.017, 0.16],
+      });
+      s.box(x, y - 0.567, 0.319, 0.626, 1.158, 0.127, cocoa);
+      for (const d of sides) {
+        s.box(x + d * 0.363, y - 0.387, 0.334, 0.161, 0.781, 0.155, cocoa, 0, 0, 0, 12 * d + 2 * Math.sin(4 * t));
+        s.box(x + d * 0.164, y - 0.733, 0.393, 0.151, 0.151, 0.019, copper);
+      }
+      for (let i = 0; i < 5; i++) s.box(x, y - 0.172 - i * 0.161, 0.394, 0.029, 0.029, 0.025, gold);
+      s.aim(-0.263, 2.179, 0, 4.404 - 0.518 * v, -26 + 29 * v, -11);
+      break;
+    }
+  }
+}
+
+const colors = ['white', 'blue', 'copper'];
+function bells(s: StoryStage, strike = 0) {
+  arcade(s);
+  s.box(0, 6.087, -3.532, 16.934, 0.242, 0.379, gun);
+  for (let j = -2; j <= 2; j++) {
+    const a = j === 0 ? strike : 0;
+    prop(s, 'bell', 3.201 * j, 5.988, -3.532, 0, 1, 0, -0.174 * a);
+    prop(s, 'clapper', 3.201 * j, 5.988, -3.532, 0, 1, 0, a);
+  }
+}
+function booth(s: StoryStage) {
+  prop(s, 'booth', -1.243, 0, 0);
+  prop(s, 'cab', 1.19, 0, 0);
+}
+function note(s: StoryStage, x: number, y: number, z: number, strength: number, phase = 0) {
+  if (strength < 0.01) return;
+  for (let i = -2; i <= 2; i++)
+    s.box(
+      x + i * 0.038,
+      y,
+      z,
+      0.013,
+      0.019 + 0.047 * Math.abs(Math.sin(s.time * 8 + phase + i * 0.54)) * strength,
+      0.018,
+      amber,
+      0.53 + 0.48 * strength
+    );
+}
+function resonator(s: StoryStage) {
+  const { u, t, art, time } = s,
+    v = ease(u);
+  s.night(0.448);
+  switch (art) {
+    case 'w-resonator': {
+      water(s, 0.096);
+      for (let i = -2; i <= 2; i++) s.put('ninePier', 10 * i, 0, 4.5);
+      for (let i = 0; i < 46; i++) {
+        const a = i * 0.173;
+        s.box(
+          3.01 * Math.cos(a),
+          0.706 + i * 0.099,
+          3.014 * Math.sin(a) + 1.529,
+          1.038,
+          0.108,
+          0.582,
+          i % 4 === 0 ? gold : gun,
+          0,
+          -a / rad
+        );
+        if (i % 3 === 0)
+          s.box(
+            3.452 * Math.cos(a),
+            0.811 + i * 0.099,
+            3.459 * Math.sin(a) + 1.529,
+            0.065,
+            0.083,
+            0.165,
+            amber,
+            0.7,
+            -a / rad
+          );
+      }
+      s.box(0, 4.51, 1.528, 5.656, 0.254, 3.521, steel);
+      prop(s, 'booth', 0, 4.713, 1.479, 0, 0.842);
+      for (let i = -2; i <= 2; i++) {
+        const a = i * 0.457;
+        prop(s, 'bell', 6.883 * Math.sin(a), 9.183, 6.861 * Math.cos(a) - 2.75);
+        prop(s, 'clapper', 6.883 * Math.sin(a), 9.183, 6.861 * Math.cos(a) - 2.75);
+        rod(
+          s,
+          [7.422 * Math.sin(a), 9.13, 6.807 * Math.cos(a) - 2.75],
+          [8.72 * Math.sin(a), 4.656, 6.378 * Math.cos(a) - 2.75],
+          0.157,
+          gun
+        );
+      }
+      s.aim(0, 5.234 + v, 1.495, 17.631 - 4.415 * v, 20 - 27 * v, 24 - 16 * v, 45);
+      break;
+    }
+    case 'w-bargain': {
+      bells(s);
+      booth(s);
+      const x = -0.718 - ease(u, 0.351, 0.622) * 0.272,
+        y = 1.028 + 0.241 * ease(u, 0.408, 0.734);
+      actor(s, 'salvager', -0.178, 0, 1.673, -120, {
+        look: 11 + 31 * pulse(u, 0.74, 0.21),
+        right: [x, y, 1.076],
+        bend: 9,
+      });
+      actor(s, 'clerk', -1.221, 0, 0.422, 21, { look: 25 * v, right: [-0.932, 1.172, 0.987], tilt: -11 * v });
+      for (let i = 0; i < 3; i++) s.box(x + 0.021 * i, y + 0.011 * i, 1.082, 0.066, 0.009, 0.081, gold, 0.14);
+      s.aim(-0.253 - 0.55 * v, 1.231, 0.968, 5.67 - 3.091 * v, 7 + 34 * v, 8);
+      break;
+    }
+    case 'w-glovebox': {
+      booth(s);
+      const reply = ease(t, 1.815, 2.262);
+      prop(s, 'passenger', 1.19, 1.274, 1.539, -23 * reply, 1, -13 * reply, 4 * Math.sin(t * 3));
+      s.aim(1.141, 1.415, 1.556, 1.224 - 0.637 * v, 30 - 24 * v, 13);
+      break;
+    }
+    case 'w-bends': {
+      bells(s);
+      booth(s);
+      prop(s, 'passenger', 1.19, 1.274, 1.539, -10 - 21 * v);
+      const lean = ease(u, 0.04, 0.406);
+      actor(s, 'clerk', 0.427, 0, 1.991, 106, {
+        bend: 12 + 35 * lean,
+        nod: -27 * lean,
+        tilt: 21 * lean,
+        right: [0.733, 1.214, 1.712],
+      });
+      s.aim(1.023, 1.45, 1.577, 1.758 - 0.318 * v, -26 + 8 * v, 9);
+      break;
+    }
+    case 'w-standing': {
+      const since = time - 3.24;
+      bells(s, 34 * Math.cos(since * 3.274) * Math.exp(-0.697 * Math.abs(since)) * ease(since, -0.474, 0));
+      for (let i = -7; i <= 7; i++) {
+        const x = i * 0.807,
+          z = i * i * 0.025;
+        const rise = ease(since, -0.028 + 0.054 * Math.abs(i), 0.623 + 0.056 * Math.abs(i));
+        prop(s, 'seat', x, 0, z - 0.118, -i * 3);
+        if (Math.abs(i) < 3)
+          actor(s, i === 0 ? 'singer' : i % 2 ? 'inspector' : 'porter', x, 0, z + 0.087, -i * 3, {
+            crouch: 1 - rise,
+            nod: -32 * rise,
+            tilt: i,
+          });
+        else prop(s, colors[(i + 9) % 3], x, 0.562 + 0.436 * rise, z + 0.072, -i * 3, 1, -4 * rise);
+      }
+      s.aim(-1.039 + 2.923 * v, 0.717 + 0.646 * v, 0, 5.144 + 1.117 * v, -56 + 32 * v, 1 - 5 * v, 45);
+      break;
+    }
+    case 'w-rooftop': {
+      bells(s);
+      booth(s);
+      const up = ease(u, 0.108, 0.672),
+        across = ease(u, 0.517, 0.971);
+      const x = 1.19 - 0.167 * up,
+        y = 1.274 + 1.038 * up - 0.254 * across,
+        z = 1.539 - 0.638 * across;
+      prop(s, 'passenger', x, y, z, -23 * across, 1, 0, -6 * Math.sin(Math.PI * up));
+      actor(s, 'salvager', 0.324, 0.292, 1.586, 89, {
+        left: [x, y + 0.056, z - 0.087],
+        right: [x, y + 0.058, z + 0.084],
+        bend: 11,
+        nod: 7 - 35 * up,
+      });
+      s.box(0.277, 0.144, 1.587, 0.506, 0.29, 0.56, gun);
+      s.aim(0.949, y + 0.066, z, 2.307 + 0.616 * v, -17 + 18 * v, 17 - 21 * v);
+      break;
+    }
+    case 'w-listen': {
+      bells(s);
+      booth(s);
+      const direct = ease(t, 1.361, 2.091),
+        p: [number, number, number] = [1.454, 2.161 + 0.433 * direct, 0.922];
+      prop(s, 'passenger', 1.023, 2.058, 0.901, -21 + 34 * direct, 1, -17 * direct);
+      finger(s, [2.042, 1.967, 1.191], p, cocoa);
+      rod(s, p, [p[0] - 0.081, p[1] + 0.122, p[2] - 0.041], 0.026, steel);
+      s.aim(1.153, 2.228 + 0.152 * direct, 0.776, 1.384 + 0.349 * direct, 23 - 9 * v, -2 + 5 * v, 41);
+      break;
+    }
+    case 'w-missing': {
+      bells(s);
+      booth(s);
+      const shrug = pulse(u, 0.507, 0.443);
+      actor(s, 'salvager', 0.142, 0, 2.001, 19, {
+        tilt: 14 * shrug,
+        nod: -16,
+        left: [-0.276, 1.004 + 0.404 * shrug, 2.403],
+        right: [0.702, 1.004 + 0.401 * shrug, 2.177],
+      });
+      s.aim(0.147, 1.426, 2.042, 2.384 - 0.523 * v, -25 + 8 * v, 15);
+      break;
+    }
+    case 'w-then':
+    case 'w-third': {
+      const launch = art === 'w-then';
+      s.night(0.218);
+      water(s, 0.14);
+      for (let i = 0; i < 3; i++) s.put('ninePier', 2.143, 0, -5.912 + i * 5.953);
+      for (const x of [-11, -7]) {
+        s.box(x, 2.52, -9, 2.04, 5.037, 2.138, copper);
+        for (const d of sides) rod(s, [x + 0.865 * d, 4.951, -9], [x + 0.864 * d, 6.742, -9], 0.112, gold);
+        prop(s, 'bell', x, 6.742, -9, 0, 0.634);
+        prop(s, 'clapper', x, 6.742, -9, 0, 0.634, 0, 17 * Math.sin(5 * t));
+      }
+      s.put('nineGantry', 2.361, 0.603, -5.931);
+      s.put('orbital_starship', 2.361, 1.403, -5.931, 0, 5);
+      s.box(0, 0.711, 1.984, 1.36, 0.217, 1.371, gun);
+      s.put('zFilm_bell', 0, 1.158, 1.984, 4 + 9 * v, 1.137, 90, 49 * v);
+      for (const d of sides) s.box(d * (0.716 - 0.332 * v), 1.016, 1.984, 0.163, 0.41, 0.25, copper);
+      if (launch) s.aim(0, 6.039, -4.834, 22.427 - 3.275 * v, 21 - 18 * v, 14 - 7 * v, 45);
+      else s.aim(0, 1.149, 1.956, 2.263 - 1.02 * v, -36 + 34 * v, 10);
+      break;
+    }
+    case 'w-second': {
+      const elapsed = time - 12.59;
+      const ring = ease(elapsed, -0.487, 0) * Math.cos(elapsed * 3.28) * Math.exp(-0.962 * Math.abs(elapsed));
+      bells(s, 37 * ring);
+      s.aim(0, 4.763, -3.532, 3.869 - 1.674 * v, -15 + 23 * v, -47 - 34 * v, 55);
+      break;
+    }
+    case 'w-wait': {
+      booth(s);
+      const answer = ease(u, 0.69, 0.834);
+      prop(s, 'passenger', 1.023, 2.058, 0.901, 9 - 24 * answer, 1, -11 + 14 * answer, -6 * answer);
+      s.aim(1.023, 2.184, 0.953, 0.815 - 0.245 * v, 4 + 19 * v, 7);
+      break;
+    }
+    case 'w-correction': {
+      bells(s);
+      prop(s, 'booth', -2.942, 0, -2.32);
+      const hum = ease(time, 21.381, 21.848),
+        correct = ease(time, 23.214, 23.808);
+      actor(s, 'salvager', -0.46, 0, 0, 0, { tilt: -7 * hum, look: 18 * correct });
+      actor(s, 'singer', 0.44, 0, 0, 0, {
+        tilt: 8 * correct,
+        look: -14 * correct + 6 * correct * Math.sin(t * 7),
+        left: [0.083, 1.144 + 0.627 * correct, 0.203],
+        point: true,
+      });
+      note(s, -0.461, 1.577, 0.196, hum * (1 - correct));
+      note(s, 0.427, 1.581, 0.217, ease(time, 23.28, 23.358), 2);
+      s.aim(-0.272 + 0.465 * v, 1.581, 0.069, 2.289 - 0.345 * v, 12 - 26 * v, -7);
+      break;
+    }
+    case 'w-chorus': {
+      bells(s);
+      booth(s);
+      prop(s, 'passenger', 1.023, 2.058, 0.901, -17 + 39 * v);
+      const voices: Role[] = ['singer', 'salvager', 'porter', 'inspector', 'clerk', 'porter'];
+      for (let i = 0; i < voices.length; i++) {
+        const a = (i - 2.5) * 0.489,
+          join = ease(t, 0.071 + i * 0.321, 0.65 + i * 0.329);
+        const x = 1.05 + 1.925 * Math.sin(a),
+          z = 0.487 + 1.921 * Math.cos(a);
+        actor(s, voices[i], x, 0, z, 180 + a / rad, {
+          nod: -16 * join + 2 * Math.sin(t * 5 + i),
+          tilt: join * 9 * Math.sin(t * 1.25 + i),
+          right: [x + 0.292, 1.024 + 0.312 * join, z - 0.22],
+        });
+        note(s, x - 0.214 * Math.sin(a), 1.568, z - 0.217 * Math.cos(a), join, i);
+      }
+      s.aim(1.022, 1.31, 1.417, 5.541 + 1.484 * v, 24 - 35 * v, 44 + 17 * v);
+      break;
+    }
+    case 'w-disk': {
+      s.night(0.182);
+      const fall = ease(u, 0.117, 0.953),
+        x = 0.088 * Math.sin(fall * 8.42) * Math.sin(Math.PI * fall);
+      for (const d of sides) {
+        s.box(d * 0.544, 0.882, 0, 1, 0.128, 2.218, gun);
+        s.box(0, 0.882, d * 0.581, 0.11, 0.128, 1, gun);
+        s.box(d * 0.432, 0.071, 0, 0.111, 0.112, 2.064, steel);
+      }
+      s.box(0, 0.939, 0, 0.157, 0.014, 0.176, amber, 1.222);
+      s.box(0, 0.462, -0.289, 1.444, 0.829, 0.023, gun);
+      for (let j = 0; j < 6; j++) {
+        const x = 0.171 * j - 0.41;
+        s.box(x, 0.458, -0.261, 0.019, 0.817, 0.038, ink);
+        for (const d of sides) s.box(x, 0.469 + 0.306 * d, -0.232, 0.029, 0.033, 0.014, steel);
+      }
+      rod(s, [-0.34, 0.756, -0.203], [0.361, 0.756, -0.203], 0.057, copper);
+      rod(s, [-0.231, 0.099, -0.213], [0.087, 0.843, -0.213], 0.036, gold, 0.271);
+      s.put('nineTram', 0.047, 0.408, 0);
+      const y = 0.828 - 0.744 * fall;
+      prop(s, 'disk', x, y, 0, t * 124, 1, 41 + 35 * Math.sin(t * 2.81), 29 * Math.cos(t * 3.06));
+      s.aim(x, y - 0.032, 0, 0.359 + 0.163 * Math.sin(fall * Math.PI), 14 + 7 * v, -26 + 47 * v, 36);
+      break;
+    }
+  }
+}
+
+function viaduct(s: StoryStage, clean = false) {
+  s.night(0.603);
+  s.box(0, 0.028, 0, 30.321, 0.056, 4.451, gun);
+  for (let i = -3; i <= 3; i++) {
+    prop(s, 'rail', i * 4, 0.054, -2.188);
+    s.box(4 * i, 0.058, 0, 0.032, 0.011, 4.302, steel);
+    s.box(4 * i, 0.086, 1.688, 3.174, 0.016, 0.071, gold);
+  }
+  prop(s, 'lamp', -0.914, 0.055, -0.612);
+  prop(s, 'schedule', -0.195, 1.761, -0.599);
+  s.box(-0.901, 1.18, -0.431, 0.279, 0.424, 0.24, gun);
+  s.box(-0.912, 1.19, -0.299, 0.164, 0.223, 0.041, amber, 0.42);
+  if (clean) {
+    s.box(0.209, 0.062, 0.218, 1.922, 0.015, 1.205, cream, 0.19);
+    for (let i = 0; i < 6; i++) s.box(-0.483 + 0.188 * i, 0.073, 0.412, 0.024, 0.005, 0.541, white, 0.37, 29);
+  }
+  rain(s);
+}
+function staircase(s: StoryStage) {
+  for (let i = 0; i < 9; i++) {
+    const d = i % 2 === 0 ? 1 : -1;
+    for (let k = 0; k < 9; k++) {
+      const x = 1.163 + d * (k - 4) * 0.526;
+      s.box(x, 0.208 + i * 2.116 + k * 0.235, -3.923, 0.563, 0.137, 1.294, steel);
+      s.box(x, 0.225 + i * 2.116 + k * 0.235, -3.261, 0.528, 0.043, 0.019, amber, 0.212);
+    }
+    rod(s, [1.163 - 2.432 * d, 1.031 + i * 2.116, -3.256], [1.163 + 2.467 * d, 3.193 + i * 2.116, -3.256], 0.049, gold);
+    s.box(1.163 + 2.814 * d, 2.117 + 2.116 * i, -3.973, 0.934, 0.171, 1.356, gun);
+  }
+  for (const d of sides) s.box(1.163 + 2.917 * d, 9.562, -4.506, 0.348, 19.124, 0.348, gun);
+  s.box(0, 19.087, -4, 32, 0.442, 2.579, gun);
+  s.put('campaign_bike_blue_0', 15 - 30 * ease(s.u, 0.29, 0.79), 19.411, -4, -90);
+}
+function exchange(s: StoryStage) {
+  prop(s, 'office');
+  for (let i = -2; i <= 2; i++) for (let j = 0; j < 2; j++) prop(s, 'recorder', 1.665 * i, j * 1.34, -1.653);
+  prop(s, 'mic', -0.905, 1, 0.236);
+  s.box(0, 0.952, -0.246, 2.921, 0.042, 0.058, copper);
+}
+function sweeperCall(s: StoryStage) {
+  const { u, t, art } = s,
+    v = ease(u);
+  s.night(0.473);
+  switch (art) {
+    case 'w-truce': {
+      prop(s, 'lamp');
+      for (let j = -2; j <= 2; j++) {
+        prop(s, 'meter', j * 0.465, 0.29, 0.234, 0, 0.824);
+        s.box(
+          j * 0.465,
+          0.304,
+          0.333,
+          0.108,
+          0.108,
+          0.032,
+          [gold, cyan, root, cream, copper][j + 2],
+          0.343,
+          0,
+          0,
+          45 + j * 22
+        );
+      }
+      for (let j = -2; j <= 2; j++) {
+        s.put('ninePickup', 6.47 * j + 7.532 * u, 0, -2.394, 90);
+        s.put('nineTow', 6.47 * j - 7.532 * u, 0, -5.658, -90);
+      }
+      s.aim(-0.129, 0.962 - 0.506 * v, 0.074, 4.036 - 1.36 * v, 34 - 48 * v, 27 - 14 * v);
+      break;
+    }
+    case 'w-white-lamp': {
+      arcade(s);
+      prop(s, 'lamp', -1.18, 0, -0.173);
+      s.box(-0.586, 0.008, 0, 1.541, 0.017, 1.161, cream, 0.562);
+      const halt = ease(u, 0.025, 0.709);
+      actor(s, 'porter', -0.519, 0, 0, 129, { look: -26 + 16 * halt, right: [-0.732, 0.762, 0.128] });
+      s.box(-0.732, 0.529, 0.128, 0.183, 0.395, 0.469, steel);
+      s.put('campaign_bus_may', 10.741 - 8.559 * halt, 0, -1.224, -74, 1.146);
+      for (const d of sides)
+        s.box(1 + 0.213 * d + 0.188 * d * ease(u, 0.731, 0.993), 1.29, 0.121, 0.387, 1.822, 0.074, gun, 0, -14);
+      s.aim(0.543 + 0.336 * v, 1.163, 0, 7.218 - 2.691 * v, 25 - 15 * v, 13);
+      break;
+    }
+    case 'w-fares': {
+      prop(s, 'office', 0, 0, 0);
+      for (let j = -4; j <= 4; j++) prop(s, colors[(j + 6) % 3], j * 0.735, 0.992, -1.708, 6 * Math.sin(t + j));
+      s.box(1.114, 1.784, -0.42, 0.192, 1.851, 0.221, cocoa);
+      const drop = ease(u, 0.282, 0.951);
+      for (let j = 0; j < 10; j++) s.box(0, 2.802 + j * 0.174 - 1.681 * drop, -0.448, 2.16, 0.166, 0.119, gun);
+      const x = 1.038 - 0.27 * v,
+        y = 1.826 - 0.378 * v;
+      prop(s, 'meter', x, y, -0.264 + 0.273 * v, 0, 0.594);
+      finger(s, [1.371, 1.229, 0.572], [x + 0.071, y, -0.177 + 0.274 * v], cream, 'hand');
+      s.aim(0.361 + 0.217 * v, 1.684 - 0.241 * v, 0, 2.885 - 0.771 * v, 9 - 12 * v, 1);
+      break;
+    }
+    case 'w-viaduct': {
+      viaduct(s);
+      sweep(s, 0.541 - 0.361 * v, 0.498, -67, 0.064, 0, -31 * v);
+      for (const d of sides) {
+        s.box(d * 6.26, 2.172, -1.794, 0.116, 4.347, 0.116, gun);
+        for (let i = 0; i < 3; i++)
+          rod(
+            s,
+            [d * 6.26, 4.276, -1.794],
+            [d * (3.13 + 0.427 * i), 3.096 + 0.259 * i + 0.053 * Math.sin(t), -1.524],
+            0.032,
+            ink
+          );
+      }
+      s.aim(0, 0.978, 0, 17.754 - 10.941 * v, 62 - 29 * v, 45 - 23 * v, 39);
+      break;
+    }
+    case 'w-interval': {
+      viaduct(s);
+      sweep(s, 0.416, 0.369, -142, 0.068, -4 * v, -18 * v, 0);
+      s.aim(0.102, 1.127 + 0.148 * v, -0.268, 3.993 - 0.681 * v, 21 - 17 * v, -2);
+      break;
+    }
+    case 'w-closed': {
+      viaduct(s);
+      for (const d of sides) prop(s, 'barrier', d * 1.583, 0.061, 1.645);
+      sweep(s, 0.083, 0.195, -42 + 18 * v, 0.079, -3 * v, 16 * pulse(u, 0.737, 0.162), 0);
+      s.aim(-0.251, 0.691, 0, 4.777 - 2.166 * v, 7 - 9 * v, 4);
+      break;
+    }
+    case 'w-service':
+    case 'w-crossing':
+    case 'w-floors': {
+      const map = art === 'w-service',
+        edge = art === 'w-floors';
+      exchange(s);
+      const x = map ? -0.421 + 0.439 * v : 0.097 + 0.058 * v;
+      const lift = edge ? ease(u, 0.085, 0.752) : 0;
+      const y = 1.007 + 0.297 * lift;
+      prop(s, 'clockwork', 0, y, 0, 0, 1, -13 * lift);
+      actor(s, 'dispatch', 0.343, 0, -0.713, -18, {
+        nod: 24 - 9 * lift,
+        bend: 19 - 13 * lift,
+        left: edge ? [-0.575, y + 0.066, 0] : [x + 0.041, 1.464, 0.099],
+        right: [0.562, y + 0.067, 0.03],
+      });
+      if (!edge) rod(s, [x + 0.114, 1.504, 0.166], [x, 1.285, 0.037], 0.018, steel);
+      if (map) s.aim(0.107, 1.35, 0, 2.812 - 0.69 * v, -35 + 32 * v, 28);
+      else if (edge) s.aim(0, y + 0.124, 0, 1.641 - 0.563 * v, 13 - 17 * v, 64 - 67 * v);
+      else s.aim(0.148, 1.284, 0.069, 0.741 - 0.361 * v, -23 + 18 * v, 16 - 11 * v, 35);
+      break;
+    }
+    case 'w-stairs': {
+      viaduct(s);
+      staircase(s);
+      sweep(s, -0.132, 1.156, 160, 0.077, -3 * v, 0, 0);
+      s.aim(0.116, 1.361 + 6.614 * v, -1, 5.99 + 5.862 * v, -28 + 19 * v, -9 - 22 * v, 67);
+      break;
+    }
+  }
+}
+
+const circuitColors = [copper, cyan, root, gold, red];
+// Each office recuts the same call. The key, rather than the currently
+// selected command, determines the point of view in replay and in the field.
+const circuits = {
+  'w-i-connect': 0,
+  'w-g-connect': 1,
+  'w-c-connect': 2,
+  'w-a-connect': 3,
+  'w-r-connect': 4,
+  'w-i-clean': 0,
+  'w-g-clean': 1,
+  'w-c-clean': 2,
+  'w-a-clean': 3,
+  'w-r-clean': 4,
+  'w-i-lines': 0,
+  'w-g-lines': 1,
+  'w-c-lines': 2,
+  'w-a-lines': 3,
+  'w-r-lines': 4,
+  'w-i-marshal': 0,
+  'w-g-marshal': 1,
+  'w-c-marshal': 2,
+  'w-a-marshal': 3,
+  'w-r-marshal': 4,
+  'w-i-jack': 0,
+  'w-g-jack': 1,
+  'w-c-jack': 2,
+  'w-a-jack': 3,
+  'w-r-jack': 4,
+  'w-i-director': 0,
+  'w-g-director': 1,
+  'w-c-director': 2,
+  'w-a-director': 3,
+  'w-r-director': 4,
+  'w-i-oracle': 0,
+  'w-g-oracle': 1,
+  'w-c-oracle': 2,
+  'w-a-oracle': 3,
+  'w-r-oracle': 4,
+  'w-i-prism': 0,
+  'w-g-prism': 1,
+  'w-c-prism': 2,
+  'w-a-prism': 3,
+  'w-r-prism': 4,
+  'w-i-dispatch': 0,
+  'w-g-dispatch': 1,
+  'w-c-dispatch': 2,
+  'w-a-dispatch': 3,
+  'w-r-dispatch': 4,
+} as const;
+function display(s: StoryStage, x: number, y: number, z: number, k: number, travel = 0) {
+  // A true miniature behind a phosphor mask. No picture texture or capture.
+  s.box(x, y, z, k * 1.87, k * 1.213, 0.137 * k, ink);
+  s.box(x, y, z + 0.089 * k, k * 1.665, k * 1.064, 0.075 * k, sea, 0.218);
+  s.box(x, y - 0.331 * k, z + 0.151 * k, 1.421 * k, 0.09 * k, 0.206 * k, steel);
+  prop(s, 'lamp', x - 0.391 * k, y - 0.289 * k, z + 0.181 * k, 0, 0.271 * k);
+  prop(s, 'sweeper', x + travel * k, y - 0.286 * k, z + 0.202 * k, -20, 0.458 * k);
+  prop(s, 'brush', x + (travel - 0.078) * k, y - 0.279 * k, z + 0.422 * k, s.time * 193, 0.458 * k);
+  s.box(x, y + k * (0.507 - ((s.time * 0.38) % 1)), z + 0.485 * k, k * 1.645, 0.009 * k, 0.011 * k, cyan, 0.433);
+}
+function connect(s: StoryStage, i: number) {
+  exchange(s);
+  const { t, u } = s,
+    v = ease(u);
+  for (let j = 0; j < 5; j++) {
+    const x = (j - 2) * 0.217;
+    s.box(x, 1.012, 0.367, 0.154, 0.026, 0.149, gold);
+    s.box(x, 1.03, 0.367, 0.094, 0.014, 0.097, j === i || t > 1.96 + j * 0.352 ? circuitColors[j] : ink, 0.418);
+  }
+  if (i === 0) {
+    const y = 1.049 + 0.423 * (1 - ease(u, 0.13, 0.431));
+    s.box(-0.425, y, 0.369, 0.077, 0.162, 0.073, ink);
+    finger(s, [-0.89, 1.793, -0.347], [-0.431, y + 0.067, 0.339], steel, 'hand');
+    display(s, 0.314, 1.265, -0.066, 0.368);
+    s.aim(-0.403 + 0.643 * v, 1.249, 0.176, 1.609 - 0.527 * v, -28 + 17 * v, 37 - 24 * v);
+  } else if (i === 1) {
+    actor(s, 'dispatch', -0.685, 0, 0.843, 161, { nod: 12, look: -19 * v });
+    display(s, 0.069, 1.664, -0.181, 0.742, 0.162);
+    for (let j = -2; j <= 2; j++)
+      s.box(0.074 + 0.145 * j, 1.124, 0, 0.069, 0.049, 0.051, cyan, ease(t, 1.183 + 0.286 * j, 1.573 + 0.286 * j));
+    s.aim(-0.216 + 0.318 * v, 1.613, 0.221, 2.084 - 0.588 * v, 12 - 9 * v, 7);
+  } else if (i === 2) {
+    const x = 2.124 - 2.44 * ease(u, 0.064, 0.792);
+    rod(s, [-3, 2.361, 0], [4, 2.361, 0], 0.024, steel);
+    s.box(x, 2.271, 0, 0.123, 0.198, 0.084, gold);
+    display(s, x, 1.918, 0, 0.493);
+    actor(s, 'dispatch', -0.671, 0, -0.732, 22, {
+      nod: -11,
+      look: 13 - 36 * v,
+      right: [x * 0.269 - 0.291, 1.185 + 0.478 * v, -0.102],
+    });
+    s.aim(x, 1.874, 0, 2.642 - 1.372 * v, 15 - 18 * v, -14);
+  } else if (i === 3) {
+    const y = 2.849 - 1.136 * ease(u, 0.138, 0.601);
+    display(s, 0.271, y, -0.253, 0.892);
+    actor(s, 'dispatch', -0.923, 0, -0.429, 59, { right: [-0.522, y - 0.399, -0.031], nod: -18 + 21 * v });
+    for (let j = -2; j <= 2; j++) s.put('ibFilm_phone', j * 0.274, 1.083, 0.481, 0, 0.376);
+    s.aim(0.111, y - 0.186, 0, 3.329 - 1.51 * v, 19 - 18 * v, 4);
+  } else {
+    const z = 0.078 + 0.387 * v;
+    s.box(0, 1.21, -0.252, 0.744, 0.42, 0.363, gun);
+    s.box(0, 1.179, -0.068, 0.582, 0.131, 0.055, ink);
+    s.box(0, 1.106, z, 0.492, 0.011, 0.34, cream);
+    prop(s, 'sweeper', 0, 1.127, z, 0, 0.174, -79);
+    finger(s, [0.735, 1.616, 0.13], [0.208, 1.139, z + 0.041], steel, 'hand');
+    s.aim(0, 1.081, z, 1.364 - 0.358 * v, -12 + 32 * v, 65 + 18 * v);
+  }
+}
+function clean(s: StoryStage, i: number) {
+  viaduct(s, true);
+  const { u, t } = s,
+    v = ease(u);
+  const x = [-0.805 + 1.344 * v, -0.367 + 0.637 * v, -0.642 + 0.994 * v, 1.009 - 1.341 * v, 0.136][i];
+  const z = [-0.081, -0.19 + 0.407 * v, 0.024, 0.389, -0.313 + 0.509 * v][i];
+  const yaw = [65, 21, 48, -91 + 67 * pulse(u, 0.874, 0.312), -5][i];
+  sweep(s, x, z, yaw, 0.079, 0.722 * Math.sin(t * 3), 2 * Math.cos(t));
+  const [a, , b] = place(x, 0, z, yaw, 0, 0, 0.51);
+  if (i === 0) s.aim(0.184, 0.132, 0.124, 4.027 - 1.382 * v, 11 - 25 * v, 78);
+  if (i === 1) {
+    for (let j = -2; j <= 2; j++)
+      s.box(a + j * 0.076, 0.076, b + 0.188 + 0.011 * Math.cos(t * 5 + j), 0.067, 0.004, 0.36, blue, 0.18);
+    s.aim(a, 0.238, b, 1.899 - 0.498 * v, -39 + 22 * v, 4);
+  }
+  if (i === 2) {
+    s.box(a + 0.144 + 0.276 * ease(u, 0.45, 0.68), 0.116, b + 0.153, 0.082, 0.088, 0.087, cocoa, 0, 0, t * 29);
+    s.aim(a, 0.202, b, 1.234 - 0.512 * v, -49 + 7 * v, -3);
+  }
+  if (i === 3) {
+    prop(s, 'rail', -0.652, 0.06, 2.386);
+    s.aim(0.212, 0.357, 0, 5.119 - 1.642 * v, 35 - 7 * v, 39);
+  }
+  if (i === 4) s.aim(a, 0.348, b - 0.153, 1.376 + 0.256 * v, 16 - 33 * v, -3);
+}
+function relayLines(s: StoryStage, i: number) {
+  const { t, u } = s,
+    v = ease(u);
+  if (i === 0) {
+    bells(s);
+    for (let j = 0; j < 5; j++) {
+      const y = 0.678 + j * 1.358;
+      s.box(0, y, 0, 3.174, 1.329, 2.181, gun);
+      for (let k = -2; k <= 2; k++)
+        s.box(k * 0.551, y, 1.096, 0.479, 0.854, 0.067, t > j * 0.603 ? amber : ink, t > j * 0.603 ? 0.976 : 0);
+      rod(s, [1.434, y, 0], [6, y - 1.521, -2.79], 0.058, ink);
+    }
+    s.aim(0, 2.523 + 2.066 * v, 0, 9.89 - 2.131 * v, -32 + 18 * v, -12);
+  } else if (i === 1) {
+    for (let j = 0; j < 5; j++) {
+      const z = -3.36 + j * 1.714;
+      rod(s, [-8, 3.671, z], [8, 3.671, z], 0.304, gun);
+      for (let k = -1; k <= 2; k++) rod(s, [k * 0.282, 3.556, z], [k * 0.282, 3.556, z - 1.717], 0.038, steel);
+      s.box(0.119, 3.447, z, 0.939, 0.036, 0.062, amber, t > (4 - j) * 0.655 ? 0.99 : 0.091);
+    }
+    s.aim(0, 3.356, 2.211 - 4.457 * v, 4.588, 18 - 18 * v, -18);
+  } else if (i === 2) {
+    for (let j = 0; j < 4; j++) {
+      const a = (j * Math.PI) / 2;
+      const x = 2.215 * Math.cos(a),
+        z = 2.215 * Math.sin(a);
+      rod(s, [x, 3.26, z], [x, 0.42, z], 0.066, circuitColors[j], 0.6);
+      rod(s, [x, 0.42, z], [0, 0.512, 0], 0.082, root, t > 0.548 * j ? 0.911 : 0.112);
+    }
+    prop(s, 'mic', 0, 0.386 + 0.031 * Math.sin(14 * t), 0, 0, 1.544);
+    s.aim(0, 0.647, 0, 6.607 - 3.479 * v, 57 * v, 71 - 23 * v);
+  } else if (i === 3) {
+    water(s, 0.127);
+    for (let j = 0; j < 4; j++) {
+      const x = -8.163 + j * 5.899,
+        z = -5.131 + 3.04 * Math.sin(j);
+      s.put('ninePier', x, 0, z, 0, 0.372);
+      prop(s, 'aerial', x, 0.31, z, 0, 0.567);
+      s.box(x, 3.537, z, 0.207, 0.209, 0.209, amber, t > j * 0.548 ? 1.37 : 0.022);
+      s.box(x, 0.139, z + 2.113, 0.209, 0.016, 1.677 + 0.354 * Math.cos(t * 3 + j), gold, t > j * 0.548 ? 0.56 : 0);
+    }
+    s.aim(-1.096 + 2.703 * v, 1.768, -4.734, 15.633, 16 - 21 * v, 12);
+  } else {
+    prop(s, 'recorder');
+    for (let j = -2; j <= 2; j++) {
+      rod(s, [j * 0.297 - 0.049, 0.653, 0.238], [j * 0.148, 0.057, 0.831], 0.035, circuitColors[j + 2]);
+      s.box(
+        j * 0.297,
+        0.937,
+        0.252,
+        0.055,
+        0.056,
+        0.065,
+        circuitColors[j + 2],
+        ease(t, 0.512 * (j + 2), 0.512 * (j + 2) + 0.212)
+      );
+    }
+    rain(s);
+    s.aim(-0.461 + 0.889 * v, 0.781, 0.207, 1.227 + 0.431 * v, -37 + 18 * v, 9);
+  }
+}
+
+function unionLine(s: StoryStage, i: number) {
+  const { u, t } = s,
+    v = ease(u);
+  arcade(s, -3.681);
+  const lampX = i === 1 ? -0.99 : -1.295;
+  s.box(-1.201, 0.628, 0.542, 0.849, 1.254, 0.751, cocoa);
+  meter(s, lampX, 1.507, 0.699, t * 366);
+  prop(s, 'seat', -2.013, 0, -1.327, 27, 1.156);
+  s.box(0, 3.463, 0, 6.114, 0.291, 1.35, gun);
+  marshal(s, 0, 0, 0, -11, {
+    pitch: 16 - 12 * v,
+    right: 116 + 8 * v,
+    left: 27 + 47 * v,
+    look: -21 * ease(u, 0.411, 0.735),
+    tilt: 3 * pulse(u, 0.689, 0.258),
+  });
+  s.put('ibFilm_phone', 0.548, 2.465, 0.486, -44, 1, -7, 9);
+  if (i === 0) s.aim(-0.379, 1.731, 0.242, 5.47 - 1.986 * v, 23 - 36 * v, 5);
+  if (i === 1) {
+    s.box(-1.146, 1.288, 1.283, 0.548, 0.013, 0.525, cream);
+    s.aim(-0.741, 1.673 + 0.349 * v, 0.619, 2.966, 38 - 22 * v, -7);
+  }
+  if (i === 2) {
+    for (const d of sides) prop(s, 'lamp', 1.583 * d, 0, 0.881, 0, 1.116);
+    prop(s, 'mic', 0.109, 2.219 + 0.031 * Math.sin(t * 9), 0.813, 0, 1, 0, 180);
+    rod(s, [0.095, 2.138, 0.813], [0.12, 3.311, 0.814], 0.031, ink);
+    s.aim(0, 2.081, 0.647, 4.386 - 0.623 * v, -16 + 22 * v, -11);
+  }
+  if (i === 3) {
+    prop(s, 'lamp', 1.903, 0, -0.323);
+    s.box(-0.074, 1.01, 1.818, 4.915, 0.225, 0.275, copper);
+    s.aim(-0.641 - 0.533 * v, 1.834, 0, 5.15, 8 - 20 * v, 1);
+  }
+  if (i === 4) {
+    for (let j = -2; j <= 2; j++) {
+      s.box(j * 0.53, 1.139, 1.423, 0.399, 0.2, 0.366, gun);
+      s.box(j * 0.53, 1.075, 1.618, 0.386, 0.031, 0.231, copper);
+    }
+    s.box(0, 0.523, 1.43, 3.464, 1.063, 0.816, gun);
+    s.aim(-0.367 + 0.309 * v, 1.509 + 0.433 * v, 0.906, 3.698, 23 - 23 * v, 5);
+  }
+}
+function jackLine(s: StoryStage, i: number) {
+  const { t, u } = s,
+    v = ease(u),
+    rig = workshop(s);
+  const wave = 12 * Math.sin(6 * t),
+    turn = -24 + 33 * v;
+  if (i === 2) {
+    prop(s, 'cab', 0, 0.549, -1.827, 90, 1.22);
+    s.box(0, 0.059, 0.383, 1.523, 0.115, 2.976, steel);
+    rig.actor('jack', 0, 0.534, 1.709, 0, { pitch: -90, right: -69 + 15 * v, nod: 26, turn });
+    prop(s, 'bill', 0.642, 1.26, -0.121, 0, 1.263, 0, 8 - 18 * v);
+    s.aim(0.067, 0.747, -0.111, 3.482, -64 - 17 * v, 16);
+    return;
+  }
+  prop(s, 'cab', -2.388, 0, -0.874, 36);
+  prop(s, 'barrier', 2.172, 0, 0.013, -29);
+  s.box(2.723, 1.812, -1.017, 0.228, 3.636, 0.234, gold);
+  s.box(-0.098, 3.473, -1.02, 5.866, 0.216, 0.352, steel);
+  const height = i === 1 ? 49 + 46 * v : 72 + wave;
+  rig.actor('jack', 0, 0, 0, 0, {
+    right: -height,
+    left: i === 1 ? -96 * v : -26,
+    turn,
+    nod: i === 1 ? 16 - 33 * v : 11 - 9 * v,
+  });
+  prop(
+    s,
+    'bill',
+    0.666,
+    1.666 - 0.832 * Math.cos(height * rad),
+    0.836 * Math.sin(height * rad) + 0.075,
+    0,
+    1.398,
+    0,
+    wave
+  );
+  if (i === 0) s.aim(0.014, 1.302, 0.311, 4.809 - 0.694 * v, 14 - 29 * v, 2);
+  if (i === 1) s.aim(0.57, 1.748 + 0.426 * v, 0, 5.427 - 0.947 * v, -32 + 23 * v, -7);
+  if (i === 3) {
+    prop(s, 'office', 0, 0, 1.161);
+    s.box(0.123, 1.036, 1.215, 0.747, 0.063, 0.268, cream);
+    prop(s, 'mic', -0.153, 1, 0.893);
+    s.aim(0.266, 1.415, 0.634, 3.137 - 0.237 * v, -23 + 17 * v, 19);
+  }
+  if (i === 4) {
+    for (const d of sides) s.box(1.34 * d, 1.791, 1.22, 0.096, 1.482, 0.137, copper);
+    s.box(0, 1.025, 1.22, 2.78, 0.42, 0.194, copper);
+    s.box(0, 2.563, 1.22, 2.78, 0.204, 0.294, copper);
+    s.aim(0.175, 1.812, 0.536, 2.842 - 0.424 * v, 9 + 9 * v, 1);
+  }
+}
+function directorLine(s: StoryStage, i: number) {
+  const { u, t } = s,
+    v = ease(u);
+  const show = i === 3,
+    flip = i === 4;
+  const x = 0.398 - 0.247 * v,
+    y = 1.103 + (show ? 0.643 : flip ? -0.077 : 0.312) * v,
+    z = 0.512 + v * 0.159;
+  const a = new Take(s);
+  if (show) a.stageRoom(true);
+  else {
+    for (let k = -4; k <= 4; k++)
+      for (let j = 0; j < 6; j++) {
+        const tx = k * 0.574,
+          ty = j * 0.413 + 0.222;
+        s.box(tx, ty, -1, 0.563, 0.404, 0.566, cream);
+        s.box(tx, ty, -0.687, 0.179, 0.063, 0.072, gold);
+      }
+  }
+  a.actor('director', 0, 0, 0, 0, {
+    nod: 26 - 21 * v,
+    look: 14 - 21 * v,
+    right: [x + 0.149, y, z],
+    left: show ? [x - 0.149, y, z] : [-0.363, 1.066, 0.441],
+    mic: 0.771 + 0.209 * Math.sin(t * 13),
+  });
+  prop(s, 'office', 0, 0, 0.977);
+  prop(s, 'bill', x, y, z, 11 - 23 * v, 1.151, flip ? 89 * v : 11 - 9 * v, -9 + 18 * v);
+  if (i === 0) {
+    s.box(0.57, 1.014, 0.716, 0.438, 0.057, 0.392, ink);
+    s.aim(0.152, 1.311, 0.33, 2.883 - 1.192 * v, 31 - 15 * v, 4);
+  }
+  if (i === 1) {
+    s.box(0.538, 1.054, 1.175, 0.117, 0.108, 0.109, blue, 0.093, 11);
+    s.aim(x, y, z, 1.476 - 0.383 * v, -11 + 19 * v, 66 - 36 * v);
+  }
+  if (i === 2) {
+    s.box(0, 1.029, 1.019, 0.73, 0.061, 0.514, cocoa);
+    s.box(0.163, 1.077, 1.015, 0.353, 0.039, 0.492, paper);
+    s.aim(0.018, 1.319, 0.671, 1.944 + 0.266 * v, 29 + 9 * v, 32 - 24 * v);
+  }
+  if (i === 3) s.aim(x, y + 0.094, z, 2.478 - 0.916 * v, -34 + 14 * v, 3);
+  if (i === 4) {
+    s.box(x, 1.025, z + 0.006, 0.539, 0.017, 0.341, cyan, 0.261);
+    s.aim(0.124, 1.373 - 0.126 * v, 0.62, 1.916 - 0.584 * v, -28 + 18 * v, 3 + 14 * v);
+  }
+}
+function oracleLine(s: StoryStage, i: number) {
+  const { u, t } = s,
+    v = ease(u);
+  for (const d of sides) {
+    s.box(d * 3.015, 1.583, -1.421, 0.451, 3.183, 6.167, steel);
+    s.box(d * 2.688, 0.232, -0.886, 0.121, 0.112, 6.422, root, 0.349 + 0.091 * Math.cos(t * 3));
+  }
+  s.box(0, 3.354, -1.694, 6.34, 0.445, 6.173, gun);
+  s.box(0, 3.117, -1.463, 3.664, 0.097, 0.265, root, 0.471);
+  const tilt = i === 1 ? 33 : i === 3 ? -14 : 0;
+  oracle(s, 0, 0, -0.334, tilt, 1, { reach: v, nod: pulse(u, 0.37, 0.284) * 0.44, look: 14 - 27 * v });
+  if (i === 0) {
+    for (const d of sides) s.box(d * 1.419, 1.019, 2, 0.224, 2.077, 0.297, gun);
+    s.aim(0, 1.591, 0, 6.786 - 0.913 * v, -9 + 17 * v, 4);
+  }
+  if (i === 1) s.aim(0, 1.574, 0.112, 5.714 - 0.615 * v, -31 + 11 * v, 7);
+  if (i === 2) {
+    prop(s, 'brush', 0, 0.761, 1.862, t * 24, 1.328, 59);
+    s.aim(0, 1.408, 0.853, 4.846 - 0.419 * v, 21 - 26 * v, 24);
+  }
+  if (i === 3) {
+    prop(s, 'brush', -0.501, 0.029, 1.648, 0, 1.274);
+    s.aim(-0.323, 0.918, 0.938, 4.149 - 0.846 * v, -21 + 17 * v, 37);
+  }
+  if (i === 4) {
+    for (let j = -4; j <= 4; j++) s.box(j * 0.481, 0.562 + 0.473 * v, 1.664, 0.077, 1.143, 0.091, gold);
+    s.aim(0.204, 1.321, 0.544, 5.741 - 0.732 * v, -24 + 17 * v, 10);
+  }
+}
+function prismLine(s: StoryStage, i: number) {
+  const { u } = s,
+    v = ease(u);
+  arcade(s);
+  rain(s);
+  s.box(-1.284, 1.072, -0.101, 0.274, 2.171, 0.442, gun);
+  meter(s, 1.613, 1.621, -1.21, 14);
+  s.box(1.615, 0.702, -1.199, 0.079, 1.414, 0.081, steel);
+  const y = i === 1 ? 0.419 : 0;
+  const hand: V = [-0.277, 1.551 + y - (i === 3 ? 0.244 : 0.113) * v, 0.19];
+  prism(s, 0, y, 0, 0, {
+    turn: i === 0 ? 27 * v : -16 * v,
+    nod: i === 4 ? 33 * v : 9,
+    left: hand,
+    right: [0.315, 1.22 - 0.573 * v, 0.274],
+  });
+  s.put('ibFilm_phone', ...hand, 0, 0.773, 7, 8);
+  rod(s, [-1.259, 1.683, 0.144], hand, 0.029, ink);
+  if (i === 0) s.aim(0.431, 1.201, 0, 4.191 - 0.396 * v, -29 + 15 * v, 8);
+  if (i === 1) {
+    for (let j = 0; j < 6; j++) s.box(0, 0.078 * j, -0.487 * j + 0.263, 4.327, 0.144, 0.486, steel);
+    s.box(0, 0.278, 0, 1.471, 0.284, 1.376, gun);
+    s.aim(0, 1.389, 0, 4.917 - 1.117 * v, 45 - 24 * v, 13);
+  }
+  if (i === 2) {
+    s.box(0.494, 1.035, 0.686, 0.488, 0.588, 0.134, cream);
+    for (let j = -2; j <= 2; j++) s.box(0.494, 1.031 + j * 0.083, 0.758, 0.411, 0.009, 0.012, blue);
+    s.aim(0.214, 1.312, 0.269, 2.986 - 0.409 * v, 31 - 19 * v, 3);
+  }
+  if (i === 3) s.aim(0, 1.567, 0.048, 1.971 - 0.391 * v, 34 - 14 * v, -5);
+  if (i === 4) {
+    prop(s, 'recorder', 0.756, 0, 0.527, 0, 0.421);
+    s.aim(0.207, 1.427 - 0.176 * v, 0.146, 3.546 - 0.575 * v, 35 - 16 * v, 21);
+  }
+}
+function dispatchLine(s: StoryStage, i: number) {
+  const { u } = s,
+    v = ease(u);
+  exchange(s);
+  const y = 1.029 + (i === 2 ? 0.316 * v : 0.024 * Math.sin(v * Math.PI));
+  const x = -0.117 - 0.327 * v;
+  actor(s, 'dispatch', 0, 0, -0.666, 0, { left: [x, y + 0.087, 0.14], nod: 18 + 16 * v, bend: 16, point: true });
+  s.box(0, 1.019, 0.273, 1.612, 0.026, 0.197, paper);
+  for (let j = -8; j <= 8; j++) s.box(0.088 * j, 1.038, 0.245, 0.046, 0.006, 0.044, ink);
+  for (let j = 0; j < 7; j++)
+    s.box(0.446, 1.044 + 0.015 * j, -0.116, 0.318, 0.014, 0.257, j % 2 ? gold : paper, 0, 6 * Math.cos(j));
+  if (i === 0) s.aim(x, 1.086, 0.197, 1.287 - 0.369 * v, 11 - 18 * v, 52);
+  if (i === 1) s.aim(-0.021, 1.317, -0.264, 2.706 - 0.241 * v, -32 + 11 * v, 15);
+  if (i === 2) {
+    s.box(x, y, 0.168, 0.251, 0.122, 0.017, paper);
+    s.box(x - 0.072, y, 0.176, 0.027, 0.049, 0.016, ink);
+    s.aim(x, 1.173 + 0.232 * v, 0.114, 1.182, 14 - 12 * v, -5);
+  }
+  if (i === 3) {
+    for (let j = -2; j <= 2; j++)
+      rod(s, [j * 0.393, 1.821, 0.073], [j * 0.416, 1.129, 0.274], 0.021, j % 2 ? blue : red);
+    s.aim(-0.107, 1.299, 0.147, 2.218 - 0.327 * v, 17 + 17 * v, 16);
+  }
+  if (i === 4) {
+    s.box(-0.072, 1.062, 0.028, 0.638, 0.037, 0.325, cream, 0, -12, 0, 2 + 19 * v);
+    s.aim(-0.181, 1.167, 0, 1.683 - 0.361 * v, -27 + 27 * v, 44);
+  }
+}
+function circuit(s: StoryStage, i: number) {
+  s.night(0.346);
+  switch (s.art.slice(4)) {
+    case 'connect':
+      connect(s, i);
+      break;
+    case 'clean':
+      clean(s, i);
+      break;
+    case 'lines':
+      relayLines(s, i);
+      break;
+    case 'marshal':
+      unionLine(s, i);
+      break;
+    case 'jack':
+      jackLine(s, i);
+      break;
+    case 'director':
+      directorLine(s, i);
+      break;
+    case 'oracle':
+      oracleLine(s, i);
+      break;
+    case 'prism':
+      prismLine(s, i);
+      break;
+    case 'dispatch':
+      dispatchLine(s, i);
+      break;
+  }
+}
+
+function june(s: StoryStage) {
+  const { u, t, art } = s,
+    v = ease(u);
+  s.night(0.527);
+  if (art === 'w-monitor') {
+    exchange(s);
+    display(s, 0, 1.744, 0, 1.19, -0.205 + 0.462 * v);
+    s.aim(0, 1.614, 0.267, 2.235 - 0.713 * v, -8 + 7 * v, 2);
+    return;
+  }
+  if (art === 'w-your-face') {
+    viaduct(s, true);
+    sweep(s, 0.116, 0.036, -19, 0.082, -2.7 * v, 19 * v, 0.02);
+    s.aim(0.1, 0.644, 0.213, 1.634 - 0.762 * v, 8 - 10 * v, 1);
+    return;
+  }
+  const look = art === 'w-sideways',
+    leaned = art === 'w-lean';
+  const f = leaned ? ease(u, 0.068, 0.449) : look ? 1 : 0;
+  const nod = 4.687 * Math.sin(t * 2.17) * v;
+  prop(s, 'office');
+  s.put('auFilm_planet', -1.621, 2.571, -11.057, 17 + 10 * v, 3.783);
+  for (let j = -1; j <= 1; j++) prop(s, 'arcade', j * 4.677, 0, -4.019);
+  prop(s, 'mic', 0.248, 1.007, 0.499);
+  s.box(0, 1.036, 0, 0.219, 0.086, 0.243, gold);
+  rod(s, [0, 1.077, 0], [0.079 * f, 1.436, 0.203 * f], 0.083, copper);
+  s.put(
+    look ? 'auFilm_waking' : 'auFilm_split',
+    f * 0.079,
+    1.557 - 0.027 * f,
+    0.203 * f,
+    look ? -21 * v : 14 - 7 * f,
+    1.283,
+    nod + 10 * f,
+    look ? -11 * pulse(u, 0.337, 0.321) : 0
+  );
+  if (look) s.aim(0.105, 1.536, 0.351, 0.782 + 0.106 * v, -11 + 27 * v, 2, 34);
+  else if (leaned) s.aim(0.157, 1.471, 0.209, 1.711 - 0.55 * v, -55 + 11 * v, 5);
+  else s.aim(0, 1.492, 0, 3.281 - 1.476 * v, 11 - 22 * v, 7);
+}
+
+function audience(s: StoryStage, z: number, rows: number, vote = false) {
+  for (let j = 0; j < rows; j++)
+    for (let i = -4; i <= 4; i++) {
+      if (!vote && Math.abs(i) < 2) continue;
+      const x = i * 0.823 + 0.096 * (j % 2),
+        depth = z - j * 0.862;
+      const lift = vote ? ease(s.u, 0.288 + j * 0.04 + i * 0.017, 0.577 + j * 0.04 + i * 0.017) : 0;
+      prop(s, colors[(i + 6 + j) % 3], x, 1.004 + 0.017 * Math.cos(s.t * 2 + i), depth, 5 * Math.sin(s.time + i + j));
+      if (vote) {
+        const hand: V = [x + 0.309, 1.379 + 0.821 * lift, depth + 0.198];
+        rod(s, [x + 0.248, 1.389, depth], hand, 0.071, steel);
+        prop(s, 'hand', ...hand, 0, 1.117);
+      }
+    }
+}
+function hearingDesk(s: StoryStage) {
+  bells(s);
+  prop(s, 'office', 0, 0, 0.941);
+  prop(s, 'mic', -0.446, 1.01, 0.574, 0, 1.251);
+  for (let j = -3; j <= 3; j++) prop(s, 'seat', j * 1.28, 0, -2.581);
+}
+function washhouse(s: StoryStage, close: boolean) {
+  const v = ease(s.u);
+  room(s);
+  for (const d of sides) {
+    s.box(0.508 * d, 0.603, -2.174, 0.976, 1.108, 0.862, cream);
+    prop(s, 'meter', d * 0.508, 0.608, -1.726, 0, 1.477);
+    s.box(0.509 * d, 1.013, -1.727, 0.537, 0.041, 0.058, gun);
+  }
+  prop(s, 'chair', 0, 0.051, -1.249);
+  actor(s, 'porter', 0, 0.055, -1.194, 2, { crouch: 0.958, bend: 11, nod: 29 + 3 * Math.sin(s.t * 2), tilt: 19 });
+  s.box(-0.007, 0.668, -0.872, 0.407, 0.296, 0.268, cocoa);
+  for (const d of sides) s.box(0.117 * d, 0.67, -0.865, 0.036, 0.312, 0.277, gold);
+  if (close) s.aim(0, 0.747 + 0.412 * v, -0.964, 1.709 - 0.373 * v, 18 - 28 * v, 7);
+  else s.aim(0, 1.109, -1.167, 3.927 - 1.775 * v, -9 + 16 * v, 14);
+}
+function committee(s: StoryStage) {
+  const { u, t, art } = s,
+    v = ease(u),
+    a = new Take(s);
+  s.night(0.243);
+  switch (art) {
+    case 'w-seating':
+    case 'w-fold': {
+      const fold = art === 'w-fold',
+        open = ease(u, 0.119, 0.723);
+      hearingDesk(s);
+      a.actor('orris', 0, 0, 0, 0, {
+        face: 'split',
+        nod: 17 - 12 * v,
+        right: [0.318, 1.071 + 0.229 * open, 0.492],
+        left: [-0.33, 1.074 + 0.224 * open, 0.506],
+      });
+      prop(s, 'island', 0, 1.059 + 0.248 * open, 0.501, 0, 0.819, 76 * open);
+      if (fold) s.aim(0.111, 1.318 + 0.183 * v, 0.435, 1.578 + 0.412 * v, -32 + 18 * v, 25 - 17 * v);
+      else s.aim(0, 1.445, 0.44, 3.526 - 1.169 * v, 21 - 32 * v, 5);
+      break;
+    }
+    case 'w-freight-doors':
+    case 'w-arrival': {
+      const close = art === 'w-arrival',
+        door = ease(u, 0.019, 0.398),
+        enter = ease(u, 0.188, 0.964);
+      const x = -7.506 + 7.331 * enter;
+      arcade(s, -5.838);
+      for (const d of sides) {
+        const z = d * (1.469 + 2.443 * door);
+        s.box(-3.703, 2.559, z, 0.341, 5.118, 2.923, copper);
+        s.box(-3.498, 2.549, z, 0.107, 4.571, 2.618, gun);
+        s.box(-3.471, 2.487, z - d * 1.281, 0.127, 4.855, 0.069, gold);
+      }
+      workshop(s).sunday(x, 0.036, -0.23, 7.331 * enter);
+      for (let j = 0; j < 4; j++) prop(s, colors[j % 3], 4.794, 1.007, j * 0.85 - 1.545, -61 - 28 * v);
+      if (close) s.aim(x + 2.39, 0.982, 1.133, 3.213 + 1.024 * v, -22 + 12 * v, 7);
+      else s.aim(-2.806 + 2.273 * v, 1.582, 0, 12.438 - 2.306 * v, -47 + 16 * v, 24);
+      break;
+    }
+    case 'w-ground': {
+      hearingDesk(s);
+      prop(s, 'island', 0, 1.021, 1.128, -12);
+      finger(s, [0.513, 1.262, 1.279], [0.272 - 0.195 * v, 1.092, 1.123], ink);
+      s.aim(0, 1.047, 1.118, 1.382 - 0.646 * v, -21 + 18 * v, 54 + 12 * v);
+      break;
+    }
+    case 'w-boundary': {
+      for (const d of sides) {
+        s.box(4.317 * d, 0.288, 0, 0.362, 0.567, 9.163, gun);
+        s.box(0, 0.286, 4.317 * d, 8.269, 0.567, 0.362, gun);
+        for (const e of sides) prop(s, 'lamp', 3.742 * d, 0.537, e * 3.742, 0, 0.443);
+      }
+      s.box(0, 0.241, 0, 7.957, 0.496, 7.962, cocoa);
+      s.box(0, 0.503, 3.786, 0.058 + 7.517 * v, 0.061, 0.074, amber, 0.742);
+      s.aim(0, 0.425, 0, 17.671 - 2.744 * v, 14 - 18 * v, 68 + 19 * v, 43);
+      break;
+    }
+    case 'w-nursery':
+    case 'w-sapling': {
+      const close = art === 'w-sapling';
+      a.glasshouse();
+      for (const side of sides)
+        for (let row = -5; row <= 4; row++) {
+          const charge = 0.5 + 0.5 * Math.cos(t * 2.156 - row * 0.63);
+          s.box(side * 1.572, 0.909, row * 0.797, 0.037, 0.033, 0.173, cyan, 0.18 + charge * 0.79);
+        }
+      s.put('auFilm_hand', 1.756, 1.037, 0.116, 74, 1.39, 18);
+      if (close) {
+        for (const d of sides)
+          rod(s, [1.635, 1.577, 0.683], [2.213 + d * (0.386 - 0.17 * v), 1.355, 0.146], 0.035, gold);
+        s.aim(2.013, 1.342, 0, 1.964 - 0.644 * v, 54 - 32 * v, 18);
+      } else s.aim(0.307 * v, 1.296, 0.327 - 2.281 * v, 6.331 - 1.084 * v, 3 - 11 * v, 7, 53);
+      break;
+    }
+    case 'w-count':
+    case 'w-lots': {
+      hearingDesk(s);
+      prop(s, 'lots', 0, 1.011, 0.898);
+      const y = 1.049 + 0.127 * (1 - ease(u, 0.226, 0.719));
+      a.actor('orris', 0, 0, 0, 0, { face: 'split', nod: 24 + 6 * v, right: [0.381, y + 0.024, 0.951] });
+      s.box(0.276, y, 1.289, 0.018, 0.014, 0.018, white);
+      if (art === 'w-count') s.aim(0.093 * v, 1.118, 0.911 + 0.127 * v, 1.611 - 0.355 * v, 14 - 36 * v, 74);
+      else s.aim(0, 1.189 + 0.206 * v, 0.736, 1.374 + 0.464 * v, 14 - 16 * v, 6 - 5 * v);
+      break;
+    }
+    case 'w-madam':
+    case 'w-six-hundred': {
+      hearingDesk(s);
+      const pile = art === 'w-six-hundred';
+      a.actor('orris', 0, 0, 0, 0, {
+        face: 'split',
+        nod: 6 * Math.sin(t * 2),
+        lean: 6 * v,
+        left: [-0.391, 1.144, 0.499],
+        right: [0.347, 1.038, 0.581],
+      });
+      if (pile)
+        for (let i = 0; i < 17; i++)
+          s.box(
+            Math.sin(i) * 0.162,
+            1.023 + i * 0.014,
+            0.708 + Math.cos(i) * 0.127,
+            0.197,
+            0.011,
+            0.096,
+            paper,
+            0,
+            27 * i
+          );
+      s.aim(
+        0,
+        1.546,
+        0.161,
+        pile ? 3.093 - 1.278 * v : 1.92 - 0.474 * v,
+        pile ? -7 + 12 * v : 27 - 27 * v,
+        pile ? 3 : -4
+      );
+      break;
+    }
+    case 'w-washhouse':
+      washhouse(s, false);
+      break;
+    case 'w-stowaway':
+      washhouse(s, true);
+      break;
+    case 'w-invitation':
+    case 'w-today': {
+      const invite = art === 'w-invitation';
+      arcade(s);
+      workshop(s).sunday(0.51, 0.041, -3.634);
+      a.actor('orris', -0.774, 0.619, 1.227, 166, { face: 'split', nod: 5 + 7 * v, look: -8 * v });
+      for (let j = 0; j < 4; j++) s.box(-0.446, 0.087 + j * 0.149, 0.191 + j * 0.347, 3.974, 0.156, 0.37, cocoa);
+      if (invite) {
+        const open = ease(u, 0.476, 0.901);
+        s.box(2.312, 1.864, -2.172, 0.739, 1.56, 0.055, cream, 0.8);
+        s.box(
+          2.693 - 0.379 * Math.cos(open * 1.489),
+          1.859,
+          -2.112 + 0.379 * Math.sin(open * 1.489),
+          0.772,
+          1.663,
+          0.091,
+          turquoise,
+          0,
+          84 * open
+        );
+        s.aim(0.68 + 0.815 * v, 1.941, -1.549, 6.297 - 1.411 * v, -15 + 15 * v, 11);
+      } else s.aim(-0.184, 1.915, -1.324, 7.774 - 1.171 * v, 19 - 21 * v, 23);
+      break;
+    }
+  }
+}
+
+function signal(s: StoryStage) {
+  const { u, t, art } = s,
+    v = ease(u);
+  if (art === 'w-speaking') {
+    bells(s);
+    workshop(s).sunday();
+    s.box(-0.698, 2.125, 1.711, 0.526, 0.071, 0.06 + 0.038 * Math.sin(t * 18), copper);
+    for (let j = -4; j <= 4; j++)
+      s.box(-0.698 + 0.052 * j, 2.124, 1.759, 0.017, 0.042 + 0.032 * Math.sin(t * 14 + j), 0.031, amber, 0.767);
+    s.aim(-0.697, 2.243, 1.625, 2.551 - 1.363 * v, -17 + 17 * v, 1);
+  } else if (art === 'w-quiet') {
+    new Take(s).glasshouse();
+    prop(s, 'office');
+    prop(s, 'receiver', 0, 1.44, 0);
+    s.put('rbFilm_sunday', -0.102, 1.243, 0.329, 0, 0.119);
+    const d = ease(u, 0, 0.241);
+    s.box(0.511, 1.38, 0.297, 0.194, 0.071, 0.038, paper);
+    rod(s, [0.511, 1.363, 0.323], [0.573 - 0.143 * d, 1.411, 0.326], 0.013, ink);
+    finger(s, [1.181, 1.037, 0.777], [0.791 - 0.216 * v, 1.439, 0.399]);
+    s.aim(0.145, 1.56, 0.289, 2.62 - 1.414 * v, -31 + 9 * v, 13);
+  } else if (art === 'w-spire-lock') {
+    s.night(0.572);
+    const lower = ease(u, 0.078, 0.624),
+      clamp = ease(u, 0.581, 0.714);
+    for (let i = -2; i <= 2; i++) prop(s, 'spire', i * 7, 0, -Math.abs(i) * 3);
+    prop(s, 'aerial', 0, 8.717 - 3.476 * lower, 0);
+    for (let i = 0; i < 3; i++) {
+      const a = (i * 2 * Math.PI) / 3;
+      const x = Math.sin(a),
+        z = Math.cos(a),
+        r = 1.524 - 1.027 * clamp;
+      s.box(x * r, 5.182, z * r, 0.301, 0.464, 0.581, gold, 0, a / rad);
+      if (u > 0.531 && u < 0.861)
+        rod(s, [x * r, 5.309, z * r], [0, 5.589 + 0.336 * Math.cos(t * 19 + i), 0], 0.029, cyan, 1.43);
+    }
+    s.aim(0, 7.761 - 1.674 * v, 0, 15.557 - 6.051 * v, 35 - 21 * v, -11);
+  }
+}
+function tiled(s: StoryStage, y = 0.182) {
+  prop(s, 'baths', 0, y, 0);
+  for (let i = -1; i <= 1; i++) prop(s, 'poolFloor', 0, y, -2.001 + 6 * i);
+}
+function loading(s: StoryStage, x: number, y: number, z: number) {
+  prop(s, 'trolley', x, y, z);
+  s.put('zFilm_bell', x, y + 0.52, z, 0, 1, 90);
+}
+function emergency(s: StoryStage) {
+  const { u, t, art } = s,
+    v = ease(u);
+  s.night(0.524);
+  water(s, 0.144);
+  s.put('ninePier', 0, 0, 0);
+  s.put('nineGantry', 3.49, 0.68, -7.127, 2, 0.677);
+  s.put('ninePier', 3.382, 0, -7.071, 0, 0.854);
+  if (art === 'w-empty-dock') {
+    // The arrival is years later, with no surviving launch vehicle on the pad.
+    s.put('nineTram', -2.996, 0.609, 1.297, 0, 0.756);
+    for (let j = 0; j < 3; j++) {
+      const x = 1.879 + j * 0.781,
+        z = 1.006 - j * 0.316 - 1.036 * v;
+      player(s, j === 1 ? 'Daughter' : 'Porter', x, 0.608, z, 164, { stride: 5.902 * v, nod: -9 * v });
+      s.put('nineCase', x - 0.287, 0.791, z);
+    }
+    s.aim(2.371, 2.683 + 0.834 * v, -2.041, 10.412 - 0.91 * v, 8 - 19 * v, 11);
+    return;
+  }
+  prop(s, 'rail', 0, 0.612, 0.542);
+  const reply = art === 'w-form',
+    hour = art === 'w-hour',
+    x = reply ? 0.12 : 0;
+  const reach = ease(u, 0.071, 0.536),
+    y = 2.107 + 0.079 * reach;
+  actor(s, 'ila', x, 0.607, 0, 0, {
+    left: [x - 0.181, 1.977 + 0.084 * reach, 0.274],
+    right: [x + 0.284, 1.721, 0.539],
+    nod: 8 - 7 * reach,
+    look: reply ? -26 + 41 * ease(u, 0.424, 0.688) : -17 - 5 * v,
+  });
+  if (hour) {
+    meter(s, 0.599, 2.072, 0.051, 8 + 48 * v);
+    s.put('ibFilm_phone', -0.189, 2.142, 0.088, 0, 0.694);
+    s.box(0.599, 2.47, 0.072, 0.19, 0.115, 0.073, red, 0.018 + 1.382 * ease(u, 0.619, 0.724));
+    s.aim(0.149, 2.165, 0.068, 1.929 - 0.537 * v, -19 + 12 * v, 5);
+  } else {
+    prop(s, 'mic', x - 0.187, y - 0.211, 0.287, 0, 0.646, 5, -9);
+    rod(s, [x - 0.186, y - 0.208, 0.288], [-0.569, 1.014, 0.394], 0.014, ink);
+    if (reply) {
+      s.box(0.333, 1.847, 0.801, 0.414, 0.336, 0.046, cream, 0, -13, 17);
+      s.box(0.327, 1.893, 0.849, 0.267, 0.051, 0.021, steel);
+      prop(s, 'yellow', 0.466, 1.898 + 0.019 * Math.cos(t * 3), 0.906, 166, 0.586, 16, 16);
+      s.aim(0.103, 2.089, 0.327, 1.664, 18 - 27 * v, 19);
+    } else s.aim(-0.052, 2.104, 0.11, 2.24 - 1.206 * v, -37 + 22 * v, 3);
+  }
+}
+function testimony(s: StoryStage) {
+  const { u, t, art } = s,
+    v = ease(u);
+  s.night(0.291);
+  switch (art) {
+    case 'w-testimony': {
+      bells(s);
+      for (let j = 0; j < 5; j++) s.box(0, 0.087 + j * 0.168, -0.395 - j * 0.431, 3.717, 0.176, 0.45, cocoa);
+      const y = 0.782 * (1 - v),
+        z = -1.977 + 2.528 * v;
+      new Take(s).actor('orris', 0, y, z, 9, { face: 'split', step: Math.sin(v * 15), nod: 14 - 15 * v, look: 22 * v });
+      if (u > 0.412) rod(s, [0.159, y + 1.785, z + 0.109], [3.387, 3.557, 1.883], 0.042, cyan, 0.82);
+      s.aim(0.196, 1.822 - 0.422 * v, z, 5.034 - 1.493 * v, 12 - 22 * v, 3);
+      break;
+    }
+    case 'w-red-again': {
+      s.put('nineTram', 0, 0, 0);
+      s.put('nineMirror', 3.977, 1.97, -0.827, -3);
+      s.put('nineCap', 4.156, 2.285, -0.776, 62, 1, 0, -21 + 4 * Math.sin(t * 2));
+      s.aim(4.023, 2.258, -0.761, 0.994 - 0.366 * v, -9 + 17 * v, 7);
+      break;
+    }
+    case 'w-film': {
+      tiled(s);
+      s.box(0, 0.369, 0, 6.892, 0.358, 14.158, sea);
+      for (let i = -2; i <= 2; i++) s.box(i * 1.111, 0.561, 0, 0.042, 0.018, 12.063, surf);
+      s.box(1.611, 2.392, -0.171, 3.16, 0.076, 0.702, cream);
+      s.box(2.881, 1.433, -0.176, 0.163, 2.321, 0.532, steel);
+      const bend = ease(u, 0.231, 0.828);
+      actor(s, 'nim', 0.326, 2.431, -0.161, -87, {
+        bend: 22 + 47 * bend,
+        crouch: 0.253 * bend,
+        nod: -18,
+        left: [0.007, 3.26 - 0.682 * bend, -0.378],
+        right: [0.044, 3.26 - 0.682 * bend, 0.046],
+      });
+      s.aim(0, 2.94, -0.105, 5.736 - 2.362 * v, 12 + 13 * v, 5);
+      break;
+    }
+    case 'w-night-shift': {
+      tiled(s);
+      s.box(0, 1.429, -0.572, 3.762, 2.873, 0.164, cream);
+      for (let i = -5; i <= 5; i++) {
+        s.box(i * 0.277, 1.429, -0.482, 0.013, 2.814, 0.012, steel);
+        s.box(0, 1.429 + i * 0.277, -0.482, 3.77, 0.013, 0.012, steel);
+      }
+      for (const d of sides) {
+        s.box(d * 0.204, 1.726, -0.384, 0.042, 0.044, 0.232, gold);
+        rod(s, [-0.204, 1.741, -0.301], [-0.199 + d * 0.089, 1.466, -0.281], 0.016, ink);
+        prop(s, 'meter', -0.199 + d * 0.084, 1.41, -0.283, 0, 0.419);
+        rod(s, [0.204, 1.751, -0.319], [0.205 + d * 0.073, 1.509, -0.309], 0.014, gold);
+      }
+      s.box(0.205, 1.397, -0.304, 0.175, 0.232, 0.147, amber, 0.812 + 0.112 * Math.cos(t * 3));
+      s.box(0.205, 1.538, -0.304, 0.217, 0.061, 0.179, gun);
+      s.aim(0.038 - 0.114 * v, 1.495, -0.279, 1.183 - 0.372 * v, -27 + 24 * v, 7);
+      break;
+    }
+    case 'w-engineers': {
+      hearingDesk(s);
+      const z = 0.601 + 0.754 * v;
+      prop(s, 'island', 0, 1.027, 0.941, 0, 1.41);
+      s.box(0, 1.083, z, 1.124, 0.084, 0.086, paper, 0, 0, 201 * v);
+      actor(s, 'nim', -0.644, 0, 0.254, 24, { bend: 21, nod: 16, left: [-0.513, 1.088, z], right: [-0.181, 1.08, z] });
+      actor(s, 'ila', 0.521, 0, 0.057, -31, {
+        bend: 21 + 8 * v,
+        nod: 7 + 4 * v,
+        left: [0.088, 1.081, 0.861],
+        right: [0.617, 1.066, 0.697],
+      });
+      s.aim(0.027, 1.314, 0.667, 3.204 - 0.773 * v, 18 - 32 * v, 21);
+      break;
+    }
+    case 'w-perimeter': {
+      s.box(0, 0.591, 0, 7.318, 1.198, 6.986, steel);
+      for (const d of sides) {
+        s.box(5.917 * d, 0.583, 0, 3.316, 1.184, 11.99, gun);
+        s.box(0, 0.583, 5.695 * d, 8.563, 1.18, 3.26, gun);
+      }
+      for (let i = -1; i <= 1; i++)
+        for (const d of sides) {
+          s.box(i * 2.202, 1.711, 1.47 * d, 1.873, 1.062, 1.713, cream);
+          s.box(i * 2.202, 2.315, 1.47 * d, 2.003, 0.175, 1.817, cocoa);
+          s.box(i * 2.202, 1.612, 1.47 * d + 0.864, 0.433, 0.776, 0.035, turquoise);
+        }
+      prop(s, 'cab', -2.762 + 4.968 * v, 1.187, 4.881, 90, 0.501);
+      s.box(-1.994 + 2.442 * v, 1.179, 3.798, 4.906 * (1 - v) + 0.013, 0.131, 0.741, steel);
+      s.aim(0, 0.928, 0, 17.51, 18 - 26 * v, 51 + 26 * v);
+      break;
+    }
+    case 'w-cut':
+    case 'w-live-root': {
+      const live = art === 'w-live-root',
+        cut = live ? 0 : ease(u, 0.467, 0.648);
+      s.box(0, 0.608, -0.846, 8.346, 1.216, 0.743, steel);
+      for (const d of sides)
+        rod(
+          s,
+          [1.913 * d, 0.366, 0.373],
+          [0.136 * d * cut, 0.366 - 0.208 * cut, 0.373],
+          0.022,
+          root,
+          0.773 + 0.163 * Math.sin(t * 8)
+        );
+      const x = 0.118 - 0.211 * v;
+      actor(s, 'nim', 0.219, 0, -0.198, -13, {
+        crouch: 0.94,
+        bend: 43 + 22 * v,
+        nod: -23,
+        right: [x + 0.233, 0.327, 0.253],
+        left: [x, 0.451, 0.346],
+      });
+      if (live) {
+        for (let i = -4; i <= 4; i++) {
+          s.box(i * 0.72, 1.21, -0.799, 0.067, 0.091, 0.547, gun);
+          player(s, i % 2 ? 'Porter' : 'Daughter', i * 0.712, 1.226, -0.783, 5 * i);
+        }
+        s.aim(0, 0.717 - 0.225 * v, 0.241, 2.381 - 0.992 * v, -18 + 27 * v, 12);
+      } else {
+        for (const d of sides) rod(s, [0.012, 0.565, 0.316], [d * (0.061 - 0.06 * cut), 0.322, 0.387], 0.021, steel);
+        s.aim(0, 0.388, 0.391, 0.869 - 0.302 * v, 31 - 19 * v, 5);
+      }
+      break;
+    }
+    case 'w-empty-dock':
+    case 'w-ila':
+    case 'w-form':
+    case 'w-hour':
+      emergency(s);
+      break;
+    case 'w-animals': {
+      tiled(s);
+      for (let j = 0; j < 4; j++)
+        for (const d of sides) {
+          const z = -j * 1.828 - 3.653 + 4.088 * v,
+            x = d * 0.732;
+          player(s, d === 1 ? (j === 0 ? 'Girl' : 'Porter') : j % 2 ? 'Daughter' : 'Mother', x, 0.183, z, 0, {
+            stride: v * 21 + j,
+          });
+          if (j === 0 && d === 1) {
+            s.box(x, 0.722, z + 0.245, 0.372, 0.316, 0.278, cocoa);
+            for (let k = -2; k <= 2; k++) s.box(x + k * 0.061, 0.744, z + 0.392, 0.017, 0.248, 0.023, steel);
+          }
+        }
+      const z = -2.781 + 4.088 * v;
+      prop(s, 'dog', -0.341, 0.184, z);
+      rod(s, [-0.341, 0.636, z + 0.127], [-0.461, 1.017, z - 0.921], 0.023, red);
+      for (const d of sides)
+        for (const e of sides)
+          rod(
+            s,
+            [-0.34 + 0.09 * d, 0.477, z + 0.169 * e],
+            [-0.339 + 0.091 * d, 0.184, z + 0.171 * e + 0.107 * Math.sin(28 * u) * e * d],
+            0.059,
+            cocoa
+          );
+      s.aim(0, 1.013, z - 1.242, 5.506 - 1.123 * v, 19 - 20 * v, 11);
+      break;
+    }
+    default:
+      deepEnd(s);
+      break;
+  }
+}
+
+function deepEnd(s: StoryStage) {
+  const { art, u, t } = s,
+    v = ease(u);
+  s.night(0.511);
+  switch (art) {
+    case 'w-depot': {
+      water(s, 0.24);
+      for (let i = -2; i <= 2; i++) {
+        s.put('ninePier', i * 2.72, 1.196, -0.884, 0, 0.271);
+        s.box(i * 2.736, 0.723, -0.957, 0.437, 1.456, 0.583, gun);
+        s.box(i * 2.726, 1.964, -0.899, 2.578, 1.232, 1.418, i % 2 ? copper : turquoise);
+        s.box(i * 2.726, 2.588, -0.89, 2.652, 0.156, 1.472, steel);
+        rod(s, [0, 0.246, 0.197], [i * 2.736, 1.137, -0.615], 0.058, root, 0.643 + 0.279 * Math.cos(t * 4 + i));
+      }
+      rod(s, [-3, 0.261, 6.461], [0, 0.247, 0.187], 0.047, root, 0.983);
+      s.aim(-1.257 + 2.814 * v, 1.142, 0.126, 5.765 - 1.176 * v, 21 - 32 * v, 2);
+      break;
+    }
+    case 'w-linked': {
+      prop(s, 'office');
+      for (const d of sides) {
+        prop(s, 'island', 0.536 * d, 1.022, 0.227, 12 * d, 0.594);
+        meter(s, 0.587 * d, 1.306, -0.218, -56 + 109 * ease(u, 0.249, 0.747));
+      }
+      for (let j = -2; j <= 2; j++) s.box(j * 0.111, 1.071, 0.169 + 0.061 * Math.cos(j), 0.089, 0.136, 0.074, steel);
+      rod(s, [-0.526, 1.112, 0.325], [0.523, 1.112, 0.325], 0.017, root, 0.342 + v);
+      s.aim(0, 1.147, 0.123, 2.207 - 0.333 * v, -18 + 18 * v, 51 - 26 * v);
+      break;
+    }
+    case 'w-lowering': {
+      tiled(s);
+      s.box(0, 0.721, -1.837, 7.114, 1.067, 1.663, cream);
+      const h = 1.313 - 1.114 * ease(u, 0.073, 0.843);
+      loading(s, 0, h, -0.328);
+      const feed = 0.111 * Math.sin(t * 4.18);
+      actor(s, 'nim', 0.347, 1.257, -1.401, -13, {
+        bend: 19 + 19 * v,
+        nod: 13,
+        crouch: v * 0.613,
+        left: [-0.048, 2.127 + feed - 0.361 * v, -0.719],
+        right: [0.353, 2.036 - feed - 0.317 * v, -0.714],
+      });
+      for (const d of sides)
+        rod(s, [0.15 + 0.201 * d, 2.078 - d * feed - 0.34 * v, -0.72], [d * 0.284, h + 0.248, -0.649], 0.038, gold);
+      if (u > 0.67) water(s, 0.187 + 0.128 * ease(u, 0.671, 1), 0.247);
+      s.aim(0.019, h + 0.872, -0.589, 4.924 - 0.616 * v, 41 - 21 * v, 25);
+      break;
+    }
+    case 'w-reverse': {
+      prop(s, 'office');
+      s.box(0, 1.911, -0.717, 3.412, 1.925, 0.082, sea);
+      for (let j = -5; j <= 5; j++) {
+        s.box(j * 0.193, 1.067, 0.199, 0.147, 0.13, 0.527, steel);
+        s.box(j * 0.193, 1.157, 0.261, 0.087, 0.129, 0.187, gun);
+        s.box(j * 0.193, 1.163, 0.016, 0.081, 0.068, 0.067, v > 0.5 ? ink : cyan, 0.669 * (1 - v));
+      }
+      const level = 0.546 + 0.826 * v;
+      water(s, level, 0.685);
+      for (let j = 0; j < 13; j++) {
+        const a = (u * 2.313 + j * 0.135) % 1;
+        const x = -0.361 + 0.457 * Math.cos(j * 5.17) + 0.33 * a;
+        const y = 1.921 - a * a * 0.736,
+          z = -0.616 + a * 0.94;
+        s.box(x, y, z, 0.241, 0.178, 0.208, blue, 0.104, 15, 14 + j * 6);
+        prop(s, 'spray', x, y + 0.094, z, 34 * j, 0.416);
+      }
+      s.aim(-0.261 + 0.297 * v, 1.363 + 0.095 * v, 0, 2.826 - 0.724 * v, 21 - 39 * v, 14);
+      break;
+    }
+    case 'w-roofs': {
+      water(s, 2.424 + 0.216 * v, 0.828);
+      s.put('nineTram', 0, 0.091, 0, 0, 0.96);
+      for (let i = -2; i <= 2; i++) {
+        const x = i * 1.971;
+        s.box(x, 2.016, -1.847, 1.951, 3.983, 0.519, steel);
+        s.box(x - 0.875, 4.923, -1.817, 0.219, 2.062, 0.477, gun);
+        s.box(x, 5.996, -1.804, 1.995, 0.337, 0.535, turquoise);
+      }
+      for (const d of sides) {
+        const k = ease(u, d === 1 ? 0.228 : 0.059, d === 1 ? 0.904 : 0.712);
+        const x = d * 1.798;
+        player(s, d === 1 ? 'Porter' : 'Driver', x, 3.586, -0.277, 165, {
+          right: [x - 0.264, 4.557, -1.289 + 0.769 * k],
+          nod: 11,
+        });
+        player(s, d === 1 ? 'Girl' : 'Daughter', x - 0.461, 3.986 - 0.413 * k, -1.723 + 1.319 * k, 0, {
+          right: [x - 0.261, 4.556, -1.296 + 0.769 * k],
+          stride: k * 7,
+        });
+      }
+      s.aim(-0.756 + 1.538 * v, 4.111, -0.487, 8.934 - 2.319 * v, 32 - 19 * v, 16);
+      break;
+    }
+    case 'w-witness':
+    case 'w-false': {
+      tiled(s);
+      water(s, 0.684, 0.331);
+      const write = art === 'w-false',
+        pen = ease(u, 0.082, 0.634);
+      pell(s, 0, 0.72, 0, -9, { bank: 3 * Math.sin(t * 2), nod: 11 + 8 * v, turn: write ? 0 : 16 - 24 * v });
+      for (const d of sides) {
+        const z = -7.445 + 2.126 * v;
+        player(s, 'Father', d * 0.764, 0.19, z, 0, { stride: 11 * v });
+        s.box(d * 0.501, 1.126, z + 0.233, 0.196, 0.244, 0.19, amber, 0.915);
+        s.box(0.142 * d, 1.227, 0.834, 0.286, 0.045, 0.343, cream, 0, 0, 0, d * 6);
+      }
+      const x = write ? -0.039 + 0.212 * pen : 0.014;
+      const z = write ? 0.772 + 0.102 * Math.sin(pen * 6.28) : 0.794;
+      rod(s, [0.389, 1.437, 0.873], [x, 1.259, z], 0.021, blue);
+      if (write) {
+        for (const d of sides) s.box(0.074 + 0.043 * d, 1.263, 0.797, 0.067, 0.006, 0.104, turquoise);
+        s.box(0.074, 1.267, 0.721, 0.15, 0.008, 0.019, turquoise);
+        s.put('nineCap', -0.384, 0.696 + 0.061 * Math.cos(t * 4), -0.128, 18, 1, 0, 19 * Math.sin(t * 3));
+        s.aim(0.042, 1.262, 0.814, 0.711 - 0.127 * v, 8 - 16 * v, 48 + 24 * v);
+      } else s.aim(0, 1.499, 0.329, 4.418 - 1.023 * v, 31 - 24 * v, 9);
+      break;
+    }
+    case 'w-review': {
+      bells(s);
+      s.box(0, 2.931, -1.327, 7.291, 4.198, 0.091, gun);
+      s.box(0, 2.931, -1.269, 7.094, 4.017, 0.046, sea, 0.373 + 0.067 * Math.sin(28 * t));
+      prop(s, 'poolFloor', 0, 2.924, -1.123, 0, 0.621, 76);
+      const rate = 1 - (1 - v) ** 3;
+      s.box(0, 4.772 - 3.661 * rate, -0.539, 4.978, 0.038, 0.061, cyan, 0.426);
+      audience(s, -2.471, 2);
+      new Take(s).actor('orris', -1.699, 0.523, 1.124, 144, { face: 'split', look: 15 + 12 * v, nod: -14 });
+      s.aim(-0.712, 2.521, -0.248, 5.492 - 0.816 * v, 24 - 18 * v, 5, 46);
+      break;
+    }
+    case 'w-sideways-floor': {
+      prop(s, 'baths', 0, 1.422, 0);
+      prop(s, 'poolFloor', 0, 1.422, -5.994);
+      prop(s, 'poolFloor', 7.096 * ease(u, 0.04, 0.933), 1.422, 0);
+      s.box(0, 0.083, 0, 6.964, 0.161, 6.099, ink);
+      for (let i = 0; i < 9; i++) {
+        s.box(-1.544, 0.226 + 0.127 * i, 1.431 - 0.349 * i, 1.794, 0.126, 0.351, copper);
+        s.box(-1.544, 0.231 + 0.127 * i, 1.609 - 0.349 * i, 1.751, 0.035, 0.016, amber, 0.968);
+      }
+      for (const d of sides) s.box(-1.542 + 0.956 * d, 0.777, -0.126, 0.107, 1.163, 3.45, steel);
+      for (let i = 0; i < 9; i++)
+        prop(s, 'spray', -3.375 + v * 2.136, 0.276 + 0.161 * Math.sin(t * 4 + i), -2.432 + i * 0.549, i * 16, 0.459);
+      s.aim(-0.577 - 0.437 * v, 1.202, 0, 7.426 - 1.471 * v, -11 + 19 * v, 43 + 31 * v, 46);
+      break;
+    }
+    case 'w-escape': {
+      tiled(s);
+      for (let i = 0; i < 8; i++) {
+        s.box(0.975, 0.311 + 0.175 * i, 0.629 - 0.421 * i, 1.455, 0.191, 0.445, steel);
+        s.box(0.989, 0.352 + 0.175 * i, 0.848 - 0.421 * i, 1.385, 0.033, 0.02, gold);
+        s.box(-2.135 + i * 0.288, 2.279, -2.675, 0.033, 0.187, 0.115, amber);
+      }
+      s.box(0.956, 2.834, -2.963, 1.591, 2.611, 0.066, amber, 0.812);
+      loading(s, -0.493, 0.188, -0.331);
+      actor(s, 'nim', 0.957, 0.405 + 1.145 * v, 0.733 - 2.966 * v, 174, {
+        stride: Math.sin(v * 19),
+        bend: 8,
+        look: -38 * pulse(u, 0.339, 0.302),
+      });
+      for (let i = -1; i <= 1; i++)
+        prop(s, 'spray', -1.344, 0.199 + 0.065 * Math.sin(t * 5 + i), 0.701 * i, 22 * i, 0.528);
+      s.aim(0.061 + 0.431 * v, 1.194 + 0.711 * v, -0.371, 5.746 - 0.967 * v, 18 - 22 * v, 12);
+      break;
+    }
+  }
+}
+
+function taps(s: StoryStage, height: number, linked = false, heel = true) {
+  prop(s, 'yellow', -0.408, 0.071 + height, 0.041, 19, 1, 0, height * 114);
+  prop(s, 'bluePencil', 0.418, 0.071 + (linked ? height : 0), 0.072, 154, 1, 0, linked ? -131 * height : 0);
+  if (heel) {
+    const y = 0.147 + 0.455 * height;
+    s.put('auFilm_boot', -0.467, y, -0.14, -67, 0.789, height * 112);
+    rod(s, [-0.467, y, -0.14], [-0.397, 0.649, -0.391], 0.122, ink);
+  }
+  if (height > 0.004) {
+    for (let j = 0; j < 5; j++)
+      s.box(
+        -0.474 + 0.049 * j,
+        0.063 + height * (0.721 + 0.337 * Math.sin(j)),
+        0.093 + 0.018 * Math.sin(11 * j),
+        0.007,
+        0.007,
+        0.007,
+        gold
+      );
+  }
+}
+function porcelain(s: StoryStage) {
+  const { art, u } = s,
+    v = ease(u),
+    a = new Take(s);
+  room(s);
+  s.night(0.297);
+  switch (art) {
+    case 'w-kitchen': {
+      s.night(0.737 - 0.524 * ease(u, 0.113, 0.362));
+      a.actor('orris', 0, 0.061, -2.918 + 1.972 * v, 0, {
+        face: 'split',
+        lean: 9 * pulse(u, 0.301, 0.287),
+        nod: 7 + 21 * v,
+        step: Math.sin(v * 13),
+      });
+      taps(s, 0, false, false);
+      s.aim(0, 1.054 - 0.434 * v, -1.009 + 0.47 * v, 3.867 - 0.694 * v, 3 - 6 * v, 7 + 7 * v, 46);
+      break;
+    }
+    case 'w-pair': {
+      taps(s, 0, false, false);
+      // Sunday flattens the last curled corner of the pencil map.
+      const arm: V = [-0.473 - 0.337 * v, 0.109 + 0.236 * v, -0.259];
+      rod(s, [-1.064, 0.339, -0.309], arm, 0.029, copper);
+      rod(s, arm, [arm[0] + 0.129, arm[1] - 0.039, -0.243], 0.024, gold);
+      s.aim(-0.249 + 0.521 * v, 0.062, 0, 1.034 + 0.383 * Math.sin(v * Math.PI), 8 - 16 * v, 76 + 11 * v, 48);
+      break;
+    }
+    case 'w-heel': {
+      const hit = pulse(u, 0.798, 0.137);
+      taps(s, hit * 0.086);
+      s.put('auFilm_boot', -0.557, 0.193 - 0.041 * v, -0.389, -67, 0.793);
+      rod(s, [-0.557, 0.139, -0.389], [-0.559, 0.638, -0.497], 0.13, ink);
+      s.aim(-0.442, 0.206, -0.052, 0.864 - 0.164 * v, -34 + 15 * v, 7);
+      break;
+    }
+    case 'w-first-tap': {
+      const gap = 0.159 * pulse(u, 0.379, 0.332) + 0.033 * pulse(u, 0.775, 0.113);
+      taps(s, gap, false, false);
+      s.aim(-0.411 + 0.596 * v, 0.119 + 0.467 * gap, 0.05, 0.617 + 0.511 * v, 59 - 19 * v, 9, 43);
+      break;
+    }
+    case 'w-switch': {
+      const turn = ease(u, 0.181, 0.424);
+      s.box(-0.247, 0.334, -0.11, 0.533, 0.557, 0.241, turquoise);
+      switchPanel(s, -0.066, 0.341, 0.044, turn);
+      const contact: V = [-0.067 + 0.093 * Math.cos(turn * Math.PI), 0.342, 0.148];
+      rod(s, [-0.486, 0.452, 0.127], [-0.308, 0.341 + 0.097 * turn, 0.207], 0.032, copper);
+      rod(s, [-0.308, 0.341 + 0.097 * turn, 0.207], contact, 0.025, gold);
+      s.aim(-0.111, 0.339, 0.087, 0.749 - 0.171 * v, -28 + 31 * v, 7);
+      break;
+    }
+    case 'w-both': {
+      const jump = 0.182 * pulse(u, 0.291, 0.26) + 0.059 * pulse(u, 0.623, 0.108);
+      taps(s, jump, true, false);
+      a.actor('orris', 0, 0.06, -1.251, 0, {
+        face: 'split',
+        lean: 9 + 27 * v,
+        nod: 23 + 5 * v,
+        left: [-0.343, 0.69, 0.675],
+        right: [0.349, 0.685, 0.645],
+      });
+      s.aim(0, 0.473 + 0.314 * v, 0, 2.197 + 0.572 * v, -8 + 13 * v, -6 - 3 * v, 44);
+      break;
+    }
+    case 'w-age': {
+      a.actor('orris', 0.279, 0.058, -0.531, -29, { face: 'split', lean: 26, nod: 9, look: -24 + 9 * v });
+      s.box(-0.404, 1.617, 0, 0.162, 0.573, 0.238, turquoise);
+      switchPanel(s, -0.329, 1.595, 0.131, 1);
+      s.aim(-0.137, 1.644, 0.189, 1.326 - 0.364 * v, 26 - 21 * v, 9);
+      break;
+    }
+    case 'w-try': {
+      const off = ease(u, 0.029, 0.16);
+      const tapsAt = pulse(u, 0.393, 0.096) + pulse(u, 0.606, 0.096) + pulse(u, 0.803, 0.096);
+      s.box(-0.508, 0.331, -0.361, 0.574, 0.538, 0.174, turquoise);
+      switchPanel(s, -0.447, 0.255, -0.236, 1 - off);
+      taps(s, 0.146 * tapsAt, false, false);
+      s.aim(-0.455 + 0.369 * v, 0.242 - 0.114 * v, 0, 0.827 + 0.534 * v, -26 + 17 * v, 11);
+      break;
+    }
+    case 'w-forty': {
+      a.actor('orris', 0, 0.057, -0.654, 2, { face: 'split', lean: 11, nod: 27 - 27 * v, look: 10 - 22 * v });
+      prop(s, 'gingham', 0, 0, -1.663);
+      s.aim(0, 1.813, -0.313, 1.408 - 0.477 * v, -12 + 17 * v, -8);
+      break;
+    }
+    case 'w-pulse': {
+      // A single contact at a time. The first opens, lifts, closes.
+      for (let row = 0; row < 4; row++)
+        for (let j = 0; j < 10; j++) {
+          const x = (j - 4.5) * 0.121,
+            z = 0.119 - row * 0.142;
+          const start = j === 3 ? 0.061 : j === 4 ? 0.757 : 2;
+          const lift = ease(u, start, start + 0.06) * (1 - ease(u, start + 0.239, start + 0.312));
+          prop(s, 'relay', x, 0.06, z);
+          if (row === 0) {
+            s.box(x, 0.136 + 0.09 * lift, z - 0.023, 0.031, 0.038, 0.031, lift > 0.12 ? white : steel, 0.965 * lift);
+            rod(s, [x - 0.021, 0.096, z], [x + 0.023, 0.092 + lift * 0.052, z], 0.013, gold);
+          }
+        }
+      s.aim(-0.216 + 0.228 * v, 0.155, 0.035, 0.514 + 0.257 * v, 32 - 19 * v, 12, 39);
+      break;
+    }
+  }
+}
+function vote(s: StoryStage) {
+  const { art, t, u } = s,
+    v = ease(u),
+    a = new Take(s);
+  s.night(0.211);
+  room(s);
+  switch (art) {
+    case 'w-swear': {
+      a.actor('orris', 0, 0.058, -0.841, 0, {
+        face: 'split',
+        lean: 8 + 6 * v,
+        nod: 4 - 9 * v,
+        right: [0.387, 1.049 + 0.283 * pulse(u, 0.373, 0.363), 0.493],
+      });
+      s.aim(0, 1.579, -0.461, 2.174 - 0.602 * v, 13 - 17 * v, 6);
+      break;
+    }
+    case 'w-which-seat': {
+      a.actor('orris', -0.433, 0.06, -0.176, 149, { face: 'split', look: 9 * v, nod: 4 });
+      prop(s, 'menu', 0.103, 1.678, -1.289);
+      s.box(0.109, 1.584, -1.106, 0.408, 0.026 + 0.047 * Math.abs(Math.sin(12 * t)), 0.031, amber, 0.625);
+      s.aim(-0.061, 1.694, -0.997, 1.979 - 0.716 * v, -17 + 8 * v, 2);
+      break;
+    }
+    case 'w-bird': {
+      const lift = ease(u, 0.145, 0.512),
+        arm = ease(u, 0.511, 0.916);
+      const x = 0.144 + 0.237 * arm,
+        y = 1.358 + lift * 0.169 - 0.168 * arm,
+        z = 0.211 + 0.356 * arm;
+      a.actor('orris', 0, 0.061, 0, 0, { face: 'split', nod: 19, right: [x, y - 0.091, z] });
+      s.put('auFilm_bird', x, y, z, 42 - 24 * v, 1, 6 - 23 * v, -18 + 24 * v);
+      s.aim(x, y, z, 0.803 - 0.163 * v, -22 + 32 * v, 9, 35);
+      break;
+    }
+    case 'w-number': {
+      const smooth = ease(u, 0.079, 0.466);
+      s.box(0, 1.038, -0.351, 0.335, 2.019, 0.119, turquoise);
+      prop(s, 'ticket', 0, 1.361, -0.284, 0, 1, 0, 13);
+      if (smooth < 0.982) s.put('auFilm_bird', 0.011, 1.379, -0.213, 11, 1 - smooth, 32, 14);
+      finger(s, [0.201, 1.128, 0.061], [0.027 + 0.088 * smooth, 1.384 - 0.047 * smooth, -0.203], ink);
+      s.aim(0, 1.364, -0.243, 0.448 - 0.127 * v, -22 + 14 * v, 6, 31);
+      break;
+    }
+    case 'w-stay': {
+      prop(s, 'chair', -0.33, 0.061, -0.569);
+      a.actor('orris', 0.304, 0.062, -0.784, -13, {
+        face: 'split',
+        lean: 7 + 13 * v,
+        nod: 19 * v,
+        left: [-0.388, 1.002, 0.168],
+        right: [0.273, 0.733, 0.199],
+      });
+      prop(s, 'ticket', 0.531, 0.751, -0.498, -16, 1, 12, 13 + 9 * Math.sin(t * 2));
+      s.aim(0.077, 1.249 - 0.147 * v, -0.499, 2.976 - 0.648 * v, 12 - 17 * v, 4);
+      break;
+    }
+    case 'w-vote': {
+      const pull = ease(u, 0.021, 0.218),
+        sit = ease(u, 0.191, 0.453);
+      const z = -0.221 + 0.484 * pull;
+      prop(s, 'chair', -0.417, 0.062, z, 162);
+      a.actor('orris', -0.436, 0.061 - 0.356 * sit, z - 0.055, 159, {
+        face: 'split',
+        lean: 8 * (1 - sit),
+        nod: 4,
+        look: 16 * v,
+      });
+      prop(s, 'menu', 0.89, 1.288, -0.849, -63);
+      arcade(s, -10.56);
+      audience(s, -4.674, 4, true);
+      s.aim(-0.165, 1.204 + 0.161 * v, -1.468, 3.467 - 1.431 * v, -12 + 12 * v, 3, 46);
+      break;
+    }
+  }
+}
+
+function scratch(s: StoryStage, inside: boolean) {
+  const v = ease(s.u);
+  prop(s, 'limo');
+  const z = inside ? -2.651 : -2.709;
+  for (let i = -5; i <= 5; i++) {
+    const left: V = [-0.82, 1.197 + 0.011 * i, z],
+      mid: V = [0.057 + i * 0.021, 1.323 + i * 0.012, z],
+      right: V = [0.817, 1.497 + i * 0.012, z];
+    rod(s, left, mid, 0.009, i % 3 ? steel : white, 0.377);
+    rod(s, mid, right, 0.008, i % 3 ? cream : surf, 0.346);
+    const sweep = inside ? 1 - v : v,
+      a = sweep < 0.5 ? left : mid,
+      b = sweep < 0.5 ? mid : right;
+    const along = 2 * sweep - (sweep < 0.5 ? 0 : 1);
+    s.box(
+      a[0] + along * (b[0] - a[0]),
+      a[1] + along * (b[1] - a[1]),
+      z + (inside ? 0.006 : -0.006),
+      0.045,
+      0.009,
+      0.005,
+      white,
+      0.916,
+      0,
+      0,
+      9
+    );
+  }
+  if (inside) {
+    rod(s, [-0.273, 1.39, -2.338], [0.043, 1.416, -2.275], 0.016, copper);
+    rod(s, [-0.251, 1.413, -2.352], [0.076, 1.421, -2.303], 0.013, steel);
+    s.aim(0.091 - 0.254 * v, 1.398, -2.635, 1.243 - 0.218 * v, -12 + 21 * v, 4, 40);
+  } else {
+    for (let j = 0; j < 5; j++) s.box(3.171 + 0.361 * j, 0.117 + j * 0.174, -0.556, 0.396, 0.268, 11.51, copper);
+    arcade(s, -9.057);
+    s.aim(0, 1.304 + 0.071 * v, -1.482 - 1.212 * v, 6.892 - 5.29 * v, 126 + 48 * v, 19 - 18 * v, 39);
+  }
+}
+function carpet(s: StoryStage, z: number) {
+  s.box(0, 0.033, 0, 3.527, 0.066, 17.261, [0.424, 0.054, 0.091]);
+  for (const d of sides) s.box(d * 1.598, 0.071, 0, 0.062, 0.012, 17.206, gold);
+  for (let j = 0; j < 3; j++)
+    s.box(j * 0.033 - 0.032, 0.073, (z - 7.507) / 2, 0.021, 0.013, 7.507 + z, [0.977, 0.432, 0.215], 0.351);
+  for (const d of sides) {
+    s.box(d * 2.499, 1.778, -4.241, 0.246, 3.553, 0.224, copper);
+    s.box(d * 3.494, 1.778, -4.241, 1.696, 3.541, 0.152, gun);
+    s.box(d * 3.457, 1.778, -4.116, 1.506, 3.131, 0.104, gold);
+  }
+  s.box(0, 3.583, -4.198, 9, 0.255, 0.391, gold);
+}
+function limousine(s: StoryStage) {
+  const { art, u } = s,
+    v = ease(u),
+    a = new Take(s);
+  s.night(0.111);
+  switch (art) {
+    case 'w-scratched':
+    case 'w-window':
+      scratch(s, art === 'w-window');
+      break;
+    case 'w-stripe':
+    case 'w-exit': {
+      const top = art === 'w-stripe';
+      const z = -1.181 + 1.309 * v;
+      carpet(s, z + 0.438);
+      sweep(s, 0, z, 0, 0.076);
+      a.actor('orris', 0.638 + 0.449 * pulse(u, 0.514, 0.497), 0.078, -1.616 + 2.417 * v, 5 - 18 * v, {
+        face: 'split',
+        step: Math.sin(v * 15),
+        lean: 3,
+        nod: 17 + 16 * v,
+        look: -29 * v,
+      });
+      if (top) s.aim(0.196, 0.447, z, 5.927 - 1.054 * v, -16 + 24 * v, 78 - 20 * v);
+      else s.aim(0.276, 1.018, z, 4.513 - 0.514 * v, -49 + 22 * v, 13);
+      break;
+    }
+    case 'w-wire':
+    case 'w-broom': {
+      const z = -0.216 + 0.387 * v;
+      carpet(s, z + 0.514);
+      sweep(s, 0, z, 0, 0.071, 0, 0, 0.676);
+      if (art === 'w-wire') {
+        for (let i = -7; i <= 7; i++)
+          s.box(i * 0.067, 0.081, z + 0.662 + 0.044 * Math.cos(i), 0.011, 0.029, 0.012, plum, 0, 0, 15);
+        s.aim(0, 0.138, z + 0.505, 0.734 + 0.181 * v, 36 - 54 * v, 6, 37);
+      } else {
+        s.box(-0.827, 0.289, z + 0.281, 0.067, 0.392, 1.861, gold);
+        s.aim(-0.109, 0.352, z + 0.346, 1.748 - 0.726 * v, -54 + 37 * v, 9);
+      }
+      break;
+    }
+    case 'w-how':
+    case 'w-ride': {
+      const low = art === 'w-ride';
+      carpet(s, 0.308);
+      prop(s, 'limo', 0, 0, -6.238, 90);
+      const lean = 9 + 19 * ease(u, 0.043, 0.463);
+      const x = low ? 0 : 0.918;
+      if (!low) sweep(s, -0.623, 0.102, 57, 0.076, -3 * v, 9 * v, 0);
+      a.actor('orris', x, 0.063, -0.413, low ? 0 : -59, {
+        face: 'split',
+        nod: 26 - 9 * v,
+        lean,
+        left: [-0.363, 0.803, 0.579],
+        right: [0.345, 0.833, 0.545],
+      });
+      if (low) s.aim(0, 1.507, 0.387, 1.717 - 0.432 * v, 8 - 16 * v, -29);
+      else s.aim(0, 1.077 - 0.131 * v, 0.141, 3.756 - 0.921 * v, -9 + 12 * v, 6);
+      break;
+    }
+    case 'w-clear': {
+      const z = -2.104 + 4.526 * v;
+      carpet(s, z + 0.495);
+      for (const d of sides)
+        for (let j = -3; j <= 3; j++) {
+          const sidestep = ease(z, j - 1.574, j - 0.236);
+          prop(s, colors[(j + 3) % 3], d * (0.853 + 0.559 * sidestep), 1.067, j, -82 * d + 11 * v);
+        }
+      sweep(s, 0, z, 0, 0.078, 0, -18 + 19 * v);
+      s.aim(0, 0.611, z, 2.364 + 0.541 * v, 6 - 12 * v, 7);
+      break;
+    }
+  }
+}
+
+// Reduced motion keeps an authored pose per cut, including a legible hold
+// on the single/double pencil demonstration. Forward draws to the real stage.
+function held(s: StoryStage): StoryStage {
+  const u = s.art === 'w-both' ? 0.291 : s.art === 'w-first-tap' ? 0.379 : 0.604;
+  return {
+    art: s.art,
+    id: s.id,
+    index: s.index,
+    count: s.count,
+    command: s.command,
+    tractors: s.tractors,
+    line: s.line,
+    duration: s.duration,
+    time: s.time - s.t + s.duration * u,
+    t: s.duration * u,
+    u,
+    reduced: true,
+    put: s.put.bind(s),
+    box: s.box.bind(s),
+    aim: s.aim.bind(s),
+    night: s.night.bind(s),
+    orbit: s.orbit.bind(s),
+    establish: s.establish.bind(s),
+  };
+}
+
+export function broadcast(stage: StoryStage) {
+  const s = stage.reduced ? held(stage) : stage;
+  if (s.id === 'clinic') clinic(s);
+  else if (s.id.startsWith('b1-')) resonator(s);
+  else if (s.art in circuits) circuit(s, circuits[s.art as keyof typeof circuits]);
+  else if (s.id.startsWith('b2-05-')) june(s);
+  else if (s.id.startsWith('b2-')) sweeperCall(s);
+  else if (s.id.startsWith('b3-01-')) committee(s);
+  else if (s.id.startsWith('b3-02-')) signal(s);
+  else if (s.id.startsWith('b3-03-')) testimony(s);
+  else if (s.id.startsWith('b3-04-')) porcelain(s);
+  else if (s.id.startsWith('b3-05-')) vote(s);
+  else limousine(s);
+}

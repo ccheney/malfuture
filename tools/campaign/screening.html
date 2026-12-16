@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <base href="/" />
+    <title>The Last District · Screening room</title>
+    <link rel="stylesheet" href="styles/hud.css" />
+    <style>
+      body {
+        display: grid;
+        grid-template-rows: auto 1fr auto;
+        gap: 16px;
+        margin: 0;
+        padding: 18px 3vw;
+        height: 100dvh;
+        background: #050a11;
+        color: #e6eff8;
+        font: 16px var(--font-body);
+        cursor: default;
+        overflow: auto;
+      }
+      header,
+      footer,
+      nav {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+      }
+      h1 {
+        font: 700 20px var(--font-display);
+        letter-spacing: 0.04em;
+        margin: 0 auto 0 0;
+        white-space: nowrap;
+      }
+      h1 b {
+        display: block;
+        font: 600 11px var(--font-ui);
+        letter-spacing: 0.18em;
+        color: var(--voltaic);
+        text-transform: uppercase;
+      }
+      label {
+        display: grid;
+        gap: 4px;
+        font-size: 13px;
+        letter-spacing: 0.06em;
+        color: #a7bdce;
+      }
+      select {
+        font: 600 16px var(--font-body);
+        color: inherit;
+        background: #0d1a28;
+        border: 1px solid #3a5166;
+        padding: 7px 10px;
+        border-radius: 0;
+        max-width: 43vw;
+      }
+      main {
+        min-height: 240px;
+        position: relative;
+        display: grid;
+        place-items: center;
+        overflow: hidden;
+        background: #03070b;
+      }
+      canvas {
+        position: absolute;
+        max-width: 100%;
+        max-height: 100%;
+        width: auto;
+        height: auto;
+        aspect-ratio: 16/9;
+      }
+      #line {
+        position: absolute;
+        bottom: 5%;
+        max-width: min(76vw, 950px);
+        margin: 0;
+        background: #07111be8;
+        padding: 10px 16px;
+        font-weight: 600;
+        font-size: clamp(16px, 1.4vw, 25px);
+        text-align: center;
+        text-wrap: balance;
+        line-height: 1.32;
+      }
+      #line:empty {
+        display: none;
+      }
+      #line strong {
+        color: var(--voltaic);
+        margin-right: 0.45em;
+      }
+      footer {
+        display: grid;
+        grid-template-columns: 1fr auto;
+      }
+      input[type='range'] {
+        width: 100%;
+        accent-color: var(--voltaic);
+        grid-column: 1/-1;
+      }
+      .bt {
+        min-width: 98px;
+        cursor: pointer;
+      }
+      #time {
+        font: 13px var(--font-mono);
+        color: #afc2d4;
+      }
+      #take {
+        color: #8cebf3;
+        font-weight: 600;
+      }
+      @media (max-width: 790px) {
+        footer {
+          grid-template-columns: 1fr;
+        }
+        h1 {
+          width: 100%;
+        }
+        body {
+          gap: 8px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <h1><b>The Last District</b>Screening room</h1>
+      <label>Scene<select id="scene" aria-label="Scene"></select></label>
+      <label>Performance<select id="voice" aria-label="Performance"></select></label>
+    </header>
+    <main>
+      <canvas width="1600" height="900" aria-label="Live 3D scene"></canvas>
+      <p id="line" role="status">Preparing the city…</p>
+    </main>
+    <footer>
+      <input aria-label="Scene position" type="range" id="seek" min="0" max="1" value="0" step="1" />
+      <nav>
+        <button class="bt pr" id="play" disabled>Play</button><button class="bt" id="prev">Previous shot</button
+        ><button class="bt" id="next">Next shot</button
+        ><button class="bt" id="captions" aria-pressed="true">Subtitles</button><span id="take"></span>
+      </nav>
+      <output id="time"></output>
+    </footer>
+    <script type="module" src="/tools/campaign/screening.ts"></script>
+  </body>
+</html>

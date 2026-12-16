@@ -2,6 +2,23 @@
 
 [Campaign](README.md) / [English script](the-last-district.md) / [World art kit](art-kit.md) / [Legend appearances](legends.md) · Full spoilers
 
+## In-engine playback
+
+Open the [screening room](../../tools/campaign/screening.html) on the local Vite server. Pick a scene and, where multiple narrators are available, a performance. Step through the cuts or scrub to a spoken line. Copy the address to share a particular shot. The opening plays through the three parts of the world prologue in sequence. The screening room shows all nine tractors on the Rustborn kitchen route. In the game, only the surviving tractors get a stroke.
+
+The illustrated [storyboard](art/Review.html) is the reference library. The live player draws the scene on the game's WebGL canvas. The original plates remain available for the art team and as a fallback if the renderer cannot open the scene. Story cards and HUD art are independent of the animated sequences.
+
+### Camera and performance
+
+- [Recordings](../../src/game/campaign/broadcasts/sceneCuts.json) give the words and timing for each performance. [Cuts](../../src/game/campaign/broadcasts/pictureCuts.json) pair a cue index with a stable shot ID. The same shot can last a different number of seconds for each voice.
+- [Direction](../../src/engine/render/story/direction.ts) selects a script. [Composition](../../src/engine/render/story/compose.ts) samples its camera, character poses, props and lighting at the current media time. A seek rebuilds the pose directly. Reduced motion holds a representative pose within each cut.
+- [Locations](../../src/engine/render/story/locations.ts) load a fresh copy of the authored mission, visit or Yard. Establishing shots look at the existing district. Close scenes have a clear foreground for the cast. [The company](../../src/engine/render/story/roles.ts) resolves both regular game models and [new geometry](../../src/assets/campaign/story/). The simulation never sees these actors.
+- [Playback](../../src/ui/campaignFilm.ts) borrows the game canvas and returns it to the field when the sequence closes. The first two casts can warm up during a mission. The [Pentad battle](../../src/ui/pentadOpening.ts) has its own handoff because the camera lands on the same map that the player will command.
+
+### Reviewing a change
+
+Run `bun run test tests/campaignEngineFilm.test.ts tests/campaignFilmCanvas.test.ts tests/campaignStoryBells.test.ts`. The tests sample every recording through each cut, check model references, motion and camera transforms, and check that the canvas returns to its original parent. Inspect the first, middle and last moments of a changed shot in the screening room. Watch for obstructions, sliding feet, hands missing their props and the precise onset of the sound effects.
+
 ## At the editing desk
 
 Open the [review](art/Review.html) locally for the contact sheet, narration with timed cuts, character gallery, shared events and alternate endings. Use the [illustrated atlas](art/Bible/index.html) or [text edition](art/Bible/Character-Bible.md) to check the physical design. The [inventory](art/Bible/References.csv) pairs Midjourney job identifiers with previews and SHA-256 values for the source images.

@@ -1,8 +1,10 @@
+import { campaignFilm } from './campaignFilm.js';
 import { boardBlink } from './campaignSignals.js';
 import { resolveAssetUrl } from '../engine/assetUrl.js';
 import availableStills from '../game/campaign/broadcasts/availableStills.json';
 import pictureCuts from '../game/campaign/broadcasts/pictureCuts.json';
-import type { BroadcastRecording } from '../game/campaign/broadcasts/recordings.js';
+import type { CampaignCommandId } from '../game/campaign/types.js';
+import { sceneTrack, type BroadcastRecording } from '../game/campaign/broadcasts/recordings.js';
 
 const installed = new Set(availableStills);
 const plans = pictureCuts as unknown as Readonly<Record<string, readonly (readonly [number, string])[]>>;
@@ -31,6 +33,9 @@ interface PendingPicture {
 // There is no second URL load at the cut, even with the HTTP cache disabled.
 export class CampaignPictures {
   readonly layer: HTMLDivElement;
+  tractors = 9;
+  private playingCut = -1;
+  private generation = 0;
   private recording: BroadcastRecording | null = null;
   private frames: ReturnType<typeof timedPictures> = [];
   private mask = '';
@@ -108,9 +113,17 @@ export class CampaignPictures {
     if (typeof image.decode === 'function') void image.decode().then(loaded, failed);
   }
 
-  // Warm exactly the next two distinct cuts while gameplay owns the screen.
-  // Keep the decoded nodes private until the story actually starts.
-  preload(scenes: readonly { readonly id: string; readonly art: string }[]) {
+  // Warm the opening cast on the mission map without taking the field canvas.
+  preload(scenes: readonly { readonly id: string; readonly art: string; readonly commandId?: CampaignCommandId }[]) {
+    const film = campaignFilm();
+    if (film) {
+      const first = scenes[0];
+      if (first?.commandId) {
+        const track = sceneTrack(first.id, first.commandId);
+        film.prepare(track, timedPictures(track), 0);
+      } else void film.warm();
+      return;
+    }
     const shots = new Set<string>();
     for (const scene of scenes) {
       const plan = plans[scene.id];
@@ -127,6 +140,14 @@ export class CampaignPictures {
   // An early victory can beat the network. Stay on the previous surface until
   // the opening plate is usable. Missing media must never lock the player in.
   whenFirstReady(start: () => void) {
+    const film = campaignFilm();
+    if (film) {
+      const generation = this.generation;
+      void film.warm().then(() => {
+        if (generation === this.generation) start();
+      });
+      return;
+    }
     const opening = this.current;
     const recheck = opening && typeof opening.decode === 'function';
     if (!recheck && !this.pending.has(this.requested)) {
@@ -161,7 +182,17 @@ export class CampaignPictures {
       this.after = after;
       this.frames = timedPictures(track);
     }
+    const film = campaignFilm();
     const current = this.frames.findLastIndex((frame) => frame.startMs <= offsetMs);
+    if (film && this.frames.length) {
+      if (changed || current !== this.playingCut) {
+        this.playingCut = current;
+        film.prepare(track, this.frames, changed ? current : current + 1);
+      }
+      this.layer.classList.add('cb-live-stage');
+      film.show({ layer: this.layer, track, shots: this.frames, ms: offsetMs, tractors: this.tractors });
+      return;
+    }
     const art = this.frames[current]?.art ?? fallback;
     const mask = boardBlink(art, offsetMs - (this.frames[current]?.startMs ?? 0));
     if (this.mask !== mask) {
@@ -196,6 +227,8 @@ export class CampaignPictures {
   }
 
   clear() {
+    this.generation++;
+    campaignFilm()?.clear(this.layer);
     clearTimeout(this.deadline);
     this.firstReady = undefined;
     this.requested = this.shown = this.mask = '';

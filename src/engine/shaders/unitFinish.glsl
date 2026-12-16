@@ -25,3 +25,18 @@ vec3 mobileFinish(vec3 lit, vec3 paint, vec3 normal, vec3 local, vec3 world, flo
   }
   return mix(lit, reflected, visible * day * (mask < -1.5 ? 0.78 : 0.75));
 }
+
+// A broad key slightly above the lens keeps small faces and hands readable
+// under roofs. The sky, signs, and natural shadows still define the location.
+uniform float uStoryKey;
+vec3 storyFill(vec3 lit, vec3 paint, vec3 n, float distanceToLens) {
+  if (uStoryKey < 0.5) return lit;
+  float key = dot(n,vec3(-0.436,0.571,0.694));
+  float band = smoothstep(0.22,0.28,key) + 0.54 * smoothstep(0.77,0.83,key);
+  float edge = smoothstep(0.57,0.68,n.x + n.y * 0.3);
+  float near = 1.0 - smoothstep(25.0,80.0,distanceToLens);
+  vec3 cool = vec3(0.41,0.49,0.63);
+  vec3 warm = vec3(0.31,0.265,0.212) * band;
+  vec3 fill = paint * (cool + warm) * (1.0 - 0.28*uWeatherNight);
+  return mix(lit,max(lit,fill)+vec3(0.032,0.053,0.063)*edge,near);
+}

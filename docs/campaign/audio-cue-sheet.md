@@ -59,6 +59,8 @@ From [What survives a second viewing](notes.md#what-survives-a-second-viewing) a
 - The landing call buffers the brass bell. Reserving a berth is silent. Ringing the bell commits the choice and gives the strike 550 ms before the next line.
 - When the Rustborn school stays below, the surviving tractors determine the ring count. Coil continues the pitch on a pan. In both versions of the Glassbone lesson, Pell misses low and high before finding C6.
 
+[Harbor sound and Sunday’s door](../../tools/master-harbor-audio.py) add two effects to the existing voices. The launch begins at 10.694 seconds in the pool scene. The window rattles before the wave hits the tiles. The sixth impact at the front door falls 4.67 seconds after the odometer cue in each Rustborn ending.
+
 ### The Fifth Claim
 
 The [in-engine opening](../../src/ui/pentadOpening.ts) plays seven [English recordings](../../assets/sfx/voices/en/campaign/pentad/) outside the illustrated storyboard. Erin opens and closes the scene. The five Legends speak in the same voices as their field appearances. [The casting records](../../tools/voice-scripts/pentad.json) and [mastering script](../../tools/master-pentad-audio.py) preserve the takes and processing.

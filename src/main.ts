@@ -33,6 +33,7 @@ import {
 } from './game/visibilityHelpers.js';
 import { AmbienceAudioEngine } from './engine/ambienceAudio.js';
 import { MusicEngine } from './engine/music.js';
+import { installCampaignFilm } from './ui/campaignFilm.js';
 import { openPentad } from './ui/pentadOpening.js';
 import { buildPentadSkirmish, nextOrbitalMap, PENTAD_SKIRMISH_MAP_ID } from './game/campaign/finale/pentadSkirmish.js';
 import { orbitalFrontFor, crossingReport, type OrbitalFront } from './game/campaign/finale/orbitalFront.js';
@@ -1801,6 +1802,7 @@ async function main(): Promise<void> {
       );
     },
   });
+  const campaignFilm = installCampaignFilm(renderer, gameCanvas);
   applySettings();
 
   let dialogs!: DialogsController;
@@ -9054,8 +9056,9 @@ async function main(): Promise<void> {
           sectorShopNames.length > 0 ? sectorShopNames[Math.floor(timeSec / 30) % sectorShopNames.length] : '';
         renderer.updateSignageState?.(signageState);
       }
-      // Active replay fast-forward prioritizes sim ticks: skip heavy 3D and minimap passes until seeking finishes.
-      if (!activeSeekToken) {
+      // While seeking or showing the story, both the battlefield and its
+      // minimap are hidden. Only the active view owns the WebGL canvas.
+      if (!activeSeekToken && !campaignFilm.render()) {
         // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
         if (!dialogs?.lobbyStage?.covering) {
           renderer?.render(

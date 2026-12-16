@@ -30,7 +30,7 @@ import {
   listCampaignVoicesByLineId,
   resolveCampaignVoiceUrl,
 } from './voiceCatalog.js';
-import { FRACTURE_STAGE5_CHIME_PROOF_ID, storyBellGain } from './storyBells.js';
+import { FRACTURE_STAGE5_CHIME_PROOF_ID, HARBOR_LIFTOFF, storyBellGain } from './storyBells.js';
 
 export { FRACTURE_STAGE5_CHIME_PROOF_ID };
 export const VOICE_SPEAKING_DUCK_FACTOR = 0.48 as const;
@@ -751,7 +751,7 @@ export function createCampaignLiveAudioPlayer(
     } else if (isChimeCueId(cueId)) {
       playChimeUrl(media.url, beatId);
     } else {
-      playSfxUrl(media.url, storyBellGain(cueId));
+      playSfxUrl(media.url, cueId === HARBOR_LIFTOFF ? 0.31 : storyBellGain(cueId));
     }
   };
 

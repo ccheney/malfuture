@@ -541,3 +541,14 @@
 .cb-pentad-circuit span {display:flex;opacity: .4;}
 .cb-pentad-circuit span.active {opacity: 1;filter:drop-shadow(0 0 6px currentColor);}
 .cb-pentad-circuit svg {width:clamp(24px,2.8vw,38px); height:auto;}
+
+/* The engine moves the camera and keeps the district opaque across cuts. */
+.campaign-broadcast-stage .cb-horizon-backdrop .cb-live-stage {
+  animation: none;
+  opacity: 1;
+}
+.cb-live-stage #game-canvas {
+  opacity: 1;
+  transition: none;
+  pointer-events: none;
+}

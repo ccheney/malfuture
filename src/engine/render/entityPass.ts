@@ -3,6 +3,7 @@
  * crane/radar/gate animation), renderable list building, and G-Buffer entity & MRT pass.
  */
 
+import { storyCast } from './story/roles.js';
 import { campaignFieldIdentity } from '../../game/campaign/runtime/fieldIdentity.js';
 import { prepareBreakups, resetStructureDebris } from './structuralDebris.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
@@ -1580,6 +1581,36 @@ export const entityPassMethods = {
       }
     }
 
+    // Story actors use the same part animation, ink, depth and shadows as
+    // the live city. They are never submitted to gameplay systems.
+    const cast = sim && storyCast(sim);
+    if (cast) {
+      for (const a of cast) {
+        pushItem(
+          a,
+          a.model,
+          !a.mobile,
+          true,
+          true,
+          a.x,
+          a.y,
+          a.z,
+          a.yaw,
+          a.sx,
+          a.sy,
+          a.sz,
+          encodeObjectId(objCounter++),
+          a.colorSet,
+          a.glow,
+          1,
+          0,
+          a.pitch,
+          a.roll,
+          false
+        );
+      }
+    }
+
     // Dynamic / Preview Props (static map.props are hardware-instanced via _propBatches)
     const previewProps = sim?.previewProp ? [sim.previewProp] : sim?.dynamicProps || [];
     if (previewProps.length > 0) {
@@ -1682,6 +1713,7 @@ export const entityPassMethods = {
       if (frame.surface.length) {
         gl.useProgram(iProg);
         this._bindCommonLightingUniforms(iProg, camera, time);
+        if (iProg._uniforms.uStoryKey) gl.uniform1f(iProg._uniforms.uStoryKey, sim && storyCast(sim) ? 1 : 0);
         frame.draw(this, SURFACE);
       }
 
@@ -1693,6 +1725,7 @@ export const entityPassMethods = {
     const u = mProg._uniforms;
     gl.useProgram(mProg);
     this._bindCommonLightingUniforms(mProg, camera, time);
+    if (mProg._uniforms.uStoryKey) gl.uniform1f(mProg._uniforms.uStoryKey, sim && storyCast(sim) ? 1 : 0);
 
     gl.uniform3f(u.uTint, 1, 1, 1);
     const uniformCache: MeshCelUniformCache = {

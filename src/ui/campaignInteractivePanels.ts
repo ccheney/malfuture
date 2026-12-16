@@ -272,7 +272,9 @@ export function createCampaignInteractivePanels(
     modalBackdrop.appendChild(modalBox);
 
     const pictures = new CampaignPictures(doc);
-    pictures.preload(scenes);
+    const warm = (readings: readonly StoryScene[]) =>
+      pictures.preload(readings.map((scene) => ({ ...scene, commandId: options.commandId })));
+    warm(scenes);
     const stage = createCampaignStoryStage(doc, pictures, Boolean(options.reducedMotion));
     disposeStage = () => {
       stage.unmount();
@@ -310,12 +312,8 @@ export function createCampaignInteractivePanels(
       elapsedMs = 0;
       speechClock = new CampaignSpeechClock();
       narration = sceneTrack(id, options.commandId);
-      playSounds = storySoundTrack(
-        options.audio,
-        narration,
-        0,
-        liftCtrl?.getCommittedOutcome()?.localModifierDetails.schoolBellCount
-      );
+      pictures.tractors = liftCtrl?.getCommittedOutcome()?.localModifierDetails.schoolBellCount ?? 0;
+      playSounds = storySoundTrack(options.audio, narration, 0, pictures.tractors);
       if (!leadInMs) beginReading(narration);
       syncLine();
       stage.mount(root);
@@ -394,7 +392,7 @@ export function createCampaignInteractivePanels(
       const choiceState = liftCtrl.getChoiceState();
       if (choiceState.reservedOptionId) {
         const { vennAlive, rillKeptVoice } = liftCtrl.getCarryover();
-        pictures.preload(lastLiftScenes(options.commandId, choiceState.reservedOptionId, vennAlive, rillKeptVoice));
+        warm(lastLiftScenes(options.commandId, choiceState.reservedOptionId, vennAlive, rillKeptVoice));
       }
 
       const head = makeEl(doc, 'header', 'chud-modal-head');

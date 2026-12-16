@@ -23,7 +23,13 @@ export function storyBellGain(id: string): number | undefined {
   return Object.hasOwn(gains, id) ? gains[id as Bell] : undefined;
 }
 
-type Sound = Bell | 'chime:3note:fracture' | 'sfx:campaign/rustborn_closing_knock';
+export const HARBOR_LIFTOFF = 'sfx:campaign/nine_harbor_liftoff';
+type Sound =
+  | Bell
+  | 'chime:3note:fracture'
+  | 'sfx:campaign/rustborn_closing_knock'
+  | 'sfx:campaign/sunday_last_knock'
+  | typeof HARBOR_LIFTOFF;
 type Strike = readonly [atMs: number, sound: Sound];
 
 interface StoryAudio {
@@ -32,8 +38,20 @@ interface StoryAudio {
   playFractureThreeNoteChime?(proofStageId: string): boolean;
 }
 
+// Media times in milliseconds. The clapper and the pliers sample precisely
+// the same attacks as the audio, including when a replay starts mid-phrase.
+export const panTimes = [9980, 11660, 13490] as const;
+const tractorScores = Array.from({ length: 10 }, (_, count) =>
+  Array.from({ length: count }, (_, i) => (count === 1 ? 4750 : 780 + Math.round((i * 7020) / (count - 1))))
+);
+export function schoolBellTimes(tractors: number): readonly number[] {
+  return tractorScores[Math.max(0, Math.min(9, Math.floor(tractors)))] ?? tractorScores[0];
+}
+
 function score(track: BroadcastRecording, tractors: number): Strike[] {
   switch (track.id) {
+    case 'of-02-municipal-pool':
+      return [[10694, HARBOR_LIFTOFF]];
     case 'of-06-intact-vesper-two-notes':
       return [
         [track.chimeAtMs, 'bell:nine'],
@@ -56,12 +74,9 @@ function score(track: BroadcastRecording, tractors: number): Strike[] {
       ];
     case 'lift-rustborn-1': {
       // The school stays behind. Let the last stroke decay into Coil's pan.
-      const count = Math.max(0, Math.min(9, Math.floor(tractors)));
-      const strokes: Strike[] = [];
-      for (let i = 0; i < count; i++) {
-        strokes.push([count === 1 ? 4750 : 780 + Math.round((i * 7020) / (count - 1)), 'bell:school']);
-      }
-      return [...strokes, [9980, 'bell:pan'], [11660, 'bell:pan'], [13490, 'bell:pan']];
+      const strokes: Strike[] = schoolBellTimes(tractors).map((at) => [at, 'bell:school']);
+      for (const at of panTimes) strokes.push([at, 'bell:pan']);
+      return strokes;
     }
     case 'after-glassbone':
     case 'after-glassbone-silent':
@@ -70,7 +85,14 @@ function score(track: BroadcastRecording, tractors: number): Strike[] {
         [track.id === 'after-glassbone' ? 43130 : 44209, 'bell:lesson'],
       ];
     default:
-      return track.knockAtMs ? [[track.knockAtMs, 'sfx:campaign/rustborn_closing_knock']] : [];
+      // The existing recording contains five impacts. Complete the second
+      // group of three as Sunday's animated door flexes for the last time.
+      return track.knockAtMs
+        ? [
+            [track.knockAtMs, 'sfx:campaign/rustborn_closing_knock'],
+            [track.knockAtMs + 4670, 'sfx:campaign/sunday_last_knock'],
+          ]
+        : [];
   }
 }
 

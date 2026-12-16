@@ -117,6 +117,7 @@ void main() {
     else litColor = mobileFinish(litColor, baseColor, vWorldNormal, vLocalPos, vWorldPos, fMask, fogMasks.y);
   }
 
+  litColor = storyFill(litColor, baseColor, viewN, length(vViewPos));
   if (uWeatherWetness > 0.01 && vFlags.x < 0.2) {
     vec3 wv = safeNormalize(uCameraPos - vWorldPos);
     vec3 wh = safeNormalize(uSunDir + wv);

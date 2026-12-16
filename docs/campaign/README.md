@@ -2,9 +2,11 @@
 
 *A campaign in five parts. Story treatment and mission book.*
 
-**Cinematic review** · [Storyboard and recordings](art/Review.html) · [Visual bible](art/Bible/index.html) · [Continuity rules](cinematic-art.md)
+**Live scenes** · [Screening room](../../tools/campaign/screening.html) · [How the scenes play](cinematic-art.md#in-engine-playback)
 
-Open the HTML files from a checkout to see the artwork and hear the performances. Both include spoilers through the last lift.
+**Art references** · [Storyboard and recordings](art/Review.html) · [Visual bible](art/Bible/index.html) · [Continuity rules](cinematic-art.md)
+
+Start the development server with `bun run dev` and open `/tools/campaign/screening.html` on that server. The screening room includes all five endings and uses the same WebGL renderer as the game. It does not read or write a campaign save. The original illustrated storyboard and visual bible remain available as references. All three views contain spoilers.
 
 [45 mission maps and five home bases](operations/README.md) · [Playable Legends](legends.md) · [The Vesper street archive](city/README.md) · [The history of Vesper](vesper.md) · [Technology progression](progression.md)
 

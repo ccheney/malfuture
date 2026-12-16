@@ -20,7 +20,7 @@ export function packPartPositions(part: Pick<ModelPartLike, 'vertices' | 'indice
   let used = 0;
 
   for (let i = 0; i < indexCount; i++) {
-    const v = indices[i] * VERTEX_STRIDE_FLOATS;
+    const v: number = indices[i] * VERTEX_STRIDE_FLOATS;
     if (v >= source.length) return null;
     const x = source[v],
       y = source[v + 1],
@@ -28,7 +28,7 @@ export function packPartPositions(part: Pick<ModelPartLike, 'vertices' | 'indice
     // Probe by hash, then compare all three float bit patterns. Keep
     // signed zero and every source triangle in its original order.
     const hash = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791);
-    let slot = (hash ^ (hash >>> 16)) & mask;
+    let slot: number = (hash ^ (hash >>> 16)) & mask;
     while (slots[slot]) {
       const j = (slots[slot] - 1) * 3;
       if (xyz[j] === x && xyz[j + 1] === y && xyz[j + 2] === z) break;

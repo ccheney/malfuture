@@ -1,11 +1,14 @@
 import { existsSync, readdirSync } from 'node:fs';
+import { timedPictures } from '../src/ui/campaignPictures.js';
 import { expect, it, vi } from 'vitest';
 import {
   createCampaignLiveAudioPlayer,
   FRACTURE_STAGE5_CHIME_PROOF_ID,
   resolveCampaignCueMediaUrl,
 } from '../src/engine/campaign/liveAudioBridge.js';
-import { storySoundTrack } from '../src/engine/campaign/storyBells.js';
+import { Composition } from '../src/engine/render/story/compose.js';
+import { rustborn } from '../src/engine/render/story/rustborn.js';
+import { panTimes, schoolBellTimes, storySoundTrack } from '../src/engine/campaign/storyBells.js';
 import { sceneTrack } from '../src/game/campaign/broadcasts/recordings.js';
 import { CAMPAIGN_COMMAND_ORDER } from '../src/game/campaign/types.js';
 
@@ -78,6 +81,34 @@ it('counts surviving tractors only on the kitchen branch before Coil takes over 
       if (id.endsWith('-0')) expect(audio.played).toHaveLength(0);
     }
     expect(audio.played).toEqual([...Array<string>(count).fill('bell:school'), 'bell:pan', 'bell:pan', 'bell:pan']);
+  }
+});
+
+it('keeps the school clapper and the three pan taps on their audio attacks across the cable cut', () => {
+  const track = sceneTrack('lift-rustborn-1');
+  const shots = ['z-tractor-bell', 'z-unspool', 'z-pan'].map((art, i) => ({ art, startMs: track.cues[i].startMs }));
+  const frame = new Composition();
+  const sample = (at: number, model: string) => {
+    frame.sample(track, shots, at, false, rustborn);
+    return frame.objects.find((o) => o.model === model)!;
+  };
+  expect(schoolBellTimes(0)).toEqual([]);
+  expect(schoolBellTimes(1)).toEqual([4750]);
+  expect(schoolBellTimes(3)).toEqual([780, 4290, 7800]);
+  expect(panTimes).toEqual([9980, 11660, 13490]);
+  for (let count = 0; count <= 9; count++) {
+    frame.tractors = count;
+    expect(schoolBellTimes(count)).toHaveLength(count);
+    if (count === 0) expect(sample(780, 'rbFilm_bell').roll).toBe(0);
+    for (const at of schoolBellTimes(count)) {
+      const peak = Math.abs(sample(at, 'rbFilm_bell').roll);
+      expect(peak).toBeGreaterThan(30);
+      expect(Math.abs(sample(at - 180, 'rbFilm_bell').roll)).toBeLessThan(peak);
+    }
+  }
+  for (const at of panTimes) {
+    const contact = sample(at, 'rbFilm_pliers').y;
+    expect(sample(at + 180, 'rbFilm_pliers').y).toBeGreaterThan(contact + 0.12);
   }
 });
 
@@ -163,5 +194,23 @@ it('preloads before the booth and keeps the brass strike on the effects channel 
   } finally {
     audio.stopAll();
     vi.unstubAllGlobals();
+  }
+});
+
+it('plays the spacecraft on takeoff and finishes both groups of three knocks in either Rustborn ending', () => {
+  const audio = soundLog();
+  const pool = sceneTrack('of-02-municipal-pool');
+  const launch = timedPictures(pool).find((s) => s.art === 'w-launch')!;
+  const play = storySoundTrack(audio, pool);
+  play(launch.startMs - 1);
+  expect(audio.played).toHaveLength(0);
+  play(launch.startMs);
+  expect(audio.played).toEqual(['sfx:campaign/nine_harbor_liftoff']);
+  for (const id of ['after-rustborn', 'after-rustborn-school']) {
+    const track = sceneTrack(id);
+    const door = storySoundTrack(audio, track);
+    door(track.knockAtMs);
+    door(track.knockAtMs + 4670);
+    expect(audio.played.slice(-2)).toEqual(['sfx:campaign/rustborn_closing_knock', 'sfx:campaign/sunday_last_knock']);
   }
 });
