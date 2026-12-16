@@ -218,76 +218,122 @@
     [5, "last-sign"]
   ],
   "chitin-prologue": [
-    [0, "chitin-nursery"],
-    [3, "chitin-room"],
-    [5, "chitin"]
+    [0, "c-rain"],
+    [1, "c-closed"],
+    [2, "c-chin"],
+    [3, "c-snip"],
+    [4, "c-laugh"],
+    [5, "c-mothers"]
   ],
   "chitin-01": [
-    [0, "vitrix-basin"],
-    [3, "chitin-room"],
-    [6, "chitin"]
+    [0, "c-bare"],
+    [1, "c-limp"],
+    [2, "c-knit"],
+    [4, "13"],
+    [6, "c-unsaid"],
+    [7, "c-name"]
   ],
   "chitin-visit-1": [
-    [0, "chitin-egg"],
-    [2, "chitin-room"],
-    [4, "chitin"]
+    [0, "c-uphill"],
+    [2, "c-wall"],
+    [3, "c-spoons"],
+    [4, "c-moon"]
   ],
   "chitin-02": [
-    [0, "chitin-nursery"],
-    [4, "chitin"],
-    [6, "chitin-harness"]
+    [0, "c-tide"],
+    [2, "c-lure"],
+    [3, "c-prints"],
+    [5, "c-slip"],
+    [6, "c-hooks"],
+    [7, "c-gone"]
   ],
   "chitin-03": [
-    [0, "vitrix-basin"],
-    [2, "chitin-egg"],
-    [7, "chitin"]
+    [0, "c-basin"],
+    [1, "c-trail"],
+    [2, "c-white"],
+    [3, "c-tooth"],
+    [4, "c-fracture"],
+    [5, "c-every-dawn"],
+    [6, "14"],
+    [7, "c-silence"],
+    [8, "c-summons"]
   ],
   "chitin-04": [
-    [0, "chitin-harness"],
-    [4, "chitin-nursery"],
-    [8, "chitin-hood"],
-    [11, "hearing-well"],
-    [13, "nine-wave"],
-    [15, "chitin-daughter"]
+    [0, "c-descent"],
+    [1, "15"],
+    [3, "c-wet"],
+    [4, "c-air"],
+    [6, "c-drill"],
+    [7, "c-fleck"],
+    [8, "c-promise"],
+    [10, "c-palms"],
+    [11, "c-strap"],
+    [12, "c-nim"],
+    [13, "c-deep"],
+    [14, "c-chip"],
+    [15, "c-lift"],
+    [16, "c-first"]
   ],
   "chitin-visit-2": [
-    [0, "chitin-letter"],
-    [3, "nine-wave"]
+    [0, "c-letter"],
+    [2, "c-tastes"],
+    [3, "c-reply"],
+    [4, "c-fraud"]
   ],
   "chitin-05": [
-    [0, "chitin-daughter"],
-    [3, "chitin-room"],
-    [5, "chitin-awake"]
+    [0, "c-brine"],
+    [1, "c-molt"],
+    [2, "c-left"],
+    [3, "c-mimic"],
+    [4, "c-effort"],
+    [5, "c-wake"],
+    [6, "c-mouth"]
   ],
   "chitin-06": [
-    [0, "chitin-nursery"],
-    [4, "slag-scales"],
-    [7, "chitin-egg"],
-    [9, "slag-spillway"],
-    [11, "chitin-room"]
+    [0, "c-slate"],
+    [1, "c-ford"],
+    [3, "c-second"],
+    [4, "c-camera"],
+    [5, "c-wave"],
+    [7, "16"],
+    [9, "c-root"],
+    [11, "c-room"]
   ],
   "chitin-07": [
-    [0, "chitin-daughter"],
-    [4, "chitin-silence"],
-    [5, "chitin-harness"],
-    [7, "hearing-escape"],
-    [9, "chitin"]
+    [0, "c-order"],
+    [2, "c-proposal"],
+    [3, "c-two"],
+    [4, "c-fork"],
+    [5, "17"],
+    [8, "c-directions"],
+    [9, "c-answer"]
   ],
   "chitin-visit-3": [
-    [0, "chitin"],
-    [3, "chitin-room"]
+    [0, "c-dinner"],
+    [1, "c-dish"],
+    [2, "c-tap"],
+    [3, "c-grandmother"]
   ],
   "chitin-08": [
-    [0, "chitin-daughter"],
-    [3, "chitin-harness"],
-    [6, "chitin"]
+    [0, "c-return"],
+    [1, "c-many"],
+    [2, "c-call"],
+    [3, "c-galleries"],
+    [5, "c-step"],
+    [6, "18"],
+    [8, "c-pairs"]
   ],
   "chitin-09": [
-    [0, "filter-handoff"],
-    [3, "chitin-silence"],
-    [6, "chitin-daughter"],
-    [7, "chitin-ramp"],
-    [9, "rustborn-ramp"]
+    [0, "c-bell"],
+    [1, "c-bite"],
+    [2, "c-curb"],
+    [3, "c-feed"],
+    [4, "c-strip"],
+    [5, "c-shelter"],
+    [6, "c-sky"],
+    [7, "c-last-link"],
+    [8, "c-feet"],
+    [9, "c-diesel"]
   ],
   "aurelia-prologue": [
     [0, "aurelia"],

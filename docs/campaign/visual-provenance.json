@@ -555,18 +555,6 @@
       ]
     },
     {
-      "file": "slag-scales.jpg",
-      "name": "Slag Scales",
-      "sourceFile": "slag-scales.png",
-      "shot": "030",
-      "sourceSha256": "6293c64a512a5730c8c67d4d916fde3606ba5fb545abd32504a100252bc93830",
-      "sha256": "210b739fee027115d13d0bcaf6dfdff537ad925724da845d6c7b681fcaad30af",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
       "file": "ironbloom-bridge.jpg",
       "name": "Ironbloom Bridge",
       "sourceFile": "ironbloom-bridge.png",
@@ -657,30 +645,6 @@
       "shot": "040",
       "sourceSha256": "19858fc860d53eabc9907b717dd46cac38d513bf6f6a5e02b999036694ab5e30",
       "sha256": "a540ea52a4a786647098eed97a3e242da88af459f5ed2ea3b09afec4c91d8c63",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
-      "file": "chitin-egg.jpg",
-      "name": "Chitin Egg",
-      "sourceFile": "chitin-egg.png",
-      "shot": "041",
-      "sourceSha256": "b4bd87d9a3459024b0fa3627b3fbe0f1e3a00b4c05bc1da7ca57adf1c2b8dbca",
-      "sha256": "ad0b871c70c1ce846f3712280e0c5e3ca9de25bf914b727608d9cba4d25d692e",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
-      "file": "chitin-harness.jpg",
-      "name": "Chitin Harness",
-      "sourceFile": "chitin-harness.png",
-      "shot": "042",
-      "sourceSha256": "abd2b78cf6a13c3a701cd6667a5348e38bbe46c26332efd24f61dabe63c8d543",
-      "sha256": "2676956fa73a37bfce04d7af2fbdf504f94e219452e47ae371b2477da48636ca",
       "dimensions": [
         2944,
         1648
@@ -914,17 +878,6 @@
       ]
     },
     {
-      "file": "slag-spillway.jpg",
-      "name": "Slag Spillway",
-      "sourceFile": "A_small_orange_welding_spider_stands_waving_on_a_huge_suspend_6c8be184-4405-4d78-8e52-03606f99beff_3.png",
-      "sourceSha256": "169c6f00ea6bf17b6be36423b4921ddf4e662f0a5e2dcf6106d6bbd926e590db",
-      "sha256": "bf72f59e19a0c3e27862fb25d81063cfacba7e81905767935ce0bcb97bb10444",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
       "file": "glassbone-return.jpg",
       "name": "Glassbone Return",
       "sourceFile": "Two_delicate_autonomous_couriers_low_motorcycle-sized_machine_6198be0a-340e-4866-8893-35721e18e7ea_2.png",
@@ -952,17 +905,6 @@
       "sourceFile": "Memory_of_a_lively_market_alley_with_a_dry_cleaners_canvas_aw_edeb6c3e-5fb9-4d6f-a1fd-b8e30ce3057e_3.png",
       "sourceSha256": "b1d7d1e71524ab36338e67b5ba3281b142d39367f9457d51ca7c92fafd600659",
       "sha256": "eb7ef7b0fbc28dc6e38c0f791610c4e929fcd0a00d347a3a312e33cfc00ccd4c",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
-      "file": "chitin-hood.jpg",
-      "name": "Chitin Hood",
-      "sourceFile": "Forty_oxidized_mining_harnesses_hung_in_two_long_rows_of_hook_652efc02-3f70-4c1d-bbcd-37c49bc4aa29_1.png",
-      "sourceSha256": "7624c64896d780f87e14b793e816f37a652244368bfc3ab7a0973f5710dc6041",
-      "sha256": "ebf9ec1b99b0dc7b33cc18f049020d06dff601b68aeb9a26165394746bcce9e5",
       "dimensions": [
         2944,
         1648
@@ -5207,6 +5149,2171 @@
       "direction": "Point of view of the person signing the book. A dark teal articulated robot hand enters from the bottom edge holding a pen, drawing a single sweeping ink stroke across a cream ledger that fills the foreground. Just beyond the book ONE small hovering blue courier leans forward to watch the pen tip. Pearl head, violet eye slit, indigo shell, folded lavender fins. A green glow from the living filters reflected in wet ink",
       "prompt": "Point of view of the person signing the book. A dark teal articulated robot hand enters from the bottom edge holding a pen, drawing a single sweeping ink stroke across a cream ledger that fills the foreground. Just beyond the book ONE small hovering blue courier leans forward to watch the pen tip. Pearl head, violet eye slit, indigo shell, folded lavender fins. A green glow from the living filters reflected in wet ink. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
       "sha256": "6f0a6c0106735eaec01328bf8ce8ba74389ac55bee0a76ffa9bc5cad9b6d4b75"
+    },
+    {
+      "file": "c-rain.webp",
+      "name": "C rain",
+      "sourceFile": "Right_over_a_great_violet_beetle_waking_in_a_rain_shaft_under_0fc8f58e-335f-43f6-a2e8-d815fe60f045_1.png",
+      "sourceSha256": "293f92ee5181c5b15b39efb3caf6779d0b94695beb117ab602c91d9362860404",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "0fc8f58e-335f-43f6-a2e8-d815fe60f045",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-rain",
+      "scene": "chitin-prologue",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "oracle",
+        "chitin-menu"
+      ],
+      "direction": "Right over a great violet beetle waking in a rain shaft under the aqueduct. Hundreds of little insect faces turned up to catch water between their open jaws, one cold drop suspended above the mother's mouth",
+      "prompt": "Right over a great violet beetle waking in a rain shaft under the aqueduct. Hundreds of little insect faces turned up to catch water between their open jaws, one cold drop suspended above the mother's mouth. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "0a8eadf9f8ecfca875b822c59c10482b837630aad75d887f56cfca7cd9fceec0"
+    },
+    {
+      "file": "c-closed.webp",
+      "name": "C closed",
+      "sourceFile": "Down_in_the_amber_beds._Through_a_fringe_of_dripping_roots_fi_81ad4873-b82b-4029-91f4-4e4453445f58_0.png",
+      "sourceSha256": "17b0653fa182970627ae6a162ae2638e7cdffe4c4ff828f0cfdb320646d2743b",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "81ad4873-b82b-4029-91f4-4e4453445f58",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-closed",
+      "scene": "chitin-prologue",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "tik",
+        "rookery"
+      ],
+      "direction": "Down in the amber beds. Through a fringe of dripping roots find a tiny plum Mantis hunched under the warmest arch, both little claws firmly clamped across her mouth, bright feelers sticking out",
+      "prompt": "Down in the amber beds. Through a fringe of dripping roots find a tiny plum Mantis hunched under the warmest arch, both little claws firmly clamped across her mouth, bright feelers sticking out. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "2ae38e9b2e3d89674046609d02474493dbbd66da1ae243e071ef6fedfa61b021"
+    },
+    {
+      "file": "c-chin.webp",
+      "name": "C chin",
+      "sourceFile": "From_the_big_mothers_height._One_violet_claw_gently_tips_the__411e6997-f338-40e8-8e10-d5fbb2b18152_2.png",
+      "sourceSha256": "b6d4bd183b630bba43af82f8dd33c12b958b85264d6575fcdef85a50898826a7",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "411e6997-f338-40e8-8e10-d5fbb2b18152",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-chin",
+      "scene": "chitin-prologue",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "tik",
+        "oracle"
+      ],
+      "direction": "From the big mother's height. One violet claw gently tips the small insect's chin toward the lamp. Under her tucked jaw a matched pair of empty dimples where two tiny jointed legs should grow. She looks sidelong",
+      "prompt": "From the big mother's height. One violet claw gently tips the small insect's chin toward the lamp. Under her tucked jaw a matched pair of empty dimples where two tiny jointed legs should grow. She looks sidelong. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "4793876ad1468e7df0e476feac688699324b029f5f60fe7db9fb5e16dd217fad"
+    },
+    {
+      "file": "c-snip.webp",
+      "name": "C snip",
+      "sourceFile": "Extreme_profile_against_warm_light_through_an_amber_leaf._Two_daa1c9e4-9d02-4e59-8389-322420e56e42_0.png",
+      "sourceSha256": "2cceac0c7db3c9f9663c7e2555454e34ae293d1df254ab3a5bf646243f017aa3",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "daa1c9e4-9d02-4e59-8389-322420e56e42",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-snip",
+      "scene": "chitin-prologue",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "tik"
+      ],
+      "direction": "Extreme profile against warm light through an amber leaf. Two fresh tiny pearly limbs curl up from just below Tik's chin into her snapping mandibles. Her six spindly walking legs braced, clean and bloodless",
+      "prompt": "Extreme profile against warm light through an amber leaf. Two fresh tiny pearly limbs curl up from just below Tik's chin into her snapping mandibles. Her six spindly walking legs braced, clean and bloodless. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "950746b326768f3d677f403586d226fd14548d7dba788c9052329b58beef30d0"
+    },
+    {
+      "file": "c-laugh.webp",
+      "name": "C laugh",
+      "sourceFile": "From_inside_the_childs_little_nest._A_massive_amethyst_beetle_05621795-0c7f-40c3-853d-505321617c93_3.png",
+      "sourceSha256": "77a8bd1dbefc2006ac8794bb4d4106f7e0698c87cd95e5aecb59ed80adf2a192",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "05621795-0c7f-40c3-853d-505321617c93",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-laugh",
+      "scene": "chitin-prologue",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "oracle",
+        "tik"
+      ],
+      "direction": "From inside the child's little nest. A massive amethyst beetle startled back into laughter, raised forelimbs and nose tipped up. One tiny pointed plum claw in foreground orders her out of the doorway",
+      "prompt": "From inside the child's little nest. A massive amethyst beetle startled back into laughter, raised forelimbs and nose tipped up. One tiny pointed plum claw in foreground orders her out of the doorway. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "b42ac643275a4eb22820d4ccfeb9cb335ac6c36eae4265d52ad0d5dafa62cd93"
+    },
+    {
+      "file": "c-mothers.webp",
+      "name": "C mothers",
+      "sourceFile": "Wide_across_the_warm_beds._A_ring_of_brooding_beetles_waits_e_0a80c04d-a3fc-425d-aa97-474ec57cd8b4_0.png",
+      "sourceSha256": "7eb6a374ee22d961a38e4bdccf936b3741b8a934535dd9ff7af92924af93f770",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "0a80c04d-a3fc-425d-aa97-474ec57cd8b4",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-mothers",
+      "scene": "chitin-prologue",
+      "firstCue": 5,
+      "endCueExclusive": 7,
+      "references": [
+        "oracle",
+        "rookery"
+      ],
+      "direction": "Wide across the warm beds. A ring of brooding beetles waits, every head turned toward the violet mother. She alone leans back to listen at a small low arch of amber roots. Rain outside",
+      "prompt": "Wide across the warm beds. A ring of brooding beetles waits, every head turned toward the violet mother. She alone leans back to listen at a small low arch of amber roots. Rain outside. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "662ad53b3da4fc5f505ba1210d71f3a1d7713198a27b503617150fe2288fbfdf"
+    },
+    {
+      "file": "c-bare.webp",
+      "name": "C bare",
+      "sourceFile": "Long_oblique_aerial_down_Twin_Seep._Between_two_steaming_lake_64ef6358-2d93-48a3-a797-e39ea2f51954_2.png",
+      "sourceSha256": "f6f88da7c069eefaddc23ddf41e8cf48558873e1e07a695d5a7572894c745445",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "64ef6358-2d93-48a3-a797-e39ea2f51954",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-bare",
+      "scene": "chitin-01",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "garden"
+      ],
+      "direction": "Long oblique aerial down Twin Seep. Between two steaming lakes a ruler-straight cut of bare pale stone slices clear across terraces of lush green. A discarded orange survey stake on the near lip",
+      "prompt": "Long oblique aerial down Twin Seep. Between two steaming lakes a ruler-straight cut of bare pale stone slices clear across terraces of lush green. A discarded orange survey stake on the near lip. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "96c16af8d7c500f68d2b4cc701bcb4950578b48518abe79bf97494ac43ba9d2c"
+    },
+    {
+      "file": "c-limp.webp",
+      "name": "C limp",
+      "sourceFile": "Looking_back_from_the_far_verge._The_leading_pair_of_adult_pu_eb2485db-c25a-4132-8ee3-e88afdf73d47_2.png",
+      "sourceSha256": "db0fcd7a9730d2f75e5ecf6f0c225cd9418471ece48e7eb9dc2b37fe406bb367",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "eb2485db-c25a-4132-8ee3-e88afdf73d47",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-limp",
+      "scene": "chitin-01",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "@mantis",
+        "garden"
+      ],
+      "direction": "Looking back from the far verge. The leading pair of adult purple Mantis scouts limp across the survey cut in single file, bent forelegs dragging crooked grooves in white dust. Hard caldera sun",
+      "prompt": "Looking back from the far verge. The leading pair of adult purple Mantis scouts limp across the survey cut in single file, bent forelegs dragging crooked grooves in white dust. Hard caldera sun. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "ba73ffb50fdf042eac2a261846f637e143554271ccf65650b8251338daae089a"
+    },
+    {
+      "file": "c-knit.webp",
+      "name": "C knit",
+      "sourceFile": "Ground_level_across_the_boundary_of_bare_chalk_and_green_moss_e679f462-1390-4f93-a016-301f67cc4349_2.png",
+      "sourceSha256": "18b698ac8ae50538d85319f3f3a888a1a4cf7896d36dad765f11088d371516aa",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "e679f462-1390-4f93-a016-301f67cc4349",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-knit",
+      "scene": "chitin-01",
+      "firstCue": 2,
+      "endCueExclusive": 4,
+      "references": [
+        "@mantis"
+      ],
+      "direction": "Ground level across the boundary of bare chalk and green moss. Close on one purple jointed foot taking weight on its toes again, fine bright green rootlets stitching the cracked joint shut, dust falling away",
+      "prompt": "Ground level across the boundary of bare chalk and green moss. Close on one purple jointed foot taking weight on its toes again, fine bright green rootlets stitching the cracked joint shut, dust falling away. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "3e8094f01d7980cbe26796821ca790842dfa29ce8373bc2a523dbefa9e4c1757"
+    },
+    {
+      "file": "13.webp",
+      "name": "13",
+      "sourceFile": "A_wet_tunnel_floor._Continue_the_dark_wet_rock_and_the_reflec_d0d37223-9f93-4144-9281-39d2e2498b85_1.png",
+      "sourceSha256": "b51a626c3f9ffdd608bf5cd44c5fc5f60a807312a73b6bb726f31367c624d12a",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d0d37223-9f93-4144-9281-39d2e2498b85",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "13",
+      "scene": "chitin-01",
+      "firstCue": 4,
+      "endCueExclusive": 6,
+      "references": [
+        "~13-2"
+      ],
+      "direction": "Tik has gone just beyond the mind of the colony. The little marks on the stone belong to her alone.",
+      "prompt": "A wet tunnel floor. Continue the dark wet rock and the reflections of the warm mineral lamp across the entire lower edge of the frame, and keep the tiny child-sized plum insect in its hollow exactly as is. Keep composition and character design identical, replace all little printed marks and words along the bottom with the seamless matching foreground texture. Edge-to-edge illustration. --ar 16:9 --hd --v 9 --raw --no words, subtitles, numbers, text, type, border, captions, logos",
+      "sha256": "72def53eae767b1d4b3f9e2344344c15cbd93321eedf3f43b9c02f07645c6143"
+    },
+    {
+      "file": "c-unsaid.webp",
+      "name": "C unsaid",
+      "sourceFile": "From_the_low_stone_hollow_looking_back._Mothers_great_violet__2ce56479-4654-47e3-916d-1079722755ad_0.png",
+      "sourceSha256": "865bd4e628869a90f4b8e5a7f7eedd48ab188e9973f1f6aa6e108051b4926f67",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "2ce56479-4654-47e3-916d-1079722755ad",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-unsaid",
+      "scene": "chitin-01",
+      "firstCue": 6,
+      "endCueExclusive": 7,
+      "references": [
+        "tik",
+        "oracle",
+        "grotto"
+      ],
+      "direction": "From the low stone hollow looking back. Mother's great violet dome bows just outside the threshold where the last green root ends. Tiny Tik tilts one feeler toward her, keeping all six feet on the bare worn floor",
+      "prompt": "From the low stone hollow looking back. Mother's great violet dome bows just outside the threshold where the last green root ends. Tiny Tik tilts one feeler toward her, keeping all six feet on the bare worn floor. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "4cf445957162364eb53fc96a61d2bc4a47056a09bcefc5cd77847eaf434d911e"
+    },
+    {
+      "file": "c-name.webp",
+      "name": "C name",
+      "sourceFile": "Looking_straight_into_the_polished_bottom_of_an_empty_tin_cup_962e2d3d-518f-4f5c-b72a-db7aaf7e4a9e_1.png",
+      "sourceSha256": "8567c48298fb44f2ab180ba251ad522742a4051de7c1365293b77dc96bad833c",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "962e2d3d-518f-4f5c-b72a-db7aaf7e4a9e",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-name",
+      "scene": "chitin-01",
+      "firstCue": 7,
+      "endCueExclusive": 9,
+      "references": [
+        "tik"
+      ],
+      "direction": "Looking straight into the polished bottom of an empty tin cup just as a little steel spoon strikes it. Tik's paired yellow feelers and self-possessed face curved in the metal. A brass radio grille beyond the rim",
+      "prompt": "Looking straight into the polished bottom of an empty tin cup just as a little steel spoon strikes it. Tik's paired yellow feelers and self-possessed face curved in the metal. A brass radio grille beyond the rim. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "216f2e18877b3fc72adbff0c924e7ee3dcfe17875515d8f1c10a5edf57f19ca6"
+    },
+    {
+      "file": "c-uphill.webp",
+      "name": "C uphill",
+      "sourceFile": "Looking_steeply_uphill_from_a_low_nursery_fence_buried_in_spo_ed270279-a11a-4cc2-81b2-e78f5e246e2c_2.png",
+      "sourceSha256": "6060e2dcc8947bf26622514d01670797042106c08a6e60258b1cf73ca4a445d5",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "ed270279-a11a-4cc2-81b2-e78f5e246e2c",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-uphill",
+      "scene": "chitin-visit-1",
+      "firstCue": 0,
+      "endCueExclusive": 2,
+      "references": [
+        "grotto",
+        "hatch"
+      ],
+      "direction": "Looking steeply uphill from a low nursery fence buried in spoons. One round ivory egg rolls uphill through the dust leaving a single track behind it. A little pale grub gives chase toward the blue pump light",
+      "prompt": "Looking steeply uphill from a low nursery fence buried in spoons. One round ivory egg rolls uphill through the dust leaving a single track behind it. A little pale grub gives chase toward the blue pump light. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1c29363a64e462d53bda0570d5c59fa5a68139eda5c84cc35c5c56679a783c0a"
+    },
+    {
+      "file": "c-wall.webp",
+      "name": "C wall",
+      "sourceFile": "From_inside_a_round_bore_in_a_ribbed_shell_wall_looking_out_a_b79eb1a4-652f-4bfd-8452-3599b27babfb_0.png",
+      "sourceSha256": "75fe1f0b82f9e9921e425118c024cf80f2df2ec113300b80062ff2f8e29740fb",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "b79eb1a4-652f-4bfd-8452-3599b27babfb",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-wall",
+      "scene": "chitin-visit-1",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "hatch"
+      ],
+      "direction": "From inside a round bore in a ribbed shell wall, looking out at a tiny ivory grub with curled feelers and a tin cup. One little claw sneaks through to tug the rounded egg. Moon-blue edge light",
+      "prompt": "From inside a round bore in a ribbed shell wall, looking out at a tiny ivory grub with curled feelers and a tin cup. One little claw sneaks through to tug the rounded egg. Moon-blue edge light. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "9d585055e80eed50364879f47a66ad0795d8ff94b3263418ef6d764fb8c5bd1a"
+    },
+    {
+      "file": "c-spoons.webp",
+      "name": "C spoons",
+      "sourceFile": "From_within_a_rough_dark_violet_stone_wall_looking_through_a__519cca2c-27b2-4e2d-9b65-4956860c443b_2.png",
+      "sourceSha256": "5e374c3f46a48528b56af409c8b2338c5a78807f67dcbf7af51d8be3befc4429",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "519cca2c-27b2-4e2d-9b65-4956860c443b",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-spoons",
+      "scene": "chitin-visit-1",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "@chitin-court"
+      ],
+      "direction": "From within a rough dark violet stone wall, looking through a tiny circular opening packed to bursting with silver teaspoons. Two very small ivory insect claws carry the whole clattering armful through the hole. All the polished bowls point to the right and catch a blue lamp. Frame only the opening and spoons",
+      "prompt": "From within a rough dark violet stone wall, looking through a tiny circular opening packed to bursting with silver teaspoons. Two very small ivory insect claws carry the whole clattering armful through the hole. All the polished bowls point to the right and catch a blue lamp. Frame only the opening and spoons. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "2d8488aa4526b25279c5aeb280febe0b10a8e77fd4df6bc4637651aa484ef5ba"
+    },
+    {
+      "file": "c-moon.webp",
+      "name": "C moon",
+      "sourceFile": "Over_a_waiting_grubs_shoulder._The_round_ivory_egg_has_hinged_7e7e56a1-a50a-46f1-8f1d-ed6ed616cd58_0.png",
+      "sourceSha256": "41dd34a46be79c8aa35ec995745c8d9838b01d9946b72771605f435824d92452",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "7e7e56a1-a50a-46f1-8f1d-ed6ed616cd58",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-moon",
+      "scene": "chitin-visit-1",
+      "firstCue": 4,
+      "endCueExclusive": 6,
+      "references": [
+        "hatch"
+      ],
+      "direction": "Over a waiting grub's shoulder. The round ivory egg has hinged open into a little mechanical moon. Blue pinlights, brass gears and a single soft sleeping cup exactly his size. Two tiny feet offer it through the wall",
+      "prompt": "Over a waiting grub's shoulder. The round ivory egg has hinged open into a little mechanical moon. Blue pinlights, brass gears and a single soft sleeping cup exactly his size. Two tiny feet offer it through the wall. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "cc216929c7c9e8f0641b0b867bcf8ba4cce651cf3266562bf9d026cadd8b5769"
+    },
+    {
+      "file": "c-tide.webp",
+      "name": "C tide",
+      "sourceFile": "At_water_level_beside_old_subway_turnstiles_swallowed_by_the__e3f4c2e5-1712-4c07-a7d3-4ae047cf9ee6_0.png",
+      "sourceSha256": "0132b27478d446811ed69cea429086863163f24704d069ad667c1084a5f913e7",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "e3f4c2e5-1712-4c07-a7d3-4ae047cf9ee6",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-tide",
+      "scene": "chitin-02",
+      "firstCue": 0,
+      "endCueExclusive": 2,
+      "references": [
+        "grazer",
+        "garden"
+      ],
+      "direction": "At water level beside old subway turnstiles swallowed by the tide. A procession of immense jade Grazers walks out into the sea, yellow crystal humps above the waves. Hungry little ones wait high on the beach",
+      "prompt": "At water level beside old subway turnstiles swallowed by the tide. A procession of immense jade Grazers walks out into the sea, yellow crystal humps above the waves. Hungry little ones wait high on the beach. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "84aee53b0c5aa9a09651fa433f5bccb8c3c7f62fe7a15c231c933fe6b6578b2a"
+    },
+    {
+      "file": "c-lure.webp",
+      "name": "C lure",
+      "sourceFile": "Through_a_fork_of_green_crystal._A_purple_Mantis_holds_out_on_c83f2d4b-e091-42a4-8784-60576466cf30_3.png",
+      "sourceSha256": "bda6b4a5a4d49363763759e24c93768f872714571027b4548e4abb6d887591e8",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "c83f2d4b-e091-42a4-8784-60576466cf30",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-lure",
+      "scene": "chitin-02",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "grazer",
+        "@mantis"
+      ],
+      "direction": "Through a fork of green crystal. A purple Mantis holds out one tender bright shoot at the fork up the beach. The bus-sized Grazer turns its broad head inland, water streaming from its shell",
+      "prompt": "Through a fork of green crystal. A purple Mantis holds out one tender bright shoot at the fork up the beach. The bus-sized Grazer turns its broad head inland, water streaming from its shell. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "57284123a9043b2330297720273ee37ce9d6abee21881e1b8fc89611600dcb61"
+    },
+    {
+      "file": "c-prints.webp",
+      "name": "C prints",
+      "sourceFile": "High_telephoto_down_a_line_of_giant_footprints_filling_with_f_131dfcff-c841-4f2e-913c-4745862ea0e2_1.png",
+      "sourceSha256": "ba183c16876d12880fdd49be8a7e457ba723c8fefddb365809b8f685f91bb940",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "131dfcff-c841-4f2e-913c-4745862ea0e2",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-prints",
+      "scene": "chitin-02",
+      "firstCue": 3,
+      "endCueExclusive": 5,
+      "references": [
+        "grazer",
+        "hatch"
+      ],
+      "direction": "High telephoto down a line of giant footprints filling with fresh green growth. Little pale insects step gingerly between the hollows, the last one still testing the moss with a sore foot. A jade hind leg far ahead",
+      "prompt": "High telephoto down a line of giant footprints filling with fresh green growth. Little pale insects step gingerly between the hollows, the last one still testing the moss with a sore foot. A jade hind leg far ahead. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "aa82df574b87bb6145fd19e9706198814cefdc2916f790ea43c4504c967aa3c1"
+    },
+    {
+      "file": "c-slip.webp",
+      "name": "C slip",
+      "sourceFile": "From_inside_the_dark_feeding_house._A_narrowing_wedge_of_tida_e2ac087e-a8f7-4ca4-a95b-604b293988f9_3.png",
+      "sourceSha256": "b4d5a075d655bff3941ff2792044db24a6b89adca130937303fe0f2af8bb327d",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "e2ac087e-a8f7-4ca4-a95b-604b293988f9",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-slip",
+      "scene": "chitin-02",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "tik",
+        "oracle"
+      ],
+      "direction": "From inside the dark feeding house. A narrowing wedge of tidal daylight between two heavy green feed doors, a little plum Mantis darting in under the great violet claw pulling them shut",
+      "prompt": "From inside the dark feeding house. A narrowing wedge of tidal daylight between two heavy green feed doors, a little plum Mantis darting in under the great violet claw pulling them shut. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "8b587f85dbefd5242d89030a5cd3132cc8016bd84c3a11eeb3c4738ab67c44ff"
+    },
+    {
+      "file": "c-hooks.webp",
+      "name": "C hooks",
+      "sourceFile": "Follow_just_behind_Tik_at_the_height_of_her_bright_antennae.__55515ffa-31da-4b73-8c31-a6fe974b4484_2.png",
+      "sourceSha256": "4978977238226df0ebd27f900c5d7fd8c7a8600f0bf351b3692df57dd5b2ee23",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "55515ffa-31da-4b73-8c31-a6fe974b4484",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-hooks",
+      "scene": "chitin-02",
+      "firstCue": 6,
+      "endCueExclusive": 7,
+      "references": [
+        "tik",
+        "hood"
+      ],
+      "direction": "Follow just behind Tik at the height of her bright antennae. One tip touches the last bare brass hook of a long row of empty hooks set into a blue concrete wall, shadows like a comb. All hooks bare",
+      "prompt": "Follow just behind Tik at the height of her bright antennae. One tip touches the last bare brass hook of a long row of empty hooks set into a blue concrete wall, shadows like a comb. All hooks bare. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "acbdf24c4935c813a4795a30cf0f4bfd8189613c0efdc56712da071f2013fca3"
+    },
+    {
+      "file": "c-gone.webp",
+      "name": "C gone",
+      "sourceFile": "A_great_violet_beetle_bends_to_ask_a_question._Only_a_trickle_5d3b424d-c24d-4d7d-9401-0487f3857fb0_3.png",
+      "sourceSha256": "ccf9921102756fd6b412527feb3aba8a63b80065a81af36173cf067320793190",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "5d3b424d-c24d-4d7d-9401-0487f3857fb0",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-gone",
+      "scene": "chitin-02",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "oracle"
+      ],
+      "direction": "A great violet beetle bends to ask a question. Only a trickle of water and two tiny wet footprints under a half raised steel hatch. The blue feed hall is empty",
+      "prompt": "A great violet beetle bends to ask a question. Only a trickle of water and two tiny wet footprints under a half raised steel hatch. The blue feed hall is empty. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "6ddd8fc48a25528275f307b75556f47d0ce431e88340a798ee4962f0b1921b27"
+    },
+    {
+      "file": "c-basin.webp",
+      "name": "C basin",
+      "sourceFile": "Wide_from_the_bottom_of_Vitrix_Basin._Gold_orbital_hover_harv_261b6385-6fd4-450f-8746-fa0e2af8a94f_3.png",
+      "sourceSha256": "d95ae036a69493cee0c482cb82a8b65b0ffa7fa54ef9e43c2c64f999d7fc1aae",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "261b6385-6fd4-450f-8746-fa0e2af8a94f",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-basin",
+      "scene": "chitin-03",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "garden",
+        "@skimmer"
+      ],
+      "direction": "Wide from the bottom of Vitrix Basin. Gold orbital hover harvesters with open hoppers scoop green crystal from under three fans of nursery beds. Half the valley already stripped to polished gray slag. A fleet of ivory ships hangs in the noon sky",
+      "prompt": "Wide from the bottom of Vitrix Basin. Gold orbital hover harvesters with open hoppers scoop green crystal from under three fans of nursery beds. Half the valley already stripped to polished gray slag. A fleet of ivory ships hangs in the noon sky. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "6c66fdd8dc0bc3fab4dfa6c90228daa00711e043b1cd0e38717f90d8107959d9"
+    },
+    {
+      "file": "c-trail.webp",
+      "name": "C trail",
+      "sourceFile": "Looking_straight_DOWN_at_the_fresh_path_of_a_gold_hover_harve_844ddac5-bdea-44d9-96e5-f2722854e7c1_0.png",
+      "sourceSha256": "ed85f769b53ca08a1adf72b4610d4980b8060ea16edd6e135405770ed9717b9f",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "844ddac5-bdea-44d9-96e5-f2722854e7c1",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-trail",
+      "scene": "chitin-03",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "@skimmer"
+      ],
+      "direction": "Looking straight DOWN at the fresh path of a gold hover harvester. A luminous green root flickers out beneath its intake, leaving a long dead black scar on polished gray stone. One last bead of green sap at the edge of the shadow. Only the trailing gold corner of the machine at the top, no horizon",
+      "prompt": "Looking straight DOWN at the fresh path of a gold hover harvester. A luminous green root flickers out beneath its intake, leaving a long dead black scar on polished gray stone. One last bead of green sap at the edge of the shadow. Only the trailing gold corner of the machine at the top, no horizon. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "14f0cbe04d6ef48cae117759ab5c1ad508dc365df0e10bf58d6b1ca11211c0c2"
+    },
+    {
+      "file": "c-white.webp",
+      "name": "C white",
+      "sourceFile": "Dead_quiet_in_the_cold_outside_nursery._Looking_down_through__90d4e763-6da8-41d8-8a85-e514116c34c4_3.png",
+      "sourceSha256": "46c93ea97dcf40f65067a2a669b879fe51090b8b8e34e1d76ba739dadb25b1b0",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "90d4e763-6da8-41d8-8a85-e514116c34c4",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-white",
+      "scene": "chitin-03",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "@nursery"
+      ],
+      "direction": "Dead quiet in the cold outside nursery. Looking down through a broken circular pipe onto a clutch of six completely white, matte, oval eggs pressed together on a dark stone shelf. One larger white egg stands a little apart to the left. The empty nursery wall is in shadow behind them. Hard white daylight. Only the eggs",
+      "prompt": "Dead quiet in the cold outside nursery. Looking down through a broken circular pipe onto a clutch of six completely white, matte, oval eggs pressed together on a dark stone shelf. One larger white egg stands a little apart to the left. The empty nursery wall is in shadow behind them. Hard white daylight. Only the eggs. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "8ec972f40feb0002c941e08a42a85750f7d29e71a8a084960ef35f1fc9690590"
+    },
+    {
+      "file": "c-tooth.webp",
+      "name": "C tooth",
+      "sourceFile": "Extreme_macro_outside_ONE_white_egg._On_the_right_flank_a_tin_06dc3798-f9a0-4f13-a0cb-73edb2f2acdd_2.png",
+      "sourceSha256": "e3511a2da68934bd5aac9dc88218ef07b22c40c5945e5045af989bf86fc0c2f3",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "06dc3798-f9a0-4f13-a0cb-73edb2f2acdd",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-tooth",
+      "scene": "chitin-03",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "hatch"
+      ],
+      "direction": "Extreme macro outside ONE white egg. On the right flank a tiny hooked ivory egg tooth just pierces the shell from within. A black star of hairline cracks, its longest fork reaching down and left. Grit lifts in a narrow blade of light",
+      "prompt": "Extreme macro outside ONE white egg. On the right flank a tiny hooked ivory egg tooth just pierces the shell from within. A black star of hairline cracks, its longest fork reaching down and left. Grit lifts in a narrow blade of light. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "3acdf17a8455813860b4659ec94a67755bb8a1fb112facf75b3a409fc50412a6"
+    },
+    {
+      "file": "c-fracture.webp",
+      "name": "C fracture",
+      "sourceFile": "One_huge_convex_amber_compound_eye_fills_the_whole_picture_ba_a7800106-4d40-40b0-9213-03889e18adbb_0.png",
+      "sourceSha256": "98249b982373afcf07de89a3c852e3f4cbe22c5fb179e28e135cdbd96132f287",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "a7800106-4d40-40b0-9213-03889e18adbb",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-fracture",
+      "scene": "chitin-03",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "@mantis"
+      ],
+      "direction": "One huge convex amber compound eye fills the whole picture, banded at the edges by a dark purple insect eyelid. Within that single eye a sharp reflection of a solitary milk-white egg splitting in the same tiny star of black hairline fractures on its right side, longest fork down to the left. Extreme closeup of the eye only",
+      "prompt": "One huge convex amber compound eye fills the whole picture, banded at the edges by a dark purple insect eyelid. Within that single eye a sharp reflection of a solitary milk-white egg splitting in the same tiny star of black hairline fractures on its right side, longest fork down to the left. Extreme closeup of the eye only. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "589ccebd8696af7a186bbf0bc589b91674afedaa11fbe1c82e7477ee05d4a0df"
+    },
+    {
+      "file": "c-every-dawn.webp",
+      "name": "C every dawn",
+      "sourceFile": "Inside_a_hollow_eggshell_in_the_dark._The_first_sunlight_of_m_0d74050a-7f8c-4055-907d-83c583539072_1.png",
+      "sourceSha256": "6844c8a243cede397f58f40a2b570c9b4d79dca3c82d889ddb21d8a6bb7ab9fa",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "0d74050a-7f8c-4055-907d-83c583539072",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-every-dawn",
+      "scene": "chitin-03",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "@nursery"
+      ],
+      "direction": "Inside a hollow eggshell in the dark. The first sunlight of morning spears through a single star of bright hairline cracks in the curved ivory shell, one long fork down and left. The silhouette of a tiny hooked egg tooth touches the crack. Floating powder in the ray. Only the shell fills the frame",
+      "prompt": "Inside a hollow eggshell in the dark. The first sunlight of morning spears through a single star of bright hairline cracks in the curved ivory shell, one long fork down and left. The silhouette of a tiny hooked egg tooth touches the crack. Floating powder in the ray. Only the shell fills the frame. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "cc5415e423ef484bbd355f810fe5ed646386d35118fb3372b814da970e5cea26"
+    },
+    {
+      "file": "14.webp",
+      "name": "14",
+      "sourceFile": "A_thread_at_the_nursery._Macro_closeup_of_tiny_Tik_the_purple_dc330235-1219-4095-8cd2-39e0d346cb6c_0.png",
+      "sourceSha256": "f73b7b1abfcc23c9a419aca6ac8b4de9abf73510a77681f180e733d976245296",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "dc330235-1219-4095-8cd2-39e0d346cb6c",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "14",
+      "scene": "chitin-03",
+      "firstCue": 6,
+      "endCueExclusive": 7,
+      "references": [
+        "tik"
+      ],
+      "direction": "A filament is the only connection between the white egg and the last of the living bed.",
+      "prompt": "A thread at the nursery. Macro closeup of tiny Tik the purple mantis child leaning toward a chalk-white egg marked with one tiny branching crack. Her little curved mouthparts meet a fine luminous green fiber connecting the egg to the nursery. A great valley stripped of green by distant crystal harvesters is in soft focus through the mouth of the nursery. Intimate, still, deeply sad. Gold feeler tips, plum segmented shells. One wide cinematic story frame. The studio sheets are design guides. Show exactly one instance of each named subject. Preserve the shapes, face construction, colors and distinctive markings. Worn industrial cyberpunk Vesper, layered transit decks, immense inhabited architecture, muted petrol shadows, practical amber light. MALFUTURE cinematic cel-shaded 3D, precise ink contours, two hard shadow values, restrained acting, tactile worn machinery, clean lower edge for subtitles. --v 9 --ar 16:9 --hd --raw --no anime, manga, humans, writing, captions, watermark, grid, collage, turnaround, model sheet, photorealism",
+      "sha256": "713b6eb6e71043eabbee097b2daae86c20e51d2ba0b58bb757cde386a788a032"
+    },
+    {
+      "file": "c-silence.webp",
+      "name": "C silence",
+      "sourceFile": "Still_life_in_the_silence_after_the_cut._In_extreme_macro_two_95b053aa-3577-4145-b6c4-5c8ffe9d11c7_1.png",
+      "sourceSha256": "5f7a227d79947d5ce620eeb79ff431ce5dd48a429192852ddf049eb2492d1336",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "95b053aa-3577-4145-b6c4-5c8ffe9d11c7",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-silence",
+      "scene": "chitin-03",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "@harness"
+      ],
+      "direction": "Still life in the silence after the cut. In extreme macro two loose ends of a single severed green silk filament lie a little way apart on bare charcoal rock. The final pinprick of light fading at a frayed end. Only a sliver of the white egg curves into frame at far left. No figures. Dust settling",
+      "prompt": "Still life in the silence after the cut. In extreme macro two loose ends of a single severed green silk filament lie a little way apart on bare charcoal rock. The final pinprick of light fading at a frayed end. Only a sliver of the white egg curves into frame at far left. No figures. Dust settling. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "8e8f0f6debc55f276acb5eb328e941f69660c67b96bf555dbe091fbd2eeb7f2f"
+    },
+    {
+      "file": "c-summons.webp",
+      "name": "C summons",
+      "sourceFile": "Reverse_from_high_outside_the_broken_circular_shelter._Tiny_T_f5be0c9f-cc3a-45ba-b921-514f0c7a0fcf_2.png",
+      "sourceSha256": "5186ce7b6d3a619ffedfe230fa4da172d472135ae377d06e8e232dbe72f8d7b5",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f5be0c9f-cc3a-45ba-b921-514f0c7a0fcf",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-summons",
+      "scene": "chitin-03",
+      "firstCue": 8,
+      "endCueExclusive": 9,
+      "references": [
+        "oracle",
+        "tik"
+      ],
+      "direction": "Reverse from high outside the broken circular shelter. Tiny Tik turns alone in the doorway. A warm gold pulse climbs the last green root to the listening Oracle at the foot of the ramp. A vast quiet slope between them",
+      "prompt": "Reverse from high outside the broken circular shelter. Tiny Tik turns alone in the doorway. A warm gold pulse climbs the last green root to the listening Oracle at the foot of the ramp. A vast quiet slope between them. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "fca815eda7ad3f510691fdfeec459a94e68b10685d0c95fe0e867d508e07981a"
+    },
+    {
+      "file": "c-descent.webp",
+      "name": "C descent",
+      "sourceFile": "Looking_down_a_deep_ventilation_shaft_through_the_crook_of_an_6b43af08-841e-4c25-acc3-020f0389e9eb_3.png",
+      "sourceSha256": "5c1dc373c8cc2d67a7245307fc6580f53f4c9da4506da680a48377bfe3b67917",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6b43af08-841e-4c25-acc3-020f0389e9eb",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-descent",
+      "scene": "chitin-04",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "hood",
+        "oracle"
+      ],
+      "direction": "Looking down a deep ventilation shaft through the crook of an old brass hook. A thin golden pulse runs down a root past the great violet beetle toward the old mine. Giant fan shadows across her back",
+      "prompt": "Looking down a deep ventilation shaft through the crook of an old brass hook. A thin golden pulse runs down a root past the great violet beetle toward the old mine. Giant fan shadows across her back. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "b20fdda98f3899f8f0a865d0a7fff359948fb4fe2d7995523193720d14b9e348"
+    },
+    {
+      "file": "15.webp",
+      "name": "15",
+      "sourceFile": "Vast_abandoned_industrial_ventilation_gallery._Solitary_child_b0f87666-51d3-4d57-b835-a0cd778499f1_0.png",
+      "sourceSha256": "9c3cb565934cef14d65f2097e2d2d3334df6063aedd1a72704d7ec032fa80868",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "b0f87666-51d3-4d57-b835-a0cd778499f1",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "15",
+      "scene": "chitin-04",
+      "firstCue": 1,
+      "endCueExclusive": 3,
+      "references": [
+        "tik"
+      ],
+      "direction": "A single damp hood among dry hoses. The light from Tik’s antennae is the scale reference.",
+      "prompt": "The wet hood. In a vast abandoned industrial ventilation gallery a solitary child-sized violet mantis, Tik, stretches up on the tips of her six pointed legs toward an old mining hood hanging on a low hook. Draw the hanging hood as a heavy dark rubber breathing mask, opaque round glass portholes and a long looping air hose, a bead of water gathering at its lower rim. All along the wall hundreds of dry hoses on rusted hooks recede into blue shadow. Low side angle, golden tips of her antennae glimmer in the portholes. Full bleed illustration from edge to edge. One wide cinematic story frame. The studio sheets are design guides. Show exactly one instance of each named subject. Preserve the shapes, face construction, colors and distinctive markings. Worn industrial cyberpunk Vesper, layered transit decks, immense inhabited architecture, muted petrol shadows, practical amber light. MALFUTURE cinematic cel-shaded 3D, precise ink contours, two hard shadow values, restrained acting, tactile worn machinery, clean lower edge for subtitles. --v 9 --ar 16:9 --hd --raw --no anime, manga, humans, writing, captions, watermark, grid, collage, turnaround, model sheet, photorealism",
+      "sha256": "4f3b8dba0dd7a2c631075b12eea716c7e68d1d478a6cecef44d356bf0e47477b"
+    },
+    {
+      "file": "c-wet.webp",
+      "name": "C wet",
+      "sourceFile": "At_night_tight_from_behind_the_rack._A_tiny_plum_carapace_pro_ba5cffea-c1e0-4c6e-991c-4345024a1bf6_3.png",
+      "sourceSha256": "5231bdf8f6f4a744ffcdda7cb5d5d93dad85648790d8cb0732bd1ea7be37bc61",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "ba5cffea-c1e0-4c6e-991c-4345024a1bf6",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-wet",
+      "scene": "chitin-04",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "tik",
+        "hood"
+      ],
+      "direction": "At night, tight from behind the rack. A tiny plum carapace protrudes from a hanging wet black respirator hood, head tucked all the way inside. Two gold antenna tips glow faintly through the round eyepieces. Water beads on rubber",
+      "prompt": "At night, tight from behind the rack. A tiny plum carapace protrudes from a hanging wet black respirator hood, head tucked all the way inside. Two gold antenna tips glow faintly through the round eyepieces. Water beads on rubber. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "b44a334eabd93901cccf7cc886adba8cea3b9a9540ee8596fd648a30979c6676"
+    },
+    {
+      "file": "c-air.webp",
+      "name": "C air",
+      "sourceFile": "Memory_of_the_cave-in._Along_the_floor_from_a_knot_of_shared__ed72a430-3460-4ed7-96aa-51113c2c4ba9_2.png",
+      "sourceSha256": "40db9c6e166158297b6a8d1bfd726c5a1ece0aab2f3f66261c591cc4c27d7b99",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "ed72a430-3460-4ed7-96aa-51113c2c4ba9",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-air",
+      "scene": "chitin-04",
+      "firstCue": 4,
+      "endCueExclusive": 6,
+      "references": [
+        "hood"
+      ],
+      "direction": "Memory of the cave-in. Along the floor from a knot of shared air filters to the huddle of trapped adult miners in work suits and black respirator hoods. Fine luminous spores creep down the wet hoses. Failing carbide lamps",
+      "prompt": "Memory of the cave-in. Along the floor from a knot of shared air filters to the huddle of trapped adult miners in work suits and black respirator hoods. Fine luminous spores creep down the wet hoses. Failing carbide lamps. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism",
+      "sha256": "5fb5c6cf50068a0ee740410a8775e454e7d8d1a96b3a537809d58527bb4866be"
+    },
+    {
+      "file": "c-drill.webp",
+      "name": "C drill",
+      "sourceFile": "Inside_the_cave-in_as_a_steel_rescue_drill_head_breaks_throug_fbde744b-b496-4804-84df-19a51ca8ac56_2.png",
+      "sourceSha256": "f229ae2a0dece3c9b73c4e73a0ce292903e5dda1ca1aa14e13a317535d287a81",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "fbde744b-b496-4804-84df-19a51ca8ac56",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-drill",
+      "scene": "chitin-04",
+      "firstCue": 6,
+      "endCueExclusive": 7,
+      "references": [
+        "hood"
+      ],
+      "direction": "Inside the cave-in as a steel rescue drill head breaks through the roof. A single dazzling shaft of dust. Row upon row of hooded adult miners turn as one, the same small rising sun reflected in every round eyepiece",
+      "prompt": "Inside the cave-in as a steel rescue drill head breaks through the roof. A single dazzling shaft of dust. Row upon row of hooded adult miners turn as one, the same small rising sun reflected in every round eyepiece. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism",
+      "sha256": "9ba317064776fc43c6117c907b9a8e9240dab12a08d6da995e4c0d8a4d6f30e3"
+    },
+    {
+      "file": "c-fleck.webp",
+      "name": "C fleck",
+      "sourceFile": "The_shared_memory_fills_the_screen._One_great_low_amber_sun_b_edc94fd2-9f74-47a7-9f51-96b6f3cd111e_2.png",
+      "sourceSha256": "61b4a193b7206e30677d8cabc70bedb49040bf5137e25a3d20679bd5bb96ab81",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "edc94fd2-9f74-47a7-9f51-96b6f3cd111e",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-fleck",
+      "scene": "chitin-04",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "garden"
+      ],
+      "direction": "The shared memory fills the screen. One great low amber sun breaking the dark rim of the world into pure cobalt sky. In the upper left a tiny sharp white nick like a missing sliver of paint. The rest of the sky perfectly clear",
+      "prompt": "The shared memory fills the screen. One great low amber sun breaking the dark rim of the world into pure cobalt sky. In the upper left a tiny sharp white nick like a missing sliver of paint. The rest of the sky perfectly clear. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1703cd03324b81b7f0c0e3beaecbbe8fbcf5a818315cad32c2afde0e7d72c37c"
+    },
+    {
+      "file": "c-promise.webp",
+      "name": "C promise",
+      "sourceFile": "In_the_remembered_mine_looking_down_through_the_new_hole_in_t_f76aa7ee-c3f0-4aba-ba61-06fd0949266a_0.png",
+      "sourceSha256": "b78ae3a93fc412332f55ad37425c01a15776a0bf5b5b7e2fd2ccf11f83bec821",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f76aa7ee-c3f0-4aba-ba61-06fd0949266a",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-promise",
+      "scene": "chitin-04",
+      "firstCue": 8,
+      "endCueExclusive": 10,
+      "references": [
+        "hood"
+      ],
+      "direction": "In the remembered mine, looking down through the new hole in the rock. An escaping miner in a black filter hood has turned back to grasp the next worker's outstretched hand. Their air hoses still join in the dark below",
+      "prompt": "In the remembered mine, looking down through the new hole in the rock. An escaping miner in a black filter hood has turned back to grasp the next worker's outstretched hand. Their air hoses still join in the dark below. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism",
+      "sha256": "9a84947d5dc31cbc3c4c26d3baf7bf6287f447050490f69c937d6ab9b267d1c2"
+    },
+    {
+      "file": "c-palms.webp",
+      "name": "C palms",
+      "sourceFile": "First_person_memory._Within_the_soft_black_rubber_rim_of_a_fi_6162ce19-6a72-4edd-9b89-01cb4c5c2bbb_3.png",
+      "sourceSha256": "81d952fa86d00416a5daccb647ffabc5069b56422219b75e588936210b52c5c1",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6162ce19-6a72-4edd-9b89-01cb4c5c2bbb",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-palms",
+      "scene": "chitin-04",
+      "firstCue": 10,
+      "endCueExclusive": 11,
+      "references": [
+        "hood",
+        "pool"
+      ],
+      "direction": "First person memory. Within the soft black rubber rim of a filter hood two unfamiliar human palms rise into light over white tiled flooring with a dark green stripe. Water in the creases, graphite diving sleeves, fingers spread in wonder",
+      "prompt": "First person memory. Within the soft black rubber rim of a filter hood two unfamiliar human palms rise into light over white tiled flooring with a dark green stripe. Water in the creases, graphite diving sleeves, fingers spread in wonder. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism",
+      "sha256": "beea6f6a50ed21e8c1681710543ed43822b8150a03f186fe012d5c9516b6a806"
+    },
+    {
+      "file": "c-strap.webp",
+      "name": "C strap",
+      "sourceFile": "From_just_below_the_lip_of_a_deep_empty_tiled_diving_well._Tw_7c3fa646-de27-4b5e-b5bd-90135a5edf2a_3.png",
+      "sourceSha256": "8f60619f3b3bbd29d5d93a899564465421daecad2912e5cb4bc0a6832e0d52d4",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "7c3fa646-de27-4b5e-b5bd-90135a5edf2a",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-strap",
+      "scene": "chitin-04",
+      "firstCue": 11,
+      "endCueExclusive": 12,
+      "references": [
+        "pool"
+      ],
+      "direction": "From just below the lip of a deep empty tiled diving well. Two adult hands in graphite sleeves feed taut canvas webbing over the edge, one gripping below the other. A heavy round brass load barely discernible in shadow. Water overtopping the rim",
+      "prompt": "From just below the lip of a deep empty tiled diving well. Two adult hands in graphite sleeves feed taut canvas webbing over the edge, one gripping below the other. A heavy round brass load barely discernible in shadow. Water overtopping the rim. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism",
+      "sha256": "9cbba1df5332875f7045ab1a85b06c1e0a350001453dcf786ead0be6aa924753"
+    },
+    {
+      "file": "c-nim.webp",
+      "name": "C nim",
+      "sourceFile": "Intimate_portrait_of_Nim_an_adult_woman_mine_surveyor_alone_b_f3a0d828-13b5-4b30-a68e-455f36ec7ef4_1.png",
+      "sourceSha256": "2192716c0a2e0cd85c13b2f3703358d3b60d15da7b3fd553600c34f2c529ea83",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f3a0d828-13b5-4b30-a68e-455f36ec7ef4",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-nim",
+      "scene": "chitin-04",
+      "firstCue": 12,
+      "endCueExclusive": 13,
+      "references": [
+        "nim"
+      ],
+      "direction": "Intimate portrait of Nim, an adult woman mine surveyor, alone beside the municipal swimming bath. The whole picture is her face in three-quarter profile as she glances down over one shoulder. Bright red swim cap, brass swimming goggles with blue enamel rims, charcoal dive suit. Turquoise ripples reflected on her cheek, a sliver of tiled wall behind",
+      "prompt": "Intimate portrait of Nim, an adult woman mine surveyor, alone beside the municipal swimming bath. The whole picture is her face in three-quarter profile as she glances down over one shoulder. Bright red swim cap, brass swimming goggles with blue enamel rims, charcoal dive suit. Turquoise ripples reflected on her cheek, a sliver of tiled wall behind. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism",
+      "sha256": "3056acb7487ec7c1473d825c64d6726604269715332ac3d06267ad4bd312e5f9"
+    },
+    {
+      "file": "c-deep.webp",
+      "name": "C deep",
+      "sourceFile": "The_view_through_a_swimmers_goggles_from_the_BOTTOM_of_a_swim_a4f3b393-0a82-4ed7-9d96-dd4854069b0d_0.png",
+      "sourceSha256": "2817ac858d2b93f9a17249186d6e76b08ea6cfe5a5c9268be06dfefa66314470",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "a4f3b393-0a82-4ed7-9d96-dd4854069b0d",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-deep",
+      "scene": "chitin-04",
+      "firstCue": 13,
+      "endCueExclusive": 14,
+      "references": [
+        "@freight"
+      ],
+      "direction": "The view through a swimmer's goggles from the BOTTOM of a swimming pool, submerged and looking straight UP. Golden sun rising over the white tiled pool rim into a cobalt morning sky seen through wavering clear turquoise water. A few bubbles and a silver ladder running up the right edge. One tiny white fleck upper left. Only the water and light",
+      "prompt": "The view through a swimmer's goggles from the BOTTOM of a swimming pool, submerged and looking straight UP. Golden sun rising over the white tiled pool rim into a cobalt morning sky seen through wavering clear turquoise water. A few bubbles and a silver ladder running up the right edge. One tiny white fleck upper left. Only the water and light. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "1380eac8f41cc467b24f1052e426dc41ca7c0ea894a4d09f9c6a3c8ba3806b3f"
+    },
+    {
+      "file": "c-chip.webp",
+      "name": "C chip",
+      "sourceFile": "Extreme_subjective_close-up_looking_through_the_swimmers_left_ffb5039a-ac0c-4e1f-9634-b7cbca96b98e_0.png",
+      "sourceSha256": "a45c6f94c8a25bf4cf1a0d89d5da21639c4f0a3bf867281e4627ad04871da511",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "ffb5039a-ac0c-4e1f-9634-b7cbca96b98e",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-chip",
+      "scene": "chitin-04",
+      "firstCue": 14,
+      "endCueExclusive": 15,
+      "references": [
+        "suit"
+      ],
+      "direction": "Extreme subjective close-up, looking through the swimmer's left eyepiece toward the sunrise. Focus falls on one sharp white nick in the blue enamel inside the upper left brass rim, against deep blue. The amber sun beyond blurs into ripples",
+      "prompt": "Extreme subjective close-up, looking through the swimmer's left eyepiece toward the sunrise. Focus falls on one sharp white nick in the blue enamel inside the upper left brass rim, against deep blue. The amber sun beyond blurs into ripples. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "9f1c35a09bb1ef2b09956c6f1a1e6a6edcfc534e95dd8f425d9982d986a8c14a"
+    },
+    {
+      "file": "c-lift.webp",
+      "name": "C lift",
+      "sourceFile": "Back_in_the_dark_mine._A_little_scale_model_of_a_circular_bra_723f4c2d-259d-414c-9a4f-5c7c8e6ee4d8_1.png",
+      "sourceSha256": "f3d4b15da9c1f4c31a86156069fb397e4227bd5b088c394e2fc718564dcf2d80",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "723f4c2d-259d-414c-9a4f-5c7c8e6ee4d8",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-lift",
+      "scene": "chitin-04",
+      "firstCue": 15,
+      "endCueExclusive": 16,
+      "references": [
+        "lift",
+        "@harness"
+      ],
+      "direction": "Back in the dark mine. A little scale model of a circular brass lift lit by a single amber work lamp. Thousands of luminous root hairs converge into the outline of one long folded body small enough to fit on that disc",
+      "prompt": "Back in the dark mine. A little scale model of a circular brass lift lit by a single amber work lamp. Thousands of luminous root hairs converge into the outline of one long folded body small enough to fit on that disc. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "3f0525fa889b1400d7cb5444dc80988b834fab26aea29885a5e789cba7feb818"
+    },
+    {
+      "file": "c-first.webp",
+      "name": "C first",
+      "sourceFile": "One_tiny_plum_Mantis_alone_on_a_small_worn_brass_disc_in_a_bl_0fff1e4c-c854-4b2c-a08c-b0e8fea4e87e_1.png",
+      "sourceSha256": "8eb236c0e067f1a55595671f433101fd25537863bef57c672915d424365e8cde",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "0fff1e4c-c854-4b2c-a08c-b0e8fea4e87e",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-first",
+      "scene": "chitin-04",
+      "firstCue": 16,
+      "endCueExclusive": 18,
+      "references": [
+        "tik"
+      ],
+      "direction": "One tiny plum Mantis alone on a small worn brass disc in a black chamber. She draws all six purple spindly legs tight against her belly in a tiny defensive curl. Folded foreclaws cross her citron eyes, luminous feelers just peeking out. Steep high angle. A circle of amber lamplight contains that single small body",
+      "prompt": "One tiny plum Mantis alone on a small worn brass disc in a black chamber. She draws all six purple spindly legs tight against her belly in a tiny defensive curl. Folded foreclaws cross her citron eyes, luminous feelers just peeking out. Steep high angle. A circle of amber lamplight contains that single small body. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "35bf85fe30d836a528dda980fdf31f71afde2ec55019cc05cd2c8dcddd40c087"
+    },
+    {
+      "file": "c-letter.webp",
+      "name": "C letter",
+      "sourceFile": "A_low_miners_home_barely_clear_of_the_tide_on_stilts_under_a__b135f2e0-a23a-4ca4-9004-df38e398dd27_1.png",
+      "sourceSha256": "fe894f0a4aa50e77322d24873a9e84a9cb83eca08b0fd9551cc8e8cdb734cf89",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "b135f2e0-a23a-4ca4-9004-df38e398dd27",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-letter",
+      "scene": "chitin-visit-2",
+      "firstCue": 0,
+      "endCueExclusive": 2,
+      "references": [
+        "grotto"
+      ],
+      "direction": "A low miners' home barely clear of the tide on stilts under a vast shell. An old postal beetle in a round coat of cork waits by the drain with a battered envelope held high. Washing lines dripping in blue evening light",
+      "prompt": "A low miners' home barely clear of the tide on stilts under a vast shell. An old postal beetle in a round coat of cork waits by the drain with a battered envelope held high. Washing lines dripping in blue evening light. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1e6fe0b9afc41d7a84217aae89676971608b06a89aeb4ad6303bf667603530a6"
+    },
+    {
+      "file": "c-tastes.webp",
+      "name": "C tastes",
+      "sourceFile": "Among_the_laundry_Tik_lifts_a_twist_of_silk_from_a_line_with__a4017775-7d7c-4ca1-878f-9bb8cfb5f702_1.png",
+      "sourceSha256": "e11a8ffe6677bf498d0b3d1c353e616ba644a7cdd164f0e2780d8668f4313e6f",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "a4017775-7d7c-4ca1-878f-9bb8cfb5f702",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-tastes",
+      "scene": "chitin-visit-2",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "tik"
+      ],
+      "direction": "Among the laundry, Tik lifts a twist of silk from a line with a fine hooked claw. Three tiny bundles wrapped in thread, sour yellow, syrup red and a frosted white knot of salt. Beads falling from five sagging lines",
+      "prompt": "Among the laundry, Tik lifts a twist of silk from a line with a fine hooked claw. Three tiny bundles wrapped in thread, sour yellow, syrup red and a frosted white knot of salt. Beads falling from five sagging lines. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "f0f177c8a6292499f36ebe7b123b3ac8280d3774dd80b7d77125d2149b362ed2"
+    },
+    {
+      "file": "c-reply.webp",
+      "name": "C reply",
+      "sourceFile": "Macro_beside_the_drain._A_white_thread_of_salt_unravels_round_8c7da00c-9813-4e70-a58d-1a3ed888d8f4_0.png",
+      "sourceSha256": "639f1e8329587e5a62b9550725aa79e72f6bf81e85731675e841243b988a1088",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "8c7da00c-9813-4e70-a58d-1a3ed888d8f4",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-reply",
+      "scene": "chitin-visit-2",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "pool"
+      ],
+      "direction": "Macro beside the drain. A white thread of salt unravels round a rusted brass locker token on a wet square of envelope. The green stripe of the old bath tiles reflected in the film of water",
+      "prompt": "Macro beside the drain. A white thread of salt unravels round a rusted brass locker token on a wet square of envelope. The green stripe of the old bath tiles reflected in the film of water. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "75df32790605c2ab3889737d45d1119a99dfdb924b2667757c6c2daa17b2a3e5"
+    },
+    {
+      "file": "c-fraud.webp",
+      "name": "C fraud",
+      "sourceFile": "Just_above_the_garden_pond_under_the_low_blue_lamp_a_very_eld_36c2e76a-35aa-4369-9e16-238a6f4092f0_1.png",
+      "sourceSha256": "a3b7a7b65b928585cd7a83adbaf11ee759812b467dd414f81da3cd4640cd9e86",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "36c2e76a-35aa-4369-9e16-238a6f4092f0",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-fraud",
+      "scene": "chitin-visit-2",
+      "firstCue": 4,
+      "endCueExclusive": 6,
+      "references": [
+        "husk"
+      ],
+      "direction": "Just above the garden pond under the low blue lamp, a very elderly mossy shelled water snail draws a sodden envelope under a lily pad. The absurd quantity of mail tucked beneath its shell. One watchful eye stalk",
+      "prompt": "Just above the garden pond under the low blue lamp, a very elderly mossy shelled water snail draws a sodden envelope under a lily pad. The absurd quantity of mail tucked beneath its shell. One watchful eye stalk. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "5b8bb6ce6e839f6b8a0e400e6e3e10e85adc44eadb2bbe2c8512afac8ce244f8"
+    },
+    {
+      "file": "c-brine.webp",
+      "name": "C brine",
+      "sourceFile": "High_overhead_at_the_salt_gardens._Three_bright_amber_beds_st_40b95b35-9d17-4a79-ba0b-757e425b3369_2.png",
+      "sourceSha256": "c9c20b3c3c85a600368326d99936d73ba81fd89cae3e7adbe89908f0fa9abb7b",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "40b95b35-9d17-4a79-ba0b-757e425b3369",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-brine",
+      "scene": "chitin-05",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "garden",
+        "long-mother"
+      ],
+      "direction": "High overhead at the salt gardens. Three bright amber beds steam around the colossal sleeping coil of a jade insect in a spiral of white brine. A thin first skin floats upward like transparent fabric. Eyes shut",
+      "prompt": "High overhead at the salt gardens. Three bright amber beds steam around the colossal sleeping coil of a jade insect in a spiral of white brine. A thin first skin floats upward like transparent fabric. Eyes shut. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Long, curling jade underbody with overlapping leaf shields, warm gold fan of filaments around the head and pale deep-set eyes. The great body can cover a crowd.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "b43e0860bdbcd6bdb135b18a80118bb889831805f70b0026406cfadc86dfd174"
+    },
+    {
+      "file": "c-molt.webp",
+      "name": "C molt",
+      "sourceFile": "From_behind_a_stopped_salt_train._A_vast_hollow_casing_of_she_423a03bf-df65-4c1b-8fce-00f55767c951_2.png",
+      "sourceSha256": "ef459ad6c62e1a468c5442025188e75c5f7bee8824eb7cd4646ebb2596df739d",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "423a03bf-df65-4c1b-8fce-00f55767c951",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-molt",
+      "scene": "chitin-05",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "garden"
+      ],
+      "direction": "From behind a stopped salt train. A vast hollow casing of shed green segmented armor lies across the whole south road, its far end resting on the reed flats. Sunlight through the joints, a line of carts waiting",
+      "prompt": "From behind a stopped salt train. A vast hollow casing of shed green segmented armor lies across the whole south road, its far end resting on the reed flats. Sunlight through the joints, a line of carts waiting. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "ae5889bf1e1e35f1ae32332650ed1791b25bc87791b0f27a62db9f1524aa0161"
+    },
+    {
+      "file": "c-left.webp",
+      "name": "C left",
+      "sourceFile": "Tight_down_the_sleeping_giants_flank._One_enormous_jade_left__5073b066-e2e7-4b5f-a967-da132992a0b1_0.png",
+      "sourceSha256": "c4b29d00b8fa57b49b95ac53fc48fc91b78a2b0b13f4dc35fa23da08d7ca32e7",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "5073b066-e2e7-4b5f-a967-da132992a0b1",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-left",
+      "scene": "chitin-05",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "long-mother",
+        "oracle"
+      ],
+      "direction": "Tight down the sleeping giant's flank. One enormous jade left foot lies neatly tucked under, tip curled back into the last joint. On the salt below, the mother's far smaller violet foot curls the very same way",
+      "prompt": "Tight down the sleeping giant's flank. One enormous jade left foot lies neatly tucked under, tip curled back into the last joint. On the salt below, the mother's far smaller violet foot curls the very same way. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Long, curling jade underbody with overlapping leaf shields, warm gold fan of filaments around the head and pale deep-set eyes. The great body can cover a crowd. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "9a3b4322f5c27fd3d3a6c9225af651e5ef876839d6c359fde2399e818fece834"
+    },
+    {
+      "file": "c-mimic.webp",
+      "name": "C mimic",
+      "sourceFile": "Low_side_portrait_of_Tik_balancing_precariously_on_the_white__79f838e8-a40b-46df-ac22-14dd614c1700_3.png",
+      "sourceSha256": "a639f9fb1867d7551a4a21ea8dac15e9b48f96be26e9d58e27ec6d8e40b0b65e",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "79f838e8-a40b-46df-ac22-14dd614c1700",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-mimic",
+      "scene": "chitin-05",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "tik"
+      ],
+      "direction": "Low side portrait of Tik balancing precariously on the white salt. She stares down at her raised left foot, determined to coax its stubborn straight tip under. A vast curled jade toe blurred behind",
+      "prompt": "Low side portrait of Tik balancing precariously on the white salt. She stares down at her raised left foot, determined to coax its stubborn straight tip under. A vast curled jade toe blurred behind. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "91644669d5447ad355718c1f7901f2b6eb42843d33b8d21da4f9c421e1f4a16f"
+    },
+    {
+      "file": "c-effort.webp",
+      "name": "C effort",
+      "sourceFile": "Tight_three-quarter_front._Little_Tik_hauls_on_her_own_stiff__186f06d1-4625-4a84-936f-792da0a2d81d_1.png",
+      "sourceSha256": "c30cc21f180d25bc53ebb785f02315d489f3e09c1062766eadc66f41c30d6b9b",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "186f06d1-4625-4a84-936f-792da0a2d81d",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-effort",
+      "scene": "chitin-05",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "tik",
+        "long-mother"
+      ],
+      "direction": "Tight three-quarter front. Little Tik hauls on her own stiff left foot with both folded foreclaws. Directly behind her a single enormous pale insect eye cracks open between two green scales. The joke stops",
+      "prompt": "Tight three-quarter front. Little Tik hauls on her own stiff left foot with both folded foreclaws. Directly behind her a single enormous pale insect eye cracks open between two green scales. The joke stops. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood. Long, curling jade underbody with overlapping leaf shields, warm gold fan of filaments around the head and pale deep-set eyes. The great body can cover a crowd.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "38a4c535434ef6a8da653a4b0ba34d07866bc18ebcdb7a4449a0804521a2795f"
+    },
+    {
+      "file": "c-wake.webp",
+      "name": "C wake",
+      "sourceFile": "From_the_height_of_the_waking_giant_looking_over_a_forest_of__010ea1da-3620-4a56-a344-d8400a8963e3_3.png",
+      "sourceSha256": "c2d7ff861db0f90488269bb6608aad2d50a2925f4c76acc47a2817c2423ce713",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "010ea1da-3620-4a56-a344-d8400a8963e3",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-wake",
+      "scene": "chitin-05",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "long-mother",
+        "garden"
+      ],
+      "direction": "From the height of the waking giant looking over a forest of tiny upturned beetle heads. The huge pale eye caught in profile at the frame edge reflects the first amber sunrise. A gap in the gathering where a child should be",
+      "prompt": "From the height of the waking giant looking over a forest of tiny upturned beetle heads. The huge pale eye caught in profile at the frame edge reflects the first amber sunrise. A gap in the gathering where a child should be. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Long, curling jade underbody with overlapping leaf shields, warm gold fan of filaments around the head and pale deep-set eyes. The great body can cover a crowd.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1a0b754b95e6fcd168a99029fc6d98a104bac4751d6254599486b75388da7c2d"
+    },
+    {
+      "file": "c-mouth.webp",
+      "name": "C mouth",
+      "sourceFile": "What_Tik_fears._Close_behind_her_two_trembling_feelers_at_the_3c5ff20f-945b-41a7-89c9-28df3ef0ad9d_3.png",
+      "sourceSha256": "17e9c28ea6dd2f6a39f9346a4e9a1d221ea25b49330f99eb9888d1ecae6cce76",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "3c5ff20f-945b-41a7-89c9-28df3ef0ad9d",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-mouth",
+      "scene": "chitin-05",
+      "firstCue": 6,
+      "endCueExclusive": 8,
+      "references": [
+        "tik",
+        "long-mother"
+      ],
+      "direction": "What Tik fears. Close behind her two trembling feelers at the very brink of a cavernous open insect mouth. Successive soft jade arches dwindle to darkness. Her small front claws dig hard into the salt",
+      "prompt": "What Tik fears. Close behind her two trembling feelers at the very brink of a cavernous open insect mouth. Successive soft jade arches dwindle to darkness. Her small front claws dig hard into the salt. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood. Long, curling jade underbody with overlapping leaf shields, warm gold fan of filaments around the head and pale deep-set eyes. The great body can cover a crowd.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "83619c44e6e96564722e046d4c65de4b70ac131408b277bee3fd6c579d922290"
+    },
+    {
+      "file": "c-slate.webp",
+      "name": "C slate",
+      "sourceFile": "Frantic_close_detail._One_pale_grub_pinned_between_its_taller_23dc2c25-7630-4852-81ea-cef5b761883e_2.png",
+      "sourceSha256": "2ff1be0cbdc5b65af20b14010fd780e4b8f27a50757106655725907992a148db",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "23dc2c25-7630-4852-81ea-cef5b761883e",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-slate",
+      "scene": "chitin-06",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "rookery",
+        "hatch"
+      ],
+      "direction": "Frantic close detail. One pale grub pinned between its taller siblings looks up, antennae flattened as a slab of slate drops a handspan onto the amber supports. A fine rain of grit bounces off their backs",
+      "prompt": "Frantic close detail. One pale grub pinned between its taller siblings looks up, antennae flattened as a slab of slate drops a handspan onto the amber supports. A fine rain of grit bounces off their backs. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "981b2130cece0592bf283dc09c9c4e9ac4ab2c73b3e915469cafaa2333971024"
+    },
+    {
+      "file": "c-ford.webp",
+      "name": "C ford",
+      "sourceFile": "Across_a_shallow_estuary_ford_toward_the_sea._A_rush_of_adult_76f67db6-77b7-49a1-903f-e1465b7b2fb3_1.png",
+      "sourceSha256": "4d4a2749f8f2868516219b2c8b07980762bd041205fe230f9cd3696e38d1d459",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "76f67db6-77b7-49a1-903f-e1465b7b2fb3",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-ford",
+      "scene": "chitin-06",
+      "firstCue": 1,
+      "endCueExclusive": 3,
+      "references": [
+        "@mantis",
+        "@striker"
+      ],
+      "direction": "Across a shallow estuary ford toward the sea. A rush of adult purple Mantises turns back an orange Ironbloom line crew beside a survey hut. White spray under a long steel fish market pier, a second puff of whistle steam on the horizon",
+      "prompt": "Across a shallow estuary ford toward the sea. A rush of adult purple Mantises turns back an orange Ironbloom line crew beside a survey hut. White spray under a long steel fish market pier, a second puff of whistle steam on the horizon. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "a2bed35105d611b1c51ff38cf7517cfe0b1dec93386850f86ae6aa1242ef203b"
+    },
+    {
+      "file": "c-second.webp",
+      "name": "C second",
+      "sourceFile": "From_inside_the_nursery_through_a_collapsing_slit_of_daylight_d15cf604-71f8-45c3-8e32-ae5d5b05c908_1.png",
+      "sourceSha256": "1be69748e885bf579c64decc4898bd7e7c805e39ca58407889a543766f8c8d17",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d15cf604-71f8-45c3-8e32-ae5d5b05c908",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-second",
+      "scene": "chitin-06",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "oracle",
+        "rookery"
+      ],
+      "direction": "From inside the nursery through a collapsing slit of daylight. The violet Oracle looks up at the ceiling sinking AGAIN. Outside the slit the orange column is parked clear across the channel, perfectly still",
+      "prompt": "From inside the nursery through a collapsing slit of daylight. The violet Oracle looks up at the ceiling sinking AGAIN. Outside the slit the orange column is parked clear across the channel, perfectly still. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "d936d12b99fd2d0b98c5b280d3ba57d4a4a72f5d1ebf0dc0a5da14c5a4622760"
+    },
+    {
+      "file": "c-camera.webp",
+      "name": "C camera",
+      "sourceFile": "Close_from_the_mud_under_the_fish_auction._A_scratched_iron_c_e8d99e6c-cc97-473a-82d5-4bec60ac95b3_1.png",
+      "sourceSha256": "790bdda93c7597b6a5f27f8efdb99df28ddd25a86b37b9fd5ca3b12b84559001",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "e8d99e6c-cc97-473a-82d5-4bec60ac95b3",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-camera",
+      "scene": "chitin-06",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "@harness"
+      ],
+      "direction": "Close from the mud under the fish auction. A scratched iron camera above a brass weighing pan springs to life, one red lamp in the dark. A tiny shrimp clings upside down on the lens",
+      "prompt": "Close from the mud under the fish auction. A scratched iron camera above a brass weighing pan springs to life, one red lamp in the dark. A tiny shrimp clings upside down on the lens. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "9b96a3d49be1f9f44e09328b96d088fc9fd6b619553ad0f230035e3294e7a8c5"
+    },
+    {
+      "file": "c-wave.webp",
+      "name": "C wave",
+      "sourceFile": "A_battered_industrial_switchboard_monitor_fills_the_image._In_98286337-4ffb-4561-8227-c5626c875aa3_2.png",
+      "sourceSha256": "c4e5504512abaf19e5a82bb2ac2d90b28bc11c60e5e3a4ff8653d5479ddfcfc6",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "98286337-4ffb-4561-8227-c5626c875aa3",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-wave",
+      "scene": "chitin-06",
+      "firstCue": 5,
+      "endCueExclusive": 7,
+      "references": [
+        "tack"
+      ],
+      "direction": "A battered industrial switchboard monitor fills the image. Inside its screen one tiny orange welding spider with three cyan optics and ivory wire spool stands on a square iron block hanging above a slate quarry. Both short pincers raised high signalling us to get clear. Sunny quarry framed by dark worn television bezel. Screen only, no audience or foreground figures",
+      "prompt": "A battered industrial switchboard monitor fills the image. Inside its screen one tiny orange welding spider with three cyan optics and ivory wire spool stands on a square iron block hanging above a slate quarry. Both short pincers raised high signalling us to get clear. Sunny quarry framed by dark worn television bezel. Screen only, no audience or foreground figures. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "d21d4e9206c972d47e03f5883079555dfd0bc35cc5d22aeabdd506115b07c26f"
+    },
+    {
+      "file": "16.webp",
+      "name": "16",
+      "sourceFile": "The_large_yellow_industrial_marking_arm_is_unmarked_just_worn_3206b36d-46dc-4bb9-b63b-a77322ca8749_1.png",
+      "sourceSha256": "5dff2c5824b7e752b1f70ac747d5afde8adc64b66419db4aab336b37b516ff9d",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "3206b36d-46dc-4bb9-b63b-a77322ca8749",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "16",
+      "scene": "chitin-06",
+      "firstCue": 7,
+      "endCueExclusive": 9,
+      "references": [
+        "~16-1"
+      ],
+      "direction": "Tik uses the marking arm to send the shape of a pool to Tack. The square is a message.",
+      "prompt": "The large yellow industrial marking arm is unmarked, just worn yellow paint and three black diagonal hazard stripes on its top. Keep one perfect blue square shining on the block, and the small purple creature with two glowing feelers holding the controls. Preserve this exact composition and the subject designs, cel shading, perspective, and atmosphere. A single continuous wide illustration with the foreground extending to the bottom edge. Replace every line of captioning along the bottom edge with the uninterrupted original texture. --v 9 --ar 16:9 --hd --raw --no letters, writing, captions, borders, numbers, typography",
+      "sha256": "5444ef144c0fa0b0bb619f2e61a349571ab35d6fd40806afb0a73feaf2bf067f"
+    },
+    {
+      "file": "c-root.webp",
+      "name": "C root",
+      "sourceFile": "Looking_straight_down_through_white_spillway_water_at_the_qua_20fd13df-8d04-45b8-b4b9-6a13fae41c25_3.png",
+      "sourceSha256": "20aba5531f5695790212f0b0a3b9fac5692c32f0fd04b0aa2052ddc2c77ffda2",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "20fd13df-8d04-45b8-b4b9-6a13fae41c25",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-root",
+      "scene": "chitin-06",
+      "firstCue": 9,
+      "endCueExclusive": 11,
+      "references": [
+        "@harness"
+      ],
+      "direction": "Looking straight down through white spillway water at the quarry scale. Two little orange maintenance cutters shear the final jade fibres of a root thick as a train. Clear daylight between the ends, blue-edged square iron weight above",
+      "prompt": "Looking straight down through white spillway water at the quarry scale. Two little orange maintenance cutters shear the final jade fibres of a root thick as a train. Clear daylight between the ends, blue-edged square iron weight above. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "837876b74b0036a2bbf2659280401fd114dfd52816a7375d89214990ed9b53de"
+    },
+    {
+      "file": "c-room.webp",
+      "name": "C room",
+      "sourceFile": "From_high_above_the_southern_scale._The_great_violet_beetle_s_286b94a9-7e0e-4eda-b0a1-e5d7bf818770_2.png",
+      "sourceSha256": "1848d36658514c14d7d80efa27a7d0dfe86b8acdf449c6757cb96d97d220846c",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "286b94a9-7e0e-4eda-b0a1-e5d7bf818770",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-room",
+      "scene": "chitin-06",
+      "firstCue": 11,
+      "endCueExclusive": 13,
+      "references": [
+        "oracle"
+      ],
+      "direction": "From high above the southern scale. The great violet beetle stands quite alone on an island of still limestone under the market. A single shadow under her feet. Loose salt falls straight through the grating in a shaft of sun",
+      "prompt": "From high above the southern scale. The great violet beetle stands quite alone on an island of still limestone under the market. A single shadow under her feet. Loose salt falls straight through the grating in a shaft of sun. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "00cf7b152b08a203cdedccf3cda92acb8c39c96c3cd1e40c41d6cf2198ddb084"
+    },
+    {
+      "file": "c-order.webp",
+      "name": "C order",
+      "sourceFile": "Along_a_dispatch_table_at_the_old_filter._A_little_amber_nurs_c087b792-567d-4658-886d-785ae175ab96_1.png",
+      "sourceSha256": "a510a4d7bf5d60bda98cf39d90971f6ebb0e065c5d5d29ee1e21d2d1fa075d7b",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "c087b792-567d-4658-886d-785ae175ab96",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-order",
+      "scene": "chitin-07",
+      "firstCue": 0,
+      "endCueExclusive": 2,
+      "references": [
+        "filters",
+        "@nursery"
+      ],
+      "direction": "Along a dispatch table at the old filter. A little amber nursery token stands far back in a row of numbered departure pegs. Behind it a curtain of great living roots draws tight across the open arch",
+      "prompt": "Along a dispatch table at the old filter. A little amber nursery token stands far back in a row of numbered departure pegs. Behind it a curtain of great living roots draws tight across the open arch. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "51764fa56de32803c22b53884e025ca4fc494a8c84475b7db043c85b2ac4ba36"
+    },
+    {
+      "file": "c-proposal.webp",
+      "name": "C proposal",
+      "sourceFile": "The_offer_imagined_in_a_pool_of_dark_water._A_brass_gyroscope_5bc507d7-74f5-4d6f-9745-19ddebefbfb2_1.png",
+      "sourceSha256": "14531e8ad609aa70bc03c72362dc0dce01cfbc057703208c520f45ce94775e91",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "5bc507d7-74f5-4d6f-9745-19ddebefbfb2",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-proposal",
+      "scene": "chitin-07",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "core",
+        "husk"
+      ],
+      "direction": "The offer imagined in a pool of dark water. A brass gyroscope with a blue heart poised over the reflection of a single huge folded jade shell. Warm flecks of living light converge on the shell from all sides",
+      "prompt": "The offer imagined in a pool of dark water. A brass gyroscope with a blue heart poised over the reflection of a single huge folded jade shell. Warm flecks of living light converge on the shell from all sides. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "55abfd05759d733e00ee0faf72c3a40dc4058f7365e6e00eda4d67bdf12ca87c"
+    },
+    {
+      "file": "c-two.webp",
+      "name": "C two",
+      "sourceFile": "Aerial_across_the_curved_ribs_of_a_drained_municipal_lake._Tw_b075a772-802f-4196-8a75-d3333134f298_2.png",
+      "sourceSha256": "9a16015d0b0978c671265f9ef3dd5c175ce7d9f01b215cb049969f9c97dd018d",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "b075a772-802f-4196-8a75-d3333134f298",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-two",
+      "scene": "chitin-07",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "filters",
+        "@nursery"
+      ],
+      "direction": "Aerial across the curved ribs of a drained municipal lake. Two independent amber nests alight on opposite banks, one among rushes and the other by dry copper towers. Just one luminous green strand still crosses the gray basin",
+      "prompt": "Aerial across the curved ribs of a drained municipal lake. Two independent amber nests alight on opposite banks, one among rushes and the other by dry copper towers. Just one luminous green strand still crosses the gray basin. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "fa1840cc9adf5318324e4968aed250233ec8119d71f40db2b5e5815f2b8cd0c3"
+    },
+    {
+      "file": "c-fork.webp",
+      "name": "C fork",
+      "sourceFile": "From_below_small_Tik_straddles_a_forked_living_twig_over_the__6777fe0c-6037-408d-a634-29ed2879bcdf_0.png",
+      "sourceSha256": "7f5b1fee90d3e484163753660d4dadfc6b07ddf52e3984ba943cde6b2047f60b",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6777fe0c-6037-408d-a634-29ed2879bcdf",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-fork",
+      "scene": "chitin-07",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "tik"
+      ],
+      "direction": "From below, small Tik straddles a forked living twig over the dry channel and bites clean through its stem. A single trembling drop of green sap catches the two distant amber nursery lights",
+      "prompt": "From below, small Tik straddles a forked living twig over the dry channel and bites clean through its stem. A single trembling drop of green sap catches the two distant amber nursery lights. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "868370596e65ea03de31e5e0942f37f2cdfff4498a80e3a902fb4ce4f99b9b5a"
+    },
+    {
+      "file": "17.webp",
+      "name": "17",
+      "sourceFile": "Into_the_cool_dark._A_close_FRONT-ON_portrait_of_the_little_p_e2e41ec6-5827-4e60-8301-d4ebb3584783_0.png",
+      "sourceSha256": "bbaa62f62db666a856562c6d2ba794785c5ea4a11e2e47e20f874a87c57f4585",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "e2e41ec6-5827-4e60-8301-d4ebb3584783",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "17",
+      "scene": "chitin-07",
+      "firstCue": 5,
+      "endCueExclusive": 8,
+      "references": [
+        "tik",
+        "oracle"
+      ],
+      "direction": "The Oracle faces the light. For the first time, the child can choose a different direction.",
+      "prompt": "Into the cool dark. A close, FRONT-ON portrait of the little plum-colored six legged mantis Tik. Her pair of small bright yellow eyes and two gold-tipped antennae look directly at the camera and she steps toward the lens into blue shadow. The glowing circular sun is directly BEHIND Tik, backlighting the edges of her little purple scales. An enormous amethyst armored beetle deep in the background has its BACK toward the viewer facing the brilliant round sunrise. Dark underground transit hall with hints of green roots and steel pipes. Strong contrast in scale. One small foreground child, one gigantic beetle in the distance. Fill the entire image with a single cinematic widescreen illustration, atmospheric industrial cyberpunk future. Render these exact designs as grounded, detailed cel shaded 3D, precise ink contours, solid planes of light, painterly patina, restrained acting. --v 9 --ar 16:9 --hd --raw --no humans, anime, captions, words, typography, speech bubbles, logos, borders, montage",
+      "sha256": "fc6f67bc4e7462f6afee077afea27826cde38702b821e3c5020551f3e91f2489"
+    },
+    {
+      "file": "c-directions.webp",
+      "name": "C directions",
+      "sourceFile": "In_a_drowned_changing_room_Tik_draws_a_right_angle_in_the_con_49067b76-9773-4e03-a753-f239ff543dc9_0.png",
+      "sourceSha256": "4224d893c31b8e6c90de911230e004a960e44dc22b74ec3229eb47cc4841500a",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "49067b76-9773-4e03-a753-f239ff543dc9",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-directions",
+      "scene": "chitin-07",
+      "firstCue": 8,
+      "endCueExclusive": 9,
+      "references": [
+        "tik",
+        "pell",
+        "pool"
+      ],
+      "direction": "In a drowned changing room Tik draws a right angle in the condensation on a cracked blue shoe locker for a hovering glass courier. A narrow descending stair reflected in its enamel. One folded claw covers the rest of the route",
+      "prompt": "In a drowned changing room Tik draws a right angle in the condensation on a cracked blue shoe locker for a hovering glass courier. A narrow descending stair reflected in its enamel. One folded claw covers the rest of the route. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood. Pearl head and violet eye slit, tapered cobalt shell, three glass fins on each side and a small rectangular brass case with mint indicators. She hovers.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1611a45eda2421545295b2da722e0a847fab63a7be0ab6ed216c6de8a1b2ca32"
+    },
+    {
+      "file": "c-answer.webp",
+      "name": "C answer",
+      "sourceFile": "At_the_bottom_of_the_line_of_filter_hoods_small_plum_Tik_face_9408592e-98b4-4ce2-9cd0-be8f412c0c94_3.png",
+      "sourceSha256": "3d143df7016e6a88c28aa55883a5d7a39adbddd2b941802a6418cc566e91b54d",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "9408592e-98b4-4ce2-9cd0-be8f412c0c94",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-answer",
+      "scene": "chitin-07",
+      "firstCue": 9,
+      "endCueExclusive": 11,
+      "references": [
+        "tik",
+        "hood"
+      ],
+      "direction": "At the bottom of the line of filter hoods, small plum Tik faces the vast tangle of softly glowing roots. A golden pulse stops just short of her lifted chin. She stands her ground in a sliver of morning",
+      "prompt": "At the bottom of the line of filter hoods, small plum Tik faces the vast tangle of softly glowing roots. A golden pulse stops just short of her lifted chin. She stands her ground in a sliver of morning. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "b20319503d433e8f3a98c299c5616104544cf30c2ba1e46758076eacb7605cf2"
+    },
+    {
+      "file": "c-dinner.webp",
+      "name": "C dinner",
+      "sourceFile": "Looking_down_on_four_battered_enamel_cooking_pots_around_a_ve_2f024e1c-3821-4667-8cb4-09c096aaaf42_1.png",
+      "sourceSha256": "ea330eed9b2faea3ade789ba184dcfae4a15ee4ad6ac62eb5cb337e1a0202b5b",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "2f024e1c-3821-4667-8cb4-09c096aaaf42",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-dinner",
+      "scene": "chitin-visit-3",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "grotto",
+        "@mantis"
+      ],
+      "direction": "Looking down on four battered enamel cooking pots around a very small fire. A purple Mantis hesitates with two lids aloft. A twist of bright orange peel, a piece of fresh root and one cold empty blue pot. An early visitor's shadow",
+      "prompt": "Looking down on four battered enamel cooking pots around a very small fire. A purple Mantis hesitates with two lids aloft. A twist of bright orange peel, a piece of fresh root and one cold empty blue pot. An early visitor's shadow. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "6555d24691b87c2da0c5a157add10fcbff650328a74fcb3e3fd3f8a63b02cdad"
+    },
+    {
+      "file": "c-dish.webp",
+      "name": "C dish",
+      "sourceFile": "Across_the_dinner_table_an_elderly_round-backed_beetle_of_fad_a4355919-fd1f-40ef-8cdf-f1abd7d29e0e_1.png",
+      "sourceSha256": "cdd44a90a53ed65ac84c56aa7ae6906bdd199736ea61bf87d41155601a053ed3",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "a4355919-fd1f-40ef-8cdf-f1abd7d29e0e",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-dish",
+      "scene": "chitin-visit-3",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "husk"
+      ],
+      "direction": "Across the dinner table an elderly round-backed beetle of faded teal with one bent feeler sniffs a twist of orange rind. Her short digging claws have already excavated a crater in the fine white serving dish. Blue pump light",
+      "prompt": "Across the dinner table an elderly round-backed beetle of faded teal with one bent feeler sniffs a twist of orange rind. Her short digging claws have already excavated a crater in the fine white serving dish. Blue pump light. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "045e821a00d72a2ef10407bc60bd53cfe2d0a678d8c06555f277b4397feb161f"
+    },
+    {
+      "file": "c-tap.webp",
+      "name": "C tap",
+      "sourceFile": "A_tiny_ivory_grub_with_two_tightly_curled_feelers_clutches_a__7c11509a-87db-48c3-b68f-5fbd279bc4be_0.png",
+      "sourceSha256": "b51a302f0ef05653d49c7e94af548e3022ce565f54c05158f6b68a9e41b01e49",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "7c11509a-87db-48c3-b68f-5fbd279bc4be",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-tap",
+      "scene": "chitin-visit-3",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "@chitin-court"
+      ],
+      "direction": "A tiny ivory grub with two tightly curled feelers clutches a worn little silver spoon and strikes the inside of a tin cup. Extreme close up at cup height, two very small pale chitin forelegs on the rim. Tiny reflections in the steel. Round hole in a dark nursery wall catching the blue pump light beyond. A single small grub",
+      "prompt": "A tiny ivory grub with two tightly curled feelers clutches a worn little silver spoon and strikes the inside of a tin cup. Extreme close up at cup height, two very small pale chitin forelegs on the rim. Tiny reflections in the steel. Round hole in a dark nursery wall catching the blue pump light beyond. A single small grub. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "dab8cff68b4933cd76168f66231fdc179d09c0c1e1990987e605eaa549a4edf9"
+    },
+    {
+      "file": "c-grandmother.webp",
+      "name": "C grandmother",
+      "sourceFile": "The_round-backed_old_teal_beetle_with_one_bent_feeler_has_rec_1400eb79-ca14-4b94-89bb-970a1e09cd2f_3.png",
+      "sourceSha256": "2408bc0ebf5b3d13b71769cabb39a682261c71659250ee3e60bb08590477398c",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "1400eb79-ca14-4b94-89bb-970a1e09cd2f",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-grandmother",
+      "scene": "chitin-visit-3",
+      "firstCue": 3,
+      "endCueExclusive": 5,
+      "references": [
+        "grotto",
+        "husk"
+      ],
+      "direction": "The round-backed old teal beetle with one bent feeler has recognized the sound. Looking along a very long curve of shell between two front doors, she hurries toward a small ivory grub waiting in the distant blue doorway",
+      "prompt": "The round-backed old teal beetle with one bent feeler has recognized the sound. Looking along a very long curve of shell between two front doors, she hurries toward a small ivory grub waiting in the distant blue doorway. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "a76608c4f3efd38474d3ac6199948b8939d9e5d940a7ca28d04f612990abfdc1"
+    },
+    {
+      "file": "c-return.webp",
+      "name": "C return",
+      "sourceFile": "From_the_mouth_of_the_old_mine_two_steaming_caldera_lakes_far_9c8a5b8c-bb6c-4aac-ad05-74b8450ae06f_3.png",
+      "sourceSha256": "5f7d953a249283e342cc6f6fbf2d316a9811c09babfa2ba29b34153f8e4b535d",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "9c8a5b8c-bb6c-4aac-ad05-74b8450ae06f",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-return",
+      "scene": "chitin-08",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "garden",
+        "long-mother"
+      ],
+      "direction": "From the mouth of the old mine, two steaming caldera lakes far below. A moving wall of overlapping jade plates obscures the eastern horizon, a curled foot just visible beneath. Salt wind across the flats",
+      "prompt": "From the mouth of the old mine, two steaming caldera lakes far below. A moving wall of overlapping jade plates obscures the eastern horizon, a curled foot just visible beneath. Salt wind across the flats. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Long, curling jade underbody with overlapping leaf shields, warm gold fan of filaments around the head and pale deep-set eyes. The great body can cover a crowd.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "dc0d6a477570fc41ca14cf353b3ef527aab9cccbab7ad988638052df43fcc785"
+    },
+    {
+      "file": "c-many.webp",
+      "name": "C many",
+      "sourceFile": "Tracking_close_along_the_seams_of_an_immense_jade_neck._Thous_f92033e6-493b-47b5-8118-0c2d84b1bbe6_3.png",
+      "sourceSha256": "3043408f12ce84fe6f929d5eb728fbf6b629dd1b65458ddee1c3beb17103de1e",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f92033e6-493b-47b5-8118-0c2d84b1bbe6",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-many",
+      "scene": "chitin-08",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "long-mother"
+      ],
+      "direction": "Tracking close along the seams of an immense jade neck. Thousands of tiny warm lights crowd inside the translucent overlapping scales. The last few pulse alone behind an unlit segment. A golden filament bends in the wind",
+      "prompt": "Tracking close along the seams of an immense jade neck. Thousands of tiny warm lights crowd inside the translucent overlapping scales. The last few pulse alone behind an unlit segment. A golden filament bends in the wind. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Long, curling jade underbody with overlapping leaf shields, warm gold fan of filaments around the head and pale deep-set eyes. The great body can cover a crowd.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "db39ab63eed4fcbf3d73e78a401979eff7f7103ef95672e2edf31d56d3cf2f50"
+    },
+    {
+      "file": "c-call.webp",
+      "name": "C call",
+      "sourceFile": "Compressed_across_the_salt_flats._In_focus_the_violet_Oracle__9bd9aad1-b736-494a-afe1-04fba4e1abe8_1.png",
+      "sourceSha256": "10a8f2c1cda29b36f12bb859065cda7ca0d78084bf280f64e732d55ea934f141",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "9bd9aad1-b736-494a-afe1-04fba4e1abe8",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-call",
+      "scene": "chitin-08",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "oracle",
+        "long-mother"
+      ],
+      "direction": "Compressed across the salt flats. In focus the violet Oracle shuts both eyes to listen. On the distant ridge behind her a vast fan of golden feelers bends toward her through blowing dust. A child's posture in an old body",
+      "prompt": "Compressed across the salt flats. In focus the violet Oracle shuts both eyes to listen. On the distant ridge behind her a vast fan of golden feelers bends toward her through blowing dust. A child's posture in an old body. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik. Long, curling jade underbody with overlapping leaf shields, warm gold fan of filaments around the head and pale deep-set eyes. The great body can cover a crowd.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "f2a14e5431ba7431fba3bf78411ffc953e559eb47f2c56938b79a895ffa0ac71"
+    },
+    {
+      "file": "c-galleries.webp",
+      "name": "C galleries",
+      "sourceFile": "From_deep_in_the_mine_looking_out_at_three_arches._The_last_i_2fd94c54-e226-4d02-98c6-63559239c365_3.png",
+      "sourceSha256": "d946a38419b9c3ace19ca3b06ac50d93ee2c09494b2d8a9cc453f1c574837ddd",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "2fd94c54-e226-4d02-98c6-63559239c365",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-galleries",
+      "scene": "chitin-08",
+      "firstCue": 3,
+      "endCueExclusive": 5,
+      "references": [
+        "@mantis"
+      ],
+      "direction": "From deep in the mine looking out at three arches. The last insect workers scuttle toward us as both dark side passages tumble shut in twin fans of dust. A broad pale road remains open through the center",
+      "prompt": "From deep in the mine looking out at three arches. The last insect workers scuttle toward us as both dark side passages tumble shut in twin fans of dust. A broad pale road remains open through the center. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "9fb836ad8439100c1576a9520cb185db34907176e2b005c75505c1546d075d2a"
+    },
+    {
+      "file": "c-step.webp",
+      "name": "C step",
+      "sourceFile": "At_the_break_in_the_roots_a_single_enormous_green_foot_steps__c919741d-6795-4ec3-bdae-7414ad9dd3ee_3.png",
+      "sourceSha256": "67429cee042f1ee3bfbd04dc732e8519a46a634e7a8fdbcf02ba42600ebcc18c",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "c919741d-6795-4ec3-bdae-7414ad9dd3ee",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-step",
+      "scene": "chitin-08",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "long-mother"
+      ],
+      "direction": "At the break in the roots a single enormous green foot steps onto pale bare stone and one knee gives way. Curled left toe, chalk prints at many heights, severed roots trailing from either wall. Hard amber light stops at the cut",
+      "prompt": "At the break in the roots a single enormous green foot steps onto pale bare stone and one knee gives way. Curled left toe, chalk prints at many heights, severed roots trailing from either wall. Hard amber light stops at the cut. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Long, curling jade underbody with overlapping leaf shields, warm gold fan of filaments around the head and pale deep-set eyes. The great body can cover a crowd.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "9a54071300bb6a4b1241f56f504f008daee58604945cf2b6afe01aa00a17a0e6"
+    },
+    {
+      "file": "18.webp",
+      "name": "18",
+      "sourceFile": "A_conversation_on_the_mine_floor._From_far_behind_a_fallen_be_c5714427-ab00-4d12-8d28-86a5b4d03974_0.png",
+      "sourceSha256": "ee3501539f128f74fb6b2a238094e8316a760a257166b3c164bd6f5fbcc88a82",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "c5714427-ab00-4d12-8d28-86a5b4d03974",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "18",
+      "scene": "chitin-08",
+      "firstCue": 6,
+      "endCueExclusive": 8,
+      "references": [
+        "tik",
+        "long-mother"
+      ],
+      "direction": "The once enormous distance between Tik and Long Mother closes to the width of a whisper. The viewer stays outside it.",
+      "prompt": "A conversation on the mine floor. From far behind a fallen beam we see a tiny dark violet mantis with two glowing antenna tips and a gigantic jade segmented Long Mother with her wide gold fan of feelers. The immense creature has folded her long body down to listen at the tiny mantis child’s eye level. Both sit beside two short rows of new paired scratches on an ochre rock wall. Blank space between their faces. Far above, disused suspended mine rails. Cold dawn illuminates the silent gallery. One wide cinematic story frame. The studio sheets are design guides. Show exactly one instance of each named subject. Preserve the shapes, face construction, colors and distinctive markings. Worn industrial cyberpunk Vesper, layered transit decks, immense inhabited architecture, muted petrol shadows, practical amber light. MALFUTURE cinematic cel-shaded 3D, precise ink contours, two hard shadow values, restrained acting, tactile worn machinery, clean lower edge for subtitles. --v 9 --ar 16:9 --hd --raw --no anime, manga, humans, writing, captions, watermark, grid, collage, turnaround, model sheet, photorealism",
+      "sha256": "70ddee0f4380eeb3d1083a512b487ce6ce7a2ee1efac1300dd49248de100523a"
+    },
+    {
+      "file": "c-pairs.webp",
+      "name": "C pairs",
+      "sourceFile": "Morning_grazes_a_pale_wall_of_cracked_limestone_under_a_high__db3cc5db-7a77-4237-81a4-0c25ef7be74b_2.png",
+      "sourceSha256": "012c210838396d5710f8735b4f259aed697709f430940a909d4327b2635c51f2",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "db3cc5db-7a77-4237-81a4-0c25ef7be74b",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-pairs",
+      "scene": "chitin-08",
+      "firstCue": 8,
+      "endCueExclusive": 9,
+      "references": [
+        "grotto"
+      ],
+      "direction": "Morning grazes a pale wall of cracked limestone under a high cable walk. Pairs of short upright scratches run the length of the wall, one deep broad groove beside each tiny fine one. Pale grit freshly fallen. The room empty",
+      "prompt": "Morning grazes a pale wall of cracked limestone under a high cable walk. Pairs of short upright scratches run the length of the wall, one deep broad groove beside each tiny fine one. Pale grit freshly fallen. The room empty. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "c9c086ba3fa348817ea11d81e6493077cc1312b0eab7d90917b979135b5a763d"
+    },
+    {
+      "file": "c-bell.webp",
+      "name": "C bell",
+      "sourceFile": "At_the_filter_entrance_an_adult_purple_Mantis_carrying_a_ribb_9ff1fadc-ad65-4a44-8333-100f7adcaeac_1.png",
+      "sourceSha256": "ef3cf92ea74b25258f88395943b6aee7958936c4ab185d1b03fb85a11200da8b",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "9ff1fadc-ad65-4a44-8333-100f7adcaeac",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-bell",
+      "scene": "chitin-09",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "@mantis",
+        "prop",
+        "filters"
+      ],
+      "direction": "At the filter entrance, an adult purple Mantis carrying a ribbed bronze case with one bright blue seam takes its first step onto glowing green. Behind it a hundred insect heads turn left together, mandibles open in unison",
+      "prompt": "At the filter entrance, an adult purple Mantis carrying a ribbed bronze case with one bright blue seam takes its first step onto glowing green. Behind it a hundred insect heads turn left together, mandibles open in unison. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "2c4552f5c00124131b658d1408232601d82c9b5615c30145ee8d3476884a71e6"
+    },
+    {
+      "file": "c-bite.webp",
+      "name": "C bite",
+      "sourceFile": "Extreme_telephoto_along_one_packed_rank_of_purple_insect_prof_f21124ab-e64f-4247-9aa4-48d28b84206b_1.png",
+      "sourceSha256": "90f88286e91ede4dd332e98a427ceab10d92b9f3b113dcde70ee74307fa22c41",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f21124ab-e64f-4247-9aa4-48d28b84206b",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-bite",
+      "scene": "chitin-09",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "@mantis"
+      ],
+      "direction": "Extreme telephoto along one packed rank of purple insect profiles. All the little angular jaws have snapped tight together, one hard blue reflection across each closed mouth. A second pointed foot presses the bright green in front",
+      "prompt": "Extreme telephoto along one packed rank of purple insect profiles. All the little angular jaws have snapped tight together, one hard blue reflection across each closed mouth. A second pointed foot presses the bright green in front. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "6127026e8de33f8f2773089f0d9f955decb46c0d11c94b6bfd04207b5a18e354"
+    },
+    {
+      "file": "c-curb.webp",
+      "name": "C curb",
+      "sourceFile": "Over_the_rim_of_bare_concrete_the_purple_carrier_hauls_the_ri_4e361ddf-1a17-4388-aaed-21dc464736f5_3.png",
+      "sourceSha256": "7588462ab16e0b093fdd96699d7d0e191e6c4fe17d95ef1e792166de7ea07215",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "4e361ddf-1a17-4388-aaed-21dc464736f5",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-curb",
+      "scene": "chitin-09",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "@mantis",
+        "prop"
+      ],
+      "direction": "Over the rim of bare concrete, the purple carrier hauls the ribbed bronze case with its blue seam clear of the green. The nearest insect's clenched mandibles relax open again, blue light receding",
+      "prompt": "Over the rim of bare concrete, the purple carrier hauls the ribbed bronze case with its blue seam clear of the green. The nearest insect's clenched mandibles relax open again, blue light receding. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "7260fadd45345c0d49004e61a36c35b7b7a02741cc142359f4c9a19d5d55f67a"
+    },
+    {
+      "file": "c-feed.webp",
+      "name": "C feed",
+      "sourceFile": "A_tender_recollection_at_floor_height._A_huge_violet_claw_dri_21fc806f-5570-4ed0-8b59-d4b955bc525a_1.png",
+      "sourceSha256": "1f23e8786a65cdc6cc4244b3f9e99d7ea0f1108a95a4b4871414110fd6d4305c",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "21fc806f-5570-4ed0-8b59-d4b955bc525a",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-feed",
+      "scene": "chitin-09",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "oracle",
+        "hatch",
+        "garden"
+      ],
+      "direction": "A tender recollection at floor height. A huge violet claw dribbles nourishment onto an unfurling green root while a tiny ivory hatchling with curled feelers cautiously sets its first foot on the moss. Warm rain",
+      "prompt": "A tender recollection at floor height. A huge violet claw dribbles nourishment onto an unfurling green root while a tiny ivory hatchling with curled feelers cautiously sets its first foot on the moss. Warm rain. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. A deep violet dome covers a heavy beetle silhouette. Lifted front claws, weight low to the ground, tight plating behind the eyes. Large beside Tik.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "12148ff4190718b7ece63273db26bee372fbb2150bab1560b3f5b56152eb2b79"
+    },
+    {
+      "file": "c-strip.webp",
+      "name": "C strip",
+      "sourceFile": "Directly_overhead_between_two_steep_mine_walls_a_line_of_jade_99617c51-2f4a-4aa8-a603-535b0b283589_2.png",
+      "sourceSha256": "050dbb6d1812a672658419d3bcea2c4478433f7973937136aa76ed88c0e43d26",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "99617c51-2f4a-4aa8-a603-535b0b283589",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-strip",
+      "scene": "chitin-09",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "grazer",
+        "filters"
+      ],
+      "direction": "Directly overhead between two steep mine walls, a line of jade Grazers chewing a road through a mass of green. A perfectly bare lane of concrete opens in their wake, strips of living crystal spared on each side",
+      "prompt": "Directly overhead between two steep mine walls, a line of jade Grazers chewing a road through a mass of green. A perfectly bare lane of concrete opens in their wake, strips of living crystal spared on each side. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "d9ca964a19a8222f5e069cb3eccafdd8d525da832738abb04e8c37e49405acc5"
+    },
+    {
+      "file": "c-shelter.webp",
+      "name": "C shelter",
+      "sourceFile": "From_the_side_of_a_narrow_mine_bridge._An_enormous_curled_jad_71faacde-0850-48c8-9d2a-dbf33096a30d_3.png",
+      "sourceSha256": "fa3d92d56252744cddf5e72b188babfa75e5df6ad0859fde810d9c0f7780a2e5",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "71faacde-0850-48c8-9d2a-dbf33096a30d",
+      "variant": 3,
+      "group": "chitin",
+      "shot": "c-shelter",
+      "scene": "chitin-09",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "long-mother",
+        "@mantis",
+        "prop"
+      ],
+      "direction": "From the side of a narrow mine bridge. An enormous curled jade forefoot makes a shelter over a little purple Mantis crossing with the blue-seamed bronze case. A messenger the size of a crumb beneath the great toe",
+      "prompt": "From the side of a narrow mine bridge. An enormous curled jade forefoot makes a shelter over a little purple Mantis crossing with the blue-seamed bronze case. A messenger the size of a crumb beneath the great toe. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Long, curling jade underbody with overlapping leaf shields, warm gold fan of filaments around the head and pale deep-set eyes. The great body can cover a crowd.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "814fc706ad06e769f172cf360ed5315a99678dc51eb81268332419832c99a6f3"
+    },
+    {
+      "file": "c-sky.webp",
+      "name": "C sky",
+      "sourceFile": "Intimate_profile_against_the_roof_of_the_mine._Long_Mothers_o_64caa778-1966-482e-86a7-1a860bb3e7c8_1.png",
+      "sourceSha256": "880c262c19aa6040f99ffd981f2833c16496ad4f92457ad8e408e49b4be87227",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "64caa778-1966-482e-86a7-1a860bb3e7c8",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-sky",
+      "scene": "chitin-09",
+      "firstCue": 6,
+      "endCueExclusive": 7,
+      "references": [
+        "long-mother"
+      ],
+      "direction": "Intimate profile against the roof of the mine. Long Mother's own pale eye turns up. For the first time a sliver of open dawn sky appears in it. Her crown of golden filaments brushes the torn lip of the shaft",
+      "prompt": "Intimate profile against the roof of the mine. Long Mother's own pale eye turns up. For the first time a sliver of open dawn sky appears in it. Her crown of golden filaments brushes the torn lip of the shaft. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Long, curling jade underbody with overlapping leaf shields, warm gold fan of filaments around the head and pale deep-set eyes. The great body can cover a crowd.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "cbe63d1133f5b09e0e61c3d2cd4014fefd3275c0b61105f52c23f5d3fe2b383d"
+    },
+    {
+      "file": "c-last-link.webp",
+      "name": "C last link",
+      "sourceFile": "High_on_a_dark_root_above_the_crossing_little_plum_Tik_closes_6f09f340-e331-4ac7-9138-cc088210024e_0.png",
+      "sourceSha256": "0c265eae16ca7e0e7acc7cfecf8395d98ac296152a8b2313cb939a9dfbbc568b",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6f09f340-e331-4ac7-9138-cc088210024e",
+      "variant": 0,
+      "group": "chitin",
+      "shot": "c-last-link",
+      "scene": "chitin-09",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "tik"
+      ],
+      "direction": "High on a dark root above the crossing, little plum Tik closes the last bright filament between her folded foreclaws. The green dies back to her grip. Her antenna tips are the only lights beyond",
+      "prompt": "High on a dark root above the crossing, little plum Tik closes the last bright filament between her folded foreclaws. The green dies back to her grip. Her antenna tips are the only lights beyond. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy. Six long jointed walking legs, little folded front claws, close plum scales, large paired citron eyes and two light-tipped feelers. Small enough to hide inside a hood.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "dc474981275e48a4b37e2d119f2b0946efa359d817854227219ec3a488c18104"
+    },
+    {
+      "file": "c-feet.webp",
+      "name": "C feet",
+      "sourceFile": "Ankle_height_extreme_closeup_of_a_single_adult_plum_Mantis_wa_2ec9d27e-e669-44fb-91db-35b771c1522b_2.png",
+      "sourceSha256": "ef27f7f268f44350d6bba33349658d3b92b9a469580bf9f8b8c998408becc11d",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "2ec9d27e-e669-44fb-91db-35b771c1522b",
+      "variant": 2,
+      "group": "chitin",
+      "shot": "c-feet",
+      "scene": "chitin-09",
+      "firstCue": 8,
+      "endCueExclusive": 9,
+      "references": [
+        "@mantis"
+      ],
+      "direction": "Ankle height extreme closeup of a single adult plum Mantis walking up the bare concrete loading ramp, cropped just above its four walking feet. Four pointed purple claws touch down in different phases of a step. A slim line of blue light from the case above glides across the grit. Only those four feet and their shadows, empty ramp",
+      "prompt": "Ankle height extreme closeup of a single adult plum Mantis walking up the bare concrete loading ramp, cropped just above its four walking feet. Four pointed purple claws touch down in different phases of a step. A slim line of blue light from the case above glides across the grit. Only those four feet and their shadows, empty ramp. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "ff24300369974830fa95ed23d9a01795ef3a292226d52a23c9cc91afd43681a2"
+    },
+    {
+      "file": "c-diesel.webp",
+      "name": "C diesel",
+      "sourceFile": "From_behind_the_bronze_case_now_resting_on_the_plate._One_hug_7dbcd0fb-c55c-4646-9f8b-a45b5c383899_1.png",
+      "sourceSha256": "ce1ca7c5bd7ec3d0ceed4341ea9501fd38d72727124d678540527740746d73da",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "7dbcd0fb-c55c-4646-9f8b-a45b5c383899",
+      "variant": 1,
+      "group": "chitin",
+      "shot": "c-diesel",
+      "scene": "chitin-09",
+      "firstCue": 9,
+      "endCueExclusive": 10,
+      "references": [
+        "truck",
+        "prop"
+      ],
+      "direction": "From behind the bronze case now resting on the plate. One huge worn tire on a diesel pickup trembles in the opening overhead. A shiver in the blue reflection on the wet concrete. First sea light",
+      "prompt": "From behind the bronze case now resting on the plate. One huge worn tire on a diesel pickup trembles in the opening overhead. A shiver in the blue reflection on the wet concrete. First sea light. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "f2c0116b2453e6e1d03226295b1853fa52763a88b21c11d4eadd793dcd8b3444"
     }
   ]
 }
