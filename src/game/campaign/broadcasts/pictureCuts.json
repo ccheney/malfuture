@@ -1,143 +1,221 @@
 {
   "ironbloom-prologue": [
-    [0, "foundry-sella"],
-    [3, "gate-lock"],
-    [6, "foundry-transfer"],
-    [10, "foundry-chalk"],
-    [13, "ironbloom"]
+    [0, "p-sella"],
+    [2, "west-wheel"],
+    [3, "p-west"],
+    [5, "furnace-crane"],
+    [6, "p-transfer"],
+    [8, "first-door"],
+    [10, "01"],
+    [13, "p-roll"],
+    [16, "roll-blank"]
   ],
   "ironbloom-01": [
-    [0, "ironbloom-buses"],
-    [3, "ironbloom-mirror"],
+    [0, "p-yard"],
+    [2, "blocks"],
+    [3, "p-mirror"],
     [6, "shift-answer"],
-    [8, "ironbloom-scale"],
-    [10, "tack-greeting"]
+    [8, "p-scale"],
+    [9, "03"],
+    [11, "recognized"]
   ],
   "ironbloom-visit-1": [
-    [0, "ironbloom-buses"],
-    [3, "ironbloom-scale"]
+    [0, "hat-baggage"],
+    [2, "hat-holes"],
+    [3, "three-claims"],
+    [5, "hat-waiting"]
   ],
   "ironbloom-02": [
-    [0, "nine-kite"],
-    [3, "ironbloom-mold"],
-    [7, "ironbloom"]
+    [0, "kite-film"],
+    [2, "film-return"],
+    [4, "hot-beds"],
+    [5, "inside-names"],
+    [7, "twelve-more"]
   ],
   "ironbloom-03": [
-    [0, "acid-bridge"],
-    [3, "rustborn-tow"],
-    [5, "ironbloom-strip"]
+    [0, "contractor-yard"],
+    [1, "acid-channel"],
+    [3, "mold-on-chain"],
+    [4, "tack-pay"],
+    [6, "door-dues"]
   ],
   "ironbloom-04": [
-    [0, "glassbone-recovery-train"],
-    [2, "ringline-high"],
-    [5, "glassbone-intake"],
-    [7, "ironbloom-bridge"]
+    [0, "roof-venn"],
+    [1, "rail-watch"],
+    [3, "04"],
+    [5, "impossible-load"],
+    [6, "weld-order"],
+    [7, "through"]
   ],
   "ironbloom-visit-2": [
-    [0, "ironbloom-scale"],
-    [3, "ironbloom-strip"]
+    [0, "clock-grate"],
+    [2, "clock-prop"],
+    [3, "last-stub"],
+    [4, "proxy"]
   ],
   "ironbloom-05": [
-    [0, "ironbloom"],
-    [2, "ironbloom-mold"],
-    [4, "ironbloom-vote"],
-    [7, "gate-lock"]
+    [0, "wall-crew"],
+    [1, "rollers"],
+    [3, "entry-dues"],
+    [4, "lost-vote"],
+    [5, "stolen-mark"],
+    [7, "tutored"]
   ],
   "ironbloom-06": [
-    [0, "slag-scales"],
-    [1, "chitin-nursery"],
-    [5, "slag-spillway"],
-    [10, "ironbloom-mold"]
+    [0, "block-down"],
+    [1, "ceiling"],
+    [2, "whistle"],
+    [3, "clear-rock"],
+    [5, "cut-root"],
+    [6, "wave-scale"],
+    [8, "root-part"],
+    [9, "scale-figures"],
+    [11, "toolbag"]
   ],
   "ironbloom-07": [
-    [0, "hearing-floor"],
-    [2, "ironbloom"],
-    [6, "ironbloom-vote"],
-    [9, "gate-lock"]
+    [0, "pentad-order"],
+    [2, "closed-streets"],
+    [4, "stamping"],
+    [6, "05"],
+    [8, "fleeing"]
   ],
   "ironbloom-visit-3": [
-    [0, "ironbloom"],
-    [3, "ironbloom-vote"]
+    [0, "kiln-instrument"],
+    [1, "kettle"],
+    [2, "cart-circuit"],
+    [3, "benches"],
+    [4, "music-roll"]
   ],
   "ironbloom-08": [
-    [0, "foundry-chalk"],
-    [2, "hearing-menu"],
-    [4, "gate-lock"],
-    [6, "foundry-weight"]
+    [0, "chalk-road"],
+    [2, "cab-vigil"],
+    [4, "lock-rod"],
+    [6, "06"]
   ],
   "ironbloom-09": [
-    [0, "gate-lock"],
-    [3, "aurelia-pier"],
-    [5, "ironbloom-bridge"],
-    [8, "yard-bearing"]
+    [0, "both-sides"],
+    [2, "hinge-crew"],
+    [3, "gold-pier"],
+    [4, "striker-bell"],
+    [5, "bridge-fall"],
+    [7, "crossing"],
+    [8, "tack-names"]
   ],
   "glassbone-prologue": [
-    [0, "glassbone-street"],
-    [3, "glassbone"],
-    [7, "glassbone-confession"]
+    [0, "07"],
+    [2, "borrowed-limp"],
+    [4, "bill"],
+    [6, "return-goods"],
+    [7, "search-horizon"],
+    [9, "signature"]
   ],
   "glassbone-01": [
-    [0, "glassbone-bed-twelve"],
-    [3, "glassbone-street"],
-    [6, "glassbone-intake"],
-    [10, "glassbone-return"]
+    [0, "runner-bed"],
+    [2, "saddle-dose"],
+    [3, "avenue-crack"],
+    [4, "flash-turn"],
+    [6, "touch-glass"],
+    [8, "green-memory"],
+    [9, "green-question"],
+    [10, "clear-doors"]
   ],
   "glassbone-visit-1": [
-    [0, "glassbone-street"],
-    [3, "glassbone-pharmacy"]
+    [0, "letter-hire"],
+    [2, "blocked-floor"],
+    [3, "fold-ear"],
+    [4, "drop-ear"],
+    [5, "detour"]
   ],
   "glassbone-02": [
-    [0, "glassbone"],
-    [2, "glassbone-pharmacy"],
-    [6, "glassbone-intake"],
-    [8, "glassbone-counter"]
+    [0, "frozen"],
+    [1, "night-bikes"],
+    [2, "08"],
+    [4, "mirror-return"],
+    [5, "watch-window"],
+    [6, "cart-bay"],
+    [7, "glass-rack"],
+    [8, "jaw-seal"],
+    [10, "09"],
+    [12, "hush-money"],
+    [13, "jaw-key"]
   ],
   "glassbone-03": [
-    [0, "glassbone-recovery-train"],
-    [3, "glassbone-confession"],
-    [6, "glassbone-street"]
+    [0, "index-cart"],
+    [1, "kept-ribs"],
+    [2, "empty-ribs"],
+    [3, "own-voice"],
+    [5, "licensed"],
+    [6, "two-loads"],
+    [7, "in-rib"],
+    [8, "door-row"]
   ],
   "glassbone-04": [
-    [0, "glassbone-recovery-train"],
-    [2, "ironbloom-scale"],
-    [5, "ringline-trade"],
-    [8, "glassbone-street"]
+    [0, "one-witness"],
+    [2, "freight-scale"],
+    [3, "under-train"],
+    [5, "10"],
+    [7, "zero-weight"],
+    [8, "wheel-card"],
+    [10, "card-back"]
   ],
   "glassbone-visit-2": [
-    [0, "glassbone-street"],
-    [4, "clinic-lamp"]
+    [0, "steps-check"],
+    [2, "steps-open"],
+    [3, "names-steps"],
+    [4, "shut-lid"],
+    [5, "south-lamp"]
   ],
   "glassbone-05": [
-    [0, "service-map"],
-    [3, "clinic-lamp"],
-    [6, "glassbone-confession"]
+    [0, "index-branch"],
+    [1, "gone-voice"],
+    [3, "cinema"],
+    [5, "wait-light"],
+    [6, "11"],
+    [8, "confession"]
   ],
   "glassbone-06": [
-    [0, "service-map"],
-    [2, "of-03-second-circuit"],
-    [4, "hearing-well"],
-    [7, "glassbone-confession"],
-    [9, "nine-flood"]
+    [0, "map-sea"],
+    [2, "lit-turns"],
+    [4, "groove"],
+    [5, "certificate"],
+    [6, "city-seal"],
+    [7, "private"],
+    [8, "wet-runners"],
+    [9, "nim-under"],
+    [10, "held-hand"]
   ],
   "glassbone-07": [
-    [0, "glassbone-street"],
-    [3, "glassbone-confession"],
-    [6, "glassbone-recovery-train"],
-    [10, "glassbone-market"]
+    [0, "directions"],
+    [1, "vacant"],
+    [3, "gone-street"],
+    [5, "clean-stack"],
+    [6, "forget"],
+    [8, "keep-years"],
+    [9, "message"],
+    [10, "miner-thanks"]
   ],
   "glassbone-visit-3": [
-    [0, "glassbone-confession"],
-    [2, "glassbone-street"]
+    [0, "shoe-box"],
+    [1, "last-commute"],
+    [3, "projected"],
+    [4, "dog-paper"],
+    [5, "fork-walk"],
+    [6, "dog-move"]
   ],
   "glassbone-08": [
-    [0, "hearing-escape"],
-    [2, "glassbone-core"],
-    [4, "glassbone-street"],
-    [7, "glassbone-piano"]
+    [0, "tik-locker"],
+    [2, "12"],
+    [4, "focus-card"],
+    [6, "prices"],
+    [8, "let-in"],
+    [9, "turning"]
   ],
   "glassbone-09": [
-    [0, "glassbone-core"],
-    [3, "filter-handoff"]
+    [0, "city-signal"],
+    [1, "open-doors"],
+    [3, "case-claws"],
+    [4, "book-transfer"],
+    [5, "last-sign"]
   ],
   "chitin-prologue": [
     [0, "chitin-nursery"],

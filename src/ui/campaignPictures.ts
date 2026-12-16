@@ -1,14 +1,16 @@
 import { boardBlink } from './campaignSignals.js';
 import { resolveAssetUrl } from '../engine/assetUrl.js';
 import availableStills from '../game/campaign/broadcasts/availableStills.json';
+import legacyStills from '../game/campaign/broadcasts/legacyStills.json';
 import pictureCuts from '../game/campaign/broadcasts/pictureCuts.json';
 import type { BroadcastRecording } from '../game/campaign/broadcasts/recordings.js';
 
+const legacy = new Set<string>(legacyStills);
 const installed = new Set(availableStills);
 const plans = pictureCuts as unknown as Readonly<Record<string, readonly (readonly [number, string])[]>>;
 
 export function storyArt(name: string): string {
-  return resolveAssetUrl('./assets/campaign/broadcasts/' + name + '.jpg');
+  return resolveAssetUrl('./assets/campaign/broadcasts/' + name + (legacy.has(name) ? '.jpg' : '.webp'));
 }
 
 // Anchor pictures to spoken phrases, never to an independent wall timer.

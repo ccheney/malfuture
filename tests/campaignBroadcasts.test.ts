@@ -25,7 +25,7 @@ import {
   type BroadcastStageResolutionOptions,
   type ResolvedBroadcastScript,
 } from '../src/game/campaign/broadcasts/index.js';
-import { timedPictures } from '../src/ui/campaignPictures.js';
+import { storyArt, timedPictures } from '../src/ui/campaignPictures.js';
 import sceneCuts from '../src/game/campaign/broadcasts/sceneCuts.json';
 import pictureCuts from '../src/game/campaign/broadcasts/pictureCuts.json';
 import installed from '../src/game/campaign/broadcasts/availableStills.json';
@@ -786,7 +786,7 @@ test('each command has an English prologue, nine chapters, three outings and int
         id
       );
     }
-    assert.ok(readFileSync(join(ROOT, 'assets/campaign/broadcasts', command + '.jpg')).length > 10000);
+    assert.ok(readFileSync(join(ROOT, 'assets/campaign/gallery', command + '-menu.webp')).length > 10000);
   }
 });
 
@@ -825,11 +825,11 @@ test('briefings show both lists without disclosures and only a lost transmission
 
 test('all campaign still changes use speech cues, and missing art never interrupts the track', () => {
   const planned = new Set(Object.values(pictureCuts).flatMap((entries) => entries.map((entry) => String(entry[1]))));
-  assert.equal(planned.size, 137);
+  assert.equal(planned.size, installed.length);
   assert.deepEqual(planned, new Set(installed));
   for (const stem of installed) {
     assert.ok(planned.has(stem));
-    assert.ok(readFileSync(join(ROOT, 'assets/campaign/broadcasts', stem + '.jpg')).length > 20000);
+    assert.ok(readFileSync(join(ROOT, storyArt(stem))).length > 20000);
   }
   assert.equal(Object.keys(pictureCuts).length, 134);
   assert.deepEqual(Object.keys(sceneCuts).sort(), Object.keys(pictureCuts).sort());

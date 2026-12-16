@@ -3,7 +3,7 @@ import { test } from 'vite-plus/test';
 import { CAMPAIGN_CATALOG } from '../src/game/campaign/catalog.js';
 import { missionClosingScenes } from '../src/ui/campaignStory.js';
 import { sceneTrack } from '../src/game/campaign/broadcasts/recordings.js';
-import { CampaignPictures, timedPictures } from '../src/ui/campaignPictures.js';
+import { CampaignPictures, storyArt, timedPictures } from '../src/ui/campaignPictures.js';
 import { createFakeElement } from './testDom.js';
 
 function player() {
@@ -101,7 +101,7 @@ test('all 45 missions warm exactly the first pair of their closing cut, includin
       ].slice(0, 2);
       assert.deepEqual(
         names(),
-        expected.map((art) => art + '.jpg'),
+        expected.map((art) => storyArt(art).split('/').at(-1)),
         mission.id
       );
       assert.equal(images.length, 2);
@@ -111,7 +111,7 @@ test('all 45 missions warm exactly the first pair of their closing cut, includin
       assert.equal(layer.children.length, 0);
       pictures.show(sceneTrack(scenes[0].id, scenes[0].commandId), 0, scenes[0].art, scenes[1]?.id, scenes[2]?.id);
       assert.equal(layer.firstElementChild, images[0].element);
-      assert.equal(names().filter((name) => name === expected[1] + '.jpg').length, 1);
+      assert.equal(names().filter((name) => name === storyArt(expected[1]).split('/').at(-1)).length, 1);
       pictures.clear();
     }
   }
