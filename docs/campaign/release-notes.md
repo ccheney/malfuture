@@ -18,7 +18,9 @@ See the [live integration review](integration-review.md) for measured mission ti
 
 ### What's New
 
-- **Field orders.** Nineteen chapters have new tasks. Bid for the Glassbone racks, use a Grazer to clear a crossing, or split the crew between two Rustborn lifting drums.
+- **Chapter opponents.** The forces on each street now follow the story. On Slag Delta, Ironbloom meets the Chitin colony and the Covenant faces Ironbloom surveyors.
+- **The Weight of a Ship.** The two quarry loaders can be destroyed or captured. Put a unit on a terrace to switch on the survey camera. Keep one of the two cutter wagons working at the spillway.
+- **Returning to a mission.** Older checkpoints in changed chapters offer a restart from that chapter’s briefing. Returning to the command desk keeps the checkpoint. Completed chapters stay complete.
 - **Faction guides.** Select Guide for a lesson specific to the chapter. When you build your first base, look for sites near your Yard. In Ironbloom, a nearby turbine speeds up training at the bunker.
 - **Word from the district.** Optional requests show what the crew can offer. Look for a message from the people you met in the next briefing.
 
