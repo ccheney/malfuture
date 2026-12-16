@@ -11179,29 +11179,51 @@
       "styleReference": "03"
     },
     {
-      "file": "nine-evacuation.webp",
+      "file": "w-boarding.webp",
       "name": "of-01-red-bathing-cap · 6",
-      "sourceFile": "Now_inside_the_tram_going_downhill._Long_view_through_the_cei_74400b30-f02c-421e-8b4d-6c389c230e8e_1.png",
-      "sourceSha256": "60842eb6eb580cf72c17290946080300f6fcffc3f9e2bd232a3f12cfdb366559",
+      "sourceFile": "ccheney_SpaceX_Starship_redesigned_as_a_gigantic_far_future_p_95aba9c0-bf8d-4d3b-a7f8-e29d5f02e7a0_2.png",
+      "sourceSha256": "f298bab9fe8d7efbd6a43051b1552c28d756e887f31cd6c685ef4560ffc6cb63",
       "dimensions": [
         2944,
         1648
       ],
-      "job": "74400b30-f02c-421e-8b4d-6c389c230e8e",
-      "variant": 1,
+      "job": "95aba9c0-bf8d-4d3b-a7f8-e29d5f02e7a0",
+      "variant": 2,
+      "group": "world",
+      "shot": "w-boarding",
+      "scene": "of-01-red-bathing-cap",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [],
+      "direction": "A stream of passengers crosses the amber boarding bridge to one vast stainless-steel starship. The rails, people and neighboring towers set its scale. The boy and mother are still on the tram.",
+      "prompt": "SpaceX Starship, redesigned as a gigantic far future passenger spacecraft on a port launch pad. The starship is five times taller than the surrounding high rise buildings. Three-quarter view, single huge broad rounded stainless steel bullet nose, swept black forward flaps, enormous angular swept black tail fins, black tiled belly, rows upon rows of glowing cabin windows. Brilliant morning sun gleams on SILVER metal. Several slim orange glass passenger bridges from terminal to starship. A line of hundreds of tiny travelers, barely visible specks. Tiny commuter trains at its foot. Dry dock on seawall, dense cyberpunk megacity and blue water. Low viewpoint. Bright blue sky. Single widescreen still from a grounded cel-shaded 3D cyberpunk game, fine dark ink outlines, crisp two-step graphic shadows, atmospheric depth, restrained palette. --v 9 --ar 16:9 --hd --raw --no Saturn V, stripes, separate boosters, pods, stages, shuttle, retro, NASA, logos, text, lettering, ocean liners, boats, sails, anime, photo, collage, watermark",
+      "sha256": "e43739e8b50c414f6f262a7e2fe6f1b85281f24a95f2fa1f287cc393f2bfa031",
+      "styleReference": "w-platform"
+    },
+    {
+      "file": "nine-evacuation.webp",
+      "name": "of-01-red-bathing-cap · 7",
+      "sourceFile": "ccheney_INSIDE_the_crowded_teal_tram._Long_diagonal_view_down_f3219534-3d7f-4718-bd0c-7d3798944048_3.png",
+      "sourceSha256": "917573fd128a138e5a17ce4809f951fc7e08c541e3a546681df03344d5d6a58c",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f3219534-3d7f-4718-bd0c-7d3798944048",
+      "variant": 3,
       "group": "world",
       "shot": "w-evacuation",
       "scene": "of-01-red-bathing-cap",
-      "firstCue": 5,
+      "firstCue": 6,
       "endCueExclusive": 8,
       "references": [
-        "family",
-        "tram"
+        "~w-chair",
+        "~w-boarding"
       ],
-      "direction": "Now inside the tram going downhill. Long view through the ceiling straps of a packed teal carriage full of human families and bundled bedding. The mother helps her little boy squeeze along the aisle. Wooden chair legs overhead and huge white evacuation ships beyond the wet windows",
-      "prompt": "Now inside the tram going downhill. Long view through the ceiling straps of a packed teal carriage full of human families and bundled bedding. The mother helps her little boy squeeze along the aisle. Wooden chair legs overhead and huge white evacuation ships beyond the wet windows. The Vesper coast. Tightly layered industrial megacity, seaworn municipal enamel, pale sea light on iron. Mother in a long dark petrol coat with tied-back hair. A little boy in a mustard hood and black rubber boots reaches to her hip.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism",
-      "sha256": "09b7801a80354bef5a0a4d4c90b66afe92ca03bc1503f76390affc454d7ba44d",
-      "styleReference": "03"
+      "direction": "Standing room on the Nine. The little boy in his yellow hood holds his mother’s hand. Through the window a great silver passenger ship stands at the end of the lit bridge.",
+      "prompt": "INSIDE the crowded teal tram. Long diagonal view down the aisle over the shoulders of many standing passengers and bundles, warm brass poles, ceiling straps. On left the SAME small boy with the mustard yellow hood UP holding his mother’s hand as they squeeze through. She has tied dark hair, long black petrol coat. Right, beyond the broad rain streaked WINDOWS the SAME gigantic polished silver passenger starship is docked across the harbor. It DWARFS the apartment towers at its base. Rounded silver nose with small dark side fins, bands of amber windows. The tram is traveling down to the terminal. A wide interior scene with people. Cool blue daylight outside, warm amber inside. Single widescreen still from a grounded cel-shaded 3D cyberpunk game, fine dark ink outlines, crisp two-step graphic shadows, atmospheric depth, restrained palette. --v 9 --ar 16:9 --hd --raw --no Saturn V, stripes, separate boosters, pods, stages, shuttle, retro, NASA, logos, text, lettering, ocean liners, boats, sails, anime, photo, collage, watermark",
+      "sha256": "2f16defc87f374fccd4839cf3061e7da604e36fc02f6aa21018a5e2628c14fe5",
+      "styleReference": "w-platform"
     },
     {
       "file": "nine-chair.webp",
@@ -11376,13 +11398,13 @@
     {
       "file": "w-launch.webp",
       "name": "of-02-municipal-pool · 4",
-      "sourceFile": "From_the_moving_tram_looking_steeply_UP_through_a_high_side_w_8b62f5ca-3b44-462f-8b13-a115965ffa5e_1.png",
-      "sourceSha256": "0876d0f001f0aa0dcac8e9cc5e9be2d45279e348be79b94b92b8e481d35dc456",
+      "sourceFile": "ccheney_A_boys_eye_view_looking_steeply_UP_through_the_rain-s_79a748b8-7aab-464a-9afb-22e6e6757a69_1.png",
+      "sourceSha256": "a912cf174b17252d4ff076654c1b04d0a44090b60d4ed616696c424da116f642",
       "dimensions": [
         2944,
         1648
       ],
-      "job": "8b62f5ca-3b44-462f-8b13-a115965ffa5e",
+      "job": "79a748b8-7aab-464a-9afb-22e6e6757a69",
       "variant": 1,
       "group": "world",
       "shot": "w-launch",
@@ -11390,12 +11412,12 @@
       "firstCue": 3,
       "endCueExclusive": 4,
       "references": [
-        "@skimmer-angle"
+        "~flight-study"
       ],
-      "direction": "From the moving tram looking steeply UP through a high side window. A single towering ivory evacuation ship climbs vertically from the harbor on three gigantic orange plumes. Glass rattling in its rubber seal, sharp droplets on the glass trembling against bright morning sky. Only the very tips of old harbor cranes below. No pier or crowd",
-      "prompt": "From the moving tram looking steeply UP through a high side window. A single towering ivory evacuation ship climbs vertically from the harbor on three gigantic orange plumes. Glass rattling in its rubber seal, sharp droplets on the glass trembling against bright morning sky. Only the very tips of old harbor cranes below. No pier or crowd. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
-      "sha256": "7d8f05a4870c13c932012d3409f9ccd4910a7d9b2d5c3fa19cb200916e557733",
-      "styleReference": "03"
+      "direction": "Through the glass at the boy’s eye level. The enormous single-hull passenger starship clears the skyline. The shaking glass and the wave in the baths follow the same impulse.",
+      "prompt": "A boy’s eye view looking steeply UP through the rain-spattered WINDOW of a moving tram. Retain the same gigantic polished silver passenger starship rising above the cyberpunk harbor on brilliant white exhaust, towering over apartment rooftops with enormous rolling steam clouds below. The new camera is right against glass. A few large clear vibrating raindrops and black rubber window seal in the extreme foreground, dark worn teal metal tram window framing only the outer corners. The silver hull with forward flaps and dark swept tail fins fills most of the height of the frame. Molten gold morning light on one side. Keep entire vessel visible. No people. Single widescreen still from a grounded cel-shaded 3D cyberpunk game, fine dark ink outlines, crisp two-step graphic shadows, atmospheric depth, restrained palette. --v 9 --ar 16:9 --hd --raw --no Saturn V, stripes, separate boosters, pods, stages, shuttle, retro, NASA, logos, text, lettering, ocean liners, boats, sails, anime, photo, collage, watermark",
+      "sha256": "8c0cdd38870b3938c0d84a61992d0ad8feeb25b07f05ffdfd0b9751b280c40a8",
+      "styleReference": "w-platform"
     },
     {
       "file": "w-wave.webp",
@@ -11472,23 +11494,27 @@
     {
       "file": "p-ship.webp",
       "name": "of-03-second-circuit · 3",
-      "sourceFile": "Departure_from_Vesper._Seen_from_behind_the_last_families_sti_ca6b8ef0-e58c-48b5-aff0-fe52a78a0a83_2.png",
-      "sourceSha256": "47b225e35868cde2db22393023ca51c87ba2599a767246934494e1753bab2f0a",
+      "sourceFile": "ccheney_Extreme_wide_night_landscape._Families_in_silhouette__c9d3387a-42a8-42f3-95df-7561d1cb596d_1.png",
+      "sourceSha256": "893ba279b92bfefbf917284f2d9e3c08712efb9b5bef34c2fba62ab66626a6a9",
       "dimensions": [
         2944,
         1648
       ],
-      "job": "ca6b8ef0-e58c-48b5-aff0-fe52a78a0a83",
-      "variant": 2,
+      "job": "c9d3387a-42a8-42f3-95df-7561d1cb596d",
+      "variant": 1,
       "group": "world",
       "shot": "p-ship",
       "scene": "of-03-second-circuit",
       "firstCue": 2,
       "endCueExclusive": 4,
-      "references": [],
-      "direction": "Up on the pier, the families who couldn't get aboard stood watching the lights of the ship get smaller.",
-      "prompt": "Departure from Vesper. Seen from behind the last families still waiting on a storm-swept concrete ferry pier amid dense cyberpunk towers. Tiny human figures and suitcases silhouetted by the thrusters of one huge interstellar colony ship ascending out of the harbor into the cloud ceiling, carrying human evacuees. In the foreground a small dark-haired little girl in a deep vermilion red raincoat beside her father in a charcoal work coat watches the disappearing lights in the sky. Dejection and scale. Human-era memory. One landscape film still. A grounded cinematic cel-shaded 3D illustration with crisp ink contours, fine worn material detail, hard graphic steps of shadow and splashes of amber reflected in blue-green rain. Lived-in industrial cyberpunk port of Vesper, dense vertical city infrastructure and suspended tram lines. Restrained acting, realistic proportions. Full bleed edge to edge. --v 9 --ar 16:9 --hd --raw --no anime, manga, expressive cartoon faces, speech bubbles, writing, captions, subtitles, lettering, logos, borders, collage, photorealism",
-      "sha256": "8afadbbbeec6a970519eb4d74b890e2b1d87ea1a283d8f021842f1d8ca9f377c"
+      "references": [
+        "~p-cranes",
+        "~flight-study"
+      ],
+      "direction": "Years later on the last night, a girl in a red coat holds her father’s hand. The ship’s lights rise high over the cranes. Only after this does she turn to wave to May.",
+      "prompt": "Extreme wide night landscape. Families in silhouette with suitcases are stranded on the wet concrete quay, looking up into the night sky. From behind a father in a dark long overcoat and a little girl in a red raincoat stand at lower left, holding hands with both arms DOWN. The tiny remote starship is now a spark, very far away. A long thin vertical trail of golden light climbs from the harbor through a break in thick clouds, the polished silver starship itself just a speck at the top. Lights reflected across water. Blue black rain. Amber gantry lights of the distant industrial skyline and empty passenger bridges at the edge of the bay. Melancholy. Keep the sky wide and the ship SMALL in the frame. Single widescreen still from a grounded cel-shaded 3D cyberpunk game, fine dark ink outlines, crisp two-step graphic shadows, atmospheric depth, restrained palette. --v 9 --ar 16:9 --hd --raw --no Saturn V, stripes, separate boosters, pods, stages, shuttle, retro, NASA, logos, text, lettering, ocean liners, boats, sails, anime, photo, collage, watermark",
+      "sha256": "4d9650529a6d50d87caf8c9e44e8f4cfc7e85d298e083dfc35595d72987870ec",
+      "styleReference": "w-platform"
     },
     {
       "file": "p-wave.webp",
@@ -11896,26 +11922,26 @@
     {
       "file": "w-rubbing.webp",
       "name": "of-05-five-waiting-vehicles · 2",
-      "sourceFile": "Low-angle_view_of_a_pencil_rubbing_held_vertically_UP_TO_THE__ee4eef29-59e2-4353-b487-70d2d65c259d_2.png",
-      "sourceSha256": "a70aad08b308e27b40af18fc0254d48a65cfe7e5316d0c4b71d24ef0f86ea1b7",
+      "sourceFile": "ccheney_Turn_the_view_over_onto_the_wet_hood_of_a_parked_blue_a36e4716-d6f4-4b1c-98f2-961a0faaabeb_0.png",
+      "sourceSha256": "143a0249fb2b855a6fcf9d66f191bb941d6711f85d9e9b3c222bbc5770581749",
       "dimensions": [
         2944,
         1648
       ],
-      "job": "ee4eef29-59e2-4353-b487-70d2d65c259d",
-      "variant": 2,
+      "job": "a36e4716-d6f4-4b1c-98f2-961a0faaabeb",
+      "variant": 0,
       "group": "world",
       "shot": "w-rubbing",
       "scene": "of-05-five-waiting-vehicles",
       "firstCue": 1,
       "endCueExclusive": 2,
       "references": [
-        "@nine-angle"
+        "~w-ticket"
       ],
-      "direction": "Low-angle view of a pencil rubbing held vertically UP TO THE SKY by two blue articulated metal fingertips against white cloud and high city towers. JUST ONE thin transparent tracing with a graphite black bell symbol on it, curling in a breeze on the pier. Four other machine witnesses in silhouette clustered below. Absolutely no desk, no tram, no die, no metal ticket. BACKLIT through translucent paper",
-      "prompt": "Low-angle view of a pencil rubbing held vertically UP TO THE SKY by two blue articulated metal fingertips against white cloud and high city towers. JUST ONE thin transparent tracing with a graphite black bell symbol on it, curling in a breeze on the pier. Four other machine witnesses in silhouette clustered below. Absolutely no desk, no tram, no die, no metal ticket. BACKLIT through translucent paper. Entirely new viewpoint. Cinematic industrial linework, authentic machinery.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
-      "sha256": "4356b9bc5ca4e9093b26c055a77301f40df16480040c8d0a7e59735c2431125c",
-      "styleReference": "03"
+      "direction": "The bell is a graphite mark beside the ticket holes. Two machines bend over the small tracing. The original stays aboard the tram.",
+      "prompt": "Turn the view over onto the wet hood of a parked blue courier motorcycle on the pier. Tight overhead detail, a small strip of translucent tracing paper only the width of a machine palm lying flat on navy paint. The paper is a graphite rubbing of a narrow paper tram ticket. A single tiny clear black silhouette of a traditional dangling service bell with a clapper is picked out in graphite beside a neat line of six round punch holes. A blue articulated mechanical fingertip points to the little bell as an orange enamel robot hand holding a stubby charcoal pencil stops rubbing. Pale daylight on wet paint, background dissolves into soft industrial detail. A discovery shared by two rivals. The tiny graphite mark is the heart of the picture. Grounded cel-shaded 3D cyberpunk game illustration, fine inked contours and two stepped shadow values. One wide cinematic shot, quiet lower fifth. --v 9 --ar 16:9 --hd --raw --no letters, words, logos, captions, watermark, montage, collage, anime, photorealism, flags, banners, giant bell, metal bell, tall pole, watercraft, human skin, text, numbers",
+      "sha256": "ba9967c4ac060078df0d35fabccd8f2f90e09746051fd8af8545393c0441b2c1",
+      "styleReference": "p-wave"
     },
     {
       "file": "w-kite.webp",
@@ -12042,26 +12068,26 @@
     {
       "file": "w-vesper.webp",
       "name": "of-06-intact-vesper-two-notes · 3",
-      "sourceFile": "The_entire_distant_planet_Vesper_viewed_from_deep_space_a_sim_d049e501-44e4-4ed7-ae0f-f6ef9969ee33_1.png",
-      "sourceSha256": "b0af454704ad6d66696f9b0af665784d11d92fb06f171a8f3a13019401c934b2",
+      "sourceFile": "ccheney_Pull_very_far_back_into_black_space_to_show_the_entir_dd9dc1c7-621b-4529-8c27-fe4c0e926d6a_2.png",
+      "sourceSha256": "0df99068783c5083156721b4d6831cb835392040e254ac71abd9ee649ae29d91",
       "dimensions": [
         2944,
         1648
       ],
-      "job": "d049e501-44e4-4ed7-ae0f-f6ef9969ee33",
-      "variant": 1,
+      "job": "dd9dc1c7-621b-4529-8c27-fe4c0e926d6a",
+      "variant": 2,
       "group": "world",
       "shot": "w-vesper",
       "scene": "of-06-intact-vesper-two-notes",
       "firstCue": 2,
       "endCueExclusive": 4,
       "references": [
-        "@aurelia-court-angle"
+        "~z-vesper"
       ],
-      "direction": "The entire distant planet Vesper viewed from deep space: a simple full round blue ocean planet covered with soft bands of cobalt sea, swirls of huge white weather systems and a slender luminous pale atmosphere, floating surrounded by vast pitch-black space with very few stars. City lights only as faint pinpricks near the night shore. Its silhouette perfectly intact. No holes, no orange, no circles on the surface or rings or craters or islands",
-      "prompt": "The entire distant planet Vesper viewed from deep space: a simple full round blue ocean planet covered with soft bands of cobalt sea, swirls of huge white weather systems and a slender luminous pale atmosphere, floating surrounded by vast pitch-black space with very few stars. City lights only as faint pinpricks near the night shore. Its silhouette perfectly intact. No holes, no orange, no circles on the surface or rings or craters or islands. Entirely new viewpoint. Cinematic industrial linework, authentic machinery.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
-      "sha256": "49de1afe17195bce2ce70adf3d1535bb78097765ca203bf012aa709adbc1b956",
-      "styleReference": "03"
+      "direction": "Vesper before the fracture. One intact polar shelf, a faint band of coast lights and the ocean that answers the Nine.",
+      "prompt": "Pull very far back into black space to show the entire ROUND planet Vesper before any disaster, floating against a meager field of stars. A small solid unbroken cap of white polar ice high on a vast deep blue ocean, thin scattered wisps of storm clouds spiraling over blue seas and scattered rocky coastal islands. A few tiny warm dots on the curving coastline as night falls. Strong diagonal terminator and luminous thin cyan atmosphere. Full circular silhouette, lots of black all around. View from a different angle, 3/4 daylight, perfectly smooth ocean. The ice is intact. Grounded cel-shaded 3D cyberpunk game illustration, fine inked contours and two stepped shadow values. One wide cinematic shot, quiet lower fifth. --v 9 --ar 16:9 --hd --raw --no letters, words, logos, captions, watermark, montage, collage, anime, photorealism, fissures, cracks, fractures, lava, stripes, horizontal bands, Jupiter, rings, spacecraft, people",
+      "sha256": "df3d258c3888810de99655fa9ddccdeec823de47cfd10a4dceb8f8561e550579",
+      "styleReference": "p-wave"
     },
     {
       "file": "w-resonator.webp",
@@ -12260,13 +12286,13 @@
     {
       "file": "w-then.webp",
       "name": "b1-03-second-note-hum · 1",
-      "sourceFile": "Archival_sweeping_view_before_the_flood_at_sunset._Twin_coppe_b0896f9b-dc39-48b5-a71a-127c8ffce53d_0.png",
-      "sourceSha256": "0dc2b87d97abde785233cd847223a56809dbd8b2ec55b895cc7353b6050e0a38",
+      "sourceFile": "ccheney_Old_film_of_the_Vesper_departure_chime._Wide_waterfro_b200a937-e416-4523-b7c2-e9a65322dbad_0.png",
+      "sourceSha256": "0e4afe5cd3e4dc1d42f6a2c9a74c9e5c7b7f26d273efe068dcf92cb5340ae368",
       "dimensions": [
         2944,
         1648
       ],
-      "job": "b0896f9b-dc39-48b5-a71a-127c8ffce53d",
+      "job": "b200a937-e416-4523-b7c2-e9a65322dbad",
       "variant": 0,
       "group": "world",
       "shot": "w-then",
@@ -12274,12 +12300,13 @@
       "firstCue": 0,
       "endCueExclusive": 2,
       "references": [
-        "spire"
+        "~w-third",
+        "~w-boarding"
       ],
-      "direction": "Archival sweeping view before the flood at sunset. Twin copper sound towers above crowded rail platforms catch the light in turn. Departure ships stand upright at the intact old seafront. Faded orange emulsion and a little dust in the sky",
-      "prompt": "Archival sweeping view before the flood at sunset. Twin copper sound towers above crowded rail platforms catch the light in turn. Departure ships stand upright at the intact old seafront. Faded orange emulsion and a little dust in the sky. The Vesper coast. Tightly layered industrial megacity, seaworn municipal enamel, pale sea light on iron.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
-      "sha256": "f727673f5cff603a5d1b7fc8a7d06d16017daec1c9b3c5e3a12c03a533927982",
-      "styleReference": "03"
+      "direction": "A pre-flood sunset. Two copper resonators face the towering silver transport across the water. The passenger bridge leads out from the city.",
+      "prompt": "Old film of the Vesper departure chime. Wide waterfront panorama. Two copper sound towers, tapered cylindrical municipal towers with round bell-like acoustic crowns, stand together on the LEFT of the busy coastal rail terminal. On RIGHT the same enormous stainless-steel passenger starship stands vertically on its dry launch pad. The silver body towers five times higher than the copper towers, tiny amber windows round the nose, black swept fins. People like grains of sand along the illuminated passenger bridge. Water separates the terminal and the towers. Layered futuristic city skyline. Golden orange sunset light. Entirely exterior, aircraft stationary, no exhaust. Single widescreen still from a grounded cel-shaded 3D cyberpunk game, fine dark ink outlines, crisp two-step graphic shadows, atmospheric depth, restrained palette. --v 9 --ar 16:9 --hd --raw --no Saturn V, stripes, separate boosters, pods, stages, shuttle, retro, NASA, logos, text, lettering, ocean liners, boats, sails, anime, photo, collage, watermark",
+      "sha256": "b717244e8e340bd644da1db2cca48531b0f0fc7e533821d4d336f4c8d90223fe",
+      "styleReference": "w-platform"
     },
     {
       "file": "w-third.webp",
@@ -14503,27 +14530,26 @@
     {
       "file": "w-empty-dock.webp",
       "name": "b3-03-baths-testimony · 12",
-      "sourceFile": "Night_of_the_last_evacuation._Through_the_open_side_doors_of__dc5ced55-8325-480d-8776-c083ed1cc062_1.png",
-      "sourceSha256": "1d55cd63a0e3119eddb93df599e9cd12bcdd61cd43c512459002651a59c913c6",
+      "sourceFile": "ccheney_Late_arrivals_at_an_abandoned_orbital_launch_pad._Fro_cc704645-8fb3-42df-8975-8ccfc94de517_0.png",
+      "sourceSha256": "aa9a585901a1c6df0c09c786a15f0de02cee07d3754a996bae31dcc7b71b7093",
       "dimensions": [
         2944,
         1648
       ],
-      "job": "dc5ced55-8325-480d-8776-c083ed1cc062",
-      "variant": 1,
+      "job": "cc704645-8fb3-42df-8975-8ccfc94de517",
+      "variant": 0,
       "group": "world",
       "shot": "w-empty-dock",
       "scene": "b3-03-baths-testimony",
       "firstCue": 11,
       "endCueExclusive": 13,
       "references": [
-        "tram",
-        "p-ship"
+        "~p-cranes"
       ],
-      "direction": "Night of the last evacuation. Through the open side doors of a newly arrived tram human families with bedding stare down an impossibly empty steel gangway. Slack mooring lines hang over the sea, only distant fading lights above the clouds",
-      "prompt": "Night of the last evacuation. Through the open side doors of a newly arrived tram human families with bedding stare down an impossibly empty steel gangway. Slack mooring lines hang over the sea, only distant fading lights above the clouds. The Vesper coast. Tightly layered industrial megacity, seaworn municipal enamel, pale sea light on iron.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism",
-      "sha256": "dd915ff3fc9aaf72648bf752855e91d3ec9f1d139dd7bfa71b1706d59ddcbb28",
-      "styleReference": "03"
+      "direction": "At the hearing, remember the families who arrived too late. An empty launch tower still burns with amber light beside the water.",
+      "prompt": "Late arrivals at an abandoned orbital launch pad. From just inside the open doors of a dark teal municipal tram, silhouettes of several human evacuees with suitcases framed against cold floodlights. They have arrived too late. Their gaze leads across a huge rain-wet apron at the water’s edge toward an EMPTY space rocket launch gantry. A tall illuminated orange lattice service tower, retracted multi-level boarding arms pointing into empty sky, vacant circular blast well with pale residual steam drifting out to sea. Black harbor water beyond. Distant towers of a cyberpunk city. Night of the evacuation. Emptiness where the passenger rocket should have been, absolutely no spacecraft in view. Single full-bleed still for a grounded cel-shaded 3D cyberpunk game. Fine ink contours, two crisp shadow steps, worn industrial detail, strong silhouettes and atmospheric depth. Unobtrusive lower fifth. --v 9 --ar 16:9 --hd --raw --no ocean liner, cruise ship, boats, yacht, ferry, nautical funnels, sails, lettering, logos, watermark, montage, collage, anime, photorealism, rockets, ships",
+      "sha256": "97f03002143388dd575faf1068a0a58fdc9c8ccd19618095510da57f9065d7ef",
+      "styleReference": "p-wave"
     },
     {
       "file": "w-ila.webp",
@@ -21142,6 +21168,23 @@
     "source": "The style plates are identified by their approved pilot shot number. Original designs and model views are catalogued in art/Bible/References.json."
   },
   "sourceNotes": {
-    "~651d0e27-float": "651d0e27-582e-4313-9796-22e6c98ad3dc / 2"
+    "~651d0e27-float": "651d0e27-582e-4313-9796-22e6c98ad3dc / 2",
+    "~p-cranes": "10942e3c-6ce7-4c94-ba23-95e5f0e89aff / 2",
+    "~w-ticket": "90887213-06d0-463b-bc0e-0dd203fba9d7 / 2",
+    "~z-vesper": "b864ebed-445e-421c-a834-ac12d222b122 / 3",
+    "~w-chair": "82f478a9-58fb-448e-a65c-be60ea876d9c / 2",
+    "~w-boarding": "95aba9c0-bf8d-4d3b-a7f8-e29d5f02e7a0 / 2",
+    "~w-third": "c4111f7a-0d2f-4188-8c21-d6b22c98375b / 1",
+    "~flight-study": "f5fc5520-0f25-4d4c-9179-6336084dd031 / 0"
+  },
+  "studies": {
+    "flight-study": {
+      "job": "f5fc5520-0f25-4d4c-9179-6336084dd031",
+      "variant": 0,
+      "prompt": "Gigantic chrome passenger starship soaring vertically above a sprawling cyberpunk coastal city at sunrise. Dramatic worm’s eye view. One enormous continuous mirror silver fuselage modeled after SpaceX Starship, visible large dark swept-back fins at the base, small forward canards, many rows of little warm passenger windows, dark heat tiles curving along its side, tapering rounded nose. Its broad base glows with searing white exhaust. A dense white launch cloud engulfs tiny skyscrapers and waterfront railways far beneath. The entire ship is clearly visible, wide at the shoulders, immense. Golden sunlight on one side, clear deep blue sky. Single widescreen still from a grounded cel-shaded 3D cyberpunk game, fine dark ink outlines, crisp two-step graphic shadows, atmospheric depth, restrained palette. --v 9 --ar 16:9 --hd --raw --no Saturn V, stripes, separate boosters, pods, stages, shuttle, retro, NASA, logos, text, lettering, ocean liners, boats, sails, anime, photo, collage, watermark",
+      "styleReference": "w-platform",
+      "sha256": "5022bb6e8d3d9385d2156bdd78e8accd3e76d5794f747deb284159e6c917acad",
+      "sourceFile": "ccheney_Gigantic_chrome_passenger_starship_soaring_vertically_f5fc5520-0f25-4d4c-9179-6336084dd031_0.png"
+    }
   }
 }

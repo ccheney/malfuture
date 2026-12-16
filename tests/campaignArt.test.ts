@@ -18,6 +18,7 @@ type Picture = {
   scene: string;
   job: string;
   references: string[];
+  styleReference?: string;
 };
 const read = (name: string) => JSON.parse(readFileSync(join(root, name), 'utf8'));
 const ledger: Picture[] = read('docs/campaign/visual-provenance.json').images;
@@ -52,7 +53,8 @@ test('every cinematic cut resolves to the checked-in art it was reviewed against
     assert.deepEqual(dimensions, r.dimensions, name);
     assert.deepEqual(dimensions, [2944, 1648], name);
     // These original establishing shots are themselves the design references.
-    if (!['p-sella.webp', 'p-west.webp', 'p-signal.webp', 'p-cranes.webp', 'p-ship.webp'].includes(name))
+    if (name === 'w-boarding.webp') assert.equal(r.styleReference, 'w-platform');
+    else if (!['p-sella.webp', 'p-west.webp', 'p-signal.webp', 'p-cranes.webp'].includes(name))
       assert(r.references.length, name);
   }
   for (const [scene, plan] of Object.entries(pictureCuts)) {

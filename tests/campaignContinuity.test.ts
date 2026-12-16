@@ -158,6 +158,30 @@ test('opposite witnesses keep the same actors on the moving train, scale camera 
   cueShot('rustborn-09', 'polished flank', '30', 'sunday', 'skimmer');
 });
 
+test('the boarding gantry and departure chime share the launch vehicle across both eras', () => {
+  const terminal = cueShot('of-01-red-bathing-cap', 'off Vesper', 'w-boarding');
+  const reference = '~' + terminal.shot;
+  const family = cueShot('of-01-red-bathing-cap', 'kitchen chairs', 'w-chair');
+  cueShot('of-01-red-bathing-cap', 'ran down to the docks', 'w-evacuation', reference, '~' + family.shot);
+  cueShot('of-02-municipal-pool', 'a ship went up', 'w-launch', '~flight-study');
+  const finalDeparture = cueShot('of-03-second-circuit', 'lights of the ship', 'p-ship', '~flight-study');
+  const wave = cueShot('of-03-second-circuit', 'waved at a passing bus', 'p-wave');
+  assert.equal(finalDeparture.endCueExclusive, wave.firstCue);
+  cueShot('b1-03-second-note-hum', 'towers used to play', 'w-then', reference, '~w-third');
+  cueShot('of-05-five-waiting-vehicles', 'little mark punched', 'w-rubbing', '~w-ticket');
+  cueShot('of-06-intact-vesper-two-notes', 'under the sea', 'w-vesper', '~z-vesper');
+
+  // The witnesses describe the same empty pier with five different clocks.
+  for (const command of CAMPAIGN_COMMAND_ORDER) {
+    const track = sceneTrack('b3-03-baths-testimony', command);
+    const cue = track.cues.find((line) => line.text.includes('ships left early'))!;
+    const art = timedPictures(track).findLast((frame) => frame.startMs <= cue.startMs)!.art;
+    const pier = playedShot(art);
+    assert.equal(pier.shot, 'w-empty-dock');
+    assert.deepEqual(pier.references, ['~p-cranes']);
+  }
+});
+
 test('the same driver returns after the flood and Night Service has one shared face', () => {
   cueShot('of-01-red-bathing-cap', 'night shift', 'w-red-bathing-cap', 'nine-driver');
   cueShot('of-01-red-bathing-cap', 'cap on the mirror', 'w-mirror', 'nine-driver');

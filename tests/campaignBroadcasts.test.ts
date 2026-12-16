@@ -867,11 +867,13 @@ test('all campaign still changes use speech cues, and missing art never interrup
   }
   const opening = sceneTrack('of-01-red-bathing-cap');
   const frames = timedPictures(opening, planned);
-  assert.equal(frames.length, 10);
+  assert.equal(frames.length, 11);
   assert.deepEqual(
-    frames.slice(0, 5).map((f) => f.art),
-    ['nine-platform', 'nine-running', 'nine-hood', 'nine-brake', 'nine-evacuation']
+    frames.slice(0, 7).map((f) => f.art),
+    ['nine-platform', 'nine-running', 'nine-hood', 'nine-brake', 'w-boarding', 'nine-evacuation', 'nine-chair']
   );
+  assert.equal(frames[4].startMs, opening.cues.find((c) => c.text.includes('taking people off Vesper'))!.startMs);
+  assert.equal(frames[5].startMs, opening.cues.find((c) => c.text.includes('ran down to the docks'))!.startMs);
   const inside = frames.find((f) => f.art === 'of-01-red-bathing-cap')!;
   assert.equal(inside.startMs, opening.cues.find((c) => c.speaker === 'Number Nine Driver')!.startMs);
   assert.equal(
