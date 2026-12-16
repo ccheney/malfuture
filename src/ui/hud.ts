@@ -82,6 +82,7 @@ import {
   isCampaignDetachmentSelectionMode,
   type CampaignScenarioEngine,
 } from '../game/campaign/runtime/index.js';
+import { campaignFieldIdentity } from '../game/campaign/runtime/fieldIdentity.js';
 import type { CampaignGameMap } from '../game/map/campaign/types.js';
 import { repairControl, repairModeLabel } from './repairControl.js';
 import { DROPSHIP_CAPACITY } from '../game/sim/airliftRules.js';
@@ -7887,6 +7888,7 @@ export class HUDController {
     const multi = entities.length > 1;
 
     const legend = !multi && !isBuilding ? sim.legends?.owner(Number(primary.id)) : undefined;
+    const actor = !multi ? campaignFieldIdentity(sim.campaignRuntime, primary) : undefined;
     const emblemKey = legend ? 'legend_' + legend.faction : multi && selectedUnits.length > 1 ? 'squad' : primary.type;
     if (this._lastInspectorKey !== emblemKey && this.inspectorEmblem) {
       this._lastInspectorKey = emblemKey;
@@ -7945,11 +7947,10 @@ export class HUDController {
             : nonOwnSub
       );
     } else {
-      this._setText(
-        'inspName',
-        this.inspectorName,
-        (legend ? LEGENDS[legend.faction].name : getDefName(def, ownerTeam?.faction) || primary.type).toUpperCase()
-      );
+      const name = legend
+        ? LEGENDS[legend.faction].name
+        : actor?.name || getDefName(def, actor?.faction ?? ownerTeam?.faction) || primary.type;
+      this._setText('inspName', this.inspectorName, name.toUpperCase());
       this._setText(
         'inspSub',
         this.inspectorSub,
@@ -8230,9 +8231,7 @@ export class HUDController {
         : statsData.description;
       const fullDesc = legend
         ? LEGENDS[legend.faction].trait
-        : multi && hasEngineer
-          ? sapperRepairDetails()
-          : safePrimaryDesc;
+        : (actor?.description ?? (multi && hasEngineer ? sapperRepairDetails() : safePrimaryDesc));
       const statsKey =
         `${inspRosterView.key}|${fullDesc}|` +
         statsData.stats.map((s) => `${s.id}:${s.value}:${s.delta}:${s.state}`).join(',') +
@@ -10921,7 +10920,7 @@ export class HUDController {
 
     for (let i = 0; i < markers.length; i++) {
       const m = markers[i];
-      const wy = (cmap.getHeightAtWorld?.(m.x, m.z) ?? 0) + 0.75;
+      const wy = (cmap.getHeightAtWorld?.(m.x, m.z) ?? 0) + (m.height ?? 0.75);
       const scr = projectToScreen(m.x, wy, m.z, viewProj, w, h, this._projScratch);
       const isPrimary = m.tone === 'primary' || m.tone === 'extract';
       const fillHex =

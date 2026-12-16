@@ -146,7 +146,10 @@ export function createCampaignFieldLog(doc: Document, { mission, panels, focus, 
       } else if (targets.length) {
         const row = node('div', 'field-places');
         row.appendChild(node('span', 'field-source', focus ? 'Map sectors' : 'Locations'));
-        for (const s of targets) row.appendChild(location(s.coord, s.name));
+        for (const s of targets) {
+          const task = 'label' in s && s.label && s.label !== s.name ? ' · ' + s.label : '';
+          row.appendChild(location(s.coord, s.name + task));
+        }
         section.appendChild(row);
       }
       orders.appendChild(section);

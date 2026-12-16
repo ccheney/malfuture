@@ -36,7 +36,7 @@ import {
 } from '../game/campaign/broadcasts/index.js';
 import { chapterEnding } from '../game/campaign/narrative/chapterEndings.js';
 import { castingProgress, type CastingProgress } from './campaignCasting.js';
-import { WATCHES } from '../game/campaign/runtime/fieldRules.js';
+import { WATCHES, isDelivery } from '../game/campaign/runtime/fieldRules.js';
 import { objectiveCoordVisitedFlag } from '../game/campaign/runtime/liveMissionBuilder.js';
 import { getCampaignCommand, getCampaignHomeVisit, getCampaignMission } from '../game/campaign/catalog.js';
 import { createCampaignChapterRosterFromPlans, type CampaignHudRosterView } from '../game/campaign/chapterRoster.js';
@@ -128,7 +128,7 @@ export interface CampaignIrreversibleLossEntry {
 export interface CampaignObjectiveView {
   readonly cooling?: CastingProgress;
   readonly cabRoute?: readonly NamedPlace[];
-  readonly markedSites?: readonly NamedPlace[];
+  readonly markedSites?: readonly (NamedPlace & { readonly label?: string })[];
   readonly id: string;
   readonly title: string;
   readonly priority: CampaignObjectivePriority;
@@ -512,7 +512,8 @@ export function formatCampaignOutcomeReason(
   mission?: CampaignMissionDef | null,
   engine?: CampaignScenarioEngine
 ): string {
-  if (!reason) {
+  if (!reason || reason === 'campaign_defeat') {
+    if (engine?.definition.initialState?.phaseId === 'phase-live') return 'Operation ended before completion.';
     return mission?.retry.defeatConditions[0] ?? 'Objective failed.';
   }
   if (reason.startsWith('timer_expired:')) {
@@ -524,9 +525,6 @@ export function formatCampaignOutcomeReason(
     const objId = reason.slice('objective_failed:'.length);
     const objDef = engine?.definition.objectives.find((o) => o.id === objId);
     return objDef ? `Order failed: ${objDef.title}` : 'Primary order failed.';
-  }
-  if (reason === 'campaign_defeat') {
-    return mission?.retry.defeatConditions[0] ?? 'Operation ended before completion.';
   }
   if (reason === 'campaign_victory') {
     return 'All primary orders completed.';
@@ -701,8 +699,13 @@ function buildIrreversibleLossList(
     });
   }
 
-  for (let i = 0; i < (mission?.retry.defeatConditions.length ?? 0); i++) {
-    const cond = mission!.retry.defeatConditions[i];
+  // A rehearsal can describe hazards that the playable chapter lets the
+  // player recover from. Only the live rules can end that deployment.
+  const conditions =
+    input.engine.definition.initialState?.phaseId === 'phase-live' && mission
+      ? (input.engine.definition.defeatRules?.map((rule) => rule.reason) ?? [])
+      : (mission?.retry.defeatConditions ?? []);
+  for (const [i, cond] of conditions.entries()) {
     add({
       id: `defeat:${i}`,
       kind: inferIrreversibleKind(cond),
@@ -784,7 +787,7 @@ function buildKnownAddresses(
 
   // Only resolve survey names for coords explicitly cited by visible (non-hidden) opening objectives.
   if (mission) {
-    for (const obj of mission.objectives) {
+    for (const obj of input.engine.definition.objectives) {
       if (obj.priority === 'hidden' || !obj.targetCoords) continue;
       for (const coord of obj.targetCoords) {
         const landmark = mission.map.grid[coord];
@@ -1109,60 +1112,25 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
       countText = `${Math.min(st.target, Math.floor(st.progress))}/${st.target}`;
     }
     let coord = mission?.index === 2 && def.kind === 'build' ? null : (def.targetCoords?.[0] ?? null);
-    if (st.status === 'active' && state.phaseId === 'phase-live') {
-      const targets = def.targetCoords ?? [];
-      if (def.id === 'ironbloom-01:find-buses') {
-        const found =
-          Number(Boolean(state.flags['ib01:may_found'])) + Number(Boolean(state.flags['ib01:brother_found']));
-        countText = found + '/2';
-        coord = state.flags['ib01:may_found'] ? 'D4' : 'B3';
-      } else if (def.id === 'aurelia-07:build-sovereign-spire') {
-        countText = 'Stage ' + (state.counters['spire:stage'] ?? 0) + '/3';
-      } else if (def.kind === 'research') {
-        countText = (state.counters['workshop:tasks'] ?? 0) + '/4';
-      } else if (def.kind === 'defend') {
-        const watch = WATCHES[state.scenarioId];
-        const duration = watch?.seconds ?? 12;
-        const seconds = Math.ceil(Math.max(0, duration - (state.counters['hold_ms:' + def.id] ?? 0) / 1000));
-        const held = state.counters['watch:staffed'] ?? 0;
-        const needed = watch?.needed ?? 1;
-        coord = watch?.posts.find((c) => !state.flags['guard:' + c]) ?? coord;
-        countText = held < needed ? held + '/' + needed + ' guarded' : seconds + ' s';
-        if (def.id === 'ironbloom-02:hold-casting-beds') {
-          cooling = castingProgress(state.counters['hold_ms:' + def.id] ?? 0, held);
-          countText = cooling.time;
-          coord = null;
-        }
-      } else if (def.id === 'aurelia-01:recover-shore-party' && !state.flags[objectiveCoordVisitedFlag(def.id, 'C4')]) {
-        countText = Math.floor((state.counters['soma:boarding'] ?? 0) / 3000) + '/3 carts';
-        coord = 'C4';
-      } else if (def.id === 'glassbone-01:deliver-medicine') {
-        const left = Math.max(0, 150 - Math.floor((state.counters['gb:lamp_ms'] ?? 0) / 1000));
-        countText = Math.ceil(left / 30) + '/5 · ' + left + ' s';
-      } else if (targets.length > 1 && def.kind !== 'build' && def.kind !== 'clear') {
-        const remaining = targets.filter((c) => !state.flags[objectiveCoordVisitedFlag(def.id, c)]);
-        coord = remaining[0] ?? null;
-        countText = targets.length - remaining.length + '/' + targets.length;
-      }
-    }
     let title = def.title;
     const stage = 'stage:' + def.id;
+    const stageTitle = state.flags[stage];
     let markedSites: CampaignObjectiveView['markedSites'];
-    if (st.status === 'active' && typeof state.flags[stage] === 'string') {
-      title = String(state.flags[stage]);
+    let cabRoute: CampaignObjectiveView['cabRoute'];
+    if (st.status === 'active' && typeof stageTitle === 'string') {
+      // An authored stage replaces the entire generic route, including
+      // special views such as the foundry clock and Venn’s cab choice.
+      title = stageTitle;
       const metric = state.flags[stage + ':count'];
       countText = typeof metric === 'string' && metric ? metric : null;
       coord = null;
-      // An explicitly empty set of pins suppresses the old printed route, too.
       if (mission && state.flags[stage + ':marked']) {
-        markedSites = SURVEY_GRID_COORDS.filter((cell) => {
+        markedSites = SURVEY_GRID_COORDS.flatMap((cell) => {
           const label = state.flags[stage + ':' + cell];
-          return typeof label === 'string' && label;
-        }).map((cell) => ({ coord: cell, name: mission.map.grid[cell] }));
+          return typeof label === 'string' && label ? [{ coord: cell, name: mission.map.grid[cell], label }] : [];
+        });
       }
-    }
-    let cabRoute: CampaignObjectiveView['cabRoute'];
-    if (def.id === 'ironbloom-08:shear-third-rod' && mission) {
+    } else if (def.id === 'ironbloom-08:shear-third-rod' && mission) {
       // Reaching the cab is optional. A 0/2 counter would falsely make it a
       // second order. A saved campaign flag isn't evidence of this run's choice.
       countText = null;
@@ -1179,13 +1147,61 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
       } else {
         title = saved
           ? 'Venn is safe. Only the third rod holds the gate shut.'
-          : 'Venn won’t leave the old cab. Cutting the third rod before we reach him will kill him.';
+          : 'Venn won’t leave the old cab. Cutting the third rod before a Spider reaches him will kill him.';
         const stops: SurveyGridCoord[] = saved ? ['E3'] : ['E2', 'E3'];
         cabRoute = stops.map((stop) => ({
           coord: stop,
           name: mission.map.grid[stop],
           alternative: stop === 'E3' && !saved,
         }));
+      }
+    } else if (st.status === 'active' && state.phaseId === 'phase-live') {
+      const targets = def.targetCoords ?? [];
+      if (def.id === 'ironbloom-01:find-buses') {
+        const found =
+          Number(Boolean(state.flags['ib01:may_found'])) + Number(Boolean(state.flags['ib01:brother_found']));
+        countText = found + '/2';
+        coord = state.flags['ib01:may_found'] ? 'D4' : 'B3';
+      } else if (def.id === 'aurelia-07:build-sovereign-spire') {
+        countText = 'Stage ' + (state.counters['spire:stage'] ?? 0) + '/3';
+      } else if (def.kind === 'research') {
+        countText = (state.counters['workshop:tasks'] ?? 0) + '/4';
+      } else if (def.kind === 'defend') {
+        const watch = WATCHES[state.scenarioId];
+        const duration = watch?.seconds ?? 12;
+        const seconds = Math.ceil(Math.max(0, duration - (state.counters['hold_ms:' + def.id] ?? 0) / 1000));
+        const held = state.counters['watch:staffed'] ?? 0;
+        const needed = watch?.needed ?? 1;
+        if (watch && mission) {
+          coord = held < needed ? (watch.posts.find((c) => !state.flags['guard:' + c]) ?? null) : null;
+          markedSites = watch.posts.map((cell) => ({ coord: cell, name: mission.map.grid[cell] }));
+        }
+        const paused = seconds < duration && held < needed;
+        countText = held < needed ? (paused ? 'Paused · ' : '') + held + '/' + needed + ' guarded' : seconds + ' s';
+        if (def.id === 'ironbloom-02:hold-casting-beds') {
+          cooling = castingProgress(state.counters['hold_ms:' + def.id] ?? 0, held);
+          countText = cooling.time;
+          coord = null;
+        }
+      } else if (def.id === 'aurelia-01:recover-shore-party' && !state.flags[objectiveCoordVisitedFlag(def.id, 'C4')]) {
+        countText = Math.floor((state.counters['soma:boarding'] ?? 0) / 3000) + '/3 carts';
+        coord = 'C4';
+      } else if (def.id === 'glassbone-01:deliver-medicine') {
+        const left = Math.max(0, 150 - Math.floor((state.counters['gb:lamp_ms'] ?? 0) / 1000));
+        countText = Math.ceil(left / 30) + '/5 · ' + left + ' s';
+      } else if (targets.length > 1 && def.kind !== 'build' && def.kind !== 'clear') {
+        const remaining = targets.filter((c) => !state.flags[objectiveCoordVisitedFlag(def.id, c)]);
+        coord = remaining[0] ?? null;
+        countText = targets.length - remaining.length + '/' + targets.length;
+      }
+      if (mission && isDelivery(state.scenarioId, def)) {
+        // Delivery routes use the live stops in order. The exact drop
+        // replaces the next stop on the map while a lamp timer keeps running.
+        if (state.flags['cargo:dropped'] && state.flags['cargo:name']) {
+          title = 'Recover ' + state.flags['cargo:name'] + ' at the drop';
+          coord = null;
+        }
+        markedSites = coord ? [{ coord, name: mission.map.grid[coord] }] : [];
       }
     }
     objectives.push(
@@ -1283,11 +1299,7 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
     commandDef.promise;
 
   const detachmentOnly =
-    input.rosterView != null
-      ? !input.rosterView.hasAnyProduction
-      : mission
-        ? mission.economy.basePreset === 'none' && mission.chapterPlans.maxYardTier === 0
-        : false;
+    input.rosterView != null ? !input.rosterView.hasAnyProduction : mission?.economy.basePreset === 'none';
 
   const checkpointSpec = engine.definition.checkpoints?.[0] ?? mission?.retry.checkpoints[0] ?? null;
   const latestCpSnapshot = state.latestCheckpointId
@@ -1415,7 +1427,7 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
     elapsedText,
     hasCheckpoint: checkpointChoice !== null,
     checkpoint: checkpointChoice,
-    recoveryNotes: mission?.retry.recoveryNotes ?? null,
+    recoveryNotes: state.phaseId === 'phase-live' ? null : (mission?.retry.recoveryNotes ?? null),
   });
 
   const debrief: CampaignDebriefView = Object.freeze({

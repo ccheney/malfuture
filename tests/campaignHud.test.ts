@@ -9,6 +9,7 @@ import {
   buildLiveCampaignScenarioDef,
   buildLiveHomeVisitScenarioDef,
   objectiveDoneFlag,
+  objectiveCoordVisitedFlag,
 } from '../src/game/campaign/runtime/liveMissionBuilder.js';
 import { sideJobStory } from '../src/game/campaign/runtime/sideJobStories.js';
 import { buildChapterRosterHudView, resolveCampaignChapterRoster } from '../src/game/campaign/chapterRoster.js';
@@ -758,7 +759,7 @@ test('the live order and log follow the current stage even when only one marked 
     engine.setFlag(stage + ':D4', 'BROTHER');
     hud.openBriefingBook('orders');
     const current = hud.bookDrawer.querySelector<HTMLElement>('.field-current')!;
-    assert.match(collectVisibleText(current), /1 bus.*Find Brother.*Brother's pit/);
+    assert.match(collectVisibleText(current), /1 bus.*Find Brother.*Brother's pit.*BROTHER/);
     assert.doesNotMatch(collectVisibleText(current), /May's lay-by/);
     engine.setFlag(stage + ':D4', '');
     hud.sync();
@@ -766,6 +767,110 @@ test('the live order and log follow the current stage even when only one marked 
   } finally {
     hud.dispose();
     harness.restore();
+  }
+});
+
+test('live briefings declare the actual loss rules and suppress rehearsal notes for every deployment', () => {
+  for (const { missions } of Object.values(CAMPAIGN_CATALOG.commands)) {
+    for (const mission of missions) {
+      const engine = new CampaignScenarioEngine(buildLiveCampaignScenarioDef(mission), { seed: 35 });
+      const vm = buildCampaignHudViewModel({ engine });
+      const conditions = vm.briefing.irreversibleLosses.filter((l) => l.id.startsWith('defeat:'));
+      assert.deepEqual(
+        conditions.map((l) => l.name),
+        engine.definition.defeatRules!.map((r) => r.reason),
+        mission.id
+      );
+      assert.equal(vm.defeat.recoveryNotes, null, mission.id);
+      assert.equal(vm.live.detachmentOnly, mission.economy.basePreset === 'none', mission.id);
+    }
+  }
+});
+
+test('an interrupted gate watch pauses and points only to the missing guard', () => {
+  const mission = getCampaignMission('ironbloom-09')!;
+  const engine = new CampaignScenarioEngine(buildLiveCampaignScenarioDef(mission), { seed: 35 });
+  const current = () => buildCampaignHudViewModel({ engine }).live.objectives[0];
+  engine.setCounter('hold_ms:' + mission.objectives[0].id, 3000);
+  engine.setFlag('guard:B2', true);
+  engine.setCounter('watch:staffed', 1);
+  assert.equal(current().countText, 'Paused · 1/2 guarded');
+  assert.equal(current().coord, 'D2');
+  engine.setFlag('guard:D2', true);
+  engine.setCounter('watch:staffed', 2);
+  assert.equal(current().coord, null);
+  assert.equal(current().countText, '19 s');
+});
+
+test('Soma’s route points to the current live stop in both the rail and the log', () => {
+  const mission = getCampaignMission('aurelia-01')!;
+  const engine = new CampaignScenarioEngine(buildLiveCampaignScenarioDef(mission), { seed: 35 });
+  for (const [index, route] of [
+    ['C4', 'B4', 'A5'],
+    ['C2', 'C1'],
+  ].entries()) {
+    const id = mission.objectives[index].id;
+    for (const coord of route) {
+      const order = buildCampaignHudViewModel({ engine }).live.objectives[index];
+      assert.equal(order.status, 'active');
+      assert.equal(order.coord, coord);
+      assert.deepEqual(
+        order.markedSites?.map((s) => s.coord),
+        [coord]
+      );
+      engine.setFlag(objectiveCoordVisitedFlag(id, order.coord!), true);
+    }
+    engine.setFlag(objectiveDoneFlag(id), true);
+    engine.step();
+  }
+});
+
+test('authored stages supersede watch clocks, cab choices and dropped cargo while an objective is active', () => {
+  for (const id of ['ironbloom-02', 'ironbloom-08', 'glassbone-01'] as const) {
+    const mission = getCampaignMission(id)!;
+    const engine = new CampaignScenarioEngine(buildLiveCampaignScenarioDef(mission), { seed: 35 });
+    engine.setFlag(objectiveDoneFlag(mission.objectives[0].id), true);
+    engine.step();
+    const current = () => buildCampaignHudViewModel({ engine }).live.objectives[1];
+    const objective = current();
+    assert.equal(objective.status, 'active');
+    if (id === 'ironbloom-02') {
+      engine.setCounter('hold_ms:' + objective.id, 12000);
+      engine.setCounter('watch:staffed', 1);
+      assert.equal(current().cooling?.paused, true);
+    }
+    if (id === 'ironbloom-08') assert.ok(objective.cabRoute);
+    if (id === 'glassbone-01') {
+      engine.setFlag('cargo:name', 'Medicine');
+      engine.setFlag('cargo:dropped', true);
+      engine.setCounter('gb:lamp_ms', 31000);
+      assert.match(current().title, /Recover Medicine/);
+      assert.equal(current().countText, '4/5 · 119 s');
+      assert.deepEqual(current().markedSites, []);
+    }
+
+    const stage = 'stage:' + objective.id;
+    engine.setFlag(stage, 'Clear the platform');
+    engine.setFlag(stage + ':count', '3 s');
+    engine.setFlag(stage + ':marked', true);
+    engine.setFlag(stage + ':B1', 'Meet crew');
+    const staged = current();
+    assert.equal(staged.title, 'Clear the platform');
+    assert.equal(staged.countText, '3 s');
+    assert.equal(staged.cooling, undefined);
+    assert.equal(staged.cabRoute, undefined);
+    assert.equal(staged.coord, null);
+    assert.deepEqual(staged.markedSites, [{ coord: 'B1', name: mission.map.grid.B1, label: 'Meet crew' }]);
+    engine.setFlag(stage + ':count', '');
+    engine.setFlag(stage + ':B1', '');
+    assert.equal(current().countText, null);
+    assert.deepEqual(current().markedSites, []);
+    if (id === 'ironbloom-08') {
+      engine.setFlag('ironbloom.venn_alive', true);
+      engine.setFlag(objectiveDoneFlag(objective.id), true);
+      engine.step();
+      assert.match(current().title, /Venn survived/);
+    }
   }
 });
 

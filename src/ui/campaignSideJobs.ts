@@ -24,7 +24,7 @@ export function jobReport(
   state: CampaignRuntimeStateSnapshot
 ): JobReport {
   const { status, rewardPaid } = state.sideJobs[spec.id];
-  const story = sideJobStory(state.scenarioId, state.flags);
+  const story = sideJobStory(state.scenarioId, state.flags, state.difficulty);
   const completed = status === 'completed';
   const missed = !completed && (status === 'abandoned' || state.outcome === 'victory');
   const sites: NamedPlace[] = [];

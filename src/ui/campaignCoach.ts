@@ -58,7 +58,7 @@ const help: Record<Lesson, [string, string]> = {
   group: ['Save a squad', 'Select your squad and press Ctrl + 1. Press 1 to select them again.'],
   minimap: ['Scan the district', 'Left-click the minimap to move the camera there.'],
   research: ['Improve your forces', 'Open Research and choose an available upgrade.'],
-  repair: ['Restore a structure', 'Choose Repair, then select a damaged friendly building.'],
+  repair: ['Restore a structure', 'Select a damaged building and choose Repair. Repairs cost Alloy.'],
   upgrade: ['Expand the yard', 'Select your yard and choose an available tier upgrade.'],
   book: [
     'Review the mission',
@@ -212,7 +212,7 @@ export class CampaignCoach {
       this.learn('select');
       this.learn('move');
       if (Array.isArray(payload.unitIds) && payload.unitIds.length > 1) this.learn('squad');
-      if (payload.attackMove || cmd === 'attackTarget') this.learn('advance');
+      if (payload.attackMove) this.learn('advance');
       if (payload.queue) this.learn('waypoint');
     } else if (cmd === 'trainUnit') {
       this.learn('train');

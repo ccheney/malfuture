@@ -1,4 +1,6 @@
 import { TILE_SIZE } from '../engine/math.js';
+import { objectiveDoneFlag } from '../game/campaign/runtime/liveMissionBuilder.js';
+import type { CampaignScenarioEngine } from '../game/campaign/runtime/scenarioEngine.js';
 import type { CampaignCommandId, CampaignMissionDef, CampaignMissionId } from '../game/campaign/types.js';
 import { BUILDINGS, POWERS, RESEARCH, UNITS, getDefName, getUiTabLabel, getYardTierName } from '../game/config.js';
 import {
@@ -30,6 +32,7 @@ type GuideBuilding = Pick<FactionBuildingLike, 'id' | 'team' | 'x' | 'z' | 'hp'>
   >;
 
 export interface CampaignGuideState {
+  readonly campaignRuntime?: Pick<CampaignScenarioEngine, 'getFlag'> | null;
   readonly buildings?: readonly GuideBuilding[];
   readonly teams?: readonly {
     readonly powerProduced?: number;
@@ -54,129 +57,135 @@ export interface FactionLesson {
 }
 
 const opening: Record<CampaignCommandId, string> = {
-  ironbloom: 'Keep the Cybertruck beside damaged vehicles. It repairs them as you travel.',
+  ironbloom: 'Bring both buses to Gate 47 with a K-9 Striker or the Cybertruck. Keep them together at the gate.',
   glassbone:
-    'Delta-Bikes cloak after four seconds without firing. Their first attack from hiding deals 35% more damage.',
-  chitin: 'Stalkers pounce automatically. Bring the brood close together so the first one in has support.',
+    'One Delta-Bike can carry the medicine while the other holds Parking. The ambulance bay offers a detour around Old Stop.',
+  chitin: 'Stalkers pounce automatically. Let an injured Stalker heal fully on the green before the next fight.',
   aurelia: 'Pull back when a shield runs low. Five seconds without a hit lets it start recharging.',
-  rustborn:
-    'Drive your Technical over a scrap crate after a fight. It repairs damage and raises the survivor’s scrap tier.',
+  rustborn: 'Keep the damaged Technical with the Tow-Rig. The garage needs both vehicles back for repairs.',
 };
 
 export function advanceTactic(faction: CampaignCommandId): string {
-  return 'Ctrl + right-click to move and fight. ' + opening[faction];
+  return 'Ctrl + right-click open ground to move and fight. ' + opening[faction];
 }
 
 const recon: Record<CampaignCommandId, string> = {
-  ironbloom: 'Scan just before the attack. Marked enemies take 15% more damage.',
-  glassbone: 'Include your own squad in the scan. It gains 20% damage and 15% range.',
-  chitin: 'Scan the route ahead before a chase. Your brood moves 20% faster during the hunt.',
-  aurelia: 'Catch an enemy in the scan to slow that faction’s production by 25%.',
-  rustborn: 'Bring down a marked unit before the mark fades for 50 Vitrix, 20 Alloy and a scrap crate.',
+  ironbloom: 'Sweep either platform before the attack. Marked enemies take 15% more damage.',
+  glassbone: 'Center the scan on Records. Allies inside gain 20% damage and 15% range.',
+  chitin: 'Scan a ventilation fan. Your brood moves 20% faster during the hunt.',
+  aurelia: 'Scan the deed trailer as your Hostile Auditor reaches its toll. Board before the scan fades.',
+  rustborn:
+    'Ping the bluff first. Bring down a marked unit before the mark fades for 50 Vitrix, 20 Alloy and a scrap crate.',
 };
 
 // Keep the new tactic in the chapter introducing it, particularly where a
 // later chapter has no production at all. No sequence of old tips on entry.
-const tactics: Partial<Record<CampaignMissionId, readonly [string, string]>> = {
+type Tactic = readonly [title: string, text: string, scope?: 'opening'];
+const tactics: Partial<Record<CampaignMissionId, Tactic>> = {
   'ironbloom-05': [
-    'Face the front',
-    'Anvil tanks take 25% less damage from the front and 15% more from the rear. Keep their noses toward the threat.',
+    'Capture the power house',
+    'Select an Arc-Welder Spider on its own. Right-click the power house to capture it. Keep your guns off the plant.',
+    'opening',
   ],
   'ironbloom-06': [
     'Anchor the battery',
-    'Select a Rail-Howitzer and choose Anchor. After 1.5 seconds it gains 35% range. Unanchor before moving.',
+    'Move a Rail-Howitzer to a marked terrace. Choose Anchor, wait 1.5 seconds, then right-click the loader. Unanchor to move.',
+    'opening',
   ],
   'ironbloom-07': [
     'Extend the line',
-    'A High-Tension Stanchion extends your building area. A nearby Pillbox fires 15% faster.',
+    'Each powered High-Tension Stanchion extends your building area. Start at the Yard and keep the chain connected.',
   ],
   'ironbloom-08': [
-    'Protect the Juggernaut',
-    'Keep the armored front toward the defenders. A Cybertruck close behind can repair the hull between pushes.',
+    'Protect the cutter carts',
+    'Clear the guards before parking a marked cart on the rod. Keep it still for twelve seconds. New Cybertrucks carry no cutters.',
   ],
   'ironbloom-09': [
     'Hold both hinges',
-    'Press 0 for Forty-Seven. Aim Great Gate toward the incoming raid and leave a K-9 Striker free to carry the Bell.',
+    'Press 0 for Forty-Seven. Aim The Great Gate toward the raid. Keep guards behind him and a K-9 Striker free for the Bell.',
   ],
   'glassbone-05': [
-    'Feed a prism',
-    'Keep idle Split-Prism Spires within 11 tiles of the firing spire. Each of up to two feeders adds 25% damage.',
+    'Collect the witnesses',
+    'Clear a switch and one matching caller. Each vehicle can carry one witness back to dispatch before its next pickup.',
   ],
   'glassbone-06': [
-    'Hide a reserve',
-    'Stop a squad within 10 tiles of a powered Refraction Relay-Node. Its veil can cloak even units that normally stay visible.',
+    'Read the drowned streets',
+    'Pair a Refraction Dart with a ground observer at the marked sites. The diver’s print lets the Dart work alone.',
+    'opening',
   ],
   'glassbone-07': [
-    'Strike from hiding',
-    'Power an Obsidian Halo-Pylon. Its Phase-Null Pulse can cloak your own vehicles immediately for an ambush.',
+    'Keep the rear car intact',
+    'Hold fire on the train. Station a Gyro-Node by the wash siding to read the seal once the rear car stops.',
   ],
   'glassbone-08': [
-    'Bring the party home',
-    'Press 0 for Pell. Leave a mirror by the stairs and keep it intact. Return to Sender recalls up to five nearby ground units.',
+    'Light the stairs',
+    'Press 0 for Pell. Use Street Eyes at one lamp and leave a Gyro-Node at the other. A Node can repair Pell in eight seconds.',
   ],
   'glassbone-09': [
-    'Scout in silence',
-    'A Delta-Bike can cloak while moving. Keep it out of fights for four seconds and save its opening strike for the next shutter.',
+    'Pass the shutters',
+    'Give the Bell to a Prism Gyro-Node. Keep it in a separate squad so the crew holding a bolt stays put when the carrier moves.',
   ],
   'chitin-05': [
     'Grow a Ravager',
-    'With a completed Synapse Cathedral, select a Mantis Stalker and choose Morph. Guard the cocoon for 4.5 seconds.',
+    'Once the Synapse Cathedral is complete, select a Mantis Stalker and choose Morph Ravager. Guard the cocoon for 4.5 seconds.',
   ],
   'chitin-06': [
-    'Grow another feeding ground',
-    'A powered Mycelial Node-Spire spreads roots and grows new Vitrix. Place it on a route your Grazers can reach safely.',
+    'Beat the rising tide',
+    'The first pickup starts the tide. Gather four ground fighters at each ward, or send a Weaver Mite and a Grazer.',
   ],
   'chitin-07': [
-    'Hold the exposed bank',
-    'Press 0 for Tik. Grow a Living District near the crossing and keep the brood by its heart. Nearby losses trigger healing.',
+    'Hold both banks',
+    'Press 0 for Tik. Grow a Living District beside a threatened nest. Its heart heals nearby guards for up to 40 seconds.',
   ],
   'chitin-08': [
-    'Change the front line',
-    'With a completed Synapse Cathedral, Karkinos Crushers gain two new forms. Select a Crusher and choose Morph behind cover.',
+    'Brace the galleries',
+    'With a Synapse Cathedral, select a Karkinos Crusher and choose Morph Arachnid. A Spore-Mortar can close an evacuated gallery.',
   ],
   'chitin-09': [
-    'Lay a living path',
-    'A moving Sovereign Hive-Titan seeds roots within eight tiles. Keep the carrier close to the path it leaves.',
+    'Clear a dry crossing',
+    'Select a Myriapod Grazer and right-click the roots ahead of the Bell. Leave a separate patch of green for injured escorts.',
   ],
   'aurelia-05': [
-    'Share the shield',
-    'Pull damaged units inside a powered Celestial Aegis Projector. Its dome helps recharge their personal shields.',
+    'Make room for Unlisted',
+    'Guard both platforms. Two Enforcers at either luggage lift or one Hostile Auditor at the hotel can make room for the fifth train.',
   ],
   'aurelia-06': [
-    'Keep a reserve',
-    'At 150 spare power, Helios pays 8 Vitrix and 0.8 Alloy every second. Shield recovery is 35% faster.',
+    'Launch the survey',
+    'Select the Orbital Starshield Port. Build the Starship stack, then the five satellites. Launch Starship and protect the port.',
   ],
   'aurelia-07': [
-    'Shelter the crews',
-    'A shield hit by EMP takes eight seconds to start recovering. Rotate fresh guards in while the others recharge.',
+    'Carry the vote',
+    'Send the same ground courier from the sundial to the broadcast court. Guard both nurseries and the charge hall during the vote.',
   ],
   'aurelia-08': [
-    'Protect the landing',
-    'Scan the enemy before the barges arrive. A successful sweep slows reinforcement production by 25%.',
+    'Fly the Auditors',
+    'Select the Auditors and right-click a Halo Barge. Fly at least eight tiles, then choose Unload. Keep a spare Auditor for the desk.',
+    'opening',
   ],
   'aurelia-09': [
     'Catch the light',
-    'Press 0 for June. Take the Photograph before the skimmers lose shields. Keep them in frame for six seconds to restore what they lost.',
+    'Press 0 for June. At the projector, use 05:17 Photograph on an escort with at least half its shield. Keep it in frame for six seconds.',
+    'opening',
   ],
   'rustborn-05': [
-    'Move the workshop',
-    'Select your Junk-Forge Barracks or Diesel War-Garage and choose Pack Rig. Move the trailer to clear ground and choose Deploy.',
+    'Move Sunday’s Yard',
+    'Select the original Convoy Rig-Citadel and choose Pack to Land-Train. Deploy at the saddle, then pack again for the oasis.',
   ],
   'rustborn-06': [
-    'Borrow power',
-    'A Jumper-Cable Tower within five tiles of a substation or powered enemy building draws 45 extra power.',
+    'Keep both scales steady',
+    'Leave one Tow-Rig at the valley scale. Move another to each square with a Thunderhead Howitzer nearby for cover.',
   ],
   'rustborn-07': [
-    'Keep the convoy supplied',
-    'Deploy the workshop trailer near the crossing. A fresh rally point there saves reinforcements the long drive from camp.',
+    'Staff the toll plates',
+    'Deploy the spare Nomad Land-Train on the middle island. Leave a separate vehicle on each plate. Tow-Rigs count too.',
   ],
   'rustborn-08': [
-    'Repair the lead rig',
-    'Press 0 for Aunt Coil. Open her workshop beside the damaged tow rig to repair it with a spare part.',
+    'Repair the tractors',
+    'Press 0 for Aunt Coil. Group the damaged tractors beside her and open Roadside Workshop. They can share each spare part.',
   ],
   'rustborn-09': [
-    'Keep the escort rolling',
-    'Give the next scrap crate to the escort that already has one. The second tier adds 25% damage, but the vehicle explodes if lost.',
+    'Clear the passing bay',
+    'Bring two Tow-Rigs to the wrecks and keep a Dune-Ripper Technical free for the Bell. Only another Technical can recover it.',
   ],
 };
 
@@ -258,7 +267,17 @@ function firstBase(
   const power = own.find((b) => b.type === 'power' && online(b));
   const tab = getUiTabLabel('structures', faction);
   const name = (id: string) => getDefName(BUILDINGS[id], faction);
-  const training = 'Open ' + getUiTabLabel('droids', faction) + ' to train a ' + getDefName(UNITS.droid, faction) + '.';
+  const troop = getDefName(UNITS.droid, faction);
+  const training =
+    'Open ' +
+    getUiTabLabel('droids', faction) +
+    ' to train ' +
+    (faction === 'glassbone'
+      ? 'a pair of ' + troop + 's for each of two pharmacies'
+      : faction === 'aurelia'
+        ? 'two ' + troop + 's'
+        : 'a ' + troop) +
+    '.';
   const incoming = own.find((b) => b.type === type && !complete(b));
   const offline = own.find((b) => b.type === type && complete(b) && !online(b));
   if (type && !placement?.type && offline) {
@@ -344,7 +363,13 @@ export function factionLesson(
 ): FactionLesson | undefined {
   const { commandId, chapterPlans: plans, index } = mission;
   const tip = tactics[mission.id];
-  if (tip) return { title: tip[0], text: tip[1], informational: true };
+  if (tip) {
+    const [title, text, scope] = tip;
+    // Completed objectives remain complete on checkpoint restore. Avoid
+    // directing the player back to a captured plant or demolished loader.
+    if (scope === 'opening' && sim.campaignRuntime?.getFlag(objectiveDoneFlag(mission.objectives[0].id))) return;
+    return { title, text, informational: true };
+  }
   if (mission.economy.basePreset === 'none' || !sim.buildings) return;
   const own = sim.buildings.filter((b) => b.team === 0 && b.hp > 0);
   const team = sim.teams?.[0];

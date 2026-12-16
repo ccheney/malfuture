@@ -1,6 +1,7 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { getCampaignMission } from '../src/game/campaign/catalog.js';
+import { objectiveDoneFlag } from '../src/game/campaign/runtime/liveMissionBuilder.js';
 import { CAMPAIGN_COMMAND_ORDER, type CampaignMissionId } from '../src/game/campaign/types.js';
 import { CampaignCoach, type CampaignControls } from '../src/ui/campaignCoach.js';
 import { factionLesson, advanceTactic, type CampaignGuideState } from '../src/ui/campaignFactionGuide.js';
@@ -57,6 +58,9 @@ test('field guide follows selection, movement and camera controls across a resta
     next.command('book');
     next.update({ ...view, height: 25 }, 2, 4, 0);
     assert.match(text(), /Ctrl/);
+    next.command('attackTarget', { unitIds: [2, 3] });
+    next.update(view, 2, 4, 0);
+    assert.match(text(), /Ctrl/, 'A direct attack does not teach attack-move');
     next.command('move', { attackMove: true });
     next.update(view, 2, 4, 0);
     assert.equal(rail.querySelector<HTMLElement>('.chud-guide')!.hidden, true);
@@ -247,7 +251,13 @@ test('the workshop and radar lessons follow real production prerequisites and co
     buildings.push(structure(7, 'radar', 42));
     assert.match(
       factionLesson(scan, { buildings })!.text,
-      { ironbloom: /15%/, glassbone: /20%.*15%/, chitin: /20%/, aurelia: /25%/, rustborn: /50 Vitrix/ }[faction]
+      {
+        ironbloom: /15%/,
+        glassbone: /20%.*15%/,
+        chitin: /20%/,
+        aurelia: /deed trailer.*Hostile Auditor/,
+        rustborn: /50 Vitrix/,
+      }[faction]
     );
     assert.equal(factionLesson(scan, { buildings, teams: [{ powerCooldowns: { recon_sweep: 3 } }] }), undefined);
   }
@@ -262,7 +272,7 @@ test('faction guidance follows chapter unlocks and introduces all five Legends i
       assert.equal(tip.informational, true);
       if (tip.text.includes('Morph'))
         assert.ok(mission.chapterPlans.specialRules?.some((rule) => rule.includes('morph')));
-      if (tip.text.includes('Pack Rig'))
+      if (tip.text.includes('Pack to Land-Train'))
         assert.ok(mission.chapterPlans.specialRules?.some((rule) => rule.includes('packable')));
       if (tip.text.includes('Pulse')) assert.ok(mission.chapterPlans.powers.includes('emp_shockwave'));
       if (mission.economy.basePreset === 'none') assert.doesNotMatch(tip.text, /build|train|production/i);
@@ -276,6 +286,33 @@ test('faction guidance follows chapter unlocks and introduces all five Legends i
     ['rustborn-08', 'Aunt Coil'],
   ] as const)
     assert.ok(factionLesson(getCampaignMission(id)!, empty)!.text.includes('Press 0 for ' + name));
+});
+
+test('guide orders use the right controls, people and workplaces for the current mission', () => {
+  const tip = (id: CampaignMissionId) => factionLesson(getCampaignMission(id)!, empty)!.text;
+  assert.match(advanceTactic('ironbloom'), /both buses.*Gate 47/);
+  assert.doesNotMatch(advanceTactic('ironbloom'), /repair/);
+  assert.match(tip('ironbloom-05'), /Spider on its own.*Right-click.*capture/);
+  assert.match(tip('ironbloom-06'), /Rail-Howitzer.*Anchor.*1.5 seconds.*right-click the loader/);
+  const quarry = getCampaignMission('ironbloom-06')!;
+  const cleared = objectiveDoneFlag(quarry.objectives[0].id);
+  assert.equal(
+    factionLesson(quarry, { ...empty, campaignRuntime: { getFlag: (flag) => flag === cleared } }),
+    undefined
+  );
+  assert.match(tip('ironbloom-08'), /marked cart.*twelve seconds/);
+  assert.match(tip('glassbone-08'), /Street Eyes.*Gyro-Node/);
+  assert.match(tip('chitin-09'), /Myriapod Grazer.*roots ahead of the Bell.*green for injured escorts/);
+  assert.doesNotMatch(tip('chitin-09'), /Hive-Titan|seed/);
+  assert.match(tip('aurelia-08'), /right-click a Halo Barge.*eight tiles.*Unload/);
+  assert.match(tip('rustborn-05'), /original Convoy Rig-Citadel.*Pack to Land-Train.*saddle.*oasis/);
+  assert.match(tip('rustborn-09'), /two Tow-Rigs.*Technical/);
+  const base = { buildings: [yard, turbine, refinery, bunker] };
+  assert.match(
+    factionLesson(getCampaignMission('glassbone-02')!, base)!.text,
+    /pair of Shard Skimmers.*two pharmacies/
+  );
+  assert.match(factionLesson(getCampaignMission('aurelia-02')!, base)!.text, /two Vanguard Enforcers/);
 });
 
 test('skipping a chapter, disabling, and requesting a refresher preserve other factions and learned controls', () => {
