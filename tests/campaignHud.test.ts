@@ -630,9 +630,11 @@ test('each civilian request names its route and offers only the benefit of that 
   }
 });
 
-test('the crew can locate a civilian request from the rail or log and see the missed outcome without collecting it', () => {
-  const harness = installFrontHarness({ bodyQuery: true });
-  const { mission, engine } = makeIronbloomMission1Engine();
+function jobHud(
+  harness: ReturnType<typeof installFrontHarness>,
+  mission: NonNullable<ReturnType<typeof getCampaignMission>>,
+  engine: CampaignScenarioEngine
+) {
   const stops: string[] = [];
   const hud = createCampaignHudController({
     engine,
@@ -641,6 +643,13 @@ test('the crew can locate a civilian request from the rail or log and see the mi
     parentEl: harness.body as unknown as HTMLElement,
     onFocusLocation: (coord) => stops.push(coord),
   });
+  return { hud, stops };
+}
+
+test('the crew can locate a civilian request from the rail or log and see the missed outcome without collecting it', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  const { mission, engine } = makeIronbloomMission1Engine();
+  const { hud, stops } = jobHud(harness, mission, engine);
   try {
     const story = sideJobStory(mission.id, engine.getState().flags)!;
     const rail = hud.liveRail.querySelector<HTMLElement>('.chud-sidejob-bar')!;
@@ -673,14 +682,7 @@ test('a scout’s report links to the newly revealed site only after the crew ha
   const harness = installFrontHarness({ bodyQuery: true });
   const mission = getCampaignMission('ironbloom-08')!;
   const engine = new CampaignScenarioEngine(buildLiveCampaignScenarioDef(mission), { seed: 8 });
-  const stops: string[] = [];
-  const hud = createCampaignHudController({
-    engine,
-    mission,
-    startInBriefing: false,
-    parentEl: harness.body as unknown as HTMLElement,
-    onFocusLocation: (coord) => stops.push(coord),
-  });
+  const { hud, stops } = jobHud(harness, mission, engine);
   try {
     const job = mission.sideJob!;
     const rail = hud.liveRail.querySelector<HTMLElement>('.chud-sidejob-bar')!;

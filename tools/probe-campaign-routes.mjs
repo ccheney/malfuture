@@ -6,6 +6,7 @@
  * and paid building orders. No scripted victories, enemy deletion, gifts or teleporting.
  * This is a pacing diagnostic. A win is not proof that the mission's story played.
  */
+import { runPilot } from './campaign/runPilot.js';
 import { WATCHES } from '../src/game/campaign/runtime/fieldRules.js';
 import { MAP_SIZE, clamp } from '../src/engine/math.js';
 import { CAMPAIGN_CATALOG } from '../src/game/campaign/catalog.js';
@@ -151,6 +152,10 @@ function probe(mission) {
       const state = engine.getState();
       for (const def of engine.definition.objectives) {
         if (sim.gameOver || state.objectives[def.id]?.status !== 'active') continue;
+        if (runPilot({ sim, map, def, build: (type) => build(sim, type) })) {
+          waitUntil(sim, 40, () => engine.getState().objectives[def.id]?.status !== 'active');
+          continue;
+        }
         if (def.kind === 'research') {
           const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard' && b.hp > 0);
           if (!yard) break;

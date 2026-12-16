@@ -60,7 +60,7 @@ export function stepWatch(
   return held && elapsed >= watch.seconds * 1000;
 }
 
-function attach(sim: Field, carrier: Unit, label: string) {
+export function attach(sim: Field, carrier: Unit, label: string) {
   const e = sim.campaignRuntime!;
   e.setFlag('cargo:unit', carrier.id);
   e.setFlag('cargo:name', label);

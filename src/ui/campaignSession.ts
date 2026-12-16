@@ -11,6 +11,7 @@
  * profile storage (`src/game/storageManager.ts`).
  */
 
+import { sideJobStory } from '../game/campaign/runtime/sideJobStories.js';
 import { legendBadge } from './legendHud.js';
 import {
   captureCampaignCheckpointBundle,
@@ -419,6 +420,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     readonly expiresAtWallSec: number;
   }> = [];
   let knownObjectiveStatus = new Map<string, string>();
+  let knownSideStatus: string | undefined;
   let wallClockSec = 0;
   let scoreEvalAccumSec = 0;
   let currentScoreRole: CampaignLiveScoreRole = 'quiet';
@@ -798,6 +800,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       closingPictures.preload(closingScenes);
     };
 
+    const side = engine.definition.sideJobs?.[0]?.spec;
+    knownSideStatus = side ? engine.getState().sideJobs[side.id]?.status : undefined;
     // Seed initial objective status map so runtime transitions emit radio transmissions once
     knownObjectiveStatus = new Map();
     for (const [objId, objState] of Object.entries(engine.getState().objectives)) {
@@ -1328,6 +1332,13 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
           const storyFlagsPatch: Record<string, boolean | string | number> = {};
           // Preserve explicit outcomes for the two alternate closing readings.
           // Missing decisions must leave the existing carryover defaults alone.
+          if (!req.isReplay) {
+            const job = runtimeDefs?.sideJobs?.[0];
+            if (job)
+              storyFlagsPatch['street.' + req.scenarioId] = runtimeState?.sideJobs[job.spec.id]?.status === 'completed';
+            if (req.scenarioId === 'ironbloom-01')
+              storyFlagsPatch['ironbloom.laundry'] = runtimeState?.flags['ib01:tins_delivered'] === true;
+          }
           const decision =
             req.scenarioId === 'ironbloom-08'
               ? 'ironbloom.venn_alive'
@@ -1431,6 +1442,15 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     if (!activeRequest || !sim.campaignRuntime) return;
     const engine = sim.campaignRuntime;
     const st = engine.getState();
+    const job = engine.definition.sideJobs?.[0]?.spec;
+    const status = job && st.sideJobs[job.id]?.status;
+    if (job && status !== knownSideStatus) {
+      knownSideStatus = status;
+      const story = sideJobStory(engine.scenarioId, st.flags);
+      if (story && status === 'completed') {
+        emitLiveRadioDispatch({ id: 'radio:side:' + job.id, speaker: job.title, text: story.thanks }, sim);
+      }
+    }
     for (const objDef of engine.definition.objectives) {
       if (objDef.priority === 'hidden') continue;
       const curStatus = st.objectives[objDef.id]?.status;
@@ -1485,7 +1505,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
           if (controls.selectedIds.includes(unit.id)) selected++;
         }
         for (const building of sim.buildings ?? []) if (building.team === 0 && building.hp > 0) buildings++;
-        coach.update(controls, selected, available, buildings);
+        coach.update(controls, selected, available, buildings, sim);
       }
     }
 

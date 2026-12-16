@@ -4666,6 +4666,7 @@ async function main(): Promise<void> {
       height: camera.height,
       groupCount: input?.groups.size ?? 0,
       placing: uiState.mode === 'place',
+      placement: uiState.placement.active ? uiState.placement : null,
       paused: uiState.paused,
     }),
     isReducedMotion: () => normalizeReducedMotionMode(settings.reducedMotion) === 'on',

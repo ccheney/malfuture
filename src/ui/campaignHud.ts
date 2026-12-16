@@ -22,6 +22,7 @@
 
 import type { PlayCampaignRecording } from '../engine/campaign/liveAudioBridge.js';
 import { createCampaignFieldLog } from './campaignFieldLog.js';
+import { streetNews } from '../game/campaign/runtime/streetNews.js';
 import { jobDetails, jobReport, namedPlaces, type JobReport, type NamedPlace } from './campaignSideJobs.js';
 import { createBriefingPages } from './campaignBriefing.js';
 import { favorBenefits, type FavorBenefit } from './campaignFavors.js';
@@ -1107,7 +1108,7 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
     } else if (st.target > 1) {
       countText = `${Math.min(st.target, Math.floor(st.progress))}/${st.target}`;
     }
-    let coord = def.targetCoords?.[0] ?? null;
+    let coord = mission?.index === 2 && def.kind === 'build' ? null : (def.targetCoords?.[0] ?? null);
     if (st.status === 'active' && state.phaseId === 'phase-live') {
       const targets = def.targetCoords ?? [];
       if (def.id === 'ironbloom-01:find-buses') {
@@ -1936,6 +1937,15 @@ export class CampaignHudController {
         el(doc, 'p', '', 'Left-click one unit or drag a box around several. Right-click the ground to send them there.')
       );
       briefRight.appendChild(controls);
+    }
+    if (this._mission && this._mission.index > 1) {
+      const previous = getCampaignCommand(this._mission.commandId)?.missions[this._mission.index - 2];
+      const message = previous && streetNews(previous.id, options.engine.getState().flags);
+      if (message) {
+        const note = el(doc, 'div', 'chud-first-move chud-street-note');
+        note.append(el(doc, 'strong', '', message.speaker), el(doc, 'p', '', '“' + message.text + '”'));
+        briefRight.appendChild(note);
+      }
     }
     briefRight.appendChild(this._briefCpNote);
 

@@ -11,9 +11,13 @@
  *    `sim.campaignRuntime` (inheriting full save/checkpoint/replay parity)
  */
 
+import { updateBasePlan } from './operations/basePlan.js';
+import { sideJobStory } from '../campaign/runtime/sideJobStories.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { favorSupplies } from '../campaign/runtime/favorSupport.js';
 import { legendAppearance } from '../campaign/runtime/legendAppearances.js';
+import { operationGoals } from './operations/index.js';
+import { runOperation } from './operations/director.js';
 import { LEGENDS } from '../legendRoster.js';
 import { getCampaignMission } from '../campaign/catalog.js';
 import { getAuthoredCampaignMission } from '../campaign/content/index.js';
@@ -457,6 +461,10 @@ export function initCampaignStartingForces(sim: Simulation): boolean {
     }
   }
 
+  if (scenarioId === 'ironbloom-02' && engine.getFlag('ironbloom.laundry') === true) {
+    const gate = cmap.campaign.cells.A2.center;
+    sim.getTeamFog(0).revealCircle(gate.tx + 0.5, gate.tz + 0.5, 10);
+  }
   const preset = mission?.economy.basePreset;
   const yardTier = getStarterYardTier(preset);
   tryPlaceStructureNear(sim, 0, 'yard', starterBase.anchorTx, starterBase.anchorTz, { yardTier, maxRadius: 16 });
@@ -559,6 +567,43 @@ function stepCampaignDiscoveries(
       emitCampaignNotice(sim, `DISCOVERY [${disc.coord}]: ${disc.title.toUpperCase()}`, pos.x, pos.z);
     }
   }
+}
+
+// The scenario engine handles funds, overflow and the once-per-checkpoint
+// receipt. Physical aid uses that same receipt so loading or retrying cannot
+// spawn a second shift or repair the same vehicles again.
+function finishJob(sim: Simulation & { map: CampaignGameMap }, jobId: string, step: string, where: SurveyGridCoord) {
+  const engine = sim.campaignRuntime!;
+  const story = sideJobStory(engine.scenarioId, engine.getState().flags);
+  const result = engine.progressSideJob(jobId, step, story?.thanks ?? step, 1);
+  if (!result.completed || !story) return;
+  engine.setFlag('side:paid-now', result.paidNow);
+  if (!result.paidNow) return;
+  const { repair, scout, guards } = story.grant;
+  const p = sim.map.campaign.cells[where].worldCenter;
+  if (repair)
+    for (const u of sim.units) {
+      if (u.team === 0 && u.hp > 0 && !u.dead && !u.isDecoy) u.hp = Math.min(u.maxHp, u.hp + repair);
+    }
+  if (scout) {
+    const { tx, tz } = sim.map.campaign.cells[scout].center;
+    sim.getTeamFog(0).revealCircle(tx + 0.5, tz + 0.5, 11);
+  }
+  if (guards) {
+    const type = engine.scenarioId === 'aurelia-08' ? 'engineer' : 'droid';
+    spawnDetachmentFormation(
+      sim,
+      0,
+      Array.from({ length: guards }, () => type),
+      p.x,
+      p.z,
+      0
+    );
+  }
+  if (engine.scenarioId === 'glassbone-02' && engine.getFlag('glassbone.m2.rill_released') === false)
+    engine.grantOneTimeReward('gb02:payment', jobId);
+  const reward = scout ? sim.map.campaign.cells[scout].name + ' revealed' : story.reward;
+  emitCampaignNotice(sim, reward, p.x, p.z);
 }
 
 function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
@@ -692,21 +737,14 @@ function stepIronbloom01(sim: Simulation & { map: CampaignGameMap }): void {
             }
             engine.progressSideJob(sjDef.spec.id, 'tins_picked', 'Dinner tins collected under low awning', 1);
             engine.setFlag('ib01:tins_picked', true);
-            emitCampaignNotice(sim, 'DINNER TINS · B5', b5.x, b5.z);
+            emitCampaignNotice(sim, 'Dinner tins aboard · Clothing line', b5.x, b5.z);
           }
         }
       } else if (engine.getState().flags['ib01:tins_delivered'] !== true) {
         const b4 = resolveCampaignCellWorldCenter(cmap, 'B4');
         if (b4 && findFriendlyUnitsNear(sim, b4.x, b4.z, 9.0).length > 0) {
-          engine.progressSideJob(sjDef.spec.id, 'tins_delivered', 'Downhill gang fed; clothesline lowered', 1);
           engine.setFlag('ib01:tins_delivered', true);
-          // Nano-Repair Kit field reward: restore HP across friendly detachment
-          sim.units.forEach((u) => {
-            if (u && !u.dead && u.hp > 0 && u.team === 0) {
-              u.hp = Math.min(u.maxHp, u.hp + 180);
-            }
-          });
-          emitCampaignNotice(sim, 'SIDE JOB COMPLETE · NANO-REPAIR KIT APPLIED', b4.x, b4.z);
+          finishJob(sim, sjDef.spec.id, 'tins_delivered', 'B4');
         }
       }
     }
@@ -924,6 +962,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
 
       let satisfied = false;
       if (isCh2BareYard) {
+        updateBasePlan(sim);
         const hasPower = countType('power') >= 1;
         const hasRefinery = countType('refinery') >= 1;
         const hasDroidbay = countType('droidbay') >= 1;
@@ -1003,7 +1042,13 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
       continue;
     }
     let complete: boolean | undefined;
-    if (def.kind === 'defend') {
+    const operation = operationGoals[def.id];
+    if (operation) {
+      complete = runOperation(operation, sim, def, state, dt, (coord, radius = 15) => {
+        const p = cmap.campaign.cells[coord].worldCenter;
+        return countHostilesNear(sim, p.x, p.z, radius) > 0;
+      });
+    } else if (def.kind === 'defend') {
       complete = stepWatch(
         sim,
         state,
@@ -1059,6 +1104,9 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
       if (complete) {
         engine.setFlag(doneFlag, true);
         maybeCaptureNextAuthoredCheckpoint(sim);
+        // Field actions may finish on an alternate route, at a moving stop,
+        // or at the base. Their own dispatch pins the actual event.
+        if (operation) continue;
         const point = cmap.campaign.cells[coords.at(-1)!];
         emitCampaignNotice(
           sim,
@@ -1109,13 +1157,6 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
       if (findFriendlyUnitsNear(sim, shop.x, shop.z, 9.5).length) {
         const released = engine.getFlag('gb02:key') === true;
         engine.setFlag('glassbone.m2.rill_released', released);
-        if (!released) sim.teams[0].credits += 500;
-        emitCampaignNotice(
-          sim,
-          released ? 'Rill has his voice back' : 'The shop paid for Rill’s silence · 500 Vitrix',
-          shop.x,
-          shop.z
-        );
       }
     }
     if (sjState.status === 'available') {
@@ -1132,13 +1173,12 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
               acceptPos.z
             );
           if (!sjDef.spec.returnCoord || sjDef.spec.returnCoord === sjDef.spec.acceptCoord) {
-            engine.progressSideJob(sjDef.spec.id, 'completed', sjDef.spec.title, 1);
-            emitCampaignNotice(sim, `SIDE JOB COMPLETE: ${sjDef.spec.title.toUpperCase()}`, acceptPos.x, acceptPos.z);
+            finishJob(sim, sjDef.spec.id, 'completed', sjDef.spec.acceptCoord);
           } else {
             engine.progressSideJob(sjDef.spec.id, 'accepted', sjDef.spec.title, 1);
             emitCampaignNotice(
               sim,
-              `SIDE JOB ACTIVE · DELIVER TO [${sjDef.spec.returnCoord}]`,
+              sjDef.spec.title + ' · ' + cmap.campaign.cells[sjDef.spec.returnCoord].name,
               acceptPos.x,
               acceptPos.z
             );
@@ -1148,8 +1188,7 @@ function stepGenericCampaignMission(sim: Simulation & { map: CampaignGameMap }, 
     } else if (sjState.status === 'active' && sjDef.spec.returnCoord) {
       const retPos = resolveCampaignCellWorldCenter(cmap, sjDef.spec.returnCoord);
       if (retPos && findFriendlyUnitsNear(sim, retPos.x, retPos.z, 9.5).length > 0) {
-        engine.progressSideJob(sjDef.spec.id, 'delivered', sjDef.spec.title, 1);
-        emitCampaignNotice(sim, `SIDE JOB COMPLETE: ${sjDef.spec.title.toUpperCase()}`, retPos.x, retPos.z);
+        finishJob(sim, sjDef.spec.id, 'delivered', sjDef.spec.returnCoord);
       }
     }
   }

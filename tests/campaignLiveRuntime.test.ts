@@ -171,8 +171,10 @@ describe('Campaign Live Runtime & Skirmish Clutter Isolation', () => {
     assert.equal(sim2.teams[0].credits, ch2StartCredits, 'Chapter 2 starting VTX does not bleed from upkeep');
     const ch2Markers = collectCampaignWorldMarkers(sim2.campaignRuntime!, map2);
     assert.ok(
-      ch2Markers.some((m) => m.coord === 'D4' && m.label.includes('BLAST-STACK TURBINE')),
-      'Chapter 2 D4 beacon uses faction-authentic Blast-Stack Turbine naming'
+      ch2Markers.some(
+        (m) => m.coord === map2.campaign.starterBase?.anchorCoord && m.label.includes('BLAST-STACK TURBINE')
+      ),
+      'The suggested Blast-Stack Turbine is beside the actual Yard'
     );
     const ch2Roster = createCampaignChapterRosterFromPlans('ironbloom', 2, m2.chapterPlans, {
       detachmentOnly: false,

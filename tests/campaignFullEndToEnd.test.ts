@@ -8,6 +8,7 @@
  * and strict `CampaignProfileStore` progression.
  */
 
+import { runPilot } from '../tools/campaign/runPilot.js';
 import { WATCHES } from '../src/game/campaign/runtime/fieldRules.js';
 import { describe, expect, it } from 'vitest';
 
@@ -277,6 +278,7 @@ function playCommandEndToEnd(commandId: CampaignCommandId): void {
         }
       }
       expect(rt.getState().sideJobs[mission.sideJob.id]?.status, `${mission.id} side job completed`).toBe('completed');
+      expect(rt.getFlag('side:paid-now'), mission.id + ' delivered its aid').toBe(true);
     }
 
     // Play primary objectives to victory
@@ -303,6 +305,12 @@ function playCommandEndToEnd(commandId: CampaignCommandId): void {
         let progressed = false;
         for (const def of rt.definition.objectives) {
           if (st.objectives[def.id]?.status !== 'active') continue;
+          if (runPilot({ sim, map, def, build: (type) => placeBuildingWithRealFunds(sim, type).ok })) {
+            for (let step = 0; step < 40 && rt.getState().objectives[def.id]?.status === 'active'; step++)
+              sim.step(SIM_DT);
+            progressed = true;
+            continue;
+          }
           if (def.kind === 'research') {
             const yard = sim.buildings.find((b) => b.team === 0 && b.type === 'yard' && b.hp > 0)!;
             for (const type of ['extractor', 'factory', ...(commandId === 'chitin' ? ['droidbay'] : [])]) {

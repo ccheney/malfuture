@@ -1,14 +1,18 @@
+import { streetNews } from '../src/game/campaign/runtime/streetNews.js';
+import { operationGoals } from '../src/game/sim/operations/index.js';
+import { operationPilots } from '../tools/campaign/index.js';
+import { isDelivery } from '../src/game/campaign/runtime/fieldRules.js';
 import { buildCampaignHudViewModel } from '../src/ui/campaignHud.js';
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
-import { getCampaignMission } from '../src/game/campaign/catalog.js';
+import { CAMPAIGN_CATALOG, getCampaignMission } from '../src/game/campaign/catalog.js';
 import { loadAuthoredCampaignMissionMap } from '../src/game/campaign/content/index.js';
 import { buildLiveCampaignScenarioDef, collectCampaignWorldMarkers } from '../src/game/campaign/runtime/index.js';
 import type { CampaignMissionId, SurveyGridCoord } from '../src/game/campaign/types.js';
 import { Simulation } from '../src/game/simulation.js';
 import { SIM_DT } from '../src/game/config.js';
 
-function mission(id: CampaignMissionId) {
+function mission(id: CampaignMissionId, storyFlags?: Record<string, boolean>) {
   const spec = getCampaignMission(id)!;
   const map = loadAuthoredCampaignMissionMap(id);
   const sim = new Simulation(map as unknown as Simulation['map'], {
@@ -17,7 +21,7 @@ function mission(id: CampaignMissionId) {
     aiFaction: 'aurelia',
     enableAI: false,
     localTeam: 0,
-    campaignScenario: buildLiveCampaignScenarioDef(spec, map),
+    campaignScenario: buildLiveCampaignScenarioDef(spec, map, { storyFlags }),
   });
   const e = sim.campaignRuntime!;
   const troops = sim.units.filter((u) => u.team === 0 && u.type !== 'harvester' && u.type !== 'salvager');
@@ -216,4 +220,115 @@ test('Keeping heat advances only with separate guards and warns before its three
   e.setCounter(key, 119950);
   tick();
   assert.equal(e.getState().outcome, 'victory');
+});
+
+test('every capture, harvest and reach order has a field rule and an executable route', () => {
+  const active = new Set<string>();
+  for (const faction of CAMPAIGN_CATALOG.commandOrder) {
+    for (const m of CAMPAIGN_CATALOG.commands[faction].missions) {
+      const live = buildLiveCampaignScenarioDef(m);
+      for (const def of live.objectives) {
+        if (!['reach', 'capture', 'harvest'].includes(def.kind) || isDelivery(m.id, def)) continue;
+        if (['ironbloom-01', 'ironbloom-08', 'glassbone-01', 'chitin-01'].includes(m.id)) continue;
+        assert.ok(operationGoals[def.id], def.id);
+        assert.ok(operationPilots[def.id], def.id);
+        active.add(def.id);
+      }
+    }
+  }
+  assert.equal(active.size, 21);
+  assert.deepEqual(active, new Set(Object.keys(operationGoals)));
+});
+
+test('following the three site markers earns Ironbloom’s actual production bonus', () => {
+  const { sim, e, map, tick } = mission('ironbloom-02');
+  for (const type of ['power', 'refinery', 'droidbay'] as const) {
+    const marker = collectCampaignWorldMarkers(e, map).find((m) => m.id === 'ch2:ironbloom-02:' + type)!;
+    assert.ok(marker, type);
+    const tx = Number(e.getFlag('construction:tx')),
+      tz = Number(e.getFlag('construction:tz'));
+    assert.equal(sim.getPlacementFailureReason(0, type, tx, tz), null);
+    const b = sim.placeBuilding(0, type, tx, tz)!;
+    assert.ok(b, type);
+    assert.deepEqual([marker.x, marker.z], [b.x, b.z]);
+    for (let i = 0; i < 1500 && b.buildProgress < 1; i++) tick();
+    assert.equal(b.buildProgress, 1);
+    for (let t = 0; t < 10; t++) tick();
+    if (type === 'droidbay') {
+      assert.equal(b.furnaceStacks, 1);
+      assert.equal(sim.strategy.getAdjacencyBonus?.(b)?.prodSpeedMult, 1.2);
+    }
+  }
+});
+
+test('the bath attendant sends two guards exactly once, including after restoring a save', () => {
+  const { sim, put, tick, e } = mission('ironbloom-02');
+  const guards = () => sim.units.filter((u) => u.team === 0 && u.type === 'droid' && !u.dead).length;
+  const before = guards();
+  put(0, 'A4');
+  tick();
+  assert.equal(guards(), before);
+  put(0, 'A2');
+  tick();
+  assert.equal(guards(), before + 2);
+  assert.equal(e.getFlag('side:paid-now'), true);
+  const save = sim.serializeState();
+  assert.equal(sim.restoreState(save), true);
+  tick();
+  assert.equal(guards(), before + 2);
+  assert.equal(sim.campaignRuntime!.getFlag('side:paid-now'), true);
+});
+
+test('the downhill crew repairs the convoy and lights the next map only when fed', () => {
+  const { e, put, tick, troops } = mission('ironbloom-01');
+  const foot = troops.findIndex((u) => u.type === 'droid');
+  troops[foot].hp -= 60;
+  put(foot, 'B5');
+  tick();
+  put(foot, 'B4');
+  tick();
+  assert.equal(troops[foot].hp, troops[foot].maxHp);
+  assert.equal(e.getFlag('ib01:tins_delivered'), true);
+  for (const fed of [false, true]) {
+    const { map, sim } = mission('ironbloom-02', { 'ironbloom.laundry': fed });
+    const { tx, tz } = map.campaign.cells.A2.center;
+    assert.equal(sim.getTeamFog(0).isExplored(tx, tz), fed);
+  }
+});
+
+test('Rill’s bottle keeps his voice and forgoes Blue Dose payment even when a previous run chose differently', () => {
+  for (const release of [false, true]) {
+    const { e, put, tick, sim } = mission('glassbone-02', { 'glassbone.m2.rill_released': !release });
+    assert.equal(e.getFlag('glassbone.m2.rill_released'), undefined);
+    put(0, 'D4');
+    tick();
+    if (release) {
+      put(0, 'D5');
+      tick();
+    }
+    sim.teams[0].credits = 0;
+    put(0, 'B3');
+    tick();
+    assert.equal(e.getFlag('glassbone.m2.rill_released'), release);
+    assert.equal(sim.teams[0].credits, release ? 0 : 500);
+    tick();
+    assert.equal(sim.teams[0].credits, release ? 0 : 500);
+  }
+});
+
+test('a note for the next briefing reflects each recorded outcome and keeps older saves neutral', () => {
+  for (const id of CAMPAIGN_CATALOG.commandOrder) {
+    for (const m of CAMPAIGN_CATALOG.commands[id].missions.slice(0, -1)) {
+      const key = 'street.' + m.id;
+      assert.equal(streetNews(m.id, {}), undefined);
+      const yes = streetNews(m.id, { [key]: true }),
+        no = streetNews(m.id, { [key]: false });
+      assert.ok(yes && no, m.id);
+      assert.notEqual(yes.text, no.text);
+    }
+  }
+  assert.match(
+    streetNews('glassbone-02', { 'street.glassbone-02': true, 'glassbone.m2.rill_released': false })!.text,
+    /napkin/
+  );
 });

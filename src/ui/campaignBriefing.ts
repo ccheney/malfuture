@@ -20,6 +20,8 @@ export function briefingSites(mission: CampaignMissionDef, objectives: readonly 
   const sites = new Map<SurveyGridCoord, Site>();
   for (const objective of mission.objectives) {
     if (objective.priority === 'hidden') continue;
+    // Suggested construction sites follow the Yard and actual placements.
+    if (mission.index === 2 && objective.kind === 'build') continue;
     const index = objectives.findIndex((o) => o.id === objective.id);
     if (index < 0) continue;
     for (const coord of objective.targetCoords ?? []) {

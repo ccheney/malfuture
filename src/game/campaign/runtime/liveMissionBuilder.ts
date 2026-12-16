@@ -10,6 +10,8 @@
  * zero DOM, storage, fs, net, engine/render, ui, factionLore, or i18n imports.
  */
 
+import { sideJobStory } from './sideJobStories.js';
+import { operationGoals } from '../../sim/operations/index.js';
 import { WATCHES, isDelivery } from './fieldRules.js';
 import { TILE_SIZE } from '../../../engine/math.js';
 import type { CampaignGameMap } from '../../map/campaign/types.js';
@@ -259,6 +261,8 @@ export function buildLiveCampaignScenarioDef(
     }
   }
 
+  if (mission.id === 'glassbone-02') delete initialFlags['glassbone.m2.rill_released'];
+  if (mission.id === 'ironbloom-08') delete initialFlags['ironbloom.venn_alive'];
   const favors = options?.favorEffects ?? [];
   if (favors.length > 0) {
     initialFlags['home_favor:count'] = favors.length;
@@ -294,6 +298,10 @@ export function buildLiveCampaignScenarioDef(
   const describe = (id: string, title: string, targetCoords?: readonly SurveyGridCoord[]) => {
     objectiveOverrides[id] = { ...objectiveOverrides[id], title, ...(targetCoords ? { targetCoords } : {}) };
   };
+  for (const objective of mission.objectives) {
+    const goal = operationGoals[objective.id];
+    if (goal) describe(objective.id, goal.title);
+  }
   if (mission.id === 'ironbloom-08')
     describe(
       'ironbloom-08:shear-third-rod',
@@ -342,14 +350,18 @@ export function buildLiveCampaignScenarioDef(
 
   const sideJobs: CampaignSideJobRuntimeDef[] = [];
   if (mission.sideJob) {
+    const story = sideJobStory(mission.id, initialFlags);
+    const summary = story?.reward ?? mission.sideJob.rewardSummary;
     sideJobs.push({
-      spec: mission.sideJob,
+      spec: { ...mission.sideJob, rewardSummary: summary },
       targetProgress:
         mission.sideJob.returnCoord && mission.sideJob.returnCoord !== mission.sideJob.acceptCoord ? 2 : 1,
       parcelId: mission.id === 'ironbloom-01' ? 'dinner-tins' : `parcel:${mission.sideJob.id}`,
       reward: {
         id: mission.sideJob.rewardId,
-        summary: mission.sideJob.rewardSummary,
+        summary,
+        credits: story?.grant.vitrix,
+        alloy: story?.grant.alloy,
         sideJobId: mission.sideJob.id,
       },
       allowReacceptAfterAbandon: true,
@@ -410,6 +422,10 @@ export function buildLiveCampaignScenarioDef(
     objectiveOverrides,
     discoveries,
     sideJobs,
+    rewards:
+      mission.id === 'glassbone-02'
+        ? [{ id: 'gb02:payment', credits: 500, summary: 'Blue Dose bought Rill’s voice' }]
+        : undefined,
     victoryRules,
     defeatRules,
     endingRules: { replaceSkirmishEndings: true },
@@ -730,31 +746,34 @@ export function collectCampaignWorldMarkers(
     const buildObj = state.objectives[ch2BuildDef.id];
     if (buildObj && buildObj.status === 'active') {
       const names = CH2_STARTER_BUILD_NAMES[engine.definition.commandId];
-      const hasPower = Boolean(state.flags['ch2:has_power']);
-      const hasRef = Boolean(state.flags['ch2:has_refinery']);
-      const hasBay = Boolean(state.flags['ch2:has_droidbay']);
-      const coords = ch2BuildDef.targetCoords ?? [];
-      const yardCoord = map.campaign?.starterBase?.anchorCoord ?? coords[0] ?? 'C4';
-      const powerCoord = coords.find((c) => c !== yardCoord) ?? yardCoord;
-      if (!hasPower) {
-        pushMarker(
-          `ch2:${engine.definition.id}:power`,
-          powerCoord,
-          `${powerCoord} · ${names.power}`,
-          '',
-          'primary',
-          true
-        );
-      }
-      if (hasPower && (!hasRef || !hasBay)) {
-        pushMarker(
-          `ch2:${engine.definition.id}:yard`,
-          yardCoord,
-          `${yardCoord} · ${!hasRef ? names.refinery : names.droidbay}`,
-          '',
-          'primary',
-          true
-        );
+      const type = state.flags['construction:type'];
+      const x = state.flags['construction:x'],
+        z = state.flags['construction:z'];
+      if (
+        (type === 'power' || type === 'refinery' || type === 'droidbay') &&
+        typeof x === 'number' &&
+        typeof z === 'number'
+      ) {
+        const cell = SURVEY_GRID_COORDS.find((c) => {
+          const r = map.campaign.cells[c].rect;
+          return (
+            x >= r.minTx * TILE_SIZE &&
+            x < (r.maxTx + 1) * TILE_SIZE &&
+            z >= r.minTz * TILE_SIZE &&
+            z < (r.maxTz + 1) * TILE_SIZE
+          );
+        });
+        if (cell)
+          markers.push({
+            id: 'ch2:' + engine.scenarioId + ':' + type,
+            coord: cell,
+            x,
+            z,
+            label: names[type],
+            sublabel: 'Suggested site',
+            tone: 'primary',
+            urgent: true,
+          });
       }
     }
   }
@@ -806,6 +825,15 @@ export function collectCampaignWorldMarkers(
     if (def.priority === 'hidden' || CH2_BUILD_OBJECTIVE_IDS.has(def.id)) continue;
     const st = state.objectives[def.id];
     if (!st || st.status !== 'active') continue;
+    const guideKey = 'stage:' + def.id;
+    if (state.flags[guideKey + ':marked']) {
+      for (const c of SURVEY_GRID_COORDS) {
+        const label = state.flags[guideKey + ':' + c];
+        if (typeof label === 'string' && label)
+          pushMarker(guideKey + ':' + c, c, cellLabel(map, c), label, 'primary', true);
+      }
+      continue;
+    }
     if (def.kind === 'research' && def.targetCoords?.length) {
       const pickup = def.targetCoords.at(-1)!;
       if (!state.flags['workshop:kit'])
