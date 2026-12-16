@@ -32,8 +32,8 @@ import { CAMPAIGN_ENDING_ID, type CampaignCommandId, type SurveyGridCoord } from
 import { getFactionCallsign } from '../game/factionLore.js';
 import type { CampaignGameMap } from '../game/map/campaign/types.js';
 
-// The two groups don't have a universal order (the school comes first
-// for Rustborn). Select by the saved option ID, including on historical runs.
+// Resolve the lift and epilogue separately from the saved option ID.
+// Rustborn's school uses the first lift recording and the alternate epilogue.
 export function lastLiftScenes(
   command: CampaignCommandId,
   choice: string,
@@ -45,14 +45,14 @@ export function lastLiftScenes(
     'glassbone-lift-charts',
     'chitin-lift-nursery',
     'aurelia-lift-children',
-    'rustborn-lift-school',
+    'rustborn-lift-kitchen',
   ].includes(choice);
   const suffix = {
     ironbloom: vennAlive ? '' : '-lost',
     glassbone: rillKeptVoice ? '' : '-silent',
     chitin: second ? '-nursery' : '',
     aurelia: second ? '-children' : '',
-    rustborn: second ? '-school' : '',
+    rustborn: choice === 'rustborn-lift-school' ? '-school' : '',
   }[command];
   const title = {
     ironbloom: 'The Strip Inside the Hull',

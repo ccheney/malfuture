@@ -17,6 +17,7 @@ import {
   type CampaignLiveAudioPlayer,
 } from '../src/engine/campaign/liveAudioBridge.js';
 import { VOICE_LINE_BY_ID } from '../src/engine/campaign/voiceCatalog.js';
+import { sceneTrack } from '../src/game/campaign/broadcasts/recordings.js';
 import { CAMPAIGN_CATALOG } from '../src/game/campaign/catalog.js';
 import { loadAuthoredCampaignMissionMap, loadLastLiftCampaignMap } from '../src/game/campaign/content/index.js';
 import { homeMapForVisit } from '../src/game/campaign/content/homeMaps.js';
@@ -598,16 +599,29 @@ it('uses the chosen passengers, Venn and Rill to select the recorded homecoming'
     ['glassbone', 'racks', 'charts', 'silent'],
     ['chitin', 'long-mother', 'nursery', 'nursery'],
     ['aurelia', 'pots', 'children', 'children'],
-    ['rustborn', 'kitchen', 'school', 'school'],
+    ['rustborn', 'school', 'kitchen', 'school'],
   ] as const) {
     for (const [index, option] of [first, second].entries()) {
       for (const saved of [true, false]) {
         const scenes = lastLiftScenes(id, id + '-lift-' + option, saved, saved);
         expect(scenes[0].id).toBe('lift-' + id + '-' + index);
-        const alt = id === 'ironbloom' || id === 'glassbone' ? !saved : index === 1;
+        const alt = id === 'ironbloom' || id === 'glassbone' ? !saved : option === suffix;
         expect(scenes.at(-1)?.id).toBe('after-' + id + (alt ? '-' + suffix : ''));
         expect(scenes.slice(1, 4).map((s) => s.id)).toEqual(['view', 'after-pool', 'after-hospital']);
       }
     }
   }
+});
+
+it.each([
+  ['school', 'sandwich', 'hubcap'],
+  ['kitchen', 'school rings its bell', 'baking tray'],
+])('keeps the Rustborn %s passengers consistent across both recordings', (option, lift, home) => {
+  const scenes = lastLiftScenes('rustborn', 'rustborn-lift-' + option, true, true);
+  const lines = (id: string) =>
+    sceneTrack(id, 'rustborn')
+      .cues.map((cue) => cue.text)
+      .join(' ');
+  expect(lines(scenes[0].id)).toContain(lift);
+  expect(lines(scenes.at(-1)!.id)).toContain(home);
 });
