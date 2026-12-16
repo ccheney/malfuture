@@ -688,9 +688,21 @@ Repeat the short cleaning pass beneath the closed lamp. The limousine comes for 
 
 ### Vesper · places and views
 
-**[Last departure · upper quay](shots/p-ship.webp)** · The last ship
+**[Boarding bridge](../../../../assets/campaign/broadcasts/w-boarding.webp)** · Morning departure
 
-Start low enough for a child to see sky between the adults. Put the ship beyond the gantry. Hold the quay rail through the wave at the bus.
+People and trams give the steel hull its scale. Follow the crowd across the amber walk into the hatch. The boy and his mother are still on the Nine.
+
+**[Passenger starship](shots/flight-study.webp)** · Flight study
+
+One continuous steel body. Broad aft fins and small forward flaps sit close to the hull. Sunlight catches the bands of cabin windows. In the film, the boy watches through the tram glass.
+
+**[The empty berth](../../../../assets/campaign/broadcasts/w-empty-dock.webp)** · Hearing testimony
+
+The launch tower is still lit when the drivers arrive. Its arms reach into empty air. The water below belongs to the harbor.
+
+**[Last departure · upper quay](../../../../assets/campaign/broadcasts/p-ship.webp)** · The last ship
+
+Years later, the girl in red watches the last starship climb above the cranes. Hold the father’s hand here. Save the wave for May.
 
 **[Evacuation pier](shots/p-cranes.webp)** · Night
 
@@ -1380,7 +1392,7 @@ A little brass bell or a gridded amber window on the pack. The cosmetic choice i
 
 ## The pilot on the cutting table
 
-Use these frames for acting, light and composition. They are examples from the pilot. They do not prescribe a new shot list or override the solo sheets and the current script.
+Use these frames for acting, light and composition. They are examples from the pilot. For the current evacuation ship, use the Vesper section above. They do not prescribe a new shot list or override the solo sheets and the current script.
 
 **The lesson returns** · [The first step](shots/01.webp) / [The weight comes back](shots/06.webp)
 
@@ -1536,7 +1548,7 @@ Test each local rescue with and without success. Replay both freight outcomes on
 
 Save the job identifier, exact zero-based selection, source digest, variant condition and scene cue. Compare the exported file against the chosen source and review its thumbnail beside the previous and next shots. Reject a new variation as the master unless its identity has been separately approved.
 
-129 selected PNGs have recorded Midjourney job IDs, zero-based picks and SHA-256 digests. These include 21 pilot studies, 59 further visual references and 49 pilot frames. The contact previews are scaled WebP copies. Use the original PNGs for close reference.
+133 selected PNGs have recorded Midjourney job IDs, zero-based picks and SHA-256 digests. These include 21 pilot studies, 59 further visual references, 49 pilot frames and four views of the orbital evacuation. The contact previews are scaled WebP copies. Use the original PNGs for close reference.
 
 The 187 game plates contain the supplied 150 views of 30 models, ten additional angles of the missing relay carriers and 27 state comparisons. Each is a local render of the game geometry. A repeated picture in this reference book links to one master.
 

@@ -12,6 +12,28 @@ The IDs in the ledger identify design plates. A leading `@` selects a view of a 
 
 For the automated review, run `bun run test tests/campaignArt.test.ts tests/campaignContinuity.test.ts tests/campaignPictureRoutes.test.ts`. On a Mac, run `swift tools/campaign/check-similarity.swift /tmp/district-review` to generate a scored report and comparison sheets. Inspect flagged pairs against the adjacent lines and reachable story branch. The comparison can flag a familiar doorway or a repeated design even when a new shot is warranted.
 
+## Vesper’s evacuation
+
+[Boarding](art/Review.html#shot/w-boarding) · [The crowded Nine](art/Review.html#shot/w-evacuation) · [Liftoff](art/Review.html#shot/w-launch) · [Last flight](art/Review.html#shot/p-ship) · [Departure chime](art/Review.html#shot/w-then) · [The empty berth](art/Review.html#shot/w-empty-dock)
+
+The docks are a coastal spaceport. Passengers cross a lit bridge to a single stainless-steel starship. Use the [boarding plate and flight study](art/Bible/index.html#neutral) to check the rounded nose, small forward flaps, swept tail fins and curved bands of cabin lights. Compare the queue to the hatch and the trains below. The design aims for roughly five times the old ship’s apparent size. Towers and people give the scale in each view.
+
+At 20.244 seconds, the narrator says people were still leaving Vesper. Show the people boarding. At 23.906 seconds the Nine comes back into view. Keep the yellow hood inside the tram when the man offers the chair at 29.036 seconds. Leave the family’s eventual destination open. The launch through the glass leads into a wave in the pool.
+
+Years pass before the last flight. Show the rocket shrinking into the sky above a different child in a red coat. She turns and waves to May in the next shot. In the first broadcast the old film shows the departure towers before the flood. The hearing recalls the empty boarding arms after the final launch.
+
+The spoken words “sailing days” and “sailed away” remain in the original performances. For future art, specify an orbital transport with an elevated passenger bridge and separate the departure from working harbor traffic. Keep these other vehicles distinct.
+
+| Command | What to check |
+| --- | --- |
+| Ironbloom | The [slag barge](art/Review.html#shot/acid-channel) works the acid canal. The [Striker](art/Review.html#shot/striker-bell) carries the Bell on four mechanical legs. |
+| Glassbone | [Pell](art/Review.html#shot/search-horizon) remembers the departures while looking over the flooded city. The [hospital crossing](art/Review.html#shot/z-ferry-lesson) is a local transfer. |
+| Chitin | [Nim’s hands](art/Review.html#shot/c-palms) belong to a human memory. The [welding spider](art/Review.html#shot/c-wave) across the water is Tack. |
+| Aurelia | The [salute](art/Review.html#shot/a-salute) and [release](art/Review.html#shot/a-half) show the airborne fleet. The separate orbital lift moves a whole district. |
+| Rustborn | The [kitchen and school](art/Review.html#shot/r-terraces) travel on wheels. A [gold skimmer](art/Review.html#shot/r-transfer) meets the convoy at the water. |
+
+The ledger records each style plate under `styleReference`. The boarding and flight studies share the platform palette. The original pilot remains in the atlas for comparison. Use the revised upper quay when reviewing the released film.
+
 ## One city, five viewpoints
 
 A worker used to be a gate. A kitchen raised the mechanic who comes to fix her. Give each mind a legible place in the world. A light turns toward a caller, a knee takes weight, a hand hesitates before the stamp. Keep the housings functional. Leave windscreens transparent and grilles mechanical. Reserve living jointed shells for the Covenant.
