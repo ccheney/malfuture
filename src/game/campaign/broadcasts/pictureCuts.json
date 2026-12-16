@@ -453,71 +453,119 @@
     [7, "a-view"]
   ],
   "rustborn-prologue": [
-    [0, "rustborn"],
-    [6, "harbor-toll"],
-    [9, "rustborn-tow"]
+    [0, "r-hot-hub"],
+    [2, "r-sixty"],
+    [4, "r-unopposed"],
+    [6, "r-last-winter"],
+    [8, "r-lien"],
+    [9, "r-short-shaft"],
+    [10, "r-wiper"],
+    [12, "r-cup-ring"]
   ],
   "rustborn-01": [
-    [0, "coil-bay"],
-    [3, "coil-rig"],
-    [5, "of-05-five-waiting-vehicles"],
-    [7, "nine-ticket"],
-    [9, "of-04-anyone-for-the-baths"]
+    [0, "p-bay"],
+    [2, "r-little-wheels"],
+    [3, "25"],
+    [4, "r-gully"],
+    [5, "r-rubbing"],
+    [7, "r-best-pan"],
+    [8, "r-front-seat"],
+    [10, "r-first-time"]
   ],
   "rustborn-visit-1": [
-    [0, "rustborn-tow"],
-    [3, "rustborn"]
+    [0, "r-teeth"],
+    [1, "r-key-sales"],
+    [2, "r-satchel"],
+    [3, "r-backyards"]
   ],
   "rustborn-02": [
-    [0, "rustborn"],
-    [7, "rustborn-pie"]
+    [0, "r-view"],
+    [2, "r-repo"],
+    [3, "r-camera"],
+    [4, "r-question"],
+    [5, "r-white"],
+    [7, "26"]
   ],
   "rustborn-03": [
-    [0, "acid-bridge"],
-    [3, "rustborn-tow"],
-    [5, "ironbloom-mold"],
-    [7, "rustborn-door"]
+    [0, "r-vacant"],
+    [1, "r-feet"],
+    [3, "r-shelf"],
+    [4, "r-crossing"],
+    [5, "r-bells"],
+    [6, "r-rejects"]
   ],
   "rustborn-04": [
-    [0, "harbor-toll"],
-    [3, "rustborn"],
-    [6, "rustborn-map"]
+    [0, "r-lane"],
+    [2, "r-office"],
+    [3, "r-impact"],
+    [4, "r-span"],
+    [5, "r-lintel"],
+    [6, "r-welcome"],
+    [7, "r-fast"]
   ],
   "rustborn-visit-2": [
-    [0, "rustborn"],
-    [3, "terrace-survey"]
+    [0, "r-portrait"],
+    [1, "r-hitch"],
+    [2, "r-level"],
+    [3, "r-canvas"],
+    [5, "r-slow"]
   ],
   "rustborn-05": [
-    [0, "rustborn-map"],
-    [4, "rustborn-door"],
-    [8, "nine-kite"]
+    [0, "27"],
+    [3, "r-pencil"],
+    [5, "r-rattle"],
+    [7, "r-still"],
+    [8, "r-auction"],
+    [9, "r-kite"],
+    [10, "r-plot"],
+    [11, "r-missing"]
   ],
   "rustborn-06": [
-    [0, "terrace-survey"],
-    [4, "rustborn-map"],
-    [7, "terrace-lunch"],
-    [10, "hearing-switch"]
+    [0, "r-terraces"],
+    [2, "r-trace"],
+    [5, "r-three"],
+    [6, "28"],
+    [9, "r-turns"],
+    [11, "r-fare"],
+    [12, "r-list"]
   ],
   "rustborn-07": [
-    [0, "b3-public-hearing"],
-    [3, "harbor-toll"],
-    [6, "rustborn-mail"],
-    [9, "clinic-lamp"]
+    [0, "r-vote"],
+    [1, "r-freight"],
+    [2, "r-charter"],
+    [4, "r-five"],
+    [6, "r-proof"],
+    [7, "r-price"],
+    [8, "r-brick"],
+    [9, "r-answer"]
   ],
   "rustborn-visit-3": [
-    [0, "rustborn-mail"],
-    [4, "rustborn-axle"]
+    [0, "r-renumber"],
+    [2, "r-wages"],
+    [3, "r-sugar"],
+    [4, "r-gone"],
+    [5, "r-sheet"]
   ],
   "rustborn-08": [
-    [0, "coil-school"],
-    [4, "rustborn-axle"],
-    [7, "rustborn"]
+    [0, "29"],
+    [3, "r-u-turn"],
+    [4, "r-class"],
+    [5, "r-locker"],
+    [6, "r-fit"],
+    [7, "r-maker"],
+    [8, "r-carry"]
   ],
   "rustborn-09": [
-    [0, "chitin-ramp"],
-    [2, "rustborn-ramp"],
-    [6, "aurelia-pier"],
-    [9, "rustborn"]
+    [0, "r-mine"],
+    [1, "r-passenger"],
+    [2, "r-climb"],
+    [3, "r-wrecks"],
+    [4, "r-last-one"],
+    [5, "r-bell-rope"],
+    [6, "r-surge"],
+    [7, "r-transfer"],
+    [8, "30"],
+    [10, "r-curtains"]
   ],
   "clinic": [
     [0, "terrace-survey"],

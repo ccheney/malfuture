@@ -532,18 +532,6 @@
       ]
     },
     {
-      "file": "acid-bridge.jpg",
-      "name": "Acid Bridge",
-      "sourceFile": "acid-bridge.png",
-      "shot": "027",
-      "sourceSha256": "9fb3b1ff567c167816cb5be2a56226327dbdceff2e4c48e6402fea829a7ac216",
-      "sha256": "0bd29f5e0aacae6e4be965f9403ab937a0c4f4f747597b3577a920db9bcf1cf9",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
       "file": "ironbloom-vote.jpg",
       "name": "Ironbloom vote",
       "sourceFile": "A_vote_at_shift_change._Low_three-quarter_view_of_ONE_massive_91dff791-7754-486c-b327-43cc77b6de73_1.png",
@@ -657,18 +645,6 @@
       "shot": "045",
       "sourceSha256": "cfbfcf1565a627b483ec75682999f94eff0689d76ae487ab48f4b5f7bb5f22f5",
       "sha256": "f8ae7d2765f5265a864f656274ddea139b367a684fbc39c3ebe8c3a6d2c80695",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
-      "file": "harbor-toll.jpg",
-      "name": "Harbor Toll",
-      "sourceFile": "harbor-toll.png",
-      "shot": "048",
-      "sourceSha256": "ca8e8855428b8561405add399b75a4e7020c4684229eed02b4610b02a174d874",
-      "sha256": "330b5e0704e36e98097471a1f4a70c91058c2e754305ddc14f52b66b6f995cd0",
       "dimensions": [
         2944,
         1648
@@ -880,17 +856,6 @@
       "sourceFile": "An_enormous_sleeping_alien_wrapped_around_the_feeding_beds_in_14261e55-6452-4284-94ba-a9845135689e_0.png",
       "sourceSha256": "12fa9e410caf184212387a002a7b8b074a600fefaf2e9bc0ff2a8544840ece6c",
       "sha256": "0ab5ba1caf34101b03563f423f9ce7111463797c7b615b10d47c5f892f2683a6",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
-      "file": "chitin-ramp.jpg",
-      "name": "Chitin Ramp",
-      "sourceFile": "At_the_end_of_the_filter_run_a_large_bronze_armored_mantis_ca_f17705b2-bcd9-41a5-baea-2f2db095741b_2.png",
-      "sourceSha256": "41bdb8414460e8e339c7f168b256e29fa1461efdaf2b47733bfd1083c814e140",
-      "sha256": "0c002974de64942804b5f6d43961e4539b44804b20f48b7c1e2c3ec349a4852d",
       "dimensions": [
         2944,
         1648
@@ -1194,39 +1159,6 @@
       "sourceFile": "Under_the_dark_green_harbor_eighty-three_years_later_one_sing_b38081a2-f085-4aa3-bdbf-030343c25a80_0.png",
       "sourceSha256": "23cb7b81cb05c1e7340177efead1a36b80a6d9098be28b443c3285b8fca0c0eb",
       "sha256": "ed2d6a29e2b2af84b400e56ab567b0faec2852332d1b18950b6cf6dc8067d146",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
-      "file": "coil-bay.jpg",
-      "name": "Coil bay",
-      "sourceFile": "Ground_level_view_from_under_a_massive_tow_rig._One_fully_ass_f7e10fd1-1602-4f78-8b37-a748a36d631e_0.png",
-      "sourceSha256": "5de44769c23d2dbe423439b59461981650626ed18dc76caaa6389b29b4106eee",
-      "sha256": "bb40b8948a28a88eda106567ad198678fd1ca34833f2fcd0b685429cdb2caa07",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
-      "file": "coil-rig.jpg",
-      "name": "Coil rig",
-      "sourceFile": "Rust_Basin_edge_borrowed_tow_rig._Aunt_Coil__human_sized_teal_80e66bb2-bf4e-443e-89e3-536283947b42_1.png",
-      "sourceSha256": "5b77d3697b84bfc48baf605903f4922766b0d19968efc4484284a421e776e61f",
-      "sha256": "2731ab1d3e0d6cc97ad1afe46c1b8a8d04e5515f5f3d299c963065d6fd32de17",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
-      "file": "coil-school.jpg",
-      "name": "Coil school",
-      "sourceFile": "Inside_a_speeding_mobile_classroom._One_teal_mechanic_robot_A_43c86e83-83ed-46e6-a083-6fb3da1b0470_0.png",
-      "sourceSha256": "d2bf364d2395f5438b7f4b5fd1dfca907592bf0c62331f0182a1a3f27830d33f",
-      "sha256": "409fbd78f9a60b15ca920df0c3ff1be234f2dcc2d085c64b592036196a4c7b98",
       "dimensions": [
         2944,
         1648
@@ -9382,6 +9314,2103 @@
       "direction": "Inside the moving cabin at June's height, she turns her small visor from the black telephone to a panoramic window. Her segmented halo cuts a crisp arc against a limitless golden sea, last glint of the pier far astern. The horizon fills the room",
       "prompt": "Inside the moving cabin at June's height, she turns her small visor from the black telephone to a panoramic window. Her segmented halo cuts a crisp arc against a limitless golden sea, last glint of the pier far astern. The horizon fills the room. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Mobile form. Tapered ivory shell, narrow visor, broken brass crown ring, gold shoulder slats and a luminous lower ring. Small writing hands.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
       "sha256": "0ce45d4be75ba7744eac28fa77e88503472993a721b0ef2fa9de3d62aaf9e10a"
+    },
+    {
+      "file": "r-hot-hub.webp",
+      "name": "R hot hub",
+      "sourceFile": "From_a_pursuit_vehicle_inches_above_the_stripes_at_first_ligh_d8513d5b-1e73-4c6c-b091-8780141cb597_1.png",
+      "sourceSha256": "fc2aa6ae56b843b467510c572101018a4db0f617d8ddab49213710927b6be1e7",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d8513d5b-1e73-4c6c-b091-8780141cb597",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-hot-hub",
+      "scene": "rustborn-prologue",
+      "firstCue": 0,
+      "endCueExclusive": 2,
+      "references": [
+        "sunday",
+        "road"
+      ],
+      "direction": "From a pursuit vehicle inches above the stripes at first light. Sunday rattles away uphill, rear three quarter, a thin blue ribbon of burnt grease smoking off one hub into our lane. Long crooked town ahead",
+      "prompt": "From a pursuit vehicle inches above the stripes at first light. Sunday rattles away uphill, rear three quarter, a thin blue ribbon of burnt grease smoking off one hub into our lane. Long crooked town ahead. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A rolling teal café with checked curtains and a striped awning. Her menu board can briefly show two amber lights. A low screen door and warm interior are recognizable even in reflection.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1c748d123ae783dae4d1a5d2c653236339a09e0a830df581373e6153c77c76b6"
+    },
+    {
+      "file": "r-sixty.webp",
+      "name": "R sixty",
+      "sourceFile": "A_warm_recollection_in_old_film_color._Looking_along_the_movi_7175aa5a-e8b2-45e0-9da8-329fbc6d883e_0.png",
+      "sourceSha256": "110bafe1c2d248a3ae9826a3a50fc2fb0dfb4e36451a1d55eed69b9cab1c8b2c",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "7175aa5a-e8b2-45e0-9da8-329fbc6d883e",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-sixty",
+      "scene": "rustborn-prologue",
+      "firstCue": 2,
+      "endCueExclusive": 4,
+      "references": [
+        "room",
+        "family"
+      ],
+      "direction": "A warm recollection in old film color. Looking along the moving kitchen counter at serving height, steaming stacks of breakfast plates fly past on a belt. The last human family from a long queue reaches the hatch. Tall stacks of washed dishes glint in the draining rack",
+      "prompt": "A warm recollection in old film color. Looking along the moving kitchen counter at serving height, steaming stacks of breakfast plates fly past on a belt. The last human family from a long queue reaches the hatch. Tall stacks of washed dishes glint in the draining rack. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. Mother in a long dark petrol coat with tied-back hair. A little boy in a mustard hood and black rubber boots reaches to her hip.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism",
+      "sha256": "b8ab273f9ee5b179e13db08bde116cc544ac033b3578f315e178aefe94080077"
+    },
+    {
+      "file": "r-unopposed.webp",
+      "name": "R unopposed",
+      "sourceFile": "From_a_birds_eye_view_over_a_dusty_plaza._A_circular_gatherin_06b4f53a-f598-41cf-bd91-fb5ce01f84c3_3.png",
+      "sourceSha256": "f0faa0e0866ffe67e9aa1a6d5f51af7a726d2daa42d29db2542502c38b916c70",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "06b4f53a-f598-41cf-bd91-fb5ce01f84c3",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-unopposed",
+      "scene": "rustborn-prologue",
+      "firstCue": 4,
+      "endCueExclusive": 6,
+      "references": [
+        "@sunday-angle"
+      ],
+      "direction": "From a bird's eye view over a dusty plaza. A circular gathering of towering mismatched motorized houses with their different porch lamps all shining inward. In the ONLY pool of light, ONE tiny teal rolling café with a red striped awning, a single chimney and one glowing serving window. Little round wheels, red checked curtains. Her shadow stretches across the empty center",
+      "prompt": "From a bird's eye view over a dusty plaza. A circular gathering of towering mismatched motorized houses with their different porch lamps all shining inward. In the ONLY pool of light, ONE tiny teal rolling café with a red striped awning, a single chimney and one glowing serving window. Little round wheels, red checked curtains. Her shadow stretches across the empty center. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "07ad39d3274fa03b8fffaea1be505e03e69b6eb6a752aad3cd8992a615cf0a02"
+    },
+    {
+      "file": "r-last-winter.webp",
+      "name": "R last winter",
+      "sourceFile": "A_winter_sale_at_the_toll_window._Through_frosted_glass_the_b_a5e40c78-aedc-4f0e-813f-e67db5f6055c_3.png",
+      "sourceSha256": "bcfbfb8fbea7e9d3107b9c82c8d5e1ede26b8916b11c940e33a2df333eb69758",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "a5e40c78-aedc-4f0e-813f-e67db5f6055c",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-last-winter",
+      "scene": "rustborn-prologue",
+      "firstCue": 6,
+      "endCueExclusive": 8,
+      "references": [
+        "coil",
+        "scrapjack",
+        "road"
+      ],
+      "direction": "A winter sale at the toll window. Through frosted glass, the broad red mechanic slides across a deed with a diagram of the whole winding road. His teal partner slips a commission into her apron. Snow in the basin behind",
+      "prompt": "A winter sale at the toll window. Through frosted glass, the broad red mechanic slides across a deed with a diagram of the whole winding road. His teal partner slips a commission into her apron. Snow in the basin behind. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A teal mechanic with cyan visor lights, raised round goggles, a mustard scarf and a canvas tool apron. An axle at her hips carries two little rollers. A bell hangs from her kit. A small radio head with twin blue lamps, bent antenna, broad red shoulders, flexible yellow work apron and one patched knee.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "9db37924f0b5326721b610bc022e9a58d976350befd9f4d6102f7389fe70bda3"
+    },
+    {
+      "file": "r-lien.webp",
+      "name": "R lien",
+      "sourceFile": "Very_close_on_a_red_lead_seal_pressed_through_a_brass_mortgag_d5dc9672-bd7c-4a5c-88b4-bba268c5c5b8_0.png",
+      "sourceSha256": "456c4ea9c29f413aeb1ddc42e851548c0e5cb37d5ca912939ff928129a3525a3",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d5dc9672-bd7c-4a5c-88b4-bba268c5c5b8",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-lien",
+      "scene": "rustborn-prologue",
+      "firstCue": 8,
+      "endCueExclusive": 9,
+      "references": [
+        "sunday"
+      ],
+      "direction": "Very close on a red lead seal pressed through a brass mortgage tag dangling from the kitchen's teal screen door. The menu lights beyond have gone dark",
+      "prompt": "Very close on a red lead seal pressed through a brass mortgage tag dangling from the kitchen's teal screen door. The menu lights beyond have gone dark. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A rolling teal café with checked curtains and a striped awning. Her menu board can briefly show two amber lights. A low screen door and warm interior are recognizable even in reflection.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "7d5cb4d92c883e24b1cbcfc3b0f406864a7b7eebda07db40346c7351cc223d4e"
+    },
+    {
+      "file": "r-short-shaft.webp",
+      "name": "R short shaft",
+      "sourceFile": "Quiet_overhead_into_the_garage._An_iron_axle_with_three_weld__a3d075a0-b30a-45f1-b3c3-9fa73fcdefea_1.png",
+      "sourceSha256": "e8f1322a5872d1f77fc4e83c7d08ba2ebd0c75b0c06ef84a8ed1595da76fbee2",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "a3d075a0-b30a-45f1-b3c3-9fa73fcdefea",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-short-shaft",
+      "scene": "rustborn-prologue",
+      "firstCue": 9,
+      "endCueExclusive": 10,
+      "references": [
+        "garage",
+        "scrapjack"
+      ],
+      "direction": "Quiet overhead into the garage. An iron axle with three weld scars lies on a long white sheet beside an obviously longer chalk outline. A red mechanic kneels at the short end gazing into the empty inches. Cold winter blue",
+      "prompt": "Quiet overhead into the garage. An iron axle with three weld scars lies on a long white sheet beside an obviously longer chalk outline. A red mechanic kneels at the short end gazing into the empty inches. Cold winter blue. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A small radio head with twin blue lamps, bent antenna, broad red shoulders, flexible yellow work apron and one patched knee.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "4f3a84a2b6461c30c078dc985b7017167888b34ff4553ab1ac1dd482751f4ef2"
+    },
+    {
+      "file": "r-wiper.webp",
+      "name": "R wiper",
+      "sourceFile": "First_light_through_the_little_sloped_windshield_of_an_open_r_52a2e265-a349-49f0-a262-0c543a30af8d_0.png",
+      "sourceSha256": "ef0a3b769230a1dc7d6a9d855813d555c3c50d6bdf3de1f28817117165a9498f",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "52a2e265-a349-49f0-a262-0c543a30af8d",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-wiper",
+      "scene": "rustborn-prologue",
+      "firstCue": 10,
+      "endCueExclusive": 12,
+      "references": [
+        "scrapjack"
+      ],
+      "direction": "First light through the little sloped windshield of an open rust-orange pickup. A ring-stained dispatch slip pinned under the wiper has a little diving board stamp. Across the glass a bent aerial and two blue lamps lean in to read",
+      "prompt": "First light through the little sloped windshield of an open rust-orange pickup. A ring-stained dispatch slip pinned under the wiper has a little diving board stamp. Across the glass a bent aerial and two blue lamps lean in to read. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A small radio head with twin blue lamps, bent antenna, broad red shoulders, flexible yellow work apron and one patched knee.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "d1ac32f64b8f3d6b171573b5703eb38ebb29fdd795256859d02532c8424986fd"
+    },
+    {
+      "file": "r-cup-ring.webp",
+      "name": "R cup ring",
+      "sourceFile": "Close_across_the_grain_of_a_palm-sized_cream_dispatch_slip_he_e8fd9537-305f-4c47-ac44-1ea0a9e1115b_0.png",
+      "sourceSha256": "81bed46008abd1cdd1697b1fc0dabc8eb1844423e9cf04bee7c7c6ee10051da7",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "e8fd9537-305f-4c47-ac44-1ea0a9e1115b",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-cup-ring",
+      "scene": "rustborn-prologue",
+      "firstCue": 12,
+      "endCueExclusive": 14,
+      "references": [
+        "room"
+      ],
+      "direction": "Close across the grain of a palm-sized cream dispatch slip held to the sun. A translucent broken ring of coffee grease fills the frame, two crumbs in the gap. Faint pencil strokes under the stain",
+      "prompt": "Close across the grain of a palm-sized cream dispatch slip held to the sun. A translucent broken ring of coffee grease fills the frame, two crumbs in the gap. Faint pencil strokes under the stain. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "6d11c729d0c2c82e04fe911d8d1f71d9cfcc40a523b677bbfad0737dda570a42"
+    },
+    {
+      "file": "p-bay.webp",
+      "name": "P bay",
+      "sourceFile": "Ground_level_view_from_under_a_massive_tow_rig._One_fully_ass_f7e10fd1-1602-4f78-8b37-a748a36d631e_0.png",
+      "sourceSha256": "5de44769c23d2dbe423439b59461981650626ed18dc76caaa6389b29b4106eee",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f7e10fd1-1602-4f78-8b37-a748a36d631e",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "p-bay",
+      "scene": "rustborn-01",
+      "firstCue": 0,
+      "endCueExclusive": 2,
+      "references": [
+        "coil",
+        "@rig"
+      ],
+      "direction": "You find Aunt Coil under a borrowed tow rig. All you can see of her is a pair of boots",
+      "prompt": "On her back under the tow rig, a mechanic at work. From under the enormous vehicle at ground level see ONE fully assembled adult mechanic robot in teal workwear, brass goggles and yellow bandana lying horizontally on a narrow creeper board. She is reaching upward with a spanner to fix the heavy steel chassis above her chest. Her boots are nearest the viewer and her own pair of small integrated rollers on her belt are barely visible below the ochre apron. Huge tire at right, in the distance the brilliant warm dawn shines through the open garage under immense stacked freeways. Low dramatic perspective. The entire mechanic is in view, her whole body connected. Single full-bleed widescreen cinematic illustration with one instance of each character, preserve the attached designs in a fresh composition. Serious cel-shaded science fiction, precise ink contours, stepped shadows, lived-in industrial cyberpunk environment above and below the city decks, intricate mechanical detail, graphitic darks and tactile enamel in atmospheric light. --ar 16:9 --hd --v 9 --raw --no cartoon eyes, manga, anime, toy, photorealism, collage, caption, writing, watermark, borders, humans --fast",
+      "sha256": "7578e8a1678763f71c21b08dc9628cba516f92d46617630f891d99b0ab59c89d"
+    },
+    {
+      "file": "r-little-wheels.webp",
+      "name": "R little wheels",
+      "sourceFile": "Extreme_close-up_from_the_pavement._From_a_deep_shadow_under__4784425f-76e3-4263-a132-f9fb8a94c2af_1.png",
+      "sourceSha256": "4e49476c71ca10c72c4dab5721015ebc0ba5a63f5f8a1f87ebe1ffdf321a9ff6",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "4784425f-76e3-4263-a132-f9fb8a94c2af",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-little-wheels",
+      "scene": "rustborn-01",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "@rig-angle"
+      ],
+      "direction": "Extreme close-up from the pavement. From a deep shadow under a massive black and orange striped bumper emerge ONLY a pair of scuffed work boot soles and two little rubber rollers on a brass axle. The rest of the mechanic is entirely hidden in darkness. A huge truck tire at the edge for scale. Absolutely no upright figure",
+      "prompt": "Extreme close-up from the pavement. From a deep shadow under a massive black and orange striped bumper emerge ONLY a pair of scuffed work boot soles and two little rubber rollers on a brass axle. The rest of the mechanic is entirely hidden in darkness. A huge truck tire at the edge for scale. Absolutely no upright figure. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "973634854db35c8543db94378b891f789cb41a70dde2f1d6a66725d6fd98c4b5"
+    },
+    {
+      "file": "25.webp",
+      "name": "25",
+      "sourceFile": "Rust_Basin_edge_borrowed_tow_rig._Aunt_Coil__human_sized_teal_80e66bb2-bf4e-443e-89e3-536283947b42_1.png",
+      "sourceSha256": "5b77d3697b84bfc48baf605903f4922766b0d19968efc4484284a421e776e61f",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "80e66bb2-bf4e-443e-89e3-536283947b42",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "25",
+      "scene": "rustborn-01",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "coil",
+        "@rig"
+      ],
+      "direction": "Three separate silhouettes tell the story. Coil works beside the borrowed six-wheel rig. The damaged survey car has an enclosed cabin and its own roof instruments.",
+      "prompt": "Borrowed tow rig at the edge of Rust Basin. A human-sized teal mechanic robot, Aunt Coil, yellow headscarf under copper goggles, rectangular cyan optics, tool apron and two small wheels on the hips, kneels at the front bumper beside the front wheel of a towering SIX WHEEL rust-orange industrial tow truck with a yellow boom. She is checking the hook and turning toward us, holding a socket wrench. Well below in the gullied road is a separate damaged gray four wheel survey SUV with intact enclosed cab, side doors, real glazing and a sensor mast mounted to its REAR roof. Low ground camera by the bumper, colossal stacked flyovers, wind-blown golden grit. Believable adult scale and working tow yard. Single full-bleed widescreen cinematic illustration with one instance of each character, preserve the attached designs in a fresh composition. Serious cel-shaded science fiction, precise ink contours, stepped shadows, lived-in industrial cyberpunk environment above and below the city decks, intricate mechanical detail, graphitic darks and tactile enamel in atmospheric light. --ar 16:9 --hd --v 9 --raw --no cartoon eyes, manga, anime, toy, photorealism, collage, caption, writing, watermark, borders, humans --fast",
+      "sha256": "5fb95ab67c638c54160c29ab6a615ad060ef31aa3cf4605018083b87cf00187c"
+    },
+    {
+      "file": "r-gully.webp",
+      "name": "R gully",
+      "sourceFile": "Plunging_view_off_the_broken_freeway._A_taut_cable_from_a_yel_0ca64e2b-940c-40b1-812b-deb36041ebe6_2.png",
+      "sourceSha256": "1d4e2b1da326b5858f3b211ea6de45c4d22a81be896f53ee2193b33f184db0b4",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "0ca64e2b-940c-40b1-812b-deb36041ebe6",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-gully",
+      "scene": "rustborn-01",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "truck",
+        "survey"
+      ],
+      "direction": "Plunging view off the broken freeway. A taut cable from a yellow hoist on the huge orange six-wheeled recovery truck pulls a separate small dark blue survey SUV up a red ravine. Dirt slides from under the SUV's rear tires. No figures",
+      "prompt": "Plunging view off the broken freeway. A taut cable from a yellow hoist on the huge orange six-wheeled recovery truck pulls a separate small dark blue survey SUV up a red ravine. Dirt slides from under the SUV's rear tires. No figures. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "664c17eeed06ba39e3edaa518dc530aa8f84a4c7782a1004ce13e29f623ec8f5"
+    },
+    {
+      "file": "r-rubbing.webp",
+      "name": "R rubbing",
+      "sourceFile": "Down_on_the_tram_step._Four_different_mechanical_wrists_crowd_4f0993b4-7d78-402d-be56-616806abe8d0_1.png",
+      "sourceSha256": "cdd07685facb6c3f824dc9c1c98e243239391f16f00184beb3a40a7cfa16e1b5",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "4f0993b4-7d78-402d-be56-616806abe8d0",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-rubbing",
+      "scene": "rustborn-01",
+      "firstCue": 5,
+      "endCueExclusive": 7,
+      "references": [
+        "slip",
+        "tram"
+      ],
+      "direction": "Down on the tram step. Four different mechanical wrists crowd a single perforated brass ticket, each holding a carbon rubbing. The corner of the nearest paper curls toward us, a tiny black bell symbol revealed in the graphite",
+      "prompt": "Down on the tram step. Four different mechanical wrists crowd a single perforated brass ticket, each holding a carbon rubbing. The corner of the nearest paper curls toward us, a tiny black bell symbol revealed in the graphite. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "42065cace667d144e15985e0af3c8b5a118d0460ac75281ab8a44f8c84a02def"
+    },
+    {
+      "file": "r-best-pan.webp",
+      "name": "R best pan",
+      "sourceFile": "The_underside_of_a_single_cast_iron_frying_pan_fills_the_enti_64496fe5-fe29-4a13-b5de-8fdb81cdcb49_0.png",
+      "sourceSha256": "234c30bb4166c42ddce29572a980e767b32dbce6aa55435009715385aa71b279",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "64496fe5-fe29-4a13-b5de-8fdb81cdcb49",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-best-pan",
+      "scene": "rustborn-01",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "@sunday-angle"
+      ],
+      "direction": "The underside of a single cast iron frying pan fills the entire frame. An unmistakable black school bell pictogram is pressed FLAT into the iron. One small red metal hand entering from the right scrubs grease away with a tuft of wire wool. White suds and a worn teal sink lit by amber kitchen light. No loose objects or faces",
+      "prompt": "The underside of a single cast iron frying pan fills the entire frame. An unmistakable black school bell pictogram is pressed FLAT into the iron. One small red metal hand entering from the right scrubs grease away with a tuft of wire wool. White suds and a worn teal sink lit by amber kitchen light. No loose objects or faces. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "0092bb4eaca6c61739dacdf3036fca5cea80d72d50a4cdd68d40960a62117cdf"
+    },
+    {
+      "file": "r-front-seat.webp",
+      "name": "R front seat",
+      "sourceFile": "A_confident_teal_mechanic_at_the_open_door_of_a_little_rust-o_dbc7274d-10d3-4644-8941-3ceb8d9a937f_2.png",
+      "sourceSha256": "b06f5db412dfafeccf3e13cf516f8855ad5415e5998136e52c5eaa6254271d5c",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "dbc7274d-10d3-4644-8941-3ceb8d9a937f",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-front-seat",
+      "scene": "rustborn-01",
+      "firstCue": 8,
+      "endCueExclusive": 10,
+      "references": [
+        "coil",
+        "tram"
+      ],
+      "direction": "A confident teal mechanic at the open door of a little rust-orange pickup slaps the empty passenger cushion. The driver sees her from the high tram platform. A rolled ochre sunshade on the cage and one wooden kitchen chair bolted into the bed",
+      "prompt": "A confident teal mechanic at the open door of a little rust-orange pickup slaps the empty passenger cushion. The driver sees her from the high tram platform. A rolled ochre sunshade on the cage and one wooden kitchen chair bolted into the bed. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A teal mechanic with cyan visor lights, raised round goggles, a mustard scarf and a canvas tool apron. An axle at her hips carries two little rollers. A bell hangs from her kit.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "83f4772be7387b514c5853f38ff1e0aec032e94aa1a4cc7ba1956431f394e909"
+    },
+    {
+      "file": "r-first-time.webp",
+      "name": "R first time",
+      "sourceFile": "Dry_reverse_portrait_from_the_pickup_seat._The_tram_driver_ti_8b2ea115-dbf1-4624-a6d7-3ac1eba759f7_2.png",
+      "sourceSha256": "ba96f04c9800c2436a8feb8de361f2d2054a37879b82320c805393f14ebdb117",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "8b2ea115-dbf1-4624-a6d7-3ac1eba759f7",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-first-time",
+      "scene": "rustborn-01",
+      "firstCue": 10,
+      "endCueExclusive": 11,
+      "references": [
+        "nine-driver",
+        "tram"
+      ],
+      "direction": "Dry reverse portrait from the pickup seat. The tram driver tips his peaked cap back and looks far down at the customer, one porcelain cheek caught in a moving reflection. Salt water still drips from his cuff",
+      "prompt": "Dry reverse portrait from the pickup seat. The tram driver tips his peaked cap back and looks far down at the customer, one porcelain cheek caught in a moving reflection. Salt water still drips from his cuff. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. Ivory porcelain head with twin black lens eyes, peaked navy cap, double-breasted jacket, brass wrists and narrow metal fingers.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "c3bbe7e0e51ca841e2b3902bd065e3d23e124922f4f339662f3855a55f78358c"
+    },
+    {
+      "file": "r-teeth.webp",
+      "name": "R teeth",
+      "sourceFile": "Inside_a_roadside_animal_park_a_monumental_cement_alligator_i_b44c87d0-dd72-46f8-b5af-2ea1a9170efc_1.png",
+      "sourceSha256": "47372060b93f7e610b4863d7c5aa25c1f6b71fe94b25786bb47731e5b44a3643",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "b44c87d0-dd72-46f8-b5af-2ea1a9170efc",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-teeth",
+      "scene": "rustborn-visit-1",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "road"
+      ],
+      "direction": "Inside a roadside animal park a monumental cement alligator in a straw hat straddles the exit. One glint of brass keys far back between its chipped white teeth. The camera is about to drive into its mouth",
+      "prompt": "Inside a roadside animal park a monumental cement alligator in a straw hat straddles the exit. One glint of brass keys far back between its chipped white teeth. The camera is about to drive into its mouth. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "b9a9e290e60a972c4840749d633b079e319999ac21044504c0ba420856f8918c"
+    },
+    {
+      "file": "r-key-sales.webp",
+      "name": "R key sales",
+      "sourceFile": "Theatre_of_a_travelling_registrar_desk_at_the_edge_of_a_deser_2948f4a4-7ace-426e-adf4-77294dcdd501_1.png",
+      "sourceSha256": "25333d8febbd9ac3e7e9aa4a82fe4e3eca4e6f0bbdf9e79fed06ac0dcb2500db",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "2948f4a4-7ace-426e-adf4-77294dcdd501",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-key-sales",
+      "scene": "rustborn-visit-1",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "@deed-angle"
+      ],
+      "direction": "Theatre of a travelling registrar desk at the edge of a desert playground. View just past an enormous decaying concrete dinosaur tooth. At arm's length a dark bronze android palm opens to reveal a dozen newly cut identical BRASS KEYS on a brass loop glinting in the sunset",
+      "prompt": "Theatre of a travelling registrar desk at the edge of a desert playground. View just past an enormous decaying concrete dinosaur tooth. At arm's length a dark bronze android palm opens to reveal a dozen newly cut identical BRASS KEYS on a brass loop glinting in the sunset. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "fad7fe4869d8c77699e5a50406946d59ea7f7f4ca3c6b0c76a5fca23288ff47f"
+    },
+    {
+      "file": "r-satchel.webp",
+      "name": "R satchel",
+      "sourceFile": "Looking_OUT_through_the_gaping_jaws_of_a_cement_alligator_hel_0566cc70-3757-4fea-9867-28d040aaadaa_0.png",
+      "sourceSha256": "058b349152572b4b1c8c2aec6ebb6927a26f1273a6ef6c9d54d7723e6d501a05",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "0566cc70-3757-4fea-9867-28d040aaadaa",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-satchel",
+      "scene": "rustborn-visit-1",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "truck"
+      ],
+      "direction": "Looking OUT through the gaping jaws of a cement alligator held open by a yellow tow hook. In the pool of sun between rows of teeth a split leather mailbag spills a hundred keys, each tagged with a tiny brass house",
+      "prompt": "Looking OUT through the gaping jaws of a cement alligator held open by a yellow tow hook. In the pool of sun between rows of teeth a split leather mailbag spills a hundred keys, each tagged with a tiny brass house. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "2dfca3d752347b6d2dff73403a786939c2578cc69f3c67546a477b7c3a40c1d7"
+    },
+    {
+      "file": "r-backyards.webp",
+      "name": "R backyards",
+      "sourceFile": "A_small_house-shaped_tag_on_a_key_rests_in_Coils_open_palm._H_eb2f655c-d2b3-444c-92cf-2a20b06cd2f9_1.png",
+      "sourceSha256": "3f71f5e42e4ec85c7567cb5faf874e50368818e175968c1a1b71ad2ea2671253",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "eb2f655c-d2b3-444c-92cf-2a20b06cd2f9",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-backyards",
+      "scene": "rustborn-visit-1",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "coil"
+      ],
+      "direction": "A small house-shaped tag on a key rests in Coil's open palm. Her head bowed to it, profile against a maze of crooked backyard fences seen beyond the park at dusk. A rare moment of stillness",
+      "prompt": "A small house-shaped tag on a key rests in Coil's open palm. Her head bowed to it, profile against a maze of crooked backyard fences seen beyond the park at dusk. A rare moment of stillness. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A teal mechanic with cyan visor lights, raised round goggles, a mustard scarf and a canvas tool apron. An axle at her hips carries two little rollers. A bell hangs from her kit.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "0e731c70655de65cf75ac6b959017ecc0d1b5f3b5c9fd0df051d9bcb93dce258"
+    },
+    {
+      "file": "r-view.webp",
+      "name": "R view",
+      "sourceFile": "From_behind_the_souvenir_counter_three_mismatched_paying_frei_dde2eb61-b973-4493-91cb-dbb0086f4f18_1.png",
+      "sourceSha256": "99dcedbab23f73fce2437498acb93895a1cc14e554c2ca891fd45cc77d5267fb",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "dde2eb61-b973-4493-91cb-dbb0086f4f18",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-view",
+      "scene": "rustborn-02",
+      "firstCue": 0,
+      "endCueExclusive": 2,
+      "references": [
+        "road"
+      ],
+      "direction": "From behind the souvenir counter three mismatched paying freight trucks thread a scenic loop around a huge hollow volcanic cone. A till drawer full of toll tokens cuts the near corner. Hard blue shadows and astonishing distance",
+      "prompt": "From behind the souvenir counter three mismatched paying freight trucks thread a scenic loop around a huge hollow volcanic cone. A till drawer full of toll tokens cuts the near corner. Hard blue shadows and astonishing distance. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "282cce59714010e9e7083681d3dd5d50b45c027b8e478f384832994402edf3c7"
+    },
+    {
+      "file": "r-repo.webp",
+      "name": "R repo",
+      "sourceFile": "Pavement_level._A_tiny_upside-down_wheeled_repo_machine_spins_ec661a18-2614-4d96-8e39-71087e817586_3.png",
+      "sourceSha256": "707589bfb62f557904ce1f6d62a791a1f88db167f415816d6473a8165e1f6281",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "ec661a18-2614-4d96-8e39-71087e817586",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-repo",
+      "scene": "rustborn-02",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "road"
+      ],
+      "direction": "Pavement level. A tiny upside-down wheeled repo machine spins its wheels helplessly beneath an enormous enamel town sign it has just unbolted. One loose bolt hangs in the air, empty signposts behind",
+      "prompt": "Pavement level. A tiny upside-down wheeled repo machine spins its wheels helplessly beneath an enormous enamel town sign it has just unbolted. One loose bolt hangs in the air, empty signposts behind. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "2be0b7c90c7faa9ea3f231103b054befa60510250e5509d9ab1ee464165f3e99"
+    },
+    {
+      "file": "r-camera.webp",
+      "name": "R camera",
+      "sourceFile": "A_brass-faced_tourist_automaton_with_a_striped_green_cap_step_d83769ee-174f-44a0-95d6-c05e5a328c60_3.png",
+      "sourceSha256": "44c80b942fcf75289478dc8f111a9730d039fc1d5301603843eed1e4a319314b",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d83769ee-174f-44a0-95d6-c05e5a328c60",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-camera",
+      "scene": "rustborn-02",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "rustborn-menu"
+      ],
+      "direction": "A brass-faced tourist automaton with a striped green cap steps down the cab ladder of the lead truck. A little silver box camera raised to its optical lens catches a point of sun",
+      "prompt": "A brass-faced tourist automaton with a striped green cap steps down the cab ladder of the lead truck. A little silver box camera raised to its optical lens catches a point of sun. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "7a0e83fbafdb711c7599b9580ee8ad8b764dffb0ce666146586b138263e3357c"
+    },
+    {
+      "file": "r-question.webp",
+      "name": "R question",
+      "sourceFile": "From_beside_the_guardrail._The_brass_drivers_silver_camera_ha_b7e9385d-a5c4-459f-becc-1c0b6f8be41b_3.png",
+      "sourceSha256": "ac5f47d7724713b9762ea40199da61f1bb9709cf12e4c9098203be956e00b804",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "b7e9385d-a5c4-459f-becc-1c0b6f8be41b",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-question",
+      "scene": "rustborn-02",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "rustborn-menu"
+      ],
+      "direction": "From beside the guardrail. The brass driver's silver camera has dropped against its chest by the strap. A worried turn of the striped green cap toward the distant moving houses. The first white glare burns through the viewfinder",
+      "prompt": "From beside the guardrail. The brass driver's silver camera has dropped against its chest by the strap. A worried turn of the striped green cap toward the distant moving houses. The first white glare burns through the viewfinder. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "77d6dede6d002b16e4435f9adbf88592a4ef5be76f3b3f8bff2cd67c8b31a4dd"
+    },
+    {
+      "file": "r-white.webp",
+      "name": "R white",
+      "sourceFile": "Extreme_long_lens_from_the_turnout._A_perfectly_still_sheet_o_966355c7-f615-4450-986e-37006506f6d1_3.png",
+      "sourceSha256": "f5804d2c4f18fd0e2bc8451bed94975b6ce93725c96049a75bc730b72c582ed6",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "966355c7-f615-4450-986e-37006506f6d1",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-white",
+      "scene": "rustborn-02",
+      "firstCue": 5,
+      "endCueExclusive": 7,
+      "references": [
+        "rustborn-menu",
+        "road"
+      ],
+      "direction": "Extreme long lens from the turnout. A perfectly still sheet of bone-white crystalline veins spills over the western ridge like a clean tablecloth. Below, the tail of a tiny crooked convoy on a bare orange road races toward the city",
+      "prompt": "Extreme long lens from the turnout. A perfectly still sheet of bone-white crystalline veins spills over the western ridge like a clean tablecloth. Below, the tail of a tiny crooked convoy on a bare orange road races toward the city. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "7a2af816a790ad24127b983dc4455d619db6c8900879480674f13cbdca428358"
+    },
+    {
+      "file": "26.webp",
+      "name": "26",
+      "sourceFile": "Preserve_exact_scene_rolling_aluminum_pie_tin_in_the_foregrou_f5d7d58a-0014-49bb-b0a7-1cc308f35be2_2.png",
+      "sourceSha256": "54d80e623d432590780399d663be3c00b0f14cf441c94cd518765a24fcc6b3e3",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f5d7d58a-0014-49bb-b0a7-1cc308f35be2",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "26",
+      "scene": "rustborn-02",
+      "firstCue": 7,
+      "endCueExclusive": 9,
+      "references": [
+        "~26"
+      ],
+      "direction": "The menu display is lit. Sunday has sent a pie tin rolling back down the line. The family knows what she means.",
+      "prompt": "Preserve exact scene, rolling aluminum pie tin in the foreground and the checked kitchen on wheels. On the dark rectangular menu sign directly above the serving window beneath the awning add TWO small warm rectangular clusters of glowing LED pixels, two distinct little dashes suggesting a watchful pair of eyes inside the black electronic menu display. The kitchen remains a realistic worn mechanical structure, flat light pixels only, plain metal body. A quiet sign of life. No face on the wall, no smile or lettering. Single full-bleed widescreen cinematic illustration with one instance of each character, preserve the attached designs in a fresh composition. Serious cel-shaded science fiction, precise ink contours, stepped shadows, lived-in industrial cyberpunk environment above and below the city decks, intricate mechanical detail, graphitic darks and tactile enamel in atmospheric light. --ar 16:9 --hd --v 9 --raw --no cartoon eyes, manga, anime, toy, photorealism, collage, caption, writing, watermark, borders, humans --fast",
+      "sha256": "398487368b30b837072a5506ecde49efde0407ac11988cf08782d25f807321ea"
+    },
+    {
+      "file": "r-vacant.webp",
+      "name": "R vacant",
+      "sourceFile": "Deserted_scrapyard_from_the_south_gate._Through_skeletal_bus__cfd08987-93f6-4963-b8e3-c8733dd83cf6_1.png",
+      "sourceSha256": "1b1a30c617a5eb1f4666187bd63ab2d551fff3543b241207bd7a3512c815eba9",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "cfd08987-93f6-4963-b8e3-c8733dd83cf6",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-vacant",
+      "scene": "rustborn-03",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "yard"
+      ],
+      "direction": "Deserted scrapyard from the south gate. Through skeletal bus wrecks and a slowly swinging scrap magnet there is just one high, apparently empty, weigh office over the bridge. Reflected acid light under every ledge",
+      "prompt": "Deserted scrapyard from the south gate. Through skeletal bus wrecks and a slowly swinging scrap magnet there is just one high, apparently empty, weigh office over the bridge. Reflected acid light under every ledge. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "22b977ea1f0d384baf2335cb8bef5c6137293145ee4a53e342b4fdbe7d040a8a"
+    },
+    {
+      "file": "r-feet.webp",
+      "name": "R feet",
+      "sourceFile": "A_scratched_metal_weigh_booth_with_an_enormous_white_analog_n_f171db9d-63b0-45ec-ad76-a624d35c1e0d_0.png",
+      "sourceSha256": "e8366ba449cb8f5d8ad2df5dcaa30e33dcf6387a7f39c181196fbed780d8dfdc",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f171db9d-63b0-45ec-ad76-a624d35c1e0d",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-feet",
+      "scene": "rustborn-03",
+      "firstCue": 1,
+      "endCueExclusive": 3,
+      "references": [
+        "@tack-angle",
+        "yard"
+      ],
+      "direction": "A scratched metal weigh booth with an enormous white analog needle dial, a vast industrial bridge and an old lifter in the distance. On the ledge a single tiny lunch-box sized orange and cream welding spider with three cyan eyes leans down to offer a forefoot from the low window, so small the ferrule of the scale nearly hides him",
+      "prompt": "A scratched metal weigh booth with an enormous white analog needle dial, a vast industrial bridge and an old lifter in the distance. On the ledge a single tiny lunch-box sized orange and cream welding spider with three cyan eyes leans down to offer a forefoot from the low window, so small the ferrule of the scale nearly hides him. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "3b6dc2bf05894062f83ede793dd8f3e6634ca4a49979f01817cdef941c09f881"
+    },
+    {
+      "file": "r-shelf.webp",
+      "name": "R shelf",
+      "sourceFile": "Tide_out._From_acid_level_a_row_of_dead_cars_protrudes_nose_f_8db79aeb-6bce-4970-8c45-2afbd13d6c8e_3.png",
+      "sourceSha256": "7907aa48e92f01498851282f6ddb4f1745bf7b3563c8a58045b3f24cd90259ed",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "8db79aeb-6bce-4970-8c45-2afbd13d6c8e",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-shelf",
+      "scene": "rustborn-03",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "yard",
+        "truck"
+      ],
+      "direction": "Tide out. From acid level a row of dead cars protrudes nose first from the lower ramp. The first tips back up onto the causeway on a salvage cable, fluorescent green streams off its fenders",
+      "prompt": "Tide out. From acid level a row of dead cars protrudes nose first from the lower ramp. The first tips back up onto the causeway on a salvage cable, fluorescent green streams off its fenders. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "39479e636a99de7c751adcbfb8b97171ced0b810443f3a58b6b6ed627747c35a"
+    },
+    {
+      "file": "r-crossing.webp",
+      "name": "R crossing",
+      "sourceFile": "Through_the_crooked_window_of_the_still_intact_weigh_house._A_c1abdfda-6720-4d57-94b5-bf0f41b2558e_0.png",
+      "sourceSha256": "e6b103107abd2162a95117572b0870906157c82ade35d5f1c22167e22a9788e6",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "c1abdfda-6720-4d57-94b5-bf0f41b2558e",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-crossing",
+      "scene": "rustborn-03",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "yard",
+        "@striker"
+      ],
+      "direction": "Through the crooked window of the still intact weigh house. A striped boom lowers across the northern end of the crossing, rust-orange Ironbloom striders closing ranks. One last narrow path under it",
+      "prompt": "Through the crooked window of the still intact weigh house. A striped boom lowers across the northern end of the crossing, rust-orange Ironbloom striders closing ranks. One last narrow path under it. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "48ba69411ec2ad8b77bd828fb0111194ec0576caf84f0e74b58593063cd0394c"
+    },
+    {
+      "file": "r-bells.webp",
+      "name": "R bells",
+      "sourceFile": "Skimming_RIGHT_AGAINST_the_rim_of_an_immense_curved_foundry_m_62eac7ae-0193-4b2b-9c07-880cb51cb8d9_2.png",
+      "sourceSha256": "51fcb7d32514c7a05f1f9128cca85ca49954913b58bf212c06374f0d6c4262c1",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "62eac7ae-0193-4b2b-9c07-880cb51cb8d9",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-bells",
+      "scene": "rustborn-03",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "@lock-rod-angle"
+      ],
+      "direction": "Skimming RIGHT AGAINST the rim of an immense curved foundry mold on an open bridge. One receding row of identical little black school bell pictograms stamped FLAT into its rusty orange iron flank, carved dark against the hot sunlight. A taut hauling chain cuts across one end. Only a glimpse of acid green water under the bridge in the distance",
+      "prompt": "Skimming RIGHT AGAINST the rim of an immense curved foundry mold on an open bridge. One receding row of identical little black school bell pictograms stamped FLAT into its rusty orange iron flank, carved dark against the hot sunlight. A taut hauling chain cuts across one end. Only a glimpse of acid green water under the bridge in the distance. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "f011d92275b87dce141fc0a28845fe665af3d9b7d2d4730bf75f6a09a4ce9a31"
+    },
+    {
+      "file": "r-rejects.webp",
+      "name": "R rejects",
+      "sourceFile": "Memory_in_furnace_light._In_a_foundry_scrap_bin_a_nested_pile_fbfe0261-a19f-4137-b724-e6d37d2b46cb_1.png",
+      "sourceSha256": "9e5fc27471c56b3d93d62f59ad3ebff7588755a7c23ea6bb95cd5f8f1192d6e6",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "fbfe0261-a19f-4137-b724-e6d37d2b46cb",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-rejects",
+      "scene": "rustborn-03",
+      "firstCue": 6,
+      "endCueExclusive": 8,
+      "references": [
+        "@ironbloom-court-angle"
+      ],
+      "direction": "Memory in furnace light. In a foundry scrap bin a nested pile of dented iron frying pans, their long handles askew, the nearest pan turned over to reveal a small black bell pictogram stamped in its base. Through the smoke beyond, a single teal food stall with the familiar red checked curtain and light still on. Falling sparks against midnight",
+      "prompt": "Memory in furnace light. In a foundry scrap bin a nested pile of dented iron frying pans, their long handles askew, the nearest pan turned over to reveal a small black bell pictogram stamped in its base. Through the smoke beyond, a single teal food stall with the familiar red checked curtain and light still on. Falling sparks against midnight. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "a66e0bcaa5eaee0e66c313d9bf2b6bb8165636811e884a338100fab37d345e39"
+    },
+    {
+      "file": "r-lane.webp",
+      "name": "R lane",
+      "sourceFile": "A_toll_argument_seen_along_a_single_painted_lane_stripe._Red__20975959-c339-4f83-a338-a8018a854299_1.png",
+      "sourceSha256": "e96ecf2f8ac56f5c7ebb1e5e2b1d6da6cde3f0021a7d7ab2716d81aef3df9b11",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "20975959-c339-4f83-a338-a8018a854299",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-lane",
+      "scene": "rustborn-04",
+      "firstCue": 0,
+      "endCueExclusive": 2,
+      "references": [
+        "scrapjack",
+        "coil",
+        "road"
+      ],
+      "direction": "A toll argument seen along a single painted lane stripe. Red Scrapjack points straight down at the line. Across from him his shorter teal partner opens both arms to include the entire width of the highway. Shoreline and toll arches",
+      "prompt": "A toll argument seen along a single painted lane stripe. Red Scrapjack points straight down at the line. Across from him his shorter teal partner opens both arms to include the entire width of the highway. Shoreline and toll arches. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A small radio head with twin blue lamps, bent antenna, broad red shoulders, flexible yellow work apron and one patched knee. A teal mechanic with cyan visor lights, raised round goggles, a mustard scarf and a canvas tool apron. An axle at her hips carries two little rollers. A bell hangs from her kit.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "a0b08ade33e490b54bd77c21ed3933919f6b7957a8d2e3b7144c6b7116a36cf9"
+    },
+    {
+      "file": "r-office.webp",
+      "name": "R office",
+      "sourceFile": "At_the_upper_harbor_hairpin._Ivory_and_gilt_fleet_craft_close_9c7db7fa-0f39-4c32-8c4c-bf73b8599b6c_0.png",
+      "sourceSha256": "0dbeb7c2d202dda5eb9b41d64d9e49ba6b967ba88232293bb7d752910ec2408f",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "9c7db7fa-0f39-4c32-8c4c-bf73b8599b6c",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-office",
+      "scene": "rustborn-04",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "@deed",
+        "@skimmer",
+        "navy"
+      ],
+      "direction": "At the upper harbor hairpin. Ivory and gilt fleet craft close around a rusty orange and teal traveling office with a bent balcony rail and bright marigolds. Seen from far below through the gap in the road deck",
+      "prompt": "At the upper harbor hairpin. Ivory and gilt fleet craft close around a rusty orange and teal traveling office with a bent balcony rail and bright marigolds. Seen from far below through the gap in the road deck. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "ab7ac53436d70e0d002d0daec668de3aa43b1d07460c12520b3d15017f0f2108"
+    },
+    {
+      "file": "r-impact.webp",
+      "name": "R impact",
+      "sourceFile": "Extreme_close_at_paper_level_in_the_mobile_deed_office._A_sin_8a43d65b-92d3-40d1-a321-3b95f3b5b2f3_3.png",
+      "sourceSha256": "f45c3d3dab2545d26d1a442a842ddf0ee65ee8f0b2ca7ac5efe63fd73c210e0c",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "8a43d65b-92d3-40d1-a321-3b95f3b5b2f3",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-impact",
+      "scene": "rustborn-04",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "galley"
+      ],
+      "direction": "Extreme close at paper level in the mobile deed office. A single black impact print head strikes the ribbon. One fresh row of dots, endless perforated cream contract paper in great white loops down the aisle. Orange lights",
+      "prompt": "Extreme close at paper level in the mobile deed office. A single black impact print head strikes the ribbon. One fresh row of dots, endless perforated cream contract paper in great white loops down the aisle. Orange lights. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1b965e28c0bab94f28f818a03b1ff58c8e8e7e384a9b223ea7e1dd7c914b016d"
+    },
+    {
+      "file": "r-span.webp",
+      "name": "R span",
+      "sourceFile": "Side_elevation_from_the_water._A_procession_of_crooked_houses_17882abb-52af-4016-81c7-5c09cc2b78fb_2.png",
+      "sourceSha256": "d4d5d982ccd2f72a648ca74ce5ae1165291e3664486d32439a3d8d3d7054d041",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "17882abb-52af-4016-81c7-5c09cc2b78fb",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-span",
+      "scene": "rustborn-04",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "rustborn-menu",
+        "road"
+      ],
+      "direction": "Side elevation from the water. A procession of crooked houses on wheels crosses the low flat free bridge above the waves, window after window lit. The second raised road curves over them. Last wheel just clearing the joint",
+      "prompt": "Side elevation from the water. A procession of crooked houses on wheels crosses the low flat free bridge above the waves, window after window lit. The second raised road curves over them. Last wheel just clearing the joint. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "a76fca6de05d36aabaaa1d2b9985da7cddec46c804ea8bb95a19c53325618336"
+    },
+    {
+      "file": "r-lintel.webp",
+      "name": "R lintel",
+      "sourceFile": "From_the_kitchen_step_looking_up_at_an_open_screen_door._The__6f1a6b28-5a0a-488f-98ea-c594d906abfa_3.png",
+      "sourceSha256": "99b88dfd53bc85f334a7a832007b6e7280aed8ab4f68fcbcea8fd99b000467d5",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6f1a6b28-5a0a-488f-98ea-c594d906abfa",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-lintel",
+      "scene": "rustborn-04",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "scrapjack",
+        "room"
+      ],
+      "direction": "From the kitchen step looking up at an open screen door. The top of the tall red mechanic's square radio head has just struck a very low wooden lintel. His bent antenna springs sideways. Door chain dangles loose in sunset light",
+      "prompt": "From the kitchen step looking up at an open screen door. The top of the tall red mechanic's square radio head has just struck a very low wooden lintel. His bent antenna springs sideways. Door chain dangles loose in sunset light. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A small radio head with twin blue lamps, bent antenna, broad red shoulders, flexible yellow work apron and one patched knee.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "a8b7515c55d9b255338af12778c0a63fea7d96063af30403c41005d5da00549d"
+    },
+    {
+      "file": "r-welcome.webp",
+      "name": "R welcome",
+      "sourceFile": "Reverse_from_high_on_the_kitchen_shelf._The_once_small_mechan_ece3b51c-b3db-4072-9345-dd7acbfeb76e_2.png",
+      "sourceSha256": "fbb52da120b5361d5276d74089da27dadbf78d7c84b5840410dc63fc073ac6a1",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "ece3b51c-b3db-4072-9345-dd7acbfeb76e",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-welcome",
+      "scene": "rustborn-04",
+      "firstCue": 6,
+      "endCueExclusive": 7,
+      "references": [
+        "scrapjack",
+        "room"
+      ],
+      "direction": "Reverse from high on the kitchen shelf. The once small mechanic now fills the narrow aisle, hunched under the ceiling and rubbing his aerial. He turns at a sound from the old speaker over the gingham curtains",
+      "prompt": "Reverse from high on the kitchen shelf. The once small mechanic now fills the narrow aisle, hunched under the ceiling and rubbing his aerial. He turns at a sound from the old speaker over the gingham curtains. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A small radio head with twin blue lamps, bent antenna, broad red shoulders, flexible yellow work apron and one patched knee.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1759832b9c85903c0bbfa10756a7faa0e80111690d07aa744cd3fdc7f173d97e"
+    },
+    {
+      "file": "r-fast.webp",
+      "name": "R fast",
+      "sourceFile": "Racing_beside_ONE_small_teal_caf_on_wheels_so_close_the_servi_c1ff5b29-369b-4af3-84d9-dd55c54a11a1_2.png",
+      "sourceSha256": "bbc0c7b1cc0708317c3156ba4a1fa1cc28fc5427f295f2c030018710a5e70067",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "c1ff5b29-369b-4af3-84d9-dd55c54a11a1",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-fast",
+      "scene": "rustborn-04",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "@sunday-angle"
+      ],
+      "direction": "Racing beside ONE small teal café on wheels, so close the serving window fills the frame. Two amber lights glow on a little black menu board. Red gingham curtains streaming straight out in the wind from under a red and cream striped awning. Harbor bridge piers blurring into sunset streaks across the glass. Only the window",
+      "prompt": "Racing beside ONE small teal café on wheels, so close the serving window fills the frame. Two amber lights glow on a little black menu board. Red gingham curtains streaming straight out in the wind from under a red and cream striped awning. Harbor bridge piers blurring into sunset streaks across the glass. Only the window. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "86d76f5b4054c435f04755a46bf80ab80e3bc0bde8f323515ead9197dc2ef077"
+    },
+    {
+      "file": "r-portrait.webp",
+      "name": "R portrait",
+      "sourceFile": "Beneath_the_highway_peer_over_a_roadside_photographers_black__19f50ef4-7016-45d4-8115-b7fed773a999_0.png",
+      "sourceSha256": "b1f9a0bb25207dd5c387993d016a89eca52d3cbeaba33d85b012da5b18eeae9a",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "19f50ef4-7016-45d4-8115-b7fed773a999",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-portrait",
+      "scene": "rustborn-visit-2",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "sunday",
+        "road"
+      ],
+      "direction": "Beneath the highway, peer over a roadside photographer's black bellows camera at the actual kitchen racing through the shot. On its small ground glass an upside-down blurred streak of red awning. Empty tripod platform",
+      "prompt": "Beneath the highway, peer over a roadside photographer's black bellows camera at the actual kitchen racing through the shot. On its small ground glass an upside-down blurred streak of red awning. Empty tripod platform. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A rolling teal café with checked curtains and a striped awning. Her menu board can briefly show two amber lights. A low screen door and warm interior are recognizable even in reflection.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "e6950f0c7d8df3d1f7cd0de91915525104bff3ab00736b8eb808fb7579856f41"
+    },
+    {
+      "file": "r-hitch.webp",
+      "name": "R hitch",
+      "sourceFile": "Looking_up_between_the_wheels_of_a_wheeled_photographers_back_af38e0bc-a0bc-44f8-97fc-45748e68c161_0.png",
+      "sourceSha256": "5eac558a870b23340ec0278b007a4ddcec22b1d4716a7d47d7183b7d019e7a77",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "af38e0bc-a0bc-44f8-97fc-45748e68c161",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-hitch",
+      "scene": "rustborn-visit-2",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "coil",
+        "truck"
+      ],
+      "direction": "Looking up between the wheels of a wheeled photographer's backdrop. Coil snaps a massive tow hook onto its drawbar. The orange six-wheeler idles ahead, yellow boom silhouetted against canvas painted with a fruit tree and three towers",
+      "prompt": "Looking up between the wheels of a wheeled photographer's backdrop. Coil snaps a massive tow hook onto its drawbar. The orange six-wheeler idles ahead, yellow boom silhouetted against canvas painted with a fruit tree and three towers. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A teal mechanic with cyan visor lights, raised round goggles, a mustard scarf and a canvas tool apron. An axle at her hips carries two little rollers. A bell hangs from her kit.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "09976eb9e104fe90dfe957f87b7e5a595ccfc1fcf4706cb9b419be99ee4f1670"
+    },
+    {
+      "file": "r-level.webp",
+      "name": "R level",
+      "sourceFile": "Tracking_detail_from_the_moving_dolly._Two_sets_of_wheels_one_6ea6d5db-686a-4cd9-98ea-78c4c836776e_0.png",
+      "sourceSha256": "60f4a113db56e135219dd6a60110cf5e50d14f1c394bbd360e3d998fda5358bd",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6ea6d5db-686a-4cd9-98ea-78c4c836776e",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-level",
+      "scene": "rustborn-visit-2",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "sunday"
+      ],
+      "direction": "Tracking detail from the moving dolly. Two sets of wheels, one on the teal kitchen, one under the huge painted backdrop of a fruit tree, spin at matching speed side by side. The road becomes a blur beneath them",
+      "prompt": "Tracking detail from the moving dolly. Two sets of wheels, one on the teal kitchen, one under the huge painted backdrop of a fruit tree, spin at matching speed side by side. The road becomes a blur beneath them. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A rolling teal café with checked curtains and a striped awning. Her menu board can briefly show two amber lights. A low screen door and warm interior are recognizable even in reflection.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "2cdaf18ff3fe892f759656c90a07870c2bc76c061db9fb53f6644b61f4c76dc1"
+    },
+    {
+      "file": "r-canvas.webp",
+      "name": "R canvas",
+      "sourceFile": "Behind_the_big_scenery_flat._Around_a_turned_corner_of_rough__0c550867-71a9-44bf-8ea1-e796c42e4bd8_1.png",
+      "sourceSha256": "d41fec90411eeed4986c7d24970a3691f5959c0fd50afcf37c8ca5d9da2d988c",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "0c550867-71a9-44bf-8ea1-e796c42e4bd8",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-canvas",
+      "scene": "rustborn-visit-2",
+      "firstCue": 3,
+      "endCueExclusive": 5,
+      "references": [
+        "room"
+      ],
+      "direction": "Behind the big scenery flat. Around a turned corner of rough canvas a hand-painted white garden fence comes into view, one crooked blue picket among straight white ones, daisies against the slats. Backlight shows the coarse weave",
+      "prompt": "Behind the big scenery flat. Around a turned corner of rough canvas a hand-painted white garden fence comes into view, one crooked blue picket among straight white ones, daisies against the slats. Backlight shows the coarse weave. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "a47506c203ff83221fa7c5d77cc47da6cb1dc73f8f929d4143305ed24c0cd252"
+    },
+    {
+      "file": "r-slow.webp",
+      "name": "R slow",
+      "sourceFile": "Through_a_small_torn_opening_in_a_moving_canvas_painted_with__63844723-d807-48a2-87fc-9ab736b62d44_0.png",
+      "sourceSha256": "0e0c3067583fe80feff8057985986cc4bcbbc3264aea25e9a751ebb05c32d039",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "63844723-d807-48a2-87fc-9ab736b62d44",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-slow",
+      "scene": "rustborn-visit-2",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "@sunday-angle"
+      ],
+      "direction": "Through a small torn opening in a moving canvas painted with a white garden fence and one blue picket, the kitchen is FALLING BEHIND. One solitary boxy little teal food truck on an empty highway, red and ivory awning, warm window, short dark stovepipe. Sunlight fills the widening stretch of road between us. A long view, very still",
+      "prompt": "Through a small torn opening in a moving canvas painted with a white garden fence and one blue picket, the kitchen is FALLING BEHIND. One solitary boxy little teal food truck on an empty highway, red and ivory awning, warm window, short dark stovepipe. Sunlight fills the widening stretch of road between us. A long view, very still. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "49edc4d24afddd55a7260bc92a1c0a3580a205a3c430ad5322f2ddd541125901"
+    },
+    {
+      "file": "27.webp",
+      "name": "27",
+      "sourceFile": "Beneath_the_linoleum._Inside_the_narrow_homey_moving_kitchen__6e6eb6cc-56fa-4564-94bf-528215ed04fd_1.png",
+      "sourceSha256": "03b5c2d51a938482c7b04ff5af61fb9f319cb954124ed0c28308eb73c800a033",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6e6eb6cc-56fa-4564-94bf-528215ed04fd",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "27",
+      "scene": "rustborn-05",
+      "firstCue": 0,
+      "endCueExclusive": 3,
+      "references": [
+        "scrapjack",
+        "#rustborn-door"
+      ],
+      "direction": "The worn patch is where Scrapjack’s heels once swung. Follow the pencil holes under the kitchen floor.",
+      "prompt": "Beneath the linoleum. Inside the narrow homey moving kitchen with red gingham curtains and worn teal cabinets. One bulky red automaton mechanic Scrapjack with a yellow canvas apron, rectangular radio head and two round turquoise eyes kneels on the floor and carefully folds back a torn piece of brown linoleum. A vast grease-stained paper survey map of the city with a line of tiny pencil holes is hidden directly underneath. Single shaft of afternoon sunshine. Camera directly overhead watching his heavy hands uncover his childhood. Single full-bleed illustrated composition. Reference sheets are the exact subject designs. Preserve geometry and color, one instance of each. Gritty industrial cyberpunk infrastructure under layered transit decks, worn enamel materials, cel-shaded 3D with rich atmospheric depth, two flat steps of shadow and thin precise ink edges, natural physical gesture and subtle rim lighting. Foreground detail all the way down to the bottom edge. --v 9 --ar 16:9 --hd --raw --no anime, manga, human people, letters, words, typography, borders, collage, panels, photorealism",
+      "sha256": "7ec2f5bc798746d751eb44794c208d32ce232445bbbeb249efd1428f188b57b1"
+    },
+    {
+      "file": "r-pencil.webp",
+      "name": "R pencil",
+      "sourceFile": "Night_at_floor_level._A_short_yellow_pencil_stands_point_down_8a218e6e-7138-4fae-9457-cbf4b4d89191_1.png",
+      "sourceSha256": "f944d0253278f2b75582d8de427fc38143fdbc7feead00691e5fbe8b10226e49",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "8a218e6e-7138-4fae-9457-cbf4b4d89191",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-pencil",
+      "scene": "rustborn-05",
+      "firstCue": 3,
+      "endCueExclusive": 5,
+      "references": [
+        "survey-map",
+        "room"
+      ],
+      "direction": "Night at floor level. A short yellow pencil stands point down in a swiveling brass collar over a hole in the ancient paper survey. The point is shaking out a fine jagged black track among thousands of older ones. A small pool of lamplight",
+      "prompt": "Night at floor level. A short yellow pencil stands point down in a swiveling brass collar over a hole in the ancient paper survey. The point is shaking out a fine jagged black track among thousands of older ones. A small pool of lamplight. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "89993be4800df24c5c3010f0ab74c1a991e03137cc14236640ec5e655f342ba1"
+    },
+    {
+      "file": "r-rattle.webp",
+      "name": "R rattle",
+      "sourceFile": "Across_another_towns_diner_shelf._A_row_of_mismatched_red_ena_6155970c-a052-4619-a643-f3111c40679e_0.png",
+      "sourceSha256": "dd9c397d4fd27c5e94652ec334b36d27fa46542d6b6a24fae1a2410d243b0367",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6155970c-a052-4619-a643-f3111c40679e",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-rattle",
+      "scene": "rustborn-05",
+      "firstCue": 5,
+      "endCueExclusive": 7,
+      "references": [
+        "room"
+      ],
+      "direction": "Across another town's diner shelf. A row of mismatched red enamel cups jumps clean off its saucers as if struck from below, coffee suspended in brown beads. In the far distance a truck hits a bump on a high road",
+      "prompt": "Across another town's diner shelf. A row of mismatched red enamel cups jumps clean off its saucers as if struck from below, coffee suspended in brown beads. In the far distance a truck hits a bump on a high road. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "54c03c3bdf8e391cc9b2766f5e5624197f90a630afc0b737099879043aba060b"
+    },
+    {
+      "file": "r-still.webp",
+      "name": "R still",
+      "sourceFile": "Directly_overhead_at_a_third_stop_a_single_enamel_cup_filled__410e0667-c1e6-41ac-b355-12296bd9a910_2.png",
+      "sourceSha256": "98e11feb83a3ca715f03250e1a96ffeb41dfba37c6755fe3e357cc24200864b4",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "410e0667-c1e6-41ac-b355-12296bd9a910",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-still",
+      "scene": "rustborn-05",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "room"
+      ],
+      "direction": "Directly overhead at a third stop, a single enamel cup filled to the brim and perfectly undisturbed, one unbroken window reflection across the coffee. A knife lies balanced on the edge of its saucer",
+      "prompt": "Directly overhead at a third stop, a single enamel cup filled to the brim and perfectly undisturbed, one unbroken window reflection across the coffee. A knife lies balanced on the edge of its saucer. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "4648d96ad9221a3eea79df6ce5feb48a4cc58a710231106830c1060555a8a0d0"
+    },
+    {
+      "file": "r-auction.webp",
+      "name": "R auction",
+      "sourceFile": "Steep_view_from_a_slot_canyon_rim._Bidders_in_little_black_va_d2929d4b-af12-4eff-9ca2-2cc4e1045d82_3.png",
+      "sourceSha256": "af8d84df4d0158360d6c5c8ebf2fee110248e3182aed625fd6d62e85a147a5f6",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d2929d4b-af12-4eff-9ca2-2cc4e1045d82",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-auction",
+      "scene": "rustborn-05",
+      "firstCue": 8,
+      "endCueExclusive": 9,
+      "references": [
+        "rustborn-menu",
+        "sunday"
+      ],
+      "direction": "Steep view from a slot canyon rim. Bidders in little black vans with bright price boards on their roofs chase the teal kitchen and a long records trailer round a tight ochre bend in dust",
+      "prompt": "Steep view from a slot canyon rim. Bidders in little black vans with bright price boards on their roofs chase the teal kitchen and a long records trailer round a tight ochre bend in dust. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A rolling teal café with checked curtains and a striped awning. Her menu board can briefly show two amber lights. A low screen door and warm interior are recognizable even in reflection.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "a17c3468605de2d04c66c292d7f0c721d75dcb37395bb9dd94f85e9fef6f456c"
+    },
+    {
+      "file": "r-kite.webp",
+      "name": "R kite",
+      "sourceFile": "Behind_a_red_shoulder_on_the_kitchen_floor._A_broad_mechanica_3e02895e-bebe-49ae-a48d-c2effe165536_2.png",
+      "sourceSha256": "ccb4999b96d9b78290b71d75aa51e33695cd9ff0c7c3b51d3f30e8922b17614b",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "3e02895e-bebe-49ae-a48d-c2effe165536",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-kite",
+      "scene": "rustborn-05",
+      "firstCue": 9,
+      "endCueExclusive": 10,
+      "references": [
+        "survey-map",
+        "scrapjack"
+      ],
+      "direction": "Behind a red shoulder on the kitchen floor. A broad mechanical hand closes the fourth side of a dark pencil square around the only clear patch of coast on a scarred survey. A pair of warm plates weighs the map down",
+      "prompt": "Behind a red shoulder on the kitchen floor. A broad mechanical hand closes the fourth side of a dark pencil square around the only clear patch of coast on a scarred survey. A pair of warm plates weighs the map down. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A small radio head with twin blue lamps, bent antenna, broad red shoulders, flexible yellow work apron and one patched knee.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "66f63b0c42681f9e4645d7bf8e06065018a0dcb548335a3405ece73a04ec5d70"
+    },
+    {
+      "file": "r-plot.webp",
+      "name": "R plot",
+      "sourceFile": "Raking_close_along_a_paper_map._Just_OUTSIDE_the_freshly_draw_ae4f5a28-2859-45aa-a40d-b39e5c8a3a60_3.png",
+      "sourceSha256": "4e97061b0df025d1bc1f37f64fd3a926de1d19fe09d5b01ec1d3a22ac6cefe33",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "ae4f5a28-2859-45aa-a40d-b39e5c8a3a60",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-plot",
+      "scene": "rustborn-05",
+      "firstCue": 10,
+      "endCueExclusive": 11,
+      "references": [
+        "survey-map",
+        "room"
+      ],
+      "direction": "Raking close along a paper map. Just OUTSIDE the freshly drawn square a tiny faded sketch of a kitchen with a striped awning. A stub pencil rests on the doorstep mark. The shadow of a real checked curtain falls across it",
+      "prompt": "Raking close along a paper map. Just OUTSIDE the freshly drawn square a tiny faded sketch of a kitchen with a striped awning. A stub pencil rests on the doorstep mark. The shadow of a real checked curtain falls across it. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "8c3e13a8f95662d8de3ba0f03534f42234d7d53e3dd2d2ce16d6c473cc8d5361"
+    },
+    {
+      "file": "r-missing.webp",
+      "name": "R missing",
+      "sourceFile": "From_the_edge_of_a_fresh_trench_in_a_childhood_memory._A_squa_b792764e-2280-458e-9b04-5fca774fd89c_0.png",
+      "sourceSha256": "e1f56ed3d0069e7fc0f8bca21ac56a7196894b94478a1b7567679a9c177fa78e",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "b792764e-2280-458e-9b04-5fca774fd89c",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-missing",
+      "scene": "rustborn-05",
+      "firstCue": 11,
+      "endCueExclusive": 12,
+      "references": [
+        "@greenhouse-angle"
+      ],
+      "direction": "From the edge of a fresh trench in a childhood memory. A square of green lawn floats UP away from our feet into the morning sky carrying one white picket fence, a single blue picket and a garden swing. Black soil trickling down through the sunlit gap. A few roots still reaching toward us. The lawn is the entire subject, no vehicles",
+      "prompt": "From the edge of a fresh trench in a childhood memory. A square of green lawn floats UP away from our feet into the morning sky carrying one white picket fence, a single blue picket and a garden swing. Black soil trickling down through the sunlit gap. A few roots still reaching toward us. The lawn is the entire subject, no vehicles. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "57eaf358f88fff69f63c60b2417534cad1a9ca20471d4bda842ef5aa3fc277a0"
+    },
+    {
+      "file": "r-terraces.webp",
+      "name": "R terraces",
+      "sourceFile": "At_the_very_edge_of_a_towering_sandstone_cliff_looking_almost_76638875-d088-4ec4-9a78-651ce8bcbfa5_2.png",
+      "sourceSha256": "b97a3dd3e1426565f688d82de20fcc91409501454701e3126a8970470e912c94",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "76638875-d088-4ec4-9a78-651ce8bcbfa5",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-terraces",
+      "scene": "rustborn-06",
+      "firstCue": 0,
+      "endCueExclusive": 2,
+      "references": [
+        "@sunday-angle"
+      ],
+      "direction": "At the very edge of a towering sandstone cliff looking almost vertically down. At our feet a teal mobile café with gingham curtains, red striped awning and stovepipe circles a white painted square. FAR BELOW in the valley, a tiny mustard yellow school bus rolls over a silver weighbridge the size of a postage stamp. Hundreds of feet of bare rock separate them",
+      "prompt": "At the very edge of a towering sandstone cliff looking almost vertically down. At our feet a teal mobile café with gingham curtains, red striped awning and stovepipe circles a white painted square. FAR BELOW in the valley, a tiny mustard yellow school bus rolls over a silver weighbridge the size of a postage stamp. Hundreds of feet of bare rock separate them. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "19286249c9bff3076e58082c6149c98f055c577a6ac0137fe6c2154cf0ba9d82"
+    },
+    {
+      "file": "r-trace.webp",
+      "name": "R trace",
+      "sourceFile": "Almost_touching_a_moving_strip_of_paper_under_Sundays_floor.__418dcdaa-c301-4951-bdaa-4ae103bba542_0.png",
+      "sourceSha256": "3d336d7cbd29823637c244b3537380f58e0bf33b74f866834672ddc4f3d2d433",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "418dcdaa-c301-4951-bdaa-4ae103bba542",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-trace",
+      "scene": "rustborn-06",
+      "firstCue": 2,
+      "endCueExclusive": 5,
+      "references": [
+        "survey-map",
+        "room"
+      ],
+      "direction": "Almost touching a moving strip of paper under Sunday's floor. A yellow pencil fixed in a brass swivel draws a single dead straight graphite line. A previous trace with a large bump runs beside it. The lens of a tiny inspection lamp follows the point",
+      "prompt": "Almost touching a moving strip of paper under Sunday's floor. A yellow pencil fixed in a brass swivel draws a single dead straight graphite line. A previous trace with a large bump runs beside it. The lens of a tiny inspection lamp follows the point. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "12419131092af67f566350a650cd625e40eebc14a3fb107c2983135729501ff1"
+    },
+    {
+      "file": "r-three.webp",
+      "name": "R three",
+      "sourceFile": "Noon_in_the_kitchen._Three_narrow_paper_strips_each_carrying__97b67f6e-3f61-49ec-8bfa-7854bfccee34_2.png",
+      "sourceSha256": "38b91416e5172fd775244a14ab63ae702a031c2c1faadee16ce2f9be01b30f95",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "97b67f6e-3f61-49ec-8bfa-7854bfccee34",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-three",
+      "scene": "rustborn-06",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "room",
+        "survey-map"
+      ],
+      "direction": "Noon in the kitchen. Three narrow paper strips, each carrying one clean straight pencil trace, pinned over separate squares of the old map. A hot lunch just laid out beside the map. A thin shadow crosses the screen door",
+      "prompt": "Noon in the kitchen. Three narrow paper strips, each carrying one clean straight pencil trace, pinned over separate squares of the old map. A hot lunch just laid out beside the map. A thin shadow crosses the screen door. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1e13133dc0edff7d59fb5c69f99dd7cd999899be1ef8e2e5a77e4c7ed846423a"
+    },
+    {
+      "file": "28.webp",
+      "name": "28",
+      "sourceFile": "A_grocery_list._Reverse_shot_from_INSIDE_the_same_teal_kitche_6fcae888-c873-465f-b47d-48e8c9466b0b_0.png",
+      "sourceSha256": "63a45d37f72d4688427e0428fa3f578a2968388e0b1fa076dab2fa926ad44af0",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6fcae888-c873-465f-b47d-48e8c9466b0b",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "28",
+      "scene": "rustborn-06",
+      "firstCue": 6,
+      "endCueExclusive": 9,
+      "references": [
+        "june",
+        "#rustborn-door"
+      ],
+      "direction": "The view reverses from 23. Inside the same kitchen the same visitor makes a calculation on a shopping list.",
+      "prompt": "A grocery list. Reverse shot from INSIDE the same teal kitchen, same little checked curtains and stove against the window, at table level. June, the only floating ivory porcelain automaton with thin gold halo and slatted gold shoulder fins, leans close to a scratched linoleum tabletop. Her small metal hand uses a yellow wooden pencil to draw a ring of precise circles on the blank back of a crumpled grocery slip. Coffee cup at the edge. Through the open screen door the amber skyline of a stacked cyberpunk highway. Quietly intimate macro shot, precise hand in foreground. Single full-bleed illustrated composition. Reference sheets are the exact subject designs. Preserve geometry and color, one instance of each. Gritty industrial cyberpunk infrastructure under layered transit decks, worn enamel materials, cel-shaded 3D with rich atmospheric depth, two flat steps of shadow and thin precise ink edges, natural physical gesture and subtle rim lighting. Foreground detail all the way down to the bottom edge. --v 9 --ar 16:9 --hd --raw --no anime, manga, human people, letters, words, typography, borders, collage, panels, photorealism",
+      "sha256": "158c62cef73d1705da56a63a8df051be7d65ed2d812c98206926284578fd6862"
+    },
+    {
+      "file": "r-turns.webp",
+      "name": "R turns",
+      "sourceFile": "Junes_calculation_imagined_at_city_scale._A_switch_lever_in_s_48b74f7e-0d8d-4946-8a40-1ed1cea92d1e_2.png",
+      "sourceSha256": "c967a0b54108a66f1ba7fc735bc97c413b3893a97505f19062f3ed7ce2c08fbd",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "48b74f7e-0d8d-4946-8a40-1ed1cea92d1e",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-turns",
+      "scene": "rustborn-06",
+      "firstCue": 9,
+      "endCueExclusive": 11,
+      "references": [
+        "lift"
+      ],
+      "direction": "June's calculation imagined at city scale. A switch lever in silhouette at the rim of a monumental bronze lift ring cooling in mist. A single intact city block rising on a square of earth. Behind it a whole coast of tiny white waiting lamps",
+      "prompt": "June's calculation imagined at city scale. A switch lever in silhouette at the rim of a monumental bronze lift ring cooling in mist. A single intact city block rising on a square of earth. Behind it a whole coast of tiny white waiting lamps. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "c3b5dd885234fa070c7b61d734d9a3a64010f4569ec6aa51033dec4e0aea8932"
+    },
+    {
+      "file": "r-fare.webp",
+      "name": "R fare",
+      "sourceFile": "From_the_kitchens_little_speaking_grille_above_the_stove_look_8132dc17-9bf8-4913-a41d-4c9c541bcd09_0.png",
+      "sourceSha256": "d190b231c75da050e20727c724bd2b2cd619b55ac758658d7b703f0ead1a264c",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "8132dc17-9bf8-4913-a41d-4c9c541bcd09",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-fare",
+      "scene": "rustborn-06",
+      "firstCue": 11,
+      "endCueExclusive": 12,
+      "references": [
+        "june",
+        "room"
+      ],
+      "direction": "From the kitchen's little speaking grille above the stove looking down. June pauses with her pencil in the air, segmented brass halo tilted toward us. One plate of untouched lunch between the two friends",
+      "prompt": "From the kitchen's little speaking grille above the stove looking down. June pauses with her pencil in the air, segmented brass halo tilted toward us. One plate of untouched lunch between the two friends. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. Mobile form. Tapered ivory shell, narrow visor, broken brass crown ring, gold shoulder slats and a luminous lower ring. Small writing hands.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "d1c5da7571f09ab146032c1e8bb67ddf26031d62748adca807a2f3a114a602ed"
+    },
+    {
+      "file": "r-list.webp",
+      "name": "R list",
+      "sourceFile": "Close_on_the_counter_as_one_fine_ivory_mechanical_hand_turns__329ba0cc-0820-4e58-8fa6-6d690d2cfee9_0.png",
+      "sourceSha256": "e475ee2b0387c1525c2a1a11af40cbb879131b9572159b3d97652cd743006119",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "329ba0cc-0820-4e58-8fa6-6d690d2cfee9",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-list",
+      "scene": "rustborn-06",
+      "firstCue": 12,
+      "endCueExclusive": 13,
+      "references": [
+        "june",
+        "room"
+      ],
+      "direction": "Close on the counter as one fine ivory mechanical hand turns a soft folded scrap of grocery paper over. A few grocery marks up top, generous blank space below. The borrowed pencil already poised there",
+      "prompt": "Close on the counter as one fine ivory mechanical hand turns a soft folded scrap of grocery paper over. A few grocery marks up top, generous blank space below. The borrowed pencil already poised there. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. Mobile form. Tapered ivory shell, narrow visor, broken brass crown ring, gold shoulder slats and a luminous lower ring. Small writing hands.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "5cc31a97028ebcc58c9e180b7eb53fcc4a89e8bb863a8229ce8097d10bf51e10"
+    },
+    {
+      "file": "r-vote.webp",
+      "name": "R vote",
+      "sourceFile": "Low_from_a_tabletop_radio_as_a_jubilant_red_mechanic_punches__99169373-5b52-48e7-b592-b8cefd2efa0d_0.png",
+      "sourceSha256": "b16fa2e9ebe38f97849322ad3cc678e20884cdce92ce3604b675484817e80904",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "99169373-5b52-48e7-b592-b8cefd2efa0d",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-vote",
+      "scene": "rustborn-07",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "scrapjack",
+        "room"
+      ],
+      "direction": "Low from a tabletop radio as a jubilant red mechanic punches both fists up to the low kitchen ceiling. A vote lamp glows green in a circle of listening cups",
+      "prompt": "Low from a tabletop radio as a jubilant red mechanic punches both fists up to the low kitchen ceiling. A vote lamp glows green in a circle of listening cups. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A small radio head with twin blue lamps, bent antenna, broad red shoulders, flexible yellow work apron and one patched knee.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "ea0023178e3789380027c63e645a2b0ed49b42ebee264f94922b215d55388187"
+    },
+    {
+      "file": "r-freight.webp",
+      "name": "R freight",
+      "sourceFile": "Macro_detail_of_a_blue_glass_railway_departure_screen_seen_at_2d93f5e5-03e4-4e2c-9485-72dec983c17f_1.png",
+      "sourceSha256": "61b9321d8f14c0ba5d5da4daf1db00219cb4afc80b22302f34a793a7cd56df05",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "2d93f5e5-03e4-4e2c-9485-72dec983c17f",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-freight",
+      "scene": "rustborn-07",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "@glassbone-court-angle"
+      ],
+      "direction": "Macro detail of a blue glass railway departure screen seen at an angle. In the freight column, between two brown shipping crate icons, one tiny image of a teal food truck with a red and white striped awning. A bold fragile wineglass symbol in a red square has just lit up beside its picture. Dark violet reflections. Only illuminated screen and its bezel",
+      "prompt": "Macro detail of a blue glass railway departure screen seen at an angle. In the freight column, between two brown shipping crate icons, one tiny image of a teal food truck with a red and white striped awning. A bold fragile wineglass symbol in a red square has just lit up beside its picture. Dark violet reflections. Only illuminated screen and its bezel. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "48819142c6d29ad919b48e9cf5bb30b1d01e92970215c3e40446663be6e10efa"
+    },
+    {
+      "file": "r-charter.webp",
+      "name": "R charter",
+      "sourceFile": "On_a_registry_desk_an_unsigned_freight_form_with_the_little_w_88c52990-5002-4871-98b4-80ae7650bfb8_1.png",
+      "sourceSha256": "133903782a0859c84f1b3f4090e32e15bcbbd856a4227f1bdcd03c05f377175a",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "88c52990-5002-4871-98b4-80ae7650bfb8",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-charter",
+      "scene": "rustborn-07",
+      "firstCue": 2,
+      "endCueExclusive": 4,
+      "references": [
+        "galley"
+      ],
+      "direction": "On a registry desk an unsigned freight form with the little wineglass stamp and an empty signature box. A brass clerk's thumb lifts a corner of an ancient toll charter beneath it, revealing a seal like a five-spoked wheel",
+      "prompt": "On a registry desk an unsigned freight form with the little wineglass stamp and an empty signature box. A brass clerk's thumb lifts a corner of an ancient toll charter beneath it, revealing a seal like a five-spoked wheel. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "ca2a0f02bed129ab11c1d52571ce3509e8e8423bfd67da3000295262cff3dc4a"
+    },
+    {
+      "file": "r-five.webp",
+      "name": "R five",
+      "sourceFile": "Straight_down_on_the_blue_estuary._Exactly_FIVE_thin_causeway_90731a34-8d35-4820-9988-53a9bec8fde7_2.png",
+      "sourceSha256": "47679d13576a4f39d8d8f2e7d42875471088f83528223064fad33641c37b7eec",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "90731a34-8d35-4820-9988-53a9bec8fde7",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-five",
+      "scene": "rustborn-07",
+      "firstCue": 4,
+      "endCueExclusive": 6,
+      "references": [
+        "road",
+        "@deed"
+      ],
+      "direction": "Straight down on the blue estuary. Exactly FIVE thin causeways span open water like five spokes meeting one tiny registry island. At the outer end of every causeway one truck occupies a brass toll plate. Five bright lamps. Simple uninterrupted silhouettes",
+      "prompt": "Straight down on the blue estuary. Exactly FIVE thin causeways span open water like five spokes meeting one tiny registry island. At the outer end of every causeway one truck occupies a brass toll plate. Five bright lamps. Simple uninterrupted silhouettes. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "9f1f359d79591ad25c0bd8342c79642d86989d61ea5ded62a69bb2213748459e"
+    },
+    {
+      "file": "r-proof.webp",
+      "name": "R proof",
+      "sourceFile": "From_the_waiting_drivers_seat._Coil_comes_bouncing_down_the_r_3018073a-0dbe-4609-8771-4119c147eb1e_0.png",
+      "sourceSha256": "7ef4e35850fb77871ba3e1abfbce11a3c32995d1db4582dc3f55d53078e9c00f",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "3018073a-0dbe-4609-8771-4119c147eb1e",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-proof",
+      "scene": "rustborn-07",
+      "firstCue": 6,
+      "endCueExclusive": 7,
+      "references": [
+        "coil",
+        "@deed"
+      ],
+      "direction": "From the waiting driver's seat. Coil comes bouncing down the registry steps, a street certificate held up against the sea. Her thumb carefully conceals the bottom corner. Two little wheels still attached to her hips",
+      "prompt": "From the waiting driver's seat. Coil comes bouncing down the registry steps, a street certificate held up against the sea. Her thumb carefully conceals the bottom corner. Two little wheels still attached to her hips. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A teal mechanic with cyan visor lights, raised round goggles, a mustard scarf and a canvas tool apron. An axle at her hips carries two little rollers. A bell hangs from her kit.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "8723ba3fd9abcc1cdb76259e701ea5fc41f22987bbc2e617b07304bbc02e6c76"
+    },
+    {
+      "file": "r-price.webp",
+      "name": "R price",
+      "sourceFile": "Under_the_lip_of_a_brass_cashier_window._One_lonely_tarnished_2c5718f5-532d-422d-8704-5d5b3633de63_2.png",
+      "sourceSha256": "eb8ad5adf92cf0ffc0f51bb5eb0f9156ceeac350698595d1caa135165a780625",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "2c5718f5-532d-422d-8704-5d5b3633de63",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-price",
+      "scene": "rustborn-07",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "galley"
+      ],
+      "direction": "Under the lip of a brass cashier window. One lonely tarnished coin sits in the middle of a huge counting tray. A circular impression exactly its size on the old deed just behind. Warm sidelight",
+      "prompt": "Under the lip of a brass cashier window. One lonely tarnished coin sits in the middle of a huge counting tray. A circular impression exactly its size on the old deed just behind. Warm sidelight. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "e57d7067bf71bee5b41261ec9861d088f87eceb5bb98f6274f0ab4cec308d2cb"
+    },
+    {
+      "file": "r-brick.webp",
+      "name": "R brick",
+      "sourceFile": "Close_across_a_cracked_dashboard._One_ordinary_red_clay_brick_cfae4a34-67bf-4955-a0c3-b2cd3827b773_0.png",
+      "sourceSha256": "06ab0990b1666392f5e23528dede2b2165fb7d6bd2c4ce058c2a137a4754a3aa",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "cfae4a34-67bf-4955-a0c3-b2cd3827b773",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-brick",
+      "scene": "rustborn-07",
+      "firstCue": 8,
+      "endCueExclusive": 9,
+      "references": [
+        "road"
+      ],
+      "direction": "Close across a cracked dashboard. One ordinary red clay brick crudely wedged against a spring-loaded white switch, holding it down. A single glowing call lamp in a metal bezel, windshield dark blue",
+      "prompt": "Close across a cracked dashboard. One ordinary red clay brick crudely wedged against a spring-loaded white switch, holding it down. A single glowing call lamp in a metal bezel, windshield dark blue. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "235e2bb98fd328e265b191b6f4a5b5af6b84d8ea97547bf6f954a379b9dc27d7"
+    },
+    {
+      "file": "r-answer.webp",
+      "name": "R answer",
+      "sourceFile": "Through_a_cab_windshield_from_the_blue_valley_floor._An_answe_df605338-0887-4d13-b289-2fee04ca69e3_3.png",
+      "sourceSha256": "27bb4b932d03de15e5d3a144a7e9b4f989394971fa8f56cd46488771c0b293cf",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "df605338-0887-4d13-b289-2fee04ca69e3",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-answer",
+      "scene": "rustborn-07",
+      "firstCue": 9,
+      "endCueExclusive": 10,
+      "references": [
+        "road"
+      ],
+      "direction": "Through a cab windshield from the blue valley floor. An answering chain of warm white streetlamps sparks to life across a dark ridge as far as the eye can follow. Black empty sky above",
+      "prompt": "Through a cab windshield from the blue valley floor. An answering chain of warm white streetlamps sparks to life across a dark ridge as far as the eye can follow. Black empty sky above. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1654aa9493dc51ab3cc330556b4e3b8796ff4d0c538d8472421dd66bef44c1d5"
+    },
+    {
+      "file": "r-renumber.webp",
+      "name": "R renumber",
+      "sourceFile": "Perched_on_a_running_board_with_a_harried_cobalt_postal_autom_a7058a57-209c-4278-83b9-2061858018d8_1.png",
+      "sourceSha256": "7a7770ccbf9f0a263767492e9f4a0786807f95ef10ea48ce2399279d35d144ec",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "a7058a57-209c-4278-83b9-2061858018d8",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-renumber",
+      "scene": "rustborn-visit-3",
+      "firstCue": 0,
+      "endCueExclusive": 2,
+      "references": [
+        "rustborn-menu"
+      ],
+      "direction": "Perched on a running board with a harried cobalt postal automaton, satchel bursting with loose brass door numbers. It has only just screwed one to a narrow porch when another entire house on wheels overtakes it. A screwdriver frozen midair",
+      "prompt": "Perched on a running board with a harried cobalt postal automaton, satchel bursting with loose brass door numbers. It has only just screwed one to a narrow porch when another entire house on wheels overtakes it. A screwdriver frozen midair. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "deabcc904e34dbc8dd353fa659a7f526ca7532cac947b5eaff08eaf7e28a0c3c"
+    },
+    {
+      "file": "r-wages.webp",
+      "name": "R wages",
+      "sourceFile": "From_on_top_of_an_enormous_parcel_bound_up_in_twine_looking_t_46a7f9d7-66cf-4c86-80ee-341308601883_0.png",
+      "sourceSha256": "77718fd47d2513eefe523a0b3e8966c65d9a079f55aba064264bbfca7e6a6125",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "46a7f9d7-66cf-4c86-80ee-341308601883",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-wages",
+      "scene": "rustborn-visit-3",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "rustborn-menu"
+      ],
+      "direction": "From on top of an enormous parcel bound up in twine, looking toward the family it belongs to. Three small patched automata struggle to change a wheel taller than they are under their narrow crooked house. Little tins bulge against the paper",
+      "prompt": "From on top of an enormous parcel bound up in twine, looking toward the family it belongs to. Three small patched automata struggle to change a wheel taller than they are under their narrow crooked house. Little tins bulge against the paper. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "10149951f4489ba4a8ef690508b63aa0e70b784455635c2af0d3a0ce3bcfb303"
+    },
+    {
+      "file": "r-sugar.webp",
+      "name": "R sugar",
+      "sourceFile": "From_beneath_a_familys_rolling_wooden_cabin_a_loose_black_cha_72cc5e21-6b38-47da-8a32-9b6b57800850_1.png",
+      "sourceSha256": "c10e155912f4510030ce9ae8491382945fbc42b8978c5976c04216c0ce332e75",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "72cc5e21-6b38-47da-8a32-9b6b57800850",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-sugar",
+      "scene": "rustborn-visit-3",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "@rustborn-court-angle"
+      ],
+      "direction": "From beneath a family's rolling wooden cabin, a loose black chain leaps to strike the rusty front step. A warm doorway frames a black pan of amber sugar smoking on an old wood stove inside. A single long spoon stands upright in the caramel. Close up, domestic warmth",
+      "prompt": "From beneath a family's rolling wooden cabin, a loose black chain leaps to strike the rusty front step. A warm doorway frames a black pan of amber sugar smoking on an old wood stove inside. A single long spoon stands upright in the caramel. Close up, domestic warmth. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "855cb13e33e76b99a204e1ce935f9545f7f24892aa6a04490d5090bff1298c5f"
+    },
+    {
+      "file": "r-gone.webp",
+      "name": "R gone",
+      "sourceFile": "Scrapjack_halfway_through_the_doorway_of_a_deserted_moving_ga_55ab3507-f1dc-49fe-aeda-0d6c638ff921_1.png",
+      "sourceSha256": "34e31d09cd2d7237c4471329eb2ada5971fba95f1205f8fca1a0fc35a2cf34d4",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "55ab3507-f1dc-49fe-aeda-0d6c638ff921",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-gone",
+      "scene": "rustborn-visit-3",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "garage",
+        "scrapjack"
+      ],
+      "direction": "Scrapjack halfway through the doorway of a deserted moving garage. The back wall has folded out over empty road, the mechanic's creeper lies idle on one side of the pit. Sliver of white on the bench at right",
+      "prompt": "Scrapjack halfway through the doorway of a deserted moving garage. The back wall has folded out over empty road, the mechanic's creeper lies idle on one side of the pit. Sliver of white on the bench at right. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A small radio head with twin blue lamps, bent antenna, broad red shoulders, flexible yellow work apron and one patched knee.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "d53e2e3d4c9cd0c6fb6b9e847d388522fec98d19e0b670bb22e4c747e3960e59"
+    },
+    {
+      "file": "r-sheet.webp",
+      "name": "R sheet",
+      "sourceFile": "Looking_straight_down_the_hollow_end_of_a_tightly_rolled_long_1cc7d9e7-d761-4177-bd88-970997563503_0.png",
+      "sourceSha256": "c2f2dd45fec228640d42050b42e150bcfd9860962a60cf546c5731e5a0d707d2",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "1cc7d9e7-d761-4177-bd88-970997563503",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-sheet",
+      "scene": "rustborn-visit-3",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "garage"
+      ],
+      "direction": "Looking straight down the hollow end of a tightly rolled long white sheet on the lift. The axle is GONE. An empty circle of sunlight shines through the cloth tube, three rust stains along the linen",
+      "prompt": "Looking straight down the hollow end of a tightly rolled long white sheet on the lift. The axle is GONE. An empty circle of sunlight shines through the cloth tube, three rust stains along the linen. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "5b056496570f717aeffa39d7f52a4a1ae4d6055bb5288e0498e3f3fd37ca693f"
+    },
+    {
+      "file": "29.webp",
+      "name": "29",
+      "sourceFile": "Inside_a_speeding_mobile_classroom._One_teal_mechanic_robot_A_43c86e83-83ed-46e6-a083-6fb3da1b0470_0.png",
+      "sourceSha256": "d2bf364d2395f5438b7f4b5fd1dfca907592bf0c62331f0182a1a3f27830d33f",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "43c86e83-83ed-46e6-a083-6fb3da1b0470",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "29",
+      "scene": "rustborn-08",
+      "firstCue": 0,
+      "endCueExclusive": 3,
+      "references": [
+        "coil",
+        "%school"
+      ],
+      "direction": "Coil has both hands on the wheel. The bell rope runs down the aisle. There are no passengers aboard yet.",
+      "prompt": "Inside a speeding mobile classroom. One teal mechanic robot Aunt Coil, yellow tied headscarf and raised copper goggles, cyan visor eyes, ochre workshop apron. Driver seated at controls of a runaway yellow mobile school building. Her two gloved hands grip the large steering wheel. Camera bolted to the passenger side dashboard. Beyond her: two long rows of EMPTY wooden school benches down a central aisle, a single frayed bell rope running down the ceiling. Through the side windows massive industrial city flyovers streak past at a steep downhill angle in late afternoon sunlight. Tense and determined. Interior only. Single full-bleed widescreen cinematic illustration with one instance of each character, preserve the attached designs in a fresh composition. Serious cel-shaded science fiction, precise ink contours, stepped shadows, lived-in industrial cyberpunk environment above and below the city decks, intricate mechanical detail, graphitic darks and tactile enamel in atmospheric light. --ar 16:9 --hd --v 9 --raw --no cartoon eyes, manga, anime, toy, photorealism, collage, caption, writing, watermark, borders, humans --fast",
+      "sha256": "7053d5927a2f211cef1da5f655558d978ba9ec4b882de167d518c8a318f63b29"
+    },
+    {
+      "file": "r-u-turn.webp",
+      "name": "R u turn",
+      "sourceFile": "A_sweeping_view_of_the_ochre_school_making_a_heroic_U-turn_ar_9ca1c3f5-6c0b-4bdc-9cbd-f003f2780698_1.png",
+      "sourceSha256": "a699762344a0870272e1715e1f626ea19235f7915036793eb8ad035ddd7b70fb",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "9ca1c3f5-6c0b-4bdc-9cbd-f003f2780698",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-u-turn",
+      "scene": "rustborn-08",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "school",
+        "road"
+      ],
+      "direction": "A sweeping view of the ochre school making a heroic U-turn around painted arrows, a line of mismatched little tractors straining to bring it uphill toward the mine head. The money house far below, abandoned downhill road blocked by steel slabs",
+      "prompt": "A sweeping view of the ochre school making a heroic U-turn around painted arrows, a line of mismatched little tractors straining to bring it uphill toward the mine head. The money house far below, abandoned downhill road blocked by steel slabs. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. Ochre bus-like classroom with rubber wheels, paired rows of tall windows, roof bars, folding access door and a lengthwise bell rope.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "0153f85ba10ac59fa220bffac2d827b6ca8988e7f35c502414b2c70eb937ee5b"
+    },
+    {
+      "file": "r-class.webp",
+      "name": "R class",
+      "sourceFile": "Still_life_through_the_side_window_of_the_newly_arrived_class_f477e7f2-8879-4b42-acc8-5af049ef5f3c_1.png",
+      "sourceSha256": "3133e3550eccd62511317d0d47fb0dd015a0f8d93cc893cee8c8dc272a784780",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f477e7f2-8879-4b42-acc8-5af049ef5f3c",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-class",
+      "scene": "rustborn-08",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "schoolroom"
+      ],
+      "direction": "Still life through the side window of the newly arrived classroom. The sun marks out every empty wooden seat in rows. Reflected high in the glass a long file of work lamps deep under the mine arch. Nobody aboard",
+      "prompt": "Still life through the side window of the newly arrived classroom. The sun marks out every empty wooden seat in rows. Reflected high in the glass a long file of work lamps deep under the mine arch. Nobody aboard. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "8bdbe208ba3dc51dc3a6e4e8c4e4c6b06ebcd89b7818e00817b15678efdf03db"
+    },
+    {
+      "file": "r-locker.webp",
+      "name": "R locker",
+      "sourceFile": "Tight_across_the_steering_wheel_the_seated_mechanic_extends_a_74428853-7820-4b89-b587-cf78d5774dd3_3.png",
+      "sourceSha256": "41292edd8c2b894496407c4b9856e9f39bc4dc096eb274a7b63af3f320e01d4e",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "74428853-7820-4b89-b587-cf78d5774dd3",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-locker",
+      "scene": "rustborn-08",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "coil",
+        "schoolroom"
+      ],
+      "direction": "Tight across the steering wheel, the seated mechanic extends a teal forearm wrapped in frayed bell rope. One finger points past the empty desks toward a single tall blue school locker left ajar. Crop at her chest",
+      "prompt": "Tight across the steering wheel, the seated mechanic extends a teal forearm wrapped in frayed bell rope. One finger points past the empty desks toward a single tall blue school locker left ajar. Crop at her chest. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A teal mechanic with cyan visor lights, raised round goggles, a mustard scarf and a canvas tool apron. An axle at her hips carries two little rollers. A bell hangs from her kit.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "4cfce139dc440750a9f75420b5126796726bbb736e14adb64fd6bc649a1c7a1a"
+    },
+    {
+      "file": "r-fit.webp",
+      "name": "R fit",
+      "sourceFile": "Tight_on_the_INSIDE_of_a_tall_narrow_blue_metal_school_locker_02e77463-2b7d-43b6-9327-e2bfd11008c5_2.png",
+      "sourceSha256": "163c96f10762c9e15bb9af6c269fed87ae914ed0bebaa2bb09538cd996e97226",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "02e77463-2b7d-43b6-9327-e2bfd11008c5",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-fit",
+      "scene": "rustborn-08",
+      "firstCue": 6,
+      "endCueExclusive": 7,
+      "references": [
+        "@coil-angle"
+      ],
+      "direction": "Tight on the INSIDE of a tall narrow blue metal school locker. ONE long polished steel axle rests upright on folded white cloth between the two chalk measuring marks, a slim dark steel shaft with three old weld scars. Its brass end plate faces away. Warm amber sunlight through the ventilation slots. The locker fills the frame, no mechanic",
+      "prompt": "Tight on the INSIDE of a tall narrow blue metal school locker. ONE long polished steel axle rests upright on folded white cloth between the two chalk measuring marks, a slim dark steel shaft with three old weld scars. Its brass end plate faces away. Warm amber sunlight through the ventilation slots. The locker fills the frame, no mechanic. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "68450f96cf14deb495c45f6d8f47531e6df868229407448f9931d31e209ff45c"
+    },
+    {
+      "file": "r-maker.webp",
+      "name": "R maker",
+      "sourceFile": "Two_red_mechanical_hands_turning_over_a_hip_axle_with_a_BRASS_b55d42e0-1608-41b1-9888-cd3ad4c2bfe8_0.png",
+      "sourceSha256": "bde94c0ce79787ba8e5f2ec99e9c323f38c8ae2ffc175948b42beb96851e86ad",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "b55d42e0-1608-41b1-9888-cd3ad4c2bfe8",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-maker",
+      "scene": "rustborn-08",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "@coil-angle"
+      ],
+      "direction": "Two red mechanical hands turning over a hip axle with a BRASS OVAL maker's plate engraved with a coil spiral, reflected in the cylinder is a dome head with two blue sensors. A child's chalk drawing of a house scratched into the open yellow mobile classroom locker behind it. Equipment only",
+      "prompt": "Two red mechanical hands turning over a hip axle with a BRASS OVAL maker's plate engraved with a coil spiral, reflected in the cylinder is a dome head with two blue sensors. A child's chalk drawing of a house scratched into the open yellow mobile classroom locker behind it. Equipment only. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "32d94edfaac839bf403171d28d8cec8c84d4724dec72648566f63ff85be822c1"
+    },
+    {
+      "file": "r-carry.webp",
+      "name": "R carry",
+      "sourceFile": "Side_profile_intimate_and_quiet._The_big_red_mechanic_carries_7a11876f-88f0-4387-a2cf-672550c3652a_3.png",
+      "sourceSha256": "67a85bd661f8fe369377f430da58cad54ac8fe0948ff250710d195e78c42c696",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "7a11876f-88f0-4387-a2cf-672550c3652a",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-carry",
+      "scene": "rustborn-08",
+      "firstCue": 8,
+      "endCueExclusive": 9,
+      "references": [
+        "scrapjack",
+        "coil-sunday"
+      ],
+      "direction": "Side profile, intimate and quiet. The big red mechanic carries the smaller teal mechanic bodily in both arms toward the lit kitchen door. Her two empty hip sockets bound in frayed bell rope, boots dangling free, goggles raised, cyan visor lit. Both her little rollers are gone",
+      "prompt": "Side profile, intimate and quiet. The big red mechanic carries the smaller teal mechanic bodily in both arms toward the lit kitchen door. Her two empty hip sockets bound in frayed bell rope, boots dangling free, goggles raised, cyan visor lit. Both her little rollers are gone. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A small radio head with twin blue lamps, bent antenna, broad red shoulders, flexible yellow work apron and one patched knee.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "482f3ee6610c024bb92505e4cacc58432735847dc65f28ef27ec7e2eded2bb5b"
+    },
+    {
+      "file": "r-mine.webp",
+      "name": "R mine",
+      "sourceFile": "First_blue_light_on_a_mine_ramp._One_living_plum_mantis_folds_d8aeffe4-67e6-40ac-bf18-3548bf9d3940_1.png",
+      "sourceSha256": "0a1713b664d2d04c4527c951ef15a0c3bbb3db3bf49d8bbe2285df18341cb2f3",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d8aeffe4-67e6-40ac-bf18-3548bf9d3940",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-mine",
+      "scene": "rustborn-09",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "@mantis",
+        "prop",
+        "filters"
+      ],
+      "direction": "First blue light on a mine ramp. One living plum mantis folds its front claws down to set a small bronze case with a luminous cobalt seam on a brass loading plate. Looking into the mine past the dry lip, green filter roots end behind the insect",
+      "prompt": "First blue light on a mine ramp. One living plum mantis folds its front claws down to set a small bronze case with a luminous cobalt seam on a brass loading plate. Looking into the mine past the dry lip, green filter roots end behind the insect. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "ac14e19994de6d39230a3531ddec99a8e131fce3f3a52f04039062459d406d37"
+    },
+    {
+      "file": "r-passenger.webp",
+      "name": "R passenger",
+      "sourceFile": "Close_through_the_steering_wheel_of_a_short_open_rust-orange__27bee13c-aae8-4d53-bdb6-ed8d50c36906_1.png",
+      "sourceSha256": "c39e2150447dbf5031cdf2c6067ad174957d0850c36065f21a21b7cd1cd90f42",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "27bee13c-aae8-4d53-bdb6-ed8d50c36906",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-passenger",
+      "scene": "rustborn-09",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "scrapjack",
+        "prop"
+      ],
+      "direction": "Close through the steering wheel of a short open rust-orange pickup with a rolled ochre sunshade behind the cab. Two heavy mechanical hands lift the bronze case with a single blue seam onto the FRONT passenger cushion. A kitchen chair bolted to the rear deck behind it",
+      "prompt": "Close through the steering wheel of a short open rust-orange pickup with a rolled ochre sunshade behind the cab. Two heavy mechanical hands lift the bronze case with a single blue seam onto the FRONT passenger cushion. A kitchen chair bolted to the rear deck behind it. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. A small radio head with twin blue lamps, bent antenna, broad red shoulders, flexible yellow work apron and one patched knee.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "0c1b7fa35f6a10adb472ac00337ecbf5fdc2915fd6d09292b17a171ee7afadb3"
+    },
+    {
+      "file": "r-climb.webp",
+      "name": "R climb",
+      "sourceFile": "Along_the_ascending_switchback_behind_a_little_four-wheel_rus_0106cd9d-9add-4841-9fd2-67603e01d59a_2.png",
+      "sourceSha256": "819d08250a60dddabd4eeb9c66e08a6762bf4495616fcf1519f060505e00aac3",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "0106cd9d-9add-4841-9fd2-67603e01d59a",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-climb",
+      "scene": "rustborn-09",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "school",
+        "road"
+      ],
+      "direction": "Along the ascending switchback behind a little four-wheel rust-orange open pickup with a kitchen chair on the rear deck and ochre rolled sunshade. On the next fold of the road the much larger ochre school is coming down toward it. Pale sea below",
+      "prompt": "Along the ascending switchback behind a little four-wheel rust-orange open pickup with a kitchen chair on the rear deck and ochre rolled sunshade. On the next fold of the road the much larger ochre school is coming down toward it. Pale sea below. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light. Ochre bus-like classroom with rubber wheels, paired rows of tall windows, roof bars, folding access door and a lengthwise bell rope.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "e62f8ae5178250ac96920bf577af462871da53f3537243bf61b4ba2af249cb5a"
+    },
+    {
+      "file": "r-wrecks.webp",
+      "name": "R wrecks",
+      "sourceFile": "The_drivers_first_sight_around_a_blind_corner._A_derelict_bus_d691d91d-349b-4db9-8b82-1a5faa27ab95_0.png",
+      "sourceSha256": "57e9ef0c1a2f93a1bdc7c54a21d0a13145437b9d12e4ee44a9aa6c55d0d1c310",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d691d91d-349b-4db9-8b82-1a5faa27ab95",
+      "variant": 0,
+      "group": "rustborn",
+      "shot": "r-wrecks",
+      "scene": "rustborn-09",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "road"
+      ],
+      "direction": "The driver's first sight around a blind corner. A derelict bus and a jackknifed trailer fill the only white-edged passing bay cut into a sheer sea cliff. Smaller crushed cars jam the far end. One lane left",
+      "prompt": "The driver's first sight around a blind corner. A derelict bus and a jackknifed trailer fill the only white-edged passing bay cut into a sheer sea cliff. Smaller crushed cars jam the far end. One lane left. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "f42f00b6ba8f389df9031c65ee1262f3e9a326638f4ebdc151f19c556a9ddd63"
+    },
+    {
+      "file": "r-last-one.webp",
+      "name": "R last one",
+      "sourceFile": "Looking_up_from_a_coastal_road_as_one_battered_black_car_wrec_f48b2c3b-42d1-452b-9ac1-f5875b31b034_2.png",
+      "sourceSha256": "2e2539e06aecd71b72ece86b0f614d7e14fc3ea234e8bfafd2c369f6cf5f88ff",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f48b2c3b-42d1-452b-9ac1-f5875b31b034",
+      "variant": 2,
+      "group": "rustborn",
+      "shot": "r-last-one",
+      "scene": "rustborn-09",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "@rig-angle"
+      ],
+      "direction": "Looking up from a coastal road as one battered black car wreck swings overhead, dangling from the tight vertical cable of an orange crane truck parked on the shoulder. Broken glass and road dust falling. Through the just cleared gap a mustard yellow school bus approaches under its own power, far down the road, free and clear of the cable",
+      "prompt": "Looking up from a coastal road as one battered black car wreck swings overhead, dangling from the tight vertical cable of an orange crane truck parked on the shoulder. Broken glass and road dust falling. Through the just cleared gap a mustard yellow school bus approaches under its own power, far down the road, free and clear of the cable. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "0453b8e25ac7f107e43eb7c0bc459471ef16e8460b1536e35bde258c4866a860"
+    },
+    {
+      "file": "r-bell-rope.webp",
+      "name": "R bell rope",
+      "sourceFile": "From_the_rear_of_the_passing_school_looking_forward_up_the_de_62d9b1e5-fdba-44e0-ba13-459b89902794_3.png",
+      "sourceSha256": "ad13d6752f5cf0ecfd7019e4a90f734d81fa19a5cb9473964c1e0777f40a49ef",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "62d9b1e5-fdba-44e0-ba13-459b89902794",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-bell-rope",
+      "scene": "rustborn-09",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "schoolroom"
+      ],
+      "direction": "From the rear of the passing school looking forward up the deserted classroom aisle. A single frayed rope swings in one long loose arc the length of the roof, iron bell at its end. Through the side windows flashes of sea and a little orange pickup",
+      "prompt": "From the rear of the passing school looking forward up the deserted classroom aisle. A single frayed rope swings in one long loose arc the length of the roof, iron bell at its end. Through the side windows flashes of sea and a little orange pickup. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "5433ea69e8e287538143dc558b5d0d853e1dee698a3209442365d93cc1c700db"
+    },
+    {
+      "file": "r-surge.webp",
+      "name": "R surge",
+      "sourceFile": "Steep_aerial_looking_DOWN_into_a_ravine._A_surge_of_cold_blac_d64b0eb3-3ba2-43f6-abf9-6cb85c8b55d6_3.png",
+      "sourceSha256": "0424f570b7fdc56809f382db8c49bc05bdf8e40ff94673c279d5017d1ce8ea0d",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d64b0eb3-3ba2-43f6-abf9-6cb85c8b55d6",
+      "variant": 3,
+      "group": "rustborn",
+      "shot": "r-surge",
+      "scene": "rustborn-09",
+      "firstCue": 6,
+      "endCueExclusive": 7,
+      "references": [
+        "@skimmer-angle"
+      ],
+      "direction": "Steep aerial looking DOWN into a ravine. A surge of cold black water is just cresting the low road below, floating a toolbox and rusty tools over the last foot of yellow center line. Almost completely drowned, dangerous, two white lane markings disappear beneath a foaming curl of water. No vehicles",
+      "prompt": "Steep aerial looking DOWN into a ravine. A surge of cold black water is just cresting the low road below, floating a toolbox and rusty tools over the last foot of yellow center line. Almost completely drowned, dangerous, two white lane markings disappear beneath a foaming curl of water. No vehicles. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "21e2411aae6211d2e65967b7db06d26b0b632cbd37b9d684127585f972847825"
+    },
+    {
+      "file": "r-transfer.webp",
+      "name": "R transfer",
+      "sourceFile": "Low_overhead_across_the_tide_plate._A_white_skimmer_with_a_po_4569cf23-1537-4c6c-86cd-d075f77d0e01_1.png",
+      "sourceSha256": "a01c601373c1e68d707ca9e9a28b9415b02d7df784505c6a1dd4003fd8e5dffe",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "4569cf23-1537-4c6c-86cd-d075f77d0e01",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-transfer",
+      "scene": "rustborn-09",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "@skimmer",
+        "prop",
+        "navy"
+      ],
+      "direction": "Low overhead across the tide plate. A white skimmer with a polished gold flank draws level with a short rust-orange open pickup, wooden kitchen chair and rolled ochre awning behind the cab. A red metal arm passes one bronze case with a cobalt seam from the front passenger seat to the skimmer’s side cradle. Spray at sunrise",
+      "prompt": "Low overhead across the tide plate. A white skimmer with a polished gold flank draws level with a short rust-orange open pickup, wooden kitchen chair and rolled ochre awning behind the cab. A red metal arm passes one bronze case with a cobalt seam from the front passenger seat to the skimmer’s side cradle. Spray at sunrise. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "768081851ed070e75983836a3b4497d6bd10b0baa9c14b2c678554d6eb0e37ee"
+    },
+    {
+      "file": "30.webp",
+      "name": "30",
+      "sourceFile": "Curtains_at_fleet_speed._Tight_tracking_shot_alongside_a_smoo_a2949f9b-2085-4390-b706-723d005c45a5_1.png",
+      "sourceSha256": "e63f3549b8373e7e9a246362e09e35d8dd414438734f4a0f1a91d65a3c83c957",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "a2949f9b-2085-4390-b706-723d005c45a5",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "30",
+      "scene": "rustborn-09",
+      "firstCue": 8,
+      "endCueExclusive": 10,
+      "references": [
+        "sunday",
+        "@skimmer"
+      ],
+      "direction": "A house keeps pace with the fleet. Check the reflection for Sunday’s familiar awning and domestic light.",
+      "prompt": "Curtains at fleet speed. Tight tracking shot alongside a smooth aerodynamic gold Aurelia hover car over breaking ocean, enormous polished gold flank occupies most of the image as a mirror. Reflected in its gold side is the charming little teal house on wheels Sunday, with glowing kitchen window, red checked curtains and a red striped awning, speeding along the causeway next to the car. Low gold evening light, skyline of immense cyberpunk towers. One single speed-blurred horizon. The house exists ONLY as the reflection. A moment of wonder. Single full-bleed illustrated composition. Reference sheets are the exact subject designs. Preserve geometry and color, one instance of each. Gritty industrial cyberpunk infrastructure under layered transit decks, worn enamel materials, cel-shaded 3D with rich atmospheric depth, two flat steps of shadow and thin precise ink edges, natural physical gesture and subtle rim lighting. Foreground detail all the way down to the bottom edge. --v 9 --ar 16:9 --hd --raw --no anime, manga, human people, letters, words, typography, borders, collage, panels, photorealism",
+      "sha256": "835f32343f8ae54a9613342e34c32972ae230482dba7535cf6bf98f093e475ab"
+    },
+    {
+      "file": "r-curtains.webp",
+      "name": "R curtains",
+      "sourceFile": "Reverse_inside_the_moving_kitchen._Two_red_gingham_curtains_b_44d0b6b5-8ef8-4e6c-b02f-60eca3982e1b_1.png",
+      "sourceSha256": "50584e85dc24fe486aba87c7d95f0d4b1ce4ae1cdd873875a0b9b6e205e91941",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "44d0b6b5-8ef8-4e6c-b02f-60eca3982e1b",
+      "variant": 1,
+      "group": "rustborn",
+      "shot": "r-curtains",
+      "scene": "rustborn-09",
+      "firstCue": 10,
+      "endCueExclusive": 11,
+      "references": [
+        "room",
+        "@skimmer"
+      ],
+      "direction": "Reverse inside the moving kitchen. Two red gingham curtains blow inward and frame a flawless stretch of the skimmer's gold flank only feet away, the checks repeated in its bright curved surface. A teacup trembles on the sill",
+      "prompt": "Reverse inside the moving kitchen. Two red gingham curtains blow inward and frame a flawless stretch of the skimmer's gold flank only feet away, the checks repeated in its bright curved surface. A teacup trembles on the sill. Raised freeways in salt haze, dust on faded paint, patched industrial enamel, warm domestic window light.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "b431ac446c4c8a88c3ffb8c5dfecd82f25f873708733333abf89b77e3502979a"
     }
   ]
 }
