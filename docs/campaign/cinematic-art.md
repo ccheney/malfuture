@@ -2,6 +2,16 @@
 
 [Campaign](README.md) / [English script](the-last-district.md) / [World art kit](art-kit.md) / [Legend appearances](legends.md) · Full spoilers
 
+## At the editing desk
+
+Open the [review](art/Review.html) locally for the contact sheet, narration with timed cuts, character gallery, shared events and alternate endings. Use the [illustrated atlas](art/Bible/index.html) or [text edition](art/Bible/Character-Bible.md) to check the physical design. The [inventory](art/Bible/References.csv) pairs Midjourney job identifiers with previews and SHA-256 values for the source images.
+
+The [shot ledger](visual-provenance.json) records the scene, first spoken cue, exclusive end cue, direction, references and selected variation. A cue number starts at zero. Each narrator supplies a separate clock. The game reads [cut order](../../src/game/campaign/broadcasts/pictureCuts.json) and [timing](../../src/game/campaign/broadcasts/sceneCuts.json) independently. A new take keeps its cue range unless the edit changes.
+
+The IDs in the ledger identify design plates. A leading `@` selects a view of a game model, `%` a studio sheet, `#` an environment, and `~` the source of a corrective edit. A numbered style plate is one of the original approved illustrations. Use the [gallery ledger](../../assets/campaign/gallery/provenance.json) when updating menu images.
+
+For the automated review, run `bun run test tests/campaignArt.test.ts tests/campaignContinuity.test.ts tests/campaignPictureRoutes.test.ts`. On a Mac, run `swift tools/campaign/check-similarity.swift /tmp/district-review` to generate a scored report and comparison sheets. Inspect flagged pairs against the adjacent lines and reachable story branch. The comparison can flag a familiar doorway or a repeated design even when a new shot is warranted.
+
 ## One city, five viewpoints
 
 A worker used to be a gate. A kitchen raised the mechanic who comes to fix her. Give each mind a legible place in the world. A light turns toward a caller, a knee takes weight, a hand hesitates before the stamp. Keep the housings functional. Leave windscreens transparent and grilles mechanical. Reserve living jointed shells for the Covenant.

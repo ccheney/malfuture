@@ -2,6 +2,10 @@
 
 *A campaign in five parts. Story treatment and mission book.*
 
+**Cinematic review** · [Storyboard and recordings](art/Review.html) · [Visual bible](art/Bible/index.html) · [Continuity rules](cinematic-art.md)
+
+Open the HTML files from a checkout to see the artwork and hear the performances. Both include spoilers through the last lift.
+
 [45 mission maps and five home bases](operations/README.md) · [Playable Legends](legends.md) · [The Vesper street archive](city/README.md) · [The history of Vesper](vesper.md) · [Technology progression](progression.md)
 
 Read [the English campaign script](the-last-district.md) for the current scenes, or follow the mission books for the underlying events and battle objectives. For a short trip through the world, try [a night on the town](city/late.md) or [an evening of local radio](city/radio.md). For a single mission with a crew of two, take [the medicine run](operations/glassbone/01.md).
