@@ -1,5 +1,5 @@
 import { Take } from './aurelia.js';
-import { workshop } from './rustborn.js';
+import { roadVehicle, workshop } from './rustborn.js';
 import { player } from './prologue.js';
 import type { StoryStage } from './stage.js';
 import { marshal } from './ironbloom.js';
@@ -58,17 +58,28 @@ function rod(s: StoryStage, a: V, b: V, width: number, color: V, glow = 0) {
     -Math.atan2(y, Math.hypot(x, z)) / rad
   );
 }
-function finger(s: StoryStage, a: V, b: V, color: V = gun, kind = 'point') {
-  rod(s, a, b, 0.069, color);
-  s.put(
-    'bcFilm_' + kind,
-    ...b,
-    Math.atan2(b[0] - a[0], b[2] - a[2]) / rad,
-    1,
-    90 - Math.atan2(b[1] - a[1], Math.hypot(b[0] - a[0], b[2] - a[2])) / rad
-  );
-}
 
+function lead(s: StoryStage, a: V, b: V, sag: number) {
+  let prev = a;
+  for (let i = 1; i <= 12; i++) {
+    const f = i / 12;
+    const next: V = [
+      a[0] + (b[0] - a[0]) * f,
+      a[1] + (b[1] - a[1]) * f - 4 * f * (1 - f) * sag,
+      a[2] + (b[2] - a[2]) * f,
+    ];
+    rod(s, prev, next, 0.021, ink);
+    prev = next;
+  }
+}
+function bone(s: StoryStage, id: string, a: V, b: V) {
+  const dx = b[0] - a[0],
+    dy = b[1] - a[1],
+    dz = b[2] - a[2],
+    span = Math.hypot(dx, dy, dz);
+  if (span < 0.001) return;
+  prop(s, id, ...a, Math.atan2(dx, dz) / rad, span, -Math.atan2(dy, Math.hypot(dx, dz)) / rad);
+}
 type Role = 'nim' | 'ila' | 'dispatch' | 'salvager' | 'clerk' | 'singer' | 'porter' | 'inspector';
 type Pose = {
   bend?: number;
@@ -81,17 +92,83 @@ type Pose = {
   tilt?: number;
   point?: boolean;
 };
-const sleeves: Record<Role, V> = {
-  nim: ink,
-  ila: cream,
-  dispatch: steel,
-  salvager: cocoa,
-  clerk: cream,
-  singer: plum,
-  porter: blue,
-  inspector: gun,
-};
 
+// Solve in the torso's own frame. Each elbow bends towards an outboard
+// pole so leaning over a bench never sends the forearm through the ribs.
+function reach(
+  s: StoryStage,
+  role: Role,
+  human: boolean,
+  d: number,
+  local: (x: number, y: number, z: number) => V,
+  target: V,
+  point: boolean,
+  yaw: number
+) {
+  const sx = d * (human ? 0.23 : 0.272),
+    sy = human ? 0.408 : 0.448;
+  const tx = target[0],
+    ty = target[1],
+    tz = target[2];
+  const radius = human ? 0.257 : 0.309;
+  // Hands crossing the body's midline must pass in front of the chest.
+  const f = Math.max(0, Math.min(1, (radius + 0.038 - Math.abs(tx)) * 14));
+  const clear = ease(ty, -0.238, -0.101) * (1 - ease(ty, 0.799, 0.898)) * f;
+  const forward = tz + clear * Math.max(0, 0.276 + 0.056 * ease(ty, 0.451, 0.611) - tz);
+  const dx = tx - sx,
+    dy = ty - sy,
+    dz = forward;
+  const length = Math.max(0.001, Math.hypot(dx, dy, dz));
+  const ux = dx / length,
+    uy = dy / length,
+    uz = dz / length;
+  const outward = d * 0.86,
+    down = -0.763,
+    back = -0.619;
+  const direct = ux * outward + uy * down + uz * back;
+  const px = outward - ux * direct,
+    py = down - uy * direct,
+    pz = back - uz * direct;
+  // The final 9 cm are the hand. Human wrists stay within reach. The
+  // municipal actors have longer sliding piston sleeves at full extension.
+  const max = human ? 0.765 : 0.853;
+  const span = Math.min(length, max),
+    flex =
+      Math.sqrt(Math.max(0, (human ? 0.384 : 0.407) ** 2 - span * span * 0.25)) /
+      Math.max(0.001, Math.hypot(px, py, pz));
+  const ex = d * Math.max(radius + 0.014, d * (sx + ux * span * 0.464 + px * flex));
+  const ey = sy + uy * span * 0.464 + py * flex;
+  const ez = Math.max(uz * span * 0.464 + pz * flex, 0.262 - 0.457 * ease(d * tx, 0.091, 0.227));
+  const shoulder = local(sx, sy, 0),
+    elbow = local(ex, ey, ez);
+  const hand = local(sx + ux * span, sy + uy * span, uz * span);
+  const vx = hand[0] - elbow[0],
+    vy = hand[1] - elbow[1],
+    vz = hand[2] - elbow[2];
+  const dist = Math.max(0.093, Math.hypot(vx, vy, vz));
+  const wrist: V = [hand[0] - (0.089 * vx) / dist, hand[1] - (0.089 * vy) / dist, hand[2] - (0.089 * vz) / dist];
+  bone(s, role + 'Arm', shoulder, elbow);
+  prop(s, human ? 'knee' : 'joint', ...elbow, yaw);
+  bone(s, human ? role + 'Forearm' : 'forearm', elbow, wrist);
+  const grip = human ? 'skinHand' : point ? 'point' : 'hand';
+  prop(
+    s,
+    grip + (d > 0 ? 'R' : ''),
+    ...hand,
+    Math.atan2(vx, vz) / rad,
+    1,
+    90 - Math.atan2(vy, Math.hypot(vx, vz)) / rad,
+    42 * d
+  );
+  if (role === 'ila' && d > 0) {
+    const mid = local((sx + ex) / 2, (sy + ey) / 2, ez / 2);
+    const vx = elbow[0] - shoulder[0],
+      vy = elbow[1] - shoulder[1],
+      vz = elbow[2] - shoulder[2];
+    prop(s, 'band', ...mid, Math.atan2(vx, vz) / rad, 1, -Math.atan2(vy, Math.hypot(vx, vz)) / rad);
+  }
+  return hand;
+}
 // Pose about the hips. Pin the feet to the ground and solve knees from the
 // moving pelvis so that standing, kneeling and leaning use the same outfit.
 export function actor(s: StoryStage, role: Role, x: number, y: number, z: number, yaw = 0, p: Pose = {}) {
@@ -110,15 +187,17 @@ export function actor(s: StoryStage, role: Role, x: number, y: number, z: number
       dy * Math.cos(lean * rad) - dz * Math.sin(lean * rad),
       dz * Math.cos(lean * rad) + dy * Math.sin(lean * rad)
     );
-  s.put('bcFilm_' + role + 'Body', x, hip, z, yaw, 1, lean);
+  const shell = role === 'nim' && s.art === 'w-film' ? 'diver' : role;
+  s.put('bcFilm_' + shell + 'Body', x, hip, z, yaw, 1, lean);
   s.put(
-    'bcFilm_' + role + 'Head',
+    'bcFilm_' + shell + 'Head',
     ...local(0, human ? 0.626 : 0.732, 0),
     yaw + (p.look ?? 0),
     1,
     lean + (p.nod ?? 0),
     p.tilt ?? 0
   );
+  const hands: V[] = [];
   for (const d of sides) {
     const pelvis = local(d * 0.118, 0, 0);
     const rise = 0.128 * Math.max(0, -d * step) * (1 - Math.abs(step)) * 4;
@@ -133,67 +212,48 @@ export function actor(s: StoryStage, role: Role, x: number, y: number, z: number
       0,
       Math.sqrt(Math.max(0, 0.413 ** 2 - (gap / 2) ** 2)) + 0.137 * d * step
     );
-    rod(s, pelvis, knee, human ? 0.136 : 0.119, human ? ink : gun);
-    rod(s, knee, ankle, 0.098, human ? gun : steel);
+
+    const suit = human ? 'human' : 'worker';
+    bone(s, suit + 'Thigh', pelvis, knee);
+    prop(s, human ? 'knee' : 'joint', ...knee, yaw, 1.123);
+    bone(s, suit + 'Calf', knee, ankle);
     s.put('bcFilm_boot', ...ankle, yaw, 1, step * d * 7);
-    const shoulder = local(d * 0.231, human ? 0.407 : 0.442, 0);
-    const hand = (d === -1 ? p.left : p.right) ?? local(d * 0.315, -0.193, -d * step * 0.265 + 0.075);
-    const elbow: V = [
-      (hand[0] + shoulder[0]) / 2 + 0.085 * d * Math.cos(yaw * rad),
-      (hand[1] + shoulder[1]) / 2 - 0.143,
-      (hand[2] + shoulder[2]) / 2 - 0.123 * Math.cos(yaw * rad),
-    ];
-    rod(s, shoulder, elbow, 0.116, sleeves[role]);
-    if (role === 'ila' && d === 1)
-      rod(
-        s,
-        shoulder,
-        [(shoulder[0] + elbow[0]) / 2, (shoulder[1] + elbow[1]) / 2, (shoulder[2] + elbow[2]) / 2],
-        0.125,
-        turquoise
-      );
-    finger(s, elbow, hand, human ? [0.72, 0.41, 0.25] : steel, human ? 'skinHand' : p.point ? 'point' : 'hand');
+    const target = d < 0 ? p.left : p.right;
+    let grip: V = [d * 0.345, -0.223, -d * step * 0.247 + 0.091];
+    if (target) {
+      const [tx, ty, tz] = place(0, 0, 0, -yaw, target[0] - x, target[1] - hip, target[2] - z);
+      grip = [
+        tx,
+        ty * Math.cos(lean * rad) + tz * Math.sin(lean * rad),
+        tz * Math.cos(lean * rad) - ty * Math.sin(lean * rad),
+      ];
+    }
+    hands.push(reach(s, role, human, d, local, grip, p.point ?? false, yaw));
   }
+  return hands;
 }
 function sweep(s: StoryStage, x: number, z: number, yaw: number, y = 0, tilt = 0, look = 0, spin = 1) {
   const brush = place(x, y, z, yaw, 0, 0.015, 0.51);
   s.put('bcFilm_drive', x, y, z, yaw, 1, tilt);
-  s.put('bcFilm_sight', x, y, z, yaw + look, 1, tilt);
+  s.put('auFilm_sweeper', x, y, z, yaw + look, 1, tilt);
   s.put('bcFilm_brush', ...brush, yaw + spin * 237 * s.time);
 }
 
 function prop(s: StoryStage, key: string, x = 0, y = 0, z = 0, yaw = 0, size = 1, pitch = 0, roll = 0) {
   s.put('bcFilm_' + key, x, y, z, yaw, size, pitch, roll);
 }
+
 function rain(s: StoryStage) {
-  for (const z of [-1, -4]) s.put('auFilm_rain', 0, 5.6 - 5.6 * ((s.time * 1.24) % 1), z);
+  s.fx('rain', 0, 0, -1, 5.5, 0.79, -0.34, -1, 0);
 }
-function water(s: StoryStage, h: number, rough = 0) {
-  s.box(0, h - 0.103, 0, 43, 0.206, 35, sea);
-  for (let j = -11; j <= 11; j++) {
-    const a = s.time * 1.87 + j * 6;
-    s.box(
-      3.284 * Math.sin(j * 7.27) + 0.81 * Math.cos(a),
-      h + 0.004 + 0.044 * rough,
-      j * 1.193,
-      2.7 + 1.681 * Math.cos(j),
-      0.007 + rough * 0.088,
-      0.067 + 0.083 * rough,
-      j % 3 ? blue : surf,
-      0.15,
-      -3 + 3 * Math.cos(a)
-    );
-    if (rough)
-      prop(
-        s,
-        'spray',
-        Math.cos(j) * 3,
-        h + rough * 0.058 * Math.cos(2 * a),
-        j * 0.462 + 0.348 * Math.sin(a),
-        j * 32,
-        0.387 + 0.081 * Math.sin(a)
-      );
-  }
+function lamp(s: StoryStage, x = 0, y = 0, z = 0, k = 1, lit = true) {
+  // Offset the cantilever to place its bulb on the acting mark.
+  const size = 1.347 * k;
+  s.put(lit ? 'campaign_lamp_service_lit' : 'campaign_lamp_off', x - size * (lit ? 0.48 : 0.36), y, z, 0, size);
+  if (lit && k > 0.5) s.fx('glow', x, y + 1.942 * size, z, 0.373 * size, 0.482);
+}
+function railing(s: StoryStage, x: number, y: number, z: number) {
+  for (const d of sides) s.put('campaign_detail_harbor_rail', x + d, y, z, 0, 1.007);
 }
 function arcade(s: StoryStage, z = -7) {
   for (let i = -3; i <= 3; i++) prop(s, 'arcade', i * 4.65, 0, z);
@@ -227,20 +287,15 @@ function meter(s: StoryStage, x: number, y: number, z: number, angle: number) {
     red
   );
 }
-function clampWeight(s: StoryStage, x: number, y: number, z: number) {
-  s.box(x, y + 0.142, z, 0.289, 0.284, 0.289, ink);
-  for (const d of sides) rod(s, [x + d * 0.083, y + 0.271, z], [x + d * 0.083, y + 0.396, z], 0.031, steel);
-  s.box(x, y + 0.397, z, 0.198, 0.029, 0.035, steel);
-}
 function clinic(s: StoryStage) {
   const { art, t, u } = s,
     v = ease(u);
   s.night(0.627 - 0.066 * s.index);
   switch (art) {
     case 'w-test-plate': {
-      water(s, 0.171);
+      s.water(0, 0.171, 0, 44, 35);
       s.put('ninePier', 0, 0, 0);
-      s.box(0, 0.662, 0, 2.177, 0.127, 1.963, gold);
+      s.put('campaign_plate_armed', 0, 0.611, 0, 0, 1.19);
       for (const d of sides) {
         s.box(d * 0.71, 0.626, 0, 0.129, 0.056, 6, steel);
         s.box(d * 1.787, 2.613, 0, 0.17, 5.222, 0.228, gun);
@@ -249,13 +304,13 @@ function clinic(s: StoryStage) {
       for (let i = 0; i < 39; i++) {
         const x = ((i % 13) - 6) * 1.54,
           z = -5 - Math.floor(i / 13) * 3.81;
-        prop(s, 'lamp', x, 0.181, z, 0, 0.46);
-        s.box(x, 0.178, z + 0.499, 0.096, 0.008, 0.792 + 0.251 * Math.cos(2 * t + i), white, 0.43);
+        lamp(s, x, 0.181, z, 0.46);
+        if (i % 3 === 1) s.fx('ripple', x, 0.178, z, 0.493, 0.408, 0, 0, 0, i);
       }
       const fall = ease(u, 0.278, 0.68),
         y = 2.473 - fall * 1.257 + 0.133 * ease(u, 0.89),
         x = 0.217 * (1 - fall) * Math.cos(t * 1.86);
-      s.box(x, y, 0, 0.947, 0.974, 0.957, ink);
+      prop(s, 'shippingMass', x, y, 0);
       for (const d of sides)
         for (const e of sides) rod(s, [x + d * 0.432, y + 0.461, 0.421 * e], [x, y + 1.677, 0], 0.059, steel);
       rod(s, [x, y + 1.64, 0], [0, 6, 0], 0.047, ink);
@@ -275,7 +330,7 @@ function clinic(s: StoryStage) {
       break;
     }
     case 'w-wakeful': {
-      prop(s, 'lamp', 1.384, 0, -3.082);
+      lamp(s, 1.384, 0, -3.082);
       actor(s, 'porter', 0.72, 0, -3.016, 22, { left: [0.416, 1.63, -2.908], look: -12 - 25 * v });
       s.box(-0.112, 0.406, 0, 2.713, 0.795, 1.115, cream);
       s.box(0.228, 0.923, 0, 1.87, 0.293, 1.096, copper);
@@ -284,7 +339,7 @@ function clinic(s: StoryStage) {
         crouch: 0.398,
         tilt: 17,
         bend: -14,
-        left: [-0.531, 1.138 + 0.517 * ease(u, 0.25, 0.576), -0.148],
+        right: [-0.516, 1.168 + 0.517 * ease(u, 0.25, 0.576), -0.147],
       });
       s.box(0, 0.633, -0.951, 5.334, 1.25, 0.145, gun);
       for (const d of sides) s.box(d * 1.477, 2.123, -0.957, 0.177, 2.049, 0.212, steel);
@@ -297,8 +352,10 @@ function clinic(s: StoryStage) {
         y = 1.123 - 0.087 * v;
       s.box(-0.41, 1.143, -0.312, 1.104, 2.43, 0.172, turquoise);
       s.box(-0.107, 1.145, -0.221, 0.154, 0.19, 0.02, ink);
-      prop(s, 'lamp', 0.997, 0, -2.846);
-      finger(s, [0.426, 0.734, 0.189], [x + 0.057, y - 0.079, 0], blue, 'hand');
+      for (const d of sides) prop(s, 'pin', -0.107 + d * 0.06, 1.145 + d * 0.079, -0.209, 0, 0.206);
+
+      lamp(s, 0.997, 0, -2.846);
+      actor(s, 'porter', 0.678, 0, 0.262, -127, { nod: 21, bend: 7, right: [x + 0.064, y - 0.052, 0.036] });
       switchPanel(s, x, y, 0, v);
       for (const d of sides) {
         rod(s, [x + 0.044 * d, y + 0.115, 0], [x + 0.091 * d, y + 0.189, -0.027], 0.01, copper);
@@ -308,9 +365,9 @@ function clinic(s: StoryStage) {
       break;
     }
     case 'w-scale-visit': {
-      const y = 0.227 + 0.523 * (1 - ease(u, 0.241, 0.64));
+      const y = 0.047 + 0.712 * (1 - ease(u, 0.241, 0.64));
       arcade(s);
-      s.box(0.526, 0.108, 0, 0.688, 0.223, 0.604, gold);
+      s.put('campaign_plate_idle', 0.526, 0.024, 0, 0, 0.355);
       for (let i = 0; i < 6; i++)
         meter(
           s,
@@ -319,38 +376,80 @@ function clinic(s: StoryStage) {
           0,
           i === 0 ? -52 + 98 * ease(u, 0.645, 0.726) + 6 * pulse(u, 0.775, 0.084) : -52
         );
-      clampWeight(s, 0.538, y, 0);
-      actor(s, 'salvager', 0.983, 0, -0.616, -31, { bend: 18 + 19 * v, nod: 19, left: [0.528, y + 0.399, 0] });
+      prop(s, 'calibration', 0.538, y, 0);
+      actor(s, 'salvager', 0.897, 0, -0.551, -13, {
+        bend: 16 + 27 * v,
+        nod: 19,
+        crouch: 0.464 * ease(u, 0.211, 0.636),
+        left: [0.538, y + 0.404, 0],
+      });
       s.aim(-0.826 + 1.106 * v, 0.796, 0, 3.608 - 0.714 * v, 33 - 28 * v, 17);
       break;
     }
     case 'w-coat': {
       arcade(s);
-      prop(s, 'lamp', 0, 0, 0);
+      lamp(s, 0, 0, 0);
       for (const d of sides) rod(s, [-0.95 + 0.259 * d, 0, 0.51], [-0.95 + 0.259 * d, 1.233, 0], 0.078, steel);
       for (let i = 0; i <= 5; i++) s.box(-0.95, 0.242 * i, 0.511 - 0.102 * i, 0.632, 0.032, 0.139, steel);
       const cover = ease(u, 0.226, 0.665),
-        x = -0.681 * (1 - cover),
+        x = -0.43 * (1 - cover),
         y = 2.38 + 0.464 * cover + 0.366 * Math.sin(cover * Math.PI);
-      actor(s, 'inspector', -0.943, 1.211, -0.004, 49, {
+      actor(s, 'inspector', -0.867, 1.211, 0.167, 68, {
         bend: 18 * cover,
         nod: -11,
-        right: [x - 0.207, y - 0.026, 0.34],
-        left: [x + 0.145, y - 0.017, 0.16],
+        right: [x - 0.156, y - 0.078, 0.192],
+        left: [x - 0.176, y - 0.104, 0.368],
       });
-      s.box(x, y - 0.567, 0.319, 0.626, 1.158, 0.127, cocoa);
+      s.put('zFilm_coat', x, y - 0.193, 0.183, 0, 1.046, 0, 3 * Math.sin(t));
+      prop(s, 'lapels', x, y - 0.193, 0.183, 0, 1.046, 0, 3 * Math.sin(t));
       for (const d of sides) {
-        s.box(x + d * 0.363, y - 0.387, 0.334, 0.161, 0.781, 0.155, cocoa, 0, 0, 0, 12 * d + 2 * Math.sin(4 * t));
-        s.box(x + d * 0.164, y - 0.733, 0.393, 0.151, 0.151, 0.019, copper);
+        s.box(x + d * 0.164, y - 0.733, 0.333, 0.151, 0.151, 0.019, copper);
       }
-      for (let i = 0; i < 5; i++) s.box(x, y - 0.172 - i * 0.161, 0.394, 0.029, 0.029, 0.025, gold);
+      for (let i = 0; i < 5; i++) s.box(x, y - 0.172 - i * 0.161, 0.341, 0.029, 0.029, 0.025, gold);
       s.aim(-0.263, 2.179, 0, 4.404 - 0.518 * v, -26 + 29 * v, -11);
       break;
     }
   }
 }
 
-const colors = ['white', 'blue', 'copper'];
+// Separate field-rig pivots let seated delegates stand and raise one hand.
+// In particular, a vote replaces the right tool instead of adding a third arm.
+function delegate(
+  s: StoryStage,
+  index: number,
+  x: number,
+  y: number,
+  z: number,
+  yaw: number,
+  stand = 1,
+  vote?: number
+) {
+  const court = index % 3 !== 1;
+  const rig = court ? 'unit:aurelia:engineer:' : 'unit:rustborn:engineer:';
+  const k = (court ? 1.733 : 1.827) + 0.031 * (index % 3);
+  const hip = court ? 0.391 : 0.311,
+    torso = court ? 0.45 : 0.31;
+  const sit = 1 - stand,
+    h = y - 0.169 * sit;
+  const local = (dx: number, dy: number, dz: number) => place(x, h, z, yaw, k * dx, k * dy, k * dz);
+  s.put(rig + 'body', x, h, z, yaw, k);
+  s.put(rig + 'torso', ...local(0, torso, 0), yaw, k, 5 * sit);
+  for (const side of sides) {
+    const limb = side === 1 ? 'R' : 'L';
+    s.put(rig + 'leg' + limb, ...local(side * (court ? 0.06 : 0.07), hip, 0), yaw, k, -sit * 41);
+    const mount = local(side * 0.168, court ? 0.506 : 0.501, 0.053);
+    if (side < 0 || vote === undefined) s.put(rig + 'tool' + limb, ...mount, yaw, k, 24 + sit * 5);
+    else {
+      const arm = local(0.191, 0.477 + 0.192 * vote, 0.236 - 0.131 * vote);
+      const hand = local(0.185, 0.571 + vote * 0.307, 0.359 - 0.272 * vote);
+      bone(s, 'inspectorArm', mount, arm);
+      prop(s, 'joint', ...arm, yaw);
+      bone(s, 'forearm', arm, hand);
+      prop(s, 'handR', ...hand, yaw, 1.136, 0);
+    }
+  }
+}
+
 function bells(s: StoryStage, strike = 0) {
   arcade(s);
   s.box(0, 6.087, -3.532, 16.934, 0.242, 0.379, gun);
@@ -361,8 +460,12 @@ function bells(s: StoryStage, strike = 0) {
   }
 }
 function booth(s: StoryStage) {
-  prop(s, 'booth', -1.243, 0, 0);
-  prop(s, 'cab', 1.19, 0, 0);
+  s.put('campaign_shop_base_ironbloom_booth', -1.543, 0, -0.729, 0, 0.472);
+  s.put('campaign_detail_base_ironbloom_tickets', -1.216, 1.023, 0.836, 0, 0.143);
+  s.box(-1.145, 0.911, 0.876, 1.177, 0.122, 0.285, gold);
+  for (const d of sides) s.box(-1.148 + 0.477 * d, 0.469, 0.88, 0.089, 0.928, 0.119, gun);
+  s.put('frontierHaulTruck', 1.19, 0, -0.824, 0, 2);
+  prop(s, 'glovebox', 1.19, 0, 0);
 }
 function note(s: StoryStage, x: number, y: number, z: number, strength: number, phase = 0) {
   if (strength < 0.01) return;
@@ -384,7 +487,7 @@ function resonator(s: StoryStage) {
   s.night(0.448);
   switch (art) {
     case 'w-resonator': {
-      water(s, 0.096);
+      s.water(0, 0.096, 0, 44, 35);
       for (let i = -2; i <= 2; i++) s.put('ninePier', 10 * i, 0, 4.5);
       for (let i = 0; i < 46; i++) {
         const a = i * 0.173;
@@ -413,7 +516,7 @@ function resonator(s: StoryStage) {
           );
       }
       s.box(0, 4.51, 1.528, 5.656, 0.254, 3.521, steel);
-      prop(s, 'booth', 0, 4.713, 1.479, 0, 0.842);
+      s.put('campaign_site_deedBooth', 0, 4.719, 1.479, 0, 0.616);
       for (let i = -2; i <= 2; i++) {
         const a = i * 0.457;
         prop(s, 'bell', 6.883 * Math.sin(a), 9.183, 6.861 * Math.cos(a) - 2.75);
@@ -434,13 +537,13 @@ function resonator(s: StoryStage) {
       booth(s);
       const x = -0.718 - ease(u, 0.351, 0.622) * 0.272,
         y = 1.028 + 0.241 * ease(u, 0.408, 0.734);
-      actor(s, 'salvager', -0.178, 0, 1.673, -120, {
+      actor(s, 'salvager', -0.31, 0, 1.624, -117, {
         look: 11 + 31 * pulse(u, 0.74, 0.21),
-        right: [x, y, 1.076],
+        left: [x + 0.042, y - 0.021, 1.106],
         bend: 9,
       });
       actor(s, 'clerk', -1.221, 0, 0.422, 21, { look: 25 * v, right: [-0.932, 1.172, 0.987], tilt: -11 * v });
-      for (let i = 0; i < 3; i++) s.box(x + 0.021 * i, y + 0.011 * i, 1.082, 0.066, 0.009, 0.081, gold, 0.14);
+      for (let i = 0; i < 3; i++) prop(s, 'coin', x + 0.017 * i, y + 0.011 * i, 1.082, 17 * i);
       s.aim(-0.253 - 0.55 * v, 1.231, 0.968, 5.67 - 3.091 * v, 7 + 34 * v, 8);
       break;
     }
@@ -456,20 +559,20 @@ function resonator(s: StoryStage) {
       booth(s);
       prop(s, 'passenger', 1.19, 1.274, 1.539, -10 - 21 * v);
       const lean = ease(u, 0.04, 0.406);
-      actor(s, 'clerk', 0.427, 0, 1.991, 106, {
-        bend: 12 + 35 * lean,
-        nod: -27 * lean,
+      actor(s, 'clerk', 0.292, 0, 1.944, 108, {
+        bend: 9 + 22 * lean,
+        nod: -13 * lean,
         tilt: 21 * lean,
-        right: [0.733, 1.214, 1.712],
+        right: [0.784, 1.226, 1.581],
       });
-      s.aim(1.023, 1.45, 1.577, 1.758 - 0.318 * v, -26 + 8 * v, 9);
+      s.aim(0.893, 1.429, 1.612, 1.815 - 0.395 * v, -10 + 16 * v, 12);
       break;
     }
     case 'w-standing': {
       const since = time - 3.24;
       bells(s, 34 * Math.cos(since * 3.274) * Math.exp(-0.697 * Math.abs(since)) * ease(since, -0.474, 0));
       for (let i = -7; i <= 7; i++) {
-        const x = i * 0.807,
+        const x = i * 0.944,
           z = i * i * 0.025;
         const rise = ease(since, -0.028 + 0.054 * Math.abs(i), 0.623 + 0.056 * Math.abs(i));
         prop(s, 'seat', x, 0, z - 0.118, -i * 3);
@@ -479,7 +582,7 @@ function resonator(s: StoryStage) {
             nod: -32 * rise,
             tilt: i,
           });
-        else prop(s, colors[(i + 9) % 3], x, 0.562 + 0.436 * rise, z + 0.072, -i * 3, 1, -4 * rise);
+        else delegate(s, i + 9, x, 0, z + 0.141, -i * 3, rise);
       }
       s.aim(-1.039 + 2.923 * v, 0.717 + 0.646 * v, 0, 5.144 + 1.117 * v, -56 + 32 * v, 1 - 5 * v, 45);
       break;
@@ -490,28 +593,30 @@ function resonator(s: StoryStage) {
       const up = ease(u, 0.108, 0.672),
         across = ease(u, 0.517, 0.971);
       const x = 1.19 - 0.167 * up,
-        y = 1.274 + 1.038 * up - 0.254 * across,
+        y = 1.274 + 0.848 * up - 0.064 * across,
         z = 1.539 - 0.638 * across;
       prop(s, 'passenger', x, y, z, -23 * across, 1, 0, -6 * Math.sin(Math.PI * up));
-      actor(s, 'salvager', 0.324, 0.292, 1.586, 89, {
-        left: [x, y + 0.056, z - 0.087],
-        right: [x, y + 0.058, z + 0.084],
-        bend: 11,
-        nod: 7 - 35 * up,
+      const turn = Math.atan2(x - 0.603, z - 1.758) / rad;
+      actor(s, 'salvager', 0.603, 0.618, 1.758, turn, {
+        left: place(x, y, z, turn, -0.096, 0.078, 0),
+        right: place(x, y, z, turn, 0.096, 0.078, 0),
+        bend: 27 - 11 * up + 8 * across,
+        crouch: 0.624 * (1 - up),
+        nod: 9 - 35 * up,
       });
-      s.box(0.277, 0.144, 1.587, 0.506, 0.29, 0.56, gun);
-      s.aim(0.949, y + 0.066, z, 2.307 + 0.616 * v, -17 + 18 * v, 17 - 21 * v);
+      s.put('campaign_detail_harbor_supply', 0.572, 0, 1.814, 0, 0.648);
+      s.aim(1.003, y + 0.099, z, 2.119 - 0.241 * v, -38 - 11 * v, 21 - 10 * v);
       break;
     }
     case 'w-listen': {
       bells(s);
       booth(s);
       const direct = ease(t, 1.361, 2.091),
-        p: [number, number, number] = [1.454, 2.161 + 0.433 * direct, 0.922];
+        p: V = [1.654, 2.176 + 0.347 * direct, 1.157];
       prop(s, 'passenger', 1.023, 2.058, 0.901, -21 + 34 * direct, 1, -17 * direct);
-      finger(s, [2.042, 1.967, 1.191], p, cocoa);
-      rod(s, p, [p[0] - 0.081, p[1] + 0.122, p[2] - 0.041], 0.026, steel);
-      s.aim(1.153, 2.228 + 0.152 * direct, 0.776, 1.384 + 0.349 * direct, 23 - 9 * v, -2 + 5 * v, 41);
+      s.put('campaign_detail_harbor_supply', 2.55, 0, 1.514, 0, 0.74);
+      actor(s, 'salvager', 2.465, 0.69, 1.52, -132, { bend: 18, nod: -21 * direct, right: p, point: true });
+      s.aim(1.397, 2.225 + 0.102 * direct, 0.966, 1.211 + 0.438 * direct, 7 - 9 * v, 5 - 12 * v, 43);
       break;
     }
     case 'w-missing': {
@@ -531,19 +636,19 @@ function resonator(s: StoryStage) {
     case 'w-third': {
       const launch = art === 'w-then';
       s.night(0.218);
-      water(s, 0.14);
+      s.water(0, 0.14, 0, 44, 35);
       for (let i = 0; i < 3; i++) s.put('ninePier', 2.143, 0, -5.912 + i * 5.953);
       for (const x of [-11, -7]) {
-        s.box(x, 2.52, -9, 2.04, 5.037, 2.138, copper);
+        s.put('sacred_resonator', x, 0.114, -9, 0, 1.479);
         for (const d of sides) rod(s, [x + 0.865 * d, 4.951, -9], [x + 0.864 * d, 6.742, -9], 0.112, gold);
         prop(s, 'bell', x, 6.742, -9, 0, 0.634);
         prop(s, 'clapper', x, 6.742, -9, 0, 0.634, 0, 17 * Math.sin(5 * t));
       }
-      s.put('nineGantry', 2.361, 0.603, -5.931);
-      s.put('orbital_starship', 2.361, 1.403, -5.931, 0, 5);
-      s.box(0, 0.711, 1.984, 1.36, 0.217, 1.371, gun);
-      s.put('zFilm_bell', 0, 1.158, 1.984, 4 + 9 * v, 1.137, 90, 49 * v);
-      for (const d of sides) s.box(d * (0.716 - 0.332 * v), 1.016, 1.984, 0.163, 0.41, 0.25, copper);
+      s.launch(2.361, 0.603, -6.731, 2.03, 0, 'parked');
+      s.put('core_socket_ring', 0, 0.651, 1.984, 180, 0.447);
+      s.put('singularity_core', 0, 0.718, 1.984, 4 + 77 * v, 0.494);
+      s.fx('glow', 0, 1.182, 1.984, 0.266, 0.38 + 0.421 * v);
+      s.fx('ripple', 0, 0.789, 1.984, 0.871, 0.413);
       if (launch) s.aim(0, 6.039, -4.834, 22.427 - 3.275 * v, 21 - 18 * v, 14 - 7 * v, 45);
       else s.aim(0, 1.149, 1.956, 2.263 - 1.02 * v, -36 + 34 * v, 10);
       break;
@@ -564,7 +669,7 @@ function resonator(s: StoryStage) {
     }
     case 'w-correction': {
       bells(s);
-      prop(s, 'booth', -2.942, 0, -2.32);
+      s.put('campaign_shop_base_ironbloom_booth', -2.942, 0, -2.32, 0, 0.472);
       const hum = ease(time, 21.381, 21.848),
         correct = ease(time, 23.214, 23.808);
       actor(s, 'salvager', -0.46, 0, 0, 0, { tilt: -7 * hum, look: 18 * correct });
@@ -585,14 +690,14 @@ function resonator(s: StoryStage) {
       prop(s, 'passenger', 1.023, 2.058, 0.901, -17 + 39 * v);
       const voices: Role[] = ['singer', 'salvager', 'porter', 'inspector', 'clerk', 'porter'];
       for (let i = 0; i < voices.length; i++) {
-        const a = (i - 2.5) * 0.489,
+        const a = (i - 2.5) * 0.45,
           join = ease(t, 0.071 + i * 0.321, 0.65 + i * 0.329);
         const x = 1.05 + 1.925 * Math.sin(a),
-          z = 0.487 + 1.921 * Math.cos(a);
+          z = 1.079 + 1.448 * Math.cos(a);
         actor(s, voices[i], x, 0, z, 180 + a / rad, {
           nod: -16 * join + 2 * Math.sin(t * 5 + i),
           tilt: join * 9 * Math.sin(t * 1.25 + i),
-          right: [x + 0.292, 1.024 + 0.312 * join, z - 0.22],
+          right: place(x, 1.024 + 0.312 * join, z, 180 + a / rad, 0.316, 0, 0.232),
         });
         note(s, x - 0.214 * Math.sin(a), 1.568, z - 0.217 * Math.cos(a), join, i);
       }
@@ -628,13 +733,17 @@ function resonator(s: StoryStage) {
 
 function viaduct(s: StoryStage, clean = false) {
   s.night(0.603);
-  s.box(0, 0.028, 0, 30.321, 0.056, 4.451, gun);
-  for (let i = -3; i <= 3; i++) {
-    prop(s, 'rail', i * 4, 0.054, -2.188);
-    s.box(4 * i, 0.058, 0, 0.032, 0.011, 4.302, steel);
-    s.box(4 * i, 0.086, 1.688, 3.174, 0.016, 0.071, gold);
+  // The crossing remains out of service. One gap in the guard rail
+  // opens onto the bottom step of the medicine route.
+  for (let j = -4; j <= 4; j++) {
+    s.put('viaductDeck', j * 3.6, 0.011, 0, 90);
+    if (s.art !== 'w-stairs' || Math.abs(j) > 1) railing(s, j * 3.6, 0.057, -2.317);
   }
-  prop(s, 'lamp', -0.914, 0.055, -0.612);
+  for (const d of sides) {
+    s.put('bridgeDeltaPylon', d * 9.36, 0, -3.124, 90, 1.461);
+    s.put('alleySignalWalkup', d * 11.9, 0, -11.7, 15 * d, 1.612);
+  }
+  lamp(s, -0.267, 0.055, -0.612);
   prop(s, 'schedule', -0.195, 1.761, -0.599);
   s.box(-0.901, 1.18, -0.431, 0.279, 0.424, 0.24, gun);
   s.box(-0.912, 1.19, -0.299, 0.164, 0.223, 0.041, amber, 0.42);
@@ -656,14 +765,17 @@ function staircase(s: StoryStage) {
     s.box(1.163 + 2.814 * d, 2.117 + 2.116 * i, -3.973, 0.934, 0.171, 1.356, gun);
   }
   for (const d of sides) s.box(1.163 + 2.917 * d, 9.562, -4.506, 0.348, 19.124, 0.348, gun);
-  s.box(0, 19.087, -4, 32, 0.442, 2.579, gun);
-  s.put('campaign_bike_blue_0', 15 - 30 * ease(s.u, 0.29, 0.79), 19.411, -4, -90);
+  for (let i = -4; i <= 4; i++) s.put('viaductDeck', 3.6 * i, 19.117, -4.48, 90);
+  const x = 15 - 30 * ease(s.u, 0.408, 0.915);
+  s.put('campaign_bike_blue_0', x, 19.183, -2.962, -90, 1.266);
+  s.fx('trail', x + 0.33, 19.731, -2.966, 0.078, 0.774, 2.641, 0, 0);
 }
 function exchange(s: StoryStage) {
   prop(s, 'office');
   for (let i = -2; i <= 2; i++) for (let j = 0; j < 2; j++) prop(s, 'recorder', 1.665 * i, j * 1.34, -1.653);
   prop(s, 'mic', -0.905, 1, 0.236);
   s.box(0, 0.952, -0.246, 2.921, 0.042, 0.058, copper);
+  s.put('campaign_hall_chapter_glassbone_switchboard', 0, 0, -4.782, 0, 0.651);
 }
 function sweeperCall(s: StoryStage) {
   const { u, t, art } = s,
@@ -671,7 +783,7 @@ function sweeperCall(s: StoryStage) {
   s.night(0.473);
   switch (art) {
     case 'w-truce': {
-      prop(s, 'lamp');
+      lamp(s);
       for (let j = -2; j <= 2; j++) {
         prop(s, 'meter', j * 0.465, 0.29, 0.234, 0, 0.824);
         s.box(
@@ -689,35 +801,43 @@ function sweeperCall(s: StoryStage) {
         );
       }
       for (let j = -2; j <= 2; j++) {
-        s.put('ninePickup', 6.47 * j + 7.532 * u, 0, -2.394, 90);
-        s.put('nineTow', 6.47 * j - 7.532 * u, 0, -5.658, -90);
+        roadVehicle(s, 'pickup', 6.47 * j + 7.532 * u, 0, -2.394, 0, 0.857);
+        roadVehicle(s, 'tow', 6.47 * j - 7.532 * u, 0, -5.658, 180, 0.592);
       }
       s.aim(-0.129, 0.962 - 0.506 * v, 0.074, 4.036 - 1.36 * v, 34 - 48 * v, 27 - 14 * v);
       break;
     }
     case 'w-white-lamp': {
       arcade(s);
-      prop(s, 'lamp', -1.18, 0, -0.173);
-      s.box(-0.586, 0.008, 0, 1.541, 0.017, 1.161, cream, 0.562);
+      lamp(s, -0.537, 0, -0.173);
+      s.fx('glow', -0.579, 0.033, -0.183, 0.677, 0.339);
       const halt = ease(u, 0.025, 0.709);
-      actor(s, 'porter', -0.519, 0, 0, 129, { look: -26 + 16 * halt, right: [-0.732, 0.762, 0.128] });
-      s.box(-0.732, 0.529, 0.128, 0.183, 0.395, 0.469, steel);
-      s.put('campaign_bus_may', 10.741 - 8.559 * halt, 0, -1.224, -74, 1.146);
-      for (const d of sides)
-        s.box(1 + 0.213 * d + 0.188 * d * ease(u, 0.731, 0.993), 1.29, 0.121, 0.387, 1.822, 0.074, gun, 0, -14);
+      const grip = place(-0.519, 0.774, 0, 129, 0.385, 0, 0.104);
+      actor(s, 'porter', -0.519, 0, 0, 129, { look: -26 + 16 * halt, right: grip });
+      s.put('nineCase', grip[0], grip[1] - 0.376, grip[2], 39, 0.785);
+      const busX = 10.741 - 8.364 * halt,
+        door = ease(u, 0.731, 0.993);
+      s.put('campaign_bus_may', busX, 0, -1.414, -74, 1.146);
+      s.put('nineDoor', ...place(busX, 0, -1.414, -74, 1.128, -0.067, 1.461 - 0.669 * door), 16, 0.857);
+      if (door > 0.042) s.fx('glow', ...place(busX, 0, -1.414, -74, 1.124, 1.327, 1.462), 0.652, 0.51 * door);
       s.aim(0.543 + 0.336 * v, 1.163, 0, 7.218 - 2.691 * v, 25 - 15 * v, 13);
       break;
     }
     case 'w-fares': {
       prop(s, 'office', 0, 0, 0);
-      for (let j = -4; j <= 4; j++) prop(s, colors[(j + 6) % 3], j * 0.735, 0.992, -1.708, 6 * Math.sin(t + j));
+      for (let j = -4; j <= 4; j++) delegate(s, j + 6, j * 0.947, 0, -1.708, 6 * Math.sin(t + j));
       s.box(1.114, 1.784, -0.42, 0.192, 1.851, 0.221, cocoa);
       const drop = ease(u, 0.282, 0.951);
       for (let j = 0; j < 10; j++) s.box(0, 2.802 + j * 0.174 - 1.681 * drop, -0.448, 2.16, 0.166, 0.119, gun);
       const x = 1.038 - 0.27 * v,
         y = 1.826 - 0.378 * v;
       prop(s, 'meter', x, y, -0.264 + 0.273 * v, 0, 0.594);
-      finger(s, [1.371, 1.229, 0.572], [x + 0.071, y, -0.177 + 0.274 * v], cream, 'hand');
+      actor(s, 'clerk', 1.717, 0.238, 0.334, -115, {
+        left: [x + 0.117, y, -0.218 + 0.273 * v],
+        bend: 10,
+        look: 5,
+        nod: 9 * v,
+      });
       s.aim(0.361 + 0.217 * v, 1.684 - 0.241 * v, 0, 2.885 - 0.771 * v, 9 - 12 * v, 1);
       break;
     }
@@ -741,12 +861,12 @@ function sweeperCall(s: StoryStage) {
     case 'w-interval': {
       viaduct(s);
       sweep(s, 0.416, 0.369, -142, 0.068, -4 * v, -18 * v, 0);
-      s.aim(0.102, 1.127 + 0.148 * v, -0.268, 3.993 - 0.681 * v, 21 - 17 * v, -2);
+      s.aim(0.037, 1.071 + 0.171 * v, -0.172, 2.427 - 0.347 * v, 13 - 12 * v, 6 - 7 * v, 54);
       break;
     }
     case 'w-closed': {
       viaduct(s);
-      for (const d of sides) prop(s, 'barrier', d * 1.583, 0.061, 1.645);
+      for (const d of sides) s.put('checkpointBarricade', d * 1.583, 0.061, 1.645, 0, 0.736);
       sweep(s, 0.083, 0.195, -42 + 18 * v, 0.079, -3 * v, 16 * pulse(u, 0.737, 0.162), 0);
       s.aim(-0.251, 0.691, 0, 4.777 - 2.166 * v, 7 - 9 * v, 4);
       break;
@@ -760,8 +880,8 @@ function sweeperCall(s: StoryStage) {
       const x = map ? -0.421 + 0.439 * v : 0.097 + 0.058 * v;
       const lift = edge ? ease(u, 0.085, 0.752) : 0;
       const y = 1.007 + 0.297 * lift;
-      prop(s, 'clockwork', 0, y, 0, 0, 1, -13 * lift);
-      actor(s, 'dispatch', 0.343, 0, -0.713, -18, {
+      prop(s, 'clockwork', 0, y, 0, 0, 1, -3 * lift);
+      actor(s, 'dispatch', edge ? 0 : 0.256, 0, -0.657, edge ? 0 : -2, {
         nod: 24 - 9 * lift,
         bend: 19 - 13 * lift,
         left: edge ? [-0.575, y + 0.066, 0] : [x + 0.041, 1.464, 0.099],
@@ -769,23 +889,23 @@ function sweeperCall(s: StoryStage) {
       });
       if (!edge) rod(s, [x + 0.114, 1.504, 0.166], [x, 1.285, 0.037], 0.018, steel);
       if (map) s.aim(0.107, 1.35, 0, 2.812 - 0.69 * v, -35 + 32 * v, 28);
-      else if (edge) s.aim(0, y + 0.124, 0, 1.641 - 0.563 * v, 13 - 17 * v, 64 - 67 * v);
-      else s.aim(0.148, 1.284, 0.069, 0.741 - 0.361 * v, -23 + 18 * v, 16 - 11 * v, 35);
+      else if (edge) s.aim(0, y + 0.124, 0, 1.641 - 0.563 * v, 13 - 17 * v, 61 - 55 * v);
+      else s.aim(0.149, 1.293, 0.066, 0.652 - 0.173 * v, 18 - 12 * v, 8 - 7 * v, 34);
       break;
     }
     case 'w-stairs': {
       viaduct(s);
       staircase(s);
       sweep(s, -0.132, 1.156, 160, 0.077, -3 * v, 0, 0);
-      s.aim(0.116, 1.361 + 6.614 * v, -1, 5.99 + 5.862 * v, -28 + 19 * v, -9 - 22 * v, 67);
+      s.aim(0.116, 1.446 + 9.381 * v, -1, 5.84 + 5.862 * v, -8 + 7 * v, 2 - 39 * v, 63);
       break;
     }
   }
 }
 
 const circuitColors = [copper, cyan, root, gold, red];
-// Each office recuts the same call. The key, rather than the currently
-// selected command, determines the point of view in replay and in the field.
+// Each office recuts the same call. The shot key preserves that office’s
+// point of view in replay, even when a different command is now selected.
 const circuits = {
   'w-i-connect': 0,
   'w-g-connect': 1,
@@ -838,8 +958,9 @@ function display(s: StoryStage, x: number, y: number, z: number, k: number, trav
   s.box(x, y, z, k * 1.87, k * 1.213, 0.137 * k, ink);
   s.box(x, y, z + 0.089 * k, k * 1.665, k * 1.064, 0.075 * k, sea, 0.218);
   s.box(x, y - 0.331 * k, z + 0.151 * k, 1.421 * k, 0.09 * k, 0.206 * k, steel);
-  prop(s, 'lamp', x - 0.391 * k, y - 0.289 * k, z + 0.181 * k, 0, 0.271 * k);
-  prop(s, 'sweeper', x + travel * k, y - 0.286 * k, z + 0.202 * k, -20, 0.458 * k);
+  lamp(s, x - 0.391 * k, y - 0.289 * k, z + 0.181 * k, 0.271 * k);
+  s.put('auFilm_sweeper', x + travel * k, y - 0.286 * k, z + 0.202 * k, -20, 0.458 * k);
+  prop(s, 'drive', x + travel * k, y - 0.286 * k, z + 0.202 * k, -20, 0.458 * k);
   prop(s, 'brush', x + (travel - 0.078) * k, y - 0.279 * k, z + 0.422 * k, s.time * 193, 0.458 * k);
   s.box(x, y + k * (0.507 - ((s.time * 0.38) % 1)), z + 0.485 * k, k * 1.645, 0.009 * k, 0.011 * k, cyan, 0.433);
 }
@@ -849,13 +970,19 @@ function connect(s: StoryStage, i: number) {
     v = ease(u);
   for (let j = 0; j < 5; j++) {
     const x = (j - 2) * 0.217;
-    s.box(x, 1.012, 0.367, 0.154, 0.026, 0.149, gold);
-    s.box(x, 1.03, 0.367, 0.094, 0.014, 0.097, j === i || t > 1.96 + j * 0.352 ? circuitColors[j] : ink, 0.418);
+    const socketZ = j === i && i === 0 ? -0.041 : 0.367;
+    prop(s, 'socket', x, 1.005, socketZ);
+    if (j === i || t > 1.96 + j * 0.352) s.fx('glow', x, 1.046, socketZ, 0.076, 0.69);
   }
   if (i === 0) {
     const y = 1.049 + 0.423 * (1 - ease(u, 0.13, 0.431));
-    s.box(-0.425, y, 0.369, 0.077, 0.162, 0.073, ink);
-    finger(s, [-0.89, 1.793, -0.347], [-0.431, y + 0.067, 0.339], steel, 'hand');
+    const [, grip] = actor(s, 'dispatch', -0.784, 0, -0.711, 7, {
+      bend: 19 + 4 * v,
+      nod: 12,
+      right: [-0.425, y + 0.063, -0.041],
+    });
+    prop(s, 'jack', grip[0], grip[1] - 0.063, grip[2]);
+    lead(s, [grip[0], grip[1] + 0.117, grip[2]], [-0.708, 1.857, -1.448], 0.192);
     display(s, 0.314, 1.265, -0.066, 0.368);
     s.aim(-0.403 + 0.643 * v, 1.249, 0.176, 1.609 - 0.527 * v, -28 + 17 * v, 37 - 24 * v);
   } else if (i === 1) {
@@ -876,18 +1003,23 @@ function connect(s: StoryStage, i: number) {
     });
     s.aim(x, 1.874, 0, 2.642 - 1.372 * v, 15 - 18 * v, -14);
   } else if (i === 3) {
-    const y = 2.849 - 1.136 * ease(u, 0.138, 0.601);
+    const y = 2.72 - 0.953 * ease(u, 0.138, 0.601);
     display(s, 0.271, y, -0.253, 0.892);
-    actor(s, 'dispatch', -0.923, 0, -0.429, 59, { right: [-0.522, y - 0.399, -0.031], nod: -18 + 21 * v });
+    const pull: V = [-0.54, 1.839 - 0.687 * ease(u, 0.138, 0.601), -0.057];
+    rod(s, [-0.504, y - 0.391, -0.083], pull, 0.015, steel);
+    actor(s, 'dispatch', -0.947, 0, -0.719, 16, { right: pull, nod: -18 + 21 * v, bend: 6 * v });
     for (let j = -2; j <= 2; j++) s.put('ibFilm_phone', j * 0.274, 1.083, 0.481, 0, 0.376);
     s.aim(0.111, y - 0.186, 0, 3.329 - 1.51 * v, 19 - 18 * v, 4);
   } else {
-    const z = 0.078 + 0.387 * v;
-    s.box(0, 1.21, -0.252, 0.744, 0.42, 0.363, gun);
-    s.box(0, 1.179, -0.068, 0.582, 0.131, 0.055, ink);
-    s.box(0, 1.106, z, 0.492, 0.011, 0.34, cream);
-    prop(s, 'sweeper', 0, 1.127, z, 0, 0.174, -79);
-    finger(s, [0.735, 1.616, 0.13], [0.208, 1.139, z + 0.041], steel, 'hand');
+    const z = 0.104 + 0.329 * v;
+    prop(s, 'printer', 0, 1, -0.236);
+    const [, grip] = actor(s, 'dispatch', 0.808, 0, 0.794, -127, {
+      bend: 17,
+      nod: 14,
+      right: [0.228, 1.136, z + 0.116],
+    });
+    prop(s, 'print', grip[0] - 0.219, grip[1] - 0.021, grip[2] - 0.112);
+    s.put('auFilm_sweeper', grip[0] - 0.208, grip[1] + 0.018, grip[2] - 0.084, 0, 0.172, -85);
     s.aim(0, 1.081, z, 1.364 - 0.358 * v, -12 + 32 * v, 65 + 18 * v);
   }
 }
@@ -902,16 +1034,16 @@ function clean(s: StoryStage, i: number) {
   const [a, , b] = place(x, 0, z, yaw, 0, 0, 0.51);
   if (i === 0) s.aim(0.184, 0.132, 0.124, 4.027 - 1.382 * v, 11 - 25 * v, 78);
   if (i === 1) {
-    for (let j = -2; j <= 2; j++)
-      s.box(a + j * 0.076, 0.076, b + 0.188 + 0.011 * Math.cos(t * 5 + j), 0.067, 0.004, 0.36, blue, 0.18);
+    s.water(a, 0.074, b + 0.188, 0.578, 0.487);
+    s.fx('ripple', a, 0.079, b + 0.128, 0.173, 0.476);
     s.aim(a, 0.238, b, 1.899 - 0.498 * v, -39 + 22 * v, 4);
   }
   if (i === 2) {
-    s.box(a + 0.144 + 0.276 * ease(u, 0.45, 0.68), 0.116, b + 0.153, 0.082, 0.088, 0.087, cocoa, 0, 0, t * 29);
+    s.put('rockCrag', a + 0.137 + 0.354 * ease(u, 0.43, 0.69), 0.077, b + 0.133, t * 29, 0.062);
     s.aim(a, 0.202, b, 1.234 - 0.512 * v, -49 + 7 * v, -3);
   }
   if (i === 3) {
-    prop(s, 'rail', -0.652, 0.06, 2.386);
+    railing(s, -0.652, 0.06, 2.386);
     s.aim(0.212, 0.357, 0, 5.119 - 1.642 * v, 35 - 7 * v, 39);
   }
   if (i === 4) s.aim(a, 0.348, b - 0.153, 1.376 + 0.256 * v, 16 - 33 * v, -3);
@@ -920,10 +1052,12 @@ function relayLines(s: StoryStage, i: number) {
   const { t, u } = s,
     v = ease(u);
   if (i === 0) {
-    bells(s);
+    s.put('campaign_hall_chapter_glassbone_switchboard', 0, 0, -6.334, 0, 0.948);
+    s.put('synthBroadcastSpire', -1.98, 0, -1.916, 0, 1.133);
     for (let j = 0; j < 5; j++) {
       const y = 0.678 + j * 1.358;
-      s.box(0, y, 0, 3.174, 1.329, 2.181, gun);
+      s.put('campaign_detail_rail_store', 0, y - 0.609, 0, 0, 0.75);
+      s.box(0, y, 1.032, 2.956, 1.176, 0.117, gun);
       for (let k = -2; k <= 2; k++)
         s.box(k * 0.551, y, 1.096, 0.479, 0.854, 0.067, t > j * 0.603 ? amber : ink, t > j * 0.603 ? 0.976 : 0);
       rod(s, [1.434, y, 0], [6, y - 1.521, -2.79], 0.058, ink);
@@ -932,30 +1066,34 @@ function relayLines(s: StoryStage, i: number) {
   } else if (i === 1) {
     for (let j = 0; j < 5; j++) {
       const z = -3.36 + j * 1.714;
-      rod(s, [-8, 3.671, z], [8, 3.671, z], 0.304, gun);
+      if (j % 2 === 0) s.put('viaductDeck', 0, 3.994, z);
+      rod(s, [-4, 3.671, z], [4, 3.671, z], 0.249, gun);
       for (let k = -1; k <= 2; k++) rod(s, [k * 0.282, 3.556, z], [k * 0.282, 3.556, z - 1.717], 0.038, steel);
       s.box(0.119, 3.447, z, 0.939, 0.036, 0.062, amber, t > (4 - j) * 0.655 ? 0.99 : 0.091);
     }
     s.aim(0, 3.356, 2.211 - 4.457 * v, 4.588, 18 - 18 * v, -18);
   } else if (i === 2) {
+    s.put('campaign_site_clutch', 0, -0.363, 0, 0, 0.673);
+    s.fx('spores', 0, 0.473, 0, 1.242, 0.559, 0, 0.656, 0);
     for (let j = 0; j < 4; j++) {
       const a = (j * Math.PI) / 2;
       const x = 2.215 * Math.cos(a),
         z = 2.215 * Math.sin(a);
       rod(s, [x, 3.26, z], [x, 0.42, z], 0.066, circuitColors[j], 0.6);
-      rod(s, [x, 0.42, z], [0, 0.512, 0], 0.082, root, t > 0.548 * j ? 0.911 : 0.112);
+      rod(s, [x, 0.42, z], [0, 0.512, 0], 0.069, root, 0.139);
+      if (t > 0.548 * j) s.fx('trail', x, 0.443, z, 0.051, 0.706, -x, 0.094, -z, j);
     }
-    prop(s, 'mic', 0, 0.386 + 0.031 * Math.sin(14 * t), 0, 0, 1.544);
+    prop(s, 'mic', 0, 0.836 + 0.031 * Math.sin(14 * t), 0, 0, 1.544);
     s.aim(0, 0.647, 0, 6.607 - 3.479 * v, 57 * v, 71 - 23 * v);
   } else if (i === 3) {
-    water(s, 0.127);
+    s.water(0, 0.127, 0, 44, 35);
     for (let j = 0; j < 4; j++) {
       const x = -8.163 + j * 5.899,
         z = -5.131 + 3.04 * Math.sin(j);
       s.put('ninePier', x, 0, z, 0, 0.372);
-      prop(s, 'aerial', x, 0.31, z, 0, 0.567);
-      s.box(x, 3.537, z, 0.207, 0.209, 0.209, amber, t > j * 0.548 ? 1.37 : 0.022);
-      s.box(x, 0.139, z + 2.113, 0.209, 0.016, 1.677 + 0.354 * Math.cos(t * 3 + j), gold, t > j * 0.548 ? 0.56 : 0);
+      s.put('synthBroadcastSpire', x, 0.281, z, 0, 0.396);
+      if (t > j * 0.548) s.fx('glow', x, 3.537, z, 0.477, 1.16);
+      s.fx('ripple', x, 0.136, z + 1.868, 0.924, 0.527, 0, 0, 0, j);
     }
     s.aim(-1.096 + 2.703 * v, 1.768, -4.734, 15.633, 16 - 21 * v, 12);
   } else {
@@ -987,27 +1125,34 @@ function unionLine(s: StoryStage, i: number) {
   meter(s, lampX, 1.507, 0.699, t * 366);
   prop(s, 'seat', -2.013, 0, -1.327, 27, 1.156);
   s.box(0, 3.463, 0, 6.114, 0.291, 1.35, gun);
-  marshal(s, 0, 0, 0, -11, {
-    pitch: 16 - 12 * v,
-    right: 116 + 8 * v,
-    left: 27 + 47 * v,
-    look: -21 * ease(u, 0.411, 0.735),
-    tilt: 3 * pulse(u, 0.689, 0.258),
-  });
-  s.put('ibFilm_phone', 0.548, 2.465, 0.486, -44, 1, -7, 9);
+  marshal(
+    s,
+    0,
+    0,
+    0,
+    -11,
+    {
+      pitch: 16 - 12 * v,
+      right: 92 + 8 * v,
+      left: 27 + 47 * v,
+      look: -21 * ease(u, 0.411, 0.735),
+      tilt: 3 * pulse(u, 0.689, 0.258),
+    },
+    ([x, y, z]) => s.put('ibFilm_phone', x - 0.065, y - 0.117, z + 0.061, 161, 1, -7, 9)
+  );
   if (i === 0) s.aim(-0.379, 1.731, 0.242, 5.47 - 1.986 * v, 23 - 36 * v, 5);
   if (i === 1) {
     s.box(-1.146, 1.288, 1.283, 0.548, 0.013, 0.525, cream);
     s.aim(-0.741, 1.673 + 0.349 * v, 0.619, 2.966, 38 - 22 * v, -7);
   }
   if (i === 2) {
-    for (const d of sides) prop(s, 'lamp', 1.583 * d, 0, 0.881, 0, 1.116);
+    for (const d of sides) lamp(s, 1.583 * d, 0, 0.881, 1.116);
     prop(s, 'mic', 0.109, 2.219 + 0.031 * Math.sin(t * 9), 0.813, 0, 1, 0, 180);
     rod(s, [0.095, 2.138, 0.813], [0.12, 3.311, 0.814], 0.031, ink);
     s.aim(0, 2.081, 0.647, 4.386 - 0.623 * v, -16 + 22 * v, -11);
   }
   if (i === 3) {
-    prop(s, 'lamp', 1.903, 0, -0.323);
+    lamp(s, 1.903, 0, -0.323);
     s.box(-0.074, 1.01, 1.818, 4.915, 0.225, 0.275, copper);
     s.aim(-0.641 - 0.533 * v, 1.834, 0, 5.15, 8 - 20 * v, 1);
   }
@@ -1027,35 +1172,26 @@ function jackLine(s: StoryStage, i: number) {
   const wave = 12 * Math.sin(6 * t),
     turn = -24 + 33 * v;
   if (i === 2) {
-    prop(s, 'cab', 0, 0.549, -1.827, 90, 1.22);
+    roadVehicle(s, 'tow', 0, 0.549, -1.971, 0, 0.706);
     s.box(0, 0.059, 0.383, 1.523, 0.115, 2.976, steel);
-    rig.actor('jack', 0, 0.534, 1.709, 0, { pitch: -90, right: -69 + 15 * v, nod: 26, turn });
-    prop(s, 'bill', 0.642, 1.26, -0.121, 0, 1.263, 0, 8 - 18 * v);
+    const grip: V = [0.758, 1.184 - 0.112 * v, -0.094 + 0.087 * v];
+    rig.actor('jack', 0, 0.534, 1.709, 0, { pitch: -90, right: grip, nod: 26, turn });
+    prop(s, 'bill', grip[0] - 0.149, grip[1] + 0.023, grip[2] + 0.026, 0, 1.263, 0, 8 - 18 * v);
     s.aim(0.067, 0.747, -0.111, 3.482, -64 - 17 * v, 16);
     return;
   }
-  prop(s, 'cab', -2.388, 0, -0.874, 36);
-  prop(s, 'barrier', 2.172, 0, 0.013, -29);
-  s.box(2.723, 1.812, -1.017, 0.228, 3.636, 0.234, gold);
-  s.box(-0.098, 3.473, -1.02, 5.866, 0.216, 0.352, steel);
+  roadVehicle(s, 'tow', -2.773, 0, -1.396, -54, 0.659);
+  s.put('securityBarrierArm', 2.172, 0, 0.013, -29, 0.874);
+  s.put('expressLaneGantry', -0.098, 0, -2.94, 0, 1.512);
   const height = i === 1 ? 49 + 46 * v : 72 + wave;
+  const grip: V = [0.726, 1.666 - 0.739 * Math.cos(height * rad), 0.764 * Math.sin(height * rad) + 0.088];
   rig.actor('jack', 0, 0, 0, 0, {
-    right: -height,
+    right: grip,
     left: i === 1 ? -96 * v : -26,
     turn,
     nod: i === 1 ? 16 - 33 * v : 11 - 9 * v,
   });
-  prop(
-    s,
-    'bill',
-    0.666,
-    1.666 - 0.832 * Math.cos(height * rad),
-    0.836 * Math.sin(height * rad) + 0.075,
-    0,
-    1.398,
-    0,
-    wave
-  );
+  prop(s, 'bill', grip[0] - 0.184, grip[1] - 0.046, grip[2] + 0.039, 0, 1.358, 0, wave);
   if (i === 0) s.aim(0.014, 1.302, 0.311, 4.809 - 0.694 * v, 14 - 29 * v, 2);
   if (i === 1) s.aim(0.57, 1.748 + 0.426 * v, 0, 5.427 - 0.947 * v, -32 + 23 * v, -7);
   if (i === 3) {
@@ -1126,6 +1262,12 @@ function oracleLine(s: StoryStage, i: number) {
     s.box(d * 2.688, 0.232, -0.886, 0.121, 0.112, 6.422, root, 0.349 + 0.091 * Math.cos(t * 3));
   }
   s.box(0, 3.354, -1.694, 6.34, 0.445, 6.173, gun);
+  s.put('campaign_site_rootArch', 0, 0, -4.87, 0, 0.876);
+  for (const d of sides) {
+    s.put('spMossyLimestoneCrag', d * 2.373, 0, -1.674, 17 * d, 0.904);
+    s.put('rockCrag', d * 2.489, 0, -0.216, 13 * d, 0.535);
+    s.fx('spores', d * 2.122, 0.191, -1.239, 1.117, 0.498, 0.13 * d, 0.517, 0, d + 2);
+  }
   s.box(0, 3.117, -1.463, 3.664, 0.097, 0.265, root, 0.471);
   const tilt = i === 1 ? 33 : i === 3 ? -14 : 0;
   oracle(s, 0, 0, -0.334, tilt, 1, { reach: v, nod: pulse(u, 0.37, 0.284) * 0.44, look: 14 - 27 * v });
@@ -1136,6 +1278,7 @@ function oracleLine(s: StoryStage, i: number) {
   if (i === 1) s.aim(0, 1.574, 0.112, 5.714 - 0.615 * v, -31 + 11 * v, 7);
   if (i === 2) {
     prop(s, 'brush', 0, 0.761, 1.862, t * 24, 1.328, 59);
+    s.fx('hologram', 0, 0.781, 1.862, 0.43, 0.792);
     s.aim(0, 1.408, 0.853, 4.846 - 0.419 * v, 21 - 26 * v, 24);
   }
   if (i === 3) {
@@ -1156,12 +1299,12 @@ function prismLine(s: StoryStage, i: number) {
   meter(s, 1.613, 1.621, -1.21, 14);
   s.box(1.615, 0.702, -1.199, 0.079, 1.414, 0.081, steel);
   const y = i === 1 ? 0.419 : 0;
-  const hand: V = [-0.277, 1.551 + y - (i === 3 ? 0.244 : 0.113) * v, 0.19];
+  const hand: V = [-0.336, 1.542 + y - (i === 3 ? 0.244 : 0.113) * v, 0.241];
   prism(s, 0, y, 0, 0, {
     turn: i === 0 ? 27 * v : -16 * v,
     nod: i === 4 ? 33 * v : 9,
     left: hand,
-    right: [0.315, 1.22 - 0.573 * v, 0.274],
+    right: [0.321, y + 1.187 - 0.303 * v, 0.274],
   });
   s.put('ibFilm_phone', ...hand, 0, 0.773, 7, 8);
   rod(s, [-1.259, 1.683, 0.144], hand, 0.029, ink);
@@ -1256,7 +1399,7 @@ function june(s: StoryStage) {
   if (art === 'w-your-face') {
     viaduct(s, true);
     sweep(s, 0.116, 0.036, -19, 0.082, -2.7 * v, 19 * v, 0.02);
-    s.aim(0.1, 0.644, 0.213, 1.634 - 0.762 * v, 8 - 10 * v, 1);
+    s.aim(0.1, 0.519, 0.213, 1.634 - 0.762 * v, 8 - 10 * v, 1);
     return;
   }
   const look = art === 'w-sideways',
@@ -1264,7 +1407,7 @@ function june(s: StoryStage) {
   const f = leaned ? ease(u, 0.068, 0.449) : look ? 1 : 0;
   const nod = 4.687 * Math.sin(t * 2.17) * v;
   prop(s, 'office');
-  s.put('auFilm_planet', -1.621, 2.571, -11.057, 17 + 10 * v, 3.783);
+  s.planet(-1.621, 2.571, -11.057, 17 + 10 * v, 3.783);
   for (let j = -1; j <= 1; j++) prop(s, 'arcade', j * 4.677, 0, -4.019);
   prop(s, 'mic', 0.248, 1.007, 0.499);
   s.box(0, 1.036, 0, 0.219, 0.086, 0.243, gold);
@@ -1288,15 +1431,10 @@ function audience(s: StoryStage, z: number, rows: number, vote = false) {
   for (let j = 0; j < rows; j++)
     for (let i = -4; i <= 4; i++) {
       if (!vote && Math.abs(i) < 2) continue;
-      const x = i * 0.823 + 0.096 * (j % 2),
-        depth = z - j * 0.862;
+      const x = i * 0.952 + 0.068 * (j % 2),
+        depth = z - j * 1.092;
       const lift = vote ? ease(s.u, 0.288 + j * 0.04 + i * 0.017, 0.577 + j * 0.04 + i * 0.017) : 0;
-      prop(s, colors[(i + 6 + j) % 3], x, 1.004 + 0.017 * Math.cos(s.t * 2 + i), depth, 5 * Math.sin(s.time + i + j));
-      if (vote) {
-        const hand: V = [x + 0.309, 1.379 + 0.821 * lift, depth + 0.198];
-        rod(s, [x + 0.248, 1.389, depth], hand, 0.071, steel);
-        prop(s, 'hand', ...hand, 0, 1.117);
-      }
+      delegate(s, i + 6 + j, x, 0, depth, 5 * Math.sin(s.time + i + j), 1, vote ? lift : undefined);
     }
 }
 function hearingDesk(s: StoryStage) {
@@ -1356,27 +1494,68 @@ function committee(s: StoryStage) {
         s.box(-3.471, 2.487, z - d * 1.281, 0.127, 4.855, 0.069, gold);
       }
       workshop(s).sunday(x, 0.036, -0.23, 7.331 * enter);
-      for (let j = 0; j < 4; j++) prop(s, colors[j % 3], 4.794, 1.007, j * 0.85 - 1.545, -61 - 28 * v);
+      for (let j = 0; j < 4; j++) delegate(s, j, 4.794, 0, j * 1.059 - 1.545, -61 - 28 * v);
       if (close) s.aim(x + 2.39, 0.982, 1.133, 3.213 + 1.024 * v, -22 + 12 * v, 7);
       else s.aim(-2.806 + 2.273 * v, 1.582, 0, 12.438 - 2.306 * v, -47 + 16 * v, 24);
       break;
     }
     case 'w-ground': {
       hearingDesk(s);
-      prop(s, 'island', 0, 1.021, 1.128, -12);
-      finger(s, [0.513, 1.262, 1.279], [0.272 - 0.195 * v, 1.092, 1.123], ink);
-      s.aim(0, 1.047, 1.118, 1.382 - 0.646 * v, -21 + 18 * v, 54 + 12 * v);
+      prop(s, 'island', 0, 1.021, 0.829, -12);
+      a.actor('orris', 0.138, 0, 0, 0, {
+        face: 'split',
+        lean: 10,
+        nod: 23,
+        right: [0.178 - 0.179 * v, 1.135, 0.639],
+        left: [-0.431, 1.116, 0.551],
+      });
+      s.aim(0, 1.047, 0.832, 1.386 - 0.493 * v, -23 + 19 * v, 55 + 8 * v);
       break;
     }
+
     case 'w-boundary': {
+      // A survey of the one liftable lot. Track along the cut before
+      // craning up to show why the adjacent streets cannot come too.
+      s.night(0.317);
+      s.water(0, 0.164, 0, 25, 22);
       for (const d of sides) {
-        s.box(4.317 * d, 0.288, 0, 0.362, 0.567, 9.163, gun);
-        s.box(0, 0.286, 4.317 * d, 8.269, 0.567, 0.362, gun);
-        for (const e of sides) prop(s, 'lamp', 3.742 * d, 0.537, e * 3.742, 0, 0.443);
+        s.put('ninePier', 9.549 * d, 0, 0, 90, 1.593);
+        s.put('ninePier', 0, 0, 8.321 * d, 0, 1.118);
+        s.put('campaign_site_ringCrane', d * 8.419, 0.929, -1.595, -90 * d, 0.896);
+        s.put('campaign_hall_base_ironbloom_press', d * 10.736, 0.764, -7.674, 0, 0.785);
+        s.put('containerStack', d * 6.458, 0.706, -6.318, 18 * d, 1.026);
+        s.put('cargoContainerYard', d * 8.17, 1.031, 4.922, -90 * d, 1.361);
+        s.put('campaign_ground_base_ironbloom_plates', 0, 0.669, d * 6.536, 0, 1.66);
+        for (let j = -1; j <= 1; j++) {
+          s.put('jerseyBarrierRun', d * 4.979, 0.987, j * 2.551, 90, 0.822);
+          s.put('jerseyBarrierRun', j * 2.659, 0.697, d * 5.183, 0, 0.907);
+        }
+        for (const e of sides) {
+          lamp(s, 3.737 * d, 0.743, 3.731 * e, 0.494);
+          s.fx('mist', d * 4.437, 0.241, e * 3.871, 1.831, 0.459, 0.229, 0.092, 0.118, d + e * 2);
+        }
       }
-      s.box(0, 0.241, 0, 7.957, 0.496, 7.962, cocoa);
-      s.box(0, 0.503, 3.786, 0.058 + 7.517 * v, 0.061, 0.074, amber, 0.742);
-      s.aim(0, 0.425, 0, 17.671 - 2.744 * v, 14 - 18 * v, 68 + 19 * v, 43);
+      // Narrow relief slabs cap a real strip of moving water on all sides.
+      // Keep the middle clear for Orris's translucent nursery model.
+      for (const d of sides) s.put('ninePier', d * 1.791, 0.069, 0, 90, 0.658);
+      s.box(0, 0.522, 0, 7.776, 0.392, 7.783, steel);
+      for (const d of sides)
+        for (let i = -1; i <= 1; i++) {
+          s.put('campaign_ground_rail_hatch', d * 3.437, 0.689, 2.29 * i, 90, 0.749);
+          s.put('campaign_ground_rail_hatch', 2.294 * i, 0.689, d * 3.431, 0, 0.749);
+        }
+      for (const d of sides) {
+        s.box(0, 0.741, 3.014 * d, 6.089, 0.027, 0.076, gold);
+        s.box(3.014 * d, 0.742, 0, 0.076, 0.03, 6.064, gold);
+      }
+      s.put('campaign_paint_loading_bay', 0, 0.732, 0, 0, 2.239);
+      const reveal = ease(u, 0.219, 0.735);
+      if (reveal > 0.01) {
+        s.put('campaign_site_glasshouse', 0, 0.813, 0, 0, 0.772 * reveal);
+        s.fx('hologram', 0, 0.782, 0, 2.854 * reveal, 0.686);
+      }
+      for (const d of sides) s.fx('beam', -3.713, 0.911, 3.707 * d, 0.036, 0.705, 7.434 * v, 0, 0);
+      s.aim(0, 0.697 + 0.693 * v, -0.181, 14.28 + 5.023 * v, 26 - 21 * v, 41 + 25 * v, 48);
       break;
     }
     case 'w-nursery':
@@ -1388,22 +1567,37 @@ function committee(s: StoryStage) {
           const charge = 0.5 + 0.5 * Math.cos(t * 2.156 - row * 0.63);
           s.box(side * 1.572, 0.909, row * 0.797, 0.037, 0.033, 0.173, cyan, 0.18 + charge * 0.79);
         }
-      s.put('auFilm_hand', 1.756, 1.037, 0.116, 74, 1.39, 18);
+      // A gardener at the bench carries the calipers in both hands.
+      a.actor('fen', 1.104, 0, 0.794, 127, {
+        nod: 14,
+        lean: 9,
+        left: [-0.244, 1.483, 0.615],
+        right: [0.263, 1.383, 0.596],
+      });
       if (close) {
-        for (const d of sides)
-          rod(s, [1.635, 1.577, 0.683], [2.213 + d * (0.386 - 0.17 * v), 1.355, 0.146], 0.035, gold);
-        s.aim(2.013, 1.342, 0, 1.964 - 0.644 * v, 54 - 32 * v, 18);
+        for (const d of sides) {
+          const handle = place(1.104, 0, 0.794, 127, d * 0.251, d < 0 ? 1.436 : 1.352, 0.74);
+          rod(s, handle, [1.937, 1.392, 0.265], 0.029, copper);
+          rod(s, [1.937, 1.392, 0.265], [2.213 + d * (0.329 - 0.139 * v), 1.344, 0.145], 0.026, gold);
+        }
+        prop(s, 'pin', 1.937, 1.392, 0.265);
+        s.aim(2.054, 1.341, 0.167, 1.91 - 0.493 * v, -43 + 16 * v, 23);
       } else s.aim(0.307 * v, 1.296, 0.327 - 2.281 * v, 6.331 - 1.084 * v, 3 - 11 * v, 7, 53);
       break;
     }
     case 'w-count':
     case 'w-lots': {
       hearingDesk(s);
-      prop(s, 'lots', 0, 1.011, 0.898);
+      prop(s, 'lots', 0, 1.011, 0.898, 180);
       const y = 1.049 + 0.127 * (1 - ease(u, 0.226, 0.719));
-      a.actor('orris', 0, 0, 0, 0, { face: 'split', nod: 24 + 6 * v, right: [0.381, y + 0.024, 0.951] });
-      s.box(0.276, y, 1.289, 0.018, 0.014, 0.018, white);
-      if (art === 'w-count') s.aim(0.093 * v, 1.118, 0.911 + 0.127 * v, 1.611 - 0.355 * v, 14 - 36 * v, 74);
+      a.actor('orris', 0, 0, 0, 0, {
+        face: 'split',
+        nod: 24 + 6 * v,
+        left: [-0.294, y + 0.071, 0.354],
+        right: [0.407, 1.114, 0.409],
+      });
+      s.box(-0.276, y, 0.507, 0.018, 0.014, 0.018, white);
+      if (art === 'w-count') s.aim(-0.209 * v, 1.118, 0.887 - 0.283 * v, 1.62 - 0.811 * v, 14 - 36 * v, 74);
       else s.aim(0, 1.189 + 0.206 * v, 0.736, 1.374 + 0.464 * v, 14 - 16 * v, 6 - 5 * v);
       break;
     }
@@ -1456,19 +1650,19 @@ function committee(s: StoryStage) {
       for (let j = 0; j < 4; j++) s.box(-0.446, 0.087 + j * 0.149, 0.191 + j * 0.347, 3.974, 0.156, 0.37, cocoa);
       if (invite) {
         const open = ease(u, 0.476, 0.901);
-        s.box(2.312, 1.864, -2.172, 0.739, 1.56, 0.055, cream, 0.8);
-        s.box(
-          2.693 - 0.379 * Math.cos(open * 1.489),
-          1.859,
-          -2.112 + 0.379 * Math.sin(open * 1.489),
-          0.772,
-          1.663,
-          0.091,
-          turquoise,
-          0,
-          84 * open
+        const hinge = 2.197,
+          turn = open * 84;
+        s.box(1.914, 1.739, -2.368, 0.565, 1.471, 0.046, cream, 0.62);
+        s.put(
+          'nineDoor',
+          hinge - 0.281 * Math.cos(turn * rad),
+          0.573,
+          -2.309 + 0.281 * Math.sin(turn * rad),
+          turn,
+          0.712
         );
-        s.aim(0.68 + 0.815 * v, 1.941, -1.549, 6.297 - 1.411 * v, -15 + 15 * v, 11);
+        if (open > 0.042) s.fx('glow', 1.869, 1.816, -2.139, 0.703, open * 0.537);
+        s.aim(0.68 + 0.996 * v, 1.818, -2.072, 6.597 - 2.783 * v, -15 + 31 * v, 11);
       } else s.aim(-0.184, 1.915, -1.324, 7.774 - 1.171 * v, 19 - 21 * v, 23);
       break;
     }
@@ -1481,25 +1675,30 @@ function signal(s: StoryStage) {
   if (art === 'w-speaking') {
     bells(s);
     workshop(s).sunday();
-    s.box(-0.698, 2.125, 1.711, 0.526, 0.071, 0.06 + 0.038 * Math.sin(t * 18), copper);
+    s.box(-0.722, 1.828, 1.299, 0.412, 0.045, 0.042 + 0.026 * Math.sin(t * 18), copper);
     for (let j = -4; j <= 4; j++)
-      s.box(-0.698 + 0.052 * j, 2.124, 1.759, 0.017, 0.042 + 0.032 * Math.sin(t * 14 + j), 0.031, amber, 0.767);
-    s.aim(-0.697, 2.243, 1.625, 2.551 - 1.363 * v, -17 + 17 * v, 1);
+      s.box(-0.722 + 0.041 * j, 1.829, 1.338, 0.014, 0.039 + 0.032 * Math.sin(t * 14 + j), 0.026, amber, 0.767);
+    s.aim(-0.722, 1.921, 1.291, 2.311 - 1.493 * v, -17 + 17 * v, 0);
   } else if (art === 'w-quiet') {
     new Take(s).glasshouse();
     prop(s, 'office');
     prop(s, 'receiver', 0, 1.44, 0);
-    s.put('rbFilm_sunday', -0.102, 1.243, 0.329, 0, 0.119);
+    workshop(s).sunday(-0.102, 1.243, 0.329, 0, 0.119);
     const d = ease(u, 0, 0.241);
     s.box(0.511, 1.38, 0.297, 0.194, 0.071, 0.038, paper);
     rod(s, [0.511, 1.363, 0.323], [0.573 - 0.143 * d, 1.411, 0.326], 0.013, ink);
-    finger(s, [1.181, 1.037, 0.777], [0.791 - 0.216 * v, 1.439, 0.399]);
-    s.aim(0.145, 1.56, 0.289, 2.62 - 1.414 * v, -31 + 9 * v, 13);
+    new Take(s).actor('fen', 1.288, 0, 0.764, -129, { nod: 13, lean: 9, right: [0.097, 1.633, 0.568 + 0.157 * v] });
+    s.aim(0.242, 1.494, 0.294, 2.401 - 0.993 * v, 11 - 9 * v, 11);
   } else if (art === 'w-spire-lock') {
     s.night(0.572);
     const lower = ease(u, 0.078, 0.624),
       clamp = ease(u, 0.581, 0.714);
-    for (let i = -2; i <= 2; i++) prop(s, 'spire', i * 7, 0, -Math.abs(i) * 3);
+    s.put('campaign_site_uplink', 0, 0, 0, 0, 1.014);
+    for (const d of sides) {
+      s.put('campaign_site_glasshouse', d * 8, 0, -4, 0, 1.01);
+      s.put('campaign_site_heliostat', d * 6.7, 0, 4.36, 21 * d, 0.816);
+    }
+
     prop(s, 'aerial', 0, 8.717 - 3.476 * lower, 0);
     for (let i = 0; i < 3; i++) {
       const a = (i * 2 * Math.PI) / 3;
@@ -1508,7 +1707,7 @@ function signal(s: StoryStage) {
         r = 1.524 - 1.027 * clamp;
       s.box(x * r, 5.182, z * r, 0.301, 0.464, 0.581, gold, 0, a / rad);
       if (u > 0.531 && u < 0.861)
-        rod(s, [x * r, 5.309, z * r], [0, 5.589 + 0.336 * Math.cos(t * 19 + i), 0], 0.029, cyan, 1.43);
+        s.fx('arc', x * r, 5.309, z * r, 0.043, 1, -x * r, 0.28 + 0.336 * Math.cos(t * 19 + i), -z * r, i);
     }
     s.aim(0, 7.761 - 1.674 * v, 0, 15.557 - 6.051 * v, 35 - 21 * v, -11);
   }
@@ -1519,15 +1718,15 @@ function tiled(s: StoryStage, y = 0.182) {
 }
 function loading(s: StoryStage, x: number, y: number, z: number) {
   prop(s, 'trolley', x, y, z);
-  s.put('zFilm_bell', x, y + 0.52, z, 0, 1, 90);
+  s.put('singularity_core', x, y + 0.067, z, 38 + 11 * Math.cos(s.t), 0.445);
 }
 function emergency(s: StoryStage) {
   const { u, t, art } = s,
     v = ease(u);
   s.night(0.524);
-  water(s, 0.144);
+  s.water(0, 0.144, 0, 44, 35);
   s.put('ninePier', 0, 0, 0);
-  s.put('nineGantry', 3.49, 0.68, -7.127, 2, 0.677);
+  s.launch(3.49, 0.509, -8.362, 1.528, 0, 'empty');
   s.put('ninePier', 3.382, 0, -7.071, 0, 0.854);
   if (art === 'w-empty-dock') {
     // The arrival is years later, with no surviving launch vehicle on the pad.
@@ -1535,36 +1734,46 @@ function emergency(s: StoryStage) {
     for (let j = 0; j < 3; j++) {
       const x = 1.879 + j * 0.781,
         z = 1.006 - j * 0.316 - 1.036 * v;
-      player(s, j === 1 ? 'Daughter' : 'Porter', x, 0.608, z, 164, { stride: 5.902 * v, nod: -9 * v });
-      s.put('nineCase', x - 0.287, 0.791, z);
+      player(s, j === 1 ? 'Daughter' : 'Porter', x, 0.608, z, 164, {
+        stride: 5.902 * v,
+        nod: -9 * v,
+        right: [x - 0.372, 1.366, z - 0.103],
+      });
+      s.put('nineCase', x - 0.372, 0.844, z - 0.103, 164);
     }
     s.aim(2.371, 2.683 + 0.834 * v, -2.041, 10.412 - 0.91 * v, 8 - 19 * v, 11);
     return;
   }
-  prop(s, 'rail', 0, 0.612, 0.542);
+  railing(s, 0, 0.612, 0.542);
   const reply = art === 'w-form',
     hour = art === 'w-hour',
     x = reply ? 0.12 : 0;
   const reach = ease(u, 0.071, 0.536),
     y = 2.107 + 0.079 * reach;
   actor(s, 'ila', x, 0.607, 0, 0, {
-    left: [x - 0.181, 1.977 + 0.084 * reach, 0.274],
+    left: hour ? [-0.239, 2.087, 0.196] : [x - 0.181, 1.977 + 0.084 * reach, 0.274],
     right: [x + 0.284, 1.721, 0.539],
     nod: 8 - 7 * reach,
     look: reply ? -26 + 41 * ease(u, 0.424, 0.688) : -17 - 5 * v,
   });
   if (hour) {
     meter(s, 0.599, 2.072, 0.051, 8 + 48 * v);
-    s.put('ibFilm_phone', -0.189, 2.142, 0.088, 0, 0.694);
+    s.put('ibFilm_phone', -0.235, 2.142, 0.181, -21, 0.694);
     s.box(0.599, 2.47, 0.072, 0.19, 0.115, 0.073, red, 0.018 + 1.382 * ease(u, 0.619, 0.724));
     s.aim(0.149, 2.165, 0.068, 1.929 - 0.537 * v, -19 + 12 * v, 5);
   } else {
     prop(s, 'mic', x - 0.187, y - 0.211, 0.287, 0, 0.646, 5, -9);
     rod(s, [x - 0.186, y - 0.208, 0.288], [-0.569, 1.014, 0.394], 0.014, ink);
     if (reply) {
-      s.box(0.333, 1.847, 0.801, 0.414, 0.336, 0.046, cream, 0, -13, 17);
-      s.box(0.327, 1.893, 0.849, 0.267, 0.051, 0.021, steel);
-      prop(s, 'yellow', 0.466, 1.898 + 0.019 * Math.cos(t * 3), 0.906, 166, 0.586, 16, 16);
+      const signed = 0.021 * Math.sin(t * 3);
+      actor(s, 'porter', 0.986, 0.611, 1.129, -127, {
+        left: [0.488, 1.812, 0.691],
+        right: [0.506, 1.889 + signed, 0.98],
+        bend: 9,
+        nod: 20,
+      });
+      s.put('auFilm_form', 0.363, 1.837, 0.803, -13, 0.812, 68);
+      prop(s, 'yellow', 0.458, 1.856 + signed, 0.924, 138, 0.711, 0, -21);
       s.aim(0.103, 2.089, 0.327, 1.664, 18 - 27 * v, 19);
     } else s.aim(-0.052, 2.104, 0.11, 2.24 - 1.206 * v, -37 + 22 * v, 3);
   }
@@ -1580,12 +1789,12 @@ function testimony(s: StoryStage) {
       const y = 0.782 * (1 - v),
         z = -1.977 + 2.528 * v;
       new Take(s).actor('orris', 0, y, z, 9, { face: 'split', step: Math.sin(v * 15), nod: 14 - 15 * v, look: 22 * v });
-      if (u > 0.412) rod(s, [0.159, y + 1.785, z + 0.109], [3.387, 3.557, 1.883], 0.042, cyan, 0.82);
+      if (u > 0.412) s.fx('beam', 0.159, y + 1.785, z + 0.109, 0.069, 0.818, 3.228, 1.772 - y, 1.774);
       s.aim(0.196, 1.822 - 0.422 * v, z, 5.034 - 1.493 * v, 12 - 22 * v, 3);
       break;
     }
     case 'w-red-again': {
-      s.put('nineTram', 0, 0, 0);
+      s.put('nineCabin', 0, 0, 0);
       s.put('nineMirror', 3.977, 1.97, -0.827, -3);
       s.put('nineCap', 4.156, 2.285, -0.776, 62, 1, 0, -21 + 4 * Math.sin(t * 2));
       s.aim(4.023, 2.258, -0.761, 0.994 - 0.366 * v, -9 + 17 * v, 7);
@@ -1593,8 +1802,8 @@ function testimony(s: StoryStage) {
     }
     case 'w-film': {
       tiled(s);
-      s.box(0, 0.369, 0, 6.892, 0.358, 14.158, sea);
-      for (let i = -2; i <= 2; i++) s.box(i * 1.111, 0.561, 0, 0.042, 0.018, 12.063, surf);
+      s.water(0, 0.548, 0, 6.892, 14.158);
+      s.fx('ripple', -0.694, 0.556, -0.841, 0.704, 0.224);
       s.box(1.611, 2.392, -0.171, 3.16, 0.076, 0.702, cream);
       s.box(2.881, 1.433, -0.176, 0.163, 2.321, 0.532, steel);
       const bend = ease(u, 0.231, 0.828);
@@ -1602,8 +1811,8 @@ function testimony(s: StoryStage) {
         bend: 22 + 47 * bend,
         crouch: 0.253 * bend,
         nod: -18,
-        left: [0.007, 3.26 - 0.682 * bend, -0.378],
-        right: [0.044, 3.26 - 0.682 * bend, 0.046],
+        left: [-0.006, 3.219 - 0.696 * bend, -0.411],
+        right: [-0.024, 3.219 - 0.696 * bend, 0.106],
       });
       s.aim(0, 2.94, -0.105, 5.736 - 2.362 * v, 12 + 13 * v, 5);
       break;
@@ -1616,23 +1825,29 @@ function testimony(s: StoryStage) {
         s.box(0, 1.429 + i * 0.277, -0.482, 3.77, 0.013, 0.012, steel);
       }
       for (const d of sides) {
+        prop(s, 'pin', d * 0.204, 1.726, -0.442);
         s.box(d * 0.204, 1.726, -0.384, 0.042, 0.044, 0.232, gold);
         rod(s, [-0.204, 1.741, -0.301], [-0.199 + d * 0.089, 1.466, -0.281], 0.016, ink);
-        prop(s, 'meter', -0.199 + d * 0.084, 1.41, -0.283, 0, 0.419);
+        prop(s, 'goggles', -0.199 + d * 0.084, 1.41, -0.283);
         rod(s, [0.204, 1.751, -0.319], [0.205 + d * 0.073, 1.509, -0.309], 0.014, gold);
       }
-      s.box(0.205, 1.397, -0.304, 0.175, 0.232, 0.147, amber, 0.812 + 0.112 * Math.cos(t * 3));
-      s.box(0.205, 1.538, -0.304, 0.217, 0.061, 0.179, gun);
+      prop(s, 'lantern', 0.205, 1.423, -0.304, 9 * Math.sin(t));
+      s.fx('glow', 0.205, 1.423, -0.304, 0.181, 0.52);
       s.aim(0.038 - 0.114 * v, 1.495, -0.279, 1.183 - 0.372 * v, -27 + 24 * v, 7);
       break;
     }
     case 'w-engineers': {
-      hearingDesk(s);
-      const z = 0.601 + 0.754 * v;
+      prop(s, 'office', 0, 0, 1.077);
+      s.put('campaign_site_signalBox', 0, 0, -4.242, 0, 0.887);
+      for (const d of sides) {
+        s.put('campaign_detail_harbor_terminal', 1.639 * d, 0, -0.572, -34 * d);
+        s.put('campaign_detail_harbor_supply', 1.569 * d, 0, -1.59, 0, 0.792);
+      }
+      const z = 0.601 + 0.484 * v;
       prop(s, 'island', 0, 1.027, 0.941, 0, 1.41);
-      s.box(0, 1.083, z, 1.124, 0.084, 0.086, paper, 0, 0, 201 * v);
-      actor(s, 'nim', -0.644, 0, 0.254, 24, { bend: 21, nod: 16, left: [-0.513, 1.088, z], right: [-0.181, 1.08, z] });
-      actor(s, 'ila', 0.521, 0, 0.057, -31, {
+      prop(s, 'mapRoll', -0.441, 1.081, z, 0, 1, 187 * v);
+      actor(s, 'nim', -0.562, 0, 0.334, 17, { bend: 21, nod: 16, left: [-0.735, 1.121, z], right: [-0.202, 1.12, z] });
+      actor(s, 'ila', 0.521, 0, 0.197, -17, {
         bend: 21 + 8 * v,
         nod: 7 + 4 * v,
         left: [0.088, 1.081, 0.861],
@@ -1649,11 +1864,9 @@ function testimony(s: StoryStage) {
       }
       for (let i = -1; i <= 1; i++)
         for (const d of sides) {
-          s.box(i * 2.202, 1.711, 1.47 * d, 1.873, 1.062, 1.713, cream);
-          s.box(i * 2.202, 2.315, 1.47 * d, 2.003, 0.175, 1.817, cocoa);
-          s.box(i * 2.202, 1.612, 1.47 * d + 0.864, 0.433, 0.776, 0.035, turquoise);
+          s.put(i === 0 ? 'orchardHouse' : 'rowHouses', i * 2.202, 1.348, 1.47 * d, d < 0 ? 0 : 180, 0.921);
         }
-      prop(s, 'cab', -2.762 + 4.968 * v, 1.187, 4.881, 90, 0.501);
+      s.put('unit:ironbloom:salvager', -2.762 + 4.968 * v, 1.187, 4.881, 90, 1.017);
       s.box(-1.994 + 2.442 * v, 1.179, 3.798, 4.906 * (1 - v) + 0.013, 0.131, 0.741, steel);
       s.aim(0, 0.928, 0, 17.51, 18 - 26 * v, 51 + 26 * v);
       break;
@@ -1672,13 +1885,13 @@ function testimony(s: StoryStage) {
           root,
           0.773 + 0.163 * Math.sin(t * 8)
         );
-      const x = 0.118 - 0.211 * v;
+      const x = live ? 0.104 - 0.181 * v : -0.065;
       actor(s, 'nim', 0.219, 0, -0.198, -13, {
         crouch: 0.94,
         bend: 43 + 22 * v,
         nod: -23,
-        right: [x + 0.233, 0.327, 0.253],
-        left: [x, 0.451, 0.346],
+        right: [x + 0.404, 0.327, 0.253],
+        left: live ? [x, 0.451, 0.346] : [-0.059, 0.529, 0.368],
       });
       if (live) {
         for (let i = -4; i <= 4; i++) {
@@ -1687,7 +1900,13 @@ function testimony(s: StoryStage) {
         }
         s.aim(0, 0.717 - 0.225 * v, 0.241, 2.381 - 0.992 * v, -18 + 27 * v, 12);
       } else {
-        for (const d of sides) rod(s, [0.012, 0.565, 0.316], [d * (0.061 - 0.06 * cut), 0.322, 0.387], 0.021, steel);
+        for (const d of sides) {
+          const hinge: V = [0, 0.449, 0.373];
+          const handle: V = [-d * (0.068 - 0.032 * cut), 0.54, 0.366];
+          rod(s, handle, hinge, 0.022, d === 1 ? copper : gun);
+          rod(s, hinge, [d * (0.061 - 0.06 * cut), 0.322, 0.387], 0.019, steel);
+        }
+        prop(s, 'pin', 0, 0.447, 0.373, 0, 0.394);
         s.aim(0, 0.388, 0.391, 0.869 - 0.302 * v, 31 - 19 * v, 5);
       }
       break;
@@ -1704,17 +1923,21 @@ function testimony(s: StoryStage) {
         for (const d of sides) {
           const z = -j * 1.828 - 3.653 + 4.088 * v,
             x = d * 0.732;
-          player(s, d === 1 ? (j === 0 ? 'Girl' : 'Porter') : j % 2 ? 'Daughter' : 'Mother', x, 0.183, z, 0, {
-            stride: v * 21 + j,
-          });
           if (j === 0 && d === 1) {
-            s.box(x, 0.722, z + 0.245, 0.372, 0.316, 0.278, cocoa);
-            for (let k = -2; k <= 2; k++) s.box(x + k * 0.061, 0.744, z + 0.392, 0.017, 0.248, 0.023, steel);
-          }
+            const h = 0.859 + 0.013 * Math.cos(v * 42);
+            player(s, 'Girl', x, 0.183, z, 0, {
+              stride: v * 21,
+              left: [x - 0.174, h, z + 0.243],
+              right: [x + 0.174, h, z + 0.243],
+            });
+            prop(s, 'carrier', x, h, z + 0.247);
+          } else if (j === 0)
+            player(s, 'Mother', x, 0.183, z, 0, { stride: v * 21, right: [-0.448, 1.096, z + 0.173] });
+          else player(s, d === 1 ? 'Porter' : j % 2 ? 'Daughter' : 'Mother', x, 0.183, z, 0, { stride: v * 21 + j });
         }
       const z = -2.781 + 4.088 * v;
       prop(s, 'dog', -0.341, 0.184, z);
-      rod(s, [-0.341, 0.636, z + 0.127], [-0.461, 1.017, z - 0.921], 0.023, red);
+      rod(s, [-0.341, 0.636, z + 0.127], [-0.448, 1.096, z - 0.699], 0.023, red);
       for (const d of sides)
         for (const e of sides)
           rod(
@@ -1739,12 +1962,11 @@ function deepEnd(s: StoryStage) {
   s.night(0.511);
   switch (art) {
     case 'w-depot': {
-      water(s, 0.24);
+      s.water(0, 0.24, 0, 44, 35);
       for (let i = -2; i <= 2; i++) {
         s.put('ninePier', i * 2.72, 1.196, -0.884, 0, 0.271);
-        s.box(i * 2.736, 0.723, -0.957, 0.437, 1.456, 0.583, gun);
-        s.box(i * 2.726, 1.964, -0.899, 2.578, 1.232, 1.418, i % 2 ? copper : turquoise);
-        s.box(i * 2.726, 2.588, -0.89, 2.652, 0.156, 1.472, steel);
+        s.put('viaductPier', i * 2.736, 0.118, -0.957, 0, 0.434);
+        s.put(i % 2 ? 'containerStack' : 'cargoContainerYard', i * 2.726, 1.404, -0.899, 0, 0.868);
         rod(s, [0, 0.246, 0.197], [i * 2.736, 1.137, -0.615], 0.058, root, 0.643 + 0.279 * Math.cos(t * 4 + i));
       }
       rod(s, [-3, 0.261, 6.461], [0, 0.247, 0.187], 0.047, root, 0.983);
@@ -1767,44 +1989,43 @@ function deepEnd(s: StoryStage) {
       s.box(0, 0.721, -1.837, 7.114, 1.067, 1.663, cream);
       const h = 1.313 - 1.114 * ease(u, 0.073, 0.843);
       loading(s, 0, h, -0.328);
-      const feed = 0.111 * Math.sin(t * 4.18);
+      const feed = 0.084 * Math.sin(t * 4.18),
+        left: V = [-0.048, 2.191 + feed - 0.318 * v, -0.741],
+        right: V = [0.353, 2.193 - feed - 0.321 * v, -0.746];
       actor(s, 'nim', 0.347, 1.257, -1.401, -13, {
         bend: 19 + 19 * v,
         nod: 13,
         crouch: v * 0.613,
-        left: [-0.048, 2.127 + feed - 0.361 * v, -0.719],
-        right: [0.353, 2.036 - feed - 0.317 * v, -0.714],
+        left,
+        right,
       });
-      for (const d of sides)
-        rod(s, [0.15 + 0.201 * d, 2.078 - d * feed - 0.34 * v, -0.72], [d * 0.284, h + 0.248, -0.649], 0.038, gold);
-      if (u > 0.67) water(s, 0.187 + 0.128 * ease(u, 0.671, 1), 0.247);
+      for (const d of sides) rod(s, d < 0 ? left : right, [d * 0.284, h + 0.248, -0.649], 0.038, gold);
+      if (u > 0.67) s.water(0, 0.187 + 0.128 * ease(u, 0.671, 1), 0, 7.18, 12);
       s.aim(0.019, h + 0.872, -0.589, 4.924 - 0.616 * v, 41 - 21 * v, 25);
       break;
     }
     case 'w-reverse': {
       prop(s, 'office');
-      s.box(0, 1.911, -0.717, 3.412, 1.925, 0.082, sea);
+      s.put('campaign_detail_harbor_terminal', 0, 0, -1.287, 0, 1.481);
       for (let j = -5; j <= 5; j++) {
-        s.box(j * 0.193, 1.067, 0.199, 0.147, 0.13, 0.527, steel);
-        s.box(j * 0.193, 1.157, 0.261, 0.087, 0.129, 0.187, gun);
-        s.box(j * 0.193, 1.163, 0.016, 0.081, 0.068, 0.067, v > 0.5 ? ink : cyan, 0.669 * (1 - v));
+        prop(s, 'controlKey', j * 0.193, 1.006, 0.172);
+        s.box(j * 0.193, 1.133, 0.016, 0.074, 0.018, 0.046, v > 0.5 ? ink : cyan, 0.669 * (1 - v));
       }
       const level = 0.546 + 0.826 * v;
-      water(s, level, 0.685);
-      for (let j = 0; j < 13; j++) {
-        const a = (u * 2.313 + j * 0.135) % 1;
-        const x = -0.361 + 0.457 * Math.cos(j * 5.17) + 0.33 * a;
-        const y = 1.921 - a * a * 0.736,
-          z = -0.616 + a * 0.94;
-        s.box(x, y, z, 0.241, 0.178, 0.208, blue, 0.104, 15, 14 + j * 6);
-        prop(s, 'spray', x, y + 0.094, z, 34 * j, 0.416);
+      s.water(0, level, 0, 12.4, 8, 0, ease(u, 0.083, 0.791));
+      s.fx('mist', -0.066, 1.656, -0.422, 1.098, 0.742, 0, -0.146, 0.525);
+      for (let i = -1; i <= 1; i++) {
+        const x = -0.318 + i * 0.416;
+        s.fx('spray', x, 1.912, -0.535, 0.648, 0.94, 0.13, -0.34, 0.792, i + 2);
+        s.fx('bubbles', x, level - 0.344, 0.172, 0.361, 0.813, 0, 0.326, 0.155, i + 1);
       }
       s.aim(-0.261 + 0.297 * v, 1.363 + 0.095 * v, 0, 2.826 - 0.724 * v, 21 - 39 * v, 14);
       break;
     }
     case 'w-roofs': {
-      water(s, 2.424 + 0.216 * v, 0.828);
-      s.put('nineTram', 0, 0.091, 0, 0, 0.96);
+      s.water(0, 2.424 + 0.216 * v, 0, 40, 19, 0, ease(u, 0.028, 0.851));
+      for (const side of sides) s.fx('spray', side * 3.04, 2.575, 1.287, 1.28, 0.77, 0, 0.433, 0.414, side + 1);
+      s.put('nineTram', 0, 0.478, 0, 0, 0.96);
       for (let i = -2; i <= 2; i++) {
         const x = i * 1.971;
         s.box(x, 2.016, -1.847, 1.951, 3.983, 0.519, steel);
@@ -1813,14 +2034,31 @@ function deepEnd(s: StoryStage) {
       }
       for (const d of sides) {
         const k = ease(u, d === 1 ? 0.228 : 0.059, d === 1 ? 0.904 : 0.712);
-        const x = d * 1.798;
-        player(s, d === 1 ? 'Porter' : 'Driver', x, 3.586, -0.277, 165, {
-          right: [x - 0.264, 4.557, -1.289 + 0.769 * k],
-          nod: 11,
+
+        // Keep each pair on its own clear patch between the pantograph and
+        // the roof vents. Both right hands stay on the shared rescue grip.
+        const x = d * 1.971 + 0.326,
+          child = d === 1;
+        const grip: V = [
+          x - 0.314,
+          child ? 4.814 - 0.286 * ease(k, 0.167, 0.531) : 5.027 - 0.241 * k,
+          -1.476 + 1.093 * k,
+        ];
+        const walk = Math.sin(Math.PI * k);
+        player(s, child ? 'Porter' : 'Driver', x, 3.586, -0.954 + 0.918 * k, 180, {
+          right: grip,
+          nod: child ? 17 : 7,
+          bend: 13 + 5 * walk,
+          turn: 21,
+          stride: -k * 5.84,
+          gain: walk * 0.72,
         });
-        player(s, d === 1 ? 'Girl' : 'Daughter', x - 0.461, 3.986 - 0.413 * k, -1.723 + 1.319 * k, 0, {
-          right: [x - 0.261, 4.556, -1.296 + 0.769 * k],
-          stride: k * 7,
+        player(s, child ? 'Girl' : 'Daughter', x - 0.538, 4.011 - 0.425 * ease(k, 0.19, 0.49), -1.729 + 1.151 * k, 0, {
+          right: grip,
+          turn: 17,
+          nod: child ? -17 : 11,
+          stride: k * 7.06,
+          gain: walk * 0.81,
         });
       }
       s.aim(-0.756 + 1.538 * v, 4.111, -0.487, 8.934 - 2.319 * v, 32 - 19 * v, 16);
@@ -1829,22 +2067,37 @@ function deepEnd(s: StoryStage) {
     case 'w-witness':
     case 'w-false': {
       tiled(s);
-      water(s, 0.684, 0.331);
+      s.water(0, 0.684, -2.605, 7.311, 15.118);
       const write = art === 'w-false',
         pen = ease(u, 0.082, 0.634);
-      pell(s, 0, 0.72, 0, -9, { bank: 3 * Math.sin(t * 2), nod: 11 + 8 * v, turn: write ? 0 : 16 - 24 * v });
+      const x = write ? 0.023 + 0.124 * pen : 0.051;
+      const tip = write ? 0.794 + 0.042 * Math.sin(pen * 6.28) : 0.796;
+      const grip: V = [x + 0.093, 1.391, tip + 0.043];
+      pell(s, 0, 0.72, 0, -9, {
+        bank: 3 * Math.sin(t * 2),
+        nod: 11 + 8 * v,
+        turn: write ? 0 : 16 - 24 * v,
+        left: [-0.262, 1.216, 0.823],
+        right: grip,
+      });
+      s.put('ibFilm_ledger', 0, 1.211, 0.834, 0, 0.399);
+      for (const d of sides) s.put('auFilm_form', 0.153 * d, 1.255, 0.836, 0, 0.563);
+      s.put('ibFilm_pencil', x, 1.265, tip, 0, 0.989, 17, -35);
+
       for (const d of sides) {
         const z = -7.445 + 2.126 * v;
-        player(s, 'Father', d * 0.764, 0.19, z, 0, { stride: 11 * v });
-        s.box(d * 0.501, 1.126, z + 0.233, 0.196, 0.244, 0.19, amber, 0.915);
-        s.box(0.142 * d, 1.227, 0.834, 0.286, 0.045, 0.343, cream, 0, 0, 0, d * 6);
+        const hand: V = [d * 0.501, 1.223, z + 0.233];
+        player(s, 'Father', d * 0.764, 0.19, z, 0, {
+          stride: 11 * v,
+          left: d === 1 ? hand : undefined,
+          right: d === -1 ? hand : undefined,
+        });
+        prop(s, 'lantern', hand[0], hand[1] - 0.232, hand[2]);
+        s.fx('glow', hand[0], hand[1] - 0.232, hand[2], 0.215, 0.754);
       }
-      const x = write ? -0.039 + 0.212 * pen : 0.014;
-      const z = write ? 0.772 + 0.102 * Math.sin(pen * 6.28) : 0.794;
-      rod(s, [0.389, 1.437, 0.873], [x, 1.259, z], 0.021, blue);
       if (write) {
-        for (const d of sides) s.box(0.074 + 0.043 * d, 1.263, 0.797, 0.067, 0.006, 0.104, turquoise);
-        s.box(0.074, 1.267, 0.721, 0.15, 0.008, 0.019, turquoise);
+        for (const d of sides) s.box(0.074 + 0.043 * d, 1.271, 0.797, 0.067, 0.006, 0.104, turquoise);
+        s.box(0.074, 1.274, 0.721, 0.15, 0.008, 0.019, turquoise);
         s.put('nineCap', -0.384, 0.696 + 0.061 * Math.cos(t * 4), -0.128, 18, 1, 0, 19 * Math.sin(t * 3));
         s.aim(0.042, 1.262, 0.814, 0.711 - 0.127 * v, 8 - 16 * v, 48 + 24 * v);
       } else s.aim(0, 1.499, 0.329, 4.418 - 1.023 * v, 31 - 24 * v, 9);
@@ -1856,7 +2109,7 @@ function deepEnd(s: StoryStage) {
       s.box(0, 2.931, -1.269, 7.094, 4.017, 0.046, sea, 0.373 + 0.067 * Math.sin(28 * t));
       prop(s, 'poolFloor', 0, 2.924, -1.123, 0, 0.621, 76);
       const rate = 1 - (1 - v) ** 3;
-      s.box(0, 4.772 - 3.661 * rate, -0.539, 4.978, 0.038, 0.061, cyan, 0.426);
+      s.fx('beam', -2.489, 4.772 - 3.661 * rate, -0.539, 0.025, 0.521, 4.978, 0, 0);
       audience(s, -2.471, 2);
       new Take(s).actor('orris', -1.699, 0.523, 1.124, 144, { face: 'split', look: 15 + 12 * v, nod: -14 });
       s.aim(-0.712, 2.521, -0.248, 5.492 - 0.816 * v, 24 - 18 * v, 5, 46);
@@ -1873,7 +2126,7 @@ function deepEnd(s: StoryStage) {
       }
       for (const d of sides) s.box(-1.542 + 0.956 * d, 0.777, -0.126, 0.107, 1.163, 3.45, steel);
       for (let i = 0; i < 9; i++)
-        prop(s, 'spray', -3.375 + v * 2.136, 0.276 + 0.161 * Math.sin(t * 4 + i), -2.432 + i * 0.549, i * 16, 0.459);
+        s.fx('spray', -3.375 + v * 2.136, 0.413, -2.432 + i * 0.549, 0.436, 0.492, -0.31, -0.369, 0.046, i);
       s.aim(-0.577 - 0.437 * v, 1.202, 0, 7.426 - 1.471 * v, -11 + 19 * v, 43 + 31 * v, 46);
       break;
     }
@@ -1891,8 +2144,7 @@ function deepEnd(s: StoryStage) {
         bend: 8,
         look: -38 * pulse(u, 0.339, 0.302),
       });
-      for (let i = -1; i <= 1; i++)
-        prop(s, 'spray', -1.344, 0.199 + 0.065 * Math.sin(t * 5 + i), 0.701 * i, 22 * i, 0.528);
+      for (let i = -1; i <= 1; i++) s.fx('spray', -1.344, 0.277, 0.701 * i, 0.398, 0.525, -0.451, 0.22, 0.091, i + 4);
       s.aim(0.061 + 0.431 * v, 1.194 + 0.711 * v, -0.371, 5.746 - 0.967 * v, 18 - 22 * v, 12);
       break;
     }
@@ -1900,25 +2152,25 @@ function deepEnd(s: StoryStage) {
 }
 
 function taps(s: StoryStage, height: number, linked = false, heel = true) {
-  prop(s, 'yellow', -0.408, 0.071 + height, 0.041, 19, 1, 0, height * 114);
-  prop(s, 'bluePencil', 0.418, 0.071 + (linked ? height : 0), 0.072, 154, 1, 0, linked ? -131 * height : 0);
+  prop(s, 'yellow', -0.408, 0.097 + height, 0.041, 22, 1.292, 0, height * 105);
+  prop(s, 'bluePencil', 0.418, 0.097 + (linked ? height : 0), 0.072, 157, 1.292, 0, linked ? -109 * height : 0);
+  prop(s, 'chart');
+  s.put('campaign_site_glasshouse', -0.419, 0.076, -0.334, 8, 0.041);
+  s.put('campaign_site_uplink', -0.684, 0.073, -0.324, 0, 0.027);
+  s.put('campaign_hall_base_ironbloom_press', 0.425, 0.076, -0.277, -7, 0.028);
+  s.put('campaign_site_ringCrane', 0.693, 0.076, -0.265, 23, 0.038);
+  for (const d of sides) {
+    for (let i = 0; i < 3; i++) s.put('rowHouses', d * (0.214 + 0.125 * i), 0.076, -0.504, 8 * d, 0.042);
+  }
   if (heel) {
-    const y = 0.147 + 0.455 * height;
-    s.put('auFilm_boot', -0.467, y, -0.14, -67, 0.789, height * 112);
-    rod(s, [-0.467, y, -0.14], [-0.397, 0.649, -0.391], 0.122, ink);
+    new Take(s).actor('orris', -0.435, 0.071 + height * 0.415, -0.198, -87, {
+      face: 'split',
+      nod: 26,
+      step: height * 9,
+      lean: height * 49,
+    });
   }
-  if (height > 0.004) {
-    for (let j = 0; j < 5; j++)
-      s.box(
-        -0.474 + 0.049 * j,
-        0.063 + height * (0.721 + 0.337 * Math.sin(j)),
-        0.093 + 0.018 * Math.sin(11 * j),
-        0.007,
-        0.007,
-        0.007,
-        gold
-      );
-  }
+  if (height > 0.004) s.fx('dust', -0.399, 0.088, 0.04, 0.092, 0.416, 0.033, height, 0);
 }
 function porcelain(s: StoryStage) {
   const { art, u } = s,
@@ -1941,18 +2193,17 @@ function porcelain(s: StoryStage) {
     }
     case 'w-pair': {
       taps(s, 0, false, false);
-      // Sunday flattens the last curled corner of the pencil map.
-      const arm: V = [-0.473 - 0.337 * v, 0.109 + 0.236 * v, -0.259];
-      rod(s, [-1.064, 0.339, -0.309], arm, 0.029, copper);
+      // Sunday lifts her pointer clear of the two district landmarks.
+      const arm: V = [-0.742 - 0.162 * v, 0.274 + 0.148 * v, -0.182];
+      rod(s, [-1.046, 0.339, -0.309], arm, 0.029, copper);
+      prop(s, 'pin', ...arm, 0, 0.729);
       rod(s, arm, [arm[0] + 0.129, arm[1] - 0.039, -0.243], 0.024, gold);
-      s.aim(-0.249 + 0.521 * v, 0.062, 0, 1.034 + 0.383 * Math.sin(v * Math.PI), 8 - 16 * v, 76 + 11 * v, 48);
+      s.aim(-0.372 + 0.747 * v, 0.09, -0.091, 0.801 + 0.552 * Math.sin(v * Math.PI), -12 + 25 * v, 46 - 17 * v, 44);
       break;
     }
     case 'w-heel': {
       const hit = pulse(u, 0.798, 0.137);
       taps(s, hit * 0.086);
-      s.put('auFilm_boot', -0.557, 0.193 - 0.041 * v, -0.389, -67, 0.793);
-      rod(s, [-0.557, 0.139, -0.389], [-0.559, 0.638, -0.497], 0.13, ink);
       s.aim(-0.442, 0.206, -0.052, 0.864 - 0.164 * v, -34 + 15 * v, 7);
       break;
     }
@@ -1964,11 +2215,15 @@ function porcelain(s: StoryStage) {
     }
     case 'w-switch': {
       const turn = ease(u, 0.181, 0.424);
-      s.box(-0.247, 0.334, -0.11, 0.533, 0.557, 0.241, turquoise);
+      prop(s, 'cabinet', -0.243, 0.321, -0.101);
       switchPanel(s, -0.066, 0.341, 0.044, turn);
-      const contact: V = [-0.067 + 0.093 * Math.cos(turn * Math.PI), 0.342, 0.148];
+      const contact = place(-0.066, 0.341, 0.093, 48 - 96 * turn, 0, 0, 0.111);
+      rod(s, [-0.486, 0.452, 0.026], [-0.486, 0.452, 0.127], 0.043, steel);
+      prop(s, 'pin', -0.486, 0.452, 0.127);
       rod(s, [-0.486, 0.452, 0.127], [-0.308, 0.341 + 0.097 * turn, 0.207], 0.032, copper);
       rod(s, [-0.308, 0.341 + 0.097 * turn, 0.207], contact, 0.025, gold);
+      prop(s, 'pin', -0.308, 0.341 + 0.097 * turn, 0.207, 0, 0.884);
+      prop(s, 'pin', ...contact, 0, 0.652);
       s.aim(-0.111, 0.339, 0.087, 0.749 - 0.171 * v, -28 + 31 * v, 7);
       break;
     }
@@ -1987,7 +2242,8 @@ function porcelain(s: StoryStage) {
     }
     case 'w-age': {
       a.actor('orris', 0.279, 0.058, -0.531, -29, { face: 'split', lean: 26, nod: 9, look: -24 + 9 * v });
-      s.box(-0.404, 1.617, 0, 0.162, 0.573, 0.238, turquoise);
+      for (const h of [1.424, 1.776]) rod(s, [-1.634, h, 0], [-0.623, h, 0], 0.056, copper);
+      prop(s, 'cabinet', -0.487, 1.617, 0);
       switchPanel(s, -0.329, 1.595, 0.131, 1);
       s.aim(-0.137, 1.644, 0.189, 1.326 - 0.364 * v, 26 - 21 * v, 9);
       break;
@@ -1995,7 +2251,7 @@ function porcelain(s: StoryStage) {
     case 'w-try': {
       const off = ease(u, 0.029, 0.16);
       const tapsAt = pulse(u, 0.393, 0.096) + pulse(u, 0.606, 0.096) + pulse(u, 0.803, 0.096);
-      s.box(-0.508, 0.331, -0.361, 0.574, 0.538, 0.174, turquoise);
+      prop(s, 'cabinet', -0.521, 0.333, -0.373);
       switchPanel(s, -0.447, 0.255, -0.236, 1 - off);
       taps(s, 0.146 * tapsAt, false, false);
       s.aim(-0.455 + 0.369 * v, 0.242 - 0.114 * v, 0, 0.827 + 0.534 * v, -26 + 17 * v, 11);
@@ -2017,7 +2273,9 @@ function porcelain(s: StoryStage) {
           const lift = ease(u, start, start + 0.06) * (1 - ease(u, start + 0.239, start + 0.312));
           prop(s, 'relay', x, 0.06, z);
           if (row === 0) {
-            s.box(x, 0.136 + 0.09 * lift, z - 0.023, 0.031, 0.038, 0.031, lift > 0.12 ? white : steel, 0.965 * lift);
+            rod(s, [x, 0.091, z - 0.023], [x, 0.116 + 0.09 * lift, z - 0.023], 0.011, steel);
+            prop(s, 'bulb', x, 0.127 + 0.09 * lift, z - 0.023);
+            if (lift > 0.03) s.fx('glow', x, 0.145 + 0.09 * lift, z - 0.023, 0.048, lift);
             rod(s, [x - 0.021, 0.096, z], [x + 0.023, 0.092 + lift * 0.052, z], 0.013, gold);
           }
         }
@@ -2064,10 +2322,15 @@ function vote(s: StoryStage) {
     case 'w-number': {
       const smooth = ease(u, 0.079, 0.466);
       s.box(0, 1.038, -0.351, 0.335, 2.019, 0.119, turquoise);
+      for (const d of sides) {
+        s.box(0.151 * d, 1.054, -0.285, 0.013, 2.024, 0.019, copper);
+        prop(s, 'pin', 0.124 * d, 1.372 + d * 0.092, -0.286, 0, 0.306);
+      }
       prop(s, 'ticket', 0, 1.361, -0.284, 0, 1, 0, 13);
       if (smooth < 0.982) s.put('auFilm_bird', 0.011, 1.379, -0.213, 11, 1 - smooth, 32, 14);
-      finger(s, [0.201, 1.128, 0.061], [0.027 + 0.088 * smooth, 1.384 - 0.047 * smooth, -0.203], ink);
-      s.aim(0, 1.364, -0.243, 0.448 - 0.127 * v, -22 + 14 * v, 6, 31);
+      const wrist = place(0, 0, 0, 129, 0.093 + 0.101 * smooth - 0.584, 1.344, -0.169 - 0.146);
+      a.actor('orris', 0.584, 0.061, 0.146, -129, { face: 'split', nod: 16, right: wrist });
+      s.aim(0.014, 1.363, -0.255, 0.539 - 0.19 * v, 19 - 14 * v, 5, 33);
       break;
     }
     case 'w-stay': {
@@ -2220,7 +2483,7 @@ function limousine(s: StoryStage) {
       for (const d of sides)
         for (let j = -3; j <= 3; j++) {
           const sidestep = ease(z, j - 1.574, j - 0.236);
-          prop(s, colors[(j + 3) % 3], d * (0.853 + 0.559 * sidestep), 1.067, j, -82 * d + 11 * v);
+          delegate(s, j + 3, d * (1.159 + 0.437 * sidestep), 0.072, j, -82 * d + 11 * v);
         }
       sweep(s, 0, z, 0, 0.078, 0, -18 + 19 * v);
       s.aim(0, 0.611, z, 2.364 + 0.541 * v, 6 - 12 * v, 7);
@@ -2248,9 +2511,13 @@ function held(s: StoryStage): StoryStage {
     reduced: true,
     put: s.put.bind(s),
     box: s.box.bind(s),
+    water: s.water.bind(s),
+    fx: s.fx.bind(s),
+    launch: s.launch.bind(s),
     aim: s.aim.bind(s),
     night: s.night.bind(s),
     orbit: s.orbit.bind(s),
+    planet: s.planet.bind(s),
     establish: s.establish.bind(s),
   };
 }

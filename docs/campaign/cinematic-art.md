@@ -15,9 +15,19 @@ The illustrated [storyboard](art/Review.html) is the reference library. The live
 - [Locations](../../src/engine/render/story/locations.ts) load a fresh copy of the authored mission, visit or Yard. Establishing shots look at the existing district. Close scenes have a clear foreground for the cast. [The company](../../src/engine/render/story/roles.ts) resolves both regular game models and [new geometry](../../src/assets/campaign/story/). The simulation never sees these actors.
 - [Playback](../../src/ui/campaignFilm.ts) borrows the game canvas and returns it to the field when the sequence closes. The first two casts can warm up during a mission. The [Pentad battle](../../src/ui/pentadOpening.ts) has its own handoff because the camera lands on the same map that the player will command.
 
+### Reusing gameplay assets
+
+Start with the [model library](../../src/assets/models.ts) and [cast lookup](../../src/engine/render/story/roles.ts). Use a whole model for ordinary action. For a gesture, a fourth segment in a model key such as `legend:chitin:first:tikClawL` selects an existing part. The scene supplies its joint transform. Reserve new geometry for subjects missing from the game, or add a close view to the same generator, as with the rain tree in [Kite](../../src/assets/campaign/story/kite.ts). Keep the tree, ropes, seat and child together through `kiteSwing` in both appearances.
+
+- Use [launch](../../src/engine/render/story/launch.ts) for parked, empty and departing pads. The pad and both stages follow the gameplay poses at the age of the flight. Keep the same origin, scale and departure direction for the camera and craft.
+- Use [water](../../src/engine/render/story/water.ts) for pools, channels and spills. The map water shader supplies the surface and foam. Floating props can follow the travelling crest using `storyCrestHeight`.
+- Place [effects](../../src/engine/render/story/effects.ts) at the physical source. The narration clock drives the emitters so a rewind reconstructs the same frame. Story particles live separately from the suspended match.
+- Use `planet` for a view of [Vesper](../../src/engine/render/homeworld.ts). The early world closes the sphere at the pole. After the Lift, the camera frames the Skirmish shell with its fault exposed.
+- Keep a visible hand connected to its owner. A close-up can crop the upper arm beyond the frame. Check that it stays there throughout the camera move. For automated machinery, show the working linkage, as in the press that stamps the case.
+
 ### Reviewing a change
 
-Run `bun run test tests/campaignEngineFilm.test.ts tests/campaignFilmCanvas.test.ts tests/campaignStoryBells.test.ts`. The tests sample every recording through each cut, check model references, motion and camera transforms, and check that the canvas returns to its original parent. Inspect the first, middle and last moments of a changed shot in the screening room. Watch for obstructions, sliding feet, hands missing their props and the precise onset of the sound effects.
+Run `bun run test tests/campaignEngineFilm.test.ts tests/campaignStoryMotion.test.ts tests/campaignStoryEffects.test.ts tests/campaignStoryWater.test.ts tests/campaignFilmCanvas.test.ts tests/campaignStoryBells.test.ts`. The tests sample every recording through each cut, check model references, motion and camera transforms, and check that the canvas returns to its original parent. Inspect the first, middle and last moments of a changed shot in the screening room. Watch for obstructions, sliding feet, hands missing their props and the precise onset of the sound effects.
 
 ## At the editing desk
 

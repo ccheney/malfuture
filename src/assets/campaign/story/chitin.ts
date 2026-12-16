@@ -1,3 +1,5 @@
+import { VERTEX_STRIDE, SPIN_PART } from '../../../engine/meshBuilder.js';
+import { chitinWorks } from '../homes/chitin.js';
 import { C } from '../../buildings/chitin/palette.js';
 import { Cuticle, sides } from '../../units/chitin/anatomy.js';
 import {
@@ -8,12 +10,10 @@ import {
   ink,
   install,
   iron,
-  light,
-  mint,
   paint,
   porcelain,
   steel,
-  type Workshop,
+  Workshop,
 } from '../../environment/workshop.js';
 import type { MaterialDef, ModelMap } from '../../models.js';
 
@@ -50,38 +50,28 @@ function cast(make: Recipe) {
   };
 }
 
-function faces(m: Cuticle, large: boolean) {
+function faces(m: Cuticle) {
   m.sac(0, 0, 0, 0.37, 0.31, 0.34, C.seam, plum, 10);
-  m.scute(0, 0.13, -0.09, 0.42, 0.24, 0.36, large ? plum : C.ridge, plum);
+  m.scute(0, 0.13, -0.09, 0.42, 0.24, 0.36, plum, plum);
   for (const d of sides) {
     m.sac(d * 0.21, 0.046, 0.221, 0.158, 0.132, 0.101, coal, coal, 8);
     m.scale(d * 0.31, -0.12, -0.14, d * 0.92, 0.14, 0.3, 0.15, plum, C.plate);
     for (let i = 0; i < 3; i++)
-      m.thorn(d * (0.18 + i * 0.054), 0.24 - i * 0.04, -0.11, 0.045, d * 0.08, large ? 0.16 : 0.05, -0.17, C.horn);
+      m.thorn(d * (0.18 + i * 0.054), 0.24 - i * 0.04, -0.11, 0.045, d * 0.08, 0.16, -0.17, C.horn);
   }
   m.sac(0, -0.13, 0.27, 0.17, 0.071, 0.096, coal, C.throat, 6);
 }
-function shell(m: Cuticle, big: boolean) {
-  m.sac(0, -0.02, -0.25, big ? 0.72 : 0.46, 0.32, 0.92, C.throat, plum, 8);
+function shell(m: Cuticle) {
+  m.sac(0, -0.02, -0.25, 0.72, 0.32, 0.92, C.throat, plum, 8);
   for (let i = 0; i < 5; i++) {
     const z = 0.33 - i * 0.284,
       v = 1 - i * 0.075;
-    m.scute(
-      0,
-      0.17 + Math.sin(i * 0.8) * 0.093,
-      z,
-      (big ? 0.91 : 0.54) * v,
-      big ? 0.34 : 0.19,
-      0.38,
-      i % 2 ? C.plate : C.ridge,
-      plum
-    );
+    m.scute(0, 0.17 + Math.sin(i * 0.8) * 0.093, z, 0.91 * v, 0.34, 0.38, i % 2 ? C.plate : C.ridge, plum);
     for (const d of sides) {
-      m.sac(d * (big ? 0.48 : 0.32) * v, 0.026, z, 0.075, 0.086, 0.135, C.horn, i === 0 ? C.gold : C.bone, 5);
-      if (big) m.scale(d * 0.49, -0.18, z, d * 1.52, 0.27, 0.53, 0.33, plum, C.plate);
+      m.sac(d * 0.48 * v, 0.026, z, 0.075, 0.086, 0.135, C.horn, i === 0 ? C.gold : C.bone, 5);
+      m.scale(d * 0.49, -0.18, z, d * 1.52, 0.27, 0.53, 0.33, plum, C.plate);
     }
   }
-  if (!big) return;
   m.sac(0, 0.4, -0.19, 0.906, 0.53, 1.03, plum, C.plate, 12);
   m.scute(0, 0.62, 0.08, 0.963, 0.37, 0.867, C.ridge, plum);
   for (const d of sides) {
@@ -206,68 +196,12 @@ function toe(m: Cuticle) {
   m.stem(path, [jade, jade, fern, fern, fern, fern, jade, jade, gold], 7);
 }
 function castMembers(add: (key: string, build: Recipe) => void) {
-  add('mantis', (m) => shell(m, false));
-  add('oracle', (m) => shell(m, true));
-  add('mask', (m) => faces(m, false));
-  add('queen', (m) => faces(m, true));
+  add('oracle', shell);
+  add('queen', faces);
   add('citron', (m) => {
     m.sac(0, 0, 0, 0.145, 0.103, 0.085, C.gold, C.sun, 9);
     m.sac(0, 0, 0.076, 0.032, 0.059, 0.012, C.throat, coal, 7);
     m.sac(-0.047, 0.038, 0.073, 0.026, 0.024, 0.014, C.gleam, C.gleam, 5);
-  });
-  add('feeler', (m) => {
-    m.stem(
-      [
-        [0, 0, 0, 0.042],
-        [0, 0.17, 0.06, 0.026],
-        [0, 0.53, 0.11, 0.016],
-      ],
-      [plum, gold],
-      6
-    );
-    m.sac(0, 0.547, 0.113, 0.063, 0.069, 0.06, C.gold, C.sun, 8);
-  });
-  add('femur', (m) => {
-    m.stem(
-      [
-        [0, 0, -0.04, 0.077],
-        [0, 0.03, 0.29, 0.136],
-        [0, 0.04, 0.77, 0.091],
-        [0, 0, 1, 0.07],
-      ],
-      [C.seam, plum, C.plate],
-      7
-    );
-    m.sac(0, 0, 0.97, 0.145, 0.147, 0.121, C.horn, gold, 6);
-    m.scute(0, 0.096, 0.46, 0.133, 0.094, 0.35, C.ridge, plum);
-  });
-  add('tibia', (m) => {
-    m.stem(
-      [
-        [0, 0, 0, 0.085],
-        [0, 0, 0.23, 0.077],
-        [0, 0, 0.84, 0.038],
-        [0, 0, 0.93, 0.054],
-        [0, 0, 1.005, 0],
-      ],
-      [plum, C.seam, C.plate, pearl],
-      6
-    );
-    m.thorn(0, 0, 0.86, 0.021, 0, 0.042, 0.107, C.horn);
-  });
-  add('claw', (m) => {
-    m.stem(
-      [
-        [0, 0, 0, 0.113],
-        [0, -0.046, 0.37, 0.147],
-        [0, -0.03, 0.72, 0.096],
-        [0, 0.027, 0.876, 0.075],
-        [0, 0.17, 1, 0],
-      ],
-      [plum, C.plate, plum, C.bone],
-      6
-    );
-    for (let j = 0; j < 3; j++) m.thorn(0, 0.02, 0.41 + j * 0.129, 0.045, 0, 0.157, -0.05, C.ivory);
   });
   add('whiteLeg', (m) =>
     m.stem(
@@ -301,6 +235,131 @@ function castMembers(add: (key: string, build: Recipe) => void) {
   });
 }
 
+// Grip centre is the origin. Four fingers pass under the webbing and
+// curl back over the edge opposite the thumb. The cuff is the wrist pivot.
+function clasp(m: Cuticle, d: number) {
+  m.sac(0.069 * d, -0.006, -0.004, 0.053, 0.076, 0.048, skin, ochre, 14);
+  m.stem(
+    [
+      [0.086 * d, 0, -0.008, 0.046],
+      [0.109 * d, 0, 0, 0.049],
+      [0.134 * d, 0, 0, 0.052],
+    ],
+    skin,
+    12
+  );
+  for (let j = 0; j < 4; j++) {
+    const y = 0.041 - j * 0.03,
+      r = 0.0148 - (j === 3 ? 0.002 : 0),
+      bend = j === 3 ? 0.049 : 0.057;
+    m.stem(
+      [
+        [d * 0.069, y, -0.027, r * 1.43],
+        [d * 0.021, y + 0.004, -0.032, r * 1.11],
+        [-0.031 * d, y, -0.031, r],
+        [-d * bend, y, -0.014, r],
+        [-d * bend, y, 0.012, r],
+        [-0.036 * d, y - 0.003, 0.031, r * 0.88],
+        [-0.013 * d, y - 0.004, 0.031, 0.008],
+      ],
+      [skin, skin, skin, ochre, ochre, skin],
+      9
+    );
+    for (const x of [-bend, 0.026]) m.sac(d * x, y, x > 0 ? -0.032 : 0, 0.016, r, 0.016, skin, skin, 9);
+    m.sac(-0.024 * d, y - 0.002, 0.042, 0.011, 0.008, 0.003, ochre, C.bone, 8);
+  }
+  m.stem(
+    [
+      [0.072 * d, -0.015, 0.018, 0.027],
+      [0.05 * d, 0.026, 0.043, 0.024],
+      [0.017 * d, 0.051, 0.046, 0.018],
+      [-0.017 * d, 0.042, 0.042, 0.016],
+      [-0.023 * d, 0.038, 0.041, 0],
+    ],
+    [skin, skin, ochre, skin],
+    10
+  );
+  m.sac(-0.008 * d, 0.048, 0.059, 0.012, 0.01, 0.004, ochre, C.bone, 8);
+  for (let j = 0; j < 4; j++) {
+    const radius = 0.064 - 0.003 * j;
+    m.addPrism(d * (0.119 + 0.012 * j), 0, 0, 16, radius, radius, 0.014, {
+      ...[metal, coal, gold, coal][j],
+      axis: 'x',
+    });
+  }
+}
+function rigging(add: (name: string, make: Recipe) => void) {
+  for (const d of sides) add(d === 1 ? 'claspR' : 'claspL', (m) => clasp(m, d));
+  add('webbing', (m, w) => {
+    for (let j = 0; j < 17; j++) w.addBeveledBox(0, 0.101 + j * 0.202, 0, 0.073, 0.203, 0.014, 0.001, ochre);
+    for (const d of sides) {
+      w.box(d * 0.032, 1.718, 0, 0.006, 3.43, 0.016, rust);
+      for (let i = 0; i < 46; i++) w.plate(d * 0.024, 0.038 + i * 0.074, 0.0076, 0.002, 0.026, honey);
+    }
+    for (let i = 0; i < 8; i++) w.plate(0, 0.227 + i * 0.38, 0.0079, 0.036, 0.009, charcoal);
+    w.addBeveledBox(0, 0.063, 0.011, 0.074, 0.134, 0.013, 0.004, rust);
+    for (const d of sides) w.beam([-0.027, 0.019 + d * 0.004, 0.018], [0.027, 0.086 + d * 0.004, 0.018], 0.003, honey);
+    w.addCylinder(0, 0.112, 0.019, 0.012, 0.012, 0.004, 12, { ...brass, axis: 'z' });
+  });
+  add('weight', (m, w) => {
+    m.stem(
+      [
+        [-0.061, -0.164, 0, 0.022],
+        [-0.061, -0.008, 0, 0.019],
+        [-0.047, 0.011, 0, 0.016],
+        [0.047, 0.011, 0, 0.016],
+        [0.061, -0.008, 0, 0.019],
+        [0.061, -0.164, 0, 0.022],
+      ],
+      metal,
+      9
+    );
+    w.addCylinder(0, -0.129, 0, 0.035, 0.035, 0.172, 14, { ...ink, axis: 'x' });
+    w.drum(0, -0.179, 0, 0.114, 0.106, brass, 16, 0.143);
+    m.sac(0, -0.27, 0, 0.173, 0.148, 0.173, rust, gold, 20);
+    for (let j = 0; j < 4; j++) m.rim(0, -0.208 - j * 0.041, 0, 0.183, 0.026, 0.021, j === 1 ? gold : metal, 24);
+    w.drum(0, -0.395, 0, 0.104, 0.029, ink, 16);
+  });
+  add('pull', (m, w) => {
+    for (const d of sides) {
+      w.addCylinder(0, 0.283 * d, -0.052, 0.086, 0.089, 0.143, 16, { ...steel, axis: 'z' });
+      w.addCylinder(0, 0.283 * d, 0.024, 0.061, 0.063, 0.038, 16, { ...brass, axis: 'z' });
+    }
+    m.stem(
+      [
+        [0, -0.284, 0, 0.052],
+        [0, -0.284, 0.067, 0.049],
+        [0, -0.244, 0.117, 0.048],
+        [0, 0.244, 0.117, 0.048],
+        [0, 0.284, 0.067, 0.049],
+        [0, 0.284, 0, 0.052],
+      ],
+      gold,
+      12
+    );
+    for (let i = -4; i <= 4; i++) w.drum(0, i * 0.048, 0.117, 0.053, 0.032, iron, 14);
+  });
+  add('locker', (m, w) => {
+    w.addBeveledBox(0, 1.162, 0, 3.741, 2.32, 0.321, 0.044, iron);
+    for (let i = -1; i <= 1; i++) {
+      const x = i * 1.231;
+      w.addBeveledBox(x, 1.17, 0.155, 1.19, 2.17, 0.05, 0.014, glass);
+      for (const d of sides) {
+        w.plate(x + d * 0.534, 1.172, 0.181, 0.008, 2.06, steel);
+        w.addBeveledBox(x - 0.592, 1.166 + d * 0.74, 0.179, 0.053, 0.167, 0.046, 0.009, steel);
+      }
+      for (let j = 0; j < 5; j++) {
+        w.plate(x, 2.099 - j * 0.053, 0.182, 0.656, 0.038, ink);
+        w.box(x, 2.11 - j * 0.053, 0.19, 0.664, 0.014, 0.031, steel, 0, 0, 0.26);
+      }
+      w.addBeveledBox(x + 0.428, 1.138, 0.199, 0.098, 0.348, 0.058, 0.012, iron);
+      w.addCylinder(x + 0.428, 1.242, 0.244, 0.039, 0.039, 0.064, 12, { ...brass, axis: 'z' });
+      w.plate(x + 0.428, 1.092, 0.231, 0.064, 0.021, amber);
+      for (let j = 0; j < 9; j++)
+        m.sac(x + 0.475 * Math.cos(j * 2.26), 1.56 - 0.116 * j, 0.184, 0.008, 0.016, 0.009, metal, ice, 5);
+    }
+  });
+}
 function hand(m: Cuticle, d: number) {
   m.sac(0, -0.06, 0, 0.064, 0.089, 0.036, skin, ochre, 9);
   m.sac(d * 0.041, -0.07, 0.014, 0.035, 0.049, 0.025, skin, ochre, 7);
@@ -332,17 +391,7 @@ function hand(m: Cuticle, d: number) {
   m.addPrism(0, -0.285, 0, 9, 0.069, 0.088, 0.35, coal);
   m.rim(0, -0.118, 0, 0.075, 0.026, 0.036, metal);
 }
-function goggles(m: Cuticle) {
-  for (const d of sides) {
-    const x = d * 0.052;
-    m.addPrism(x, 0, 0, 12, 0.054, 0.06, 0.048, { ...coal, axis: 'z' });
-    m.addPrism(x, 0, 0.031, 12, 0.049, 0.05, 0.016, { ...gold, axis: 'z' });
-    m.addPrism(x, 0, 0.04, 12, 0.043, 0.043, 0.004, { ...jade, axis: 'z' });
-    m.sac(x - 0.012, 0.011, 0.044, 0.021, 0.007, 0.002, ice, pearl);
-  }
-  m.thorn(-0.09, 0.024, 0.042, 0.007, 0.016, 0.006, 0.008, C.gleam);
-}
-function nim(m: Cuticle, elder: boolean) {
+function elder(m: Cuticle) {
   m.sac(0, 0, 0, 0.124, 0.164, 0.132, skin, ochre, 12);
   m.sac(0, -0.068, 0.051, 0.085, 0.092, 0.086, skin, skin, 9);
   m.stem(
@@ -363,42 +412,26 @@ function nim(m: Cuticle, elder: boolean) {
     C.throat,
     4
   );
-  m.sac(0, 0.09, -0.034, 0.139, 0.112, 0.162, elder ? metal : red, elder ? pearl : red, 12);
+  m.sac(0, 0.09, -0.034, 0.139, 0.112, 0.162, metal, pearl, 16);
   m.sac(0, -0.157, 0, 0.062, 0.092, 0.068, skin, skin, 8);
   m.sac(0, -0.334, -0.055, 0.269, 0.172, 0.149, coal, plum, 9);
   m.rim(0, -0.203, -0.013, 0.13, 0.036, 0.079, metal, 12);
   for (const d of sides) {
     m.sac(d * 0.114, -0.029, 0.01, 0.026, 0.037, 0.019, skin, skin);
-    if (elder) {
-      m.stem(
-        [
-          [d * 0.028, 0.002, 0.131, 0.004],
-          [d * 0.051, 0.011, 0.119, 0.006],
-          [d * 0.082, 0.007, 0.095, 0.003],
-        ],
-        coal
-      );
-      m.thorn(d * 0.072, -0.004, 0.11, 0.003, d * 0.028, -0.007, -0.028, charcoal);
-      for (let i = 0; i < 4; i++)
-        m.sac(d * (0.062 + i * 0.017), 0.116 - 0.024 * i, 0.032, 0.038, 0.064, 0.071, metal, pearl, 7);
-    } else
-      m.stem(
-        [
-          [d * 0.09, 0.024, 0.104, 0.022],
-          [d * 0.122, 0.012, 0.018, 0.019],
-          [d * 0.071, 0, -0.118, 0.019],
-        ],
-        coal
-      );
+    m.stem(
+      [
+        [d * 0.028, 0.002, 0.131, 0.004],
+        [d * 0.051, 0.011, 0.119, 0.006],
+        [d * 0.082, 0.007, 0.095, 0.003],
+      ],
+      coal
+    );
+    m.thorn(d * 0.072, -0.004, 0.11, 0.003, d * 0.028, -0.007, -0.028, charcoal);
+    for (let i = 0; i < 4; i++)
+      m.sac(d * (0.062 + i * 0.017), 0.116 - 0.024 * i, 0.032, 0.038, 0.064, 0.071, metal, pearl, 7);
   }
-  if (elder) {
-    for (let i = 0; i < 8; i++)
-      m.sac(0.123 + 0.02 * Math.sin(i * 2), -0.049 - i * 0.036, -0.089, 0.043, 0.037, 0.055, metal, pearl, 7);
-  } else {
-    const g = new Cuticle();
-    goggles(g);
-    m.merge(g, 0, 0.009, 0.122);
-  }
+  for (let i = 0; i < 8; i++)
+    m.sac(0.123 + 0.02 * Math.sin(i * 2), -0.049 - i * 0.036, -0.089, 0.043, 0.037, 0.055, metal, pearl, 7);
 }
 function hood(m: Cuticle) {
   m.sac(0, 0, 0, 0.205, 0.235, 0.19, coal, plum, 10);
@@ -413,8 +446,7 @@ function hood(m: Cuticle) {
 function mine(add: (name: string, make: Recipe) => void) {
   add('left', (m) => hand(m, 1));
   add('right', (m) => hand(m, -1));
-  add('nim', (m) => nim(m, false));
-  add('elder', (m) => nim(m, true));
+  add('elder', elder);
   add('hood', hood);
   add('enamel', (m) => {
     m.rim(0, 0, 0, 1.2, 0.27, 0.23, coal, 28, 0.88);
@@ -472,24 +504,20 @@ function mine(add: (name: string, make: Recipe) => void) {
   });
 }
 function utensils(add: (name: string, make: Recipe) => void) {
-  add('cup', (m, w) => {
-    w.drum(0, 0.067, 0, 0.43, 0.117, iron, 16);
-    m.rim(0, 0.58, 0, 0.45, 0.054, 0.521, metal, 16, 0.45, plum);
-    m.rim(0, 0.595, 0, 0.469, 0.059, 0.044, pearl, 16, 0.469, gold);
-    m.rim(0, 0.139, 0, 0.32, 0.013, 0.014, metal, 16);
-    m.stem(
-      [
-        [0.415, 0.481, 0, 0.039],
-        [0.67, 0.49, 0, 0.048],
-        [0.685, 0.222, 0, 0.041],
-        [0.425, 0.157, 0, 0.042],
-      ],
-      metal,
-      6
-    );
-  });
   add('spoon', (m) => {
-    m.sac(0, 0, 0, 0.114, 0.037, 0.165, metal, pearl, 10);
+    m.sac(0, 0, 0, 0.114, 0.037, 0.165, metal, pearl, 20);
+    m.rim(0, 0.027, 0, 0.104, 0.014, 0.012, pearl, 24, 0.153);
+    for (const d of sides)
+      m.stem(
+        [
+          [0.014 * d, 0.068, 0.269, 0.004],
+          [0.014 * d, 0.092, 0.732, 0.004],
+          [0.026 * d, 0.11, 0.926, 0.004],
+        ],
+        gold,
+        6
+      );
+    m.sac(0, 0.126, 0.927, 0.021, 0.007, 0.026, gold, ice, 9);
     m.sac(0, 0.03, -0.013, 0.073, 0.013, 0.1, metal, metal, 8);
     m.stem(
       [
@@ -503,18 +531,19 @@ function utensils(add: (name: string, make: Recipe) => void) {
       7
     );
   });
-  add('radio', (m, w) => {
-    w.course(0, 0, 0, 1.09, 0.77, 0.45, 0.074, copper);
-    for (let i = 0; i < 8; i++) w.plate(-0.416 + i * 0.065, 0.385, 0.227, 0.043, 0.547, ink);
-    for (const y of [0.235, 0.54]) w.addPrism(0.291, y, 0.237, 9, 0.107, 0.125, 0.09, { ...brass, axis: 'z' });
-    w.plate(0.282, 0.39, 0.229, 0.263, 0.033, mint);
-    w.mast(-0.35, 0.76, 0, 0.78, light);
-  });
   add('orb', (m, w) => {
     m.sac(0, 0, 0, 0.94, 0.59, 0.967, C.bone, pearl, 14);
     w.drum(0, 0.391, 0, 0.845, 0.27, iron, 14);
     m.rim(0, 0.544, 0, 0.84, 0.145, 0.089, gold, 14);
-    w.drum(0, 0.551, 0, 0.682, 0.04, glass, 14);
+    w.drum(0, 0.551, 0, 0.682, 0.04, glass, 24);
+    for (let j = 0; j < 24; j++) {
+      const a = (j * Math.PI) / 12,
+        x = Math.sin(a),
+        z = Math.cos(a);
+      w.drum(x * 0.756, 0.549, z * 0.756, 0.025, 0.014, j % 3 ? iron : ice, 8);
+      w.box(x * 0.628, 0.577, z * 0.628, 0.012, 0.013, j % 4 ? 0.049 : 0.099, brass, a);
+    }
+    m.rim(0, 0.581, 0, 0.478, 0.009, 0.014, ice, 32);
     for (let j = 0; j < 9; j++)
       m.sac(
         0.91 * Math.cos(j * 0.699),
@@ -530,9 +559,6 @@ function utensils(add: (name: string, make: Recipe) => void) {
   });
   add('egg', (m) => m.sac(0, 0, 0, 0.49, 0.62, 0.49, pearl, C.ivory, 14));
   add('moon', (m) => m.sac(0, 0, 0, 1, 1, 1, gold, C.sun, 20));
-  add('glow', (m) => m.sac(0, 0, 0, 1, 1, 1, C.acid, C.lime, 6));
-  add('ripple', (m) => m.rim(0, 0, 0, 1, 0.019, 0.012, ice, 24));
-  add('drop', (m) => m.sac(0, 0, 0, 0.81, 1.13, 0.81, metal, ice, 7));
   add('fish', (m) => {
     m.sac(0, 0, 0, 0.11, 0.19, 0.36, metal, ice, 6);
     for (const d of sides) m.thorn(0, 0, -0.27, 0.075, 0, d * 0.19, -0.21, pearl);
@@ -543,7 +569,22 @@ function utensils(add: (name: string, make: Recipe) => void) {
     m.stem(path, ochre, 5);
   });
   add('mail', (m, w) => {
-    w.box(0, 0, 0, 1.02, 0.046, 0.657, porcelain);
+    w.addBeveledBox(0, 0, 0, 1.02, 0.046, 0.657, 0.012, porcelain);
+    m.addTriangle(
+      [-0.492, 0.027, -0.305],
+      [0, 0.027, 0.085],
+      [0.492, 0.027, -0.305],
+      null,
+      null,
+      null,
+      C.ivory,
+      [0, 1, 0]
+    );
+    for (let j = 0; j < 15; j++) w.plate(-0.45 + 0.067 * j, 0.024, 0.283, 0.034, 0.016, j % 2 ? iron : copper, true);
+    w.plate(0.378, 0.028, -0.189, 0.16, 0.138, iron, true);
+    w.plate(0.378, 0.03, -0.189, 0.131, 0.115, brass, true);
+    m.rim(0, 0.052, 0.076, 0.081, 0.012, 0.017, rust, 18);
+    for (let j = -1; j <= 1; j++) w.plate(j * 0.024, 0.045, 0.077, 0.009, 0.073 - Math.abs(j) * 0.03, brass, true);
     for (const d of sides) w.beam([0, 0.028, 0.076], [0.511 * d, 0.028, -0.309], 0.019, copper);
     w.drum(0, 0.031, 0.076, 0.089, 0.024, red);
   });
@@ -566,75 +607,25 @@ function utensils(add: (name: string, make: Recipe) => void) {
 }
 
 function scenery(add: (name: string, make: Recipe) => void) {
-  add('arch', (m, w) => {
-    m.rib(0, 3.25, 0, 4.89, 0.41);
-    for (const d of sides) {
-      m.stem(
-        [
-          [3.41 * d, 0, 0.13, 0.76],
-          [3 * d, 2.79, 0.2, 0.52],
-          [2.21 * d, 4.21, 0, 0.36],
-          [0, 4.81, 0, 0.3],
-        ],
-        [C.shell, plum, C.plate],
-        8
-      );
-      m.stem(
-        [
-          [2.93 * d, 0, 0.21, 0.062],
-          [2.72 * d, 2.71, 0.36, 0.034],
-          [1.96 * d, 3.99, 0.28, 0.032],
-          [0, 4.56, 0.26, 0.026],
-        ],
-        gold,
-        5
-      );
-      for (let i = 0; i < 4; i++) {
-        const x = (2.211 - i * 0.51) * d;
-        m.thorn(x, 4.52 - 0.14 * (3 - i), 0.14, 0.107, 0, -0.61 + 0.072 * i, 0.02, C.bone);
-      }
-      m.gem(2.89 * d, 0.049, 0.79, 0.234, 1.18, rust, C.gold, C.sun);
-      w.drum(3.04 * d, 0.024, 0.63, 0.73, 0.24, iron, 7, 0.78);
-    }
-  });
-  add('stone', (m, w) => {
-    w.drum(0, 0.17, 0, 1.69, 0.52, C.earth, 9, 2.14, 0.91);
-    m.sac(0, 0.57, 0, 1.81, 0.72, 1.53, C.shell, C.loam, 7);
-    m.sac(-0.76, 0.78, -0.19, 0.93, 0.957, 1.03, C.earth, C.plate, 6);
-  });
-  add('bed', (m, w) => {
-    w.drum(0, -0.02, 0, 1.34, 0.18, jade, 10, 1.43, 0.76);
-    m.rim(0, 0.105, 0, 1.24, 0.104, 0.145, fern, 12, 0.92);
-    for (let i = 0; i < 8; i++) {
-      const a = i * 0.7854;
-      m.hook(
-        Math.cos(a) * 1.19,
-        0.021,
-        Math.sin(a) * 0.87,
-        1.57 - a,
-        0.074,
-        0.31 + 0.067 * Math.cos(a * 3),
-        0.31,
-        jade,
-        C.acid
-      );
-    }
-    m.gem(-0.54, 0.04, -0.681, 0.156, 0.667, rust, C.gold, C.sun);
-  });
-  add('shoot', (m) => {
-    for (const d of sides) m.hook(d * 0.04, 0, 0, d * 1.25, 0.081, 0.49, 0.25, jade, C.lime);
-    m.gem(0, 0, 0, 0.115, 0.68, jade, C.acid, C.lime, 0.058);
-  });
-  add('door', (m, w) => {
-    w.course(0, 0, 0, 4.97, 5.48, 0.42, 0.151, glass);
-    for (const d of sides) {
-      w.box(d * 2.26, 2.7, 0.183, 0.17, 5.42, 0.172, steel);
-      for (let j = 0; j < 5; j++) w.box(d * 1.02, 0.67 + j * 0.96, 0.231, 2.34, 0.145, 0.139, iron, 0, -d * 0.34);
-      w.box(d * 2.23, 2.26, 0.35, 0.17, 0.56, 0.171, brass);
-    }
-    w.plate(0, 4.82, 0.215, 1.18, 0.117, amber);
-  });
   add('signal', (m, w) => {
+    w.addBeveledBox(0, 0.426, 0, 1.37, 0.106, 1.73, 0.034, steel);
+    w.addBeveledBox(0, 0.363, 0.824, 1.354, 0.107, 0.596, 0.027, iron);
+    for (const d of sides) {
+      w.addCylinder(0.655 * d, 0.083, -0.146, 0.162, 0.162, 0.17, 16, { ...copper, axis: 'x' });
+      w.box(d * 0.711, 0.116, -0.619, 0.094, 0.123, 1.124, steel);
+      for (let j = 0; j < 13; j++) w.box(d * 0.648, -0.17, -0.627 + j * 0.083, 0.052, 0.148, 0.035, ink);
+      for (const y of [-0.296, 0.262])
+        w.addCylinder(d * 0.533, y, 0.762, 0.041, 0.041, 0.056, 7, { ...steel, axis: 'z' });
+    }
+    for (let i = 0; i < 19; i++) {
+      const a = (2 * Math.PI * i) / 19;
+      w.addCylinder(0.416 * Math.cos(a), 0.416 * Math.sin(a), 0.96, 0.016, 0.016, 0.031, 7, { ...ink, axis: 'z' });
+    }
+    w.addCylinder(0.51, 0.143, 0.754, 0.044, 0.044, 0.068, 12, { ...red, axis: 'z' });
+    w.addCylinder(0, 0, 1.119, 0.224, 0.234, 0.021, 24, { ...coal, axis: 'z' });
+    w.addCylinder(0, 0, 1.131, 0.173, 0.186, 0.019, 24, { ...glass, axis: 'z' });
+    m.sac(-0.051, 0.063, 1.147, 0.056, 0.032, 0.012, ice, C.gleam, 12);
+
     w.course(0, -0.38, 0, 1.27, 0.76, 1.49, 0.147, iron);
     w.addPrism(0, 0, 0.821, 14, 0.47, 0.39, 0.263, { ...brass, axis: 'z' });
     w.addPrism(0, 0, 0.98, 14, 0.396, 0.407, 0.156, { ...ink, axis: 'z' });
@@ -664,13 +655,71 @@ function scenery(add: (name: string, make: Recipe) => void) {
     }
     for (let i = 0; i < 6; i++) w.box(0, 1.56 + i * 0.49, -7.06, 3.44, 0.051, 0.086, steel);
   });
-  add('plate', (m, w) => {
+  add('dish', (m, w) => {
     w.drum(0, 0.1, 0, 2.46, 0.17, copper, 24);
     w.drum(0, 0.191, 0, 2.36, 0.028, brass, 24);
     m.rim(0, 0.214, 0, 2.18, 0.047, 0.009, coal, 24);
     for (let i = 0; i < 18; i++) {
       const a = (i * Math.PI) / 9;
       w.drum(2.27 * Math.cos(a), 0.215, 2.27 * Math.sin(a), 0.051, 0.062, iron, 6);
+    }
+  });
+  add('hinge', (m, w) => {
+    w.addCylinder(0, 0, 0, 0.081, 0.081, 0.658, 18, { ...iron, axis: 'x' });
+    for (const d of sides) {
+      w.addCylinder(d * 0.246, 0, 0, 0.101, 0.101, 0.129, 18, { ...brass, axis: 'x' });
+      w.addBeveledBox(d * 0.247, -0.074, 0.096, 0.122, 0.071, 0.194, 0.016, copper);
+      w.addCylinder(d * 0.335, 0, 0, 0.047, 0.047, 0.051, 10, { ...steel, axis: 'x' });
+    }
+  });
+  add('ramp', (m, w) => {
+    w.addBeveledBox(0, 0, 0, 6, 0.092, 1.82, 0.026, iron);
+    for (let i = -5; i <= 5; i++) {
+      w.addBeveledBox(i * 0.536, 0.041, 0, 0.524, 0.028, 1.623, 0.011, steel);
+      for (const d of sides) w.drum(0.536 * i, 0.057, d * 0.719, 0.026, 0.009, brass, 8);
+    }
+    for (const d of sides) w.addBeveledBox(0, 0.072, d * 0.846, 6, 0.138, 0.068, 0.017, copper);
+  });
+  add('ceiling', (m, w) => {
+    w.addBeveledBox(0, 0.361, 0, 7.461, 0.598, 4.241, 0.086, C.earth);
+    for (let j = -3; j <= 3; j++) {
+      w.addBeveledBox(j * 1.041, 0.107, 0, 1.024, 0.142, 4.226, 0.033, j % 2 ? C.shell : C.loam);
+      for (const d of sides) w.addBeveledBox(j * 1.041, 0.019, d * 1.386, 1.041, 0.076, 0.169, 0.026, iron);
+      w.addBeveledBox(j * 1.041, 0.237, 2.124, 0.949, 0.059, 0.023, 0.009, copper);
+      for (let k = -1; k < 2; k++) w.drum(j * 1.041 + k * 0.361, -0.018, 1.386, 0.041, 0.044, brass, 7);
+    }
+  });
+  add('casement', (m, w) => {
+    w.addBeveledBox(0, 0, 0, 2.076, 1.472, 0.098, 0.022, iron);
+    for (const d of sides) {
+      w.addBeveledBox(d * 0.484, 0, 0.042, 0.896, 1.238, 0.054, 0.023, glass);
+      w.addBeveledBox(0, 0.649 * d, 0.103, 2.126, 0.122, 0.224, 0.021, brass);
+      w.addBeveledBox(d * 0.971, 0, 0.089, 0.094, 1.315, 0.137, 0.012, steel);
+      for (let i = 0; i < 3; i++) w.box(d * 0.692, -0.132 + i * 0.113, 0.075, 0.384, 0.019, 0.011, metal, 0, 0, 0.673);
+      for (let i = 0; i < 8; i++)
+        w.plate(d * (0.096 + i * 0.102), -0.508, 0.072, 0.087, 0.177 + 0.109 * Math.cos(i * 2.91), iron);
+    }
+    w.addBeveledBox(0, 0, 0.108, 0.049, 1.293, 0.041, 0.012, brass);
+  });
+  add('fold', (m, w) => {
+    w.addBeveledBox(0, 0, 0, 0.304, 0.018, 0.668, 0.006, honey);
+    for (const d of sides) {
+      w.addBeveledBox(0, 0.009, d * 0.307, 0.304, 0.004, 0.007, 0.001, rust);
+      w.addBeveledBox(0, 0.011, d * 0.274, 0.304, 0.005, 0.016, 0.001, ochre);
+      for (let j = -2; j <= 2; j++) w.drum(j * 0.051, 0.012, d * 0.285, 0.004, 0.007, charcoal, 6);
+    }
+    for (let j = 0; j < 6; j++)
+      w.plate(-0.117 + j * 0.046, 0.0097, 0.051 * Math.cos(j), 0.002, 0.273 - 0.125 * Math.cos(j * 4.31), gold, true);
+  });
+  add('readingTable', (m, w) => {
+    w.addBeveledBox(0, -0.024, 0, 6.72, 0.143, 4.47, 0.056, charcoal);
+    for (let j = -3; j <= 3; j++) {
+      w.addBeveledBox(0, 0.04, 0.621 * j, 6.463, 0.026, 0.616, 0.009, j % 2 ? C.earth : C.loam);
+      for (const d of sides) w.drum(3.12 * d, 0.052, j * 0.621, 0.027, 0.009, brass, 10);
+    }
+    for (const d of sides) {
+      w.addBeveledBox(d * 3.249, 0.048, 0, 0.036, 0.035, 4.366, 0.009, brass);
+      w.addBeveledBox(0, 0.048, d * 2.177, 6.52, 0.035, 0.035, 0.01, brass);
     }
   });
   add('blanket', (m, w) => {
@@ -689,27 +738,24 @@ function scenery(add: (name: string, make: Recipe) => void) {
 function sketch(m: Cuticle, variant: 'table' | 'eggs' | 'bench' | 'note') {
   const line = (color: MaterialDef, ...xy: number[]) => {
     const path: [number, number, number, number][] = [];
-    for (let i = 0; i < xy.length; i += 2) path.push([xy[i], 0.024, xy[i + 1], 0.022]);
+    for (let i = 0; i < xy.length; i += 2) path.push([xy[i], 0.024, xy[i + 1], variant === 'note' ? 0.0064 : 0.016]);
     m.stem(path, color, 4);
   };
   const oval = (x: number, z: number, rx: number, rz: number, color: MaterialDef) =>
     m.rim(x, 0.046, z, rx, 0.034, 0.037, color, 12, rz);
   if (variant === 'note') {
-    for (const [x, w] of [
-      [1.05, 3],
-      [1.41, 3],
-    ]) {
-      for (let j = 0; j < w; j++)
-        line(
-          charcoal,
-          x + j * 0.084,
-          0.959,
-          x + 0.018 + j * 0.084,
-          0.862 - 0.03 * Math.cos(j),
-          x + 0.046 + j * 0.084,
-          0.916
-        );
-    }
+    // Two private groups of marks scratched into a corner of the molt.
+    line(charcoal, 1.036, 0.964, 1.051, 0.821, 1.141, 0.818);
+    line(charcoal, 1.046, 0.887, 1.111, 0.884);
+    const ring = (x: number) => m.rim(x, 0.031, 0.921, 0.036, 0.011, 0.012, charcoal, 12, 0.046);
+    ring(1.158);
+    line(charcoal, 1.215, 0.966, 1.221, 0.875);
+    line(charcoal, 1.22, 0.898, 1.252, 0.873, 1.281, 0.881);
+    line(charcoal, 1.336, 0.878, 1.368, 0.958, 1.413, 0.872);
+    line(charcoal, 1.37, 0.957, 1.351, 1.004, 1.322, 1.018);
+    ring(1.459);
+    line(charcoal, 1.519, 0.878, 1.512, 0.941, 1.528, 0.96, 1.548, 0.961, 1.576, 0.938);
+    line(charcoal, 1.583, 0.876, 1.572, 0.963, 1.599, 0.949);
     return;
   }
   line(charcoal, -1.82, 0.35, -1.79, -1.09, 1.67, -1.04, 1.72, 0.39);
@@ -755,7 +801,30 @@ export function chitinModels(models: ModelMap) {
   const add = (id: string, make: Recipe) => install(models, 'ccFilm_' + id, cast(make));
   castMembers(add);
   mine(add);
+  rigging(add);
   utensils(add);
+  // Use the district's tin cup for the name and its reprises. The map's
+  // spoon is a pendulum. Isolate the vessel so the actor can take the spoon
+  // in her claws and strike it at the exact point in the recording.
+  const cup = new Workshop();
+  chitinWorks.cup(cup);
+  // Rolled lip, pressed foot and handle rivets on the same district cup.
+  const lip = new Cuticle();
+  for (const y of [0.11, 0.15, 1.181, 1.24])
+    lip.rim(0, y, 0, y > 1 ? 1.014 : 0.798, 0.069, 0.031, y > 1 ? gold : metal, 8);
+  for (const y of [0.348, 1.038]) {
+    lip.sac(y > 0.5 ? 0.883 : 0.79, y, 0, 0.11, 0.087, 0.124, rust, gold, 12);
+    cup.addCylinder(y > 0.5 ? 0.883 : 0.79, y, 0.116, 0.038, 0.038, 0.023, 9, { ...steel, axis: 'z' });
+  }
+  lip.rim(0, 0.215, 0, 0.513, 0.019, 0.009, metal, 16);
+  cup.merge(lip);
+  const vessel = cup.model('ccFilm_vessel');
+  const mesh = vessel.parts.body.mesh;
+  mesh.indices = mesh.indices.filter(
+    (i) => Math.floor(mesh.vertices[i * VERTEX_STRIDE + 12] / 10) !== SPIN_PART.PENDULUM
+  );
+  mesh.triangleCount = mesh.indices.length / 3;
+  models[vessel.id] = vessel;
   scenery(add);
   for (const type of ['table', 'eggs', 'bench', 'note'] as const)
     add(type, (m, w) => {

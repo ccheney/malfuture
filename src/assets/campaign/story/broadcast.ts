@@ -44,34 +44,24 @@ function wheel(m: Workshop, x: number, y: number, z: number, r: number) {
   lens(m, x, y, z, r * 0.28, r * 0.7, brass, 'x');
 }
 
-// The receiving end of the call. A dented safety-orange kettle on two wheels.
-// The last three bristles rotate independently and later score the limousine.
-function sweeper(m: Workshop, head = true) {
-  m.drum(0, 0.205, 0, 0.27, 0.14, ink, 12);
-  m.drum(0, 0.316, 0, 0.304, 0.135, porcelain, 12, 0.27);
-  m.drum(0, 0.49, 0, 0.305, 0.235, orange, 12, 0.31);
-  m.course(0, 0.54, -0.06, 0.56, 0.17, 0.49, 0.07, orange);
-  m.box(0, 0.53, -0.328, 0.35, 0.3, 0.108, iron);
-  for (let i = 0; i < 4; i++) m.box(0, 0.46 + 0.05 * i, -0.39, 0.27, 0.022, 0.034, ink);
+// The street unit has lost the hotel's full-width cleaner. Mount a
+// worn bristle hub in its place without changing the Aurelia casting.
+function adapter(m: Workshop) {
   for (const d of sides) {
-    wheel(m, d * 0.32, 0.141, -0.025, 0.141);
-    lens(m, d * 0.285, 0.515, 0.12, 0.147, 0.15, iron, 'x');
-    lens(m, d * 0.351, 0.515, 0.12, 0.11, 0.035, brass, 'x');
-    m.beam([d * 0.28, 0.465, 0.16], [d * 0.13, 0.22, 0.51], 0.085, steel);
-    m.box(d * 0.197, 0.625, 0.25, 0.075, 0.072, 0.048, amber);
+    wheel(m, 0.305 * d, 0.128, -0.091, 0.128);
+    lens(m, d * 0.276, 0.295, 0.132, 0.097, 0.122, iron, 'x');
+    lens(m, d * 0.336, 0.295, 0.132, 0.082, 0.017, brass, 'x');
+    lens(m, d * 0.345, 0.295, 0.132, 0.043, 0.021, steel, 'x');
+    m.beam([d * 0.275, 0.299, 0.166], [d * 0.114, 0.215, 0.51], 0.072, orange);
+    m.beam([d * 0.274, 0.403, 0.096], [d * 0.281, 0.213, -0.154], 0.049, copper);
+    m.box(d * 0.276, 0.435, 0, 0.017, 0.191, 0.288, orange);
+    for (let j = -1; j <= 1; j++) m.box(d * 0.291, 0.43 + 0.041 * j, 0, 0.011, 0.016, 0.231, steel);
   }
-  m.drum(0, 0.22, 0.51, 0.073, 0.255, ink);
-  m.box(0, 0.219, 0.51, 0.31, 0.079, 0.116, orange);
-  m.beam([-0.18, 0.644, -0.104], [-0.224, 0.96, -0.172], 0.016, steel);
-  m.box(-0.224, 0.96, -0.172, 0.033, 0.05, 0.033, amber);
-  if (head) sweeperHead(m);
-}
-function sweeperHead(m: Workshop) {
-  m.drum(0, 0.69, 0.048, 0.108, 0.14, iron);
-  m.course(0, 0.683, 0.11, 0.41, 0.184, 0.32, 0.035, orange);
-  m.box(0, 0.76, 0.266, 0.36, 0.158, 0.052, graphite);
-  for (const d of sides) lens(m, 0.057 * d, 0.758, 0.295, 0.025, 0.02, amber);
-  m.box(0, 0.86, 0.205, 0.406, 0.028, 0.23, orange);
+  m.drum(0, 0.194, 0.51, 0.062, 0.142, ink);
+  m.drum(0, 0.226, 0.51, 0.084, 0.035, brass);
+  m.box(0, 0.219, 0.51, 0.315, 0.056, 0.086, steel);
+  m.beam([-0.184, 0.499, -0.112], [-0.224, 0.768, -0.172], 0.013, iron);
+  m.drum(-0.224, 0.768, -0.172, 0.021, 0.042, amber);
 }
 function brush(m: Workshop) {
   m.drum(0, 0.107, 0, 0.14, 0.049, orange, 16, 0.231);
@@ -118,7 +108,18 @@ function limo(m: Workshop) {
 function tunic(m: Workshop, p: Paint, coat = false) {
   m.drum(0, 0.112, 0, 0.153, 0.245, iron, 10);
   m.drum(0, 0.204, 0, 0.186, 0.076, brass, 10);
-  m.course(0, 0.175, 0, 0.413, 0.38, 0.3, 0.056, p);
+  m.addBeveledBox(0, 0.362, 0, 0.421, 0.382, 0.316, 0.051, p);
+  m.addBeveledBox(0, 0.393, -0.162, 0.296, 0.222, 0.083, 0.019, iron);
+  m.addBeveledBox(0, 0.071, 0, 0.389, 0.153, 0.254, 0.033, iron);
+  for (const d of sides) {
+    m.box(d * 0.137, 0.072, 0.124, 0.083, 0.066, 0.024, steel);
+    m.beam([d * 0.091, 0.129, -0.094], [d * 0.159, 0.204, -0.131], 0.027, brass);
+    m.box(d * 0.143, 0.317, 0.167, 0.067, 0.032, 0.017, ink);
+    lens(m, d * 0.142, 0.317, 0.176, 0.009, 0.009, d > 0 ? mint : amber);
+    lens(m, d * 0.214, 0.448, 0, 0.089, 0.123, ink, 'x');
+  }
+  for (let j = -2; j <= 2; j++) m.box(0, 0.387 + j * 0.033, -0.208, 0.227, 0.016, 0.019, ink);
+
   m.drum(0, 0.588, 0, 0.091, 0.149, ink, 10);
   m.drum(0, 0.562, 0, 0.14, 0.042, steel, 10);
   for (const d of sides) {
@@ -135,89 +136,281 @@ function tunic(m: Workshop, p: Paint, coat = false) {
 }
 
 function helmet(m: Workshop, p: Paint, visor: Paint, round = false) {
-  m.course(0, -0.137, 0, 0.379, 0.301, 0.325, 0.053, p);
-  m.box(0, 0.049, 0.161, 0.366, 0.141, 0.067, graphite);
+  m.addBeveledBox(0, 0.012, 0, 0.379, 0.301, 0.325, 0.045, p);
+  m.addBeveledBox(0, -0.073, 0.114, 0.294, 0.149, 0.117, 0.026, iron);
+  m.addBeveledBox(0, -0.078, 0.164, 0.234, 0.098, 0.062, 0.015, graphite);
+  for (const d of sides) {
+    m.box(d * 0.132, -0.059, 0.171, 0.019, 0.112, 0.024, brass, 0, -d * 0.107);
+    lens(m, d * 0.131, -0.087, 0.186, 0.008, 0.011, steel);
+    m.box(d * 0.166, 0.079, -0.15, 0.038, 0.085, 0.033, steel);
+    m.box(d * 0.07, 0.059, -0.164, 0.122, 0.046, 0.027, iron);
+    for (let j = 0; j < 4; j++) m.box(d * 0.074, -0.032 - 0.02 * j, -0.161, 0.097, 0.01, 0.021, ink);
+  }
+
+  m.addBeveledBox(0, 0.049, 0.161, 0.366, 0.141, 0.067, 0.017, graphite);
   if (round) {
     for (const d of sides) {
       lens(m, 0.085 * d, 0.061, 0.202, 0.071, 0.051, brass);
-      lens(m, 0.085 * d, 0.061, 0.237, 0.049, 0.036, visor);
+      lens(m, 0.085 * d, 0.061, 0.233, 0.056, 0.02, ink);
+      lens(m, 0.085 * d, 0.061, 0.246, 0.049, 0.013, visor);
+      lens(m, 0.085 * d, 0.061, 0.254, 0.028, 0.008, glass);
+      lens(m, 0.085 * d - 0.011, 0.075, 0.261, 0.009, 0.006, white);
     }
     m.drum(0, 0.158, 0, 0.126, 0.11, p, 12, 0.203, 0.93);
   } else {
-    m.box(0, 0.052, 0.203, 0.305, 0.086, 0.031, visor);
+    m.addBeveledBox(0, 0.052, 0.203, 0.305, 0.086, 0.031, 0.01, visor);
+    for (const d of sides) {
+      m.box(d * 0.162, 0.053, 0.203, 0.017, 0.091, 0.025, brass);
+      lens(m, d * 0.162, 0.07, 0.218, 0.006, 0.008, ink);
+    }
+    m.box(0, 0.129, 0.146, 0.374, 0.016, 0.211, iron);
+    for (let i = 0; i < 3; i++) m.box(-0.112 + i * 0.017, 0.052, 0.221, 0.009, 0.069, 0.004, white, 0, -0.371);
+
     m.box(0, 0.154, 0.15, 0.391, 0.05, 0.208, p);
   }
-  for (let j = -2; j <= 2; j++) m.box(j * 0.039, -0.077, 0.161, 0.02, 0.079, 0.048, ink);
+  for (let j = -2; j <= 2; j++) m.box(j * 0.039, -0.077, 0.198, 0.016, 0.073, 0.009, steel);
   for (const d of sides) {
     lens(m, d * 0.193, 0.034, -0.015, 0.105, 0.075, iron, 'x');
     lens(m, d * 0.234, 0.034, -0.015, 0.077, 0.034, visor === cyan ? cyan : brass, 'x');
-  }
-}
-function person(m: Workshop, p: Paint) {
-  tunic(m, p);
-  helmetAt(m, p);
-  for (const d of sides) {
-    const x = d * 0.126;
-    m.beam([x, 0.05, 0], [x, -0.469, 0.038], 0.138, iron);
-    m.beam([x, -0.447, 0.038], [x, -0.907, 0], 0.104, steel);
-    m.box(x, -0.686, 0.025, 0.143, 0.293, 0.148, p);
-    m.box(x, -0.926, 0.041, 0.173, 0.135, 0.308, ink);
-    m.beam([0.248 * d, 0.439, 0], [d * 0.294, 0.06, 0.027], 0.113, iron);
-    m.box(d * 0.29, -0.042, 0.067, 0.143, 0.254, 0.153, p);
-    m.box(d * 0.29, -0.234, 0.106, 0.123, 0.167, 0.15, ink);
-  }
-}
-function helmetAt(m: Workshop, p: Paint) {
-  const h = new Workshop();
-  helmet(h, p, p === blue ? amber : mint, p === porcelain);
-  m.merge(h, { pos: [0, 0.723, 0] });
-}
-
-function hand(m: Workshop, p: Paint, point: boolean) {
-  // Local grip pivot, index towards +Y.
-  m.box(0, -0.056, 0, 0.116, 0.106, 0.059, p);
-  for (let i = 0; i < 4; i++) {
-    const x = i * 0.031 - 0.047,
-      h = point && i > 0 ? 0.02 : 0.066 - 0.007 * i;
-    m.box(x, h / 2 - 0.01, 0, 0.026, h, 0.044, p);
-    m.box(x, h - 0.008, 0.009, 0.027, 0.032, 0.043, steel, 0, 0, 0.38);
-  }
-  m.box(-0.069, -0.039, 0.042, 0.036, 0.077, 0.037, p, 0, -0.26, -0.41);
-  lens(m, 0, -0.066, -0.027, 0.029, 0.035, brass);
-}
-function humanHead(m: Workshop, ila: boolean) {
-  const hair = ila ? steel : ink;
-  m.drum(0, -0.119, 0, 0.067, 0.158, skin);
-  m.drum(0, 0, 0.008, 0.123, 0.206, skin, 12, 0.075, 1.12);
-  m.drum(0, 0.111, 0.003, 0.098, 0.051, skin, 12, 0.124);
-  m.drum(0, 0.054, -0.045, 0.144, 0.177, hair, 12, 0.116, 0.89);
-  m.drum(0, 0.142, -0.008, 0.084, 0.075, hair, 12, 0.144);
-  m.drum(0, -0.004, 0.129, 0.009, 0.051, skin, 6, 0.022);
-  m.box(0, -0.066, 0.109, 0.039, 0.008, 0.013, cedar);
-  if (!ila) {
-    m.drum(0, 0.104, -0.016, 0.145, 0.085, red, 14, 0.143);
-    m.drum(0, 0.163, -0.016, 0.076, 0.057, red, 14, 0.145);
-    m.drum(0, 0.043, -0.016, 0.141, 0.039, ink, 14, 0.14);
-  }
-  for (const d of sides) {
-    m.drum(0.111 * d, 0.009, -0.003, 0.024, 0.043, skin);
-    if (ila) {
-      m.beam([0.131 * d, -0.067, -0.032], [d * 0.104, 0.102, 0.039], 0.074, hair);
-      m.beam([-0.032, 0.159, 0.071], [0.095 * d, 0.104, 0.083], 0.066, hair);
-      m.box(d * 0.054, 0.041, 0.119, 0.026, 0.015, 0.016, ink);
-      m.box(d * 0.056, 0.073, 0.129, 0.063, 0.012, 0.014, hair, 0, d * 0.21, -0.055);
-    } else {
-      lens(m, 0.057 * d, 0.04, 0.131, 0.058, 0.063, brass);
-      lens(m, 0.057 * d, 0.04, 0.163, 0.045, 0.019, glass);
-      m.box(d * 0.057 - 0.012, 0.056, 0.175, 0.023, 0.013, 0.004, light, 0, 0.55);
+    lens(m, d * 0.256, 0.034, -0.015, 0.043, 0.013, ink, 'x');
+    lens(m, d * 0.266, 0.034, -0.015, 0.026, 0.011, steel, 'x');
+    for (let i = 0; i < 6; i++) {
+      const a = (tau * i) / 6;
+      lens(m, d * 0.242, 0.034 + 0.093 * Math.sin(a), -0.015 + 0.093 * Math.cos(a), 0.007, 0.023, steel, 'x');
     }
   }
 }
 
-function engineer(m: Workshop, ila: boolean) {
+function hand(m: Workshop, p: Paint, point: boolean, mirror: number, bare = false) {
+  // The palm faces +Z. The middle finger starts at the grip mark, and each
+  // successive phalanx curls farther about the object in the palm.
+  const joint = bare ? skin : graphite,
+    knuckle = bare ? skin : brass;
+  m.addBeveledBox(0, -0.048, 0, 0.103, 0.114, 0.056, 0.016, p);
+  m.drum(0, -0.104, 0, 0.038, 0.034, joint, 12, 0.042, 0.771);
+  for (let i = 0; i < 4; i++) {
+    const x = mirror * (i - 1.5) * 0.025,
+      h = [0.026, 0.028, 0.025, 0.02][i];
+    const bend = point ? (i === 0 ? 0.017 : 1.082) : 0.37;
+    let y = -0.007,
+      z = 0;
+    for (let j = 0; j < 3; j++) {
+      const a = bend * (j + 0.674),
+        size = h * (1 - j * 0.135);
+      const dy = Math.cos(a) * size,
+        dz = Math.sin(a) * size;
+      lens(m, x, y, z, 0.011, 0.022, joint, 'x');
+      m.addBeveledBox(x, y + dy / 2, z + dz / 2, 0.022, size, 0.021, 0.004, { ...p, rot: [a, 0, 0] });
+      if (!bare)
+        m.box(
+          x,
+          y + dy / 2 + 0.008 * Math.sin(a),
+          z + dz / 2 - 0.008 * Math.cos(a),
+          0.013,
+          0.007,
+          0.007,
+          steel,
+          0,
+          0,
+          a
+        );
+      y += dy;
+      z += dz;
+    }
+  }
+  lens(m, -0.042 * mirror, -0.054, 0.019, 0.019, 0.029, knuckle, 'x');
+  m.beam([-0.046 * mirror, -0.061, 0.021], [-0.066 * mirror, -0.026, 0.052], 0.029, p);
+  m.beam([-0.066 * mirror, -0.026, 0.052], [-0.046 * mirror, -0.005, 0.056], 0.025, p);
+  if (!bare) {
+    m.addBeveledBox(0, -0.063, -0.027, 0.086, 0.066, 0.021, 0.007, steel);
+    for (const d of sides) lens(m, 0.03 * d, -0.066, -0.039, 0.007, 0.008, brass);
+    for (let j = -1; j <= 1; j++) m.box(0, -0.065 + 0.013 * j, -0.041, 0.029, 0.006, 0.007, ink);
+  }
+}
+function limb(m: Workshop, p: Paint, kind: 'arm' | 'forearm' | 'thigh' | 'calf', organic: boolean) {
+  // Unit shaft along +Z. Scale once to fit the distance between the two
+  // articulated pivot pins. A mechanically extended arm exposes its piston.
+  const arm = kind === 'arm' || kind === 'forearm',
+    upper = kind === 'arm' || kind === 'thigh';
+  const r = arm ? (upper ? 0.202 : 0.151) : upper ? 0.197 : 0.152;
+  if (organic) {
+    m.addCylinder(0, 0, 0.489, r * 0.791, r, 1.01, 16, { ...p, axis: 'z' });
+    m.addCylinder(0, 0, 0.126, r * 0.964, r * 1.076, 0.289, 16, { ...p, axis: 'z' });
+    if (p === ivory) {
+      m.addCylinder(0, 0, 0.756, r, r * 0.946, 0.203, 16, { ...porcelain, axis: 'z' });
+      m.addCylinder(0, 0, 0.988, r * 0.64, r * 0.858, 0.228, 16, { ...skin, axis: 'z' });
+    }
+    return;
+  }
+  lens(m, 0, 0, 0.472, r * 0.592, 1.052, steel);
+  for (const d of sides) {
+    lens(m, d * r * 0.689, 0.013, 0.513, r * 0.152, 0.816, brass);
+    lens(m, 0, 0, d < 0 ? 0.109 : 0.853, r * 0.831, 0.084, ink);
+  }
+  m.addCylinder(0, 0, 0.424, r * 0.869, r, 0.539, 12, { ...p, axis: 'z' });
+  m.addBeveledBox(0, -0.871 * r, 0.409, r * 1.112, 0.293 * r, 0.422, r * 0.104, iron);
+  for (let i = 0; i < 3; i++) m.box(0, -r, 0.304 + 0.107 * i, r * 0.881, 0.084 * r, 0.052, i === 0 ? brass : ink);
+  lens(m, 0, 0, 0.679, r * 0.961, 0.051, copper);
+  lens(m, 0, 0, 0.941, r * 0.758, 0.061, graphite);
+}
+function elbowPin(m: Workshop) {
+  lens(m, 0, 0, 0, 0.066, 0.132, graphite, 'x');
+  lens(m, 0, 0, 0, 0.051, 0.141, steel, 'x');
+  lens(m, 0, 0, 0, 0.033, 0.147, brass, 'x');
+  lens(m, 0, 0, 0, 0.016, 0.151, ink, 'x');
+}
+
+// Vary brow, cheek and jaw independently. These are also the surveyor and
+// engineer seen up close in the dispatcher's testimony and Pell's memory.
+type Contour = readonly [y: number, xRadius: number, zRadius: number, cz: number];
+function contours(m: Workshop, rings: readonly Contour[], p: Paint, sides = 24) {
+  const point = ([y, xr, zr, cz]: Contour, a: number): [number, number, number] => [
+    xr * Math.sin(a),
+    y,
+    cz + zr * Math.cos(a),
+  ];
+  for (let j = 0; j < sides; j++) {
+    const a = (tau * j) / sides,
+      b = (tau * (j + 1)) / sides;
+    for (let i = 1; i < rings.length; i++) {
+      const lo = rings[i - 1],
+        hi = rings[i];
+      m.addQuad(point(lo, a), point(lo, b), point(hi, b), point(hi, a), p, [
+        Math.sin((a + b) / 2),
+        0,
+        Math.cos((a + b) / 2),
+      ]);
+    }
+    const top = rings.at(-1)!;
+    m.addTriangle(point(top, a), point(top, b), [0, top[0], top[3]], null, null, null, p, [0, 1, 0]);
+    const base = rings[0];
+    m.addTriangle(point(base, b), point(base, a), [0, base[0], base[3]], null, null, null, p, [0, -1, 0]);
+  }
+}
+function humanHead(m: Workshop, ila: boolean, diver = false) {
+  const hair = ila ? paint([0.667, 0.691, 0.684]) : graphite;
+  const lips = paint([0.465, 0.162, 0.119]),
+    bridge = paint([0.768, 0.46, 0.293]);
+  m.drum(0, -0.131, -0.011, 0.065, 0.162, skin, 18, 0.071);
+  contours(
+    m,
+    [
+      [-0.109, 0.032, 0.041, 0.063],
+      [-0.099, 0.051, 0.064, 0.048],
+      [-0.077, 0.081, 0.093, 0.022],
+      [-0.034, 0.104, 0.111, 0.011],
+      [0.007, 0.119, 0.119, 0.009],
+      [0.041, 0.117, 0.112, 0.009],
+      [0.066, 0.12, 0.12, 0.007],
+      [0.108, 0.113, 0.114, 0.001],
+      [0.136, 0.099, 0.104, 0.001],
+      [0.162, 0.069, 0.063, 0.002],
+    ],
+    skin
+  );
+  contours(
+    m,
+    [
+      [-0.021, 0.018, 0.009, 0.132],
+      [-0.012, 0.021, 0.017, 0.137],
+      [0.003, 0.014, 0.012, 0.135],
+      [0.048, 0.009, 0.011, 0.121],
+    ],
+    bridge,
+    12
+  );
+  for (const d of sides) {
+    m.beam([0, -0.048, 0.123], [0.027 * d, -0.051, 0.116], 0.006, lips);
+    m.beam([0, -0.054, 0.122], [0.023 * d, -0.052, 0.116], 0.004, bridge);
+    lens(m, d * 0.111, 0.013, -0.009, 0.029, 0.028, skin, 'x');
+    lens(m, d * 0.125, 0.013, -0.011, 0.016, 0.013, cedar, 'x');
+    if (ila) {
+      const x = d * 0.048;
+      m.addCylinder(x, 0.034, 0.116, 0.022, 0.023, 0.013, 16, {
+        ...ivory,
+        axis: 'z',
+        aspectZ: 0.411,
+        rot: [0, 0.395 * d, 0],
+      });
+      lens(m, x - 0.003, 0.035, 0.123, 0.009, 0.008, cedar);
+      lens(m, x - 0.003, 0.036, 0.129, 0.006, 0.003, ink);
+      lens(m, x - 0.006, 0.039, 0.132, 0.002, 0.003, white);
+      m.beam([x - 0.021 * d, 0.038, 0.127], [x, 0.045, 0.122], 0.005, ink);
+      m.beam([x, 0.045, 0.122], [x + 0.025 * d, 0.041, 0.101], 0.005, ink);
+      m.beam([d * 0.026, 0.058, 0.127], [0.064 * d, 0.067, 0.112], 0.009, iron);
+      m.beam([d * 0.064, 0.067, 0.112], [d * 0.081, 0.059, 0.099], 0.006, steel);
+      lens(m, d * 0.125, -0.016, 0.003, 0.008, 0.017, brass, 'x');
+    } else {
+      lens(m, d * 0.054, 0.04, 0.131, 0.054, 0.062, ink);
+      lens(m, d * 0.054, 0.04, 0.154, 0.053, 0.034, brass);
+      lens(m, d * 0.054, 0.04, 0.172, 0.046, 0.012, copper);
+      lens(m, d * 0.054, 0.04, 0.179, 0.042, 0.009, glass);
+      lens(m, d * 0.054, 0.04, 0.185, 0.032, 0.007, indigo);
+      for (let k = 0; k < 6; k++) {
+        const a = (k * tau) / 6;
+        lens(m, d * 0.054 + 0.049 * Math.sin(a), 0.04 + 0.049 * Math.cos(a), 0.172, 0.003, 0.004, steel);
+      }
+      m.beam([d * 0.054 - 0.022, 0.048, 0.19], [d * 0.054 - 0.007, 0.062, 0.19], 0.005, light);
+      m.beam([d * 0.096, 0.044, 0.154], [d * 0.14, 0.044, 0.008], 0.021, ink);
+      lens(m, d * 0.136, 0.044, 0.021, 0.022, 0.024, brass, 'x');
+    }
+  }
+  if (!ila && !diver) {
+    contours(
+      m,
+      [
+        [0.032, 0.138, 0.134, -0.034],
+        [0.086, 0.134, 0.139, -0.019],
+        [0.122, 0.126, 0.141, -0.012],
+        [0.165, 0.099, 0.106, -0.008],
+        [0.189, 0.063, 0.078, -0.006],
+        [0.199, 0.023, 0.033, -0.004],
+      ],
+      red
+    );
+    m.drum(0, 0.047, -0.046, 0.145, 0.029, graphite, 22, 0.146, 0.889);
+    for (const d of sides) m.beam([d * 0.074, 0.181, 0.025], [d * 0.109, 0.123, 0.066], 0.006, copper);
+  } else {
+    contours(
+      m,
+      [
+        [0.096, 0.126, 0.127, -0.011],
+        [0.133, 0.116, 0.127, -0.012],
+        [0.163, 0.097, 0.113, -0.021],
+        [0.185, 0.06, 0.077, -0.021],
+        [0.193, 0.016, 0.027, -0.023],
+      ],
+      hair
+    );
+    for (let j = -9; j <= 9; j++) {
+      const a = j * 0.104,
+        depth = 0.057 * Math.cos(a * 1.29),
+        x = 0.14 * Math.sin(a * 1.86),
+        z = -0.129 * Math.cos(a * 1.86);
+      const y = ila ? -0.089 - depth : 0.014 - depth;
+      m.beam([x * 0.77, 0.134, z * 0.787], [x, y + 0.036, z], 0.046, hair);
+      m.beam([x, y + 0.041, z], [x * 0.817, y, z - 0.013], 0.036, hair);
+    }
+    for (const d of sides)
+      for (let j = 0; j < 4; j++) {
+        const x = d * (0.066 + 0.017 * j),
+          y = 0.103 - 0.022 * j;
+        m.beam([-0.019, 0.158, 0.071], [x, y, 0.103 - 0.014 * j], 0.036, hair);
+        m.beam([x, y, 0.103 - 0.014 * j], [d * 0.13, y - 0.06, 0.023], 0.022, hair);
+      }
+  }
+}
+function engineer(m: Workshop, ila: boolean, diver = false) {
   m.drum(0, 0.026, 0, 0.139, 0.231, ink, 10, 0.202, 0.754);
   m.drum(0, 0.27, 0, 0.203, 0.39, ila ? duster : iron, 12, 0.134, 0.79);
   m.drum(0, 0.478, 0, 0.113, 0.07, ila ? ivory : graphite, 10, 0.204, 0.71);
+  if (diver) {
+    for (const d of sides) {
+      m.beam([0.093 * d, 0.079, 0.091], [0.171 * d, 0.427, 0.089], 0.017, steel);
+      lens(m, 0.189 * d, 0.413, 0, 0.079, 0.101, graphite, 'x');
+    }
+    return;
+  }
   m.drum(0, 0.071, 0, 0.168, 0.053, oak, 10, 0.173, 0.86);
   m.box(0, 0.071, 0.146, 0.091, 0.061, 0.033, brass);
   for (const d of sides) {
@@ -226,14 +419,12 @@ function engineer(m: Workshop, ila: boolean) {
     m.box(d * 0.139, 0.418, 0.143, 0.059, 0.051, 0.024, brass);
   }
   m.box(-0.207, 0.045, -0.051, 0.113, 0.206, 0.19, cedar);
-  if (ila) lens(m, 0.244, 0.411, 0, 0.086, 0.047, teal, 'x');
+  if (ila) lens(m, 0.244, 0.411, 0, 0.083, 0.047, ivory, 'x');
   else m.box(0, 0.321, -0.162, 0.255, 0.337, 0.173, ink);
 }
 
 function cast(add: Install) {
-  add('sweeper', sweeper);
-  add('drive', (m) => sweeper(m, false));
-  add('sight', sweeperHead);
+  add('drive', adapter);
   add('brush', brush);
   add('limo', limo);
   for (const [name, p, v, round] of [
@@ -246,8 +437,33 @@ function cast(add: Install) {
   ] as const) {
     add(name + 'Head', (m) => {
       helmet(m, p, v, round);
+      if (name === 'salvager') {
+        m.addBeveledBox(0, 0.156, -0.016, 0.438, 0.075, 0.371, 0.023, duster);
+        for (const d of sides) m.box(0.121 * d, 0.173, 0.206, 0.059, 0.016, 0.08, brass);
+        m.box(-0.177, 0.057, 0.233, 0.035, 0.142, 0.043, iron);
+      }
+      if (name === 'clerk') {
+        m.drum(0, 0.192, -0.041, 0.172, 0.057, teal, 12, 0.209);
+        lens(m, 0, 0.202, 0.147, 0.049, 0.03, brass);
+        lens(m, 0, 0.202, 0.168, 0.029, 0.019, ink);
+      }
       if (name === 'singer') m.beam([0.131, 0.133, 0], [0.231, 0.445, -0.013], 0.018, brass);
       if (name === 'dispatch') {
+        m.addPipe(
+          [
+            [-0.233, 0.038, -0.027],
+            [-0.212, 0.172, -0.041],
+            [-0.108, 0.232, -0.052],
+            [0.108, 0.232, -0.052],
+            [0.212, 0.172, -0.041],
+            [0.233, 0.038, -0.027],
+          ],
+          0.016,
+          12,
+          steel
+        );
+        for (const d of sides) lens(m, d * 0.217, 0.033, -0.016, 0.129, 0.036, graphite, 'x');
+
         m.box(0, 0.068, 0.216, 0.321, 0.037, 0.014, ink);
         m.beam([-0.209, 0.01, 0.032], [-0.102, -0.118, 0.278], 0.021, steel);
         m.box(-0.094, -0.117, 0.276, 0.09, 0.034, 0.035, ink);
@@ -255,6 +471,14 @@ function cast(add: Install) {
     });
     add(name + 'Body', (m) => {
       tunic(m, p, name === 'salvager');
+      if (name === 'salvager') {
+        for (const d of sides) {
+          m.beam([0.171 * d, 0.558, 0.148], [0.044 * d, 0.354, 0.184], 0.057, oak);
+          m.addBeveledBox(d * 0.123, 0.042, 0.199, 0.144, 0.115, 0.045, 0.014, cedar);
+          m.box(d * 0.123, 0.079, 0.223, 0.136, 0.029, 0.018, oak);
+          lens(m, d * 0.124, 0.059, 0.233, 0.012, 0.011, brass);
+        }
+      }
       if (name === 'singer') {
         m.drum(0, 0.46, 0, 0.142, 0.24, wine, 10, 0.336, 0.848);
         m.box(-0.187, 0.218, -0.177, 0.164, 0.511, 0.076, wine, 0, -0.2);
@@ -265,22 +489,55 @@ function cast(add: Install) {
     add(name + 'Body', (m) => engineer(m, name === 'ila'));
     add(name + 'Head', (m) => humanHead(m, name === 'ila'));
   }
-  for (const [name, p] of [
-    ['copper', copper],
-    ['blue', blue],
-    ['white', porcelain],
+  add('diverHead', (m) => humanHead(m, false, true));
+  add('diverBody', (m) => engineer(m, false, true));
+  add('band', (m) => {
+    lens(m, 0, 0, 0, 0.077, 0.099, teal);
+    lens(m, 0, 0, 0.041, 0.079, 0.012, cyan);
+    lens(m, 0, 0, -0.042, 0.079, 0.009, ivory);
+  });
+  add('joint', elbowPin);
+  add('knee', (m) => m.drum(0, 0, 0, 0.066, 0.111, iron, 12, 0.071));
+  for (const [role, p] of [
+    ['nim', graphite],
+    ['ila', ivory],
+    ['salvager', duster],
+    ['porter', blue],
+    ['clerk', porcelain],
+    ['inspector', iron],
+    ['singer', copper],
+    ['dispatch', steel],
   ] as const)
-    add(name, (m) => person(m, p));
-  add('hand', (m) => hand(m, iron, false));
-  add('skinHand', (m) => hand(m, skin, false));
-  add('point', (m) => hand(m, graphite, true));
+    add(role + 'Arm', (m) => limb(m, p, 'arm', role === 'nim' || role === 'ila'));
+  add('forearm', (m) => limb(m, iron, 'forearm', false));
+  add('nimForearm', (m) => limb(m, graphite, 'forearm', true));
+  add('ilaForearm', (m) => limb(m, skin, 'forearm', true));
+  for (const [id, limbName] of [
+    ['Thigh', 'thigh'],
+    ['Calf', 'calf'],
+  ] as const) {
+    add('human' + id, (m) => limb(m, graphite, limbName, true));
+    add('worker' + id, (m) => limb(m, iron, limbName, false));
+  }
+  for (const d of sides) {
+    const suffix = d === 1 ? 'R' : '';
+    add('hand' + suffix, (m) => hand(m, iron, false, d));
+    add('point' + suffix, (m) => hand(m, graphite, true, d));
+    add('skinHand' + suffix, (m) => hand(m, skin, false, d, true));
+  }
   add('boot', (m) => {
     m.course(0, -0.101, 0.05, 0.152, 0.108, 0.279, 0.034, ink);
     m.course(0, -0.058, 0.01, 0.151, 0.093, 0.174, 0.032, iron);
     lens(m, 0, 0, 0, 0.068, 0.169, steel, 'x');
   });
   add('passenger', (m) => {
-    m.drum(0, 0.117, 0, 0.075, 0.23, brass, 16);
+    m.drum(0, 0.117, 0, 0.075, 0.23, brass, 32);
+    for (let j = 0; j < 28; j++) {
+      const a = (tau * j) / 28;
+      m.box(Math.sin(a) * 0.075, 0.041, Math.cos(a) * 0.075, 0.006, 0.027, 0.006, copper, a);
+      if (j % 4 === 0) m.drum(Math.sin(a) * 0.044, 0.249, Math.cos(a) * 0.044, 0.004, 0.009, steel, 8);
+    }
+
     for (const y of [0.018, 0.063, 0.218]) m.drum(0, y, 0, 0.079, 0.014, copper, 16);
     m.drum(0, 0.238, 0, 0.051, 0.024, brass, 16, 0.079);
     m.drum(0, 0.261, 0, 0.007, 0.038, iron);
@@ -294,7 +551,13 @@ function cast(add: Install) {
     lens(m, 0, 0.151, 0.107, 0.053, 0.015, brass);
     lens(m, 0, 0.151, 0.119, 0.043, 0.02, glass);
     lens(m, 0, 0.151, 0.131, 0.034, 0.009, cyan);
-    lens(m, -0.011, 0.164, 0.138, 0.011, 0.007, white);
+    lens(m, 0, 0.15, 0.138, 0.021, 0.009, indigo);
+    lens(m, 0, 0.15, 0.144, 0.012, 0.005, graphite);
+    lens(m, -0.011, 0.164, 0.148, 0.009, 0.004, white);
+    for (let j = 0; j < 10; j++) {
+      const a = (tau * j) / 10;
+      lens(m, Math.sin(a) * 0.048, 0.151 + Math.cos(a) * 0.048, 0.118, 0.003, 0.008, steel);
+    }
   });
 }
 
@@ -333,23 +596,16 @@ function bell(m: Workshop) {
   m.drum(0, 0.029, 0, 0.22, 0.336, iron);
   for (const d of sides) m.box(d * 0.28, 0.061, 0, 0.088, 0.3, 0.091, brass);
 }
-function cab(m: Workshop) {
-  m.course(0, 0.239, 0, 2.122, 0.315, 3.744, 0.16, ink);
-  m.course(0, 0.515, 0, 2.16, 0.383, 3.803, 0.152, orange);
-  m.course(0, 0.875, 0.618, 2.035, 0.346, 2.363, 0.142, copper);
-  m.course(0, 1.216, 0.438, 1.844, 0.697, 1.47, 0.112, glass);
-  m.course(0, 1.908, 0.438, 2.01, 0.149, 1.666, 0.118, orange);
+// The salvage cab uses the production 6x6. Its folding service hatch,
+// tow-orange visor and open glove compartment fit over the front fascia.
+function glovebox(m: Workshop) {
+  m.course(0, 1.99, 0.426, 2.076, 0.068, 1.496, 0.085, orange);
   for (const d of sides) {
-    for (const z of [-1.2, 1.21]) wheel(m, d * 0.963, 0.411, z, 0.408);
-    for (const z of [-0.229, 1.107]) m.box(0.884 * d, 1.568, z, 0.136, 0.712, 0.132, orange);
-    m.box(d * 0.769, 0.733, 1.901, 0.371, 0.193, 0.057, white);
-    m.box(d * 0.909, 1.771, 1.24, 0.107, 0.159, 0.077, amber);
-    m.box(d * 0.818, 1.237, -0.854, 0.27, 0.73, 0.29, iron);
-    m.beam([d * 0.807, 1.492, -0.874], [0, 2.839, -1.733], 0.2, orange);
+    m.box(0.913 * d, 1.593, 1.181, 0.128, 0.699, 0.091, orange);
+    lens(m, d * 0.486, 1.229, 1.357, 0.059, 0.154, brass, 'x');
+    m.box(0.746 * d, 1.241, 1.229, 0.424, 0.111, 0.086, orange);
   }
-  m.box(0, 0.718, 1.911, 1.056, 0.449, 0.091, ink);
-  for (let i = -4; i <= 4; i++) m.box(i * 0.113, 0.712, 1.971, 0.06, 0.375, 0.043, steel);
-  m.box(0, 1.561, 1.186, 0.053, 0.744, 0.057, orange);
+  for (let i = -4; i <= 4; i++) m.box(i * 0.088, 1.811, 1.218, 0.061, 0.104, 0.042, i % 3 ? orange : brass);
   m.box(0, 1.207, 1.518, 1.001, 0.083, 0.684, ink);
   m.box(0, 1.258, 1.539, 0.558, 0.034, 0.343, porcelain);
   m.box(0, 1.443, 1.227, 1.011, 0.459, 0.064, ink);
@@ -368,28 +624,193 @@ function clock(m: Workshop, x: number, y: number, z: number, r: number) {
   }
   lens(m, x, y, z + 0.081, r * 0.082, 0.021, ink);
 }
+
+// Small practicals are sized for the actors' actual grip marks. Knurling,
+// folded edges and insulating rings remain legible in the macro lenses.
+function practicals(add: Install) {
+  add('lapels', (m) => {
+    const coat = paint([0.514, 0.224, 0.084]);
+    m.addBeveledBox(0, -0.313, 0.336, 0.482, 1.101, 0.103, 0.046, coat);
+    for (const d of sides) {
+      m.beam([d * 0.239, 0.174, 0.372], [d * 0.048, -0.144, 0.389], 0.082, cedar);
+      m.beam([d * 0.238, 0.189, 0.406], [d * 0.054, -0.123, 0.426], 0.009, oak);
+      m.addBeveledBox(d * 0.15, -0.561, 0.387, 0.141, 0.196, 0.045, 0.018, cedar);
+      m.box(d * 0.15, -0.521, 0.419, 0.144, 0.041, 0.018, oak);
+      lens(m, d * 0.149, -0.522, 0.429, 0.011, 0.012, brass);
+    }
+    m.box(0, -0.463, 0.388, 0.041, 0.657, 0.014, cedar);
+    for (let i = 0; i < 5; i++) lens(m, 0, -0.149 - i * 0.129, 0.402, 0.017, 0.016, brass);
+  });
+  add('goggles', (m) => {
+    lens(m, 0, 0, 0, 0.083, 0.075, ink);
+    lens(m, 0, 0, 0.036, 0.076, 0.034, brass);
+    lens(m, 0, 0, 0.056, 0.059, 0.021, blue);
+    lens(m, 0, 0, 0.069, 0.051, 0.014, glass);
+    m.beam([-0.037, 0.006, 0.079], [-0.009, 0.031, 0.079], 0.006, ivory);
+    for (let i = 0; i < 8; i++)
+      lens(m, 0.068 * Math.sin((tau * i) / 8), 0.068 * Math.cos((tau * i) / 8), 0.056, 0.004, 0.012, steel);
+  });
+  add('bulb', (m) => {
+    m.drum(0, -0.012, 0, 0.013, 0.024, brass, 14);
+    m.drum(0, 0.005, 0, 0.019, 0.014, ivory, 14, 0.011);
+    m.drum(0, 0.016, 0, 0.017, 0.011, ivory, 14, 0.019);
+    m.drum(0, 0.026, 0, 0.007, 0.009, ivory, 14, 0.017);
+    for (const y of [-0.018, -0.013, -0.008]) m.drum(0, y, 0, 0.014, 0.002, ink, 14);
+  });
+  add('pin', (m) => {
+    lens(m, 0, 0, 0, 0.038, 0.039, steel);
+    lens(m, 0, 0, 0.026, 0.028, 0.017, brass);
+    m.box(0, 0, 0.036, 0.039, 0.004, 0.003, ink, 0, 0.514);
+  });
+  add('calibration', (m) => {
+    m.drum(0, 0.027, 0, 0.169, 0.051, graphite, 24, 0.173);
+    m.drum(0, 0.152, 0, 0.127, 0.228, iron, 24, 0.157);
+    m.drum(0, 0.269, 0, 0.108, 0.042, ink, 24, 0.132);
+    m.drum(0, 0.081, 0, 0.157, 0.024, brass, 24);
+    for (const d of sides) {
+      m.drum(0.084 * d, 0.285, 0, 0.029, 0.065, steel, 14, 0.034);
+      lens(m, 0.084 * d, 0.311, 0, 0.017, 0.061, brass);
+    }
+    m.addPipe(
+      [
+        [-0.084, 0.294, 0],
+        [-0.084, 0.361, 0],
+        [-0.065, 0.397, 0],
+        [0.065, 0.397, 0],
+        [0.084, 0.361, 0],
+        [0.084, 0.294, 0],
+      ],
+      0.015,
+      12,
+      steel
+    );
+    for (let i = -3; i <= 3; i++) lens(m, i * 0.014, 0.397, 0, 0.019, 0.011, ink, 'x');
+    for (let j = 0; j < 10; j++) {
+      const a = (j * tau) / 10;
+      m.box(0.141 * Math.sin(a), 0.164, 0.141 * Math.cos(a), 0.019, 0.113, 0.016, graphite, a, 0, -0.138);
+    }
+  });
+  add('shippingMass', (m) => {
+    m.addBeveledBox(0, 0, 0, 0.92, 0.945, 0.92, 0.064, iron);
+    for (const d of sides) {
+      m.addBeveledBox(0, d * 0.357, 0, 0.954, 0.098, 0.954, 0.021, ink);
+      for (const e of sides) {
+        m.addBeveledBox(d * 0.358, 0, e * 0.419, 0.087, 0.91, 0.107, 0.021, steel);
+        m.addCylinder(d * 0.388, 0.473, e * 0.414, 0.067, 0.083, 0.062, 12, brass);
+        for (const y of [-0.33, 0.335]) lens(m, d * 0.35, y, e * 0.475, 0.022, 0.044, copper);
+      }
+    }
+    for (let i = -2; i <= 2; i++) m.box(i * 0.077, 0.018, 0.467, 0.039, 0.155, 0.024, brass, 0, -0.411);
+  });
+  add('coin', (m) => {
+    m.addCylinder(0, 0, 0, 0.038, 0.038, 0.009, 24, brass);
+    m.drum(0, 0.004, 0, 0.031, 0.003, copper, 24);
+    m.drum(0, 0.006, 0, 0.016, 0.002, brass, 6);
+    for (let i = 0; i < 14; i++) {
+      const a = (tau * i) / 14;
+      m.box(0.036 * Math.sin(a), 0, 0.036 * Math.cos(a), 0.003, 0.009, 0.005, copper, a);
+    }
+  });
+  add('socket', (m) => {
+    m.drum(0, 0.015, 0, 0.078, 0.039, graphite, 16, 0.089);
+    m.drum(0, 0.037, 0, 0.072, 0.016, brass, 18);
+    m.drum(0, 0.044, 0, 0.049, 0.014, iron, 16);
+    m.drum(0, 0.054, 0, 0.033, 0.019, ink, 16);
+    for (const d of sides) m.drum(0.061 * d, 0.046, 0, 0.009, 0.006, ink, 8);
+  });
+  add('jack', (m) => {
+    m.drum(0, 0, 0, 0.017, 0.131, brass, 16);
+    m.drum(0, 0.055, 0, 0.032, 0.105, ink, 18);
+    m.drum(0, 0.101, 0, 0.023, 0.049, copper, 16);
+    for (let j = 0; j <= 5; j++) m.drum(0, 0.018 + j * 0.012, 0, 0.035, 0.005, j === 0 ? amber : steel, 16);
+    m.drum(0, 0.133, 0, 0.013, 0.041, graphite, 12, 0.029);
+  });
+  add('printer', (m) => {
+    m.addBeveledBox(0, 0.183, 0, 0.74, 0.36, 0.366, 0.044, iron);
+    m.addBeveledBox(0, 0.361, 0, 0.692, 0.07, 0.311, 0.026, ink);
+    m.addBeveledBox(0, 0.126, 0.183, 0.576, 0.081, 0.056, 0.017, graphite);
+    for (const d of sides) {
+      lens(m, 0.307 * d, 0.123, 0.181, 0.024, 0.044, brass);
+      lens(m, 0.286 * d, 0.289, 0.177, 0.024, 0.031, d > 0 ? mint : amber);
+    }
+    for (let j = -4; j <= 4; j++) m.box(0.064 * j, 0.395, 0, 0.022, 0.006, 0.224, steel);
+    lens(m, 0, 0.159, 0.197, 0.018, 0.507, steel, 'x');
+  });
+  add('print', (m) => {
+    m.box(0, 0, 0, 0.496, 0.011, 0.351, ivory);
+    m.plate(0, 0.008, -0.014, 0.461, 0.282, glass, true);
+    for (const d of sides) m.plate(d * 0.139, 0.009, -0.019, 0.01, 0.217, blue, true);
+    m.plate(0, 0.009, 0.066, 0.442, 0.026, steel, true);
+    m.plate(-0.086, 0.01, -0.029, 0.007, 0.141, porcelain, true);
+    m.plate(-0.068, 0.011, -0.104, 0.042, 0.015, white, true);
+  });
+  add('lantern', (m) => {
+    m.drum(0, 0, 0, 0.097, 0.202, light, 20, 0.083);
+    for (const d of sides) {
+      m.drum(0, 0.111 * d, 0, 0.101, 0.043, ink, 18, 0.114);
+      m.drum(0, 0.135 * d, 0, 0.091, 0.009, brass, 16);
+    }
+    for (let j = 0; j < 6; j++) {
+      const a = (tau * j) / 6;
+      m.drum(0.094 * Math.sin(a), 0, 0.094 * Math.cos(a), 0.007, 0.215, steel, 8);
+    }
+    m.addPipe(
+      [
+        [-0.079, 0.127, 0],
+        [-0.087, 0.202, 0],
+        [-0.052, 0.238, 0],
+        [0.052, 0.238, 0],
+        [0.087, 0.202, 0],
+        [0.079, 0.127, 0],
+      ],
+      0.01,
+      10,
+      brass
+    );
+  });
+  add('carrier', (m) => {
+    m.addBeveledBox(0, 0, 0, 0.351, 0.282, 0.25, 0.032, cedar);
+    m.addBeveledBox(0, 0.011, 0.129, 0.294, 0.206, 0.019, 0.008, ink);
+    m.box(0, 0.018, 0.142, 0.126, 0.086, 0.017, oak);
+    for (const d of sides) {
+      m.box(0.045 * d, 0.079, 0.144, 0.036, 0.032, 0.012, oak, 0, 0.696);
+      lens(m, 0.028 * d, 0.029, 0.158, 0.009, 0.013, mint);
+      m.addBeveledBox(0, 0.118 * d, 0, 0.362, 0.036, 0.269, 0.012, brass);
+      for (let i = 0; i < 5; i++) m.box(0.176 * d, 0.031, 0.038 * (i - 2), 0.009, 0.096, 0.016, ink);
+    }
+    for (let i = -3; i <= 3; i++) m.drum(i * 0.043, 0.011, 0.166, 0.005, 0.213, steel);
+    m.addPipe(
+      [
+        [-0.073, 0.144, 0],
+        [-0.073, 0.197, 0],
+        [0.073, 0.197, 0],
+        [0.073, 0.144, 0],
+      ],
+      0.011,
+      8,
+      iron
+    );
+  });
+  add('controlKey', (m) => {
+    m.addBeveledBox(0, 0.046, 0, 0.167, 0.093, 0.467, 0.018, iron);
+    m.addBeveledBox(0, 0.086, 0.026, 0.113, 0.049, 0.278, 0.011, graphite);
+    m.drum(0, 0.132, 0.038, 0.029, 0.112, brass, 14, 0.042);
+    lens(m, 0, 0.191, 0.036, 0.035, 0.103, steel, 'x');
+    m.addBeveledBox(0, 0.19, 0.12, 0.099, 0.062, 0.169, 0.017, { ...porcelain, rot: [-0.175, 0, 0] });
+    for (const d of sides) lens(m, d * 0.057, 0.193, 0.037, 0.024, 0.014, ink, 'x');
+    m.box(0, 0.104, -0.158, 0.096, 0.038, 0.059, ink);
+  });
+}
 function station(add: Install) {
+  practicals(add);
   add('bell', bell);
-  add('cab', cab);
+  add('glovebox', glovebox);
   add('disk', (m) => m.addCylinder(0, 0, 0, 0.024, 0.024, 0.0014, 21, white));
   add('clapper', (m) => {
     m.drum(0, -0.914, 0, 0.051, 1.731, ink);
     m.drum(0, -1.603, 0, 0.127, 0.165, iron, 12, 0.164);
     m.drum(0, -1.75, 0, 0.164, 0.158, iron, 12, 0.11);
     m.drum(0, -1.883, 0, 0.078, 0.129, brass);
-  });
-  add('booth', (m) => {
-    m.course(0, 0.021, 0, 2.372, 0.954, 1.517, 0.131, teal);
-    m.box(0, 0.519, 0.744, 2.014, 0.55, 0.086, copper);
-    m.course(0, 0.961, 0, 2.501, 0.083, 1.87, 0.12, brass);
-    m.course(0, 2.161, 0, 2.653, 0.217, 1.78, 0.121, iron);
-    m.box(0, 2.164, 0.894, 2.33, 0.08, 0.044, light);
-    m.box(0, 2.654, 0, 1.981, 0.693, 0.182, copper);
-    for (let i = -2; i <= 2; i++) m.box(i * 0.365, 2.654, 0.1, 0.185, 0.507, 0.062, amber);
-    for (const d of sides) {
-      for (const e of sides) m.box(d * 1.03, 1.58, e * 0.655, 0.075, 1.165, 0.076, brass);
-      lens(m, d * 1.114, 0.591, 0.746, 0.067, 0.112, mint);
-    }
   });
   add('arcade', (m) => {
     m.box(0, 0.375, 0, 4.711, 0.753, 0.502, iron);
@@ -411,18 +832,6 @@ function station(add: Install) {
     m.box(0, 0.846, -0.223, 0.58, 0.481, 0.111, orange, 0, 0, -0.149);
     m.box(0, 0.51, 0.013, 0.601, 0.113, 0.511, orange);
   });
-  add('lamp', (m) => {
-    m.course(0, 0, 0, 0.44, 0.166, 0.43, 0.043, ink);
-    m.drum(0, 0.401, 0, 0.107, 0.483, iron, 8, 0.176);
-    m.drum(0, 1.462, 0, 0.063, 1.806, steel);
-    m.drum(0, 2.369, 0, 0.208, 0.107, iron, 12, 0.091);
-    for (const y of [0.187, 0.523, 0.704, 2.252]) m.drum(0, y, 0, 0.126, 0.063, brass);
-    m.drum(0, 2.484, 0, 0.28, 0.187, white, 16, 0.181);
-    m.drum(0, 2.634, 0, 0.279, 0.136, white, 16, 0.284);
-    m.drum(0, 2.758, 0, 0.188, 0.135, white, 16, 0.28);
-    m.drum(0, 2.842, 0, 0.063, 0.076, iron, 16, 0.196);
-    m.drum(0, 2.562, 0, 0.291, 0.023, brass, 16);
-  });
   add('schedule', (m) => {
     m.box(0, 0, 0, 1.515, 0.617, 0.083, iron);
     m.box(0, 0, 0.043, 1.426, 0.546, 0.031, brass);
@@ -434,22 +843,6 @@ function station(add: Install) {
     }
   });
   add('meter', (m) => clock(m, 0, 0, 0, 0.218));
-  add('barrier', (m) => {
-    m.box(0, 0.668, 0, 1.927, 0.288, 0.079, graphite);
-    for (let i = -3; i <= 3; i++) m.box(i * 0.247, 0.668, 0.046, 0.091, 0.328, 0.029, orange, 0, -0.51);
-    for (const d of sides) {
-      m.box(0.718 * d, 0.372, 0, 0.096, 0.741, 0.086, iron);
-      m.box(0.718 * d, 0.06, 0, 0.148, 0.121, 0.584, steel);
-    }
-  });
-  add('rail', (m) => {
-    m.box(0, 0.118, 0, 4.011, 0.237, 0.297, concrete);
-    for (let i = -1; i <= 1; i++) {
-      m.box(i * 1.741, 0.6, 0, 0.139, 0.894, 0.154, iron);
-      m.box(i * 1.741, 1.091, 0, 0.173, 0.045, 0.167, brass);
-    }
-    for (const y of [0.464, 0.971]) m.box(0, y, 0, 4.023, 0.082, 0.106, steel);
-  });
   add('recorder', (m) => {
     m.box(0, 0.677, 0, 1.68, 1.354, 0.239, ink);
     for (let row = 0; row < 5; row++) {
@@ -468,7 +861,12 @@ function station(add: Install) {
     m.drum(0, 0.018, 0, 0.082, 0.037, brass, 14, 0.107);
     m.drum(0, 0.141, 0, 0.023, 0.224, copper);
     m.course(0, 0.217, 0, 0.158, 0.247, 0.147, 0.039, brass);
-    m.box(0, 0.343, 0, 0.135, 0.207, 0.163, ink);
+    m.addBeveledBox(0, 0.343, 0, 0.135, 0.207, 0.163, 0.027, ink);
+    for (const y of [0.055, 0.194, 0.208]) m.drum(0, y, 0, 0.033, 0.008, brass, 16);
+    for (const d of sides) {
+      m.box(d * 0.039, 0.348, 0.089, 0.009, 0.197, 0.007, brass);
+      lens(m, d * 0.116, 0.292, 0, 0.022, 0.015, copper, 'x');
+    }
     for (let i = -3; i <= 3; i++) m.box(0, 0.344 + 0.026 * i, 0, 0.147, 0.008, 0.177, steel);
     for (const d of sides) lens(m, d * 0.091, 0.291, 0, 0.037, 0.043, brass, 'x');
   });
@@ -538,6 +936,35 @@ function kitchen(add: Install) {
     for (let j = 1; j < coast.length; j++)
       m.beam([coast[j - 1][0], 0.057, coast[j - 1][1]], [coast[j][0], 0.057, coast[j][1]], 0.008, ink);
   });
+  add('chart', (map) => {
+    map.addBeveledBox(0, 0.059, -0.094, 1.723, 0.013, 1.016, 0.009, porcelain);
+    const ocean = paint([0.18, 0.432, 0.504]),
+      land = paint([0.697, 0.564, 0.334]);
+    map.plate(0, 0.066, -0.094, 1.689, 0.971, land, true);
+    for (let i = 0; i < 31; i++) {
+      const z = -0.558 + i * 0.031;
+      const middle = 0.048 * Math.sin(i * 0.361) + 0.034 * Math.cos(i * 0.537);
+      map.plate(middle, 0.067, z, 0.192 + 0.058 * Math.cos(i * 0.428), 0.033, ocean, true);
+      map.plate(middle, 0.068, z, 0.023 + 0.007 * Math.cos(i * 0.428), 0.011, ivory, true);
+    }
+    for (const d of sides) {
+      const x = 0.414 * d;
+      for (let j = -3; j <= 3; j++) {
+        map.plate(x + j * 0.083, 0.067, -0.149, 0.006, 0.766, cedar, true);
+        map.plate(x, 0.068, -0.154 + j * 0.102, 0.572, 0.005, cedar, true);
+      }
+      map.drum(x, 0.069, 0.042, 0.236, 0.003, ink, 40);
+      map.drum(x, 0.071, 0.042, 0.222, 0.003, d < 0 ? oak : blue, 40);
+      map.drum(x, 0.074, 0.042, 0.196, 0.003, ivory, 40);
+      for (const e of sides) map.drum(0.802 * d, 0.072, -0.094 + 0.443 * e, 0.021, 0.024, brass, 14);
+      for (let i = -2; i <= 2; i++) map.plate(x + i * 0.041, 0.076, 0.133, 0.019, 0.023, steel, true);
+    }
+    for (let j = -4; j <= 4; j++) map.plate(j * 0.044, 0.074, -0.102, 0.031, 0.013, red, true);
+    for (const d of sides) {
+      map.plate(0.789 * d, 0.073, -0.092, 0.004, 0.869, ink, true);
+      map.plate(0, 0.073, -0.092 + 0.438 * d, 1.571, 0.004, ink, true);
+    }
+  });
   add('counter', (m) => {
     m.box(0, 0.506, 0, 1.949, 0.906, 0.68, teal);
     m.box(0, 0.977, 0, 2.005, 0.079, 0.733, porcelain);
@@ -581,9 +1008,21 @@ function kitchen(add: Install) {
     }
     for (let j = 0; j < 5; j++) m.box(0, -0.065 - j * 0.03, 0.156, 0.41, 0.016, 0.027, brass);
   });
+  add('cabinet', (m) => {
+    m.addBeveledBox(0, 0, 0, 0.599, 0.532, 0.242, 0.026, teal);
+    m.addBeveledBox(0, 0, 0.12, 0.546, 0.477, 0.027, 0.013, glass);
+    m.addBeveledBox(0, 0, 0.133, 0.518, 0.449, 0.017, 0.008, teal);
+    for (const d of sides) {
+      m.addBeveledBox(0, 0.253 * d, 0.03, 0.632, 0.038, 0.278, 0.012, d > 0 ? porcelain : iron);
+      m.drum(-0.278, 0.161 * d, 0.13, 0.014, 0.095, brass, 12);
+      m.box(-0.152, 0.179 * d, 0.141, 0.146, 0.033, 0.027, copper);
+      for (let i = -1; i <= 1; i++) lens(m, -0.154 + 0.046 * i, 0.179 * d, 0.158, 0.007, 0.011, brass);
+    }
+    for (let j = -2; j <= 2; j++) m.box(-0.145, j * 0.034, 0.146, 0.11, 0.014, 0.022, iron);
+  });
   add('contact', (m) => {
-    m.box(0, 0, 0, 0.145, 0.17, 0.049, ivory);
-    m.box(0, 0, 0.03, 0.083, 0.09, 0.032, brass);
+    m.addBeveledBox(0, 0, 0, 0.145, 0.17, 0.049, 0.013, ivory);
+    m.addBeveledBox(0, 0, 0.029, 0.086, 0.094, 0.031, 0.009, brass);
     lens(m, 0, 0, 0.046, 0.036, 0.045, ink);
     for (const d of sides) {
       lens(m, d * 0.047, d * 0.058, 0.031, 0.009, 0.018, iron);
@@ -591,7 +1030,9 @@ function kitchen(add: Install) {
     }
   });
   add('switch', (m) => {
-    m.box(0, 0, 0.043, 0.03, 0.038, 0.117, porcelain);
+    lens(m, 0, 0, 0.011, 0.029, 0.039, steel);
+    lens(m, 0, 0, 0.042, 0.017, 0.079, porcelain);
+    for (let i = 0; i < 3; i++) lens(m, 0, 0, 0.067 + 0.007 * i, 0.021, 0.004, brass);
     lens(m, 0, 0, 0.105, 0.027, 0.033, ivory);
     lens(m, 0, 0, 0.123, 0.014, 0.005, brass);
   });
@@ -603,10 +1044,13 @@ function kitchen(add: Install) {
       function shaft(x: number, r: number, base: number, l: number, q: Paint) {
         m.addCylinder(x, 0, 0, r, base, l, 8, { ...q, axis: 'x' });
       }
-      shaft(0, 0.012, 0.012, 0.221, p);
-      shaft(-0.124, 0.012, 0.011, 0.029, steel);
-      shaft(-0.146, 0.011, 0.011, 0.017, red);
-      shaft(0.129, 0.003, 0.012, 0.039, porcelain);
+      shaft(0, 0.018, 0.018, 0.216, p);
+      shaft(-0.113, 0.018, 0.018, 0.017, ink);
+      shaft(-0.129, 0.019, 0.019, 0.024, steel);
+      for (const x of [-0.119, -0.131]) shaft(x, 0.02, 0.02, 0.004, brass);
+
+      shaft(-0.151, 0.017, 0.017, 0.023, red);
+      shaft(0.129, 0.004, 0.018, 0.044, porcelain);
       shaft(0.153, 0.001, 0.004, 0.014, ink);
     });
   }
@@ -644,6 +1088,14 @@ function kitchen(add: Install) {
 }
 
 function rotunda(add: Install) {
+  add('mapRoll', (m) => {
+    lens(m, 0, 0, 0, 0.041, 0.625, ivory, 'x');
+    for (const d of sides) {
+      lens(m, 0.319 * d, 0, 0, 0.036, 0.018, cedar, 'x');
+      lens(m, 0.331 * d, 0, 0, 0.018, 0.011, ink, 'x');
+      lens(m, 0.238 * d, 0, 0, 0.043, 0.008, brass, 'x');
+    }
+  });
   add('island', (m) => {
     m.box(0, 0, 0, 0.746, 0.024, 0.652, ivory);
     for (let i = 1; i <= 5; i++) {
@@ -698,24 +1150,6 @@ function rotunda(add: Install) {
     for (const d of sides) {
       m.beam([0, 0.402, 0], [d * 0.54, 1.056, 0], 0.017, iron);
       lens(m, 0.54 * d, 1.056, 0, 0.035, 0.039, brass);
-    }
-  });
-  add('spire', (m) => {
-    m.drum(0, 1.033, 0, 3.435, 2.065, ivory, 20);
-    m.drum(0, 2.513, 0, 2.866, 0.927, ivory, 20, 3.525);
-    m.drum(0, 3.356, 0, 1.373, 0.824, porcelain, 20, 2.891);
-    m.drum(0, 3.88, 0, 0.873, 0.241, brass, 20, 1.441);
-    m.drum(0, 4.421, 0, 0.84, 0.985, iron, 16);
-    m.drum(0, 4.862, 0, 0.847, 0.249, brass, 16);
-    m.drum(0, 5.091, 0, 0.631, 0.329, ink, 16);
-    for (let i = 0; i < 12; i++) {
-      const a = (i * tau) / 12,
-        h = Math.sin(a),
-        c = Math.cos(a);
-      m.box(h * 3.437, 1.327, c * 3.437, 0.317, 1.414, 0.163, glass, a);
-      m.beam([3.557 * h, 2.064, 3.557 * c], [2.898 * h, 2.989, 2.898 * c], 0.081, brass);
-      m.beam([2.898 * h, 2.989, 2.898 * c], [1.441 * h, 3.823, 1.441 * c], 0.081, brass);
-      m.box(h * 0.837, 4.405, c * 0.837, 0.096, 0.735, 0.069, brass, a);
     }
   });
   add('aerial', (m) => {
@@ -775,12 +1209,6 @@ function rotunda(add: Install) {
     for (const d of sides) {
       m.box(0.076 * d, 0.581, 0.29, 0.033, 0.036, 0.031, ink);
       m.box(d * 0.138, 0.56, 0.178, 0.058, 0.191, 0.116, cedar, 0, 0.251 * d);
-    }
-  });
-  add('spray', (m) => {
-    for (let i = 0; i < 12; i++) {
-      const a = (i * tau) / 12;
-      m.drum(Math.sin(a) * 0.427, 0.054 * Math.sin(a * 5), Math.cos(a) * 0.309, 0.059, 0.124, white, 7, 0.134);
     }
   });
   add('bill', (m) => {

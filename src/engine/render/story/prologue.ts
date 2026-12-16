@@ -1,3 +1,5 @@
+import { launchPose } from './launch.js';
+import { storyCrestHeight } from './water.js';
 import type { StoryStage } from './stage.js';
 
 type Point = [number, number, number];
@@ -10,7 +12,6 @@ const dark = [0.053, 0.096, 0.146],
   salt = [0.859, 0.98, 0.948],
   jade = [0.184, 0.979, 0.619],
   marine = [0.033, 0.248, 0.307],
-  surf = [0.127, 0.69, 0.718],
   red = [0.961, 0.137, 0.052];
 const side = [-1, 1];
 function ease(u: number, a = 0, b = 1) {
@@ -50,6 +51,7 @@ const statures = {
   Daughter: 0.975,
 };
 type Pose = {
+  scale?: number;
   gain?: number;
   stride?: number;
   turn?: number;
@@ -59,6 +61,8 @@ type Pose = {
   right?: Point;
   seat?: boolean;
   wave?: boolean;
+  pivot?: number;
+  offer?: number;
 };
 
 // Two-link chains solve from the moving wrist and planted ankle back to the
@@ -68,10 +72,10 @@ function chain(s: StoryStage, name: string, a: Point, b: Point, span: number, ya
     dy = a[1] - b[1],
     dz = a[2] - b[2];
   const dist = Math.hypot(dx, dy, dz) || 0.001,
-    sign = arm ? -1 : 1;
+    sign = arm ? -0.32 : 1;
   const nx = sin(yaw * rad) * sign + cos(yaw * rad) * out,
     nz = cos(yaw * rad) * sign - sin(yaw * rad) * out,
-    ny = arm ? -0.72 : 0;
+    ny = arm ? -0.93 : 0;
   const project = (dx * nx + dy * ny + dz * nz) / (dist * dist);
   const x = nx - project * dx,
     y = ny - project * dy,
@@ -98,56 +102,77 @@ export function player(
   p: Pose = {}
 ) {
   const n = 'nine' + role,
-    k = statures[role],
+    k = statures[role] * (p.scale ?? 1),
     step = p.stride ?? 0,
     walk = p.gain ?? (p.stride == null ? 0 : 1);
   const bend = (p.bend ?? 0) * rad;
-  const bob = walk * (0.026 * cos(step * 2) - 0.053) + (p.seat ? -0.432 : 0) - 0.253 * sin(bend);
-  const at = (l: number, h: number, f: number): Point => [
-    x + k * (l * cos(yaw * rad) + f * sin(yaw * rad)),
+  const pivot = p.pivot ?? 0;
+  const twist = yaw + 4 * sin(step) * walk;
+  const bob =
+    walk * (0.026 * cos(step * 2) - 0.053) +
+    (p.seat ? -0.432 : 0) -
+    0.253 * sin(bend) -
+    0.033 * sin(2 * PI * pivot) ** 2;
+  const at = (l: number, h: number, f: number, heading = yaw): Point => [
+    x + k * (l * cos(heading * rad) + f * sin(heading * rad)),
     y + k * h,
-    z + k * (f * cos(yaw * rad) - l * sin(yaw * rad)),
+    z + k * (f * cos(heading * rad) - l * sin(heading * rad)),
   ];
-  // Bend around the hips so a hand can reach the seat without stretching
-  // the forearm. Feet stay planted while the knees take the weight.
-  const torso = (l: number, h: number) => at(l, bob + 0.919 + (h - 0.919) * cos(bend), (h - 0.919) * sin(bend));
-  s.put(n + 'Body', ...torso(0, 0), yaw + 4 * sin(step) * walk, k, bend / rad);
+  // Use the same hip pivot and twist for the coat, shoulder sockets and
+  // gesture. A wrist keyed in world space is reserved for a physical prop.
+  const torso = (l: number, h: number, f = 0) =>
+    at(l, bob + 0.919 + (h - 0.919) * cos(bend) - f * sin(bend), (h - 0.919) * sin(bend) + f * cos(bend), twist);
+  s.put(n + 'Body', ...torso(0, 0), twist, k, bend / rad);
   s.put(n + 'Head', ...torso(0, 1.478), yaw + (p.turn ?? 0), k, (p.nod ?? 0) + 1.31 * sin(s.time * 3.76));
   for (const d of side) {
-    const reach = walk * d * sin(step),
-      lift = Math.max(0, d * cos(step)) * walk;
+    const reach = walk * d * sin(step);
+    // Each foot takes a short step around the planted heel in turn.
+    const phase = Math.max(0, Math.min(1, 2 * pivot - (d > 0 ? 1 : 0)));
+    const lift = Math.max(0, d * cos(step)) * walk + 0.48 * sin(PI * phase);
+    const footYaw = yaw - 26 * sin(PI * phase) * d;
     const foot = at(
       d * 0.113,
-      0.11 + 0.142 * lift,
-      p.seat ? 0.439 : 0.341 * (lift > 0 ? reach : (walk * d * 2 * Math.asin(sin(step))) / PI)
+      0.11 + 0.142 * lift - (p.seat ? 0.056 : 0),
+      p.seat ? 0.439 : 0.341 * (lift > 0 ? reach : (walk * d * 2 * Math.asin(sin(step))) / PI),
+      footYaw
     );
-    chain(s, 'nineLeg', at(d * 0.113, 0.919 + bob, 0), foot, 0.414 * k, yaw, false);
-    s.put('nineBoot', ...foot, yaw, k, 12 * lift);
-    const target = d < 0 ? p.left : p.right;
-    const wrist = target ?? at(d * 0.265, 0.767 + bob + 0.093 * Math.abs(reach), 0.048 - 0.283 * reach);
-    chain(s, n + 'Arm', torso(d * 0.226, 1.353), wrist, 0.304 * k, yaw, true, d * (p.wave ? 0.39 : 0.25));
+    chain(s, 'nineLeg', at(d * 0.113, 0.919 + bob, 0), foot, 0.414 * k, footYaw, false);
+    s.put('nineBoot', ...foot, footYaw, k, 12 * lift);
+    const target = (d < 0 ? p.left : p.right) ?? (p.seat ? torso(d * 0.205, 0.989, 0.362) : undefined);
+    const offer = d < 0 ? p.offer : undefined;
+    const shoulder = torso(d * 0.226, 1.353);
+    let wrist: Point;
+    if (offer !== undefined) {
+      wrist = torso(-0.334 - 0.068 * sin(PI * offer), 0.951 + 0.36 * offer, 0.243 + 0.181 * offer);
+    } else if (target) {
+      // Limit reaches from the socket. When an actor bends, grazes a prop
+      // or changes direction the sleeve must never grow to cover the gap.
+      const dx = target[0] - shoulder[0],
+        dy = target[1] - shoulder[1],
+        dz = target[2] - shoulder[2];
+      const reachFactor = Math.min(1, (0.607 * k) / (Math.hypot(dx, dy, dz) || 1));
+      wrist = [shoulder[0] + dx * reachFactor, shoulder[1] + dy * reachFactor, shoulder[2] + dz * reachFactor];
+    } else {
+      wrist = torso(d * 0.316, 0.767 + 0.093 * Math.abs(reach), 0.048 - 0.283 * reach);
+    }
+    chain(s, n + 'Arm', shoulder, wrist, 0.304 * k, twist, true, d * 1.12);
     const palm = d < 0 ? n + 'Hand' : role === 'Driver' || role === 'Signal' ? 'nineFarClaw' : 'nineFarPalm';
-    s.put(palm, ...wrist, target ? yaw : yaw - d * 77, k, p.wave && target ? 172 : target ? -68 : 0);
+    const pitch = offer !== undefined ? -38 - 49 * offer : p.wave && target ? 172 : target ? -68 : 0;
+    s.put(
+      palm,
+      ...wrist,
+      target || offer !== undefined ? twist : twist - d * 77,
+      k,
+      pitch,
+      offer === undefined ? 0 : -66 * offer
+    );
   }
 }
 
 function sea(s: StoryStage, y = 0.12, z = -7, width = 54, depth = 31) {
-  s.box(0, y - 0.102, z, width, 0.201, depth, marine);
-  for (let k = 0; k < 36; k++) {
-    const phase = k * 32.48 + s.time * 1.24;
-    s.box(
-      width * 0.446 * sin(k * 1.959) + 0.261 * cos(phase),
-      y + 0.009,
-      z + depth * 0.483 * cos(k * 1.229),
-      0.42 + 0.68 * (1 + sin(phase)),
-      0.027,
-      0.083,
-      k % 6 ? surf : salt,
-      0.13,
-      5 * sin(phase)
-    );
-  }
+  s.water(0, y, z, width, depth);
 }
+
 function docks(s: StoryStage, travel = 0) {
   for (const d of side) {
     s.put('automatedDockCrane', d * 13.33 - travel, 0.12, -12, 24 * d, 1.666);
@@ -159,29 +184,8 @@ function docks(s: StoryStage, travel = 0) {
 function rails(s: StoryStage, y = 0, z = 0) {
   for (let i = -2; i <= 2; i++) s.put('nineRails', i * 10, y, z);
 }
-function fog(s: StoryStage, x: number, y: number, z: number, r: number) {
-  for (let i = 0; i < 9; i++) {
-    const f = (i * 0.23 + s.t * 0.438) % 1;
-    s.put(
-      'nineMist',
-      x + r * f * 2.693 * cos(i * 2.488),
-      y + r * f * f,
-      z + r * f * 1.49 * sin(i * 2.488),
-      i * 53 + s.t * 17,
-      r * (0.618 + sin(f * PI) * 0.617)
-    );
-  }
-}
-
-function port(s: StoryStage, x: number, z: number, r: number, lift = 0) {
-  s.put('nineGantry', x, 0, z, 0, r);
-  const base = 0.802 * r;
-  s.put('orbital_starship', x, base + lift, z, 151, r * 5);
-  s.put('nineBerths', x, base + lift, z, 151, r * 5);
-  if (lift > 0) {
-    s.put('ninePlume', x, base + lift, z, 0, r * (1.223 + 0.073 * sin(42 * s.t)));
-    fog(s, x, base, z, 2.044 * r);
-  }
+function port(s: StoryStage, x: number, z: number, scale: number) {
+  s.launch(x, 0.13, z, scale * 2.03, 0, 'parked');
 }
 
 function platform(s: StoryStage) {
@@ -229,7 +233,7 @@ function departure(s: StoryStage) {
         : 3.492;
   const board = art === 'w-boarding' ? ease(u, 0.248, 0.854) : 0;
   const halt = grab ? 1 - pull : start || chase ? 1 : 0;
-  const motherX = x - (start ? 1.46 : chase ? 1.46 - 0.539 * u : grab ? 0.921 - 0.479 * pull : 0.442);
+  const motherX = x - (start ? 1.46 : chase ? 1.46 - 0.539 * u : grab ? 0.921 - 0.401 * pull : 0.442);
   const z = start ? 3.212 - 1.38 * ease(u) : 1.832;
   const catchHood = grab;
   carriage(s, tram, 0.15, art === 'w-boarding' ? ease(u, 0, 0.259) : 0);
@@ -247,16 +251,18 @@ function departure(s: StoryStage) {
     stride: motherX * 4.605 + 6.12 * follow,
     gain: halt + sin(follow * PI),
     nod: grab ? 24 * pull : 1,
-    left: catchHood ? [x - 0.179 - 0.352 * (1 - ease(u, 0, 0.196)), 1.848, z + 0.107] : undefined,
+    bend: grab ? 16 * sin(PI * ease(u, 0, 0.536)) : 0,
+    right: catchHood ? [x - 0.249 - 0.282 * (1 - ease(u, 0, 0.196)), 1.848, z + 0.107] : undefined,
   });
   const lever = brake ? ease(u, 0.073, 0.351) : 0;
   const tilt = (lever * 60 - 30) * rad;
   const px = tram + 4.812;
   s.put('nineLever', px, 1.581, 0.029, 0, 1, 0, tilt / rad);
-  player(s, 'Driver', tram + 4.249, 0.762, -0.245, 90, {
+  player(s, 'Driver', tram + 4.395, 0.762, -0.245, 90, {
     turn: brake ? -54 * ease(u, 0.22, 0.577) : 2,
     nod: 13,
-    right: [px - 0.406 * sin(tilt), 1.581 + 0.406 * cos(tilt), 0.016],
+    bend: 11 * (1 - lever),
+    left: [px - 0.406 * sin(tilt), 1.581 + 0.406 * cos(tilt), 0.016],
   });
   if (start) s.aim(x + 2.315, 2.017, 0.748, 10.982 - 3.34 * v, 17 - 21 * v, 7 - 2 * v, 49);
   if (chase) s.aim(x + 0.21, 1.526, 1.743, 2.197 - 0.318 * v, -31 - 12 * v, 9, 46);
@@ -276,16 +282,13 @@ function departure(s: StoryStage) {
 
 function passengers(s: StoryStage) {
   for (let i = 0; i < 7; i++) {
-    const x = -4.726 + (i % 4) * 0.91,
-      z = i < 4 ? -0.877 : 0.864;
-    s.put(
-      i % 3 === 0 ? 'ninePorter' : i % 3 === 1 ? 'nineDaughter' : 'nineFather',
-      x,
-      0.608,
-      z,
-      i < 4 ? 4 : 183,
-      0.934
-    );
+    const x = -4.63 + (i % 4) * 0.86,
+      z = i < 4 ? -0.936 : 0.936;
+    player(s, i % 3 === 0 ? 'Porter' : i % 3 === 1 ? 'Daughter' : 'Father', x, 0.674, z, i < 4 ? 0 : 180, {
+      seat: true,
+      turn: 8 * sin(i * 3 + s.time * 0.46),
+      nod: 6 + 3 * cos(i * s.time * 0.18),
+    });
     if (i % 2 === 0) s.put('nineCase', x, 2.435, z * 1.167, 0, 0.752);
   }
   s.put('nineCase', 1.903, 0.613, 0.324, 74);
@@ -330,10 +333,10 @@ function inside(s: StoryStage) {
   s.box(3.975, 1.997, -0.893, 0.034, 0.034, 0.149, ochre);
   const talk = answer ? ease(u, 0, 0.43) : 0;
   const reach = mirror ? 1 - ease(hook, 0, 0.418) : 0;
-  player(s, 'Driver', 3.468 + 0.121 * hook, 0.614, -0.268, -94 - 153 * hook - 46 * reach, {
+  player(s, 'Driver', 3.468 + 0.121 * hook, 0.614, -0.268, mirror ? -112 - 78 * hook : -94, {
     turn: 12 - 24 * talk,
     nod: 18 + 7 * talk + 17 * reach + 3 * sin(s.t * 4),
-    bend: 61 * reach + (mirror ? 9 : talk * 12),
+    bend: 54 * reach + (mirror ? 9 : talk * 12),
     left: mirror
       ? [cap[0], cap[1] + 0.07, cap[2] + 0.073 + 0.246 * ease(u, 0.759, 0.951)]
       : [3.065 - 0.109 * talk, 1.584 + 0.249 * talk, -0.514],
@@ -352,25 +355,6 @@ function inside(s: StoryStage) {
       21 - 10 * v,
       56
     );
-}
-
-function spray(s: StoryStage, x: number, y: number, z: number, r: number) {
-  for (let i = 0; i < 27; i++) {
-    const phase = (s.t * 1.78 + i * 0.138) % 1;
-    const size = r * (0.034 + 0.024 * sin(i * 1.476));
-    s.box(
-      x + phase * r * sin(i * 1.336),
-      y + phase * (1 - phase) * r * (2 + 1.871 * cos(i * 1.098)),
-      z + r * phase * cos(i * 2.941),
-      size,
-      size * 2,
-      size,
-      salt,
-      0.214,
-      0,
-      phase * 45
-    );
-  }
 }
 
 function baths(s: StoryStage) {
@@ -399,32 +383,42 @@ function baths(s: StoryStage) {
   const carZ = 6.655 + 15 * (cos(theta) - 1);
   const onBoard = (x: number, z: number) =>
     [carX + x * cos(theta) + z * sin(theta), carZ + z * cos(theta) - x * sin(theta)] as const;
-  const [boyX, boyZ] = onBoard(2.524, -1.207);
+  const [boyX, boyZ] = onBoard(2.524, -0.998);
   const [driverX, driverZ] = onBoard(4.311, -0.165);
   const [hookX, hookZ] = onBoard(3.977, -0.827);
   const swell = art === 'w-wave';
   s.put('ninePool', 0, 0, 0);
   s.put('nineBoard', 0, 0, 0);
   s.put('nineSwimmer', -5.726, 2.928, 0, 90, 1, 1.53 * sin(t * 1.412));
-  s.box(0, 0.566, 0, 20, 0.351, 7.996, surf, 0.124);
-  for (let k = 0; k < 29; k++) {
-    const x = -9.68 + k * 0.687;
-    const h = 0.016 + 0.011 * cos(t * 4 + k);
-    s.box(x, 0.732 + h / 2, 0, 0.69, h, 7.94, surf, 0.122);
-    for (const d of side) s.box(x, 0.74 + h, d * 2.272, 0.501, 0.042, 0.072, k % 3 ? salt : ochre);
+  const progress = swell ? Math.min(1, 0.338 + 0.762 * u) : 0;
+  s.water(0, 0.74, 0, 8.05, 20.1, 90, progress);
+  // The two lane ropes ride the same moving crest as the water vertices.
+  const level = (x: number) => 0.774 + storyCrestHeight(progress, x, 8.05, 20.1);
+  for (let k = 0; k < 40; k++) {
+    const x = -10 + k * 0.5;
+    const lo = level(x),
+      hi = level(x + 0.5);
+    for (const d of side) {
+      const z = d * 2.272;
+      s.put(k % 6 < 3 ? 'poolWhite' : 'poolAmber', x + 0.25, (lo + hi) / 2, z, 0, 1, 0, Math.atan2(hi - lo, 0.5) / rad);
+      rod(s, [x, lo, z], [x + 0.5, hi, z], 0.014, gray);
+    }
   }
-  if (swell) {
-    const crash = ease(u, 0.73, 0.979);
-    s.put('nineCrest', -3.247 + 13.146 * Math.min(1, u * 1.166), 0.691 - 0.746 * crash, 0);
-    if (u > 0.669) spray(s, 9.386, 1.06, 0, 1.756 * ease(u, 0.669, 0.796));
+  if (swell && u > 0.669) {
+    const crash = ease(u, 0.669, 0.81) * (1 - ease(u, 0.9, 1));
+    for (const d of [-1, 0, 1]) s.fx('spray', 9.57, 0.84, d * 2.16, 1.46, crash, -1.1, 0.75, 0.1, d + 2);
   }
   for (let k = -3; k <= 3; k++) s.put('nineTiles', k * 4, 0, 4.793);
   s.put('nineViaduct', 0, track, 6.655);
   s.put('nineTram', carX, track + 0.15, carZ, heading);
-  player(s, 'Boy', boyX, 3.193, boyZ, 180 + heading, {
+  const atGlass = (dx: number): Point => {
+    const [x, z] = onBoard(2.524 + dx, -1.36);
+    return [x, 4.603, z];
+  };
+  player(s, 'Boy', boyX, 3.685, boyZ, 180 + heading, {
     nod: launch ? -12 - 11 * u : 5,
-    left: [boyX + 0.119 * cos(theta), 4.16, boyZ - 0.144 - 0.119 * sin(theta)],
-    right: [boyX - 0.103 * cos(theta), 4.16, boyZ - 0.144 + 0.103 * sin(theta)],
+    left: atGlass(0.119),
+    right: atGlass(-0.103),
     wave: true,
   });
   player(s, 'Driver', driverX, 3.193, driverZ, 90 + heading, { turn: 38 });
@@ -438,24 +432,29 @@ function baths(s: StoryStage) {
   }
   docks(s);
   sea(s, 0.112, -14, 52, 15);
-  if (!swell && !bend) port(s, -0.429, -14.769, 1.083, launch ? 0.213 + 11.817 * u * u : 0);
+  if (!swell && !bend && !launch) port(s, -0.429, -14.769, 1.083);
   if (approach) {
     for (let j = 0; j < 10; j++) s.box(2.963 - j * 0.479, 0.17 + j * 0.248, 9.584, 0.506, 0.311, 2.307, gray);
     s.aim(-5.779, 3.476, 3.814, 19.731 - 4 * v, 28 - 21 * v, 19 - 12 * v, 48);
   }
   if (board) s.aim(-5.433, 3.304, 0, 4.357 - 0.156 * v, -23 + 7 * v, 14, 49);
-  if (face) s.aim(boyX, 4.251, 5.371, 0.458 - 0.02 * v, 166 + 18 * v, 0, 57);
+  if (face) s.aim(boyX, 4.753, 5.561, 0.571 - 0.02 * v, 166 + 18 * v, 0, 57);
   if (launch) {
-    const shake = s.reduced ? 0 : 0.034 * sin(t * 44.33) * Math.exp(-3.69 * u);
-    // Anchor the lens at the front pane as it pitches up. The forward
-    // clerestory, the service tower and the passenger ship stay on one axis.
-    const targetY = 8.257 + 11.324 * v * v + shake;
-    const rise = targetY - 4.333,
-      depth = 19.936;
-    s.aim(-0.429, targetY, -14.769, Math.hypot(depth, rise), 0, -Math.atan2(rise, depth) / rad, 46);
+    // The launchpad and both stages share the gameplay flight clock.
+    // The camera tilts from the tram window to track the real acceleration.
+    const site = { x: -0.429, y: 0.13, z: -14.769, scale: 2.2, age: v * 3.84, mode: 'flight' as const };
+    s.launch(site.x, site.y, site.z, site.scale, site.age, site.mode);
+    const { booster, ship } = launchPose(site).rocket;
+    const shake = s.reduced ? 0 : 0.033 * sin(t * 44.3) * Math.exp(-28 * (u - 0.635) ** 2);
+    const y = (booster.y + ship.y) * 0.5 + 2.98 + shake;
+    // The elevated power poles sit just outside the glass. Keep the
+    // optical centre clear of them as the moving tram rounds the bend.
+    const rise = y - 4.333,
+      depth = 3.66 - booster.z;
+    const x = (booster.x + ship.x) * 0.5;
+    s.aim(x, y, booster.z, Math.hypot(depth, rise), -15, -Math.atan2(rise, depth) / rad, 57 - 23 * v);
   }
-  if (swell)
-    s.aim(-2.631 + 12.242 * Math.min(1, v * 1.201), 1.173, 0.044, 5.224 - 1.853 * v, 64 - 33 * v, 12 - 7 * v, 37);
+  if (swell) s.aim(20.1 * (progress - 0.5), 1.113, 0.044, 6.3 - 1.63 * v, 64 - 33 * v, 16 - 8 * v, 46);
   if (bend) s.aim(5.782 + 4.169 * v, 4.679, 4.956, 8.516, 184 + 12 * v, -15, 40);
 }
 
@@ -530,20 +529,31 @@ function quay(s: StoryStage) {
   docks(s);
   for (let k = -1; k <= 1; k++) for (let j = 0; j < 3; j++) s.put('ninePier', k * 10, 0, 5.964 - j * 6);
   if (last) {
-    const lift = 4.023 + 11.283 * u;
-    s.put('nineGantry', 1.35, 0, -12.17);
-    const k = 1.034 / (1 + 3.886 * u);
-    for (const name of ['orbital_starship', 'nineBerths'])
-      s.put(name, 1.35 + 3.45 * u, lift + 4, -12.17 - 3.99 * u, 154, k * 3.321, -2, 8);
-    s.put('ninePlume', 1.35 + 3.45 * u, lift + 4, -12.17 - 3.99 * u, 0, k * 1.375, 0, 8);
-    fog(s, 1.35, 1.234, -12.17, 2.398);
+    // Years later the last flight clears the harbor. The stack separates
+    // at the same instant as the launch in a playable match.
+    const site = { x: 1.35, y: 0.13, z: -14.7, scale: 1.74, age: 1.37 + 5.59 * v, mode: 'flight' as const };
+    s.launch(site.x, site.y, site.z, site.scale, site.age, site.mode);
     for (let i = 0; i < 8; i++) {
       const x = i * 1.43 - 6.4;
       s.put(i % 2 ? 'nineDaughter' : 'nineFather', x, 0.618, -2.944 + sin(8 * i), 167 + 4 * i);
       s.put('nineCase', x + 0.529, 0.62, -2.958 + sin(8 * i), 11 * i);
     }
     girlAndFather(s, -1.759, 2.114, 167, 0);
-    s.aim(0, 4.273 + 1.62 * v, -2.913, 11.513 + 1.536 * v, 1, -9 - v * 4, 57);
+    const ship = launchPose(site).rocket.ship;
+    const focus = ease(v, 0.04, 0.63);
+    const dx = ship.x * focus,
+      dz = -2.913 + (ship.z + 2.913) * focus;
+    const height = 4.29 + (ship.y - 3.8) * focus;
+    const distance = 9.51 - dz;
+    s.aim(
+      dx,
+      height,
+      dz,
+      Math.hypot(distance, height - 2.17),
+      1,
+      -Math.atan2(height - 2.17, distance) / rad,
+      67 - 14 * focus
+    );
   } else if (art === 'p-cranes') {
     for (let i = -1; i <= 1; i++) {
       const x = i * 7.566;
@@ -574,7 +584,7 @@ function quay(s: StoryStage) {
   } else if (school) {
     s.put('habBlock', -8.745, 0, -5.284, 0, 2.194);
     may(s, 1.792, -2.12, 1.694);
-    player(s, 'Daughter', -1.881, 0.613, 2.394, 129, { left: [-1.652, 2.015, 2.02], wave: true });
+    player(s, 'Daughter', -1.881, 0.613, 2.394, 129, { right: [-1.652, 2.015, 2.02], wave: true });
     for (let k = 0; k < 2; k++) {
       const p = ease(u, k * 0.237, 0.772 + k * 0.219);
       const x = -1.464 + p * 1.756,
@@ -627,7 +637,7 @@ function gate(s: StoryStage, open: number) {
   for (const d of side) {
     const a = open * 37;
     s.put('nineGate', d * (12 - 6 * cos(a * rad)), 0, -6 * sin(a * rad), d * a);
-    fog(s, d * 2.26 * open, 0.893, -1.023, 1.499);
+    s.fx('mist', d * 2.26 * open, 0.893, -1.023, 1.66, 0.7, d * 1.3, 0.56, 0.4, d + 1);
   }
 }
 
@@ -641,18 +651,14 @@ function returnOfNine(s: StoryStage) {
     for (let j = 0; j < 9; j++) s.put('nineArch', j * 3.04 - 10.126, 0, 0);
     s.put('nineTram', -1.523 + 4.933 * ease(u, 0, 0.79), 0.149, 0);
     const water = 0.087 + 3.513 * ease(u, 0.264, 1);
-    sea(s, water, 0, 40, 12);
-    for (let j = 0; j < 9; j++) {
-      const x = 11.617 - j * 1.332;
-      const surge = 1.732 * Math.exp(-0.28 * (x - 11 + 13 * u) ** 2);
-      s.box(x, water + surge / 2, 0, 1.387, 0.047 + surge, 8.996, marine);
-      s.put('nineMist', x, water + surge, 2.571, j * 39, 0.326 + 0.234 * surge);
-    }
+    const crest = 11 - 13 * u;
+    s.water(0, water, 0, 12, 40, -90, (20 - crest) / 40);
+    for (const d of side) s.fx('spray', crest, water + 1.29, d * 2, 1.48, 0.9, -1.8, 0.72, 0.1, d + 1);
     s.aim(1.435 + 2.3 * v, 1.574 + 1.503 * v, 0, 10.219, 69 + 11 * v, 5, 45);
   } else if (art === 'p-deep' || art === 'w-stripes') {
     const deep = art === 'p-deep';
     s.night(deep ? 0.782 : 0.413);
-    s.box(0, 0.031, 0, 49, 0.05, 37, marine);
+    sea(s, 0.082, 0, 49, 37);
     for (let i = 0; i < 17; i++) {
       const x = i * 1.697 - 14.631,
         z = -8.291 - 0.736 * cos(i * 2.184);
@@ -665,11 +671,8 @@ function returnOfNine(s: StoryStage) {
     s.put('ninePool', 0, 0, -3.614);
     rails(s, 0, 3.341);
     s.put('nineTram', 2.978, 0.181, 3.341, 0, 1, 0, -1.67);
-    for (let k = 0; k < 17; k++) {
-      const f = (k * 0.236 + t * 0.159) % 1;
-      s.box(4.68 + 0.218 * sin(k * 3 + 3 * f), 2.604 + 6 * f, 3.866 + 0.426 * cos(k), 0.061, 0.071, 0.062, surf, 0.276);
-      s.box(-9.059 + 1.132 * k, 0.43, -3.601 + 2.182 * sin(k * 1.628 + t * 1.366), 0.542, 0.021, 0.047, surf, 0.341);
-    }
+    s.fx('bubbles', 4.68, 2.604, 3.866, 1.76, 0.87, 0.21, 5.9, 0.3, 2);
+    s.fx('bubbles', 2.13, 1.12, 2.92, 1.18, 0.62, -0.47, 4.25, 0.65, 3);
     if (deep) s.aim(1.332 + 2.145 * v, 1.68, 2.816, 15.942 - 5.29 * v, -39 + 23 * v, 18, 39);
     else s.aim(2.421 - 2.33 * v, 0.583, -2.714, 19.458 + 2.781 * v, 17 - 8 * v, 75 + 9 * v, 39);
   } else if (art === 'w-gate') {
@@ -684,8 +687,8 @@ function returnOfNine(s: StoryStage) {
     const x = -5.812 + 5.231 * ease(u, 0, 0.921);
     s.put('nineTram', x, 0.153, 0);
     for (const d of side) {
-      s.box(x + 5.934, Math.max(y + 0.041, 1.04), d * 0.744, 0.619, 0.062, 0.252, glow, 1.203);
-      s.put('nineMist', x + 4.625, y, d * 1.49, d * 36, 0.524);
+      s.fx('glow', x + 5.934, Math.max(y + 0.041, 1.04), d * 0.744, 0.58, 1);
+      s.fx('spray', x + 4.625, y, d * 1.49, 0.78, 0.92, -0.62, 0.8, d * 0.45, d + 1);
     }
     s.aim(x + 4.36, 1.701 + 0.391 * (1 - v), 0, 9.054 - 2.048 * v, -79, 51 - 27 * v, 46);
   } else quay(s);
@@ -707,32 +710,28 @@ function freight(s: StoryStage) {
     sea(s, 0.982, 0);
     docks(s);
     const back = ease(u, 0.059, 0.734);
-    player(s, 'Driver', 3.372, 0.614, -0.117, 90 + 180 * back, {
-      turn: 21 * sin(PI * back),
+    player(s, 'Driver', 3.372, 0.614, -0.117, 90 - 180 * back, {
+      turn: -33 * sin(PI * back),
       nod: 8 * back,
-      left: [3.693 - 0.668 * back, 1.548 + 0.389 * back, 0.291],
+      pivot: back,
+      offer: ease(u, 0.26, 0.8),
     });
     s.aim(3.172, 1.816, -0.077, 6.432 - 3.896 * v, 89 + 1.004 * v, 0, 34);
   } else if (art === 'w-surge') {
     carriage(s, 0, 0, ease(u, 0, 0.341));
     docks(s);
     const flow = ease(u, 0.02, 0.441);
-    for (let k = 0; k < 12; k++) {
-      const f = (k * 0.082 + t * 0.867) % 1;
-      const y = Math.max(0.071, 0.694 - f * f * 1.263);
-      s.box(
-        0.8,
-        y,
-        1.141 + 4.652 * f * flow,
-        0.061 + flow * (0.926 + f * 2.876),
-        0.179,
-        0.546,
-        k % 3 === 0 ? surf : marine,
-        0.035
-      );
+    const leaf = ease(u, 0, 0.341);
+    const sill = 0.981 - 0.343 * ease(u, 0.09, 1);
+    const pool = 0.176 + 0.13 * flow;
+    s.water(0, sill, 0, 9.47, 2.58);
+    s.water(0, pool, 1.36, 31, 17, 0, 0.47 + 0.45 * flow);
+    if (leaf > 0) s.water(0.8, pool, 2.09, 1.568 * leaf, 1.72, 0, 0, sill - pool);
+    for (const d of [-1, 0, 1]) {
+      s.fx('spray', 0.8 + d * 0.66, pool + 0.096, 2.085, 0.862, flow * (1 - 0.66 * u), d * 0.46, 0.06, 1.141, d + 1);
+      s.fx('mist', 0.8 + d * 0.63, pool + 0.03, 2.25, 0.65, flow * 0.58, d * 0.12, 0, 1.88, d + 1);
     }
-    if (flow > 0.028) spray(s, 0.8, 0.084, 4.11, 1.298 * flow);
-    s.aim(0.802, 1.141 - 0.462 * v, 1.513 + 1.315 * v, 5.153 - 1.568 * v, 24 - 19 * v, 4, 38);
+    s.aim(0.802, 1.141 - 0.43 * v, 1.513 + 0.475 * v, 5.153 - 1.568 * v, 29 - 9 * v, 14, 38);
   } else {
     const sync = art === 'w-synced',
       ticket = art === 'nine-ticket';
@@ -749,10 +748,10 @@ function freight(s: StoryStage) {
       s.aim(-0.143, 2.171 - 0.236 * v, 0.002, 1.545, 28 - 13 * v, -5, 49);
     } else if (ticket) {
       s.put('nineTicket', 0, 1.899, 0.073 + 0.357 * ease(u, 0.027, 0.618));
-      s.box(0, 1.974 + 0.113 * ease(u, 0.632, 0.785), 0.266, 0.441, 0.114, 0.091, ochre);
+      s.put('nineTicketHead', 0, 1.974 + 0.113 * ease(u, 0.632, 0.785), 0.266);
       s.aim(-0.011, 1.912, 0.369 + 0.058 * v, 0.724 - 0.245 * v, 8 - 24 * v, 28 + 16 * v, 39);
     } else if (art === 'w-roll') {
-      s.box(-0.06, 2.034, 0.167, 0.082, 0.131, 0.009, salt, 0, 0, 13 + 9 * sin(t * 9.09));
+      s.put('ninePaperTail', -0.06, 2.034, 0.167, 0, 1, 13 + 9 * sin(t * 9.09));
       s.aim(-0.067 + 0.117 * v, 2.004, 0.153, 0.614 - 0.131 * v, -14 + 23 * v, 0, 38);
     }
   }
@@ -761,28 +760,65 @@ function freight(s: StoryStage) {
 function turnout(s: StoryStage) {
   const { u, art } = s,
     v = motion(s);
-  const fleet = ['nineCoupe', 'campaign_bike_blue_0', 'nineTow', 'ninePickup', 'nineBuggy'];
+  const fleet = [
+    ['unit:aurelia:skimmer', 1.48, 0.13],
+    ['campaign_bike_blue_0', 1.14, 0],
+    ['unit:ironbloom:towrig', 1.81, 0],
+    ['unit:rustborn:scout', 2.38, 0],
+    ['unit:chitin:scout', 1.82, 0.17],
+  ] as const;
   sea(s);
   docks(s);
   for (let j = -1; j <= 1; j++) s.put('ninePier', j * 10, 0, 0);
-  for (let k = 0; k < fleet.length; k++) {
-    const x = (k - 2) * 3.271;
-    s.put(fleet[k], x, 0.617 + (k === 0 ? 0.066 * sin(3.485 * s.t) : 0), 0.02 * x * x, -3 * x, 1.114);
-  }
+  if (art === 'w-vehicles')
+    for (let k = 0; k < fleet.length; k++) {
+      const x = (k - 2) * 3.271;
+      const [model, scale, lift] = fleet[k];
+      s.put(model, x, 0.617 + lift + (k === 0 ? 0.06 * sin(3.48 * s.t) : 0), 0.02 * x * x, -3 * x, scale);
+    }
   if (art === 'w-vehicles') {
     // Looking back out of the very doorway where the boy boarded.
     s.put('nineCabin', 0.834, 0.025, 12.612, 180);
     for (const d of side) s.put('nineDoor', d * 1.212, 0.025, 11.187, 180);
     s.aim(0, 1.442, 0, 12.124 - 0.197 * v, 0, 2.6, 47);
   } else if (art === 'w-rubbing') {
-    s.box(-3.309, 2.45, -0.711, 0.916, 0.042, 0.685, dark);
+    // A separate insert on the rubbing desk, away from the bike's bars.
+    s.put('nineDesk', -3.309, 2.45, -0.711);
     s.put('nineTicket', -3.309, 2.479, -0.711, 11);
     const x = -3.5 + 0.396 * u;
     const z = -0.704 + 0.043 * sin(s.t * 21);
-    rod(s, [x, 2.485, z], [x + 0.112, 2.618, z + 0.095], 0.016, ochre);
-    s.put('nineDriverHand', x + 0.089, 2.579, z + 0.061, 92, 0.761, -72);
-    s.aim(-3.322, 2.494, -0.706, 0.619 - 0.093 * v, -4 + 23 * v, 48 + 18 * v, 39);
+    s.put('ninePencil', x, 2.485, z, 49.7, 1, 47.8);
+    player(s, 'Signal', -2.735 + 0.281 * u, 1.376, -0.376, -91, {
+      turn: 14,
+      nod: 36,
+      bend: 17,
+      left: [x + 0.161, 2.604, z + 0.097],
+    });
+    s.aim(-3.322 - 0.131 * v, 2.494, -0.706, 0.688 - 0.346 * ease(v, 0.41, 1), -4 + 23 * v, 48 + 18 * v, 39);
   }
+}
+
+// Both Venn's archive and the launch memory share the same branch,
+// seat and pendulum. Wrist points lie on the ropes even at the apex.
+export function kiteSwing(s: StoryStage, x: number, floor: number, pivotZ: number, angle: number, scale = 1) {
+  const y = floor + (3.486 - 2.452 * cos(angle)) * scale;
+  const z = pivotZ + 2.452 * scale * sin(angle);
+  s.put('kiteRainTree', x, floor, pivotZ, 0, scale);
+  s.put('kiteSeat', x, y, z, 0, scale);
+  for (const d of side) s.put('kiteRope', x + d * 0.316 * scale, y, z, 0, scale, -angle / rad);
+  const grip = (d: number): Point => [
+    x + d * 0.316 * scale,
+    y + 0.424 * scale * cos(angle),
+    z - 0.424 * scale * sin(angle),
+  ];
+  player(s, 'Girl', x, y - 0.209 * scale, z, 0, {
+    scale,
+    seat: true,
+    nod: 14 * sin(angle),
+    left: grip(-1),
+    right: grip(1),
+  });
+  return { x, y, z };
 }
 
 function kite(s: StoryStage) {
@@ -792,36 +828,37 @@ function kite(s: StoryStage) {
   const rise = swing ? 11 + 2 * u : 0.938 + 8.606 * u * u;
   sea(s);
   docks(s);
-  s.box(0, rise - 0.752, 0, 14, 1.496, 11.995, [0.428, 0.231, 0.151]);
-  s.box(0, rise, 0, 14.09, 0.082, 12.071, [0.243, 0.494, 0.214]);
+  // Kite is the first unbroken district to lift. The later fracture
+  // exposes this same crust with buried utility lines hanging below it.
+  s.put('zFilm_fragment', 0, rise, 0, 0, 2);
+  s.box(0, rise, 0, 15.95, 0.083, 11.97, [0.233, 0.38, 0.221]);
+  const row = ['orchardHouse', 'rowHouses', 'courtyardVilla', 'orchardHouse', 'skyGardenTerrace'];
   for (let k = -2; k <= 2; k++) {
-    s.put('courtyardVilla', k * 2.695, rise + 0.054, -3.011, 0, 0.896);
-    s.put('treeCluster', k * 2.684, rise + 0.035, -4.726, 0, 0.912);
+    const x = k * 2.924;
+    s.put(row[k + 2], x, rise + 0.062, -3.675, k * 3, 1.217);
+    s.put('civicHedge', x + 1.103, rise + 0.061, -1.373, 90, 0.961);
+    s.put(k % 2 ? 'spBlossomTree' : 'treeCluster', x - 0.864, rise + 0.052, -1.492, k * 47, 0.887);
+    s.box(x, rise + 0.05, -1.595, 0.756, 0.024, 1.651, gray);
     if (!swing) {
-      const f = (t * 0.741 + k * 1.255 + 6) % 1;
-      s.box(k * 2.218, rise - 1.48 - 7.549 * f * f, 5.724, 0.097, 0.17, 0.149, ochre);
+      const f = (t * 0.481 + k * 1.255 + 6) % 1;
+      s.put('rockCrag', k * 2.72, rise - 0.912 - 8.124 * f * f, 5.508, f * 170, 0.137 + 0.11 * cos(k), f * 125);
+      s.fx('dust', x, rise - 0.31, 5.679, 1.63, 1 - v * 0.63, 0, -1.421, 0.433, k + 2);
+      if (k % 2 === 0) s.fx('sparks', x, rise - 0.861, 5.451, 0.757, 1 - v, 0, -1.1, 0.258, k + 2);
     }
+  }
+  s.box(0, rise + 0.053, -0.252, 15.965, 0.029, 1.357, gray);
+  for (const d of side) {
+    s.put('spPergolaBench', d * 4.917, rise + 0.06, 0.978, 180, 1.154);
+    s.put('spArtNouveauLamp', d * 6.76, rise + 0.037, 0.621, 180, 1.286);
+    s.put('spTerracedPlanter', d * 6.227, rise + 0.042, 4.601, 0, 1.26);
+    for (let i = 0; i < 7; i++)
+      s.put('plumeGrass', d * (1.869 + 0.612 * i), rise + 0.04, 4.976 + sin(i) * 0.213, i * 33, 0.862);
   }
   for (let j = -12; j <= 12; j++) s.box(j * 0.539, rise + 0.508, 5.736, 0.234, 1, 0.114, salt);
   s.box(0, rise + 0.651, 5.669, 13.54, 0.108, 0.109, salt);
-  s.put('treeCluster', -2.996, rise, 1.237, 0, 1.979);
-  s.box(-2.131, rise + 1.821, 1.711, 0.409, 3.641, 0.417, [0.31, 0.169, 0.131]);
-  rod(s, [-2.151, rise + 3.379, 1.719], [1.153, rise + 3.562, 1.719], 0.213, [0.31, 0.169, 0.131]);
-  // Tensioned ropes follow a pendulum arc, with feet thrown forward on
-  // the upswing. The whole apparatus rides the unbroken slab.
-  const a = 0.573 * sin(t * 2.124),
-    z = 1.719 + 2.452 * sin(a),
-    y = rise + 3.486 - 2.452 * cos(a);
-  for (const d of side) rod(s, [d * 0.316, rise + 3.508, 1.719], [d * 0.316, y, z], 0.033, ochre);
-  s.box(0, y, z, 0.816, 0.074, 0.388, ochre);
-  player(s, 'Girl', 0, y - 0.258, z, 0, {
-    seat: true,
-    nod: 12 * sin(t * 2.124),
-    left: [-0.31, y + 0.421, z - 0.431 * sin(a)],
-    right: [0.31, y + 0.421, z - 0.431 * sin(a)],
-  });
-  if (swing) s.aim(0.044, y + 0.374, z, 3.113 + 0.272 * v, -48 - 24 * v, 8 + 4 * v, 47);
-  else s.aim(0, rise + 0.103, 0, 22.758 + 2.412 * v, 27 - 19 * v, 23 - 17 * v, 42);
+  const { y, z } = kiteSwing(s, 0, rise, 1.719, 0.558 * sin(t * 2.001));
+  if (swing) s.aim(-0.193, y + 0.473, z, 3.512 - 0.804 * v, -27 - 23 * v, 5 + 3 * v, 43);
+  else s.aim(0, rise + 0.24, 0, 23.1 + 2.412 * v, 27 - 19 * v, 23 - 30 * v, 42);
 }
 
 function stamps(s: StoryStage) {
@@ -829,13 +866,33 @@ function stamps(s: StoryStage) {
     v = motion(s);
   s.box(0, 0.472, 0, 7, 0.914, 3.964, gray);
   if (art === 'w-stamped') {
-    const lift = ease(u, 0.399, 0.8);
-    s.put('singularity_core', 0, 0.935, -0.172, s.t * 6, 1.386);
-    s.box(0, 1.053, 0.751, 1.068, 0.243, 0.574, ochre);
-    s.put('nineBell', 0, 1.175, 0.821, 0, 0.608);
-    s.box(0, 1.41 + 0.558 * lift, 0.821, 0.331, 0.191, 0.34, dark);
-    s.put('ninePorterHand', 0.118, 1.561 + 0.558 * lift, 0.829, -34, 1.52, -54);
-    s.aim(0, 1.368, 0.57, 2.353 - 1.053 * v, -21 + 28 * v, 22 + 7 * v, 40);
+    const hit = ease(u, 0.421, 0.529);
+    const open = 1 - hit + ease(u, 0.571, 0.736);
+    const reveal = ease(v, 0.606, 0.932);
+    s.put('singularity_core', 0.864, 0.935, -0.868, s.t * 6, 1.386);
+    for (const d of side) {
+      s.put('ibFilm_block', d * 6.47, 0.024, -7.93, d * 12, 1.51);
+      s.put('building:ironbloom:factory', d * 6.42, 0.02, -4.18, 0, 1.19);
+      s.put('habBlock', d * 3.9, 0, -12.48, 18, 2.33);
+      s.put('streetLamp', d * 2.146, 0.94, -1.591, 180, 1.12);
+    }
+    s.put('ninePress', 0, 1.41, 0.821);
+    s.put('kiteCase', 0, 1.41, 0.821);
+    s.put('nineDie', 0, 1.41 + 0.33 * open, 0.821);
+    if (hit >= 1) s.put('nineSeal', 0, 1.411, 0.821);
+    s.fx('sparks', 0.005, 1.431, 0.947, 0.302, ease(u, 0.514, 0.529) * (1 - ease(u, 0.53, 0.6)), 0.216, 0.051, 0.177);
+    // The operator is outside the insert. Follow the stamp directly from
+    // the crosshead to the matching freight mark, visible once it lifts.
+    const frame = ease(v, 0.053, 0.43);
+    s.aim(
+      0.33 * (1 - frame),
+      1.571 + 0.81 * (1 - frame) - 0.163 * reveal,
+      0.534 - 0.96 * (1 - frame) + 0.302 * reveal,
+      2.727 + 2.035 * (1 - frame) - 0.918 * v - 1.289 * reveal,
+      -49 + 32 * frame + 26 * v,
+      15 + 23 * reveal,
+      42
+    );
   } else if (art === 'w-address') {
     s.put('ninePunch', 0.922, 0.94, -0.491, -27);
     s.box(0, 0.945, 0, 1.807, 0.026, 1.314, [0.771, 0.612, 0.354]);
@@ -881,33 +938,16 @@ function answer(s: StoryStage) {
   } else if (art === 'w-vesper') {
     // Keep the planet whole. The campaign's orbital map is a later era.
     s.night(1);
-    s.box(0, 30, -12, 48, 44, 0.187, [0.007, 0.011, 0.034]);
-    for (let i = 0; i < 68; i++)
-      s.box(17 * sin(4.8133 * i), 30 + 12 * cos(2.4296 * i), -11.817, 0.028, 0.03, 0.05, salt, 0.351);
+    s.put('zFilm_field', 0, 30, -12, 0, 0.75);
     const pull = ease(v, 0.452, 1);
-    s.put('ninePlanet', 0, 30, 0, -14 + 9 * pull, 4.906, 23, -11);
-    s.aim(0, 32.428 - 2.388 * pull, 0, 9.687 + 6.61 * pull, 0, 3, 42);
+    s.planet(0, 30, 0, -14 + 9 * pull, 4.906, 23, -11);
+    s.aim(0, 32.428 - 3.04 * pull, 0, 9.687 + 8.93 * pull, 0, 3, 42);
   }
 }
 
 function mineral(s: StoryStage, x: number, y: number, z: number, white: boolean, k: number) {
-  for (let j = -1; j <= 1; j++) {
-    const h = 0.367 + 0.121 * cos(j * 3.846 + x);
-    s.box(
-      x + j * k * 0.141,
-      y + (h * k) / 2,
-      z,
-      0.198 * k,
-      h * k,
-      0.172 * k,
-      white ? salt : jade,
-      white ? 0.091 : 0.386,
-      13 * j,
-      7,
-      -31 * j
-    );
-    s.box(x + j * k * 0.212, y + h * k, z, 0.101 * k, 0.099 * k, 0.131 * k, white ? salt : jade, 0.153, 0, 0, 45);
-  }
+  s.put(white ? 'voltaic' : 'viridian', x, y, z, x * 103, k * (white ? 0.35 : 0.395));
+  if (white) s.fx('glow', x, y + k * 0.33, z, 0.29 * k, 0.64);
 }
 
 function whiteLine(s: StoryStage) {
@@ -918,9 +958,10 @@ function whiteLine(s: StoryStage) {
     sea(s, water, 0, 52, 45);
     docks(s);
     gate(s, 0.723 + 0.248 * u);
-    for (const d of side)
-      for (let i = 0; i < 8; i++)
-        s.put('nineMist', d * (2.257 + 0.162 * i), water, 0.739 * i + (t % 0.741), i * 25, 0.759);
+    for (const d of side) {
+      s.fx('mist', d * 2.15, water, 1.2, 2.04, 0.83, d * 0.28, 0.14, 4.6, d + 1);
+      s.fx('spray', d * 2.24, water, 0, 1.6, 0.75, d * 0.6, 0.12, 3.25, d + 1);
+    }
     s.aim(0, 1.323, 0, 23.459 - 4.731 * v, 27 - 24 * v, 68 - 15 * v, 42);
   } else if (art === 'w-vein') {
     rails(s);
@@ -946,15 +987,17 @@ function whiteLine(s: StoryStage) {
     docks(s);
     s.box(0, 4.744, 1.069, 4.642, 0.414, 3.924, dark);
     s.box(0, 5.549, 0.015, 3.437, 0.275, 0.961, ochre);
-    s.box(-0.45, 5.944, 0.171, 0.638, 0.434, 0.379, dark);
-    for (const d of side) {
-      s.box(-0.453 + d * 0.115, 5.986, 0.364, 0.067, 0.137, 0.02, glow, 0.792);
-      s.box(1.296 * d, 6.351, -0.19, 0.092, 2.811, 0.162, gray, 0, 0, 0, 5 * d);
-    }
+    s.put('automatedDockCrane', -1.72, 0.05, -5.65, 31, 2);
+    for (const d of side) s.box(1.296 * d, 6.351, -0.19, 0.092, 2.811, 0.162, gray, 0, 0, 0, 5 * d);
     const tilt = 19 * sin(t * 1.4);
     s.put('nineLever', 0.489, 5.661, 0.098, 0, 1, 0, tilt);
-    s.put('nineDriverHand', 0.489 - 0.404 * sin(tilt * rad), 6.067, 0.122, 0, 1.235, -73);
-    s.aim(-0.029, 6.026, 0, 2.003, 17 - 25 * v, 8, 43);
+    player(s, 'Signal', 0.235, 4.952, -0.354, 5, {
+      nod: 13,
+      turn: -22 + 16 * v,
+      bend: 9,
+      right: [0.489 - 0.406 * sin(tilt * rad), 5.661 + 0.406 * cos(tilt * rad), 0.089],
+    });
+    s.aim(0.217, 6.24, 0, 2.356, 17 - 25 * v, 8, 42);
   } else if (art === 'w-glass-veins') {
     for (const d of side) s.put('rockSpire', d * 3.413, 0, -2.32, 12, 2.169);
     for (let i = 0; i < 13; i++) s.put('viridian', 2.891 * cos(i), 0.059, 1.42 * sin(i) - 1.306, i * 38, 0.764);
@@ -1014,7 +1057,7 @@ function survey(s: StoryStage) {
   const { art, u } = s,
     v = motion(s);
   if (art === 'w-twelve') {
-    s.put('nineBuggy', -2.811, 0.002, -2.916, 26);
+    s.put('unit:rustborn:scout', -2.811, 0.002, -2.916, 26, 1.82);
     sea(s, 0.111, -11.831, 48, 17);
     docks(s);
     for (let j = 0; j < 3; j++) {
@@ -1025,7 +1068,11 @@ function survey(s: StoryStage) {
     s.box(0, 1.473, 0.241, 0.208, 0.297, 0.024, red);
     for (let k = 0; k < 12; k++)
       if (k < 11 || u > 0.574) s.box(0.021, 1.353 + 0.021 * k, 0.259, k % 4 ? 0.063 : 0.114, 0.008, 0.012, dark);
-    s.put('nineDriverHand', 0.069 + 0.126 * ease(u, 0.529, 0.714), 1.594, 0.301, 0, 1.091, 38, -91);
+    player(s, 'Signal', 0.619, 0.14, 0.542, -89, {
+      nod: 13,
+      turn: 8,
+      left: [0.183 + 0.126 * ease(u, 0.529, 0.714), 1.624, 0.313],
+    });
     s.aim(0, 1.475, 0.221, 3.041 - 2.294 * ease(v), 21 - 13 * v, 8, 32);
   } else if (art === 'w-pentad') {
     sea(s, 0.132, 0, 64, 54);

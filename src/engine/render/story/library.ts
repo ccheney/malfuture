@@ -1,3 +1,4 @@
+import { kiteModels } from '../../../assets/campaign/story/kite.js';
 import { install, paint, concrete, iron, steel } from '../../../assets/environment/workshop.js';
 import type { ModelMap } from '../../../assets/models.js';
 import { prologueModels } from '../../../assets/campaign/story/prologue.js';
@@ -33,6 +34,7 @@ export function storyModels() {
   });
   for (const build of [
     prologueModels,
+    kiteModels,
     ironbloomModels,
     glassboneModels,
     chitinModels,
