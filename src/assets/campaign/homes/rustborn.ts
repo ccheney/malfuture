@@ -1,7 +1,7 @@
 import { kitchenDisplay } from '../destinationBoard.js';
 import { BLINK_MODE, SPIN_PART } from '../../../engine/meshBuilder.js';
 import {
-  type Workshop,
+  Workshop,
   type Paint,
   paint,
   amber,
@@ -66,7 +66,7 @@ function exhaust(w: Workshop, x: number, y: number, z: number, height: number, r
 
 // Sunday's old griddle was big enough for sixty breakfasts. She's turned
 // it into a revolving roof sign above the striped lunch counter.
-function sunday(w: Workshop) {
+function sunday(w: Workshop, travelling = false) {
   flatbed(w, 15.9, 5.79, [-6.55, -4.71, -2.87, 3.95, 5.79], cherry);
   w.course(-1.81, 2.01, 0, 11.38, 4.73, 5.38, 0.63, teal);
   w.course(-1.81, 6.74, 0, 11.86, 0.29, 5.81, 0.82, canvas);
@@ -94,12 +94,13 @@ function sunday(w: Workshop) {
   }
   kitchenDisplay(w, -1.74, 4.62, 2.94, 1.78);
   w.box(-1.74, 3.72, 3.2, 9.71, 0.29, 1.28, porcelain);
-  for (let i = -2; i <= 2; i++) {
-    const x = i * 1.79 - 1.74;
-    w.drum(x, 1.17, 4.37, 0.15, 2.39, steel, 6, 0.46);
-    w.drum(x, 2.46, 4.37, 0.59, 0.26, cherry);
-    w.drum(x, 3.96, 3.32, 0.36, 0.17, light, 8, 0.21);
-  }
+  if (!travelling)
+    for (let i = -2; i <= 2; i++) {
+      const x = i * 1.79 - 1.74;
+      w.drum(x, 1.17, 4.37, 0.15, 2.39, steel, 6, 0.46);
+      w.drum(x, 2.46, 4.37, 0.59, 0.26, cherry);
+      w.drum(x, 3.96, 3.32, 0.36, 0.17, light, 8, 0.21);
+    }
   w.vent(-6.21, 7.18, 0, 1.52, 3.91);
   w.drum(-1.55, 7.69, 0, 1.38, 1.03, primer, 12, 2.07);
   w.drum(-1.55, 8.19, 0, 2.25, 0.35, fire, 16);
@@ -113,12 +114,12 @@ function sunday(w: Workshop) {
     w.drum(x, 9.22, s * 0.54, 1.36, 0.14, light, 9, 1.21, 1.13);
     w.drum(x, 9.47, s * 0.37, 0.56, 0.37, gold, 9, 0.77);
   }
-  w.markSpinRange(pan, SPIN_PART.RADAR_Y, -1.55, 0);
+  if (!travelling) w.markSpinRange(pan, SPIN_PART.RADAR_Y, -1.55, 0);
 }
 
 // Three rows of three stub tractors ahead of the school. The old bell and
 // its frayed pull are free to swing under the sheet-metal steeple.
-function school(w: Workshop) {
+function school(w: Workshop, travelling = false) {
   flatbed(w, 15.04, 5.81, [-6.11, -4.31, 4.31, 6.11], primer);
   w.course(0, 2.01, 0, 14.5, 5.27, 5.32, 0.43, gold);
   for (const s of sides) {
@@ -145,6 +146,15 @@ function school(w: Workshop) {
   w.beam([0, 9.12, 0], [0, 8.93, 3.51], 0.09, porcelain);
   w.box(0, 6.63, 3.51, 0.09, 4.68, 0.09, porcelain);
   for (const s of sides) w.beam([0, 4.31, 3.51], [s * 0.18, 3.83, 3.57], 0.08, canvas);
+  if (travelling) {
+    // The school is moving lengthwise on its road chassis. The yard's
+    // nine parked tractors and loose bell would project into other lanes.
+    w.course(7.79, 1.81, 0, 1.67, 1.43, 5.12, 0.45, rust);
+    w.course(7.72, 3.24, 0, 1.56, 1.45, 4.72, 0.34, glass);
+    w.course(7.79, 4.69, 0, 1.86, 0.26, 5.13, 0.39, teal);
+    for (const s of sides) w.box(8.62, 2.35, s * 1.49, 0.13, 0.41, 0.75, light);
+    return;
+  }
   w.markSpinRange(bell, SPIN_PART.PENDULUM, 0, 11.07);
   for (let i = -1; i <= 1; i++) {
     const x = 4.41 * i;
@@ -259,7 +269,7 @@ function magnet(w: Workshop) {
   w.markSpinRange(jib, SPIN_PART.CRANE_Y, -2.5, 0);
 }
 
-function house(w: Workshop) {
+function house(w: Workshop, travelling = false) {
   flatbed(w, 11.42, 5.68, [-4.51, -2.69, 2.69, 4.51], teal);
   w.box(-0.56, 4.17, -0.33, 9.42, 4.32, 4.45, cedar);
   for (let i = 0; i < 12; i++) w.box(-4.91 + i * 0.79, 4.11, 1.92, 0.66, 4.22, 0.12, i % 4 ? copper : rust);
@@ -289,26 +299,29 @@ function house(w: Workshop) {
   w.plate(-0.56, 3.87, 2.16, 1.79, 3.71, teal);
   w.plate(-0.56, 4.62, 2.18, 1.34, 1.27, glass);
   w.box(0.03, 3.55, 2.24, 0.28, 0.22, 0.25, brass);
-  for (let i = 0; i < 5; i++) w.box(-0.56, 1.87 - i * 0.43, 3.11 + 0.47 * i, 2.44, 0.27, 0.54, i % 2 ? cedar : brass);
-  for (const s of sides) {
-    const x = -0.56 + s * 1.22;
-    w.addPipe(
-      [
-        [x, 3.29, 2.34],
-        [x, 1.47, 3.53],
-        [x, 0.87, 4.56],
-        [x, 0.43, 5.01],
-      ],
-      0.074,
-      5,
-      steel
-    );
+  if (!travelling) {
+    for (let i = 0; i < 5; i++) w.box(-0.56, 1.87 - i * 0.43, 3.11 + 0.47 * i, 2.44, 0.27, 0.54, i % 2 ? cedar : brass);
+    for (const s of sides) {
+      const x = -0.56 + s * 1.22;
+      w.addPipe(
+        [
+          [x, 3.29, 2.34],
+          [x, 1.47, 3.53],
+          [x, 0.87, 4.56],
+          [x, 0.43, 5.01],
+        ],
+        0.074,
+        5,
+        steel
+      );
+    }
   }
   exhaust(w, 3.12, 6.75, -1.45, 3.96, 0.37);
   for (let i = 0; i < 3; i++) {
     w.drum(4.77, 2.37 + 0.77 * i, 1.19, 0.64, 0.72, cherry);
     w.drum(4.77, 2.73 + 0.77 * i, 1.19, 0.68, 0.13, gold);
   }
+  if (travelling) return;
   // A wire runs from the laundry post to the chimney.
   w.box(-4.48, 8.26, -1.45, 0.11, 3.81, 0.11, steel);
   w.box(-0.69, 10.12, -1.45, 7.62, 0.06, 0.06, ink);
@@ -751,6 +764,17 @@ function post(w: Workshop) {
   w.box(1.23, 3.61, 0, 0.76, 0.47, 0.13, cherry);
   w.box(-0.44, 0.39, 0.88, 1.52, 0.82, 0.82, cedar);
   w.box(-0.44, 0.39, 0.88, 0.21, 0.89, 0.87, canvas);
+}
+
+// The district fronts face +Z. For a moving unit the front axle points
+// down +Z instead, with the same scale and pivot as a convoy Tow-Rig.
+export function buildRoadHome(key: 'house' | 'sunday' | 'school') {
+  const frame = new Workshop();
+  const body = new Workshop();
+  const build = { house, sunday, school }[key];
+  build(frame, true);
+  body.merge(frame, { rot: [0, -Math.PI / 2, 0], scale: key === 'house' ? 0.28 : 0.25 });
+  return body.model('campaign_road_' + key);
 }
 
 export const rustbornWorks: Record<string, (w: Workshop) => void> = {

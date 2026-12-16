@@ -3,6 +3,7 @@
  * crane/radar/gate animation), renderable list building, and G-Buffer entity & MRT pass.
  */
 
+import { campaignFieldIdentity } from '../../game/campaign/runtime/fieldIdentity.js';
 import { prepareBreakups, resetStructureDebris } from './structuralDebris.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
 import { groundLift } from '../../game/sim/movementHeight.js';
@@ -999,6 +1000,7 @@ export const entityPassMethods = {
     const sMinZ = shadowBounds ? shadowBounds.minZ : -1e9;
     const sMaxZ = shadowBounds ? shadowBounds.maxZ : 1e9;
 
+    const story = sim?.campaignRuntime;
     // Buildings
     const buildings = sim?.buildings || [];
     for (let i = 0; i < buildings.length; i++) {
@@ -1007,8 +1009,6 @@ export const entityPassMethods = {
       const bType = strVal(b.type);
       const bTeam = numVal(b.team, 0);
       const teamFaction = strVal(b.faction) || strVal(sim?.teams?.[bTeam]?.faction) || 'ironbloom';
-      const model = this._getBuildingModel(bType, teamFaction);
-      if (!model || !Array.isArray(model.parts)) continue;
 
       const def = BUILDINGS[bType] || { w: 2, h: 2 };
       const bw = b.w ?? def.w;
@@ -1029,6 +1029,9 @@ export const entityPassMethods = {
         continue;
       }
 
+      const feature = campaignFieldIdentity(story, b)?.model;
+      const model = (feature && this.modelLibrary?.features?.[feature]) || this._getBuildingModel(bType, teamFaction);
+      if (!model || !Array.isArray(model.parts)) continue;
       const wy = b.y ?? this.sampleTerrainHeight(wx, wz);
       const buildProg = optNum(b.buildProgress) ?? (b.built === false ? 0.5 : 1.0);
       const baseScaleY = buildProg < 1.0 ? 0.14 + 0.86 * buildProg : 1.0;
@@ -1360,8 +1363,8 @@ export const entityPassMethods = {
       if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
       const uType = strVal(u.type);
       const uTeam = numVal(u.team, 0);
-      const teamFaction = strVal(u.faction) || strVal(sim?.teams?.[uTeam]?.faction) || 'ironbloom';
-      const story = sim?.campaignRuntime;
+      const actor = campaignFieldIdentity(story, u);
+      const teamFaction = actor?.faction || strVal(u.faction) || strVal(sim?.teams?.[uTeam]?.faction) || 'ironbloom';
       const bus =
         story?.scenarioId === 'ironbloom-01' && uType === 'harvester' && uTeam === 0 && u.id != null
           ? u.id === story.getFlag?.('ib01:may_bus_unit_id')
@@ -1388,7 +1391,8 @@ export const entityPassMethods = {
             ? 'heart'
             : '';
       const specialModel = variant ? this.modelLibrary?.features?.['legend_' + variant] : null;
-      const model = specialModel ?? bus ?? bike ?? this._getUnitModel(uType, teamFaction);
+      const vehicle = actor?.model ? this.modelLibrary?.features?.[actor.model] : null;
+      const model = specialModel ?? bus ?? bike ?? vehicle ?? this._getUnitModel(uType, teamFaction);
       if (!model || !Array.isArray(model.parts)) continue;
 
       const ux = numVal(u.x, 0);

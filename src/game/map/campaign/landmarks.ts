@@ -43,8 +43,8 @@ export const MISSION_LANDMARKS = {
   'ironbloom-06': [
     ['C2', 'weighbridge'],
     ['D5', 'weighbridge'],
-    ['B3', 'ringCrane'],
-    ['D3', 'ringCrane'],
+    ['B3', 'signalBox'],
+    ['D3', 'signalBox'],
     ['C4', 'tideGate'],
   ],
   'ironbloom-07': [
@@ -276,7 +276,7 @@ export const MISSION_LANDMARKS = {
     ['B3', 'weighbridge'],
     ['D3', 'weighbridge'],
     ['A2', 'deedBooth'],
-    ['E1', 'roadKitchen'],
+    ['E1', 'rigJack'],
   ],
   'rustborn-05': [
     ['C2', 'roadKitchen'],
@@ -306,7 +306,7 @@ export const MISSION_LANDMARKS = {
   ],
   'rustborn-09': [
     ['A5', 'bellCradle'],
-    ['D2', 'roadSchool'],
+    ['D2', 'signalBox'],
     ['C3', 'rigJack'],
     ['A1', 'heliostat'],
     ['B4', 'deedBooth'],

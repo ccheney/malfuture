@@ -24,6 +24,8 @@ import { createHomeWorks } from './campaign/homeWorks.js';
 import { installDistrictLibrary } from './campaign/districtLibrary.js';
 import { createDistrictModels } from './campaign/districtModels.js';
 import { createLegendModels } from './campaign/legends.js';
+import { buildRoadHome } from './campaign/homes/rustborn.js';
+import { buildQuarryLoader } from './campaign/quarryLoader.js';
 import { buildShiftBus } from './campaign/shiftBuses.js';
 import { createCampaignProps } from './campaign/props.js';
 
@@ -650,6 +652,10 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     features: {
       ...createCourierModels(),
       ...createLegendModels(),
+      campaign_quarry_loader: buildQuarryLoader(),
+      campaign_road_house: buildRoadHome('house'),
+      campaign_road_sunday: buildRoadHome('sunday'),
+      campaign_road_school: buildRoadHome('school'),
       campaign_bus_may: buildShiftBus('may'),
       campaign_bus_brother: buildShiftBus('brother'),
       scrapPile,
