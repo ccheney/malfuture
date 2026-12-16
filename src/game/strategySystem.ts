@@ -1072,7 +1072,7 @@ export class StrategySystem {
         canTakeFurnace &&
         other.type === 'power' &&
         !other.poweredOff &&
-        (other.empTimer || 0) <= 1.5 &&
+        (other.empTimer || 0) <= 0 &&
         gap <= FURNACE_OVERPRESSURE_MAX_GAP_TILES
       ) {
         furnacePowerNeighbors++;

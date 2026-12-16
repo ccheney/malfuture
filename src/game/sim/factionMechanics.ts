@@ -580,7 +580,7 @@ function getBuildingEdgeTileGap(a: FactionBuildingLike, b: FactionBuildingLike):
   const rb = getBuildingTileRect(b);
   const gapX = Math.max(0, Math.max(rb.tx - (ra.tx + ra.w), ra.tx - (rb.tx + rb.w)));
   const gapZ = Math.max(0, Math.max(rb.tz - (ra.tz + ra.h), ra.tz - (rb.tz + rb.h)));
-  return Math.max(gapX, gapZ);
+  return Math.hypot(gapX, gapZ);
 }
 
 function isProdOrDefenseBuilding(b: FactionBuildingLike): boolean {
