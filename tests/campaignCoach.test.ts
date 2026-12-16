@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { getCampaignMission } from '../src/game/campaign/catalog.js';
 import { CAMPAIGN_COMMAND_ORDER, type CampaignMissionId } from '../src/game/campaign/types.js';
 import { CampaignCoach, type CampaignControls } from '../src/ui/campaignCoach.js';
+import { factionLesson, advanceTactic, type CampaignGuideState } from '../src/ui/campaignFactionGuide.js';
+import { BUILDINGS, getDefName } from '../src/game/config.js';
+import { TILE_SIZE } from '../src/engine/math.js';
 import { createMemoryStorage } from '../src/ui/domUtils.js';
 import { installFrontHarness } from './uiBatchHelpers.js';
 
@@ -24,7 +27,7 @@ function fixture() {
   const memory = createMemoryStorage();
   const start = (id: CampaignMissionId) => new CampaignCoach(getCampaignMission(id)!, rail, memory.storage);
   const text = () => rail.querySelector('p')?.textContent ?? '';
-  return { rail, start, text, restore: harness.restore };
+  return { rail, start, text, storage: memory.storage, restore: harness.restore };
 }
 test('field guide follows selection, movement and camera controls across a restart', () => {
   const { rail, start, text, restore } = fixture();
@@ -95,6 +98,206 @@ test('later lessons only appear when unlocked and the guide can be disabled acro
     rail.querySelector<HTMLButtonElement>('.chud-rail-actions')!.querySelector('button')!.click();
     assert.match(text(), /Left-click/);
     again.dispose();
+  } finally {
+    restore();
+  }
+});
+
+type Structure = NonNullable<CampaignGuideState['buildings']>[number];
+function structure(id: number, type: string, tx: number, extra: Partial<Structure> = {}): Structure {
+  const { w, h } = BUILDINGS[type];
+  return Object.freeze({
+    id,
+    type,
+    team: 0,
+    hp: 200,
+    tx,
+    tz: 10,
+    w,
+    h,
+    x: (tx + w / 2) * TILE_SIZE,
+    z: (10 + h / 2) * TILE_SIZE,
+    ...extra,
+  });
+}
+const yard = structure(1, 'yard', 3);
+const turbine = structure(2, 'power', 10);
+const refinery = structure(3, 'refinery', 23);
+const bunker = structure(4, 'droidbay', 16);
+const empty = { buildings: [yard] };
+
+test('Ironbloom checks the actual bunker footprint and online turbines, including recovery after a distant placement', () => {
+  const { rail, start, text, restore } = fixture();
+  try {
+    const coach = start('ironbloom-02');
+    const title = () => rail.querySelector('strong')!.textContent;
+    const update = (buildings: readonly Structure[], tx?: number, type = 'droidbay', valid = true) => {
+      coach.update(
+        { ...view, placing: tx !== undefined, placement: tx === undefined ? null : { type, tx, tz: 10, valid } },
+        0,
+        4,
+        buildings.length,
+        { buildings }
+      );
+    };
+    update([yard]);
+    assert.match(title()!, /FOUNDRY.*Blast-Stack/);
+    assert.match(text(), /Bunker within 3 tiles.*20%.*35%/);
+    update([yard, refinery, structure(5, 'power', 10, { team: 1 })]);
+    assert.match(title()!, /Blast-Stack/);
+    update([yard, { ...turbine, buildProgress: 0.5 }]);
+    assert.match(title()!, /Building .*Turbine/);
+    update([yard, turbine]);
+    assert.match(title()!, /Smelter Refinery/);
+    update([yard, turbine, refinery], 16, 'droidbay', false);
+    assert.match(text(), /blocked/);
+    update([yard, turbine, refinery], 17);
+    assert.match(text(), /Outside furnace range/);
+    update([yard, turbine, refinery], 16);
+    assert.match(text(), /20% training bonus/);
+    const base = [yard, turbine, refinery, bunker];
+    update([...base.slice(0, 3), { ...bunker, buildProgress: 0.6 }]);
+    assert.match(text(), /Once complete/);
+    update(base);
+    assert.match(text(), /20% training bonus.*UGVs.*K-9/);
+    for (const extra of [{ team: 1 }, { hp: 0 }, { poweredOff: true }, { buildProgress: 0.4 }, { empTimer: 0.5 }]) {
+      update([...base, structure(5, 'power', 21, extra)]);
+      assert.match(text(), /20% training bonus/);
+    }
+    update(base, 21, 'power');
+    assert.match(text(), /full 35%/);
+    update([...base, structure(5, 'power', 21)]);
+    assert.match(text(), /full 35%/);
+    update([yard, { ...turbine, poweredOff: true }, refinery, bunker]);
+    assert.match(text(), /Switch its power/);
+    update([yard, turbine, refinery, structure(4, 'droidbay', 17)]);
+    assert.match(text(), /No furnace bonus.*3 tiles/);
+    coach.command('trainUnit');
+    update(base);
+    assert.match(text(), /minimap/);
+    coach.dispose();
+  } finally {
+    restore();
+  }
+});
+
+test('each first base uses the command’s actual production names and faction benefits', () => {
+  for (const faction of CAMPAIGN_COMMAND_ORDER) {
+    const mission = getCampaignMission(`${faction}-02`)!;
+    const lesson = factionLesson(mission, empty)!;
+    assert.ok(lesson.title.includes(getDefName(BUILDINGS.power, faction)));
+    assert.ok(
+      factionLesson(mission, { buildings: [yard, turbine, refinery] })!.title.includes(
+        getDefName(BUILDINGS.droidbay, faction)
+      )
+    );
+    const key = {
+      ironbloom: /20%/,
+      glassbone: /16 tiles/,
+      chitin: /roots/,
+      aurelia: /50 spare/,
+      rustborn: /scrap crates/,
+    }[faction];
+    assert.match(lesson.text, key);
+  }
+  const glass = getCampaignMission('glassbone-02')!;
+  assert.match(factionLesson(glass, empty, { type: 'power', tx: 8, tz: 10, valid: true })!.text, /In range/);
+  assert.match(factionLesson(glass, empty, { type: 'power', tx: 29, tz: 10, valid: true })!.text, /Too far/);
+  const aurelia = getCampaignMission('aurelia-02')!;
+  const at = (spare: number) =>
+    factionLesson(aurelia, {
+      buildings: [yard, turbine, refinery],
+      teams: [{ powerProduced: 200, powerConsumed: 200 - spare }],
+    })!.text;
+  assert.match(at(49.9), /Reach 50/);
+  assert.match(at(50), /paying 4/);
+  assert.match(at(150), /paying 8/);
+});
+
+test('the workshop and radar lessons follow real production prerequisites and completed research', () => {
+  for (const faction of CAMPAIGN_COMMAND_ORDER) {
+    const mission = getCampaignMission(`${faction}-03`)!;
+    const research = mission.chapterPlans.research[0];
+    const buildings = [yard, turbine, refinery, bunker];
+    const lesson = () => factionLesson(mission, { buildings })!;
+    assert.ok(lesson().title.includes(getDefName(BUILDINGS.extractor, faction)));
+    buildings.push(structure(5, 'extractor', 30));
+    assert.match(lesson().title, /Upgrade/);
+    buildings[0] = { ...yard, yardTier: 2 };
+    assert.ok(lesson().title.includes(getDefName(BUILDINGS.factory, faction)));
+    buildings.push(structure(6, 'factory', 35));
+    assert.ok(lesson().title);
+    assert.equal(factionLesson(mission, { buildings, teams: [{ research: new Set([research]) }] }), undefined);
+    const scan = getCampaignMission(`${faction}-04`)!;
+    assert.ok(factionLesson(scan, { buildings })!.title.includes(getDefName(BUILDINGS.radar, faction)));
+    buildings.push(structure(7, 'radar', 42));
+    assert.match(
+      factionLesson(scan, { buildings })!.text,
+      { ironbloom: /15%/, glassbone: /20%.*15%/, chitin: /20%/, aurelia: /25%/, rustborn: /50 Vitrix/ }[faction]
+    );
+    assert.equal(factionLesson(scan, { buildings, teams: [{ powerCooldowns: { recon_sweep: 3 } }] }), undefined);
+  }
+});
+
+test('faction guidance follows chapter unlocks and introduces all five Legends in their actual chapters', () => {
+  for (const faction of CAMPAIGN_COMMAND_ORDER) {
+    assert.match(advanceTactic(faction), /Ctrl/);
+    for (const step of [5, 6, 7, 8, 9]) {
+      const mission = getCampaignMission((faction + '-0' + step) as CampaignMissionId)!;
+      const tip = factionLesson(mission, empty)!;
+      assert.equal(tip.informational, true);
+      if (tip.text.includes('Morph'))
+        assert.ok(mission.chapterPlans.specialRules?.some((rule) => rule.includes('morph')));
+      if (tip.text.includes('Pack Rig'))
+        assert.ok(mission.chapterPlans.specialRules?.some((rule) => rule.includes('packable')));
+      if (tip.text.includes('Pulse')) assert.ok(mission.chapterPlans.powers.includes('emp_shockwave'));
+      if (mission.economy.basePreset === 'none') assert.doesNotMatch(tip.text, /build|train|production/i);
+    }
+  }
+  for (const [id, name] of [
+    ['ironbloom-09', 'Forty-Seven'],
+    ['glassbone-08', 'Pell'],
+    ['chitin-07', 'Tik'],
+    ['aurelia-09', 'June'],
+    ['rustborn-08', 'Aunt Coil'],
+  ] as const)
+    assert.ok(factionLesson(getCampaignMission(id)!, empty)!.text.includes('Press 0 for ' + name));
+});
+
+test('skipping a chapter, disabling, and requesting a refresher preserve other factions and learned controls', () => {
+  const { rail, start, text, storage, restore } = fixture();
+  try {
+    storage.setItem(
+      'malfuture.campaign.controls.v1',
+      JSON.stringify({ learned: ['minimap', 'construct', 'train', 'rally'] })
+    );
+    const skip = () => rail.querySelector('.chud-guide')!.querySelectorAll('button')[0].click();
+    const guide = () => rail.querySelector('.chud-rail-actions')!.querySelector('button')!.click();
+    const begin = (id: CampaignMissionId) => {
+      const coach = start(id);
+      coach.update(view, 0, 2, 1, empty);
+      return coach;
+    };
+    const first = begin('ironbloom-02');
+    assert.match(text(), /UGV Assembly/);
+    skip();
+    assert.equal(text(), '');
+    first.dispose();
+    const other = begin('chitin-02');
+    assert.match(text(), /roots/);
+    guide();
+    assert.equal(text(), '');
+    guide();
+    assert.match(text(), /roots/);
+    skip();
+    guide();
+    assert.match(text(), /roots/);
+    other.dispose();
+    const replay = begin('ironbloom-02');
+    assert.equal(text(), '');
+    guide();
+    assert.match(text(), /UGV Assembly/);
+    replay.dispose();
   } finally {
     restore();
   }

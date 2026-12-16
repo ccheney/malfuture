@@ -1,5 +1,15 @@
 import type { CampaignMissionDef } from '../game/campaign/types.js';
+import { getUiTabLabel } from '../game/config.js';
+import {
+  advanceTactic,
+  factionLesson,
+  type CampaignGuideState,
+  type FactionLesson,
+  type GuidePlacement,
+} from './campaignFactionGuide.js';
 import { createMemoryStorage, resolveLocalStorage, type KeyValueStorageLike } from './domUtils.js';
+
+export type { CampaignGuideState } from './campaignFactionGuide.js';
 
 // Local input proficiency belongs to this player, never to a simulation or a replay.
 export interface CampaignControls {
@@ -9,6 +19,7 @@ export interface CampaignControls {
   readonly height: number;
   readonly groupCount: number;
   readonly placing: boolean;
+  readonly placement?: GuidePlacement | null;
   readonly paused: boolean;
 }
 
@@ -62,6 +73,14 @@ export class CampaignCoach {
   private readonly learned = new Set<Lesson>();
   private readonly lessons: Lesson[] = [];
   private disabled = false;
+  private readonly chapterKey: string;
+  private chapterLearned = false;
+  private readonly reviewing = new Set<Lesson>();
+  private field?: FactionLesson;
+  private hasLivePlans = false;
+  private canUpgrade = true;
+  private canRepair = true;
+  private readonly skip: HTMLButtonElement;
   private origin?: CampaignControls;
   private buildingCount = 0;
   private last = '';
@@ -73,8 +92,10 @@ export class CampaignCoach {
 
   constructor(mission: CampaignMissionDef, rail: HTMLElement, storage?: KeyValueStorageLike) {
     this.mission = mission;
+    this.chapterKey = preferenceKey + '.' + mission.id;
     this.storage = resolveLocalStorage(storage, fallback.storage);
     try {
+      this.chapterLearned = this.storage.getItem(this.chapterKey) === '1';
       const pref = JSON.parse(this.storage.getItem(preferenceKey) ?? '{}');
       this.disabled = pref.disabled === true;
       if (Array.isArray(pref.learned)) for (const id of pref.learned) if (Object.hasOwn(help, id)) this.learned.add(id);
@@ -85,8 +106,9 @@ export class CampaignCoach {
     if (index === 1) {
       // Chapter one is also the way back into the game after a break. A move
       // from a previous run or another faction must not skip the first prompt.
-      this.learned.delete('select');
-      this.learned.delete('move');
+      this.reviewing.add('select');
+      this.reviewing.add('move');
+      if (!this.chapterLearned) this.reviewing.add('advance');
       this.lessons.push('select', 'move', 'pan', 'squad', 'zoom', 'book', 'advance');
     }
     if (index === 2) this.lessons.push('minimap');
@@ -119,13 +141,15 @@ export class CampaignCoach {
     this.title = doc.createElement('strong');
     this.copy = doc.createElement('p');
     this.copy.setAttribute('aria-live', 'polite');
+    this.skip = button('SKIP', 'Skip this lesson', () => {
+      const next = this.next();
+      if (next === 'faction') this.finishChapterLesson();
+      else if (next) this.learn(next);
+      this.draw();
+    });
     head.append(
       this.title,
-      button('SKIP', 'Skip this control', () => {
-        const next = this.next();
-        if (next) this.learn(next);
-        this.draw();
-      }),
+      this.skip,
       button('×', 'Turn off field guide', () => this.enable(false))
     );
     this.panel.append(head, this.copy);
@@ -138,7 +162,23 @@ export class CampaignCoach {
     if (index === 1) this.draw();
   }
   private next() {
-    return this.lessons.find((l) => !this.learned.has(l));
+    if (this.field && !this.chapterLearned) return 'faction';
+    return this.lessons.find((l) => {
+      if (this.hasLivePlans && l === 'construct') return false;
+      if (l === 'upgrade' && !this.canUpgrade) return false;
+      if (l === 'repair' && !this.canRepair) return false;
+      if (this.hasLivePlans && this.mission.index === 2 && l === 'train') return false;
+      return this.reviewing.has(l) || !this.learned.has(l);
+    });
+  }
+  private finishChapterLesson() {
+    if (this.chapterLearned) return;
+    this.chapterLearned = true;
+    try {
+      this.storage.setItem(this.chapterKey, '1');
+    } catch {
+      /* Session only. */
+    }
   }
   private save() {
     try {
@@ -149,12 +189,20 @@ export class CampaignCoach {
   }
   private enable(value: boolean) {
     this.disabled = !value;
-    if (value) for (const l of this.lessons) this.learned.delete(l);
+    // A requested refresher is local to this deployment. Never erase shared
+    // control proficiency or another command’s completed tactics.
+    if (value && !this.next()) {
+      this.chapterLearned = false;
+      for (const l of this.lessons) this.reviewing.add(l);
+    }
     this.save();
     this.draw();
   }
   private learn(id: Lesson) {
-    if (this.disabled || this.learned.has(id)) return;
+    if (this.disabled) return;
+    this.reviewing.delete(id);
+    if (id === 'advance' && this.mission.index === 1) this.finishChapterLesson();
+    if (this.learned.has(id)) return;
     this.learned.add(id);
     this.save();
   }
@@ -166,21 +214,42 @@ export class CampaignCoach {
       if (Array.isArray(payload.unitIds) && payload.unitIds.length > 1) this.learn('squad');
       if (payload.attackMove || cmd === 'attackTarget') this.learn('advance');
       if (payload.queue) this.learn('waypoint');
-    } else if (cmd === 'trainUnit') this.learn('train');
-    else if (cmd === 'setRally') this.learn('rally');
+    } else if (cmd === 'trainUnit') {
+      this.learn('train');
+      if (this.mission.index === 2 && this.field?.informational) this.finishChapterLesson();
+    } else if (cmd === 'setRally') this.learn('rally');
     else if (cmd === 'research') this.learn('research');
     else if (cmd === 'repairBuilding' && !payload.togglePower) this.learn('repair');
     else if (cmd === 'upgradeYard') this.learn('upgrade');
     else if (cmd === 'minimap') this.learn('minimap');
     else if (cmd === 'book') this.learn('book');
   }
-  update(state: CampaignControls, selected: number, available: number, buildings: number) {
+  update(state: CampaignControls, selected: number, available: number, buildings: number, sim?: CampaignGuideState) {
     if (state.paused) return;
     if (!this.origin) {
       this.origin = state;
       this.buildingCount = buildings;
     }
     if (this.disabled) return;
+    if (sim && this.mission.index > 1) {
+      this.hasLivePlans = !!sim.buildings;
+      if (this.mission.index >= 5 && sim.buildings) {
+        this.canUpgrade = sim.buildings.some(
+          (b) =>
+            b.team === 0 &&
+            b.hp > 0 &&
+            b.type === 'yard' &&
+            !b.upgradingTier &&
+            (b.yardTier ?? 1) < this.mission.chapterPlans.maxYardTier
+        );
+        this.canRepair = sim.buildings.some(
+          (b) => b.team === 0 && b.hp > 0 && (b.buildProgress ?? 1) >= 1 && b.hp < (b.maxHp ?? b.hp)
+        );
+      }
+      const previous = this.field;
+      this.field = factionLesson(this.mission, sim, state.placing ? state.placement : null);
+      if (!this.chapterLearned && previous && !this.field) this.finishChapterLesson();
+    }
     if (selected > 0) this.learn('select');
     if (selected > 1 || available === 1) this.learn('squad');
     if (Math.hypot(this.origin.cameraX - state.cameraX, this.origin.cameraZ - state.cameraZ) > 3) this.learn('pan');
@@ -191,7 +260,19 @@ export class CampaignCoach {
   }
   private draw(state?: CampaignControls, selected = 0, available = 1) {
     const id = this.disabled ? undefined : this.next();
-    let [title, text] = id ? help[id] : ['', ''];
+    const field = id === 'faction' ? this.field : undefined;
+    let [title, text] = id && id !== 'faction' ? help[id] : [field?.title ?? '', field?.text ?? ''];
+    const faction = this.mission.commandId;
+    if (id === 'advance') text = advanceTactic(faction);
+    if (this.hasLivePlans && id === 'train')
+      text =
+        'Open ' +
+        getUiTabLabel('droids', faction) +
+        ' or ' +
+        getUiTabLabel('vehicles', faction) +
+        ' and choose a unit to train.';
+    if (this.hasLivePlans && id === 'research')
+      text = 'Open ' + getUiTabLabel('research', faction) + ' and choose an available upgrade.';
     if (id === 'select' && this.mission.id === 'ironbloom-01')
       text =
         'Left-click a K-9 Striker or the Cybertruck, or drag a box around several vehicles. Right-click the road to move.';
@@ -201,8 +282,13 @@ export class CampaignCoach {
       text = 'Move the footprint onto valid ground and left-click to place the building.';
     if (state && id && ['move', 'advance', 'waypoint', 'group'].includes(id) && !selected) [title, text] = help.select;
     if (!available && this.mission.economy.basePreset === 'none') text = '';
-    if (this.last === text) return;
-    this.last = text;
+    const signature = [id, title, text, field?.informational].join('/');
+    if (this.last === signature) return;
+    this.last = signature;
+    const action = field?.informational ? 'Dismiss this tip' : 'Skip this lesson';
+    this.skip.title = action;
+    this.skip.setAttribute('aria-label', action);
+    this.skip.textContent = field?.informational ? 'GOT IT' : 'SKIP';
     this.panel.hidden = !text;
     this.panel.dataset.lesson = id ?? '';
     this.toggle.setAttribute('aria-pressed', String(!!text));
