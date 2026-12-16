@@ -196,13 +196,27 @@ test('each first base uses the command’s actual production names and faction b
       glassbone: /16 tiles/,
       chitin: /roots/,
       aurelia: /50 spare/,
-      rustborn: /scrap crates/,
+      rustborn: /80% speed/,
     }[faction];
     assert.match(lesson.text, key);
   }
   const glass = getCampaignMission('glassbone-02')!;
   assert.match(factionLesson(glass, empty, { type: 'power', tx: 8, tz: 10, valid: true })!.text, /In range/);
   assert.match(factionLesson(glass, empty, { type: 'power', tx: 29, tz: 10, valid: true })!.text, /Too far/);
+  const cells = [
+    { ...turbine, harmonicTier: 1 },
+    { ...turbine, id: 7, harmonicTier: 1 },
+  ];
+  assert.match(factionLesson(glass, { buildings: [yard, refinery, ...cells] })!.text, /No prism link/);
+  assert.match(
+    factionLesson(glass, { buildings: [{ ...yard, harmonicTier: 2 }, refinery, ...cells] })!.text,
+    /10 extra/
+  );
+  for (const id of ['rustborn-02', 'chitin-02'] as const) {
+    const mission = getCampaignMission(id)!;
+    const stages = [[yard], [yard, turbine], [yard, turbine, refinery], [yard, turbine, refinery, bunker]];
+    assert.equal(new Set(stages.map((buildings) => factionLesson(mission, { buildings })!.text)).size, 4);
+  }
   const aurelia = getCampaignMission('aurelia-02')!;
   const at = (spare: number) =>
     factionLesson(aurelia, {

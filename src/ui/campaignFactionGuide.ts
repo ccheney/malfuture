@@ -283,6 +283,8 @@ function firstBase(
     advice =
       'A free ' + getDefName(UNITS.harvester, faction) + ' comes with it. Keep the road to the Vitrix field short.';
     if (faction === 'ironbloom') advice += ' Save space by the turbine for the bunker.';
+    if (faction === 'chitin')
+      advice = 'The Assimilator grows fresh Vitrix nearby. Keep a clear path to the crystals for its free Grazer.';
   } else if (faction === 'ironbloom') {
     advice = furnaceGuide(own, placement);
   } else if (faction === 'glassbone') {
@@ -298,11 +300,22 @@ function firstBase(
         ? 'In range of the Arcology. The link will increase Vitrix income when the cell comes online.'
         : 'Too far for a link. Keep the center within 16 tiles of the Arcology for more Vitrix per load.';
     } else if (power) {
-      advice =
-        (power.harmonicTier ?? 0) > 0
-          ? 'Prism link active. The first link adds 5 percentage points to Vitrix purity.'
-          : 'No prism link yet. An online cell within 16 tiles of the Arcology raises Vitrix purity.';
+      // Only links to the Arcology raise purity. Two cells can also be
+      // linked to one another even though both are too far from the yard.
+      const tier = own.find((b) => b.type === 'yard' && online(b))?.harmonicTier ?? 0;
+      if (!tier) advice = 'No prism link yet. A cell within 16 tiles of the Arcology raises Vitrix purity.';
+      else if (!type)
+        advice = 'Shard Skimmers cloak between fights. Their first hit from hiding deals 35% more damage.';
+      else
+        advice =
+          tier === 1
+            ? 'Prism link active. The first link adds 5 percentage points to Vitrix purity.'
+            : 'Two links at the Arcology give the full 10 extra percentage points of Vitrix purity.';
     }
+  } else if (faction === 'chitin' && type !== 'power') {
+    advice = type
+      ? 'Plant the Incubator on seeded ground. With enough Alloy it recovers 12 HP per second on roots, twice the usual rate.'
+      : 'Enemy units lost on roots or crystals return 20% of their Vitrix cost to the brood.';
   } else if (faction === 'aurelia' && power && team?.powerProduced !== undefined) {
     const spare = team.powerProduced - (team.powerConsumed ?? 0);
     advice =
@@ -312,8 +325,12 @@ function firstBase(
           ? 'Helios is paying 4 Vitrix a second. Keep 50 spare power for 20% faster shield recovery.'
           : 'Reach 50 spare power for 4 Vitrix a second and 20% faster shield recovery.';
   } else if (faction === 'rustborn') {
-    advice =
-      'Leave a clear exit for the Barracks. Ground fighters can collect scrap crates from wrecks to heal and gain a combat tier.';
+    if (type === 'power')
+      advice = 'A Dynamo unlocks the Barracks. Even during a power shortage, Rustborn crews train at 80% speed.';
+    else if (type)
+      advice =
+        'Leave a clear exit for your Gunners. After a fight, move them onto scrap crates to heal and gain a combat tier.';
+    else advice = 'The first scrap crate raises a fighter’s maximum health and firing speed by 15% each.';
   }
   if (!type) return { title: 'Base online', text: advice + ' ' + training, informational: true };
   if (incoming && !placement?.type) return { title: 'Building ' + name(type), text: advice };
