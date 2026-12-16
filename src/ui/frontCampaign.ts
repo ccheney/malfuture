@@ -25,6 +25,7 @@ import {
   getCampaignHomeVisit,
   getCampaignMission,
 } from '../game/campaign/catalog.js';
+import { didJuneDriveLimousine } from '../game/campaign/content/aurelia/home.js';
 import { buildRoadLiftSpec, resolveLastLiftCarryover, resolveLastLiftOutcome } from '../game/campaign/finale/index.js';
 import { getHomeOutingSpec, readCommandHomeFavorLedger } from '../game/campaign/homes/index.js';
 import type { NarrativeDaySlot } from '../game/campaign/narrative/types.js';
@@ -686,29 +687,13 @@ export function buildBroadcastReplayOptions(
   commandId: CampaignCommandId,
   broadcastId: CampaignBroadcastId
 ): BroadcastPlayOptions {
-  const commandProfile = store.commands[commandId];
-  const aureliaProfile = store.commands.aurelia;
   if (broadcastId === 'broadcast-3-public-hearing') {
-    const rawAurelia = aureliaProfile as CampaignCommandProfileRecord & {
-      readonly storyFlags?: Readonly<Record<string, unknown>>;
-      readonly homeVisits?: Readonly<Record<string, { readonly status?: string } | undefined>>;
-    };
-    const storyFlags = rawAurelia.localStoryFlags ?? rawAurelia.storyFlags ?? {};
-    const aureliaSpireStage = commandProfile.completedMissionIds.includes('aurelia-07') ? 3 : 0;
-    const aureliaVisit2LimoDriven = Boolean(
-      storyFlags['visit_au_2:limo_rescue'] ||
-      rawAurelia.storyFlags?.['visit_au_2:limo_rescue'] ||
-      storyFlags['aurelia.limo_driver'] ||
-      storyFlags['aurelia.sweeper_knows_name'] ||
-      aureliaProfile.homeVisitStates?.['aurelia-visit-2'] === 'completed' ||
-      aureliaProfile.homeVisitRecords?.['aurelia-visit-2']?.state === 'completed' ||
-      rawAurelia.homeVisits?.['aurelia-visit-2']?.status === 'completed'
-    );
+    const profile = store.commands[commandId];
     return {
       commandId,
       mode: 'replay',
-      aureliaSpireStage,
-      aureliaVisit2LimoDriven,
+      aureliaSpireStage: profile.completedMissionIds.includes('aurelia-07') ? 3 : 0,
+      aureliaVisit2LimoDriven: didJuneDriveLimousine(profile),
     };
   }
   return {

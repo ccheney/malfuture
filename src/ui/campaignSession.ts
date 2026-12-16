@@ -49,6 +49,7 @@ import {
   clearCampaignChapterRoster,
   createCampaignChapterRosterFromPlans,
 } from '../game/campaign/chapterRoster.js';
+import { didJuneDriveLimousine } from '../game/campaign/content/aurelia/home.js';
 import { homeMapForVisit } from '../game/campaign/content/homeMaps.js';
 import { loadAuthoredCampaignMissionMap, loadLastLiftCampaignMap } from '../game/campaign/content/index.js';
 import type { FractureHorizonState } from '../game/campaign/finale/index.js';
@@ -433,7 +434,6 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
   let coachAccum = 0;
   let stageOpen = false;
   let stopStory: (() => void) | null = null;
-  let droveLimo = false;
   let returnCommand: CampaignCommandId | undefined;
   let closingScenes: StoryScene[] = [];
   let closingPictures: CampaignPictures | undefined;
@@ -728,12 +728,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     }
     stageOpen = true;
     campaignAudio.setPaused(false);
-    const aureliaProfile = store.commands.aurelia;
-    const aureliaSpireStage = aureliaProfile.completedMissionIds.includes('aurelia-07') ? 3 : 0;
-    const aureliaVisit2LimoDriven = Boolean(
-      aureliaProfile.localStoryFlags['home.visit.aurelia-visit-2.june-drives-personally'] ||
-      aureliaProfile.homeVisitRecords['aurelia-visit-2']?.choiceId === 'june-drives-personally'
-    );
+    const profile = store.commands[commandId];
 
     broadcastStage = createCampaignBroadcastStage({
       player: broadcastPlayer,
@@ -759,8 +754,8 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     broadcastStage.open(nextId, {
       commandId,
       mode: 'live',
-      aureliaSpireStage,
-      aureliaVisit2LimoDriven,
+      aureliaSpireStage: profile.completedMissionIds.includes('aurelia-07') ? 3 : 0,
+      aureliaVisit2LimoDriven: didJuneDriveLimousine(profile),
     });
   };
 
@@ -793,7 +788,9 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
 
     const parentEl = host.parentEl ?? (typeof document !== 'undefined' ? document.body : null);
     const cmd = getCampaignCommand(request.commandId);
-    closingScenes = missionDef ? missionClosingScenes(missionDef, request.isReplay, droveLimo) : [];
+    closingScenes = missionDef
+      ? missionClosingScenes(missionDef, request.isReplay, didJuneDriveLimousine(commandProfile))
+      : [];
     const prepareClosing = () => {
       if (!closingScenes.length || !parentEl || typeof requestAnimationFrame !== 'function') return;
       closingPictures ??= new CampaignPictures(parentEl.ownerDocument ?? document);
@@ -1130,9 +1127,6 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     if (seq !== launchSeq) return;
 
     const commandProfile = store.commands[request.commandId];
-    droveLimo =
-      commandProfile.homeVisitRecords['aurelia-visit-2']?.choiceId === 'june-drives-personally' ||
-      Boolean(commandProfile.localStoryFlags['home.visit.aurelia-visit-2.june-drives-personally']);
     const wasAlreadyCompleted =
       request.kind === 'mission'
         ? commandProfile.completedMissionIds.includes(request.scenarioId as CampaignMissionId)

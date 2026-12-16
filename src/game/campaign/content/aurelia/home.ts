@@ -764,15 +764,39 @@ export function loadAureliaHomeMap(
 // Hotel Chair, Sweeper Hearing Linkage, Lodgers & Changing Stage State
 // ============================================================================
 
+/** Both the carpeted viaduct and department-store detour bring June to the sweeper. */
+export function didJuneDriveLimousine(profile: CampaignCommandProfileRecord): boolean {
+  if (profile.commandId !== 'aurelia') return false;
+  const visit = profile.homeVisitRecords?.['aurelia-visit-2'];
+  const state = profile.homeVisitStates?.['aurelia-visit-2'];
+  if (visit?.state === 'declined' || state === 'declined') return false;
+  if (visit?.state === 'completed' || state === 'completed') return true;
+
+  // Older profiles can have only a choice, a story flag or a visit status.
+  const legacy = profile as CampaignCommandProfileRecord & {
+    readonly storyFlags?: Readonly<Record<string, unknown>>;
+    readonly homeVisits?: Readonly<Record<string, { readonly status?: string } | undefined>>;
+  };
+  const flags = profile.localStoryFlags ?? legacy.storyFlags ?? {};
+  const choice = visit?.choiceId ?? flags['home.visit.aurelia-visit-2.choice'];
+  return Boolean(
+    choice === 'june-drives-personally' ||
+    choice === 'department-store-detour' ||
+    flags['home.visit.aurelia-visit-2.june-drives-personally'] ||
+    flags['visit_au_2:limo_rescue'] ||
+    legacy.storyFlags?.['visit_au_2:limo_rescue'] ||
+    (flags['aurelia.limo_driver'] && flags['aurelia.limo_driver'] !== 'attendant-sends-car') ||
+    flags['aurelia.sweeper_knows_name'] ||
+    legacy.homeVisits?.['aurelia-visit-2']?.status === 'completed'
+  );
+}
+
 export function resolveAureliaHearingSweeperOutcome(
   profile: CampaignCommandProfileRecord
 ): AureliaHearingSweeperLinkage {
   const v2Rec = profile.homeVisitRecords['aurelia-visit-2'];
   const flags = profile.localStoryFlags;
-  const visitedPersonally =
-    v2Rec.state === 'completed' ||
-    flags['aurelia.limo_driver'] === 'june-drives-personally' ||
-    flags['aurelia.sweeper_knows_name'] === true;
+  const visitedPersonally = didJuneDriveLimousine(profile);
   const jewelryPlateInvoiceReceived =
     v2Rec.choiceId === 'department-store-detour' || flags['aurelia.jewelry_bill_received'] === true;
   const routeTaken: AureliaHearingSweeperLinkage['routeTaken'] = !visitedPersonally
