@@ -22,6 +22,7 @@
 
 import type { PlayCampaignRecording } from '../engine/campaign/liveAudioBridge.js';
 import { createCampaignFieldLog } from './campaignFieldLog.js';
+import { jobDetails, jobReport, namedPlaces, type JobReport, type NamedPlace } from './campaignSideJobs.js';
 import { createBriefingPages } from './campaignBriefing.js';
 import { favorBenefits, type FavorBenefit } from './campaignFavors.js';
 import { homeChoiceSummary } from './campaignHomeStories.js';
@@ -65,6 +66,7 @@ import type {
   CampaignTimerStatus,
 } from '../game/campaign/runtime/types.js';
 import {
+  SURVEY_GRID_COORDS,
   buildChapterPlansForMission,
   makeMissionId,
   type CampaignCommandId,
@@ -124,6 +126,8 @@ export interface CampaignIrreversibleLossEntry {
 
 export interface CampaignObjectiveView {
   readonly cooling?: CastingProgress;
+  readonly cabRoute?: readonly NamedPlace[];
+  readonly markedSites?: readonly NamedPlace[];
   readonly id: string;
   readonly title: string;
   readonly priority: CampaignObjectivePriority;
@@ -179,8 +183,7 @@ export interface CampaignSideJobView {
   readonly returnCoord: SurveyGridCoord | null;
   readonly canAbandon: boolean;
   readonly rewardPaid: boolean;
-  readonly rewardSummary: string;
-  readonly physicalRule: string;
+  readonly report: JobReport;
 }
 
 export interface CampaignAddressView {
@@ -835,7 +838,9 @@ function buildDeliveryMarkers(
 
   // Attached parcels currently carried by units
   for (const [holderId, parcelId] of Object.entries(state.attachedParcels)) {
-    if (!parcelId) continue;
+    // Generic side jobs reserve a carrier with a synthetic parcel ID. Their
+    // actual cargo and destination appear together on the civilian request.
+    if (!parcelId || parcelId.startsWith('parcel:')) continue;
     pushUnique({
       id: `parcel:${holderId}:${parcelId}`,
       category: 'parcel',
@@ -1139,10 +1144,55 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
         countText = targets.length - remaining.length + '/' + targets.length;
       }
     }
+    let title = def.title;
+    const stage = 'stage:' + def.id;
+    let markedSites: CampaignObjectiveView['markedSites'];
+    if (st.status === 'active' && typeof state.flags[stage] === 'string') {
+      title = String(state.flags[stage]);
+      const metric = state.flags[stage + ':count'];
+      countText = typeof metric === 'string' && metric ? metric : null;
+      coord = null;
+      // An explicitly empty set of pins suppresses the old printed route, too.
+      if (mission && state.flags[stage + ':marked']) {
+        markedSites = SURVEY_GRID_COORDS.filter((cell) => {
+          const label = state.flags[stage + ':' + cell];
+          return typeof label === 'string' && label;
+        }).map((cell) => ({ coord: cell, name: mission.map.grid[cell] }));
+      }
+    }
+    let cabRoute: CampaignObjectiveView['cabRoute'];
+    if (def.id === 'ironbloom-08:shear-third-rod' && mission) {
+      // Reaching the cab is optional. A 0/2 counter would falsely make it a
+      // second order. A saved campaign flag isn't evidence of this run's choice.
+      countText = null;
+      coord = null;
+      const saved = state.flags['ib08:secured'] === true;
+      if (st.status === 'completed') {
+        const alive = state.flags['ironbloom.venn_alive'];
+        title =
+          alive === true
+            ? 'Venn survived. The crew reached the old cab before cutting the third rod.'
+            : alive === false
+              ? 'The third rod came down with Venn still in the cab. He died there.'
+              : 'The third lock rod is free.';
+      } else {
+        title = saved
+          ? 'Venn is safe. Only the third rod holds the gate shut.'
+          : 'Venn won’t leave the old cab. Cutting the third rod before we reach him will kill him.';
+        const stops: SurveyGridCoord[] = saved ? ['E3'] : ['E2', 'E3'];
+        cabRoute = stops.map((stop) => ({
+          coord: stop,
+          name: mission.map.grid[stop],
+          alternative: stop === 'E3' && !saved,
+        }));
+      }
+    }
     objectives.push(
       Object.freeze({
         id: def.id,
-        title: def.title,
+        title,
+        ...(cabRoute ? { cabRoute } : {}),
+        ...(markedSites ? { markedSites } : {}),
         priority: def.priority,
         kind: def.kind,
         status: st.status,
@@ -1208,8 +1258,7 @@ export function buildCampaignHudViewModel(input: CampaignHudViewModelInput): Cam
         returnCoord: firstSideDef.spec.returnCoord ?? null,
         canAbandon: st.status === 'active',
         rewardPaid: st.rewardPaid,
-        rewardSummary: firstSideDef.spec.rewardSummary,
-        physicalRule: firstSideDef.spec.physicalRule,
+        report: jobReport(mission, firstSideDef.spec, state),
       });
     }
   }
@@ -1663,7 +1712,8 @@ export class CampaignHudController {
   private readonly _liveSideJobBox: HTMLElement;
   private readonly _liveSideJobBadgeSlot: HTMLElement;
   private readonly _liveSideJobTitle: HTMLElement;
-  private readonly _liveSideJobMeta: HTMLElement;
+  private readonly _liveSideJobDetails: HTMLElement;
+  private _lastSideJob = '';
   private readonly _liveDiscSlot: HTMLElement;
   private readonly _captionList: HTMLElement;
 
@@ -1788,14 +1838,13 @@ export class CampaignHudController {
     const sjRow = el(doc, 'div', 'chud-sidejob-row');
     this._liveSideJobBadgeSlot = el(doc, 'span', 'chud-sidejob-badge-slot');
     this._liveSideJobTitle = el(doc, 'span', 'chud-sidejob-title');
-    this._liveSideJobMeta = el(doc, 'span', 'chud-sidejob-meta nm');
+    this._liveSideJobDetails = el(doc, 'div', 'chud-sidejob-details');
     this.btnSideJobAbandon = makeBtn(doc, 'bt dg chud-sidejob-abandon', 'ABANDON', 'Abandon Side Job');
     this.btnSideJobAbandon.hidden = true;
     sjRow.appendChild(this._liveSideJobBadgeSlot);
     sjRow.appendChild(this._liveSideJobTitle);
-    sjRow.appendChild(this._liveSideJobMeta);
     sjRow.appendChild(this.btnSideJobAbandon);
-    this._liveSideJobBox.appendChild(sjRow);
+    this._liveSideJobBox.append(sjRow, this._liveSideJobDetails);
 
     this._liveDiscSlot = el(doc, 'div', 'chud-rail-foot');
     this._liveDiscSlot.hidden = true;
@@ -2575,7 +2624,13 @@ export class CampaignHudController {
     // The book owns the complete sequence. The battlefield only needs current work.
     const current = live.objectives.filter((o) => o.status === 'active' || o.status === 'failed');
     const shown = current.length ? current : live.objectives.filter((o) => o.status === 'pending').slice(0, 1);
-    this._liveObjList.replaceChildren(...shown.map((o) => createObjectiveRowNode(doc, o, true)));
+    this._liveObjList.replaceChildren(
+      ...shown.map((o) => {
+        const row = createObjectiveRowNode(doc, o, true);
+        if (o.cabRoute) row.appendChild(namedPlaces(doc, o.cabRoute, this._options.onFocusLocation));
+        return row;
+      })
+    );
 
     // Timers (only active/non-dormant)
     this._liveTimerList.hidden = live.timers.length === 0;
@@ -2620,17 +2675,20 @@ export class CampaignHudController {
       })
     );
 
-    // Concise side-job strip + Abandon action (no instructional copy)
+    // A changing mission clock must not steal focus from the place links.
     const sj = live.sideJob;
-    this._liveSideJobBox.hidden = !sj;
-    if (sj) {
-      this._liveSideJobBox.setAttribute('data-sidejob-status', sj.status);
-      this._liveSideJobBadgeSlot.replaceChildren(createBadgeNode(doc, sj.badge));
-      this._liveSideJobTitle.textContent = sj.title;
-      const metaParts = [sj.countText, 'Map ' + sj.coord].filter((p): p is string => Boolean(p));
-      this._liveSideJobMeta.textContent = metaParts.join(' · ');
-      this.btnSideJobAbandon.hidden = !sj.canAbandon;
-      this.btnSideJobAbandon.disabled = !sj.canAbandon;
+    const jobKey = JSON.stringify(sj);
+    if (this._lastSideJob !== jobKey) {
+      this._lastSideJob = jobKey;
+      this._liveSideJobBox.hidden = !sj;
+      if (sj) {
+        this._liveSideJobBox.setAttribute('data-sidejob-status', sj.status);
+        this._liveSideJobBadgeSlot.replaceChildren(createBadgeNode(doc, sj.badge));
+        this._liveSideJobTitle.textContent = sj.title;
+        this._liveSideJobDetails.replaceChildren(jobDetails(doc, sj.report, this._options.onFocusLocation));
+        this.btnSideJobAbandon.hidden = !sj.canAbandon;
+        this.btnSideJobAbandon.disabled = !sj.canAbandon;
+      }
     }
 
     this._liveDiscSlot.hidden = !live.discoveryCountBadge;
@@ -2820,7 +2878,9 @@ export class CampaignHudController {
       this._debriefBody.appendChild(block);
       return block;
     };
-    const completed = debrief.objectives.filter((o) => o.status === 'completed');
+    const cab = debrief.objectives.find((o) => o.id === 'ironbloom-08:shear-third-rod' && o.status === 'completed');
+    if (cab) section('The old cab').appendChild(el(doc, 'strong', '', cab.title));
+    const completed = debrief.objectives.filter((o) => o.status === 'completed' && o !== cab);
     if (completed.length) {
       const list = el(doc, 'ul', 'chud-list chud-result-orders');
       for (const order of completed) list.appendChild(el(doc, 'li', '', order.title));
@@ -2831,7 +2891,7 @@ export class CampaignHudController {
       const status = { completed: 'completed', abandoned: 'abandoned', active: 'unfinished', available: 'skipped' };
       const sideJob = section(`Side street · ${status[sj.status]}`);
       sideJob.appendChild(el(doc, 'strong', 'chud-debrief-sj-title', sj.title));
-      if (sj.status === 'completed') sideJob.appendChild(el(doc, 'p', 'chud-debrief-sj-detail', sj.rewardSummary));
+      sideJob.appendChild(jobDetails(doc, sj.report));
     }
     if (debrief.discoveries.length) {
       const reports = el(doc, 'ul', 'chud-list chud-disc-list');

@@ -120,7 +120,7 @@
 }
 
 .chud-result-section > :not(h3) { grid-column: 2; }
-.chud-debrief-sj-detail, .chud-result-note { margin: 0; color: #c3d8e8; }
+.chud-result-note { margin: 0; color: #c3d8e8; }
 .chud-visit-outcome .chud-result-note { margin-top: 14px; color: #85eaf4; }
 .chud-result-orders li { text-wrap: pretty; }
 .chud-debrief-modal .chud-plan-row { display: grid; grid-template-columns: 92px 1fr; padding: 0; border: 0; background: none; }
@@ -169,4 +169,80 @@
   .chud-debrief-modal .chud-debrief-grid { padding-block: 16px; gap: 14px; }
   .chud-debrief-modal .chud-modal-foot { padding-block: 10px; }
   .chud-favor-chapter { padding: 10px 14px; }
+}
+
+/* Civilian requests use the same place links and promise on the field and
+   in the log. In the report, the places become a record of the route. */
+.campaign-hud-root .job-details {
+  display: grid;
+  gap: 5px;
+  color: #d1e2ef;
+  line-height: 1.34;
+  text-wrap: pretty;
+}
+.campaign-hud-root .job-line { margin: 0; }
+.campaign-hud-root .job-line strong { color: #f5f9ff; }
+.campaign-hud-root .job-payoff { color: #ffda85; font-weight: 600; }
+.campaign-hud-root .job-trail {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 7px;
+  color: #acc3d4;
+  line-height: 1.35;
+}
+.campaign-hud-root .job-place {
+  color: #8ceff5;
+  font: inherit;
+  font-weight: 600;
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.campaign-hud-root button.job-payoff {
+  justify-self: start;
+  background: none;
+  padding: 0;
+  border: none;
+  font: inherit;
+  font-weight: 600;
+}
+.campaign-hud-root button.job-place,
+.campaign-hud-root button.job-payoff {
+  padding-block: 2px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: #45818e;
+}
+.campaign-hud-root button.job-place:hover { color: white; }
+.chud-rail .chud-obj-row .job-trail { flex-basis: 100%; }
+.chud-rail .chud-sidejob-bar { flex: none; padding-top: 9px; }
+.chud-rail .chud-sidejob-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; }
+.chud-rail .chud-sidejob-title { font-size: 14px; line-height: 1.23; }
+.chud-sidejob-badge-slot { display: flex; }
+.chud-rail .job-details { margin-top: 6px; font-size: 14px; gap: 4px; }
+.chud-rail .chud-sidejob-abandon { padding-inline: 5px; }
+.chud-book-panel .field-sidejob {
+  display: grid;
+  gap: 8px;
+  padding: 12px 0 16px;
+  border-top: 1px solid #304759;
+}
+.chud-book-panel .field-sidejob .bt { justify-self: start; }
+.chud-book-panel .field-current .job-trail { margin-top: 8px; }
+.chud-result-section:has(.job-details) .chud-result-label { grid-row: span 2; }
+.chud-result-section .job-details { gap: 3px 18px; grid-template-columns: 1fr auto; align-items: baseline; }
+.chud-result-section .job-line { grid-column: 1/-1; }
+.chud-result-section .job-trail { font-size: 14px; }
+.chud-result-section .job-place { color: #acc3d4; font-weight: 500; }
+@media (max-width: 1120px), (max-height: 760px) {
+  .chud-rail:has(.chud-sidejob-bar:not([hidden])) { width: 304px; }
+  .chud-rail .chud-sidejob-bar { padding-top: 7px; }
+  .chud-rail .job-details { gap: 3px; margin-top: 4px; font-size: 16px; }
+  .chud-rail .chud-sidejob-title { font-size: 15px; }
+}
+@media (max-width: 760px) {
+  .chud-result-section:has(.job-details) .chud-result-label { grid-row: auto; }
+  .chud-result-section .job-details { grid-template-columns: minmax(0, 1fr); }
 }

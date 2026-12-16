@@ -3,9 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { CampaignBroadcastPlayer } from '../src/game/campaign/broadcasts/index.js';
-import { getCampaignMission } from '../src/game/campaign/catalog.js';
+import { CAMPAIGN_CATALOG, getCampaignMission } from '../src/game/campaign/catalog.js';
 import { getAllHomeOutingSpecs, getHomeOutingSpec } from '../src/game/campaign/homes/index.js';
-import { buildLiveHomeVisitScenarioDef } from '../src/game/campaign/runtime/liveMissionBuilder.js';
+import {
+  buildLiveCampaignScenarioDef,
+  buildLiveHomeVisitScenarioDef,
+  objectiveDoneFlag,
+} from '../src/game/campaign/runtime/liveMissionBuilder.js';
+import { sideJobStory } from '../src/game/campaign/runtime/sideJobStories.js';
 import { buildChapterRosterHudView, resolveCampaignChapterRoster } from '../src/game/campaign/chapterRoster.js';
 import {
   createCampaignKnowledgeViewer,
@@ -584,6 +589,205 @@ test('skipped opening film or broadcast leaves identical mandatory orders, stake
   } finally {
     hudSkipped?.dispose();
     harness.restore();
+  }
+});
+
+test('each civilian request names its route and offers only the benefit of that chapter', () => {
+  for (const { missions } of Object.values(CAMPAIGN_CATALOG.commands)) {
+    for (const mission of missions) {
+      const engine = new CampaignScenarioEngine(buildLiveCampaignScenarioDef(mission), { seed: 35 });
+      const sj = buildCampaignHudViewModel({ engine }).live.sideJob!;
+      const story = sideJobStory(mission.id, engine.getState().flags)!;
+      assert.ok(story?.request, mission.id);
+      assert.equal(sj.report.line, story.request);
+      assert.equal(sj.report.speaker, story.speaker);
+      assert.equal(sj.report.payoff, story.reward);
+      assert.deepEqual(
+        sj.report.sites.map((s) => s.name),
+        [mission.map.grid[mission.sideJob!.acceptCoord], mission.map.grid[mission.sideJob!.returnCoord!]]
+      );
+      engine.acceptSideJob(sj.id, 12);
+      engine.progressSideJob(sj.id, 'accepted', 'Collected', 1);
+      const active = buildCampaignHudViewModel({ engine }).live;
+      assert.equal(
+        active.deliveryMarkers.some((m) => m.label.toLowerCase().includes('parcel:')),
+        false
+      );
+      engine.progressSideJob(sj.id, 'returned', 'Delivered', 1);
+      const duplicate = buildCampaignHudViewModel({ engine }).live.sideJob!.report;
+      assert.equal(duplicate.payoff, null);
+      assert.equal(duplicate.scout, undefined);
+      engine.setFlag('side:paid-now', true);
+      const complete = buildCampaignHudViewModel({ engine }).live.sideJob!.report;
+      const result = sideJobStory(mission.id, engine.getState().flags)!;
+      assert.equal(complete.line, result.thanks);
+      assert.equal(
+        complete.payoff,
+        result.grant.scout ? 'Scouted · ' + mission.map.grid[result.grant.scout] : result.reward
+      );
+      assert.equal(complete.scout, result.grant.scout);
+    }
+  }
+});
+
+test('the crew can locate a civilian request from the rail or log and see the missed outcome without collecting it', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  const { mission, engine } = makeIronbloomMission1Engine();
+  const stops: string[] = [];
+  const hud = createCampaignHudController({
+    engine,
+    mission,
+    startInBriefing: false,
+    parentEl: harness.body as unknown as HTMLElement,
+    onFocusLocation: (coord) => stops.push(coord),
+  });
+  try {
+    const story = sideJobStory(mission.id, engine.getState().flags)!;
+    const rail = hud.liveRail.querySelector<HTMLElement>('.chud-sidejob-bar')!;
+    const request = collectVisibleText(rail);
+    assert.ok(request.includes(story.speaker) && request.includes(story.request));
+    assert.match(request, /Soup kitchen.*Clothing line/);
+    assert.ok(request.includes(story.reward));
+    assert.doesNotMatch(request, /Map |B5|B4/);
+    rail.querySelector<HTMLButtonElement>('.job-place')!.click();
+    hud.openBriefingBook('orders');
+    const log = hud.bookDrawer.querySelector<HTMLElement>('.field-sidejob')!;
+    assert.ok(collectVisibleText(log).includes(story.request));
+    log.querySelectorAll<HTMLButtonElement>('.job-place')[1].click();
+    assert.deepEqual(stops, ['B5', 'B4']);
+    assert.equal(hud.briefingBookOpen, false);
+    engine.setCounter('buses_found', 2);
+    engine.setFlag('pit_cleared', true);
+    engine.setFlag('buses_returned', true);
+    engine.step();
+    const report = collectVisibleText(hud.debriefModal);
+    assert.ok(report.includes(story.missed));
+    assert.equal(hud.debriefModal.querySelector('.job-payoff'), null);
+  } finally {
+    hud.dispose();
+    harness.restore();
+  }
+});
+
+test('a scout’s report links to the newly revealed site only after the crew has earned the favor', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  const mission = getCampaignMission('ironbloom-08')!;
+  const engine = new CampaignScenarioEngine(buildLiveCampaignScenarioDef(mission), { seed: 8 });
+  const stops: string[] = [];
+  const hud = createCampaignHudController({
+    engine,
+    mission,
+    startInBriefing: false,
+    parentEl: harness.body as unknown as HTMLElement,
+    onFocusLocation: (coord) => stops.push(coord),
+  });
+  try {
+    const job = mission.sideJob!;
+    const rail = hud.liveRail.querySelector<HTMLElement>('.chud-sidejob-bar')!;
+    assert.doesNotMatch(collectVisibleText(rail), /Old cab/);
+    engine.acceptSideJob(job.id, 12);
+    engine.progressSideJob(job.id, 'track', 'Test track', 2);
+    engine.setFlag('side:paid-now', true);
+    hud.sync();
+    const scout = rail.querySelector<HTMLButtonElement>('.job-payoff')!;
+    assert.equal(scout.textContent, 'Scouted · Old cab');
+    scout.click();
+    assert.deepEqual(stops, ['E2']);
+    for (const order of mission.objectives) engine.setFlag(objectiveDoneFlag(order.id), true);
+    engine.step();
+    const report = collectVisibleText(hud.debriefModal);
+    assert.ok(report.includes(sideJobStory(mission.id, engine.getState().flags)!.thanks));
+    assert.match(report, /Scouted · Old cab/);
+  } finally {
+    hud.dispose();
+    harness.restore();
+  }
+});
+
+test('Rill’s detour is offered only while the notched bottle is still missing', () => {
+  const mission = getCampaignMission('glassbone-02')!;
+  const engine = new CampaignScenarioEngine(buildLiveCampaignScenarioDef(mission), { seed: 35 });
+  const names = () => buildCampaignHudViewModel({ engine }).live.sideJob!.report.sites.map((s) => s.name);
+  engine.acceptSideJob(mission.sideJob!.id, 12);
+  assert.deepEqual(names(), ['Wing rack', 'Blue Dose']);
+  engine.setFlag('gb02:key', true);
+  assert.deepEqual(names(), ['Blue Dose']);
+  for (const released of [true, false]) {
+    const run = new CampaignScenarioEngine(buildLiveCampaignScenarioDef(mission), { seed: 35 });
+    run.acceptSideJob(mission.sideJob!.id, 12);
+    run.setFlag('gb02:key', released);
+    run.setFlag('glassbone.m2.rill_released', released);
+    run.setFlag('side:paid-now', true);
+    run.progressSideJob(mission.sideJob!.id, 'shop', 'Blue Dose', 2);
+    const report = buildCampaignHudViewModel({ engine: run }).live.sideJob!.report;
+    assert.match(report.line, released ? /kept his voice/ : /silence/);
+    assert.equal(report.payoff, released ? 'Rill keeps his voice' : '+500 Vitrix');
+    assert.equal(
+      report.sites.some((site) => site.name === 'Wing rack'),
+      released
+    );
+  }
+});
+
+test('the live order and log follow the current stage even when only one marked site remains', () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  const { mission, engine } = makeIronbloomMission1Engine();
+  const hud = createCampaignHudController({
+    engine,
+    mission,
+    startInBriefing: false,
+    parentEl: harness.body as unknown as HTMLElement,
+  });
+  try {
+    const stage = 'stage:' + mission.objectives[0].id;
+    engine.setFlag(stage, 'Find Brother');
+    engine.setFlag(stage + ':count', '1 bus');
+    engine.setFlag(stage + ':marked', true);
+    engine.setFlag(stage + ':D4', 'BROTHER');
+    hud.openBriefingBook('orders');
+    const current = hud.bookDrawer.querySelector<HTMLElement>('.field-current')!;
+    assert.match(collectVisibleText(current), /1 bus.*Find Brother.*Brother's pit/);
+    assert.doesNotMatch(collectVisibleText(current), /May's lay-by/);
+    engine.setFlag(stage + ':D4', '');
+    hud.sync();
+    assert.equal(hud.bookDrawer.querySelector('.field-current')!.querySelector('.field-place'), null);
+  } finally {
+    hud.dispose();
+    harness.restore();
+  }
+});
+
+test('the old cab is a choice, with the result shown only after the third rod falls on this run', () => {
+  const mission = getCampaignMission('ironbloom-08')!;
+  for (const saved of [true, false]) {
+    const engine = new CampaignScenarioEngine(
+      buildLiveCampaignScenarioDef(mission, null, { storyFlags: { 'ironbloom.venn_alive': !saved } }),
+      { seed: 8 }
+    );
+    const current = () => buildCampaignHudViewModel({ engine }).live.objectives[1];
+    assert.match(current().title, /old cab.*third rod.*kill him/);
+    engine.setFlag(objectiveDoneFlag(mission.objectives[0].id), true);
+    engine.step();
+    assert.equal(current().status, 'active');
+    assert.equal(current().countText, null);
+    assert.deepEqual(
+      current().cabRoute?.map((site) => site.name),
+      ['Old cab', 'Third rod']
+    );
+    if (saved) {
+      engine.setFlag('ib08:secured', true);
+      assert.match(current().title, /Venn is safe/);
+      assert.deepEqual(
+        current().cabRoute?.map((site) => site.name),
+        ['Third rod']
+      );
+    }
+    engine.setFlag('ironbloom.venn_alive', saved);
+    engine.setFlag(objectiveDoneFlag(mission.objectives[1].id), true);
+    engine.step();
+    const { debrief } = buildCampaignHudViewModel({ engine });
+    assert.equal(engine.outcome, 'victory');
+    assert.match(debrief.objectives[1].title, saved ? /Venn survived/ : /Venn.*died/);
   }
 });
 

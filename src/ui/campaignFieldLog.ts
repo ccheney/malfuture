@@ -2,6 +2,7 @@ import { resolveCampaignVoiceLineUrl, type PlayCampaignRecording } from '../engi
 import type { CampaignMissionDef, SurveyGridCoord } from '../game/campaign/types.js';
 import type { CampaignBookTabId, CampaignCaptionItemView, CampaignHudViewModel } from './campaignHud.js';
 import { briefingSites } from './campaignBriefing.js';
+import { jobDetails, namedPlaces } from './campaignSideJobs.js';
 import { reserveButtonLabels } from './domUtils.js';
 
 interface LogOptions {
@@ -40,8 +41,9 @@ export function createCampaignFieldLog(doc: Document, { mission, panels, focus, 
   const orders = node('div', 'field-now');
   const risks = node('div', 'field-risks');
   panels.orders.append(orders, risks);
+  const extra = node('section', 'field-sidejob');
+  panels.orders.appendChild(extra);
   const route = fold(panels.orders, 'Mission steps');
-  const extra = fold(panels.orders, 'Optional job');
   const abandon = node('button', 'bt dg chud-book-sj-abandon', 'Abandon side job');
   abandon.type = 'button';
   const broadcasts = fold(panels.orders, 'Earlier broadcasts');
@@ -118,6 +120,7 @@ export function createCampaignFieldLog(doc: Document, { mission, panels, focus, 
     return row;
   }
   let callKey = '';
+  let jobKey = '';
   function render(vm: CampaignHudViewModel, history: ReadonlyMap<string, CampaignCaptionItemView>) {
     const key = JSON.stringify([...history.values()]);
     if (key !== callKey) {
@@ -137,8 +140,10 @@ export function createCampaignFieldLog(doc: Document, { mission, panels, focus, 
       const label = node('div', 'field-heading', 'Current order');
       if (o.countText) label.appendChild(node('span', 'nm', o.countText));
       section.append(label, node('h3', '', o.title));
-      const targets = sites.filter((s) => s.orders.includes(objectives.indexOf(o)));
-      if (targets.length) {
+      const targets = o.markedSites ?? sites.filter((s) => s.orders.includes(objectives.indexOf(o)));
+      if (o.cabRoute) {
+        section.appendChild(namedPlaces(doc, o.cabRoute, focus));
+      } else if (targets.length) {
         const row = node('div', 'field-places');
         row.appendChild(node('span', 'field-source', focus ? 'Map sectors' : 'Locations'));
         for (const s of targets) row.appendChild(location(s.coord, s.name));
@@ -169,33 +174,17 @@ export function createCampaignFieldLog(doc: Document, { mission, panels, focus, 
       for (const loss of losses) risks.appendChild(node('p', '', loss));
     }
     const sj = vm.live.sideJob;
-    extra.details.hidden = !sj;
-    abandon.hidden = !sj?.canAbandon;
-    abandon.disabled = abandon.hidden;
-    if (sj) {
-      const summary = extra.details.querySelector('summary')!;
-      summary.textContent =
-        (sj.status === 'active'
-          ? 'In progress'
-          : sj.status === 'completed'
-            ? 'Completed'
-            : sj.status === 'abandoned'
-              ? 'Abandoned'
-              : 'Optional') +
-        ' · ' +
-        sj.title;
-      const trail = node('div', 'field-places');
-      for (const coord of [sj.coord, sj.returnCoord]) {
-        if (!coord) continue;
-        if (trail.children.length) trail.appendChild(node('span', 'field-source', 'to'));
-        trail.appendChild(location(coord, mission?.map.grid[coord] ?? 'Sector ' + coord));
+    const nextJobKey = JSON.stringify(sj);
+    if (nextJobKey !== jobKey) {
+      jobKey = nextJobKey;
+      extra.hidden = !sj;
+      abandon.hidden = !sj?.canAbandon;
+      abandon.disabled = abandon.hidden;
+      if (sj) {
+        const status = { available: 'Optional', active: 'In progress', completed: 'Completed', abandoned: 'Abandoned' };
+        const label = node('div', 'field-heading', status[sj.status] + ' · ' + sj.title);
+        extra.replaceChildren(label, jobDetails(doc, sj.report, focus), abandon);
       }
-      extra.body.replaceChildren(
-        node('p', '', sj.physicalRule),
-        trail,
-        node('p', 'field-source', (sj.rewardPaid ? 'Received · ' : 'Reward · ') + sj.rewardSummary),
-        abandon
-      );
     }
     broadcasts.details.hidden = !vm.briefing.broadcastRecords.length;
     broadcasts.body.replaceChildren(
