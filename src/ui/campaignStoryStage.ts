@@ -9,7 +9,7 @@ import { reserveButtonLabels } from './domUtils.js';
 // caller drives it from its own playback clock and chooses where Skip leads.
 export function createCampaignStoryStage(
   doc: Document,
-  pictures: CampaignPictures,
+  pictures: CampaignPictures | null,
   reducedMotion: boolean,
   navigation?: StoryNavigation
 ) {
@@ -25,7 +25,8 @@ export function createCampaignStoryStage(
     return element;
   };
   const background = el('div', 'cb-horizon-backdrop');
-  background.appendChild(pictures.layer);
+  if (pictures) background.appendChild(pictures.layer);
+  else root.classList.add('cb-engine');
   el('div', 'cb-art-vignette', background);
   const header = el('header', 'cb-header');
   const heading = el('h2', 'cb-title', header);
@@ -120,5 +121,5 @@ export function createCampaignStoryStage(
     root.remove();
   }
 
-  return { pause, skip, replay, setTitle, draw, mount, unmount };
+  return { root, header, pause, skip, replay, setTitle, draw, mount, unmount };
 }

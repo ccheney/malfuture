@@ -11,6 +11,7 @@
  * profile storage (`src/game/storageManager.ts`).
  */
 
+import { mapCampaignDifficultyToAi } from '../game/campaign/finale/pentadSkirmish.js';
 import { campaignRival } from '../game/campaign/runtime/opposition.js';
 import { sideJobStory } from '../game/campaign/runtime/sideJobStories.js';
 import { legendBadge } from './legendHud.js';
@@ -168,6 +169,7 @@ export interface CampaignSessionHost {
   readonly setSkirmishMusicSuppressed?: (suppressed: boolean) => void;
   readonly setHorizonState?: (state: FractureHorizonState) => void;
   readonly getAudioSettings?: () => CampaignAudioVolumes;
+  readonly startPentadSkirmish?: (command: CampaignCommandId, difficulty: CampaignDifficultyId) => void;
   readonly startCampaignMatch: (payload: CampaignMatchLaunchPayload) => CampaignLiveSimHandle | null;
   readonly getSim: () => CampaignLiveSimHandle | null;
   readonly getControls?: () => CampaignControls;
@@ -199,12 +201,6 @@ export interface CampaignSessionController {
 type CheckpointStatus = 'fresh' | 'restored' | 'outdated';
 
 const LIVE_CAPTION_LINGER_SEC = 8.5;
-
-function mapCampaignDifficultyToAi(difficulty: CampaignDifficultyId): 'easy' | 'normal' | 'hard' {
-  if (difficulty === 'gentle') return 'easy';
-  if (difficulty === 'hard') return 'hard';
-  return 'normal';
-}
 
 function hashSeed(input: string): number {
   let h = 2166136261 >>> 0;
@@ -921,7 +917,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       reducedMotion: resolveReducedMotion(),
       captionsEnabled: resolveSoundCaptions(),
       showCaptionsToggle: resolveSoundCaptions(),
-      deferDebrief: closingScenes.length > 0,
+      deferDebrief: closingScenes.length > 0 || (request.kind === 'ending' && Boolean(host.startPentadSkirmish)),
       playRecording: campaignAudio.playRecording,
       onFocusLocation: host.focusLocation
         ? (coord) => {
@@ -1129,6 +1125,21 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     if (seq !== launchSeq) return;
 
     const commandProfile = store.commands[request.commandId];
+    if (request.mode === 'pentad_skirmish') {
+      teardown();
+      if (
+        host.startPentadSkirmish &&
+        request.kind === 'ending' &&
+        commandProfile.endingCompleted &&
+        commandProfile.lastFreightCard
+      ) {
+        host.closeFrontMenu();
+        host.startPentadSkirmish(request.commandId, request.difficulty);
+      } else {
+        await host.openCampaignDesk(request.commandId);
+      }
+      return;
+    }
     const wasAlreadyCompleted =
       request.kind === 'mission'
         ? commandProfile.completedMissionIds.includes(request.scenarioId as CampaignMissionId)
@@ -1426,6 +1437,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
           });
           await persistStoreSafe(res.store);
           if (
+            !host.startPentadSkirmish &&
             campaignHud &&
             res.profile.legendMemento &&
             !store.commands[req.commandId].legendMemento &&
@@ -1435,6 +1447,18 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
           }
         }
       });
+      if (req.kind === 'ending' && host.startPentadSkirmish) {
+        // The manifest and the player's Legend belong to the completed
+        // campaign. Finish that write before constructing a new Skirmish.
+        const seq = launchSeq;
+        const start = host.startPentadSkirmish;
+        void pendingWrite.then(() => {
+          if (seq !== launchSeq || activeRequest !== req) return;
+          teardown();
+          start(req.commandId, req.difficulty);
+        });
+        return;
+      }
       syncHudWithFoWRadio(sim);
       const prepared = closingPictures;
       closingPictures = undefined;

@@ -155,6 +155,7 @@ describe('Issue #336: Campaign command desk from main menu', () => {
       assert.equal(card.canReset, false);
       assert.equal(card.availableHomeVisit, null);
       assert.equal(card.manifestSummary, null);
+      assert.equal(card.pentadLaunch, null);
       assert.equal(card.primaryAction.launch.mode, 'start_fresh');
       assert.equal(card.primaryAction.launch.scenarioId, makeMissionId(card.commandId, 1));
       assert.equal(card.primaryAction.launch.chapterIndex, 1);
@@ -238,6 +239,7 @@ describe('Issue #336: Campaign command desk from main menu', () => {
     assert.equal(preEndingVm.selectedCommand.progressState, 'ending_ready');
     assert.equal(preEndingVm.selectedCommand.primaryAction.launch.scenarioId, CAMPAIGN_ENDING_ID);
     assert.equal(preEndingVm.selectedCommand.primaryAction.launch.mode, 'ending');
+    assert.equal(preEndingVm.selectedCommand.pentadLaunch, null);
     assert.equal(preEndingVm.selectedCommand.manifestSummary, null);
     assert.equal(
       JSON.stringify(preEndingVm.selectedCommand).includes(CAMPAIGN_CATALOG.ending.roadChoices.chitin.options[0].label),
@@ -257,6 +259,76 @@ describe('Issue #336: Campaign command desk from main menu', () => {
     assert.equal(doneVm.selectedCommand.manifestSummary?.optionLabel, chosenOption.label);
     assert.equal(doneVm.selectedCommand.manifestSummary?.roadName, CAMPAIGN_CATALOG.ending.roadChoices.chitin.roadName);
     assert.ok(doneVm.selectedCommand.replayEntries.some((e) => e.id === CAMPAIGN_ENDING_ID));
+
+    const interrupted = startCampaignRun(doneStore, {
+      commandId: 'chitin',
+      kind: 'mission',
+      scenarioId: 'chitin-01',
+      runId: 'first-chapter-replay',
+      difficulty: 'hard',
+      timestampIso: '2026-05-13T06:00:00.000Z',
+    });
+    const card = buildCampaignMenuViewModel(interrupted.store, { selectedCommandId: 'chitin' }).selectedCommand;
+    assert.equal(card.primaryAction.launch.scenarioId, 'chitin-01');
+    assert.equal(card.pentadLaunch?.scenarioId, CAMPAIGN_ENDING_ID);
+    assert.equal(card.pentadLaunch?.difficulty, 'standard');
+  });
+
+  test('The Fifth Claim launches beside Final Lift replay for all five saved commands at the selected difficulty', async () => {
+    const dom = createCampaignFrontHarness();
+    const storage = createStorage(dom.storage as unknown as Storage);
+    const launches: CampaignLaunchRequest[] = [];
+    const desk = new FrontCampaignController(dom.frontMenu as unknown as HTMLElement, {
+      storage,
+      onLaunch: (request) => {
+        launches.push(request);
+      },
+    });
+    try {
+      let store = createFreshCampaignProfileStore('2026-05-01T00:00:00.000Z');
+      for (const [i, commandId] of CAMPAIGN_COMMAND_ORDER.entries()) {
+        store = recordLastFreightCard(advanceMissions(store, commandId, 9), {
+          commandId,
+          optionId: CAMPAIGN_CATALOG.ending.roadChoices[commandId].options[i % 2].id,
+          timestampIso: '2026-05-12T06:00:00.000Z',
+        }).store;
+      }
+      await storage.saveCampaignProfiles(store);
+      await desk.open();
+      for (const [i, commandId] of CAMPAIGN_COMMAND_ORDER.entries()) {
+        desk.selectCommand(commandId);
+        const difficulty = i % 2 ? 'gentle' : 'hard';
+        await desk.setDifficulty(difficulty);
+        assert.equal(desk.replaySection.hidden, true);
+        assert.equal(desk.btnPentad.hidden, false);
+        const endings = desk.viewModel.selectedCommand.replayEntries.filter((e) => e.kind === 'ending');
+        assert.equal(endings.length, 1);
+        assert.equal(endings[0].launch.mode, 'replay_ending');
+        desk.btnPrimary.click();
+        assert.deepEqual(launches.pop(), endings[0].launch);
+        desk.btnPrimary.focus();
+        desk.handleControllerInput('right');
+        assert.equal(globalThis.document.activeElement as unknown, desk.btnPentad);
+        desk.handleControllerInput('confirm');
+        assert.deepEqual(launches.pop(), {
+          ...endings[0].launch,
+          mode: 'pentad_skirmish',
+          commandId,
+          difficulty,
+          isReplay: true,
+        });
+        assert.equal(desk.store.commands[commandId].chosenLiftOptionId, store.commands[commandId].chosenLiftOptionId);
+      }
+      desk.requestResetConfirmation();
+      await desk.confirmCommandReset();
+      assert.equal(desk.btnPentad.hidden, true);
+      desk.btnPentad.click();
+      assert.equal(launches.length, 0);
+    } finally {
+      desk.destroy();
+      storage.destroy();
+      dom.restore();
+    }
   });
 
   test('separates Continue/Resume Objective, Home Visit, historical Chapter Replay, and 2-step Confirmed Reset', async () => {

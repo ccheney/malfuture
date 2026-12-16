@@ -6,6 +6,7 @@ import { SeededRNG } from '../math.js';
 import { valueNoise2D } from '../../game/map/constants.js';
 import { resolveThemeGroundColors } from '../../game/map/terrainMesh.js';
 import { destroyMesh, uploadMesh } from '../gl.js';
+import { liftedHomeworldOrigin, type PentadLift } from './pentadLift.js';
 import type { RenderMapLike, RendererContext } from './programsAndBuffers.js';
 
 type Point = [number, number, number];
@@ -459,17 +460,19 @@ export function prepareHomeworld(ctx: RendererContext, width: number, map: Rende
 function clearsEdge(eye: number, center: number, height: number, depth: number) {
   return eye <= 0 || height * center + eye * depth <= CITY_SPHERE * Math.hypot(eye, height);
 }
-export function drawHomeworld(ctx: RendererContext) {
+export function drawHomeworld(ctx: RendererContext, lift: PentadLift | null = null) {
   const w = worlds.get(ctx);
   if (!w || !ctx._uboSyncedCam) return;
   const bounds = ctx._ambientCullBounds;
   if (bounds && bounds.minX > 0 && bounds.minZ > 0 && bounds.maxX < w.width && bounds.maxZ < w.width) return;
   const [x, y, z] = ctx._uboSyncedCam.eye;
-  const [cx, cy, cz] = w.origin;
+  const position = lift ? liftedHomeworldOrigin(w.origin, w.width, radius, lift) : w.origin;
+  const [cx, cy, cz] = position;
   const width = w.width,
     height = y + 32,
     depth = -cy - 32;
   const exposed =
+    lift !== null ||
     !bounds ||
     (bounds.minX <= 0 && clearsEdge(x, cx, height, depth)) ||
     (bounds.maxX >= width && clearsEdge(width - x, width - cx, height, depth)) ||
@@ -481,7 +484,7 @@ export function drawHomeworld(ctx: RendererContext) {
   const count = w.mesh.indexCount - first;
   const gl = ctx.gl;
   const origin = ctx.programs?.terrainCel?._uniforms.uHomeworldOrigin;
-  if (origin) gl.uniform3fv(origin, w.origin);
+  if (origin) gl.uniform3fv(origin, position);
   const tint = ctx.programs?.terrainCel?._uniforms.uHomeworldStone;
   if (tint) gl.uniform3fv(tint, w.tint);
   gl.bindVertexArray(w.mesh.vao);

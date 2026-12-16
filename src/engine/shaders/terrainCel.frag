@@ -26,6 +26,7 @@ uniform float uShowInfluence;
 uniform vec3 uInfluenceColor;
 uniform vec4 uIntroPowerWave;
 uniform vec3 uHomeworldStone;
+uniform vec2 uPentadLift;
 
 #define GROUND_RECEIVER
 // @include ./commonLighting.glsl

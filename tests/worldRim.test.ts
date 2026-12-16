@@ -1,9 +1,62 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
+import { Camera } from '../src/engine/camera.js';
+import { WORLD_SIZE } from '../src/engine/math.js';
 import { buildHomeworld, CITY_SPHERE } from '../src/engine/render/homeworld.js';
+import { framePentad, pentadShot } from '../src/engine/render/pentadCamera.js';
+import { liftedHomeworldOrigin, pentadLiftPose, setPentadLift } from '../src/engine/render/pentadLift.js';
 import { buildWorldRim } from '../src/engine/render/worldRim.js';
 import { VERTEX_STRIDE_FLOATS } from '../src/engine/gl.js';
 import { BIOME } from '../src/game/map/constants.js';
+
+test('Pentad holds on the ground, lifts off and restores the ordinary orbit before the Yard handover', () => {
+  const renderer = {};
+  const orbit: [number, number, number] = [925, -2116, 33];
+  const radius = 833;
+  const center = WORLD_SIZE / 2;
+  setPentadLift(renderer, 0);
+  const ground = pentadLiftPose(renderer, 48);
+  assert.ok(ground);
+  assert.equal(pentadLiftPose({}, 48), null);
+  const [x, y, z] = liftedHomeworldOrigin(orbit, WORLD_SIZE, radius, ground);
+  assert.equal(x, center);
+  assert.equal(z, center);
+  assert.ok(y + radius < -27 && y + radius > -50);
+
+  const base = { x: 279, z: 318, height: 48, yaw: Math.PI / 4 };
+  for (const aspect of [16 / 9, 4 / 3, 9 / 16]) {
+    const camera = new Camera({ aspect });
+    let distance = 0;
+    for (let t = 3; t <= 12; t += 0.25) {
+      const shot = pentadShot(t, aspect, base, false);
+      framePentad(camera, shot);
+      setPentadLift(renderer, shot.lift);
+      const pose = pentadLiftPose(renderer, camera.eye[1]);
+      assert.ok(pose);
+      const [px, py, pz] = liftedHomeworldOrigin(orbit, WORLD_SIZE, radius, pose);
+      const next = Math.hypot(px - camera.eye[0], py - camera.eye[1], pz - camera.eye[2]);
+      assert.ok(next > distance, 'Vesper recedes continuously through the ascent');
+      distance = next;
+      if (t !== 12) continue;
+      // Sample the sphere against the actual final framing. Vesper has its
+      // own far plane in terrainCel.vert, so check projected X and Y only.
+      const project = (x: number, y: number, z: number) => camera.worldToScreen(x, y, z, aspect, 1);
+      const edges = [0, WORLD_SIZE];
+      const right = Math.max(...edges.flatMap((x) => edges.map((z) => project(x, 0, z)!.x)));
+      for (let i = -8; i <= 8; i++) {
+        const band = radius * Math.sqrt(1 - (i / 8) ** 2);
+        for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 12) {
+          const p = project(px + band * Math.cos(angle), py + (radius * i) / 8, pz + band * Math.sin(angle));
+          assert.ok(p && p.x > right && p.x < aspect && p.y > 0 && p.y < 1, 'full sphere clears the slab and frame');
+        }
+      }
+    }
+    framePentad(camera, pentadShot(20, aspect, base, false));
+    assert.equal(pentadLiftPose(renderer, camera.eye[1]), null);
+  }
+  setPentadLift(renderer, null);
+  assert.equal(pentadLiftPose(renderer, 577), null);
+});
 
 test('broken earth: rim shares all perimeter heights, and detached neighborhoods keep their own pivots', () => {
   const n = 64,

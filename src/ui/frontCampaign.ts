@@ -97,6 +97,7 @@ export type CampaignLaunchMode =
   | 'clean_restart_chapter'
   | 'home_visit'
   | 'ending'
+  | 'pentad_skirmish'
   | 'replay_mission'
   | 'replay_home_visit'
   | 'replay_ending';
@@ -223,6 +224,7 @@ export interface CampaignCommandCardView {
   readonly hasInterruptedRun: boolean;
   readonly interruptedObjectiveLabel: string | null;
   readonly primaryAction: CampaignPrimaryActionView;
+  readonly pentadLaunch: CampaignLaunchRequest | null;
   readonly availableHomeVisit: CampaignHomeVisitActionView | null;
   readonly homeHistory: readonly CampaignHomeVisitHistoryEntryView[];
   readonly replayEntries: readonly CampaignReplayEntryView[];
@@ -478,6 +480,23 @@ function makeLaunch(params: CampaignLaunchRequest): CampaignLaunchRequest {
   return checkpoint ? { ...rest, checkpoint } : rest;
 }
 
+function makeEndingLaunch(
+  profile: CampaignCommandProfileRecord,
+  mode: 'ending' | 'replay_ending' | 'pentad_skirmish'
+): CampaignLaunchRequest {
+  return {
+    commandId: profile.commandId,
+    kind: 'ending',
+    scenarioId: CAMPAIGN_ENDING_ID,
+    chapterIndex: 9,
+    difficulty: profile.difficulty,
+    mode,
+    isReplay: mode !== 'ending',
+    activePlans: resolveHistoricalChapterPlans(profile.commandId, 9),
+    restrictedComparedToStanding: false,
+  };
+}
+
 function buildReplayEntries(
   profile: CampaignCommandProfileRecord,
   catalog: CampaignCatalog
@@ -562,17 +581,7 @@ function buildReplayEntries(
       limitsNote: formatChapterLimitsNote(9),
       bestDifficulty: null,
       archivedFromDecline: false,
-      launch: makeLaunch({
-        commandId: profile.commandId,
-        kind: 'ending',
-        scenarioId: CAMPAIGN_ENDING_ID,
-        chapterIndex: 9,
-        difficulty: profile.difficulty,
-        mode: 'replay_ending',
-        isReplay: true,
-        activePlans: resolveHistoricalChapterPlans(profile.commandId, 9),
-        restrictedComparedToStanding: false,
-      }),
+      launch: makeEndingLaunch(profile, 'replay_ending'),
     });
   }
 
@@ -998,7 +1007,6 @@ function buildPrimaryAndStatus(
   }
 
   if (profile.endingUnlocked && !profile.endingCompleted) {
-    const plans = resolveHistoricalChapterPlans(profile.commandId, 9);
     const meta = t(
       'uiFront.campaign.dayDurationMeta',
       {
@@ -1020,23 +1028,12 @@ function buildPrimaryAndStatus(
       primaryAction: {
         label: t('uiFront.campaign.continueFinalLift', undefined, 'CONTINUE · FINAL LIFT'),
         sublabel: catalog.ending.title,
-        launch: makeLaunch({
-          commandId: profile.commandId,
-          kind: 'ending',
-          scenarioId: CAMPAIGN_ENDING_ID,
-          chapterIndex: 9,
-          difficulty: profile.difficulty,
-          mode: 'ending',
-          isReplay: false,
-          activePlans: plans,
-          restrictedComparedToStanding: false,
-        }),
+        launch: makeEndingLaunch(profile, 'ending'),
       },
     };
   }
 
   if (profile.endingCompleted && profile.lastFreightCard) {
-    const plans = resolveHistoricalChapterPlans(profile.commandId, 9);
     return {
       progressState: 'completed',
       statusBadge: t('uiFront.campaign.completeBadge', undefined, 'COMPLETE'),
@@ -1048,17 +1045,7 @@ function buildPrimaryAndStatus(
       primaryAction: {
         label: t('uiFront.campaign.replayFinalLift', undefined, 'REPLAY FINAL LIFT'),
         sublabel: `${catalog.ending.title} · ${profile.lastFreightCard.roadName}`,
-        launch: makeLaunch({
-          commandId: profile.commandId,
-          kind: 'ending',
-          scenarioId: CAMPAIGN_ENDING_ID,
-          chapterIndex: 9,
-          difficulty: profile.difficulty,
-          mode: 'replay_ending',
-          isReplay: true,
-          activePlans: plans,
-          restrictedComparedToStanding: false,
-        }),
+        launch: makeEndingLaunch(profile, 'replay_ending'),
       },
     };
   }
@@ -1154,6 +1141,8 @@ export function buildCampaignMenuViewModel(
       hasInterruptedRun: profile.activeRun !== null,
       interruptedObjectiveLabel: primary.interruptedObjectiveLabel,
       primaryAction: primary.primaryAction,
+      pentadLaunch:
+        profile.endingCompleted && profile.lastFreightCard ? makeEndingLaunch(profile, 'pentad_skirmish') : null,
       availableHomeVisit,
       homeHistory,
       replayEntries,
@@ -1275,6 +1264,7 @@ export class FrontCampaignController {
   readonly manifestModalBody: HTMLElement;
   readonly btnCloseManifest: HTMLButtonElement;
   readonly btnPrimary: HTMLButtonElement;
+  readonly btnPentad: HTMLButtonElement;
   readonly btnCleanRestart: HTMLButtonElement;
   readonly btnReplayToggle: HTMLButtonElement;
   readonly replaySection: HTMLElement;
@@ -1541,7 +1531,7 @@ export class FrontCampaignController {
     this.manifestModalBody = makeEl(doc, 'div', 'fcmp-manifest-modal-body');
     this.manifestModal.append(manifestModalHead, this.manifestModalBody);
 
-    // Separate Action Zone 1: Start / Continue (+ optional clean chapter restart)
+    // Keep The Fifth Claim beside the current chapter action, even during an interrupted replay.
     const primaryActions = makeEl(doc, 'div', 'fcmp-actions-primary');
     this.btnPrimary = makeEl(doc, 'button', 'bt pr fcmp-primary');
     this.btnPrimary.type = 'button';
@@ -1555,7 +1545,16 @@ export class FrontCampaignController {
     this.btnCleanRestart.type = 'button';
     this.btnCleanRestart.id = 'btn-campaign-clean-restart';
     this.btnCleanRestart.hidden = true;
-    primaryActions.append(this.btnPrimary, this.btnCleanRestart);
+    this.btnPentad = makeEl(doc, 'button', 'bt fcmp-pentad');
+    this.btnPentad.type = 'button';
+    this.btnPentad.id = 'btn-campaign-pentad';
+    this.btnPentad.dataset.launchMode = 'pentad_skirmish';
+    this.btnPentad.hidden = true;
+    this.btnPentad.append(
+      makeEl(doc, 'strong', '', 'Play The Fifth Claim'),
+      makeEl(doc, 'span', '', 'Pentad Concourse · Five-way Skirmish')
+    );
+    primaryActions.append(this.btnPrimary, this.btnCleanRestart, this.btnPentad);
 
     // Separate Action Zone 2: Chapter Replay + Archive drawer
     const secondaryActions = makeEl(doc, 'div', 'fcmp-actions-secondary');
@@ -2527,6 +2526,7 @@ export class FrontCampaignController {
     this.btnPrimary.textContent = sel.primaryAction.label;
     this.btnPrimary.dataset.launchMode = sel.primaryAction.launch.mode;
     this.btnCleanRestart.hidden = !sel.primaryAction.cleanRestartLaunch;
+    this.btnPentad.hidden = !sel.pentadLaunch;
 
     // 9. Chapter Replay button & drawer
     if (!sel.canReplay) this._replayOpen = false;
@@ -2617,6 +2617,7 @@ export class FrontCampaignController {
       ...this.stories.root.querySelectorAll<HTMLElement>('.fcmp-film'),
       this.btnPrimary,
       this.btnCleanRestart,
+      this.btnPentad,
       this.btnHomeVisit,
       this.btnDeclineHomeVisit,
       this.btnViewManifest,
@@ -2711,6 +2712,13 @@ export class FrontCampaignController {
       if (!clean) return;
       this._cb.onUiClick?.();
       void this._cb.onLaunch?.(clean);
+    });
+
+    this.btnPentad.addEventListener('click', () => {
+      const launch = this._viewModel.selectedCommand.pentadLaunch;
+      if (!launch) return;
+      this._cb.onUiClick?.();
+      void this._cb.onLaunch?.(launch);
     });
 
     this.btnArchive.addEventListener('click', () => {

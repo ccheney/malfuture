@@ -12,6 +12,7 @@ layout(location = 4) in vec3 aFlags;
 uniform sampler2D uInfluenceTex;
 uniform vec2 uGrassWind;
 uniform vec3 uHomeworldOrigin;
+uniform vec2 uPentadLift; // progress and cinematic weight, both zero in play
 uniform float uShowPlacementGrid;
 uniform vec2 uPlacementCenter;
 
@@ -22,6 +23,14 @@ out vec3 vViewNormal;
 out vec2 vUv;
 out vec3 vColor;
 out vec3 vFlags;
+
+// Shortest rotation from the north pole to the rising district. Applying
+// the same turn to the shell, towers and rubble keeps the cut underneath it.
+vec3 turnPole(vec3 v, vec3 pole) {
+  vec3 axis = vec3(pole.z, 0., -pole.x);
+  vec3 tangent = cross(axis, v);
+  return v + tangent + cross(axis, tangent) / (1. + pole.y);
+}
 
 void main() {
   vec4 worldPos = vec4(aPos, 1.0);
@@ -80,11 +89,41 @@ void main() {
     float phase=6.2831853*aFlags.z;
     worldPos.xyz+=vec3(sin(uTime*.058+phase)*15.,cos(uTime*.064+phase)*7.,sin(uTime*.043+phase)*8.);
   }
-  // Homeworld materials use planet-local coordinates before translation.
+  if (uPentadLift.y > 0. && aFlags.x < 0.) {
+    float lift = uPentadLift.x;
+    // The skyline is exaggerated for the orbital view. At street scale
+    // keep the spires on their radial footings and the blocks on their pads.
+    float low = 1. - smoothstep(.02, .32, lift);
+    if (aFlags.x == -9.) worldPos.xyz = mix(worldPos.xyz, aNormal * 831., .76 * low);
+    if (aFlags.x == -11.) worldPos.xyz -= aNormal * (.56 * low * aUv.x);
+    // Release the material in the well as the shelf clears it. The tallest
+    // ejecta would otherwise start hundreds of units above the district.
+    if (aFlags.x == -10.) worldPos.y -= 830. * (1. - smoothstep(0., .47, lift));
+    if (aFlags.x == -12.) worldPos.y -= 180. * (1. - smoothstep(0., .26, lift));
+    if (aFlags.x >= -5.) {
+      // Loose wards pick up the orbit a beat late. Every vertex on a ward
+      // gets the same lag from its pivot, including the lowest pieces.
+      float lag = smoothstep(0., .22, lift) * (1. - smoothstep(.26, .92, lift));
+      float phase = sin(dot(aFlags.yz, vec2(.193, .647)));
+      if (aFlags.x == -5.) worldPos.y -= (61. + phase * 38.) * lag;
+      if (aFlags.x == -3.) worldPos.y -= (39. + phase * 32.) * lag;
+      if (aFlags.x == -1.) worldPos.y -= 16. * lag * smoothstep(4., 19., -worldPos.y);
+    }
+  }
+  // Homeworld materials and lighting use planet-local coordinates. Only
+  // the projected geometry and the view-space normal follow its rotation.
   vWorldPos = worldPos.xyz;
-  if (aFlags.x <= -7.0) worldPos.xyz += uHomeworldOrigin;
-  vec4 viewPos = uView * worldPos;
   vWorldNormal = safeNormalize(normal);
+  if (aFlags.x <= -7.0) {
+    if (uPentadLift.y > 0.) {
+      vec2 offset = (.5 * uMapWorldSize - uHomeworldOrigin.xz) * uPentadLift.y;
+      vec3 pole = normalize(vec3(offset.x, -uHomeworldOrigin.y, offset.y));
+      worldPos.xyz = turnPole(worldPos.xyz, pole);
+      normal = turnPole(normal, pole);
+    }
+    worldPos.xyz += uHomeworldOrigin;
+  }
+  vec4 viewPos = uView * worldPos;
   vViewPos = viewPos.xyz;
   vViewNormal = safeNormalize(mat3(uView) * normal);
   vUv = aUv;
@@ -96,7 +135,7 @@ void main() {
     // Project the distant shell with its own far plane. Pulling it toward
     // the eye also pulls nearby ejecta above the terrain at maximum zoom.
     // Keep x, y and w for the original perspective and parallax.
-    const float farOrbit = 4096.0;
+    float farOrbit = mix(4096., 8192., uPentadLift.y);
     gl_Position.z = gl_Position.w - 2.0 * (1.0 - gl_Position.w / farOrbit);
   }
 }

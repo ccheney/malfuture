@@ -10,6 +10,14 @@ Open the HTML files from a checkout to see the artwork and hear the performances
 
 Read [the English campaign script](the-last-district.md) for the current scenes, or follow the mission books for the underlying events and battle objectives. For a short trip through the world, try [a night on the town](city/late.md) or [an evening of local radio](city/radio.md). For a single mission with a crew of two, take [the medicine run](operations/glassbone/01.md).
 
+## Playing beyond the Last Lift
+
+Record the manifest to start [The Fifth Claim](the-last-district.md#the-fifth-claim). If you already completed a campaign, select that faction at the Command Desk and choose **Play The Fifth Claim**. **Replay Final Lift** still takes you back to the freight choice.
+
+Your command and its Legend deploy at Pentad Concourse against the four other factions in a free-for-all. Gentle, Standard and Hard use Easy, Normal and Hard Skirmish opponents respectively. The armies wait until the camera reaches your Yard. Press **0** to select your Legend.
+
+After victory or defeat, **Next district** follows the war from Pentad Concourse to Pentad Ringline, Fivefold Estuary, Canyon Pentad and Pentagon Caldera, then back to the Concourse. **Fight again** restarts the current battlefield. **Command Desk** returns to the campaign. The battles use regular Skirmish saves and leave the freight record intact.
+
 ## Opening film
 
 The driver of the Number Nine was pulling out of the station when it heard the banging.

@@ -1365,3 +1365,29 @@ There’s a sound at the front of the house. Three knocks, a pause, then another
 It’s been eighty-four years since Sunday stood still long enough for anybody to knock on her door.
 
 “Well,” she says. “Somebody gonna let ’em in?”
+
+## The Fifth Claim
+
+*Pentad Concourse, eleven months after the Fracture*
+
+The first freight train out of Blackout carried the hospital Core to Pentad. By the time it pulled in, five armies were waiting on the platform.
+
+**Forty-Seven**  “Pell, call your runners off. We need that Core to keep the foundry hot.”
+
+**Pell**  “You lent us the case, Forty-Seven. That doesn’t make the Core yours.”
+
+**Tik**  “Wait. I can hear three more under the street. I need one for the nursery.”
+
+**Aunt Coil**  “Four Cores. Five districts. Which one of us is supposed to sit in the dark?”
+
+**June**  “I had all five signatures on a sharing agreement. Someone just cut the power to my office. Send in the guard.”
+
+When the fighting reached the station, the night engineer had orders to lift the hospital. Her son lived across the street.
+
+She moved the boundary out to the ring road, put the Core in its socket, and took the whole city up with her.
+
+All five armies went too.
+
+### The next crossing
+
+The engineer gave her plans to every city with a radio. Now they drift close enough to run trains between them. The first train from the Ringline carries a field kitchen. Every train behind it carries troops.

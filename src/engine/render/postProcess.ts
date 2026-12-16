@@ -3,8 +3,9 @@
  * neon GI & bilateral denoiser, and final cel-ink Sobel composite pass.
  */
 
-import { clamp } from '../math.js';
+import { clamp, smoothstep } from '../math.js';
 import { setStaticSampler } from '../gl.js';
+import { pentadLiftPose } from './pentadLift.js';
 import type { CameraLike, RendererContext } from './programsAndBuffers.js';
 
 interface ImpactFrameState {
@@ -286,6 +287,10 @@ export const postProcessMethods = {
     if (u.uCameraHeight) {
       const camH = camera?.eye?.[1] ?? camera?.height ?? 48.0;
       gl.uniform1f(u.uCameraHeight, Number.isFinite(camH) ? camH : 48.0);
+    }
+    if (u.uPentadAtmosphere) {
+      const lift = pentadLiftPose(this, camera?.eye?.[1] ?? 0);
+      gl.uniform1f(u.uPentadAtmosphere, lift ? 1 - smoothstep(0.02, 0.32, lift.progress) : 0);
     }
     const camReduced = Boolean((camera as { reducedMotion?: boolean } | null | undefined)?.reducedMotion);
     const impactState = _impactFrameByCtx.get(this);

@@ -373,7 +373,7 @@ export function createCampaignInteractivePanels(
         btnArch.addEventListener('click', () => options.onOpenArchive?.());
         foot.appendChild(btnArch);
       }
-      const btnFinish = makeBtn(doc, 'bt pr chud-finale-btn-primary', 'RECORD MANIFEST & FINISH');
+      const btnFinish = makeBtn(doc, 'bt pr chud-finale-btn-primary', 'RECORD MANIFEST & CONTINUE');
       btnFinish.addEventListener('click', () => {
         finaleModalOpen = false;
         modalBackdrop.remove();

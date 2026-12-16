@@ -159,6 +159,10 @@ He does. The beacon goes on turning between them.
 
 By dawn there is a Construction Yard at either end of the avenue.
 
+The hospital Core leaves Blackout by rail. At [Pentad Concourse](the-last-district.md#the-fifth-claim), Tik hears three more under the street. Nobody will agree to be the fifth district. When the power fails, the night engineer shifts the lift boundary from the hospital grounds to the ring road. Five armies ride the city into orbit. Once the foundation holds, the Core can come out again, just as the Bell came back from Kite.
+
+The Fracture tore whole tracts of Vesper loose at once. The engineer shows the surviving cities how to choose their own boundaries. They can launch a district with the people, shops and rail lines still in place.
+
 A single socketed Core can keep a district's industry ahead of its neighbors. A second feeds each army's particular talent. With three, even the defenses run hot. The old dock judgment covers every piece of the original Bell. Everyone who ever bought a ticket can claim every Core.
 
 The slabs drift in the orbit the Bell gave them. Their Vitrix keeps a shallow envelope of weather and local gravity. Some carry working rails. Others carry half a harbor, a pocket of rain and the surviving end of a bridge. Every few months two slabs come close enough to exchange freight, take in relatives or send an army across.

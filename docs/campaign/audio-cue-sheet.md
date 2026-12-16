@@ -59,6 +59,12 @@ From [What survives a second viewing](notes.md#what-survives-a-second-viewing) a
 - The landing call buffers the brass bell. Reserving a berth is silent. Ringing the bell commits the choice and gives the strike 550 ms before the next line.
 - When the Rustborn school stays below, the surviving tractors determine the ring count. Coil continues the pitch on a pan. In both versions of the Glassbone lesson, Pell misses low and high before finding C6.
 
+### The Fifth Claim
+
+The [in-engine opening](../../src/ui/pentadOpening.ts) plays seven [English recordings](../../assets/sfx/voices/en/campaign/pentad/) outside the illustrated storyboard. Erin opens and closes the scene. The five Legends speak in the same voices as their field appearances. [The casting records](../../tools/voice-scripts/pentad.json) and [mastering script](../../tools/master-pentad-audio.py) preserve the takes and processing.
+
+[The two sound effects](../../tools/master-orbital-ascent.py) follow the camera. The train decelerates over the last 4.5 seconds of the approach. The launch starts 10.8 seconds into the final narration, as the engineer seats the Core. After the wind falls away, the three notes return over the wide shot of Pentad and Vesper.
+
 ### Auditioned chime recordings & EBU R128 measurements
 
 | Cue ID | Command / Role | Notes | Unlock Gate | File | Dur | Integrated LUFS | LRA | True Peak | Acoustic Treatment |

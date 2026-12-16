@@ -516,3 +516,28 @@
 .cb-header:has(.cb-back) {display:flex;align-items:center;justify-content:space-between;gap:12px;z-index:3;}
 .cb-header[hidden] {display:none;}
 .cb-header .cb-back {background:#081422df;padding:8px 14px;flex:none;}
+
+/* Pentad is the live battlefield, viewed from the ascending district. */
+.campaign-broadcast-stage.cb-story.cb-engine {
+  background: transparent;
+}
+.cb-engine .cb-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+.cb-engine .cb-art-vignette {
+  background: linear-gradient(#03091199, transparent 20%, transparent 70%, #030911e6), rgba(81,103,124,var(--cloud,0));
+}
+.cb-pentad-circuit {
+  display: flex;
+  gap: 12px;
+  padding: 6px 14px;
+  background: #06121ac9;
+  border-bottom: 1px solid var(--cb-accent);
+  clip-path: polygon(10px 0,100% 0,100% calc(100% - 10px),calc(100% - 10px) 100%,0 100%,0 10px);
+}
+.cb-pentad-circuit[hidden] {display: none;}
+.cb-pentad-circuit span {display:flex;opacity: .4;}
+.cb-pentad-circuit span.active {opacity: 1;filter:drop-shadow(0 0 6px currentColor);}
+.cb-pentad-circuit svg {width:clamp(24px,2.8vw,38px); height:auto;}

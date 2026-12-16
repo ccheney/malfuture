@@ -1740,6 +1740,29 @@ export function canOfferSoloRematch({
   return !online && !multiplayer && !replayPlayback && !observer;
 }
 
+function setRematchPriority(button: HTMLButtonElement, primary: boolean): void {
+  button.autofocus = primary;
+  button.classList.toggle('pr', primary);
+  button.classList.toggle('primary', primary);
+  button.classList.toggle('secondary', !primary);
+}
+
+function buildOrbitalDispatch(dispatch: string): HTMLFormElement {
+  const row = document.createElement('form');
+  row.method = 'dialog';
+  row.className = 'endgame-orbital-dispatch';
+  const message = document.createElement('p');
+  message.id = 'endgame-orbital-dispatch';
+  message.textContent = dispatch;
+  const desk = document.createElement('button');
+  desk.type = 'submit';
+  desk.value = 'command-desk';
+  desk.className = 'bt dialog-btn secondary';
+  desk.textContent = t('uiFront.campaign.openDeskBtn', undefined, 'COMMAND DESK');
+  row.append(message, desk);
+  return row;
+}
+
 /** Rolls a fresh procedural map seed while preserving the current roster, faction, and AI difficulty (#179). */
 export function buildNewSeedRematchOptions(currentOpts: Record<string, any> = {}, randFn: () => number = Math.random) {
   const prevSeed = Number(currentOpts.seed ?? currentOpts.procedural?.seed);
@@ -1862,6 +1885,7 @@ export class DialogsController {
   _endgameCanContinueEndless = false;
   _endgameCanNextOperation = false;
   _endgameNextOperationId: GauntletOperationId | null = null;
+  private _endgameCommandDesk?: () => void;
   lobbyHistoryBadge: HTMLElement | null;
   btnLobbySettings: HTMLButtonElement | null;
   btnLobbySaves: HTMLButtonElement | null;
@@ -3476,12 +3500,16 @@ export class DialogsController {
         if (this._shouldIgnoreSuppressedClose(endgameDialog)) return;
         const rv = endgameDialog.returnValue;
         endgameDialog.returnValue = '';
+        const commandDesk = this._endgameCommandDesk;
+        this._endgameCommandDesk = undefined;
         this.onEndgameClose();
         this.onUiClick();
         if (rv === 'replay' && this._endgameCanRematch) {
           this.onReplay(this.getSkirmishOptions());
         } else if (rv === 'new-seed' && this._endgameCanRematch) {
           this.onNewSeedRematch(this.getSkirmishOptions());
+        } else if (rv === 'command-desk' && commandDesk) {
+          commandDesk();
         } else if (rv === 'swap-sides' && this._endgameCanSwapSides) {
           const swapped = buildSwapSidesRematchOptions(this.getSkirmishOptions());
           this.setSkirmishOptions(swapped);
@@ -9448,6 +9476,7 @@ export class DialogsController {
     stats = {},
     canExportReplay = false,
     defaultReplayTitle = '',
+    orbitalFront,
   }: {
     victory: boolean;
     observerMode?: boolean;
@@ -9467,6 +9496,7 @@ export class DialogsController {
     stats?: DebriefRawStats;
     canExportReplay?: boolean;
     defaultReplayTitle?: string;
+    orbitalFront?: { nextMapName: string; dispatch: string; onCommandDesk: () => void };
   }): void {
     if (!this.endgameDialog || this.endgameDialog.open) return;
 
@@ -9475,6 +9505,10 @@ export class DialogsController {
     const isDoomsday = gameMode === 'superweapon_race';
     const isNomadic = gameMode === 'nomadic_mcv';
     const isGauntlet = gameMode === 'tactical_gauntlet' || Boolean(gauntletStats);
+    const isSkirmish = gameMode === 'skirmish' && !isSiege && !isMonolith && !isGauntlet;
+    const front = isSkirmish && canRematch && !observerMode && !isReplayPlayback ? orbitalFront : undefined;
+    this._endgameCommandDesk = front?.onCommandDesk;
+    const preferNextDistrict = Boolean(front && victory);
     // An observer's match neither won nor lost: it takes the neutral (non-defeat) styling.
     this.endgameDialog.dataset.outcome = observerMode ? 'observer' : victory ? 'victory' : 'defeat';
 
@@ -9512,15 +9546,24 @@ export class DialogsController {
     this._endgameCanContinueEndless = Boolean(isSiege && victory && !observerMode && canContinueEndless);
     this._endgameNextOperationId = nextOpId;
     this._endgameCanNextOperation = Boolean(isGauntlet && nextOpId && canRematch && !observerMode);
-    if (this.btnEndgameNewSeed) this.btnEndgameNewSeed.hidden = !canRematch || isGauntlet;
+    if (this.btnEndgameNewSeed) {
+      this.btnEndgameNewSeed.hidden = !canRematch || isGauntlet;
+      this.btnEndgameNewSeed.textContent = front
+        ? `Next district · ${front.nextMapName}`
+        : t('html.dialogs.endgame.newSeedBtn', undefined, 'NEW SEED REMATCH');
+      setRematchPriority(this.btnEndgameNewSeed, preferNextDistrict);
+    }
     if (this.btnEndgameSwapSides) this.btnEndgameSwapSides.hidden = !this._endgameCanSwapSides;
     if (this.btnEndgamePlayAgain) {
       this.btnEndgamePlayAgain.hidden = !canRematch;
-      this.btnEndgamePlayAgain.textContent = isGauntlet
-        ? t('uiFront.endgame.retryOperation', undefined, 'RETRY OPERATION')
-        : isSiege || isMonolith
-          ? t('uiFront.endgame.sameSeedRematch', undefined, 'SAME SEED REMATCH')
-          : t('uiFront.endgame.playAgain', undefined, 'PLAY AGAIN');
+      setRematchPriority(this.btnEndgamePlayAgain, !preferNextDistrict);
+      this.btnEndgamePlayAgain.textContent = front
+        ? 'Fight again'
+        : isGauntlet
+          ? t('uiFront.endgame.retryOperation', undefined, 'RETRY OPERATION')
+          : isSiege || isMonolith
+            ? t('uiFront.endgame.sameSeedRematch', undefined, 'SAME SEED REMATCH')
+            : t('uiFront.endgame.playAgain', undefined, 'PLAY AGAIN');
     }
     if (this.btnEndgameContinueEndless) {
       this.btnEndgameContinueEndless.hidden = !this._endgameCanContinueEndless;
@@ -9634,6 +9677,12 @@ export class DialogsController {
 
     if (this.endgameStats) {
       this.endgameStats.replaceChildren();
+      if (front) {
+        this.endgameStats.appendChild(buildOrbitalDispatch(front.dispatch));
+        this.endgameDialog.setAttribute('aria-describedby', 'endgame-orbital-dispatch');
+      } else {
+        this.endgameDialog.removeAttribute('aria-describedby');
+      }
       let entries: DebriefStatCell[];
       if (isGauntlet && gauntletStats) {
         let medalComp: GauntletMedalComparison;
@@ -9754,6 +9803,8 @@ export class DialogsController {
 
     this._markDialogOpened?.(this.endgameDialog);
     this.endgameDialog.showModal();
+    // A previous debrief may still be scrolled down to its replay tools.
+    if (front && this.endgameStats?.parentElement) this.endgameStats.parentElement.scrollTop = 0;
     this.onPauseChange(true);
   }
 
@@ -10284,6 +10335,7 @@ export class DialogsController {
       }
     }
     if (endgameWasOpen) {
+      this._endgameCommandDesk = undefined;
       this.onEndgameClose();
     }
     // Every match start comes through here. The stage also lowers on the lobby's close event, but
