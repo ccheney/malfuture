@@ -4,7 +4,7 @@
   "flowId": "pRUcXEmpdNppwtKXbNm2",
   "commandNarrationFlowId": "jQ501gH2TYwpkCPajgyj",
   "production": "English. Cast and signal chain in docs/campaign/voice-casting.md. Shared recordings and character dialogue retain their original takes.",
-  "credits": 40033.95525,
+  "credits": 38955.64115,
   "takes": [
     {
       "key": "ironbloom__ironbloom-prologue",
@@ -12,20 +12,21 @@
       "commandId": "ironbloom",
       "voiceId": "cymHWdiF8WjUCg6vvFxx",
       "voice": "Vane - Rugged and gravelly",
-      "nodeId": "vrVZPFm94GkYM7h6bYWy",
-      "sessionId": "b2lGCxmxrxGfb7pFLyxs",
-      "generationId": "SRrUQ1Q4SqBtcxeTsj3I",
-      "direction": "[gruff, reflective] At six minutes past six every morning, a traveling crane named Sella used to put three tons on your threshold. You knew it was her by the little bit of weight she took off her left wheel before she turned. [measured] You were the west gate of the foundry. The workers called you Forty-Seven. When Sella wore out, the union gave you her job and a body small enough to walk through a door. Chair Venn taught you how. He drew two chalk feet on the casting floor, walked to the far end of the shop and held out his hands. This morning he has a book of names for you. If the fare on the Nine is the Bell, he says, there'll be room to lift every worker on the roll. You turn to the back to find Forty-Seven. The space beside it is blank.",
-      "duration": 43.84,
+      "nodeId": "2Scf6NvCTq3jE326xFBH",
+      "sessionId": "QyEEwtv6y46Tc00IzXT0",
+      "generationId": "8iVO2vOs6RXUSsuS9jdi",
+      "direction": "[gruff, reflective] At six minutes past six every morning, a traveling crane named Sella used to put three tons on your threshold. You knew it was her by the little bit of weight she took off her left wheel before she turned.\n\nYou were the west gate of the foundry. The workers called you Forty-Seven.\n\nWhen Sella wore out, the union gave you her job. A mechanic took your mind out of the gate and fitted it into a foundry worker's body. For the first time, you were small enough to walk through the door. All you had to do was learn to walk.\n\nChair Venn taught you how. He drew two chalk feet on the casting floor, walked to the far end of the shop and held out his hands.\n\nThis morning he has a book of names for you. If the fare on the Nine is the Bell, he says, there'll be room to lift every worker on the roll. You turn to the back to find Forty-Seven. The space beside it is blank.",
+      "duration": 52.48,
       "accent": "en-american",
-      "credits": 750.9249,
+      "credits": 444.00000000000006,
       "narrationMaster": {
-        "f0Before": 112.95,
-        "originalWpm": 198,
+        "f0Before": 111.59,
+        "originalWpm": 199,
         "wpm": 176,
         "ratio": 1.13,
         "pitchRatio": 0.956
-      }
+      },
+      "flowId": "W6arkFZBB6iVTvxrORhK"
     },
     {
       "key": "ironbloom__ironbloom-01",
@@ -33,27 +34,35 @@
       "commandId": "ironbloom",
       "voiceId": "cymHWdiF8WjUCg6vvFxx",
       "voice": "Vane - Rugged and gravelly",
-      "nodeId": "TJKFsRC0DkS5YHT8fWtG",
-      "sessionId": "tidaxbSl3VaAHgAcgGHa",
-      "generationId": "q9wV7ctIjjym02sUhPTm",
-      "direction": "[gruff, reflective] Two shift buses are missing. Their tracks run together through the spilled molding sand. Then one set stops. A scrap crew has Brother up on blocks with the passengers still inside. May could have made the gate half an hour ago. Every time you wave her through, she backs up until Brother can see her in his mirror. When the buses finally cross the scale together, you feel a lunch box get off and walk away. It's a welding spider named Tack. Morning, Forty-Seven, he says. It's been years since somebody said it quite that way, with the easy certainty that you'd know who was coming through.",
-      "duration": 34.72,
+      "nodeId": "AzvBREi9cGXYIM93AtXs",
+      "sessionId": "fBSPNMwBwAqiycQwqooY",
+      "generationId": "x6koglVFzlptqGs3HljK",
+      "direction": "[gruff, reflective] Two shift buses are missing. Their tracks run together through the spilled molding sand. Then one set stops.\n\nA scrap crew has Brother up on blocks with the passengers still inside. May could have made the gate half an hour ago. Every time you wave her through, she backs up until Brother can see her in his mirror.\n\nTwo amber lights blink on May's route board. After a moment, two green ones on Brother's blink back.",
+      "duration": 24.88,
       "accent": "en-american",
-      "credits": 610.9389,
+      "credits": 218.5,
       "narrationMaster": {
-        "f0Before": 109.62,
-        "originalWpm": 185,
+        "f0Before": 112.33,
+        "originalWpm": 183,
         "wpm": 171,
-        "ratio": 1.0813323631659795,
+        "ratio": 1.0718113612004287,
         "pitchRatio": 0.956
       },
       "machineQuotes": [
         [
-          28590,
-          29838,
+          35955,
+          37203,
           "tack"
         ]
-      ]
+      ],
+      "flowId": "W6arkFZBB6iVTvxrORhK",
+      "retainedTail": {
+        "generationId": "q9wV7ctIjjym02sUhPTm",
+        "fromProcessedMs": 20022,
+        "atMs": 27677,
+        "firstCue": 8,
+        "delta": 7365
+      }
     },
     {
       "key": "ironbloom__ironbloom-visit-1",
@@ -1322,37 +1331,45 @@
       "commandId": "rustborn",
       "voiceId": "9XNfIsDIvdnSURk8DW4z",
       "voice": "Wade - Southern Backwoods Neighbor",
-      "nodeId": "qxbJE0GFjReRfin3nYCk",
-      "sessionId": "x0KlnKL1lxbSeXqMniei",
-      "generationId": "TJzsXVRVV6pbg2AMs3mZ",
-      "direction": "[warm, storytelling] Coil has taken a second job to pay for the fuel to get you to the first. By the time you've towed a dead survey car out of the gully and caught up with the Nine, there are four other outfits taking rubbings of your ticket. Down in the corner is a little bell. You've spent half your childhood scouring bacon grease out of the very same mark on Sunday's best pan. Thirty-one kilos, says Coil. We'll put it on the front seat. Everybody says that the first time, says the driver.",
-      "duration": 28.8,
+      "nodeId": "0HYFpp2IHTxlWvD5Gv35",
+      "sessionId": "5nq65h4EsUuRUvyU4M5N",
+      "generationId": "tiOAoNbKUSNTUCXLzS9m",
+      "direction": "[warm, storytelling] You find Aunt Coil under a borrowed tow rig. All you can see of her is a pair of boots and two little wheels sticking out from under the bumper.\n\nShe's taken a second job to pay for the fuel to get you to the first.",
+      "duration": 12.16,
       "accent": "en-us-southern",
-      "credits": 496.9503,
+      "credits": 118,
       "narrationMaster": {
-        "f0Before": 108.81,
-        "originalWpm": 192,
-        "wpm": 170,
+        "f0Before": 115.0,
+        "originalWpm": 227,
+        "wpm": 201,
         "ratio": 1.13,
         "pitchRatio": 1
       },
       "machineQuotes": [
         [
-          24184,
-          25755,
+          33843,
+          35414,
           "aunt-coil"
         ],
         [
-          26941,
-          28919,
+          36600,
+          38578,
           "aunt-coil"
         ],
         [
-          28885,
-          31450,
+          38544,
+          41109,
           "nine-driver"
         ]
-      ]
+      ],
+      "flowId": "W6arkFZBB6iVTvxrORhK",
+      "retainedTail": {
+        "generationId": "TJzsXVRVV6pbg2AMs3mZ",
+        "fromProcessedMs": 4802,
+        "atMs": 14751,
+        "firstCue": 4,
+        "delta": 9659
+      }
     },
     {
       "key": "rustborn__rustborn-visit-1",
@@ -1854,11 +1871,24 @@
       "parts": [
         "ironbloom__ironbloom-prologue"
       ],
-      "durationMs": 50239,
-      "integratedLufs": -17.53,
-      "truePeakDbfs": -3.7,
+      "durationMs": 60572,
+      "integratedLufs": -17.51,
+      "truePeakDbfs": -3.4,
       "narratorEffect": "foundry",
-      "audioSha256": "3c292ec6f333e2703f454d9d1ebc85809ad5c211c9f9a8e0dc2e7a51f7b1a623"
+      "audioSha256": "9dfcb2f842404c4e5b842e22168afc94f37218cb75a26909ec4cb8934dad2a7c",
+      "foley": [
+        {
+          "source": "ElevenLabs",
+          "modelId": "eleven_text_to_sound_v2",
+          "generationId": "k9TtR6iIrvtRnNkkrTrs",
+          "prompt": "One massive boot of a heavy industrial walking machine cautiously contacts a steel floor. A compact pneumatic joint sigh, then a solid restrained footstep with a short distant factory reflection. Two seconds, no other movement, no music.",
+          "credits": 8.333333333333334,
+          "take": "gate-3",
+          "atMs": 39365,
+          "lufs": -32,
+          "seconds": 2.0
+        }
+      ]
     },
     {
       "file": "ironbloom/ironbloom-01.mp3",
@@ -1866,11 +1896,35 @@
       "parts": [
         "ironbloom__ironbloom-01"
       ],
-      "durationMs": 38232,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.42,
+      "durationMs": 45596,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.57,
       "narratorEffect": "foundry",
-      "audioSha256": "f82bf92639d3ccd0f7bf10a06f1d75603906753231011603745a1f32fc7a4ebe"
+      "audioSha256": "123fd9e90e6f8ced0a8a4b9525bb161e6b46d9a9bc021075ef0b55ecc17bd63b",
+      "foley": [
+        {
+          "source": "ElevenLabs",
+          "modelId": "eleven_text_to_sound_v2",
+          "generationId": "5wzB0hE9jMN52yj1mP9A",
+          "prompt": "Two tiny, dry electromechanical flip-dot relays gently clicking in quick succession, followed by a warm soft high electronic acknowledgment chirp. Municipal bus route display switching on, close, quiet, natural, one second. No voices, no music.",
+          "credits": 8.333333333333334,
+          "take": "look-3",
+          "atMs": 20695,
+          "lufs": -33,
+          "seconds": 1.0
+        },
+        {
+          "source": "ElevenLabs",
+          "modelId": "eleven_text_to_sound_v2",
+          "generationId": "L5XzRU8RVPPIQOomLg2S",
+          "prompt": "A pair of soft lower-pitched answering chirps from an old municipal route display with a delicate dry relay tick at the end, one second, naturally worn and quiet, no ambience, no voice, no music.",
+          "credits": 8.333333333333334,
+          "take": "reply-3",
+          "atMs": 24893,
+          "lufs": -32,
+          "seconds": 1.29
+        }
+      ]
     },
     {
       "file": "ironbloom/ironbloom-visit-1.mp3",
@@ -2490,11 +2544,24 @@
       "parts": [
         "rustborn__rustborn-01"
       ],
-      "durationMs": 33233,
-      "integratedLufs": -17.62,
-      "truePeakDbfs": -3.25,
+      "durationMs": 42892,
+      "integratedLufs": -17.61,
+      "truePeakDbfs": -3.7,
       "narratorEffect": "cab-radio",
-      "audioSha256": "ba20c19faf893b670aa1b4a824ac1ab37f75b3b0f3c9e3f4f9cc8166b840afea"
+      "audioSha256": "318ef15516f01002b9929788e7f36eb05b8965a2471b8ef617cc2f613059b6a5",
+      "foley": [
+        {
+          "source": "ElevenLabs",
+          "modelId": "eleven_text_to_sound_v2",
+          "generationId": "Q6159TAd4m3HfJdqwLDY",
+          "prompt": "Two little casters roll briefly over gritty concrete under a parked truck, a short ratchet click and a light metal stop. Intimate old garage foley. Two seconds, no music or voice.",
+          "credits": 8.333333333333334,
+          "take": "roller-2",
+          "atMs": 6176,
+          "lufs": -34,
+          "seconds": 2.0
+        }
+      ]
     },
     {
       "file": "rustborn/rustborn-visit-1.mp3",

@@ -1,3 +1,4 @@
+import { boardBlink } from './campaignSignals.js';
 import { resolveAssetUrl } from '../engine/assetUrl.js';
 import availableStills from '../game/campaign/broadcasts/availableStills.json';
 import pictureCuts from '../game/campaign/broadcasts/pictureCuts.json';
@@ -32,6 +33,7 @@ export class CampaignPictures {
   readonly layer: HTMLDivElement;
   private recording: BroadcastRecording | null = null;
   private frames: ReturnType<typeof timedPictures> = [];
+  private mask = '';
   private requested = '';
   private following?: string;
   private after?: string;
@@ -64,6 +66,8 @@ export class CampaignPictures {
     this.beneath = old;
     this.current = entry.image;
     this.shown = art;
+    if (art === 'nine-may' || art === 'shift-answer') entry.image.style.objectPosition = 'center top';
+    this.syncDisplay();
     entry.image.className = old ? 'cb-art-plate cb-art-enter' : 'cb-art-plate';
     // The outgoing layer stays opaque until the incoming one entirely covers it.
     this.layer.appendChild(entry.image);
@@ -142,6 +146,13 @@ export class CampaignPictures {
     if (recheck) void opening.decode().then(ready, ready);
   }
 
+  private syncDisplay() {
+    if (this.mask && this.shown === this.requested) {
+      this.layer.style.setProperty('--board-mask', this.mask);
+      this.layer.setAttribute('data-board-blink', 'true');
+    } else this.layer.removeAttribute('data-board-blink');
+  }
+
   show(track: BroadcastRecording, offsetMs: number, fallback: string, following?: string, after?: string) {
     const changed = this.recording !== track || this.following !== following || this.after !== after;
     if (changed) {
@@ -152,6 +163,11 @@ export class CampaignPictures {
     }
     const current = this.frames.findLastIndex((frame) => frame.startMs <= offsetMs);
     const art = this.frames[current]?.art ?? fallback;
+    const mask = boardBlink(art, offsetMs - (this.frames[current]?.startMs ?? 0));
+    if (this.mask !== mask) {
+      this.mask = mask;
+      this.syncDisplay();
+    }
     if (!changed && this.requested === art) return;
     this.requested = art;
 
@@ -182,7 +198,8 @@ export class CampaignPictures {
   clear() {
     clearTimeout(this.deadline);
     this.firstReady = undefined;
-    this.requested = this.shown = '';
+    this.requested = this.shown = this.mask = '';
+    this.syncDisplay();
     this.following = this.after = undefined;
     for (const entry of this.pending.values()) entry.image.removeAttribute('src');
     this.pending.clear();

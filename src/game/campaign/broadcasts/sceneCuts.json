@@ -6,9 +6,13 @@
       ["", "You knew it was her by the little bit of weight she took off her left wheel"],
       ["", "before she turned. You were the west gate of the foundry."],
       ["", "The workers called you Forty-Seven."],
-      ["", "When Sella wore out, the union gave you her job"],
-      ["", "and a body small enough to walk through a door."],
-      ["", "Chair Venn taught you how. He drew two chalk feet on the casting floor,"],
+      ["", "When Sella wore out, the union gave you her job."],
+      ["", "A mechanic took your mind out of the gate"],
+      ["", "and fitted it into a foundry worker's body."],
+      ["", "For the first time, you were small enough to walk through the door."],
+      ["", "All you had to do was learn to walk."],
+      ["", "Chair Venn taught you how."],
+      ["", "He drew two chalk feet on the casting floor,"],
       ["", "walked to the far end of the shop and held out his hands."],
       ["", "This morning he has a book of names for you."],
       ["", "If the fare on the Nine is the Bell, he says,"],
@@ -17,8 +21,11 @@
     ],
     "recordings": {
       "ironbloom": {
-        "durationMs": 50239,
-        "starts": [0, 3324, 8476, 12364, 17110, 19867, 22986, 26104, 31167, 34828, 37856, 41066, 44456]
+        "durationMs": 60572,
+        "starts": [
+          0, 3342, 8518, 12134, 16721, 19411, 23049, 25174, 28428, 32632, 35818, 37920, 40745, 44293, 47435, 50847,
+          54079
+        ]
       }
     }
   },
@@ -27,8 +34,11 @@
       ["", "Two shift buses are missing."],
       ["", "Their tracks run together through the spilled molding sand. Then one set stops."],
       ["", "A scrap crew has Brother up on blocks with the passengers still inside."],
-      ["", "May could have made the gate half an hour ago. Every time you wave her through,"],
+      ["", "May could have made the gate half an hour ago."],
+      ["", "Every time you wave her through,"],
       ["", "she backs up until Brother can see her in his mirror."],
+      ["", "Two amber lights blink on May's route board."],
+      ["", "After a moment, two green ones on Brother's blink back."],
       ["", "When the buses finally cross the scale together,"],
       ["", "you feel a lunch box get off and walk away."],
       ["", "It's a welding spider named Tack. Morning, Forty-Seven, he says."],
@@ -37,8 +47,8 @@
     ],
     "recordings": {
       "ironbloom": {
-        "durationMs": 38232,
-        "starts": [0, 2574, 7937, 12522, 17150, 20481, 23249, 26233, 31251, 34495]
+        "durationMs": 45596,
+        "starts": [0, 2561, 7856, 12486, 15166, 16902, 20375, 23483, 27846, 30614, 33598, 38616, 41860]
       }
     }
   },
@@ -1027,7 +1037,10 @@
   },
   "rustborn-01": {
     "lines": [
-      ["", "Coil has taken a second job to pay for the fuel to get you to the first."],
+      ["", "You find Aunt Coil under a borrowed tow rig."],
+      ["", "All you can see of her is a pair of boots"],
+      ["", "and two little wheels sticking out from under the bumper."],
+      ["", "She's taken a second job to pay for the fuel to get you to the first."],
       ["", "By the time you've towed a dead survey car out of the gully and caught up"],
       ["", "with the Nine, there are four other outfits taking rubbings of your ticket."],
       ["", "Down in the corner is a little bell."],
@@ -1038,8 +1051,8 @@
     ],
     "recordings": {
       "rustborn": {
-        "durationMs": 33233,
-        "starts": [0, 5211, 9460, 14658, 17099, 22206, 27223, 29167]
+        "durationMs": 42892,
+        "starts": [0, 3998, 5986, 9896, 14870, 19119, 24317, 26758, 31865, 36882, 38826]
       }
     }
   },
@@ -1365,16 +1378,36 @@
     "lines": [
       ["", "Years later, on the night the last ship left, the sea came in through the tunnels."],
       ["", "The Nine went down on that same bend."],
-      ["", "It took eighty-three years to come out the other side."],
-      ["", "This morning, at low tide, somebody opened the sea gate. The first thing the crew"],
-      ["", "on the pier saw was a pair of headlights coming up through the water."],
-      ["", "The driver brought the tram to a stop. Behind it, fifty feet down,"],
+      ["", "Up on the pier, the families who couldn't get aboard"],
+      ["", "stood watching the lights of the ship get smaller."],
+      ["", "A little girl turned around and waved at a passing bus."],
+      ["", "The humans who sailed away had left"],
+      ["", "the city's artificial intelligences behind."],
+      ["", "One of them saw her wave."],
+      ["", "Her name was May. She was the bus."],
+      ["", "The route number above her windshield went out."],
+      ["", "Two little amber lights looked down at the girl."],
+      ["", "The girl blinked. May blinked back."],
+      ["", "She took that family home."],
+      ["", "Then she came back for another."],
+      ["", "By morning, every bus in the depot was out on the road."],
+      ["", "The little girl grew up. May drove her children to school."],
+      ["", "All that time, the Number Nine lay under the harbor."],
+      ["", "Eighty-three years went by before anybody saw it again."],
+      ["", "This morning, at low tide, somebody opened the sea gate."],
+      ["", "The first thing the crew on the pier saw was"],
+      ["", "a pair of headlights coming up through the water."],
+      ["", "The driver brought the tram to a stop."],
+      ["", "Behind it, fifty feet down,"],
       ["", "you could still make out the white stripes on the bottom of the pool."]
     ],
     "recordings": {
       "world": {
-        "durationMs": 32179,
-        "starts": [0, 6431, 9210, 13223, 18825, 23125, 28020]
+        "durationMs": 75086,
+        "starts": [
+          0, 6009, 8705, 11192, 14675, 18200, 19962, 23217, 25166, 27799, 31447, 34329, 37501, 39554, 41627, 45524,
+          49629, 53340, 56471, 61301, 63478, 66381, 68869, 70942
+        ]
       }
     }
   },

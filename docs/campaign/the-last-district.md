@@ -36,7 +36,19 @@ By the time the water settled, the tram had gone around the bend.
 
 Years later, on the night the last ship left, the sea came in through the tunnels. The Nine went down on that same bend.
 
-It took eighty-three years to come out the other side.
+Up on the pier, the families who couldn’t get aboard stood watching the lights of the ship get smaller. A little girl turned around and waved at a passing bus.
+
+The humans who sailed away had left the city’s artificial intelligences behind. One of them saw her wave.
+
+Her name was May. She was the bus.
+
+The route number above her windshield went out. Two little amber lights looked down at the girl. The girl blinked. May blinked back.
+
+She took that family home. Then she came back for another. By morning, every bus in the depot was out on the road.
+
+The little girl grew up. May drove her children to school.
+
+All that time, the Number Nine lay under the harbor. Eighty-three years went by before anybody saw it again.
 
 This morning, at low tide, somebody opened the sea gate. The first thing the crew on the pier saw was a pair of headlights coming up through the water.
 
@@ -118,7 +130,9 @@ At six minutes past six every morning, a traveling crane named Sella used to put
 
 You were the west gate of the foundry. The workers called you Forty-Seven.
 
-When Sella wore out, the union gave you her job and a body small enough to walk through a door. Chair Venn taught you how. He drew two chalk feet on the casting floor, walked to the far end of the shop and held out his hands.
+When Sella wore out, the union gave you her job. A mechanic took your mind out of the gate and fitted it into a foundry worker’s body. For the first time, you were small enough to walk through the door. All you had to do was learn to walk.
+
+Chair Venn taught you how. He drew two chalk feet on the casting floor, walked to the far end of the shop and held out his hands.
 
 This morning he has a book of names for you. If the fare on the Nine is the Bell, he says, there’ll be room to lift every worker on the roll. You turn to the back to find Forty-Seven. The space beside it is blank.
 
@@ -127,6 +141,8 @@ This morning he has a book of names for you. If the fare on the Nine is the Bell
 Two shift buses are missing. Their tracks run together through the spilled molding sand. Then one set stops.
 
 A scrap crew has Brother up on blocks with the passengers still inside. May could have made the gate half an hour ago. Every time you wave her through, she backs up until Brother can see her in his mirror.
+
+Two amber lights blink on May’s route board. After a moment, two green ones on Brother’s blink back.
 
 When the buses finally cross the scale together, you feel a lunch box get off and walk away. It’s a welding spider named Tack.
 
@@ -694,7 +710,9 @@ This morning you found a dispatch slip under the wiper. Thirty-one kilos to coll
 
 ### 1 · Cash on collection
 
-Coil has taken a second job to pay for the fuel to get you to the first. By the time you’ve towed a dead survey car out of the gully and caught up with the Nine, there are four other outfits taking rubbings of your ticket.
+You find Aunt Coil under a borrowed tow rig. All you can see of her is a pair of boots and two little wheels sticking out from under the bumper.
+
+She’s taken a second job to pay for the fuel to get you to the first. By the time you’ve towed a dead survey car out of the gully and caught up with the Nine, there are four other outfits taking rubbings of your ticket.
 
 Down in the corner is a little bell. You’ve spent half your childhood scouring bacon grease out of the very same mark on Sunday’s best pan.
 

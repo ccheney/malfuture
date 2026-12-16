@@ -73,10 +73,14 @@
     },
     {
       "file": "ironbloom.jpg",
-      "name": "Ironbloom · The Names Inside",
-      "sourceFile": "ironbloom.png",
-      "sourceSha256": "27488d7550c4fee400e0d5ad1bd16328cd94e2dc8d13947593a3d1ac3d173515",
-      "sha256": "207893c7ddbb1ee1b24ff50eb34243d2d6ed274d2df48812e9c47257d9404d8e"
+      "name": "Ironbloom",
+      "sourceFile": "A_blank_space_in_the_registry._Close_overhead_shot_at_the_fou_0f80663b-10da-4c3f-a6c2-d4df257006aa_1.png",
+      "sourceSha256": "89f6830dd204c7d9456634aa1aa2997abb0ad51723a56225af748daec79f3713",
+      "sha256": "08a7a0ae04d8e9820ea6991b6a3d56c597a886ce2b30ca33dfa327bf1d9f1e72",
+      "dimensions": [
+        2944,
+        1648
+      ]
     },
     {
       "file": "glassbone.jpg",
@@ -362,10 +366,10 @@
     },
     {
       "file": "ironbloom-scale.jpg",
-      "name": "Ironbloom Scale",
-      "sourceFile": "Low_eye-level_view_inside_the_west_gate_of_a_gigantic_union_f_35acb400-a9f4-4abc-ae25-4372ff589da0_0.png",
-      "sourceSha256": "e4db4be11d8874f26fd87f14bdc89f7ee459139c29b0dd42c3eba924bf8f7147",
-      "sha256": "42ff2944ff5ff644f19fb735832e12eead1528fe832a52db542bc28ac96bdc09",
+      "name": "Ironbloom scale",
+      "sourceFile": "The_weighbridge._Two_separate_heavy_buses_one_brass_yellow_an_88f55dd1-b53d-4f3e-a2ca-f2c5e7839ae0_3.png",
+      "sourceSha256": "f839e173588eb6a95a9fe6c1afe35438519bd673896e2bea8b5cb2b164efdd81",
+      "sha256": "a53bf27269626b25fd7fb3fb4e7aee3a814f1f76d604f26ad29e29bffe5f93ba",
       "dimensions": [
         2944,
         1648
@@ -528,11 +532,10 @@
     },
     {
       "file": "ironbloom-buses.jpg",
-      "name": "Ironbloom Buses",
-      "sourceFile": "ironbloom-buses.png",
-      "shot": "025",
-      "sourceSha256": "c49dfbdadca9c815d7fba22da6ffe50e38473dfd2b33651f56eb6e16cfcca8fe",
-      "sha256": "32be5a7ce04935695a0d40e129f44a68a5bb8a167472be1ee4fa4bc20e09f742",
+      "name": "Ironbloom buses",
+      "sourceFile": "Two_tracks_in_fresh_spilled_molding_sand_twist_down_a_dry_fou_528d06c7-5031-47d2-ad73-b29d0c8c0f07_0.png",
+      "sourceSha256": "fc136fd94c00063aab994cb0303c6d8c9de6ca3fd9a182a511105ba762ce190a",
+      "sha256": "4b245cae729148bdee4827a4bfcacdec9d8503690da52a1526509a42ee3358e3",
       "dimensions": [
         2944,
         1648
@@ -564,11 +567,10 @@
     },
     {
       "file": "ringline-trade.jpg",
-      "name": "Ringline Trade",
-      "sourceFile": "ringline-trade.png",
-      "shot": "028",
-      "sourceSha256": "98502e257a9930e5cdd97cfb3f429142c012d00625319b347a930f66128239c5",
-      "sha256": "a22e3174b8c062027feb324b0e338b8add612b1a6739948ec7bef79f5ec6f248",
+      "name": "Ringline trade",
+      "sourceFile": "Precision_machine_hand_repair._In_the_lower_right_replace_the_19a105b3-e29f-494c-9a15-7c158e433d7d_1.png",
+      "sourceSha256": "c7c4e8a025b6e63a81c18f72e19d4d81c878d30061199bca943fe52529c51ba6",
+      "sha256": "65a94edd2f4cc2dbdc65131c50e086b635054366dc9940da02de16e965947060",
       "dimensions": [
         2944,
         1648
@@ -576,11 +578,10 @@
     },
     {
       "file": "ironbloom-vote.jpg",
-      "name": "Ironbloom Vote",
-      "sourceFile": "ironbloom-vote.png",
-      "shot": "029",
-      "sourceSha256": "12090038ae617a0f4bd93cc632d41b28d875efb999dd2a9feb017858529bdc26",
-      "sha256": "e81dbe3049ffaa334286512752a3ce3b413ff218a3d01e2615955e62a4598a2d",
+      "name": "Ironbloom vote",
+      "sourceFile": "A_vote_at_shift_change._Low_three-quarter_view_of_ONE_massive_91dff791-7754-486c-b327-43cc77b6de73_1.png",
+      "sourceSha256": "851bb1a79da77dd2a6b62d7c968a3c248d6dadd5aba4a2562789c2da36b2b323",
+      "sha256": "24c190e8abc1221557a49594db12e1186b81e0dcfcf507929227fad7cd824c68",
       "dimensions": [
         2944,
         1648
@@ -852,11 +853,10 @@
     },
     {
       "file": "rustborn-pie.jpg",
-      "name": "Rustborn Pie",
-      "sourceFile": "rustborn-pie.png",
-      "shot": "054",
-      "sourceSha256": "58dade7416e1595ddc3e8ea1e61fc1104b12715c6c8092724230b671ecdc19e2",
-      "sha256": "bd0a6717ca7456881d6486952242b9be7cef5d40eabc67612c28f9d71f7804ac",
+      "name": "Rustborn pie",
+      "sourceFile": "Preserve_exact_scene_rolling_aluminum_pie_tin_in_the_foregrou_f5d7d58a-0014-49bb-b0a7-1cc308f35be2_2.png",
+      "sourceSha256": "54d80e623d432590780399d663be3c00b0f14cf441c94cd518765a24fcc6b3e3",
+      "sha256": "089ddb3ead240b9bd15ffebc7b675f29ecd74bc2937562eb58775f4062854bb7",
       "dimensions": [
         2944,
         1648
@@ -983,10 +983,10 @@
     },
     {
       "file": "gate-lock.jpg",
-      "name": "Gate Lock",
-      "sourceFile": "Low_eye-level_view_inside_the_west_gate_of_a_gigantic_union_f_35acb400-a9f4-4abc-ae25-4372ff589da0_1.png",
-      "sourceSha256": "f8ecbaaa304db4bc8ed656b932bb7405afaef6aed7986a81dff605c631fba1d6",
-      "sha256": "368a4a7de7d19de6088b33fcc14fe950505d365ad7d3767556737971f848b51e",
+      "name": "Gate lock",
+      "sourceFile": "The_west_gate_before_the_transfer._A_colossal_architectural_s_f852fdd4-11eb-4e77-a567-6983a75897f3_2.png",
+      "sourceSha256": "b2ca9d6a27e8a24f44fb14465b5c9e35687ce1ef28c456f4f2de689eefeb626c",
+      "sha256": "b91c4557c6d1cad6ce91feb5304fa5d8eb64449a54fad868540896c36a59816e",
       "dimensions": [
         2944,
         1648
@@ -1269,6 +1269,248 @@
       "shot": "068",
       "sourceSha256": "432f084dc61cdafc10f60be6227a7796c9d1f6948550d1ecd4f240e86ba0ed08",
       "sha256": "e8d266486afaa1a6d11aaff4a3c25911bf9f900bc0e9e153abcc0f174f86f1df",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-last-ship.jpg",
+      "name": "Nine last ship",
+      "sourceFile": "Departure_from_Vesper._Seen_from_behind_the_last_families_sti_ca6b8ef0-e58c-48b5-aff0-fe52a78a0a83_2.png",
+      "sourceSha256": "47b225e35868cde2db22393023ca51c87ba2599a767246934494e1753bab2f0a",
+      "sha256": "8be85dd0bcbe615be135b0dccabab479a62e99d3cb3982179891f2e394add49a",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-quay.jpg",
+      "name": "Nine quay",
+      "sourceFile": "A_child_at_the_quay._Seen_low_from_behind_a_little_human_girl_8471afad-c0c6-4953-85b8-27cdfbaa1141_2.png",
+      "sourceSha256": "dea60b46ca7842ba28a7d5558b7a05917ea37a90a7a183d03f938e3d87424636",
+      "sha256": "3b9043ecf15fa934c7d8a27a14d01a4ede2e4bb7139cca71833bca40824f2918",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-cranes.jpg",
+      "name": "Nine cranes",
+      "sourceFile": "After_the_last_humans_sailed_away._Blue_hour_in_a_rain_drench_10942e3c-6ce7-4c94-ba23-95e5f0e89aff_2.png",
+      "sourceSha256": "6602a419c3d37e1187f5c04383f0f43222716a9fcb0dd4964419d07706206adf",
+      "sha256": "6232e12ab08a783a686829ace9a19cab9b4efc130ca919641860d9493444b150",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-watch.jpg",
+      "name": "Nine watch",
+      "sourceFile": "Inside_an_empty_driverless_brass-yellow_municipal_bus_at_nigh_1249c2f0-e275-4311-904b-d4e6a4abd96f_2.png",
+      "sourceSha256": "978d965304eb7ea3b2d8f71ec54eed9f30a9b71bb7c67b6c247f1b0fea6ad7ff",
+      "sha256": "85ddd42daa823987719ce6077d00c9b5d36ab4c9ce01b745f1eb5354d0d0ff0a",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-may.jpg",
+      "name": "Nine may",
+      "sourceFile": "May_notices_a_hand._Extreme_low-angle_portrait_of_the_realist_cfab73ce-a808-424e-b7a8-621c53141493_1.png",
+      "sourceSha256": "9030fcade68a4dd75a536cdf4de73cd74f80d0bc1d3e5d6be5442567ec1f4766",
+      "sha256": "712ef9eb1aa9ec7b59a8e10fcf9190de031991fd94185e77a7e32072d869b5bb",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-home.jpg",
+      "name": "Nine home",
+      "sourceFile": "Passengers_lifted_home_from_the_flooded_pier._Through_an_open_95f6900e-ff93-4784-9672-000d0945e088_2.png",
+      "sourceSha256": "8731fe4a120fab14aa0356309ae287344314595f61791ac07013c62cfe30137a",
+      "sha256": "3b42f3e48b8d3bb02309e896f237a6907a6242c46081a9a215efd12c47f91ad3",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-depot.jpg",
+      "name": "Nine depot",
+      "sourceFile": "The_depot_at_blue_dawn._An_aerial_cinematic_establishing_shot_133b1cbc-62e8-4589-8d04-00b8b7ec93c4_1.png",
+      "sourceSha256": "541f1eaece0d5f9b69bb61df5fdca1ccfdc270ae491ac830e76f31ad6bef8b75",
+      "sha256": "7e17fee00407db3ca29ca1322591b1c04d0ff55cde876b2c78b362336e2738fa",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-school.jpg",
+      "name": "Nine school",
+      "sourceFile": "Sunlit_school_morning_next_generation._A_dark_haired_mother_i_5d30ed61-a510-44be-9a2a-8b4eeeb7a286_3.png",
+      "sourceSha256": "30fd2402f81655cf846aa175a6a3c20b6875d263401ef8b360c992f5dd0bc67a",
+      "sha256": "8e1e2fd6dddd6ba014dbc71d90720ea2e95b5469595ff53a80557f84b4375f1d",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "nine-submerged.jpg",
+      "name": "Nine submerged",
+      "sourceFile": "Under_the_dark_green_harbor_eighty-three_years_later_one_sing_b38081a2-f085-4aa3-bdbf-030343c25a80_0.png",
+      "sourceSha256": "23cb7b81cb05c1e7340177efead1a36b80a6d9098be28b443c3285b8fca0c0eb",
+      "sha256": "ed2d6a29e2b2af84b400e56ab567b0faec2852332d1b18950b6cf6dc8067d146",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "foundry-sella.jpg",
+      "name": "Foundry sella",
+      "sourceFile": "Morning_shift_at_the_west_foundry_gate._View_from_IN_the_floo_8df68f67-a8de-4d83-9bec-b92ff28d2540_0.png",
+      "sourceSha256": "2436331f25d4364eced4d26181411ce54a577ab2be39af7e445607f20c229069",
+      "sha256": "ad6c8baaabcabfa310b93279ea9d456cc38e9d4a4d4aad077381acdb18ca0395",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "foundry-transfer.jpg",
+      "name": "Foundry transfer",
+      "sourceFile": "Changing_bodies_at_the_west_foundry._Close_at_the_right_a_sin_21ef2e24-510e-49a9-916a-c8d4ef39c67b_2.png",
+      "sourceSha256": "5c8e3a01cf22e9acd1a7e6ab458323988ef86e4ac3b8d932472fab706d80ba5f",
+      "sha256": "c3076fec213752a30cce4b521125ec5341e1645e9705dd3a1ac96d2ab68df015",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "foundry-chalk.jpg",
+      "name": "Foundry chalk",
+      "sourceFile": "Learning_to_walk_at_dawn._Inside_a_gigantic_orange_steel_foun_c1c9625c-36c5-4004-ba76-b4588f5ff609_0.png",
+      "sourceSha256": "c194c7fb87ea63e6e93d10a07f6a29dba248758800e01df01c5a16070ef5719c",
+      "sha256": "fb7c1769ce0b17d20a75fc99db3dbd2af1a1c60c4cd02f27249ba9f44aaeb5f6",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "shift-answer.jpg",
+      "name": "Shift answer",
+      "sourceFile": "Tight_frontal_eye_level_close_up_of_the_upper_halves_of_two_h_adf2a8b8-0ea9-4ec8-8c09-39803246da1e_3.png",
+      "sourceSha256": "c8520a4b8209bde1ea4c2bb956b512f2ecc308bc6932389177c4249b3c92f4b8",
+      "sha256": "193c4d7a9522bf4157db1c1a1487a927f1fc78d09adabb72b624bba30ca7356b",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "tack-greeting.jpg",
+      "name": "Tack greeting",
+      "sourceFile": "Greeting_at_boot_level_tiny_repair_spider_seen_in_extreme_low_47abfa6c-499f-4899-98cd-ebb35b44f4e5_2.png",
+      "sourceSha256": "f89cf545256582d85f7011be63e125920e39caa6bc16c2e59db89d721afce67d",
+      "sha256": "2fb65e7d92ef67ac1d5a3de2c204c60f255f0dd7a393c1de084d658abf7cd63d",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "foundry-weight.jpg",
+      "name": "Foundry weight",
+      "sourceFile": "The_doors_come_down._A_massive_orange_foundry_foreman_robot_w_98ab3bc9-2f3f-4cec-a68a-26df6c606280_3.png",
+      "sourceSha256": "3148469b07e27af8fd1102bd64aab8ba596fd75250a34a6c05d458583b0b0bb7",
+      "sha256": "9151b929306562843a9bef949132c7df81ee6979f97889972eeaf4a3ccef9c0c",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "coil-bay.jpg",
+      "name": "Coil bay",
+      "sourceFile": "Ground_level_view_from_under_a_massive_tow_rig._One_fully_ass_f7e10fd1-1602-4f78-8b37-a748a36d631e_0.png",
+      "sourceSha256": "5de44769c23d2dbe423439b59461981650626ed18dc76caaa6389b29b4106eee",
+      "sha256": "bb40b8948a28a88eda106567ad198678fd1ca34833f2fcd0b685429cdb2caa07",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "coil-rig.jpg",
+      "name": "Coil rig",
+      "sourceFile": "Rust_Basin_edge_borrowed_tow_rig._Aunt_Coil__human_sized_teal_80e66bb2-bf4e-443e-89e3-536283947b42_1.png",
+      "sourceSha256": "5b77d3697b84bfc48baf605903f4922766b0d19968efc4484284a421e776e61f",
+      "sha256": "2731ab1d3e0d6cc97ad1afe46c1b8a8d04e5515f5f3d299c963065d6fd32de17",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "coil-school.jpg",
+      "name": "Coil school",
+      "sourceFile": "Inside_a_speeding_mobile_classroom._One_teal_mechanic_robot_A_43c86e83-83ed-46e6-a083-6fb3da1b0470_0.png",
+      "sourceSha256": "d2bf364d2395f5438b7f4b5fd1dfca907592bf0c62331f0182a1a3f27830d33f",
+      "sha256": "409fbd78f9a60b15ca920df0c3ff1be234f2dcc2d085c64b592036196a4c7b98",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "harbor-shifts.jpg",
+      "name": "Harbor shifts",
+      "sourceFile": "After_the_last_humans_sailed_away._Blue_hour_in_a_rain_drench_10942e3c-6ce7-4c94-ba23-95e5f0e89aff_3.png",
+      "sourceSha256": "6a80c112d569711f116f4f58531b3ada3a0bac993884d353ac180a410c805971",
+      "sha256": "2d43e11cd9ddf37cf5a1058b5df2432b7fa0138b2b7e682b9d5653e0f65aa2d6",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "crossing-signal.jpg",
+      "name": "Crossing signal",
+      "sourceFile": "Signalman_at_the_crossing._Present_day._A_sole_old_steel_auto_87d53e19-e43e-41a7-a370-cf68b0cc191d_2.png",
+      "sourceSha256": "b085f7921f8ffa48ea627f473081a6869792b26b410669e9892b670a61e48e1a",
+      "sha256": "8e07c23ab438909d286dc82d69a9cd1065b7b0ce6e6e7d4917851ec3344fa01b",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "ironbloom-mirror.jpg",
+      "name": "Ironbloom mirror",
+      "sourceFile": "The_brass_bus_reflected_in_the_mirror._Carry_the_undisturbed__dd6c02af-eef5-48ef-ab3e-be2127957620_3.png",
+      "sourceSha256": "9d017fc346117fcdf79c2d6831f954a188a3f0fa0a23494c5fb077aa45636cd8",
+      "sha256": "023a320e539adc452f7bab06f6f3c596482c5581812532c5523096eecb34b15d",
+      "dimensions": [
+        2944,
+        1648
+      ]
+    },
+    {
+      "file": "ringline-high.jpg",
+      "name": "Ringline high",
+      "sourceFile": "High_angle_view_down_through_a_gap_in_an_elevated_black_iron__14bb5aa6-2902-4ea0-9519-d65a24d6778e_3.png",
+      "sourceSha256": "b37c11a1e86764214b6f4aaa931900846a1c91bc6b4f59ad50ce2a15f039b20e",
+      "sha256": "93007a8480662157c2bd21e8cba2ab49523bea8d3de0f48a8dd6fbf14fc56bec",
       "dimensions": [
         2944,
         1648

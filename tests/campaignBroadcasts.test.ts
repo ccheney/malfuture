@@ -825,7 +825,8 @@ test('briefings show both lists without disclosures and only a lost transmission
 
 test('all campaign still changes use speech cues, and missing art never interrupts the track', () => {
   const planned = new Set(Object.values(pictureCuts).flatMap((entries) => entries.map((entry) => String(entry[1]))));
-  assert.equal(planned.size, 115);
+  assert.equal(planned.size, 137);
+  assert.deepEqual(planned, new Set(installed));
   for (const stem of installed) {
     assert.ok(planned.has(stem));
     assert.ok(readFileSync(join(ROOT, 'assets/campaign/broadcasts', stem + '.jpg')).length > 20000);

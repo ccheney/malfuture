@@ -4,7 +4,7 @@
   "flowId": "pRUcXEmpdNppwtKXbNm2",
   "commandNarrationFlowId": "jQ501gH2TYwpkCPajgyj",
   "production": "English. Cast and signal chain in docs/campaign/voice-casting.md. Shared recordings and character dialogue retain their original takes.",
-  "credits": 28020.452,
+  "credits": 28106.5019,
   "takes": [
     {
       "key": "tram",
@@ -110,21 +110,21 @@
       "speaker": "narrator",
       "voiceId": "R3QJYqqioGZ3Zw1ia9En",
       "voice": "Erin – Rock Radio Storyteller",
-      "nodeId": "yaim704HkPPGfW4L3Pvv",
-      "sessionId": "m9EqkWAXQT7RRDSfBDKE",
-      "generationId": "9vjpUwoQldcP1FaS2F1S",
-      "direction": "[warm conversational storytelling] Years later, on the night the last ship left, the sea came in through the tunnels. The Nine went down on that same bend. It took eighty-three years to come out the other side. This morning, at low tide, somebody opened the sea gate. The first thing the crew on the pier saw was a pair of headlights coming up through the water. The driver brought the tram to a stop. Behind it, fifty feet down, you could still make out the white stripes on the bottom of the pool.",
-      "duration": 28.64,
+      "nodeId": "1U9FobOf5QeYJsv9aDGm",
+      "sessionId": "aYHMRNQ2ZDPd5yGxDnL0",
+      "generationId": "sg1byxZbvfYE6DHbdzwn",
+      "direction": "[warm conversational storytelling] Years later, on the night the last ship left, the sea came in through the tunnels. The Nine went down on that same bend.\n\nUp on the pier, the families who couldn't get aboard stood watching the lights of the ship get smaller. A little girl turned around and waved at a passing bus.\n\nThe humans who sailed away had left the city's artificial intelligences behind. One of them saw her wave.\n\nHer name was May. She was the bus.\n\nThe route number above her windshield went out. Two little amber lights looked down at the girl. The girl blinked. May blinked back.\n\nShe took that family home. Then she came back for another. By morning, every bus in the depot was out on the road.\n\nThe little girl grew up. May drove her children to school.\n\nAll that time, the Number Nine lay under the harbor. Eighty-three years went by before anybody saw it again.\n\nThis morning, at low tide, somebody opened the sea gate. The first thing the crew on the pier saw was a pair of headlights coming up through the water.\n\nThe driver brought the tram to a stop. Behind it, fifty feet down, you could still make out the white stripes on the bottom of the pool.",
+      "duration": 71.76,
       "accent": "en-american",
-      "credits": 498.9501,
+      "credits": 585,
       "narrationMaster": {
-        "f0Before": 163.18,
-        "f0": 171.29,
-        "originalWpm": 189,
+        "f0Before": 166.36,
+        "originalWpm": 177,
         "wpm": 171,
-        "ratio": 1.1026168773890033,
-        "pitchRatio": 1.045
-      }
+        "ratio": 1.0365937139392518,
+        "pitchRatio": 1.0299408199419091
+      },
+      "flowId": "W6arkFZBB6iVTvxrORhK"
     },
     {
       "key": "seats",
@@ -2942,9 +2942,34 @@
       "parts": [
         "bend"
       ],
-      "durationMs": 32179,
-      "integratedLufs": -17.58,
-      "truePeakDbfs": -3.59
+      "durationMs": 75086,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.79,
+      "audioSha256": "98f49d2bedffa4835a698da5ccb0b7e361dea7d0db7ff15d6d1d6ebf606482f2",
+      "foley": [
+        {
+          "source": "ElevenLabs",
+          "modelId": "eleven_text_to_sound_v2",
+          "generationId": "5wzB0hE9jMN52yj1mP9A",
+          "prompt": "Two tiny, dry electromechanical flip-dot relays gently clicking in quick succession, followed by a warm soft high electronic acknowledgment chirp. Municipal bus route display switching on, close, quiet, natural, one second. No voices, no music.",
+          "credits": 8.333333333333334,
+          "take": "look-3",
+          "atMs": 30817,
+          "lufs": -34,
+          "seconds": 1.0
+        },
+        {
+          "source": "ElevenLabs",
+          "modelId": "eleven_text_to_sound_v2",
+          "generationId": "L5XzRU8RVPPIQOomLg2S",
+          "prompt": "A pair of soft lower-pitched answering chirps from an old municipal route display with a delicate dry relay tick at the end, one second, naturally worn and quiet, no ambience, no voice, no music.",
+          "credits": 8.333333333333334,
+          "take": "reply-3",
+          "atMs": 35349,
+          "lufs": -33.2,
+          "seconds": 1.32
+        }
+      ]
     },
     {
       "file": "of-04-anyone-for-the-baths.mp3",

@@ -107,6 +107,28 @@
   object-position: center 42%;
 }
 
+/* Match the two roof displays to the cover-scaled plate. Leave the
+   indicator lamps lit in reduced motion, including when replaying. */
+.cb-art-stack[data-board-blink] { container-type: size; }
+.cb-art-stack[data-board-blink]::before {
+  content: '';
+  position: absolute;
+  z-index: 1;
+  left: 50%;
+  top: 0;
+  transform: translateX(-50%);
+  width: max(100cqw, 178.641cqh);
+  aspect-ratio: 2944/1648;
+  background: #060e18;
+  opacity: .96;
+  clip-path: var(--board-mask);
+}
+.is-reduced-motion .cb-art-stack[data-board-blink]::before,
+[data-reduced-motion='true'] .cb-art-stack[data-board-blink]::before { display:none; }
+@media (prefers-reduced-motion: reduce) {
+  :where(:root:not([data-reduced-motion='false'])) .cb-art-stack[data-board-blink]::before { display:none; }
+}
+
 .cb-art-enter {animation: cb-dissolve 420ms ease-in-out both;}
 @keyframes cb-dissolve {
   from {opacity:0;}

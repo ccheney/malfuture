@@ -1,12 +1,17 @@
 {
   "ironbloom-prologue": [
-    [0, "ironbloom"],
-    [9, "ironbloom-mold"]
+    [0, "foundry-sella"],
+    [3, "gate-lock"],
+    [6, "foundry-transfer"],
+    [10, "foundry-chalk"],
+    [13, "ironbloom"]
   ],
   "ironbloom-01": [
     [0, "ironbloom-buses"],
-    [5, "ironbloom-scale"],
-    [7, "finding-a-name"]
+    [3, "ironbloom-mirror"],
+    [6, "shift-answer"],
+    [8, "ironbloom-scale"],
+    [10, "tack-greeting"]
   ],
   "ironbloom-visit-1": [
     [0, "ironbloom-buses"],
@@ -24,7 +29,7 @@
   ],
   "ironbloom-04": [
     [0, "glassbone-recovery-train"],
-    [2, "ringline-trade"],
+    [2, "ringline-high"],
     [5, "glassbone-intake"],
     [7, "ironbloom-bridge"]
   ],
@@ -47,7 +52,7 @@
   "ironbloom-07": [
     [0, "hearing-floor"],
     [2, "ironbloom"],
-    [4, "ironbloom-vote"],
+    [6, "ironbloom-vote"],
     [9, "gate-lock"]
   ],
   "ironbloom-visit-3": [
@@ -55,9 +60,10 @@
     [3, "ironbloom-vote"]
   ],
   "ironbloom-08": [
-    [0, "ironbloom"],
+    [0, "foundry-chalk"],
     [2, "hearing-menu"],
-    [4, "gate-lock"]
+    [4, "gate-lock"],
+    [6, "foundry-weight"]
   ],
   "ironbloom-09": [
     [0, "gate-lock"],
@@ -280,10 +286,11 @@
     [9, "rustborn-tow"]
   ],
   "rustborn-01": [
-    [0, "rustborn-tow"],
-    [2, "of-05-five-waiting-vehicles"],
-    [4, "nine-ticket"],
-    [6, "of-04-anyone-for-the-baths"]
+    [0, "coil-bay"],
+    [3, "coil-rig"],
+    [5, "of-05-five-waiting-vehicles"],
+    [7, "nine-ticket"],
+    [9, "of-04-anyone-for-the-baths"]
   ],
   "rustborn-visit-1": [
     [0, "rustborn-tow"],
@@ -291,7 +298,7 @@
   ],
   "rustborn-02": [
     [0, "rustborn"],
-    [4, "rustborn-pie"]
+    [7, "rustborn-pie"]
   ],
   "rustborn-03": [
     [0, "acid-bridge"],
@@ -330,7 +337,7 @@
     [4, "rustborn-axle"]
   ],
   "rustborn-08": [
-    [0, "rustborn-ramp"],
+    [0, "coil-school"],
     [4, "rustborn-axle"],
     [7, "rustborn"]
   ],
@@ -348,9 +355,9 @@
   ],
   "twelve-days": [
     [0, "harbor-cut"],
-    [3, "ironbloom-scale"],
+    [3, "harbor-shifts"],
     [4, "glassbone-intake"],
-    [6, "clinic-lamp"],
+    [6, "crossing-signal"],
     [11, "pentad-lines"],
     [13, "five-claims"]
   ],
@@ -372,7 +379,16 @@
   ],
   "of-03-second-circuit": [
     [0, "nine-flood"],
-    [2, "of-03-second-circuit"]
+    [2, "nine-last-ship"],
+    [4, "nine-quay"],
+    [5, "nine-cranes"],
+    [7, "nine-watch"],
+    [9, "nine-may"],
+    [12, "nine-home"],
+    [14, "nine-depot"],
+    [15, "nine-school"],
+    [16, "nine-submerged"],
+    [18, "of-03-second-circuit"]
   ],
   "of-04-anyone-for-the-baths": [
     [0, "of-04-anyone-for-the-baths"],
