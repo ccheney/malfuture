@@ -80,7 +80,7 @@ import {
 } from '../game/campaign/types.js';
 import { getDirectiveText, getFactionCallsign, getYardTierName, lookupFactionDefEntry } from '../game/factionLore.js';
 import { DOCTRINES } from '../game/strategySystem.js';
-import { resolveAssetUrl } from '../engine/assetUrl.js';
+import { campaignBackdrop } from './campaignGallery.js';
 import { formatCeilClockMmSs, formatClockMmSs } from './domUtils.js';
 import {
   bindRovingGroup,
@@ -1788,10 +1788,7 @@ export class CampaignHudController {
 
     this.root = el(doc, 'div', 'campaign-hud-root');
     this.root.id = 'campaign-hud-root';
-    this.root.style.setProperty(
-      '--district-art',
-      `url("${resolveAssetUrl('./assets/campaign/broadcasts/' + options.engine.definition.commandId + '.jpg')}")`
-    );
+    this.root.style.setProperty('--district-art', campaignBackdrop(options.engine.definition.commandId));
     this.root.setAttribute('data-command', options.engine.definition.commandId);
     this.root.style.setProperty('--chud-accent', FACTION_BRIEF_META[options.engine.definition.commandId].color);
 

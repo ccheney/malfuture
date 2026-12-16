@@ -6,7 +6,7 @@ import {
 } from '../game/campaign/types.js';
 import type { CampaignBriefingView, CampaignObjectiveView } from './campaignHud.js';
 import { bindRovingGroup } from './frontKeyboard.js';
-import { storyArt } from './campaignPictures.js';
+import { campaignGalleryArt } from './campaignGallery.js';
 
 interface Site {
   coord: SurveyGridCoord;
@@ -36,12 +36,6 @@ export function briefingSites(mission: CampaignMissionDef, objectives: readonly 
 }
 
 type Page = 'mission' | 'map' | 'history';
-const artwork = {
-  'opening-film': 'of-01-red-bathing-cap',
-  'broadcast-1-missing-note': 'b1-missing-note',
-  'broadcast-2-after-four': 'b2-night-service',
-  'broadcast-3-public-hearing': 'b3-public-hearing',
-} as const;
 
 export function createBriefingPages(
   doc: Document,
@@ -186,7 +180,7 @@ export function createBriefingPages(
       });
       const image = make('img', '');
       image.alt = '';
-      image.src = storyArt(artwork[rec.broadcastId]);
+      image.src = campaignGalleryArt(rec.broadcastId);
       b.append(image, make('span', '', rec.title));
       choices.appendChild(b);
     });

@@ -1,7 +1,6 @@
 import type { CampaignCommandCardView } from './frontCampaign.js';
 import type { CampaignBroadcastId } from '../game/campaign/types.js';
-import { sceneTrack } from '../game/campaign/broadcasts/recordings.js';
-import { storyArt, timedPictures } from './campaignPictures.js';
+import { campaignGalleryArt } from './campaignGallery.js';
 import { factionOpening, type StoryScene } from './campaignStory.js';
 import { twelveDays } from './campaignPrologue.js';
 
@@ -27,15 +26,16 @@ export function createCampaignStories(
   const chaptersTitle = doc.createElement('h2');
   chaptersTitle.textContent = 'Chapter stories';
   root.append(faction, command, title, description, world, chaptersTitle, chapters);
-  function card(scene: StoryScene | CampaignBroadcastId, label: string, caption: string, art: string) {
+  function card(scene: StoryScene | CampaignBroadcastId, label: string, caption: string) {
+    const id = typeof scene === 'string' ? scene : scene.id;
     const button = doc.createElement('button');
     button.type = 'button';
     button.className = 'fcmp-film';
-    button.dataset.story = typeof scene === 'string' ? scene : scene.id;
+    button.dataset.story = id;
     const image = doc.createElement('img');
     image.alt = '';
     image.loading = 'lazy';
-    image.src = storyArt(art);
+    image.src = campaignGalleryArt(id);
     const sub = doc.createElement('span');
     sub.textContent = label;
     const name = doc.createElement('strong');
@@ -45,12 +45,11 @@ export function createCampaignStories(
     return button;
   }
   function reading(scene: StoryScene, label: string) {
-    const first = timedPictures(sceneTrack(scene.id, scene.commandId))[0]?.art ?? scene.art;
-    return card(scene, label, scene.title, first);
+    return card(scene, label, scene.title);
   }
   world.append(
-    card('opening-film', '01', 'The Number Nine', 'nine-platform'),
-    card('broadcast-1-missing-note', '02', 'The Missing Note', 'pentad-night'),
+    card('opening-film', '01', 'The Number Nine'),
+    card('broadcast-1-missing-note', '02', 'The Missing Note'),
     reading(twelveDays, '03')
   );
   const render = (selected: CampaignCommandCardView) => {
@@ -68,15 +67,7 @@ export function createCampaignStories(
       );
       const before = chapter === 5 ? 'broadcast-2-after-four' : chapter === 7 ? 'broadcast-3-public-hearing' : null;
       const broadcast = selected.broadcastEntries.find((b) => b.broadcastId === before);
-      if (broadcast)
-        unlocked.push(
-          card(
-            broadcast.broadcastId,
-            broadcast.label,
-            broadcast.title,
-            chapter === 5 ? 'of-06-intact-vesper-two-notes' : 'hearing-menu'
-          )
-        );
+      if (broadcast) unlocked.push(card(broadcast.broadcastId, broadcast.label, broadcast.title));
       if (entry) unlocked.push(reading({ id: entry.id, title: entry.title, art: id, commandId: id }, entry.label));
     }
     chaptersTitle.hidden = chapters.hidden = !unlocked.length;

@@ -568,8 +568,18 @@ test('skipped opening film or broadcast leaves identical mandatory orders, stake
       mission,
       parentEl: harness.body as unknown as HTMLElement,
       broadcastPlayer: skipPlayer,
-      startInBriefing: false,
+      startInBriefing: true,
     });
+    assert.equal(
+      hudSkipped.root.style.getPropertyValue('--district-art'),
+      'url("./assets/campaign/gallery/ironbloom-menu.webp")'
+    );
+    const episodes = hudSkipped.briefingModal.querySelectorAll('.plan-episode-btn');
+    assert.deepEqual(
+      [...episodes].map((episode) => episode.querySelector('img')?.src),
+      vmSkip.briefing.broadcastRecords.map((record) => './assets/campaign/gallery/' + record.broadcastId + '.webp')
+    );
+    hudSkipped.deploy();
     hudSkipped.openBriefingBook('orders');
 
     const bookOrdersText = collectVisibleText(hudSkipped.bookDrawer as unknown as NodeLike);

@@ -1,5 +1,8 @@
 import { describe, test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { CAMPAIGN_CATALOG, getCampaignCommand } from '../src/game/campaign/catalog.js';
 import {
   createCampaignProfileEnvelope,
@@ -803,6 +806,53 @@ describe('Issue #336: Campaign command desk from main menu', () => {
       }
     }
   });
+});
+
+test('the command desk and every unlocked story use dedicated, distinct gallery images', async () => {
+  const dom = createCampaignFrontHarness();
+  const storage = createStorage(dom.storage as unknown as Storage);
+  const desk = new FrontCampaignController(dom.frontMenu as unknown as HTMLElement, { storage });
+  try {
+    let store = createFreshCampaignProfileStore('2026-05-01T00:00:00.000Z');
+    for (const command of CAMPAIGN_COMMAND_ORDER) store = advanceMissions(store, command, 9);
+    await storage.saveCampaignProfiles(store);
+    await desk.open();
+    desk.btnStories.click();
+    const used = new Set<string>();
+    for (const command of CAMPAIGN_COMMAND_ORDER) {
+      desk.selectCommand(command);
+      const backdrop = command + '-menu';
+      assert.equal(
+        desk.detailPanel.style.getPropertyValue('--vesper'),
+        `url("./assets/campaign/gallery/${backdrop}.webp")`
+      );
+      used.add(backdrop);
+      const cards = desk.root.querySelectorAll<HTMLElement>('.fcmp-film');
+      assert.equal(cards.length, 15);
+      for (const card of cards) {
+        const id = card.dataset.story!;
+        assert.equal(card.querySelector('img')?.src, `./assets/campaign/gallery/${id}.webp`);
+        used.add(id);
+      }
+    }
+    const dir = join(import.meta.dirname, '../assets/campaign/gallery');
+    const { images } = JSON.parse(readFileSync(join(dir, 'provenance.json'), 'utf8')) as {
+      images: Record<string, { source: string; sourceSha256: string; sha256: string }>;
+    };
+    assert.equal(used.size, 60);
+    assert.deepEqual(new Set(Object.keys(images)), used);
+    for (const hash of ['sourceSha256', 'sha256'] as const)
+      assert.equal(new Set(Object.values(images).map((image) => image[hash])).size, used.size);
+    for (const [id, image] of Object.entries(images)) {
+      assert.match(image.source, /^(Campaign\/ref|Second-pass\/Studies)\/[\w-]+\.png$/);
+      const bytes = readFileSync(join(dir, id + '.webp'));
+      assert.equal(bytes.toString('ascii', 8, 12), 'WEBP', id);
+      assert.equal(createHash('sha256').update(bytes).digest('hex'), image.sha256, id);
+    }
+  } finally {
+    desk.destroy();
+    dom.restore();
+  }
 });
 
 test('Stories follows the selected faction and Back returns to the exact story without starting a mission', async () => {

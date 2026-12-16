@@ -1,0 +1,1033 @@
+{
+  "description": "The Last District campaign gallery. Each key is a WebP filename stem. Source paths refer to the art archive.",
+  "source": "Midjourney",
+  "originalSize": [
+    2944,
+    1648
+  ],
+  "variantBase": 0,
+  "cropUnits": "left, top, width, height in original pixels",
+  "encoder": "cwebp -preset picture -m 5 -q 86 -crop <crop> -resize <size> -metadata none",
+  "images": {
+    "ironbloom-menu": {
+      "source": "Campaign/ref/ironbloom-menu.png",
+      "job": "1cc1d334-3cad-42a4-af36-4f5aa3ea3b86",
+      "variant": 1,
+      "sourceSha256": "46b36b325ccd044c89b7d3ab71fd888c27b9df70590e71e7e27e041109e83d51",
+      "crop": [
+        16,
+        4,
+        2912,
+        1638
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "sha256": "05235d44f7330ae7d005dc54e5a1553e3d70f4347f9be246c31e8255e9f98545"
+    },
+    "glassbone-menu": {
+      "source": "Campaign/ref/glassbone-menu.png",
+      "job": "1dc83c0c-d3bb-46f2-b7da-13d2c73e5865",
+      "variant": 2,
+      "sourceSha256": "9ca731a4f601aa457474d0787f1cd215c81e9f2b1deb7ab50fdac414fe7c0b04",
+      "crop": [
+        16,
+        4,
+        2912,
+        1638
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "sha256": "8e68e0c0c550936a56183fa987fe115010f32b8341a3d86d4cb6d5448e010101"
+    },
+    "chitin-menu": {
+      "source": "Campaign/ref/chitin-menu.png",
+      "job": "cf6ad54f-4272-4b12-969c-a22d323063b7",
+      "variant": 1,
+      "sourceSha256": "ef01a9fb051ab07612347bbd86b254d258794ec2b75a3409ed028aec3d6d3d32",
+      "crop": [
+        16,
+        4,
+        2912,
+        1638
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "sha256": "ef4349d859c25bf20205d43af7358e856b3a8400b6004ebd1eaff8608acb6023"
+    },
+    "aurelia-menu": {
+      "source": "Campaign/ref/aurelia-menu.png",
+      "job": "7cb6eed4-dd93-4770-a95a-c7c2f5398236",
+      "variant": 2,
+      "sourceSha256": "602848b4f326f507c7a3adc5066ddab08e4616267e3e3c9521073b7c2380529e",
+      "crop": [
+        16,
+        4,
+        2912,
+        1638
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "sha256": "a5293d4e8bc9b9faeb954e1cac6ff3219d0a9c2e6d7bda96055c40e7252028c2"
+    },
+    "rustborn-menu": {
+      "source": "Campaign/ref/rustborn-menu.png",
+      "job": "45467e33-ea4f-4b5d-a3c8-08814146aff9",
+      "variant": 2,
+      "sourceSha256": "9edb9bbb1f427e3efc283bc2d808cfc2ed012c27309d84450e3000251fdd6d68",
+      "crop": [
+        16,
+        4,
+        2912,
+        1638
+      ],
+      "size": [
+        1920,
+        1080
+      ],
+      "sha256": "6101320a32e8c21b90c48db26785047f021e1e96a67993b14fe0f060f76065ef"
+    },
+    "opening-film": {
+      "source": "Campaign/ref/tram.png",
+      "job": "3dbd2772-4361-4268-ae51-aa200bf4adb4",
+      "variant": 1,
+      "sourceSha256": "f9091d9ef514470ddda7e60dee9d2b7cb887b2cc3b06a9d90037e4ec05fab3af",
+      "crop": [
+        96,
+        64,
+        2784,
+        1566
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "afa9df9940d75e6e6370406b2f661daca5fbf0cc2fa40e34737335c021af788b"
+    },
+    "broadcast-1-missing-note": {
+      "source": "Campaign/ref/spire.png",
+      "job": "ff319270-18bc-44d4-afc6-0b7d32578cce",
+      "variant": 2,
+      "sourceSha256": "74933535c065894d51151b8322046e83d9c75de80648c8a9d1a291db152d3482",
+      "crop": [
+        96,
+        0,
+        2752,
+        1548
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "6fb3b4a28f24bfaf57ade9ade7625db03b1908402c5f02e9dc1eb36867575cb1"
+    },
+    "broadcast-2-after-four": {
+      "source": "Campaign/ref/sweep.png",
+      "job": "769a11c8-63f1-4cb1-916d-8035dca29011",
+      "variant": 0,
+      "sourceSha256": "d8e9a79bb3938a7939d7dfd6bb383c25d2e3bf9680439b9ac934ca63b4683183",
+      "crop": [
+        918,
+        314,
+        1056,
+        594
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "a27e8a0daaee18dbd6ee4effe29b0361479f21bf58333a2e70900ff654829ee0"
+    },
+    "broadcast-3-public-hearing": {
+      "source": "Campaign/ref/suit.png",
+      "job": "6eef9529-cec6-4187-b75a-6e0bc1c0a644",
+      "variant": 3,
+      "sourceSha256": "3d9bd538464627cd62ca1e71e61a1524d82687891d4a13348755dd762cef3412",
+      "crop": [
+        24,
+        162,
+        2224,
+        1251
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "c81e2a03408c526a68be1ca55ce433fc2e03bbd30b3a31801951390c9976d788"
+    },
+    "twelve-days": {
+      "source": "Campaign/ref/lift.png",
+      "job": "24fb3d06-67ed-493e-82ed-032c078ff54a",
+      "variant": 2,
+      "sourceSha256": "dc9719aad476540455d20a56f86d030f8e7fe867f7d208b04011fe6186975c17",
+      "crop": [
+        160,
+        104,
+        2624,
+        1476
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "062ba5543eee5caa7f4b3d11e1ad5135b0c4107f9abe8a715756d682dc6da6ed"
+    },
+    "ironbloom-prologue": {
+      "source": "Campaign/ref/venn-marshal.png",
+      "job": "11b66830-b522-4a1e-917b-6d2d4738bf35",
+      "variant": 1,
+      "sourceSha256": "5ddb8b2cfb0f78c73d7d5e33c440a28358b4b7287a1810a6401dce0858640e82",
+      "crop": [
+        0,
+        32,
+        2944,
+        920
+      ],
+      "size": [
+        1280,
+        400
+      ],
+      "sha256": "30cd072b943955e4a6a8ca685fbdcbe0c9751d7e38c6529d4ad27cd29f390069"
+    },
+    "ironbloom-01": {
+      "source": "Campaign/ref/shift-pair.png",
+      "job": "5333af86-0d80-4f81-b543-852d755264f0",
+      "variant": 2,
+      "sourceSha256": "66f902e05fa1a1734a742c787ef5ce8d43ed968f9b3e0bb8db7fd111170ade67",
+      "crop": [
+        52,
+        16,
+        2848,
+        1602
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "4860bd83c38b29913f7468efc0b349d799e08807bfaba8f23b3529a968763973"
+    },
+    "ironbloom-02": {
+      "source": "Campaign/ref/bearing.png",
+      "job": "7b590d5d-3d2b-49b9-8bf3-16e6497a8f78",
+      "variant": 1,
+      "sourceSha256": "7c6dddd5b942303bf5ac8ac55994012bca077e1c32e07edfa35dfdb5201cfa5f",
+      "crop": [
+        304,
+        0,
+        2320,
+        1305
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "e36f97817fc1875df7d8aef282023e9d9e43c46a0e105d77382870dabf651c4b"
+    },
+    "ironbloom-03": {
+      "source": "Campaign/ref/yard.png",
+      "job": "da5169eb-81d2-4543-8dc3-ff2e8320c0e7",
+      "variant": 0,
+      "sourceSha256": "645266c8e031ffc56ce9ddd0bfa0d83700e528ed6d000cf50dd95775600d12c5",
+      "crop": [
+        56,
+        20,
+        2752,
+        1548
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "876bc0df5bf6f7f74279fe45f471cea1de0fbd1200e05782e8e0dfdffd0be108"
+    },
+    "ironbloom-04": {
+      "source": "Campaign/ref/ring.png",
+      "job": "50258211-bb64-4713-84c8-43157199dec6",
+      "variant": 0,
+      "sourceSha256": "45515ab0b258e382629ac013f4ba45d5e2548d91dab32af22da412a9e0159f53",
+      "crop": [
+        140,
+        48,
+        2656,
+        1494
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "11d8b6e9222934915a107dbc3daac55cdf6206976c3b8b016dd784232cfa0956"
+    },
+    "ironbloom-05": {
+      "source": "Campaign/ref/crane.png",
+      "job": "84c5d086-7e2a-4187-ad9c-3df8addad806",
+      "variant": 3,
+      "sourceSha256": "01639a0061311117028ad463273426c98f655ad76ceaa0dd4c563a75908f0c8e",
+      "crop": [
+        118,
+        72,
+        2688,
+        1512
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "98bfbc7de0ffbe8648eb92df17eea96fb9475533b1a079413d216f49a7b08c55"
+    },
+    "ironbloom-06": {
+      "source": "Second-pass/Studies/tack.png",
+      "job": "452b4437-e867-4f45-929f-a98586074763",
+      "variant": 2,
+      "sourceSha256": "fff1ed039901f8620ff05667e1e75dd2f9a8f1d692ab560378caab2036d06382",
+      "crop": [
+        0,
+        304,
+        1472,
+        828
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "5e946afa695081a432ea2f994d648834b76800bf652b6b8bfcf71b04823ef192"
+    },
+    "ironbloom-07": {
+      "source": "Campaign/ref/union.png",
+      "job": "dbf5af55-f641-435a-ad3e-83706793f311",
+      "variant": 0,
+      "sourceSha256": "a1960f91c95c6d01dc681bcf7469e6521bac6227a6adf0b0b9b358ba795df031",
+      "crop": [
+        146,
+        16,
+        2624,
+        1476
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "c116688dd48e3bf03ccb3504102ec9343665a37cc31112d850347c30fd7e75b2"
+    },
+    "ironbloom-08": {
+      "source": "Second-pass/Studies/venn.png",
+      "job": "85124517-5c6e-409a-abac-b91b1677b226",
+      "variant": 1,
+      "sourceSha256": "170ee624fa5a44f16383a104c003c0cb46e4d1c3a1d59deb8d186167dcb406c0",
+      "crop": [
+        42,
+        0,
+        1360,
+        765
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "02c98922d4fd939e8845a8965d7fc29d8890d2caf0f809336ce1eb021d313082"
+    },
+    "ironbloom-09": {
+      "source": "Campaign/ref/way.png",
+      "job": "d7a52fa9-5d58-416a-b9b6-3b0fea8dc7d9",
+      "variant": 1,
+      "sourceSha256": "7244624973347271c80a53570c61b666fa737ea3c8ab76d2e2be61c2517558cc",
+      "crop": [
+        328,
+        54,
+        2288,
+        1287
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "cf2ebecbaae5ec62ad211752f4ca7af0d79489b9a777c2b76912316814eb9f27"
+    },
+    "glassbone-prologue": {
+      "source": "Second-pass/Studies/prism.png",
+      "job": "4e02893b-7a64-42dc-a388-6682e4005a99",
+      "variant": 0,
+      "sourceSha256": "80edbee2f39202de0ad946ae82294e4a9ea38fa73d4a3c236824a93328d6e74b",
+      "crop": [
+        0,
+        176,
+        1424,
+        445
+      ],
+      "size": [
+        1280,
+        400
+      ],
+      "sha256": "b360ee7371f2fb3f22693403cacaaaad97fd36d9222731d0bb412473be407ba4"
+    },
+    "glassbone-01": {
+      "source": "Campaign/ref/ward.png",
+      "job": "8c504059-f267-468f-8022-6cdcd3d7eb6e",
+      "variant": 3,
+      "sourceSha256": "1eeb6ebac04371993a6e7f54e55f699401b295b92937045c76b04d6577434b35",
+      "crop": [
+        148,
+        184,
+        2448,
+        1377
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "0a22a585a5ace7bcebee9fef4a94c8225f4eb9baec1dc657cbcea0b41c2025da"
+    },
+    "glassbone-02": {
+      "source": "Campaign/ref/arcade.png",
+      "job": "1cb0e33d-fda5-4d93-87e5-4238d742ac98",
+      "variant": 2,
+      "sourceSha256": "8ea4cde5348ca9acaefca159d7ddbee65f155e6f5e054180d0a3043509cf95af",
+      "crop": [
+        168,
+        192,
+        2432,
+        1368
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "a385d12d9a5cec889153fcc643c64c33faf4bf7521b9b8e118aafa03db32ef2d"
+    },
+    "glassbone-03": {
+      "source": "Campaign/ref/index.png",
+      "job": "213827c0-de67-4856-abc5-e30fcc41904b",
+      "variant": 0,
+      "sourceSha256": "8f4346c2ed8a2e18c8ba94dcb173f942a3200e8a9f0e510b69aa23e5e867bf85",
+      "crop": [
+        124,
+        126,
+        1056,
+        594
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "30e9dd3c5423dacb8dd95d6b836b4150fa386ef1a02f0408877f3ad41144cfe4"
+    },
+    "glassbone-04": {
+      "source": "Campaign/ref/slip.png",
+      "job": "b8fbe651-1aa6-4669-8821-f5f0b30ddb25",
+      "variant": 1,
+      "sourceSha256": "838bfbfe773f4770f74ae7e89052786872bdcdb4d51fd4aa14f05fbc1f64d930",
+      "crop": [
+        92,
+        170,
+        2496,
+        1404
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "610976a94b94563d25d2b22260b71f4fe7c2afc11a6fc5bfa8879c6917f829d5"
+    },
+    "glassbone-05": {
+      "source": "Second-pass/Studies/pell.png",
+      "job": "d182fada-fa83-4b02-9703-2403b07560f3",
+      "variant": 2,
+      "sourceSha256": "665ccabc153ec0f28f5defaa563ad2dd21818cd752ed15d5cff90c2096dfb516",
+      "crop": [
+        8,
+        448,
+        1424,
+        801
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "fe1febf2a99c3a7c56c4f5886a92b41670bb66cb4d5778ae45b714b22d5d6beb"
+    },
+    "glassbone-06": {
+      "source": "Campaign/ref/pool.png",
+      "job": "0ccdc729-a4dc-4504-a6d2-28b4c31fbe7b",
+      "variant": 2,
+      "sourceSha256": "c5b22af195a242c4e98ab2162e9fda860aef1a8b9f4adf1f55ae549a1e56575e",
+      "crop": [
+        148,
+        108,
+        2624,
+        1476
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "8f80e9cea2de917ee420ce3cbafa7af759865a1e5d104eb9c5862118704b8662"
+    },
+    "glassbone-07": {
+      "source": "Campaign/ref/orra.png",
+      "job": "2dc1e995-74e4-4905-843a-d1c554fe8230",
+      "variant": 0,
+      "sourceSha256": "81d1d14d01e5fd91b4e3a2592051d105e007803f14f697a71315973b023e924d",
+      "crop": [
+        42,
+        194,
+        1792,
+        1008
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "1bd944c822a1ae7f718917119501ceb5d2f7a761ae03b0b206e56fae71485c36"
+    },
+    "glassbone-08": {
+      "source": "Campaign/ref/card.png",
+      "job": "bddd790e-7183-4193-9358-146374927421",
+      "variant": 2,
+      "sourceSha256": "81f5609b17f064a4ffd3089401fd64082ca8240255c406d0838935db5d0a1210",
+      "crop": [
+        152,
+        70,
+        2400,
+        1350
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "284490e069a1100713e07a7a4e4943e5baea5d646c2b10587ecf187250e5cfae"
+    },
+    "glassbone-09": {
+      "source": "Campaign/ref/prop.png",
+      "job": "d126b4a3-4454-40c1-ab4d-e6412fb0212c",
+      "variant": 0,
+      "sourceSha256": "f28445fc672a7282c9dbc28f0e46df547b46205fd6cf5f3bc4fcf912856e2f87",
+      "crop": [
+        38,
+        232,
+        2416,
+        1359
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "81458eb591050f810e222ac5aa02891d7d66dae4821ee1cae1ad60d9a629a690"
+    },
+    "chitin-prologue": {
+      "source": "Campaign/ref/husk.png",
+      "job": "df6d7dac-4d42-4657-9e3c-ef2e357aca32",
+      "variant": 0,
+      "sourceSha256": "5b6bfb69f3877ba849c4e97be29b8aaaa11f07196c8053825f1e5ad95288ee1b",
+      "crop": [
+        0,
+        566,
+        2944,
+        920
+      ],
+      "size": [
+        1280,
+        400
+      ],
+      "sha256": "e323210ccfec0e73f7eaf933f65a103b79296375e56584a2ea9321666757d9ae"
+    },
+    "chitin-01": {
+      "source": "Campaign/ref/grotto.png",
+      "job": "f8e07337-e9b7-487b-91c0-dcb460f6c2d3",
+      "variant": 1,
+      "sourceSha256": "0a4ca94511891bd7f0155c76f6dd30da555b5d8215a4f9e46f54ef46fd56d1d7",
+      "crop": [
+        18,
+        14,
+        2880,
+        1620
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "0cfe39ad27a1312a7791a9ffe6994f1581ed662788d78b6d6c02d536279f2db4"
+    },
+    "chitin-02": {
+      "source": "Campaign/ref/grazer.png",
+      "job": "4b0ad818-232d-46c1-830f-9a5101c74a60",
+      "variant": 3,
+      "sourceSha256": "7dd3ed8414b100e04a4781e9be4f860cf1a51a24859ed9bcd81c5a2eacf38f22",
+      "crop": [
+        32,
+        684,
+        896,
+        504
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "08856bcbc05f43040b6b100f8666d456908a358dc6539b10199c5157de366571"
+    },
+    "chitin-03": {
+      "source": "Campaign/ref/hatch.png",
+      "job": "c92d8e9e-9663-4ef9-bf68-1a5f44a68238",
+      "variant": 1,
+      "sourceSha256": "6073adcf02e18097047556062ed580cc1a136949ef8064a5d1cca60ac619596d",
+      "crop": [
+        40,
+        716,
+        944,
+        531
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "a95e78838141f35b7849849812a4c549b99bc040a8c53f169ace6c7dd1097257"
+    },
+    "chitin-04": {
+      "source": "Campaign/ref/hood.png",
+      "job": "362cc490-108b-4b66-a4d1-c09c17b1fb25",
+      "variant": 0,
+      "sourceSha256": "2196357eb2c873e85c3bedee7b8f48f7f87fbc7c5cb03c54793667a95f353d5b",
+      "crop": [
+        12,
+        202,
+        2144,
+        1206
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "b9b819b8cb8ef4bd03d1ce9cf9e5d3744bf1d1e8b74c766216a3c502d77f49e1"
+    },
+    "chitin-05": {
+      "source": "Second-pass/Studies/long-mother.png",
+      "job": "2716c3ea-0839-406f-8ca7-557579900eef",
+      "variant": 2,
+      "sourceSha256": "2e29ed6eab35f7af96c390ef13cb880a47cb631f4b920ef2f95a1c6ccbca2cc5",
+      "crop": [
+        132,
+        144,
+        1344,
+        756
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "863f21cf070afdf61f587f5e5613eea66bf1d1f4b0374eca5ce1fdff615fd781"
+    },
+    "chitin-06": {
+      "source": "Campaign/ref/rookery.png",
+      "job": "8bbd3468-c4d2-4c03-a09e-23f799aaca9a",
+      "variant": 3,
+      "sourceSha256": "337b92e17796da92f8580c887a0cee5bbd986fe095dd1b588006fdae5e177b0e",
+      "crop": [
+        78,
+        124,
+        2576,
+        1449
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "7c875cbd1077089c90d316af9a38e897092ee39c233b82a91fea7ded318e39a2"
+    },
+    "chitin-07": {
+      "source": "Second-pass/Studies/tik.png",
+      "job": "08105b81-30c9-4808-ab3a-ba46051651b8",
+      "variant": 3,
+      "sourceSha256": "c6b0ec5e433c89c95b354857dbd7603d76025015ee5fadec6f3617fa690cff19",
+      "crop": [
+        26,
+        372,
+        1360,
+        765
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "3445d31d8dc578cb93ec9ce15fc7681174f10ddabea8770dc0eddee7ee03a3b7"
+    },
+    "chitin-08": {
+      "source": "Second-pass/Studies/oracle.png",
+      "job": "8e776a01-749e-432f-a361-c637383c42f6",
+      "variant": 3,
+      "sourceSha256": "d252be4e06e29d4153abbc8937eba432bccd71ac397224a6363f03241d4bee0e",
+      "crop": [
+        0,
+        178,
+        1600,
+        900
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "57b61a460ec250aa498e388f37559508e3afe36def71fc0d5b77eb2b24358530"
+    },
+    "chitin-09": {
+      "source": "Campaign/ref/filters.png",
+      "job": "11922745-0ced-4c48-8c76-8534ed45caf3",
+      "variant": 1,
+      "sourceSha256": "b034e56a26181e941595bd86f337bd9dfacb22df2495b805e3b1d9bc9cf357dc",
+      "crop": [
+        200,
+        148,
+        2432,
+        1368
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "9d12526f3e31df03dc0f2e5c70d6b97f3b3f7b8de7f6aa9cfa9f0aeba0183095"
+    },
+    "aurelia-prologue": {
+      "source": "Second-pass/Studies/director.png",
+      "job": "09d2c599-2a91-46b1-bcf1-f213fc198359",
+      "variant": 0,
+      "sourceSha256": "c76ec730c0739c57ff17d24109cf03c06a79abecb1d52d06436d3640ddd951eb",
+      "crop": [
+        0,
+        4,
+        1728,
+        540
+      ],
+      "size": [
+        1280,
+        400
+      ],
+      "sha256": "af53206abb753a3191a260127805caa86c54432f2b931c73fc9224f8fa071a89"
+    },
+    "aurelia-01": {
+      "source": "Campaign/ref/soma.png",
+      "job": "ba78c51d-0b97-455a-b4f2-599bdbebde95",
+      "variant": 2,
+      "sourceSha256": "f229ee3eac6ab89403de562835a56d0f0cbbdb5bc1d6252ba0713012f78eb233",
+      "crop": [
+        134,
+        6,
+        1120,
+        630
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "ecd32700c35d44007cc4d348a283d79674113ed4b2c4b424eddf7cf005c48735"
+    },
+    "aurelia-02": {
+      "source": "Campaign/ref/clinic.png",
+      "job": "4918c8bc-8476-4dfb-9c35-676b3fc1f19e",
+      "variant": 3,
+      "sourceSha256": "9be79d3a36edbb63301629632c8ac8110b61b44ca828ab9d8ec62c229b487760",
+      "crop": [
+        42,
+        0,
+        2864,
+        1611
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "0f199a37100fe415f9b7d260e1a10aae1f4dff0bb5f712271e0f64ae73940d5e"
+    },
+    "aurelia-03": {
+      "source": "Campaign/ref/garden.png",
+      "job": "22fa9302-4598-4b8b-a726-b9928d685972",
+      "variant": 2,
+      "sourceSha256": "99b5ccb18687aecb8f4a7ce39d7262dd55ec3565d4b38b52ad4d3671d8b3be0d",
+      "crop": [
+        64,
+        36,
+        2816,
+        1584
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "0197d0b012ef2fbd0cd1e554781e2863868398a641ecbafcfc12fd5d00db9854"
+    },
+    "aurelia-04": {
+      "source": "Campaign/ref/galley.png",
+      "job": "9d88b734-d505-4cc0-97e9-af2cbccacc6d",
+      "variant": 1,
+      "sourceSha256": "987b72a4ca061e720a49a2aabb4f68f69a916552e6e350537fd301ee9a00c682",
+      "crop": [
+        238,
+        108,
+        2624,
+        1476
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "11bb0aada816e4e0a79894aad4ed14fe97ec5a165bae5fc5ccfa1b29af417dc6"
+    },
+    "aurelia-05": {
+      "source": "Campaign/ref/mask.png",
+      "job": "8df417a8-b66c-4791-8334-6ccbebc64185",
+      "variant": 3,
+      "sourceSha256": "dcffa3d7241ab5b190d511e7511d8abe4311a1554da9e96d939fde870d6a9f7c",
+      "crop": [
+        1092,
+        454,
+        704,
+        396
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "4c2f4ac8dcd255f9b0c3d9ba698bfdf036da895cf13c7c2892468edf949c6986"
+    },
+    "aurelia-06": {
+      "source": "Second-pass/Studies/june.png",
+      "job": "89fdac28-e4e0-425b-927c-f0690ae33617",
+      "variant": 2,
+      "sourceSha256": "20e8c6cabdfef7ca50528b181365ad0eecdb0aa857f8f9e539d5177f36bd3fd9",
+      "crop": [
+        0,
+        56,
+        1456,
+        819
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "b978bb529d1f49e73bad2a83eb1c3159f44892bc96ba65a85e8b8cbb7ffb85bc"
+    },
+    "aurelia-07": {
+      "source": "Second-pass/Studies/face.png",
+      "job": "2e03678b-8d1a-4aa3-99eb-d18344bfde38",
+      "variant": 1,
+      "sourceSha256": "7e4ca9d10c1b0e4c113f85f8119629c9ea193f9d269ead4eb4a2a2ab53b05a01",
+      "crop": [
+        34,
+        254,
+        1440,
+        810
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "d5c8f7e3315e8a3641cf7580f5d942d4511ca613f6ab4a8823fbc6267407e36a"
+    },
+    "aurelia-08": {
+      "source": "Campaign/ref/gale.png",
+      "job": "dd3889dd-43d0-4d6e-a5f0-7bfa643eb83f",
+      "variant": 1,
+      "sourceSha256": "0a0fa01388de59ce5be08e4ad2c38c793693acbac8bf8c8133e54151fe2128bc",
+      "crop": [
+        0,
+        0,
+        1200,
+        675
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "1768083aa9468ee64903e57b1a53c53d945c586c63aa45c2c4346f0e88451c2d"
+    },
+    "aurelia-09": {
+      "source": "Campaign/ref/navy.png",
+      "job": "584577fa-201d-4dce-bcc9-caa7ee1ddd7c",
+      "variant": 0,
+      "sourceSha256": "d3a82b13515f06a702bc9e55c2692799d2a95f7be0e45bd32fb154e9adfba32f",
+      "crop": [
+        60,
+        10,
+        2800,
+        1575
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "9146a46004452206bb66bc75654b8fb8cff3b0c6afc247e47cd0a0629358ec69"
+    },
+    "rustborn-prologue": {
+      "source": "Campaign/ref/coil-sunday.png",
+      "job": "4da40bf8-7e2c-4a34-b1dd-f5bba8930f60",
+      "variant": 1,
+      "sourceSha256": "aa84d7426afb2ff48c724d91de4db320cf72e99933bce091d40ad41f4705ef43",
+      "crop": [
+        0,
+        376,
+        2944,
+        920
+      ],
+      "size": [
+        1280,
+        400
+      ],
+      "sha256": "2ad93ce4e5af51d3a09e3009da691a2beca1092e147dc9c7c764c8b84c59dc9d"
+    },
+    "rustborn-01": {
+      "source": "Campaign/ref/garage.png",
+      "job": "8c2a8d43-d74c-4267-917c-18b4a1ae305f",
+      "variant": 0,
+      "sourceSha256": "ac20eaabd6b14f4db95373342d04e03113f697524f9f3c9b96650fef2a9bcd4d",
+      "crop": [
+        122,
+        12,
+        2688,
+        1512
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "377725f7c55707176d8491d6d73d42a797a31ce436b4e1d505bbe13d6989d2d3"
+    },
+    "rustborn-02": {
+      "source": "Second-pass/Studies/scrapjack.png",
+      "job": "845b2a87-5094-4d20-a80f-206b6a4d9916",
+      "variant": 2,
+      "sourceSha256": "f0543d7fbdcb1fd8309c8210cd73d956bb6c7f7d049159789cba069df79dc97e",
+      "crop": [
+        0,
+        0,
+        1504,
+        846
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "cd688591f148bf7d75ca89a813b96b516e80cb96f7391e2cd3ec833c9836bfcc"
+    },
+    "rustborn-03": {
+      "source": "Campaign/ref/bast.png",
+      "job": "50761d57-5796-4a29-aa2c-dc97710cf7b2",
+      "variant": 1,
+      "sourceSha256": "72b50c3a10b39fc1bb21f85cf9485b66a5c4309d0f08231ca5905d94eb447492",
+      "crop": [
+        78,
+        20,
+        1120,
+        630
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "418b7abcd88a4a4beaa7ce0e892a054f347b8f3326ac01069da2ea9a5db27697"
+    },
+    "rustborn-04": {
+      "source": "Campaign/ref/road.png",
+      "job": "ce76d929-485a-4619-9678-9c1c2fba4646",
+      "variant": 2,
+      "sourceSha256": "d0064dee452b164a4eb4b9edf67a6b949bc5ad9c7ec0802d91b67ad02b89f46f",
+      "crop": [
+        34,
+        104,
+        2544,
+        1431
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "e22c6a246edb44efadf19f2625548466e15ad12fc8893364675090c03cbf4b70"
+    },
+    "rustborn-05": {
+      "source": "Campaign/ref/survey-map.png",
+      "job": "abc43f62-6fa4-4f56-9621-9ddef8593430",
+      "variant": 2,
+      "sourceSha256": "bdeb9fe6af09ddaa51d5cb6eab9512b7c23a120065f98217e2cbd3cad3c3f57c",
+      "crop": [
+        188,
+        18,
+        2576,
+        1449
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "fe6eb4e5633f312c00490dff7253a80b9cf8f785bb5c719720d0904f5d52103f"
+    },
+    "rustborn-06": {
+      "source": "Campaign/ref/room.png",
+      "job": "216b00a2-5e32-4eb3-8392-d73074f7e0b8",
+      "variant": 0,
+      "sourceSha256": "a17fe9fb83e53708bf807ac73ada993d598ca639ac042dcd8ab63696f141c5cc",
+      "crop": [
+        72,
+        36,
+        2800,
+        1575
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "f55a89213c0d3e0bd9517e03677747195963ecee3f274f5c4e4741d34994e719"
+    },
+    "rustborn-07": {
+      "source": "Second-pass/Studies/coil.png",
+      "job": "497497a7-9e92-4566-ac69-907bf78fd19e",
+      "variant": 0,
+      "sourceSha256": "fc0105c7496bd4fd74520f7ccb76695ce7130576e7f163d72c3e85379744db27",
+      "crop": [
+        16,
+        0,
+        1360,
+        765
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "f6583c651a1bd64d5bfd964be6ad9b7a8c839301588cb9cdd407db5fceb1fb46"
+    },
+    "rustborn-08": {
+      "source": "Campaign/ref/schoolroom.png",
+      "job": "45f22957-fd52-4117-8d0d-1246d05320c0",
+      "variant": 0,
+      "sourceSha256": "9ce2b9045510602a29c30ebf467f42064f88c86303d7c3346ff8848a54a10180",
+      "crop": [
+        144,
+        56,
+        2656,
+        1494
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "e87f6a6150f9b45c986803f8d7dd5aead653cc169bcb9958860df29dc9c1aa4b"
+    },
+    "rustborn-09": {
+      "source": "Campaign/ref/truck.png",
+      "job": "0e0fb261-468f-4c99-ae47-41570c3703c7",
+      "variant": 2,
+      "sourceSha256": "6db2fb00208add3a70a5d5da29164b839b3114b9a0ab97cf024cac0ef5a404eb",
+      "crop": [
+        0,
+        138,
+        1984,
+        1116
+      ],
+      "size": [
+        704,
+        396
+      ],
+      "sha256": "740e6ef93857196f71187029ef3e51ed23a45c426ea3ddea576e2c18a04ad7c3"
+    }
+  }
+}

@@ -78,7 +78,7 @@ import {
   isElementHidden,
   syncRovingTabindex,
 } from './frontKeyboard.js';
-import { resolveAssetUrl } from '../engine/assetUrl.js';
+import { campaignBackdrop } from './campaignGallery.js';
 import { reserveButtonLabels } from './domUtils.js';
 import type { ProloguePart, ProloguePlayback } from './campaignPrologue.js';
 import { createCampaignStories } from './campaignStories.js';
@@ -2371,10 +2371,7 @@ export class FrontCampaignController {
     // 3. Selected command dossier
     this.detailPanel.style.setProperty('--a', sel.accent);
     this.detailPanel.dataset.command = sel.commandId;
-    this.detailPanel.style.setProperty(
-      '--vesper',
-      `url("${resolveAssetUrl('./assets/campaign/broadcasts/' + sel.commandId + '.jpg')}")`
-    );
+    this.detailPanel.style.setProperty('--vesper', campaignBackdrop(sel.commandId));
     this.detailPanel.style.setProperty('--progress', String(sel.completedMissions));
     this.detailPortrait.src = sel.portraitSrc;
     this.detailCallsign.textContent = sel.callsign;
