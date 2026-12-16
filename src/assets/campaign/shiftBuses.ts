@@ -1,3 +1,4 @@
+import { fitRouteBoard } from './destinationBoard.js';
 import {
   Workshop,
   amber,
@@ -26,8 +27,6 @@ export function buildShiftBus(driver: 'may' | 'brother') {
   w.box(0, 1.67, 2.17, 0.06, 0.71, 0.05, steel);
   w.box(0, 0.65, 2.19, 1.74, 0.14, 0.15, iron);
   w.box(0, 0.97, 2.19, 0.8, 0.24, 0.04, ink);
-  w.box(0, 2.17, 1.83, 1.21, 0.33, 0.34, iron);
-  w.box(0, 2.18, 2.01, 0.97, 0.14, 0.04, repaired ? mint : amber);
   for (const sign of [-1, 1]) {
     for (let n = -2; n <= 2; n++) w.box(sign * 0.9, 1.64, n * 0.78, 0.06, 0.67, 0.065, enamel);
     w.box(sign * 0.62, 1, 2.18, 0.29, 0.19, 0.06, light);
@@ -51,5 +50,5 @@ export function buildShiftBus(driver: 'may' | 'brother') {
     w.box(0, 2.17, -0.9, 0.8, 0.08, 0.95, glass);
     w.box(0, 2.22, -0.9, 0.56, 0.045, 0.61, mint);
   }
-  return w.model('campaign_bus_' + driver);
+  return fitRouteBoard(w.model('campaign_bus_' + driver), driver);
 }

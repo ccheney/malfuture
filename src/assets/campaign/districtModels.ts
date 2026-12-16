@@ -1,3 +1,4 @@
+import { kitchenDisplay } from './destinationBoard.js';
 import {
   Workshop,
   install,
@@ -330,6 +331,7 @@ const sites: Record<DistrictLandmark, (w: Workshop) => void> = {
   },
   roadKitchen(w) {
     counter(w, cedar, heat);
+    kitchenDisplay(w, 0, 1.839, 1.053, 1);
     for (let i = -2; i <= 2; i++) w.box(i * 0.62, 2.3, 1.3, 0.61, 0.13, 1.22, i % 2 ? red : porcelain, 0, 0, 0.19);
     w.drum(0.31, 3.08, -0.56, 0.21, 1.37, iron);
     w.drum(0.31, 3.73, -0.56, 0.36, 0.16, brass);

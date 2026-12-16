@@ -6,17 +6,16 @@ import {
   iron,
   porcelain,
   brass,
-  copper,
   amber,
   light,
   primary,
   mint,
   glass,
   steel,
-  beacon,
   type Paint,
 } from '../environment/workshop.js';
 import type { CpuMesh, ModelMap } from '../models.js';
+import { buildMachinePerson } from './machinePeople.js';
 import { LEGENDS } from '../../game/legendRoster.js';
 import type { FactionId } from '../../game/types.js';
 
@@ -28,24 +27,6 @@ function halo(w: Workshop, y: number, r: number, color: Paint) {
     const a = (i * Math.PI) / 6;
     w.box(Math.sin(a) * r, y, Math.cos(a) * r, r * 0.42, 0.065, 0.11, i % 3 === 0 ? light : color, a);
   }
-}
-function gate(w: Workshop, alt: boolean) {
-  for (const s of [-1, 1]) {
-    const x = s * 0.59;
-    w.course(x, 0.05, 0, 0.61, 0.34, 1.12, 0.11, ink);
-    w.box(x, 0.69, 0, 0.34, 0.87, 0.42, steel);
-    w.box(x, 0.65, 0.19, 0.46, 0.48, 0.21, copper);
-    w.course(s * 0.87, 0.86, 0, 0.56, 1.35, 0.69, 0.11, hull);
-    w.box(s * 0.88, 1.46, 0.36, 0.39, 1.22, 0.09, copper);
-    for (let i = 0; i < 4; i++) w.box(s * 0.88, 1.06 + i * 0.23, 0.42, 0.35, 0.075, 0.04, amber, 0, s * 0.37);
-    w.drum(s * 0.87, 2.23, 0, 0.18, 0.16, beacon);
-  }
-  w.course(0, 1.05, 0, 1.43, 1, 0.95, 0.2, iron);
-  w.box(0, 1.75, 0.51, 1.1, 0.2, 0.11, ink);
-  w.box(0, 1.75, 0.57, 0.85, 0.064, 0.04, primary);
-  w.box(0, 2.2, 0, 1.45, 0.33, 0.35, alt ? ink : brass);
-  if (alt) w.box(0, 2.2, 0.19, 0.14, 0.29, 0.045, porcelain, 0, 0.4);
-  else for (const x of [-0.4, -0.23, -0.06, 0.18, 0.35]) w.box(x, 2.2, 0.19, 0.083, 0.15, 0.045, ink);
 }
 function courier(w: Workshop, alt: boolean) {
   w.drum(0, 0.82, 0, 0.53, 1.22, hull, 6, 0.12);
@@ -98,42 +79,22 @@ function director(w: Workshop, alt: boolean) {
   halo(w, 2.25, 0.67, brass);
   halo(w, 0.32, 0.79, primary);
 }
-function garage(w: Workshop, alt: boolean) {
-  w.course(0, 0.31, 0, 1.84, 0.44, 2.68, 0.19, hull);
-  w.course(0, 0.71, 0.65, 1.58, 0.85, 1.22, 0.19, copper);
-  w.box(0, 1.25, 1.25, 1.32, 0.41, 0.09, glass);
-  w.box(0, 1.59, 0.65, 1.76, 0.12, 1.38, brass);
-  for (const s of [-1, 1]) {
-    for (const z of [-0.91, -0.24, 0.86]) {
-      w.addCylinder(s * 0.91, 0.39, z, 0.397, 0.397, 0.34, 10, { ...ink, axis: 'x' });
-      w.addCylinder(s * 1.09, 0.39, z, 0.218, 0.218, 0.06, 8, { ...steel, axis: 'x' });
-    }
-    w.box(0.53 * s, 0.77, 1.34, 0.29, 0.19, 0.09, light);
-    w.drum(s * 0.72, 1.2, -0.34, 0.108, 1.43, iron);
-    w.beam([s * 0.59, 0.78, -0.73], [0, 1.74, -1.19], 0.17, brass);
-  }
-  w.beam([0, 1.66, -1.1], [0, 1.87, -1.94], 0.16, copper);
-  w.box(0, 1.52, -1.93, 0.06, 0.69, 0.06, ink);
-  if (alt) {
-    w.box(0, 1.8, 0.69, 1.19, 0.36, 0.65, amber);
-    w.box(0, 2, 0.69, 1.36, 0.084, 0.78, iron);
-  } else w.drum(0, 1.9, 0.63, 0.19, 0.49, brass, 9, 0.41);
-}
 export function createLegendModels() {
   const models: ModelMap<CpuMesh> = {};
-  const shapes = { ironbloom: gate, glassbone: courier, chitin: keeper, aurelia: director, rustborn: garage };
+  const shapes = { glassbone: courier, chitin: keeper, aurelia: director };
   for (const id of Object.keys(LEGENDS) as FactionId[])
     for (const style of ['first', 'second'])
       for (const awake of [0, 1]) {
         const w = new Workshop(),
           key = 'legend_' + id + '_' + style + '_' + awake;
-        shapes[id](w, style === 'second');
+        const worker = id === 'ironbloom' || id === 'rustborn';
+        if (!worker) shapes[id](w, style === 'second');
         if (awake) {
           halo(w, 0.16, 1.51, amber);
-          w.drum(0, 2.77, 0, 0.246, 0.43, primary, 5, 0.01);
-          w.drum(0, 3.09, 0, 0.01, 0.21, light, 5, 0.246);
+          w.drum(0, worker ? 3.25 : 2.77, 0, 0.246, 0.43, primary, 5, 0.01);
+          w.drum(0, worker ? 3.57 : 3.09, 0, 0.01, 0.21, light, 5, 0.246);
         }
-        models[key] = w.model(key);
+        models[key] = worker ? buildMachinePerson(key, id === 'rustborn', style === 'second', w) : w.model(key);
       }
   for (const id of ['mirror', 'shell', 'heart']) {
     const w = new Workshop(),

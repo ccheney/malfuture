@@ -1,3 +1,4 @@
+import { kitchenDisplay } from '../destinationBoard.js';
 import { BLINK_MODE, SPIN_PART } from '../../../engine/meshBuilder.js';
 import {
   type Workshop,
@@ -91,6 +92,7 @@ function sunday(w: Workshop) {
     w.plate(x, 5.21, 2.85, 0.8, 0.3, i % 3 ? amber : mint);
     w.box(x, 4.62, -2.71, 0.82, 1.77, 0.09, glass);
   }
+  kitchenDisplay(w, -1.74, 4.62, 2.94, 1.78);
   w.box(-1.74, 3.72, 3.2, 9.71, 0.29, 1.28, porcelain);
   for (let i = -2; i <= 2; i++) {
     const x = i * 1.79 - 1.74;

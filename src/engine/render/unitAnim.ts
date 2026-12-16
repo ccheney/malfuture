@@ -309,6 +309,34 @@ export function applyUnitJoint(
         rx = sm.barrelPitch;
       }
       break;
+    case 'mayEyes':
+    case 'mayRoof':
+    case 'brotherEyes':
+    case 'brotherRoof': {
+      // Both boards share the scene clock. May looks across first, Brother
+      // answers a beat later. Independent of camera angle and unit IDs.
+      if (!pose.reduced) {
+        const may = r === 'mayEyes' || r === 'mayRoof';
+        const phase = (t + 5.6 - (may ? 0 : 0.61)) % 5.6;
+        const glance = smoothstep(0.28, 0.78, phase) - smoothstep(1.85, 2.39, phase);
+        const blink = 1 - 0.92 * (smoothstep(0.91, 1.025, phase) - smoothstep(1.09, 1.25, phase));
+        tx = (may ? 0.145 : -0.145) * glance;
+        if (r === 'mayRoof' || r === 'brotherRoof') ty = -0.06 * (1 - blink);
+        else sy = blink;
+      }
+      break;
+    }
+    case 'workerHead':
+      if (!pose.reduced) {
+        ry = (1 - speed) * Math.sin(t * 0.86 + id) * 0.19;
+        rx = busy * 0.15 + 0.034 * Math.sin(pose.gait) * pose.stride;
+      }
+      break;
+    case 'workerArmL':
+    case 'workerArmR':
+      if (!pose.reduced)
+        rx = (r === 'workerArmL' ? -1 : 1) * Math.sin(pose.gait * 1.56) * 0.26 * pose.stride - busy * 0.35;
+      break;
     case 'legL':
     case 'legR':
     case 'legRearL':
