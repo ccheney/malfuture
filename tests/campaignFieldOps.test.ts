@@ -1,7 +1,6 @@
 import { streetNews } from '../src/game/campaign/runtime/streetNews.js';
 import { operationGoals } from '../src/game/sim/operations/index.js';
 import { operationPilots } from '../tools/campaign/index.js';
-import { isDelivery } from '../src/game/campaign/runtime/fieldRules.js';
 import { buildCampaignHudViewModel } from '../src/ui/campaignHud.js';
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
@@ -114,6 +113,8 @@ test('both hinges need guards at the same time. The escort cannot deliver the Co
   put(0, 'E5');
   tick();
   assert.ok(e.getFlag('cargo:unit'));
+  put(2, 'B2');
+  put(3, 'D2');
   checkCarrierAtLastTwoStops({ put, tick, e });
 });
 test('the survey wreck and the Technical both have to reach the garage', () => {
@@ -222,22 +223,43 @@ test('Keeping heat advances only with separate guards and warns before its three
   assert.equal(e.getState().outcome, 'victory');
 });
 
-test('every capture, harvest and reach order has a field rule and an executable route', () => {
-  const active = new Set<string>();
+test('every field order has a live handler and custom orders have ordinary command routes', () => {
+  // These few orders run in their own scenario or shared field routines.
+  // A new authored stop must never silently fall through to proximity alone.
+  const shared = new Set([
+    'ironbloom-01:find-buses',
+    'ironbloom-01:clear-pit',
+    'ironbloom-01:return-buses',
+    'ironbloom-02:hold-casting-beds',
+    'ironbloom-09:hold-hinges',
+    'glassbone-01:bridge-street-eyes',
+    'aurelia-01:open-sea-gate',
+    'aurelia-04:scan-deed-office',
+    'aurelia-05:fit-platforms',
+    'aurelia-06:launch-starshields',
+    'aurelia-07:build-sovereign-spire',
+  ]);
+  const all = new Set<string>();
   for (const faction of CAMPAIGN_CATALOG.commandOrder) {
     for (const m of CAMPAIGN_CATALOG.commands[faction].missions) {
-      const live = buildLiveCampaignScenarioDef(m);
-      for (const def of live.objectives) {
-        if (!['reach', 'capture', 'harvest'].includes(def.kind) || isDelivery(m.id, def)) continue;
-        if (['ironbloom-01', 'ironbloom-08', 'glassbone-01', 'chitin-01'].includes(m.id)) continue;
+      for (const def of buildLiveCampaignScenarioDef(m).objectives) {
+        assert.ok(!all.has(def.id), def.id);
+        all.add(def.id);
+        if (
+          shared.delete(def.id) ||
+          (m.index === 2 && def.kind === 'build') ||
+          (m.index === 3 && def.kind === 'research')
+        )
+          continue;
         assert.ok(operationGoals[def.id], def.id);
         assert.ok(operationPilots[def.id], def.id);
-        active.add(def.id);
       }
     }
   }
-  assert.equal(active.size, 21);
-  assert.deepEqual(active, new Set(Object.keys(operationGoals)));
+  assert.equal(all.size, 99);
+  assert.deepEqual([...shared], []);
+  assert.deepEqual(Object.keys(operationPilots).sort(), Object.keys(operationGoals).sort());
+  for (const id of Object.keys(operationGoals)) assert.ok(all.has(id), id);
 });
 
 test('following the three site markers earns Ironbloom’s actual production bonus', () => {

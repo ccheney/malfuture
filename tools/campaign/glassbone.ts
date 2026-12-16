@@ -10,19 +10,62 @@ function order({ sim, map }: Pilot, coord: Coord, ids: number[]) {
   if (ids.length) sim.issueMove(ids, p.x, p.z);
 }
 
+const active = (p: Pilot) => p.sim.campaignRuntime!.getState().objectives[p.def.id].status === 'active';
+const visited = (p: Pilot, coord: Coord) => !!p.sim.campaignRuntime!.getFlag('obj:' + p.def.id + ':coord:' + coord);
+const holder = (p: Pilot) => Number(p.sim.campaignRuntime!.getFlag('cargo:unit'));
+
+function medicine(p: Pilot) {
+  if (holder(p)) p.move('D1', [holder(p)], false);
+  p.wait(() => !active(p), 300);
+}
+
+function openShops(p: Pilot) {
+  const stations = ['C2', 'B3'] as const;
+  for (let shift = 0; shift < 48 && active(p); shift++) {
+    const staff = units(p, 'droid');
+    if (staff.length < 8) p.sim.queueProduction(0, 'droid', 'droid');
+    for (const [i, at] of stations.entries()) {
+      const center = p.map.campaign.cells[at].worldCenter;
+      const relief = staff.filter((u, n) => n % 2 === i && Math.hypot(u.x - center.x, u.z - center.z) > 10);
+      if (relief.length)
+        order(
+          p,
+          at,
+          relief.map((u) => u.id)
+        );
+    }
+    p.wait(() => !active(p), 100);
+  }
+}
+
+function scan(p: Pilot) {
+  if (!p.build('radar')) return;
+  const office = p.map.campaign.cells.D3.worldCenter;
+  p.sim.castPower(0, 'recon_sweep', office.x, office.z);
+}
+
+function lab(p: Pilot) {
+  if (p.build('tech')) p.sim.executeNetCommand(0, 'chooseDoctrine', { doctrineId: 'glassbone_phantom_raiders' });
+}
+
 function intercept(p: Pilot) {
+  const tanks = p.sim.campaignRuntime!.difficulty === 'hard' ? 2 : 1;
+  for (let i = units(p, 'tank').length; i < tanks; i++) {
+    let paid = false;
+    if (!p.wait(() => (paid ||= p.sim.queueProduction(0, 'vehicle', 'tank')), 900)) break;
+    p.wait(() => units(p, 'tank').length > i);
+  }
   const guards = units(p, 'droid');
-  const runner = units(p, 'scout')[0];
-  if (!guards.length || !runner) return;
+  if (!guards.length) return;
   // Leave one crew blocking the freight elevator. Two couriers can run the
   // same train, or the bike can come back for the second rack.
   order(p, 'C1', [guards[0].id]);
-  const couriers = [runner.id, ...guards.slice(1).map((u) => u.id)];
+  const couriers = [...units(p, 'tank'), ...guards.slice(1), ...units(p, 'scout')].map((u) => u.id);
   const e = p.sim.campaignRuntime!;
   for (const key of ['gb03:first', 'gb03:second']) {
     if (e.getFlag(key + ':home')) continue;
     if (!e.getFlag(key)) {
-      p.move('D1', couriers, false);
+      p.move('D1', couriers);
       p.wait(() => !!e.getFlag(key), 800);
     }
     const id = Number(e.getFlag(key));
@@ -78,6 +121,46 @@ function survey(p: Pilot) {
   }
 }
 
+function returnPell(p: Pilot) {
+  const { sim, map } = p;
+  const e = sim.campaignRuntime!;
+  const party = units(p).filter((u) => ['scout', 'droid', 'rocket', 'skimmer'].includes(u.type));
+  if (e.getFlag('cargo:dropped')) {
+    sim.issueMove(
+      party.map((u) => u.id),
+      Number(e.getFlag('cargo:x')),
+      Number(e.getFlag('cargo:z'))
+    );
+    if (!p.wait(() => !!holder(p))) return;
+  }
+  for (const at of ['E2', 'E1', 'A3'] as const) {
+    if (visited(p, at)) continue;
+    const pos = map.campaign.cells[at].worldCenter;
+    const escort = party.filter((u) => u.id !== holder(p) && !u.dead && u.hp > 0);
+    if (escort.length)
+      sim.issueMove(
+        escort.map((u) => u.id),
+        pos.x,
+        pos.z,
+        { attackMove: true }
+      );
+    if (!holder(p) || !p.move(at, [holder(p)], false)) return;
+    if (!p.wait(() => visited(p, at) || !!e.getFlag('cargo:dropped') || !active(p), 700)) return;
+  }
+}
+
+function siding(p: Pilot) {
+  for (let i = 0; i < 3; i++) p.sim.queueProduction(0, 'vehicle', 'tank');
+  p.wait(() => units(p, 'tank').length >= 2, 600);
+  const squad = units(p)
+    .filter((u) => u.weapon && u.category === 'vehicle')
+    .map((u) => u.id);
+  p.move('C3', squad);
+  if (!p.wait(() => visited(p, 'C2'), 1700)) return;
+  const tech = units(p, 'engineer')[0];
+  if (tech) p.move('C2', [tech.id], false);
+}
+
 function signals(p: Pilot) {
   const tech = units(p, 'engineer');
   if (tech.length < 2) return;
@@ -108,6 +191,10 @@ function stairs(p: Pilot) {
     p.wait(() => !manta.passengerCount, 250);
   } else p.move('B2', [tech[0].id], false);
   if (!p.wait(() => !!p.sim.campaignRuntime!.getFlag('obj:' + p.def.id + ':coord:B2'))) return;
+  p.move(
+    'D4',
+    [...units(p, 'droid'), ...units(p, 'rocket')].map((u) => u.id)
+  );
   order(p, 'D4', [guest.id]);
   p.move('B4', [tech[0].id], false);
   p.wait(() => !!p.sim.campaignRuntime!.getFlag('obj:' + p.def.id + ':coord:B4'));
@@ -124,7 +211,44 @@ function door(p: Pilot) {
   order(p, 'C3', [guest.id]);
   p.move('C3', [tech.id], false);
 }
+function lift(p: Pilot) {
+  const tech = units(p, 'engineer')[0];
+  if (tech) p.move('A4', [tech.id], false);
+}
+function shutters(p: Pilot) {
+  const guards = units(p)
+    .filter((u) => u.weapon && !u.flying)
+    .map((u) => u.id);
+  for (const [bolt, door] of [
+    ['B3', 'B4'],
+    ['C3', 'C4'],
+    ['D3', 'D4'],
+  ] as const) {
+    if (visited(p, door)) continue;
+    if (!p.move(bolt, guards)) return;
+    if (bolt === 'D3') {
+      if (!p.wait(() => !!p.sim.campaignRuntime!.getFlag('gb09:reverse'), 400)) return;
+      p.move('D4', guards);
+    }
+    if (!p.move(door, [holder(p)], false)) return;
+    if (!p.wait(() => visited(p, door), 400)) return;
+  }
+}
+function filterPlate(p: Pilot) {
+  p.move('E4', [holder(p)], false);
+  p.wait(() => !active(p), 550);
+}
+
 export const glassbonePilots: Pilots = {
+  'glassbone-01:deliver-medicine': medicine,
+  'glassbone-02:keep-pharmacies-open': openShops,
+  'glassbone-04:scan-archive-car': scan,
+  'glassbone-05:lab-and-doctrine': lab,
+  'glassbone-06:escort-pell-well': returnPell,
+  'glassbone-07:stop-black-car': siding,
+  'glassbone-09:lift-core': lift,
+  'glassbone-09:open-shutters': shutters,
+  'glassbone-09:handoff-filter-plate': filterPlate,
   'glassbone-03:recover-two-rib-loads': intercept,
   'glassbone-04:dock-node-records': archive,
   'glassbone-05:isolate-branches': witnesses,

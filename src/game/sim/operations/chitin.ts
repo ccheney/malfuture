@@ -1,17 +1,142 @@
-import { MAP_SIZE } from '../../../engine/math.js';
+import { TILE_SIZE } from '../../../engine/math.js';
 import type { SurveyGridCoord as Coord } from '../../campaign/types.js';
-import { UNITS } from '../../config.js';
 import { CRYSTAL_VIRIDIAN, getCrystalUnitValue } from '../../crystalSim.js';
-import type { SimUnitState } from '../../simulation.js';
-import { attach } from '../campaignFieldOps.js';
+import { chitinNests, deliveryAt, friendly, load, looseCrystal, takeLoad } from './chitinNests.js';
+import { chitinRescues } from './chitinRescues.js';
+import { spawnCrew } from './encounter.js';
+import { attach, detach } from '../campaignFieldOps.js';
 import { HARV_STATE } from '../harvesters.js';
-import type { OperationContext as Field, OperationGoals } from './types.js';
+import type { Field as World, OperationContext as Field, OperationGoals } from './types.js';
 
 type Marker = [Coord, string];
 const ground = (f: Field, c: Coord) => f.crew(c).filter((u) => !u.flying && !u.isBroodling);
 const held = (f: Field, c: Coord) => ground(f, c).length > 0 && !f.hostile(c, 10);
-const friendly = (u: SimUnitState) => u.team === 0 && u.hp > 0 && !u.dead && !u.isDecoy && !u.garrisonedIn;
 const fans = ['C4', 'A2', 'E2'] as const;
+
+export function chitinSetup(sim: World) {
+  const engine = sim.campaignRuntime!;
+  switch (engine.scenarioId) {
+    case 'chitin-01':
+      if (engine.difficulty === 'gentle') {
+        spawnCrew(sim, 1, 'C4', ['droid']);
+        spawnCrew(sim, 1, 'B4', ['droid']);
+      } else spawnCrew(sim, 1, 'C4', ['droid', 'droid']);
+      break;
+    case 'chitin-04':
+      spawnCrew(sim, 1, 'A2', ['droid']);
+      spawnCrew(sim, 1, 'C1', ['droid', 'droid']);
+      break;
+    case 'chitin-06':
+      spawnCrew(sim, 0, 'A4', ['engineer', 'droid', 'droid', 'tank', 'rocket', 'rocket']);
+      spawnCrew(sim, 0, 'B5', ['tank', 'tank', 'rocket', 'rocket', 'harvester']);
+      break;
+    case 'chitin-07':
+      for (const point of ['B5', 'D5'] as const)
+        spawnCrew(sim, 0, point, ['droid', 'droid', 'droid', 'droid', 'engineer', 'rocket']);
+      break;
+    case 'chitin-08':
+      for (const ledge of ['B4', 'D4'] as const)
+        spawnCrew(sim, 0, ledge, ['droid', 'droid', 'rocket', 'rocket', 'rocket', 'tank', 'engineer', 'gunship']);
+      spawnCrew(sim, 0, 'C5', ['tank']);
+      break;
+    case 'chitin-09':
+      spawnCrew(sim, 0, 'A4', ['tank', 'engineer', 'engineer', 'droid', 'droid', 'droid', 'droid']);
+      spawnCrew(sim, 1, 'E3', ['droid', 'droid']);
+      spawnCrew(sim, 1, 'E2', ['scout', 'droid']);
+      break;
+  }
+}
+
+function mend(f: Field) {
+  const { engine, sim } = f;
+  const wounded = sim.units.filter((u) => friendly(u) && engine.getFlag('stalker:' + u.id) && u.hp < u.maxHp);
+  for (const u of wounded) if (!engine.getFlag('ch01:wound:' + u.id)) engine.setFlag('ch01:wound:' + u.id, true);
+  const markers: Marker[] = [];
+  for (const c of ['A3', 'E3'] as const) {
+    if (!f.visited(c) && ground(f, c).some((u) => engine.getFlag('stalker:' + u.id) && u.hp >= u.maxHp)) f.visit(c);
+    if (!f.visited(c)) markers.push([c, 'Living green']);
+  }
+  const healed = sim.units.some((u) => friendly(u) && engine.getFlag('ch01:wound:' + u.id) && u.hp >= u.maxHp);
+  if (!markers.length && (healed || !wounded.length)) return true;
+  if (!markers.length) markers.push(['A3', 'Mend here'], ['E3', 'Mend here']);
+  f.guide('Visit both green patches with the search party. Let an injured Stalker mend completely.', '', markers);
+  return false;
+}
+
+function scan(f: Field) {
+  const ready = f.sim.buildings.some(
+    (b) => b.team === 0 && b.type === 'radar' && b.hp > 0 && (b.buildProgress ?? 1) >= 1 && !b.poweredOff
+  );
+  if (
+    ready &&
+    f.sim.reconZones.some(
+      (z) =>
+        z.team === 0 &&
+        fans.some((c) => {
+          const p = f.sim.map.campaign.cells[c].worldCenter;
+          return Math.hypot(z.x - p.x, z.z - p.z) <= z.radiusTiles * TILE_SIZE;
+        })
+    )
+  )
+    return true;
+  if (!ready) f.guide('Grow a Neural Cortex-Spire and keep it powered.', '', [['B4', 'Cortex-Spire']]);
+  else
+    f.guide(
+      'Use Pheromone Echolocation over a fan to find the covered air shafts.',
+      '',
+      fans.map((c) => [c, 'Scan shaft'])
+    );
+  return false;
+}
+
+function cathedral(f: Field) {
+  const powered =
+    !f.sim.teams[0].lowPower &&
+    f.sim.buildings.some(
+      (b) => b.team === 0 && b.type === 'tech' && b.hp > 0 && (b.buildProgress ?? 1) >= 1 && !b.poweredOff
+    );
+  if (powered && f.sim.strategy.getDoctrineBonuses?.(0)?.doctrineId) return true;
+  f.guide(powered ? 'Choose Bio-Vitrix Symbiosis or Hyper-Brood Swarm.' : 'Grow and power the Synapse Cathedral.', '', [
+    ['B5', powered ? 'Choose doctrine' : 'Cathedral'],
+  ]);
+  return false;
+}
+
+function takeBell(f: Field) {
+  const carrier = ground(f, 'A3').find((u) => u.type === 'droid' && !f.sim.legends.special(u.id));
+  if (!carrier) {
+    f.guide('Bring a Mantis Stalker to the concrete plate at A3.', '', [['A3', 'Stalker · take Bell']]);
+    return false;
+  }
+  attach(f.sim, carrier, 'Singularity Core');
+  f.visit('A3');
+  f.say('A3', 'The Bell is aboard. Eat a road ahead of the carrier.');
+  return true;
+}
+
+function handoff(f: Field) {
+  const { engine, sim } = f;
+  if (!engine.getFlag('ch09:receivers')) {
+    engine.setFlag('ch09:receivers', true);
+    spawnCrew(sim, 1, 'D5', ['droid', 'scout'], 'D3');
+    f.say('D3', 'The inspection party is coming up from the coal lift.');
+  }
+  const id = Number(engine.getFlag('cargo:unit'));
+  if (!id) {
+    f.guide('Send a Mantis Stalker to recover the Bell before heading to the mine ramp.', 'Carrier lost', []);
+    return false;
+  }
+  if (ground(f, 'E3').some((u) => u.id === id) && !f.hostile('E3', 13)) {
+    detach(sim, id);
+    f.visit('E3');
+    f.say('E3', 'The truck is here. The Bell is on the upper plate.');
+    return true;
+  }
+  f.guide('Drive the receivers off the upper plate. Bring the Bell carrier to E3.', '', [
+    ['E3', 'Clear ramp · deliver Bell'],
+  ]);
+  return false;
+}
 
 function ventilation(f: Field) {
   const { sim, engine } = f;
@@ -96,7 +221,6 @@ function wetHarness(f: Field) {
 }
 
 const beds = ['B2', 'D2', 'C4'] as const;
-const load = UNITS.harvester.cargoCapacity!;
 // Each staffed bed digests a load in parallel. Three stations can
 // finish a molt in one delivery. Two retain their partial feed.
 const perMolt = 3 * load;
@@ -105,25 +229,6 @@ const skinReports = [
   'The second skin catches on the hedge. Watch the east bed.',
   'Her eyes are open. She curled the left foot under.',
 ];
-
-// Receive the load before the Assimilator can turn it into income.
-// Leave the worker in its normal unloading cycle to preserve queued orders.
-function takeLoad(u: SimUnitState) {
-  const amount = u.cargo;
-  u.cargo = u.cargoValue = u.cargoViridian = u.cargoVoltaic = u.cargoStarfire = u.cargoVariant = 0;
-  return amount;
-}
-
-// Workers walking past the feed chute or a bed keep their cargo. Only
-// a move ending at the site is a deliberate direct delivery.
-function deliveryAt(f: Field, c: Coord) {
-  const { x, z } = f.sim.map.campaign.cells[c].worldCenter;
-  return f
-    .crew(c, 10, true)
-    .find(
-      (u) => u.type === 'harvester' && u.cargo > 0 && u.moveGoal && Math.hypot(u.moveGoal.x - x, u.moveGoal.z - z) <= 10
-    );
-}
 
 function molts(f: Field) {
   const { engine, sim } = f;
@@ -184,37 +289,6 @@ function molts(f: Field) {
 // separately on the paved crossings. Loose crystal survives on concrete
 // and participates in ordinary Grazer harvesting and save restoration.
 const lanes = ['B2', 'C4'] as const;
-function rootAmount(f: Field, c: (typeof lanes)[number]) {
-  const { sim, engine } = f;
-  const cs = sim.crystalSim;
-  const key = 'ch09:root:' + c;
-  const placed = engine.getFlag(key);
-  if (typeof placed === 'number') return cs.amount[placed];
-  const { tx, tz } = sim.map.campaign.cells[c].center;
-  for (let r = 0; r <= 3; r++)
-    for (let dz = -r; dz <= r; dz++)
-      for (let dx = -r; dx <= r; dx++) {
-        if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-        const i = (tz + dz) * MAP_SIZE + tx + dx;
-        if (
-          !sim.map.walkGrid[i] ||
-          cs.amount[i] ||
-          sim.pathfinder.buildingGrid[i] ||
-          sim.pathfinder.propGrid[i] ||
-          sim.crystalObstructGrid?.[i]
-        )
-          continue;
-        cs.amount[i] = c === 'B2' ? load : load * 2;
-        cs.variant[i] = CRYSTAL_VIRIDIAN;
-        cs.loose[i] = 1;
-        cs.growthScale[i] = 1;
-        cs._dirty = true;
-        engine.setFlag(key, i);
-        return cs.amount[i];
-      }
-  return null;
-}
-
 function graze(f: Field) {
   const { engine } = f;
   const carrier = engine.getFlag('cargo:unit');
@@ -227,7 +301,7 @@ function graze(f: Field) {
   }
   let open = false;
   for (const c of lanes) {
-    const left = rootAmount(f, c);
+    const left = looseCrystal(f, c, 'ch09:root:' + c, c === 'B2' ? load : load * 2);
     if (left === null) continue;
     if (left > 0) {
       markers.push([c, 'Graze · ' + left]);
@@ -259,7 +333,7 @@ function graze(f: Field) {
   const blocked = f.sim.units.some((u) => friendly(u) && u.type === 'harvester' && u.cargo >= u.cargoCapacity);
   if (blocked && !open) markers.push(['B5', 'Empty Grazer']);
   const text = !carrier
-    ? 'Recover the dropped Core with a ground unit.'
+    ? 'Recover the dropped Core with a Mantis Stalker.'
     : open
       ? 'Move the Core carrier onto a grazed crossing. Leave the nursery at B3 intact.'
       : f.visited('B2')
@@ -272,6 +346,23 @@ function graze(f: Field) {
 }
 
 export const chitinGoals: OperationGoals = {
+  ...chitinNests,
+  ...chitinRescues,
+  'chitin-01:reach-warm-spring': {
+    title: 'Take at least one of the original Stalkers past the survey guards to the spring.',
+    step(f) {
+      if (ground(f, 'C5').some((u) => f.engine.getFlag('stalker:' + u.id))) return true;
+      f.guide('Get an original Stalker to the spring. Fight through the pegs or go around the guards.', '', [
+        ['C5', 'Warm spring'],
+      ]);
+      return false;
+    },
+  },
+  'chitin-01:heal-on-green': { title: 'Mend the injured Stalkers on living green', step: mend },
+  'chitin-04:echo-shafts': { title: 'Grow a Cortex-Spire and scan the shafts', step: scan },
+  'chitin-05:power-cathedral': { title: 'Power the Cathedral and choose a doctrine', step: cathedral },
+  'chitin-09:take-bell-concrete': { title: 'Take the Bell with a Mantis Stalker', step: takeBell },
+  'chitin-09:handoff-mine-ramp': { title: 'Deliver the Bell to the upper plate', step: handoff },
   'chitin-04:capture-fans': { title: 'Put air through all three galleries', step: ventilation },
   'chitin-04:reach-wet-harness': { title: 'Escort Tik to the wet harness', step: wetHarness },
   'chitin-05:complete-three-molts': { title: 'Feed the heart through three molts', step: molts },

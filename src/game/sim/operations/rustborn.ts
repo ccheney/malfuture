@@ -1,7 +1,11 @@
 import { TILE_SIZE } from '../../../engine/math.js';
 import type { SurveyGridCoord } from '../../campaign/types.js';
 import { operationalSapper } from '../structureRepair.js';
-import type { OperationContext, OperationGoals } from './types.js';
+import { blockBay, launchSchool, schoolGoals } from './rustbornSchool.js';
+import { districtGoals, leasedLab } from './rustbornDistrict.js';
+import { spawnCrew } from './encounter.js';
+import { addWreck, driver, nameDriver, near, surveyCar, touristRoad } from './rustbornRoad.js';
+import type { Field, OperationContext, OperationGoals } from './types.js';
 
 type Marker = [SurveyGridCoord, string];
 
@@ -159,6 +163,10 @@ function contractWeight(ctx: OperationContext) {
   }
   for (const id of released) labelCarrier(ctx, id, 0);
   if (delivered) {
+    if (weighed < 6 && weighed + delivered >= 6 && weighed + delivered < target) {
+      spawnCrew(sim, 1, 'D1', engine.difficulty === 'hard' ? ['scout', 'scout'] : ['scout'], 'C4');
+      say('C4', 'Incoming from the footbridge. Keep the scales clear.');
+    }
     weighed += delivered;
     engine.setCounter('rb03:weighed', weighed);
     visit('C4');
@@ -216,7 +224,8 @@ function contractWeight(ctx: OperationContext) {
   return false;
 }
 
-function captureDrums({ sim, engine, state, guide, crew, hostile, visit, say }: OperationContext) {
+function captureDrums(ctx: OperationContext) {
+  const { sim, engine, state, guide, visit, say } = ctx;
   if (!state.flags['rb04:ping']) {
     const radar =
       !sim.teams[0].lowPower &&
@@ -254,10 +263,15 @@ function captureDrums({ sim, engine, state, guide, crew, hostile, visit, say }: 
     engine.setFlag('rb04:ping', true);
     say('B4', 'Both booths are empty. Take the drums together.');
   }
+  return drums(ctx);
+}
+function drums({ engine, state, guide, crew, hostile, visit, say }: OperationContext, crossing = false) {
   const markers: Marker[] = [];
   let blocked = false;
   for (const coord of ['B3', 'D3'] as const) {
-    const operators = crew(coord).filter((u) => u.boardTargetId == null && (u.empTimer ?? 0) <= 1.5);
+    const operators = crew(coord).filter(
+      (u) => !state.flags['rb04:house:' + u.id] && u.boardTargetId == null && (u.empTimer ?? 0) <= 1.5
+    );
     const staffed =
       operators.some((u) => operationalSapper(u) || u.type === 'towrig') ||
       operators.filter((u) => u.type === 'droid').length >= 2;
@@ -278,13 +292,125 @@ function captureDrums({ sim, engine, state, guide, crew, hostile, visit, say }: 
     );
     return false;
   }
+  if (crossing) return true;
   visit('B3');
   visit('D3');
   say('C3', 'Both drums locked. The span is level for Sunday’s houses.');
   return true;
 }
 
+function crossSpan(ctx: OperationContext) {
+  const { sim, engine, state, guide, crew, visit, say } = ctx;
+  const count = state.counters['rb04:lots'] ?? 0;
+  const key = 'rb04:lot:' + count;
+  let house = driver(sim, key);
+  if (!house && state.flags[key]) {
+    engine.setFlag('rb04:house_lost', true);
+    return false;
+  }
+  if (!drums(ctx, true)) {
+    if (house?.moveGoal) sim.issueStop(house.id);
+    return false;
+  }
+  if (!house) {
+    if (!crew('C3').some((u) => u.category === 'vehicle' && !state.flags['rb04:house:' + u.id])) {
+      guide('Keep both drums staffed. Send a pace vehicle onto the free span to call the houses.', count + '/3 lots', [
+        ['C3', 'Pace vehicle'],
+      ]);
+      return false;
+    }
+    [house] = spawnCrew(sim, 0, 'A3', ['towrig']);
+    if (!house) return false;
+    nameDriver(sim, key, house, count === 2 ? 'Sunday' : 'House lot ' + (count + 1));
+    engine.setFlag('rb04:house:' + house.id, true);
+    say('A3', 'Lot ' + (count + 1) + ' on the road. Keep the lift drums down.');
+    if (count === 1) spawnCrew(sim, 1, 'B2', ['scout'], 'B3');
+    if (count === 2 && engine.difficulty !== 'gentle') spawnCrew(sim, 1, 'E2', ['scout'], 'D3');
+  }
+  if (near(sim, house, 'C3')) {
+    if (!engine.getFlag(key + ':mid')) engine.setFlag(key + ':mid', true);
+    visit('C3');
+  }
+  const dest = engine.getFlag(key + ':mid') ? 'E1' : 'C3';
+  const reached = dest === 'E1' && near(sim, house, dest);
+  if (reached) {
+    engine.setCounter('rb04:lots', count + 1);
+    say(
+      'E1',
+      count === 2 ? 'Sunday’s across. The kitchen door is open.' : 'Another row of kitchen lights on the far bank.'
+    );
+    if (count === 2) visit('E1');
+    return count === 2;
+  }
+  const p = sim.map.campaign.cells[dest].worldCenter;
+  if (house.state === 'IDLE' || !house.moveGoal || Math.hypot(house.moveGoal.x - p.x, house.moveGoal.z - p.z) > 10)
+    sim.issueMove(house.id, p.x, p.z);
+  guide('Keep both drums down for all three lots. Defend the crews as the houses cross.', count + '/3 lots', [
+    ['B3', 'West drum'],
+    ['D3', 'East drum'],
+    [dest, 'House lot ' + (count + 1)],
+  ]);
+  return false;
+}
+
+export function rustbornSetup(sim: Field) {
+  const engine = sim.campaignRuntime!;
+  switch (engine.scenarioId) {
+    case 'rustborn-08':
+      spawnCrew(sim, 0, 'B4', ['mcv']);
+      launchSchool(sim);
+      break;
+    case 'rustborn-09':
+      blockBay(sim);
+      break;
+    case 'rustborn-05':
+      leasedLab(sim);
+      break;
+    case 'rustborn-06': {
+      const school = sim.units.find((u) => u.team === 0 && u.type === 'towrig');
+      const [kitchen] = spawnCrew(sim, 0, 'E3', ['towrig', 'droid']);
+      if (school) nameDriver(sim, 'rb06:school', school, 'School');
+      if (kitchen) nameDriver(sim, 'rb06:sunday', kitchen, 'Sunday');
+      break;
+    }
+    case 'rustborn-07':
+      spawnCrew(sim, 0, 'A5', ['scout', 'scout', 'towrig']);
+      break;
+    case 'rustborn-01':
+      addWreck(sim, 'rb01:wreck', 'D4');
+      spawnCrew(sim, 1, 'C2', ['droid']);
+      break;
+    case 'rustborn-03':
+      spawnCrew(sim, 1, 'D1', ['droid']);
+      break;
+    case 'rustborn-04':
+      spawnCrew(sim, 1, 'D2', ['droid']);
+      break;
+  }
+  // Idle automated Tow-Rigs would otherwise leave their posts to fetch
+  // wrecks or return to the Yard partway through an occupied crossing.
+  if (['rustborn-04', 'rustborn-07'].includes(engine.scenarioId))
+    sim.setUnitStance(
+      sim.units.filter((u) => u.team === 0 && u.type === 'towrig').map((u) => u.id),
+      'hold'
+    );
+}
+
 export const rustbornGoals: OperationGoals = {
+  ...districtGoals,
+  ...schoolGoals,
+  'rustborn-01:tow-survey-wreck': {
+    title: 'Hook the survey wreck with the Tow-Rig. Bring both vehicles back to the garage.',
+    step: surveyCar,
+  },
+  'rustborn-02:escort-three-trucks': {
+    title: 'Open the road, guide three paying trucks to the gate and recover the town sign.',
+    step: touristRoad,
+  },
+  'rustborn-04:cross-town-free-span': {
+    title: 'Hold both drums while the three lots of houses cross.',
+    step: crossSpan,
+  },
   'rustborn-01:meet-number-nine': {
     title: 'Slip past the toll gang and take the driver’s bell rubbing through the Nine cut.',
     step: meetNine,

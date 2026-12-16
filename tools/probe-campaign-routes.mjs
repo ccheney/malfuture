@@ -7,6 +7,7 @@
  * This is a pacing diagnostic. A win is not proof that the mission's story played.
  */
 import { parseArgs } from 'node:util';
+import { campaignRival } from '../src/game/campaign/runtime/opposition.js';
 import { runPilot } from './campaign/runPilot.js';
 import { WATCHES } from '../src/game/campaign/runtime/fieldRules.js';
 import { MAP_SIZE, clamp } from '../src/engine/math.js';
@@ -32,13 +33,6 @@ const { difficulty } = values;
 const ai = { gentle: 'easy', standard: 'normal', hard: 'hard' };
 if (!Object.hasOwn(ai, difficulty) || positionals.length > 1)
   throw new Error('Expected one optional mission ID and --difficulty=gentle, standard or hard');
-const rivals = {
-  ironbloom: 'aurelia',
-  glassbone: 'chitin',
-  chitin: 'glassbone',
-  aurelia: 'rustborn',
-  rustborn: 'aurelia',
-};
 const construction = {
   'ironbloom-07:power-halls': ['relay_pylon', 'relay_pylon'],
   'chitin-07:establish-twin-nests': ['refinery'],
@@ -109,10 +103,10 @@ function probe(mission) {
   const sim = new Simulation(map, {
     seed,
     playerFaction: command,
-    aiFaction: rivals[command],
+    aiFaction: campaignRival(mission.id, command),
     difficulty: ai[difficulty],
     localTeam: 0,
-    enableAI: true,
+    enableAI: false,
     campaignScenario: { ...scenario, difficulty },
   });
   attachCampaignChapterRoster(

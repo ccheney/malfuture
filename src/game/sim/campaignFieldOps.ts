@@ -14,7 +14,17 @@ const live = (u: Unit) => u.team === 0 && !u.dead && !u.isDecoy && u.hp > 0;
 const fieldUnit = (u: Unit) => live(u) && !UNITS[u.type]?.flying && u.type !== 'harvester' && u.type !== 'salvager';
 // A Legend escorts the Bell. Assign cargo to the detachment so a guest
 // disabling or recalling the squad never silently takes the carrier role.
-const carrierEligible = (sim: Field, u: Unit) => fieldUnit(u) && !sim.legends.special(u.id);
+const relayCarriers: Readonly<Record<string, readonly [string, string]>> = {
+  'ironbloom-09': ['droid', 'K-9 Striker'],
+  'glassbone-09': ['engineer', 'Gyro-Node'],
+  'aurelia-09': ['skimmer', 'skimmer'],
+  'rustborn-09': ['scout', 'Technical'],
+  'chitin-09': ['droid', 'Mantis Stalker'],
+};
+function carrierEligible(sim: Field, u: Unit) {
+  const required = relayCarriers[sim.campaignRuntime!.scenarioId];
+  return fieldUnit(u) && !u.garrisonedIn && !sim.legends.special(u.id) && (!required || u.type === required[0]);
+}
 const distance = (u: Point, p: Point) => Math.hypot(u.x - p.x, u.z - p.z);
 const notice = (sim: Field, line: string, p: Point) => sim.pushAlert?.('campaign', line, p.x, p.z, 0);
 
@@ -73,7 +83,7 @@ export function attach(sim: Field, carrier: Unit, label: string) {
   if (label === 'Medicine')
     e.setFlag('glassbone.m1.packet_carrier_color', carrier.id === e.getFlag('bike:yellow') ? 'yellow' : 'blue');
 }
-function detach(sim: Field, unitId: number) {
+export function detach(sim: Field, unitId: number) {
   const e = sim.campaignRuntime!;
   e.setAttachedParcel('carrier_' + unitId, null);
   e.setFlag('campaign:named_unit:' + unitId, String(e.getFlag('cargo:previous') ?? ''));
@@ -98,7 +108,8 @@ export function followCargo(sim: Field, state: State) {
   if (id) {
     detach(sim, id);
     engine.setFlag('cargo:dropped', true);
-    notice(sim, label + ' dropped · send a ground unit to recover it', point);
+    const crew = relayCarriers[engine.scenarioId]?.[1] ?? 'ground unit';
+    notice(sim, label + ' dropped · send a ' + crew + ' to recover it', point);
   }
   const replacement = sim.units.find((u) => carrierEligible(sim, u) && distance(u, point) <= 5.5);
   if (replacement) {

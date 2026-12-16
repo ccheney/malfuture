@@ -334,8 +334,10 @@ const shortcuts: Readonly<Record<string, string>> = {
   'glassbone-04': 'West post staffed · +20s per circuit',
   'glassbone-06': 'Dart can survey solo',
   'chitin-04': 'Opens the union lift',
+  'aurelia-02': '15 more seconds of reserve heat',
   'aurelia-03': 'Two battery liners',
   'aurelia-04': 'Board at any stop',
+  'aurelia-05': 'Luggage lift for the last train',
   'aurelia-06': 'West survey photo',
   'aurelia-08': 'Both stairways open',
   'rustborn-01': 'Cross the bridge solo',
@@ -350,7 +352,11 @@ export interface SideJobStory {
   rewardGrantedNow: boolean;
   grant: Grant;
 }
-export function sideJobStory(id: string, flags: Readonly<Record<string, unknown>>): SideJobStory | undefined {
+export function sideJobStory(
+  id: string,
+  flags: Readonly<Record<string, unknown>>,
+  difficulty = 'standard'
+): SideJobStory | undefined {
   if (!Object.hasOwn(offers, id)) return;
   const [speaker, request, grant, reply, missed]: Entry = offers[id as CampaignMissionId];
   let thanks = reply;
@@ -365,6 +371,8 @@ export function sideJobStory(id: string, flags: Readonly<Record<string, unknown>
           : grant.vitrix
             ? `+${grant.vitrix} Vitrix`
             : `+${grant.alloy} Alloy`;
+  if (id === 'ironbloom-06' && difficulty !== 'gentle' && !flags['ib06:second'])
+    reward += ' · Send the eastern clutch home before it attacks';
   if (shortcuts[id]) reward += ' · ' + shortcuts[id];
   if (id === 'ironbloom-01') reward += ' · Laundry gate marked tomorrow';
   if (id === 'glassbone-02') {

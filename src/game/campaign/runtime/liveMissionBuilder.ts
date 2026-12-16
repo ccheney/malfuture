@@ -10,6 +10,7 @@
  * zero DOM, storage, fs, net, engine/render, ui, factionLore, or i18n imports.
  */
 
+import { operationLosses } from './operationLosses.js';
 import { sideJobStory } from './sideJobStories.js';
 import { operationGoals } from '../../sim/operations/index.js';
 import { WATCHES, isDelivery } from './fieldRules.js';
@@ -46,6 +47,8 @@ export interface CampaignWorldMarker {
   readonly label: string;
   readonly sublabel: string;
   readonly tone: CampaignWorldMarkerTone;
+  /** Raise labels above tall mission structures so they remain clickable. */
+  readonly height?: number;
   readonly urgent: boolean;
 }
 
@@ -302,12 +305,25 @@ export function buildLiveCampaignScenarioDef(
     const goal = operationGoals[objective.id];
     if (goal) describe(objective.id, goal.title);
   }
+  if (mission.id === 'ironbloom-03') {
+    const id = 'ironbloom-03:preserve-weigh-office';
+    objectiveOverrides[id] = {
+      ...objectiveOverrides[id],
+      failWhen: { kind: 'flag_equals', flag: 'ib03:office_lost', value: true },
+      failMissionOnFail: false,
+    };
+  }
   if (mission.id === 'ironbloom-08')
     describe(
       'ironbloom-08:shear-third-rod',
       'Reach the old cab first to save Venn. Going straight to the third rod will cost him his life.',
       ['E2', 'E3']
     );
+  if (mission.id === 'aurelia-04')
+    describe('aurelia-04:scan-deed-office', 'Build the Orbital Telemetry Spire for the tollhouse inquiry.');
+  if (mission.id === 'aurelia-05')
+    describe('aurelia-05:fit-platforms', 'Build the Executive R&D Nexus for the Ringline.');
+  if (mission.id === 'aurelia-06') describe('aurelia-06:launch-starshields', 'Build the Orbital Starshield Port.');
   if (mission.id === 'aurelia-07')
     describe(
       'aurelia-07:build-sovereign-spire',
@@ -340,8 +356,14 @@ export function buildLiveCampaignScenarioDef(
       'rustborn-01:tow-survey-wreck',
       'Hook the survey wreck with the Tow-Rig. Bring both vehicles back to the garage.'
     );
-  if (mission.id === 'chitin-01')
+  if (mission.id === 'chitin-01') {
     describe('chitin-01:heal-on-green', 'Mend the injured Stalkers on both patches of living crystal.');
+    describe('chitin-01:reach-warm-spring', operationGoals['chitin-01:reach-warm-spring'].title, ['C5']);
+  }
+  if (mission.id === 'chitin-02')
+    describe('chitin-02:graft-nursery', 'Graft the Vitrix Bio-Sac, Assimilator and Larval Incubator.');
+  if (mission.id === 'rustborn-02')
+    describe('rustborn-02:open-turnout', 'Build the Diesel Dynamo Stack, Slag & Ore Crusher and Junk-Forge Barracks.');
   if (mission.index === 2 && mission.economy.basePreset === 'yard') {
     initialFlags['ch2:has_power'] = false;
     initialFlags['ch2:has_refinery'] = false;
@@ -389,10 +411,16 @@ export function buildLiveCampaignScenarioDef(
       : [];
 
   const defeatRules: CampaignOutcomeRuleDef[] = [
+    ...operationLosses(mission.id),
     {
       id: `${mission.id}:defeat:forces-lost`,
       priority: 20,
-      reason: mission.retry.defeatConditions[0] ?? 'All friendly forces lost',
+      reason:
+        mission.id === 'glassbone-08'
+          ? 'Loss of both Gyro-Nodes'
+          : mission.id === 'ironbloom-01'
+            ? mission.retry.defeatConditions[0]
+            : 'Loss of all friendly forces',
       when: { kind: 'flag_equals', flag: 'campaign:all_friendly_lost', value: true },
     },
   ];
@@ -626,12 +654,25 @@ export function collectCampaignWorldMarkers(
     tone: CampaignWorldMarkerTone,
     urgent: boolean
   ) => {
-    const pos = resolveCampaignCellWorldCenter(map, coord);
+    let pos = resolveCampaignCellWorldCenter(map, coord);
+    let height: number | undefined;
+    if (engine.scenarioId === 'ironbloom-06' && id.startsWith('stage:ironbloom-06:clear-loaders:')) {
+      if (coord === 'B3' || coord === 'D3') {
+        height = 5.25;
+        sublabel = '';
+      } else {
+        label = sublabel.toUpperCase();
+        sublabel = '';
+      }
+      const x = state.flags['ib06:site:' + coord + ':x'],
+        z = state.flags['ib06:site:' + coord + ':z'];
+      if (typeof x === 'number' && typeof z === 'number') pos = { x, z };
+    }
     if (!pos) return;
     const key = `${coord}:${tone}`;
     if (seenCoords.has(key)) return;
     seenCoords.add(key);
-    markers.push({ id, coord, x: pos.x, z: pos.z, label, sublabel, tone, urgent });
+    markers.push({ id, coord, x: pos.x, z: pos.z, label, sublabel, tone, urgent, ...(height ? { height } : {}) });
   };
 
   // Tailored progressive street-level guidance for Ironbloom 01 ("Six minutes past")

@@ -2,6 +2,9 @@ import { TILE_SIZE } from '../../../engine/math.js';
 import type { SurveyGridCoord } from '../../campaign/types.js';
 import { getStarshieldPositions } from '../buildingsAndPowers.js';
 import { absorbPersonalShield } from '../factionMechanics.js';
+import { aureliaWatches } from './aureliaWatches.js';
+import { shoreGoals } from './aureliaShore.js';
+import { placeObjective, spawnCrew } from './encounter.js';
 import { operationalSapper } from '../structureRepair.js';
 import type { OperationContext, OperationGoals } from './types.js';
 
@@ -30,7 +33,19 @@ function fillReserve(c: OperationContext) {
   const price = (6 - liners) * cellPrice;
   const stripBed = crew('C3').length >= 2;
   const paid = atReserve.length >= 2 && bank.credits >= price;
-  if (atReserve.length && (paid || stripBed)) {
+  // Paying for the shortfall recalls the convoy without a fight. Sending
+  // it through the bed instead means holding the gate against the brood.
+  if (atReserve.length && !paid && stripBed && !state.flags['reserve:released']) {
+    engine.setFlag('reserve:released', true);
+    spawnCrew(sim, 1, 'C4', engine.difficulty === 'hard' ? ['droid', 'droid', 'droid'] : ['droid', 'droid'], 'C3');
+    say('C3', 'The brood is carrying its young. Hold the gate or recall the convoy at the reserve.');
+  }
+  const hold =
+    atReserve.length && stripBed && !c.hostile('C3', 14)
+      ? (state.counters['reserve:gate'] ?? 0) + Math.round(c.dt * 1000)
+      : 0;
+  if (hold !== (state.counters['reserve:gate'] ?? 0)) engine.setCounter('reserve:gate', hold);
+  if (atReserve.length && (paid || hold >= 15000)) {
     if (paid) bank.credits -= price;
     engine.setFlag('aurelia.m3_last_garden_standing', paid);
     engine.setFlag('aurelia.m3_early_recall', paid);
@@ -56,7 +71,7 @@ function fillReserve(c: OperationContext) {
   }
   guide(
     'Post two at C1 to spend ' + price + ' Vitrix. Liners cut the bill. One at C1 and two at C3 strip the last garden.',
-    liners + ' / 6 cells',
+    hold ? Math.ceil((15000 - hold) / 1000) + ' s to load' : liners + ' / 6 cells',
     marks
   );
   return false;
@@ -67,8 +82,63 @@ function fillReserve(c: OperationContext) {
 // instead, keeping the Auditor off the exposed toll islands.
 const tolls = ['A3', 'C3', 'E3', 'E4'] as const;
 const stopMs = 45000;
+function printDeed(c: OperationContext, coord: SurveyGridCoord) {
+  const { sim, state, engine, guide } = c;
+  const press = engine.getFlag('deed:press');
+  if (press && (sim.buildingById.get(Number(press))?.hp ?? 0) <= 0) {
+    engine.setFlag('deed:lost', true);
+    return false;
+  }
+  const crew = c.crew(coord).some((u) => !u.flying);
+  const hostile = c.hostile(coord, 14);
+  const duration = Math.round(c.dt * 1000);
+  const previous = state.counters['deed:print'] ?? 0;
+  const progress = previous + (crew && !hostile ? duration : 0);
+  if (progress !== previous) engine.setCounter('deed:print', progress);
+  const lost = !crew && hostile ? (state.counters['deed:theft'] ?? 0) + duration : 0;
+  if (lost !== (state.counters['deed:theft'] ?? 0)) engine.setCounter('deed:theft', lost);
+  if (lost >= 30000) engine.setFlag('deed:lost', true);
+  if (previous < 5000 && progress >= 5000) {
+    const from = coord === 'A3' ? 'A4' : coord === 'C3' ? 'C4' : 'E5';
+    spawnCrew(sim, 1, from, engine.difficulty === 'hard' ? ['scout', 'scout'] : ['scout'], coord);
+    c.say(coord, 'The road company wants the plates back. Keep the printing office covered.');
+  }
+  if (progress >= 90000) {
+    engine.setFlag('aurelia.m4_deed_office_printed', true);
+    c.say(coord, 'One coin. Gale signed for both sides. Sunday is across.');
+    return true;
+  }
+  guide(
+    lost
+      ? 'Drive the road company off the plates.'
+      : press
+        ? 'Guard the deed vault while Sunday crosses the free span.'
+        : 'Guard the printing office while Sunday crosses the free span.',
+    lost ? Math.ceil((30000 - lost) / 1000) + ' s until seizure' : Math.ceil((90000 - progress) / 1000) + ' s to print',
+    [[coord, 'Guard printing office']]
+  );
+  return false;
+}
+
+function visitedToll(c: OperationContext) {
+  if (c.visited('E2')) return true;
+  if ((c.crew('E2').some((u) => !u.flying) && !c.hostile('E2')) || c.crew('D2').some(operationalSapper)) {
+    c.visit('E2');
+    c.say('E2', 'Tollhouse open. The printing office is calling at four booths.');
+    return true;
+  }
+  c.guide('Clear the tollhouse at E2 or send an Auditor to the petition window at D2.', 'Tollhouse closed', [
+    ['E2', 'Clear tollhouse'],
+    ['D2', 'Auditor · petition'],
+  ]);
+  return false;
+}
+
 function impound(c: OperationContext) {
   const { engine, state, crew, guide, visit, say } = c;
+  const printing = state.flags['deed:printing'];
+  if (typeof printing === 'string') return printDeed(c, printing as SurveyGridCoord);
+  if (!visitedToll(c)) return false;
   const elapsed = state.counters['deed:route_ms'] ?? 0;
   const stop = Math.floor(elapsed / stopMs) % tolls.length;
   const diverted = crew('C4').filter((u) => !u.flying && u.type !== 'engineer').length >= 2;
@@ -91,9 +161,11 @@ function impound(c: OperationContext) {
     if (diverted) visit('C4');
     engine.setFlag('aurelia.m4_deed_stop_boarded', tolls.indexOf(coord) + 1);
     engine.setFlag('aurelia.m4_cold_store_drain_photo', manifest);
-    engine.setFlag('aurelia.m4_deed_office_printed', true);
-    say(coord, 'One coin. Gale signed for both sides.');
-    return true;
+    engine.setFlag('deed:printing', coord);
+    const vault = placeObjective(c.sim, 0, 'silo', coord);
+    if (vault) engine.setFlag('deed:press', vault.id);
+    say(coord, 'The Auditor is aboard. Guard the certified copy.');
+    return printDeed(c, coord);
   }
   if (!held) engine.setCounter('deed:route_ms', elapsed + Math.round(c.dt * 1000));
   const next = tolls[(stop + 1) % tolls.length];
@@ -130,6 +202,26 @@ function survey(c: OperationContext) {
   if (recovered && !state.flags['aurelia.m6_starshield_recovered']) {
     engine.setFlag('aurelia.m6_starshield_recovered', true);
     say('C4', 'Both stages back on the mount.');
+  }
+  const mount = pads[0];
+  if (
+    mount &&
+    !state.flags['survey:objection'] &&
+    ['building_sat', 'ready_to_launch'].includes(mount.rocketStage ?? '')
+  ) {
+    engine.setFlag('survey:objection', true);
+    const force = spawnCrew(sim, 1, 'C2', engine.difficulty === 'hard' ? ['scout', 'droid'] : ['scout']);
+    for (const unit of force) sim.issueMove(unit.id, mount.x, mount.z, { attackMove: true });
+    say('C4', 'The appraisers are contesting the launch. Protect the mount.');
+  }
+  if (mount && !state.flags['survey:launch'] && sat.launchingRockets.length) {
+    engine.setFlag('survey:launch', true);
+    if (engine.difficulty !== 'gentle') {
+      const power = sim.buildings.find((b) => b.team === 0 && b.hp > 0 && b.type === 'power') ?? mount;
+      const force = spawnCrew(sim, 1, 'A5', ['droid', 'droid']);
+      for (const unit of force) sim.issueMove(unit.id, power.x, power.z, { attackMove: true });
+      say('A5', 'The freight shed party is heading for the power feed.');
+    }
   }
   const photographed = new Set(squares.filter(visited));
   if (sideJobDone(c) && !photographed.has('A3')) {
@@ -220,17 +312,43 @@ function ferry(c: OperationContext) {
   const bridge = crew('D4').some((u) => !u.flying && u.type !== 'engineer');
   const pass = sideJobDone(c);
   const marks: Mark[] = [];
+  let papers = false;
   for (const coord of ['C1', 'E3'] as const) {
     if (visited(coord)) continue;
-    const clerk = crew(coord).find((u) => operationalSapper(u) && (engine.getFlag('flight:' + u.id) || bridge || pass));
-    if (!clerk) {
-      marks.push([coord, 'Auditor · ' + sim.map.campaign.cells[coord].name]);
+    // The normal capture command transfers the building and consumes the
+    // Auditor. Record an air clearance before that unit leaves the field.
+    const key = 'office:' + coord;
+    const id = engine.getFlag(key);
+    const office = sim.buildingById.get(Number(id));
+    const clerk = crew(coord, 24).find((u) => operationalSapper(u) && engine.getFlag('flight:' + u.id));
+    if (clerk && !engine.getFlag(key + ':air')) engine.setFlag(key + ':air', true);
+    const byAir = Boolean(engine.getFlag(key + ':air'));
+    let signed = !!office && office.hp > 0 && office.team === 0 && (byAir || bridge || pass);
+    if (id !== undefined && (!office || office.hp <= 0)) {
+      // A gunship or the player's own escort may have destroyed the spire.
+      // The local duplicate requires a fresh, cleared clerk in person.
+      const archive = coord === 'C1' ? 'B1' : 'D3';
+      signed = crew(archive).some((u) => operationalSapper(u) && (bridge || pass || engine.getFlag('flight:' + u.id)));
+      if (!signed) {
+        papers = true;
+        marks.push([archive, 'Auditor · backup record']);
+        continue;
+      }
+    } else if (id === undefined) {
+      // Older checkpoints predate the capturable office footprints.
+      signed = crew(coord).some((u) => operationalSapper(u) && (bridge || pass || engine.getFlag('flight:' + u.id)));
+    }
+    if (!signed) {
+      marks.push([
+        coord,
+        office?.team === 0 ? 'Staff lift for clearance' : 'Auditor · ' + sim.map.campaign.cells[coord].name,
+      ]);
       continue;
     }
     visit(coord);
     if (!engine.getFlag('aurelia.m8_capture_order'))
       engine.setFlag('aurelia.m8_capture_order', coord === 'C1' ? 'fleet_then_record' : 'record_then_fleet');
-    if (!engine.getFlag('flight:' + clerk.id)) engine.setFlag('aurelia.m8_grounded_stair_fallback_used', true);
+    if (!byAir) engine.setFlag('aurelia.m8_grounded_stair_fallback_used', true);
     say(coord, coord === 'C1' ? 'Fleet signature secured.' : 'Record released the original.');
   }
   if (!marks.length) return true;
@@ -242,11 +360,13 @@ function ferry(c: OperationContext) {
       ? 'Fly at least eight tiles from takeoff. Unload the Auditors on clear ground and send them into the offices.'
       : !staffed
         ? 'Train a replacement Hostile Auditor at the Security Chassis Bay.'
-        : pass
-          ? 'The portrait pass opens both stairways. Send an Auditor to each office.'
-          : bridge
-            ? 'Keep the lift staffed while Auditors enter the offices.'
-            : 'Fly Auditors at least eight tiles by Halo Barge, then walk them into both offices. Or guard the lift at D4.',
+        : papers
+          ? 'Office lost. Bring an Auditor to the backup record by air, lift or portrait pass.'
+          : pass
+            ? 'The pass opens both stairs. Capture each office’s Telemetry Spire with an Auditor.'
+            : bridge
+              ? 'Keep the lift staffed. Capture each office’s Telemetry Spire with an Auditor.'
+              : 'Fly Auditors eight tiles by Halo Barge or staff D4. Capture both Telemetry Spires with the Auditors.',
     count + ' / 2 signatures',
     marks
   );
@@ -271,6 +391,7 @@ function projectors(c: OperationContext) {
       const donor = party.find(
         (u) =>
           !sim.legends.special(u.id) &&
+          !operationalSapper(u) &&
           (u.maxShieldHp ?? 0) > 0 &&
           (u.shieldHp ?? 0) >= (u.maxShieldHp ?? 0) * 0.5 &&
           (auditor || (framed && photo.shields.some(([id]) => u.id === id)))
@@ -296,12 +417,14 @@ function projectors(c: OperationContext) {
 }
 
 export const aureliaGoals: OperationGoals = {
+  ...aureliaWatches,
+  ...shoreGoals,
   'aurelia-03:fill-six-cells': {
     title: 'Fill six cells without stripping the last garden, or release the convoy.',
     step: fillReserve,
   },
   'aurelia-04:impound-deed-office': {
-    title: 'Intercept the deed trailer and board it with a Hostile Auditor.',
+    title: 'Open the tollhouse, board the deed trailer with an Auditor and guard the print.',
     step: impound,
   },
   'aurelia-06:survey-three-squares': {

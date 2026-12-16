@@ -13,6 +13,7 @@ import { syncFogMemory } from '../fogMemory.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer, isIonStormActive } from '../visibilityHelpers.js';
 import { PROP_HASH_CELL } from './propsAndCraters.js';
 import { getStarshieldPositions } from './buildingsAndPowers.js';
+import { revealQuarryCameras } from './operations/quarry.js';
 import { initCampaignStartingForces, isCampaignSim } from './campaignMissionRuntime.js';
 import { forEachIntactPropInCellRange } from './simHelpers.js';
 
@@ -62,6 +63,8 @@ function revealHomeDistrict(sim: Simulation, fog: SimFog, teamId: number) {
 function revealSharedTeamVision(sim: Simulation, fog: SimFog, teamId: number, fallbackSingleSat: boolean): void {
   revealTeamInfluence(sim, fog, teamId);
   revealHomeDistrict(sim, fog, teamId);
+  if (teamId === 0 && sim.campaignRuntime?.scenarioId === 'ironbloom-06' && isCampaignSim(sim))
+    revealQuarryCameras(sim, fog);
   if (sim.orbitalSats && sim.orbitalSats.length > 0) {
     for (let t = 0; t < sim.orbitalSats.length; t++) {
       const sat = sim.orbitalSats[t];

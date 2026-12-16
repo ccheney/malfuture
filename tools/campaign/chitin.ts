@@ -66,11 +66,13 @@ function escort(p: Pilot) {
     if (!p.wait(() => !!carrier())) return;
   }
   const escort = squad(p).filter((u) => u.id !== carrier());
+  const flap = escort.find((u) => u.type === 'engineer') ?? escort[0];
+  if (!flap) return;
   p.move(
-    'C2',
-    escort.map((u) => u.id),
-    false
+    'C1',
+    escort.filter((u) => u !== flap).map((u) => u.id)
   );
+  p.move('C2', [flap.id], false);
   p.move('C1', [carrier()], false);
 }
 
@@ -135,7 +137,206 @@ function crossing(p: Pilot) {
   move('B2', [carrier], false);
 }
 
+const done = (p: Pilot) => p.sim.campaignRuntime!.getFlag('obj:' + p.def.id + ':done') === true;
+const fighters = (p: Pilot) =>
+  squad(p)
+    .filter((u) => u.weapon)
+    .map((u) => u.id);
+
+function lure(p: Pilot) {
+  const stalkers = squad(p).filter((u) => u.type === 'droid');
+  if (stalkers.length < 2) {
+    p.sim.queueProduction(0, 'droid', 'droid');
+    p.wait(() => squad(p).filter((u) => u.type === 'droid').length >= 2);
+    return;
+  }
+  send(p, 'A1', [stalkers[0].id]);
+  send(p, 'E2', [stalkers[1].id]);
+  send(
+    p,
+    'B3',
+    fighters(p).filter((id) => id !== stalkers[0].id && id !== stalkers[1].id)
+  );
+  for (let i = 0; i < 3; i++) p.sim.queueProduction(0, 'droid', 'droid');
+  p.wait(() => {
+    if (p.sim.tick % 80 === 0) {
+      const available = fighters(p).filter(
+        (id) =>
+          (id !== stalkers[0].id || !!p.sim.campaignRuntime!.getFlag('obj:' + p.def.id + ':coord:A1')) &&
+          (id !== stalkers[1].id || !!p.sim.campaignRuntime!.getFlag('obj:' + p.def.id + ':coord:E2'))
+      );
+      const pt = p.map.campaign.cells.B3.worldCenter;
+      p.sim.issueMove(available, pt.x, pt.z, { attackMove: true });
+    }
+    return done(p);
+  }, 2600);
+}
+
+function rescue(p: Pilot, from: Coord, to: Coord, ids: number[]) {
+  const e = p.sim.campaignRuntime!,
+    key = 'litter:' + from;
+  const safe = () => e.getFlag(key + ':safe') === true;
+  if (safe()) return;
+  if (!e.getFlag(key)) {
+    p.move(from, ids, false);
+    if (!p.wait(() => !!e.getFlag(key), 550)) return;
+  }
+  const lead = Number(e.getFlag(key));
+  p.move(to, [lead], false);
+  p.wait(safe, 300);
+}
+
+function clutches(p: Pilot) {
+  for (const from of ['A2', 'E3'] as const) {
+    const skimmer = () => squad(p).find((u) => u.type === 'scout');
+    if (!skimmer()) {
+      p.sim.queueProduction(0, 'vehicle', 'scout');
+      if (!p.wait(() => !!skimmer())) return;
+    }
+    rescue(p, from, 'B5', [skimmer()!.id]);
+  }
+  if (p.sim.campaignRuntime!.getFlag('litter:C3')) rescue(p, 'C3', 'B5', fighters(p));
+  // Keep the last Skimmer on the east ramp, away from the returning column.
+  const guard = squad(p).find((u) => u.type === 'scout');
+  if (guard) {
+    p.move('E3', [guard.id], false);
+    p.move('E1', [guard.id], false);
+  }
+}
+
+function deploy(p: Pilot) {
+  const { sim, map } = p;
+  for (const c of ['A4', 'E4'] as const) {
+    const pt = map.campaign.cells[c].worldCenter;
+    const nearby = (type: string) =>
+      sim.buildings.find((b) => b.team === 0 && b.hp > 0 && b.type === type && Math.hypot(b.x - pt.x, b.z - pt.z) < 38);
+    if (!nearby('yard')) {
+      const m = squad(p).find((u) => u.type === 'mcv');
+      if (!m) return;
+      p.move(c, [m.id], false);
+      if (!sim.deployMcv(0, m.id)) return;
+    }
+    const yard = nearby('yard');
+    if (!yard || !p.wait(() => yard.buildProgress >= 1)) return;
+    if (nearby('refinery')) continue;
+    for (let r = 2; r <= 12 && !nearby('refinery'); r++)
+      for (let dx = -r; dx <= r && !nearby('refinery'); dx++)
+        for (let dz = -r; dz <= r && !nearby('refinery'); dz++) {
+          if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
+          const x = yard.tx + dx,
+            z = yard.tz + dz;
+          if (sim.getPlacementFailureReason(0, 'refinery', x, z) === null) sim.placeBuilding(0, 'refinery', x, z);
+        }
+  }
+  p.wait(() => done(p));
+}
+function guardBanks(p: Pilot, limit: number) {
+  const team = fighters(p);
+  p.wait(() => {
+    if (done(p)) return true;
+    if (p.sim.tick % 100 === 0) {
+      for (const [n, c] of (['A4', 'E4'] as const).entries()) {
+        const pt = p.map.campaign.cells[c].worldCenter;
+        const ids = team.filter((id, i) => {
+          const u = p.sim.unitById.get(id);
+          return i % 2 === n && u && Math.hypot(u.x - pt.x, u.z - pt.z) > 10;
+        });
+        if (ids.length) send(p, c, ids);
+      }
+    }
+    return false;
+  }, limit);
+}
+
+function wards(p: Pilot) {
+  for (const c of ['A2', 'C3', 'C4'] as const) rescue(p, c, 'E5', fighters(p));
+}
+
+function gangs(p: Pilot) {
+  for (const [from, to] of [
+    ['A3', 'A5'],
+    ['E3', 'E5'],
+    ['C3', 'C5'],
+  ] as const) {
+    if (p.sim.campaignRuntime!.getFlag('litter:' + from + ':safe')) continue;
+    const crew = fighters(p);
+    p.move(from, crew);
+    p.move(to, crew);
+    rescue(p, from, to, crew);
+  }
+}
+
+function galleries(p: Pilot) {
+  const tanks = squad(p)
+    .filter((u) => u.type === 'tank')
+    .map((u) => u.id);
+  if (tanks.length) {
+    p.sim.executeNetCommand(0, 'morphUnit', { unitIds: tanks.slice(0, 2), morphType: 'siege' });
+    p.wait(() => squad(p).filter((u) => u.type === 'siege').length >= 2, 200);
+  }
+  const siege = squad(p)
+    .filter((u) => u.type === 'siege')
+    .map((u) => u.id);
+  const mites = squad(p)
+    .filter((u) => u.type === 'engineer')
+    .map((u) => u.id);
+  for (const [n, c] of (['A4', 'E4'] as const).entries()) {
+    if (p.sim.campaignRuntime!.getFlag('obj:' + p.def.id + ':coord:' + c)) continue;
+    const leaders = siege.length ? [siege[n % siege.length]] : mites;
+    const helpers = fighters(p).filter((id, i) => !siege.includes(id) && i % 2 === n);
+    p.move(c, helpers);
+    p.move(c, leaders, false);
+    p.wait(() => !!p.sim.campaignRuntime!.getFlag('obj:' + p.def.id + ':coord:' + c), 300);
+  }
+  guardBanks(p, 2200);
+}
+
 export const chitinPilots: Pilots = {
+  'chitin-01:reach-warm-spring': (p) => {
+    p.move('C5');
+  },
+  'chitin-01:heal-on-green': (p) => {
+    p.move('A3');
+    p.wait(() => squad(p).every((u) => u.hp === u.maxHp), 180);
+    p.move('E3');
+  },
+  'chitin-02:turn-hungry-families': lure,
+  'chitin-03:evacuate-clutches': clutches,
+  'chitin-04:echo-shafts': (p) => {
+    p.build('radar');
+    const pt = p.map.campaign.cells.C4.worldCenter;
+    p.sim.castPower(0, 'recon_sweep', pt.x, pt.z);
+  },
+  'chitin-05:power-cathedral': (p) => {
+    p.build('tech');
+    p.sim.strategy.chooseDoctrine?.(0, 'chitin_symbiosis');
+  },
+  'chitin-06:repel-survey-column': (p) => {
+    p.move('C2', fighters(p));
+    p.wait(() => done(p), 500);
+  },
+  'chitin-06:evacuate-three-wards': wards,
+  'chitin-07:establish-twin-nests': deploy,
+  'chitin-07:hold-through-severance': (p) => guardBanks(p, 6100),
+  'chitin-08:evacuate-work-gangs': gangs,
+  'chitin-08:collapse-side-galleries': galleries,
+  'chitin-09:take-bell-concrete': (p) => {
+    p.move(
+      'A3',
+      squad(p)
+        .filter((u) => u.type === 'droid')
+        .map((u) => u.id),
+      false
+    );
+  },
+  'chitin-09:handoff-mine-ramp': (p) => {
+    const id = Number(p.sim.campaignRuntime!.getFlag('cargo:unit'));
+    p.move(
+      'E3',
+      fighters(p).filter((n) => n !== id)
+    );
+    p.move('E3', [id], false);
+  },
   'chitin-04:capture-fans': capture,
   'chitin-04:reach-wet-harness': escort,
   'chitin-05:complete-three-molts': feed,
