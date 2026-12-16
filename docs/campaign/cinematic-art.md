@@ -1,0 +1,47 @@
+# The Last District · Cinematic continuity
+
+[Campaign](README.md) / [English script](the-last-district.md) / [World art kit](art-kit.md) / [Legend appearances](legends.md) · Full spoilers
+
+## One city, five viewpoints
+
+A worker used to be a gate. A kitchen raised the mechanic who comes to fix her. Give each mind a legible place in the world. A light turns toward a caller, a knee takes weight, a hand hesitates before the stamp. Keep the housings functional. Leave windscreens transparent and grilles mechanical. Reserve living jointed shells for the Covenant.
+
+Use fine dark contours, two clear steps of cel shadow, directional local light and quieter distant planes. Show wear where a surface meets a hand, tire, tool or tide. A 16∶9 image needs a clear action and a quiet lower fifth for subtitles. Keep type, subtitles and UI out of the art. Check any essential die mark or number by hand.
+
+| Command | Read at street distance | Keep on a close return |
+| --- | --- | --- |
+| Ironbloom | Vermilion enamel, hot brass, soot, horizontal rails. Frame from the casting floor. | Forty-Seven **is** the Forge-Marshal. Gate, walking chassis, then both sides of the same gate. Orange hard hat, two amber bars, three shoulder slashes, brass 47 and heavy boots. Venn’s cream mask, green chest and open hand link lesson to blockade. |
+| Glassbone | Cobalt glass, cyan slivers, wet slate. Use a reflected route beside the actual one. | The Tactician walks with a gold left brace. Pell hovers with a pearl head, violet slit, three fins a side and a rectangular case. A borrowed limp can interrupt her glide. Real Saint Orra’s has clear revolving doors. Green doors mark a false memory or its source on the pool certificate. |
+| Chitin | Plum plates, citron eyes, translucent nests. Look up from living ground or through one creature’s senses. | Tik fits a harness hood. Six walking legs, two luminous feelers, her own small body through the molts. The heavy violet Oracle is distinct from Long Mother, whose late body has a long jade curl and gold fan. Keep the rootless meeting private. |
+| Aurelia | Ivory, navy, reflected gold, a cyan edge. Start with long axes and measured distances. | **Orris and June share one gold face, one head on one pivot.** Front view places warm Orris on the viewer’s left and cool June on the right of the seam. One turns and both see. June’s mobile ivory shell has a broken halo and slatted shoulders. Use one June per moment. The Director has a navy coat, black oval and Gale’s throat mic. |
+| Rustborn | Salt dust, teal patchwork, ochre, checked red curtains. Frame through parts that move. | Sunday is the kitchen and mayor. Keep the low mesh door, awning, warm counter and pencil survey under the floor. Scrapjack has red shoulders and a bent aerial. Coil has raised goggles, cyan display, apron and hip rollers. Keep the cost of the replacement axle hidden until the locker. |
+
+The [palette](../../src/assets/palette.ts) identifies commands. Local light may change a surface without repainting a visitor in the host’s colors. For comparisons use [Legend geometry](../../src/assets/campaign/legends.ts), [worker joints](../../src/assets/campaign/machinePeople.ts), [shift buses](../../src/assets/campaign/shiftBuses.ts), [route boards](../../src/assets/campaign/destinationBoard.ts) and [bikes](../../src/assets/campaign/couriers.ts). Match supports, silhouette and light placement. Game pieces exaggerate scale for readability. On screen Tack weighs a lunch box and a Striker is dog-sized.
+
+## What changes on the cut
+
+- **Time.** The boy in yellow runs beside the Nine before the flood. The girl who waves to May wears red. May later takes her children to school. The tram spends 83 years under water. Present-day Vesper has no living humans. Keep human appearances in the past, recordings, remembered senses or drawings. Nim’s red cap stays on the tram mirror after the boy finds it. The white fleck in the sunrise comes from the chip in her goggles.
+- **Service.** May’s paired amber clusters ask from the route board. Brother answers in teal a beat later. Keep his wheel off on the blocks, then show the replacement hub. Sunday can blink on the menu board until the board comes off. Two courier bikes share **one** cold case. The remaining lights move with the medicine.
+- **Branches.** Only a rescued Venn joins the final queue. Preserve Rill’s amber seal through his bottle warning. His release determines song or tapping. The school is empty on both the runaway and the passing bend. It fills at the mine. Count surviving tractors before ringing bells. Keep Coil’s axle in the locker once revealed. Tack has four walking legs until the bearing fails, then one and two tools. Tik’s extra legs belong only in her drawing. Track the five freight choices independently. A radio voice can cross a gap the speaker cannot.
+- **Legend play.** The Great Gate in Ironbloom 09, Return to Sender in Glassbone 08, Living District in Chitin 07, the Photograph in Aurelia 09 and Good as New in Rustborn 08 work on a first campaign. Their signatures leave the Bell with its carrier. Keep Skirmish Awakening markers and unearned [mementos](../../src/game/legendRoster.ts) out of story art. June’s six-second field effect and the eleven seconds of gold over the pier are separate events.
+
+## What two witnesses must agree on
+
+Use the [cast and witness register](../../src/game/campaign/narrative/cast.ts) for custody and the [calendar](notes.md) for local exceptions. A witness may be on the radio. Keep the framing specific to what that witness can see.
+
+| Day | Hold across the reverse angle |
+| --- | --- |
+| 1 | Soma opens the sea gate. June photographs the retreat at 05:17. The Nine’s driver keeps the punched original. Five parties take rubbings. The little bell mark links the ticket, mold and Sunday’s pan. |
+| 3–4 | Bast gets out of the weigh office. The structure and ledger may differ. The white clutch was already lost before the reserve harvest. Count intact beds locally. |
+| 5 | The train keeps moving. Pell gives Tack the hospital receipt and receives the 31 kg slip through the west gap. At the harbor the Auditor gets the printer and the town gets across. A wet roll can disclose the one-coin price early. |
+| 8 | Match the second whistle. Tack waves on the northern block. Tik draws the blue square from the southern camera. At Terrace Mesa two survey passes catch the **same** kitchen. Match the screen door, lunch and borrowed pencil from both sides. |
+| 12 | Follow the [relay](fracture.md#day-twelve--one-object-five-commands). At 04:10 the Gyro-Node lifts the case. The Stalker takes it at 04:19, the Technical at 04:31, the Skimmer at 04:46 and the Striker at 04:55. Each transfer goes through a plate. At 05:02 stop on the white line until the player orders docking. |
+
+One Bell weighs **31 kg with its case**. Keep the empty spare bearing distinct from the blue center in its cradle. The spare runs true once before it breaks. Save the clean three-note chime for the Fracture and the star-filled drop at the end of a familiar street for the landing. The later station under the pool tests the gap around a suspended yolk. Only after the break can there be many new Cores.
+
+## Review a sequence
+
+1. Read the active line with its neighbors and branch condition. Log the source, exact selected image, subject, prop owner, entrance, exit and final cue. A reference sheet can show multiple views of one subject. A shot shows the required number of bodies.
+2. Compare against the same approved design on each return. Check scale, left and right, surfaces, limbs, occupants, reflections and wear. Never let a fresh variation become the next master by accident.
+3. Give each new beat its own image. Compare contact sheets and source IDs across every playable route. Reject repeated frames, crops or flips of previous frames, near-identical takes and unselected siblings. For a shared event change the witness, action or consequence while preserving the facts above.
+4. Run each choice both ways. Check the join before and after it, including replay and resume. Reject a surviving character, revealed price, load, wound, memento or skyline from the wrong outcome. Test at actual subtitle size, once muted for visual clarity and once with dialogue for timing.
