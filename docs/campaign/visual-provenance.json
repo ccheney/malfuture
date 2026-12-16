@@ -591,18 +591,6 @@
       ]
     },
     {
-      "file": "glassbone-recovery-train.jpg",
-      "name": "Glassbone Recovery Train",
-      "sourceFile": "glassbone-recovery-train.png",
-      "shot": "036",
-      "sourceSha256": "057ee3d4998ba2fe92b728a8bb96b4113e9356128c224a8e1610f3cae00b45df",
-      "sha256": "62045966898e1c65e1e5dbfa57a62fd32cade2db87a81546abb1e8a3ca38da31",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
       "file": "glassbone-core.jpg",
       "name": "Glassbone Core",
       "sourceFile": "glassbone-core.png",
@@ -633,18 +621,6 @@
       "shot": "039",
       "sourceSha256": "bc0de7e9b757907cc74157caa8319f505701b19d785de69a244dcdf3b84b2fb5",
       "sha256": "39303d7e21dbd489e3dddc946dc4d69c6f362281a29c4686b21b08087b02f364",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
-      "file": "vitrix-basin.jpg",
-      "name": "Vitrix Basin",
-      "sourceFile": "vitrix-basin.png",
-      "shot": "040",
-      "sourceSha256": "19858fc860d53eabc9907b717dd46cac38d513bf6f6a5e02b999036694ab5e30",
-      "sha256": "a540ea52a4a786647098eed97a3e242da88af459f5ed2ea3b09afec4c91d8c63",
       "dimensions": [
         2944,
         1648
@@ -717,18 +693,6 @@
       "shot": "050",
       "sourceSha256": "4edc7bb5605e2a284f37a970fa06baf432747ab7bfab646fdc3575dd0f36d7d1",
       "sha256": "9eb8988b6571c70c70642764dc043e88579f94ad04996309cdac640145d8597a",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
-      "file": "aurelia-packet.jpg",
-      "name": "Aurelia Packet",
-      "sourceFile": "aurelia-packet.png",
-      "shot": "051",
-      "sourceSha256": "e03b243863d63d3280da5549129e7fa4aa31f15002d1fb70e9a32199bf6d91e1",
-      "sha256": "8a32866ff9e2d1e257c324914043d6dab854e70bd0cc481f8c4bb66b7d063979",
       "dimensions": [
         2944,
         1648
@@ -1059,18 +1023,6 @@
       "sourceFile": "An_android_with_one_delicate_gold_half_faceplate_and_split_op_869e8ae7-1ab5-438d-9d7f-42d5cfeaf308_3.png",
       "sourceSha256": "9695e94c8522bceda352c3983697f77409e5b0b11ccc2b01ce5ca639f4f1a5e8",
       "sha256": "c9775e33d71cfc33cd41044e34b7cc432a0cbd3c7f714e9667362c8a9ef931f5",
-      "dimensions": [
-        2944,
-        1648
-      ]
-    },
-    {
-      "file": "aurelia-landing.jpg",
-      "name": "Aurelia Landing",
-      "sourceFile": "aurelia-landing.png",
-      "shot": "046",
-      "sourceSha256": "e6549e42fac635b348fe3a43e79fbef66e79f3953f704caca1997d083ea842f2",
-      "sha256": "a9edadd18c5a1797b9bd8eb6f3aede9f8dbd90201094bcf0c47c787f8cd6bd4d",
       "dimensions": [
         2944,
         1648
@@ -7314,6 +7266,2122 @@
       "direction": "From behind the bronze case now resting on the plate. One huge worn tire on a diesel pickup trembles in the opening overhead. A shiver in the blue reflection on the wet concrete. First sea light",
       "prompt": "From behind the bronze case now resting on the plate. One huge worn tire on a diesel pickup trembles in the opening overhead. A shiver in the blue reflection on the wet concrete. First sea light. Bioluminescent living district, jade carapaces, plum scales and amber membranes. Natural insect anatomy.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
       "sha256": "f2c0116b2453e6e1d03226295b1853fa52763a88b21c11d4eadd793dcd8b3444"
+    },
+    {
+      "file": "a-rehearsal.webp",
+      "name": "A rehearsal",
+      "sourceFile": "Old_memory_in_honey_light._Under_the_tall_glass_ribs_of_Kites_cc5ee101-931f-465b-a69c-58ac125cf703_3.png",
+      "sourceSha256": "92680bdb16b2b327aacd444803eb17506dc4a41caaa30a13a958c3e5659cac8f",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "cc5ee101-931f-465b-a69c-58ac125cf703",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-rehearsal",
+      "scene": "aurelia-prologue",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "gale"
+      ],
+      "direction": "Old memory in honey light. Under the tall glass ribs of Kite's orbital garden, the founder Gale rehearses to the trees. Wide black robe, huge flared gold collar, ivory hood, one ebony hand conducting the wind. A blue planet fills the gap in the leaves",
+      "prompt": "Old memory in honey light. Under the tall glass ribs of Kite's orbital garden, the founder Gale rehearses to the trees. Wide black robe, huge flared gold collar, ivory hood, one ebony hand conducting the wind. A blue planet fills the gap in the leaves. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "0c32b89436b9210234109a30a2c4b8823d1e4f710a7d0acdcafe55963a5d10d7"
+    },
+    {
+      "file": "a-wind.webp",
+      "name": "A wind",
+      "sourceFile": "Gales_view_down_a_garden_path._The_young_gold-hooded_Director_63daa617-b6d1-4850-b34f-4a6514979c17_0.png",
+      "sourceSha256": "e6856bed5aabe4e654f046c910e3cf1b183906e95da8ecbb1bf28dcdd2af8787",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "63daa617-b6d1-4850-b34f-4a6514979c17",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-wind",
+      "scene": "aurelia-prologue",
+      "firstCue": 1,
+      "endCueExclusive": 3,
+      "references": [
+        "director"
+      ],
+      "direction": "Gale's view down a garden path. The young gold-hooded Director stands by an empty plank swing on twin chains, lifting one small white mechanical palm high to signal. Wind blows the swing and a flurry of yellow leaves sideways against the glass dome",
+      "prompt": "Gale's view down a garden path. The young gold-hooded Director stands by an empty plank swing on twin chains, lifting one small white mechanical palm high to signal. Wind blows the swing and a flurry of yellow leaves sideways against the glass dome. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Tall navy coat cut in long geometric planes, polished gold hood, mirror-black oval face, quiet white hands, brass throat microphone.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "9cf5a702639dc4e8499a75dc61ff5e5309dcb1d66597a1cf5d8495b77a8db692"
+    },
+    {
+      "file": "a-gale-voice.webp",
+      "name": "A gale voice",
+      "sourceFile": "Match_on_that_raised_white_hand_now_settling_a_round_brass_mi_d912e682-7c64-45f2-a311-7bdd95b535d1_0.png",
+      "sourceSha256": "0d5436b4264d155f1c7b354f05010084ff461da5890195d69a1f24897cdd2a97",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d912e682-7c64-45f2-a311-7bdd95b535d1",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-gale-voice",
+      "scene": "aurelia-prologue",
+      "firstCue": 3,
+      "endCueExclusive": 5,
+      "references": [
+        "director"
+      ],
+      "direction": "Match on that raised white hand, now settling a round brass microphone with an amber pin light at the hollow of her white collar. Close on the black reflective oval inside the polished gold hood, the curve of a descending coastline sliding across it",
+      "prompt": "Match on that raised white hand, now settling a round brass microphone with an amber pin light at the hollow of her white collar. Close on the black reflective oval inside the polished gold hood, the curve of a descending coastline sliding across it. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Tall navy coat cut in long geometric planes, polished gold hood, mirror-black oval face, quiet white hands, brass throat microphone.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1814ce11c94c248933095a6beb63981961a70d220cd6f2c6f32fc592f57060dd"
+    },
+    {
+      "file": "19.webp",
+      "name": "19",
+      "sourceFile": "The_shared_gold_face._ONE_machine_mask_brass_down_the_left_an_8168906d-6c33-47d0-a59d-24fb9adad548_1.png",
+      "sourceSha256": "1c035225a23277dba94930662d1a69cb75a1c43481503c37e5517f059b930b0a",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "8168906d-6c33-47d0-a59d-24fb9adad548",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "19",
+      "scene": "aurelia-prologue",
+      "firstCue": 5,
+      "endCueExclusive": 7,
+      "references": [
+        "face"
+      ],
+      "direction": "One shared housing in orbit. The narrow vertical join divides the two occupants. June’s mobile body is a separate form.",
+      "prompt": "The shared gold face. ONE machine mask, brass down the left and pale gold down the right, the halves joined at one fine central hinge. A single eye slot on each half, one amber and one cold cyan. Extreme close three-quarter shot in a dark orbital office, reflected coastal megacity falling away beneath the office window. Half the mask watches the bright curve of ocean below, the opposite half in shadow angled to a small desk projector. Vast scale, symmetrical serenity broken by a glint of daylight, precise mirror metals. One wide cinematic story frame. The studio sheets are design guides. Show exactly one instance of each named subject. Preserve the shapes, face construction, colors and distinctive markings. Worn industrial cyberpunk Vesper, layered transit decks, immense inhabited architecture, muted petrol shadows, practical amber light. MALFUTURE cinematic cel-shaded 3D, precise ink contours, two hard shadow values, restrained acting, tactile worn machinery, clean lower edge for subtitles. --v 9 --ar 16:9 --hd --raw --no anime, manga, humans, writing, captions, watermark, grid, collage, turnaround, model sheet, photorealism",
+      "sha256": "e51e889d16e709f8d89b38f653b394221d0023d62b362f7c086e4972b7ee47e8"
+    },
+    {
+      "file": "a-last-cell.webp",
+      "name": "A last cell",
+      "sourceFile": "Inside_a_dark_office_memory_cabinet_looking_out._Just_one_cya_52fef835-ce05-4c26-8bbb-acd955d21063_0.png",
+      "sourceSha256": "a784f79b6b65dc156d9c00d231069bafdfa091fd488314699f75fefe1d527117",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "52fef835-ce05-4c26-8bbb-acd955d21063",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-last-cell",
+      "scene": "aurelia-prologue",
+      "firstCue": 7,
+      "endCueExclusive": 9,
+      "references": [
+        "aurelia-menu"
+      ],
+      "direction": "Inside a dark office memory cabinet looking out. Just one cyan memory wafer left in an empty rack, caught between delicate white mechanical fingers. The dark glass chip holds a luminous reflection of the whole ocean beyond a brass rimmed window",
+      "prompt": "Inside a dark office memory cabinet looking out. Just one cyan memory wafer left in an empty rack, caught between delicate white mechanical fingers. The dark glass chip holds a luminous reflection of the whole ocean beyond a brass rimmed window. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "88583dc250c20968a8e89e807286022b6e999f4cd1e6c723919d2cd1fd937242"
+    },
+    {
+      "file": "a-parachute.webp",
+      "name": "A parachute",
+      "sourceFile": "Against_the_open_predawn_sky_a_tiny_scarlet_parachute_carries_faf911d2-46fb-4187-989f-29cfda3414a7_1.png",
+      "sourceSha256": "eb91e1074ba1232855304893999bd4fe11c40e0cb5a6c447c8da428c5884def7",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "faf911d2-46fb-4187-989f-29cfda3414a7",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-parachute",
+      "scene": "aurelia-prologue",
+      "firstCue": 9,
+      "endCueExclusive": 10,
+      "references": [
+        "@aurelia-court"
+      ],
+      "direction": "Against the open predawn sky a tiny scarlet parachute carries ONE black wooden speaker's podium with fluted sides, a sloping brass top and a diamond emblem on its front. Four long taut white cords, lectern still high in the air. Seen straight up from the harbor through a break in storm clouds. Only sky behind it",
+      "prompt": "Against the open predawn sky a tiny scarlet parachute carries ONE black wooden speaker's podium with fluted sides, a sloping brass top and a diamond emblem on its front. Four long taut white cords, lectern still high in the air. Seen straight up from the harbor through a break in storm clouds. Only sky behind it. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "587d85bc6ca0ac677096a84613352ae06c886d9d3ac3997058792eca749b26a1"
+    },
+    {
+      "file": "a-hymn.webp",
+      "name": "A hymn",
+      "sourceFile": "From_a_puddle_on_the_quay_in_blue_predawn._One_dark_wooden_le_45b6d3f4-cb03-41d9-9a9a-683a2dac2220_2.png",
+      "sourceSha256": "0b99f27861c09a8355bf8a2affaae2e86f7b91516806b03e256e5b625a637ff8",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "45b6d3f4-cb03-41d9-9a9a-683a2dac2220",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-hymn",
+      "scene": "aurelia-prologue",
+      "firstCue": 10,
+      "endCueExclusive": 11,
+      "references": [
+        "navy"
+      ],
+      "direction": "From a puddle on the quay in blue predawn. One dark wooden lectern, sloping brass top and diamond badge, lists in deep mud with its crumpled red parachute. Concentric ripples spreading from the little speaker grille, seaweed on the microphone",
+      "prompt": "From a puddle on the quay in blue predawn. One dark wooden lectern, sloping brass top and diamond badge, lists in deep mud with its crumpled red parachute. Concentric ripples spreading from the little speaker grille, seaweed on the microphone. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "555adbb1d9a482c5e7572425d20eeb4bafc8979e4b171fe75eac79b7fe7420bb"
+    },
+    {
+      "file": "a-first-drop.webp",
+      "name": "A first drop",
+      "sourceFile": "Looking_up_from_the_landing_ramp._Gold-hooded_Director_tips_h_092b6763-0ead-40eb-94b1-2aa7b8e40a78_2.png",
+      "sourceSha256": "e761afd5e365036e6049031d0990e17607175b3c13171b8f293be4251e68fbde",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "092b6763-0ead-40eb-94b1-2aa7b8e40a78",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-first-drop",
+      "scene": "aurelia-01",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "director"
+      ],
+      "direction": "Looking up from the landing ramp. Gold-hooded Director tips her dark mirror mask into the slate morning sky with an air of careful inquiry. One magnified bead of water clings to the lens right in front of us, inverting the distant harbor towers",
+      "prompt": "Looking up from the landing ramp. Gold-hooded Director tips her dark mirror mask into the slate morning sky with an air of careful inquiry. One magnified bead of water clings to the lens right in front of us, inverting the distant harbor towers. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Tall navy coat cut in long geometric planes, polished gold hood, mirror-black oval face, quiet white hands, brass throat microphone.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "f20e92dccc8002fa57f52ad7bdb1ae4b1e466177674ad64136cb88399ccf45ae"
+    },
+    {
+      "file": "a-rain.webp",
+      "name": "A rain",
+      "sourceFile": "Cut_to_the_orbital_receiver._Extremely_tight_side_angle_on_th_6fbcdc07-4606-4dff-af04-8f95fdcda012_3.png",
+      "sourceSha256": "060366004157033b1ca769eb5b43fadf47e953f8ceb12f2ef4fca99608a67e1d",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6fbcdc07-4606-4dff-af04-8f95fdcda012",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-rain",
+      "scene": "aurelia-01",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "face"
+      ],
+      "direction": "Cut to the orbital receiver. Extremely tight side angle on the joined face turned to a monitor, amber eye level, cyan eye canted away. The flicker of a violent rainstorm in blue ribbons of light across the gold cheek, hard dry blackness behind",
+      "prompt": "Cut to the orbital receiver. Extremely tight side angle on the joined face turned to a monitor, amber eye level, cyan eye canted away. The flicker of a violent rainstorm in blue ribbons of light across the gold cheek, hard dry blackness behind. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. One oval face with a central mechanical seam. Warm gold and amber for Orris, cool pale metal and cyan for June. The two voices inhabit one housing.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "4f45e312aee348c0ae11a26cb3249f9b54dae012379574c68a959e4bc4ca8376"
+    },
+    {
+      "file": "a-road-ends.webp",
+      "name": "A road ends",
+      "sourceFile": "At_the_tip_of_a_crumbling_two-lane_concrete_bridge_ONE_indigo_7c4d8326-c7e3-490c-a951-9c88e5537349_1.png",
+      "sourceSha256": "d16172f2632870c93c0dbc2e9644217a49e3f2f6ed7d07036312c29097087f22",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "7c4d8326-c7e3-490c-a951-9c88e5537349",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-road-ends",
+      "scene": "aurelia-01",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "survey"
+      ],
+      "direction": "At the tip of a crumbling two-lane concrete bridge, ONE indigo survey SUV with a square roof camera inches to a stop facing the gap. Low side view from the water, front tire just over the broken edge, bent reinforcement rods poking out. Rain on its doors, open blue water and a distant destroyed span beyond",
+      "prompt": "At the tip of a crumbling two-lane concrete bridge, ONE indigo survey SUV with a square roof camera inches to a stop facing the gap. Low side view from the water, front tire just over the broken edge, bent reinforcement rods poking out. Rain on its doors, open blue water and a distant destroyed span beyond. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "ec91bc5f6efe4d89e90816389b8fa269ebca39ef4894ba34e013858f7e22c924"
+    },
+    {
+      "file": "a-wakes.webp",
+      "name": "A wakes",
+      "sourceFile": "View_through_the_wet_windshield_of_the_stranded_survey_car._B_cb318098-e53d-4e5e-957a-b453d3b9e19c_1.png",
+      "sourceSha256": "090be7aaa122d9c302841ba1a20dd2256a219bff8996fe9fb185db8d9911b155",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "cb318098-e53d-4e5e-957a-b453d3b9e19c",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-wakes",
+      "scene": "aurelia-01",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "survey"
+      ],
+      "direction": "View through the wet windshield of the stranded survey car. Beyond a stalled wiper two low gold hovering coupes skim away across open water, their parallel wakes looking almost like fresh tire tracks. First light between the towers",
+      "prompt": "View through the wet windshield of the stranded survey car. Beyond a stalled wiper two low gold hovering coupes skim away across open water, their parallel wakes looking almost like fresh tire tracks. First light between the towers. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "fe0920dd98522670e475ee165e46192d24381bbd1cb23694909ddf80227ade58"
+    },
+    {
+      "file": "a-authority.webp",
+      "name": "A authority",
+      "sourceFile": "Looking_down_the_hub_of_a_brass_gate_wheel._Inspector_Soma_sq_cee6f96d-bd98-408d-a95f-960abe08c71e_1.png",
+      "sourceSha256": "8c346e8554f86d704253fe3c9f9238366a8f8517689ad144f7ac04ed0a117c9a",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "cee6f96d-bd98-408d-a95f-960abe08c71e",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-authority",
+      "scene": "aurelia-01",
+      "firstCue": 4,
+      "endCueExclusive": 6,
+      "references": [
+        "soma",
+        "survey"
+      ],
+      "direction": "Looking down the hub of a brass gate wheel. Inspector Soma, square marine automaton in an ivory greatcoat and flat peaked cap, takes a cream order with a blue wave seal. Beyond his shoulder the indigo survey cars reach shelter up the dry ramp",
+      "prompt": "Looking down the hub of a brass gate wheel. Inspector Soma, square marine automaton in an ivory greatcoat and flat peaked cap, takes a cream order with a blue wave seal. Beyond his shoulder the indigo survey cars reach shelter up the dry ramp. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "fa8a6438c2364c064b1ab44ed88f57d812a326111782c1bfafef7f5e9bf733e1"
+    },
+    {
+      "file": "20.webp",
+      "name": "20",
+      "sourceFile": "Harbor_light._Keep_the_solitary_haloed_white_automaton_June_o_2559e99d-031d-4bc5-92b7-c90e9e34f490_0.png",
+      "sourceSha256": "2d6a33257dec056a1daa24609ef0505e0f2d791368ff861b557c34703a640f5d",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "2559e99d-031d-4bc5-92b7-c90e9e34f490",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "20",
+      "scene": "aurelia-01",
+      "firstCue": 6,
+      "endCueExclusive": 9,
+      "references": [
+        "~20-1"
+      ],
+      "direction": "The gate has just opened. This is the photograph that will eventually cost the Director her inherited voice.",
+      "prompt": "Harbor light. Keep the solitary haloed white automaton June observing the tram rise out of the water. Clean the dark edge of the jetty along the lower edge, keep all the decking and railing unmarked. Keep composition and character design identical, replace all little printed marks and words along the bottom with the seamless matching foreground texture. Edge-to-edge illustration. --ar 16:9 --hd --v 9 --raw --no words, subtitles, numbers, text, type, border, captions, logos",
+      "sha256": "c5ab210e4cc871b1873ab6d5dfe3060dc60ac58335b3c216e66838c2f16b042b"
+    },
+    {
+      "file": "a-room-service.webp",
+      "name": "A room service",
+      "sourceFile": "Slow_arrival_seen_across_a_deserted_waterfront_hotel_lobby._A_21208ea8-f831-41d3-a0fa-ba96ffa021fb_1.png",
+      "sourceSha256": "43e44e2b11ad5ea10390bec19b3aa8a3fb3a88d9151cb12186f9acf845de067d",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "21208ea8-f831-41d3-a0fa-ba96ffa021fb",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-room-service",
+      "scene": "aurelia-visit-1",
+      "firstCue": 0,
+      "endCueExclusive": 2,
+      "references": [
+        "aurelia-menu"
+      ],
+      "direction": "Slow arrival seen across a deserted waterfront hotel lobby. A brass trolley rolls in through a revolving door carrying four steaming egg breakfasts, four folded white napkins. Morning light on the tide mark halfway across the worn blue carpet",
+      "prompt": "Slow arrival seen across a deserted waterfront hotel lobby. A brass trolley rolls in through a revolving door carrying four steaming egg breakfasts, four folded white napkins. Morning light on the tide mark halfway across the worn blue carpet. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "2adeb17140690d0fa562c26155fadc4b06bc5321916f607de36cbcbcd0c3c6b4"
+    },
+    {
+      "file": "a-last-plate.webp",
+      "name": "A last plate",
+      "sourceFile": "At_the_very_end_of_the_brass_reception_desk._A_bright_yellow__832358cc-6a37-42f9-ad82-a3b19f90cca6_2.png",
+      "sourceSha256": "abda80654910bac3682fb0403d876752746302766669d445dd9c58060ac2f0d9",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "832358cc-6a37-42f9-ad82-a3b19f90cca6",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-last-plate",
+      "scene": "aurelia-visit-1",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "aurelia-menu"
+      ],
+      "direction": "At the very end of the brass reception desk. A bright yellow fried egg on a china plate served on a folded towel on the seat of one small green felt armchair with brass casters and a brass plate. Low straight portrait, quite dignified",
+      "prompt": "At the very end of the brass reception desk. A bright yellow fried egg on a china plate served on a folded towel on the seat of one small green felt armchair with brass casters and a brass plate. Low straight portrait, quite dignified. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "6aac677c2f7a9b4b8f90fb4d4e5db83573fb3bc804f9a15ed93a8497efe1c152"
+    },
+    {
+      "file": "a-felt.webp",
+      "name": "A felt",
+      "sourceFile": "From_beneath_the_seat_cushion._Junes_little_articulated_writi_88fb22b2-051a-4f6f-a2c4-13cab9c73bb1_2.png",
+      "sourceSha256": "c8f38b03f13228b2a1e784759b4560975685330eb45f63e210ea3ca5c203b82c",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "88fb22b2-051a-4f6f-a2c4-13cab9c73bb1",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-felt",
+      "scene": "aurelia-visit-1",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "june"
+      ],
+      "direction": "From beneath the seat cushion. June's little articulated writing fingers peel up a corner of worn green felt to find a narrow tag embroidered GALE in gold thread. Her narrow lit eye and broken halo peer over the seam, intimate close focus",
+      "prompt": "From beneath the seat cushion. June's little articulated writing fingers peel up a corner of worn green felt to find a narrow tag embroidered GALE in gold thread. Her narrow lit eye and broken halo peer over the seam, intimate close focus. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Mobile form. Tapered ivory shell, narrow visor, broken brass crown ring, gold shoulder slats and a luminous lower ring. Small writing hands.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "8002bf9223d954e1efd0d4a897e34d15d86b8e6ea2ae86a818d295c1d3d1b691"
+    },
+    {
+      "file": "a-stairs.webp",
+      "name": "A stairs",
+      "sourceFile": "Flickering_amber_archival_film_filling_a_curved_hotel_screen._17e63c4d-fb72-4833-be14-59ed65f5e85d_0.png",
+      "sourceSha256": "0c4d77a0a86ef9880273f17acadb922ff0936b4b44db3d73131404857ffd5176",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "17e63c4d-fb72-4833-be14-59ed65f5e85d",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-stairs",
+      "scene": "aurelia-visit-1",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "gale"
+      ],
+      "direction": "Flickering amber archival film filling a curved hotel screen. Profile of a green felt armchair on jointed brass casters tentatively lifting a wheel up one stair. Only the gold-trimmed black hem of Gale's robe waits on the next step, her hands out of frame",
+      "prompt": "Flickering amber archival film filling a curved hotel screen. Profile of a green felt armchair on jointed brass casters tentatively lifting a wheel up one stair. Only the gold-trimmed black hem of Gale's robe waits on the next step, her hands out of frame. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "746fc4824daedaca0af28c9c9f5517344121e7311c593bb25765247762f61032"
+    },
+    {
+      "file": "a-blotter.webp",
+      "name": "A blotter",
+      "sourceFile": "Raking_sunlight_on_a_pink_hotel_blotter_offered_by_a_cleaners_d3fb8ab4-ef4f-4051-97e8-5c68d92515d2_2.png",
+      "sourceSha256": "25b072b210e477ca2ea30d7916be076bfa9b57dded7d966cd4ec72f3c6572e22",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d3fb8ab4-ef4f-4051-97e8-5c68d92515d2",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-blotter",
+      "scene": "aurelia-visit-1",
+      "firstCue": 5,
+      "endCueExclusive": 7,
+      "references": [
+        "aurelia-menu"
+      ],
+      "direction": "Raking sunlight on a pink hotel blotter offered by a cleaner's chrome pincer above a streak of broken yellow yolk. In the paper two ghostly impressions of exactly the same looping signature, one just below the other. Very close oblique angle",
+      "prompt": "Raking sunlight on a pink hotel blotter offered by a cleaner's chrome pincer above a streak of broken yellow yolk. In the paper two ghostly impressions of exactly the same looping signature, one just below the other. Very close oblique angle. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "35c89279bf5a09ab8c090be221a51323ef086018a525aa64c7e91d4358a52cb6"
+    },
+    {
+      "file": "a-blackout.webp",
+      "name": "A blackout",
+      "sourceFile": "A_blackout_at_midnight._Destroy_all_artificial_light_inside_t_f8a87df4-d009-4d71-9322-5e42a3b7473a_3.png",
+      "sourceSha256": "729eeb5045a43cb42629734f6ab578ed17e7677e78fd89a5016049a954541b13",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f8a87df4-d009-4d71-9322-5e42a3b7473a",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-blackout",
+      "scene": "aurelia-02",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "clinic"
+      ],
+      "direction": "A blackout at midnight. Destroy all artificial light inside the glass greenhouse, everything dark. On a bench barely discernible silhouettes of rows of potted seedlings. One tiny blue electric spark fading in a small glass flower. Viewed through a broken pane, cold moon reflected on rain. Ink-blue shadows swallowing the room, all ceiling lamps black. No gold glow, no lights, no daytime",
+      "prompt": "A blackout at midnight. Destroy all artificial light inside the glass greenhouse, everything dark. On a bench barely discernible silhouettes of rows of potted seedlings. One tiny blue electric spark fading in a small glass flower. Viewed through a broken pane, cold moon reflected on rain. Ink-blue shadows swallowing the room, all ceiling lamps black. No gold glow, no lights, no daytime. Entirely new viewpoint. Cinematic industrial linework, authentic machinery.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "5fadb0256cfd1301dd6a9f533e3d0466709d82bc3a250449c5524526cadc21b7"
+    },
+    {
+      "file": "a-fen.webp",
+      "name": "A fen",
+      "sourceFile": "Track_alongside_Fen_sprinting_down_the_dark_glass_aisle._The__2327ca9a-5e03-4865-86a8-2ce7fb958302_0.png",
+      "sourceSha256": "2c5b4a381fc6c604df53c0f473b4eb031dd66fdf8b3b47dd8debb0e4ae22794e",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "2327ca9a-5e03-4865-86a8-2ce7fb958302",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-fen",
+      "scene": "aurelia-02",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "fen",
+        "clinic"
+      ],
+      "direction": "Track alongside Fen sprinting down the dark glass aisle. The gardener's heavy olive boots splash through water, green overalls trailing, brass sunshade thrown back above the black square visor. Rows of faintly luminous pots streak past",
+      "prompt": "Track alongside Fen sprinting down the dark glass aisle. The gardener's heavy olive boots splash through water, green overalls trailing, brass sunshade thrown back above the black square visor. Rows of faintly luminous pots streak past. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "085696fc91006cf9d53c6e2e0f35d3178889aecd26c53162e8cef3ca66e20d47"
+    },
+    {
+      "file": "a-fountains.webp",
+      "name": "A fountains",
+      "sourceFile": "Tight_against_the_side_of_a_stone_basin._Fens_green-cuffed_me_c8f2c95a-323f-4d8b-a425-b8e1186d9745_0.png",
+      "sourceSha256": "405d464cfb7cd97a94c5a0960e12a85c85f4aba8cb782ecf32380693974bad05",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "c8f2c95a-323f-4d8b-a425-b8e1186d9745",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-fountains",
+      "scene": "aurelia-02",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "fen"
+      ],
+      "direction": "Tight against the side of a stone basin. Fen's green-cuffed metal fist hauls a long brass valve shut. The last jets of ornamental water fall short of their arc, breaking into silver droplets in the emergency light",
+      "prompt": "Tight against the side of a stone basin. Fen's green-cuffed metal fist hauls a long brass valve shut. The last jets of ornamental water fall short of their arc, breaking into silver droplets in the emergency light. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "c696d979f46d1ebeca229c89c21d08a41a0dec24b5e2d308e7874ee219e5d434"
+    },
+    {
+      "file": "a-sprout.webp",
+      "name": "A sprout",
+      "sourceFile": "An_extreme_close_look_inside_one_clay_pot._A_translucent_blue_a99226b8-fd74-467d-9ca1-f5841e8a5580_1.png",
+      "sourceSha256": "7dad2c2f6b46ae978e9e9287a8ac5b7a0703850b0d9c0094447f64ff79301502",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "a99226b8-fd74-467d-9ca1-f5841e8a5580",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-sprout",
+      "scene": "aurelia-02",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "clinic"
+      ],
+      "direction": "An extreme close look inside one clay pot. A translucent blue veined leaf uncurls to reveal a tiny articulated silver hand, five delicate fingertips barely separating. A bead of water balances on one, the whole glasshouse held in that drop",
+      "prompt": "An extreme close look inside one clay pot. A translucent blue veined leaf uncurls to reveal a tiny articulated silver hand, five delicate fingertips barely separating. A bead of water balances on one, the whole glasshouse held in that drop. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1852cb5dbf508175638264fcec245d181a6217034642d90ceeb879183e8d1dd5"
+    },
+    {
+      "file": "a-shifts.webp",
+      "name": "A shifts",
+      "sourceFile": "High_in_Kites_orbital_nursery._One_child-sized_station_automa_2ec89162-8289-4115-9c6c-b76e13bf7fa3_3.png",
+      "sourceSha256": "6a1ad6cfbaed353a3105a2b0077bf2a3be465adee03c60d850be0c60cad978c6",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "2ec89162-8289-4115-9c6c-b76e13bf7fa3",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-shifts",
+      "scene": "aurelia-02",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "mask"
+      ],
+      "direction": "High in Kite's orbital nursery. One child-sized station automaton passes a polished blank gold faceplate to the next in a long queue of little unfinished porcelain bodies. Their heads are empty dark sockets with small pin lights. The planet beyond a dormitory porthole",
+      "prompt": "High in Kite's orbital nursery. One child-sized station automaton passes a polished blank gold faceplate to the next in a long queue of little unfinished porcelain bodies. Their heads are empty dark sockets with small pin lights. The planet beyond a dormitory porthole. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "478995783e0c191e3cd30b8ad15cae636ef11f6934ac127d12ab7a4bd9f5c309"
+    },
+    {
+      "file": "a-nine-days.webp",
+      "name": "A nine days",
+      "sourceFile": "Through_the_last_lit_bench_of_blue_seedlings_June_hovering_at_590e8bc6-e3f1-4504-adfc-164576f25c10_2.png",
+      "sourceSha256": "f11f4b1c29eb292123801c9fa907a6ae000b67959acf640f5207af70ca73caba",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "590e8bc6-e3f1-4504-adfc-164576f25c10",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-nine-days",
+      "scene": "aurelia-02",
+      "firstCue": 5,
+      "endCueExclusive": 7,
+      "references": [
+        "june",
+        "fen",
+        "clinic"
+      ],
+      "direction": "Through the last lit bench of blue seedlings, June hovering at pot height asks the gardener a question. Fen in olive overalls and brass sunshade holds a pot protectively to the chest and gives the dark ceiling lamps a very pointed look",
+      "prompt": "Through the last lit bench of blue seedlings, June hovering at pot height asks the gardener a question. Fen in olive overalls and brass sunshade holds a pot protectively to the chest and gives the dark ceiling lamps a very pointed look. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Mobile form. Tapered ivory shell, narrow visor, broken brass crown ring, gold shoulder slats and a luminous lower ring. Small writing hands.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "dbdd17049a4c7dda6aeb336afaa3b42411c78c6a9eb8e12b45c5ba7acdf364e1"
+    },
+    {
+      "file": "a-one-tray.webp",
+      "name": "A one tray",
+      "sourceFile": "From_deep_inside_a_dark_shuttle_hold_a_single_small_tray_of_b_cdea49cf-9320-49f7-81e5-9d50f055fb38_3.png",
+      "sourceSha256": "586d2d55f3ea7117f8d5a7d173dc45a8e429713ce1b6136beb1eb37c9c58b7db",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "cdea49cf-9320-49f7-81e5-9d50f055fb38",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-one-tray",
+      "scene": "aurelia-02",
+      "firstCue": 7,
+      "endCueExclusive": 9,
+      "references": [
+        "clinic",
+        "director"
+      ],
+      "direction": "From deep inside a dark shuttle hold, a single small tray of blue shoots strapped into the only lit rack. Through the hatch the Director in navy heads away toward a field of solar mirrors and a whole district of unlit vaulted glasshouses",
+      "prompt": "From deep inside a dark shuttle hold, a single small tray of blue shoots strapped into the only lit rack. Through the hatch the Director in navy heads away toward a field of solar mirrors and a whole district of unlit vaulted glasshouses. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Tall navy coat cut in long geometric planes, polished gold hood, mirror-black oval face, quiet white hands, brass throat microphone.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "561f24867ddc8a16aa75af06e13af65ccbc553593a95b3df1a518be0e7ee4e1b"
+    },
+    {
+      "file": "a-tonnes.webp",
+      "name": "A tonnes",
+      "sourceFile": "Looking_down_into_Vitrix_Basin_from_above_an_enormous_hanging_ff9a71e2-355b-48d3-a11f-4cdda31925ef_0.png",
+      "sourceSha256": "85649b28c16ea3f8fcd44f8aad82206e208fb020c6bb9dca1ff059530e27dad3",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "ff9a71e2-355b-48d3-a11f-4cdda31925ef",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-tonnes",
+      "scene": "aurelia-03",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "garden",
+        "@skimmer"
+      ],
+      "direction": "Looking down into Vitrix Basin from above an enormous hanging scale. A loaded gold hover harvester with its open hopper heaped in green crystal crosses the stripes below. Three great fans of bright jade deposits on gray slag far down in the bowl, midday",
+      "prompt": "Looking down into Vitrix Basin from above an enormous hanging scale. A loaded gold hover harvester with its open hopper heaped in green crystal crosses the stripes below. Three great fans of bright jade deposits on gray slag far down in the bowl, midday. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "ab73faf384474b5ddd529a9e76466384d25d43e3b6cb8c432b7827ed3c177094"
+    },
+    {
+      "file": "a-backwards.webp",
+      "name": "A backwards",
+      "sourceFile": "Close_on_June_craning_back_over_one_gold_shoulder_slat_as_a_h_14786fca-977a-4690-bb04-531235a3bf6b_1.png",
+      "sourceSha256": "5d40933e5422dd0ae51d4be7bb91bdd9057fc25592405c5751f494a64b74eabc",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "14786fca-977a-4690-bb04-531235a3bf6b",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-backwards",
+      "scene": "aurelia-03",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "june",
+        "garden"
+      ],
+      "direction": "Close on June craning back over one gold shoulder slat as a heavy gold hopper glides past. Far below in the opposite direction a thread of scurrying beetles winds between green crystal beds. The line leads her eye away from the scales",
+      "prompt": "Close on June craning back over one gold shoulder slat as a heavy gold hopper glides past. Far below in the opposite direction a thread of scurrying beetles winds between green crystal beds. The line leads her eye away from the scales. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Mobile form. Tapered ivory shell, narrow visor, broken brass crown ring, gold shoulder slats and a luminous lower ring. Small writing hands.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "5c058ce0e3ca08b11aed9f0f2d22024388012a293091c193c0f33335162ae577"
+    },
+    {
+      "file": "a-roots.webp",
+      "name": "A roots",
+      "sourceFile": "At_the_height_of_the_moss_a_small_dark_six-legged_carrier_bee_e5b1659a-0536-44bb-99da-e4bd6f8393b5_1.png",
+      "sourceSha256": "889813833e007ca09779396797247e2df1fe0714a354a42328012873484a76c3",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "e5b1659a-0536-44bb-99da-e4bd6f8393b5",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-roots",
+      "scene": "aurelia-03",
+      "firstCue": 2,
+      "endCueExclusive": 4,
+      "references": [
+        "garden",
+        "hatch"
+      ],
+      "direction": "At the height of the moss, a small dark six-legged carrier beetle with a bright blue sorting mark carefully gathers up a root bundle wrapped in ochre leaves. More bundles ahead of a looming line of gold hover harvesters. Keep the contents completely concealed",
+      "prompt": "At the height of the moss, a small dark six-legged carrier beetle with a bright blue sorting mark carefully gathers up a root bundle wrapped in ochre leaves. More bundles ahead of a looming line of gold hover harvesters. Keep the contents completely concealed. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "573082d3fe03c580490245c046f376515b8a5a971189093656c27c5fded2e29a"
+    },
+    {
+      "file": "a-foot.webp",
+      "name": "A foot",
+      "sourceFile": "Extreme_macro_through_Junes_inspection_lens._A_seam_in_a_roll_c471d574-34a5-482a-838f-8d6590473456_2.png",
+      "sourceSha256": "e33c73584cff7cf1f1cf2248c1b1ad154d38c0248c7d870d471a65bf54b29013",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "c471d574-34a5-482a-838f-8d6590473456",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-foot",
+      "scene": "aurelia-03",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "hatch"
+      ],
+      "direction": "Extreme macro through June's inspection lens. A seam in a rolled ochre leaf has opened. Just one tiny ivory segmented insect foot pokes out and curls around the larger dark claw holding the bundle. Soft green light, fine hairs, everything else falls away",
+      "prompt": "Extreme macro through June's inspection lens. A seam in a rolled ochre leaf has opened. Just one tiny ivory segmented insect foot pokes out and curls around the larger dark claw holding the bundle. Soft green light, fine hairs, everything else falls away. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "eb1fbba0c306e89a7e8e3531ada2ec2949c644ac51f96ebd450bda94f5607da3"
+    },
+    {
+      "file": "a-salvage.webp",
+      "name": "A salvage",
+      "sourceFile": "Underwater_view_up_the_sunlit_lines_of_a_submerged_freight_ya_ee98bc1b-93c0-4f6f-b65a-bf23bf8755bd_1.png",
+      "sourceSha256": "19eb44234e2a7971dce65983737df776f77df432e8d6df776f9a001d8248172b",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "ee98bc1b-93c0-4f6f-b65a-bf23bf8755bd",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-salvage",
+      "scene": "aurelia-03",
+      "firstCue": 5,
+      "endCueExclusive": 7,
+      "references": [
+        "@freight"
+      ],
+      "direction": "Underwater view up the sunlit lines of a submerged freight yard. A yellow recovery float lifting a pale-striped railcar from silt. The gold underside of a passing hover coupe smooths the bright rippled surface into glass above it",
+      "prompt": "Underwater view up the sunlit lines of a submerged freight yard. A yellow recovery float lifting a pale-striped railcar from silt. The gold underside of a passing hover coupe smooths the bright rippled surface into glass above it. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "837fa12c431e0644e621e2fc0e6098728f4a1f412569bcd1dbcf7dbdd12dadcf"
+    },
+    {
+      "file": "a-ruling.webp",
+      "name": "A ruling",
+      "sourceFile": "Late_sunlight_through_the_slats_of_the_weigh_office._At_a_des_89ba72b4-e750-4069-8498-b36a71d03654_0.png",
+      "sourceSha256": "635bddff6f32c275f425dff3a09fe21c6466a3ce43439ea206f197a5b2eade87",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "89ba72b4-e750-4069-8498-b36a71d03654",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-ruling",
+      "scene": "aurelia-03",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "june"
+      ],
+      "direction": "Late sunlight through the slats of the weigh office. At a desk June leans sideways over a huge open account book, holding a ruler almost as long as she is, carefully drawing a second column beside a dense block of figures",
+      "prompt": "Late sunlight through the slats of the weigh office. At a desk June leans sideways over a huge open account book, holding a ruler almost as long as she is, carefully drawing a second column beside a dense block of figures. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Mobile form. Tapered ivory shell, narrow visor, broken brass crown ring, gold shoulder slats and a luminous lower ring. Small writing hands.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "9deffbddcd57af6c2af944e56c83040e64d72cd4b2f0c2eb5936e0fb81c4ef4a"
+    },
+    {
+      "file": "a-passengers.webp",
+      "name": "A passengers",
+      "sourceFile": "Straight_down_on_the_first_entry_in_a_new_empty_ledger_column_d0f44aa9-06a8-4d62-bcf9-d3ed469773c6_0.png",
+      "sourceSha256": "6b328396d8c9cfc59e0e69cee2f20e20437f5c2dc188b87650543707b10e0e35",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d0f44aa9-06a8-4d62-bcf9-d3ed469773c6",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-passengers",
+      "scene": "aurelia-03",
+      "firstCue": 8,
+      "endCueExclusive": 9,
+      "references": [
+        "hatch"
+      ],
+      "direction": "Straight down on the first entry in a new empty ledger column. A small graphite sketch of a tiny angular ivory insect foot hooked over a much larger claw emerging from a leaf bundle. An unfinished tally and a single pencilled question mark, dust of green crystal",
+      "prompt": "Straight down on the first entry in a new empty ledger column. A small graphite sketch of a tiny angular ivory insect foot hooked over a much larger claw emerging from a leaf bundle. An unfinished tally and a single pencilled question mark, dust of green crystal. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "a9838aca00a177e9ef02cd90768494e8f5c493e92a7bfd62addbb481209c6c54"
+    },
+    {
+      "file": "a-moving-town.webp",
+      "name": "A moving town",
+      "sourceFile": "Seen_past_a_newly_hoisted_gold_company_pennant_on_a_rust_red__4caf6c7e-a238-4dc1-b6f7-767694795a25_2.png",
+      "sourceSha256": "72a98bd7b66e3316df6c6b6771a078cb96751567bfce9b615ece9566cfdbe35a",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "4caf6c7e-a238-4dc1-b6f7-767694795a25",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-moving-town",
+      "scene": "aurelia-04",
+      "firstCue": 0,
+      "endCueExclusive": 2,
+      "references": [
+        "road",
+        "rustborn-menu"
+      ],
+      "direction": "Seen past a newly hoisted gold company pennant on a rust red toll gantry. A whole town of crooked domestic buildings on huge wheels trundles peacefully along the roadway, washing out on the line. Pale sun above an estuary, the road curls into a great hairpin",
+      "prompt": "Seen past a newly hoisted gold company pennant on a rust red toll gantry. A whole town of crooked domestic buildings on huge wheels trundles peacefully along the roadway, washing out on the line. Pale sun above an estuary, the road curls into a great hairpin. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "56c4bd45d43c757c71fcdc4fc8830482c55258f5a2a23be30d1ab0204cdced90"
+    },
+    {
+      "file": "a-deeds.webp",
+      "name": "A deeds",
+      "sourceFile": "Tight_profile_of_the_travelling_deed_office_a_rust_orange_cle_00126ff3-6728-4a75-976f-06043d43686f_0.png",
+      "sourceSha256": "5bcf4b31e02d790c0a5003e82f7e88ab3794f36371a1667ea6dfe4c1151fe66f",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "00126ff3-6728-4a75-976f-06043d43686f",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-deeds",
+      "scene": "aurelia-04",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "@deed-angle"
+      ],
+      "direction": "Tight profile of the travelling deed office, a rust orange clerk's cabin mounted on a flatbed with black wheels at a toll barrier. Brass mechanical clerk on a bent little balcony, one pot of orange marigolds and a ribbon of white receipt paper streaming out the hatch. A gold company automaton seizes the rail. Wheels fill the lower corners",
+      "prompt": "Tight profile of the travelling deed office, a rust orange clerk's cabin mounted on a flatbed with black wheels at a toll barrier. Brass mechanical clerk on a bent little balcony, one pot of orange marigolds and a ribbon of white receipt paper streaming out the hatch. A gold company automaton seizes the rail. Wheels fill the lower corners. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "e3729d3c5522060fa2d0d2902348c8a7a7ffdd1888405111f99dbdcb694f13ba"
+    },
+    {
+      "file": "a-payments.webp",
+      "name": "A payments",
+      "sourceFile": "Inside_the_moving_office._So_close_to_the_black_steel_teeth_o_6cca81ad-d65b-4fe7-acd6-df54225fe416_2.png",
+      "sourceSha256": "3b82ddef9b1ba5b9503ae82ce07f2b29ac4f924b645bc1bb3094354b88e56eba",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6cca81ad-d65b-4fe7-acd6-df54225fe416",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-payments",
+      "scene": "aurelia-04",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "galley"
+      ],
+      "direction": "Inside the moving office. So close to the black steel teeth of the impact printer we can see the springs jumping. A continuous sheet of cream paper surges over the window sill into the wind, orange work lights on miles of drawers",
+      "prompt": "Inside the moving office. So close to the black steel teeth of the impact printer we can see the springs jumping. A continuous sheet of cream paper surges over the window sill into the wind, orange work lights on miles of drawers. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "e31cb325dfb10cf943f1df12323017a684d9dd38ac647d2caf7284d5ac36b417"
+    },
+    {
+      "file": "a-free.webp",
+      "name": "A free",
+      "sourceFile": "Out_from_the_shadow_beneath_the_commercial_gantries._One_last_4146d43c-0123-4eed-9830-eda950f81f7f_1.png",
+      "sourceSha256": "5d98858c8a52ccaef30dabd7500fb8dba60f0220a634017e0ae3a16dc8e4be87",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "4146d43c-0123-4eed-9830-eda950f81f7f",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-free",
+      "scene": "aurelia-04",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "road",
+        "rustborn-menu"
+      ],
+      "direction": "Out from the shadow beneath the commercial gantries. One last wheeled house in rusty teal, lights on in the upstairs windows, slips over the low free bridge into bright sun. The very long tail of a printed receipt lands in the water behind it",
+      "prompt": "Out from the shadow beneath the commercial gantries. One last wheeled house in rusty teal, lights on in the upstairs windows, slips over the low free bridge into bright sun. The very long tail of a printed receipt lands in the water behind it. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "7304bbcb4f5265704096244b676f179f0921ca8195f0c59c5419ffe206616151"
+    },
+    {
+      "file": "a-twice.webp",
+      "name": "A twice",
+      "sourceFile": "Overhead_detail_of_a_desktop_covered_in_paper._One_long_munic_55844428-d805-470e-a7d8-fa934bc82f2e_0.png",
+      "sourceSha256": "b5946ca79542021f9674a43c5ffa99e6653ae7f64d42e8675d80a79999287c8e",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "55844428-d805-470e-a7d8-fa934bc82f2e",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-twice",
+      "scene": "aurelia-04",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "@deed"
+      ],
+      "direction": "Overhead detail of a desktop covered in paper. One long municipal bill beside a fan of smaller household bills. Every last one carries the same large circular red ink stamp showing a little bridge inside it. A single old brass coin weighs down the curling paper. The only other object is a black stamp pad. No figures, no landscape",
+      "prompt": "Overhead detail of a desktop covered in paper. One long municipal bill beside a fan of smaller household bills. Every last one carries the same large circular red ink stamp showing a little bridge inside it. A single old brass coin weighs down the curling paper. The only other object is a black stamp pad. No figures, no landscape. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "806d5612ea2a4764acc3585444f9e24409d2df74861c0f7db2b4545e3d6fa6d9"
+    },
+    {
+      "file": "a-gale-signs.webp",
+      "name": "A gale signs",
+      "sourceFile": "Tracking_the_Directors_white_articulated_fingertip_across_the_1376620c-cf35-4565-94d5-53533bbb7cbc_2.png",
+      "sourceSha256": "41cd5c7fefcb5feaf350b52a64bc41eee40dc7961f4921e4e408544081bc1217",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "1376620c-cf35-4565-94d5-53533bbb7cbc",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-gale-signs",
+      "scene": "aurelia-04",
+      "firstCue": 6,
+      "endCueExclusive": 7,
+      "references": [
+        "director"
+      ],
+      "direction": "Tracking the Director's white articulated fingertip across the aligned lower corners of two cream contracts. Two identical sweeping ink flourishes end in the same pointed loop. The brass throat microphone hangs ominously just above the pages, face out of shot",
+      "prompt": "Tracking the Director's white articulated fingertip across the aligned lower corners of two cream contracts. Two identical sweeping ink flourishes end in the same pointed loop. The brass throat microphone hangs ominously just above the pages, face out of shot. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Tall navy coat cut in long geometric planes, polished gold hood, mirror-black oval face, quiet white hands, brass throat microphone.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "d1ceaf565a6f47663afa815109ccadbb0f2634a16161276b73e7db76f77cf4ae"
+    },
+    {
+      "file": "21.webp",
+      "name": "21",
+      "sourceFile": "The_Director_in_navy._Fill_the_bottom_edge_and_black_strip_of_c7b0c0cd-7937-4a79-876b-91f11aa1454d_3.png",
+      "sourceSha256": "7e3bb3f751839c8c67267822972185151f834bc1457217cfc085872f30b42665",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "c7b0c0cd-7937-4a79-876b-91f11aa1454d",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "21",
+      "scene": "aurelia-04",
+      "firstCue": 7,
+      "endCueExclusive": 10,
+      "references": [
+        "~21-1"
+      ],
+      "direction": "June reaches for the Director’s borrowed voice. Her interruption turns a public reading into a private question.",
+      "prompt": "The Director in navy. Fill the bottom edge and black strip of the frame with the dark unmarked glass surface of the desk. Keep the ivory automaton touching the microphone of the gold-hooded Director exactly as is. Keep composition and character design identical, replace all little printed marks and words along the bottom with the seamless matching foreground texture. Edge-to-edge illustration. --ar 16:9 --hd --v 9 --raw --no words, subtitles, numbers, text, type, border, captions, logos",
+      "sha256": "26aba96ab0f9626c8fcae5bcc9e1b0d300c0c6c33d7d85ab8939e9eb39b48e8b"
+    },
+    {
+      "file": "a-car-pool.webp",
+      "name": "A car pool",
+      "sourceFile": "A_gold_stretch_limousine_waits_in_the_hotel_drop_lane_with_on_d0f512d5-d838-42ed-828d-1fca19ba196e_1.png",
+      "sourceSha256": "3848ef17f234df8c72eaab3c4ad5c9d07c23236862d4cbf143dc5192fdb44dc5",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d0f512d5-d838-42ed-828d-1fca19ba196e",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-car-pool",
+      "scene": "aurelia-visit-2",
+      "firstCue": 0,
+      "endCueExclusive": 2,
+      "references": [
+        "june",
+        "sweep"
+      ],
+      "direction": "A gold stretch limousine waits in the hotel drop lane with one rear door open. June hovers there looking UP. On the landing above, a stranded little orange sweeper holds its long rotary brush crosswise against both narrow jambs of a freight lift. Blue hour",
+      "prompt": "A gold stretch limousine waits in the hotel drop lane with one rear door open. June hovers there looking UP. On the landing above, a stranded little orange sweeper holds its long rotary brush crosswise against both narrow jambs of a freight lift. Blue hour. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Mobile form. Tapered ivory shell, narrow visor, broken brass crown ring, gold shoulder slats and a luminous lower ring. Small writing hands.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "f7f1ce9ea6741b5341744d826fab2f81f6b61461c7330243e4e7856617d531a6"
+    },
+    {
+      "file": "a-carpet.webp",
+      "name": "A carpet",
+      "sourceFile": "High_view_through_a_viaduct_truss._Two_stubby_yellow_airport__b612f2cd-301e-433e-8f23-822ffbab20ba_1.png",
+      "sourceSha256": "d1615230f9da199953a4d43f48a5756dab9010686a52dc45213a946298a18b88",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "b612f2cd-301e-433e-8f23-822ffbab20ba",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-carpet",
+      "scene": "aurelia-visit-2",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "road"
+      ],
+      "direction": "High view through a viaduct truss. Two stubby yellow airport tractors, one at each end of the same roll, lay a splendid red and gold hotel runner over open steel grating. Dark water glints through the last few uncovered yards",
+      "prompt": "High view through a viaduct truss. Two stubby yellow airport tractors, one at each end of the same roll, lay a splendid red and gold hotel runner over open steel grating. Dark water glints through the last few uncovered yards. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "fd496666a9a6738b28c304eca11e8be16f4b756db5fead716150a6957f7796a4"
+    },
+    {
+      "file": "a-too-wide.webp",
+      "name": "A too wide",
+      "sourceFile": "Perfectly_square_side_view_under_a_single_overpass_lamp._The__6efc21f9-c7e9-4c11-bb73-a097a6bcafbf_3.png",
+      "sourceSha256": "6b77ae89caded71bc4e5f278c288b736ccd735f174d681323de06cf8f194df81",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6efc21f9-c7e9-4c11-bb73-a097a6bcafbf",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-too-wide",
+      "scene": "aurelia-visit-2",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "sweep"
+      ],
+      "direction": "Perfectly square side view under a single overpass lamp. The little orange wheeled sweeper tries to board the gold stretch limousine sideways. Its absurdly wide horizontal wire brush catches BOTH sides of the open rear door. A moment of mortified stillness",
+      "prompt": "Perfectly square side view under a single overpass lamp. The little orange wheeled sweeper tries to board the gold stretch limousine sideways. Its absurdly wide horizontal wire brush catches BOTH sides of the open rear door. A moment of mortified stillness. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "d89e37e86d0c23c80ebf83e9170401a718dc5234daa677e70cd47a71a89a62bf"
+    },
+    {
+      "file": "a-windows.webp",
+      "name": "A windows",
+      "sourceFile": "Head_on_down_the_viaduct._A_very_long_horizontal_wire_brush_p_bdb2bffc-1a1d-4fc1-95fb-cd8ead388e97_0.png",
+      "sourceSha256": "a1aeb985eb5e70e1589cad60aba3409b7949b69a2780654813343b0e3ca320e2",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "bdb2bffc-1a1d-4fc1-95fb-cd8ead388e97",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-windows",
+      "scene": "aurelia-visit-2",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "sweep"
+      ],
+      "direction": "Head on down the viaduct. A very long horizontal wire brush pokes out of BOTH open rear windows of a sleek gold limousine, spanning two lanes. Tiny amber maintenance eyes peek out over one sill. Fine scratches in the gilt trim catch the lamp",
+      "prompt": "Head on down the viaduct. A very long horizontal wire brush pokes out of BOTH open rear windows of a sleek gold limousine, spanning two lanes. Tiny amber maintenance eyes peek out over one sill. Fine scratches in the gilt trim catch the lamp. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "7a2c0b9507076504ffdd66d9d641ed50b16f3341580202ea20be0c56cab7227a"
+    },
+    {
+      "file": "a-recognition.webp",
+      "name": "A recognition",
+      "sourceFile": "At_the_level_of_the_orange_sweeper_the_Director_bends_low_to__088bc809-c978-49f5-b542-11fd90189830_3.png",
+      "sourceSha256": "dff6a29374b16f656b8347cdd053d9f1bc2501a3b4d75834488026c491607610",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "088bc809-c978-49f5-b542-11fd90189830",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-recognition",
+      "scene": "aurelia-visit-2",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "director",
+        "sweep"
+      ],
+      "direction": "At the level of the orange sweeper, the Director bends low to speak to it at the car door. Two amber maintenance lights fix on her brass throat microphone. A path between the waiting mechanical crowd leads to a distant brass hearing stand",
+      "prompt": "At the level of the orange sweeper, the Director bends low to speak to it at the car door. Two amber maintenance lights fix on her brass throat microphone. A path between the waiting mechanical crowd leads to a distant brass hearing stand. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Tall navy coat cut in long geometric planes, polished gold hood, mirror-black oval face, quiet white hands, brass throat microphone.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "cdb2471a17c8dfd04c7fa234105ba49d418cdf1c4c8a91e13450d0ad1ad4561c"
+    },
+    {
+      "file": "a-portico.webp",
+      "name": "A portico",
+      "sourceFile": "The_other_departure._Looking_through_wet_glass_from_the_empty_7d087cdf-1b13-4a63-8bfb-6300a4b3df64_0.png",
+      "sourceSha256": "05a8f4c00eaf49bb2b6d11174cfa733fad8920eeda7a55a4ce65f05d8e9eaf04",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "7d087cdf-1b13-4a63-8bfb-6300a4b3df64",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-portico",
+      "scene": "aurelia-visit-2",
+      "firstCue": 6,
+      "endCueExclusive": 7,
+      "references": [
+        "aurelia-menu"
+      ],
+      "direction": "The other departure. Looking through wet glass from the empty hotel lobby. A slim white enamel attendant under a striped awning signals a single small gold pool car out into the dusk. One tail lamp reflected in the quiet brass desk",
+      "prompt": "The other departure. Looking through wet glass from the empty hotel lobby. A slim white enamel attendant under a striped awning signals a single small gold pool car out into the dusk. One tail lamp reflected in the quiet brass desk. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "932da20a2ab644a3443c99ecd2c2bfc7e3e85a6b45a66b89b66d6d03d466dadc"
+    },
+    {
+      "file": "a-ringline.webp",
+      "name": "A ringline",
+      "sourceFile": "Vertiginous_aerial_above_a_pentagonal_rail_hub._Five_strings__505109cc-deb1-44df-a792-019fe8f807ad_3.png",
+      "sourceSha256": "511c26871e9de7d657c8a2576dd99e5c77648b13d66e0eafd3f1ff34de66ba01",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "505109cc-deb1-44df-a792-019fe8f807ad",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-ringline",
+      "scene": "aurelia-05",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "ring"
+      ],
+      "direction": "Vertiginous aerial above a pentagonal rail hub. Five strings of moving carriage lights bend round the track like necklaces against the deep. Only TWO safe platforms shine beneath sheltering domes, one bright blue and one amber. The last train barely lit",
+      "prompt": "Vertiginous aerial above a pentagonal rail hub. Five strings of moving carriage lights bend round the track like necklaces against the deep. Only TWO safe platforms shine beneath sheltering domes, one bright blue and one amber. The last train barely lit. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "88989f313305b16d739228e3146e37d663076a6fe9a0456a34fa6cbd290fb8f7"
+    },
+    {
+      "file": "a-registered.webp",
+      "name": "A registered",
+      "sourceFile": "Inside_a_deserted_station_ticket_booth_looking_through_a_bras_c58333d8-bdea-48d0-a000-41a28f5ecb65_2.png",
+      "sourceSha256": "429c8c21b63aeada99bc82f5ddaa28423f47f70c9d85834ec252f4d5fa21ef24",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "c58333d8-bdea-48d0-a000-41a28f5ecb65",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-registered",
+      "scene": "aurelia-05",
+      "firstCue": 1,
+      "endCueExclusive": 3,
+      "references": [
+        "mask"
+      ],
+      "direction": "Inside a deserted station ticket booth looking through a brass grille. The single joined face of Orris fills a raised video monitor, his lit amber slit turned to the stamped tickets, porcelain half dark. Outside a blue gate opens while a queue of small gold robots waits behind a red bar",
+      "prompt": "Inside a deserted station ticket booth looking through a brass grille. The single joined face of Orris fills a raised video monitor, his lit amber slit turned to the stamped tickets, porcelain half dark. Outside a blue gate opens while a queue of small gold robots waits behind a red bar. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "3db2f34024756901364cc58ec4712a525e636df6d036222bf7bfda918ec20770"
+    },
+    {
+      "file": "a-last-train.webp",
+      "name": "A last train",
+      "sourceFile": "The_photograph_from_the_rear_window_of_a_bare_maintenance_car_aec240e8-12d8-49b1-8256-b227998a6d64_0.png",
+      "sourceSha256": "bf15de36fa8735eb4b07938c5427ab151eac3073368acfad8ac91c912d220855",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "aec240e8-12d8-49b1-8256-b227998a6d64",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-last-train",
+      "scene": "aurelia-05",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "ring"
+      ],
+      "direction": "The photograph from the rear window of a bare maintenance carriage. A terrible advancing crust of brilliant porcelain white crystal closing over two rails, swallowing the last curve of elevated track. In the wet glass a tiny reflected red tail light",
+      "prompt": "The photograph from the rear window of a bare maintenance carriage. A terrible advancing crust of brilliant porcelain white crystal closing over two rails, swallowing the last curve of elevated track. In the wet glass a tiny reflected red tail light. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "0ceb62779e2c52e4d9eb5d761baa9aefe8c47e087c8529c0127126340c56555f"
+    },
+    {
+      "file": "a-luggage.webp",
+      "name": "A luggage",
+      "sourceFile": "A_cramped_dark_velvet_luggage_compartment_packed_with_a_famil_228d6836-9cb1-4512-bb30-bd842b2a163c_3.png",
+      "sourceSha256": "415e5e5cbe4e10ca58a58dc5026481c1df2191c40885fcee2230aaea74d1d747",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "228d6836-9cb1-4512-bb30-bd842b2a163c",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-luggage",
+      "scene": "aurelia-05",
+      "firstCue": 4,
+      "endCueExclusive": 6,
+      "references": [
+        "@freight"
+      ],
+      "direction": "A cramped dark velvet luggage compartment packed with a family of little domestic robots. One tiny square yellow head with two white pin lights peers through the gap of a heavy sliding metal door while a larger blue machine holds it close. Hatboxes and leather suitcases jam the rack overhead. No two heads alike, intimate at child height",
+      "prompt": "A cramped dark velvet luggage compartment packed with a family of little domestic robots. One tiny square yellow head with two white pin lights peers through the gap of a heavy sliding metal door while a larger blue machine holds it close. Hatboxes and leather suitcases jam the rack overhead. No two heads alike, intimate at child height. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "59747f9b81394edb1e28e30e8e98e75e629585d05012cd9d1da766af527fdbd5"
+    },
+    {
+      "file": "a-doors.webp",
+      "name": "A doors",
+      "sourceFile": "One_solitary_executive_kneeling_on_a_low_station_dock._ONE_ov_5eb41640-6bc9-4ede-b6f4-14c9f115cb88_3.png",
+      "sourceSha256": "e5f1f2f66265c3648d04ee924cbdee71e9089b632fd54a7d5919ec88f94f2d93",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "5eb41640-6bc9-4ede-b6f4-14c9f115cb88",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-doors",
+      "scene": "aurelia-05",
+      "firstCue": 6,
+      "endCueExclusive": 8,
+      "references": [
+        "face"
+      ],
+      "direction": "One solitary executive kneeling on a low station dock. ONE oval metal head on his black formal coat, vertical seam, gold left side with amber slit and ivory right side. With a red screwdriver he twists out the hinge screws at the foot of a luggage hatch. Three heavy rectangular detached door panels leaning against the train behind him. No other characters",
+      "prompt": "One solitary executive kneeling on a low station dock. ONE oval metal head on his black formal coat, vertical seam, gold left side with amber slit and ivory right side. With a red screwdriver he twists out the hinge screws at the foot of a luggage hatch. Three heavy rectangular detached door panels leaning against the train behind him. No other characters. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "15cd7720e511577258bf2a30d26a81abb549bfe741b9da0bd4082b33d9829df2"
+    },
+    {
+      "file": "a-invoice.webp",
+      "name": "A invoice",
+      "sourceFile": "Night._A_fresh_labor_receipt_with_six_punched_brass_hour_mark_7a6c3918-6d62-46e0-8288-dc3a636f832f_3.png",
+      "sourceSha256": "20e40191c331fbf38b7e0559ded14bf16314ec23170449d4de0b3425a3c5b054",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "7a6c3918-6d62-46e0-8288-dc3a636f832f",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-invoice",
+      "scene": "aurelia-05",
+      "firstCue": 8,
+      "endCueExclusive": 9,
+      "references": [
+        "aurelia-menu"
+      ],
+      "direction": "Night. A fresh labor receipt with six punched brass hour marks and a little screwdriver stamp slides from a busy slot onto a bedside table. A dark water glass, harbor lights and the sharp white corner of a bed still neatly made",
+      "prompt": "Night. A fresh labor receipt with six punched brass hour marks and a little screwdriver stamp slides from a busy slot onto a bedside table. A dark water glass, harbor lights and the sharp white corner of a bed still neatly made. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "11a18329137e0f931542930214757eb60f0e0f46ab672867a1883c1b23b5c5e0"
+    },
+    {
+      "file": "a-boundaries.webp",
+      "name": "A boundaries",
+      "sourceFile": "Through_the_brass_arms_of_an_orbital_survey_instrument_June_l_626dbdfd-a4cd-4d69-8ac6-2457d760c406_1.png",
+      "sourceSha256": "003293b1e48b326f574bebffe69abe30186ecbb516d68bfd5c7729a6b811b8b7",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "626dbdfd-a4cd-4d69-8ac6-2457d760c406",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-boundaries",
+      "scene": "aurelia-06",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "june",
+        "survey-map"
+      ],
+      "direction": "Through the brass arms of an orbital survey instrument June lays a long map across a mesa lookout. She traces square boundary ditches around several districts, the terraced landscape extending the map right to the horizon. Low clear morning",
+      "prompt": "Through the brass arms of an orbital survey instrument June lays a long map across a mesa lookout. She traces square boundary ditches around several districts, the terraced landscape extending the map right to the horizon. Low clear morning. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Mobile form. Tapered ivory shell, narrow visor, broken brass crown ring, gold shoulder slats and a luminous lower ring. Small writing hands.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1311bc4b68d8201823929b9441de7a393c0b1fa01491f146496b299189d79262"
+    },
+    {
+      "file": "a-blind-spot.webp",
+      "name": "A blind spot",
+      "sourceFile": "Look_along_the_edge_of_a_company_wall._A_row_of_costly_brass__a959c27e-5b5c-4840-b9ef-c7060b32393d_3.png",
+      "sourceSha256": "1fd9f218d466a53dec4a3177d55c1e6e051fae9947ec8e76adc918868c900f96",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "a959c27e-5b5c-4840-b9ef-c7060b32393d",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-blind-spot",
+      "scene": "aurelia-06",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "aurelia-menu"
+      ],
+      "direction": "Look along the edge of a company wall. A row of costly brass survey cameras all face INWARD toward identical white rooftops. Just beyond their field of view a perfect square ditch glows on the bare red mesa. Deep focus",
+      "prompt": "Look along the edge of a company wall. A row of costly brass survey cameras all face INWARD toward identical white rooftops. Just beyond their field of view a perfect square ditch glows on the bare red mesa. Deep focus. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "bfe41bf776f7d4c7af0243e15350cee9d638ea9d8ba22275b765aedeb71a020c"
+    },
+    {
+      "file": "a-five-eyes.webp",
+      "name": "A five eyes",
+      "sourceFile": "From_a_booster_payload_bay_into_black_space._A_train_of_five__cd68313d-3a16-4f30-bae4-2c31c67feadb_2.png",
+      "sourceSha256": "e1a7fe6ef7c6acf5cefa6460d7fb141365c598bd7af8c229202a5e72ada234d9",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "cd68313d-3a16-4f30-bae4-2c31c67feadb",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-five-eyes",
+      "scene": "aurelia-06",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "@aurelia-court"
+      ],
+      "direction": "From a booster payload bay into black space. A train of five small white camera satellites, each with one large black lens between gold solar wings, drifts free over the curved blue edge of Vesper. Glare on the nearest lens",
+      "prompt": "From a booster payload bay into black space. A train of five small white camera satellites, each with one large black lens between gold solar wings, drifts free over the curved blue edge of Vesper. Glare on the nearest lens. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "2b3574d64392fe4f4207d0d8be8c69b4e8977bd91b794335672a03f25683a1bb"
+    },
+    {
+      "file": "a-first-pass.webp",
+      "name": "A first pass",
+      "sourceFile": "Perfectly_vertical_orbital_survey._In_the_middle_of_an_enormo_0ac97abb-45f8-4da4-bb7f-aab35194148b_3.png",
+      "sourceSha256": "312102ce42684403b49315200359e7eeee816db622215687b57a53c0fa3ccef0",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "0ac97abb-45f8-4da4-bb7f-aab35194148b",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-first-pass",
+      "scene": "aurelia-06",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "sunday"
+      ],
+      "direction": "Perfectly vertical orbital survey. In the middle of an enormous clean square on pale travertine a lone tiny teal kitchen truck casts a short shadow. A dry ditch and one brass pin at each corner, long stairways beyond, red-striped awning visible from above",
+      "prompt": "Perfectly vertical orbital survey. In the middle of an enormous clean square on pale travertine a lone tiny teal kitchen truck casts a short shadow. A dry ditch and one brass pin at each corner, long stairways beyond, red-striped awning visible from above. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. A rolling teal café with checked curtains and a striped awning. Her menu board can briefly show two amber lights. A low screen door and warm interior are recognizable even in reflection.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "6825a7f2b5533be6bbce17d3369766c17a654fbd5e6ef21e7cc501dbc3ddc91d"
+    },
+    {
+      "file": "a-second-pass.webp",
+      "name": "A second pass",
+      "sourceFile": "One_solitary_little_rolling_kitchen_on_a_second_high_mountain_01ab8b65-a633-4cbe-b610-d47cde2e7110_1.png",
+      "sourceSha256": "860de1229f2cc8c6ab69fe18ccc8237b7234eb0d8608fdfacf83ea71c0e71bc6",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "01ab8b65-a633-4cbe-b610-d47cde2e7110",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-second-pass",
+      "scene": "aurelia-06",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "@sunday-angle"
+      ],
+      "direction": "One solitary little rolling kitchen on a second high mountain plateau, seen down the slope through a survey camera. SINGLE faded teal food truck with tiny wheels, red and ivory striped awning, gingham curtains in one warmly lit window and a stovepipe. A curving railway line leads past it into steep violet mountains. Empty land for miles around it",
+      "prompt": "One solitary little rolling kitchen on a second high mountain plateau, seen down the slope through a survey camera. SINGLE faded teal food truck with tiny wheels, red and ivory striped awning, gingham curtains in one warmly lit window and a stovepipe. A curving railway line leads past it into steep violet mountains. Empty land for miles around it. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "2b4ca39b63bc4aa842edde625138611c909fda0158a66afe9fe0eeea8d70053d"
+    },
+    {
+      "file": "22.webp",
+      "name": "22",
+      "sourceFile": "Inside_a_dark_claims_office_porcelain_and_gold_hovering_robot_2730f936-5f64-469c-83fe-3c91b8d9a13b_1.png",
+      "sourceSha256": "5e1310c7ff3ebe2422d8573813fee47986ff2b7cbead730b93828fd5239becc4",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "2730f936-5f64-469c-83fe-3c91b8d9a13b",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "22",
+      "scene": "aurelia-06",
+      "firstCue": 5,
+      "endCueExclusive": 7,
+      "references": [
+        "june",
+        "sunday"
+      ],
+      "direction": "The awning, the chimney and the light in the window identify the kitchen on the second pass.",
+      "prompt": "Kitchen in orbit survey. Inside a dark claims office one porcelain and gold hovering robot named June with a thin segmented halo is dwarfed by a luminous wide curved surveying table. A vivid overhead miniature projection of ONE ramshackle teal moving kitchen, red checker curtains, striped awning and a chimney, stands out on one square of bare ground amidst dense city infrastructure. Seen close over June’s shoulder, her gold fingertips enlarge the moving kitchen. Delicate highlights, restrained orbital instruments, surface of the table reflects her white shells. One wide cinematic story frame. The studio sheets are design guides. Show exactly one instance of each named subject. Preserve the shapes, face construction, colors and distinctive markings. Worn industrial cyberpunk Vesper, layered transit decks, immense inhabited architecture, muted petrol shadows, practical amber light. MALFUTURE cinematic cel-shaded 3D, precise ink contours, two hard shadow values, restrained acting, tactile worn machinery, clean lower edge for subtitles. --v 9 --ar 16:9 --hd --raw --no anime, manga, humans, writing, captions, watermark, grid, collage, turnaround, model sheet, photorealism",
+      "sha256": "7ecf2b12c71269a81d059d33a27f4426f5ea6ff73e921827838bbbcbc3501d7a"
+    },
+    {
+      "file": "23.webp",
+      "name": "23",
+      "sourceFile": "Arrival_at_the_mobile_kitchen._Very_close_eye-level_side-on_v_5efda3ed-5108-43a5-bf7e-97c10a93de66_1.png",
+      "sourceSha256": "3c1c24bf038f8f8ad3ef89a1ec26a3acb8198bed924e328a1b26761506bfcb76",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "5efda3ed-5108-43a5-bf7e-97c10a93de66",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "23",
+      "scene": "aurelia-06",
+      "firstCue": 7,
+      "endCueExclusive": 9,
+      "references": [
+        "sunday",
+        "june"
+      ],
+      "direction": "Outside Sunday’s door, the distance between a fleet officer and the town she has been following finally disappears.",
+      "prompt": "Arrival at the mobile kitchen. Very close eye-level side-on view, a single white porcelain hovering automaton June, brass segmented halo, cyan lower ring and winglike brass shoulder slats, adult size, fills the RIGHT third of the composition. Its little mechanical hand reaches toward the warm wire-mesh screen door of the mobile kitchen, a patched teal house on wheels, cropped by the LEFT edge of the composition. Beside the door a large amber-lit window with unmistakable red checked curtains and a red and white striped awning, steam rising above the stove. Vast city of inhabited towers walking on mechanical legs in the dusty distant background. Still, wordless welcome. Fill the entire image with a single cinematic widescreen illustration, atmospheric industrial cyberpunk future. Render these exact designs as grounded, detailed cel shaded 3D, precise ink contours, solid planes of light, painterly patina, restrained acting. --v 9 --ar 16:9 --hd --raw --no humans, anime, captions, words, typography, speech bubbles, logos, borders, montage",
+      "sha256": "94479fb882cd8a1cd74d2e52874eff97a2de2d3ff30461a0c76920441b55eb16"
+    },
+    {
+      "file": "a-menu.webp",
+      "name": "A menu",
+      "sourceFile": "Intimate_profile_at_a_long_black_assembly_table._Orris_a_tall_4498c610-38d9-4856-97d1-f5aea1b93682_1.png",
+      "sourceSha256": "93ff759a882286a49339de98764bf886b0d0daf8698093cf0df169cb62441d94",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "4498c610-38d9-4856-97d1-f5aea1b93682",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-menu",
+      "scene": "aurelia-07",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "face"
+      ],
+      "direction": "Intimate profile at a long black assembly table. Orris, a tall official in a severe black coat with a single split oval head, bends his amber eye to the back of a cream hotel menu. A pencil draws tiny seating blocks around the faded print of a pudding dish",
+      "prompt": "Intimate profile at a long black assembly table. Orris, a tall official in a severe black coat with a single split oval head, bends his amber eye to the back of a cream hotel menu. A pencil draws tiny seating blocks around the faded print of a pudding dish. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. One oval face with a central mechanical seam. Warm gold and amber for Orris, cool pale metal and cyan for June. The two voices inhabit one housing.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "bc7a80ae759a6f11e07eae81cdb4337bd5a204807013e4f1ce5b2db1e8f07b5a"
+    },
+    {
+      "file": "a-seating.webp",
+      "name": "A seating",
+      "sourceFile": "From_the_rafters_of_the_only_working_launch_platform._Rank_af_a52bf069-c132-4fda-bc3f-847e5b4e375f_3.png",
+      "sourceSha256": "b3a18a5d7c88fcbb6b0d164e324e3c579ebd94f368576988ad2adc6948f511b5",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "a52bf069-c132-4fda-bc3f-847e5b4e375f",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-seating",
+      "scene": "aurelia-07",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "lift",
+        "clinic"
+      ],
+      "direction": "From the rafters of the only working launch platform. Rank after rank of orange pots full of blue shoots occupy the great gold circle. Hundreds of little white folding seats squeezed into the narrow rim around the outside. A solitary column of lift light",
+      "prompt": "From the rafters of the only working launch platform. Rank after rank of orange pots full of blue shoots occupy the great gold circle. Hundreds of little white folding seats squeezed into the narrow rim around the outside. A solitary column of lift light. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "1d066873ec75acb77de037e556ca97ac6383374adcc86112306d2836ca10f1c2"
+    },
+    {
+      "file": "a-draw.webp",
+      "name": "A draw",
+      "sourceFile": "Inside_a_clear_glass_lottery_drum_looking_out._Two_jointed_go_d54522ea-dab0-4899-8f8a-2e0e040a98a5_0.png",
+      "sourceSha256": "d99f25213a21815a5572b727af8570069fcb46059d4dcf3cc683bd24a2ef75bf",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "d54522ea-dab0-4899-8f8a-2e0e040a98a5",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-draw",
+      "scene": "aurelia-07",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "spire"
+      ],
+      "direction": "Inside a clear glass lottery drum looking out. Two jointed gold hands in immaculate black cuffs tearing a cream menu along a crease. Hundreds of little paper squares flutter down toward the lens catching the sunlight of the Helios market",
+      "prompt": "Inside a clear glass lottery drum looking out. Two jointed gold hands in immaculate black cuffs tearing a cream menu along a crease. Hundreds of little paper squares flutter down toward the lens catching the sunlight of the Helios market. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "2885908c7ea01f9ab017b626e572dda0b9afbd3b9e8a9235f5f8481f3cbadbf0"
+    },
+    {
+      "file": "a-paper-bird.webp",
+      "name": "A paper bird",
+      "sourceFile": "A_quiet_act_half_hidden_by_the_table._Black_executive_coat_of_6b6d58b4-3bb3-45d4-9f78-4494d11dcc6b_0.png",
+      "sourceSha256": "faee520f431c5c29085ac2e9b0ab083b31788c38358c44418840812cdb763e27",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6b6d58b4-3bb3-45d4-9f78-4494d11dcc6b",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-paper-bird",
+      "scene": "aurelia-07",
+      "firstCue": 3,
+      "endCueExclusive": 5,
+      "references": [
+        "mask"
+      ],
+      "direction": "A quiet act half hidden by the table. Black executive coat of Orris, scuffed gold fingers easing a tiny folded cream paper bird into his breast pocket, a losing red mark across its wing. Top edge just catches the amber slit of his divided metal face looking down",
+      "prompt": "A quiet act half hidden by the table. Black executive coat of Orris, scuffed gold fingers easing a tiny folded cream paper bird into his breast pocket, a losing red mark across its wing. Top edge just catches the amber slit of his divided metal face looking down. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "be07a91aa4aa3d2ad05d520b2b0c67b192fe84e93d4dded44755bd408658e9e5"
+    },
+    {
+      "file": "a-mast.webp",
+      "name": "A mast",
+      "sourceFile": "From_behind_tiny_hovering_June_waiting_on_the_sundial_steps_w_97b04067-d55d-47ab-95d0-1968b270e110_1.png",
+      "sourceSha256": "ed30b075c418c68197366cc15636b236cedef145fe0f78108418663ef598dca4",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "97b04067-d55d-47ab-95d0-1968b270e110",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-mast",
+      "scene": "aurelia-07",
+      "firstCue": 5,
+      "endCueExclusive": 7,
+      "references": [
+        "june",
+        "@greenhouse"
+      ],
+      "direction": "From behind tiny hovering June waiting on the sundial steps with a rolled pencil survey in her hands. Far overhead a crane swings the last white and gold mast section into place on the needle of the Sovereign Spire. Two glass nurseries at its foot",
+      "prompt": "From behind tiny hovering June waiting on the sundial steps with a rolled pencil survey in her hands. Far overhead a crane swings the last white and gold mast section into place on the needle of the Sovereign Spire. Two glass nurseries at its foot. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Mobile form. Tapered ivory shell, narrow visor, broken brass crown ring, gold shoulder slats and a luminous lower ring. Small writing hands.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "036eeadcb2456acbadf8ee2d900004b26f3d484acfc5eaace469926e22ce04ea"
+    },
+    {
+      "file": "a-silent.webp",
+      "name": "A silent",
+      "sourceFile": "Between_the_heads_of_silent_market_robots_looking_up_at_a_hug_f9685aac-76a1-4de6-9570-5768db046971_0.png",
+      "sourceSha256": "682564dee53d24fcbf4c6e8ebfcb2d4343d2be021a1e9dc4b1c04f343081354d",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f9685aac-76a1-4de6-9570-5768db046971",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-silent",
+      "scene": "aurelia-07",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "sunday"
+      ],
+      "direction": "Between the heads of silent market robots looking up at a huge flickering public screen. On the screen the mayor is a little teal kitchen on wheels with checked curtains, amber lights and a moving slatted speaker grille under its awning. Dark loudspeakers either side",
+      "prompt": "Between the heads of silent market robots looking up at a huge flickering public screen. On the screen the mayor is a little teal kitchen on wheels with checked curtains, amber lights and a moving slatted speaker grille under its awning. Dark loudspeakers either side. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. A rolling teal café with checked curtains and a striped awning. Her menu board can briefly show two amber lights. A low screen door and warm interior are recognizable even in reflection.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "0008b2e8aaff6ac110964a8f7f38e8e06174b891a24e02feeddc861746f7f202"
+    },
+    {
+      "file": "a-vote.webp",
+      "name": "A vote",
+      "sourceFile": "From_inside_the_kitchen_through_the_open_mesh_door._Green_vot_166140b6-d89d-4e32-b363-e6f6767e8da6_1.png",
+      "sourceSha256": "821080f1133d07d6a792777c3dfbf8e9116879587b1bd3dc81b9bcd9ce8fdd02",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "166140b6-d89d-4e32-b363-e6f6767e8da6",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-vote",
+      "scene": "aurelia-07",
+      "firstCue": 8,
+      "endCueExclusive": 9,
+      "references": [
+        "face",
+        "room"
+      ],
+      "direction": "From inside the kitchen through the open mesh door. Green voting lamps ignite around the assembly hall. At the threshold the cyan half of the single shared metal face leans toward the pencil marks on the floor while a black-sleeved arm holds the contracts close",
+      "prompt": "From inside the kitchen through the open mesh door. Green voting lamps ignite around the assembly hall. At the threshold the cyan half of the single shared metal face leans toward the pencil marks on the floor while a black-sleeved arm holds the contracts close. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. One oval face with a central mechanical seam. Warm gold and amber for Orris, cool pale metal and cyan for June. The two voices inhabit one housing.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "b1d985534245cf8f6df92a593eec4467f2bccd80a793fa7174d08f7bc6f32edc"
+    },
+    {
+      "file": "a-receivers.webp",
+      "name": "A receivers",
+      "sourceFile": "A_hard_strip_of_daylight_across_the_hearing_desk._One_scuffed_9bbaee64-1db1-4885-b5c9-36e39ff0060a_2.png",
+      "sourceSha256": "a0856e7d20917595a5d252eb05b4944f56fbd7d22490cd64af6821633736f091",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "9bbaee64-1db1-4885-b5c9-36e39ff0060a",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-receivers",
+      "scene": "aurelia-07",
+      "firstCue": 9,
+      "endCueExclusive": 10,
+      "references": [
+        "spire"
+      ],
+      "direction": "A hard strip of daylight across the hearing desk. One scuffed gold hand in a black executive cuff passes a heavy sheaf of stamped contracts into waiting silver mechanical hands. The contracts cast a long shadow over a single square of creased paper",
+      "prompt": "A hard strip of daylight across the hearing desk. One scuffed gold hand in a black executive cuff passes a heavy sheaf of stamped contracts into waiting silver mechanical hands. The contracts cast a long shadow over a single square of creased paper. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "4435206ec9a6a0fda8d55443f97365ccdbb4e2fdf8cfedfc0fd9397b20f39b96"
+    },
+    {
+      "file": "a-salute.webp",
+      "name": "A salute",
+      "sourceFile": "The_view_from_the_lead_parade_car_on_a_broad_white_avenue._Ab_6d18e6e1-da83-4ff1-b1b3-14618f7b892e_2.png",
+      "sourceSha256": "22889439fff374dd48b918243babf5d8d123069123741aa90655f3a21865f0f4",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "6d18e6e1-da83-4ff1-b1b3-14618f7b892e",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-salute",
+      "scene": "aurelia-07",
+      "firstCue": 10,
+      "endCueExclusive": 11,
+      "references": [
+        "@skimmer"
+      ],
+      "direction": "The view from the lead parade car on a broad white avenue. Above a storm of falling gold confetti, a ceremonial flight of sleek ivory delta ships suddenly banks away toward a new silver command flag. The first row of cars has already turned to face us",
+      "prompt": "The view from the lead parade car on a broad white avenue. Above a storm of falling gold confetti, a ceremonial flight of sleek ivory delta ships suddenly banks away toward a new silver command flag. The first row of cars has already turned to face us. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "9cb286e1ac0562884c4539e00870ed9000b1092ca7746374358c49ad404f1353"
+    },
+    {
+      "file": "a-day-night.webp",
+      "name": "A day night",
+      "sourceFile": "One_small_porcelain_station_automaton_with_a_smooth_round_gol_8d75b163-5507-4c50-8495-08ef6aff8f19_3.png",
+      "sourceSha256": "00211abfbe5ae3c3191d10ebb8c916237fbf2d0e33cedc48d3bd41eb5e3ae729",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "8d75b163-5507-4c50-8495-08ef6aff8f19",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-day-night",
+      "scene": "aurelia-visit-3",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "mask"
+      ],
+      "direction": "One small porcelain station automaton with a smooth round gold faceplate sitting very still on the edge of a bed. On the curved lampshade behind it two different little profiles in shadow, one edged by sunrise, the other by deep blue orbital night",
+      "prompt": "One small porcelain station automaton with a smooth round gold faceplate sitting very still on the edge of a bed. On the curved lampshade behind it two different little profiles in shadow, one edged by sunrise, the other by deep blue orbital night. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "e11c0891750ae10f2f5b0b4ca6fc75c2ee0262bc83202dbbe3c1959b65f6b34f"
+    },
+    {
+      "file": "a-paid.webp",
+      "name": "A paid",
+      "sourceFile": "From_the_floor_of_the_hotel_lift_looking_toward_the_stairs._T_e891ee96-fe24-4cd4-83b1-f1d2725eeb72_0.png",
+      "sourceSha256": "475a5114eec00395c718e9a6174793aa897901ee17347413db75947ee5e4f460",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "e891ee96-fe24-4cd4-83b1-f1d2725eeb72",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-paid",
+      "scene": "aurelia-visit-3",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "aurelia-menu"
+      ],
+      "direction": "From the floor of the hotel lift looking toward the stairs. Two paid gold tokens laid carefully side by side on a single passport in the little porcelain hands of one small android. Light from upstairs and the black tide reflected in the doors",
+      "prompt": "From the floor of the hotel lift looking toward the stairs. Two paid gold tokens laid carefully side by side on a single passport in the little porcelain hands of one small android. Light from upstairs and the black tide reflected in the doors. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "30d75c8ccb42389eb2c9791ca7804283502231c827c0241da4ff163a92cbb8a7"
+    },
+    {
+      "file": "a-nameplate.webp",
+      "name": "A nameplate",
+      "sourceFile": "Below_the_level_of_the_reception_desk_the_same_small_green_fe_c42b79f5-62ec-47be-96dc-2cb608111f93_0.png",
+      "sourceSha256": "71f8865a1e144fa97ed518e2b90354b07890e27139052974104100a244cfdded",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "c42b79f5-62ec-47be-96dc-2cb608111f93",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-nameplate",
+      "scene": "aurelia-visit-3",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "aurelia-menu"
+      ],
+      "direction": "Below the level of the reception desk, the same small green felt armchair on jointed brass casters nudges a polished brass nameplate out of its narrow slot in the armrest. Just two empty screw holes. The plate catches a child's height of light",
+      "prompt": "Below the level of the reception desk, the same small green felt armchair on jointed brass casters nudges a polished brass nameplate out of its narrow slot in the armrest. Just two empty screw holes. The plate catches a child's height of light. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "b8a231854e2055cd86e68be344da24d691e67d9493ede887faad2ce424618336"
+    },
+    {
+      "file": "a-dawn.webp",
+      "name": "A dawn",
+      "sourceFile": "From_outside_a_tall_hotel_window_looking_in_at_dawn._Just_TWO_7d3cd5dc-d99b-459a-afaa-7b191a3abe46_2.png",
+      "sourceSha256": "2e55031135d156199138a67fecefaaf20ae83ebc22d256a73fe3b3fa88c0559a",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "7d3cd5dc-d99b-459a-afaa-7b191a3abe46",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-dawn",
+      "scene": "aurelia-visit-3",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "@aurelia-court"
+      ],
+      "direction": "From outside a tall hotel window looking in at dawn. Just TWO tiny child-height gold android heads in profile leaning side by side on the sill, both with round jointed brass ears and little illuminated eye slits. Warm sunlight along their cheeks, sea reflected in the glass below. Close cropped to the pair of small heads, no adult figures",
+      "prompt": "From outside a tall hotel window looking in at dawn. Just TWO tiny child-height gold android heads in profile leaning side by side on the sill, both with round jointed brass ears and little illuminated eye slits. Warm sunlight along their cheeks, sea reflected in the glass below. Close cropped to the pair of small heads, no adult figures. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "b5482b09c5763d02974219c481f76499c3315517bdb944acf2d56da7db9dea5a"
+    },
+    {
+      "file": "a-smile.webp",
+      "name": "A smile",
+      "sourceFile": "In_the_blue_night_an_exhausted_June_bent_nearly_level_with_th_f829debe-198a-47f9-acd7-b0109996c706_1.png",
+      "sourceSha256": "3503bccade01b98cf718782564666aeb5d514b04b23de682579b0e8d54762620",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f829debe-198a-47f9-acd7-b0109996c706",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-smile",
+      "scene": "aurelia-visit-3",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "june"
+      ],
+      "direction": "In the blue night, an exhausted June bent nearly level with the desk lamp, using two fine brass fingers to pinch a paper visitor pass into a tiny mask. A single shallow buckle in the paper makes a faint smile. Failed folds at the edge",
+      "prompt": "In the blue night, an exhausted June bent nearly level with the desk lamp, using two fine brass fingers to pinch a paper visitor pass into a tiny mask. A single shallow buckle in the paper makes a faint smile. Failed folds at the edge. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Mobile form. Tapered ivory shell, narrow visor, broken brass crown ring, gold shoulder slats and a luminous lower ring. Small writing hands.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "0ef8d5c1d6092a43daaf323ff53fd286d53856797ea8f4a5007eb2ffdb769130"
+    },
+    {
+      "file": "a-corridor.webp",
+      "name": "A corridor",
+      "sourceFile": "Looking_over_the_shoulder_of_a_single_navy_uniformed_automato_873f08c5-5d7e-461e-9730-a43207db3b27_2.png",
+      "sourceSha256": "8a05a01e4b67a31aad68ec0691371d0d23b9c9fc9664e53e729de8451ecd6a5a",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "873f08c5-5d7e-461e-9730-a43207db3b27",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-corridor",
+      "scene": "aurelia-visit-3",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "@aurelia-court"
+      ],
+      "direction": "Looking over the shoulder of a single navy uniformed automaton in a long hotel corridor. Two white articulated hands lift a thin gold faceplate completely away from its head to reveal exposed black machinery and two tiny optical lenses. The hollow inside of the loose gold mask faces us. Other officers distant and blurred under cool ceiling lamps",
+      "prompt": "Looking over the shoulder of a single navy uniformed automaton in a long hotel corridor. Two white articulated hands lift a thin gold faceplate completely away from its head to reveal exposed black machinery and two tiny optical lenses. The hollow inside of the loose gold mask faces us. Other officers distant and blurred under cool ceiling lamps. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "645ffd7ef9aef178e1ed78edf489a3b7504f591832b65328cfd15398c280b01f"
+    },
+    {
+      "file": "a-cradles.webp",
+      "name": "A cradles",
+      "sourceFile": "Vast_descent_yards_high_above_a_floor_of_cloud._A_huge_empty__63ff9159-ca3c-4a6d-a4ac-b9410c944e90_0.png",
+      "sourceSha256": "de64e7ffeef023991a9ba1dac4cbec1b014996b2fa2b86d36fa351d0c70dee86",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "63ff9159-ca3c-4a6d-a4ac-b9410c944e90",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-cradles",
+      "scene": "aurelia-08",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "@greenhouse"
+      ],
+      "direction": "Vast descent yards high above a floor of cloud. A huge empty oval gold transport cradle for a glass nursery being winched off its white chalk marks by a tug. Naked footings of the other missing cradles in a row. Tilt down from the flight school",
+      "prompt": "Vast descent yards high above a floor of cloud. A huge empty oval gold transport cradle for a glass nursery being winched off its white chalk marks by a tug. Naked footings of the other missing cradles in a row. Tilt down from the flight school. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "d09afe602d1786d4b7ecaefb28df9ea7f193a7862d2d5236f2fa15f20e7a5fd0"
+    },
+    {
+      "file": "a-collateral.webp",
+      "name": "A collateral",
+      "sourceFile": "From_the_table_surface._A_treasury_balance_sinks_under_a_stac_361f5311-b7a6-46ef-8e9f-0210d6083e0d_2.png",
+      "sourceSha256": "b49db891c54c188e4899da3a4a79c2dcceba5a39719d30cea6e6e0697048ef6f",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "361f5311-b7a6-46ef-8e9f-0210d6083e0d",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-collateral",
+      "scene": "aurelia-08",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "mask"
+      ],
+      "direction": "From the table surface. A treasury balance sinks under a stack of thin hollow gold faceplates with delicate engraved eyebrows. A jeweller's soft brush sweeps dust off the last one. Dawn flight lights glow dimly across the metal",
+      "prompt": "From the table surface. A treasury balance sinks under a stack of thin hollow gold faceplates with delicate engraved eyebrows. A jeweller's soft brush sweeps dust off the last one. Dawn flight lights glow dimly across the metal. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "ce3c1d22f9f5e1a9378f5a4e1e39dd283180914402cd23fa23050703f381b778"
+    },
+    {
+      "file": "a-half.webp",
+      "name": "A half",
+      "sourceFile": "Extreme_foreground_a_single_porcelain_and_gilt_RIGHT_half_of__5d62b121-032c-440f-936b-e408327a69d7_3.png",
+      "sourceSha256": "7d69ac8b44c845cfe632242421a0e5e96f1a2256a345c62ab9dc2f7d7b892cbe",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "5d62b121-032c-440f-936b-e408327a69d7",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-half",
+      "scene": "aurelia-08",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "mask",
+        "@skimmer"
+      ],
+      "direction": "Extreme foreground a single porcelain and gilt RIGHT half of a split oval faceplate, cyan slit and rivet line along its cut edge, held out on a small metal palm. Beyond the Fleet office glass, a flight of released ivory skimmers rises out of the cloud",
+      "prompt": "Extreme foreground a single porcelain and gilt RIGHT half of a split oval faceplate, cyan slit and rivet line along its cut edge, held out on a small metal palm. Beyond the Fleet office glass, a flight of released ivory skimmers rises out of the cloud. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "87a8da22507eaec3e96fac947d012e5d43e4a9e2fc101a9c18aac3f00389f1a2"
+    },
+    {
+      "file": "a-order.webp",
+      "name": "A order",
+      "sourceFile": "In_the_salt_archive_at_the_second_office_two_mechanical_readi_fa07c3bc-7f9f-49e0-ae71-6717b4c14f89_2.png",
+      "sourceSha256": "267229d83419927d783a1f39c15dae257a625bdd2566aa6aef03eeb1491c0886",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "fa07c3bc-7f9f-49e0-ae71-6717b4c14f89",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-order",
+      "scene": "aurelia-08",
+      "firstCue": 3,
+      "endCueExclusive": 5,
+      "references": [
+        "aurelia-menu"
+      ],
+      "direction": "In the salt archive at the second office, two mechanical reading lenses swing over a single cream order with a blue wave seal and a tiny drawing of a sea gate. One sweeping ink signature under the other, each brought into sharp focus inside a brass lens",
+      "prompt": "In the salt archive at the second office, two mechanical reading lenses swing over a single cream order with a blue wave seal and a tiny drawing of a sea gate. One sweeping ink signature under the other, each brought into sharp focus inside a brass lens. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "103c495ffd8779330bfc2d8ad486b0a1b2dbbe465289ae44a85864de6ce126f0"
+    },
+    {
+      "file": "a-inspector.webp",
+      "name": "A inspector",
+      "sourceFile": "Seen_past_a_pen_still_in_its_stand._A_damning_little_official_ad449a85-3753-466a-908c-fbf3cc2a4319_2.png",
+      "sourceSha256": "c7d59d695eaba2d6615d3412cd5f30311008198c70402bd1514027bba1eb9582",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "ad449a85-3753-466a-908c-fbf3cc2a4319",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-inspector",
+      "scene": "aurelia-08",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "soma"
+      ],
+      "direction": "Seen past a pen still in its stand. A damning little official portrait of Inspector Soma, peaked cap and double-breasted ivory coat, clipped to the first unsigned statement. A red grease-pencil circle singles him out. Hard angled light from the relay roof",
+      "prompt": "Seen past a pen still in its stand. A damning little official portrait of Inspector Soma, peaked cap and double-breasted ivory coat, clipped to the first unsigned statement. A red grease-pencil circle singles him out. Hard angled light from the relay roof. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "80189576b74e08bf98bfb3cd128d5730b263c1359f58bc78c08140ba4d345656"
+    },
+    {
+      "file": "a-nature.webp",
+      "name": "A nature",
+      "sourceFile": "At_the_other_end_of_the_desk_a_second_unsigned_statement_pinn_f363fc9d-b80e-4e3f-8319-0a4c48b21f93_0.png",
+      "sourceSha256": "a3ba5fe8a267a2adf8b1a2c1caacef110435f3c7f0ede04ef25c1b9b9da50a6c",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "f363fc9d-b80e-4e3f-8319-0a4c48b21f93",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-nature",
+      "scene": "aurelia-08",
+      "firstCue": 6,
+      "endCueExclusive": 7,
+      "references": [
+        "tram"
+      ],
+      "direction": "At the other end of the desk, a second unsigned statement pinned beneath a barometer, illustrated with storm clouds and a white crystal front advancing along the seawall like foam. Raindrops strike the glass overhead. Pen still capped",
+      "prompt": "At the other end of the desk, a second unsigned statement pinned beneath a barometer, illustrated with storm clouds and a white crystal front advancing along the seawall like foam. Raindrops strike the glass overhead. Pen still capped. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "6dadfecd569feaef2778828263d8537344a2a1bede73d448cf579da345281860"
+    },
+    {
+      "file": "a-evidence.webp",
+      "name": "A evidence",
+      "sourceFile": "View_up_through_the_glass_bed_of_an_office_scanner._A_white_m_db43033e-bd3f-4cdb-a0a3-2e171ca80ae0_1.png",
+      "sourceSha256": "88fdb2c3927f1fd8321b2a549fde811631df50e3c9a7d75641b3ae71ad03d2aa",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "db43033e-bd3f-4cdb-a0a3-2e171ca80ae0",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-evidence",
+      "scene": "aurelia-08",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "tram"
+      ],
+      "direction": "View up through the glass bed of an office scanner. A white mechanical hand places the signed wave-seal order beside June's actual color photograph of a dark teal tram emerging from its tunnel, the brilliant white line on the water and a turning gate wheel. Blue scanning beam",
+      "prompt": "View up through the glass bed of an office scanner. A white mechanical hand places the signed wave-seal order beside June's actual color photograph of a dark teal tram emerging from its tunnel, the brilliant white line on the water and a turning gate wheel. Blue scanning beam. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "d88c2a27cbb5f7eb3002593637a4b7d09c91767638b4f7f3281088c8d73635a4"
+    },
+    {
+      "file": "a-report.webp",
+      "name": "A report",
+      "sourceFile": "Several_free-standing_public_ticket_machines_in_a_rainstorm_e_83b83a28-901e-4d9e-9c13-a6be4ce88c09_0.png",
+      "sourceSha256": "c9f02e5d7f8f4c5727d24c351231472b5f12db3634b21259396057f1adf1c02a",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "83b83a28-901e-4d9e-9c13-a6be4ce88c09",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-report",
+      "scene": "aurelia-08",
+      "firstCue": 8,
+      "endCueExclusive": 9,
+      "references": [
+        "@freight"
+      ],
+      "direction": "Several free-standing public ticket machines in a rainstorm, each with an illuminated TV screen showing the same small broadcast photo of a dark teal tram in white water beside a signed cream document. Close angled view down this row of screens. The only tram is a picture INSIDE the screens. Rain sparkling on their metal bezels in a black street",
+      "prompt": "Several free-standing public ticket machines in a rainstorm, each with an illuminated TV screen showing the same small broadcast photo of a dark teal tram in white water beside a signed cream document. Close angled view down this row of screens. The only tram is a picture INSIDE the screens. Rain sparkling on their metal bezels in a black street. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "d8fa14bf28d8a814d2f858880d9cf7f387199f04716298252e372fde578bde23"
+    },
+    {
+      "file": "a-voice.webp",
+      "name": "A voice",
+      "sourceFile": "Almost_inside_the_brass_throat_microphone._The_last_amber_fil_19a79bc6-fefb-4016-9fdb-49903bf61106_0.png",
+      "sourceSha256": "18eacd9ef37949f140e926bc98a12a49077e7f6f65aa65675bec5b0358d9ed97",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "19a79bc6-fefb-4016-9fdb-49903bf61106",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-voice",
+      "scene": "aurelia-08",
+      "firstCue": 9,
+      "endCueExclusive": 10,
+      "references": [
+        "director"
+      ],
+      "direction": "Almost inside the brass throat microphone. The last amber filament gutters out behind its grille on the Director's white collar. A white jointed fingertip stops just short of touching the dark switch. Gold hood dipped, the gray fog of the pier through glass",
+      "prompt": "Almost inside the brass throat microphone. The last amber filament gutters out behind its grille on the Director's white collar. A white jointed fingertip stops just short of touching the dark switch. Gold hood dipped, the gray fog of the pier through glass. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Tall navy coat cut in long geometric planes, polished gold hood, mirror-black oval face, quiet white hands, brass throat microphone.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "6ea9903661f1fcaa7dfe1472b151f745f2fd34f61e341c403952bc2dbe1d8fac"
+    },
+    {
+      "file": "24.webp",
+      "name": "24",
+      "sourceFile": "Pilot_in_the_fog._Intimate_extreme_close-up_side_profile_of_t_71e1dedd-861e-4d9c-9588-066946f302f5_1.png",
+      "sourceSha256": "a81bdb1ca25bf6002b573cfd2a08a5007de87924902687093d888e4248b0078f",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "71e1dedd-861e-4d9c-9588-066946f302f5",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "24",
+      "scene": "aurelia-08",
+      "firstCue": 10,
+      "endCueExclusive": 12,
+      "references": [
+        "director"
+      ],
+      "direction": "The pilot needs a voice he can hear. The Director leans toward the desk microphone and speaks for herself.",
+      "prompt": "Pilot in the fog. Intimate extreme close-up side profile of the tall Orbital Director with long midnight navy collar and smooth black glass face enclosed by the tall polished brass hood, bowing within an inch of a little silver desk microphone to guide an unseen pilot through white sea fog. Behind her, an official signed order lies next to a snapshot of a seawall on the glass desk. The radio cord curls down out of frame. Just a few amber pier lights in the whiteness of the harbor window. Quiet late afternoon, melancholy. One wide cinematic story frame. The studio sheets are design guides. Show exactly one instance of each named subject. Preserve the shapes, face construction, colors and distinctive markings. Worn industrial cyberpunk Vesper, layered transit decks, immense inhabited architecture, muted petrol shadows, practical amber light. MALFUTURE cinematic cel-shaded 3D, precise ink contours, two hard shadow values, restrained acting, tactile worn machinery, clean lower edge for subtitles. --v 9 --ar 16:9 --hd --raw --no anime, manga, humans, writing, captions, watermark, grid, collage, turnaround, model sheet, photorealism",
+      "sha256": "b0bbb2c6c3231d158f248aa7d9c233e66cc8914ce6e311fb3f0442b60697972c"
+    },
+    {
+      "file": "a-break.webp",
+      "name": "A break",
+      "sourceFile": "From_below_a_fracturing_sea_road_looking_up_through_falling_s_7c078067-9d2b-4d90-bb21-34f4e4b9d360_0.png",
+      "sourceSha256": "583115f19bda2be13dbc05f45e19b7edd92f0b7d60f19b9269d0bc06b3221345",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "7c078067-9d2b-4d90-bb21-34f4e4b9d360",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-break",
+      "scene": "aurelia-09",
+      "firstCue": 0,
+      "endCueExclusive": 1,
+      "references": [
+        "@skimmer",
+        "road"
+      ],
+      "direction": "From below a fracturing sea road looking up through falling slabs. One short rust-orange open four-wheel pickup with an old kitchen chair on the rear deck and a rolled ochre awning tilts over the break. A white and gold Valkyrie skimmer races alongside at door height",
+      "prompt": "From below a fracturing sea road looking up through falling slabs. One short rust-orange open four-wheel pickup with an old kitchen chair on the rear deck and a rolled ochre awning tilts over the break. A white and gold Valkyrie skimmer races alongside at door height. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "a9c7eb0ec33cd534a27f3565047f452b60ec071a86ac31ba4f9c0627d440fda5"
+    },
+    {
+      "file": "a-bell.webp",
+      "name": "A bell",
+      "sourceFile": "Ride_the_white_skimmer_just_inches_above_black_water._One_com_a8519bbb-631f-48a2-b01a-a93521200e60_3.png",
+      "sourceSha256": "7d7aee93fd2304a583cd298209814b38bb510b6256f0e18f3789c5687c2a511a",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "a8519bbb-631f-48a2-b01a-a93521200e60",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-bell",
+      "scene": "aurelia-09",
+      "firstCue": 1,
+      "endCueExclusive": 2,
+      "references": [
+        "@skimmer",
+        "prop"
+      ],
+      "direction": "Ride the white skimmer just inches above black water. One compact bronze cylindrical case with a blue light band gripped firmly in the side cradle, spray whipping over the hull. Far ahead a line of orange buoys points to a single white pier",
+      "prompt": "Ride the white skimmer just inches above black water. One compact bronze cylindrical case with a blue light band gripped firmly in the side cradle, spray whipping over the hull. Far ahead a line of orange buoys points to a single white pier. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "3fd1f28a2f3d0aa65df6ee144716e96a72a0ef408f89706f62db7b33f511c505"
+    },
+    {
+      "file": "a-roof.webp",
+      "name": "A roof",
+      "sourceFile": "Straight_down_the_runway_between_two_spinning_projector_fans._93fea33f-d66f-44c7-936d-89cc8fa3c781_3.png",
+      "sourceSha256": "7323063732baa904ae1ce6e794401b99587a1f2c251d7366c8524cd6fb90895a",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "93fea33f-d66f-44c7-936d-89cc8fa3c781",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-roof",
+      "scene": "aurelia-09",
+      "firstCue": 2,
+      "endCueExclusive": 3,
+      "references": [
+        "navy"
+      ],
+      "direction": "Straight down the runway between two spinning projector fans. Two translucent amber domes intersect above it to form one golden roof, eleven distinct luminous ribs receding over a crowd of astonished little dock robots. Indigo sea on either side in the first light of dawn",
+      "prompt": "Straight down the runway between two spinning projector fans. Two translucent amber domes intersect above it to form one golden roof, eleven distinct luminous ribs receding over a crowd of astonished little dock robots. Indigo sea on either side in the first light of dawn. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "cdd61c894d5631b1a9f4f4b289999f8f94b2e9640953a9549c54ea7504d56416"
+    },
+    {
+      "file": "a-reflection.webp",
+      "name": "A reflection",
+      "sourceFile": "Glance_into_the_polished_gold_flank_of_the_passing_white_skim_abb363b5-babc-4080-961f-e9f1c76f8ee1_0.png",
+      "sourceSha256": "799a30a43a2a3d44a1f8227c8c90500d23cf03b56320f9e23b455250501e2c64",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "abb363b5-babc-4080-961f-e9f1c76f8ee1",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-reflection",
+      "scene": "aurelia-09",
+      "firstCue": 3,
+      "endCueExclusive": 4,
+      "references": [
+        "@skimmer",
+        "navy"
+      ],
+      "direction": "Glance into the polished gold flank of the passing white skimmer. In the long curved reflection one dark wooden lectern with a sloped brass top and a diamond badge has been fished out of the mud and set on stilts at the pier rail. Amber light overhead",
+      "prompt": "Glance into the polished gold flank of the passing white skimmer. In the long curved reflection one dark wooden lectern with a sloped brass top and a diamond badge has been fished out of the mud and set on stilts at the pier rail. Amber light overhead. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "db8bb6636305673ae5b303c07ab418df0d3351ff3d0e9c45c7bcc15413b7b8dd"
+    },
+    {
+      "file": "a-hole.webp",
+      "name": "A hole",
+      "sourceFile": "The_battered_wooden_lectern_at_the_rail_seen_from_IN_FRONT_sl_3854fbd0-864d-4590-9901-9cac25c2f918_1.png",
+      "sourceSha256": "550a5bacac406d632248324f4ebabcb3d73249fa55413d071143e60b1ca18de1",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "3854fbd0-864d-4590-9901-9cac25c2f918",
+      "variant": 1,
+      "group": "aurelia",
+      "shot": "a-hole",
+      "scene": "aurelia-09",
+      "firstCue": 4,
+      "endCueExclusive": 5,
+      "references": [
+        "navy"
+      ],
+      "direction": "The battered wooden lectern at the rail seen from IN FRONT, sloping brass top, diamond badge and seaweed on the old microphone. Tight on a clean circular hole sawn through the wood above the badge. Inside perfectly dark. Fresh sawdust and a strand of nesting grass",
+      "prompt": "The battered wooden lectern at the rail seen from IN FRONT, sloping brass top, diamond badge and seaweed on the old microphone. Tight on a clean circular hole sawn through the wood above the badge. Inside perfectly dark. Fresh sawdust and a strand of nesting grass. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "91b3390e0235012da27bd687a463fdbcd32c3a3432fb884d4285963fa9a29bec"
+    },
+    {
+      "file": "a-bird.webp",
+      "name": "A bird",
+      "sourceFile": "Extreme_close-up_of_a_tiny_silver_mechanical_seabird_poking_i_3f54cf4b-84a3-42a0-bce9-36934786f2c3_2.png",
+      "sourceSha256": "20ae55a987e76247276da99ad73a1b16c14982f5fb77bb0b1e2c99fc13089d97",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "3f54cf4b-84a3-42a0-bce9-36934786f2c3",
+      "variant": 2,
+      "group": "aurelia",
+      "shot": "a-bird",
+      "scene": "aurelia-09",
+      "firstCue": 5,
+      "endCueExclusive": 6,
+      "references": [
+        "@aurelia-court"
+      ],
+      "direction": "Extreme close-up of a tiny silver mechanical seabird poking its head and long dark beak out of a perfectly round hole in the brass-edged wooden top of a lectern. Bright black eye, splintered wood touching its cheek, straw nest inside the hole. Across the sunlit dock behind the bird, out of focus, an orange robot dog collects a small bronze parcel. The bird dominates the image",
+      "prompt": "Extreme close-up of a tiny silver mechanical seabird poking its head and long dark beak out of a perfectly round hole in the brass-edged wooden top of a lectern. Bright black eye, splintered wood touching its cheek, straw nest inside the hole. Across the sunlit dock behind the bird, out of focus, an orange robot dog collects a small bronze parcel. The bird dominates the image. Entirely new perspective. Cinematic industrial linework, rich low sun, material weight.  Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces, articulated mechanical fingers only. Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, people, human figures, skin",
+      "sha256": "90c860f57c0f43964565e124da9c176078edc5b9943d8f631ecc5d51db0a2b0c"
+    },
+    {
+      "file": "a-offer.webp",
+      "name": "A offer",
+      "sourceFile": "Orris_calls_alone_in_an_immense_windowless_boardroom._The_joi_22a8dae9-2244-4a6f-bbcc-7dd3aaec78f5_3.png",
+      "sourceSha256": "5b301612e3826c343505f1ff52b3c768bac8eaa53640092f907483708d50a0f2",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "22a8dae9-2244-4a6f-bbcc-7dd3aaec78f5",
+      "variant": 3,
+      "group": "aurelia",
+      "shot": "a-offer",
+      "scene": "aurelia-09",
+      "firstCue": 6,
+      "endCueExclusive": 7,
+      "references": [
+        "mask"
+      ],
+      "direction": "Orris calls alone in an immense windowless boardroom. The joined oval mask above a severe black coat inclines to one side, only the left amber slit alight, the porcelain right side dark. Black telephone cord crosses a bare desk, empty chair opposite",
+      "prompt": "Orris calls alone in an immense windowless boardroom. The joined oval mask above a severe black coat inclines to one side, only the left amber slit alight, the porcelain right side dark. Black telephone cord crosses a bare desk, empty chair opposite. Porcelain and gold on navy, monumental precision, celestial glow on milled brass.   Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "fd11c1621345cbc4b9d7cb9f378ced044e41996c66daf56c32bf3c1c9b777d55"
+    },
+    {
+      "file": "a-view.webp",
+      "name": "A view",
+      "sourceFile": "Inside_the_moving_cabin_at_Junes_height_she_turns_her_small_v_72568a88-c407-40c7-9fdd-419608ee2d88_0.png",
+      "sourceSha256": "a865806c1be8a97d88525de5dc0263ce69c8a5cd6292ca1b9f004a8380f98371",
+      "dimensions": [
+        2944,
+        1648
+      ],
+      "job": "72568a88-c407-40c7-9fdd-419608ee2d88",
+      "variant": 0,
+      "group": "aurelia",
+      "shot": "a-view",
+      "scene": "aurelia-09",
+      "firstCue": 7,
+      "endCueExclusive": 8,
+      "references": [
+        "june",
+        "navy"
+      ],
+      "direction": "Inside the moving cabin at June's height, she turns her small visor from the black telephone to a panoramic window. Her segmented halo cuts a crisp arc against a limitless golden sea, last glint of the pier far astern. The horizon fills the room",
+      "prompt": "Inside the moving cabin at June's height, she turns her small visor from the black telephone to a panoramic window. Her segmented halo cuts a crisp arc against a limitless golden sea, last glint of the pier far astern. The horizon fills the room. Porcelain and gold on navy, monumental precision, celestial glow on milled brass. Mobile form. Tapered ivory shell, narrow visor, broken brass crown ring, gold shoulder slats and a luminous lower ring. Small writing hands.  Change viewpoint from the supplied reference. One of each subject only. Single full-bleed cinematic scene, grounded cyberpunk, cel-shaded 3D illustration, fine ink edges, two crisp shadow steps, atmospheric falloff, worn detailed surfaces,  Keep bottom fifth quiet. --v 9 --ar 16:9 --hd --raw --fast --no words, watermark, collage, montage, captions, anime, cartoon eyes, photorealism, humans, human hands, skin",
+      "sha256": "0ce45d4be75ba7744eac28fa77e88503472993a721b0ef2fa9de3d62aaf9e10a"
     }
   ]
 }

@@ -336,73 +336,121 @@
     [9, "c-diesel"]
   ],
   "aurelia-prologue": [
-    [0, "aurelia"],
-    [6, "service-june"],
-    [9, "aurelia-landing"]
+    [0, "a-rehearsal"],
+    [1, "a-wind"],
+    [3, "a-gale-voice"],
+    [5, "19"],
+    [7, "a-last-cell"],
+    [9, "a-parachute"],
+    [10, "a-hymn"]
   ],
   "aurelia-01": [
-    [0, "service-june"],
-    [2, "aurelia-landing"],
-    [6, "of-03-second-circuit"],
-    [8, "aurelia-packet"]
+    [0, "a-first-drop"],
+    [1, "a-rain"],
+    [2, "a-road-ends"],
+    [3, "a-wakes"],
+    [4, "a-authority"],
+    [6, "20"]
   ],
   "aurelia-visit-1": [
-    [0, "aurelia-landing"],
-    [3, "aurelia"]
+    [0, "a-room-service"],
+    [2, "a-last-plate"],
+    [3, "a-felt"],
+    [4, "a-stairs"],
+    [5, "a-blotter"]
   ],
   "aurelia-02": [
-    [0, "aurelia-nursery"],
-    [4, "june-call"],
-    [6, "aurelia"]
+    [0, "a-blackout"],
+    [1, "a-fen"],
+    [2, "a-fountains"],
+    [3, "a-sprout"],
+    [4, "a-shifts"],
+    [5, "a-nine-days"],
+    [7, "a-one-tray"]
   ],
   "aurelia-03": [
-    [0, "vitrix-basin"],
-    [4, "chitin-nursery"],
-    [7, "aurelia"]
+    [0, "a-tonnes"],
+    [1, "a-backwards"],
+    [2, "a-roots"],
+    [4, "a-foot"],
+    [5, "a-salvage"],
+    [7, "a-ruling"],
+    [8, "a-passengers"]
   ],
   "aurelia-04": [
-    [0, "rustborn"],
-    [3, "harbor-toll"],
-    [6, "aurelia-packet"]
+    [0, "a-moving-town"],
+    [2, "a-deeds"],
+    [3, "a-payments"],
+    [4, "a-free"],
+    [5, "a-twice"],
+    [6, "a-gale-signs"],
+    [7, "21"]
   ],
   "aurelia-visit-2": [
-    [0, "service-june"],
-    [2, "b2-night-service"],
-    [4, "service-brush"]
+    [0, "a-car-pool"],
+    [2, "a-carpet"],
+    [3, "a-too-wide"],
+    [4, "a-windows"],
+    [5, "a-recognition"],
+    [6, "a-portico"]
   ],
   "aurelia-05": [
-    [0, "glassbone-recovery-train"],
-    [4, "aurelia-luggage"],
-    [8, "aurelia"]
+    [0, "a-ringline"],
+    [1, "a-registered"],
+    [3, "a-last-train"],
+    [4, "a-luggage"],
+    [6, "a-doors"],
+    [8, "a-invoice"]
   ],
   "aurelia-06": [
-    [0, "aurelia"],
-    [3, "terrace-survey"],
-    [6, "rustborn"],
-    [8, "rustborn-map"]
+    [0, "a-boundaries"],
+    [1, "a-blind-spot"],
+    [2, "a-five-eyes"],
+    [3, "a-first-pass"],
+    [4, "a-second-pass"],
+    [5, "22"],
+    [7, "23"]
   ],
   "aurelia-07": [
-    [0, "hearing-menu"],
-    [3, "hearing-lottery"],
-    [5, "note-spire"],
-    [7, "hearing-floor"],
-    [9, "aurelia"]
+    [0, "a-menu"],
+    [1, "a-seating"],
+    [2, "a-draw"],
+    [3, "a-paper-bird"],
+    [5, "a-mast"],
+    [7, "a-silent"],
+    [8, "a-vote"],
+    [9, "a-receivers"],
+    [10, "a-salute"]
   ],
   "aurelia-visit-3": [
-    [0, "aurelia-nursery"],
-    [3, "aurelia"]
+    [0, "a-day-night"],
+    [1, "a-paid"],
+    [2, "a-nameplate"],
+    [3, "a-dawn"],
+    [4, "a-smile"],
+    [5, "a-corridor"]
   ],
   "aurelia-08": [
-    [0, "aurelia-nursery"],
-    [3, "aurelia-packet"],
-    [5, "hearing-menu"],
-    [7, "service-june"],
-    [10, "aurelia-pier"]
+    [0, "a-cradles"],
+    [1, "a-collateral"],
+    [2, "a-half"],
+    [3, "a-order"],
+    [5, "a-inspector"],
+    [6, "a-nature"],
+    [7, "a-evidence"],
+    [8, "a-report"],
+    [9, "a-voice"],
+    [10, "24"]
   ],
   "aurelia-09": [
-    [0, "rustborn-ramp"],
-    [2, "aurelia-pier"],
-    [6, "june-call"]
+    [0, "a-break"],
+    [1, "a-bell"],
+    [2, "a-roof"],
+    [3, "a-reflection"],
+    [4, "a-hole"],
+    [5, "a-bird"],
+    [6, "a-offer"],
+    [7, "a-view"]
   ],
   "rustborn-prologue": [
     [0, "rustborn"],
