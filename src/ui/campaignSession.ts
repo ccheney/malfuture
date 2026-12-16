@@ -11,6 +11,7 @@
  * profile storage (`src/game/storageManager.ts`).
  */
 
+import { campaignRival } from '../game/campaign/runtime/opposition.js';
 import { sideJobStory } from '../game/campaign/runtime/sideJobStories.js';
 import { legendBadge } from './legendHud.js';
 import {
@@ -124,7 +125,7 @@ export interface CampaignMatchLaunchPayload {
   readonly aiDifficulty: 'easy' | 'normal' | 'hard';
   readonly seed: number;
   readonly startPaused: boolean;
-  readonly enableAI?: boolean;
+  readonly enableAI: false;
 }
 
 export interface CampaignLiveSimHandle {
@@ -195,13 +196,7 @@ export interface CampaignSessionController {
   teardown(): void;
 }
 
-const RIVAL_FACTION_BY_COMMAND: Readonly<Record<CampaignCommandId, CampaignCommandId>> = Object.freeze({
-  ironbloom: 'aurelia',
-  glassbone: 'chitin',
-  chitin: 'glassbone',
-  aurelia: 'rustborn',
-  rustborn: 'aurelia',
-});
+type CheckpointStatus = 'fresh' | 'restored' | 'outdated';
 
 const LIVE_CAPTION_LINGER_SEC = 8.5;
 
@@ -768,7 +763,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     nextMissionTitle: string | null,
     wasAlreadyCompleted: boolean,
     seq: number,
-    restored: boolean
+    checkpointStatus: CheckpointStatus
   ): void => {
     if (seq !== launchSeq) return;
     const engine = sim.campaignRuntime;
@@ -848,6 +843,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       },
     });
 
+    const restored = checkpointStatus === 'restored';
     let latestBundle = restored ? commandProfile.activeRun?.checkpointBundle : undefined;
     unsubRuntimeEvents = engine.subscribeRuntimeEvents((evt) => {
       if (seq !== launchSeq) return;
@@ -865,7 +861,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         syncHudWithFoWRadio(sim);
         return;
       }
-      if (evt.kind === 'checkpoint.requested' && evt.payload.accepted) {
+      if (evt.kind === 'checkpoint.requested' && evt.payload.accepted && deployedLive) {
         const cp = engine.getState().checkpoints.find((entry) => entry.checkpointId === evt.payload.checkpointId);
         if (cp) {
           // Capture now, before asynchronous storage or another simulation step can change the world.
@@ -904,9 +900,11 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       stakes: restored
         ? 'Checkpoint · ' +
           (engine.definition.checkpoints?.find((c) => c.id === request.checkpoint?.checkpointId)?.label ?? titleLabel)
-        : request.mode === 'resume_checkpoint'
-          ? 'This checkpoint is unavailable. Deploy starts the chapter again.'
-          : undefined,
+        : checkpointStatus === 'outdated'
+          ? 'This chapter has changed and needs a fresh deployment. Restarting replaces its checkpoint. Your victories and choices stay saved.'
+          : request.mode === 'resume_checkpoint'
+            ? 'This checkpoint is unavailable. Deploy starts the chapter again.'
+            : undefined,
       transmission: recording
         ? { speaker: lead.speaker, text: recording.silentEquivalent.fullText, replay: playBriefing }
         : undefined,
@@ -1103,6 +1101,10 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         void showDesk();
       },
     });
+    if (checkpointStatus === 'outdated') {
+      campaignHud.btnDeploy.textContent = 'RESTART CHAPTER';
+      campaignHud.btnBriefingDesk.focus();
+    }
     if (missionDef && host.getControls) coach = new CampaignCoach(missionDef, campaignHud.liveRail);
     syncHudWithFoWRadio(sim);
     playBriefing();
@@ -1165,11 +1167,11 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       request,
       map,
       scenarioDef: { ...scenarioDef, difficulty: request.difficulty },
-      aiFaction: RIVAL_FACTION_BY_COMMAND[request.commandId],
+      aiFaction: campaignRival(request.scenarioId, request.commandId),
       aiDifficulty: mapCampaignDifficultyToAi(request.difficulty),
       seed,
       startPaused: true,
-      enableAI: request.kind === 'mission',
+      enableAI: false,
     });
     if (seq !== launchSeq || !sim) {
       teardown();
@@ -1192,7 +1194,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     });
     attachCampaignChapterRoster(sim, rosterPolicy);
 
-    let restored = false;
+    let checkpointStatus: CheckpointStatus = 'fresh';
     const run = commandProfile.activeRun;
     if (request.mode === 'resume_checkpoint' && run?.scenarioId === request.scenarioId && run.checkpointBundle) {
       const checked = verifyCampaignCheckpointBundle(run.checkpointBundle, request.scenarioId);
@@ -1203,9 +1205,20 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
         checked.bundle.payload.runtimeState.difficulty === request.difficulty
       ) {
         try {
-          restored = restoreCampaignCheckpointBundle(sim as unknown as CampaignCheckpointSimLike, checked.bundle, {
-            expectedMissionId: request.scenarioId,
-          }).ok;
+          // An older field would replace the newly deployed actors and leave their objectives unwinnable.
+          const encounters = sim.campaignRuntime?.getFlag('campaign:encounters');
+          if (
+            encounters !== undefined &&
+            checked.bundle.payload.runtimeState.flags?.['campaign:encounters'] !== encounters
+          ) {
+            checkpointStatus = 'outdated';
+          } else if (
+            restoreCampaignCheckpointBundle(sim as unknown as CampaignCheckpointSimLike, checked.bundle, {
+              expectedMissionId: request.scenarioId,
+            }).ok
+          ) {
+            checkpointStatus = 'restored';
+          }
         } catch {
           // A save from an incompatible simulation version must leave the profile intact.
           teardown();
@@ -1219,7 +1232,6 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
       let prologue: ProloguePlayback | undefined;
       const startScore = () => campaignAudio.playSceneScore(request.scenarioId, request.commandId, 'quiet');
       const fresh =
-        !restored &&
         request.mode !== 'resume_interrupted' &&
         request.mode !== 'resume_checkpoint' &&
         request.mode !== 'clean_restart_chapter';
@@ -1267,7 +1279,7 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
             nextMissionTitle,
             wasAlreadyCompleted,
             seq,
-            restored
+            checkpointStatus
           ),
         undefined,
         prologue
@@ -1332,6 +1344,9 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
               storyFlagsPatch['street.' + req.scenarioId] = runtimeState?.sideJobs[job.spec.id]?.status === 'completed';
             if (req.scenarioId === 'ironbloom-01')
               storyFlagsPatch['ironbloom.laundry'] = runtimeState?.flags['ib01:tins_delivered'] === true;
+            const tractors = runtimeState?.flags['rustborn.surviving_tractors'];
+            if (req.scenarioId === 'rustborn-08' && typeof tractors === 'number' && Number.isFinite(tractors))
+              storyFlagsPatch['rustborn.surviving_tractors'] = tractors;
           }
           const decision =
             req.scenarioId === 'ironbloom-08'

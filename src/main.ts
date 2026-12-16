@@ -4651,7 +4651,7 @@ async function main(): Promise<void> {
         seed: payload.seed,
         localTeam: 0,
         startPaused: payload.startPaused,
-        enableAI: payload.enableAI ?? true,
+        enableAI: payload.enableAI,
         matchIntroMode: 'never',
         resetCameraAtStart: true,
       });

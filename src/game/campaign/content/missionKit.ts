@@ -14,7 +14,6 @@ import {
 } from '../chapterRoster.js';
 import {
   SURVEY_GRID_COORDS,
-  type CampaignCommandId,
   type CampaignDifficultyId,
   type CampaignMissionDef,
   type CampaignMissionId,
@@ -26,6 +25,7 @@ import type {
   CampaignRewardDef,
   CampaignRuntimeObjectiveDef,
 } from '../runtime/types.js';
+import { campaignRival } from '../runtime/opposition.js';
 import { runCampaignRehearsal } from '../rehearsal/runner.js';
 import type {
   CampaignRehearsalDetachmentUnit,
@@ -282,14 +282,13 @@ export function buildAuthoredMissionMap(authored: AuthoredCampaignMission): Auth
       movementClasses: ALL_GROUND_AIR_CLASSES,
     },
   ];
-  const rivalFactions: readonly CampaignCommandId[] = (
-    ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'] as const
-  ).filter((f) => f !== mission.commandId);
+  // These are alternate approaches used by the same opposing force.
+  const rival = campaignRival(mission.id, mission.commandId);
   (mapOverrides.rivalSpawnCoords ?? []).forEach((coord, idx) => {
     factionSpawns.push({
       id: `${mission.id}:rival-${idx + 1}`,
-      team: idx + 1,
-      faction: rivalFactions[idx % rivalFactions.length],
+      team: 1,
+      faction: rival,
       role: 'rival',
       coord,
       movementClasses: ['infantry', 'wheeled', 'tracked'],

@@ -2034,6 +2034,7 @@ export class Simulation {
 
     this.teams = resolvedSlots.map((slot, idx) =>
       createTeamState(idx, slot.faction, {
+        campaignScenarioId: this.campaignRuntime?.scenarioId,
         name: slot.name,
         allianceTeam: slot.allianceTeam,
         colorIndex: slot.colorIndex,
@@ -2306,7 +2307,7 @@ export class Simulation {
   }
 
   _getToggleableAITeam(teamIndex: number): SimTeamState | null {
-    if (this.isNetClient) return null;
+    if (this.isNetClient || this.campaignRuntime) return null;
     const ts = this.teams[teamIndex];
     if (!ts || ts.defeated || ts.isWaveDirector) return null;
     if (this.tacticalGauntlet?.active && this.tacticalGauntlet.isHostileTeam(teamIndex)) return null;

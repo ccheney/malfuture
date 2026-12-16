@@ -373,14 +373,12 @@ export function createAiControllersForSim(
   sim: Simulation,
   isGauntletExcluded: (teamIndex: number) => boolean
 ): SimAIController[] {
+  // Chapter scripts own patrols and reinforcements, including forces with a working yard.
+  if (sim.campaignRuntime) return [];
   const controllers: SimAIController[] = [];
-  const isCampaignMap = Boolean(sim.campaignRuntime && (sim.map as { isCampaignMap?: boolean } | null)?.isCampaignMap);
   for (let i = 0; i < sim.teams.length; i++) {
     const t = sim.teams[i];
     if (!t.isHuman && t.isAI !== false && !t.isWaveDirector && !isGauntletExcluded(i)) {
-      if (isCampaignMap && !sim.buildings.some((b) => b && b.hp > 0 && b.team === i)) {
-        continue;
-      }
       controllers.push(new AIController(sim, i, { difficulty: t.difficulty }) as unknown as SimAIController);
     }
   }

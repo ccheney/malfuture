@@ -1314,6 +1314,7 @@ export const serializationMethods = {
         const siegeRole: SiegeRole | undefined =
           st.siegeRole === 'defender' || st.siegeRole === 'attacker' ? st.siegeRole : undefined;
         const ts = createTeamState(st.id ?? idx, st.faction || 'ironbloom', {
+          campaignScenarioId: snap.campaign?.runtime?.scenarioId ?? this.campaignRuntime?.scenarioId,
           name: st.name,
           allianceTeam: st.allianceTeam,
           colorIndex: st.colorIndex,
@@ -1973,7 +1974,11 @@ export const serializationMethods = {
     }
 
     // 11. Rebuild AI controllers if active, economy, influence, spatial hash & terrain dirty flags
-    if (this.aiControllers && this.aiControllers.length > 0) {
+    if (snap.campaign?.runtime) {
+      // A checkpoint can restore the campaign runtime onto a fresh simulation.
+      this.aiControllers = [];
+      this.ai = null;
+    } else if (this.aiControllers && this.aiControllers.length > 0) {
       this.aiControllers = createAiControllersForSim(
         this,
         (i) => this.gameMode === 'tactical_gauntlet' && !this.teams[i].isHuman

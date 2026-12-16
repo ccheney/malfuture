@@ -3,6 +3,7 @@
  */
 
 import { clamp } from '../../engine/math.js';
+import { campaignRival } from '../campaign/runtime/opposition.js';
 import { enqueueLocalSound } from './effectAudio.js';
 import { availableWonderSapper } from './structureRepair.js';
 import { MAX_UPKEEP_SHORTFALL_SEC } from './upkeep.js';
@@ -61,6 +62,7 @@ import type {
 } from '../simulation.js';
 
 export interface CreateTeamMeta {
+  campaignScenarioId?: string;
   name?: string;
   allianceTeam?: number;
   colorIndex?: number;
@@ -73,8 +75,15 @@ export interface CreateTeamMeta {
   baseStorage?: number;
 }
 
+export function campaignRivalTeam(id: number, scenarioId?: string) {
+  const faction = id === 1 && scenarioId ? campaignRival(scenarioId) : undefined;
+  return faction ? { faction, name: FACTIONS[faction].name } : undefined;
+}
+
 export function createTeamState(id: number, factionId: string, meta: CreateTeamMeta = {}): SimTeamState {
-  const faction = FACTIONS[factionId] ? factionId : FACTION_ORDER[id % FACTION_ORDER.length] || 'ironbloom';
+  const rival = campaignRivalTeam(id, meta.campaignScenarioId);
+  const faction =
+    rival?.faction ?? (FACTIONS[factionId] ? factionId : FACTION_ORDER[id % FACTION_ORDER.length] || 'ironbloom');
   const startCredits =
     meta.startingCredits !== undefined && Number.isFinite(meta.startingCredits) && meta.startingCredits >= 0
       ? meta.startingCredits
@@ -97,7 +106,7 @@ export function createTeamState(id: number, factionId: string, meta: CreateTeamM
       : `AI Commander ${id + 1}`;
   return {
     id,
-    name: cleanName || fallbackName,
+    name: rival?.name || cleanName || fallbackName,
     faction,
     allianceTeam: meta.allianceTeam !== undefined ? meta.allianceTeam : id + 1,
     colorIndex: meta.colorIndex !== undefined ? meta.colorIndex : id,
