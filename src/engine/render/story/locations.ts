@@ -3,7 +3,8 @@ import { homeMapForVisit } from '../../../game/campaign/content/homeMaps.js';
 import { loadCampaignMap } from '../../../game/map/campaign/loader.js';
 import type { CampaignCommandId, CampaignHomeVisitId, CampaignMissionId } from '../../../game/campaign/types.js';
 import { generateMap } from '../../../game/mapGen.js';
-import { WORLD_SIZE } from '../../math.js';
+import { BIOME } from '../../../game/map/constants.js';
+import { TILE_SIZE, WORLD_SIZE } from '../../math.js';
 import type { RenderMapLike, RenderSimulationLike, PropInstanceLike } from '../programsAndBuffers.js';
 import { pentadCity } from '../pentadCamera.js';
 import type { Composition } from './compose.js';
@@ -86,8 +87,35 @@ export function loadLocation(key: string, command: CampaignCommandId): Location 
       ? middle + (x >= middle ? -42 : 42)
       : middle;
   const oz = hq ? z + Math.cos(heading) * 53 : middle;
+  // Clear protruding cliffs and elevated terrain peaks beneath the public acting stage
+  // so rock caps never poke through stage floors, water planes, or space views.
+  const size = raw.size ?? raw.width ?? (raw.biomes ? Math.round(Math.sqrt(raw.biomes.length)) : 0);
+  const biomes = raw.biomes ? new Uint8Array(raw.biomes) : raw.biomes;
+  const heights = raw.heights ? new Float32Array(raw.heights) : raw.heights;
+  const cornerHeights = raw.cornerHeights ? new Float32Array(raw.cornerHeights) : raw.cornerHeights;
+  if (size > 0 && biomes && heights && cornerHeights) {
+    const stride = size + 1;
+    const minTx = Math.max(0, Math.floor((ox - 34) / TILE_SIZE));
+    const maxTx = Math.min(size - 1, Math.ceil((ox + 34) / TILE_SIZE));
+    const minTz = Math.max(0, Math.floor((oz - 30) / TILE_SIZE));
+    const maxTz = Math.min(size - 1, Math.ceil((oz + 30) / TILE_SIZE));
+    for (let tz = minTz; tz <= maxTz; tz++) {
+      for (let tx = minTx; tx <= maxTx; tx++) {
+        const idx = tz * size + tx;
+        if (biomes[idx] === BIOME.CLIFF) biomes[idx] = BIOME.DIRT;
+        if (heights[idx] > 1.5) heights[idx] = 1.5;
+        const c0 = tz * stride + tx;
+        for (const ci of [c0, c0 + 1, c0 + stride, c0 + stride + 1]) {
+          if (cornerHeights[ci] > 1.5) cornerHeights[ci] = 1.5;
+        }
+      }
+    }
+  }
   const map: Location['map'] & { isCampaignMap: true } = {
     ...raw,
+    biomes,
+    heights,
+    cornerHeights,
     isCampaignMap: true,
     horizonState: 'intact',
     props: props.filter((p) => Math.abs((p.x ?? 0) - ox) > 31 || Math.abs((p.z ?? 0) - oz) > 28),

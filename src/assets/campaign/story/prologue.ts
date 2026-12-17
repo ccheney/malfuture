@@ -1415,7 +1415,7 @@ function cabin(m: Workshop) {
     m.box(-1.94, 2.105, d * 1.406, 0.72, 0.812, 0.05, ink);
     for (const h of [-0.258, 0, 0.258]) m.box(-1.94, 2.105 + h, d * 1.443, 0.361, 0.065, 0.029, amber);
     for (const k of sides)
-      m.box(-1.94 + k * d * 0.163, k === d ? 2.105 : 2.234, d * 1.443, 0.065, k === d ? 0.514 : 0.245, 0.029, amber);
+      m.box(-1.94 + k * d * 0.163, k === 1 ? 2.105 : 2.234, d * 1.443, 0.065, k === 1 ? 0.514 : 0.245, 0.029, amber);
     m.vent(d * 3.29, 3.241, 0, 1.441, 1.756);
     m.beam([0.36, 3.24, d * 0.331], [1.471, 3.935, d * 0.331], 0.081, iron);
     m.beam([1.471, 3.935, d * 0.331], [-0.201, 4.412, d * 0.331], 0.058, copper);
@@ -2272,6 +2272,136 @@ export function prologueModels(models: ModelMap) {
   install(models, 'ninePencil', graphite);
   install(models, 'nineViaduct', elevatedLine);
   install(models, 'nineTunnel', tunnel);
+  install(models, 'nineBellFlowers', bellFlowers);
+  install(models, 'ninePowerPlug', powerPlug);
+  install(models, 'nineSurveyBoard', surveyBoard);
+  install(models, 'nineChalk', surveyChalk);
+  install(models, 'nineBellHammer', bellHammer);
+  install(models, 'nineRadioBox', chestRadio);
+}
+
+function bellFlowers(m: Workshop) {
+  const stem = paint([0.16, 0.52, 0.34], 0.12),
+    leaf = paint([0.24, 0.66, 0.4], 0.16),
+    petal = paint([0.98, 0.93, 0.85], 0.36),
+    heart = paint([1, 0.8, 0.28], 0.48);
+  const blooms: readonly [number, number, number, number][] = [
+    [-0.14, 0.22, -0.04, 1.05],
+    [-0.07, 0.29, 0.03, 0.92],
+    [0.0, 0.33, -0.02, 1.1],
+    [0.08, 0.28, 0.04, 0.95],
+    [0.15, 0.21, -0.03, 1.0],
+    [-0.04, 0.24, -0.08, 0.85],
+    [0.06, 0.23, -0.07, 0.88],
+  ];
+  for (let i = 0; i < blooms.length; i++) {
+    const [bx, by, bz, sc] = blooms[i];
+    sweep(
+      m,
+      stem,
+      [
+        [bx * 0.2, 0, bz * 0.2, 0.008],
+        [bx * 0.58, by * 0.52, bz * 0.55, 0.0065],
+        [bx, by, bz, 0.005],
+      ],
+      6
+    );
+    // Two slender curved leaves partway up the stem
+    const lx = bx * 0.55,
+      ly = by * 0.45,
+      lz = bz * 0.55;
+    m.addBeveledBox(lx + (i % 2 ? 0.032 : -0.032), ly + 0.015, lz + 0.01, 0.056, 0.008, 0.022, 0.003, {
+      ...leaf,
+      rot: [0.15, i * 0.7, i % 2 ? 0.42 : -0.42],
+    });
+    // Six-petal blossom cup facing slightly forward
+    oval(m, heart, bx, by + 0.01, bz + 0.006, 0.016 * sc, 0.016 * sc, 0.012 * sc, 10);
+    for (let p = 0; p < 6; p++) {
+      const a = (p * tau) / 6 + i * 0.4;
+      oval(
+        m,
+        petal,
+        bx + Math.cos(a) * 0.026 * sc,
+        by + 0.012 + Math.sin(a) * 0.024 * sc,
+        bz + 0.005 + Math.cos(a * 2) * 0.004,
+        0.018 * sc,
+        0.015 * sc,
+        0.009 * sc,
+        10
+      );
+    }
+  }
+}
+
+function powerPlug(m: Workshop) {
+  const coreGlow = paint([0.24, 0.96, 0.74], 0.55);
+  // Heavy brass/steel cylindrical grounding coupler with insulated collar & contact spike
+  m.drum(0, 0.09, 0, 0.095, 0.045, iron, 18);
+  m.drum(0, 0.04, 0, 0.078, 0.06, bronze, 18);
+  m.drum(0, 0.008, 0, 0.068, 0.022, coreGlow, 18);
+  m.addCylinder(0, -0.028, 0, 0.052, 0.022, 0.052, 16, steel);
+  for (let i = 0; i < 4; i++) {
+    const a = (i * PI) / 2 + PI / 4;
+    m.box(Math.cos(a) * 0.088, 0.062, Math.sin(a) * 0.088, 0.024, 0.062, 0.024, brass, a);
+  }
+  m.drum(0, 0.132, 0, 0.046, 0.05, steel, 14);
+}
+
+function surveyBoard(m: Workshop) {
+  const slate = paint([0.11, 0.14, 0.18]),
+    crimson = paint([0.78, 0.14, 0.09]),
+    chalkCol = paint([0.93, 0.95, 0.91], 0.08);
+  // Tripod legs with brass feet and hub collar
+  m.drum(0, 1.24, 0, 0.11, 0.08, brass, 16);
+  for (let j = 0; j < 3; j++) {
+    const a = (j * tau) / 3 + 0.4;
+    const fx = 0.52 * Math.cos(a),
+      fz = 0.52 * Math.sin(a);
+    m.beam([0, 1.22, 0], [fx, 0.04, fz], 0.042, copper);
+    m.drum(fx, 0.03, fz, 0.055, 0.06, iron, 10);
+  }
+  // Calibrated survey board & top level/sight tube
+  m.addBeveledBox(0, 1.48, 0, 0.56, 0.39, 0.09, 0.018, iron);
+  m.addBeveledBox(0, 1.48, 0.046, 0.49, 0.33, 0.02, 0.008, slate);
+  // Left transit gauge strip + right red day-tally plate
+  m.addBeveledBox(-0.135, 1.48, 0.058, 0.16, 0.27, 0.012, 0.004, bronze);
+  m.box(-0.135, 1.48, 0.065, 0.12, 0.22, 0.006, chalkCol);
+  for (let k = 0; k < 5; k++) m.box(-0.135, 1.39 + k * 0.044, 0.07, 0.09, 0.008, 0.004, ink);
+  m.addBeveledBox(0.085, 1.48, 0.058, 0.23, 0.28, 0.014, 0.004, crimson);
+  // Top brass optical sight scope
+  m.addCylinder(-0.08, 1.72, 0, 0.036, 0.036, 0.34, 16, { ...brass, axis: 'x' });
+  m.drum(-0.18, 1.72, 0, 0.042, 0.03, iron, 16);
+  m.drum(0.06, 1.72, 0, 0.044, 0.032, iron, 16);
+  for (const d of sides) m.box(d * 0.09, 1.68, 0, 0.026, 0.05, 0.036, iron);
+}
+
+function surveyChalk(m: Workshop) {
+  const chalkMat = paint([0.96, 0.97, 0.93], 0.12);
+  // Gripped chalk stick extending forward along -Z / +Y from wrist
+  m.addCylinder(0, 0, -0.055, 0.013, 0.01, 0.13, 10, { ...chalkMat, axis: 'z' });
+  m.addCylinder(0, 0, 0.012, 0.016, 0.016, 0.038, 10, { ...brass, axis: 'z' });
+}
+
+function bellHammer(m: Workshop) {
+  // Pivot bracket + forged striker rod + rounded brass mallet head
+  m.drum(0, 0, 0, 0.042, 0.065, iron, 14);
+  m.beam([0, 0, 0], [0.16, 0.22, 0], 0.026, steel);
+  m.addCylinder(0.175, 0.23, 0, 0.048, 0.044, 0.11, 16, { ...brass, axis: 'x' });
+  m.addCylinder(0.228, 0.23, 0, 0.042, 0.028, 0.026, 16, { ...gold, axis: 'x' });
+  m.addCylinder(0.12, 0.23, 0, 0.042, 0.032, 0.022, 16, { ...bronze, axis: 'x' });
+}
+
+function chestRadio(m: Workshop) {
+  // Recessed brass-bezeled chest transceiver housing & speaker grille
+  m.addBeveledBox(0, 0, 0, 0.22, 0.305, 0.075, 0.012, iron);
+  m.addBeveledBox(0, 0, 0.038, 0.19, 0.275, 0.012, 0.006, bronze);
+  m.box(0, -0.045, 0.046, 0.155, 0.135, 0.008, ink);
+  for (let k = 0; k < 6; k++) m.box(0, -0.095 + k * 0.021, 0.052, 0.138, 0.008, 0.006, brass);
+  m.box(0, 0.072, 0.046, 0.155, 0.072, 0.008, gasket);
+  for (const d of sides) {
+    screw(m, d * 0.088, 0.126, 0.046, 0.007, gold);
+    screw(m, d * 0.088, -0.126, 0.046, 0.007, gold);
+  }
 }
 
 // Both railheads, the pickup wire and the wheelbase follow one centreline.

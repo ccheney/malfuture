@@ -56,40 +56,92 @@ function exhaust(site: StoryLaunch, fx: StoryEffect[]) {
     return;
   }
   // Native nozzle plumes and the pressure ring use the regular orbital FX
-  // pass. Sample the lingering particle clouds separately for rewind.
-  const power = clamp((5.2 - age) / 2.9, 0, 1);
-  if (power <= 0) return;
-  const spread = Math.min(1, age * 1.08);
-  for (let i = 0; i < 7; i++) {
-    const a = (i * 2 * Math.PI) / 7;
-    const sx = Math.sin(a) * k,
-      sz = Math.cos(a) * k;
+  // pass. Sample lingering pad clouds AND a continuous exhaust trail behind
+  // the climbing stack so wide harbor and night shots read clearly on rewind.
+  const power = clamp((6.8 - age) / 3.4, 0, 1);
+  if (power > 0) {
+    const spread = Math.min(1, age * 1.08);
+    for (let i = 0; i < 9; i++) {
+      const a = (i * 2 * Math.PI) / 9;
+      const sx = Math.sin(a) * k,
+        sz = Math.cos(a) * k;
+      fx.push({
+        kind: i % 2 ? 'steam' : 'smoke',
+        x: x + sx * (0.55 + spread * 1.35),
+        y: y + (0.45 + 0.35 * (i % 3)) * k,
+        z: z + sz * (0.55 + spread * 1.35),
+        size: (0.95 + 2.25 * spread) * k,
+        strength: Math.min(1, power * 1.05),
+        dx: sx * (2.2 + spread * 3.1),
+        dy: (0.55 + 0.25 * (i % 2)) * k,
+        dz: sz * (2.2 + spread * 3.1),
+        seed: i + 2,
+      });
+    }
+    if (age < 2.3) {
+      fx.push({
+        kind: 'sparks',
+        x,
+        y: y + 0.58 * k,
+        z,
+        size: k * 1.9,
+        strength: power,
+        dx: 0,
+        dy: 0.38 * k,
+        dz: 0,
+        seed: 10,
+      });
+      fx.push({
+        kind: 'glow',
+        x,
+        y: y + 0.9 * k,
+        z,
+        size: k * (2.6 + spread * 1.4),
+        strength: clamp(1.1 - age * 0.45, 0, 1),
+        dx: 0,
+        dy: 0,
+        dz: 0,
+        seed: 11,
+      });
+    }
+  }
+  // Rising exhaust column trailing beneath the booster/ship along the real flight path
+  const steps = age > 0.25 ? 7 : 0;
+  for (let i = 0; i < steps; i++) {
+    const sampleAge = Math.max(0.05, age - (i + 0.35) * 0.42);
+    const { booster, ship } = launchPose({ ...site, age: sampleAge }).rocket;
+    const anchor = sampleAge > 4.6 ? ship : booster;
+    const fade = clamp(1 - i / (steps + 1), 0.18, 0.92);
     fx.push({
-      kind: i % 2 ? 'steam' : 'smoke',
-      x: x + sx * spread,
-      y: y + 0.5 * k,
-      z: z + sz * spread,
-      size: (0.65 + 1.75 * spread) * k,
-      strength: power * 0.94,
-      dx: sx * (2 + spread * 2.5),
-      dy: 0.44 * k,
-      dz: sz * (2 + spread * 2.5),
-      seed: i + 2,
+      kind: i < 2 ? 'steam' : 'smoke',
+      x: anchor.x,
+      y: Math.max(y + 0.5 * k, anchor.y - 0.65 * k),
+      z: anchor.z,
+      size: (0.62 + i * 0.34) * k,
+      strength: fade * 0.88,
+      dx: -0.45 * k * (i * 0.25),
+      dy: -0.22 * k,
+      dz: 0.35 * k * (i * 0.25),
+      seed: 20 + i,
     });
   }
-  if (age < 1.7)
+  if (age > 0.05) {
+    const { booster, ship } = launchPose(site).rocket;
+    const separated = age > 4.6;
+    const active = separated ? ship : booster;
     fx.push({
-      kind: 'sparks',
-      x,
-      y: y + 0.58 * k,
-      z,
-      size: k * 1.6,
-      strength: power,
+      kind: 'glow',
+      x: active.x,
+      y: active.y - (separated ? 0.2 : 0.65) * k,
+      z: active.z,
+      size: k * (separated ? 0.58 : 2.1),
+      strength: separated ? 0.85 : 0.95,
       dx: 0,
-      dy: 0.28 * k,
+      dy: 0,
       dz: 0,
-      seed: 10,
+      seed: 31,
     });
+  }
 }
 
 /** Project scenery into the exact launchpad and rocket draw paths used by
