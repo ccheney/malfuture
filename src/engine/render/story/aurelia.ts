@@ -334,7 +334,7 @@ function firstMorning(f: Take) {
         mic: 0.074 + (goodbye ? 1 - q : e) * 0.97,
       });
       if (goodbye) {
-        f.weather(0, -3);
+        s.fx('rain', 0, 0, -11.5, 5.0, 0.92, 0.71, 0, -0.35);
         s.night(0.38);
       }
       s.aim(
@@ -530,16 +530,20 @@ function visits(f: Take) {
       s.aim(x + 0.162, 0.915, 0, 4.174 - 0.616 * u, -29 + 16 * u, 16);
       break;
     }
-    case 'a-last-plate':
+    case 'a-last-plate': {
+      const withdraw = smooth(u, 0.72, 1);
       f.put('chair');
       f.put('egg', 0, 0.342 + 0.332 * (1 - e), 0.051);
-      f.insert('claw', [0.269 + 0.721 * smooth(u, 0.72, 1), 0.404 + 0.332 * (1 - e), 0.22], -90, [
-        1.514,
-        0.694 + 0.194 * (1 - e),
-        0.28,
-      ]);
-      s.aim(0, 0.587, 0.035, 1.902 - 0.364 * u, -13 + 14 * u, 19);
+      // Enter cleanly through the open front of the chair above and ahead of the right armrest.
+      f.insert(
+        'claw',
+        [0.14 + 0.68 * withdraw, 0.43 + 0.332 * (1 - e) + 0.12 * withdraw, 0.24 + 0.28 * withdraw],
+        -135,
+        [0.92 + 0.35 * withdraw, 0.88 + 0.22 * (1 - e), 1.36]
+      );
+      s.aim(0, 0.587, 0.035, 1.98 - 0.364 * u, -13 + 14 * u, 19);
       break;
+    }
     case 'a-felt':
       f.put('chair');
       f.actor('june', 1.031, 0.477, 0.116, -45, { left: [-0.234, 0.274 + 0.078 * e, 0.623], lean: 6 });
@@ -560,7 +564,7 @@ function visits(f: Take) {
         -9 * Math.sin(step * Math.PI)
       );
       f.actor('founder', 0.871, 1.44, -1.289, 0, { nod: 18, left: [-0.432, 1.165, 0.544] });
-      s.aim(0.024, 1.083 + 0.718 * e, 0.68 - 1.35 * e, 3.16, 62, 11);
+      s.aim(0.18, 1.42 + 0.74 * e, 0.55 - 1.25 * e, 3.96, 56, 12);
       break;
     }
     case 'a-blotter':
@@ -569,8 +573,9 @@ function visits(f: Take) {
       s.box(-0.214, 1.045, 0.109, 0.221, 0.013, 0.081, gold);
       s.box(0.117, 1.096, 0, 0.519, 0.014, 0.364, [1, 0.549, 0.454]);
       for (const d of sides) f.signature(0.127, 0.071 * d, 1.106);
-      f.insert('claw', [0.466 + 0.024 * e, 1.137, 0.017], -90, [1.234, 1.372, -0.068]);
-      s.aim(0.016 + 0.11 * e, 1.105, 0, 0.768 - 0.163 * u, 12, 47 + 11 * e);
+      // Keep the cleaner's forearm thick and visibly continuous all the way off the right edge.
+      f.insert('claw', [0.42 + 0.024 * e, 1.132, 0.018], -90, [1.66, 1.49, -0.07]);
+      s.aim(0.04 + 0.11 * e, 1.105, 0, 0.79 - 0.16 * u, 12, 47 + 11 * e);
       break;
     case 'a-car-pool':
       s.put('bcFilm_limo', -2.08, 0, 0.14, 69);
@@ -601,10 +606,11 @@ function visits(f: Take) {
       const z = -3 + 5 * u;
       s.put('bcFilm_limo', 0, 0, z);
       f.put('sweeper', 0, 0.736, z - 0.839, 0, 1.119);
-      f.put('broom', 0, 1.104 + 0.049 * e, z - 0.329, 0, 1.07);
-      for (const d of sides) s.box(d * 0.149, 1.171, z - 0.329, 0.056, 0.336, 0.079, steel);
+      // Wide broom extends unmistakably through both lowered side windows.
+      f.put('broom', 0, 1.18 + 0.04 * e, z - 0.34, 0, 1.38);
+      for (const d of sides) s.box(d * 0.149, 1.22, z - 0.34, 0.056, 0.336, 0.079, steel);
       for (let j = -1; j <= 1; j++) f.set('viaduct', 0, -4.867, j * 10.809, 0.94, 90, true);
-      s.aim(0, 1.041, z + 0.921, 6.833, -17 + 13 * u, 3);
+      s.aim(0, 1.12, z + 0.28, 6.85, -34 + 16 * u, 16);
       break;
     }
     case 'a-recognition':
@@ -643,9 +649,10 @@ function visits(f: Take) {
       break;
     case 'a-nameplate':
       f.put('chair', 0.037 * beat, 0, 0);
-      s.box(0.326 + 0.037 * beat, 0.614, 0.343 + 0.14 * e, 0.08, 0.051, 0.019, gold, 0.138, 0, 0, -7 * e);
-      f.insert('hand', [0.311 + 0.037 * beat, 0.64, 0.469 + 0.14 * e], 180, [0.199, 0.377, 0.993 + 0.14 * e], 0.746);
-      s.aim(0.317, 0.611, 0.408, 0.591 - 0.138 * u, -33 + 9 * u, 7);
+      // Lift the brass nameplate cleanly forward off the front armrest cap with full arm clearance.
+      s.box(0.379 + 0.037 * beat, 0.565, 0.402 + 0.15 * e, 0.08, 0.051, 0.018, gold, 0.138, 0, 0, -7 * e);
+      f.insert('hand', [0.379 + 0.037 * beat, 0.59, 0.535 + 0.15 * e], 180, [0.36, 0.62, 1.24 + 0.15 * e], 0.746);
+      s.aim(0.36, 0.585, 0.45, 0.64 - 0.13 * u, -28 + 9 * u, 8);
       break;
     case 'a-dawn':
       s.night(0.59 - 0.421 * e);
@@ -715,15 +722,23 @@ function nursery(f: Take) {
       s.aim(0.013, 1.017, z, 3.608, 28 + 8 * u, 4);
       break;
     }
-    case 'a-fountains':
+    case 'a-fountains': {
+      const flow = 1 - smooth(u, 0.12, 0.9);
       f.set('fountain', 0.774, 0.051, -0.251, 0.361, 0, true);
-      f.actor('fen', -0.77, 0, 0, 63, { lean: 6, right: [0.341, 1.514 - 0.442 * e, 0.546], nod: 24 });
+      f.actor('fen', -0.77, 0, 0, 63, { lean: 6, right: [0.341, 1.48 - 0.36 * e, 0.546], nod: 24 });
+      // Grounded bronze valve stand and supply pipe linking the handwheel to the fountain.
+      f.line([-0.178, 0, -0.055], [-0.178, 1.273, -0.055], 0.068, bronze);
+      f.line([-0.178, 0.24, -0.055], [0.774, 0.24, -0.251], 0.052, bronze);
       f.put('fan', -0.178, 1.273, 0.018, 0, 0.309, 0, 157 * e);
       s.water(0, 0.053, 0, 2.99, 7.997);
-      s.fx('spray', 0.737, 1.419, -0.241, 0.557, 1 - e, 0.231, 1.356 * (1 - e), 0.084);
-      s.fx('ripple', 0.787, 0.064, 0.262, 0.532, 1 - e);
+      if (flow > 0.02) {
+        s.box(0.774, 0.75 + 0.55 * flow, -0.251, 0.11 * flow, 1.1 * flow, 0.11 * flow, azure, 0.75 * flow);
+        s.fx('spray', 0.737, 1.419, -0.241, 0.557, flow, 0.231, 1.356 * flow, 0.084);
+        s.fx('ripple', 0.787, 0.064, 0.262, 0.532, flow);
+      }
       s.aim(0.028, 1.316, 0.133, 2.163 - 0.419 * u, -17, 12);
       break;
+    }
     case 'a-sprout':
     case 'z-knuckle': {
       const birth = s.art === 'z-knuckle';
@@ -836,7 +851,10 @@ function accounts(f: Take) {
         s.aim(0.694 - 0.695 * u, 1.143, 0.912, 4.815, -39 + 15 * u, 24);
       } else if (low) s.aim(0.682 - 1.386 * u, 0.257, 1.627, 1.391 - 0.201 * u, 28, 8);
       else {
-        f.put('fan', 0, 3.637, 1.647, 0, 1.231, 0, 121 * e);
+        // Grounded roadside weigh-bridge gantry well clear of the passing harvesters.
+        for (const d of sides) f.line([d * 1.4, 0, -3.1], [d * 1.4, 2.7, -3.1], 0.14, bronze);
+        f.line([-1.4, 2.7, -3.1], [1.4, 2.7, -3.1], 0.12, gold);
+        f.put('fan', 0, 2.7, -2.95, 0, 1.05, 0, 121 * e);
         s.aim(-1.1 + 2 * e, 1.37, 0, 12.59 - 1.87 * u, 26 + 11 * u, 42);
       }
       break;
@@ -844,25 +862,27 @@ function accounts(f: Take) {
     case 'a-foot':
       f.put('beetle', 0, 0, 0, -39);
       s.put('viridian', 0.171, 0, -0.534, -32, 0.681);
-      f.link('whiteLower', [0.026, 0.398, 0.059], [0.039, 0.396, 0.145 + 0.111 * e]);
-      f.put('claw', 0.039, 0.396, 0.145 + 0.111 * e, 27, 0.538, 31 - 44 * e);
+      f.link('whiteLower', [0.02, 0.435, 0.06], [0.07, 0.432, 0.155 + 0.115 * e]);
+      f.put('claw', 0.07, 0.432, 0.155 + 0.115 * e, 18, 0.52, 26 - 38 * e);
       f.put('satellite', -0.475, 0.511, 0.117, 97, 0.317, 11);
-      s.aim(0.057, 0.421, 0.148 + 0.081 * e, 0.468 - 0.193 * u, -9 + 23 * e, 9);
+      s.aim(0.065, 0.44, 0.15 + 0.08 * e, 0.49 - 0.18 * u, -6 + 20 * e, 12);
       break;
-    case 'a-salvage':
+    case 'a-salvage': {
+      // Frame above the harbor surface as the salvage reefer breaks up through the waves.
+      const liftY = -1.35 + 2.65 * e;
       s.night(0.47);
-      f.set('reefer', 0, 1.1 + 2.62 * e, 0, 0.836, -14);
-      s.box(0, 4.27 + 0.739 * u, 0, 2.381, 0.482, 1.337, gold);
-      for (const d of sides)
-        f.line([d * 1.647, 1.831 + 2.62 * e, 0.669], [d * 0.912, 4.22 + 0.739 * u, 0.557], 0.048, steel);
-      s.put('unit:aurelia:scout', -4 + 8 * u, 5.37, -2.9, 90, 2.391);
-      s.water(0, 5.106, 0, 33, 25, 0, 0.118);
+      f.set('reefer', 0, liftY, 0, 0.836, -14);
+      s.box(0, 3.65 + 1.05 * e, 0, 2.381, 0.482, 1.337, gold);
+      for (const d of sides) f.line([d * 1.647, liftY + 0.78, 0.669], [d * 0.912, 3.6 + 1.05 * e, 0.557], 0.048, steel);
+      s.put('unit:aurelia:scout', -4.2 + 8.4 * u, 2.95, -4.6, 90, 2.15);
+      s.water(0, 0.42, 0, 96, 86, 0, 0.14);
       for (const d of sides) {
-        s.fx('bubbles', d * 1.705, 1.527 + 2.726 * e, 0.442, 0.479, 0.81, d * 0.371, 0.964, 0.151, d + 3);
-        s.fx('ripple', 1.574 * d, 5.123, -0.715, 1.715, 0.617);
+        s.fx('spray', d * 1.55, 0.46, 0.32, 0.62, 0.88, d * 0.42, 0.95, 0.18, d + 3);
+        s.fx('ripple', 1.574 * d, 0.44, -0.35, 1.85, 0.76);
       }
-      s.aim(0, 2.431 + 0.807 * u, 0, 7.63 - 1.497 * u, 37 - 15 * u, -12);
+      s.aim(0, 1.45 + 0.65 * e, 0, 8.6 - 1.3 * u, 34 - 14 * u, 16);
       break;
+    }
     case 'a-ruling':
     case 'a-passengers': {
       const late = s.art === 'a-passengers';
@@ -972,12 +992,13 @@ function accounts(f: Take) {
         mic: reading ? 1 - touch : 0.948,
       });
       if (reading) {
-        f.actor('june', -0.612, 1.024, -0.505, 9, {
+        // June reaches cleanly across to switch off the Director's brass throat microphone.
+        f.actor('june', -0.44, 0.98, -0.7, 24, {
           size: 0.783,
-          right: [0.462 + 0.516 * touch, 0.303 + 0.171 * touch, 0.33 - 0.176 * touch],
-          left: [-0.282, 0.404, 0.467],
+          right: [0.28 + 0.38 * touch, 0.34 + 0.18 * touch, 0.36 + 0.02 * touch],
+          left: [-0.282, 0.404, 0.44],
         });
-        s.aim(-0.153, 1.424, -0.3, 2.838 - 0.334 * u, 16 - 19 * u, 8);
+        s.aim(-0.1, 1.424, -0.38, 2.838 - 0.334 * u, 16 - 19 * u, 8);
       } else s.aim(-0.069 + 0.185 * e, 1.039, 0.104, 1.062 - 0.234 * u, 16, 58 - 9 * u);
       break;
     }
@@ -1055,20 +1076,25 @@ function surveys(f: Take) {
       for (const d of sides) s.box((0.948 - 0.349 * e) * d, 1.201, 0.611, 0.929, 2.414, 0.104, navy);
       s.aim(0, 1.165, 0.083, 2.678 - 0.718 * u, -5 + 8 * e, 3);
       break;
-    case 'a-doors':
+    case 'a-doors': {
+      const hingePos: V = [0.34, 1.12, 0.06];
       s.put('maglev_car', 0, 0, -1.527, 90, 1.64);
       for (let i = 0; i < 3; i++) s.box(0.661 + i * 0.721, 1.021, -0.041, 0.697, 2.036, 0.109, navy, 0, 14, 0, -7);
-      f.actor('orris', -0.664, -0.394, 0.458, 69, {
-        lean: 19,
-        nod: 19,
-        right: [0.232, 0.77, 0.523],
-        left: [-0.129, 1.128, 0.518],
+      s.box(hingePos[0] + 0.12, hingePos[1], hingePos[2] - 0.02, 0.24, 0.26, 0.08, bronze);
+      f.actor('orris', -0.46, 0, 0.34, 62, {
+        lean: 12,
+        nod: 22,
+        right: [0.16, 1.06, 0.52],
+        left: [-0.24, 1.24, 0.44],
+        rightGrip: ([hx, hy, hz]) => {
+          const aimYaw = Math.atan2(hingePos[0] - hx, hingePos[2] - hz) / rad;
+          f.put('driver', hx, hy, hz, aimYaw, 1, 0, 521 * u);
+          f.line([hx, hy, hz], hingePos, 0.024, steel);
+        },
       });
-      f.line([-0.071, 0.376, 0.402], [0.213, 0.339, 0.041], 0.028, steel);
-      s.box(0.352, 0.311, 0.041, 0.306, 0.312, 0.091, bronze);
-      f.put('driver', -0.067, 0.366, 0.419, -39, 1, 0, 521 * u);
-      s.aim(-0.188, 0.774 - 0.263 * e, 0.417, 2.437 - 1.227 * u, -22, 21);
+      s.aim(-0.08, 1.32 - 0.12 * e, 0.22, 2.38 - 0.55 * u, -18, 12);
       break;
+    }
     case 'a-boundaries':
       f.desktop();
       s.box(0, 1.016, 0.011, 1.621, 0.021, 0.907, paper);
@@ -1081,7 +1107,7 @@ function surveys(f: Take) {
       }
       f.actor('june', 0, 0.793, -1.081, 0, { right: [-0.167 + 0.597 * e, 0.332, 0.975], left: [-0.379, 0.309, 0.329] });
       f.put('satellite', 1.151, 1.081, 0.241, 30, 0.529);
-      s.aim(-0.117 + 0.281 * u, 1.211, -0.02, 2.323 - 0.443 * u, 26, 36);
+      s.aim(-0.1 + 0.26 * u, 1.29, -0.02, 2.52 - 0.42 * u, 26, 35);
       break;
     case 'a-blind-spot':
       for (let j = -4; j <= 4; j++) s.put('building:aurelia:wall', j * 1.524, 0, -0.651, 0, 0.748);
@@ -1097,22 +1123,21 @@ function surveys(f: Take) {
       s.aim(-1.124 + 2.361 * u, 1.279, -0.773, 7.613, 58 - 11 * u, 29);
       break;
     case 'a-five-eyes':
-      s.night(0.83);
-      s.planet(0, -3.6, -13, -17 + 3 * u, 7.1, 0, 11);
-      s.put('orbital_freighter', 5.38 + 1.3 * u, 3.889, -7.589, -33, 0.312, 9, -14);
-      s.fx('trail', 6.51, 3.818, -9.76, 0.054, 0.581, 0.93, 0.046, -1.305);
+      s.night(0.9);
+      s.put('orbital_freighter', 5.38 + 1.3 * u, 6.2, -8.5, -33, 0.312, 9, -14);
+      s.fx('trail', 6.51, 6.13, -10.67, 0.054, 0.581, 0.93, 0.046, -1.305);
       for (let i = -2; i <= 2; i++)
         f.put(
           'satellite',
           i * (1.673 + 0.694 * e),
-          2.421 + 0.431 * i + 0.21 * u,
+          4.1 + 0.431 * i + 0.55 * u,
           -1.6 * i - 1.82 * u,
           19 - 12 * e,
           1,
           9 * beat,
           i * 8 + 11 * u
         );
-      s.aim(-0.624 + 0.617 * u, 2.352, 0, 7.87 - 0.721 * u, 7 + 13 * u, 3);
+      s.aim(-0.624 + 0.617 * u, 4.35, 0, 8.1 - 0.72 * u, 7 + 13 * u, -14);
       break;
     case 'a-first-pass':
     case 'a-second-pass': {
@@ -1141,11 +1166,11 @@ function surveys(f: Take) {
       f.desktop();
       f.actor('june', -0.814, 0.599, 1.597, 141 - 21 * e);
       for (const d of sides) {
-        s.box(d * 0.664, 1.631, -0.183, 1.323, 1.203, 0.098, gold);
-        s.box(d * 0.664, 1.631, -0.11, 1.246, 1.111, 0.074, navy);
-        roadVehicle(s, 'sunday', d * 0.669, 1.288, 0.159, 7 * d, 0.139 + 0.048 * e);
+        s.box(d * 0.72, 1.631, -0.183, 1.38, 1.203, 0.098, gold);
+        s.box(d * 0.72, 1.631, -0.11, 1.3, 1.111, 0.074, navy);
+        roadVehicle(s, 'sunday', d * 0.72, 1.32, 0.04, 7 * d, 0.108 + 0.018 * e);
       }
-      s.aim(0.163, 1.676, 0.133, 2.949 - 0.591 * u, -14, 8);
+      s.aim(0.12, 1.66, 0.04, 2.95 - 0.82 * u, -14, 8);
       break;
     case '23':
       roadVehicle(s, 'sunday', 0, 0, -1.67);
@@ -1211,16 +1236,23 @@ function votes(f: Take) {
         );
       s.aim(0, 1.379 - 0.333 * e, 0.426, 1.517 + 0.354 * u, 13, -11);
       break;
-    case 'a-paper-bird':
+    case 'a-paper-bird': {
+      const tuck = smooth(u, 0.42, 0.92);
       f.set('ballot', -0.903, 0, -1.817, 0.413);
       f.actor('orris', 0, 0, 0, 0, {
         nod: 21,
-        look: 12,
-        right: [0.341 - 0.069 * e, 1.474 - 0.13 * e, 0.384 - 0.15 * e],
+        look: 10,
+        right: [0.24 - 0.07 * e, 1.46 - 0.14 * e, 0.4 - 0.08 * e],
+        rightGrip: ([hx, hy, hz]) => {
+          const bx = hx * (1 - tuck) + 0.145 * tuck;
+          const by = (hy - 0.02) * (1 - tuck) + 1.295 * tuck;
+          const bz = (hz + 0.07) * (1 - tuck) + 0.215 * tuck;
+          f.put('bird', bx, by, bz, -38, 0.96, 12, -8);
+        },
       });
-      f.put('bird', 0.207 - 0.096 * e, 1.467 - 0.169 * e, 0.461 - 0.211 * e, -42, 1.079, 11, -8);
-      s.aim(0.164, 1.446 - 0.083 * e, 0.216, 0.901 - 0.17 * u, 17, 11);
+      s.aim(0.11, 1.49 - 0.06 * e, 0.18, 1.26 - 0.18 * u, 16, 9);
       break;
+    }
     case 'a-mast': {
       // The last section follows the working hoist. Its crown settles
       // exactly on the wonder's tier-two register before power returns.
@@ -1424,7 +1456,8 @@ function hearings(f: Take) {
       });
 
       f.put('microphone', 0, 1.399, 0.03, 0, 1.172);
-      f.weather(0.07, -3);
+      // Keep the rain strictly outside the office glass (z = -5.8).
+      s.fx('rain', 0.07, 0, -11.5, 5.0, 0.92, 0.71, 0, -0.35);
       s.aim(0.012, 1.497, -0.316, 2.131 - 0.391 * u, 54 - 7 * u, 7);
       break;
     }
@@ -1462,6 +1495,25 @@ function tide(f: Take) {
         s.put('building:aurelia:aegis_dome', d * 4.119, 0.196, 5.78, 0, 0.62);
         s.put('aurelia_aegis_pod', d * 3.311, 0.327, 3.471, 0, 0.512);
         s.fx('shield', 0, 0.318, d * 2.981, 5.778, 0.83);
+        // Eleven seconds of overlapping gold over the public pier.
+        s.fx('glow', d * 3.311, 1.45, 3.471, 1.85, 0.92);
+        s.fx('glow', d * 2.1, 3.7, d * 1.4, 2.9, 0.76);
+      }
+      s.fx('glow', 0, 4.4, 1.2, 3.6, 0.82);
+      s.fx('glow', 0, 3.9, -2.4, 3.4, 0.78);
+      for (let k = -2; k <= 2; k++) {
+        const z = k * 2.4;
+        for (let i = 0; i < 8; i++) {
+          const a0 = (i / 8) * Math.PI,
+            a1 = ((i + 1) / 8) * Math.PI;
+          f.line(
+            [4.5 * Math.cos(a0), 0.5 + 4.2 * Math.sin(a0), z],
+            [4.5 * Math.cos(a1), 0.5 + 4.2 * Math.sin(a1), z],
+            0.055,
+            amber,
+            0.88
+          );
+        }
       }
       s.fx('mist', 0, 0.429, -6.093, 2.481, 0.298, 0.215, 0.218, 0);
       f.crowd(0, 2.978, 9);
@@ -1485,8 +1537,9 @@ function tide(f: Take) {
       }
       if (bird) {
         const pop = smooth(u, 0.084, 0.541);
-        if (pop > 0.06)
-          f.put('gull', 0, 1.467 + 0.053 * pop, 0.131 + 0.149 * pop, 9 + 43 * smooth(u, 0.53, 0.91), pop, 11 * beat);
+        if (pop > 0.04)
+          // Peek cleanly forward out of the cut round hole (y=1.518) without piercing the wooden perch below.
+          f.put('gull', 0, 1.525, 0.04 + 0.17 * pop, 8 + 38 * smooth(u, 0.53, 0.91), 0.62, 8 * beat);
         s.put('unit:ironbloom:droid', 1.892 - 1.216 * e, 0.317, -0.459, -64, 0.841);
         s.put('zFilm_case', 0.843, 0.339 + 0.391 * smooth(u, 0.65, 1), -0.317, 0, 0.48);
       }
@@ -1552,14 +1605,14 @@ function landing(f: Take) {
       break;
     case 'z-how-tall':
       f.glasshouse();
-      f.actor('child', 0.491, 0, -0.618, -26, { size: 0.591, face: 'socket', nod: -11 * e });
-      f.actor('child', -0.27, 0, 0, 0, {
+      f.actor('child', 0.68, 0, -0.42, -32, { size: 0.591, face: 'socket', nod: -11 * e });
+      f.actor('child', -0.27, 0, 0, 6, {
         size: 0.669,
         right: [0.358, 1.024 + 0.854 * e, 0.364],
         nod: 7 - 31 * e,
         rightGrip: ([x, y, z]) => f.put('pot', x, y - 0.019, z + 0.061, 0, 0.832),
       });
-      s.aim(-0.087, 1.01 + 0.196 * e, 0.087, 2.503 - 0.384 * u, 14, 2);
+      s.aim(-0.04, 1.01 + 0.196 * e, 0.087, 2.55 - 0.384 * u, 6, 2);
       break;
     case 'z-sun-room':
       f.put('dome');
@@ -1630,15 +1683,48 @@ function call(f: Take) {
   s.night(0.647);
   f.arcade(-4.397);
   f.put('booth');
+  if (token) {
+    // Orris holds the receiver to his warm gold ear (-X) while his open +X hand
+    // brings the coin cleanly up to the side escutcheon. Wrist and fingertips stay
+    // visibly outside the cabinet; only the gold token crosses the slot face.
+    const approach = smooth(u, 0.05, 0.5);
+    const feed = smooth(u, 0.52, 0.86);
+    const withdraw = smooth(u, 0.85, 1);
+    const handX = 0.22 * (1 - approach) - 0.008 * feed + 0.048 * withdraw;
+    const handY = 1.24 + 0.294 * approach - 0.025 * withdraw;
+    const handZ = 0.44 + 0.105 * approach + 0.008 * feed - 0.03 * withdraw;
+    f.actor('orris', 0.12, 0.088, -0.02, -24, {
+      nod: 8 + 3 * beat,
+      look: -6 + 10 * e,
+      left: [-0.25, 1.645, 0.17],
+      right: [handX, handY, handZ],
+      receiver: ([rx, ry, rz]) => {
+        f.put('phone', rx - 0.045, ry + 0.075, rz + 0.01, 66, 0.92);
+        f.cable([rx - 0.045, ry - 0.075, rz + 0.01], [-0.431, 1.165, 0.499], 0.16);
+      },
+      rightGrip: ([hx, hy, hz]) => {
+        const startX = hx - 0.108;
+        const startY = hy - 0.018;
+        const startZ = hz + 0.104;
+        const cx = startX * (1 - feed) + -0.358 * feed;
+        const cy = startY * (1 - feed) + 1.587 * feed;
+        const cz = startZ * (1 - feed) + 0.588 * feed;
+        f.put('coin', cx, cy, cz, 0, 0.62, 0, 0);
+      },
+    });
+    f.put('bird', 0.21, 1.401, 0.27, -64, 0.92, 11);
+    s.aim(-0.14, 1.62, 0.42, 1.58 - 0.18 * u, -18 - 8 * u, 9);
+    return;
+  }
   f.actor('orris', 0, 0.088, 0, 0, {
     nod: grief ? 5 - 4 * u : 9 + 4 * beat,
     look: words ? -18 + 7 * e : 14 - 21 * e,
-    left: token ? [-0.113 - 0.082 * e, 1.324 + 0.176 * e, 0.476] : [-0.236, 1.648, 0.183],
-    right: token ? [0.24, 1.659, 0.183] : [0.212, 1.313, 0.242],
+    left: [-0.236, 1.648, 0.183],
+    right: [0.212, 1.313, 0.242],
   });
-  f.put('phone', token ? 0.245 : -0.245, 1.788, 0.216, token ? -89 : 89);
+  f.put('phone', -0.245, 1.788, 0.216, 89);
   f.put('bird', 0.12, 1.401, 0.319, -42, 0.933, 11);
-  f.cable([token ? 0.245 : -0.245, 1.634, 0.216], [-0.431, 1.165, 0.499]);
+  f.cable([-0.245, 1.634, 0.216], [-0.431, 1.165, 0.499]);
   if (grief) {
     for (const d of sides)
       for (let i = -2; i <= 2; i++) {
@@ -1647,18 +1733,11 @@ function call(f: Take) {
         f.put('mask', x, 1.384, -1.875 + 0.451 * d, d * 90, 0.774, beat * 8);
         s.box(x - 0.521 * d, 0.304, -1.875 + 0.451 * d, 0.349, 0.606, 0.397, bronze);
       }
-    if (pause) s.aim(0.078, 1.37, 0.147, 1.171 + 0.252 * u, -17, 13);
+    if (pause) s.aim(0.03, 1.6, 0.12, 1.68 + 0.22 * u, -16, 8);
     else s.aim(-0.157 + 0.387 * u, 1.248, 0.018, 5.106 - 0.453 * e, 9, 7);
   } else if (words) {
     f.weather(0, -1.7);
     s.aim(-0.068, 1.796, 0.102, 1.052 - 0.179 * u, -4 + 12 * u, 1);
-  } else if (s.art === 'z-kite-line') {
-    // Slide the token into the side slot. Only the coin crosses the
-    // cabinet face, while the operator keeps his wrist outside it.
-    const feed = smooth(u, 0.712, 0.931);
-    f.put('coin', -0.183 - 0.086 * e - 0.111 * feed, 1.435 + 0.152 * e, 0.576, 0, 0.69, 0, 21 * e);
-    s.box(-0.316, 1.587, 0.576, 0.016, 0.104, 0.042, black);
-    s.aim(-0.261, 1.667, 0.46, 1.562 - 0.229 * u, -31 - 13 * u, 12);
   } else s.aim(-0.083, 1.362, 0, 4.49 - 1.106 * u, -24 + 9 * u, 4);
 }
 
@@ -1688,7 +1767,7 @@ function downpour(f: Take) {
     else s.aim(0.117, 3.913 + 0.619 * e, -5.53, 10.633 - 2.234 * u, 4, -5);
     return;
   }
-  f.water();
+  s.water(0, 0.08, -8, 124, 114, 0, 0);
   for (let i = 0; i < 11; i++) {
     const a = i * 0.231,
       x = -7.6 * Math.cos(a),
@@ -1774,8 +1853,15 @@ function claims(f: Take) {
       f.cable([-0.379, 1.075, -0.198], [-0.624, 1.079, 0.247], 0.038);
       f.insert('hand', [0.136, 1.189, -0.19 + 0.262 * e], -13, [0.778, 1.51, -0.492 + 0.262 * e]);
       f.link('nib', [0.073, 1.018, -0.078 + 0.269 * e], [0.205, 1.338, -0.17 + 0.262 * e]);
-      s.box(-0.072, 1.021, -0.064, 0.089, 0.013, 0.089, azure, 0, 45);
-      f.line([-0.072, 1.021, -0.012], [-0.028, 1.027, 0.09], 0.006, navy);
+      // Flat handwritten wish entries and checkmarks flush on the parchment page.
+      for (let i = 0; i < 4; i++) {
+        const w = smooth(u, 0.12 * i, 0.12 * i + 0.24);
+        if (w > 0.02) {
+          const z = -0.115 + i * 0.068;
+          s.box(-0.118, 1.011, z, 0.014, 0.002, 0.014, azure);
+          s.box(-0.088 + 0.065 * w, 1.011, z, 0.13 * w, 0.002, 0.007, navy);
+        }
+      }
       s.aim(-0.052, 1.054, -0.048 + 0.158 * e, 0.763 - 0.119 * u, -14, 56);
       break;
     case 'z-hands':
@@ -1858,13 +1944,13 @@ function claims(f: Take) {
       break;
     }
     case 'z-lost-world': {
-      s.night(0.798);
-      s.planet(0.019, 2.368, -4, -16 + 8 * u, 2.316);
-      f.put('bird', -0.438, 1.271, 0.261, 42, 1.346);
-      s.put('orbital_freighter', 1.961 - 1.116 * u, 2.848, -3.253, -26, 0.071, -13);
-      s.box(0, 1.2, 0.281, 3.582, 0.141, 0.697, navy);
-      for (const d of sides) s.box(d * 1.081, 2.512, 0.259, 0.137, 2.606, 0.114, bronze);
-      s.aim(-0.131, 1.913 + 0.16 * e, -0.116, 2.607 - 0.334 * u, -6, 2);
+      s.night(0.8);
+      // Frame post-Fracture Vesper cleanly inside the central claims office window bay with
+      // hand-painted sea-line continuity and starry dark space around the full rim.
+      f.put('office');
+      s.planet(2.45, 3.06, -14.5, -14 + 8 * u, 3.35, -6, 16);
+      s.put('orbital_freighter', 4.1 - 1.35 * u, 4.15, -10.5, -26, 0.09, -13);
+      s.aim(1.6, 3.02 + 0.08 * e, -5.7, 4.25 - 0.4 * u, 9 - 4 * u, 1);
       break;
     }
     case 'z-owner':
@@ -1900,20 +1986,26 @@ function claims(f: Take) {
     case 'z-green-seat': {
       const top = s.art === 'z-green-seat';
       f.desktop(true);
-      f.put('chair', 1.681, 0, -4.538, 15);
-      const x = 0.354 + 1.391 * e,
-        z = -1.439 - 2.71 * e;
-      f.actor('june', x, 0.873 - 0.187 * e, z, 39 - 17 * e, {
-        size: 0.617,
+      f.put('chair', 1.681, 0, -4.538, 15, 1.12);
+      // Glide cleanly across the open floor to a point directly in front of the green chair,
+      // then back straight into the open seat with generous clearance from armrests and backrest.
+      const across = smooth(u, 0, 0.56);
+      const seat = smooth(u, 0.56, 0.96);
+      const x = 0.35 + 1.56 * across - 0.18 * seat;
+      const y = 0.76 - 0.1 * seat;
+      const z = -1.44 - 1.68 * across - 1.16 * seat;
+      const yaw = 38 - 23 * seat;
+      f.actor('june', x, y, z, yaw, {
+        size: 0.54,
         left: [-0.354, 0.673, 0.258],
         right: [0.389, 0.503, 0.348],
         receiver: ([hx, hy, hz]) => {
-          f.put('phone', hx, hy + 0.063, hz + 0.032, 91, 0.67);
-          f.cable([0.647, 1.049, -0.349], [hx, hy - 0.075, hz + 0.041], 0.74 - 0.479 * e);
+          f.put('phone', hx, hy + 0.063, hz + 0.032, yaw + 76, 0.67);
+          f.cable([0.647, 1.049, -0.349], [hx, hy - 0.075, hz + 0.041], 0.72 - 0.45 * e);
         },
       });
-      if (top) s.aim(1.218, 0.611, -3.412, 6.532 - 1.029 * e, 18, 74);
-      else s.aim(0.993 + 0.243 * u, 0.673, -3.612, 4.53 - 0.731 * u, -36, 6);
+      if (top) s.aim(1.25, 0.611, -3.45, 6.532 - 1.029 * e, 18, 74);
+      else s.aim(1.18 + 0.26 * u, 0.78, -3.65, 4.4 - 0.65 * u, 12, 7);
       break;
     }
     case 'z-first-rain':

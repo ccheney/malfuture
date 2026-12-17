@@ -261,12 +261,22 @@ export function workshop(s: StoryStage) {
       reach(at(0.336 * d, 1.21, 0.023), target, d, yaw, 0.603 * k, role === 'miner' ? 'claw' : 'gold');
     }
   }
-  function postal(x: number, y: number, z: number, yaw: number, k: number, distance = 0) {
+  function postal(
+    x: number,
+    y: number,
+    z: number,
+    yaw: number,
+    k: number,
+    distance = 0,
+    span = 0.387,
+    reachZ = 0.46,
+    handY = 0.993
+  ) {
     const a = yaw * rad;
     const grasp = (d: number): Vec => [
-      x + k * (d * 0.387 * cos(a) + 0.46 * sin(a)),
-      y + 0.993 * k,
-      z + k * (-d * 0.387 * sin(a) + 0.46 * cos(a)),
+      x + k * (d * span * cos(a) + reachZ * sin(a)),
+      y + handY * k,
+      z + k * (-d * span * sin(a) + reachZ * cos(a)),
     ];
     worker('post', x, y, z, yaw, k, distance, grasp(-1), grasp(1), 12 * sin(t * 2.5));
   }
@@ -366,7 +376,7 @@ export function workshop(s: StoryStage) {
 }
 type SetUp = ReturnType<typeof workshop>;
 
-function roots({ s, t, u, v, put, box, aim, actor, sunday, highway, home, roadHouse, counter }: SetUp) {
+function roots({ s, t, u, v, put, box, aim, actor, sunday, highway, home, roadHouse, counter, cord }: SetUp) {
   switch (s.art) {
     case 'r-hot-hub': {
       s.night(0.41);
@@ -374,7 +384,9 @@ function roots({ s, t, u, v, put, box, aim, actor, sunday, highway, home, roadHo
       sunday(v * 3, 0.039, 1.7, t * 3 + 3 * v);
       s.fx('smoke', 3 * v - 2.718, 0.402, 3.015, 0.457, 0.91, -1.81, 0.521, 0.081, 47);
       s.fx('sparks', 3 * v - 2.718, 0.339, 3.019, 0.165, 0.52, -1.211, -0.073, 0.127);
-      roadHouse(9, 0, 1.77);
+      roadHouse(9 + v * 3, 0, 1.77);
+      // Sturdy steel tow bar coupling Sunday to the rolling house ahead.
+      cord([3.12 + v * 3, 0.46, 1.72], [6.45 + v * 3, 0.46, 1.74], 0.095, steel);
       aim(-1.936 + 3 * v, 1.399, 2.273, 4.953 + 4.409 * v, 48 + 12 * v, 4);
       break;
     }
@@ -387,19 +399,27 @@ function roots({ s, t, u, v, put, box, aim, actor, sunday, highway, home, roadHo
         turn: 18 * v,
         nod: 22,
         bend: 12,
-        right: [-0.266, 1.213, -0.712],
+        right: [-0.34 + 0.22 * v, 1.19, -0.66],
       });
-      player(s, 'Girl', 0.288, 0.173, -0.939, -19, { nod: -17 + 32 * v, left: [0.097, 1.056, -0.65] });
-      box(0.258, 0.108, -1.038, 0.479, 0.124, 0.443, wood);
+      player(s, 'Girl', 0.288, 0.34, -0.939, -19, { nod: -10 + 24 * v, left: [0.097, 1.16, -0.62] });
+      box(0.258, 0.18, -1.038, 0.479, 0.32, 0.443, wood);
       s.fx('steam', -0.55, 1.173, 0.05, 0.191, 0.72, 0.042, 0.432, 0, 3);
       aim(-1.18 + v * 1.97, 1.286, -0.147, 2.603, -39 + 15 * v, 6, 46);
       break;
     case 'r-unopposed':
       s.night(0.62);
+      // Ground the town council on a salt-flat circle with dark wheel ruts.
+      box(0, 0.015, 0, 34, 0.03, 34, brown);
+      for (let k = 0; k < 18; k++) {
+        const a = (2 * PI * k) / 18;
+        box(10.6 * sin(a), 0.033, 10.6 * cos(a), 3.9, 0.012, 0.85, iron, 0, a / rad);
+      }
       for (let i = 0; i < 9; i++) {
         const a = (2 * PI * i) / 9;
         home(i % 3 ? 'house' : 'office', 12 * sin(a), 0, 12 * cos(a), 180 + a / rad, 0.492);
-        box(10 * sin(a), 2.41, 10 * cos(a), 0.491, 0.29, 0.313, white, ease(u, i * 0.08, i * 0.08 + 0.16));
+        const aye = ease(u, i * 0.08, i * 0.08 + 0.16);
+        box(10 * sin(a), 2.41, 10 * cos(a), 0.491, 0.29, 0.313, white, aye);
+        if (aye > 0.2) s.fx('glow', 9.6 * sin(a), 2.1, 9.6 * cos(a), 0.35, 0.6 * aye, 0, 0, 0, i + 2);
       }
       sunday();
       aim(0, 1, 0, 30 - 10 * v, 14 + 18 * v, 68 - 7 * v, 47);
@@ -408,13 +428,13 @@ function roots({ s, t, u, v, put, box, aim, actor, sunday, highway, home, roadHo
       s.night(0.38);
       counter(false);
       home('toll', 0, 0, -7, 0, 0.621);
-      actor('jack', -0.874, 0, -1.139 + 0.139 * v, 7, { right: [-0.225, 1.121, -0.711 + 0.511 * v], nod: 22 });
+      actor('jack', -0.874, 0, -1.139 + 0.139 * v, 7, { right: [-0.225, 1.168, -0.68 + 0.46 * v], nod: 22 });
       actor('coil', 0.958, 0, -1.167, -5, {
-        left: [0.497 + 0.123 * v, 1.243 - 0.226 * v, -0.343 - 0.371 * v],
+        left: [0.497 + 0.14 * v, 1.243 - 0.16 * v, -0.343 - 0.34 * v],
         nod: 8 + 19 * v,
       });
       put('paper', -0.345, 1.027, -0.566 + 0.87 * v, 3, 1.45, -89);
-      put('coin', 0.497 + 0.123 * v, 1.19 - 0.226 * v, -0.343 - 0.371 * v, 21, 0.774, -49 + 24 * v);
+      put('coin', 0.497 + 0.14 * v, 1.205 - 0.16 * v, -0.343 - 0.34 * v, 21, 0.774, -49 + 24 * v);
       s.fx('snow', 0, 0.012, -0.612, 4, 0.72, -0.29, -1.133, 0, 63);
       aim(0, 1.497, -0.538, 3.169 - 0.34 * v, 7 - 19 * v, 16);
       break;
@@ -423,6 +443,9 @@ function roots({ s, t, u, v, put, box, aim, actor, sunday, highway, home, roadHo
       s.put('campaign_road_sunday', 0, -0.867, -3.331, 180, 1.66);
       put('arch');
       put('door', -0.674, 0, 0);
+      // Brass latch hasp securing the lien padlock across Sunday's door seam.
+      box(0.555, 1.032, 0.112, 0.24, 0.078, 0.036, gold);
+      box(0.512, 1.032, 0.142, 0.055, 0.052, 0.048, iron);
       put('lien', 0.512, 1.016, 0.176, 0, 1, 4, 7 * sin(t * 4));
       aim(0.506, 0.85, 0.166, 1.016 - 0.371 * v, 29, 6);
       break;
@@ -430,6 +453,7 @@ function roots({ s, t, u, v, put, box, aim, actor, sunday, highway, home, roadHo
       put('garage');
       actor('jack', 1.489 + 0.192 * v, -0.563, 0.217, -71, {
         nod: 32,
+        turn: -10 + 18 * sin(u * PI),
         left: [0.647 + 0.443 * v, 0.251, -0.257],
         right: -17,
       });
@@ -447,6 +471,7 @@ function roots({ s, t, u, v, put, box, aim, actor, sunday, highway, home, roadHo
       const close = s.art === 'r-cup-ring';
       highway();
       roadVehicle(s, 'pickup', 0, 0, 0, -90);
+      const reachIn = close ? 1 : ease(u, 0.44, 0.61);
       const lift = close ? 1 : ease(u, 0.61, 0.87);
       const x = -0.482 + 0.13 * lift,
         y = 1.671 + 0.214 * lift,
@@ -456,7 +481,19 @@ function roots({ s, t, u, v, put, box, aim, actor, sunday, highway, home, roadHo
         tilt = (-8 + 19 * lift) * rad;
       const edgeX = 0.181 * cos(corner) + 0.176 * sin(corner);
       const edgeY = 0.181 * sin(corner) - 0.176 * cos(corner);
-      put('redHand', x + edgeX, y + edgeY * cos(tilt), z + edgeY * sin(tilt) + 0.019, 224, 0.74, -28);
+      if (close || u > 0.42) {
+        // Approach cleanly over the hood from right without clipping the fender vents.
+        const off = 1 - reachIn;
+        put(
+          'redHand',
+          x + edgeX + 0.68 * off,
+          y + edgeY * cos(tilt) + 0.26 * off,
+          z + edgeY * sin(tilt) + 0.019 + 0.45 * off,
+          224,
+          0.74,
+          -28 + 12 * off
+        );
+      }
       box(-0.382, 1.481, 0.755, 0.89, 0.039, 0.051, coal, 0, 0, 0, 14 - 39 * lift);
       aim(x, y, z, close ? 1.11 - 0.215 * v : 3.453 - 1.423 * v, close ? 11 - 21 * v : 24 - 11 * v, close ? 5 : 13);
       break;
@@ -471,17 +508,22 @@ function collection({ worker, s, t, u, v, put, box, aim, actor, highway, home, s
       put('garage');
       roadVehicle(s, 'tow', 0, 0.305, 0, -90);
       for (const d of sides) for (const z of [-2.07, 0.108, 2.192]) box(1.84 * d, 0.148, z, 1.01, 0.298, 1.777, wood);
-      const slide = s.art === 'p-bay' ? ease(u, 0.12, 0.96) * 0.521 : 0.521 + 0.227 * v;
-      box(0, 0.07, 2.464 + slide, 1.241, 0.106, 2.147, iron);
-      actor('coil', 0, 0.612, 3.345 + slide, 0, {
+      const slide = s.art === 'p-bay' ? ease(u, 0.12, 0.96) * 0.56 : 0.56 + 0.26 * v;
+      // Creeper board + compact caged drop-lamp tucked under the tow rig so Coil's boots and hip rollers read clearly.
+      box(0, 0.07, 2.66 + slide, 1.241, 0.106, 2.147, iron);
+      box(-0.62, 0.06, 2.95 + slide, 0.12, 0.07, 0.16, iron, 0, 18);
+      box(-0.56, 0.065, 2.95 + slide, 0.04, 0.04, 0.09, gold, 0.85, 18);
+      s.fx('glow', -0.52, 0.18, 2.95 + slide, 0.48, 0.72);
+      actor('coil', 0, 0.52, 3.58 + slide, 0, {
         pitch: -90,
-        left: [-0.287, 0.947, 1.718 + slide + 0.113 * sin(t * 4)],
-        right: [0.327, 0.929, 1.787 + slide],
+        walk: 0.14 * sin(t * 4.2),
+        left: [-0.287, 0.92, 1.92 + slide + 0.113 * sin(t * 4)],
+        right: [0.327, 0.9, 1.99 + slide],
       });
       if (s.art === 'p-bay')
-        s.fx('sparks', -0.287, 0.896, 1.718 + slide + 0.113 * sin(t * 4), 0.144, 0.587, -0.163, -0.301, 0.067, 5);
-      if (s.art === 'p-bay') aim(0, 0.567, 2.695 + slide, 2.19, 17 - 13 * v, 1, 43);
-      else aim(0, 0.404, 3.564 + slide, 1.381 - 0.117 * v, -18 + 23 * v, 1);
+        s.fx('sparks', -0.287, 0.896, 1.92 + slide + 0.113 * sin(t * 4), 0.144, 0.68, -0.163, -0.301, 0.067, 5);
+      if (s.art === 'p-bay') aim(0, 0.52, 2.86 + slide, 2.25, 16 - 12 * v, 3, 43);
+      else aim(0, 0.36, 3.74 + slide, 1.48 - 0.14 * v, -16 + 21 * v, 4);
       break;
     }
     case '25':
@@ -493,15 +535,22 @@ function collection({ worker, s, t, u, v, put, box, aim, actor, highway, home, s
       break;
     case 'r-gully': {
       site('surveyBed', -10, 0, -6, 0, 0.65);
-      box(6.5, 1, 0, 12, 2, 8, wood);
-      box(-3.75, 0.965, 0, 9.123, 0.47, 4.15, wood, 0, 0, 0, 17);
+      // Gully floor + rocky embankment shoulder instead of a floating box ramp.
+      box(0, 0.02, 0, 28, 0.06, 18, brown);
+      box(6.8, 1, 0, 12.6, 2, 10.5, brown);
+      box(6.5, 2.02, 0, 12, 0.08, 7.6, iron);
+      box(-3.55, 0.94, 0, 9.2, 0.52, 4.4, brown, 0, 0, 0, 17);
+      s.put('spSandstoneOutcrop', 0.4, 0.1, 4.4, 24, 2.4);
+      s.put('spSandstoneOutcrop', 5.8, 0.1, 5.2, -17, 2.6);
+      s.put('spSandstoneOutcrop', -4.8, 0.1, 3.9, 41, 2.1);
       escarpment(s, -1.156, -5.291);
-      roadVehicle(s, 'tow', 5, 2, 0);
-      const x = -6 + 3.944 * v,
-        y = 0.523 + 1.211 * v;
+      roadVehicle(s, 'tow', 5, 2.04, 0);
+      const x = -5.85 + 3.85 * v,
+        y = 0.52 + (x + 5.85) * Math.tan(17 * rad);
       roadVehicle(s, 'suv', x, y, 0, 0, 1, 0, 17);
-      cord([1.405, 5.041, 0], [x + 1.769, y + 1.55, 0], 0.063, steel);
-      s.fx('dust', x - 1.447, y - 0.34, 0, 0.865, 0.746, -1.593, 0.119, 0.483, 4);
+      // Tow cable anchored from crane boom tip to the survey car's front tow bumper.
+      cord([1.405, 5.041, 0], [x + 2.18, y + 1.04, 0], 0.063, steel);
+      s.fx('dust', x - 1.447, y - 0.2, 0, 0.865, 0.746, -1.593, 0.119, 0.483, 4);
       aim(-0.656, 2.46, 0, 15.008 - 3.304 * v, 17 - 16 * v, 32, 41);
       break;
     }
@@ -509,39 +558,36 @@ function collection({ worker, s, t, u, v, put, box, aim, actor, highway, home, s
       counter(false);
       s.put('nineTram', 0, 0, -3.25);
       s.put('nineTicket', 0, 1.021, 0, 0, 1.682);
+      // Crisp little bell emblem in the ticket corner matching Sunday's pan.
+      put('ticketBell', -0.26, 1.029, 0.125, 0, 1.15);
       for (const d of sides)
         s.put(localModelId('ironbloom', false, 'punchedSlip'), 0.306 * d, 1.003, 0.289 * d, 74 + d * 23, 0.186);
       for (let j = 0; j < 4; j++) {
         const a = (j * PI) / 2 + 0.555,
-          r = 0.787 + 0.143 * sin(t * 2.19 + j);
-        put(
-          ['claw', 'goldHand', 'tealHand', 'redHand'][j],
-          sin(a) * r * 0.347,
-          1.068,
-          cos(a) * r * 0.164,
-          180 + a / rad,
-          0.641,
-          23
-        );
+          r = 0.82 + 0.16 * sin(t * 2.8 + j * 1.4);
+        const hx = sin(a) * r * 0.347,
+          hz = cos(a) * r * 0.164;
+        put(['claw', 'goldHand', 'tealHand', 'redHand'][j], hx, 1.068, hz, 180 + a / rad, 0.641, 23);
+        put('chalkStick', hx - sin(a) * 0.04, 1.052, hz - cos(a) * 0.04, 180 + a / rad, 0.85, 28);
       }
-      aim(-0.113 * v, 1, 0, 1.443 - 0.443 * v, -8, 67 + 10 * v);
+      aim(-0.24 * v, 1.02, 0.11 * v, 1.42 - 0.52 * v, -8, 67 + 10 * v);
       break;
     case 'r-best-pan':
       counter();
       put('pan', 0, 1.122, 0, 0, 1, 180);
       put('redHand', 0.124 + 0.189 * sin(4.18 * t) + 0.298 * v, 1.212, 0.02, 245, 0.869, 23);
-      put('scrubber', 0.134 + 0.189 * sin(4.18 * t) + 0.298 * v, 1.16, 0.023, 0, 0.512);
+      put('scrubber', 0.134 + 0.189 * sin(4.18 * t) + 0.298 * v, 1.158, 0.023, 0, 0.68);
       aim(0, 1.137, 0, 1.592 - 0.479 * v, 7, 60 + 17 * v);
       break;
     case 'r-front-seat':
       roadVehicle(s, 'pickup');
       s.put('nineTram', 0, 0, -4.114);
-      actor('coil', -0.287, 0, 1.776, -134, {
-        left: [0.351, 1.586 - 0.309 * bump(u, 0.736, 0.081), 0.746],
-        turn: 47 - 31 * v,
-        nod: 11 + 15 * v,
+      actor('coil', 0.18, 0, 1.66, -158, {
+        left: [0.36, 1.37 - 0.15 * bump(u, 0.736, 0.081), 0.58],
+        turn: 26 - 24 * v,
+        nod: 14 + 12 * v,
       });
-      aim(0.031, 1.349, 1.121, 3.512 - 0.413 * v, 76 + 15 * v, 23 + 12 * v);
+      aim(0.18, 1.349, 1.04, 3.45 - 0.413 * v, 68 + 14 * v, 21 + 11 * v);
       break;
     case 'r-first-time':
       s.put('nineTram', -0.78, 0, -1.956);
@@ -564,36 +610,38 @@ function collection({ worker, s, t, u, v, put, box, aim, actor, highway, home, s
       s.put('campaign_home_giraffe', 3.389, 0.031, -2.112, -19, 0.822);
       home('tickets', -4.85, 0, -3.2);
       home('menagerie', 0.52, 0.05, -6.32, 13, 0.61);
-      put('key', 0.151, 1.006, 0.296, 5, 1.21, 33, 22);
+      // Rest the swallowed garage key on the alligator's lower jaw shelf instead of midair.
+      if (!jaws) put('key', 0.12, 0.86, 0.44, 15, 1.21, 78, 18);
       if (sale) {
-        put('hawser', 1.783, 1.042 + 0.051 * v, 1.598, 0, 0.218);
-        worker('broker', 2.11, 0, 1.009, -29, 1, 0, [1.783, 0.986 + 0.051 * v, 1.598], undefined, 9 * v);
+        const lift = 0.06 * v + 0.015 * sin(t * 3.4);
+        put('hawser', 1.783, 0.965 + lift, 1.598, 0, 0.205);
+        worker('broker', 2.11, 0, 1.009, -29, 1, 0, [1.783, 1.055 + lift, 1.598], undefined, 9 * v);
         for (let j = -4; j <= 4; j++)
-          put('key', 1.783 + 0.036 * j, 0.953 + 0.051 * v, 1.598, 0, 0.871, 0, 6 * j + 7 * sin(t * 2));
+          put('key', 1.783 + 0.036 * j, 0.89 + lift, 1.598, 0, 0.871, 0, 6 * j + 7 * sin(t * 2.4));
         aim(1.788, 1.052, 1.382, 1.902 - 1.194 * v, 11, 12);
       } else if (jaws) {
-        // The actual attraction is already wedged open. The hook drags
-        // the leather bag over the lip and the keys spill through the gap.
-        const bag = 0.238 + 0.984 * v;
-        put('hook', 0.646, 1.354, bag + 0.203, 0, 0.745, 0, -16 * v);
-        cord([0.647, 1.582, bag + 0.203], [1.655, 4.047, 2.52], 0.023);
+        // Hook engages the satchel strap directly and pulls forward through the open jaws.
+        const bag = 0.26 + 0.74 * v;
+        put('hook', 0.05, 1.46, bag + 0.04, 0, 0.72, 0, -10 * v);
+        cord([0.05, 1.74, bag + 0.04], [0.85, 2.35, 2.95], 0.025, steel);
         box(0.051, 1.159, bag, 0.847, 0.287, 0.379, wood);
         box(0.044, 1.294, bag, 0.888, 0.071, 0.392, brown, 0, -19 * v);
         box(0.043, 1.217, bag + 0.201, 0.181, 0.124, 0.05, gold);
         for (let j = 0; j < 15; j++) {
-          const fall = ease(u, 0.216 + j * 0.017, 0.716 + j * 0.017);
+          const fall = ease(u, 0.18 + j * 0.017, 0.68 + j * 0.017);
+          const settleY = Math.max(0.82, 1.11 - 0.34 * fall * fall);
           put(
             'key',
-            0.762 * sin(j * 3.46) * fall,
-            1.105 - fall ** 2,
-            bag + 0.123 + 0.817 * sin(j * 7.57) ** 2 * fall,
+            0.05 + 0.56 * sin(j * 3.46) * fall,
+            settleY,
+            Math.min(1.18, bag + 0.12 + 0.42 * sin(j * 7.57) ** 2 * fall),
             j * 17,
-            0.873,
-            -82 * fall
+            0.85,
+            -84 * fall
           );
         }
-        aim(0.097, 1.138 - 0.313 * v, 0.469 + v * 0.882, 2.27 + 0.395 * v, -17, 5 + 12 * v);
-      } else aim(0, 1.762 - 0.697 * ease(u, 0.41, 1), 0.347, 6.61 - 5.299 * ease(u, 0.431, 1), 6, 7);
+        aim(0.08, 1.12 - 0.18 * v, 0.46 + v * 0.64, 2.27 + 0.36 * v, -14, 7 + 10 * v);
+      } else aim(0, 1.72 - 0.82 * ease(u, 0.41, 1), 0.38, 6.61 - 5.25 * ease(u, 0.431, 1), 6, 8);
       break;
     }
     case 'r-backyards':
@@ -659,12 +707,12 @@ function outskirts({
         -8,
         1,
         0,
-        [-0.145, y + 0.985 + 0.574 * raise, 0.492],
-        [0.194, y + 0.983 + 0.574 * raise, 0.501],
+        [-0.145, y + 0.985 + 0.54 * raise, 0.55],
+        [0.194, y + 0.983 + 0.54 * raise, 0.56],
         29 * (lowering ? v : 0)
       );
-      put('camera', 0.021, y + 0.982 + 0.573 * raise, 0.498, -11, 1, 6 - 9 * raise, 6 * cos(t));
-      if (!lowering && !s.reduced && u > 0.797 && u < 0.862) s.fx('flash', -0.035, 1.608, 0.71, 0.32, 0.81);
+      put('camera', 0.021, y + 0.982 + 0.54 * raise, 0.555, -11, 1, 6 - 9 * raise, 6 * cos(t));
+      if (!lowering && !s.reduced && u > 0.72 && u < 0.86) s.fx('flash', -0.02, 1.56, 0.82, 0.52, 0.95);
       if (lowering) aim(0, 1.432, 0.133, 1.783 - 0.413 * v, 29 - 21 * v, 3);
       else aim(0, 1.183 + y, 0.102, 4.312 - 2.103 * v, -24, 1);
       break;
@@ -672,20 +720,25 @@ function outskirts({
     case 'r-white':
       highway(1.71 * t);
       escarpment(s, 0, -6.104);
-      for (let j = -3; j <= 3; j++) {
-        const delay = ease(u, 0.057 * abs(j), 0.79 + 0.05 * abs(j));
-        s.fx('mist', 3.242 * j, 4.22 - 2.289 * delay, -6.253, 2.347, 0.872, 0, -0.932, 1.274, j + 5);
-        s.fx('trail', 3.153 * j, 4.86, -6.49, 0.209, 0.948, 0.533, -2.361 * delay - 0.127, 1.579 * delay, j + 11);
+      // Encroaching chalk-white tide cresting organically over the sandstone ridge behind Sunday.
+      for (let j = -4; j <= 4; j++) {
+        const delay = ease(u, 0.04 * abs(j), 0.82 + 0.04 * abs(j));
+        s.fx('mist', 2.4 * j, 4.35 - 1.35 * delay, -7.2 + 1.85 * delay, 3.65, 1, 0, -0.75, 1.55, j + 5);
+        s.fx('mist', 2.4 * j + 1.1, 2.75 - 0.75 * delay, -6.1 + 1.75 * delay, 3.1, 0.94, 0.15, -0.55, 1.4, j + 21);
+        s.fx('trail', 2.5 * j, 4.5, -6.7 + 1.35 * delay, 0.36, 1, 0.35, -2.1 * delay - 0.2, 1.85 * delay, j + 11);
+        s.fx('snow', 2.3 * j, 3.9 - 1.1 * delay, -6.4 + 1.65 * delay, 2.8, 0.86, 0.25, -1.65, 1.25, j + 33);
       }
       sunday(-4 + 5 * v, 0, 1.768, t * 4, 0.623);
       roadHouse(1 + 5 * v, 0, 1.768, 0.395);
+      cord([-2.0 + 5 * v, 0.36, 1.77], [-0.45 + 5 * v, 0.36, 1.77], 0.08, steel);
       aim(0, 2.171, -2.207, 17.109 - 2.721 * v, 12, 14);
       break;
     case '26':
       highway();
       sunday(1, 0, -1.478);
-      put('pie', 1.55 - 3.13 * v, 0.337 + 0.041 * abs(sin(9 * t)), 2.17, 0, 1, 77 + 11 * sin(t * 6), -203 * t);
-      aim(1.47 - 3 * v, 0.677, 2.01, 3.07 - 1.216 * v, 9, 6, 47);
+      // Emerge cleanly from beside Sunday's kitchen step and track above the subtitle band.
+      put('pie', 2.1 - 3.6 * v, 0.337 + 0.036 * abs(sin(9 * t)), 1.65 + 0.42 * v, 0, 1, 77 + 8 * sin(t * 6), -240 * t);
+      aim(1.92 - 3.45 * v, 0.42, 1.68 + 0.38 * v, 3.05 - 0.95 * v, 9, 10, 46);
       break;
     case 'r-vacant':
     case 'r-feet':
@@ -694,15 +747,18 @@ function outskirts({
       s.put('campaign_site_weighbridge', 1.893, 0, -6.53, 11, 1.076);
       roadVehicle(s, 'wreck', -3.09, 0, 2.124, -39);
       s.put('weighbridgeShack', 0, 0, -0.916, 0, 1.484);
+      // Framed weigh-office window surround + awning overhang so Tack leans out of an actual booth window.
       box(0, 1.642, 0.866, 1.737, 0.811, 0.171, coal);
+      for (const d of sides) box(0.92 * d, 1.66, 0.96, 0.11, 0.92, 0.14, teal);
+      box(0, 2.09, 0.99, 2.12, 0.12, 0.38, teal, 0, 0, 12);
       box(0, 1.197, 1, 2.24, 0.098, 0.519, wood);
       put('scaleFace', 0.574, 1.661, 0.971);
       s.fx('sparks', -0.347, 1.267, 1.245, 0.145, 0.371, 0.114, 0.253, 0.078);
       box(0.578, 1.661, 1.147, 0.029, 0.5, 0.035, red, 0, 0, 0, 37 - 9 * v);
       if (s.art === 'r-vacant') aim(0, 1.397, 0, 11.639 - 4.48 * v, 19, 12);
       else {
-        put('spider', -0.212, 1.282 + 0.017 * sin(t * 5), 0.857 + 0.312 * v, 11 - 27 * v, 1, 9 + 6 * sin(4 * t));
-        aim(-0.156, 1.463, 1.076, 1.61 + 0.816 * ease(u, 0.603, 1), -23 + 19 * v, 4);
+        put('spider', -0.212, 1.258 + 0.015 * sin(t * 5), 0.857 + 0.24 * v, 11 - 27 * v, 1, 9 + 6 * sin(4 * t));
+        aim(-0.156, 1.463, 1.076, 1.68 + 0.816 * ease(u, 0.603, 1), -23 + 19 * v, 4);
       }
       break;
     case 'r-shelf':
@@ -719,13 +775,17 @@ function outskirts({
           0,
           i ? -12 : 6 + 17 * v
         );
-      cord([0, 1.379 + 1.759 * v, 1.87 + v], [0, 5, 4.513]);
+      put('bridle', 0, 1.42 + 1.214 * v, 1.393 * v, -90, 0.88, 0, 6 + 17 * v);
+      cord([0, 2.15 + 1.214 * v, 1.393 * v], [0, 5.4, 3.85], 0.055, steel);
       s.fx('spray', 0, 1.033 + 1.034 * v, 1.89 + v, 0.779, 0.827, -0.101, -1.091, 0.252, 9);
       s.fx('ripple', 0, 0.656, 2.122, 1.627, 0.756);
       aim(0, 1.166 + v, 0, 6.474 - 1.577 * v, 26, 1);
       break;
     case 'r-crossing':
       highway();
+      // Union rail crossing tracks and yellow hazard markings grounding the barrier post.
+      for (const d of sides) box(0, 0.045, -1.6 + d * 0.72, 24, 0.055, 0.14, steel);
+      for (let i = -8; i <= 8; i++) box(i * 1.15, 0.032, -1.6, 0.34, 0.032, 1.88, wood);
       box(-2.5, 0.723, 0, 0.289, 1.449, 0.306, yellow);
       for (let i = 0; i < 14; i++) {
         const a = 1.274 * (1 - v);
@@ -757,14 +817,17 @@ function outskirts({
       sunday(1.404, 0.03, -4.216);
       s.fx('smoke', -1.107, 1, -1, 0.986, 0.572, 0.31, 1.97, 0.33);
       s.fx('sparks', -0.894, 1.331, -1.461, 0.548, 0.654, 0.47, 0.72, 0.19);
-      box(0, 0.44, 0, 2.544, 0.869, 1.381, iron);
-      for (let i = -2; i <= 2; i++)
-        put('pan', i * 0.411, 1.016 + 0.113 * (i + 2), 0.053 * sin(i), -63 + i * 15, 1, 209 + 3 * i);
-      aim(0.723, 1.303, -0.211, 2.229 + 2.197 * v, 26 - 18 * v, 24 - 14 * v);
+      // Foreground reject-sorting table & drying rail keeping all five bell-stamped pans at true kitchen scale.
+      put('table', 0, 0, 0);
+      box(0, 1.24, -0.28, 2.25, 0.05, 0.06, steel);
+      for (const d of sides) box(d * 1.08, 1.12, -0.28, 0.05, 0.26, 0.06, iron);
+      for (let i = -2; i <= 2; i++) put('pan', i * 0.42, 1.17, -0.06 + 0.03 * sin(i), -78 + i * 8, 0.58, 224 + 2 * i);
+      aim(0.32, 1.26, -0.24, 1.85 + 1.75 * v, 24 - 16 * v, 21 - 11 * v);
       break;
     case 'r-lane': {
       highway();
-      home('toll', 3, 0, -5, 2, 0.621);
+      // Place toll barrier behind the cast so Coil's sweeping gesture stays completely clear of the gate arm.
+      home('toll', 2.4, 0, -6.9, 2, 0.621);
       box(0, 0.046, 0, 0.111, 0.025, 9.747, white);
       actor('jack', -1.127, 0.03, -0.427, 38, { right: -26 * bump(u, 0.213, 0.19), nod: 18 - 24 * v });
       actor('coil', 1.151, 0.031, 0, -41, { spread: 68 * ease(u, 0.244, 0.57), turn: 26 * v, nod: -11 });
@@ -779,18 +842,24 @@ function outskirts({
         roadVehicle(s, 'skimmer', d * (9 - 4 * v), 3.515 + 0.661 * d, 3.604 * d, d > 0 ? 192 : -13, 0.777);
       aim(0, 4.399, 0, 14.742 - 2.7 * v, -19 + 28 * v, -9);
       break;
-    case 'r-impact':
+    case 'r-impact': {
       site('streetPress', 0, 0, -0.621, 0, 0.338);
       box(0, 0.783, 0, 2.277, 1.415, 0.922, iron);
+      const headX = 0.282 * sin(t * 5);
+      // Chrome carriage rod supporting the impact print head + progressive printed lines.
+      box(0, 1.612, 0.62, 1.06, 0.032, 0.032, steel);
+      for (const d of sides) box(d * 0.52, 1.612, 0.58, 0.055, 0.14, 0.12, iron);
       for (let i = 0; i < 12; i++) {
         const y = 1.743 - ((i * 0.123 + ((t * 0.535) % 1.476)) % 1.476);
         box(0, y, 0.562, 0.918, 0.129, 0.029, white);
-        box(0.034, y, 0.585, 0.582, 0.026, 0.017, coal);
+        if (y <= 1.63) box(0.034, y, 0.585, 0.582, 0.026, 0.017, coal);
         for (const d of sides) box(d * 0.408, y, 0.588, 0.028, 0.028, 0.017, brown);
       }
-      box(0.282 * sin(t * 5), 1.612, 0.649 + 0.039 * sin(29 * t), 0.242, 0.181, 0.146, teal);
+      box(headX, 1.612, 0.649 + 0.026 * sin(29 * t), 0.242, 0.181, 0.146, teal);
+      box(headX, 1.612, 0.59, 0.065, 0.048, 0.06, gold);
       aim(0, 1.429, 0.574, 1.55 - 0.211 * v, 24, 13);
       break;
+    }
     case 'r-span':
       water();
       overpass(s);
@@ -805,15 +874,17 @@ function outskirts({
         b = hit ? bump(u, 0.58, 0.157) : 0;
       put('arch');
       put('door', -0.674, 0, 0, hit ? -87 * ease(u, 0, 0.38) : -88);
-      actor('jack', 0, -0.197 + 0.068 * b, hit ? -1.55 + 2.37 * v : 0.921, 0, {
+      // Lower Scrapjack slightly on approach so his forehead/aerial bonk cleanly against the lintel beam instead of clipping through the upper wall.
+      actor('jack', 0, -0.295 + 0.045 * b, hit ? -1.55 + 2.37 * v : 0.921, 0, {
         walk: hit ? 2.18 * v : 0,
         right: hit ? 0 : -126 * (1 - v),
         turn: hit ? 0 : 48 * v,
-        nod: hit ? 23 - 38 * b - 19 * ease(u, 0.711, 0.998) : 22 - 37 * v,
+        nod: hit ? 14 - 36 * b - 18 * ease(u, 0.711, 0.998) : 22 - 37 * v,
       });
+      if (!hit) s.fx('glow', -0.6, 2.35, 1.2, 0.45, 0.4 + 0.35 * sin(t * 5));
       aim(
         0,
-        hit ? 1.806 : 1.846,
+        hit ? 1.76 : 1.846,
         hit ? 0.74 * v : 0.941,
         hit ? 2.591 - 0.484 * v : 2.371,
         hit ? 7 : -22 + 11 * v,
@@ -824,7 +895,8 @@ function outskirts({
     case 'r-fast':
       highway(7 * t);
       sunday(0, 0.04, 0, 7 * t);
-      put('curtain', -2.12, 1.697, 1.717, 0, 1, 8 * sin(9 * t), 25 + 8 * sin(6 * t));
+      // Anchor billowing curtain right to Sunday's window rod so it streams back without detaching past the awning.
+      put('curtain', -1.78, 1.58, 1.32, 0, 0.72, 9 * sin(9 * t), 22 + 9 * sin(6 * t));
       aim(-0.711 + v * 0.508, 2.084, 1.541, 4.872 - 1.083 * v, -32, 4);
       break;
   }
@@ -839,20 +911,25 @@ function photograph({ s, t, u, v, put, aim, actor, sunday, highway, cord }: SetU
     case 'r-portrait':
       highway();
       sunday(-8 + 10 * u, 0.046, -1.284, 10 * u);
-      s.put(localModelId('rustborn', true, 'camera'), 0, 0, 2.776, 180, 0.256);
-      if (!s.reduced && u > 0.637 && u < 0.687) s.fx('flash', 0, 1.46, 2.207, 0.516, 0.818);
-      aim(0.123, 1.532, 1.244, 3.864, -18 + 12 * v, 8);
+      // Offset studio camera to right foreground so its reels frame Sunday instead of blocking center screen.
+      s.put(localModelId('rustborn', true, 'camera'), 1.15, 0, 2.45, 158, 0.24);
+      if (!s.reduced && u > 0.637 && u < 0.71) s.fx('flash', 0.88, 1.48, 1.98, 0.62, 0.92);
+      aim(-0.12, 1.52, 0.62, 4.35, -24 + 12 * v, 8);
       break;
-    case 'r-hitch':
+    case 'r-hitch': {
       highway();
       roadVehicle(s, 'tow', 7.947, 0, 0);
       s.put(localModelId('rustborn', true, 'horizon'), 0, 0, 0, 0, 0.525);
-      cord([2.987, 1.021, 0], [4.084, 0.425, 0], 0.129, steel);
-      actor('coil', 4.613, 0, 0.816, -168, { right: [4.096, 1.514 - 0.574 * v, 0.165], nod: 15 + 16 * v });
-      put('hook', 4.091, 1.375 - 0.703 * v, 0, 0, 1.443, 0, 15 - 12 * v);
-      cord([4.317, 2.038, 0], [4.091, 1.794 - 0.703 * v, 0]);
-      aim(4.294, 1.042, 0.193, 4.735 - 2.47 * v, 41, 3);
+      cord([2.987, 1.021, 0], [4.084, 0.44, 0], 0.129, steel);
+      // Real hitch ring on the flatbed tow tongue; Coil holds the yellow hook shank right onto it.
+      put('hitchRing', 4.02, 0.45, 0, 0, 1.1);
+      const hookY = 1.24 - 0.58 * v;
+      actor('coil', 4.66, 0, 0.84, -168, { right: [4.12, hookY + 0.24, 0.08], nod: 15 + 16 * v });
+      put('hook', 4.11, hookY, 0, 0, 1.32, 0, 14 - 12 * v);
+      cord([4.317, 2.15, 0], [4.11, hookY + 0.48, 0], 0.037, steel);
+      aim(4.26, 0.98, 0.193, 4.735 - 2.35 * v, 41, 4);
       break;
+    }
     case 'r-level':
       highway(4 * t);
       sunday(0, 0.045, -2, 4 * t);
@@ -866,9 +943,10 @@ function photograph({ s, t, u, v, put, aim, actor, sunday, highway, cord }: SetU
       break;
     case 'r-slow':
       highway(4 * t);
-      s.put(localModelId('rustborn', true, 'horizon'), 5.091, 0.038, 1.341, 180, 0.525);
-      sunday(1.941 - 5.782 * u * u, 0.039, -2.207, 4 * t - 5.782 * u * u);
-      aim(0.667 - 2 * v, 1.475, -1.821, 8.307, -18 + 18 * v, 9);
+      // Keep Sunday unobstructed in the foreground lane while the painted childhood garden fence passes cleanly behind her.
+      s.put(localModelId('rustborn', true, 'horizon'), 2.6 - 0.65 * v, 0.038, -2.45, 180, 0.525);
+      sunday(1.15 - 3.65 * u * u, 0.039, 1.55, 4 * t - 3.65 * u * u);
+      aim(0.45 - 1.15 * v, 1.72, -0.35, 9.4, -14 + 16 * v, 10);
       break;
   }
 }
@@ -894,10 +972,11 @@ function survey({ s, t, u, v, put, box, aim, actor, sunday, highway, water, cord
       }
       if (s.art === '27') {
         const edge = -0.713 + 1.557 * v;
-        actor('jack', edge + 0.469, -0.582, -1.129, -4, {
+        // Both of Scrapjack's hands stay squarely on the rolling linoleum cylinder as he peels it back.
+        actor('jack', edge + 0.12, -0.582, -1.16, -4, {
           nod: 31,
-          left: [edge, 0.411, -0.59],
-          right: [edge + 1.092, 0.347, -0.727],
+          left: [edge - 0.04, 0.39, -0.44],
+          right: [edge + 0.06, 0.39, 0.12],
         });
         box((edge + 1.3) / 2, 0.133, 0, 1.346 - edge, 0.05, 1.791, teal);
         put('spool', edge, 0.297, 0, 0, 1, 0, -507 * v);
@@ -934,7 +1013,17 @@ function survey({ s, t, u, v, put, box, aim, actor, sunday, highway, water, cord
         for (const d of sides) box(0.047, 0.107, 0.363 * d, 0.717, 0.017, 0.023, coal);
         box(0.404, 0.107, 0, 0.023, 0.017, 0.734, coal);
         box(-0.318, 0.107, draw ? 0.362 * (1 - v) : 0, 0.021, 0.017, draw ? 0.725 * v + 0.001 : 0.725, coal);
-        put('pen', -0.319, 0.132, draw ? 0.363 - 0.725 * v : 0.078, 0, 1.962, 0, draw ? -19 : -72);
+        // In r-plot lay the pencil flat on the chart pointing directly at Sunday's kitchen plot instead of hovering diagonally.
+        put(
+          'pen',
+          draw ? -0.319 : -0.22,
+          draw ? 0.132 : 0.112,
+          draw ? 0.363 - 0.725 * v : 0.078,
+          draw ? 0 : 18,
+          1.962,
+          0,
+          draw ? -19 : -90
+        );
         if (draw) put('redHand', -0.258, 0.285, 0.362 - 0.725 * v, -89, 0.782, 15, 36);
         aim(
           draw ? -0.083 : -0.342,
@@ -952,10 +1041,13 @@ function survey({ s, t, u, v, put, box, aim, actor, sunday, highway, water, cord
       counter();
       const jump = s.art === 'r-rattle';
       for (let i = -2; i <= 2; i++) {
-        const a = jump ? Math.max(0, sin((t - 0.33 - 0.087 * i) * 4)) ** 2 : 0;
-        put('plate', 0.522 * i, 1.014);
-        put('cup', 0.522 * i, 1.064 + 0.167 * a, 0, 0, 1, 0, 11 * a);
-        if (a > 0.17) s.fx('spray', 0.522 * i, 1.247 + 0.167 * a, 0, 0.099, 0.632 * a, 0.032, 0.194, 0, i + 4);
+        // Grounded seismic chatter on the saucers instead of anti-gravity levitation.
+        const env = jump ? Math.max(0, sin((t - 0.25 - 0.12 * i) * 3.8)) ** 2 : 0;
+        const chatter = env * abs(sin(t * 23 + i * 1.9));
+        const tilt = env * sin(t * 27 + i * 2.3);
+        put('plate', 0.522 * i + 0.005 * tilt, 1.014);
+        put('cup', 0.522 * i + 0.011 * tilt, 1.052 + 0.022 * chatter, 0, 0, 1, 3.2 * tilt, 6.4 * tilt);
+        if (env > 0.25) s.fx('ripple', 0.522 * i, 1.235, 0, 0.092, 0.75 * env, 0, 0, 0, i + 4);
       }
       box(0.183, 1.071, 0.169, 0.246, 0.017, 0.039, steel, 0, 16);
       aim(
@@ -970,22 +1062,42 @@ function survey({ s, t, u, v, put, box, aim, actor, sunday, highway, water, cord
     }
     case 'r-auction':
       highway(t * 5);
+      // Canyon rock walls framing the chase through the basin.
+      escarpment(s, -2, -6.4);
+      escarpment(s, 3.5, 9.2);
       sunday(2 + 3 * v, 0.051, 2, t * 5);
       for (let i = -1; i <= 1; i++) {
         const x = -6 + 3 * i + 4 * v,
           z = 2.297 * i;
         roadVehicle(s, 'suv', x, 0.037, z, 0, 0.742);
         box(x, 1.919, z, 1.226, 0.39, 0.227, gold, 0.446);
+        s.fx('dust', x - 1.4, 0.14, z, 0.52, 0.55, -1.2, 0.18, 0, i + 12);
       }
       aim(0, 1, 0, 16.431, 27 - 12 * v, 48 + 12 * v);
       break;
-    case 'r-missing':
+    case 'r-missing': {
+      // Torn excavation pit left on the ground beneath the lifted Kite garden slice.
+      box(0, 0.04, 0, 26, 0.08, 22, brown);
+      box(0, 0.09, 0, 6.1, 0.14, 5.1, coal);
+      for (const sx of sides)
+        for (const sz of sides) {
+          box(sx * 3.15, 0.24, sz * 1.4, 0.45, 0.32, 2.2, wood);
+          // Cut steel foundation rebar & water pipes dangling from the rising sod slab.
+          cord([sx * 1.45, 0.12 + 3.8 * v, sz * 1.15], [sx * 1.45, -0.55 + 3.8 * v, sz * 1.15], 0.055, iron);
+        }
       garden(0.79 + 3.8 * v);
       s.fx('dust', 0, 0.745 + 3.79 * v, 0, 2.381, 0.669, 0.113, -1.773, -0.07, 34);
       for (const d of sides) s.fx('dust', d * 2.128, 0.714 + 3.8 * v, 0.847, 0.689, 0.61, 0.074, -1.811, 0, d + 3);
       aim(0, 1.427 + 3.34 * v, 0, 7.648, 23 - 9 * v, 6 - 18 * v);
       break;
+    }
     case 'r-terraces':
+      // Terrace Mesa earth, sandstone escarpment and valley road grounding both launch pad and school scale.
+      box(0, 0.02, 0, 44, 0.04, 34, brown);
+      box(6.2, 0.07, 0, 20, 0.05, 4.4, iron);
+      escarpment(s, 3.8, -8.8);
+      s.put('spSandstoneOutcrop', -13.2, 0.1, -6.2, 24, 3.2);
+      s.put('spSandstoneOutcrop', -12.6, 0.1, 6.4, -19, 2.9);
       box(-5.777, 2, 0, 11.371, 4, 12, wood);
       for (const d of sides) {
         box(-5.77, 4.036, 5 * d, 10, 0.05, 0.191, white);
@@ -993,7 +1105,7 @@ function survey({ s, t, u, v, put, box, aim, actor, sunday, highway, water, cord
       }
       roadVehicle(s, 'sunday', -5.77 + 3.12 * sin(u * PI), 4.06, 3.12 * cos(u * PI), u * 180, 0.571);
       site('fishScale', 5.011, 0, -3.622, 0, 0.49);
-      roadVehicle(s, 'school', 8 - 6 * v, 0.05, 0, 180, 0.608);
+      roadVehicle(s, 'school', 8 - 6 * v, 0.08, 0, 180, 0.608);
       aim(-1 + 3 * v, 2, 0, 20.644, -9, 59 + 9 * v);
       break;
     case '28':
@@ -1002,8 +1114,9 @@ function survey({ s, t, u, v, put, box, aim, actor, sunday, highway, water, cord
       counter();
       const flip = s.art === 'r-list',
         fare = s.art === 'r-fare';
-      const x = flip ? 0 : fare ? 0.147 : 0.045 * sin(7 * t),
-        y = flip ? 0.792 + 0.29 * sin(u * PI) : fare ? 0.972 + 0.05 * v : 0.789 + 0.009 * sin(12 * t);
+      const arc = flip ? sin(u * PI) : 0;
+      const x = flip ? 0.28 + 0.06 * arc : fare ? 0.147 : 0.045 * sin(7 * t),
+        y = flip ? 0.96 + 0.18 * arc : fare ? 0.972 + 0.05 * v : 0.789 + 0.009 * sin(12 * t);
       const hover = 0.795 + 0.012 * cos(t * 3);
       s.put('auFilm_juneHull', 0, hover - 0.08, -0.852, 0, 0.526);
       s.put(
@@ -1016,10 +1129,19 @@ function survey({ s, t, u, v, put, box, aim, actor, sunday, highway, water, cord
         fare ? -7 * v : 14,
         3 * sin(2 * t)
       );
-      s.put('auFilm_pencil', x, y, -0.852);
+      // Offset June's right hand to the corner edge during flip so the turning grocery list never slices through her arm.
+      s.put('auFilm_pencil', x, y, flip ? -0.94 : -0.852);
       put('serving', -0.572, 1.001, -0.134);
-      put('paper', 0.129, 1.022 + (flip ? 0.395 * sin(u * PI) : 0), -0.199, 0, 1, -90 + (flip ? 180 * v : 0));
-      if (flip) aim(0.121, 1.206, -0.224, 1.249 - 0.134 * v, -23, 39);
+      put(
+        'paper',
+        0.09,
+        1.022 + (flip ? 0.28 * arc : 0),
+        -0.16 + (flip ? 0.12 * arc : 0),
+        0,
+        1,
+        -90 + (flip ? 180 * v : 0)
+      );
+      if (flip) aim(0.08, 1.18, -0.18, 1.28 - 0.14 * v, -22, 41);
       else
         aim(
           0,
@@ -1056,7 +1178,7 @@ function survey({ s, t, u, v, put, box, aim, actor, sunday, highway, water, cord
   }
 }
 
-function toll({ s, t, u, v, put, box, aim, actor, sunday, water, home, counter }: SetUp) {
+function toll({ s, t, u, v, put, box, aim, actor, sunday, home, counter }: SetUp) {
   switch (s.art) {
     case 'r-vote': {
       counter();
@@ -1089,22 +1211,35 @@ function toll({ s, t, u, v, put, box, aim, actor, sunday, water, home, counter }
       counter(false);
       put('paper', 0, 1.015, 0, 0, 1.561, -90);
       put('coin', -0.121, 1.039, 0.184, 0, 0.664, -90);
-      if (coin) put('coin', 0.179 - 0.081 * v, 1.058 + 0.189 * (1 - v), 0.089, 0, 0.98, -90 * v, 372 * v);
-      else {
-        put('paper', 0.103 + 0.392 * v, 1.051, 0.037, 0, 1.304, -89);
-        put('goldHand', 0.291 + 0.392 * v, 1.107, 0.129, -105, 0.824, 19);
+      if (coin) {
+        const drop = ease(u, 0.08, 0.76);
+        put(
+          'coin',
+          0.179 - 0.081 * drop,
+          1.042 + 0.21 * (1 - drop) * (1 - drop),
+          0.089,
+          0,
+          0.98,
+          -90 * drop,
+          360 * drop
+        );
+      } else {
+        // Slide the top freight sheet clearly off the lower toll charter without clipping or z-fighting.
+        put('paper', 0.12 + 0.44 * v, 1.048, 0.037, 0, 1.304, -90);
+        put('goldHand', 0.38 + 0.44 * v, 1.095, 0.04, -94, 0.824, 18);
       }
       aim(0.027, 1.102, 0.099, coin ? 0.932 - 0.284 * v : 1.539 - 0.294 * v, 16, 49 + 12 * v);
       break;
     }
     case 'r-five':
-      water();
+      // Oversized water plane + extended 5 causeways so zero stage edges ever enter the high top-down frustum.
+      s.water(0, 0.21, 0, 128, 128);
       home('office', 0, 0.21, 0, 0, 0.432);
       for (let i = 0; i < 5; i++) {
         const angle = 72 * i,
           a = angle * rad;
         const r = 11 - 2 * ease(u, 0.093 * i, 0.48 + 0.093 * i);
-        for (let j = 0; j < 11; j++) {
+        for (let j = 0; j < 26; j++) {
           const along = 1.536 + j * 0.979;
           s.put('bridge_span_solid', along * sin(a), 0.221, along * cos(a), angle, 0.445);
         }
@@ -1140,33 +1275,42 @@ function toll({ s, t, u, v, put, box, aim, actor, sunday, water, home, counter }
       s.put(localModelId('rustborn', false, 'streetPress'), -1.924, -0.614, -1.102, 0, 0.462);
       // The brick and white switch are part of the actual five-lane
       // street press. Follow the cable upward to its lamp.
-      s.fx('glow', 0.021, 1.885, 0.194, 0.147, 0.719 + 0.111 * sin(4 * t));
+      s.fx('glow', 0.021, 1.885, 0.194, 0.24, 0.85 + 0.12 * sin(4 * t));
       for (let j = -8; j <= 8; j++) {
         const y = 3.017 + 0.629 * sin(j * 0.54);
         s.put('spSandstoneOutcrop', j * 1.968, y - 3.228, -11.021, 4 * j, 2.294);
         s.put('streetLamp', j * 1.968, y - 0.616, -9.511, 0, 0.863);
-        if (answer)
-          s.fx(
-            'glow',
-            j * 1.968,
-            y + 1.048,
-            -9.334,
-            0.34,
-            0.933 * ease(u, 0.053 * (j + 8), 0.053 * (j + 8) + 0.091),
-            0,
-            0,
-            0,
-            j + 8
-          );
+        if (answer) {
+          const lit = ease(u, 0.045 * (j + 8), 0.045 * (j + 8) + 0.09);
+          box(j * 1.968, y + 1.02, -9.35, 0.36, 0.22, 0.26, white, lit);
+          s.fx('glow', j * 1.968, y + 1.048, -9.334, 0.62, 0.98 * lit, 0, 0, 0, j + 8);
+        }
       }
       if (answer) aim(-3 + 6 * v, 2.851, -7.376, 12.35, 5, 6);
-      else aim(0.021, 0.842 + 0.417 * v, 0.047, 1.434 + 0.974 * v, -23 + 9 * v, 14 - 5 * v);
+      else aim(-0.12, 0.92 + 0.34 * v, 0.04, 1.85 + 0.72 * v, -24 + 10 * v, 11 - 4 * v);
       break;
     }
   }
 }
 
-function axle({ worker, drive, s, t, u, v, postal, box, put, aim, actor, roadHouse, highway, sunday }: SetUp) {
+function axle({
+  worker,
+  drive,
+  s,
+  t,
+  u,
+  v,
+  postal,
+  box,
+  put,
+  aim,
+  actor,
+  roadHouse,
+  highway,
+  sunday,
+  cord,
+  home,
+}: SetUp) {
   switch (s.art) {
     case 'r-renumber':
       if (u < 0.274) {
@@ -1175,8 +1319,13 @@ function axle({ worker, drive, s, t, u, v, postal, box, put, aim, actor, roadHou
       }
       highway(3 * t);
       roadHouse(0, 0, -0.339);
+      // Visible chalked house-number plaques on both rolling houses as the rear house overtakes.
+      box(-0.08, 2.02, 1.32, 0.34, 0.28, 0.04, white);
+      box(-0.08, 2.02, 1.35, 0.06, 0.18, 0.02, coal);
       roadHouse(-11 + 15 * v, 0, -4.199);
-      postal(0, 0.029, 2.07, 133 - 77 * v, 1);
+      box(-11.08 + 15 * v, 2.02, -2.54, 0.34, 0.28, 0.04, white);
+      box(-11.08 + 15 * v, 2.02, -2.51, 0.14, 0.16, 0.02, coal);
+      postal(0, 0.029, 2.07, 133 - 77 * v, 1, 1.2 * v);
       put('coin', 0.424, 1.031, 1.729, 0, 1, -11, 121 * t);
       aim(0, 1.37, 1.928, 3.79 + v * 4.194, 38 - 26 * v, 14);
       break;
@@ -1185,15 +1334,20 @@ function axle({ worker, drive, s, t, u, v, postal, box, put, aim, actor, roadHou
       put('parcel', 0.372, 0.329, 2.201, 11, 1.33);
       box(0.362, 0.162, 2.201, 1, 0.324, 0.729, wood);
       put('rubber', 0, 0.931, 0.993 + 0.69 * v, 0, 1.865, 0, 21 * v);
-      for (let j = -1; j <= 1; j++)
+      for (let j = -1; j <= 1; j++) {
+        const zPos = j === 0 ? 2.68 + 0.18 * v : 1.32 + 0.42 * v;
         worker(
-          'broker',
-          j * 1.187,
+          j === 0 ? 'post' : 'broker',
+          j === 0 ? 0.36 : j * 1.24,
           0,
-          1.036 + 0.477 * v + 1.122 * (1 - abs(j)),
-          -76 * j + 180 * (1 - abs(j)) + 9 * sin(t * 2 + j),
-          0.633
+          zPos,
+          j === 0 ? 180 : -72 * j + 9 * sin(t * 2 + j),
+          0.66,
+          0.4 * v,
+          j === 0 ? [0.12, 0.68, 2.28] : undefined,
+          j === 0 ? [0.62, 0.68, 2.28] : undefined
         );
+      }
       aim(0.111, 1.022, 1.341, 4.651 - 0.835 * v, -24, 15);
       break;
     case 'r-sugar':
@@ -1202,16 +1356,17 @@ function axle({ worker, drive, s, t, u, v, postal, box, put, aim, actor, roadHou
       s.put('stoveAndFuelCans', 0.006, 0.032, -0.471, 0, 0.619);
       box(0, 0.242, 0, 0.968, 0.471, 0.968, iron);
       put('pan', 0, 0.48);
-      s.fx('steam', 0, 0.621, 0, 0.231, 0.797, 0.041, 0.747, 0);
-      for (let j = 0; j < 7; j++)
-        put(
-          'hawser',
-          0.812 + 0.123 * j + 0.02 * sin(9 * t),
-          0.443 - 0.047 * j + 0.076 * sin(t * 9 - j * 0.5),
-          0.481,
-          j % 2 ? 78 : 0,
-          0.136
-        );
+      // Burnt-sugar smoke & steam rising cleanly from the doorstep pan.
+      s.fx('steam', 0, 0.621, 0, 0.24, 0.82, 0.04, 0.78, 0);
+      s.fx('smoke', 0.02, 0.64, 0.02, 0.22, 0.68, 0.06, 0.65, 0.04, 19);
+      // Interlocking heavy catenary chain hanging cleanly from the door jamb down to the front step rail.
+      for (let j = 0; j < 9; j++) {
+        const f = j / 8;
+        const sway = 0.028 * sin(t * 7.5 - j * 0.45) * sin(f * PI);
+        const cx = 0.74 + 0.62 * f;
+        const cy = 0.78 - 0.56 * f - 0.14 * sin(f * PI) + sway;
+        put('hawser', cx, cy, 0.36 + 0.04 * f, j % 2 ? 78 : 8, 0.108, 0, 22 * (f - 0.5));
+      }
       aim(0.89 - 0.596 * v, 0.426, 0.333, 2.215, -26, 9);
       break;
     case 'r-gone':
@@ -1279,10 +1434,19 @@ function axle({ worker, drive, s, t, u, v, postal, box, put, aim, actor, roadHou
     case 'r-u-turn': {
       highway();
       const a = PI * u;
-      drive(true, 4.512 * sin(a), 0.051, 4.512 * cos(a), 180 * u, 0.711, 4.512 * a);
-      for (let j = -1; j <= 1; j++) {
-        const b = a + 1.248 + 0.312 * j;
-        roadVehicle(s, 'tractor', 4.519 * sin(b), 0.059, 4.519 * cos(b), b / rad, 0.925);
+      const sx = 4.512 * sin(a),
+        sz = 4.512 * cos(a);
+      drive(true, sx, 0.051, sz, 180 * u, 0.711, 4.512 * a);
+      // Couple the tractor train tightly ahead of the school bus with visible steel tow lines around the U-turn.
+      let prev: Vec = [sx + 1.9 * cos(a), 0.36, sz - 1.9 * sin(a)];
+      for (let j = 0; j < 3; j++) {
+        const b = a + 0.62 + 0.34 * j;
+        const tx = 4.519 * sin(b),
+          tz = 4.519 * cos(b);
+        roadVehicle(s, 'tractor', tx, 0.059, tz, b / rad, 0.925);
+        cord(prev, [tx - 0.65 * cos(b), 0.36, tz + 0.65 * sin(b)], 0.06, steel);
+        prev = [tx + 0.65 * cos(b), 0.36, tz - 0.65 * sin(b)];
+        s.fx('dust', tx, 0.12, tz, 0.45, 0.48, -0.4 * cos(b), 0.16, 0.4 * sin(b), j + 7);
       }
       aim(2, 1.37, 0, 15.545, 26 - 28 * v, 44);
       break;
@@ -1296,38 +1460,51 @@ function axle({ worker, drive, s, t, u, v, postal, box, put, aim, actor, roadHou
       for (const d of sides) box(0, 1.011 + 0.791 * d, -0.137, 0.583, 0.037, 0.063, white);
       aim(0, 0.799 + 0.541 * v, 0.198, 3.204 - 1.341 * v, 9, 7);
       break;
-    case 'r-maker':
+    case 'r-maker': {
       put('aisle');
       s.put(localModelId('rustborn', false, 'rollCall'), -0.481, 0, -2.19, 0, 0.287);
-      put('axle', 0, 1.314, 0, 74 * (1 - v));
+      const yawA = 74 * (1 - v);
+      const ar = yawA * rad;
+      put('axle', 0, 1.314, 0, yawA);
+      // Keep both red hands cleanly gripping the steel shaft flanks clear of the maker's spiral end cap.
       for (const d of sides)
         put(
           'redHand',
-          d * (0.357 * sin(74 * (1 - v) * rad) + 0.083 * cos(74 * (1 - v) * rad)),
-          1.333,
-          d * (0.357 * cos(74 * (1 - v) * rad) - 0.083 * sin(74 * (1 - v) * rad)),
-          -d * 117,
-          0.941,
-          -18,
-          16 * v
+          d * (0.31 * sin(ar) + 0.135 * cos(ar)),
+          1.326,
+          d * (0.31 * cos(ar) - 0.135 * sin(ar)),
+          -d * 108,
+          0.91,
+          -14,
+          14 * v
         );
-      aim(0, 1.314, 0.599, 1.91 - 1.11 * v, -6, 13 - 11 * v);
+      aim(0, 1.314, 0.599, 1.91 - 1.05 * v, -6, 13 - 11 * v);
       break;
+    }
     case 'r-carry': {
       const x = -1.77 + 2.663 * u;
+      s.night(0.28);
+      highway();
+      escarpment(s, -5.5, -8.5);
+      s.put('spSandstoneOutcrop', -9.2, 0.1, -4.5, 27, 2.8);
+      home('house', -8.8, 0, -6.2, 12, 0.5);
+      home('spares', -5.4, 0, -4.8, 19, 0.54);
+      s.put('streetLamp', -2.4, 0, -4.1, 0, 1.65);
       sunday(2.482, 0, -3.351);
+      s.fx('glow', 1.75, 1.85, -1.9, 1.4, 0.45);
       const lift = 0.05 * abs(sin(x * 5.86));
+      // Cradle Aunt Coil cleanly in front of Scrapjack's chest with hands supporting her upper back and knees.
       actor('jack', x, 0, 0, 63, {
         walk: x,
-        right: [x + 1.064, 1.621 + lift, -0.139],
-        left: [x + 0.743, 1.197 + lift, 0.719],
+        right: [x + 1.02, 1.44 + lift, -0.22],
+        left: [x + 0.66, 1.02 + lift, 0.49],
         nod: 26,
       });
-      actor('coil', x + 0.386, 0.907 + lift, 0.948, -27, {
+      actor('coil', x + 0.58, 0.78 + lift, 0.68, -27, {
         bare: true,
-        nod: 37,
-        turn: 19,
-        seat: 44,
+        nod: 35,
+        turn: 18,
+        seat: 42,
         pitch: -53,
         right: -18,
         left: -11,
@@ -1354,12 +1531,12 @@ function canyon({ drive, s, t, u, v, box, put, aim, actor, highway, sunday, cord
     }
     case 'r-passenger': {
       roadVehicle(s, 'pickup');
-      const y = 1.712 - 0.451 * v,
-        z = 1.921 - 1.416 * v;
+      const y = 1.712 - 0.41 * v,
+        z = 1.84 - 1.31 * v;
       s.put('zFilm_case', 0.394, y, z, 0, 0.759);
       for (const d of sides) put('redHand', 0.394 + 0.288 * d, y + 0.108, z + 0.059, 180 + 38 * d, 0.972, 12);
       s.fx('glow', 0.394, y + 0.14, z + 0.31, 0.17, 0.61 * ease(u, 0.623, 0.921));
-      aim(0.394, 1.842 - 0.441 * v, z, 1.491 - 0.271 * v, 9, 18);
+      aim(0.394, 1.842 - 0.42 * v, z, 1.491 - 0.271 * v, 9, 18);
       break;
     }
     case 'r-climb':
@@ -1373,19 +1550,22 @@ function canyon({ drive, s, t, u, v, box, put, aim, actor, highway, sunday, cord
     case 'r-wrecks':
     case 'r-last-one': {
       const last = s.art === 'r-last-one',
-        lift = last ? 3.644 * ease(u, 0.051, 0.711) : 0;
+        lift = last ? 4.18 * ease(u, 0.051, 0.68) : 0;
       highway();
       escarpment(s, 0, -7);
       roadVehicle(s, 'tow', 4.821, 0.04, -1.97);
       if (!last) for (const d of sides) roadVehicle(s, 'wreck', d * 2.81, 0.04, d * 0.954 + 1.593, d * 41);
       roadVehicle(s, 'wreck', 0.893, 0.061 + lift, 1.144, 5 - 13 * v, 1, 0, 8 * sin(t * 2.133));
       if (last) {
+        // Anchor heavy crane boom directly from the tow rig turret to an overhead pulley tip right above the hoisted wreck.
+        const boomTip: Vec = [0.91, 7.15, 1.14];
         put('bridle', 0.893, 1.619 + lift, 1.144, 5 - 13 * v, 1, 0, 8 * sin(t * 2.133));
-        cord([1.06, 4.597, -1.936], [1.051, 6.623, 1.134], 0.221, yellow);
-        cord([1.051, 6.623, 1.134], [0.893, 2.492 + lift, 1.144], 0.074, steel);
+        cord([3.55, 3.65, -1.97], boomTip, 0.26, yellow);
+        box(boomTip[0], boomTip[1], boomTip[2], 0.34, 0.34, 0.34, iron);
+        cord(boomTip, [0.893, 2.492 + lift, 1.144], 0.074, steel);
         const passing = 7.107 * ease(u, 0.404, 0.998);
         drive(true, -6.71 + passing, 0.056, 1.39, 0, 0.574, passing);
-        aim(0.592, 1.334 + 1.724 * v, 0, 9.314, -14, -5);
+        aim(0.592, 1.48 + 1.85 * v, 0, 9.65, -14, -5);
       } else {
         drive(false, -6.79 + 2.377 * v, 0.052, 1.466, 0, 1, 2.377 * v);
         s.put('zFilm_case', -6.395 + 2.377 * v, 1.313, 1.966, 0, 0.759);
@@ -1399,17 +1579,18 @@ function canyon({ drive, s, t, u, v, box, put, aim, actor, highway, sunday, cord
       const a = ring ? schoolSwing(s) : sin(t * 2.597) * 0.763;
       put('aisle');
       s.put(localModelId('rustborn', false, 'rollCall'), 0, 0.128, -6.551, 0, 0.272);
-      put('bell', 0, 2.896, 0, 0, 1, 0, a / rad);
+      // Lower mounting pivot slightly clear of the fluorescent ceiling bar while preserving exact bell roll.
+      put('bell', 0, 2.82, 0, 0, 1, 0, a / rad);
       const x = 0.713 * sin(a),
-        y = 2.896 - 0.713 * cos(a);
+        y = 2.82 - 0.713 * cos(a);
       cord([x, y, 0.034], [2.011 * sin(a), 0.774 + 0.639 * abs(sin(a)), 0.345], 0.058, white);
       if (ring) {
         const graspHeight = 1.526 + 0.314 * abs(sin(a));
         const f = (y - graspHeight) / (y - 0.774 - 0.639 * abs(sin(a)));
         put('claw', x + f * (2.011 * sin(a) - x), graspHeight, 0.034 + 0.311 * f, 180, 1.104, -52);
         s.fx('rain', x, y, 0.045, 0.108, 0.242, 0, -0.627, 0, 11);
-        aim(0, 2.216, 0, 2.196, -12 + 19 * v, -31);
-      } else aim(0, 2.093, 0, 2.992 - 0.498 * v, 19 - 33 * v, -9);
+        aim(0, 2.18, 0, 2.196, -12 + 19 * v, -31);
+      } else aim(0, 2.05, 0, 2.992 - 0.498 * v, 19 - 33 * v, -9);
       break;
     }
     case 'r-surge':
@@ -1427,18 +1608,20 @@ function canyon({ drive, s, t, u, v, box, put, aim, actor, highway, sunday, cord
         pass = ease(u, 0.231, 0.928),
         meet = ease(u, 0.286, 0.502);
       s.water(0, 0.081, 6.159, 38, 12.056, 0, 0.392);
-      roadVehicle(s, 'skimmer', -2.286 + 2.318 * along, 0, 3.107);
+      const skX = -2.286 + 2.318 * along;
+      roadVehicle(s, 'skimmer', skX, 0, 3.107);
+      // Day-12 relay rule: each transfer goes through a docking plate mounted on the gold skimmer.
+      put('transferPlate', skX + 0.36, 1.56, 1.56, 0, 0.96);
       s.fx('spray', -2.317 + 2.212 * along, 0.024, 4.83, 0.719, 0.62, -2.173, 0.154, 0.238);
       s.fx('trail', -2.267 + 2.317 * along, 1.053, 4.872, 0.128, 0.918, -3.187, 0.053, 0, 6);
-      const height = 1.32 + 0.33 * pass + 0.389 * sin(pass * PI),
-        z = -1.137 + 2.69 * pass;
+      // Lift the Bell case cleanly UP AND OVER the pickup side sill before settling onto the skimmer's transfer plate.
+      const height = 1.38 + 0.29 * pass + 0.64 * sin(pass * PI),
+        z = -1.137 + 2.7 * pass;
       s.put('zFilm_case', 0.393, height, z, 0, 0.759);
-      // Jack leans out as the skimmer draws level. Its retrieval grip
-      // takes the load at the sill before his hand returns to the cab.
-      const release = ease(u, 0.537, 0.689);
-      actor('jack', -0.587, 0.625, -1.232 + 0.152 * sin(pass * PI), 8, {
-        right: [0.262 - 0.16 * release, 1.496 + 0.379 * sin(pass * PI), Math.min(z - 0.279, -0.306) - 0.51 * release],
-        left: [-1.249, 1.765, -0.692],
+      const release = ease(u, 0.52, 0.68);
+      actor('jack', -0.52, 0.625, -1.25 + 0.14 * sin(pass * PI), 12, {
+        right: [0.24 - 0.16 * release, height + 0.12 - 0.18 * release, Math.min(z - 0.24, -0.18) - 0.55 * release],
+        left: [0.06, 1.52, -1.78],
         nod: 21,
         seat: -77,
         scale: 0.794,
@@ -1446,7 +1629,7 @@ function canyon({ drive, s, t, u, v, box, put, aim, actor, highway, sunday, cord
       const reach = 1.912 - (1.912 - z - 0.283) * meet;
       const grasp = height + 0.129 + 0.422 * (1 - meet);
       put('receiver', 0.394, grasp, reach, 180, 1);
-      cord([0.327, 1.879, 3.08], [0.394, grasp, reach + 0.191], 0.105, gold);
+      cord([skX + 0.3, 1.879, 3.08], [0.394, grasp, reach + 0.191], 0.105, gold);
       aim(0.034, 1.749, 0.61, 7.134, -34 + 21 * v, 52);
       break;
     }
@@ -1460,16 +1643,21 @@ function canyon({ drive, s, t, u, v, box, put, aim, actor, highway, sunday, cord
       s.fx('trail', -1.298, 1.613, 2.021, 0.062, 0.552, 1.584, 0, 0, 7);
       aim(-0.496 + 0.537 * v, 1.125, 2.272, 3.741 - 2.629 * v, -26 + 29 * v, 4);
       break;
-    case 'r-curtains':
-      roadVehicle(s, 'skimmer', 0.242 * sin(t), 0.12, -2.813);
-      put('reflection', 0.242 * sin(t), 1.325, -0.697, 0, 1.368);
+    case 'r-curtains': {
+      const skX = 0.242 * sin(t);
+      roadVehicle(s, 'skimmer', skX, 0.12, -2.813);
+      put('reflection', skX, 1.325, -0.697, 0, 1.368);
+      // Mirror Sunday's checked red curtains right on the Skimmer's polished golden flank.
+      put('curtainRefl', skX, 1.33, -0.615, 0, 1.25);
       s.water(0, 0.21, -4.89, 28, 8.467, 0, 0.29);
       s.fx('spray', -0.219, 0.24, -0.36, 0.723, 0.591, -0.87, 0.187, 0.04);
-      for (const d of sides) put('curtain', 1.02 * d, 0.903, 0.178, 0, 1.149, -23 + 12 * sin(5 * t), 13 * d);
-      box(0, 0.806, 0.313, 3, 0.16, 1.047, teal);
-      put('cup', -0.39, 0.898, 0.435, 0, 1, 0, 4 * sin(t * 12));
-      aim(-0.091, 1.29, 0.314, 2.523 + 0.346 * v, 9 - 16 * v, 4);
+      // Frame through Sunday's real teal window surround and brass curtain rod.
+      put('windowFrame', 0, 0, 0);
+      for (const d of sides) put('curtain', 1.04 * d, 0.91, 0.24, 0, 1.08, -14 + 9 * sin(5 * t), 9 * d);
+      put('cup', -0.39, 0.924, 0.42, 0, 1, 0, 4 * sin(t * 12));
+      aim(-0.06, 1.42, 0.28, 2.52 + 0.32 * v, 7 - 13 * v, 3);
       break;
+    }
   }
 }
 
@@ -1488,6 +1676,8 @@ function landing(stage: SetUp) {
   const { worker, s, t, v, u, put, box, aim, actor, counter, sunday, cord } = stage;
   switch (s.art) {
     case 'z-mine-water':
+      // Orbital landing slab + glossy dark mine-water puddle under the full school bus.
+      box(2.6, -0.06, 1.4, 14, 0.12, 10, iron);
       roadVehicle(s, 'school');
       for (let j = 1; j <= 4; j++) {
         const x = 0.779 * j,
@@ -1497,20 +1687,31 @@ function landing(stage: SetUp) {
         put('socket', x, y - 0.09, 1.516, 0, 0.767);
         s.fx('glow', x, y + 0.319, 1.838, 0.126, 0.646);
       }
-      s.water(2.91, 0.081, 2.451, 1.339 + 3.214 * v, 1.563, 0, 0.17);
-      s.fx('rain', 2.919, 1.581, 1.669, 0.473, 0.897, 0.051, -1.459, 0.382, 30);
-      s.fx('spray', 2.933, 0.108, 2.048, 0.529, 0.748, 0.062, 0.391, 0.39, 31);
-      s.fx('ripple', 2.911, 0.089, 2.141, 0.617, 0.896);
+      box(2.91, 0.02, 2.35, 1.45 + 3.1 * v, 0.04, 1.55, coal);
+      s.water(2.91, 0.055, 2.451, 1.25 + 2.85 * v, 1.42, 0, 0.12);
+      s.fx('rain', 2.919, 1.581, 1.669, 0.42, 0.72, 0.051, -1.459, 0.382, 30);
+      s.fx('spray', 2.933, 0.09, 2.048, 0.46, 0.58, 0.062, 0.32, 0.34, 31);
+      s.fx('ripple', 2.911, 0.068, 2.141, 0.54, 0.74);
       aim(2.85, 1.559, 1.627, 5.644 - 1.05 * v, -12, -2);
       break;
     case 'z-serving':
     case 'z-making-room': {
       const close = s.art === 'z-making-room';
+      box(0, -0.06, 0, 16, 0.12, 12, iron);
       sunday(0, 0.042, 0);
-      for (const d of sides) put('hook', -0.698 + 1.153 * d, 2.149, 1.884, 0, 0.387, 0, 6 * sin(2 * t));
+      // Warm galley light spilling from Sunday's open serving window onto the starry landing.
+      s.fx('glow', -0.7, 1.92, 1.42, 1.15, 0.58);
+      for (const d of sides) put('hook', -0.698 + 1.153 * d, 2.149, 1.884, 0, 0.42, 0, 8 * sin(2.4 * t));
       if (close) {
         box(0.13, 0.226, 2.56, 1.028, 0.448, 0.785, steel);
-        actor('coil', 0.13, 0.478, 2.56, -19, { bare: true, turn: -25 + 47 * v, nod: -22 + 31 * v, left: -33 });
+        // Coil glances up at the empty price-board hooks, then turns warmly toward camera on "Room."
+        const turnBeat = ease(u, 0.38, 0.76);
+        actor('coil', 0.13, 0.478, 2.56, -19, {
+          bare: true,
+          turn: -34 + 62 * turnBeat,
+          nod: -24 + 34 * turnBeat,
+          left: -28 + 14 * turnBeat,
+        });
         aim(-0.017, 2.072, 2.448, 2.041, 41 - 27 * v, 4);
       } else aim(-0.821, 1.845, 0.211, 8.396 - 3.195 * v, 26 - 12 * v, 9);
       break;
@@ -1526,10 +1727,13 @@ function landing(stage: SetUp) {
       break;
     case 'z-pie-tin': {
       const flight = ease(u, 0.121, 0.7),
+        toss = ease(u, 0.06, 0.36),
         gap = 1.29 * (1 - ease(u, 0.46, 0.989));
-      actor('coil', 0.427, 0.062, -1.003, 0, {
+      // Give Coil a natural sidearm toss follow-through as she flings the pie tin into the closing doors.
+      actor('coil', 0.427, 0.062, -1.003, -18 + 32 * toss, {
         bare: true,
-        left: [0.071, 1.263 + 0.371 * sin(flight * PI) - 0.304 * flight, -0.512 + 0.313 * bump(u, 0.273, 0.193)],
+        left: [0.14 - 0.22 * toss, 1.22 + 0.34 * sin(flight * PI) - 0.24 * flight, -0.62 + 0.52 * bump(u, 0.24, 0.18)],
+        turn: 16 - 18 * toss,
         nod: 11,
       });
       put(
@@ -1548,6 +1752,15 @@ function landing(stage: SetUp) {
     }
     case 'z-pickle':
       put('aisle');
+      // Populate background school benches with fellow wet miners eating Sunday's sandwiches.
+      for (let row = 0; row < 3; row++) {
+        const bz = -2.1 - row * 1.41;
+        for (const d of sides) {
+          if (row === 0 && d === 1) continue;
+          worker('miner', 1.38 * d, 0.14, bz, d > 0 ? -15 : 15, 0.84, 0, undefined, undefined, 6 * sin(t + row + d));
+          put('sandwich', 1.32 * d, 0.88, bz + 0.55, 14 * d, 0.85);
+        }
+      }
       worker(
         'miner',
         0.38,
@@ -1556,20 +1769,23 @@ function landing(stage: SetUp) {
         -27,
         1,
         0,
-        [-0.138, 1.287 + 0.142 * v, 0.119],
+        [-0.138, 1.287 + 0.142 * v, 0.135],
         [0.173, 1.336, -0.208],
         10 * v
       );
       put('radio', 0.156, 1.295, -0.189);
       put('table');
       put('sandwich', -0.309, 1.012, 0.109);
-      put('pickle', -0.142, 1.313 + 0.142 * v, 0.169, 18, 1, 0, 26);
+      put('pickle', -0.142, 1.308 + 0.142 * v, 0.155, 18, 0.78, 0, 26);
       aim(-0.132, 1.315, 0.233, 1.396 - 0.281 * v, 16, 9);
       break;
     case 'z-tractor-bell':
       canyon(stage);
       break;
     case 'z-unspool': {
+      // Ground the stationary school bus & cable drum on the solid landing pad while Sunday rises on the freight lift.
+      box(-2.2, -0.09, -4.4, 9.6, 0.18, 9.6, iron);
+      box(-0.64, -0.05, 0, 2.8, 0.1, 2.8, steel);
       roadVehicle(s, 'school', -3.596, 0, -6.124, 0, 0.516);
       put('bell', -3.596, 3.056, -5.937, 0, 0.694, 0, schoolSwing(s) / rad);
       sunday(1.911, 3.009 * v, -3.162, 0, 0.671);
@@ -1579,16 +1795,17 @@ function landing(stage: SetUp) {
       const drop = ease(u, 0.481, 0.911);
       s.fx('steam', 0.812, 1.083 * v, -3.262, 1.017, 0.634, 0, 1.213, 0, 9);
       put('hawser', -0.541 + 0.68 * v, 1.01 - 0.726 * drop, 0.468, 0, 1.219, -76 * drop, 313 * u);
-      cord([-0.046, 1.562 - 1.254 * drop, 0.483], [1.513, 3.014 * v, -2.108], 0.069);
+      cord([-0.24 + 0.34 * drop, 1.48 - 1.12 * drop, 0.12 + 0.36 * drop], [1.513, 3.014 * v, -2.108], 0.069);
       aim(-0.247, 1.291 + 1.474 * v, -0.141, 5.471 + 2.877 * v, -19 + 16 * v, 9);
       break;
     }
     case 'z-pan': {
       const hit = s.reduced ? 0 : Math.max(...panTimes.map((at) => bump(s.time, at / 1000, 0.216)));
       counter();
-      put('stove', 0, 1.003);
-      put('pan', -0.144, 1.116, 0, 0, 1, 0, 0.74 * hit);
-      const y = 1.459 - 0.278 * hit;
+      // Center stove + pan so the raised metallic rim sits squarely beneath Coil's pliers jaws at every strike.
+      put('stove', -0.2, 1.003, -0.09);
+      put('pan', -0.344, 1.116, -0.09, 0, 1, 0, 1.4 * hit);
+      const y = 1.482 - 0.246 * hit;
       put('pliers', -0.076, y, 0.076, 26, 1.27, 0, 33 - 9 * hit);
       const grip = 0.246 * 1.27,
         angle = (33 - 9 * hit) * rad;
@@ -1601,8 +1818,8 @@ function landing(stage: SetUp) {
         0.817,
         13
       );
-      if (hit > 0.759) s.fx('sparks', -0.082, 1.18, 0.098, 0.104, 0.852 * hit, -0.08, 0.157, 0.01, 12);
-      aim(0.051, 1.367, 0, 1.195 - 0.134 * v, -22 + 15 * v, 29);
+      if (hit > 0.759) s.fx('sparks', -0.076, 1.238, 0.076, 0.12, 0.92 * hit, -0.08, 0.16, 0.01, 12);
+      aim(-0.02, 1.367, 0, 1.22 - 0.14 * v, -22 + 15 * v, 29);
       break;
     }
   }
@@ -1618,11 +1835,17 @@ function homecoming({ worker, s, t, u, v, put, box, aim, actor, highway, sunday,
       roadVehicle(s, 'pickup', x, 0.042, 0, 0, 1, 0, 0, x + 5.113);
       if (school) roadVehicle(s, 'school', 0.544, 0, -4, 0, 0.71);
       else sunday(1.47, 0.045, -3.409);
-      const h = school ? 1.231 * ease(u, 0.594, 1) : 0;
-      put('sack', x - 1.27, 1.263 + h, 0.542, 0, 0.752);
-      if (school) cord([x - 1.27, 1.727 + h, 0.542], [x - 1.663, 5.111, 0.48]);
+      const h = school ? 1.25 * ease(u, 0.594, 1) : 0;
+      // Set the dirt sack cleanly on the open rear bed clear of the bolted kitchen chair and tailgate rim.
+      const sx = x - 1.08,
+        sz = 0.6;
+      put('sack', sx, 1.28 + h, sz, 0, 0.72);
+      if (school) {
+        put('hook', sx, 1.84 + h, sz, 0, 0.48);
+        cord([sx, 2.04 + h, sz], [sx - 0.25, 5.15, sz - 0.04], 0.037, steel);
+      }
       s.fx('dust', x - 1.741, 0.081, 0.313, 0.426, 0.692, -0.96, 0.152, 0.032, 4);
-      aim(x - 1.193, 1.613 + 0.711 * h, 0.416, 7.926 - 5.259 * v, 28 - 13 * v, 13 + 6 * v);
+      aim(sx + 0.06, 1.66 + 0.68 * h, 0.44, 7.85 - 4.35 * v, 28 - 13 * v, 14 + 5 * v);
       break;
     }
     case 'z-address':
@@ -1642,9 +1865,35 @@ function homecoming({ worker, s, t, u, v, put, box, aim, actor, highway, sunday,
       put('dirtPatch', 0, 0.824, 0.452);
       const y = 0.863 + (dig ? 0.316 * v : 0);
       box(0.059, y, 0.483, 0.319, 0.034, 0.246, steel, 0, 0, 12);
-      cord([0.183, y, 0.491], [1.313, 1.883, 0.619], 0.043, wood);
+      if (dig) {
+        // Gardener in green sun-hat holds the shovel shaft with both hands while lifting the property marker.
+        const topY = 1.94 + 0.316 * v;
+        cord([0.183, y, 0.491], [0.98, topY, 0.4], 0.043, wood);
+        worker(
+          'tourist',
+          1.12,
+          0.82,
+          0.34,
+          -68,
+          0.95,
+          0,
+          [0.566, y + 0.48 * (topY - y), 0.447],
+          [0.868, y + 0.86 * (topY - y), 0.413],
+          -12
+        );
+      } else {
+        // Rest the unattended spade handle cleanly propped against the wooden swing post.
+        cord([0.183, y, 0.491], [0.99, 1.72, 0.06], 0.043, wood);
+      }
       put('coin', 0, y + 0.074, 0.488, 0, 0.721, -69, 9);
-      aim(0, 1.716 - 0.777 * v, 0.246, 5.517 - 3.991 * v, dig ? -24 : 24, dig ? 9 : 33);
+      aim(
+        dig ? 0.32 : 0,
+        dig ? 1.56 - 0.24 * v : 1.716 - 0.72 * v,
+        dig ? 0.44 : 0.246,
+        dig ? 5.2 - 1.85 * v : 5.517 - 3.65 * v,
+        dig ? 20 : 24,
+        dig ? 14 : 33
+      );
       break;
     }
     case 'z-tray':
@@ -1693,9 +1942,11 @@ function homecoming({ worker, s, t, u, v, put, box, aim, actor, highway, sunday,
             [0.429 * j + 0.141, canY - 0.022, -0.63],
             -9 * j
           );
-          put('can', 0.429 * j, 1.31 + 0.126 * sin(t + j), -0.499, -j * 26, 0.887, 29 + 9 * sin(t + j));
+          put('can', 0.429 * j, canY, -0.499, -j * 26, 0.887, 29 + 9 * sin(t + j));
+          // Visible water streams pouring from all three enthusiastic watering cans into the hubcap.
+          s.fx('rain', 0.21 * j, canY + 0.04, -0.04, 0.105, 0.96, -0.14 * j, -0.36, 0.08, j + 7);
+          s.fx('spray', 0.12 * j, 1.22, 0.04, 0.075, 0.72, 0.02 * j, 0.09, 0.03, j + 14);
         }
-        s.fx('rain', -0.148, 1.334, -0.071, 0.049, 0.61, 0.02, -0.192, 0);
         put('paper', 0.764 - 0.122 * v, 1.161 + 0.289 * v, 0.554, -17, 0.772);
         put('redHand', 0.913 - 0.122 * v, 1.147 + 0.277 * v, 0.606, -90, 0.758, 15);
         aim(0.112, 1.421, -0.183, 3.129 - 0.491 * v, 12, 11);
@@ -1710,14 +1961,17 @@ function homecoming({ worker, s, t, u, v, put, box, aim, actor, highway, sunday,
     case 'z-open-line': {
       const radio = s.art === 'z-open-line';
       counter();
+      const heft = 0.076 * sin(t * 2.6);
       actor('coil', 0.087, 0.12, -1.073, -9, {
         bare: true,
-        left: radio ? [-0.379, 1.287, -0.264] : [-0.433, 1.703 + 0.076 * sin(t * 2), -0.438],
-        nod: 8 + 9 * sin(3 * t),
-        turn: -11 + 24 * v,
+        left: radio ? [-0.365, 1.335, -0.22] : [-0.433, 1.69 + heft, -0.438],
+        nod: 8 + 11 * sin(3.2 * t),
+        turn: -14 + 28 * v,
       });
-      if (radio) put('radio', -0.331, 1.013, -0.172);
-      else put('potato', -0.433, 1.738 + 0.076 * sin(t * 2), -0.411, 0, 1.522);
+      if (radio) {
+        put('radio', -0.331, 1.013, -0.172);
+        s.fx('glow', -0.42, 1.22, -0.08, 0.09, 0.55 + 0.35 * sin(t * 6));
+      } else put('potato', -0.433, 1.725 + heft, -0.428, 0, 1.42);
       put('plate', 0.441, 1.013, 0.173);
       aim(0, 1.683 - 0.142 * v, -0.599, radio ? 2.262 : 1.631 + v * 0.425, 21 - 29 * v, 8);
       break;
@@ -1766,11 +2020,14 @@ function stationary({ s, t, u, v, postal, put, box, aim, sunday, highway, roadHo
         step = ease(u, 0.614, 0.981);
       highway(5 * t);
       const gap = 1.26 * (1 - ease(u, 0.19, 0.619));
-      sunday(near ? -2.961 : -1.11, 0.051, -2.648 - gap, 5 * t);
-      roadHouse(0.261, 0.042, 2.735 + gap);
-      for (const d of sides) box(0, 0.454, d * (0.634 + gap), 4.116, 0.194, 1.257, d === 1 ? yellow : red);
-      actor('jack', 0, 0.564, 1.011 + gap - 1.813 * step, 180, { walk: 2.04 * step });
-      if (near) aim(0, 0.742, 0.59 + gap * 0.52 - 1.208 * step, 4.461, -88, 29 + 9 * v);
+      sunday(near ? -2.42 : -1.11, 0.051, -2.76 - gap, 5 * t);
+      roadHouse(0.261, 0.042, 2.78 + gap);
+      // Mounted ribbed steel running boards bolted to both vehicles instead of flat carpets on asphalt.
+      put('runningBoardYellow', 0, 0.49, 0.54 + gap);
+      put('runningBoardRed', 0, 0.49, -0.54 - gap);
+      // Complete two clean strides onto Sunday's step so Scrapjack lands squarely clear of Sunday's cab.
+      actor('jack', 0, 0.55, 0.78 + gap - 1.3 * step, 180, { walk: (2 * PI * step) / 5.86 });
+      if (near) aim(0, 0.78, 0.48 + gap * 0.52 - 0.98 * step, 4.55, -88, 29 + 9 * v);
       else aim(0, 1.343, 0, 11.455 - 1.968 * v, -81, 9);
       break;
     }
@@ -1780,11 +2037,13 @@ function stationary({ s, t, u, v, postal, put, box, aim, sunday, highway, roadHo
         z = -1.64 + 2.781 * u;
       put('arch');
       put('door', -0.674, 0, 0, -94);
-      postal(0, 0.057, z, 5, 0.914, z);
+      // Postman's visible golden hands wrap cleanly around the outside flanks of the slightly narrower crate stack, clearing both door jambs.
+      postal(0, 0.057, z, 4, 0.914, z, 0.51, 0.47, 1.04);
       for (const d of sides)
-        for (let j = 0; j < 2; j++) put('parcel', d * 0.285, 0.879 + 0.286 * j, z + 0.427, 3 * d, 0.82);
-      put('paper', 0.189 + 0.612 * v, 1.632 - 0.741 * v, z + 0.557, 49 * t, 0.479, -57 * t, 27 * t);
-      aim(0, inside ? 1.125 : 0.854, z + 0.161, inside ? 2.596 : 2.91, inside ? 6 : -8, inside ? 12 : -12);
+        for (let j = 0; j < 2; j++) put('parcel', d * 0.225, 0.86 + 0.245 * j, z + 0.43, 2 * d, 0.68);
+      // Tucked letter resting solidly on top of the right parcel rather than floating sideways in midair.
+      put('paper', 0.22, 1.365, z + 0.43, 18, 0.34, -84, 6);
+      aim(0, inside ? 1.125 : 0.88, z + 0.161, inside ? 2.65 : 2.95, inside ? 6 : -8, inside ? 12 : -11);
       break;
     }
     case 'z-knock':
@@ -1794,14 +2053,17 @@ function stationary({ s, t, u, v, postal, put, box, aim, sunday, highway, roadHo
       if (fist) s.put('campaign_road_sunday', 0, -0.867, -3.331, 180, 1.66);
       else s.put('streetLamp', 0.22, 0, -2.111, 0, 1.061);
       put('arch');
-      put('door', -0.674, 0, -tap * 0.026, 1.21 * tap);
+      put('door', -0.674, 0, -tap * 0.042, 2.35 * tap);
       if (fist) {
-        put('wrist', -0.271, 0.852, 0.348 - 0.208 * tap, 132, 1.117, -17, 78);
+        // Drive knuckles cleanly into physical contact with Sunday's teal door planks right on each of the 6 knock peaks.
+        put('wrist', -0.255, 0.852, 0.328 - 0.258 * tap, 132, 1.117, -17 + 12 * tap, 78);
+        if (tap > 0.82) s.fx('dust', -0.25, 0.84, 0.06, 0.12, 0.55 * tap, 0, 0.08, 0.12, 17);
         aim(-0.246, 0.834, 0.104, 1.218 - 0.159 * v, -29, 6);
       } else {
         box(0.275, 0.976, 0.18, 0.47, 0.077, 0.331, wood);
-        put('cup', 0.263, 1.022, 0.203, 0, 1, 0, tap * 2);
-        if (tap > 0.056) s.fx('ripple', 0.263, 1.224, 0.203, 0.124, tap);
+        put('cup', 0.263, 1.022, 0.203, 0, 1, 0, tap * 5.2);
+        // Seat the ripple ring cleanly on the dark coffee surface inside the rim.
+        if (tap > 0.056) s.fx('ripple', 0.263, 1.203, 0.203, 0.092, tap);
         aim(0.085, 1.312, 0.063, 1.583 - 0.19 * v, 36, 8);
       }
       break;

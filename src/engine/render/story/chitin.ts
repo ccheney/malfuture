@@ -57,6 +57,14 @@ function rig(x: number, y: number, z: number, yaw: number, r: number) {
     d = sin(yaw * rad) * r;
   return (i: number, j: number, k: number): Point => [x + i * c + k * d, y + j * r, z + k * c - i * d];
 }
+function localOf(x: number, y: number, z: number, yaw: number, r: number, [wx, wy, wz]: Point): Point {
+  const dx = wx - x,
+    dy = wy - y,
+    dz = wz - z,
+    cs = cos(yaw * rad),
+    sn = sin(yaw * rad);
+  return [(dx * cs - dz * sn) / r, dy / r, (dx * sn + dz * cs) / r];
+}
 // The anchor and the tip of each bone are explicit. Actors can plant
 // feet on different levels and grasp things independent of head motion.
 function axis([ax, ay, az]: Point, [bx, by, bz]: Point) {
@@ -118,9 +126,9 @@ function closeClaw(s: StoryStage, shoulder: Point, tip: Point, flex = 0.23) {
   reachTo(s, tikPart('tikClaw' + suffix), [-d * 0.233, 0.069, 0.464], wrist, tip);
 }
 
-function sleeve(s: StoryStage, shoulder: Point, elbow: Point, wrist: Point) {
+function sleeve(s: StoryStage, shoulder: Point, elbow: Point, wrist: Point, joint = 1.27) {
   reachTo(s, 'bcFilm_nimArm', [0, 0, 1], shoulder, elbow);
-  s.put('bcFilm_knee', ...elbow, 0, 1.27);
+  s.put('bcFilm_knee', ...elbow, 0, joint);
   reachTo(s, 'bcFilm_nimForearm', [0, 0, 1], elbow, wrist);
 }
 
@@ -375,6 +383,7 @@ function gallery(s: StoryStage) {
   s.put(site('coinFan'), 2.741, 2.16, -4.87, 0, 0.91);
   s.put(site('steamTins'), -2.597, 0, -2.44);
   s.box(0, 3.12, -4.23, 37, 6.36, 0.39, slate);
+  for (const d of sides) s.box(d * 18.5, 3.12, 3.5, 0.39, 6.36, 16, slate);
   for (let i = -4; i <= 4; i++) {
     s.box(3.92 * i, 3, -3.91, 0.17, 6.5, 0.27, black);
     s.box(3.92 * i, 4.52, -3.75, 1.87, 0.076, 0.13, blue, 0.62);
@@ -420,10 +429,24 @@ function caldera(s: StoryStage) {
       s.put('frontierBroodBeds', 3.83, 0, -4.633, 12, 1.47);
       nursery(s, 4);
       oracle(s, 0, 0, 1.74, 19, 1, { nod: 0.42 - f, look: -11 * f, bite: 0.46 + 0.43 * sin(t * 2.1) });
-      s.fx('rain', 0, 0, 1.7, 6.2, 0.897, -0.21);
+      s.fx('rain', 0, 0, 1.7, 6.2, 0.98, -0.21);
+      s.fx('rain', 0.4, 0.4, 3.2, 4.8, 0.95, -0.18, 0, 0, 1.7);
       s.water(0, 0.08, 3.49, 17.5, 2.68);
+      s.fx('mist', 0, 0.14, 3.55, 2.6, 0.48);
       s.fx('spray', 0.82, 5.5 - 3.1 * f, 3.56, 0.193, 0.77, 0, -0.463);
-      s.fx('ripple', 0.81, 0.086, 3.56, 0.25 + 0.127 * sin(t * 5), 0.62);
+      for (let i = -2; i <= 2; i++)
+        s.fx(
+          'ripple',
+          i * 1.45 + 0.35,
+          0.086,
+          3.2 + 0.55 * sin(i * 2.1),
+          0.34 + 0.16 * sin(t * 4.2 + i),
+          0.72,
+          0,
+          0,
+          0,
+          i
+        );
       s.aim(0, 1.34 + 0.74 * f, 1, 11.1 - 4 * f, -27 + 14 * f, 16 - 10 * f);
       return;
     case 'c-closed':
@@ -448,8 +471,9 @@ function caldera(s: StoryStage) {
     case 'c-snip': {
       wetCave(s);
       const cut = smooth(t, 2.14, 2.29),
-        growth = smooth(t, 0.13, 1.61);
-      tik(s, 0, 0, 0, 0, 1, { bite: cut });
+        growth = smooth(t, 0.13, 1.61),
+        open = smooth(t, 1.68, 2.08) * (1 - cut);
+      tik(s, 0, 0, 0, 0, 1, { bite: cut - 0.55 * open, nod: 0.08 * cut });
       for (const d of sides) {
         const root: Point = [0.073 * d, 0.91 - 0.839 * cut, 0.954 + cut * 0.21];
         bone(s, 'whiteLeg', root, [
@@ -458,7 +482,11 @@ function caldera(s: StoryStage) {
           root[2] + growth * 0.26,
         ]);
       }
-      s.aim(0, 0.937 - 0.689 * cut, 0.982, 1.437, -38 + 11 * f, 6, 29);
+      if (growth > 0.02 && cut < 0.85) {
+        s.fx('spores', 0, 0.92, 1.04, 0.24, 0.65 * (1 - cut) * growth);
+        s.fx('glow', 0, 0.92, 1.04, 0.26, 0.45 * (1 - cut) * pulse(t, 1.1, 0.95));
+      }
+      s.aim(0, 1.07 - 0.81 * cut, 0.982, 1.78 - 0.16 * cut, -36 + 11 * f, 5, 31);
       return;
     }
     case 'c-laugh':
@@ -468,7 +496,7 @@ function caldera(s: StoryStage) {
         reach: f,
         look: 16 * f,
       });
-      tik(s, -1.815, 0, 3.891, 146, 0.874, {
+      tik(s, -1.48, 0, 3.12, 142, 0.84, {
         look: 13 * f,
         nod: -0.176,
         hands: [
@@ -476,15 +504,15 @@ function caldera(s: StoryStage) {
           [0.189, 1.061 + 0.156 * sin(2 * t), 1.467],
         ],
       });
-      s.aim(0, 1.57 + 0.43 * f, 0.47, 5.65 + 0.81 * f, 8, 4);
+      s.aim(-0.08, 1.44 + 0.36 * f, 0.68, 6.25 + 0.72 * f, 7, 5);
       return;
     case 'c-mothers':
       wetCave(s);
       for (const d of sides)
         for (let i = 0; i < 2; i++)
-          oracle(s, d * (4.3 + 1.38 * i), 0, 1.28 + 3.91 * i, -d * (62 + 36 * i), 0.83, { look: d * 8 * sin(t) });
+          oracle(s, d * (4.95 + 1.55 * i), 0, 0.95 + 3.85 * i, -d * (60 + 34 * i), 0.82, { look: d * 8 * sin(t) });
       oracle(s, 0, 0, 1, 0, 1, { look: -38 * smooth(t, 3.19, 5.6), nod: 0.41 * f });
-      s.aim(0, 1.44, 1.5, 14.1 - 3.4 * f, 21 - 23 * f, 29 - 16 * f);
+      s.aim(0, 1.44, 1.5, 14.8 - 3.2 * f, 21 - 23 * f, 29 - 16 * f);
       return;
     case 'c-bare':
       valley(s);
@@ -511,20 +539,33 @@ function caldera(s: StoryStage) {
       const step = smooth(t, 0.39, 2.5),
         heal = smooth(t, 2.28, 4.7);
       marsh(s, 0, 0, 0, 0, 1.48);
+      for (const d of sides) {
+        marsh(s, d * 2.55, 0, -2.25, d * 24, 1.35);
+        s.put('basaltPillows', d * 4.4, 0, -4.6, d * 32, 2.4);
+      }
       const foot: Point = [0, 0.584 - 0.46 * step, -0.49 + 0.8 * step];
       mantis(s, foot[0] - 1.68, foot[1], foot[2] - 0.96, 0, 4 / 2.422, { limp: 0.054 * (1 - step) });
-      s.fx('spores', foot[0], foot[1], foot[2], 0.484, heal);
+      s.fx('spores', foot[0], foot[1] + 0.06, foot[2], 0.54, heal * 0.95);
+      if (heal > 0.05) s.fx('glow', foot[0], foot[1] + 0.08, foot[2], 0.42, 0.72 * heal);
       s.fx('dust', foot[0], foot[1], foot[2], 0.32, step * (1 - heal));
-      for (let j = 0; j < 6; j++) {
-        const a = j * 1.83;
-        line(
-          s,
-          [0.44 * cos(a), 0.131, 0.31 + 0.51 * sin(a)],
-          [0.12 * cos(a) + 0.076, 0.138 + heal * (0.29 + 0.07 * j), 0.152 + 0.12 * sin(a)],
-          sap,
-          0.031,
-          0.79
-        );
+      if (heal > 0.01) {
+        for (let j = 0; j < 7; j++) {
+          const a = j * 0.9 + 0.3,
+            r0 = 0.54 - 0.08 * (j % 2);
+          const root: Point = [r0 * cos(a), 0.125, 0.24 + r0 * sin(a)];
+          const mid: Point = [
+            root[0] * (1 - 0.62 * heal) + foot[0] * 0.62 * heal,
+            0.13 + heal * (0.14 + 0.04 * (j % 3)),
+            root[2] * (1 - 0.62 * heal) + foot[2] * 0.62 * heal,
+          ];
+          const tip: Point = [
+            foot[0] + 0.07 * cos(a),
+            foot[1] + heal * (0.18 + 0.06 * (j % 3)),
+            foot[2] + 0.07 * sin(a),
+          ];
+          line(s, root, mid, sap, 0.015, 0.78 * heal);
+          line(s, mid, tip, sap, 0.012, 0.92 * heal);
+        }
       }
       s.aim(0, 0.437, 0.181, 2.27 - 0.65 * heal, 29 - 22 * f, 6);
       return;
@@ -538,18 +579,20 @@ function caldera(s: StoryStage) {
         s.put('rockCrag', 3, 0, -2.4, -19, 2.17);
         s.aim(0, 1.23, -2.11, 10.9 - 6.68 * f, 19 - 23 * f, 9);
       } else {
-        oracle(s, 2.34, 0, 0, -54, 0.98, { nod: 0.53 * f });
-        tik(s, -1, 0, 1.26, 103, 0.741, { look: -24 * f, nod: -0.31 * f });
-        s.aim(0.22, 1.15, 0.61, 5.23 - 0.67 * f, -3, 7);
+        oracle(s, 2.12, 0, 0.26, -59, 0.96, { nod: 0.48 * f });
+        tik(s, -1.16, 0, 1.18, 96, 0.741, { look: -24 * f, nod: -0.31 * f });
+        s.aim(0.18, 1.15, 0.64, 5.42 - 0.65 * f, -3, 7);
       }
       return;
     case 'c-name': {
       wetCave(s);
       const [hx, hy, hz] = tick(s, 0, 0, 0, 1.224, 3.61);
+      const hitGlow = pulse(t, 3.61, 0.28);
+      if (hitGlow > 0.02) s.fx('glow', 0, 0.24, 0, 0.46, 0.85 * hitGlow);
       tik(s, -0.187, 0, -1.47, 0, 1, {
         nod: 0.09 + 0.09 * pulse(t, 3.61, 0.44),
         hands: [
-          [-0.196, 0.731, 1.032],
+          [-0.41, 0.62, 1.32],
           [hx + 0.187, hy, hz + 1.47],
         ],
       });
@@ -612,16 +655,16 @@ function shore(s: StoryStage) {
       for (const d of sides)
         s.put('campaign_door_shutter_closed', d * (5.33 - 2.85 * smooth(u, 0.17, 0.94)), 0, -1.44, 0, 2.606);
       s.put(site('saltPump'), 0, 0, -9, 0, 0.74);
-      tik(s, 0, 0, -3.92 + 7.66 * u, 0, 0.73, { walk: 1, hide: 0.42 * pulse(t, 1.71, 0.44) });
+      tik(s, 0, 0, -4.15 + 6.95 * u, 0, 0.73, { walk: 1, hide: 0.42 * pulse(t, 1.71, 0.44) });
       const handle = 2.917 - 2.85 * smooth(u, 0.17, 0.94);
       s.put(key('pull'), handle, 2.28, -0.506);
       closeClaw(s, [handle + 4.131, 5.73, 1.28], [handle, 2.28, -0.386], 0.19);
-      s.aim(0.26, 1.43, 0.09 + 1.22 * f, 6.64, 11, 7);
+      s.aim(0.26, 1.22, 0.09 + 1.15 * f, 7.12, 11, 7);
       return;
     case 'c-hooks':
       hooks(s);
       tik(s, 12.16 + 1.94 * f, 0, -2.29, 29, 0.926, { walk: 1 - f, look: -26 * f, nod: -0.15 * f });
-      s.aim(12.17 + 1.93 * f, 1.66, -2.56, 4.68 - 1.34 * f, -51, 4);
+      s.aim(12.17 + 1.93 * f, 1.48, -2.56, 5.18 - 1.18 * f, -51, 5);
       return;
     case 'c-gone':
       gallery(s);
@@ -637,30 +680,35 @@ function shore(s: StoryStage) {
   }
 }
 
-function fracture(s: StoryStage, amount: number, sun = false) {
-  const y = 0.834,
-    z = 0.931;
+function fracture(s: StoryStage, amount: number, sun = false, cy = 0.834, cz = 0.931, scale = 1) {
   for (let i = 0; i < 5; i++) {
     const a = 1.14 * i + 0.47,
-      r = amount * (i === 3 ? 0.342 : 0.231);
-    const end: Point = [r * cos(a), y + r * sin(a), z - 0.093 * r];
-    line(s, [0, y, z], end, sun ? gold : black, 0.017, sun ? 1 : 0);
+      r = amount * scale * (i === 3 ? 0.342 : 0.231);
+    const end: Point = [r * cos(a), cy + r * sin(a), cz - 0.093 * r];
+    line(s, [0, cy, cz], end, sun ? gold : black, 0.017 * Math.max(0.65, scale), sun ? 1 : 0);
     line(
       s,
       end,
-      [end[0] + r * 0.48 * cos(a + 0.71), end[1] + r * 0.46 * sin(a + 0.71), end[2] - 0.024],
+      [end[0] + r * 0.48 * cos(a + 0.71), end[1] + r * 0.46 * sin(a + 0.71), end[2] - 0.024 * scale],
       sun ? chalk : black,
-      0.013,
+      0.013 * Math.max(0.65, scale),
       sun ? 0.74 : 0
     );
   }
-  bone(s, 'whiteLeg', [0, y, z - 0.023], [0.076 * amount, y + 0.081 * amount, z + 0.291 * amount]);
+  bone(
+    s,
+    'whiteLeg',
+    [0, cy, cz - 0.023 * scale],
+    [0.076 * amount * scale, cy + 0.081 * amount * scale, cz + 0.291 * amount * scale]
+  );
 }
-function cut(s: StoryStage, progress: number, height: number, color: number[]) {
+function cut(s: StoryStage, progress: number, height: number, color: number[], width = 0.022) {
   const gap = 0.32 * progress;
   for (const d of sides) {
-    const p: Point = [d * (0.003 + gap), height - progress * 0.083, 0];
-    line(s, [d * 3, height + 0.121, -0.25], p, color, 0.04, 0.64);
+    const p: Point = [d * (0.003 + gap), height - progress * 0.115, 0];
+    const mid: Point = [d * (1.25 + 0.2 * gap), height + 0.055 - progress * 0.04, -0.11];
+    line(s, [d * 3, height + 0.121, -0.25], mid, color, width, 0.68);
+    line(s, mid, p, color, width * 0.86, 0.76);
     s.fx('spores', ...p, 0.121, 0.826 * (1 - progress), d * 0.139, 0.088);
   }
 }
@@ -675,12 +723,16 @@ function clutch(s: StoryStage) {
       const lane = x + 3.71 * i,
         vehicle = z - i * 3.14;
       s.put('unit:aurelia:harvester', lane, 0.31 + 0.097 * sin(3 * t + i), vehicle, 0, 1.92);
-      s.box(lane, 0.044, vehicle / 2 - 6, 0.29, 0.023, vehicle + 12, black);
+      s.box(lane, 0.044, vehicle / 2 - 6, 0.34, 0.023, vehicle + 12, black);
       for (let j = 0; j < 7; j++) s.put('sporeFern', lane, 0.03, vehicle + j * 0.84 + 0.5, 0, 0.96);
-      line(s, [lane, 0.076, vehicle + 0.18], [lane, 0.076, vehicle + 5.91], sap, 0.084, 0.59);
+      line(s, [lane, 0.076, vehicle + 0.18], [lane, 0.076, vehicle + 6.4], sap, 0.095, 0.74);
+      if (art === 'c-trail' && i === 0) {
+        s.fx('spores', lane, 0.14, vehicle + 0.36, 0.36, 0.78, 0, 0.25, -0.35);
+        s.fx('dust', lane, 0.12, vehicle - 0.35, 0.44, 0.56);
+      }
     }
     if (art === 'c-basin') s.aim(0, 1.37, z - 1, 16.99 - 3.11 * f, 14, 25);
-    else s.aim(0, 0.27, z - 1.98, 6.7 - 1.54 * f, 35, 82);
+    else s.aim(0, 0.27, z + 1.05, 8.2 - 1.55 * f, 32, 72);
     return;
   }
   s.night(0.546);
@@ -701,14 +753,15 @@ function clutch(s: StoryStage) {
         dawn = art === 'c-every-dawn';
       if (!repeat) s.put(key('egg'), 0, 1.232, 0, 0, 2);
       if (repeat) {
-        s.put(key('citron'), 0, 1, -0.716, 0, 12);
-        s.put(key('queen'), -2.526, 0.51, -4.242, 0, 12);
+        s.put(key('citron'), 0, 0.96, -0.716, 0, 12.6);
+        s.put(key('queen'), -0.35, 0.32, -5.85, 0, 15.5);
         s.put(key('egg'), 0, 0.876, 0.543, 0, 0.778);
       }
       // Pull back to the same tooth on the second opening.
-      fracture(s, repeat ? smooth((t * 0.511) % 1, 0.05, 0.73) : smooth(u, 0.04, 0.73), dawn);
+      if (repeat) fracture(s, smooth((t * 0.511) % 1, 0.05, 0.73), false, 0.876, 0.924, 0.44);
+      else fracture(s, smooth(u, 0.04, 0.73), dawn);
       if (dawn) s.aim(0, 0.822, 0.936, 0.687 + 0.62 * f, 12, 2, 34);
-      else if (repeat) s.aim(0, 0.971, 0.843, 3.99 - 2.16 * f, -8, 9, 39);
+      else if (repeat) s.aim(0, 0.94, 0.843, 3.65 - 1.75 * f, -5, 8, 38);
       else s.aim(0, 0.819, 0.984, 1.67 - 0.62 * f, 30 - 23 * f, 16);
       return;
     }
@@ -716,13 +769,15 @@ function clutch(s: StoryStage) {
       const bite = smooth(t, 2.22, 2.54);
       tik(s, 0, 0, -0.927, 0, 0.87, { bite, nod: 0.53 * f });
       s.put(key('egg'), -1.458, 0.871, 0, 0, 1.4);
-      cut(s, bite, 0.654, sap);
+      cut(s, bite, 0.654, sap, 0.015);
+      const snap = pulse(t, 2.38, 0.25);
+      if (snap > 0.02) s.fx('glow', 0, 0.654, 0, 0.28, 0.75 * snap);
       s.aim(-0.51, 0.683, 0.03, 3.797 - 1.544 * f, -14, 15);
       return;
     }
     case 'c-silence':
       s.put(site('toothPrint'), 0, 0, -1.009, -15, 0.314);
-      cut(s, 0.53 + 0.47 * f, 0.089, jade);
+      cut(s, 0.53 + 0.47 * f, 0.089, jade, 0.015);
       s.aim(0, 0.089, 0, 1.94 - 0.49 * f, 12, 29, 29);
       return;
     case 'c-summons':
@@ -799,11 +854,12 @@ function mine(s: StoryStage) {
       const wet = art === 'c-wet';
       hooks(s, true);
       const lean = wet ? 1 : smooth(t, 3.08, 7.11);
-      tik(s, 0, 0, -1.23 - 0.95 * lean, 166 + 14 * lean, 0.823, { nod: -0.39 * lean, walk: 0.48 * (1 - lean) });
+      tik(s, 0, 0, -1.23 - 0.72 * lean, 166 + 14 * lean, 0.823, { nod: -0.28 * lean, walk: 0.48 * (1 - lean) });
       s.water(0, 0.08, -2.822, 1.08, 1.328);
-      drip(s, 0, 1.11, -2.94);
+      drip(s, 0, 1.21, -3.08);
       if (wet) {
         for (const d of sides) s.fx('glow', d * 0.119, 1.324, -3.025, 0.145);
+        s.fx('spray', 0, 1.18, -3.06, 0.16, 0.85, 0, -1.05);
         s.aim(0, 1.228, -2.91, 2.08 - 0.44 * f, 37 - 16 * f, 6);
       } else s.aim(-1.13 + 1.12 * f, 1.23, -2.56, 7.95 - 4.07 * f, 51 - 23 * f, 13);
       return;
@@ -981,19 +1037,17 @@ function brine(s: StoryStage) {
     case 'c-left':
       s.put(site('sleepingHeart'), -1.816, 0, -6.749, 0, 1.137);
       s.put(key('foot'), 0, 0.301, 0, 0, 1.637, 0, -4 * f);
-      const curl: Point = [1.71, 0.059, 0.842];
-      s.put(key('foot'), ...curl, 0, 0.294, 0, -17 * f);
-
-      oracle(s, 3.579, 0, -0.12, -38, 0.697, {
+      oracle(s, 3.35, 0, -0.08, -42, 0.72, {
         nod: 0.191 * f,
-        foldedToe: [1.289 + 0.064 * f, 0.414 + 0.072 * f, 0.842],
+        foldedToe: [1.54 + 0.064 * f, 0.36 + 0.06 * f, 0.76],
       });
-      s.aim(0.37 + 0.871 * f, 1.118, 0.229, 5.838 - 1.629 * f, 15, 12);
+      s.aim(0.45 + 0.78 * f, 1.08, 0.229, 5.75 - 1.55 * f, 15, 12);
       return;
     case 'c-mimic':
     case 'c-effort': {
       const effort = art === 'c-effort',
-        grab = effort ? 0.91 : 0.638 * f;
+        grab = effort ? 0.91 : 0.638 * f,
+        rise = smooth(t, 2.35, 4.75);
       if (effort) mother(s, 0.481, 0, -3.649, -13, 1.67, 0, smooth(t, 3.1, 4.867));
       else s.put(key('foot'), -1.001, 0.334, -2.07, 5, 2.12);
       tik(s, 0, 0, 0, effort ? 13 : -36, 1, {
@@ -1007,10 +1061,14 @@ function brine(s: StoryStage) {
             ]
           : undefined,
       });
-      s.aim(0.19, effort ? 1.207 + 0.824 * f : 0.921, 0.236, effort ? 4.789 : 3.711, -17 + 17 * f, 8);
+      s.aim(0.19, effort ? 0.84 + 1.14 * rise : 0.921, 0.236, effort ? 5.18 - 0.18 * rise : 3.711, -17 + 17 * f, 8);
       return;
     }
     case 'c-wake':
+      for (const d of sides) {
+        s.put('basaltPillows', d * 7.2, 0, -13.5, d * 24, 4.4);
+        s.put(home('berths'), d * 4.5, 0, -16, d * 18, 0.68);
+      }
       for (let i = -6; i < 7; i++)
         if (i !== 0) grub(s, i * 0.93, 0, 0.22 * cos(i), 0, 1.1, 0.54 + 0.24 * sin(t * 2 + i));
       mother(s, 4.76, 0, 1.47, -57, 1.301, 0.19 * f);
@@ -1018,9 +1076,11 @@ function brine(s: StoryStage) {
       return;
     case 'c-mouth':
       s.night(0.568 + 0.273 * f);
+      s.put(key('scale'), -1.4, 2.25, -5.6, -16, 2.05);
+      s.put(key('scale'), 1.5, 2.15, -5.4, 18, 2.05);
       s.put(key('mouth'), 0, 2.36, -2.84, 0, 0.971 + 0.037 * sin(t * 2));
       tik(s, 0, 0, 0.81 - 0.512 * f, 180, 0.774, { hide: 0.188 * sin(t * 6) + 0.21 });
-      s.aim(0, 1.524 + 0.371 * f, -1.291, 6.69 - 1.91 * f, -17 + 17 * f, 5);
+      s.aim(0, 1.26 + 0.42 * f, -1.291, 6.92 - 1.72 * f, -17 + 17 * f, 6);
   }
 }
 
@@ -1079,10 +1139,9 @@ function quarry(s: StoryStage) {
           z = -2.181 + Math.floor(j / 2) * 1.162;
         s.put(key('egg'), x, 0.49, z, 0, 0.768);
       }
-      tik(s, 2.49, 0, -0.167, -61, 1.14, { reach: f, look: -18 * f });
       const p = smooth(t, 3.51, 7.162) * 4;
-      let x = 0,
-        z = 0;
+      let x = -0.781,
+        z = -0.781;
       for (let i = 0; i <= Math.min(3, Math.floor(p)); i++) {
         const dx = i === 0 ? 1 : i === 2 ? -1 : 0,
           dz = i === 1 ? 1 : i === 3 ? -1 : 0;
@@ -1092,10 +1151,26 @@ function quarry(s: StoryStage) {
         z = b + dz * 1.562 * Math.min(1, p - i);
         if (Math.hypot(x - a, z - b) > 0.002) s.fx('beam', a, 1.322, b, 0.036, 0.948, x - a, 0, z - b);
       }
-      line(s, [2.141, 2.221, -1.76], [x, 2.473, z], brass, 0.212);
-      line(s, [x, 2.473, z], [x, 1.342, z], gold, 0.083);
+      // Grounded gantry post on the back-left corner clears Tik's head and feelers cleanly;
+      // a linked brass tiller lets Tik's right claw physically guide the stylus.
+      line(s, [-1.52, 0, -1.52], [-1.52, 2.38, -1.52], slate, 0.22);
+      s.box(-1.52, 2.38, -1.52, 0.34, 0.22, 0.34, brass);
+      line(s, [-1.52, 2.38, -1.52], [x, 2.38, z], brass, 0.14);
+      line(s, [x, 2.38, z], [x, 1.342, z], gold, 0.072);
+      const grip: Point = [1.22 + 0.36 * x, 1.44, -0.06 + 0.36 * z];
+      line(s, [x, 1.82, z], grip, brass, 0.068);
+      s.box(grip[0], grip[1], grip[2], 0.13, 0.13, 0.13, gold, 0.35);
+      const tx = 2.46,
+        tz = 0.08,
+        tyaw = -84,
+        ts = 1.1;
+      tik(s, tx, 0, tz, tyaw, ts, {
+        look: -14 + 18 * (z / 0.781),
+        nod: 0.08,
+        hands: [localOf(tx, 0, tz, tyaw, ts, [1.34, 1.33, 0.46]), localOf(tx, 0, tz, tyaw, ts, grip)],
+      });
       s.fx('sparks', x, 1.387, z, 0.227, p > 0 && p < 4 ? 0.96 : 0);
-      s.aim(-1.286 + 1.333 * f, 1.187, 0, 7.48 - 1.612 * f, 34, 45);
+      s.aim(-1.2 + 1.32 * f, 1.187, 0, 7.65 - 1.55 * f, 34, 44);
       return;
     }
     case 'c-root': {
@@ -1106,8 +1181,18 @@ function quarry(s: StoryStage) {
         s.put('unit:ironbloom:engineer', d * (2.41 - 1.83 * f), 0.065, d * (2.331 - 1.346 * f), d * -137, 1.93);
         s.fx('spray', d * 0.427, 0.487, 0, 0.889, 0.82, d * 0.688, 0, 0, d * 3.47);
         s.fx('sparks', d * 0.147, 0.761, 0, 0.414, pulse(t, 2.79, 0.933));
+        if (gap < 0.78) {
+          line(
+            s,
+            [d * (0.04 + gap), 0.52, -0.05 * d],
+            [d * (0.01 + 0.35 * gap), 0.54 - 0.06 * gap, 0.04 * d],
+            sap,
+            0.022,
+            0.72 * (1 - gap)
+          );
+          s.fx('spores', d * (0.04 + gap), 0.54, 0, 0.18, 0.82 * (1 - gap), d * 0.22, 0.12);
+        }
       }
-      cut(s, gap, 1.013, sap);
       s.aim(0, 0.412, 0, 8.292 - 2.673 * f, -13 + 26 * f, 77);
       return;
     }
@@ -1161,7 +1246,7 @@ function filter(s: StoryStage) {
       s.put(site('speakingFork'), 0, 0, -5.599, 0, 0.672);
       s.put('basaltPillows', 0, -0.536, -1.199, 12, 1.261);
       tik(s, 0, 0.42, -0.88, 0, 0.856, { nod: 0.54 * f, bite: smooth(t, 2.1, 2.36) });
-      cut(s, smooth(t, 2.21, 2.86), 1.015, sap);
+      cut(s, smooth(t, 2.21, 2.86), 1.015, sap, 0.022);
       s.fx('spores', 0, 1.036 - 0.928 * smooth(t, 2.49, 3.69), 0, 0.136, pulse(t, 3.09, 1.314));
       s.aim(0, 1.31, 0, 4.271 - 1.842 * f, 11, -8);
       return;
@@ -1169,7 +1254,11 @@ function filter(s: StoryStage) {
       sunrise(s, 2.61);
       const turn = smooth(t, 2.706, 5.97);
       s.put(site('changeRail'), -7.363, 0, -2.56, 12, 0.791);
-      tik(s, 0, 0, 0.511 * f, 0, 1, { look: 67 * turn, nod: -0.071 + 0.221 * f, walk: 0.17 });
+      tik(s, 0, 0, 0.511 * f, 0, 1, {
+        look: 67 * turn,
+        nod: -0.071 + 0.221 * f,
+        walk: 0.17 + 0.32 * sin(turn * Math.PI),
+      });
       s.aim(0.294 * turn, 1.207, 0.297 + 0.599 * f, 4.77 - 2.223 * f, 14 - 29 * f, 11);
       return;
     }
@@ -1230,22 +1319,22 @@ function visits(s: StoryStage) {
       s.put(home('hole'), 0, 0, 0, 0, 0.371);
       s.put(home('spoons'), -1.291, 0, -2.251, 0, 0.74);
       if (spoons) {
-        const hold: Point = [0.065, 1.331 + 0.112 * f, 0.477 + 0.151 * f];
+        const hold: Point = [0.055, 1.23 + 0.08 * f, 0.34 + 0.12 * f];
         grub(s, 0, 0.931, -0.38, 0, 1.11, 0.71, false, hold);
-        // Fan the bowls out from a common grip. Every handle passes
-        // through the same cupped foreleg, even while the bundle shakes.
-        for (let j = -4; j <= 4; j++) {
-          const yaw = 177 - j * 8.97,
-            pitch = 34 + 4 * sin(t * 6 + j);
-          const dy = 0.071 * cos(pitch * rad) - 0.716 * sin(pitch * rad);
-          const dz = 0.071 * sin(pitch * rad) + 0.716 * cos(pitch * rad);
+        // Fan the bowls out neatly inside the circular opening from the child's cupped grip.
+        for (let j = -3; j <= 3; j++) {
+          const yaw = 172 - j * 6.2,
+            pitch = 22 + 4 * sin(t * 6 + j),
+            r = 0.62;
+          const dy = r * (0.071 * cos(pitch * rad) - 0.716 * sin(pitch * rad));
+          const dz = r * (0.071 * sin(pitch * rad) + 0.716 * cos(pitch * rad));
           s.put(
             key('spoon'),
             hold[0] - sin(yaw * rad) * dz,
             hold[1] - dy,
             hold[2] - cos(yaw * rad) * dz,
             yaw,
-            1,
+            r,
             pitch
           );
         }
@@ -1435,19 +1524,22 @@ function alone(s: StoryStage) {
     case 'c-pairs':
       for (const d of sides) s.put(site('chalkStack'), d * 1.862, 0, -0.363, d * 23, 0.541);
       s.box(0, 2.61, -1, 22, 5.293, 0.32, chalk);
-      for (let i = -8; i <= 8; i++) {
-        const x = i * 1.165;
-        for (const d of sides)
-          line(
-            s,
-            [x + 0.146 * d, 0.79, -0.82],
-            [x + 0.096 * d, 1.387 - 0.24 * d + 0.076 * cos(i), -0.82],
-            slate,
-            d === 1 ? 0.033 : 0.108
-          );
+      // Subtle chalk stone courses so the wall reads as quarried mine rock.
+      for (let r = 0; r < 5; r++) s.box(0, 0.42 + r * 0.58, -0.836, 22, 0.014, 0.008, [0.58, 0.54, 0.44]);
+      // Dozens of paired claw scratches across the wall: one broader Long Mother mark beside one fine Tik mark.
+      for (let row = 0; row < 3; row++) {
+        for (let i = -7; i <= 7; i++) {
+          const seed = row * 17 + i * 3.1;
+          const x = i * 0.52 + 0.16 * sin(seed * 1.7) + (row % 2) * 0.22;
+          const y0 = 0.56 + row * 0.54 + 0.14 * cos(seed * 2.3);
+          const len = 0.22 + 0.07 * sin(seed * 1.3);
+          const lean = 0.032 * sin(seed * 2.1);
+          line(s, [x - 0.042, y0, -0.835], [x - 0.042 + lean, y0 + len, -0.835], slate, 0.022);
+          line(s, [x + 0.036, y0 + 0.02, -0.835], [x + 0.036 + lean * 0.7, y0 + len * 0.68, -0.835], black, 0.01);
+        }
       }
       s.fx('dust', -1.677 + 3.46 * f, 1.322, -0.699, 0.48, 0.481, 0, -1.278);
-      s.aim(-1.71 + 3.477 * f, 1.163, -0.774, 4.129, 43 - 13 * f, 12);
+      s.aim(-1.71 + 3.477 * f, 1.24, -0.774, 3.85, 36 - 14 * f, 10);
   }
 }
 
@@ -1520,8 +1612,8 @@ function crossing(s: StoryStage) {
       return;
     case 'c-last-link':
       s.night(0.54 + 0.361 * f);
-      tik(s, 0, 0, -1.098, 0, 0.846, { reach: 0.591, hide: 0.36 * f, nod: 0.327 * f });
-      cut(s, f, 0.616, f < 0.58 ? sap : jade);
+      tik(s, 0, 0, -1.098, 0, 0.846, { reach: 0.591, hide: 0.36 * f, nod: 0.327 * f, bite: smooth(u, 0.12, 0.38) });
+      cut(s, f, 0.616, f < 0.58 ? sap : jade, 0.02);
       s.aim(0, 0.813, 0, 2.523 + 1.414 * f, 7, 12);
       return;
     case 'c-feet':
@@ -1558,9 +1650,9 @@ function landing(s: StoryStage) {
       }
       s.box(0, 0.107, 0, 13.96, 0.234, 6.81, brass);
       for (const d of sides) s.box(0, 0.431, 3.447 * d, 14, 0.616, 0.189, slate);
-      mother(s, -4.67, 0.247, -1.292, -89, 0.901, 0.129, 1, 0.567);
-      s.put(key('foot'), 4.482, 0.41, 1.193, 0, 0.94, 0, -6 * f);
-      s.aim(0.88 + 0.91 * f, 1.156, 0, 15.673 - 3.473 * f, 11 - 11 * f, 63);
+      mother(s, -3.35, 0.247, -1.08, -89, 0.79, 0.129, 1, 0.567);
+      s.put(key('foot'), 4.28, 0.39, 1.08, 0, 0.86, 0, -6 * f);
+      s.aim(0.58 + 0.72 * f, 1.156, 0, 15.673 - 3.473 * f, 11 - 11 * f, 63);
       return;
     case 'z-warm-berth':
       nursery(s, 4);
@@ -1589,26 +1681,38 @@ function landing(s: StoryStage) {
       s.night(0.58);
       mother(s, 1.513, 0, -1.402, -44, 1.224, 0.281, smooth(t, 0.33, 2.264));
       s.put('basaltPillows', 1.88, 0, 0, 0, 1.821);
-      s.fx('shield', -0.816, 2.813, 0, 0.856, 0.741);
-      s.fx('bubbles', -0.817, 3.172, 0, 0.87, 0.728);
+      // Full spherical ball of water with open shimmering meniscus so the silver fish shine visibly inside.
+      s.put(key('waterOrb'), -0.82, 3.38, 0, t * 14, 0.94, t * 6);
+      s.fx('glow', -0.82, 3.38, 0, 1.48, 0.48);
+      s.fx('bubbles', -0.82, 2.86, 0, 1.05, 0.78);
       for (let j = 0; j < 13; j++) {
-        const a = t * 0.996 + j * 2.62;
+        const a = t * 1.12 + j * 2.62;
+        const radOrbit = 0.38 + 0.26 * (j % 3) * 0.5;
         s.put(
           key('fish'),
-          -0.816 + 0.573 * sin(a),
-          3.591 + 0.329 * sin(j * 3.411),
-          0.491 * cos(a),
+          -0.82 + radOrbit * sin(a),
+          3.38 + 0.44 * sin(j * 3.411 + t * 0.7),
+          radOrbit * cos(a),
           90 + a / rad,
-          0.383
+          0.46
         );
       }
-      s.aim(0.668 - 0.88 * f, 3.614, 0, 5.577, 8 - 17 * f, 5);
+      s.aim(0.56 - 0.88 * f, 3.52, 0, 5.42, 8 - 17 * f, 5);
       return;
     case 'z-solo':
       s.night(0.93);
       s.put(home('berths'), -10, 0, -12, 12, 0.761);
       s.put(site('listeningBud'), 3, 0, -3.86, 0, 1.36);
-      mother(s, 2.09, 0, 0, -58, 0.864, 0.68 + 0.103 * f, 1, 0.861);
+      mother(s, 2.09, 0, 0, -58, 0.864, 0.68 + 0.14 * f + 0.035 * sin(t * 2.1), 1, 0.861);
+      // A solitary luminous tune of single-part motes drifting across the starry gap toward the berths.
+      for (let k = 0; k < 6; k++) {
+        const p = (t * 0.22 + k / 6) % 1;
+        const sx = 0.6 - 10.2 * p,
+          sy = 4.6 + 1.15 * sin(p * Math.PI) + 0.22 * sin(p * 12 + t * 2),
+          sz = -0.8 - 10.6 * p;
+        s.fx('glow', sx, sy, sz, 0.36 * (1 - 0.45 * p), 0.72 * sin(p * Math.PI));
+        if (k % 2 === 0) s.fx('spores', sx, sy, sz, 0.44, 0.64 * sin(p * Math.PI));
+      }
       for (let i = 0; i < 39; i++)
         s.fx('glow', 19 * cos(i * 5.54), 8 + 4 * sin(i * 0.91), -16, 0.102, 0.676 + 0.237 * sin(t + i));
       s.aim(0, 3.198, 0, 15.824 + 2.129 * f, 11, 3);
@@ -1622,14 +1726,15 @@ function landing(s: StoryStage) {
       return;
     case 'z-rattle':
       nursery(s);
-      line(s, [-5, 1.91, 0], [5, 1.91, 0], brass, 0.05);
+      line(s, [-5, 1.88, 0.36], [5, 1.88, 0.36], brass, 0.044);
       for (let i = -11; i <= 11; i++) {
         const angle = -90 - 5.963 * (i % 2 ? 1 : -1) * sin(t * 14) * smooth(t, 0.089, 0.937);
-        const suspended = 0.078 * cos(angle * rad) - 0.983 * sin(angle * rad);
-        const lateral = 0.078 * sin(angle * rad) + 0.983 * cos(angle * rad);
-        s.put(key('spoon'), i * 0.338 - lateral, 1.91 - suspended, 0, 90, 1, angle);
+        const r = 0.76;
+        const suspended = r * (0.078 * cos(angle * rad) - 0.983 * sin(angle * rad));
+        const lateral = r * (0.078 * sin(angle * rad) + 0.983 * cos(angle * rad));
+        s.put(key('spoon'), i * 0.338 - lateral, 1.88 - suspended, 0.36, 90, r, angle);
       }
-      s.aim(-0.861 + 1.542 * f, 1.16, -0.139, 2.461, -38, 11);
+      s.aim(-0.861 + 1.542 * f, 1.24, 0.05, 2.86, -34, 10);
   }
 }
 
@@ -1655,8 +1760,18 @@ function letter(s: StoryStage) {
     case 'z-mail': {
       const folded = 1 - smooth(t, 1.94, 5.724);
       if (other) {
+        // Postman sets the envelope neatly off to the left side of the table, clear of the unfolding drawing.
+        const settle = smooth(t, 0.4, 2.6);
         s.put(home('mite'), -2.691 - 0.98 * f, 0, 0.259, 81, 0.71);
-        s.put(key('mail'), -1.531 * folded, 0.149 + 0.553 * folded, 0, 0, 0.71, 33 * folded);
+        s.put(
+          key('mail'),
+          -2.42 - 0.32 * (1 - settle),
+          0.14 + 0.42 * (1 - settle),
+          -0.68 + 0.35 * (1 - settle),
+          14 * settle,
+          0.68,
+          28 * (1 - settle)
+        );
       }
       s.put(key('table'), -0.938 * folded, 0.108, 0, 0, 1 - 0.66 * folded, 0, 4 * folded);
       if (folded > 0.11)
@@ -1683,7 +1798,9 @@ function letter(s: StoryStage) {
       return;
     case 'z-old-nim':
     case 'z-years':
+      s.night(0.26);
       s.put(key('casement'), 0, 1.468, -0.69);
+      s.fx('glow', 0.22, 1.62, -0.52, 1.65, 0.42);
       s.put('bcFilm_nimBody', 0, 0.601, -0.024, 0, 1.387);
       for (const d of sides) {
         sleeve(s, [0.276 * d, 1.161, -0.008], [0.419 * d, 0.784, 0.129], [0.364 * d, 0.517, 0.411]);
@@ -1696,6 +1813,7 @@ function letter(s: StoryStage) {
       return;
     case 'z-first-spoon':
     case 'z-lesson': {
+      s.night(0.32);
       const rise = smooth(t, 1.261, 4.286);
       s.put(key('dish'), 0, 0, 0, 0, 0.561);
       const infant = mother(s, 0.311, 0.123, -0.396, -26, 0.083, 0.693, 1, 0.695);
@@ -1703,19 +1821,27 @@ function letter(s: StoryStage) {
       const [hx, hy, hz] = spoon(s, -0.196, 0.221 + rise * 0.092, 0, 129, 0.679, -33 - 17 * rise);
       for (const d of sides) bone(s, 'whiteLeg', infant(d * 0.623, -0.694, 0.24), [hx + d * 0.017, hy, hz]);
       if (other) {
-        const incline = 57 - 17 * rise;
-        s.put(key('claspR'), hx, hy, hz, 129, 0.832, incline);
-        sleeve(s, [-1.471, 1.929, 0.091], [-0.568, 0.961, -0.381], [hx - 0.077, hy, hz - 0.078]);
+        // Gentle slender elder arm resting along the back-left side of the table, clear of the cup and upper-left window.
+        const incline = 34 - 14 * rise;
+        s.put(key('claspR'), hx, hy, hz, 148, 0.68, incline, -22);
+        const wrist: Point = [hx - 0.074, hy - 0.028, hz - 0.032];
+        const elbow: Point = [-0.38, 0.36 + 0.04 * rise, -0.52];
+        const shoulder: Point = [-2.15, 0.16 + 0.03 * rise, -0.82];
+        reachTo(s, key('elderUpper'), [0, 0, 1], shoulder, elbow);
+        s.put(key('elderElbow'), ...elbow, 0, 1);
+        reachTo(s, key('elderSleeve'), [0, 0, 1], elbow, wrist);
       }
-      s.aim(0.137, 0.482, -0.097, 2.021 - 0.574 * f, other ? -23 : 27, 12);
+      s.aim(0.08, 0.45, -0.097, 1.94 - 0.48 * f, other ? -16 : 27, other ? 15 : 12);
       return;
     }
     case 'z-tap-name':
     case 'z-cup-note': {
-      const handle = tick(s, 0, 0, 0, 1, 2.173);
-      const infant = mother(s, 0.412, 0, -0.733, -41, 0.138, 0.73);
-      bone(s, 'whiteLeg', infant(0.643, -0.634, 0.513), handle);
-      s.aim(0, 0.28 + 0.217 * f, 0, 1.892 + 0.782 * f, other ? 2 : -24, 75 - 33 * f);
+      s.night(0.34);
+      const handle = tick(s, 0, 0, 0, 0.88, 2.173);
+      const infant = mother(s, 0.33, 0.05, -0.56, -34, 0.15, 0.76, 1, 0.65);
+      for (const d of sides)
+        bone(s, 'whiteLeg', infant(d * 0.62, -0.54, 0.48), [handle[0] + d * 0.022, handle[1] - 0.02, handle[2]]);
+      s.aim(0.04, 0.32 + 0.19 * f, -0.08, 1.92 + 0.68 * f, other ? 6 : -22, 72 - 31 * f);
       return;
     }
     case 'z-hollow':
@@ -1727,11 +1853,19 @@ function letter(s: StoryStage) {
       return;
     case 'z-underleaf':
     case 'z-bench-window': {
-      const a = 1.491 * smooth(t, 0.04, other ? 2.033 : 3.061);
+      // Smooth physical page lift of the solid double-sided upper drawing to reveal the second drawing underneath.
+      const p = smooth(t, 0.14, other ? 2.4 : 3.25);
+      const a = 1.48 * p;
+      const clear = smooth(p, 0.62, 1);
       s.put(key(second), 0, 0.077, 0);
-      s.put(key('table'), 0, 0.117 + 1.2 * sin(a), 1.2 * (cos(a) - 1), 0, 1, -a / rad);
-      closeClaw(s, [5.262, 1.928 + 0.421 * sin(a), 1.21], [1.942, 0.135 + 2.368 * sin(a), 2.368 * cos(a) - 1.2], 0.36);
-      s.aim(0, 0.274, 0, 4.379 - 0.63 * f, other ? -14 : 11, 46 + 21 * f);
+      s.put(key('table'), 0, 0.118 + 1.21 * sin(a) + 0.56 * clear, 1.21 * (cos(a) - 1) - 0.85 * clear, 0, 1, -a / rad);
+      closeClaw(
+        s,
+        [4.28, 1.88 + 0.52 * sin(a) + 0.4 * clear, 0.96],
+        [1.64, 0.14 + 2.38 * sin(a) + 0.56 * clear, 2.38 * cos(a) - 1.21 - 0.85 * clear],
+        0.28
+      );
+      s.aim(0, 0.274, 0, 4.52 - 0.64 * f, other ? -12 : 10, 44 + 22 * f);
       return;
     }
     case 'z-twelve':
@@ -1742,26 +1876,31 @@ function letter(s: StoryStage) {
     case 'z-hesitate':
     case 'z-reverse': {
       const turn = Math.PI * smooth(t, 2.689, 5.848);
-      oracle(s, 0, 0, -1.882, 0, 0.9, {
+      const sheetY = 0.28 + 1.12 * sin(turn);
+      const oz = -2.28,
+        or = 1.77 * 0.85;
+      // Keep Oracle behind the turning sheet: left claw reaches outboard to the green link,
+      // right claw holds the outer right edge of the sheet cleanly without clipping.
+      oracle(s, 0, 0, oz, 0, 0.85, {
         nod: 0.216 * f,
         hands: [
-          [(-0.61 - 0.301 * pulse(t, 2, 1.884)) / 1.593, 0.446, 1.357],
-          [0.581, (0.28 + 1.176 * sin(turn)) / 1.593, 1.629],
+          localOf(0, 0, oz, 0, or, [-1.66 - 0.24 * pulse(t, 2, 1.884), 0.74, 0.39]),
+          localOf(0, 0, oz, 0, or, [1.53, sheetY, 0.74]),
         ],
       });
       s.put(
         key(turn > Math.PI / 2 ? 'note' : second),
         0,
-        0.28 + 1.176 * sin(turn),
-        0.714,
+        sheetY,
+        0.74,
         0,
         0.73,
         (turn > Math.PI / 2 ? 180 : 0) - turn / rad
       );
-      line(s, [-3.24, 0.116, 0.391], [-1.034, 0.743, 0.389], jade, 0.074);
-      s.fx('spores', -1.037, 0.743, 0.389, 0.193, 0.796 + 0.134 * sin(t * 3));
+      line(s, [-3.32, 0.116, 0.391], [-1.72, 0.743, 0.389], jade, 0.068);
+      s.fx('spores', -1.72, 0.743, 0.389, 0.193, 0.796 + 0.134 * sin(t * 3));
 
-      s.aim(-0.279, 0.943, 0.501, 5.349 - 1.3 * f, other ? 19 : -21, 31 + 12 * f);
+      s.aim(-0.22, 0.943, 0.45, 5.65 - 1.35 * f, other ? 18 : -19, 31 + 12 * f);
       return;
     }
     case 'z-dedicated':
@@ -1772,17 +1911,32 @@ function letter(s: StoryStage) {
       return;
     case 'z-keep':
     case 'z-folds': {
-      const fold = smooth(t, 0.418, 2.42),
-        lift = smooth(t, 2.11, 4.26);
-      const angle = fold * 1.431,
+      const fold = smooth(t, 0.36, 2.38),
+        lift = smooth(t, 2.15, 4.26);
+      // Cap accordion fold angle and stagger leaves slightly so the warm shed-skin packet never collapses into a flickering black sliver.
+      const angle = fold * 0.94,
         stride = 0.304 * cos(angle),
-        y = 0.133 + 0.558 * lift,
-        z = 1.879 - 1.174 * lift;
+        y = 0.133 + 0.54 * lift,
+        z = 1.88 - 1.14 * lift;
       for (let i = 0; i < 6; i++) {
         const sign = i % 2 ? -1 : 1;
-        s.put(key('fold'), (i - 2.5) * stride, y + 0.152 * sin(angle), z, 0, 1, 0, (sign * angle) / rad);
+        s.put(
+          key('fold'),
+          (i - 2.5) * stride,
+          y + 0.152 * sin(angle),
+          z + i * 0.008 * fold,
+          0,
+          1,
+          0,
+          (sign * angle) / rad
+        );
       }
-      const hand = (d: number): Point => [(d * 2.92 * stride) / 1.45, (y + 0.05) / 1.45, (z + 0.31) / 1.45];
+      const edgeX = 2.5 * stride + 0.17;
+      const hand = (d: number): Point => [
+        (d * edgeX) / 1.453,
+        (y + 0.152 * sin(angle) + 0.04) / 1.453,
+        (z + 0.31) / 1.453,
+      ];
       oracle(s, 0, 0, -0.31, 0, 0.821, { nod: 0.374 - 0.226 * lift, hide: 0.112 * lift, hands: [hand(-1), hand(1)] });
       line(s, [-3.184, 0.171, 1.187], [-1.728, 0.194, 1.651], jade, 0.046);
       for (let i = 0; i < 4; i++) tin(s, 1.41 + i * 0.351, 0.063, 1.692, 8, 0.341);
@@ -1790,9 +1944,9 @@ function letter(s: StoryStage) {
         0.061,
         0.471 + 0.468 * lift,
         1.474 - 0.557 * lift,
-        other ? 3.159 : 4.128 + 1.21 * f,
+        other ? 3.25 : 4.18 + 1.18 * f,
         other ? 5 : -22,
-        other ? 48 - 22 * f : 18
+        other ? 46 - 20 * f : 18
       );
     }
   }

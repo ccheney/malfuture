@@ -163,10 +163,10 @@ function body(w: Workshop, who: keyof typeof coats) {
     w.beam([d * 0.197, 1.39, 0.076], [d * 0.042, 1.221, 0.13], 0.026, who === 'teacher' ? porcelain : steel);
   }
   if (who === 'prism') {
-    // A single diagonal shoulder mirror with a long taper. Both faces catch light.
-    w.addPrism(0.1, 1.324, -0.23, 4, 0.182, 0.008, 1.96, { ...fog, aspectZ: 0.27, rot: [-0.14, 0, 0.409] });
-    w.addPrism(-0.34, 2.343, -0.372, 4, 0.009, 0.182, 0.31, { ...jade, aspectZ: 0.27, rot: [-0.14, 0, 0.409] });
-    for (const x of [-0.061, 0.061]) w.box(-0.199 + x, 1.998, -0.323, 0.09, 0.294, 0.093, pearl, 0, 0.408, -0.14);
+    // A single diagonal shoulder mirror with a long taper rising over the anatomical left shoulder.
+    w.addPrism(-0.1, 1.324, -0.23, 4, 0.182, 0.008, 1.96, { ...fog, aspectZ: 0.27, rot: [-0.14, 0, -0.409] });
+    w.addPrism(0.34, 2.343, -0.372, 4, 0.009, 0.182, 0.31, { ...jade, aspectZ: 0.27, rot: [-0.14, 0, -0.409] });
+    for (const x of [-0.061, 0.061]) w.box(0.199 + x, 1.998, -0.323, 0.09, 0.294, 0.093, pearl, 0, -0.408, -0.14);
   }
   if (who === 'asta') {
     w.drum(0, 1.395, 0, 0.171, 0.19, lilac, 8, 0.317, 0.84);
@@ -385,10 +385,11 @@ function bed(w: Workshop) {
 function faceAtPillow(w: Workshop) {
   const patient = new Workshop();
   face(patient, 'asta');
-  w.merge(patient, -0.721, 0.969, 0.051, -Math.PI / 2, 0, Math.PI / 2);
-  w.drum(-0.452, 0.854, 0.128, 0.14, 0.16, lilac);
-  w.beam([-0.492, 0.878, 0.271], [-0.281, 0.918, 0.438], 0.119, lilac);
-  disc(w, -0.281, 0.918, 0.438, 0.069, 0.096, steel);
+  w.merge(patient, -0.721, 0.978, 0.051, -Math.PI / 2, 0, Math.PI / 2);
+  // Keep shoulder and upper arm resting above the blanket top (y=1.002) so the arm connects cleanly to the bed hand.
+  w.drum(-0.515, 0.962, 0.165, 0.142, 0.172, lilac);
+  w.beam([-0.515, 0.992, 0.235], [-0.24, 1.032, 0.442], 0.114, lilac);
+  disc(w, -0.24, 1.032, 0.442, 0.068, 0.094, steel);
 }
 function bottle(w: Workshop) {
   w.drum(0, 0.131, 0, 0.074, 0.243, cobalt, 10);
@@ -645,6 +646,8 @@ export function glassboneModels(models: ModelMap) {
     tile,
     spool,
     ear,
+    board,
+    callbox,
   };
   for (const [id, fn] of Object.entries(forms)) make(id, fn);
   for (const who of Object.keys(coats) as (keyof typeof coats)[]) {
@@ -865,4 +868,30 @@ function cord(w: Workshop) {
   );
   w.addPipe(loop, 0.008, 5, ink);
   w.drum(0, 0, 0, 0.037, 0.066, brass);
+}
+// Unlit dispatch board frame with dark sockets so the scene controls each lamp individually.
+function board(w: Workshop) {
+  w.addBeveledBox(0, 1.95, 0, 4.4, 2.8, 0.28, 0.06, ink);
+  w.box(0, 1.95, 0.14, 4.18, 2.58, 0.04, solar);
+  for (const d of sides) {
+    w.box(d * 2.18, 1.65, 0, 0.16, 3.3, 0.34, iron);
+    w.box(0, 1.95 + d * 1.36, 0.16, 4.3, 0.09, 0.08, brass);
+  }
+  for (let row = 0; row < 3; row++) {
+    for (let col = -3; col <= 3; col++) {
+      const x = col * 0.54,
+        y = 1.24 + row * 0.7;
+      disc(w, x, y, 0.165, 0.19, 0.045, iron, 18);
+      disc(w, x, y, 0.185, 0.155, 0.025, ink, 18);
+    }
+  }
+}
+// Street-side Glassbone call-box post anchoring the coiled handset cord.
+function callbox(w: Workshop) {
+  w.box(0, 0.95, 0, 0.14, 1.9, 0.14, iron);
+  w.addBeveledBox(0, 1.28, 0.12, 0.34, 0.46, 0.18, 0.03, solar);
+  w.box(0, 1.28, 0.22, 0.26, 0.36, 0.02, ink);
+  w.box(0, 1.42, 0.23, 0.22, 0.06, 0.02, flash);
+  disc(w, 0, 1.22, 0.23, 0.055, 0.025, brass, 12);
+  w.box(0, 1.88, 0.06, 0.42, 0.08, 0.28, steel);
 }

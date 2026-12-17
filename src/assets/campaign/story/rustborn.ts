@@ -1017,9 +1017,12 @@ const props: Record<string, (w: Workshop) => void> = {
     for (let i = -1; i <= 1; i++) {
       wheel(w, i * 0.129, 0.263, 0.198, 0.061, 0.039, iron);
       wheel(w, i * 0.129, 0.263, 0.226, 0.038, 0.029, cyan);
+    }
+    // Tack keeps four walking legs until the bearing fails at the Yard.
+    for (const i of signs) {
       for (const s of signs) {
-        w.beam([0.194 * s, 0.192, 0.103 * i], [0.331 * s, 0.263, 0.166 * i], 0.052, porcelain);
-        w.beam([0.331 * s, 0.263, 0.166 * i], [0.394 * s, 0.012, 0.234 * i], 0.047, steel);
+        w.beam([0.194 * s, 0.192, 0.115 * i], [0.331 * s, 0.263, 0.185 * i], 0.052, porcelain);
+        w.beam([0.331 * s, 0.263, 0.185 * i], [0.394 * s, 0.012, 0.255 * i], 0.047, steel);
       }
     }
   },
@@ -1161,7 +1164,14 @@ const props: Record<string, (w: Workshop) => void> = {
       null,
       porcelain
     );
-    w.plate(0.067, -0.212, -0.006, 0.183, 0.039, teal);
+    // Reverse face: June's neat arithmetic on the upper half, leaving room at the bottom.
+    w.box(0, 0.224, -0.005, 0.34, 0.018, 0.004, blue);
+    for (let j = 0; j < 4; j++) {
+      w.box(-0.075, 0.165 - j * 0.044, -0.005, 0.175 - 0.025 * (j % 2), 0.009, 0.004, ink);
+      w.box(0.102, 0.165 - j * 0.044, -0.005, 0.088, 0.009, 0.004, coffee);
+    }
+    w.box(0, 0.004, -0.005, 0.336, 0.008, 0.004, copper);
+    w.box(0.082, -0.038, -0.005, 0.132, 0.014, 0.004, teal);
   },
   pen(w) {
     w.drum(0, 0.073, 0, 0.019, 0.135, gold, 6);
@@ -1390,7 +1400,73 @@ const props: Record<string, (w: Workshop) => void> = {
     w.box(0, 0.906, 0.684, 3.449, 0.052, 0.057, brass);
     for (const s of signs) for (const a of signs) w.box(1.433 * s, 0.45, a * 0.512, 0.129, 0.916, 0.124, iron);
   },
+  runningBoardYellow(w) {
+    stepBoard(w, gold, 1);
+  },
+  runningBoardRed(w) {
+    stepBoard(w, red, -1);
+  },
+  transferPlate(w) {
+    w.course(0, 0, 0, 1.06, 0.062, 0.96, 0.04, iron);
+    w.plate(0, 0.065, 0, 0.92, 0.82, brass, true);
+    w.plate(0, 0.071, 0, 0.72, 0.62, steel, true);
+    for (const sx of signs)
+      for (const sz of signs) {
+        w.box(sx * 0.44, 0.075, sz * 0.39, 0.11, 0.048, 0.11, gold);
+        w.plate(sx * 0.31, 0.076, sz * 0.27, 0.06, 0.06, cyan, true);
+      }
+  },
+  windowFrame(w) {
+    // Interior galley window surround so foreground curtains anchor cleanly to the rod.
+    for (const d of signs) {
+      w.box(d * 1.92, 1.56, 0.12, 0.96, 2.24, 0.16, teal);
+      w.box(d * 1.44, 1.56, 0.19, 0.11, 1.66, 0.14, cedar);
+    }
+    w.box(0, 2.46, 0.12, 4.8, 0.56, 0.18, teal);
+    w.box(0, 2.2, 0.19, 3.04, 0.11, 0.16, cedar);
+    w.box(0, 2.13, 0.24, 2.94, 0.056, 0.056, brass);
+    for (const d of signs) wheel(w, d * 1.38, 2.13, 0.24, 0.058, 0.082, copper, 10);
+    w.box(0, 0.81, 0.28, 3.3, 0.15, 0.86, teal);
+    w.box(0, 0.89, 0.34, 3.06, 0.065, 0.52, cedar);
+  },
+  curtainRefl(w) {
+    // Reflected checked curtains across the Skimmer's polished golden flank.
+    const warmRed = paint([0.66, 0.22, 0.08], 0.12, 0, 0.45);
+    const warmIvory = paint([0.92, 0.72, 0.36], 0.12, 0, 0.45);
+    for (const d of signs) {
+      for (let j = 0; j < 5; j++)
+        for (let i = 0; i < 3; i++)
+          w.plate(d * (0.42 + i * 0.095), -0.18 + j * 0.092, 0, 0.09, 0.088, (i + j) % 2 ? warmIvory : warmRed);
+    }
+  },
+  ticketBell(w) {
+    w.plate(0, 0, 0, 0.086, 0.096, ivory, true);
+    const stamp = new Workshop();
+    mark(stamp, 0, 0, 0, 0.34);
+    w.merge(stamp, 0, 0.005, 0, Math.PI / 2);
+  },
+  hitchRing(w) {
+    w.box(0, 0, 0, 0.18, 0.14, 0.18, iron);
+    loop(w, 0.11, 0.02, 0, 0.095, 0.028, steel, true);
+  },
+  chalkStick(w) {
+    w.drum(0, 0, 0, 0.015, 0.095, ink, 6);
+    w.drum(0, 0.05, 0, 0.017, 0.022, ivory, 6);
+  },
 };
+
+function stepBoard(w: Workshop, edge: Paint, chassisSide: number) {
+  // Mounted steel running board with raised tread ribs and undercarriage brackets.
+  w.course(0, 0, 0, 4.16, 0.072, 1.04, 0.024, iron);
+  w.box(0, 0.048, -chassisSide * 0.48, 4.18, 0.086, 0.095, edge);
+  w.box(0, 0.042, chassisSide * 0.47, 4.16, 0.055, 0.09, steel);
+  for (let i = -8; i <= 8; i++) w.box(i * 0.23, 0.056, 0, 0.055, 0.018, 0.82, steel);
+  for (const x of [-1.52, 0, 1.52]) {
+    w.beam([x, -0.02, chassisSide * 0.28], [x, -0.18, chassisSide * 0.92], 0.075, ink);
+    w.box(x, -0.05, 0, 0.14, 0.07, 0.96, ink);
+    wheel(w, x, 0.055, -chassisSide * 0.48, 0.024, 0.026, brass, 6);
+  }
+}
 
 export function rustbornModels(models: ModelMap) {
   cast(models);

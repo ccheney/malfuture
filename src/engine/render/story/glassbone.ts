@@ -201,12 +201,14 @@ function person(s: StoryStage, who: Role, x: number, y: number, z: number, yaw =
     const forward = p.walk === undefined ? 0 : 0.58 * (phase < 1 ? 0.5 - phase : ease(phase, 1, 2) - 0.5);
     const foot = local(x, y, z, yaw, k)(d * 0.133, 0.091 + rise, blend(forward, 0.65, sit));
     const knee = at(d * 0.132, blend(0.529 + 0.53 * rise, 0.852, sit), blend(0.112 + forward * 0.5 + rise, 0.396, sit));
-    const leg = who === 'prism' && d < 0 ? 'brace' : 'leg';
+    const leg = who === 'prism' && d > 0 ? 'brace' : 'leg';
     span(s, hip, knee, leg);
     span(s, knee, foot, leg);
     model(s, 'shoe', ...foot, yaw, k);
+    const restSway = p.walk === undefined && !s.reduced ? 0.014 * Math.sin(s.time * 1.45 + x + d) : 0;
     const hand =
-      (d < 0 ? p.left : p.right) ?? at(0.31 * d, blend(0.689, 0.837, sit), blend(0.088 - forward * 0.82, 0.334, sit));
+      (d < 0 ? p.left : p.right) ??
+      at(0.275 * d + restSway, blend(0.71, 0.84, sit), blend(0.085 - forward * 0.82, 0.334, sit));
     arm(
       s,
       d,
@@ -284,16 +286,39 @@ function lamp(s: StoryStage, x: number, z: number, intensity = 0.62) {
   s.put('campaign_lamp_service_lit', x, 0, z, 0, 1.766);
   s.fx('glow', x + 0.846, 3.422, z, 0.764, intensity);
 }
-function queue(s: StoryStage, x: number, y: number, z: number, turn = 0) {
-  for (let i = -2; i <= 2; i++)
-    s.put(
-      home(i === 1 ? 'bearer' : 'courier'),
-      x + 0.762 * i,
-      y,
-      z + 0.074 * i,
-      turn - 4 * i + 2.7 * sin(s.time * 0.781 + i),
-      0.952 + 0.039 * (i % 3)
-    );
+const courierRoles: readonly Role[] = ['runner', 'rill', 'asta', 'runner', 'saffron'];
+function queue(
+  s: StoryStage,
+  x: number,
+  y: number,
+  z: number,
+  turn = 0,
+  opts: { vote?: number; nod?: number; count?: number; spacing?: number; offset?: number } = {}
+) {
+  const count = opts.count ?? 5;
+  const spacing = opts.spacing ?? 0.84;
+  const half = (count - 1) / 2;
+  const off = opts.offset ?? 0;
+  for (let i = 0; i < count; i++) {
+    const idx = i - half;
+    const rx = x + spacing * idx;
+    const rz = z + (i % 2 ? 0.14 : -0.12) + 0.05 * sin(i * 1.7 + off);
+    const who = courierRoles[(i + off) % courierRoles.length];
+    const scale = 0.91 + ((i * 7 + off * 3) % 5) * 0.025;
+    const yaw = turn - 3.5 * idx + 2.2 * sin(s.time * 0.781 + i + off);
+    const vote = opts.vote !== undefined ? ease(opts.vote, 0.08 + 0.04 * i, 0.44 + 0.04 * i) : undefined;
+    const localAt = local(rx, y, rz, yaw, scale);
+    const sway = s.reduced ? 0 : 0.012 * sin(s.time * 1.4 + i + off);
+    const pose: Pose = {
+      scale,
+      nod: (opts.nod ?? 4) + 2.5 * sin(s.time * 1.1 + i + off),
+      turn: 5 * sin(s.time * 0.65 + i * 1.3 + off),
+      left: localAt(-0.24 + sway, 0.61, 0.09),
+      right:
+        vote !== undefined ? localAt(0.36, 0.78 + 1.24 * vote, 0.24 + 0.14 * vote) : localAt(0.24 - sway, 0.61, 0.09),
+    };
+    person(s, who, rx, y, rz, yaw, pose);
+  }
 }
 function city(s: StoryStage, indoors = false) {
   if (s.art === 'search-horizon') {
@@ -351,25 +376,28 @@ function prologue(s: StoryStage) {
     case '07': {
       s.put(home('westSteps'), 0, 0, -5.134, 0, 1.02);
       prism(s, 0.658, 0.705, -1.244, -43, { seated: 1, left: [0.022, 1.469, -1.048], turn: -21 * u });
-      pell(s, -1.661 + 0.884 * u, 0.765, -0.876, 63, {
-        right: move([-1.18, 1.154, -0.725], [0.041, 1.463, -1.041], u),
-        bank: -8 * u,
+      pell(s, -1.16 + 0.56 * u, 0.82, -0.876, 63, {
+        right: move([-0.82, 1.24, -0.74], [0.041, 1.463, -1.041], u),
+        bank: -7 * u,
         nod: 14,
+        fan: 0.72,
       });
-      s.aim(-0.25 + 0.23 * u, 1.508, -1.011, 5.44 - 2.41 * u, 23 - 27 * u, 2 + 11 * u);
+      if (u > 0.35) s.fx('flash', 0.03, 1.466, -1.044, 0.085, 0.22 + 0.52 * ease(u, 0.35, 0.92));
+      s.aim(-0.2 + 0.2 * u, 1.508, -1.011, 5.44 - 2.41 * u, 23 - 27 * u, 2 + 11 * u);
       break;
     }
     case 'borrowed-limp': {
-      const run = ease(t, 10.3, 14.2),
-        z = 2.34 - 6.81 * run;
+      const run = ease(t, 10.3, 14.0),
+        z = 2.15 - 5.15 * run;
       s.put(home('westSteps'), 0, 0, -5.134, 0, 1.02);
-      const y = Math.max(0, 0.18 - z * 0.533);
+      const y = Math.max(0, 0.14 - z * 0.52);
+      const limp = 13 * Math.pow(Math.max(0, sin(t * 3.6)), 2) * (1 - run);
       prism(s, 0.817, 2.288, -4.061, 16, { turn: -19 - 28 * u });
-      pell(s, -0.714, y + 0.27 + 0.11 * Math.abs(sin(run * 18)), z, 178, {
-        bank: 11 * sin(t * 3) * (1 - run),
+      pell(s, -0.34, y + 0.28 + 0.16 * Math.abs(sin(run * 15)), z, 178, {
+        bank: limp,
         turn: -8,
       });
-      s.aim(-0.233, 1.291 + y * 0.698, z - 0.741, 4.227 + 1.083 * u, 52 - 30 * u, 11);
+      s.aim(-0.16, 1.26 + y * 0.68, z - 0.85, 4.18 + 0.65 * u, 42 - 24 * u, 13);
       break;
     }
     case 'bill': {
@@ -405,9 +433,10 @@ function prologue(s: StoryStage) {
       desk(s);
       s.put('core_socket_ring', 0, 0.946, 0, -23, 0.293);
       s.fx('dust', -0.093, 0.923, 0.068, 0.29, 0.32, 0.113);
-      const tag: Point = [0.524 + 0.061 * sin(t * 2), 1.196, 0];
-      span(s, [0.546, 1.95, -0.03], tag, steel, 0.006);
-      model(s, 'receipt', ...tag, 6, 0.438, 0, -7 * sin(t * 2));
+      // Ground the claim receipt on a brass desk spindle beside the Core rather than a ceiling wire.
+      s.box(0.51, 0.916, 0.02, 0.13, 0.022, 0.13, gold);
+      span(s, [0.51, 0.922, 0.02], [0.51, 1.19, 0.02], steel, 0.011);
+      model(s, 'receipt', 0.51, 1.06 + 0.014 * sin(t * 2), 0.025, 10, 0.52, -16, -4 * sin(t * 2));
       s.aim(0.118, 0.959, 0, 1.646 - 0.28 * u, -32 + 27 * u, 42 + 17 * u);
       break;
     }
@@ -415,14 +444,14 @@ function prologue(s: StoryStage) {
       s.water(0, 0.093, -10.5, 31, 14);
       s.fx('mist', -0.621, 0.121, -9.55, 4.83, 0.54, 1.4, 0.14);
       s.fx('steam', -3.628, 0.126, -10.381, 2.213, 0.66, 0.483);
-      pell(s, 0.651, 0.548, -1.822, 161, { turn: 31 * u, fan: 0.73 + 0.28 * u });
-      s.aim(-0.191, 2.144, -4.491, 7.813 - 1.338 * u, -13 + 23 * u, 6);
+      pell(s, 0.651, 0.9, -1.822, 161, { turn: 31 * u, fan: 0.73 + 0.28 * u });
+      s.aim(-0.191, 2.02, -4.491, 7.65 - 1.3 * u, -13 + 23 * u, 5);
       break;
     }
     case 'signature': {
       desk(s);
       model(s, 'receipt', 0, 0.924, 0, -13, 1, -90);
-      insertHand(s, 'hand', [0.174, 0.934, -0.037], [0.857, 1.186, -0.312], -67, -64);
+      insertHand(s, 'hand', [0.138, 0.934, 0.052], [0.82, 1.21, -0.24], -62, -64);
       s.fx('flash', -0.075, 0.961, 0.081 - 0.136 * u, 0.053, 0.41 + 0.34 * pulse(u, 0.526, 0.162));
       s.aim(-0.041, 0.949, 0.025, 0.556 - 0.089 * u, -11, 66 + 12 * u);
       break;
@@ -470,34 +499,37 @@ function hospital(s: StoryStage) {
       break;
     case 'flash-turn': {
       const x = -5 + 10 * u,
-        blink = 0.5 + 0.5 * sin(s.t * 8);
-      s.box(-3, 3.069, -1.437, 6.141, 0.369, 3.842, steel);
-      s.box(-4.5, 1.5, -1.442, 0.77, 3, 2, navy);
-      pell(s, -1.281, 3.433, 0.223, 28, { nod: 33, turn: 19 * u });
+        blink = Math.pow(0.5 + 0.5 * sin(s.t * 9), 3);
+      // Full elevated parking viaduct spanning across the alley with parapet rail and support columns.
+      s.box(-0.5, 3.069, -1.437, 16.5, 0.38, 3.842, steel);
+      s.box(-0.5, 3.55, 0.44, 16.5, 0.62, 0.16, navy);
+      s.box(-0.5, 3.88, 0.44, 16.5, 0.06, 0.2, cyan, 0.35);
+      for (const px of [-6.4, -1.4, 3.6]) s.box(px, 1.5, -1.442, 0.78, 3, 2, navy);
+      pell(s, -1.281, 3.45, 0.223, 28, { nod: 33, turn: 19 * u });
       bike(s, x, 0, 2.617 - 1.183 * u, 100, true, true, 8 * sin(s.u * 6));
       s.water(0, 0.082, 2.141, 17, 4.347);
       s.fx('spray', x - 0.641, 0.083, 2.757 - u, 0.229, 0.6, -0.245);
-      const light = local(-1.281, 3.433, 0.223, 28 + 12 * u)(0, 1.039, 0.474);
-      lightPath(s, light, [x + 1.211, 0.103, 2.401 - u], 0.044 + 0.067 * blink, 0.47 + 0.389 * blink);
-      s.fx('flash', x + 1.211, 0.139, 2.401 - u, 0.322, 0.411 * blink);
+      const light = local(-1.281, 3.45, 0.223, 28 + 12 * u)(0, 1.039, 0.474);
+      lightPath(s, light, [x + 1.211, 0.103, 2.401 - u], 0.026 + 0.092 * blink, 0.18 + 0.78 * blink);
+      s.fx('flash', x + 1.211, 0.139, 2.401 - u, 0.34, 0.14 + 0.62 * blink);
       s.aim(x * 0.54, 2.298, 0.993, 9.42 - 1.562 * u, 28 - 45 * u, 16 - 14 * u);
       break;
     }
     case 'touch-glass': {
       bedside(s);
       const close = ease(s.u, 0.245, 0.795);
-      const hand = move([0.549, 1.208, 0.885], [0.101, 0.966, 0.639], close);
+      const hand = move([0.54, 1.24, 0.87], [0.105, 1.055, 0.635], close);
       prism(s, 0.874, 0, 1.004, -109, { right: hand, nod: 25 });
-      insertHand(s, 'lavender', [0.098, 0.963, 0.633], [-0.281, 0.918, 0.438], 51, -87, 0.9);
-      if (close > 0.82) s.fx('flash', 0.106, 0.991, 0.66, 0.104, 4.782 * (close - 0.82));
-      s.aim(0.18, 1.019, 0.663, 2.348 - 1.59 * u, 31 - 16 * u, 17 + 16 * u);
+      insertHand(s, 'lavender', [0.098, 1.045, 0.625], [-0.24, 1.032, 0.442], 51, -87, 0.9);
+      if (close > 0.82) s.fx('flash', 0.106, 1.072, 0.65, 0.104, 4.782 * (close - 0.82));
+      s.aim(0.14, 1.068, 0.62, 2.34 - 1.54 * u, 31 - 16 * u, 19 + 14 * u);
       break;
     }
     case 'green-memory': {
       const z = -1.491 + 2.781 * u;
-      doors(s, 0, 0.156 + 1.193 * ease(s.u, 0.026, 0.583), true);
+      doors(s, 0, 0.38 + 1.32 * ease(s.u, 0.02, 0.56), true);
       pell(s, 0, 0.362, z, 0, {
-        fan: 0.37,
+        fan: 0.22 + 0.28 * ease(s.u, 0.45, 1),
         steady: true,
         left: [-0.24, 1.011, z + 0.695],
         right: [0.24, 1.011, z + 0.695],
@@ -516,7 +548,13 @@ function hospital(s: StoryStage) {
     }
     case 'clear-doors': {
       bedside(s, -4.061);
-      for (const d of sides) s.box(1.834 * d, 1.678, 0, 0.154, 3.344, 0.24, steel);
+      // Enclose Saint Orra's entrance with glass lobby walls and overhead canopy so Bed 12 sits inside the hospital.
+      s.box(0, 3.44, 0, 11.4, 0.34, 0.44, steel);
+      s.box(0, 3.24, 0.21, 11.2, 0.05, 0.05, cyan, 0.55);
+      for (const d of sides) {
+        s.box(1.834 * d, 1.678, 0, 0.154, 3.344, 0.24, steel);
+        model(s, 'glassWall', 3.92 * d, 1.62, 0);
+      }
       for (let j = 0; j < 4; j++) {
         const a = rad * (j * 90 + 13 + 58 * u),
           x = 1.49 * sin(a),
@@ -531,28 +569,27 @@ function hospital(s: StoryStage) {
 }
 function boardinghouse(s: StoryStage) {
   const u = ease(s.u);
-  if (s.art === 'detour' && s.u < 0.49) {
-    city(s);
-    s.put(home('recordSteps'), 0, 0, -5.31, 0, 1.02);
-    const z = 0.263 - s.u * 3.81;
-    prism(s, 0.521, Math.max(0, 0.08 - 0.535 * z), z, 179, { walk: -z, turn: 24 * (1 - u) });
-    s.aim(0, 1.249 + u * 0.671, z, 4.897, -26, 7);
-    return;
-  }
   if (s.art === 'detour') {
-    s.establish(46 + 17 * u, -27 + 21 * u, 31);
+    city(s);
+    s.put(home('westSteps'), 0, 0, -5.31, 0, 1.02);
+    lamp(s, -2.4, -0.8, 0.55);
+    const z = 0.45 - u * 3.2;
+    prism(s, 0.521, Math.max(0, 0.08 - 0.525 * z), z, 179, { walk: -z, turn: 20 * (1 - u) });
+    s.aim(0.15, 1.24 + u * 0.78, z - 0.4, 4.85 + 1.2 * u, -24 + 10 * u, 8 + 4 * u);
     return;
   }
   city(s);
   if (s.art === 'letter-hire') {
-    prism(s, 0.817, 0, 0.019, -62, { left: [0.182, 0.906, 0.029], nod: 24 });
+    const pass = ease(s.u, 0.22, 0.78);
+    const envPos = move([-0.24, 0.85, 0.12], [0.12, 0.93, 0.06], pass);
+    prism(s, 0.76, 0, 0.019, -62, { left: [envPos[0] + 0.1, envPos[1] + 0.01, envPos[2] - 0.02], nod: 24 });
     for (const d of sides)
-      person(s, d > 0 ? 'child' : 'runner', -0.714, 0, 0.389 * d, 64, {
+      person(s, d > 0 ? 'child' : 'runner', -0.68, 0, 0.36 * d, 64, {
         scale: 0.618,
-        right: [-0.271, 0.801, 0.102 * d],
+        right: d > 0 ? [envPos[0] - 0.08, envPos[1] - 0.01, envPos[2] + 0.02] : [-0.36, 0.76, -0.18],
       });
-    model(s, 'envelope', -0.194 + 0.202 * u, 0.824 + 0.057 * u, 0.119, 23, 1.49, -28);
-    s.aim(-0.126, 0.997, 0.023, 4.717 - 1.881 * u, 21 - 36 * u, 1 + 7 * u);
+    model(s, 'envelope', envPos[0], envPos[1], envPos[2], 23, 0.86, -24);
+    s.aim(-0.08, 0.98, 0.04, 4.15 - 1.55 * u, 21 - 36 * u, 2 + 7 * u);
     return;
   }
   if (s.art === 'fold-ear') {
@@ -561,8 +598,8 @@ function boardinghouse(s: StoryStage) {
     person(s, 'child', 0, 0.171, -0.663, 0, {
       scale: 0.682,
       nod: 24,
-      left: [-0.277 + 0.136 * u, 0.972, -0.03],
-      right: [0.29 - 0.111 * u, 0.971, -0.055],
+      left: [-0.17 - 0.15 * u, 0.96, -0.04 + 0.035 * sin(u * 9)],
+      right: [0.18 + 0.15 * u, 0.96, -0.05 - 0.035 * sin(u * 9)],
     });
     s.box(0, 0.921, 0, 0.678 - 0.298 * u, 0.011, 0.521 - 0.166 * u, paper);
     model(s, 'ear', 0, 0.927, -0.064, 0, size, -90, 17);
@@ -571,6 +608,7 @@ function boardinghouse(s: StoryStage) {
     return;
   }
   const drop = s.art === 'drop-ear';
+  const topHand: Point = [0.019, 3.054 + 0.098 + 1.166 * 0.678, 0.131];
   for (const floor of [0, 1]) {
     const y = 0.62 + floor * 2.434;
     s.box(0, y, -1.127, 6, 0.188, 2.827, steel);
@@ -578,18 +616,18 @@ function boardinghouse(s: StoryStage) {
     person(s, floor ? 'child' : 'runner', floor ? 0.364 : -0.38, y + 0.098, -0.341, floor ? -18 : 18, {
       scale: 0.678,
       nod: floor ? 24 : -25,
-      left: floor ? [0.019, y + 1.166, 0.131] : undefined,
-      right: floor ? undefined : [0.019, y + 1.166, 0.131],
+      left: floor ? topHand : undefined,
+      right: floor ? undefined : [0.019, y + 0.88, 0.131],
     });
   }
   if (drop) {
-    const y = 3.591 - 1.926 * u;
+    const y = 3.35 - 1.68 * u;
     model(s, 'ear', 0, y, 0.332, 13, 0.896, 0, 11 * sin(s.t * 3));
-    span(s, [0.022, 4.198, 0.171], [0, y + 0.371, 0.331], scarlet, 0.043);
-    s.aim(0, y, 0.18, 3.495, -21 + 12 * u, 2);
+    span(s, topHand, [0, y + 0.371, 0.331], scarlet, 0.043);
+    s.aim(0, y + 0.18, 0.18, 3.55, -21 + 12 * u, 3);
     return;
   }
-  s.aim(0, 2.91, -0.099, 6.729 - 1.121 * u, 14 - 26 * u, -14 + 7 * u);
+  s.aim(0, 2.25, -0.099, 6.45 - 1.05 * u, 14 - 24 * u, 2 + 4 * u);
 }
 
 function loading(s: StoryStage, x: number, z: number, full = true) {
@@ -611,11 +649,17 @@ function windowTap(s: StoryStage, withBottle: boolean, silent = true) {
     clamped: silent,
     calling: !silent,
     turn: -15 + 14 * sin(t * 2),
-    right: silent ? tip : [0.19, 0.73, -0.191],
+    right: silent ? tip : [0.19, 0.73 + 0.08 * Math.abs(sin(t * 4.5)), 0.14],
     point: silent,
   });
   model(s, 'window', 0, 0.016, 0.594, 0, 0.65);
-  if (withBottle) model(s, 'bottle', tip[0] + 0.074, tip[1] - 0.124, tip[2]);
+  // Symmetric glass doorway stiles and transom framing Rill cleanly from both +X and -X camera angles.
+  for (const sx of [-0.82, 1.02]) {
+    s.box(sx, 0.95, 0.594, 0.056, 1.84, 0.056, steel);
+    s.box(sx - Math.sign(sx) * 0.034, 0.95, 0.598, 0.012, 1.76, 0.008, cyan, 0.38);
+  }
+  s.box(0.1, 1.84, 0.594, 1.9, 0.052, 0.056, steel);
+  if (withBottle) model(s, 'bottle', tip[0] + 0.045, tip[1] - 0.115, tip[2], 0, 0.82);
   if (silent)
     for (let j = 0; j < 4; j++)
       s.fx('flash', 0.231 + 0.061 * j, 1.137 + 0.023 * sin(j), 0.596, 0.024, 0.121 + 0.495 * tap);
@@ -643,13 +687,15 @@ function pharmacy(s: StoryStage) {
     case 'night-bikes':
       s.water(0, 0.082, 0, 21, 4.643);
       s.put('latePharmacy', 0.541, 0, -5.651, 0, 3.192);
+      s.put('campaign_tower_glassbone_corner', -14, 0, -2, 32, 1.15);
+      // Two courier bikes share ONE five-window cold case (carried by the yellow bike).
       for (const d of sides) {
         const x = -8 + 15 * s.u + d * 0.961;
-        bike(s, x, 0, d * 1.14, 90, d > 0);
+        bike(s, x, 0, d * 1.14, 90, d > 0, d > 0);
         s.fx('trail', x - 2.22, 0.719, d * 1.14, 0.048, 0.65, 1.399, 0.023);
         s.fx('spray', x - 0.731, 0.106, d * 1.14, 0.154, 0.513, -0.394);
       }
-      s.aim(-4 + 8 * s.u, 0.876, 0, 6.237, -53 + 22 * u, 7);
+      s.aim(-3.8 + 7.6 * s.u, 0.9, -0.2, 5.65, -42 + 18 * u, 9);
       break;
     case '08':
     case 'mirror-return': {
@@ -657,16 +703,19 @@ function pharmacy(s: StoryStage) {
         progress = second ? u : ease(s.u, 0, 0.647);
       const x = -2.224 + 3.694 * progress;
       model(s, 'window', 0, 0, -0.271);
+      // Clear cyan glass reflection trim along the storefront mullions separates real Pell from her mirror image.
+      for (const mx of [-2.65, 0, 2.65]) s.box(mx, 2.28, -0.25, 0.045, 3.4, 0.03, cyan, 0.36);
       model(s, 'pharmacy', 0, 0, -3.746);
-      pell(s, x, 0.582, 1.024, 67, { turn: 21 * u, bank: 6 * sin(s.t * 2) });
-      pell(s, -x, 0.668, -1.563, -66, { bank: 4 });
-      s.fx('hologram', -x, 0.487, -1.211, 1.352, 0.478);
-      if (second) for (const d of sides) bike(s, 4.481 - 8 * s.u + d, 0, 3.348 + d * 0.738, -93, true);
+      pell(s, x, 0.582, 1.32, 67, { turn: 21 * u, bank: 6 * sin(s.t * 2) });
+      pell(s, -x, 0.668, -1.72, -66, { bank: 4 });
+      s.fx('hologram', -x, 0.487, -1.3, 1.55, 0.62);
+      // Matched yellow + blue bike pair sharing ONE cold case.
+      if (second) for (const d of sides) bike(s, 4.481 - 8 * s.u + d * 1.15, 0, 3.348 + d * 0.738, -93, d > 0, d > 0);
       s.aim(
         0.36 * x,
         second ? 1.094 : 1.326,
-        second ? 1.441 : 0,
-        second ? 7.448 : 6.291 - 1.096 * u,
+        second ? 1.441 : 0.1,
+        second ? 7.448 : 6.45 - 1.05 * u,
         second ? 19 : -19 + 27 * u,
         second ? 14 : 8
       );
@@ -746,12 +795,13 @@ function archive(s: StoryStage) {
 function remembered(s: StoryStage, x: number, z: number, k = 1) {
   for (const d of sides) model(s, 'green', x + d * 0.748 * k, 0, z, 0, k);
   s.put(home('fish'), x + 3.29 * k, 0, z, 0, 0.473 * k);
-  s.put(home('dog'), x + 3.147 * k, 0.031 * k, z + 1.516 * k, 0, 0.317 * k);
+  s.put(home('dog'), x + 3.147 * k, 0.031 * k, z + 1.1 * k, 0, 0.317 * k);
 }
 function phone(s: StoryStage, dispatch: boolean) {
   const u = ease(s.u),
     h = dispatch ? 1 : ease(s.u, 0.028, 0.298);
   const receiver: Point = [-0.359, 1.03 + 0.433 * h, 0.309 - 0.173 * h];
+  model(s, 'callbox', -0.62, 0, -0.12, 24);
   person(s, dispatch ? 'runner' : 'prism', 0, 0, 0, 13, {
     handset: true,
     left: receiver,
@@ -760,13 +810,14 @@ function phone(s: StoryStage, dispatch: boolean) {
   });
   s.put('auFilm_phone', ...receiver, 54, 1.125, 13, -9);
   model(s, 'cord', receiver[0] - 0.034, receiver[1] - 0.218, receiver[2] - 0.027);
+  span(s, [receiver[0] - 0.034, receiver[1] - 0.68, receiver[2] - 0.027], [-0.56, 1.16, 0.02], navy, 0.015, 0);
   for (let j = 0; j < 5; j++)
     s.box(
-      -0.347 + j * 0.041,
-      receiver[1] - 0.202,
-      0.24,
-      0.018,
-      0.022 + Math.abs(sin(s.time * 9 + j)) * 0.062,
+      receiver[0] - 0.08 + j * 0.036,
+      receiver[1] - 0.035,
+      receiver[2] + 0.07,
+      0.016,
+      0.02 + Math.abs(sin(s.time * 9 + j)) * 0.058,
       0.012,
       dispatch ? gold : cyan,
       0.74
@@ -775,7 +826,7 @@ function phone(s: StoryStage, dispatch: boolean) {
 }
 function index(s: StoryStage) {
   const u = ease(s.u);
-  city(s);
+  city(s, ['kept-ribs', 'licensed'].includes(s.art));
   switch (s.art) {
     case 'index-cart': {
       const z = -2.682 + 3.073 * u;
@@ -788,8 +839,10 @@ function index(s: StoryStage) {
     }
     case 'kept-ribs':
       archive(s);
-      model(s, 'rib', -0.057, 0.653 + 0.049 * sin(s.t * 1.84), 0, 57 * u);
-      person(s, 'asta', 0.796, 0, 0.022, -53, { left: [0.207, 1.056 + 0.231 * u, 0.047], nod: 15 - 23 * u });
+      s.box(-0.057, 0.32, 0, 0.34, 0.64, 0.34, steel);
+      s.box(-0.057, 0.65, 0, 0.24, 0.045, 0.24, gold);
+      model(s, 'rib', -0.057, 0.675, 0, 57 * u);
+      person(s, 'asta', 0.74, 0, 0.022, -53, { left: [0.07, 1.12 + 0.16 * u, 0.04], nod: 15 - 23 * u });
       s.aim(0.232, 1.354, 0.043, 3.417 - 1.784 * u, -41 + 27 * u, 8);
       break;
     case 'empty-ribs':
@@ -824,9 +877,9 @@ function index(s: StoryStage) {
       break;
   }
 }
-function card(s: StoryStage, x: number, y: number, z: number, price: boolean, turn = 0) {
-  model(s, 'cardStock', x, y, z, turn);
-  if (price) model(s, 'price', ...local(x, y, z, turn)(0, 0, 0.008), turn);
+function card(s: StoryStage, x: number, y: number, z: number, price: boolean, turn = 0, scale = 1) {
+  model(s, 'cardStock', x, y, z, turn, scale);
+  if (price) model(s, 'price', ...local(x, y, z, turn, scale)(0, 0, 0.008), turn, scale);
 }
 function ringline(s: StoryStage) {
   const u = ease(s.u);
@@ -834,26 +887,28 @@ function ringline(s: StoryStage) {
   switch (s.art) {
     case 'one-witness':
       lamp(s, -3.72, -6.37);
-      for (const d of sides) span(s, [1.541 + d * 0.702, 1, 0.031], [-3.38 + d * 0.702, 1, -6.23], steel, 0.123);
+      // Grounded railway track running beside Pell instead of floating mid-air bars.
+      for (const lane of [-1, 0, 1]) s.put('nineRails', -1.2 + lane * 6.2, 0.01, -3.1 - lane * 7.8, 38);
       pell(s, 1.32, 1.036, 0.267, -121, { right: [0.694, 2.004 + 0.167 * u, 0.092], turn: 22 * u });
-      s.aim(0.292 - 1.289 * u, 2.057, -0.78, 5.659 + 1.207 * u, 21 + 11 * u, 9);
+      s.aim(0.292 - 1.289 * u, 1.85, -0.78, 5.659 + 1.207 * u, 21 + 11 * u, 10);
       break;
     case 'freight-scale':
       train(s, -3, -4.337);
       s.box(0, 4.086 - 1.669 * u, -2.526, 13, 3.21, 0.191, steel);
       s.put('campaign_site_weighbridge', 0, 0, 0, 0, 0.688);
-      s.aim(0, 0.651, 0.051, 5.181 - 1.214 * u, 26 - 12 * u, 8);
+      s.aim(0, 0.94, 0.051, 5.65 - 1.15 * u, 24 - 12 * u, 8);
       break;
     case 'under-train':
-      train(s, -11 + 12 * u, -1.943, 2.552);
+      train(s, -11 + 12 * u, -1.943, 2.1);
+      s.box(0, 1.98, -1.943, 24, 0.16, 2.6, steel);
       for (const d of sides)
-        for (let j = 0; j < 6; j++) s.box((1.861 + j * 0.319) * d, 1.039, 1.279, 0.084, 2.071, 0.092, navy);
+        for (let j = 0; j < 6; j++) s.box((2.15 + j * 0.32) * d, 1.039, 1.279, 0.084, 2.071, 0.092, navy);
       bike(s, -0.961 + 1.379 * u, 0, -4.243 + 5.74 * s.u, 12);
-      person(s, 'saffron', -1.684, 0, 1.096, 105, {
-        right: [-1.168 + 0.181 * sin(s.t * 5), 1.853 + 0.061 * cos(s.t * 5), 1.486],
+      person(s, 'saffron', -1.42, 0, 0.95, 105, {
+        right: [-0.92 + 0.181 * sin(s.t * 5), 1.853 + 0.061 * cos(s.t * 5), 1.34],
         turn: 18 * u,
       });
-      s.aim(-0.276, 1.096, -0.356, 5.518 - 0.908 * u, 12, 7);
+      s.aim(-0.22, 1.24, -0.356, 5.65 - 0.9 * u, 10, 6);
       break;
     case '10': {
       const receive = ease(s.u, 0.107, 0.412),
@@ -904,10 +959,6 @@ function ringline(s: StoryStage) {
 }
 function memorial(s: StoryStage) {
   const u = ease(s.u);
-  if (s.art === 'south-lamp' && s.t > 2.54) {
-    s.establish(48 + 13 * u, 31 - 9 * u, 24);
-    return;
-  }
   city(s);
   if (s.art === 'steps-check') {
     const houses = ['westSteps', 'recordSteps', 'eastSteps', 'canalSteps'];
@@ -918,10 +969,10 @@ function memorial(s: StoryStage) {
     return;
   }
   if (s.art === 'south-lamp') {
-    lamp(s, -0.699, 0.12, 0.2 + u);
-    s.put(home('canalSteps'), 0.267, 0, -6.253);
-    s.fx('glow', 0.134, 0.096, 0.122, 0.642 + 1.45 * u, 0.38);
-    s.aim(0.015, 1.576, 0, 7.154 - 1.663 * u, -14, 6);
+    lamp(s, -0.699, 0.12, 0.25 + 1.1 * u);
+    model(s, 'stair', 0.48, 0, -2.25);
+    s.fx('glow', 0.134, 0.096, 0.122, 0.72 + 1.55 * u, 0.44);
+    s.aim(0.05, 1.65, -0.4, 6.2 + 2.4 * u, -16 + 10 * u, 6 + 4 * u);
     return;
   }
   const closing = s.art === 'shut-lid',
@@ -989,12 +1040,35 @@ function blackout(s: StoryStage) {
       bike(s, 5.309 - 4.437 * u, 0, -5.182 + 4.652 * u, -41, true);
       s.aim(0.671, 1.439, -0.716, 6.91 - 1.749 * u, -23 + 19 * u, 5);
       break;
-    case '11':
+    case '11': {
       s.night(0.623 - 0.419 * u);
-      s.put(site('switchboard'), -0.627, 0, -5.831, 0, 0.636);
-      pell(s, 0.041, 0.361, 0, 11, { signal: Math.max(1, Math.ceil(5 - u * 5)), bank: -4, nod: 15 * u });
+      // Animated dispatch board placed cleanly in front of mailWall; lamps go dark until ONE cyan lamp remains.
+      const bx = -0.58,
+        by = -0.15,
+        bz = -2.35,
+        bk = 0.88;
+      model(s, 'board', bx, by, bz, 0, bk);
+      const remaining = Math.max(1, Math.round(7 * (1 - ease(s.u, 0.04, 0.68))));
+      const slots: readonly (readonly [number, number])[] = [
+        [-1, 1],
+        [-2, 2],
+        [2, 2],
+        [0, 0],
+        [3, 1],
+        [-3, 1],
+        [1, 0],
+      ];
+      for (let i = 0; i < remaining; i++) {
+        const [col, row] = slots[i];
+        const lx = bx + col * 0.54 * bk,
+          ly = by + (1.24 + row * 0.7) * bk;
+        s.box(lx, ly, bz + 0.21, 0.22, 0.22, 0.04, i === 0 ? cyan : gold, i === 0 ? 1.15 : 0.78);
+        if (i === 0) s.fx('glow', lx, ly, bz + 0.27, 0.44, 0.72);
+      }
+      pell(s, 0.041, 0.361, 0, 11, { signal: Math.max(1, Math.ceil(5 - u * 4.6)), bank: -4, nod: 15 * u });
       s.aim(0.091, 1.079 - 0.183 * u, 0.296, 3.624 - 2.341 * u, -27 + 19 * u, 6);
       break;
+    }
     case 'confession':
       s.night(0.224);
       prism(s, 0.887, 0, -0.147, -52, { turn: -25 * u, nod: 8 });
@@ -1017,46 +1091,71 @@ function pool(s: StoryStage) {
   // During the plunge the lens is below the surface. On the deck the
   // waterline is at the couriers' toes, leaving the dry side of the tile visible.
   if (s.art === 'wet-runners') {
+    // Enclose left bathhouse wall behind the pool deck so no bare sky void shows above the curb.
+    s.box(-7.2, 2.6, -1.6, 0.22, 5.4, 14, [0.045, 0.135, 0.195], 0.06);
     s.water(0, 0.081, 2.719, 7.986, 5.208);
     s.fx('ripple', -0.219, 0.098, 0.617, 0.482, 0.553);
   } else {
     // The whole bathhouse is under the harbor here, including the deck.
-    s.water(0, 5.834, 0, 42, 40);
+    s.water(0, 5.834, 0, 56, 56);
     s.fx('mist', -0.329, 0.053, -1.381, 2.56, 0.233, 0.174);
     s.fx('bubbles', 1.627, 0.031, -2.612, 3.32, 0.62, 0.15);
   }
 }
-// Use Nim's hearing costume, with a floating pose that lets her feet trail.
-// The reflected tile stripes pass overhead before her cap clears the surface.
+// Use Nim's hearing costume, with a natural buoyant underwater descent so her
+// arms lift gently against water drag and her knees bend and trail organically.
 function descent(s: StoryStage, u: number) {
   const t = s.time,
-    yaw = -23 + 41 * u,
-    lean = 16 - 9 * u;
-  const hip = 1.129 + 2.804 * (1 - u);
-  const at = local(0.014, hip, 0, yaw);
-  s.put('bcFilm_nimBody', 0.014, hip, 0, yaw, 1, lean);
+    yaw = -20 + 36 * u,
+    lean = 22 - 24 * u,
+    sway = s.reduced ? 0 : 6.5 * sin(t * 1.45);
+  const hip = 1.2 + 2.72 * (1 - u);
+  const at = local(0.014 + (s.reduced ? 0 : 0.06 * sin(t * 1.2)), hip, 0, yaw);
+  s.put('bcFilm_nimBody', ...at(0, 0, 0), yaw, 1, lean, sway);
   s.put(
     'bcFilm_nimHead',
     ...at(0, 0.626 * cos(lean * rad), 0.626 * sin(lean * rad)),
-    yaw + 8 * sin(s.t),
+    yaw + (s.reduced ? 0 : 10 * sin(s.t * 1.3)),
     1,
-    lean - 11 * u,
-    -6 * u
+    lean - 14 * u,
+    -7 * u + sway * 0.6
   );
   for (const d of sides) {
-    const kick = 0.114 * d * sin(t * 2.871);
-    const knee = at(0.142 * d, -0.366, 0.083 + kick);
-    const toe = at(0.161 * d, -0.751, -0.115 + kick * 1.411);
+    // Soft trailing alternating leg bend as water buoys Nim during descent.
+    const phase = s.reduced ? d * 0.4 : t * 2.15 + (d > 0 ? 0 : 1.7);
+    const kick = 0.19 * sin(phase);
+    const bend = 0.18 + 0.08 * cos(phase);
+    const knee = at(0.155 * d, -0.34 + 0.05 * u, bend + kick * 0.65);
+    const toe = at(0.175 * d, -0.68 + 0.08 * u + 0.05 * cos(phase), -0.18 + kick * 1.35);
     span(s, at(0.111 * d, 0, 0), knee, 'bcFilm_humanThigh');
     span(s, knee, toe, 'bcFilm_humanCalf');
-    s.put('bcFilm_boot', ...toe, yaw, 1, 29 + kick * 66);
-    const elbow = at(d * 0.363, 0.144, 0.033 - kick);
-    const hand = at(d * (0.477 + 0.11 * u), -0.131 + 0.098 * u, 0.102 - kick);
-    span(s, at(0.201 * d, 0.413 * cos(lean * rad), 0.413 * sin(lean * rad)), elbow, 'bcFilm_nimArm');
+    s.put('bcFilm_boot', ...toe, yaw, 1, 44 + kick * 75, d * 6);
+    // Water drag lifts elbows and forearms gracefully outward and upward through the plunge.
+    const drift = s.reduced ? 0 : sin(t * 1.85 + d * 1.2);
+    const lift = ease(u, 0.05, 0.92);
+    const shoulder = at(0.201 * d, 0.413 * cos(lean * rad), 0.413 * sin(lean * rad));
+    const elbow = at(d * (0.39 + 0.09 * lift), 0.21 + 0.24 * lift + 0.055 * drift, 0.08 - 0.07 * drift);
+    const hand = at(
+      d * (0.54 + 0.15 * lift),
+      0.12 + 0.46 * lift + 0.095 * (s.reduced ? 0 : sin(t * 2.1 + d * 1.4)),
+      0.18 - 0.09 * drift
+    );
+    span(s, shoulder, elbow, 'bcFilm_nimArm');
     span(s, elbow, hand, 'bcFilm_nimForearm');
-    s.put(d > 0 ? 'bcFilm_skinHandR' : 'bcFilm_skinHand', ...hand, yaw, 1, 4, d * 17);
+    s.put(
+      d > 0 ? 'bcFilm_skinHandR' : 'bcFilm_skinHand',
+      ...hand,
+      yaw + d * 18,
+      1,
+      -18 - 28 * lift,
+      d * (28 + 26 * lift)
+    );
   }
-  s.fx('bubbles', 0.167, hip + 0.522, 0.173, Math.max(0.5, 5.811 - hip - 0.522), 0.92, 0.058);
+  // Multi-stream rising bubbles trailing off Nim's shoulders, cap and descent wake.
+  const rise = Math.max(0.5, 5.81 - hip - 0.35);
+  s.fx('bubbles', 0.18, hip + 0.48, 0.16, rise, 0.94, 0.065);
+  s.fx('bubbles', -0.22, hip + 0.24, -0.08, rise * 0.92, 0.72, 0.048, 0, 0, 3);
+  s.fx('bubbles', 0.04, hip - 0.15, 0.22, rise * 0.85, 0.58, 0.042, 0, 0, 7);
 }
 function baths(s: StoryStage) {
   const u = ease(s.u),
@@ -1080,9 +1179,11 @@ function baths(s: StoryStage) {
     return;
   }
   if (s.art === 'lit-turns') {
-    s.water(0, 4.217, 0, 27, 22);
-    s.fx('mist', -1.814, 0.131, -1.957, 3.619, 0.681, 0.575);
+    s.night(0.68);
+    s.water(0, 4.217, 0, 52, 48);
+    s.fx('mist', -1.814, 0.131, -1.957, 4.2, 0.72, 0.575);
     s.put('campaign_tower_glassbone_corner', 4, 0, -6, -46, 0.662);
+    s.put('campaign_tower_glassbone_block', -1.2, 0, -14.5, 8, 1.32);
     for (let j = 0; j < 15; j++) {
       const a = j * 0.124;
       const x = -5 + 5 * cos(a),
@@ -1128,9 +1229,10 @@ function baths(s: StoryStage) {
       s.aim(0.19, 1.382, 0.109, 3.923 - 0.761 * u, -21 + 34 * u, 7);
       break;
     case 'wet-runners':
-      for (let j = 0; j < 3; j++) queue(s, 0, 0, -1.39 - j * 0.857);
+      for (let j = 0; j < 3; j++)
+        queue(s, j % 2 ? 0.34 : -0.18, 0, -1.35 - j * 0.92, 6, { count: 4, spacing: 0.92, nod: 15, offset: j * 2 });
       prism(s, 0.219, 0, -0.308, 23, { nod: 17 * u });
-      s.aim(-1.202 + 1.932 * u, 1.01, -0.88, 6.321 - 1.448 * u, -53 + 28 * u, 7);
+      s.aim(-1.202 + 1.932 * u, 1.06, -0.88, 6.2 - 1.38 * u, -48 + 26 * u, 8);
       break;
     case 'nim-under':
       descent(s, u);
@@ -1138,18 +1240,19 @@ function baths(s: StoryStage) {
       s.aim(0.047, 3.98 - 2.756 * u, 0, 3.594, -11, -26 + 12 * u);
       break;
     case 'held-hand': {
-      const close = ease(s.u, 0.027, 0.462);
-      prism(s, -0.747, 0, 0, 73, { right: [-0.091, 1.042, 0.216] });
-      pell(s, 0.718, 0.396, 0, -67, { left: [0.283 - 0.333 * close, 1.071, 0.218], nod: 18 });
-      s.fx('bubbles', -0.059, 1.08, 0.231, 0.751, 0.822);
-      s.aim(-0.04, 1.053, 0.212, 0.811 + 0.559 * u, -13 + 29 * u, 18);
+      const close = ease(s.u, 0.04, 0.52);
+      prism(s, -0.71, 0, 0, 73, { right: [-0.072, 1.11, 0.215], nod: 14 });
+      pell(s, 0.69, 0.44, 0, -67, { left: [0.22 - 0.252 * close, 1.122, 0.225], nod: 18, fan: 0.68 });
+      s.fx('bubbles', -0.055, 1.155, 0.245, 0.85, 0.84);
+      // Frame tightly on the clasped hands and both connected forearms rather than Tactician's knees.
+      s.aim(-0.04, 1.135, 0.215, 0.69 + 0.34 * u, -10 + 22 * u, 7 + 3 * u);
       break;
     }
   }
 }
 function recovery(s: StoryStage) {
   const u = ease(s.u);
-  city(s);
+  city(s, ['directions', 'clean-stack', 'miner-thanks'].includes(s.art));
   switch (s.art) {
     case 'directions':
     case 'forget': {
@@ -1191,8 +1294,8 @@ function recovery(s: StoryStage) {
       break;
     case 'keep-years':
       train(s, 1.141, -3.226);
-      queue(s, -1.549, 0, -0.611);
-      queue(s, 1.972, 0, -0.601);
+      queue(s, -1.95, 0, -0.78, 8, { count: 3, spacing: 0.84, vote: s.u, offset: 1 });
+      queue(s, 2.15, 0, -0.78, -8, { count: 3, spacing: 0.84, vote: s.u, offset: 3 });
       for (let i = -2; i <= 2; i++) {
         const x = i * 0.904;
         person(s, i === 0 ? 'prism' : i % 2 ? 'runner' : 'asta', x, 0, 0.477, i * 9, {
@@ -1231,10 +1334,6 @@ function photograph(s: StoryStage, x: number, y: number, z: number, k: number) {
 }
 function outing(s: StoryStage) {
   const u = ease(s.u);
-  if (s.art === 'last-commute' && s.t < 2.439) {
-    s.establish(58 - 12 * u, -25 + 33 * u, 35 - 8 * u);
-    return;
-  }
   city(s, true);
   if (s.art === 'shoe-box' || s.art === 'dog-move') {
     desk(s);
@@ -1250,7 +1349,7 @@ function outing(s: StoryStage) {
     const x = -0.471 + 0.977 * ease(s.u, 0.128, 0.789),
       y = 1.036 + 0.181 * sin(u * Math.PI);
     s.put(home('dog'), x, y, 0.196, 0, 0.087, -86);
-    insertHand(s, 'hand', [x, y + 0.031, 0.141], [x - 0.07, 1.642, -1.372], 0, -38);
+    insertHand(s, 'roseHand', [x, y + 0.031, 0.141], [x - 0.07, 1.642, -1.372], 0, -38);
     s.aim(x * 0.51, 1.017, 0.156, 1.818 - 0.692 * u, -8 + 13 * u, 69);
     return;
   }
@@ -1259,6 +1358,7 @@ function outing(s: StoryStage) {
     walk = s.art === 'dog-paper';
   s.box(0, 2.332, -2.548, 11, 4.658, 0.102, steel);
   s.put('hologramProjectorPad', -2.186, 0, 0.82, 172, 0.562);
+  if (s.art === 'last-commute') s.fx('glow', -2.186, 0.38, 0.82, 0.45, 0.25 + 0.55 * u);
   if (project) {
     prism(s, -2.834, 0, 0.892, 68, { right: [-2.216, 0.833 + 0.351 * sin(u * Math.PI), 0.841], nod: 22 });
     model(s, 'receipt', -2.209, 0.888 + 0.346 * sin(u * Math.PI), 0.812, 17, 0.716);
@@ -1274,23 +1374,24 @@ function outing(s: StoryStage) {
   }
   if (!project) {
     const x = walk ? -2.154 + 4.726 * s.u : 0;
-    person(s, 'asta', x, 0, -0.586, walk ? 81 : 167, {
+    const zWalk = walk ? 0.26 : -0.586;
+    person(s, 'asta', x, 0, zWalk, walk ? 81 : 167, {
       walk: walk ? x : undefined,
       turn: fork ? 34 - 77 * u : 7,
-      right: [x + 0.378, 1.122, -0.713],
+      right: [x + 0.378, 1.122, zWalk - 0.12],
     });
-    model(s, 'newsprint', x + 0.423, 1.159, -0.713, 15, 1, 12, 8);
+    model(s, 'newsprint', x + 0.423, 1.159, zWalk - 0.12, 15, 1, 12, 8);
     if (walk) lamp(s, 2.617, -1.311);
   }
   if (fork) s.aim(0, 1.708, -1.563, 8.719 - 0.798 * u, 14 - 28 * u, 11);
   else if (project) s.aim(-1.228, 1.496, -0.54, 6.263 - 1.341 * u, -31 + 27 * u, 27);
-  else if (walk) s.aim(-1.497 + 3.471 * u, 1.122, -0.816, 4.423, -17, 9);
-  else s.aim(-0.762, 1.129, -0.438, 6.367 - 2.27 * u, -22, 13);
+  else if (walk) s.aim(-1.45 + 3.4 * u, 1.15, -0.35, 4.95, -15, 9);
+  else s.aim(-0.762, 1.129, -0.438, 6.5 - 2.35 * u, -22 + 8 * u, 13);
 }
 function freightOffice(s: StoryStage) {
   const u = ease(s.u),
     t = s.t;
-  city(s);
+  city(s, s.art !== 'focus-card');
   switch (s.art) {
     case 'tik-locker':
     case '12': {
@@ -1301,11 +1402,11 @@ function freightOffice(s: StoryStage) {
       if (waiting) {
         const z = 2.811 - 5.181 * u,
           h = 0.21 + Math.max(0, (z + 1.689) * 0.533);
-        pell(s, -0.29, h, z, 179, { turn: -99 * pulse(s.u, 0.284, 0.241), fan: 0.741, nod: 7 });
+        pell(s, -0.29, h, z, 179, { turn: -99 * pulse(s.u, 0.284, 0.241), fan: 0.44, nod: 7 });
         s.aim(-0.243, h + 0.946, z - 0.213, 4.677, -27 + 24 * u, 29);
       } else {
-        tik(s, -0.427, 2.64, 3.237, -138, 0.613, { nod: u * 0.37, reach: 0.829, curl: u, look: 23 * u });
-        s.aim(-0.163, 3.047, 2.803, 4.978 - 1.447 * u, -39 + 23 * u, 29);
+        tik(s, -0.38, 2.86, 2.94, -138, 0.613, { nod: u * 0.37, reach: 0.829, curl: u, look: 23 * u });
+        s.aim(-0.163, 3.12, 2.68, 4.978 - 1.447 * u, -39 + 23 * u, 29);
       }
       break;
     }
@@ -1317,10 +1418,10 @@ function freightOffice(s: StoryStage) {
       break;
     case 'prices':
       model(s, 'steel', 0, 0, -0.2);
-      prism(s, -0.603, 0, 0.64, 143, { right: [-0.136, 1.07, 0.174], nod: 17 });
-      card(s, -0.041, 1.047, 0.116, true, -16);
+      prism(s, -0.603, 0, 0.64, 143, { right: [-0.145, 1.07, 0.174], nod: 17 });
+      card(s, -0.055, 1.055, 0.138, true, -16, 0.72);
       s.fx('glow', 0.038, 1.262, -0.052, 0.166, 0.261 + 0.427 * Math.abs(sin(8 * t)));
-      s.aim(-0.121, 1.143, 0.112, 1.513 - 0.696 * u, -51 + 14 * u, 6);
+      s.aim(-0.121, 1.143, 0.112, 1.48 - 0.66 * u, -51 + 14 * u, 6);
       break;
     case 'let-in': {
       desk(s, 0, 0, -2.357);
@@ -1334,7 +1435,7 @@ function freightOffice(s: StoryStage) {
       pell(s, -0.146 + 0.182 * step, 0.389, z, 11 * step, {
         turn: 18 - 39 * u,
         right: [blend(0.169 + 1.411 * opening, 0.526, release), 1.117, blend(-0.191, z + 0.411, release)],
-        fan: 0.617 + 0.283 * step,
+        fan: 0.36 + 0.38 * step,
       });
       s.aim(0.19, 1.375, 0.088, 4.429 - 1.341 * u, -29 + 18 * u, 9);
       break;
@@ -1342,7 +1443,13 @@ function freightOffice(s: StoryStage) {
     case 'turning':
       desk(s, 0, 0, -0.941);
       s.box(0, 0.026, 0.155, 1.121, 0.047, 0.834, navy);
-      for (let i = -4; i <= 4; i++) s.box(i * 0.094, 0.614, -0.349, 0.017, 0.733, 0.021, steel);
+      // Wire clerk's basket frame suspended beneath the desk above the pool of grease.
+      for (let i = -4; i <= 4; i++) s.box(i * 0.094, 0.72, -0.349, 0.016, 0.36, 0.018, steel);
+      for (const yBar of [0.54, 0.68, 0.86]) s.box(0, yBar, -0.349, 0.78, 0.018, 0.02, steel);
+      for (const d of sides) {
+        s.box(d * 0.39, 0.72, -0.5, 0.018, 0.36, 0.32, steel);
+        s.box(0, 0.54, -0.349 - 0.14 * (d + 1), 0.78, 0.016, 0.018, steel);
+      }
       s.put('singularity_core', 0, -0.008, 0.137, 29 * t, 0.38);
       s.fx('glow', 0, 0.331, 0.194, 0.344, 0.353);
       s.aim(0.061, 0.347, 0.118, 2.044 - 1.212 * u, -39 + 52 * u, 7);
@@ -1365,10 +1472,6 @@ function receiver(s: StoryStage, h: number) {
   s.put('zFilm_case', 0, h - 0.184, 0);
 }
 function signalRoad(s: StoryStage) {
-  if (s.art === 'city-signal' && s.t > 3.623) {
-    s.establish(42 + 12 * (s.t - 3.623), -17 + 6 * (s.t - 3.623), 29);
-    return;
-  }
   const u = ease(s.u);
   city(s);
   switch (s.art) {
@@ -1382,17 +1485,17 @@ function signalRoad(s: StoryStage) {
         right: [0.491, y + 0.146, -0.183],
         nod: 24 - 31 * lift,
       });
-      for (let j = -2; j <= 2; j++) {
+      for (let j = -3; j <= 3; j++) {
         if (j === 0) continue;
         const h = 2.157 + 0.564 * cos(j * 3),
-          a = ease(s.u, 0.164 + Math.abs(j) * 0.098, 0.355 + Math.abs(j) * 0.149);
-        s.put('campaign_site_streetEye', j * 3.144, 0, -4.612, 0, h / 3.69);
+          a = ease(s.u, 0.164 + Math.abs(j) * 0.085, 0.38 + Math.abs(j) * 0.14);
+        s.put('campaign_site_streetEye', j * 2.85, 0, -4.612 - Math.abs(j) * 0.55, 0, h / 3.69);
         if (a > 0 && a < 1) {
-          s.fx('ripple', j * 3.144, h, -4.612, 1.342 * a + 0.018, 1 - a);
-          s.fx('flash', j * 3.144, h, -4.328, 0.598, 1 - a);
+          s.fx('ripple', j * 2.85, h, -4.612 - Math.abs(j) * 0.55, 1.45 * a + 0.02, 1 - a);
+          s.fx('flash', j * 2.85, h, -4.328 - Math.abs(j) * 0.55, 0.62, 1 - a);
         }
       }
-      s.aim(0, 1.131 + 0.601 * u, 0, 3.077 + 4.861 * u, -12 + 21 * u, 9);
+      s.aim(0, 1.18 + 0.82 * u, -0.6 * u, 3.1 + 6.4 * u, -12 + 24 * u, 9 + 14 * u);
       break;
     }
     case 'open-doors': {
@@ -1400,11 +1503,11 @@ function signalRoad(s: StoryStage) {
       let reach = 0.226;
       for (let j = 0; j < 4; j++) {
         const at = -5 + 2.317 * j;
-        doors(s, at, 1.238 * ease(z, at - 1.349, at - 0.363));
+        doors(s, at, 1.32 * ease(z, at - 1.65, at - 0.55));
         reach += 0.522 * pulse(z, at - 0.623, 0.685);
         s.box(0, 0.023, at, 2.472, 0.033, 0.058, cyan, 0.274);
       }
-      pell(s, 0, 0.46, z, 0, { left: [-reach, 1.195, z + 0.36], right: [reach, 1.195, z + 0.36], fan: 0.626 });
+      pell(s, 0, 0.46, z, 0, { left: [-reach, 1.195, z + 0.36], right: [reach, 1.195, z + 0.36], fan: 0.38 });
       s.aim(0, 1.336, z, 3.611, 174 + 11 * u, 9);
       break;
     }
@@ -1420,15 +1523,15 @@ function signalRoad(s: StoryStage) {
         nod: 13 - 18 * u,
       });
       if (book) {
-        pell(s, 1.331, 0.469, 0.186, -39, { left: [0.714, 1.017, 0.592], nod: 16 });
-        model(s, 'receipt', 0.633, 1.035, 0.677, 0, 1.182, -74);
-        s.aim(0.411, 1.167, 0.218, 4.412 - 1.217 * u, -13, 18);
+        pell(s, 1.331, 0.469, 0.186, -39, { left: [0.74, 1.18, 0.54], nod: 16 });
+        model(s, 'receipt', 0.69, 1.19, 0.57, -12, 0.98, -70);
+        s.aim(0.411, 1.18, 0.218, 4.412 - 1.217 * u, -13, 18);
       } else s.aim(0.016, 0.944, -0.097, 3.334 - 1.517 * u, 19 + 16 * u, 21);
       break;
     }
     case 'last-sign': {
       desk(s);
-      pell(s, 0.274, 0.572, -1.276, -15, { nod: 31 - 11 * u });
+      pell(s, 0.274, 0.572, -1.276, -15, { nod: 26 - 10 * u });
       s.put('ibFilm_ledger', -0.353, 0.901, 0, 0, 0.776);
       const pen = (q: number): Point => [-0.265 + 0.432 * q, 0.987, 0.048 + 0.068 * sin(q * 9)];
       const progress = ease(s.u, 0.147, 0.794);
@@ -1437,7 +1540,7 @@ function signalRoad(s: StoryStage) {
       const tip = pen(progress);
       s.put('ibFilm_pencil', ...tip, 0, 1.182, 21, -35);
       insertHand(s, 'hand', [tip[0] + 0.063, 1.069, tip[2] + 0.036], [1.512, 1.137, 1.446], -125, -80);
-      s.aim(0.031, 0.985 + 0.316 * u, -0.064, 1.461 + 0.698 * u, -15, 36 - 17 * u);
+      s.aim(0.031, 1.12 + 0.22 * u, -0.14, 1.65 + 0.55 * u, -15, 24 - 11 * u);
       break;
     }
   }
@@ -1479,17 +1582,26 @@ function lift(s: StoryStage) {
       span(s, [0.577 - 0.406 * u, 1.165, -0.176], [0.266 - 0.406 * u, 1.086, -0.212], gold, 0.024);
       s.aim(-0.077, 1.302, -0.341, 3.477 - 1.519 * u, 21 - 36 * u, 12);
       break;
-    case 'z-fruit-shop':
+    case 'z-fruit-shop': {
       s.put('alleyFruitArcade', 0.341, 0, -2.126, 0, 2.061);
       s.fx('hologram', 0.341, 0.071, -1.288, 3.642, 0.583);
       s.put('hologramProjectorPad', -2.849, 0, 1.738, 133, 0.573);
-      for (let i = -1; i <= 1; i++)
-        person(s, 'asta', i * 0.838 - 0.522, 0, 0.793 + 0.134 * i, 147 + i * 11, {
-          turn: 12 * sin(i + s.t),
-          nod: -12 * u,
+      const trio: readonly (readonly [Role, number, number])[] = [
+        ['asta', 0.95, 0.12],
+        ['runner', 1.02, -0.06],
+        ['asta', 0.92, 0.22],
+      ];
+      for (let i = -1; i <= 1; i++) {
+        const [who, scale, dz] = trio[i + 1];
+        person(s, who, i * 0.92 - 0.5, 0, 0.79 + dz, 147 + i * 14, {
+          scale,
+          turn: 12 * sin(i * 1.4 + s.t),
+          nod: -10 * u + 3 * i,
         });
+      }
       s.aim(0.032, 1.666, -0.241, 6.831 - 1.486 * u, 42 - 27 * u, 17);
       break;
+    }
     case 'z-price-check':
       phone(s, true);
       break;
@@ -1519,7 +1631,7 @@ function lift(s: StoryStage) {
     case 'z-stamp-racks':
     case 'z-stamp-chart': {
       const racks = s.art === 'z-stamp-racks',
-        z = -1.721 + 5.228 * ease(s.u, 0, 0.588);
+        z = -1.721 + 5.6 * ease(s.u, 0, 0.54);
       s.put('zFilm_car', 0, 0, -1.817);
       if (racks) {
         model(s, 'cart', -1.479, 0.045, z + 1.021, 0, 0.716);
@@ -1528,22 +1640,23 @@ function lift(s: StoryStage) {
       person(s, racks ? 'asta' : 'runner', racks ? -1.518 : -1.022, 0.058, z, 5, { walk: z });
       if (!racks)
         for (let i = -1; i <= 1; i++) span(s, [-0.79, 1.798, z], [-0.813 + i * 0.09, 0.287, z + 0.397], steel, 0.04, 0);
+      // Drive the rubber stamp squarely onto the receipt seal (x=0.161) while Pell's other hand steadies the right edge.
       const down = pulse(s.u, 0.771, 0.166),
-        y = 1.287 - 0.265 * down;
+        y = 1.24 - 0.246 * down;
       pell(s, 0.486, 0.592, -0.714, -16, {
         steady: true,
         nod: 14 + 11 * down,
-        left: [0.176, 1.008, -0.127],
-        right: [0.354, y + 0.073, -0.094],
+        left: [0.162, y + 0.145, -0.112],
+        right: [0.415, 1.006, -0.115],
       });
       desk(s, 1.034, 0.172, 0, 0.9);
       model(s, 'receipt', 0.257, 0.989, -0.112, 0, 1, -90);
-      s.put('ibFilm_stamp', 0.311, y - 0.011, -0.079, 0, 0.821);
+      s.put('ibFilm_stamp', 0.162, y, -0.112, 0, 0.821);
       s.aim(
-        -0.357 + 0.622 * u,
-        1.223 - 0.203 * u,
-        -0.145,
-        5.163 - 4.093 * ease(s.u, 0.213, 0.71),
+        -0.357 + 0.6 * u,
+        1.223 - 0.18 * u,
+        -0.135,
+        5.163 - 3.95 * ease(s.u, 0.213, 0.71),
         racks ? -19 : 17,
         13 + 22 * u
       );
@@ -1592,15 +1705,20 @@ function practice(s: StoryStage, keysY: number) {
   const off = ease(t, 26.476, 27.674) * (1 - ease(attempt, -1.028, -0.138));
   const finger: Point = [
     (note - 6.5) * 0.064 + 0.0155,
-    keysY + 0.077 + 0.034 * black + rise - 0.027 * strike + 0.241 * off,
-    0.681 - 0.122 * black - 0.073 * off,
+    keysY + 0.077 + 0.034 * black + rise - 0.027 * strike + 0.175 * off,
+    0.681 - 0.122 * black - 0.17 * off,
   ];
   const stay = ease(t, 33.546, 34.786) * (1 - ease(t, 38.316, 39.344)),
     switchOff = pulse(t, 39.216, 0.598);
   const stand = ease(t, 33.34, 34.39) * (1 - ease(t, 36.531, 38.007));
-  const sleeve: Point = [0.588, 0.769 + 0.252 * stand, 0.179];
-  const right = move(move([0.319, keysY + 0.168 + 0.246 * off, 0.647], sleeve, stay), [0.144, 0.599, 0.512], switchOff);
+  const sleeve: Point = [0.76, 0.83 + 0.23 * stand, 0.16];
+  const rightIdle: Point = [0.34, keysY + 0.115 + 0.165 * off, 0.64 - 0.15 * off];
   const risePell = keysY - 0.248;
+  const right = move(
+    move(rightIdle, [sleeve[0] - 0.04, sleeve[1], sleeve[2] + 0.03], stay),
+    [0.141, risePell + 0.588, 0.452],
+    switchOff
+  );
   pell(s, 0, risePell, 0, 0, {
     steady: true,
     left: finger,
@@ -1608,18 +1726,20 @@ function practice(s: StoryStage, keysY: number) {
     point: true,
     nod: 18 - 13 * off - 11 * ease(attempt, 5.253, 6.446),
     turn: 41 * stay,
-    fan: 0.548 + 0.166 * ease(attempt, 5.319, 6.066),
+    fan: 0.45 + 0.18 * ease(attempt, 5.319, 6.066),
     signal: t > 39.28 ? 0 : 5,
   });
-  person(s, 'teacher', 1.086, 0, -0.261, -41, { seated: 1 - 0.712 * stand, left: sleeve, nod: 21, turn: 17 * stay });
-  s.put(site('streetCase'), 1.086, 0, -0.261, -41, 0.371);
-  s.put(site('streetCase'), 1.086, 0.216, -0.261, -41, 0.371);
+  person(s, 'teacher', 1.24, 0, -0.261, -44, { seated: 1 - 0.712 * stand, left: sleeve, nod: 21, turn: 17 * stay });
+  s.put(site('streetCase'), 1.24, 0, -0.261, -44, 0.371);
+  s.put(site('streetCase'), 1.24, 0.216, -0.261, -44, 0.371);
   // Pell folds two blue supports out of the bottom of the shell to form her lap.
   for (const d of sides) {
     span(s, [0.116 * d, risePell + 0.178, 0.022], [0.223 * d, risePell + 0.116, 0.62], 'blueArm');
     s.box(0.223 * d, risePell + 0.173, 0.616, 0.093, 0.062, 0.159, steel);
   }
-  s.box(0.141, risePell + 0.563, 0.471, 0.042, 0.089, 0.071, steel, 0, 0, 0, t > 39.28 ? -24 : 21);
+  // Recessed link switch mounted flush on the brass relay housing face (z=0.421).
+  s.box(0.141, risePell + 0.588, 0.419, 0.072, 0.118, 0.022, steel);
+  s.box(0.141, risePell + 0.588, 0.432, 0.032, 0.068, 0.028, navy, 0, 0, 0, t > 39.28 ? -28 : 24);
   if (linked) {
     for (const d of sides) {
       const tip = d < 0 ? finger : right;
@@ -1634,34 +1754,30 @@ function tutor(s: StoryStage, ferry: boolean) {
     z = 1.67 - d;
   if (ferry) s.put('zFilm_car', 0, 0, -4.747);
   else s.put(site('saintOrra'), 0, 0, -10.91, 0, 0.676);
+  const bob = 0.026 * Math.abs(cos((d * Math.PI) / 0.58));
   person(s, 'teacher', 0, 0.067, z, 180, { walk: d, turn: 21 * sin(s.t) });
-  model(s, 'portable', 0, 1.292 + 0.026 * Math.abs(cos((d * Math.PI) / 0.58)), z + 0.276, 0, 1, 90, -7);
-  span(s, [-0.247, 0.912, z + 0.211], [0.236, 1.473, z + 0.201], navy, 0.057, 0);
+  model(s, 'portable', 0, 1.292 + bob, z + 0.276, 0, 1, 90, -7);
+  // Dual shoulder harness straps visibly carrying the portable keyboard on her back.
+  for (const side of sides) {
+    span(s, [side * 0.22, 1.44 + bob, z + 0.24], [side * 0.19, 1.47 + bob, z - 0.06], navy, 0.044, 0);
+    span(s, [side * 0.22, 1.04 + bob, z + 0.24], [side * 0.19, 1.47 + bob, z - 0.06], navy, 0.038, 0);
+  }
   s.aim(0, 1.251, z, 4.724 - 2.412 * ease(s.u), ferry ? 26 : -17, 12);
 }
 function fee(s: StoryStage) {
   const u = ease(s.u),
     carbon = s.art === 'z-carbon';
   const amount = ease(s.u, 0.227, 0.834);
-  const x = carbon ? 0.471 - 0.471 * amount : 0.681 - 0.464 * amount;
-  card(s, -0.162, 1.137, 0.091, true);
-  card(s, x - 0.162, carbon ? 1.168 : 1.428, 0.129, true);
+  const x = carbon ? 0.44 - 0.44 * amount : 0.62 - 0.42 * amount;
+  // Frame both Tactician and Teacher clearly in both branches with matching scaled cards.
+  card(s, -0.17, 1.16, 0.09, true, 0, 0.82);
+  card(s, x - 0.17, carbon ? 1.19 : 1.38, 0.13, true, 0, 0.82);
+  person(s, 'teacher', 0.761, 0, -0.194, -31, { left: [x - 0.03, carbon ? 1.18 : 1.35, 0.16], nod: 17 });
+  prism(s, -0.783, 0, -0.108, 33, { right: [-0.33, 1.15, 0.115], left: [-0.27, 1.33, 0.13], nod: 14 });
   if (!carbon) {
-    person(s, 'teacher', 0.761, 0, -0.194, -31, { left: [x - 0.012, 1.36, 0.165], nod: 17 });
-    prism(s, -0.783, 0, -0.108, 33, { right: [-0.348, 1.132, 0.119], left: [-0.269, 1.359, 0.132], nod: 14 });
-    s.aim(0.033, 1.319, 0.017, 3.891 - 2.833 * u, 14 - 12 * u, 7);
+    s.aim(0.02, 1.29, 0.02, 3.65 - 2.45 * u, 14 - 12 * u, 7);
   } else {
-    insertHand(
-      s,
-      'roseHand',
-      [x + 0.039, 1.119 + 0.284 * ease(s.u, 0.769, 1), 0.142],
-      [1.244, 1.593, 0.041],
-      -83,
-      -68,
-      0.91
-    );
-    s.box(0.017, 1.131, 0.045, 1.112, 0.429, 0.047, navy);
-    s.aim(0.039 - 0.186 * u, 1.143, 0.108, 1.17 - 0.564 * u, -21 + 18 * u, 4);
+    s.aim(-0.04 + 0.08 * (1 - amount), 1.2, 0.06, 2.95 - 1.78 * u, -24 + 20 * u, 6);
   }
 }
 function lesson(s: StoryStage) {
@@ -1700,8 +1816,19 @@ function lesson(s: StoryStage) {
   if (listeners) {
     s.box(0, 0.24, -3.597, 8, 0.498, 1, steel);
     model(s, 'window', 0, 0, -2.9, 0, 1.48);
-    for (const d of sides) queue(s, 2.361 * d, 0.497, -3.611, -d * 8);
-    for (const d of sides) person(s, 'runner', 0.402 * d, 0.497, -3.356, -11 * d, { turn: -19 * d * u, nod: 23 * u });
+    for (const d of sides) {
+      queue(s, 2.42 * d, 0.497, -3.62, -d * 10, { count: 3, spacing: 0.9, nod: 8 * u, offset: d > 0 ? 2 : 0 });
+      const rx = 0.52 * d,
+        rz = -3.36 + (d > 0 ? 0.06 : -0.06),
+        ryaw = -11 * d;
+      const at = local(rx, 0.497, rz, ryaw, 1);
+      person(s, 'runner', rx, 0.497, rz, ryaw, {
+        turn: -19 * d * u,
+        nod: 23 * u,
+        left: at(-0.24, 0.61, 0.09),
+        right: at(0.24, 0.61, 0.09),
+      });
+    }
   }
   if (listeners && s.time > 19.77) {
     // Cut outside to show the queue recognise the tune after the G damps.
@@ -1741,19 +1868,20 @@ function lesson(s: StoryStage) {
       break;
     }
     case 'z-hold-sleeve':
-    case 'z-stay':
-      {
-        const switchOff = ease(s.time, 37.941, 39.241);
-        s.aim(
-          0.568 - 0.372 * switchOff,
-          0.973 - 0.194 * ease(s.time, 36.531, 38.004) - 0.152 * switchOff,
-          0.202 + 0.217 * switchOff,
-          2.491 - 1.639 * ease(s.time, 33.217, 35.249),
-          -28 + 36 * u,
-          16
-        );
-      }
+    case 'z-stay': {
+      const switchOff = ease(s.time, 37.941, 39.241);
+      const grip = ease(s.time, 33.217, 35.249);
+      // Pull camera back ~30% and angle front-right so Pell's forearm stays clear of the lens during the sleeve catch.
+      s.aim(
+        0.52 - 0.35 * switchOff,
+        0.94 - 0.14 * ease(s.time, 36.531, 38.004) - 0.18 * switchOff,
+        0.18 + 0.24 * switchOff,
+        2.78 - 1.08 * grip - 0.42 * switchOff,
+        -14 + 26 * u,
+        13 - 4 * switchOff
+      );
       break;
+    }
     case 'z-try':
     case 'z-right-note':
     case 'z-out-loud':
@@ -1764,9 +1892,9 @@ function lesson(s: StoryStage) {
         0.036,
         0.416 + 0.391 * linger,
         0.632 - 0.332 * linger,
-        (profile ? 1.116 : 0.674) + 1.626 * linger,
-        profile ? 47 - 19 * linger : -16 + 31 * linger,
-        22 - 12 * linger
+        (profile ? 1.48 : 0.78) + 1.45 * linger,
+        profile ? 28 - 14 * linger : -16 + 31 * linger,
+        profile ? 31 - 15 * linger : 24 - 12 * linger
       );
       break;
     }

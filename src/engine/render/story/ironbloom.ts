@@ -387,10 +387,10 @@ function chalk(s: StoryStage, x: number, z: number, progress = 1) {
     if (!f) continue;
     const cx = x + d * 0.292;
     for (const a of sides) {
-      s.box(cx + a * 0.239, 0.018, z + 0.365 * (1 - f), 0.024, 0.014, 0.73 * f, ivory, 0.16);
-      s.box(cx, 0.018, z + a * 0.355, 0.46 * f, 0.014, 0.024, ivory, 0.16);
+      s.box(cx + a * 0.239, 0.028, z + 0.365 * (1 - f), 0.048, 0.018, 0.74 * f, ivory, 0.34);
+      s.box(cx, 0.028, z + a * 0.355, 0.48 * f, 0.018, 0.048, ivory, 0.34);
     }
-    for (let i = -1; i <= 1; i++) s.box(cx + 0.119 * i, 0.019, z + 0.224, 0.053 * f, 0.011, 0.206, ivory, 0.09);
+    for (let i = -1; i <= 1; i++) s.box(cx + 0.119 * i, 0.029, z + 0.224, 0.068 * f, 0.015, 0.215, ivory, 0.24);
   }
 }
 
@@ -410,7 +410,7 @@ function prologue(s: StoryStage) {
       for (let i = -1; i <= 1; i++) plate(s, i * 8.22, 0);
       for (const d of sides) s.box(0, 0.2, d * 0.21, 25, 0.085, 0.113, brass, 0.22);
       s.fx('beam', x - 1.242, 0.192, 0, 0.041, 0.62, 2.484, 0, 0);
-      if (lift) s.fx('glow', x, 0.243 + gap / 2, 0.414, 0.46, 8 * gap);
+      if (lift) s.fx('glow', x, 0.243 + gap / 2, 0.414, 0.36, 4.6 * gap);
       for (let i = 0; i < 3; i++) {
         prop(s, 'wheel', x - i * 3.73, 1.983 + (i === 0 ? gap : 0), 0, 0, 1.74, 0, -x * 33);
         s.box(x - i * 3.73, 4.96, -0.523, 1.04, 6.1, 0.821, red);
@@ -440,9 +440,12 @@ function prologue(s: StoryStage) {
       timeRack(s, 0, -3);
       marshal(s, 0, 0, 0, 180, { pitch: 24 - f * 18, look: 12 * cue(u, 0.8, 1) });
       s.box(0, 2.22, 0.428, 0.52, 0.098, 0.16, dark);
+      s.fx('glow', 0, 2.27, 0.47, 0.24, 0.35 + 0.4 * f);
+      if (f > 0.78 && u < 0.92) sparks(s, 0, 2.31, 0.49, 0.32);
       prop(s, 'badge', 0, 2.656 - 0.347 * f, 0.623 - 0.155 * f, 0, 0.79);
-      for (const d of sides) prop(s, 'fitter', d * 0.343, 2.661 - 0.348 * f, 0.594 - 0.128 * f, -d * 94, 0.872, 6);
-      s.aim(0, 2.423, 0.461, 2.67 - m * 1.01, -29 + 41 * m, 16, 32);
+      // Angle the fitter arms back toward camera sides so forearms clear the pauldrons.
+      for (const d of sides) prop(s, 'fitter', d * 0.355, 2.661 - 0.348 * f, 0.662 - 0.135 * f, -d * 116, 0.84, 8);
+      s.aim(0, 2.48, 0.461, 2.86 - m * 0.88, -24 + 34 * m, 18, 34);
       return;
     }
     case 'first-door': {
@@ -461,19 +464,19 @@ function prologue(s: StoryStage) {
     }
     case '01': {
       outside(s);
-      const mark = cue(u, 0.19, 0.58),
-        retreat = cue(u, 0.54, 0.95),
-        reach = cue(u, 0.76, 1);
-      marshal(s, -0.25, 0, -0.772 + 0.3 * reach, 0, {
+      const mark = cue(u, 0.16, 0.55),
+        retreat = cue(u, 0.54, 0.94),
+        reach = cue(u, 0.74, 1);
+      marshal(s, -0.25, 0, -0.772 + 0.56 * reach, 0, {
         pitch: 33 - 22 * reach,
-        stride: 0.69 * Math.sin(reach * Math.PI),
+        stride: 0.76 * Math.sin(reach * Math.PI),
       });
       chalk(s, -0.25, 0.239, mark);
-      venn(s, 1.3 + 1.99 * retreat, 0, 0.463 + 1.88 * retreat, -89 - 41 * retreat, {
+      venn(s, 1.3 + 2.15 * retreat, 0, 0.38 + 0.35 * retreat, -88 - 14 * retreat, {
         pitch: 27 * (1 - retreat),
         leftContact: mark > 0 && mark < 1 ? [1.139, 0.453, 0.074] : undefined,
-        left: 6 + 72 * reach,
-        right: 6 + 72 * reach,
+        left: 6 + 76 * reach,
+        right: 6 + 76 * reach,
         stride: Math.sin(retreat * Math.PI),
       });
       if (mark > 0 && mark < 1) {
@@ -492,17 +495,13 @@ function prologue(s: StoryStage) {
           0,
           -Math.atan2(dx, 0.368) / rad
         );
-        s.box(x, 0.052, 0.074, 0.067, 0.118, 0.063, ivory);
+        s.box(x, 0.052, 0.074, 0.067, 0.118, 0.063, ivory, 0.25);
+      } else if (mark >= 1) {
+        // Leave the chalk pole neatly laid down beside the chalk feet instead of vanishing.
+        s.box(0.55, 0.025, 0.62, 1.05, 0.031, 0.031, brass, 0, 14);
+        s.box(0.05, 0.031, 0.74, 0.11, 0.052, 0.052, ivory, 0.25, 14);
       }
-      s.aim(
-        0.029 + 1.28 * m,
-        1.258 + 0.214 * retreat,
-        0.221,
-        5.313 + 2.246 * retreat,
-        14 + 12 * m,
-        4 - 6 * retreat,
-        43
-      );
+      s.aim(0.029 + 1.18 * m, 1.14 + 0.28 * retreat, 0.18, 5.55 + 1.95 * retreat, 14 + 10 * m, 19 - 12 * retreat, 43);
       return;
     }
     case 'p-roll':
@@ -557,17 +556,26 @@ function buses(s: StoryStage) {
       }
       s.put(site('paradeStop'), -1.37, 0, -7.83, 0, 0.905);
       s.fx('dust', 0.19, 0.207, 0.171, 1.306, 0.44, 0.541, 0.113, 0.332);
-      coach(s, false, 1.85, 0.31, -0.942);
+      coach(s, false, 1.85, 0.34, -0.942);
       coach(s, true, -4.12, 0, -6.509);
+      // Crib blocks brace the frame rails clear of the front wheel; a stripped wheel lies on the sand.
       for (const d of sides) {
-        s.box(1.84 + d * 0.758, 0.398, 0.147, 0.419, 0.796, 0.571, red);
-        s.put('unit:rustborn:engineer', 1.79 + d * (1.76 + 0.161 * Math.sin(t * 3)), 0, 0.698, -d * 76, 0.83);
+        s.box(1.85 + d * 0.72, 0.25, -0.36, 0.38, 0.5, 0.52, red);
+        s.box(1.85 + d * 0.72, 0.51, -0.36, 0.42, 0.05, 0.56, brass);
       }
-      for (let i = 0; i < 4; i++)
-        for (const offset of [-0.09, 0.09])
-          s.box(2.773, 2.021, -2.063 + 0.78 * i + offset, 0.021, 0.056, 0.079, mint, 0.77);
-      sparks(s, 2.872, 0.841, 0.263, 0.6);
-      if (s.art === 'blocks') s.aim(2.471, 1.041, 0.391 - m * 0.57, 4.329, -59 - 24 * m, 2);
+      s.put('unit:rustborn:engineer', 3.04, 0, 0.52, -112 + 8 * Math.sin(t * 3), 0.85);
+      s.put('unit:rustborn:engineer', 0.15, 0, 0.58, 82, 0.83);
+      prop(s, 'wheel', 3.35, 0.12, -0.56, 18, 0.44, 90);
+      // Backlit passenger silhouettes visible inside Brother's windows.
+      for (let i = 0; i < 4; i++) {
+        const pz = -2.06 + 0.78 * i;
+        s.box(2.74, 2.02, pz, 0.04, 0.28, 0.44, mint, 0.42);
+        s.box(2.775, 1.98, pz, 0.03, 0.22, 0.16, dark);
+        s.box(2.775, 2.12, pz, 0.03, 0.11, 0.11, iron);
+      }
+      sparks(s, 2.74, 0.62, 0.36, 0.65);
+      s.fx('arc', 2.92, 0.48, 0.44, 0.04, 0.85, -0.18, 0.14, -0.08, 3);
+      if (s.art === 'blocks') s.aim(2.38, 1.24, 0.26 - m * 0.52, 4.68, -58 - 22 * m, 5);
       else s.aim(-0.534, 0.552, 3.46 - 4.73 * m, 14 - 2.18 * m, -21 + 27 * m, 49 - 17 * m);
       return;
     }
@@ -575,8 +583,8 @@ function buses(s: StoryStage) {
       const back = cue(u, 0.23, 0.83);
       coach(s, false, -0.22, 0, 0);
       coach(s, true, 3.33, 0, 3.563 - 5.6 * back);
-      marshal(s, 5.355, 0, 1.864, -106, { left: 92 + 28 * Math.sin(t * 4) });
-      s.aim(1.953, 1.653, 2.36 - 1.251 * back, 5.486 - 1.551 * m, 8 - 23 * m, 4, 42);
+      marshal(s, 4.95, 0, 1.55, -108, { left: 92 + 28 * Math.sin(t * 4) });
+      s.aim(2.05, 1.68, 2.26 - 1.15 * back, 5.85 - 1.35 * m, 10 - 22 * m, 5, 42);
       return;
     }
     case 'shift-answer':
@@ -656,23 +664,26 @@ function hat(s: StoryStage) {
             -d * 106,
             d < 0 ? 0.917 : 1.226
           );
-        prop(s, 'glove', 0, 1.422 - 0.117 * m, -0.751 + 0.398 * m, 0, 1.28, 21);
-        s.aim(0, 1.189, 0, 1.68 + 0.37 * m, 19 - 28 * m, 34 - 14 * m);
+        prop(s, 'glove', 0, 1.41 - 0.11 * m, -0.72 + 0.37 * m, 0, 1.24, 24, 0, [0, 4.1, -2.6]);
+        s.aim(0, 1.189, 0, 1.68 + 0.32 * m, 19 - 26 * m, 38 - 10 * m);
       }
       return;
     }
     case 'hat-waiting': {
       outside(s);
-      const z = -5.3 + 4.55 * u;
-      s.put('unit:ironbloom:engineer', -0.217, 0, z, 4, 1.53);
-      prop(s, 'cap', 0.53, 0.42 + 0.046 * Math.sin(6 * t), z + 0.326, 18, 1.5, 19);
+      const z = -4.2 + 3.45 * u;
+      // Morning shift workers walk through the archway; the recipient wears the felt hat on their head.
+      prop(s, 'cutter', 0, 0, z, 2, 1.04);
+      prop(s, 'cap', 0, 1.895 + 0.014 * Math.abs(Math.sin(t * 6)), z, 4, 0.88);
+      prop(s, 'shopHand', -1.22, 0, z - 0.55, 8, 1.02);
+      prop(s, 'fitterHand', 1.24, 0, z - 0.68, -7, 1.02);
       for (const d of sides) {
-        s.box(1.521 * d, 1.525, 2, 0.238, 3.05, 0.211, brass);
-        prop(s, 'seat', d * 1.241, 0, 2.661, 180, 1.43);
+        s.box(2.18 * d, 1.62, 2.1, 0.24, 3.24, 0.22, brass);
+        prop(s, 'seat', d * 2.04, 0, 2.75, 180, 1.12);
       }
-      s.box(0, 2.914, 2, 3, 0.33, 0.32, brass);
-      s.box(0, 0.09, 2.823, 4.34, 0.171, 1.82, iron);
-      s.aim(0, 1.014, 0.344, 6.494 - 1.022 * m, -6 + 7 * m, 3);
+      s.box(0, 3.16, 2.1, 4.5, 0.33, 0.32, brass);
+      s.box(0, 0.09, 2.823, 5.4, 0.171, 1.82, iron);
+      s.aim(0, 1.22, 0.32, 6.2 - 1.15 * m, -5 + 8 * m, 5);
     }
   }
 }
@@ -686,7 +697,9 @@ function officeClock(s: StoryStage) {
   office(s);
   s.night(0.442);
   const wedged = s.art === 'clock-prop';
-  const y = wedged ? 1.636 - 0.42 * m : 1.32;
+  const drop = wedged ? cue(u, 0.45, 0.88) : 0;
+  // Stop the shutter squarely on top of the brass wedge instead of slicing past it.
+  const y = wedged ? 1.72 - 0.43 * drop : 1.32;
   if (s.art !== 'proxy') {
     s.put('campaign_door_shutter_closed', 0, y - 0.071, -0.438, 0, 1.79);
   }
@@ -711,10 +724,13 @@ function officeClock(s: StoryStage) {
       s.aim(-0.49, 1.082 + 0.413 * m, 0.26, 4.361 - 0.976 * m, -14 + 25 * m, 10 - 17 * m);
       return;
     case 'clock-prop': {
-      const z = 0.36 - 0.57 * cue(u, 0.097, 0.56);
-      prop(s, 'wedge', 0, 1.006, z);
-      prop(s, 'clerk', -0.208, 1.171, z, -272, 0.79, 14);
-      s.aim(0, 1.181, z, 1.481 - m * 0.38, -19, 12 + 4 * m);
+      const slide = cue(u, 0.06, 0.48);
+      const retract = cue(u, 0.48, 0.74);
+      const wz = 0.22 - 0.56 * slide;
+      prop(s, 'wedge', 0, 1.006, wz);
+      // Clerk slides the wedge beneath the shutter line, then pulls clear before the grate settles on it.
+      prop(s, 'clerk', -0.22 - 0.42 * retract, 1.155 - 0.04 * retract, wz + 0.18 * retract, -272, 0.78, 12);
+      s.aim(0, 1.19, wz * 0.5, 1.54 - m * 0.34, -22 + 8 * m, 14 + 4 * m);
       return;
     }
     case 'last-stub': {
@@ -779,23 +795,18 @@ function concert(s: StoryStage) {
     case 'kettle':
       office(s);
       prop(s, 'clock', 0.557, 1.699, -0.594, 0, 0.91);
-      s.fx('glow', 0, 1.024, 0, 0.244, 0.654);
-      prop(s, 'kettle', 0, 1.018 + 0.002 * Math.sin(32 * t), 0);
-      vapor(s, 0.338, 1.389, 0.004, 0.708);
+      s.fx('glow', 0, 1.024, 0, 0.28, 0.72);
+      prop(s, 'kettle', 0, 1.018 + 0.006 * Math.abs(Math.sin(34 * t)), 0, 0, 1, 0, 2.2 * Math.sin(29 * t));
+      vapor(s, 0.338, 1.389, 0.004, 1.05);
       s.aim(0.122, 1.311, 0, 1.28 + 0.45 * m, -9 + 17 * m, 9);
       return;
     case 'cart-circuit': {
-      // Descend from the real time office into the percussion court. Follow
-      // the empty car along the near curve with the bandstand behind it.
-      s.night(0.118);
-      if (u < 0.244) {
-        s.establish(52 - 34 * u, -28 + 34 * u, 33);
-        return;
-      }
-      const travel = (u - 0.244) / 0.756,
-        bend = -1.13 + 2.39 * travel;
-      const x = 4.68 * Math.sin(bend),
-        z = 4.68 * Math.cos(bend);
+      // Continuous smooth tracking shot of the empty cart circling the percussion court.
+      s.night(0.18);
+      const trackR = 4.772;
+      const bend = -1.25 + 2.6 * u;
+      const x = trackR * Math.sin(bend),
+        z = trackR * Math.cos(bend);
       home(s, 'kiln', -9.81, -6.27, 0.927, 29);
       home(s, 'casting', 8.87, -7.851, 0.875, -37);
       home(s, 'lodging', -0.781, -12, 1.14);
@@ -804,13 +815,13 @@ function concert(s: StoryStage) {
       for (const d of sides) {
         home(s, 'lamp', d * 7.15, -0.74, 1.04);
         s.put('campaign_lamp_service_lit', d * 2.656, 0, 1.335, 0, 0.86);
-        s.fx('glow', d * 1.688, 1.772, 0.628, 0.421, 0.422 + 0.327 * Math.cos(t * 7 + d), 0, 0, 0, d + 1);
+        s.fx('glow', d * 1.688, 1.772, 0.628, 0.48, 0.52 + 0.34 * Math.cos(t * 7 + d), 0, 0, 0, d + 1);
       }
       const attachment = actor(s, x, -0.059, z, bend / rad, 0.621);
       attachment('cartHopper');
       for (const side of sides)
         for (const axle of sides) {
-          const run = (bend + 1.13) * (4.68 + side * 0.676);
+          const run = (bend + 1.25) * (trackR + side * 0.676);
           attachment(
             'cartWheel',
             axle * 1.49,
@@ -824,17 +835,19 @@ function concert(s: StoryStage) {
       attachment('campaign_lamp_service_lit', 2.755, 2.584, 0, 90, 0, 0, 0.499);
       const lampX = x + 1.711 * Math.cos(bend) - 0.149 * Math.sin(bend),
         lampZ = z - 1.711 * Math.sin(bend) - 0.149 * Math.cos(bend);
-      s.fx('glow', lampX, 2.148, lampZ, 0.382, 0.91);
-      s.fx('trail', lampX, 2.148, lampZ, 0.077, 0.731, -0.61 * Math.cos(bend), 0, 0.61 * Math.sin(bend));
-      s.fx('dust', x - 0.867 * Math.cos(bend), 0.116, z + 0.866 * Math.sin(bend), 0.382, 0.634, -0.47, 0.161, 0.24);
-      s.aim(x * 0.889, 1.259, z - 0.434, 6.789 + 0.61 * travel, -bend * 29 - 6, 25 - 12 * travel, 39);
+      s.fx('glow', lampX, 2.148, lampZ, 0.42, 0.95);
+      s.fx('trail', lampX, 2.148, lampZ, 0.082, 0.76, -0.68 * Math.cos(bend), 0, 0.68 * Math.sin(bend));
+      s.fx('dust', x - 0.867 * Math.cos(bend), 0.116, z + 0.866 * Math.sin(bend), 0.382, 0.65, -0.47, 0.161, 0.24);
+      s.aim(x * 0.91, 0.96, z - 0.32, 5.75 + 0.45 * u, -bend * 32 - 8, 16 - 6 * u, 38);
       return;
     }
-    case 'benches':
-      benches(s, cue(u, 0.42, 0.91));
-      prop(s, 'fitterHand', 0, 0.404, -3.079, 12 * Math.sin(t * 5), 0.976);
-      s.aim(-0.655, 0.898, -0.732, 6.133, -12 + 14 * m, 10 - 13 * m);
+    case 'benches': {
+      const clear = Math.sin(Math.PI * cue(u, 0.12, 0.36));
+      benches(s, cue(u, 0.28, 0.85));
+      prop(s, 'fitterHand', 0, 0.404 + 0.04 * clear, -3.079, 14 * Math.sin(t * 5), 0.976, -9 * clear);
+      s.aim(-0.55, 1.18, -0.95, 6.45, -12 + 14 * m, 15 - 8 * m);
       return;
+    }
     case 'music-roll':
       office(s);
       tack(s, -0.488, 1, 0, 62, 0.941);
@@ -848,14 +861,14 @@ function spare(s: StoryStage) {
   const { u, t } = s,
     m = cue(u);
   const archive = s.art === 'kite-film' || s.art === 'film-return';
-  s.night(archive ? 0.593 : 0.394);
+  s.night(archive ? (s.art === 'film-return' ? 0.26 : 0.42) : 0.394);
   if (archive) {
     const close = s.art === 'film-return';
     // The reel reverses. The framing of the projection becomes the frame
     // of the film on the cut to the gap under the swing.
     const frame = close ? 3.037 - 2.37 * cue(u, 0, 0.85) : Math.min(t, 3.037);
     const rock = 0.448 * Math.sin(frame * 2.141);
-    s.box(0, 3.5, -8, 17, 9, 0.256, [0.734, 0.39, 0.155], 0.272);
+    s.box(0, 3.5, -8, 17, 9, 0.256, [0.85, 0.51, 0.21], 0.36);
     s.put('campaign_door_shutter_open', 0, 0, -5.861, 0, 2.136);
     s.put('orchardHouse', -3.671, 0, -5.706, 19, 1.25);
     s.put('civicHedge', 2.947, 0, -4.583, -12, 1.302);
@@ -865,7 +878,9 @@ function spare(s: StoryStage) {
     prop(s, 'mold', 0, 0.141, -5.456, 0, 1.378);
     for (const side of sides) s.box(side * 4.111, 2.663, 0, 0.81, 5.41, 0.274, dark);
     kiteSwing(s, 0, 0, -1.919, rock);
-    s.fx('glow', 0.66, 1.099, -5.036, 0.563, 0.452);
+    // Warm sunlit fill on the yard and swing plane so the girl in red reads clearly.
+    s.fx('glow', 0, 1.78, -2.55, 1.15, close ? 0.56 : 0.46);
+    s.fx('glow', 0.66, 1.099, -5.036, 0.62, 0.52);
     s.fx('dust', -0.621, 1.107, -3.563, 0.583, 0.437, 0.173, 0.237, 0.056);
     for (const h of [0.11, 4.501]) s.box(0, h, 0, 8.865, 0.32, 0.247, dark);
     if (close) {
@@ -892,14 +907,15 @@ function spare(s: StoryStage) {
     s.aim(0, 1.797, 0, 14.813 - 2.1 * m, -15 + 12 * m, 32 + 9 * m, 46);
   } else if (s.art === 'inside-names') {
     bearing(s, 0, 1.531, 0, 0, 1.34, 14 * m);
-    venn(s, 0.093, 0, -0.713, -12 + 35 * m, { pitch: 8 + 22 * m, tilt: 6 });
+    venn(s, 0.093, 0, -0.713, -12 + 35 * m, { pitch: 8 + 22 * m, right: 34 + 18 * m, tilt: 6 });
     s.aim(-0.254 + 0.688 * m, 1.542, 0, 5.192 - m * 1.919, 7 - 15 * m, 3);
   } else if (s.art === 'twelve-more') {
     plate(s);
-    bearing(s, -0.522, -1.118, 0, 0, 1.64);
-    tack(s, -0.533, 0.672, 0.012, 26, 1, cue(u, 0.215, 0.367) * (1 - cue(u, 0.542, 0.75)));
-    venn(s, 0.927, 0, -1.11, -39, { pitch: 3 + 28 * m, look: -22 * m });
-    s.aim(-0.353 + 0.627 * m, 1.089 + 0.143 * m, 0, 3.282 + m * 0.719, 14 - 11 * m, 3);
+    // Stand the spare ring upright on the plate with Tack grounded inside the lower arc.
+    bearing(s, -0.35, 1.74, 0, 0, 1.58);
+    tack(s, -0.35 + 0.32 * m, 0.26, 0.04, 24, 1.04, cue(u, 0.18, 0.36) * (1 - cue(u, 0.56, 0.78)), false, 0.45);
+    venn(s, 1.16, 0.16, 0.22, -52, { pitch: 12 + 22 * m, look: -18 * m, tilt: -5 * m });
+    s.aim(0.18 + 0.28 * m, 1.04, 0.08, 3.65 - m * 0.42, 12 - 14 * m, 6);
   }
 }
 function channel(s: StoryStage, wave = 0) {
@@ -937,15 +953,42 @@ function salvage(s: StoryStage) {
         x = moving ? -4.62 + 9.137 * u : -6.45;
       s.put('unit:rustborn:towrig', x, 1.235, 0, 90, 1.17);
       if (moving) {
-        prop(s, 'mold', x - 1, 1.992, 0, 0, 1.359);
-        for (const d of sides) s.box(x - 1 + d * 0.877, 2.537, 0.39, 0.085, 1.718, 0.074, dark, 0, 0, 0, -d * 19);
-        s.aim(x - 0.452, 2.231, 0, 6.217, -38 + 33 * m, 15);
+        // Connect the towrig bed -> angled jib -> crane hook -> converging chains -> suspended half-mold.
+        const sway = 2.4 * Math.sin(t * 3.1);
+        const hookX = x - 1.05,
+          hookY = 3.92;
+        s.box(x - 0.56, 2.95, 0, 0.22, 2.35, 0.22, brass, 0, 0, 0, 24);
+        prop(s, 'hook', hookX, hookY, 0, 0, 0.62, 0, sway);
+        prop(s, 'mold', hookX, 1.88, 0, 0, 1.32, 0, sway);
+        for (const d of sides) {
+          const lugX = hookX + d * 0.95,
+            lugY = 2.52;
+          const midX = (hookX + lugX) / 2,
+            midY = (hookY - 0.34 + lugY) / 2;
+          const dx = lugX - hookX,
+            dy = hookY - 0.34 - lugY;
+          s.box(midX, midY, 0, 0.068, Math.hypot(dx, dy), 0.068, dark, 0, 0, 0, Math.atan2(dx, dy) / rad);
+        }
+        s.aim(x - 0.52, 2.35, 0, 6.45, -36 + 32 * m, 14);
       } else {
         prop(s, 'mold', -9.35, 1.213, 3, 0, 3.3);
-        for (let i = 0; i < 4; i++)
-          s.put('unit:rustborn:engineer', -11 + i * 1.103, 1.226, 3.271 + 0.137 * Math.cos(i * 5 + t), 11 * i, 1.33);
-        if (s.art === 'acid-channel') s.aim(0, 0.359, 0, 22.56 + 4.29 * m, -31 + 25 * m, 44);
-        else s.aim(-9.37, 2.862, 2.726, 8.67 - 1.25 * m, -24 + 13 * m, 3);
+        const family = [
+          [-11.15, 3.45, 1.28, -14],
+          [-10.02, 3.12, 1.38, 6],
+          [-8.86, 3.38, 1.21, -8],
+          [-7.74, 3.18, 1.34, 18],
+        ] as const;
+        for (let i = 0; i < family.length; i++) {
+          const [fx, fz, fs, fyaw] = family[i];
+          s.put('unit:rustborn:engineer', fx, 1.226, fz + 0.08 * Math.cos(i * 4 + t), fyaw, fs);
+        }
+        if (s.art === 'acid-channel') {
+          const bz = -8.4 + 15.8 * m;
+          prop(s, 'slagBarge', 0.35, 0.06 + 0.03 * Math.sin(t * 2.2), bz, 90, 0.95);
+          s.fx('glow', 0.35, 0.95, bz + 0.25, 0.95, 0.72);
+          s.fx('ripple', 0.35, 0.14, bz - 2.1, 1.9, 0.65);
+          s.aim(0, 0.359, 0, 22.56 + 4.29 * m, -31 + 25 * m, 44);
+        } else s.aim(-9.37, 2.862, 2.726, 8.67 - 1.25 * m, -24 + 13 * m, 3);
       }
       return;
     }
@@ -1008,10 +1051,20 @@ function station(s: StoryStage) {
     s.put(i === 0 ? 'maglev_train' : 'maglev_car', -18 + ((nose + 49.6 - i * 6.32) % 31.6), 0, -4.739, 90, 1.69);
   s.fx('trail', nose + 2.187, 0.271, -3.501, 0.071, 0.774, -3.3, 0, 0);
   const rail = s.art === 'rail-watch',
-    gap = rail ? 1.269 * cue(u, 0.118, 0.476) : 1.21;
+    gap = rail
+      ? 1.269 * cue(u, 0.118, 0.476)
+      : s.art === '04' || s.art === 'impossible-load'
+        ? 1.88
+        : s.art === 'through'
+          ? 1.62
+          : 1.28;
   for (const d of sides) prop(s, 'rail', d * (2.082 + gap), 0, 0.98);
   if (rail) {
-    for (const d of sides) prop(s, 'fitter', d * (0.139 + gap), 1.293, 1.176, -d * 146, 0.917, 13);
+    // Night-crew workers visibly hold the open picket fence leaves apart as Pell slips through.
+    for (const d of sides) {
+      prop(s, d < 0 ? 'shopHand' : 'fitterHand', d * (0.58 + gap), 0, 1.32, -d * 56, 1.02);
+      prop(s, 'fitter', d * (0.14 + gap), 1.22, 1.12, -d * 142, 0.82, 10, 0, [d * (0.58 + gap), 1.12, 1.32]);
+    }
     const pass = cue(u, 0.451, 0.937);
     pell(s, 0, 0, -0.917 + 3.145 * pass, -8, {
       bank: 13 * Math.sin(pass * Math.PI),
@@ -1023,34 +1076,47 @@ function station(s: StoryStage) {
   } else if (s.art === '04' || s.art === 'impossible-load') {
     const close = s.art === 'impossible-load',
       exchange = close ? 1 : cue(u, 0.12, 0.612);
-    s.box(0, 0.142, 0, 2.98, 0.284, 0.713, iron);
-    s.box(0, 0.291, 0, 2.79, 0.019, 0.674, steel);
-    pell(s, -0.934, 0.305, 0.103, 42, { scale: 0.822, bank: -7, nod: 19 + 8 * m });
-    tack(s, 0.831, 0.301, 0, -76);
-    for (const side of sides) paySlip(s, side * (0.421 - 0.217 * exchange), 0.308, 0.135, -side * 12, 0.87);
+    s.box(0, 0.142, -0.22, 3.18, 0.284, 0.78, iron);
+    s.box(0, 0.291, -0.22, 2.98, 0.019, 0.72, steel);
+    pell(s, -0.88, 0.305, -0.14, 42, { scale: 0.822, bank: -7, nod: 19 + 8 * m });
+    tack(s, 0.84, 0.301, -0.22, -76);
+    for (const side of sides) {
+      const sx = side * (0.42 - 0.21 * exchange);
+      s.box(sx, 0.304, -0.09, 0.28, 0.008, 0.21, ivory, 0.22, -side * 12);
+      paySlip(s, sx, 0.312, -0.09, -side * 12, 0.92);
+    }
     if (close) {
-      prop(s, 'clerk', -0.394, 0.442, 0.199, 95, 0.758, 17);
-      prop(s, 'die', 0.235, 0.317, 0.106, 0, 0.43);
-      s.aim(0, 0.33, 0.173, 1.154 - 0.176 * m, 166 + 17 * m, 57 + 16 * m);
-    } else s.aim(-0.071, 0.911, 0, 4.218 - 1.034 * m, 17 - 21 * m, 42 - 16 * m);
+      // Frame Tack's tools beside the brightly contrasted hospital receipt, weigh slip, and heavy die weight.
+      prop(s, 'die', 0.23, 0.317, -0.11, 0, 0.44);
+      s.box(-0.21, 0.318, -0.09, 0.055, 0.008, 0.055, red, 0.45, 12);
+      s.aim(0.06, 0.34, -0.09, 1.06 - 0.16 * m, 166 + 16 * m, 56 + 14 * m);
+    } else s.aim(-0.04, 0.911, -0.18, 4.35 - 1.02 * m, 16 - 20 * m, 40 - 14 * m);
   } else {
-    // The welder's own unlit tool lies on the safety stripes. Tack and
-    // Forty-Seven pause on opposite sides of the order they will refuse.
     const order = s.art === 'weld-order';
-    s.put(site('heatStripe'), -0.871, 0, -0.255, 90, 0.697);
-    s.put('coiledHose', -1.419, 0, -0.073, 18, 0.727);
-    s.put('unit:ironbloom:engineer:toolR', -0.99, 0.221, 0.129, 66, 1.595, 0, 3);
+    s.put(site('heatStripe'), -0.871, 0, 0.42, 90, 0.697);
+    s.put('coiledHose', -1.85, 0, 1.42, 18, 0.72);
     if (order) {
-      s.night(0.194);
-      const pause = cue(u, 0.105, 0.628);
-      tack(s, -0.579, 0, -1.119 + 0.502 * pause, 15 - 29 * m, 1.24, 0, false, Math.sin(pause * Math.PI));
-      marshal(s, 0.728, 0, 0.654, 196, { pitch: 31, look: 14 * m });
-      s.put('campaign_lamp_service_lit', -1.728, 0, 0.761, -24, 0.723);
-      s.fx('glow', -1.698, 1.164, 0.766, 0.454, 0.71);
-      s.aim(-0.756 + 0.271 * m, 0.242 + 0.093 * m, -0.117, 2.522 - 0.333 * m, -4 + 19 * m, 15 - 7 * m, 35);
+      s.night(0.28);
+      // Stage directly at the open picket fence gap: Tack wields his attached torch with sparks/arc onto the gate bar.
+      const weldActive = u < 0.88;
+      const gateX = -1.34,
+        gateY = 0.62,
+        gateZ = 0.98;
+      s.box(-1.12, 0.62, 0.98, 0.48, 0.11, 0.09, iron);
+      s.box(gateX, gateY, 0.99, 0.09, 0.14, 0.11, flame, weldActive ? 1.15 : 0.35);
+      tack(s, -0.78, 0, 1.48, -142 + 6 * Math.sin(t * 3), 1.16, 0.32 * cue(u, 0.04, 0.24), false, 0, ([tx, ty, tz]) => {
+        if (!weldActive) return;
+        s.fx('arc', tx, ty, tz, 0.055, 1.15, gateX - tx, gateY - ty, gateZ - tz, 5);
+        sparks(s, gateX, gateY, gateZ, 1.18);
+        s.fx('glow', gateX, gateY, gateZ, 0.46, 0.92);
+      });
+      marshal(s, 1.18, 0, 1.46, -42, { pitch: 24, look: -16 + 14 * m });
+      s.put('campaign_lamp_service_lit', -2.18, 0, 1.66, -24, 0.78);
+      s.fx('glow', -2.14, 1.22, 1.66, 0.52, 0.78);
+      s.aim(-0.06 + 0.14 * m, 1.24, 1.08, 5.15 - 0.55 * m, -18 + 14 * m, 14, 38);
     } else if (s.art === 'through') {
       const walk = cue(u, 0.3, 1);
-      marshal(s, 0, 0, 2.478 - 3.091 * walk, 185 - 69 * Math.sin(walk * Math.PI), {
+      marshal(s, 0, 0, 2.478 - 3.091 * walk, 180 - 24 * Math.sin(walk * Math.PI), {
         stride: Math.sin(walk * Math.PI),
         look: 27 - 25 * m,
       });
@@ -1122,6 +1188,18 @@ function mill(s: StoryStage) {
     }
     case 'lost-vote':
       benches(s, 1, true);
+      // Enclose the union hall overhead and populate the benches with attending workers.
+      s.box(0, 7.35, -5.8, 18, 2.4, 1.2, iron);
+      s.box(0, 6.22, -5.65, 18, 0.26, 0.45, brass);
+      for (const d of sides) {
+        s.box(d * 8.6, 3.8, -3.5, 0.8, 8.2, 11, iron);
+        for (let row = 0; row < 3; row++)
+          for (let col = 0; col < 3; col++) {
+            const wx = d * (1.28 + 0.88 * col),
+              wz = 0.28 + row * 0.96;
+            prop(s, (row + col) % 2 ? 'shopHand' : 'fitterHand', wx, 0.04, wz, 180 + d * 8, 0.82);
+          }
+      }
       venn(s, 0, 0.404, -3.029, 0, { right: 42 * m, tilt: -7 * m });
       for (const d of sides)
         for (let i = 0; i < 27; i++) {
@@ -1130,11 +1208,11 @@ function mill(s: StoryStage) {
             d * (2.057 + 0.579 * (i % 3)),
             1.119 + 0.4 * Math.floor(i / 3),
             -5.555,
-            0.464,
-            0.281,
-            0.081,
+            0.48,
+            0.3,
+            0.09,
             on ? flame : dark,
-            on ? 0.85 : 0
+            on ? 1.15 : 0
           );
         }
       s.aim(0, 2.483, -3.624, 12.261 - 2.707 * m, -11 + 13 * m, 13 - 8 * m);
@@ -1153,7 +1231,7 @@ function mill(s: StoryStage) {
       venn(s, 0.937, 0.431, 0.163, -54, {
         pitch: 4,
         tilt: 2 + 10 * m,
-        leftContact: [0.204 - 0.123 * m, 2.26 - 0.22 * m, -0.309],
+        leftContact: [0.16 - 0.08 * m, 1.86 - 0.08 * m, 0.24],
       });
       s.box(0.967, 0.215, 0.162, 1.021, 0.431, 0.92, iron);
       s.aim(0.144 + 0.356 * m, 2.069, 0.047, 3.153 - 1.321 * m, 3 + 18 * m, 8, 35);
@@ -1168,27 +1246,23 @@ function block(s: StoryStage, height: number) {
 }
 function nursery(s: StoryStage, evac: boolean) {
   const { u, t } = s;
-  s.night(0.594);
-  const y = (evac ? 1.87 : 2.03) - 0.153 * cue(u, 0.31, 0.817);
-  s.box(0, y + 0.477, -2.1, 15, 0.95, 8.103, iron);
+  s.night(0.64);
+  const drop = cue(u, 0.22, 0.82);
+  const y = (evac ? 1.62 : 1.72) - 0.32 * drop;
+  // Subterranean rock cavern enclosure hides the outdoor Ironbloom foundry behind the nursery.
+  s.box(0, 1.85, -5.6, 17, 4.6, 0.9, dark);
+  for (const d of sides) s.box(d * 6.8, 1.8, -1.6, 1.1, 4.4, 10.5, dark);
+  s.box(0, y + 0.65, -2.1, 15.6, 1.3, 8.8, iron);
+  for (let i = -3; i <= 3; i++) {
+    s.box(i * 1.95, y - 0.04, -1.4 - 0.4 * Math.abs(i % 2), 1.45, 0.24, 1.85, dark, 0, i * 14);
+  }
   s.box(0, 0.039, 0, 14, 0.074, 12, [0.069, 0.187, 0.159]);
   for (let i = -4; i <= 4; i++) {
     s.put('basaltPillows', i * 1.51, -0.052, -4.433, 23 * i, 1.711);
     s.put('frontierRootBurrow', i * 1.623, -0.239, -3.32, 9 * i, 0.347);
     s.box(i * 1.56, 0.121, -1.253, 0.111, 0.127, 6.459, mint, 0.43, 9 * i);
     if (!s.reduced)
-      s.fx(
-        'dust',
-        0.482 * i,
-        y - 0.062,
-        0.8 * Math.cos(2 * i),
-        0.47,
-        0.42 + 0.427 * cue(u, 0.19, 0.69),
-        0,
-        -1.253,
-        0,
-        i + 7
-      );
+      s.fx('dust', 0.482 * i, y - 0.08, 0.8 * Math.cos(2 * i), 0.48, 0.45 + 0.45 * drop, 0, -1.253, 0, i + 7);
   }
   for (let i = 0; i < 6; i++) {
     s.put(
@@ -1215,8 +1289,8 @@ function nursery(s: StoryStage, evac: boolean) {
       );
     }
   }
-  if (evac) s.aim(0.461 + 0.691 * u, 0.551, 3.746 * u, 3.368, -31 + 24 * u, 4);
-  else s.aim(-0.33 + 0.568 * u, 1.037, -1.449, 3.937, 19 - 15 * u, 4);
+  if (evac) s.aim(0.42 + 0.65 * u, 0.62, 3.45 * u, 3.55, -28 + 22 * u, 3);
+  else s.aim(-0.28 + 0.52 * u, 0.96, -1.449, 4.15, 18 - 14 * u, 3);
 }
 function quarry(s: StoryStage) {
   const { u } = s,
@@ -1323,10 +1397,21 @@ function quarry(s: StoryStage) {
     case 'toolbag': {
       office(s);
       bearing(s, 0.724, 1.627, -0.43, -23, 0.55);
-      tack(s, -0.38, 1, -0.026, 40);
+      const pack = cue(u, 0.14, 0.78);
+      const drop = cue(u, 0.76, 0.96);
+      // Tack pivots cleanly toward his open toolbag and packs the mallet with his attached right tool.
+      tack(s, -0.34, 1, 0.04, 38 + 38 * pack, 1, 0.38 * Math.sin(pack * Math.PI), false, 0, ([tx, ty, tz]) => {
+        if (drop < 1) {
+          const mx = tx + (0.4 - tx) * drop,
+            my = ty + (1.16 - ty) * drop,
+            mz = tz + (0.32 - tz) * drop;
+          prop(s, 'mallet', mx, my, mz, 20 + 40 * pack, 0.82, -78 * pack, 12);
+        } else {
+          prop(s, 'mallet', 0.4, 1.16, 0.32, 60, 0.82, -82, 12);
+        }
+      });
       s.put('canvasPanniers', 0.398, 1.046, 0.322, 0, 0.344);
       for (let i = 0; i < 2; i++) prop(s, 'key', 0.264 + i * 0.128, 1.298, 0.299, 0, 0.55, -88);
-      prop(s, 'mallet', 0.022 + 0.381 * m, 1.265 + 0.207 * Math.sin(m * Math.PI), 0.519, 0, 0.856, -82 * m);
       s.aim(0.116, 1.338, 0.126, 2.344, -23 + 27 * m, 44 + 11 * m);
     }
   }
@@ -1345,11 +1430,12 @@ function recall(s: StoryStage) {
       return;
     case 'stamping': {
       plate(s);
+      s.box(0, 0.145, 0, 6.2, 0.04, 5.4, iron);
       marshal(s, 0, 0.172, 0, 0, { pitch: 34 });
-      for (let i = -13; i <= 13; i++) s.box(0.112 * i, 0.171, 0, 0.034, 0.015, 2.799, dark);
+      for (let i = -22; i <= 22; i++) s.box(0.112 * i, 0.171, 0, 0.036, 0.015, 4.6, dark);
       const beat = Math.max(0, Math.sin(t * 8.6));
-      for (const d of sides) s.fx('dust', d * 0.354, 0.196, 0.342, 0.273, 0.991 * beat, d * 0.052, 0.211, 0, 2 + d);
-      s.aim(0.193 - 0.275 * m, 0.324, 0.333, 1.95 + 0.209 * m, 5 - 11 * m, 67 - 21 * m);
+      for (const d of sides) s.fx('dust', d * 0.354, 0.196, 0.342, 0.29, 0.991 * beat, d * 0.052, 0.22, 0, 2 + d);
+      s.aim(0.193 - 0.275 * m, 0.324 + 0.016 * beat, 0.333, 1.95 + 0.209 * m, 5 - 11 * m, 67 - 21 * m);
       return;
     }
     case '05': {
@@ -1398,9 +1484,16 @@ function gate(s: StoryStage) {
       pitch: -23 + 37 * m,
       tilt: 0.926 * Math.sin(t * 3.277) * fall,
     });
-    if (u < 0.371) {
+    if (u < 0.44) {
       sparks(s, -2.903, h, 0.311);
       sparks(s, 2.903, h, 0.312);
+    }
+    if (u > 0.33 && u < 0.52) {
+      const impact = Math.sin(Math.PI * cue(u, 0.33, 0.52));
+      for (const d of sides) {
+        sparks(s, d * 0.85, h, -0.18, 0.72 * impact);
+        s.fx('dust', d * 0.45, 0.08, -0.35, 0.65, 0.85 * impact, d * 0.35, 0.18, 0.25, 4 + d);
+      }
     }
     s.aim(0, 2.731 - 0.896 * fall, 0.181, 10.214 - 4.099 * m, 27 - 47 * m, -5);
     return;
@@ -1458,9 +1551,23 @@ function pier(s: StoryStage) {
   }
   s.put(s.art === 'gold-pier' ? 'campaign_plate_handover' : 'campaign_plate_idle', 0, 1.08, 0, 0, 1.02);
   if (s.art === 'gold-pier') {
-    const h = 0.031 + 4.793 * Math.sin(m * Math.PI);
-    s.fx('beam', 0, 1.157, 0, 0.097, 1.47, 0, h, 0);
-    s.fx('flash', 0, 1.464, 0, 1.731, Math.sin(m * Math.PI));
+    // Rich luminous gold flash across the handover pier ("Across the water the pier flashes gold").
+    const pulse = Math.sin(m * Math.PI);
+    const gold = [1, 0.78, 0.22];
+    const h = 0.2 + 5.2 * pulse;
+    s.box(0, 1.15 + h * 0.5, 0, 0.34, h, 0.34, gold, 1.45 * pulse);
+    s.box(0, 1.15 + h * 0.35, 0, 0.86, 0.12, 0.86, gold, 1.3 * pulse, 45 * m);
+    for (let i = 0; i < 16; i++) {
+      const a = (i * Math.PI) / 8 + m * 0.3;
+      s.box(Math.cos(a) * 1.85, 1.18, Math.sin(a) * 1.85, 0.62, 0.08, 0.16, gold, 1.25 * pulse, -a / rad);
+    }
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3 + m * 0.4;
+      s.fx('trail', 0, 1.48, 0, 0.14, 1.15 * pulse, Math.cos(a) * 2.6, 1.6 * pulse, Math.sin(a) * 2.6, i + 1);
+    }
+    s.fx('glow', 0, 1.65, 0, 3.3, 1.45 * pulse);
+    s.fx('glow', 0, 2.85, 0, 1.9, 1.05 * pulse);
+    sparks(s, 0, 1.35, 0, 1.35 * (0.25 + pulse));
     s.put('singularity_core', 0, 1.251, 0, s.time * 31, 0.612);
     s.aim(0, 1.568, 0, 17.32 - 5.273 * m, -51 + 12 * m, 22);
   } else {
@@ -1484,24 +1591,21 @@ function crossing(s: StoryStage) {
       s.aim(0, 1.041, 0.53 + 4.28 * m, 17.047 - 4.339 * m, -12 + 17 * m, 29 - 13 * m);
       return;
     case 'hinge-crew':
-      timeRack(s, 0, -1.476);
-      marshal(s, 0, 0, -0.633, 0, { left: 27, right: 27, pitch: 16 });
-      for (let i = -1; i <= 1; i++) s.put(site('catchPin'), 1.83 * i, 1.029, 0.146, 0, 0.701);
+      // Actual gate doors, heavy steel hinge beam, Forty-Seven bracing, and whole workers rushing in to hold the hinges.
+      outside(s, true);
+      for (const d of sides) prop(s, 'door', d * 3.15, 0, 0.42, -d * 18, 0.92);
+      s.box(0, 1.18, 0.28, 5.8, 0.26, 0.28, iron);
+      s.box(0, 1.18, 0.43, 5.6, 0.08, 0.05, brass);
+      for (let i = -1; i <= 1; i++) s.put(site('catchPin'), 1.85 * i, 1.04, 0.22, 0, 0.78);
+      marshal(s, 0, 0, -0.35, 0, { left: 68, right: 68, pitch: 14, tilt: 1.5 * Math.sin(t * 5) });
       for (const d of sides)
-        for (let i = 0; i < 4; i++) {
-          const push = cue(u, i * 0.095, i * 0.095 + 0.474);
-          prop(
-            s,
-            ['fitter', 'glove', 'clerk', 'fitter'][i],
-            d * (0.237 + i * 0.436),
-            2.049 - 0.196 * push,
-            0.758 - 0.389 * push,
-            180 + d * (19 + 6 * i),
-            0.964,
-            6
-          );
+        for (let i = 0; i < 3; i++) {
+          const rush = cue(u, i * 0.11, i * 0.11 + 0.56);
+          const wx = d * (1.28 + i * 0.88 - 0.18 * rush);
+          const wz = -2.35 - i * 0.65 + (2.05 + i * 0.48) * rush;
+          prop(s, ['shopHand', 'fitterHand', 'cutter'][i], wx, 0, wz, -d * 16, i === 2 ? 0.94 : 1.02, 8 * rush);
         }
-      s.aim(0.119 - 0.233 * m, 1.973, 0.336, 3.839 + 0.79 * m, 8 - 14 * m, 37 - 9 * m);
+      s.aim(0, 1.62, 0.12, 5.6 - 0.95 * m, 10 - 16 * m, 18 - 5 * m, 40);
       return;
     case 'gold-pier':
     case 'striker-bell':
@@ -1563,10 +1667,11 @@ function landing(s: StoryStage) {
     case 'z-counteroffer':
       prop(s, 'desk');
       prop(s, 'die', -0.36, 1, 0);
-      prop(s, 'fitterHand', 0.517, 0, -1.143, -7 + 9 * m, 1.236, 3 * m);
-      prop(s, 'fitter', 0.094, 1.287 + 0.124 * m, -0.114, -8, 1.053, -8, 165, [0.213, 1.299, -1.009]);
-      s.fx('glow', -0.478, 1.161, 0.181, 0.079, 0.287);
-      s.aim(0.079 + 0.103 * m, 1.422 + 0.245 * m, -0.403, 2.523 - 0.467 * m, 24 + 8 * m, 9);
+      prop(s, 'fitterHand', 0.62, 0, -1.18, -14 + 10 * m, 1.22, 3 * m);
+      // Extend the fitter arm cleanly past the right frame border instead of terminating mid-air.
+      prop(s, 'fitter', 0.18 - 0.06 * m, 1.24 + 0.08 * m, 0.08, -76, 0.92, 8);
+      s.fx('glow', -0.478, 1.161, 0.181, 0.12, 0.38);
+      s.aim(0.02 + 0.08 * m, 1.38 + 0.18 * m, -0.32, 2.38 - 0.42 * m, 18 + 8 * m, 12);
       return;
     case 'z-pass-hot': {
       const offer = cue(u, 0.068, 0.522),
@@ -1576,24 +1681,46 @@ function landing(s: StoryStage) {
         s.put('zFilm_panel', d * (3.528 - 2.091 * close), 0, -1.377);
         prop(s, 'rivet', 1.194 * d - 0.427, 0.776, -2.257, 0, 1.051, 86);
       }
-      prop(s, 'glove', 0.102, 1.113, -1.591, -27, 1.082, -14, 178, [0.821, 1.338, -2.351]);
+      // Receiving tuxedo cutter extends a matching dark fitter hand; contractor extends gloved tongs.
+      prop(s, 'fitter', 0.16, 1.14, -1.56, -28, 0.94, -10, 178, [0.84, 1.26, -2.36]);
       const z = -0.744 - 0.684 * offer + 0.717 * close;
-      prop(s, 'fitter', -0.417, 1.271, z + 0.365, 144);
+      prop(s, 'glove', -0.417, 1.26, z + 0.365, 144, 0.96);
       for (const side of sides) s.box(-0.184, 1.263 + side * 0.04, z + 0.153, 0.024, 0.028, 0.717, dark, 0, 142);
-      prop(s, 'rivet', 0, 1.248 - 0.019 * close, -0.744 - 0.684 * offer, 0, 0.931, 0, 89);
-      s.fx('glow', 0, 1.247, -0.744 - 0.684 * offer, 0.218, 0.72);
+      const rz = -0.744 - 0.684 * offer;
+      prop(s, 'rivet', 0, 1.248 - 0.019 * close, rz, 0, 0.931, 0, 89);
+      s.fx('glow', 0, 1.247, rz, 0.26, 0.85);
+      if (offer < 0.85) sparks(s, 0, 1.26, rz, 0.28);
       s.aim(0, 1.203, -1.438, 1.869 - 0.493 * offer + 1.483 * close, 12 - 13 * m, 8);
       return;
     }
-    case 'z-another-lift':
+    case 'z-another-lift': {
+      // Lower the unbolted shop canopy onto the deck while contractors weld grounded lift guide-rails.
+      const build = cue(u, 0.08, 0.92);
       prop(s, 'forge', 0, 0, 2.012);
-      prop(s, 'canopy', 0.316 * m, 2.374 + 2.801 * m, 2.011, 17 * m, 1, 0, 29 * m);
+      prop(
+        s,
+        'canopy',
+        0.25 * build,
+        2.374 - 1.66 * build,
+        2.011 - 1.42 * build,
+        16 * build,
+        1,
+        22 * build,
+        14 * build
+      );
+      const railH = 1.8 + 2.4 * build;
       for (const d of sides) {
-        s.put('unit:ironbloom:engineer', 1.917 * d, 0, 1.954, -d * 87, 1.281);
-        s.box(d * 1.043, 0.194 + 1.877 * m, 3.216, 0.13, 4.201, 0.148, red, 0, 0, 0, d * 83 * (1 - m));
+        s.box(d * 1.18, 0.08, 3.22, 0.48, 0.16, 0.48, iron);
+        s.box(d * 1.18, railH * 0.5, 3.22, 0.15, railH, 0.16, red);
+        s.box(d * 1.18, railH, 3.22, 0.22, 0.12, 0.22, brass);
+        tack(s, 1.92 * d, 0, 2.68, -d * 124, 1.15, 0.22 * Math.sin(t * 5 + d));
+        sparks(s, d * 1.18, 0.35 + 0.55 * build, 3.16, 0.68);
+        s.fx('arc', 1.48 * d, 0.45, 2.86, 0.04, 0.85, -d * 0.3, -0.05 + 0.4 * build, 0.3, d + 6);
       }
-      s.aim(0, 0.927, 1.656, 6.312 + 10.997 * m, -29 + 23 * m, 38 + 27 * m);
+      s.box(0, railH, 3.22, 2.52, 0.14, 0.18, steel);
+      s.aim(0, 1.12, 2.15, 6.4 + 6.2 * m, -26 + 22 * m, 34 + 14 * m);
       return;
+    }
     case 'z-late-clamp': {
       prop(s, 'desk');
       prop(s, 'clamp', 0, 1.465, 0.059);
@@ -1609,7 +1736,7 @@ function landing(s: StoryStage) {
     }
     case 'z-chalk-link': {
       prop(s, 'desk');
-      s.put('traceFieldRadio', 0.933, 1.087, -0.239, -24, 0.689);
+      s.put('traceFieldRadio', 1.08, 1.087, -0.38, -24, 0.689);
       s.box(0, 1.019, 0, 1.517, 0.027, 1.02, dark);
       for (let i = 0; i < 32; i++) {
         const a = (i * Math.PI) / 16;
@@ -1723,6 +1850,7 @@ function crewList(s: StoryStage) {
         }
       for (let i = 0; i < 2; i++) prop(s, 'page', 0, 1.048 + i * 0.137, 0.077, 0, 1.609);
       for (const d of sides) prop(s, 'employeeTag', d * 0.694, 1.344, 0.211, 0, 0.469, 0, d * 8 * Math.sin(t * 2.331));
+      s.fx('glow', 0, 1.48, -0.18, 0.72, 0.38);
       s.aim(0, 1.267, 0.163, 2.469 - 0.556 * m, -9 + 21 * m, 7);
       return;
     case 'z-no-chair':
@@ -1773,8 +1901,10 @@ function engraving(s: StoryStage) {
   office(s);
   s.box(0, 1.042, 0.144, 3.56, 0.084, 0.313, steel);
   const x = struck ? -0.72 + 1.308 * m : -0.134;
+  const hitch = struck ? 0.016 * Math.abs(Math.sin(m * Math.PI * 11)) : 0;
   for (const d of sides) prop(s, 'glove', d * (1.378 - 0.183 * cue(u, 0, 0.357)), 1.223, 0.156, -d * 61, 1.359, 11);
-  tack(s, x, 1.083, -0.447, 0, 1.221, 0, true, 0, ([tx, ty, tz]) => {
+  // Slight three-quarter yaw keeps Tack's single surviving rear leg and three empty wire sockets unmistakable.
+  tack(s, x, 1.083 + hitch, -0.447, struck ? 10 : 16, 1.221, 0, true, 0, ([tx, ty, tz]) => {
     if (!struck) return;
     s.box(tx, ty + 0.097 + 0.013 * Math.cos(t * 25), tz, 0.042, 0.192, 0.042, iron);
     if (u < 0.927) sparks(s, tx, ty + 0.018, tz, 0.256);
@@ -1792,8 +1922,9 @@ function name(s: StoryStage) {
   switch (s.art) {
     case 'z-phase-out':
       marshal(s, 0, 0, 0, 0, { pitch: 24, look: 2 + 9 * m });
-      weldTool(s, -0.163, 1.821 + 0.167 * m, 0.981, 180, 1.061, -14);
-      s.aim(-0.202, 2.043, 0.449, 1.228 - 0.484 * m, -9 + 14 * m, 3, 34);
+      // Gesture from lower-left so Tack's tool sleeve never blocks Forty-Seven's brass 47 nameplate.
+      weldTool(s, -0.62 + 0.1 * m, 1.72 + 0.07 * m, 0.66, 148, 0.76, -16);
+      s.aim(-0.18, 2.04, 0.45, 1.38 - 0.36 * m, -8 + 12 * m, 3, 34);
       return;
     case 'z-numbers':
       office(s);

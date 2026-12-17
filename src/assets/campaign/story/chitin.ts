@@ -37,9 +37,12 @@ const jade = tone([0.105, 0.32, 0.26]),
   red = tone([0.81, 0.095, 0.065]),
   ochre = tone([0.99, 0.57, 0.22]),
   skin = tone([0.72, 0.37, 0.22]),
+  warmSkin = tone([0.85, 0.54, 0.34], 0.06),
+  silver = tone([0.84, 0.95, 1], 0.34),
   honey = tone([0.86, 0.62, 0.32]),
   charcoal = tone([0.19, 0.105, 0.076]),
-  metal = tone([0.49, 0.58, 0.63]);
+  metal = tone([0.49, 0.58, 0.63]),
+  slateCloth = tone([0.396, 0.478, 0.509]);
 type Recipe = (m: Cuticle, w: Workshop) => void;
 
 function cast(make: Recipe) {
@@ -227,6 +230,15 @@ function castMembers(add: (key: string, build: Recipe) => void) {
     m.sac(-0.091, 0.12, 0.313, 0.054, 0.065, 0.035, C.gleam, C.gleam, 6);
   });
   add('mouth', (m) => {
+    m.sac(0, 0, -2.65, 2.24, 2.24, 0.68, coal, C.throat, 12);
+    m.sac(0, 0, -2.42, 0.78, 0.78, 0.26, C.throat, C.gold, 10);
+    for (let j = 0; j < 12; j++) {
+      const a = (j * Math.PI) / 6;
+      const cx = Math.sin(a),
+        cy = Math.cos(a);
+      m.sac(cx * 3.52, cy * 3.52, -1.12, 1.04, 1.04, 1.56, jade, fern, 8);
+      m.scute(cx * 3.24, cy * 3.24, -0.44, 0.92, 0.92, 0.86, fern, jade);
+    }
     for (let i = 0; i < 6; i++) m.lip(0, 0, -0.43 * i, 2.79 - i * 0.24, i === 5 ? C.gold : C.throat, 14);
     for (let j = 0; j < 18; j++) {
       const a = (j * Math.PI) / 9;
@@ -290,6 +302,31 @@ function clasp(m: Cuticle, d: number) {
 }
 function rigging(add: (name: string, make: Recipe) => void) {
   for (const d of sides) add(d === 1 ? 'claspR' : 'claspL', (m) => clasp(m, d));
+  add('elderSleeve', (m) => {
+    m.stem(
+      [
+        [0, 0, 0, 0.105],
+        [0, 0, 0.52, 0.096],
+        [0, 0, 0.94, 0.084],
+        [0, 0, 1, 0.08],
+      ],
+      [slateCloth, metal, metal],
+      12
+    );
+    m.addPrism(0, 0, 0.96, 14, 0.086, 0.086, 0.06, { ...charcoal, axis: 'z' });
+  });
+  add('elderUpper', (m) =>
+    m.stem(
+      [
+        [0, 0, 0, 0.039],
+        [0, 0, 0.55, 0.035],
+        [0, 0, 1, 0.031],
+      ],
+      [slateCloth, metal],
+      12
+    )
+  );
+  add('elderElbow', (m) => m.sac(0, 0, 0, 0.056, 0.054, 0.056, metal, slateCloth, 10));
   add('webbing', (m, w) => {
     for (let j = 0; j < 17; j++) w.addBeveledBox(0, 0.101 + j * 0.202, 0, 0.073, 0.203, 0.014, 0.001, ochre);
     for (const d of sides) {
@@ -392,15 +429,15 @@ function hand(m: Cuticle, d: number) {
   m.rim(0, -0.118, 0, 0.075, 0.026, 0.036, metal);
 }
 function elder(m: Cuticle) {
-  m.sac(0, 0, 0, 0.124, 0.164, 0.132, skin, ochre, 12);
-  m.sac(0, -0.068, 0.051, 0.085, 0.092, 0.086, skin, skin, 9);
+  m.sac(0, 0, 0, 0.124, 0.164, 0.132, warmSkin, ochre, 12);
+  m.sac(0, -0.068, 0.051, 0.085, 0.092, 0.086, warmSkin, ochre, 9);
   m.stem(
     [
       [0, 0.033, 0.117, 0.018],
       [0, -0.05, 0.158, 0.021],
       [0, -0.059, 0.126, 0.016],
     ],
-    skin,
+    warmSkin,
     6
   );
   m.stem(
@@ -560,8 +597,38 @@ function utensils(add: (name: string, make: Recipe) => void) {
   add('egg', (m) => m.sac(0, 0, 0, 0.49, 0.62, 0.49, pearl, C.ivory, 14));
   add('moon', (m) => m.sac(0, 0, 0, 1, 1, 1, gold, C.sun, 20));
   add('fish', (m) => {
-    m.sac(0, 0, 0, 0.11, 0.19, 0.36, metal, ice, 6);
-    for (const d of sides) m.thorn(0, 0, -0.27, 0.075, 0, d * 0.19, -0.21, pearl);
+    m.sac(0, 0, 0, 0.13, 0.22, 0.44, silver, ice, 8);
+    m.thorn(0, 0.16, 0.02, 0.048, 0, 0.19, -0.18, pearl);
+    for (const d of sides) m.thorn(0, 0, -0.31, 0.09, 0, d * 0.24, -0.26, pearl);
+  });
+  add('waterOrb', (m) => {
+    // Open spherical water meniscus and clinging surface droplets so the silver fish shine clearly inside.
+    m.rim(0, 0, 0, 0.98, 0.022, 0.022, ice, 28);
+    for (let ring = 0; ring < 3; ring++) {
+      const yaw = (ring * Math.PI) / 3;
+      const arc: [number, number, number, number][] = [];
+      for (let i = 0; i <= 24; i++) {
+        const a = (i * Math.PI * 2) / 24;
+        arc.push([0.98 * Math.cos(a) * Math.cos(yaw), 0.98 * Math.sin(a), 0.98 * Math.cos(a) * Math.sin(yaw), 0.015]);
+      }
+      m.stem(arc, ice, 4);
+    }
+    for (let i = 0; i < 18; i++) {
+      const phi = Math.acos(1 - (2 * (i + 0.5)) / 18);
+      const theta = i * 2.39996;
+      const r = 1.03 + 0.04 * Math.sin(i * 3);
+      m.sac(
+        r * Math.sin(phi) * Math.cos(theta),
+        r * Math.cos(phi),
+        r * Math.sin(phi) * Math.sin(theta),
+        0.036,
+        0.036,
+        0.036,
+        ice,
+        silver,
+        6
+      );
+    }
   });
   add('peel', (m) => {
     const path: [number, number, number, number][] = [];
@@ -702,14 +769,14 @@ function scenery(add: (name: string, make: Recipe) => void) {
     w.addBeveledBox(0, 0, 0.108, 0.049, 1.293, 0.041, 0.012, brass);
   });
   add('fold', (m, w) => {
-    w.addBeveledBox(0, 0, 0, 0.304, 0.018, 0.668, 0.006, honey);
+    w.addBeveledBox(0, 0, 0, 0.304, 0.024, 0.668, 0.007, honey);
     for (const d of sides) {
-      w.addBeveledBox(0, 0.009, d * 0.307, 0.304, 0.004, 0.007, 0.001, rust);
-      w.addBeveledBox(0, 0.011, d * 0.274, 0.304, 0.005, 0.016, 0.001, ochre);
-      for (let j = -2; j <= 2; j++) w.drum(j * 0.051, 0.012, d * 0.285, 0.004, 0.007, charcoal, 6);
+      w.addBeveledBox(0, 0.012, d * 0.307, 0.304, 0.004, 0.007, 0.001, rust);
+      w.addBeveledBox(0, 0.014, d * 0.274, 0.304, 0.005, 0.016, 0.001, ochre);
+      for (let j = -2; j <= 2; j++) w.drum(j * 0.051, 0.015, d * 0.285, 0.004, 0.007, charcoal, 6);
     }
     for (let j = 0; j < 6; j++)
-      w.plate(-0.117 + j * 0.046, 0.0097, 0.051 * Math.cos(j), 0.002, 0.273 - 0.125 * Math.cos(j * 4.31), gold, true);
+      w.plate(-0.117 + j * 0.046, 0.0128, 0.051 * Math.cos(j), 0.002, 0.273 - 0.125 * Math.cos(j * 4.31), gold, true);
   });
   add('readingTable', (m, w) => {
     w.addBeveledBox(0, -0.024, 0, 6.72, 0.143, 4.47, 0.056, charcoal);
@@ -828,8 +895,12 @@ export function chitinModels(models: ModelMap) {
   scenery(add);
   for (const type of ['table', 'eggs', 'bench', 'note'] as const)
     add(type, (m, w) => {
-      w.course(0, -0.026, 0, 4.095, 0.042, 2.41, 0.031, honey);
-      for (let i = -3; i <= 3; i++) w.plate(0.501 * i, 0.017, 0, 0.013, 2.37, paint([0.727, 0.463, 0.217]), true);
+      const crease = paint([0.727, 0.463, 0.217]);
+      w.addBeveledBox(0, -0.005, 0, 4.095, 0.042, 2.41, 0.012, honey);
+      for (let i = -3; i <= 3; i++) {
+        w.plate(0.501 * i, 0.017, 0, 0.013, 2.37, crease, true);
+        w.box(0.501 * i, -0.027, 0, 0.013, 0.002, 2.37, crease);
+      }
       sketch(m, type);
     });
 }

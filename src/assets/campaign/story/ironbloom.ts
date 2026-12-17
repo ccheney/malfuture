@@ -279,11 +279,12 @@ const people: Record<string, (w: Workshop) => void> = {
     w.box(0, -0.559, 0, 0.097, 0.099, 0.093, copper);
   },
   key(w) {
-    rim(w, 0, 0, 0, 0.085, 0.023, brass);
-    w.drum(0, -0.267, 0, 0.027, 0.367, brass, 12);
-    for (const y of [-0.117, -0.162, -0.314]) w.drum(0, y, 0, 0.04, 0.027, copper, 12);
-    w.addBeveledBox(0.043, -0.409, 0, 0.131, 0.119, 0.051, 0.009, brass);
-    for (const y of [-0.432, -0.38]) w.box(0.112, y, 0, 0.071, 0.033, 0.044, copper);
+    rim(w, 0, 0, 0, 0.102, 0.029, brass);
+    rim(w, 0, 0, 0.012, 0.072, 0.014, amber, 16);
+    w.drum(0, -0.292, 0, 0.033, 0.415, brass, 12);
+    for (const y of [-0.125, -0.175, -0.342]) w.drum(0, y, 0, 0.048, 0.032, copper, 12);
+    w.addBeveledBox(0.052, -0.448, 0, 0.156, 0.142, 0.062, 0.011, brass);
+    for (const y of [-0.474, -0.416]) w.box(0.132, y, 0, 0.084, 0.038, 0.052, amber);
   },
   phone(w) {
     w.addPipe(
@@ -311,10 +312,13 @@ const people: Record<string, (w: Workshop) => void> = {
     }
   },
   wires(w) {
+    // Torn hip socket collar with exposed frayed copper and enamel leads.
+    w.addCylinder(0.015, 0, 0, 0.062, 0.055, 0.052, 10, { ...steel, axis: 'x' });
+    w.addCylinder(0.042, 0, 0, 0.052, 0.048, 0.018, 10, { ...brass, axis: 'x' });
     for (let i = -1; i <= 1; i++) {
-      w.beam([0, i * 0.017, 0], [0.073, -0.045, 0.054 * i], 0.018, ink);
-      w.beam([0.073, -0.045, 0.054 * i], [0.15 + i * 0.022, -0.165, 0.026 * i], 0.015, i === 0 ? red : iron);
-      w.box(0.156 + i * 0.023, -0.17, 0.026 * i, 0.012, 0.034, 0.012, copper);
+      w.beam([0.025, i * 0.019, 0], [0.095, -0.052, 0.062 * i], 0.022, i === 0 ? orange : ink);
+      w.beam([0.095, -0.052, 0.062 * i], [0.175 + i * 0.026, -0.185, 0.034 * i], 0.018, i === 0 ? red : brass);
+      w.box(0.182 + i * 0.026, -0.194, 0.034 * i, 0.018, 0.044, 0.018, i === 0 ? amber : copper);
     }
   },
   cutter(w) {
@@ -791,6 +795,25 @@ const fittings: Record<string, (w: Workshop) => void> = {
   cartHopper(w) {
     w.merge(isolate(ironbloomWorks.cart, (_, y, z) => y > 1.07 && !axleFace(z)));
   },
+  slagBarge(w) {
+    // Industrial canal barge carrying glowing molten foundry slag.
+    w.addBeveledBox(0, 0.31, 0, 4.7, 0.62, 2.15, 0.09, iron);
+    w.addBeveledBox(2.42, 0.36, 0, 0.56, 0.52, 1.72, 0.08, steel);
+    for (const s of sides) {
+      w.box(0, 0.64, s * 1.04, 4.64, 0.14, 0.14, copper);
+      w.box(0.35, 0.84, s * 0.82, 2.86, 0.34, 0.16, red);
+    }
+    for (const x of [-1.08, 1.78]) w.box(x, 0.84, 0, 0.16, 0.34, 1.76, red);
+    w.box(0.35, 0.72, 0, 2.68, 0.14, 1.48, ink);
+    w.box(0.35, 0.82, 0, 2.48, 0.12, 1.28, hot);
+    for (let i = -2; i <= 2; i++) w.box(0.35 + i * 0.44, 0.89, 0.18 * Math.sin(i * 2.1), 0.28, 0.07, 0.48, amber);
+    w.addBeveledBox(-1.74, 1.04, 0, 0.96, 0.92, 1.32, 0.06, steel);
+    w.box(-1.74, 1.54, 0, 1.08, 0.1, 1.44, red);
+    w.plate(-1.24, 1.18, 0, 0.04, 0.44, amber);
+    w.box(-1.25, 1.18, 0, 0.04, 0.34, 0.88, lens);
+    w.drum(-1.92, 1.88, -0.34, 0.12, 0.68, ink, 8, 0.15);
+    w.drum(-1.92, 2.14, -0.34, 0.15, 0.1, brass, 8);
+  },
   cartWheel(w) {
     w.merge(
       isolate(ironbloomWorks.cart, (x, _, z) => x > 0 && z > 0 && axleFace(z)),
@@ -798,6 +821,17 @@ const fittings: Record<string, (w: Workshop) => void> = {
       -0.91,
       -1.11
     );
+    // Crisp spoked rim, hub bolts and an index lug make wheel roll unmistakable.
+    rim(w, 0, 0, 0.232, 0.515, 0.036, brass, 18);
+    rim(w, 0, 0, 0.218, 0.602, 0.022, pewter, 18);
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3;
+      const spoke = i === 0 ? porcelain : i === 3 ? amber : brass;
+      w.box(Math.cos(a) * 0.34, Math.sin(a) * 0.34, 0.252, 0.35, 0.072, 0.056, spoke, 0, a);
+      disc(w, Math.cos(a) * 0.515, Math.sin(a) * 0.515, 0.264, 0.038, 0.038, i === 0 ? amber : steel, 6);
+    }
+    disc(w, 0, 0, 0.382, 0.155, 0.052, brass, 8);
+    disc(w, 0, 0, 0.404, 0.078, 0.038, ink, 6);
   },
   track(w) {
     for (let i = 0; i < 48; i++) {

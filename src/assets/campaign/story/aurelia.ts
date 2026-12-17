@@ -765,6 +765,10 @@ function booth(w: Workshop) {
   w.addBeveledBox(-0.493, 1.531, 0.593, 0.358, 0.785, 0.142, 0.043, bronze);
   w.addBeveledBox(-0.49, 1.531, 0.669, 0.31, 0.731, 0.045, 0.019, navy);
   w.addBeveledBox(-0.49, 1.737, 0.693, 0.269, 0.182, 0.026, 0.009, black);
+  // Milled side coin escutcheon on the cabinet's +X flank so the operator's token clears the housing cleanly.
+  w.addBeveledBox(-0.31, 1.587, 0.588, 0.016, 0.148, 0.072, 0.004, gold);
+  w.box(-0.301, 1.587, 0.588, 0.006, 0.114, 0.024, black);
+  w.box(-0.302, 1.678, 0.588, 0.008, 0.016, 0.036, amber);
   w.plate(-0.495, 1.747, 0.709, 0.167, 0.028, bronze);
   w.plate(-0.495, 1.747, 0.711, 0.142, 0.015, ink);
   w.plate(-0.495, 1.689, 0.709, 0.064, 0.007, amber);
