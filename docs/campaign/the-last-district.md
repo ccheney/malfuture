@@ -68,7 +68,7 @@ The date on the ticket was tomorrow.
 
 By noon five armies had sent someone to copy it. They all knew the little mark punched beside the weight. They’d seen it in the old film of the day a neighborhood called Kite went up into orbit. There was a girl on a swing in one of the front yards. She kept swinging all the way up.
 
-The machine that lifted Kite was the Singularity Core. The people who made it stamped a little bell on the case. That was the mark on the ticket.
+The machine that lifted Kite was the Singularity Core. The foundry stamped a little bell on its case. Before long, everybody just called it the Bell. That was the mark on the ticket.
 
 And beside it, in a row of tiny holes, was the first stop on the missing Bell’s way home.
 

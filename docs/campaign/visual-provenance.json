@@ -12006,7 +12006,7 @@
       "shot": "w-stamped",
       "scene": "of-05-five-waiting-vehicles",
       "firstCue": 6,
-      "endCueExclusive": 8,
+      "endCueExclusive": 9,
       "references": [
         "core",
         "prop"
@@ -12018,7 +12018,7 @@
     },
     {
       "file": "w-address.webp",
-      "name": "of-05-five-waiting-vehicles · 9",
+      "name": "of-05-five-waiting-vehicles · 10",
       "sourceFile": "In_the_tram_a_paper_rubbing_held_up_to_a_pale_route_map._Dayl_f8a5f3a1-9a89-40ba-90da-dce762ddc226_0.png",
       "sourceSha256": "9f4672bb62d2ac77a4ffbf18c3017a94540e2bb7cb7d89491cdca40c005b1601",
       "dimensions": [
@@ -12030,8 +12030,8 @@
       "group": "world",
       "shot": "w-address",
       "scene": "of-05-five-waiting-vehicles",
-      "firstCue": 8,
-      "endCueExclusive": 10,
+      "firstCue": 9,
+      "endCueExclusive": 11,
       "references": [
         "slip",
         "survey-map"

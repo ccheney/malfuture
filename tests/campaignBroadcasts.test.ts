@@ -152,6 +152,8 @@ test('opening film stages the Number Nine, red cap, yellow coat boy, pool high b
     'The date on the ticket was tomorrow.',
     'five armies',
     'Singularity Core',
+    'The foundry stamped a little bell on its case.',
+    'Before long, everybody just called it the Bell.',
     'The Nine rang twice.',
   ]) {
     assert.ok(text.includes(phrase), `Opening film transcript missing canonical beat detail: "${phrase}"`);

@@ -638,7 +638,7 @@
     [2, "w-kite"],
     [4, "w-swing"],
     [6, "w-stamped"],
-    [8, "w-address"]
+    [9, "w-address"]
   ],
   "of-06-intact-vesper-two-notes": [
     [0, "w-carry"],

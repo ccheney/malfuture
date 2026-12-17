@@ -1437,14 +1437,15 @@
       ["", "There was a girl on a swing in one of the front yards."],
       ["", "She kept swinging all the way up."],
       ["", "The machine that lifted Kite was the Singularity Core."],
-      ["", "The people who made it stamped a little bell on the case."],
+      ["", "The foundry stamped a little bell on its case."],
+      ["", "Before long, everybody just called it the Bell."],
       ["", "That was the mark on the ticket. And beside it, in a row of tiny holes,"],
       ["", "was the first stop on the missing Bell's way home."]
     ],
     "recordings": {
       "world": {
-        "durationMs": 35052,
-        "starts": [0, 4380, 7748, 9850, 13127, 16404, 19251, 22980, 26393, 30845]
+        "durationMs": 38535,
+        "starts": [0, 4385, 7920, 9990, 13260, 16480, 19410, 23140, 26265, 29585, 34765]
       }
     }
   },

@@ -4,7 +4,7 @@
   "flowId": "pRUcXEmpdNppwtKXbNm2",
   "commandNarrationFlowId": "jQ501gH2TYwpkCPajgyj",
   "production": "English. Cast and signal chain in docs/campaign/voice-casting.md. Shared recordings and character dialogue retain their original takes.",
-  "credits": 28106.5019,
+  "credits": 27848.5573,
   "takes": [
     {
       "key": "tram",
@@ -173,20 +173,20 @@
       "speaker": "narrator",
       "voiceId": "R3QJYqqioGZ3Zw1ia9En",
       "voice": "Erin – Rock Radio Storyteller",
-      "nodeId": "caAFPB3VJU9aFcfdbOGG",
-      "sessionId": "X2kRRF5yNdVYgZhWvHR4",
-      "generationId": "LcutmGub6lWjQngHgDc6",
-      "direction": "[warm conversational storytelling] By noon five armies had sent someone to copy it. They all knew the little mark punched beside the weight. They'd seen it in the old film of the day a neighborhood called Kite went up into orbit. There was a girl on a swing in one of the front yards. She kept swinging all the way up. The machine that lifted Kite was the Singularity Core. The people who made it stamped a little bell on the case. That was the mark on the ticket. And beside it, in a row of tiny holes, was the first stop on the missing Bell's way home.",
-      "duration": 30.4,
+      "nodeId": "ngAS2FhauKskPD6tle7u",
+      "sessionId": "mLtTEQPa5BTqlD8m8xOb",
+      "generationId": "aL8msHjWRp2ORkIJiPFS",
+      "direction": "[warm conversational storytelling] By noon five armies had sent someone to copy it. They all knew the little mark punched beside the weight. They'd seen it in the old film of the day a neighborhood called Kite went up into orbit. There was a girl on a swing in one of the front yards. She kept swinging all the way up. The machine that lifted Kite was the Singularity Core. The foundry stamped a little bell on its case. Before long, everybody just called it the Bell. That was the mark on the ticket. And beside it, in a row of tiny holes, was the first stop on the missing Bell's way home.",
+      "duration": 33.52,
       "accent": "en-american",
-      "credits": 553.9446,
+      "credits": 296,
       "narrationMaster": {
-        "f0Before": 174.8,
-        "f0": 174.61,
-        "originalWpm": 207,
-        "wpm": 183,
+        "f0Before": 177.73,
+        "f0": 174.69,
+        "originalWpm": 197,
+        "wpm": 174,
         "ratio": 1.13,
-        "pitchRatio": 0.9922768878718534
+        "pitchRatio": 0.9800399482360885
       }
     },
     {
@@ -2993,9 +2993,10 @@
       "parts": [
         "copies"
       ],
-      "durationMs": 35052,
-      "integratedLufs": -17.51,
-      "truePeakDbfs": -3.64
+      "durationMs": 38535,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.42,
+      "audioSha256": "6f4ee9b2339afe5edd8ab9b68229c7a5f4de635cc883a2caeac8d4b3fd299d61"
     },
     {
       "file": "of-06-intact-vesper-two-notes.mp3",
