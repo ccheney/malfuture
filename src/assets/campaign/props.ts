@@ -795,10 +795,10 @@ function buildRoutePaintProp(w: Workshop, id: CampaignRoutePaintPropId, spec: Ca
 
 function buildExchangePlateProp(w: Workshop, id: CampaignExchangePlatePropId, spec: CampaignPropSpec): void {
   const { frame, primary, accent, signal } = makePropMaterials(spec);
-  // Recessed octagonal industrial turntable deck (walkable center pad y <= 0.08)
+  // Recessed octagonal industrial turntable deck (walkable center pad y <= 0.093; keep course/drum top faces separated to avoid 24-bit Z-fighting)
   w.course(0, 0, 0, 2.26, 0.06, 2.26, 0.46, frame);
-  w.course(0, 0.055, 0, 1.98, 0.035, 1.98, 0.4, primary);
-  w.drum(0, 0.075, 0, 0.78, 0.03, frame, 8, 0.82);
+  w.course(0, 0.055, 0, 1.98, 0.024, 1.98, 0.4, primary);
+  w.drum(0, 0.08, 0, 0.78, 0.026, frame, 8, 0.82);
 
   // Corner clamp/pylon positions outside the central walkable disk
   const cornerDist = 0.86;

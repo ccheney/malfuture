@@ -326,16 +326,16 @@ function inside(s: StoryStage) {
   docks(s, travel);
   if (audience || chair) port(s, 3.112 - travel, -15.644, 1.21);
   // Keep the boy's yellow hood visible inside the tram while the chair is offered.
-  const boyX = audience ? 0.798 + 0.593 * u : chair ? 1.12 + 0.42 * u : 2.52;
-  player(s, 'Boy', boyX, 0.614, chair ? -0.32 : -0.118, chair ? 115 : 90, {
+  const boyX = audience ? 0.798 + 0.593 * u : chair ? 0.96 + 0.14 * u : 2.52;
+  player(s, 'Boy', boyX, 0.614, chair ? -0.58 : -0.118, chair ? -62 : 90, {
     stride: boyX * 5.121,
-    gain: audience ? 0.82 : chair ? 0.45 : 0,
+    gain: audience ? 0.82 : chair ? 0.22 : 0,
     nod: answer ? -21 + 5 * sin(7 * s.t) : 9,
-    turn: answer ? 7 : chair ? -35 : 42,
+    turn: answer ? 7 : chair ? -18 : 42,
   });
-  player(s, 'Mother', chair ? 0.78 : 0.554, 0.615, chair ? 0.38 : 0.358, chair ? -70 : 91, {
+  player(s, 'Mother', chair ? 0.58 : 0.554, 0.615, chair ? -0.26 : 0.358, chair ? -36 : 91, {
     nod: 11,
-    turn: chair ? -18 : 32 * sin(u * PI),
+    turn: chair ? -12 : 32 * sin(u * PI),
   });
   // During nine-evacuation keep the kitchen chair stowed cleanly on the overhead rack
   // (never floating behind the mother's neck); lower it cleanly out in front of the porter in nine-chair.
@@ -380,8 +380,9 @@ function inside(s: StoryStage) {
   });
   if (audience) s.aim(0.842, 1.593, 0.022, 1.658 + 0.296 * v, -87 + 7 * v, 5, 56);
   if (chair) {
-    // Clear the foreground yellow brass pole at x=-0.63/2.143 so the chair, hands, mother, and boy all read unobstructed.
-    s.aim(0.24, 1.76 - 0.36 * v, 0.18, 2.42 - 0.2 * v, 28 + 10 * v, 6, 54);
+    // Keep the camera completely inside the tram cabin (|z| < 0.8, clear of the exterior hull wall,
+    // window mullions, and brass pole at x=2.143) so the lowering chair, Porter, Mother, and Boy all read clearly.
+    s.aim(0.14, 1.56 - 0.36 * v, 0.14, 1.78 - 0.14 * v, -70 - 8 * v, 8 - 3 * v, 56);
   }
   if (art === 'nine-empty-seat') s.aim(2.831, 1.187 + 0.039 * v, -0.896, 0.814 - 0.24 * v, -24, 22 - 9 * v, 37);
   if (answer) s.aim(2.981, 1.872, -0.248, 1.48 + 0.05 * v, 8 + 7 * v, 5, 49);
@@ -573,7 +574,7 @@ function quay(s: StoryStage) {
     ride = art === 'p-ride',
     school = art === 'p-school';
   const depot = art === 'p-depot';
-  s.night(school ? 0.03 : depot ? 0.28 : last ? 0.82 : wave || watch ? 0.44 : 0.56);
+  s.night(school ? 0.03 : depot ? 0.28 : last ? 0.82 : wave || watch ? 0.3 : 0.5);
   sea(s);
   docks(s);
   for (let k = -1; k <= 1; k++) for (let j = 0; j < 3; j++) s.put('ninePier', k * 10, 0, 5.964 - j * 6);
@@ -639,7 +640,7 @@ function quay(s: StoryStage) {
     // Angle May so her open front-side boarding bay welcomes the children cleanly.
     s.put('campaign_bus_may', 1.85, 0.616, -2.05, -26, 1.694);
     s.box(0.55, 1.52, -0.58, 0.26, 1.78, 1.05, glow, 0.28, -26);
-    s.fx('glow', -1.4, 2.4, 2.6, 1.4, 0.22);
+    s.fx('glow', 0.65, 1.85, -0.65, 0.72, 0.16);
     player(s, 'Daughter', -1.881, 0.613, 2.394, 129, { right: [-1.652, 2.015, 2.02], wave: true });
     for (let k = 0; k < 2; k++) {
       const p = ease(u, k * 0.22, 0.72 + k * 0.22);
@@ -661,7 +662,7 @@ function quay(s: StoryStage) {
     }
     s.box(0, 3.68, 0.2, 3.24, 0.26, 2.9, dark);
     for (let k = 0; k < 4; k++) s.box(0, 0.668 + 0.187 * k, -0.713 + 0.482 * k, 3.364, 0.189, 0.491, gray);
-    s.fx('glow', 0.1, 2.8, -0.4, 1.8, 0.3);
+    s.fx('glow', 0, 3.42, 0.35, 0.72, 0.14);
     if (watch) {
       // Low dash sill and slim wiper blade resting along the right windshield bay, clear of the father and girl.
       s.box(0, 0.96, 1.45, 3.24, 0.42, 0.28, ochre);
@@ -682,7 +683,6 @@ function quay(s: StoryStage) {
     // Give May a slightly offset passing lane and warm headlights illuminating the girl waving in red.
     if (wave) {
       s.put('campaign_bus_may', 1.35, 0.616, -2.55 - 4.2 * (1 - ease(u, 0, 0.879)), -12, 1.651);
-      s.fx('glow', 0.4, 1.7, 1.9, 1.8, 0.32);
       girlAndFather(s, -0.82, 3.121, 152, 1);
       s.aim(-0.22, 2.04, 1.05, 7.25 - 0.5 * v, -28 + 8 * v, 4, 47);
     } else {
@@ -883,7 +883,7 @@ function turnout(s: StoryStage) {
       turn: 14,
       nod: 36,
       bend: 17,
-      left: [x + 0.161, 2.604, z + 0.097],
+      left: [x + 0.185, 2.632, z + 0.09],
     });
     s.aim(-3.322 - 0.131 * v, 2.494, -0.706, 0.688 - 0.346 * ease(v, 0.41, 1), -4 + 23 * v, 48 + 18 * v, 39);
   }
@@ -1143,21 +1143,36 @@ function signalman(s: StoryStage) {
     left: handPos,
     wave: true,
   });
-  if (art === 'p-signal') s.fx('glow', 0.15, h + 1.55, 0.85, 1.4, 0.34);
+  if (art === 'p-signal') s.fx('glow', 0.35, h + 2.35, 0.9, 0.65, 0.16);
   rod(s, [0.154, h + 0.433, 0], [0.421, y + 0.135, 0.248], 0.063, dark);
   s.put('ninePowerPlug', 0.421, y + 0.03, 0.248, 0, 1.15);
   if (plug && u > 0.52)
     s.fx('sparks', 0.421, h + 0.03, 0.248, 0.42, ease(u, 0.52, 0.68) * (1 - ease(u, 0.82, 1)), 0, 0.2, 0.15);
   const white = art === 'p-signal' ? ease(u, 0.29, 1) : plug ? 0 : 1;
+  // Anchor creeping white crystal encrustations directly along the Signalman's actual leg, coat flank,
+  // shoulder socket, and raised left arm so no crystal ever floats detached in empty air.
+  const bodyAnchors: Point[] = [
+    [-0.12, h + 0.16, 0.04],
+    [-0.13, h + 0.48, 0.05],
+    [-0.17, h + 0.82, 0.07],
+    [-0.21, h + 1.12, 0.06],
+    [-0.23, h + 1.35, 0.04],
+    [
+      -0.23 + (handPos[0] + 0.23) * 0.48,
+      h + 1.35 + (handPos[1] - (h + 1.35)) * 0.48 - 0.05,
+      0.04 + (handPos[2] - 0.04) * 0.48,
+    ],
+    [
+      -0.23 + (handPos[0] + 0.23) * 0.84,
+      h + 1.35 + (handPos[1] - (h + 1.35)) * 0.84,
+      0.04 + (handPos[2] - 0.04) * 0.84,
+    ],
+  ];
   for (let i = -3; i <= 3; i++) {
     mineral(s, i * 0.213, h - 0.113, 0.219, white > 0.427 + i * 0.114, 0.545);
-    // Anchor creeping white crystal encrustations directly along the Signalman's leg, hip, shoulder and raised arm!
     if (white > 0.42 + (i + 3) * 0.085) {
-      const f = (i + 3) / 6;
-      const cx = -0.14 - 0.24 * f;
-      const cy = h + 0.22 + 1.28 * f;
-      const cz = 0.06 + 0.12 * f;
-      mineral(s, cx, cy, cz, true, 0.32);
+      const [cx, cy, cz] = bodyAnchors[i + 3];
+      mineral(s, cx, cy, cz, true, 0.28);
     }
   }
   s.put('nineRadioBox', 0.155, h + 1.291, 0.165, 0, 1);
@@ -1198,7 +1213,7 @@ function survey(s: StoryStage) {
       left: grip,
     });
     s.put('nineChalk', grip[0], grip[1], grip[2], -22, 1.1, 0, 0);
-    s.fx('glow', 0.35, 1.72, 0.85, 1.25, 0.38);
+    s.fx('glow', 0, 2.12, 0.22, 0.52, 0.16);
     s.aim(0.14, 1.5, 0.16, 2.55 - 1.48 * ease(v), 18 - 10 * v, 7, 36);
   } else if (art === 'w-pentad') {
     sea(s, 0.132, 0, 64, 54);
@@ -1232,7 +1247,7 @@ function survey(s: StoryStage) {
     s.fx('glow', 0, 0.85, 0, 0.65, 0.45);
     for (let j = -5; j <= 5; j++) {
       s.box(j * 0.28, 0.774, 0, 0.011, 0.008, 3.16, gray);
-      s.box(0, 0.774, j * 0.28, 3.16, 0.008, 0.011, gray);
+      s.box(0, 0.776, j * 0.28, 3.16, 0.008, 0.011, gray);
     }
     const markers = [ochre, [0.194, 0.617, 1], [0.831, 0.199, 0.944], glow, red];
     const emblems = [
@@ -1251,7 +1266,7 @@ function survey(s: StoryStage) {
       s.box(x, 0.798, z, 0.44, 0.014, 0.44, markers[j], 0.45 * drop);
       s.put(emblems[j], x, 0.81 + 0.85 * (1 - drop), z, a / rad + 180, 0.09);
       rod(s, [x * 0.32, 0.79, z * 0.32], [x * 0.78, 0.79, z * 0.78], 0.018, markers[j], 0.6 * drop);
-      s.box(1.42 - 1.38 * u, 0.79, (j - 2) * 0.591, 0.045, 0.027, 0.612, salt, 0.65);
+      s.box(1.42 - 1.38 * u, 0.816, (j - 2) * 0.591, 0.045, 0.018, 0.612, salt, 0.65);
     }
     s.aim(0, 0.95, 0, 4.75 + 0.45 * v, 17 - 21 * v, 56 - 16 * v, 41);
   }
