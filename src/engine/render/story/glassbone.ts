@@ -262,13 +262,16 @@ export function pell(s: StoryStage, x: number, y: number, z: number, yaw = 0, p:
     const height = (hand[1] - root[1]) / scale;
     const reach = (d * ((hand[0] - root[0]) * cos(yaw * rad) - (hand[2] - root[2]) * sin(yaw * rad))) / scale;
     const cross = ease(-reach, -0.233, 0.147);
-    const elbow = grasp
-      ? at(
-          d * (0.606 - 0.177 * cross + 0.244 * ease(reach, 0.716, 1.453)),
-          1.056 + 0.43 * Math.max(0, height - 0.685),
-          0.979 + 0.051 * cross
-        )
-      : at(d * 0.923, 1.021, 0.613);
+    const elbow =
+      grasp && s.art === 'held-hand'
+        ? undefined
+        : grasp
+          ? at(
+              d * (0.606 - 0.177 * cross + 0.244 * ease(reach, 0.716, 1.453)),
+              1.056 + 0.43 * Math.max(0, height - 0.685),
+              0.979 + 0.051 * cross
+            )
+          : at(d * 0.923, 1.021, 0.613);
     arm(s, d, at(0.493 * d, 1.241, 0.421), hand, yaw, k, 'blueArm', p.point, elbow);
   }
 }
@@ -414,9 +417,9 @@ function prologue(s: StoryStage) {
           dy = height(q - 0.025) - height(q + 0.025);
         s.box(
           0.087 - q * end,
-          height(q),
+          height(q) + (i % 2) * 0.0014,
           -0.223 + 0.379 * q,
-          Math.hypot(dx, dy) + 0.009,
+          Math.hypot(dx, dy) + 0.004,
           0.012,
           0.239,
           paper,
@@ -434,9 +437,9 @@ function prologue(s: StoryStage) {
       s.put('core_socket_ring', 0, 0.946, 0, -23, 0.293);
       s.fx('dust', -0.093, 0.923, 0.068, 0.29, 0.32, 0.113);
       // Ground the claim receipt on a brass desk spindle beside the Core rather than a ceiling wire.
-      s.box(0.51, 0.916, 0.02, 0.13, 0.022, 0.13, gold);
-      span(s, [0.51, 0.922, 0.02], [0.51, 1.19, 0.02], steel, 0.011);
-      model(s, 'receipt', 0.51, 1.06 + 0.014 * sin(t * 2), 0.025, 10, 0.52, -16, -4 * sin(t * 2));
+      s.box(0.59, 0.916, 0.05, 0.13, 0.022, 0.13, gold);
+      span(s, [0.59, 0.922, 0.05], [0.59, 1.19, 0.05], steel, 0.011);
+      model(s, 'receipt', 0.59, 1.06 + 0.014 * sin(t * 2), 0.055, 10, 0.52, -16, -4 * sin(t * 2));
       s.aim(0.118, 0.959, 0, 1.646 - 0.28 * u, -32 + 27 * u, 42 + 17 * u);
       break;
     }
@@ -608,12 +611,12 @@ function boardinghouse(s: StoryStage) {
     return;
   }
   const drop = s.art === 'drop-ear';
-  const topHand: Point = [0.019, 3.054 + 0.098 + 1.166 * 0.678, 0.131];
+  const topHand: Point = [0.019, 3.054 + 0.098 + 1.12 * 0.678, 0.315];
   for (const floor of [0, 1]) {
     const y = 0.62 + floor * 2.434;
     s.box(0, y, -1.127, 6, 0.188, 2.827, steel);
     model(s, 'window', 0, y, -0.101, 0, 0.566);
-    person(s, floor ? 'child' : 'runner', floor ? 0.364 : -0.38, y + 0.098, -0.341, floor ? -18 : 18, {
+    person(s, floor ? 'child' : 'runner', floor ? 0.364 : -0.38, y + 0.098, floor ? -0.14 : -0.341, floor ? -18 : 18, {
       scale: 0.678,
       nod: floor ? 24 : -25,
       left: floor ? topHand : undefined,
@@ -622,8 +625,8 @@ function boardinghouse(s: StoryStage) {
   }
   if (drop) {
     const y = 3.35 - 1.68 * u;
-    model(s, 'ear', 0, y, 0.332, 13, 0.896, 0, 11 * sin(s.t * 3));
-    span(s, topHand, [0, y + 0.371, 0.331], scarlet, 0.043);
+    model(s, 'ear', 0, y, 0.345, 13, 0.896, 0, 11 * sin(s.t * 3));
+    span(s, topHand, [0, y + 0.371, 0.345], scarlet, 0.043);
     s.aim(0, y + 0.18, 0.18, 3.55, -21 + 12 * u, 3);
     return;
   }
@@ -937,9 +940,9 @@ function ringline(s: StoryStage) {
       model(
         s,
         'cardStock',
-        -1.961 + 1.669 * arrive,
-        0.121 + 0.174 * sin(arrive * Math.PI),
-        0.469,
+        -1.961 + 1.44 * arrive,
+        0.135 + 0.174 * sin(arrive * Math.PI),
+        0.49,
         arrive * 278,
         0.935,
         -90 + 32 * arrive
@@ -1241,11 +1244,11 @@ function baths(s: StoryStage) {
       break;
     case 'held-hand': {
       const close = ease(s.u, 0.04, 0.52);
-      prism(s, -0.71, 0, 0, 73, { right: [-0.072, 1.11, 0.215], nod: 14 });
-      pell(s, 0.69, 0.44, 0, -67, { left: [0.22 - 0.252 * close, 1.122, 0.225], nod: 18, fan: 0.68 });
-      s.fx('bubbles', -0.055, 1.155, 0.245, 0.85, 0.84);
+      prism(s, -0.71, 0, 0, 73, { right: [-0.058, 1.105, 0.212], nod: 14 });
+      pell(s, 0.76, 0.38, -0.02, -73, { left: [0.24 - 0.252 * close, 1.122, 0.224], nod: 18, fan: 0.68 });
+      s.fx('bubbles', -0.035, 1.155, 0.245, 0.85, 0.84);
       // Frame tightly on the clasped hands and both connected forearms rather than Tactician's knees.
-      s.aim(-0.04, 1.135, 0.215, 0.69 + 0.34 * u, -10 + 22 * u, 7 + 3 * u);
+      s.aim(-0.03, 1.135, 0.215, 0.72 + 0.34 * u, -10 + 22 * u, 7 + 3 * u);
       break;
     }
   }
@@ -1373,9 +1376,9 @@ function outing(s: StoryStage) {
     }
   }
   if (!project) {
-    const x = walk ? -2.154 + 4.726 * s.u : 0;
-    const zWalk = walk ? 0.26 : -0.586;
-    person(s, 'asta', x, 0, zWalk, walk ? 81 : 167, {
+    const x = walk ? -1.42 + 4.0 * s.u : 0;
+    const zWalk = walk ? 0.24 : -0.586;
+    person(s, 'asta', x, 0, zWalk, walk ? 90 : 167, {
       walk: walk ? x : undefined,
       turn: fork ? 34 - 77 * u : 7,
       right: [x + 0.378, 1.122, zWalk - 0.12],
@@ -1385,7 +1388,7 @@ function outing(s: StoryStage) {
   }
   if (fork) s.aim(0, 1.708, -1.563, 8.719 - 0.798 * u, 14 - 28 * u, 11);
   else if (project) s.aim(-1.228, 1.496, -0.54, 6.263 - 1.341 * u, -31 + 27 * u, 27);
-  else if (walk) s.aim(-1.45 + 3.4 * u, 1.15, -0.35, 4.95, -15, 9);
+  else if (walk) s.aim(-1.05 + 3.05 * u, 1.15, -0.35, 4.95, -15, 9);
   else s.aim(-0.762, 1.129, -0.438, 6.5 - 2.35 * u, -22 + 8 * u, 13);
 }
 function freightOffice(s: StoryStage) {
@@ -1637,7 +1640,10 @@ function lift(s: StoryStage) {
         model(s, 'cart', -1.479, 0.045, z + 1.021, 0, 0.716);
         s.put('campaign_site_memoryRack', -1.479, 0.39, z + 1.021, 0, 0.343);
       }
-      person(s, racks ? 'asta' : 'runner', racks ? -1.518 : -1.022, 0.058, z, 5, { walk: z });
+      person(s, racks ? 'asta' : 'runner', racks ? -1.518 : -1.022, 0.058, z, 5, {
+        walk: z,
+        right: racks ? undefined : [-0.79, 1.08, z + 0.17],
+      });
       if (!racks)
         for (let i = -1; i <= 1; i++) span(s, [-0.79, 1.798, z], [-0.813 + i * 0.09, 0.287, z + 0.397], steel, 0.04, 0);
       // Drive the rubber stamp squarely onto the receipt seal (x=0.161) while Pell's other hand steadies the right edge.
@@ -1772,8 +1778,8 @@ function fee(s: StoryStage) {
   // Frame both Tactician and Teacher clearly in both branches with matching scaled cards.
   card(s, -0.17, 1.16, 0.09, true, 0, 0.82);
   card(s, x - 0.17, carbon ? 1.19 : 1.38, 0.13, true, 0, 0.82);
-  person(s, 'teacher', 0.761, 0, -0.194, -31, { left: [x - 0.03, carbon ? 1.18 : 1.35, 0.16], nod: 17 });
-  prism(s, -0.783, 0, -0.108, 33, { right: [-0.33, 1.15, 0.115], left: [-0.27, 1.33, 0.13], nod: 14 });
+  person(s, 'teacher', 0.761, 0, -0.194, -31, { left: [x + 0.025, carbon ? 1.18 : 1.35, 0.14], nod: 17 });
+  prism(s, -0.783, 0, -0.108, 33, { right: [-0.33, 1.15, 0.115], nod: 14 });
   if (!carbon) {
     s.aim(0.02, 1.29, 0.02, 3.65 - 2.45 * u, 14 - 12 * u, 7);
   } else {

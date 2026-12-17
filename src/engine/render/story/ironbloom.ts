@@ -374,7 +374,18 @@ function proxy(s: StoryStage, x: number, y: number, z: number, r: number, p = 1)
   if (stem > 0) s.box(x, y, z + 0.095 * r * (1 - stem), 0.023 * r, 0.005, 0.19 * r * stem, violet);
   for (const d of sides) {
     const a = d < 0 ? fork : last;
-    if (a > 0) s.box(x + d * 0.041 * r * a, y, z - 0.028 * r * a, 0.022 * r, 0.005, 0.216 * r * a, violet, 0, -d * 22);
+    if (a > 0)
+      s.box(
+        x + d * 0.041 * r * a,
+        y + (d < 0 ? 0.0025 : 0.005),
+        z - 0.028 * r * a,
+        0.022 * r,
+        0.005,
+        0.216 * r * a,
+        violet,
+        0,
+        -d * 22
+      );
   }
 }
 function chalk(s: StoryStage, x: number, z: number, progress = 1) {
@@ -464,42 +475,56 @@ function prologue(s: StoryStage) {
     }
     case '01': {
       outside(s);
-      const mark = cue(u, 0.16, 0.55),
-        retreat = cue(u, 0.54, 0.94),
+      const mark = cue(u, 0.14, 0.5),
+        layDown = cue(u, 0.5, 0.62),
+        rise = cue(u, 0.62, 0.72),
+        retreat = cue(u, 0.6, 0.94),
         reach = cue(u, 0.74, 1);
       marshal(s, -0.25, 0, -0.772 + 0.56 * reach, 0, {
         pitch: 33 - 22 * reach,
         stride: 0.76 * Math.sin(reach * Math.PI),
       });
       chalk(s, -0.25, 0.239, mark);
-      venn(s, 1.3 + 2.15 * retreat, 0, 0.38 + 0.35 * retreat, -88 - 14 * retreat, {
+      const vennX = 1.3 + 2.15 * retreat,
+        vennZ = 0.38 + 0.35 * retreat;
+      const tipX = -0.538 + 0.581 * cue(mark, 0.454, 0.577);
+      const tipY = 0.052 - 0.021 * layDown;
+      const poleZ = 0.074 + 0.6 * layDown;
+      const handleX = 1.139 - 0.05 * layDown;
+      const handleY = 0.453 - 0.422 * layDown;
+      const leftContact: Point | undefined =
+        u > 0.14 && u < 0.72
+          ? [
+              handleX + (vennX - 0.14 - handleX) * rise,
+              handleY + (0.42 - handleY) * rise,
+              poleZ + (vennZ - poleZ) * rise,
+            ]
+          : undefined;
+      venn(s, vennX, 0, vennZ, -88 - 14 * retreat, {
         pitch: 27 * (1 - retreat),
-        leftContact: mark > 0 && mark < 1 ? [1.139, 0.453, 0.074] : undefined,
+        leftContact,
         left: 6 + 76 * reach,
         right: 6 + 76 * reach,
         stride: Math.sin(retreat * Math.PI),
       });
-      if (mark > 0 && mark < 1) {
-        const x = -0.538 + 0.581 * cue(mark, 0.454, 0.577);
-        const dx = 1.139 - x;
+      if (mark > 0) {
+        // Continuously lower the chalk pole onto the casting floor instead of snapping at mark === 1.
+        const dx = handleX - tipX;
+        const dy = handleY - tipY;
         s.box(
-          x + dx / 2,
-          0.226,
-          0.074,
+          tipX + dx / 2,
+          tipY + dy / 2,
+          poleZ,
           0.031,
-          Math.hypot(dx, 0.368),
+          Math.hypot(dx, dy),
           0.031,
           brass,
           0,
           0,
           0,
-          -Math.atan2(dx, 0.368) / rad
+          -Math.atan2(dx, dy) / rad
         );
-        s.box(x, 0.052, 0.074, 0.067, 0.118, 0.063, ivory, 0.25);
-      } else if (mark >= 1) {
-        // Leave the chalk pole neatly laid down beside the chalk feet instead of vanishing.
-        s.box(0.55, 0.025, 0.62, 1.05, 0.031, 0.031, brass, 0, 14);
-        s.box(0.05, 0.031, 0.74, 0.11, 0.052, 0.052, ivory, 0.25, 14);
+        s.box(tipX, tipY, poleZ, 0.067, 0.06 + 0.058 * (1 - layDown), 0.063, ivory, 0.25);
       }
       s.aim(0.029 + 1.18 * m, 1.14 + 0.28 * retreat, 0.18, 5.55 + 1.95 * retreat, 14 + 10 * m, 19 - 12 * retreat, 43);
       return;
@@ -566,12 +591,12 @@ function buses(s: StoryStage) {
       s.put('unit:rustborn:engineer', 3.04, 0, 0.52, -112 + 8 * Math.sin(t * 3), 0.85);
       s.put('unit:rustborn:engineer', 0.15, 0, 0.58, 82, 0.83);
       prop(s, 'wheel', 3.35, 0.12, -0.56, 18, 0.44, 90);
-      // Backlit passenger silhouettes visible inside Brother's windows.
+      // Backlit passenger silhouettes visible inside Brother's windows (non-overlapping head/torso).
       for (let i = 0; i < 4; i++) {
         const pz = -2.06 + 0.78 * i;
         s.box(2.74, 2.02, pz, 0.04, 0.28, 0.44, mint, 0.42);
-        s.box(2.775, 1.98, pz, 0.03, 0.22, 0.16, dark);
-        s.box(2.775, 2.12, pz, 0.03, 0.11, 0.11, iron);
+        s.box(2.775, 1.96, pz, 0.03, 0.18, 0.16, dark);
+        s.box(2.782, 2.125, pz, 0.03, 0.1, 0.11, iron);
       }
       sparks(s, 2.74, 0.62, 0.36, 0.65);
       s.fx('arc', 2.92, 0.48, 0.44, 0.04, 0.85, -0.18, 0.14, -0.08, 3);
@@ -672,11 +697,33 @@ function hat(s: StoryStage) {
     case 'hat-waiting': {
       outside(s);
       const z = -4.2 + 3.45 * u;
-      // Morning shift workers walk through the archway; the recipient wears the felt hat on their head.
-      prop(s, 'cutter', 0, 0, z, 2, 1.04);
-      prop(s, 'cap', 0, 1.895 + 0.014 * Math.abs(Math.sin(t * 6)), z, 4, 0.88);
-      prop(s, 'shopHand', -1.22, 0, z - 0.55, 8, 1.02);
-      prop(s, 'fitterHand', 1.24, 0, z - 0.68, -7, 1.02);
+      // Morning shift workers walk through the archway with synchronized gait bob; felt hat rides locked on head.
+      const bob = 0.028 * Math.abs(Math.sin(t * 6)),
+        sway = 2.2 * Math.sin(t * 6);
+      prop(s, 'cutter', 0, bob, z, 2, 1.04, 0, sway);
+      prop(s, 'cap', 0, 1.895 + bob, z, 4, 0.88, 0, sway);
+      prop(
+        s,
+        'shopHand',
+        -1.22,
+        0.024 * Math.abs(Math.sin(t * 6 + 1.1)),
+        z - 0.55,
+        8,
+        1.02,
+        0,
+        1.9 * Math.sin(t * 6 + 1.1)
+      );
+      prop(
+        s,
+        'fitterHand',
+        1.24,
+        0.024 * Math.abs(Math.sin(t * 6 + 2.3)),
+        z - 0.68,
+        -7,
+        1.02,
+        0,
+        1.9 * Math.sin(t * 6 + 2.3)
+      );
       for (const d of sides) {
         s.box(2.18 * d, 1.62, 2.1, 0.24, 3.24, 0.22, brass);
         prop(s, 'seat', d * 2.04, 0, 2.75, 180, 1.12);
@@ -744,12 +791,12 @@ function officeClock(s: StoryStage) {
     case 'proxy': {
       const a = cue(u, 0.102, 0.672);
       s.box(0, 1.014, 0, 0.41, 0.02, 0.298, ivory);
-      for (let i = -2; i <= 2; i++) s.box(-0.172, 1.025, i * 0.048, 0.014, 0.002, 0.022, green);
-      proxy(s, 0, 1.027, 0, 0.811, a);
+      for (let i = -2; i <= 2; i++) s.box(-0.172, 1.027, i * 0.048, 0.014, 0.006, 0.022, green);
+      proxy(s, 0, 1.029, 0, 0.811, a);
       const x = a < 0.36 ? 0 : a < 0.65 ? -0.067 * cue(a, 0.36, 0.65) : 0.067 * cue(a, 0.65, 1),
         z = 0.082 - 0.089 * cue(a, 0, 0.36) - 0.095 * Math.sin(Math.PI * cue(a, 0.36, 1) * 2) ** 2;
-      prop(s, 'pencil', x, 1.029, z, 0, 1.28, 0, -29);
-      prop(s, 'clerk', x + 0.21, 1.15, z, -88, 0.692);
+      prop(s, 'pencil', x, 1.033, z, 0, 1.28, 0, -29);
+      prop(s, 'clerk', x + 0.21, 1.154, z, -88, 0.692);
       prop(s, 'stamp', -0.313, 1, 0.017);
       s.aim(-0.018, 1.04, 0, 1.063 - 0.401 * m, 8 + 8 * m, 51 + 18 * m);
     }
@@ -878,8 +925,8 @@ function spare(s: StoryStage) {
     prop(s, 'mold', 0, 0.141, -5.456, 0, 1.378);
     for (const side of sides) s.box(side * 4.111, 2.663, 0, 0.81, 5.41, 0.274, dark);
     kiteSwing(s, 0, 0, -1.919, rock);
-    // Warm sunlit fill on the yard and swing plane so the girl in red reads clearly.
-    s.fx('glow', 0, 1.78, -2.55, 1.15, close ? 0.56 : 0.46);
+    // Soft sunlit fill set behind the swing plane so the girl in red reads without glare on her face.
+    s.fx('glow', 0, 2.35, -3.9, 1.15, close ? 0.34 : 0.36);
     s.fx('glow', 0.66, 1.099, -5.036, 0.62, 0.52);
     s.fx('dust', -0.621, 1.107, -3.563, 0.583, 0.437, 0.173, 0.237, 0.056);
     for (const h of [0.11, 4.501]) s.box(0, h, 0, 8.865, 0.32, 0.247, dark);
@@ -911,11 +958,13 @@ function spare(s: StoryStage) {
     s.aim(-0.254 + 0.688 * m, 1.542, 0, 5.192 - m * 1.919, 7 - 15 * m, 3);
   } else if (s.art === 'twelve-more') {
     plate(s);
-    // Stand the spare ring upright on the plate with Tack grounded inside the lower arc.
+    // Stand the spare ring upright on the plate; keep Tack centered in the lower cradle and Venn clear of the outer rim.
     bearing(s, -0.35, 1.74, 0, 0, 1.58);
-    tack(s, -0.35 + 0.32 * m, 0.26, 0.04, 24, 1.04, cue(u, 0.18, 0.36) * (1 - cue(u, 0.56, 0.78)), false, 0.45);
-    venn(s, 1.16, 0.16, 0.22, -52, { pitch: 12 + 22 * m, look: -18 * m, tilt: -5 * m });
-    s.aim(0.18 + 0.28 * m, 1.04, 0.08, 3.65 - m * 0.42, 12 - 14 * m, 6);
+    const tx = -0.46 + 0.24 * m;
+    const ty = 0.27 + 0.14 * (tx + 0.35) * (tx + 0.35);
+    tack(s, tx, ty, 0.04, 24, 1.04, cue(u, 0.18, 0.36) * (1 - cue(u, 0.56, 0.78)), false, 0.45);
+    venn(s, 1.56, 0.16, 0.36, -56, { pitch: 12 + 22 * m, look: -18 * m, tilt: -5 * m });
+    s.aim(0.34 + 0.24 * m, 1.04, 0.12, 4.05 - m * 0.38, 12 - 14 * m, 6);
   }
 }
 function channel(s: StoryStage, wave = 0) {
@@ -953,23 +1002,39 @@ function salvage(s: StoryStage) {
         x = moving ? -4.62 + 9.137 * u : -6.45;
       s.put('unit:rustborn:towrig', x, 1.235, 0, 90, 1.17);
       if (moving) {
-        // Connect the towrig bed -> angled jib -> crane hook -> converging chains -> suspended half-mold.
+        // Connect the towrig bed -> aft brass jib -> cable-free rigHook -> converging chains -> suspended half-mold clear of cab.
         const sway = 2.4 * Math.sin(t * 3.1);
-        const hookX = x - 1.05,
-          hookY = 3.92;
-        s.box(x - 0.56, 2.95, 0, 0.22, 2.35, 0.22, brass, 0, 0, 0, 24);
-        prop(s, 'hook', hookX, hookY, 0, 0, 0.62, 0, sway);
-        prop(s, 'mold', hookX, 1.88, 0, 0, 1.32, 0, sway);
+        const baseX = x - 0.72,
+          baseY = 2.18,
+          hookX = x - 1.96,
+          hookY = 4.38;
+        const jdx = hookX - baseX,
+          jdy = hookY - baseY;
+        s.box(
+          (baseX + hookX) / 2,
+          (baseY + hookY) / 2,
+          0,
+          0.22,
+          Math.hypot(jdx, jdy),
+          0.22,
+          brass,
+          0,
+          0,
+          0,
+          -Math.atan2(jdx, jdy) / rad
+        );
+        prop(s, 'rigHook', hookX, hookY, 0, 0, 0.62, 0, sway);
+        prop(s, 'mold', hookX, 2.26, 0, 0, 1.22, 0, sway);
         for (const d of sides) {
-          const lugX = hookX + d * 0.95,
-            lugY = 2.52;
+          const lugX = hookX + d * 0.88,
+            lugY = 2.86;
           const midX = (hookX + lugX) / 2,
             midY = (hookY - 0.34 + lugY) / 2;
           const dx = lugX - hookX,
             dy = hookY - 0.34 - lugY;
           s.box(midX, midY, 0, 0.068, Math.hypot(dx, dy), 0.068, dark, 0, 0, 0, Math.atan2(dx, dy) / rad);
         }
-        s.aim(x - 0.52, 2.35, 0, 6.45, -36 + 32 * m, 14);
+        s.aim(x - 0.85, 2.42, 0, 6.85, -36 + 32 * m, 14);
       } else {
         prop(s, 'mold', -9.35, 1.213, 3, 0, 3.3);
         const family = [
@@ -983,7 +1048,8 @@ function salvage(s: StoryStage) {
           s.put('unit:rustborn:engineer', fx, 1.226, fz + 0.08 * Math.cos(i * 4 + t), fyaw, fs);
         }
         if (s.art === 'acid-channel') {
-          const bz = -8.4 + 15.8 * m;
+          // Cruise cleanly down the open south acid channel clear of the low bridge deck.
+          const bz = 2.6 + 6.8 * m;
           prop(s, 'slagBarge', 0.35, 0.06 + 0.03 * Math.sin(t * 2.2), bz, 90, 0.95);
           s.fx('glow', 0.35, 0.95, bz + 0.25, 0.95, 0.72);
           s.fx('ripple', 0.35, 0.14, bz - 2.1, 1.9, 0.65);
@@ -997,12 +1063,14 @@ function salvage(s: StoryStage) {
       const pay = s.art === 'tack-pay';
       office(s);
       book(s);
-      const x = pay ? 0.222 - 0.478 * cue(u, 0.17, 0.63) : -0.244;
+      const slide = cue(u, 0.17, 0.63);
+      const x = pay ? 0.24 - 0.38 * slide : -0.244;
       paySlip(s, x, 1.213, 0.089, 4);
       for (let i = 0; i < 6; i++) s.box(0.492, 1.199 + 0.028 * i, 0.211, 0.089, 0.025, 0.109, brass, 0, 15 * i);
       if (pay) {
-        tack(s, x - 0.461, 1.183, 0, 78, 0.863);
-        s.aim(-0.083 - 0.341 * m, 1.318, 0.062, 2.337 - 0.711 * m, -8 + 28 * m, 21 + 11 * m);
+        // Keep all four of Tack's feet squarely grounded on the left ledger page while stepping with the pay slip.
+        tack(s, -0.3 - 0.14 * slide, 1.183, 0, 78, 0.863, 0, false, 0.65 * Math.sin(Math.PI * slide));
+        s.aim(-0.083 - 0.24 * m, 1.318, 0.062, 2.337 - 0.711 * m, -8 + 28 * m, 21 + 11 * m);
       } else {
         prop(s, 'badge', -0.234, 1.245, 0.077, 0, 0.623, -90);
         prop(s, 'stamp', 0.223, 1.189, 0);
@@ -1060,10 +1128,10 @@ function station(s: StoryStage) {
           : 1.28;
   for (const d of sides) prop(s, 'rail', d * (2.082 + gap), 0, 0.98);
   if (rail) {
-    // Night-crew workers visibly hold the open picket fence leaves apart as Pell slips through.
+    // Night-crew workers slide the picket fence leaves apart as Pell slips through.
+    const slideBob = 0.025 * Math.abs(Math.sin(t * 6)) * Math.sin(cue(u, 0.118, 0.476) * Math.PI);
     for (const d of sides) {
-      prop(s, d < 0 ? 'shopHand' : 'fitterHand', d * (0.58 + gap), 0, 1.32, -d * 56, 1.02);
-      prop(s, 'fitter', d * (0.14 + gap), 1.22, 1.12, -d * 142, 0.82, 10, 0, [d * (0.58 + gap), 1.12, 1.32]);
+      prop(s, d < 0 ? 'shopHand' : 'fitterHand', d * (0.48 + gap), slideBob, 1.16, -d * 34, 1.02);
     }
     const pass = cue(u, 0.451, 0.937);
     pell(s, 0, 0, -0.917 + 3.145 * pass, -8, {
@@ -1103,7 +1171,7 @@ function station(s: StoryStage) {
         gateY = 0.62,
         gateZ = 0.98;
       s.box(-1.12, 0.62, 0.98, 0.48, 0.11, 0.09, iron);
-      s.box(gateX, gateY, 0.99, 0.09, 0.14, 0.11, flame, weldActive ? 1.15 : 0.35);
+      s.box(gateX, gateY, 1.005, 0.09, 0.14, 0.11, flame, weldActive ? 1.15 : 0.35);
       tack(s, -0.78, 0, 1.48, -142 + 6 * Math.sin(t * 3), 1.16, 0.32 * cue(u, 0.04, 0.24), false, 0, ([tx, ty, tz]) => {
         if (!weldActive) return;
         s.fx('arc', tx, ty, tz, 0.055, 1.15, gateX - tx, gateY - ty, gateZ - tz, 5);
@@ -1112,7 +1180,7 @@ function station(s: StoryStage) {
       });
       marshal(s, 1.18, 0, 1.46, -42, { pitch: 24, look: -16 + 14 * m });
       s.put('campaign_lamp_service_lit', -2.18, 0, 1.66, -24, 0.78);
-      s.fx('glow', -2.14, 1.22, 1.66, 0.52, 0.78);
+      s.fx('glow', -2.14, 1.22, 1.66, 0.46, 0.58);
       s.aim(-0.06 + 0.14 * m, 1.24, 1.08, 5.15 - 0.55 * m, -18 + 14 * m, 14, 38);
     } else if (s.art === 'through') {
       const walk = cue(u, 0.3, 1);
@@ -1188,9 +1256,9 @@ function mill(s: StoryStage) {
     }
     case 'lost-vote':
       benches(s, 1, true);
-      // Enclose the union hall overhead and populate the benches with attending workers.
-      s.box(0, 7.35, -5.8, 18, 2.4, 1.2, iron);
-      s.box(0, 6.22, -5.65, 18, 0.26, 0.45, brass);
+      // Enclose the union hall overhead inside the side walls with zero coplanar outer faces.
+      s.box(0, 7.35, -5.8, 16.4, 2.4, 1.2, iron);
+      s.box(0, 6.22, -5.65, 16.3, 0.26, 0.45, brass);
       for (const d of sides) {
         s.box(d * 8.6, 3.8, -3.5, 0.8, 8.2, 11, iron);
         for (let row = 0; row < 3; row++)
@@ -1220,9 +1288,9 @@ function mill(s: StoryStage) {
     case 'stolen-mark':
       office(s);
       book(s);
-      proxy(s, 0.375, 1.188, 0.222, 0.871);
+      proxy(s, 0.375, 1.192, 0.222, 0.871);
       for (const side of sides)
-        prop(s, 'glove', side * (0.906 - 0.219 * cue(s.u, 0, 0.361)), 1.297, 0.312, 180 + 12 * side);
+        prop(s, 'glove', side * (0.98 - 0.16 * cue(s.u, 0, 0.361)), 1.297, 0.312, 180 + 12 * side);
       s.aim(0.074 + 0.364 * m, 1.178, 0.189, 1.927 - 1.187 * m, 28 - 21 * m, 44 + 29 * m);
       return;
     case 'tutored':
@@ -1385,12 +1453,21 @@ function quarry(s: StoryStage) {
         s.box(0.617 * i, 1.279, -0.315, 0.477, 0.424, 0.021, green, 0.291);
         s.put('ccFilm_egg', 0.617 * i, 1.271, -0.292, 0, 0.209);
       }
-      const count = (u * 2) % 1;
+      // Sweep smoothly left-to-right across row 1, glide back without teleporting, then sweep row 2.
+      const pass1 = cue(u, 0, 0.45),
+        ret = cue(u, 0.45, 0.55),
+        pass2 = cue(u, 0.55, 1);
+      const toolX = u < 0.45 ? -0.589 + 1.178 * pass1 : u < 0.55 ? 0.589 - 1.178 * ret : -0.589 + 1.178 * pass2;
+      const toolZ = 0.54 + 0.2 * ret;
       for (let i = 0; i < 40; i++) {
-        const x = ((i % 20) - 9.5) * 0.062;
-        s.box(x, 1.031, 0.089 + 0.201 * Math.floor(i / 20) + (i < 40 * u ? 0.052 : 0), 0.052, 0.058, 0.063, brass);
+        const row = Math.floor(i / 20);
+        const col = i % 20;
+        const x = (col - 9.5) * 0.062;
+        const progress = row === 0 ? pass1 : pass2;
+        const shifted = progress > col / 20 ? 0.052 : 0;
+        s.box(x, 1.031, 0.089 + 0.201 * row + shifted, 0.052, 0.058, 0.063, brass);
       }
-      weldTool(s, 0.587 - count * 1.174, 1.223, 0.627, 180, 1.221, 1);
+      weldTool(s, toolX, 1.223, toolZ, 180, 1.221, 1);
       s.aim(0, 1.176, 0.033, 1.943, -15 + 27 * m, 29 + 18 * m);
       return;
     }
@@ -1601,9 +1678,10 @@ function crossing(s: StoryStage) {
       for (const d of sides)
         for (let i = 0; i < 3; i++) {
           const rush = cue(u, i * 0.11, i * 0.11 + 0.56);
-          const wx = d * (1.28 + i * 0.88 - 0.18 * rush);
-          const wz = -2.35 - i * 0.65 + (2.05 + i * 0.48) * rush;
-          prop(s, ['shopHand', 'fitterHand', 'cutter'][i], wx, 0, wz, -d * 16, i === 2 ? 0.94 : 1.02, 8 * rush);
+          const wx = d * (1.02 + i * 0.62 - 0.1 * rush);
+          const wz = -2.35 - i * 0.58 + (2.05 + i * 0.46) * rush;
+          const bob = 0.028 * Math.abs(Math.sin(t * 7 + i * 1.3)) * Math.sin(rush * Math.PI);
+          prop(s, ['shopHand', 'fitterHand', 'cutter'][i], wx, bob, wz, -d * 14, i === 2 ? 0.94 : 1.02, 8 * rush);
         }
       s.aim(0, 1.62, 0.12, 5.6 - 0.95 * m, 10 - 16 * m, 18 - 5 * m, 40);
       return;
@@ -1633,12 +1711,15 @@ function crossing(s: StoryStage) {
       }
       return;
     }
-    case 'tack-names':
+    case 'tack-names': {
       outside(s);
       bearing(s, 0, 1.795, 0, 0, 1.711, 7 * m);
-      tack(s, -0.729 + 0.888 * m, 0.334, 0, 12, 1.373, 0.085 + 0.083 * Math.cos(t * 4), false, 0.671);
+      const tx = -0.36 + 0.72 * m;
+      const ty = 0.3 + 0.16 * tx * tx;
+      tack(s, tx, ty, 0, 12, 1.373, 0.085 + 0.083 * Math.cos(t * 4), false, 0.671);
       for (let i = -1; i <= 1; i++) s.put(site('weighLine'), i * 4.713, 0, -2.041 + 2.828 * m, 90, 0.971);
       s.aim(0, 1.316 - 0.642 * m, 0, 5.177 - 2.612 * m, -9 + 16 * m, 4);
+    }
   }
 }
 
@@ -1744,10 +1825,10 @@ function landing(s: StoryStage) {
       }
       for (const d of sides) {
         s.box(0.376, 1.037, 0.289 * d, 0.339, 0.006, 0.012, ivory, 0.074);
-        s.box(0.209, 1.037, 0.208 * d, 0.013, 0.007, 0.166, ivory);
-        s.box(0.273, 1.037, 0.123 * d, 0.139, 0.008, 0.011, ivory);
+        s.box(0.209, 1.04, 0.208 * d, 0.013, 0.006, 0.166, ivory);
+        s.box(0.273, 1.043, 0.123 * d, 0.139, 0.006, 0.011, ivory);
       }
-      s.box(0.337, 1.037, -0.123 + 0.123 * m, 0.012, 0.009, 0.013 + 0.229 * m, ivory);
+      s.box(0.337, 1.046, -0.123 + 0.123 * m, 0.012, 0.006, 0.013 + 0.229 * m, ivory);
       prop(s, 'glove', 0.534, 1.137, -0.119 + m * 0.246, -88, 0.943);
       s.box(0.339, 1.123, -0.125 + m * 0.246, 0.031, 0.176, 0.031, ivory, 0, 0, 0, -16);
       s.aim(-0.089 + 0.311 * m, 1.061, 0, 2.427 - m * 0.922, -19 + 21 * m, 68);
@@ -1798,8 +1879,8 @@ function crewList(s: StoryStage) {
     }
     case 'z-scaffold': {
       outside(s);
-      s.box(0, 3, 0, 7, 0.148, 0.19, steel);
-      for (const d of sides) s.box(d * 2.36, 2.083, 0, 0.174, 4.166, 0.192, copper);
+      s.box(0, 3, 0, 7, 0.148, 0.172, steel);
+      for (const d of sides) s.box(d * 2.36, 2.083, 0, 0.174, 4.166, 0.228, copper);
       for (let i = -3; i <= 3; i++) {
         const x = 0.552 * i;
         s.box(x, 2.746, 0, 0.022, 0.492, 0.022, brass);
@@ -1900,7 +1981,7 @@ function engraving(s: StoryStage) {
     struck = s.art === 'z-imprint' || s.art === 'z-give-street';
   office(s);
   s.box(0, 1.042, 0.144, 3.56, 0.084, 0.313, steel);
-  const x = struck ? -0.72 + 1.308 * m : -0.134;
+  const x = struck ? -0.72 + 1.24 * m : -0.134;
   const hitch = struck ? 0.016 * Math.abs(Math.sin(m * Math.PI * 11)) : 0;
   for (const d of sides) prop(s, 'glove', d * (1.378 - 0.183 * cue(u, 0, 0.357)), 1.223, 0.156, -d * 61, 1.359, 11);
   // Slight three-quarter yaw keeps Tack's single surviving rear leg and three empty wire sockets unmistakable.
@@ -1908,11 +1989,12 @@ function engraving(s: StoryStage) {
     if (!struck) return;
     s.box(tx, ty + 0.097 + 0.013 * Math.cos(t * 25), tz, 0.042, 0.192, 0.042, iron);
     if (u < 0.927) sparks(s, tx, ty + 0.018, tz, 0.256);
+    // Reveal each engraved letter precisely where the sparking chisel strikes the metal strip.
+    for (let i = 0; i < 22; i++) {
+      const lx = -0.44 + i * 0.056;
+      if (lx <= tx - 0.01) s.box(lx, 1.09, tz, 0.036, 0.008, 0.097, flame, 0.837, 9 * Math.sin(2 * i));
+    }
   });
-  if (struck) {
-    for (let i = 0; i < 22; i++)
-      if (m > i / 22) s.box(-0.721 + i * 0.058, 1.089, 0.213, 0.036, 0.007, 0.097, flame, 0.837, 9 * Math.sin(2 * i));
-  }
   if (overhead) s.aim(0, 1.156, 0, 2.481 - 0.602 * m, 5 - 15 * m, 72 + 12 * m);
   else if (s.art === 'z-imprint') s.aim(x, 1.198, 0.161, 1.434 - 0.399 * m, -29 + 16 * m, 26);
   else s.aim(x, 1.25, -0.131, 2.472 - 0.644 * m, 16 - 31 * m, struck ? 27 : 9);

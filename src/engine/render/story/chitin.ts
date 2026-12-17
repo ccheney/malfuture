@@ -830,7 +830,7 @@ function rescue(s: StoryStage, d: number, grip: number) {
   s.put(d === 1 ? 'bcFilm_skinHand' : 'bcFilm_skinHandR', ...at(-d * 0.261, -0.016, 0.381), yaw, 1, 128);
   const handX = d * (0.172 - 0.131 * grip),
     handY = 1.637 + 0.055 * d;
-  const roll = d * 121;
+  const roll = d === 1 ? 121 : -59;
   s.put(key(d === 1 ? 'left' : 'right'), handX, handY, 0.324, 0, 1.124, 0, roll);
   const elbow: Point = [handX + 0.488 * sin(roll * rad), handY - 0.488 * cos(roll * rad), 0.324];
   reachTo(s, 'bcFilm_nimArm', [0, 0, 1], at(d * 0.202, 0.421, 0), elbow);
@@ -1076,8 +1076,9 @@ function brine(s: StoryStage) {
       return;
     case 'c-mouth':
       s.night(0.568 + 0.273 * f);
-      s.put(key('scale'), -1.4, 2.25, -5.6, -16, 2.05);
-      s.put(key('scale'), 1.5, 2.15, -5.4, 18, 2.05);
+      s.put(key('scale'), -5.0, 2.3, -7.2, -22, 2.05);
+      s.put(key('scale'), 5.0, 2.25, -7.2, 22, 2.05);
+      s.put(key('scale'), 0, 2.8, -9.8, 0, 2.15);
       s.put(key('mouth'), 0, 2.36, -2.84, 0, 0.971 + 0.037 * sin(t * 2));
       tik(s, 0, 0, 0.81 - 0.512 * f, 180, 0.774, { hide: 0.188 * sin(t * 6) + 0.21 });
       s.aim(0, 1.26 + 0.42 * f, -1.291, 6.92 - 1.72 * f, -17 + 17 * f, 6);
@@ -1525,7 +1526,7 @@ function alone(s: StoryStage) {
       for (const d of sides) s.put(site('chalkStack'), d * 1.862, 0, -0.363, d * 23, 0.541);
       s.box(0, 2.61, -1, 22, 5.293, 0.32, chalk);
       // Subtle chalk stone courses so the wall reads as quarried mine rock.
-      for (let r = 0; r < 5; r++) s.box(0, 0.42 + r * 0.58, -0.836, 22, 0.014, 0.008, [0.58, 0.54, 0.44]);
+      for (let r = 0; r < 5; r++) s.box(0, 0.42 + r * 0.58, -0.837, 22, 0.014, 0.006, [0.58, 0.54, 0.44]);
       // Dozens of paired claw scratches across the wall: one broader Long Mother mark beside one fine Tik mark.
       for (let row = 0; row < 3; row++) {
         for (let i = -7; i <= 7; i++) {
@@ -1534,8 +1535,8 @@ function alone(s: StoryStage) {
           const y0 = 0.56 + row * 0.54 + 0.14 * cos(seed * 2.3);
           const len = 0.22 + 0.07 * sin(seed * 1.3);
           const lean = 0.032 * sin(seed * 2.1);
-          line(s, [x - 0.042, y0, -0.835], [x - 0.042 + lean, y0 + len, -0.835], slate, 0.022);
-          line(s, [x + 0.036, y0 + 0.02, -0.835], [x + 0.036 + lean * 0.7, y0 + len * 0.68, -0.835], black, 0.01);
+          line(s, [x - 0.042, y0, -0.831], [x - 0.042 + lean, y0 + len, -0.831], slate, 0.022);
+          line(s, [x + 0.036, y0 + 0.02, -0.831], [x + 0.036 + lean * 0.7, y0 + len * 0.68, -0.831], black, 0.01);
         }
       }
       s.fx('dust', -1.677 + 3.46 * f, 1.322, -0.699, 0.48, 0.481, 0, -1.278);
@@ -1760,32 +1761,35 @@ function letter(s: StoryStage) {
     case 'z-mail': {
       const folded = 1 - smooth(t, 1.94, 5.724);
       if (other) {
-        // Postman sets the envelope neatly off to the left side of the table, clear of the unfolding drawing.
-        const settle = smooth(t, 0.4, 2.6);
-        s.put(home('mite'), -2.691 - 0.98 * f, 0, 0.259, 81, 0.71);
+        // Postman stands atop the reading table clear of the cups and sets the envelope in front of itself before turning aside.
+        const settle = smooth(t, 0.35, 2.2);
+        const turnAway = smooth(t, 2.3, 6.2);
+        s.put(home('mite'), -2.86 - 0.22 * turnAway, 0.053, -0.68 - 0.12 * turnAway, 78 - 34 * turnAway, 0.54);
         s.put(
           key('mail'),
-          -2.42 - 0.32 * (1 - settle),
-          0.14 + 0.42 * (1 - settle),
-          -0.68 + 0.35 * (1 - settle),
-          14 * settle,
-          0.68,
-          28 * (1 - settle)
+          -2.42 + 0.24 * (1 - settle),
+          0.076 + 0.28 * (1 - settle),
+          -0.56 + 0.08 * (1 - settle),
+          18 * settle,
+          0.48,
+          26 * (1 - settle)
         );
       }
       s.put(key('table'), -0.938 * folded, 0.108, 0, 0, 1 - 0.66 * folded, 0, 4 * folded);
-      if (folded > 0.11)
+      if (folded > 0.02) {
+        const tuck = smooth(folded, 0.02, 0.28);
         for (let i = 0; i < 8; i++)
           s.put(
             key('fold'),
             -0.938 * folded + (i - 3.5) * 0.212,
-            0.14 + folded * 0.093,
+            0.102 + tuck * (0.038 + folded * 0.093),
             0,
             0,
-            0.91,
+            0.91 * tuck,
             0,
             42 * folded * (i % 2 ? 1 : -1)
           );
+      }
       cups(1 - smooth(t, 4.49, 7.242));
       s.aim(-0.561 + 0.56 * f, 0.289, 0, 6.139 - 1.467 * f, other ? -27 : 23, other ? 21 + 29 * f : 57);
       return;
@@ -1821,12 +1825,12 @@ function letter(s: StoryStage) {
       const [hx, hy, hz] = spoon(s, -0.196, 0.221 + rise * 0.092, 0, 129, 0.679, -33 - 17 * rise);
       for (const d of sides) bone(s, 'whiteLeg', infant(d * 0.623, -0.694, 0.24), [hx + d * 0.017, hy, hz]);
       if (other) {
-        // Gentle slender elder arm resting along the back-left side of the table, clear of the cup and upper-left window.
-        const incline = 34 - 14 * rise;
-        s.put(key('claspR'), hx, hy, hz, 148, 0.68, incline, -22);
-        const wrist: Point = [hx - 0.074, hy - 0.028, hz - 0.032];
-        const elbow: Point = [-0.38, 0.36 + 0.04 * rise, -0.52];
-        const shoulder: Point = [-2.15, 0.16 + 0.03 * rise, -0.82];
+        // Gentle clothed elder arm entering from seated left shoulder off-frame to a resting elbow, clear of the cup and upper-left window.
+        const incline = 26 - 14 * rise;
+        s.put(key('claspR'), hx, hy, hz, 158, 0.68, incline, -12);
+        const wrist: Point = [hx - 0.092, hy - 0.019, hz - 0.03];
+        const elbow: Point = [-0.54, 0.36 + 0.08 * rise, -0.44];
+        const shoulder: Point = [-2.05, 0.42 + 0.04 * rise, -0.22];
         reachTo(s, key('elderUpper'), [0, 0, 1], shoulder, elbow);
         s.put(key('elderElbow'), ...elbow, 0, 1);
         reachTo(s, key('elderSleeve'), [0, 0, 1], elbow, wrist);
@@ -1858,11 +1862,11 @@ function letter(s: StoryStage) {
       const a = 1.48 * p;
       const clear = smooth(p, 0.62, 1);
       s.put(key(second), 0, 0.077, 0);
-      s.put(key('table'), 0, 0.118 + 1.21 * sin(a) + 0.56 * clear, 1.21 * (cos(a) - 1) - 0.85 * clear, 0, 1, -a / rad);
+      s.put(key('table'), 0, 0.162 + 1.21 * sin(a) + 0.56 * clear, 1.21 * (cos(a) - 1) - 0.85 * clear, 0, 1, -a / rad);
       closeClaw(
         s,
-        [4.28, 1.88 + 0.52 * sin(a) + 0.4 * clear, 0.96],
-        [1.64, 0.14 + 2.38 * sin(a) + 0.56 * clear, 2.38 * cos(a) - 1.21 - 0.85 * clear],
+        [4.28, 1.92 + 0.52 * sin(a) + 0.4 * clear, 0.96],
+        [1.64, 0.184 + 2.38 * sin(a) + 0.56 * clear, 2.38 * cos(a) - 1.21 - 0.85 * clear],
         0.28
       );
       s.aim(0, 0.274, 0, 4.52 - 0.64 * f, other ? -12 : 10, 44 + 22 * f);

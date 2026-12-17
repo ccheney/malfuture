@@ -166,7 +166,8 @@ function body(w: Workshop, who: keyof typeof coats) {
     // A single diagonal shoulder mirror with a long taper rising over the anatomical left shoulder.
     w.addPrism(-0.1, 1.324, -0.23, 4, 0.182, 0.008, 1.96, { ...fog, aspectZ: 0.27, rot: [-0.14, 0, -0.409] });
     w.addPrism(0.34, 2.343, -0.372, 4, 0.009, 0.182, 0.31, { ...jade, aspectZ: 0.27, rot: [-0.14, 0, -0.409] });
-    for (const x of [-0.061, 0.061]) w.box(0.199 + x, 1.998, -0.323, 0.09, 0.294, 0.093, pearl, 0, -0.408, -0.14);
+    for (const d of sides)
+      w.box(0.192 + 0.046 * d, 1.998 - 0.02 * d, -0.334, 0.068, 0.285, 0.088, pearl, 0, -0.409, -0.14);
   }
   if (who === 'asta') {
     w.drum(0, 1.395, 0, 0.171, 0.19, lilac, 8, 0.317, 0.84);
@@ -250,8 +251,8 @@ function windowFrame(w: Workshop) {
   for (const d of sides) {
     w.box(0, 0.674, 0.103 * d, 10.671, 0.027, 0.033, brass);
     w.beam([4.21 * d, 0.611, 0.044], [5.21 * d, 1.48, 0.044], 0.151, iron);
-    w.plate(3.872 * d, 0.314, 0.11, 2.138, 0.359, ink);
-    for (let i = 0; i < 4; i++) w.plate(3.872 * d, 0.199 + i * 0.075, 0.113, 2.037, 0.031, steel);
+    w.plate(3.872 * d, 0.314, 0.119, 2.138, 0.359, ink);
+    for (let i = 0; i < 4; i++) w.plate(3.872 * d, 0.199 + i * 0.075, 0.129, 2.037, 0.031, steel);
   }
   w.box(0, 0.296, 0, 11, 0.592, 0.217, solar);
   w.box(0, 0.584, 0, 11, 0.093, 0.394, steel);

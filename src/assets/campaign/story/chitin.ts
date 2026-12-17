@@ -42,7 +42,7 @@ const jade = tone([0.105, 0.32, 0.26]),
   honey = tone([0.86, 0.62, 0.32]),
   charcoal = tone([0.19, 0.105, 0.076]),
   metal = tone([0.49, 0.58, 0.63]),
-  slateCloth = tone([0.396, 0.478, 0.509]);
+  slateCloth: MaterialDef = { color: [0.21, 0.27, 0.35], emissive: 0, factionMask: 0, specHatch: 0.04 };
 type Recipe = (m: Cuticle, w: Workshop) => void;
 
 function cast(make: Recipe) {
@@ -303,30 +303,31 @@ function clasp(m: Cuticle, d: number) {
 function rigging(add: (name: string, make: Recipe) => void) {
   for (const d of sides) add(d === 1 ? 'claspR' : 'claspL', (m) => clasp(m, d));
   add('elderSleeve', (m) => {
+    const cuffCloth = { ...charcoal, specHatch: 0.04 };
     m.stem(
       [
-        [0, 0, 0, 0.105],
-        [0, 0, 0.52, 0.096],
-        [0, 0, 0.94, 0.084],
-        [0, 0, 1, 0.08],
+        [0, 0, 0, 0.094],
+        [0, 0, 0.52, 0.084],
+        [0, 0, 0.94, 0.072],
+        [0, 0, 1, 0.069],
       ],
-      [slateCloth, metal, metal],
+      [slateCloth, slateCloth, slateCloth],
       12
     );
-    m.addPrism(0, 0, 0.96, 14, 0.086, 0.086, 0.06, { ...charcoal, axis: 'z' });
+    m.addPrism(0, 0, 0.96, 14, 0.075, 0.075, 0.06, { ...cuffCloth, axis: 'z' });
   });
   add('elderUpper', (m) =>
     m.stem(
       [
-        [0, 0, 0, 0.039],
-        [0, 0, 0.55, 0.035],
-        [0, 0, 1, 0.031],
+        [0, 0, 0, 0.046],
+        [0, 0, 0.55, 0.043],
+        [0, 0, 1, 0.04],
       ],
-      [slateCloth, metal],
+      [slateCloth, slateCloth],
       12
     )
   );
-  add('elderElbow', (m) => m.sac(0, 0, 0, 0.056, 0.054, 0.056, metal, slateCloth, 10));
+  add('elderElbow', (m) => m.sac(0, 0, 0, 0.061, 0.059, 0.061, slateCloth, slateCloth, 10));
   add('webbing', (m, w) => {
     for (let j = 0; j < 17; j++) w.addBeveledBox(0, 0.101 + j * 0.202, 0, 0.073, 0.203, 0.014, 0.001, ochre);
     for (const d of sides) {
@@ -898,8 +899,8 @@ export function chitinModels(models: ModelMap) {
       const crease = paint([0.727, 0.463, 0.217]);
       w.addBeveledBox(0, -0.005, 0, 4.095, 0.042, 2.41, 0.012, honey);
       for (let i = -3; i <= 3; i++) {
-        w.plate(0.501 * i, 0.017, 0, 0.013, 2.37, crease, true);
-        w.box(0.501 * i, -0.027, 0, 0.013, 0.002, 2.37, crease);
+        w.plate(0.501 * i, 0.02, 0, 0.013, 2.37, crease, true);
+        w.box(0.501 * i, -0.03, 0, 0.013, 0.004, 2.37, crease);
       }
       sketch(m, type);
     });

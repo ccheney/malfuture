@@ -907,6 +907,13 @@ const props: Record<string, (w: Workshop) => void> = {
       );
     }
   },
+  pieWheel(w) {
+    // Same fluted tin rotated around X so its symmetry axis aligns with local Z
+    // and roll (Rz) spins it smoothly like a rolling wheel along the highway.
+    const disc = new Workshop();
+    props.pie(disc);
+    w.merge(disc, 0, 0, 0, Math.PI / 2);
+  },
   hubcap(w) {
     turned(w, 22, [
       [0, -0.042, iron],

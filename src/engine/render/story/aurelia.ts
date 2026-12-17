@@ -360,7 +360,6 @@ function firstMorning(f: Take) {
         look: rain ? -14 + 21 * e : 17 - 26 * e,
         nod: memory ? 11 + 5 * e : 6 + 3 * beat,
       });
-      if (rain) s.fx('rain', 0, 0.72, -1.61, 1.82, 0.74, 0.566, 0, 0, 17);
       if (lift) for (const d of sides) s.box(d * (1.26 + 0.41 * e), 1.434, -0.681, 2.429, 3, 0.136, bronze);
       if (s.art === 'z-shared') for (const d of sides) s.box(0, 1.78 + 0.25 * d, 0.643, 1.819, 0.112, 0.061, navy);
       s.aim(
@@ -531,16 +530,16 @@ function visits(f: Take) {
       break;
     }
     case 'a-last-plate': {
-      const withdraw = smooth(u, 0.72, 1);
+      const lift = smooth(u, 0.72, 0.86);
+      const pull = smooth(u, 0.76, 1);
       f.put('chair');
       f.put('egg', 0, 0.342 + 0.332 * (1 - e), 0.051);
-      // Enter cleanly through the open front of the chair above and ahead of the right armrest.
-      f.insert(
-        'claw',
-        [0.14 + 0.68 * withdraw, 0.43 + 0.332 * (1 - e) + 0.12 * withdraw, 0.24 + 0.28 * withdraw],
-        -135,
-        [0.92 + 0.35 * withdraw, 0.88 + 0.22 * (1 - e), 1.36]
-      );
+      // Enter through the open front of the chair, then lift clear above and ahead of the right armrest before withdrawing.
+      f.insert('claw', [0.14 + 0.48 * pull, 0.43 + 0.332 * (1 - e) + 0.35 * lift, 0.28 + 0.28 * pull], -135, [
+        0.92 + 0.56 * pull,
+        0.88 + 0.22 * (1 - e) + 0.14 * lift,
+        1.36 - 0.32 * pull,
+      ]);
       s.aim(0, 0.587, 0.035, 1.98 - 0.364 * u, -13 + 14 * u, 19);
       break;
     }
@@ -873,7 +872,10 @@ function accounts(f: Take) {
       s.night(0.47);
       f.set('reefer', 0, liftY, 0, 0.836, -14);
       s.box(0, 3.65 + 1.05 * e, 0, 2.381, 0.482, 1.337, gold);
-      for (const d of sides) f.line([d * 1.647, liftY + 0.78, 0.669], [d * 0.912, 3.6 + 1.05 * e, 0.557], 0.048, steel);
+      for (const d of sides) {
+        f.line([d * 1.647, liftY + 0.78, 0.669], [d * 0.912, 3.6 + 1.05 * e, 0.557], 0.048, steel);
+        f.line([d * 0.62, 3.85 + 1.05 * e, 0], [d * 0.62, 12, 0], 0.055, steel);
+      }
       s.put('unit:aurelia:scout', -4.2 + 8.4 * u, 2.95, -4.6, 90, 2.15);
       s.water(0, 0.42, 0, 96, 86, 0, 0.14);
       for (const d of sides) {
@@ -1410,7 +1412,8 @@ function hearings(f: Take) {
       break;
     case 'a-nature':
       f.desktop();
-      f.weather(0, -3);
+      // Keep rain strictly outside the office glass (z = -5.8).
+      s.fx('rain', 0, 0, -11.5, 5.0, 0.92, 0.71, 0, -0.35);
       f.put('form', 0, 1.007, 0, 0, 1.344);
       f.put('fan', 0.094, 1.221, -0.251, 0, 0.173, 0, 27 * beat);
       for (let i = 0; i < 6; i++) f.set('whiteClutch', -0.289 + 0.097 * i, 1.024, 0.071, 0.077, 17 * i);
@@ -1449,10 +1452,10 @@ function hearings(f: Take) {
       f.desktop();
       f.actor('director', 0, 0, -1.258, 0, {
         lean,
-        nod: 6,
+        nod: 6 + 4 * e,
         mic: 0,
-        right: [0.371, 1.054, 0.432],
-        left: [-0.381, 1.066, 0.443],
+        right: [0.34, 1.11, 0.78],
+        left: [-0.34, 1.11, 0.78],
       });
 
       f.put('microphone', 0, 1.399, 0.03, 0, 1.172);
@@ -1736,7 +1739,8 @@ function call(f: Take) {
     if (pause) s.aim(0.03, 1.6, 0.12, 1.68 + 0.22 * u, -16, 8);
     else s.aim(-0.157 + 0.387 * u, 1.248, 0.018, 5.106 - 0.453 * e, 9, 7);
   } else if (words) {
-    f.weather(0, -1.7);
+    // Keep atmospheric rain strictly behind the public phone booth (back wall z = -0.77).
+    s.fx('rain', 0, 0, -6.7, 5.5, 0.92, 0.71, 0, -0.35);
     s.aim(-0.068, 1.796, 0.102, 1.052 - 0.179 * u, -4 + 12 * u, 1);
   } else s.aim(-0.083, 1.362, 0, 4.49 - 1.106 * u, -24 + 9 * u, 4);
 }

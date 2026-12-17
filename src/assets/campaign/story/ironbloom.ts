@@ -460,6 +460,38 @@ const shop: Record<string, (w: Workshop) => void> = {
     w.addCylinder(0.152, -0.547, 0, 0.013, 0.055, 0.118, 12, pewter);
     w.beam([0.011, -0.443, 0], [0.149, -0.549, 0], 0.022, brass);
   },
+  // Compact pulley-block hook without overhead sky cables for vehicle jibs.
+  rigHook(w) {
+    for (const d of sides) {
+      disc(w, 0, 0, d * 0.091, 0.274, 0.042, red, 24);
+      w.addBeveledBox(d * 0.127, -0.206, 0, 0.053, 0.269, 0.247, 0.021, orange);
+    }
+    disc(w, 0, 0, 0, 0.231, 0.133, steel, 24);
+    disc(w, 0, 0, 0.109, 0.214, 0.039, orange, 24);
+    rim(w, 0, 0, 0.135, 0.203, 0.012, brass);
+    screw(w, 0, 0, 0.131, 0.097, 0.534);
+    w.drum(0, -0.325, 0, 0.119, 0.131, brass, 16, 0.089);
+    w.drum(0, -0.397, 0, 0.089, 0.049, steel, 16);
+    w.addPipe(
+      [
+        [0, -0.386, 0],
+        [0, -0.431, 0],
+        [-0.073, -0.49, 0],
+        [-0.126, -0.555, 0],
+        [-0.129, -0.632, 0],
+        [-0.089, -0.699, 0],
+        [-0.019, -0.731, 0],
+        [0.061, -0.717, 0],
+        [0.123, -0.661, 0],
+        [0.152, -0.596, 0],
+      ],
+      0.055,
+      12,
+      iron
+    );
+    w.addCylinder(0.152, -0.547, 0, 0.013, 0.055, 0.118, 12, pewter);
+    w.beam([0.011, -0.443, 0], [0.149, -0.549, 0], 0.022, brass);
+  },
   door(w) {
     // Local pivot at the lower hinge. At 90° pitch the back is the road.
     w.addBeveledBox(0, 3.5, 0, 3.43, 7, 0.46, 0.072, iron);
@@ -529,15 +561,17 @@ const shop: Record<string, (w: Workshop) => void> = {
     w.merge(dial, { pos: [0, -1.775, 0.105], scale: 0.5 });
   },
   desk(w) {
-    w.addBeveledBox(0, 0.921, 0, 3.65, 0.152, 1.64, 0.047, cedar);
-    w.course(0, 0.81, 0, 3.664, 0.064, 1.656, 0.065, brass);
+    // Separate desktop, plank inlays, brass frame, and green blotter cleanly
+    // so 24-bit depth never Z-fights while keeping the writing plane at y=1.005.
+    w.addBeveledBox(0, 0.905, 0, 3.65, 0.152, 1.64, 0.047, cedar);
+    w.course(0, 0.798, 0, 3.664, 0.064, 1.656, 0.065, brass);
     // Rolled edge, oak boards and a flush linoleum writing surface.
     for (let i = -4; i <= 4; i++) {
-      w.plate(0, 0.998, i * 0.182, 3.511, 0.179, i % 3 ? saddle : cedar, true);
+      w.plate(0, 0.985, i * 0.182, 3.511, 0.174, i % 3 ? saddle : cedar, true);
       for (let j = 0; j < 4; j++)
         w.plate(
           -1.307 + 0.871 * j,
-          0.999,
+          0.989,
           i * 0.182 - 0.062 + j * 0.038,
           0.193 + 0.268 * Math.abs(Math.sin(i + 2 * j)),
           0.004,
@@ -545,18 +579,18 @@ const shop: Record<string, (w: Workshop) => void> = {
           true
         );
     }
-    w.course(0, 0.999, 0, 2.866, 0.004, 1.372, 0.072, brass);
-    w.course(0, 1.003, 0, 2.831, 0.002, 1.341, 0.073, verdigris);
+    w.course(0, 0.986, 0, 2.866, 0.011, 1.372, 0.072, brass);
+    w.course(0, 0.999, 0, 2.831, 0.006, 1.341, 0.073, verdigris);
     for (const d of sides) {
-      w.plate(0, 1.006, 0.621 * d, 2.68, 0.005, brass, true);
-      w.plate(d * 1.344, 1.006, 0, 0.005, 1.246, brass, true);
-      w.addCylinder(0, 0.936, 0.816 * d, 0.023, 0.023, 3.559, 10, { ...copper, axis: 'x' });
+      w.plate(0, 1.009, 0.621 * d, 2.676, 0.005, brass, true);
+      w.plate(d * 1.344, 1.009, 0, 0.005, 1.232, brass, true);
+      w.addCylinder(0, 0.922, 0.816 * d, 0.023, 0.023, 3.559, 10, { ...copper, axis: 'x' });
       for (let j = -4; j <= 4; j++) {
         const x = d * 1.562 + 0.148;
-        w.plate(x, 1, j * 0.069, 0.11, 0.006, brass, true);
-        w.plate(x, 1, j * 0.069 + 0.032, 0.053, 0.004, brass, true);
+        w.plate(x, 0.993, j * 0.069, 0.11, 0.006, brass, true);
+        w.plate(x, 0.993, j * 0.069 + 0.032, 0.053, 0.004, brass, true);
       }
-      for (const side of sides) w.drum(d * 1.686, 1, side * 0.65, 0.023, 0.007, pewter, 8);
+      for (const side of sides) w.drum(d * 1.686, 0.995, side * 0.65, 0.023, 0.009, pewter, 8);
     }
     for (const s of sides) {
       w.box(s * 1.451, 0.409, 0, 0.52, 0.819, 1.395, iron);
@@ -564,8 +598,8 @@ const shop: Record<string, (w: Workshop) => void> = {
         const x = s * 1.451,
           y = 0.163 + i * 0.262;
         w.addBeveledBox(x, y, 0.705, 0.441, 0.229, 0.08, 0.022, red);
-        w.plate(x, y + 0.048, 0.747, 0.193, 0.061, brass);
-        w.plate(x, y + 0.048, 0.749, 0.168, 0.042, porcelain);
+        w.plate(x, y + 0.048, 0.749, 0.193, 0.061, brass);
+        w.plate(x, y + 0.048, 0.753, 0.168, 0.042, porcelain);
         w.addPipe(
           [
             [x - 0.112, y - 0.038, 0.739],
@@ -605,38 +639,40 @@ const shop: Record<string, (w: Workshop) => void> = {
 };
 
 function manifest(w: Workshop, blank: boolean) {
-  w.course(0, 0, 0, 0.684, 0.071, 0.789, 0.011, porcelain);
-  w.course(0, 0.071, 0, 0.68, 0.003, 0.786, 0.016, paper);
+  // Layer page stock, horizontal rules, vertical margins, and ink strokes at
+  // distinct Y heights so crossing lines never coplanar Z-fight on 24-bit depth.
+  w.course(0, 0, 0, 0.684, 0.062, 0.789, 0.011, porcelain);
+  w.course(0, 0.064, 0, 0.68, 0.004, 0.786, 0.016, paper);
   for (let j = 0; j < 4; j++) {
-    w.plate(0, 0.016 + j * 0.015, 0.395, 0.649, 0.0025, saddle);
-    w.box(0.342, 0.016 + j * 0.015, 0, 0.002, 0.0025, 0.727, cedar);
+    w.plate(0, 0.014 + j * 0.013, 0.396, 0.649, 0.0025, saddle);
+    w.box(0.343, 0.014 + j * 0.013, 0, 0.002, 0.0025, 0.727, cedar);
   }
-  w.plate(-0.276, 0.076, 0, 0.004, 0.722, copper, true);
-  w.plate(-0.286, 0.076, 0, 0.002, 0.722, copper, true);
-  w.plate(0.019, 0.076, -0.364, 0.393, 0.009, red, true);
+  w.plate(-0.276, 0.073, 0, 0.004, 0.722, copper, true);
+  w.plate(-0.286, 0.073, 0, 0.002, 0.722, copper, true);
+  w.plate(0.019, 0.0705, -0.364, 0.393, 0.009, red, true);
   for (let i = 0; i < 13; i++) {
     const z = i * 0.054 - 0.318;
-    w.plate(0, 0.076, z + 0.019, 0.642, 0.005, cedar, true);
-    w.drum(0.29, 0.077, z, 0.009, 0.007, iron, 6);
+    w.plate(0, 0.0705, z + 0.019, 0.642, 0.005, cedar, true);
+    w.drum(0.29, 0.074, z, 0.009, 0.007, iron, 6);
     if (!blank || i !== 10) {
       for (let k = 0; k < 4; k++) {
         const len = 0.076 + 0.033 * Math.sin(k * 4.7 + i * 2.81);
         const x = -0.208 + 0.121 * k;
-        // An ink flourish joined to the long cross stroke, flat on paper.
+        // An ink flourish joined to the long cross stroke, cleanly layered above paper.
         const h = 0.011 + 0.006 * Math.cos(7 * k + i);
-        w.plate(x, 0.078, z, len, 0.004, iron, true);
+        w.plate(x, 0.0755, z, len, 0.004, iron, true);
         w.addQuad(
-          [x - len * 0.34, 0.079, z + 0.007],
-          [x - len * 0.24, 0.079, z + 0.007],
-          [x - len * 0.066, 0.079, z - h],
-          [x - len * 0.169, 0.079, z - h],
+          [x - len * 0.34, 0.0805, z + 0.007],
+          [x - len * 0.24, 0.0805, z + 0.007],
+          [x - len * 0.066, 0.0805, z - h],
+          [x - len * 0.169, 0.0805, z - h],
           iron
         );
         if ((i + k) % 3) w.plate(x + 0.011, 0.078, z - 0.008, 0.003, 0.021, iron, true);
       }
     }
   }
-  w.plate(0.251, 0.077, 0, 0.006, 0.725, red, true);
+  w.plate(0.251, 0.073, 0, 0.006, 0.725, red, true);
 }
 function rivet(w: Workshop, x = 0, y = 0, z = 0) {
   w.addCylinder(x, y, z, 0.042, 0.042, 0.19, 16, hot);
@@ -914,19 +950,19 @@ const fittings: Record<string, (w: Workshop) => void> = {
   },
   photo(w) {
     w.box(0, 0.012, 0, 0.272, 0.024, 0.33, paper);
-    w.plate(0, 0.026, 0, 0.243, 0.298, saddle, true);
-    w.plate(0, 0.027, 0, 0.232, 0.29, copper, true);
+    w.plate(0, 0.0265, 0, 0.243, 0.298, saddle, true);
+    w.plate(0, 0.029, 0, 0.232, 0.29, copper, true);
     for (const d of sides) {
-      w.plate(0.071 * d, 0.031, 0.003, 0.023, 0.061, ink, true);
-      w.plate(0.049 * d, 0.031, 0.076, 0.014, 0.047, brass, true);
-      w.plate(0.084 * d, 0.031, 0.113, 0.026, 0.046, steel, true);
+      w.plate(0.071 * d, 0.0365, 0.003, 0.023, 0.061, ink, true);
+      w.plate(0.049 * d, 0.0365, 0.076, 0.014, 0.047, brass, true);
+      w.plate(0.084 * d, 0.0365, 0.113, 0.026, 0.046, steel, true);
     }
-    w.plate(0, 0.028, 0.1, 0.169, 0.066, iron, true);
-    w.plate(0, 0.029, -0.01, 0.118, 0.149, iron, true);
-    w.drum(0, 0.032, 0, 0.045, 0.009, ink, 10);
-    w.drum(0, 0.039, 0, 0.03, 0.01, brass, 16);
-    w.drum(0, 0.046, 0, 0.017, 0.006, ink, 16);
-    w.drum(-0.006, 0.051, -0.006, 0.006, 0.006, light, 8);
+    w.plate(0, 0.0315, 0.1, 0.169, 0.066, iron, true);
+    w.plate(0, 0.034, -0.01, 0.118, 0.149, iron, true);
+    w.drum(0, 0.039, 0, 0.045, 0.009, ink, 10);
+    w.drum(0, 0.046, 0, 0.03, 0.01, brass, 16);
+    w.drum(0, 0.053, 0, 0.017, 0.006, ink, 16);
+    w.drum(-0.006, 0.058, -0.006, 0.006, 0.006, light, 8);
   },
 };
 
