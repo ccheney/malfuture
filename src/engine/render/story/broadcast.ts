@@ -410,25 +410,26 @@ function clinic(s: StoryStage) {
     case 'w-coat': {
       arcade(s);
       const cover = ease(u, 0.226, 0.665);
-      // Dim the service lamp glow as the brown coat drapes over the globe.
+      // Use the compact baffle lamp body with a dimming bulb & glow so the brown coat wraps cleanly over the hood without any halo ring piercing through it.
       const lampScale = 1.347;
-      s.put('campaign_lamp_service_lit', -lampScale * 0.48, 0, 0, 0, lampScale);
-      s.fx('glow', 0, 1.942 * lampScale, 0, 0.373 * lampScale, 0.482 * (1 - 0.86 * cover));
+      s.put('campaign_lamp_off', -lampScale * 0.36, 0, 0, 0, lampScale);
+      s.box(0, 2.47, 0, 0.28, 0.13, 0.28, white, 1.15 * (1 - 0.88 * cover));
+      s.fx('glow', 0, 2.47, 0, 0.54, 0.68 * (1 - 0.88 * cover));
       for (const d of sides) rod(s, [-0.95 + 0.259 * d, 0, 0.51], [-0.95 + 0.259 * d, 1.233, 0], 0.078, steel);
       for (let i = 0; i <= 5; i++) s.box(-0.95, 0.242 * i, 0.511 - 0.102 * i, 0.632, 0.032, 0.139, steel);
-      const x = -0.44 * (1 - cover),
-        y = 2.54 + 0.34 * cover + 0.22 * Math.sin(cover * Math.PI);
+      const x = -0.36 * (1 - cover),
+        y = 2.44 + 0.26 * cover + 0.2 * Math.sin(cover * Math.PI);
       const [lHand, rHand] = actor(s, 'inspector', -0.82, 1.211, 0.167, 74, {
         bend: 22 * cover,
         nod: -14,
-        right: [x - 0.14, y + 0.04, 0.24],
-        left: [x - 0.14, y + 0.04, 0.02],
+        right: [x - 0.18, y + 0.06, 0.24],
+        left: [x - 0.18, y + 0.06, 0.02],
       });
-      const cx = (lHand[0] + rHand[0]) * 0.5 + 0.14,
-        cy = (lHand[1] + rHand[1]) * 0.5 - 0.1 + 0.08 * cover,
-        cz = (lHand[2] + rHand[2]) * 0.5 + 0.11 * cover;
-      s.put('zFilm_coat', cx, cy, cz, 0, 0.86, 6 * cover, 3 * Math.sin(t));
-      prop(s, 'lapels', cx, cy, cz, 0, 0.86, 6 * cover, 3 * Math.sin(t));
+      const cx = (lHand[0] + rHand[0]) * 0.5 + 0.18 + 0.06 * cover,
+        cy = (lHand[1] + rHand[1]) * 0.5 - 0.08 + 0.06 * cover,
+        cz = (lHand[2] + rHand[2]) * 0.5 - 0.06 * cover;
+      s.put('zFilm_coat', cx, cy, cz, 0, 1.0, 6 * cover, 3 * Math.sin(t));
+      prop(s, 'lapels', cx, cy, cz, 0, 1.0, 6 * cover, 3 * Math.sin(t));
       s.aim(-0.263, 2.24, 0, 4.404 - 0.518 * v, -26 + 29 * v, -11);
       break;
     }
@@ -790,11 +791,11 @@ function resonator(s: StoryStage) {
       // Warm golden dawn light through the rusted floor hole (no harsh cyan beam).
       s.box(0, 1.11, 0, 0.13, 0.012, 0.13, amber, 1.2);
       s.fx('glow', 0, 1.04, 0, 0.16, 0.68);
-      // Wet timber ramp planks and dark sleeper ties below the rails.
-      for (let j = -7; j <= 7; j++) {
-        s.box(0, 0.032, j * 0.18, 1.65, 0.046, 0.155, j % 2 ? cocoa : gun);
+      // Wet timber ramp planks over the flooded harbor basin (water seated cleanly below plank tops).
+      for (let j = -9; j <= 9; j++) {
+        s.box(0, 0.036, j * 0.18, 2.4, 0.046, 0.152, j % 2 ? cocoa : gun);
       }
-      s.water(0, 0.056, 0, 1.6, 2.4);
+      s.water(0, 0.038, 0, 16, 16);
       // Steel bogie axle, suspension spring, and flanged tram wheel behind/beside the fall path.
       rod(s, [-0.52, 0.36, -0.32], [0.52, 0.36, -0.32], 0.072, steel);
       for (const d of sides) {
@@ -805,10 +806,20 @@ function resonator(s: StoryStage) {
         s.box(d * 0.48, 0.48, -0.14, 0.06, 0.11, 0.85, gun);
         s.box(d * 0.48, 0.72, -0.32, 0.08, 0.36, 0.08, copper);
       }
-      // Gently tumbling matte cream ticket chad, subtly backlit by warm dawn glow as it falls.
-      const y = 0.94 - 0.83 * fall;
-      prop(s, 'disk', x, y, z, t * 96, 1.4, 24 + 32 * Math.sin(t * 2.6), 22 * Math.cos(t * 2.9));
-      s.fx('glow', x, y + 0.015, z - 0.02, 0.075, 0.34);
+      // Gently tumbling matte cream ticket chad settling flush onto the wet timber plank.
+      const y = 0.94 - 0.874 * fall;
+      prop(
+        s,
+        'disk',
+        x,
+        y,
+        z,
+        t * 96,
+        1.4,
+        (24 + 32 * Math.sin(t * 2.6)) * (1 - 0.9 * ease(fall, 0.72, 1)),
+        22 * Math.cos(t * 2.9) * (1 - 0.9 * ease(fall, 0.72, 1))
+      );
+      s.fx('glow', x, y + 0.015, z - 0.02, 0.075, 0.34 * (1 - 0.55 * fall));
       s.aim(x * 0.5, y - 0.02, z * 0.5, 0.52 + 0.16 * flutter, 16 + 10 * v, -16 + 36 * v, 38);
       break;
     }
@@ -1046,7 +1057,7 @@ function display(s: StoryStage, x: number, y: number, z: number, k: number, trav
   // A true miniature behind a phosphor mask. No picture texture or capture.
   s.box(x, y, z, k * 1.87, k * 1.213, 0.137 * k, ink);
   s.box(x, y, z + 0.089 * k, k * 1.665, k * 1.064, 0.075 * k, sea, 0.218);
-  s.box(x, y - 0.331 * k, z + 0.151 * k, 1.421 * k, 0.09 * k, 0.206 * k, steel);
+  s.box(x, y - 0.331 * k, z + 0.184 * k, 1.421 * k, 0.09 * k, 0.14 * k, steel);
   lamp(s, x - 0.391 * k, y - 0.289 * k, z + 0.181 * k, 0.271 * k);
   s.put('auFilm_sweeper', x + travel * k, y - 0.286 * k, z + 0.202 * k, -20, 0.458 * k);
   prop(s, 'drive', x + travel * k, y - 0.286 * k, z + 0.202 * k, -20, 0.458 * k);
@@ -1086,13 +1097,13 @@ function connect(s: StoryStage, i: number) {
     s.box(x, 2.271, 0, 0.123, 0.198, 0.084, gold);
     display(s, x, 1.918, 0, 0.493);
     // Brass pull handle under the left lower edge of the sliding monitor.
-    const handleX = x - 0.36;
+    const handleX = x - 0.18;
     rod(s, [handleX, 1.62, 0], [handleX, 1.48, 0], 0.018, gold);
     s.box(handleX, 1.47, 0, 0.08, 0.026, 0.04, copper);
     actor(s, 'dispatch', -0.671, 0, -0.732, 22, {
       nod: -11,
       look: 13 - 36 * v,
-      right: [Math.max(-0.55, Math.min(-0.1, handleX)), 1.44 + 0.03 * v, -0.05],
+      right: [Math.max(-0.5, Math.min(-0.14, handleX)), 1.46 + 0.02 * v, -0.02],
     });
     s.aim(x, 1.874, 0, 2.642 - 1.372 * v, 15 - 18 * v, -14);
   } else if (i === 3) {
@@ -1185,7 +1196,7 @@ function relayLines(s: StoryStage, i: number) {
     prop(s, 'mic', 0, 0.836 + 0.031 * Math.sin(14 * t), 0, 0, 1.544);
     s.aim(0, 0.647, 0, 6.607 - 3.479 * v, 57 * v, 71 - 23 * v);
   } else if (i === 3) {
-    s.water(0, 0.127, 0, 44, 35);
+    s.water(0, 0.127, -12, 160, 140);
     for (let j = 0; j < 4; j++) {
       const x = -8.163 + j * 5.899,
         z = -5.131 + 3.04 * Math.sin(j);
@@ -1282,7 +1293,7 @@ function jackLine(s: StoryStage, i: number) {
     for (const d of sides) for (const e of sides) s.box(d * 0.58, 0.032, 0.68 + e * 1.05, 0.08, 0.064, 0.14, ink);
     const grip: V = [0.72, 0.94 - 0.08 * v, 0.18 + 0.12 * v];
     rig.actor('jack', 0, 0.33, 1.98, 0, { pitch: -90, right: grip, nod: 24, turn });
-    prop(s, 'bill', grip[0] - 0.149, grip[1] + 0.023, grip[2] + 0.026, 0, 1.263, 0, 8 - 18 * v);
+    prop(s, 'bill', grip[0] - 0.02, grip[1] + 0.09, grip[2] + 0.04, 68, 1.263, 0, 8 - 18 * v);
     s.aim(0.067, 0.68, -0.05, 3.65, -62 - 16 * v, 14);
     return;
   }
@@ -1533,8 +1544,9 @@ function june(s: StoryStage) {
   const f = leaned ? ease(u, 0.068, 0.449) : look ? 1 : 0;
   const nod = 4.687 * Math.sin(t * 2.17) * v;
   prop(s, 'office');
-  // Dark orbital backdrop seals ground towers away from the high orbital window so Vesper's crescent reads cleanly.
-  s.box(-1.5, 4.2, -12.6, 26, 15, 0.4, ink);
+  // Dark orbital backdrop and side shields seal ground towers completely out of the high orbital window.
+  s.box(0, 4.2, -12.6, 76, 24, 0.4, ink);
+  for (const d of sides) s.box(d * 24, 4.2, -4, 0.4, 24, 24, ink);
   s.planet(-2.15, 2.72, -8.8, 28 + 10 * v, 2.75, -66, 16);
   for (let j = -1; j <= 1; j++) prop(s, 'arcade', j * 4.677, 0, -4.019);
   prop(s, 'mic', 0.248, 1.007, 0.499);
@@ -1629,7 +1641,7 @@ function committee(s: StoryStage) {
       for (const d of sides) {
         s.box(-3.72, 2.56, d * 5.65, 0.54, 5.2, 0.64, gun);
         s.box(-3.78, 2.8, d * 8.15, 0.56, 5.65, 4.6, steel);
-        s.box(-3.72, 0.18, d * 8.15, 0.64, 0.36, 4.6, gun);
+        s.box(-3.72, 0.18, d * 8.15, 0.64, 0.36, 4.66, gun);
         const z = d * (1.469 + 2.443 * door);
         s.box(-3.703, 2.559, z, 0.341, 5.118, 2.923, copper);
         s.box(-3.498, 2.549, z, 0.107, 4.571, 2.618, gun);
@@ -1708,7 +1720,7 @@ function committee(s: StoryStage) {
       for (const side of sides)
         for (let row = -5; row <= 4; row++) {
           const charge = 0.5 + 0.5 * Math.cos(t * 2.156 - row * 0.63);
-          s.box(side * 1.572, 0.909, row * 0.797, 0.037, 0.033, 0.173, cyan, 0.18 + charge * 0.79);
+          s.box(side * 1.592, 0.935, row * 0.797, 0.037, 0.03, 0.173, cyan, 0.18 + charge * 0.79);
         }
       // A gardener at the bench carries the calipers in both hands.
       let leftW: V = [1.55, 1.44, 0.45],
@@ -1929,10 +1941,10 @@ function emergency(s: StoryStage) {
   if (hour) {
     // Mount hour dial & red launch indicator lamp on a solid steel console bulkhead behind the rail.
     s.box(0.62, 1.46, -0.04, 0.58, 1.72, 0.14, gun);
-    s.box(0.62, 2.34, -0.02, 0.62, 0.1, 0.18, steel);
+    s.box(0.62, 2.35, -0.03, 0.62, 0.1, 0.22, steel);
     meter(s, 0.62, 2.06, 0.05, 8 + 48 * v);
     s.put('ibFilm_phone', -0.2, 2.12, 0.14, 28, 0.44, -14, 12);
-    s.box(0.62, 2.47, 0.06, 0.21, 0.125, 0.08, red, 0.04 + 1.38 * ease(u, 0.619, 0.724));
+    s.box(0.62, 2.462, 0.06, 0.21, 0.125, 0.08, red, 0.04 + 1.38 * ease(u, 0.619, 0.724));
     s.aim(0.149, 2.165, 0.068, 1.929 - 0.537 * v, -19 + 12 * v, 5);
   } else {
     prop(s, 'mic', x - 0.25, y - 0.22, 0.3, 0, 0.62, 4, -8);
@@ -2228,7 +2240,7 @@ function deepEnd(s: StoryStage) {
       s.put('nineTram', 5.5, 0.478, 0, 0, 0.96);
       // High swimming-hall windows aligned cleanly behind both climbing pairs, with warm floodlight glow.
       for (const wx of [-4.2, -2.2, -0.1, 2.0, 4.0]) {
-        s.box(wx, 4.92, -1.82, 0.22, 2.06, 0.46, gun);
+        s.box(wx, 4.92, -1.85, 0.22, 2.06, 0.42, gun);
       }
       s.box(0, 2.0, -1.85, 11.4, 3.96, 0.52, steel);
       s.box(0, 5.99, -1.81, 11.4, 0.34, 0.54, turquoise);
@@ -2743,7 +2755,12 @@ function limousine(s: StoryStage) {
             s.box(i * 0.067, 0.078, 0.44 + row * 0.24 + 0.036 * Math.cos(i + row), 0.011, 0.024, 0.012, plum, 0, 0, 15);
         s.aim(0, 0.138, z + 0.505, 0.734 + 0.181 * v, 36 - 54 * v, 6, 37);
       } else {
-        s.box(-0.827, 0.289, z + 0.281, 0.067, 0.392, 1.861, gold);
+        // Stationary grounded brass stanchion posts & rail along the left edge of the red carpet.
+        for (const pz of [-0.9, 0, 0.9]) {
+          s.box(-1.52, 0.082, pz, 0.16, 0.032, 0.16, gun);
+          s.box(-1.52, 0.34, pz, 0.048, 0.52, 0.048, gold);
+        }
+        s.box(-1.52, 0.56, 0, 0.04, 0.04, 1.88, gold);
         s.aim(-0.109, 0.352, z + 0.346, 1.748 - 0.726 * v, -54 + 37 * v, 9);
       }
       break;

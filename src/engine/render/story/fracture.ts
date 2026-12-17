@@ -138,15 +138,18 @@ function hill(s: StoryStage, progress: number) {
   // Gentle continuous grade rising toward the far hilltop so lamps climb a real hill
   // and the avenue crests cleanly against skyline buildings rather than ending in void.
   const rise = (z: number) => Math.max(0, (8.5 - z) * 0.095);
+  const slope = Math.atan(0.095) / deg;
+  const midZ = -2.9;
+  const midY = 0.035 + rise(midZ);
+  s.box(0, midY - 0.079, midZ, 6.78, 0.158, 26.8, iron, 0, 0, slope);
+  for (const d of both) {
+    s.box(3.172 * d, midY + 0.094, midZ, 0.228, 0.188, 26.8, metal, 0, 0, slope);
+    s.box(2.82 * d, midY + 0.015, midZ, 0.09, 0.016, 26.8, gold, 0, 0, slope);
+  }
   for (let seg = 0; seg < 7; seg++) {
     const z = 8.5 - seg * 3.8;
     const y = 0.035 + rise(z);
-    s.box(0, y - 0.079, z, 6.78, 0.158, 4.1, iron, 0, 0, 5.4);
-    s.box(0, y + 0.015, z, 0.124, 0.01, 1.7, paper, 0.2, 0, 5.4);
-    for (const d of both) {
-      s.box(3.172 * d, y + 0.094, z, 0.228, 0.188, 4.1, metal, 0, 0, 5.4);
-      s.box(2.82 * d, y + 0.015, z, 0.09, 0.016, 4.1, gold, 0, 0, 5.4);
-    }
+    s.box(0, y + 0.015, z, 0.124, 0.01, 1.7, paper, 0.2, 0, slope);
   }
   for (const d of both) {
     for (const z of [-13.5, -6.5, 0.5, 7.5]) frontage(s, 5 * d, z, -90 * d, rise(z), 'transitArcade');
@@ -218,11 +221,11 @@ function relay(s: StoryStage) {
       // Grounded cartographic plotting table inside the dispatch room instead of floating over roofs.
       hall(s, -6.2);
       s.box(0, 2.52, 0, 9.75, 5.04, 5.45, iron);
-      for (const dx of [-4.65, 4.65]) for (const dz of [-2.52, 2.52]) s.box(dx, 2.6, dz, 0.38, 5.2, 0.38, metal);
+      for (const dx of [-4.65, 4.65]) for (const dz of [-2.5, 2.5]) s.box(dx, 2.55, dz, 0.38, 5.06, 0.36, metal);
       s.box(0, 5.18, 0, 9.72, 0.16, 5.42, black);
       s.box(0, 5.25, 0, 9.48, 0.05, 5.18, [0.16, 0.26, 0.31]);
-      for (let i = -4; i <= 4; i++) s.box(i, 5.282, 0, 0.03, 0.018, 5.08, glass, 0.18);
-      for (let i = -3; i <= 3; i++) s.box(0, 5.282, i * 0.697, 9.38, 0.018, 0.03, glass, 0.18);
+      for (let i = -4; i <= 4; i++) s.box(i, 5.28, 0, 0.03, 0.016, 5.08, glass, 0.18);
+      for (let i = -3; i <= 3; i++) s.box(0, 5.285, i * 0.697, 9.38, 0.016, 0.03, glass, 0.18);
       // Subtle low-relief district blocks on the plotting board so the newly found street reads as a city map.
       for (let i = -4; i <= 3; i++)
         for (let j = -2; j <= 2; j++) {
@@ -258,7 +261,7 @@ function relay(s: StoryStage) {
       // Underground Chitin filter-run tunnel (dark quarry rock & ribbed arches instead of Ironbloom arcades).
       s.box(0, 2.6, -4.4, 15.5, 5.6, 0.5, black);
       for (const d of both) {
-        s.box(5.6 * d, 2.6, -1.2, 0.6, 5.6, 8.2, black);
+        s.box(5.6 * d, 2.6, -0.625, 0.6, 5.6, 7.05, black);
         for (let r = -3; r <= 2; r++) {
           s.box(4.85 * d, 2.4, r * 1.45 - 0.5, 0.42, 4.9, 0.42, iron, 0, 0, 0, d * 8);
           s.put('spSandstoneOutcrop', 5.2 * d, 0, r * 1.6 - 0.6, r * 37, 1.55);
@@ -295,10 +298,10 @@ function relay(s: StoryStage) {
     case 'z-passing-place': {
       // Extend canyon roadway cleanly into -Z so it never ends in void.
       street(s, 0.049);
-      s.box(0, -0.03, -18, 6.78, 0.158, 16, iron);
+      s.box(0, -0.03, -21, 6.78, 0.158, 16, iron);
       for (let i = 5; i <= 8; i++) s.box(0, 0.054, -2.9 * i, 0.124, 0.009, 1.64, paper, 0.2);
       for (const d of both) {
-        s.box(3.172 * d, 0.143, -18, 0.228, 0.188, 16, metal);
+        s.box(3.172 * d, 0.143, -21, 0.228, 0.188, 16, metal);
         for (let j = -7; j <= 4; j++) {
           const x = d * (6.832 + 0.337 * sin(3 * j));
           s.put(
@@ -645,8 +648,8 @@ function machineShop(s: StoryStage) {
       const y = 3.6 + 2.92 * beat(u);
       for (const d of both) {
         s.box(d * 2.18, y, 0, 2.58, 0.34, 4.6, iron);
-        s.box(d * 1.06, y - 0.24, 0, 0.32, 0.26, 4.6, metal);
-        for (let j = 0; j < 5; j++) s.box(d * (0.48 + j * 0.64), y - 0.23, -1.45, 0.11, 0.14, 4.4, metal);
+        s.box(d * 1.06, y - 0.3, 0, 0.32, 0.26, 4.54, metal);
+        for (let j = 0; j < 4; j++) s.box(d * (1.46 + j * 0.56), y - 0.24, -0.05, 0.11, 0.14, 4.42, metal);
         // Thin severed conduits & cables swaying softly under the lifted roadway.
         for (const k of [-0.6, 0.55]) {
           const sway = 0.22 * sin(2.1 * t + d + k);
@@ -658,7 +661,6 @@ function machineShop(s: StoryStage) {
       for (let j = -4; j <= 4; j++) s.box(j * 0.21, y, 0.22, 0.038, 0.1, 2.34, iron);
       for (const z of [-0.95, 1.38]) s.box(0, y, z, 1.85, 0.14, 0.14, metal);
       marshal(s, -0.68, y + 0.16, 0.18, 90, { pitch: 48, tilt: 10, scale: 0.66 });
-      s.fx('glow', -0.25, y + 0.32, 0.24, 0.65, 0.35);
       s.aim(-0.08, y - 0.18, 0.22, y - 1.15, -10, -68 + 12 * u);
       break;
     }
@@ -689,7 +691,7 @@ function canal(s: StoryStage) {
       const glassZ = 1.84;
       s.box(0, height + 1.56, glassZ, 3.65, 0.07, 0.07, iron);
       s.box(0, height + 0.12, glassZ, 3.65, 0.07, 0.07, iron);
-      for (const d of both) s.box(1.8 * d, height + 0.84, glassZ, 0.07, 1.52, 0.07, iron);
+      for (const d of both) s.box(1.8 * d, height + 0.84, glassZ, 0.07, 1.37, 0.07, iron);
       // Luminous reflected street curb & passing center dashes gliding faster up the plate glass.
       const refY = height - 0.15 + 2.05 * u;
       for (let i = -3; i <= 3; i++) {
@@ -1107,7 +1109,7 @@ function streetEnd(s: StoryStage) {
       const phase = 127 * t + 67 * Math.max(0, t - 2.245);
       s.put('zFilm_car', 0, 0, -2.64);
       // Enclose the elevator winding shaft so exterior towers never leak on the right edge.
-      s.box(3.4, 2.2, -1.2, 0.28, 7.2, 7.6, black);
+      s.box(3.4, 2.2, -0.83, 0.28, 7.2, 6.86, black);
       s.box(0, 2.2, -4.4, 8.8, 7.2, 0.28, iron);
       for (const d of both) {
         s.box(d * 1.227, 1.996, 0.227, 0.083, 6, 0.089, metal);
@@ -1323,8 +1325,9 @@ function breakfast(s: StoryStage) {
   const bank = s.art === 'z-bank' ? 17 * sin(PI * beat(u, 0.16, 0.89)) : 0;
   // Wide gingham kitchen wall coverage so outer space never leaks at the edges of Sunday's kitchen.
   if (s.art === 'z-sink') {
-    for (const gx of [-2.4, 2.4]) s.put('zFilm_gingham', gx, 1.341, -2.182, 0, 1.948);
-    s.put('zFilm_gingham', -3.3, 1.341, -0.4, 90, 1.948);
+    // Single seamless rear gingham panel (zero coplanar overlap) abutting the left side wall cleanly.
+    s.put('zFilm_gingham', 0.2, 1.341, -2.182, 0, 2.42);
+    s.put('zFilm_gingham', -3.3, 1.341, 0.96, 90, 1.948);
   } else {
     s.put('zFilm_gingham', 0, 1.377, -0.731, 0, 1.68, 0, bank);
   }
@@ -1562,8 +1565,8 @@ function secondShift(s: StoryStage) {
   switch (s.art) {
     case 'z-carry-sun': {
       for (const d of both) {
-        s.box(2.73 * d, 2.021, 0, 2.831, 4.067, 0.131, rust);
-        s.box(1.33 * d, 2.021, 0.03, 0.16, 4.067, 0.24, iron);
+        s.box(2.82 * d, 2.021, 0, 2.82, 4.067, 0.131, rust);
+        s.box(1.33 * d, 2.021, 0.03, 0.16, 4.08, 0.24, iron);
       }
       s.box(0, 3.85, 0.03, 3.1, 0.44, 0.26, iron);
       s.box(0, 0.076, 0, 3.196, 0.139, 0.339, metal);
@@ -1756,11 +1759,11 @@ function hospital(s: StoryStage) {
       frontage(s, 0, -1, 0, 0, 'modularClinicBlock');
       // Solid hospital exterior wall flanks surrounding the vent opening so no space sky leaks left.
       for (const d of both) s.box(d * 2.05, 0.75, -0.04, 2.55, 2.4, 0.18, iron);
-      s.box(0, 1.52, -0.04, 2.2, 0.56, 0.18, iron);
+      s.box(0, 1.52, -0.04, 1.55, 0.56, 0.18, iron);
       // Clear crawl aperture (y=0.12..0.94) with a pried-up bent slat above Tack so zero clipping occurs.
-      s.box(0, 0.12, 0, 1.52, 0.08, 0.15, metal, 0, -2, 22);
-      s.box(0, 0.95, 0.08, 1.48, 0.075, 0.14, metal, 0, 5, 68);
-      for (const h of [1.14, 1.32]) s.box(0, h, 0, 1.52, 0.085, 0.15, metal, 0, -2, 31);
+      s.box(0, 0.12, 0, 1.42, 0.08, 0.15, metal, 0, -2, 22);
+      s.box(0, 0.95, 0.08, 1.42, 0.075, 0.14, metal, 0, 5, 68);
+      for (const h of [1.14, 1.32]) s.box(0, h, 0, 1.44, 0.085, 0.15, metal, 0, -2, 31);
       for (const d of both) s.box(d * 0.74, 0.72, 0, 0.14, 1.42, 0.18, iron);
       const ventZ = -0.641 + 1.388 * beat(u);
       tack(s, 0.031, 0.21, ventZ, 8, 0.938, 0.093, true, 0.764);
