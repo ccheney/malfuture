@@ -1187,8 +1187,8 @@ export class HtmlSignageAtlas {
     const gl = this.gl;
     if (!gl || !this.texture || gl.isContextLost?.()) return false;
     const scale = useDpr ? getEffectiveAtlasDpr(this.gl, this.width) : 1;
-    const targetW = Math.max(1, Math.round(this.width * scale));
-    const targetH = Math.max(1, Math.round(this.height * scale));
+    const targetW = Math.max(1, Math.ceil(this.width * scale));
+    const targetH = Math.max(1, Math.ceil(this.height * scale));
     if (this._texWidth === targetW && this._texHeight === targetH) return false;
     this._texWidth = targetW;
     this._texHeight = targetH;
@@ -1409,13 +1409,15 @@ export class HtmlSignageAtlas {
               const slot = SIGNAGE_SLOTS[idx],
                 tile = this._tileEls[idx];
               if (!slot || !tile?.el) continue;
-              drawableGl.texElementSubImage2D?.(
-                this.gl.TEXTURE_2D,
-                0,
-                Math.round(slot.x * scaleX),
-                Math.round(slot.y * scaleY),
-                tile.el
+              const dstX = Math.min(
+                Math.floor(slot.x * scaleX),
+                Math.max(0, this._texWidth - Math.ceil(slot.w * scaleX))
               );
+              const dstY = Math.min(
+                Math.floor(slot.y * scaleY),
+                Math.max(0, this._texHeight - Math.ceil(slot.h * scaleY))
+              );
+              drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, dstX, dstY, tile.el);
               this.lastUploadedSlots.push(idx);
             }
             if (typeof this.gl.generateMipmap === 'function') {
