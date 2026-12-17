@@ -7,7 +7,7 @@ import { Mat4, TILE_SIZE } from '../src/engine/math.js';
 import { BIOME } from '../src/game/map/constants.js';
 import { loadLastLiftCampaignMap } from '../src/game/campaign/content/index.js';
 import { loadLocation } from '../src/engine/render/story/locations.js';
-import { Composition, type StoryObject } from '../src/engine/render/story/compose.js';
+import { Composition, STORY_BOX, STORY_GLOW, type StoryObject } from '../src/engine/render/story/compose.js';
 import { StoryCamera } from '../src/engine/render/story/camera.js';
 import { direct } from '../src/engine/render/story/direction.js';
 import { launchPose, stageLaunches, type StoryLaunch } from '../src/engine/render/story/launch.js';
@@ -17,6 +17,7 @@ import cuts from '../src/game/campaign/broadcasts/sceneCuts.json';
 import type { CampaignCommandId } from '../src/game/campaign/types.js';
 import { timedPictures } from '../src/ui/campaignPictures.js';
 import type { RenderSimulationLike } from '../src/engine/render/programsAndBuffers.js';
+import { createCampaignProps } from '../src/assets/campaign/props.js';
 
 function matrix(p: StoryObject) {
   const rad = Math.PI / 180;
@@ -358,5 +359,258 @@ test('after-hospital preserves Tack post-bearing one-leg and two-tools silhouett
     ]) {
       assert.equal(models.includes(forbidden), false, `${art} must not emit ${forbidden} on post-bearing Tack`);
     }
+  }
+});
+
+function locateShotWindow(sceneId: string, art: string, voice?: CampaignCommandId) {
+  const track = sceneTrack(sceneId, voice);
+  const shots = timedPictures(track);
+  const idx = shots.findIndex((s) => s.art === art);
+  assert.ok(idx >= 0, `missing shot ${sceneId}/${art}`);
+  const start = shots[idx].startMs;
+  const span = (shots[idx + 1]?.startMs ?? track.durationMs) - start;
+  return { track, shots, start, span };
+}
+
+test('of-01 nine-chair camera stays inside the tram hull so the exterior wall never blocks the lowering chair', () => {
+  const stage = new Composition();
+  const camera = new StoryCamera();
+  const { track, shots, start, span } = locateShotWindow('of-01-red-bathing-cap', 'nine-chair');
+  for (let i = 0; i <= 16; i++) {
+    stage.sample(track, shots, start + (span * i) / 16, false, direct);
+    camera.lookAt(stage.lens, 0, 0, 0);
+    assert.ok(
+      Math.abs(camera.eye[2]) < 1.25,
+      `nine-chair camera eye z=${camera.eye[2].toFixed(3)} escaped tram hull (|z|<1.25) at step ${i}`
+    );
+  }
+});
+
+test('twelve-days anchors signalman crystals to the body/arm and keeps w-claims frontier bar non-coplanar', () => {
+  const stage = new Composition();
+  const track = sceneTrack('twelve-days');
+  const shots = timedPictures(track);
+  for (const art of ['p-signal', 'w-syllable']) {
+    const idx = shots.findIndex((s) => s.art === art);
+    assert.ok(idx >= 0, `missing ${art}`);
+    const start = shots[idx].startMs;
+    const span = (shots[idx + 1]?.startMs ?? track.durationMs) - start;
+    stage.sample(track, shots, start + span * 0.92, false, direct);
+    const crystals = stage.objects.filter((o) => o.model === 'voltaic' && o.y > 0.25);
+    assert.ok(crystals.length >= 5, `${art} expected anchored body crystals, got ${crystals.length}`);
+    for (const c of crystals) {
+      assert.ok(
+        c.x >= -0.85 && c.x <= 0.45 && c.z >= -0.35 && c.z <= 0.45,
+        `${art} crystal at (${c.x.toFixed(2)}, ${c.y.toFixed(2)}, ${c.z.toFixed(2)}) drifted off signalman`
+      );
+    }
+  }
+  const claimsIdx = shots.findIndex((s) => s.art === 'w-claims');
+  assert.ok(claimsIdx >= 0);
+  const cStart = shots[claimsIdx].startMs;
+  const cSpan = (shots[claimsIdx + 1]?.startMs ?? track.durationMs) - cStart;
+  stage.sample(track, shots, cStart + cSpan * 0.5, false, direct);
+  const tops = (b: { y: number; sy: number }) => b.y + b.sy * 0.5;
+  const boxes = stage.objects.filter((o) => o.model === STORY_BOX || o.model === STORY_GLOW);
+  const frontierBoxes = boxes.filter((b) => Math.abs(b.sy - 0.018) < 1e-4 && Math.abs(b.sx - 0.045) < 1e-4);
+  const markerPads = boxes.filter((b) => Math.abs(b.sy - 0.014) < 1e-4 && Math.abs(b.sx - 0.44) < 1e-4);
+  assert.equal(frontierBoxes.length, 5);
+  assert.equal(markerPads.length, 5);
+  for (const fb of frontierBoxes) {
+    for (const mp of markerPads) {
+      assert.ok(
+        tops(fb) - tops(mp) >= 0.01,
+        `w-claims frontier top (${tops(fb).toFixed(4)}) too close to faction pad (${tops(mp).toFixed(4)})`
+      );
+    }
+  }
+});
+
+test('campaign exchange plate props separate deck course and center turntable drum top faces against 24-bit Z-fighting', () => {
+  const props = createCampaignProps();
+  for (const id of ['campaign_plate_idle', 'campaign_plate_armed', 'campaign_plate_handover'] as const) {
+    const mesh = props[id].mesh;
+    assert.ok(mesh, `missing mesh for ${id}`);
+    const v = mesh.vertices;
+    const idx = mesh.indices;
+    const upTris: Array<{ y: number; minX: number; maxX: number; minZ: number; maxZ: number; col: string }> = [];
+    for (let i = 0; i < idx.length; i += 3) {
+      const a = idx[i] * VERTEX_STRIDE,
+        b = idx[i + 1] * VERTEX_STRIDE,
+        c = idx[i + 2] * VERTEX_STRIDE;
+      const ny = (v[a + 4] + v[b + 4] + v[c + 4]) / 3;
+      if (ny < 0.98) continue;
+      const y = (v[a + 1] + v[b + 1] + v[c + 1]) / 3;
+      const col = `${Math.round(v[a + 8] * 100)},${Math.round(v[a + 9] * 100)},${Math.round(v[a + 10] * 100)}`;
+      upTris.push({
+        y,
+        minX: Math.min(v[a], v[b], v[c]),
+        maxX: Math.max(v[a], v[b], v[c]),
+        minZ: Math.min(v[a + 2], v[b + 2], v[c + 2]),
+        maxZ: Math.max(v[a + 2], v[b + 2], v[c + 2]),
+        col,
+      });
+    }
+    for (let i = 0; i < upTris.length; i++) {
+      for (let j = i + 1; j < upTris.length; j++) {
+        const t1 = upTris[i],
+          t2 = upTris[j];
+        if (t1.col === t2.col) continue;
+        const overlapX = t1.maxX > t2.minX + 0.005 && t2.maxX > t1.minX + 0.005;
+        const overlapZ = t1.maxZ > t2.minZ + 0.005 && t2.maxZ > t1.minZ + 0.005;
+        if (overlapX && overlapZ) {
+          assert.ok(
+            Math.abs(t1.y - t2.y) >= 0.005,
+            `${id} has coplanar top faces at y=${t1.y.toFixed(4)} vs ${t2.y.toFixed(4)} (${t1.col} vs ${t2.col})`
+          );
+        }
+      }
+    }
+  }
+});
+
+test('ironbloom desk blotter and lift-rustborn-1 unspool pad keep stacked horizontal box top faces separated', () => {
+  const stage = new Composition();
+  const checkNonCoplanarTops = (sceneId: string, voice: CampaignCommandId, art: string) => {
+    const track = sceneTrack(sceneId, voice);
+    const shots = timedPictures(track);
+    const idx = shots.findIndex((s) => s.art === art);
+    assert.ok(idx >= 0, `missing ${sceneId}/${art}`);
+    const start = shots[idx].startMs;
+    const span = (shots[idx + 1]?.startMs ?? track.durationMs) - start;
+    stage.sample(track, shots, start + span * 0.5, false, direct);
+    const axisBoxes = stage.objects.filter(
+      (b) =>
+        (b.model === STORY_BOX || b.model === STORY_GLOW) &&
+        b.color &&
+        Math.abs(b.yaw) < 1e-3 &&
+        Math.abs(b.pitch) < 1e-3 &&
+        Math.abs(b.roll) < 1e-3
+    );
+    for (let i = 0; i < axisBoxes.length; i++) {
+      for (let j = i + 1; j < axisBoxes.length; j++) {
+        const a = axisBoxes[i],
+          b = axisBoxes[j];
+        if (
+          Math.abs(a.color![0] - b.color![0]) < 0.01 &&
+          Math.abs(a.color![1] - b.color![1]) < 0.01 &&
+          Math.abs(a.color![2] - b.color![2]) < 0.01
+        ) {
+          continue;
+        }
+        const ox = Math.min(a.x + a.sx * 0.5, b.x + b.sx * 0.5) - Math.max(a.x - a.sx * 0.5, b.x - b.sx * 0.5);
+        const oz = Math.min(a.z + a.sz * 0.5, b.z + b.sz * 0.5) - Math.max(a.z - a.sz * 0.5, b.z - b.sz * 0.5);
+        if (ox > 0.02 && oz > 0.02) {
+          const topA = a.y + a.sy * 0.5;
+          const topB = b.y + b.sy * 0.5;
+          assert.ok(
+            Math.abs(topA - topB) >= 0.002,
+            `${sceneId}/${art} coplanar box tops at y=${topA.toFixed(4)} vs ${topB.toFixed(4)}`
+          );
+        }
+      }
+    }
+  };
+  checkNonCoplanarTops('ironbloom-07', 'ironbloom', 'pentad-order');
+  checkNonCoplanarTops('lift-rustborn-1', 'rustborn', 'z-unspool');
+});
+
+test('after-pool kitchen gingham walls do not overlap coplanarly and yard-2 grate beams stay clear of the opening', () => {
+  const stage = new Composition();
+  const poolTrack = sceneTrack('after-pool', 'ironbloom');
+  const poolShots = timedPictures(poolTrack);
+  const sinkIdx = poolShots.findIndex((s) => s.art === 'z-sink');
+  assert.ok(sinkIdx >= 0);
+  stage.sample(poolTrack, poolShots, poolShots[sinkIdx].startMs + 500, false, direct);
+  const rearGinghams = stage.objects.filter(
+    (o) => o.model === 'zFilm_gingham' && Math.abs(o.yaw) < 1e-3 && Math.abs(o.pitch) < 1e-3 && o.z < -1.5
+  );
+  assert.equal(rearGinghams.length, 1, `expected single seamless rear gingham wall, got ${rearGinghams.length}`);
+
+  const yardTrack = sceneTrack('yard-2', 'ironbloom');
+  const yardShots = timedPictures(yardTrack);
+  const grateIdx = yardShots.findIndex((s) => s.art === 'z-already-up');
+  assert.ok(grateIdx >= 0);
+  stage.sample(yardTrack, yardShots, yardShots[grateIdx].startMs + 500, false, direct);
+  const underBeamsInGrate = stage.objects.filter(
+    (o) => (o.model === STORY_BOX || o.model === STORY_GLOW) && o.y < 0.0 && Math.abs(o.x) < 1.0 && o.sz > 3.0
+  );
+  assert.equal(
+    underBeamsInGrate.length,
+    0,
+    `yard-2 grate opening must not be obstructed by under-deck beams (found ${underBeamsInGrate.length})`
+  );
+});
+
+test('aurelia indoor office and phone booth shots keep rain emitters outside interior enclosures', () => {
+  const stage = new Composition();
+  const sampleArt = (sceneId: string, art: string) => {
+    const track = sceneTrack(sceneId, 'aurelia');
+    const shots = timedPictures(track);
+    const idx = shots.findIndex((s) => s.art === art);
+    assert.ok(idx >= 0, `missing ${sceneId}/${art}`);
+    stage.sample(track, shots, shots[idx].startMs + 500, false, direct);
+    return stage.effects.filter((e) => e.kind === 'rain');
+  };
+  assert.equal(sampleArt('aurelia-01', 'a-rain').length, 0, 'aurelia-01 orbital office must not spawn indoor rain');
+  for (const rain of sampleArt('aurelia-08', 'a-nature')) {
+    assert.ok(rain.z + rain.size < -5.8, `aurelia-08 rain (z=${rain.z}, r=${rain.size}) leaks into office (z=-5.8)`);
+  }
+  for (const rain of sampleArt('after-aurelia-children', 'z-word-rain')) {
+    assert.ok(
+      rain.z + rain.size < -0.77,
+      `after-aurelia-children rain (z=${rain.z}, r=${rain.size}) leaks inside phone booth (z=-0.77)`
+    );
+  }
+});
+
+test('broadcast scenes keep b3-03 dock neutral, recess w-roofs mullions, and seat b3-01 nursery LEDs proud of the gold bench rim', () => {
+  const stage = new Composition();
+  // 1. b3-03 w-empty-dock must never leak Chitin crystal models into historical testimony
+  const b303 = sceneTrack('b3-03-baths-testimony', 'chitin');
+  const b303Shots = timedPictures(b303);
+  const dockIdx = b303Shots.findIndex((s) => s.art === 'w-empty-dock');
+  assert.ok(dockIdx >= 0);
+  stage.sample(b303, b303Shots, b303Shots[dockIdx].startMs + 500, false, direct);
+  for (const obj of stage.objects) {
+    assert.equal(
+      obj.model.includes(':chitin:'),
+      false,
+      `b3-03 w-empty-dock leaked Chitin asset ${obj.model} into historical testimony`
+    );
+  }
+  // 2. b3-03 w-roofs window mullions must sit recessed behind the parapet +Z face (no coplanar overlap)
+  const roofsIdx = b303Shots.findIndex((s) => s.art === 'w-roofs');
+  assert.ok(roofsIdx >= 0);
+  stage.sample(b303, b303Shots, b303Shots[roofsIdx].startMs + 500, false, direct);
+  const roofsBoxes = stage.objects.filter(
+    (o) => (o.model === STORY_BOX || o.model === STORY_GLOW) && Math.abs(o.yaw) < 1e-3 && o.color
+  );
+  const parapet = roofsBoxes.find((b) => Math.abs(b.z + 1.85) < 0.02 && b.sx > 8);
+  assert.ok(parapet, 'missing w-roofs parapet');
+  const mullions = roofsBoxes.filter((b) => Math.abs(b.z + 1.85) < 0.06 && b.sx < 0.5 && b.sy > 1.2);
+  assert.ok(mullions.length >= 2, 'missing w-roofs mullions');
+  for (const m of mullions) {
+    assert.ok(
+      Math.abs(m.z + m.sz * 0.5 - (parapet.z + parapet.sz * 0.5)) >= 0.02,
+      `w-roofs mullion +Z (${(m.z + m.sz * 0.5).toFixed(3)}) coplanar with parapet (${(parapet.z + parapet.sz * 0.5).toFixed(3)})`
+    );
+  }
+  // 3. b3-01 w-nursery cyan LED strips sit cleanly above the gold bench rim (y=0.9245)
+  const b301 = sceneTrack('b3-01-opening-exchange', 'ironbloom');
+  const b301Shots = timedPictures(b301);
+  const nursIdx = b301Shots.findIndex((s) => s.art === 'w-nursery');
+  assert.ok(nursIdx >= 0);
+  stage.sample(b301, b301Shots, b301Shots[nursIdx].startMs + 500, false, direct);
+  const cyanStrips = stage.objects.filter(
+    (o) =>
+      o.model === STORY_GLOW && o.color && o.color[1] > 0.7 && o.color[2] > 0.7 && Math.abs(Math.abs(o.x) - 1.592) < 0.1
+  );
+  assert.ok(cyanStrips.length >= 2, 'missing w-nursery cyan bench LED strips');
+  for (const strip of cyanStrips) {
+    assert.ok(
+      strip.y + strip.sy * 0.5 >= 0.94,
+      `w-nursery cyan LED strip top (${(strip.y + strip.sy * 0.5).toFixed(4)}) too close to gold bench rim`
+    );
   }
 });
