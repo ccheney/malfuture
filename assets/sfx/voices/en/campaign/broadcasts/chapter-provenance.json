@@ -718,15 +718,15 @@
       "commandId": "chitin",
       "voiceId": "cfc7wVYq4gw4OpcEEAom",
       "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
-      "nodeId": "SwoRxlKbs3miMm3PxvkR",
-      "sessionId": "yWQ6FfJfmEgj5BRnFJBk",
-      "generationId": "qhTN78RZB0u0hPS7jgU9",
+      "nodeId": "k5zgx6fnmC22bwT4ZoRZ",
+      "sessionId": "VhwabuSZRhTF73lJNh10",
+      "generationId": "8nStgfYEVrX7az4Xymvh",
       "direction": "[calm, alert] There's a strip of bare stone where the surveyors scraped the valley clean. Your front pair limp all the way across it. As soon as their feet touch the green on the other side, you can feel the bones knitting. The child has made a hollow just beyond the last living root. It hurts to get there. She's been there often enough to wear the entrance smooth. What shall I call you? She wants a name nobody else has tasted. She makes the sound of a spoon striking the bottom of a cup. Over the radio it comes out Tik.",
-      "duration": 30,
+      "duration": 30.0,
       "accent": "en-american",
-      "credits": 524.9475,
+      "credits": 262.0,
       "narrationMaster": {
-        "f0Before": 177.86,
+        "f0Before": 182.4,
         "originalWpm": 200,
         "wpm": 177,
         "ratio": 1.13,
@@ -2232,11 +2232,11 @@
       "parts": [
         "chitin__chitin-01"
       ],
-      "durationMs": 34568,
-      "integratedLufs": -17.56,
-      "truePeakDbfs": -3.43,
+      "durationMs": 34750,
+      "integratedLufs": -17.63,
+      "truePeakDbfs": -3.16,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "28fd43f3fc21527d232210dffee03d400f78eea21661485dc0cc53af84cf19e8"
+      "audioSha256": "4b360ed6c3a8b00e5de3c89bb47c221509e20fa55da18a7b324c564351c98262"
     },
     {
       "file": "chitin/chitin-visit-1.mp3",

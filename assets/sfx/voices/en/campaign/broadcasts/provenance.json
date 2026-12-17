@@ -2188,20 +2188,21 @@
       "commandId": "chitin",
       "voiceId": "cfc7wVYq4gw4OpcEEAom",
       "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
-      "nodeId": "5YPfJsbtixSdenow0iLl",
-      "sessionId": "N96K8sH6Adwk5RM6mqb0",
-      "generationId": "SVswQFKUEDnDPeCD9d4a",
-      "direction": "[calm, alert] She turns it back. Now he can move Helios on its own. He tries it three times before he looks up.",
-      "duration": 6.24,
+      "nodeId": "LPvzUKSrc2u0FMnQy7Ur",
+      "sessionId": "VSLBwtNoNDxbTb9q3n5O",
+      "generationId": "QnPRxn9J4nkw7KPzGRyA",
+      "direction": "[calm, alert] Sunday nods. She turns it back. Now he can move Helios on its own. He tries it three times before he looks up.",
+      "duration": 6.32,
       "accent": "en-american",
-      "credits": 111.0,
+      "credits": 62.0,
       "narrationMaster": {
-        "f0Before": 187.83,
-        "originalWpm": 202,
-        "wpm": 179,
+        "f0Before": 186.5,
+        "originalWpm": 200,
+        "wpm": 177,
         "ratio": 1.13,
         "pitchRatio": 1
-      }
+      },
+      "inPoint": 1.36
     },
     {
       "key": "aurelia__pencil",
@@ -3692,11 +3693,11 @@
         "chitin__heel",
         "june-forty"
       ],
-      "durationMs": 51041,
-      "integratedLufs": -17.56,
-      "truePeakDbfs": -3.59,
+      "durationMs": 51362,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -2.79,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "e887f44406c273caf1bdae11e86f9fcfeeb8731e0a10e6575d35871dd91c0920"
+      "audioSha256": "ee323fa86cd5b339b0d1e7a87e1286e49644b697dbe6067cba51d9743c4bb0a8"
     },
     {
       "file": "aurelia/b3-04-porcelain-switch.mp3",
