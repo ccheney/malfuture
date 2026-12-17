@@ -16,7 +16,7 @@ import {
   steel,
   concrete,
 } from '../../environment/workshop.js';
-import type { MeshVec3 } from '../../../engine/meshBuilder.js';
+import { VERTEX_STRIDE, type MeshVec3 } from '../../../engine/meshBuilder.js';
 import type { ModelMap } from '../../models.js';
 
 const orange = paint([0.9, 0.295, 0.066]),
@@ -25,7 +25,7 @@ const orange = paint([0.9, 0.295, 0.066]),
   tile = paint([0.21, 0.49, 0.49]),
   dark = paint([0.013, 0.022, 0.048]),
   silk = paint([1, 0.935, 0.795]),
-  lemon = paint([1, 0.59, 0.012], 0.12),
+  lemon = paint([1, 0.72, 0.08], 0.34),
   frost = paint([0.29, 0.57, 0.76], 0.12);
 const tau = 2 * Math.PI;
 const sides = [-1, 1];
@@ -33,23 +33,89 @@ const sides = [-1, 1];
 // Spin a machinist's section around the shaft. Each row supplies the
 // radius, height and finish of the next strip. Returning down the inside
 // leaves a real bore, so the bowl and the service bell hold up from below.
-function turn(w: Workshop, profile: [number, number, Paint][], n = 36) {
+// When smooth is set, crease-aware revolution normals keep curved shells
+// clean in the cel outline pass while preserving sharp lips and color bands.
+function turn(w: Workshop, profile: [number, number, Paint][], n = 36, smooth = false) {
   const rings = profile.map(([r, y]) =>
     Array.from({ length: n }, (_, j): MeshVec3 => {
       const a = (j * tau) / n;
       return [r * Math.sin(a), y, r * Math.cos(a)];
     })
   );
-  for (let row = 1; row < rings.length; row++)
+  const segNorms = profile.map((_, row): [number, number] | null => {
+    if (row === 0) return null;
+    const dr = profile[row][0] - profile[row - 1][0];
+    const dy = profile[row][1] - profile[row - 1][1];
+    const len = Math.hypot(dr, dy);
+    if (len < 1e-7) return null;
+    return [dy / len, -dr / len];
+  });
+  const sameColor = (a: Paint, b: Paint) =>
+    a.color === b.color ||
+    (a.color !== undefined &&
+      b.color !== undefined &&
+      Math.abs(a.color[0] - b.color[0]) + Math.abs(a.color[1] - b.color[1]) + Math.abs(a.color[2] - b.color[2]) < 0.02);
+  const smoothMeridional = (row: number, atUpper: boolean): [number, number] => {
+    const base = segNorms[row] ?? [1, 0];
+    const adjRow = atUpper ? row + 1 : row - 1;
+    const adj = adjRow >= 1 && adjRow < profile.length ? segNorms[adjRow] : null;
+    if (!adj || !sameColor(profile[row][2], profile[adjRow][2])) return base;
+    if (base[0] * adj[0] + base[1] * adj[1] < 0.5) return base;
+    const nr = base[0] + adj[0];
+    const ny = base[1] + adj[1];
+    const len = Math.hypot(nr, ny) || 1;
+    return [nr / len, ny / len];
+  };
+  const setNormal = (vertIdx: number, r: number, j: number, mn: [number, number]) => {
+    const off = vertIdx * VERTEX_STRIDE;
+    const verts = w._verts;
+    if (r === 0) {
+      verts[off + 3] = 0;
+      verts[off + 4] = mn[1] >= 0 ? 1 : -1;
+      verts[off + 5] = 0;
+    } else {
+      const a = (j * tau) / n;
+      verts[off + 3] = mn[0] * Math.sin(a);
+      verts[off + 4] = mn[1];
+      verts[off + 5] = mn[0] * Math.cos(a);
+    }
+  };
+  for (let row = 1; row < rings.length; row++) {
+    const loN = smooth ? smoothMeridional(row, false) : null;
+    const hiN = smooth ? smoothMeridional(row, true) : null;
     for (let j = 0; j < n; j++) {
       const k = (j + 1) % n,
         low = rings[row - 1],
         high = rings[row],
         finish = profile[row][2];
-      if (profile[row - 1][0] === 0) w.addTriangle(low[j], high[k], high[j], null, null, null, finish);
-      else if (profile[row][0] === 0) w.addTriangle(low[j], low[k], high[j], null, null, null, finish);
-      else w.addQuad(low[j], low[k], high[k], high[j], finish);
+      const before = w.vertexCount;
+      if (profile[row - 1][0] === 0) {
+        w.addTriangle(low[j], high[k], high[j], null, null, null, finish);
+        if (smooth && hiN && loN && w.vertexCount === before + 3) {
+          setNormal(before, 0, j, loN);
+          setNormal(before + 1, profile[row][0], k, hiN);
+          setNormal(before + 2, profile[row][0], j, hiN);
+        }
+      } else if (profile[row][0] === 0) {
+        w.addTriangle(low[j], low[k], high[j], null, null, null, finish);
+        if (smooth && hiN && loN && w.vertexCount === before + 3) {
+          setNormal(before, profile[row - 1][0], j, loN);
+          setNormal(before + 1, profile[row - 1][0], k, loN);
+          setNormal(before + 2, 0, j, hiN);
+        }
+      } else {
+        w.addQuad(low[j], low[k], high[k], high[j], finish);
+        if (smooth && hiN && loN && w.vertexCount === before + 6) {
+          setNormal(before, profile[row - 1][0], j, loN);
+          setNormal(before + 1, profile[row - 1][0], k, loN);
+          setNormal(before + 2, profile[row][0], k, hiN);
+          setNormal(before + 3, profile[row - 1][0], j, loN);
+          setNormal(before + 4, profile[row][0], k, hiN);
+          setNormal(before + 5, profile[row][0], j, hiN);
+        }
+      }
     }
+  }
 }
 function race(w: Workshop, r: number, thickness: number, depth: number, finish: Paint, y = 0, count = 48) {
   const inner = r - thickness * 0.5,
@@ -177,6 +243,25 @@ function mechanisms(models: ModelMap) {
     );
     w.drum(0.53, 2.36, 0, 0.09, 0.184, copper, 12, 0.258);
     w.addCylinder(0.53, 2.258, 0, 0.245, 0.194, 0.067, 12, light);
+    // Grounded cross-slide carriage and cutting toolpost meeting the left shoulder of the spindle.
+    w.addBeveledBox(-0.52, 1.11, 0.34, 0.38, 0.14, 0.42, 0.02, iron);
+    w.addBeveledBox(-0.52, 1.24, 0.28, 0.22, 0.16, 0.24, 0.018, steel);
+    w.addCylinder(-0.52, 1.36, 0.28, 0.065, 0.065, 0.11, 12, brass);
+    w.beam([-0.52, 1.34, 0.28], [-0.52, 1.34, 0.115], 0.036, copper);
+    w.addCylinder(-0.52, 1.11, 0.59, 0.078, 0.078, 0.035, 16, { ...brass, axis: 'z' });
+  });
+  install(models, 'zFilm_pressFrame', (w) => {
+    // Heavy hydraulic press head, twin guide columns and central ram cylinder for the breakaway test.
+    for (const d of sides) {
+      w.addBeveledBox(0.76 * d, 1.15, 0, 0.14, 2.3, 0.18, 0.02, iron);
+      w.addCylinder(0.76 * d, 1.15, 0, 0.048, 0.048, 2.28, 12, steel);
+      w.addBeveledBox(0.76 * d, 0.06, 0, 0.28, 0.12, 0.32, 0.018, brass);
+    }
+    w.addBeveledBox(0, 2.18, 0, 1.88, 0.28, 0.46, 0.03, iron);
+    w.addBeveledBox(0, 2.38, 0, 0.62, 0.44, 0.42, 0.035, copper);
+    w.addCylinder(0, 1.98, 0, 0.19, 0.19, 0.42, 20, steel);
+    w.addCylinder(0, 2.22, 0.25, 0.085, 0.085, 0.04, 16, { ...brass, axis: 'z' });
+    w.addCylinder(0, 2.22, 0.275, 0.068, 0.068, 0.012, 16, { ...silk, axis: 'z' });
   });
   install(models, 'zFilm_spindle', (w) => {
     w.addCylinder(0, 0, 0, 0.111, 0.111, 1.91, 16, { ...steel, axis: 'x' });
@@ -222,7 +307,8 @@ function mechanisms(models: ModelMap) {
         [0.037, 0.239, brass],
         [0, 0.241, brass],
       ],
-      48
+      48,
+      true
     );
     for (let i = 0; i < 18; i++) {
       const a = (i * tau) / 18;
@@ -817,7 +903,8 @@ function kitchen(models: ModelMap) {
         [0.084, 0.047, porcelain],
         [0, 0.039, porcelain],
       ],
-      56
+      56,
+      true
     );
   });
   install(models, 'zFilm_egg', (w) => {
@@ -827,9 +914,9 @@ function kitchen(models: ModelMap) {
     turn(
       w,
       [
-        [0.033, 0, silk],
-        [0.034, 0.001, silk],
-        [0.033, 0.014, silk],
+        [0.0335, 0, silk],
+        [0.0335, 0.007, silk],
+        [0.0325, 0.014, silk],
         [0.031, 0.023, silk],
         [0.027, 0.032, silk],
         [0.021, 0.04, silk],
@@ -842,9 +929,10 @@ function kitchen(models: ModelMap) {
         [0.028, 0.025, inner],
         [0.031, 0.014, inner],
         [0.032, 0.001, inner],
-        [0.033, 0, inner],
+        [0.0335, 0, inner],
       ],
-      28
+      28,
+      true
     );
   });
   install(models, 'zFilm_yolk', (w) => {
@@ -861,7 +949,8 @@ function kitchen(models: ModelMap) {
         [0.009, 0.031, lemon],
         [0, 0.032, lemon],
       ],
-      32
+      32,
+      true
     );
     w.drum(-0.011, 0.029, 0.012, 0.005, 0.004, light, 12, 0.007);
     w.drum(-0.018, 0.027, 0.007, 0.002, 0.004, light, 10);
@@ -880,7 +969,8 @@ function kitchen(models: ModelMap) {
         [0.031, 0.023, silk],
         [0, 0.021, silk],
       ],
-      36
+      36,
+      true
     );
   });
   install(models, 'zFilm_gimbal', (w) => {
@@ -933,7 +1023,8 @@ function kitchen(models: ModelMap) {
         [0.036, 0.324, brass],
         [0, 0.324, steel],
       ],
-      18
+      18,
+      true
     );
     w.plate(0, 0.146, 0.052, 0.046, 0.134, silk);
     for (let i = 0; i < 5; i++) w.plate(-0.006, 0.113 + 0.018 * i, 0.054, i % 2 ? 0.011 : 0.018, 0.004, ink);
@@ -954,7 +1045,8 @@ function kitchen(models: ModelMap) {
         [0.571, 0, brass],
         [0, 0, porcelain],
       ],
-      32
+      32,
+      true
     );
     for (let i = 0; i < 12; i++) {
       const a = (i * tau) / 12;
