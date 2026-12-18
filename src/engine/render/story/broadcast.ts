@@ -1906,7 +1906,6 @@ function emergency(s: StoryStage) {
     s.put('nineTram', -3.08, 0.609, 1.297, 0, 0.756);
     lamp(s, 0.55, 0.61, 1.45, 0.92);
     lamp(s, 4.75, 0.61, 0.35, 0.92);
-    s.fx('glow', 3.49, 2.4, -7.8, 2.6, 0.52);
     const family: readonly ['Porter' | 'Daughter', number, number, boolean][] = [
       ['Porter', 1.48, 1.05, true],
       ['Daughter', 2.42, 0.62, false],
@@ -1990,7 +1989,6 @@ function testimony(s: StoryStage) {
       tiled(s);
       s.water(0, 0.548, 0, 6.892, 14.158);
       s.fx('ripple', -0.694, 0.556, -0.841, 0.704, 0.224);
-      for (const z of [-4.5, 0.5]) s.fx('glow', 0, 5.4, z, 1.6, 0.46);
       s.box(1.611, 2.392, -0.171, 3.16, 0.076, 0.702, cream);
       s.box(2.881, 1.433, -0.176, 0.163, 2.321, 0.532, steel);
       const bend = ease(u, 0.231, 0.828);
@@ -2026,7 +2024,6 @@ function testimony(s: StoryStage) {
     case 'w-engineers': {
       s.night(0.14);
       prop(s, 'office', 0, 0, 1.077);
-      s.fx('glow', 0, 2.15, 0.95, 0.9, 0.48);
       s.put('campaign_site_signalBox', 0, 0, -4.242, 0, 0.887);
       for (const d of sides) {
         s.put('campaign_detail_harbor_terminal', 1.639 * d, 0, -0.572, -34 * d);
@@ -2119,7 +2116,7 @@ function testimony(s: StoryStage) {
       for (const zLamp of [-7.5, -3.5, 0.5]) {
         for (const d of sides) {
           s.box(d * 3.45, 3.65, zLamp, 0.14, 0.12, 0.28, amber, 0.95);
-          s.fx('glow', d * 3.2, 3.45, zLamp, 1.25, 0.55);
+          s.fx('glow', d * 3.45, 3.65, zLamp, 0.44, 0.45);
         }
       }
       for (let j = 0; j < 4; j++)
@@ -2193,7 +2190,6 @@ function deepEnd(s: StoryStage) {
     case 'w-lowering': {
       s.night(0.22);
       tiled(s);
-      s.fx('glow', 0, 4.4, -0.8, 1.8, 0.52);
       s.box(0, 0.721, -1.837, 7.114, 1.067, 1.663, cream);
       const h = 1.24 - 1.04 * ease(u, 0.073, 0.843);
       loading(s, 0, h, -0.14);
@@ -2244,7 +2240,6 @@ function deepEnd(s: StoryStage) {
       }
       s.box(0, 2.0, -1.85, 11.4, 3.96, 0.52, steel);
       s.box(0, 5.99, -1.81, 11.4, 0.34, 0.54, turquoise);
-      for (const gx of [-1.15, 0.95]) s.fx('glow', gx, 5.18, -2.22, 1.12, 0.42);
       const rightShoulder = (
         roleK: number,
         px: number,
@@ -2418,7 +2413,6 @@ function deepEnd(s: StoryStage) {
         s.box(-2.135 + i * 0.288, 2.279, -2.675, 0.033, 0.187, 0.115, amber);
       }
       s.box(0.956, 2.834, -2.963, 1.591, 2.611, 0.066, amber, 0.812);
-      s.fx('glow', 0.96, 2.6, -2.6, 1.8, 0.62);
       loading(s, -0.493, 0.188, -0.331);
       actor(s, 'nim', 0.957, 0.406 + 1.225 * v, 0.64 - 2.95 * v, 174, {
         stride: Math.sin(v * 19),

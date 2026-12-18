@@ -1268,7 +1268,7 @@ function votes(f: Take) {
       s.put('building:aurelia:wonder:apexCore', side, high + 9.13, -4, 26 * t);
       s.put('gantryCrane', 6.108, 0, -9.156, 90, 4.124);
       f.line([side, 13.738, -4], [side, high + 10.773, -4], 0.044, steel);
-      if (u > 0.76) s.fx('glow', 0, 9.171, -3.986, 1.428, smooth(u, 0.76, 0.92));
+      if (u > 0.76) s.fx('glow', 0, 9.171, -3.986, 0.92, smooth(u, 0.76, 0.92));
       f.actor('june', 2, 0.418, 1.479, 201, { left: [-0.149, 0.391, 0.517] });
       s.aim(0.627, 5.16 + 0.44 * e, -2.947, 16.6 + u, 18, -9, 47);
       break;
@@ -1498,12 +1498,9 @@ function tide(f: Take) {
         s.put('building:aurelia:aegis_dome', d * 4.119, 0.196, 5.78, 0, 0.62);
         s.put('aurelia_aegis_pod', d * 3.311, 0.327, 3.471, 0, 0.512);
         s.fx('shield', 0, 0.318, d * 2.981, 5.778, 0.83);
-        // Eleven seconds of overlapping gold over the public pier.
-        s.fx('glow', d * 3.311, 1.45, 3.471, 1.85, 0.92);
-        s.fx('glow', d * 2.1, 3.7, d * 1.4, 2.9, 0.76);
+        // Subtle optical emitter glow anchored at each Aegis canopy pod.
+        s.fx('glow', d * 3.311, 1.25, 3.471, 0.68, 0.62);
       }
-      s.fx('glow', 0, 4.4, 1.2, 3.6, 0.82);
-      s.fx('glow', 0, 3.9, -2.4, 3.4, 0.78);
       for (let k = -2; k <= 2; k++) {
         const z = k * 2.4;
         for (let i = 0; i < 8; i++) {

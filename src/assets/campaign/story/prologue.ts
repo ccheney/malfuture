@@ -20,8 +20,8 @@ import {
 import { VERTEX_STRIDE } from '../../../engine/meshBuilder.js';
 import type { ModelMap } from '../../models.js';
 
-const tide = paint([0.045, 0.22, 0.25]),
-  uniform = paint([0.08, 0.13, 0.21]),
+const tide = paint([0.1, 0.36, 0.41]),
+  uniform = paint([0.15, 0.24, 0.36]),
   yolk = paint([1, 0.56, 0.035]),
   scarlet = paint([0.88, 0.08, 0.043]),
   skin = paint([0.77, 0.42, 0.25]),
@@ -322,15 +322,12 @@ function eyes(m: Workshop, side: number, child: boolean) {
       d < 0 === upper
     );
   }
-  const lid: Knot[] = [],
-    rim: Knot[] = [];
+  const lid: Knot[] = [];
   for (let i = 0; i < 8; i++) {
     const f = i / 7;
-    lid.push([...edge(f, true), 0.0014 + 0.0028 * sin(f * PI)]);
-    rim.push([...edge(f, false), 0.0007 + 0.0014 * sin(f * PI)]);
+    lid.push([...edge(f, true), 0.0008 + 0.0014 * sin(f * PI)]);
   }
   sweep(m, hair, lid, 6);
-  sweep(m, blush, rim, 6);
   const brow = y + 0.036;
   sweep(
     m,
@@ -457,7 +454,7 @@ function head(m: Workshop, coat: Paint, child: boolean) {
       if (z <= 0.037) return;
       const cheek = Math.exp(-(((Math.abs(x) - 0.071) / 0.042) ** 2 + ((y - 0.142) / 0.022) ** 2));
       const eye = Math.exp(-(((Math.abs(x) - 0.053) / 0.034) ** 2 + ((y - 0.179) / 0.02) ** 2));
-      q[2] += 0.008 * cheek - 0.0045 * eye;
+      q[2] += 0.0026 * cheek - 0.0014 * eye;
     }
   );
   form(
@@ -705,17 +702,17 @@ function robotHead(m: Workshop, officer: boolean) {
 function torso(m: Workshop, coat: Paint, robot: boolean) {
   const child = coat === yolk || coat === scarlet;
   const facing = robot ? lapis : coat === tide ? enamel : child ? (coat === yolk ? gold : scarlet) : leather;
-  const hem = robot ? 0.826 : coat === tide ? 0.704 : child ? 0.751 : 0.78;
+  const hem = robot ? 0.83 : coat === tide ? 0.76 : child ? 0.785 : 0.8;
   form(
     m,
     coat,
     [
       [hem - 0.012, 0, 0],
-      [hem, 0.224, 0.152],
-      [hem + 0.013, 0.233, 0.159],
-      [0.901, 0.212, 0.143],
-      [0.981, 0.195, 0.131],
-      [1.078, 0.173, 0.118],
+      [hem, 0.236, 0.172],
+      [hem + 0.014, 0.244, 0.178],
+      [0.901, 0.218, 0.154],
+      [0.981, 0.197, 0.135],
+      [1.078, 0.175, 0.12],
       [1.131, 0.176, 0.119],
       [1.202, 0.193, 0.132, 0.004],
       [1.271, 0.211, 0.143, 0.006],
@@ -727,7 +724,7 @@ function torso(m: Workshop, coat: Paint, robot: boolean) {
     ],
     30,
     (a, v, q) => {
-      const folds = 0.008 * sin(7 * a + v) * Math.max(0, 1 - 2.172 * v) + 0.003 * sin(3 * a + v * 22);
+      const folds = 0.004 * sin(7 * a + v) * Math.max(0, 1 - 2.172 * v);
       q[0] += sin(a) * folds;
       q[2] += cos(a) * folds;
     }
@@ -840,9 +837,9 @@ function torso(m: Workshop, coat: Paint, robot: boolean) {
       m,
       facing,
       [
-        [0, hem, 0.16, 0.008],
-        [0, 0.96, 0.142, 0.008],
-        [0, 1.071, 0.125, 0.008],
+        [0, hem, 0.174, 0.008],
+        [0, 0.96, 0.146, 0.008],
+        [0, 1.071, 0.127, 0.008],
         [0, 1.174, 0.134, 0.008],
         [0, 1.321, 0.158, 0.01],
         [0, 1.386, 0.14, 0.011],
@@ -1013,12 +1010,7 @@ function arm(m: Workshop, coat: Paint, robot: boolean) {
       [1.178, 0.102, 0.115],
       [1.211, 0, 0],
     ],
-    18,
-    (a, v, q) => {
-      const crease = (0.014 * sin(23 * v + a * 2) + 0.009 * cos(17 * v - a * 3)) * sin(PI * v);
-      q[0] += crease * sin(a);
-      q[2] += crease * cos(a);
-    }
+    18
   );
   form(
     m,
@@ -1112,27 +1104,21 @@ function trouser(m: Workshop) {
     m,
     uniform,
     [
-      [-0.125, 0, 0],
-      [-0.088, 0.133, 0.132],
-      [0.024, 0.16, 0.165],
-      [0.127, 0.19, 0.183],
-      [0.144, 0.176, 0.177],
-      [0.213, 0.187, 0.188],
-      [0.374, 0.192, 0.198],
-      [0.482, 0.215, 0.208],
-      [0.613, 0.211, 0.214],
-      [0.728, 0.221, 0.218],
-      [0.89, 0.201, 0.203],
-      [0.943, 0.184, 0.181],
-      [1.017, 0.182, 0.186],
-      [1.093, 0.146, 0.147],
-      [1.147, 0.062, 0.06],
-      [1.165, 0, 0],
+      [-0.115, 0, 0],
+      [-0.082, 0.122, 0.12],
+      [0.024, 0.144, 0.146],
+      [0.14, 0.156, 0.154],
+      [0.24, 0.16, 0.16],
+      [0.42, 0.164, 0.164],
+      [0.58, 0.166, 0.166],
+      [0.74, 0.168, 0.164],
+      [0.9, 0.158, 0.156],
+      [1.01, 0.148, 0.148],
+      [1.09, 0.122, 0.122],
+      [1.145, 0.056, 0.056],
+      [1.16, 0, 0],
     ],
-    16,
-    (a, v, q) => {
-      q[1] += sin(a * 2 + v * 8) * 0.019 * sin(PI * v);
-    }
+    16
   );
 }
 
@@ -1308,6 +1294,7 @@ function cast(models: ModelMap) {
 }
 
 function bell(m: Workshop) {
+  // Outer sound bow and waist
   form(
     m,
     brass,
@@ -1334,6 +1321,23 @@ function bell(m: Workshop) {
     ],
     40
   );
+  // Solid cast-bronze interior cavity wall + closed crown + rounded bottom lip
+  // (descending height yields inward/downward normals so backfaces never show sky/buildings through the bell).
+  form(
+    m,
+    bronze,
+    [
+      [0.166, 0, 0],
+      [0.154, 0.068, 0.068],
+      [0.102, 0.076, 0.076],
+      [0.056, 0.094, 0.094],
+      [0.026, 0.118, 0.118],
+      [0.005, 0.134, 0.134],
+      [-0.001, 0.139, 0.139],
+      [0, 0.145, 0.145],
+    ],
+    36
+  );
   for (const [y, r] of [
     [0.048, 0.117],
     [0.059, 0.108],
@@ -1342,7 +1346,10 @@ function bell(m: Workshop) {
     m.drum(0, y, 0, r, 0.004, gold, 32);
   m.drum(0, 0.177, 0, 0.079, 0.022, brass, 16, 0.093);
   m.drum(0, 0.213, 0, 0.027, 0.057, brass, 12, 0.075);
-  m.drum(0, -0.016, 0, 0.028, 0.066, iron);
+  // Internal clapper stem and cast-iron striker ball inside the solid bell cavity.
+  m.drum(0, 0.084, 0, 0.011, 0.156, iron, 10);
+  oval(m, iron, 0, 0.002, 0, 0.029, 0.026, 0.029, 12);
+  m.drum(0, -0.016, 0, 0.024, 0.036, iron);
 }
 
 function cabin(m: Workshop) {
@@ -2383,12 +2390,13 @@ function surveyChalk(m: Workshop) {
 }
 
 function bellHammer(m: Workshop) {
-  // Pivot bracket + forged striker rod + rounded brass mallet head
-  m.drum(0, 0, 0, 0.042, 0.065, iron, 14);
-  m.beam([0, 0, 0], [0.16, 0.22, 0], 0.026, steel);
-  m.addCylinder(0.175, 0.23, 0, 0.048, 0.044, 0.11, 16, { ...brass, axis: 'x' });
-  m.addCylinder(0.228, 0.23, 0, 0.042, 0.028, 0.026, 16, { ...gold, axis: 'x' });
-  m.addCylinder(0.12, 0.23, 0, 0.042, 0.032, 0.022, 16, { ...bronze, axis: 'x' });
+  // Pivot axle + forged striker rod + rounded brass mallet head whose gold face
+  // reaches local (0.246, 0.195, 0) to kiss the bell sound bow at roll = -7.5 deg.
+  m.addCylinder(0, 0, 0, 0.028, 0.028, 0.076, 14, { ...iron, axis: 'z' });
+  m.beam([0, 0, 0], [0.188, 0.195, 0], 0.024, steel);
+  m.addCylinder(0.188, 0.195, 0, 0.042, 0.04, 0.096, 16, { ...brass, axis: 'x' });
+  m.addCylinder(0.238, 0.195, 0, 0.036, 0.024, 0.018, 16, { ...gold, axis: 'x' });
+  m.addCylinder(0.136, 0.195, 0, 0.036, 0.028, 0.018, 16, { ...bronze, axis: 'x' });
 }
 
 function chestRadio(m: Workshop) {

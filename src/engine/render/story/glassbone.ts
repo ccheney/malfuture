@@ -974,7 +974,6 @@ function memorial(s: StoryStage) {
   if (s.art === 'south-lamp') {
     lamp(s, -0.699, 0.12, 0.25 + 1.1 * u);
     model(s, 'stair', 0.48, 0, -2.25);
-    s.fx('glow', 0.134, 0.096, 0.122, 0.72 + 1.55 * u, 0.44);
     s.aim(0.05, 1.65, -0.4, 6.2 + 2.4 * u, -16 + 10 * u, 6 + 4 * u);
     return;
   }

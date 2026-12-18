@@ -1535,7 +1535,6 @@ function axle({
       home('spares', -5.4, 0, -4.8, 19, 0.54);
       s.put('streetLamp', -2.4, 0, -4.1, 0, 1.65);
       sunday(2.482, 0, -3.351);
-      s.fx('glow', 1.75, 1.85, -1.9, 1.4, 0.45);
       const lift = 0.05 * abs(sin(x * 5.86));
       // Cradle Aunt Coil cleanly in front of Scrapjack's chest with hands supporting her upper back and knees.
       actor('jack', x, 0, 0, 63, {
@@ -1743,8 +1742,6 @@ function landing(stage: SetUp) {
       const close = s.art === 'z-making-room';
       box(0, -0.06, 0, 16, 0.12, 12, iron);
       sunday(0, 0.042, 0);
-      // Warm galley light spilling from Sunday's open serving window onto the starry landing.
-      s.fx('glow', -0.7, 1.92, 1.42, 1.15, 0.58);
       for (const d of sides) put('hook', -0.698 + 1.153 * d, 2.149, 1.884, 0, 0.42, 0, 8 * sin(2.4 * t));
       if (close) {
         box(0.13, 0.226, 2.56, 1.028, 0.448, 0.785, steel);

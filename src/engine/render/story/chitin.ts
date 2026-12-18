@@ -799,7 +799,7 @@ function bathHall(s: StoryStage) {
 function sunrise(s: StoryStage, y: number) {
   s.box(0, 6, -12, 45, 19, 0.12, [0.073, 0.146, 0.465], 0.16);
   s.put(key('moon'), 0, y, -10.5, 0, 1.76);
-  s.fx('glow', 0, y, -9.2, 2.39, 0.681);
+  s.fx('glow', 0, y, -10.2, 0.95, 0.28);
   for (let j = 0; j < 9; j++) {
     const a = 0.16 + 0.345 * j;
     s.fx('trail', 0, y, -10.6, 0.059, 0.51, 5.37 * cos(a), 5.37 * sin(a), 0);
@@ -1684,7 +1684,6 @@ function landing(s: StoryStage) {
       s.put('basaltPillows', 1.88, 0, 0, 0, 1.821);
       // Full spherical ball of water with open shimmering meniscus so the silver fish shine visibly inside.
       s.put(key('waterOrb'), -0.82, 3.38, 0, t * 14, 0.94, t * 6);
-      s.fx('glow', -0.82, 3.38, 0, 1.48, 0.48);
       s.fx('bubbles', -0.82, 2.86, 0, 1.05, 0.78);
       for (let j = 0; j < 13; j++) {
         const a = t * 1.12 + j * 2.62;
@@ -1804,7 +1803,6 @@ function letter(s: StoryStage) {
     case 'z-years':
       s.night(0.26);
       s.put(key('casement'), 0, 1.468, -0.69);
-      s.fx('glow', 0.22, 1.62, -0.52, 1.65, 0.42);
       s.put('bcFilm_nimBody', 0, 0.601, -0.024, 0, 1.387);
       for (const d of sides) {
         sleeve(s, [0.276 * d, 1.161, -0.008], [0.419 * d, 0.784, 0.129], [0.364 * d, 0.517, 0.411]);
@@ -1852,7 +1850,7 @@ function letter(s: StoryStage) {
       tin(s, 0, 0, 0);
       s.put(key('spoon'), -0.416, 0.639, 0, 91, 1.094);
       s.put(site('springCave'), -0.202, -0.568, -5.469, 0, 0.57);
-      s.fx('glow', 0, 1.037, -4.553, 1.347, 0.672);
+      s.fx('glow', 0, 1.037, -4.553, 0.62, 0.36);
       s.aim(0, 0.463, 0, 2.146 + 1.628 * f, -26 + 28 * f, 14);
       return;
     case 'z-underleaf':

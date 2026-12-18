@@ -925,9 +925,6 @@ function spare(s: StoryStage) {
     prop(s, 'mold', 0, 0.141, -5.456, 0, 1.378);
     for (const side of sides) s.box(side * 4.111, 2.663, 0, 0.81, 5.41, 0.274, dark);
     kiteSwing(s, 0, 0, -1.919, rock);
-    // Soft sunlit fill set behind the swing plane so the girl in red reads without glare on her face.
-    s.fx('glow', 0, 2.35, -3.9, 1.15, close ? 0.34 : 0.36);
-    s.fx('glow', 0.66, 1.099, -5.036, 0.62, 0.52);
     s.fx('dust', -0.621, 1.107, -3.563, 0.583, 0.437, 0.173, 0.237, 0.056);
     for (const h of [0.11, 4.501]) s.box(0, h, 0, 8.865, 0.32, 0.247, dark);
     if (close) {
@@ -1051,7 +1048,7 @@ function salvage(s: StoryStage) {
           // Cruise cleanly down the open south acid channel clear of the low bridge deck.
           const bz = 2.6 + 6.8 * m;
           prop(s, 'slagBarge', 0.35, 0.06 + 0.03 * Math.sin(t * 2.2), bz, 90, 0.95);
-          s.fx('glow', 0.35, 0.95, bz + 0.25, 0.95, 0.72);
+          s.fx('glow', 0.35, 0.65, bz + 0.25, 0.56, 0.48);
           s.fx('ripple', 0.35, 0.14, bz - 2.1, 1.9, 0.65);
           s.aim(0, 0.359, 0, 22.56 + 4.29 * m, -31 + 25 * m, 44);
         } else s.aim(-9.37, 2.862, 2.726, 8.67 - 1.25 * m, -24 + 13 * m, 3);
@@ -1642,8 +1639,8 @@ function pier(s: StoryStage) {
       const a = (i * Math.PI) / 3 + m * 0.4;
       s.fx('trail', 0, 1.48, 0, 0.14, 1.15 * pulse, Math.cos(a) * 2.6, 1.6 * pulse, Math.sin(a) * 2.6, i + 1);
     }
-    s.fx('glow', 0, 1.65, 0, 3.3, 1.45 * pulse);
-    s.fx('glow', 0, 2.85, 0, 1.9, 1.05 * pulse);
+    s.fx('glow', 0, 1.65, 0, 1.65, 0.95 * pulse);
+    s.fx('glow', 0, 2.65, 0, 1.05, 0.72 * pulse);
     sparks(s, 0, 1.35, 0, 1.35 * (0.25 + pulse));
     s.put('singularity_core', 0, 1.251, 0, s.time * 31, 0.612);
     s.aim(0, 1.568, 0, 17.32 - 5.273 * m, -51 + 12 * m, 22);
@@ -1931,7 +1928,6 @@ function crewList(s: StoryStage) {
         }
       for (let i = 0; i < 2; i++) prop(s, 'page', 0, 1.048 + i * 0.137, 0.077, 0, 1.609);
       for (const d of sides) prop(s, 'employeeTag', d * 0.694, 1.344, 0.211, 0, 0.469, 0, d * 8 * Math.sin(t * 2.331));
-      s.fx('glow', 0, 1.48, -0.18, 0.72, 0.38);
       s.aim(0, 1.267, 0.163, 2.469 - 0.556 * m, -9 + 21 * m, 7);
       return;
     case 'z-no-chair':

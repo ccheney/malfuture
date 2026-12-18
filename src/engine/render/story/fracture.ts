@@ -369,7 +369,7 @@ function relay(s: StoryStage) {
         for (let i = 0; i < 7; i++) {
           const glow = beat(8 * u, i, i + 1);
           s.fx('trail', 2.728 * d, 1.136, -4.77 - i, 0.11, glow, 0, 2.35 * glow, 0, i);
-          s.fx('glow', 2.728 * d, 1.242, -4.77 - i, 0.82, glow);
+          s.fx('glow', 2.728 * d, 1.242, -4.77 - i, 0.44, glow * 0.72);
         }
         // Eleven-second golden roof framing the pier handoff.
         if (canopy > 0.01) s.box(2.728 * d, 3.45, -7.75, 0.12, 0.09, 6.2 * canopy, gold, 0.95 * canopy);
@@ -379,7 +379,7 @@ function relay(s: StoryStage) {
       }
       s.put('campaign_plate_handover', 0, 1.142, -6.75, 0, 1.227);
       s.fx('shield', 0, 1.162, -6.95, 2.25, 0.55 * beat(u, 0.02, 0.32));
-      s.fx('glow', 0, 2.45, -6.85, 5.1, 0.86 * canopy);
+      s.fx('glow', 0, 1.62, -6.85, 1.15, 0.52 * canopy);
       s.aim(0, 2.151, 0.17, 16.89 - 2.49 * u, -61 + 22 * u, 26 + 7 * u, 45);
       s.night(0.524 - 0.452 * beat(u, 0.06, 0.31));
       break;
@@ -1059,14 +1059,12 @@ function liftOff(s: StoryStage) {
       stars(s);
       s.night(0.32);
       s.put('zFilm_car', 0, 4, -3.014);
-      s.fx('glow', 0, 6.45, -1.6, 2.2, 0.55);
       const gap = 0.195 + 0.775 * beat(u);
       for (const d of both) {
         s.put('zFilm_fragment', d * (4 + gap), 4, 1.488);
         s.box((4.123 + gap) * d, 6.673, 1.511, 3.88, 0.125, 6.394, rust);
         // Warm under-canopy work strips and support posts so both waiting groups read clearly across the starry gap.
         s.box((3.2 + gap) * d, 6.56, 1.45, 0.14, 0.06, 5.2, gold, 0.85);
-        s.fx('glow', (3.15 + gap) * d, 6.1, 1.45, 2.6, 0.72);
         for (const z of [-1.2, 1.5, 4.1]) s.box((5.711 + gap) * d, 5.311, z, 0.14, 2.659, 0.14, iron);
         for (let j = 0; j < 4; j++) {
           const x = (2.789 + gap) * d,
@@ -1751,7 +1749,6 @@ function hospital(s: StoryStage) {
       s.put('zFilm_fragment', shift, 9.294, -0.419, 0, 0.684);
       s.put('building:glassbone:yard', shift + 0.85, 9.36, -0.5, -14, 0.36);
       s.put('campaign_tower_glassbone_block', shift - 1.15, 9.36, -0.4, 10, 0.32);
-      for (const d of both) s.fx('glow', d * shift, 8.2 + d * 1.25, 0.8, 1.25, 0.62);
       s.aim(0.24, 8.644, -1.27, 15.94 - 1.321 * u, -13, 7);
       break;
     }

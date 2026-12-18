@@ -132,8 +132,8 @@ export function player(
     const footYaw = yaw - 26 * sin(PI * phase) * d;
     const foot = at(
       d * 0.113,
-      0.11 + 0.142 * lift - (p.seat ? 0.056 : 0),
-      p.seat ? 0.439 : 0.341 * (lift > 0 ? reach : (walk * d * 2 * Math.asin(sin(step))) / PI),
+      0.11 + 0.118 * lift - (p.seat ? 0.056 : 0),
+      p.seat ? 0.439 : 0.268 * (lift > 0 ? reach : (walk * d * 2 * Math.asin(sin(step))) / PI),
       footYaw
     );
     chain(s, 'nineLeg', at(d * 0.113, 0.919 + bob, 0), foot, 0.414 * k, footYaw, false);
@@ -255,7 +255,7 @@ function departure(s: StoryStage) {
     gain: halt + sin(follow * PI),
     nod: grab ? 18 * pull : 1,
     bend: grab ? 12 * sin(PI * ease(u, 0, 0.536)) : 0,
-    right: catchHood ? [x - 0.249 - 0.282 * (1 - ease(u, 0, 0.196)), 1.848, z + 0.107] : undefined,
+    right: catchHood ? [x - 0.155 - 0.28 * (1 - ease(u, 0, 0.196)), 1.81, z + 0.04] : undefined,
   });
   const lever = brake ? ease(u, 0.073, 0.351) : 0;
   const tilt = (lever * 60 - 30) * rad;
@@ -268,7 +268,6 @@ function departure(s: StoryStage) {
     left: [px - 0.406 * sin(tilt), 1.581 + 0.406 * cos(tilt), 0.016],
   });
   if (start) {
-    s.fx('glow', x + 0.5, 2.2, 2.4, 1.4, 0.22);
     s.aim(x + 2.315, 2.017, 0.748, 10.982 - 3.34 * v, 17 - 21 * v, 7 - 2 * v, 49);
   }
   if (chase) s.aim(x + 0.21, 1.526, 1.743, 2.197 - 0.318 * v, -31 - 12 * v, 9, 46);
@@ -309,7 +308,7 @@ function passengers(s: StoryStage) {
     if (i % 2 === 0) s.put('nineCase', x, 2.435, z * 1.167, 0, 0.752);
   }
   s.put('nineCase', 1.903, 0.613, 0.324, 74);
-  s.put('nineFather', -0.869, 0.614, -0.353, 32, 0.932);
+  s.put('nineFather', -1.85, 0.614, -0.353, 32, 0.932);
 }
 
 function inside(s: StoryStage) {
@@ -337,18 +336,18 @@ function inside(s: StoryStage) {
     nod: 11,
     turn: chair ? -12 : 32 * sin(u * PI),
   });
-  // During nine-evacuation keep the kitchen chair stowed cleanly on the overhead rack
-  // (never floating behind the mother's neck); lower it cleanly out in front of the porter in nine-chair.
+  // During nine-evacuation keep the kitchen chair stowed cleanly on the overhead rack;
+  // in nine-chair lower it within Porter's exact arm reach so both hands lock firmly onto the chair rails.
   const lower = chair ? ease(u, 0.08, 0.86) : audience ? 0 : 1;
-  const chairX = audience ? -0.95 : -0.02 + 0.14 * lower;
-  const chairY = audience ? 2.42 : 2.18 - 1.56 * lower;
-  const chairZ = audience ? 0.92 : 0.48 - 0.06 * lower;
-  s.put('nineChair', chairX, chairY, chairZ, 62, 0.876, 0, audience ? 0 : 11 * (1 - lower));
-  player(s, 'Porter', audience ? -0.92 : -0.38, 0.615, audience ? -0.22 : -0.16, audience ? 82 : 34, {
+  const chairX = audience ? -0.95 : -0.02 + 0.12 * lower;
+  const chairY = audience ? 2.42 : 1.9 - 1.285 * lower;
+  const chairZ = audience ? 0.92 : 0.34 - 0.04 * lower;
+  s.put('nineChair', chairX, chairY, chairZ, 62, 0.876, 0, audience ? 0 : 10 * (1 - lower));
+  player(s, 'Porter', audience ? -0.92 : -0.28, 0.615, audience ? -0.22 : 0.02, audience ? 82 : 42, {
     nod: audience ? 4 : -14 + 34 * lower,
-    bend: audience ? 0 : lower * 18,
-    left: audience ? undefined : [chairX - 0.18, chairY + 0.36 + 0.36 * lower, chairZ + 0.12],
-    right: audience ? undefined : [chairX + 0.18, chairY + 0.34 + 0.34 * lower, chairZ - 0.12],
+    bend: audience ? 0 : lower * 24,
+    left: audience ? undefined : [chairX - 0.14, chairY + 0.38 + 0.34 * lower, chairZ + 0.1],
+    right: audience ? undefined : [chairX + 0.14, chairY + 0.38 + 0.34 * lower, chairZ - 0.1],
   });
   const mirrorX = 4.24,
     mirrorY = 2.22,
@@ -429,8 +428,8 @@ function baths(s: StoryStage) {
   s.put('nineSwimmer', -5.726, 2.928 + 0.008 * sin(t * 2.1), 0, 90, 1, 0);
   const progress = swell ? Math.min(1, 0.338 + 0.762 * u) : 0;
   s.water(0, 0.74, 0, 8.05, 20.1, 90, progress);
-  // The two lane ropes ride the same moving crest as the water vertices.
-  const level = (x: number) => 0.774 + storyCrestHeight(progress, x, 8.05, 20.1);
+  // The two lane ropes ride atop the moving breaking crest.
+  const level = (x: number) => 0.828 + storyCrestHeight(progress, x, 8.05, 20.1);
   for (let k = 0; k < 40; k++) {
     const x = -10 + k * 0.5;
     const lo = level(x),
@@ -441,13 +440,36 @@ function baths(s: StoryStage) {
       rod(s, [x, lo, z], [x + 0.5, hi, z], 0.014, gray);
     }
   }
-  if (swell && u > 0.62) {
-    const crash = ease(u, 0.62, 0.78) * (1 - ease(u, 0.9, 1));
-    for (const d of [-1.4, -0.7, 0, 0.7, 1.4]) {
-      s.fx('spray', 9.65, 0.92, d * 2.2, 2.15, crash, -1.6, 1.45, d * 0.18, d + 4);
-      s.fx('mist', 9.85, 1.05, d * 2.0, 1.45, crash * 0.85, 0.8, 0.65, 0, d + 9);
+  if (swell) {
+    const crestX = 20.1 * (progress - 0.5);
+    const crestH = storyCrestHeight(progress, crestX, 8.05, 20.1);
+    if (crestH > 0.22) {
+      // Frothy breaking-lip spray riding the advancing wave crest across the pool.
+      for (const d of [-1.25, -0.45, 0.45, 1.25]) {
+        s.fx(
+          'spray',
+          crestX + 0.24,
+          0.76 + crestH * 0.88,
+          d * 2.1,
+          0.78,
+          Math.min(0.76, crestH * 0.8),
+          1.35,
+          0.9,
+          d * 0.12,
+          d + 11
+        );
+      }
     }
-    s.fx('ripple', 9.2, 0.82, 0, 2.8, crash * 0.9, 0, 0, 0, 5);
+    if (u > 0.46) {
+      // Full-width crashing wall breaker as the wave slams into the tiled end wall (x = 10.0).
+      const crash = ease(u, 0.46, 0.72) * (1 - ease(u, 0.9, 1));
+      for (const d of [-1.5, -0.75, 0, 0.75, 1.5]) {
+        s.fx('spray', 9.64, 1.0, d * 2.2, 1.55, crash * 0.92, -2.0, 2.45, d * 0.24, d + 4);
+        s.fx('spray', 9.84, 1.42, d * 2.0, 1.15, crash * 0.86, -1.35, 1.95, d * 0.18, d + 15);
+        s.fx('mist', 9.78, 1.12, d * 2.0, 1.18, crash * 0.52, -1.0, 0.75, 0, d + 9);
+      }
+      s.fx('ripple', 9.1, 0.82, 0, 2.6, crash * 0.48, 0, 0, 0, 5);
+    }
   }
   for (let k = -3; k <= 3; k++) s.put('nineTiles', k * 4, 0, 4.793);
   s.put('nineViaduct', 0, track, 6.655);
@@ -495,7 +517,7 @@ function baths(s: StoryStage) {
     const x = (booster.x + ship.x) * 0.5;
     s.aim(x, y, booster.z, Math.hypot(depth, rise), -15, -Math.atan2(rise, depth) / rad, 57 - 23 * v);
   }
-  if (swell) s.aim(20.1 * (progress - 0.5), 1.113, 0.044, 6.3 - 1.63 * v, 64 - 33 * v, 16 - 8 * v, 46);
+  if (swell) s.aim(Math.min(7.85, 20.1 * (progress - 0.5)), 1.18, 0.044, 6.4 - 1.35 * v, 64 - 35 * v, 15 - 6 * v, 46);
   if (bend) s.aim(5.782 + 4.169 * v, 4.679, 4.956, 8.516, 184 + 12 * v, -15, 40);
 }
 
@@ -640,7 +662,6 @@ function quay(s: StoryStage) {
     // Angle May so her open front-side boarding bay welcomes the children cleanly.
     s.put('campaign_bus_may', 1.85, 0.616, -2.05, -26, 1.694);
     s.box(0.55, 1.52, -0.58, 0.26, 1.78, 1.05, glow, 0.28, -26);
-    s.fx('glow', 0.65, 1.85, -0.65, 0.72, 0.16);
     player(s, 'Daughter', -1.881, 0.613, 2.394, 129, { right: [-1.652, 2.015, 2.02], wave: true });
     for (let k = 0; k < 2; k++) {
       const p = ease(u, k * 0.22, 0.72 + k * 0.22);
@@ -662,7 +683,6 @@ function quay(s: StoryStage) {
     }
     s.box(0, 3.68, 0.2, 3.24, 0.26, 2.9, dark);
     for (let k = 0; k < 4; k++) s.box(0, 0.668 + 0.187 * k, -0.713 + 0.482 * k, 3.364, 0.189, 0.491, gray);
-    s.fx('glow', 0, 3.42, 0.35, 0.72, 0.14);
     if (watch) {
       // Low dash sill and slim wiper blade resting along the right windshield bay, clear of the father and girl.
       s.box(0, 0.96, 1.45, 3.24, 0.42, 0.28, ochre);
@@ -760,7 +780,7 @@ function returnOfNine(s: StoryStage) {
     s.put('ninePorter', 5.2, 0.62, 3.4, -128, 0.95);
     s.put('nineFather', 6.1, 0.62, 2.3, -116, 0.96);
     for (const d of side) {
-      s.fx('glow', x + 5.934, Math.max(y + 0.06, 1.04), d * 0.744, 0.76, 1);
+      s.fx('glow', x + 5.934, Math.max(y + 0.06, 1.04), d * 0.744, 0.56, 0.85);
       s.fx('spray', x + 4.4, y + 0.08, d * 1.45, 1.25, 0.96, -0.75, 0.95, d * 0.65, d + 1);
       s.fx('mist', x + 3.2, y + 0.15, d * 1.25, 1.15, 0.74, -0.9, 0.3, d * 0.45, d + 5);
     }
@@ -792,22 +812,47 @@ function freight(s: StoryStage) {
     });
     s.aim(3.172, 1.816, -0.077, 6.432 - 3.896 * v, 89 + 1.004 * v, 0, 34);
   } else if (art === 'w-surge') {
-    carriage(s, 0, 0, ease(u, 0, 0.341));
+    const leaf = ease(u, 0, 0.28);
+    carriage(s, 0, 0, leaf);
     docks(s);
-    const flow = ease(u, 0.02, 0.441);
-    const leaf = ease(u, 0, 0.341);
+    const flow = ease(u, 0.03, 0.36);
     const sill = 0.981 - 0.343 * ease(u, 0.09, 1);
     const pool = 0.176 + 0.15 * flow;
     s.water(0, sill, 0, 9.47, 2.58);
-    s.water(0, pool, 1.36, 36, 22, 0, 0.47 + 0.45 * flow);
-    if (leaf > 0) s.water(0.8, pool, 1.98, 1.52 * leaf, 1.45, 0, 0, sill - pool);
-    // Rich foaming spray, mist and ripples cascading over the doorsill and edges so the surge reads as turbulent water.
-    for (const d of [-1.2, -0.6, 0, 0.6, 1.2]) {
-      s.fx('spray', 0.8 + d * 0.62, sill - 0.12, 1.56, 1.12, flow * (1 - 0.45 * u), d * 0.48, -0.15, 1.65, d + 3);
-      s.fx('spray', 0.8 + d * 0.78, pool + 0.14, 2.38, 1.28, flow * (1 - 0.4 * u), d * 0.65, 0.32, 1.45, d + 8);
-      s.fx('mist', 0.8 + d * 0.72, pool + 0.08, 2.45, 1.15, flow * 0.82, d * 0.32, 0.15, 1.95, d + 12);
+    // Keep the outer harbor basin calm before the doors open, then build an outward surge clear of the tram side.
+    s.water(0, pool, 4.4, 36, 18, 0, flow > 0.04 ? 0.16 + 0.56 * flow : 0);
+    if (leaf > 0.08) s.water(0.8, pool, 1.88, 1.48 * leaf, 1.45, 0, 0, sill - pool);
+    // Billowing frothy water plumes and droplets right at the sill lip and plunge boil line (z ~ 1.98..2.22).
+    if (leaf > 0.08 && flow > 0.02) {
+      for (const d of [-1.1, -0.55, 0, 0.55, 1.1]) {
+        s.fx(
+          'spray',
+          0.8 + d * 0.56 * leaf,
+          sill - 0.12,
+          1.56,
+          0.68,
+          flow * (1 - 0.32 * u),
+          d * 0.42,
+          0.48,
+          1.45,
+          d + 3
+        );
+        s.fx(
+          'spray',
+          0.8 + d * 0.74 * leaf,
+          pool + 0.12,
+          2.04,
+          0.96,
+          flow * (1 - 0.26 * u),
+          d * 0.62,
+          1.25,
+          1.55,
+          d + 8
+        );
+        s.fx('mist', 0.8 + d * 0.68 * leaf, pool + 0.1, 2.18, 0.82, flow * 0.38, d * 0.3, 0.35, 1.65, d + 12);
+      }
+      s.fx('ripple', 0.8, pool + 0.04, 2.22, 2.0, flow * 0.34, 0, 0, 0, 4);
     }
-    s.fx('ripple', 0.8, pool + 0.04, 2.55, 2.4, flow * 0.9, 0, 0, 0, 4);
     s.aim(0.802, 1.22 - 0.34 * v, 1.42 + 0.35 * v, 5.45 - 1.35 * v, 27 - 8 * v, 15, 38);
   } else {
     const sync = art === 'w-synced',
@@ -949,7 +994,6 @@ function kite(s: StoryStage) {
   s.box(0, rise + 0.651, 5.669, 13.54, 0.108, 0.109, salt);
   const { y, z } = kiteSwing(s, 0, rise, 1.719, 0.558 * sin(t * 2.001));
   if (swing) {
-    s.fx('glow', 0.2, y + 0.7, z + 1.2, 1.6, 0.22);
     s.aim(0.05, y + 0.45, z, 3.65 - 0.65 * v, -18 - 14 * v, 5 + 3 * v, 43);
   } else s.aim(0, rise + 0.24, 0, 23.1 + 2.412 * v, 27 - 19 * v, 23 - 30 * v, 42);
 }
@@ -1028,9 +1072,11 @@ function answer(s: StoryStage) {
     }
     const bellTime = s.time - 7.611;
     const strike = (offset: number) => Math.exp(-62 * (bellTime - offset) ** 2);
-    const swingAct = strike(0) + strike(0.736);
-    s.put('nineBellHammer', 4.103, 3.239, 0.555, 0, 1, 0, -28 * swingAct);
-    if (swingAct > 0.2) s.fx('glow', 4.5, 3.45, 0.555, 0.26, swingAct * 0.75);
+    const swingAct = Math.min(1, strike(0) + strike(0.736));
+    // Stationary roof bracket + striker hammer cocked at +18 deg and swinging to -7.5 deg
+    // so its gold mallet face strikes the bronze bell sound bow squarely at (4.471, 3.419, 0.558).
+    s.box(4.202, 3.246, 0.558, 0.088, 0.056, 0.078, dark);
+    s.put('nineBellHammer', 4.202, 3.258, 0.558, 0, 1, 0, 18 - 25.5 * swingAct);
     const pan = art === 'w-carry' ? v : 1;
     s.aim(4.514, 3.567, 0.521, 1.123 + 0.424 * pan, 22 - 21 * pan, -7 - 4 * pan, 37);
   } else if (art === 'w-vesper') {
@@ -1039,9 +1085,6 @@ function answer(s: StoryStage) {
     s.put('zFilm_field', 0, 30, -12, 0, 0.75);
     const pull = ease(v, 0.452, 1);
     s.planet(0, 30, 0, -14 + 9 * pull, 4.906, 23, -11);
-    // Subtle deep-sea answering resonance on the polar sea as the third tone answers from below.
-    const answerPulse = ease(s.time, 11.4, 12.1) * (1 - ease(s.time, 12.3, 12.95));
-    if (answerPulse > 0.01) s.fx('glow', 0.2, 32.1, 4.6, 1.4 + 0.8 * answerPulse, answerPulse * 0.75);
     s.aim(0, 32.428 - 3.04 * pull, 0, 9.687 + 8.93 * pull, 0, 3, 42);
   }
 }
@@ -1084,7 +1127,6 @@ function whiteLine(s: StoryStage) {
     s.box(0, 4.744, 1.069, 4.642, 0.414, 3.924, dark);
     s.box(0, 5.549, 0.015, 3.437, 0.275, 0.961, ochre);
     s.box(0.18, 5.71, 0.12, 1.2, 0.05, 0.34, glow, 0.45);
-    s.fx('glow', 0.25, 6.25, 0.45, 1.1, 0.36);
     s.put('automatedDockCrane', -1.72, 0.05, -5.65, 31, 2);
     for (const d of side) s.box(1.296 * d, 6.351, -0.19, 0.092, 2.811, 0.162, gray, 0, 0, 0, 5 * d);
     const tilt = 19 * sin(t * 1.4);
@@ -1134,7 +1176,6 @@ function signalman(s: StoryStage) {
       s.box(d * 0.85, h - 0.06, 0, 0.14, 0.16, 1.9, gray);
       s.box(d * 0.95, h - 1.1, d * 0.9, 0.22, 2.1, 0.22, dark);
     }
-    s.fx('glow', 0.0, h + 0.55, 0.25, 1.6, 0.45);
   }
   if (!frozen) s.box(0, h - 0.093, 0, 1.223, 0.184, 1.032, gray);
   const y = h + 0.217 * (plug ? 1 - ease(u, 0.091, 0.578) : 0);
@@ -1143,7 +1184,6 @@ function signalman(s: StoryStage) {
     left: handPos,
     wave: true,
   });
-  if (art === 'p-signal') s.fx('glow', 0.35, h + 2.35, 0.9, 0.65, 0.16);
   rod(s, [0.154, h + 0.433, 0], [0.421, y + 0.135, 0.248], 0.063, dark);
   s.put('ninePowerPlug', 0.421, y + 0.03, 0.248, 0, 1.15);
   if (plug && u > 0.52)
@@ -1213,7 +1253,6 @@ function survey(s: StoryStage) {
       left: grip,
     });
     s.put('nineChalk', grip[0], grip[1], grip[2], -22, 1.1, 0, 0);
-    s.fx('glow', 0, 2.12, 0.22, 0.52, 0.16);
     s.aim(0.14, 1.5, 0.16, 2.55 - 1.48 * ease(v), 18 - 10 * v, 7, 36);
   } else if (art === 'w-pentad') {
     sea(s, 0.132, 0, 64, 54);
@@ -1244,7 +1283,7 @@ function survey(s: StoryStage) {
     s.box(0, 0.64, 0, 3.65, 0.18, 3.65, dark);
     s.box(0, 0.75, 0, 3.42, 0.04, 3.42, [0.09, 0.14, 0.19]);
     s.put('core_socket_ring', 0, 0.78, 0, 0, 0.28);
-    s.fx('glow', 0, 0.85, 0, 0.65, 0.45);
+    s.fx('glow', 0, 0.85, 0, 0.36, 0.32);
     for (let j = -5; j <= 5; j++) {
       s.box(j * 0.28, 0.774, 0, 0.011, 0.008, 3.16, gray);
       s.box(0, 0.776, j * 0.28, 3.16, 0.008, 0.011, gray);
