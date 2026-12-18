@@ -203,3 +203,19 @@ test('localized rain can fall from a pipe onto a raised surface or behind the ca
     }
   }
 });
+
+test('water spray uses frothy Mode-78 splash plumes (never weld sparks) and glow uses smooth Mode-77 optical halo', () => {
+  const { draw } = capture();
+  const sprayRows = draw([cue('spray')], 1.25);
+  assert.ok(sprayRows.length > 0);
+  const sprayModes = new Set<number>();
+  for (let i = 0; i < sprayRows.length; i += FX_QUAD_FLOATS) sprayModes.add(sprayRows[i + 17]);
+  assert.ok(sprayModes.has(78), `spray must emit Mode-78 water splash quads (got ${[...sprayModes].join(',')})`);
+  assert.equal(sprayModes.has(42), false, 'spray must never emit welding spark quads');
+
+  const glowRows = draw([cue('glow')], 1.25);
+  assert.ok(glowRows.length > 0);
+  const glowModes = new Set<number>();
+  for (let i = 0; i < glowRows.length; i += FX_QUAD_FLOATS) glowModes.add(glowRows[i + 17]);
+  assert.deepEqual([...glowModes], [77], 'glow must use smooth optical Mode 77 without hard circular Mode 1 discs');
+});

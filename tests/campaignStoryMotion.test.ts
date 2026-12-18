@@ -18,6 +18,8 @@ import type { CampaignCommandId } from '../src/game/campaign/types.js';
 import { timedPictures } from '../src/ui/campaignPictures.js';
 import type { RenderSimulationLike } from '../src/engine/render/programsAndBuffers.js';
 import { createCampaignProps } from '../src/assets/campaign/props.js';
+import { prologueModels } from '../src/assets/campaign/story/prologue.js';
+import type { ModelMap } from '../src/assets/models.js';
 
 function matrix(p: StoryObject) {
   const rad = Math.PI / 180;
@@ -612,5 +614,88 @@ test('broadcast scenes keep b3-03 dock neutral, recess w-roofs mullions, and sea
       strip.y + strip.sy * 0.5 >= 0.94,
       `w-nursery cyan LED strip top (${(strip.y + strip.sy * 0.5).toFixed(4)}) too close to gold bench rim`
     );
+  }
+});
+
+test('of-06 bell has solid double-walled bronze cavity, hammer strikes sound bow squarely, and emits no floating glow orbs', () => {
+  const models: ModelMap = {};
+  prologueModels(models);
+  const bellMesh = models.nineBell.mesh;
+  assert.ok(bellMesh, 'missing nineBell mesh');
+  let inwardWallVerts = 0;
+  let outwardWallVerts = 0;
+  for (let i = 0; i < bellMesh.vertices.length; i += VERTEX_STRIDE) {
+    const x = bellMesh.vertices[i];
+    const y = bellMesh.vertices[i + 1];
+    const z = bellMesh.vertices[i + 2];
+    const nx = bellMesh.vertices[i + 3];
+    const nz = bellMesh.vertices[i + 5];
+    const r = Math.hypot(x, z);
+    if (y > 0.01 && y < 0.15 && r > 0.06) {
+      const radialDot = (x * nx + z * nz) / r;
+      if (radialDot < -0.5) inwardWallVerts++;
+      if (radialDot > 0.5) outwardWallVerts++;
+    }
+  }
+  assert.ok(outwardWallVerts > 100, `nineBell outer wall missing (${outwardWallVerts})`);
+  assert.ok(inwardWallVerts > 100, `nineBell inner cavity wall missing (${inwardWallVerts})`);
+
+  const stage = new Composition();
+  const track = sceneTrack('of-06-intact-vesper-two-notes');
+  const shots = timedPictures(track);
+  // Check exact mallet-to-sound-bow contact at both chimes (7.611s and 8.347s) and zero orbs
+  const bellBowSurface = [4.471, 3.419, 0.558] as const;
+  for (const strikeMs of [7611, 8347]) {
+    stage.sample(track, shots, strikeMs, false, direct);
+    const hammer = stage.objects.find((o) => o.model === 'nineBellHammer');
+    assert.ok(hammer, `missing nineBellHammer at ${strikeMs}ms`);
+    const tip = Mat4.transformPoint(matrix(hammer), 0.246, 0.195, 0);
+    const gap = Math.hypot(tip[0] - bellBowSurface[0], tip[1] - bellBowSurface[1], tip[2] - bellBowSurface[2]);
+    assert.ok(gap < 0.02, `hammer missed bell sound bow by ${gap.toFixed(4)}m at ${strikeMs}ms`);
+    assert.equal(
+      stage.effects.filter((e) => e.kind === 'glow').length,
+      0,
+      `of-06 bell strike must not emit floating glow orb at ${strikeMs}ms`
+    );
+  }
+  // Check hammer rebounds well clear between strikes and Vesper space pullout has zero floating glow orb
+  stage.sample(track, shots, 6500, false, direct);
+  const restHammer = stage.objects.find((o) => o.model === 'nineBellHammer')!;
+  const restTip = Mat4.transformPoint(matrix(restHammer), 0.246, 0.195, 0);
+  assert.ok(bellBowSurface[0] - restTip[0] > 0.06, 'hammer should rest cocked clear of the bell');
+  stage.sample(track, shots, 12100, false, direct);
+  assert.equal(stage.effects.filter((e) => e.kind === 'glow').length, 0, 'Vesper space pullout must not emit glow orb');
+});
+
+test('cinematic scenes omit disembodied mid-air fill-light glow orbs and keep of-01 chair gripped by Porter', () => {
+  const stage = new Composition();
+  const checks: readonly [string, string, CampaignCommandId | undefined][] = [
+    ['of-01-red-bathing-cap', 'nine-platform', undefined],
+    ['of-05-five-waiting-vehicles', 'w-swing', undefined],
+    ['lift-chitin-0', 'water-orb', 'chitin'],
+    ['yard-4', 'z-two-shores', 'ironbloom'],
+  ];
+  for (const [sceneId, art, voice] of checks) {
+    const track = sceneTrack(sceneId, voice);
+    const shots = timedPictures(track);
+    const idx = shots.findIndex((s) => s.art === art);
+    if (idx < 0) continue;
+    const mid = shots[idx].startMs + ((shots[idx + 1]?.startMs ?? track.durationMs) - shots[idx].startMs) * 0.5;
+    stage.sample(track, shots, mid, false, direct);
+    const bigOrbs = stage.effects.filter((e) => e.kind === 'glow' && e.size > 0.5);
+    assert.equal(bigOrbs.length, 0, `${sceneId}/${art} emitted ${bigOrbs.length} disembodied mid-air glow orbs`);
+  }
+  // Verify Porter hands stay locked on the lowering kitchen chair rails in of-01 nine-chair
+  const { track, shots, start, span } = locateShotWindow('of-01-red-bathing-cap', 'nine-chair');
+  for (const frac of [0.1, 0.5, 0.9]) {
+    stage.sample(track, shots, start + span * frac, false, direct);
+    const chair = stage.objects.find((o) => o.model === 'nineChair')!;
+    const pIdx = stage.objects.findIndex((o) => o.model === 'ninePorterBody' && Math.abs(o.x - chair.x) < 1);
+    assert.ok(chair && pIdx >= 0);
+    const hands = [stage.objects[pIdx + 7], stage.objects[pIdx + 13]];
+    for (const h of hands) {
+      const dist = Math.hypot(h.x - chair.x, h.y - (chair.y + 0.55), h.z - chair.z);
+      assert.ok(dist < 0.45, `Porter hand detached from nineChair (dist=${dist.toFixed(3)}m) at frac=${frac}`);
+    }
   }
 });
