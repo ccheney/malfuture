@@ -191,7 +191,8 @@ vec3 computeComicLighting(
   vec3 viewPos,
   float specHatch,
   vec2 preFogMasks,
-  out float outShadow
+  out float outShadow,
+  float storyMode
 ) {
   vec3 N = safeNormalize(worldNormal);
   vec3 L = uSunDir;
@@ -200,32 +201,34 @@ vec3 computeComicLighting(
   float ndotl = dot(N, L);
   float shadow = sampleShadowPCF(worldPos, N, max(ndotl, 0.0));
   outShadow = shadow;
-  float lit = ndotl * mix(0.28, 1.0, shadow);
+  float lit = ndotl * mix(mix(0.28, 0.58, storyMode), 1.0, shadow);
 
   // 3-step comic cel bands with tight anti-aliased transitions
   float midBand = smoothstep(0.08, 0.14, lit);
   float highBand = smoothstep(0.50, 0.56, lit);
 
-  vec3 darkTone = albedo * uShadowTint * 1.45;
+  vec3 darkTone = albedo * uShadowTint * mix(1.45, 1.85, storyMode);
   vec3 midTone = albedo * (uSkyAmbient * 0.88 + uSunColor * 0.44);
   vec3 highTone = albedo * (uSunColor * 1.04 + uSkyAmbient * 0.24);
 
   vec3 color = mix(darkTone, midTone, midBand);
   color = mix(color, highTone, highBand);
 
-  // Dramatic comic ground & cast shadows using cool shadow tint
+  // Dramatic comic ground & cast shadows using cool shadow tint (gentler in close-up story shots)
   float inShadow = 1.0 - shadow;
-  color = mix(color, darkTone * 1.08, inShadow * 0.72);
+  color = mix(color, darkTone * 1.08, inShadow * mix(0.72, 0.30, storyMode));
 
-  // World-projected comic cross-hatching in shadowed bands (prevents camera-pan swim)
-  vec2 hatchUv = worldPos.xz * 0.16 + vec2(worldPos.y * 0.16, -worldPos.y * 0.16);
-  vec4 hatch = texture(uHatchTex, hatchUv);
+  // World-projected comic cross-hatching in shadowed bands (skip in story close-ups to avoid face soot & floor moire)
+  if (storyMode < 0.5) {
+    vec2 hatchUv = worldPos.xz * 0.16 + vec2(worldPos.y * 0.16, -worldPos.y * 0.16);
+    vec4 hatch = texture(uHatchTex, hatchUv);
 
-  float shadowWeight = clamp((1.0 - midBand) * clamp(0.45 + specHatch * 0.55, 0.35, 1.0) + inShadow * 0.55, 0.0, 1.0);
-  float deepShadowWeight = (1.0 - smoothstep(-0.22, -0.06, lit)) * clamp(0.35 + specHatch * 0.5, 0.3, 0.9);
-  float inkMask = mix(1.0, hatch.r, shadowWeight * 0.65);
-  inkMask = min(inkMask, mix(1.0, hatch.g, deepShadowWeight * 0.72));
-  color = mix(uInkColor * 1.15, color, inkMask);
+    float shadowWeight = clamp((1.0 - midBand) * clamp(0.45 + specHatch * 0.55, 0.35, 1.0) + inShadow * 0.55, 0.0, 1.0);
+    float deepShadowWeight = (1.0 - smoothstep(-0.22, -0.06, lit)) * clamp(0.35 + specHatch * 0.5, 0.3, 0.9);
+    float inkMask = mix(1.0, hatch.r, shadowWeight * 0.65);
+    inkMask = min(inkMask, mix(1.0, hatch.g, deepShadowWeight * 0.72));
+    color = mix(uInkColor * 1.15, color, inkMask);
+  }
 
   // Stepped metallic/comic specular highlight
   if (specHatch > 0.15) {
@@ -284,11 +287,23 @@ vec3 computeComicLighting(
   vec3 worldNormal,
   vec3 viewPos,
   float specHatch,
+  vec2 preFogMasks,
+  out float outShadow
+) {
+  return computeComicLighting(albedo, worldPos, worldNormal, viewPos, specHatch, preFogMasks, outShadow, 0.0);
+}
+
+vec3 computeComicLighting(
+  vec3 albedo,
+  vec3 worldPos,
+  vec3 worldNormal,
+  vec3 viewPos,
+  float specHatch,
   out vec2 fogMasks
 ) {
   fogMasks = sampleFogMasks(worldPos);
   float unusedShadow;
-  return computeComicLighting(albedo, worldPos, worldNormal, viewPos, specHatch, fogMasks, unusedShadow);
+  return computeComicLighting(albedo, worldPos, worldNormal, viewPos, specHatch, fogMasks, unusedShadow, 0.0);
 }
 
 // Road the intro wave travels along, far end first: xy = point, z = distance along the road, w = 1 if used

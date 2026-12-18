@@ -996,13 +996,16 @@ export const particlePoolMethods = {
 
       const prog = clamp(1.0 - p.life / Math.max(0.001, p.maxLife), 0, 1);
       const isSteam = p.kind === 'steam' || p.kind === 'steam_wisp';
+      const isSplash = p.kind === 'water_splash';
       const isEmber = p.kind === 'ember' || p.kind === 'flare_ember';
       const isHoloMote = p.kind === 'holo_mote' || p.kind === 'shimmer_mote';
       const fade = isSteam
         ? clamp(Math.sin(prog * Math.PI) * (1.0 - prog * 0.25), 0, 1)
-        : p.kind === 'smoke' || p.kind === 'fire'
-          ? clamp((1.0 - prog) * Math.min(1.0, prog * 5.0 + 0.35), 0, 1)
-          : clamp(1.0 - prog * prog, 0, 1);
+        : isSplash
+          ? clamp(Math.min(1.0, prog * 7.0) * Math.pow(1.0 - prog, 1.25), 0, 1)
+          : p.kind === 'smoke' || p.kind === 'fire'
+            ? clamp((1.0 - prog) * Math.min(1.0, prog * 5.0 + 0.35), 0, 1)
+            : clamp(1.0 - prog * prog, 0, 1);
       let alpha = clamp(p.alpha * fade, 0, 1);
       if (isHoloMote) {
         alpha *= 0.55 + 0.45 * Math.sin(p.life * 14.0 + p.rot);
@@ -1127,7 +1130,21 @@ export const particlePoolMethods = {
           prog
         );
       } else {
-        this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, _colScratch, p.emissive, alpha, p.fxMode);
+        this._pushBillboardQuad(
+          p.x,
+          p.y,
+          p.z,
+          sz,
+          sz,
+          camera,
+          _colScratch,
+          p.emissive,
+          alpha,
+          p.fxMode,
+          0,
+          prog,
+          p.rot
+        );
       }
     }
   },

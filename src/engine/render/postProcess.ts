@@ -317,6 +317,9 @@ export const postProcessMethods = {
       const baseOutline = this.graphics.outlines ? 1.0 : 0.0;
       gl.uniform1f(u.uOutlineStrength, baseOutline > 0 ? baseOutline + impactPunch * 0.2 : 0.0);
     }
+    if (u.uStoryMode) {
+      gl.uniform1f(u.uStoryMode, (this as { _storyCompositeMode?: number })._storyCompositeMode ? 1.0 : 0.0);
+    }
     if (u.uImpactLightning) {
       gl.uniform1f(
         u.uImpactLightning,

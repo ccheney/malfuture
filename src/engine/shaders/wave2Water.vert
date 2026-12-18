@@ -61,30 +61,60 @@ void main() {
     vColor.rgb = vec3(0.0, shore, min(1.4, 0.013 * span * span));
 
     // The same sheet pours over a sill. It leaves horizontally, drops
-    // under gravity and widens into the pool, foaming at the impact.
+    // under gravity and widens into the pool, plunging cleanly beneath the lower waterline.
     if (uStoryPulse.w > 0.) {
       float travel = uv.y * size.y;
-      float run = clamp((travel-.16)*1.54,0.,1.);
-      pos.y += uStoryPulse.w*(1.-run*run);
-      gradient -= forward*3.08*run*uStoryPulse.w*step(travel,.81);
-      pos.xz += right * local.x * smoothstep(.48,1.41,travel)*.84;
-      vColor.a = .92*smoothstep(.47,.84,travel)*(1.-smoothstep(.88,1.51,travel));
-      vColor.b = .108;
+      float run = clamp((travel - 0.12) * 1.38, 0.0, 1.0);
+      float rib = 0.048 * sin(local.x * 8.2 + uTime * 9.5)
+                + 0.032 * cos(local.x * 14.5 - travel * 5.8 - uTime * 12.0);
+      float dropEnv = 1.0 - run * run;
+      float plunge = -0.18 * smoothstep(0.62, 1.0, run);
+      pos.y += uStoryPulse.w * dropEnv + plunge + rib * smoothstep(0.08, 0.42, travel) * (1.0 - smoothstep(1.2, 2.0, travel));
+      gradient -= forward * 2.76 * run * uStoryPulse.w * step(travel, 0.92);
+      gradient -= right * (0.38 * cos(local.x * 8.2 + uTime * 9.5)) * smoothstep(0.1, 0.6, travel);
+      pos.xz += right * local.x * smoothstep(0.32, 1.4, travel) * 0.82;
+      float sillFoam = 0.24 * smoothstep(0.06, 0.34, travel) * (1.0 - smoothstep(0.58, 1.15, travel));
+      float boilFoam = 0.68 * smoothstep(0.36, 0.82, travel) * (1.0 - smoothstep(0.96, 1.5, travel));
+      vColor.g = 0.0;
+      vColor.a = clamp(sillFoam + boilFoam, 0.0, 0.82);
+      vColor.b = 0.42;
     }
 
-    // The launch displaces the existing surface. Its analytic slope
-    // bends the highlights and the breaking lip feeds the same foam pass.
+    // The launch displaces the existing surface into an asymmetric breaking wave:
+    // steep curling front face, trailing turbulent wake, and tiled end-wall run-up.
     if (uStoryPulse.y > 0.0) {
       float a = (local.y - uStoryPulse.x) * uStoryPulse.z;
       // Let the sides run out against the walls instead of exposing a cut edge.
-      float edge = min(1.0, span * 0.15);
+      float edge = min(1.0, span * 0.14);
       float t = min(1.0, bank.x / edge);
-      float peak = uStoryPulse.y * exp(-a * a);
-      float surge = peak * smoothstep(0.0, 1.0, t);
+      float sideMask = smoothstep(0.0, 1.0, t);
+      float asym = a > 0.0 ? a * 1.42 : a * 0.78;
+      float latChop = 1.0 + 0.085 * sin(local.x * 2.4 + uTime * 3.1)
+                    + 0.05 * cos(local.x * 4.8 - uTime * 4.2 + local.y * 0.5);
+      float mainWave = exp(-asym * asym);
+      float trough = -0.14 * exp(-pow((a - 1.38) * 1.15, 2.0));
+      float trailWake = 0.10 * sin(a * 4.2 + uTime * 3.4) * exp(-0.34 * a * a) * smoothstep(0.25, -1.4, a);
+      float crestNearWall = smoothstep(size.y * 0.16, size.y * 0.49, uStoryPulse.x);
+      float wallZone = smoothstep(0.76, 1.0, uv.y);
+      float wallRunup = crestNearWall * wallZone * (0.62 + 0.18 * sin(local.x * 3.9 + uTime * 6.5));
+      float peak = uStoryPulse.y * (mainWave * latChop + trough + trailWake + wallRunup);
+      float surge = peak * sideMask;
       pos.y += surge;
-      gradient += forward * (-2.0 * a * uStoryPulse.z * surge)
-               - right * (sign(local.x) * 6.0 * t * (1.0 - t) * peak / edge);
-      vColor.a += smoothstep(0.0, 0.4, surge) * exp(-13.0 * a * a);
+      // Pitch the steep breaking lip gently forward into the direction of travel.
+      float curl = max(0.0, mainWave * sideMask * uStoryPulse.y) * smoothstep(-0.3, 0.55, a);
+      pos.xz += forward * (0.12 * curl);
+      float dMain = -2.0 * asym * (a > 0.0 ? 1.42 : 0.78) * mainWave * latChop;
+      float dWall = crestNearWall * smoothstep(0.74, 0.99, uv.y) * 2.1 / max(size.y, 1.0);
+      gradient += forward * ((dMain * uStoryPulse.z + dWall) * uStoryPulse.y * sideMask)
+               - right * (sign(local.x) * 6.0 * t * (1.0 - t) * max(0.0, peak) / edge);
+      // Keep foam lacy and concentrated on the breaking crest lip and tile impact,
+      // preserving deep turquoise-jade water across the wave flanks.
+      float lipFoam = smoothstep(0.16, 0.62, uStoryPulse.y * mainWave * sideMask) * exp(-7.2 * (a - 0.14) * (a - 0.14));
+      float wakeFoam = smoothstep(0.22, 0.75, uStoryPulse.y) * sideMask
+                     * smoothstep(0.32, -0.18, a) * exp(-0.62 * max(0.0, -a))
+                     * (0.34 + 0.28 * sin(local.x * 3.6 - local.y * 2.4 + uTime * 3.8));
+      float crashFoam = crestNearWall * smoothstep(0.68, 0.98, uv.y) * (0.58 + 0.24 * sin(local.x * 5.4 - uTime * 8.0));
+      vColor.a += clamp(lipFoam * 0.88 + wakeFoam * 0.48 + crashFoam * 0.72, 0.0, 0.96);
     }
   }
 

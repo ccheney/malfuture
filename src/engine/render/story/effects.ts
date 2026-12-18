@@ -85,6 +85,8 @@ export function getStoryEffects(sim: RenderSimulationLike | null | undefined) {
 }
 
 const water: RgbTuple = [0.62, 0.88, 1];
+const foam: RgbTuple = [0.89, 0.97, 0.99];
+const seaSpray: RgbTuple = [0.58, 0.86, 0.94];
 const ice: RgbTuple = [0.92, 0.96, 1];
 const dust: RgbTuple = [0.76, 0.66, 0.52];
 const vapor: RgbTuple = [0.84, 0.9, 0.96];
@@ -92,8 +94,11 @@ const fog: RgbTuple = [0.62, 0.94, 0.88];
 const heat = { blastProfile: 'heavy_armor' } as const;
 const cyan = PALETTE.vitrix.voltaicMid;
 const spark = { x: 0, y: 0, z: 0, vx: 0, vy: 0, vz: 0, age: 0 };
-// Mode 74 has a hollow circular edge. The old order ring (3) now draws chevrons.
+// Mode 74 has a hollow circular edge. Mode 77 is a smooth optical glow halo
+// with zero disc cutoff. Mode 78 renders frothy organic water splash plumes.
 const echo = 74;
+const OPTICAL_GLOW = 77;
+const WATER_SPLASH = 78;
 
 function fract(x: number) {
   return x - Math.floor(x);
@@ -184,11 +189,10 @@ function plume(
 // Evaluate its tangent at the sampled instant so falling sparks point down.
 function scatter(frame: EffectFrame, fx: StoryEffect, x: number, y: number, z: number, count: number) {
   const { size, seed, dx, dy, dz, strength } = fx;
-  const wet = fx.kind === 'spray';
   for (let i = 0; i < count; i++) {
     const s = repairWeldSpark(i, frame.time, seed, spark);
     const age = s.age;
-    const width = size * (wet ? 0.017 : 0.028);
+    const width = size * 0.028;
     const p = particle(
       frame,
       'spark',
@@ -197,7 +201,7 @@ function scatter(frame: EffectFrame, fx: StoryEffect, x: number, y: number, z: n
       z + size * s.z + age * dz,
       width,
       width * 0.27,
-      wet ? water : i % 3 ? weld.spark : weld.sparkHot,
+      i % 3 ? weld.spark : weld.sparkHot,
       strength,
       age,
       seed + i,
@@ -206,7 +210,61 @@ function scatter(frame: EffectFrame, fx: StoryEffect, x: number, y: number, z: n
     p.vx = size * s.vx + dx / SPARK_PERIOD;
     p.vy = size * (s.vy - SPARK_GRAVITY * age * SPARK_PERIOD) + dy / SPARK_PERIOD;
     p.vz = size * s.vz + dz / SPARK_PERIOD;
-    p.emissive = wet ? 0.16 : 1.35;
+    p.emissive = 1.35;
+  }
+}
+
+// Ballistic water plumes and airborne droplets (Mode 78) replacing weld sparks
+// for breaking pool waves, flooded doorways, rain roofs and hull spray.
+function waterSplash(
+  frame: EffectFrame,
+  fx: StoryEffect,
+  x: number,
+  y: number,
+  z: number,
+  count: number,
+  reduced: boolean
+) {
+  const { size, seed, dx, dy, dz, strength } = fx;
+  const speedBias = Math.hypot(dx, dy, dz);
+  for (let i = 0; i < count; i++) {
+    const droplet = i % 3 === 2;
+    const life = (droplet ? 0.68 : 0.92) + (i % 5) * 0.09;
+    const phase = reduced
+      ? fract(i * 0.6180339 + seed * 0.37) * 0.58 + 0.14
+      : frame.time / life + fract(i * 0.6180339 + seed * 0.75488);
+    const age = fract(phase);
+    const cycle = reduced ? 0 : Math.floor(phase);
+    const h1 = fract(Math.sin((i + 1) * 12.9898 + (seed + cycle) * 78.233) * 43758.5453);
+    const h2 = fract(Math.sin((i + 1) * 39.346 + (seed + cycle) * 11.135) * 24634.6345);
+    const h3 = fract(Math.sin((i + 1) * 73.156 + (seed + cycle) * 52.235) * 19191.3719);
+    const angle = h1 * 6.2831853 + i * 2.39996;
+    const spread = (droplet ? 0.42 + h2 * 0.85 : 0.26 + h2 * 0.62) * Math.max(0.25, size);
+    const t = age * life;
+    const vy = (droplet ? 2.4 + h3 * 2.1 : 1.35 + h3 * 1.45) * Math.sqrt(Math.max(0.2, size)) + Math.max(0, dy) * 0.9;
+    const gravity = droplet ? 6.4 : 4.2;
+    const drag = 1 - 0.34 * age;
+    const px = x + Math.cos(angle) * spread * (0.28 + age * 0.95) + dx * t * drag;
+    const py = y + Math.max(-size * 0.22, vy * t - 0.5 * gravity * t * t + Math.min(0, dy) * t);
+    const pz = z + Math.sin(angle) * spread * (0.28 + age * 0.95) + dz * t * drag;
+    const baseR = droplet ? Math.max(0.04, size * (0.05 + h3 * 0.045)) : Math.max(0.09, size * (0.12 + h3 * 0.095));
+    const endR = droplet ? baseR * 1.38 : baseR * (1.82 + 0.25 * Math.min(1.5, speedBias));
+    const p = particle(
+      frame,
+      'water_splash',
+      px,
+      py,
+      pz,
+      baseR,
+      endR,
+      i % 2 === 0 ? foam : seaSpray,
+      clamp(strength * (droplet ? 0.82 : 0.62), 0, 0.88),
+      age,
+      seed + i * 1.7 + cycle * 3.1,
+      life
+    );
+    p.fxMode = WATER_SPLASH;
+    p.emissive = 0.08;
   }
 }
 
@@ -365,7 +423,7 @@ export function sampleStoryParticles(
       z = oz + fx.z;
     if (r <= 0 || fx.strength <= 0 || !ctx._isWorldVisible(sim, x, z)) continue;
     const alpha = Math.min(1, fx.strength);
-    const n = Math.min(cap - active.length, Math.max(3, Math.round((kind === 'spray' ? 18 : 11) * scale)));
+    const n = Math.min(cap - active.length, Math.max(3, Math.round((kind === 'spray' ? 24 : 11) * scale)));
     const wave = reduced ? 1 : 0.91 + 0.09 * Math.sin(time * 5.3 + seed);
     switch (kind) {
       case 'smoke':
@@ -375,10 +433,11 @@ export function sampleStoryParticles(
         plume(frame, fx, clouds[kind], x, y, z, n);
         break;
       case 'spray':
+        if (n > 0) waterSplash(frame, fx, x, y, z, reduced ? Math.min(n, 6) : n, reduced);
+        break;
       case 'sparks':
-        if (!reduced || kind === 'spray') scatter(frame, fx, x, y, z, reduced ? Math.min(n, 4) : n);
-        if (kind === 'sparks')
-          ctx._pushBillboardQuad(x, y, z, r * 0.16, r * 0.16, camera, weld.sparkHot, 1.6, alpha * wave, 1);
+        if (!reduced) scatter(frame, fx, x, y, z, n);
+        ctx._pushBillboardQuad(x, y, z, r * 0.16, r * 0.16, camera, weld.sparkHot, 1.4, alpha * wave, OPTICAL_GLOW);
         break;
       case 'explosion':
         if (n) burst(frame, fx, x, y, z, reduced ? 1 : n);
@@ -455,8 +514,8 @@ export function sampleStoryParticles(
         motes(frame, fx, x, y, z, n);
         break;
       case 'glow':
-        ctx._pushBillboardQuad(x, y, z, r, r, camera, weld.spark, 0.84, alpha * 0.53 * wave, 1);
-        ctx._pushBillboardQuad(x, y, z, r * 0.34, r * 0.34, camera, weld.sparkHot, 1.2, alpha * 0.84, 1);
+        ctx._pushBillboardQuad(x, y, z, r, r, camera, weld.spark, 0.56, alpha * 0.42 * wave, OPTICAL_GLOW);
+        ctx._pushBillboardQuad(x, y, z, r * 0.34, r * 0.34, camera, weld.sparkHot, 0.92, alpha * 0.68, OPTICAL_GLOW);
         break;
       case 'flash':
         ctx._pushBillboardQuad(x, y, z, r, r, camera, ice, 0.83, alpha * 0.46, 1);

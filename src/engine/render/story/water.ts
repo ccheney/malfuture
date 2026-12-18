@@ -116,8 +116,9 @@ export function drawStoryWater(
   for (const { x, y, z, width, depth, yaw, wave, drop = 0 } of stage.areas) {
     if (width <= 0 || depth <= 0) continue;
     const angle = (yaw * Math.PI) / 180;
-    const nx = clamp(Math.ceil(width * 2), 8, MAX_CELLS);
-    const nz = clamp(Math.ceil(depth * 2), wave > 0 || drop > 0 ? 96 : 8, MAX_CELLS);
+    const activeWave = wave > 0 || drop > 0;
+    const nx = clamp(Math.ceil(width * (activeWave ? 6 : 2)), activeWave ? 48 : 8, MAX_CELLS);
+    const nz = clamp(Math.ceil(depth * (activeWave ? 4 : 2)), activeWave ? 96 : 8, MAX_CELLS);
     gl.uniform4f(uniforms.uStoryGrid, width, depth, nx, nz);
     gl.uniform4f(uniforms.uStoryCenter, origin[0] + x, origin[1] + y, origin[2] + z, y);
     gl.uniform4f(uniforms.uStoryFlow, Math.sin(angle), Math.cos(angle), wind.x, wind.z);

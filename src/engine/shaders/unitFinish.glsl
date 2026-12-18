@@ -26,19 +26,20 @@ vec3 mobileFinish(vec3 lit, vec3 paint, vec3 normal, vec3 local, vec3 world, flo
   return mix(lit, reflected, visible * day * (mask < -1.5 ? 0.78 : 0.75));
 }
 
-// A broad key slightly above the lens keeps small faces and hands readable
-// under roofs. The sky, signs, and natural shadows still define the location.
+// A balanced cinema key + camera-axis wrap fill keeps faces, hands, and coats
+// cleanly readable under roofs, in profiles, and in wide shots without crushing to black.
 uniform float uStoryKey;
 vec3 storyFill(vec3 lit, vec3 paint, vec3 n, float distanceToLens) {
   if (uStoryKey < 0.5) return lit;
-  float key = dot(n,vec3(-0.436,0.571,0.694));
-  float band = smoothstep(0.22,0.28,key) + 0.54 * smoothstep(0.77,0.83,key);
-  float edge = smoothstep(0.57,0.68,n.x + n.y * 0.3);
-  float near = 1.0 - smoothstep(25.0,80.0,distanceToLens);
-  vec3 cool = vec3(0.41,0.49,0.63);
-  vec3 warm = vec3(0.31,0.265,0.212) * band;
-  vec3 fill = paint * (cool + warm) * (1.0 - 0.28*uWeatherNight);
-  vec3 result = mix(lit,max(lit,fill)+vec3(0.032,0.053,0.063)*edge,near);
+  float key = dot(n, normalize(vec3(-0.22, 0.48, 0.85)));
+  float wrap = max(0.0, n.z * 0.72 + n.y * 0.35 + 0.28);
+  float band = smoothstep(0.12, 0.24, key) * 0.78 + 0.38 * smoothstep(0.68, 0.80, key);
+  float rim = smoothstep(0.58, 0.76, 1.0 - max(n.z, 0.0)) * smoothstep(-0.25, 0.45, n.y);
+  float near = 1.0 - smoothstep(48.0, 128.0, distanceToLens);
+  vec3 cool = vec3(0.54, 0.60, 0.69) + vec3(0.16, 0.17, 0.19) * wrap;
+  vec3 warm = vec3(0.38, 0.34, 0.29) * band;
+  vec3 fill = paint * (cool + warm) * (1.0 - 0.24 * uWeatherNight);
+  vec3 result = mix(lit, max(lit, fill) + vec3(0.045, 0.062, 0.075) * rim * (1.0 - 0.45 * uWeatherNight), near);
   if (uStoryKey > 1.5) {
     // Underwater, red falls off first and the far wall dissolves in silt.
     vec3 transmission = exp(-distanceToLens * vec3(.194,.073,.056));

@@ -1774,6 +1774,7 @@ export const entityPassMethods = {
   ): void {
     const gl = this.gl;
     if (!this.gbuffer) return;
+    (this as { _storyCompositeMode?: number })._storyCompositeMode = sim && storyCast(sim) ? 1 : 0;
     this._commonTexturesBoundSeq = 0;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.gbuffer.fbo);
     gl.viewport(0, 0, this.gbuffer.width, this.gbuffer.height);

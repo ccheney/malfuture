@@ -103,7 +103,16 @@ void main() {
   }
 
   float unusedShadow;
-  vec3 litColor = computeComicLighting(baseColor, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks, unusedShadow);
+  vec3 litColor = computeComicLighting(
+    baseColor,
+    vWorldPos,
+    vWorldNormal,
+    vViewPos,
+    vFlags.y,
+    fogMasks,
+    unusedShadow,
+    step(0.5, uStoryKey)
+  );
 
   if (vFlags.x < 0.15) {
     if (uVetRank < 0.0) litColor = architecturalFill(litColor, baseColor, vWorldNormal, fogMasks.y);
