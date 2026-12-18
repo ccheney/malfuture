@@ -416,6 +416,7 @@
   "uiFront.main.connectionError": "Connection error",
   "uiFront.main.copilotAction": "CO-PILOT ACTION: {label}",
   "uiFront.main.couldNotReachLobby": "Could not reach open lobby — hosting a new one",
+  "uiFront.main.defeatedObserverMode": "Eliminated — Observer mode active",
   "uiFront.main.endlessEngagedDetail": "Endless wave protocol active.",
   "uiFront.main.endlessEngagedTitle": "✓ ENDLESS ESCALATION ENGAGED",
   "uiFront.main.endlessHoloSubtitle": "Holdout threshold surpassed. Endless wave escalation engaged.",

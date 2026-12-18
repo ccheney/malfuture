@@ -44,6 +44,7 @@ import {
 import { recordAlertPingEntry, restoreTeamUpkeep } from './economy.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 import { getSimNetInterpState, type NetDeltaSnapshot, type NetFactionSnapshotFields } from './netCommands.js';
+import { shouldEnterDefeatedObserver } from '../observerGate.js';
 import type { CraterMineEntry, PhotonicLinkEntry, ScrapCrateEntry, SlagPoolEntry } from './factionMechanics.js';
 
 interface FactionNetApplyHost {
@@ -306,7 +307,10 @@ export const netSnapshotApplyMethods = {
           ts.lowPower = Boolean(st.lowPower);
           ts.powerFactor = ts.lowPower ? 0.5 : 1.0;
         }
-        if (i === lt && this._simInitialized) {
+        if (st.readyBuilding !== undefined) ts.readyBuilding = st.readyBuilding || null;
+        if (st.defeated !== undefined) ts.defeated = Boolean(st.defeated);
+        if (st.surrendered !== undefined) ts.surrendered = Boolean(st.surrendered);
+        if (i === lt && this._simInitialized && !ts.defeated) {
           if (ts.lowPower && (!prevLow || this.time - (this._announceCooldowns.low_power ?? -999) >= 32.0)) {
             this._announceCooldowns.low_power = this.time;
             this._emitAudioEvent({
@@ -330,9 +334,6 @@ export const netSnapshotApplyMethods = {
             });
           }
         }
-        if (st.readyBuilding !== undefined) ts.readyBuilding = st.readyBuilding || null;
-        if (st.defeated !== undefined) ts.defeated = Boolean(st.defeated);
-        if (st.surrendered !== undefined) ts.surrendered = Boolean(st.surrendered);
         if (st.allianceTeam !== undefined && st.allianceTeam !== ts.allianceTeam) {
           ts.allianceTeam = st.allianceTeam;
           this._rebuildDiplomacyMatrices();
@@ -1053,13 +1054,20 @@ export const netSnapshotApplyMethods = {
             aud.kind === 'power' &&
             (aud.cue === 'recon' || aud.cue === 'recon_sweep' || aud.powerId === 'recon_sweep')
           ) {
-            if (aud.team === undefined || this.isAllyTeam(lt, aud.team)) {
+            if (
+              aud.team === undefined ||
+              lt < 0 ||
+              shouldEnterDefeatedObserver(this) ||
+              this.isAllyTeam(lt, aud.team)
+            ) {
               this._emitAudioEvent(aud);
             }
           } else if (aud.kind === 'build_start') {
             const visible =
               aud.team !== undefined
-                ? this.isAllyTeam(lt, aud.team) ||
+                ? lt < 0 ||
+                  shouldEnterDefeatedObserver(this) ||
+                  this.isAllyTeam(lt, aud.team) ||
                   (typeof aud.wx === 'number' &&
                     typeof aud.wz === 'number' &&
                     this.fog?.isWorldVisible?.(aud.wx, aud.wz))

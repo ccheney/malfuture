@@ -10,6 +10,7 @@ import { getLandmarkRadarRadiusTiles } from '../worldSystemHelpers.js';
 import type { SimBuildingState, SimFog, Simulation } from '../simulation.js';
 import { decayVisibility } from '../fogOfWar.js';
 import { syncFogMemory } from '../fogMemory.js';
+import { shouldEnterDefeatedObserver } from '../observerGate.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer, isIonStormActive } from '../visibilityHelpers.js';
 import { PROP_HASH_CELL } from './propsAndCraters.js';
 import { getStarshieldPositions } from './buildingsAndPowers.js';
@@ -571,9 +572,17 @@ export const environmentAndFogMethods = {
     this.fog.version++;
     syncFogMemory(this, lt, this.fog);
 
+    // Once eliminated with no living allies, keep every remaining team's fog grid live so
+    // per-team observer POV switching works on both hosts and guests.
+    if (shouldEnterDefeatedObserver(this)) {
+      for (let t = 0; t < this.teams.length; t++) {
+        if (t !== lt) this.updateTeamFog(t);
+      }
+    }
+
     // Enemy Detected radar ping: trigger when hostile units/buildings first enter live local vision
     // with 15s fog-edge hysteresis so flickering units do not re-trigger
-    if (this._simInitialized) {
+    if (this._simInitialized && !this.teams[lt]?.defeated) {
       const grid = this.fog.grid;
       for (let i = 0; i < this.units.length; i++) {
         const u = this.units[i];

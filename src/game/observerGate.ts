@@ -34,10 +34,59 @@ export interface ObserverGateState {
   spectatorHost: boolean;
   /** The simulation's local team; negative when the client controls no team. */
   localTeam: number;
+  /** The local player's side was eliminated mid-match and the client switched into live observer mode. */
+  defeatedObserver?: boolean;
+  /** The local player's own team is already defeated (even if an allied teammate still fights). */
+  localTeamDefeated?: boolean;
+}
+
+export interface DefeatedObserverSimLike {
+  localTeam?: number | null;
+  playerTeam?: number | null;
+  gameOver?: boolean;
+  teams?: ArrayLike<
+    | {
+        id?: number;
+        defeated?: boolean;
+        allianceTeam?: number;
+        isWaveDirector?: boolean;
+      }
+    | null
+    | undefined
+  > | null;
+  isAllyTeam?: (a: number, b: number) => boolean;
+}
+
+/**
+ * True when the local player's team and every allied team have been eliminated while the match is
+ * still running, so the client should unlock Fog of War and switch into live observer mode.
+ * Stays false while any allied team is still alive (preventing enemy FoW leaks to a surviving
+ * teammate) and false once `gameOver` is set on the same tick.
+ */
+export function shouldEnterDefeatedObserver(sim: DefeatedObserverSimLike | null | undefined): boolean {
+  if (!sim || sim.gameOver) return false;
+  const lt = sim.localTeam ?? sim.playerTeam ?? -1;
+  if (!Number.isInteger(lt) || lt < 0) return false;
+  const teams = sim.teams;
+  if (!teams || lt >= teams.length) return false;
+  const local = teams[lt];
+  if (!local || !local.defeated || local.isWaveDirector) return false;
+  for (let i = 0; i < teams.length; i++) {
+    const t = teams[i];
+    if (!t || t.defeated || t.isWaveDirector) continue;
+    const tid = Number.isInteger(t.id) ? (t.id as number) : i;
+    if (tid === lt) continue;
+    const allied =
+      typeof sim.isAllyTeam === 'function'
+        ? Boolean(sim.isAllyTeam(lt, tid))
+        : local.allianceTeam !== undefined && t.allianceTeam !== undefined && local.allianceTeam === t.allianceTeam;
+    if (allied) return false;
+  }
+  return true;
 }
 
 export function isObservingState(state: ObserverGateState): boolean {
-  if (state.playbackActive || state.spectatorHost) return true;
+  if (state.playbackActive || state.spectatorHost || state.defeatedObserver) return true;
   return !(Number.isInteger(state.localTeam) && state.localTeam >= 0);
 }
 
@@ -59,11 +108,13 @@ export class ObserverGate {
   }
 
   /**
-   * True when the local user may surrender: a player with a team in a match that has not ended.
-   * Replay viewers and spectating hosts hold no team to give up.
+   * True when the local user may surrender: a player with a living team in a match that has not ended.
+   * Replay viewers, spectating hosts, and defeated players hold no active team to give up.
    */
   canSurrender(gameOver: boolean): boolean {
-    return !gameOver && this.canCommand();
+    if (gameOver) return false;
+    const state = this.readState();
+    return !state.localTeamDefeated && !isObservingState(state);
   }
 }
 
@@ -340,8 +391,27 @@ export function createPovSimView<T extends object>(sim: T, team: number): PovSim
 }
 
 /**
- * Caches one POV view per simulation and team, so switching POV back and forth keeps the
- * view's fog memory and the renderer's per-sim caches.
+ * Build a read-through all-map observer view of `sim` whose `localTeam`/`playerTeam` read as -1
+ * while leaving the real simulation untouched (so endgame stats, replay recording, and multiplayer
+ * sync keep the defeated player's own team index).
+ */
+export function createObserverSimView<T extends object>(sim: T): PovSimView<T> {
+  const view = new Proxy(sim, {
+    get(target, prop, receiver) {
+      if (prop === 'localTeam' || prop === 'playerTeam') return -1;
+      return Reflect.get(target, prop, receiver);
+    },
+    set(target, prop, value) {
+      if (prop === 'localTeam' || prop === 'playerTeam') return true;
+      return Reflect.set(target, prop, value);
+    },
+  });
+  return { view, team: -1, refresh: () => {} };
+}
+
+/**
+ * Caches one POV view per simulation and team (including `-1` for an all-map observer view), so
+ * switching POV back and forth keeps the view's fog memory and the renderer's per-sim caches.
  */
 export class PovViewCache<T extends object> {
   _sim: T | null = null;
@@ -352,10 +422,11 @@ export class PovViewCache<T extends object> {
       this._sim = sim;
       this._views.clear();
     }
-    let v = this._views.get(team);
+    const key = team < 0 ? -1 : team;
+    let v = this._views.get(key);
     if (!v) {
-      v = createPovSimView(sim, team);
-      this._views.set(team, v);
+      v = key < 0 ? createObserverSimView(sim) : createPovSimView(sim, key);
+      this._views.set(key, v);
     }
     return v;
   }

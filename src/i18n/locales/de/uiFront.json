@@ -416,6 +416,7 @@
   "uiFront.main.connectionError": "Verbindungsfehler",
   "uiFront.main.copilotAction": "COPILOT-AKTION: {label}",
   "uiFront.main.couldNotReachLobby": "Offene Lobby nicht erreichbar — neue Lobby wird gehostet",
+  "uiFront.main.defeatedObserverMode": "Ausgeschieden — Beobachtermodus aktiv",
   "uiFront.main.endlessEngagedDetail": "Endlos-Wellenprotokoll aktiv.",
   "uiFront.main.endlessEngagedTitle": "✓ ENDLOS-ESKALATION AKTIVIERT",
   "uiFront.main.endlessHoloSubtitle": "Durchhalteziel überschritten. Endlos-Welleneskalation gestartet.",

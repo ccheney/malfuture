@@ -9546,7 +9546,7 @@ export class HUDController {
   }
 
   _isEnemyTeam(sim: HudSimLike | null | undefined, teamA: number, teamB: number): boolean {
-    if (teamA === teamB) return false;
+    if (teamA < 0 || teamB < 0 || teamA === teamB) return false;
     if (typeof sim?.isEnemyTeam === 'function') return Boolean(sim.isEnemyTeam(teamA, teamB));
     const a = sim?.teams?.[teamA]?.allianceTeam;
     const b = sim?.teams?.[teamB]?.allianceTeam;

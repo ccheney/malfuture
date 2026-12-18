@@ -416,6 +416,7 @@
   "uiFront.main.connectionError": "连接异常",
   "uiFront.main.copilotAction": "副官执行：{label}",
   "uiFront.main.couldNotReachLobby": "未能连接公开大厅 — 正在为你创建新房间",
+  "uiFront.main.defeatedObserverMode": "已出局 — 已开启观战模式",
   "uiFront.main.endlessEngagedDetail": "无尽波次协议已激活。",
   "uiFront.main.endlessEngagedTitle": "✓ 无尽升级模式已启动",
   "uiFront.main.endlessHoloSubtitle": "坚守阈值已突破，无尽波次攻势全面升级。",

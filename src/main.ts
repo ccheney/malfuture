@@ -252,6 +252,7 @@ import {
   SpectatorBypass,
   isVoiceActionAllowedWhileObserving,
   isPositionalCueVisible,
+  shouldEnterDefeatedObserver,
   visibleBeamImpact,
 } from './game/observerGate.js';
 import { LocalAiManager, FACTION_AI_PERSONAS, buildDeterministicOrbitalDebrief } from './ai/localAi.js';
@@ -702,29 +703,44 @@ async function main(): Promise<void> {
   let lastYardNotice = -Infinity;
   let hadLocalYard = false;
   let defeatSequencePending = false;
+  let defeatedObserverActive = false;
   let currentReplaySpeed = 1;
   const getLocalTeam = (): number => sim?.localTeam ?? sim?.playerTeam ?? 0;
   const getReplayRecorderState = () => ({
     recording: replayManager.isRecording(),
     playback: Boolean(replayManager.playback),
   });
-  // One observer flag for every local command path: replay playback (playing, paused or seeking)
-  // and spectator hosting are read-only. Guest commands and recorded replay commands bypass it.
-  const observerGate = new ObserverGate(() => ({
-    playbackActive: Boolean(replayManager.playback),
-    spectatorHost: Boolean(netSession.isSpectatorHost),
-    localTeam: getLocalTeam(),
-  }));
+  // One observer flag for every local command path: replay playback (playing, paused or seeking),
+  // spectator hosting, and eliminated multiplayer players watching the remaining match are read-only.
+  // Guest commands and recorded replay commands bypass it.
+  const observerGate = new ObserverGate(() => {
+    const localTeam = getLocalTeam();
+    return {
+      playbackActive: Boolean(replayManager.playback),
+      spectatorHost: Boolean(netSession.isSpectatorHost),
+      localTeam,
+      defeatedObserver: defeatedObserverActive,
+      localTeamDefeated: localTeam >= 0 && Boolean(sim?.teams?.[localTeam]?.defeated),
+    };
+  });
   const isObserving = (): boolean => observerGate.isObserving();
   // Fog POV while observing: a render-only view; never written into sim.localTeam.
   let povTeam = -1;
   const povViews = new PovViewCache<Simulation>();
   const getRenderSim = (): Simulation | null => {
     if (!sim) return null;
-    if (povTeam < 0 || !isObserving()) return sim;
-    const v = povViews.get(sim, povTeam);
-    v.refresh();
-    return v.view;
+    if (!isObserving()) return sim;
+    if (povTeam >= 0) {
+      const v = povViews.get(sim, povTeam);
+      v.refresh();
+      return v.view;
+    }
+    // Eliminated players observing all-map keep sim.localTeam intact for endgame/net/replay,
+    // while renderers, overlays, inspectors and audio read an observer view with localTeam = -1.
+    if (getLocalTeam() >= 0) {
+      return povViews.get(sim, -1).view;
+    }
+    return sim;
   };
 
   audio.onAnnouncement(({ cue, faction, durationSec, captions }) => {
@@ -2168,7 +2184,7 @@ async function main(): Promise<void> {
     const findViewerAlert = (maxAgeSec?: number): (typeof activeSim.alerts)[number] | null => {
       if (!activeSim.alerts || activeSim.alerts.length === 0) return null;
       const alertView = {
-        localTeam: getLocalTeam(),
+        localTeam: isObserving() ? povTeam : getLocalTeam(),
         ignoreFog: Boolean(renderer?.ignoreFog),
         isAllyTeam: (a: number, b: number) => Boolean(activeSim.isAllyTeam?.(a, b)),
       };
@@ -2587,6 +2603,7 @@ async function main(): Promise<void> {
       setRenderFxSeeking(renderer, false, sim as unknown as RenderSimulationLike | null);
     }
     observerAutoDirector = false;
+    defeatedObserverActive = false;
     observerHud?.exit();
     hud?.setReadOnly?.(false);
     input?.setReadOnly?.(false);
@@ -2677,12 +2694,43 @@ async function main(): Promise<void> {
       audio.playClick();
     },
     onExit: () => {
+      if (observerHud.mode === 'live' && !replayManager.playback) {
+        hud?.cb?.onOpenMenu?.();
+        audio.playClick();
+        return;
+      }
       stopReplayPlayback();
       setPaused(true);
       dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });
       audio.playClick();
     },
   });
+
+  const syncDefeatedObserverMode = () => {
+    if (!sim || replayManager.playback || defeatedObserverActive) return;
+    if (!shouldEnterDefeatedObserver(sim)) return;
+    defeatedObserverActive = true;
+    hadLocalYard = false;
+    holoComms.clearYardDamage();
+    hud?.setReadOnly?.(true);
+    input?.setReadOnly?.(true);
+    input?._abortWallPainting?.();
+    uiState.placement.active = false;
+    uiState.placement.type = null;
+    uiState.mode = 'normal';
+    uiState.selectedIds = [];
+    uiState.selectedMapObject = null;
+    povTeam = -1;
+    replayPovMode = 'observer';
+    if (renderer) renderer.ignoreFog = true;
+    observerHud?.enter('live', 'observer');
+    syncReplayPovOptions();
+    const obsView = (getRenderSim() || sim) as unknown as HudSimLike;
+    siegeCueTracker.seedFromSim(obsView);
+    doomsdayCueTracker.seedFromSim(obsView);
+    hudRef?.showToast?.(t('uiFront.main.defeatedObserverMode', undefined, 'Eliminated — Observer mode active'), 3600);
+    syncWebMcp();
+  };
 
   let lastFinalizedReplay: ReplayData | null = null;
   let lastFinalizedReplayBytes: Uint8Array | null = null;
@@ -2986,6 +3034,7 @@ async function main(): Promise<void> {
     matchHistoryRecorded = false;
     endScreenDismissed = false;
     defeatSequencePending = false;
+    defeatedObserverActive = false;
     lastAudioSeq = 0;
     lastAlertTime = -1;
     lastReadyBuilding = null;
@@ -3524,6 +3573,7 @@ async function main(): Promise<void> {
     matchHistoryRecorded = Boolean(sim.gameOver);
     endScreenDismissed = false;
     defeatSequencePending = false;
+    defeatedObserverActive = false;
     ftueCoach.resetMatch();
     lastAudioSeq = sim.audioEvents?.length || 0;
     lastAlertTime = sim.time || -1;
@@ -4413,6 +4463,7 @@ async function main(): Promise<void> {
     const localTeam = getLocalTeam();
     if (!dispatchCommand('surrender', {})) {
       sim.surrenderTeam?.(localTeam);
+      syncDefeatedObserverMode();
     }
     if (netSession.isOnline()) {
       netSession.sendChat?.(t('uiFront.main.surrenderChat', undefined, 'I surrender!'), 'all');
@@ -5186,6 +5237,7 @@ async function main(): Promise<void> {
       // The wall clock only times out this guest's pending queue entries; the sim never reads it.
       sim.applyNetSnapshot?.(snap, Date.now());
       consumeSelectionSwaps();
+      syncDefeatedObserverMode();
     }
   };
   netSession.onMatchEnd = ({ winner, winningTeam, winningAlliance, victoryReason }) => {
@@ -5274,9 +5326,10 @@ async function main(): Promise<void> {
     ) {
       sim.localTeam = resolvedNetTeam;
       sim.playerTeam = resolvedNetTeam;
-      const isLiveObserver = resolvedNetTeam < 0;
+      const isLiveObserver = resolvedNetTeam < 0 || defeatedObserverActive || shouldEnterDefeatedObserver(sim);
       hud?.setReadOnly?.(isLiveObserver);
       input?.setReadOnly?.(isLiveObserver);
+      syncDefeatedObserverMode();
       setPaused(false);
       hudRef?.showToast?.(t('uiFront.main.reconnectedToMatch', undefined, 'Reconnected to match'), 3200);
       updateHudNetStatus();
@@ -6316,7 +6369,7 @@ async function main(): Promise<void> {
       const onBootSplash = Boolean(document.body?.classList?.contains('is-booting'));
       const onLobby = Boolean(document.body?.classList?.contains('in-lobby'));
       const onLockedIntro = isMatchIntroInputLocked() || Boolean(sim?.isCinematicLocked?.());
-      const onBriefing = Boolean(observerHud?.active && !replayManager.playback?.playing);
+      const onBriefing = Boolean(observerHud?.briefingEl && !observerHud.briefingEl.hidden);
       if (onBootSplash || onLobby || onLockedIntro || onBriefing) {
         e.preventDefault();
         e.stopPropagation();
@@ -8228,9 +8281,11 @@ async function main(): Promise<void> {
         accumulator = 0;
       } else if (netSession.isGuest()) {
         sim.stepNetClient?.(rawDt, netSession.getSnapshotBuffer?.());
+        syncDefeatedObserverMode();
         dispatchAudioCues();
       } else {
         stepHostSimTick(rawDt);
+        syncDefeatedObserverMode();
         const simWithShake = sim as unknown as {
           cameraShake?: number;
           cameraShakeX?: number;
@@ -8295,7 +8350,7 @@ async function main(): Promise<void> {
           holoComms.clearYardDamage();
         }
         lastYardHpRatio = hpRatio;
-      } else if (hadLocalYard && localTeam >= 0 && !sim.gameOver) {
+      } else if (hadLocalYard && localTeam >= 0 && !sim.gameOver && !defeatedObserverActive) {
         hadLocalYard = false;
         lastYardHpRatio = 0;
         holoComms.notifyYardDamage(0, { faction: localFaction, forceOpen: !settings.voicesDisabled });
@@ -8647,7 +8702,7 @@ async function main(): Promise<void> {
         }
       };
 
-      if (!isVictory && !isObserverEndgame && !replayManager.playback) {
+      if (!isVictory && !isObserverEndgame && !defeatedObserverActive && !replayManager.playback) {
         defeatSequencePending = true;
         audio.clearAnnouncements?.({ stopActive: true, fadeOutSec: 0.06 });
         holoComms.playSignalLossDefeat({

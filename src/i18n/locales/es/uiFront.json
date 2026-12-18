@@ -416,6 +416,7 @@
   "uiFront.main.connectionError": "Error de conexión",
   "uiFront.main.copilotAction": "ACCIÓN COPILOTO: {label}",
   "uiFront.main.couldNotReachLobby": "No se pudo conectar a la sala abierta — creando una nueva",
+  "uiFront.main.defeatedObserverMode": "Eliminado — Modo observador activo",
   "uiFront.main.endlessEngagedDetail": "Protocolo de oleadas infinitas activo.",
   "uiFront.main.endlessEngagedTitle": "✓ ESCALADA INFINITA ACTIVADA",
   "uiFront.main.endlessHoloSubtitle": "Umbral de resistencia superado. Escalada infinita de oleadas activa.",

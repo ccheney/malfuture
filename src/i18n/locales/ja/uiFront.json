@@ -416,6 +416,7 @@
   "uiFront.main.connectionError": "接続エラー",
   "uiFront.main.copilotAction": "副官アクション：{label}",
   "uiFront.main.couldNotReachLobby": "公開ロビーに接続できず — 新規ロビーを主催します",
+  "uiFront.main.defeatedObserverMode": "敗退 — 観戦モードに移行しました",
   "uiFront.main.endlessEngagedDetail": "無限ウェーブ・プロトコル稼働。",
   "uiFront.main.endlessEngagedTitle": "✓ 無限激化モード起動",
   "uiFront.main.endlessHoloSubtitle": "死守ライン突破。無限ウェーブ激化フェーズへ移行します。",

@@ -416,6 +416,7 @@
   "uiFront.main.connectionError": "Помилка з'єднання",
   "uiFront.main.copilotAction": "ДІЯ ПІЛОТА-ПОМІЧНИКА: {label}",
   "uiFront.main.couldNotReachLobby": "Не вдалося підключитись до відкритого лобі — створюємо нове",
+  "uiFront.main.defeatedObserverMode": "Вибули — увімкнено режим спостерігача",
   "uiFront.main.endlessEngagedDetail": "Протокол нескінченних хвиль активовано.",
   "uiFront.main.endlessEngagedTitle": "✓ НЕСКІНЧЕННУ ЕСКАЛАЦІЮ ЗАПУЩЕНО",
   "uiFront.main.endlessHoloSubtitle": "Поріг оборони подолано. Запущено нескінченну ескалацію хвиль.",

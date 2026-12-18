@@ -416,6 +416,7 @@
   "uiFront.main.connectionError": "연결 오류",
   "uiFront.main.copilotAction": "AI 부관 명령: {label}",
   "uiFront.main.couldNotReachLobby": "공개 로비에 접속할 수 없어 새 방을 개설합니다",
+  "uiFront.main.defeatedObserverMode": "탈락 — 관전 모드 활성화",
   "uiFront.main.endlessEngagedDetail": "무한 웨이브 프로토콜이 가동되었습니다.",
   "uiFront.main.endlessEngagedTitle": "✓ 무한 격화 모드 가동",
   "uiFront.main.endlessHoloSubtitle": "방어 기준선을 돌파했습니다. 무한 웨이브 격화가 시작됩니다.",

@@ -416,6 +416,7 @@
   "uiFront.main.connectionError": "Ошибка соединения",
   "uiFront.main.copilotAction": "ДЕЙСТВИЕ ИИ-НАПАРНИКА: {label}",
   "uiFront.main.couldNotReachLobby": "Не удалось подключиться к открытому лобби — создаём новое",
+  "uiFront.main.defeatedObserverMode": "Выбыли — включён режим наблюдателя",
   "uiFront.main.endlessEngagedDetail": "Активирован протокол бесконечных волн.",
   "uiFront.main.endlessEngagedTitle": "✓ БЕСКОНЕЧНАЯ ЭСКАЛАЦИЯ АКТИВНА",
   "uiFront.main.endlessHoloSubtitle": "Порог рубежа пройден. Включена бесконечная эскалация волн.",
