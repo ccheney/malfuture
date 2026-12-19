@@ -54,8 +54,46 @@ float sampleShadowPCF(vec3 worldPos, vec3 worldNormal) {
   return sampleShadowPCF(worldPos, worldNormal, ndotl);
 }
 
-const float FOG_CANOPY_Y = 8.5;
-const float FOG_UPPER_Y = 11.6;
+const float FOG_BASE_Y = 0.5;
+const float FOG_CANOPY_Y = 8.0;
+const float FOG_UPPER_Y = 15.5;
+
+float fogHash3(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
+}
+
+float fogNoise3(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = fract(p);
+  vec3 u = f * f * (3.0 - 2.0 * f);
+  float n000 = fogHash3(i);
+  float n100 = fogHash3(i + vec3(1.0, 0.0, 0.0));
+  float n010 = fogHash3(i + vec3(0.0, 1.0, 0.0));
+  float n110 = fogHash3(i + vec3(1.0, 1.0, 0.0));
+  float n001 = fogHash3(i + vec3(0.0, 0.0, 1.0));
+  float n101 = fogHash3(i + vec3(1.0, 0.0, 1.0));
+  float n011 = fogHash3(i + vec3(0.0, 1.0, 1.0));
+  float n111 = fogHash3(i + vec3(1.0, 1.0, 1.0));
+  return mix(
+    mix(mix(n000, n100, u.x), mix(n010, n110, u.x), u.y),
+    mix(mix(n001, n101, u.x), mix(n011, n111, u.x), u.y),
+    u.z
+  );
+}
+
+// 4-octave 3D boiling smoke fBm: evolves organically in 3D (swells & churns in place, never slides one way)
+float fogSmoke3D(vec3 p) {
+  float sum = 0.0;
+  float amp = 0.52;
+  for (int i = 0; i < 4; i++) {
+    sum += amp * fogNoise3(p);
+    p = vec3(p.x * 1.64 - p.z * 1.24, p.y * 1.92 + 7.3, p.x * 1.24 + p.z * 1.64) + vec3(13.1, 0.0, 19.7);
+    amp *= 0.48;
+  }
+  return sum;
+}
 
 vec2 sampleFogMasks(vec3 worldPos) {
   if (uIgnoreFog > 0.5) {
@@ -63,9 +101,28 @@ vec2 sampleFogMasks(vec3 worldPos) {
   }
   vec2 groundUv = clamp(worldPos.xz / uMapWorldSize, 0.001, 0.999);
   float fGround = texture(uFogTex, groundUv).r;
-  float explored = smoothstep(0.06, 0.32, fGround);
+  float exploredBase = smoothstep(0.06, 0.32, fGround);
+  // Organic two-scale smoky rim perturbation breaks up circular unit vision edges on the ground too
+  float edgeBand = exploredBase * (1.0 - exploredBase) * 4.0;
+  float slowT = uTime * 0.20;
+  float edgeWisp = edgeBand > 0.001
+    ? (fogSmoke3D(vec3(worldPos.xz * 0.055, -slowT * 0.10)) * 0.62
+     + fogSmoke3D(vec3(worldPos.xz * 0.145 + vec2(11.3, 7.7), -slowT * 0.18)) * 0.38)
+    : 0.5;
+  float explored = clamp(exploredBase + (edgeWisp - 0.5) * 0.88 * edgeBand, 0.0, 1.0);
   float visible = smoothstep(0.50, 0.78, fGround);
   return vec2(explored, visible);
+}
+
+vec4 fogMaskedNormalDepth(vec3 viewN, float linDepth, vec3 worldPos, float objId, float exploredMask) {
+  // Flatten G-Buffer normal/depth/ID inside unexplored shroud at ground elevation (y = 0.4)
+  // so hidden cliff rocks and maglev rails never leak wireframe outlines AND the fog border
+  // never creates a black Sobel depth-cliff shoreline.
+  float k = smoothstep(0.02, 0.36, exploredMask);
+  float groundDepth = clamp(length((uView * vec4(worldPos.x, 0.4, worldPos.z, 1.0)).xyz) / 160.0, 0.0, 1.0);
+  vec2 encN = mix(vec2(0.5, 0.5), viewN.xy * 0.5 + 0.5, k);
+  float encD = mix(groundDepth, linDepth, k);
+  return vec4(encN, encD, objId * k);
 }
 
 vec3 applyExploredTwilight(vec3 color, float visibleMask) {
@@ -112,47 +169,44 @@ vec3 applyAtmosphericHaze(vec3 color, vec3 viewPos) {
   return applyAtmosphericHaze(color, viewPos, 0.0);
 }
 
+float fogSmokeDeck(vec2 p, float t, out vec2 swirlVec) {
+  // Opposing multi-directional curl vortices (smoke churns & twists locally, never scrolls like a treadmill)
+  float cx = fogNoise3(vec3(p * 0.024, t * 0.10)) - 0.5;
+  float cz = fogNoise3(vec3(p * 0.024 + vec2(37.2, 19.8), t * 0.10 + 11.4)) - 0.5;
+  swirlVec = vec2(cx, cz);
+  return fogSmoke3D(vec3((p + swirlVec * 10.0) * 0.055, -t * 0.18));
+}
+
 vec3 sampleFogCloud(vec3 worldPos, out vec3 cloudEmissive) {
   vec3 rayDir = worldPos - uCameraPos;
-  // Project lower base deck at rooftop altitude (y = 8.5) and upper drifting wisps (y = 11.6)
-  vec2 cloudXZ = rayDir.y < -0.001
-    ? (uCameraPos.xz + rayDir.xz * ((FOG_CANOPY_Y - uCameraPos.y) / rayDir.y))
-    : worldPos.xz;
-  vec2 upperXZ = rayDir.y < -0.001
-    ? (uCameraPos.xz + rayDir.xz * ((FOG_UPPER_Y - uCameraPos.y) / rayDir.y))
-    : worldPos.xz;
+  bool downRay = rayDir.y < -0.001;
+  float invRayY = downRay ? (1.0 / rayDir.y) : 0.0;
+  float t = uTime * 0.20;
 
-  // Dual-altitude parallax cloud octaves from uPanelInkTex.b (seamless periodic noise)
-  float c1 = texture(uPanelInkTex, cloudXZ * 0.011 + vec2(uTime * 0.007, uTime * 0.003)).b;
-  float c2 = texture(uPanelInkTex, upperXZ * 0.019 + vec2(-uTime * 0.006, uTime * 0.010)).b;
-  float c3 = texture(uPanelInkTex, upperXZ * 0.044 + vec2(uTime * 0.012, -uTime * 0.007)).b;
-  float cloudDensity = clamp(c1 * 0.48 + c2 * 0.34 + c3 * 0.18, 0.0, 1.0);
-  float thinPocket = smoothstep(0.76, 0.24, cloudDensity);
-  float billow = smoothstep(0.24, 0.78, cloudDensity);
-
-  // Subtly refract cloudXZ before sampling diffused city neon glow
-  vec2 refractOffset = vec2(c2 - 0.5, c3 - 0.5) * 4.2;
-  vec2 glowUv = (cloudXZ + refractOffset) / max(uMapWorldSize, 1.0);
-  float edgeFade = smoothstep(0.0, 0.06, glowUv.x) * smoothstep(1.0, 0.94, glowUv.x)
-                 * smoothstep(0.0, 0.06, glowUv.y) * smoothstep(1.0, 0.94, glowUv.y);
-  vec3 cityNeon = texture(uCityGlowTex, clamp(glowUv, 0.002, 0.998)).rgb * edgeFade;
-
-  float nightScale = mix(0.76, 1.18, uWeatherNight);
-  vec3 slateDeep = mix(vec3(0.080, 0.102, 0.145), vec3(0.048, 0.062, 0.098), uWeatherNight);
-  vec3 slateHigh = mix(vec3(0.165, 0.198, 0.258), vec3(0.102, 0.125, 0.175), uWeatherNight);
-  vec3 cloudCol = mix(slateDeep, slateHigh, billow);
-
-  float transmit = mix(0.24, 0.78, thinPocket) * nightScale;
-  vec3 neonUnder = cityNeon * transmit;
-  cloudCol += neonUnder * 0.52;
-
-  if (uWeatherLightning > 0.01) {
-    cloudCol += vec3(0.45, 0.55, 0.75) * (uWeatherLightning * 0.26 * (0.4 + 0.6 * billow));
+  // Lean G-buffer smoky abyss base + soft city glow emissive (main 20-step 3D Worley-Perlin volumetric
+  // cloud raymarch executes once per screen pixel in composite.frag against real scene depth).
+  vec3 abyssCol  = mix(vec3(0.028, 0.036, 0.050), vec3(0.012, 0.017, 0.028), uWeatherNight);
+  vec3 midCol    = mix(vec3(0.095, 0.110, 0.132), vec3(0.042, 0.054, 0.075), uWeatherNight);
+  if (uSolarpunkMode > 0.5) {
+    abyssCol = mix(abyssCol, vec3(0.032, 0.055, 0.064), 0.45);
+    midCol   = mix(midCol,   vec3(0.112, 0.155, 0.168), 0.42);
   }
 
-  cloudEmissive = neonUnder * 0.30;
-  // Subtle triangular-PDF IGN dither across slate cloud gradients to prevent 8-bit banding
-  cloudCol = max(vec3(0.0), cloudCol + vec3(ignTriangularDither(gl_FragCoord.xy) * (0.75 / 255.0)));
+  vec2 baseXZ = downRay ? (uCameraPos.xz + rayDir.xz * ((FOG_BASE_Y - uCameraPos.y) * invRayY)) : worldPos.xz;
+  vec2 midXZ  = downRay ? (uCameraPos.xz + rayDir.xz * ((FOG_CANOPY_Y - uCameraPos.y) * invRayY)) : worldPos.xz;
+  vec2 swirlVec;
+  float deck = fogSmokeDeck(midXZ, t, swirlVec);
+
+  vec2 glowUv = (baseXZ + swirlVec * 4.5) / max(uMapWorldSize, 1.0);
+  float edgeFade = smoothstep(0.0, 0.06, glowUv.x) * smoothstep(1.0, 0.94, glowUv.x)
+                 * smoothstep(0.0, 0.06, glowUv.y) * smoothstep(1.0, 0.94, glowUv.y);
+  vec3 rawCity = texture(uCityGlowTex, clamp(glowUv, 0.002, 0.998)).rgb * edgeFade;
+  vec3 cityNeon = rawCity / (vec3(1.0) + rawCity * 0.65);
+  float nightScale = mix(0.65, 1.12, uWeatherNight);
+
+  vec3 cloudCol = mix(abyssCol, midCol, smoothstep(0.28, 0.74, deck));
+  cloudCol += cityNeon * (nightScale * (0.18 + 0.34 * (1.0 - deck)));
+  cloudEmissive = cityNeon * (nightScale * (0.10 + 0.22 * (1.0 - deck)));
   return cloudCol;
 }
 

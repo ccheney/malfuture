@@ -342,9 +342,8 @@ void main() {
 
   vec3 viewN = safeNormalize(vViewNormal) * (gl_FrontFacing ? 1.0 : -1.0);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
-  float fogIdFade = smoothstep(0.04, 0.25, fogMasks.x);
 
   outColor = vec4(litColor, 1.0);
-  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.85 * fogIdFade);
+  outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, 0.85, fogMasks.x);
   outEmissive = vec4(outGlow, 0.0);
 }

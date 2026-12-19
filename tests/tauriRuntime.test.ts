@@ -21,7 +21,15 @@ import {
   type DesktopUpdateProgress,
   type TauriGlobalLike,
 } from '../src/net/tauriRuntime.js';
-import { buildDesktopDownloadTarget, detectDesktopDownloadTarget } from '../src/net/desktopDownload.js';
+import {
+  DESKTOP_PLATFORM_ICONS,
+  RELEASE_LATEST_URL,
+  buildDesktopDownloadTarget,
+  detectDesktopDownloadTarget,
+} from '../src/net/desktopDownload.js';
+import { applyDesktopDownloadButton } from '../src/ui/bootSplash.js';
+import { applyDomTranslations, initI18n, setLocaleForTest } from '../src/i18n/index.js';
+import { createFakeElement } from './testDom.js';
 import { UpdateNoticeController } from '../src/ui/updateNotice.js';
 import { buildRoomInviteUrl } from '../src/ui/dialogs.js';
 import { P2PRoom } from '../src/net/p2p.js';
@@ -637,6 +645,7 @@ test('detectDesktopDownloadTarget resolves the shared installer for each OS and 
     },
   });
   assert.deepEqual(macArm, buildDesktopDownloadTarget('macos-arm64'));
+  assert.equal(macArm?.platform, 'macos');
   assert.equal(macArm?.url, 'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-arm64.dmg');
 
   const macIntelSafari = await detectDesktopDownloadTarget({
@@ -647,6 +656,7 @@ test('detectDesktopDownloadTarget resolves the shared installer for each OS and 
     webglRenderer: 'Intel(R) Iris(TM) Plus Graphics 655',
   });
   assert.equal(macIntelSafari?.target, 'macos-x64');
+  assert.equal(macIntelSafari?.platform, 'macos');
   assert.equal(
     macIntelSafari?.url,
     'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-macos-x64.dmg'
@@ -659,6 +669,7 @@ test('detectDesktopDownloadTarget resolves the shared installer for each OS and 
     userAgentData: null,
   });
   assert.equal(win?.target, 'windows-x64');
+  assert.equal(win?.platform, 'windows');
   assert.equal(
     win?.url,
     'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-windows-x64-setup.exe'
@@ -671,9 +682,123 @@ test('detectDesktopDownloadTarget resolves the shared installer for each OS and 
     userAgentData: null,
   });
   assert.equal(linux?.target, 'linux-x64');
+  assert.equal(linux?.platform, 'linux');
   assert.equal(
     linux?.url,
     'https://github.com/ccheney/malfuture/releases/latest/download/MALFUTURE-linux-x64.AppImage'
+  );
+});
+
+test('applyDesktopDownloadButton sets OS label, monochrome logo SVG, and preserves OS label across locale switches', async () => {
+  const makeLink = (id: string) => {
+    const link = createFakeElement('a', id);
+    link.hidden = true;
+    const svg = createFakeElement('svg');
+    const path = createFakeElement('path');
+    svg.appendChild(path);
+    const label = createFakeElement('span');
+    label.setAttribute('data-i18n', 'html.splash.downloadDesktopBtn');
+    label.textContent = 'Download Desktop App';
+    link.appendChild(svg);
+    link.appendChild(label);
+    return { link, svg, path, label };
+  };
+
+  try {
+    await initI18n({ locale: 'en', applyDom: false });
+
+    const root = createFakeElement('div');
+    const boot = makeLink('boot-desktop-download');
+    const lobby = makeLink('lobby-desktop-download');
+    root.appendChild(boot.link);
+    root.appendChild(lobby.link);
+
+    // 1. macOS -> Apple logo + "Download macOS App" on both splash and lobby buttons
+    const macTarget = buildDesktopDownloadTarget('macos-arm64');
+    applyDesktopDownloadButton(boot.link as never, macTarget);
+    applyDesktopDownloadButton(lobby.link as never, macTarget);
+    for (const item of [boot, lobby]) {
+      assert.equal(item.link.hidden, false);
+      assert.equal(item.link.href, macTarget.url);
+      assert.equal(item.link.getAttribute('download'), macTarget.filename);
+      assert.equal(item.link.getAttribute('data-desktop-platform'), 'macos');
+      assert.equal(item.label.textContent, 'Download macOS App');
+      assert.equal(item.label.getAttribute('data-i18n'), 'html.splash.downloadDesktopBtnMacos');
+      assert.equal(item.link.getAttribute('title'), 'Download MALFUTURE desktop app for macOS');
+      assert.equal(item.link.getAttribute('aria-label'), 'Download MALFUTURE desktop app for macOS');
+      assert.equal(item.svg.getAttribute('data-platform-icon'), 'macos');
+      assert.equal(item.svg.getAttribute('data-icon-style'), 'fill');
+      assert.equal(item.svg.getAttribute('fill'), 'currentColor');
+      assert.equal(item.svg.getAttribute('stroke'), null);
+      assert.equal(item.path.getAttribute('d'), DESKTOP_PLATFORM_ICONS.macos.pathD);
+      assert.equal(item.path.getAttribute('fill-rule'), null);
+    }
+
+    // 2. Switching locale after boot re-applies data-i18n WITHOUT reverting to generic "Desktop App"
+    await setLocaleForTest('ja');
+    applyDomTranslations(root as unknown as Element);
+    assert.equal(boot.label.textContent, 'macOS 版をダウンロード');
+    assert.equal(lobby.label.textContent, 'macOS 版をダウンロード');
+    assert.equal(boot.link.getAttribute('title'), 'macOS 向け MALFUTURE デスクトップ版をダウンロード');
+    assert.equal(lobby.link.getAttribute('aria-label'), 'macOS 向け MALFUTURE デスクトップ版をダウンロード');
+
+    await setLocaleForTest('ko');
+    applyDomTranslations(root as unknown as Element);
+    assert.equal(boot.label.textContent, 'macOS 앱 다운로드');
+    assert.equal(lobby.label.textContent, 'macOS 앱 다운로드');
+
+    // 3. Windows -> sharp 4-pane logo + "Download Windows App"
+    await setLocaleForTest('en');
+    const winTarget = buildDesktopDownloadTarget('windows-x64');
+    applyDesktopDownloadButton(boot.link as never, winTarget);
+    assert.equal(boot.label.textContent, 'Download Windows App');
+    assert.equal(boot.label.getAttribute('data-i18n'), 'html.splash.downloadDesktopBtnWindows');
+    assert.equal(boot.svg.getAttribute('data-platform-icon'), 'windows');
+    assert.equal(boot.svg.getAttribute('data-icon-style'), 'fill');
+    assert.equal(boot.path.getAttribute('d'), DESKTOP_PLATFORM_ICONS.windows.pathD);
+
+    // 4. Linux -> Tux penguin mark (evenodd) + "Download Linux App"
+    const linuxTarget = buildDesktopDownloadTarget('linux-x64');
+    applyDesktopDownloadButton(boot.link as never, linuxTarget);
+    assert.equal(boot.label.textContent, 'Download Linux App');
+    assert.equal(boot.label.getAttribute('data-i18n'), 'html.splash.downloadDesktopBtnLinux');
+    assert.equal(boot.svg.getAttribute('data-platform-icon'), 'linux');
+    assert.equal(boot.svg.getAttribute('data-icon-style'), 'fill');
+    assert.equal(boot.path.getAttribute('d'), DESKTOP_PLATFORM_ICONS.linux.pathD);
+    assert.equal(boot.path.getAttribute('fill-rule'), 'evenodd');
+
+    // 5. Fallback / generic OS -> download-tray stroke icon + "Download Desktop App"
+    applyDesktopDownloadButton(boot.link as never, null);
+    assert.equal(boot.link.hidden, true);
+    assert.equal(boot.link.href, RELEASE_LATEST_URL);
+    assert.equal(boot.link.getAttribute('download'), null);
+    assert.equal(boot.label.textContent, 'Download Desktop App');
+    assert.equal(boot.label.getAttribute('data-i18n'), 'html.splash.downloadDesktopBtn');
+    assert.equal(boot.svg.getAttribute('data-platform-icon'), 'generic');
+    assert.equal(boot.svg.getAttribute('data-icon-style'), 'stroke');
+    assert.equal(boot.svg.getAttribute('fill'), 'none');
+    assert.equal(boot.svg.getAttribute('stroke'), 'currentColor');
+    assert.equal(boot.path.getAttribute('d'), DESKTOP_PLATFORM_ICONS.generic.pathD);
+    assert.equal(boot.path.getAttribute('fill-rule'), null);
+  } finally {
+    await initI18n({ locale: 'en', applyDom: false });
+  }
+});
+
+test('HTML and CSS wire both desktop download buttons with platform SVG fill/stroke overrides and proper casing', () => {
+  const root = process.cwd();
+  const html = readFileSync(join(root, 'index.html'), 'utf8');
+  const loadingCss = readFileSync(join(root, 'styles/loading.css'), 'utf8');
+  const frontMenuCss = readFileSync(join(root, 'styles/hud/frontMenu.css'), 'utf8');
+
+  assert.match(html, /id="boot-desktop-download"[\s\S]*?data-platform-icon="generic"[\s\S]*?Download Desktop App/);
+  assert.match(html, /id="lobby-desktop-download"[\s\S]*?data-platform-icon="generic"[\s\S]*?Download Desktop App/);
+  assert.match(loadingCss, /\.boot-desktop-download\s*\{[\s\S]*?text-transform:\s*none;/);
+  assert.match(loadingCss, /\.boot-desktop-download\s+svg\[data-icon-style='fill'\]\s*\{[\s\S]*?fill:\s*currentColor;/);
+  assert.match(frontMenuCss, /\.fm-desktop-dl\s*\{[\s\S]*?text-transform:\s*none;/);
+  assert.match(
+    frontMenuCss,
+    /\.front-menu\s+\.fm-desktop-dl\s+svg\[data-icon-style='fill'\]\s*\{[\s\S]*?fill:\s*currentColor;[\s\S]*?stroke:\s*none;/
   );
 });
 

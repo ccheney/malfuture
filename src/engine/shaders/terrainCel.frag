@@ -101,8 +101,12 @@ void main() {
     vec3 fogBaked = bakedLight * mix(0.03, BAKED_NIGHT_GAIN, uWeatherNight) * introWaveFog;
     fogCloudCol += fogBaked * 0.10;
     cloudEmissive += fogBaked * 0.10;
+    // Allow tall raised rock cliff crests (vFlags.x == 2.0, y > 2.6) to preserve subtle ridge
+    // normal/depth so misty craggy cliff silhouettes loom through the 3D volumetric smoke.
+    bool isTallCliff = vFlags.x > 1.5 && vFlags.x < 2.5 && vWorldPos.y > 2.6;
+    float cliffPeek = isTallCliff ? smoothstep(2.6, 5.2, vWorldPos.y) * 0.72 : 0.0;
     outColor = vec4(clamp(fogCloudCol, 0.0, 1.0), 1.0);
-    outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
+    outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, 0.0, cliffPeek);
     outEmissive = vec4(cloudEmissive, 0.0);
     return;
   }
@@ -126,7 +130,7 @@ void main() {
       lit = mix(fog,lit,fogMasks.x);
     }
     outColor = vec4(clamp(lit,0.0,1.0),1.0);
-    outNormalDepthId = vec4(viewN.xy*0.5+0.5,linDepth,0.0);
+    outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, 0.0, fogMasks.x);
     outEmissive = vec4(cloud*(1.0-fogMasks.x),0.0);
     return;
   }
@@ -746,6 +750,6 @@ void main() {
   float terrainReflectMask = clamp(max(wetSurfaceReflect, waterMask * 0.32), 0.0, 0.90) * fogMasks.x;
   outColor = vec4(clamp(finalTerrain, 0.0, 1.0), 1.0);
   // objectId = 0.0 strictly for terrain so flat ground has zero Sobel zebra noise
-  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
+  outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, 0.0, fogMasks.x);
   outEmissive = vec4(finalEmissive, terrainReflectMask);
 }

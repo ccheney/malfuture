@@ -1321,6 +1321,8 @@ export const entityPassMethods = {
           ghostEntity.stealthed = false;
           ghostEntity._isFogGhost = true;
 
+          // Suppress animated blueprint scanlines on fogged construction ghosts (pass 1.0 to shader
+          // while preserving the frozen partial height scale from `computeBuildingScaleInto`).
           pushItem(
             ghostEntity,
             model as { parts: ModelPartLike[] },
@@ -1337,7 +1339,7 @@ export const entityPassMethods = {
             encodeObjectId(objCounter++),
             this._getEntityTeamColors(sim, ghostEntity),
             0,
-            buildProg,
+            1.0,
             0,
             0,
             0,

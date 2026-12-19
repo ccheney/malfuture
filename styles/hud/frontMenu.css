@@ -133,12 +133,38 @@
 
 .fm-desktop-dl {
   height: 30px;
-  padding: 0 10px;
-  font-size: 10px;
-  letter-spacing: 0.1em;
+  padding: 0 11px;
+  gap: 6px;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: none;
   text-decoration: none;
   color: var(--voltaic);
   border-color: rgba(44, 246, 255, 0.42);
+}
+
+.fm-desktop-dl:focus-visible {
+  color: #ffffff;
+}
+
+.front-menu .fm-desktop-dl svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  display: block;
+}
+
+.front-menu .fm-desktop-dl svg[data-icon-style='fill'] {
+  fill: currentColor;
+  stroke: none;
+}
+
+.front-menu .fm-desktop-dl svg[data-icon-style='stroke'] {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .fm-desktop-dl[hidden],

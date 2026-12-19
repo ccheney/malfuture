@@ -486,7 +486,7 @@ export class SearchlightController {
       const px = e.cand.x;
       const pz = e.cand.z;
       if (b && (px + 28 < b.minX || px - 28 > b.maxX || pz + 28 < b.minZ || pz - 28 > b.maxZ)) continue;
-      if (!input.isExplored(px, pz)) continue;
+      if (!input.isVisible(px, pz)) continue;
       const d2 = (px - camX) * (px - camX) + (pz - camZ) * (pz - camZ);
       let slot = this._orderPool[orderCursor];
       if (!slot) {

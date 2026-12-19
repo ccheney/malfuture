@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { test } from 'vite-plus/test';
 import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
+import { fxPrimitivesMethods } from '../src/engine/render/fxPrimitives.js';
 import { programsAndBuffersMethods } from '../src/engine/render/programsAndBuffers.js';
 import { BUILDINGS, POWERS, UNITS } from '../src/game/config.js';
 import { MUTATOR_DEFAULTS, MUTATOR_OPTIONS } from '../src/game/expansionConfig.js';
@@ -98,13 +99,20 @@ test('Pillar A: ground-plane fog masks have no canopy overhang and GPU smooth fa
   assert.equal(uploads.length, 1, 'uploads a tight dirty sub-rect');
   assert.ok(uploads[0].w < 16 && uploads[0].h < 16, 'dirty sub-rect is smaller than full grid');
   const midVal = gpu._fogDisplayPixels![(8 * 16 + 8) * 4];
+  const midSmoke = gpu._fogDisplayPixels![(8 * 16 + 8) * 4 + 1];
   assert.ok(midVal > 0 && midVal < 255, `intermediate fade byte expected (got ${midVal})`);
+  assert.ok(
+    midSmoke > 0 && midSmoke < midVal,
+    `slower smoky clearing channel G must trail visibility R (got G=${midSmoke}, R=${midVal})`
+  );
 
-  // Step until settled -> snaps cleanly and stops uploading
+  // Step until settled -> snaps both R and G cleanly and stops uploading
   for (let i = 0; i < 40; i++) {
     programsAndBuffersMethods._updateMapDataTextures.call(gpu as never, mockSim as never, 0.05, false);
   }
   assert.equal(gpu._fogDisplayPixels![(8 * 16 + 8) * 4], 255);
+  assert.equal(gpu._fogDisplayPixels![(8 * 16 + 8) * 4 + 1], 255);
+  assert.equal(gpu._fogFadeActive, false, 'both R and G fog channels settle cleanly');
   uploads.length = 0;
   programsAndBuffersMethods._updateMapDataTextures.call(gpu as never, mockSim as never, 0.05, false);
   assert.equal(uploads.length, 0, 'settled smooth fog performs zero GPU uploads');
@@ -344,4 +352,59 @@ test('Pillar E: Explored Map lobby mutator defaults off and explores terrain whi
 
   // Sanity: MAP_SIZE tile grid unchanged
   assert.equal(sim.fog.grid.length, MAP_SIZE * MAP_SIZE);
+});
+
+test('Pillar F: volumetric smoke shader masks shroud outlines and enemy construction FX requires live vision', () => {
+  const glsl = fs.readFileSync(path.resolve(process.cwd(), 'src/engine/shaders/commonLighting.glsl'), 'utf8');
+  assert.match(glsl, /float fogSmokeDeck\(/, 'domain-warped rolling smoke deck present');
+  assert.match(glsl, /const float FOG_BASE_Y\s*=/, 'multi-layer parallax base stratum present');
+  assert.match(glsl, /vec4 fogMaskedNormalDepth\(/, 'shroud cel-outline suppression helper present');
+  assert.match(glsl, /uCityGlowTex/, 'city neon underglow preserved');
+
+  // Enemy construction scaffolding FX must NOT render under FOG_EXPLORED, only under FOG_VISIBLE
+  const fog = new FogOfWar(32);
+  fog.grid.fill(FOG_EXPLORED);
+  let emitted = 0;
+  const ctx = {
+    ignoreFog: false,
+    _isFriendlyTeam: (_s: unknown, team: number) => team === 0,
+    _isWorldVisible: () => false,
+    _getFactionFxPalette: () => ({
+      primary: [0.2, 0.9, 1.0],
+      core: [0.8, 1.0, 1.0],
+      trail: [0.1, 0.6, 1.0],
+    }),
+    sampleTerrainHeight: () => 0,
+    _randP: () => 0.9,
+    _pushFxQuadRaw: () => {
+      emitted++;
+    },
+    _pushGroundLine: () => {
+      emitted++;
+    },
+    _pushVerticalColumn: () => {
+      emitted++;
+    },
+    _pushBillboardQuad: () => {
+      emitted++;
+    },
+  };
+  const mockSim = {
+    localTeam: 0,
+    fog,
+    teams: [{ faction: 'ironbloom' }, { faction: 'glassbone' }],
+    buildings: [
+      { id: 99, type: 'power', team: 1, hp: 500, tx: 10, tz: 10, w: 2, h: 2, x: 22, z: 22, buildProgress: 0.4 },
+    ],
+  };
+  const cam = { x: 22, y: 40, z: 45, targetX: 22, targetZ: 22 };
+  const bounds = { minX: 0, maxX: 64, minZ: 0, maxZ: 64 };
+
+  fxPrimitivesMethods._pushConstructionFx.call(ctx as never, mockSim as never, cam as never, 1.0, bounds);
+  assert.equal(emitted, 0, 'fogged enemy building under construction emits zero holographic scaffold FX');
+
+  // Once live vision reaches the footprint, construction FX renders normally
+  fog.revealCircle(11, 11, 3);
+  fxPrimitivesMethods._pushConstructionFx.call(ctx as never, mockSim as never, cam as never, 1.0, bounds);
+  assert.ok(emitted > 0, 'live-visible enemy building under construction renders scaffold FX');
 });

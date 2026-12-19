@@ -12,7 +12,7 @@ import { BUILDINGS } from '../../game/config.js';
 import { getStarshieldPositions } from '../../game/sim/buildingsAndPowers.js';
 import { LAUNCHPAD_STACK } from '../../game/launchpadStack.js';
 import { setStaticSampler } from '../gl.js';
-import { getRememberedSalvageNode, getRememberedScrapField } from '../../game/fogMemory.js';
+import { buildingFootprintVisible, getRememberedSalvageNode, getRememberedScrapField } from '../../game/fogMemory.js';
 import {
   isEnemySleeperHiddenToViewer,
   isEnemyUnitConcealedToViewer,
@@ -1268,7 +1268,17 @@ export const fxPrimitivesMethods = {
       const padMargin = Math.max(bwTiles, bhTiles) * TILE_SIZE + 4.0;
       if (wx + padMargin < fxMinX || wx - padMargin > fxMaxX || wz + padMargin < fxMinZ || wz - padMargin > fxMaxZ)
         continue;
-      if (!this._isFriendlyTeam(sim, bTeam) && !this._isBuildingExplored(sim, btx, btz, bwTiles, bhTiles)) continue;
+      const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+      const visSim = sim as unknown as VisibilitySimLike | null | undefined;
+      if (!this.ignoreFog && !this._isFriendlyTeam(sim, bTeam)) {
+        if (isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, false)) continue;
+        const footprintLive = sim?.fog
+          ? buildingFootprintVisible(sim.fog, { type: bType, tx: btx, tz: btz, w: bwTiles, h: bhTiles, x: wx, z: wz })
+          : this._isWorldVisible
+            ? this._isWorldVisible(sim, wx, wz)
+            : true;
+        if (!footprintLive) continue;
+      }
 
       const teamFaction = strVal(b.faction) || strVal(sim?.teams?.[bTeam]?.faction) || 'ironbloom';
       const fPal = this._getFactionFxPalette(teamFaction);

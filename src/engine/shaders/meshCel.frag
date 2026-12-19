@@ -39,25 +39,9 @@ uniform vec2 uFracture;
 
 void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
+  if (fogMasks.x < 0.008) discard;
   vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
-  if (fogMasks.x <= 0.0001) {
-    vec3 cloudEmissive = vec3(0.0);
-    vec3 litColor = sampleFogCloud(vWorldPos, cloudEmissive);
-    vec3 outGlow = cloudEmissive;
-    float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
-    litColor /= maxLit;
-    if (uHdrEnabled < 0.5) {
-      float maxGlow = max(1.0, max(outGlow.r, max(outGlow.g, outGlow.b)));
-      outGlow /= maxGlow;
-    } else {
-      outGlow = clamp(outGlow, vec3(0.0), vec3(2.6));
-    }
-    outColor = vec4(litColor, 1.0);
-    outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
-    outEmissive = vec4(outGlow, 0.0);
-    return;
-  }
 
   float fMask = vFlags.z;
   vec3 baseColor = vColor;
@@ -188,9 +172,7 @@ void main() {
     outGlow = clamp(outGlow, vec3(0.0), vec3(2.6));
   }
 
-  float fogIdFade = smoothstep(0.04, 0.25, fogMasks.x);
-
   outColor = vec4(litColor, 1.0);
-  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, uObjectId * fogIdFade);
+  outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, uObjectId, fogMasks.x);
   outEmissive = vec4(outGlow, 0.0);
 }

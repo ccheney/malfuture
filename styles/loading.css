@@ -521,19 +521,41 @@ body.in-lobby #app > *:not(#game-canvas) {
 .boot-desktop-download {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
+  gap: 6px;
   margin-left: 4px;
-  padding: 3px 9px;
+  padding: 4px 10px;
   font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
-  font-size: 9.5px;
+  font-size: 10px;
   font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
+  line-height: 1.2;
+  letter-spacing: 0.04em;
+  text-transform: none;
   text-decoration: none;
+  white-space: nowrap;
   color: #7ef9ff;
   background: rgba(12, 24, 38, 0.78);
   border: 1px solid rgba(44, 246, 255, 0.36);
   transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease, transform 120ms ease;
+}
+
+.boot-desktop-download svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  display: block;
+}
+
+.boot-desktop-download svg[data-icon-style='fill'] {
+  fill: currentColor;
+  stroke: none;
+}
+
+.boot-desktop-download svg[data-icon-style='stroke'] {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .boot-desktop-download[hidden],

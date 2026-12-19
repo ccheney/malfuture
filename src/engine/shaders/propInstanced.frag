@@ -30,7 +30,23 @@ layout(location = 2) out vec4 outEmissive;
 
 void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
-  if (fogMasks.x < 0.008) discard;
+  // Keep ground clutter, trees, and low structures hidden in unexplored fog, while letting tall neutral
+  // skyscrapers (y > 4.5) rise gradually out of the deep volumetric mist bed (base fully swallowed by fog).
+  bool isTallBuildingSilhouette =
+    fogMasks.x < 0.008 && vStyleIdx >= -0.5 && vFlags.z > 0.5 && vFlags.z < 2.5 && vWorldPos.y > 4.5;
+  if (fogMasks.x < 0.008 && !isTallBuildingSilhouette) discard;
+  if (isTallBuildingSilhouette) {
+    vec3 viewN = safeNormalize(vViewNormal);
+    float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
+    float peek = smoothstep(4.5, 9.5, vWorldPos.y);
+    float rim = max(dot(safeNormalize(vWorldNormal), uSunDir), 0.0);
+    vec3 silCol = mix(vec3(0.056, 0.068, 0.092), vec3(0.024, 0.032, 0.052), uWeatherNight)
+                + vec3(0.048, 0.056, 0.072) * rim * peek;
+    outColor = vec4(silCol, 1.0);
+    outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, 0.0, peek);
+    outEmissive = vec4(0.0);
+    return;
+  }
 
   if (vStyleIdx < -1.01) {
     // Screen-door canopy cutaway. Keep a few brush strokes of the tree
@@ -210,9 +226,8 @@ void main() {
 
   vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
-  float fogIdFade = smoothstep(0.16, 0.52, fogMasks.x);
 
   outColor = vec4(litColor, 1.0);
-  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId * fogIdFade);
+  outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, vObjectId, fogMasks.x);
   outEmissive = isDead ? vec4(0.0) : vec4(outGlow, 0.0);
 }

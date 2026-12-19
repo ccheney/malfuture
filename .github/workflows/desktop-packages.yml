@@ -74,7 +74,11 @@ jobs:
           set -euo pipefail
           cd "$RUNNER_TEMP"
           file="malfuture.${PLATFORM_KEY#macos-}"
-          zstd -dc --long=30 mac.tar.zst | tar -xf - SHA256SUMS "$file"
+          # Decompress before selective tar extraction so BSD tar closing early after arm64
+          # does not trigger SIGPIPE (`zstd: Broken pipe`) under `set -euo pipefail`.
+          zstd -d --long=30 -f mac.tar.zst -o mac.tar
+          tar -xf mac.tar SHA256SUMS "$file"
+          rm -f mac.tar
           grep -F "  $file" SHA256SUMS | shasum -a 256 --check
 
       - name: Setup Apple Developer ID signing & notarization

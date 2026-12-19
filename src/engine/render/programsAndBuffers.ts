@@ -1320,6 +1320,7 @@ export interface RendererContext
   cityGlowTex: WebGLTexture | null;
   cityGlowSize: number;
   _cityGlowPixels: Uint8Array;
+  smokeNoise3D?: WebGLTexture | null;
   snowTrackTex: WebGLTexture | null;
   snowTrackSize: number;
   bakedLightTex: WebGLTexture | null;
@@ -1330,6 +1331,7 @@ export interface RendererContext
   _rootPixels: Uint8Array;
   _fogPixels: Uint8Array;
   _fogDisplayFloat?: Float32Array | null;
+  _fogSmokeFloat?: Float32Array | null;
   _fogDisplayPixels?: Uint8Array | null;
   _fogFadeActive?: boolean;
   _fogFadeInitialized?: boolean;
@@ -1976,7 +1978,8 @@ function createHalfResHdrPingPongTargets(ctx: RendererContext, clampToEdge: bool
   return { fboA, fboB, texA, texB, width: bw, height: bh };
 }
 
-const FOG_REVEAL_RATE = 15.0; // ~0.20s to 95% reveal
+const FOG_REVEAL_RATE = 15.0; // ~0.20s to 95% tactical visibility (R channel)
+const FOG_SMOKE_CLEAR_RATE = 3.2; // ~0.95s billowing & whipping smoke dissipation trail (G channel)
 const FOG_FADE_RATE = 8.0; // ~0.375s to 95% fade to explored
 const FOG_SNAP_EPS = 0.6; // snap cleanly within < 0.6 byte units so uploads stop
 const _fogSnapRect: GroundDirtyRect = { x0: 0, z0: 0, x1: 0, z1: 0 };
@@ -1985,11 +1988,18 @@ const _fogUploadRect: GroundDirtyRect = { x0: 0, z0: 0, x1: 0, z1: 0 };
 function ensureFogDisplayBuffers(
   ctx: RendererContext,
   total: number
-): { floatBuf: Float32Array; pixelBuf: Uint8Array } {
+): { floatBuf: Float32Array; smokeBuf: Float32Array; pixelBuf: Uint8Array } {
   let floatBuf = ctx._fogDisplayFloat;
   if (!floatBuf || floatBuf.length !== total) {
     floatBuf = new Float32Array(total);
     ctx._fogDisplayFloat = floatBuf;
+    ctx._fogFadeInitialized = false;
+    ctx._fogFadeActive = false;
+  }
+  let smokeBuf = ctx._fogSmokeFloat;
+  if (!smokeBuf || smokeBuf.length !== total) {
+    smokeBuf = new Float32Array(total);
+    ctx._fogSmokeFloat = smokeBuf;
     ctx._fogFadeInitialized = false;
     ctx._fogFadeActive = false;
   }
@@ -2003,11 +2013,12 @@ function ensureFogDisplayBuffers(
     ctx._fogFadeInitialized = false;
     ctx._fogFadeActive = false;
   }
-  return { floatBuf, pixelBuf };
+  return { floatBuf, smokeBuf, pixelBuf };
 }
 
 function syncFogDisplayFromTexData(
   floatBuf: Float32Array,
+  smokeBuf: Float32Array,
   pixelBuf: Uint8Array,
   texData: Uint8Array,
   size: number,
@@ -2024,6 +2035,7 @@ function syncFogDisplayFromTexData(
       const p = idx * 4;
       const v = texData[p];
       floatBuf[idx] = v;
+      smokeBuf[idx] = v;
       pixelBuf[p] = v;
       pixelBuf[p + 1] = v;
       pixelBuf[p + 2] = v;
@@ -2659,7 +2671,7 @@ export const programsAndBuffersMethods = {
       } else if (!fogDirty && this._fogFadeActive && clampedDt <= 0 && !isReducedMotion) {
         // Paused mid-fade with unchanged sim fog: keep display buffer frozen with zero GPU uploads.
       } else {
-        const { floatBuf, pixelBuf } = ensureFogDisplayBuffers(this, total);
+        const { floatBuf, smokeBuf, pixelBuf } = ensureFogDisplayBuffers(this, total);
         const incomingRect = fogDirty ? nextMapRect(fogChanges, this._lastFogRef, this._lastFogVersion) : null;
         const syncImmediate = fogRefChanged || !this._fogFadeInitialized || isReducedMotion || clampedDt <= 0;
 
@@ -2684,13 +2696,14 @@ export const programsAndBuffersMethods = {
               snapRect = _fogSnapRect;
             }
             uploadMapRect(this, this.fogTex, texData, size, snapRect);
-            syncFogDisplayFromTexData(floatBuf, pixelBuf, texData, size, snapRect);
+            syncFogDisplayFromTexData(floatBuf, smokeBuf, pixelBuf, texData, size, snapRect);
           } else if (validFogArr) {
             for (let i = 0; i < total; i++) {
               const f = validFogArr[i];
               const val = f >= 2 ? 255 : f === 1 ? 115 : 0;
               const p = i * 4;
               floatBuf[i] = val;
+              smokeBuf[i] = val;
               pixelBuf[p] = val;
               pixelBuf[p + 1] = val;
               pixelBuf[p + 2] = val;
@@ -2742,6 +2755,7 @@ export const programsAndBuffersMethods = {
           scanMaxZ = Math.min(size - 1, scanMaxZ);
 
           const alphaUp = 1 - Math.exp(-clampedDt * FOG_REVEAL_RATE);
+          const alphaSmokeUp = 1 - Math.exp(-clampedDt * FOG_SMOKE_CLEAR_RATE);
           const alphaDown = 1 - Math.exp(-clampedDt * FOG_FADE_RATE);
           let nextActMinX = size;
           let nextActMinZ = size;
@@ -2759,7 +2773,8 @@ export const programsAndBuffersMethods = {
               const p = idx * 4;
               const target = texData ? texData[p] : validFogArr![idx] >= 2 ? 255 : validFogArr![idx] === 1 ? 115 : 0;
               const cur = floatBuf[idx];
-              if (cur === target) continue;
+              const curSmoke = smokeBuf[idx];
+              if (cur === target && curSmoke === target) continue;
 
               const diff = target - cur;
               let next: number;
@@ -2774,7 +2789,20 @@ export const programsAndBuffersMethods = {
               }
               floatBuf[idx] = next;
 
-              if (next !== target) {
+              const smokeDiff = target - curSmoke;
+              let nextSmoke: number;
+              if (Math.abs(smokeDiff) < FOG_SNAP_EPS) {
+                nextSmoke = target;
+              } else {
+                const sRate = smokeDiff > 0 ? alphaSmokeUp : alphaDown;
+                nextSmoke = curSmoke + smokeDiff * sRate;
+                if (Math.abs(target - nextSmoke) < FOG_SNAP_EPS) {
+                  nextSmoke = target;
+                }
+              }
+              smokeBuf[idx] = nextSmoke;
+
+              if (next !== target || nextSmoke !== target) {
                 if (x < nextActMinX) nextActMinX = x;
                 if (x > nextActMaxX) nextActMaxX = x;
                 if (z < nextActMinZ) nextActMinZ = z;
@@ -2782,9 +2810,10 @@ export const programsAndBuffersMethods = {
               }
 
               const nextByte = next === target ? target : Math.round(next);
-              if (pixelBuf[p] !== nextByte) {
+              const nextSmokeByte = nextSmoke === target ? target : Math.round(nextSmoke);
+              if (pixelBuf[p] !== nextByte || pixelBuf[p + 1] !== nextSmokeByte) {
                 pixelBuf[p] = nextByte;
-                pixelBuf[p + 1] = nextByte;
+                pixelBuf[p + 1] = nextSmokeByte;
                 pixelBuf[p + 2] = nextByte;
                 pixelBuf[p + 3] = 255;
                 if (x < upMinX) upMinX = x;

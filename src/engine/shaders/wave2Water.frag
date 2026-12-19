@@ -57,7 +57,7 @@ void main() {
     vec3 cloudEmissive = vec3(0.0);
     vec3 fogCloudCol = sampleFogCloud(vWorldPos, cloudEmissive);
     outColor = vec4(clamp(fogCloudCol, 0.0, 1.0), 1.0);
-    outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
+    outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, 0.0, 0.0);
     outEmissive = vec4(cloudEmissive, 0.0);
     return;
   }
@@ -142,6 +142,6 @@ void main() {
   vec3 waterGlow = (bio + foamCol * froth * 0.14) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
   waterGlow += cloudEmissive * (1.0 - fogMasks.x);
   outColor = vec4(clamp(waterCol, 0.0, 1.0), 1.0);
-  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, 0.0);
+  outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, 0.0, fogMasks.x);
   outEmissive = vec4(waterGlow, 0.58 * fogMasks.x);
 }

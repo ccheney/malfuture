@@ -1309,14 +1309,14 @@ test('Searchlights: a tracking light follows a visible unit, holds, then resumes
   assert.ok(angDiff(ctl.beams[0].angle, a1) > 0.01, 'the beam moves again');
 });
 
-test('Searchlights: pools only light visible ground, unexplored lamps stay dark, and the gather adds pools', async () => {
+test('Searchlights: beams and pools only render on live-visible ground, stay dark under fog, and the gather adds pools', async () => {
   const { SearchlightController } = await import('../src/engine/render/searchlights.js');
   const props = searchlightProps(6);
   const ctl = new SearchlightController();
   ctl.step(searchlightStepInput({ props, isVisible: () => false }));
-  assert.ok(ctl.beams.length > 0);
+  assert.equal(ctl.beams.length, 0, 'no rotating beam on explored-only fogged ground');
   assert.equal(ctl.poolLights.length, 0, 'no pool light in fogged ground');
-  ctl.step(searchlightStepInput({ props, isExplored: () => false }));
+  ctl.step(searchlightStepInput({ props, isExplored: () => false, isVisible: () => false }));
   assert.equal(ctl.beams.length, 0, 'lamps on unexplored tiles are not drawn');
   ctl.step(searchlightStepInput({ props, night: 0 }));
   const dayPool = ctl.poolLights[0].intensity;

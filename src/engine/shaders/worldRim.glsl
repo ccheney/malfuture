@@ -54,7 +54,7 @@ void shadeWorldRim(vec3 viewN, float depth) {
     glow += cloud * ((1.0 - fog.x) * (1.0 - buried));
   }
   outColor = vec4(clamp(color, 0.0, 1.0), 1.0);
-  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, depth, 0.0);
+  outNormalDepthId = fogMaskedNormalDepth(viewN, depth, vWorldPos, 0.0, max(fog.x, buried));
   outEmissive = vec4(glow, 0.0);
 }
 

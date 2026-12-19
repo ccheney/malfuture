@@ -32,6 +32,7 @@ import {
   type CompileProgramsAsyncOptions,
 } from './gl.js';
 import { createProceduralTextures, createMapDataTexture, refreshMapTextureMipmaps } from './proceduralTextures.js';
+import { createSmokeNoise3DTexture } from './render/fogSmoke3D.js';
 import { ExpansionRenderer } from './expansionRenderer.js';
 import { Wave2Renderer } from './wave2Renderer.js';
 import { HtmlSignageAtlas, type SignageState } from './htmlSignageAtlas.js';
@@ -297,6 +298,7 @@ export class ComicRenderer {
   cityGlowSize: number;
   cityGlowTex: WebGLTexture | null;
   _cityGlowPixels: Uint8Array;
+  smokeNoise3D: WebGLTexture | null;
   snowTrackSize: number;
   snowTrackTex: WebGLTexture | null;
   _lastSnowTrackVersion: number;
@@ -312,6 +314,7 @@ export class ComicRenderer {
   _rootPixels: Uint8Array;
   _fogPixels: Uint8Array;
   _fogDisplayFloat: Float32Array | null;
+  _fogSmokeFloat: Float32Array | null;
   _fogDisplayPixels: Uint8Array | null;
   _fogFadeActive!: boolean;
   _fogFadeInitialized!: boolean;
@@ -523,6 +526,7 @@ export class ComicRenderer {
       this._cityGlowPixels[i * 4 + 3] = 255;
     }
     this._uploadMapTex(this.cityGlowTex, this._cityGlowPixels, this.cityGlowSize, this.cityGlowSize);
+    this.smokeNoise3D = createSmokeNoise3DTexture(gl);
     this.snowTrackSize = 256;
     this.snowTrackTex = createSnowTrackTextureFor(this);
     this._lastSnowTrackVersion = -1;
@@ -545,6 +549,7 @@ export class ComicRenderer {
     this._rootPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._fogPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._fogDisplayFloat = null;
+    this._fogSmokeFloat = null;
     this._fogDisplayPixels = null;
     this._biomePixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._roadPixels = new Uint8Array(MAP_SIZE * 2 * MAP_SIZE * 2 * 4);
@@ -1013,6 +1018,7 @@ export class ComicRenderer {
     createMapDataTexturesFor(this, size);
     this.cityGlowTex = createMapDataTexture(gl, this.cityGlowSize, this.cityGlowSize, gl.LINEAR);
     this._uploadMapTex(this.cityGlowTex, this._cityGlowPixels, this.cityGlowSize, this.cityGlowSize);
+    this.smokeNoise3D = createSmokeNoise3DTexture(gl);
     if (!this.groundLayers) {
       this.groundLayers = createGroundLayersState(GROUND_LAYER_SIZE, DECAL_ATLAS_SIZE);
     }
@@ -1633,6 +1639,7 @@ export class ComicRenderer {
     if (this.roadTex) gl.deleteTexture(this.roadTex);
     if (this.influenceTex) gl.deleteTexture(this.influenceTex);
     if (this.cityGlowTex) gl.deleteTexture(this.cityGlowTex);
+    if (this.smokeNoise3D) gl.deleteTexture(this.smokeNoise3D);
     if (this.snowTrackTex) gl.deleteTexture(this.snowTrackTex);
     if (this.bakedLightTex) gl.deleteTexture(this.bakedLightTex);
     if (this.decalMapTex) gl.deleteTexture(this.decalMapTex);

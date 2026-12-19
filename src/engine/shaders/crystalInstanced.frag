@@ -21,7 +21,6 @@ layout(location = 2) out vec4 outEmissive;
 void main() {
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   if (fogMasks.x < 0.008) discard;
-  float fogIdFade = smoothstep(0.04, 0.25, fogMasks.x);
 
   vec3 N = safeNormalize(vWorldNormal);
   vec3 L = uSunDir;
@@ -38,9 +37,8 @@ void main() {
     vec3 rockCloudEmissive = vec3(0.0);
     vec3 rockCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, rockCloudEmissive) : vec3(0.0);
     baseLit = mix(rockCloudCol, baseLit, fogMasks.x);
-    float edgeId = (vLocalY > 0.36 ? vObjectId : 0.0) * fogIdFade;
     outColor = vec4(clamp(baseLit, 0.0, 1.0), 1.0);
-    outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, edgeId);
+    outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, vLocalY > 0.36 ? vObjectId : 0.0, fogMasks.x);
     outEmissive = vec4(rockCloudEmissive * (1.0 - fogMasks.x), 0.0);
     return;
   }
@@ -109,6 +107,6 @@ void main() {
   }
 
   outColor = vec4(litColor, 1.0);
-  outNormalDepthId = vec4(viewN.xy * 0.5 + 0.5, linDepth, vObjectId * fogIdFade);
+  outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, vObjectId, fogMasks.x);
   outEmissive = vec4(glow, 0.0);
 }

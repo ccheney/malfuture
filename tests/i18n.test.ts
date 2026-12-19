@@ -673,6 +673,41 @@ test('hard lore invariants stay verbatim across all 8 launch locales', async () 
   }
 });
 
+test('OS-specific desktop download labels and tooltips preserve exact platform brand names across all 8 locales', async () => {
+  for (const loc of SUPPORTED_LOCALES) {
+    const cat = await loadLocaleCatalog(loc);
+    assert.ok(cat['html.splash.downloadDesktopBtn'].trim().length > 0, `${loc} missing generic desktop download label`);
+    assert.ok(
+      cat['html.splash.downloadDesktopBtnMacos'].includes('macOS'),
+      `${loc} macOS download label must include macOS`
+    );
+    assert.ok(
+      cat['html.splash.downloadDesktopBtnWindows'].includes('Windows'),
+      `${loc} Windows download label must include Windows`
+    );
+    assert.ok(
+      cat['html.splash.downloadDesktopBtnLinux'].includes('Linux'),
+      `${loc} Linux download label must include Linux`
+    );
+    assert.ok(
+      cat['html.splash.downloadDesktopTitleMacos'].includes('macOS'),
+      `${loc} macOS download tooltip must include macOS`
+    );
+    assert.ok(
+      cat['html.splash.downloadDesktopTitleWindows'].includes('Windows'),
+      `${loc} Windows download tooltip must include Windows`
+    );
+    assert.ok(
+      cat['html.splash.downloadDesktopTitleLinux'].includes('Linux'),
+      `${loc} Linux download tooltip must include Linux`
+    );
+    assert.ok(
+      cat['html.splash.downloadDesktopTitleGeneric'].includes('MALFUTURE'),
+      `${loc} generic download tooltip must include MALFUTURE`
+    );
+  }
+});
+
 test('voice batch splitter resets PTS via atrim+asetpts before afade and all 8 locales ship audible voice clips', () => {
   const rootDir = resolve(import.meta.dirname, '..');
   const splitSrc = readFileSync(join(rootDir, 'tools/split-voice-batch.mjs'), 'utf8');

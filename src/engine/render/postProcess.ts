@@ -5,6 +5,7 @@
 
 import { clamp } from '../math.js';
 import { setStaticSampler } from '../gl.js';
+import { createSmokeNoise3DTexture } from './fogSmoke3D.js';
 import type { CameraLike, RendererContext } from './programsAndBuffers.js';
 
 interface ImpactFrameState {
@@ -280,6 +281,43 @@ export const postProcessMethods = {
       gl.activeTexture(gl.TEXTURE4);
       gl.bindTexture(gl.TEXTURE_2D, this.rtgi?.texA ?? gb.rt2);
       setStaticSampler(gl, prog, 'uRayTraceTex', u.uRayTraceTex, 4);
+    }
+    if (u.uFogTex) {
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D, this.fogTex ?? gb.rt2);
+      setStaticSampler(gl, prog, 'uFogTex', u.uFogTex, 5);
+    }
+    if (u.uCityGlowTex) {
+      gl.activeTexture(gl.TEXTURE6);
+      gl.bindTexture(gl.TEXTURE_2D, this.cityGlowTex ?? gb.rt2);
+      setStaticSampler(gl, prog, 'uCityGlowTex', u.uCityGlowTex, 6);
+    }
+    if (u.uSmokeNoise3D) {
+      if (!this.smokeNoise3D && typeof gl.texImage3D === 'function') {
+        this.smokeNoise3D = createSmokeNoise3DTexture(gl);
+      }
+      gl.activeTexture(gl.TEXTURE7);
+      if (gl.TEXTURE_3D) {
+        gl.bindTexture(gl.TEXTURE_3D, this.smokeNoise3D ?? null);
+      }
+      setStaticSampler(gl, prog, 'uSmokeNoise3D', u.uSmokeNoise3D, 7);
+    }
+    if (u.uHeightFieldTex) {
+      gl.activeTexture(gl.TEXTURE8);
+      gl.bindTexture(gl.TEXTURE_2D, this.heightFieldTex ?? gb.rt2);
+      setStaticSampler(gl, prog, 'uHeightFieldTex', u.uHeightFieldTex, 8);
+    }
+    if (u.uHasHeightField) {
+      gl.uniform1f(u.uHasHeightField, this.heightFieldTex ? 1.0 : 0.0);
+    }
+    if (u.uInvViewProj && camera?.invViewProj) {
+      gl.uniformMatrix4fv(u.uInvViewProj, false, camera.invViewProj);
+    }
+    const volFogActive = Boolean(
+      this.fogTex && !this.ignoreFog && camera?.invViewProj && this.smokeNoise3D && (this.perfRelief?.level ?? 0) < 4
+    );
+    if (u.uVolFogActive) {
+      gl.uniform1f(u.uVolFogActive, volFogActive ? 1.0 : 0.0);
     }
 
     gl.uniform2f(u.uResolution, this.width, this.height);

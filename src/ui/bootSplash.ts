@@ -11,7 +11,14 @@ import { getLocalizedMapName, getLocalizedThemeDesc, getLocalizedThemeName } fro
 import { t } from '../i18n/format.js';
 import { resolveMapTheme } from '../game/map/mapThemes.js';
 import type { GameModeId, MapTheme, SiegePortalDef } from '../game/types.js';
-import { detectDesktopDownloadTarget } from '../net/desktopDownload.js';
+import {
+  RELEASE_LATEST_URL,
+  detectDesktopDownloadTarget,
+  getDesktopDownloadCopySpec,
+  getDesktopPlatformIconSpec,
+  type DesktopDownloadTarget,
+  type DesktopIconPlatform,
+} from '../net/desktopDownload.js';
 import { detectWebCryptoPqcSupport } from '../net/pqc.js';
 import {
   drawWorldGraphDiagram,
@@ -93,6 +100,84 @@ interface MistStreak {
   speed: number;
   alpha: number;
   tint: string;
+}
+
+export interface DesktopDownloadLinkLike {
+  href: string;
+  hidden: boolean | string;
+  setAttribute(name: string, value: string): void;
+  removeAttribute?(name: string): void;
+  querySelector?(selector: string): Element | null;
+}
+
+/**
+ * Updates a desktop download link (`#boot-desktop-download` or `#lobby-desktop-download`) with the
+ * matching OS installer URL, monochrome platform logo SVG, and OS-specific `data-i18n*` keys so
+ * subsequent locale changes keep the platform-specific label and tooltip instead of reverting.
+ */
+export function applyDesktopDownloadButton(
+  link: DesktopDownloadLinkLike,
+  target: DesktopDownloadTarget | null,
+  opts: { revealFallback?: boolean } = {}
+): void {
+  const platform: DesktopIconPlatform = target?.platform ?? 'generic';
+  const copy = getDesktopDownloadCopySpec(target?.platform ?? null);
+  const icon = getDesktopPlatformIconSpec(platform);
+  const labelText = t(copy.buttonKey, undefined, copy.buttonFallback);
+  const tipText = t(copy.titleKey, undefined, copy.titleFallback);
+
+  if (target) {
+    link.href = target.url;
+    link.setAttribute('download', target.filename);
+  } else {
+    link.href = RELEASE_LATEST_URL;
+    link.removeAttribute?.('download');
+  }
+
+  link.setAttribute('data-desktop-platform', platform);
+  link.setAttribute('data-i18n-title', copy.titleKey);
+  link.setAttribute('data-i18n-aria', copy.titleKey);
+  link.setAttribute('title', tipText);
+  link.setAttribute('aria-label', tipText);
+
+  const labelEl =
+    typeof link.querySelector === 'function' ? (link.querySelector('[data-i18n]') ?? link.querySelector('span')) : null;
+  if (labelEl) {
+    labelEl.setAttribute('data-i18n', copy.buttonKey);
+    labelEl.textContent = labelText;
+  }
+
+  const svgEl = typeof link.querySelector === 'function' ? link.querySelector('svg') : null;
+  if (svgEl) {
+    svgEl.setAttribute('viewBox', icon.viewBox);
+    svgEl.setAttribute('data-platform-icon', icon.platform);
+    svgEl.setAttribute('data-icon-style', icon.style);
+    if (icon.style === 'fill') {
+      svgEl.setAttribute('fill', 'currentColor');
+      svgEl.removeAttribute('stroke');
+      svgEl.removeAttribute('stroke-width');
+      svgEl.removeAttribute('stroke-linecap');
+      svgEl.removeAttribute('stroke-linejoin');
+    } else {
+      svgEl.setAttribute('fill', 'none');
+      svgEl.setAttribute('stroke', 'currentColor');
+      svgEl.setAttribute('stroke-width', icon.strokeWidth ?? '1.6');
+      svgEl.setAttribute('stroke-linecap', 'round');
+      svgEl.setAttribute('stroke-linejoin', 'round');
+    }
+
+    const pathEl = typeof svgEl.querySelector === 'function' ? svgEl.querySelector('path') : null;
+    if (pathEl) {
+      pathEl.setAttribute('d', icon.pathD);
+      if (icon.fillRule) {
+        pathEl.setAttribute('fill-rule', icon.fillRule);
+      } else {
+        pathEl.removeAttribute('fill-rule');
+      }
+    }
+  }
+
+  link.hidden = !target && !opts.revealFallback;
 }
 
 export class BootSplashController {
@@ -205,17 +290,8 @@ export class BootSplashController {
       if (downloadEls.length > 0) {
         void detectDesktopDownloadTarget().then((target) => {
           if (!target) return;
-          const tip = t(
-            'html.splash.downloadDesktopTitle',
-            { platform: target.platformLabel },
-            `Download MALFUTURE desktop app for ${target.platformLabel}`
-          );
           for (const link of downloadEls) {
-            link.href = target.url;
-            link.setAttribute('download', target.filename);
-            link.setAttribute('title', tip);
-            link.setAttribute('aria-label', tip);
-            link.hidden = false;
+            applyDesktopDownloadButton(link, target);
           }
         });
       }

@@ -1648,20 +1648,8 @@ export abstract class SubRendererBase<
     emitFxGroundSquare(this._pushFxQuadRaw, cx, cy, cz, radius, col, emissive, alpha, mode, skipDepth, paramY, paramZ);
   }
 
-  _pushBillboard(
-    cx: number,
-    cy: number,
-    cz: number,
-    hw: number,
-    hh: number,
-    camera: SubRendererCameraLike | null,
-    col: SubRgbColor,
-    emissive: number,
-    alpha: number,
-    mode: number,
-    skipDepth = 0
-  ): void {
-    emitFxBillboard(this._pushFxQuadRaw, cx, cy, cz, hw, hh, camera, col, emissive, alpha, mode, skipDepth);
+  _pushBillboard(...args: Parameters<typeof emitFxBillboard> extends [unknown, ...infer Rest] ? Rest : never): void {
+    emitFxBillboard(this._pushFxQuadRaw, ...args);
   }
 
   _pushVerticalColumn(
