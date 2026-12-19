@@ -1386,9 +1386,11 @@ test('Decal atlas: every lookup uses textureGrad with gradients from the continu
   const { compileShader } = await loadVerifyShaders();
   const main = TERRAIN_CEL_FS.slice(TERRAIN_CEL_FS.indexOf('void main()'));
   // Derivatives come first, in uniform control flow, before any early return.
-  const dIdx = main.indexOf('vec2 worldDx = dFdx(vWorldPos.xz);');
+  const dIdx = main.indexOf('vec3 worldPosDx = dFdx(vWorldPos);');
   assert.ok(dIdx > 0 && dIdx < main.indexOf('return;'), 'world derivatives are taken before the first return');
-  assert.ok(main.includes('vec2 worldDy = dFdy(vWorldPos.xz);'));
+  assert.ok(main.includes('vec3 worldPosDy = dFdy(vWorldPos);'));
+  assert.ok(main.includes('vec2 worldDx = worldPosDx.xz;'));
+  assert.ok(main.includes('vec2 worldDy = worldPosDy.xz;'));
   // No plain texture() on the atlas: the fract() wrap and the NEAREST per-cell decal centres jump, and an
   // implicit derivative across that jump picks the coarsest mip (stray atlas texels around decal edges).
   assert.equal(/texture\(\s*uDecalAtlasTex/.test(TERRAIN_CEL_FS), false, 'no implicit-derivative atlas lookups');

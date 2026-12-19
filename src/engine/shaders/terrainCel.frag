@@ -61,13 +61,16 @@ float decalLocalY(float relX, float relZ, float yaw) {
 
 void main() {
   // Screen derivatives of the continuous world position, taken in uniform control flow. Decal atlas lookups
-  // build their gradients from these, so the fract() wrap and the per-cell decal centres never pick a coarse mip.
-  vec2 worldDx = dFdx(vWorldPos.xz);
-  vec2 worldDy = dFdy(vWorldPos.xz);
+  // and flat homeworld facets build their gradients from these (avoiding undefined derivatives in divergent
+  // branches, which also triggers a fatal AGXCompilerCore crash on Apple M5 / Metal 4).
+  vec3 worldPosDx = dFdx(vWorldPos);
+  vec3 worldPosDy = dFdy(vWorldPos);
+  vec2 worldDx = worldPosDx.xz;
+  vec2 worldDy = worldPosDy.xz;
   vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
   if(vFlags.x<=-7.0){
-    shadeHomeworld(viewN);
+    shadeHomeworld(viewN, worldPosDx, worldPosDy);
     return;
   }
   if(vFlags.x == -5.0){
@@ -727,7 +730,7 @@ void main() {
     float distToPlace = length(vWorldPos.xz - uPlacementCenter);
     float gridFade = 1.0 - smoothstep(6.0, 13.0, distToPlace);
     vec2 uv = vWorldPos.xz * 0.5;
-    vec2 d = abs(fract(uv - 0.5) - 0.5) / max(fwidth(uv), vec2(0.0001));
+    vec2 d = abs(fract(uv - 0.5) - 0.5) / max((abs(worldDx) + abs(worldDy)) * 0.5, vec2(0.0001));
     float lines = 1.0-smoothstep(0.28,1.05,min(d.x,d.y));
     float nodes = 1.0-smoothstep(1.0,2.2,max(d.x,d.y));
     float hint = (lines*.46+nodes*.38)*gridFade*fogMasks.x;
