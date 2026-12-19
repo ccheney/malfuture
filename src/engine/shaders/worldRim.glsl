@@ -60,7 +60,7 @@ void shadeWorldRim(vec3 viewN, float depth) {
 
 // The parent world and all of its broken interior are a separate mesh.
 // Their lighting is fixed in space, independent of the playable area's sun.
-void shadeHomeworld(vec3 viewN){
+void shadeHomeworld(vec3 viewN, vec3 worldPosDx, vec3 worldPosDy){
   vec3 n=normalize(vWorldNormal);
   bool garden=uSolarpunkMode>.5;
   vec3 sun=normalize(garden?vec3(-.56,.78,-.33):vec3(-.58,.34,-.64));
@@ -132,7 +132,7 @@ void shadeHomeworld(vec3 viewN){
     color=mix(color,vec3(.247,.235,.221),horizon*horizon*(.04+.63*daylight));
   }else if(vFlags.x == -11.0){
     // Tangential tower neighborhoods stand clear of the excavated pole.
-    vec3 face = safeNormalize(cross(dFdx(p),dFdy(p)));
+    vec3 face = safeNormalize(cross(worldPosDx, worldPosDy));
     float top = smoothstep(.73,.94,dot(face,n));
     float room = vUv.x/vUv.y;
     float side = dot(face,sun);
@@ -190,7 +190,7 @@ void shadeHomeworld(vec3 viewN){
     }
     color+=glow;
   }else{
-    if(vFlags.x == -9.0)light=dot(safeNormalize(cross(dFdx(p),dFdy(p))),sun);
+    if(vFlags.x == -9.0)light=dot(safeNormalize(cross(worldPosDx, worldPosDy)),sun);
     color=vColor*(.313+max(0.,light)*.887)+vec3(.022,.027,.041);
     if(vFlags.x == -9.0 && vFlags.y<.01){
       float window=(1.-smoothstep(.017,.07,abs(fract(p.y*.23)-.53)));

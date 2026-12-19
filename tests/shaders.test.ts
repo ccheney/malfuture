@@ -915,3 +915,28 @@ test('#221: Bloom texelSize/unit Rákos passes, half-res GBuffer offset, HDR sub
   }
   assert.ok(maxRowDiff <= 8, `panelInkTex top/bottom alpha seam too large: ${maxRowDiff}`);
 });
+
+test('terrainCel.frag keeps all screen-space derivatives in uniform control flow (Apple M5 / Metal 4 AGX safety)', () => {
+  const { TERRAIN_CEL_FS } = shaderExports;
+  const stripComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+  const code = stripComments(TERRAIN_CEL_FS);
+  const mainStart = code.indexOf('void main()');
+  assert.ok(mainStart > 0, 'terrainCel.frag must define void main()');
+
+  const beforeMain = code.slice(0, mainStart);
+  assert.equal(
+    /\b(dFdx|dFdy|fwidth)\s*\(/.test(beforeMain),
+    false,
+    'Helper functions included by terrainCel.frag (such as shadeHomeworld/shadeWorldRim) must not call dFdx/dFdy/fwidth inside divergent branches'
+  );
+
+  const mainBody = code.slice(mainStart);
+  const firstBranch = mainBody.search(/\bif\s*\(/);
+  assert.ok(firstBranch > 0, 'terrainCel.frag main() should contain branches');
+  const afterFirstBranch = mainBody.slice(firstBranch);
+  assert.equal(
+    /\b(dFdx|dFdy|fwidth)\s*\(/.test(afterFirstBranch),
+    false,
+    'terrainCel.frag must hoist all dFdx/dFdy/fwidth calls above the first branch in main()'
+  );
+});
