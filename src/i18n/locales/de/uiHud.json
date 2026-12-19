@@ -585,6 +585,8 @@
   "uiHud.mutators.cachesSub": "Häufigkeit von Bergungskisten in Sektoren",
   "uiHud.mutators.diplomacySub": "Haltungen & Kopfgelder unter Spielern",
   "uiHud.mutators.disastersSub": "Orbitalabstürze & seismische Ereignisse",
+  "uiHud.mutators.exploredMapLabel": "Erkundete Karte",
+  "uiHud.mutators.exploredMapSub": "Gelände & Ressourcen erkundet; Feinde bleiben verborgen",
   "uiHud.mutators.matchRules": "Matchregeln",
   "uiHud.mutators.mode.chaos": "CHAOS",
   "uiHud.mutators.mode.off": "AUS",

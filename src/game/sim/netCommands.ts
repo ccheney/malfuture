@@ -750,6 +750,7 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
     orbitalSat: deltaSnap.orbitalSat !== undefined ? deltaSnap.orbitalSat : baseSnap.orbitalSat,
     structuralBreakups: deltaSnap.structuralBreakups ?? baseSnap.structuralBreakups,
     reconZones: deltaSnap.reconZones !== undefined ? deltaSnap.reconZones : baseSnap.reconZones,
+    visionReveals: deltaSnap.visionReveals !== undefined ? deltaSnap.visionReveals : baseSnap.visionReveals,
     dayNight: deltaSnap.dayNight !== undefined ? deltaSnap.dayNight : baseSnap.dayNight,
     weather: deltaSnap.weather !== undefined ? deltaSnap.weather : baseSnap.weather,
     mutators: deltaSnap.mutators !== undefined ? deltaSnap.mutators : baseSnap.mutators,
@@ -2019,6 +2020,14 @@ export const netCommandsMethods = {
       life: r1(rz.life),
       maxLife: rz.maxLife,
     }));
+    const visionReveals = (this.visionReveals || []).map((vr) => ({
+      team: vr.team,
+      x: r1(vr.x),
+      z: r1(vr.z),
+      radiusTiles: vr.radiusTiles,
+      timer: r1(vr.timer),
+      ...(vr.kind ? { kind: vr.kind } : {}),
+    }));
 
     const events = unacknowledgedEvents(this._netEvents, minEventSeq);
 
@@ -2106,6 +2115,7 @@ export const netCommandsMethods = {
         orbitalSat,
         structuralBreakups,
         reconZones,
+        visionReveals,
         dayNight: this.dayNight
           ? {
               enabled: this.dayNight.enabled,
@@ -2218,6 +2228,7 @@ export const netCommandsMethods = {
     if (!deepEqualJson(structuralBreakups, baseline.structuralBreakups))
       deltaSnap.structuralBreakups = structuralBreakups;
     if (!deepEqualJson(reconZones, baseline.reconZones)) deltaSnap.reconZones = reconZones;
+    if (!deepEqualJson(visionReveals, baseline.visionReveals ?? [])) deltaSnap.visionReveals = visionReveals;
     if (!deepEqualJson(dayNightSnap, baseline.dayNight)) deltaSnap.dayNight = dayNightSnap;
     if (!deepEqualJson(weatherSnap, baseline.weather)) deltaSnap.weather = weatherSnap;
     if (!deepEqualJson(mutatorsSnap, baseline.mutators)) deltaSnap.mutators = mutatorsSnap;
@@ -2541,6 +2552,7 @@ export const netCommandsMethods = {
     this._updateAmbientCity(stepDt);
     this._updateVisualQueues(stepDt);
     this._updateAlertPings(stepDt);
+    this._decayVisionReveals(stepDt);
 
     this._netFogAccum = (this._netFogAccum || 0) + stepDt;
     if (this._netFogAccum >= 0.1) {

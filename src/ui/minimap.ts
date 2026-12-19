@@ -24,10 +24,12 @@ import {
 import { buildFilletedMaglevPath } from '../game/worldMechanics.js';
 import { isNewSceneRuleItem } from '../game/expansionConfig.js';
 import {
+  buildingFootprintVisible,
   getRememberedBridge,
   getRememberedCache,
   getRememberedChoke,
   getRememberedCryoLeak,
+  getRememberedEnemyBuildings,
   getRememberedGarrison,
   getRememberedGeoVent,
   getRememberedSacredSite,
@@ -168,7 +170,7 @@ const PACKED_CRYSTAL_VIRIDIAN_HIGH = packRgba32(144, 232, 88, 225);
 const PACKED_CRYSTAL_VIRIDIAN_LOW = packRgba32(64, 196, 104, 225);
 
 const PACKED_FOG_UNEXPLORED = packRgba32(7, 11, 18, 232);
-const PACKED_FOG_EXPLORED = packRgba32(7, 11, 18, 118);
+const PACKED_FOG_EXPLORED = packRgba32(7, 11, 18, 72);
 const PACKED_FOG_VISIBLE = packRgba32(7, 11, 18, 0);
 
 function parseHexRgb(hex: unknown): readonly [number, number, number] | null {
@@ -1301,7 +1303,7 @@ export class MinimapController {
             fData[p] = 7;
             fData[p + 1] = 11;
             fData[p + 2] = 18;
-            fData[p + 3] = vis === 0 ? 232 : vis === 1 ? 118 : 0;
+            fData[p + 3] = vis === 0 ? 232 : vis === 1 ? 72 : 0;
           }
         }
         this._fogCtx.putImageData(this._fogImage, 0, 0);
@@ -1458,9 +1460,22 @@ export class MinimapController {
       ctx.restore();
     }
 
-    // Tier 1: Buildings
+    // Tier 1: Buildings (friendly/allied always live; enemy buildings live only in FOG_VISIBLE,
+    // plus remembered fog ghosts at reduced alpha under FOG_EXPLORED)
     const visSim = sim as unknown as VisibilitySimLike;
     const buildings = sim.buildings || [];
+    const checkFogEnemy = !ignoreFog && Boolean(fog) && playerTeam >= 0;
+    const drawBldgBlip = (tx: number, tz: number, w: number, h: number, team: number): void => {
+      const px = (tx / MAP_SIZE) * W;
+      const py = (tz / MAP_SIZE) * H;
+      const pw = Math.max(3.5, (w / MAP_SIZE) * W);
+      const ph = Math.max(3.5, (h / MAP_SIZE) * H);
+      ctx.fillStyle = '#080c12';
+      ctx.fillRect(px - 0.9, py - 0.9, pw + 1.8, ph + 1.8);
+      ctx.fillStyle = this._teamColorHex(sim, team);
+      ctx.fillRect(px, py, pw, ph);
+    };
+    let liveEnemyBuildingIds: Set<number> | null = null;
     for (const b of buildings) {
       if (!b || b.hp <= 0 || b.dead) continue;
       if (
@@ -1473,26 +1488,27 @@ export class MinimapController {
       const btz = b.tz ?? Math.floor(Number(b.wz ?? b.z ?? 0) / TILE_SIZE);
       const bw = b.w ?? 2;
       const bh = b.h ?? 2;
-      if (!this._isFriendlyTeam(sim, b.team) && fog) {
-        let seen = false;
-        for (let dz = 0; dz < bh && !seen; dz++) {
-          for (let dx = 0; dx < bw; dx++) {
-            const tx = clamp(btx + dx, 0, MAP_SIZE - 1);
-            const tz = clamp(btz + dz, 0, MAP_SIZE - 1);
-            if (fog[tz * MAP_SIZE + tx] > 0) seen = true;
-          }
+      if (checkFogEnemy && !this._isFriendlyTeam(sim, b.team)) {
+        if (!buildingFootprintVisible(fog, { type: b.type, tx: btx, tz: btz, w: bw, h: bh, x: b.x, z: b.z })) {
+          continue;
         }
-        if (!seen) continue;
+        if (typeof b.id === 'number') (liveEnemyBuildingIds ??= new Set()).add(b.id);
       }
-      const color = this._teamColorHex(sim, b.team);
-      const px = (btx / MAP_SIZE) * W;
-      const py = (btz / MAP_SIZE) * H;
-      const pw = Math.max(3.5, (bw / MAP_SIZE) * W);
-      const ph = Math.max(3.5, (bh / MAP_SIZE) * H);
-      ctx.fillStyle = '#080c12';
-      ctx.fillRect(px - 0.9, py - 0.9, pw + 1.8, ph + 1.8);
-      ctx.fillStyle = color;
-      ctx.fillRect(px, py, pw, ph);
+      drawBldgBlip(btx, btz, bw, bh, b.team);
+    }
+
+    if (checkFogEnemy) {
+      const ghosts = getRememberedEnemyBuildings(sim, playerTeam, fog);
+      if (ghosts.length > 0) {
+        ctx.save();
+        ctx.globalAlpha = 0.65;
+        for (let i = 0; i < ghosts.length; i++) {
+          const g = ghosts[i];
+          if (liveEnemyBuildingIds?.has(g.id)) continue;
+          drawBldgBlip(g.tx, g.tz, g.w, g.h, g.team);
+        }
+        ctx.restore();
+      }
     }
 
     // Tier 1: Units (clean anti-aliased dots batched by color, gold diamonds for Harvesters/Salvagers, chevrons for Gunships)

@@ -335,6 +335,7 @@ export interface LobbyMutators {
   wonders: boolean;
   sceneRules: boolean;
   diplomacy: boolean;
+  exploredMap: boolean;
 }
 
 export interface LobbyProceduralConfig {
@@ -798,6 +799,7 @@ function makeDefaultMutators(patch: Record<string, unknown> = {}): LobbyMutators
     wonders: src.wonders !== undefined ? Boolean(src.wonders) : true,
     sceneRules: src.sceneRules !== undefined ? Boolean(src.sceneRules) : true,
     diplomacy: src.diplomacy !== undefined ? Boolean(src.diplomacy) : true,
+    exploredMap: src.exploredMap !== undefined ? Boolean(src.exploredMap) : false,
   };
 }
 

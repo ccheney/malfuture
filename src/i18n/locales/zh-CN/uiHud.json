@@ -585,6 +585,8 @@
   "uiHud.mutators.cachesSub": "各扇区打捞空投刷新频率",
   "uiHud.mutators.diplomacySub": "人类玩家间的外交姿态与悬赏",
   "uiHud.mutators.disastersSub": "轨道坠毁与地质灾变事件",
+  "uiHud.mutators.exploredMapLabel": "已探索地图",
+  "uiHud.mutators.exploredMapSub": "地形与资源已探索，敌军仍隐藏于迷雾中",
   "uiHud.mutators.matchRules": "对局规则",
   "uiHud.mutators.mode.chaos": "混沌",
   "uiHud.mutators.mode.off": "关闭",

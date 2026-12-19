@@ -12,7 +12,7 @@ import type {
   TeamState,
   UnitState,
 } from '../../game/types.js';
-import type { GroundLayersState } from './groundLayers.js';
+import type { GroundDirtyRect, GroundLayersState } from './groundLayers.js';
 import type { EntityPartBatch, EntityFrame } from './entityInstances.js';
 import type { PropVisibility } from './propCulling.js';
 import type { FxQuadBatch, FxQuads } from './fxInstances.js';
@@ -94,6 +94,7 @@ import { ICON_STUDIO_VS, ICON_STUDIO_FS } from './iconBaker.js';
 import { DEAD_COLOR_STYLE } from '../../game/map/constants.js';
 import type { TextureChanges } from '../../game/sim/textureChanges.js';
 import { nextMapRect, uploadMapRect } from './mapTextureUpload.js';
+import { isRenderReducedMotion } from './postProcess.js';
 
 export type GLContextLike = WebGL2RenderingContext;
 
@@ -1328,6 +1329,14 @@ export interface RendererContext
   groundLayers: GroundLayersState | null;
   _rootPixels: Uint8Array;
   _fogPixels: Uint8Array;
+  _fogDisplayFloat?: Float32Array | null;
+  _fogDisplayPixels?: Uint8Array | null;
+  _fogFadeActive?: boolean;
+  _fogFadeInitialized?: boolean;
+  _fogFadeMinX?: number;
+  _fogFadeMinZ?: number;
+  _fogFadeMaxX?: number;
+  _fogFadeMaxZ?: number;
   _biomePixels: Uint8Array;
   _roadPixels: Uint8Array;
   _influencePixels: Uint8Array;
@@ -1967,6 +1976,62 @@ function createHalfResHdrPingPongTargets(ctx: RendererContext, clampToEdge: bool
   return { fboA, fboB, texA, texB, width: bw, height: bh };
 }
 
+const FOG_REVEAL_RATE = 15.0; // ~0.20s to 95% reveal
+const FOG_FADE_RATE = 8.0; // ~0.375s to 95% fade to explored
+const FOG_SNAP_EPS = 0.6; // snap cleanly within < 0.6 byte units so uploads stop
+const _fogSnapRect: GroundDirtyRect = { x0: 0, z0: 0, x1: 0, z1: 0 };
+const _fogUploadRect: GroundDirtyRect = { x0: 0, z0: 0, x1: 0, z1: 0 };
+
+function ensureFogDisplayBuffers(
+  ctx: RendererContext,
+  total: number
+): { floatBuf: Float32Array; pixelBuf: Uint8Array } {
+  let floatBuf = ctx._fogDisplayFloat;
+  if (!floatBuf || floatBuf.length !== total) {
+    floatBuf = new Float32Array(total);
+    ctx._fogDisplayFloat = floatBuf;
+    ctx._fogFadeInitialized = false;
+    ctx._fogFadeActive = false;
+  }
+  let pixelBuf = ctx._fogDisplayPixels;
+  if (!pixelBuf || pixelBuf.length !== total * 4) {
+    pixelBuf = new Uint8Array(total * 4);
+    for (let i = 0; i < total; i++) {
+      pixelBuf[i * 4 + 3] = 255;
+    }
+    ctx._fogDisplayPixels = pixelBuf;
+    ctx._fogFadeInitialized = false;
+    ctx._fogFadeActive = false;
+  }
+  return { floatBuf, pixelBuf };
+}
+
+function syncFogDisplayFromTexData(
+  floatBuf: Float32Array,
+  pixelBuf: Uint8Array,
+  texData: Uint8Array,
+  size: number,
+  rect: GroundDirtyRect | null
+): void {
+  const x0 = rect ? Math.max(0, rect.x0) : 0;
+  const z0 = rect ? Math.max(0, rect.z0) : 0;
+  const x1 = rect ? Math.min(size - 1, rect.x1) : size - 1;
+  const z1 = rect ? Math.min(size - 1, rect.z1) : size - 1;
+  for (let z = z0; z <= z1; z++) {
+    const row = z * size;
+    for (let x = x0; x <= x1; x++) {
+      const idx = row + x;
+      const p = idx * 4;
+      const v = texData[p];
+      floatBuf[idx] = v;
+      pixelBuf[p] = v;
+      pixelBuf[p + 1] = v;
+      pixelBuf[p + 2] = v;
+      pixelBuf[p + 3] = 255;
+    }
+  }
+}
+
 export const programsAndBuffersMethods = {
   /**
    * Register/upload modelLibrary meshes (accepts either pre-uploaded VAOs or raw vertex/index arrays).
@@ -2553,44 +2618,212 @@ export const programsAndBuffersMethods = {
     this._uploadMapTex(this.cityGlowTex, out, W, W);
   },
 
-  _updateMapDataTextures(this: RendererContext, sim: RenderSimulationLike | null | undefined): void {
+  _updateMapDataTextures(
+    this: RendererContext,
+    sim: RenderSimulationLike | null | undefined,
+    dt = 0,
+    reducedMotion = false
+  ): void {
     const size = this.mapSize;
     const total = size * size;
 
-    // Update Fog of War texture only when sim.fog.version changes (or version is undefined)
+    // Update Fog of War texture only when sim.fog.version changes (or while a render-only smooth fade is active)
     const fogObj = (sim?.fog || null) as RenderFogLike | ArrayLike<number> | null;
     const fogMeta = fogObj && !Array.isArray(fogObj) && !ArrayBuffer.isView(fogObj) ? (fogObj as RenderFogLike) : null;
     const fogChanges = fogMeta?.textureChanges;
     const fogRef = fogChanges ?? fogObj;
     const fogVersion = fogChanges?.revision ?? fogMeta?.textureVersion ?? fogMeta?.version;
-    const fogDirty = fogRef !== this._lastFogRef || fogVersion === undefined || fogVersion !== this._lastFogVersion;
-    if (fogDirty) {
-      if (fogMeta?.texData && fogMeta.texData.length >= total * 4) {
-        const rect = nextMapRect(fogChanges, this._lastFogRef, this._lastFogVersion);
-        uploadMapRect(this, this.fogTex, fogMeta.texData, size, rect);
-      } else {
-        const fogArr =
-          fogMeta?.grid ||
+    const fogRefChanged = fogRef !== this._lastFogRef;
+    const fogDirty = fogRefChanged || fogVersion === undefined || fogVersion !== this._lastFogVersion;
+    const isReducedMotion = Boolean(reducedMotion) || isRenderReducedMotion(this);
+    const clampedDt = Number.isFinite(dt) && dt > 0 ? Math.min(dt, 0.1) : 0;
+
+    if (fogDirty || this._fogFadeActive) {
+      const texData = fogMeta?.texData && fogMeta.texData.length >= total * 4 ? fogMeta.texData : null;
+      const fogArr = texData
+        ? null
+        : fogMeta?.grid ||
           (fogObj && 'length' in fogObj ? (fogObj as ArrayLike<number>) : null) ||
           sim?.fogOfWar ||
-          sim?.playerFog;
-        if (fogArr && fogArr.length >= total) {
-          const pix = this._fogPixels;
-          for (let i = 0; i < total; i++) {
-            const f = fogArr[i];
-            const val = f >= 2 ? 255 : f === 1 ? 128 : 0;
-            const p = i * 4;
-            pix[p] = val;
-            pix[p + 1] = val;
-            pix[p + 2] = val;
-            pix[p + 3] = 255;
-          }
-          this._uploadMapTex(this.fogTex, pix, size, size);
+          sim?.playerFog ||
+          null;
+      const validFogArr = fogArr && fogArr.length >= total ? fogArr : null;
+
+      if (!texData && !validFogArr) {
+        this._fogFadeActive = false;
+        this._fogFadeInitialized = false;
+        this._lastFogRef = fogRef;
+        if (fogVersion !== undefined) {
+          this._lastFogVersion = fogVersion;
         }
-      }
-      this._lastFogRef = fogRef;
-      if (fogVersion !== undefined) {
-        this._lastFogVersion = fogVersion;
+      } else if (!fogDirty && this._fogFadeActive && clampedDt <= 0 && !isReducedMotion) {
+        // Paused mid-fade with unchanged sim fog: keep display buffer frozen with zero GPU uploads.
+      } else {
+        const { floatBuf, pixelBuf } = ensureFogDisplayBuffers(this, total);
+        const incomingRect = fogDirty ? nextMapRect(fogChanges, this._lastFogRef, this._lastFogVersion) : null;
+        const syncImmediate = fogRefChanged || !this._fogFadeInitialized || isReducedMotion || clampedDt <= 0;
+
+        if (syncImmediate) {
+          if (texData) {
+            let snapRect: GroundDirtyRect | null;
+            if (fogRefChanged || !this._fogFadeInitialized || (fogDirty && !incomingRect)) {
+              snapRect = null;
+            } else if (fogDirty && incomingRect && this._fogFadeActive) {
+              _fogSnapRect.x0 = Math.min(incomingRect.x0, this._fogFadeMinX ?? 0);
+              _fogSnapRect.z0 = Math.min(incomingRect.z0, this._fogFadeMinZ ?? 0);
+              _fogSnapRect.x1 = Math.max(incomingRect.x1, this._fogFadeMaxX ?? size - 1);
+              _fogSnapRect.z1 = Math.max(incomingRect.z1, this._fogFadeMaxZ ?? size - 1);
+              snapRect = _fogSnapRect;
+            } else if (fogDirty && incomingRect) {
+              snapRect = incomingRect;
+            } else {
+              _fogSnapRect.x0 = Math.max(0, this._fogFadeMinX ?? 0);
+              _fogSnapRect.z0 = Math.max(0, this._fogFadeMinZ ?? 0);
+              _fogSnapRect.x1 = Math.min(size - 1, this._fogFadeMaxX ?? size - 1);
+              _fogSnapRect.z1 = Math.min(size - 1, this._fogFadeMaxZ ?? size - 1);
+              snapRect = _fogSnapRect;
+            }
+            uploadMapRect(this, this.fogTex, texData, size, snapRect);
+            syncFogDisplayFromTexData(floatBuf, pixelBuf, texData, size, snapRect);
+          } else if (validFogArr) {
+            for (let i = 0; i < total; i++) {
+              const f = validFogArr[i];
+              const val = f >= 2 ? 255 : f === 1 ? 115 : 0;
+              const p = i * 4;
+              floatBuf[i] = val;
+              pixelBuf[p] = val;
+              pixelBuf[p + 1] = val;
+              pixelBuf[p + 2] = val;
+              pixelBuf[p + 3] = 255;
+            }
+            this._uploadMapTex(this.fogTex, pixelBuf, size, size);
+          }
+          this._fogFadeActive = false;
+          this._fogFadeInitialized = true;
+          this._fogFadeMinX = 0;
+          this._fogFadeMinZ = 0;
+          this._fogFadeMaxX = -1;
+          this._fogFadeMaxZ = -1;
+        } else {
+          // Live render-only temporal fog fade over tight dirty bounds (never mutates sim state).
+          let scanMinX: number;
+          let scanMinZ: number;
+          let scanMaxX: number;
+          let scanMaxZ: number;
+          if (fogDirty) {
+            if (texData && incomingRect) {
+              if (this._fogFadeActive) {
+                scanMinX = Math.min(incomingRect.x0, this._fogFadeMinX ?? 0);
+                scanMinZ = Math.min(incomingRect.z0, this._fogFadeMinZ ?? 0);
+                scanMaxX = Math.max(incomingRect.x1, this._fogFadeMaxX ?? size - 1);
+                scanMaxZ = Math.max(incomingRect.z1, this._fogFadeMaxZ ?? size - 1);
+              } else {
+                scanMinX = incomingRect.x0;
+                scanMinZ = incomingRect.z0;
+                scanMaxX = incomingRect.x1;
+                scanMaxZ = incomingRect.z1;
+              }
+            } else {
+              scanMinX = 0;
+              scanMinZ = 0;
+              scanMaxX = size - 1;
+              scanMaxZ = size - 1;
+            }
+          } else {
+            scanMinX = this._fogFadeMinX ?? 0;
+            scanMinZ = this._fogFadeMinZ ?? 0;
+            scanMaxX = this._fogFadeMaxX ?? size - 1;
+            scanMaxZ = this._fogFadeMaxZ ?? size - 1;
+          }
+
+          scanMinX = Math.max(0, scanMinX);
+          scanMinZ = Math.max(0, scanMinZ);
+          scanMaxX = Math.min(size - 1, scanMaxX);
+          scanMaxZ = Math.min(size - 1, scanMaxZ);
+
+          const alphaUp = 1 - Math.exp(-clampedDt * FOG_REVEAL_RATE);
+          const alphaDown = 1 - Math.exp(-clampedDt * FOG_FADE_RATE);
+          let nextActMinX = size;
+          let nextActMinZ = size;
+          let nextActMaxX = -1;
+          let nextActMaxZ = -1;
+          let upMinX = size;
+          let upMinZ = size;
+          let upMaxX = -1;
+          let upMaxZ = -1;
+
+          for (let z = scanMinZ; z <= scanMaxZ; z++) {
+            const row = z * size;
+            for (let x = scanMinX; x <= scanMaxX; x++) {
+              const idx = row + x;
+              const p = idx * 4;
+              const target = texData ? texData[p] : validFogArr![idx] >= 2 ? 255 : validFogArr![idx] === 1 ? 115 : 0;
+              const cur = floatBuf[idx];
+              if (cur === target) continue;
+
+              const diff = target - cur;
+              let next: number;
+              if (Math.abs(diff) < FOG_SNAP_EPS) {
+                next = target;
+              } else {
+                const rate = diff > 0 ? alphaUp : alphaDown;
+                next = cur + diff * rate;
+                if (Math.abs(target - next) < FOG_SNAP_EPS) {
+                  next = target;
+                }
+              }
+              floatBuf[idx] = next;
+
+              if (next !== target) {
+                if (x < nextActMinX) nextActMinX = x;
+                if (x > nextActMaxX) nextActMaxX = x;
+                if (z < nextActMinZ) nextActMinZ = z;
+                if (z > nextActMaxZ) nextActMaxZ = z;
+              }
+
+              const nextByte = next === target ? target : Math.round(next);
+              if (pixelBuf[p] !== nextByte) {
+                pixelBuf[p] = nextByte;
+                pixelBuf[p + 1] = nextByte;
+                pixelBuf[p + 2] = nextByte;
+                pixelBuf[p + 3] = 255;
+                if (x < upMinX) upMinX = x;
+                if (x > upMaxX) upMaxX = x;
+                if (z < upMinZ) upMinZ = z;
+                if (z > upMaxZ) upMaxZ = z;
+              }
+            }
+          }
+
+          if (nextActMinX <= nextActMaxX) {
+            this._fogFadeActive = true;
+            this._fogFadeMinX = nextActMinX;
+            this._fogFadeMinZ = nextActMinZ;
+            this._fogFadeMaxX = nextActMaxX;
+            this._fogFadeMaxZ = nextActMaxZ;
+          } else {
+            this._fogFadeActive = false;
+            this._fogFadeMinX = 0;
+            this._fogFadeMinZ = 0;
+            this._fogFadeMaxX = -1;
+            this._fogFadeMaxZ = -1;
+          }
+
+          if (upMinX <= upMaxX) {
+            _fogUploadRect.x0 = upMinX;
+            _fogUploadRect.z0 = upMinZ;
+            _fogUploadRect.x1 = upMaxX;
+            _fogUploadRect.z1 = upMaxZ;
+            uploadMapRect(this, this.fogTex, pixelBuf, size, _fogUploadRect);
+          }
+        }
+
+        if (fogDirty) {
+          this._lastFogRef = fogRef;
+          if (fogVersion !== undefined) {
+            this._lastFogVersion = fogVersion;
+          }
+        }
       }
     }
 

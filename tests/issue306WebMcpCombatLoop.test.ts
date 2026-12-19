@@ -187,7 +187,7 @@ test('#306: unit movement progress and targeting diagnostics explain idle units 
   droid.stance = 'aggressive';
   droid.state = 'IDLE';
 
-  const farX = yard.x + 24;
+  const farX = yard.x + 32;
   const farZ = yard.z + 2;
   const enemyTank = hostSim.spawnUnit(1, 'tank', farX, farZ, 0);
   assert.ok(enemyTank);

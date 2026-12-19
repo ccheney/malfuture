@@ -585,6 +585,8 @@
   "uiHud.mutators.cachesSub": "구역 전역 인양 보급 투하 빈도",
   "uiHud.mutators.diplomacySub": "인간 플레이어 간 외교 태도 및 현상금",
   "uiHud.mutators.disastersSub": "궤도 추락 및 지진 재난 이벤트",
+  "uiHud.mutators.exploredMapLabel": "탐색된 전장",
+  "uiHud.mutators.exploredMapSub": "지형 및 자원 탐색 완료 · 적 병력은 은폐 유지",
   "uiHud.mutators.matchRules": "전투 규칙",
   "uiHud.mutators.mode.chaos": "혼돈",
   "uiHud.mutators.mode.off": "꺼짐",

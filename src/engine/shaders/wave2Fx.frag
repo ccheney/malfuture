@@ -90,7 +90,7 @@ void main() {
     if (uIgnoreFog < 0.5 && uMapWorldSize > 0.0) {
       vec2 fuv = clamp(vWorldPos.xz / uMapWorldSize, 0.002, 0.998);
       float fGround = texture(uFogTex, fuv).r;
-      if (smoothstep(0.12, 0.36, fGround) < 0.01) discard;
+      if (smoothstep(0.06, 0.32, fGround) < 0.01) discard;
     }
     float edgeFade = smoothstep(0.0, 0.18, vUv.y) * (1.0 - smoothstep(0.82, 1.0, vUv.y));
     float sideFade = smoothstep(0.04, 0.22, vUv.x) * (1.0 - smoothstep(0.78, 0.96, vUv.x));

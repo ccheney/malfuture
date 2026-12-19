@@ -1770,6 +1770,18 @@ export interface StructuralBreakup {
   nextImpact: number;
 }
 
+export interface SimVisionReveal {
+  /** Team receiving the temporary vision reveal. */
+  team: number;
+  x: number;
+  z: number;
+  /** Reveal radius in tiles. */
+  radiusTiles: number;
+  /** Remaining duration in seconds. */
+  timer: number;
+  kind?: 'fire' | 'death';
+}
+
 export interface NetSnapshot extends MatchModeAndSystemFields {
   mapgenVersion?: number;
   netSeq?: number;
@@ -1797,6 +1809,7 @@ export interface NetSnapshot extends MatchModeAndSystemFields {
   orbitalSat?: Record<string, unknown> | null;
   structuralBreakups?: StructuralBreakup[];
   reconZones?: Array<Record<string, unknown>>;
+  visionReveals?: SimVisionReveal[];
   dayNight?: { enabled: boolean; timeOfDay: number; cycleDurationSec?: number; forceNight?: boolean } | null;
   weather?: Record<string, unknown> | null;
   mutators?: (Partial<MatchMutators> & Record<string, unknown>) | null;
@@ -1814,6 +1827,8 @@ export interface MatchMutators {
   sceneRules: boolean;
   /** Stance changes and bounties between human players (3+ teams, 2+ humans). Never involves AI teams. */
   diplomacy: boolean;
+  /** Start with terrain, roads, bridges, and neutral layout explored while enemy bases & units remain hidden. */
+  exploredMap?: boolean;
 }
 
 export interface SimulationLike {
@@ -1859,6 +1874,7 @@ export interface SimulationLike {
     [key: string]: unknown;
   } | null;
   mutators?: Partial<MatchMutators> & Record<string, unknown>;
+  visionReveals?: SimVisionReveal[];
   teams?: TeamState[];
   units?: UnitState[];
   buildings?: BuildingState[];

@@ -12,7 +12,13 @@
  */
 
 import { MAP_SIZE, TILE_SIZE, clamp } from '../engine/math.js';
-import { FOG_VISIBLE } from './fogOfWar.js';
+import { BUILDINGS } from './config.js';
+import { FOG_EXPLORED, FOG_VISIBLE } from './fogOfWar.js';
+import {
+  isEnemySleeperHiddenToViewer,
+  type VisibilityBuildingLike,
+  type VisibilitySimLike,
+} from './visibilityHelpers.js';
 
 export interface FogGridLike {
   size?: number;
@@ -87,6 +93,69 @@ export interface RememberedCacheState {
   collected: boolean;
   open: boolean;
   owner: number;
+}
+
+export interface RememberedBuildingState {
+  id: number;
+  team: number;
+  type: string;
+  faction?: string;
+  tx: number;
+  tz: number;
+  w: number;
+  h: number;
+  x: number;
+  y: number;
+  z: number;
+  yaw?: number;
+  turretYaw: number;
+  buildProgress: number;
+  yardTier: number;
+  wallTier: number;
+  wallMask: number;
+  gateOpen: number;
+  wonderStage: number;
+  sleeperState?: string;
+}
+
+export interface FogBuildingFootprintLike {
+  type?: string;
+  tx?: number;
+  tz?: number;
+  w?: number;
+  h?: number;
+  x?: number;
+  z?: number;
+  wx?: number;
+  wz?: number;
+}
+
+export interface FogBuildingLike extends FogBuildingFootprintLike {
+  id?: number;
+  team?: number;
+  faction?: string;
+  y?: number;
+  wy?: number;
+  yaw?: number;
+  turretYaw?: number;
+  hp?: number;
+  dead?: boolean;
+  built?: boolean;
+  buildProgress?: number;
+  yardTier?: number;
+  wallTier?: number;
+  wallMask?: number;
+  gateOpen?: number;
+  wonderStage?: number;
+  stage?: number;
+  stealthed?: boolean;
+  sleeperState?: string;
+  state?: string;
+}
+
+export interface VisibleEnemyBuildingEntry<T extends FogBuildingLike = FogBuildingLike> {
+  building: T | RememberedBuildingState;
+  isGhost: boolean;
 }
 
 type TeamMemoryBucket = Map<string, unknown>;
@@ -170,8 +239,8 @@ function resolveGrid(fog: unknown): ResolvedGrid | null {
   return null;
 }
 
-function getEffectiveFog(sim: unknown, team: number, fogOverride?: unknown): ResolvedGrid | null {
-  if (fogOverride) return resolveGrid(fogOverride);
+function getRawEffectiveFog(sim: unknown, team: number, fogOverride?: unknown): unknown {
+  if (fogOverride) return fogOverride;
   if (team < 0) return null;
   const s = sim as {
     localTeam?: number;
@@ -182,13 +251,17 @@ function getEffectiveFog(sim: unknown, team: number, fogOverride?: unknown): Res
   const lt = s.localTeam ?? 0;
   if (team !== lt && typeof s.getTeamFog === 'function') {
     const tf = s.getTeamFog(team);
-    if (tf) return resolveGrid(tf);
+    if (tf) return tf;
   }
-  if (s.fog) return resolveGrid(s.fog);
+  if (s.fog) return s.fog;
   if (typeof s.getTeamFog === 'function') {
-    return resolveGrid(s.getTeamFog(team));
+    return s.getTeamFog(team);
   }
   return null;
+}
+
+function getEffectiveFog(sim: unknown, team: number, fogOverride?: unknown): ResolvedGrid | null {
+  return resolveGrid(getRawEffectiveFog(sim, team, fogOverride));
 }
 
 function tileFogAt(grid: ResolvedGrid | null, worldX: number, worldZ: number): number {
@@ -201,6 +274,349 @@ function tileFogAt(grid: ResolvedGrid | null, worldX: number, worldZ: number): n
 // Missing endpoints do not grant vision at the map origin.
 function pointVisible(grid: ResolvedGrid, x?: number, z?: number): boolean {
   return typeof x === 'number' && typeof z === 'number' && tileFogAt(grid, x, z) >= FOG_VISIBLE;
+}
+
+interface FogMethodLike {
+  isFootprintVisible?: (tx: number, tz: number, w?: number, h?: number) => boolean;
+  isFootprintExplored?: (tx: number, tz: number, w?: number, h?: number) => boolean;
+  isVisible?: (tx: number, tz: number) => boolean;
+  isExplored?: (tx: number, tz: number) => boolean;
+  isWorldVisible?: (wx: number, wz: number) => boolean;
+  isWorldExplored?: (wx: number, wz: number) => boolean;
+}
+
+function resolveFootprintDims(b: FogBuildingFootprintLike): {
+  hasTiles: boolean;
+  tx: number;
+  tz: number;
+  w: number;
+  h: number;
+  wx?: number;
+  wz?: number;
+} {
+  const def = b.type ? BUILDINGS[b.type] : undefined;
+  const w = Math.max(1, Math.floor(typeof b.w === 'number' && Number.isFinite(b.w) ? b.w : (def?.w ?? 1)));
+  const h = Math.max(1, Math.floor(typeof b.h === 'number' && Number.isFinite(b.h) ? b.h : (def?.h ?? 1)));
+  const hasTiles =
+    typeof b.tx === 'number' && Number.isFinite(b.tx) && typeof b.tz === 'number' && Number.isFinite(b.tz);
+  const wx =
+    typeof b.x === 'number' && Number.isFinite(b.x)
+      ? b.x
+      : typeof b.wx === 'number' && Number.isFinite(b.wx)
+        ? b.wx
+        : undefined;
+  const wz =
+    typeof b.z === 'number' && Number.isFinite(b.z)
+      ? b.z
+      : typeof b.wz === 'number' && Number.isFinite(b.wz)
+        ? b.wz
+        : undefined;
+  return { hasTiles, tx: hasTiles ? Math.floor(b.tx!) : 0, tz: hasTiles ? Math.floor(b.tz!) : 0, w, h, wx, wz };
+}
+
+function checkMethodFootprint(
+  dims: ReturnType<typeof resolveFootprintDims>,
+  fnFootprint?: (tx: number, tz: number, w: number, h: number) => boolean,
+  fnTile?: (tx: number, tz: number) => boolean,
+  fnWorld?: (wx: number, wz: number) => boolean
+): boolean | null {
+  if (dims.hasTiles && typeof fnFootprint === 'function') {
+    return Boolean(fnFootprint(dims.tx, dims.tz, dims.w, dims.h));
+  }
+  if (dims.hasTiles && typeof fnTile === 'function') {
+    for (let dz = 0; dz < dims.h; dz++) {
+      for (let dx = 0; dx < dims.w; dx++) {
+        if (fnTile(dims.tx + dx, dims.tz + dz)) return true;
+      }
+    }
+    return false;
+  }
+  if (typeof fnWorld === 'function') {
+    if (dims.hasTiles) {
+      for (let dz = 0; dz < dims.h; dz++) {
+        for (let dx = 0; dx < dims.w; dx++) {
+          if (fnWorld((dims.tx + dx + 0.5) * TILE_SIZE, (dims.tz + dz + 0.5) * TILE_SIZE)) return true;
+        }
+      }
+      return false;
+    }
+    return typeof dims.wx === 'number' && typeof dims.wz === 'number' && Boolean(fnWorld(dims.wx, dims.wz));
+  }
+  return null;
+}
+
+function isLiveBuildingRecord(b: FogBuildingLike | null | undefined): b is FogBuildingLike {
+  return Boolean(b && !b.dead && !(typeof b.hp === 'number' && b.hp <= 0));
+}
+
+function checkBuildingFootprintFog(
+  fog: unknown,
+  b: FogBuildingFootprintLike | null | undefined,
+  threshold: number
+): boolean {
+  if (!b) return false;
+  if (!fog) return true;
+  const dims = resolveFootprintDims(b);
+  const grid = resolveGrid(fog);
+  if (grid) {
+    if (dims.hasTiles) {
+      const minX = Math.max(0, dims.tx);
+      const maxX = Math.min(grid.size - 1, dims.tx + dims.w - 1);
+      const minZ = Math.max(0, dims.tz);
+      const maxZ = Math.min(grid.size - 1, dims.tz + dims.h - 1);
+      for (let z = minZ; z <= maxZ; z++) {
+        const row = z * grid.size;
+        for (let x = minX; x <= maxX; x++) {
+          if ((grid.data[row + x] ?? 0) >= threshold) return true;
+        }
+      }
+      return false;
+    }
+    return typeof dims.wx === 'number' && typeof dims.wz === 'number' && tileFogAt(grid, dims.wx, dims.wz) >= threshold;
+  }
+  if (typeof fog === 'object') {
+    const fm = fog as FogMethodLike;
+    if (threshold >= FOG_VISIBLE) {
+      const visRes = checkMethodFootprint(
+        dims,
+        fm.isFootprintVisible?.bind(fm),
+        fm.isVisible?.bind(fm),
+        fm.isWorldVisible?.bind(fm)
+      );
+      if (visRes !== null) return visRes;
+    }
+    const expRes = checkMethodFootprint(
+      dims,
+      fm.isFootprintExplored?.bind(fm),
+      fm.isExplored?.bind(fm),
+      fm.isWorldExplored?.bind(fm)
+    );
+    if (expRes !== null) return expRes;
+    return true;
+  }
+  return true;
+}
+
+/** Returns true if any tile in the building footprint has `>= FOG_VISIBLE` (falls back to world point if `tx/tz` missing). */
+export function buildingFootprintVisible(fog: unknown, b: FogBuildingFootprintLike | null | undefined): boolean {
+  return checkBuildingFootprintFog(fog, b, FOG_VISIBLE);
+}
+
+/** Returns true if any tile in the building footprint has `>= FOG_EXPLORED` (falls back to world point if `tx/tz` missing). */
+export function buildingFootprintExplored(fog: unknown, b: FogBuildingFootprintLike | null | undefined): boolean {
+  return checkBuildingFootprintFog(fog, b, FOG_EXPLORED);
+}
+
+function isFriendlyBuildingTeam(sim: unknown, viewerTeam: number, buildingTeam: number | undefined): boolean {
+  if (viewerTeam < 0) return true;
+  const bTeam = buildingTeam ?? -1;
+  if (bTeam === viewerTeam) return true;
+  const s = sim as {
+    isAllyTeam?: (a: number, b: number) => boolean;
+    teams?: Array<{ allianceTeam?: number | null } | null | undefined>;
+  } | null;
+  if (typeof s?.isAllyTeam === 'function') {
+    return Boolean(s.isAllyTeam(viewerTeam, bTeam));
+  }
+  const a = s?.teams?.[viewerTeam]?.allianceTeam;
+  const b = s?.teams?.[bTeam]?.allianceTeam;
+  return a != null && b != null && a === b;
+}
+
+function isHiddenEnemySleeper(sim: unknown, b: FogBuildingLike, viewerTeam: number): boolean {
+  if (b.type !== 'sleeper') return false;
+  if (isFriendlyBuildingTeam(sim, viewerTeam, b.team)) return false;
+  return isEnemySleeperHiddenToViewer(
+    b as unknown as VisibilityBuildingLike,
+    sim as VisibilitySimLike | null | undefined,
+    viewerTeam,
+    false
+  );
+}
+
+function snapshotRememberedBuilding(sim: unknown, b: FogBuildingLike): RememberedBuildingState {
+  const bType = b.type ?? 'power';
+  const def = BUILDINGS[bType];
+  const w = Math.max(1, Math.floor(typeof b.w === 'number' && Number.isFinite(b.w) ? b.w : (def?.w ?? 2)));
+  const h = Math.max(1, Math.floor(typeof b.h === 'number' && Number.isFinite(b.h) ? b.h : (def?.h ?? 2)));
+  const tx =
+    typeof b.tx === 'number' && Number.isFinite(b.tx)
+      ? Math.floor(b.tx)
+      : Math.floor((b.x ?? b.wx ?? 0) / TILE_SIZE - w * 0.5);
+  const tz =
+    typeof b.tz === 'number' && Number.isFinite(b.tz)
+      ? Math.floor(b.tz)
+      : Math.floor((b.z ?? b.wz ?? 0) / TILE_SIZE - h * 0.5);
+  const x =
+    typeof b.x === 'number' && Number.isFinite(b.x)
+      ? b.x
+      : typeof b.wx === 'number' && Number.isFinite(b.wx)
+        ? b.wx
+        : (tx + w * 0.5) * TILE_SIZE;
+  const z =
+    typeof b.z === 'number' && Number.isFinite(b.z)
+      ? b.z
+      : typeof b.wz === 'number' && Number.isFinite(b.wz)
+        ? b.wz
+        : (tz + h * 0.5) * TILE_SIZE;
+  const s = sim as {
+    map?: { getHeightAtWorld?: (wx: number, wz: number) => number; getHeightAt?: (wx: number, wz: number) => number };
+    strategy?: { wonderStages?: Record<number, number> };
+    teams?: Array<{ faction?: string } | null | undefined>;
+  } | null;
+  const y =
+    typeof b.y === 'number' && Number.isFinite(b.y)
+      ? b.y
+      : typeof b.wy === 'number' && Number.isFinite(b.wy)
+        ? b.wy
+        : (s?.map?.getHeightAtWorld?.(x, z) ?? s?.map?.getHeightAt?.(x, z) ?? 0);
+  const id = typeof b.id === 'number' && Number.isFinite(b.id) ? b.id : 0;
+  const bTeam = typeof b.team === 'number' && Number.isFinite(b.team) ? b.team : 0;
+  const buildProgress =
+    typeof b.buildProgress === 'number' && Number.isFinite(b.buildProgress)
+      ? clamp(b.buildProgress, 0, 1)
+      : b.built === false
+        ? 0.5
+        : 1;
+  const wonderStage =
+    bType === 'wonder'
+      ? (s?.strategy?.wonderStages?.[id] ?? b.wonderStage ?? b.stage ?? 1)
+      : (b.wonderStage ?? b.stage ?? 1);
+  const faction = b.faction || s?.teams?.[bTeam]?.faction;
+  return {
+    id,
+    team: bTeam,
+    type: bType,
+    ...(faction ? { faction } : {}),
+    tx,
+    tz,
+    w,
+    h,
+    x,
+    y,
+    z,
+    ...(typeof b.yaw === 'number' && Number.isFinite(b.yaw) ? { yaw: b.yaw } : {}),
+    turretYaw: typeof b.turretYaw === 'number' && Number.isFinite(b.turretYaw) ? b.turretYaw : (b.yaw ?? 0),
+    buildProgress,
+    yardTier: typeof b.yardTier === 'number' && Number.isFinite(b.yardTier) ? b.yardTier : 1,
+    wallTier: typeof b.wallTier === 'number' && Number.isFinite(b.wallTier) ? b.wallTier : 1,
+    wallMask: typeof b.wallMask === 'number' && Number.isFinite(b.wallMask) ? b.wallMask : 0,
+    gateOpen: typeof b.gateOpen === 'number' && Number.isFinite(b.gateOpen) ? clamp(b.gateOpen, 0, 1) : 0,
+    wonderStage: typeof wonderStage === 'number' && Number.isFinite(wonderStage) ? wonderStage : 1,
+    ...(bType === 'sleeper' && b.sleeperState ? { sleeperState: b.sleeperState } : {}),
+  };
+}
+
+/**
+ * Pure read-only query returning remembered enemy building ghosts for `team`:
+ * entries previously scouted in `bucket`, currently on `FOG_EXPLORED` (not `FOG_VISIBLE`),
+ * and hostile to `team`. Never mutates `SIM_MEMORY`.
+ */
+export function getRememberedEnemyBuildings(sim: unknown, team = 0, fogOverride?: unknown): RememberedBuildingState[] {
+  if (!sim || typeof sim !== 'object' || team < 0) return [];
+  const bucket = getBucket(sim, team, false);
+  if (!bucket || bucket.size === 0) return [];
+  const rawFog = getRawEffectiveFog(sim, team, fogOverride);
+  if (!rawFog) return [];
+  const out: RememberedBuildingState[] = [];
+  for (const [key, val] of bucket) {
+    if (!key.startsWith('bldg:')) continue;
+    const rec = val as RememberedBuildingState | undefined;
+    if (!rec || typeof rec.id !== 'number') continue;
+    if (isFriendlyBuildingTeam(sim, team, rec.team)) continue;
+    if (buildingFootprintVisible(rawFog, rec)) continue;
+    if (!buildingFootprintExplored(rawFog, rec)) continue;
+    out.push(rec);
+  }
+  return out;
+}
+
+/**
+ * Pure read-only lookup for a single remembered enemy building ghost by `id`.
+ * Returns `null` if the building is currently live-visible, unexplored, friendly, or not remembered.
+ * Never mutates `SIM_MEMORY`.
+ */
+export function getRememberedEnemyBuildingById(
+  sim: unknown,
+  id: number,
+  team = 0,
+  fogOverride?: unknown
+): RememberedBuildingState | null {
+  if (!sim || typeof sim !== 'object' || team < 0 || !Number.isFinite(id)) return null;
+  const bucket = getBucket(sim, team, false);
+  if (!bucket || bucket.size === 0) return null;
+  const rec = bucket.get(`bldg:${id}`) as RememberedBuildingState | undefined;
+  if (!rec || typeof rec.id !== 'number') return null;
+  if (isFriendlyBuildingTeam(sim, team, rec.team)) return null;
+  const rawFog = getRawEffectiveFog(sim, team, fogOverride);
+  if (!rawFog) return null;
+  if (buildingFootprintVisible(rawFog, rec)) return null;
+  if (!buildingFootprintExplored(rawFog, rec)) return null;
+  return rec;
+}
+
+/**
+ * Pure read-only render list of enemy buildings for `team`:
+ *  - When `ignoreFog` or `team < 0` or no fog grid: all live enemy buildings (`isGhost: false`).
+ *  - Otherwise: live enemy buildings whose footprint is `FOG_VISIBLE` (skipping hidden sleepers),
+ *    plus frozen `RememberedBuildingState` ghosts (`isGhost: true`) on `FOG_EXPLORED` tiles.
+ * Never mutates `SIM_MEMORY`.
+ */
+export function getVisibleEnemyBuildingRenderList<T extends FogBuildingLike = FogBuildingLike>(
+  sim: unknown,
+  team = 0,
+  ignoreFog = false,
+  fogOverride?: unknown
+): Array<VisibleEnemyBuildingEntry<T>> {
+  if (!sim || typeof sim !== 'object') return [];
+  const s = sim as { buildings?: T[] };
+  const buildings = Array.isArray(s.buildings) ? s.buildings : [];
+  const rawFog = ignoreFog || team < 0 ? null : getRawEffectiveFog(sim, team, fogOverride);
+  const out: Array<VisibleEnemyBuildingEntry<T>> = [];
+  let liveIds: Set<number> | null = null;
+
+  for (let i = 0; i < buildings.length; i++) {
+    const b = buildings[i];
+    if (!isLiveBuildingRecord(b)) continue;
+    if (team >= 0 && isFriendlyBuildingTeam(sim, team, b.team)) continue;
+    if (!ignoreFog && team >= 0 && isHiddenEnemySleeper(sim, b, team)) continue;
+    if (!rawFog || buildingFootprintVisible(rawFog, b)) {
+      out.push({ building: b, isGhost: false });
+      if (typeof b.id === 'number') (liveIds ??= new Set()).add(b.id);
+    }
+  }
+
+  if (rawFog && team >= 0) {
+    const ghosts = getRememberedEnemyBuildings(sim, team, rawFog);
+    for (let i = 0; i < ghosts.length; i++) {
+      const g = ghosts[i];
+      if (liveIds?.has(g.id)) continue;
+      out.push({ building: g, isGhost: true });
+    }
+  }
+
+  return out;
+}
+
+/**
+ * Pure read-only check: true if `b` is friendly/allied, live-visible (and not a hidden sleeper),
+ * or remembered as a fog ghost on explored tiles. Never mutates `SIM_MEMORY`.
+ */
+export function isEnemyBuildingVisibleOrRemembered(
+  sim: unknown,
+  b: FogBuildingLike | null | undefined,
+  team = 0,
+  ignoreFog = false,
+  fogOverride?: unknown
+): boolean {
+  if (!b || b.dead || (typeof b.hp === 'number' && b.hp <= 0)) return false;
+  if (ignoreFog || team < 0 || isFriendlyBuildingTeam(sim, team, b.team)) return true;
+  if (isHiddenEnemySleeper(sim, b, team)) return false;
+  const rawFog = getRawEffectiveFog(sim, team, fogOverride);
+  if (!rawFog) return true;
+  if (buildingFootprintVisible(rawFog, b)) return true;
+  if (typeof b.id !== 'number' || !Number.isFinite(b.id)) return false;
+  return getRememberedEnemyBuildingById(sim, b.id, team, rawFog) !== null;
 }
 
 interface Segment {
@@ -814,6 +1230,7 @@ export function getRememberedCrashedHulk(
 export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): void {
   if (!sim || typeof sim !== 'object') return;
   const s = sim as {
+    buildings?: FogBuildingLike[];
     worldMechanics?: {
       techLandmarks?: Array<Parameters<typeof getRememberedTechLandmark>[1]>;
       garrisons?: Array<Parameters<typeof getRememberedGarrison>[1]>;
@@ -951,6 +1368,48 @@ export function syncFogMemory(sim: unknown, team = 0, fogOverride?: unknown): vo
     const hz = h.z ?? h.wz ?? 0;
     if (tileFogAt(grid, hx, hz) >= FOG_VISIBLE) {
       getRememberedCrashedHulk(sim, h, team, alreadyVisible);
+    }
+  }
+
+  const buildings = s.buildings;
+  if (Array.isArray(buildings)) {
+    let liveVisibleEnemyIds: Set<number> | null = null;
+    let friendlyLiveIds: Set<number> | null = null;
+    let bldgBucket: TeamMemoryBucket | null = null;
+
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i];
+      if (!isLiveBuildingRecord(b)) continue;
+      if (typeof b.id !== 'number' || !Number.isFinite(b.id)) continue;
+      if (isFriendlyBuildingTeam(sim, team, b.team)) {
+        (friendlyLiveIds ??= new Set()).add(b.id);
+        continue;
+      }
+      if (isHiddenEnemySleeper(sim, b, team)) continue;
+      if (!buildingFootprintVisible(grid, b)) continue;
+      (liveVisibleEnemyIds ??= new Set()).add(b.id);
+      bldgBucket ??= getBucket(sim, team, true);
+      bldgBucket?.set(`bldg:${b.id}`, snapshotRememberedBuilding(sim, b));
+    }
+
+    const existingBucket = bldgBucket ?? getBucket(sim, team, false);
+    if (existingBucket && existingBucket.size > 0) {
+      for (const [key, val] of existingBucket) {
+        if (!key.startsWith('bldg:')) continue;
+        const rec = val as RememberedBuildingState | undefined;
+        if (!rec || typeof rec.id !== 'number') {
+          existingBucket.delete(key);
+          continue;
+        }
+        if (liveVisibleEnemyIds?.has(rec.id)) continue;
+        if (
+          friendlyLiveIds?.has(rec.id) ||
+          isFriendlyBuildingTeam(sim, team, rec.team) ||
+          buildingFootprintVisible(grid, rec)
+        ) {
+          existingBucket.delete(key);
+        }
+      }
     }
   }
 }

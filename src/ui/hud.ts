@@ -105,10 +105,13 @@ import {
 import { drawRankGlints, drawConditionGlints, drawScanGlint, traceOrderTicks } from './unitGlints.js';
 import {
   isAlertForViewer,
+  isEnemySleeperHiddenToViewer,
   isEnemyUnitConcealedToViewer,
+  type VisibilityBuildingLike,
   type VisibilitySimLike,
   type VisibilityUnitLike,
 } from '../game/visibilityHelpers.js';
+import { buildingFootprintVisible, getRememberedEnemyBuildingById } from '../game/fogMemory.js';
 import { shouldShowAlertTicker, type AlertToastOptions } from './alertStack.js';
 import {
   collectSelectedAliveEntities,
@@ -7672,7 +7675,73 @@ export class HUDController {
       return;
     }
 
-    const { selectedUnits, selectedBuildings } = collectSelectedAliveEntities(sim, ids, this._inspectorSelectedSet);
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const isObserver = this.readOnlyMode || playerTeam < 0;
+    const ignoreFog = Boolean(uiState.ignoreFog) || isObserver;
+    const fogObj = !ignoreFog && playerTeam >= 0 ? (sim.getTeamFog?.(playerTeam) ?? sim.fog) : null;
+
+    const { selectedUnits, selectedBuildings: rawSelectedBuildings } = collectSelectedAliveEntities(
+      sim,
+      ids,
+      this._inspectorSelectedSet
+    );
+    let selectedBuildings = rawSelectedBuildings;
+    if (!ignoreFog && fogObj && playerTeam >= 0) {
+      const visSim = sim as unknown as VisibilitySimLike;
+      const filtered: Array<Record<string, any>> = [];
+      const seenBldgIds = new Set<number>();
+      const pushGhostById = (id: number): void => {
+        const ghost = getRememberedEnemyBuildingById(sim, id, playerTeam, fogObj);
+        if (!ghost) return;
+        filtered.push({
+          id: ghost.id,
+          kind: 'building',
+          team: ghost.team,
+          type: ghost.type,
+          faction: ghost.faction,
+          tx: ghost.tx,
+          tz: ghost.tz,
+          w: ghost.w,
+          h: ghost.h,
+          x: ghost.x,
+          y: ghost.y,
+          z: ghost.z,
+          buildProgress: ghost.buildProgress,
+          yardTier: ghost.yardTier,
+          wallTier: ghost.wallTier,
+          wallMask: ghost.wallMask,
+          gateOpen: ghost.gateOpen,
+          wonderStage: ghost.wonderStage,
+          _isFogGhost: true,
+        });
+        seenBldgIds.add(ghost.id);
+      };
+      for (let i = 0; i < rawSelectedBuildings.length; i++) {
+        const b = rawSelectedBuildings[i];
+        if (!this._isEnemyTeam(sim, playerTeam, b.team)) {
+          filtered.push(b);
+          seenBldgIds.add(b.id);
+          continue;
+        }
+        const liveVis =
+          !isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, playerTeam, false) &&
+          buildingFootprintVisible(fogObj, b);
+        if (liveVis) {
+          filtered.push(b);
+          seenBldgIds.add(b.id);
+          continue;
+        }
+        pushGhostById(b.id);
+      }
+      if (selectedUnits.length === 0) {
+        for (let i = 0; i < ids.length; i++) {
+          const id = ids[i];
+          if (seenBldgIds.has(id)) continue;
+          pushGhostById(id);
+        }
+      }
+      selectedBuildings = filtered;
+    }
 
     const entities = selectedUnits.length > 0 ? selectedUnits : selectedBuildings;
     if (!entities.length) {
@@ -7717,10 +7786,9 @@ export class HUDController {
           : getEntityIconHtml(emblemKey, this._factionIcons) || EMBLEM_SVGS.squad;
     }
 
-    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
-    const isObserver = this.readOnlyMode || playerTeam < 0;
     const isOwn = !isObserver && primary.team === playerTeam;
     const isEnemy = !isObserver && this._isEnemyTeam(sim, playerTeam, primary.team);
+    const isGhostBuilding = Boolean(isBuilding && primary._isFogGhost);
     const ownerTeam = sim.teams?.[primary.team];
     const ownerCallsign = (ownerTeam?.name || `P${primary.team + 1}`).trim();
     const ownerFactionIdRaw = (ownerTeam?.faction || 'ai') as FactionId;
@@ -7730,7 +7798,7 @@ export class HUDController {
       : ownerFactionFallback;
     const ownerColorHex = this._getTeamColorHex(sim, primary.team);
 
-    const nonOwnSub = isEnemy
+    const baseNonOwnSub = isEnemy
       ? t(
           'uiHud.inspector.hostileOwner',
           { player: primary.team + 1, faction: ownerFaction },
@@ -7741,6 +7809,9 @@ export class HUDController {
           { player: primary.team + 1, faction: ownerFaction },
           `ALLY · P${primary.team + 1} ${ownerFaction}`
         );
+    const nonOwnSub = isGhostBuilding
+      ? `${baseNonOwnSub} · ${t('uiHud.inspector.lastSeen', undefined, 'LAST SEEN')}`
+      : baseNonOwnSub;
 
     if (multi) {
       const groupKind = isBuilding
@@ -7799,16 +7870,18 @@ export class HUDController {
     let anyEmp = false;
     let anyLowPower = false;
 
-    for (const e of entities) {
-      totalHp += Math.max(0, e.hp || 0);
-      totalMaxHp += Math.max(1, e.maxHp || def?.hp || 100);
-      totalKills += e.kills || 0;
-      const rank = this._getUnitVetRank(e, isBuilding);
-      if (rank > maxVetRank) maxVetRank = rank;
-      if (e.takingRad || e.takingRadDamage || e.radExposure > 0 || e.irradiated) anyRad = true;
-      if (e.corroding || (e.corrosion ?? 0) > 0) anyCorrosion = true;
-      if ((e.empTimer ?? 0) > 0.05) anyEmp = true;
-      if (e.lowPower || e.powered === false || e.powerDisabled || e.poweredOff) anyLowPower = true;
+    if (!isGhostBuilding) {
+      for (const e of entities) {
+        totalHp += Math.max(0, e.hp || 0);
+        totalMaxHp += Math.max(1, e.maxHp || def?.hp || 100);
+        totalKills += e.kills || 0;
+        const rank = this._getUnitVetRank(e, isBuilding);
+        if (rank > maxVetRank) maxVetRank = rank;
+        if (e.takingRad || e.takingRadDamage || e.radExposure > 0 || e.irradiated) anyRad = true;
+        if (e.corroding || (e.corrosion ?? 0) > 0) anyCorrosion = true;
+        if ((e.empTimer ?? 0) > 0.05) anyEmp = true;
+        if (e.lowPower || e.powered === false || e.powerDisabled || e.poweredOff) anyLowPower = true;
+      }
     }
 
     if (this.inspectorEmblemCount) {
@@ -7816,16 +7889,20 @@ export class HUDController {
       if (multi) this._setText('inspCountText', this.inspectorEmblemCount, `×${entities.length}`);
     }
 
-    const hpRatio = clamp(totalHp / Math.max(1, totalMaxHp), 0, 1);
-    if (this.inspectorHpFill) {
-      this._setStyleWidth('inspHpW', this.inspectorHpFill, `${(hpRatio * 100).toFixed(1)}%`);
-      this._setClass(
-        'inspHpCls',
-        this.inspectorHpFill,
-        'bar-fill hp-fill' + (hpRatio < 0.3 ? ' crit pulse' : hpRatio < 0.6 ? ' warn' : '')
-      );
+    if (isGhostBuilding) {
+      this._setHidden('inspHpRowHidden', this.inspectorHpRow, true);
+    } else {
+      const hpRatio = clamp(totalHp / Math.max(1, totalMaxHp), 0, 1);
+      if (this.inspectorHpFill) {
+        this._setStyleWidth('inspHpW', this.inspectorHpFill, `${(hpRatio * 100).toFixed(1)}%`);
+        this._setClass(
+          'inspHpCls',
+          this.inspectorHpFill,
+          'bar-fill hp-fill' + (hpRatio < 0.3 ? ' crit pulse' : hpRatio < 0.6 ? ' warn' : '')
+        );
+      }
+      this._setText('inspHpText', this.inspectorHpText, `${Math.ceil(totalHp)} / ${Math.ceil(totalMaxHp)}`);
     }
-    this._setText('inspHpText', this.inspectorHpText, `${Math.ceil(totalHp)} / ${Math.ceil(totalMaxHp)}`);
 
     // Harvester & Salvager Cargo Bar
     const harv = !multi && !isBuilding && primary.type === 'harvester' ? primary : null;
@@ -7878,7 +7955,9 @@ export class HUDController {
     // Drone Reserve Bar (Drone Carrier `swarmer`, Drone Hive `hive`, & Repair Depot `repairbay`)
     if (this.inspectorDroneRow) {
       const droneEnt =
-        !multi && (primary.type === 'swarmer' || primary.type === 'hive' || primary.type === 'repairbay')
+        !isGhostBuilding &&
+        !multi &&
+        (primary.type === 'swarmer' || primary.type === 'hive' || primary.type === 'repairbay')
           ? primary
           : null;
       if (droneEnt && (droneEnt.droneMax || def?.droneMax)) {
@@ -8276,22 +8355,22 @@ export class HUDController {
     }
     this._setHidden('cmdCancelHidden', this.cmdCancelConstruction, unfinishedOwnBuildings.length === 0);
     if (this.expansionHud || this.hudV2) {
-      const expExtras = this.expansionHud?.getInspectorExtras?.(
-        sim as unknown as SimulationLike & Record<string, any>,
-        uiState
-      ) || {
-        badges: [],
-        actions: [],
-        hint: null,
-      };
-      const stratExtras = this.hudV2?.getStrategyInspectorExtras?.(
-        sim as unknown as SimulationLike & Record<string, any>,
-        uiState
-      ) || {
-        badges: [],
-        actions: [],
-        hint: null,
-      };
+      const expExtras =
+        !isGhostBuilding && this.expansionHud?.getInspectorExtras
+          ? this.expansionHud.getInspectorExtras(sim as unknown as SimulationLike & Record<string, any>, uiState)
+          : {
+              badges: [],
+              actions: [],
+              hint: null,
+            };
+      const stratExtras =
+        !isGhostBuilding && this.hudV2?.getStrategyInspectorExtras
+          ? this.hudV2.getStrategyInspectorExtras(sim as unknown as SimulationLike & Record<string, any>, uiState)
+          : {
+              badges: [],
+              actions: [],
+              hint: null,
+            };
       const factionActions = this._buildFactionInspectorActions(
         sim,
         uiState,
@@ -10295,29 +10374,19 @@ export class HUDController {
     }
 
     // Selected / damaged building health bar + rally line
+    // Enemy building bars only appear when the building's footprint is in live vision (FOG_VISIBLE) or ignoreFog.
+    const ignoreFog = Boolean(uiState.ignoreFog) || playerTeam < 0;
+    const visSim = sim as unknown as VisibilitySimLike;
     for (const b of sim.buildings || []) {
       if (!b || b.dead || b.hp <= 0) continue;
       const isEnemy = this._isEnemyTeam(sim, playerTeam, b.team);
-      if (isEnemy && sim.fog) {
-        const btx = b.tx ?? Math.floor((b.wx ?? b.x ?? 0) / TILE_SIZE);
-        const btz = b.tz ?? Math.floor((b.wz ?? b.z ?? 0) / TILE_SIZE);
-        const bwTiles = b.w ?? 2;
-        const bhTiles = b.h ?? 2;
-        let explored = true;
-        if (typeof sim.fog.isFootprintExplored === 'function') {
-          explored = sim.fog.isFootprintExplored(btx, btz, bwTiles, bhTiles);
-        } else if (typeof sim.fog.isExplored === 'function') {
-          explored = false;
-          for (let dz = 0; dz < bhTiles && !explored; dz++) {
-            for (let dx = 0; dx < bwTiles; dx++) {
-              if (sim.fog.isExplored(btx + dx, btz + dz)) {
-                explored = true;
-                break;
-              }
-            }
-          }
+      if (isEnemy && !ignoreFog) {
+        if (isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, playerTeam, false)) {
+          continue;
         }
-        if (!explored) continue;
+        if (sim.fog && !buildingFootprintVisible(sim.fog, b)) {
+          continue;
+        }
       }
 
       const isSelected = selectedSet.has(b.id);

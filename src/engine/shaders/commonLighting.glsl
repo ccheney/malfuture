@@ -63,29 +63,16 @@ vec2 sampleFogMasks(vec3 worldPos) {
   }
   vec2 groundUv = clamp(worldPos.xz / uMapWorldSize, 0.001, 0.999);
   float fGround = texture(uFogTex, groundUv).r;
-  float groundExplored = smoothstep(0.12, 0.36, fGround);
-  float groundVisible = smoothstep(0.62, 0.86, fGround);
-
-  float explored = groundExplored;
-  vec3 rayDir = worldPos - uCameraPos;
-  if (worldPos.y < FOG_CANOPY_Y + 0.9 && rayDir.y < -0.001) {
-    float t = (FOG_CANOPY_Y - uCameraPos.y) / rayDir.y;
-    if (t > 0.0) {
-      vec2 canopyXZ = uCameraPos.xz + rayDir.xz * t;
-      vec2 canopyUv = clamp(canopyXZ / uMapWorldSize, 0.001, 0.999);
-      float canopyExplored = smoothstep(0.12, 0.36, texture(uFogTex, canopyUv).r);
-      float underCanopy = 1.0 - smoothstep(FOG_CANOPY_Y - 2.6, FOG_CANOPY_Y + 0.9, worldPos.y);
-      explored = min(groundExplored, mix(1.0, canopyExplored, underCanopy));
-    }
-  }
-
-  float visible = min(groundVisible, explored);
+  float explored = smoothstep(0.06, 0.32, fGround);
+  float visible = smoothstep(0.50, 0.78, fGround);
   return vec2(explored, visible);
 }
 
 vec3 applyExploredTwilight(vec3 color, float visibleMask) {
   float lum = dot(color, vec3(0.2126, 0.7152, 0.0722));
-  vec3 twilight = mix(vec3(lum) * uFogExploredTint * 2.4, uFogExploredTint * 1.15 + color * 0.24, 0.45);
+  vec3 desat = mix(color, vec3(lum), 0.38);
+  vec3 coolScale = vec3(0.45, 0.48, 0.51) + uFogExploredTint * 0.46;
+  vec3 twilight = desat * coolScale + uFogExploredTint * 0.06;
   return mix(twilight, color, visibleMask);
 }
 

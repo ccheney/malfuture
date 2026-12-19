@@ -1085,14 +1085,15 @@ test('Phase 2b (#62): AI uses watch_post, fortified_ruin, cryo leak pump sealing
   wm.clearChoke(tun.id);
   tun.state = 'intact';
   tun.hp = tun.maxHp;
-  tSpot.x = tun.x + 14;
-  tSpot.z = tun.z;
+  // Place defenders along the walkable tunnel road approach (Z axis) so cliff walls do not block LoS.
+  tSpot.x = tun.x;
+  tSpot.z = tun.z + 14;
   tSpot.state = 'IDLE';
   tSpot.attackTargetId = null;
-  const tGuard = must(sim.spawnUnit(1, 'tank', tun.x + 15, tun.z + 2));
+  const tGuard = must(sim.spawnUnit(1, 'tank', tun.x + 2, tun.z + 15));
   sim.setUnitStance([tGuard.id], 'hold');
-  const e1 = must(sim.spawnUnit(0, 'tank', tun.x + 1.5, tun.z));
-  const e2 = must(sim.spawnUnit(0, 'tank', tun.x - 1.5, tun.z));
+  const e1 = must(sim.spawnUnit(0, 'tank', tun.x, tun.z + 1.5));
+  const e2 = must(sim.spawnUnit(0, 'tank', tun.x, tun.z - 1.5));
   sim.setUnitStance([e1.id, e2.id], 'hold');
   sim._updateFog();
   snap = must(perc.update(1.0));

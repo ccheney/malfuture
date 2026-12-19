@@ -784,7 +784,16 @@ export const netSnapshotApplyMethods = {
       Object.assign(this.weather, snap.weather);
     }
     if (snap.mutators && typeof snap.mutators === 'object') {
+      const prevExploredMap = Boolean(this.mutators?.exploredMap);
       this.mutators = { ...MUTATOR_DEFAULTS, ...snap.mutators };
+      if (this.mutators.exploredMap && !prevExploredMap) {
+        this.fog?.revealAllExplored?.();
+        if (Array.isArray(this.teamFogs)) {
+          for (let ti = 0; ti < this.teamFogs.length; ti++) {
+            this.teamFogs[ti]?.revealAllExplored?.();
+          }
+        }
+      }
     }
     if (snap.siegeConfig !== undefined) {
       this.siegeConfig =
@@ -850,6 +859,9 @@ export const netSnapshotApplyMethods = {
     this.structuralBreakups = (snap.structuralBreakups ?? []).map((b) => ({ ...b }));
     if (Array.isArray(snap.reconZones)) {
       this.reconZones = snap.reconZones.map((rz) => ({ ...(rz as unknown as SimReconZone) }));
+    }
+    if (Array.isArray(snap.visionReveals)) {
+      this.visionReveals = snap.visionReveals.map((vr) => ({ ...vr }));
     }
     {
       const extSnap = snap as NetSnapshot & NetFactionSnapshotFields;

@@ -843,15 +843,7 @@ export function computeBuildingPartTransform(
   }
 
   // --- Gates, beacons, turrets, defenses ---
-  if (role === 'gateDoor') {
-    const open = clamp(numVal(entity.gateOpen, 0), 0, 1);
-    out.sy = Math.max(0.06, 1.0 - open * 0.94);
-    out.ty = -open * 0.56;
-    return;
-  }
-  if (role === 'gateDoorL' || role === 'gateDoorR') {
-    const open = clamp(numVal(entity.gateOpen, 0), 0, 1);
-    out.tx = (role === 'gateDoorL' ? -1 : 1) * open * 0.68;
+  if (applyGateDoorTransform(role, numVal(entity.gateOpen, 0), out)) {
     return;
   }
   if (role === 'beacon') {
@@ -976,4 +968,20 @@ export function computeBuildingPartTransform(
       out.sz = sc;
     }
   }
+}
+
+/** Applies static gate door slide/retract transforms from `gateOpen` (shared by live & fog-ghost poses). */
+export function applyGateDoorTransform(role: string, gateOpen: number, out: BuildingPartTransform): boolean {
+  if (role === 'gateDoor') {
+    const open = clamp(gateOpen, 0, 1);
+    out.sy = Math.max(0.06, 1.0 - open * 0.94);
+    out.ty = -open * 0.56;
+    return true;
+  }
+  if (role === 'gateDoorL' || role === 'gateDoorR') {
+    const open = clamp(gateOpen, 0, 1);
+    out.tx = (role === 'gateDoorL' ? -1 : 1) * open * 0.68;
+    return true;
+  }
+  return false;
 }

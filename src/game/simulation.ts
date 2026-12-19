@@ -64,6 +64,7 @@ import type {
   SiegePortalDef,
   SiegeRole,
   SimRelicEntry,
+  SimVisionReveal,
   StarshipMissionPhase,
   StrategyAdjacencyBonuses,
   StrategyDirectiveBonuses,
@@ -1183,6 +1184,25 @@ export interface SimFog {
   version: number;
   update: (sim: Simulation, team: number, maybeTeam?: number, skipSync?: boolean) => void;
   revealCircle: (tx: number, tz: number, radiusTiles: number) => void;
+  revealCircleWithTerrain?: (
+    tx: number,
+    tz: number,
+    radiusTiles: number,
+    heights: Float32Array,
+    originElev: number,
+    cliffStep?: number
+  ) => void;
+  revealObserver?: (
+    tx: number,
+    tz: number,
+    baseSight: number,
+    map: { size: number; heights?: Float32Array; walkGrid?: Uint8Array } | null | undefined,
+    flying: boolean,
+    eyeOffset: number,
+    sightJamTimer?: number,
+    sightJamMult?: number
+  ) => void;
+  revealAllExplored?: () => void;
   syncTexData: () => void;
   reset: () => void;
   isWorldExplored: (wx: number, wz: number) => boolean;
@@ -1559,6 +1579,7 @@ export class Simulation {
   alerts: SimAlert[];
   lights: SimLight[];
   reconZones: SimReconZone[];
+  visionReveals: SimVisionReveal[] = [];
   audioEvents: SimAudioEvent[];
   nextAudioSeq: number;
   _fxSeq: number;
@@ -2087,6 +2108,7 @@ export class Simulation {
     this.alerts = [];
     this.lights = [];
     this.reconZones = [];
+    this.visionReveals = [];
     this.audioEvents = [];
     this.nextAudioSeq = 1;
     this._fxSeq = 1;
@@ -2717,6 +2739,7 @@ export class Simulation {
         this.reconZones.splice(i, 1);
       }
     }
+    this._decayVisionReveals(stepDt);
 
     const cinLocked = this.isCinematicLocked();
 

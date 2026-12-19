@@ -14,52 +14,20 @@ import { startViewSignTiles, type GeneratedMap } from './mapRenderBatchHelpers.j
 const PRESET_IDS = MAP_CATALOG.filter((m) => m.id !== 'procedural').map((m) => m.id);
 
 // Spawns whose #81 start-view sign (a lit scene's skyline sign beyond the 18-tile base stand-off) is in the frame
-// but on a tile the opening reveal leaves unexplored, so the sign is not drawn at hand-over. The opening reveal is
-// a 20-tile circle round the spawn, so only signs in the 18 to 20 tile ring start explored. Measured at the played
-// seeds, including the hand-cut openings in Rustbasin and Vitrix Basin.
+// but on a tile the opening reveal leaves unexplored, so the sign is not drawn at hand-over. With unified 22-tile
+// Yard sight and 19-tile starting Scout sight, 85 of 96 served spawns start with their skyline sign explored.
 const START_VIEW_SIGN_FOGGED_AT_TICK_0 = [
   'rustbasin:0',
   'bridgehead:0',
   'caldera:0',
-  'triad_foundry:1',
-  'hex_crossing:2',
-  'slag_delta:1',
-  'quadrant_megaplex:0',
-  'quadrant_megaplex:3',
   'fourway_overpass:0',
   'fourway_overpass:1',
-  'fourway_overpass:2',
-  'vitrix_basin:0',
   'vitrix_basin:1',
-  'pentad_concourse:1',
-  'pentad_concourse:2',
-  'pentad_concourse:4',
-  'pentagon_caldera:0',
-  'fivefold_estuary:1',
-  'fivefold_estuary:4',
-  'spire_citadel_hex:0',
-  'spire_citadel_hex:1',
-  'spire_citadel_hex:2',
   'spire_citadel_hex:5',
-  'grand_causeway:3',
-  'orbital_graveyard:1',
-  'orbital_graveyard:2',
-  'maglev_ringline:0',
-  'maglev_ringline:2',
   'shattered_causeway:0',
-  'shattered_causeway:1',
-  'resonator_spire:1',
   'resonator_spire:3',
   'resonator_spire:5',
-  'blackout_megaplex:0',
-  'terrace_mesa:0',
-  'neon_undercity:3',
-  'nomad_badlands:5',
-  'canyon_pentad:2',
-  'canyon_pentad:3',
-  'canyon_pentad:4',
   'helios_commons:1',
-  'helios_commons:3',
 ];
 
 /** True when the asphalt within 12 tiles of the spawn runs, connected, out of the spawn's 16:9 start frame. */
@@ -105,7 +73,7 @@ function roadLeavesStartFrame(map: GeneratedMap, sp: { tx: number; tz: number })
   return false;
 }
 
-test('opening views have a road out of every frame and 55 visible skyline signs across 106 starts', () => {
+test('opening views have a road out of every frame and 85 visible skyline signs across 106 starts', () => {
   assert.equal(PRESET_IDS.length, 27);
   const failures: string[] = [];
   const fogged: string[] = [];
@@ -165,5 +133,5 @@ test('opening views have a road out of every frame and 55 visible skyline signs 
     START_VIEW_SIGN_FOGGED_AT_TICK_0,
     'spawns whose start-view sign is fogged are the named ones'
   );
-  assert.equal(seenAtTick0, 54, 'the sign is explored at hand-over at 54 of 106 spawns');
+  assert.equal(seenAtTick0, 85, 'the sign is explored at hand-over at 85 of 106 spawns');
 });

@@ -47,6 +47,7 @@ export interface ExpansionMutators {
   wonders: boolean;
   sceneRules: boolean;
   diplomacy: boolean;
+  exploredMap: boolean;
 }
 
 export interface ExpansionHudCallbacks extends HudCallbacks {
@@ -299,6 +300,7 @@ export const EXPANSION_MUTATOR_DEFAULTS: Readonly<ExpansionMutators> = Object.fr
   wonders: true,
   sceneRules: true,
   diplomacy: true,
+  exploredMap: false,
 });
 
 const CACHE_MODE_SPECS: ReadonlyArray<{ value: CacheMutatorMode; labelKey: string; label: string }> = [
@@ -335,6 +337,7 @@ function normalizeMutators(raw: Record<string, unknown> = {}): ExpansionMutators
     wonders: src.wonders !== undefined ? Boolean(src.wonders) : EXPANSION_MUTATOR_DEFAULTS.wonders,
     sceneRules: src.sceneRules !== undefined ? Boolean(src.sceneRules) : EXPANSION_MUTATOR_DEFAULTS.sceneRules,
     diplomacy: src.diplomacy !== undefined ? Boolean(src.diplomacy) : EXPANSION_MUTATOR_DEFAULTS.diplomacy,
+    exploredMap: src.exploredMap !== undefined ? Boolean(src.exploredMap) : EXPANSION_MUTATOR_DEFAULTS.exploredMap,
   };
 }
 
@@ -1351,6 +1354,16 @@ export class ExpansionHud extends CachedDomController {
                 <span class="mutator-sub">${t('uiHud.mutators.diplomacySub', undefined, 'Stances & bounties between human players')}</span>
               </div>
               <input type="checkbox" id="mut-diplomacy" class="mutator-switch" data-mutator="diplomacy"${m.diplomacy ? ' checked' : ''}>
+            </div>
+          </div>
+
+          <div class="mutator-item">
+            <div class="mutator-toggle-row">
+              <div class="mutator-label-wrap">
+                <label class="mutator-label" for="mut-explored-map">${t('uiHud.mutators.exploredMapLabel', undefined, 'Explored Map')}</label>
+                <span class="mutator-sub">${t('uiHud.mutators.exploredMapSub', undefined, 'Terrain & resources explored; enemies stay hidden')}</span>
+              </div>
+              <input type="checkbox" id="mut-explored-map" class="mutator-switch" data-mutator="exploredMap"${m.exploredMap ? ' checked' : ''}>
             </div>
           </div>
 

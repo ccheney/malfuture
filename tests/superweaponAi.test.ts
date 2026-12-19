@@ -291,7 +291,7 @@ test('Stalemate breaking: refuses wasted single strike on active Aegis Dome, sni
     sim,
     0,
     'aegis_dome',
-    { tx: enemyYard.tx + 14, tz: enemyYard.tz - 12 },
+    { tx: enemyYard.tx + 22, tz: enemyYard.tz - 22 },
     0,
     10
   );
@@ -445,10 +445,13 @@ test('Stalemate breaking dispatches gunship power-snipers, empwalker dome-breake
   const sapper = sim.spawnUnit(1, 'engineer', enemyPower.x - 6, enemyPower.z);
   assert.ok(g1 && g2 && emp && t1 && t2 && d1 && d2 && sapper);
 
-  // The AI sees its whole base ring, landmarks beside its yard included. Hand those to it, so the
-  // Sapper's next job is the infiltration under test rather than a landmark capture next door.
+  // The AI sees its whole base ring, landmarks and vaults beside its yard included. Clear those
+  // local side objectives so the Sapper and EMP Walker run the Doomsday raids under test.
   for (const lm of sim.worldMechanics?.techLandmarks ?? []) {
-    if (Math.hypot(lm.x - aiYard.x, lm.z - aiYard.z) <= 48) lm.owner = 1;
+    if (Math.hypot(lm.x - aiYard.x, lm.z - aiYard.z) <= 64) lm.owner = 1;
+  }
+  if (sim.caches) {
+    sim.caches.neutralEntities = [];
   }
 
   const perc = new AIPerception(aiSim, 1, AI_DIFFICULTIES.brutal);

@@ -585,6 +585,8 @@
   "uiHud.mutators.cachesSub": "Salvage drop frequency across sectors",
   "uiHud.mutators.diplomacySub": "Stances & bounties between human players",
   "uiHud.mutators.disastersSub": "Orbital crashes & seismic events",
+  "uiHud.mutators.exploredMapLabel": "Explored Map",
+  "uiHud.mutators.exploredMapSub": "Terrain & resources explored; enemies stay hidden",
   "uiHud.mutators.matchRules": "Match Rules",
   "uiHud.mutators.mode.chaos": "CHAOS",
   "uiHud.mutators.mode.off": "OFF",

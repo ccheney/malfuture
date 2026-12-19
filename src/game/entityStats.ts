@@ -301,6 +301,7 @@ export function getEntityInspectorData(
   const stats: EntityStatRow[] = [];
 
   // Role tag
+  const isFogGhost = Boolean(buildingEntity && (buildingEntity as { _isFogGhost?: boolean })._isFogGhost);
   let role = '';
   if (buildingEntity && buildingDef) {
     const tierTxt =
@@ -314,7 +315,7 @@ export function getEntityInspectorData(
       const tierName = getYardTierName(yTier, factionId);
       role = `${tierTxt} ${tierName}`;
     } else if (buildingDef.isWall) {
-      const wTier = buildingEntity.wallTier || sim.getWallTier?.(team) || 1;
+      const wTier = buildingEntity.wallTier || (isFogGhost ? 1 : sim.getWallTier?.(team) || 1);
       role = t('uiHud.stats.role.fortification', { tier: wTier }, `Fortification · T${wTier}`);
     } else if (buildingDef.trains) {
       role = t('uiHud.stats.role.production', { tier: tierTxt }, `${tierTxt} Production`);
@@ -346,6 +347,52 @@ export function getEntityInspectorData(
             ? getRoleTagLabel('droid', factionId)
             : getRoleTagLabel('vehicle', factionId);
     role = `T${unitDef.tier || 1} ${moveTxt}`;
+  }
+
+  // Remembered enemy building ghosts expose only static definition metadata and last-seen structural tier,
+  // never live HP, power, research, relic, directive, shield, EMP, or production queue telemetry.
+  if (isFogGhost && buildingEntity && buildingDef) {
+    const ghostBaseHp = Math.round(buildingDef.hp || 100);
+    if (entity.type === 'yard') {
+      const yTier = clamp(Math.round(buildingEntity.yardTier || 1), 1, 4);
+      const tierTitle = getYardTierName(yTier, factionId);
+      stats.push({
+        id: 'yardtier',
+        label: t('uiHud.stats.label.yardTier', undefined, 'YARD TIER'),
+        value: `T${yTier}/4`,
+        delta: '',
+        state: yTier > 1 ? 'buff' : 'normal',
+        title: t('uiHud.stats.yardTierTitle', { name: tierTitle, tier: yTier }, `${tierTitle} (Tier ${yTier} of 4)`),
+      });
+    } else if (entity.type === 'wonder') {
+      const wStage = clamp(Math.round(buildingEntity.wonderStage || 1), 1, 3);
+      stats.push({
+        id: 'wonderstage',
+        label: t('uiHud.stats.label.stage', undefined, 'STAGE'),
+        value: `${wStage}/3`,
+        delta: '',
+        state: wStage > 1 ? 'buff' : 'normal',
+      });
+    }
+    const ghostProg = typeof buildingEntity.buildProgress === 'number' ? clamp(buildingEntity.buildProgress, 0, 1) : 1;
+    if (ghostProg < 0.999) {
+      stats.push({
+        id: 'buildprog',
+        label: t('uiHud.inspector.lastSeen', undefined, 'LAST SEEN'),
+        value: `${Math.round(ghostProg * 100)}%`,
+        delta: '',
+        state: 'normal',
+      });
+    }
+    return {
+      role,
+      description: getDefDesc(buildingDef, factionId) || buildingDef.desc || '',
+      maxHp: ghostBaseHp,
+      baseHp: ghostBaseHp,
+      hpDelta: 0,
+      stats,
+      buffs: [],
+    };
   }
 
   const acidSurgeActive = Boolean(

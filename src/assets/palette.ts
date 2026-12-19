@@ -186,7 +186,7 @@ export const PALETTE: PaletteConfig = {
   inkHex: '#111318',
   ink: hexToRgb('#111318'),
   shadowTint: hexToRgb('#1c2436'),
-  fogExploredTint: hexToRgb('#1c2a34'),
+  fogExploredTint: hexToRgb('#2a3c4f'),
   haze: hexToRgb('#9cc6b4'), // Pale sunlit-mint horizon mist
   sunLight: [1.0, 0.94, 0.84],
   skyAmbient: [0.38, 0.45, 0.54],

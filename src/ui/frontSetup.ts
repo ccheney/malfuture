@@ -187,6 +187,7 @@ export function countActiveMutators(
   if (!hideWonders && m.wonders) count++;
   if (m.sceneRules) count++;
   if (!hideDiploAndSacred && m.diplomacy) count++;
+  if (m.exploredMap) count++;
   if (m.caches && m.caches !== 'off') count++;
   if (m.disasters && m.disasters !== 'off') count++;
   return count;

@@ -82,7 +82,7 @@ void main() {
   // Mode < -0.5: Pre-bloom MRT sprites (-1.x) and hero smoke ribbons (-2.x).
   // Both write premultiplied colour; fxPass blends sprites (ONE, ONE) and smoke (ONE, ONE_MINUS_SRC_ALPHA).
   if (vFlags.x < -0.5) {
-    float fogVis = fogMasks.x * mix(0.28, 1.0, fogMasks.y);
+    float fogVis = fogMasks.x * mix(0.48, 1.0, fogMasks.y);
     float seed = vFlags.z;
     if (vFlags.x > -1.5) {
       // Pre-bloom emissive billboard sprite (0=flare, 1=weld, 2=beacon, 3=brazier)
@@ -301,7 +301,7 @@ void main() {
   }
 
   float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
-  float fogVis = fogMasks.x * mix(0.26, 1.0, fogMasks.y);
+  float fogVis = fogMasks.x * mix(0.48, 1.0, fogMasks.y);
   float nightBoost = isSolarpunk ? mix(0.26, 0.92, uWeatherNight) : (1.0 + uWeatherNight * 0.85);
   if (isDeadSign < 0.5 && !isSolarpunk && emBoost < 0.9) {
     signCol *= mix(0.24, 1.0, clamp(emBoost / 0.9, 0.0, 1.0));
@@ -309,7 +309,7 @@ void main() {
   float glowStrength = emBoost * nightBoost * flicker * scanline * deadGlowScale * introWave;
 
   vec3 spWarmBacklight = isSolarpunk ? mix(vec3(1.0), vec3(1.04, 0.96, 0.84), uWeatherNight) : vec3(1.0);
-  vec3 litColor = signCol * spWarmBacklight * scanline * flicker * mix(0.55, 1.0, fogMasks.y) * mix(1.0, clamp(introWave, 0.22, 1.35), clamp(uIntroPowerWave.w, 0.0, 1.0));
+  vec3 litColor = signCol * spWarmBacklight * scanline * flicker * mix(0.62, 1.0, fogMasks.y) * mix(1.0, clamp(introWave, 0.22, 1.35), clamp(uIntroPowerWave.w, 0.0, 1.0));
   vec3 hazedLit = applyAtmosphericHaze(litColor, vViewPos, vWorldPos.y);
   litColor = isBrand > 0.5 ? mix(litColor, hazedLit, 0.45) : hazedLit;
 

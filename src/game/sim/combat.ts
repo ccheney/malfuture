@@ -35,6 +35,12 @@ import { isUnitInCombatForSelfRepair } from './repairDrones.js';
 import { stepSupportOrder } from './supportOrders.js';
 import { canTargetHeavyDrone } from './logisticsTriage.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
+import {
+  BUILDING_LOS_EYE_OFFSET,
+  UNIT_LOS_EYE_OFFSET,
+  computeObserverSightTiles,
+  hasTerrainLineOfSight,
+} from '../fogOfWar.js';
 import { accumulateSeparationPush } from '../pathfinding.js';
 import {
   assignHarvesterCrystalPath,
@@ -46,6 +52,88 @@ import {
   unitGridTeamMasks,
   unitTeamBit,
 } from './simHelpers.js';
+
+function isTargetVisibleInFog(
+  teamFog:
+    | { isWorldVisible?: (wx: number, wz: number) => boolean; isVisible?: (tx: number, tz: number) => boolean }
+    | null
+    | undefined,
+  target: { x: number; z: number; kind?: string; tx?: number; tz?: number; w?: number; h?: number }
+): boolean {
+  if (!teamFog) return false;
+  if (teamFog.isWorldVisible?.(target.x, target.z)) return true;
+  if (
+    target.kind === 'building' &&
+    typeof target.tx === 'number' &&
+    typeof target.tz === 'number' &&
+    teamFog.isVisible
+  ) {
+    const tx0 = target.tx;
+    const tz0 = target.tz;
+    const tx1 = tx0 + Math.max(1, target.w ?? 1) - 1;
+    const tz1 = tz0 + Math.max(1, target.h ?? 1) - 1;
+    return (
+      teamFog.isVisible(tx0, tz0) ||
+      teamFog.isVisible(tx1, tz0) ||
+      teamFog.isVisible(tx0, tz1) ||
+      teamFog.isVisible(tx1, tz1)
+    );
+  }
+  return false;
+}
+
+/**
+ * Vision-gated target visibility check (team FoW + unobstructed direct self-sight fallback).
+ * Preserves all existing stealth/concealment gates while preventing blind firing into shroud
+ * or uphill across blocking cliffs without a spotter.
+ */
+function canActorSeeTarget(
+  sim: Simulation,
+  team: number,
+  x: number,
+  z: number,
+  target: {
+    x: number;
+    z: number;
+    kind?: string;
+    tx?: number;
+    tz?: number;
+    w?: number;
+    h?: number;
+    radius?: number;
+    flying?: boolean;
+  },
+  actor?: SimUnitState | SimBuildingState
+): boolean {
+  if (sim.teams?.[team]?.isWaveDirector) return true;
+  const teamFog = sim.getTeamFog?.(team) ?? sim.teamFogs?.[team] ?? (team === (sim.localTeam ?? 0) ? sim.fog : null);
+  if (!sim.fog && !teamFog) return true;
+  if (isTargetVisibleInFog(teamFog, target)) return true;
+  const ox = actor ? actor.x : x;
+  const oz = actor ? actor.z : z;
+  const isFlying = Boolean(actor && actor.kind === 'unit' && actor.flying);
+  const baseSight = actor
+    ? actor.sight || (actor.kind === 'building' ? BUILDINGS[actor.type]?.sight : UNITS[actor.type]?.sight) || 12
+    : 12;
+  const effSightTiles = computeObserverSightTiles(
+    baseSight,
+    sim.map,
+    ox / TILE_SIZE,
+    oz / TILE_SIZE,
+    isFlying,
+    actor?.sightJamTimer,
+    actor?.sightJamMult
+  );
+  const targetRadius =
+    target.kind === 'building' ? Math.max(target.w ?? 1, target.h ?? 1) * TILE_SIZE * 0.5 : target.radius || 0.5;
+  const maxSightWorld = effSightTiles * TILE_SIZE + targetRadius;
+  const dx = target.x - ox;
+  const dz = target.z - oz;
+  if (dx * dx + dz * dz > maxSightWorld * maxSightWorld) return false;
+  if (isFlying || target.flying || !sim.map?.heights) return true;
+  const eyeOffset = actor?.kind === 'building' ? BUILDING_LOS_EYE_OFFSET : UNIT_LOS_EYE_OFFSET;
+  return hasTerrainLineOfSight(sim.map, ox, oz, target.x, target.z, { eyeOffset });
+}
 
 function ignorePassingColumn(
   sim: Simulation,
@@ -1173,8 +1261,9 @@ export const combatMethods = {
         }
       }
 
-      if (dist > effectiveRange) {
-        if (isAnchored) {
+      const hasVision = canActorSeeTarget(this, u.team, u.x, u.z, target, u);
+      if (dist > effectiveRange || !hasVision) {
+        if (isAnchored || (stance === 'hold' && !hasVision)) {
           u.path = [];
           u.vx = 0;
           u.vz = 0;
@@ -1256,7 +1345,8 @@ export const combatMethods = {
       dist >= minRange &&
       dist <= effRange + targetRadius &&
       u.cooldown <= 0 &&
-      Math.abs(angleDiff(u.turretYaw, targetYaw)) < 0.4
+      Math.abs(angleDiff(u.turretYaw, targetYaw)) < 0.4 &&
+      (target.kind === 'prop' || canActorSeeTarget(this, u.team, u.x, u.z, target, u))
     ) {
       this._fireWeapon(u, u.weapon, target);
     }
@@ -1482,10 +1572,11 @@ export const combatMethods = {
           const score = Math.sqrt(d2) + (u.type === 'harvester' ? 2.0 : 0) + airBonus;
           const uIdx = u._simIdx ?? i;
           if (score < bestScore || (score === bestScore && uIdx < bestUnitIdx)) {
-            // Only candidates that can win need a live diplomacy and concealment check.
+            // Only candidates that can win need a live diplomacy, concealment, and vision check.
             if (!this.isEnemyTeam(team, u.team)) continue;
             if (airOnly ? isEnemyUnitConcealedToViewer(u, this, team) : this.hazards?.isUnitConcealed?.(u, team))
               continue;
+            if (!canActorSeeTarget(this, team, x, z, u, actor)) continue;
             if (passage && ignorePassingColumn(this, team, passage, u, marching, actor?.kind === 'building')) continue;
             bestScore = score;
             bestUnitIdx = uIdx;
@@ -1495,7 +1586,7 @@ export const combatMethods = {
       }
     }
 
-    return best ?? findSecondaryTarget(this, x, z, team, maxRange, weapon, minRange, focused ? passage : null);
+    return best ?? findSecondaryTarget(this, x, z, team, maxRange, weapon, minRange, focused ? passage : null, actor);
   },
 
   isUnitBehindFriendlyWall(
@@ -1598,7 +1689,8 @@ function findSecondaryTarget(
   maxRange: number,
   weapon: WeaponDef | null,
   minRange: number,
-  mission: Passage | null
+  mission: Passage | null,
+  actor?: SimUnitState | SimBuildingState
 ): SimTarget | null {
   const canHitAir = weapon?.canHitAir;
   const airOnly = weapon?.airOnly;
@@ -1616,6 +1708,7 @@ function findSecondaryTarget(
       const d2 = dx * dx + dz * dz;
       if (d2 >= minRange2 && d2 <= lim * lim) {
         if (b.type === 'sleeper' && sim.sleepers && !sim.sleepers.isVisibleToTeam(b, team)) return;
+        if (!canActorSeeTarget(sim, team, x, z, b, actor)) return;
         if (
           mission &&
           (mission.kind === 'wonder' || sim.teamFogs[team]?.isWorldVisible?.(b.x, b.z)) &&
@@ -1641,7 +1734,7 @@ function findSecondaryTarget(
       if (!canTargetHeavyDrone(sim, team, d)) continue;
       if (mission?.kind === 'wonder' && rivalResponder(sim, team, mission, d.team)) continue;
       const score = distanceInRange(d, x, z, minRange, maxRange + (d.radius || 0.45)) + 3.0;
-      if (score < bestScore) {
+      if (score < bestScore && canActorSeeTarget(sim, team, x, z, d, actor)) {
         bestScore = score;
         best = d;
       }
@@ -1654,7 +1747,7 @@ function findSecondaryTarget(
       if (!d || d.hp <= 0 || !sim.isEnemyTeam(team, d.team)) continue;
       if (mission?.kind === 'wonder' && rivalResponder(sim, team, mission, d.team)) continue;
       const score = distanceInRange(d, x, z, minRange, maxRange + (d.radius || 0.22)) + 2.6;
-      if (score < bestScore) {
+      if (score < bestScore && canActorSeeTarget(sim, team, x, z, d, actor)) {
         bestScore = score;
         best = d;
       }
@@ -1670,6 +1763,7 @@ function findSecondaryTarget(
       if (!g || g.destroyed || !g.occupants?.length || g.owner < 0 || !sim.isEnemyTeam(team, g.owner)) continue;
       const dist = distanceInRange(g, x, z, minRange, maxRange + (g.radius || 2.2));
       if (dist < bestScore) {
+        if (!canActorSeeTarget(sim, team, x, z, g, actor)) continue;
         if (
           mission &&
           sim.teamFogs[team]?.isWorldVisible?.(g.x, g.z) &&
@@ -1697,7 +1791,12 @@ function findSecondaryTarget(
 
   if (!best && sim.caches) {
     const nt = sim.caches.getNearestNeutralTarget(x, z, maxRange);
-    if (nt && (!nt.flying || canHitAir) && Math.hypot(nt.x - x, nt.z - z) >= minRange) {
+    if (
+      nt &&
+      (!nt.flying || canHitAir) &&
+      Math.hypot(nt.x - x, nt.z - z) >= minRange &&
+      canActorSeeTarget(sim, team, x, z, nt, actor)
+    ) {
       best = sim._getPooledStringTarget(
         'neutral:' + nt.id,
         'neutral',

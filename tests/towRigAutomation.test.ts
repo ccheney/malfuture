@@ -76,6 +76,16 @@ function pullBack(spotter: SimUnitState, ref: { x: number; z: number }): void {
   spotter.state = 'IDLE';
 }
 
+/** Pulls starting escorts behind the refinery so only a dedicated test spotter illuminates far wrecks. */
+function pullBackStartingEscorts(sim: Simulation, ref: { x: number; z: number }): void {
+  for (const u of sim.units) {
+    if (u.team === 0 && (u.type === 'scout' || u.type === 'droid')) {
+      pullBack(u, ref);
+      u.stance = 'hold';
+    }
+  }
+}
+
 /** Steps to the next automation pass so the rigs have just been looked at. */
 function runPass(sim: Simulation): void {
   do sim.step(SIM_DT);
@@ -175,6 +185,7 @@ test('free tow rigs each claim a different visible wreck, the spare rig guards, 
 
 test('a rig sent after a wreck turns back when the team loses sight of it', () => {
   const { sim, ref } = setup();
+  pullBackStartingEscorts(sim, ref);
   // Inside the home leash, out of the base buildings' sight.
   const far = pointAlongPath(sim, ref, 50);
   const wreck = pushWreck(sim, far);
@@ -531,12 +542,14 @@ test('a far tow order on a target the team cannot see is refused the same as an 
 
 test('an enemy the team cannot see does not make a rig drop its claim', () => {
   const { sim, ref } = setup();
+  pullBackStartingEscorts(sim, ref);
   const far = pointAlongPath(sim, ref, 50);
   const wreck = pushWreck(sim, far);
   const sightR = (UNITS.scout.sight ?? 8) * TILE_SIZE;
   const range = must(UNITS.tank.weapon?.range);
   // The spotter sees the wreck at the edge of its sight; the tank, past the wreck, has it in range unseen.
-  must(sim.spawnUnit(0, 'scout', far.x - sightR * 0.8, far.z, 0));
+  const sp = must(sim.spawnUnit(0, 'scout', far.x - sightR * 0.8, far.z, 0));
+  sp.stance = 'hold';
   const rig = must(sim.spawnUnit(0, 'towrig', ref.x, ref.z + 3, 0));
   runPass(sim);
   assert.equal(entryOf(sim, rig)?.targetId, wreck.id);

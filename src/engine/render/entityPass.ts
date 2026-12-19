@@ -45,9 +45,15 @@ import { applyDefaultPartTransform, computeNormalMat3Into, numVal, optNum, strVa
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
 import { entranceYaw, siteContext } from './siteContext.js';
-import { getRememberedSalvageNode, getRememberedScrapField } from '../../game/fogMemory.js';
+import {
+  buildingFootprintVisible,
+  getRememberedEnemyBuildings,
+  getRememberedSalvageNode,
+  getRememberedScrapField,
+} from '../../game/fogMemory.js';
 import { LAUNCHPAD_STACK, parkedStackPose } from '../../game/launchpadStack.js';
 import {
+  applyGateDoorTransform,
   computeBuildingPartTransform,
   sampleBuildingDrive,
   shouldSkipBuildingPart,
@@ -164,6 +170,58 @@ const GRANDPARENT_TF_SCRATCH: BuildingPartTransform = {
 const _gpTmpMat = Mat4.create();
 const ORIGIN = [0, 0, 0];
 const groundedAxles = Mat4.create();
+const BUILDING_SCALE_SCRATCH = { sx: 1, sy: 1, sz: 1 };
+
+function computeBuildingScaleInto(
+  model: ModelEntryLike & { parts: ModelPartLike[] },
+  bType: string,
+  def: { isWall?: boolean },
+  buildProg: number,
+  yardTier: number,
+  out: { sx: number; sy: number; sz: number }
+): void {
+  const baseScaleY = buildProg < 1.0 ? 0.14 + 0.86 * buildProg : 1.0;
+  if (model.nativeScale) {
+    out.sx = 1.0;
+    out.sy = baseScaleY;
+    out.sz = 1.0;
+    return;
+  }
+  const isWallB = Boolean(def.isWall);
+  let hasTier2Part = false;
+  if (bType === 'yard' && yardTier > 1) {
+    for (let p = 0; p < model.parts.length; p++) {
+      if (model.parts[p]?.role === 'tier2') {
+        hasTier2Part = true;
+        break;
+      }
+    }
+  }
+  const tierXZ = yardTier > 1 && !hasTier2Part ? 1.0 + (yardTier - 1) * 0.04 : 1.0;
+  const tierY = yardTier > 1 && !hasTier2Part ? 1.0 + (yardTier - 1) * 0.085 : 1.0;
+  out.sx = (isWallB ? 1.0 : 1.2) * tierXZ;
+  out.sy = baseScaleY * (isWallB ? 1.25 : 1.32) * tierY;
+  out.sz = (isWallB ? 1.0 : 1.2) * tierXZ;
+}
+
+/**
+ * Applies frozen last-seen turret aim and gate state to a remembered enemy building ghost
+ * without introducing any live tracking, recoil, or dynamic work animation.
+ */
+function applyFogGhostStaticPose(part: ModelPartLike, entity: RenderEntityData, out: BuildingPartTransform): void {
+  if (!entity._isFogGhost) return;
+  const role = part.role || 'body';
+  if (applyGateDoorTransform(role, numVal(entity.gateOpen, 0), out)) return;
+  const constructing = optNum(entity.buildProgress) !== undefined && numVal(entity.buildProgress, 1) < 1.0;
+  if (constructing) return;
+  if (
+    role === 'turret' ||
+    role === 'head' ||
+    (!part.parent && (role === 'barrel' || role === 'barrelL' || role === 'barrelR' || role === 'launcherPod'))
+  ) {
+    out.ry = numVal(entity.turretYaw ?? entity.yaw, 0) - numVal(entity.yaw, 0);
+  }
+}
 
 function computeUnitBodyMotion(
   entity: RenderEntityData,
@@ -677,6 +735,7 @@ export const entityPassMethods = {
     }
     const pivot = part.pivot || ORIGIN;
     computeBuildingPartTransform(part, entity, sim, time, liveTelemetryAllowed, PART_TF_SCRATCH, drive);
+    if (!liveTelemetryAllowed) applyFogGhostStaticPose(part, entity, PART_TF_SCRATCH);
     const { rx, ry, rz, tx, ty, tz, sx, sy, sz } = PART_TF_SCRATCH;
     const px = pivot[0],
       py = pivot[1],
@@ -689,6 +748,7 @@ export const entityPassMethods = {
         const tmpB = this._tmpMatB;
         const tmpC = this._tmpMatC;
         computeBuildingPartTransform(parentPart, entity, sim, time, liveTelemetryAllowed, PARENT_TF_SCRATCH, drive);
+        if (!liveTelemetryAllowed) applyFogGhostStaticPose(parentPart, entity, PARENT_TF_SCRATCH);
         Mat4.fromTRS(
           tmpA,
           pPivot[0] + PARENT_TF_SCRATCH.tx,
@@ -714,6 +774,7 @@ export const entityPassMethods = {
               GRANDPARENT_TF_SCRATCH,
               drive
             );
+            if (!liveTelemetryAllowed) applyFogGhostStaticPose(gpPart, entity, GRANDPARENT_TF_SCRATCH);
             Mat4.fromTRS(
               _gpTmpMat,
               gpPivot[0] + GRANDPARENT_TF_SCRATCH.tx,
@@ -886,7 +947,9 @@ export const entityPassMethods = {
         (this._visibleBarrelTips ??= new Map()).set(item.entity.id, tip);
       }
     }
-    if (item.isBuilding && liveTelemetry) cursor = fitBuildingFoundation(this, item, sim, pool, cursor);
+    if (item.isBuilding && (liveTelemetry || item.entity._isFogGhost)) {
+      cursor = fitBuildingFoundation(this, item, sim, pool, cursor);
+    }
     holder._partMatCursor = cursor;
   },
 
@@ -1001,69 +1064,90 @@ export const entityPassMethods = {
     const sMinZ = shadowBounds ? shadowBounds.minZ : -1e9;
     const sMaxZ = shadowBounds ? shadowBounds.maxZ : 1e9;
 
-    // Buildings
-    const buildings = sim?.buildings || [];
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i] as RenderEntityData | undefined;
-      if (!b || (b.hp !== undefined && b.hp <= 0)) continue;
-      const bType = strVal(b.type);
-      const bTeam = numVal(b.team, 0);
-      const teamFaction = strVal(b.faction) || strVal(sim?.teams?.[bTeam]?.faction) || 'ironbloom';
+    const resolveBuildingBounds = (
+      bType: string,
+      bTeam: number,
+      faction: string | undefined,
+      w: number | undefined,
+      h: number | undefined,
+      wx: number,
+      wz: number
+    ): {
+      teamFaction: string;
+      model: { parts: ModelPartLike[] };
+      def: { w: number; h: number; isWall?: boolean };
+      bw: number;
+      bh: number;
+      inCamera: boolean;
+      inShadow: boolean;
+    } | null => {
+      const teamFaction = faction || strVal(sim?.teams?.[bTeam]?.faction) || 'ironbloom';
       const model = this._getBuildingModel(bType, teamFaction);
-      if (!model || !Array.isArray(model.parts)) continue;
-
+      if (!model || !Array.isArray(model.parts)) return null;
       const def = BUILDINGS[bType] || { w: 2, h: 2 };
-      const bw = b.w ?? def.w;
-      const bh = b.h ?? def.h;
-      const btx = b.tx ?? Math.floor((b.x ?? 0) / TILE_SIZE - bw * 0.5);
-      const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - bh * 0.5);
-      const wx = b.x ?? (btx + bw * 0.5) * TILE_SIZE;
-      const wz = b.z ?? (btz + bh * 0.5) * TILE_SIZE;
+      const bw = w || def.w;
+      const bh = h || def.h;
       const pad = Math.max(bw, bh) * TILE_SIZE * 0.65 + 4.0;
       const inCamera = wx + pad >= cMinX && wx - pad <= cMaxX && wz + pad >= cMinZ && wz - pad <= cMaxZ;
       const inShadow = wx + pad >= sMinX && wx - pad <= sMaxX && wz + pad >= sMinZ && wz - pad <= sMaxZ;
-      if (!inCamera && !inShadow) continue;
-      if (
-        !this._isFriendlyTeam(sim, bTeam) &&
-        (!this._isBuildingExplored(sim, btx, btz, bw, bh) ||
-          isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, this.ignoreFog))
-      ) {
-        continue;
+      if (!inCamera && !inShadow) return null;
+      return { teamFaction, model: model as { parts: ModelPartLike[] }, def, bw, bh, inCamera, inShadow };
+    };
+
+    // Buildings (friendly/allied always live; enemy buildings live only in FOG_VISIBLE,
+    // plus frozen remembered enemy building ghosts under FOG_EXPLORED).
+    const buildings = sim?.buildings || [];
+    const checkFogEnemy = !this.ignoreFog && localTeam >= 0;
+    let renderedLiveEnemyIds: Set<number> | null = null;
+    for (let i = 0; i < buildings.length; i++) {
+      const b = buildings[i] as RenderEntityData | undefined;
+      if (!b || b.dead || (b.hp !== undefined && b.hp <= 0)) continue;
+      const bType = strVal(b.type);
+      const bTeam = numVal(b.team, 0);
+      const defRaw = BUILDINGS[bType] || { w: 2, h: 2 };
+      const bwRaw = b.w ?? defRaw.w;
+      const bhRaw = b.h ?? defRaw.h;
+      const btx = b.tx ?? Math.floor((b.x ?? 0) / TILE_SIZE - bwRaw * 0.5);
+      const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - bhRaw * 0.5);
+      const wx = b.x ?? (btx + bwRaw * 0.5) * TILE_SIZE;
+      const wz = b.z ?? (btz + bhRaw * 0.5) * TILE_SIZE;
+      const resolved = resolveBuildingBounds(bType, bTeam, strVal(b.faction), bwRaw, bhRaw, wx, wz);
+      if (!resolved) continue;
+      const { model, def, bw, bh, inCamera, inShadow } = resolved;
+
+      const isFriendly = this._isFriendlyTeam(sim, bTeam);
+      if (!isFriendly && checkFogEnemy) {
+        if (isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, false)) {
+          continue;
+        }
+        const footprintLive = sim?.fog
+          ? buildingFootprintVisible(sim.fog, { type: bType, tx: btx, tz: btz, w: bw, h: bh, x: wx, z: wz })
+          : this._isWorldVisible
+            ? this._isWorldVisible(sim, wx, wz)
+            : true;
+        if (!footprintLive) {
+          continue;
+        }
+        if (typeof b.id === 'number') (renderedLiveEnemyIds ??= new Set()).add(b.id);
       }
 
       const wy = b.y ?? this.sampleTerrainHeight(wx, wz);
       const buildProg = optNum(b.buildProgress) ?? (b.built === false ? 0.5 : 1.0);
-      const baseScaleY = buildProg < 1.0 ? 0.14 + 0.86 * buildProg : 1.0;
-      const isWallB = Boolean('isWall' in def && def.isWall);
       const yardTier = bType === 'yard' && buildProg >= 0.99 ? clamp(numVal(b.yardTier, 1), 1, 4) : 1;
-      const isNative = Boolean(model.nativeScale);
-      let bSx: number;
-      let bSy: number;
-      let bSz: number;
-      if (isNative) {
-        bSx = 1.0;
-        bSy = baseScaleY;
-        bSz = 1.0;
-      } else {
-        let hasTier2Part = false;
-        if (bType === 'yard' && yardTier > 1) {
-          for (let p = 0; p < model.parts.length; p++) {
-            if (model.parts[p]?.role === 'tier2') {
-              hasTier2Part = true;
-              break;
-            }
-          }
-        }
-        const tierXZ = yardTier > 1 && !hasTier2Part ? 1.0 + (yardTier - 1) * 0.04 : 1.0;
-        const tierY = yardTier > 1 && !hasTier2Part ? 1.0 + (yardTier - 1) * 0.085 : 1.0;
-        bSx = (isWallB ? 1.0 : 1.2) * tierXZ;
-        bSy = baseScaleY * (isWallB ? 1.25 : 1.32) * tierY;
-        bSz = (isWallB ? 1.0 : 1.2) * tierXZ;
-      }
+      computeBuildingScaleInto(
+        model as ModelEntryLike & { parts: ModelPartLike[] },
+        bType,
+        def,
+        buildProg,
+        yardTier,
+        BUILDING_SCALE_SCRATCH
+      );
+      const bSx = BUILDING_SCALE_SCRATCH.sx;
+      const bSy = BUILDING_SCALE_SCRATCH.sy;
+      const bSz = BUILDING_SCALE_SCRATCH.sz;
 
-      // Live telemetry is allowed only for observers (ignoreFog), friendly teams, or tiles in active vision.
-      const liveTelemetryAllowed =
-        this.ignoreFog || this._isFriendlyTeam(sim, bTeam) || this._isWorldVisible(sim, wx, wz);
+      // Live buildings reaching this point are friendly, observer-visible, or in active footprint vision.
+      const liveTelemetryAllowed = true;
 
       // A remembered enemy building in fog must not show that team's live power state.
       const teamLowPower =
@@ -1173,6 +1257,91 @@ export const entityPassMethods = {
             padGlow,
             shipProg,
             0
+          );
+        }
+      }
+    }
+
+    // Remembered enemy building fog ghosts (static last-seen snapshots under FOG_EXPLORED)
+    if (checkFogEnemy && sim?.fog) {
+      const ghosts = getRememberedEnemyBuildings(sim, localTeam);
+      if (ghosts.length > 0) {
+        const ghostPoolHolder = this as { _ghostEntityPool?: RenderEntityData[] };
+        const ghostPool = ghostPoolHolder._ghostEntityPool || (ghostPoolHolder._ghostEntityPool = []);
+        let ghostSlotIdx = 0;
+        for (let i = 0; i < ghosts.length; i++) {
+          const g = ghosts[i];
+          if (renderedLiveEnemyIds?.has(g.id)) continue;
+          const bType = g.type;
+          const bTeam = g.team;
+          const wx = g.x;
+          const wz = g.z;
+          const resolved = resolveBuildingBounds(bType, bTeam, g.faction, g.w, g.h, wx, wz);
+          if (!resolved) continue;
+          const { teamFaction, model, def, bw, bh, inCamera, inShadow } = resolved;
+
+          const wy = Number.isFinite(g.y) ? g.y : this.sampleTerrainHeight(wx, wz);
+          const buildProg = clamp(g.buildProgress, 0, 1);
+          const yardTier = bType === 'yard' && buildProg >= 0.99 ? clamp(g.yardTier, 1, 4) : 1;
+          computeBuildingScaleInto(
+            model as ModelEntryLike & { parts: ModelPartLike[] },
+            bType,
+            def,
+            buildProg,
+            yardTier,
+            BUILDING_SCALE_SCRATCH
+          );
+
+          let ghostEntity = ghostPool[ghostSlotIdx];
+          if (!ghostEntity) {
+            ghostEntity = {};
+            ghostPool[ghostSlotIdx] = ghostEntity;
+          }
+          ghostSlotIdx++;
+          ghostEntity.id = g.id;
+          ghostEntity.team = bTeam;
+          ghostEntity.type = bType;
+          ghostEntity.faction = teamFaction;
+          ghostEntity.tx = g.tx;
+          ghostEntity.tz = g.tz;
+          ghostEntity.w = bw;
+          ghostEntity.h = bh;
+          ghostEntity.x = wx;
+          ghostEntity.y = wy;
+          ghostEntity.z = wz;
+          ghostEntity.yaw = g.yaw ?? 0;
+          ghostEntity.turretYaw = g.turretYaw;
+          ghostEntity.buildProgress = buildProg;
+          ghostEntity.yardTier = g.yardTier;
+          ghostEntity.wallTier = g.wallTier;
+          ghostEntity.wallMask = g.wallMask;
+          ghostEntity.gateOpen = g.gateOpen;
+          ghostEntity.wonderStage = g.wonderStage;
+          ghostEntity.sleeperState = g.sleeperState;
+          ghostEntity.stealthed = false;
+          ghostEntity._isFogGhost = true;
+
+          pushItem(
+            ghostEntity,
+            model as { parts: ModelPartLike[] },
+            true,
+            inCamera,
+            inShadow,
+            wx,
+            wy,
+            wz,
+            g.yaw ?? 0,
+            BUILDING_SCALE_SCRATCH.sx,
+            BUILDING_SCALE_SCRATCH.sy,
+            BUILDING_SCALE_SCRATCH.sz,
+            encodeObjectId(objCounter++),
+            this._getEntityTeamColors(sim, ghostEntity),
+            0,
+            buildProg,
+            0,
+            0,
+            0,
+            false
           );
         }
       }

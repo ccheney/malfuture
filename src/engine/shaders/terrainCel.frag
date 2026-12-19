@@ -119,7 +119,7 @@ void main() {
     vec3 lit = computeComicLighting(rock,vWorldPos,vWorldNormal,vViewPos,vFlags.y,fogMasks,shade);
     // Low, warm bounce from the scree under a shadowed overhang.
     lit += rock * (0.15 * (1.0 - smoothstep(0.12,0.69,vWorldNormal.y))
-              * (1.0 - 0.74*uWeatherNight) * mix(0.35,1.0,fogMasks.y));
+              * (1.0 - 0.74*uWeatherNight) * mix(0.48,1.0,fogMasks.y));
     vec3 cloud = vec3(0.0);
     if(fogMasks.x < 0.999) {
       vec3 fog = sampleFogCloud(vWorldPos,cloud);
@@ -673,13 +673,13 @@ void main() {
     cloudEmissive += fogBaked * 0.10;
   }
 
-  float glowFade = fogMasks.x * mix(0.35, 1.0, fogMasks.y);
+  float glowFade = fogMasks.x * mix(0.48, 1.0, fogMasks.y);
   vec3 bakedPool = bakedLight * bakedNight * (1.0 - waterMask * 0.65) * introWave;
   vec3 bakedGlow = bakedPool * 0.07 * glowFade;
   vec3 landGlow = (rootGlow * introWave + slagGlow + decalGlow * introWave) * glowFade;
   float veinBlend = clamp(max(max(virMask, volMask), starMask) * 0.48, 0.0, 0.58) * fogMasks.x;
   litLand = mix(litLand, landGlow * 1.1, veinBlend);
-  litLand += landGlow * 0.42 + bakedPool * (landAlbedo * 0.6 + 0.02) * mix(0.45, 1.0, fogMasks.y);
+  litLand += landGlow * 0.42 + bakedPool * (landAlbedo * 0.6 + 0.02) * mix(0.50, 1.0, fogMasks.y);
   litLand = mix(fogCloudCol, litLand, fogMasks.x);
 
   // Animated organic luminous acid-green river water seamlessly blended along curved shorelines

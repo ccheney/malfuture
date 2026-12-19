@@ -311,6 +311,14 @@ export class ComicRenderer {
   _baseSunDir: Float32Array;
   _rootPixels: Uint8Array;
   _fogPixels: Uint8Array;
+  _fogDisplayFloat: Float32Array | null;
+  _fogDisplayPixels: Uint8Array | null;
+  _fogFadeActive!: boolean;
+  _fogFadeInitialized!: boolean;
+  _fogFadeMinX!: number;
+  _fogFadeMinZ!: number;
+  _fogFadeMaxX!: number;
+  _fogFadeMaxZ!: number;
   _biomePixels: Uint8Array;
   _roadPixels: Uint8Array;
   _influencePixels: Uint8Array;
@@ -536,6 +544,8 @@ export class ComicRenderer {
     this._baseSunDir = Vec3.normalize(new Float32Array(3), [0.65, 0.68, 0.34]);
     this._rootPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._fogPixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
+    this._fogDisplayFloat = null;
+    this._fogDisplayPixels = null;
     this._biomePixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
     this._roadPixels = new Uint8Array(MAP_SIZE * 2 * MAP_SIZE * 2 * 4);
     this._influencePixels = new Uint8Array(MAP_SIZE * MAP_SIZE * 4);
@@ -1447,6 +1457,7 @@ export class ComicRenderer {
     this._stats.fxVertices = 0;
     this._stats.signageQuads = 0;
 
+    const isFirstRenderFrame = this._lastRenderTime === null;
     const dt = this._lastRenderTime !== null ? clamp(time - this._lastRenderTime, 0, 0.05) : 0.016;
     this._lastRenderTime = time;
 
@@ -1477,7 +1488,11 @@ export class ComicRenderer {
       this._trimParticlePool(maxParticles);
     }
 
-    this._updateMapDataTextures(sim);
+    const fogReducedMotion =
+      Boolean(uiState?.reducedMotion) ||
+      Boolean((camera as { reducedMotion?: boolean } | null | undefined)?.reducedMotion);
+    const fogDt = uiState?.paused || isFirstRenderFrame ? 0 : Math.min(dt, 0.1);
+    this._updateMapDataTextures(sim, fogDt, fogReducedMotion);
     this._updateGroundLayers?.(sim);
     this._gatherCrystalInstances(sim, time);
     this._stepSearchlights(sim, camera, uiState?.paused ? 0 : dt, alpha);
@@ -1746,6 +1761,12 @@ function resetSyncStateFor(r: ComicRenderer, resetCraterHeat: boolean): void {
   r._lastFogRef = null;
   r._lastRootRef = null;
   r._lastCrystalRef = null;
+  r._fogFadeActive = false;
+  r._fogFadeInitialized = false;
+  r._fogFadeMinX = 0;
+  r._fogFadeMinZ = 0;
+  r._fogFadeMaxX = -1;
+  r._fogFadeMaxZ = -1;
 }
 
 Object.assign(

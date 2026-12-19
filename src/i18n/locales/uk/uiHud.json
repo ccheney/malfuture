@@ -585,6 +585,8 @@
   "uiHud.mutators.cachesSub": "Частота скидання схованок у секторах",
   "uiHud.mutators.diplomacySub": "Статуси й нагороди між гравцями-людьми",
   "uiHud.mutators.disastersSub": "Орбітальні катастрофи та сейсмічні події",
+  "uiHud.mutators.exploredMapLabel": "Розвідана мапа",
+  "uiHud.mutators.exploredMapSub": "Рельєф і ресурси розвідано; вороги приховані",
   "uiHud.mutators.matchRules": "Правила матчу",
   "uiHud.mutators.mode.chaos": "ХАОС",
   "uiHud.mutators.mode.off": "ВИМК",

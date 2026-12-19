@@ -6,6 +6,7 @@
 import { TILE_SIZE, MAP_SIZE, lerp } from '../math.js';
 import { PALETTE, getActiveColorblindMode, getPalette, getSemanticPalette } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
+import { buildingFootprintVisible, getRememberedEnemyBuildings } from '../../game/fogMemory.js';
 import {
   isEnemySleeperHiddenToViewer,
   isEnemyUnitConcealedToViewer,
@@ -263,6 +264,8 @@ export const placementOverlayMethods = {
     const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
 
     // 1. Selection brackets (ref_hud_vfx.png corner bracket style) & Rally lines
+    const checkFogEnemy = !this.ignoreFog && localTeam >= 0;
+    let drawnEnemyBuildingIds: Set<number> | null = null;
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i] as RenderEntityData | undefined;
       if (!b || !isLiveEntity(b)) continue;
@@ -284,18 +287,26 @@ export const placementOverlayMethods = {
       const bz = b.z ?? (btz + hTiles * 0.5) * TILE_SIZE;
       const by = b.y ?? this.sampleTerrainHeight(bx, bz);
       const friendly = bTeam === localTeam || this._isFriendlyTeam(sim, bTeam);
-      if (
-        !this.ignoreFog &&
-        !friendly &&
-        (!this._isBuildingExplored(sim, btx, btz, wTiles, hTiles) ||
+      if (checkFogEnemy && !friendly) {
+        if (
           isEnemySleeperHiddenToViewer(
             b as unknown as VisibilityBuildingLike,
             sim as unknown as VisibilitySimLike,
             localTeam,
             false
-          ))
-      ) {
-        continue;
+          )
+        ) {
+          continue;
+        }
+        const liveVis = sim?.fog
+          ? buildingFootprintVisible(sim.fog, { type: bType, tx: btx, tz: btz, w: wTiles, h: hTiles, x: bx, z: bz })
+          : this._isWorldVisible
+            ? this._isWorldVisible(sim, bx, bz)
+            : true;
+        if (!liveVis) {
+          continue;
+        }
+        if (typeof b.id === 'number') (drawnEnemyBuildingIds ??= new Set()).add(b.id);
       }
 
       const bw = bwHalf + 0.25;
@@ -348,6 +359,26 @@ export const placementOverlayMethods = {
           0.95,
           3.0,
           1
+        );
+      }
+    }
+
+    // Selection brackets for selected remembered enemy building ghosts under FOG_EXPLORED (no rally lines)
+    if (checkFogEnemy && sim?.fog && selectedSet && selectedSet.size > 0) {
+      const ghosts = getRememberedEnemyBuildings(sim, localTeam);
+      const selFx = getPalette().fx;
+      for (let i = 0; i < ghosts.length; i++) {
+        const g = ghosts[i];
+        if (!selectedSet.has(g.id) || drawnEnemyBuildingIds?.has(g.id)) continue;
+        const gy = Number.isFinite(g.y) ? g.y : this.sampleTerrainHeight(g.x, g.z);
+        this._pushSelectionBrackets(
+          g.x,
+          gy,
+          g.z,
+          g.w * TILE_SIZE * 0.5 + 0.25,
+          g.h * TILE_SIZE * 0.5 + 0.25,
+          selFx.attackRed,
+          0.78
         );
       }
     }
@@ -550,20 +581,39 @@ export const placementOverlayMethods = {
       }
       const gcx = placement.tx + pw * 0.5;
       const gcz = placement.tz + ph * 0.5;
+      const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
+      const checkFogEnemy = !this.ignoreFog && localTeam >= 0;
+      let drawnApronEnemyIds: Set<number> | null = null;
       for (let bi = 0; bi < buildings.length; bi++) {
         const b = buildings[bi] as RenderEntityData | undefined;
         const bType = strVal(b?.type);
-        if (!b || (b.hp ?? 0) <= 0 || !sim?.hasExitApron?.(bType)) continue;
+        if (!b || b.dead || (b.hp ?? 0) <= 0 || !sim?.hasExitApron?.(bType)) continue;
         const bw = b.w ?? BUILDINGS[bType]?.w ?? 2;
         const bh = b.h ?? BUILDINGS[bType]?.h ?? 2;
         const btx = b.tx ?? 0;
         const btz = b.tz ?? 0;
         const bTeam = numVal(b.team, 0);
-        if (!this.ignoreFog && !this._isFriendlyTeam(sim, bTeam) && !this._isBuildingExplored(sim, btx, btz, bw, bh)) {
-          continue;
+        if (checkFogEnemy && !this._isFriendlyTeam(sim, bTeam)) {
+          const liveVis = sim?.fog
+            ? buildingFootprintVisible(sim.fog, { type: bType, tx: btx, tz: btz, w: bw, h: bh, x: b.x, z: b.z })
+            : this._isWorldVisible
+              ? this._isWorldVisible(sim, b.x ?? (btx + bw * 0.5) * TILE_SIZE, b.z ?? (btz + bh * 0.5) * TILE_SIZE)
+              : true;
+          if (!liveVis) continue;
+          if (typeof b.id === 'number') (drawnApronEnemyIds ??= new Set()).add(b.id);
         }
         if (Math.hypot(btx + bw * 0.5 - gcx, btz + bh * 0.5 - gcz) <= 24) {
           pushApronBox(btx, btz + bh, bw);
+        }
+      }
+      if (checkFogEnemy && sim?.fog) {
+        const ghosts = getRememberedEnemyBuildings(sim, localTeam);
+        for (let gi = 0; gi < ghosts.length; gi++) {
+          const g = ghosts[gi];
+          if (drawnApronEnemyIds?.has(g.id) || !sim?.hasExitApron?.(g.type)) continue;
+          if (Math.hypot(g.tx + g.w * 0.5 - gcx, g.tz + g.h * 0.5 - gcz) <= 24) {
+            pushApronBox(g.tx, g.tz + g.h, g.w);
+          }
         }
       }
     }

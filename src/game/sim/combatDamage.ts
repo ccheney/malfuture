@@ -727,6 +727,10 @@ export const combatDamageMethods = {
       return;
     }
     if (unit.passengers?.length) losePassengers(this, unit, attacker);
+    // Unit Death Vision Linger: losing a real unit briefly holds 6-tile vision for 2.5s.
+    if (unit.team >= 0 && !unit.isBroodling && unit.type !== 'broodling' && !this.teams[unit.team]?.isWaveDirector) {
+      this.addVisionReveal(unit.team, unit.x, unit.z, 6, 2.5, 'death');
+    }
     this.stats[unit.team].unitsLost++;
     this._recordEntityLoss(
       'unit',

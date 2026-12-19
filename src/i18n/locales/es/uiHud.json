@@ -585,6 +585,8 @@
   "uiHud.mutators.cachesSub": "Frecuencia de alijos de chatarra por los sectores",
   "uiHud.mutators.diplomacySub": "Posturas y recompensas entre jugadores humanos",
   "uiHud.mutators.disastersSub": "Caídas orbitales y eventos sísmicos",
+  "uiHud.mutators.exploredMapLabel": "Mapa explorado",
+  "uiHud.mutators.exploredMapSub": "Terreno y recursos explorados; enemigos ocultos",
   "uiHud.mutators.matchRules": "Reglas de Partida",
   "uiHud.mutators.mode.chaos": "CAOS",
   "uiHud.mutators.mode.off": "NO",

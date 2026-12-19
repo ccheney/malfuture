@@ -585,6 +585,8 @@
   "uiHud.mutators.cachesSub": "各セクターでの回収物資出現頻度",
   "uiHud.mutators.diplomacySub": "人間プレイヤー間の外交姿勢と懸賞金",
   "uiHud.mutators.disastersSub": "軌道墜落＆大規模地震イベント",
+  "uiHud.mutators.exploredMapLabel": "探索済みマップ",
+  "uiHud.mutators.exploredMapSub": "地形と資源は探索済み・敵勢力は戦場の霧に隠蔽",
   "uiHud.mutators.matchRules": "試合ルール",
   "uiHud.mutators.mode.chaos": "混沌",
   "uiHud.mutators.mode.off": "オフ",

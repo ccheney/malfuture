@@ -8,7 +8,8 @@ import { BUILDINGS, UNITS, splitGauntletLoadout } from '../config.js';
 import { isNewSceneRuleItem } from '../expansionConfig.js';
 import { getLandmarkRadarRadiusTiles } from '../worldSystemHelpers.js';
 import type { SimBuildingState, SimFog, Simulation } from '../simulation.js';
-import { decayVisibility } from '../fogOfWar.js';
+import type { SimVisionReveal } from '../types.js';
+import { BUILDING_LOS_EYE_OFFSET, UNIT_LOS_EYE_OFFSET, decayVisibility } from '../fogOfWar.js';
 import { syncFogMemory } from '../fogMemory.js';
 import { shouldEnterDefeatedObserver } from '../observerGate.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer, isIonStormActive } from '../visibilityHelpers.js';
@@ -17,6 +18,9 @@ import { getStarshieldPositions } from './buildingsAndPowers.js';
 import { forEachIntactPropInCellRange } from './simHelpers.js';
 
 const WONDER_COUNTDOWN_REVEAL_RADIUS = 10;
+const SALVAGE_RELAY_VISION_TILES = 16;
+const MAX_VISION_REVEALS = 96;
+const VISION_REVEAL_MERGE_DIST2 = 9.0;
 
 function collectSiegeRoleTeams(sim: Simulation): { defenderTeams: number[]; attackerTeams: number[] } {
   const defenderTeams: number[] = [];
@@ -31,19 +35,66 @@ function collectSiegeRoleTeams(sim: Simulation): { defenderTeams: number[]; atta
 }
 
 /**
- * The influence area drawn around a base is also seen: most structures' own sight is shorter than
- * their influence radius (the yard sees 11 tiles of its 22), which hid enemies inside the ring until
- * they came near a building. Covers the team and its allies, salvage relays and pylons included.
+ * Reveals vision for buildings and units allied with `teamId` using terrain-aware cliff LoS
+ * and high-ground bonuses (air units remain unblocked).
+ */
+function revealAlliedEntities(sim: Simulation, fog: SimFog, teamId: number, skipSelfTeam: boolean): void {
+  const map = sim.map;
+  for (let i = 0; i < sim.buildings.length; i++) {
+    const b = sim.buildings[i];
+    if (!b || b.hp <= 0) continue;
+    if (skipSelfTeam ? b.team === teamId || !sim.isAllyTeam(teamId, b.team) : !sim.isAllyTeam(teamId, b.team)) continue;
+    const sight = b.sight || BUILDINGS[b.type]?.sight || 8;
+    const cx = b.tx + b.w * 0.5;
+    const cz = b.tz + b.h * 0.5;
+    if (fog.revealObserver) {
+      fog.revealObserver(cx, cz, sight, map, false, BUILDING_LOS_EYE_OFFSET, b.sightJamTimer, b.sightJamMult);
+    } else {
+      fog.revealCircle(cx, cz, sight);
+    }
+  }
+  for (let i = 0; i < sim.units.length; i++) {
+    const u = sim.units[i];
+    if (!u || u.hp <= 0) continue;
+    if (skipSelfTeam ? u.team === teamId || !sim.isAllyTeam(teamId, u.team) : !sim.isAllyTeam(teamId, u.team)) continue;
+    const sight = u.sight || UNITS[u.type]?.sight || 8;
+    const ux = u.x / TILE_SIZE;
+    const uz = u.z / TILE_SIZE;
+    if (fog.revealObserver) {
+      fog.revealObserver(ux, uz, sight, map, Boolean(u.flying), UNIT_LOS_EYE_OFFSET, u.sightJamTimer, u.sightJamMult);
+    } else {
+      fog.revealCircle(ux, uz, sight);
+    }
+  }
+}
+
+/**
+ * Completed buildings rely on their own `b.sight` (including sensor upgrades, high-ground bonus,
+ * and cliff LoS) so low-sight structures like walls and turbines do not over-reveal via influence.
+ * Captured Salvage Relays and non-building strategic influence relays still project vision here.
  */
 function revealTeamInfluence(sim: Simulation, fog: SimFog, teamId: number): void {
+  const salvageR = Math.max(sim._getSalvageInfluenceRadius(), SALVAGE_RELAY_VISION_TILES);
+  if (Array.isArray(sim.salvageNodes)) {
+    for (let i = 0; i < sim.salvageNodes.length; i++) {
+      const sn = sim.salvageNodes[i];
+      if (!sn || sn.owner < 0 || !sim.isAllyTeam(teamId, sn.owner)) continue;
+      fog.revealCircle(sn.tx + 0.5, sn.tz + 0.5, salvageR);
+    }
+  }
   for (let t = 0; t < sim.teams.length; t++) {
     if (t !== teamId && !sim.isAllyTeam(teamId, t)) continue;
-    const sources = sim.getInfluenceSources(t);
-    for (let i = 0; i < sources.length; i++) {
-      const s = sources[i];
+    const extra = sim.strategy?.getExtraInfluenceSources?.(t);
+    if (!Array.isArray(extra) || extra.length === 0) continue;
+    for (let i = 0; i < extra.length; i++) {
+      const s = extra[i];
+      if (!s) continue;
+      // Living buildings (such as Relay Pylons) already reveal through `b.sight` + sensor upgrades.
+      const extraBuildingId = (s as { buildingId?: unknown }).buildingId;
+      if (typeof extraBuildingId === 'number' && sim.buildingById?.has(extraBuildingId)) continue;
       const tx = Number.isFinite(s.tx) ? s.tx : s.x / TILE_SIZE;
       const tz = Number.isFinite(s.tz) ? s.tz : s.z / TILE_SIZE;
-      const r = Number.isFinite(s.radiusTiles) ? s.radiusTiles : s.radiusWorld / TILE_SIZE;
+      const r = Number.isFinite(s.radiusTiles) ? s.radiusTiles : (s.radiusWorld ?? 0) / TILE_SIZE;
       if (Number.isFinite(tx) && Number.isFinite(tz) && r > 0) fog.revealCircle(tx, tz, r);
     }
   }
@@ -81,6 +132,13 @@ function revealSharedTeamVision(sim: Simulation, fog: SimFog, teamId: number, fa
         rz.tz + 0.5,
         stormActive ? Math.max(1, Math.round(rz.radiusTiles * 0.5)) : rz.radiusTiles
       );
+    }
+  }
+  if (Array.isArray(sim.visionReveals) && sim.visionReveals.length > 0) {
+    for (let i = 0; i < sim.visionReveals.length; i++) {
+      const vr = sim.visionReveals[i];
+      if (!vr || vr.timer <= 0 || !sim.isAllyTeam(teamId, vr.team)) continue;
+      fog.revealCircle(vr.x / TILE_SIZE, vr.z / TILE_SIZE, vr.radiusTiles);
     }
   }
   if (sim.worldMechanics?.techLandmarks) {
@@ -433,9 +491,83 @@ export const environmentAndFogMethods = {
     }
   },
 
+  addVisionReveal(
+    this: Simulation,
+    team: number,
+    x: number,
+    z: number,
+    radiusTiles: number,
+    durationSec: number,
+    kind?: 'fire' | 'death'
+  ): void {
+    if (
+      team < 0 ||
+      !Number.isFinite(x) ||
+      !Number.isFinite(z) ||
+      !Number.isFinite(radiusTiles) ||
+      radiusTiles <= 0 ||
+      !Number.isFinite(durationSec) ||
+      durationSec <= 0
+    ) {
+      return;
+    }
+    if (!Array.isArray(this.visionReveals)) this.visionReveals = [];
+    const list = this.visionReveals;
+    for (let i = 0; i < list.length; i++) {
+      const r = list[i];
+      if (!r || r.team !== team) continue;
+      const dx = r.x - x;
+      const dz = r.z - z;
+      if (dx * dx + dz * dz <= VISION_REVEAL_MERGE_DIST2) {
+        r.timer = Math.max(r.timer, durationSec);
+        r.radiusTiles = Math.max(r.radiusTiles, radiusTiles);
+        r.x = x;
+        r.z = z;
+        if (kind) r.kind = kind;
+        return;
+      }
+    }
+    const entry: SimVisionReveal = kind
+      ? { team, x, z, radiusTiles, timer: durationSec, kind }
+      : { team, x, z, radiusTiles, timer: durationSec };
+    if (list.length >= MAX_VISION_REVEALS) {
+      let minIdx = 0;
+      let minTimer = list[0]?.timer ?? Infinity;
+      for (let i = 1; i < list.length; i++) {
+        const t = list[i]?.timer ?? -Infinity;
+        if (t < minTimer) {
+          minTimer = t;
+          minIdx = i;
+        }
+      }
+      list[minIdx] = entry;
+      return;
+    }
+    list.push(entry);
+  },
+
+  _decayVisionReveals(this: Simulation, dt: number): void {
+    const list = this.visionReveals;
+    if (!Array.isArray(list) || list.length === 0) return;
+    for (let i = list.length - 1; i >= 0; i--) {
+      list[i].timer -= dt;
+      if (list[i].timer <= 0) {
+        list.splice(i, 1);
+      }
+    }
+  },
+
   _revealOpeningVista(this: Simulation): void {
     const lt = this.localTeam ?? 0;
     const teamSpawns = resolveTeamSpawns(this);
+    if (this.mutators?.exploredMap) {
+      this.fog?.revealAllExplored?.();
+      if (Array.isArray(this.teamFogs)) {
+        for (let t = 0; t < this.teamFogs.length; t++) {
+          this.teamFogs[t]?.revealAllExplored?.();
+        }
+      }
+    }
     if (lt >= 0) {
       this.fog.update(this, lt);
       const spawnLocal = teamSpawns[lt] || this.map.spawns?.[lt] || this.map.spawns?.[0];
@@ -520,18 +652,7 @@ export const environmentAndFogMethods = {
 
     decayVisibility(tFog.grid);
 
-    for (let i = 0; i < this.buildings.length; i++) {
-      const b = this.buildings[i];
-      if (!b || b.hp <= 0 || !this.isAllyTeam(teamId, b.team)) continue;
-      const sight = b.sight || BUILDINGS[b.type]?.sight || 8;
-      tFog.revealCircle(b.tx + b.w * 0.5, b.tz + b.h * 0.5, sight);
-    }
-    for (let i = 0; i < this.units.length; i++) {
-      const u = this.units[i];
-      if (!u || u.hp <= 0 || !this.isAllyTeam(teamId, u.team)) continue;
-      const sight = u.sight || UNITS[u.type]?.sight || 8;
-      tFog.revealCircle(u.x / TILE_SIZE, u.z / TILE_SIZE, sight);
-    }
+    revealAlliedEntities(this, tFog, teamId, false);
     revealSharedTeamVision(this, tFog, teamId, false);
     tFog.syncTexData();
     tFog.version++;
@@ -553,18 +674,7 @@ export const environmentAndFogMethods = {
     this.fog.update(this, lt, 0, true);
 
     // Shared allied Fog of War vision for localTeam's alliance partners
-    for (let i = 0; i < this.buildings.length; i++) {
-      const b = this.buildings[i];
-      if (!b || b.hp <= 0 || b.team === lt || !this.isAllyTeam(lt, b.team)) continue;
-      const sight = b.sight || BUILDINGS[b.type]?.sight || 8;
-      this.fog.revealCircle(b.tx + b.w * 0.5, b.tz + b.h * 0.5, sight);
-    }
-    for (let i = 0; i < this.units.length; i++) {
-      const u = this.units[i];
-      if (!u || u.hp <= 0 || u.team === lt || !this.isAllyTeam(lt, u.team)) continue;
-      const sight = u.sight || UNITS[u.type]?.sight || 8;
-      this.fog.revealCircle(u.x / TILE_SIZE, u.z / TILE_SIZE, sight);
-    }
+    revealAlliedEntities(this, this.fog, lt, true);
 
     revealSharedTeamVision(this, this.fog, lt, true);
 
@@ -572,11 +682,16 @@ export const environmentAndFogMethods = {
     this.fog.version++;
     syncFogMemory(this, lt, this.fog);
 
-    // Once eliminated with no living allies, keep every remaining team's fog grid live so
-    // per-team observer POV switching works on both hosts and guests.
-    if (shouldEnterDefeatedObserver(this)) {
+    // Keep all living non-wave-director teams' fogs fresh on hosts/offline so vision-gated
+    // targeting works for every commander (human & AI); once eliminated with no living allies,
+    // also refresh all teams on guests so per-team observer POV switching stays live.
+    const defeatedObserver = shouldEnterDefeatedObserver(this);
+    if (defeatedObserver || !this.isNetClient) {
       for (let t = 0; t < this.teams.length; t++) {
-        if (t !== lt) this.updateTeamFog(t);
+        if (t === lt) continue;
+        const ts = this.teams[t];
+        if (!defeatedObserver && (!ts || ts.defeated || ts.isWaveDirector)) continue;
+        this.updateTeamFog(t);
       }
     }
 

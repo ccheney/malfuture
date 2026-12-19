@@ -15,8 +15,135 @@ export const FOG_UNEXPLORED = 0;
 export const FOG_EXPLORED = 1;
 export const FOG_VISIBLE = 2;
 
+export const HIGH_GROUND_SIGHT_BONUS = 3;
+export const HIGH_GROUND_SIGHT_ELEV_STEP = 1.1;
+export const CLIFF_LOS_BLOCK_STEP = 1.15;
+export const UNIT_LOS_EYE_OFFSET = 0.15;
+export const BUILDING_LOS_EYE_OFFSET = 0.35;
+
+export interface TerrainHeightMapLike {
+  size: number;
+  heights?: Float32Array;
+  walkGrid?: Uint8Array;
+}
+
 export interface FogOfWarOptions {
   trackTexture?: boolean;
+}
+
+const mapBaselineCache = new WeakMap<Float32Array, number>();
+
+/**
+ * Deterministic per-map baseline elevation (median height of walkable tiles, or all tiles
+ * when no walkGrid is present). Prevents maps with elevated spawn floors (e.g. rustbasin)
+ * from falsely granting high-ground bonuses on flat low ground.
+ */
+export function getMapBaselineElevation(map: TerrainHeightMapLike | null | undefined): number {
+  const heights = map?.heights;
+  if (!heights || heights.length === 0) return 0;
+  const cached = mapBaselineCache.get(heights);
+  if (cached !== undefined) return cached;
+
+  const walkGrid = map.walkGrid;
+  let count = 0;
+  if (walkGrid && walkGrid.length === heights.length) {
+    for (let i = 0; i < heights.length; i++) {
+      if (walkGrid[i] === 1) count++;
+    }
+  }
+  const sample = new Float32Array(count > 0 ? count : heights.length);
+  if (count > 0 && walkGrid) {
+    let w = 0;
+    for (let i = 0; i < heights.length; i++) {
+      if (walkGrid[i] === 1) sample[w++] = heights[i];
+    }
+  } else {
+    sample.set(heights);
+  }
+  sample.sort();
+  const baseline = sample[sample.length >>> 1] ?? 0;
+  mapBaselineCache.set(heights, baseline);
+  return baseline;
+}
+
+export function isHighGroundTile(map: TerrainHeightMapLike | null | undefined, tx: number, tz: number): boolean {
+  const heights = map?.heights;
+  const size = map?.size ?? 0;
+  if (!heights || size <= 0 || heights.length < size * size) return false;
+  const ix = clamp(Math.floor(tx), 0, size - 1);
+  const iz = clamp(Math.floor(tz), 0, size - 1);
+  return heights[iz * size + ix] >= getMapBaselineElevation(map) + HIGH_GROUND_SIGHT_ELEV_STEP;
+}
+
+export function computeObserverSightTiles(
+  baseSight: number,
+  map: TerrainHeightMapLike | null | undefined,
+  tx: number,
+  tz: number,
+  flying: boolean,
+  sightJamTimer?: number,
+  sightJamMult?: number
+): number {
+  let sight = Math.max(1, baseSight);
+  if (!flying && isHighGroundTile(map, tx, tz)) {
+    sight += HIGH_GROUND_SIGHT_BONUS;
+  }
+  if ((sightJamTimer ?? 0) > 0) {
+    sight = Math.max(2, sight * (sightJamMult ?? 0.45));
+  }
+  return sight;
+}
+
+function isTileRayClear(
+  heights: Float32Array,
+  size: number,
+  ox: number,
+  oz: number,
+  tx: number,
+  tz: number,
+  blockElev: number
+): boolean {
+  if (tx === ox && tz === oz) return true;
+  if (heights[tz * size + tx] >= blockElev) return false;
+  const dx = tx - ox;
+  const dz = tz - oz;
+  const steps = Math.max(Math.abs(dx), Math.abs(dz));
+  if (steps <= 1) return true;
+  const stepX = dx / steps;
+  const stepZ = dz / steps;
+  for (let s = 1; s < steps; s++) {
+    const ix = Math.round(ox + stepX * s);
+    const iz = Math.round(oz + stepZ * s);
+    if (heights[iz * size + ix] >= blockElev) return false;
+  }
+  return true;
+}
+
+/**
+ * Pure AoE4-style cliff line-of-sight check between two world positions.
+ * High ground looking down and same-plateau sightlines are unobstructed; looking uphill onto
+ * or past a terrain cliff >= `cliffStep` above observer eye height is blocked.
+ */
+export function hasTerrainLineOfSight(
+  map: TerrainHeightMapLike | null | undefined,
+  x1: number,
+  z1: number,
+  x2: number,
+  z2: number,
+  opts?: { eyeOffset?: number; cliffStep?: number }
+): boolean {
+  const heights = map?.heights;
+  const size = map?.size ?? 0;
+  if (!heights || size <= 0 || heights.length < size * size) return true;
+  const maxCoord = size - 1;
+  const ox = clamp(Math.floor(x1 / TILE_SIZE), 0, maxCoord);
+  const oz = clamp(Math.floor(z1 / TILE_SIZE), 0, maxCoord);
+  const tx = clamp(Math.floor(x2 / TILE_SIZE), 0, maxCoord);
+  const tz = clamp(Math.floor(z2 / TILE_SIZE), 0, maxCoord);
+  const eyeOffset = opts?.eyeOffset ?? UNIT_LOS_EYE_OFFSET;
+  const cliffStep = opts?.cliffStep ?? CLIFF_LOS_BLOCK_STEP;
+  const blockElev = heights[oz * size + ox] + eyeOffset + cliffStep;
+  return isTileRayClear(heights, size, ox, oz, tx, tz, blockElev);
 }
 
 const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x04030201]).buffer)[0] === 0x01;
@@ -114,6 +241,26 @@ export class FogOfWar {
     this.exploredVersion++;
   }
 
+  /**
+   * Marks every unexplored tile as explored (dimmed terrain memory, not live vision)
+   * for the Explored Map lobby mutator.
+   */
+  revealAllExplored(): void {
+    const grid = this.grid;
+    let changed = false;
+    for (let i = 0; i < grid.length; i++) {
+      if (grid[i] === FOG_UNEXPLORED) {
+        grid[i] = FOG_EXPLORED;
+        changed = true;
+      }
+    }
+    if (changed) {
+      this.syncTexData();
+      this.version++;
+      this.exploredVersion++;
+    }
+  }
+
   revealCircle(centerTx: number, centerTz: number, radiusTiles: number): void {
     const r = Math.max(1, radiusTiles);
     const r2 = r * r;
@@ -187,6 +334,99 @@ export class FogOfWar {
   }
 
   /**
+   * AoE4-style terrain-aware vision reveal for ground units and buildings.
+   * Delegates to the word-packed `revealCircle` fast path whenever no cliff tile
+   * inside the circle rises above `originElev + cliffStep` (flat maps & high ground).
+   */
+  revealCircleWithTerrain(
+    centerTx: number,
+    centerTz: number,
+    radiusTiles: number,
+    heights: Float32Array,
+    originElev: number,
+    cliffStep = CLIFF_LOS_BLOCK_STEP
+  ): void {
+    const r = Math.max(1, radiusTiles);
+    const r2 = r * r;
+    const size = this.size;
+    if (!heights || heights.length < size * size) {
+      this.revealCircle(centerTx, centerTz, r);
+      return;
+    }
+    const maxCoord = size - 1;
+    const minZ = Math.max(0, Math.floor(centerTz - r));
+    const maxZ = Math.min(maxCoord, Math.ceil(centerTz + r));
+    const minX = Math.max(0, Math.floor(centerTx - r));
+    const maxX = Math.min(maxCoord, Math.ceil(centerTx + r));
+    const blockElev = originElev + cliffStep;
+
+    let hasCliffBlocker = false;
+    for (let tz = minZ; tz <= maxZ && !hasCliffBlocker; tz++) {
+      const row = tz * size;
+      for (let tx = minX; tx <= maxX; tx++) {
+        if (heights[row + tx] >= blockElev) {
+          hasCliffBlocker = true;
+          break;
+        }
+      }
+    }
+    if (!hasCliffBlocker) {
+      this.revealCircle(centerTx, centerTz, r);
+      return;
+    }
+
+    const grid = this.grid;
+    const ox = clamp(Math.floor(centerTx), 0, maxCoord);
+    const oz = clamp(Math.floor(centerTz), 0, maxCoord);
+    const originIdx = oz * size + ox;
+    let newlyExplored = Number(grid[originIdx] === FOG_UNEXPLORED);
+    grid[originIdx] = FOG_VISIBLE;
+
+    for (let tz = minZ; tz <= maxZ; tz++) {
+      const dz = tz + 0.5 - centerTz;
+      const dz2 = dz * dz;
+      const rem = r2 - dz2;
+      if (rem < 0) continue;
+      const span = Math.sqrt(rem);
+      const sx = Math.max(0, Math.floor(centerTx - 0.5 - span));
+      const ex = Math.min(maxCoord, Math.ceil(centerTx - 0.5 + span));
+      const row = tz * size;
+      for (let tx = sx; tx <= ex; tx++) {
+        const dx = tx + 0.5 - centerTx;
+        if (dx * dx + dz2 > r2) continue;
+        const idx = row + tx;
+        if (grid[idx] === FOG_VISIBLE) continue;
+        if (!isTileRayClear(heights, size, ox, oz, tx, tz, blockElev)) continue;
+        newlyExplored |= Number(grid[idx] === FOG_UNEXPLORED);
+        grid[idx] = FOG_VISIBLE;
+      }
+    }
+    if (newlyExplored) {
+      this.exploredVersion++;
+    }
+  }
+
+  revealObserver(
+    tx: number,
+    tz: number,
+    baseSight: number,
+    map: TerrainHeightMapLike | null | undefined,
+    flying: boolean,
+    eyeOffset: number,
+    sightJamTimer?: number,
+    sightJamMult?: number
+  ): void {
+    const sight = computeObserverSightTiles(baseSight, map, tx, tz, flying, sightJamTimer, sightJamMult);
+    if (!flying && map?.heights && map.size === this.size && map.heights.length >= this.size * this.size) {
+      const ix = clamp(Math.floor(tx), 0, this.size - 1);
+      const iz = clamp(Math.floor(tz), 0, this.size - 1);
+      this.revealCircleWithTerrain(tx, tz, sight, map.heights, map.heights[iz * this.size + ix] + eyeOffset);
+    } else {
+      this.revealCircle(tx, tz, sight);
+    }
+  }
+
+  /**
    * Updates visibility from team 0 (or specified team) units & buildings.
    * Accepts either (sim, team = 0) or (units, buildings, team = 0).
    */
@@ -199,6 +439,7 @@ export class FogOfWar {
     let units: UnitState[];
     let buildings: BuildingState[];
     let team: number;
+    let map: TerrainHeightMapLike | undefined;
     if (Array.isArray(simOrUnits)) {
       units = simOrUnits;
       buildings = Array.isArray(buildingsOrTeam) ? buildingsOrTeam : [];
@@ -207,6 +448,7 @@ export class FogOfWar {
       units = simOrUnits?.units || [];
       buildings = simOrUnits?.buildings || [];
       team = typeof buildingsOrTeam === 'number' ? buildingsOrTeam : 0;
+      map = simOrUnits?.map as TerrainHeightMapLike | undefined;
     }
 
     decayVisibility(this.grid);
@@ -215,14 +457,34 @@ export class FogOfWar {
       const b = buildings[i];
       if (!b || b.hp <= 0 || b.team !== team) continue;
       const sight = b.sight || BUILDINGS[b.type]?.sight || 8;
-      this.revealCircle(b.tx + b.w * 0.5, b.tz + b.h * 0.5, sight);
+      const jam = b as { sightJamTimer?: number; sightJamMult?: number };
+      this.revealObserver(
+        b.tx + b.w * 0.5,
+        b.tz + b.h * 0.5,
+        sight,
+        map,
+        false,
+        BUILDING_LOS_EYE_OFFSET,
+        jam.sightJamTimer,
+        jam.sightJamMult
+      );
     }
 
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
       if (!u || u.hp <= 0 || u.team !== team) continue;
       const sight = u.sight || UNITS[u.type]?.sight || 8;
-      this.revealCircle(u.x / TILE_SIZE, u.z / TILE_SIZE, sight);
+      const jam = u as { sightJamTimer?: number; sightJamMult?: number };
+      this.revealObserver(
+        u.x / TILE_SIZE,
+        u.z / TILE_SIZE,
+        sight,
+        map,
+        Boolean(u.flying),
+        UNIT_LOS_EYE_OFFSET,
+        jam.sightJamTimer,
+        jam.sightJamMult
+      );
     }
 
     if (!skipSync) {

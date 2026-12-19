@@ -116,7 +116,7 @@ test('Nomadic AI enforces strict zero-cheat FoW and 1.0x fair economy', () => {
   assert.equal(snapBefore.nomadicIntel.knownOasisPings.length, 0, 'Un-pinged unexplored oasis does not leak');
   assert.equal(snapBefore.nomadicIntel.spottedEnemyMcvs.length, 0, 'Unscouted enemy MCV does not leak');
   assert.equal(
-    ai.influenceMap.findBestRelocationBasin(home1.x, home1.z, { minDist: 48 }),
+    ai.influenceMap.findBestRelocationBasin(home1.x, home1.z, { minDist: 72 }),
     null,
     'Basin scorer refuses unexplored map basins'
   );

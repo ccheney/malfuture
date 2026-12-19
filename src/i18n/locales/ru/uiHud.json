@@ -585,6 +585,8 @@
   "uiHud.mutators.cachesSub": "Частота сброса контейнеров с ломом в секторах",
   "uiHud.mutators.diplomacySub": "Союзы и награды между живыми игроками",
   "uiHud.mutators.disastersSub": "Падения с орбиты и сейсмические катаклизмы",
+  "uiHud.mutators.exploredMapLabel": "Разведанная карта",
+  "uiHud.mutators.exploredMapSub": "Рельеф и ресурсы разведаны; враги скрыты туманом",
   "uiHud.mutators.matchRules": "Правила матча",
   "uiHud.mutators.mode.chaos": "ХАОС",
   "uiHud.mutators.mode.off": "ВЫКЛ",

@@ -152,7 +152,7 @@ void main() {
   // Skylight bouncing off adjacent façades. Keep the inked shadows but
   // let painted timber, hanging textiles and recessed balconies read in them.
   float skyBounce = (1.0-smoothstep(.0,.89,vWorldNormal.y)) * (1.0-uWeatherNight*.74);
-  litColor += baseColor * vec3(.129,.157,.18) * skyBounce * mix(.18,1.0,fogMasks.y);
+  litColor += baseColor * vec3(.129,.157,.18) * skyBounce * mix(.44,1.0,fogMasks.y);
   if (uWeatherLightning > 0.01) {
     litColor += vec3(0.75, 0.85, 1.0) * (uWeatherLightning * 0.16 * fogMasks.x);
   }
@@ -189,7 +189,7 @@ void main() {
   }
 
   float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
-  float fogVis = fogMasks.x * mix(0.25, 1.0, fogMasks.y);
+  float fogVis = fogMasks.x * mix(0.48, 1.0, fogMasks.y);
   vec3 outGlow = emissiveColor * introWave * fogVis;
   if (!isDead) {
     litColor = mix(litColor, outGlow, clamp(vFlags.x * 0.35, 0.0, 0.45) * fogVis);

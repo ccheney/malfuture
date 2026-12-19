@@ -24,7 +24,9 @@ import { canAttackLayer } from './sim/airCombat.js';
 import { isSupportVehicle } from './sim/supportOrders.js';
 import type { SimRepairDrone } from './simulation.js';
 import {
+  buildingFootprintVisible,
   getRememberedBridge,
+  getRememberedEnemyBuildings,
   getRememberedGarrison,
   getRememberedScrapField,
   getRememberedTechLandmark,
@@ -192,6 +194,7 @@ export interface InputBuildingLike extends BuildingState {
   wx?: number;
   wz?: number;
   _paidCredits?: number;
+  _isFogGhost?: boolean;
 }
 
 export interface InputSimLike extends Omit<
@@ -3247,6 +3250,36 @@ export class InputController {
     const enemy = enemyUnit || enemyBuilding;
 
     if (enemy) {
+      if (enemyBuilding?._isFogGhost) {
+        const gx = enemyBuilding.x ?? enemyBuilding.wx ?? 0;
+        const gz = enemyBuilding.z ?? enemyBuilding.wz ?? 0;
+        const combatIds = selectedUnits
+          .filter((u) => {
+            const weapon = u.weapon ?? UNITS[u.type]?.weapon;
+            return weapon && canAttackLayer(weapon, false);
+          })
+          .map((u) => u.id);
+        if (combatIds.length > 0) {
+          if (!this._dispatch('move', { unitIds: combatIds, wx: gx, wz: gz, attackMove: true, queue })) {
+            sim.issueMove?.(combatIds, gx, gz, { attackMove: true, queue });
+          }
+        }
+        if (engIds.length > 0) {
+          const engMoveIds = engIds.filter((id) => !combatIds.includes(id));
+          if (engMoveIds.length > 0) {
+            if (!this._dispatch('move', { unitIds: engMoveIds, wx: gx, wz: gz, attackMove: false, queue })) {
+              sim.issueMove?.(engMoveIds, gx, gz, { attackMove: false, queue });
+            }
+          }
+        }
+        if (combatIds.length === 0 && engIds.length === 0) {
+          this._playAudioOrClick('playError');
+          return;
+        }
+        this._pushMarker(gx, gz, 'attack');
+        this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
+        return;
+      }
       if (enemyBuilding && engIds.length > 0) {
         if (
           !this._dispatch('attackTarget', {
@@ -3809,28 +3842,7 @@ export class InputController {
     let best: InputBuildingLike | null = null;
     let bestDist = Infinity;
 
-    const localTeam = this._getLocalTeam(sim);
-    const fogObj = localTeam >= 0 ? (sim.getTeamFog?.(localTeam) ?? sim.fog) : null;
-    const visSim = sim as unknown as VisibilitySimLike;
-    for (const b of sim.buildings || []) {
-      if (!b || b.dead || b.hp <= 0) continue;
-      if (filterFn && !filterFn(b)) continue;
-      const isHostile =
-        localTeam >= 0 &&
-        (typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(localTeam, b.team) : b.team !== localTeam);
-      if (isHostile && fogObj) {
-        const explored =
-          typeof fogObj.isFootprintExplored === 'function'
-            ? fogObj.isFootprintExplored(b.tx, b.tz, b.w ?? 2, b.h ?? 2)
-            : typeof fogObj.isExplored === 'function'
-              ? fogObj.isExplored(b.tx, b.tz)
-              : true;
-        if (!explored) continue;
-      }
-      if (isHostile && isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, false)) {
-        continue;
-      }
-
+    const testCandidate = (b: InputBuildingLike): void => {
       const bw = (b.w ?? 2) * TILE_SIZE * 0.52;
       const bh = (b.h ?? 2) * TILE_SIZE * 0.52;
       const bx = b.x ?? b.wx ?? 0;
@@ -3879,6 +3891,61 @@ export class InputController {
           bestDist = wd;
           best = b;
         }
+      }
+    };
+
+    const localTeam = this._getLocalTeam(sim);
+    const ignoreFog = Boolean(this.uiState?.ignoreFog) || localTeam < 0;
+    const fogObj = !ignoreFog && localTeam >= 0 ? (sim.getTeamFog?.(localTeam) ?? sim.fog) : null;
+    const visSim = sim as unknown as VisibilitySimLike;
+    let liveHostileIds: Set<number> | null = null;
+    for (const b of sim.buildings || []) {
+      if (!b || b.dead || b.hp <= 0) continue;
+      if (filterFn && !filterFn(b)) continue;
+      const isHostile =
+        localTeam >= 0 &&
+        (typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(localTeam, b.team) : b.team !== localTeam);
+      if (isHostile && !ignoreFog) {
+        if (isEnemySleeperHiddenToViewer(b as unknown as VisibilityBuildingLike, visSim, localTeam, false)) {
+          continue;
+        }
+        if (fogObj && !buildingFootprintVisible(fogObj, b)) {
+          continue;
+        }
+        if (typeof b.id === 'number') (liveHostileIds ??= new Set()).add(b.id);
+      }
+      testCandidate(b);
+    }
+
+    if (!ignoreFog && localTeam >= 0 && fogObj) {
+      const ghosts = getRememberedEnemyBuildings(sim, localTeam, fogObj);
+      for (let i = 0; i < ghosts.length; i++) {
+        const g = ghosts[i];
+        if (liveHostileIds?.has(g.id)) continue;
+        const ghostCandidate = {
+          id: g.id,
+          kind: 'building',
+          team: g.team,
+          type: g.type,
+          tx: g.tx,
+          tz: g.tz,
+          w: g.w,
+          h: g.h,
+          x: g.x,
+          y: g.y,
+          z: g.z,
+          hp: 1,
+          maxHp: 1,
+          buildProgress: g.buildProgress,
+          yardTier: g.yardTier,
+          wallTier: g.wallTier,
+          wallMask: g.wallMask,
+          gateOpen: g.gateOpen,
+          wonderStage: g.wonderStage,
+          _isFogGhost: true,
+        } as InputBuildingLike;
+        if (filterFn && !filterFn(ghostCandidate)) continue;
+        testCandidate(ghostCandidate);
       }
     }
     return best;

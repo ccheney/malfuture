@@ -162,7 +162,7 @@ void main() {
   // Respect Fog of War on emissives, hit flashes, and construction scanlines
   if (vFracture.y > 0.0) shadeFracture(vFracture,vLocalPos,litColor,emissiveColor);
   float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
-  float fogVis = fogMasks.x * mix(0.25, 1.0, fogMasks.y);
+  float fogVis = fogMasks.x * mix(0.48, 1.0, fogMasks.y);
   vec3 outGlow = emissiveColor * introWave * fogVis;
   if (uVetRank >= 0.5 && fMask > 1.05) {
     vec3 vetGlowCol = uVetRank >= 1.5 ? vec3(0.86, 0.95, 1.0) : vec3(1.0, 0.82, 0.28);

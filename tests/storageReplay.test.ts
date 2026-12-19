@@ -734,8 +734,16 @@ test('Phase 2b (#59): a save with every bridge destroyed and every choke collaps
 test('Phase 2b (#61): fog memory survives save and load, and an object never seen shows its generated state', () => {
   const simA = new Simulation({ mapId: 'orbital_graveyard', enableAI: false });
   const wmA = worldMech(simA);
-  const lm = must(wmA.techLandmarks.find((l) => l.type === 'substation'));
-  const other = must(wmA.techLandmarks.find((l) => l !== lm && l.type === 'watch_post'));
+  const yard0 = must(simA.buildings.find((b) => b.team === 0 && b.type === 'yard'));
+  const substations = wmA.techLandmarks
+    .filter((l) => l.type === 'substation')
+    .sort((a, b) => Math.hypot(b.x - yard0.x, b.z - yard0.z) - Math.hypot(a.x - yard0.x, a.z - yard0.z));
+  const lm = must(substations[0]);
+  const other = must(
+    wmA.techLandmarks
+      .filter((l) => l !== lm && l.type === 'watch_post')
+      .sort((a, b) => Math.hypot(b.x - yard0.x, b.z - yard0.z) - Math.hypot(a.x - yard0.x, a.z - yard0.z))[0]
+  );
   const fog = teamFog(simA, 0).grid;
   const size = Math.round(Math.sqrt(fog.length));
   const tileOf = (o: { x: number; z: number }) => Math.floor(o.z / TILE_SIZE) * size + Math.floor(o.x / TILE_SIZE);

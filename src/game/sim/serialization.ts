@@ -25,6 +25,7 @@ import {
   MAPGEN_VERSION,
   type MatchModeAndSystemFields,
   type SiegeRole,
+  type SimVisionReveal,
   type TeamState,
   type UnitState,
 } from '../types.js';
@@ -377,6 +378,7 @@ interface SavedSnapshot extends MatchModeAndSystemFields {
   weather?: Record<string, unknown> | null;
   explored?: string;
   teamFogsExplored?: string[];
+  visionReveals?: SimVisionReveal[];
   reconZones?: Array<{
     team: number;
     x: number;
@@ -1230,6 +1232,7 @@ export const serializationMethods = {
       explored,
       teamFogsExplored,
       reconZones: this.reconZones.map((rz) => ({ ...rz })),
+      visionReveals: (this.visionReveals || []).map((vr) => ({ ...vr })),
       ...packModeConfigFields(this),
       monolithSiege: this.monolithSiege?.serialize?.() || null,
       nomadic: this.nomadic?.serialize?.() || null,
@@ -1399,6 +1402,7 @@ export const serializationMethods = {
     this._audioEvents.length = 0;
     this.lights.length = 0;
     this.reconZones.length = 0;
+    this.visionReveals.length = 0;
     this._collapsingProps.length = 0;
     this.pathfinder.buildingGrid.fill(0);
 
@@ -1935,6 +1939,28 @@ export const serializationMethods = {
 
     if (Array.isArray(snap.reconZones)) {
       this.reconZones = snap.reconZones.map((rz) => ({ ...rz }));
+    }
+    if (Array.isArray(snap.visionReveals)) {
+      this.visionReveals = snap.visionReveals
+        .filter(
+          (vr) =>
+            vr &&
+            typeof vr.team === 'number' &&
+            Number.isFinite(vr.x) &&
+            Number.isFinite(vr.z) &&
+            Number.isFinite(vr.radiusTiles) &&
+            vr.radiusTiles > 0 &&
+            Number.isFinite(vr.timer) &&
+            vr.timer > 0
+        )
+        .map((vr) => ({
+          team: vr.team,
+          x: vr.x,
+          z: vr.z,
+          radiusTiles: vr.radiusTiles,
+          timer: vr.timer,
+          ...(vr.kind === 'fire' || vr.kind === 'death' ? { kind: vr.kind } : {}),
+        }));
     }
 
     // Ensure teamFogs matches teams.length and restore each AI/team's explored Fog of War

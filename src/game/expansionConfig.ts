@@ -44,6 +44,7 @@ export const MUTATOR_DEFAULTS = {
   wonders: true,
   sceneRules: true,
   diplomacy: true,
+  exploredMap: false,
 };
 
 export const MUTATOR_OPTIONS = [
@@ -163,6 +164,19 @@ export const MUTATOR_OPTIONS = [
     type: 'boolean',
     default: MUTATOR_DEFAULTS.diplomacy,
     desc: 'Human players can change stance (war, truce, ally) and post bounties on each other in matches with 3+ players and 2+ humans. AI commanders never take part: their stances stay as set in the lobby.',
+    choices: [
+      { id: 'on', value: true, label: 'Enabled' },
+      { id: 'off', value: false, label: 'Off' },
+    ],
+  },
+  {
+    id: 'exploredMap',
+    key: 'exploredMap',
+    label: 'Explored Map',
+    shortLabel: 'Explored',
+    type: 'boolean',
+    default: MUTATOR_DEFAULTS.exploredMap,
+    desc: 'Start with terrain, roads, bridges, and neutral resources explored; enemy bases and units remain hidden in Fog of War until scouted.',
     choices: [
       { id: 'on', value: true, label: 'Enabled' },
       { id: 'off', value: false, label: 'Off' },

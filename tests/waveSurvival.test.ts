@@ -257,6 +257,10 @@ test('cycle steps grace -> telegraph -> staggered spawning -> active -> lull wit
   assert.ok(straggler);
   straggler.hp = 99999;
   straggler.maxHp = 99999;
+  straggler.stance = 'hold';
+  straggler.state = 'IDLE';
+  straggler.moveGoal = null;
+  straggler.path = [];
   const preBonus = ws.ledger.earlyClearBonus;
   stepTicks(sim, Math.ceil(ws.phaseTimeLeft * 20) + 1);
   assert.equal(ws.phase, 'telegraph', 'slow clear triggers next wave telegraph directly');

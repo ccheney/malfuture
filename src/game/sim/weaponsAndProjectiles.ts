@@ -276,6 +276,21 @@ export const weaponsAndProjectilesMethods = {
     attacker.recoil = RECOIL_KICK;
     if (attacker.kind === 'unit') attacker.firingRevealTimer = UNIT_FIRE_REVEAL_SEC;
 
+    // Fire-from-Fog Reveal: shooting at an enemy reveals the firing position for 3.0s (4-tile radius).
+    const attackerIsDecoy = attacker.kind === 'unit' && Boolean(attacker.isDecoy);
+    const targetOwner = (target as { owner?: unknown }).owner;
+    const victimTeam =
+      typeof target.team === 'number' ? target.team : typeof targetOwner === 'number' ? targetOwner : -1;
+    if (
+      !attackerIsDecoy &&
+      attacker.team >= 0 &&
+      victimTeam >= 0 &&
+      attacker.team !== victimTeam &&
+      !this.isAllyTeam(attacker.team, victimTeam)
+    ) {
+      this.addVisionReveal(victimTeam, attacker.x, attacker.z, 4, 3.0, 'fire');
+    }
+
     // Ironbloom Redline Turrets (furnaceStacks >= 2) gain incendiary burn on shots.
     const redlineBurn =
       attacker.kind === 'building' && ts?.faction === 'ironbloom' && (attacker.furnaceStacks ?? 0) >= 2;
@@ -401,6 +416,9 @@ export const weaponsAndProjectilesMethods = {
       for (let i = 0; i < matched.length; i++) {
         const u = matched[i];
         u.empTimer = Math.max(u.empTimer || 0, weapon.empDuration || 3.5);
+        if (!attackerIsDecoy && attacker.team >= 0 && u.team >= 0 && u.team !== victimTeam) {
+          this.addVisionReveal(u.team, attacker.x, attacker.z, 4, 3.0, 'fire');
+        }
         this._applyWeaponDamage(u, dmg, weapon, attacker);
       }
 
