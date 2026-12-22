@@ -1,5 +1,5 @@
 /** Welded steel, mended roofs and crane equipment shared by the Rustborn sheets. */
-import { MeshBuilder } from '../../../engine/meshBuilder.js';
+import { MeshBuilder, VERTEX_STRIDE, type MeshBuildOpts } from '../../../engine/meshBuilder.js';
 import type { MaterialDef, ModelDef, ModelPart, SmokeAnchorTuple, Vec3Tuple } from '../../models.js';
 import { addUpgradeScaffold, NATIVE_PAD_H, type BuildingBuilderContext } from '../primitives.js';
 import { RUSTBORN_FACTION, type RustbornPalette } from './palette.js';
@@ -9,6 +9,10 @@ type Mat = MaterialDef;
 export const sides = [-1, 1] as const;
 export const turn = Math.PI * 2;
 
+/** The same paint without the tiled plating, seams and chips. Large tops and round skins read
+ * better from the match camera when they stay calm. */
+export const flat = (mat: Mat): Mat => ({ ...mat, specHatch: Math.min(mat.specHatch ?? 0, 0.1) });
+
 /** Everything attached to a rigid part is batched into its single mesh. */
 export class Scrap extends MeshBuilder {
   readonly P: RustbornPalette;
@@ -17,11 +21,45 @@ export class Scrap extends MeshBuilder {
     this.P = palette;
   }
 
+  /** Rolled steel shades as one curve instead of a fan of inked facets. */
+  override addCylinder(
+    cx: number,
+    cy: number,
+    cz: number,
+    rTop: number,
+    rBottom: number,
+    height: number,
+    segments = 12,
+    opts: MeshBuildOpts = {}
+  ): this {
+    const first = this.vertexCount;
+    super.addCylinder(cx, cy, cz, rTop, rBottom, height, segments, {
+      ...opts,
+      specHatch: Math.min(opts.specHatch ?? 0, 0.1),
+    });
+    if (segments < 7 || opts.rot || opts.topOffsetX || opts.topOffsetZ) return this;
+    const verts = this._verts;
+    const c = [cx, cy, cz];
+    const k = { x: 0, y: 1, z: 2 }[opts.axis ?? 'y'];
+    const [u, v] = [(k + 1) % 3, (k + 2) % 3];
+    for (let i = first * VERTEX_STRIDE; i < verts.length; i += VERTEX_STRIDE) {
+      const along = verts[i + 3 + k];
+      const du = verts[i + u] - c[u],
+        dv = verts[i + v] - c[v];
+      const r = Math.hypot(du, dv);
+      if (Math.abs(along) > 0.95 || r < 1e-4) continue;
+      const out = Math.sqrt(1 - along * along) / r;
+      verts[i + 3 + u] = du * out;
+      verts[i + 3 + v] = dv * out;
+    }
+    return this;
+  }
+
   /** A flat applique. Only exposed faces need triangles. */
   plate(x: number, y: number, z: number, w: number, d: number, mat: Mat) {
     const a = w / 2,
       b = d / 2;
-    this.addQuad([x - a, y, z + b], [x + a, y, z + b], [x + a, y, z - b], [x - a, y, z - b], mat);
+    this.addQuad([x - a, y, z + b], [x + a, y, z + b], [x + a, y, z - b], [x - a, y, z - b], flat(mat));
   }
 
   panel(x: number, y: number, z: number, w: number, h: number, mat: Mat) {
@@ -35,8 +73,21 @@ export class Scrap extends MeshBuilder {
     this.addPipe([from, to], r, r < 0.035 ? 3 : 4, { ...mat, cap: false });
   }
 
-  /** Segmented rolled plate with an octagonal footprint and optional sloping sides. */
-  hull(x: number, y: number, z: number, w: number, h: number, d: number, cut: number, mat: Mat, inset = 0) {
+  /** Clipped octagonal block with optional sloping sides. Tall ones get a wide chamfer under the lid,
+   * and their corner posts come from a different wreck. */
+  hull(
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    cut: number,
+    mat: Mat,
+    inset = 0,
+    lid: Mat = mat
+  ) {
+    const { P } = this;
     const ring = (a: number, b: number, level: number): V[] => [
       [x - a + cut, level, z + b],
       [x + a - cut, level, z + b],
@@ -47,12 +98,18 @@ export class Scrap extends MeshBuilder {
       [x - a, level, z - b + cut],
       [x - a, level, z + b - cut],
     ];
+    const lip = h > 0.42 ? Math.min(0.16, h * 0.2, Math.min(w, d) * 0.08) : 0;
+    const rim = y + h - lip;
     const base = ring(w / 2, d / 2, y),
-      top = ring(w / 2 - inset, d / 2 - inset, y + h);
+      brow = ring(w / 2 - inset * (1 - lip / h), d / 2 - inset * (1 - lip / h), rim),
+      top = lip ? ring(w / 2 - inset - lip, d / 2 - inset - lip, y + h) : brow;
+    const post = mat === P.rustPlate || mat === P.primer ? P.zinc : P.rustPlate;
+    const cap = flat(lid);
     for (let i = 0; i < 8; i++) {
       const j = (i + 1) % 8;
-      this.addQuad(base[i], base[j], top[j], top[i], i % 2 ? this.P.scrapIron : mat);
-      this.addTriangle([x, y + h, z], top[i], top[j], null, null, null, mat);
+      this.addQuad(base[i], base[j], brow[j], brow[i], i % 2 && h > 0.6 ? post : mat);
+      if (lip) this.addQuad(brow[i], brow[j], top[j], top[i], cap);
+      this.addTriangle([x, y + h, z], top[i], top[j], null, null, null, cap);
     }
   }
 
@@ -70,41 +127,46 @@ export class Scrap extends MeshBuilder {
     for (let i = 0; i < n; i++) this.addQuad(point(i, 0), point(i + 0.52, 0), point(i + 0.52, 1), point(i, 1), P.ochre);
   }
 
+  /** Oily yard floor inside a pale kerb, mended with a few big sheets instead of a tiled grid. */
   deck(w: number, d: number) {
     const { P } = this;
     const y = NATIVE_PAD_H;
-    this.hull(0, 0, 0, 2 * w - 0.16, y, 2 * d - 0.16, Math.min(0.56, w * 0.25, d * 0.25), P.scrapIron);
-    const nx = w === 1 ? 1 : w + 1,
-      nz = d === 1 ? 1 : d + 1;
-    const dx = (2 * w - 0.24) / nx,
-      dz = (2 * d - 0.24) / nz;
-    for (let i = 0; i < nx; i++)
-      for (let j = 0; j < nz; j++) {
-        const x = (i - (nx - 1) / 2) * dx,
-          z = (j - (nz - 1) / 2) * dz;
-        const xo = i === 0 || i === nx - 1,
-          zo = j === 0 || j === nz - 1;
-        if (xo && zo) continue;
-        this.plate(x, y + 0.008, z, dx - 0.025, dz - 0.025, (i * 3 + j * 5) % 7 === 2 ? P.primer : P.corrugatedTin);
-        if (xo || zo) {
-          for (const sign of sides)
-            this.plate(
-              x + (xo ? Math.sign(x) : sign) * (dx / 2 - 0.12),
-              y + 0.018,
-              z + (zo ? Math.sign(z) : sign) * (dz / 2 - 0.12),
-              0.07,
-              0.07,
-              P.sootIron
-            );
-        }
-      }
-    for (const a of sides)
-      for (const b of sides) {
-        const x = (w - 0.19) * a,
-          z = (d - 0.19) * b;
-        this.plate(x, y + 0.013, z - b * Math.min(d * 0.26, 0.6), 0.075, 0.075, P.zinc);
-        this.plate(x - a * Math.min(w * 0.26, 0.6), y + 0.013, z, 0.075, 0.075, P.zinc);
-      }
+    const cut = Math.min(0.56, w * 0.25, d * 0.25);
+    const ring = (inset: number, level: number): V[] => {
+      const a = w - 0.08 - inset,
+        b = d - 0.08 - inset;
+      return [
+        [-a + cut, level, b],
+        [a - cut, level, b],
+        [a, level, b - cut],
+        [a, level, -b + cut],
+        [a - cut, level, -b],
+        [-a + cut, level, -b],
+        [-a, level, -b + cut],
+        [-a, level, b - cut],
+      ];
+    };
+    const [foot, rim, lip] = [ring(0, 0), ring(0.05, y - 0.02), ring(0.19, y)];
+    const floor = flat(P.deckPlate);
+    for (let i = 0; i < 8; i++) {
+      const j = (i + 1) % 8;
+      this.addQuad(foot[i], foot[j], rim[j], rim[i], i % 2 ? P.ochre : P.rustPlate);
+      this.addQuad(rim[i], rim[j], lip[j], lip[i], flat(i % 2 ? P.ochre : P.zinc));
+      this.addTriangle([0, y, 0], lip[i], lip[j], null, null, null, floor);
+    }
+    if (w * d < 3) return;
+    // Mending sheets hug the kerb, where buildings leave the floor open.
+    const paints = [P.corrugatedTin, P.primer, P.scrapIron];
+    const [hx, hz] = [w - 0.36, d - 0.36];
+    [
+      [-0.52, 0.76, 0.6, 0.42],
+      [0.7, 0.7, 0.42, 0.5],
+      [-0.76, -0.3, 0.4, 0.62],
+      [0.3, -0.76, 0.7, 0.4],
+      [0.78, -0.12, 0.36, 0.44],
+    ].forEach(([u, v, pw, pd], i) => {
+      this.plate(hx * u, y + 0.006 + i * 0.001, hz * v, hx * pw, hz * pd, paints[i % 3]);
+    });
   }
 
   grille(x: number, y: number, z: number, w: number, h: number, num: number, mat: Mat = this.P.corrugatedTin) {
@@ -131,16 +193,25 @@ export class Scrap extends MeshBuilder {
     this.addCylinder(x, y + height * 0.94, z - r * 0.76, r, r, height * 0.12, 7, { ...P.sootIron, capBottom: false });
   }
 
-  /** A flared, banded smokestack, with a center vertex at the plume anchor. */
+  /** A flared smokestack in fairground stripes, with a center vertex at the plume anchor. */
   stack(x: number, y: number, z: number, top: number, r: number, lit = false) {
     const { P } = this;
     const h = top - y;
-    this.addCylinder(x, (y + top) / 2, z, r * 0.8, r * 1.24, h, 9, { ...P.primer, capBottom: false, capTop: false });
-    for (const t of [0.04, 0.41, 0.75, 0.975]) {
-      const a = r * (1.35 - t * 0.44);
-      this.addCylinder(x, y + t * h, z, a, a, Math.min(0.09, h * 0.05), 9, { ...P.scrapIron, capBottom: false });
+    const at = (t: number) => r * (1.24 - 0.44 * t);
+    const bands: [number, number, Mat][] = [
+      [0, 0.44, P.rustPlate],
+      [0.44, 0.6, P.chalkStencil],
+      [0.6, 0.78, P.rustOrange],
+      [0.78, 0.94, P.chalkStencil],
+    ];
+    const open = { capBottom: false, capTop: false };
+    for (const [a, b, mat] of bands)
+      this.addCylinder(x, y + ((a + b) / 2) * h, z, at(b), at(a), (b - a) * h, 10, { ...mat, ...open });
+    for (const t of [0.03, 0.955]) {
+      const a = at(t) * 1.16;
+      this.addCylinder(x, y + t * h, z, a, a, Math.max(0.09, h * 0.075), 10, { ...P.zinc, capBottom: false });
     }
-    this.addCylinder(x, top + 0.01, z, r * 0.74, r * 0.76, 0.026, 9, {
+    this.addCylinder(x, top + 0.01, z, r * 0.76, r * 0.78, 0.026, 10, {
       ...(lit ? P.dieselEmber : P.sootIron),
       capBottom: false,
     });
@@ -150,17 +221,17 @@ export class Scrap extends MeshBuilder {
   container(x: number, y: number, z: number, w: number, h: number, d: number, paint: Mat = this.P.rustPlate) {
     const { P } = this;
     this.addBox(x, y + h * 0.5, z, w, h, d, paint);
-    this.addBox(x, y + h - 0.035, z, w + 0.055, 0.085, d + 0.055, P.burntIron);
-    this.plate(x, y + h + 0.015, z, w - 0.045, d - 0.045, paint);
+    this.addBox(x, y + h - 0.035, z, w + 0.055, 0.085, d + 0.055, P.zinc);
+    this.plate(x, y + h + 0.015, z, w - 0.085, d - 0.085, paint);
     const long = w > d;
-    const count = Math.max(4, Math.round(Math.max(w, d) / 0.24));
+    const count = Math.max(3, Math.round(Math.max(w, d) / 0.42));
     for (let i = 0; i < count; i++) {
       const k = (i + 0.5) / count - 0.5;
       if (long) {
-        this.plate(x + k * w, y + h + 0.025, z, 0.055, d * 0.94, P.primer);
+        this.plate(x + k * w, y + h + 0.025, z, 0.08, d * 0.88, P.primer);
         this.panel(x + k * w, y + h * 0.5, z + d * 0.5 + 0.01, 0.05, h * 0.88, P.burntIron);
       } else {
-        this.plate(x, y + h + 0.025, z + k * d, w * 0.94, 0.055, P.primer);
+        this.plate(x, y + h + 0.025, z + k * d, w * 0.88, 0.08, P.primer);
         for (const a of sides)
           this.addQuad(
             [x + a * (w / 2 + 0.01), y + 0.03, z + k * d],
@@ -172,7 +243,7 @@ export class Scrap extends MeshBuilder {
           );
       }
     }
-    this.plate(x - w * 0.18, y + h + 0.034, z + d * 0.18, w * 0.3, d * 0.27, P.corrugatedTin);
+    this.plate(x - w * 0.14, y + h + 0.034, z + d * 0.16, w * 0.42, d * 0.3, P.chalkStencil);
     for (const a of sides) {
       this.addBox(x + a * (w / 2 - 0.03), y + h / 2, z + d / 2, 0.065, h, 0.07, P.primer);
       this.addBox(x + a * 0.105, y + h * 0.48, z + d / 2 + 0.018, 0.05, h * 0.83, 0.06, P.zinc);
@@ -183,8 +254,8 @@ export class Scrap extends MeshBuilder {
   drum(x: number, y: number, z: number, r = 0.23, mat: Mat = this.P.rustPlate) {
     this.addCylinder(x, y + r * 1.45, z, r, r, r * 2.9, 8, { ...mat, capBottom: false });
     for (const t of [0.64, 2.27])
-      this.addCylinder(x, y + r * t, z, 1.07 * r, 1.07 * r, r * 0.22, 8, {
-        ...this.P.burntIron,
+      this.addCylinder(x, y + r * t, z, 1.07 * r, 1.07 * r, r * 0.3, 8, {
+        ...this.P.zinc,
         capBottom: false,
         capTop: false,
       });
@@ -201,44 +272,63 @@ export class Scrap extends MeshBuilder {
     this.rod([x - size * 0.32, y + 0.03, z + size / 2], [x + size * 0.32, y + size - 0.03, z + size / 2], 0.035);
   }
 
-  /** Draped panels over a tubular camp frame. */
-  tarp(x: number, y: number, z: number, w: number, h: number, d: number) {
+  /** Market awning: broad canvas stripes over a tubular frame, with a ragged scalloped edge. */
+  tarp(x: number, y: number, z: number, w: number, h: number, d: number, paint: Mat = this.P.rustOrangeMatte) {
     const { P } = this;
     for (const a of sides) {
       const u = x + a * w * 0.46;
-      this.rod([u, y, z + d * 0.46], [u, y + h, z + d * 0.46], 0.055, P.oiledSteel);
-      this.rod([u, y, z - d * 0.46], [u, y + h + 0.27, z - d * 0.46], 0.055, P.oiledSteel);
-      this.rod([u, y + h, z + d * 0.46], [u, y + h + 0.27, z - d * 0.46], 0.041, P.oiledSteel);
+      this.rod([u, y, z + d * 0.46], [u, y + h, z + d * 0.46], 0.06, P.zinc);
+      this.rod([u, y, z - d * 0.46], [u, y + h + 0.27, z - d * 0.46], 0.06, P.zinc);
     }
-    for (let i = 0; i < 4; i++) {
-      const x0 = x + w * (i / 4 - 0.5),
-        x1 = x0 + w / 4;
-      const dy = y + h - (i === 0 || i === 3 ? 0 : 0.11),
-        ey = y + h - (i === 0 || i === 3 ? 0.11 : 0.16);
-      const a: V = [x0, i >= 2 ? ey : dy, z + d * 0.5],
-        b: V = [x1, i >= 2 ? dy : ey, z + d * 0.5];
-      this.addQuad(a, b, [x1, b[1] + 0.3, z - d / 2], [x0, a[1] + 0.3, z - d / 2], i === 2 ? P.zinc : P.tarpCanvas);
-      this.addQuad(a, b, [x1, b[1] - 0.15, z + d / 2], [x0, a[1] - 0.12, z + d / 2], P.tarpCanvas, [0, 0, 1]);
+    const n = 5;
+    const sag = (t: number) => y + h - 0.16 * Math.sin(Math.PI * t);
+    for (let i = 0; i < n; i++) {
+      const [x0, x1] = [x + w * (i / n - 0.5), x + w * ((i + 1) / n - 0.5)];
+      const [y0, y1] = [sag(i / n), sag((i + 1) / n)];
+      const cloth = flat(i % 2 ? P.chalkStencil : paint);
+      const front = z + d / 2;
+      this.addQuad([x0, y0, front], [x1, y1, front], [x1, y1 + 0.3, z - d / 2], [x0, y0 + 0.3, z - d / 2], cloth);
+      this.addQuad([x0, y0, front], [x1, y1, front], [x1, y1 - 0.13, front], [x0, y0 - 0.13, front], cloth, [0, 0, 1]);
+      this.addTriangle(
+        [x0, y0 - 0.13, front],
+        [x1, y1 - 0.13, front],
+        [(x0 + x1) / 2, (y0 + y1) / 2 - 0.27, front],
+        null,
+        null,
+        null,
+        cloth,
+        [0, 0, 1]
+      );
     }
   }
 
-  /** Lattice tower with flared feet, cross-braces and alternating steel hoops. */
-  tower(x: number, y: number, z: number, base: number, top: number, h: number, n: number, post = 0.085) {
+  /** Lattice tower with flared feet, bold posts and one zigzag brace per face. */
+  tower(
+    x: number,
+    y: number,
+    z: number,
+    base: number,
+    top: number,
+    h: number,
+    n: number,
+    post = 0.085,
+    paint: Mat = this.P.rustPlate
+  ) {
     const { P } = this;
     const corner = (k: number, i: number): V => {
       const w = (base + ((top - base) * i) / n) * 0.5;
       return [x + ((k + 1) % 4 < 2 ? 1 : -1) * w, y + (h * i) / n, z + (k % 4 < 2 ? 1 : -1) * w];
     };
     for (let k = 0; k < 4; k++) {
-      this.rod(corner(k, 0), corner(k, n), post, P.primer);
+      this.rod(corner(k, 0), corner(k, n), post * 1.2, paint);
       for (let i = 0; i < n; i++) {
         const a = corner(k, i),
           b = corner(k + 1, i),
           c = corner(k + 1, i + 1),
           d = corner(k, i + 1);
-        this.rod(d, c, post * 0.64, P.scrapIron);
-        this.rod(a, c, post * 0.52, P.corrugatedTin);
-        this.rod(b, d, post * 0.47, P.burntIron);
+        this.rod(d, c, post * 0.8, P.zinc);
+        if ((i + k) % 2) this.rod(a, c, post * 0.66, P.ochre);
+        else this.rod(b, d, post * 0.66, P.ochre);
       }
     }
   }
@@ -269,15 +359,15 @@ export class Scrap extends MeshBuilder {
   /** Roof or floor mounted I-beam crane. The hook counterweights hang clear of the cab. */
   jib(x: number, y: number, z: number, dx: number, dz: number, h: number, load = false) {
     const { P } = this;
-    this.addCylinder(x, y + 0.15, z, 0.35, 0.43, 0.3, 8, { ...P.primer, capBottom: false });
+    this.addCylinder(x, y + 0.15, z, 0.35, 0.43, 0.3, 8, { ...P.rustOrange, capBottom: false });
     this.addCylinder(x, y + 0.45, z, 0.24, 0.24, 0.47, 8, { ...P.scrapIron, axis: 'x' });
     const boom = (t: number, dy: number): V => [
       x + t * dx,
       y + 0.47 + (h - 0.47) * t + dy * (1 - t * 0.79),
       z + t * dz,
     ];
-    this.rod(boom(0, 0.19), boom(1, 0.19), 0.078, P.rustPlate);
-    this.rod(boom(0, -0.19), boom(1, -0.19), 0.076, P.primer);
+    this.rod(boom(0, 0.19), boom(1, 0.19), 0.09, P.ochre);
+    this.rod(boom(0, -0.19), boom(1, -0.19), 0.086, P.ochre);
     for (let i = 0; i < 6; i++)
       this.rod(boom(i / 6, 0.19 * (-1) ** i), boom((i + 1) / 6, -0.19 * (-1) ** i), 0.038, P.zinc);
     this.rod([x - dx * 0.14, y + 0.71, z - dz * 0.14], boom(1, 0.19), 0.024, P.sootIron);
@@ -307,30 +397,22 @@ export class Scrap extends MeshBuilder {
     for (let i = 0; i < n; i++) this.panel(x + (i - (n - 1) / 2) * 0.23, y + h, z + 0.12, 0.174, 0.22, P.weldArc);
   }
 
-  /** Sawn panels of a pitched roof, with standing seams and tin replacement sheets. */
-  roof(x: number, y: number, z: number, w: number, rise: number, d: number) {
+  /** Pitched roof of long painted sheets. A few come from other wrecks, and one is a loose patch. */
+  roof(x: number, y: number, z: number, w: number, rise: number, d: number, paint: Mat = this.P.rustOrangeMatte) {
     const { P } = this;
-    const m = [P.rustPlate, P.primer, P.rustOrangeMatte, P.corrugatedTin, P.zinc];
     const slope = Math.atan2(rise, w / 2);
     for (const a of sides) {
       const f = new Scrap(P);
       const run = Math.hypot(w / 2, rise);
-      f.addBox(0, 0, 0, run, 0.12, d, P.burntIron);
-      for (let i = 0; i < 3; i++)
-        for (let j = 0; j < 3; j++) {
-          f.plate(
-            ((i - 1) * run) / 3,
-            0.067,
-            ((j - 1) * d) / 3,
-            run / 3 - 0.02,
-            d / 3 - 0.02,
-            m[(i * 2 + j * 3 + (a > 0 ? 1 : 0)) % 5]
-          );
-        }
-      for (let j = -1; j <= 1; j++) {
-        const x0 = (run * j) / 3;
-        for (const sign of sides) f.plate(x0 + sign * run * 0.141, 0.074, d * 0.369, 0.027, d * 0.211, P.scrapIron);
+      f.addBox(0, 0, 0, run, 0.12, d, P.primer);
+      const n = Math.max(3, Math.round(d / 0.62));
+      const odd = a > 0 ? 1 : n - 2;
+      for (let j = 0; j < n; j++) {
+        const lane = ((j + 0.5) / n - 0.5) * d;
+        const sheet = j === odd ? P.zinc : j === (odd + 2) % n ? P.rustPlate : paint;
+        f.plate(0, 0.067, lane, run - 0.02, d / n - 0.03, sheet);
       }
+      f.plate(run * 0.12 * a, 0.075, d * 0.2 * a, run * 0.4, d * 0.24, P.ochre);
       this.merge(f, x + (a * w) / 4, y + rise / 2, z, 0, 0, -a * slope);
       this.addTriangle(
         [x - w / 2, y, z + (a * d) / 2],
@@ -339,11 +421,11 @@ export class Scrap extends MeshBuilder {
         null,
         null,
         null,
-        P.primer,
+        P.rustPlate,
         [0, 0, a]
       );
     }
-    this.addBox(x, y + rise + 0.03, z, 0.13, 0.11, d + 0.05, P.corrugatedTin);
+    this.addBox(x, y + rise + 0.03, z, 0.2, 0.14, d + 0.08, flat(P.chalkStencil));
   }
 
   /** Two banks of cylinder heads and separate curved header pipes. */
