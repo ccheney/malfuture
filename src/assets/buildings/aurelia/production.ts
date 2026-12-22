@@ -165,7 +165,7 @@ function buildFactory(ctx: Context, P: Paint) {
     [3.56, 3.1, 0.66, P.factionPanel],
   ]);
   vent(body, P, 0, 3.56, -2.36, 1.5, 0.5);
-  for (const s of sides) mast(body, P, s * 1.24, 3.54, -2.36, 0.62);
+  for (const s of sides) mast(body, P, s * 1.24, 3.54, -2.36, 0.24);
   const beam = part('gantryBridge', [0, 2.86, 0]);
   for (const s of sides) {
     beam.addBox(0, 0, s * 0.16, 4.05, 0.18, 0.13, P.factionGold);
@@ -472,8 +472,8 @@ function buildRepairBay(ctx: Context, P: Paint) {
         [3.78, 0.2, 0.42, 0.11],
         [3.66, 0.9, 0.7, 0.13],
         [3.24, 1.74, 0.78, 0.12],
-        [2.72, 2.3, 0.5, 0.09, P.gold],
-        [2.3, 2.6, 0.06, 0.05, P.gold],
+        [2.72, 2.2, 0.5, 0.09, P.gold],
+        [2.26, 2.48, 0.06, 0.05, P.gold],
       ],
       P.factionPanel,
       P.pearlBright,

@@ -327,9 +327,9 @@ function buildWonder(ctx: Context, P: Paint) {
         [6, 0.2, 0.42, 0.13],
         [5.62, 1.25, 0.86, 0.15],
         [4.75, 2.6, 1.02, 0.14],
-        [3.6, 3.75, 0.8, 0.11],
-        [2.9, 4.25, 0.5, 0.08, P.gold],
-        [2.35, 4.55, 0.1, 0.05, P.gold],
+        [3.6, 3.7, 0.8, 0.11],
+        [2.9, 4.13, 0.5, 0.08, P.gold],
+        [2.35, 4.36, 0.1, 0.05, P.gold],
       ],
       P.factionPanel,
       P.pearlBright,
@@ -340,19 +340,18 @@ function buildWonder(ctx: Context, P: Paint) {
   glasshouse(
     stage1,
     [0, 3.1, 0],
-    [2.2, 1.42],
+    [2.24, 1.14],
     { ribs: 12, rows: 3, open: 0.22, width: 0.09 },
     (row) => [P.solarisSoft, P.vitrixGlow, P.solarisGlow][row],
     P.gold
   );
   lathe(stage1, 0, 0, 12, [
-    [4.36, 0.86],
-    [4.48, 0.84, P.gold],
-    [4.56, 0.6, P.pearlBright],
-    [4.78, 0.5, P.solarisGlow],
-    [4.86, 0.62, P.gold],
-    [5.04, 0.12, P.factionPanel],
-    [5.32, 0.02, P.gold],
+    [4.12, 0.9],
+    [4.2, 0.88, P.gold],
+    [4.25, 0.62, P.pearlBright],
+    [4.36, 0.52, P.solarisGlow],
+    [4.41, 0.62, P.gold],
+    [4.5, 0.1, P.factionPanel],
   ]);
   const spire = part('tier2');
   lathe(spire, 0, 0, 16, [
@@ -515,18 +514,18 @@ function buildWall(ctx: Context, P: Paint, id: 'wall' | 'wallgate' | 'wallturret
     );
     shell(low, 0, 0, 0.26, [
       [1.54, 1.04, 1.04],
-      [1.74, 0.62, 0.62, P.factionPanel],
-      [1.78, 0.5, 0.5, P.gold],
-      [1.96, 0.1, 0.1, P.solarisGlow],
+      [1.68, 0.62, 0.62, P.factionPanel],
+      [1.71, 0.5, 0.5, P.gold],
+      [1.85, 0.1, 0.1, P.solarisGlow],
     ]);
     shell(mid, 0, 0, 0.28, [
       [1.54, 0.98, 0.98],
-      [1.9, 0.9, 0.9, P.solarisSoft],
-      [1.95, 1.24, 1.24, P.navy],
-      [2.06, 1.26, 1.26, P.gold],
-      [2.32, 0.56, 0.56, P.factionPanel],
-      [2.38, 0.3, 0.3, P.gold],
-      [2.56, 0.06, 0.06, P.solarisGlow],
+      [1.84, 0.9, 0.9, P.solarisSoft],
+      [1.89, 1.24, 1.24, P.navy],
+      [1.99, 1.26, 1.26, P.gold],
+      [2.22, 0.56, 0.56, P.factionPanel],
+      [2.27, 0.3, 0.3, P.gold],
+      [2.42, 0.06, 0.06, P.solarisGlow],
     ]);
     petals(high, 4, turn / 8, (m) =>
       sweep(
