@@ -245,7 +245,7 @@ export const postProcessMethods = {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   },
 
-  _drawCompositePass(this: RendererContext, camera?: CameraLike | null, time = 0): void {
+  _drawCompositePass(this: RendererContext, camera?: CameraLike | null, time = 0, outlineStrength = 1): void {
     const gl = this.gl;
     const prog = this.programs.composite;
     const gb = this.gbuffer;
@@ -352,7 +352,7 @@ export const postProcessMethods = {
     const baseBloom = this.graphics.bloom && b ? 0.92 : 0.0;
     gl.uniform1f(u.uBloomStrength, b ? baseBloom + impactPunch * 0.85 : 0.0);
     if (u.uOutlineStrength) {
-      const baseOutline = this.graphics.outlines ? 1.0 : 0.0;
+      const baseOutline = this.graphics.outlines ? outlineStrength : 0.0;
       gl.uniform1f(u.uOutlineStrength, baseOutline > 0 ? baseOutline + impactPunch * 0.2 : 0.0);
     }
     if (u.uStoryMode) {
