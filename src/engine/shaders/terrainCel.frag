@@ -591,7 +591,9 @@ void main() {
   }
   float poolGlint = 0.0;
   if (bankDistance > -0.4 && flatUrban > 0.01) {
-    landAlbedo = mix(landAlbedo, landAlbedo * 0.32 + vec3(0.020, 0.038, 0.062), puddleMask);
+    // Open sky fills the pool by day. At night it is dark glass.
+    vec3 pool = mix(vec3(0.120, 0.225, 0.310), vec3(0.020, 0.038, 0.062), uWeatherNight);
+    landAlbedo = mix(landAlbedo, landAlbedo * 0.32 + pool, puddleMask);
     float bankInk = 1.0 - smoothstep(0.05 + 0.07 * region.a, 0.05 + 0.07 * region.a + poolPixel * 1.5, abs(bankDistance));
     landAlbedo = mix(landAlbedo, uInkColor * 0.8, bankInk * flatUrban * 0.85);
     // The sky shows as a broken inner lip and as two or three slanted bars, all in one flat tone.
