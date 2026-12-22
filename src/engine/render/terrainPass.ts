@@ -127,6 +127,18 @@ const groundCover: Record<string, readonly [number, number, number, number]> = {
   solarpunk_garden: [0.47, 0.66, 0.265, 6],
 };
 
+// Growth in shade, in the open and in full sun. Each set keeps the hue of its own landscape, and stays
+// duller than the trees and hulls that stand on it.
+const turfTones: Record<string, Float32Array> = {
+  arid: new Float32Array([0.39, 0.36, 0.23, 0.53, 0.45, 0.28, 0.63, 0.53, 0.35]),
+  volcanic: new Float32Array([0.38, 0.26, 0.21, 0.5, 0.34, 0.23, 0.61, 0.42, 0.26]),
+  coastal: new Float32Array([0.27, 0.44, 0.32, 0.42, 0.53, 0.33, 0.59, 0.61, 0.39]),
+  highland: new Float32Array([0.25, 0.41, 0.29, 0.38, 0.51, 0.31, 0.53, 0.6, 0.35]),
+  marsh: new Float32Array([0.23, 0.37, 0.27, 0.35, 0.47, 0.29, 0.48, 0.54, 0.31]),
+  urban_scrub: new Float32Array([0.29, 0.38, 0.3, 0.41, 0.47, 0.33, 0.53, 0.54, 0.36]),
+  solarpunk_garden: new Float32Array([0.25, 0.48, 0.28, 0.4, 0.58, 0.3, 0.56, 0.68, 0.36]),
+};
+
 export const terrainPassMethods = {
   _buildAndUploadRoadTex(this: RendererContext, biomes: ArrayLike<number> | null | undefined, size: number): void {
     if (!this.roadTex || !this._roadPixels || !biomes) return;
@@ -842,13 +854,15 @@ export const terrainPassMethods = {
 
     if (tProg._uniforms.uTerrainDetail) {
       gl.activeTexture(gl.TEXTURE15);
-      gl.bindTexture(gl.TEXTURE_2D, this.procTex.terrainDetailTex ?? this.procTex.noiseTex);
+      gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.procTex.terrainDetailTex ?? null);
       setStaticSampler(gl, tProg, 'uTerrainDetail', tProg._uniforms.uTerrainDetail, 15);
     }
     if (tProg._uniforms.uGroundCover) {
       const c = groundCover[this.map?.mapTheme?.naturalSet ?? ''] ?? groundCover.urban_scrub;
       gl.uniform4f(tProg._uniforms.uGroundCover, c[0], c[1], c[2], c[3]);
     }
+    const turf = tProg._uniforms['uTurf[0]'] ?? tProg._uniforms.uTurf;
+    if (turf) gl.uniform3fv(turf, turfTones[this.map?.mapTheme?.naturalSet ?? ''] ?? turfTones.urban_scrub);
 
     gl.activeTexture(gl.TEXTURE5);
     gl.bindTexture(gl.TEXTURE_2D, this.rootTex);

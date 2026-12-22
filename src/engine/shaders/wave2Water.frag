@@ -88,8 +88,8 @@ void main() {
 
   // The submerged shelf stays fixed under passing highlights. A lighter
   // ochre and green riverbed marks walkable crossings even during storms.
-  vec2 bed = texture(uPanelInkTex, vWind * vec2(0.18, 0.23)).ba;
-  float pebble = smoothstep(0.59, 0.69, bed.x);
+  vec2 bed = texture(uPanelInkTex, vWind * vec2(0.052, 0.067)).ba;
+  float pebble = smoothstep(0.57, 0.60, bed.x);
   float shoal = smoothstep(0.035, 0.76, shore + (bed.y - 0.72) * 0.68);
   vec3 channel = solar ? vec3(0.026, 0.38, 0.47) : vec3(0.043, 0.205, 0.329);
   vec3 surface = solar ? vec3(0.059, 0.60, 0.66) : vec3(0.045, 0.385, 0.50);
@@ -97,10 +97,14 @@ void main() {
   vec3 waterCol = mix(channel, surface, 0.10 + 0.17 * (1.0 - depth) + 0.49 * leeward + 0.24 * gust);
   waterCol = mix(waterCol, jade, (0.18 + 0.38 * gust) * shoulder);
   waterCol = mix(waterCol, jade, shoal * (0.69 + 0.23 * pebble));
-  vec3 gravel = mix(vec3(0.19, 0.54, 0.50), vec3(0.60, 0.68, 0.47), 0.43 * pebble);
-  gravel += (bed.y - 0.72) * 0.51 + leeward * vec3(0.048, 0.073, 0.09);
-  if (solar) gravel += vec3(0.22, 0.12, 0.09);
-  waterCol = mix(waterCol, gravel, ford);
+  // A crossing is painted as a chart draws one: a pale shelf, then a gravel bar with a broken edge.
+  float bar = vColor.r + (bed.y - 0.72) * 0.62 + (bed.x - 0.5) * 0.34;
+  float crisp = 0.012 + pixel * 0.10;
+  vec3 gravel = mix(vec3(0.30, 0.55, 0.49), vec3(0.45, 0.60, 0.46), pebble) + leeward * vec3(0.03, 0.05, 0.06);
+  if (solar) gravel += vec3(0.16, 0.12, 0.09);
+  waterCol = mix(waterCol, mix(surface, jade, 0.55), 0.85 * smoothstep(0.24 - crisp, 0.24 + crisp, bar));
+  waterCol = mix(waterCol, gravel, smoothstep(0.52 - crisp, 0.52 + crisp, bar));
+  waterCol *= 1.0 - 0.34 * (1.0 - smoothstep(0.014, 0.014 + crisp * 1.6, abs(bar - 0.52)));
 
   // Cut narrow pearl-white lips and a darker seam into the leading faces.
   // Only the highest waves break, tapering into short silver flecks.
