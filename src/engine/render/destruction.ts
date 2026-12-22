@@ -42,7 +42,12 @@ const VIRIDIAN: RgbTuple = [0.018, 0.83, 0.32];
 const STARFIRE: RgbTuple = [1, 0.14, 0.59];
 const VOLTAIC: RgbTuple = [0.035, 0.89, 1];
 
+// The renderer resolves a victim's colours once. The ground light of the same event reuses them.
+const resolvedColors = new WeakMap<BlastEffectLike, RgbTuple>();
+
 export function destructionColor(fx: BlastEffectLike): RgbTuple {
+  const resolved = resolvedColors.get(fx);
+  if (resolved) return resolved;
   if (fx.finish === FINISH.emp) return PLASMA;
   if (fx.finish === FINISH.rail) return ION;
   if (fx.finish === FINISH.corrosive) return VIRIDIAN;
@@ -110,6 +115,7 @@ export function spawnDestruction(
   const radius = structure ? clamp((fx.radius ?? 8) * 0.63, 2.6, 6.25) : spec.radius;
   const style = victimBlastStyle(x, z);
   const col = flameColor(fx, kind, style);
+  resolvedColors.set(fx, col);
   const accent = electric ? (kind === 'droid' && !fx.toxic ? ION : col) : style ? blastStyle(style).accent : col;
   const seed = ctx._randP() * Math.PI * 2;
   const rays = Math.max(2, Math.round(spec.rays * scale));
@@ -186,7 +192,7 @@ export function spawnDestruction(
 
 const tint: number[] = [0, 0, 0];
 
-function billow(
+export function billow(
   ctx: RendererContext,
   camera: CameraLike,
   x: number,
@@ -220,6 +226,35 @@ function billow(
   );
 }
 
+/** Light on the ground, then the shock front that outruns it. */
+export function blastWave(
+  ctx: RendererContext,
+  x: number,
+  y: number,
+  z: number,
+  r: number,
+  col: RgbTuple,
+  age: number,
+  pulse: number,
+  seed: number,
+  reduced: boolean
+): void {
+  // The crater is cut before rendering. Keep the pressure front at the original
+  // surface, or the new crater rim will clip it into a polygon.
+  const ground = Math.max(ctx.sampleTerrainHeight(x, z), y - 0.5);
+  const glow = 1 - age * 2.3;
+  if (glow > 0) {
+    const pool = r * (1.25 + 0.75 * glow);
+    const lit = glow * (reduced ? 0.22 : 0.5);
+    pushAlignedGroundQuad(ctx, x, ground + 0.12, z, pool, pool, col, 0, lit, BLAST_MODE.glow, 0, age, seed);
+  }
+  if (pulse < 1) {
+    const front = r * (0.5 + 1.85 * (1 - (1 - pulse) ** 2.6));
+    const force = Math.min(1, (1 - pulse) * 2.6) * (reduced ? 0.35 : 1);
+    pushAlignedGroundQuad(ctx, x, ground + 0.16, z, front, front, col, 0, force, BLAST_MODE.pressure, 0, pulse, seed);
+  }
+}
+
 export function drawDestruction(
   ctx: RendererContext,
   camera: CameraLike,
@@ -248,36 +283,7 @@ export function drawDestruction(
   tint[1] = p.g;
   tint[2] = p.b;
   const pulse = seconds / (structure ? 0.72 : spark ? 0.29 : 0.46);
-  if (kind !== 'aircraft') {
-    // The crater is cut before rendering. Keep the pressure front at the original
-    // surface, or the new crater rim will clip it into a polygon.
-    const ground = Math.max(ctx.sampleTerrainHeight(x, z), y - (structure ? 1.4 : 0.6));
-    const glow = 1 - t * 2.3;
-    if (glow > 0) {
-      const pool = r * (1.25 + 0.75 * glow);
-      const lit = glow * (reduced ? 0.22 : 0.5);
-      pushAlignedGroundQuad(ctx, x, ground + 0.12, z, pool, pool, tint, 0, lit, BLAST_MODE.glow, 0, t, seed);
-    }
-    if (pulse < 1) {
-      const front = r * (0.5 + 1.85 * (1 - (1 - pulse) ** 2.6));
-      const force = Math.min(1, (1 - pulse) * 2.6) * (reduced ? 0.35 : 1);
-      pushAlignedGroundQuad(
-        ctx,
-        x,
-        ground + 0.16,
-        z,
-        front,
-        front,
-        tint,
-        0,
-        force,
-        BLAST_MODE.pressure,
-        0,
-        pulse,
-        seed
-      );
-    }
-  }
+  if (kind !== 'aircraft') blastWave(ctx, x, y - (structure ? 1 : 0), z, r, tint, t, pulse, seed, reduced);
   if (p.finish === FINISH.emp && pulse < 1) {
     const extent = p.size * 1.65;
     pushAlignedGroundQuad(

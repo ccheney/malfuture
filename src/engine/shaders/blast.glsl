@@ -3,8 +3,6 @@
 
 // Billows send their world radius and silhouette in the unused emissive slot: style * 64 + radius.
 // The radius turns the flat card into a rounded volume that settles into the ground and the hulls around it.
-const float LOBES = 9.0;
-
 float lobeRadius(vec2 d, float style, float turn, float soft) {
   float round_ = length(d);
   if (style < 0.5 || style > 1.5) return round_;
@@ -16,7 +14,7 @@ float lobeRadius(vec2 d, float style, float turn, float soft) {
 
 vec3 blastSoot(float style) {
   if (style < 0.5) return FX_SOOT;
-  if (style < 1.5) return vec3(0.2, 0.2, 0.34);
+  if (style < 1.5 || style > 4.5) return vec3(0.2, 0.2, 0.34);
   if (style < 2.5) return vec3(0.27, 0.17, 0.33);
   return style < 3.5 ? vec3(0.36, 0.33, 0.35) : vec3(0.19, 0.13, 0.13);
 }
@@ -24,13 +22,13 @@ vec3 blastSoot(float style) {
 // A comic cloud is a heap of lobes painted from the back to the front. Every lobe owns a rim,
 // three planes of light and a hot belly. The heap opens fast, rolls, then each lobe pinches shut at
 // its own time, so the mass breaks into separate puffs instead of fading as a sheet.
-float shadeLobes(vec2 p, float age, float seed, float style, float heatBase, vec3 tint, vec3 smoke,
+float shadeLobes(float lobes, vec2 p, float age, float seed, float style, float heatBase, vec3 tint, vec3 smoke,
                  inout vec3 col, inout float alpha) {
   float px = 0.5 * (gPx.x + gPx.y);
   float q = fract(seed * 0.618034);
   float soft = max(step(heatBase, -1.0), smoothstep(0.3, 0.55, age));
-  float rough = style > 3.5 ? 0.27 : style > 0.5 && style < 1.5 ? 0.02 + 0.09 * soft : 0.13;
-  vec4 n = fxNoise(p * 0.46 + vec2(q, q * 1.7 - age * 0.24), 0.46);
+  float rough = style > 3.5 && style < 4.5 ? 0.21 : style > 0.5 && style < 1.5 ? 0.02 + 0.07 * soft : 0.1;
+  vec4 n = fxNoise(p * 0.6 + vec2(q, q * 1.7 - age * 0.24), 0.6);
   p = p * 1.04 + (n.rb - 0.45) * rough;
   float ink = clamp(px * 2.1, 0.022, 0.075);
   float open = 1.0 - pow(1.0 - min(1.0, age * 5.0 + 0.16), 3.0);
@@ -39,11 +37,11 @@ float shadeLobes(vec2 p, float age, float seed, float style, float heatBase, vec
   float inside = -1.0;
   float height = 0.0;
   vec3 paint = FX_INK;
-  for (float i = 0.0; i < LOBES; i++) {
-    float k = i / (LOBES - 1.0);
+  for (float i = 0.0; i < lobes; i++) {
+    float k = i / (lobes - 1.0);
     float u = fract(q + i * 0.618034);
     float v = fract(q * 1.7 + i * 0.754878);
-    float r = mix(0.27, 0.41, v) * (0.5 + 0.5 * open) * (1.0 - smoothstep(0.36 + 0.34 * u, 0.62 + 0.38 * u, age));
+    float r = mix(0.23, 0.43, v * v * (3.0 - 2.0 * v)) * (0.5 + 0.5 * open) * (1.0 - smoothstep(0.36 + 0.34 * u, 0.62 + 0.38 * u, age));
     vec2 c = vec2((u * 2.0 - 1.0) * mix(0.33, 0.56, 1.0 - abs(k * 2.0 - 0.9)), mix(0.45, -0.39, k)) * (0.42 + 0.58 * open);
     c += c * late * 0.42 + vec2(0.0, late * 0.2 * v);
     vec2 d = p - c;
@@ -152,7 +150,7 @@ float shadeBlast(float mode, vec2 p, vec2 data, float shape, inout vec3 col, ino
     float style = floor(shape / 64.0 + 0.01);
     // White for the first frames, then a slow walk down through the bands.
     float heat = 0.62 - 1.15 * age + 0.6 * exp(-age * 24.0);
-    return shadeLobes(p, age, seed, style, heat, vColor, blastSoot(style), col, alpha);
+    return shadeLobes(9.0, p, age, seed, style, heat, vColor, blastSoot(style), col, alpha);
   } else if (mode < 41.5) {
     shadeShock(p, age, seed, col, alpha);
   } else if (mode < 42.5) {
@@ -229,7 +227,7 @@ float shadeAftermath(float mode, vec2 p, vec2 data, float shape, inout vec3 col,
   } else {
     // Cold smoke and dust share the fireball's lobes, light and break-up.
     if (dot(p, p) > 1.15) discard;
-    return shadeLobes(p, data.x, data.y, floor(shape / 64.0 + 0.01), -2.0, vColor, vColor, col, alpha);
+    return shadeLobes(5.0, p, data.x, data.y, floor(shape / 64.0 + 0.01), -2.0, vColor, vColor, col, alpha);
   }
   return 0.0;
 }

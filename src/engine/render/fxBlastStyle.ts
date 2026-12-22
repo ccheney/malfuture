@@ -56,3 +56,41 @@ export function victimBlastStyle(x: number, z: number): number {
   }
   return 0;
 }
+
+const SHOT_FLOATS = 3;
+const MAX_SHOTS = 192;
+const shotsByCtx = new WeakMap<object, { count: number; data: Float32Array }>();
+
+/** Start a frame's list of drawn shots. */
+export function beginShots(ctx: object): void {
+  const shots = shotsByCtx.get(ctx);
+  if (shots) shots.count = 0;
+}
+
+/** Remember where a visible shot is heading. The hit event names neither the weapon nor its owner. */
+export function recordShot(ctx: object, x: number, z: number, style: number): void {
+  let shots = shotsByCtx.get(ctx);
+  if (!shots) shotsByCtx.set(ctx, (shots = { count: 0, data: new Float32Array(MAX_SHOTS * SHOT_FLOATS) }));
+  if (shots.count >= MAX_SHOTS) return;
+  const i = shots.count++ * SHOT_FLOATS;
+  shots.data[i] = x;
+  shots.data[i + 1] = z;
+  shots.data[i + 2] = style;
+}
+
+/** Style of the shot that was last seen heading for this spot, or 0 when nobody saw it coming. */
+export function shotBlastStyle(ctx: object, x: number, z: number): number {
+  const shots = shotsByCtx.get(ctx);
+  let best = 1.2;
+  let style = 0;
+  if (shots) {
+    for (let i = 0; i < shots.count * SHOT_FLOATS; i += SHOT_FLOATS) {
+      const d = Math.abs(shots.data[i] - x) + Math.abs(shots.data[i + 1] - z);
+      if (d < best) {
+        best = d;
+        style = shots.data[i + 2];
+      }
+    }
+  }
+  return style;
+}

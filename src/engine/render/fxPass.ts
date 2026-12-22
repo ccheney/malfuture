@@ -22,6 +22,7 @@ import {
 } from './combatFx.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import { BLAST_MODE, destructionColor } from './destruction.js';
+import { isPooledImpact } from './fxImpacts.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
 import {
   isCityBuildingProp,
@@ -1274,7 +1275,7 @@ export const fxPassMethods = {
           fxKind === 'burst'
         ) {
           // Destruction is timed by the render pool, independent of the simulation tick.
-          if (fx.destruction) continue;
+          if (fx.destruction || isPooledImpact(fx)) continue;
           const isVol = fxKind !== 'explosion' && fxKind !== 'burst';
           const col = fx.variant !== undefined || !isVol ? destructionColor(fx) : PALETTE.vitrix.voltaicMid;
           const r = (fx.radius || (fx.big ? 3.2 : 1.6)) * (0.35 + 0.85 * Math.sqrt(t));

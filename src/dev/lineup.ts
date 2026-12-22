@@ -205,6 +205,7 @@ function filmstrip(options: FilmstripOptions) {
   renderer._particleRng = 0x5eed;
   renderer._seenFxIds.clear();
   resetStructureDebris(renderer);
+  if (renderer.wave2Renderer) renderer.wave2Renderer._tracks.length = 0;
   setImpactFrameReducedMotion(renderer, Boolean(options.reducedMotion));
   sim.dayNight.enabled = true;
   camera.setAspect(canvas.width, canvas.height);
