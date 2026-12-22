@@ -3,13 +3,14 @@
  * Zero external image assets.
  */
 
-import { terrainDetailPixels, TERRAIN_DETAIL_SIZE } from './render/terrainDetail.js';
+import { terrainInkPixels, TERRAIN_INK_LAYERS, TERRAIN_INK_SIZE } from './render/terrainInk.js';
 import { SeededRNG, clamp } from './math.js';
 import { applyTextureAnisotropy, createTexture2D } from './gl.js';
 
 export interface ProceduralTexturePack {
   hatchTex: WebGLTexture | null;
   noiseTex: WebGLTexture | null;
+  /** Ground art, one `TEXTURE_2D_ARRAY` layer per surface (see `render/terrainInk.ts`). */
   terrainDetailTex: WebGLTexture | null;
   panelInkTex: WebGLTexture | null;
   dispose(): void;
@@ -361,6 +362,29 @@ export function refreshMapTextureMipmaps(gl: WebGL2RenderingContext, tex: WebGLT
   gl.bindTexture(gl.TEXTURE_2D, null);
 }
 
+/** Upload the ground art as one repeating, mipmapped array. Returns null on a context without 3D uploads. */
+function createTerrainInkTexture(gl: WebGL2RenderingContext): WebGLTexture | null {
+  if (typeof gl.texImage3D !== 'function' || !gl.TEXTURE_2D_ARRAY) return null;
+  const tex = gl.createTexture();
+  if (!tex) return null;
+  const target = gl.TEXTURE_2D_ARRAY;
+  const size = TERRAIN_INK_SIZE;
+  gl.bindTexture(target, tex);
+  gl.texParameteri(target, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(target, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(target, gl.TEXTURE_WRAP_S, gl.REPEAT);
+  gl.texParameteri(target, gl.TEXTURE_WRAP_T, gl.REPEAT);
+  const aniso = gl._anisoExt;
+  if (aniso) {
+    gl.texParameterf(target, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl._caps?.maxAnisotropy ?? 1));
+  }
+  const pixels = terrainInkPixels();
+  gl.texImage3D(target, 0, gl.RGBA8, size, size, TERRAIN_INK_LAYERS, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  gl.generateMipmap(target);
+  gl.bindTexture(target, null);
+  return tex;
+}
+
 /**
  * Create the full procedural texture pack used by ComicRenderer.
  */
@@ -368,7 +392,7 @@ export function createProceduralTextures(gl: WebGL2RenderingContext): Procedural
   const hatchTex = createHatchTexture(gl, 256);
   const noiseTex = createNoiseTexture(gl, 128);
   const panelInkTex = createPanelInkTexture(gl, 512);
-  const terrainDetailTex = createRepeatingProceduralTexture(gl, TERRAIN_DETAIL_SIZE, terrainDetailPixels());
+  const terrainDetailTex = createTerrainInkTexture(gl);
   return {
     hatchTex,
     noiseTex,

@@ -68,6 +68,8 @@ const grasses: Record<string, [Point, Point, Point]> = {
 
 // Flat normals are intentional. Each cut and ledge has its own inked face.
 // Stream directly into the terrain vertex format without retaining CPU copies.
+const OPEN_ROCK: Point = [-1, -1, -1];
+
 class Facets {
   data = new Float32Array(8192 * VERTEX_STRIDE_FLOATS);
   count = 0;
@@ -75,7 +77,9 @@ class Facets {
   constructor(color: Point) {
     this.color = color;
   }
-  triangle(a: Point, b: Point, c: Point, shade: number, blade?: Point, trim?: Point) {
+  // `lips` says how far each rock corner is from a broken edge: -1 on top of the block, 0 on the edge
+  // itself, 1 at the foot of the wall. The shader paints its highlights and undercuts from it.
+  triangle(a: Point, b: Point, c: Point, shade: number, blade?: Point, trim?: Point, lips: Point = OPEN_ROCK) {
     const ux = b[0] - a[0],
       uy = b[1] - a[1],
       uz = b[2] - a[2];
@@ -104,7 +108,7 @@ class Facets {
       data[offset++] = blade ? (nz / len) * 0.39 : nz / len;
       const tip = blade && i === 2;
       data[offset++] = blade ? (a[0] + b[0]) * 0.5 : trim ? (a[0] + b[0] + c[0]) / 3 : 0;
-      data[offset++] = tip ? 1 : 0;
+      data[offset++] = blade || trim ? (tip ? 1 : 0) : lips[i];
       const pigment = blade ?? trim ?? this.color;
       const intensity = shade * (blade ? (tip ? 1.51 : 0.58) : 1);
       data[offset++] = pigment[0] * intensity;
@@ -158,9 +162,9 @@ class Facets {
       ];
       const bot: Point = (j === 5 && firstBase) || [x + dx, y - size * 0.61, z + dz];
       if (prev && base) {
-        this.triangle(tip, top, prev, 1.1);
-        this.triangle(prev, top, base, 0.84);
-        this.triangle(base, top, bot, 0.73);
+        this.triangle(tip, top, prev, 1.1, undefined, undefined, [-1, 0, 0]);
+        this.triangle(prev, top, base, 0.84, undefined, undefined, [0, 0, 1]);
+        this.triangle(base, top, bot, 0.73, undefined, undefined, [1, 0, 1]);
       } else {
         first = top;
         firstBase = bot;
@@ -364,13 +368,16 @@ export function buildTerrainRelief(map: RenderMapLike) {
   function wall(a: Column, b: Column, light: number) {
     for (let i = 0; i < shade.length; i++) {
       const tone = light * shade[i];
-      mesh.triangle(a[i], b[i], a[i + 1], tone);
-      mesh.triangle(b[i], b[i + 1], a[i + 1], tone * 0.94);
+      const high = i / shade.length,
+        low = (i + 1) / shade.length;
+      mesh.triangle(a[i], b[i], a[i + 1], tone, undefined, undefined, [high, high, low]);
+      mesh.triangle(b[i], b[i + 1], a[i + 1], tone * 0.94, undefined, undefined, [high, low, low]);
     }
   }
   const stepX = [1, 0, -1, 0],
     stepZ = [0, 1, 0, -1];
   const poly: Point[] = [];
+  const polyLips: number[] = [];
   function square(x: number, z: number) {
     const a = cap(x, z),
       b = cap(x + 1, z),
@@ -382,28 +389,35 @@ export function buildTerrainRelief(map: RenderMapLike) {
     const light = 0.83 + 0.25 * hash2D(x, z, seed + 3);
     const split = (a && c && !b && !d) || (b && d && !a && !c);
     let exit: Column | undefined, enter: Column | undefined;
-    poly.length = 0;
+    poly.length = polyLips.length = 0;
+    const corner = (point: Point, lip: number) => {
+      poly.push(point);
+      polyLips.push(lip);
+    };
     for (let i = 0; i < 4; i++) {
       const p = inside[i],
         q = inside[(i + 1) % 4];
-      if (p) poly.push(p);
+      if (p) corner(p, -1);
       if (p && !q) {
         exit = edge(p, stepX[i], stepZ[i]);
         if (split) {
           const prev = (i + 3) % 4;
           const other = edge(p, -stepX[prev], -stepZ[prev]);
           wall(exit, other, light);
-          mesh.triangle(p, other[0], exit[0], 1.08);
+          mesh.triangle(p, other[0], exit[0], 1.08, undefined, undefined, [-1, 0, 0]);
         }
-        poly.push(exit[0]);
+        corner(exit[0], 0);
       } else if (q && !p && !split) {
         enter = edge(q, -stepX[i], -stepZ[i]);
-        poly.push(enter[0]);
+        corner(enter[0], 0);
       }
     }
     if (split) return;
     if (exit && enter) wall(exit, enter, light);
-    for (let i = 2; i < poly.length; i++) mesh.triangle(poly[0], poly[i], poly[i - 1], 1.1);
+    for (let i = 2; i < poly.length; i++) {
+      const lips: Point = [polyLips[0], polyLips[i], polyLips[i - 1]];
+      mesh.triangle(poly[0], poly[i], poly[i - 1], 1.1, undefined, undefined, lips);
+    }
     if (a && b && c && d && hash2D(x, z, seed + 73) > 0.51 && fbm2D(x * 0.25, z * 0.25, seed + 33) > 0.47) {
       mesh.shard(a[0], a[1] - 0.22, a[2], 1.18 + light * 0.8, 0.66 + hash2D(x, z, seed + 41) * 1.85, light * 0.8);
     }

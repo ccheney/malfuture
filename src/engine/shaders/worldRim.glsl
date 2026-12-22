@@ -5,7 +5,7 @@ void shadeWorldRim(vec3 viewN, float depth) {
   float buried = smoothstep(0.65, 10.0, -vWorldPos.y);
   vec2 fog = sampleFogMasks(vec3(vWorldPos.x, max(0.0, vWorldPos.y), vWorldPos.z));
   vec2 plane = vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y);
-  vec4 grit = texture(uTerrainDetail, plane * vec2(0.031, 0.064));
+  vec4 grit = grainMask(plane * vec2(0.031, 0.064));
   float grain = texture(uPanelInkTex, plane * vec2(0.017, 0.039)).b;
   float layer = plane.y * 0.69 + 0.08 * plane.x + 0.47 * grit.r + 0.35 * grain;
   float joint = 1.0 - smoothstep(0.02, 0.104, fract(layer));
@@ -77,9 +77,9 @@ void shadeHomeworld(vec3 viewN, vec3 worldPosDx, vec3 worldPosDy){
   float light=dot(n,sun);
   vec3 p=vWorldPos;
   vec2 loc=vec2(p.x+.373*p.z, p.z-.373*p.x)+vec2(.63,.97)*p.y;
-  vec4 strata=texture(uTerrainDetail,loc*.00051);
-  vec4 chips=texture(uTerrainDetail,loc*.00192);
-  vec4 grains=texture(uTerrainDetail,loc*.00616);
+  vec4 strata=grainMask(loc*.00051);
+  vec4 chips=grainMask(loc*.00192);
+  vec4 grains=grainMask(loc*.00616);
   float mineral=.57*strata.r+.27*chips.r+.16*grains.r;
   float mist=smoothstep(.52,.69,mineral);
   float opening=uPentadLift.y*smoothstep(0.,.12,uPentadLift.x);
@@ -100,15 +100,15 @@ void shadeHomeworld(vec3 viewN, vec3 worldPosDx, vec3 worldPosDy){
     color=mix(vec3(.018,.023,.039),continent*rugged,daylight);
     // Warm pinpoints in inhabited valleys. Branching fracture masks bring
     // electricity to a handful of cold white urban cores between dark tracts.
-    float zone=texture(uTerrainDetail,loc*.000817+strata.rg*.042).r;
-    float district=texture(uTerrainDetail,loc*.000963+vec2(.419,.078)).r;
+    float zone=grainMask(loc*.000817+strata.rg*.042).r;
+    float district=grainMask(loc*.000963+vec2(.419,.078)).r;
     float avenue=exp2(-136.*abs(.54-zone));
     float artery=exp2(-163.*abs(.464-district));
     float power=smoothstep(.25,.52,district*.62+chips.r*.38)*(1.-smoothstep(.71,.88,zone));
-    float windows2=texture(uTerrainDetail,loc*.00394+vec2(.79,.102)).b;
+    float windows2=grainMask(loc*.00394+vec2(.79,.102)).b;
     float road=1.-smoothstep(.029,.071,abs((chips.r*.66+zone*.34)-.481));
 
-    float glare=texture(uTerrainDetail,loc*.0019+vec2(.17,.72)).r;
+    float glare=grainMask(loc*.0019+vec2(.17,.72)).r;
     float windows=clamp((grains.b-.505)*11.,0.,1.);
     float veins=power*(avenue*.71+artery*.65+road*.16);
     float wards=power*(.037+windows*1.54*glare+max(windows2-.5,0.)*1.14)+veins;
@@ -137,7 +137,7 @@ void shadeHomeworld(vec3 viewN, vec3 worldPosDx, vec3 worldPosDy){
     }
     color+=glow;
     color+=vec3(.087,.075,.041)*smoothstep(.69,.92,mineral)*daylight;
-    float clouds=texture(uTerrainDetail,loc*vec2(.000423,.000747)+vec2(uTime*.00035,0.)).r;
+    float clouds=grainMask(loc*vec2(.000423,.000747)+vec2(uTime*.00035,0.)).r;
     float vapor=smoothstep(.524,.757,clouds*.79+chips.r*.21);
     color=mix(color,vec3(.457,.491,.535)*(.16+daylight*.84),vapor*.68);
     color=mix(color,vec3(.247,.235,.221),horizon*horizon*(.04+.63*daylight));
