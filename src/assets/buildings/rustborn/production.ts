@@ -2,7 +2,7 @@
 import { LAUNCHPAD_STACK } from '../../../game/launchpadStack.js';
 import { addHoloRingAssembly, type BuildingBuilderContext } from '../primitives.js';
 import type { RustbornPalette } from './palette.js';
-import { Scrap, sides, turn, workshop } from './scrap.js';
+import { flat, Scrap, sides, turn, workshop } from './scrap.js';
 
 function tool(m: Scrap, len: number) {
   const { P } = m;
@@ -40,15 +40,12 @@ function vault(m: Scrap, z: number, depth: number, shutters?: readonly [Scrap, S
         [u, v] = nodes[i + 1],
         w = Math.hypot(u - x, v - y);
       const sheet = new Scrap(P);
-      sheet.addBox(0, 0, 0, w + 0.062, 0.188, depth, P.burntIron);
+      sheet.addBox(0, 0, 0, w + 0.062, 0.188, depth, P.rustPlate);
       for (let k = -1; k <= 1; k++) {
-        const mat = [P.rustPlate, P.corrugatedTin, P.primer, P.rustOrangeMatte, P.zinc][
-          (i + 2 * k + (a === 1 ? 5 : 7)) % 5
-        ];
-        sheet.plate(0, 0.101, (k * depth) / 3, w - 0.013, depth / 3 - 0.015, mat);
-        if (mat === P.corrugatedTin)
-          for (let j = -1; j <= 1; j++)
-            sheet.plate(j * w * 0.24, 0.112, (k * depth) / 3, 0.036, depth / 3 - 0.015, P.scrapIron);
+        // One odd sheet per shell breaks the fairground stripes.
+        const odd = i === (a > 0 ? 1 : 2) && k === a;
+        const mat = odd ? P.ochre : k ? P.rustOrangeMatte : P.chalkStencil;
+        sheet.plate(0, 0.101, (k * depth) / 3, w + 0.02, depth / 3, mat);
       }
       for (const b of sides)
         sheet.rod([-w / 2, 0.07, b * depth * 0.49], [w / 2, 0.07, b * depth * 0.49], 0.051, P.zinc);
@@ -127,7 +124,7 @@ function buildDroidBay(ctx: BuildingBuilderContext, P: RustbornPalette) {
   body.container(-1.93, 0.2, -1.69, 1.43, 1.16, 3.33);
   body.container(-1.91, 1.39, -1.98, 1.47, 1.15, 2.77, P.rustOrangeMatte);
   body.container(1.42, 1.87, -2.61, 2.38, 1.22, 1.58);
-  body.addBox(1.43, 1.77, -2.57, 2.79, 0.17, 2.24, P.zinc);
+  body.addBox(1.43, 1.77, -2.57, 2.79, 0.17, 2.24, flat(P.zinc));
   body.rail(1.49, 1.85, -1.54, 2.55);
   body.addBox(1.21, 0.96, -2.65, 1.79, 1.54, 1.65, P.scrapIron);
   body.stairs(2.28, 0.2, -0.34, 0.8, 1.58, 2.34);
@@ -138,7 +135,7 @@ function buildDroidBay(ctx: BuildingBuilderContext, P: RustbornPalette) {
   antenna.rod([0, 0.53, 0], [0, 0.97, 0.37], 0.039);
   // Riveted furnace with an arched, incandescent mouth and feed tray.
   body.hull(-0.25, 0.2, -1.57, 2.08, 1.59, 2.31, 0.19, P.corrugatedTin);
-  body.hull(-0.25, 1.79, -1.57, 2.08, 0.71, 2.31, 0.17, P.primer, 0.4);
+  body.hull(-0.25, 1.79, -1.57, 2.08, 0.71, 2.31, 0.17, P.rustPlate, 0.4, P.ochre);
   body.stack(-0.25, 2.5, -1.57, 4.61, 0.31);
   for (const a of sides) {
     body.addPipe(
@@ -152,7 +149,7 @@ function buildDroidBay(ctx: BuildingBuilderContext, P: RustbornPalette) {
       6,
       P.zinc
     );
-    body.addBox(a * 1.5, 0.82, 0.74, 0.42, 1.22, 0.54, P.primer);
+    body.addBox(a * 1.5, 0.82, 0.74, 0.46, 1.22, 0.58, P.ochre);
     tool(part(a === -1 ? 'fabArmL' : 'fabArmR', [a * 1.5, 1.52, 0.74]), 1.25);
     body.addBox(a * 1.13, 0.99, 2.81, 0.22, 1.57, 0.19, P.zinc);
     body.addBox(a * 1.13, 1.81, 2.81, 0.23, 0.18, 0.21, P.strobeAmber);
@@ -249,13 +246,12 @@ function buildRepairBay(ctx: BuildingBuilderContext, P: RustbornPalette) {
   body.plate(0, 0.232, 0, 1.65, 4.08, P.sootIron);
   for (const a of sides) {
     body.tarp(a * 3, 0.2, -1.06, 1.59, 1.52, 2.43);
-    body.addBox(a * 2.07, 2.91, 0, 0.231, 0.272, 4.79, P.primer);
-    body.addBox(a * 2.07, 3.07, 0, 0.36, 0.065, 4.83, P.zinc);
-    body.addBox(0, 3.21, a * 1.09, 4.77, 0.214, 0.22, P.primer);
-    body.addBox(0, 3.34, a * 1.09, 4.77, 0.051, 0.36, P.zinc);
+    body.addBox(a * 2.07, 2.93, 0, 0.42, 0.3, 4.83, P.rustOrangeMatte);
+    body.addBox(0, 3.22, a * 1.09, 4.77, 0.28, 0.42, P.ochre);
+    for (let i = -1; i <= 1; i++) body.plate(i * 1.5, 3.366, a * 1.09, 0.42, 0.42, P.chalkStencil);
     for (const b of sides) {
-      body.addBox(a * 2.07, 1.54, b * 2.11, 0.23, 2.72, 0.31, P.primer);
-      body.addBox(a * 2.07, 0.278, b * 2.11, 0.49, 0.161, 0.52, P.scrapIron);
+      body.addBox(a * 2.07, 1.49, b * 2.11, 0.36, 2.6, 0.36, P.zinc);
+      body.addBox(a * 2.07, 0.42, b * 2.11, 0.58, 0.44, 0.58, P.ochre);
       body.rod([a * 2.07, 2.15, b * 2.11], [a * 2.07, 2.88, b * 1.36], 0.069);
       body.crate(a * 3.11, 0.2, -1.31 + b * 0.474, 0.74);
     }

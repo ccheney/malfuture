@@ -19,7 +19,7 @@ function receiver(m: Scrap, x: number, y: number, z: number, r: number, yaw: num
       at(i, 1, 0.34),
       at(i + 1, 1, 0.34),
       at(i + 1, 0.22, 0),
-      i % 4 ? P.zinc : P.chalkStencil,
+      i % 3 ? P.chalkStencil : P.rustOrangeMatte,
       [0, 0, 1]
     );
     bowl.addQuad(at(i, 0.22, 0), at(i, 1, 0.34), at(i + 1, 1, 0.34), at(i + 1, 0.22, 0), P.corrugatedTin, [0, 0, -1]);
@@ -34,7 +34,8 @@ function receiver(m: Scrap, x: number, y: number, z: number, r: number, yaw: num
 function buildRadar(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { part, body, finish } = workshop(ctx, P, 'radar', 3, 2);
   body.hull(-0.49, 0.2, 0, 3.13, 1.39, 2.92, 0.239, P.corrugatedTin, 0.091);
-  body.hull(-0.49, 1.58, 0, 3.46, 0.14, 3.13, 0.22, P.zinc);
+  body.hull(-0.49, 1.58, 0, 3.46, 0.14, 3.13, 0.22, P.zinc, 0, P.chalkStencil);
+  body.plate(-0.49, 1.73, 0, 2.5, 2.1, P.ochre);
   body.rail(-0.49, 1.72, 1.46, 2.96);
   body.rail(-1.99, 1.72, 0, 2.65, true);
   body.grille(-0.52, 0.85, 1.46, 1.16, 1.12, 3, P.zinc);
@@ -76,7 +77,9 @@ function buildRadar(ctx: BuildingBuilderContext, P: RustbornPalette) {
 function buildTech(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { body, part, finish } = workshop(ctx, P, 'tech', 4, 3);
   body.hull(-0.47, 0.2, -1.21, 3.55, 2.88, 2.76, 0.33, P.corrugatedTin, 0.14);
-  body.hull(-0.47, 3.06, -1.21, 3.78, 0.25, 2.86, 0.38, P.primer);
+  body.hull(-0.47, 3.06, -1.21, 3.78, 0.25, 2.86, 0.38, P.ochre, 0, P.zinc);
+  body.hoop(-0.47, 3.322, -1.094, 1.08, 1.3, 16, P.rustOrangeMatte);
+  for (const a of sides) body.plate(-0.47 + a * 1.6, 3.32, -0.5, 0.4, 1, P.ochre);
   body.hull(-1.61, 0.2, 1.11, 3.57, 1.57, 2.31, 0.14, P.primer);
   body.roof(-1.61, 1.74, 1.11, 3.83, 0.782, 2.57);
   body.grille(-1.66, 0.978, 2.291, 2.22, 1.19, 6, P.scrapIron);
@@ -136,10 +139,13 @@ function buildRelayPylon(ctx: BuildingBuilderContext, P: RustbornPalette) {
   );
   for (const a of sides)
     for (const y of [2.21, 2.93]) {
-      body.rod([0, y + 0.33, -0.089], [a * 0.85, y, -0.089], 0.059, P.primer);
-      body.rod([0, y, -0.089], [a * 0.85, y, -0.089], 0.055, P.zinc);
+      body.addBox(a * 0.45, y + 0.03, -0.089, 0.86, 0.13, 0.17, flat(P.ochre));
+      body.rod([0, y + 0.36, -0.089], [a * 0.8, y + 0.06, -0.089], 0.06, P.zinc);
       for (let i = 0; i < 3; i++)
-        body.addCylinder(a * 0.816, y - i * 0.085, -0.089, 0.092, 0.11, 0.078, 6, { ...P.zinc, capBottom: false });
+        body.addCylinder(a * 0.79, y - 0.05 - i * 0.09, -0.089, 0.1, 0.13, 0.08, 7, {
+          ...P.chalkStencil,
+          capBottom: false,
+        });
       body.addPipe(
         [
           [a * 0.816, y - 0.192, -0.089],
@@ -153,7 +159,7 @@ function buildRelayPylon(ctx: BuildingBuilderContext, P: RustbornPalette) {
     }
   addHoloRingAssembly(part('ring', [0, 2.61, -0.085]), 0.278, 7, 0.093, 0.113, P.rustOrange, 0);
   part('tetherCore', [0, 1.663, -0.089]).addCylinder(0, 0, 0, 0.151, 0.121, 1.54, 7, P.weldedBrass);
-  body.addCylinder(0, 3.58, -0.089, 0.267, 0.212, 0.23, 7, P.scrapIron);
+  body.addCylinder(0, 3.58, -0.089, 0.4, 0.3, 0.2, 10, P.rustOrangeMatte);
   part('emitterTip', [0, 3.858, -0.089]).addCylinder(0, 0, 0, 0.136, 0.174, 0.491, 8, P.weldArc);
   return finish();
 }
@@ -257,7 +263,7 @@ function buildWall(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const wall = part('tier2');
   wall.hull(0, 0.5, 0, 1.52, 1.02, 1.52, 0.26, P.corrugatedTin, 0.1);
   const post = part('onlyTier2');
-  patchwork(post, 1, 0.72, 0.7, 0.5);
+  patchwork(post, 0.78, 0.735, 0.7, 0.4);
   post.container(0, 1.52, 0, 1.2, 0.62, 0.92, P.rustOrangeMatte);
   post.grille(0, 1.86, 0.47, 0.8, 0.26, 3, P.weldArc);
   post.around(4, (m) => m.spike(0, 1.3, 0.8, 0.8, 0.19, 0, 0.22), 0, 0, 0, turn / 8);
@@ -303,8 +309,8 @@ function buildWallGate(ctx: BuildingBuilderContext, P: RustbornPalette) {
     }
     feet.addBox(a * 0.7, 0.53, 0.56, 0.3, 0.68, 0.3, { ...P.primer, rot: [-0.18, 0, 0] });
     feet.addBox(a * 0.7, 0.53, -0.56, 0.3, 0.68, 0.3, { ...P.primer, rot: [0.18, 0, 0] });
-    rim.addBox(a * 0.7, 1.62, 0, 0.58, 0.16, 1.12, flat(P.chalkStencil));
-    rim.flood(a * 0.7, 2.24, 0, 0.3, 1);
+    rim.addBox(a * 0.7, 1.66, 0, 0.58, 0.16, 1.12, flat(P.chalkStencil));
+    for (const b of sides) rim.addBox(a * 0.7, 1.3, b * 0.53, 0.3, 0.22, 0.08, P.weldArc);
   }
   return finish(undefined, undefined, 1.09);
 }
@@ -313,7 +319,7 @@ function buildWallTurret(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { body, part, finish } = workshop(ctx, P, 'wallturret', 1, 1);
   body.hull(0, 0.2, 0, 1.76, 1.3, 1.76, 0.38, P.corrugatedTin, 0.2);
   body.hull(0, 1.46, 0, 1.62, 0.22, 1.62, 0.42, P.zinc, 0, P.ochre);
-  patchwork(body, 0.84, 0.78, 0.7, 0.62);
+  patchwork(body, 0.74, 0.8, 0.7, 0.54);
   const brace = part('tier2'),
     parapet = part('tier3');
   brace.around(
