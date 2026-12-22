@@ -1540,10 +1540,11 @@ test('Destruction uses distinct shapes, a shared clock for secondary fireballs, 
   assert.ok(shapes('droid', 'cyber_droid').has(45), 'forked arcs');
   assert.ok(shapes('harvester', 'crystal_vitrix').has(44), 'crystal facets');
   assert.ok(shapes('armor', 'heavy_armor').has(47), 'incandescent trails');
+  assert.ok(modes.includes(86), 'a star flash opens the blast');
   assert.ok(!shapes(undefined, 'heavy_armor').has(40), 'a hit alone does not spawn a death plume');
   const { setImpactFrameReducedMotion } = await import('../src/engine/render/postProcess.js');
   setImpactFrameReducedMotion(ctx, true);
-  assert.ok(!shapes('building', 'heavy_armor').has(46), 'reduced motion suppresses the sharp flash');
+  assert.ok(!shapes('building', 'heavy_armor').has(86), 'reduced motion suppresses the sharp flash');
   assert.equal(modes.filter((mode) => mode === 40).length, 1);
   const core = ctx._particles.find((p) => p.destruction === 'building')!;
   const initial = core.life;
@@ -1557,6 +1558,74 @@ test('Destruction uses distinct shapes, a shared clock for secondary fireballs, 
     7,
     'five staggered blasts and a late flare beneath the main plume'
   );
+  ctx._isWorldVisible = () => false;
+  modes.length = 0;
+  ctx._renderPooledParticles(null, camera);
+  assert.deepEqual(modes, []);
+});
+
+test('A death burns in the colours of its faction, except when the cause has its own', async () => {
+  const { FINISH } = await import('../src/game/destructionStyle.js');
+  const ctx = (await makeFeelCtx()) as unknown as DestructionCtx;
+  const camera = await cameraOver(92, 100);
+  const looks = (finish: number, concealed = false) =>
+    ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'].map((faction, id) => {
+      ctx._particles.length = 0;
+      const sim = {
+        teams: [{ faction }],
+        structuralBreakups: [{ team: 0, x: 92, z: 100, startedAt: 0, concealed }],
+        effects: [
+          { id: `${finish}${concealed}${id}`, type: 'explosion', x: 92, y: 1, z: 100, destruction: 'armor', finish },
+        ].map((fx) => Object.freeze({ ...fx, blastProfile: 'heavy_armor' })),
+      };
+      ctx._ingestAndStepParticles(sim, camera, 0);
+      const core = ctx._particles.find((p) => p.destruction)!;
+      return { shape: core.fxMode, color: `${core.r},${core.g},${core.b}` };
+    });
+  const deaths = looks(FINISH.explosive);
+  assert.equal(new Set(deaths.map((d) => d.shape)).size, 5);
+  assert.equal(new Set(deaths.map((d) => d.color)).size, 5);
+  assert.equal(new Set(looks(FINISH.emp).map((d) => d.color)).size, 1, 'plasma keeps its own colour');
+  assert.equal(new Set(looks(FINISH.explosive, true).map((d) => d.shape)).size, 1, 'a hidden unit stays anonymous');
+});
+
+test('A weapon hit is one short core in the colours of the shooter, drawn once and only where visible', async () => {
+  const { drawProjectiles } = await import('../src/engine/render/combatFx.js');
+  const { fxPassMethods } = await import('../src/engine/render/fxPass.js');
+  const { setImpactFrameReducedMotion } = await import('../src/engine/render/postProcess.js');
+  const ctx = (await makeFeelCtx()) as unknown as DestructionCtx;
+  const camera = await cameraOver(92, 100);
+  const bounds = { minX: 0, maxX: 384, minZ: 0, maxZ: 384 };
+  const modes: number[] = [];
+  ctx._pushBillboardQuad = (...args) => void modes.push(args[9]);
+  ctx._pushFxQuad = (...args) => void modes.push(args[7]);
+  ctx._pushFxQuadRaw = (...args) => void modes.push(args[17]);
+  ctx._pushTaperedBeam = (...args) => void modes.push(args[11]);
+  const hit = Object.freeze({ type: 'explosion', x: 92, y: 1, z: 100, radius: 1.2, blastProfile: 'heavy_armor' });
+  const strike = (id: string, faction: string) => {
+    ctx._particles.length = 0;
+    const shot = { type: 'shell', team: 0, x: 88, y: 2, z: 100, tx: 92, tz: 100 };
+    drawProjectiles.call(ctx, { teams: [{ faction }], projectiles: [shot] }, camera, 0, 1, bounds);
+    const scene = { teams: [{ faction }], effects: [{ ...hit, id }] };
+    ctx._ingestAndStepParticles(scene, camera, 0.04);
+    modes.length = 0;
+    fxPassMethods._pushEffectsFx.call(ctx, scene, camera, 0, bounds);
+    assert.deepEqual(modes, [], 'the event pass leaves a pooled hit alone');
+    ctx._renderPooledParticles(scene, camera);
+    return ctx._particles.find((p) => p.kind === 'impact')!;
+  };
+  const colors = new Set(
+    ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'].map((faction) => {
+      const core = strike(faction, faction);
+      assert.equal(modes.filter((mode) => mode === 40).length, 1, 'one fireball, not a death plume');
+      assert.ok(modes.includes(86) && core.maxLife <= 0.6);
+      return [core.r, core.g, core.b].join();
+    })
+  );
+  assert.equal(colors.size, 5);
+  setImpactFrameReducedMotion(ctx, true);
+  strike('still', 'chitin');
+  assert.ok(modes.includes(40) && !modes.includes(86));
   ctx._isWorldVisible = () => false;
   modes.length = 0;
   ctx._renderPooledParticles(null, camera);

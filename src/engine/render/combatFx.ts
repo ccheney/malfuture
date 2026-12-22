@@ -1,6 +1,17 @@
 /** Read-only combat ribbons and flashes for the shared depth-tested overlay. */
 import { getPalette } from '../../assets/palette.js';
+import { SIM_DT } from '../../game/config.js';
 import { clamp, lerp, TILE_SIZE } from '../math.js';
+import { BLAST_MODE } from './destruction.js';
+import {
+  BLAST_STYLES,
+  beginShots,
+  blastStyle,
+  hitBlastStyle,
+  recordShot,
+  teamBlastStyle,
+  type BlastStyle,
+} from './fxBlastStyle.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import type {
@@ -30,67 +41,82 @@ export const COMBAT_FX = {
   drone: 71,
   warning: 72,
   column: 75,
+  muzzle: 90,
+  rocket: 91,
+  bead: 92,
+  splat: 93,
 } as const;
 
 const COPPER: RgbTuple = [1, 0.49, 0.055];
-const AMBER: RgbTuple = [1, 0.3, 0.018];
-const FLAME: RgbTuple = [1, 0.16, 0.018];
 const ACID: RgbTuple = [0.29, 1, 0.055];
 const EMP: RgbTuple = [0.16, 0.36, 1];
 const CYAN: RgbTuple = [0.04, 0.88, 1];
 const PRISM: RgbTuple = [0.86, 0.26, 1];
+const SMOKE: RgbTuple = [0.34, 0.34, 0.41];
 
 interface Trail {
-  color: RgbTuple;
+  /** Left out when the shot carries the colour of its faction. */
+  color?: RgbTuple;
   mode: number;
   length: number;
   width: number;
   tip: number;
-  flare: number;
+  /** Radius of the bead at the head. */
+  bead: number;
+  /** Reach of the muzzle flash. */
+  flash: number;
 }
 
-const tracer: Trail = { color: COPPER, mode: COMBAT_FX.tracer, length: 2.35, width: 0.105, tip: 0.25, flare: 0.29 };
+const tracer: Trail = { mode: COMBAT_FX.tracer, length: 2.9, width: 0.23, tip: 0.23, bead: 0, flash: 1.45 };
 const trails: Record<string, Trail> = {
   tracer,
-  shell: { color: COPPER, mode: COMBAT_FX.arc, length: 3.7, width: 0.11, tip: 0.3, flare: 0.55 },
-  mortar: { color: AMBER, mode: COMBAT_FX.arc, length: 6.9, width: 0.11, tip: 0.42, flare: 0.79 },
-  artillery: { color: FLAME, mode: COMBAT_FX.arc, length: 8.8, width: 0.13, tip: 0.49, flare: 0.95 },
-  missile: { color: FLAME, mode: COMBAT_FX.exhaust, length: 5.1, width: 0.75, tip: 0.19, flare: 0.51 },
-  chem: { color: ACID, mode: COMBAT_FX.acid, length: 3.3, width: 0.42, tip: 0.37, flare: 0.49 },
-  flame: { color: FLAME, mode: COMBAT_FX.fire, length: 5.7, width: 0.31, tip: 1.1, flare: 0.54 },
-  emp: { color: EMP, mode: COMBAT_FX.current, length: 4.3, width: 0.52, tip: 0.39, flare: 0.63 },
-  swarm: { color: AMBER, mode: COMBAT_FX.tracer, length: 1.56, width: 0.2, tip: 0.31, flare: 0.5 },
+  shell: { mode: COMBAT_FX.arc, length: 4.6, width: 0.08, tip: 0.24, bead: 0.32, flash: 2.5 },
+  mortar: { mode: COMBAT_FX.arc, length: 6.9, width: 0.09, tip: 0.28, bead: 0.37, flash: 2.5 },
+  artillery: { mode: COMBAT_FX.arc, length: 8.8, width: 0.1, tip: 0.36, bead: 0.47, flash: 3.5 },
+  missile: { mode: COMBAT_FX.exhaust, length: 5.4, width: 0.6, tip: 0.44, bead: 0, flash: 1.9 },
+  chem: { color: ACID, mode: COMBAT_FX.acid, length: 3.3, width: 0.42, tip: 0.37, bead: 0.36, flash: 1.6 },
+  flame: { mode: COMBAT_FX.fire, length: 5.7, width: 0.31, tip: 1.1, bead: 0, flash: 1.5 },
+  emp: { color: EMP, mode: COMBAT_FX.current, length: 4.3, width: 0.52, tip: 0.39, bead: 0.46, flash: 1.9 },
+  swarm: { mode: COMBAT_FX.tracer, length: 1.56, width: 0.2, tip: 0.31, bead: 0, flash: 0.9 },
 };
 
 // Build the faction signatures once. A gunship has a short, bright burst, a fighter
 // leaves a finer contrail and a battery draws the longest rising arc.
-function flightStyle(color: RgbTuple, accent: RgbTuple, mode: number) {
+function flightStyle(style: BlastStyle, mode: number) {
+  const { bolt: color, accent } = style;
   return {
+    style,
     color,
     accent,
     mode,
-    gunship: { color, mode, length: 3.25, width: 0.27, tip: 0.38, flare: 0.42 },
-    sam: { color, mode: COMBAT_FX.arc, length: 11.2, width: 0.18, tip: 0.41, flare: 0.74 },
-    interceptor: { color, mode: COMBAT_FX.arc, length: 7.2, width: 0.12, tip: 0.27, flare: 0.53 },
-    core: { color: accent, mode, length: 2.65, width: 0.46, tip: 0.24, flare: 0.55 },
+    gunship: { color, mode, length: 3.25, width: 0.3, tip: 0.38, bead: 0.34, flash: 1.9 },
+    sam: { color, mode: COMBAT_FX.arc, length: 11.2, width: 0.1, tip: 0.3, bead: 0, flash: 2.4 },
+    interceptor: { color, mode: COMBAT_FX.arc, length: 7.2, width: 0.09, tip: 0.27, bead: 0, flash: 1.7 },
+    core: { color: accent, mode, length: 2.65, width: 0.46, tip: 0.24, bead: 0, flash: 0 },
   };
 }
 
 type FlightStyle = ReturnType<typeof flightStyle>;
-const flightStyles: Record<string, FlightStyle> = {
-  ironbloom: flightStyle(COPPER, FLAME, COMBAT_FX.exhaust),
-  glassbone: flightStyle(CYAN, PRISM, COMBAT_FX.prism),
-  chitin: flightStyle(ACID, [0.76, 0.26, 1], COMBAT_FX.acid),
-  aurelia: flightStyle([1, 0.81, 0.22], CYAN, COMBAT_FX.current),
-  rustborn: flightStyle([1, 0.12, 0.08], AMBER, COMBAT_FX.fire),
-};
+const AIR_MODES = [COMBAT_FX.tracer, COMBAT_FX.prism, COMBAT_FX.acid, COMBAT_FX.current, COMBAT_FX.fire];
+const flightStyles = BLAST_STYLES.map((style, i) => flightStyle(style, AIR_MODES[i]));
 
 export function airStyle(scene: Scene, team: number | undefined): FlightStyle {
-  const faction = team === undefined ? null : scene?.teams?.[team]?.faction;
-  return faction && Object.hasOwn(flightStyles, faction) ? flightStyles[faction] : flightStyles.ironbloom;
+  return flightStyles[teamBlastStyle(scene, team)];
 }
 
-function flash(
+let tickLead = 0;
+
+/** Name the moment between two ticks that is being drawn, so that short events do not play in 20 Hz steps. */
+export function setTickAlpha(alpha: number): void {
+  tickLead = (1 - clamp(alpha, 0, 1)) * SIM_DT;
+}
+
+/** Age of an event or a beam from 0 to 1. */
+export function eventAge(life: number, maxLife: number): number {
+  return clamp(1 - (life + tickLead) / Math.max(0.01, maxLife), 0, 1);
+}
+
+function star(
   ctx: RendererContext,
   cam: CameraLike,
   x: number,
@@ -98,9 +124,59 @@ function flash(
   z: number,
   r: number,
   color: RgbTuple,
-  opacity: number
+  opacity: number,
+  age: number
 ): void {
-  ctx._pushBillboardQuad(x, y, z, r, r, cam, color, 0, opacity, COMBAT_FX.flash);
+  ctx._pushBillboardQuad(x, y, z, r, r, cam, color, 0, opacity, BLAST_MODE.star, 0, age, x * 0.7 + z);
+}
+
+const heading = [0, 0, 0];
+
+/** Fill `heading` with the direction of flight and return its length. A new shot has not moved yet and points at its target. */
+function aim(p: Shot, x: number, y: number, z: number): number {
+  heading[0] = p.x - (p.prevX ?? p.x);
+  heading[1] = (p.y ?? y) - (p.prevY ?? y);
+  heading[2] = p.z - (p.prevZ ?? p.z);
+  if (!heading[0] && !heading[1] && !heading[2]) {
+    heading[0] = p.vx ?? (p.tx ?? x) - x;
+    heading[1] = p.vy ?? (p.ty ?? y) - y;
+    heading[2] = p.vz ?? (p.tz ?? z) - z;
+  }
+  return Math.hypot(heading[0], heading[1], heading[2]);
+}
+
+/** A stubby body with a painted band, so a rocket reads as a rocket in flight. */
+function drawRocket(
+  ctx: RendererContext,
+  cam: CameraLike,
+  p: Shot,
+  x: number,
+  y: number,
+  z: number,
+  size: number,
+  color: RgbTuple
+): void {
+  const len = aim(p, x, y, z);
+  if (len < 0.001) return;
+  const [dx, dy, dz] = heading;
+  const back = (size * 0.72) / len,
+    front = (size * 0.28) / len,
+    wide = size * 0.2;
+  ctx._pushTaperedBeam(
+    x - dx * back,
+    y - dy * back,
+    z - dz * back,
+    x + dx * front,
+    y + dy * front,
+    z + dz * front,
+    wide,
+    wide,
+    cam,
+    color,
+    0,
+    1,
+    COMBAT_FX.rocket
+  );
 }
 
 function warning(ctx: RendererContext, p: Shot, kind: string, weight: number, x: number, z: number): void {
@@ -140,6 +216,7 @@ function drawArc(
   y: number,
   z: number,
   style: Trail,
+  color: RgbTuple,
   plume?: FlightStyle
 ): void {
   const sx = p.startX ?? p.prevX ?? x,
@@ -172,9 +249,25 @@ function drawArc(
     const travel = frac * (1 - span * u);
     const py = i === 0 ? y : lerp(sy, ty, travel) + Math.sin(travel * Math.PI) * lift;
     if (plume && i % 2 === 1) {
-      const size = (0.28 + u * 0.73) * (p.attackerType === 'sam' ? 1 : 0.73);
-      const seed = sx * 0.23 + sz * 0.19 + travel * length;
-      ctx._pushBillboardQuad(px, py + u * 0.34, pz, size, size, cam, plume.accent, 0, 0.71 * (1 - u), 40, 0, u, seed);
+      // Beads of cold smoke that part and shrink behind the rocket.
+      const size = (0.62 + u * 0.66) * (p.attackerType === 'sam' ? 1 : 0.73);
+      const seed = sx * 0.23 + sz * 0.19 + i;
+      const age = 0.22 + u * 0.72;
+      ctx._pushBillboardQuad(
+        px,
+        py + u * 0.34,
+        pz,
+        size,
+        size,
+        cam,
+        SMOKE,
+        plume.style.shape * 64,
+        1,
+        BLAST_MODE.puff,
+        0,
+        age,
+        seed
+      );
     }
     const dy = -(ty - sy + Math.cos(travel * Math.PI) * Math.PI * lift) * frac;
     let ex = dy * view[10] - dz * view[6];
@@ -205,9 +298,9 @@ function drawArc(
         hx - oldX,
         hy - oldY,
         hz - oldZ,
-        style.color[0],
-        style.color[1],
-        style.color[2],
+        color[0],
+        color[1],
+        color[2],
         0,
         1,
         style.mode,
@@ -233,18 +326,12 @@ function drawTrail(
   y: number,
   z: number,
   style: Trail,
+  color: RgbTuple,
   phase: number
 ): void {
-  let dx = p.x - (p.prevX ?? p.x),
-    dy = (p.y ?? y) - (p.prevY ?? y),
-    dz = p.z - (p.prevZ ?? p.z);
-  if (dx === 0 && dy === 0 && dz === 0) {
-    dx = p.vx ?? (p.tx ?? x) - x;
-    dy = p.vy ?? (p.ty ?? y) - y;
-    dz = p.vz ?? (p.tz ?? z) - z;
-  }
-  const len = Math.hypot(dx, dy, dz);
+  const len = aim(p, x, y, z);
   if (len < 0.001) return;
+  const [dx, dy, dz] = heading;
   const flown =
     p.startX === undefined ? style.length : Math.hypot(x - p.startX, y - (p.startY ?? y), z - (p.startZ ?? z));
   const distance = Math.min(flown, style.length);
@@ -270,7 +357,7 @@ function drawTrail(
     style.width,
     style.tip,
     cam,
-    style.color,
+    color,
     0,
     1,
     style.mode,
@@ -287,6 +374,7 @@ export function drawProjectiles(
   alpha: number,
   bounds: CullBounds
 ): void {
+  beginShots(this);
   const list = sim?.projectiles;
   if (!list?.length) return;
   const reduced = isRenderReducedMotion(this);
@@ -315,6 +403,9 @@ export function drawProjectiles(
     }
     if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ || !this._isWorldVisible(sim, x, z))
       continue;
+    const faction = teamBlastStyle(sim, p.team);
+    const look = blastStyle(faction);
+    recordShot(this, p.tx ?? x, p.tz ?? z, faction);
     const phase = clock + (((p.startX ?? x) * 0.41 + (p.startZ ?? z) * 0.67) % 6.28);
     const source = p.attackerType;
     let style = base;
@@ -322,21 +413,32 @@ export function drawProjectiles(
       const air = airStyle(sim, p.team);
       style = air[source];
       const mist = !reduced && (this.perfRelief?.particleScale ?? 1) > 0.5 ? air : undefined;
-      drawArc(this, sim, camera, p, x, y, z, style, mist);
-      if (!reduced) drawTrail(this, sim, camera, p, x, y, z, air.core, phase);
-    } else if (arc) drawArc(this, sim, camera, p, x, y, z, style);
-    else {
-      if (source === 'gunship') style = airStyle(sim, p.team).gunship;
-      drawTrail(this, sim, camera, p, x, y, z, style, phase);
+      drawArc(this, sim, camera, p, x, y, z, style, air.color, mist);
+      if (!reduced) drawTrail(this, sim, camera, p, x, y, z, air.core, air.accent, phase);
+      drawRocket(this, camera, p, x, y, z, source === 'sam' ? 2.3 : 1.7, air.color);
+      this._pushBillboardQuad(x, y, z, 0.8, 0.8, camera, air.color, 0, 0.35, 1);
+      continue;
     }
-    if (kind === 'chem' || kind === 'flame') {
-      const size = kind === 'flame' ? 0.96 : 0.42;
-      this._pushBillboardQuad(x, y, z, size, size, camera, style.color, 0, 0.98, 40, 0, 0.18, phase * 0.32);
+    if (source === 'gunship') style = airStyle(sim, p.team).gunship;
+    const color = style.color ?? (kind === 'flame' ? look.flame : look.bolt);
+    // The bead lies under its own tail, so that the two share one outline.
+    if (style.bead) {
+      const r = style.bead;
+      const cut = kind === 'chem' ? 2 : kind === 'emp' ? 1 : look.shape;
+      this._pushBillboardQuad(x, y, z, r, r, camera, color, 0, 1, COMBAT_FX.bead, 0, phase, cut);
+    } else if (kind !== 'flame' && kind !== 'swarm') {
+      const glow = kind === 'missile' ? 0.8 : 0.5;
+      this._pushBillboardQuad(x, y, z, glow, glow, camera, color, 0, 0.35, 1);
     }
-    if (kind === 'swarm') this._pushBillboardQuad(x, y, z, 0.22, 0.2, camera, style.color, 1.1, 1, COMBAT_FX.drone);
-    else if (kind !== 'flame') flash(this, camera, x, y, z, style.flare, style.color, 1);
-    if (kind === 'emp' || kind === 'missile' || arc) {
-      this._pushBillboardQuad(x, y, z, style.flare * 1.5, style.flare * 1.5, camera, style.color, 0.28, 0.37, 1);
+    if (arc && source !== 'gunship') drawArc(this, sim, camera, p, x, y, z, style, color);
+    else drawTrail(this, sim, camera, p, x, y, z, style, color, phase);
+
+    if (kind === 'missile' && source !== 'gunship') drawRocket(this, camera, p, x, y, z, 1.45, color);
+    else if (kind === 'flame') {
+      const ball = look.shape * 64;
+      this._pushBillboardQuad(x, y, z, 0.96, 0.96, camera, color, ball, 1, BLAST_MODE.billow, 0, 0.18, phase * 0.32);
+    } else if (kind === 'swarm') {
+      this._pushBillboardQuad(x, y, z, 0.22, 0.2, camera, color, 1.1, 1, COMBAT_FX.drone);
     }
   }
 }
@@ -355,15 +457,16 @@ export function drawBeam(
   by: number,
   bz: number,
   fade: number,
-  clock: number
+  clock: number,
+  tint?: RgbTuple
 ): void {
   const first = ctx._isWorldVisible(scene, ax, az),
     last = ctx._isWorldVisible(scene, bx, bz);
   if (!first && !last) return;
   const rail = kind === 'rail';
-  const color = rail ? CYAN : PRISM;
+  const color = tint ?? (rail ? CYAN : PRISM);
   const length = Math.hypot(bx - ax, by - ay, bz - az);
-  const width = (rail ? 0.62 : 0.74) * (0.43 + 0.57 * fade);
+  const width = rail ? 0.72 : 0.8;
   const steps = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / (TILE_SIZE * 0.5)));
   let start = first ? 0 : -1;
   for (let i = 1; i <= steps; i++) {
@@ -384,8 +487,8 @@ export function drawBeam(
         width,
         cam,
         color,
-        0,
-        Math.sqrt(fade),
+        1 - fade,
+        1,
         rail ? COMBAT_FX.rail : COMBAT_FX.prism,
         0,
         clock,
@@ -394,12 +497,8 @@ export function drawBeam(
     }
     start = -1;
   }
-  if (first) flash(ctx, cam, ax, ay, az, 0.95, color, fade);
-  if (last) {
-    flash(ctx, cam, bx, by, bz, 1.45, color, fade);
-    const r = 1.62 - fade * 0.38;
-    ctx._pushBillboardQuad(bx, by, bz, r, r, cam, color, 0, fade, COMBAT_FX.impact, 0, 1 - fade, bx + bz);
-  }
+  if (first) star(ctx, cam, ax, ay, az, 0.9, color, 1, 1 - fade);
+  if (last) star(ctx, cam, bx, by, bz, 1.5, color, 1, 1 - fade);
 }
 
 export function drawBeams(this: RendererContext, scene: Scene, cam: CameraLike, time: number): void {
@@ -408,8 +507,11 @@ export function drawBeams(this: RendererContext, scene: Scene, cam: CameraLike, 
   const clock = isRenderReducedMotion(this) ? 0 : time;
   for (const b of list) {
     if (!b) continue;
-    const fade = clamp((b.life ?? 0.25) / Math.max(0.01, b.maxLife ?? 0.25), 0, 1);
-    drawBeam(this, scene, cam, b.kind ?? 'prism', b.x0, b.y0, b.z0, b.x1, b.y1, b.z1, fade, clock);
+    const fade = 1 - eventAge(b.life ?? 0.25, b.maxLife ?? 0.25);
+    const kind = b.kind ?? 'prism';
+    const team = (b as { team?: number }).team;
+    const tint = kind === 'rail' && team !== undefined ? blastStyle(teamBlastStyle(scene, team)).bolt : undefined;
+    drawBeam(this, scene, cam, kind, b.x0, b.y0, b.z0, b.x1, b.y1, b.z1, fade, clock, tint);
   }
 }
 
@@ -429,59 +531,61 @@ export function drawCombatFlash(
   const shot = fx.projectile ?? 'tracer';
   // Beam endpoints, the carrier deck and the expanding pulse have their own light.
   if (launch && (shot === 'prism' || shot === 'rail' || shot === 'emp_pulse' || shot === 'swarm')) return;
+  const reduced = isRenderReducedMotion(ctx);
+  const opacity = reduced ? 0.6 : 1;
+  const age = reduced ? 0.35 : t;
+  if (kind === 'chem_splash') {
+    ctx._pushBillboardQuad(x, y, z, 1.5, 1.5, cam, ACID, 0, opacity, COMBAT_FX.splat, 0, t, x + z);
+    return;
+  }
+  if (!launch) {
+    const hit = blastStyle(hitBlastStyle(fx));
+    if (kind === 'flame_burst') {
+      const ball = hit.shape * 64 + 0.9;
+      const burn = t * 0.75 + 0.1;
+      ctx._pushBillboardQuad(x, y, z, 1.1, 1.1, cam, hit.flame, ball, opacity, BLAST_MODE.billow, 0, burn, x + z);
+    } else star(ctx, cam, x, y, z, (fx.size ?? (shot === 'gunship' ? 0.97 : 0.62)) * 1.25, hit.bolt, opacity, age);
+    return;
+  }
+  const look = blastStyle(teamBlastStyle(scene, fx.team));
   const style =
     shot === 'sam' || shot === 'interceptor' || shot === 'gunship'
       ? airStyle(scene, fx.team)[shot]
       : Object.hasOwn(trails, shot)
         ? trails[shot]
         : tracer;
-  const acid = kind === 'chem_splash',
-    fire = kind === 'flame_burst';
-  const color = acid ? ACID : fire ? FLAME : style.color;
-  const reduced = isRenderReducedMotion(ctx);
-  const fade = (1 - t) * (reduced ? 0.52 : 1);
-  // A flash on the animated mount needs less spread than a free-standing
-  // flash. Keep the emission point on the barrel and the burst just ahead.
-  const r = launch
-    ? style.flare * (tip ? 1 : 1.63)
-    : acid || fire
-      ? 1.24
-      : (fx.size ?? (shot === 'gunship' ? 0.97 : 0.62));
+  const color = style.color ?? look.bolt;
   if (tip) {
     x = tip[0];
     y = tip[1];
     z = tip[2];
   }
-  if (launch && fx.yaw !== undefined) {
-    const len = r * (1.1 + 0.92 * t);
-    const dx = Math.sin(fx.yaw);
-    const dz = Math.cos(fx.yaw);
-    ctx._pushTaperedBeam(
-      x,
-      y,
-      z,
-      x + dx * len,
-      y + (shot === 'sam' ? len * 0.66 : shot === 'interceptor' ? len * 0.21 : 0),
-      z + dz * len,
-      r * 0.39,
-      0.015,
-      cam,
-      color,
-      0,
-      fade,
-      COMBAT_FX.tracer
-    );
-    if (tip) {
-      x += dx * r * 0.45;
-      z += dz * r * 0.45;
-    }
+  if (fx.yaw === undefined) {
+    star(ctx, cam, x, y, z, style.flash * 0.5, color, opacity, age);
+    return;
   }
-  if (acid || fire) ctx._pushBillboardQuad(x, y, z, r, r, cam, color, 0, fade * 0.91, 40, 0, t * 0.61 + 0.14, x + z);
-  flash(ctx, cam, x, y, z, r, color, fade);
-  if (!reduced) {
-    const radius = r * (0.91 + t * 0.85);
-    ctx._pushBillboardQuad(x, y, z, radius, radius, cam, color, 0, fade, COMBAT_FX.impact, 0, t, x + z);
-  }
+  const len = style.flash;
+  const wide = len * 0.48;
+  ctx._pushTaperedBeam(
+    x,
+    y,
+    z,
+    x + Math.sin(fx.yaw) * len,
+    y +
+      len *
+        (shot === 'sam' ? 0.66 : shot === 'interceptor' ? 0.21 : shot === 'artillery' || shot === 'mortar' ? 0.35 : 0),
+    z + Math.cos(fx.yaw) * len,
+    wide,
+    wide,
+    cam,
+    color,
+    0,
+    opacity,
+    COMBAT_FX.muzzle,
+    0,
+    age,
+    shot === 'chem' ? 2 : shot === 'emp' ? 1 : look.shape
+  );
 }
 
 /** A pressure wave at flight altitude, followed by a ring of falling, hot splinters.
@@ -499,15 +603,30 @@ export function drawAirburst(
   const radius = 0.82 + (fx.radius ?? 1) * 0.55;
   const fade = 1 - t;
   if (isRenderReducedMotion(ctx)) {
-    flash(ctx, cam, x, y, z, radius, style.color, fade * 0.63);
+    star(ctx, cam, x, y, z, radius, style.color, 0.63, 0.35 + 0.65 * t);
     return;
   }
   const reach = radius * (1 - fade * fade);
   const ring = 0.44 + 1.55 * reach;
   pushAlignedGroundQuad(ctx, x, y, z, ring, ring, style.color, 0, fade * fade, 41, 0, t, seed);
   const cloud = radius * (0.56 + 0.85 * (1 - fade ** 4));
-  ctx._pushBillboardQuad(x, y + t * 0.42, z, cloud, cloud, cam, style.accent, 0, fade, 40, 0, t, seed);
-  flash(ctx, cam, x, y, z, radius * (0.61 + 1.31 * fade), style.color, fade ** 3);
+  const ball = style.style.shape * 64 + cloud * 0.8;
+  ctx._pushBillboardQuad(
+    x,
+    y + t * 0.42,
+    z,
+    cloud,
+    cloud,
+    cam,
+    style.style.flame,
+    ball,
+    1,
+    BLAST_MODE.billow,
+    0,
+    0.03 + t * 0.97,
+    seed
+  );
+  if (t < 0.4) star(ctx, cam, x, y, z, radius * 2.1, style.color, 1, t / 0.4);
   const count = (ctx.perfRelief?.particleScale ?? 1) > 0.5 ? 9 : 4;
   for (let i = 0; i < count; i++) {
     const angle = seed + i * 2.4;
@@ -554,7 +673,77 @@ export function drawEmpPulse(
   t: number
 ): void {
   const fade = 1 - t;
-  const phase = isRenderReducedMotion(ctx) ? 0 : t;
+  const still = isRenderReducedMotion(ctx);
+  const phase = still ? 0 : t;
   pushAlignedGroundQuad(ctx, x, y, z, r, r, EMP, 0, fade, COMBAT_FX.pulse, 1, phase, 0.13 + 0.86 * (1 - fade ** 2.5));
-  flash(ctx, cam, x, y + 0.42, z, 1.65, CYAN, fade);
+  if (t < 0.35 && !still) star(ctx, cam, x, y + 0.42, z, 2.6, CYAN, 1, t / 0.35);
+}
+
+/** A short circuit: a hard star, then arcs that crawl outward and break up. */
+export function drawEmpZap(
+  ctx: RendererContext,
+  cam: CameraLike,
+  x: number,
+  y: number,
+  z: number,
+  r: number,
+  t: number
+): void {
+  const still = isRenderReducedMotion(ctx);
+  const reach = r * 1.5;
+  ctx._pushBillboardQuad(
+    x,
+    y,
+    z,
+    reach,
+    reach,
+    cam,
+    EMP,
+    0,
+    1 - t * t,
+    COMBAT_FX.pulse,
+    0,
+    still ? 0 : t,
+    0.3 + 0.5 * Math.sqrt(t)
+  );
+  if (t < 0.5) star(ctx, cam, x, y, z, r * 1.35, CYAN, still ? 0.6 : 1, t * 2);
+}
+
+const STRIKE_BAND: RgbTuple = [0.05, 0.95, 0.62];
+const STRIKE_GLOW: RgbTuple = [0.03, 0.62, 0.5];
+
+/** The lance from orbit. The blast at its foot belongs to the particle pool, so this adds only the column and the reach. */
+export function drawCatalystStrike(
+  ctx: RendererContext,
+  cam: CameraLike,
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  t: number
+): void {
+  const still = isRenderReducedMotion(ctx);
+  const fade = 1 - t;
+  const top = 42;
+  ctx._pushVerticalColumn(x, y, z, top, 3.6 * fade, cam, STRIKE_GLOW, 0, (still ? 0.3 : 0.5) * fade);
+  ctx._pushTaperedBeam(
+    x,
+    y + top,
+    z,
+    x,
+    y - 0.4,
+    z,
+    3.4,
+    3.4,
+    cam,
+    STRIKE_BAND,
+    still ? 0.3 : t,
+    still ? fade : 1,
+    COMBAT_FX.rail,
+    0,
+    still ? 0 : t * 3,
+    15
+  );
+  const reach = radius * (1 + 0.04 * fade);
+  pushAlignedGroundQuad(ctx, x, y + 0.15, z, reach, reach, STRIKE_BAND, 1, Math.min(1, fade * 1.15) * 0.88, 3, 1);
 }
