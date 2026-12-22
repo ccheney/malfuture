@@ -1,6 +1,7 @@
 /** The orbital array and signal towers from 06–07, with the arch profiles from 08. */
 import { MeshBuilder } from '../../../engine/meshBuilder.js';
 import type { BuildingBuilderContext } from '../primitives.js';
+import { gem, plate, symmetric } from './forms.js';
 import type { GlassbonePalette } from './palette.js';
 import {
   aerial,
@@ -16,231 +17,200 @@ import {
   ring,
   structure,
   sides,
+  tusk,
 } from './architecture.js';
 
 export function buildGlassboneTechAndWalls(ctx: BuildingBuilderContext, p: GlassbonePalette) {
   function radar() {
     const { body, part, finish } = structure(ctx, p, 'radar', 3, 2);
-    dais(body, p, 1.82, 0.69);
+    dais(body, p, 1.8, 0.69);
+    dais(body, p, 1.05, 1.06, 0.69, p.gold);
     const buttress = new MeshBuilder();
-    rib(
+    tusk(
       buttress,
       [
-        [0.2, 1.61, 0.62, 0.79],
-        [0.68, 1.23, 0.58, 0.83],
-        [1.24, 0.83, 0.51, 0.58],
-        [2.12, 0.54, 0.37, 0.37],
+        [0.2, 1.78, 0.72, 0.7],
+        [0.95, 1.56, 0.62, 0.52],
+        [1.7, 0.94, 0.42, 0.36],
+        [2.1, 0.5, 0.28, 0.24],
       ],
+      p.white,
       p.steel,
-      p.slate,
-      p.flow
-    );
-    radial(body, buttress, 4, diagonal);
-    for (const s of sides) {
-      rib(
-        body,
-        [
-          [0.2, -0.28, 0.65, 0.72, s * 2.22],
-          [0.91, -0.28, 0.27, 0.33, s * 2.22],
-        ],
-        p.steel,
-        p.slate,
-        p.team
-      );
-      aerial(body, p, s * 2.22, 0.91, -0.28, 1.15);
-      body.addBox(s * 2.22, 1.51, -0.28, 0.39, 0.22, 0.078, p.white);
-    }
-    body.addPrism(0, 1.39, 0, 6, 0.58, 1.04, 1.46, p.carbon);
-    const window = new MeshBuilder();
-    rib(
-      window,
-      [
-        [0.697, 0.881, 0.52, 0.12],
-        [1.07, 0.797, 0.48, 0.13],
-        [1.58, 0.647, 0.218, 0.166],
-      ],
-      p.slate,
-      p.ink,
       p.team
     );
-    for (let i = 0; i < 3; i++)
-      window.addBox(0, 0.89 + i * 0.105, 0.91 - i * 0.025, 0.34 - i * 0.029, 0.054, 0.049, p.cyan);
-    radial(body, window, 2);
-    const spindle = part('azimuthBase', 0, 2.06);
-    spindle.addPrism(0, 0.27, 0, 8, 0.52, 0.68, 0.65, p.slate);
-    spindle.addPrism(0, 1.24, 0, 4, 0.35, 0.81, 1.36, p.carbon);
-    const panel = new MeshBuilder();
-    rib(
-      panel,
-      [
-        [0.78, 0.557, 0.42, 0.16],
-        [1.57, 0.349, 0.24, 0.13],
-        [1.83, 0.265, 0.18, 0.08],
-      ],
-      p.steel,
-      p.ink,
-      p.flow
-    );
-    for (let i = 0; i < 4; i++) panel.addBox(0, 0.86 + 0.121 * i, 0.627 - 0.035 * i, 0.244, 0.038, 0.032, p.ice);
-    radial(spindle, panel, 2);
-    spindle.addBox(0, 0.255, -0.67, 0.491, 0.619, 0.342, p.ink);
-    for (const s of sides)
-      spindle.addPrism(0, 0.255 + s * 0.142, -0.867, 8, 0.124, 0.124, 0.121, { ...p.flow, axis: 'z' });
-    spindle.addBox(0, 0.29, 0.71, 0.39, 0.28, 0.57, p.steel);
+    radial(body, buttress, 4, diagonal);
+    body.addPrism(0, 1.5, 0, 8, 0.44, 0.74, 1.1, p.steel);
     for (const s of sides) {
-      spindle.addBox(s * 0.58, 1.21, 0, 0.61, 0.22, 0.23, p.steel);
-      spindle.addPrism(s * 0.9, 1.21, 0, 10, s < 0 ? 0.23 : 0.51, s < 0 ? 0.51 : 0.23, 0.29, { ...p.white, axis: 'x' });
-      spindle.addPrism(s * 1.29, 1.21, 0, 6, 0.046, 0.046, 0.66, { ...p.slate, axis: 'x' });
-      spindle.addBox(s * 1.61, 1.21, 0, 0.076, 0.09, 0.091, p.beacon);
-      aerial(spindle, p, s * 0.129, 1.87, 0, s > 0 ? 1.48 : 1.12);
+      body.addPrism(s * 2.3, 0.46, 0.3, 6, 0.3, 0.42, 0.52, p.white);
+      body.addPrism(s * 2.3, 0.75, 0.3, 6, 0.24, 0.26, 0.08, p.gold);
+      gem(body, p.cyanGlass, [s * 2.3, 0.74, 0.3], [s * 2.3, 1.72, 0.3], 0.22);
+      body.addPipe(
+        [
+          [s * 2.3, 0.34, 0.3],
+          [s * 1.6, 0.34, 0.2],
+        ],
+        0.1,
+        6,
+        p.gold
+      );
     }
+    // One great flower of bone petals turns to face the sky.
+    const spindle = part('azimuthBase', 0, 2.06);
+    spindle.addPrism(0, 0.06, 0, 8, 0.5, 0.62, 0.3, p.gold);
+    spindle.addPrism(0, 0.42, -0.1, 8, 0.36, 0.48, 0.5, p.white);
+    const fork = new MeshBuilder();
+    tusk(
+      fork,
+      [
+        [0.1, -0.1, 0.24, 0.5, 0.42],
+        [0.8, -0.24, 0.22, 0.44, 0.56],
+        [1.4, -0.42, 0.16, 0.3, 0.52],
+        [1.95, -0.8, 0, 0.06, 0.44],
+      ],
+      p.team,
+      p.team
+    );
+    mirror(spindle, fork);
+    aerial(spindle, p, 0, 0.6, -0.42, 2.5);
     const dish = part('dish', 0, 0.29, 0.91, 'azimuthBase');
-    const saucer = new MeshBuilder();
-    saucer.addPrism(0, 0, 0, 12, 0.73, 0.23, 0.29, { ...p.steel, axis: 'z' });
-    saucer.addPrism(0, 0, 0.154, 12, 0.651, 0.684, 0.041, { ...p.white, axis: 'z' });
-    saucer.addPrism(0, 0, 0.178, 12, 0.48, 0.52, 0.067, { ...p.blue, axis: 'z' });
-    saucer.addPrism(0, 0, 0.24, 8, 0.117, 0.294, 0.12, { ...p.cyan, axis: 'z' });
-    saucer.addPrism(0, 0, 0.49, 6, 0.04, 0.061, 0.51, { ...p.steel, axis: 'z' });
-    saucer.addBox(0, 0, 0.78, 0.128, 0.13, 0.13, p.beacon);
-    dish.merge(saucer, 0, 0, 0, -0.52);
+    const flower = new MeshBuilder();
+    flower.addPrism(0, 0, -0.06, 12, 0.72, 0.3, 0.3, { ...p.team, axis: 'z', capTop: false });
+    const rim = (i: number, r: number, z: number): [number, number, number] => {
+      const a = (i * Math.PI) / 6;
+      return [r * Math.cos(a), r * Math.sin(a), z];
+    };
+    for (let i = 0; i < 12; i++) {
+      flower.addTriangle(
+        rim(i, 0.3, -0.04),
+        rim(i + 1, 0.3, -0.04),
+        [0, 0, -0.08],
+        null,
+        null,
+        null,
+        p.cyan,
+        [0, 0, 1]
+      );
+      flower.addQuad(
+        rim(i, 0.3, -0.04),
+        rim(i + 1, 0.3, -0.04),
+        rim(i + 1, 0.74, 0.1),
+        rim(i, 0.74, 0.1),
+        i % 2 ? p.cyanGlass.mid : p.cyanGlass.deep,
+        [0, 0, 1]
+      );
+    }
+    const petal = new MeshBuilder();
+    tusk(
+      petal,
+      [
+        [0.56, 0.0, 0.46, 0.14],
+        [0.94, 0.14, 0.8, 0.14],
+        [1.28, 0.36, 0.66, 0.11],
+        [1.56, 0.66, 0, 0.03],
+      ],
+      p.white,
+      p.steel,
+      p.team,
+      2,
+      0.4
+    );
+    for (let i = 0; i < 8; i++) flower.merge(petal, 0, 0, 0, 0, 0, (i * Math.PI) / 4);
+    gem(flower, p.cyanGlass, [0, 0, 0], [0, 0, 1.02], 0.14, { base: 0.9 });
+    flower.addPrism(0, 0, 0.12, 6, 0.17, 0.2, 0.12, { ...p.gold, axis: 'z' });
+    flower.addBox(0, 0, 1.0, 0.12, 0.12, 0.12, p.beacon);
+    dish.merge(flower, 0, 0.62, -0.42, -0.72);
     const core = part('uplinkCore', 0, 3.92);
-    ring(core, 0.44, 0, 0.089, p.cyan, 12, 0.064, true);
+    ring(core, 0.44, 0, 0.12, p.cyan, 12, 0.08, true);
     return finish();
   }
 
   function tech() {
     const { body, part, finish } = structure(ctx, p, 'tech', 4, 3);
     dais(body, p, 2.49, 0.77);
-    dais(body, p, 1.59, 1.24, 0.77);
+    dais(body, p, 1.59, 1.24, 0.77, p.gold);
+    // Four bone crescents bend round the lens of the great ring.
     const lens = new MeshBuilder();
     rib(
       lens,
       [
-        [0.2, 2.59, 1.08, 1.1],
-        [0.96, 2.27, 0.94, 0.97],
-        [1.26, 1.79, 0.73, 0.72],
+        [0.2, 2.5, 1.16, 1.1],
+        [0.9, 2.24, 1.02, 0.97],
+        [1.26, 1.79, 0.8, 0.72],
       ],
-      p.white,
-      p.slate,
-      p.team
+      p.team,
+      p.steel
     );
-    rib(
+    tusk(
       lens,
       [
-        [1.21, 1.95, 0.59, 0.76],
-        [1.72, 2.23, 0.41, 0.51],
-        [2.49, 2.19, 0.38, 0.51],
-        [3.29, 1.91, 0.31, 0.46],
-        [3.97, 1.36, 0.25, 0.22],
+        [0.7, 2.14, 0.9, 0.8],
+        [1.7, 2.42, 0.74, 0.56],
+        [2.8, 2.26, 0.56, 0.44],
+        [4.05, 1.22, 0, 0.07],
       ],
       p.white,
-      p.steel,
-      p.white,
-      p.flow
-    );
-    lens.addPipe(
-      [
-        [0, 1.23, 1.18],
-        [0, 1.76, 1.94],
-        [0, 2.48, 1.91],
-        [0, 3.21, 1.61],
-        [0, 3.76, 1.28],
-      ],
-      0.073,
-      5,
-      p.cyan
+      p.cyanGlass.mid,
+      p.team
     );
     radial(body, lens, 4, diagonal * 0.762);
+    // Side laboratories: bone pods with a lit crystal roof.
     for (const s of sides) {
-      body.addPrism(3.07 * s, 0.76, 0, 6, 0.64, 0.79, 1.12, p.steel);
-      body.addPrism(3.07 * s, 1.34, 0, 6, 0.49, 0.57, 0.097, p.carbon);
-      body.addPrism(3.07 * s, 1.4, 0, 6, 0.4, 0.43, 0.052, p.cyan);
-      for (let i = 0; i < 4; i++) paint(body, s * 3.07, 1.439, (i - 1.5) * 0.112, 0.539, 0.047, p.blue);
-      for (const t of sides) {
-        rib(
-          body,
-          [
-            [0.21, 0.663 * t, 0.32, 0.41, 3.07 * s],
-            [1.11, 0.529 * t, 0.28, 0.254, 3.07 * s],
-          ],
-          p.white,
-          p.slate,
-          p.team
-        );
-      }
+      const lab = new MeshBuilder();
+      lab.addPrism(0, 0.7, 0, 8, 0.68, 0.84, 1.0, p.white);
+      lab.addPrism(0, 1.24, 0, 8, 0.56, 0.7, 0.12, p.gold);
+      gem(lab, p.cyanGlass, [0, 1.24, 0], [0, 1.96, 0], 0.52, { sides: 8, belly: 0.16, shoulder: 0.46, neck: 0.66 });
+      lab.addBox(0, 0.72, 0.76, 0.5, 0.34, 0.1, p.slate);
+      lab.addBox(0, 0.74, 0.82, 0.36, 0.14, 0.04, p.cyan);
+      body.merge(lab, 3.02 * s, 0, 0);
       for (const t of sides)
         body.addPipe(
           [
-            [3 * s, 0.84, t * 0.44],
-            [2.45 * s, 0.75, t * 0.61],
-            [1.94 * s, 0.91, t * 0.77],
+            [2.9 * s, 0.6, t * 0.4],
+            [2.4 * s, 0.6, t * 0.56],
+            [1.94 * s, 0.7, t * 0.7],
           ],
-          0.11,
+          0.12,
           6,
-          p.slate
-        );
-      for (let i = 0; i < 3; i++)
-        body.addPipe(
-          [
-            [s * (0.27 + 0.19 * i), 0.23, 2.43],
-            [s * (0.27 + 0.19 * i), 0.61, 2.34],
-            [s * (0.27 + 0.19 * i), 0.82, 1.62],
-          ],
-          0.069,
-          5,
-          p.steel
+          p.gold
         );
     }
+    for (let i = 0; i < 4; i++)
+      body.addBeveledBox(0, 0.28 + i * 0.13, 2.62 - i * 0.16, 1.2, 0.16, 0.2, 0.04, i % 2 ? p.steel : p.white);
     const outer = part('ring', 0, 2.44);
-    halo(outer, p, 2.64, 0, p.pearl);
-    ring(outer, 2.48, 0.061, 0.075, p.cyan, 24, 0.05, true);
+    halo(outer, p, 2.64, 0, p.cyan);
     halo(part('innerRing', 0, 3.57), p, 1.01);
     const core = part('researchCore', 0, 2.12);
-    core.addPrism(0, 0, 0, 6, 0.26, 0.28, 1.42, p.flow);
+    gem(core, p.cyanGlass, [0, -0.86, 0], [0, 1.5, 0], 0.62, { base: 0, belly: 0.34, shoulder: 0.6, neck: 0.86 });
     for (const s of sides) {
-      ring(core, 0.78, s * 0.67, 0.05, p.ice, 6, 0.063);
-      ring(core, 0.78, s * 0.42, 0.042, p.cyan, 6, 0.046);
-    }
-    for (let i = 0; i < 6; i++) {
-      const a = ((i + 0.5) * Math.PI) / 3;
-      core.addBox(Math.cos(a) * 0.75, 0, Math.sin(a) * 0.75, 0.048, 1.35, 0.048, p.cyan);
+      ring(core, 0.86, s * 0.34, 0.09, p.gold, 6, 0.09);
+      core.addPrism(s * 0.8, 0, 0, 4, 0.05, 0.05, 0.7, p.gold);
     }
     return finish();
   }
 
   function relay() {
     const { body, part, finish } = structure(ctx, p, 'relay_pylon', 1, 1);
-    dais(body, p, 0.81, 0.46);
+    dais(body, p, 0.78, 0.5);
     const tooth = new MeshBuilder();
-    rib(
+    tusk(
       tooth,
       [
-        [0.2, 0.67, 0.35, 0.4],
-        [0.69, 0.46, 0.27, 0.34],
-        [1.28, 0.48, 0.16, 0.19],
+        [0.2, 0.72, 0.46, 0.44],
+        [0.95, 0.66, 0.42, 0.32],
+        [1.75, 0.44, 0.28, 0.22],
+        [2.55, 0.34, 0, 0.05],
       ],
       p.white,
-      p.slate
-    );
-    rib(
-      tooth,
-      [
-        [0.42, 0.35, 0.52, 0.44],
-        [1.23, 0.33, 0.39, 0.4],
-        [2.21, 0.18, 0.16, 0.21],
-        [2.42, 0.16, 0.061, 0.081],
-      ],
-      p.carbon,
-      p.slate,
-      p.flow
+      p.steel,
+      p.team
     );
     radial(body, tooth, 4, diagonal);
     const core = part('tetherCore', 0, 1.54);
-    core.addPrism(0, 0, 0, 6, 0.21, 0.35, 1.26, p.cyan);
-    jewel(part('emitterTip', 0, 2.58), p, 0, 0, 0, 0.24, 0.89);
+    core.addPrism(0, -0.1, 0, 6, 0.17, 0.4, 1.2, p.cyanGlass.mid);
+    core.addPrism(0, 0.52, 0, 6, 0.24, 0.26, 0.14, p.gold);
+    jewel(part('emitterTip', 0, 2.58), p, 0, 0.06, 0, 0.32, 1.1);
     const rings = part('ring', 0, 2.44);
-    halo(rings, p, 0.57);
-    ring(rings, 0.41, 0.24, 0.043, p.cyan, 12, 0.022, true);
+    halo(rings, p, 0.72);
     return finish();
   }
 
@@ -270,43 +240,62 @@ export function buildGlassboneTechAndWalls(ctx: BuildingBuilderContext, p: Glass
         [1.92, 2.02, 0.73, 0.34],
         [2.23, 1.91, 0.14, 0.22],
       ],
-      p.ice,
+      p.white,
       p.gold,
       p.cyan
     );
     radial(body, approach);
+    // Four colossal tusks frame the work from the first day.
     const foot = new MeshBuilder();
     rib(
       foot,
       [
-        [0.2, 4.27, 0.79, 1.18],
-        [1.12, 3.93, 0.65, 0.96],
-        [2.22, 3.76, 0.41, 0.57],
-        [3.89, 3.21, 0.14, 0.13],
+        [0.2, 3.96, 1.7, 1.9],
+        [0.9, 3.7, 1.46, 1.5],
+        [1.3, 3.5, 1.1, 1.0],
       ],
-      p.steel,
-      p.slate,
-      p.team
-    );
-    foot.addPipe(
-      [
-        [0, 0.42, 4.79],
-        [0, 1.13, 4.41],
-        [0, 1.67, 4.26],
-      ],
-      0.101,
-      4,
-      p.flow
+      p.team,
+      p.steel
     );
     radial(body, foot, 4, diagonal);
     const foundation = part('onlyTier1');
+    const horn = new MeshBuilder();
+    tusk(
+      horn,
+      [
+        [1.0, 3.7, 1.24, 1.05],
+        [2.3, 4.0, 1.06, 0.78],
+        [3.6, 3.5, 0.74, 0.54],
+        [4.8, 2.1, 0, 0.09],
+      ],
+      p.white,
+      p.steel,
+      p.team
+    );
+    radial(foundation, horn, 4, diagonal);
     dais(foundation, p, 2.49, 1.86, 0.99);
-    halo(part('driveRotor1', 0, 2.06), p, 1.78);
-    jewel(part('driveFloat1', 0, 2.66), p, 0, 0, 0, 0.76, 1.61);
+    dais(foundation, p, 1.3, 2.2, 1.86, p.gold);
+    halo(part('driveRotor1', 0, 2.06), p, 2.1, 0.5);
+    jewel(part('driveFloat1', 0, 2.66), p, 0, 1.25, 0, 1.0, 2.9, false, 0.24);
+    const crest = part('tier2');
+    const fang = new MeshBuilder();
+    tusk(
+      fang,
+      [
+        [1.0, 3.62, 1.0, 0.8],
+        [2.0, 3.8, 0.86, 0.62],
+        [3.0, 3.5, 0.56, 0.42],
+        [3.9, 2.76, 0, 0.07],
+      ],
+      p.white,
+      p.steel,
+      p.team
+    );
+    radial(crest, fang, 4, diagonal);
 
-    // The four dark lancets leave uninterrupted cyan channels from portal to needle.
-    const tower = part('tier2');
-    tower.addPrism(0, 2.99, 0, 4, 1.14, 2.23, 4, { ...p.flow, angleOffset: 0 });
+    // Four bone lancets leave uninterrupted cyan channels from portal to needle.
+    const tower = crest;
+    tower.addPrism(0, 2.99, 0, 4, 1.14, 2.23, 4, { ...p.cyanGlass.mid, angleOffset: 0 });
     const blade = new MeshBuilder();
     for (const s of sides) {
       blade.addPipe(
@@ -324,18 +313,18 @@ export function buildGlassboneTechAndWalls(ctx: BuildingBuilderContext, p: Glass
           [0.88 * s, 3.2, 2.12],
           [0, 3.81, 1.972],
         ],
-        0.027,
+        0.05,
         4,
-        p.ink
+        p.gold
       );
       blade.addPipe(
         [
           [0.84 * s, 3.56, 2.02],
           [0, 4.17, 1.856],
         ],
-        0.021,
+        0.05,
         4,
-        p.steel
+        p.gold
       );
     }
     rib(
@@ -345,8 +334,9 @@ export function buildGlassboneTechAndWalls(ctx: BuildingBuilderContext, p: Glass
         [2.02, 1.59, 1.99, 1.78],
         [4.99, 1.03, 1.29, 1.08],
       ],
-      p.slate,
-      p.carbon
+      p.white,
+      p.steel,
+      p.team
     );
     rib(
       blade,
@@ -371,10 +361,11 @@ export function buildGlassboneTechAndWalls(ctx: BuildingBuilderContext, p: Glass
     );
     radial(tower, blade, 4, diagonal);
     const stage = part('onlyTier2');
-    dais(stage, p, 1.62, 5.24, 4.99);
+    dais(stage, p, 1.62, 5.24, 4.99, p.gold);
+    gem(stage, p.cyanGlass, [0, 5.2, 0], [0, 7.2, 0], 0.72);
     halo(part('driveRotor2', 0, 5.52), p, 1.78);
     const tip = part('tier3');
-    tip.addPrism(0, 6.84, 0, 4, 0.29, 1.14, 3.7, { ...p.cyan, angleOffset: 0 });
+    tip.addPrism(0, 6.84, 0, 4, 0.29, 1.14, 3.7, { ...p.cyanGlass.mid, angleOffset: 0 });
     const upper = new MeshBuilder();
     for (const s of sides)
       upper.addPipe(
@@ -394,8 +385,9 @@ export function buildGlassboneTechAndWalls(ctx: BuildingBuilderContext, p: Glass
         [7.82, 0.57, 0.67, 0.67],
         [8.94, 0.27, 0.16, 0.21],
       ],
-      p.slate,
-      p.carbon
+      p.white,
+      p.steel,
+      p.team
     );
     upper.addPipe(
       [
@@ -424,10 +416,11 @@ export function buildGlassboneTechAndWalls(ctx: BuildingBuilderContext, p: Glass
     halo(crown, p, 1.41, -0.71, p.amber);
     halo(crown, p, 1.18, 0.54);
     const core = part('apexCore', 0, 8.72, 0, null, 3);
-    jewel(core, p, 0, 0, 0, 0.24, 1.32);
+    jewel(core, p, 0, 0.3, 0, 0.42, 1.8);
     return finish();
   }
 
+  // Walls are bone palisades: swept blades on a slate core, with violet glass between them.
   function barrier(type: 'wall' | 'wallgate' | 'wallturret') {
     const { body, part, finish } = structure(ctx, p, type, 1, 1);
     const low = part('onlyTier1'),
@@ -441,167 +434,142 @@ export function buildGlassboneTechAndWalls(ctx: BuildingBuilderContext, p: Glass
         rib(
           conn,
           [
-            [0.2, 0.708, 0.52, 0.64],
-            [0.77, 0.726, 0.32, 0.61],
-            [1.04, 0.79, 0.28, 0.48],
+            [0.2, 0.708, 0.56, 0.58],
+            [0.8, 0.726, 0.38, 0.55],
+            [1.08, 0.76, 0.32, 0.48],
           ],
-          p.bone,
-          p.sand,
-          p.violet
+          p.slate,
+          p.slate
         );
-        conn.addBox(0, 1.06, 0.785, 0.361, 0.091, 0.49, p.shadow);
-        conn.addBox(0, 1.125, 0.785, 0.065, 0.052, 0.49, p.violet);
-        for (const s of sides) conn.addBox(s * 0.173, 0.774, 0.783, 0.05, 0.49, 0.101, p.bone);
+        conn.addBeveledBox(0, 1.1, 0.78, 0.46, 0.16, 0.44, 0.05, p.white);
+        conn.addBox(0, 1.19, 0.78, 0.1, 0.04, 0.42, p.violet);
+        for (const s of sides) conn.addBeveledBox(s * 0.22, 0.62, 0.78, 0.12, 0.78, 0.2, 0.03, p.bone);
       }
       part(name).merge(conn, 0, 0, 0, 0, i * quarter);
     }
     if (type === 'wall') {
-      body.addBox(0, 0.68, 0, 1.72, 0.91, 0.51, p.bone);
-      low.addBox(0, 1.14, 0, 1.76, 0.092, 0.59, p.sand);
-      mid.addBox(0, 1.41, 0, 1.75, 0.59, 0.51, p.bone);
-      mid.addBox(0, 1.71, 0, 1.85, 0.13, 0.62, p.shadow);
-      high.addBox(0, 1.95, 0, 1.73, 0.46, 0.55, p.bone);
-      high.addBox(0, 2.17, 0, 1.8, 0.13, 0.64, p.sand);
-      const face = new MeshBuilder();
-      for (let i = 0; i < 4; i++) {
-        const x = i * 0.54 - 0.81;
-        rib(
-          face,
-          [
-            [0.2, 0.41, 0.15, 0.38, x],
-            [0.62, 0.31, 0.116, 0.18, x],
-            [1.21, 0.34, 0.12, 0.22, x],
-          ],
-          p.bone,
-          p.sand
-        );
-        const edge = new MeshBuilder();
-        rib(
-          edge,
-          [
-            [1.19, 0.34, 0.127, 0.21, x],
-            [1.63, 0.43, 0.135, 0.26, x],
-            [2.01, 0.47, 0.052, 0.071, x],
-          ],
-          p.bone,
-          p.sand
-        );
-        radial(mid, edge, 2);
-        if (i === 0 || i === 3) {
-          high.addBox(x, 2.2, 0, 0.19, 0.16, 0.68, p.shadow);
-          for (const s of sides) jewel(high, p, x, 2.48, s * 0.25, 0.09, 0.48, true);
-        } else {
-          high.addPrism(x, 2.34, 0, 4, 0, 0.14, 0.45, p.shadow);
-        }
-      }
-      for (const x of [-0.54, 0, 0.54]) {
-        const lancet = new MeshBuilder();
-        rib(
-          lancet,
-          [
-            [0.38, 0.27, 0.278, 0.051, x],
-            [1.22, 0.27, 0.278, 0.051, x],
-            [1.59, 0.27, 0.034, 0.051, x],
-          ],
-          p.violet,
-          p.shadow,
-          p.pearl
-        );
-        radial(mid, lancet, 2);
-        const pane = new MeshBuilder();
-        rib(
-          pane,
-          [
-            [0.37, 0.339, 0.231, 0.068, x],
-            [1.56, 0.339, 0.225, 0.068, x],
-            [1.98, 0.339, 0.028, 0.068, x],
-          ],
-          p.pearl,
-          p.shadow,
-          p.cyan
-        );
-        radial(high, pane, 2);
-      }
-      radial(body, face, 2);
-      low.addBox(0, 1.21, 0, 1.43, 0.045, 0.08, p.team);
-      high.addBox(0, 2.24, 0, 1.37, 0.048, 0.09, p.team);
+      body.addBox(0, 0.66, 0, 1.72, 0.94, 0.44, p.slate);
+      body.addBeveledBox(0, 0.34, 0, 1.84, 0.3, 0.84, 0.09, p.white);
+      // Three blades a side. They grow taller and cross over the parapet with each tier.
+      const fence = (m: MeshBuilder, height: number, reach: number) => {
+        const one = new MeshBuilder();
+        for (const x of [-0.62, 0, 0.62])
+          tusk(
+            one,
+            [
+              [0.3, 0.36, 0.42, 0.28, x],
+              [height * 0.5, 0.38, 0.36, 0.2, x],
+              [height * 0.78, 0.36 + reach * 0.5, 0.26, 0.15, x],
+              [height, 0.34 + reach, 0, 0.05, x],
+            ],
+            p.white,
+            p.white,
+            undefined,
+            1
+          );
+        radial(m, one, 2);
+      };
+      fence(low, 1.5, 0.12);
+      low.addBeveledBox(0, 1.16, 0, 1.74, 0.16, 0.56, 0.06, p.white);
+      low.addBox(0, 1.25, 0, 1.4, 0.05, 0.22, p.team);
+      fence(mid, 2.02, 0.18);
+      mid.addBox(0, 1.34, 0, 1.7, 0.5, 0.42, p.slate);
+      mid.addBeveledBox(0, 1.64, 0, 1.78, 0.16, 0.62, 0.06, p.white);
+      for (const x of [-0.31, 0.31])
+        for (const s of sides)
+          gem(mid, p.violetGlass, [x, 0.42, s * 0.24], [x, 1.6, s * 0.27], 0.13, { sides: 6, base: 0.6 });
+      high.addBox(0, 1.84, 0, 1.66, 0.34, 0.4, p.slate);
+      high.addBeveledBox(0, 2.06, 0, 1.76, 0.17, 0.6, 0.06, p.white);
+      high.addBox(0, 2.15, 0, 1.4, 0.05, 0.22, p.team);
+      for (const x of [-0.62, 0, 0.62]) gem(high, p.violetGlass, [x, 2.1, 0], [x, 2.72, 0], 0.15);
     } else if (type === 'wallgate') {
       const column = new MeshBuilder();
-      rib(
+      tusk(
         column,
         [
-          [0.2, 0, 0.42, 0.91, 0.74],
-          [0.75, 0, 0.32, 0.68, 0.71],
-          [1.52, 0, 0.23, 0.56, 0.69],
-          [1.95, 0, 0.25, 0.54, 0.47],
-          [2.17, 0, 0.13, 0.53, 0],
+          [0.2, 0, 0.46, 0.98, 0.76],
+          [0.95, 0, 0.36, 0.78, 0.76],
+          [1.62, 0, 0.3, 0.66, 0.66],
+          [2.06, 0, 0.24, 0.56, 0.36],
+          [2.2, 0, 0.2, 0.52, 0],
         ],
-        p.bone,
-        p.sand,
-        p.violet,
-        p.violet
+        p.white,
+        p.white,
+        p.team
       );
-      rib(
-        column,
+      const spike = new MeshBuilder();
+      tusk(
+        spike,
         [
-          [0.2, 0, 0.19, 0.96, 0.85],
-          [1.1, 0, 0.16, 0.77, 0.76],
-          [1.68, 0, 0.19, 0.71, 0.82],
-          [2.35, 0, 0.087, 0.24, 0.71],
+          [0.9, 0, 0.2, 0.5, 0.86],
+          [1.7, 0, 0.2, 0.44, 0.88],
+          [2.44, 0, 0, 0.08, 0.66],
         ],
-        p.bone,
-        p.sand
+        p.white,
+        p.steel
       );
+      column.merge(spike);
       mirror(body, column);
       for (const s of sides) {
         // The outer cells stay recessed in the jambs, behind the sliding lattice.
         // At full travel each leaf nests inside its pylon, clear of the adjacent tile.
         const door = part(s < 0 ? 'gateDoorL' : 'gateDoorR', s * 0.156, 0.23);
-        for (const t of sides) door.addBox(t * 0.081, 0.77, 0, 0.036, 1.55, 0.049, p.pearl);
-        body.addBox(s * 0.477, 1, -0.154, 0.059, 1.57, 0.064, p.sand);
-        for (let i = 0; i < 7; i++) {
-          const y = 0.073 + i * 0.23;
-          const color = i % 2 ? p.pearl : p.violet;
-          door.addBox(0, y, 0, 0.312, 0.041, 0.077, color);
-          body.addBox(s * 0.45, 0.23 + y, -0.098, 0.273, 0.041, 0.051, color);
+        for (const t of sides) door.addBox(t * 0.081, 0.77, 0, 0.04, 1.55, 0.056, p.white);
+        body.addBox(s * 0.477, 1, -0.154, 0.07, 1.57, 0.07, p.steel);
+        for (let i = 0; i < 5; i++) {
+          const y = 0.1 + i * 0.32;
+          door.addBox(0, y, 0, 0.312, 0.07, 0.08, p.violetGlass.mid);
+          body.addBox(s * 0.45, 0.23 + y, -0.098, 0.273, 0.07, 0.055, p.violetGlass.mid);
         }
-        mid.addPrism(s * 0.74, 2.31, 0, 5, 0.015, 0.14, 0.67, p.bone);
       }
-      jewel(low, p, 0, 2.09, 0, 0.16, 0.38, true);
-      jewel(mid, p, 0, 2.19, 0, 0.23, 0.54, true);
-      high.addPrism(0, 2.48, 0, 6, 0.127, 0.24, 0.19, p.shadow);
-      jewel(high, p, 0, 2.76, 0, 0.119, 0.44, true);
-      body.addBox(0, 2.023, 0, 0.43, 0.084, 0.58, p.team);
+      body.addBeveledBox(0, 2.12, 0, 0.62, 0.22, 0.66, 0.08, p.team);
+      jewel(low, p, 0, 2.3, 0, 0.18, 0.5, true);
+      jewel(mid, p, 0, 2.36, 0, 0.25, 0.72, true);
+      high.addPrism(0, 2.26, 0, 6, 0.3, 0.36, 0.12, p.gold);
+      for (const s of sides) gem(high, p.violetGlass, [s * 0.62, 1.98, 0], [s * 0.5, 2.74, 0], 0.14);
     } else {
-      body.addPrism(0, 1.03, 0, 8, 0.38, 0.59, 1.66, p.bone);
+      body.addPrism(0, 1.0, 0, 8, 0.42, 0.62, 1.6, p.slate);
       const cup = new MeshBuilder();
-      rib(
+      tusk(
         cup,
         [
-          [0.2, 0.51, 0.21, 0.37],
-          [0.96, 0.34, 0.17, 0.24],
-          [1.59, 0.39, 0.17, 0.25],
-          [1.99, 0.49, 0.15, 0.21],
-          [2.44, 0.42, 0.04, 0.058],
+          [0.2, 0.64, 0.42, 0.36],
+          [0.95, 0.56, 0.34, 0.26],
+          [1.6, 0.58, 0.3, 0.2],
+          [2.3, 0.5, 0, 0.05],
         ],
-        p.bone,
-        p.sand,
-        p.violet
+        p.white,
+        p.steel
       );
-      radial(body, cup, 6);
+      radial(body, cup, 4, diagonal);
       for (const s of sides) {
-        body.addBox(s * 0.63, 0.71, 0, 0.57, 1, 0.51, p.bone);
-        low.addBox(s * 0.69, 1.24, 0, 0.53, 0.13, 0.63, p.sand);
-        mid.addBox(s * 0.69, 1.39, 0, 0.52, 0.35, 0.62, p.shadow);
-        high.addPrism(s * 0.77, 1.79, 0, 4, 0, 0.19, 0.58, p.sand);
+        body.addBox(s * 0.63, 0.7, 0, 0.57, 0.98, 0.46, p.slate);
+        body.addBeveledBox(s * 0.72, 0.36, 0, 0.42, 0.34, 0.8, 0.08, p.white);
+        low.addBeveledBox(s * 0.7, 1.24, 0, 0.5, 0.17, 0.62, 0.06, p.white);
+        mid.addBeveledBox(s * 0.7, 1.4, 0, 0.5, 0.36, 0.62, 0.09, p.white);
+        gem(high, p.violetGlass, [s * 0.76, 1.5, 0], [s * 0.76, 2.16, 0], 0.16);
       }
       const turret = part('turret', 0, 1.83);
-      turret.addPrism(0, 0.12, 0, 8, 0.39, 0.48, 0.14, p.shadow);
-      turret.addPrism(0, 0.23, 0, 8, 0.29, 0.34, 0.096, p.team);
-      jewel(turret, p, 0, 0.62, 0, 0.24, 0.79, true);
-      turret.addPrism(0, 1, 0, 4, 0, 0.24, 0.45, p.shadow);
+      turret.addPrism(0, 0.08, 0, 8, 0.46, 0.5, 0.18, p.gold);
+      plate(
+        turret,
+        symmetric([
+          [0, 0.4],
+          [0.3, 0.3],
+          [0.42, -0.04],
+          [0.24, -0.44],
+          [0, -0.5],
+        ]),
+        0.16,
+        0.34,
+        { top: p.team, rim: p.white, side: p.steel },
+        0.1,
+        0.06
+      );
+      jewel(turret, p, 0, 0.78, -0.08, 0.26, 0.86, true);
       const lens = part('barrel', 0, 0.58, 0.17, 'turret');
-      lens.addPrism(0, 0, 0.116, 5, 0, 0.108, 0.371, { ...p.ice, axis: 'z' });
+      gem(lens, p.violetGlass, [0, -0.2, -0.04], [0, -0.2, 0.78], 0.13, { base: 0.9 });
+      lens.addPrism(0, -0.2, 0.12, 6, 0.15, 0.16, 0.12, { ...p.gold, axis: 'z' });
     }
     return finish();
   }

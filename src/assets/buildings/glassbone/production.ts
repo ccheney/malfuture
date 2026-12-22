@@ -2,10 +2,12 @@
 import { MeshBuilder } from '../../../engine/meshBuilder.js';
 import { LAUNCHPAD_STACK } from '../../../game/launchpadStack.js';
 import type { BuildingBuilderContext } from '../primitives.js';
+import { gem, plate, symmetric } from './forms.js';
 import type { GlassbonePalette } from './palette.js';
 import {
   aerial,
   dais,
+  disc,
   guideway,
   halo,
   hangar,
@@ -18,6 +20,7 @@ import {
   servo,
   sides,
   structure,
+  tusk,
 } from './architecture.js';
 
 export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: GlassbonePalette) {
@@ -38,28 +41,28 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
           [s * 2.56, 0.29, 1.76],
           [s * 1.83, 0.29, 1.76],
         ],
-        0.062,
+        0.08,
         5,
-        p.ink
+        p.gold
       );
-      body.addBox(1.82 * s, 0.295, 1.04, 0.61, 0.18, 2.7, p.carbon);
+      body.addBeveledBox(1.82 * s, 0.295, 1.04, 0.61, 0.2, 2.7, 0.06, p.white);
       paint(body, 1.82 * s, 0.4, 1.04, 0.062, 2.67, p.cyan);
       const leaf = part(s < 0 ? 'bayDoorL' : 'bayDoorR', s * 1.094, 0.32, 1.98);
       rib(
         leaf,
         [
-          [0, 0, 0.61, 0.34],
-          [0.55, 0, 0.52, 0.28],
-          [0.81, 0, 0.36, 0.23],
+          [0, 0, 0.66, 0.4],
+          [0.6, 0, 0.56, 0.32],
+          [0.98, 0, 0.3, 0.22],
         ],
         p.white,
-        p.carbon,
+        p.steel,
         p.team
       );
-      leaf.addBox(0, 0.81, 0, 0.28, 0.076, 0.16, p.flow);
+      leaf.addBox(0, 0.99, 0, 0.24, 0.07, 0.16, p.flow);
     }
     const stage = part('gantryBridge', 0, 0.405, 0.84);
-    stage.addBox(0, 0, 0, 3.94, 0.1, 0.48, p.slate);
+    stage.addBeveledBox(0, 0, 0, 3.94, 0.13, 0.52, 0.04, p.white);
     for (const s of sides) {
       stage.addPrism(s * 1.82, 0.081, 0, 8, 0.32, 0.43, 0.22, p.steel);
       const arm = part(s < 0 ? 'weldArmL' : 'weldArmR', s * 1.42, 1.64, 0, 'gantryBridge');
@@ -77,8 +80,8 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
       );
       arm.merge(joint, { rot: [0, -quarter, 0], scale: [1.53, 1, 0.9] });
     }
-    body.addBeveledBox(0, 0.44, 0.87, 1.8, 0.23, 1.84, 0.096, p.carbon);
-    paint(body, 0, 0.567, 0.87, 1.57, 1.68, p.blue);
+    body.addBeveledBox(0, 0.42, 0.87, 1.9, 0.27, 1.94, 0.1, p.white);
+    paint(body, 0, 0.567, 0.87, 1.57, 1.68, p.cyanGlass.deep);
     for (let i = 0; i < 10; i++) paint(body, 0, 0.576, 0.114 + 0.167 * i, 1.44, 0.091, p.flow);
     const tank = part('workUnit', 0, 0.58, 0.87);
     tank.addPrism(0, 0.19, 0, 6, 0.61, 0.73, 0.27, { ...p.steel, aspectZ: 1.22 });
@@ -86,16 +89,15 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
       tank.addBeveledBox(s * 0.58, 0.19, 0.03, 0.28, 0.28, 1.57, 0.054, p.white);
       tank.addBox(s * 0.58, 0.34, 0.03, 0.14, 0.05, 1.27, p.team);
     }
-    tank.addPrism(0, 0.46, -0.15, 6, 0.31, 0.49, 0.32, p.carbon);
-    tank.addBox(0, 0.51, 0.42, 0.12, 0.13, 0.87, p.white);
-    tank.addBox(0, 0.59, 0.56, 0.06, 0.04, 0.55, p.cyan);
+    tank.addPrism(0, 0.46, -0.15, 6, 0.31, 0.49, 0.32, p.white);
+    gem(tank, p.violetGlass, [0, 0.5, 0], [0, 0.48, 0.84], 0.13, { base: 0.9 });
     part('rolloutStrobe', 0, 2.19, 0.998).addBox(0, 0, 0, 0.41, 0.082, 0.076, p.strobe);
     // Floor terminal at the edge of the apron.
-    body.addBox(-3.78, 0.51, 0.63, 0.87, 0.63, 0.51, p.steel);
-    body.addBox(-3.78, 0.875, 0.62, 0.74, 0.32, 0.21, { ...p.glass, rot: [-0.44, 0, 0] });
+    body.addBeveledBox(-3.78, 0.51, 0.63, 0.92, 0.63, 0.56, 0.1, p.white);
+    body.addBox(-3.78, 0.875, 0.62, 0.74, 0.32, 0.21, { ...p.slate, rot: [-0.44, 0, 0] });
     for (const x of [-3.96, -3.6]) body.addBox(x, 0.92, 0.731, 0.27, 0.15, 0.027, { ...p.flow, rot: [-0.44, 0, 0] });
     aerial(body, p, 3.79, 0.2, 0.23, 1.4);
-    body.addPrism(3.79, 0.375, 0.23, 6, 0.299, 0.443, 0.35, p.slate);
+    body.addPrism(3.79, 0.4, 0.23, 6, 0.36, 0.5, 0.42, p.white);
     body.addPipe(
       [
         [3.79, 0.49, 0.23],
@@ -112,175 +114,139 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
 
   function droidbay() {
     const { body, part, finish } = structure(ctx, p, 'droidbay', 3, 4);
-    guideway(body, p, 2.62, -1.59, 3.84);
+    guideway(body, p, 2.62, -1.59, 3.7);
+    // A blue manta roof over the assembly well. The bone keel runs from nose to tail fin.
     const side = new MeshBuilder();
-    // Delta wing, luminous triangular leading edge and recessed side observation panes.
     roof(
       side,
       [
-        [0, 2.36, 1.94],
-        [0, 2.59, -3.03],
-        [2.8, 2.21, 1.31],
+        [0.3, 2.42, 2.0],
+        [0.3, 2.64, -3.03],
+        [1.5, 2.36, -1.5],
+        [2.82, 2.2, 0.6],
+        [2.5, 2.24, 1.5],
       ],
-      [1.2, 2.6, 0.61],
-      0.25,
-      p.slate,
-      p.carbon,
-      p.ink
+      [1.25, 2.78, 0.3],
+      0.24,
+      p.team,
+      p.team,
+      p.slate
     );
     side.addPipe(
       [
-        [0.12, 2.41, 1.8],
-        [2.63, 2.27, 1.24],
-        [0.115, 2.64, -2.73],
+        [0.32, 2.5, 2.06],
+        [2.5, 2.33, 1.54],
+        [2.84, 2.3, 0.58],
+        [1.52, 2.46, -1.56],
+        [0.32, 2.72, -3.05],
       ],
-      0.065,
+      0.115,
       4,
       p.white
     );
     side.addPipe(
       [
-        [0.34, 2.49, 1.58],
-        [2.26, 2.4, 1.13],
-        [0.53, 2.65, -1.92],
+        [0.62, 2.64, 1.36],
+        [1.98, 2.52, 0.92],
+        [2.12, 2.49, 0.5],
+        [0.78, 2.74, -1.3],
       ],
-      0.04,
-      4,
-      p.cyan
-    );
-    side.addPipe(
-      [
-        [2.26, 2.4, 1.13],
-        [1.2, 2.64, 0.61],
-        [0.32, 2.65, 0.52],
-      ],
-      0.043,
+      0.05,
       4,
       p.cyan
     );
     rib(
       side,
       [
-        [0.2, 0.18, 0.36, 4.89, 1.47],
-        [1.16, -0.12, 0.34, 3.73, 1.65],
-        [2.23, -0.27, 0.51, 2.87, 1.45],
-      ],
-      p.carbon,
-      p.glass,
-      p.team
-    );
-    side.addPipe(
-      [
-        [1.73, 0.37, 2.38],
-        [1.88, 1.23, 1.6],
-        [1.7, 2.17, 1.02],
-      ],
-      0.148,
-      4,
-      p.slate
-    );
-    side.addPipe(
-      [
-        [1.8, 0.57, 1.3],
-        [1.87, 1.71, 0.57],
-        [1.69, 1.55, -0.91],
-        [1.72, 0.71, -1.46],
-        [1.8, 0.57, 1.3],
-      ],
-      0.054,
-      4,
-      p.flow
-    );
-    rib(
-      side,
-      [
-        [0.2, -2.49, 0.43, 0.66, 1.83],
-        [1.47, -2.49, 0.24, 0.34, 1.94],
-        [1.89, -2.55, 0.21, 0.18, 2.05],
+        [0.2, -0.28, 0.46, 3.6, 1.6],
+        [1.16, -0.32, 0.42, 3.1, 1.68],
+        [2.2, -0.27, 0.51, 2.6, 1.45],
       ],
       p.white,
       p.steel,
-      p.cyan
+      p.team
     );
-    aerial(side, p, 2.05, 1.84, -2.55, 0.91);
+    for (let i = 0; i < 3; i++) side.addBeveledBox(1.92, 1.0, -1.1 + i * 0.82, 0.12, 0.72, 0.5, 0.04, p.cyanGlass.mid);
+    // Curved bone buttresses carry the wing down to the floor.
+    const strut = new MeshBuilder();
+    tusk(
+      strut,
+      [
+        [0.2, 0.42, 0.62, 0.5],
+        [1.1, 0.62, 0.5, 0.4],
+        [1.75, 0.42, 0.36, 0.3],
+        [2.1, 0.16, 0.28, 0.24],
+      ],
+      p.white,
+      p.steel,
+      p.team
+    );
+    side.merge(strut, 2.02, 0, 1.24, 0, quarter);
     // Twin guide channels give the moving barrier a physical stop at its raised position.
     rib(
       side,
       [
-        [0.2, 2.44, 0.29, 0.64, 1.24],
-        [1.36, 2.46, 0.28, 0.31, 1.16],
-        [2.1, 2.41, 0.26, 0.33, 1.14],
+        [0.2, 2.44, 0.36, 0.7, 1.26],
+        [1.36, 2.46, 0.32, 0.36, 1.2],
+        [2.1, 2.41, 0.28, 0.33, 1.16],
       ],
-      p.slate,
-      p.carbon,
+      p.white,
+      p.steel,
       p.cyan
     );
-    side.addPipe(
+    side.addBox(1.14, 2.131, 2.43, 0.24, 0.08, 0.25, p.strobe);
+    side.addPrism(2.3, 0.4, 2.5, 6, 0.28, 0.38, 0.4, p.white);
+    gem(side, p.cyanGlass, [2.3, 0.58, 2.5], [2.3, 1.5, 2.5], 0.23);
+    mirror(body, side);
+    plate(
+      body,
+      symmetric([
+        [0, 2.46],
+        [0.3, 2.0],
+        [0.62, 0.3],
+        [0.42, -2.4],
+        [0, -3.1],
+      ]),
+      2.42,
+      0.42,
+      { top: p.white, side: p.steel, under: p.ink },
+      0.18,
+      0.1
+    );
+    tusk(
+      body,
       [
-        [1.14, 2.05, 2.42],
-        [1.21, 2.15, 1.52],
-        [1.24, 2.3, 1.36],
+        [2.7, -1.5, 0.26, 1.5],
+        [3.25, -1.95, 0.2, 0.9],
+        [3.95, -2.7, 0, 0.1],
       ],
-      0.132,
-      5,
+      p.white,
       p.steel
     );
-    side.addBox(1.075, 1.6, 2.48, 0.07, 1.01, 0.11, p.glass);
-    side.addBox(1.14, 2.131, 2.43, 0.2, 0.059, 0.21, p.strobe);
-    // Low mast on the opposite diagonal from the high rear communications array.
-    aerial(side, p, 2.21, 0.2, 2.39, 1.06);
-    side.addPrism(2.21, 0.39, 2.39, 4, 0.12, 0.34, 0.38, p.steel);
-    mirror(body, side);
-    roof(
-      body,
-      [
-        [0, 2.48, 2.38],
-        [-0.74, 2.7, 0.08],
-        [0, 2.74, -2.8],
-        [0.74, 2.7, 0.08],
-      ],
-      [0, 3, -0.17],
-      0.21,
-      p.white,
-      p.steel,
-      p.carbon
-    );
-    rib(
-      body,
-      [
-        [2.8, -1.17, 0.2, 1.6],
-        [3.55, -1.89, 0.12, 0.54],
-        [3.84, -2.28, 0.08, 0.21],
-      ],
-      p.white,
-      p.steel,
-      p.team
-    );
-    body.addBox(0, 2.84, 0.36, 0.41, 0.17, 1.04, { ...p.glass, rot: [0.21, 0, 0] });
-    body.addBox(0, 2.94, 0.35, 0.19, 0.041, 0.68, { ...p.flow, rot: [0.21, 0, 0] });
-    body.addBox(0, 1.19, -1.71, 2.63, 1.95, 0.28, p.glass);
+    gem(body, p.cyanGlass, [0, 2.84, -0.42], [0, 2.8, 1.3], 0.27, { squash: 0.8, belly: 0.4, spin: Math.PI / 6 });
+    body.addBox(0, 1.19, -1.71, 2.63, 1.95, 0.28, p.slate);
     for (let i = 0; i < 7; i++) body.addBox(0, 0.4 + 0.24 * i, -1.55, 2.28, 0.12, 0.07, p.cyan);
     const lift = part('podLift', 0, 0.73, 0.78);
-    lift.addPrism(0, -0.18, 0, 8, 0.81, 0.73, 0.48, p.slate);
-    lift.addPrism(0, 0.09, 0, 8, 0.72, 0.78, 0.1, p.cyan);
+    lift.addPrism(0, -0.18, 0, 8, 0.85, 0.73, 0.48, p.white);
+    lift.addPrism(0, 0.08, 0, 8, 0.7, 0.78, 0.1, p.cyan);
     const droid = part('workDroid', 0, 0.14, 0, 'podLift');
     for (const s of sides) {
       droid.addBox(s * 0.18, 0.22, 0, 0.16, 0.44, 0.22, p.slate);
       droid.addBox(s * 0.32, 0.69, 0.18, 0.14, 0.2, 0.49, p.team);
       const joint = new MeshBuilder();
       servo(joint, p);
-      body.addPrism(s * 1.15, 1.08, 0.41, 6, 0.14, 0.24, 1.74, p.steel);
+      body.addPrism(s * 1.15, 1.08, 0.41, 6, 0.14, 0.24, 1.74, p.white);
       part(s < 0 ? 'fabArmL' : 'fabArmR', s * 1.15, 1.95, 0.41).merge(joint, {
         rot: [0, -quarter, 0],
         scale: [1.18, 0.71, 0.81],
       });
     }
     droid.addPrism(0, 0.64, 0, 4, 0.32, 0.48, 0.53, p.white);
-    droid.addBox(0, 0.79, 0.261, 0.36, 0.14, 0.08, p.glass);
+    droid.addBox(0, 0.79, 0.261, 0.36, 0.14, 0.08, p.slate);
     droid.addBox(0, 0.79, 0.315, 0.22, 0.056, 0.033, p.cyan);
     const gate = part('musterGate', 0, 1.22, 2.48);
-    gate.addBox(0, 0.16, 0, 2.15, 0.32, 0.13, p.carbon);
-    gate.addBox(0, 0.27, 0.079, 1.94, 0.082, 0.04, p.flow);
+    gate.addBeveledBox(0, 0.16, 0, 2.15, 0.34, 0.16, 0.05, p.team);
+    gate.addBox(0, 0.2, 0.09, 1.9, 0.09, 0.04, p.flow);
     return finish();
   }
 
@@ -288,26 +254,55 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
     const { body, part, finish } = structure(ctx, p, 'helipad', 4, 3);
     // A genuine open well leaves room for the elevator to descend into the deck.
     const deck = new MeshBuilder();
-    ring(deck, 2.66, 0.82, 1.32, p.deck, 8, 0.62);
-    ring(deck, 2.49, 0.842, 0.077, p.cyan, 8);
-    ring(deck, 1.42, 0.847, 0.1, p.gold, 8);
+    ring(deck, 2.62, 0.62, 0.1, p.slate, 8, 0.44);
+    ring(deck, 2.72, 0.82, 0.34, p.bone, 8, 0.22);
+    ring(deck, 2.38, 0.82, 1.06, p.slate, 8);
+    ring(deck, 2.32, 0.836, 0.09, p.cyan, 8);
+    ring(deck, 1.48, 0.842, 0.18, p.gold, 8);
     ring(deck, 1.33, 0.83, 0.028, p.ink, 8);
+    // An eight-pointed landing star, half in team colour.
     for (let i = 0; i < 8; i++) {
-      const spoke = new MeshBuilder();
-      paint(spoke, 0, 0.843, 1.8, 0.085, 0.42, p.flow);
-      paint(spoke, 0, 0.838, 2.14, 0.036, 0.21, p.gold);
-      for (let j = 0; j < 3; j++) {
-        spoke.addBox((j - 1) * 0.28, 0.862, 1.267, 0.128, 0.028, 0.123, { ...p.ink, rot: [0, -0.54, 0] });
-      }
-      deck.merge(spoke, 0, 0, 0, 0, (i * Math.PI) / 4);
+      const ray = new MeshBuilder();
+      ray.addTriangle(
+        [-0.42, 0.838, 1.52],
+        [0.42, 0.838, 1.52],
+        [0, 0.838, 2.2],
+        null,
+        null,
+        null,
+        i % 2 ? p.white : p.team,
+        [0, 1, 0]
+      );
+      deck.merge(ray, 0, 0, 0, 0, (i * Math.PI) / 4);
     }
     body.merge(deck, { scale: [1.13, 1, 1] });
+    // Four landing blades open round the deck like a flower and frame an arriving aircraft.
+    const petal = new MeshBuilder();
+    tusk(
+      petal,
+      [
+        [0.2, 0.1, 0.92, 0.6],
+        [0.9, 0.32, 0.82, 0.42],
+        [1.7, 0.42, 0.5, 0.26],
+        [2.4, 0.2, 0, 0.06],
+      ],
+      p.team,
+      p.white,
+      p.cyan
+    );
+    for (const s of sides)
+      for (const t of sides)
+        body.merge(petal, {
+          pos: [s * 2.92, 0, t * 1.98],
+          rot: [0, Math.atan2(s, t * 0.8), 0],
+          scale: t > 0 ? [0.86, 0.62, 0.86] : 1,
+        });
     for (const s of sides) {
-      body.addPrism(3.19 * s, 0.39, 0.05, 8, 0.36, 0.49, 0.4, p.slate);
+      body.addPrism(3.3 * s, 0.39, 0.05, 8, 0.36, 0.5, 0.4, p.white);
       body.addPipe(
         [
-          [s * 3.19, 0.53, 0.05],
-          [s * 2.82, 1, -0.71],
+          [s * 3.3, 0.53, 0.05],
+          [s * 2.9, 1.02, -0.66],
           [s * 2.02, 1.1, -1.29],
         ],
         0.16,
@@ -320,38 +315,24 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
         rot: [0, -quarter, 0],
         scale: [1.69, 1.29, 1],
       });
-      aerial(body, p, s * 2.72, 0.2, -1.94, 1.13);
-      body.addBeveledBox(s * 2.71, 0.4, 1.81, 0.56, 0.4, 0.62, 0.08, p.steel);
-      paint(body, s * 2.71, 0.611, 1.81, 0.31, 0.3, p.team);
-      body.addPipe(
-        [
-          [s * 3.24, 0.44, 0.19],
-          [s * 3.27, 0.28, 1.23],
-          [s * 2.76, 0.28, 1.64],
-        ],
-        0.061,
-        5,
-        p.ink
-      );
     }
     const base = new MeshBuilder();
     servo(base, p);
-    body.addPrism(0, 1.02, -2.16, 8, 0.23, 0.36, 0.42, p.steel);
+    body.addPrism(0, 1.02, -2.16, 8, 0.26, 0.4, 0.42, p.white);
     part('crane', 0, 1.26, -2.16).merge(base, 0, 0, 0, 0, -quarter);
-    const radar = part('radar', -2.72, 1.28, -1.94);
-    radar.addBox(0, 0, 0, 0.46, 0.073, 0.084, p.white);
-    radar.addBox(0.2, 0, 0, 0.082, 0.086, 0.088, p.beacon);
+    aerial(body, p, -2.2, 0.2, -2.36, 1.08);
+    const radar = part('radar', -2.2, 1.28, -2.36);
+    radar.addBeveledBox(0, 0, 0, 0.54, 0.12, 0.13, 0.03, p.white);
+    radar.addBox(0.2, 0, 0, 0.09, 0.13, 0.14, p.beacon);
     const lift = part('liftDeck', 0, 0.825);
-    lift.addPrism(0, -0.14, 0, 8, 1.27, 1.26, 0.27, { ...p.carbon, angleOffset: Math.PI / 8, aspectX: 1.13 });
-    ring(lift, 1.12, 0.015, 0.054, p.steel, 8, 0, true);
-    ring(lift, 0.93, 0.019, 0.085, p.ink, 8);
-    ring(lift, 0.82, 0.022, 0.018, p.gold, 8);
+    lift.addPrism(0, -0.14, 0, 8, 1.27, 1.26, 0.27, { ...p.deck, angleOffset: Math.PI / 8, aspectX: 1.13 });
+    ring(lift, 1.12, 0.015, 0.1, p.white, 8);
+    ring(lift, 0.9, 0.019, 0.08, p.cyan, 8, 0, true);
     for (const s of sides) {
-      paint(lift, s * 0.413, 0.021, 0, 0.17, 1.13, p.slate);
-      for (let i = 0; i < 4; i++) paint(lift, s * 0.413, 0.039, (i - 1.5) * 0.268, 0.123, 0.129, p.ink);
-      paint(lift, s * 0.197, 0.024, 0, 0.026, 1.49, p.steel);
-      paint(lift, s * 0.182, 0.045, s * 0.56, 0.067, 0.18, p.strobe);
+      paint(lift, s * 0.34, 0.024, 0, 0.15, 1.06, p.gold);
+      paint(lift, s * 0.34, 0.034, s * 0.6, 0.15, 0.14, p.strobe);
     }
+    paint(lift, 0, 0.024, 0, 0.54, 0.15, p.gold);
     const air = part('workAir', 0, 0.065, 0, 'liftDeck');
     roof(
       air,
@@ -367,9 +348,9 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
       0.093,
       p.white,
       p.steel,
-      p.carbon
+      p.slate
     );
-    air.addBox(0, 0.403, 0.16, 0.27, 0.15, 0.61, p.glass);
+    air.addBox(0, 0.403, 0.16, 0.27, 0.15, 0.61, p.cyanGlass.mid);
     for (const s of sides) air.addPrism(s * 0.49, 0.167, -0.42, 6, 0.112, 0.147, 0.52, { ...p.team, axis: 'z' });
     return finish();
   }
@@ -377,8 +358,8 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
   function repairbay() {
     const { body, part, finish } = structure(ctx, p, 'repairbay', 4, 3);
     guideway(body, p, 2.52, -2.84, 2.84);
-    body.addPrism(0, 0.37, 0, 8, 1.27, 1.14, 0.32, { ...p.slate, aspectZ: 1.36 });
-    body.addPrism(0, 0.59, 0, 8, 1.03, 1.21, 0.12, { ...p.glass, aspectZ: 1.33 });
+    body.addPrism(0, 0.37, 0, 8, 1.27, 1.14, 0.32, { ...p.white, aspectZ: 1.36 });
+    body.addPrism(0, 0.59, 0, 8, 1.03, 1.21, 0.12, { ...p.cyanGlass.deep, aspectZ: 1.33 });
     for (let i = 0; i < 9; i++) paint(body, 0, 0.659, (i - 4) * 0.257, 1.58, 0.134, p.flow);
     for (const s of sides) {
       const rail = new MeshBuilder();
@@ -396,44 +377,31 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
       body.merge(rail, { scale: [s, 1, 1] });
       for (const t of sides) {
         const pylon = new MeshBuilder();
-        rib(
+        // Four bone arms reach in over the cradle and carry the crane rails.
+        tusk(
           pylon,
           [
-            [0.2, 2.93, 0.89, 0.96],
-            [1.28, 2.99, 0.69, 0.69],
-            [2.55, 2.52, 0.54, 0.58],
-            [2.8, 2.49, 0.54, 0.54],
+            [0.2, 3.1, 1.06, 1.0],
+            [1.2, 3.22, 0.9, 0.78],
+            [2.2, 2.92, 0.7, 0.58],
+            [2.86, 2.3, 0.5, 0.44],
           ],
           p.white,
           p.steel,
-          p.team,
-          p.cyan
+          p.team
         );
-        rib(
-          pylon,
-          [
-            [0.2, 3.51, 0.31, 0.49],
-            [1.25, 3.24, 0.26, 0.21],
-          ],
-          p.slate,
-          p.carbon
-        );
-        paint(pylon, 0, 2.82, 2.49, 0.37, 0.36, p.cyan);
+        gem(pylon, p.cyanGlass, [0, 2.66, 2.62], [0, 3.36, 2.42], 0.2);
         body.merge(pylon, 0, 0, t * 1.93, 0, s * quarter);
       }
-      body.addBox(0, 2.55, 1.93 * s, 5.14, 0.24, 0.29, p.carbon);
-      body.addBox(0, 2.55, 2.08 * s, 4.55, 0.093, 0.025, p.steel);
-      for (let i = 0; i < 12; i++) {
-        const x = (i - 5.5) * 0.37;
-        body.addBox(x, 2.54, 2.104 * s, 0.065, 0.294, 0.05, { ...p.steel, rot: [0, 0, i % 2 ? 0.86 : -0.86] });
-        paint(body, x, 2.682, 1.93 * s, 0.237, 0.16, p.slate);
-      }
-      body.addBox(0, 2.56, 1.94 * s, 0.64, 0.45, 0.58, p.white);
+      body.addBeveledBox(0, 2.55, 1.93 * s, 4.9, 0.26, 0.32, 0.07, p.white);
+      body.addBox(0, 2.55, 2.1 * s, 4.2, 0.08, 0.03, p.flow);
+      for (const x of [-1.6, -0.8, 0.8, 1.6]) body.addBox(x, 2.69, 1.93 * s, 0.4, 0.03, 0.2, p.team);
+      body.addBeveledBox(0, 2.56, 1.94 * s, 0.72, 0.5, 0.62, 0.1, p.gold);
       body.addBox(0, 2.53, 2.245 * s, 0.36, 0.18, 0.041, p.cyan);
       body.addBox(s * 2.56, 2.46, 0, 0.068, 0.067, 3.54, p.cyan);
-      body.addBox(s * 3.05, 0.39, 0, 0.36, 0.37, 3.91, p.carbon);
-      body.addBox(s * 3.05, 0.54, 0.18, 0.69, 0.52, 0.61, p.white);
-      paint(body, s * 3.05, 0.816, 0.18, 0.36, 0.29, p.flow);
+      body.addBox(s * 3.05, 0.36, 0, 0.36, 0.32, 3.1, p.slate);
+      body.addBeveledBox(s * 3.05, 0.54, 0.18, 0.74, 0.56, 0.66, 0.1, p.white);
+      paint(body, s * 3.05, 0.83, 0.18, 0.36, 0.29, p.flow);
       body.addPipe(
         [
           [3.08 * s, 0.53, 0.22],
@@ -456,12 +424,11 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
         5,
         p.gold
       );
-      body.addBox(3.05 * s, 0.57, -0.673, 0.57, 0.73, 0.48, p.slate);
-      body.addBox(3.05 * s, 0.941, -0.673, 0.43, 0.053, 0.31, p.team);
-      for (let i = 0; i < 3; i++) body.addBox(3.05 * s, 0.52 + i * 0.119, -0.424, 0.42, 0.048, 0.037, p.cyan);
+      body.addBeveledBox(3.05 * s, 0.57, -0.673, 0.62, 0.73, 0.54, 0.08, p.team);
+      for (let i = 0; i < 3; i++) body.addBox(3.05 * s, 0.52 + i * 0.119, -0.39, 0.42, 0.06, 0.04, p.cyan);
     }
-    body.addBox(0, 2.56, 0, 0.34, 0.29, 3.84, p.ink);
-    body.addBox(0, 2.72, 0, 0.14, 0.06, 3.72, p.steel);
+    body.addBeveledBox(0, 2.6, 0, 0.42, 0.3, 3.7, 0.09, p.team);
+    body.addBox(0, 2.77, 0, 0.12, 0.04, 2.9, p.cyan);
     for (let i = 0; i < 6; i++) {
       const drone = part('droneSlot' + i, i % 2 ? 0.58 : -0.58, 2.2, Math.floor(i / 2) - 1);
       drone.addPrism(0, 0, 0, 4, 0.17, 0.31, 0.16, { ...p.white, aspectZ: 1.6 });
@@ -490,7 +457,8 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
     const { body, part, finish } = structure(ctx, p, 'launchpad', 4, 4);
     const top = LAUNCHPAD_STACK.mountY / LAUNCHPAD_STACK.padScaleY;
     dais(body, p, 3.39, top);
-    ring(body, 1.09, top + 0.019, 0.113, p.ink, 12);
+    disc(body, 1.5, top + 0.018, p.slate);
+    ring(body, 1.5, top + 0.024, 0.12, p.gold, 8);
     ring(body, 0.978, top + 0.023, 0.061, p.cyan, 12, 0, true);
     body.addBox(0, top + 0.022, 1.82, 0.82, 0.04, 3.78, p.ink);
     for (let i = 0; i < 15; i++)
@@ -501,31 +469,35 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
         rib(
           body,
           [
-            [0.2, 2.65, 0.236, 1.58, x],
-            [0.64, 2.31, 0.221, 0.92, x],
+            [0.2, 2.65, 0.26, 1.58, x],
+            [0.66, 2.31, 0.24, 0.92, x],
           ],
-          p.steel,
-          p.slate
+          p.white,
+          p.steel
         );
-        paint(body, x, 0.651, 2.31, 0.095, 0.77, p.carbon);
+        paint(body, x, 0.68, 2.31, 0.1, 0.7, p.team);
       }
       for (let i = 0; i < 5; i++) paint(body, s * 1.94, top + 0.022, 0.411 + i * 0.122, 0.64, 0.068, p.ink);
-      body.addBox(2.32 * s, 0.582, -1.64, 0.73, 0.295, 0.71, p.slate);
-      paint(body, 2.32 * s, 0.742, -1.48, 0.49, 0.081, p.cyan);
+      body.addBeveledBox(2.32 * s, 0.582, -1.64, 0.8, 0.36, 0.78, 0.1, p.white);
+      paint(body, 2.32 * s, 0.77, -1.42, 0.49, 0.09, p.cyan);
       body.addBox(s * 0.44, top + 0.074, 1.81, 0.14, 0.16, 3.78, p.steel);
       paint(body, 0.29 * s, top + 0.05, 1.81, 0.045, 3.73, p.gold);
       const mast = new MeshBuilder();
-      rib(
+      // The twin towers are two great curved bones, lit from the cleft between them.
+      tusk(
         mast,
         [
-          [0.21, -2.11, 1.16, 2.49, 0.79],
-          [1.59, -2.39, 0.91, 1.51, 0.69],
-          [6.99, -2.43, 0.57, 0.94, 0.48],
-          [7.71, -2.65, 0.42, 0.52, 0.42],
+          [0.21, -2.2, 1.3, 2.3, 0.82],
+          [1.7, -2.42, 1.08, 1.5, 0.72],
+          [4.4, -2.46, 0.86, 1.14, 0.6],
+          [6.9, -2.44, 0.6, 0.86, 0.5],
+          [7.75, -2.66, 0.3, 0.5, 0.44],
         ],
-        p.slate,
-        p.carbon,
-        p.flow
+        p.white,
+        p.steel,
+        p.team,
+        2,
+        0.5
       );
       mast.addPipe(
         [
@@ -541,12 +513,12 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
       rib(
         mast,
         [
-          [0.26, -2.33, 0.64, 1.36, 1.59],
-          [1.26, -2.27, 0.41, 0.74, 1.29],
+          [0.26, -2.33, 0.74, 1.4, 1.6],
+          [1.0, -2.3, 0.6, 1.0, 1.45],
+          [1.7, -2.3, 0.3, 0.5, 1.2],
         ],
-        p.white,
-        p.steel,
-        p.team
+        p.team,
+        p.steel
       );
       // Three-pin braces pick up the narrow guide towers from outside the launch corridor.
       mast.addPipe(
@@ -556,9 +528,9 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
           [2.12, 3.01, -2.3],
           [0.96, 3.47, -2.43],
         ],
-        0.131,
+        0.15,
         6,
-        p.steel
+        p.white
       );
       for (const [x, y, z] of [
         [2.25, 0.41, -1.72],
@@ -566,20 +538,19 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
         [2.12, 3.01, -2.3],
         [0.96, 3.47, -2.43],
       ]) {
-        mast.addPrism(x, y, z, 8, 0.226, 0.226, 0.33, { ...p.carbon, axis: 'z' });
-        mast.addPrism(x, y, z, 8, 0.127, 0.127, 0.36, { ...p.steel, axis: 'z' });
+        mast.addPrism(x, y, z, 8, 0.25, 0.25, 0.34, { ...p.gold, axis: 'z' });
       }
       body.merge(mast, { scale: [s, 1, 1] });
       const arm = part(s < 0 ? 'chopstickL' : 'chopstickR', s * 0.58, 0, 0.25, 'catchCarriage');
-      arm.addBox(0, 0, 0.97, 0.211, 0.23, 1.98, p.steel);
+      arm.addBeveledBox(0, 0, 0.97, 0.24, 0.26, 1.98, 0.05, p.white);
       arm.addBox(-s * 0.098, 0.064, 0.94, 0.05, 0.12, 1.81, p.flow);
       arm.addBox(0, 0, 1.88, 0.27, 0.29, 0.39, p.team);
     }
-    for (let i = 0; i < 18; i++) body.addBox(0, 1.29 + i * 0.311, -2.19, 0.48, 0.11, 0.185, i % 3 ? p.steel : p.flow);
+    for (let i = 0; i < 18; i++) body.addBox(0, 1.29 + i * 0.311, -2.19, 0.48, 0.11, 0.185, i % 3 ? p.gold : p.flow);
     halo(part('driveRotor', 0, 6.14, -2.39), p, 1.23);
     const carriage = part('catchCarriage', 0, LAUNCHPAD_STACK.carriagePivotY, -2.05);
-    carriage.addBox(0, 0, 0.13, 1.59, 0.48, 0.54, p.carbon);
-    carriage.addBox(0, 0.042, 0.405, 1.43, 0.098, 0.036, p.cyan);
+    carriage.addBeveledBox(0, 0, 0.13, 1.62, 0.5, 0.56, 0.1, p.team);
+    carriage.addBox(0, 0.02, 0.42, 1.3, 0.11, 0.036, p.cyan);
     const weld = part('weldRing', 0, top);
     halo(weld, p, 1.12);
     for (let i = 0; i < 4; i++)
@@ -591,9 +562,9 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
         [0.68, 0.42, 0.44],
         [0.05, 0.42, 1.5],
       ],
-      0.128,
+      0.14,
       6,
-      p.steel
+      p.white
     );
     crane.addBox(0.05, 0.31, 1.5, 0.44, 0.27, 0.43, p.team);
     crane.addBox(0.05, 0.169, 1.5, 0.27, 0.06, 0.29, p.cyan);
@@ -604,9 +575,9 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
         [-0.23, 0.18, 0.59],
         [0.24, 0.19, 1.52],
       ],
-      0.133,
+      0.14,
       6,
-      p.steel
+      p.white
     );
     arm.addBox(0.24, 0.19, 1.52, 0.19, 0.21, 0.26, p.cyan);
     return finish();

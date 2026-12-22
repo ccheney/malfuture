@@ -362,7 +362,11 @@ export function aerial(m: MeshBuilder, p: Palette, x: number, base: number, z: n
 export function hangar(m: MeshBuilder, p: Palette, ceramic: boolean) {
   const half = new MeshBuilder();
   // Recessed, luminous pressure door and folded Y-shaped supports.
-  half.addBox(0.85, 1.22, -1.91, 1.7, 2.03, 0.44, p.ink);
+  half.addBox(0.85, 1.22, -1.91, 1.7, 2.03, 0.44, p.steel);
+  for (const x of [0.34, 1.06]) {
+    half.addBeveledBox(x, 1.2, -2.15, 0.52, 1.7, 0.14, 0.05, p.team);
+    half.addBox(x, 1.72, -2.23, 0.32, 0.3, 0.03, p.cyan);
+  }
   half.addBox(0.77, 1.14, -1.66, 1.54, 1.77, 0.08, p.cyanGlass.deep);
   for (let i = 0; i < 6; i++) {
     half.addBox(0.71, 0.46 + i * 0.25, -1.61, 1.42, 0.17, 0.032, i === 3 ? p.ice : p.cyan);
