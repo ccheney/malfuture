@@ -363,7 +363,7 @@ export function hangar(m: MeshBuilder, p: Palette, ceramic: boolean) {
   const half = new MeshBuilder();
   // Recessed, luminous pressure door and folded Y-shaped supports.
   half.addBox(0.85, 1.22, -1.91, 1.7, 2.03, 0.44, p.ink);
-  half.addBox(0.77, 1.14, -1.66, 1.54, 1.77, 0.08, p.glass);
+  half.addBox(0.77, 1.14, -1.66, 1.54, 1.77, 0.08, p.cyanGlass.deep);
   for (let i = 0; i < 6; i++) {
     half.addBox(0.71, 0.46 + i * 0.25, -1.61, 1.42, 0.17, 0.032, i === 3 ? p.ice : p.cyan);
   }
@@ -376,9 +376,9 @@ export function hangar(m: MeshBuilder, p: Palette, ceramic: boolean) {
       [2.46, -0.81, 0.67, 1.95, 1.35],
     ],
     p.white,
-    p.carbon,
+    p.steel,
     p.team,
-    p.blue
+    p.cyan
   );
   rib(
     half,
@@ -404,9 +404,9 @@ export function hangar(m: MeshBuilder, p: Palette, ceramic: boolean) {
     ],
     [2.05, 2.72, -0.84],
     0.21,
-    ceramic ? p.white : p.slate,
-    ceramic ? p.steel : p.carbon,
-    p.ink
+    ceramic ? p.white : p.team,
+    ceramic ? p.steel : p.team,
+    p.slate
   );
   // Forward ceramic edge, transponder and swept paint.
   wing.addQuad([2.12, 2.41, 0.49], [3.71, 2.57, -0.96], [3.69, 2.42, -0.96], [2.12, 2.27, 0.49], p.white, [1, 0, 1]);
@@ -446,8 +446,8 @@ export function hangar(m: MeshBuilder, p: Palette, ceramic: boolean) {
         [0.7, 2.49, 0.41, 1.08],
         [1.06, 2.21, 0.41, 0.71],
       ],
+      p.white,
       p.steel,
-      p.carbon,
       p.cyan
     );
     half.merge(bank, 0, 0, -1.32 + i * 0.59, 0, quarter);
@@ -465,12 +465,12 @@ export function hangar(m: MeshBuilder, p: Palette, ceramic: boolean) {
     ],
     [0, 2.92, -0.48],
     0.36,
-    p.slate,
-    p.carbon,
-    p.ink
+    ceramic ? p.team : p.white,
+    ceramic ? p.team : p.white,
+    p.slate
   );
   m.addBox(0, 2.2, 1.548, 0.56, 0.105, 0.048, p.cyan);
-  m.addQuad([-0.25, 2.48, 1.19], [0.25, 2.48, 1.19], [0.4, 2.8, 0.12], [-0.4, 2.8, 0.12], p.glass, up);
+  m.addQuad([-0.25, 2.48, 1.19], [0.25, 2.48, 1.19], [0.4, 2.8, 0.12], [-0.4, 2.8, 0.12], p.cyanGlass.mid, up);
   for (const s of sides) m.addBox(0.29 * s, 2.63, 0.68, 0.052, 0.053, 0.71, { ...p.cyan, rot: [0.29, -0.12 * s, 0] });
 }
 
@@ -480,7 +480,7 @@ export function guideway(m: MeshBuilder, p: Palette, width: number, start: numbe
   paint(m, 0, 0.218, z, width, d, p.deck);
   for (const sign of sides) {
     paint(m, sign * width * 0.49, 0.229, z, 0.056, d, p.gold);
-    paint(m, sign * width * 0.41, 0.232, z, 0.081, d, p.ink);
+    paint(m, sign * width * 0.41, 0.232, z, 0.081, d, p.shadow);
     for (let i = 0; i < 5; i++)
       paint(m, sign * width * 0.41, 0.242, start + (d * (i + 0.5)) / 5, 0.064, d * 0.084, p.strobe);
   }
@@ -498,14 +498,13 @@ export function servo(m: MeshBuilder, p: Palette) {
     const a = points[i],
       b = points[i + 1];
     const r = [0.22, 0.196, 0.15, 0.086][i];
-    m.addCylinder(...a, r, r, 0.31, 8, { ...p.ink, axis: 'z' });
-    m.addCylinder(...a, r * 0.74, r * 0.74, 0.34, 8, { ...p.steel, axis: 'z' });
-    m.addCylinder(...a, r * 0.44, r * 0.44, 0.36, 6, { ...p.blue, axis: 'z' });
+    m.addCylinder(...a, r, r, 0.31, 8, { ...p.gold, axis: 'z' });
+    m.addCylinder(...a, r * 0.6, r * 0.6, 0.35, 6, { ...p.team, axis: 'z' });
     if (!b) continue;
     const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
     const rot: [number, number, number] = [0, 0, Math.atan2(a[0] - b[0], b[1] - a[1])];
-    m.addBox((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0, r * 1.38, length, r * 1.13, { ...p.steel, rot });
-    m.addBox((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0, r * 0.55, length * 0.65, r * 1.3, { ...p.carbon, rot });
+    m.addBox((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0, r * 1.38, length, r * 1.13, { ...p.white, rot });
+    m.addBox((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 0, r * 0.55, length * 0.65, r * 1.3, { ...p.slate, rot });
   }
   m.addPipe(
     [
