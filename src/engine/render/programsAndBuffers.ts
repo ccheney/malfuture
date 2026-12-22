@@ -787,6 +787,7 @@ export interface RenderableItem {
 }
 
 export interface CameraLike {
+  hatchTexture?: WebGLTexture | null;
   targetX?: number;
   targetZ?: number;
   height?: number;

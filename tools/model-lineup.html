@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>MALFUTURE model lineup</title>
+    <style>
+      body { margin: 0; background: #111; }
+      canvas { display: block; }
+    </style>
+  </head>
+  <body>
+    <canvas id="stage"></canvas>
+    <script type="module">
+      const stage = document.querySelector('#stage');
+      stage.width = innerWidth;
+      stage.height = innerHeight;
+      if (import.meta.env.DEV) await import('/src/dev/lineup.ts');
+    </script>
+  </body>
+</html>

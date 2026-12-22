@@ -1,0 +1,98 @@
+#!/usr/bin/env node
+/**
+ * Dev-only close-ups of every faction's units and buildings, for comparing art before and after a change.
+ *
+ *   node tools/capture-model-lineup.mjs --out /tmp/lineup-before
+ *   node tools/capture-model-lineup.mjs --out /tmp/x --factions chitin --kinds units --tod 0.85
+ *   node tools/capture-model-lineup.mjs --out /tmp/x --shot '{"name":"tank","types":["tank"],"height":9}'
+ *   node tools/capture-model-lineup.mjs --out /tmp/x --sheet
+ *
+ * Never commit the images.
+ */
+import fs from 'node:fs/promises';
+import path from 'node:path';
+import {
+  cleanupSessionResources,
+  findChromeBinary,
+  getFreePort,
+  launchChromeCdp,
+  parseCliArgs,
+  runToolMain,
+  startViteDevServer,
+} from './cdp-browser.mjs';
+
+const list = (value) => value.split(',').map((s) => s.trim()).filter(Boolean);
+
+async function main() {
+  const opts = parseCliArgs(
+    process.argv.slice(2),
+    {
+      out: '.review-screenshots/lineup',
+      factions: ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'],
+      kinds: ['units', 'buildings'],
+      tod: [0.35],
+      map: 'rustbasin',
+      shots: [],
+      sheet: false,
+      width: 1600,
+      height: 900,
+      url: null,
+    },
+    (arg, next, o) => {
+      if (arg === '--out') o.out = next();
+      else if (arg === '--factions') o.factions = list(next());
+      else if (arg === '--kinds') o.kinds = list(next());
+      else if (arg === '--tod') o.tod = list(next()).map(Number);
+      else if (arg === '--sheet') o.sheet = true;
+      else if (arg === '--map') o.map = next();
+      else if (arg === '--shot') o.shots.push(JSON.parse(next()));
+      else if (arg === '--width') o.width = Number(next());
+      else if (arg === '--height') o.height = Number(next());
+      else if (arg === '--url') o.url = next();
+      else return false;
+      return true;
+    }
+  );
+  const chrome = findChromeBinary(null);
+  if (!chrome) throw new Error('Could not find Chrome. Set CHROME_BIN.');
+  const shots = opts.shots.length
+    ? opts.shots
+    : opts.factions.flatMap((faction) =>
+        opts.kinds.flatMap((kind) =>
+          (opts.sheet ? ['sheet'] : opts.tod).map((tod) => ({
+            name: `${faction}-${kind}-${tod}`,
+            faction,
+            kind,
+            tod,
+            height: kind === 'units' ? 26 : 62,
+          }))
+        )
+      );
+  let server = null;
+  let session = null;
+  try {
+    if (!opts.url) server = await startViteDevServer(await getFreePort());
+    session = await launchChromeCdp(chrome, opts.width, opts.height, 'malfuture-lineup-chrome-');
+    const { cdp } = session;
+    await cdp.send('Page.navigate', { url: `${opts.url ?? server.url}/tools/model-lineup.html` });
+    const deadline = Date.now() + 90_000;
+    while (!(await cdp.eval('typeof window.lineup === "function"').catch(() => false))) {
+      if (Date.now() > deadline) throw new Error('The lineup page did not load.');
+      await new Promise((r) => setTimeout(r, 200));
+    }
+    await fs.mkdir(opts.out, { recursive: true });
+    for (const { name, ...shot } of shots) {
+      const result = await cdp.eval(`(async () => {
+        await new Promise((r) => requestAnimationFrame(r));
+        const result = window.${opts.sheet ? 'sheet' : 'lineup'}(${JSON.stringify({ map: opts.map, ...shot })});
+        return { url: document.querySelector('#stage').toDataURL('image/png'), ...result };
+      })()`);
+      await fs.writeFile(path.join(opts.out, name + '.png'), Buffer.from(result.url.split(',')[1], 'base64'));
+      console.log(name, result.types.length, result.missing.length ? 'missing ' + result.missing.join(' ') : '');
+    }
+  } finally {
+    await cleanupSessionResources(session, server);
+  }
+}
+
+runToolMain(main);
