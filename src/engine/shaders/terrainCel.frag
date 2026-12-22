@@ -208,8 +208,8 @@ void main() {
   vec3 marshCol = isSolarpunk ? vec3(0.275, 0.447, 0.333) : vec3(0.225, 0.385, 0.290);
   vec3 mossTint = isSolarpunk ? vec3(0.369, 0.541, 0.361) : vec3(0.345, 0.530, 0.255);
   float scorch = mix(0.42, 1.0, craterDarken);
-  vec3 concreteCol = (isSolarpunk ? vec3(0.660, 0.612, 0.505) : vec3(0.382, 0.406, 0.446)) * scorch;
-  vec3 asphaltCol = (isSolarpunk ? vec3(0.575, 0.525, 0.425) : vec3(0.178, 0.191, 0.220)) * scorch;
+  vec3 concreteCol = (isSolarpunk ? vec3(0.680, 0.565, 0.470) : vec3(0.382, 0.406, 0.446)) * scorch;
+  vec3 asphaltCol = (isSolarpunk ? vec3(0.615, 0.565, 0.450) : vec3(0.178, 0.191, 0.220)) * scorch;
 
   vec3 landAlbedo = gradeGround(vColor, sol);
   landAlbedo = mix(landAlbedo, marshCol * mix(0.45, 1.0, craterDarken), marshMask * 0.78);
