@@ -112,6 +112,7 @@ export function maw(ctx: Context) {
   const { head, throat } = bug.head(0.775, 0.021, [0, 0.253, 0.279]);
   head.carapace(0, 0.06, -0.16, 0.46, 0.4, 0.5, { n: 14, lip: 0.08 });
   head.orb(0, 0.33, -0.52, 0.2, 0.18, 0.22, C.acid, C.lime, C.gleam, 8);
+  for (const s of sides) head.horn([s * 0.28, 0.32, -0.3], [s * 0.42, 0.62, -0.42], [s * 0.34, 0.88, -0.78], 0.14);
   // The bolt lies naked in the channel between the antlers.
   throat.stem(
     [
