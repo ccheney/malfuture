@@ -114,6 +114,13 @@ export const EFFECT_SCENES: Record<string, EffectScene> = {
   tankFlame: death('tank', 'flame'),
   flamer: death('flamer', 'missile'),
   empwalker: death('empwalker', 'shell'),
+  deaths: {
+    span: 40,
+    setup: ({ sim, unit }) => {
+      const doomed = FACTION_ORDER.map((_, team) => unit(team, 'tank', (team - 2) * 8, 0));
+      return () => doomed.forEach((u) => sim.killUnit(u, null, 'shell'));
+    },
+  },
   harvester: {
     span: 13,
     setup: ({ sim, unit, enemy }) => {

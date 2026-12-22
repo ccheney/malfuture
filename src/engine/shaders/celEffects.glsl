@@ -2,10 +2,21 @@
 // screen pixels, keeping the ink fine even on a close-up or a high-DPI display.
 const vec3 FX_INK = vec3(0.045, 0.033, 0.062);
 const vec3 FX_WHITE = vec3(1.13, 1.06, 0.83);
+const vec3 FX_SOOT = vec3(0.19, 0.19, 0.25);
+
+// Size of one screen pixel in [-1, 1] card units. Each main() sets it before its first branch:
+// Metal has crashed on screen derivatives taken inside the per-mode branches.
+vec2 gPx = vec2(0.02);
 
 vec3 celSoot(float light, float w) {
   vec3 soot = mix(vec3(0.075,0.075,0.118), vec3(0.18,0.19,0.25), smoothstep(0.31-w,0.31+w,light));
   return mix(soot, vec3(0.34,0.36,0.43), smoothstep(0.62-w,0.62+w,light));
+}
+
+// Three flat planes of smoke around one mid tone.
+vec3 celSmoke(vec3 mid, float light, float w) {
+  vec3 tone = mix(mid*0.46, mid, smoothstep(0.3-w,0.3+w,light));
+  return mix(tone, mid*1.5+0.05, smoothstep(0.61-w,0.61+w,light));
 }
 
 vec3 celFlame(vec3 tint, float heat, float v, vec3 soot) {

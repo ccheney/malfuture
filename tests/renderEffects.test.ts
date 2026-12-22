@@ -1540,10 +1540,11 @@ test('Destruction uses distinct shapes, a shared clock for secondary fireballs, 
   assert.ok(shapes('droid', 'cyber_droid').has(45), 'forked arcs');
   assert.ok(shapes('harvester', 'crystal_vitrix').has(44), 'crystal facets');
   assert.ok(shapes('armor', 'heavy_armor').has(47), 'incandescent trails');
+  assert.ok(modes.includes(86), 'a star flash opens the blast');
   assert.ok(!shapes(undefined, 'heavy_armor').has(40), 'a hit alone does not spawn a death plume');
   const { setImpactFrameReducedMotion } = await import('../src/engine/render/postProcess.js');
   setImpactFrameReducedMotion(ctx, true);
-  assert.ok(!shapes('building', 'heavy_armor').has(46), 'reduced motion suppresses the sharp flash');
+  assert.ok(!shapes('building', 'heavy_armor').has(86), 'reduced motion suppresses the sharp flash');
   assert.equal(modes.filter((mode) => mode === 40).length, 1);
   const core = ctx._particles.find((p) => p.destruction === 'building')!;
   const initial = core.life;
@@ -1561,6 +1562,31 @@ test('Destruction uses distinct shapes, a shared clock for secondary fireballs, 
   modes.length = 0;
   ctx._renderPooledParticles(null, camera);
   assert.deepEqual(modes, []);
+});
+
+test('A death burns in the colours of its faction, except when the cause has its own', async () => {
+  const { FINISH } = await import('../src/game/destructionStyle.js');
+  const ctx = (await makeFeelCtx()) as unknown as DestructionCtx;
+  const camera = await cameraOver(92, 100);
+  const looks = (finish: number, concealed = false) =>
+    ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'].map((faction, id) => {
+      ctx._particles.length = 0;
+      const sim = {
+        teams: [{ faction }],
+        structuralBreakups: [{ team: 0, x: 92, z: 100, startedAt: 0, concealed }],
+        effects: [
+          { id: `${finish}${concealed}${id}`, type: 'explosion', x: 92, y: 1, z: 100, destruction: 'armor', finish },
+        ].map((fx) => Object.freeze({ ...fx, blastProfile: 'heavy_armor' })),
+      };
+      ctx._ingestAndStepParticles(sim, camera, 0);
+      const core = ctx._particles.find((p) => p.destruction)!;
+      return { shape: core.fxMode, color: `${core.r},${core.g},${core.b}` };
+    });
+  const deaths = looks(FINISH.explosive);
+  assert.equal(new Set(deaths.map((d) => d.shape)).size, 5);
+  assert.equal(new Set(deaths.map((d) => d.color)).size, 5);
+  assert.equal(new Set(looks(FINISH.emp).map((d) => d.color)).size, 1, 'plasma keeps its own colour');
+  assert.equal(new Set(looks(FINISH.explosive, true).map((d) => d.shape)).size, 1, 'a hidden unit stays anonymous');
 });
 
 test('Saturated pools reserve destruction cores and clear them when reusing expired slots', async () => {
