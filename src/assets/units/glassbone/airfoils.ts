@@ -1,244 +1,156 @@
 /** High-speed frames. The bike leans back, the dart rides two forward skis,
  * and the wide Mirage folds its wings outboard of the lift fans. */
-import { foil, frame, halo, jet, makeMesh, mirror, optic, plume, shell, sides, spar, type Kit } from './facets.js';
+import { blade, gem, plate, symmetric } from '../../buildings/glassbone/forms.js';
+import { foil, frame, halo, jet, makeMesh, mirror, plume, shell, sides, spar, type Kit } from './facets.js';
 
 export function bike(kit: Kit) {
   const { p, body, part, pair, finish } = frame(kit, 'scout', 0.62);
+  // A blue delta behind a bone needle. The hooked wing tips are the widest thing on it.
+  const wing = makeMesh();
+  plate(
+    wing,
+    [
+      [0.03, 0.66],
+      [0.14, 0.4],
+      [0.5, -0.2],
+      [0.76, -0.42],
+      [0.69, -0.72],
+      [0.52, -0.52],
+      [0.24, -0.46],
+      [0.03, -0.62],
+    ],
+    0.31,
+    0.1,
+    { top: p.team, rim: p.white, side: p.slate, under: p.ink },
+    0.06,
+    0.04
+  );
+  const swept = makeMesh();
+  swept.merge(wing, 0, 0, 0, 0, 0, -0.08);
+  mirror(body, swept);
   shell(
     body,
     p,
     [
-      [-0.605, 0.345, 0.263, 0.298],
-      [-0.271, 0.365, 0.42, 0.361],
-      [0.33, 0.352, 0.239, 0.263],
-      [0.878, 0.296, 0.082, 0.102],
-    ],
-    p.slate,
-    p.white,
-    p.cyan
-  );
-  const side = makeMesh();
-  foil(
-    side,
-    p,
-    [
-      [0.117, 0.34, -0.052, 1.213, 0.188],
-      [0.301, 0.367, -0.192, 0.743, 0.126],
-      [0.662, 0.417, -0.529, 0.238, 0.054],
-    ],
-    p.team,
-    p.white,
-    p.ink
-  );
-  // The two shoulders of the delta part around a dark intake.
-  shell(
-    side,
-    p,
-    [
-      [-0.565, 0.352, 0.118, 0.108, 0.354],
-      [-0.327, 0.393, 0.154, 0.174, 0.244],
-      [0.103, 0.405, 0.076, 0.092, 0.125],
-    ],
-    p.carbon,
-    p.slate,
-    p.gold
-  );
-  shell(
-    side,
-    p,
-    [
-      [-0.084, 0.287, 0.084, 0.117, 0.147],
-      [0.391, 0.301, 0.078, 0.131, 0.135],
-      [0.737, 0.295, 0.05, 0.081, 0.067],
+      [-0.64, 0.4, 0.2, 0.2],
+      [-0.26, 0.42, 0.34, 0.27],
+      [0.3, 0.38, 0.22, 0.2],
+      [0.9, 0.31, 0.03, 0.05],
     ],
     p.white,
-    p.team
+    p.white,
+    undefined,
+    p.carbon
   );
-  for (const d of [0, 0.066])
-    side.addBox(0.377 + d, 0.424 + d * 0.07, -0.345 - d * 0.83, 0.037, 0.038, 0.178, {
-      ...p.gold,
-      rot: [0.086, 0.376, 0.18],
-    });
-  mirror(body, side);
-  jet(body, p, [0, 0.334, -0.681], 0.334, 0.266, 0.46);
-  plume(part('exhaust', [0, 0.334, -0.672]), p, 0, 0.202, 0.164);
+  jet(body, p, [0, 0.39, -0.72], 0.3, 0.24, 0.34);
+  plume(part('exhaust', [0, 0.38, -0.7]), p, 0, 0.24, 0.26);
   const fin = pair('fin', [0.52, 0.41, -0.426]);
-  spar(
+  blade(
     fin,
-    p,
     [
-      [-0.034, 0, 0.114, 0.326],
-      [0.079, -0.066, 0.083, 0.225, 0.049],
-      [0.213, -0.27, 0.042, 0.092, 0.149],
+      [0, -0.05, 0.05, 0.34, 0.09],
+      [0.05, 0.12, -0.06, 0.26, 0.07],
+      [0.16, 0.36, -0.34, 0, 0.01],
     ],
     p.white,
-    p.slate,
-    p.cyan
+    p.white,
+    { face: [1, 0, 0], back: p.steel, steps: 2 }
   );
-
   const turret = part('turret', [0, 0.501, -0.074]);
-  shell(
-    turret,
-    p,
-    [
-      [-0.322, 0.019, 0.16, 0.111],
-      [-0.064, 0.065, 0.311, 0.208],
-      [0.248, 0.027, 0.152, 0.117],
-    ],
-    p.glass,
-    p.team,
-    p.ice
-  );
-  shell(
-    turret,
-    p,
-    [
-      [-0.261, 0.088, 0.079, 0.115],
-      [-0.091, 0.144, 0.135, 0.092],
-      [0.183, 0.074, 0.041, 0.05],
-    ],
-    p.carbon,
-    p.blue
-  );
+  gem(turret, p.cyanGlass, [0, 0.03, -0.3], [0, 0.02, 0.27], 0.14, { squash: 0.72, belly: 0.35, spin: Math.PI / 6 });
   const barrel = part('barrel', [0, 0.023, 0.182], 'turret');
-  shell(
-    barrel,
-    p,
-    [
-      [-0.016, 0, 0.134, 0.129],
-      [0.245, -0.018, 0.127, 0.123],
-      [0.766, -0.041, 0.059, 0.071],
-    ],
-    p.team,
-    p.carbon,
-    p.white
-  );
-  barrel.addBox(0, 0.02, 0.5, 0.046, 0.041, 0.539, { ...p.cyan, rot: [0.056, 0, 0] });
-  optic(barrel, p, [0, -0.041, 0.758], 0.046, p.cyan, p.ink);
+  gem(barrel, p.violetGlass, [0, -0.01, -0.04], [0, -0.05, 0.86], 0.072, { sides: 5, belly: 0.2 });
+  barrel.addPrism(0, -0.012, 0.09, 6, 0.09, 0.1, 0.1, { ...p.gold, axis: 'z' });
   return finish();
 }
 
 export function dart(kit: Kit) {
   const { body, p, part, pair, finish } = frame(kit, 'skimmer', 0.76);
+  // A pale manta. It is wider than it is long, with a blue keel stripe and raised wing tips.
+  plate(
+    body,
+    symmetric([
+      [0, 0.52],
+      [0.2, 0.6],
+      [0.34, 0.3],
+      [0.66, 0.02],
+      [0.78, -0.26],
+      [0.62, -0.42],
+      [0.36, -0.34],
+      [0.26, -0.58],
+      [0, -0.62],
+    ]),
+    0.26,
+    0.15,
+    { top: p.white, side: p.slate, under: p.ink },
+    0.075,
+    0.08
+  );
   shell(
     body,
     p,
     [
-      [-0.584, 0.371, 0.433, 0.274],
-      [-0.215, 0.382, 0.722, 0.372],
-      [0.213, 0.348, 0.486, 0.319],
-      [0.685, 0.257, 0.061, 0.144],
+      [-0.64, 0.4, 0.24, 0.14],
+      [-0.2, 0.44, 0.46, 0.22],
+      [0.3, 0.41, 0.3, 0.17],
+      [0.66, 0.35, 0.06, 0.05],
     ],
-    p.white,
-    p.slate,
-    p.blue
+    p.team,
+    p.team,
+    undefined,
+    p.carbon
   );
   const side = makeMesh();
-  foil(
+  jet(side, p, [0.36, 0.36, -0.62], 0.24, 0.2, 0.34);
+  blade(
     side,
-    p,
     [
-      [0.123, 0.354, -0.117, 0.913, 0.228],
-      [0.49, 0.338, -0.03, 0.751, 0.124],
-      [0.824, 0.382, -0.178, 0.202, 0.08],
-    ],
-    p.slate,
-    p.white,
-    p.cyan
-  );
-  shell(
-    side,
-    p,
-    [
-      [-0.608, 0.307, 0.129, 0.163, 0.437],
-      [-0.022, 0.309, 0.252, 0.286, 0.449],
-      [0.357, 0.305, 0.148, 0.198, 0.37],
-      [0.945, 0.235, 0.042, 0.098, 0.207],
+      [0.34, 0.4, 0.18, 0.12, 0.06],
+      [0.5, 0.41, -0.06, 0.13, 0.06],
+      [0.66, 0.4, -0.3, 0, 0.02],
     ],
     p.team,
-    p.carbon,
-    p.cyan
+    p.team,
+    { face: [0, 1, 0], steps: 1 }
   );
-  shell(
-    side,
-    p,
-    [
-      [0.012, 0.411, 0.208, 0.125, 0.445],
-      [0.29, 0.399, 0.164, 0.108, 0.391],
-      [0.725, 0.297, 0.064, 0.077, 0.277],
-    ],
-    p.white,
-    p.slate
-  );
-  jet(side, p, [0.288, 0.36, -0.667], 0.281, 0.256, 0.673);
   mirror(body, side);
   const plumePair = part('exhaust', [0, 0.36, -0.657]);
-  for (const s of sides) plume(plumePair, p, 0.288 * s, 0.21, 0.184);
+  for (const s of sides) plume(plumePair, p, 0.36 * s, 0.2, 0.2);
   const fin = pair('wing', [0.574, 0.37, -0.14]);
-  foil(
+  blade(
     fin,
-    p,
     [
-      [-0.016, 0, 0.021, 0.336, 0.101],
-      [0.139, 0.132, -0.14, 0.263, 0.067],
-      [0.245, 0.217, -0.439, 0.065, 0.041],
+      [0.02, -0.02, 0.02, 0.36, 0.09],
+      [0.2, 0.1, -0.1, 0.28, 0.07],
+      [0.3, 0.28, -0.4, 0, 0.01],
     ],
     p.team,
     p.white,
-    p.ink
+    { face: [0.3, 1, 0], back: p.steel, steps: 2, flat: 0.6 }
   );
 
   const turret = part('turret', [0, 0.51, 0.018]);
-  shell(
+  plate(
     turret,
-    p,
-    [
-      [-0.355, 0.082, 0.162, 0.174],
-      [-0.126, 0.086, 0.415, 0.239],
-      [0.186, 0.052, 0.27, 0.131],
-    ],
-    p.carbon,
-    p.team,
-    p.gold
-  );
-  shell(
-    turret,
-    p,
-    [
-      [-0.144, 0.2, 0.123, 0.09],
-      [0.137, 0.121, 0.119, 0.065],
-    ],
-    p.blue,
-    p.glass,
-    p.cyan
+    symmetric([
+      [0, 0.2],
+      [0.16, 0.1],
+      [0.2, -0.14],
+      [0, -0.36],
+    ]),
+    0,
+    0.17,
+    { top: p.white, side: p.slate },
+    0.07,
+    0.03
   );
   const barrel = part('barrel', [0, 0.028, 0.122], 'turret');
-  const tine = makeMesh();
-  shell(
-    tine,
-    p,
-    [
-      [-0.042, 0, 0.138, 0.119, 0.096],
-      [0.312, -0.026, 0.076, 0.107, 0.115],
-      [0.784, -0.091, 0.058, 0.075, 0.048],
-    ],
-    p.white,
-    p.carbon,
-    p.cyan
-  );
-  mirror(barrel, tine);
-  shell(
-    barrel,
-    p,
-    [
-      [0.142, -0.031, 0.115, 0.105],
-      [0.447, -0.052, 0.132, 0.109],
-      [0.913, -0.107, 0.037, 0.059],
-    ],
-    p.cyan,
-    p.blue
-  );
-  barrel.addBox(0, -0.034, 0.257, 0.245, 0.065, 0.076, p.gold);
+  // Two short violet emitters set well apart, so the pair reads even from above.
+  for (const s of sides) {
+    gem(barrel, p.violetGlass, [s * 0.15, 0.01, -0.08], [s * 0.1, -0.05, 0.76], 0.07, { sides: 5 });
+    barrel.addPrism(s * 0.145, 0.005, 0.06, 6, 0.085, 0.09, 0.09, { ...p.gold, axis: 'z' });
+  }
+  barrel.addBeveledBox(0, 0.01, 0, 0.36, 0.1, 0.14, 0.03, p.slate);
   return finish();
 }
 
@@ -253,9 +165,10 @@ export function mirage(kit: Kit) {
       [0.198, 0.439, 0.492, 0.304],
       [0.899, 0.391, 0.087, 0.11],
     ],
-    p.carbon,
-    p.slate,
-    p.white
+    p.white,
+    p.white,
+    undefined,
+    p.carbon
   );
   shell(
     body,
@@ -266,9 +179,8 @@ export function mirage(kit: Kit) {
       [0.436, 0.534, 0.156, 0.146],
       [0.704, 0.45, 0.041, 0.067],
     ],
-    p.glass,
-    p.blue,
-    p.ice
+    p.cyanGlass.mid,
+    p.cyanGlass.deep
   );
   const shoulder = makeMesh();
   foil(
@@ -339,7 +251,7 @@ export function mirage(kit: Kit) {
       [0.139, 0.062, -0.059, 0.497, 0.114],
       [0.485, 0.125, -0.499, 0.172, 0.049],
     ],
-    p.carbon,
+    p.steel,
     p.white,
     p.team
   );
@@ -369,18 +281,8 @@ export function mirage(kit: Kit) {
   );
   const barrel = part('barrel', [0, -0.049, 0.015], 'turret');
   for (const s of sides) {
-    shell(
-      barrel,
-      p,
-      [
-        [-0.051, 0, 0.119, 0.119, s * 0.182],
-        [0.218, 0, 0.102, 0.097, s * 0.167],
-        [0.526, 0.022, 0.063, 0.068, s * 0.135],
-      ],
-      p.white,
-      p.carbon
-    );
-    optic(barrel, p, [s * 0.135, 0.022, 0.516], 0.046, p.cyan, p.gold);
+    gem(barrel, p.violetGlass, [s * 0.19, 0, -0.06], [s * 0.135, 0.022, 0.62], 0.085, { sides: 5 });
+    barrel.addPrism(s * 0.186, 0, 0.05, 6, 0.1, 0.105, 0.09, { ...p.gold, axis: 'z' });
   }
   return finish();
 }
