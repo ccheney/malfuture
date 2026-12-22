@@ -29,21 +29,27 @@ const sunflowerPetals = ramp('#a14424', '#db7c24', '#ffb72b', '#ffe55b');
 
 export function bush(m: Workshop, kind: 'moss' | 'berry' | 'broom') {
   const colors = kind === 'berry' ? fern : olive;
-  crown(m, [0, 0.14, 0], 0.607, 0.272, colors, 0.3, 12);
-  for (let i = 0; i < 5; i++) {
-    const a = (turn * i) / 5,
-      p = radial([0, 0.194, 0], a, 0.331);
+  crown(m, [0, 0.12, 0], 0.5, 0.36, colors, 0.3, 11);
+  // A skirt of long folded leaves breaks the round outline.
+  for (let i = 0; i < 11; i++) {
+    const a = (turn * i) / 11 + 0.13 * Math.sin(i * 2.7);
+    const p = radial([0, 0.05 + 0.05 * (i % 3), 0], a, 0.36);
+    blade(m, p, a, 0.36 + 0.08 * (i % 2), 0.2 + 0.09 * (i % 3), 0.12, 0.11, colors, i % 3 === 0);
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = (turn * i) / 4 + 0.5,
+      p = radial([0, 0.25, 0], a, 0.29);
     if (kind === 'broom') {
-      blade(m, p, a, 0.204, 0.29, 0.092, 0.047, straw, true);
-      blade(m, p, a + 1.3, 0.13, 0.347, 0.077, 0.039, olive);
-      bud(m, radial(p, a, 0.13, 0.262), 0.075, 0.117, straw);
+      for (let j = -1; j <= 1; j++)
+        blade(m, p, a + j * 0.55, 0.2, 0.42 - 0.07 * Math.abs(j), 0.08, 0.05, straw, j === 0);
+      bud(m, radial(p, a, 0.15, 0.36), 0.085, 0.13, straw);
     } else {
-      crown(m, p, 0.323, 0.213, colors, a, 6);
-      if (kind === 'berry') bloom(m, radial(p, a, 0.114, 0.161), 0.151, ivory);
-      else blade(m, radial(p, a, 0.07, 0.081), a + 0.34, 0.22, 0.221, 0.072, 0.077, olive, true);
+      crown(m, p, 0.29, 0.25, colors, a, 6);
+      if (kind === 'berry') bloom(m, radial(p, a, 0.1, 0.21), 0.17, ivory);
+      else blade(m, radial(p, a, 0.05, 0.14), a + 0.34, 0.26, 0.3, 0.09, 0.09, olive, true);
     }
   }
-  rosette(m, [-0.07, 0.298, -0.033], 0.214, colors, 6);
+  rosette(m, [-0.04, 0.42, -0.02], 0.3, colors, 7);
 }
 
 export function spore(m: Workshop, curl: boolean) {
