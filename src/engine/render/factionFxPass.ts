@@ -1363,6 +1363,19 @@ function emitUnitMechanicsFx(
  * Emits all 5-faction mechanical asymmetry FX primitives into `renderer`'s active FX batch.
  * Strictly read-only on `sim` and strictly Fog-of-War gated against `viewCtx`.
  */
+/** Slag lies on the ground, so it goes into the batch before anything that stands or explodes on it. */
+export function renderSlagPools(
+  renderer: FactionFxRendererLike | null | undefined,
+  sim: FactionFxSimLike | null | undefined,
+  camera: CameraLike,
+  time: number,
+  bounds: CullBounds | null
+): void {
+  if (!renderer || !sim) return;
+  const ignoreFog = Boolean(renderer.ignoreFog) || (sim.localTeam ?? sim.playerTeam ?? 0) < 0;
+  emitSlagPoolsFx(renderer, sim, camera, time, ignoreFog, isRenderReducedMotion(renderer), bounds);
+}
+
 export function renderFactionMechanicsFx(
   renderer: FactionFxRendererLike | null | undefined,
   sim: FactionFxSimLike | null | undefined,
@@ -1401,7 +1414,6 @@ export function renderFactionMechanicsFx(
   }
 
   try {
-    emitSlagPoolsFx(renderer, sim, camera, time, ignoreFog, reducedMotion, bounds);
     emitScrapCratesFx(renderer, sim, camera, time, ignoreFog, reducedMotion, bounds);
     emitPhotonicLinksFx(renderer, sim, camera, time, viewerTeam, ignoreFog, reducedMotion, bounds);
     emitBuildingMechanicsFx(renderer, sim, camera, time, viewerTeam, ignoreFog, reducedMotion, bounds);
