@@ -11,12 +11,13 @@ function pigment(hex: string, emissive = 0, factionMask = 0): MaterialDef {
 export const C = {
   earth: pigment('#504042'),
   loam: pigment('#685054'),
-  root: pigment('#884d64'),
+  creep: pigment('#4a2f4e'),
+  root: pigment('#7b4469'),
   gum: pigment('#b96575'),
-  flesh: pigment('#864459'),
+  flesh: pigment('#833f63'),
   throat: pigment('#251025'),
   seam: pigment('#241633'),
-  shell: pigment('#402949'),
+  shell: pigment('#4b2f66'),
   // Carapace, brightest on the back. Violet takes the whole team colour, plum is the part
   // shaded by the plate in front, dusk the flank and lilac the rolled lip. Gap is the dark skin between two plates.
   violet: pigment('#b545ee', 0, 1),
@@ -24,8 +25,8 @@ export const C = {
   dusk: pigment('#66329f', 0, 0.3),
   lilac: pigment('#f3d6ff', 0, 0.08),
   gap: pigment('#26122f'),
-  plate: pigment('#715478', 0, 0.1),
-  ridge: pigment('#9377a3', 0, 0.12),
+  plate: pigment('#7c4c9c', 0, 0.3),
+  ridge: pigment('#b48cd2', 0, 0.2),
   horn: pigment('#a27671'),
   bone: pigment('#d1ad92'),
   ivory: pigment('#ffe4bd'),
@@ -43,3 +44,6 @@ export const C = {
   alloy: pigment('#a1b5b8', 0.06),
   glint: pigment('#e5f8f9', 0.24),
 };
+
+/** Bright building shell with a shaded skirt. */
+export const crust = { top: C.violet, side: C.plum, belly: C.gap };

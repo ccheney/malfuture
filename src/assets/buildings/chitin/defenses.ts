@@ -2,7 +2,7 @@
 // distinguish the nests from the violet and green economy buildings.
 import type { BuildingBuilderContext } from '../primitives.js';
 import { colony, Growth, sides, turn, up } from './anatomy.js';
-import { C } from './palette.js';
+import { C, crust } from './palette.js';
 
 function turret(ctx: BuildingBuilderContext) {
   const { body, part, finish } = colony(ctx, 'turret', 2, 2);
@@ -18,10 +18,10 @@ function turret(ctx: BuildingBuilderContext) {
         [1.34 * s, 0.48, c * 1.34, 0.16],
         [1.62 * s, 0.14, 1.62 * c, 0],
       ],
-      [C.shell, C.horn],
-      5
+      [C.violet, C.lilac],
+      6
     );
-    body.hook(s * 0.66, 0.45, c * 0.66, a, 0.166, 0.63, -0.09, C.plate, C.ridge);
+    body.hook(s * 0.66, 0.45, c * 0.66, a, 0.166, 0.63, -0.09, C.bone, C.ivory);
   }
   const head = part('turret', [0, 0.76, 0]);
   head.stem(
@@ -93,23 +93,20 @@ function sam(ctx: BuildingBuilderContext) {
     const x = (i % 2 ? 1 : -1) * 0.55,
       z = i < 2 ? 0.49 : -0.49,
       h = 1.22 + (i < 2 ? 0 : 0.41) + (i % 2) * 0.12;
+    // Termite chimneys, each ringed by three pale collars below a flared mouth.
+    const pipe: [number, number, number, number][] = [[x, -0.24, z, 0.6]];
+    for (let j = 0; j < 3; j++) {
+      const t = 0.08 + (h - 0.5) * (j / 2.7),
+        r = 0.57 - j * 0.075;
+      pipe.push([x, t, z, r], [x, t + 0.1, z, r * 0.99], [x, t + 0.13, z, r * 0.84]);
+    }
+    pipe.push([x, h - 0.17, z, 0.32]);
     pod.stem(
-      [
-        [x, -0.24, z, 0.57],
-        [x, 0.39, z, 0.57],
-        [x, h - 0.39, z, 0.36],
-        [x, h - 0.17, z, 0.324],
-      ],
-      [C.flesh, C.gum, C.horn],
+      pipe,
+      pipe.map((_, j) => (j && j % 3 === 1 ? C.lilac : j % 3 === 2 ? C.gap : C.violet)),
       8
     );
-    pod.rim(x, h, z, 0.39, 0.096, 0.24, C.bone, 8, 0.39, C.root);
-    for (let j = 0; j < 2; j++) {
-      pod.addPrism(x, 0.47 + j * 0.26, z, 8, 0.548 - j * 0.078, 0.531 - j * 0.078, 0.094, {
-        ...C.root,
-        capBottom: false,
-      });
-    }
+    pod.rim(x, h, z, 0.41, 0.12, 0.24, C.ivory, 8, 0.41, C.bone);
     pod.stem(
       [
         [x * 1.37, h - 0.32, z + 0.17, 0.089],
@@ -140,38 +137,60 @@ function sam(ctx: BuildingBuilderContext) {
 
 function hive(ctx: BuildingBuilderContext) {
   const { body, part, finish } = colony(ctx, 'hive', 2, 2);
-  body.addPrism(0, 1.11, 0, 9, 0.63, 1.62, 1.97, { ...C.root, capBottom: false });
+  // Wasp nest. Six wide cells lean out of a scalloped shell around a seventh on top, and a larva
+  // glows at the bottom of each.
+  body.stem(
+    [
+      [0, 0.1, 0, 1.62],
+      [0, 0.7, 0, 1.36],
+      [0, 1.5, 0, 0.9],
+      [0, 2.02, 0, 0.6],
+    ],
+    [C.root, C.flesh, C.plum],
+    10
+  );
+  body.dome(0, 0.42, 0, 1.58, 0.72, 1.58, crust, C.lilac, { n: 16, lip: 0.13, teeth: 0.09 });
+  function cell(m: Growth, r: number, depth: number, larva: boolean) {
+    m.stem(
+      [
+        [0, -depth, 0, r * 0.6],
+        [0, -0.06, 0, r],
+      ],
+      C.plum,
+      6
+    );
+    m.rim(0, 0.05, 0, r * 1.14, r * 0.3, 0.13, C.lilac, 6, r * 1.14, C.violet);
+    m.addPrism(0, -0.07, 0, 6, r * 0.86, r * 0.8, 0.05, C.throat);
+    if (larva) m.orb(0, -0.02, 0, r * 0.52, r * 0.42, r * 0.52, C.gold, C.sun, C.gleam, 8);
+  }
   for (let i = 0; i < 6; i++) {
-    const a = (i * turn) / 6,
+    const a = ((i + 0.5) * turn) / 6,
       s = Math.sin(a),
       c = Math.cos(a);
-    body.hook(s * 1.27, 0.18, c * 1.27, a, 0.23, 0.93, 0.23, C.horn, C.bone);
-    body.sac(1.26 * Math.sin(a + 0.45), 0.64, 1.26 * Math.cos(a + 0.45), 0.34, 0.42, 0.33, C.gold, C.sun);
+    const tilted = new Growth(),
+      open = new Growth();
+    cell(open, 0.44, 0.7, true);
+    tilted.merge(open, 0, 1.46, 1.08, 0.72);
+    body.merge(tilted, 0, 0, 0, 0, a);
+    const b = a + turn / 12;
+    body.stem(
+      [
+        [Math.sin(b) * 1.36, 0.16, Math.cos(b) * 1.36, 0.24],
+        [Math.sin(b) * 1.72, 0.7, Math.cos(b) * 1.72, 0.19],
+        [Math.sin(b) * 1.52, 1.42, Math.cos(b) * 1.52, 0],
+      ],
+      [C.bone, C.ivory],
+      6
+    );
+    body.sac(s * 1.58, 0.36, c * 1.58, 0.2, 0.24, 0.2, C.gold, C.sun, 6);
   }
-
-  // Stepped comb shelves. Open hexagons over a shared dark floor keep
-  // the recesses readable without individual cylinders under every cell.
-  function comb(m: Growth, x: number, y: number, z: number, r: number) {
-    m.addPrism(x, y - 0.13, z, 7, r, r * 0.61, 0.22, { ...C.horn, capBottom: false });
-    for (let i = -1; i < 6; i++) {
-      const a = (i * turn) / 6;
-      const dx = i < 0 ? 0 : r * 0.57 * Math.sin(a),
-        dz = i < 0 ? 0 : r * 0.57 * Math.cos(a);
-      m.addPrism(x + dx, y - 0.014, z + dz, 6, r * 0.243, 0, 0.055, { ...C.throat, capBottom: false });
-    }
-  }
-  for (let i = 0; i < 6; i++) {
-    const a = (i * turn) / 6;
-    comb(body, 1.08 * Math.sin(a), 1.26 + 0.094 * (i % 2), 1.08 * Math.cos(a), 0.62);
-  }
-  for (let i = 0; i < 3; i++) {
-    const a = (i * turn) / 3 + 0.45;
-    comb(body, 0.78 * Math.sin(a), 1.87, 0.78 * Math.cos(a), 0.66);
-  }
-  body.rim(0, 2.29, 0, 0.76, 0.14, 0.42, C.horn, 8, 0.76, C.flesh);
+  const top = new Growth();
+  cell(top, 0.58, 0.3, false);
+  body.merge(top, 0, 2.2);
+  // The lid folds back when the swarm leaves.
   const cap = part('cellHatches', [0, 2.33, -0.56]);
-  comb(cap, 0, 0.04, 0.56, 0.73);
-  part('reserveCore', [0, 2.11, 0]).bud(0, 0.04, 0, 0.53, 0.21, 0.53, C.gold, C.sun);
+  cap.dome(0, -0.02, 0.56, 0.5, 0.26, 0.5, crust, C.ivory, { n: 6, lip: 0.07 });
+  part('reserveCore', [0, 2.11, 0]).orb(0, 0.04, 0, 0.36, 0.2, 0.36, C.gold, C.sun, C.gleam, 8);
   part('beacon', [0, 0.79, 1.36]).gem(0, -0.25, 0, 0.23, 0.48, C.iris, C.nerve, C.pink);
   return finish();
 }
@@ -257,7 +276,7 @@ function obelisk(ctx: BuildingBuilderContext) {
       q = spine[i + 1];
     const pitch = Math.atan2(q[2] - z, q[1] - y);
     const m = new Growth();
-    m.scale(0, 0, 0, Math.PI, r * 1.74, Math.hypot(q[2] - z, q[1] - y) * 1.19, r * 2);
+    m.scale(0, 0, 0, Math.PI, r * 1.74, Math.hypot(q[2] - z, q[1] - y) * 1.19, r * 1.45);
     m.thorn(0, 0.14, -r * 1.16, r * 0.77, 0, 0.46, -0.22, C.ridge);
     body.merge(m, 0, y, z, pitch);
   }
@@ -283,7 +302,7 @@ function artillery(ctx: BuildingBuilderContext) {
     body.sac(Math.sin(a + 0.49) * 1.12, 0.87, Math.cos(a + 0.49) * 1.12, 0.28, 0.39, 0.29, C.moss, C.acid);
   }
   const head = part('turret', [0, 1.04, 0]);
-  head.sac(0, 0.43, -0.27, 1.01, 0.82, 1, C.flesh, C.plate);
+  head.sac(0, 0.43, -0.27, 1.01, 0.82, 1, C.plum, C.violet, 10);
   for (const s of sides) {
     head.hook(s * 0.76, 0.41, -0.16, (s * Math.PI) / 2, 0.3, 1.17, 0.34);
     head.sac(s * 0.91, 0.48, -0.16, 0.31, 0.39, 0.42, C.iris, C.nerve);
@@ -296,14 +315,14 @@ function artillery(ctx: BuildingBuilderContext) {
       [0, 0.82, 0, 0.52],
       [0, 1.43, 0, 0.67],
     ],
-    [C.root, C.flesh, C.gum],
-    9
+    [C.dusk, C.violet, C.plum],
+    10
   );
-  lobe.rim(0, 1.49, 0, 0.72, 0.22, 0.33, C.bone, 10, 0.72, C.plate);
+  lobe.rim(0, 1.49, 0, 0.72, 0.22, 0.33, C.ivory, 10, 0.72, C.lilac);
   lobe.addPrism(0, 1.32, 0, 10, 0.53, 0.55, 0.07, C.acid);
   for (let i = 0; i < 6; i++) {
     const a = (i * turn) / 6;
-    lobe.hook(Math.sin(a) * 0.59, 1.25, Math.cos(a) * 0.59, a, 0.142, 0.67, 0.08, C.shell, C.ridge);
+    lobe.hook(Math.sin(a) * 0.59, 1.25, Math.cos(a) * 0.59, a, 0.16, 0.74, 0.26, C.bone, C.ivory);
     lobe.sac(Math.sin(a) * 0.67, 0.42, Math.cos(a) * 0.67, 0.139, 0.31, 0.129, C.acid, C.lime, 5);
   }
   part('barrel', [0, 0.71, -0.14], 'turret').merge(lobe, 0, 0, 0, 0.73);
@@ -462,9 +481,9 @@ function superweapon(ctx: BuildingBuilderContext) {
   }
   const core = part('recoilSled', [0, 0.17, 0], 'elevationCradle');
   core.bud(0, 0.24, 0, 1.64, 1.29, 1.65, C.acid, C.lime);
-  for (let i = 0; i < 7; i++) {
-    const a = (i * turn) / 7;
-    core.gem(0.78 * Math.sin(a), 1, 0.78 * Math.cos(a), 0.17, 0.84, C.moss, C.acid, C.lime);
+  for (let i = 0; i < 5; i++) {
+    const a = (i * turn) / 5;
+    core.orb(0.86 * Math.sin(a), 1.22, 0.86 * Math.cos(a), 0.36, 0.42, 0.36, C.moss, C.acid, C.lime, 8);
   }
   const vents = part('heatVents', [0, 1.55, -2.19]);
   for (let i = -2; i <= 2; i++)

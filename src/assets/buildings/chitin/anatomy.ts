@@ -109,21 +109,15 @@ export class Growth extends Carapace {
     this.settle(from, (rx + ry + rz) / 3);
   }
 
-  // Tear-shaped bulb, with a smaller daughter cyst and a painted catchlight.
+  // Glossy bulb with a smaller daughter cyst.
   bud(x: number, y: number, z: number, rx: number, ry: number, rz: number, base = C.orchid, top = C.pink) {
-    this.sac(x, y, z, rx, ry, rz, base, top, 9);
-    this.sac(x + rx * 0.48, y + ry * 0.38, z + rz * 0.59, rx * 0.36, ry * 0.37, rz * 0.34, base, top, 6);
-    this.addPrism(x - rx * 0.32, y + ry * 0.83, z + rz * 0.16, 5, 0, rx * 0.23, ry * 0.16, {
-      ...C.gleam,
-      rot: [0.2, 0, 0.34],
-      aspectZ: (rz / rx) * 0.65,
-      capBottom: false,
-    });
+    this.orb(x, y, z, rx, ry, rz, base, top, C.gleam, 12);
+    this.orb(x + rx * 0.5, y + ry * 0.38, z + rz * 0.6, rx * 0.36, ry * 0.37, rz * 0.34, base, top, top, 7);
   }
 
-  // Pointed, overlapping scale with a raised keel, cut shoulders, inked
-  // underside and lighter bevel. Base at y, upper attachment at y+h.
-  scale(x: number, y: number, z: number, a: number, w: number, h: number, d: number, plate = C.plate, lip = C.ridge) {
+  // Swollen, pointed scale with a pale lower lip and a dark underside.
+  // Base at y, upper attachment at y+h.
+  scale(x: number, y: number, z: number, a: number, w: number, h: number, d: number, plate = C.violet, lip = C.lilac) {
     const c = Math.cos(a),
       s = Math.sin(a);
     const pt = (u: number, v: number, q: number): V => [
@@ -131,22 +125,27 @@ export class Growth extends Carapace {
       y + v * h,
       z - s * u * w + c * q * d,
     ];
-    const tip = pt(0, 0, 1),
-      peak = pt(0, 0.6, 0.91),
-      root = pt(0, 1.11, 0.18),
-      back = pt(0, 0.38, 0.06);
-    for (const side of sides) {
-      const upper = pt(side * 0.76, 0.88, 0),
-        corner = pt(side, 0.48, 0.49),
-        tooth = pt(side * 0.85, 0.23, 0.76);
-      const out: V = [s + side * c * 0.4, 0.3, c - side * s * 0.4];
-      this.addQuad(upper, root, peak, corner, side > 0 ? plate : lip, out);
-      this.addTriangle(peak, tooth, corner, null, null, null, plate, out);
-      this.addTriangle(peak, tip, tooth, null, null, null, side > 0 ? C.shell : plate, out);
-      this.addQuad(back, corner, tooth, tip, C.seam, [-s + side * c, -0.8, -c - side * s]);
-      this.addTriangle(back, upper, corner, null, null, null, C.shell, [side * c, -0.3, -side * s]);
-      this.addTriangle(back, root, upper, null, null, null, C.seam, [-s, -0.4, -c]);
+    const from = this.vertexCount;
+    const rows = [
+      [1.09, 0.14, 0.62],
+      [0.82, 0.62, 0.92],
+      [0.36, 0.95, 1],
+      [0, 1, 0.74],
+    ].map(([v, q, width], i) =>
+      [-1, -0.5, 0, 0.5, 1].map((u) => pt(u * width, v + (i === 3 ? 0.24 : 0.05) * u * u, q - 0.4 * u * u * width))
+    );
+    const root = plate === C.violet ? C.plum : plate;
+    this.sheet(rows, (i) => [root, plate, lip][i], [s * h, d, c * h]);
+    const back = pt(0, 0.4, 0.04);
+    const hem = [rows[0][0], rows[1][0], rows[2][0], ...rows[3], rows[2][4], rows[1][4], rows[0][4]];
+    for (let i = 1; i < hem.length; i++) {
+      const p = hem[i - 1],
+        q = hem[i];
+      const side = i < 4 ? -w : i > hem.length - 4 ? w : 0;
+      const out: V = [side * c - s * h, -d, -side * s - c * h];
+      this.addTriangle(back, p, q, null, null, null, C.gap, out);
     }
+    this.settle(from, w);
   }
 
   // An armored flying buttress built up in overlapping scales.
@@ -156,11 +155,12 @@ export class Growth extends Carapace {
       step = (outer - inner) / count;
     this.stem(
       [
-        [s * inner, y + height * 0.87, c * inner, w * 0.74],
-        [s * (inner + outer) * 0.5, y + height * 0.44, c * (inner + outer) * 0.5, w],
-        [s * (outer - step * 0.35), y, c * (outer - step * 0.35), w * 0.65],
+        [s * inner, y + height * 0.8, c * inner, w * 0.6],
+        [s * (inner + outer) * 0.5, y + height * 0.3, c * (inner + outer) * 0.5, w * 0.62],
+        [s * (outer - step * 0.5), y - 0.05, c * (outer - step * 0.5), w * 0.4],
       ],
-      C.shell
+      C.dusk,
+      5
     );
     for (let i = 0; i < count; i++) {
       const r = outer - step * (i + 1);
@@ -172,8 +172,7 @@ export class Growth extends Carapace {
         w * (1 - i * 0.07),
         (height * 1.31) / count,
         step * 1.24,
-        i === 0 ? C.shell : C.plate,
-        i === 0 ? C.plate : C.ridge
+        i === 0 ? C.plum : C.violet
       );
     }
     this.hook(
@@ -216,21 +215,13 @@ export class Growth extends Carapace {
     }
   }
 
+  // Three glossy eggs in a huddle, the middle one tallest.
   cluster(x: number, z: number, h: number, y = 0.09, orchid = false) {
+    const [base, top] = orchid ? [C.orchid, C.pink] : [C.acid, C.lime];
     for (const i of [-1, 0, 1]) {
-      const d = i * h * 0.35;
-      this.gem(
-        x + d * 0.45,
-        y,
-        z + (i ? 0.08 : -0.06),
-        h * (i ? 0.17 : 0.24),
-        h * (i ? 0.66 : 1),
-        orchid ? C.iris : C.moss,
-        orchid ? C.orchid : C.acid,
-        orchid ? C.pink : C.lime,
-        d,
-        0.06 * h
-      );
+      const r = h * (i ? 0.25 : 0.31),
+        tall = h * (i ? 0.36 : 0.5);
+      this.orb(x + i * h * 0.4, y + tall * 0.78, z + (i ? 0.16 : -0.08) * h, r, tall, r, base, top, C.gleam, 7);
     }
   }
 
@@ -307,29 +298,30 @@ export class Growth extends Carapace {
     }
   }
 
-  // Corrugated vault made of individual swept shingles. The opening below
-  // is real so emerging units and moving arms stay visible.
+  // Arched plate that opens towards +Z, with a scalloped pale lip. The
+  // opening is real so emerging units and moving arms stay visible.
   vault(z: number, r: number, y: number, h: number, depth: number, bone = false) {
-    const p = (i: number, f: number, q: number): V => {
-      const a = (i * Math.PI) / 8;
-      const taper = 0.88 + f * 0.17;
-      return [
-        Math.cos(a) * r * taper * q,
-        y + Math.sin(a) * h * taper * q,
-        z + depth * (f - 0.45 + 0.15 * Math.cos(4 * a)),
-      ];
-    };
+    const from = this.vertexCount;
+    const arch = (f: number, q: number): V[] =>
+      Array.from({ length: 9 }, (_, i) => {
+        const a = (i * Math.PI) / 8;
+        const k = (0.88 + f * 0.17) * q;
+        return [Math.cos(a) * r * k, y + Math.sin(a) * h * k, z + depth * (f - 0.45 + 0.08 * f * Math.cos(4 * a))];
+      });
+    const lip = arch(1, 1.02),
+      throat = arch(0.97, 0.88);
+    const [root, shell, edge] = bone ? [C.horn, C.bone, C.ivory] : [C.plum, C.violet, C.lilac];
+    this.skin([arch(0, 0.86), arch(0.08, 0.98)], () => C.gap, false);
+    this.skin([arch(0.08, 0.98), arch(0.42, 1.03), arch(0.83, 1.03)], (i) => (i ? shell : root), false);
+    this.skin([arch(0.83, 1.03), lip], () => edge, false);
+    const inner = arch(0, 0.84);
     for (let i = 0; i < 8; i++) {
-      const a = p(i, 0, 1),
-        b = p(i + 1, 0, 1),
-        c = p(i + 1, 1, 1),
-        d = p(i, 1, 1);
-      this.addQuad(a, b, c, d, bone ? C.bone : i === 3 || i === 4 ? C.ridge : C.plate);
-      this.addQuad(d, c, p(i + 1, 1, 0.88), p(i, 1, 0.88), bone ? C.horn : C.seam, [0, 0, 1]);
-      this.addQuad(p(i, 1, 0.88), p(i + 1, 1, 0.88), p(i + 1, 0, 0.88), p(i, 0, 0.88), C.shell);
-      this.addQuad(p(i, 0, 0.88), p(i + 1, 0, 0.88), b, a, C.shell, [0, 0, -1]);
+      const a = ((i + 0.5) * Math.PI) / 8;
+      this.addQuad(lip[i], lip[i + 1], throat[i + 1], throat[i], bone ? C.horn : C.dusk, [0, 0, 1]);
+      this.addQuad(throat[i], throat[i + 1], inner[i + 1], inner[i], C.shell, [-Math.cos(a), -Math.sin(a), 0]);
     }
-    this.thorn(0, y + h * 0.92, z, depth * 0.25, 0, h * 0.43, -depth * 0.53, bone ? C.ivory : C.plate);
+    this.settle(from, (r + h) * 0.5);
+    this.thorn(0, y + h * 0.92, z, depth * 0.25, 0, h * 0.43, -depth * 0.53, bone ? C.ivory : C.lilac);
   }
 }
 
@@ -374,8 +366,8 @@ export function colony(ctx: BuildingBuilderContext, id: string, w: number, h: nu
   for (let i = 0; i < n; i++) {
     const p = rim(i, 1, 0.085),
       q = rim(i + 1, 1, 0.085);
-    body.addTriangle([0, up, 0], p, q, null, null, null, i % 3 ? C.earth : C.loam);
-    body.addQuad(rim(i, 1, -0.04), rim(i + 1, 1, -0.04), q, p, C.shell);
+    body.addTriangle([0, up, 0], p, q, null, null, null, C.creep);
+    body.addQuad(rim(i, 1, -0.04), rim(i + 1, 1, -0.04), q, p, C.gap);
     if (small || i % 3) continue;
     const a = rim(i, 0.54, 0.43),
       knee = rim(i + 0.29, 0.72, 0.26);

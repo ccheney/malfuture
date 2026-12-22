@@ -1,6 +1,6 @@
 import type { BuildingBuilderContext } from '../primitives.js';
 import { colony, Growth, sides, spire, turn, up } from './anatomy.js';
-import { C } from './palette.js';
+import { C, crust } from './palette.js';
 
 // 07_orbital_tech_wonder. Two lobes, alternating folds and the rooted
 // nerve ends give the hovering research and sensor organs their brain shape.
@@ -258,67 +258,84 @@ function wallSection(ctx: BuildingBuilderContext, id: 'wall' | 'wallgate' | 'wal
     const h = id === 'wallgate' && i % 2 === 0 ? 0.12 : 0.92;
     // The sill stays at grade even under the parting mandibles.
     link.addBox(0, 0.093, 0.641, 0.72, 0.178, 0.714, C.earth);
-    link.addBox(0, 0.13 + h * 0.5, 0.781, 0.62, h, 0.438, C.root);
-    if (h > 0.5)
-      for (const d of sides) {
+    if (h > 0.5) {
+      // Two plates overlap along the run, so a line of walls reads as one armoured back.
+      link.addBox(0, 0.5, 0.71, 0.5, 0.7, 0.58, C.gap);
+      for (const z of [0.56, 0.86])
+        link.band(0.16, z, 0.38, 0.92, 0.28, C.violet, C.lilac, C.gap, {
+          arc: 1.6,
+          n: 6,
+          roll: 0.05,
+          root: C.plum,
+          flank: C.plum,
+        });
+      for (const d of sides)
         link.stem(
           [
-            [d * 0.34, 0.23, 0.79, 0.09],
-            [d * 0.38, 0.57, 0.76, 0.079],
-            [d * 0.32, 0.97, 0.76, 0.117],
+            [d * 0.36, 0.42, 0.71, 0.09],
+            [d * 0.54, 0.5, 0.71, 0.08],
+            [d * 0.56, 0.86, 0.71, 0],
           ],
-          C.horn
+          [C.bone, C.ivory],
+          5
         );
-        link.thorn(d * 0.37, 0.87, 0.86, 0.072, d * 0.097, -0.52, 0.061, C.ivory);
-      }
-    link.addPrism(0, 0.14 + h, 0.8, 6, 0.32, 0.35, 0.4, {
-      ...C.plate,
-      axis: 'z',
-      aspectZ: h > 0.5 ? 0.64 : 0.22,
-      capTop: false,
-      capBottom: false,
-    });
+    } else link.addBox(0, 0.19, 0.781, 0.62, h, 0.438, C.root);
     part(name).merge(link, 0, 0, 0, 0, (i * turn) / 4);
   }
   if (id === 'wall') {
-    body.addPrism(0, 0.53, 0, 6, 0.74, 0.89, 0.84, { ...C.flesh, capBottom: false });
-    for (const s of sides) {
-      low.stem(
-        [
-          [s * 0.65, 0.64, -0.43, 0.091],
-          [s * 0.54, 0.97, -0.41, 0.062],
-          [s * 0.15, 1.18, -0.4, 0.07],
-        ],
-        C.ridge
-      );
-      mid.stem(
-        [
-          [s * 0.56, 1.66, -0.35, 0.057],
-          [s * 0.39, 1.82, -0.12, 0.056],
-          [s * 0.27, 1.86, -0.18, 0.049],
-          [s * 0.14, 1.89, 0.27, 0.022],
-        ],
-        C.gold
-      );
-      high.scale(s * 0.456, 0.84, s * 0.456, s > 0 ? Math.PI / 4 : (-3 * Math.PI) / 4, 0.316, 0.79, 0.31);
-    }
-    low.vault(0, 0.72, 0.54, 0.69, 1.15);
-    mid.addPrism(0, 1.31, 0, 7, 0.57, 0.72, 0.94, C.shell);
-    mid.vault(0, 0.78, 1.32, 0.55, 1.13);
-    high.addPrism(0, 1.97, 0, 6, 0.59, 0.61, 0.64, C.plate);
-    high.vault(0, 0.72, 2.04, 0.57, 1.18, true);
-    for (let i = 0; i < 5; i++) {
-      const a = (i * turn) / 5,
-        s = Math.sin(a),
-        c = Math.cos(a);
-      body.thorn(s * 0.66, 0.76, c * 0.66, 0.134, s * 0.25, -0.58, c * 0.25, C.bone);
-      low.hook(s * 0.53, 0.83, c * 0.53, a, 0.095, 0.56, 0.11);
-      mid.sac(s * 0.67, 1.07, c * 0.67, 0.107, 0.4, 0.106, C.gold, C.sun, 5);
-      mid.hook(s * 0.61, 1.41, c * 0.61, a, 0.111, 0.7, 0.11);
-      high.scale(s * 0.49, 1.37, c * 0.49, a, 0.37, 0.91, 0.32);
-      high.hook(s * 0.55, 2.01, c * 0.55, a, 0.163, 0.92, 0.103);
-      mid.scale(s * 0.62, 0.28, c * 0.62, a, 0.337, 1.2, 0.237);
-      high.sac(s * 0.74, 1.91, c * 0.74, 0.091, 0.165, 0.09, C.gold, C.sun, 5);
+    // A stack of armoured domes. Tusks rise on the diagonals, clear of the four runs.
+    const claw = (m: Growth, y: number, r: number, h: number, size: number, turned = 0) => {
+      for (let i = 0; i < 4; i++) {
+        const a = ((i + 0.5) * turn) / 4 + turned,
+          s = Math.sin(a),
+          c = Math.cos(a);
+        m.stem(
+          [
+            [s * r * 0.82, y, c * r * 0.82, size],
+            [s * r * 1.08, y + h * 0.42, c * r * 1.08, size * 0.82],
+            [s * r * 0.8, y + h, c * r * 0.8, 0],
+          ],
+          [C.bone, C.ivory],
+          6
+        );
+      }
+    };
+    body.stem(
+      [
+        [0, 0.08, 0, 0.9],
+        [0, 0.5, 0, 0.7],
+        [0, 0.95, 0, 0.62],
+      ],
+      [C.root, C.gap],
+      8
+    );
+    claw(body, 0.2, 0.92, 1.24, 0.17);
+    low.dome(0, 0.72, 0, 0.76, 0.6, 0.76, crust, C.lilac, { n: 12, lip: 0.09 });
+    low.sac(0, 1.28, 0, 0.24, 0.2, 0.24, C.gold, C.sun, 6);
+    mid.stem(
+      [
+        [0, 0.8, 0, 0.6],
+        [0, 1.5, 0, 0.5],
+      ],
+      C.gap,
+      8
+    );
+    mid.dome(0, 0.82, 0, 0.82, 0.5, 0.82, crust, C.lilac, { n: 12, lip: 0.09 });
+    mid.dome(0, 1.42, 0, 0.7, 0.55, 0.7, crust, C.lilac, { n: 12, lip: 0.09 });
+    high.stem(
+      [
+        [0, 1.6, 0, 0.46],
+        [0, 2.2, 0, 0.4],
+      ],
+      C.gap,
+      8
+    );
+    high.dome(0, 2.06, 0, 0.64, 0.5, 0.64, crust, C.lilac, { n: 12, lip: 0.09 });
+    claw(high, 2.12, 0.6, 0.95, 0.13);
+    high.sac(0, 2.6, 0, 0.23, 0.3, 0.23, C.gold, C.sun, 6);
+    for (let i = 0; i < 4; i++) {
+      const a = (i * turn) / 4;
+      mid.sac(Math.sin(a) * 0.52, 1.28, Math.cos(a) * 0.52, 0.17, 0.2, 0.17, C.gold, C.sun, 6);
     }
   } else if (id === 'wallgate') {
     for (const s of sides) {
@@ -369,20 +386,33 @@ function wallSection(ctx: BuildingBuilderContext, id: 'wall' | 'wallgate' | 'wal
       }
     }
   } else {
-    body.addPrism(0, 0.62, 0, 8, 0.74, 0.91, 0.94, { ...C.root, capBottom: false });
+    body.stem(
+      [
+        [0, 0.08, 0, 0.92],
+        [0, 0.5, 0, 0.7],
+        [0, 1.1, 0, 0.62],
+      ],
+      [C.root, C.gap],
+      8
+    );
+    body.dome(0, 0.62, 0, 0.8, 0.5, 0.8, crust, C.lilac, { n: 12, lip: 0.09 });
     for (let i = 0; i < 4; i++) {
-      const a = (i * turn) / 4 + Math.PI / 4;
-      body.sac(0.79 * Math.sin(a), 0.68, 0.79 * Math.cos(a), 0.096, 0.161, 0.095, C.gold, C.sun, 5);
-    }
-    low.rim(0, 1.21, 0, 0.73, 0.27, 0.24, C.bone, 8);
-    mid.rim(0, 1.25, 0, 0.81, 0.31, 0.27, C.ridge, 8);
-    for (let i = 0; i < 6; i++) {
-      const a = (i * turn) / 6,
+      const a = ((i + 0.5) * turn) / 4,
         s = Math.sin(a),
         c = Math.cos(a);
-      body.scale(s * 0.52, 0.15, c * 0.52, a, 0.33, 0.86, 0.36);
-      high.hook(s * 0.64, 0.88, c * 0.64, a, 0.121, 0.59, 0.098);
+      body.stem(
+        [
+          [s * 0.72, 0.2, c * 0.72, 0.17],
+          [s * 0.98, 0.66, c * 0.98, 0.14],
+          [s * 0.84, 1.26, c * 0.84, 0],
+        ],
+        [C.bone, C.ivory],
+        6
+      );
+      high.hook(s * 0.6, 1.1, c * 0.6, a, 0.13, 0.72, 0.16);
     }
+    low.rim(0, 1.21, 0, 0.6, 0.2, 0.2, C.gum, 10);
+    mid.dome(0, 0.94, 0, 0.72, 0.34, 0.72, crust, C.lilac, { n: 12, lip: 0.08 });
     const head = part('turret', [0, 1.08, 0]);
     head.stem(
       [

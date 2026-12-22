@@ -22,6 +22,8 @@ export const pollen: MaterialDef = { ...C.lime, factionMask: 2, emissive: 0.45 }
 type Stride = [hx: number, hz: number, x: number, y: number, z: number, tx: number, tz: number, r: number];
 
 export class Cuticle extends Growth {
+  protected override calm = 1;
+
   // Convex shield with a chevron running into two swept, undercut points.
   // The following shield tucks under the points, like scales on the hive vault.
   scute(x: number, y: number, z: number, w: number, h: number, d: number, edge = enamel, shell = C.plate, yaw = 0) {
