@@ -89,8 +89,8 @@ export function interceptor(ctx: ModelFactoryHelpers) {
         [-0.653, 0.08, 0.447, 0.712],
         [-0.414, 0.095, 0.46, 0.533],
       ],
-      p.steel,
-      p.gold
+      p.red,
+      p.chalk
     );
     body.strut([s * 0.15, 0.331, 0.61], [s * 0.501, 0.37, 0.492], 0.137, 0.049, p.plate);
   }
@@ -127,7 +127,18 @@ export function dropship(ctx: ModelFactoryHelpers) {
   body.strut([0, 0.851, 0.807], [0, 0.556, 1.17], 0.047, 0.033, p.steel);
   body.lamps(0, 0.326, 1.22, 0.409, 0.105, p.hot, 3);
   body.vents(0, 0.831, -0.601, 0.356, 0.287, 5);
-  body.chevron(0, 0.831, 0.298, 0.431, 0.202);
+  body.chevron(0, 0.831, 0.12, 0.431, 0.202);
+  // Cream collar behind the flight deck and a striped sill above the tail ramp.
+  body.hull(
+    0,
+    [
+      [0.36, 0.83, 0.46, 0.848, 0.62],
+      [0.54, 0.83, 0.46, 0.848, 0.62],
+    ],
+    p.chalk,
+    p.chalk
+  );
+  body.stripes(0, 0.831, -0.8, 0.56, 0.1, 7);
   body.addBox(0, 0.831, -0.09, 0.54, 0.042, 0.145, p.seam);
   part('payload', [0, 0.857, -0.09]).addBox(0, 0, 0, 0.476, 0.022, 0.079, p.arc);
   for (const s of sides) {
