@@ -116,7 +116,7 @@ void main() {
 
   if (vFlags.x > 1.5) {
     bool foliage = vFlags.x == 3.0;
-    vec3 rock = vFlags.x > 2.5 ? mix(vColor, vec3(.76,.82,.83),uWeatherSnow*.77)
+    vec3 rock = vFlags.x > 2.5 ? mix(vColor, vec3(.66,.76,.90),uWeatherSnow*.77)
                         : rockSurface(vWorldPos,vWorldNormal,vColor,vUv.y,worldPosDx,worldPosDy,inkPixel);
     if (foliage) {
       float edge = smoothstep(0.60, 0.68, vUv.y);
@@ -556,20 +556,26 @@ void main() {
     }
   }
 
-  // Dynamic snow accumulation + carved vehicle/infantry tracks
+  // Snow lies in drifts with a torn, inked edge. It fills the hollows first and stays thin on traffic lanes
+  // and hot ground. `drift` is about the distance in from the edge, in world units.
   float snowFinal = 0.0;
   if (uWeatherSnow > 0.005) {
     float snowTrack = texture(uSnowTrackTex, mapUv).r;
-    float snowCover = clamp(
-      uWeatherSnow * smoothstep(0.45, 0.85, vWorldNormal.y) * (0.72 + 0.28 * noiseA.r) * (1.0 - waterMask) * (1.0 - cHeat * 0.85),
-      0.0,
-      0.96
-    );
+    float lanes = asphaltMask * smoothstep(0.25, 1.3, roadSdf);
+    float drift = mix(-5.5, 2.9, sqrt(clamp(uWeatherSnow, 0.0, 1.0))) + (noiseA.r - 0.5) * 9.0
+      + 0.8 * clamp(hollow, -1.5, 1.5) + (noiseB.r - 0.5) * 1.6 - 2.4 * lanes - 5.0 * cHeat;
+    float snowPixel = max(inkPixel * 0.7, 0.03);
+    float level = smoothstep(0.45, 0.70, vWorldNormal.y) * (1.0 - waterMask);
+    float snowCover = smoothstep(-snowPixel, snowPixel, drift) * level;
     snowFinal = snowCover * (1.0 - snowTrack * 0.78);
-    vec3 snowCol = mix(vec3(0.69, 0.74, 0.80), vec3(0.56, 0.64, 0.76), smoothstep(-inkPixel, inkPixel, hollow));
-    vec3 trackSlate = vec3(0.42, 0.48, 0.56);
-    landAlbedo = mix(landAlbedo, trackSlate, snowCover * snowTrack * 0.72);
+    // Three flat tones: the thin edge, open snow, and the blue shade in the drawn hollows.
+    vec3 snowCol = mix(vec3(0.61, 0.70, 0.84), vec3(0.47, 0.59, 0.81), smoothstep(-inkPixel, inkPixel, hollow));
+    snowCol = mix(vec3(0.42, 0.54, 0.76), snowCol, smoothstep(-snowPixel, snowPixel, drift - 0.16 - 0.22 * region.a));
+    landAlbedo = mix(landAlbedo, vec3(0.34, 0.42, 0.56), snowCover * snowTrack * 0.72);
     landAlbedo = mix(landAlbedo, snowCol, snowFinal);
+    float nib = 0.03 + 0.06 * region.a;
+    float driftInk = 1.0 - smoothstep(nib, nib + snowPixel * 1.4, abs(drift + nib));
+    landAlbedo = mix(landAlbedo, uInkColor, driftInk * level * (1.0 - snowTrack) * 0.5);
   }
 
   // Standing water on pavement: separate flat pools with an inked bank. They form where the broad noise

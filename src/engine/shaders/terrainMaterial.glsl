@@ -163,7 +163,7 @@ vec3 rockSurface(vec3 pos, vec3 normal, vec3 stone, float lip, vec3 dx, vec3 dy,
   color = mix(color, ink, under * 0.6);
   color *= 1.0 - 0.26 * smoothstep(0.62, 0.66, lip);
   color *= 1.0 - uWeatherWetness * 0.18;
-  return mix(color, vec3(0.67, 0.72, 0.78), clamp(smoothstep(0.55, 0.62, n.y) * uWeatherSnow * 1.05, 0.0, 1.0));
+  return mix(color, vec3(0.68, 0.78, 0.92), clamp(smoothstep(0.55, 0.62, n.y) * uWeatherSnow * 1.05, 0.0, 1.0));
 }
 
 // A vent has its own cadence. Hashing the event number as well as the vent
