@@ -96,16 +96,16 @@ function wasp(shop: Shop) {
     [
       [-0.08, 0.62],
       [0.52, 0.58],
-      [0.3, 0.8],
-      [0.0, 0.83],
+      [0.3, 0.75],
+      [0.0, 0.78],
     ],
     p.glass,
     0.04,
     0.2
   );
-  m.addBox(0, 0.82, 0.13, 0.08, 0.045, 0.36, { ...p.ochre, rot: [0.08, 0, 0] });
+  m.addBox(0, 0.77, 0.13, 0.08, 0.045, 0.36, { ...p.ochre, rot: [0.08, 0, 0] });
   for (const s of sides) {
-    bar(m, [s * 0.15, 0.6, 0.5], [s * 0.13, 0.81, 0.29], 0.035, p.ochre);
+    bar(m, [s * 0.15, 0.6, 0.5], [s * 0.13, 0.76, 0.29], 0.035, p.ochre);
     // Bone teeth hang from the snout and stand in the jaw.
     for (let i = 0; i < 4; i++) {
       const z = 0.36 + i * 0.105;
@@ -155,8 +155,8 @@ function wasp(shop: Shop) {
       [
         [-0.88, 0.46],
         [-0.58, 0.46],
-        [-0.72, 0.8],
-        [-0.94, 0.82],
+        [-0.72, 0.76],
+        [-0.92, 0.78],
       ],
       s < 0 ? p.rustOrange : p.ochre,
       0,
@@ -250,18 +250,19 @@ function skiff(shop: Shop) {
     [
       [-0.1, 0.52],
       [0.34, 0.52],
-      [0.18, 0.72],
-      [-0.08, 0.74],
+      [0.18, 0.65],
+      [-0.08, 0.67],
     ],
     p.glass,
     0.03,
     0.16
   );
-  patch(m, 0, 0.745, 0.04, 0.3, 0.2, p.zinc, 0.05);
+  patch(m, 0, 0.675, 0.04, 0.3, 0.2, p.zinc, 0.05);
   for (const s of sides) {
     patch(m, s * 0.44, 0.395, 0.24, 0.2, 0.42, s < 0 ? p.ochre : p.rustOrange, s * 0.04);
     lamp(m, p, s * 0.4, 0.42, 0.5, 0.055);
     const x = s * 0.638;
+    for (const z of [-0.36, -0.54]) bar(m, [s * 0.42, 0.35, z + 0.06], [x, 0.41, z], 0.07, p.zinc);
     const rudder = part('fin' + hand(s), [x, 0.391, -0.418]);
     shell(
       rudder,
@@ -270,12 +271,12 @@ function skiff(shop: Shop) {
       [
         [-0.24, -0.02],
         [0.14, -0.02],
-        [-0.08, 0.36],
-        [-0.28, 0.38],
+        [-0.08, 0.27],
+        [-0.28, 0.29],
       ],
       s < 0 ? p.rustOrange : p.ochre
     );
-    rudder.addBox(0, 0.27, -0.16, 0.058, 0.07, 0.2, p.chalkStencil);
+    rudder.addBox(0, 0.19, -0.14, 0.058, 0.07, 0.2, p.chalkStencil);
   }
   lathe(
     m,

@@ -441,9 +441,9 @@ function thunderhead(shop: Shop) {
       p.rustPlate,
       p.rustPlate,
       p.rustOrange,
-      p.zinc,
-      p.zinc,
-      p.zinc,
+      p.ochre,
+      p.chalkStencil,
+      p.chalkStencil,
       p.chalkStencil,
       p.ochre,
       p.ochre,
@@ -456,9 +456,8 @@ function thunderhead(shop: Shop) {
       p.dieselEmber,
     ]
   );
-  // Recuperators, and tiger stripes round the muzzle.
-  for (const s of sides)
-    bar(gun, at(0.1, 0.2).map((v, i) => (i ? v : s * 0.1)) as Point, [s * 0.09, 0.36, 0.72], 0.06, p.oiledSteel);
+  // One broad recuperator along the spine.
+  bar(gun, at(0.02, 0.2), [0, 0.37, 0.76], 0.15, p.rustOrange, 0.08);
   return g.finish('siege', 0.94);
 }
 
@@ -520,7 +519,7 @@ function railBuster(shop: Shop) {
         [0.65, 0],
       ],
       10,
-      [p.zinc, p.zinc, p.oxidizedCopper, p.arcCyan, p.oxidizedCopper, p.arcCyan, p.oxidizedCopper, p.zinc, p.zinc]
+      [p.zinc, p.zinc, p.chalkStencil, p.arcCyan, p.arcCyan, p.arcCyan, p.chalkStencil, p.zinc, p.zinc]
     );
     t.addBox(s * 0.27, 0.14, -0.12, 0.12, 0.08, 0.1, p.scrapIron);
   }
@@ -554,7 +553,7 @@ function railBuster(shop: Shop) {
         [1.4, 0.075],
         [0, 0.12],
       ],
-      { top: p.zinc, side: p.oiledSteel, under: p.sootIron },
+      { top: p.chalkStencil, side: p.zinc, under: p.sootIron },
       0.02
     );
     for (const z of [0.56, 0.86, 1.16])
