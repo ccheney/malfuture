@@ -18,15 +18,14 @@ import {
   steps,
   terrace,
   turn,
-  vent,
 } from './architecture.js';
 import { bone, glasshouse, hull, sweep } from './sculpt.js';
 
 function buildRadar(ctx: Context, P: Paint) {
   const { body, part, finish } = campus(ctx, P, 'radar', 3, 2);
-  lathe(body, 0, 0, 10, [
+  lathe(body, 0, 0, 14, [
     [0.2, 1.6],
-    [0.49, 1.55, P.silverPearl],
+    [0.49, 1.55, P.pearlBright],
     [0.56, 1.49, P.gold],
     [0.58, 1.18, P.pearl],
     [0.9, 1.14, P.navy],
@@ -51,11 +50,12 @@ function buildRadar(ctx: Context, P: Paint) {
     for (const t of sides) {
       const x = s * 1.99,
         z = t * 0.91;
-      lathe(body, x, z, 6, [
-        [0.2, 0.72],
-        [0.58, 0.64, P.pearl],
-        [0.72, 0.51, P.navySlate],
-        [0.79, 0.42, P.factionGold],
+      lathe(body, x, z, 10, [
+        [0.2, 0.7],
+        [0.32, 0.67, P.navy],
+        [0.62, 0.6, P.pearlBright],
+        [0.68, 0.64, P.gold],
+        [0.82, 0.38, P.factionPanel],
       ]);
       const dish = new MeshBuilder();
       pearlDish(dish, P, 0.45);
@@ -115,20 +115,38 @@ function buildRadar(ctx: Context, P: Paint) {
 
 function buildTech(ctx: Context, P: Paint) {
   const { body, part, finish } = campus(ctx, P, 'tech', 4, 3);
+  // Two research ships lie docked at a central reactor, their prows running out over the floor.
   const wing = new MeshBuilder();
-  shell(wing, 1.86, 0, 0.23, [
-    [0.2, 2.18, 1.17],
-    [0.88, 2.32, 1.3, P.navySlate],
-    [1.19, 2.91, 1.66, P.pearl],
-    [1.56, 2.83, 1.54, P.navy],
-    [1.92, 2.69, 1.58, P.solarisSoft],
-    [2.13, 2.86, 1.76, P.pearlBright],
-    [2.26, 2.7, 1.54, P.factionPanel],
+  hull(
+    wing,
+    0,
+    [
+      [0.6, 1.02, 0.98, 1.24, 1.92, 2.3],
+      [2.1, 1.08, 0.98, 1.24, 1.96, 2.38],
+      [3.06, 0.78, 1.1, 1.34, 1.88, 2.22],
+      [3.78, 0.18, 1.5, 1.62, 1.8, 1.92],
+    ],
+    { deck: P.factionPanel, shoulder: P.gold, side: P.pearlBright, keel: P.navy }
+  );
+  for (const s of sides) wing.addBox(s * 1.03, 1.5, 1.42, 0.1, 0.24, 1.5, { ...P.solarisSoft, rot: [0, 0, s * 0.18] });
+  glasshouse(
+    wing,
+    [0, 2.28, 1.76],
+    [0.5, 0.52],
+    { ribs: 6, rows: 2, open: 0.24, width: 0.1, squash: 1.35 },
+    (row) => (row ? P.solarisGlow : P.vitrixGlow),
+    P.gold
+  );
+  const dock = new MeshBuilder();
+  shell(dock, 1.9, 0, 0.26, [
+    [0.2, 2.1, 1.5],
+    [0.36, 2, 1.4, P.pearl],
+    [0.44, 1.8, 1.2, P.gold],
+    [1.04, 1.5, 0.9, P.navySlate],
   ]);
-  mast(wing, P, 2.78, 2.26, 0, 0.71);
-  vent(wing, P, 2.07, 2.26, 0, 0.82, 1.08);
-  wing.addBox(1.69, 1.36, 0, 2.73, 0.092, 1.72, P.gold);
-  radial(body, wing, 2);
+  mast(dock, P, 2.72, 2.26, 0, 0.71);
+  dock.merge(wing, 0, 0, 0, 0, turn / 4);
+  radial(body, dock, 2);
   const arch = new MeshBuilder();
   for (const s of sides) {
     rib(
@@ -168,31 +186,27 @@ function buildTech(ctx: Context, P: Paint) {
       [2.01, 1.54, 0.08, 0.19],
       [2.53, 0.57, 0.084, 0.14],
     ],
-    P.navySlate,
-    P.navy
+    P.navy,
+    P.navyDeep
   );
   for (let i = 0; i < 4; i++)
     arch.addBox(1.17 + i * 0.19, 2.22 - 0.09 * i, 0, 0.13, 0.091, 0.46, { ...P.solarisSoft, rot: [0, 0, -0.39] });
   radial(body, arch, 2, turn / 4);
   for (const s of sides) {
-    shell(body, s * 2.53, s * 1.87, 0.16, [
-      [0.2, 1.61, 0.94],
-      [0.86, 1.44, 0.92, P.pearl],
-      [0.98, 1.42, 0.77, P.factionPanel],
-    ]);
-    vent(body, P, s * 2.54, 0.98, s * 1.87, 0.72, 0.52);
-    body.addPipe(
-      [
-        [s * 1.34, 0.64, s * 1.87],
-        [s * 2.17, 0.64, s * 1.87],
-        [s * 3.64, 0.64, s * 1.87],
-      ],
-      0.16,
-      6,
-      P.navySlate
-    );
+    for (const x of [1.86, 3.02])
+      lathe(body, s * x, s * 2.02, 10, [
+        [0.2, 0.52],
+        [0.34, 0.5, P.navy],
+        [0.42, 0.44, P.gold],
+        [0.9, 0.42, P.pearlBright],
+        [0.96, 0.48, P.gold],
+        [1.06, 0.46, P.gold],
+        [1.28, 0.24, P.solarisSoft],
+        [1.36, 0.06, P.solarisGlow],
+      ]);
+    body.addBox(s * 2.44, 0.44, s * 2.02, 0.7, 0.2, 0.24, P.navySlate);
   }
-  lathe(body, 0, 0, 10, [
+  lathe(body, 0, 0, 14, [
     [0.2, 1.43],
     [1.4, 1.21, P.plazaTile],
     [2.17, 1.08, P.navy],
@@ -221,24 +235,25 @@ function buildRelayPylon(ctx: Context, P: Paint) {
     [0.8, 0.53, P.navy],
     [1.84, 0.36, P.solarisSoft],
     [1.98, 0.51, P.pearlBright],
-    [2.17, 0.43, P.gold],
-    [2.79, 0.35, P.navy],
-    [2.98, 0.58, P.pearlBright],
-    [3.1, 0.46, P.factionGold],
-    [3.12, 0.36, P.solarisGlow],
+    [2.17, 0.45, P.gold],
+    [2.72, 0.37, P.pearlBright],
+    [2.92, 0.62, P.factionPanel],
+    [3.04, 0.62, P.gold],
+    [3.12, 0.5, P.pearlBright],
+    [3.14, 0.36, P.solarisGlow],
   ]);
   const leg = new MeshBuilder();
-  rib(
+  sweep(
     leg,
-    0,
-    0.15,
     [
-      [0.79, 0.2, 0.106],
-      [0.55, 0.97, 0.099],
-      [0.47, 2.09, 0.074],
-      [0.36, 2.81, 0.062],
+      [0.98, 0.2, 0.2, 0.07],
+      [0.8, 0.9, 0.24, 0.07],
+      [0.56, 1.9, 0.18, 0.06],
+      [0.42, 2.74, 0.06, 0.04, P.gold],
     ],
-    P.factionGold
+    P.factionPanel,
+    P.pearlBright,
+    P.navy
   );
   radial(body, leg, 4, turn / 8);
   const well = part('tetherCore', [0, 1.45, 0]);
@@ -654,10 +669,10 @@ function buildWall(ctx: Context, P: Paint, id: 'wall' | 'wallgate' | 'wallturret
           [s * 0.19, 0, 0.1, 0.13],
           [s * 0.19, 0, 0.42, 0.13, P.pearlBright],
           [s * 0.19, 0, 0.44, 0.08, P.gold],
-          [s * 0.19, 0, 0.78, 0.075],
-          [s * 0.19, 0, 0.79, 0.115, P.gold],
-          [s * 0.19, 0, 0.92, 0.11, P.gold],
-          [s * 0.19, 0, 0.93, 0.06, P.solarisGlow],
+          [s * 0.19, 0, 0.72, 0.075],
+          [s * 0.19, 0, 0.73, 0.115, P.gold],
+          [s * 0.19, 0, 0.86, 0.11, P.gold],
+          [s * 0.19, 0, 0.87, 0.06, P.solarisGlow],
         ],
         8,
         P.navySlate
