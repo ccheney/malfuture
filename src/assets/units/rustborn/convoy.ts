@@ -494,16 +494,15 @@ function pitBoss(shop: Shop) {
     // Three bright landing pads, each with its own colour and a pair of clamps.
     const z = -0.83 + i * 0.385;
     const paint = [p.rustOrange, p.ochre, p.chalkStencil][i];
-    block(m, 0, 0.47, z, 0.62, 0.06, 0.35, paint, { cut: 0.09, bevel: 0.025 });
-    patch(m, 0, 0.53, z, 0.22, 0.17, p.sootIron);
-    for (const s of sides)
-      block(m, s * 0.33, 0.48, z, 0.15, 0.25, 0.28, { top: paint, side: i ? p.rustPlate : p.zinc }, { bevel: 0.06 });
+    block(m, 0, 0.47, z, 0.62, 0.06, 0.36, paint, { cut: 0.09, bevel: 0.02 });
+    patch(m, 0, 0.53, z, 0.2, 0.15, i === 1 ? p.chalkStencil : p.sootIron);
+    for (const s of sides) block(m, s * 0.35, 0.48, z, 0.12, 0.13, 0.3, paint, { bevel: 0.04 });
   }
   m.addCylinder(-0.44, 0.6, 0.14, 0.13, 0.17, 0.24, 10, { ...p.oiledSteel, capBottom: false });
   const elbow: Point = [-0.41, 1.16, -0.1],
     tip: Point = [-0.122, 1.281, -0.766];
-  lattice(m, p, [-0.45, 0.68, 0.13], elbow, 0.15, 3, p.rustOrange);
-  bar(m, elbow, tip, 0.1, p.ochre, 0.13);
+  bar(m, [-0.45, 0.66, 0.13], elbow, 0.17, p.rustOrange, 0.13);
+  bar(m, elbow, tip, 0.14, p.ochre, 0.13);
   bar(m, [-0.44, 0.74, 0.02], [-0.3, 1.18, -0.36], 0.05, p.zinc);
   m.addCylinder(...elbow, 0.1, 0.1, 0.2, 10, { ...p.zinc, axis: 'x' });
   const chain = part('antenna', tip);

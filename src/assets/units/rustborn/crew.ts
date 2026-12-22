@@ -76,11 +76,11 @@ function arm(m: Metal, from: Point, elbow: Point, to: Point, sleeve: Plate, glov
 
 /** One great bowl of a shoulder beaten over an oil drum, with a contrasting rim and bone horns. */
 function pauldron(m: Metal, p: Paint, s: number, r: number, paint: Plate, trim: Plate, horns: number) {
-  weld(m, [s * 0.2, 0.19, 0.0], [0, 0, -s * 0.36], (q) => {
+  weld(m, [s * 0.16, 0.2, 0.0], [0, 0, -s * 0.3], (q) => {
     dome(q, [0, 0, 0], [r, r * 0.95, r * 1.12], [trim, paint], { n: 12, rings: 4, low: -0.28 });
     for (let i = 0; i < horns; i++) {
       const z = 0.07 - i * 0.13;
-      spike(q, [s * r * 0.2, r * 0.7, z], [s * r * 0.72, r * 1.7, z * 1.5], 0.06, p.chalkStencil);
+      spike(q, [s * r * 0.2, r * 0.7, z], [s * r * 0.3, r * 1.72, z * 1.5], 0.06, p.chalkStencil);
     }
   });
 }
@@ -181,12 +181,12 @@ function scrapCannon(m: Metal, p: Paint) {
     [0, 0, 1],
     [
       [0, 0.065],
-      [0.17, 0.062],
-      [0.18, 0.1],
-      [0.33, 0.115],
-      [0.33, 0.075],
-      [0.2, 0.05],
-      [0.2, 0],
+      [0.13, 0.062],
+      [0.14, 0.1],
+      [0.29, 0.115],
+      [0.29, 0.075],
+      [0.17, 0.05],
+      [0.17, 0],
     ],
     10,
     [p.zinc, p.zinc, p.chalkStencil, p.chalkStencil, p.sootIron, p.sootIron]
@@ -197,8 +197,8 @@ function scrapCannon(m: Metal, p: Paint) {
     [1, 0, 0],
     [
       [0, 0.1],
-      [0.13, 0.1],
-      [0.13, 0],
+      [0.11, 0.1],
+      [0.11, 0],
     ],
     10,
     [p.rustPlate, p.zinc]
@@ -209,24 +209,24 @@ function scrapCannon(m: Metal, p: Paint) {
 function harpoonRocket(m: Metal, p: Paint) {
   lathe(
     m,
-    [0, 0.07, -0.38],
+    [0, 0.07, -0.36],
     [0, 0, 1],
     [
       [0.04, 0],
       [0, 0.08],
-      [0.1, 0.105],
-      [0.24, 0.115],
-      [0.4, 0.115],
-      [0.54, 0.115],
-      [0.58, 0.155],
-      [0.65, 0.15],
-      [0.86, 0],
+      [0.08, 0.105],
+      [0.2, 0.115],
+      [0.33, 0.115],
+      [0.45, 0.115],
+      [0.48, 0.155],
+      [0.54, 0.15],
+      [0.72, 0],
     ],
     12,
     [p.dieselEmber, p.zinc, p.chalkStencil, p.rustOrange, p.chalkStencil, p.ochre, p.ochre, p.ochre]
   );
   for (let i = 0; i < 4; i++)
-    weld(m, [0, 0.07, -0.3], [0, 0, (i + 0.5) * (Math.PI / 2)], (q) =>
+    weld(m, [0, 0.07, -0.24], [0, 0, (i + 0.5) * (Math.PI / 2)], (q) =>
       shell(
         q,
         0,
@@ -234,13 +234,13 @@ function harpoonRocket(m: Metal, p: Paint) {
         [
           [-0.1, 0.07],
           [0.15, 0.08],
-          [0.0, 0.25],
-          [-0.14, 0.25],
+          [0.0, 0.225],
+          [-0.14, 0.225],
         ],
         p.rustOrange
       )
     );
-  m.addBox(0, -0.055, 0.0, 0.1, 0.06, 0.56, p.scrapIron);
+  m.addBox(0, -0.055, 0.0, 0.1, 0.06, 0.5, p.scrapIron);
   weld(m, [0.12, -0.06, 0.14], [0, 0.1, 0], (q) => block(q, 0, 0, 0, 0.12, 0.2, 0.04, p.rustPlate, { bevel: 0.025 }));
 }
 
@@ -256,11 +256,11 @@ function sprayer(m: Metal, p: Paint) {
       [0.05, 0.1],
       [0.22, 0.1],
       [0.27, 0.055],
-      [0.38, 0.055],
-      [0.6, 0.165],
-      [0.6, 0.13],
-      [0.42, 0.045],
-      [0.42, 0],
+      [0.35, 0.055],
+      [0.56, 0.165],
+      [0.56, 0.13],
+      [0.39, 0.045],
+      [0.39, 0],
     ],
     12,
     [p.zinc, p.zinc, p.rustOrange, p.zinc, p.chalkStencil, p.ochre, p.chalkStencil, p.vitrixSlag, p.vitrixSlag]
@@ -269,24 +269,24 @@ function sprayer(m: Metal, p: Paint) {
 
 /** Open-ended spanner as long as its owner's leg. */
 function spanner(m: Metal, p: Paint) {
-  bar(m, [0, -0.15, 0.11], [0, 0.17, 0.31], 0.075, p.zinc, 0.08);
-  weld(m, [0, 0.2, 0.33], [-0.98, 0, 0], (q) => {
+  bar(m, [0, -0.15, 0.11], [0, 0.19, 0.24], 0.075, p.zinc, 0.08);
+  weld(m, [0, 0.22, 0.25], [-1.15, 0, 0], (q) => {
     block(q, 0, -0.045, 0, 0.21, 0.09, 0.09, p.chalkStencil, { bevel: 0.025, floor: true });
     for (const s of sides) block(q, s * 0.075, 0.03, 0, 0.065, 0.12, 0.085, p.chalkStencil, { taper: 0.7 });
   });
 }
 
 function torch(m: Metal, p: Paint) {
-  block(m, 0, -0.12, 0.23, 0.13, 0.13, 0.22, p.ochre, { bevel: 0.035, floor: true });
+  block(m, 0, -0.12, 0.18, 0.14, 0.14, 0.18, p.ochre, { bevel: 0.035, floor: true });
   lathe(
     m,
-    [0, -0.055, 0.33],
+    [0, -0.05, 0.26],
     [0, 0, 1],
     [
-      [0, 0.06],
-      [0.08, 0.05],
-      [0.08, 0.045],
-      [0.18, 0],
+      [0, 0.062],
+      [0.05, 0.055],
+      [0.05, 0.05],
+      [0.15, 0],
     ],
     8,
     [p.zinc, p.zinc, p.arcCyan]
@@ -311,20 +311,20 @@ function crew(shop: Shop, type: Crew) {
     trunk(m, 0.35, { top: p.zinc, side: p.rustPlate, under: p.burntIron });
     dome(m, [0.03, 0.14, -0.09], [0.2, 0.2, 0.17], p.zinc, { n: 10 });
     skullMask(m, p);
-    pauldron(m, p, -1, 0.19, p.rustOrange, p.ochre, 2);
+    pauldron(m, p, -1, 0.175, p.rustOrange, p.ochre, 2);
     // The gun arm gets half a road sign instead.
-    weld(m, [0.215, 0.18, 0.0], [0, 0, -0.42], (q) =>
-      block(q, 0, 0, 0, 0.2, 0.08, 0.28, p.rustOrange, { cut: 0.07, bevel: 0.03, floor: true })
+    weld(m, [0.19, 0.215, 0.0], [0, 0, -0.42], (q) =>
+      block(q, 0, 0, 0, 0.18, 0.08, 0.28, p.rustOrange, { cut: 0.07, bevel: 0.03, floor: true })
     );
     stack(m, p, -0.02);
-    arm(m, [0.19, 0.17, 0.0], [0.22, 0.06, 0.04], [0.15, 0.1, 0.15], p.rustPlate, p.zinc);
+    arm(m, [0.17, 0.17, 0.0], [0.2, 0.06, 0.04], [0.14, 0.1, 0.15], p.rustPlate, p.zinc);
     arm(m, [-0.21, 0.15, 0.03], [-0.2, 0.05, 0.12], [0.05, 0.1, 0.28], p.rustPlate, p.zinc);
     scrapCannon(part('barrel', [0.123, 0.155, 0.153], 'turret'), p);
   } else if (type === 'rocket') {
     trunk(m, 0.33, { top: p.rustOrange, side: p.rustOrange, under: p.burntIron });
     bucketHead(m, p);
-    pauldron(m, p, -1, 0.17, p.rustPlate, p.zinc, 0);
-    arm(m, [0.19, 0.17, 0.02], [0.26, 0.08, 0.08], [0.2, 0.24, 0.14], p.rustPlate, p.zinc);
+    pauldron(m, p, -1, 0.16, p.rustPlate, p.zinc, 0);
+    arm(m, [0.18, 0.17, 0.02], [0.23, 0.08, 0.08], [0.19, 0.24, 0.14], p.rustPlate, p.zinc);
     arm(m, [-0.19, 0.17, 0.03], [-0.17, 0.1, 0.17], [0.1, 0.24, 0.26], p.rustPlate, p.zinc);
     // Two spare warheads ride in a crate on his back.
     block(m, -0.07, 0.02, -0.2, 0.26, 0.22, 0.15, p.ochre, { bevel: 0.035, floor: true });
@@ -350,15 +350,15 @@ function crew(shop: Shop, type: Crew) {
       m,
       0,
       0.01,
-      -0.23,
+      -0.2,
       0.37,
       0.33,
-      0.2,
+      0.18,
       { top: p.ochre, side: p.rustOrange },
       { cut: 0.05, bevel: 0.05, floor: true }
     );
-    block(m, 0, 0.13, -0.23, 0.385, 0.06, 0.215, p.chalkStencil, { cut: 0.055 });
-    bar(m, [0.12, 0.3, -0.24], [0.13, 0.52, -0.19], 0.045, p.zinc);
+    block(m, 0, 0.13, -0.2, 0.385, 0.06, 0.195, p.chalkStencil, { cut: 0.055 });
+    bar(m, [0.12, 0.3, -0.21], [0.13, 0.52, -0.19], 0.045, p.zinc);
     block(m, 0.13, 0.5, -0.19, 0.09, 0.08, 0.09, p.strobeAmber);
     for (const s of sides) {
       const arm2 = part('tool' + hand(s), [s * 0.166, 0.194, 0.037], 'torso');
@@ -389,24 +389,24 @@ function crew(shop: Shop, type: Crew) {
         [p.primer, p.rustOrange, p.vitrixSlag, p.rustOrange]
       );
       dome(m, [s * 0.125, 0.31, -0.22], [0.12, 0.09, 0.12], p.zinc, { n: 10 });
-      weld(m, [s * 0.205, 0.18, 0.02], [0, 0, -s * 0.36], (q) =>
-        dome(q, [0, 0, 0], [0.11, 0.11, 0.14], s < 0 ? p.rustOrange : p.zinc, { n: 10, low: -0.2 })
+      weld(m, [s * 0.175, 0.19, 0.02], [0, 0, -s * 0.36], (q) =>
+        dome(q, [0, 0.01, 0], [0.12, 0.125, 0.16], s < 0 ? p.rustOrange : p.zinc, { n: 10, low: -0.2 })
       );
     }
     tube(
       m,
       [
         [0.2, 0.28, -0.2],
-        [0.33, 0.22, -0.08],
-        [0.3, 0.09, 0.08],
+        [0.255, 0.23, -0.08],
+        [0.25, 0.1, 0.08],
         [0.18, 0.14, 0.12],
       ],
       0.032,
       p.warningRed,
       5
     );
-    arm(m, [0.21, 0.16, 0.02], [0.25, 0.05, 0.05], [0.18, 0.1, 0.15], p.ochre, p.rustPlate);
-    arm(m, [-0.21, 0.16, 0.03], [-0.2, 0.05, 0.13], [0.05, 0.11, 0.28], p.ochre, p.rustPlate);
+    arm(m, [0.19, 0.16, 0.02], [0.215, 0.05, 0.05], [0.17, 0.1, 0.15], p.ochre, p.rustPlate);
+    arm(m, [-0.19, 0.16, 0.03], [-0.19, 0.05, 0.13], [0.05, 0.11, 0.28], p.ochre, p.rustPlate);
     sprayer(part('barrel', [0.123, 0.175, 0.153], 'turret'), p);
   }
   return g.finish(type, tech ? 0.38 : type === 'droid' ? 0.36 : 0.42);
