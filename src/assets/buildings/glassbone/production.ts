@@ -283,8 +283,8 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
       [
         [0.2, 0.1, 0.92, 0.6],
         [0.9, 0.32, 0.82, 0.42],
-        [1.7, 0.42, 0.5, 0.26],
-        [2.4, 0.2, 0, 0.06],
+        [1.6, 0.42, 0.52, 0.27],
+        [2.2, 0.2, 0, 0.06],
       ],
       p.team,
       p.white,
@@ -390,7 +390,7 @@ export function buildGlassboneProduction(ctx: BuildingBuilderContext, p: Glassbo
           p.steel,
           p.team
         );
-        gem(pylon, p.cyanGlass, [0, 2.66, 2.62], [0, 3.36, 2.42], 0.2);
+        gem(pylon, p.cyanGlass, [0, 2.62, 2.62], [0, 3.22, 2.44], 0.21);
         body.merge(pylon, 0, 0, t * 1.93, 0, s * quarter);
       }
       body.addBeveledBox(0, 2.55, 1.93 * s, 4.9, 0.26, 0.32, 0.07, p.white);

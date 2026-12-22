@@ -20,13 +20,13 @@ function barge(kit: Kit, scrap: boolean) {
     p.carbon
   );
   body.addBox(0, floor - 0.024, z, 0.916, 0.048, 0.922, p.ink);
-  for (let i = -3; i <= 3; i++) {
-    const f = z + i * 0.111;
+  for (let i = -1; i <= 1; i++) {
+    const f = z + i * 0.27 - 0.08;
     body.addQuad(
       [-0.38, floor + 0.007, f],
       [0.38, floor + 0.007, f],
-      [0.38, floor + 0.007, f + 0.026],
-      [-0.38, floor + 0.007, f + 0.026],
+      [0.38, floor + 0.007, f + 0.16],
+      [-0.38, floor + 0.007, f + 0.16],
       p.slate,
       [0, 1, 0]
     );
@@ -38,8 +38,8 @@ function barge(kit: Kit, scrap: boolean) {
     [
       [0.44, 0.68],
       [0.64, 0.56],
-      [0.84, 0.16],
-      [0.88, -0.5],
+      [0.82, 0.16],
+      [0.85, -0.5],
       [0.74, -0.96],
       [0.5, -1.02],
       [0.42, -0.86],
@@ -71,10 +71,10 @@ function barge(kit: Kit, scrap: boolean) {
   for (let i = 0; i < 3; i++) side.addBox(0.655, floor + 0.42, -0.24 - 0.13 * i, 0.17, 0.02, 0.055, p.ink);
   jet(side, p, [0.6, floor - 0.03, -1.03], 0.27, 0.26, 0.34);
   side.addBox(0.415, floor + 0.15, z, 0.06, 0.3, 0.9, p.carbon);
-  side.addBox(0.41, floor + 0.315, z, 0.05, 0.03, 0.9, scrap ? p.gold : p.cyan);
+  side.addBox(0.43, floor + 0.315, z, 0.11, 0.05, 0.94, scrap ? p.gold : p.cyan);
   mirror(body, side);
   for (const s of sides) {
-    body.addBox(0, floor + 0.12, z + s * 0.45, 0.83, 0.3, 0.09, p.carbon);
+    body.addBox(0, floor + 0.12, z + s * 0.45, 0.83, 0.3, 0.09, p.team);
     body.addBeveledBox(0, floor + 0.29, z + s * 0.46, 0.86, 0.08, 0.14, 0.03, p.white);
   }
   const cargo = part('cargo', [0, floor, z]);
@@ -190,21 +190,21 @@ export function siphon(kit: Kit) {
 
 export function reclaimer(kit: Kit) {
   const { p, body, part, finish } = barge(kit, true);
-  // A rib cage stands over the bay and holds the load in.
+  // Two broad ribs a side stand over the bay and hold the load in.
   const rail = makeMesh();
-  for (let i = 0; i < 3; i++) {
-    const z = -0.78 + i * 0.36;
+  for (let i = 0; i < 2; i++) {
+    const z = -0.68 + i * 0.5;
     blade(
       rail,
       [
-        [0.6, 0.58, z, 0.15, 0.13],
-        [0.76, 0.84, z - 0.02, 0.15, 0.12],
-        [0.68, 1.1, z - 0.05, 0.11, 0.09],
-        [0.4, 1.2, z - 0.08, 0, 0.02],
+        [0.62, 0.58, z, 0.3, 0.13],
+        [0.76, 0.84, z - 0.02, 0.29, 0.12],
+        [0.68, 1.08, z - 0.05, 0.22, 0.09],
+        [0.42, 1.18, z - 0.1, 0, 0.02],
       ],
       p.white,
       p.white,
-      { across: [0, 0, -1], back: p.steel, steps: 2 }
+      { across: [0, 0, -1], back: p.steel, steps: 2, flat: 0.7 }
     );
   }
   shell(

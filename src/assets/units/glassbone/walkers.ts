@@ -61,6 +61,19 @@ export function stalker(kit: Kit) {
     p.white,
     p.slate
   );
+  // A broad blue shield covers the back, which the camera sees as often as the front.
+  blade(
+    turret,
+    [
+      [0, -0.04, -0.17, 0.3, 0.1],
+      [0, 0.2, -0.27, 0.62, 0.12],
+      [0, 0.44, -0.27, 0.56, 0.12],
+      [0, 0.67, -0.13, 0.26, 0.12],
+    ],
+    p.team,
+    p.white,
+    { across: [-1, 0, 0], back: p.slate, steps: 1, flat: 0.62 }
+  );
   // High pauldrons sweep out and back like folded wings.
   const pauldron = makeMesh();
   blade(
@@ -92,9 +105,9 @@ export function stalker(kit: Kit) {
   gem(barrel, p.violetGlass, [0, 0, 0], [0, -0.02, 0.5], 0.17, { belly: 0.3, shoulder: 0.5 });
 
   const ring = part('ring', [0, 0.702, -0.076], 'turret');
-  halo(ring, [0, 0, 0], 0.6, 0.085, 0.07, 16, p.white, p.violet, p.gold);
+  halo(ring, [0, 0, 0], 0.53, 0.085, 0.07, 16, p.white, p.violet, p.gold);
   const spike = makeMesh();
-  gem(spike, p.violetGlass, [0, -0.02, 0.54], [0, 0.1, 0.82], 0.085, { sides: 5, belly: 0.3, shoulder: 0.45 });
+  gem(spike, p.violetGlass, [0, -0.02, 0.48], [0, 0.1, 0.72], 0.085, { sides: 5, belly: 0.3, shoulder: 0.45 });
   for (let i = 0; i < 6; i++) ring.merge(spike, 0, 0, 0, 0, (i * Math.PI) / 3);
   const core = part('core', [0, 0.74, -0.137], 'turret');
   gem(core, p.violetGlass, [0, -0.13, 0], [0, 0.22, 0], 0.13, { belly: 0.45, shoulder: 0.5 });

@@ -37,9 +37,9 @@ export function shard(kit: Kit) {
     sickle,
     [
       [-0.04, 0.06, -0.12, 0.16, 0.12],
-      [0.2, 0.08, -0.02, 0.22, 0.13],
-      [0.31, 0.05, 0.26, 0.17, 0.1],
-      [0.22, 0, 0.52, 0.09, 0.06],
+      [0.15, 0.08, -0.02, 0.21, 0.13],
+      [0.25, 0.05, 0.26, 0.16, 0.1],
+      [0.18, 0, 0.52, 0.09, 0.06],
       [0.02, -0.04, 0.72, 0, 0.01],
     ],
     p.white,
@@ -149,53 +149,57 @@ export function tripod(kit: Kit) {
   );
   rack.addBox(0, 0.01, 0.238, 0.3, 0.23, 0.016, p.ink);
   for (const x of [-0.09, 0.09])
-    gem(rack, p.pearlGlass, [x, 0.02, 0.12], [x, 0.02, 0.64], 0.115, { sides: 6, shoulder: 0.5 });
+    gem(rack, p.pearlGlass, [x, 0.02, 0.12], [x, 0.02, 0.6], 0.115, { sides: 6, shoulder: 0.5 });
   const barrel = part('barrel', [0, 0.163, 0], 'turret');
-  for (const s of sides) barrel.merge(rack, 0.34 * s, 0.05, 0, -0.32);
+  for (const s of sides)
+    barrel.merge(rack, { pos: [0.27 * s, 0.05, 0], rot: [-0.32, 0, 0], scale: [0.84, 0.92, 0.86] });
   barrel.addPrism(0, 0, -0.02, 8, 0.085, 0.085, 0.36, { ...p.gold, axis: 'x' });
   return finish();
 }
 
 export function gyro(kit: Kit) {
   const { p, body, part, pair, finish } = frame(kit, 'engineer', 0.38);
-  // A living crystal floats inside a blue collar while a pale gimbal rolls round it.
-  halo(body, [0, 0.6, 0], 0.33, 0.12, 0.15, 10, p.team, p.cyan, p.slate);
-  const brow = makeMesh();
-  blade(
-    brow,
-    [
-      [0.02, 0.63, 0.4, 0.15, 0.13],
-      [0.22, 0.65, 0.28, 0.16, 0.13],
-      [0.36, 0.67, 0.02, 0.15, 0.12],
-      [0.3, 0.72, -0.34, 0, 0.02],
-    ],
-    p.white,
-    p.white,
-    { face: [0, 1, 0], back: p.steel, steps: 1 }
+  // A living crystal floats inside a broad blue collar while a pale gimbal rolls round it.
+  // Thin hoops vanish under the ink line at match zoom, so every band is wide.
+  halo(body, [0, 0.6, 0], 0.41, 0.17, 0.15, 10, p.team, p.cyan, p.white);
+  plate(
+    body,
+    symmetric([
+      [0, 0.5],
+      [0.24, 0.42],
+      [0.43, 0.08],
+      [0.27, 0.13],
+      [0.16, 0.27],
+      [0, 0.32],
+    ]),
+    0.63,
+    0.12,
+    { top: p.white, side: p.steel },
+    0.035,
+    0.02
   );
-  mirror(body, brow);
-  optic(body, p, [0, 0.61, 0.4], 0.12, p.ice, p.gold);
+  optic(body, p, [0, 0.6, 0.42], 0.11, p.ice, p.gold);
   body.addPrism(0, 0.44, 0, 6, 0.2, 0.08, 0.2, { ...p.slate, capTop: false });
   const gyro = part('coil', [0, 0.634, 0]);
-  halo(gyro, [0, 0, -0.04], 0.47, 0.075, 0.1, 14, p.white, p.gold, p.steel, 'z');
+  halo(gyro, [0, 0, -0.04], 0.44, 0.07, 0.2, 12, p.white, p.gold, p.white, 'z');
   for (const sign of sides)
-    gem(gyro, p.cyanGlass, [sign * 0.36, 0, -0.04], [sign * 0.6, 0, -0.04], 0.085, { sides: 4, base: 0.8 });
+    gem(gyro, p.cyanGlass, [sign * 0.34, 0, -0.04], [sign * 0.51, 0, -0.04], 0.09, { sides: 4, base: 0.8 });
   const ring = part('ring', [0, 0.634, 0]);
-  halo(ring, [0, 0, 0], 0.24, 0.035, 0.05, 10, p.gold, p.gold, p.gold, 'x');
+  halo(ring, [0, 0, 0], 0.235, 0.03, 0.08, 10, p.gold, p.gold, p.gold, 'x');
   const core = part('core', [0, 0.634, 0]);
-  gem(core, p.cyanGlass, [0, -0.2, 0], [0, 0.32, 0], 0.17, { base: 0, belly: 0.4, shoulder: 0.58 });
+  gem(core, p.cyanGlass, [0, -0.2, 0], [0, 0.36, 0], 0.2, { base: 0, belly: 0.4, shoulder: 0.58 });
   const tool = pair('tool', [0.188, 0.633, 0.074]);
   blade(
     tool,
     [
-      [0.1, -0.12, -0.04, 0.16, 0.14],
-      [0.24, -0.13, 0.16, 0.18, 0.13],
-      [0.17, -0.15, 0.4, 0.12, 0.09],
-      [-0.03, -0.18, 0.55, 0, 0.02],
+      [0.1, -0.12, -0.04, 0.2, 0.14],
+      [0.2, -0.13, 0.12, 0.23, 0.13],
+      [0.14, -0.15, 0.31, 0.17, 0.09],
+      [-0.03, -0.18, 0.46, 0, 0.02],
     ],
     p.white,
     p.white,
-    { face: [0, 1, 0], back: p.slate, steps: 2 }
+    { face: [0, 1, 0], back: p.slate, steps: 2, flat: 0.7 }
   );
   tool.addPrism(0.15, -0.12, 0, 6, 0.1, 0.1, 0.18, { ...p.gold, axis: 'z' });
   return finish();
@@ -225,16 +229,15 @@ export function cauterizer(kit: Kit) {
     blade(
       limb,
       [
-        [0, 0, 0.04, 0.17, 0.14],
-        [0, 0.12, length - 0.13, 0.2, 0.14],
-        [0, 0.02, length + 0.03, 0.17, 0.13],
-        [0, -0.323, length + 0.08, 0.03, 0.05],
+        [0, 0, 0.04, 0.2, 0.14],
+        [0, 0.12, length - 0.13, 0.26, 0.14],
+        [0, 0.02, length + 0.03, 0.23, 0.13],
+        [0, -0.323, length + 0.08, 0.05, 0.05],
       ],
       p.white,
       p.white,
-      { across: [-1, 0, 0], back: p.slate, steps: 1 }
+      { across: [-1, 0, 0], back: p.gold, steps: 1, flat: 0.75 }
     );
-    limb.addPrism(0, 0.03, length - 0.02, 6, 0.09, 0.09, 0.2, { ...p.gold, axis: 'x' });
     const swivel = makeMesh();
     return swivel.merge(limb, 0, 0, 0, 0, yaw);
   }
@@ -243,25 +246,24 @@ export function cauterizer(kit: Kit) {
   const rear = pair('legRear', [0.145, 0.323, -0.144]);
   rear.merge(limb(Math.PI - 0.63, 0.366));
   rear.merge(limb(Math.PI * 0.5, 0.42), 0, 0, 0.144);
-  // The furnace is a burning crystal in a bone crown.
+  // The furnace is one burning crystal under a single broad bone hood.
   const turret = part('turret', [0, 0.46, -0.022]);
-  turret.addPrism(0, 0.063, 0, 8, 0.22, 0.27, 0.139, p.slate);
-  halo(turret, [0, 0.15, 0], 0.24, 0.08, 0.08, 8, p.gold, p.amber, p.gold);
-  const claw = makeMesh();
+  turret.addPrism(0, 0.063, 0, 8, 0.2, 0.25, 0.139, p.slate);
+  halo(turret, [0, 0.13, 0], 0.25, 0.1, 0.08, 8, p.gold, p.amber, p.gold);
   blade(
-    claw,
+    turret,
     [
-      [0.21, 0.09, 0, 0.13, 0.1],
-      [0.27, 0.23, 0, 0.12, 0.08],
-      [0.17, 0.42, 0, 0, 0.02],
+      [0, 0.02, -0.25, 0.42, 0.1],
+      [0, 0.17, -0.31, 0.4, 0.1],
+      [0, 0.3, -0.21, 0.26, 0.07],
+      [0, 0.34, -0.04, 0, 0.02],
     ],
     p.white,
     p.white,
-    { across: [0, 0, -1], back: p.amber, steps: 1 }
+    { across: [-1, 0, 0], back: p.amber, steps: 1, flat: 0.7 }
   );
-  for (const a of [0.4, 1.57, 2.74, 3.8, 5.62]) turret.merge(claw, 0, 0, 0, 0, a);
   const core = part('core', [0, 0.164, 0], 'turret');
-  gem(core, p.amberGlass, [0, -0.04, 0], [0, 0.34, 0], 0.13, { base: 0.9, belly: 0.3, shoulder: 0.55 });
+  gem(core, p.amberGlass, [0, -0.04, 0], [0, 0.19, 0.02], 0.17, { base: 0.9, belly: 0.3, shoulder: 0.5 });
   const barrel = part('barrel', [0, 0.063, 0.144], 'turret');
   // A wide hot slot held between two mandibles.
   shell(
@@ -282,14 +284,14 @@ export function cauterizer(kit: Kit) {
   blade(
     horn,
     [
-      [0.1, -0.03, 0.1, 0.16, 0.14],
-      [0.3, -0.06, 0.26, 0.19, 0.14],
-      [0.3, -0.1, 0.52, 0.14, 0.1],
-      [0.14, -0.16, 0.72, 0, 0.02],
+      [0.1, -0.03, 0.1, 0.18, 0.14],
+      [0.29, -0.06, 0.26, 0.24, 0.14],
+      [0.29, -0.1, 0.52, 0.18, 0.1],
+      [0.14, -0.16, 0.7, 0, 0.02],
     ],
     p.white,
     p.white,
-    { face: [0, 1, 0], back: p.slate, steps: 2 }
+    { face: [0, 1, 0], back: p.slate, steps: 2, flat: 0.7 }
   );
   mirror(barrel, horn);
   return finish();

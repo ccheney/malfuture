@@ -431,19 +431,10 @@ export function buildGlassboneTechAndWalls(ctx: BuildingBuilderContext, p: Glass
       if (type === 'wallgate' && i % 2 === 0) {
         for (const s of sides) conn.addBox(s * 0.58, 0.226, 0.72, 0.097, 0.075, 0.62, p.violet);
       } else {
-        rib(
-          conn,
-          [
-            [0.2, 0.708, 0.56, 0.58],
-            [0.8, 0.726, 0.38, 0.55],
-            [1.08, 0.76, 0.32, 0.48],
-          ],
-          p.slate,
-          p.slate
-        );
+        conn.addBox(0, 0.64, 0.71, 0.4, 0.88, 0.57, p.slate);
         conn.addBeveledBox(0, 1.1, 0.78, 0.46, 0.16, 0.44, 0.05, p.white);
         conn.addBox(0, 1.19, 0.78, 0.1, 0.04, 0.42, p.violet);
-        for (const s of sides) conn.addBeveledBox(s * 0.22, 0.62, 0.78, 0.12, 0.78, 0.2, 0.03, p.bone);
+        for (const s of sides) conn.addBox(s * 0.22, 0.62, 0.78, 0.12, 0.78, 0.2, p.bone);
       }
       part(name).merge(conn, 0, 0, 0, 0, i * quarter);
     }
@@ -469,7 +460,7 @@ export function buildGlassboneTechAndWalls(ctx: BuildingBuilderContext, p: Glass
           );
         radial(m, one, 2);
       };
-      fence(low, 1.5, 0.12);
+      fence(low, 1.41, 0.12);
       low.addBeveledBox(0, 1.16, 0, 1.74, 0.16, 0.56, 0.06, p.white);
       low.addBox(0, 1.25, 0, 1.4, 0.05, 0.22, p.team);
       fence(mid, 2.02, 0.18);
