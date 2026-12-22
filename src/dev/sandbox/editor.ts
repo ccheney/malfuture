@@ -1,29 +1,20 @@
-import { createModelLibrary } from '../../assets/models.js';
 import { RTSCamera } from '../../engine/camera.js';
-import { createGL, uploadMesh, type CpuMeshInput } from '../../engine/gl.js';
+import { createGL } from '../../engine/gl.js';
 import { WORLD_SIZE } from '../../engine/math.js';
 import { ComicRenderer, type RenderCameraLike } from '../../engine/renderer.js';
-import {
-  computeVertexBounds,
-  type ModelLibraryLike,
-  type RenderSimulationLike,
-  type UploadedMeshLike,
-} from '../../engine/render/programsAndBuffers.js';
+import type { ModelLibraryLike, RenderSimulationLike } from '../../engine/render/programsAndBuffers.js';
 import type { IconEntry } from '../../engine/render/iconBaker.js';
 import { SIM_DT } from '../../game/config.js';
 import { InputController, type InputCameraLike, type InputSimLike, type InputUiStateLike } from '../../game/input.js';
 import { MinimapController, type MinimapCameraLike, type MinimapSimLike } from '../../ui/minimap.js';
 import { bindMaps, createPalette, el, updateCounts } from './palette.js';
+import { createStageModels } from '../stageModels.js';
 import { footprint, SandboxWorld } from './world.js';
 
 export async function boot() {
   const canvas = el<HTMLCanvasElement>('field');
   const gl = createGL(canvas);
-  const models = createModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, (mesh: CpuMeshInput) => {
-    const gpu: UploadedMeshLike = uploadMesh(gl, mesh);
-    gpu.bounds = computeVertexBounds(mesh.vertices, 14);
-    return gpu;
-  });
+  const models = createStageModels(gl);
   // Treat scenery from the other model groups as static props here. Keep the
   // original groups available to their live simulation renderers.
   models.props = { ...models.ambient, ...models.debris, ...models.expansion, ...models.wave2, ...models.props };

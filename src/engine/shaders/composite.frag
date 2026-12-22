@@ -419,6 +419,7 @@ void main() {
 
   // Responsive 1.0-1.25px Sobel ink line thickness: crisp foreground silhouettes, clean distant detail
   float edge = 0.0;
+  vec3 lineInk = uInkColor;
   if (!space && uOutlineStrength > 0.001) {
     float story = step(0.5, uStoryMode);
     float resScale = clamp(min(uResolution.x, uResolution.y) / 900.0, 1.0, mix(1.25, 1.0, story));
@@ -455,12 +456,14 @@ void main() {
     float normalGrad = length(gxN) + length(gyN);
 
     // Object ID boundary check (works cleanly in both RGBA16F and RGBA8)
-    float idDiff = 0.0;
-    idDiff = max(idDiff, abs(sTC.w - centerId));
-    idDiff = max(idDiff, abs(sBC.w - centerId));
-    idDiff = max(idDiff, abs(sML.w - centerId));
-    idDiff = max(idDiff, abs(sMR.w - centerId));
-    float idEdge = smoothstep(0.002, 0.004, idDiff);
+    vec4 nbrId = vec4(sTC.w, sBC.w, sML.w, sMR.w);
+    vec4 nbrDepth = vec4(sTC.z, sBC.z, sML.z, sMR.z);
+    vec4 idStep = smoothstep(vec4(0.002), vec4(0.004), abs(nbrId - centerId));
+    // The line belongs to whatever is behind. Inking the subject's own pixels as well would eat
+    // most of a small unit at match distance.
+    float ownSide = mix(mix(0.80, 0.12, smoothstep(0.08, 0.34, centerDepth)), 1.0, story);
+    idStep *= mix(vec4(ownSide), vec4(1.0), step(nbrDepth, vec4(centerDepth)));
+    float idEdge = max(max(idStep.x, idStep.y), max(idStep.z, idStep.w));
     if (story > 0.5 && idEdge > 0.001) {
       // In close-up/medium story shots, keep true foreground-vs-background silhouette ID edges crisp
       // while gently softening coplanar internal limb-joint seams (elbows, knees, cuffs, eyelids) so
@@ -477,18 +480,25 @@ void main() {
     float isTerrain = 1.0 - step(0.002, centerId);
     float depthThreshLow = mix(mix(0.011, 0.026, story), 0.042, isTerrain);
     float depthThreshHigh = mix(mix(0.030, 0.072, story), 0.095, isTerrain);
-    float normalThreshLow = mix(mix(0.38, 1.48, story), 1.48, isTerrain);
-    float normalThreshHigh = mix(mix(0.88, 2.55, story), 2.35, isTerrain);
+    // A turn of about 15 degrees starts a line and 35 completes it, so curved shells stay clean.
+    float normalThreshLow = mix(mix(1.00, 1.48, story), 1.48, isTerrain);
+    float normalThreshHigh = mix(mix(2.30, 2.55, story), 2.35, isTerrain);
 
     float relDepthEdge = smoothstep(depthThreshLow, depthThreshHigh, depthGrad / max(centerDepth, mix(0.05, 0.14, story)));
     float normalEdge = smoothstep(normalThreshLow, normalThreshHigh, normalGrad) * mix(1.0, 0.62, story);
 
     float distFade = smoothstep(0.96, 0.48, centerDepth);
-    edge = max(idEdge, max(relDepthEdge, normalEdge) * distFade);
+    // Lines inside a model are lighter than its silhouette, and fade as it shrinks on screen.
+    // At match distance a full-strength line is as wide as the part it describes.
+    float inner = max(relDepthEdge, normalEdge) * distFade;
+    float shrink = smoothstep(0.10, 0.46, centerDepth) * (1.0 - isTerrain) * (1.0 - story);
+    inner *= mix(1.0, 0.36, shrink);
+    edge = max(idEdge, inner);
     edge = clamp(edge, 0.0, mix(0.94, 0.80, story)) * uOutlineStrength;
+    lineInk = mix(mix(baseColor * 0.20, uInkColor, 0.35), uInkColor, max(idEdge, max(isTerrain, story)));
   }
 
-  vec3 inked = mix(baseColor, uInkColor, edge);
+  vec3 inked = mix(baseColor, lineInk, edge);
 
   // Subtle theme sky/horizon haze on inked base BEFORE emissive/bloom/RTGI so night neon stays crisp
   float zoomFade = 1.0 - smoothstep(54.0, 102.0, max(uCameraHeight, 18.0)) * 0.68;

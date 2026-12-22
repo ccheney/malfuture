@@ -6,6 +6,7 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec3 aColor;
 layout(location = 4) in vec3 aFlags;
+layout(location = 14) in vec4 aCorners;
 layout(location = 5) in vec4 iPosScale;     // wx, wy, wz, scale
 layout(location = 6) in vec4 iRotPhaseType; // yaw, seed, colorStyle (-1=unstyled, 0..9=cyberpunk, 10=dead, 11..14=solarpunk), objectId
 
@@ -21,6 +22,7 @@ out vec3 vViewPos;
 out vec3 vViewNormal;
 out vec3 vColor;
 out vec3 vFlags;
+out vec3 vCorners;
 out float vBlinkMode;
 flat out float vBeaconPhase;
 out float vSeed;
@@ -204,6 +206,7 @@ void main() {
 
   vColor = resolvedColor;
   vFlags = vec3(rawEmissive, rawSpecHatch, aFlags.z);
+  vCorners = aCorners.xyz;
   vBlinkMode = blinkMode;
   // Beacon blink phase from the instance origin; fxPass beaconBlinkPhase() gives sprite halos the same value.
   vBeaconPhase = fract(iPosScale.x * 0.173 + iPosScale.z * 0.127);
