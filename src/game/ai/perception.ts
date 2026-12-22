@@ -333,6 +333,7 @@ export interface AINomadicOasisLike {
 }
 
 export interface AISimulationLike {
+  legends?: { bound(id: number): boolean };
   aiControllers?: readonly unknown[];
   tick?: number;
   _recentLosses?: readonly EntityLossRecord[];
@@ -2210,6 +2211,7 @@ export class AIPerception {
     for (let i = 0; i < relics.length; i++) {
       const r = relics[i];
       if (!r) continue;
+      if (r.carrierId != null && sim.legends?.bound(r.carrierId)) continue;
       activeRelicIds.add(r.id);
 
       const isExposed = Boolean(r.exposed || r.carrierId != null);

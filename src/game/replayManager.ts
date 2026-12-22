@@ -35,6 +35,7 @@ import {
 import { versionMismatchError } from './versionRefusal.js';
 import type { SimKeyframe } from './sim/serialization.js';
 import type { SimRepairDrone } from './simulation.js';
+import { computeSimCampaignHash, type CampaignCheckpointSimLike } from './campaign/checkpoints.js';
 
 export const REPLAY_FORMAT = 'malfreplay';
 export const REPLAY_VERSION = 2;
@@ -1422,6 +1423,12 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     const pads = Array.isArray(tg.claimedSkydropPads) ? tg.claimedSkydropPads : [];
     feedInt(pads.length);
     for (let i = 0; i < pads.length; i++) feedStr(pads[i]);
+  }
+
+  const campaignHash = computeSimCampaignHash(sim as unknown as CampaignCheckpointSimLike);
+  if (campaignHash !== null) {
+    feedInt(1);
+    feedStr(campaignHash);
   }
 
   return (h >>> 0).toString(16).padStart(8, '0');

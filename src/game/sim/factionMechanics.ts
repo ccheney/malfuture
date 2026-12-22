@@ -23,6 +23,11 @@ import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, CRYSTAL_CONFIG, FACTIONS, REPAIR_CONFIG, UNITS, resolveUnitDef } from '../config.js';
 import { CRYSTAL_VIRIDIAN, CRYSTAL_VOLTAIC } from '../crystalSim.js';
 import type { BuildingState, FactionId, PowerDef, TeamState, UnitState, WeaponDef } from '../types.js';
+import {
+  canExecuteChitinMorph,
+  canPackRustbornFacility,
+  type CampaignRosterSimLike,
+} from '../campaign/chapterRoster.js';
 
 // ============================================================================
 // Constants
@@ -420,6 +425,7 @@ export interface FactionBeamLike {
 }
 
 export interface FactionMechanicsSimLike {
+  legends?: { special(id: number): boolean };
   tick?: number;
   time?: number;
   rng?: { next: () => number; range?: (min: number, max: number) => number };
@@ -574,7 +580,7 @@ function getBuildingEdgeTileGap(a: FactionBuildingLike, b: FactionBuildingLike):
   const rb = getBuildingTileRect(b);
   const gapX = Math.max(0, Math.max(rb.tx - (ra.tx + ra.w), ra.tx - (rb.tx + rb.w)));
   const gapZ = Math.max(0, Math.max(rb.tz - (ra.tz + ra.h), ra.tz - (rb.tz + rb.h)));
-  return Math.max(gapX, gapZ);
+  return Math.hypot(gapX, gapZ);
 }
 
 function isProdOrDefenseBuilding(b: FactionBuildingLike): boolean {
@@ -2091,6 +2097,7 @@ export function startChitinMorph(
       (u.type === 'droid' && morphType === 'purge') ||
       (u.type === 'tank' && (morphType === 'siege' || morphType === 'railgun'));
     if (!validPath) continue;
+    if (!canExecuteChitinMorph(sim as unknown as CampaignRosterSimLike, team, u.type, morphType)) continue;
 
     const fromDef = UNITS[u.type];
     const fromVtx =
@@ -2564,6 +2571,7 @@ export function packRustbornFacility(sim: FactionMechanicsSimLike, team: number,
   const b = sim.buildingById?.get(buildingId) ?? sim.buildings?.find((item) => item && item.id === buildingId) ?? null;
   if (!b || b.team !== team || b.hp <= 0) return false;
   if (!RUSTBORN_PACKABLE_TYPES.has(b.type)) return false;
+  if (!canPackRustbornFacility(sim as unknown as CampaignRosterSimLike, team, b.type)) return false;
   if (b.packing || (b.buildProgress ?? 1.0) < 1.0) return false;
 
   const C = FACTION_MECHANICS_CONSTANTS.rustborn;
@@ -3535,6 +3543,7 @@ export function stepFactionMechanics(sim: FactionMechanicsSimLike, dt: number): 
   for (let i = 0; i < units.length; i++) {
     const u = units[i];
     if (!u || u.hp <= 0) continue;
+    if (sim.legends?.special(u.id)) continue;
     const fac = getTeamFaction(sim, u.team);
     if (fac === 'ironbloom' && u.type === 'scout') {
       if ((sim.teams[u.team]?.alloy ?? 0) <= 0) continue;

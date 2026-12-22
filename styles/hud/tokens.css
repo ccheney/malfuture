@@ -597,6 +597,29 @@ body[data-perf-level]:not([data-perf-level='0'])
   display: none !important;
 }
 
+/* The active text is the first grid row. The invisible alternatives share its
+   column and contribute their intrinsic widths, even after a font change.
+   No extra DOM text, accessible names, layout reads or hard-coded widths. */
+:is(button, span)[data-button-labels]:not([hidden]) {
+  display: inline-grid;
+  grid-template-rows: auto 0;
+  place-content: center;
+  justify-items: center;
+  gap: 0;
+}
+
+[data-button-labels]::after {
+  content: attr(data-button-labels);
+  grid-area: 2 / 1;
+  /* Keep flex shrink from recomputing the minimum from only the visible label. */
+  min-inline-size: max-content;
+  white-space: pre;
+  visibility: hidden;
+  pointer-events: none;
+  height: 0;
+  overflow: clip;
+}
+
 /* Segmented Control */
 .seg-group {
   display: inline-flex;

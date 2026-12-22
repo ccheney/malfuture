@@ -15,6 +15,7 @@
  *   `#mp-guest-wait-label`) and read-only enforcement for guests.
  */
 
+import { reserveButtonLabels, setToggleLabel } from './domUtils.js';
 import { getTeamColor } from '../assets/palette.js';
 import type { NetSystemChatEvent } from '../game/simTextKeys.js';
 import { getContentLocale, t } from '../i18n/format.js';
@@ -362,6 +363,19 @@ export class FrontRoomController {
     this.btnMpReady = byId('btn-mp-ready') as HTMLButtonElement | null;
     this.btnMpLaunch = byId('btn-mp-launch') as HTMLButtonElement | null;
 
+    const copied = t('uiFront.common.copiedCheck', undefined, 'COPIED ✓');
+    for (const btn of [this.btnMpCopyCode, this.btnMpCopyLink]) {
+      if (btn) reserveButtonLabels(btn.querySelector('.mp-btn-label') ?? btn, getButtonLabel(btn), copied);
+    }
+    if (!this.btnMpPrivateToggle) {
+      reserveButtonLabels(
+        this.btnMpPublicToggle,
+        t('uiFront.room.publicListed', undefined, 'PUBLIC · LISTED'),
+        t('uiFront.room.publicFull', undefined, 'PUBLIC · FULL'),
+        t('uiFront.room.private', undefined, 'PRIVATE')
+      );
+    }
+
     this._bindEvents();
   }
 
@@ -495,9 +509,12 @@ export class FrontRoomController {
     btn.setAttribute('aria-checked', String(this.showTranslated));
     btn.setAttribute('aria-pressed', String(this.showTranslated));
     if (!btn.classList.contains('mp-sw')) {
-      btn.textContent = this.showTranslated
-        ? t('uiFront.room.chat.translated', undefined, 'Translated')
-        : t('uiFront.room.chat.original', undefined, 'Original');
+      setToggleLabel(
+        btn,
+        this.showTranslated,
+        t('uiFront.room.chat.translated', undefined, 'Translated'),
+        t('uiFront.room.chat.original', undefined, 'Original')
+      );
     }
   }
 
@@ -704,9 +721,11 @@ export class FrontRoomController {
       this.btnMpReady.hidden = !hasLocalSlot;
       if (hasLocalSlot && mySlot) {
         const ready = Boolean(mySlot.ready);
-        setButtonLabel(
-          this.btnMpReady,
-          ready ? t('uiFront.room.ready', undefined, 'READY') : t('uiFront.room.readyUp', undefined, 'READY UP')
+        setToggleLabel(
+          this.btnMpReady.querySelector('.mp-btn-label') ?? this.btnMpReady,
+          ready,
+          t('uiFront.room.ready', undefined, 'READY'),
+          t('uiFront.room.readyUp', undefined, 'READY UP')
         );
         this.btnMpReady.classList.toggle('ok', ready);
         this.btnMpReady.classList.toggle('active', ready);

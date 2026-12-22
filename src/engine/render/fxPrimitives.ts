@@ -4,6 +4,7 @@
  * recon discs, satellite sweep, UI ripples/order markers), and FX overlay GL draw pass.
  */
 
+import { storyCast } from './story/roles.js';
 import { satScanField } from './satScan.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import { TILE_SIZE, clamp } from '../math.js';
@@ -621,6 +622,8 @@ export const fxPrimitivesMethods = {
     const sats = sim?.orbitalSats || (sim?.orbitalSat ? [sim.orbitalSat] : []);
     if (!sats.length) return;
 
+    // The story clock samples venting, ejecta and smoke separately, even on a seek.
+    const live = !sim || !storyCast(sim);
     const flameCore = FLAME_CORE_COL;
     const flameOuter = FLAME_OUTER_COL;
     const vacuumCore = VACUUM_CORE_COL;
@@ -637,7 +640,7 @@ export const fxPrimitivesMethods = {
       if (b.rocketStage !== 'ready_to_launch') continue;
       const bTeam = numVal(b.team, 0);
       if (!this._isFriendlyTeam(sim, bTeam) && !this._isBuildingExplored(sim, b.tx ?? 0, b.tz ?? 0, 4, 4)) continue;
-      if (this._randP() < 0.32) {
+      if (live && this._randP() < 0.32) {
         const bx = numVal(b.x, 0);
         const bz = numVal(b.z, 0);
         const vyOff = 1.6 + this._randP() * 3.4;
@@ -681,7 +684,9 @@ export const fxPrimitivesMethods = {
         visible?: boolean;
       },
       seedIdx: number,
-      baseLen: number
+      baseLen: number,
+      scale = 1,
+      padY?: number
     ): void => {
       if (!stage || stage.crashed || stage.visible === false) return;
       const sinP = Math.sin(stage.pitch || 0);
@@ -691,7 +696,7 @@ export const fxPrimitivesMethods = {
       const ex = -ux * sinP;
       const ey = -cosP;
       const ez = -uz * sinP;
-      const groundY = this.sampleTerrainHeight(stage.x, stage.z);
+      const groundY = padY ?? this.sampleTerrainHeight(stage.x, stage.z);
       const alt = Math.max(0, stage.y - groundY);
       const flicker = 0.85 + 0.15 * Math.sin(time * 28.0 + seedIdx * 2.1);
 
@@ -742,7 +747,7 @@ export const fxPrimitivesMethods = {
           0.65 * pScale,
           1
         );
-        if (this._randP() < 0.65) {
+        if (live && this._randP() < 0.65) {
           this._emitPooledParticle(
             'spark',
             bx + (this._randP() - 0.5) * 0.7,
@@ -777,7 +782,11 @@ export const fxPrimitivesMethods = {
       const isLand = stage.flameKind === 'landing_gold';
       const outerCol = isVac ? vacuumOuter : isLand ? flameOuter : flameOuter;
       const coreCol = isVac ? vacuumCore : isLand ? landingGold : flameCore;
-      const plumeLen = clamp(baseLen * (0.45 + 0.55 * thr) * flicker, 1.2, Math.max(1.2, alt * 0.92));
+      const plumeLen = clamp(
+        scale * baseLen * (0.45 + 0.55 * thr) * flicker,
+        1.2 * scale,
+        Math.max(1.2 * scale, alt * 0.92)
+      );
       const tx = stage.x + ex * plumeLen;
       const ty = Math.max(groundY + 0.15, stage.y + ey * plumeLen);
       const tz = stage.z + ez * plumeLen;
@@ -789,8 +798,8 @@ export const fxPrimitivesMethods = {
         tx,
         ty,
         tz,
-        (isVac ? 0.52 : 0.76) * flicker,
-        (isVac ? 0.92 : 0.28) * flicker,
+        (isVac ? 0.52 : 0.76) * flicker * scale,
+        (isVac ? 0.92 : 0.28) * flicker * scale,
         camera,
         outerCol,
         isVac ? 3.1 : 2.9,
@@ -804,20 +813,22 @@ export const fxPrimitivesMethods = {
         stage.x + ex * (plumeLen * 0.58),
         Math.max(groundY + 0.2, stage.y + ey * (plumeLen * 0.58)),
         stage.z + ez * (plumeLen * 0.58),
-        (isVac ? 0.3 : 0.4) * flicker,
-        0.14 * flicker,
+        (isVac ? 0.3 : 0.4) * flicker * scale,
+        0.14 * flicker * scale,
         camera,
         coreCol,
         3.6,
         0.95 * thr,
         1
       );
+      // At window height the tactical flare can cover the lower stage.
+      const flare = (live ? 1.15 : 0.49) * flicker * scale;
       this._pushBillboardQuad(
         stage.x + ex * 0.15,
         Math.max(groundY + 0.3, stage.y + ey * 0.15),
         stage.z + ez * 0.15,
-        1.15 * flicker,
-        1.15 * flicker,
+        flare,
+        flare,
         camera,
         coreCol,
         3.2,
@@ -826,14 +837,14 @@ export const fxPrimitivesMethods = {
         0
       );
 
-      if (alt < 12.0 && !isVac) {
-        const padFade = (1.0 - alt / 12.0) * thr;
-        const shockR = 2.4 + alt * 0.55;
+      if (alt < 12.0 * scale && !isVac) {
+        const padFade = (1.0 - alt / (12.0 * scale)) * thr;
+        const shockR = 2.4 * scale + alt * 0.55;
         const gy = groundY + 0.24;
         pushAlignedGroundQuad(this, stage.x, gy, stage.z, shockR, shockR, flameOuter, 2.1, 0.46 * padFade, 2.0, 0);
       }
 
-      if (this._randP() < 0.72 * thr) {
+      if (live && this._randP() < 0.72 * thr) {
         const ang = this._randP() * Math.PI * 2;
         const radSpd = 0.6 + this._randP() * 2.2;
         this._emitPooledParticle(
@@ -860,7 +871,7 @@ export const fxPrimitivesMethods = {
           1.0
         );
       }
-      if (!isVac && alt < 10.0 && this._randP() < 0.6 * thr) {
+      if (live && !isVac && alt < 10.0 && this._randP() < 0.6 * thr) {
         const ang = this._randP() * Math.PI * 2;
         const radSpd = 2.4 + this._randP() * 3.4;
         this._emitPooledParticle(
@@ -902,17 +913,17 @@ export const fxPrimitivesMethods = {
         if (!this.ignoreFog && !this._isFriendlyTeam(sim, rTeam) && !this._isWorldVisible(sim, r.x, r.z)) continue;
 
         if (r.booster) {
-          drawStagePlume(r.booster, i * 2, 4.8);
+          drawStagePlume(r.booster, i * 2, 4.8, r.storyScale, r.storyScale ? r.padY : undefined);
         }
         if (r.ship) {
-          drawStagePlume(r.ship, i * 2 + 1, 3.8);
+          drawStagePlume(r.ship, i * 2 + 1, 3.8, r.storyScale, r.storyScale ? r.padY : undefined);
         }
 
         const age = numVal(r.age, 0);
         // Hot-stage separation flash ring
         if (age >= 4.0 && age <= 4.75 && r.ship) {
           const ringU = clamp((age - 4.0) / 0.75, 0, 1);
-          const ringR = 1.0 + ringU * 4.5;
+          const ringR = (1.0 + ringU * 4.5) * (r.storyScale ?? 1);
           pushAlignedGroundQuad(
             this,
             r.ship.x,
@@ -969,7 +980,7 @@ export const fxPrimitivesMethods = {
         // Hydraulic catch sparks on Mechazilla chopstick clamp
         const isBoosterClamp = !r.padDestroyed && age >= 12.85 && age <= 13.45;
         const isShipClamp = !r.padDestroyed && age >= 19.95 && age <= 20.55;
-        if ((isBoosterClamp || isShipClamp) && this._randP() < 0.75) {
+        if (live && (isBoosterClamp || isShipClamp) && this._randP() < 0.75) {
           const cy =
             (r.padY ?? this.sampleTerrainHeight(r.x, r.z)) +
             (isShipClamp
@@ -1106,7 +1117,7 @@ export const fxPrimitivesMethods = {
         }
 
         // Trailing ember sparks + fiery smoke plumes shedding off the heat shield
-        if (this._randP() < 0.82) {
+        if (live && this._randP() < 0.82) {
           this._emitPooledParticle(
             'spark',
             bx + (this._randP() - 0.5) * 0.9,
@@ -1131,7 +1142,7 @@ export const fxPrimitivesMethods = {
             1.0
           );
         }
-        if (this._randP() < 0.45) {
+        if (live && this._randP() < 0.45) {
           this._emitPooledParticle(
             'smoke',
             bx + tx * 2.2 + (this._randP() - 0.5) * 0.8,

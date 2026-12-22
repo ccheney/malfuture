@@ -656,6 +656,7 @@
   "html.settings.cbTritanopia": "Tritanopia",
   "html.settings.cbHighContrast": "High Contrast",
   "html.settings.captions": "SUBTITLES & COMMS LOG",
+  "html.settings.soundCaptions": "CLOSED CAPTIONS (CC)",
   "html.settings.reducedMotion": "REDUCED MOTION",
   "html.settings.motionAuto": "System Auto",
   "html.settings.motionOn": "On",

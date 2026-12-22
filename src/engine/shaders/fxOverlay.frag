@@ -165,6 +165,28 @@ void main() {
 
   if(mode>79.5 && mode<85.5) {
     cataclysm(mode,vUv*2.0-1.0,vRadarParam,col,alpha);
+  } else if (mode > 77.5 && mode < 78.5) {
+    // Mode 78: frothy water splash plume / breaking foam droplet cluster (zero hard edges or sparks)
+    vec2 p = vUv * 2.0 - 1.0;
+    float d = length(p);
+    float age = vRadarParam.x;
+    float seed = vRadarParam.y;
+    vec4 n1 = texture(uFxNoise, vUv * 1.25 + vec2(seed * 0.37, age * 0.28));
+    vec4 n2 = texture(uFxNoise, vUv * 2.85 - vec2(seed * 0.61, age * 0.54));
+    float fbm = n1.r * 0.56 + n2.g * 0.44;
+    // Break the plume into crisp frothy spray sub-droplets as it expands.
+    float erode = mix(0.24, 0.58, age);
+    float billow = smoothstep(erode, erode + 0.32, (1.0 - d) + (fbm - 0.46) * 0.68);
+    float droplet = smoothstep(0.60, 0.86, n2.r + (0.65 - d) * 0.52) * smoothstep(0.98, 0.48, d);
+    float mask = clamp(billow * 0.82 + droplet * 0.72, 0.0, 1.0) * smoothstep(1.0, 0.76, d);
+    float foamBright = smoothstep(0.36, 0.76, fbm + (0.45 - d) * 0.35);
+    col = mix(vColor, vec3(0.96, 0.995, 1.0), clamp(foamBright * 0.84 + droplet * 0.35, 0.0, 0.96));
+    alpha *= mask;
+  } else if (mode > 76.5 && mode < 77.5) {
+    // Mode 77: smooth optical light halo with zero circular cutoff edge
+    float d = length(vUv - vec2(0.5)) * 2.0;
+    float falloff = exp(-5.4 * d * d) * smoothstep(1.0, 0.52, d);
+    alpha *= falloff;
   } else if(mode>75.5 && mode<76.5) {
     vec2 local=vUv*2.0-1.0;
     vec4 metal=texture(uFxNoise,local*0.63+vRadarParam.y);

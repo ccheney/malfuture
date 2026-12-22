@@ -1831,6 +1831,10 @@
               <input type="checkbox" switch id="set-captions" class="pf-switch" checked>
             </div>
             <div class="row setting-switch-row">
+              <label for="set-sound-captions" class="rl switch-label" data-i18n="html.settings.soundCaptions">CLOSED CAPTIONS (CC)</label>
+              <input type="checkbox" switch id="set-sound-captions" class="pf-switch">
+            </div>
+            <div class="row setting-switch-row">
               <label for="set-reduced-motion" class="rl switch-label" data-i18n="html.settings.reducedMotion">REDUCED MOTION</label>
               <select id="set-reduced-motion" class="lobby-select setting-select">
                 <option value="auto" selected data-i18n="html.settings.motionAuto">System Auto</option>
@@ -2038,6 +2042,10 @@
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 3h4.2L8 4v9l-.8-1H3zM13 3H8.8L8 4v9l.8-1H13z"/></svg>
           <span data-i18n="html.dialogs.commandMenu.manualBtn">FIELD MANUAL</span>
           <span class="k">F1</span>
+        </button>
+        <button type="button" id="btn-cmd-restart-chapter" class="mi" hidden>
+          <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.4-3.5L2.5 6.5M2.5 2.5v4h4"/></svg>
+          <span>RESTART CHAPTER</span>
         </button>
         <button type="button" id="btn-cmd-skirmish" class="mi">
           <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M2.5 13.5v-7l5.5-4 5.5 4v7H10v-4H6v4z"/></svg>

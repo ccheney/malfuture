@@ -1434,6 +1434,7 @@ export const combatMethods = {
       dist,
       columnSpeed(this, u) *
         upkeepFactor(this.teams[u.team]?.upkeepShortfallSec) *
+        (this.legends?.mobility(u) ?? 1) *
         empSpeedMult *
         craterSpeedMult *
         disasterSpeedMult *

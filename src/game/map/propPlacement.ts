@@ -34,6 +34,8 @@ import {
   SOLARPUNK_PASSABLE_PROP_TYPES,
 } from './solarpunkPools.js';
 
+import { DISTRICT_KIT, districtModelId } from '../../assets/campaign/districtKit.js';
+
 const DEFAULT_GRID_SIZE = 192;
 
 export const WAVE6_PROP_TYPES = new Set<string>(Object.keys(WAVE6_CITY_PROP_STATS));
@@ -57,14 +59,28 @@ export const NON_BLOCKING_AMBIENT_PROPS = new Set([
   ...SOLARPUNK_NON_BLOCKING_AMBIENT_PROPS,
 ]);
 
+export const CAMPAIGN_PASSABLE_STREET_PROP_TYPES = [
+  'campaign_shift_clock',
+  'campaign_paint_loading_bay',
+  'campaign_paint_broken_yellow',
+  'campaign_paint_lane_arrow',
+  'campaign_plate_idle',
+  'campaign_plate_armed',
+  'campaign_plate_handover',
+  'campaign_door_shutter_open',
+] as const;
+
 export const PASSABLE_OVERHEAD_PROPS = new Set<string>([
   ...WAVE6_PASSABLE_PROP_TYPES,
   ...WAVE7_PASSABLE_PROP_TYPES,
   ...SOLARPUNK_PASSABLE_PROP_TYPES,
+  ...CAMPAIGN_PASSABLE_STREET_PROP_TYPES,
+  ...Object.keys(DISTRICT_KIT).map(districtModelId),
 ]);
 
 /** Whether a prop of `type` blocks the tile it stands on for walking (the audit's rule). */
 export function isWalkBlockingProp(type: string): boolean {
+  if (type.startsWith('campaign_detail_') || type.startsWith('campaign_ground_')) return false;
   return !PASSABLE_OVERHEAD_PROPS.has(type) && !NON_BLOCKING_AMBIENT_PROPS.has(type);
 }
 

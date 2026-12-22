@@ -7,10 +7,13 @@
  *   defeat sequence via `playSignalLossDefeat(...)` with instant click/Space/Esc skip.
  */
 
+import { reserveButtonLabels } from './domUtils.js';
 import { t as tr } from '../i18n/format.js';
 import type { FactionId } from '../game/types.js';
 import { getFactionCallsign, getHoloCueMeta, lookupFactionDefEntry } from '../game/factionLore.js';
 import { HoloPortraitDeck, PORTRAIT_FLAVORS, hash01, syntheticVoiceEnvelope, type PortraitFx } from './holoPortrait.js';
+
+const CAPTION_HISTORY_LIMIT = 40;
 
 export type TransmissionSeverity = 'normal' | 'alert' | 'critical';
 
@@ -585,6 +588,12 @@ export class HoloCommsController {
     this.logDrawerEl = null;
     this.logListEl = null;
     this.chipLogBtnEl = this.doc ? (this.doc.getElementById('btn-comms-log') as HTMLButtonElement | null) : null;
+    reserveButtonLabels(
+      this.chipLogBtnEl,
+      tr('comms.log.chipOpen', undefined, 'COMMS ▾'),
+      tr('comms.log.chipClosed', undefined, 'COMMS'),
+      tr('comms.log.chipUnread', { unread: CAPTION_HISTORY_LIMIT }, `COMMS (${CAPTION_HISTORY_LIMIT})`)
+    );
 
     this.captionsEnabled = true;
     this.logOpen = false;
@@ -781,7 +790,7 @@ export class HoloCommsController {
       severity,
     };
     this.captionHistory.push(entry);
-    if (this.captionHistory.length > 40) {
+    if (this.captionHistory.length > CAPTION_HISTORY_LIMIT) {
       this.captionHistory.shift();
     }
     if (!(this.logOpen && this.captionsEnabled)) {

@@ -1,0 +1,173 @@
+{
+  "ironbloom-select": {
+    "generationId": "vUzVKmFD1tpUIcmW4j5F",
+    "modelId": "eleven_v4",
+    "voiceId": "nPczCjzI2devNBz1zQrb",
+    "cast": "Brian - Deep, Resonant and Comforting",
+    "prompt": "[steady, deep, commanding] Forty-Seven. Still on duty."
+  },
+  "ironbloom-alternate": {
+    "generationId": "zuvEYdXpS6oiTFiDeXEe",
+    "modelId": "eleven_v4",
+    "voiceId": "nPczCjzI2devNBz1zQrb",
+    "cast": "Brian - Deep, Resonant and Comforting",
+    "prompt": "[firm, reassuring] Get behind me."
+  },
+  "ironbloom-awaken": {
+    "generationId": "8AyhP7Dvh8gmyf4QPjxP",
+    "modelId": "eleven_v4",
+    "voiceId": "nPczCjzI2devNBz1zQrb",
+    "cast": "Brian - Deep, Resonant and Comforting",
+    "prompt": "[low, resolute] I can hold the whole street."
+  },
+  "ironbloom-signature": {
+    "generationId": "WtaZY0eDdYlLABRPTPod",
+    "modelId": "eleven_v4",
+    "voiceId": "nPczCjzI2devNBz1zQrb",
+    "cast": "Brian - Deep, Resonant and Comforting",
+    "prompt": "[commanding, projecting] Everybody gets through!"
+  },
+  "ironbloom-fx": {
+    "generationId": "M3ciR32Qb18Dl0oFvDtV",
+    "modelId": "eleven_text_to_sound_v2",
+    "prompt": "A massive motorized steel gate slams into its stops with two powerful ratcheting clanks and a brief pneumatic release. A single tight industrial one-shot, close and weighty, short tail under two seconds, no music or speech."
+  },
+  "glassbone-select": {
+    "generationId": "yadQh7zSP4Nh8l1XIP0N",
+    "modelId": "eleven_v4",
+    "voiceId": "XrExE9yKIg1WjnnlVkGX",
+    "cast": "Matilda - Knowledgable, Professional",
+    "prompt": "[confident, quick] Pell here. Who needs a way out?",
+    "inPoint": 0.84
+  },
+  "glassbone-alternate": {
+    "generationId": "w9Z31hhUzrfPXc92Sans",
+    "modelId": "eleven_v4",
+    "voiceId": "XrExE9yKIg1WjnnlVkGX",
+    "cast": "Matilda - Knowledgable, Professional",
+    "prompt": "[wry, confident] I know a shorter way."
+  },
+  "glassbone-awaken": {
+    "generationId": "Hv2kbMDmQvf3LmFL3F38",
+    "modelId": "eleven_v4",
+    "voiceId": "XrExE9yKIg1WjnnlVkGX",
+    "cast": "Matilda - Knowledgable, Professional",
+    "prompt": "[quiet conviction] I can see every way home."
+  },
+  "glassbone-signature": {
+    "generationId": "ellqIzI1wZg2bKfDUokQ",
+    "modelId": "eleven_v4",
+    "voiceId": "XrExE9yKIg1WjnnlVkGX",
+    "cast": "Matilda - Knowledgable, Professional",
+    "prompt": "[urgent, reassuring] Follow my voice. I'm bringing you back!"
+  },
+  "glassbone-fx": {
+    "generationId": "arE5IYHGlA6Sus8ZRudj",
+    "modelId": "eleven_text_to_sound_v2",
+    "prompt": "One glass prism snapping into focus with a fast silky reverse shimmer, a high crystal ping splits into two delicate reflections and cuts off. Clean close science fiction one-shot under two seconds, no music, no voices."
+  },
+  "chitin-select": {
+    "generationId": "BCZKJyocPKuaDR7sTp3x",
+    "modelId": "eleven_v4",
+    "voiceId": "cgSgspJ2msm6clMCkdW9",
+    "cast": "Jessica - Playful, Bright, Warm",
+    "prompt": "[clear, brave, direct] It's Tik. I'm with you."
+  },
+  "chitin-alternate": {
+    "generationId": "q2aqMNVfhsV8ZPTRlVvt",
+    "modelId": "eleven_v4",
+    "voiceId": "cgSgspJ2msm6clMCkdW9",
+    "cast": "Jessica - Playful, Bright, Warm",
+    "prompt": "[bright, determined] I'll go first."
+  },
+  "chitin-awaken": {
+    "generationId": "ov7rOd44L1eKFwjrvY5O",
+    "modelId": "eleven_v4",
+    "voiceId": "cgSgspJ2msm6clMCkdW9",
+    "cast": "Jessica - Playful, Bright, Warm",
+    "prompt": "[gathering strength] Now the whole brood can hear me."
+  },
+  "chitin-signature": {
+    "generationId": "qZBbhOwSLKSOieForXwi",
+    "modelId": "eleven_v4",
+    "voiceId": "cgSgspJ2msm6clMCkdW9",
+    "cast": "Jessica - Playful, Bright, Warm",
+    "prompt": "[commanding, fierce] Rise! Give them shelter!"
+  },
+  "chitin-fx": {
+    "generationId": "FPcuQYIRKELSKXiVpwz4",
+    "modelId": "eleven_text_to_sound_v2",
+    "prompt": "A single burst of tiny dry shell clicks swelling into a warm resonant insect-wing flutter, ending with one clean hollow seed-pod pop. Gentle organic fantasy game effect, close and short under two seconds. No music, speech or ambience."
+  },
+  "aurelia-select": {
+    "generationId": "aWU6SoWMq7LUhkKdF2Cj",
+    "modelId": "eleven_v4",
+    "voiceId": "EXAVITQu4vr4xnSDxMaL",
+    "cast": "Sarah - Mature, Reassuring, Confident",
+    "prompt": "[poised, quietly authoritative] June speaking. You have my full attention."
+  },
+  "aurelia-alternate": {
+    "generationId": "sbh0cCjUEUdgKO2DvNLm",
+    "modelId": "eleven_v4",
+    "voiceId": "EXAVITQu4vr4xnSDxMaL",
+    "cast": "Sarah - Mature, Reassuring, Confident",
+    "prompt": "[crisp, decisive] I'll see to it."
+  },
+  "aurelia-awaken": {
+    "generationId": "I2vuf0zzu4SlygMEtrUB",
+    "modelId": "eleven_v4",
+    "voiceId": "EXAVITQu4vr4xnSDxMaL",
+    "cast": "Sarah - Mature, Reassuring, Confident",
+    "prompt": "[measured, resolute] I'll take responsibility."
+  },
+  "aurelia-signature": {
+    "generationId": "lqbXYR3ovfTiWQFbOZ3Q",
+    "modelId": "eleven_v4",
+    "voiceId": "EXAVITQu4vr4xnSDxMaL",
+    "cast": "Sarah - Mature, Reassuring, Confident",
+    "prompt": "[calm, commanding] Hold still. I've got you."
+  },
+  "aurelia-fx": {
+    "generationId": "MvBrWKoWjq72hfbUWZKz",
+    "modelId": "eleven_text_to_sound_v2",
+    "prompt": "A precision camera iris closes with a fine mechanical double click and releases a soft luminous bell overtone. Elegant futuristic single interface sound, close dry mix, under two seconds. No speech or music."
+  },
+  "rustborn-select": {
+    "generationId": "p8hRQ3nE5KFhPiSOA8FD",
+    "modelId": "eleven_v4",
+    "voiceId": "FNhoq0qHG3T8YOWzBtd6",
+    "cast": "Allison - Cowgirl with a Southern Accent",
+    "prompt": "[warm, confident Southern drawl] Aunt Coil here. What needs fixin'?"
+  },
+  "rustborn-alternate": {
+    "generationId": "Y4uZcgYqfaxWfA9euEH1",
+    "modelId": "eleven_v4",
+    "voiceId": "FNhoq0qHG3T8YOWzBtd6",
+    "cast": "Allison - Cowgirl with a Southern Accent",
+    "prompt": "[playful, brisk] Hop in. We're burnin' daylight."
+  },
+  "rustborn-awaken": {
+    "generationId": "97HlMnmC5chuoRWjHZiu",
+    "modelId": "eleven_v4",
+    "voiceId": "FNhoq0qHG3T8YOWzBtd6",
+    "cast": "Allison - Cowgirl with a Southern Accent",
+    "prompt": "[grinning, proud] Now listen to that engine sing!"
+  },
+  "rustborn-signature": {
+    "generationId": "8VnSi14YPoGuDaWn9XyW",
+    "modelId": "eleven_v4",
+    "voiceId": "FNhoq0qHG3T8YOWzBtd6",
+    "cast": "Allison - Cowgirl with a Southern Accent",
+    "prompt": "[encouraging, forceful] Come on, sweetheart. Turn over!"
+  },
+  "rustborn-fx": {
+    "generationId": "a7A1XZ4f553N0GicsbcI",
+    "modelId": "eleven_text_to_sound_v2",
+    "prompt": "One heavy garage socket ratcheting twice, then a battered diesel engine catches with a short satisfying low growl. Close dry mechanical one-shot, tight two second tail, no voices or music."
+  },
+  "core-fx": {
+    "generationId": "SzlwCfUBBsCdpCqAS6MV",
+    "modelId": "eleven_text_to_sound_v2",
+    "prompt": "A single heavy electromagnetic latch locks with a deep thunk, a fast rising harmonic hum resolves into a clear warm two-note chime. Compact one-shot, instant attack, under two seconds, no voices, music or ambience."
+  }
+}

@@ -26,6 +26,11 @@ import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type Keybind
 import { DIRECTIVES, DOCTRINES, getWonderStageCost, isDiplomacyAvailable } from '../game/strategySystem.js';
 import { BUILDINGS, SIEGE_PROTOCOL_CONFIG, UNITS, getDefName, getDefShort, getDirectiveText } from '../game/config.js';
 import {
+  canonicalizeCampaignDoctrineId,
+  getCampaignHudRosterView,
+  type CampaignRosterSimLike,
+} from '../game/campaign/chapterRoster.js';
+import {
   getRememberedCache,
   getRememberedSalvageNode,
   getRememberedVault,
@@ -2337,6 +2342,19 @@ export class HudV2 extends CachedDomController {
 
   _updateEconomyAndMarket(sim: AnyRecord, team: AnyRecord, strat: AnyRecord | null, summary: AnyRecord | null): void {
     if (!this.marketBarEl) return;
+    const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
+    const rosterView = getCampaignHudRosterView(
+      sim as unknown as CampaignRosterSimLike,
+      playerTeam,
+      team.faction || team.factionId
+    );
+    if (rosterView.restricted && !rosterView.showMarketBar) {
+      this._setHidden('marketBarHide', this.marketBarEl, true);
+      return;
+    }
+    if (this._domCache.marketBarHide === true) {
+      this._setHidden('marketBarHide', this.marketBarEl, false);
+    }
 
     const vtxPerMin = this._estimateVtxPerMin(sim, team, summary);
     const alloyNetPerSec =
@@ -2428,6 +2446,8 @@ export class HudV2 extends CachedDomController {
     const cdLeft = Math.max(0, Number(teamDir?.cooldownTimer ?? 0));
     this._lastDirState = { activeId, activeTimer: activeLeft, cooldownTimer: cdLeft };
 
+    const faction = team.faction || team.factionId || 'ironbloom';
+    const rosterView = getCampaignHudRosterView(sim as unknown as CampaignRosterSimLike, playerTeam, faction);
     const rawUnlocked =
       (Array.isArray(summary?.unlockedDirectives) ? summary.unlockedDirectives : null) ??
       (typeof strat?.getUnlockedDirectives === 'function' ? strat.getUnlockedDirectives(playerTeam) : null);
@@ -2444,6 +2464,11 @@ export class HudV2 extends CachedDomController {
       };
       for (const meta of DIRECTIVES_META) {
         if (hasResearch(meta.requiredResearch)) unlockedSet.add(meta.id);
+      }
+    }
+    if (rosterView.restricted) {
+      for (const id of [...unlockedSet]) {
+        if (!rosterView.allowedDirectives.includes(id)) unlockedSet.delete(id);
       }
     }
 
@@ -2558,12 +2583,17 @@ export class HudV2 extends CachedDomController {
       strat?.doctrines?.[playerTeam] ??
       team.doctrine ??
       null;
-    const faction = team.faction || team.factionId || 'ironbloom';
-    const available =
+    const rawAvailable =
       summary?.availableDoctrines ||
       strat?.getAvailableDoctrines?.(playerTeam) ||
       DOCTRINE_BRANCHES[faction] ||
       DOCTRINE_BRANCHES.ironbloom;
+    const available =
+      rosterView.restricted && Array.isArray(rawAvailable)
+        ? rawAvailable.filter((d: DoctrineChoiceMeta) =>
+            rosterView.allowedDoctrines.includes(canonicalizeCampaignDoctrineId(d.id))
+          )
+        : rawAvailable;
 
     let showDoctrineStrip = false;
     let showDoctrineBadge = false;

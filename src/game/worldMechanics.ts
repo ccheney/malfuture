@@ -604,12 +604,14 @@ export class WorldMechanics {
     const rawRoute = sim?.map?.maglevRoute;
     const rawStations = sim?.map?.waystations;
 
-    if (Array.isArray(rawRoute) && rawRoute.length >= 2) {
-      for (let i = 0; i < rawRoute.length; i++) {
-        const pos = resolvePos(sim, rawRoute[i]);
-        if (pos) this.maglev.waypoints.push(pos);
+    if (Array.isArray(rawRoute)) {
+      if (rawRoute.length >= 2) {
+        for (let i = 0; i < rawRoute.length; i++) {
+          const pos = resolvePos(sim, rawRoute[i]);
+          if (pos) this.maglev.waypoints.push(pos);
+        }
       }
-    } else {
+    } else if (!(sim?.map as { isCampaignMap?: boolean } | undefined)?.isCampaignMap) {
       // Fallback rectangular ring
       const lo = WORLD_SIZE * 0.22;
       const hi = WORLD_SIZE * 0.78;

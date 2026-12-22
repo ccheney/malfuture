@@ -473,6 +473,7 @@ export class DisasterSystem {
     const raw = this.sim?.mutators?.disasters;
     if (raw === false || raw === 'off') return 'off';
     if (raw === 'rare' || raw === 'standard' || raw === 'chaos') return raw;
+    if ((this.sim?.map as { isCampaignMap?: boolean } | undefined)?.isCampaignMap) return 'off';
     return 'standard';
   }
 

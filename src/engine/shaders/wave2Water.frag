@@ -7,7 +7,7 @@ in vec3 vViewPos;
 in vec3 vViewNormal;
 in vec2 vWind;
 in vec2 vPhase;
-in vec3 vColor;
+in vec4 vColor;
 in vec3 vBank;
 
 uniform int uWakeCount;
@@ -121,9 +121,12 @@ void main() {
   float lace = (1.0 - smoothstep(0.008, 0.075, abs(wash - swash))) * smoothstep(0.35, 0.65, chop.x);
   float foam = smoothstep(0.845, 0.96, wash) * (0.32 + ripple * 0.68);
   float foamLine = (foam + 0.79 * lace) * (1.0 - 0.58 * ford);
+  float storyFrothTex = smoothstep(0.32, 0.84, chop.x * 0.62 + ripple * 0.56);
+  float storyFoam = vColor.a * mix(0.24 + 0.72 * storyFrothTex, 0.88, smoothstep(0.80, 1.10, vColor.a));
+  foamLine += storyFoam;
   float wake = hullWakes(vWorldPos.xz, chopHeight, ripple) * fogMasks.y;
   float froth = clamp(foamLine + wake + whitecap * exposure + glitter * (0.16 + 0.33 * gust), 0.0, 1.0);
-  vec3 foamCol = vec3(0.86, 0.98, 0.96);
+  vec3 foamCol = mix(vec3(0.86, 0.98, 0.96), vec3(0.93, 0.99, 1.0), clamp(vColor.a, 0.0, 1.0));
   waterCol = mix(waterCol, foamCol, froth);
 
   vec3 N = safeNormalize(vWorldNormal);

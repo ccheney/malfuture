@@ -816,3 +816,21 @@ export function readModeSettingButton(
   }
   return null;
 }
+
+export const FRONT_MENU_MODES: readonly LobbyGameMode[] = Object.freeze([
+  'skirmish',
+  'siege_protocol',
+  'monolith_siege',
+  'superweapon_race',
+  'nomadic_mcv',
+  'tactical_gauntlet',
+]);
+
+export const FRONT_MENU_ACCENTS: Readonly<Record<LobbyGameMode, string>> = Object.freeze({
+  skirmish: 'var(--voltaic)',
+  siege_protocol: 'var(--vermilion)',
+  monolith_siege: 'var(--amber)',
+  superweapon_race: 'var(--orchid)',
+  nomadic_mcv: 'var(--acid-lime)',
+  tactical_gauntlet: 'var(--gauntlet-accent)',
+});

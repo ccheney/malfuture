@@ -662,6 +662,12 @@ describe('Issue #286: Front-end room setup with room bar, ready states and lobby
 
       // Footer shows ready count, READY UP, and guest wait label instead of Launch
       assert.equal(dom.get('mp-ready-count').textContent, '1 / 2 READY');
+      const ready = dom.get('btn-mp-ready');
+      assert.equal(ready.hasAttribute('data-button-labels'), false, 'keep the ready icon outside the label grid');
+      assert.deepEqual(ready.querySelector('.mp-btn-label')?.getAttribute('data-button-labels')?.split('\n'), [
+        'READY',
+        'READY UP',
+      ]);
       assert.equal(dom.get('btn-mp-launch').hidden, true);
       assert.equal(dom.get('mp-guest-wait-label').hidden, false);
       assert.equal(dom.get('btn-mp-ready').hidden, false);

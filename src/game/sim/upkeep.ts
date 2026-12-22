@@ -41,6 +41,16 @@ export function updateUpkeep(sim: Simulation, dt: number): void {
     }
   }
 
+  // Campaign mode disables skirmish unit/building maintenance upkeep so authored chapter budgets never bleed down.
+  const isCampaignMode = Boolean(sim.campaignRuntime && (sim.map as { isCampaignMap?: boolean } | null)?.isCampaignMap);
+  if (isCampaignMode) {
+    for (const team of teams) {
+      team.upkeepPerMinute = 0;
+      team.upkeepShortfallSec = 0;
+    }
+    return;
+  }
+
   for (const team of teams) {
     // Scripted forces have no operating economy. Use the saved encounter
     // roster here because lobby slot flags are absent after loading.

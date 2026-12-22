@@ -6,6 +6,7 @@
  * - Zero runtime npm dependencies
  */
 
+import { legendRoster } from './legendRoster.js';
 import {
   SAVE_SLOT_IDS,
   LEGACY_AUTOSAVE_KEY,
@@ -23,23 +24,79 @@ import {
   sortSlotRecords,
 } from './storageWorker.js';
 import type { ReplayMeta, SavePayloadLike, SaveSlotMeta } from './storageWorker.js';
+import {
+  isValidCommittedCampaignEnvelope,
+  parseAndMigrateCampaignProfiles,
+  serializeCampaignProfileEnvelope,
+  type CampaignProfileParseResult,
+} from './campaign/profileMigrations.js';
+import type { CampaignProfileStore } from './campaign/profiles.js';
 
 export { SAVE_SLOT_IDS, LEGACY_AUTOSAVE_KEY };
+
+export const CAMPAIGN_PROFILE_STORAGE_KEY = 'malfuture.campaignProfiles.v1';
+export const CAMPAIGN_PROFILE_BACKUP_KEY = 'malfuture.campaignProfiles.v1.bak';
+export const CAMPAIGN_PROFILE_QUARANTINE_KEY = 'malfuture.campaignProfiles.v1.quarantine';
+export const CAMPAIGN_PROFILE_LEGACY_KEYS = Object.freeze([
+  'malfuture.campaignProfiles.v0',
+  'malfuture_campaign_v0',
+] as const);
 
 const IDB_NAME = 'malfuture-storage-v1';
 const IDB_VERSION = 1;
 const IDB_SAVES_STORE = 'saves';
 const IDB_REPLAYS_STORE = 'replays';
+const CAMPAIGN_IDB_NAME = 'malfuture-campaign-v1';
+const CAMPAIGN_IDB_VERSION = 1;
+const CAMPAIGN_IDB_STORE = 'profiles';
 const LS_SAVE_PREFIX = 'malfuture_save_v2:';
 const LS_META_PREFIX = 'malfuture_save_v2_meta:';
 const LS_REPLAY_PREFIX = 'malfuture_replay_v2:';
 const LS_REPLAY_META_PREFIX = 'malfuture_replay_v2_meta:';
+
+export type CampaignStoragePlatform = 'web' | 'desktop';
+
+export interface CampaignProfileStorageAdapter {
+  readonly platform: CampaignStoragePlatform;
+  readonly backendName: string;
+  read(key: string): Promise<string | null>;
+  write(key: string, value: string): Promise<void>;
+  remove(key: string): Promise<void>;
+}
+
+export interface TauriCampaignScopeLike {
+  readonly __TAURI_INTERNALS__?: {
+    readonly invoke?: (cmd: string, args?: Record<string, unknown>) => Promise<unknown>;
+  };
+  readonly location?: {
+    readonly protocol?: string;
+    readonly hostname?: string;
+  };
+}
+
+export interface CampaignProfilePersistenceLoadResult extends CampaignProfileParseResult {
+  readonly platform: CampaignStoragePlatform;
+  readonly backend: string;
+  readonly persistedRecovery: boolean;
+}
+
+export interface CampaignProfilePersistenceSaveResult {
+  readonly ok: boolean;
+  readonly platform: CampaignStoragePlatform;
+  readonly backend: string;
+  readonly sequence: number;
+  readonly savedAtIso: string;
+  readonly errorCode?: string;
+  readonly error?: string;
+}
 
 export interface StorageManagerOptions {
   useWorker?: boolean;
   legacyKey?: string;
   localStorage?: Storage | null;
   indexedDB?: IDBFactory | null;
+  desktopCampaignStorage?: CampaignProfileStorageAdapter | null;
+  tauriScope?: unknown;
 }
 
 export interface StorageResult {
@@ -150,7 +207,60 @@ function idbReqPromise<T>(req: IDBRequest<T>): Promise<T> {
   });
 }
 
+function openCampaignProfileDb(idbFactory: IDBFactory): Promise<IDBDatabase> {
+  return new Promise((resolve, reject) => {
+    const req = idbFactory.open(CAMPAIGN_IDB_NAME, CAMPAIGN_IDB_VERSION);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains(CAMPAIGN_IDB_STORE)) {
+        db.createObjectStore(CAMPAIGN_IDB_STORE, { keyPath: 'key' });
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error || new Error('Failed to open campaign profile storage'));
+  });
+}
+
+function isTauriDesktopScope(scope: unknown): boolean {
+  const g = scope as TauriCampaignScopeLike | null | undefined;
+  if (!g) return false;
+  if (typeof g.__TAURI_INTERNALS__?.invoke === 'function') return true;
+  const proto = g.location?.protocol ?? '';
+  const host = (g.location?.hostname ?? '').toLowerCase();
+  return proto === 'tauri:' || host === 'tauri.localhost' || host.endsWith('.tauri.localhost');
+}
+
+/**
+ * Builds a Tauri v2 desktop campaign persistence adapter when `__TAURI_INTERNALS__.invoke`
+ * is present in the runtime scope. Returns `null` on standard web browsers and Node.
+ */
+export function createTauriCampaignStorageAdapter(scope: unknown = globalThis): CampaignProfileStorageAdapter | null {
+  const g = scope as TauriCampaignScopeLike | null | undefined;
+  const invoke = g?.__TAURI_INTERNALS__?.invoke;
+  if (typeof invoke !== 'function') return null;
+  return {
+    platform: 'desktop',
+    backendName: 'tauri-ipc',
+    async read(key: string): Promise<string | null> {
+      const res = await invoke('campaign_profile_read', { key });
+      return typeof res === 'string' ? res : null;
+    },
+    async write(key: string, value: string): Promise<void> {
+      await invoke('campaign_profile_write', { key, value });
+    },
+    async remove(key: string): Promise<void> {
+      await invoke('campaign_profile_remove', { key });
+    },
+  };
+}
+
+interface IdbCampaignRecord {
+  key: string;
+  value: string;
+}
+
 export class StorageManager {
+  legends = legendRoster();
   _options: StorageManagerOptions;
   _useWorker: boolean;
   _legacyKey: string;
@@ -158,12 +268,16 @@ export class StorageManager {
   _workerReqSeq: number;
   _pending: Map<number, PendingWorkerRequest>;
   _db: IDBDatabase | null;
+  _campaignDb: IDBDatabase | null;
+  _campaignAdapter: CampaignProfileStorageAdapter | null;
+  _campaignSequence: number;
   _backend: string;
   _destroyed: boolean;
   _initPromise: Promise<{ backend: string; gzipSupported: boolean; workerActive: boolean; destroyed: boolean }> | null;
   _migratedLegacy: boolean;
   _memorySaves: Map<string, MemorySaveEntry>;
   _memoryReplays: Map<string, MemoryReplayEntry>;
+  _memoryCampaignRecords: Map<string, string>;
 
   constructor(options: StorageManagerOptions = {}) {
     this._options = options;
@@ -173,12 +287,16 @@ export class StorageManager {
     this._workerReqSeq = 1;
     this._pending = new Map();
     this._db = null;
+    this._campaignDb = null;
+    this._campaignAdapter = null;
+    this._campaignSequence = 0;
     this._backend = 'uninitialized';
     this._destroyed = false;
     this._initPromise = null;
     this._migratedLegacy = false;
     this._memorySaves = new Map();
     this._memoryReplays = new Map();
+    this._memoryCampaignRecords = new Map();
   }
 
   _getLocalStorage(): Storage | null {
@@ -976,6 +1094,264 @@ export class StorageManager {
     return { ok: true, replayId };
   }
 
+  _createWebViewCampaignAdapter(platform: CampaignStoragePlatform): CampaignProfileStorageAdapter {
+    const db = this._campaignDb;
+    if (db) {
+      return {
+        platform,
+        backendName: platform === 'desktop' ? 'desktop-indexeddb' : 'indexeddb',
+        read: async (key: string): Promise<string | null> => {
+          const tx = db.transaction(CAMPAIGN_IDB_STORE, 'readonly');
+          const rec = (await idbReqPromise(tx.objectStore(CAMPAIGN_IDB_STORE).get(key))) as
+            | IdbCampaignRecord
+            | undefined;
+          return typeof rec?.value === 'string' ? rec.value : null;
+        },
+        write: async (key: string, value: string): Promise<void> => {
+          const tx = db.transaction(CAMPAIGN_IDB_STORE, 'readwrite');
+          await idbReqPromise(tx.objectStore(CAMPAIGN_IDB_STORE).put({ key, value }));
+        },
+        remove: async (key: string): Promise<void> => {
+          const tx = db.transaction(CAMPAIGN_IDB_STORE, 'readwrite');
+          await idbReqPromise(tx.objectStore(CAMPAIGN_IDB_STORE).delete(key));
+        },
+      };
+    }
+
+    const ls = this._getLocalStorage();
+    if (ls) {
+      return {
+        platform,
+        backendName: platform === 'desktop' ? 'desktop-localstorage' : 'localstorage',
+        read: async (key: string): Promise<string | null> => ls.getItem(key),
+        write: async (key: string, value: string): Promise<void> => {
+          ls.setItem(key, value);
+        },
+        remove: async (key: string): Promise<void> => {
+          ls.removeItem(key);
+        },
+      };
+    }
+
+    return {
+      platform,
+      backendName: platform === 'desktop' ? 'desktop-memory' : 'memory',
+      read: async (key: string): Promise<string | null> => this._memoryCampaignRecords.get(key) ?? null,
+      write: async (key: string, value: string): Promise<void> => {
+        this._memoryCampaignRecords.set(key, value);
+      },
+      remove: async (key: string): Promise<void> => {
+        this._memoryCampaignRecords.delete(key);
+      },
+    };
+  }
+
+  async _resolveCampaignAdapter(): Promise<CampaignProfileStorageAdapter> {
+    if (this._campaignAdapter) return this._campaignAdapter;
+
+    if (this._options.desktopCampaignStorage) {
+      this._campaignAdapter = this._options.desktopCampaignStorage;
+      return this._campaignAdapter;
+    }
+
+    const scope = this._options.tauriScope !== undefined ? this._options.tauriScope : globalThis;
+    const tauriAdapter = createTauriCampaignStorageAdapter(scope);
+    if (tauriAdapter) {
+      try {
+        await tauriAdapter.read(CAMPAIGN_PROFILE_STORAGE_KEY);
+        this._campaignAdapter = tauriAdapter;
+        return this._campaignAdapter;
+      } catch {
+        // Desktop binary does not expose native campaign IPC commands yet: fall back to desktop WebView storage.
+      }
+    }
+
+    const idbFactory = this._getIndexedDb();
+    if (!this._campaignDb && idbFactory && typeof idbFactory.open === 'function') {
+      try {
+        this._campaignDb = await openCampaignProfileDb(idbFactory);
+      } catch {
+        this._campaignDb = null;
+      }
+    }
+
+    const platform: CampaignStoragePlatform = isTauriDesktopScope(scope) ? 'desktop' : 'web';
+    this._campaignAdapter = this._createWebViewCampaignAdapter(platform);
+    return this._campaignAdapter;
+  }
+
+  async getCampaignStorageInfo(): Promise<{ platform: CampaignStoragePlatform; backend: string }> {
+    const adapter = await this._resolveCampaignAdapter();
+    return { platform: adapter.platform, backend: adapter.backendName };
+  }
+
+  async _readCampaignKeySafe(adapter: CampaignProfileStorageAdapter, key: string): Promise<string | null> {
+    try {
+      return await adapter.read(key);
+    } catch {
+      return null;
+    }
+  }
+
+  async loadCampaignProfiles(
+    options: { nowIso?: string; markInterruptedRuns?: boolean; persistRecovery?: boolean } = {}
+  ): Promise<CampaignProfilePersistenceLoadResult> {
+    const adapter = await this._resolveCampaignAdapter();
+    const nowIso = options.nowIso ?? new Date().toISOString();
+
+    let rawPrimary = await this._readCampaignKeySafe(adapter, CAMPAIGN_PROFILE_STORAGE_KEY);
+    const rawBackup = await this._readCampaignKeySafe(adapter, CAMPAIGN_PROFILE_BACKUP_KEY);
+    let legacySource: { key: string; fromLocalStorage: boolean } | null = null;
+
+    if (!rawPrimary && !rawBackup) {
+      for (const legacyKey of CAMPAIGN_PROFILE_LEGACY_KEYS) {
+        const hit = await this._readCampaignKeySafe(adapter, legacyKey);
+        if (hit) {
+          rawPrimary = hit;
+          legacySource = { key: legacyKey, fromLocalStorage: false };
+          break;
+        }
+      }
+      if (!rawPrimary && adapter.backendName.includes('indexeddb')) {
+        const ls = this._getLocalStorage();
+        if (ls) {
+          for (const legacyKey of CAMPAIGN_PROFILE_LEGACY_KEYS) {
+            try {
+              const hit = ls.getItem(legacyKey);
+              if (hit) {
+                rawPrimary = hit;
+                legacySource = { key: legacyKey, fromLocalStorage: true };
+                break;
+              }
+            } catch {
+              // Ignore localStorage access errors
+            }
+          }
+        }
+      }
+    }
+
+    const parsed = parseAndMigrateCampaignProfiles(rawPrimary, {
+      rawBackup,
+      nowIso,
+      markInterruptedRuns: options.markInterruptedRuns,
+    });
+    this.legends = legendRoster(parsed.store);
+    this._campaignSequence = Math.max(this._campaignSequence, parsed.sequence);
+
+    if (parsed.quarantinedRaw) {
+      try {
+        await adapter.write(CAMPAIGN_PROFILE_QUARANTINE_KEY, parsed.quarantinedRaw);
+      } catch {
+        // Ignore quarantine write failures
+      }
+    }
+
+    let persistedRecovery = false;
+    if (parsed.needsPersist && options.persistRecovery !== false) {
+      const saved = await this.saveCampaignProfiles(parsed.store, { nowIso });
+      persistedRecovery = saved.ok;
+      if (saved.ok && legacySource) {
+        try {
+          if (legacySource.fromLocalStorage) {
+            this._getLocalStorage()?.removeItem(legacySource.key);
+          } else {
+            await adapter.remove(legacySource.key);
+          }
+        } catch {
+          // Ignore legacy cleanup failures
+        }
+      }
+    }
+
+    return {
+      ...parsed,
+      platform: adapter.platform,
+      backend: adapter.backendName,
+      persistedRecovery,
+    };
+  }
+
+  async saveCampaignProfiles(
+    store: CampaignProfileStore,
+    options: { nowIso?: string } = {}
+  ): Promise<CampaignProfilePersistenceSaveResult> {
+    const adapter = await this._resolveCampaignAdapter();
+    const savedAtIso = options.nowIso ?? new Date().toISOString();
+    const sequence = Math.max(this._campaignSequence, store.revision) + 1;
+    const serialized = serializeCampaignProfileEnvelope(store, {
+      writeState: 'committed',
+      sequence,
+      savedAtIso,
+    });
+
+    try {
+      // Shadow-copy safety: ensure BACKUP holds a valid committed snapshot before touching PRIMARY.
+      const existingBackup = await this._readCampaignKeySafe(adapter, CAMPAIGN_PROFILE_BACKUP_KEY);
+      if (!isValidCommittedCampaignEnvelope(existingBackup)) {
+        const existingPrimary = await this._readCampaignKeySafe(adapter, CAMPAIGN_PROFILE_STORAGE_KEY);
+        if (isValidCommittedCampaignEnvelope(existingPrimary) && existingPrimary) {
+          await adapter.write(CAMPAIGN_PROFILE_BACKUP_KEY, existingPrimary);
+        }
+      }
+
+      // Phase 1: commit new envelope to PRIMARY (if interrupted here, BACKUP remains valid & intact).
+      await adapter.write(CAMPAIGN_PROFILE_STORAGE_KEY, serialized);
+      this._campaignSequence = sequence;
+      this.legends = legendRoster(store);
+
+      // Phase 2: advance BACKUP shadow copy (best-effort; PRIMARY is already safely committed).
+      try {
+        await adapter.write(CAMPAIGN_PROFILE_BACKUP_KEY, serialized);
+      } catch {
+        // Primary commit already succeeded; backup will refresh on next write.
+      }
+
+      return {
+        ok: true,
+        platform: adapter.platform,
+        backend: adapter.backendName,
+        sequence,
+        savedAtIso,
+      };
+    } catch (err) {
+      return {
+        ok: false,
+        platform: adapter.platform,
+        backend: adapter.backendName,
+        sequence: this._campaignSequence,
+        savedAtIso,
+        errorCode: isQuotaExceededError(err) ? 'QuotaExceededError' : 'CampaignStorageWriteError',
+        error: getErrMsg(err, 'Failed to save campaign profiles'),
+      };
+    }
+  }
+
+  async readQuarantinedCampaignProfile(): Promise<string | null> {
+    const adapter = await this._resolveCampaignAdapter();
+    return this._readCampaignKeySafe(adapter, CAMPAIGN_PROFILE_QUARANTINE_KEY);
+  }
+
+  async clearCampaignProfiles(): Promise<{ ok: boolean; platform: CampaignStoragePlatform; backend: string }> {
+    const adapter = await this._resolveCampaignAdapter();
+    const keys = [
+      CAMPAIGN_PROFILE_STORAGE_KEY,
+      CAMPAIGN_PROFILE_BACKUP_KEY,
+      CAMPAIGN_PROFILE_QUARANTINE_KEY,
+      ...CAMPAIGN_PROFILE_LEGACY_KEYS,
+    ];
+    for (const key of keys) {
+      try {
+        await adapter.remove(key);
+      } catch {
+        // Ignore removal errors
+      }
+    }
+    this._campaignSequence = 0;
+    this.legends = {};
+    return { ok: true, platform: adapter.platform, backend: adapter.backendName };
+  }
+
   getBackendInfo(): { backend: string; gzipSupported: boolean; workerActive: boolean; destroyed: boolean } {
     return {
       backend: this._backend,
@@ -996,8 +1372,18 @@ export class StorageManager {
       }
       this._db = null;
     }
+    if (this._campaignDb) {
+      try {
+        this._campaignDb.close();
+      } catch {
+        // Ignore
+      }
+      this._campaignDb = null;
+    }
+    this._campaignAdapter = null;
     this._memorySaves.clear();
     this._memoryReplays.clear();
+    this._memoryCampaignRecords.clear();
     this._initPromise = null;
   }
 }

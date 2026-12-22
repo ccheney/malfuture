@@ -1913,6 +1913,7 @@ const NON_DEFAULT_PATCHES: Record<string, Partial<StoredSettingsShape>> = {
   resetCameraAtStart: { resetCameraAtStart: true },
   colorblindMode: { colorblindMode: 'tritanopia' },
   captionsEnabled: { captionsEnabled: false },
+  soundCaptionsEnabled: { soundCaptionsEnabled: true },
   reducedMotionMode: { reducedMotionMode: 'on' },
   hudScale: { hudScale: 110 / 100 }, // slider 90..115
   keybinds: { keybinds: { ...reboundKeys } }, // keybind editor
@@ -2177,6 +2178,7 @@ test('Settings persistence: the Settings dialog shows the reloaded values', () =
     setWeather: 'weatherEnabled',
     setResetCamera: 'resetCameraAtStart',
     setCaptions: 'captionsEnabled',
+    setSoundCaptions: 'soundCaptionsEnabled',
     menuOutlines: 'outlines',
     menuShadows: 'shadows',
     menuBloom: 'bloom',

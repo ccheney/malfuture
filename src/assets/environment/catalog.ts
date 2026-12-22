@@ -73,6 +73,15 @@ export function createEnvironment(props: ModelMap<CpuMesh>) {
   buildSkyline(props);
   buildStreet(props);
   buildNeighborhoods(props);
+  measureLotRadii(props);
+  for (const id of alternatives) {
+    scenery[id] = props[id];
+    delete props[id];
+  }
+  return { props, scenery };
+}
+
+export function measureLotRadii(props: ModelMap<CpuMesh>): void {
   for (const model of Object.values(props)) {
     // Horizontal envelope after animation. Reuse on every map instead of
     // examining vertices while placing each of several thousand lots.
@@ -97,9 +106,4 @@ export function createEnvironment(props: ModelMap<CpuMesh>) {
     }
     model.lotRadius = Math.sqrt(outer);
   }
-  for (const id of alternatives) {
-    scenery[id] = props[id];
-    delete props[id];
-  }
-  return { props, scenery };
 }

@@ -656,6 +656,7 @@
   "html.settings.cbTritanopia": "3型色覚対応",
   "html.settings.cbHighContrast": "ハイコントラスト",
   "html.settings.captions": "字幕＆通信ログ",
+  "html.settings.soundCaptions": "クローズドキャプション (CC)",
   "html.settings.reducedMotion": "視差効果を減らす",
   "html.settings.motionAuto": "システム連動",
   "html.settings.motionOn": "オン",

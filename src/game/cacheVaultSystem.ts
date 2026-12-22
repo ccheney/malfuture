@@ -308,7 +308,13 @@ export class CacheVaultSystem {
   }
 
   _getMode(): string {
-    return this.sim?.mutators?.caches ?? 'standard';
+    if (this.sim?.mutators?.caches !== undefined) {
+      return this.sim.mutators.caches;
+    }
+    if ((this.sim?.map as { isCampaignMap?: boolean } | undefined)?.isCampaignMap) {
+      return 'off';
+    }
+    return 'standard';
   }
 
   _rng(): CacheRngLike {

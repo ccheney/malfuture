@@ -41,8 +41,8 @@ const TRAIL_POINTS = 12;
 const TRAIL_SAMPLE_SEC = 0.03;
 /** Trail points older than this many render seconds drop off. */
 const TRAIL_MAX_AGE = 0.3;
-const SPARK_PERIOD = 0.55;
-const SPARK_GRAVITY = 9.0;
+export const SPARK_PERIOD = 0.55;
+export const SPARK_GRAVITY = 9.0;
 
 /** Per-drone visual flight state kept between frames (render memory only). */
 export interface RepairDroneFlightState {

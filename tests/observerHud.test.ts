@@ -561,6 +561,7 @@ test('6-player observer scoreboard uses collapsible left-side vertical columns w
     const countEl = findAll(toolbar, (n) => n.classList.contains('obs-scoreboard-count'))[0];
     const toggleBtn = findAll(toolbar, (n) => n.classList.contains('obs-scoreboard-toggle'))[0];
     assert.equal(countEl.textContent, 'PLAYERS · 6');
+    assert.deepEqual(toggleBtn.getAttribute('data-button-labels')?.split('\n'), ['HIDE STATS', 'SHOW STATS']);
     assert.equal(toggleBtn.textContent, 'HIDE STATS');
     assert.equal(toggleBtn.getAttribute('aria-pressed'), 'false');
     assert.ok(matchesSelectorList(toggleBtn, LOCKED_CLICK_FORWARD_SELECTOR));

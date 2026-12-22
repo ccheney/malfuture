@@ -30,7 +30,9 @@ export function fitBuildingFoundation(
   const base = item.model;
   let supported = supportedModels.get(base);
   if (!supported) {
-    const organic = (item.entity.faction ?? sim?.teams?.[item.entity.team ?? 0]?.faction) === 'chitin';
+    const organic =
+      base !== ctx.modelLibrary?.features?.campaign_quarry_loader &&
+      (item.entity.faction ?? sim?.teams?.[item.entity.team ?? 0]?.faction) === 'chitin';
     const parts = ctx.modelLibrary?.features?.[organic ? 'rootBed' : 'foundation']?.parts;
     if (!Array.isArray(parts) || !parts[0]?.vao) return cursor;
     supported = { ...base, parts: [...base.parts, parts[0]] };

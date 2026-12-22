@@ -1,6 +1,6 @@
 import { siteContext } from './siteContext.js';
 import { makeSiteGround } from './siteGround.js';
-import { releaseHomeworld } from './homeworld.js';
+import { drawFramedVesper, releaseHomeworld } from './homeworld.js';
 import { maglevClearance } from '../../game/map/maglevClearance.js';
 import { BIOME, fbm2D, hash2D } from '../../game/map/constants.js';
 import { bindVertexLayout, destroyMesh, VERTEX_STRIDE_FLOATS } from '../gl.js';
@@ -8,6 +8,7 @@ import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { getLandscapePlan } from './landscapePlan.js';
 import { waterWind } from './shoreline.js';
 import { drawWorldRim, initWorldRim, releaseWorldRim } from './worldRim.js';
+import { resolveHorizonPassPlan } from './livingSurface.js';
 import type { RenderMapLike, RendererContext } from './programsAndBuffers.js';
 
 type Point = [number, number, number];
@@ -461,7 +462,10 @@ export function initTerrainRelief(ctx: RendererContext, map: RenderMapLike | nul
 }
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
 export function drawTerrainRelief(ctx: RendererContext, shadow = false) {
-  if (!shadow) drawWorldRim(ctx);
+  if (!shadow) drawFramedVesper(ctx);
+  if (!shadow && resolveHorizonPassPlan(ctx.map).passes.drawWorldRim) {
+    drawWorldRim(ctx);
+  }
   const data = uploaded.get(ctx);
   if (!data) return;
   const { span, offsets, vao } = data;

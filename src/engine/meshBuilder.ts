@@ -26,6 +26,8 @@ export const SPIN_PART = {
   CRANE_Y: 3,
   PENDULUM: 4,
   BOB_Y: 5,
+  CLOCK_HOUR: 6,
+  CLOCK_MINUTE: 7,
 } as const;
 
 export type MeshVec3 = readonly [number, number, number] | Float32Array;

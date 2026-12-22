@@ -2,6 +2,7 @@
 // onto separate cloud and star shells behind the fractured world. Nothing
 // in this pass samples the live map, fog, lights or the simulation.
 const mat2 SKY_TURN = mat2(0.8, 0.6, -0.6, 0.8);
+uniform float uPentadAtmosphere;
 
 vec3 skyHash(vec2 p) {
   vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
@@ -80,5 +81,14 @@ vec3 spaceSky(vec2 uv) {
   vec3 ray = normalize(transpose(mat3(uView)) * vec3((uv*2.0-1.0)/focal,-1.0));
   float pixel = 2.0/(uResolution.y*focal.y);
   vec3 eye = uCameraPos - vec3(0.5*uMapWorldSize,0.0,0.5*uMapWorldSize);
-  return deepSpace(eye,ray,pixel);
+  vec3 sky = deepSpace(eye,ray,pixel);
+  if (uPentadAtmosphere > 0.) {
+    // Start in the same haze as Vesper's distant spires. The stars come
+    // through as the city clears the air over the polar sea.
+    float clouds = skyVapor(ray.xz * 5.7 + vec2(7.3, 2.1));
+    float high = smoothstep(-.65, .25, ray.y + .18 * (clouds - .5));
+    vec3 air = mix(vec3(.29, .47, .63), vec3(.043, .113, .248), high);
+    sky = mix(sky, air + .073 * (clouds - .5), uPentadAtmosphere);
+  }
+  return sky;
 }

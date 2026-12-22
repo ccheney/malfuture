@@ -29,6 +29,8 @@ import { FogOfWar } from './fogOfWar.js';
 import { AIController } from './ai.js';
 import { MUTATOR_DEFAULTS } from './expansionConfig.js';
 import { stepStructuralDebris } from './sim/structuralDebris.js';
+import { LegendSystem } from './sim/legends.js';
+import type { LegendSeats } from './legendRoster.js';
 import { RelicSystem } from './relicSystem.js';
 import { CacheVaultSystem, type CacheEntry, type VaultEntry } from './cacheVaultSystem.js';
 import { WorldMechanics } from './worldMechanics.js';
@@ -41,6 +43,11 @@ import { WaveSurvivalSystem } from './waveSurvivalSystem.js';
 import { NomadicSystem } from './nomadicSystem.js';
 import { SuperweaponModeSystem } from './superweaponMode.js';
 import { TacticalGauntletSystem } from './tacticalGauntletSystem.js';
+import {
+  CampaignScenarioEngine,
+  type CampaignScenarioRuntimeDef,
+  type CampaignScenarioRuntimeInput,
+} from './campaign/runtime/index.js';
 import type {
   CommandFailure,
   BlueprintBuff,
@@ -132,6 +139,7 @@ import {
   type SlagPoolEntry,
 } from './sim/factionMechanics.js';
 import { createAiControllersForSim, snapshotUnitPrevPose, stepDronePrevAndDecay } from './sim/simHelpers.js';
+import { stepCampaignMissionRuntime } from './sim/campaignMissionRuntime.js';
 
 export interface SimQueueItem extends ProductionQueueItem {
   cost?: number;
@@ -1460,6 +1468,7 @@ export interface SimulationSlot {
 }
 
 export interface SimulationOptions {
+  legendSeats?: LegendSeats;
   map?: SimMap | null;
   mapId?: string;
   procedural?: Record<string, unknown> | null;
@@ -1481,6 +1490,7 @@ export interface SimulationOptions {
   superweaponConfig?: Partial<SuperweaponRaceConfig> | null;
   superweaponRaceConfig?: Partial<SuperweaponRaceConfig> | null;
   gauntletConfig?: Partial<GauntletConfig> | null;
+  campaignScenario?: CampaignScenarioRuntimeDef | CampaignScenarioRuntimeInput | null;
   dayNightEnabled?: boolean;
   timeOfDay?: number;
   weatherEnabled?: boolean;
@@ -1503,6 +1513,7 @@ export class Simulation {
   nomadic: NomadicSystem | null;
   doomsday: SuperweaponModeSystem | null;
   tacticalGauntlet: TacticalGauntletSystem | null;
+  campaignRuntime: CampaignScenarioEngine | null;
   mutators: Record<string, unknown>;
   victoryReason: string | null;
   startingCredits: number;
@@ -1676,6 +1687,7 @@ export class Simulation {
   _prevLocalSuperweaponReady: boolean;
   _simInitialized: boolean;
   _popCapWarnAt?: number;
+  legends: LegendSystem;
   relics: SimRelicSystem;
   caches: SimCacheVaultSystem;
   worldMechanics: SimWorldMechanics;
@@ -1720,6 +1732,7 @@ export class Simulation {
       superweaponConfig = null,
       superweaponRaceConfig = null,
       gauntletConfig = null,
+      campaignScenario = null,
     } = options;
 
     this.isNetClient = Boolean(isNetClient);
@@ -1738,6 +1751,7 @@ export class Simulation {
     this.nomadic = null;
     this.doomsday = null;
     this.tacticalGauntlet = null;
+    this.campaignRuntime = null;
     this.mutators = {
       ...MUTATOR_DEFAULTS,
       ...(mutators && typeof mutators === 'object' ? mutators : {}),
@@ -1762,6 +1776,10 @@ export class Simulation {
     }
     this.victoryReason = null;
     this.seed = resolveMapSeed(mapId, seed);
+    if (campaignScenario) {
+      this.campaignRuntime = new CampaignScenarioEngine(campaignScenario, { seed: this.seed });
+      this.campaignRuntime.applySuppressionToMutators(this.mutators);
+    }
     this.rng = new SeededRNG(this.seed);
     this.tick = 0;
     this.time = 0;
@@ -1769,6 +1787,11 @@ export class Simulation {
     this.nextEntityId = 1;
 
     this.map = (providedMap || generateMap(mapId, this.seed, procedural)) as SimMap;
+    if ((this.map as { isCampaignMap?: boolean }).isCampaignMap) {
+      if (mutators?.relics === undefined) this.mutators.relics = false;
+      if (mutators?.caches === undefined) this.mutators.caches = 'off';
+      if (mutators?.disasters === undefined) this.mutators.disasters = 'off';
+    }
     if (!this.map.craterDepth) {
       this.map.craterDepth = new Float32Array(MAP_SIZE * MAP_SIZE);
     }
@@ -2045,6 +2068,7 @@ export class Simulation {
 
     this.teams = resolvedSlots.map((slot, idx) =>
       createTeamState(idx, slot.faction, {
+        campaignScenarioId: this.campaignRuntime?.scenarioId,
         name: slot.name,
         allianceTeam: slot.allianceTeam,
         colorIndex: slot.colorIndex,
@@ -2258,6 +2282,7 @@ export class Simulation {
     this.relics = new RelicSystem(
       this as unknown as ConstructorParameters<typeof RelicSystem>[0]
     ) as unknown as SimRelicSystem;
+    this.legends = new LegendSystem(this, campaignScenario ? undefined : options.legendSeats);
     this.caches = new CacheVaultSystem(
       this as unknown as ConstructorParameters<typeof CacheVaultSystem>[0]
     ) as unknown as SimCacheVaultSystem;
@@ -2292,6 +2317,7 @@ export class Simulation {
     if (this.gameMode === 'tactical_gauntlet') {
       this.tacticalGauntlet = new TacticalGauntletSystem(this);
     }
+    this.campaignRuntime?.enforceSuppressionOnSim(this);
     this._rebuildEntityIndexMaps();
     this._rebuildDiplomacyMatrices();
     this.recalculateEconomy();
@@ -2316,7 +2342,7 @@ export class Simulation {
   }
 
   _getToggleableAITeam(teamIndex: number): SimTeamState | null {
-    if (this.isNetClient) return null;
+    if (this.isNetClient || this.campaignRuntime) return null;
     const ts = this.teams[teamIndex];
     if (!ts || ts.defeated || ts.isWaveDirector) return null;
     if (this.tacticalGauntlet?.active && this.tacticalGauntlet.isHostileTeam(teamIndex)) return null;
@@ -2742,6 +2768,7 @@ export class Simulation {
     this._decayVisionReveals(stepDt);
 
     const cinLocked = this.isCinematicLocked();
+    this.campaignRuntime?.enforceSuppressionOnSim(this);
 
     if (!cinLocked) {
       this._rebuildUnitSpatialGrid();
@@ -2764,6 +2791,7 @@ export class Simulation {
       this._updateAmbientCity(stepDt);
       this._ensureCrystalObstructGrid();
       updateCrystalSim(this as unknown as CrystalSimLike, stepDt);
+      this.legends.update(stepDt);
       this.relics?.update(stepDt);
       this.caches?.update(stepDt);
       this.worldMechanics?.update(stepDt);
@@ -2799,6 +2827,10 @@ export class Simulation {
       this._checkLocalAlerts();
     }
 
+    if (this.campaignRuntime) {
+      stepCampaignMissionRuntime(this, stepDt);
+      this.campaignRuntime.stepFromSimulation(this, stepDt, cinLocked);
+    }
     this._checkVictory();
   }
 
@@ -2983,6 +3015,10 @@ export class Simulation {
 
   _checkVictory(): void {
     if (this.gameOver) return;
+    if (this.campaignRuntime) {
+      if (this.campaignRuntime.applyOutcomeToSimulation(this)) return;
+      if (this.campaignRuntime.suppressesCompetingEnding('elimination')) return;
+    }
     if (this.gameMode === 'siege_protocol') {
       this._checkSiegeProtocolVictory();
       return;

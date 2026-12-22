@@ -310,9 +310,11 @@ export function getAcidSurgeFocus(
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function getSimRelics(sim: any): any[] {
-  return (
-    sim?.relics?.relics || sim?.relics?.cores || sim?.relics?.items || (Array.isArray(sim?.relics) ? sim.relics : [])
-  );
+  const cores: Array<{ carrierId?: number | null }> =
+    sim?.relics?.relics || sim?.relics?.cores || sim?.relics?.items || (Array.isArray(sim?.relics) ? sim.relics : []);
+  return sim?.legends?.active
+    ? cores.filter((core) => core?.carrierId == null || !sim.legends.bound(core.carrierId))
+    : cores;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

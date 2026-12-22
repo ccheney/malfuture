@@ -239,6 +239,12 @@ export const cityAmbientMethods = {
     this.civilians.length = 0;
     this._roadSpawnTiles.length = 0;
 
+    // Authored campaign streets & walkable homes use smaller bounded footprints
+    // with intentional civilian/convoy actors rather than 1,880 skirmish cars/pedestrians.
+    if ((this.map as { isCampaignMap?: boolean } | null)?.isCampaignMap) {
+      return;
+    }
+
     // 1. 720 miniature Flying Hover-Cars: ~85% concentrated in multi-plane city-center orbits & canyon shuttles,
     //    ~15% sparse inter-city commuter airways flying cleanly between urban hubs
     const halfWorld = WORLD_SIZE * 0.5;

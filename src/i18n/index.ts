@@ -7,6 +7,50 @@
  */
 
 import {
+  CAMPAIGN_LAYOUT_CHAR_BUDGETS,
+  CAMPAIGN_TIMED_ACTION_KINDS,
+  auditCampaignLocaleLayoutBudgets,
+  auditOfflineCampaignReadability,
+  buildLocalizedBroadcastTranscript,
+  buildLocalizedVoiceFeed,
+  buildOfflineArchiveReaderBundle,
+  classifyCampaignLayoutSlot,
+  formatTimedActionIndicator,
+  getLocalizedArchiveCollectionCopy,
+  getLocalizedCampaignSpeaker,
+  getLocalizedInvestigationCopy,
+  getLocalizedLastLiftOptionCopy,
+  getLocalizedMissionCopy,
+  getLocalizedVoiceMediumBadge,
+  hasRemoteUrl,
+  projectLocalizedGatedCaptions,
+  resolveCampaignMessage,
+  resolveLocalizedCampaignVoicePlayback,
+  scanCampaignCatalogForLeaks,
+  verifyVoiceFeedTranscriptIntegrity,
+  type CampaignLayoutBudgetReport,
+  type CampaignLayoutOverflow,
+  type CampaignLayoutSlotClass,
+  type CampaignLeakScanReport,
+  type CampaignLeakViolation,
+  type CampaignTimedActionKind,
+  type CampaignVoicePlaybackOptions,
+  type CampaignVoicePlaybackRecovery,
+  type CampaignVoiceRecoveryMode,
+  type LocalizedBroadcastBeatTranscript,
+  type LocalizedBroadcastTranscriptView,
+  type LocalizedGatedCaptionEntry,
+  type LocalizedGatedCaptionProjection,
+  type LocalizedTimedActionIndicator,
+  type LocalizedVoiceCaptionItem,
+  type OfflineArchiveBundle,
+  type OfflineArchiveDocument,
+  type OfflineReadabilityAuditReport,
+  type TimedActionIndicatorInput,
+  type VoiceTranscriptIntegrityIssue,
+  type VoiceTranscriptIntegrityReport,
+} from './campaignTranscripts.js';
+import {
   getLocalizedFactionBonus,
   getLocalizedFactionDesc,
   getLocalizedFactionName,
@@ -89,8 +133,16 @@ import { getTauriSystemLocale, isTauriRuntime, setTauriWindowTitle } from '../ne
 
 export {
   applyDomTranslations,
+  auditCampaignLocaleLayoutBudgets,
+  auditOfflineCampaignReadability,
   BCP47_SPEECH_LANG,
+  buildLocalizedBroadcastTranscript,
+  buildLocalizedVoiceFeed,
+  buildOfflineArchiveReaderBundle,
+  CAMPAIGN_LAYOUT_CHAR_BUDGETS,
+  CAMPAIGN_TIMED_ACTION_KINDS,
   CJK_LOCALES,
+  classifyCampaignLayoutSlot,
   DEFAULT_LOCALE,
   formatAudioAnnounceLabel,
   formatCredits,
@@ -114,16 +166,22 @@ export {
   formatSimAlert,
   formatSimPopup,
   formatSimText,
+  formatTimedActionIndicator,
   getContentLocale,
   getLocale,
+  getLocalizedArchiveCollectionCopy,
+  getLocalizedCampaignSpeaker,
   getLocalizedFactionBonus,
   getLocalizedFactionDesc,
   getLocalizedFactionName,
   getLocalizedFactionShort,
   getLocalizedFactionSubtitle,
+  getLocalizedInvestigationCopy,
+  getLocalizedLastLiftOptionCopy,
   getLocalizedMapDesc,
   getLocalizedMapIntro,
   getLocalizedMapName,
+  getLocalizedMissionCopy,
   getLocalizedModeDesc,
   getLocalizedModeName,
   getLocalizedSceneLabel,
@@ -133,9 +191,11 @@ export {
   getLocalizedTrackMood,
   getLocalizedTrackTag,
   getLocalizedTrackTitle,
+  getLocalizedVoiceMediumBadge,
   getOgLocaleTag,
   getSpeechLangTag,
   hasKey,
+  hasRemoteUrl,
   interpolateMessage,
   isCjkLocale,
   LOCALE_NATIVE_NAMES,
@@ -143,20 +203,71 @@ export {
   normalizeLocaleTag,
   OG_LOCALE_TAG,
   parseAcceptLanguage,
+  projectLocalizedGatedCaptions,
   pseudoLocalize,
+  resolveCampaignMessage,
   resolveClientLocale,
+  resolveLocalizedCampaignVoicePlayback,
   resolveQueryLocale,
   resolveRequestLocale,
+  scanCampaignCatalogForLeaks,
   setActiveCatalog,
   setFallbackEnglishCatalog,
   SUPPORTED_LOCALES,
   t,
   tPlural,
+  verifyVoiceFeedTranscriptIntegrity,
 };
-export type { LocaleBundle, LocaleId, MessageCatalog, SupportedLocale, TranslationParams };
+export type {
+  CampaignLayoutBudgetReport,
+  CampaignLayoutOverflow,
+  CampaignLayoutSlotClass,
+  CampaignLeakScanReport,
+  CampaignLeakViolation,
+  CampaignTimedActionKind,
+  CampaignVoicePlaybackOptions,
+  CampaignVoicePlaybackRecovery,
+  CampaignVoiceRecoveryMode,
+  LocaleBundle,
+  LocaleId,
+  LocalizedBroadcastBeatTranscript,
+  LocalizedBroadcastTranscriptView,
+  LocalizedGatedCaptionEntry,
+  LocalizedGatedCaptionProjection,
+  LocalizedTimedActionIndicator,
+  LocalizedVoiceCaptionItem,
+  MessageCatalog,
+  OfflineArchiveBundle,
+  OfflineArchiveDocument,
+  OfflineReadabilityAuditReport,
+  SupportedLocale,
+  TimedActionIndicatorInput,
+  TranslationParams,
+  VoiceTranscriptIntegrityIssue,
+  VoiceTranscriptIntegrityReport,
+};
 
 const loadedBundles = new Map<SupportedLocale, MessageCatalog>();
+const loadedCampaignBundles = new Map<SupportedLocale, MessageCatalog>();
 const localeJsonLoaders = import.meta.glob<{ default: MessageCatalog }>('./locales/*/*.json');
+
+/**
+ * Load only the campaign namespace (`src/i18n/locales/<locale>/campaign.json`) for
+ * targeted campaign briefings, transcripts, and offline archive views.
+ */
+export async function loadCampaignLocaleCatalog(locale: SupportedLocale): Promise<MessageCatalog> {
+  const cached = loadedCampaignBundles.get(locale);
+  if (cached) return cached;
+
+  const loader = localeJsonLoaders[`./locales/${locale}/campaign.json`];
+  if (!loader) {
+    return Object.freeze({});
+  }
+  const mod = await loader();
+  const frozen = Object.freeze({ ...mod.default });
+  loadedCampaignBundles.set(locale, frozen);
+  return frozen;
+}
 
 export async function loadLocaleCatalog(locale: SupportedLocale): Promise<MessageCatalog> {
   const cached = loadedBundles.get(locale);

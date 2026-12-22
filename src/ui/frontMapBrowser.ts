@@ -29,10 +29,9 @@ import {
   getSelectableMapPlayerCounts,
 } from '../game/config.js';
 import type { MapMeta } from '../game/types.js';
-import { FRONT_MENU_ACCENTS } from './frontMenu.js';
 import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
 import { syncPressedButtonGroup } from './domUtils.js';
-import { getModeBrief, type LobbyGameMode } from './lobbyModeBriefs.js';
+import { FRONT_MENU_ACCENTS, getModeBrief, type LobbyGameMode } from './lobbyModeBriefs.js';
 import {
   formatGauntletMedalBadge,
   formatSiegeBestBadge,

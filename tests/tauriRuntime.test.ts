@@ -453,6 +453,42 @@ test('InputController clears stuck WASD keys on focus loss, modifier/IME release
     input.update(0.016);
     assert.equal(panCalls.length, 0, 'pointerenter at center must not edge-scroll from stale (0,0)');
 
+    // 5. Holding WASD FIRST, then pressing Ctrl (e.g. Ctrl+1 squad bind or macOS Ctrl+Click) clears held pan keys
+    fire(winListeners, 'keydown', { code: 'KeyW', key: 'w', preventDefault: () => {} });
+    assert.equal(input.keysDown.has('KeyW'), true);
+    fire(winListeners, 'keydown', { code: 'ControlLeft', key: 'Control', ctrlKey: true });
+    assert.equal(input.keysDown.has('KeyW'), false, 'Ctrl chord pressed after WASD must clear held pan key');
+
+    // 6. macOS Press-and-Hold accent IME compositionstart / keyCode 229 clears held A/S pan keys
+    fire(winListeners, 'keydown', { code: 'KeyA', key: 'a', preventDefault: () => {} });
+    assert.equal(input.keysDown.has('KeyA'), true);
+    fire(winListeners, 'compositionstart', {});
+    assert.equal(input.keysDown.has('KeyA'), false, 'IME compositionstart clears held pan key whose keyup OS swallows');
+
+    // 7. Stationary cursor left inside 20px edge-scroll border does not keep panning after WASD takeover
+    fire(winListeners, 'pointermove', { clientX: 6, clientY: 450 });
+    panCalls.length = 0;
+    fire(winListeners, 'keydown', { code: 'KeyW', key: 'w', preventDefault: () => {} });
+    fire(winListeners, 'keyup', { code: 'KeyW', key: 'w' });
+    input.update(0.016);
+    assert.equal(panCalls.length, 0, 'Stationary edge cursor must not keep drifting after WASD release');
+    // Moving the mouse >= 3px inside the edge band re-enables intentional edge-scroll
+    fire(winListeners, 'pointermove', { clientX: 10, clientY: 454 });
+    input.update(0.016);
+    assert.equal(panCalls.length, 1, 'Intentional mouse movement at edge resumes edge-scroll');
+
+    // 8. Window mouseout (relatedTarget: null) clears unlocked pointerInside so exiting window stops edge-scroll
+    fire(winListeners, 'mouseout', { relatedTarget: null });
+    assert.equal(input.pointerInside, false, 'Exiting window clears unlocked pointerInside');
+
+    // 9. Solo repeating WASD key self-heals if OS repeat stream dies without keyup, while diagonal W+D stays held
+    fire(winListeners, 'keydown', { code: 'KeyS', key: 's', repeat: false, preventDefault: () => {} });
+    fire(winListeners, 'keydown', { code: 'KeyS', key: 's', repeat: true, preventDefault: () => {} });
+    assert.equal(input.keysDown.has('KeyS'), true);
+    input._lastPanKeyEventAt.set('KeyS', (typeof performance !== 'undefined' ? performance.now() : Date.now()) - 700);
+    for (let f = 0; f < 6; f++) input.update(0.016);
+    assert.equal(input.keysDown.has('KeyS'), false, 'Stalled solo OS key-repeat stream self-heals stuck pan key');
+
     input.destroy();
   } finally {
     if (prevWin === undefined) delete (globalThis as { window?: unknown }).window;

@@ -33,6 +33,10 @@ import {
 } from './game/visibilityHelpers.js';
 import { AmbienceAudioEngine } from './engine/ambienceAudio.js';
 import { MusicEngine } from './engine/music.js';
+import { installCampaignFilm } from './ui/campaignFilm.js';
+import { openPentad } from './ui/pentadOpening.js';
+import { buildPentadSkirmish, nextOrbitalMap, PENTAD_SKIRMISH_MAP_ID } from './game/campaign/finale/pentadSkirmish.js';
+import { orbitalFrontFor, crossingReport, type OrbitalFront } from './game/campaign/finale/orbitalFront.js';
 import { Camera, CAMERA_DEFAULTS } from './engine/camera.js';
 import {
   applyCameraPathPose,
@@ -124,6 +128,13 @@ import {
 } from './game/input.js';
 import { VoiceCommander, type VoiceCommandResult } from './game/voiceCommander.js';
 import { encodeBase64, StorageManager } from './game/storageManager.js';
+import type { CampaignScenarioRuntimeDef } from './game/campaign/runtime/types.js';
+import { homeView } from './game/campaign/runtime/homeView.js';
+import type { CampaignGameMap } from './game/map/campaign/types.js';
+import { LegendHud } from './ui/legendHud.js';
+import { createCampaignSessionController, type CampaignSessionController } from './ui/campaignSession.js';
+import { getCampaignHudRosterView } from './game/campaign/chapterRoster.js';
+import { isCampaignDetachmentSelectionMode } from './game/campaign/runtime/index.js';
 import type { SavePayloadLike } from './game/storageWorker.js';
 import {
   ReplayManager,
@@ -144,7 +155,7 @@ import {
   ReplayEventTracker,
   runEnvironmentOverride,
 } from './game/replaySession.js';
-import { copyTextToClipboard } from './ui/domUtils.js';
+import { reserveButtonLabels, copyTextToClipboard } from './ui/domUtils.js';
 import {
   DoomsdayCueTracker,
   HUDController,
@@ -358,6 +369,9 @@ interface MatchIntroHooks {
 }
 
 interface MatchOpts extends PartialModeConfigFields {
+  orbitalFront?: OrbitalFront;
+  showPentadOpening?: boolean;
+  legendSeats?: import('./game/legendRoster.js').LegendSeats;
   mapId?: string;
   map?: string;
   playerFaction?: string;
@@ -388,6 +402,9 @@ interface MatchOpts extends PartialModeConfigFields {
   startPaused?: boolean;
   immediateAudio?: boolean;
   forceFtue?: boolean;
+  campaignMap?: CampaignGameMap | null;
+  campaignScenario?: CampaignScenarioRuntimeDef | null;
+  enableAI?: boolean;
   [key: string]: unknown;
 }
 
@@ -660,9 +677,9 @@ async function main(): Promise<void> {
     virtualCursor: { active: false, x: 0, y: 0, mode: 'normal' },
   };
 
-  const netSession = new NetSession();
-  const matchmaker = new MatchmakerClient();
   const storage = new StorageManager();
+  const netSession = new NetSession({ localLegends: () => storage.legends });
+  const matchmaker = new MatchmakerClient();
   const replayManager = new ReplayManager();
   const holoComms = new HoloCommsController({ audio });
   let matchHistoryRecorded = false;
@@ -843,6 +860,7 @@ async function main(): Promise<void> {
     return netSession.sendCommandAwaitAck(cmd, payload);
   };
 
+  let campaignSession: CampaignSessionController | null = null;
   const dispatchCommand = (cmd: string, payload: Record<string, unknown> = {}): boolean => {
     if (sim?.isCinematicLocked?.()) {
       return true;
@@ -873,6 +891,7 @@ async function main(): Promise<void> {
     if (replayManager.isRecording() && sim && !sim.gameOver) {
       replayManager.recordCommand(sim.tick, getLocalTeam(), cmd, payload);
     }
+    if (sim?.campaignRuntime) campaignSession?.observeCommand(cmd, payload);
     if (cmd === 'move' && payload.attackMove && sim && Array.isArray(payload.unitIds)) {
       ftueCoach.notifyAttackMove(sim, payload.unitIds);
     }
@@ -1182,6 +1201,7 @@ async function main(): Promise<void> {
     onComplete?: (info: MatchIntroSnapshot) => void;
     onSkip?: (info: MatchIntroSnapshot) => void;
   }
+  let pentad: ReturnType<typeof openPentad> | null = null;
   let activeIntro: ActiveMatchIntroState | null = null;
   let deferredIntroToast: (() => void) | null = null;
   /** How long the deploy loading screen draws the generated road network before the intro starts. */
@@ -1227,6 +1247,16 @@ async function main(): Promise<void> {
   };
 
   const getMatchIntroSnapshot = (): MatchIntroSnapshot => {
+    if (pentad)
+      return {
+        active: true,
+        elapsed: pentad.elapsed,
+        duration: pentad.duration,
+        stage: 'landmark',
+        mapId: PENTAD_SKIRMISH_MAP_ID,
+        mapName: 'Pentad Concourse',
+        reducedMotion: resolveEffectiveReducedMotion(settings.reducedMotionMode),
+      };
     if (!activeIntro) {
       return {
         active: false,
@@ -1287,7 +1317,15 @@ async function main(): Promise<void> {
     externalIntroHooks?.onTitleHit?.(snap);
   };
 
+  const closePentad = () => {
+    if (!pentad) return;
+    pentad.dispose();
+    pentad = null;
+    music.setMuted(uiState.musicMuted);
+  };
+
   const finishMatchIntro = (skipped: boolean): boolean => {
+    closePentad();
     const intro = activeIntro;
     const sessionPlaying = introSession.introPlaying;
     if (!intro && !sessionPlaying) return false;
@@ -1365,6 +1403,7 @@ async function main(): Promise<void> {
 
   /** Drop any intro state without hand-over hooks (new match, loaded save). */
   const resetMatchIntro = () => {
+    closePentad();
     activeIntro = null;
     onIntroReveal = null;
     cameraGlide = null;
@@ -1511,6 +1550,10 @@ async function main(): Promise<void> {
     ftueCoach.setReducedMotion(effectiveReducedMotion);
 
     uiState.reducedMotion = effectiveReducedMotion;
+    campaignSession?.syncAccessibilitySettings({
+      soundCaptionsEnabled: Boolean(settings.soundCaptionsEnabled),
+      reducedMotion: effectiveReducedMotion,
+    });
     (audio as { setCaptionsEnabled?: (v: boolean) => void }).setCaptionsEnabled?.(settings.captionsEnabled);
     (camera as { setReducedMotion?: (v: boolean) => void }).setReducedMotion?.(effectiveReducedMotion);
     if (effectiveReducedMotion && activeIntro) {
@@ -1580,6 +1623,10 @@ async function main(): Promise<void> {
       patch.colorblindMode !== undefined ? normalizeColorblindMode(patch.colorblindMode) : prev.colorblindMode,
     captionsEnabled:
       patch.captionsEnabled !== undefined ? Boolean(patch.captionsEnabled) : Boolean(prev.captionsEnabled),
+    soundCaptionsEnabled:
+      patch.soundCaptionsEnabled !== undefined
+        ? Boolean(patch.soundCaptionsEnabled)
+        : Boolean(prev.soundCaptionsEnabled),
     reducedMotionMode:
       patch.reducedMotionMode !== undefined
         ? normalizeReducedMotionMode(patch.reducedMotionMode)
@@ -1609,7 +1656,15 @@ async function main(): Promise<void> {
     ambience.setMuted(uiState.muted);
     music.setMasterVolume(settings.masterVol);
     music.setVolume(settings.musicVol);
-    music.setMuted(uiState.musicMuted);
+    music.setMuted(Boolean(campaignSession?.isActive()) || uiState.musicMuted);
+    campaignSession?.syncAudioSettings({
+      master: settings.masterVol,
+      music: settings.musicVol,
+      sfx: settings.sfxVol,
+      voice: settings.voicesDisabled ? 0 : settings.sfxVol,
+      muted: uiState.muted,
+      musicMuted: uiState.musicMuted,
+    });
     renderer?.setGraphicsOptions({
       quality: settings.quality,
       outlines: settings.outlines,
@@ -1678,6 +1733,7 @@ async function main(): Promise<void> {
     if (sim) sim.paused = uiState.paused;
     ambience.setPauseMuted(uiState.paused);
     music.setPauseMuted(uiState.paused);
+    campaignSession?.setPaused(uiState.paused);
     syncWakeLockWanted();
   };
 
@@ -1740,6 +1796,7 @@ async function main(): Promise<void> {
   bootSplash.setStage(16, t('uiFront.main.boot.displayStorage', undefined, 'INITIALIZING DISPLAY & SAVE STORAGE'));
   await nextFrame();
   await storage.init().catch(() => {});
+  await storage.loadCampaignProfiles({ markInterruptedRuns: false, persistRecovery: false }).catch(() => {});
   const gl = createGL(gameCanvas);
 
   bootSplash.setStage(34, t('uiFront.main.boot.forgingArsenal', undefined, 'FORGING PROCEDURAL 3D ARSENAL'));
@@ -1763,6 +1820,7 @@ async function main(): Promise<void> {
       );
     },
   });
+  const campaignFilm = installCampaignFilm(renderer, gameCanvas);
   applySettings();
 
   let dialogs!: DialogsController;
@@ -2260,8 +2318,11 @@ async function main(): Promise<void> {
     if (!sim) return;
     const localTeam = getLocalTeam();
     const gameMode = sim.gameMode;
+    const includeAllDetachment = isCampaignDetachmentSelectionMode(sim);
     const ids = sim.units
-      .filter((u) => u && !u.dead && u.hp > 0 && u.team === localTeam && isArmyUnit(u, gameMode))
+      .filter(
+        (u) => u && !u.dead && u.hp > 0 && u.team === localTeam && (includeAllDetachment || isArmyUnit(u, gameMode))
+      )
       .map((u) => u.id);
     if (ids.length > 0) {
       uiState.selectedIds = ids;
@@ -2342,6 +2403,12 @@ async function main(): Promise<void> {
   const replayProgressEl = document.getElementById('replay-progress');
   const replayProgressFillEl = document.getElementById('replay-progress-fill');
   const btnReplayToggle = document.getElementById('btn-replay-toggle');
+  reserveButtonLabels(
+    btnReplayToggle,
+    t('uiFront.main.replayRestart', undefined, 'RESTART'),
+    t('uiFront.main.replayPause', undefined, 'PAUSE'),
+    t('uiFront.saves.playBtn', undefined, 'PLAY')
+  );
   const btnReplayExit = document.getElementById('btn-replay-exit');
   const replayPovSelect = document.getElementById('replay-pov-select') as HTMLSelectElement | null;
   const replayPovTrigger = document.getElementById('replay-pov-trigger') as HTMLButtonElement | null;
@@ -2829,7 +2896,19 @@ async function main(): Promise<void> {
     harvCycleIdx = 0;
   };
 
+  const campaignVolumeSettings = () => ({
+    master: settings.masterVol,
+    music: settings.musicVol,
+    sfx: settings.sfxVol,
+    voice: settings.voicesDisabled ? 0 : settings.sfxVol,
+    muted: uiState.muted,
+    musicMuted: uiState.musicMuted,
+  });
+
   const startSkirmish = (opts: MatchOpts = {}) => {
+    if (!opts.campaignScenario) {
+      campaignSession?.teardown();
+    }
     localAi.releaseSessions?.();
     spectatorBypass.handle({ kind: 'start-match', isReplay: Boolean(opts.isReplay) });
     if (!opts.isReplay) {
@@ -2960,7 +3039,16 @@ async function main(): Promise<void> {
         ? deriveMonolithSiegeSplit(rawSlots, monolithPlayerCount)
         : undefined;
 
+    const legendSeats =
+      opts.isReplay || opts.isMultiplayer || isNetClient || netSession.isOnline()
+        ? opts.legendSeats
+        : !opts.campaignScenario && Object.keys(storage.legends).length
+          ? { [localTeam]: storage.legends }
+          : undefined;
+    const orbitalFront = netSession.isOnline() ? undefined : orbitalFrontFor(opts);
     const matchConfig: MatchOpts = {
+      ...(orbitalFront ? { orbitalFront } : {}),
+      ...(legendSeats && (!gameMode || gameMode === 'skirmish') ? { legendSeats } : {}),
       mapId,
       map: mapId,
       procedural,
@@ -2985,7 +3073,7 @@ async function main(): Promise<void> {
 
     currentMatchOpts = { ...matchConfig };
     currentMatchWasMultiplayer = Boolean(opts.isMultiplayer || isNetClient || netSession.isOnline());
-    if (!opts.isMultiplayer && !opts.isReplay) {
+    if (!opts.isMultiplayer && !opts.isReplay && !orbitalFront && !opts.campaignScenario) {
       dialogs.setSkirmishOptions(currentMatchOpts);
     }
 
@@ -3008,14 +3096,21 @@ async function main(): Promise<void> {
               : getSelectableMapPlayerCounts(mapId) && rawSlots && rawSlots.length >= 2
                 ? { players: rawSlots.length }
                 : undefined);
-    const map = generateMap(mapId, mapSeed, mapGenOpts);
-    const { map: _ignoredMapName, ...simMatchOpts } = matchConfig;
-    sim = new Simulation(map, {
+    const map = opts.campaignMap ?? generateMap(mapId, mapSeed, mapGenOpts);
+    const {
+      map: _ignoredMapName,
+      campaignMap: _ignoredCampaignMap,
+      campaignScenario,
+      ...simMatchOpts
+    } = matchConfig as MatchOpts;
+    const activeCampaignScenario = opts.campaignScenario ?? campaignScenario ?? null;
+    sim = new Simulation(map as unknown as Simulation['map'], {
       ...simMatchOpts,
       dayNightEnabled: simDayNightEnabled,
       weatherEnabled: simWeatherEnabled,
       ...(simTimeOfDay !== undefined ? { timeOfDay: simTimeOfDay } : {}),
-      enableAI: !isNetClient,
+      ...(activeCampaignScenario ? { campaignScenario: activeCampaignScenario } : {}),
+      enableAI: opts.enableAI !== undefined ? Boolean(opts.enableAI) && !isNetClient : !isNetClient,
       localTeam,
       isNetClient,
     });
@@ -3101,7 +3196,9 @@ async function main(): Promise<void> {
         ? sim.units.find(
             (u) => u && !u.dead && u.hp > 0 && u.team === resolvedLocalTeam && isGauntletCombatOrSpecialistUnit(u)
           )
-        : null;
+        : !yard
+          ? sim.units.find((u) => u && !u.dead && u.hp > 0 && u.team === resolvedLocalTeam)
+          : null;
     const startX = yard
       ? yard.x
       : gauntletLead
@@ -3136,7 +3233,9 @@ async function main(): Promise<void> {
       typeof opts.savedZoom === 'number' && Number.isFinite(opts.savedZoom)
         ? clamp(opts.savedZoom, camera.minHeight, camera.maxHeight)
         : savedCameraHeight;
-    const baseDefaultPose: IntroCameraPose = {
+    const homeArrival = homeView(opts.campaignMap);
+    camera.maxHeight = homeArrival ? 185 : CAMERA_DEFAULTS.maxHeight;
+    const baseDefaultPose: IntroCameraPose = homeArrival ?? {
       x: startX,
       z: startZ,
       height: CAMERA_DEFAULTS.defaultHeight,
@@ -3195,7 +3294,19 @@ async function main(): Promise<void> {
     const themeLine = getLocalizedMapIntro(mapId, introTheme);
     const accentColor = resolveThemeAccentColor(mapGeo.mapTheme);
 
-    if (shouldPlayIntro) {
+    if (renderer && orbitalFront && opts.showPentadOpening && mapId === PENTAD_SKIRMISH_MAP_ID) {
+      introSession.start({ playIntro: true, isMultiplayer: false, isReplay: false });
+      document.body.classList.add('is-match-intro', 'intro-active');
+      pentad = openPentad({
+        renderer,
+        camera,
+        home: targetPose,
+        map: (sim as unknown as RenderSimulationLike).map!,
+        reducedMotion: effectiveRm,
+        volumes: campaignVolumeSettings(),
+        complete: finishMatchIntro,
+      });
+    } else if (shouldPlayIntro) {
       markMapVisited(mapId);
       introSession.start({
         playIntro: true,
@@ -3368,9 +3479,18 @@ async function main(): Promise<void> {
               : t('uiHud.sectorIntro.nominalGrid', undefined, 'NOMINAL GRID'),
           callsign: localizedCallsign,
         };
-        const showSectorToast = () => hudRef?.hudV2?.showSectorIntroToast?.(sectorToastInfo);
+        const showSectorToast = () =>
+          orbitalFront
+            ? hudRef?.hudV2?.pushToast?.(
+                getLocalizedFactionName(orbitalFront.command, FACTIONS[orbitalFront.command].name) +
+                  ' · Five-way Skirmish',
+                'Build up your Yard and scout the district. Outlast the other four commands or keep all four Cores socketed for five minutes.',
+                'info',
+                9000
+              )
+            : hudRef?.hudV2?.showSectorIntroToast?.(sectorToastInfo);
         // Held until hand-over while the intro owns the screen (the toast stack is not under the letterbox)
-        if (activeIntro) deferredIntroToast = showSectorToast;
+        if (activeIntro || pentad) deferredIntroToast = showSectorToast;
         else showSectorToast();
         lastTickerRefreshSec = 0;
       }
@@ -3385,7 +3505,10 @@ async function main(): Promise<void> {
       themeMusic: map?.mapTheme?.music ?? '',
       immediate: Boolean(opts.immediateAudio),
     };
-    if (introPadsMusic) {
+    if (pentad) {
+      music.setMuted(true);
+      music.setContext({ ...matchMusicContext, mode: 'ambient' });
+    } else if (introPadsMusic) {
       // Stripped-back pad from the map's own beatless slot until the music opens at 7.5 s
       music.startIntroPad(matchMusicContext);
       music.preloadIntroStinger(mapId);
@@ -3419,18 +3542,20 @@ async function main(): Promise<void> {
     } else {
       music.setContext({ ...matchMusicContext, mode: opts.startPaused ? 'menu' : 'ambient' });
     }
-    ftueCoach.startMatch(sim as unknown as FtueSimLike, {
-      force: Boolean(opts.forceFtue),
-      gameMode: sim.gameMode,
-      isObserver: !(resolvedLocalTeam >= 0),
-      isReplay: Boolean(opts.isReplay),
-      isMultiplayer: Boolean(opts.isMultiplayer || isNetClient || netSession.isOnline()),
-      isLoadedSave: false,
-      startPaused: Boolean(opts.startPaused),
-      awaitHandover: Boolean(activeIntro || playOpeningGlide || loadingScreenHoldsIntro),
-      localTeam: resolvedLocalTeam,
-      factionId: resolvedPlayerFaction,
-    });
+    if (!sim.campaignRuntime && !orbitalFront) {
+      ftueCoach.startMatch(sim as unknown as FtueSimLike, {
+        force: Boolean(opts.forceFtue),
+        gameMode: sim.gameMode,
+        isObserver: !(resolvedLocalTeam >= 0),
+        isReplay: Boolean(opts.isReplay),
+        isMultiplayer: Boolean(opts.isMultiplayer || isNetClient || netSession.isOnline()),
+        isLoadedSave: false,
+        startPaused: Boolean(opts.startPaused),
+        awaitHandover: Boolean(activeIntro || playOpeningGlide || loadingScreenHoldsIntro),
+        localTeam: resolvedLocalTeam,
+        factionId: resolvedPlayerFaction,
+      });
+    }
     dialogs.frontMenu.recordMatchStart({
       startPaused: opts.startPaused,
       isReplay: opts.isReplay,
@@ -3560,7 +3685,7 @@ async function main(): Promise<void> {
 
     currentMatchOpts = { ...cfg, mapId, map: mapId, procedural, seed: mapSeed };
     currentMatchWasMultiplayer = false;
-    dialogs.setSkirmishOptions(currentMatchOpts);
+    if (!orbitalFrontFor(currentMatchOpts)) dialogs.setSkirmishOptions(currentMatchOpts);
 
     const resolvedPlayerFaction = sim.teams?.[0]?.faction || cfg.playerFaction || 'ironbloom';
     initMatchMapPresentation(resolvedPlayerFaction);
@@ -3641,6 +3766,12 @@ async function main(): Promise<void> {
       if (!parsed || parsed.v !== 1 || !parsed.sim || !parsed.matchConfig || !parsed.summary) {
         return null;
       }
+      const savedMapId = String(parsed.matchConfig.mapId || parsed.matchConfig.map || '');
+      const hasCampaignRuntime = Boolean((parsed.sim as { campaignRuntime?: unknown }).campaignRuntime);
+      if (savedMapId.startsWith('campaign_') || hasCampaignRuntime) {
+        void storage.deleteSlot('autosave').catch(() => {});
+        return null;
+      }
       try {
         validateSavedMatchPayload(parsed, MAPGEN_VERSION);
       } catch (err) {
@@ -3670,6 +3801,7 @@ async function main(): Promise<void> {
 
   const saveAutosave = () => {
     if (netSession.isOnline() || replayManager.playback) return false;
+    if (campaignSession?.isActive() || sim?.campaignRuntime) return false;
     if (!sim || sim.gameOver || sim.winner != null) return false;
     const payload = buildSavePayload();
     if (!payload) return false;
@@ -4250,6 +4382,7 @@ async function main(): Promise<void> {
       for (let i = 0; i < batch; i++) {
         if (sim.canQueueProduction(localTeam, cat, type)) {
           if (sim.queueProduction(localTeam, cat, type) !== false) {
+            if (sim.campaignRuntime) campaignSession?.observeCommand('trainUnit');
             queued++;
             if (replayManager.isRecording() && !sim.gameOver) {
               replayManager.recordCommand(sim.tick, localTeam, 'trainUnit', { type, category: cat });
@@ -4587,7 +4720,34 @@ async function main(): Promise<void> {
     }
   };
 
+  const deployOrbital = (front: OrbitalFront, mapId: string, showPentadOpening = false) => {
+    unlockAudio();
+    leaveActiveMultiplayerForSolo();
+    dialogs.closeAll();
+    dialogs.hasActiveMatch = true;
+    document.body.classList.remove('in-lobby');
+    startSkirmish({
+      ...buildPentadSkirmish(front.command, front.difficulty, mapId),
+      orbitalFront: front,
+      showPentadOpening,
+      resetCameraAtStart: true,
+      startPaused: false,
+      ...(showPentadOpening ? { matchIntroMode: 'never' as const } : {}),
+    });
+  };
+  const currentFront = () =>
+    !currentMatchWasMultiplayer && !netSession.isOnline() && !replayManager.playback && getLocalTeam() === 0
+      ? orbitalFrontFor(currentMatchOpts)
+      : undefined;
+  const repeatOrbital = (advance: boolean) => {
+    const front = currentFront();
+    if (!front || !currentMatchOpts.mapId) return false;
+    deployOrbital(front, advance ? nextOrbitalMap(currentMatchOpts.mapId) : currentMatchOpts.mapId);
+    return true;
+  };
+
   const launchSoloRematch = (rawOpts?: unknown): void => {
+    if (repeatOrbital(false)) return;
     const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
     rememberSkirmishSetup('playAgain', true);
     unlockAudio();
@@ -4603,6 +4763,70 @@ async function main(): Promise<void> {
     startSkirmish({ ...baseOpts, ...opts, startPaused: false });
   };
 
+  const showCampaignDesk = async (commandId?: OrbitalFront['command']) => {
+    dialogs.hasActiveMatch = false;
+    dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings, view: 'menu' });
+    await dialogs.frontMenu.openCampaign(undefined, commandId);
+  };
+
+  campaignSession = createCampaignSessionController({
+    storageManager: storage,
+    closeFrontMenu: () => {
+      dialogs.frontMenu.closeCampaign({ restoreFocus: false });
+      dialogs.closeAll();
+      dialogs.hasActiveMatch = true;
+    },
+    openCampaignDesk: showCampaignDesk,
+    setPaused: (paused: boolean) => {
+      setPaused(paused);
+    },
+    setSkirmishMusicSuppressed: (suppressed: boolean) => {
+      music.setMuted(suppressed || uiState.musicMuted);
+    },
+    setHorizonState: (horizonState) => {
+      if (sim) {
+        (sim as unknown as { horizonState?: 'intact' | 'rising' | 'fractured' }).horizonState = horizonState;
+      }
+    },
+    getAudioSettings: campaignVolumeSettings,
+    startPentadSkirmish: (command, difficulty) => deployOrbital({ command, difficulty }, PENTAD_SKIRMISH_MAP_ID, true),
+    startCampaignMatch: (payload) => {
+      unlockAudio();
+      startSkirmish({
+        mapId: payload.map.campaign.spec.id,
+        campaignMap: payload.map,
+        campaignScenario: payload.scenarioDef,
+        playerFaction: payload.request.commandId,
+        aiFaction: payload.aiFaction,
+        difficulty: payload.aiDifficulty,
+        seed: payload.seed,
+        localTeam: 0,
+        startPaused: payload.startPaused,
+        enableAI: payload.enableAI,
+        matchIntroMode: 'never',
+        resetCameraAtStart: true,
+      });
+      return sim;
+    },
+    getSim: () => sim,
+    focusLocation: (x, z) => camera.jumpTo(x, z),
+    getControls: () => ({
+      selectedIds: uiState.selectedIds,
+      cameraX: camera.targetX,
+      cameraZ: camera.targetZ,
+      height: camera.height,
+      groupCount: input?.groups.size ?? 0,
+      placing: uiState.mode === 'place',
+      placement: uiState.placement.active ? uiState.placement : null,
+      paused: uiState.paused,
+    }),
+    isReducedMotion: () => normalizeReducedMotionMode(settings.reducedMotion) === 'on',
+    isSoundCaptionsEnabled: () => Boolean(settings.soundCaptionsEnabled),
+    onSoundCaptionsChange: (enabled: boolean) => {
+      applySettings({ soundCaptionsEnabled: enabled });
+    },
+  });
+
   dialogs = new DialogsController({
     onDeploy: handleDeployMatch,
     onStartSkirmish: handleDeployMatch,
@@ -4610,6 +4834,8 @@ async function main(): Promise<void> {
       const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
       handleDeployMatch({ ...opts, forceFtue: true });
     },
+    onLaunchCampaign: (request) => campaignSession?.launch(request),
+    campaignStorage: storage,
     onSurrender: handleSurrender,
     onLobbyOpen: ({ isPauseMenu }) => {
       spectatorBypass.handle({
@@ -4707,8 +4933,18 @@ async function main(): Promise<void> {
       endScreenDismissed = true;
       syncWebMcp();
     },
-    onCommandMenuAction: async (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => {
+    onCommandMenuAction: async (
+      action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish' | 'restart_chapter' | 'campaign_desk'
+    ) => {
       const priorPaused = netSession.isOnline() ? false : dialogs._wasPausedBeforeModal;
+      if (action === 'restart_chapter') {
+        await campaignSession?.restartCurrentChapter();
+        return;
+      }
+      if (action === 'campaign_desk') {
+        campaignSession?.returnToCampaignDesk();
+        return;
+      }
       if (action === 'settings') {
         dialogs.openSettings(settings, { currentlyPaused: priorPaused });
       } else if (action === 'saves') {
@@ -4855,6 +5091,7 @@ async function main(): Promise<void> {
     onReplay: launchSoloRematch,
     onNextOperation: launchSoloRematch,
     onNewSeedRematch: (rawOpts?: unknown) => {
+      if (repeatOrbital(true)) return;
       const opts = (rawOpts && typeof rawOpts === 'object' ? rawOpts : {}) as MatchOpts;
       unlockAudio();
       const online = netSession.isOnline();
@@ -5463,6 +5700,7 @@ async function main(): Promise<void> {
       if (sim?.isCinematicLocked?.() || isOpeningCameraHeld()) return;
       cancelCameraGlide();
       camera.jumpTo(wx, wz);
+      if (sim?.campaignRuntime) campaignSession?.observeCommand('minimap');
     },
     isAttackMoveMode: () => uiState.mode === 'attackMove',
     onIssueMove: (wx: number, wz: number, queue = false, attackMove = false) => {
@@ -5502,6 +5740,24 @@ async function main(): Promise<void> {
     return Boolean(sim.executeNetCommand?.(getLocalTeam(), cmd, payload));
   };
 
+  const legendHud = new LegendHud(
+    {
+      audio,
+      select: (id) => hudRef?.cb.onSelectUnit?.(id, true),
+      focus: (p) => camera.jumpTo(p.x, p.z),
+      dispatch: (payload) => runPlayerCommand('legend', payload),
+      toast: (message) => hudRef?.showToast?.(message, 2800),
+      pick: (e) => {
+        const locked = input.isPointerLocked();
+        const hit = input.screenToWorld(
+          locked ? input.pointerClientX : e.clientX,
+          locked ? input.pointerClientY : e.clientY
+        );
+        return hit ? { x: hit.wx, z: hit.wz } : null;
+      },
+    },
+    gameCanvas
+  );
   hud = new HUDController(overlayCanvas, {
     onUiClick: () => audio.playClick(),
     onReconnect: () => {
@@ -5644,13 +5900,24 @@ async function main(): Promise<void> {
                   { players: playersCount, mode: modeName },
                   `${playersCount}P ${modeName}`
                 );
+      const isCampaign = Boolean(campaignSession?.isActive());
+      const campRoster =
+        isCampaign && sim
+          ? getCampaignHudRosterView(
+              sim as unknown as Parameters<typeof getCampaignHudRosterView>[0],
+              getLocalTeam(),
+              sim.teams?.[getLocalTeam()]?.faction || 'ironbloom'
+            )
+          : null;
       dialogs.openCommandMenu({
         currentlyPaused: uiState.paused,
         isOnline: netSession.isOnline(),
         matchTimeSec: sim?.time || 0,
-        subtitle: `${mapName} · ${modeTag} · ${facName}`,
+        subtitle: (isCampaign && campaignSession?.getMenuSubtitle()) || `${mapName} · ${modeTag} · ${facName}`,
         // Replay viewers and spectating hosts hold no team to give up.
         canSurrender: !replayManager.playback && observerGate.canSurrender(Boolean(sim?.gameOver)),
+        isCampaign,
+        hideTechTree: Boolean(campRoster?.restricted && !campRoster.showTechTreeButton),
       });
     },
     onToggleRepairMode: () => {
@@ -6747,6 +7014,7 @@ async function main(): Promise<void> {
     onUiNotify: (msg: string) => hud.showToast?.(msg, 2600),
     isModalOpen: () =>
       dialogs.isAnyModalOpen() ||
+      Boolean(campaignSession?.isOverlayBlockingInput()) ||
       Boolean(
         typeof document !== 'undefined' &&
         (document.body?.classList?.contains('is-booting') || document.body?.classList?.contains('in-lobby'))
@@ -7706,13 +7974,26 @@ async function main(): Promise<void> {
     );
   };
 
+  const getHudMusicState = () => {
+    const st = music.getState();
+    const campTitle = campaignSession?.getActiveTrackTitle();
+    if (!campTitle) return st;
+    return {
+      ...st,
+      trackId: '',
+      title: campTitle,
+      tag: 'The Last District OST',
+      muted: Boolean(uiState.musicMuted),
+    };
+  };
+
   // Expose QA & Inspection API on window.__MALFUTURE__
   window.__MALFUTURE__ = {
     getMetrics: () => ({
       ...metrics,
       ...(typeof renderer?.getStats === 'function' ? renderer.getStats() : {}),
     }),
-    getMusicState: () => music.getState(),
+    getMusicState: () => getHudMusicState(),
     triggerBattleMusic: () => {
       unlockAudio();
       music.notifyCombat(8, true);
@@ -8131,6 +8412,8 @@ async function main(): Promise<void> {
       if (!disasterCameraPose) disasterCameraPose = beginDisasterCameraPose(camera);
       const takeoverRunning = !uiState.paused && !dialogs.isAnyModalOpen();
       stepDisasterCameraPose(disasterCameraPose, activeCin, camera, rawDt, takeoverRunning);
+    } else if (pentad) {
+      pentad.tick(rawDt, uiState.paused || dialogs.isAnyModalOpen() || document.hidden);
     } else if (activeIntro && !loadingScreenHoldsIntro && !uiState.paused && !dialogs.isAnyModalOpen()) {
       activeIntro.elapsed += rawDt;
       const tSec = activeIntro.elapsed;
@@ -8386,7 +8669,7 @@ async function main(): Promise<void> {
       doomsdayCueTracker.seedFromSim(cueView);
     }
 
-    if (sim && sim.gameOver && !endgameShown && !defeatSequencePending) {
+    if (sim && sim.gameOver && !sim.campaignRuntime && !endgameShown && !defeatSequencePending) {
       const finishedSim = sim;
       // Guests learn the result only from a snapshot that carries it: send it now, unthrottled (a
       // no-op when the frame that ended the match already sent it).
@@ -8520,7 +8803,21 @@ async function main(): Promise<void> {
         finishedSim.siegeConfig?.variant !== 'endless' &&
         (!netSession.isOnline() || netSession.isHost())
       );
+      const front = currentFront();
+      const nextDistrict = nextOrbitalMap(endgameMapId);
       const endgamePayload = {
+        ...(front
+          ? {
+              orbitalFront: {
+                nextMapName: getLocalizedMapName(nextDistrict, MAPS[nextDistrict]?.name ?? nextDistrict),
+                dispatch: crossingReport(endgameMapId, isVictory),
+                onCommandDesk: () => {
+                  setPaused(true);
+                  void showCampaignDesk(front.command);
+                },
+              },
+            }
+          : {}),
         victory: isVictory,
         observerMode: isObserverEndgame,
         gameMode: finishedSim.gameMode,
@@ -8830,12 +9127,13 @@ async function main(): Promise<void> {
           sectorShopNames.length > 0 ? sectorShopNames[Math.floor(timeSec / 30) % sectorShopNames.length] : '';
         renderer.updateSignageState?.(signageState);
       }
-      // Active replay fast-forward prioritizes sim ticks: skip heavy 3D and minimap passes until seeking finishes.
-      if (!activeSeekToken) {
+      // While seeking or showing the story, both the battlefield and its
+      // minimap are hidden. Only the active view owns the WebGL canvas.
+      if (!activeSeekToken && !campaignFilm.render()) {
         // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
         if (!dialogs?.lobbyStage?.covering) {
           renderer?.render(
-            renderSim as unknown as RenderSimulationLike,
+            pentad?.scenery ?? (renderSim as unknown as RenderSimulationLike),
             camera as unknown as RenderCameraLike,
             renderUiStateObj as unknown as RenderUiStateLike,
             timeSec,
@@ -8861,7 +9159,19 @@ async function main(): Promise<void> {
       (metrics as Record<string, unknown>).audioTelemetry = uiState.showDebug
         ? (audio.getAudioTelemetry?.() ?? null)
         : null;
-      hud.update(renderSim as unknown as HudSimLike, uiState, metrics, music.getState());
+      hud.update(renderSim as unknown as HudSimLike, uiState, metrics, getHudMusicState());
+      legendHud.sync(
+        sim,
+        getLocalTeam(),
+        uiState.selectedIds,
+        !modalOpen &&
+          !isObserving() &&
+          !sim.gameOver &&
+          !uiState.paused &&
+          !isOpeningCameraHeld() &&
+          !loadingScreenHoldsIntro
+      );
+      campaignSession?.syncFrame(sim, rawDt);
       if (observerHud?.active) {
         const pbState = replayManager.playback ? replayManager.playback.getState() : null;
         const obsSig = `${simTick}|${observerHud.activeTab}|${observerHud.povMode}|${observerHud.graphMetric}|${observerHud.casterVisible ? 1 : 0}|${pbState ? `${pbState.paused ? 1 : 0}:${pbState.seeking ? 1 : 0}:${pbState.seekTargetTick}:${pbState.speed}:${pbState.ended ? 1 : 0}:${pbState.currentTick}:${pbState.totalTicks}` : ''}|${sim.winner ?? ''}`;

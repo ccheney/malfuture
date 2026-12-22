@@ -213,6 +213,10 @@ describe('1. Ironbloom Syndicate mechanics', () => {
     addBuilding(sim, { id: 3, type: 'power', team: 0, tx: 20, tz: 27, w: 2, h: 2 });
     assert.equal(computeFurnaceStacks(sim, factory), 1);
 
+    // A 3 by 3 diagonal is over three tiles away, just as in the production preview.
+    addBuilding(sim, { id: 19, type: 'power', team: 0, tx: 26, tz: 26, w: 2, h: 2 });
+    assert.equal(computeFurnaceStacks(sim, factory), 1);
+
     // Offline power plant adjacent (NOT counted)
     addBuilding(sim, { id: 4, type: 'power', team: 0, tx: 18, tz: 20, w: 2, h: 2, poweredOff: true });
     assert.equal(computeFurnaceStacks(sim, factory), 1);
