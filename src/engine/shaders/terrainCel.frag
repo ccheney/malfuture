@@ -588,7 +588,7 @@ void main() {
     float bar = abs(fract((vWorldPos.x - vWorldPos.z) * 0.135 + noiseB.r * 0.10) - 0.5) * 7.4;
     float width = 0.42 * region.a + 0.10;
     bar = (1.0 - smoothstep(width, width + poolPixel, bar)) * smoothstep(0.42, 0.42 + poolPixel, bankDistance);
-    poolGlint = max(lip * 0.75, bar) * puddleMask;
+    poolGlint = max(lip * mix(0.70, 0.42, uWeatherNight), bar) * puddleMask;
   }
 
   // Dramatic 3D blast crater shading: dark cavity AO, charred soot halo, radial rim fractures & hot slag core
@@ -690,7 +690,9 @@ void main() {
       // One flat sky tone in the glints, plus the colour of the nearest signs after dark.
       vec3 neon = textureLod(uCityGlowTex, mapUv, 0.0).rgb;
       neon = neon / (vec3(1.0) + neon * 0.65);
-      litLand += (uSkyAmbient * 0.30 + neon * mix(0.10, 0.42, uWeatherNight)) * (poolGlint * fogMasks.x);
+      float seen = fogMasks.x * mix(0.48, 1.0, fogMasks.y);
+      litLand += (uSkyAmbient * mix(0.30, 0.38, uWeatherNight) + neon * mix(0.10, 0.62, uWeatherNight)) * (poolGlint * seen);
+      litLand += (uSkyAmbient * 0.18 + neon * 0.24) * (uWeatherNight * puddleMask * seen);
       litLand += (uSunColor * 0.55 + vec3(0.32, 0.42, 0.54)) * (rippleHighlight * 0.13);
     }
     float gutterBankSpec = smoothstep(0.80, 0.93, specBase)
