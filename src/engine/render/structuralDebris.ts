@@ -1,5 +1,5 @@
 import { Mat4, clamp, lerp } from '../math.js';
-import { isSolarpunkMap } from '../../assets/palette.js';
+import { DISTRICT_STYLE_NEONS, DISTRICT_STYLE_PAINT, PALETTE, isSolarpunkMap } from '../../assets/palette.js';
 import { campaignFieldIdentity } from '../../game/campaign/runtime/fieldIdentity.js';
 import { FINISH, type Finish } from '../../game/destructionStyle.js';
 import { isCityBuildingProp } from '../../assets/propClassification.js';
@@ -161,6 +161,25 @@ function worldModel(ctx: RendererContext, sim: RenderSimulationLike, type: strin
   return models?.[type];
 }
 
+/** Paint for world objects and salvage that belong to no team. */
+export const UNOWNED_COLORS: FactionColorSet = {
+  primary: PALETTE.metal.gunmetal,
+  secondary: PALETTE.fx.gold,
+  accent: PALETTE.vitrix.voltaicMid,
+};
+
+/** A negative primary tells the mesh shader to keep the vertex paint instead of applying team colours. */
+const OWN_PAINT: FactionColorSet = { primary: [-1, -1, -1], secondary: [-1, -1, -1], accent: [-1, -1, -1] };
+
+/** City props carry a district style, not a team, so their pieces fall in the colours they stood in. */
+export function propPaint(sim: RenderSimulationLike, b: StructuralBreakup): FactionColorSet {
+  const style = sim.map?.props?.find((p) => p.id === b.id && p.type === b.type)?.colorStyle ?? -1;
+  const paint = DISTRICT_STYLE_PAINT[style];
+  if (!paint) return OWN_PAINT;
+  const neon = DISTRICT_STYLE_NEONS[style];
+  return { primary: paint.hull, secondary: paint.trim, accent: [neon[0], neon[1], neon[2]] };
+}
+
 function planCrashPiece(
   b: StructuralBreakup,
   section: MeshSection,
@@ -208,7 +227,9 @@ function capture(
       ? (ctx.modelLibrary?.props?.[b.type] ?? worldModel(ctx, sim, b.type))
       : (feature ??
         (b.unit ? ctx._getUnitModel(b.type, actor?.faction ?? faction) : ctx._getBuildingModel(b.type, faction)));
-  const colors = prior?.factionColors ?? ctx._getEntityTeamColors(sim, b.prop || b.world ? { team: 0 } : entity);
+  const colors =
+    prior?.factionColors ??
+    (b.prop ? propPaint(sim, b) : b.world ? UNOWNED_COLORS : ctx._getEntityTeamColors(sim, entity));
   const parts: Piece[] = [];
   const record = { startedAt: b.startedAt, entity, colors, parts, age: 0, frame: 0 };
   if (!source || !Array.isArray(source.parts)) return record;
