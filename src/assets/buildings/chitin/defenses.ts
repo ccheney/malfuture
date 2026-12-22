@@ -270,7 +270,7 @@ function obelisk(ctx: BuildingBuilderContext) {
     [0, 3.47, 0.89, 0.18],
     [0, 2.91, 1.15, 0],
   ];
-  body.stem(spine, [C.root, C.horn, C.bone, C.horn, C.bone, C.horn, C.ivory], 7);
+  body.stem(spine, [C.dusk, C.plum, C.bone, C.plum, C.bone, C.violet, C.ivory], 8);
   for (let i = 0; i < spine.length - 1; i++) {
     const [, y, z, r] = spine[i],
       q = spine[i + 1];
@@ -295,11 +295,11 @@ function obelisk(ctx: BuildingBuilderContext) {
 // uses the same calcified trumpets as the spore nest, on a much wider back.
 function artillery(ctx: BuildingBuilderContext) {
   const { body, part, finish } = colony(ctx, 'artillery', 2, 2);
-  body.sac(0, 0.63, 0, 1.52, 0.79, 1.47, C.root, C.plate, 9);
+  body.sac(0, 0.63, 0, 1.52, 0.79, 1.47, C.root, C.plum, 10);
   for (let i = 0; i < 6; i++) {
     const a = (turn * i) / 6;
     body.leg(a, 0.79, 1.74, up, 0.88, 0.39, 2);
-    body.sac(Math.sin(a + 0.49) * 1.12, 0.87, Math.cos(a + 0.49) * 1.12, 0.28, 0.39, 0.29, C.moss, C.acid);
+    if (i % 2) body.orb(Math.sin(a + 0.52) * 1.18, 0.86, Math.cos(a + 0.52) * 1.18, 0.38, 0.5, 0.38, C.acid, C.lime);
   }
   const head = part('turret', [0, 1.04, 0]);
   head.sac(0, 0.43, -0.27, 1.01, 0.82, 1, C.plum, C.violet, 10);
@@ -323,7 +323,7 @@ function artillery(ctx: BuildingBuilderContext) {
   for (let i = 0; i < 6; i++) {
     const a = (i * turn) / 6;
     lobe.hook(Math.sin(a) * 0.59, 1.25, Math.cos(a) * 0.59, a, 0.16, 0.74, 0.26, C.bone, C.ivory);
-    lobe.sac(Math.sin(a) * 0.67, 0.42, Math.cos(a) * 0.67, 0.139, 0.31, 0.129, C.acid, C.lime, 5);
+    if (i % 3 === 1) lobe.orb(Math.sin(a) * 0.66, 0.4, Math.cos(a) * 0.66, 0.24, 0.42, 0.24, C.acid, C.lime);
   }
   part('barrel', [0, 0.71, -0.14], 'turret').merge(lobe, 0, 0, 0, 0.73);
   return finish();

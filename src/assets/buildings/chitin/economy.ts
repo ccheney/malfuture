@@ -186,7 +186,7 @@ function refinery(ctx: BuildingBuilderContext) {
   const crusher = part('crusher', [x, 0.68, 1.57]);
   for (let i = 0; i < 5; i++) {
     const a = (i * turn) / 5;
-    crusher.gem(0.6 * Math.sin(a), 0, 0.6 * Math.cos(a), 0.16, 0.51, C.moss, C.acid, C.lime);
+    crusher.orb(0.6 * Math.sin(a), 0.16, 0.6 * Math.cos(a), 0.2, 0.24, 0.2, C.moss, C.lime, C.gleam, 7);
   }
   part('beacon', [x, 2.29, -0.91]).bud(0, 0, 0, 1.45, 0.97, 1.49);
   for (const z of [-1.83, -1.07, -0.31, 0.45]) body.rib(z, 1.82, up, 3.22 - Math.abs(z + 0.66) * 0.21, 0.147, x);

@@ -107,12 +107,12 @@ export function karkinos(ctx: Context) {
       [0, 0, 0.35, 0.24, 0.23],
       [0, 0, 0.43, 0.23, 0.22],
       [0, 0, 0.45, 0.17, 0.17],
-      [0, 0, 0.72, 0.155, 0.155],
+      [0, 0, 0.83, 0.155, 0.155],
     ],
     [hide, hide, joint, collar, joint, hide],
     10
   );
-  throat.lip(0, 0, 0.93, 0.23, C.pink);
+  throat.lip(0, 0, 1.04, 0.23, C.pink);
   return bug.finish();
 }
 
@@ -206,10 +206,10 @@ export function arachnid(ctx: Context) {
   const bug = creature(ctx, 'siege', 0.92);
   const { body } = bug;
   bug.gait(0.592, [
-    [0.24, 0.3, 0.66, 1.0, 0.62, 0.84, 0.92, 0.11],
+    [0.24, 0.3, 0.66, 1.0, 0.6, 0.84, 0.86, 0.11],
     [0.36, 0.1, 0.86, 0.96, 0.24, 1.06, 0.33, 0.11],
     [0.34, -0.16, 0.84, 0.94, -0.3, 1.04, -0.42, 0.11],
-    [0.24, -0.36, 0.64, 0.92, -0.66, 0.8, -0.94, 0.11],
+    [0.24, -0.36, 0.64, 0.92, -0.64, 0.8, -0.88, 0.11],
   ]);
   body.hull(
     [
@@ -258,6 +258,6 @@ export function arachnid(ctx: Context) {
   open.merge(facing, 0, 0.27, 0.6, 2.65);
   for (let i = 0; i < 8; i++) flower.hang(open, 0, 0, 0, 0, 0, ((i + 0.5) * Math.PI) / 4);
   flower.orb(0, 0, 0.8, 0.22, 0.22, 0.24, C.acid, C.lime, C.gleam, 10);
-  throat.merge(flower, 0, 0, 0, -0.993, 0, 0);
+  throat.merge(flower, 0, 0.07, 0.05, -0.993, 0, 0);
   return bug.finish();
 }

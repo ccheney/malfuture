@@ -70,6 +70,11 @@ function factory(ctx: BuildingBuilderContext) {
       roof.sac(s * 0.195, h + 0.16, z, 0.23, 0.216, 0.213, C.bone, C.ivory, 5);
       roof.thorn(s * r * 1.019, 1.16, z, 0.142, 0.28 * s, -1, 0.35, C.bone);
     }
+    // Armoured haunches separate this long womb from the smaller ribbed nests.
+    for (let i = 0; i < 4; i++) {
+      const z = i * 0.93 - 1.72;
+      body.scale(s * 2.7, 0.24, z, (s * Math.PI) / 2, 0.62, 1.12, 0.86);
+    }
     body.cluster(s * 3.76, -1.58, 1.14);
     body.cluster(s * 2.91, 1.86, 0.81);
     for (let i = 0; i < 4; i++) {
