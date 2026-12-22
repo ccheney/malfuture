@@ -83,10 +83,7 @@ void main() {
 
   // Upward-facing snow accumulation & rain wetness on buildings and units
   if (vFlags.x < 0.2) {
-    if (uEntitySnow > 0.005) {
-      float upSnow = smoothstep(0.35, 0.78, vWorldNormal.y) * clamp(uEntitySnow * 0.88, 0.0, 0.88);
-      baseColor = mix(baseColor, vec3(0.88, 0.93, 0.98), upSnow);
-    }
+    baseColor = laySnow(baseColor, corner, pixel, vLocalPos, vWorldNormal.y, clamp(uEntitySnow, 0.0, 1.0));
     if (uWeatherWetness > 0.005) {
       baseColor *= mix(1.0, 0.84, uWeatherWetness * (1.0 - clamp(uEntitySnow, 0.0, 1.0)));
     }

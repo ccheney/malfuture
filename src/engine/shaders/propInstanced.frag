@@ -203,13 +203,9 @@ void main() {
 
   // Snow accumulation on rooftops, trees & rocks + rain wetness
   if (vFlags.x < 0.2) {
-    float propSnow = 0.0;
-    if (uWeatherSnow > 0.005) {
-      propSnow = smoothstep(0.40, 0.82, vWorldNormal.y) * clamp(uWeatherSnow * 0.90, 0.0, 0.90);
-      baseColor = mix(baseColor, vec3(0.88, 0.93, 0.98), propSnow);
-    }
+    baseColor = laySnow(baseColor, corner, pixel, vLocalPos, vWorldNormal.y, clamp(uWeatherSnow, 0.0, 1.0));
     if (uWeatherWetness > 0.005) {
-      baseColor *= mix(1.0, 0.82, uWeatherWetness * (1.0 - propSnow));
+      baseColor *= mix(1.0, 0.82, uWeatherWetness * (1.0 - clamp(uWeatherSnow, 0.0, 1.0)));
     }
   }
 

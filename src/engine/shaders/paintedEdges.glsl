@@ -45,3 +45,16 @@ vec3 paintEdges(vec3 paint, float d, float px, vec3 local, vec3 n, float metal) 
   paint = mix(paint, vec3(0.56, 0.57, 0.58) * (0.82 + 0.3 * fine), chip * 0.85);
   return paint * (1.0 - 0.42 * rim);
 }
+
+// Snow lies as a torn slab on parts that face the sky. It stops short of the corners, so small parts
+// and painted edges stay bare. `lie` is about the distance in from the slab's edge.
+vec3 laySnow(vec3 paint, float d, float px, vec3 local, float up, float amount) {
+  float level = smoothstep(0.50, 0.58, up);
+  if (level * amount < 0.004) return paint;
+  float grain = fogNoise3(local * 1.9 + 11.3);
+  float ragged = fogNoise3(local * 7.0 + 2.1);
+  float lie = min((grain - mix(0.86, 0.24, amount)) * 0.75, d - 0.02 - 0.06 * ragged) + (ragged - 0.5) * 0.07;
+  float line = max(px, 0.004);
+  vec3 snow = mix(vec3(0.50, 0.63, 0.85), vec3(0.78, 0.87, 0.98), smoothstep(-line, line, lie - 0.045 - px));
+  return mix(paint, snow, smoothstep(-line, line, lie) * level * smoothstep(0.004, 0.08, amount));
+}
