@@ -132,7 +132,7 @@ function yard(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   );
   for (const s of sides) {
     office.addBox(0.62 + s * 0.42, 2.78, 1.62, 0.09, 0.5, 0.1, { ...p.steel, rot: [0.3, 0, 0] });
-    office.addBox(1.54, 2.78, 0.62 + s * 0.42, 0.1, 0.5, 0.09, { ...p.steel, rot: [0, 0, -0.3] });
+    office.addBox(-0.3, 2.78, 0.62 + s * 0.42, 0.1, 0.5, 0.09, { ...p.steel, rot: [0, 0, 0.3] });
   }
   office.cog(0.62, 3.48, 0.62, 0.5);
   office.girder(1.9, 3.08, -0.62, 1.7);
@@ -543,7 +543,7 @@ function extractor(ctx: BuildingBuilderContext, p: IronbloomPalette) {
 // and the louvred exciter. Both roof impellers remain independently driven.
 function power(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const { body: b, part, finish } = site(ctx, p, 'power', 3, 2);
-  for (const x of [-1.93, -0.5]) {
+  for (const x of [0.5, 1.93]) {
     b.turn(x, 0.2, -0.86, 8, [
       [0, 0.8, p.steel],
       [0.2, 0.74, p.steel],
@@ -551,12 +551,12 @@ function power(ctx: BuildingBuilderContext, p: IronbloomPalette) {
       [0.84, 0.62, p.chalk],
       [0.84, 0, p.iron],
     ]);
-    b.chimney(x, 1.04, -0.86, 0.55, x < -1 ? 2.38 : 2.72);
+    b.chimney(x, 1.04, -0.86, 0.55, x > 1 ? 2.38 : 2.72);
   }
-  b.hall(1.6, 0.2, -1.08, 2.3, 1.98, 1.34, p.plate, 0.3);
-  b.window(1.02, 1.36, -0.4, 0.9, 0.42, 3);
+  b.hall(-1.6, 0.2, -1.08, 2.3, 1.98, 1.34, p.plate, 0.3);
+  b.window(-1.02, 1.36, -0.4, 0.9, 0.42, 3);
   for (let i = 0; i < 2; i++) {
-    const x = 1.1 + i * 0.98;
+    const x = -1.1 - i * 0.98;
     b.turn(x, 2.16, -1.08, 10, [
       [0, 0.48, p.steel],
       [0.1, 0.46, p.chalk],
@@ -569,9 +569,9 @@ function power(ctx: BuildingBuilderContext, p: IronbloomPalette) {
       rotor.addBox(0, 0.056, 0, 0.13, 0.046, 0.7, { ...p.rim, rot: [0, (j * Math.PI) / 3, 0] });
     rotor.addPrism(0, 0.084, 0, 6, 0.074, 0.12, 0.1, p.gold);
   }
-  const vent = part('heatVent', [2.2, 1.5, -0.4]);
+  const vent = part('heatVent', [-2.2, 1.5, -0.4]);
   for (let i = 0; i < 4; i++) vent.addBox(0, i * -0.17, 0.12, 0.78, 0.06, 0.24, { ...p.red, rot: [0.4, 0, 0] });
-  // Barrel generator on the front rail, driving the exposed flywheel at its right-hand end.
+  // Barrel generator on the front rail, driving the exposed flywheel at the end the camera sees.
   const casing = new Foundry(p);
   casing.turn(0, 0, 0, 12, [
     [-1.66, 0, p.steel],
@@ -592,13 +592,13 @@ function power(ctx: BuildingBuilderContext, p: IronbloomPalette) {
     [0.96, 0.24, p.steel],
     [1.3, 0.2, p.rim],
   ]);
-  b.merge(casing, -0.62, 1.12, 0.82, 0, 0, -Math.PI / 2);
-  for (const x of [-1.84, 0.02]) b.shell(x, 0.2, 0.82, 0.5, 0.5, 1.36, p.steel, 0.08, 0.06);
-  part('driveWheel', [1.12, 1.26, 0.82]).flywheel(1.03, 0.4);
+  b.merge(casing, 0.62, 1.12, 0.82, 0, 0, Math.PI / 2);
+  for (const x of [-0.02, 1.84]) b.shell(x, 0.2, 0.82, 0.5, 0.5, 1.36, p.steel, 0.08, 0.06);
+  part('driveWheel', [-1.12, 1.26, 0.82]).flywheel(1.03, 0.4);
   // Outboard bearing, low enough to leave the wheel open to the camera.
-  b.paint(1.12, 0.215, 0.82, 0.62, 1.9, p.seam);
+  b.paint(-1.12, 0.215, 0.82, 0.62, 1.9, p.seam);
   b.courses(
-    1.86,
+    -1.86,
     0.2,
     0.82,
     0.5,
@@ -612,22 +612,22 @@ function power(ctx: BuildingBuilderContext, p: IronbloomPalette) {
     ],
     p.chalk
   );
-  b.addPrism(1.62, 1.26, 0.82, 8, 0.15, 0.15, 0.7, { ...p.rim, axis: 'x' });
-  b.hall(2.5, 0.2, 1.3, 0.52, 0.8, 0.76, p.plate, 0.16);
-  b.window(2.5, 0.62, 1.7, 0.3, 0.18, 1);
+  b.addPrism(-1.62, 1.26, 0.82, 8, 0.15, 0.15, 0.7, { ...p.rim, axis: 'x' });
+  b.hall(-2.5, 0.2, 1.3, 0.52, 0.8, 0.76, p.plate, 0.16);
+  b.window(-2.5, 0.62, 1.7, 0.3, 0.18, 1);
   b.pipe(
     [
-      [2.4, 0.5, 0.95],
-      [2.4, 0.5, 0.2],
-      [2.4, 0.9, -0.1],
-      [2.4, 0.9, -0.5],
+      [-2.4, 0.5, 0.95],
+      [-2.4, 0.5, 0.2],
+      [-2.4, 0.9, -0.1],
+      [-2.4, 0.9, -0.5],
     ],
     0.12,
     p.copper
   );
   return finish([
-    [-1.93, 3.42, -0.86],
-    [-0.5, 3.76, -0.86],
+    [1.93, 3.42, -0.86],
+    [0.5, 3.76, -0.86],
   ]);
 }
 

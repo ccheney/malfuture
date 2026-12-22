@@ -94,9 +94,9 @@ export function striker(ctx: ModelFactoryHelpers) {
       [0.08, 0.22, 0.32, 0.22, 0.05, 0.13, 0.28],
       [0.17, 0.16, 0.24, 0.17, 0.07, 0.13, 0.22],
     ],
-    { ...hide, nose: p.steel }
+    { belly: p.steel, side: p.chalk, roof: p.chalk, nose: p.steel }
   );
-  turret.chevron(0, 0.28, -0.04, 0.19, 0.17);
+  turret.chevron(0, 0.28, -0.04, 0.2, 0.22, p.red);
   turret.addPrism(0.21, 0.14, -0.05, 8, 0.12, 0.12, 0.11, { ...p.gold, axis: 'x' });
   const barrel = part('barrel', [0, 0.145, 0.115], 'turret');
   barrel.drum(0, 0, 0, 8, [

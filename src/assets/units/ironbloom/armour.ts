@@ -188,9 +188,10 @@ export function furnace(ctx: ModelFactoryHelpers) {
     [0.38, 0.45, p.red],
     [0.46, 0.44, p.red],
     [0.58, 0.29, p.red],
-    [0.6, 0.29, p.chalk],
+    [0.6, 0.31, p.chalk],
     [0.6, 0.2, p.chalk],
-    [0.5, 0.17, p.black],
+    [0.59, 0.19, p.lava],
+    [0.62, 0, p.hot],
   ]);
   for (let i = 0; i < 8; i++) {
     const a = ((i + 0.5) * Math.PI) / 4;

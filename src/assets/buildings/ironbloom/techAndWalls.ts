@@ -320,15 +320,14 @@ function wonder(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   terrace(two, 2.24, 5.7, 2.04, 1);
   const three = part('tier3');
   terrace(three, 4.28, 3.6, 2.3, 2);
-  for (const s of sides) {
-    // Corner flues on one diagonal, slewing cranes on the other.
-    b.chimney(3.12 * s, 2.24, 3.12 * s * -1, 0.52, 2.5);
-    b.shell(3.1 * s, 2.24, 3.1 * s, 0.9, 0.3, 0.9, p.red, 0.16, 0.08, p.steel);
-    b.tower(3.1 * s, 2.5, 3.1 * s, 0.44, 1.5, 3);
-    const crane = new Foundry(p);
-    crane.jib(0, 0, 0, 1.75, 1.05);
-    b.merge(crane, 3.1 * s, 4.2, 3.1 * s, 0, s > 0 ? Math.PI / 2 : -Math.PI / 2);
-  }
+  // Flues flank the crown on screen. The crane stands behind it, and the near corner stays low.
+  for (const s of sides) b.chimney(3.12 * s, 2.24, 3.12 * s, 0.56, 2.5);
+  for (const s of sides) b.shell(3.1 * s, 2.24, -3.1 * s, 1.3, 0.26, 1.3, p.red, 0.24, 0.08, p.red);
+  b.cog(-3.1, 2.5, 3.1, 0.46);
+  b.tower(3.1, 2.46, -3.1, 0.5, 2, 4);
+  const crane = new Foundry(p);
+  crane.jib(0, 0, 0, 2.3, 1.2);
+  b.merge(crane, 3.1, 4.7, -3.1, 0, Math.PI);
   for (const stage of [1, 2]) {
     const y = stage === 1 ? 2.24 : 4.28;
     const r = stage === 1 ? 1.95 : 1.35,
