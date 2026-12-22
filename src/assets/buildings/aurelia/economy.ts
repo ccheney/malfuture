@@ -694,7 +694,7 @@ function buildExtractor(ctx: Context, P: Paint) {
     [0, 1.8, -0.59],
     [1.14, 0.86],
     { ribs: 6, rows: 3, open: 0.24, width: 0.13 },
-    (row) => (row === 2 ? P.pearlBright : P.bullionGlow),
+    () => P.bullionGlow,
     P.gold
   );
   const kiln = part('kilnDrum', [0, 1.82, -0.59], null, 2);
@@ -860,16 +860,6 @@ function buildSilo(ctx: Context, P: Paint) {
       [1.74, 0.28, P.pearlBright],
     ]);
     low.merge(tank, x, 1.28, 0, turn / 4);
-    low.addPipe(
-      [
-        [x, 0.7, -1.25],
-        [s * 1.79, 0.65, -1.22],
-        [s * 1.78, 0.23, -1.21],
-      ],
-      0.1,
-      6,
-      P.navy
-    );
     for (const z of [-1.58, 0.98]) {
       lathe(high, x, z, 10, [
         [0.7, 0.76],
