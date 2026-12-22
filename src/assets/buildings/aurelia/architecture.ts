@@ -3,6 +3,7 @@ import { MeshBuilder } from '../../../engine/meshBuilder.js';
 import type { CpuMesh, MaterialDef as Mat, ModelPart, Vec3Tuple as V } from '../../models.js';
 import type { BuildingBuilderContext } from '../primitives.js';
 import type { AureliaPalette as Paint } from './palette.js';
+import { soften } from './sculpt.js';
 
 export const turn = Math.PI * 2;
 export const sides = [-1, 1] as const;
@@ -54,7 +55,7 @@ export function campus(ctx: BuildingBuilderContext, P: Paint, id: string, w: num
   function finish() {
     const parts: Record<string, ModelPart<CpuMesh>> = {};
     for (const [key, { mesh, pivot, parent, minTier, maxTier }] of Object.entries(builds)) {
-      const result = ctx.makePart(mesh, pivot, parent);
+      const result = ctx.makePart(soften(mesh), pivot, parent);
       if (minTier) result.minTier = minTier;
       if (maxTier) result.maxTier = maxTier;
       parts[key] = result;

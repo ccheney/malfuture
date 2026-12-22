@@ -3,14 +3,17 @@ import { MeshBuilder } from '../../../engine/meshBuilder.js';
 import type { MaterialDef as Mat, ModelFactoryHelpers, ModelPart, Vec3Tuple as V } from '../../models.js';
 import { createAureliaPalette, type AureliaPalette } from '../../buildings/aurelia/palette.js';
 import { lathe, sides } from '../../buildings/aurelia/architecture.js';
+import { skin, soften } from '../../buildings/aurelia/sculpt.js';
 
 export { MeshBuilder, sides };
 export { hoop, lathe, radial, shell } from '../../buildings/aurelia/architecture.js';
+export { bone, plate, skin } from '../../buildings/aurelia/sculpt.js';
 export type { Mat, V };
 
 export function workshop(ctx: ModelFactoryHelpers) {
   const P = createAureliaPalette(ctx.M);
-  function unit(id: string, radius: number) {
+  // Infantry stand a little over drawing size, so their armour stays legible beside the vehicles.
+  function unit(id: string, radius: number, size = 1) {
     const groups: Record<string, { mesh: MeshBuilder; pivot: V; parent: string | null }> = {};
     function part(role: string, pivot: V, parent: string | null = null) {
       const mesh = new ctx.MeshBuilder();
@@ -19,7 +22,12 @@ export function workshop(ctx: ModelFactoryHelpers) {
     }
     function finish(feedPath?: [V, V, V]) {
       const parts: Record<string, ModelPart> = {};
-      for (const [role, g] of Object.entries(groups)) parts[role] = ctx.makePart(g.mesh, g.pivot, g.parent);
+      for (const [role, { mesh, pivot, parent }] of Object.entries(groups)) {
+        const [x, y, z] = pivot;
+        const sized = size === 1 ? mesh : new ctx.MeshBuilder();
+        if (sized !== mesh) sized.merge(mesh, { pos: [0, 0, 0], rot: [0, 0, 0], scale: [size, size, size] });
+        parts[role] = ctx.makePart(soften(sized), [x * size, y * size, z * size], parent);
+      }
       return ctx.makeModel(id, parts, { faction: 'aurelia', radius, ...(feedPath && { feedPath }) });
     }
     return { P, body: part('body', [0, 0, 0]), part, finish };
@@ -70,6 +78,33 @@ export function fairing(m: MeshBuilder, x: number, rows: Station[], top: Mat, fl
     a = b;
   }
   cap(a, 1);
+}
+
+// A yacht hull. Each frame has a flat keel, a widest beam, a gunwale and a narrower crowned deck, so the
+// topsides, shoulders and deck can each carry their own colour from bow to stern.
+type Frame = [z: number, beam: number, keel: number, water: number, gunwale: number, deck: number, dx?: number];
+export interface Livery {
+  deck: Mat;
+  shoulder: Mat;
+  side: Mat;
+  keel: Mat;
+}
+export function hull(m: MeshBuilder, x: number, rows: Frame[], { deck, shoulder, side, keel }: Livery, crown = 0.46) {
+  const panels = [keel, keel, side, shoulder, deck, shoulder, side, keel];
+  const loops = rows.map(([z, w, y0, y1, y2, y3, dx = 0]): V[] => {
+    const c = x + dx;
+    return [
+      [c - w * 0.5, y0, z],
+      [c + w * 0.5, y0, z],
+      [c + w, y1, z],
+      [c + w * 0.86, y2, z],
+      [c + w * crown, y3, z],
+      [c - w * crown, y3, z],
+      [c - w * 0.86, y2, z],
+      [c - w, y1, z],
+    ];
+  });
+  skin(m, loops, (_, i) => (i < 0 ? keel : panels[i]));
 }
 
 // Uprights with a changing rake, for fins, limbs and gilded arches.
