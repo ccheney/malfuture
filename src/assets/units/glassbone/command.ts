@@ -140,10 +140,10 @@ export function flatDeck(kit: Kit) {
       [0.663, 0.52, 0.36, 0.166],
       [0.9, 0.44, 0.2, 0.1],
     ],
-    p.slate,
-    p.carbon
+    p.white,
+    p.slate
   );
-  for (let i = 0; i < 5; i++) body.addBox(0, 0.605, -0.217 + i * 0.19, 0.1, 0.025, 0.08, p.ice);
+  for (let i = 0; i < 5; i++) body.addBox(0, 0.605, -0.217 + i * 0.19, 0.14, 0.025, 0.1, p.cyan);
   const turret = part('turret', [0, 0.576, -0.534]);
   spar(
     turret,
@@ -209,7 +209,6 @@ export function flatDeck(kit: Kit) {
   );
   for (let i = 0; i < 3; i++) {
     const z = -0.48 + i * 0.46;
-    deck.addBox(0.04, 0.104, z + 0.03, 0.3, 0.012, 0.36, p.slate);
     const dart = makeMesh();
     plate(
       dart,
