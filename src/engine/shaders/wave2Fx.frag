@@ -36,6 +36,7 @@ vec3 srgbToLinear(vec3 c) {
 // @include ./celEffects.glsl
 
 void main() {
+  gPx = 2.0 * fwidth(vUv);
   if (uSkipDepthTest < 0.5 && vSkipDepth < 0.5) {
     vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
     vec2 depthAndId = texture(uDepthTex, screenUv).zw;
@@ -189,12 +190,12 @@ void main() {
     float arc=abs(fract(4.*h+.51*sin(uTime*5.41))-.5)-.25;
     float branch=abs(fract(7.*h-.31*cos(uTime*3.55))-.5)-.25;
     float d=abs(vUv.x*2.-1.+(1.61*arc+.79*branch)*taper);
-    celStroke(d/(.13+.092*taper),vec3(.92,.99,1.),col,alpha);
+    celStroke(d/(.13+.092*taper),2.*gPx.x/(.13+.092*taper),vec3(.92,.99,1.),col,alpha);
   } else if (mode >= 11.5 && mode < 12.5) {
     // Mode 12: high-voltage electrical spark / arc
     float taper = 1.0-abs(vUv.x*2.0-1.0);
     float d = abs(vUv.y-0.5)*2.0+0.16*abs(sin(vUv.x*8.0));
-    celStroke(d/(0.17+0.36*taper),vec3(0.92,0.99,1.0),col,alpha);
+    celStroke(d/(0.17+0.36*taper),gPx.y/(0.17+0.36*taper),vec3(0.92,0.99,1.0),col,alpha);
     alpha *= smoothstep(0.0,0.4,taper);
   } else if (mode >= 13.5 && mode < 14.5) {
     // Mode 14: searchlight volumetric beam cone (vUv.y = 0 at the lamp -> 1 at the ground)

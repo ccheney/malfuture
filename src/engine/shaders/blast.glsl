@@ -83,8 +83,8 @@ void shadeStar(vec2 p, float age, float seed, inout vec3 col, inout float alpha)
   float edge = mix(0.27, reach, tip * tip * tip) - r;
   float w = px * 1.5 + 0.004;
   float heat = edge / 0.3 + 0.2 * (1.0 - r);
-  vec3 hot = mix(col, sqrt(col) + vec3(0.08, 0.19, 0.01), smoothstep(0.22, 0.3, heat));
-  hot = mix(hot, FX_WHITE, smoothstep(0.42, 0.5, heat));
+  vec3 hot = mix(col, sqrt(col) + vec3(0.08, 0.19, 0.01), smoothstep(0.3, 0.37, heat));
+  hot = mix(hot, FX_WHITE, smoothstep(0.62, 0.7, heat));
   col = mix(FX_INK, hot, smoothstep(w * 0.8, w * 2.2, edge));
   float hole = smoothstep(0.4, 1.0, age) * 0.86;
   alpha *= smoothstep(-w, w, edge) * smoothstep(hole - w, hole + w, r + 0.001);

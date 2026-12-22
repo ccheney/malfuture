@@ -26,14 +26,14 @@ vec3 celFlame(vec3 tint, float heat, float v, vec3 soot) {
   return mix(soot, flame, smoothstep(-0.015-v,0.005+v,heat));
 }
 
-// d runs from zero along a light source to one at its edge. Thin, distant
-// streaks retain a luminous centre when the contour would be subpixel.
-void celStroke(float d, vec3 hot, inout vec3 col, inout float alpha) {
-  float w = clamp(fwidth(d)*0.55,0.026,0.68);
+// d runs from zero along a light source to one at its edge, and grows by `slope` per pixel.
+// Thin, distant streaks retain a luminous centre when the contour would be subpixel.
+void celStroke(float d, float slope, vec3 hot, inout vec3 col, inout float alpha) {
+  float w = clamp(slope*0.55,0.026,0.68);
   float core = 1.0-smoothstep(0.36-w,0.36+w,d);
   float band = 1.0-smoothstep(0.81-w,0.81+w,d);
   float edge = 1.0-smoothstep(1.0-w,1.0+w,d);
   float ink = (edge-band)*(1.0-smoothstep(0.14,0.53,w));
   col = mix(mix(col,hot,core),FX_INK,ink);
-  alpha *= min(1.0,edge+0.16/(1.0+d*d*0.42));
+  alpha *= min(1.0,edge+0.07/(1.0+d*d*0.42));
 }

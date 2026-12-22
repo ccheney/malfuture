@@ -18,6 +18,9 @@ import {
   drawBeam,
   drawCombatFlash,
   drawEmpPulse,
+  drawEmpZap,
+  eventAge,
+  setTickAlpha,
   drawAirburst,
 } from './combatFx.js';
 import { isRenderReducedMotion } from './postProcess.js';
@@ -892,8 +895,8 @@ export const fxPassMethods = {
       const fxKind = fx.kind || fx.type;
       const life = fx.life ?? 0.5;
       const maxLife = fx.maxLife ?? 0.5;
-      const t = clamp(1.0 - life / Math.max(0.01, maxLife), 0, 1);
-      const fade = clamp(1.0 - t, 0, 1);
+      const t = eventAge(life, maxLife);
+      const fade = 1.0 - t;
       const fxX = fx.x ?? 0;
       const fxZ = fx.z ?? 0;
 
@@ -1097,19 +1100,7 @@ export const fxPassMethods = {
           const y = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.16;
           pushAlignedGroundQuad(this, fxX, y, fxZ, r, r, PALETTE.vitrix.voltaicCore, 1.9, fade * 0.9, 3.0, 1);
         } else if (fxKind === 'emp_zap') {
-          const r = (fx.radius || 1.0) * (0.6 + 0.6 * t);
-          this._pushBillboardQuad(
-            fxX,
-            fx.y ?? 1.5,
-            fxZ,
-            r,
-            r,
-            camera,
-            PALETTE.vitrix.voltaicMid,
-            0,
-            fade,
-            COMBAT_FX.flash
-          );
+          drawEmpZap(this, camera, fxX, fx.y ?? 1.5, fxZ, fx.radius || 1.0, t);
         } else if (fxKind === 'recon_ring') {
           // Only the viewer's live zone owns the acquisition animation.
           continue;
@@ -1372,8 +1363,10 @@ export const fxPassMethods = {
     this._pushAmbientLifeFx?.(sim, camera, time, fxBounds);
     this._pushAlertPingsFx(sim, camera, time, fxBounds);
     this._pushProjectilesFx(sim, camera, time, alpha, fxBounds);
+    setTickAlpha(alpha);
     this._pushBeamsFx(sim, camera, time);
     this._pushEffectsFx(sim, camera, time, fxBounds);
+    setTickAlpha(1);
     this._pushTrafficLightTrailsFx(sim, camera);
     this._renderPooledParticles(sim, camera);
     drawBurningSections(this, camera, sim, isRenderReducedMotion(this));

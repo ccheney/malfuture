@@ -5,7 +5,7 @@
 
 import { drawStoryWeather, getStoryEffects, sampleStoryParticles } from './story/effects.js';
 import { BLAST_MODE, drawDestruction } from './destruction.js';
-import { setBlastScene } from './fxBlastStyle.js';
+import { rememberHit, setBlastScene } from './fxBlastStyle.js';
 import { drawImpact, IMPACT_CORE } from './fxImpacts.js';
 import { clamp, lerp } from '../math.js';
 import { isAmbientLifeEnabled, fillOpenFlatDustDevils, fillHighMastLampMoths } from './fxDronesAndTraffic.js';
@@ -464,6 +464,7 @@ export const particlePoolMethods = {
       }
 
       const fxKind = fx.kind || fx.type;
+      if (fxKind === 'impact' || fxKind === 'flame_burst') rememberHit(this, fx);
       const profile =
         fx.blastProfile ||
         (fxKind === 'building_collapse' ? 'building_collapse' : fxKind === 'catalyst_beam' ? 'crystal_vitrix' : null);
