@@ -335,13 +335,8 @@ function casting(m: Scrap) {
   }
   m.addCylinder(0, 0, 3.469, 0.524, 0.523, 0.061, 12, { ...P.dieselEmber, axis: 'z' });
   m.addCylinder(0, 0, 3.51, 0.427, 0.427, 0.057, 12, { ...P.sootIron, axis: 'z' });
-  for (let i = 0; i < 8; i++) {
-    const a = (turn * i) / 8;
-    m.addBox(Math.sin(a) * 0.83, Math.cos(a) * 0.83, 1.279, 0.182, 0.094, 0.939, {
-      ...P.dieselEmber,
-      rot: [-0.105 * Math.cos(a), 0, -a],
-    });
-  }
+  // One hot ring instead of loose strips, so the pale band stays clean from the match camera.
+  m.addCylinder(0, 0, 1.28, 0.872, 0.908, 0.26, 14, { ...P.dieselEmber, axis: 'z' });
 }
 function buildArtillery(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { body, part, finish } = workshop(ctx, P, 'artillery', 2, 2);
