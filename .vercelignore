@@ -8,3 +8,4 @@ tests
 node_modules
 dist
 src-tauri
+assets/campaign/broadcasts
