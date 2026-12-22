@@ -66,7 +66,7 @@ vec3 inkSoil(vec3 ground, vec4 region, vec4 art, float hollow, float deposit, fl
   float dust = smoothstep(-px, px, deposit) * (1.0 - low * 0.55);
   vec3 pigment = mix(ground, uGroundCover.rgb, 0.48);
   vec3 color = mix(ground, pigment, dust);
-  color *= mix(vec3(1.0), vec3(0.70, 0.67, 0.82), low);
+  color *= mix(vec3(1.0), vec3(0.72, 0.71, 0.80), low);
   color *= mix(vec3(1.0), vec3(0.84, 0.83, 0.92), deep);
   color *= 1.0 + (art.a - 0.5) * 0.92;
   // The lit lip sits on the high side of the contour.
