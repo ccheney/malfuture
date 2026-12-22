@@ -134,7 +134,7 @@ test('reduced motion removes bright impact rays, ejected sparks and combat flash
   const full = modes();
   setImpactFrameReducedMotion(ctx, true);
   const still = modes();
-  for (const mode of [42, 46, 47, 62]) {
+  for (const mode of [42, 47, 62, 86]) {
     assert.ok(full.includes(mode));
     assert.ok(!still.includes(mode));
   }

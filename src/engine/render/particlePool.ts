@@ -5,6 +5,7 @@
 
 import { drawStoryWeather, getStoryEffects, sampleStoryParticles } from './story/effects.js';
 import { BLAST_MODE, drawDestruction } from './destruction.js';
+import { setBlastScene } from './fxBlastStyle.js';
 import { clamp, lerp } from '../math.js';
 import { isAmbientLifeEnabled, fillOpenFlatDustDevils, fillHighMastLampMoths } from './fxDronesAndTraffic.js';
 import { triggerRenderImpactFrame, isRenderReducedMotion } from './postProcess.js';
@@ -478,8 +479,10 @@ export const particlePoolMethods = {
           }
         }
         try {
+          setBlastScene(sim);
           this._spawnBlastParticles(fx, profile);
         } finally {
+          setBlastScene(null);
           _armedHitstopSeconds = 0;
         }
       }
@@ -982,97 +985,76 @@ export const particlePoolMethods = {
       fzCam = -v[10];
     const [cMinX, cMaxX, cMinZ, cMaxZ] = resolveAmbientBoundsLimits(this._ambientCullBounds);
 
-    // Keep sparks in front of their parent clouds even after swap-removing expired particles.
+    // Old smoke first, then the fireballs, then sparks and fragments in front of their parent clouds.
     const reduced = isRenderReducedMotion(this) || Boolean((camera as { reducedMotion?: boolean }).reducedMotion);
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
-      if (!p.destruction || p.x < cMinX || p.x > cMaxX || p.z < cMinZ || p.z > cMaxZ) continue;
-      if (this._isWorldVisible(sim, p.x, p.z)) drawDestruction(this, camera, sim, p, p.destruction, reduced);
-    }
-    for (let i = 0; i < list.length; i++) {
-      const p = list[i];
-      if (p.destruction || p.x < cMinX || p.x > cMaxX || p.z < cMinZ || p.z > cMaxZ) continue;
-      if (!this._isWorldVisible(sim, p.x, p.z)) continue;
+    for (let layer = 0; layer < 3; layer++) {
+      for (let i = 0; i < list.length; i++) {
+        const p = list[i];
+        if ((p.destruction ? 1 : p.kind === 'smoke' ? 0 : 2) !== layer) continue;
+        if (p.x < cMinX || p.x > cMaxX || p.z < cMinZ || p.z > cMaxZ) continue;
+        if (!this._isWorldVisible(sim, p.x, p.z)) continue;
+        if (p.destruction) {
+          drawDestruction(this, camera, sim, p, p.destruction, reduced);
+          continue;
+        }
 
-      const prog = clamp(1.0 - p.life / Math.max(0.001, p.maxLife), 0, 1);
-      const isSteam = p.kind === 'steam' || p.kind === 'steam_wisp';
-      const isSplash = p.kind === 'water_splash';
-      const isEmber = p.kind === 'ember' || p.kind === 'flare_ember';
-      const isHoloMote = p.kind === 'holo_mote' || p.kind === 'shimmer_mote';
-      const fade = isSteam
-        ? clamp(Math.sin(prog * Math.PI) * (1.0 - prog * 0.25), 0, 1)
-        : isSplash
-          ? clamp(Math.min(1.0, prog * 7.0) * Math.pow(1.0 - prog, 1.25), 0, 1)
-          : p.kind === 'smoke' || p.kind === 'fire'
-            ? clamp((1.0 - prog) * Math.min(1.0, prog * 5.0 + 0.35), 0, 1)
-            : clamp(1.0 - prog * prog, 0, 1);
-      let alpha = clamp(p.alpha * fade, 0, 1);
-      if (isHoloMote) {
-        alpha *= 0.55 + 0.45 * Math.sin(p.life * 14.0 + p.rot);
-      }
-      if (alpha < 0.02) continue;
+        const prog = clamp(1.0 - p.life / Math.max(0.001, p.maxLife), 0, 1);
+        const isSteam = p.kind === 'steam' || p.kind === 'steam_wisp';
+        const isSplash = p.kind === 'water_splash';
+        const isEmber = p.kind === 'ember' || p.kind === 'flare_ember';
+        const isHoloMote = p.kind === 'holo_mote' || p.kind === 'shimmer_mote';
+        const fade = isSteam
+          ? clamp(Math.sin(prog * Math.PI) * (1.0 - prog * 0.25), 0, 1)
+          : isSplash
+            ? clamp(Math.min(1.0, prog * 7.0) * Math.pow(1.0 - prog, 1.25), 0, 1)
+            : p.kind === 'smoke' || p.kind === 'fire'
+              ? clamp((1.0 - prog) * Math.min(1.0, prog * 5.0 + 0.35), 0, 1)
+              : clamp(1.0 - prog * prog, 0, 1);
+        let alpha = clamp(p.alpha * fade, 0, 1);
+        if (isHoloMote) {
+          alpha *= 0.55 + 0.45 * Math.sin(p.life * 14.0 + p.rot);
+        }
+        if (alpha < 0.02) continue;
 
-      const sz = lerp(p.size, p.endSize, prog);
-      _colScratch[0] = p.r;
-      _colScratch[1] = p.g;
-      _colScratch[2] = p.b;
+        const sz = lerp(p.size, p.endSize, prog);
+        _colScratch[0] = p.r;
+        _colScratch[1] = p.g;
+        _colScratch[2] = p.b;
 
-      if (p.kind === 'smoke' || p.kind === 'fire') {
-        const fire = p.kind === 'fire';
-        const extent = sz * (fire ? 1.06 : 1.37);
-        this._pushBillboardQuad(
-          p.x,
-          p.y,
-          p.z,
-          extent,
-          extent,
-          camera,
-          _colScratch,
-          0,
-          alpha,
-          fire ? BLAST_MODE.billow : BLAST_MODE.dust,
-          0,
-          fire ? 0.06 + prog * 0.61 : prog,
-          p.rot - p.vrot * (p.maxLife - p.life) + p.x * 0.021
-        );
-      } else if (p.kind === 'spark' || p.kind === 'arc' || p.kind === 'streamer') {
-        const ray = p.kind !== 'spark';
-        const spd = Math.hypot(p.vx, p.vy, p.vz);
-        const dirX = spd > 0.05 ? p.vx / spd : 0;
-        const dirY = spd > 0.05 ? p.vy / spd : 1;
-        const dirZ = spd > 0.05 ? p.vz / spd : 0;
-        const streakLen = ray
-          ? spd * Math.min(prog * p.maxLife * (p.kind === 'arc' ? 1.24 : 0.64), 0.32)
-          : clamp(spd * 0.082, sz * 2.2, 2.2);
-        emitVelocityStreakQuad(
-          this,
-          p,
-          dirX,
-          dirY,
-          dirZ,
-          streakLen,
-          sz,
-          fxCam,
-          fyCam,
-          fzCam,
-          rx,
-          ry,
-          rz,
-          p.emissive,
-          alpha,
-          p.kind === 'arc' ? BLAST_MODE.arc : ray ? BLAST_MODE.streamer : BLAST_MODE.spark
-        );
-      } else if (isEmber) {
-        const flicker = 0.72 + 0.28 * Math.sin(p.life * 26.0 + p.rot);
-        const spd = Math.hypot(p.vx, p.vy, p.vz);
-        if (spd > 1.0) {
+        if (p.kind === 'smoke' || p.kind === 'fire') {
+          const fire = p.kind === 'fire';
+          const extent = sz * (fire ? 1.06 : 1.37);
+          this._pushBillboardQuad(
+            p.x,
+            p.y,
+            p.z,
+            extent,
+            extent,
+            camera,
+            _colScratch,
+            0,
+            alpha,
+            fire ? BLAST_MODE.billow : BLAST_MODE.dust,
+            0,
+            fire ? 0.06 + prog * 0.61 : prog,
+            p.rot - p.vrot * (p.maxLife - p.life) + p.x * 0.021
+          );
+        } else if (p.kind === 'spark' || p.kind === 'arc' || p.kind === 'streamer') {
+          const ray = p.kind !== 'spark';
+          const spd = Math.hypot(p.vx, p.vy, p.vz);
+          const dirX = spd > 0.05 ? p.vx / spd : 0;
+          const dirY = spd > 0.05 ? p.vy / spd : 1;
+          const dirZ = spd > 0.05 ? p.vz / spd : 0;
+          const streakLen = ray
+            ? spd * Math.min(prog * p.maxLife * (p.kind === 'arc' ? 1.24 : 0.64), 0.32)
+            : clamp(spd * 0.082, sz * 2.2, 2.2);
           emitVelocityStreakQuad(
             this,
             p,
-            p.vx / spd,
-            p.vy / spd,
-            p.vz / spd,
-            clamp(spd * 0.07, sz * 1.6, 0.85),
+            dirX,
+            dirY,
+            dirZ,
+            streakLen,
             sz,
             fxCam,
             fyCam,
@@ -1080,71 +1062,116 @@ export const particlePoolMethods = {
             rx,
             ry,
             rz,
-            p.emissive * flicker,
+            p.emissive,
             alpha,
-            1.0
+            p.kind === 'arc' ? BLAST_MODE.arc : ray ? BLAST_MODE.streamer : BLAST_MODE.spark
+          );
+        } else if (isEmber) {
+          const flicker = 0.72 + 0.28 * Math.sin(p.life * 26.0 + p.rot);
+          const spd = Math.hypot(p.vx, p.vy, p.vz);
+          if (spd > 1.0) {
+            emitVelocityStreakQuad(
+              this,
+              p,
+              p.vx / spd,
+              p.vy / spd,
+              p.vz / spd,
+              clamp(spd * 0.07, sz * 1.6, 0.85),
+              sz,
+              fxCam,
+              fyCam,
+              fzCam,
+              rx,
+              ry,
+              rz,
+              p.emissive * flicker,
+              alpha,
+              1.0
+            );
+          } else {
+            this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, _colScratch, p.emissive * flicker, alpha, 1.0);
+          }
+        } else if (isHoloMote) {
+          const shimmer = 0.72 + 0.28 * Math.sin(p.life * 18.0 + p.rot);
+          this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, _colScratch, p.emissive * shimmer, alpha, 1.0);
+        } else if (isSteam) {
+          this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, _colScratch, p.emissive, alpha, 1.0);
+        } else if (p.kind === 'debris' || p.kind === 'shard') {
+          const speed = Math.hypot(p.vx, p.vy, p.vz);
+          if (p.fxMode === BLAST_MODE.wake && prog < 0.62 && speed > 1.5) {
+            // A burning fragment drags a short ribbon of fire that chars toward its tail.
+            emitVelocityStreakQuad(
+              this,
+              p,
+              p.vx / speed,
+              p.vy / speed,
+              p.vz / speed,
+              Math.min(speed * 0.17, 2.6, speed * prog * p.maxLife),
+              sz * 1.5 * (1 - prog * 0.8),
+              fxCam,
+              fyCam,
+              fzCam,
+              rx,
+              ry,
+              rz,
+              0,
+              1,
+              BLAST_MODE.wake
+            );
+          }
+          const c = Math.cos(p.rot);
+          const s = Math.sin(p.rot);
+          const hw = sz;
+          const hh = sz * (p.kind === 'shard' ? 1.75 : 0.78);
+          const ax = (rx * c + ux * s) * hw;
+          const ay = (ry * c + uy * s) * hw;
+          const az = (rz * c + uz * s) * hw;
+          const bx = (-rx * s + ux * c) * hh;
+          const by = (-ry * s + uy * c) * hh;
+          const bz = (-rz * s + uz * c) * hh;
+
+          _q0[0] = p.x - ax - bx;
+          _q0[1] = p.y - ay - by;
+          _q0[2] = p.z - az - bz;
+          _q1[0] = p.x + ax - bx;
+          _q1[1] = p.y + ay - by;
+          _q1[2] = p.z + az - bz;
+          _q2[0] = p.x + ax + bx;
+          _q2[1] = p.y + ay + by;
+          _q2[2] = p.z + az + bz;
+          _q3[0] = p.x - ax + bx;
+          _q3[1] = p.y - ay + by;
+          _q3[2] = p.z - az + bz;
+
+          this._pushFxQuad(
+            _q0,
+            _q1,
+            _q2,
+            _q3,
+            _colScratch,
+            p.emissive,
+            alpha,
+            p.kind === 'shard' ? BLAST_MODE.crystal : BLAST_MODE.metal,
+            0,
+            prog
           );
         } else {
-          this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, _colScratch, p.emissive * flicker, alpha, 1.0);
+          this._pushBillboardQuad(
+            p.x,
+            p.y,
+            p.z,
+            sz,
+            sz,
+            camera,
+            _colScratch,
+            p.emissive,
+            alpha,
+            p.fxMode,
+            0,
+            prog,
+            p.rot
+          );
         }
-      } else if (isHoloMote) {
-        const shimmer = 0.72 + 0.28 * Math.sin(p.life * 18.0 + p.rot);
-        this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, _colScratch, p.emissive * shimmer, alpha, 1.0);
-      } else if (isSteam) {
-        this._pushBillboardQuad(p.x, p.y, p.z, sz, sz, camera, _colScratch, p.emissive, alpha, 1.0);
-      } else if (p.kind === 'debris' || p.kind === 'shard') {
-        const c = Math.cos(p.rot);
-        const s = Math.sin(p.rot);
-        const hw = sz;
-        const hh = sz * (p.kind === 'shard' ? 1.75 : 0.78);
-        const ax = (rx * c + ux * s) * hw;
-        const ay = (ry * c + uy * s) * hw;
-        const az = (rz * c + uz * s) * hw;
-        const bx = (-rx * s + ux * c) * hh;
-        const by = (-ry * s + uy * c) * hh;
-        const bz = (-rz * s + uz * c) * hh;
-
-        _q0[0] = p.x - ax - bx;
-        _q0[1] = p.y - ay - by;
-        _q0[2] = p.z - az - bz;
-        _q1[0] = p.x + ax - bx;
-        _q1[1] = p.y + ay - by;
-        _q1[2] = p.z + az - bz;
-        _q2[0] = p.x + ax + bx;
-        _q2[1] = p.y + ay + by;
-        _q2[2] = p.z + az + bz;
-        _q3[0] = p.x - ax + bx;
-        _q3[1] = p.y - ay + by;
-        _q3[2] = p.z - az + bz;
-
-        this._pushFxQuad(
-          _q0,
-          _q1,
-          _q2,
-          _q3,
-          _colScratch,
-          p.emissive,
-          alpha,
-          p.kind === 'shard' ? BLAST_MODE.crystal : BLAST_MODE.metal,
-          0,
-          prog
-        );
-      } else {
-        this._pushBillboardQuad(
-          p.x,
-          p.y,
-          p.z,
-          sz,
-          sz,
-          camera,
-          _colScratch,
-          p.emissive,
-          alpha,
-          p.fxMode,
-          0,
-          prog,
-          p.rot
-        );
       }
     }
   },

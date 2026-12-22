@@ -2,6 +2,7 @@
 import { FINISH } from '../../game/destructionStyle.js';
 import type { DestructionKind } from '../../game/types.js';
 import { clamp } from '../math.js';
+import { blastStyle, victimBlastStyle } from './fxBlastStyle.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
 import type {
   BlastEffectLike,
@@ -23,9 +24,17 @@ export const BLAST_MODE = {
   flash: 46,
   streamer: 47,
   dust: 48,
+  star: 86,
+  wake: 87,
+  glow: 88,
+  puff: 89,
 } as const;
 
+/** A core stores its faction silhouette in `fxMode`, past every shader mode. Other cores stay round. */
+const SHAPE_SLOT = 100;
+
 const FIRE: RgbTuple = [1, 0.235, 0.018];
+const GAS: RgbTuple = [1, 0.47, 0.03];
 const FUEL: RgbTuple = [1, 0.39, 0.024];
 const PLASMA: RgbTuple = [0.19, 0.46, 1];
 const ION: RgbTuple = [0.025, 0.71, 1];
@@ -48,6 +57,14 @@ export function destructionColor(fx: BlastEffectLike): RgbTuple {
     return fx.variant === 2 || fx.destruction === 'building' ? VOLTAIC : VIRIDIAN;
   }
   return fx.blastProfile === 'fuel_thermobaric' ? FUEL : FIRE;
+}
+
+/** A specific cause of death keeps its own colour. Everything else burns in the victim's colours. */
+function flameColor(fx: BlastEffectLike, kind: DestructionKind, style: number): RgbTuple {
+  const cause = fx.finish;
+  const plain = !cause || cause === FINISH.explosive || cause === FINISH.tracer || cause === FINISH.swarm;
+  if (!plain || kind === 'harvester' || fx.toxic) return destructionColor(fx);
+  return style ? blastStyle(style).flame : kind === 'droid' ? FIRE : destructionColor(fx);
 }
 
 // Time in seconds, dimensions in world units. Delayed lobes all run on the same clock.
@@ -91,7 +108,9 @@ export function spawnDestruction(
   const quiet = fx.finish === FINISH.prism || fx.finish === FINISH.corrosive;
   if (quiet) scale *= 0.37;
   const radius = structure ? clamp((fx.radius ?? 8) * 0.63, 2.6, 6.25) : spec.radius;
-  const col = destructionColor(fx);
+  const style = victimBlastStyle(x, z);
+  const col = flameColor(fx, kind, style);
+  const accent = electric ? (kind === 'droid' && !fx.toxic ? ION : col) : style ? blastStyle(style).accent : col;
   const seed = ctx._randP() * Math.PI * 2;
   const rays = Math.max(2, Math.round(spec.rays * scale));
   const motes = rays + Math.round(spec.sparks * scale);
@@ -112,6 +131,7 @@ export function spawnDestruction(
     const vy = (kind === 'aircraft' ? lift - 2.7 : lift) * radius * (ray ? 1.55 : 1);
     const size = radius * props.width * ctx._randRange(0.64, 1.23);
     const life = ctx._randRange(props.lifeMin, props.lifeMax) * (ember ? spec.life : 1);
+    const hue = ray || piece ? (electric && ray ? accent : col) : accent;
     ctx._emitPooledParticle(
       shape,
       x,
@@ -128,12 +148,12 @@ export function spawnDestruction(
       piece ? 0.38 : 0,
       shape === 'shard' ? -Math.cos(a) * 0.6 : a,
       ctx._randRange(-props.spin, props.spin),
-      col[0],
-      ember ? Math.max(0.56, col[1]) : col[1],
-      col[2],
+      hue[0],
+      hue[1],
+      hue[2],
       ember ? 2.2 : 0,
       1,
-      0
+      piece ? BLAST_MODE.wake : 0
     );
   }
   // Emit last so the core survives even the smallest particle budget.
@@ -158,7 +178,7 @@ export function spawnDestruction(
     col[2],
     0,
     1,
-    BLAST_MODE.billow,
+    SHAPE_SLOT + style,
     kind,
     fx.finish
   );
@@ -176,22 +196,23 @@ function billow(
   stretch: number,
   age: number,
   seed: number,
-  col: RgbTuple
+  col: RgbTuple,
+  shape: number
 ): void {
   if (age <= 0 || age >= 1) return;
-  const rise = Math.sqrt(age);
-  const size = radius * (0.26 + 0.66 * Math.min(1, rise * 2.4) + 0.42 * age);
-  const opacity = Math.min(1, age * 33, (1 - age) * 1.78);
+  // The lobes open inside the card. The card itself only swells and climbs.
+  const size = radius * (0.72 + 0.34 * Math.min(1, age * 7) + 0.3 * age);
+  const climb = radius * (0.12 + 0.3 * Math.sqrt(age) + age * 0.86);
   ctx._pushBillboardQuad(
     x,
-    y + radius * (age * 0.83 + rise * 0.32),
+    y + climb,
     z,
     size,
     size * stretch,
     camera,
     col,
-    0,
-    opacity,
+    shape * 64 + size * 0.8,
+    1,
     BLAST_MODE.billow,
     0,
     age,
@@ -211,13 +232,14 @@ export function drawDestruction(
   const seconds = p.maxLife - p.life;
   const t = seconds / p.maxLife;
   const structure = kind === 'building';
+  const shape = Math.max(0, p.fxMode - SHAPE_SLOT);
   // Open up between the walls before the main plume rolls over the roofline.
   const melt = p.finish === FINISH.prism;
   const delayed = melt || p.finish === FINISH.corrosive;
   const expansion = structure
     ? 0.36 + 0.55 * clamp(seconds / 0.56, 0, 1)
     : p.finish
-      ? 0.44 + 0.53 * clamp(seconds / 0.36, 0, 1)
+      ? 0.6 + 0.4 * clamp(seconds / 0.24, 0, 1)
       : 1;
   const r = p.size * expansion * (delayed ? 0.3 + 0.35 * t : p.finish === FINISH.tracer ? 0.79 : 1);
   const mineral = kind === 'harvester';
@@ -225,31 +247,36 @@ export function drawDestruction(
   tint[0] = p.r;
   tint[1] = p.g;
   tint[2] = p.b;
-  const pulse = seconds / (structure ? 0.72 : spark ? 0.29 : 0.49);
-  if (pulse < 1 && kind !== 'aircraft') {
+  const pulse = seconds / (structure ? 0.72 : spark ? 0.29 : 0.46);
+  if (kind !== 'aircraft') {
     // The crater is cut before rendering. Keep the pressure front at the original
     // surface, or the new crater rim will clip it into a polygon.
     const ground = Math.max(ctx.sampleTerrainHeight(x, z), y - (structure ? 1.4 : 0.6));
-    const front = r * (0.24 + 1.84 * Math.sqrt(pulse));
-    pushAlignedGroundQuad(
-      ctx,
-      x,
-      ground + 0.16,
-      z,
-      front,
-      front,
-      tint,
-      0,
-      (1 - pulse) * (reduced ? 0.35 : 0.92),
-      BLAST_MODE.pressure,
-      0,
-      pulse,
-      seed
-    );
-  }
-  if (t < 0.45) {
-    const halo = r * (1.35 + t);
-    ctx._pushBillboardQuad(x, y, z, halo, halo, camera, tint, 0.4, (0.45 - t) * (reduced ? 0.71 : 1.29), 1);
+    const glow = 1 - t * 2.3;
+    if (glow > 0) {
+      const pool = r * (1.25 + 0.75 * glow);
+      const lit = glow * (reduced ? 0.22 : 0.5);
+      pushAlignedGroundQuad(ctx, x, ground + 0.12, z, pool, pool, tint, 0, lit, BLAST_MODE.glow, 0, t, seed);
+    }
+    if (pulse < 1) {
+      const front = r * (0.5 + 1.85 * (1 - (1 - pulse) ** 2.6));
+      const force = Math.min(1, (1 - pulse) * 2.6) * (reduced ? 0.35 : 1);
+      pushAlignedGroundQuad(
+        ctx,
+        x,
+        ground + 0.16,
+        z,
+        front,
+        front,
+        tint,
+        0,
+        force,
+        BLAST_MODE.pressure,
+        0,
+        pulse,
+        seed
+      );
+    }
   }
   if (p.finish === FINISH.emp && pulse < 1) {
     const extent = p.size * 1.65;
@@ -269,6 +296,12 @@ export function drawDestruction(
       0.1 + 0.86 * Math.sqrt(pulse)
     );
   }
+  // Points of light stab out from behind the fireball for a few frames.
+  const flash = seconds / (spark ? 0.11 : structure ? 0.24 : 0.21);
+  if (flash < 1 && !reduced) {
+    const reach = r * (1.5 + 0.75 * Math.sqrt(flash));
+    ctx._pushBillboardQuad(x, y + r * 0.2, z, reach, reach, camera, tint, 0, 1, BLAST_MODE.star, 0, flash, seed);
+  }
   if (delayed && t < 0.28) return;
   if ((structure || kind === 'armor') && !delayed) {
     // Successive pockets of fire fan out across the footprint. Each has its own
@@ -279,22 +312,12 @@ export function drawDestruction(
       const age = (t - delay) / 0.72;
       if (age <= 0 || age >= 1) continue;
       const a = seed + i * 2.4;
-      const offset = r * (structure ? 0.72 : 0.52) * (0.81 + age * 0.52);
+      const offset = r * (structure ? 0.72 : 0.62) * (0.81 + age * 0.52);
       const lx = x + Math.cos(a) * offset;
       const lz = z + Math.sin(a) * offset;
       if (!ctx._isWorldVisible(sim, lx, lz)) continue;
-      billow(
-        ctx,
-        camera,
-        lx,
-        y,
-        lz,
-        r * (0.55 + 0.08 * (i % 3)),
-        1.2,
-        age,
-        seed + i * 0.39,
-        structure && i % 2 === 0 ? FIRE : tint
-      );
+      const heat = structure && i % 2 === 0 && !shape ? GAS : tint;
+      billow(ctx, camera, lx, y, lz, r * (0.5 + 0.08 * (i % 3)), 1.1, age, seed + i * 1.39, heat, shape);
     }
   }
   billow(
@@ -304,20 +327,14 @@ export function drawDestruction(
     y,
     z,
     spark ? r * 0.78 : r,
-    mineral ? 1.45 : structure ? 1.32 : 1.04,
+    mineral ? 1.3 : structure ? 1.24 : 1.04,
     delayed ? (t - 0.28) / 0.72 : 0.025 + 0.975 * t,
     seed,
-    tint
+    tint,
+    shape
   );
   if ((structure || kind === 'armor') && !delayed && t > 0.16) {
-    billow(ctx, camera, x, y - r * 0.09, z, r * 0.65, 0.93, (t - 0.16) / 0.61, seed + 0.71, structure ? FUEL : tint);
-  }
-  if (mineral && t < 0.56) {
-    const jet = r * (0.62 + 1.34 * Math.min(1, t * 4));
-    ctx._pushBillboardQuad(x, y + jet * 0.45, z, r * 0.29, jet, camera, tint, 1.1, Math.max(0, 1 - 1.78 * t), 1);
-  }
-  const flash = 1 - seconds / (spark ? 0.17 : 0.26);
-  if (flash > 0 && !reduced) {
-    ctx._pushBillboardQuad(x, y, z, r * 1.92, r * 0.29, camera, tint, 0.58, flash, BLAST_MODE.flash);
+    const heat = structure && !shape ? GAS : tint;
+    billow(ctx, camera, x, y - r * 0.09, z, r * 0.6, 0.93, (t - 0.16) / 0.61, seed + 2.71, heat, shape);
   }
 }

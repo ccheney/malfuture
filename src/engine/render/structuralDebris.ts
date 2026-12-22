@@ -475,8 +475,8 @@ export function drawBurningSections(
       0.95,
       BLAST_MODE.billow,
       0,
-      0.18 + 0.13 * t,
-      p.seed + t * 0.46
+      0.3 + 0.13 * t,
+      p.seed
     );
   }
 }

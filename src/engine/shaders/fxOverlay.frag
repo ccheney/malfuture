@@ -141,6 +141,13 @@ float siteMarkingPaint(int kind, vec2 p, float variant) {
 }
 
 // @include ./celEffects.glsl
+
+// Explicit level of detail, because the per-mode branches must not take implicit derivatives.
+// `scale` is the number of noise tiles per card unit.
+vec4 fxNoise(vec2 uv, float scale) {
+  return textureLod(uFxNoise, uv, max(0.0, log2(max(gPx.x, gPx.y) * scale * 128.0)));
+}
+
 // @include ./blast.glsl
 // @include ./cataclysm.glsl
 // @include ./satScan.glsl
@@ -149,19 +156,32 @@ float siteMarkingPaint(int kind, vec2 p, float variant) {
 
 // @include ./groundMarkers.glsl
 
+// Cut a rounded volume where it meets the scene and ink the line of contact.
+void settle(float lift, float sceneDepth, inout vec3 col) {
+  float gap = (sceneDepth - vLinearDepth) * 160.0 + lift;
+  if (gap < 0.0) discard;
+  if (lift > 0.0) col = mix(FX_INK, col, smoothstep(0.03, 0.09, gap));
+}
+
 void main() {
+  gPx = 2.0 * fwidth(vUv);
+  float emissive = vFlags.x;
+  float alpha = vFlags.y;
+  float mode = vFlags.z;
+  // Billows bulge toward the camera, so they need the whole radius of slack until the shape is known.
+  bool billow = (mode > 39.5 && mode < 40.5) || (mode > 88.5 && mode < 89.5);
+  // Light and shock fronts wash over the rim of a fresh crater.
+  bool wash = (mode > 40.5 && mode < 41.5) || (mode > 87.5 && mode < 88.5);
+  float reach = billow ? mod(emissive + 0.01, 64.0) : wash ? 1.3 : 0.0;
+  float sceneDepth = 2.0;
   if (vSkipDepth < 0.5) {
-    vec2 screenUv = gl_FragCoord.xy / uResolution;
-    float sceneDepth = texture(uDepthTex, screenUv).z;
-    if (vLinearDepth > sceneDepth + 0.0045) {
+    sceneDepth = texelFetch(uDepthTex, ivec2(gl_FragCoord.xy * vec2(textureSize(uDepthTex, 0)) / uResolution), 0).z;
+    if (vLinearDepth > sceneDepth + 0.0045 + reach / 160.0) {
       discard;
     }
   }
 
-  float emissive = vFlags.x;
-  float alpha = vFlags.y;
-  float mode = vFlags.z;
-  vec3 col = vColor * (1.0 + emissive * 0.65);
+  vec3 col = vColor * (1.0 + (billow ? 0.0 : emissive * 0.65));
 
   if(mode>79.5 && mode<85.5) {
     cataclysm(mode,vUv*2.0-1.0,vRadarParam,col,alpha);
@@ -226,7 +246,11 @@ void main() {
   } else if (mode > 48.5 && mode < 49.5) {
     shadeDownlink(vUv, vRadarParam.x, col, alpha);
   } else if (mode > 39.5 && mode < 48.5) {
-    shadeBlast(mode, vUv * 2.0 - 1.0, vRadarParam, col, alpha);
+    float bulge = shadeBlast(mode, vUv * 2.0 - 1.0, vRadarParam, emissive, col, alpha);
+    if (billow) settle(bulge * reach, sceneDepth, col);
+  } else if (mode > 85.5 && mode < 89.5) {
+    float bulge = shadeAftermath(mode, vUv * 2.0 - 1.0, vRadarParam, emissive, col, alpha);
+    if (billow) settle(bulge * reach, sceneDepth, col);
   } else if (mode > 0.5 && mode < 1.5) {
     // Mode 1: soft radial glow / spark / blast core
     float d = length(vUv - vec2(0.5)) * 2.0;
