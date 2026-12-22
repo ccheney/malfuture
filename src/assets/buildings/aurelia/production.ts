@@ -151,6 +151,8 @@ function buildFactory(ctx: Context, P: Paint) {
   }
   body.addBox(0, 1.35, -2.38, 4.65, 2.26, 0.47, P.navySlate);
   body.addBox(0, 1.39, -2.06, 3.21, 1.68, 0.25, P.navy);
+  body.addBox(0, 1.62, -2.62, 3.4, 0.28, 0.08, P.solarisSoft);
+  body.addBox(0, 0.86, -2.62, 3.4, 0.62, 0.1, P.pearl);
   body.addBox(0, 1.53, -1.89, 1.37, 0.16, 0.107, P.indicator);
   // The bridge spans the closed end and looks down the whole lane.
   shell(body, 0, -2.36, 0.4, [
@@ -292,7 +294,7 @@ function buildDroidBay(ctx: Context, P: Paint) {
       bow,
       0,
       [
-        [-1.5, 0.16, 0.2, 0.3, 0.66, 0.74],
+        [-1.24, 0.16, 0.2, 0.3, 0.66, 0.74],
         [-0.1, 0.2, 0.2, 0.32, 0.78, 0.88],
         [0.62, 0.2, 0.2, 0.34, 0.96, 1.08],
       ],
