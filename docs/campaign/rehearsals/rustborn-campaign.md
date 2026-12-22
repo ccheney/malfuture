@@ -6,7 +6,7 @@
 - **Verifier module**: `src/game/campaign/verification/rustbornCampaign.ts`
 - **Unified content barrel**: `src/game/campaign/content/rustborn/index.ts`
 - **Automated suite**: `tests/campaignVerifyRustborn408.test.ts`
-- **Canonical deterministic suite hash**: `32326ea6ecc10557` (byte-identical across repeated runs)
+- **Canonical deterministic suite hash**: `a2cf4d732cbab402` (byte-identical across repeated runs)
 
 ---
 
@@ -16,7 +16,7 @@ Both playthroughs start from a fresh empty `CampaignProfileStore` (`completedMis
 
 | Metric | Full Visits & Side Favors (`full_favors_and_visits`) | Zero Side Favors / Visits Declined (`no_favors_visits_declined`) |
 | --- | --- | --- |
-| Playthrough status | **PASS** (`8e20a967b88ed47d`) | **PASS** (`d93dd8d84f754b0d`) |
+| Playthrough status | **PASS** (`5796f606662a6f48`) | **PASS** (`49d7dce30f834bfe`) |
 | Chapters completed | 9 / 9 (`rustborn-01`..`rustborn-09`) | 9 / 9 (`rustborn-01`..`rustborn-09`) |
 | Rolling Garage visits | Visit 1 (4 brass teeth), Visit 2 (`garden_fence_slowdown`), Visit 3 (`renumber-family-front` · `NO END`) | Visits 1–3 all `'declined'` (`archivedFromDecline: true`, Visit 3 still enforces Coil-missing-at-departure) |
 | Paid side-job & visit favors | 20 unique one-time reward IDs (9 mission side jobs + 3 visit favors + 8 garage objects/routes/letters) | **0** (`paidSideJobRewardIds: []`) |

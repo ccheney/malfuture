@@ -386,11 +386,11 @@ test('A courier must carry the vote roll from the dial. An unpowered Spire pause
 test('A ruined Fleet office sends an Auditor to the flight school for its duplicate', () => {
   const { sim, ids, move, state, wait, signed } = expedition(8);
   const office = sim.buildingById.get(Number(state().flags['office:C1']))!;
-  assert.ok(sim.queueProduction(0, 'vehicle', 'leviathan'));
-  wait(() => ids('leviathan').length > 0);
-  move(ids('leviathan')[0], 'C1');
+  assert.ok(sim.queueProduction(0, 'vehicle', 'tank'));
+  wait(() => ids('tank').length > 0);
+  move(ids('tank')[0], 'C1');
   assert.ok(sim.getTeamFog(0).isWorldVisible?.(office.x, office.z));
-  sim.issueAttack(ids('leviathan'), office.id);
+  sim.issueAttack(ids('tank'), office.id);
   wait(() => office.hp <= 0, 4800);
   move(ids('scout')[0], 'D4');
   move(ids('engineer')[0], 'C1');

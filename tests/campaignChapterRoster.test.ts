@@ -40,6 +40,7 @@ import { Simulation, type SimBuildingState } from '../src/game/simulation.js';
 import { HUDController } from '../src/ui/hud.js';
 import { HudV2 } from '../src/ui/hudV2.js';
 import { asHudSim, getStrategy, installModeLobbyDom } from './modeBatchHelpers.js';
+import { relicsOf } from './simBatchHelpers.js';
 import { createFakeElement, type FakeElement } from './testDom.js';
 
 function makeSim(faction: CampaignCommandId = 'ironbloom', seed = 33301): Simulation {
@@ -845,6 +846,18 @@ describe('Campaign chapter roster enforcement (#333)', () => {
       assert.equal(hud._cards.has('building:superweapon'), true);
       assert.equal(dom.get('btn-tech').hidden, false);
       assert.equal(dom.get('powers-bar').hidden, false);
+      // Skirmish asks for a banked Singularity Core, not a campaign plan.
+      assert.equal(sim.getProductionFailureReason(0, 'vehicle', 'leviathan')?.code, 'MISSING_PREREQ');
+      const vault = sim.buildings.find((b) => b.team === 0 && b.type === 'yard')!;
+      Object.assign(relicsOf(sim).relics[0], {
+        socketTeam: 0,
+        socketBuildingId: vault.id,
+        exposed: true,
+        x: vault.x,
+        z: vault.z,
+      });
+      sim.teams[0].credits = 60000;
+      sim.teams[0].alloy = 30000;
       assert.equal(sim.queueProduction(0, 'vehicle', 'leviathan'), true);
       assert.equal(sim.queueProduction(0, 'building', 'power'), true, 'Skirmish building queue remains untouched');
 

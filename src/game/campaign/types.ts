@@ -530,6 +530,7 @@ const ALL_SKIRMISH_UNITS = [
   'gunship',
   'interceptor',
   'dropship',
+  'logistics',
   'towrig',
   'skimmer',
   'leviathan',

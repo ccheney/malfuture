@@ -164,10 +164,13 @@ function assembly(p: Pilot) {
 }
 
 function cradles(p: Pilot) {
-  if (!recruit(p, 'engineer') || !recruit(p, 'leviathan') || !recruit(p, 'droid', 4)) return;
-  p.move('C2', squad(p, 'engineer'), false);
-  p.move('C4', squad(p, 'leviathan'), false);
-  p.move('E2', [...squad(p, 'droid'), ...squad(p, 'scout')], false);
+  if (!recruit(p, 'engineer', 2) || !recruit(p, 'droid', 4)) return;
+  const [clerk, brake] = squad(p, 'engineer');
+  p.move('C2', [clerk], false);
+  p.move('E5', [brake], false);
+  const guards = squad(p, 'droid');
+  p.move('C4', guards.slice(0, 2), false);
+  p.move('E2', [...guards.slice(2), ...squad(p, 'scout')], false);
   p.wait(() => complete(p), 2000);
 }
 

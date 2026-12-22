@@ -331,3 +331,14 @@ test('Mine gates require a Spore-Mortar or two Mites and an independent guard at
   assert.ok(done('collapse-side-galleries'));
   assert.ok(engine.getState().counters['ch08:hold'] >= 60000);
 });
+
+test('a Hive-Titan can lead the middle gang out although it carries no weapon', () => {
+  const { sim, map, engine, flag, tick } = chapter('chitin-08');
+  for (const board of ['A3', 'E3']) engine.setFlag('litter:' + board + ':safe', true);
+  const { x, z } = map.campaign.cells.C3.worldCenter;
+  const titan = sim.spawnUnit(0, 'leviathan', x, z)!;
+  assert.equal(titan.weapon ?? null, null);
+  tick();
+  tick();
+  assert.equal(flag('litter:C3'), titan.id);
+});

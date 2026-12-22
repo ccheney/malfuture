@@ -284,7 +284,7 @@ function cradles(c: Shift) {
   guide(
     anchor || brake
       ? 'Hold the main ramp and last cradle against the towing party.'
-      : 'Hold C4 with a Sovereign Dreadnought or send an Auditor to E5 to brake the winch. Guard the cradle at E2.',
+      : 'Send an Auditor to E5 to brake the winch or hold C4 with a Sovereign Dreadnought. Guard the cradle at E2.',
     pulling ? seconds(60000 - pulled) + ' to stop tow' : seconds(32000 - elapsed(c)) + ' to cancel',
     pins
   );

@@ -79,9 +79,11 @@ function uphill({ sim, state, engine, crew, guide, visit, visited, hostile, say 
     const guard = crew('D3');
     const heavy = guard.some((u) => u.type === 'leviathan') || guard.filter((u) => u.type === 'tank').length >= 2;
     if (!heavy || hostile('D3')) {
-      guide('Clear the climbing lane with the Rust-Crown War-Rig or two Brawlers.', living.length + '/9 tractors', [
-        ['D3', 'Clear the lane'],
-      ]);
+      guide(
+        'Clear the climbing lane with two Brawlers, then hold it with them or the Rust-Crown War-Rig.',
+        living.length + '/9 tractors',
+        [['D3', 'Clear the lane']]
+      );
       return false;
     }
     visit('D3');
