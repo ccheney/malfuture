@@ -508,6 +508,9 @@ void main() {
     float inner = max(relDepthEdge, normalEdge) * distFade;
     float shrink = smoothstep(0.10, 0.46, centerDepth) * (1.0 - isTerrain) * (1.0 - story);
     inner *= mix(1.0, 0.36, shrink);
+    // Models store how small their parts are on screen. Inking parts only pixels wide would leave
+    // a small unit as a black smudge.
+    inner *= 1.0 - 0.8 * texture(uEmissiveTex, vUv).a * (1.0 - isTerrain) * (1.0 - story);
     edge = max(idEdge, inner);
     edge = clamp(edge, 0.0, mix(0.94, 0.80, story)) * uOutlineStrength;
     lineInk = mix(mix(baseColor * 0.20, uInkColor, 0.35), uInkColor, max(idEdge, max(isTerrain, story)));

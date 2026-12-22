@@ -278,5 +278,5 @@ void main() {
 
   outColor = vec4(litColor, 1.0);
   outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, vObjectId, fogMasks.x);
-  outEmissive = isDead ? vec4(0.0) : vec4(outGlow, 0.0);
+  outEmissive = vec4(isDead ? vec3(0.0) : outGlow, 0.5 * partsAreFine(pixel));
 }
