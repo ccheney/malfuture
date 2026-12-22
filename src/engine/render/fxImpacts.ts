@@ -1,5 +1,5 @@
 /** Weapon hits and other blasts that destroy nothing. Each one is a single core in the particle pool. */
-import { blastStyle, shotBlastStyle } from './fxBlastStyle.js';
+import { blastStyle, shotBlastStyle, victimBlastStyle } from './fxBlastStyle.js';
 import { BLAST_MODE, billow, blastWave, destructionColor } from './destruction.js';
 import { clamp } from '../math.js';
 import type {
@@ -38,12 +38,14 @@ const RECIPES: ImpactRecipe[] = [
 const PROFILES: Record<string, number> = {
   heavy_armor: 0,
   air_crash: 1,
+  kinetic: 1,
   fuel_thermobaric: 2,
+  thermal: 2,
   crystal_vitrix: 3,
   emp_plasma: 4,
   orbital_impact: 5,
 };
-const BURST_TYPES = new Set(['explosion', 'burst', 'voltaic_burst', 'voltaic', 'crystalDetonate']);
+const BURST_TYPES = new Set(['explosion', 'burst', 'voltaic_burst', 'voltaic', 'crystalDetonate', 'orbital_shockwave']);
 
 /** True when the pool draws this event, so the event pass must leave it alone. */
 export function isPooledImpact(fx: BlastEffectLike): boolean {
@@ -69,7 +71,9 @@ export function spawnImpact(
   let id = PROFILES[profile];
   if (id === 0 && radius > 2.2) id = 1;
   const recipe = RECIPES[id];
-  const style = id < 2 ? shotBlastStyle(ctx, x, z) : (recipe.shape ?? 0);
+  // A falling aircraft burns in its own colours. Any other hit belongs to whoever fired it.
+  const crash = profile === 'air_crash';
+  const style = id < 2 ? (crash ? victimBlastStyle(x, z) : shotBlastStyle(ctx, x, z)) : (recipe.shape ?? 0);
   const col = id < 2 && style ? blastStyle(style).flame : destructionColor(fx);
   ctx._emitPooledParticle(
     IMPACT_CORE,
@@ -81,7 +85,8 @@ export function spawnImpact(
     0,
     radius,
     id,
-    recipe.life,
+    // A superweapon needs a longer look than a crate of crystals.
+    recipe.life * (id === 3 && radius > 6 ? 1.6 : 1),
     0,
     0,
     0,

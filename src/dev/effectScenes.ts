@@ -3,6 +3,7 @@
  * weapons fire and strikes land through the same methods as a match, so the strip shows match art.
  */
 import { FACTION_ORDER, UNITS } from '../game/config.js';
+import type { DisasterSystem } from '../game/disasterSystem.js';
 import type { SimBuildingState, SimUnitState } from '../game/simulation.js';
 import { SandboxWorld } from './sandbox/world.js';
 
@@ -71,6 +72,21 @@ function burst(profile: string, radius: number, type = 'explosion', life = 0.5):
           life,
           maxLife: life,
         } as never);
+    },
+  };
+}
+
+function disaster(type: string, span: number, times: number[], start?: (system: DisasterSystem) => void): EffectScene {
+  return {
+    span,
+    times,
+    setup: ({ sim, at }) => {
+      const p = at(0, 0);
+      return () => {
+        const system = sim.disasters as unknown as DisasterSystem;
+        system.triggerDisaster(type, { wx: p.x, wz: p.z, x: p.x, z: p.z, skipCinematic: true } as never);
+        start?.(system);
+      };
     },
   };
 }
@@ -225,26 +241,14 @@ export const EFFECT_SCENES: Record<string, EffectScene> = {
       return () => void sim._resolveCatalystStrikeImpact(team, p.x, p.z);
     },
   },
-  orbital: {
-    span: 60,
-    setup: ({ sim, at }) => {
-      const p = at(0, 0);
-      return () => {
-        sim.pushEffect({
-          type: 'orbital_shockwave',
-          blastProfile: 'orbital_impact',
-          x: p.x,
-          y: p.y + 1,
-          z: p.z,
-          radius: 9.5,
-          big: true,
-          shake: 2.2,
-          life: 2.6,
-          maxLife: 2.6,
-        } as never);
-      };
-    },
-  },
+  orbital: disaster('orbital_crash', 90, [0.05, 0.2, 0.5, 1, 1.7, 2.6], (d) => {
+    if (d.activeDisaster) d._executeOrbitalImpact(d.activeDisaster);
+  }),
+  // The first rock lands a quarter of the way into the shower.
+  meteors: disaster('meteor_shower', 70, [4.2, 4.55, 4.75, 5.1, 5.7, 6.6]),
+  vortex: disaster('gravity_vortex', 60, [1, 2, 3, 5, 7, 9]),
+  ion: disaster('ion_storm', 60, [0.05, 0.2, 0.4, 0.8, 1.4, 2]),
+  acid: disaster('acid_surge', 60, [1, 2, 3, 4, 5, 6]),
   battle: {
     span: 36,
     times: [0.2, 0.7, 1.2, 1.7, 2.4, 3.2],

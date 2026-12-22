@@ -9,6 +9,7 @@ import { debrisLanding, BREAKUP_SECONDS } from '../../game/sim/structuralDebris.
 import type { StructuralBreakup } from '../../game/types.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
 import { meshSections, type MeshSection } from './fractureMesh.js';
+import { blastStyle, teamBlastStyle } from './fxBlastStyle.js';
 import { BLAST_MODE } from './destruction.js';
 import { COMBAT_FX } from './combatFx.js';
 import { crashFrame, drawCrashTrail } from './airCrash.js';
@@ -47,6 +48,8 @@ interface Piece {
   arc: number;
   spin: number;
   burn: number;
+  /** Faction palette of the fire on this piece. */
+  style: number;
   seed: number;
   visible: boolean;
 }
@@ -68,9 +71,8 @@ interface State {
 const states = new WeakMap<RendererContext, State>();
 const twist = Mat4.create();
 const flight = Mat4.create();
-const smoke: RgbTuple = [0.21, 0.18, 0.22];
+const smoke: RgbTuple = [0.24, 0.23, 0.29];
 const ember: RgbTuple = [1, 0.24, 0.035];
-const flame: RgbTuple = [1, 0.39, 0.03];
 const TURN = 2.399963;
 
 export function resetStructureDebris(ctx: RendererContext): void {
@@ -114,6 +116,7 @@ function makePiece(section: MeshSection, world: Float32Array, b: StructuralBreak
     arc: height * (soft ? 0.05 : b.finish === FINISH.emp ? 0.32 : b.finish === FINISH.explosive ? 1.26 : 1),
     spin: soft ? 0.27 : anchored ? 0.17 : 2.7 + 2.05 * Math.sin(seed * 3),
     burn: 0,
+    style: 0,
     seed,
     visible: false,
   };
@@ -407,7 +410,10 @@ export function prepareBreakups(
       pose(p, entry.age, reduced);
       if (!ctx._isWorldVisible(sim, p.cx, p.cz)) continue;
       p.visible = true;
-      if (p.burn && entry.age >= p.delay && entry.age < p.landing) state.live.push(p);
+      if (p.burn && entry.age >= p.delay && entry.age < p.landing) {
+        p.style = b.prop || b.world ? 0 : teamBlastStyle(sim, b.team);
+        state.live.push(p);
+      }
     }
   }
   for (const [id, entry] of state.active) if (entry.frame !== state.frame) state.active.delete(id);
@@ -443,6 +449,7 @@ export function drawBurningSections(
       z = lerp(p.z, p.ez, back);
     const y = lerp(p.y, p.ey, back) + 4 * back * (1 - back) * p.arc;
     const r = p.burn;
+    const { shape, flame } = blastStyle(p.style);
     if (!reduced && ctx._isWorldVisible(sim, x, z)) {
       ctx._pushTaperedBeam(
         x,
@@ -454,14 +461,28 @@ export function drawBurningSections(
         r * 0.38,
         r * 0.72,
         camera,
-        ember,
+        flame,
         0,
-        0.93,
+        1,
         COMBAT_FX.fire,
         0,
         p.seed + t * 1.65
       );
-      ctx._pushBillboardQuad(x, y + 0.24, z, r * 1.08, r * 1.26, camera, smoke, 0, 0.62, BLAST_MODE.dust, 0, t, p.seed);
+      ctx._pushBillboardQuad(
+        x,
+        y + 0.24,
+        z,
+        r,
+        r,
+        camera,
+        smoke,
+        r * 0.8,
+        1,
+        BLAST_MODE.puff,
+        0,
+        0.25 + 0.6 * t,
+        p.seed
+      );
     }
     ctx._pushBillboardQuad(
       p.cx,
@@ -471,8 +492,8 @@ export function drawBurningSections(
       r * 1.15,
       camera,
       flame,
-      0,
-      0.95,
+      shape * 64 + r * 0.8,
+      1,
       BLAST_MODE.billow,
       0,
       0.3 + 0.13 * t,

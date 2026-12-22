@@ -707,3 +707,42 @@ export function drawEmpZap(
   );
   if (t < 0.5) star(ctx, cam, x, y, z, r * 1.35, CYAN, still ? 0.6 : 1, t * 2);
 }
+
+const STRIKE_BAND: RgbTuple = [0.05, 0.95, 0.62];
+const STRIKE_GLOW: RgbTuple = [0.03, 0.62, 0.5];
+
+/** The lance from orbit. The blast at its foot belongs to the particle pool, so this adds only the column and the reach. */
+export function drawCatalystStrike(
+  ctx: RendererContext,
+  cam: CameraLike,
+  x: number,
+  y: number,
+  z: number,
+  radius: number,
+  t: number
+): void {
+  const still = isRenderReducedMotion(ctx);
+  const fade = 1 - t;
+  const top = 42;
+  ctx._pushVerticalColumn(x, y, z, top, 3.6 * fade, cam, STRIKE_GLOW, 0, (still ? 0.3 : 0.5) * fade);
+  ctx._pushTaperedBeam(
+    x,
+    y + top,
+    z,
+    x,
+    y - 0.4,
+    z,
+    3.4,
+    3.4,
+    cam,
+    STRIKE_BAND,
+    still ? 0.3 : t,
+    still ? fade : 1,
+    COMBAT_FX.rail,
+    0,
+    still ? 0 : t * 3,
+    15
+  );
+  const reach = radius * (1 + 0.04 * fade);
+  pushAlignedGroundQuad(ctx, x, y + 0.15, z, reach, reach, STRIKE_BAND, 1, Math.min(1, fade * 1.15) * 0.88, 3, 1);
+}
