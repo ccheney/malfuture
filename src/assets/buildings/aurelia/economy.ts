@@ -600,13 +600,13 @@ function buildExtractor(ctx: Context, P: Paint) {
       [1.3, 0.34, P.pearl],
       [1.36, 0.42, P.gold],
       [1.5, 0.4, P.gold],
-      [2.5, 0.27, P.pearlBright],
-      [2.56, 0.36, P.gold],
-      [2.86, 0.38, P.factionPanel],
-      [2.92, 0.33, P.gold],
-      [2.92, 0.24, P.gold],
-      [2.7, 0.22, P.navyDeep],
-      [2.71, 0.2, P.bullionGlow],
+      [2.28, 0.27, P.pearlBright],
+      [2.34, 0.36, P.gold],
+      [2.62, 0.38, P.factionPanel],
+      [2.69, 0.33, P.gold],
+      [2.69, 0.24, P.gold],
+      [2.48, 0.22, P.navyDeep],
+      [2.49, 0.2, P.bullionGlow],
     ]);
   body.addBox(0, 0.89, 0.54, 1.73, 1.4, 0.19, P.navyDeep);
   body.addBox(0, 0.85, 0.64, 1.29, 0.86, 0.06, P.bullionGlow);
