@@ -32,7 +32,7 @@ function factory(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   b.chimney(-2.34, 2.15, -1.86, 0.39, 2.02);
   b.panel(0, 0.98, -1.124, 4.3, 1.41, p.black);
   b.window(0, 1.24, -1.1, 4.14, 0.85, 3, p.lava);
-  for (const x of [0.23, 1.57, 2.91]) b.grille(x, 2.15, -1.86, 0.89, 0.69);
+  b.sawtooth(1.24, 2.13, -1.87, 1.02, 5.2, 0.62, 4, true);
   b.paint(0, 0.22, 0.68, 3.25, 3.93, p.iron);
   for (const s of sides) {
     b.lane(1.48 * s, 0.22, 0.68, 0.24, 3.92);
@@ -48,10 +48,27 @@ function factory(ctx: BuildingBuilderContext, p: IronbloomPalette) {
       side.feed(1.39 * k, 0.86, 1.26, 0.42, p.rim);
     }
     b.merge(side, 3.06 * s, 0, 0.36, 0, s * Math.PI * 0.5);
-    b.addBox(s * 3.06, 2.23, 0.36, 0.34, 0.19, 3.36, p.steel);
-    b.addBox(s * 3.06, 2.34, 0.36, 0.21, 0.086, 3.28, p.rim);
-    b.shell(s * 2.24, 0.2, 1.78, 0.74, 1.76, 0.82, p.plate, 0.12, 0.125);
-    b.addBox(s * 2.24, 1.28, 2.15, 0.16, 0.75, 0.09, p.hot);
+    b.addBox(s * 3.06, 2.23, 0.36, 0.36, 0.22, 3.3, p.gold);
+    b.addBox(s * 3.06, 2.35, 0.36, 0.2, 0.086, 3.24, p.steel);
+    // Gate pylons, striped and capped in the livery.
+    b.courses(
+      s * 2.24,
+      0.2,
+      1.78,
+      0.74,
+      0.82,
+      0.12,
+      [
+        [0, 0.08, p.steel],
+        [0.3, 0, p.steel],
+        [1.3, -0.06, p.iron],
+        [1.34, 0.06, p.gold],
+        [1.52, 0.06, p.gold],
+        [1.86, -0.14, p.red],
+      ],
+      p.chalk
+    );
+    b.addBox(s * 2.24, 1.02, 2.17, 0.2, 0.7, 0.09, p.hot);
     b.addBox(s * 2.24, 0.8, -0.79, 0.56, 1.16, 0.55, p.iron);
     b.feed(3.42 * s, 1.19, 2.39, 0.57);
     b.feed(3.15 * s, 1.35, 2.38, 0.57, p.plate);
@@ -61,21 +78,22 @@ function factory(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const bridge = part('gantryBridge', [0, 2.56, 0.21]);
   for (const s of sides) {
     bridge.girder(0, 0, 0.38 * s, 6.63);
-    bridge.addBox(s * 3.06, -0.12, 0, 0.5, 0.17, 1.23, p.bronze);
-    bridge.addBox(s * 1.62, -0.47, 0, 0.23, 0.81, 0.22, p.plate);
-    bridge.addBox(s * 1.62, -0.22, 0, 0.48, 0.19, 1.04, p.steel);
+    bridge.addBeveledBox(s * 3.06, 0.02, 0, 0.62, 0.5, 1.36, 0.08, p.red);
+    bridge.cog(s * 3.06, 0.27, 0, 0.27);
+    bridge.addBox(s * 1.62, -0.47, 0, 0.26, 0.81, 0.26, p.plate);
+    bridge.addBeveledBox(s * 1.62, -0.24, 0, 0.56, 0.24, 1.04, 0.05, p.red);
     arm(part(s < 0 ? 'weldArmL' : 'weldArmR', [s * 1.62, -0.83, 0], 'gantryBridge'), 1.6);
   }
   bridge.hoist(0, 0.28, 0, 0.98);
   const strobe = part('rolloutStrobe', [0, 1.95, 2.12]);
   for (const s of sides) strobe.addBox(s * 2.18, 0, 0, 0.29, 0.15, 0.15, p.running);
   const tank = part('workUnit', [0, 0.26, 0.24]);
-  tank.shell(0, 0.2, 0, 1.45, 0.37, 1.94, p.iron, 0.22, 0.07, p.plate);
+  tank.shell(0, 0.2, 0, 1.45, 0.37, 1.94, p.red, 0.22, 0.07, p.plate);
   tank.turn(0, 0.57, -0.16, 8, [
     [0, 0.58, p.steel],
     [0.12, 0.59, p.iron],
-    [0.34, 0.39, p.plate],
-    [0.34, 0, p.iron],
+    [0.34, 0.39, p.red],
+    [0.34, 0, p.red],
   ]);
   tank.addPrism(0, 0.79, 0.59, 8, 0.076, 0.11, 0.69, { ...p.iron, axis: 'z' });
   tank.addPrism(0, 0.94, -0.17, 8, 0.2, 0.21, 0.07, p.red);
@@ -93,24 +111,55 @@ function factory(ctx: BuildingBuilderContext, p: IronbloomPalette) {
 
 function droidbay(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const { body: b, part, finish } = site(ctx, p, 'droidbay', 3, 4);
-  b.hall(0, 0.2, -2.36, 4.97, 2.37, 1.88, p.iron, 0.39);
-  b.shell(0, 0.21, -1.41, 2.21, 2.64, 0.89, p.plate, 0.14, 0.14);
+  // One great barrel vault over the pressing hall, and a glazed kiln front below it.
+  b.courses(
+    0,
+    0.2,
+    -2.36,
+    4.97,
+    1.88,
+    0.12,
+    [
+      [0, 0.06, p.steel],
+      [0.24, 0, p.steel],
+      [1.7, 0, p.iron],
+      [1.74, 0.08, p.gold],
+      [1.88, 0.08, p.gold],
+    ],
+    p.steel
+  );
+  b.vault(0, 2.08, -2.36, 4.9, 1.9, 0.92, 4);
+  b.shell(0, 0.21, -1.41, 2.21, 2.34, 0.89, p.plate, 0.14, 0.14, p.red);
   b.window(0, 1.25, -0.96, 1.48, 1.73, 3, p.lava);
-  b.grille(0, 2.85, -1.41, 1.32, 0.36);
   b.paint(0, 0.22, 0.94, 2.86, 5.18, p.steel);
   for (const s of sides) {
     const x = s * 2.06;
     b.hall(x, 0.2, 0.32, 1.12, 1.48, 3.96, p.plate, 0.21);
-    b.shell(x, 0.2, 2.23, 1.49, 1.85, 1.81, p.iron, 0.39, 0.31);
-    b.shell(x, 2.05, 2.23, 0.9, 0.18, 1.2, p.plate, 0.21);
+    b.courses(
+      x,
+      0.2,
+      2.23,
+      1.42,
+      1.74,
+      0.36,
+      [
+        [0, 0.06, p.steel],
+        [0.26, 0, p.steel],
+        [1.42, -0.12, p.iron],
+        [1.46, 0, p.steel],
+        [1.6, 0, p.chalk],
+        [1.98, -0.32, p.red],
+      ],
+      p.red
+    );
     b.feed(x, 0.94, 3.31, 0.57, p.plate);
     b.feed(x + s * 0.35, 1.13, 3.29, 0.62);
     b.window(x, 1.36, 2.93, 0.26, 0.44, 1);
-    b.grille(x, 1.68, 0, 0.56, 0.76);
-    b.addBox(x, 1.78, -0.92, 0.72, 0.24, 0.58, p.red);
+    b.grille(x, 1.68, 0.2, 0.56, 0.76);
+    b.addBox(x, 1.78, -0.92, 0.72, 0.24, 0.58, p.gold);
     b.tower(x, 1.92, -0.92, 0.27, 1.09, 3, p.plate);
-    b.addPrism(x, 2.85, -2.34, 6, 0.024, 0.043, 1.04, p.steel);
-    b.addBox(x, 3.37, -2.34, 0.11, 0.11, 0.11, p.pilot);
+    b.addPrism(x, 3.2, -2.36, 6, 0.024, 0.043, 0.62, p.steel);
+    b.addBox(x, 3.52, -2.36, 0.13, 0.13, 0.13, p.pilot);
     b.addBox(s * 1.24, 0.72, 0.1, 0.41, 1.04, 0.62, p.steel);
     arm(part(s < 0 ? 'fabArmL' : 'fabArmR', [s * 1.24, 1.2, 0.1]), 1.2);
     b.paint(s * 0.68, 0.24, 1.94, 0.14, 3.26, p.rim);
@@ -120,9 +169,9 @@ function droidbay(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   loading.window(0, 1.29, 0.13, 0.93, 0.13, 1);
   for (const k of sides) loading.addBox(k * 1.03, 0.9, 0.08, 0.24, 1.44, 0.18, { ...p.iron, rot: [-0.15, 0, 0] });
   b.merge(loading, -2.62, 0, 0.017, 0, -Math.PI / 2);
-  b.addBox(0, 3.04, -0.92, 4.47, 0.29, 0.29, p.iron);
-  b.caution(0, 3.19, -0.92, 3.47, 0.22, 15);
-  b.addBox(0, 1.78, 2.36, 3.63, 0.34, 0.51, p.plate);
+  b.addBeveledBox(0, 3.06, -0.92, 4.7, 0.36, 0.4, 0.05, p.red);
+  b.caution(0, 3.24, -0.92, 3.6, 0.26, 13);
+  b.addBox(0, 1.78, 2.36, 3.3, 0.34, 0.51, p.red);
   b.caution(0, 1.96, 2.36, 3.21, 0.32, 12);
   b.window(0, 1.79, 2.63, 1.37, 0.11, 1, p.running);
   const gate = part('musterGate', [0, 0.94, 2.36]);
@@ -154,7 +203,35 @@ function helipad(ctx: BuildingBuilderContext, p: IronbloomPalette) {
     b.addPrism(x, 0.74, s * 1.66, 8, 0.24, 0.24, 0.44, { ...p.steel, axis: 'z' });
   }
   const deck = part('liftDeck', [x, 1.73, 0.02]);
-  deck.shell(0, -0.14, 0, 5.31, 0.29, 4.75, p.steel, 0.59, 0, p.iron);
+  deck.courses(
+    0,
+    -0.2,
+    0,
+    5.31,
+    4.75,
+    0.62,
+    [
+      [0, -0.24, p.steel],
+      [0.14, 0, p.steel],
+      [0.36, 0, p.red],
+    ],
+    p.iron
+  );
+  // Landing roundel, large enough to read from any zoom.
+  const disc = (r0: number, r1: number, y: number, mat = p.red) =>
+    deck.turn(
+      0,
+      y,
+      0,
+      16,
+      [
+        [0, r0, mat],
+        [0, r1, mat],
+      ],
+      Math.PI / 16
+    );
+  disc(1.96, 1.78, 0.176, p.chalk);
+  disc(1.78, 0, 0.178, p.red);
   for (const s of sides) {
     deck.caution(0, 0.16, s * 2.24, 4, 0.16, 18);
     deck.lane(s * 2.48, 0.17, 0, 0.14, 3.56);
@@ -162,14 +239,13 @@ function helipad(ctx: BuildingBuilderContext, p: IronbloomPalette) {
       deck.addBox(s * 2.09, 0.24, k * 1.92, 0.16, 0.15, 0.15, p.running);
       deck.addBox(s * 2.07, -0.63, 1.77 * k, 0.12, 1.03, 0.14, p.rim);
     }
-    deck.paint(s * 0.43, 0.18, 0, 0.21, 1.28, p.chalk);
+    deck.paint(s * 0.56, 0.19, 0, 0.32, 1.9, p.chalk);
     deck.rail(s * 2.56, 0.16, 0, 1.9, true);
     deck.addPrism(s * 1.45, 0.32, -1.54, 8, 0.25, 0.34, 0.34, p.bronze);
     arm(part(s < 0 ? 'umbilicalL' : 'umbilicalR', [s * 1.45, 0.55, -1.54], 'liftDeck'), 1.7);
   }
   deck.ladder(-1.61, -1.03, 2.51, 1.17);
-  deck.paint(0, 0.18, 0, 0.69, 0.21, p.chalk);
-  deck.hoop(0, 0.174, 0, 1.69, 0.094, 0.024, p.rim, 8);
+  deck.paint(0, 0.19, 0, 0.8, 0.32, p.chalk);
   const air = part('workAir', [0, 0.19, 0.18], 'liftDeck');
   air.shell(0, 0.21, 0, 0.82, 0.4, 2.46, p.plate, 0.22, 0.08);
   air.shell(0, 0.59, 0.55, 0.64, 0.27, 0.96, p.bronze, 0.12, 0.1, p.rim);
@@ -186,25 +262,26 @@ function helipad(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   }
   b.turn(2.54, 0.2, 0.1, 8, [
     [0, 1, p.steel],
-    [0.26, 1, p.iron],
-    [0.34, 0.74, p.plate],
-    [1.88, 0.74, p.plate],
-    [2.01, 0.76, p.red],
-    [2.31, 0.86, p.steel],
-    [2.43, 1.09, p.iron],
-    [2.55, 0.94, p.steel],
-    [3.09, 1.06, p.lava],
-    [3.21, 1.09, p.steel],
-    [3.35, 0.92, p.plate],
-    [3.35, 0, p.iron],
+    [0.26, 0.96, p.gold],
+    [0.34, 0.76, p.steel],
+    [1.3, 0.68, p.plate],
+    [1.32, 0.76, p.steel],
+    [1.72, 0.74, p.red],
+    [1.76, 0.66, p.steel],
+    [2.24, 0.7, p.plate],
+    [2.46, 1.04, p.steel],
+    [2.58, 0.96, p.chalk],
+    [3.06, 1.08, p.lava],
+    [3.1, 1.22, p.steel],
+    [3.24, 1.22, p.chalk],
+    [3.5, 0.62, p.red],
+    [3.5, 0, p.red],
   ]);
   for (let i = 0; i < 8; i++) {
     const a = Math.PI * i * 0.25 + 0.393;
     b.addBox(2.54 + Math.cos(a), 3.03, 0.1 + Math.sin(a), 0.095, 0.57, 0.074, p.steel);
   }
   b.feed(2.89, 1.06, 1.31, 0.78);
-  b.hoop(2.54, 2.68, 0.1, 1.103, 0.091, 0.06, p.brass, 8);
-  b.addPrism(2.06, 3.74, -0.16, 5, 0.026, 0.047, 0.75, p.iron);
   b.pipe(
     [
       [1.82, 0.22, 1.43],
@@ -217,9 +294,9 @@ function helipad(ctx: BuildingBuilderContext, p: IronbloomPalette) {
     p.bronze
   );
   b.door(2.54, 0.2, 0.84, 0.65, 0.96);
-  b.addBox(3.02, 4.01, -0.12, 0.056, 1.29, 0.066, p.steel);
-  b.addBox(3.02, 4.68, -0.12, 0.118, 0.09, 0.118, p.pilot);
-  const radar = part('radar', [2.3, 3.51, 0.24]);
+  b.addBox(3.14, 4.0, -0.42, 0.06, 1.2, 0.07, p.steel);
+  b.addBox(3.14, 4.62, -0.42, 0.14, 0.11, 0.14, p.pilot);
+  const radar = part('radar', [2.54, 3.7, 0.1]);
   radar.addPrism(0, 0.21, 0, 8, 0.09, 0.26, 0.41, p.steel);
   radar.addPrism(0, 0.48, 0, 10, 0.42, 0.13, 0.24, { ...p.rim, rot: [0.97, 0, 0] });
   return finish();
@@ -238,13 +315,14 @@ function repairbay(ctx: BuildingBuilderContext, p: IronbloomPalette) {
     b.lane(-0.36 + s * 1.18, 0.23, 0.85, 0.14, 3.07);
     b.addBox(-0.36 + s * 0.77, 0.26, 0.85, 0.11, 0.09, 3.08, p.rim);
     b.girder(-0.45, 2.35, 0.58 + s * 1.14, 5.92);
+    for (const x of [-3.18, 2.23]) b.addBeveledBox(x, 2.42, 0.58 + s * 1.14, 0.5, 0.44, 0.46, 0.06, p.red);
     for (const x of [-3.18, 2.23]) b.tower(x, 0.2, 0.58 + s * 1.14, 0.24, 2.11, 4);
   }
   for (let i = 0; i < 6; i++) {
     const x = i < 4 ? i * 1.43 - 2.39 : 2.61;
     const z = i < 4 ? -1.73 : i === 4 ? -0.56 : 1.35;
-    b.addBox(x, 1.96, z, 0.96, 0.12, 0.81, p.steel);
-    b.caution(x, 2.02, z, 0.79, 0.77, 4);
+    b.shell(x, 1.9, z, 1.02, 0.12, 0.9, p.steel, 0.16, 0.04, p.iron);
+    b.hoop(x, 2.03, z, 0.33, 0.09, 0.03, p.chalk, 8);
     const drone = part('droneSlot' + i, [x, 2.21, z]);
     drone.shell(0, -0.12, 0, 0.43, 0.24, 0.7, p.red, 0.086, 0.045);
     drone.addBox(0, 0.04, 0.33, 0.29, 0.12, 0.13, p.arc);
@@ -262,7 +340,8 @@ function repairbay(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   b.window(-2.26, 0.51, 0.28, 0.63, 0.116, 2);
   const crane = part('crane', [-0.36, 2.68, 0.58]);
   for (const s of sides) crane.girder(0.38 * s, 0, 0, 2.86, true);
-  crane.addBox(0, 0.28, 0, 1.08, 0.17, 0.58, p.iron);
+  crane.addBeveledBox(0, 0.32, 0, 1.2, 0.34, 0.94, 0.08, p.red);
+  crane.cog(0, 0.49, 0, 0.36);
   const printer = part('fabPrinter', [0, 0, 0], 'crane');
   printer.line([0, 0.29, 0], [0, -0.77, 0], 0.075, p.steel);
   printer.addPrism(0, -0.76, 0, 8, 0.22, 0.29, 0.32, p.gold);
@@ -282,9 +361,10 @@ function launchpad(ctx: BuildingBuilderContext, p: IronbloomPalette) {
     for (let i = 0; i < 3; i++) b.addBox(s * 1.91, 0.23, 0.28 + i * 0.42, 1.24, 0.08, 0.14, p.iron);
   }
   b.turn(0, 0.2, 0, 12, [
-    [0, 1.59, p.steel],
-    [mount - 0.2, 1.42, p.iron],
-    [mount - 0.2, 1.13, p.plate],
+    [0, 1.66, p.steel],
+    [(mount - 0.2) * 0.35, 1.56, p.steel],
+    [mount - 0.2, 1.42, p.red],
+    [mount - 0.2, 1.13, p.chalk],
     [mount - 0.24, 1.06, p.bronze],
     [mount - 0.24, 0, p.seam],
   ]);
@@ -299,10 +379,39 @@ function launchpad(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   for (const s of sides) {
     b.rail(s * 2.09, 0.204, 1.96, 1.66);
     b.paint(s * 1.85, 0.211, 2.59, 1.12, 0.027, p.steel);
-    b.addBox(s * 0.71, 5.49, -2.42, 0.13, 0.19, 1.48, p.red);
-    b.addBox(s * 0.71, 3.22, -2.42, 0.13, 0.19, 1.48, p.red);
   }
-  b.shell(0, 7.89, -2.47, 1.59, 0.27, 1.51, p.plate);
+  b.courses(
+    0,
+    7.74,
+    -2.47,
+    1.42,
+    1.42,
+    0.12,
+    [
+      [0, 0, p.steel],
+      [0.12, 0.12, p.steel],
+      [0.3, 0.12, p.chalk],
+      [0.42, 0.02, p.red],
+    ],
+    p.red
+  );
+  // Swing decks wrap the lattice in livery colour where a crew would stand.
+  for (const y of [2.62, 5.18])
+    b.courses(
+      0,
+      y,
+      -2.47,
+      1.4,
+      1.4,
+      0.12,
+      [
+        [0, 0, p.steel],
+        [0.06, 0.12, p.steel],
+        [0.44, 0.12, p.red],
+        [0.5, 0.12, p.chalk],
+      ],
+      p.steel
+    );
   b.tower(-2.52, 0.59, -1.64, 0.39, 3.53, 6, p.plate);
   b.hall(-2.52, 0.2, -1.64, 1.13, 0.73, 1.19, p.iron, 0.19);
   b.window(-2.52, 0.52, -1.01, 0.74, 0.26, 3);

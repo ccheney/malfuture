@@ -1,5 +1,6 @@
-import { Foundry } from '../../buildings/ironbloom/foundry.js';
+import { Foundry, type Point } from '../../buildings/ironbloom/foundry.js';
 import { createIronbloomPalette } from '../../buildings/ironbloom/palette.js';
+import { hexToRgb } from '../../palette.js';
 import type { CpuMesh, MaterialDef, ModelFactoryHelpers, ModelPart, Vec3Tuple } from '../../models.js';
 
 export const sides = [-1, 1] as const;
@@ -7,8 +8,34 @@ export const side = (s: number) => (s < 0 ? 'L' : 'R');
 type Station = [z: number, width: number, bottom: number, top: number, roofWidth?: number];
 type Section = [depth: number, radius: number, finish: MaterialDef];
 
+/** Depth, then the width of belly, belt and crown, then their three heights. */
+export type Rib = [z: number, belly: number, belt: number, crown: number, y0: number, y1: number, y2: number];
+/** Finishes from the keel up. The nose falls back to the side colour. */
+interface Plating {
+  belly: MaterialDef;
+  side: MaterialDef;
+  roof: MaterialDef;
+  nose?: MaterialDef;
+}
+
 export class Machine extends Foundry {
-  // Fold a continuous skin over a set of transverse frames, aft to fore.
+  // Skin matching cross-sections, aft to fore, and close both ends. One finish per side of the section.
+  loft(ribs: Vec3Tuple[][], skins: MaterialDef[], tail: MaterialDef, nose: MaterialDef) {
+    const n = skins.length,
+      first = ribs[0],
+      last = ribs[ribs.length - 1];
+    for (let i = 1; i < ribs.length; i++)
+      for (let j = 0; j < n; j++) {
+        const k = (j + 1) % n;
+        this.addQuad(ribs[i - 1][j], ribs[i - 1][k], ribs[i][k], ribs[i][j], skins[j]);
+      }
+    for (let j = 1; j < n - 1; j++) {
+      this.addTriangle(first[0], first[j + 1], first[j], null, null, null, tail);
+      this.addTriangle(last[0], last[j], last[j + 1], null, null, null, nose);
+    }
+  }
+
+  // Four-sided body. Narrow crowns lean the walls inwards.
   hull(x: number, frames: Station[], wall: MaterialDef, roof = wall, nose = wall) {
     const ribs = frames.map(([z, w, b, t, crown = w]): Vec3Tuple[] => [
       [x - w / 2, b, z],
@@ -16,18 +43,42 @@ export class Machine extends Foundry {
       [x + crown / 2, t, z],
       [x - crown / 2, t, z],
     ]);
-    const [a, b, c, d] = ribs[0];
-    this.addQuad(d, c, b, a, wall);
-    for (let i = 1; i < ribs.length; i++) {
-      const back = ribs[i - 1],
-        front = ribs[i];
-      for (let j = 0; j < 4; j++) {
-        const k = (j + 1) % 4;
-        this.addQuad(back[j], back[k], front[k], front[j], j === 2 ? roof : wall);
-      }
-    }
-    const [e, f, g, h] = ribs[ribs.length - 1];
-    this.addQuad(e, f, g, h, nose);
+    this.loft(ribs, [wall, wall, roof, wall], wall, nose);
+  }
+
+  // Six-sided armour: an undercut belly, a wide belt and a sloped shoulder up to the crown.
+  // `lean` slides the crown sideways, for cheeks and pods that hug a hull.
+  armour(x: number, frames: Rib[], { belly, side, roof, nose = side }: Plating, lean = 0) {
+    const ribs = frames.map(([z, a, b, c, y0, y1, y2]): Vec3Tuple[] => [
+      [x - a / 2, y0, z],
+      [x + a / 2, y0, z],
+      [x + b / 2, y1, z],
+      [x + lean + c / 2, y2, z],
+      [x + lean - c / 2, y2, z],
+      [x - b / 2, y1, z],
+    ]);
+    this.loft(ribs, [belly, belly, side, roof, side, belly], side, nose);
+  }
+
+  // Hanging armour plate with clipped lower corners and a chamfered outer face.
+  skirt(s: number, x: number, [z0, z1]: Point, [y0, y1]: Point, mat: MaterialDef, thick = 0.06) {
+    const c = Math.min(0.09, (z1 - z0) * 0.2);
+    this.slab(
+      [
+        [z0, y0 + c],
+        [z0 + c, y0],
+        [z1 - c, y0],
+        [z1, y0 + c],
+        [z1, y1],
+        [z0, y1],
+      ],
+      [0, thick],
+      [0, thick * 0.45],
+      (u, v, w) => [s * (x + w), v, u],
+      mat,
+      null,
+      mat
+    );
   }
 
   // A turned profile along +Z. The final sections can fold back into the bore.
@@ -90,36 +141,61 @@ export class Machine extends Foundry {
     this.turn(x, y, z, 6, [
       [0, r, p.iron],
       [h * 0.59, r * 0.88, p.iron],
-      [h * 0.7, r * 1.16, p.seam],
-      [h * 0.95, r * 1.16, p.copper],
-      [h, r * 0.8, p.rim],
-      [h * 0.88, 0, p.lava],
+      [h * 0.68, r * 1.24, p.seam],
+      [h, r * 1.24, p.gold],
+      [h, r * 0.86, p.gold],
+      [h, 0, p.lava],
     ]);
   }
-  cab(x: number, y: number, z: number, w: number, h: number, d: number) {
-    const p = this.p;
-    this.shell(x, y, z, w, h * 0.55, d, p.red, w * 0.12, w * 0.04);
-    this.shell(x, y + h * 0.52, z, w * 0.93, h * 0.42, d * 0.9, p.seam, w * 0.12, w * 0.065);
-    this.shell(x, y + h * 0.91, z, w * 0.97, h * 0.12, d * 0.92, p.plate, w * 0.12, w * 0.015, p.chalk);
+  // Side-profiled crew cab: raked glass wraps round chamfered pillars under a deep brow.
+  cab(x: number, y: number, z: number, w: number, h: number, d: number, roof = this.p.chalk) {
+    const p = this.p,
+      a = z - d / 2,
+      b = z + d / 2;
+    const glassTop = b - d * 0.24;
+    this.profile(
+      x - w / 2,
+      x + w / 2,
+      [
+        [a, y],
+        [b, y],
+        [b + d * 0.05, y + h * 0.47],
+        [glassTop, y + h * 0.88],
+        [glassTop - d * 0.08, y + h],
+        [a + d * 0.1, y + h],
+        [a, y + h * 0.84],
+      ],
+      [p.red, p.red, p.blue, roof, roof, p.red, p.red],
+      p.red,
+      w * 0.07
+    );
+    this.addBox(x, y + h * 0.95, glassTop + d * 0.02, w * 0.98, h * 0.12, d * 0.24, { ...roof, rot: [0.16, 0, 0] });
+    this.strut([x, y + h * 0.46, b + d * 0.055], [x, y + h * 0.89, glassTop], w * 0.055, 0.03, p.seam);
     for (const s of sides) {
-      const a = x + s * w * 0.031,
-        b = x + s * w * 0.29;
+      // Quarter light behind each front pillar.
+      const u = x + s * (w / 2 + 0.004);
       this.addQuad(
-        [a, y + h * 0.59, z + d * 0.45],
-        [b, y + h * 0.59, z + d * 0.45],
-        [b, y + h * 0.84, z + d * 0.45 - w * 0.039],
-        [a, y + h * 0.84, z + d * 0.45 - w * 0.039],
+        [u, y + h * 0.5, z - d * 0.12],
+        [u, y + h * 0.5, z + d * 0.32],
+        [u, y + h * 0.83, z + d * 0.18],
+        [u, y + h * 0.83, z - d * 0.12],
         p.blue,
-        [0, 0, 1]
+        [s, 0, 0]
       );
     }
-    this.lamps(x, y + h * 0.22, z + d * 0.5, w * 0.53, h * 0.2, p.hot, 3);
-    this.vents(x, y + h * 1.03, z - d * 0.13, w * 0.55, d * 0.33, 3, p.iron);
+    this.lamps(x, y + h * 0.27, b + d * 0.035, w * 0.74, h * 0.19, p.hot, 4);
   }
 }
 
 export function rig(ctx: ModelFactoryHelpers, id: string, radius: number) {
-  const p = createIronbloomPalette(ctx.M);
+  const works = createIronbloomPalette(ctx.M);
+  // A 50 pixel vehicle needs lighter steel than a building to stay clear of its own outline.
+  const p = {
+    ...works,
+    iron: { ...works.iron, color: hexToRgb('#66768f') },
+    plate: { ...works.plate, color: hexToRgb('#94a2b4') },
+    steel: { ...works.steel, color: hexToRgb('#46536a') },
+  };
   const meshes: { name: string; mesh: Machine; pivot: Vec3Tuple; parent: string | null; wheelRadius?: number }[] = [];
   function part(name: string, pivot: Vec3Tuple = [0, 0, 0], parent: string | null = null, wheelRadius?: number) {
     const mesh = new Machine(p);
@@ -159,7 +235,7 @@ export function rig(ctx: ModelFactoryHelpers, id: string, radius: number) {
             [-s, 0, 0]
           );
         }
-        const mid = tire ? 0.66 : 0.86;
+        const mid = tire ? 0.68 : 0.86;
         hub.addQuad(onRim(i, 1), onRim(j, 1), onRim(j, mid, 0.013), onRim(i, mid, 0.013), tire ? p.seam : p.plate, [
           s,
           0,
@@ -168,14 +244,14 @@ export function rig(ctx: ModelFactoryHelpers, id: string, radius: number) {
         hub.addQuad(
           onRim(i, mid, 0.013),
           onRim(j, mid, 0.013),
-          onRim(j, 0.34, 0.024),
-          onRim(i, 0.34, 0.024),
+          onRim(j, 0.42, 0.024),
+          onRim(i, 0.42, 0.024),
           i % 2 ? p.steel : p.iron,
           [s, 0, 0]
         );
         hub.addTriangle(
-          onRim(i, 0.34, 0.024),
-          onRim(j, 0.34, 0.024),
+          onRim(i, 0.42, 0.024),
+          onRim(j, 0.42, 0.024),
           [face + s * 0.025, 0, 0],
           null,
           null,
@@ -191,53 +267,64 @@ export function rig(ctx: ModelFactoryHelpers, id: string, radius: number) {
     for (const z of zs) axle(x, r, z, w, r, true);
   }
 
-  // Belts wrap up over the leading wheel, with individual return shoes on the rake.
-  function tracks(x: number, z: number, w: number, h: number, d: number, n = 3) {
+  // A belt with raised shoes round both idlers. Fenders cover the return run, bare runs show it.
+  function tracks(x: number, z: number, w: number, h: number, d: number, n = 3, fender = true) {
     const a = z - d / 2,
       b = z + d / 2;
+    const belt: Point[] = [
+      [a + h * 0.44, 0],
+      [b - h * 0.6, 0],
+      [b - h * 0.1, h * 0.38],
+      [b, h * 0.66],
+      [b - h * 0.24, h],
+      [a + h * 0.22, h],
+      [a, h * 0.72],
+      [a + h * 0.08, h * 0.38],
+    ];
     for (const s of sides) {
-      body.hull(
-        s * x,
-        [
-          [a, w, h * 0.44, h * 0.68],
-          [a + h * 0.43, w, 0, h - 0.003],
-          [b - h * 0.58, w, 0, h - 0.003],
-          [b, w, h * 0.5, h * 0.74],
-        ],
-        p.black,
-        p.steel,
-        p.seam
-      );
-      for (let i = 0; i < 3; i++) {
-        const v = 0.531 + i * 0.093;
-        body.addBox(s * x, h * v, b + 0.002, w * 1.03, h * 0.066, 0.018, p.iron);
+      const at = s * x;
+      body.profile(at - w / 2, at + w / 2, belt, p.black, p.seam);
+      for (let i = 1; i < belt.length; i++) {
+        const [z0, y0] = belt[i],
+          [z1, y1] = belt[(i + 1) % belt.length];
+        if (fender && y0 === y1) continue;
+        const run = Math.hypot(z1 - z0, y1 - y0),
+          shoes = Math.max(1, Math.round(run / (h * 0.3)));
+        // The outline runs front to back along the top, so its outside lies to the right of travel.
+        const oy = ((z0 - z1) / run) * 0.014,
+          oz = ((y1 - y0) / run) * 0.014;
+        for (let k = 0; k < shoes; k++) {
+          const t0 = (k + 0.2) / shoes,
+            t1 = (k + 0.8) / shoes;
+          const row = (t: number, u: number): Vec3Tuple => [
+            at + (u * w) / 2,
+            y0 + (y1 - y0) * t + oy,
+            z0 + (z1 - z0) * t + oz,
+          ];
+          body.addQuad(row(t0, -1), row(t0, 1), row(t1, 1), row(t1, -1), p.iron, [0, oy, oz]);
+        }
       }
-      // Segmented mudguard, offset flange and contrasting maintenance hatch.
-      body.hull(
-        s * x,
-        [
-          [a + h * 0.12, w * 1.14, h * 0.79, h * 0.96],
-          [a + h * 0.44, w * 1.14, h * 0.87, h * 1.14, w],
-          [b - h * 0.55, w * 1.14, h * 0.87, h * 1.14, w],
-          [b - h * 0.13, w * 1.14, h * 0.84, h * 0.93],
-        ],
-        p.steel,
-        p.red,
-        p.plate
-      );
-      body.vents(s * x, h * 1.14, z - d * 0.2, w * 0.76, d * 0.21, 4);
-      body.chevron(s * x, h * 1.14, z + d * 0.2, w * 0.76, d * 0.1);
+      if (fender)
+        body.profile(
+          at - w * 0.58,
+          at + w * 0.58,
+          [
+            [a - h * 0.06, h * 0.74],
+            [a + h * 0.18, h * 1.03],
+            [b - h * 0.3, h * 1.03],
+            [b + h * 0.08, h * 0.64],
+            [b + h * 0.13, h * 0.76],
+            [b - h * 0.24, h * 1.17],
+            [a + h * 0.12, h * 1.17],
+            [a - h * 0.13, h * 0.84],
+          ],
+          p.red,
+          p.red
+        );
     }
-    const end = d / 2 - h * 0.65;
+    const end = d / 2 - h * 0.62;
     for (let i = 0; i < n; i++)
-      axle(
-        x,
-        h * 0.45,
-        z + end * ((2 * i) / (n - 1) - 1),
-        w - 0.006,
-        Math.min(h * 0.378, (end / (n - 1)) * 0.96),
-        false
-      );
+      axle(x, h * 0.45, z + end * ((2 * i) / (n - 1) - 1), w - 0.006, Math.min(h * 0.4, (end / (n - 1)) * 0.96), false);
   }
 
   function finish(feedPath?: [Vec3Tuple, Vec3Tuple, Vec3Tuple]) {

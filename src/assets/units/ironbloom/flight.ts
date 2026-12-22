@@ -107,18 +107,17 @@ export function hind(ctx: ModelFactoryHelpers) {
       p.red,
       p.chalk
     );
-    body.hull(
-      s * 0.417,
-      [
-        [0.107, 0.229, 0.206, 0.39],
-        [0.212, 0.257, 0.195, 0.394, 0.212],
-        [0.579, 0.18, 0.252, 0.364],
-      ],
-      p.steel,
-      p.red,
-      p.plate
-    );
-    body.lamps(0.417 * s, 0.307, 0.579, 0.151, 0.083, p.hot);
+    // Rocket drums slung under the stub wings.
+    body.drum(s * 0.43, 0.29, 0, 8, [
+      [-0.14, 0, p.seam],
+      [-0.1, 0.12, p.steel],
+      [0.08, 0.15, p.red],
+      [0.44, 0.15, p.red],
+      [0.52, 0.15, p.chalk],
+      [0.54, 0.11, p.chalk],
+      [0.46, 0.08, p.seam],
+      [0.54, 0, p.hot],
+    ]);
     body.strut([s * 0.216, 0.297, -0.227], [s * 0.279, 0.126, -0.31], 0.065, 0.071, p.iron);
     body.addBox(0.279 * s, 0.124, -0.273, 0.093, 0.049, 0.484, p.seam);
   }
@@ -126,21 +125,22 @@ export function hind(ctx: ModelFactoryHelpers) {
   turret.hull(
     0,
     [
-      [-0.157, 0.157, -0.067, 0.057],
-      [0.041, 0.246, -0.087, 0.127],
-      [0.161, 0.168, -0.074, 0.077],
+      [-0.157, 0.2, -0.067, 0.057],
+      [0.041, 0.32, -0.1, 0.127],
+      [0.161, 0.24, -0.09, 0.077],
     ],
     p.steel,
     p.plate
   );
   const barrel = part('barrel', [0, 0, 0.102], 'turret');
   for (const s of sides) {
-    barrel.drum(0.057 * s, 0, 0, 6, [
-      [0, 0.05, p.iron],
-      [0.203, 0.045, p.plate],
-      [0.232, 0.052, p.gold],
-      [0.326, 0.054, p.seam],
-      [0.326, 0, p.black],
+    barrel.drum(0.078 * s, 0, 0, 6, [
+      [0, 0.07, p.iron],
+      [0.26, 0.058, p.plate],
+      [0.28, 0.078, p.gold],
+      [0.42, 0.078, p.gold],
+      [0.42, 0.045, p.seam],
+      [0.36, 0, p.black],
     ]);
   }
   return finish();
