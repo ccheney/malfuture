@@ -2,7 +2,9 @@ import {
   canopy,
   crown,
   fairing,
+  glasshouse,
   hoop,
+  hull,
   lathe,
   lens,
   MeshBuilder,
@@ -14,6 +16,7 @@ import {
   sides,
   spar,
   wake,
+  yacht,
   type Craft,
   type Forge,
   type Mat,
@@ -25,19 +28,32 @@ function hold({ P, body, part }: Craft, scrap: boolean) {
     body,
     0,
     -0.336,
-    0.123,
+    0.14,
     [
-      [0.21, 0.762, 0.855],
-      [0.452, 0.902, 0.958, P.navyDeep],
-      [0.679, 0.964, 1.021, P.pearl],
-      [0.722, 0.989, 1.046, P.gold],
-      [0.722, 0.827, 0.914, P.gold],
-      [0.704, 0.806, 0.891, P.factionPanel],
+      [0.21, 0.74, 0.83],
+      [0.4, 0.9, 0.96, P.navyDeep],
+      [0.66, 1, 1.05, scrap ? P.factionPanel : P.navy],
+      [0.69, 1.03, 1.08, P.gold],
+      [0.76, 1.03, 1.08, P.gold],
+      [0.76, 0.84, 0.92, P.gold],
+      [0.7, 0.806, 0.891, P.goldDeep],
       [0.445, 0.717, 0.786, P.navySlate],
       [0.443, 0.697, 0.76, P.navyDeep],
     ],
     P.navyDeep
   );
+  // White ribs brace the tailgate. They lean out with the bin and taper into the keel.
+  const rib = new MeshBuilder();
+  spar(
+    rib,
+    [
+      [0.3, 0, 0.41, 0.1, 0.05],
+      [0.42, 0, 0.45, 0.12, 0.09],
+      [0.7, 0, 0.5, 0.1, 0.09],
+    ],
+    P.pearlBright
+  );
+  for (const x of [-0.24, 0.24]) body.merge(rib, x, 0, -0.366, 0, Math.PI);
   const cargo = part('cargo', [0, 0.447, -0.336]);
   const milky: Mat = { ...P.pearlBright, emissive: 0.2, color: [0.84, 0.95, 1] };
   const glass: Mat = { ...milky, color: [1, 1, 1], emissive: 0.48 };
@@ -76,36 +92,34 @@ function assayRig(make: Forge) {
     { body, P, part, finish } = rig;
   runners(rig, 0.55, 0.191, -0.793, 0.838, 0.583, 0.024);
   hold(rig, false);
-  fairing(
+  hull(
     body,
     0,
     [
-      [0.02, 0.49, 0.193, 0.462],
-      [0.456, 0.536, 0.153, 0.475],
-      [0.757, 0.442, 0.285, 0.384],
+      [0.02, 0.5, 0.19, 0.3, 0.42, 0.46],
+      [0.46, 0.54, 0.15, 0.29, 0.42, 0.47],
+      [0.76, 0.44, 0.27, 0.32, 0.37, 0.39],
     ],
-    P.navySlate,
-    P.factionPanel,
-    P.navyDeep
+    yacht(P, P.navySlate, P.navy),
+    0.7
   );
   for (const s of sides) {
-    // Twin gilded intake arches shield the rollers without covering their teeth.
-    fairing(
+    // Twin intake arches shield the rollers. The bridge rides on the left one, a survey dome on the right.
+    hull(
       body,
       s * 0.433,
       [
-        [0.082, 0.091, 0.353, 0.593],
-        [0.247, 0.131, 0.333, 0.791],
-        [0.431, 0.152, 0.281, 0.846],
-        [0.661, 0.111, 0.362, 0.705],
-        [0.87, 0.072, 0.286, 0.412],
+        [0.08, 0.09, 0.36, 0.43, 0.56, 0.6],
+        [0.25, 0.14, 0.33, 0.45, 0.72, 0.78],
+        [0.44, 0.16, 0.28, 0.42, 0.75, 0.81],
+        [0.67, 0.12, 0.35, 0.42, 0.62, 0.67],
+        [0.89, 0.06, 0.29, 0.32, 0.38, 0.4],
       ],
-      P.pearlBright,
-      P.factionPanel,
-      P.navy,
-      P.gold
+      { deck: P.pearlBright, shoulder: P.gold, side: P.factionPanel, keel: P.navy },
+      0.62
     );
-    canopy(body, P, s * 0.438, 0.738, 0.279, 0.56, 0.084, 0.115);
+    if (s < 0) canopy(body, P, s * 0.433, 0.72, 0.16, 0.76, 0.13, 0.23);
+    else crown(body, P, 0.8, 0.36, 0.115, s * 0.433);
     const mill = part('crusher' + side(s), [s * 0.189, 0.552, 0.669]);
     lens(mill, 0, 0, 8, [
       [-0.244, 0.141],
@@ -177,17 +191,16 @@ function liquidator(make: Forge) {
     { P, body, part, finish } = rig;
   runners(rig, 0.565, 0.203, -0.914, 0.93, 0.625, -0.053);
   hold(rig, true);
-  fairing(
+  hull(
     body,
     0,
     [
-      [0.063, 0.515, 0.218, 0.415],
-      [0.469, 0.591, 0.145, 0.551],
-      [0.822, 0.421, 0.161, 0.365],
+      [0.06, 0.52, 0.21, 0.3, 0.38, 0.42],
+      [0.47, 0.59, 0.15, 0.31, 0.5, 0.55],
+      [0.83, 0.42, 0.17, 0.26, 0.34, 0.37],
     ],
-    P.pearl,
-    P.silverPearl,
-    P.navy
+    yacht(P, P.navySlate, P.silverPearl),
+    0.72
   );
   // Offset jib leaves a clear path from the magnet to the bin.
   lathe(body, 0.392, 0.394, 8, [
@@ -195,36 +208,33 @@ function liquidator(make: Forge) {
     [0.601, 0.207, P.navy],
     [0.645, 0.175, P.gold],
   ]);
-  canopy(body, P, -0.237, 0.511, 0.148, 0.726, 0.182, 0.199);
+  canopy(body, P, -0.25, 0.49, 0.12, 0.82, 0.215, 0.27);
   const crane = part('crane', [0.392, 0.626, 0.395]);
   // The crane turns on the front turntable. A high suspended magnet feeds a
   // low pair of outward hinging jaws, leaving clearance over the bin.
   spar(
     crane,
     [
-      [-0.06, 0, 0, 0.293, 0.361],
-      [0.217, 0, -0.045, 0.263, 0.271],
-      [0.545, 0, 0.044, 0.192, 0.221, P.pearl],
-      [0.659, 0, 0.133, 0.159, 0.187, P.factionPanel],
+      [-0.06, 0, 0, 0.32, 0.38],
+      [0.217, 0, -0.045, 0.27, 0.28, P.gold],
+      [0.545, 0, 0.044, 0.2, 0.23, P.pearlBright],
+      [0.659, 0, 0.133, 0.17, 0.2, P.gold],
     ],
-    P.navy,
-    P.gold
+    P.navy
   );
-  fairing(
+  hull(
     crane,
     0,
     [
-      [-0.162, 0.126, 0.145, 0.316],
-      [-0.035, 0.153, 0.256, 0.569],
-      [0.16, 0.107, 0.451, 0.688, 0],
-      [0.52, 0.104, 0.514, 0.652, -0.162],
-      [0.679, 0.123, 0.482, 0.649, -0.332],
-      [0.803, 0.079, 0.435, 0.593, -0.435],
+      [-0.19, 0.1, 0.17, 0.22, 0.3, 0.33],
+      [-0.03, 0.15, 0.26, 0.38, 0.53, 0.59],
+      [0.17, 0.13, 0.44, 0.53, 0.65, 0.71],
+      [0.52, 0.12, 0.49, 0.56, 0.64, 0.68, -0.162],
+      [0.68, 0.14, 0.46, 0.54, 0.63, 0.67, -0.332],
+      [0.82, 0.07, 0.43, 0.48, 0.56, 0.59, -0.45],
     ],
-    P.factionPanel,
-    P.pearl,
-    P.gold,
-    P.gold
+    yacht(P, P.factionPanel, P.pearlBright),
+    0.62
   );
   // Lift cables and slung electromagnetic head.
   for (const s of sides) {
@@ -269,63 +279,68 @@ function charter(make: Forge) {
   const rig = make('mcv', 1.05),
     { body, P, part, finish } = rig;
   runners(rig, 0.636, 0.241, -0.994, 0.969, 0.615, -0.078);
-  fairing(
+  hull(
     body,
     0,
     [
-      [-1.02, 0.462, 0.321, 0.569],
-      [-0.692, 0.651, 0.221, 0.624],
-      [0.483, 0.606, 0.183, 0.606],
-      [1.053, 0.274, 0.257, 0.411],
+      [-1.0, 0.46, 0.32, 0.4, 0.53, 0.57],
+      [-0.68, 0.64, 0.22, 0.36, 0.57, 0.62],
+      [0.48, 0.6, 0.19, 0.35, 0.54, 0.6],
+      [0.84, 0.44, 0.23, 0.34, 0.46, 0.5],
+      [1.08, 0.2, 0.3, 0.36, 0.39, 0.41],
     ],
-    P.pearl,
-    P.silverPearl,
-    P.navy,
-    P.factionPanel
+    yacht(P, P.navySlate),
+    0.72
   );
-  canopy(body, P, 0, 0.49, 0.302, 0.939, 0.329, 0.242);
-  // The Citadel's gilded ribs are folded around its travelling command tower.
-  shell(body, 0, -0.221, 0.156, [
-    [0.476, 1.016, 1.225],
-    [0.687, 1.054, 1.146, P.factionPanel],
-    [0.771, 0.867, 1.041, P.gold],
-    [0.926, 0.789, 0.853, P.pearl],
-    [0.991, 0.707, 0.787, P.navy],
-    [1.051, 0.565, 0.649, P.pearlBright],
+  canopy(body, P, 0, 0.48, 0.28, 1.0, 0.33, 0.29);
+  // The Citadel travels folded. Its terraces are stacked under a glass drum, with the ribs drawn in.
+  shell(body, 0, -0.221, 0.2, [
+    [0.476, 1.03, 1.24],
+    [0.65, 1.08, 1.17, P.factionPanel],
+    [0.69, 1.09, 1.18, P.gold],
+    [0.73, 1.02, 1.12, P.gold],
+    [0.73, 0.9, 1.0, P.navy],
+    [0.9, 0.82, 0.88, P.pearlBright],
+    [0.94, 0.84, 0.9, P.gold],
+    [0.97, 0.78, 0.84, P.pearlBright],
   ]);
+  glasshouse(
+    body,
+    [0, 0.96, -0.22],
+    [0.36, 0.25],
+    { ribs: 6, rows: 2, open: 0.42, width: 0.13 },
+    (row) => (row ? P.solarisGlow : P.solarisSoft),
+    P.gold
+  );
   for (const s of sides) {
     for (const t of sides) {
-      const z = t * 0.396 - 0.227;
+      const z = t * 0.42 - 0.227;
       spar(
         body,
         [
-          [0.462, s * 0.527, z, 0.183, 0.241],
-          [0.788, s * 0.501, z, 0.136, 0.205],
-          [0.972, s * 0.391, z - t * 0.041, 0.115, 0.153, P.gold],
-          [1.209, s * 0.266, z - t * 0.214, 0.077, 0.091, P.gold],
+          [0.46, s * 0.55, z, 0.19, 0.25],
+          [0.78, s * 0.52, z, 0.15, 0.21],
+          [1.0, s * 0.42, z - t * 0.05, 0.12, 0.16, P.gold],
+          [1.24, s * 0.29, z - t * 0.2, 0.08, 0.09, P.gold],
         ],
-        P.factionGold,
-        P.goldDeep
+        P.factionPanel,
+        P.gold
       );
-      body.addBox(s * 0.503, 0.813, z, 0.083, 0.033, 0.215, P.solarisGlow);
     }
-    fairing(
+    // Folded terrace wings lie along each flank.
+    hull(
       body,
-      s * 0.5,
+      s * 0.6,
       [
-        [-0.97, 0.073, 0.453, 0.558],
-        [-0.862, 0.081, 0.523, 0.852],
-        [-0.581, 0.089, 0.613, 0.923],
-        [0.112, 0.076, 0.601, 0.868],
-        [0.452, 0.056, 0.482, 0.627],
+        [-0.95, 0.05, 0.46, 0.5, 0.56, 0.58],
+        [-0.72, 0.09, 0.5, 0.6, 0.76, 0.81],
+        [0.18, 0.08, 0.5, 0.58, 0.7, 0.75],
+        [0.5, 0.04, 0.46, 0.5, 0.56, 0.58],
       ],
-      P.pearlBright,
-      P.factionPanel,
-      P.navy,
-      P.gold
+      yacht(P, P.pearlBright),
+      0.56
     );
   }
-  crown(body, P, 1.047, -0.22, 0.263);
   const ring = part('ring', [0, 1.287, -0.221]);
   hoop(ring, 0.295, 0.061, 0.063, P.gold, 0, 0, 14);
   const clasp = new MeshBuilder();

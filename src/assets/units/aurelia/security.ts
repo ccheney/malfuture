@@ -111,12 +111,12 @@ function cuirass(suit: MeshBuilder, P: Paint, heft: number) {
 function pauldron(suit: MeshBuilder, P: Paint, s: number, size: number, mat: Mat, x = 0.224, y = 0.196) {
   const shield = plate(
     [
-      [-0.086, 0.13],
-      [0.066, 0.146],
-      [0.118, 0.062],
-      [0.118, -0.062],
-      [0.066, -0.138],
-      [-0.086, -0.12],
+      [-s * 0.086, 0.13],
+      [s * 0.066, 0.146],
+      [s * 0.118, 0.062],
+      [s * 0.118, -0.062],
+      [s * 0.066, -0.138],
+      [-s * 0.086, -0.12],
     ],
     0.094,
     0.03,
@@ -124,7 +124,7 @@ function pauldron(suit: MeshBuilder, P: Paint, s: number, size: number, mat: Mat
     P.gold
   );
   const tilted = new MeshBuilder();
-  tilted.merge(shield, { rot: [-Math.PI / 2, 0, 0], scale: [s * size, size, size] });
+  tilted.merge(shield, { rot: [-Math.PI / 2, 0, 0], scale: [size, size, size] });
   suit.merge(tilted, { pos: [s * x, y, 0], rot: [0, 0, -s * 0.38] });
 }
 

@@ -7,7 +7,7 @@ import { skin, soften } from '../../buildings/aurelia/sculpt.js';
 
 export { MeshBuilder, sides };
 export { hoop, lathe, radial, shell } from '../../buildings/aurelia/architecture.js';
-export { bone, plate, skin } from '../../buildings/aurelia/sculpt.js';
+export { bone, glasshouse, plate, skin } from '../../buildings/aurelia/sculpt.js';
 export type { Mat, V };
 
 export function workshop(ctx: ModelFactoryHelpers) {
@@ -181,8 +181,8 @@ export function bearing(m: MeshBuilder, P: Paint, y: number, r: number, z = 0) {
   ]);
 }
 
-export function crown(m: MeshBuilder, P: Paint, y: number, z: number, r: number) {
-  lathe(m, 0, z, 8, [
+export function crown(m: MeshBuilder, P: Paint, y: number, z: number, r: number, x = 0) {
+  lathe(m, x, z, 8, [
     [y - 0.04, r],
     [y + 0.01, r, P.goldDeep],
     [y + 0.026, r * 0.9, P.gold],
@@ -191,7 +191,7 @@ export function crown(m: MeshBuilder, P: Paint, y: number, z: number, r: number)
   ]);
 }
 
-/** Translucent-looking canopy with a wide graded reflection on its upper panels. */
+/** Yacht glazing: a dark fairing behind, a gilded hoop, tinted side glass and one bright raked windshield. */
 export function canopy(
   m: MeshBuilder,
   P: Paint,
@@ -203,32 +203,58 @@ export function canopy(
   h: number
 ) {
   const z = front - back;
-  fairing(
-    m,
-    x,
-    [
-      [back, w * 0.57, y, y + h * 0.41],
-      [back + z * 0.28, w * 0.98, y, y + h * 0.98],
-      [back + z * 0.56, w, y, y + h * 0.89, 0, P.solarisSoft],
-      [front, w * 0.46, y - h * 0.23, y + h * 0.13],
-    ],
-    P.navy,
-    P.navySlate,
-    P.goldDeep
-  );
-  for (const s of sides) {
-    m.addQuad(
-      [x + s * w * 0.63, y + h * 0.89 + 0.004, back + z * 0.56],
-      [x + s * w * 0.44, y + h * 0.89 + 0.004, back + z * 0.56],
-      [x + s * w * 0.2, y + h * 0.13 + 0.004, front],
-      [x + s * w * 0.29, y + h * 0.13 + 0.004, front],
-      P.solarisGlow,
-      [0, 1, 0]
-    );
-  }
+  const rows: [t: number, width: number, top: number, sill: number][] = [
+    [0, 0.5, 0.34, 0],
+    [0.27, 0.95, 0.95, 0],
+    [0.36, 1, 1, 0],
+    [0.6, 0.98, 0.88, 0],
+    [1, 0.46, 0.1, -0.24],
+  ];
+  const loops = rows.map(([t, k, top, sill]): V[] => {
+    const at = back + z * t,
+      roof = y + h * top,
+      low = y + h * sill,
+      mid = low + (roof - low) * 0.45;
+    return [
+      [x - w * k * 0.92, low, at],
+      [x + w * k * 0.92, low, at],
+      [x + w * k, mid, at],
+      [x + w * k * 0.58, roof, at],
+      [x - w * k * 0.58, roof, at],
+      [x - w * k, mid, at],
+    ];
+  });
+  skin(m, loops, (band, i) => {
+    if (i < 1) return P.goldDeep;
+    if (band < 2) return band ? P.gold : P.navy;
+    if (i === 1 || i === 5) return P.navy;
+    return band === 3 ? P.solarisGlow : P.solarisSoft;
+  });
 }
 
-/** Side-mounted gravity drives. The undercut along the shoe exposes a continuous light band. */
+/** Aft-facing drive. A flared gold bell wraps a lit throat, and the cowl carries the team colour forward. */
+export function thruster(m: MeshBuilder, P: Paint, [x, y, z]: V, r: number, length: number, cowl: Mat, n = 10) {
+  const jet = new MeshBuilder();
+  lathe(jet, 0, 0, n, [
+    [-length * 1.12, r * 0.1],
+    [-length * 0.96, r * 0.52, P.gold],
+    [-length * 0.54, r * 0.94, cowl],
+    [-r * 0.36, r, cowl],
+    [-r * 0.28, r * 1.13, P.gold],
+    [r * 0.24, r * 1.06, P.gold],
+    [r * 0.24, r * 0.82, P.goldDeep],
+    [-r * 0.1, r * 0.7, P.navyDeep],
+    [-r * 0.09, r * 0.66, P.solarisGlow],
+  ]);
+  m.merge(jet, x, y, z, -Math.PI / 2);
+}
+
+/** The house livery: white topsides over a navy keel, with a gilded sheer line from bow to stern. */
+export function yacht(P: Paint, deck: Mat = P.pearlBright, side: Mat = P.pearl): Livery {
+  return { deck, shoulder: P.gold, side, keel: P.navy };
+}
+
+/** Side-mounted gravity drives. The undercut along each pontoon exposes a continuous band of light. */
 export function runners(
   { body: m, P }: Craft,
   x: number,
@@ -246,33 +272,30 @@ export function runners(
       m,
       q,
       [
-        [back + 0.03 * z, 0.61 * w, 0.21, 0.335],
-        [back + 0.24 * z, 0.94 * w, 0.13, 0.357, dx * 0.11],
-        [back + 0.73 * z, 0.92 * w, 0.13, 0.333, dx * 0.69],
-        [front - 0.052 * z, 0.46 * w, 0.24, 0.33, dx],
+        [back + 0.1 * z, 0.61 * w, 0.17, 0.32],
+        [back + 0.24 * z, 0.96 * w, 0.13, 0.34, dx * 0.11],
+        [back + 0.73 * z, 0.88 * w, 0.13, 0.33, dx * 0.69],
+        [front - 0.07 * z, 0.4 * w, 0.24, 0.33, dx],
       ],
       P.navy,
       P.solarisSoft,
       P.navyDeep
     );
-    fairing(
+    hull(
       m,
       q,
       [
-        [back, 0.68 * w, 0.263, height - 0.105],
-        [back + 0.17 * z, w, 0.218, height, dx * 0.03, P.factionPanel],
-        [back + 0.51 * z, w * 0.91, 0.236, height - 0.035, dx * 0.42],
-        [back + 0.88 * z, w * 0.83, 0.253, height - 0.087, dx * 0.91],
-        [front, 0.37 * w, 0.278, 0.358, dx, P.gold],
+        [back + 0.06 * z, 0.7 * w, 0.24, 0.31, height - 0.13, height - 0.08],
+        [back + 0.22 * z, w, 0.21, 0.29, height - 0.07, height - 0.02, dx * 0.05],
+        [back + 0.55 * z, 0.96 * w, 0.22, 0.3, height - 0.1, height - 0.055, dx * 0.42],
+        [back + 0.87 * z, 0.72 * w, 0.25, 0.31, height - 0.18, height - 0.145, dx * 0.9],
+        [front, 0.14 * w, 0.3, 0.32, 0.34, 0.35, dx],
       ],
-      P.pearl,
-      P.silverPearl,
-      P.navy,
-      P.factionGold
+      yacht(P),
+      0.64
     );
-    // Recessed thrust grille at the stern and a matching nose lamp.
-    m.addBox(q, height * 0.5 + 0.08, back, w * 0.84, 0.053, 0.027, P.solarisGlow);
-    m.addBox(q + dx, 0.32, front, w * 0.41, 0.026, 0.018, P.solarisGlow);
+    thruster(m, P, [q, height - 0.13, back + 0.02], w * 0.92, z * 0.3, P.factionPanel);
+    m.addBox(q + dx, 0.326, front - 0.012, w * 0.24, 0.034, 0.05, P.solarisGlow);
   }
 }
 
