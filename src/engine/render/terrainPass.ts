@@ -130,13 +130,13 @@ const groundCover: Record<string, readonly [number, number, number, number]> = {
 // Growth in shade, in the open and in full sun. Each set keeps the hue of its own landscape, and stays
 // duller than the trees and hulls that stand on it.
 const turfTones: Record<string, Float32Array> = {
-  arid: new Float32Array([0.42, 0.39, 0.24, 0.6, 0.5, 0.3, 0.74, 0.62, 0.4]),
-  volcanic: new Float32Array([0.38, 0.26, 0.21, 0.54, 0.36, 0.23, 0.7, 0.47, 0.27]),
-  coastal: new Float32Array([0.27, 0.44, 0.32, 0.45, 0.57, 0.34, 0.69, 0.69, 0.42]),
-  highland: new Float32Array([0.25, 0.41, 0.29, 0.4, 0.54, 0.31, 0.6, 0.66, 0.36]),
-  marsh: new Float32Array([0.23, 0.37, 0.27, 0.37, 0.5, 0.29, 0.55, 0.59, 0.31]),
-  urban_scrub: new Float32Array([0.29, 0.38, 0.3, 0.44, 0.5, 0.34, 0.62, 0.61, 0.38]),
-  solarpunk_garden: new Float32Array([0.25, 0.48, 0.28, 0.43, 0.63, 0.29, 0.64, 0.76, 0.36]),
+  arid: new Float32Array([0.39, 0.36, 0.23, 0.53, 0.45, 0.28, 0.63, 0.53, 0.35]),
+  volcanic: new Float32Array([0.38, 0.26, 0.21, 0.5, 0.34, 0.23, 0.61, 0.42, 0.26]),
+  coastal: new Float32Array([0.27, 0.44, 0.32, 0.42, 0.53, 0.33, 0.59, 0.61, 0.39]),
+  highland: new Float32Array([0.25, 0.41, 0.29, 0.38, 0.51, 0.31, 0.53, 0.6, 0.35]),
+  marsh: new Float32Array([0.23, 0.37, 0.27, 0.35, 0.47, 0.29, 0.48, 0.54, 0.31]),
+  urban_scrub: new Float32Array([0.29, 0.38, 0.3, 0.41, 0.47, 0.33, 0.53, 0.54, 0.36]),
+  solarpunk_garden: new Float32Array([0.25, 0.48, 0.28, 0.4, 0.58, 0.3, 0.56, 0.68, 0.36]),
 };
 
 export const terrainPassMethods = {
