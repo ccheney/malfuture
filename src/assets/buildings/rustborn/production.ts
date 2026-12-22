@@ -180,35 +180,28 @@ function buildDroidBay(ctx: BuildingBuilderContext, P: RustbornPalette) {
 
 function buildHelipad(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { part, body, finish } = workshop(ctx, P, 'helipad', 4, 3);
-  body.hull(2.63, 0.2, -1.85, 1.41, 1.42, 1.44, 0.14, P.corrugatedTin);
-  body.tower(2.63, 1.62, -1.85, 1.19, 1.19, 1.09, 1);
+  // Control loft: a glazed cab under a striped big top, reached by one long stair.
+  body.hull(2.63, 0.2, -1.85, 1.5, 1.42, 1.5, 0.2, P.corrugatedTin);
+  body.tower(2.63, 1.62, -1.85, 1.24, 1.24, 1.09, 1, 0.11);
   body.stairs(3.22, 0.2, -0.15, 0.71, 1.59, 2.31);
-  body.hull(2.63, 2.68, -1.85, 2.17, 0.22, 1.96, 0.25, P.zinc);
-  body.rail(2.63, 2.91, -0.96, 1.91);
-  body.hull(2.63, 2.89, -1.85, 1.48, 0.95, 1.27, 0.18, P.sootIron, -0.19);
-  for (let i = 0; i < 4; i++) {
-    const glass = new Scrap(P);
-    glass.grille(0, 0, 0, 1.28, 0.719, 3, P.weldArc);
-    const a = (i * turn) / 4,
-      r = i % 2 ? 0.89 : 0.784;
-    body.merge(glass, 2.63 + Math.sin(a) * r, 3.376, -1.85 + Math.cos(a) * r, -0.15, a);
-  }
-  body.hull(2.63, 3.81, -1.85, 2.11, 0.18, 1.88, 0.16, P.zinc);
-  body.tower(3, 4, -2.19, 0.39, 0.06, 0.883, 2, 0.04);
+  body.hull(2.63, 2.68, -1.85, 2.3, 0.22, 2.02, 0.3, P.zinc, 0, P.ochre);
+  body.hull(2.63, 2.89, -1.85, 1.62, 0.86, 1.4, 0.2, P.weldArc, -0.12);
+  body.around(4, (m) => m.addBox(0, 3.32, 0.84, 0.16, 0.86, 0.16, P.rustPlate), 2.63, 0, -1.85, turn / 8);
+  body.tent(2.63, 3.94, -1.85, 2.3, 0.78);
   const radar = part('radar', [2.21, 3.97, -1.63]);
-  radar.addCylinder(0, 0.161, 0, 0.063, 0.13, 0.32, 6, P.scrapIron);
-  radar.addCylinder(0, 0.396, 0, 0.361, 0.088, 0.26, 9, { ...P.zinc, axis: 'z', rot: [-0.51, 0, 0] });
-  radar.rod([0, 0.4, 0], [0, 0.62, 0.49], 0.039);
+  radar.addCylinder(0, 0.36, 0, 0.07, 0.1, 0.72, 6, P.scrapIron);
+  radar.addCylinder(0, 0.72, 0, 0.42, 0.12, 0.28, 10, { ...P.chalkStencil, axis: 'z', rot: [-0.51, 0, 0] });
+  // Landing ring around the lift well.
   body.plate(0, 0.227, 0.35, 3.51, 3.51, P.sootIron);
+  body.hoop(0, 0.24, 0.35, 2.1, 2.42, 16, P.ochre);
   const deck = part('liftDeck', [0, 0.69, 0.35]);
-  deck.addBox(0, 0, 0, 3.07, 0.22, 3.07, P.zinc);
+  deck.hull(0, -0.11, 0, 3.4, 0.22, 3.4, 0.98, P.zinc, 0, P.asphalt);
+  deck.hoop(0, 0.118, 0, 1.24, 1.5, 16, P.rustOrangeMatte);
   for (const a of sides) {
-    deck.stripes(0, 0.12, 1.38 * a, 2.98, 0.23, 10, true);
-    deck.plate(a * 0.493, 0.12, 0, 0.237, 2.11, P.chalkStencil);
-    deck.plate(a * 1.43, 0.12, 0, 0.204, 2.59, P.ochre);
+    deck.plate(a * 0.46, 0.122, 0, 0.32, 1.7, P.chalkStencil);
     body.rod([a * 1.266, 0.213, 1.51], [-a * 1.266, 0.71, 1.51], 0.086, P.corrugatedTin);
-    body.addBox(a * 2.21, 0.791, -0.99, 0.41, 1.21, 0.46, P.primer);
-    body.panel(a * 2.21, 1, -0.751, 0.32, 0.276, P.weldArc);
+    body.addBox(a * 2.21, 0.791, -0.99, 0.46, 1.21, 0.5, P.rustPlate);
+    body.panel(a * 2.21, 1, -0.73, 0.32, 0.276, P.weldArc);
     tool(part(a === -1 ? 'umbilicalL' : 'umbilicalR', [a * 2.21, 1.36, -0.99]), 1.86);
     body.addPipe(
       [
@@ -222,11 +215,21 @@ function buildHelipad(ctx: BuildingBuilderContext, P: RustbornPalette) {
       5,
       P.sootIron
     );
-    body.stripes(a * 2.32, 0.235, 2.53, 1.94, 0.32, 6, true);
-    for (const b of sides) body.addCylinder(a * 3.21, 0.303, b * 2.39, 0.103, 0.148, 0.19, 7, P.strobeAmber);
-    body.drum(-3.13, 0.2, -1.41 + a * 0.52, 0.31);
+    body.stripes(a * 2.32, 0.235, 2.53, 1.94, 0.4, 5, true);
+    for (const b of sides) body.addCylinder(a * 3.4, 0.303, b * 2.39, 0.12, 0.17, 0.2, 7, P.strobeAmber);
+    body.addBox(-3.05, 0.34, -1.75 + a * 0.6, 1.1, 0.28, 0.2, P.scrapIron);
   }
-  deck.plate(0, 0.121, 0, 0.841, 0.244, P.chalkStencil);
+  deck.plate(0, 0.122, 0, 0.62, 0.32, P.chalkStencil);
+  // Fuel tanker shell and a windsock stand on the quiet side of the pad.
+  body.addCylinder(-3.05, 0.94, -1.75, 0.56, 0.56, 1.5, 12, { ...P.rustOrangeMatte, axis: 'z' });
+  body.addCylinder(-3.05, 0.94, -1.75, 0.58, 0.58, 0.44, 12, { ...P.chalkStencil, axis: 'z' });
+  for (const a of sides) body.addCylinder(-3.05, 0.94, -1.75 + a * 0.82, 0.3, 0.5, 0.16, 12, { ...P.zinc, axis: 'z' });
+  body.rod([-3.2, 0.2, 0.7], [-3.2, 2.5, 0.7], 0.06, P.zinc);
+  for (let i = 0; i < 4; i++)
+    body.addCylinder(-3.2, 2.42 - i * 0.05, 0.92 + i * 0.32, 0.25 - i * 0.035, 0.285 - i * 0.035, 0.32, 8, {
+      ...(i % 2 ? P.chalkStencil : P.ochre),
+      axis: 'z',
+    });
   const plane = part('workAir', [0, 0.128, 0], 'liftDeck');
   plane.hull(0, 0.114, 0, 1.11, 0.561, 2.32, 0.34, P.rustOrange, 0.14);
   plane.hull(0, 0.664, 0.24, 0.76, 0.228, 0.94, 0.17, P.glass, 0.127);

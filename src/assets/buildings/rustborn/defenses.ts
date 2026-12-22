@@ -1,7 +1,7 @@
 /** Rustborn defense silhouettes on sheets 07 and 08. */
 import { addHoloRingAssembly, type BuildingBuilderContext } from '../primitives.js';
 import type { RustbornPalette } from './palette.js';
-import { cage, Scrap, sides, turn, workshop } from './scrap.js';
+import { flat, Scrap, sides, turn, workshop } from './scrap.js';
 
 /** A radial plate skirt with wedge-shaped ribs. Radius is measured to the feet. */
 function skirt(m: Scrap, r: number, h: number, n: number) {
@@ -105,34 +105,49 @@ function buildSam(ctx: BuildingBuilderContext, P: RustbornPalette) {
   return finish();
 }
 
+/** A drone loft: four roosts of landing shelves around a glowing charge column. */
 function buildHive(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { body, part, finish } = workshop(ctx, P, 'hive', 2, 2);
-  cage(body, 0, 0.2, 0, 2.266, 2.231, 2.266, 5);
-  body.addBox(0, 1.258, 0, 2.316, 0.138, 2.316, P.corrugatedTin);
-  body.addBox(0, 2.414, 0, 2.428, 0.221, 2.428, P.zinc);
-  const core = part('reserveCore', [0, 1.274, 0]);
-  core.addCylinder(0, 0, 0, 0.461, 0.471, 1.81, 8, P.scrapIron);
-  for (const a of sides) {
-    core.addCylinder(0, a * 0.441, 0, 0.677, 0.677, 0.193, 9, P.dieselEmber);
-    core.addBox(0, a * 0.687, 0, 1.492, 0.297, 0.794, P.rustOrange);
-    for (const b of sides) {
-      const x = a * 0.546,
-        z = b * 0.546;
-      body.addCylinder(x, 2.558, z, 0.476, 0.491, 0.096, 9, P.sootIron);
-      body.addCylinder(x, 2.631, z, 0.162, 0.177, 0.089, 7, P.zinc);
-      for (let j = 0; j < 3; j++)
-        body.addBox(x, 2.633, z, 0.731, 0.039, 0.087, { ...P.corrugatedTin, rot: [0, (j * turn) / 6, 0] });
+  body.around(4, (m, i) => {
+    m.hull(0.86, 0.2, 0.86, 1.02, 2.2, 1.02, 0.16, i % 2 ? P.zinc : P.rustPlate);
+    for (let j = 0; j < 3; j++) {
+      const y = 0.5 + j * 0.64;
+      for (const turned of [false, true]) {
+        const cell = new Scrap(P);
+        cell.panel(0, y + 0.26, 0.525, 0.62, 0.36, j === i % 3 ? P.weldArc : P.sootIron);
+        cell.addBox(0, y, 0.64, 0.8, 0.09, 0.28, flat(j % 2 ? P.chalkStencil : P.ochre));
+        m.merge(cell, 0.86, 0, 0.86, 0, turned ? turn / 4 : 0);
+      }
     }
+  });
+  body.hull(0, 2.38, 0, 2.94, 0.2, 2.94, 0.34, P.zinc, 0, P.chalkStencil);
+  const core = part('reserveCore', [0, 1.274, 0]);
+  core.addCylinder(0, 0, 0, 0.24, 0.24, 1.9, 8, P.scrapIron);
+  for (let i = -1; i <= 1; i++) core.addCylinder(0, i * 0.62, 0, 0.42, 0.42, 0.34, 10, P.dieselEmber);
+  for (const a of sides) {
+    for (const b of sides) {
+      const x = a * 0.62,
+        z = b * 0.62;
+      body.addCylinder(x, 2.62, z, 0.56, 0.6, 0.2, 12, P.rustOrangeMatte);
+      body.addCylinder(x, 2.724, z, 0.45, 0.45, 0.02, 12, P.sootIron);
+      for (let j = 0; j < 2; j++)
+        body.addBox(x, 2.76, z, 0.84, 0.05, 0.17, { ...flat(P.ochre), rot: [0, (j * turn) / 4 + 0.4, 0] });
+      body.addCylinder(x, 2.79, z, 0.13, 0.15, 0.09, 8, P.zinc);
+    }
+    // Striped storm petals slide outward as the swarm launches.
     const wing = part(a === -1 ? 'driveShutterL' : 'driveShutterR', [a * 0.952, 2.587, 0]);
-    wing.addBox(a * 0.338, 0.264, 0, 0.839, 0.099, 2.067, { ...P.primer, rot: [0, 0, a * 0.597] });
-    wing.addBox(a * 0.61, 0.492, 0, 0.23, 0.119, 1.73, { ...P.rustOrange, rot: [0, 0, a * 0.597] });
+    const petal = new Scrap(P);
+    petal.addBox(0, 0, 0, 0.98, 0.09, 2.3, P.primer);
+    for (let j = 0; j < 5; j++)
+      petal.plate(0, 0.052, (j - 2) * 0.46, 0.96, 0.45, j % 2 ? P.chalkStencil : P.rustOrangeMatte);
+    wing.merge(petal, a * 0.42, 0.34, 0, 0, 0, a * 0.62);
   }
   const doors = part('cellHatches', [0, 2.543, -1.125]);
-  doors.addBox(0, 0.154, 0, 2.227, 0.147, 0.58, { ...P.corrugatedTin, rot: [0.391, 0, 0] });
-  doors.addBox(0, 0.154, 0.311, 1.603, 0.103, 0.177, P.rustPlate);
-  body.addBox(0, 2.681, 1.36, 2.214, 0.133, 0.851, { ...P.zinc, rot: [-0.324, 0, 0] });
-  body.rod([-0.962, 2.231, -0.962], [-0.962, 3.653, -0.962], 0.043);
-  part('beacon', [-0.962, 3.664, -0.962]).addCylinder(0, 0, 0, 0.079, 0.081, 0.143, 6, P.strobeEmber);
+  doors.addBox(0, 0.17, -0.06, 2.2, 0.1, 0.62, { ...flat(P.rustPlate), rot: [0.45, 0, 0] });
+  body.addBox(0, 2.72, 1.3, 2.2, 0.1, 0.62, { ...flat(P.rustPlate), rot: [-0.45, 0, 0] });
+  body.rod([-0.962, 2.5, -0.962], [-0.962, 3.62, -0.962], 0.05, P.zinc);
+  part('beacon', [-0.962, 3.664, -0.962]).addCylinder(0, 0, 0, 0.1, 0.1, 0.16, 6, P.strobeEmber);
+  body.flag(1.1, 2.5, -1.1, 1.24, 0.8, 0.7);
   return finish();
 }
 

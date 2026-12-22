@@ -3,7 +3,7 @@ import type { BuildingBuilderContext } from '../primitives.js';
 import type { RustbornPalette } from './palette.js';
 import { buildYard } from './yard.js';
 import { buildExtractor, buildRefinery } from './processing.js';
-import { cage, sides, turn, workshop } from './scrap.js';
+import { flat, Scrap, sides, turn, workshop } from './scrap.js';
 
 function buildPower(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { body, part, finish } = workshop(ctx, P, 'power', 3, 2);
@@ -145,45 +145,81 @@ function buildSilo(ctx: BuildingBuilderContext, P: RustbornPalette) {
   return finish(undefined, 3.89);
 }
 
+/** Ochre posts with sheet armour hung between them, open to the crane above. */
+function pen(m: Scrap, y: number, h: number, w: number, d: number, high: number) {
+  const { P } = m;
+  const paints = [P.zinc, P.rustPlate, P.corrugatedTin, P.chalkStencil];
+  for (const a of sides) {
+    for (let i = 0; i < 4; i++) {
+      const t = (i + 0.5) / 4 - 0.5;
+      const lift = i % 2 ? 0.12 : 0;
+      m.addBox(t * w, y + h / 2 + lift, (a * d) / 2, w / 4 - 0.02, h, 0.16, paints[(i + (a > 0 ? 0 : 2)) % 4]);
+    }
+    for (let i = 0; i < 3; i++) {
+      const t = (i + 0.5) / 3 - 0.5;
+      const lift = i === 1 ? 0.14 : 0;
+      m.addBox((a * w) / 2, y + h / 2 + lift, t * d, 0.16, h, d / 3 - 0.02, paints[(i + (a > 0 ? 1 : 3)) % 4]);
+    }
+    for (const b of sides) {
+      m.addBox((a * w) / 2, y + high / 2, (b * d) / 2, 0.36, high, 0.36, P.ochre);
+      m.addBox((a * w) / 2, y + high + 0.05, (b * d) / 2, 0.46, 0.12, 0.46, flat(P.zinc));
+    }
+  }
+}
+
 function buildAlloySilo(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { body, part, finish } = workshop(ctx, P, 'alloysilo', 3, 2);
-  cage(body, -0.24, 0.21, -0.09, 3.89, 1.59, 2.82, 6);
+  const yard = new Scrap(P);
+  pen(yard, 0, 1.06, 3.89, 2.82, 1.5);
+  // Painted bays show where ingots belong while the pen is empty.
+  yard.plate(0, 0.02, 0, 3.7, 2.66, P.asphalt);
+  for (let i = -1; i <= 1; i++) {
+    yard.plate(i * 1.161, 0.03, 0, 0.98, 2.3, i ? P.ochre : P.chalkStencil);
+    yard.plate(i * 1.161, 0.04, 0, 0.78, 2.1, P.scrapIron);
+  }
+  body.merge(yard, -0.24, 0.2, -0.09);
   const short = part('onlyTier1');
-  short.addBox(-0.24, 2.37, -0.09, 4.14, 0.21, 0.29, P.rustOrangeMatte);
-  for (const a of sides) short.addBox(-0.24 + a * 1.93, 2.09, -0.09, 0.19, 0.71, 0.21, P.burntIron);
-  short.addBox(-0.7, 2.346, -0.09, 0.484, 0.391, 0.456, P.corrugatedTin);
-  short.rod([-0.7, 2.31, -0.09], [-0.7, 1.812, -0.09], 0.048);
-  short.addBox(-0.7, 1.83, -0.09, 0.19, 0.117, 0.17, P.ochre);
-  body.addBox(1.73, 1.738, 1.31, 0.19, 0.184, 0.178, P.strobeAmber);
+  for (const a of sides) {
+    for (const b of sides)
+      short.rod([a * 1.93 - 0.24, 1.7, b * 1.38 - 0.09], [a * 1.93 - 0.24, 2.3, b * 0.3 - 0.09], 0.1, P.zinc);
+    short.addBox(-0.24, 2.44, a * 0.3 - 0.09, 4.5, 0.26, 0.2, P.rustOrangeMatte);
+    for (let i = -2; i <= 2; i++) short.plate(i * 0.9 - 0.24, 2.576, a * 0.3 - 0.09, 0.4, 0.2, P.chalkStencil);
+  }
+  short.hull(-0.86, 2.4, -0.09, 1, 0.5, 1.16, 0.16, P.rustPlate, 0.06, P.ochre);
+  short.rod([-0.86, 2.4, -0.09], [-0.86, 1.7, -0.09], 0.06);
+  short.addBox(-0.86, 1.62, -0.09, 0.78, 0.18, 0.42, flat(P.zinc));
+  body.addBox(1.7, 1.86, 1.32, 0.24, 0.2, 0.24, P.strobeAmber);
   const ingots = part('ingotCargo', [-0.24, 0.22, -0.09]);
   for (let i = -1; i <= 1; i++)
     for (let j = -1; j <= 1; j++)
       for (let k = 0; k < 3; k++) {
-        ingots.addBox(i * 1.161, 0.237 + 0.46 * k, j * 0.84, 1.094, 0.427, 0.708, {
-          ...[P.zinc, P.primer, P.corrugatedTin][(i + j + k + 3) % 3],
-          rot: [0, 0.081 * (k + i), 0],
+        ingots.addBox(i * 1.161, 0.237 + 0.46 * k, j * 0.84, 1.03, 0.427, 0.708, {
+          ...flat([P.chalkStencil, P.weldedBrass, P.zinc][(i + j + k + 3) % 3]),
+          rot: [0, 0.06 * (k + i), 0],
         });
       }
   const tall = part('tier2');
-  cage(tall, -0.24, 1.81, -0.09, 3.89, 1.54, 2.82, 5);
+  const loft = new Scrap(P);
+  pen(loft, 0, 0.86, 3.89, 2.82, 1.44);
+  tall.merge(loft, -0.24, 1.81, -0.09);
   tall.addBox(-0.24, 1.84, -0.09, 4.01, 0.13, 2.93, P.scrapIron);
   for (let i = -1; i <= 1; i++)
     for (let j = -1; j <= 1; j++) {
-      tall.addBox(i * 1.15 - 0.23, 2.23, j * 0.76 - 0.12, 1.03, 0.64, 0.69, (i + j) % 2 ? P.tarpCanvas : P.zinc);
-      tall.addBox(i * 1.15 - 0.23, 2.25, j * 0.76 - 0.12, 0.122, 0.67, 0.707, P.rustOrange);
+      const crate = (i + j) % 2 ? P.tarpCanvas : P.zinc;
+      tall.addBox(i * 1.15 - 0.23, 2.23, j * 0.76 - 0.12, 1.03, 0.64, 0.69, flat(crate));
+      tall.addBox(i * 1.15 - 0.23, 2.25, j * 0.76 - 0.12, 0.2, 0.67, 0.707, P.rustOrangeMatte);
     }
-  for (const a of sides) tall.addBox(-0.24, 3.37, a * 0.387 - 0.09, 4.02, 0.19, 0.14, P.primer);
-  tall.addBox(-0.24, 1.02, 1.4, 1.64, 1.62, 0.131, P.zinc);
-  tall.grille(-0.24, 1.14, 1.49, 0.69, 0.53, 3, P.burntIron);
-  tall.stripes(-0.24, 0.41, 1.48, 1.45, 0.26, 6);
+  for (const a of sides) tall.addBox(-0.24, 3.37, a * 0.387 - 0.09, 4.3, 0.22, 0.2, P.rustOrangeMatte);
+  tall.addBox(-0.24, 0.98, 1.44, 1.64, 1.56, 0.131, P.zinc);
+  tall.grille(-0.24, 1.14, 1.52, 0.69, 0.53, 3, P.weldArc);
+  tall.stripes(-0.24, 0.41, 1.52, 1.45, 0.26, 6);
   const hoist = part('stackerCrane', [-0.24, 3.51, -0.09], null, 2);
-  hoist.addBox(0, 0.05, 0, 0.53, 0.23, 1.13, P.hazardAmber);
-  for (const a of sides) hoist.addCylinder(0, 0.024, a * 0.47, 0.207, 0.207, 0.16, 8, { ...P.ochre, axis: 'z' });
+  hoist.hull(0, -0.06, 0, 0.94, 0.42, 1.24, 0.16, P.rustPlate, 0.06, P.ochre);
   hoist.addBox(0, -0.36, 0, 0.12, 0.72, 0.12, P.sootIron);
-  hoist.addBox(0, -0.69, 0, 0.89, 0.13, 0.24, P.zinc);
-  body.crate(2.25, 0.21, 0.89, 0.81);
-  body.crate(2.29, 0.21, -0.2, 0.72);
-  body.drum(2.39, 0.21, -1.13, 0.33);
+  hoist.addBox(0, -0.69, 0, 0.89, 0.13, 0.4, flat(P.zinc));
+  body.crate(2.29, 0.21, 0.89, 0.78);
+  body.crate(2.32, 0.21, -0.12, 0.66);
+  body.drum(2.42, 0.21, -1.13, 0.33);
   return finish(undefined, 3.23);
 }
 
