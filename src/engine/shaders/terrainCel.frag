@@ -90,7 +90,7 @@ void main() {
     return;
   }
   if (vFlags.x < -0.5) {
-    shadeWorldRim(viewN, linDepth);
+    shadeWorldRim(viewN, linDepth, worldPosDx, worldPosDy, inkPixel);
     return;
   }
   vec2 mapUv = clamp(vWorldPos.xz / uMapWorldSize, 0.001, 0.999);
@@ -123,7 +123,13 @@ void main() {
       rock *= (0.82 + edge * 0.27) * (1.0 - 0.11 * uWeatherWetness);
     }
     float shade;
-    vec3 lit = computeComicLighting(rock,vWorldPos,vWorldNormal,vViewPos,vFlags.y,fogMasks,shade);
+    // The caps of a plateau are lit as one level sheet, or single cells would flip between two cel bands.
+    float level = foliage || vUv.x < 0.5 ? 0.0 : 0.9 * smoothstep(0.50, 0.64, vWorldNormal.y);
+    vec3 face = safeNormalize(mix(vWorldNormal, vec3(0.0, 1.0, 0.0), level));
+    vec3 lit = computeComicLighting(rock,vWorldPos,face,vViewPos,vFlags.y,fogMasks,shade);
+    // Open sky fills the shaded side in one flat step, so its beds and hatching stay readable.
+    float unlit = 1.0 - smoothstep(0.08, 0.14, dot(vWorldNormal, uSunDir) * shade);
+    lit += rock * uSkyAmbient * (0.42 * unlit * (1.0 - 0.6 * uWeatherNight) * mix(0.48, 1.0, fogMasks.y));
     // Low, warm bounce from the scree under a shadowed overhang.
     lit += rock * (0.15 * (1.0 - smoothstep(0.12,0.69,vWorldNormal.y))
               * (1.0 - 0.74*uWeatherNight) * mix(0.48,1.0,fogMasks.y));
@@ -406,7 +412,7 @@ void main() {
   // Damp muddy-moss bank collar before river water (warm limestone pebble shore on Solarpunk maps)
   vec3 shoreCol = isSolarpunk ? vec3(0.58, 0.59, 0.49) : vec3(0.18, 0.27, 0.20);
   landAlbedo = mix(landAlbedo, shoreCol, shoreWetMask * (isSolarpunk ? 0.38 : 0.52));
-  landAlbedo = clamp(landAlbedo, 0.0, 1.0);
+  landAlbedo = calmGround(clamp(landAlbedo, 0.0, 1.0), isSolarpunk ? 0.52 : 0.46);
 
   // Map-space baked ground decals: parking bays, helipad H, hazard traces, stains, track ballast & wet apron hooks
   vec2 decalTexCoord = clamp(mapUv, 0.001, 0.999) * 384.0;
@@ -548,7 +554,7 @@ void main() {
       0.96
     );
     snowFinal = snowCover * (1.0 - snowTrack * 0.78);
-    vec3 snowCol = mix(vec3(0.88, 0.93, 0.98), vec3(0.74, 0.82, 0.93), smoothstep(-inkPixel, inkPixel, hollow));
+    vec3 snowCol = mix(vec3(0.69, 0.74, 0.80), vec3(0.56, 0.64, 0.76), smoothstep(-inkPixel, inkPixel, hollow));
     vec3 trackSlate = vec3(0.42, 0.48, 0.56);
     landAlbedo = mix(landAlbedo, trackSlate, snowCover * snowTrack * 0.72);
     landAlbedo = mix(landAlbedo, snowCol, snowFinal);
@@ -562,8 +568,8 @@ void main() {
     * smoothstep(0.92, 0.98, vWorldNormal.y)
     * (1.0 - snowFinal) * (1.0 - waterMask) * (1.0 - smoothstep(0.18, 0.85, cDepth));
   // Rain raises every pool. A dry night leaves only a few beside the curbs, and a dry day leaves none.
-  float poolLevel = max(1.25 * smoothstep(0.02, 0.75, uWeatherWetness),
-    isSolarpunk ? -4.0 : -4.0 + 4.0 * smoothstep(0.35, 0.9, uWeatherNight) * step(0.05, curbSide));
+  float nightPools = isSolarpunk ? 0.0 : smoothstep(0.35, 0.9, uWeatherNight) * step(0.05, curbSide);
+  float poolLevel = max(mix(-6.0, 1.25, smoothstep(0.0, 0.6, uWeatherWetness)), mix(-6.0, 0.0, nightPools));
   float bankDistance = pool + poolLevel;
   float poolPixel = max(inkPixel * 0.7, 0.03);
   float puddleMask = smoothstep(-poolPixel, poolPixel, bankDistance) * flatUrban;

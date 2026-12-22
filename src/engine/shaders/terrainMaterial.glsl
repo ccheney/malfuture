@@ -17,6 +17,7 @@ const float SOIL_SPAN = 30.0;
 const float TURF_SPAN = 24.0;
 const float PAVEMENT_SPAN = 40.0;
 const float ROCK_SPAN = 22.0;
+const float COAT_SPAN = 52.0; // the region map again, drawn smaller on the caps of cliffs
 const float STROKE_SLOPE = 42.5; // change in stroke value across one full tile
 
 vec4 grainMask(vec2 uv) {
@@ -44,6 +45,17 @@ vec3 gradeGround(vec3 color, float sol) {
   return max(vec3(0.0), lifted * mix(vec3(1.0), hue, 1.18)) * (1.0 - sol) + color * sol;
 }
 
+// The ground never competes with roofs and hulls. Tones above the knee crowd together below `ceiling`
+// and lose a little colour, so pale sand and stone keep their steps without glowing in full sun.
+vec3 calmGround(vec3 color, float ceiling) {
+  float value = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  float knee = ceiling * 0.56;
+  float over = max(value - knee, 0.0);
+  float room = ceiling - knee;
+  float calm = min(value, knee) + room * (1.0 - exp(-over / room));
+  return mix(color * (calm / max(value, 0.001)), vec3(calm), 0.20 * smoothstep(0.0, room, over));
+}
+
 // Open earth. Two chiselled region maps give three flat tones, with an ink contour that swells and
 // lifts along the border and a comb of hatching just inside the shaded side.
 vec3 inkSoil(vec3 ground, vec4 region, vec4 art, float hollow, float deposit, float px, float aa, float wet) {
@@ -52,7 +64,7 @@ vec3 inkSoil(vec3 ground, vec4 region, vec4 art, float hollow, float deposit, fl
   float low = smoothstep(-px, px, hollow);
   float deep = smoothstep(-px, px, hollow - 1.5 - press);
   float dust = smoothstep(-px, px, deposit) * (1.0 - low * 0.55);
-  vec3 pigment = mix(ground, uGroundCover.rgb, 0.56);
+  vec3 pigment = mix(ground, uGroundCover.rgb, 0.48);
   vec3 color = mix(ground, pigment, dust);
   color *= mix(vec3(1.0), vec3(0.80, 0.79, 0.86), low);
   color *= mix(vec3(1.0), vec3(0.86, 0.86, 0.90), deep);
@@ -123,7 +135,7 @@ vec3 rockSurface(vec3 pos, vec3 normal, vec3 stone, float lip, vec3 dx, vec3 dy,
   float aa = max(0.02, px * STROKE_SLOPE / span * 0.55);
   float sunward = dot(n, uSunDir);
   float shade = 1.0 - smoothstep(0.10, 0.42, sunward);
-  vec3 color = stone * (1.0 + (art.a - 0.5) * (cap ? 0.9 : 1.9));
+  vec3 color = stone * (1.0 + (art.a - 0.5) * (cap ? 1.3 : 2.5));
   // Pale beds run warm and dark beds run cool.
   if (!cap) color *= mix(vec3(0.94, 0.97, 1.08), vec3(1.05, 1.0, 0.93), smoothstep(0.42, 0.60, art.a));
   vec3 ink = mix(color * 0.26, uInkColor, 0.45);
@@ -133,13 +145,24 @@ vec3 rockSurface(vec3 pos, vec3 normal, vec3 stone, float lip, vec3 dx, vec3 dy,
   color = paintRelief(color, art.b, stone * 1.42 + 0.05);
   // A dry brush of sunlight along every broken edge, then a heavy line where the face turns under.
   float brush = 0.10 + 0.20 * art.a + 0.12 * sin(pos.x * 1.9 + pos.z * 2.3 + pos.y * 3.1);
+  // A weathered coat lies on the caps in flat, ragged plates with a light pen line around them.
+  if (cap) {
+    vec4 coat = textureGrad(uTerrainDetail, vec3(pos.xz / COAT_SPAN, INK_REGIONS), dx.xz / COAT_SPAN, dy.xz / COAT_SPAN);
+    float worn = (coat.r - 0.5) * REGION_REACH * (COAT_SPAN / REGION_SPAN);
+    float nib = 0.09 * coat.a;
+    color *= mix(vec3(1.0), vec3(0.80, 0.82, 0.89), smoothstep(-px * 0.5, px * 0.5, worn));
+    color = mix(color, ink, 0.55 * (1.0 - smoothstep(nib, nib + px, abs(worn))));
+  }
+  color = calmGround(color, 0.48);
   float edge = smoothstep(-brush - 0.03, -brush, lip) * (1.0 - smoothstep(0.02, 0.05, lip));
-  color = mix(color, stone * vec3(1.62, 1.55, 1.42) + 0.06, edge * 0.78);
+  vec3 bare = stone * vec3(1.62, 1.55, 1.42) + 0.06;
+  bare *= min(1.0, 0.86 / max(bare.r, max(bare.g, bare.b)));
+  color = mix(color, bare, edge * 0.78);
   float under = smoothstep(0.06, 0.09, lip) * (1.0 - smoothstep(0.10 + brush * 0.25, 0.14 + brush * 0.3, lip));
   color = mix(color, ink, under * 0.6);
   color *= 1.0 - 0.26 * smoothstep(0.62, 0.66, lip);
   color *= 1.0 - uWeatherWetness * 0.18;
-  return mix(color, vec3(0.83, 0.88, 0.92), clamp(smoothstep(0.55, 0.62, n.y) * uWeatherSnow * 1.05, 0.0, 1.0));
+  return mix(color, vec3(0.67, 0.72, 0.78), clamp(smoothstep(0.55, 0.62, n.y) * uWeatherSnow * 1.05, 0.0, 1.0));
 }
 
 // A vent has its own cadence. Hashing the event number as well as the vent
