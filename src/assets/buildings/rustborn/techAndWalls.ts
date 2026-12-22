@@ -341,9 +341,9 @@ function buildWallTurret(ctx: BuildingBuilderContext, P: RustbornPalette) {
   head.addCylinder(-0.36, 1.15, -0.34, 0.06, 0.06, 0.09, 6, P.strobeEmber);
   const barrel = part('barrel', [0, 0.396, 0.591], 'turret');
   for (const a of sides) {
-    barrel.addCylinder(a * 0.22, 0, 0.26, 0.1, 0.13, 0.62, 8, { ...P.corrugatedTin, axis: 'z' });
-    barrel.addCylinder(a * 0.22, 0, 0.56, 0.15, 0.15, 0.18, 8, { ...P.ochre, axis: 'z' });
-    barrel.addCylinder(a * 0.22, 0, 0.66, 0.08, 0.08, 0.03, 8, { ...P.sootIron, axis: 'z' });
+    barrel.addCylinder(a * 0.22, 0, 0.19, 0.1, 0.13, 0.5, 8, { ...P.corrugatedTin, axis: 'z' });
+    barrel.addCylinder(a * 0.22, 0, 0.43, 0.15, 0.15, 0.18, 8, { ...P.ochre, axis: 'z' });
+    barrel.addCylinder(a * 0.22, 0, 0.525, 0.08, 0.08, 0.03, 8, { ...P.sootIron, axis: 'z' });
   }
   return finish(undefined, undefined, 1.178);
 }
