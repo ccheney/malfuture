@@ -20,10 +20,10 @@ import {
 } from '../landscape/shapes.js';
 import { crown } from '../landscape/trees.js';
 
-const ash = ramp('#181923', '#30272c', '#5e4140', '#ac785a');
+const ash = ramp('#3c3547', '#614d52', '#9c6f62', '#eab083');
 const dead = ramp('#3e2d39', '#715047', '#ad8568', '#efd3a0');
-const drowned = ramp('#20172a', '#382935', '#675046', '#a18455');
-const mildew = ramp('#272132', '#494239', '#85722c', '#c1b342');
+const drowned = ramp('#4c3a5c', '#7d5e68', '#b8907a', '#f0cc8c');
+const mildew = ramp('#3f3a4a', '#6c6a43', '#ab9c38', '#ead957');
 const bitter = ramp('#413336', '#72732f', '#b1ba33', '#efde58');
 const jelly = ramp('#452c37', '#a03c37', '#e4792e', '#f4c663');
 const berry = ramp('#4e1943', '#a52e4c', '#ed413f', '#ffa453');

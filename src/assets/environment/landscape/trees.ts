@@ -14,6 +14,7 @@ import {
   ramp,
   rosette,
   turn,
+  type Joint,
   type Point,
   type Ramp,
 } from './shapes.js';
@@ -383,74 +384,88 @@ export function bamboo(m: Workshop) {
   }
 }
 
+// A hollow old trunk that forks into three heavy boughs. The boughs carry the outline, the twigs
+// only roughen it, and shelf fungus gives the bare wood one warm accent.
 export function snag(m: Workshop, split: boolean) {
-  const wood = split ? ramp('#29202d', '#483237', '#835143', '#ed9c5e') : bark;
-  roots(m, [0, 0, 0], 0.417, 5);
+  const wood = split
+    ? ramp('#46384f', '#775654', '#b37a5d', '#ffb870')
+    : ramp('#6c566a', '#a68070', '#dcac84', '#ffe0ac');
+  roots(m, [0, 0, 0], 0.62, 6);
   limb(
     m,
     [
-      [0, -0.04, 0, 0.182],
-      [0.076, 0.39, 0.018, 0.108],
-      [-0.129, 0.875, 0, 0.117],
-      [0.064, 1.27, 0.036, 0.095],
-      [split ? 0.22 : -0.046, 1.68, -0.03, 0.059],
-      [-0.114, 2.19, 0.083, 0.032],
+      [0, -0.04, 0, 0.33],
+      [0.05, 0.22, 0.02, 0.215],
+      [-0.06, 0.62, 0, 0.19],
+      [0.03, 0.98, 0.03, 0.2],
+      [split ? 0.17 : 0.02, 1.3, 0, 0.13],
     ],
     wood,
-    6,
+    7,
     wood[3]
   );
-  for (let i = 0; i < 5; i++) {
-    const side = i % 2 === 0 ? -1 : 1;
-    const z = 0.25 * Math.cos(i * 2.4),
-      h = 0.676 + 0.235 * i;
-    const width = side * (0.7 - i * 0.071);
-    const elbow: Point = [width * 0.6, h + 0.169, z];
-    const end: Point = [width, h + 0.382, z * 0.74];
-    const origin: Point = [i < 2 ? -0.077 : i > 3 && split ? 0.18 : 0.028, h, 0];
-    limb(
-      m,
-      [
-        [...origin, 0.072 - i * 0.007],
-        [...elbow, 0.05],
-        [...end, 0.03],
-        [width * 0.88, h + 0.53, z, 0.009],
-      ],
-      wood,
-      4,
-      wood[3]
-    );
-    limb(
-      m,
-      [
-        [...elbow, 0.03],
-        [width * 0.84, h + 0.22, z * 1.53, 0.022],
-        [width * 1.09, h + 0.373, z * 1.5, 0],
-      ],
-      wood,
-      3
-    );
-  }
-  if (split) {
-    limb(
-      m,
-      [
-        [0.05, 1.29, 0, 0.078],
-        [0.229, 1.73, -0.07, 0.074],
-        [0.478, 1.92, -0.059, 0.031],
-        [0.504, 2.157, -0.022, 0],
-      ],
-      wood
-    );
-    for (let i = 0; i < 3; i++)
+  const boughs: Joint[][] = [
+    [
+      [-0.02, 0.9, 0.02, 0.125],
+      [-0.42, 1.2, 0.12, 0.105],
+      [-0.6, 1.62, 0.05, 0.075],
+      [-0.98, 1.86, 0.16, 0.034],
+      [-1.08, 2.12, 0.1, 0],
+    ],
+    [
+      [0.04, 1.02, 0, 0.12],
+      [0.34, 1.4, -0.12, 0.1],
+      [0.36, 1.84, -0.2, 0.068],
+      [0.68, 2.14, -0.16, 0.032],
+      [0.66, 2.42, -0.22, 0],
+    ],
+    [
+      [0.02, 0.74, 0.08, 0.095],
+      [0.3, 0.98, 0.36, 0.078],
+      [0.62, 1.12, 0.5, 0.05],
+      [0.86, 1.42, 0.46, 0],
+    ],
+  ];
+  if (split) boughs.splice(1, 1);
+  for (const bough of boughs) {
+    limb(m, bough, wood, 5);
+    // Each bend throws a shorter fork outward and up.
+    for (let k = 1; k < bough.length - 1; k++) {
+      const [x, y, z, r] = bough[k];
+      const away = Math.atan2(z, x) + (k % 2 ? 0.95 : -0.95);
+      const run = 0.44 - k * 0.07;
       limb(
         m,
         [
-          [0.068, 0.44, 0, 0.043],
-          [0.27 - i * 0.173, 0.7, 0.14, 0],
+          [x, y, z, r * 0.62],
+          [...radial([x, y, z], away, run * 0.6, 0.12), r * 0.42],
+          [...radial([x, y, z], away + 0.25, run, 0.36), 0],
         ],
-        wood
+        wood,
+        3
       );
+    }
+  }
+  if (split) {
+    // Lightning left a tall charred splinter and a bright torn face.
+    limb(
+      m,
+      [
+        [0.16, 1.18, -0.02, 0.15],
+        [0.26, 1.66, -0.06, 0.085],
+        [0.2, 2.34, -0.02, 0],
+      ],
+      [wood[0], wood[0], wood[1], wood[3]],
+      4
+    );
+    face(m, [0.05, 1.3, 0.12], [0.3, 1.32, 0.08], [0.2, 2.04, 0.03], wood[3]);
+  } else {
+    const dark = wood[0];
+    face(m, [-0.13, 0.5, 0.2], [0.1, 0.5, 0.2], [0, 0.86, 0.225], dark);
+  }
+  for (let i = 0; i < 3; i++) {
+    const p: Point = [0.17 - i * 0.03, 0.42 + i * 0.17, 0.1 + i * 0.02];
+    bud(m, p, 0.13 - i * 0.02, 0.045, petals, 5);
   }
 }
 

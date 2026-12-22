@@ -50,6 +50,32 @@ vec3 paintRoof(vec3 paint, float corner, float px, vec3 local, float seed) {
   return mix(paint, coat, plain * 0.82);
 }
 
+// Abandoned buildings: planks nailed over some windows, black broken panes in the rest.
+vec3 boardedWindow(vec2 pane, float hash) {
+  vec3 broken = vec3(0.055, 0.070, 0.095);
+  if (hash > 0.55) {
+    float shard = step(pane.x * (0.8 + hash) + pane.y, 0.74 + 0.3 * hash);
+    return mix(broken, vec3(0.20, 0.27, 0.31), shard);
+  }
+  float slat = (pane.y + (pane.x - 0.5) * (hash - 0.28) * 0.7) * 4.2;
+  float gap = step(0.80, fract(slat));
+  vec3 plank = vec3(0.46, 0.33, 0.21) * (0.78 + 0.4 * fract(sin(floor(slat) * 12.9 + hash * 91.0) * 437.5));
+  return mix(plank, broken, gap);
+}
+
+// Rust runs down the walls, plaster falls off in flat patches, and moss takes the ledges and feet.
+vec3 weatherRuin(vec3 paint, vec3 local, vec3 n, float seed) {
+  float wall = 1.0 - smoothstep(0.30, 0.60, abs(n.y));
+  vec3 at = local + seed * 37.0;
+  float patches = fogNoise3(at * 1.7);
+  paint = mix(paint, paint * vec3(0.62, 0.60, 0.62), smoothstep(0.55, 0.57, patches) * 0.85);
+  float run = fogNoise3(vec3(at.x * 5.3, at.y * 0.42, at.z * 5.3));
+  paint = mix(paint, vec3(0.42, 0.20, 0.10), smoothstep(0.60, 0.64, run) * wall * 0.70);
+  float damp = fogNoise3(at * 3.1 + 11.0);
+  float ledge = max((1.0 - wall) * step(0.0, n.y) * 0.62, 1.0 - smoothstep(0.10, 0.75, local.y));
+  return mix(paint, vec3(0.27, 0.36, 0.15), smoothstep(0.60, 0.63, damp * 0.7 + ledge * 0.40) * 0.8);
+}
+
 void main() {
   float pixel = length(fwidth(vLocalPos)) * 0.6;
   vec2 fogMasks = sampleFogMasks(vWorldPos);
@@ -140,7 +166,7 @@ void main() {
       // Subtle top-down blind shade inside lit glass vs dark tinted unlit glass
       float paneGrad = mix(0.76, 1.08, fUv.y);
       vec3 darkGlass = isDead
-        ? (uInkColor * 1.05 + vec3(0.025, 0.03, 0.038))
+        ? boardedWindow(fUv, cellHash)
         : (uSolarpunkMode > 0.5
           ? (uInkColor * 0.95 + vec3(0.08, 0.16, 0.19))
           : (uInkColor * 1.15 + vec3(0.04, 0.07, 0.11)));
@@ -163,24 +189,15 @@ void main() {
   }
 
   float corner = cornerDistance(vCorners);
-  if (vFlags.x < 0.15 && windowMask < 0.1 && !isDead) {
+  if (vFlags.x < 0.15 && windowMask < 0.1) {
     baseColor = liftBlacks(baseColor);
-    if (vStyleIdx >= -0.5 && vWorldNormal.y > 0.9 && vLocalPos.y > 0.9)
+    if (!isDead && vStyleIdx >= -0.5 && vWorldNormal.y > 0.9 && vLocalPos.y > 0.9)
       baseColor = paintRoof(baseColor, corner, pixel, vLocalPos, seedRand);
   }
   if (vFlags.x < 0.15 && windowMask < 0.1)
     baseColor = paintEdges(baseColor, corner, pixel, vLocalPos, vWorldNormal, smoothstep(0.12, 0.3, vFlags.y));
 
-  // Dead/abandoned style: desaturate, fracture-weather, and add base soot across hull, trim, and unstyled props
-  if (isDead) {
-    float deadLuma = dot(baseColor, vec3(0.2126, 0.7152, 0.0722));
-    baseColor = mix(baseColor, vec3(deadLuma), 0.55);
-    vec3 grimeSample = texture(uPanelInkTex, vWorldPos.xz * 0.14 + vec2(vLocalPos.y * 0.18, vSeed * 0.13)).rgb;
-    float crackMask = mix(0.78, 1.0, grimeSample.g);
-    float grimePatch = mix(0.84, 1.0, grimeSample.b);
-    float baseSoot = 1.0 - clamp(1.0 - vLocalPos.y * 0.28, 0.0, 1.0) * 0.18;
-    baseColor *= crackMask * grimePatch * baseSoot * 0.86;
-  }
+  if (isDead) baseColor = weatherRuin(baseColor, vLocalPos, vWorldNormal, seedRand);
 
   // Snow accumulation on rooftops, trees & rocks + rain wetness
   if (vFlags.x < 0.2) {
