@@ -1,19 +1,29 @@
 import { Growth, sides } from '../../buildings/chitin/anatomy.js';
 import { C } from '../../buildings/chitin/palette.js';
+import type { Hide } from '../../buildings/chitin/shells.js';
 import type { MaterialDef, ModelFactoryHelpers, ModelPart, Vec3Tuple } from '../../models.js';
 
 export { sides, C };
 export type V = Vec3Tuple;
 export type Context = ModelFactoryHelpers;
-export const enamel = { ...C.ridge, factionMask: 0.48 };
-export const heraldry = { ...C.iris, factionMask: 1, emissive: 0.12, specHatch: 0.14 };
-export const pollen = { ...C.lime, factionMask: 2, emissive: 0.45 };
 export const hand = (s: number) => (s === -1 ? 'L' : 'R');
+
+/** Team-coloured back, darker flanks, black belly. */
+export const hide: Hide = { top: C.violet, side: C.dusk, belly: C.gap };
+export const collar: Hide = { top: C.lilac, side: C.lilac, belly: C.dusk };
+export const joint: Hide = { top: C.gap, side: C.gap, belly: C.gap };
+export const tusk: Hide = { top: C.ivory, side: C.bone, belly: C.horn };
+const enamel: MaterialDef = { ...C.ridge, factionMask: 0.48 };
+const heraldry: MaterialDef = { ...C.iris, factionMask: 1, emissive: 0.12, specHatch: 0.14 };
+/** Second team colour, for the few plates that must stand out from the rest. */
+export const pollen: MaterialDef = { ...C.lime, factionMask: 2, emissive: 0.45 };
 
 // Hip position in XZ, knee in XYZ, toe in XZ, and radius at the knee.
 type Stride = [hx: number, hz: number, x: number, y: number, z: number, tx: number, tz: number, r: number];
 
 export class Cuticle extends Growth {
+  protected override calm = 1;
+
   // Convex shield with a chevron running into two swept, undercut points.
   // The following shield tucks under the points, like scales on the hive vault.
   scute(x: number, y: number, z: number, w: number, h: number, d: number, edge = enamel, shell = C.plate, yaw = 0) {
@@ -87,24 +97,81 @@ export class Cuticle extends Growth {
     }
   }
 
+  /** Row of shell plates, listed from the tail forwards. */
+  plates(rows: [y: number, z: number, w: number, h: number, d: number][], options = {}) {
+    for (const [i, [y, z, w, h, d]] of rows.entries())
+      this.band(y, z, w, h, d, C.violet, C.lilac, C.gap, {
+        flank: C.dusk,
+        root: C.plum,
+        seal: !i && rows.length > 1,
+        ...options,
+      });
+  }
+
+  carapace(x: number, y: number, z: number, rx: number, ry: number, rz: number, options = {}) {
+    this.dome(x, y, z, rx, ry, rz, hide, C.lilac, options);
+  }
+
+  /** Plate hung over the flank. `side` is the wall it covers. */
+  skirt(
+    side: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    bulge: number,
+    tilt = 0,
+    shell = C.violet
+  ) {
+    const plate = new Growth();
+    plate.shield(w, h, bulge, shell, C.lilac, C.gap, 0.025);
+    this.hang(plate, side * x, y, z, tilt, (side * Math.PI) / 2);
+  }
+
+  /** Merge a plate made with `shield` and even out its shading in its final pose. */
+  hang(plate: Growth, x: number, y: number, z: number, rx: number, ry = 0, rz = 0) {
+    const from = this.vertexCount;
+    this.merge(plate, x, y, z, rx, ry, rz);
+    this.settle(from, 0.3);
+  }
+
+  /** Glowing eye in a dark socket. */
+  eye(x: number, y: number, z: number, r: number, iris = C.lime, base = C.acid) {
+    this.orb(x, y - r * 0.34, z - r * 0.12, r * 1.28, r * 0.9, r * 1.28, C.gap, C.gap, C.gap, 6);
+    this.orb(x, y, z, r, r, r, base, iris, C.gleam);
+  }
+
   // Hollow petalled tip with a recessed organ inside. Faces +Z.
-  lip(x: number, y: number, z: number, r: number, light = C.lime, n = 8) {
-    const point = (i: number, f: number, t: number): V => {
-      const a = (2 * Math.PI * i) / n;
-      return [x + Math.cos(a) * f * r, y + Math.sin(a) * f * r, z + t * r];
-    };
+  lip(x: number, y: number, z: number, r: number, light = C.lime, n = 10) {
+    const ring = (f: number, t: number): V[] =>
+      Array.from({ length: n }, (_, i) => {
+        const a = (2 * Math.PI * i) / n;
+        return [x + Math.cos(a) * f * r, y + Math.sin(a) * f * r, z + t * r];
+      });
+    const outer = ring(1.06, 0),
+      inner = ring(0.72, 0.04),
+      deep = ring(0.55, -0.5);
+    this.skin([ring(0.78, -0.95), ring(0.98, -0.42), outer], (i) => (i ? C.lilac : C.dusk));
     for (let i = 0; i < n; i++) {
-      const a = point(i, 1, 0),
-        b = point(i + 1, 1, 0);
-      const c = point(i + 1, 0.69, 0.08),
-        d = point(i, 0.69, 0.08);
-      const e = point(i, 0.54, -0.49),
-        f = point(i + 1, 0.54, -0.49);
-      this.addQuad(point(i, 0.78, -1.16), point(i + 1, 0.78, -1.16), b, a, i % 2 ? C.horn : C.plate);
-      this.addQuad(a, b, c, d, i % 2 ? C.bone : C.ivory);
-      this.addQuad(d, c, f, e, C.throat);
-      this.addTriangle([x, y, z - r * 0.28], e, f, null, null, null, light);
+      const k = (i + 1) % n;
+      this.addQuad(outer[i], outer[k], inner[k], inner[i], C.ivory, [0, 0, 1]);
+      this.addQuad(inner[i], inner[k], deep[k], deep[i], C.throat, [-inner[i][0] + x, -inner[i][1] + y, 0.3]);
+      this.addTriangle([x, y, z - r * 0.22], deep[i], deep[k], null, null, null, light, [0, 0, 1]);
     }
+  }
+
+  /** Curved horn with a dark root. */
+  horn(from: V, bend: V, tip: V, r: number, base: MaterialDef = C.bone, point: MaterialDef = C.ivory) {
+    this.stem(
+      [
+        [...from, r],
+        [...bend, r * 0.72],
+        [...tip, 0],
+      ],
+      [base, point],
+      6
+    );
   }
 }
 
@@ -122,7 +189,7 @@ export function creature(ctx: Context, id: string, radius: number) {
 
   // Opposite legs share a phase across successive segments. On long insects split
   // the back half off so each group can still swing about the local hip line.
-  function gait(hip: number, steps: Stride[], armored = false) {
+  function gait(hip: number, steps: Stride[], spurs = false) {
     const split = steps.length >= 4 ? Math.ceil(steps.length / 2) : steps.length;
     for (let start = 0; start < steps.length; start += split) {
       const row = steps.slice(start, start + split);
@@ -135,40 +202,27 @@ export function creature(ctx: Context, id: string, radius: number) {
           const [hx, hz, x, y, z, tx, tz, r] = row[i];
           const kneeY = y - hip,
             kneeZ = z - center;
-          // Separate thigh and shin sweeps let the knee double back sharply.
+          // Swollen thigh in shell colour, dark knee, then a pale shin that ends in a point.
           limb.stem(
             [
-              [s * hx, 0, hz - center, r * 0.79],
-              [s * (hx * 0.55 + x * 0.45), kneeY * 0.29, (hz + z) * 0.5 - center, r * 0.74],
-              [s * x, kneeY, kneeZ, r * 0.82],
+              [s * hx, 0, hz - center, r * 0.8],
+              [s * (hx * 0.42 + x * 0.58), kneeY * 0.78 + r * 0.2, hz * 0.42 + z * 0.58 - center, r * 1.32],
+              [s * x, kneeY, kneeZ, r * 0.74],
             ],
-            [C.seam, C.horn]
+            [C.dusk, C.violet],
+            6
           );
           limb.stem(
             [
-              [s * x, kneeY + r * 0.94, kneeZ, 0],
-              [s * x, kneeY, kneeZ, r * 1.14],
-              [s * (x * 0.65 + tx * 0.35 + r * 0.44), y * 0.61 - hip, z * 0.62 + tz * 0.38 - center, r * 0.77],
-              [s * (tx + r * 0.39), y * 0.25 - hip, tz - center, r * 0.39],
+              [s * (x - r * 0.3), kneeY + r * 0.55, kneeZ, 0],
+              [s * (x + r * 0.2), kneeY - r * 0.2, kneeZ, r * 0.95],
+              [s * (x * 0.6 + tx * 0.4 + r * 0.5), y * 0.6 - hip, z * 0.6 + tz * 0.4 - center, r * 0.98],
               [s * tx, -hip, tz - center, 0],
             ],
-            [heraldry, C.plate, C.shell, C.ivory],
-            armored ? 5 : 4
+            [C.gap, C.lilac, C.bone],
+            5
           );
-          if (armored) {
-            limb.scale(
-              s * x,
-              kneeY - r * 1.41,
-              kneeZ,
-              (s * Math.PI) / 2,
-              r * 1.33,
-              r * 2.18,
-              r * 1.49,
-              enamel,
-              heraldry
-            );
-            limb.thorn(s * x, kneeY, kneeZ, r * 0.77, s * r * 0.58, r * 1.86, -r * 0.89);
-          }
+          if (spurs) limb.thorn(s * x, kneeY + r * 0.3, kneeZ, r * 0.6, s * r * 1.1, r * 2, -r * 0.6, C.ivory);
         }
       }
     }

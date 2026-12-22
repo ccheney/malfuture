@@ -70,6 +70,11 @@ function factory(ctx: BuildingBuilderContext) {
       roof.sac(s * 0.195, h + 0.16, z, 0.23, 0.216, 0.213, C.bone, C.ivory, 5);
       roof.thorn(s * r * 1.019, 1.16, z, 0.142, 0.28 * s, -1, 0.35, C.bone);
     }
+    // Armoured haunches separate this long womb from the smaller ribbed nests.
+    for (let i = 0; i < 4; i++) {
+      const z = i * 0.93 - 1.72;
+      body.scale(s * 2.7, 0.24, z, (s * Math.PI) / 2, 0.62, 1.12, 0.86);
+    }
     body.cluster(s * 3.76, -1.58, 1.14);
     body.cluster(s * 2.91, 1.86, 0.81);
     for (let i = 0; i < 4; i++) {
@@ -258,7 +263,12 @@ function droidbay(ctx: BuildingBuilderContext) {
 function helipad(ctx: BuildingBuilderContext) {
   const { body, part, finish } = colony(ctx, 'helipad', 4, 3);
   body.addPrism(0, 0.61, 0, 10, 1.54, 2.12, 0.9, { ...C.root, capBottom: false });
-  body.rim(0, 1.53, 0, 2.39, 0.42, 0.68, C.plate, 12, 2.39, C.shell);
+  // Water lily. A ring of violet petals holds up a taut, veined skin.
+  body.rim(0, 1.53, 0, 2.22, 0.26, 0.5, C.gum, 12, 2.22, C.gap);
+  for (let i = 0; i < 12; i++) {
+    const a = ((i + 0.5) * turn) / 12;
+    body.scale(Math.sin(a) * 1.86, 0.74, Math.cos(a) * 1.86, a, 0.68, 0.88, 0.9);
+  }
   for (const s of sides) {
     ramp(body, s * 1.61, 0, (s * Math.PI) / 2, 1.96, 1.02, 0.62);
     body.sac(s * 1.93, 0.69, 0, 0.22, 0.59, 0.78, C.iris, C.orchid);
@@ -288,23 +298,19 @@ function helipad(ctx: BuildingBuilderContext) {
     }
   }
   const deck = part('liftDeck', [0, 1.54, 0]);
-  deck.addPrism(0, 0, 0, 12, 1.93, 1.89, 0.27, C.plate);
-  deck.addPrism(0, 0.155, 0, 12, 0.62, 0.71, 0.061, C.bone);
+  const skin = (r: number, y: number): [number, number, number][] =>
+    Array.from({ length: 12 }, (_, i) => [Math.sin((i * turn) / 12) * r, y, Math.cos((i * turn) / 12) * r]);
+  deck.skin([skin(1.86, -0.13), skin(1.93, 0.13)], () => C.gap);
+  deck.skin(
+    [skin(1.93, 0.13), skin(1.5, 0.1), skin(1.18, 0.1), skin(0.62, 0.13)],
+    (i) => [C.violet, C.lime, C.plum][i]
+  );
+  deck.dome(0, 0.11, 0, 0.66, 0.12, 0.66, { top: C.ivory, side: C.bone, belly: C.horn }, C.ivory, { n: 12, lip: 0.04 });
   for (let i = 0; i < 12; i++) {
     const a = (i * turn) / 12,
       s = Math.sin(a),
       c = Math.cos(a);
-    body.hook(
-      s * 2.16,
-      1.34,
-      c * 2.16,
-      a,
-      0.16,
-      i % 3 ? 0.81 : 1.23,
-      0.11,
-      i % 3 ? C.bone : C.iris,
-      i % 3 ? C.ivory : C.pink
-    );
+    body.hook(s * 2.16, 1.34, c * 2.16, a, 0.16, i % 3 ? 0.74 : 1.34, i % 3 ? 0.11 : -0.06, C.bone, C.ivory);
     body.stem(
       [
         [s * 2.67, 0.12, c * 2.67, 0.26],
@@ -316,8 +322,8 @@ function helipad(ctx: BuildingBuilderContext) {
     );
     deck.stem(
       [
-        [s * 0.46, 0.16, c * 0.46, 0.083],
-        [s * 1.89, 0.14, c * 1.89, 0.068],
+        [s * 0.5, 0.15, c * 0.5, 0.1],
+        [s * 1.89, 0.13, c * 1.89, 0.07],
       ],
       C.bone
     );

@@ -1,240 +1,199 @@
-import { C, type Context, creature, enamel, hand, heraldry, pollen, sides } from './anatomy.js';
+import { C, type Context, type V, creature, hand, joint, pollen, sides } from './anatomy.js';
 
+/** Termite queen. A vast pink brood sac drags behind a crowned head. */
 export function matriarch(ctx: Context) {
   const bug = creature(ctx, 'mcv', 1.05);
   const { body } = bug;
-  bug.gait(
-    0.527,
+  bug.gait(0.527, [
+    [0.4, 0.57, 0.82, 0.9, 0.7, 1.02, 1.06, 0.155],
+    [0.5, 0.18, 0.98, 0.84, 0.2, 1.17, 0.4, 0.16],
+    [0.5, -0.26, 0.98, 0.84, -0.34, 1.17, -0.44, 0.16],
+    [0.4, -0.7, 0.84, 0.84, -0.86, 1.02, -1.18, 0.155],
+  ]);
+  body.hull(
     [
-      [0.318, 0.577, 0.724, 0.877, 0.678, 0.949, 1.043, 0.147],
-      [0.452, 0.178, 0.928, 0.776, 0.206, 1.105, 0.386, 0.17],
-      [0.467, -0.227, 0.924, 0.827, -0.309, 1.11, -0.397, 0.164],
-      [0.352, -0.717, 0.765, 0.782, -0.817, 0.97, -1.146, 0.153],
+      [0, 0.6, 1.0, 0.24, 0.14],
+      [0, 0.6, 0.6, 0.56, 0.26, 0.24],
+      [0, 0.58, -0.3, 0.78, 0.2, 0.36],
+      [0, 0.6, -1.05, 0.6, 0.2, 0.28],
+      [0, 0.68, -1.46, 0, 0],
     ],
-    true
+    { top: C.dusk, side: C.dusk, belly: C.gap },
+    10
   );
-  body.sac(0, 0.591, -0.139, 0.777, 0.425, 1.317, C.throat, C.plate, 9);
-  body.sac(0, 0.855, 0.541, 0.504, 0.467, 0.571, C.shell, enamel, 7);
-  // The same rib cage and germinating seed seen on the stage-one Brood Nexus.
   const brood = bug.part('core', [0, 0.981, -0.429]);
-  brood.bud(0, 0, 0, 0.731, 0.641, 0.997);
-  const crest = bug.part('mast', [0, 1.251, 0.302]);
-  crest.gem(0, -0.06, 0, 0.174, 0.692, C.iris, C.orchid, C.pink, 0, -0.194);
-  for (const s of sides) {
-    crest.gem(s * 0.091, 0, 0.134, 0.113, 0.407, C.moss, C.acid, C.lime, s * 0.17, -0.069);
-    for (let i = 0; i < 4; i++) {
-      const z = -1.07 + i * 0.371;
-      const r = i === 0 ? 0.577 : i === 3 ? 0.695 : 0.793;
-      const h = 0.68 + r * 1.245;
+  brood.orb(0, 0, 0, 0.74, 0.65, 1.02, C.orchid, C.pink, C.gleam, 16);
+  // Saddle plates run down the spine, ivory ribs hold the flanks.
+  for (const [i, z] of [-1.14, -0.75, -0.33, 0.09].entries()) {
+    const k = Math.sqrt(1 - ((z + 0.429) / 1.08) ** 2);
+    body.band(0.93, z, 0.79 * k, 0.75 * k, 0.32, C.violet, C.lilac, C.gap, {
+      arc: 0.72,
+      n: 6,
+      roll: 0.07,
+      root: C.plum,
+    });
+    if (i === 3) continue;
+    for (const s of sides) {
       body.stem(
         [
-          [s * r * 0.87, 0.56, z, 0.136],
-          [s * r, 0.953, z, 0.092],
-          [s * r * 0.883, h * 0.815, z - 0.028, 0.06],
-          [s * r * 0.555, h * 0.955, z - 0.057, 0.055],
-          [0, h, z - 0.071, 0.083],
+          [s * 0.72 * k, 0.52, z + 0.2, 0.12],
+          [s * 0.84 * k, 0.92, z + 0.2, 0.095],
+          [s * 0.68 * k, 0.98 + 0.4 * k, z + 0.19, 0.07],
+          [s * 0.34 * k, 0.98 + 0.63 * k, z + 0.17, 0],
         ],
-        [C.horn, C.bone, C.bone, C.ivory],
-        5
+        [C.bone, C.ivory],
+        6
       );
-      body.thorn(s * r * 0.862, h * 0.804, z - 0.027, 0.059, s * 0.077, 0.16, -0.134);
-      if (s === 1) {
-        body.sac(0, h, z - 0.071, 0.143, 0.096, 0.133, C.horn, C.bone, 5);
-        body.thorn(0, h, z - 0.104, 0.081, 0, 0.152, -0.123, C.ivory);
-      }
-      body.scale(s * r * 0.823, 0.586, z, s * 1.53, 0.269, 0.424, 0.196, i % 2 === 0 ? heraldry : enamel, C.plate);
     }
-    // The unfurling collar sweeps back around the queen's head.
-    const collar = bug.part('fin' + hand(s), [s * 0.29, 1.057, 0.548]);
-    for (let i = 0; i < 3; i++) {
-      const x = 0.196 + 0.229 * i,
-        y = 0.782 - i * 0.147,
-        z = -0.384 + i * 0.168;
-      collar.stem(
-        [
-          [0, -0.153, 0, 0.169],
-          [s * x * 0.618, y * 0.347, z * 0.291, 0.208 - i * 0.019],
-          [s * x * 0.986, y * 0.654, z * 0.546, 0.107],
-          [s * x, y, z, 0],
-        ],
-        [C.shell, heraldry, C.ivory],
-        5
-      );
-      collar.thorn(s * x * 0.6, y * 0.396, z * 0.317 + 0.08, 0.092, s * 0.075, 0.148, 0.061, pollen);
-    }
-    body.stem(
-      [
-        [s * 0.276, 0.781, 0.797, 0.126],
-        [s * 0.441, 0.652, 1.059, 0.1],
-        [s * 0.415, 0.63, 1.325, 0.071],
-        [s * 0.231, 0.834, 1.478, 0],
-      ],
-      [C.horn, C.bone, C.ivory],
-      6
-    );
   }
-  body.mask(0.839, 0.964, 0.391, C.gold);
-  body.scute(0, 1.219, 0.668, 0.42, 0.204, 0.467, C.ivory, heraldry);
-  body.gem(0, 1.223, 0.959, 0.119, 0.228, C.moss, C.acid, C.lime, 0, 0.104);
+  const crest = bug.part('mast', [0, 1.251, 0.302]);
+  crest.orb(0, 0.12, 0.06, 0.17, 0.26, 0.17, C.acid, C.lime, C.gleam, 8);
+  for (const s of sides) {
+    crest.horn([s * 0.12, -0.02, 0.02], [s * 0.25, 0.3, -0.02], [s * 0.14, 0.62, -0.12], 0.09);
+    // The collar fans out behind the head like a crown.
+    const crown = bug.part('fin' + hand(s), [s * 0.29, 1.057, 0.548]);
+    const ray = (r: number, back = 0): V[] =>
+      Array.from({ length: 7 }, (_, i) => {
+        const a = 0.1 + i * 0.27,
+          k = r * (r > 0.8 && i % 2 ? 0.86 : 1);
+        return [s * (Math.sin(a) * k - 0.29), Math.cos(a) * k * 0.95 - 0.1, 0.02 - k * 0.3 - back];
+      });
+    crown.sheet([ray(0.36), ray(0.6), ray(0.9), ray(1.04)], (i) => [C.plum, C.violet, C.lilac][i], [0, 0.3, 1]);
+    crown.sheet([ray(0.36, 0.08), ray(0.9, 0.06), ray(1.04)], (i) => (i ? C.lilac : C.plum), [0, 0.3, -1]);
+    crown.settle(0, 0.3);
+    body.eye(s * 0.3, 1.12, 1.06, 0.15);
+    body.horn([s * 0.26, 0.72, 1.12], [s * 0.46, 0.6, 1.38], [s * 0.18, 0.5, 1.68], 0.14);
+  }
+  body.carapace(0, 0.86, 0.94, 0.45, 0.38, 0.46, { n: 14, lip: 0.08 });
+  body.plates([[0.72, 0.48, 0.62, 0.58, 0.42]], { n: 10, roll: 0.08, arc: 1.6 });
   return bug.finish();
 }
 
+/** Floating brood carrier. Honeycomb cells full of eggs ride on a skirted shell. */
 export function mother(ctx: Context) {
   const bug = creature(ctx, 'swarmer', 0.84);
   const { body } = bug;
-  body.sac(0, 0.391, -0.017, 0.716, 0.311, 0.932, C.shell, C.seam, 9);
-  body.sac(0, 0.297, -0.107, 0.577, 0.185, 0.835, C.iris, C.orchid, 7);
-  body.mask(0.417, 0.692, 0.313, C.lime);
+  body.hull(
+    [
+      [0, 0.38, 0.92, 0.2, 0.12],
+      [0, 0.38, 0.6, 0.46, 0.2],
+      [0, 0.38, 0, 0.68, 0.24, 0.26],
+      [0, 0.38, -0.6, 0.5, 0.2, 0.22],
+      [0, 0.38, -0.95, 0, 0],
+    ],
+    { top: C.dusk, side: C.dusk, belly: C.iris },
+    10
+  );
+  body.carapace(0, 0.36, 0.84, 0.35, 0.3, 0.32, { n: 12, lip: 0.06 });
   const hull = bug.part('turret', [0, 0.572, -0.097]);
-  hull.sac(0, 0.101, 0, 0.62, 0.221, 0.624, C.shell, C.horn, 9);
-  // Clusters of open brood cells tuck in beneath the movable wing cases.
+  hull.carapace(0, -0.02, 0, 0.72, 0.34, 0.7, { n: 16, lip: 0.08 });
   const nursery = bug.part('core', [0, 0.281, 0], 'turret');
   for (let i = 0; i < 7; i++) {
     const a = (i * Math.PI) / 3;
-    const x = i ? 0.324 * Math.cos(a) : 0,
-      z = i ? 0.324 * Math.sin(a) : 0;
-    const y = i ? 0.344 : 0.434;
-    hull.addPrism(x, y - 0.132, z, 6, 0.183, 0.149, 0.255, { ...enamel, capTop: false, capBottom: false });
-    hull.rim(x, y, z, 0.183, 0.041, 0.082, C.bone, 6, 0.183, C.root);
-    hull.addPrism(x, y - 0.061, z, 6, 0.138, 0.123, 0.061, C.throat);
-    nursery.sac(x, y - 0.271, z, 0.122, i ? 0.126 : 0.216, 0.122, i % 2 ? C.moss : C.iris, i % 2 ? C.lime : C.pink, 6);
-    nursery.thorn(x, y - 0.209, z, 0.051, 0, i ? 0.127 : 0.237, -0.047, i % 2 ? pollen : C.gleam);
+    const x = i ? 0.38 * Math.cos(a) : 0,
+      z = i ? 0.38 * Math.sin(a) : 0;
+    const y = i ? 0.32 : 0.46;
+    hull.addPrism(x, y - 0.13, z, 6, 0.185, 0.2, 0.26, { ...C.dusk, capTop: false, capBottom: false });
+    hull.rim(x, y + 0.02, z, 0.215, 0.07, 0.07, C.lilac, 6, 0.215, C.lilac);
+    hull.addPrism(x, y - 0.06, z, 6, 0.14, 0.12, 0.05, C.throat);
+    nursery.orb(x, y - 0.25, z, 0.13, i ? 0.13 : 0.18, 0.13, C.acid, C.lime, C.gleam, 8);
   }
   for (const s of sides) {
-    // A sheet of fine feeding tendrils trails below the levitating nursery.
-    for (let i = 0; i < 3; i++) {
-      const x = s * (0.221 + i * 0.179);
+    body.eye(s * 0.24, 0.56, 1.0, 0.105);
+    body.horn([s * 0.3, 0.34, 0.84], [s * 0.5, 0.3, 1.04], [s * 0.18, 0.28, 1.28], 0.12);
+    for (let i = 0; i < 2; i++) {
+      const x = s * (0.2 + i * 0.22);
       body.stem(
         [
-          [x * 0.78, 0.376, -0.285, 0.074],
-          [x, 0.254, -0.492, 0.063],
-          [x * 1.127, 0.14, -0.694 + i * 0.052, 0.032],
-          [x * 1.196, 0.237, -1.019 + i * 0.076, 0],
+          [x * 0.8, 0.36, -0.55, 0.09],
+          [x * 1.05, 0.2, -0.82, 0.07],
+          [x * 1.2, 0.22, -1.1 + i * 0.08, 0],
         ],
-        [C.root, C.bone, C.nerve]
+        [C.dusk, C.nerve],
+        5
       );
     }
-    body.stem(
-      [
-        [s * 0.321, 0.344, 0.448, 0.167],
-        [s * 0.553, 0.386, 0.706, 0.138],
-        [s * 0.543, 0.403, 0.937, 0.097],
-        [s * 0.279, 0.517, 1.176, 0],
-      ],
-      [C.shell, C.bone, C.ivory],
-      6
-    );
+    // Hanging skirt plates swing out when the brood launches.
     const pod = bug.part('pod' + hand(s), [s * 0.419, 0.062, 0], 'turret');
-    for (let i = 0; i < 3; i++) {
-      const z = 0.376 - i * 0.373;
-      const x = s * (i === 1 ? 0.298 : 0.226);
-      pod.stem(
-        [
-          [0, -0.171, z, 0.142],
-          [x, -0.036, z, 0.145],
-          [x * 1.09, 0.168, z, 0.13],
-          [x * 0.878, 0.398, z - 0.085, 0],
-        ],
-        [C.horn, heraldry, C.plate],
-        6
-      );
-      pod.scale(x * 0.684, -0.19, z, s * 1.531, 0.28, 0.396, 0.219, heraldry, enamel);
-      pod.thorn(x * 1.146, 0.146, z, 0.094, s * 0.031, 0.167, -0.069, pollen);
-    }
+    for (let i = 0; i < 3; i++) pod.skirt(s, 0.2 - (i === 1 ? 0 : 0.05), 0.02, 0.4 - i * 0.4, 0.23, 0.44, 0.2, -0.25);
   }
   return bug.finish();
 }
 
+/** Tow beetle. Silk winds onto a drum between its wing cases. */
 export function graft(ctx: Context) {
   const bug = creature(ctx, 'towrig', 0.84);
   const { body } = bug;
   bug.gait(
     0.399,
     [
-      [0.232, 0.344, 0.522, 0.547, 0.284, 0.696, 0.584, 0.123],
-      [0.354, 0.031, 0.637, 0.586, -0.076, 0.762, -0.075, 0.142],
-      [0.341, -0.318, 0.579, 0.639, -0.443, 0.704, -0.666, 0.131],
+      [0.3, 0.34, 0.6, 0.58, 0.32, 0.76, 0.6, 0.12],
+      [0.36, 0.02, 0.7, 0.6, -0.06, 0.84, -0.06, 0.125],
+      [0.33, -0.32, 0.62, 0.62, -0.46, 0.76, -0.68, 0.12],
     ],
     true
   );
-  body.sac(0, 0.458, -0.031, 0.612, 0.283, 0.842, C.seam, C.shell, 8);
-  body.mask(0.529, 0.429, 0.298, C.lime, false);
-  body.scute(0, 0.655, 0.028, 0.641, 0.404, 0.476, heraldry, enamel);
-  body.scute(0, 0.741, -0.235, 0.558, 0.236, 0.387, C.bone);
+  body.hull(
+    [
+      [0, 0.46, 0.8, 0, 0],
+      [0, 0.48, 0.62, 0.3, 0.18],
+      [0, 0.46, 0.2, 0.52, 0.24],
+      [0, 0.46, -0.5, 0.48, 0.22],
+      [0, 0.5, -0.86, 0.2, 0.12],
+    ],
+    joint,
+    10
+  );
+  body.plates(
+    [
+      [0.48, -0.18, 0.54, 0.42, 0.34],
+      [0.48, 0.18, 0.6, 0.48, 0.36],
+      [0.5, 0.52, 0.42, 0.34, 0.32],
+    ],
+    { n: 10, roll: 0.07, arc: 1.65 }
+  );
   const sacs = bug.part('core', [0, 0.791, -0.144]);
-  // A braided tow line pays out through the fork between two saddle glands.
   const drum = bug.part('flywheel', [0, 0.684, -0.619]);
-  drum.addPrism(0, 0, 0, 9, 0.222, 0.222, 0.536, { ...C.root, axis: 'x' });
-  for (let i = -2; i <= 2; i++) {
-    drum.addCylinder(i * 0.086, 0, 0, 0.25, 0.25, 0.043, 9, { ...C.horn, axis: 'x', angleOffset: i * 0.089 });
-  }
+  drum.addPrism(0, 0, 0, 10, 0.222, 0.222, 0.5, { ...C.bone, axis: 'x' });
+  for (let i = -1; i <= 1; i++) drum.addCylinder(i * 0.13, 0, 0, 0.25, 0.25, 0.06, 10, { ...C.horn, axis: 'x' });
   for (const s of sides) {
-    drum.addPrism(s * 0.259, 0, 0, 7, 0.259, 0.244, 0.073, { ...heraldry, axis: 'x' });
-    body.stem(
-      [
-        [s * 0.335, 0.409, -0.3, 0.17],
-        [s * 0.367, 0.61, -0.601, 0.17],
-        [s * 0.276, 0.791, -0.851, 0.089],
-        [s * 0.187, 0.946, -1.014, 0],
-      ],
-      [C.plate, C.horn, C.bone],
-      6
-    );
-    sacs.sac(s * 0.37, 0, 0.039, 0.222, 0.226, 0.366, C.acid, C.lime, 7);
-    body.stem(
-      [
-        [s * 0.491, 0.641, -0.399, 0.086],
-        [s * 0.563, 0.871, -0.112, 0.068],
-        [s * 0.472, 1.041, -0.023, 0.046],
-        [s * 0.292, 1.066, 0.127, 0],
-      ],
-      [C.horn, C.bone, C.ivory],
-      5
-    );
+    drum.addPrism(s * 0.27, 0, 0, 7, 0.29, 0.27, 0.07, { ...C.violet, axis: 'x' });
+    sacs.orb(s * 0.36, -0.02, -0.06, 0.19, 0.2, 0.3, C.acid, C.lime, C.gleam, 8);
+    body.eye(s * 0.22, 0.76, 0.6, 0.1);
     const tool = bug.part('tool' + hand(s), [s * 0.293, 0.508, 0.283]);
     tool.stem(
       [
-        [0, 0, 0, 0.132],
-        [s * 0.188, -0.07, 0.104, 0.12],
-        [s * 0.242, -0.014, 0.312, 0.089],
-        [s * 0.14, 0.039, 0.496, 0.063],
-        [s * 0.026, 0.132, 0.617, 0],
+        [0, 0, 0, 0.12],
+        [s * 0.24, -0.02, 0.18, 0.13],
+        [s * 0.2, 0, 0.46, 0.08],
+        [s * 0.03, 0.08, 0.66, 0],
       ],
-      [heraldry, C.horn, C.bone, C.ivory],
+      [C.dusk, C.bone, C.ivory],
       6
     );
-    tool.stem(
-      [
-        [s * 0.214, -0.047, 0.242, 0.062],
-        [s * 0.078, -0.117, 0.396, 0.047],
-        [-s * 0.016, -0.065, 0.556, 0],
-      ],
-      [C.shell, pollen],
-      5
-    );
+    tool.thorn(s * 0.22, -0.02, 0.3, 0.06, -s * 0.16, -0.05, 0.26, pollen);
   }
   const hook = bug.part('crane', [0, 0.478, -0.631]);
   hook.stem(
     [
-      [0, 0, 0, 0.095],
-      [0, 0.082, -0.349, 0.064],
-      [0, 0.217, -0.502, 0.11],
-      [0, 0.492, -0.481, 0.075],
+      [0, 0, 0, 0.1],
+      [0, 0.082, -0.349, 0.08],
+      [0, 0.217, -0.502, 0.12],
+      [0, 0.492, -0.481, 0.085],
       [0, 0.608, -0.354, 0],
     ],
-    [C.alloy, C.shell, C.bone, C.ivory],
+    [C.alloy, C.dusk, C.bone, C.ivory],
     6
   );
   body.stem(
     [
-      [0, 0.721, 0.313, 0.177],
-      [0, 0.99, 0.326, 0.128],
-      [0, 1.188, 0.526, 0.068],
-      [0, 1.31, 0.769, 0],
+      [0, 0.8, 0.4, 0.17],
+      [0, 1.05, 0.44, 0.13],
+      [0, 1.22, 0.62, 0.08],
+      [0, 1.3, 0.84, 0],
     ],
-    [C.plate, C.bone, C.ivory],
+    [C.violet, C.bone, C.ivory],
     6
   );
-  body.thorn(0, 1.061, 0.394, 0.072, 0, 0.192, -0.061, pollen);
   return bug.finish();
 }
