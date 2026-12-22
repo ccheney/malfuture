@@ -581,7 +581,7 @@ void main() {
     * (1.0 - snowFinal) * (1.0 - waterMask) * (1.0 - smoothstep(0.18, 0.85, cDepth));
   // Rain raises every pool. A dry night leaves only a few beside the curbs, and a dry day leaves none.
   float nightPools = isSolarpunk ? 0.0 : smoothstep(0.35, 0.9, uWeatherNight) * step(0.05, curbSide);
-  float poolLevel = max(mix(-6.0, 1.25, smoothstep(0.0, 0.6, uWeatherWetness)), mix(-6.0, 0.0, nightPools));
+  float poolLevel = max(mix(-6.0, 0.30, smoothstep(0.0, 0.6, uWeatherWetness)), mix(-6.0, 0.0, nightPools));
   float bankDistance = pool + poolLevel;
   float poolPixel = max(inkPixel * 0.7, 0.03);
   float puddleMask = smoothstep(-poolPixel, poolPixel, bankDistance) * flatUrban;
@@ -592,7 +592,7 @@ void main() {
   float poolGlint = 0.0;
   if (bankDistance > -0.4 && flatUrban > 0.01) {
     // Open sky fills the pool by day. At night it is dark glass.
-    vec3 pool = mix(vec3(0.120, 0.225, 0.310), vec3(0.020, 0.038, 0.062), uWeatherNight);
+    vec3 pool = mix(vec3(0.115, 0.205, 0.275), vec3(0.020, 0.038, 0.062), uWeatherNight);
     landAlbedo = mix(landAlbedo, landAlbedo * 0.32 + pool, puddleMask);
     float bankInk = 1.0 - smoothstep(0.05 + 0.07 * region.a, 0.05 + 0.07 * region.a + poolPixel * 1.5, abs(bankDistance));
     landAlbedo = mix(landAlbedo, uInkColor * 0.8, bankInk * flatUrban * 0.85);
