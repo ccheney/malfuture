@@ -17,6 +17,13 @@ export const C = {
   throat: pigment('#251025'),
   seam: pigment('#241633'),
   shell: pigment('#402949'),
+  // Carapace, brightest on the back. Violet takes the whole team colour, plum is the part
+  // shaded by the plate in front, dusk the flank and lilac the rolled lip. Gap is the dark skin between two plates.
+  violet: pigment('#b545ee', 0, 1),
+  plum: pigment('#8c36c9', 0, 0.55),
+  dusk: pigment('#66329f', 0, 0.3),
+  lilac: pigment('#f3d6ff', 0, 0.08),
+  gap: pigment('#26122f'),
   plate: pigment('#715478', 0, 0.1),
   ridge: pigment('#9377a3', 0, 0.12),
   horn: pigment('#a27671'),

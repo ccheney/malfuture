@@ -1,10 +1,10 @@
-import { C, type Context, type V, creature, enamel, hand, heraldry, pollen, sides } from './anatomy.js';
+import { C, type Context, type V, creature, hand, hide, joint, sides } from './anatomy.js';
 
 const ore = { ...C.alloy, emissive: 0.09 };
 const quartz = { ...C.glint, emissive: 0.36 };
 const glint = { ...C.gleam, emissive: 0.56 };
 
-// A bowl sunk between the ribs. The inner skin goes all the way down to
+// A bowl sunk between the plates. The inner skin goes all the way down to
 // the cargo pivot, leaving a real opening when the stomach is empty.
 function stomach(bug: ReturnType<typeof creature>, scrap: boolean) {
   const { body } = bug;
@@ -12,22 +12,20 @@ function stomach(bug: ReturnType<typeof creature>, scrap: boolean) {
   const d = scrap ? 0.497 : 0.562;
   const h = scrap ? 0.627 : 0.543;
   const z = scrap ? -0.233 : -0.262;
-  const n = 12;
-  const p = (i: number, scale: number, y: number): V => {
-    const a = (i * 2 * Math.PI) / n;
-    return [Math.sin(a) * r * scale, y + h, Math.cos(a) * d * scale + z];
-  };
+  const n = 14;
+  const ring = (scale: number, y: number): V[] =>
+    Array.from({ length: n }, (_, i) => {
+      const a = (i * 2 * Math.PI) / n;
+      return [Math.sin(a) * r * scale, y + h, Math.cos(a) * d * scale + z];
+    });
+  const mouth = ring(1.03, 0.27),
+    floor = ring(0.92, 0);
+  body.skin([ring(1.12, -0.24), ring(1.24, 0.2)], () => (scrap ? C.violet : C.gap));
+  body.skin([ring(1.24, 0.2), ring(1.17, 0.31), mouth], () => C.lilac);
   for (let i = 0; i < n; i++) {
-    const a = p(i, 1.055, 0.262),
-      b = p(i + 1, 1.055, 0.262);
-    const c = p(i + 1, 1.193, 0.3),
-      e = p(i, 1.193, 0.3);
-    const u = p(i, 0.932, 0),
-      v = p(i + 1, 0.932, 0);
-    body.addTriangle([0, h, z], u, v, null, null, null, C.throat);
-    body.addQuad(a, b, v, u, C.root);
-    body.addQuad(a, e, c, b, i % 2 === 0 ? C.gum : C.horn);
-    body.addQuad(p(i, 1.14, -0.186), p(i + 1, 1.14, -0.186), c, e, C.shell);
+    const k = (i + 1) % n;
+    body.addQuad(mouth[i], mouth[k], floor[k], floor[i], C.root, [-mouth[i][0], 0.2, z - mouth[i][2]]);
+    body.addTriangle([0, h, z], floor[i], floor[k], null, null, null, C.throat, [0, 1, 0]);
   }
   const load = bug.part('cargo', [0, h, z]);
   if (scrap) {
@@ -66,99 +64,110 @@ function stomach(bug: ReturnType<typeof creature>, scrap: boolean) {
   }
 }
 
+/** Giant woodlouse. Rows of plates run down both flanks to a wide shovel of a jaw. */
 export function grazer(ctx: Context) {
   const bug = creature(ctx, 'harvester', 0.9);
   const { body } = bug;
   bug.gait(
     0.365,
-    Array.from({ length: 5 }, (_, i) => {
-      const z = 0.588 - i * 0.304;
-      const x = 0.531 + 0.07 * Math.sin(i * 0.893);
-      return [0.295, z, x, 0.506, z - 0.06, x + 0.159, z + 0.171, 0.082];
+    Array.from({ length: 4 }, (_, i) => {
+      const z = 0.5 - i * 0.38;
+      return [0.34, z, 0.62, 0.42, z - 0.04, 0.8, z + 0.16, 0.095];
     })
   );
-  body.sac(0, 0.373, -0.063, 0.512, 0.199, 1.061, C.throat, C.shell, 8);
+  body.hull(
+    [
+      [0, 0.4, 0.78, 0.32, 0.12],
+      [0, 0.4, 0.4, 0.46, 0.18],
+      [0, 0.4, -0.4, 0.5, 0.18],
+      [0, 0.4, -0.95, 0.3, 0.16],
+      [0, 0.4, -1.12, 0, 0],
+    ],
+    joint,
+    8
+  );
+  body.plates(
+    [
+      [0.3, -1.08, 0.32, 0.29, 0.3],
+      [0.34, -0.85, 0.46, 0.41, 0.34],
+    ],
+    { n: 8, roll: 0.06, arc: 1.6 }
+  );
   stomach(bug, false);
+  // The hood behind the mouth carries the eyes.
+  body.plates([[0.42, 0.47, 0.56, 0.5, 0.38]], { n: 10, roll: 0.07, arc: 1.65 });
   for (const s of sides) {
-    // Two files of overlapping spiracles leave the belly exposed between them.
-    for (let i = 0; i < 4; i++) {
-      const z = 0.195 - i * 0.273,
-        x = s * (0.385 + 0.031 * Math.sin(i - 0.12));
-      body.scale(x, 0.366, z, s * 1.61, 0.217, 0.407, 0.242, i % 2 ? C.plate : enamel, heraldry);
-      body.stem(
-        [
-          [x * 1.32, 0.527, z, 0.077],
-          [x * 1.26, 0.76, z - 0.019, 0.061],
-          [x * 1.05, 0.886, z - 0.113, 0],
-        ],
-        [C.horn, C.ivory]
-      );
-      body.thorn(x * 1.36, 0.59, z - 0.081, 0.045, s * 0.074, 0.039, -0.088, pollen);
-    }
+    for (let i = 0; i < 4; i++) body.skirt(s, 0.47 - (i === 3 ? 0.05 : 0), 0.74, 0.2 - i * 0.29, 0.135, 0.5, 0.16);
+    body.eye(s * 0.31, 0.87, 0.58, 0.125);
     body.stem(
       [
-        [s * 0.09, 0.41, 0.401, 0.206],
-        [s * 0.388, 0.618, 0.51, 0.209],
-        [s * 0.421, 0.757, 0.78, 0.136],
-        [s * 0.374, 0.544, 1.133, 0],
+        [s * 0.44, 0.5, 0.5, 0.14],
+        [s * 0.6, 0.52, 0.86, 0.15],
+        [s * 0.58, 0.45, 1.16, 0.1],
+        [s * 0.36, 0.36, 1.42, 0],
       ],
-      [C.shell, heraldry, C.bone],
+      [C.dusk, C.bone, C.ivory],
       6
     );
-    body.sac(s * 0.399, 0.864, 0.729, 0.1, 0.072, 0.14, C.gold, C.sun, 5);
-    body.stem(
-      [
-        [s * 0.475, 0.814, 0.697, 0.051],
-        [s * 0.561, 1.04, 0.552, 0.031],
-        [s * 0.614, 1.11, 0.329, 0],
-      ],
-      [C.horn, C.ivory]
-    );
-    // Knobbled molars turn towards one another inside the cheeks.
+    // Toothed rollers turn towards one another inside the cheeks.
     const tooth = bug.part('crusher' + hand(s), [s * 0.199, 0.646, 0.76]);
-    tooth.addPrism(0, 0, 0, 8, 0.142, 0.178, 0.375, { ...C.root, axis: 'z' });
-    tooth.sac(0, 0, 0.191, 0.116, 0.118, 0.073, C.shell, C.nerve, 5);
-    for (let i = 0; i < 6; i++) {
-      const a = (i * Math.PI) / 3,
+    tooth.hull(
+      [
+        [0, 0, -0.2, 0.13, 0.13],
+        [0, 0, 0.17, 0.12, 0.12],
+        [0, 0, 0.25, 0, 0],
+      ],
+      { top: C.gum, side: C.gum, belly: C.gum },
+      8
+    );
+    for (let i = 0; i < 5; i++) {
+      const a = (i * 2 * Math.PI) / 5,
         x = Math.sin(a),
         y = Math.cos(a);
       tooth.stem(
         [
-          [x * 0.128, y * 0.128, -0.166, 0.052],
-          [x * 0.156, y * 0.156, 0.071, 0.057],
-          [x * 0.181, y * 0.181, 0.203, 0],
+          [x * 0.11, y * 0.11, -0.17, 0.05],
+          [x * 0.16, y * 0.16, 0.06, 0.06],
+          [x * 0.13, y * 0.13, 0.24, 0],
         ],
         [C.bone, C.ivory]
       );
     }
   }
-  body.scute(0, 0.522, -0.844, 0.334, 0.289, 0.206, heraldry);
-  body.sac(0, 0.485, 0.486, 0.493, 0.222, 0.344, C.shell, C.throat, 7);
+  // One broad curled tongue with five blunt teeth.
   const scoop = bug.part('scoop', [0, 0.409, 0.732]);
-  // Broad lower jaw curls up at its edges. The radula above it is independent.
-  for (let i = -3; i <= 3; i++) {
-    const x = i * 0.119,
-      lift = x * x * 0.612;
+  const tongue = (z: number, y: number, w: number): V[] =>
+    Array.from({ length: 7 }, (_, i): V => {
+      const x = (i / 3 - 1) * w;
+      return [x, y + x * x * 0.62, z];
+    });
+  const under = (row: V[]) => row.map(([x, y, z]): V => [x, y - 0.05, z]);
+  const bed = [
+    tongue(-0.06, 0.02, 0.32),
+    tongue(0.26, -0.2, 0.43),
+    tongue(0.5, -0.24, 0.45),
+    tongue(0.58, -0.25, 0.44),
+  ];
+  scoop.sheet(bed, (i) => (i === 2 ? C.lilac : C.gum), [0, 1, 0]);
+  scoop.sheet([under(bed[0]), under(bed[1]), bed[3]], () => C.dusk, [0, -1, 0]);
+  for (const s of sides) {
+    const edge = s < 0 ? 0 : 6;
     scoop.stem(
-      [
-        [x * 0.73, 0, 0, 0.08],
-        [x, -0.229 + lift, 0.317, 0.084],
-        [x, -0.279 + lift, 0.559, 0.07],
-        [x * 1.094, -0.249 + lift, 0.787 - Math.abs(x) * 0.155, 0],
-      ],
-      [C.seam, C.horn, C.ivory],
+      bed.map((row, i) => [...row[edge], [0.05, 0.07, 0.06, 0][i]]),
+      [C.dusk, C.violet, C.lilac],
       5
     );
   }
-  for (const s of sides) {
+  for (let i = -2; i <= 2; i++) {
+    const x = i * 0.18,
+      y = -0.27 + x * x * 0.62;
     scoop.stem(
       [
-        [s * 0.359, -0.013, -0.11, 0.092],
-        [s * 0.478, -0.03, 0.216, 0.094],
-        [s * 0.391, -0.121, 0.487, 0.069],
-        [s * 0.297, -0.034, 0.603, 0],
+        [x, y, 0.5, 0.075],
+        [x, y - 0.02, 0.62, 0.06],
+        [x * 0.96, y + 0.05, 0.79 - Math.abs(x) * 0.12, 0],
       ],
-      [heraldry, C.plate, C.bone],
+      [C.bone, C.ivory],
       5
     );
   }
@@ -169,52 +178,81 @@ export function grazer(ctx: Context) {
   ]);
 }
 
+/** Rhinoceros beetle. The nose horn is a crane and the wing cases hold the hopper open. */
 export function scarab(ctx: Context) {
   const bug = creature(ctx, 'salvager', 0.92);
   const { body } = bug;
   bug.gait(
     0.423,
     [
-      [0.258, 0.333, 0.577, 0.647, 0.426, 0.727, 0.744, 0.112],
-      [0.323, 0, 0.653, 0.574, -0.015, 0.828, -0.037, 0.123],
-      [0.298, -0.422, 0.562, 0.701, -0.574, 0.706, -0.789, 0.126],
+      [0.3, 0.32, 0.66, 0.66, 0.44, 0.8, 0.72, 0.125],
+      [0.34, -0.02, 0.74, 0.62, -0.04, 0.9, -0.04, 0.125],
+      [0.32, -0.42, 0.66, 0.68, -0.6, 0.78, -0.84, 0.13],
     ],
     true
   );
-  body.sac(0, 0.422, -0.115, 0.636, 0.277, 0.922, C.throat, C.seam, 8);
+  body.hull(
+    [
+      [0, 0.45, 0.66, 0.3, 0.14],
+      [0, 0.45, 0.35, 0.5, 0.2],
+      [0, 0.45, -0.4, 0.56, 0.2, 0.24],
+      [0, 0.47, -0.95, 0.3, 0.16],
+      [0, 0.48, -1.08, 0, 0],
+    ],
+    joint,
+    10
+  );
   stomach(bug, true);
-  body.scute(0, 0.652, -0.788, 0.486, 0.333, 0.27, heraldry);
-  body.scute(0, 0.694, 0.394, 0.53, 0.328, 0.252, C.bone);
+  body.plates([[0.4, -0.93, 0.44, 0.4, 0.3]], { n: 10, roll: 0.07, arc: 1.6 });
+  // Swollen neck shield. The horn grows out of its crown.
+  body.plates([[0.45, 0.43, 0.62, 0.55, 0.42]], { n: 10, roll: 0.08, arc: 1.65 });
+  body.hull(
+    [
+      [0, 0.52, 0.58, 0.36, 0.3, 0.2],
+      [0, 0.52, 0.76, 0.33, 0.22, 0.16],
+      [0, 0.5, 0.88, 0.2, 0.1],
+    ],
+    hide,
+    10
+  );
   for (const s of sides) {
-    // Split, raised wing cases, with veins running from root to tip.
+    // Split, raised wing cases with a pale spine.
     const cover = bug.part('fin' + hand(s), [s * 0.442, 0.619, 0.277]);
-    cover.sac(s * 0.12, 0.201, -0.498, 0.153, 0.288, 0.64, C.plate, heraldry, 7);
-    for (let i = 0; i < 3; i++) {
-      cover.stem(
-        [
-          [0, 0, 0, 0.062],
-          [s * (0.166 + i * 0.058), 0.424 - i * 0.144, -0.286, 0.05],
-          [s * (0.141 + i * 0.048), 0.494 - i * 0.144, -0.618, 0.043],
-          [s * 0.111, 0.34 - i * 0.127, -1.164, 0],
-        ],
-        [C.shell, i === 0 ? C.bone : enamel, C.shell]
-      );
-    }
-    body.sac(s * 0.284, 0.637, 0.598, 0.171, 0.216, 0.225, C.plate, C.shell, 6);
-    body.sac(s * 0.322, 0.766, 0.733, 0.081, 0.078, 0.108, C.acid, C.lime, 5);
+    cover.hull(
+      [
+        [s * 0.05, 0.02, 0.06, 0.05, 0.06],
+        [s * 0.14, 0.12, -0.14, 0.11, 0.2, 0.18],
+        [s * 0.2, 0.18, -0.5, 0.13, 0.28, 0.24],
+        [s * 0.15, 0.15, -0.9, 0.1, 0.22, 0.2],
+        [s * 0.04, 0.08, -1.2, 0, 0],
+      ],
+      { top: C.violet, side: C.violet, belly: C.gap },
+      10
+    );
+    cover.stem(
+      [
+        [s * 0.05, 0.06, 0.08, 0.04],
+        [s * 0.14, 0.32, -0.14, 0.055],
+        [s * 0.2, 0.46, -0.5, 0.06],
+        [s * 0.15, 0.37, -0.9, 0.05],
+        [s * 0.03, 0.08, -1.24, 0],
+      ],
+      C.lilac,
+      5
+    );
+    body.eye(s * 0.34, 0.68, 0.72, 0.115);
     const jaw = bug.part('jaw' + hand(s), [s * 0.301, 0.459, 0.563]);
     jaw.stem(
       [
-        [0, 0, 0, 0.129],
-        [s * 0.157, -0.166, 0.218, 0.146],
-        [s * 0.152, -0.228, 0.52, 0.116],
-        [-s * 0.016, -0.304, 0.769, 0.071],
-        [-s * 0.216, -0.269, 0.794, 0],
+        [0, 0, 0, 0.12],
+        [s * 0.2, -0.12, 0.24, 0.16],
+        [s * 0.2, -0.2, 0.52, 0.13],
+        [s * 0.03, -0.27, 0.76, 0.08],
+        [-s * 0.17, -0.27, 0.83, 0],
       ],
-      [C.shell, heraldry, C.bone, C.ivory],
-      6
+      [C.dusk, C.violet, C.bone, C.ivory],
+      7
     );
-    jaw.thorn(s * 0.116, -0.246, 0.557, 0.085, -s * 0.161, 0.015, 0.011, C.bone);
   }
   const cutter = bug.part('cutter', [0, 0.525, 0.732]);
   cutter.addCylinder(0, 0, 0, 0.153, 0.153, 0.552, 8, { ...C.root, axis: 'x' });
@@ -226,31 +264,28 @@ export function scarab(ctx: Context) {
       rot: [-a, 0, 0],
     });
   }
-  // A hooked nasal horn sweeps loose fragments into the moving rasp.
   const horn = bug.part('crane', [0, 0.854, 0.452]);
   horn.stem(
     [
-      [0, -0.123, -0.043, 0.169],
-      [0, 0.159, 0.013, 0.171],
-      [0, 0.369, 0.244, 0.123],
-      [0, 0.389, 0.481, 0.077],
-      [0, 0.223, 0.679, 0.065],
-      [0, -0.124, 0.785, 0],
+      [0, -0.12, -0.05, 0.2],
+      [0, 0.14, 0.03, 0.19],
+      [0, 0.34, 0.24, 0.15],
+      [0, 0.42, 0.5, 0.12],
+      [0, 0.38, 0.62, 0.1],
     ],
-    [C.shell, heraldry, C.plate, C.horn, C.ivory],
-    6
+    [C.dusk, C.violet, C.bone, C.ivory],
+    8
   );
-  horn.gem(0, 0.321, 0.221, 0.106, 0.313, C.moss, C.acid, C.lime, 0, -0.144);
-  for (const s of sides) {
+  for (const s of sides)
     horn.stem(
       [
-        [0, 0.335, 0.552, 0.067],
-        [s * 0.125, 0.182, 0.733, 0.053],
-        [s * 0.057, -0.041, 0.851, 0],
+        [0, 0.38, 0.55, 0.1],
+        [s * 0.17, 0.3, 0.74, 0.085],
+        [s * 0.17, 0.02, 0.9, 0],
       ],
-      [C.bone, C.ivory]
+      [C.ivory, C.ivory],
+      6
     );
-  }
   return bug.finish([
     [0, 0.17, 1.289],
     [0, 0.724, 0.778],

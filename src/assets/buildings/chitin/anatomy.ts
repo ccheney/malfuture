@@ -1,7 +1,7 @@
-import { MeshBuilder } from '../../../engine/meshBuilder.js';
 import type { CpuMesh, MaterialDef, ModelPart, Vec3Tuple } from '../../models.js';
 import { type BuildingBuilderContext, type NativeModelExtra, NATIVE_PAD_H } from '../primitives.js';
 import { C } from './palette.js';
+import { Carapace } from './shells.js';
 
 type V = Vec3Tuple;
 type Section = [x: number, y: number, z: number, radius: number];
@@ -20,10 +20,11 @@ function cross(a: V, b: V): V {
 
 /** Swept bones, shells and organs share the same ink, scale and negative space.
  * Coordinates face +Z. Radial angles run clockwise from +Z toward +X. */
-export class Growth extends MeshBuilder {
+export class Growth extends Carapace {
   // Transport a section frame down the curve to keep the facets on the same
   // side through bends. Ends are embedded in sockets or taper to points.
   stem(path: Section[], material: MaterialDef | MaterialDef[], n = 4) {
+    const from = this.vertexCount;
     let normal: V = [1, 0, 0];
     let ring: V[] = [];
     for (let i = 0; i < path.length; i++) {
@@ -55,6 +56,8 @@ export class Growth extends MeshBuilder {
         else this.addQuad(old[j], old[k], ring[k], ring[j], mat);
       }
     }
+    this.soften(from);
+    this.settle(from, Math.max(...path.map((q) => q[3])));
   }
 
   thorn(x: number, y: number, z: number, r: number, dx: number, dy: number, dz: number, mat = C.ivory) {
@@ -88,10 +91,13 @@ export class Growth extends MeshBuilder {
   // Elliptic masses with tapered ends. No coplanar caps between the lobes.
   sac(x: number, y: number, z: number, rx: number, ry: number, rz: number, base = C.iris, top = C.orchid, n = 7) {
     const opts = { aspectX: rx, aspectZ: rz, capTop: false, capBottom: false };
+    const from = this.vertexCount;
     if (n < 7) {
       this.addPrism(x, y - 0.64 * ry, z, n, 0.91, 0, 0.72 * ry, { ...opts, ...base });
       this.addPrism(x, y + 0.09 * ry, z, n, 0.84, 0.91, 0.74 * ry, { ...opts, ...base });
       this.addPrism(x, y + 0.73 * ry, z, n, 0, 0.84, 0.54 * ry, { ...opts, ...top });
+      this.soften(from);
+      this.settle(from, (rx + ry + rz) / 3);
       return;
     }
     this.addPrism(x, y - 0.77 * ry, z, n, 0.83, 0, 0.46 * ry, { ...opts, ...base });
@@ -99,6 +105,8 @@ export class Growth extends MeshBuilder {
     this.addPrism(x, y + 0.28 * ry, z, n, 0.84, 1, 0.56 * ry, { ...opts, ...base });
     this.addPrism(x, y + 0.71 * ry, z, n, 0.49, 0.84, 0.3 * ry, { ...opts, ...top });
     this.addPrism(x, y + 0.93 * ry, z, n, 0, 0.49, 0.14 * ry, { ...opts, ...top });
+    this.soften(from);
+    this.settle(from, (rx + ry + rz) / 3);
   }
 
   // Tear-shaped bulb, with a smaller daughter cyst and a painted catchlight.
