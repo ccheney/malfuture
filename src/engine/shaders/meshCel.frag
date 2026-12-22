@@ -131,9 +131,10 @@ void main() {
       litColor = mix(litColor, baseColor * 0.24, 0.65);
       emissiveColor = baseColor * emissiveAmt * 0.35;
     } else {
-      vec3 satEmissive = baseColor * clamp(emissiveAmt, 0.65, 1.35);
+      vec3 lampColor = lampPaint(baseColor, viewN, vViewPos);
+      vec3 satEmissive = lampColor * clamp(emissiveAmt, 0.65, 1.35);
       litColor = mix(litColor, satEmissive, clamp(emissiveAmt * 0.52, 0.0, 0.82));
-      emissiveColor = baseColor * min(emissiveAmt, 1.45);
+      emissiveColor = lampColor * min(emissiveAmt, 1.45);
     }
   }
 

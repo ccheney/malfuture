@@ -26,6 +26,15 @@ vec3 mobileFinish(vec3 lit, vec3 paint, vec3 normal, vec3 local, vec3 world, flo
   return mix(lit, reflected, visible * day * (mask < -1.5 ? 0.78 : 0.75));
 }
 
+// Glowing parts are drawn in two flat steps: facets turned away keep a deeper version of the
+// colour, so a lit dome still reads as round.
+vec3 lampPaint(vec3 paint, vec3 viewN, vec3 viewPos) {
+  float facing = dot(viewN, -safeNormalize(viewPos));
+  float luma = dot(paint, vec3(0.2126, 0.7152, 0.0722));
+  vec3 deep = max(luma + (paint - luma) * 1.35, vec3(0.0)) * 0.70;
+  return mix(deep, paint, smoothstep(0.52, 0.60, facing));
+}
+
 // A balanced cinema key + camera-axis wrap fill keeps faces, hands, and coats
 // cleanly readable under roofs, in profiles, and in wide shots without crushing to black.
 uniform float uStoryKey;

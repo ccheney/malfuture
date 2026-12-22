@@ -59,6 +59,13 @@ vec3 vividPaint(vec3 c) {
   return max(luma + (c - luma) * (1.0 + gain), vec3(0.0));
 }
 
+// Light past full brightness pales toward white slowly, where clipping each channel would bleach it.
+vec3 holdHue(vec3 c) {
+  float peak = max(c.r, max(c.g, c.b));
+  if (peak <= 1.0) return c;
+  return mix(c / peak, vec3(1.0), 0.55 * (1.0 - 1.0 / peak));
+}
+
 float ignNoise(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
@@ -562,13 +569,13 @@ void main() {
     baseClamp = mix(baseClamp, uInkColor, vigMask);
 
     // Convert combined sRGB signal in [0, 1] via piecewise IEC sRGB so sub-1.0 bloom tails and RT-GI
-    // preserve exact SDR parity, and map >1.0 excess linearly into HDR headroom without core blowout.
+    // preserve exact SDR parity, and map >1.0 excess into HDR headroom without core blowout.
     float peak = max(1.2, uHdrPeak);
     vec3 rawEmit = max(vec3(0.0), emissiveAdd + rtAdd + lightningAdd) * (1.0 - vigMask * 0.7);
     vec3 totalSrgb = baseClamp + rawEmit;
-    vec3 sdrPart = srgbToLinear(clamp(totalSrgb, 0.0, 1.0));
-    vec3 hdrExcess = max(totalSrgb - vec3(1.0), vec3(0.0));
-    vec3 combined = sdrPart + hdrExcess * (1.0 + (peak - 1.0) * 0.65);
+    vec3 sdrPart = srgbToLinear(holdHue(totalSrgb));
+    float hdrExcess = max(max(totalSrgb.r, max(totalSrgb.g, totalSrgb.b)) - 1.0, 0.0);
+    vec3 combined = sdrPart * (1.0 + hdrExcess * (1.0 + (peak - 1.0) * 0.65));
 
     // C1-smooth hue-preserving headroom rolloff above 1.0 up to uHdrPeak (zero hue clipping)
     float lum = dot(combined, vec3(0.2126, 0.7152, 0.0722));
@@ -587,7 +594,6 @@ void main() {
     return;
   }
 
-  // Exact SDR path (bit-for-bit parity with original composite)
   vec3 finalCol = inked + emissiveAdd;
   if (uRayTraceStrength > 0.01) {
     finalCol += rtAdd;
@@ -605,7 +611,7 @@ void main() {
     finalCol = mix(finalCol, finalCol * vec3(0.82, 0.84, 1.16) + vec3(0.03, 0.02, 0.09), iAmt);
   }
 
-  finalCol = vividPaint(finalCol);
+  finalCol = vividPaint(holdHue(finalCol));
 
   // Subtle warm Moebius comic paper tone & crisp S-curve contrast
   vec3 sCurve = finalCol * finalCol * (3.0 - 2.0 * finalCol);
