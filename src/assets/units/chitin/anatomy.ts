@@ -125,7 +125,7 @@ export class Cuticle extends Growth {
     shell = C.violet
   ) {
     const plate = new Growth();
-    plate.shield(w, h, bulge, shell, C.lilac, C.gap);
+    plate.shield(w, h, bulge, shell, C.lilac, C.gap, 0.025);
     this.hang(plate, side * x, y, z, tilt, (side * Math.PI) / 2);
   }
 

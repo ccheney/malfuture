@@ -97,7 +97,7 @@ export function grazer(ctx: Context) {
   // The hood behind the mouth carries the eyes.
   body.plates([[0.42, 0.47, 0.56, 0.5, 0.38]], { n: 10, roll: 0.07, arc: 1.65 });
   for (const s of sides) {
-    for (let i = 0; i < 4; i++) body.skirt(s, 0.47 - (i === 3 ? 0.05 : 0), 0.74, 0.2 - i * 0.29, 0.135, 0.5, 0.16);
+    for (let i = 0; i < 4; i++) body.skirt(s, 0.53 - (i === 3 ? 0.05 : 0), 0.72, 0.2 - i * 0.29, 0.135, 0.5, 0.16);
     body.eye(s * 0.31, 0.87, 0.58, 0.125);
     body.stem(
       [
