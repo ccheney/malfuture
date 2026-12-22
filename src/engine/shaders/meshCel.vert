@@ -6,6 +6,7 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec3 aColor;
 layout(location = 4) in vec3 aFlags;
+layout(location = 14) in vec4 aCorners;
 
 // @include ./commonUbo.glsl
 uniform mat4 uModel;
@@ -20,6 +21,7 @@ out vec3 vViewNormal;
 out vec2 vUv;
 out vec3 vColor;
 out vec3 vFlags;
+out vec3 vCorners;
 
 void main() {
   vec4 worldPos = uModel * vec4(aPos, 1.0);
@@ -35,6 +37,7 @@ void main() {
   vUv = aUv;
   vColor = aColor;
   vFlags = aFlags;
+  vCorners = aCorners.xyz;
 
   gl_Position = uViewProj * worldPos;
 }
