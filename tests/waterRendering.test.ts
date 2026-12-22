@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { BIOME } from '../src/game/map/constants.js';
-import { shoreCorner, waterWind } from '../src/engine/render/shoreline.js';
+import { landAround, shoreCorner, waterWind } from '../src/engine/render/shoreline.js';
 import { Wave2Renderer } from '../src/engine/wave2Renderer.js';
 
-test('the prevailing wind follows the map seed and the two banks point into a narrow channel', () => {
+test('the prevailing wind follows the map seed and a narrow channel knows both of its banks', () => {
   const wind = waterWind(1337);
   assert.deepEqual(wind, waterWind(1337));
   assert.notDeepEqual(wind, waterWind(1338));
@@ -12,11 +12,11 @@ test('the prevailing wind follows the map seed and the two banks point into a na
   const tiles = new Uint8Array(16);
   for (let i = 1; i < 16; i += 4) tiles[i] = BIOME.WATER;
   tiles[9] = BIOME.FORD;
-  const left = shoreCorner(tiles, 4, 1, 2, 1337);
-  const right = shoreCorner(tiles, 4, 2, 2, 1337);
-  assert.ok(left.dx > 0 && right.dx < 0);
-  assert.equal(left.dz, 0);
-  assert.equal(right.dz, 0);
+  const left = shoreCorner(tiles, 4, 1, 2);
+  const right = shoreCorner(tiles, 4, 2, 2);
+  const west = 0b001001001;
+  assert.equal(landAround(tiles, 4, 1, 1), west | (west << 2));
+  assert.equal(landAround(tiles, 4, 1, 0), 0b101101000, 'the sea runs on past the edge of the map');
   assert.equal(left.ford, 0.5);
   assert.equal(right.ford, 0.5);
 });

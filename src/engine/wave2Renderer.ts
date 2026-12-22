@@ -39,7 +39,7 @@ import {
   TRANSFORMER_EMP_RADIUS,
 } from '../game/hazardSystem.js';
 import type { MapObjectFocusLike } from './render/siteMarkings.js';
-import { shoreCorner, waterWind } from './render/shoreline.js';
+import { landAround, shoreCorner, waterWind } from './render/shoreline.js';
 import { activeStoryWater, drawStoryWater, releaseStoryWater } from './render/story/water.js';
 import { isRenderReducedMotion } from './render/postProcess.js';
 import { isDeadPropColorStyle } from './render/programsAndBuffers.js';
@@ -1237,7 +1237,7 @@ export class Wave2Renderer extends SubRendererBase<
     const getCorner = (cx: number, cz: number, cIdx: number) => {
       let point = cornersByIndex.get(cIdx);
       if (point) return point;
-      const shore = shoreCorner(biomes, size, cx, cz, map.seed ?? 0);
+      const shore = shoreCorner(biomes, size, cx, cz);
       let proximity = shore.wet < 4 ? 1 : 0;
       if (!proximity) {
         for (let dz = -2; dz <= 1; dz++)
@@ -1281,6 +1281,7 @@ export class Wave2Renderer extends SubRendererBase<
         [x0, z1, cIdx3, tx, tz + 1],
       ];
 
+      const land = landAround(biomes, size, tx, tz);
       for (let c = 0; c < 4; c++) {
         const [wx, wz, cIdx, cx, cz] = corners[c];
         const bedH = getCornerBed(cx, cz);
@@ -1293,19 +1294,19 @@ export class Wave2Renderer extends SubRendererBase<
         }
         const depth = clamp(wy - bedH, 0.05, 1.5);
 
-        vertices[vOff++] = wx + shore.x;
+        vertices[vOff++] = wx;
         vertices[vOff++] = wy;
-        vertices[vOff++] = wz + shore.z;
-        vertices[vOff++] = 0;
-        vertices[vOff++] = 1;
-        vertices[vOff++] = 0;
+        vertices[vOff++] = wz;
+        vertices[vOff++] = land;
+        vertices[vOff++] = tx;
+        vertices[vOff++] = tz;
         vertices[vOff++] = wind.x;
         vertices[vOff++] = wind.z;
         vertices[vOff++] = shore.ford;
         vertices[vOff++] = shore.proximity;
         vertices[vOff++] = depth;
-        vertices[vOff++] = shore.dx;
-        vertices[vOff++] = shore.dz;
+        vertices[vOff++] = 0;
+        vertices[vOff++] = 0;
         vertices[vOff++] = 0;
       }
 
@@ -3558,11 +3559,15 @@ export class Wave2Renderer extends SubRendererBase<
     gl.disable(gl.CULL_FACE);
   }
 
+  _buildGroundMarkGeometry(sim: any, camera: Wave2CameraLike | null): void {
+    emitTireTracks(this, sim, this._computeCullBounds(camera));
+  }
+
   /** Tread marks lie on the ground, so they go down before shots, fire and smoke. */
   drawGroundMarks(ctx: Wave2PassContext, sim: any, timeSec = 0): void {
     this._runSimPass(ctx, sim, timeSec, (pass) => {
       this._fxBuf.begin(pass.viewProj);
-      emitTireTracks(this, sim, this._computeCullBounds(pass.camera));
+      this._buildGroundMarkGeometry(sim, pass.camera);
       if (!this._fxBuf.count) return;
       pass.gl.bindFramebuffer(pass.gl.FRAMEBUFFER, null);
       SubRender.beginFxOverlayBlend(pass.gl);

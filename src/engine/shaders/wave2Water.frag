@@ -8,7 +8,7 @@ in vec3 vViewNormal;
 in vec2 vWind;
 in vec2 vPhase;
 in vec4 vColor;
-in vec3 vBank;
+flat in vec3 vTile;
 
 uniform int uWakeCount;
 uniform vec4 uWakePoints[24]; // world xz, radius, speed weight
@@ -48,6 +48,20 @@ float hullWakes(vec2 world, float chop, float ripple) {
   return min(foam, 1.0);
 }
 
+// Distance to the nearest bank in world units, rounded where two banks meet in a corner.
+float bankDistance(vec2 world) {
+  int land = int(vTile.x + 0.5);
+  if (land == 0) return 4.0;
+  vec2 p = world * 0.5 - vTile.yz - 0.5;
+  float sum = 1e-9;
+  for (int i = 0; i < 9; i++) {
+    if (((land >> i) & 1) == 0) continue;
+    vec2 q = max(abs(p - vec2(float(i % 3), float(i / 3)) + 1.0) - 0.5, 0.0);
+    sum += exp(-9.0 * length(q));
+  }
+  return min(4.0, -log(sum) / 4.5);
+}
+
 void main() {
   float pixel = max(0.022, fwidth(vWind.x) * 0.54);
   vec2 fogMasks = sampleFogMasks(vWorldPos);
@@ -64,11 +78,18 @@ void main() {
 
   bool solar = uSolarpunkMode > 0.5;
   float ford = smoothstep(0.10, 0.90, vColor.r);
-  // Interpolate the inward distance from each corner's bank tangent. This
-  // leaves a clear channel even where all four corners touch dry land.
-  float inland = dot(vBank.xy, vWorldPos.xz) - vBank.z;
-  float shore = clamp(vColor.g - 0.18 * inland, 0.0, 1.0);
+  float bank = bankDistance(vWorldPos.xz);
+  float shore = clamp(max(vColor.g, 1.0 - 0.5 * bank), 0.0, 1.0);
   float depth = smoothstep(0.10, 0.94, vColor.b);
+
+  // The sheet ends on tile edges. Tear its rim into bays and spits, so the drawn bank shows through.
+  float open = step(0.5, vTile.x);
+  float bays = fogNoise3(vec3(vWorldPos.x * 0.42, 3.1, vWorldPos.z * 0.42)) * 0.66
+             + fogNoise3(vec3(vWorldPos.x * 1.35, 7.7, vWorldPos.z * 1.35)) * 0.34;
+  float lap = 0.04 * sin(uTime * 0.9 + bays * 21.0);
+  float strand = bank - 0.16 - 0.72 * smoothstep(0.22, 0.80, bays) + lap;
+  if (open > 0.5 && strand < 0.0) discard;
+
   float storm = clamp(uWeatherWetness + 0.55 * uIonStorm, 0.0, 1.0);
   // Wind fronts, swells and capillary ripples advance at different speeds.
   // Warp the faster layers with the slower ones, including the cross sea.
@@ -130,8 +151,20 @@ void main() {
   foamLine += storyFoam;
   float wake = hullWakes(vWorldPos.xz, chopHeight, ripple) * fogMasks.y;
   float froth = clamp(foamLine + wake + whitecap * exposure + glitter * (0.16 + 0.33 * gust), 0.0, 1.0);
+  // The bottom shows through near land in two flat steps, sand first and then jade.
+  float shelf = strand + (bed.x - 0.5) * 0.24 + (ripple - 0.5) * 0.08;
+  vec2 shallows = open * (1.0 - smoothstep(vec2(0.46, 0.92) - crisp, vec2(0.46, 0.92) + crisp, vec2(shelf)));
+  waterCol = mix(waterCol, jade, 0.62 * shallows.y);
+  waterCol = mix(waterCol, mix(jade, vec3(0.62, 0.86, 0.72), 0.55), 0.80 * shallows.x);
+
+  // A broad flat lip of foam hugs the torn rim, with a thinner one drifting behind it.
+  float lip = 1.0 - smoothstep(0.15, 0.16 + pixel * 0.5, strand + (ripple - 0.5) * 0.14);
+  float behind = 1.0 - smoothstep(0.024, 0.040 + pixel * 0.4, abs(strand - 0.36 - 0.07 * sin(uTime * 0.7 + bays * 13.0) + (chop.x - 0.5) * 0.18));
+  froth = max(froth, open * max(lip, 0.72 * behind * smoothstep(0.30, 0.42, chop.x)) * (1.0 - 0.45 * ford));
   vec3 foamCol = mix(vec3(0.86, 0.98, 0.96), vec3(0.93, 0.99, 1.0), clamp(vColor.a, 0.0, 1.0));
   waterCol = mix(waterCol, foamCol, froth);
+
+  waterCol = mix(waterCol, uInkColor, open * 0.85 * (1.0 - smoothstep(0.03 + pixel * 0.3, 0.04 + pixel * 0.7, strand)));
 
   vec3 N = safeNormalize(vWorldNormal);
   vec3 H = safeNormalize(uSunDir + safeNormalize(uCameraPos - vWorldPos));

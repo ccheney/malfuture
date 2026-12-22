@@ -2,9 +2,9 @@
 precision highp float;
 
 layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aTile;  // x: which of the 3x3 tiles around are land, yz: tile
 layout(location = 2) in vec2 aWind;
 layout(location = 3) in vec3 aColor; // r: isFord, g: shoreProx, b: depth
-layout(location = 4) in vec2 aInward;
 
 // @include ./commonUbo.glsl
 
@@ -22,12 +22,11 @@ out vec3 vViewNormal;
 out vec2 vWind;
 out vec2 vPhase;
 out vec4 vColor;
-out vec3 vBank;
+flat out vec3 vTile;
 
 void main() {
   vec3 pos = aPos;
   vec2 wind = aWind;
-  vec2 inward = aInward;
   vColor = vec4(aColor, 0.0);
   vec2 gradient = vec2(0.0);
   float height = 0.079;
@@ -57,7 +56,6 @@ void main() {
     float span = min(size.x, size.y);
     float d = min(bank.x, bank.y) / min(2.0, 0.18 * span);
     float shore = max(0.0, max(1.0 - 0.71 * d, 0.58 - 0.29 * d));
-    inward = vec2(0.0);
     vColor.rgb = vec3(0.0, shore, min(1.4, 0.013 * span * span));
 
     // The same sheet pours over a sill. It leaves horizontally, drops
@@ -136,6 +134,9 @@ void main() {
   vWorldNormal = worldN;
   vViewPos = viewPos.xyz;
   vViewNormal = safeNormalize(mat3(uView) * (below ? -worldN : worldN));
-  vBank = vec3(inward, dot(inward, pos.xz));
+  // The map measures its banks per pixel from the tiles around it. An authored basin has the exact
+  // distance above, and no tiles.
+  vTile = uStoryGrid.x > 0.0 ? vec3(0.0) : aTile;
+  if (uStoryGrid.x <= 0.0) vColor.g = 0.0;
   gl_Position = uViewProj * worldPos;
 }
