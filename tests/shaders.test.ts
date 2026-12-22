@@ -173,8 +173,8 @@ test('Dead colour style (#77): DEAD_COLOR_STYLE === 10 exported cleanly and prop
     'propInstanced.frag must suppress emissive vFlags.x > 0.1 glow on dead props'
   );
   assert.ok(
-    PROP_INSTANCED_FS.includes('outEmissive = isDead ? vec4(0.0)'),
-    'propInstanced.frag must force outEmissive = vec4(0.0) on dead props'
+    PROP_INSTANCED_FS.includes('outEmissive = vec4(isDead ? vec3(0.0) : outGlow'),
+    'propInstanced.frag must force emissive light to zero on dead props'
   );
 });
 
