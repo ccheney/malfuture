@@ -40,7 +40,7 @@ vec3 paintRelief(vec3 color, float value, vec3 light) {
 vec3 gradeGround(vec3 color, float sol) {
   float value = dot(color, vec3(0.2126, 0.7152, 0.0722));
   vec3 hue = color / max(value, 0.02);
-  float lifted = 0.150 + value * 0.98 - value * value * 0.35;
+  float lifted = 0.105 + value * 0.95 - value * value * 0.30;
   return max(vec3(0.0), lifted * mix(vec3(1.0), hue, 1.18)) * (1.0 - sol) + color * sol;
 }
 
@@ -52,7 +52,7 @@ vec3 inkSoil(vec3 ground, vec4 region, vec4 art, float hollow, float deposit, fl
   float low = smoothstep(-px, px, hollow);
   float deep = smoothstep(-px, px, hollow - 1.5 - press);
   float dust = smoothstep(-px, px, deposit) * (1.0 - low * 0.55);
-  vec3 pigment = mix(ground, uGroundCover.rgb, 0.62) * 1.10;
+  vec3 pigment = mix(ground, uGroundCover.rgb, 0.56);
   vec3 color = mix(ground, pigment, dust);
   color *= mix(vec3(1.0), vec3(0.80, 0.79, 0.86), low);
   color *= mix(vec3(1.0), vec3(0.86, 0.86, 0.90), deep);
@@ -61,7 +61,7 @@ vec3 inkSoil(vec3 ground, vec4 region, vec4 art, float hollow, float deposit, fl
   float lip = smoothstep(-0.62 - px, -0.42, hollow) * (1.0 - low) * smoothstep(0.42, 0.58, 1.0 - press);
   color *= 1.0 + 0.20 * lip;
   vec3 ink = mix(color * 0.30, uInkColor, 0.42);
-  float nib = mix(-0.10, 0.17, press);
+  float nib = mix(-0.07, 0.21, press);
   float contour = 1.0 - smoothstep(nib - px * 0.5, nib + px * 0.5 + 0.02, abs(hollow));
   float rim = 1.0 - smoothstep(nib * 0.6 - px * 0.5, nib * 0.6 + px * 0.5 + 0.02, abs(deposit));
   float band = low * (1.0 - smoothstep(1.1, 2.6, hollow));
@@ -101,8 +101,8 @@ vec3 inkPavement(vec3 cement, vec4 region, vec4 art, float seams, float aa, floa
   float press = (region.a - 0.5) * 0.09;
   float fracture = penLine(art.r, press - 0.015, aa);
   float joint = penLine(art.g, press * 0.6 - 0.02, aa) * seams;
-  vec3 ink = mix(color * 0.42, uInkColor, 0.30 - 0.18 * sol);
-  color = mix(color, ink, max(fracture * 0.88, joint * 0.52));
+  vec3 ink = mix(color * 0.40, uInkColor, 0.30 - 0.18 * sol);
+  color = mix(color, ink, max(fracture * 0.88, joint * 0.46));
   return paintRelief(color, art.b, color * 1.24 + 0.05);
 }
 

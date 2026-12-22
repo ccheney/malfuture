@@ -231,35 +231,40 @@ function cells(
     py[i] = rng.range(0.08, 0.92);
     pr[i] = rng.next();
   }
+  // Walk one lattice square at a time, so that its nine candidate points are looked up only once.
   const scale = across / size;
-  for (let y = 0; y < size; y++) {
-    const v = y * scale,
-      iy = Math.floor(v);
-    for (let x = 0; x < size; x++) {
-      const u = x * scale,
-        ix = Math.floor(u);
-      let best = 1e9,
-        bx = 0,
-        by = 0,
-        br = 0;
-      for (let oy = iy - 1; oy <= iy + 1; oy++) {
-        const row = ((oy + across) % across) * across;
-        for (let ox = ix - 1; ox <= ix + 1; ox++) {
-          const c = row + ((ox + across) % across);
-          const dx = ox + px[c] - u,
-            dy = oy + py[c] - v;
-          const dist = dx * dx + dy * dy;
-          if (dist < best) {
-            best = dist;
-            bx = ox + px[c];
-            by = oy + py[c];
-            br = pr[c];
-          }
-        }
+  const start = (cell: number) => Math.ceil(cell / scale);
+  const nx = new Float64Array(9),
+    ny = new Float64Array(9),
+    nr = new Float64Array(9);
+  for (let iy = 0; iy < across; iy++)
+    for (let ix = 0; ix < across; ix++) {
+      for (let k = 0; k < 9; k++) {
+        const ox = ix - 1 + (k % 3),
+          oy = iy - 1 + ((k / 3) | 0);
+        const c = ((oy + across) % across) * across + ((ox + across) % across);
+        nx[k] = ox + px[c];
+        ny[k] = oy + py[c];
+        nr[k] = pr[c];
       }
-      visit(y * size + x, bx / scale, by / scale, br);
+      for (let y = start(iy); y < start(iy + 1); y++)
+        for (let x = start(ix); x < start(ix + 1); x++) {
+          const u = x * scale,
+            v = y * scale;
+          let best = 1e9,
+            near = 0;
+          for (let k = 0; k < 9; k++) {
+            const dx = nx[k] - u,
+              dy = ny[k] - v;
+            const dist = dx * dx + dy * dy;
+            if (dist < best) {
+              best = dist;
+              near = k;
+            }
+          }
+          visit(y * size + x, nx[near] / scale, ny[near] / scale, nr[near]);
+        }
     }
-  }
 }
 
 /** Signed distance to the border of a tiling mask, in texels, positive inside. */
@@ -550,7 +555,7 @@ function pavement(): Uint8Array {
             off = rng.range(-1.1, 1.1);
           points.push(axis ? [x + off, y + along] : [x + along, y + off]);
         }
-        plate.stroke(1, points, rng.range(1.2, 2.5), 1.1);
+        plate.stroke(1, points, rng.range(1.9, 3.3), 1.2);
       }
       const tone = rng.next();
       // A few slabs were recast later, in a slightly different mix.

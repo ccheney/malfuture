@@ -187,7 +187,8 @@ void main() {
   float craterDarken = min(clamp(vLum / 0.24, 0.34, 1.0), 1.0 - smoothstep(0.08, 0.72, cDepth) * 0.72);
   // Broken borders: a chewed line with long bites, never a soft gradient.
   float edgeErosion = (noiseB.r - 0.5) * 0.15 + (region.a - 0.5) * 0.05;
-  float padEdge = splatSoft.b + edgeErosion - 0.46;
+  // A slab beside a road runs right up to its curb, with no strip of soil between them.
+  float padEdge = splatSoft.b + edgeErosion - 0.46 + 0.34 * smoothstep(-2.6, -0.5, roadSdf) * step(0.10, splatSoft.b);
   float padPixel = inkPixel * 0.16 + 0.012;
   float concreteMask = smoothstep(-padPixel, padPixel, padEdge);
   float urbanSurfaceMask = max(asphaltMask, concreteMask);
@@ -201,8 +202,8 @@ void main() {
   vec3 marshCol = isSolarpunk ? vec3(0.275, 0.447, 0.333) : vec3(0.225, 0.385, 0.290);
   vec3 mossTint = isSolarpunk ? vec3(0.369, 0.541, 0.361) : vec3(0.345, 0.530, 0.255);
   float scorch = mix(0.42, 1.0, craterDarken);
-  vec3 concreteCol = (isSolarpunk ? vec3(0.735, 0.690, 0.585) : vec3(0.485, 0.505, 0.535)) * scorch;
-  vec3 asphaltCol = (isSolarpunk ? vec3(0.640, 0.590, 0.490) : vec3(0.205, 0.218, 0.248)) * scorch;
+  vec3 concreteCol = (isSolarpunk ? vec3(0.660, 0.612, 0.505) : vec3(0.382, 0.406, 0.446)) * scorch;
+  vec3 asphaltCol = (isSolarpunk ? vec3(0.575, 0.525, 0.425) : vec3(0.178, 0.191, 0.220)) * scorch;
 
   vec3 landAlbedo = gradeGround(vColor, sol);
   landAlbedo = mix(landAlbedo, marshCol * mix(0.45, 1.0, craterDarken), marshMask * 0.78);
@@ -317,7 +318,7 @@ void main() {
       // Limestone promenade with light stone inlay
       float curbJoint = 1.0 - smoothstep(0.02, 0.06, abs(fract(roadLong * 0.5) - 0.5));
       float curbCrown = smoothstep(-0.22, -0.08, roadSdf) * (1.0 - smoothstep(0.00, 0.07, roadSdf));
-      vec3 curbStone = mix(vec3(0.76, 0.72, 0.62), vec3(0.89, 0.86, 0.77), curbCrown * 0.72)
+      vec3 curbStone = mix(vec3(0.66, 0.62, 0.52), vec3(0.80, 0.76, 0.66), curbCrown * 0.72)
         * (1.0 - curbJoint * 0.14)
         * scorch;
 
@@ -373,7 +374,7 @@ void main() {
       // Chamfered concrete curb trim: lighter bevel crown, darker gutter lip & expansion joints every 2u
       float curbJoint = 1.0 - smoothstep(0.02, 0.06, abs(fract(roadLong * 0.5) - 0.5));
       float curbCrown = smoothstep(-0.22, -0.08, roadSdf) * (1.0 - smoothstep(0.00, 0.07, roadSdf));
-      vec3 curbConcrete = mix(vec3(0.40, 0.42, 0.45), vec3(0.60, 0.62, 0.64), curbCrown)
+      vec3 curbConcrete = mix(vec3(0.34, 0.36, 0.39), vec3(0.50, 0.52, 0.55), curbCrown)
         * (1.0 - curbJoint * 0.40)
         * scorch;
 
@@ -553,25 +554,36 @@ void main() {
     landAlbedo = mix(landAlbedo, snowCol, snowFinal);
   }
 
-  // Organic world-space puddles on urban pavement/asphalt & permanent nocturnal gutter dampness
-  // Pools fill the same drawn hollows, so their banks are clean shapes that grow with the rain.
-  float pool = min(hollow, 1.6) + (noiseA.r - 0.5) * 5.0 + (noiseB.r - 0.5) * 1.2 - 0.9;
+  // Standing water on pavement: separate flat pools with an inked bank. They form where the broad noise
+  // peaks, a little sooner in the drawn hollows and along a curb. `pool` is about a distance in world units.
+  float curbSide = (1.0 - smoothstep(0.15, 1.7, roadSdf)) * asphaltMask;
+  float pool = (noiseA.r - 0.74) * 11.0 + 0.55 * smoothstep(-0.5, 1.5, hollow) + 1.05 * curbSide;
   float flatUrban = max(urbanSurfaceMask, decalWetPad)
     * smoothstep(0.92, 0.98, vWorldNormal.y)
     * (1.0 - snowFinal) * (1.0 - waterMask) * (1.0 - smoothstep(0.18, 0.85, cDepth));
-  float rainPool = pool - 1.3 * (1.0 - clamp(uWeatherWetness * 1.4, 0.0, 1.0));
-  float rainPuddle = uWeatherWetness > 0.005 ? smoothstep(-inkPixel, inkPixel, rainPool) : 0.0;
-  float nocturnalPuddle = isSolarpunk
-    ? 0.0
-    : smoothstep(-inkPixel, inkPixel, pool - 1.5 + gutterMask) * (0.28 + 0.72 * uWeatherNight);
-  float puddleMask = clamp(max(rainPuddle, nocturnalPuddle * 0.68) * flatUrban, 0.0, 1.0);
-  float puddleRim = rainPuddle * flatUrban * (1.0 - smoothstep(0.05 + 0.10 * region.a, 0.09 + 0.10 * region.a + inkPixel, rainPool));
+  // Rain raises every pool. A dry night leaves only a few beside the curbs, and a dry day leaves none.
+  float poolLevel = max(1.25 * smoothstep(0.02, 0.75, uWeatherWetness),
+    isSolarpunk ? -4.0 : -4.0 + 4.0 * smoothstep(0.35, 0.9, uWeatherNight) * step(0.05, curbSide));
+  float bankDistance = pool + poolLevel;
+  float poolPixel = max(inkPixel * 0.7, 0.03);
+  float puddleMask = smoothstep(-poolPixel, poolPixel, bankDistance) * flatUrban;
   if (uWeatherWetness > 0.005) {
     float wetFactor = uWeatherWetness * (1.0 - snowFinal) * (1.0 - waterMask);
     landAlbedo *= mix(1.0, 0.87, wetFactor);
   }
-  landAlbedo *= mix(vec3(1.0), vec3(0.66, 0.70, 0.78), puddleMask * 0.85);
-  landAlbedo += vec3(0.16, 0.19, 0.22) * puddleRim;
+  float poolGlint = 0.0;
+  if (bankDistance > -0.4 && flatUrban > 0.01) {
+    landAlbedo = mix(landAlbedo, landAlbedo * 0.32 + vec3(0.020, 0.038, 0.062), puddleMask);
+    float bankInk = 1.0 - smoothstep(0.05 + 0.07 * region.a, 0.05 + 0.07 * region.a + poolPixel * 1.5, abs(bankDistance));
+    landAlbedo = mix(landAlbedo, uInkColor * 0.8, bankInk * flatUrban * 0.85);
+    // The sky shows as a broken inner lip and as two or three slanted bars, all in one flat tone.
+    float lip = smoothstep(0.17, 0.17 + poolPixel, bankDistance)
+      * (1.0 - smoothstep(0.17 + 0.20 * region.a, 0.17 + 0.20 * region.a + poolPixel, bankDistance));
+    float bar = abs(fract((vWorldPos.x - vWorldPos.z) * 0.135 + noiseB.r * 0.10) - 0.5) * 7.4;
+    float width = 0.42 * region.a + 0.10;
+    bar = (1.0 - smoothstep(width, width + poolPixel, bar)) * smoothstep(0.42, 0.42 + poolPixel, bankDistance);
+    poolGlint = max(lip * 0.75, bar) * puddleMask;
+  }
 
   // Dramatic 3D blast crater shading: dark cavity AO, charred soot halo, radial rim fractures & hot slag core
   float pitAO = 0.0;
@@ -669,8 +681,11 @@ void main() {
         float rpRing = 1.0 - smoothstep(0.02, 0.07, abs(length(rpFrac) - rpT * 0.44));
         rippleHighlight = rpRing * (1.0 - rpT) * puddleMask * uWeatherWetness * fogMasks.x;
       }
-      float puddleSpec = smoothstep(0.76, 0.92, specBase) * puddleMask * fogMasks.x;
-      litLand += (uSunColor * 0.55 + vec3(0.32, 0.42, 0.54)) * (puddleSpec * 0.24 + rippleHighlight * 0.16);
+      // One flat sky tone in the glints, plus the colour of the nearest signs after dark.
+      vec3 neon = textureLod(uCityGlowTex, mapUv, 0.0).rgb;
+      neon = neon / (vec3(1.0) + neon * 0.65);
+      litLand += (uSkyAmbient * 0.30 + neon * mix(0.10, 0.42, uWeatherNight)) * (poolGlint * fogMasks.x);
+      litLand += (uSunColor * 0.55 + vec3(0.32, 0.42, 0.54)) * (rippleHighlight * 0.13);
     }
     float gutterBankSpec = smoothstep(0.80, 0.93, specBase)
       * max(gutterMask, shoreWetMask * (1.0 - waterMask) * 0.65)
@@ -780,7 +795,7 @@ void main() {
   float ssrEnabled = 1.0 - clamp(uDisableWetCurbSsr, 0.0, 1.0);
   float gutterReflect = gutterMask * (0.34 + uWeatherNight * 0.34 + uWeatherWetness * 0.28);
   float bankReflect = shoreWetMask * (1.0 - waterMask) * (0.20 + uWeatherNight * 0.18 + uWeatherWetness * 0.26);
-  float puddleReflect = puddleMask * (0.58 + uWeatherNight * 0.20 + uWeatherWetness * 0.22);
+  float puddleReflect = puddleMask * (0.40 + uWeatherNight * 0.36 + uWeatherWetness * 0.10);
   float curbReflect = curbLip * (0.12 + uWeatherNight * 0.14 + uWeatherWetness * 0.20);
   float apronReflect = decalWetPad * (0.18 + uWeatherNight * 0.20 + uWeatherWetness * 0.42);
   float wetSurfaceReflect = max(max(puddleReflect, gutterReflect), max(max(bankReflect, curbReflect), apronReflect)) * (1.0 - snowFinal) * ssrEnabled;
