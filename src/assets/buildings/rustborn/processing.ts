@@ -1,7 +1,7 @@
 /** The Vitrix crushers and salvage furnaces on sheets 03 and 04. */
 import type { BuildingBuilderContext } from '../primitives.js';
 import type { RustbornPalette } from './palette.js';
-import { Scrap, sides, turn, workshop } from './scrap.js';
+import { flat, Scrap, sides, turn, workshop } from './scrap.js';
 
 function hopper(m: Scrap, x: number, y: number, z: number, w: number, d: number, h: number) {
   const { P } = m;
@@ -69,7 +69,8 @@ export function buildRefinery(ctx: BuildingBuilderContext, P: RustbornPalette) {
   body.crate(3.17, 0.2, 1.86, 0.66);
   // A ramp delivers crushed ore directly into the common collection trough.
   const ramp = new Scrap(P);
-  ramp.addBox(0, 0, 0, 2.85, 0.12, 2.41, P.corrugatedTin);
+  ramp.addBox(0, 0, 0, 2.85, 0.12, 2.41, flat(P.corrugatedTin));
+  for (const s of sides) ramp.plate(s * 1.1, 0.068, 0, 0.42, 2.4, P.ochre);
   for (const s of sides) ramp.addBox(s * 1.43, 0.083, 0, 0.11, 0.23, 2.47, P.primer);
   ramp.plate(0, 0.067, 0.52, 2.71, 0.073, P.sootIron);
   body.merge(ramp, 0, 0.68, 1.72, 0.39);
@@ -135,7 +136,8 @@ export function buildRefinery(ctx: BuildingBuilderContext, P: RustbornPalette) {
   hopper(plant, -2.88, 0.66, -0.12, 1.31, 1.15, 0.81);
   const plantTop = part('tier3');
   plantTop.hull(0, 0.2, -1.93, 4.22, 2.49, 1.61, 0.14, P.scrapIron);
-  plantTop.addBox(0, 2.77, -1.94, 6.63, 0.19, 1.78, P.zinc);
+  plantTop.addBox(0, 2.77, -1.94, 6.63, 0.19, 1.78, flat(P.zinc));
+  for (const a of sides) plantTop.plate(a * 2.3, 2.875, -1.94, 1.3, 1.5, P.rustOrangeMatte);
   plantTop.rail(0, 2.87, -1.07, 5.93);
   plantTop.tower(-0.04, 2.87, -1.92, 1.24, 0.52, 2.74, 3);
   plantTop.stack(-0.04, 5.49, -1.92, 6.31, 0.28, true);
@@ -145,7 +147,7 @@ export function buildRefinery(ctx: BuildingBuilderContext, P: RustbornPalette) {
   });
   for (const a of sides) {
     const x = a * 2.76;
-    plantTop.addBox(x, 1.36, -0.19, 1.26, 0.15, 2.58, P.corrugatedTin);
+    plantTop.addBox(x, 1.36, -0.19, 1.26, 0.15, 2.58, flat(P.ochre));
     for (const s of sides) plantTop.rod([x + s * 0.48, 0.21, 0.84], [x + s * 0.48, 1.38, 0.84], 0.091);
     plantTop.rail(x + a * 0.57, 1.44, -0.23, 2.13, true);
     const tx = a * 1.19;
@@ -250,7 +252,7 @@ export function buildExtractor(ctx: BuildingBuilderContext, P: RustbornPalette) 
   saw.jib(1.7, 1.75, -0.84, 0.59, 1.21, 1.13);
   const smelter = part('tier2');
   smelter.stack(0.93, 1.62, -1.23, 3.96, 0.233, true);
-  smelter.hull(-0.33, 0.2, -1.1, 3.14, 2.13, 1.54, 0.25, P.corrugatedTin, 0.11);
+  smelter.hull(-0.33, 0.2, -1.1, 3.14, 2.13, 1.54, 0.25, P.corrugatedTin, 0.11, P.rustOrangeMatte);
   smelter.addCylinder(-0.42, 1.57, -0.26, 0.98, 0.98, 0.41, 12, { ...P.primer, axis: 'z' });
   const kiln = part('driveDrum2', [-0.42, 1.57, 0.19]);
   kiln.addCylinder(0, 0, 0, 0.84, 0.84, 1.42, 12, { ...P.rustOrangeMatte, axis: 'z' });
@@ -265,7 +267,7 @@ export function buildExtractor(ctx: BuildingBuilderContext, P: RustbornPalette) 
   const press = part('onlyTier2');
   for (const a of sides) {
     for (const b of sides)
-      press.rod([-0.55 + a * 1.74, 0.2, 1.13 + b * 0.66], [-0.55 + a * 1.74, 3.74, 1.13], 0.132, P.primer);
+      press.rod([-0.55 + a * 1.74, 0.2, 1.13 + b * 0.66], [-0.55 + a * 1.74, 3.74, 1.13], 0.15, P.ochre);
     press.rod([-0.55 + a * 1.74, 1.46, 0.72], [-0.55 + a * 1.74, 1.46, 1.54], 0.082, P.zinc);
   }
   press.addBox(-0.55, 3.68, 1.13, 3.94, 0.26, 0.28, P.rustPlate);
@@ -280,7 +282,7 @@ export function buildExtractor(ctx: BuildingBuilderContext, P: RustbornPalette) 
   foundry.addCylinder(-0.42, 1.65, 0.14, 0.66, 0.71, 0.23, 10, { ...P.zinc, axis: 'z' });
   foundry.addCylinder(-0.42, 1.65, 0.27, 0.57, 0.57, 0.08, 10, { ...P.moltenAlloy, axis: 'z' });
   foundry.engine(-0.68, 2.31, -1.04, 1.01);
-  foundry.addBox(1.87, 1.74, 0.06, 1.38, 0.12, 1.63, P.zinc);
+  foundry.addBox(1.87, 1.74, 0.06, 1.38, 0.12, 1.63, flat(P.ochre));
   foundry.rail(1.84, 1.78, 0.8, 1.31);
   foundry.addPipe(
     [
