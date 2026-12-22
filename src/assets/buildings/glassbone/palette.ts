@@ -43,6 +43,11 @@ export function createGlassbonePalette(M: MaterialMap) {
       mid: finish('#bd7bff', 0.5, 0.62),
       deep: finish('#8440e6', 0.5, 0.52),
     },
+    pearlGlass: {
+      light: finish('#fbecff', 0.5, 0.6),
+      mid: finish('#dfb4ff', 0.5, 0.62),
+      deep: finish('#a968ff', 0.5, 0.58),
+    },
     amberGlass: {
       light: finish('#fff0b8', 0.5, 0.6),
       mid: finish('#ffc244', 0.5, 0.6),

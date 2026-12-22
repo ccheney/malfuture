@@ -69,12 +69,7 @@ function barge(kit: Kit, scrap: boolean) {
     0
   );
   for (let i = 0; i < 3; i++) side.addBox(0.655, floor + 0.42, -0.24 - 0.13 * i, 0.17, 0.02, 0.055, p.ink);
-  side.addPrism(0.62, floor - 0.04, -0.985, 8, 0.15, 0.15, 0.05, {
-    ...p.cyan,
-    axis: 'z',
-    aspectZ: 0.8,
-    capTop: false,
-  });
+  jet(side, p, [0.6, floor - 0.03, -1.03], 0.27, 0.26, 0.34);
   side.addBox(0.415, floor + 0.15, z, 0.06, 0.3, 0.9, p.carbon);
   side.addBox(0.41, floor + 0.315, z, 0.05, 0.03, 0.9, scrap ? p.gold : p.cyan);
   mirror(body, side);
@@ -209,7 +204,7 @@ export function reclaimer(kit: Kit) {
       ],
       p.white,
       p.white,
-      { across: [0, 0, 1], back: p.steel, steps: 2 }
+      { across: [0, 0, -1], back: p.steel, steps: 2 }
     );
   }
   shell(
@@ -227,7 +222,7 @@ export function reclaimer(kit: Kit) {
   );
   optic(rail, p, [0.53, 0.24, 0.86], 0.085, p.amber, p.slate);
   mirror(body, rail);
-  body.addPrism(0, 0.476, 0.387, 8, 0.265, 0.365, 0.381, p.slate);
+  body.addPrism(0, 0.476, 0.387, 8, 0.265, 0.365, 0.381, p.steel);
   body.addPrism(0, 0.678, 0.387, 8, 0.261, 0.263, 0.073, p.cyan);
   const crane = part('crane', [0, 0.707, 0.387]);
   crane.addPrism(0, 0.026, 0, 8, 0.2, 0.281, 0.103, p.team);
@@ -252,7 +247,7 @@ export function reclaimer(kit: Kit) {
       [0.84, 0.58, 0.1, 0.13, 0.07],
     ],
     p.team,
-    p.team,
+    p.white,
     undefined,
     p.slate
   );

@@ -1,7 +1,7 @@
 /** High-speed frames. The bike leans back, the dart rides two forward skis,
  * and the wide Mirage folds its wings outboard of the lift fans. */
 import { blade, gem, plate, symmetric } from '../../buildings/glassbone/forms.js';
-import { foil, frame, halo, jet, makeMesh, mirror, optic, plume, shell, sides, spar, type Kit } from './facets.js';
+import { foil, frame, halo, jet, makeMesh, mirror, plume, shell, sides, spar, type Kit } from './facets.js';
 
 export function bike(kit: Kit) {
   const { p, body, part, pair, finish } = frame(kit, 'scout', 0.62);
@@ -165,9 +165,10 @@ export function mirage(kit: Kit) {
       [0.198, 0.439, 0.492, 0.304],
       [0.899, 0.391, 0.087, 0.11],
     ],
-    p.carbon,
-    p.slate,
-    p.white
+    p.white,
+    p.white,
+    undefined,
+    p.carbon
   );
   shell(
     body,
@@ -178,9 +179,8 @@ export function mirage(kit: Kit) {
       [0.436, 0.534, 0.156, 0.146],
       [0.704, 0.45, 0.041, 0.067],
     ],
-    p.glass,
-    p.blue,
-    p.ice
+    p.cyanGlass.mid,
+    p.cyanGlass.deep
   );
   const shoulder = makeMesh();
   foil(
@@ -251,7 +251,7 @@ export function mirage(kit: Kit) {
       [0.139, 0.062, -0.059, 0.497, 0.114],
       [0.485, 0.125, -0.499, 0.172, 0.049],
     ],
-    p.carbon,
+    p.steel,
     p.white,
     p.team
   );
@@ -281,18 +281,8 @@ export function mirage(kit: Kit) {
   );
   const barrel = part('barrel', [0, -0.049, 0.015], 'turret');
   for (const s of sides) {
-    shell(
-      barrel,
-      p,
-      [
-        [-0.051, 0, 0.119, 0.119, s * 0.182],
-        [0.218, 0, 0.102, 0.097, s * 0.167],
-        [0.526, 0.022, 0.063, 0.068, s * 0.135],
-      ],
-      p.white,
-      p.carbon
-    );
-    optic(barrel, p, [s * 0.135, 0.022, 0.516], 0.046, p.cyan, p.gold);
+    gem(barrel, p.violetGlass, [s * 0.19, 0, -0.06], [s * 0.135, 0.022, 0.62], 0.085, { sides: 5 });
+    barrel.addPrism(s * 0.186, 0, 0.05, 6, 0.1, 0.105, 0.09, { ...p.gold, axis: 'z' });
   }
   return finish();
 }
