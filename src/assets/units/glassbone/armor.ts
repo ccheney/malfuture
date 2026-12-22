@@ -41,7 +41,6 @@ export function wraith(kit: Kit) {
   );
   pontoon.addPrism(0.66, 0.35, -0.84, 8, 0.17, 0.2, 0.16, { ...p.slate, axis: 'z', aspectZ: 0.66 });
   pontoon.addPrism(0.66, 0.35, -0.925, 8, 0.14, 0.14, 0.02, { ...p.cyan, axis: 'z', aspectZ: 0.62, capTop: false });
-  gem(pontoon, p.cyanGlass, [0.655, 0.45, 0.62], [0.72, 0.56, 0.2], 0.06, { sides: 5 });
   mirror(body, pontoon);
   body.addPrism(0, 0.565, -0.136, 10, 0.4, 0.46, 0.1, p.gold);
 

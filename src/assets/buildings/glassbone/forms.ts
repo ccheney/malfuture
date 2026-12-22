@@ -222,7 +222,8 @@ export interface Glass {
   deep: Paint;
 }
 
-/** A pointed crystal from foot to tip. Each face takes one tone, so it reads as cut glass. */
+/** A pointed crystal from foot to tip. Each face takes one tone, so it reads as cut glass.
+ * The foot is open. For a crystal that floats, use base 0, which closes it to a second point. */
 export function gem(
   m: MeshBuilder,
   glass: Glass,
@@ -245,7 +246,9 @@ export function gem(
   for (let i = 0; i < sides; i++) {
     const a = spin + ((i + 0.5) * 2 * Math.PI) / sides;
     const out = [0, 1, 2].map((k) => u[k] * Math.cos(a) + v[k] * Math.sin(a) * squash) as Point;
-    m.addQuad(at(i, 0, base), at(i + 1, 0, base), at(i + 1, belly, 1), at(i, belly, 1), tone[(i + 2) % 3], out);
+    if (base > 0)
+      m.addQuad(at(i, 0, base), at(i + 1, 0, base), at(i + 1, belly, 1), at(i, belly, 1), tone[(i + 2) % 3], out);
+    else m.addTriangle(foot, at(i + 1, belly, 1), at(i, belly, 1), null, null, null, tone[(i + 2) % 3], out);
     m.addQuad(at(i, belly, 1), at(i + 1, belly, 1), at(i + 1, shoulder, neck), at(i, shoulder, neck), tone[i % 3], out);
     m.addTriangle(at(i, shoulder, neck), at(i + 1, shoulder, neck), tip, null, null, null, tone[(i + 1) % 3], out);
   }
