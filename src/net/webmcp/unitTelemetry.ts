@@ -9,6 +9,7 @@
 import { TILE_SIZE } from '../../engine/math.js';
 import { UNITS } from '../../game/config.js';
 import { canAttackLayer } from '../../game/sim/airCombat.js';
+import { pursuitTiles } from '../../game/sim/pursuit.js';
 import type { UnitDef, UnitState } from '../../game/types.js';
 import type { VisibleEnemyBuildingSummary, VisibleEnemyUnitSummary, WebMcpSimLike } from '../webmcp.js';
 
@@ -109,8 +110,8 @@ export function computeUnitRanges(
   } else if (stance === 'guard') {
     acquireRange = effRange * 1.4;
   } else {
-    const sightTiles = Number(u.sight ?? def?.sight ?? 8);
-    acquireRange = Math.max(sightTiles * TILE_SIZE, effRange + 4.0);
+    const sight = Number(u.sight ?? def?.sight ?? 8);
+    acquireRange = Math.max(pursuitTiles(sim?.map, { type: u.type, sight }) * TILE_SIZE, effRange + 4.0);
   }
   return { weaponRange: round1(effRange), acquireRange: round1(acquireRange) };
 }

@@ -204,8 +204,10 @@ function evacuationBoards(f: Field) {
   const { saved, moving, markers } = rescue(f, gangs, (from, crew) => {
     if (from !== 'C3') return crew.find(armed);
     if (!engine.getFlag('litter:A3:safe') || !engine.getFlag('litter:E3:safe')) return;
+    // The Hive-Titan carries no gun of its own; its size alone gets the gang down the road.
+    const titan = crew.find((u) => u.type === 'leviathan');
     const guards = crew.filter(armed);
-    return guards.find((u) => u.type === 'leviathan') ?? (guards.length >= 4 ? guards[0] : undefined);
+    return titan ?? (guards.length >= 4 ? guards[0] : undefined);
   });
   for (const [from, gate] of [
     ['A3', 'A4'],

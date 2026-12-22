@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { buildRoadHome } from '../src/assets/campaign/homes/rustborn.js';
 import { buildQuarryLoader } from '../src/assets/campaign/quarryLoader.js';
-import { Mat4, TILE_SIZE } from '../src/engine/math.js';
+import { MAP_SIZE, Mat4, TILE_SIZE } from '../src/engine/math.js';
 import { VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
 import { entityPassMethods } from '../src/engine/render/entityPass.js';
 import type { RendererContext, RenderSimulationLike } from '../src/engine/render/programsAndBuffers.js';
 import { campaignFieldIdentity } from '../src/game/campaign/runtime/fieldIdentity.js';
 import { BUILDINGS } from '../src/game/config.js';
 import { FINISH } from '../src/game/destructionStyle.js';
+import { syncFogMemory } from '../src/game/fogMemory.js';
+import { FOG_EXPLORED, FOG_UNEXPLORED, FOG_VISIBLE } from '../src/game/fogOfWar.js';
 
 const quarry = buildQuarryLoader();
 const loader = {
@@ -91,7 +93,17 @@ test('the gantry, suspended skip and its rigging fit the selectable industrial p
 test('only the two quarry plants use gantries, and their skip stops moving outside active vision', () => {
   const { ctx, sight, draw } = render();
   const buildings = [1, 2, 4].map((id) => Object.freeze({ type: 'power', id, team: 1, x: 10 * id, z: 20, hp: 25 }));
-  const sim = { buildings, teams: [{}, { faction: 'chitin' }], campaignRuntime: story('ironbloom-06') };
+  const fog = { size: MAP_SIZE, grid: new Uint8Array(MAP_SIZE * MAP_SIZE).fill(FOG_VISIBLE) };
+  const base = { buildings, fog, teams: [{}, { faction: 'chitin' }] };
+  // Plants seen once and then left behind are drawn from the player's memory of them.
+  const leaveBehind = (campaignRuntime: ReturnType<typeof story> | undefined) => {
+    const seen = { ...base, campaignRuntime };
+    fog.grid.fill(FOG_VISIBLE);
+    syncFogMemory(seen, 0);
+    fog.grid.fill(FOG_EXPLORED);
+    return seen;
+  };
+  const sim = { ...base, campaignRuntime: story('ironbloom-06') };
   const [west, east, other] = draw(sim);
   assert.equal(west.model, loader);
   assert.equal(east.model, loader);
@@ -101,14 +113,18 @@ test('only the two quarry plants use gantries, and their skip stops moving outsi
   entityPassMethods._ensurePartMats.call(ctx, west, 1, sim);
   assert.notEqual(west._partMats![1]![13], 0);
   sight.visible = false;
-  const [remembered] = draw(sim);
+  const left = leaveBehind(sim.campaignRuntime);
+  const [remembered] = draw(left);
+  assert.equal(remembered.model, loader);
+  assert.equal(draw(left).length, 3);
   entityPassMethods._ensurePartMats.call(ctx, remembered, 2, sim);
   assert.equal(remembered._partMats![1]![13], 0);
   sight.explored = false;
-  assert.equal(draw(sim).length, 0);
+  fog.grid.fill(FOG_UNEXPLORED);
+  assert.equal(draw(left).length, 0);
   sight.explored = true;
-  assert.equal(draw({ ...sim, campaignRuntime: undefined })[0].model, plant);
-  assert.equal(draw({ ...sim, campaignRuntime: story('ironbloom-05') })[0].model, plant);
+  assert.equal(draw(leaveBehind(undefined))[0].model, plant);
+  assert.equal(draw(leaveBehind(story('ironbloom-05')))[0].model, plant);
 });
 
 test('a visible collapse uses the gantry and loaded skip even when restored without a previous frame', () => {

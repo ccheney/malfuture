@@ -264,7 +264,9 @@ function barricade(p: Pilot) {
 function climb(p: Pilot) {
   const { sim, move, wait, def } = p;
   const e = sim.campaignRuntime!;
-  const heavy = roster(sim, 'leviathan').map((u) => u.id);
+  for (let n = roster(sim, 'tank').length; n < 2; n++) if (!sim.queueProduction(0, 'vehicle', 'tank')) break;
+  wait(() => roster(sim, 'tank').length >= 2, 500);
+  const heavy = [...roster(sim, 'tank'), ...roster(sim, 'leviathan')].map((u) => u.id);
   const tractors = Array.from({ length: 9 }, (_, i) => Number(e.getFlag('rb08:tractor:' + i)));
   if (!e.getFlag('obj:' + def.id + ':coord:D3')) {
     send(p, 'D3', heavy, true);

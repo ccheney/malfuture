@@ -34,6 +34,7 @@ import { getPreyChaseSpeedMult, getSiegeAnchorModifiers } from './factionMechani
 import { isUnitInCombatForSelfRepair } from './repairDrones.js';
 import { stepSupportOrder } from './supportOrders.js';
 import { canTargetHeavyDrone } from './logisticsTriage.js';
+import { pursuitTiles } from './pursuit.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
 import {
   BUILDING_LOS_EYE_OFFSET,
@@ -1147,7 +1148,7 @@ export const combatMethods = {
         scanRange = effWeaponRange * 1.4;
       } else {
         // aggressive: actively engages threats in sight
-        scanRange = Math.max((u.sight || 8) * TILE_SIZE, effWeaponRange + 4.0);
+        scanRange = Math.max(pursuitTiles(this.map, u) * TILE_SIZE, effWeaponRange + 4.0);
       }
 
       if (stance === 'guard' && u.guardAnchor && u.state === 'IDLE') {
