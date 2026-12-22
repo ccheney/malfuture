@@ -6,6 +6,7 @@
 import { drawStoryWeather, getStoryEffects, sampleStoryParticles } from './story/effects.js';
 import { BLAST_MODE, drawDestruction } from './destruction.js';
 import { setBlastScene } from './fxBlastStyle.js';
+import { drawImpact, IMPACT_CORE } from './fxImpacts.js';
 import { clamp, lerp } from '../math.js';
 import { isAmbientLifeEnabled, fillOpenFlatDustDevils, fillHighMastLampMoths } from './fxDronesAndTraffic.js';
 import { triggerRenderImpactFrame, isRenderReducedMotion } from './postProcess.js';
@@ -248,7 +249,8 @@ function replacementSlot(ctx: RendererContext, cap: number, core: boolean): numb
   for (let i = 0; i < Math.min(6, cap); i++) {
     const slot = (start + i) % cap;
     ctx._particleCursor = (slot + 1) % cap;
-    if (!ctx._particles[slot].destruction) return slot;
+    const held = ctx._particles[slot];
+    if (!held.destruction && held.kind !== IMPACT_CORE) return slot;
   }
   return core ? start : -1;
 }
@@ -390,7 +392,7 @@ export const particlePoolMethods = {
   ): void {
     const length = this._particles.length;
     const cap = resolveParticleCap(this);
-    const index = length < cap ? length : replacementSlot(this, cap, kind === 'detonation');
+    const index = length < cap ? length : replacementSlot(this, cap, kind === 'detonation' || kind === IMPACT_CORE);
     if (index < 0) return;
     const current = index < length ? this._particles[index] : undefined;
     const target = current || _freeParticleSlots.pop() || ({} as PooledParticle);
@@ -923,7 +925,7 @@ export const particlePoolMethods = {
         continue;
       }
 
-      if (p.destruction) continue;
+      if (p.destruction || p.kind === IMPACT_CORE) continue;
       if (p.kind === 'ember' || p.kind === 'flare_ember' || p.kind === 'holo_mote' || p.kind === 'shimmer_mote') {
         p.vx += Math.sin(p.life * 8.5 + p.rot) * 1.35 * dt;
         p.vz += Math.cos(p.life * 7.2 - p.rot) * 1.35 * dt;
@@ -990,11 +992,13 @@ export const particlePoolMethods = {
     for (let layer = 0; layer < 3; layer++) {
       for (let i = 0; i < list.length; i++) {
         const p = list[i];
-        if ((p.destruction ? 1 : p.kind === 'smoke' ? 0 : 2) !== layer) continue;
+        const core = p.destruction || p.kind === IMPACT_CORE;
+        if ((core ? 1 : p.kind === 'smoke' || p.kind === 'puff' ? 0 : 2) !== layer) continue;
         if (p.x < cMinX || p.x > cMaxX || p.z < cMinZ || p.z > cMaxZ) continue;
         if (!this._isWorldVisible(sim, p.x, p.z)) continue;
-        if (p.destruction) {
-          drawDestruction(this, camera, sim, p, p.destruction, reduced);
+        if (core) {
+          if (p.destruction) drawDestruction(this, camera, sim, p, p.destruction, reduced);
+          else drawImpact(this, camera, sim, p, reduced);
           continue;
         }
 
@@ -1021,7 +1025,24 @@ export const particlePoolMethods = {
         _colScratch[1] = p.g;
         _colScratch[2] = p.b;
 
-        if (p.kind === 'smoke' || p.kind === 'fire') {
+        if (p.kind === 'puff') {
+          // The lobes shrink away on their own, so the card never turns transparent.
+          this._pushBillboardQuad(
+            p.x,
+            p.y,
+            p.z,
+            sz,
+            sz,
+            camera,
+            _colScratch,
+            sz * 0.8,
+            1,
+            BLAST_MODE.puff,
+            0,
+            prog,
+            p.rot
+          );
+        } else if (p.kind === 'smoke' || p.kind === 'fire') {
           const fire = p.kind === 'fire';
           const extent = sz * (fire ? 1.06 : 1.37);
           this._pushBillboardQuad(

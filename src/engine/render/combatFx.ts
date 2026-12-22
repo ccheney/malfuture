@@ -1,6 +1,7 @@
 /** Read-only combat ribbons and flashes for the shared depth-tested overlay. */
 import { getPalette } from '../../assets/palette.js';
 import { clamp, lerp, TILE_SIZE } from '../math.js';
+import { beginShots, recordShot, teamBlastStyle } from './fxBlastStyle.js';
 import { pushAlignedGroundQuad } from './fxPrimitives.js';
 import { isRenderReducedMotion } from './postProcess.js';
 import type {
@@ -287,6 +288,7 @@ export function drawProjectiles(
   alpha: number,
   bounds: CullBounds
 ): void {
+  beginShots(this);
   const list = sim?.projectiles;
   if (!list?.length) return;
   const reduced = isRenderReducedMotion(this);
@@ -315,6 +317,7 @@ export function drawProjectiles(
     }
     if (x < bounds.minX || x > bounds.maxX || z < bounds.minZ || z > bounds.maxZ || !this._isWorldVisible(sim, x, z))
       continue;
+    recordShot(this, p.tx ?? x, p.tz ?? z, teamBlastStyle(sim, p.team));
     const phase = clock + (((p.startX ?? x) * 0.41 + (p.startZ ?? z) * 0.67) % 6.28);
     const source = p.attackerType;
     let style = base;

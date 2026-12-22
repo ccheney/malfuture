@@ -1589,6 +1589,49 @@ test('A death burns in the colours of its faction, except when the cause has its
   assert.equal(new Set(looks(FINISH.explosive, true).map((d) => d.shape)).size, 1, 'a hidden unit stays anonymous');
 });
 
+test('A weapon hit is one short core in the colours of the shooter, drawn once and only where visible', async () => {
+  const { drawProjectiles } = await import('../src/engine/render/combatFx.js');
+  const { fxPassMethods } = await import('../src/engine/render/fxPass.js');
+  const { setImpactFrameReducedMotion } = await import('../src/engine/render/postProcess.js');
+  const ctx = (await makeFeelCtx()) as unknown as DestructionCtx;
+  const camera = await cameraOver(92, 100);
+  const bounds = { minX: 0, maxX: 384, minZ: 0, maxZ: 384 };
+  const modes: number[] = [];
+  ctx._pushBillboardQuad = (...args) => void modes.push(args[9]);
+  ctx._pushFxQuad = (...args) => void modes.push(args[7]);
+  ctx._pushFxQuadRaw = (...args) => void modes.push(args[17]);
+  ctx._pushTaperedBeam = (...args) => void modes.push(args[11]);
+  const hit = Object.freeze({ type: 'explosion', x: 92, y: 1, z: 100, radius: 1.2, blastProfile: 'heavy_armor' });
+  const strike = (id: string, faction: string) => {
+    ctx._particles.length = 0;
+    const shot = { type: 'shell', team: 0, x: 88, y: 2, z: 100, tx: 92, tz: 100 };
+    drawProjectiles.call(ctx, { teams: [{ faction }], projectiles: [shot] }, camera, 0, 1, bounds);
+    const scene = { teams: [{ faction }], effects: [{ ...hit, id }] };
+    ctx._ingestAndStepParticles(scene, camera, 0.04);
+    modes.length = 0;
+    fxPassMethods._pushEffectsFx.call(ctx, scene, camera, 0, bounds);
+    assert.deepEqual(modes, [], 'the event pass leaves a pooled hit alone');
+    ctx._renderPooledParticles(scene, camera);
+    return ctx._particles.find((p) => p.kind === 'impact')!;
+  };
+  const colors = new Set(
+    ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'].map((faction) => {
+      const core = strike(faction, faction);
+      assert.equal(modes.filter((mode) => mode === 40).length, 1, 'one fireball, not a death plume');
+      assert.ok(modes.includes(86) && core.maxLife <= 0.6);
+      return [core.r, core.g, core.b].join();
+    })
+  );
+  assert.equal(colors.size, 5);
+  setImpactFrameReducedMotion(ctx, true);
+  strike('still', 'chitin');
+  assert.ok(modes.includes(40) && !modes.includes(86));
+  ctx._isWorldVisible = () => false;
+  modes.length = 0;
+  ctx._renderPooledParticles(null, camera);
+  assert.deepEqual(modes, []);
+});
+
 test('Saturated pools reserve destruction cores and clear them when reusing expired slots', async () => {
   const fixture = await makeFeelCtx();
   fixture.perfRelief.maxParticles = 4;
