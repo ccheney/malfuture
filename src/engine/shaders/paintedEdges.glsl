@@ -8,6 +8,11 @@ float cornerDistance(vec3 corners) {
   return min(d.x, min(d.y, d.z));
 }
 
+// 1 once a model is so far off that its parts are only pixels wide. The compositor thins its ink by it.
+float partsAreFine(float px) {
+  return smoothstep(0.012, 0.040, px);
+}
+
 // Black paint swallows the ink drawn on it, so the darkest tones settle on a cool slate instead.
 vec3 liftBlacks(vec3 paint) {
   float luma = dot(paint, vec3(0.2126, 0.7152, 0.0722));
