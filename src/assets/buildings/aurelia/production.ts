@@ -11,6 +11,7 @@ import {
   lathe,
   mast,
   pearlDish,
+  petals,
   radial,
   rib,
   shell,
@@ -19,6 +20,7 @@ import {
   turn,
   vent,
 } from './architecture.js';
+import { bone, glasshouse, hull, sweep } from './sculpt.js';
 
 function serviceArm(m: MeshBuilder, P: Paint, length: number) {
   const link = new MeshBuilder();
@@ -85,128 +87,85 @@ function shuttle(P: Paint) {
 
 function buildFactory(ctx: Context, P: Paint) {
   const { body, part, finish } = campus(ctx, P, 'factory', 5, 3);
-  // Separate leading/trailing arch surfaces leave an uninterrupted view into the hangar.
-  const arc = new MeshBuilder();
-  const vault: [number, number, number, number][] = [
-    [-2.54, 0.2, 0.29, 0],
-    [-2.4, 1.91, 0.28, -0.06],
-    [-2.14, 2.5, 0.24, -0.14],
-    [-1.75, 2.84, 0.12, -0.19],
-    [-1.21, 2.99, 0.04, -0.21],
-    [1.16, 2.99, -0.04, -0.21],
-    [1.71, 2.85, -0.12, -0.19],
-    [2.13, 2.51, -0.22, -0.14],
-    [2.4, 1.94, -0.26, -0.06],
-    [2.54, 0.2, -0.29, 0],
-  ];
-  rib(arc, 0, 1.31, vault, P.pearlBright, P.pearl);
-  rib(
-    arc,
-    0,
-    0.31,
-    vault.map(([x, y, dx, dy]) => [x, y, dx * 1.21, dy * 1.46]),
-    P.factionGold,
-    P.navySlate
-  );
-  for (const s of sides) {
-    rib(
-      arc,
-      0,
-      0.66,
-      [
-        [s * 2.5, 0.2, 0.34],
-        [s * 2.52, 1.72, 0.19],
-      ],
-      P.navySlate,
-      P.silverPearl
-    );
-    arc.addBox(s * 2.52, 1.03, 0, 0.45, 1.56, 0.17, P.gold);
-  }
-  const jets = shuttle(P);
+  // A shipyard: two white hulls lie either side of the assembly lane, held in raked frames, and the
+  // lane itself stays open to the strategy camera.
   body.addBox(0, 0.226, 0, 3.55, 0.046, 5.73, P.navyDeep);
+  const glass = { deck: P.vitrixGlow, shoulder: P.solarisSoft, side: P.gold, keel: P.gold };
   for (const s of sides) {
-    const x = 2.41 * s;
-    body.merge(arc, x, 0, 0, 0, -turn / 4);
-    vent(body, P, x + s * 0.417, 3.2, 0, 0.37, 2.05, 8);
-    body.addBox(x, 2.51, 0, 0.66, 0.59, 5.05, P.navy);
-    body.addBox(s * 1.89, 2.61, 0, 0.43, 0.18, 4.15, P.navySlate);
-    body.addBox(s * 1.89, 2.72, 0, 0.15, 0.08, 4.12, P.gold);
-    for (const z of [-1.37, -0.45, 0.47, 1.39]) {
-      body.addBox(s * 3.03, 2.9, z, 0.11, 0.18, 0.62, P.solarisSoft);
-      rib(
-        body,
-        z,
-        0.21,
-        [
-          [s * 3.39, 0.2, 0.22],
-          [s * 2.95, 1.17, 0.21],
-          [s * 2.85, 2.69, 0.12],
-        ],
-        P.factionPanel
-      );
+    const x = s * 2.86;
+    hull(
+      body,
+      x,
+      [
+        [-2.86, 0.84, 0.2, 0.7, 2, 2.4],
+        [-1.6, 1.14, 0.2, 0.8, 2.26, 2.78],
+        [1.3, 1.14, 0.2, 0.8, 2.26, 2.78],
+        [2.36, 0.94, 0.2, 0.72, 1.96, 2.44],
+        [2.9, 0.44, 0.2, 0.6, 1.44, 1.8],
+      ],
+      { deck: P.factionPanel, shoulder: P.gold, side: P.pearlBright, keel: P.navy },
+      0.5
+    );
+    hull(
+      body,
+      x,
+      [
+        [-1.72, 0.12, 2.66, 2.7, 2.82, 2.86],
+        [-1.36, 0.4, 2.66, 2.72, 2.88, 2.98],
+        [1.16, 0.4, 2.66, 2.72, 2.88, 2.98],
+        [1.6, 0.12, 2.62, 2.66, 2.78, 2.82],
+      ],
+      glass,
+      0.6
+    );
+    const frame = new MeshBuilder();
+    sweep(
+      frame,
+      [
+        [4.62, 0.2, 0.3, 0.1],
+        [4.46, 1.3, 0.34, 0.12],
+        [3.96, 2.36, 0.34, 0.12],
+        [3.16, 3.02, 0.29, 0.11, P.gold],
+        [2.3, 3.36, 0.17, 0.08, P.gold],
+        [1.72, 3.44, 0.04, 0.05, P.gold],
+      ],
+      P.pearlBright,
+      P.gold,
+      P.navy
+    );
+    for (const z of [-1.86, 0, 1.86]) body.merge(frame, { pos: [0, 0, s * z], rot: [0, s < 0 ? turn / 2 : 0, 0] });
+    for (const z of [-0.93, 0.93]) {
+      body.addBox(s * 4.02, 1.62, z, 0.16, 0.3, 0.98, { ...P.solarisSoft, rot: [0, 0, s * 0.1] });
+      decal(body, s * 4.5, 0.215, z, 0.1, 1, P.gold);
     }
-    body.addBox(s * 2.42, 0.66, -0.15, 1.21, 0.96, 4.64, P.navySlate);
-    body.addBox(s * 1.88, 1.27, -0.12, 0.11, 0.27, 4.14, P.conduit);
-    shell(body, s * 3.87, -2.05, 0.14, [
-      [0.2, 0.85, 0.86],
-      [2.05, 0.56, 0.59, P.pearl],
-      [2.24, 0.85, 0.86, P.navy],
-      [2.52, 1.01, 1.06, P.solarisSoft],
-      [2.61, 1.05, 1.1, P.pearlBright],
-    ]);
-    mast(body, P, s * 3.87, 2.61, -2.06, 0.67);
+    body.addBox(s * 1.89, 2.42, 0, 0.36, 0.52, 4.2, P.navySlate);
+    body.addBox(s * 1.89, 2.71, 0, 0.15, 0.08, 4.12, P.gold);
+    body.addBox(s * 1.74, 1.27, -0.12, 0.11, 0.27, 4.14, P.conduit);
     for (const xx of [0.82, 1.02, 1.49]) decal(body, s * xx, 0.261, 0, 0.077, 5.65, xx === 1.02 ? P.gold : P.plazaTile);
-    for (const z of [-1.6, 0.02, 1.6]) decal(body, s * 4.56, 0.21, z, 0.068, 1.32, P.gold);
-    body.merge(jets, { pos: [s * 3.92, 0.23, 1.56], rot: [0, 0.18 * s, 0], scale: 0.59 });
+    for (const z of [-1.65, -0.83, 0, 0.83, 1.65, 2.48]) decal(body, s * 1.19, 0.27, z, 0.108, 0.29, P.runway);
+    // Bow lamps mark the ends of the lane.
+    body.addCylinder(s * 2.86, 1.05, 2.84, 0.3, 0.34, 0.14, 10, { ...P.gold, axis: 'z' });
+    body.addCylinder(s * 2.86, 1.05, 2.92, 0.18, 0.22, 0.08, 8, { ...P.solarisGlow, axis: 'z' });
+    body.addBox(s * 1.07, 1.28, -1.91, 0.21, 1.3, 0.13, P.plazaTile);
+    body.addBox(s * 1.07, 1.28, -1.83, 0.097, 0.94, 0.071, P.conduit);
   }
   body.addBox(0, 1.35, -2.38, 4.65, 2.26, 0.47, P.navySlate);
   body.addBox(0, 1.39, -2.06, 3.21, 1.68, 0.25, P.navy);
-  body.addBox(0, 2.63, -2.42, 4.31, 0.36, 0.83, P.pearl);
-  // Split lintel leaves the centre of the assembly lane open to the strategy camera.
-  const returnArch = new MeshBuilder();
-  rib(
-    returnArch,
-    2.5,
-    0.49,
-    [
-      [2.26, 2.36, 0, 0.25],
-      [1.92, 2.23, 0, 0.24],
-      [1.54, 1.84, 0, 0.22],
-      [1.17, 1.72, 0, 0.14],
-    ],
-    P.factionPanel,
-    P.pearlBright
-  );
-  rib(
-    returnArch,
-    2.76,
-    0.05,
-    [
-      [2.08, 2.27, 0, 0.057],
-      [1.88, 2.18, 0, 0.057],
-      [1.53, 1.85, 0, 0.057],
-      [1.24, 1.74, 0, 0.039],
-    ],
-    P.navySlate
-  );
-  returnArch.addCylinder(1.19, 1.69, 2.51, 0.155, 0.18, 0.4, 8, { ...P.gold, axis: 'z' });
-  returnArch.addCylinder(1.19, 1.69, 2.74, 0.119, 0.128, 0.09, 8, { ...P.solarisGlow, axis: 'z' });
-  const floodlight = new MeshBuilder();
-  lathe(floodlight, 0, 0, 8, [
-    [0, 0.125],
-    [0.2, 0.21, P.navySlate],
-    [0.29, 0.22, P.factionGold],
-    [0.31, 0.157, P.solarisGlow],
-  ]);
-  for (const s of sides) {
-    body.merge(returnArch, { scale: [s, 1, 1] });
-    body.merge(floodlight, s * 1.58, 2.48, -1.92, 2.29, -s * 0.49);
-    body.addBox(s * 1.07, 1.28, -1.91, 0.21, 1.3, 0.13, P.plazaTile);
-    body.addBox(s * 1.07, 1.28, -1.83, 0.097, 0.94, 0.071, P.conduit);
-    for (const z of [-1.65, -0.83, 0, 0.83, 1.65, 2.48]) decal(body, s * 1.19, 0.27, z, 0.108, 0.29, P.runway);
-  }
-  vent(body, P, 0, 2.81, -2.42, 1.37, 0.52);
+  body.addBox(0, 1.62, -2.62, 3.4, 0.28, 0.08, P.solarisSoft);
+  body.addBox(0, 0.86, -2.62, 3.4, 0.62, 0.1, P.pearl);
   body.addBox(0, 1.53, -1.89, 1.37, 0.16, 0.107, P.indicator);
+  // The bridge spans the closed end and looks down the whole lane.
+  shell(body, 0, -2.36, 0.4, [
+    [2.4, 3.3, 0.86],
+    [2.74, 3.7, 1.1, P.pearl],
+    [2.8, 3.5, 0.98, P.gold],
+    [3.14, 3.66, 1.06, P.solarisGlow],
+    [3.2, 3.98, 1.16, P.gold],
+    [3.3, 3.98, 1.16, P.pearlBright],
+    [3.56, 3.1, 0.66, P.factionPanel],
+  ]);
+  vent(body, P, 0, 3.56, -2.36, 1.5, 0.5);
+  for (const s of sides) mast(body, P, s * 1.24, 3.54, -2.36, 0.24);
   const beam = part('gantryBridge', [0, 2.86, 0]);
   for (const s of sides) {
     beam.addBox(0, 0, s * 0.16, 4.05, 0.18, 0.13, P.factionGold);
@@ -219,7 +178,7 @@ function buildFactory(ctx: Context, P: Paint) {
     door.addBox(s * 1.44, 0.89, 2.55, 1.09, 1.23, 0.12, P.pearl);
     door.addBox(s * 1.07, 0.96, 2.62, 0.15, 0.81, 0.059, P.navy);
     door.addBox(s * 1.07, 0.96, 2.67, 0.094, 0.68, 0.045, P.solarisSoft);
-    for (let j = 0; j < 4; j++) door.addBox(s * 1.49, 0.51 + j * 0.15, 2.62, 0.39, 0.055, 0.046, P.navySlate);
+    door.addBox(s * 1.5, 1.22, 2.58, 0.7, 0.34, 0.12, P.factionPanel);
   }
   beam.addBox(0, 0.04, 0, 0.8, 0.46, 0.62, P.gold);
   decal(beam, 0, 0.29, 0, 0.58, 0.43, P.solarisGlow);
@@ -242,55 +201,65 @@ function buildFactory(ctx: Context, P: Paint) {
 
 function buildDroidBay(ctx: Context, P: Paint) {
   const { body, part, finish } = campus(ctx, P, 'droidbay', 3, 4);
+  // Five charging silos stand in an arc behind a glass lift, which delivers each droid to the court.
   shell(body, 0, -0.45, 0.52, [
     [0.2, 5.74, 6.67],
-    [0.39, 5.71, 6.64, P.plazaTile],
-    [0.42, 5.26, 6.23, P.navySlate],
+    [0.39, 5.71, 6.64, P.pearlBright],
+    [0.42, 5.4, 6.33, P.navySlate],
   ]);
-  shell(body, 0, -2.12, 0.51, [
-    [0.4, 5.19, 2.87],
-    [1.68, 4.93, 2.69, P.pearl],
-    [1.82, 4.61, 2.45, P.navy],
-    [2.17, 4.87, 2.67, P.solarisSoft],
-    [2.37, 5.03, 2.76, P.pearl],
-    [2.47, 5.03, 2.76, P.gold],
-    [2.79, 4.52, 2.2, P.factionPanel],
+  shell(body, 0, -2.02, 0.9, [
+    [0.4, 5.62, 3.36],
+    [0.86, 5.5, 3.26, P.pearl],
+    [0.92, 5.6, 3.36, P.gold],
+    [1, 5.5, 3.26, P.pearlBright],
+    [1, 5.16, 2.92, P.navy],
   ]);
-  shell(body, -1.89, -0.19, 0.32, [
-    [0.41, 1.54, 3.64],
-    [1.39, 1.42, 3.28, P.pearl],
-    [1.65, 1.54, 3.33, P.solarisSoft],
-    [1.8, 1.59, 3.45, P.pearlBright],
+  const silo = new MeshBuilder();
+  lathe(silo, 0, 0, 12, [
+    [0, 0.76],
+    [0.2, 0.76, P.navy],
+    [0.28, 0.72, P.gold],
+    [1.24, 0.66, P.pearlBright],
+    [1.3, 0.77, P.gold],
+    [1.42, 0.77, P.gold],
+    [1.68, 0.62, P.factionPanel],
+    [1.86, 0.34, P.factionPanel],
+    [1.92, 0.24, P.gold],
+    [1.98, 0.08, P.solarisGlow],
   ]);
-  shell(body, 1.91, -0.86, 0.25, [
-    [0.4, 1.21, 2.99],
-    [1.48, 1.17, 2.95, P.pearl],
-    [1.59, 1.29, 2.98, P.gold],
-  ]);
-  steps(body, P, 1.92, 1.56, 0.85, 1.99, 1.18, 0.41);
-  vent(body, P, 1.31, 2.79, -1.99, 1.05, 1.31);
-  vent(body, P, -1.88, 1.8, 0.31, 0.79, 0.66);
-  hexDock(body, P, -1.88, -0.63, 0.49, 1.8);
-  body.addBox(-1.88, 1.02, 1.463, 0.69, 0.26, 0.087, P.navySlate);
-  body.addBox(-1.88, 1.02, 1.52, 0.49, 0.095, 0.064, P.indicator);
-  decal(body, 1.91, 1.604, -0.67, 0.81, 1.9, P.navySlate);
-  for (const z of [-1.19, -0.67, -0.15]) decal(body, 1.91, 1.621, z, 0.52, 0.146, P.runway);
-  pearlDish(part('radar', [-1.39, 2.79, -2.24]), P, 0.44);
-  // Transparent-looking elevator is framed by the fixed overhead rail and the movable collar.
-  shell(body, 0, -1.41, 0.49, [
-    [2.71, 1.29, 3.14],
-    [3.04, 1.34, 3.22, P.factionGold],
-    [3.48, 1.41, 3.18, P.pearlBright],
-    [3.62, 1.2, 2.96, P.pearl],
-  ]);
-  mast(body, P, 0, 3.6, -2.21, 0.79);
-  vent(body, P, 0, 3.62, -0.65, 0.86, 0.91);
+  silo.addBox(0, 0.78, 0.66, 0.46, 0.7, 0.12, { ...P.solarisSoft, rot: [-0.05, 0, 0] });
+  silo.addBox(0, 0.78, 0.67, 0.56, 0.1, 0.15, P.gold);
+  for (let i = 0; i < 5; i++) {
+    const a = (i * turn) / 8;
+    const [x, z] = [2.04 * Math.cos(a), -0.82 - 1.98 * Math.sin(a)];
+    const lift = i === 2 ? 1.2 : 1;
+    body.merge(silo, { pos: [x, 0.98, z], scale: [1, lift, 1] });
+    bone(
+      body,
+      [
+        [x * 0.8, 0.98 + 1.84 * lift, z * 0.8 - 0.1, 0.09],
+        [x * 0.52, 3.34, z * 0.52 - 0.24, 0.1],
+        [x * 0.2, 3.36, z * 0.2 - 0.4, 0.11],
+      ],
+      6,
+      P.gold
+    );
+  }
+  pearlDish(part('radar', [1.44, 2.86, -2.22]), P, 0.44);
   lathe(body, 0, -0.49, 12, [
-    [0.39, 0.73],
-    [0.68, 0.69, P.gold],
-    [0.76, 0.59, P.navy],
-    [3.01, 0.52, P.solarisSoft],
-    [3.12, 0.64, P.gold],
+    [0.39, 0.78],
+    [0.62, 0.74, P.navy],
+    [0.72, 0.7, P.gold],
+    [0.78, 0.55, P.navy],
+    [3.02, 0.52, P.solarisSoft],
+    [3.1, 0.7, P.gold],
+    [3.34, 1.06, P.pearl],
+    [3.44, 1.12, P.gold],
+    [3.54, 1.08, P.gold],
+    [3.74, 0.66, P.factionPanel],
+    [3.8, 0.56, P.gold],
+    [4, 0.36, P.solarisGlow],
+    [4.06, 0.12, P.solarisGlow],
   ]);
   const lift = part('podLift', [0, 1.14, -0.49]);
   lathe(
@@ -309,23 +278,46 @@ function buildDroidBay(ctx: Context, P: Paint) {
   for (const s of sides) {
     body.addBox(s * 0.52, 1.84, -0.29, 0.11, 2.39, 0.13, P.plazaTile);
     body.addBox(s * 1.11, 0.76, 1.07, 0.48, 0.71, 0.5, P.factionPanel);
+    body.addBox(s * 1.11, 1.13, 1.07, 0.56, 0.08, 0.58, P.gold);
     serviceArm(part(s < 0 ? 'fabArmL' : 'fabArmR', [s * 1.14, 1.18, 1.1]), P, 1.2);
-    body.addBox(s * 1.82, 0.47, 3.32, 1.47, 0.54, 0.17, P.pearl);
-    body.addBox(s * 2.51, 0.47, 2.75, 0.17, 0.54, 1.31, P.silverPearl);
+    for (const z of [0.86, 2.02])
+      lathe(body, s * 2.2, z, 8, [
+        [0.41, 0.48],
+        [0.54, 0.45, P.pearlBright],
+        [0.56, 0.34, P.gold],
+        [0.57, 0.3, P.navy],
+        [0.58, 0.18, P.solarisGlow],
+      ]);
+    // Low bulwarks sweep forward to the gate like the bows of two launches.
+    const bow = new MeshBuilder();
+    hull(
+      bow,
+      0,
+      [
+        [-1.24, 0.16, 0.2, 0.3, 0.66, 0.74],
+        [-0.1, 0.2, 0.2, 0.32, 0.78, 0.88],
+        [0.62, 0.2, 0.2, 0.34, 0.96, 1.08],
+      ],
+      { deck: P.gold, shoulder: P.gold, side: P.pearlBright, keel: P.navy }
+    );
+    body.merge(bow, s * 1.7, 0, 3.42, 0, (-s * turn) / 4);
     decal(body, s * 0.79, 0.216, 3.31, 0.057, 1.09, P.gold);
   }
+  const portal: [number, number, number, number?][] = [
+    [-1.12, 0.2, 0.2],
+    [-1.02, 1.42, 0.19],
+    [-0.66, 1.9, 0.08, 0.17],
+    [0, 2.06, 0, 0.17],
+    [0.66, 1.9, -0.08, 0.17],
+    [1.02, 1.42, -0.19],
+    [1.12, 0.2, -0.2],
+  ];
+  rib(body, 3.42, 0.46, portal, P.factionPanel, P.pearlBright);
   rib(
     body,
-    3.38,
-    0.31,
-    [
-      [-1.02, 0.2, 0.13],
-      [-0.96, 1.44, 0.13],
-      [-0.69, 1.75, 0.06, 0.12],
-      [0.69, 1.75, -0.06, 0.12],
-      [0.96, 1.44, -0.13],
-      [1.02, 0.2, -0.13],
-    ],
+    3.42,
+    0.54,
+    portal.map(([x, y, dx, dy = 0]) => [x * 0.93, y - 0.09, dx * 0.4, dy * 0.4]),
     P.gold
   );
   const gate = part('musterGate', [0, 1.11, 3.38]);
@@ -351,22 +343,23 @@ function buildHelipad(ctx: Context, P: Paint) {
     body,
     0,
     0,
-    8,
+    16,
     [
-      [0.2, 2.46],
-      [0.91, 2.33, P.navySlate],
-      [1.05, 2.56, P.pearl],
-      [1.13, 2.53, P.factionGold],
-      [1.15, 2.51, P.pearlBright],
-      [1.16, 2.08, P.pearlBright],
-      [1.17, 2.01, P.gold],
+      [0.2, 2.3],
+      [0.72, 2.16, P.navySlate],
+      [0.86, 2.6, P.pearl],
+      [1.06, 2.66, P.pearlBright],
+      [1.14, 2.6, P.gold],
+      [1.15, 2.5, P.gold],
+      [1.16, 2.06, P.factionPanel],
+      [1.17, 1.94, P.gold],
       [1.15, 1.69, P.navy],
       [0.2, 1.69, P.navyDeep],
     ],
     false
   );
   const deck = part('liftDeck', [0, 1.06, 0]);
-  lathe(deck, 0, 0, 8, [
+  lathe(deck, 0, 0, 16, [
     [-0.49, 1.58],
     [0.069, 1.66, P.plazaTile],
     [0.12, 1.57, P.factionGold],
@@ -378,19 +371,21 @@ function buildHelipad(ctx: Context, P: Paint) {
   for (const s of sides)
     for (const z of [0.41, 0.84]) decal(arrows, 0.127 * s, 0.17, z, 0.34, 0.073, P.solarisGlow, s * 0.56);
   radial(deck, arrows, 4);
-  const feet = new MeshBuilder();
-  rib(
-    feet,
-    0,
-    0.26,
-    [
-      [2.45, 0.2, 0.22],
-      [2.35, 1, 0.17],
-    ],
-    P.pearl
+  // Four raked fins hold the flight deck up and mark its corners from the air.
+  petals(body, 4, turn / 8, (m) =>
+    sweep(
+      m,
+      [
+        [3.24, 0.2, 0.44, 0.1],
+        [2.98, 0.9, 0.6, 0.12],
+        [2.8, 1.5, 0.42, 0.09],
+        [2.72, 1.86, 0.06, 0.05],
+      ],
+      P.pearlBright,
+      P.gold,
+      P.solarisSoft
+    )
   );
-  feet.addBox(2.39, 0.87, 0, 0.1, 0.091, 0.48, P.solarisSoft);
-  radial(body, feet, 8, turn / 16);
   const jet = shuttle(P);
   for (const s of sides) {
     for (const t of sides) {
@@ -406,63 +401,115 @@ function buildHelipad(ctx: Context, P: Paint) {
     body.addCylinder(s * 1.61, 1.1, -1.27, 0.22, 0.24, 0.21, 7, P.gold);
     serviceArm(part(s < 0 ? 'umbilicalL' : 'umbilicalR', [s * 1.61, 1.11, -1.27]), P, 1.7);
   }
-  shell(body, 2.68, -1.81, 0.34, [
-    [0.2, 1.59, 1.64],
-    [1.09, 1.53, 1.55, P.pearl],
-    [1.34, 1.24, 1.25, P.factionGold],
-    [2.06, 1.18, 1.2, P.factionPanel],
-    [2.24, 1.24, 1.29, P.navy],
-    [2.71, 1.62, 1.62, P.solarisSoft],
-    [2.84, 1.67, 1.68, P.pearlBright],
+  lathe(body, 2.9, -1.9, 12, [
+    [0.2, 0.92],
+    [0.42, 0.88, P.navy],
+    [0.5, 0.78, P.gold],
+    [1.7, 0.54, P.pearlBright],
+    [1.96, 0.62, P.factionPanel],
+    [2.06, 0.82, P.gold],
+    [2.5, 0.98, P.solarisSoft],
+    [2.6, 1.06, P.gold],
+    [2.7, 1.04, P.pearlBright],
+    [2.92, 0.56, P.factionPanel],
+    [2.98, 0.4, P.gold],
   ]);
-  const scope = part('radar', [2.68, 2.84, -1.81]);
-  mast(scope, P, 0, 0, 0, 0.84);
-  scope.addBox(0, 0.27, 0, 0.69, 0.17, 0.21, P.silverPearl);
+  const scope = part('radar', [2.9, 2.98, -1.9]);
+  mast(scope, P, 0, 0, 0, 0.7);
+  scope.addBox(0, 0.23, 0, 0.79, 0.17, 0.21, P.pearlBright);
+  scope.addBox(0, 0.23, 0.12, 0.6, 0.09, 0.04, P.solarisGlow);
   part('workAir', [0, 0.19, 0], 'liftDeck').merge(jet, { scale: 1.43 });
   return finish();
 }
 
 function buildRepairBay(ctx: Context, P: Paint) {
   const { body, part, finish } = campus(ctx, P, 'repairbay', 4, 3);
-  shell(body, 0, 0, 0.47, [
-    [0.2, 5.81, 4.67],
-    [0.49, 5.79, 4.58, P.plazaTile],
+  // An aviary for repair drones: six perches in two rows, cupped between four team-coloured sails.
+  shell(body, 0, 0, 0.9, [
+    [0.2, 5.6, 5.3],
+    [0.42, 5.5, 5.2, P.pearlBright],
+    [0.46, 5.24, 4.94, P.gold],
+    [0.47, 5.2, 4.9, P.navy],
   ]);
   const drone = shuttle(P);
+  const perch = new MeshBuilder();
+  lathe(perch, 0, 0, 12, [
+    [0.46, 0.66],
+    [0.66, 0.64, P.navy],
+    [0.74, 0.6, P.gold],
+    [1.16, 0.5, P.pearlBright],
+    [1.42, 0.5, P.solarisSoft],
+    [1.54, 0.69, P.pearl],
+    [1.7, 0.7, P.gold],
+    [1.75, 0.65, P.pearlBright],
+    [1.75, 0.5, P.pearlBright],
+    [1.76, 0.48, P.solarisGlow],
+    [1.77, 0.34, P.solarisGlow],
+    [1.78, 0.32, P.navy],
+  ]);
   let slot = 0;
   for (const s of sides) {
     const x = s * 1.47;
-    shell(body, x, 0, 0.48, [
-      [0.48, 2.43, 4.48],
-      [1.09, 2.31, 4.39, P.pearl],
-      [1.27, 2.33, 4.42, P.navy],
-      [1.37, 2.34, 4.49, P.solarisSoft],
-      [1.61, 2.44, 4.61, P.factionPanel],
-      [1.68, 2.35, 4.55, P.plazaTile],
-    ]);
     for (const z of [-1.42, 0, 1.42]) {
-      lathe(body, x, z, 10, [
-        [1.68, 0.73],
-        [1.74, 0.68, P.factionGold],
-        [1.75, 0.59, P.navy],
-        [1.76, 0.52, P.solarisSoft],
-        [1.77, 0.41, P.runway],
-      ]);
+      body.merge(perch, x, 0, z);
+      body.addBox(s * 0.62, 1.02, z, 0.7, 0.16, 0.26, P.gold);
       part('droneSlot' + slot++, [x, 1.91, z]).merge(drone, { scale: 0.5 });
     }
-    steps(body, P, x, 2.55, 0.96, 0.65, 0.32);
-    hexDock(body, P, s * 3.29, 0, 0.62);
+    lathe(body, s * 3.29, 0, 10, [
+      [0.2, 0.6],
+      [0.36, 0.56, P.pearl],
+      [0.42, 0.44, P.gold],
+      [0.9, 0.2, P.navySlate],
+    ]);
     const arm = new MeshBuilder();
     serviceArm(arm, P, 0.98);
     if (s < 0) part('crane', [-3.29, 0.9, 0]).merge(arm, 0, 0, 0, 0, turn / 4);
     else body.merge(arm, 3.29, 0.9, 0, 0, -turn / 4);
-    body.addCylinder(s * 3.29, 0.67, 0, 0.16, 0.28, 0.5, 8, P.navySlate);
-    body.addBox(s * 0.44, 1.12, 2.11, 0.29, 1.33, 0.32, P.gold);
-    body.addBox(s * 0.4, 1.14, 2.29, 0.114, 0.74, 0.061, P.solarisGlow);
+    const sail = new MeshBuilder();
+    sweep(
+      sail,
+      [
+        [3.78, 0.2, 0.42, 0.11],
+        [3.66, 0.9, 0.7, 0.13],
+        [3.24, 1.74, 0.78, 0.12],
+        [2.72, 2.2, 0.5, 0.09, P.gold],
+        [2.26, 2.48, 0.06, 0.05, P.gold],
+      ],
+      P.factionPanel,
+      P.pearlBright,
+      P.navy
+    );
+    for (const t of sides) body.merge(sail, { pos: [0, 0, t * 1.86], rot: [0, s < 0 ? turn / 2 : 0, 0] });
   }
-  body.addBox(0, 1.52, 2.11, 0.74, 0.29, 0.29, P.solarisSoft);
-  body.addBox(0, 0.79, 0, 0.52, 0.53, 3.86, P.navy);
-  for (let i = -4; i <= 4; i++) body.addBox(0, 1.07, i * 0.38, 0.65, 0.1, 0.14, P.plazaTile);
+  // The parts store runs between the perches, with a glasshouse at each end and the printer in the middle.
+  hull(
+    body,
+    0,
+    [
+      [-2.5, 0.44, 0.44, 0.6, 0.98, 1.12],
+      [-0.6, 0.62, 0.44, 0.62, 1.06, 1.2],
+      [0.6, 0.62, 0.44, 0.62, 1.06, 1.2],
+      [2.5, 0.44, 0.44, 0.6, 0.98, 1.12],
+    ],
+    { deck: P.navy, shoulder: P.gold, side: P.pearlBright, keel: P.navy },
+    0.7
+  );
+  for (const s of sides) {
+    glasshouse(
+      body,
+      [0, 1.12, s * 1.5],
+      [0.56, 0.78],
+      { ribs: 6, rows: 2, open: 0.2, width: 0.12 },
+      (row) => (row ? P.solarisGlow : P.solarisSoft),
+      P.gold
+    );
+    lathe(body, 0, s * 1.5, 8, [
+      [1.84, 0.2],
+      [1.94, 0.18, P.pearlBright],
+      [2.06, 0.04, P.gold],
+    ]);
+  }
+  steps(body, P, 0, 2.56, 0.9, 0.62, 0.5);
   const printer = part('fabPrinter', [0, 1.33, 0]);
   printer.addBox(0, 0, 0, 0.56, 0.27, 0.63, P.gold);
   rib(
@@ -483,7 +530,7 @@ function buildRepairBay(ctx: Context, P: Paint) {
 function buildLaunchpad(ctx: Context, P: Paint) {
   const { body, part, finish } = campus(ctx, P, 'launchpad', 4, 4);
   const mount = LAUNCHPAD_STACK.mountY / LAUNCHPAD_STACK.padScaleY;
-  lathe(body, 0, 0, 8, [
+  lathe(body, 0, 0, 16, [
     [0.2, 3.21],
     [0.84, 3.02, P.navySlate],
     [1.01, 3.12, P.pearl],
@@ -518,8 +565,12 @@ function buildLaunchpad(ctx: Context, P: Paint) {
     [0.2, 2.31, 2.15],
     [1.87, 1.88, 1.78, P.pearl],
     [2.39, 1.37, 1.33, P.silverPearl],
-    [7.94, 1.29, 1.22, P.pearl],
-    [8.26, 1.64, 1.5, P.factionPanel],
+    [2.9, 1.36, 1.3, P.factionPanel],
+    [5.6, 1.32, 1.25, P.pearlBright],
+    [6.3, 1.31, 1.24, P.factionPanel],
+    [7.94, 1.29, 1.22, P.pearlBright],
+    [8.06, 1.72, 1.56, P.gold],
+    [8.3, 1.72, 1.56, P.factionPanel],
     [8.51, 1.61, 1.45, P.pearlBright],
   ]);
   body.addBox(0, 4.62, -1.97, 0.92, 7.18, 0.21, P.navy);

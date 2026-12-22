@@ -4,64 +4,73 @@ import {
   fairing,
   foil,
   hoop,
+  hull,
   lathe,
   rudders,
   side,
   sides,
   spar,
+  thruster,
   wake,
+  yacht,
   type Forge,
 } from './fabrication.js';
 
 export function interceptor(make: Forge) {
   const craft = make('interceptor', 0.71);
   const { body, part, P, finish } = craft;
-  // Forward-swept, gilded primaries cross over the wing roots. The outer
-  // feathers fold aft as the pilot picks up speed.
-  fairing(
+  // Two drives larger than the fuselage push a long gilded needle. The wings sweep
+  // forward, and the outer feathers fold aft as the pilot picks up speed.
+  hull(
     body,
     0,
     [
-      [-1.103, 0.044, 0.391, 0.483],
-      [-0.553, 0.215, 0.231, 0.554],
-      [-0.112, 0.317, 0.192, 0.562, 0, P.factionPanel],
-      [0.31, 0.237, 0.222, 0.521],
-      [0.769, 0.166, 0.279, 0.457],
-      [1.206, 0.023, 0.352, 0.381, 0, P.gold],
+      [-0.95, 0.06, 0.38, 0.41, 0.46, 0.48],
+      [-0.5, 0.2, 0.25, 0.36, 0.5, 0.55],
+      [-0.08, 0.27, 0.2, 0.33, 0.5, 0.56],
+      [0.42, 0.2, 0.24, 0.33, 0.44, 0.49],
+      [0.86, 0.11, 0.3, 0.35, 0.4, 0.43],
+      [1.22, 0.015, 0.36, 0.37, 0.38, 0.385],
     ],
-    P.pearl,
-    P.silverPearl,
-    P.navy,
-    P.factionGold
+    yacht(P),
+    0.58
   );
-  canopy(body, P, 0, 0.487, -0.138, 0.784, 0.183, 0.211);
-  crown(body, P, 0.564, -0.307, 0.104);
+  canopy(body, P, 0, 0.47, -0.16, 0.88, 0.18, 0.24);
   for (const s of sides) {
-    const x = s * 0.279;
-    fairing(
+    const x = s * 0.29;
+    hull(
       body,
       x,
       [
-        [-0.817, 0.119, 0.273, 0.438],
-        [-0.533, 0.165, 0.221, 0.487, 0, P.factionPanel],
-        [-0.082, 0.186, 0.216, 0.522],
-        [0.382, 0.073, 0.336, 0.418, s * 0.052, P.gold],
+        [-0.42, 0.14, 0.25, 0.33, 0.45, 0.49],
+        [-0.02, 0.15, 0.24, 0.32, 0.46, 0.5],
+        [0.34, 0.09, 0.3, 0.35, 0.42, 0.45, s * 0.03],
       ],
-      P.pearl,
-      P.navySlate,
-      P.navyDeep,
-      P.solarisSoft
+      { deck: P.factionPanel, shoulder: P.gold, side: P.navySlate, keel: P.navyDeep },
+      0.6
     );
+    fairing(
+      body,
+      x + s * 0.03,
+      [
+        [0.3, 0.075, 0.315, 0.425],
+        [0.36, 0.07, 0.32, 0.42],
+      ],
+      P.gold,
+      P.gold,
+      P.solarisGlow
+    );
+    thruster(body, P, [x, 0.37, -0.74], 0.178, 0.5, P.factionPanel);
     foil(
       body,
       s,
       [
-        [0.203, 0.353, -0.531, 0.264, 0.153],
-        [0.636, 0.435, -0.142, 0.375, 0.107],
-        [0.897, 0.578, 0.176, 0.487, 0.075, P.factionPanel],
-        [1.129, 0.761, 0.593, 0.675, 0.035],
+        [0.203, 0.353, -0.5, 0.28, 0.15],
+        [0.64, 0.435, -0.14, 0.4, 0.105],
+        [0.9, 0.57, 0.18, 0.52, 0.075, P.pearlBright],
+        [1.13, 0.75, 0.59, 0.7, 0.035, P.factionPanel],
       ],
-      P.pearl,
+      P.pearlBright,
       P.gold,
       P.navy
     );
@@ -70,11 +79,11 @@ export function interceptor(make: Forge) {
       feather,
       s,
       [
-        [0, 0.023, -0.231, 0.155, 0.115],
-        [0.366, 0.037, -0.047, 0.277, 0.09],
-        [0.812, 0.102, 0.453, 0.506, 0.045, P.factionPanel],
+        [0, 0.023, -0.26, 0.155, 0.115],
+        [0.38, 0.037, -0.08, 0.277, 0.09],
+        [0.812, 0.102, 0.42, 0.506, 0.045],
       ],
-      P.silverPearl,
+      P.factionPanel,
       P.gold,
       P.navySlate
     );
@@ -90,48 +99,44 @@ export function interceptor(make: Forge) {
       P.goldDeep,
       P.navy
     );
-    body.addBox(x, 0.351, -0.821, 0.164, 0.067, 0.033, P.solarisGlow);
   }
-  wake(craft, 0.279, 0.351, -0.823, 0.079, 0.382);
-  rudders(craft, 0.248, 0.458, -0.464, 0.353, 0.396, 0.23);
+  wake(craft, 0.29, 0.37, -0.78, 0.105, 0.42);
+  rudders(craft, 0.27, 0.5, -0.46, 0.36, 0.36, 0.23);
   return finish();
 }
 
 export function dropship(make: Forge) {
   const craft = make('dropship', 1.06);
   const { body, part, P, finish } = craft;
-  // A pair of pierced crowns surrounds the twin gravity wells. The window
-  // band wraps a suspended deck, with a raised bridge at the bow.
-  fairing(
+  // A pair of pierced crowns surrounds the twin gravity wells. The bridge fills the
+  // whole bow with glass, and a raised cargo spine runs aft above a navy belly.
+  hull(
     body,
     0,
     [
-      [-1.247, 0.236, 0.283, 0.531],
-      [-0.757, 0.489, 0.107, 0.711],
-      [0.39, 0.553, 0.091, 0.751],
-      [0.93, 0.403, 0.222, 0.657],
-      [1.24, 0.166, 0.352, 0.468, 0, P.gold],
+      [-1.22, 0.3, 0.32, 0.41, 0.52, 0.57],
+      [-0.76, 0.5, 0.13, 0.36, 0.64, 0.71],
+      [0.38, 0.55, 0.1, 0.34, 0.66, 0.74],
+      [0.94, 0.4, 0.22, 0.36, 0.56, 0.62],
+      [1.26, 0.13, 0.36, 0.41, 0.45, 0.47],
     ],
-    P.pearl,
-    P.silverPearl,
-    P.navy,
-    P.factionGold
+    yacht(P),
+    0.62
   );
-  canopy(body, P, 0, 0.622, 0.177, 1.059, 0.35, 0.249);
-  fairing(
+  canopy(body, P, 0, 0.6, 0.1, 1.14, 0.37, 0.31);
+  hull(
     body,
     0,
     [
-      [-1.055, 0.173, 0.554, 0.676],
-      [-0.61, 0.305, 0.592, 0.844],
-      [-0.059, 0.366, 0.635, 0.844],
-      [0.375, 0.21, 0.69, 0.793],
+      [-1.12, 0.2, 0.5, 0.54, 0.61, 0.65],
+      [-0.62, 0.33, 0.6, 0.66, 0.78, 0.84],
+      [0.02, 0.35, 0.64, 0.69, 0.79, 0.845],
+      [0.3, 0.24, 0.68, 0.7, 0.74, 0.76],
     ],
-    P.factionPanel,
-    P.navySlate,
-    P.goldDeep
+    yacht(P, P.factionPanel, P.navySlate),
+    0.72
   );
-  crown(body, P, 0.852, -0.414, 0.151);
+  crown(body, P, 0.848, -0.46, 0.17);
   body.addBox(0, 0.846, -0.124, 0.428, 0.044, 0.133, P.gold);
   part('payload', [0, 0.869, -0.124]).addBox(0, 0, 0, 0.386, 0.023, 0.089, P.solarisGlow);
   for (const s of sides) {
@@ -140,44 +145,33 @@ export function dropship(make: Forge) {
       body,
       s,
       [
-        [0.251, 0.408, -0.881, 0.665, 0.237],
-        [0.55, 0.387, -0.323, 0.178, 0.173],
-        [0.979, 0.356, -0.25, 0.106, 0.076],
+        [0.251, 0.42, -0.6, 0.5, 0.22],
+        [0.56, 0.4, -0.36, 0.22, 0.17],
+        [0.979, 0.36, -0.26, 0.106, 0.1],
       ],
-      P.navySlate,
+      P.factionPanel,
       P.gold,
       P.navyDeep
     );
-    fairing(
-      body,
-      s * 0.421,
-      [
-        [-0.962, 0.052, 0.297, 0.539],
-        [-0.542, 0.116, 0.278, 0.57],
-        [0.413, 0.151, 0.301, 0.58],
-        [0.988, 0.081, 0.393, 0.549, s * -0.101, P.gold],
-      ],
-      P.factionPanel,
-      P.solarisSoft,
-      P.navy,
-      P.pearlBright
-    );
+    thruster(body, P, [s * 0.4, 0.44, -1.02], 0.185, 0.5, P.factionPanel);
     for (let i = 0; i < 4; i++)
-      body.addBox(s * (0.555 - 0.01 * i), 0.457, 0.377 - 0.244 * i, 0.043, 0.054, 0.166, P.solarisGlow);
+      body.addBox(s * (0.508 - 0.008 * Math.abs(i - 0.5)), 0.47, 0.34 - 0.22 * i, 0.06, 0.07, 0.14, P.solarisGlow);
     lathe(body, x, -0.078, 10, [
-      [0.176, 0.088],
-      [0.259, 0.193, P.solarisGlow],
-      [0.458, 0.208, P.navy],
-      [0.603, 0.156, P.gold],
-      [0.743, 0.052, P.pearlBright],
+      [0.15, 0.1],
+      [0.24, 0.22, P.solarisGlow],
+      [0.45, 0.24, P.navy],
+      [0.49, 0.25, P.gold],
+      [0.62, 0.19, P.pearlBright],
+      [0.74, 0.07, P.pearlBright],
+      [0.76, 0.05, P.solarisGlow],
     ]);
     const halo = part('gyro' + side(s), [x, 0.57, -0.078]);
-    hoop(halo, 0.433, 0.073, 0.072, P.gold, 0, 0, 14);
-    hoop(halo, 0.313, 0.025, 0.043, P.conduit, 0, 0, 14);
+    hoop(halo, 0.44, 0.085, 0.1, P.gold, 0, 0, 16);
+    hoop(halo, 0.345, 0.03, 0.06, P.solarisGlow, 0, 0, 16);
     for (let i = 0; i < 6; i++) {
       const angle = (Math.PI * i) / 3;
-      halo.addBox(0.399 * Math.sin(angle), 0.026, 0.399 * Math.cos(angle), 0.083, 0.084, 0.177, {
-        ...P.pearlBright,
+      halo.addBox(0.399 * Math.sin(angle), 0.03, 0.399 * Math.cos(angle), 0.14, 0.1, 0.13, {
+        ...P.navy,
         rot: [0, angle, 0],
       });
     }
@@ -192,6 +186,6 @@ export function dropship(make: Forge) {
       P.pearlBright
     );
   }
-  wake(craft, 0.132, 0.421, -1.24, 0.071, 0.227);
+  wake(craft, 0.4, 0.44, -1.06, 0.11, 0.26);
   return finish();
 }

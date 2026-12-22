@@ -5,26 +5,27 @@ import type { AureliaPalette as Paint } from './palette.js';
 import {
   campus,
   decal,
-  hexDock,
   hoop,
   lathe,
   mast,
   orb,
   pearlDish,
+  petals,
   radial,
   rib,
   shell,
   sides,
   steps,
+  terrace,
   turn,
-  vent,
 } from './architecture.js';
+import { bone, glasshouse, hull, sweep } from './sculpt.js';
 
 function buildRadar(ctx: Context, P: Paint) {
   const { body, part, finish } = campus(ctx, P, 'radar', 3, 2);
-  lathe(body, 0, 0, 10, [
+  lathe(body, 0, 0, 14, [
     [0.2, 1.6],
-    [0.49, 1.55, P.silverPearl],
+    [0.49, 1.55, P.pearlBright],
     [0.56, 1.49, P.gold],
     [0.58, 1.18, P.pearl],
     [0.9, 1.14, P.navy],
@@ -49,11 +50,12 @@ function buildRadar(ctx: Context, P: Paint) {
     for (const t of sides) {
       const x = s * 1.99,
         z = t * 0.91;
-      lathe(body, x, z, 6, [
-        [0.2, 0.72],
-        [0.58, 0.64, P.pearl],
-        [0.72, 0.51, P.navySlate],
-        [0.79, 0.42, P.factionGold],
+      lathe(body, x, z, 10, [
+        [0.2, 0.7],
+        [0.32, 0.67, P.navy],
+        [0.62, 0.6, P.pearlBright],
+        [0.68, 0.64, P.gold],
+        [0.82, 0.38, P.factionPanel],
       ]);
       const dish = new MeshBuilder();
       pearlDish(dish, P, 0.45);
@@ -113,20 +115,38 @@ function buildRadar(ctx: Context, P: Paint) {
 
 function buildTech(ctx: Context, P: Paint) {
   const { body, part, finish } = campus(ctx, P, 'tech', 4, 3);
+  // Two research ships lie docked at a central reactor, their prows running out over the floor.
   const wing = new MeshBuilder();
-  shell(wing, 1.86, 0, 0.23, [
-    [0.2, 2.18, 1.17],
-    [0.88, 2.32, 1.3, P.navySlate],
-    [1.19, 2.91, 1.66, P.pearl],
-    [1.56, 2.83, 1.54, P.navy],
-    [1.92, 2.69, 1.58, P.solarisSoft],
-    [2.13, 2.86, 1.76, P.pearlBright],
-    [2.26, 2.7, 1.54, P.factionPanel],
+  hull(
+    wing,
+    0,
+    [
+      [0.6, 1.02, 0.98, 1.24, 1.92, 2.3],
+      [2.1, 1.08, 0.98, 1.24, 1.96, 2.38],
+      [3.06, 0.78, 1.1, 1.34, 1.88, 2.22],
+      [3.78, 0.18, 1.5, 1.62, 1.8, 1.92],
+    ],
+    { deck: P.factionPanel, shoulder: P.gold, side: P.pearlBright, keel: P.navy }
+  );
+  for (const s of sides) wing.addBox(s * 1.03, 1.5, 1.42, 0.1, 0.24, 1.5, { ...P.solarisSoft, rot: [0, 0, s * 0.18] });
+  glasshouse(
+    wing,
+    [0, 2.28, 1.76],
+    [0.5, 0.52],
+    { ribs: 6, rows: 2, open: 0.24, width: 0.1, squash: 1.35 },
+    (row) => (row ? P.solarisGlow : P.vitrixGlow),
+    P.gold
+  );
+  const dock = new MeshBuilder();
+  shell(dock, 1.9, 0, 0.26, [
+    [0.2, 2.1, 1.5],
+    [0.36, 2, 1.4, P.pearl],
+    [0.44, 1.8, 1.2, P.gold],
+    [1.04, 1.5, 0.9, P.navySlate],
   ]);
-  mast(wing, P, 2.78, 2.26, 0, 0.71);
-  vent(wing, P, 2.07, 2.26, 0, 0.82, 1.08);
-  wing.addBox(1.69, 1.36, 0, 2.73, 0.092, 1.72, P.gold);
-  radial(body, wing, 2);
+  mast(dock, P, 2.72, 2.26, 0, 0.71);
+  dock.merge(wing, 0, 0, 0, 0, turn / 4);
+  radial(body, dock, 2);
   const arch = new MeshBuilder();
   for (const s of sides) {
     rib(
@@ -166,31 +186,27 @@ function buildTech(ctx: Context, P: Paint) {
       [2.01, 1.54, 0.08, 0.19],
       [2.53, 0.57, 0.084, 0.14],
     ],
-    P.navySlate,
-    P.navy
+    P.navy,
+    P.navyDeep
   );
   for (let i = 0; i < 4; i++)
     arch.addBox(1.17 + i * 0.19, 2.22 - 0.09 * i, 0, 0.13, 0.091, 0.46, { ...P.solarisSoft, rot: [0, 0, -0.39] });
   radial(body, arch, 2, turn / 4);
   for (const s of sides) {
-    shell(body, s * 2.53, s * 1.87, 0.16, [
-      [0.2, 1.61, 0.94],
-      [0.86, 1.44, 0.92, P.pearl],
-      [0.98, 1.42, 0.77, P.factionPanel],
-    ]);
-    vent(body, P, s * 2.54, 0.98, s * 1.87, 0.72, 0.52);
-    body.addPipe(
-      [
-        [s * 1.34, 0.64, s * 1.87],
-        [s * 2.17, 0.64, s * 1.87],
-        [s * 3.64, 0.64, s * 1.87],
-      ],
-      0.16,
-      6,
-      P.navySlate
-    );
+    for (const x of [1.86, 3.02])
+      lathe(body, s * x, s * 2.02, 10, [
+        [0.2, 0.52],
+        [0.34, 0.5, P.navy],
+        [0.42, 0.44, P.gold],
+        [0.9, 0.42, P.pearlBright],
+        [0.96, 0.48, P.gold],
+        [1.06, 0.46, P.gold],
+        [1.28, 0.24, P.solarisSoft],
+        [1.36, 0.06, P.solarisGlow],
+      ]);
+    body.addBox(s * 2.44, 0.44, s * 2.02, 0.7, 0.2, 0.24, P.navySlate);
   }
-  lathe(body, 0, 0, 10, [
+  lathe(body, 0, 0, 14, [
     [0.2, 1.43],
     [1.4, 1.21, P.plazaTile],
     [2.17, 1.08, P.navy],
@@ -219,24 +235,25 @@ function buildRelayPylon(ctx: Context, P: Paint) {
     [0.8, 0.53, P.navy],
     [1.84, 0.36, P.solarisSoft],
     [1.98, 0.51, P.pearlBright],
-    [2.17, 0.43, P.gold],
-    [2.79, 0.35, P.navy],
-    [2.98, 0.58, P.pearlBright],
-    [3.1, 0.46, P.factionGold],
-    [3.12, 0.36, P.solarisGlow],
+    [2.17, 0.45, P.gold],
+    [2.72, 0.37, P.pearlBright],
+    [2.92, 0.62, P.factionPanel],
+    [3.04, 0.62, P.gold],
+    [3.12, 0.5, P.pearlBright],
+    [3.14, 0.36, P.solarisGlow],
   ]);
   const leg = new MeshBuilder();
-  rib(
+  sweep(
     leg,
-    0,
-    0.15,
     [
-      [0.79, 0.2, 0.106],
-      [0.55, 0.97, 0.099],
-      [0.47, 2.09, 0.074],
-      [0.36, 2.81, 0.062],
+      [0.98, 0.2, 0.2, 0.07],
+      [0.8, 0.9, 0.24, 0.07],
+      [0.56, 1.9, 0.18, 0.06],
+      [0.42, 2.74, 0.06, 0.04, P.gold],
     ],
-    P.factionGold
+    P.factionPanel,
+    P.pearlBright,
+    P.navy
   );
   radial(body, leg, 4, turn / 8);
   const well = part('tetherCore', [0, 1.45, 0]);
@@ -281,139 +298,172 @@ function lancet(m: MeshBuilder, P: Paint, x: number, y: number, z: number, w: nu
   );
 }
 
+/** The Grand Meridian: a terraced liner of a palace that gains a spire, then a golden lotus holding a sun. */
 function buildWonder(ctx: Context, P: Paint) {
   const { body, part, finish } = campus(ctx, P, 'wonder', 5, 5);
-  lathe(body, 0, 0, 12, [
-    [0.2, 3.86],
-    [0.42, 3.81, P.gold],
-    [0.77, 3.79, P.pearl],
-    [0.96, 3.53, P.pearlBright],
-    [1.21, 3.06, P.gold],
-    [2.33, 2.89, P.pearl],
-    [2.71, 2.81, P.silverPearl],
-    [2.84, 2.91, P.navy],
-    [2.96, 2.97, P.solarisSoft],
-    [3.16, 2.86, P.pearlBright],
-    [3.29, 2.16, P.gold],
-  ]);
+  terrace(body, P, { r: 4.25, y: 0.2, h: 0.85, deck: P.navySlate, n: 20 });
+  terrace(body, P, { r: 3.45, y: 1.05, h: 0.95, deck: P.navy, n: 20, lit: P.solarisGlow });
+  terrace(body, P, { r: 2.75, y: 2, h: 1.1, deck: P.silverPearl });
   const entrance = new MeshBuilder();
-  steps(entrance, P, 0, 4.04, 1.66, 1.51, 0.78);
-  lancet(entrance, P, 0, 0.97, 3.02, 1.19, 1.85, false);
+  steps(entrance, P, 0, 4.02, 1.5, 1.62, 1.8);
+  lancet(entrance, P, 0, 1.9, 2.72, 1.05, 1.32);
   for (const s of sides) {
-    rib(
-      entrance,
-      s * 0.81,
-      0.38,
-      [
-        [3.37, 0.81, 0.21],
-        [3.12, 2.65, 0.17],
-        [2.84, 3.81, 0.064],
-      ],
-      P.factionGold
-    );
-    lancet(entrance, P, s * 1.19, 1.08, 2.86, 0.34, 1.31, false);
+    // Lamp pylons line each stair.
+    lathe(entrance, s * 1.24, 4.42, 8, [
+      [0.2, 0.32],
+      [0.4, 0.29, P.navy],
+      [1.35, 0.17, P.pearlBright],
+      [1.41, 0.27, P.gold],
+      [1.5, 0.25, P.gold],
+      [1.74, 0.2, P.solarisGlow],
+      [1.94, 0.04, P.solarisGlow],
+    ]);
   }
   radial(body, entrance, 4);
-  for (const s of sides)
-    for (const t of sides) {
-      hexDock(body, P, s * 3.81, t * 3.81, 0.95);
-      body.addBox(s * 3.08, 0.64, t * 3.08, 1.87, 0.16, 0.46, { ...P.gold, rot: [0, (-s * t * turn) / 8, 0] });
-    }
+  petals(body, 4, turn / 8, (m) =>
+    sweep(
+      m,
+      [
+        [6, 0.2, 0.42, 0.13],
+        [5.62, 1.25, 0.86, 0.15],
+        [4.75, 2.6, 1.02, 0.14],
+        [3.6, 3.7, 0.8, 0.11],
+        [2.9, 4.13, 0.5, 0.08, P.gold],
+        [2.35, 4.36, 0.1, 0.05, P.gold],
+      ],
+      P.factionPanel,
+      P.pearlBright,
+      P.navy
+    )
+  );
   const stage1 = part('onlyTier1');
+  glasshouse(
+    stage1,
+    [0, 3.1, 0],
+    [2.24, 1.14],
+    { ribs: 12, rows: 3, open: 0.22, width: 0.09 },
+    (row) => [P.solarisSoft, P.vitrixGlow, P.solarisGlow][row],
+    P.gold
+  );
   lathe(stage1, 0, 0, 12, [
-    [3.28, 2.14],
-    [3.69, 1.68, P.factionPanel],
-    [3.88, 1.23, P.gold],
-    [3.63, 1.08, P.solarisSoft],
+    [4.12, 0.9],
+    [4.2, 0.88, P.gold],
+    [4.25, 0.62, P.pearlBright],
+    [4.36, 0.52, P.solarisGlow],
+    [4.41, 0.62, P.gold],
+    [4.5, 0.1, P.factionPanel],
   ]);
   const spire = part('tier2');
-  lathe(spire, 0, 0, 8, [
-    [3.21, 2.38],
-    [4.79, 2.01, P.pearl],
-    [5.13, 1.76, P.factionGold],
-    [7.57, 1.44, P.pearlBright],
-    [7.79, 1.51, P.gold],
-    [7.96, 1.27, P.silverPearl],
-    [8.09, 1, P.solarisSoft],
+  lathe(spire, 0, 0, 16, [
+    [3.08, 2.25],
+    [3.24, 2.2, P.navy],
+    [3.36, 2.26, P.gold],
+    [3.46, 2.08, P.gold],
+    [4.25, 1.7, P.pearlBright],
+    [4.75, 1.52, P.pearlBright],
+    [4.86, 1.6, P.gold],
+    [4.94, 1.46, P.gold],
+    [5.22, 1.4, P.solarisGlow],
+    [5.32, 1.5, P.navy],
+    [5.42, 1.36, P.gold],
+    [6.3, 1.14, P.pearlBright],
+    [7.05, 1.08, P.pearlBright],
+    [7.32, 1.26, P.navy],
+    [7.5, 1.62, P.solarisSoft],
+    [7.66, 1.74, P.gold],
+    [7.74, 1.68, P.pearlBright],
+    [7.74, 1.3, P.navySlate],
   ]);
-  const flying = new MeshBuilder();
-  rib(
-    flying,
-    0,
-    0.56,
-    [
-      [3.59, 0.91, 0.21],
-      [3.31, 3.47, 0.28],
-      [2.16, 4.99, 0.27],
-      [1.45, 7.89, 0.14],
-    ],
-    P.pearlBright,
-    P.factionPanel
-  );
-  rib(
-    flying,
-    0,
-    0.22,
-    [
-      [3.74, 1, 0.14],
-      [3.55, 3.61, 0.16],
-      [3.46, 5.89, 0.054],
-    ],
+  glasshouse(
+    spire,
+    [0, 7.74, 0],
+    [1.24, 0.82],
+    { ribs: 8, rows: 2, open: 0.2, width: 0.1 },
+    (row) => (row ? P.solarisGlow : P.vitrixGlow),
     P.gold
   );
-  rib(
-    flying,
-    0,
-    0.14,
-    [
-      [3.48, 5.12, 0.079],
-      [3.43, 6.34, 0.037],
-    ],
-    P.solarisGlow
-  );
-  radial(spire, flying, 4, turn / 8);
-  const glass = new MeshBuilder();
-  lancet(glass, P, 0, 3.16, 2.16, 0.73, 1.89);
-  lancet(glass, P, 0, 5.08, 1.59, 0.52, 2.48);
-  radial(spire, glass, 8);
+  // Flying sails stand between the four great petals and carry the height of the tower.
+  petals(spire, 4, 0, (m) => {
+    sweep(
+      m,
+      [
+        [3.0, 3.1, 0.34, 0.12],
+        [2.72, 4.3, 0.46, 0.12],
+        [2.16, 5.7, 0.4, 0.1],
+        [1.72, 6.8, 0.24, 0.07, P.gold],
+        [1.6, 7.45, 0.08, 0.05, P.gold],
+      ],
+      P.pearlBright,
+      P.gold,
+      P.navy
+    );
+    m.addBox(1.72, 5.05, 0, 0.9, 0.14, 0.2, P.gold);
+  });
+  petals(spire, 8, turn / 16, (m) => {
+    rib(
+      m,
+      0,
+      0.24,
+      [
+        [2.06, 3.62, 0.05],
+        [1.6, 4.62, 0.05],
+      ],
+      P.solarisGlow
+    );
+    rib(
+      m,
+      0,
+      0.16,
+      [
+        [1.37, 5.56, 0.04],
+        [1.1, 6.9, 0.04],
+      ],
+      P.solarisGlow
+    );
+  });
   const crown = part('tier3');
-  const tine = new MeshBuilder();
-  rib(
-    tine,
-    0,
-    0.37,
-    [
-      [1.64, 6.43, 0.16],
-      [1.49, 7.81, 0.23],
-      [0.82, 9.56, 0.1],
-      [0.77, 10.79, 0.033],
-    ],
-    P.factionGold,
-    P.gold
+  petals(crown, 8, turn / 16, (m) =>
+    sweep(
+      m,
+      [
+        [1.52, 7.6, 0.2, 0.07, P.gold],
+        [1.98, 8.25, 0.4, 0.08],
+        [2.18, 8.85, 0.32, 0.07],
+        [2.36, 9.5, 0.03, 0.03, P.pearlBright],
+      ],
+      P.factionPanel,
+      P.gold,
+      P.goldDeep
+    )
   );
-  rib(
-    tine,
-    0,
-    0.12,
-    [
-      [1.23, 7.94, 0.05],
-      [0.68, 9.57, 0.05],
-    ],
-    P.solarisGlow
+  petals(crown, 4, 0, (m) =>
+    sweep(
+      m,
+      [
+        [1.3, 7.7, 0.22, 0.09],
+        [1.56, 8.6, 0.34, 0.1],
+        [1.44, 9.6, 0.3, 0.09],
+        [0.98, 10.5, 0.18, 0.06, P.pearlBright],
+        [0.46, 11.15, 0.03, 0.03, P.pearlBright],
+      ],
+      P.gold,
+      P.gold,
+      P.goldDeep
+    )
   );
-  radial(crown, tine, 4, turn / 8);
   const ring = part('crownRing', [0, 9.45, 0], null, 3);
   for (let i = 0; i < 20; i++) {
     if (i % 5 === 0) continue;
     const a = (i * turn) / 20;
-    ring.addBox(1.83 * Math.sin(a), 0, 1.83 * Math.cos(a), 0.594, 0.22, 0.25, { ...P.gold, rot: [0, a, 0] });
-    decal(ring, 1.83 * Math.sin(a), 0.121, 1.83 * Math.cos(a), 0.58, 0.14, P.solarisGlow, a);
+    ring.addBox(1.83 * Math.sin(a), 0, 1.83 * Math.cos(a), 0.594, 0.22, 0.2, { ...P.gold, rot: [0, a, 0] });
+    decal(ring, 1.83 * Math.sin(a), 0.121, 1.83 * Math.cos(a), 0.58, 0.12, P.solarisGlow, a);
   }
   const sun = part('apexCore', [0, 9.13, 0], null, 3);
-  orb(sun, P, 0.52);
-  hoop(sun, 0.87, 0.036, 0.043, P.solarisGlow, 0.7, 0.84, 14);
+  orb(sun, P, 0.62);
+  hoop(sun, 0.95, 0.05, 0.06, P.solarisGlow, 0.7, 0.84, 14);
   return finish();
 }
+
 function buildWall(ctx: Context, P: Paint, id: 'wall' | 'wallgate' | 'wallturret') {
   const { body, part, finish } = campus(ctx, P, id, 1, 1);
   const low = part('onlyTier1'),
@@ -425,113 +475,207 @@ function buildWall(ctx: Context, P: Paint, id: 'wall' | 'wallgate' | 'wallturret
     if (id === 'wallgate' && i % 2 === 0) {
       for (const s of sides) segment.addBox(s * 0.37, 0.239, 0.81, 0.068, 0.04, 0.43, P.solarisSoft);
     } else {
-      segment.addBox(0, 0.75, 0.73, 0.65, 1.09, 0.57, P.pearl);
-      segment.addBox(0, 1.29, 0.73, 0.71, 0.13, 0.58, P.factionGold);
-      segment.addBox(0, 0.41, 0.73, 0.71, 0.072, 0.59, P.gold);
+      // Raked like a ship's side, with a team-coloured deck and one unbroken line of light.
+      hull(
+        segment,
+        0,
+        [
+          [0.4, 0.44, 0.2, 0.36, 1.1, 1.28],
+          [1.04, 0.44, 0.2, 0.36, 1.1, 1.28],
+        ],
+        { deck: P.factionPanel, shoulder: P.gold, side: P.pearl, keel: P.navy },
+        0.56
+      );
+      segment.addBox(0, 1.29, 0.72, 0.13, 0.07, 0.63, P.solarisGlow);
     }
     part(name).merge(segment, 0, 0, 0, 0, (i * turn) / 4);
   }
   if (id === 'wall') {
-    body.addBox(0, 0.77, 0, 1.63, 1.13, 0.82, P.pearl);
-    body.addBox(0, 0.39, 0, 1.66, 0.08, 0.88, P.gold);
-    body.addBox(0, 1.36, 0, 1.75, 0.18, 0.89, P.factionGold);
-    low.addBox(0, 1.47, 0, 1.53, 0.065, 0.71, P.pearlBright);
-    mid.addBox(0, 1.64, 0, 1.64, 0.47, 0.83, P.navySlate);
-    mid.addBox(0, 1.89, 0, 1.79, 0.18, 0.92, P.gold);
-    for (const s of sides) {
-      low.addBox(s * 0.61, 0.89, 0, 0.21, 1.43, 1, P.pearlBright);
-      low.addBox(s * 0.61, 1.34, 0, 0.083, 0.31, 1.03, P.solarisSoft);
-      mid.addBox(s * 0.66, 1.16, 0, 0.18, 1.87, 1.04, P.factionPanel);
-      high.addBox(s * 0.66, 1.34, 0, 0.15, 2.19, 1.1, P.gold);
-      lancet(mid, P, s * 0.28, 0.53, 0.43, 0.35, 1.25, false);
-      for (const z of [-0.36, 0.36])
-        for (const x of [0.23, 0.73]) mid.addBox(s * x, 2, z, 0.24, 0.21, 0.21, P.factionGold);
-    }
-    high.addBox(0, 2.07, 0, 1.73, 0.18, 0.86, P.gold);
-    high.addBox(0, 2.18, 0, 1.59, 0.103, 0.26, P.solarisGlow);
-    const badge = new MeshBuilder();
-    for (let i = 0; i < 10; i++) {
-      const a = (i * turn) / 10;
-      badge.addCone(Math.cos(a) * 0.37, Math.sin(a) * 0.37, 0, 0.111, 0.27, 4, {
-        ...P.goldDeep,
-        rot: [0, 0, a - turn / 4],
-      });
-    }
-    badge.addCylinder(0, 0, 0, 0.37, 0.37, 0.15, 10, { ...P.gold, axis: 'z' });
-    badge.addCylinder(0, 0, 0.1, 0.23, 0.31, 0.12, 10, { ...P.factionGold, axis: 'z' });
-    high.merge(badge, 0, 1.87, 0.53);
-    high.merge(badge, 0, 1.87, -0.53, 0, turn / 2);
+    shell(body, 0, 0, 0.34, [
+      [0.2, 1.5, 1.5],
+      [0.42, 1.44, 1.44, P.navy],
+      [0.5, 1.34, 1.34, P.gold],
+      [1.3, 1.04, 1.04, P.pearlBright],
+      [1.36, 1.3, 1.3, P.navy],
+      [1.5, 1.34, 1.34, P.gold],
+      [1.56, 1.22, 1.22, P.pearlBright],
+    ]);
+    petals(body, 4, 0, (m) =>
+      rib(
+        m,
+        0,
+        0.3,
+        [
+          [0.7, 0.56, 0.03],
+          [0.57, 1.18, 0.03],
+        ],
+        P.navySlate
+      )
+    );
+    shell(low, 0, 0, 0.26, [
+      [1.54, 1.04, 1.04],
+      [1.68, 0.62, 0.62, P.factionPanel],
+      [1.71, 0.5, 0.5, P.gold],
+      [1.85, 0.1, 0.1, P.solarisGlow],
+    ]);
+    shell(mid, 0, 0, 0.28, [
+      [1.54, 0.98, 0.98],
+      [1.84, 0.9, 0.9, P.solarisSoft],
+      [1.89, 1.24, 1.24, P.navy],
+      [1.99, 1.26, 1.26, P.gold],
+      [2.22, 0.56, 0.56, P.factionPanel],
+      [2.27, 0.3, 0.3, P.gold],
+      [2.42, 0.06, 0.06, P.solarisGlow],
+    ]);
+    petals(high, 4, turn / 8, (m) =>
+      sweep(
+        m,
+        [
+          [1.04, 0.2, 0.17, 0.07],
+          [0.98, 1.1, 0.23, 0.08],
+          [0.86, 1.95, 0.2, 0.07],
+          [0.66, 2.46, 0.12, 0.05],
+          [0.42, 2.76, 0.03, 0.03],
+        ],
+        P.gold,
+        P.pearlBright,
+        P.navy
+      )
+    );
   } else if (id === 'wallgate') {
     for (const s of sides) {
-      body.addBox(s * 0.72, 1.18, 0, 0.34, 1.97, 0.85, P.pearl);
-      body.addBox(s * 0.72, 1.26, 0.44, 0.15, 2, 0.15, P.gold);
-      body.addBox(s * 0.72, 1.31, 0.51, 0.061, 1.52, 0.061, P.solarisGlow);
+      shell(body, s * 0.76, 0, 0.13, [
+        [0.2, 0.52, 1.24],
+        [0.42, 0.48, 1.18, P.navy],
+        [0.5, 0.45, 1.1, P.gold],
+        [1.78, 0.4, 0.8, P.pearlBright],
+        [1.84, 0.5, 0.94, P.gold],
+        [1.96, 0.5, 0.94, P.gold],
+        [2.02, 0.4, 0.8, P.pearlBright],
+      ]);
+      for (const t of sides)
+        body.addBox(s * 0.76, 1.1, t * 0.5, 0.13, 1, 0.07, { ...P.solarisGlow, rot: [-t * 0.118, 0, 0] });
       const door = part(s < 0 ? 'gateDoorL' : 'gateDoorR');
       door.addBox(s * 0.278, 1.03, 0, 0.55, 1.62, 0.22, P.goldDeep);
-      door.addBox(s * 0.276, 1.02, 0, 0.4, 1.56, 0.24, P.gold);
-      door.addBox(s * 0.046, 1.13, 0, 0.075, 0.39, 0.29, P.solarisGlow);
-      mid.addBox(s * 0.68, 2.36, 0, 0.32, 0.46, 0.88, P.factionGold);
-      high.addBox(s * 0.68, 2.6, 0, 0.21, 0.37, 0.66, P.pearlBright);
+      door.addBox(s * 0.3, 1.02, 0, 0.36, 1.5, 0.26, P.gold);
+      door.addBox(s * 0.3, 1.36, 0, 0.36, 0.22, 0.28, P.factionPanel);
+      door.addBox(s * 0.046, 1.13, 0, 0.075, 0.46, 0.29, P.solarisGlow);
+      shell(mid, s * 0.76, 0, 0.12, [
+        [2, 0.36, 0.7],
+        [2.32, 0.32, 0.62, P.solarisSoft],
+        [2.37, 0.46, 0.84, P.gold],
+        [2.45, 0.44, 0.8, P.gold],
+        [2.62, 0.16, 0.36, P.factionPanel],
+      ]);
+      high.addPrism(s * 0.76, 2.82, 0, 6, 0.02, 0.13, 0.52, P.gold);
+      high.addBox(s * 0.76, 2.13, 0, 0.44, 0.09, 0.78, P.gold);
     }
-    body.addBox(0, 2.08, 0, 1.81, 0.43, 0.83, P.factionPanel);
-    rib(
-      body,
-      0.21,
-      0.29,
-      [
-        [-0.56, 0.21, 0.056],
-        [-0.56, 1.61, 0.056],
-        [-0.41, 1.85, 0.042, 0.07],
-        [0, 2.02, 0, 0.067],
-        [0.41, 1.85, -0.042, 0.07],
-        [0.56, 1.61, -0.056],
-        [0.56, 0.21, -0.056],
-      ],
-      P.gold
-    );
-    body.addBox(0, 2.11, 0.46, 0.27, 0.35, 0.17, P.gold);
-    body.addBox(0, 2.11, 0.55, 0.14, 0.24, 0.06, P.solarisGlow);
-    low.addBox(0, 2.34, 0, 1.74, 0.097, 0.68, P.gold);
-    mid.addBox(0, 2.34, 0, 1.29, 0.1, 0.33, P.solarisSoft);
-    high.addBox(0, 2.43, 0, 1.39, 0.1, 0.69, P.gold);
-  } else {
-    lathe(body, 0, 0, 8, [
-      [0.2, 0.89],
-      [0.41, 0.83, P.gold],
-      [1.51, 0.75, P.pearlBright],
-      [1.69, 0.81, P.navySlate],
-      [1.88, 0.93, P.gold],
-      [1.94, 0.71, P.pearl],
-    ]);
-    const merlon = new MeshBuilder();
-    merlon.addBox(0.77, 2, 0, 0.2, 0.26, 0.26, P.factionGold);
-    merlon.addBox(0.734, 1.11, 0, 0.053, 0.41, 0.098, P.navy);
-    radial(body, merlon, 8);
-    low.addCylinder(0, 1.94, 0, 0.61, 0.59, 0.08, 8, P.navySlate);
-    const pier = new MeshBuilder();
-    rib(
-      pier,
+    // The lintel springs from pier to pier in a shallow arch.
+    const arch = new MeshBuilder();
+    hull(
+      arch,
       0,
-      0.19,
       [
-        [0.81, 0.2, 0.108],
-        [0.74, 0.91, 0.07],
-        [0.69, 1.54, 0.046],
+        [-0.66, 0.38, 1.78, 1.86, 2, 2.1],
+        [-0.3, 0.46, 1.86, 1.96, 2.18, 2.3],
+        [0.3, 0.46, 1.86, 1.96, 2.18, 2.3],
+        [0.66, 0.38, 1.78, 1.86, 2, 2.1],
       ],
-      P.factionGold
+      { deck: P.factionPanel, shoulder: P.gold, side: P.pearlBright, keel: P.navy }
     );
-    radial(mid, pier, 6);
-    high.addCylinder(0, 1.65, 0, 0.802, 0.8, 0.085, 8, P.solarisGlow);
-    const turret = part('turret', [0, 1.96, 0]);
-    shell(turret, 0, -0.04, 0.13, [
-      [0, 0.92, 0.96],
-      [0.29, 0.93, 0.96, P.pearl],
-      [0.38, 0.69, 0.81, P.gold],
+    body.merge(arch, 0, 0, 0, 0, turn / 4);
+    for (const t of sides) {
+      const crest = new MeshBuilder();
+      crest.addCylinder(0, 0, 0, 0.2, 0.23, 0.1, 8, { ...P.gold, axis: 'z' });
+      crest.addCylinder(0, 0, 0.06, 0.1, 0.14, 0.06, 8, { ...P.solarisGlow, axis: 'z' });
+      body.merge(crest, 0, 2.08, t * 0.45, 0, t < 0 ? turn / 2 : 0);
+    }
+    lathe(low, 0, 0, 8, [
+      [2.27, 0.3],
+      [2.35, 0.27, P.gold],
+      [2.43, 0.1, P.solarisGlow],
     ]);
+    lathe(mid, 0, 0, 8, [
+      [2.28, 0.34],
+      [2.38, 0.3, P.gold],
+      [2.52, 0.24, P.solarisGlow],
+      [2.62, 0.06, P.solarisGlow],
+    ]);
+    high.addPrism(0, 2.78, 0, 6, 0.03, 0.11, 0.44, P.gold);
+  } else {
+    lathe(body, 0, 0, 12, [
+      [0.2, 1.02],
+      [0.4, 0.98, P.navy],
+      [0.48, 0.9, P.gold],
+      [1.36, 0.74, P.pearlBright],
+      [1.6, 0.96, P.navySlate],
+      [1.7, 1.02, P.gold],
+      [1.84, 1.02, P.factionPanel],
+      [1.92, 0.94, P.gold],
+      [1.92, 0.8, P.navy],
+      [1.86, 0.76, P.navySlate],
+    ]);
+    petals(body, 8, 0, (m) =>
+      rib(
+        m,
+        0,
+        0.16,
+        [
+          [0.87, 0.6, 0.03],
+          [0.74, 1.26, 0.03],
+        ],
+        P.solarisSoft
+      )
+    );
+    low.addCylinder(0, 1.9, 0, 0.61, 0.59, 0.08, 12, P.navySlate);
+    petals(mid, 4, turn / 8, (m) =>
+      sweep(
+        m,
+        [
+          [1.1, 0.2, 0.22, 0.07],
+          [0.98, 0.9, 0.24, 0.07],
+          [1.04, 1.6, 0.2, 0.06],
+          [1.1, 2.04, 0.08, 0.04],
+        ],
+        P.gold,
+        P.pearlBright,
+        P.navy
+      )
+    );
+    high.addCylinder(0, 1.42, 0, 0.82, 0.8, 0.1, 12, P.solarisGlow);
+    const turret = part('turret', [0, 1.96, 0]);
+    lathe(turret, 0, 0, 12, [
+      [-0.04, 0.5],
+      [0.05, 0.48, P.gold],
+    ]);
+    hull(
+      turret,
+      0,
+      [
+        [-0.72, 0.26, 0.1, 0.18, 0.34, 0.42],
+        [-0.42, 0.46, 0.04, 0.16, 0.42, 0.56],
+        [0.18, 0.5, 0.04, 0.16, 0.4, 0.54],
+        [0.5, 0.38, 0.06, 0.15, 0.3, 0.36],
+      ],
+      { deck: P.factionPanel, shoulder: P.gold, side: P.pearlBright, keel: P.navy }
+    );
+    turret.addBox(0, 0.55, -0.24, 0.2, 0.08, 0.38, P.solarisGlow);
     const barrel = part('barrel', [0, 0.23, 0.26], 'turret');
     for (const s of sides) {
-      barrel.addBox(s * 0.146, 0, 0.38, 0.13, 0.145, 0.83, P.navySlate);
-      barrel.addBox(s * 0.146, 0, 0.81, 0.118, 0.13, 0.077, P.solarisSoft);
+      bone(
+        barrel,
+        [
+          [s * 0.19, 0, 0.1, 0.13],
+          [s * 0.19, 0, 0.42, 0.13, P.pearlBright],
+          [s * 0.19, 0, 0.44, 0.08, P.gold],
+          [s * 0.19, 0, 0.72, 0.075],
+          [s * 0.19, 0, 0.73, 0.115, P.gold],
+          [s * 0.19, 0, 0.86, 0.11, P.gold],
+          [s * 0.19, 0, 0.87, 0.06, P.solarisGlow],
+        ],
+        8,
+        P.navySlate
+      );
     }
   }
   return finish();
