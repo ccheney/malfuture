@@ -385,7 +385,8 @@ export class Foundry extends MeshBuilder {
       roof
     );
   }
-  // North-light factory roof. Lacquered slopes climb to glazed risers on the +Z side, or +X when turned.
+  // North-light factory roof. Lacquered slopes climb to glazed risers on the +Z side, or -X when
+  // turned. Those are the two sides the match camera sees.
   sawtooth(x: number, y: number, z: number, w: number, d: number, h: number, n: number, turned = false) {
     const p = this.p,
       m = new Foundry(p),
@@ -410,7 +411,7 @@ export class Foundry extends MeshBuilder {
           rot: [-Math.atan2(step * 0.2, h), 0, 0],
         });
     }
-    this.merge(m, x, y, z, 0, turned ? Math.PI / 2 : 0);
+    this.merge(m, x, y, z, 0, turned ? -Math.PI / 2 : 0);
   }
   // Barrel roof along X, or along Z when turned, clamped by cream hoops.
   vault(x: number, y: number, z: number, w: number, d: number, h: number, ribs: number, turned = false) {

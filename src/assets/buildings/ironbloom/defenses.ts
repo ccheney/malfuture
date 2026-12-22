@@ -534,14 +534,15 @@ function catalyst(ctx: BuildingBuilderContext, p: IronbloomPalette) {
     b.feed(s * 1.78, 1.26, 3.29, 0.57, p.plate);
     const x = s * 3.56;
     b.turn(x, 0.2, 1.97, 10, [
-      [0, 0.79, p.iron],
+      [0, 0.79, p.steel],
       [0.21, 0.82, p.steel],
-      [0.29, 0.75, p.red],
-      [1.94, 0.75, p.plate],
-      [2.18, 0.77, p.red],
-      [2.44, 0.38, p.plate],
+      [0.29, 0.75, p.gold],
+      [1.6, 0.75, p.plate],
+      [1.64, 0.84, p.steel],
+      [1.86, 0.84, p.chalk],
+      [2.36, 0.4, p.red],
       [2.51, 0.27, p.steel],
-      [2.51, 0, p.iron],
+      [2.51, 0, p.gold],
     ]);
     b.pipe(
       [

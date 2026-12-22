@@ -141,10 +141,10 @@ export class Machine extends Foundry {
     this.turn(x, y, z, 6, [
       [0, r, p.iron],
       [h * 0.59, r * 0.88, p.iron],
-      [h * 0.7, r * 1.16, p.seam],
-      [h * 0.95, r * 1.16, p.copper],
-      [h, r * 0.8, p.rim],
-      [h * 0.88, 0, p.lava],
+      [h * 0.68, r * 1.24, p.seam],
+      [h, r * 1.24, p.gold],
+      [h, r * 0.86, p.gold],
+      [h, 0, p.lava],
     ]);
   }
   // Side-profiled crew cab: raked glass wraps round chamfered pillars under a deep brow.

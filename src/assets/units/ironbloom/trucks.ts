@@ -274,13 +274,11 @@ export function hive(ctx: ModelFactoryHelpers) {
     );
     for (let i = -1; i <= 1; i++)
       rack.turn(0, 0.12, i * 0.4, 6, [
-        [0, 0.226, p.steel],
-        [0.13, 0.23, p.red],
-        [0.2, 0.22, p.chalk],
-        [0.2, 0.165, p.chalk],
-        [0.1, 0.14, p.seam],
-        [0.13, 0.06, p.hot],
-        [0.17, 0, p.gold],
+        [0, 0.21, p.steel],
+        [0.19, 0.225, p.red],
+        [0.19, 0.14, p.chalk],
+        [0.19, 0.12, p.seam],
+        [0.21, 0, p.hot],
       ]);
     pod.merge(rack, 0, 0.13, 0, 0.26);
   }
@@ -350,14 +348,17 @@ export function slagjaw(ctx: ModelFactoryHelpers) {
   for (const z of nests) {
     body.turn(0, 0.48, z, 10, [
       [0, 0.27, p.steel],
-      [0.06, 0.29, p.red],
-      [0.24, 0.27, p.red],
-      [0.24, 0.215, p.chalk],
-      [0.05, 0.19, p.seam],
-      [0.05, 0, p.lava],
+      [0.06, 0.29, p.steel],
+      [0.24, 0.28, p.steel],
+      [0.24, 0.18, p.chalk],
+      [0.1, 0.17, p.lava],
+      [0.1, 0, p.lava],
     ]);
-    dies.addPrism(0, 0.02, z + 0.112, 8, 0.12, 0.15, 0.2, { ...p.steel, capBottom: false });
-    dies.addBox(0, 0.13, z + 0.112, 0.17, 0.025, 0.05, p.pulse);
+    dies.turn(0, 0, z + 0.112, 10, [
+      [0.06, 0.155, p.lava],
+      [0.25, 0.155, p.lava],
+      [0.28, 0, p.hot],
+    ]);
   }
   for (const s of sides) {
     body.addBeveledBox(s * 0.39, 0.56, -0.19, 0.18, 0.22, 1.26, 0.05, p.red);
