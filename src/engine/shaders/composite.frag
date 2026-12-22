@@ -51,6 +51,14 @@ vec3 decodeNormal(vec2 enc) {
   return vec3(xy, z);
 }
 
+// Printer's-ink colour: dull tones gain saturation, already vivid ones and near-blacks stay put.
+vec3 vividPaint(vec3 c) {
+  float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float spread = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
+  float gain = 0.30 * (1.0 - smoothstep(0.25, 0.75, spread)) * smoothstep(0.03, 0.20, luma);
+  return max(luma + (c - luma) * (1.0 + gain), vec3(0.0));
+}
+
 float ignNoise(vec2 p) {
   return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715))));
 }
@@ -546,6 +554,7 @@ void main() {
       float iAmt = clamp(uIonStorm * 0.42, 0.0, 0.55);
       sdrBase = mix(sdrBase, sdrBase * vec3(0.82, 0.84, 1.16) + vec3(0.03, 0.02, 0.09), iAmt);
     }
+    sdrBase = vividPaint(sdrBase);
     vec3 baseClamp = clamp(sdrBase, 0.0, 1.0);
     vec3 sCurve = baseClamp * baseClamp * (3.0 - 2.0 * baseClamp);
     baseClamp = mix(baseClamp, sCurve, 0.14);
@@ -595,6 +604,8 @@ void main() {
     float iAmt = clamp(uIonStorm * 0.42, 0.0, 0.55);
     finalCol = mix(finalCol, finalCol * vec3(0.82, 0.84, 1.16) + vec3(0.03, 0.02, 0.09), iAmt);
   }
+
+  finalCol = vividPaint(finalCol);
 
   // Subtle warm Moebius comic paper tone & crisp S-curve contrast
   vec3 sCurve = finalCol * finalCol * (3.0 - 2.0 * finalCol);
