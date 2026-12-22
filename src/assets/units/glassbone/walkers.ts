@@ -1,58 +1,51 @@
 /** Tall terrestrial frames. The artillery crouches on four spurs, the null-field
  * projector strides on two reverse knees beneath a spinning segmented crown. */
-import { frame, halo, makeMesh, mirror, optic, shell, sides, spar, type Kit, type Point } from './facets.js';
+import { blade, gem, plate, symmetric } from '../../buildings/glassbone/forms.js';
+import { frame, halo, makeMesh, mirror, shell, sides, spar, type Kit, type Point } from './facets.js';
 
 export function stalker(kit: Kit) {
   const { p, body, part, pair, finish } = frame(kit, 'empwalker', 0.8);
-  body.addPrism(0, 0.835, -0.054, 6, 0.306, 0.232, 0.243, { ...p.carbon, aspectZ: 0.78 });
-  body.addPrism(0, 0.958, -0.054, 6, 0.223, 0.263, 0.078, p.violet);
+  body.addPrism(0, 0.835, -0.054, 8, 0.32, 0.2, 0.243, { ...p.slate, aspectZ: 0.78 });
+  body.addPrism(0, 0.962, -0.054, 8, 0.24, 0.28, 0.07, p.violet);
+  // Blue thighs, gold hocks and long bone shins on wide wedge feet.
   const leg = pair('leg', [0.166, 0.891, -0.056]);
   spar(
     leg,
     p,
     [
-      [-0.411, 0.212, 0.134, 0.212, 0.129],
-      [-0.209, 0.071, 0.18, 0.278, 0.132],
-      [0.022, -0.015, 0.131, 0.182],
+      [-0.411, 0.212, 0.17, 0.24, 0.139],
+      [-0.209, 0.071, 0.25, 0.34, 0.142],
+      [0.03, -0.015, 0.2, 0.22, 0.02],
     ],
     p.team,
-    p.slate,
-    p.ice
+    p.slate
   );
-  leg.addPrism(0.149, -0.354, 0.169, 6, 0.114, 0.114, 0.255, { ...p.ink, axis: 'x' });
-  leg.addPrism(0.274, -0.354, 0.169, 6, 0.067, 0.072, 0.027, { ...p.gold, axis: 'x', capBottom: false });
+  leg.addPrism(0.16, -0.36, 0.169, 8, 0.13, 0.13, 0.29, { ...p.gold, axis: 'x' });
   spar(
     leg,
     p,
     [
-      [-0.814, -0.093, 0.092, 0.122, 0.121],
-      [-0.533, 0.004, 0.146, 0.246, 0.169],
-      [-0.367, 0.177, 0.153, 0.213, 0.163],
+      [-0.814, -0.093, 0.11, 0.14, 0.13],
+      [-0.533, 0.004, 0.19, 0.27, 0.165],
+      [-0.367, 0.177, 0.18, 0.22, 0.16],
     ],
     p.white,
-    p.steel,
-    p.cyan
+    p.steel
   );
-  leg.addPipe(
-    [
-      [0.13, -0.186, -0.011],
-      [0.152, -0.455, -0.062],
-      [0.122, -0.721, -0.122],
-    ],
-    0.042,
-    4,
-    p.carbon
-  );
-  shell(
+  plate(
     leg,
-    p,
     [
-      [-0.232, -0.838, 0.139, 0.106, 0.146],
-      [-0.049, -0.815, 0.194, 0.152, 0.122],
-      [0.23, -0.848, 0.092, 0.086, 0.134],
+      [0.14, 0.34],
+      [0.28, 0.08],
+      [0.24, -0.26],
+      [0.04, -0.26],
+      [0, 0.08],
     ],
-    p.slate,
-    p.white
+    -0.891,
+    0.14,
+    { top: p.white, side: p.carbon },
+    0.055,
+    0.01
   );
 
   const turret = part('turret', [0, 0.994, -0.054]);
@@ -60,74 +53,51 @@ export function stalker(kit: Kit) {
     turret,
     p,
     [
-      [-0.056, 0, 0.326, 0.31],
-      [0.248, 0.056, 0.617, 0.464],
-      [0.414, -0.022, 0.393, 0.331],
-      [0.719, -0.136, 0.066, 0.115],
+      [-0.056, 0, 0.3, 0.3],
+      [0.2, 0.05, 0.7, 0.5],
+      [0.42, -0.02, 0.56, 0.42],
+      [0.62, -0.1, 0.2, 0.2],
     ],
-    p.carbon,
-    p.slate,
-    p.cyan
+    p.white,
+    p.slate
   );
+  // High pauldrons sweep out and back like folded wings.
   const pauldron = makeMesh();
-  spar(
+  blade(
     pauldron,
-    p,
     [
-      [0.066, 0, 0.124, 0.182, 0.27],
-      [0.271, 0.01, 0.23, 0.341, 0.308],
-      [0.488, -0.223, 0.086, 0.176, 0.441],
+      [0.3, 0.02, 0.06, 0.2, 0.16],
+      [0.46, 0.24, 0.06, 0.4, 0.2],
+      [0.58, 0.46, -0.06, 0.34, 0.15],
+      [0.62, 0.86, -0.34, 0, 0.03],
     ],
     p.team,
     p.white,
-    p.ink
+    { across: [0, 0, -1], back: p.slate, steps: 2, flat: 0.5 }
   );
-  spar(
+  blade(
     pauldron,
-    p,
     [
-      [-0.293, 0.044, 0.037, 0.066, 0.448],
-      [0.066, 0.032, 0.155, 0.233, 0.38],
-      [0.262, 0.046, 0.067, 0.134, 0.296],
+      [0.42, 0.18, 0.12, 0.2, 0.16],
+      [0.56, -0.04, 0.16, 0.18, 0.13],
+      [0.5, -0.3, 0.26, 0, 0.02],
     ],
     p.white,
-    p.slate,
-    p.violet
+    p.white,
+    { across: [0, 0, 1], back: p.steel, steps: 2 }
   );
   mirror(turret, pauldron);
-  turret.addPrism(0, 0.205, 0.081, 6, 0.081, 0.081, 0.692, { ...p.steel, axis: 'x' });
   const barrel = part('barrel', [0, 0.257, 0.202], 'turret');
-  shell(
-    barrel,
-    p,
-    [
-      [-0.109, 0, 0.284, 0.214],
-      [0.039, 0, 0.342, 0.253],
-      [0.179, 0, 0.222, 0.188],
-    ],
-    p.team,
-    p.ink
-  );
-  optic(barrel, p, [0, 0, 0.174], 0.121, p.pearl, p.gold);
+  barrel.addPrism(0, 0, 0.02, 8, 0.2, 0.25, 0.16, { ...p.gold, axis: 'z' });
+  gem(barrel, p.violetGlass, [0, 0, 0], [0, -0.02, 0.5], 0.17, { belly: 0.3, shoulder: 0.5 });
 
   const ring = part('ring', [0, 0.702, -0.076], 'turret');
-  halo(ring, [0, 0, 0], 0.574, 0.057, 0.058, 16, p.pearl, p.violet, p.blue);
-  const segment = makeMesh();
-  spar(
-    segment,
-    p,
-    [
-      [-0.167, 0.496, 0.047, 0.058],
-      [-0.022, 0.539, 0.134, 0.111],
-      [0.114, 0.559, 0.044, 0.088],
-    ],
-    p.white,
-    p.team
-  );
-  for (let i = 0; i < 6; i++) ring.merge(segment, 0, 0, 0, 0, (i * Math.PI) / 3);
+  halo(ring, [0, 0, 0], 0.6, 0.085, 0.07, 16, p.white, p.violet, p.gold);
+  const spike = makeMesh();
+  gem(spike, p.violetGlass, [0, -0.02, 0.54], [0, 0.1, 0.82], 0.085, { sides: 5, belly: 0.3, shoulder: 0.45 });
+  for (let i = 0; i < 6; i++) ring.merge(spike, 0, 0, 0, 0, (i * Math.PI) / 3);
   const core = part('core', [0, 0.74, -0.137], 'turret');
-  core.addPrism(0, 0, 0, 5, 0.095, 0.042, 0.166, p.violet);
-  core.addPrism(0, 0.12, 0, 5, 0, 0.095, 0.08, p.pearl);
+  gem(core, p.violetGlass, [0, -0.13, 0], [0, 0.22, 0], 0.13, { belly: 0.45, shoulder: 0.5 });
   return finish();
 }
 
@@ -137,161 +107,148 @@ export function parabola(kit: Kit) {
     body,
     p,
     [
-      [-0.735, 0.428, 0.53, 0.257],
-      [-0.195, 0.472, 1.028, 0.418],
-      [0.321, 0.431, 0.939, 0.349],
-      [0.728, 0.323, 0.279, 0.226],
+      [-0.7, 0.4, 0.5, 0.24],
+      [-0.2, 0.44, 0.96, 0.38],
+      [0.32, 0.41, 0.88, 0.34],
+      [0.74, 0.32, 0.3, 0.2],
     ],
     p.slate,
-    p.carbon,
-    p.cyan
+    p.carbon
   );
+  plate(
+    body,
+    symmetric([
+      [0, 0.82],
+      [0.2, 0.72],
+      [0.48, 0.3],
+      [0.5, -0.32],
+      [0.28, -0.72],
+      [0, -0.78],
+    ]),
+    0.5,
+    0.17,
+    { top: p.team, rim: p.white, side: p.slate },
+    0.09,
+    0.04
+  );
+  // Four braced legs. The gold knees are the widest points, and the feet are broad wedges.
   const spur = makeMesh();
   spar(
     spur,
     p,
     [
-      [-0.421, 0.192, 0.117, 0.181, 0.322],
-      [-0.137, 0.212, 0.158, 0.247, 0.349],
-      [0.063, 0.176, 0.229, 0.264, 0.331],
+      [-0.421, 0.2, 0.15, 0.2, 0.33],
+      [-0.137, 0.22, 0.2, 0.26, 0.35],
+      [0.08, 0.18, 0.24, 0.28, 0.34],
     ],
     p.white,
-    p.slate,
-    p.team
-  );
-  spar(
-    spur,
-    p,
-    [
-      [-0.021, 0.189, 0.256, 0.254, 0.284],
-      [0.079, 0.053, 0.35, 0.312, 0.191],
-      [0.124, 0, 0.215, 0.192],
-    ],
-    p.team,
-    p.ink
-  );
-  spur.addPrism(0.34, -0.006, 0.173, 6, 0.104, 0.104, 0.271, { ...p.carbon, axis: 'x' });
-  spur.addPrism(0.478, -0.006, 0.173, 6, 0.052, 0.069, 0.032, { ...p.gold, axis: 'x', capBottom: false });
-  shell(
-    spur,
-    p,
-    [
-      [0.026, -0.461, 0.206, 0.138, 0.317],
-      [0.354, -0.481, 0.153, 0.098, 0.321],
-    ],
-    p.carbon,
     p.steel
   );
-  for (const s of sides) pair(s > 0 ? 'leg' : 'legRear', [0.384, 0.53, s * 0.429]).merge(spur, { scale: [1, 1, s] });
-  const shoulder = makeMesh();
-  shell(
-    shoulder,
-    p,
-    [
-      [0.214, 0.53, 0.311, 0.262, 0.301],
-      [0.538, 0.486, 0.22, 0.172, 0.375],
-    ],
-    p.steel,
-    p.carbon
-  );
-  mirror(body, shoulder);
-  body.addPrism(0, 0.702, -0.063, 8, 0.408, 0.461, 0.146, p.ink);
-  body.addPrism(0, 0.764, -0.063, 8, 0.376, 0.402, 0.095, { ...p.cyan, capBottom: false });
-  shell(
-    body,
-    p,
-    [
-      [0.235, 0.559, 0.426, 0.113],
-      [0.707, 0.431, 0.201, 0.102],
-    ],
-    p.team,
-    p.steel,
-    p.ice
-  );
-  const turret = part('turret', [0, 0.797, -0.063]);
-  shell(
-    turret,
-    p,
-    [
-      [-0.68, 0.104, 0.347, 0.231],
-      [-0.226, 0.148, 0.702, 0.382],
-      [0.318, 0.079, 0.442, 0.181],
-    ],
-    p.slate,
-    p.carbon,
-    p.team
-  );
-  turret.addPrism(0, 0.201, -0.107, 8, 0.193, 0.193, 0.831, { ...p.steel, axis: 'x' });
-  const side = makeMesh();
   spar(
-    side,
+    spur,
     p,
     [
-      [-0.018, 0, 0.264, 0.521, 0.335],
-      [0.268, -0.089, 0.233, 0.467, 0.378],
-      [0.501, -0.434, 0.153, 0.256, 0.357],
-      [0.682, -0.766, 0.044, 0.092, 0.429],
+      [-0.04, 0.2, 0.27, 0.26, 0.29],
+      [0.1, 0.06, 0.34, 0.32, 0.17],
+      [0.13, 0, 0.215, 0.2],
     ],
     p.team,
-    p.white,
-    p.ice
+    p.slate
   );
-  side.addPrism(0.502, 0.193, -0.091, 8, 0.132, 0.163, 0.081, { ...p.ink, axis: 'x' });
-  side.addPrism(0.551, 0.193, -0.091, 6, 0.093, 0.11, 0.041, { ...p.gold, axis: 'x' });
+  spur.addPrism(0.35, 0, 0.18, 8, 0.13, 0.13, 0.3, { ...p.gold, axis: 'x' });
+  plate(
+    spur,
+    [
+      [0.33, 0.5],
+      [0.5, 0.26],
+      [0.45, 0.04],
+      [0.21, 0.04],
+      [0.16, 0.26],
+    ],
+    -0.53,
+    0.15,
+    { top: p.white, side: p.carbon },
+    0.06,
+    0.02
+  );
+  for (const s of sides) pair(s > 0 ? 'leg' : 'legRear', [0.384, 0.53, s * 0.429]).merge(spur, { scale: [1, 1, s] });
+  body.addPrism(0, 0.71, -0.063, 10, 0.42, 0.46, 0.11, p.gold);
+  body.addPrism(0, 0.775, -0.063, 10, 0.38, 0.4, 0.05, { ...p.cyan, capBottom: false });
+  const turret = part('turret', [0, 0.797, -0.063]);
+  plate(
+    turret,
+    symmetric([
+      [0, 0.34],
+      [0.28, 0.24],
+      [0.4, -0.1],
+      [0.26, -0.6],
+      [0, -0.7],
+    ]),
+    0,
+    0.2,
+    { top: p.white, side: p.slate, under: p.ink },
+    0.09,
+    0.08
+  );
+  // Blue trunnion shields either side of the lens. They are cut flat, then stood on edge.
+  const shield = makeMesh();
+  plate(
+    shield,
+    [
+      [0.02, 0.24],
+      [0.24, 0.26],
+      [0.5, -0.02],
+      [0.62, -0.42],
+      [0.3, -0.46],
+      [0.02, -0.34],
+    ],
+    0,
+    0.13,
+    { top: p.team, rim: p.white, side: p.slate, under: p.carbon },
+    0.055,
+    0.02
+  );
+  const side = makeMesh();
+  side.merge(shield, { pos: [0.37, 0, 0], rot: [0, 0, -Math.PI / 2], scale: [-1, 1, 1] });
+  side.addPrism(0.53, 0.21, -0.107, 8, 0.1, 0.13, 0.09, { ...p.gold, axis: 'x' });
   mirror(turret, side);
+  turret.addPrism(0, 0.201, -0.107, 8, 0.15, 0.15, 0.76, { ...p.steel, axis: 'x' });
 
-  // The focusing mirror is a deep, faceted bowl joining the rails at their heel.
+  // A long violet crystal grows out of the focusing bowl, between two bone tusks.
   const array = makeMesh();
-  array.addPrism(0, 0, 0.018, 12, 0.354, 0.144, 0.229, {
-    ...p.glass,
-    axis: 'z',
-    angleOffset: Math.PI / 12,
-    capTop: false,
-  });
+  array.addPrism(0, 0, -0.03, 12, 0.4, 0.2, 0.2, { ...p.white, axis: 'z', capTop: false });
   function rim(i: number, r: number, z: number): Point {
-    const angle = ((i + 0.5) * Math.PI) / 6;
+    const angle = (i * Math.PI) / 6;
     return [r * Math.cos(angle), r * Math.sin(angle), z];
   }
   for (let i = 0; i < 12; i++) {
     array.addQuad(
-      rim(i, 0.108, 0.023),
-      rim(i + 1, 0.108, 0.023),
-      rim(i + 1, 0.352, 0.158),
-      rim(i, 0.352, 0.158),
+      rim(i, 0.15, 0),
+      rim(i + 1, 0.15, 0),
+      rim(i + 1, 0.36, 0.09),
+      rim(i, 0.36, 0.09),
       i % 3 ? p.blue : p.cyan,
       [0, 0, 1]
     );
   }
-  halo(array, [0, 0, 0.14], 0.386, 0.048, 0.085, 12, p.white, p.cyan, p.ink, 'z');
-  array.addPrism(0, 0, 0.21, 6, 0.063, 0.178, 0.372, { ...p.cyan, axis: 'z' });
-  const rail = makeMesh();
-  shell(
-    rail,
-    p,
+  halo(array, [0, 0, 0.09], 0.44, 0.08, 0.09, 12, p.white, p.white, p.steel, 'z');
+  gem(array, p.violetGlass, [0, 0, 0], [0, 0, 1.72], 0.2, { belly: 0.14, shoulder: 0.66, neck: 0.62, base: 0.9 });
+  for (const z of [0.3, 0.86])
+    array.addPrism(0, 0, z, 8, 0.215 - z * 0.03, 0.225 - z * 0.03, 0.1, { ...p.gold, axis: 'z' });
+  const tusk = makeMesh();
+  blade(
+    tusk,
     [
-      [-0.073, 0, 0.169, 0.183, 0.16],
-      [0.536, 0, 0.169, 0.229, 0.235],
-      [1.163, 0, 0.117, 0.192, 0.17],
-      [1.714, 0, 0.069, 0.099, 0.093],
+      [0.2, 0, 0.02, 0.26, 0.24],
+      [0.37, 0, 0.36, 0.26, 0.2],
+      [0.36, 0, 0.82, 0.19, 0.15],
+      [0.2, 0, 1.36, 0, 0.03],
     ],
     p.white,
-    p.slate,
-    p.cyan
+    p.white,
+    { face: [0, 1, 0], back: p.steel, steps: 2 }
   );
-  shell(
-    rail,
-    p,
-    [
-      [0.231, 0.021, 0.077, 0.132, 0.153],
-      [0.975, 0.01, 0.054, 0.096, 0.124],
-      [1.59, 0, 0.04, 0.066, 0.064],
-    ],
-    p.cyan,
-    p.blue
-  );
-  for (let i = 0; i < 3; i++)
-    rail.addBox(0.233 - 0.017 * i, 0.05, 0.529 + i * 0.153, 0.193, 0.169, 0.076, i === 0 ? p.gold : p.team);
-  mirror(array, rail);
+  mirror(array, tusk);
   part('barrel', [0, 0.208, -0.167], 'turret').merge(array, 0, 0, 0, -0.477);
   return finish();
 }
