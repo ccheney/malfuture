@@ -23,6 +23,9 @@ function middle(ring: V[]): V {
 /** Smooth, wet carapace: closed bodies, overlapping plates, domes and knives. Lengths run along Z
  * unless a comment says otherwise. Hard corners appear only where one skin meets the next. */
 export class Carapace extends MeshBuilder {
+  /** Share of the full tilt in `settle`. Units need all of it, because their parts are smallest. */
+  protected calm = 0.75;
+
   /** Round the shading of every face added since `from`, except across corners sharper than `crease`. */
   soften(from: number, crease = 1.3) {
     const v = this._verts;
@@ -56,8 +59,8 @@ export class Carapace extends MeshBuilder {
 
   /** Tilt the shading of small round parts towards the sky. The outline pass inks any pixel whose
    * normal turns quickly, so a full half turn across a horn or an eye would paint it solid black. */
-  settle(from: number, r: number) {
-    const k = Math.min(0.78, Math.max(0.26, 0.86 - r * 1.05));
+  settle(from: number, r: number, calm = this.calm) {
+    const k = calm * Math.min(0.78, Math.max(0.26, 0.86 - r * 1.05));
     const v = this._verts;
     for (let i = from * VERTEX_STRIDE + 3; i < this.vertexCount * VERTEX_STRIDE; i += VERTEX_STRIDE) {
       const x = v[i] * (1 - k),
@@ -232,7 +235,7 @@ export class Carapace extends MeshBuilder {
       if (small) return i < 2 ? base : j === 1 ? gleam : top;
       return i < 2 ? base : i === 3 && (j === 0 || j === 1) ? gleam : top;
     });
-    this.settle(from, (rx + ry + rz) / 3);
+    this.settle(from, (rx + ry + rz) / 3, 1);
   }
 
   /** Two-edged knife: a pale cutting edge along `side`, a darker spine opposite. Points carry their
