@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { Simulation } from '../src/game/simulation.js';
-import { SIM_DT } from '../src/game/config.js';
+import { FACTION_ORDER, SIM_DT } from '../src/game/config.js';
 import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 import { COMBAT_FX, drawProjectiles, drawBeams } from '../src/engine/render/combatFx.js';
+import { BLAST_STYLES, rememberHit } from '../src/engine/render/fxBlastStyle.js';
 import { fxPassMethods } from '../src/engine/render/fxPass.js';
 import { setImpactFrameReducedMotion } from '../src/engine/render/postProcess.js';
 import { prepareSwarmFlight } from '../src/engine/render/swarmFlight.js';
@@ -123,9 +124,34 @@ test('Air defense wakes arc through visible space without marking terrain or dis
     assert.ok(beams.every((b) => b[0] >= 17 && b[3] >= 17));
     assert.ok(lights.every((b) => b[0] >= 17 && b[1] > 2));
     assert.equal(marks.length, 0);
-    signatures.add(beams.at(-1)![12]);
+    // The rocket body is shared. The wake right behind it belongs to the faction.
+    assert.equal(beams.at(-1)![12], COMBAT_FX.rocket);
+    signatures.add(beams.at(-2)![12]);
   }
   assert.equal(signatures.size, 5);
+});
+
+test('Shots, muzzle flashes and hits carry the colour of the faction that fired', () => {
+  const colours = new Set<string>();
+  for (const [team, style] of BLAST_STYLES.entries()) {
+    const { ctx, beams, lights } = capture();
+    const teams = FACTION_ORDER.map((faction) => ({ faction }));
+    const shot = { type: 'tracer', team, startX: 20, startZ: 10, prevX: 24, prevZ: 10, x: 26, z: 10, tx: 30, tz: 10 };
+    drawProjectiles.call(ctx, { teams, projectiles: [shot] }, camera, 0, 1, bounds);
+    const hit = { type: 'impact', x: 30, y: 1, z: 10, life: 0.2, maxLife: 0.2 };
+    rememberHit(ctx, hit);
+    const muzzle = { type: 'muzzle', projectile: 'tracer', team, x: 20, y: 1, z: 10, yaw: 0 };
+    fxPassMethods._pushEffectsFx.call(ctx, { teams, effects: [muzzle, hit] }, camera, 0, bounds);
+    assert.deepEqual(
+      beams.map((b) => b[12]),
+      [COMBAT_FX.tracer, COMBAT_FX.muzzle]
+    );
+    assert.ok(beams.every((b) => (b[9] as unknown) === style.bolt));
+    assert.equal(beams[1][15], style.shape);
+    assert.equal(lights.at(-1)![6] as unknown, style.bolt);
+    colours.add(style.bolt.join());
+  }
+  assert.equal(colours.size, 5);
 });
 
 test('Aerial bursts respect fog, pause and reduced motion', () => {
