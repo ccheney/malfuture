@@ -359,14 +359,15 @@ function refinery(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   for (let i = 0; i < 4; i++) t2.addBox(-2.19, 0.28 + i * 0.145, 2.46 - i * 0.173, 0.87, 0.158, 0.19, p.plate);
   for (const z of [-1.21, 0.61]) {
     t2.turn(-2.43, 0.83, z, 8, [
-      [0, 0.72, p.iron],
-      [0.23, 0.72, p.steel],
-      [0.24, 0.64, p.plate],
-      [1.97, 0.64, p.plate],
-      [2.11, 0.68, p.red],
-      [2.24, 0.67, p.iron],
-      [2.47, 0.39, p.plate],
-      [2.47, 0, p.iron],
+      [0, 0.74, p.steel],
+      [0.23, 0.72, p.gold],
+      [0.24, 0.64, p.steel],
+      [1.86, 0.64, p.plate],
+      [1.9, 0.74, p.steel],
+      [2.08, 0.74, p.chalk],
+      [2.42, 0.36, p.red],
+      [2.5, 0.24, p.gold],
+      [2.5, 0, p.gold],
     ]);
     t2.window(-2.43, 2.06, z + 0.607, 0.22, 1, 1, p.hot);
     t2.pipe(
@@ -433,10 +434,12 @@ function refinery(ctx: BuildingBuilderContext, p: IronbloomPalette) {
     );
   t3.turn(2.8, 1.19, 0.22, 8, [
     [0, 0.43, p.steel],
-    [0.21, 0.53, p.red],
-    [1.98, 0.53, p.plate],
-    [2.23, 0.29, p.iron],
-    [2.23, 0, p.plate],
+    [0.21, 0.53, p.gold],
+    [1.76, 0.53, p.plate],
+    [1.8, 0.62, p.steel],
+    [1.94, 0.62, p.chalk],
+    [2.23, 0.29, p.red],
+    [2.23, 0, p.gold],
   ]);
   return finish(
     [

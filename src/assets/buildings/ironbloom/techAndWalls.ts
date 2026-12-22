@@ -460,7 +460,7 @@ function wall(ctx: BuildingBuilderContext, p: IronbloomPalette, id: 'wall' | 'wa
         [0.56, 0.12, p.steel],
         [0.72, 0.12, p.chalk],
       ],
-      p.steel
+      p.red
     );
     for (const s of sides) {
       two.window(0, 1.74, s * 0.47, 1.0, 0.14, 3, p.hot);
@@ -561,10 +561,10 @@ function wall(ctx: BuildingBuilderContext, p: IronbloomPalette, id: 'wall' | 'wa
     turret.cog(0, 0.72, -0.05, 0.3);
     turret.addPrism(-0.4, 0.95, -0.3, 5, 0.019, 0.039, 0.7, p.steel);
     const tip = part('barrel', [0, 0.34, 0.36], 'turret');
-    tip.addBeveledBox(0, 0, 0.2, 0.34, 0.26, 0.6, 0.05, p.steel);
+    tip.addBeveledBox(0, 0, 0.17, 0.36, 0.28, 0.5, 0.05, p.steel);
     for (const s of sides) {
-      tip.addPrism(s * 0.09, 0, 0.64, 6, 0.06, 0.07, 0.56, { ...p.plate, axis: 'z' });
-      tip.addPrism(s * 0.09, 0, 0.92, 6, 0.085, 0.085, 0.14, { ...p.gold, axis: 'z' });
+      tip.addPrism(s * 0.095, 0, 0.5, 6, 0.065, 0.075, 0.4, { ...p.plate, axis: 'z' });
+      tip.addPrism(s * 0.095, 0, 0.69, 6, 0.09, 0.09, 0.16, { ...p.gold, axis: 'z' });
     }
   }
   return finish();
