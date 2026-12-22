@@ -160,6 +160,25 @@ export const DISTRICT_STYLE_NEONS: ReadonlyArray<readonly [number, number, numbe
   [0.949, 0.788, 0.408, 0.322, 0.659, 0.784], // 14: Solarpunk Chalk & Ochre Ward (#f2c968 / #52a8c8)
 ];
 
+/** Painted hull and trim of each district style, matching `resolveBuildingPalette` in `propInstanced.vert`. */
+export const DISTRICT_STYLE_PAINT: ReadonlyArray<{ hull: RGB; trim: RGB }> = [
+  { hull: [0.35, 0.33, 0.47], trim: [0.6, 0.62, 0.72] }, // 0: Neo-Tokyo Magenta
+  { hull: [0.56, 0.36, 0.28], trim: [0.28, 0.26, 0.27] }, // 1: Brutalist Terracotta
+  { hull: [0.76, 0.78, 0.74], trim: [0.22, 0.28, 0.3] }, // 2: Bio-Corp Ceramic
+  { hull: [0.37, 0.26, 0.29], trim: [0.66, 0.24, 0.24] }, // 3: Syndicate Crimson
+  { hull: [0.35, 0.47, 0.64], trim: [0.68, 0.74, 0.82] }, // 4: Arcology Cobalt
+  { hull: [0.64, 0.52, 0.26], trim: [0.25, 0.27, 0.31] }, // 5: Acid Ochre Yard
+  { hull: [0.37, 0.28, 0.55], trim: [0.62, 0.46, 0.34] }, // 6: Ultraviolet Market
+  { hull: [0.74, 0.71, 0.64], trim: [0.34, 0.38, 0.44] }, // 7: Chalk Solar-Tech
+  { hull: [0.29, 0.47, 0.43], trim: [0.58, 0.34, 0.22] }, // 8: Verdigris Foundry
+  { hull: [0.25, 0.29, 0.36], trim: [0.42, 0.48, 0.56] }, // 9: Stealth Blacknet
+  { hull: [0.52, 0.49, 0.43], trim: [0.45, 0.27, 0.18] }, // 10: Dead / Abandoned (DEAD_COLOR_STYLE)
+  { hull: [0.722, 0.463, 0.329], trim: [0.549, 0.427, 0.275] }, // 11: Solarpunk: Terracotta & Brass Ward
+  { hull: [0.831, 0.8, 0.722], trim: [0.329, 0.471, 0.392] }, // 12: Solarpunk: Travertine & Sage Ward
+  { hull: [0.612, 0.435, 0.306], trim: [0.302, 0.522, 0.471] }, // 13: Solarpunk: Cedar & Copper Ward
+  { hull: [0.875, 0.843, 0.769], trim: [0.69, 0.545, 0.322] }, // 14: Solarpunk: Chalk & Ochre Ward
+];
+
 /**
  * Locked Solarpunk terrain & freshwater surface colors (used only when `isSolarpunkMap(map)` is true).
  */

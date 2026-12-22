@@ -49,7 +49,7 @@ void main() {
   float corner = cornerDistance(vCorners);
   float fMask = vFlags.z;
   vec3 baseColor = vColor;
-  if (fMask > 0.01) {
+  if (fMask > 0.01 && uFactionPrimary.x >= 0.0) {
     if (fMask <= 1.05) {
       baseColor = mix(vColor, uFactionPrimary, clamp(fMask, 0.0, 1.0));
     } else if (fMask <= 2.2) {
@@ -143,11 +143,11 @@ void main() {
     emissiveColor += wireTint * (0.25 * (1.0 - uBuildProgress));
   }
 
-  // Damage hit flash
+  // Damage hit flash: brightens the paint but leaves the ink and panels readable
   if (uHitFlash > 0.01) {
     vec3 flashCol = vec3(1.0, 0.94, 0.72);
-    litColor = mix(litColor, flashCol, uHitFlash * 0.75);
-    emissiveColor += flashCol * (uHitFlash * 0.85);
+    litColor = mix(litColor * (1.0 + 0.35 * uHitFlash), flashCol, uHitFlash * 0.52);
+    emissiveColor += flashCol * (uHitFlash * 0.4);
   }
 
   // Respect Fog of War on emissives, hit flashes, and construction scanlines

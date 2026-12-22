@@ -6,9 +6,10 @@
 import { submergedLens } from './story/water.js';
 import { storyCast } from './story/roles.js';
 import { campaignFieldIdentity } from '../../game/campaign/runtime/fieldIdentity.js';
-import { prepareBreakups, resetStructureDebris } from './structuralDebris.js';
+import { prepareBreakups, resetStructureDebris, UNOWNED_COLORS } from './structuralDebris.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
 import { groundLift } from '../../game/sim/movementHeight.js';
+import { visibleHitFlash } from './hitFlash.js';
 import { disposeMeshSections } from './fractureMesh.js';
 import {
   applyUnitJoint,
@@ -101,12 +102,6 @@ const CLEAR_COLOR_0 = new Float32Array([PALETTE.ink[0], PALETTE.ink[1], PALETTE.
 const CLEAR_COLOR_1 = new Float32Array([0.0, 0.0, 1.0, 0.0]);
 const CLEAR_COLOR_2 = new Float32Array([0.0, 0.0, 0.0, 0.0]);
 const CLEAR_DEPTH_1 = new Float32Array([1.0]);
-
-const SALVAGE_NEUTRAL_COLORS: FactionColorSet = {
-  primary: PALETTE.metal.gunmetal,
-  secondary: PALETTE.fx.gold,
-  accent: PALETTE.vitrix.voltaicMid,
-};
 
 const SCRAP_COLORS: FactionColorSet = {
   primary: PALETTE.metal.gunmetal,
@@ -1199,7 +1194,7 @@ export const entityPassMethods = {
           reducedMotion,
         }),
         buildProg,
-        numVal(b.hitFlash, 0),
+        visibleHitFlash(b, numVal(b.hitFlash, 0), time, reducedMotion),
         0,
         0,
         liveTelemetryAllowed
@@ -1462,7 +1457,7 @@ export const entityPassMethods = {
         const snTz = sn.tz ?? Math.floor(sn.z / TILE_SIZE);
         if (!this._isBuildingExplored(sim, snTx, snTz, 1, 1)) continue;
         const { owner } = getRememberedSalvageNode(sim, sn, localTeam, this.ignoreFog);
-        const factionColors = owner >= 0 ? this._getEntityTeamColors(sim, { team: owner }) : SALVAGE_NEUTRAL_COLORS;
+        const factionColors = owner >= 0 ? this._getEntityTeamColors(sim, { team: owner }) : UNOWNED_COLORS;
         const yaw = entranceYaw(this.map, sn.x, sn.z);
         pushItem(
           {
@@ -1662,7 +1657,7 @@ export const entityPassMethods = {
             ? 1.25 + 0.23 * Math.sin(time * 3)
             : vetStyle.emissiveBoost,
         1.0,
-        hitFlash,
+        visibleHitFlash(u, hitFlash, time, reducedMotion),
         hitPitch,
         hitRoll
       );
@@ -1728,7 +1723,7 @@ export const entityPassMethods = {
           this._getEntityTeamColors(sim, craft),
           (craft.empTimer ?? 0) > 0 ? 0 : 1.18,
           1,
-          craft.hitFlash ?? 0,
+          visibleHitFlash(craft, craft.hitFlash ?? 0, time, reducedMotion),
           craft.pitch,
           craft.roll
         );
