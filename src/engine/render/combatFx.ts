@@ -673,9 +673,10 @@ export function drawEmpPulse(
   t: number
 ): void {
   const fade = 1 - t;
-  const phase = isRenderReducedMotion(ctx) ? 0 : t;
+  const still = isRenderReducedMotion(ctx);
+  const phase = still ? 0 : t;
   pushAlignedGroundQuad(ctx, x, y, z, r, r, EMP, 0, fade, COMBAT_FX.pulse, 1, phase, 0.13 + 0.86 * (1 - fade ** 2.5));
-  if (t < 0.35) star(ctx, cam, x, y + 0.42, z, 2.6, CYAN, 1, t / 0.35);
+  if (t < 0.35 && !still) star(ctx, cam, x, y + 0.42, z, 2.6, CYAN, 1, t / 0.35);
 }
 
 /** A short circuit: a hard star, then arcs that crawl outward and break up. */
