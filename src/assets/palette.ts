@@ -188,8 +188,8 @@ export const PALETTE: PaletteConfig = {
   shadowTint: hexToRgb('#1c2436'),
   fogExploredTint: hexToRgb('#2a3c4f'),
   haze: hexToRgb('#9cc6b4'), // Pale sunlit-mint horizon mist
-  sunLight: [1.0, 0.94, 0.84],
-  skyAmbient: [0.38, 0.45, 0.54],
+  sunLight: [1.2, 1.09, 0.89],
+  skyAmbient: [0.41, 0.5, 0.64],
 
   terrain: {
     dirt: hexToRgb('#9d6146'), // Weathered ochre-sienna wasteland earth

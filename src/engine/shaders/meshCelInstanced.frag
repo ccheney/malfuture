@@ -86,7 +86,7 @@ void main() {
     baseColor = mix(baseColor, uInkColor, (1.0 - panelInk) * (uVetRank < 0.0 ? 0.34 : 0.0));
   }
   if (vFlags.x < 0.15)
-    baseColor = paintEdges(baseColor, corner, pixel, vLocalPos, vWorldNormal, smoothstep(0.12, 0.3, vFlags.y));
+    baseColor = paintEdges(liftBlacks(baseColor), corner, pixel, vLocalPos, vWorldNormal, smoothstep(0.12, 0.3, vFlags.y));
 
   // Upward-facing snow accumulation & rain wetness on buildings and units
   if (vFlags.x < 0.2) {

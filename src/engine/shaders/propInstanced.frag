@@ -30,6 +30,26 @@ layout(location = 2) out vec4 outEmissive;
 // @include ./lampCadence.glsl
 // @include ./paintedEdges.glsl
 
+// The camera mostly sees roofs, so grey ones get a colour of their own, a pale kerb and rain stains.
+vec3 paintRoof(vec3 paint, float corner, float px, vec3 local, float seed) {
+  float luma = dot(paint, vec3(0.2126, 0.7152, 0.0722));
+  float spread = max(paint.r, max(paint.g, paint.b)) - min(paint.r, min(paint.g, paint.b));
+  float plain = (1.0 - smoothstep(0.24, 0.42, luma)) * (1.0 - smoothstep(0.10, 0.22, spread));
+  if (plain < 0.01) return paint;
+  float pick = fract(seed * 7.31);
+  vec3 coat = pick < 0.20 ? vec3(0.42, 0.47, 0.53)
+    : pick < 0.38 ? vec3(0.55, 0.34, 0.25)
+    : pick < 0.54 ? vec3(0.28, 0.45, 0.46)
+    : pick < 0.70 ? vec3(0.58, 0.51, 0.38)
+    : pick < 0.86 ? vec3(0.37, 0.36, 0.45)
+    : vec3(0.40, 0.46, 0.34);
+  float stain = fogNoise3(vec3(local.xz * 2.1, seed * 31.0));
+  coat *= mix(0.84, 1.06, smoothstep(0.42, 0.50, stain));
+  float kerb = smoothstep(0.045, 0.045 + px, corner) * (1.0 - smoothstep(0.115, 0.115 + px, corner));
+  coat = mix(coat, coat * 1.35 + 0.05, kerb);
+  return mix(paint, coat, plain * 0.82);
+}
+
 void main() {
   float pixel = length(fwidth(vLocalPos)) * 0.6;
   vec2 fogMasks = sampleFogMasks(vWorldPos);
@@ -142,8 +162,14 @@ void main() {
     baseColor *= mix(0.89, 1.11, seedRand);
   }
 
+  float corner = cornerDistance(vCorners);
+  if (vFlags.x < 0.15 && windowMask < 0.1 && !isDead) {
+    baseColor = liftBlacks(baseColor);
+    if (vStyleIdx >= -0.5 && vWorldNormal.y > 0.9 && vLocalPos.y > 0.9)
+      baseColor = paintRoof(baseColor, corner, pixel, vLocalPos, seedRand);
+  }
   if (vFlags.x < 0.15 && windowMask < 0.1)
-    baseColor = paintEdges(baseColor, cornerDistance(vCorners), pixel, vLocalPos, vWorldNormal, smoothstep(0.12, 0.3, vFlags.y));
+    baseColor = paintEdges(baseColor, corner, pixel, vLocalPos, vWorldNormal, smoothstep(0.12, 0.3, vFlags.y));
 
   // Dead/abandoned style: desaturate, fracture-weather, and add base soot across hull, trim, and unstyled props
   if (isDead) {
