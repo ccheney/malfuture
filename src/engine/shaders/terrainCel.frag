@@ -187,10 +187,22 @@ void main() {
     0.8 * (1.0 - smoothstep(0.05 * region.a, 0.05 * region.a + roadPixel * 1.6, abs(roadSdf + 0.39)))) * (1.0 - waterMask);
 
   // Detect urban pavement & real-time crater depth directly from crater/influence map + vertex data
-  float cDepth = clamp(max(infSample.g, vFlags.z), 0.0, 1.0);
+  // Craters come one value per tile. Blur the grid out of them, chew splashes into the border, and
+  // settle the depth on three flat steps with an ink line around each.
+  vec2 tileHalf = vec2(1.0, -1.0) / max(uMapWorldSize, 1.0);
+  float burn = 0.25 * (textureLod(uInfluenceTex, mapUv + tileHalf.xx, 0.0).g + textureLod(uInfluenceTex, mapUv + tileHalf.xy, 0.0).g
+    + textureLod(uInfluenceTex, mapUv + tileHalf.yx, 0.0).g + textureLod(uInfluenceTex, mapUv + tileHalf.yy, 0.0).g);
+  burn += ((noiseB.r - 0.5) * 0.34 + (noiseA.g - 0.5) * 0.24 + (noiseB.g - 0.5) * 0.16) * smoothstep(0.0, 0.16, burn);
+  float burnPixel = inkPixel * 0.16 + 0.008;
+  vec3 burnStep = smoothstep(vec3(0.09, 0.27, 0.52) - burnPixel, vec3(0.09, 0.27, 0.52) + burnPixel, vec3(burn));
+  float cDepth = dot(burnStep, vec3(0.13, 0.25, 0.44));
+  vec3 burnRim = 1.0 - smoothstep(vec3(0.010, 0.016, 0.022) * (0.4 + region.a), vec3(0.010, 0.016, 0.022) * (0.4 + region.a) + burnPixel * 1.5,
+    abs(burn - vec3(0.09, 0.27, 0.52)));
+  float burnInk = max(burnRim.x * 0.45, max(burnRim.y, burnRim.z)) * step(0.02, burn);
   float cHeat = infSample.b;
   float vLum = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
-  float craterDarken = min(clamp(vLum / 0.24, 0.34, 1.0), 1.0 - smoothstep(0.08, 0.72, cDepth) * 0.72);
+  // Fire also darkens the mesh colours, in a soft halo that the flat steps replace.
+  float craterDarken = min(mix(clamp(vLum / 0.24, 0.34, 1.0), 1.0, step(0.004, vFlags.z)), 1.0 - smoothstep(0.08, 0.72, cDepth) * 0.72);
   // Broken borders: a chewed line with long bites, never a soft gradient.
   float edgeErosion = (noiseB.r - 0.5) * 0.15 + (region.a - 0.5) * 0.05;
   // A slab beside a road runs right up to its curb, with no strip of soil between them.
@@ -610,10 +622,9 @@ void main() {
     float crackJitter = noiseB.r * 0.58 + noiseA.g * 0.42;
     float spokeDist = abs(fract(radAng * (9.0 / 6.2831853) + crackJitter * 0.52) - 0.5) * 2.0;
     float radialCrack = (1.0 - smoothstep(0.03, 0.12, spokeDist)) * smoothstep(0.03, 0.16, gradMag) * rimHalo;
-    float ringCrack = (1.0 - smoothstep(0.04, 0.13, abs(fract(cDepth * 4.2 + noiseB.b * 0.28) - 0.5))) * rimHalo * 0.62;
-    float fracture = clamp(max(radialCrack, ringCrack), 0.0, 1.0);
+    float fracture = max(radialCrack, burnInk);
 
-    vec3 scorchedRim = vec3(0.24, 0.19, 0.16);
+    vec3 scorchedRim = mix(vec3(0.24, 0.17, 0.14), vec3(0.17, 0.16, 0.18), urbanSurfaceMask);
     vec3 pitSoot = vec3(0.085, 0.080, 0.090);
     landAlbedo = mix(landAlbedo, scorchedRim, rimHalo * 0.66);
     landAlbedo = mix(landAlbedo, pitSoot, pitAO * 0.82);
