@@ -322,7 +322,7 @@ test('Issue #219 (3): 3D renderer, shaders, Wave2 tracks/wakes, ambient/debris b
   assert.equal(w2._tracks.length, 0);
   assert.equal(w2._wakeCount, 0);
 
-  // Composite FX track culling drops tracks in unexplored shroud
+  // Ground mark culling drops tracks in unexplored shroud
   w2._tracks.push({
     ax: 150,
     ay: 0,
@@ -338,19 +338,19 @@ test('Issue #219 (3): 3D renderer, shaders, Wave2 tracks/wakes, ambient/debris b
   const trackCamera = { targetX: 150, targetZ: 150, height: 40 };
   w2._stampTrack(150.5, 0, 150.5, 152.5, 0.2, 150.5, 0.2, 0.1, [0.3, 0.2, 0.1]);
   w2._fxBuf.count = 0;
-  w2._buildCompositeFxGeometry(fogHiddenSim, trackCamera, 1.2);
+  w2._buildGroundMarkGeometry(fogHiddenSim, trackCamera);
   assert.equal(w2._fxBuf.count, 0);
   fogHiddenSim.fog.isExplored = (tx: number, tz: number) =>
     tx === Math.floor(150 / TILE_SIZE) && tz === Math.floor(150 / TILE_SIZE);
-  w2._buildCompositeFxGeometry(fogHiddenSim, trackCamera, 1.2);
+  w2._buildGroundMarkGeometry(fogHiddenSim, trackCamera);
   assert.ok(w2._fxBuf.count > 0);
-  assert.equal(w2._fxBuf.data[17], 8, 'the first FX instance is the revealed tread track');
+  assert.equal(w2._fxBuf.data[17], 8, 'the first instance is the revealed tread track');
   assert.equal(w2._fxBuf.data[21 + 17], 8);
   assert.equal(w2._fxBuf.data[21 + 2], Math.fround(150.2));
   assert.equal(w2._fxBuf.data[42 + 2], Math.fround(150.6));
   w2._fxBuf.begin();
   fogHiddenSim.fog.isExplored = () => false;
-  w2._buildCompositeFxGeometry(fogHiddenSim, trackCamera, 1.3);
+  w2._buildGroundMarkGeometry(fogHiddenSim, trackCamera);
   assert.equal(w2._fxBuf.count, 0, 'cached tread dimensions never bypass shroud checks');
 
   // fxPrimitives: _pushRadarContactPings, _pushOrbitalSatSwath, ion_storm reconZones, burnupSats

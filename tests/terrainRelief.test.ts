@@ -10,7 +10,7 @@ import {
   drawTerrainRelief,
   releaseTerrainRelief,
 } from '../src/engine/render/terrainRelief.js';
-import { shoreCorner } from '../src/engine/render/shoreline.js';
+import { landAround, shoreCorner } from '../src/engine/render/shoreline.js';
 import {
   bakeGroundDecalMap,
   createGroundLayersState,
@@ -118,22 +118,19 @@ test('terrain buffer is culled, replaced, and dropped safely on context loss', (
   assert.equal(deletes, 2);
 });
 
-test('shore bends at projecting and recessed corners and shares a continuous ford depth', () => {
+test('the bank follows every land tile around the water and shares a continuous ford depth', () => {
   const m = field(4);
-  const sample = () => shoreCorner(m.biomes, 4, 2, 2, 31);
+  const sample = () => shoreCorner(m.biomes, 4, 2, 2);
   m.biomes[5] = BIOME.WATER;
-  assert.ok(sample().x < 0 && sample().z < 0);
+  assert.equal(landAround(m.biomes, 4, 1, 1), 0b111101111);
   m.biomes[6] = BIOME.FORD;
   assert.equal(sample().ford, 0.5);
+  assert.equal(landAround(m.biomes, 4, 1, 1), 0b111001111);
   m.biomes[9] = BIOME.WATER;
-  assert.ok(sample().x > 0 && sample().z > 0);
   m.biomes[10] = BIOME.FORD;
   assert.equal(sample().ford, 0.5);
-  assert.ok(sample().x === 0 && sample().z === 0);
-  for (let p = 0; p < 256; p++) {
-    const corner = shoreCorner(m.biomes, 4, 1, 1, p);
-    assert.ok(Math.abs(corner.x) < TILE_SIZE * 0.5 && Math.abs(corner.z) < TILE_SIZE * 0.5);
-  }
+  assert.equal(sample().wet, 4);
+  assert.equal(landAround(m.biomes, 4, 1, 1), 0b001001111);
 });
 
 test('water and ramp shoulders fade through their neighbors without crossing the neutral ground value', () => {
