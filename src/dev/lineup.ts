@@ -156,4 +156,5 @@ function sheet(options: SheetOptions) {
 }
 
 renderer.resize(canvas.width, canvas.height);
-Object.assign(window, { lineup: stage, sheet });
+const icons = (faction: string) => renderer.bakeFactionIcons(faction);
+Object.assign(window, { lineup: stage, sheet, icons });

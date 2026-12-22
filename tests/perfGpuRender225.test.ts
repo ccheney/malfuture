@@ -1029,7 +1029,7 @@ test('FX quad growth, draw order and live instance ranges preserve corner and ma
   assert.equal(released.size, 4);
 });
 
-test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single atlas with 1 readPixels + WeakMap cache', () => {
+test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders a single atlas with 1 readPixels + WeakMap cache', () => {
   const { gl, calls } = createMockGl();
   let vao: WebGLVertexArrayObject | null = null;
   const strides = new Map<WebGLVertexArrayObject | null, number>();
@@ -1165,6 +1165,8 @@ test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single 
       moveTo: () => {},
       lineTo: () => {},
       stroke: () => {},
+      arc: () => {},
+      fill: () => {},
       drawImage: () => {},
     };
     globalThis.document = {
@@ -1212,12 +1214,12 @@ test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders 576x480 single 
     const baker1 = createBakerCtx();
     const icons1 = iconBakerMethods.bakeFactionIcons.call(baker1 as unknown as BakerCtx, 'ironbloom');
     const totalExpected = Object.keys(BUILDINGS).length + Object.keys(UNITS).length;
-    const expectedAtlasH = Math.max(5, Math.ceil(totalExpected / 6)) * 96;
+    const expectedAtlasH = Math.max(5, Math.ceil(totalExpected / 6)) * 192;
     assert.equal(Object.keys(icons1).length, totalExpected);
-    assert.equal(calls.texImage2D[0].w, 576);
+    assert.equal(calls.texImage2D[0].w, 1152);
     assert.equal(calls.texImage2D[0].h, expectedAtlasH);
     assert.equal(calls.readPixels.length, 1, 'atlas icon baker must issue exactly 1 readPixels stall');
-    assert.equal(calls.readPixels[0].w, 576);
+    assert.equal(calls.readPixels[0].w, 1152);
     assert.equal(calls.readPixels[0].h, expectedAtlasH);
     assert.equal(calls.scissor.length, totalExpected + 1, 'viewport/scissor isolates each cell + restore');
 
