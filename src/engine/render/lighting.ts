@@ -269,11 +269,42 @@ export interface SceneKitLightSource {
   }>;
 }
 
+const CAMPAIGN_LAMP_SERVICE_RGB = hexToRgb('#fff3cf');
+const CAMPAIGN_LAMP_ANSWERING_RGB = hexToRgb('#7eeeff');
+
 const PROP_LIGHT_EMITTERS: Record<string, CityLightSpec> = {
   ...WAVE5_LIGHT_EMITTERS,
   ...WAVE6_LIGHT_EMITTERS,
   ...WAVE7_LIGHT_EMITTERS,
   ...SOLARPUNK_LIGHT_EMITTERS,
+  campaign_home_ironbloom: { r: 1, g: 0.35, b: 0.12, rad: 17, y: 5.5, intensity: 1.28 },
+  campaign_home_glassbone: { r: 0.21, g: 0.74, b: 1, rad: 16, y: 5.1, intensity: 1.34 },
+  campaign_home_chitin: { r: 0.25, g: 0.89, b: 1, rad: 17, y: 5.8, intensity: 1.46 },
+  campaign_home_aurelia: { r: 1, g: 0.84, b: 0.45, rad: 17, y: 4.8, intensity: 1.2 },
+  campaign_home_rustborn: { r: 1, g: 0.51, b: 0.18, rad: 15, y: 4.1, intensity: 1.27 },
+  campaign_site_castingBed: { r: 1, g: 0.29, b: 0.05, rad: 9, y: 1.7, intensity: 0.73 },
+  campaign_site_dispensary: { r: 0.18, g: 0.95, b: 0.82, rad: 7, y: 3.3, intensity: 0.68 },
+  campaign_site_streetEye: { r: 0.36, g: 0.65, b: 1, rad: 7, y: 3.6, intensity: 0.71 },
+  campaign_site_nurseryPod: { r: 0.55, g: 1, b: 0.31, rad: 7.5, y: 2.1, intensity: 0.73 },
+  campaign_site_heliostat: { r: 1, g: 0.78, b: 0.38, rad: 8, y: 2.51, intensity: 0.73 },
+  campaign_site_roadKitchen: { r: 1, g: 0.45, b: 0.15, rad: 7, y: 2.2, intensity: 0.65 },
+  campaign_site_bellCradle: { r: 0.25, g: 0.88, b: 1, rad: 8, y: 2.2, intensity: 0.76 },
+  campaign_lamp_service_lit: {
+    r: CAMPAIGN_LAMP_SERVICE_RGB[0],
+    g: CAMPAIGN_LAMP_SERVICE_RGB[1],
+    b: CAMPAIGN_LAMP_SERVICE_RGB[2],
+    rad: 10.5,
+    y: 2.05,
+    intensity: 0.86,
+  },
+  campaign_lamp_cut_answering: {
+    r: CAMPAIGN_LAMP_ANSWERING_RGB[0],
+    g: CAMPAIGN_LAMP_ANSWERING_RGB[1],
+    b: CAMPAIGN_LAMP_ANSWERING_RGB[2],
+    rad: 9.8,
+    y: 2.05,
+    intensity: 0.78,
+  },
   streetLamp: { r: 1.0, g: 0.78, b: 0.38, rad: 10.5, y: 2.3, intensity: 0.82 },
   holoBillboard: { r: 0.3, g: 0.94, b: 1.0, rad: 10.5, y: 2.2, intensity: 0.78 },
   neonBillboardStack: { r: 1.0, g: 0.42, b: 0.78, rad: 12.0, y: 3.0, intensity: 0.85 },
@@ -854,7 +885,7 @@ export const lightingMethods = {
     const relicsList = sim?.relics?.relics || [];
     for (let i = 0; i < relicsList.length; i++) {
       const r = relicsList[i];
-      if (!r || r.socketBuildingId) continue;
+      if (!r || r.socketBuildingId || (r.carrierId != null && sim?.legends?.bound(r.carrierId))) continue;
       if (!this._isWorldVisible(sim, r.x, r.z)) continue;
       const dx = r.x - cx;
       const dz = r.z - cz;
@@ -1629,6 +1660,8 @@ export const lightingMethods = {
     if (iProg && (this._propBatches.length > 0 || hasShadowAmbients)) {
       gl.useProgram(iProg);
       gl.uniformMatrix4fv(iProg._uniforms.uLightViewProj, false, this._lightViewProj);
+      if (this._timeOfficeClock && iProg._uniforms.uTimeOfficeHands)
+        gl.uniform2fv(iProg._uniforms.uTimeOfficeHands, this._timeOfficeClock.angles);
       if (iProg._uniforms.uTime) {
         gl.uniform1f(iProg._uniforms.uTime, time);
       }

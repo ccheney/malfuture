@@ -1,0 +1,59 @@
+{
+  "ironbloom": {
+    "generationId": "kVEN9jSyz1Ka3wJQCNHT",
+    "modelId": "eleven_v4",
+    "voiceId": "nPczCjzI2devNBz1zQrb",
+    "cast": "Brian - Deep, Resonant and Comforting",
+    "prompt": "[low, firm] Pell, call your runners off. We need that Core to keep the foundry hot."
+  },
+  "glassbone": {
+    "generationId": "EBTBJh3E34wl4f4bejcw",
+    "modelId": "eleven_v4",
+    "voiceId": "XrExE9yKIg1WjnnlVkGX",
+    "cast": "Matilda - Knowledgable, Professional",
+    "prompt": "[quick, pointed] You lent us the case, Forty-Seven. That doesn't make the Core yours."
+  },
+  "chitin": {
+    "generationId": "EDqzycWA1TTNGAnkaPym",
+    "modelId": "eleven_v4",
+    "voiceId": "cgSgspJ2msm6clMCkdW9",
+    "cast": "Jessica - Playful, Bright, Warm",
+    "prompt": "[quietly urgent] Wait. I can hear three more under the street. I need one for the nursery."
+  },
+  "rustborn": {
+    "generationId": "aIi3NB8bNYbU7tEK4723",
+    "modelId": "eleven_v4",
+    "voiceId": "FNhoq0qHG3T8YOWzBtd6",
+    "cast": "Allison - Cowgirl with a Southern Accent",
+    "prompt": "[incredulous, tense] Four Cores. Five districts. Which one of us is supposed to sit in the dark?"
+  },
+  "aurelia": {
+    "generationId": "4N5m59UPQryBHf343dlp",
+    "modelId": "eleven_v4",
+    "voiceId": "EXAVITQu4vr4xnSDxMaL",
+    "cast": "Sarah - Mature, Reassuring, Confident",
+    "prompt": "[controlled anger] I had all five signatures on a sharing agreement. Someone just cut the power to my office. [cold, decisive] Send in the guard."
+  },
+  "arrival": {
+    "generationId": "m4q36pjAFuEmcpe5TXZO",
+    "modelId": "eleven_v4",
+    "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+    "cast": "Erin - Rock Radio Storyteller",
+    "prompt": "[warm conversational storytelling] The first freight train out of Blackout carried the hospital Core to Pentad. By the time it pulled in, five armies were waiting on the platform.",
+    "narrationMaster": {
+      "ratio": 1.13,
+      "medianHz": 170
+    }
+  },
+  "ascent": {
+    "generationId": "SSPx1hS0ZRkUZyKAIezI",
+    "modelId": "eleven_v4",
+    "voiceId": "R3QJYqqioGZ3Zw1ia9En",
+    "cast": "Erin - Rock Radio Storyteller",
+    "prompt": "[warm conversational storytelling] When the fighting reached the station, the night engineer had orders to lift the hospital. Her son lived across the street. She moved the boundary out to the ring road, put the Core in its socket, and took the whole city up with her. All five armies went too.",
+    "narrationMaster": {
+      "ratio": 1.13,
+      "medianHz": 176
+    }
+  }
+}

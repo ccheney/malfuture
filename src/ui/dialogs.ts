@@ -121,6 +121,8 @@ export {
 import { normalizeRoomCode } from '../net/p2p.js';
 import { isTeamResearchDone } from '../net/modeTelemetry.js';
 import {
+  reserveButtonLabels,
+  setToggleLabel,
   copyTextToClipboard,
   handleRovingTabKeydown,
   setButtonPressedState,
@@ -139,6 +141,9 @@ import { bindRovingGroup, focusFirstInteractive, syncRovingTabindex } from './fr
 import { bindSettingsTabs } from './settingsTabs.js';
 import { FrontViewHost, type FrontViewId } from './frontViewHost.js';
 import { FrontMenuController } from './frontMenu.js';
+import { legendBadge } from './legendHud.js';
+import { CAMPAIGN_ENABLED } from './campaignAvailability.js';
+import type { CampaignLaunchRequest, CampaignProfileStorageLike } from './frontCampaign.js';
 import { FrontMultiplayerController } from './frontMultiplayer.js';
 import { FrontRoomController } from './frontRoom.js';
 import { FrontSetupController } from './frontSetup.js';
@@ -1315,6 +1320,7 @@ export interface DialogsSettingsState {
   resetCameraAtStart?: boolean;
   colorblindMode?: ColorblindMode;
   captionsEnabled?: boolean;
+  soundCaptionsEnabled?: boolean;
   reducedMotionMode?: ReducedMotionMode;
   hudScale?: number;
   keybinds?: Partial<KeybindMap>;
@@ -1406,6 +1412,9 @@ export interface DialogsControllerOptions {
   onDeploy?: (config: unknown) => void;
   onStartSkirmish?: (config: unknown) => void;
   onGuidedSkirmish?: (config: unknown) => void;
+  onLaunchCampaign?: (request: CampaignLaunchRequest) => void | Promise<void>;
+  campaignStorage?: CampaignProfileStorageLike | null;
+  campaignEnabled?: boolean;
   onPauseChange?: (paused: boolean) => void;
   onReplay?: (config?: unknown) => void;
   onNewSeedRematch?: (config?: unknown) => void;
@@ -1458,7 +1467,9 @@ export interface DialogsControllerOptions {
   onModalOpen?: () => void;
   onModalClose?: () => void;
   onEndgameClose?: () => void;
-  onCommandMenuAction?: (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => void;
+  onCommandMenuAction?: (
+    action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish' | 'restart_chapter' | 'campaign_desk'
+  ) => void;
 }
 
 type GeneratedMapPreview = ReturnType<typeof generateMap>;
@@ -1731,6 +1742,29 @@ export function canOfferSoloRematch({
   return !online && !multiplayer && !replayPlayback && !observer;
 }
 
+function setRematchPriority(button: HTMLButtonElement, primary: boolean): void {
+  button.autofocus = primary;
+  button.classList.toggle('pr', primary);
+  button.classList.toggle('primary', primary);
+  button.classList.toggle('secondary', !primary);
+}
+
+function buildOrbitalDispatch(dispatch: string): HTMLFormElement {
+  const row = document.createElement('form');
+  row.method = 'dialog';
+  row.className = 'endgame-orbital-dispatch';
+  const message = document.createElement('p');
+  message.id = 'endgame-orbital-dispatch';
+  message.textContent = dispatch;
+  const desk = document.createElement('button');
+  desk.type = 'submit';
+  desk.value = 'command-desk';
+  desk.className = 'bt dialog-btn secondary';
+  desk.textContent = t('uiFront.campaign.openDeskBtn', undefined, 'COMMAND DESK');
+  row.append(message, desk);
+  return row;
+}
+
 /** Rolls a fresh procedural map seed while preserving the current roster, faction, and AI difficulty (#179). */
 export function buildNewSeedRematchOptions(currentOpts: Record<string, any> = {}, randFn: () => number = Math.random) {
   const prevSeed = Number(currentOpts.seed ?? currentOpts.procedural?.seed);
@@ -1771,6 +1805,9 @@ export class DialogsController {
   onDeploy: (config: unknown) => void;
   onStartSkirmish: (config: unknown) => void;
   onGuidedSkirmish: (config: unknown) => void;
+  onLaunchCampaign: (request: CampaignLaunchRequest) => void | Promise<void>;
+  campaignStorage: CampaignProfileStorageLike | null;
+  readonly campaignEnabled: boolean;
   onPauseChange: (paused: boolean) => void;
   onReplay: (config?: unknown) => void;
   onNewSeedRematch: (config?: unknown) => void;
@@ -1781,7 +1818,9 @@ export class DialogsController {
   onUiClick: () => void;
   onSurrender: () => void;
   onLobbyOpen: (info: { isPauseMenu: boolean }) => void;
-  onCommandMenuAction: (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish') => void;
+  onCommandMenuAction: (
+    action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish' | 'restart_chapter' | 'campaign_desk'
+  ) => void;
   onFactionPreview: (factionId: string) => void;
   onSettingsChange: (patch: DialogsSettingsState) => void;
   onTestSfx: () => void;
@@ -1849,6 +1888,7 @@ export class DialogsController {
   _endgameCanContinueEndless = false;
   _endgameCanNextOperation = false;
   _endgameNextOperationId: GauntletOperationId | null = null;
+  private _endgameCommandDesk?: () => void;
   lobbyHistoryBadge: HTMLElement | null;
   btnLobbySettings: HTMLButtonElement | null;
   btnLobbySaves: HTMLButtonElement | null;
@@ -1994,6 +2034,7 @@ export class DialogsController {
   btnCmdSaves: HTMLButtonElement | null;
   btnCmdTech: HTMLButtonElement | null;
   btnCmdManual: HTMLButtonElement | null;
+  btnCmdRestartChapter: HTMLButtonElement | null;
   btnCmdSkirmish: HTMLButtonElement | null;
   btnMenuSurrender: HTMLButtonElement | null;
   btnMenuSurrenderLabel: HTMLElement | null;
@@ -2047,6 +2088,7 @@ export class DialogsController {
   btnReplayCoach: HTMLButtonElement | null;
   setColorblindMode: HTMLSelectElement | null;
   setCaptions: HTMLInputElement | null;
+  setSoundCaptions: HTMLInputElement | null;
   setReducedMotion: HTMLSelectElement | null;
   setHudScale: HTMLInputElement | null;
   valHudScale: HTMLElement | null;
@@ -2153,6 +2195,9 @@ export class DialogsController {
     onDeploy,
     onStartSkirmish,
     onGuidedSkirmish,
+    onLaunchCampaign,
+    campaignStorage,
+    campaignEnabled = CAMPAIGN_ENABLED,
     onPauseChange,
     onReplay,
     onNewSeedRematch,
@@ -2210,6 +2255,9 @@ export class DialogsController {
     this.onDeploy = deployHandler;
     this.onStartSkirmish = deployHandler;
     this.onGuidedSkirmish = onGuidedSkirmish || deployHandler;
+    this.onLaunchCampaign = onLaunchCampaign || (() => {});
+    this.campaignStorage = campaignStorage ?? null;
+    this.campaignEnabled = campaignEnabled;
     this.onPauseChange = onPauseChange || (() => {});
     this.onReplay = onReplay || (() => {});
     this.onNewSeedRematch = onNewSeedRematch || this.onReplay;
@@ -2423,6 +2471,7 @@ export class DialogsController {
     this.btnCmdSaves = document.getElementById('btn-cmd-saves') as HTMLButtonElement | null;
     this.btnCmdTech = document.getElementById('btn-cmd-tech') as HTMLButtonElement | null;
     this.btnCmdManual = document.getElementById('btn-cmd-manual') as HTMLButtonElement | null;
+    this.btnCmdRestartChapter = document.getElementById('btn-cmd-restart-chapter') as HTMLButtonElement | null;
     this.btnCmdSkirmish = document.getElementById('btn-cmd-skirmish') as HTMLButtonElement | null;
     this.btnMenuSurrender = document.getElementById('btn-surrender') as HTMLButtonElement | null;
     this.btnMenuSurrenderLabel = document.getElementById('btn-surrender-label');
@@ -2490,6 +2539,7 @@ export class DialogsController {
     this.btnReplayCoach = document.getElementById('btn-replay-coach') as HTMLButtonElement | null;
     this.setColorblindMode = document.getElementById('set-colorblind-mode') as HTMLSelectElement | null;
     this.setCaptions = document.getElementById('set-captions') as HTMLInputElement | null;
+    this.setSoundCaptions = document.getElementById('set-sound-captions') as HTMLInputElement | null;
     this.setReducedMotion = document.getElementById('set-reduced-motion') as HTMLSelectElement | null;
     this.setHudScale = document.getElementById('set-hud-scale') as HTMLInputElement | null;
     this.valHudScale = document.getElementById('val-hud-scale');
@@ -2696,6 +2746,12 @@ export class DialogsController {
         this.onUiClick();
         this.openSettings(this._lastSettings, { currentlyPaused: true });
       },
+      onLaunchCampaign: (request) => {
+        this.onUiClick();
+        return this.onLaunchCampaign(request);
+      },
+      campaignStorage: this.campaignStorage,
+      campaignEnabled: this.campaignEnabled,
       getBriefContext: (mode) => this._buildFrontBriefContext(mode),
       renderMapThumbnail: (mapId, canvas) => this._renderFrontThumbnail(mapId, canvas),
     });
@@ -3211,6 +3267,7 @@ export class DialogsController {
       });
     }
     bindSwitch(this.setCaptions, 'captionsEnabled');
+    bindSwitch(this.setSoundCaptions, 'soundCaptionsEnabled');
     if (this.setReducedMotion) {
       this.setReducedMotion.addEventListener('change', () => {
         this.onUiClick();
@@ -3449,12 +3506,16 @@ export class DialogsController {
         if (this._shouldIgnoreSuppressedClose(endgameDialog)) return;
         const rv = endgameDialog.returnValue;
         endgameDialog.returnValue = '';
+        const commandDesk = this._endgameCommandDesk;
+        this._endgameCommandDesk = undefined;
         this.onEndgameClose();
         this.onUiClick();
         if (rv === 'replay' && this._endgameCanRematch) {
           this.onReplay(this.getSkirmishOptions());
         } else if (rv === 'new-seed' && this._endgameCanRematch) {
           this.onNewSeedRematch(this.getSkirmishOptions());
+        } else if (rv === 'command-desk' && commandDesk) {
+          commandDesk();
         } else if (rv === 'swap-sides' && this._endgameCanSwapSides) {
           const swapped = buildSwapSidesRematchOptions(this.getSkirmishOptions());
           this.setSkirmishOptions(swapped);
@@ -5790,6 +5851,10 @@ export class DialogsController {
     toggleItem('[data-mutator="sacredVictory"]', hideDiploAndSacred);
     toggleItem('[data-mutator="relicVictory"]', hideRelic);
     toggleItem('[data-mutator="wonders"]', hideWonders);
+    toggleItem(
+      '[data-mutator="legends"]',
+      this._lobbyMode !== 'multiplayer' || this._getLobbyGameMode() !== 'skirmish'
+    );
     this.frontSetup?.syncMutatorBadge(this._getLobbyGameMode(), cfg.variant, this.lobbyState.mutators);
   }
 
@@ -6703,9 +6768,12 @@ export class DialogsController {
         const rdyBtn = doc.createElement('button') as HTMLButtonElement;
         rdyBtn.type = 'button';
         rdyBtn.className = `fc-rdy mp-ready-inline-btn${slot.ready ? ' ok is-ready' : ''}`;
-        rdyBtn.textContent = slot.ready
-          ? t('uiFront.room.ready', undefined, 'READY')
-          : t('uiFront.room.readyUp', undefined, 'READY UP');
+        setToggleLabel(
+          rdyBtn,
+          Boolean(slot.ready),
+          t('uiFront.room.ready', undefined, 'READY'),
+          t('uiFront.room.readyUp', undefined, 'READY UP')
+        );
         rdyBtn.setAttribute('aria-pressed', String(Boolean(slot.ready)));
         rdyBtn.addEventListener('click', () => {
           this.onUiClick();
@@ -6758,6 +6826,8 @@ export class DialogsController {
     renderFactionBriefCard(this.lobbyFactionBrief, this.lobbyState.slots[index]?.faction, index, (faction) =>
       this._chooseSoloFaction(index, faction)
     );
+    if (index === 0 && this._getLobbyGameMode() === 'skirmish')
+      legendBadge(this.lobbyFactionBrief, this.lobbyState.slots[index]?.faction, this.campaignStorage?.legends);
   }
 
   _renderSummaryPill() {
@@ -7456,6 +7526,7 @@ export class DialogsController {
       this.setColorblindMode.value = normalizeColorblindMode(settings.colorblindMode);
     }
     syncChk(this.setCaptions, settings.captionsEnabled);
+    syncChk(this.setSoundCaptions, settings.soundCaptionsEnabled);
     if (this.setReducedMotion && settings.reducedMotionMode != null) {
       this.setReducedMotion.value = normalizeReducedMotionMode(settings.reducedMotionMode);
     }
@@ -7598,14 +7669,21 @@ export class DialogsController {
     if (this.btnInstallVoicePack) {
       const canInstall = Boolean(supported && status === 'downloadable' && !downloading);
       this.btnInstallVoicePack.disabled = !canInstall;
+      const labels = {
+        installing: t('uiFront.settings.voice.btnInstalling', undefined, 'Installing…'),
+        ready: t('uiFront.settings.voice.btnReady', undefined, 'Voice Pack Ready'),
+        browser: t('uiFront.settings.voice.btnBrowserSpeech', undefined, 'Browser Speech Active'),
+        install: t('uiFront.settings.voice.btnInstall', undefined, 'INSTALL VOICE PACK'),
+      };
+      reserveButtonLabels(this.btnInstallVoicePack, ...Object.values(labels));
       this.btnInstallVoicePack.textContent =
         downloading || status === 'downloading'
-          ? t('uiFront.settings.voice.btnInstalling', undefined, 'Installing…')
+          ? labels.installing
           : localAvailable || status === 'available'
-            ? t('uiFront.settings.voice.btnReady', undefined, 'Voice Pack Ready')
+            ? labels.ready
             : status === 'legacy' && supported
-              ? t('uiFront.settings.voice.btnBrowserSpeech', undefined, 'Browser Speech Active')
-              : t('uiFront.settings.voice.btnInstall', undefined, 'INSTALL VOICE PACK');
+              ? labels.browser
+              : labels.install;
     }
   }
 
@@ -7661,14 +7739,21 @@ export class DialogsController {
     if (this.btnDownloadLocalAi) {
       const canDownload = supported && (availability === 'downloadable' || availability === 'available' || stalled);
       this.btnDownloadLocalAi.disabled = (downloading && !stalled) || !canDownload;
+      const labels = {
+        downloading: t('uiFront.settings.localAi.btnDownloading', undefined, 'Downloading AI…'),
+        retry: t('uiFront.settings.localAi.btnRetry', undefined, 'Retry Download'),
+        ready: t('uiFront.settings.localAi.btnReady', undefined, 'On-Device AI Ready'),
+        download: t('uiFront.settings.localAi.btnDownload', undefined, 'Download On-Device AI'),
+      };
+      reserveButtonLabels(this.btnDownloadLocalAi, ...Object.values(labels));
       this.btnDownloadLocalAi.textContent =
         downloading && !stalled
-          ? t('uiFront.settings.localAi.btnDownloading', undefined, 'Downloading AI…')
+          ? labels.downloading
           : stalled
-            ? t('uiFront.settings.localAi.btnRetry', undefined, 'Retry Download')
+            ? labels.retry
             : availability === 'available'
-              ? t('uiFront.settings.localAi.btnReady', undefined, 'On-Device AI Ready')
-              : t('uiFront.settings.localAi.btnDownload', undefined, 'Download On-Device AI');
+              ? labels.ready
+              : labels.download;
     }
   }
 
@@ -7688,9 +7773,12 @@ export class DialogsController {
         this.btnFullscreenRts.hidden = true;
       } else {
         this.btnFullscreenRts.hidden = false;
-        this.btnFullscreenRts.textContent = fullscreen
-          ? t('uiFront.settings.fullscreen.exit', undefined, 'EXIT FULLSCREEN')
-          : t('uiFront.settings.fullscreen.enter', undefined, 'FULLSCREEN RTS MODE');
+        setToggleLabel(
+          this.btnFullscreenRts,
+          fullscreen,
+          t('uiFront.settings.fullscreen.exit', undefined, 'EXIT FULLSCREEN'),
+          t('uiFront.settings.fullscreen.enter', undefined, 'FULLSCREEN RTS MODE')
+        );
       }
     }
     if (!this.nativeRtsStatus) return;
@@ -8193,11 +8281,16 @@ export class DialogsController {
       dialog.close('resume');
     });
 
-    const navTo = (action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish'): void => {
+    const navTo = (
+      action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish' | 'restart_chapter' | 'campaign_desk'
+    ): void => {
       // Keep the command menu behind reversible panels. Closing the panel
       // restores focus here without briefly unpausing the simulation.
-      if (action === 'skirmish' || action === 'saves') dialog.close('nav');
-      else this.onUiClick();
+      if (action === 'skirmish' || action === 'saves' || action === 'restart_chapter' || action === 'campaign_desk') {
+        dialog.close('nav');
+      } else {
+        this.onUiClick();
+      }
       this.onCommandMenuAction(action);
     };
 
@@ -8205,7 +8298,11 @@ export class DialogsController {
     this.btnCmdSaves?.addEventListener('click', () => navTo('saves'));
     this.btnCmdTech?.addEventListener('click', () => navTo('tech'));
     this.btnCmdManual?.addEventListener('click', () => navTo('manual'));
-    this.btnCmdSkirmish?.addEventListener('click', () => navTo('skirmish'));
+    this.btnCmdRestartChapter?.addEventListener('click', () => navTo('restart_chapter'));
+    this.btnCmdSkirmish?.addEventListener('click', () => {
+      if (this.btnCmdSkirmish?.dataset.campaignMode === 'true') navTo('campaign_desk');
+      else navTo('skirmish');
+    });
 
     this.btnMenuSurrender?.addEventListener('click', () => {
       this.onUiClick();
@@ -8225,6 +8322,8 @@ export class DialogsController {
     subtitle = '',
     canSurrender = true,
     menuOnly = false,
+    isCampaign = false,
+    hideTechTree = false,
   }: {
     currentlyPaused?: boolean;
     isOnline?: boolean;
@@ -8234,6 +8333,10 @@ export class DialogsController {
     canSurrender?: boolean;
     /** True when opened from non-match screens (boot splash, main menu, intro) so match-only actions stay hidden. */
     menuOnly?: boolean;
+    /** True during active campaign chapters so Restart Chapter & Campaign Desk replace skirmish controls. */
+    isCampaign?: boolean;
+    /** True on early campaign chapters before research unlocks. */
+    hideTechTree?: boolean;
   } = {}): void {
     if (!this.commandMenuDialog || this.commandMenuDialog.open) return;
     const opener = document.activeElement;
@@ -8268,13 +8371,27 @@ export class DialogsController {
     if (resumeKbd) {
       resumeKbd.hidden = Boolean(menuOnly);
     }
-    if (this.btnCmdSaves)
-      this.btnCmdSaves.hidden = Boolean(menuOnly && (!this.skirmishDialog?.open || this._lobbyMode === 'multiplayer'));
-    if (this.btnCmdTech) this.btnCmdTech.hidden = Boolean(menuOnly);
-    if (this.btnCmdSkirmish) this.btnCmdSkirmish.hidden = Boolean(menuOnly);
+    if (this.btnCmdSaves) {
+      this.btnCmdSaves.hidden =
+        Boolean(isCampaign) || Boolean(menuOnly && (!this.skirmishDialog?.open || this._lobbyMode === 'multiplayer'));
+    }
+    if (this.btnCmdTech) this.btnCmdTech.hidden = Boolean(menuOnly || hideTechTree);
+    if (this.btnCmdRestartChapter) {
+      this.btnCmdRestartChapter.hidden = Boolean(menuOnly || !isCampaign);
+    }
+    if (this.btnCmdSkirmish) {
+      this.btnCmdSkirmish.hidden = Boolean(menuOnly);
+      this.btnCmdSkirmish.dataset.campaignMode = isCampaign ? 'true' : 'false';
+      const skirmishLabel = this.btnCmdSkirmish.querySelector('span[data-i18n]');
+      if (skirmishLabel) {
+        skirmishLabel.textContent = isCampaign
+          ? 'CAMPAIGN DESK'
+          : t('html.dialogs.commandMenu.skirmishBtn', undefined, 'SKIRMISH SETUP');
+      }
+    }
     if (this.btnMenuSurrender) {
       this.btnMenuSurrender.hidden =
-        Boolean(menuOnly) || !isCommandMenuSurrenderShown(this.hasActiveMatch, canSurrender);
+        Boolean(menuOnly || isCampaign) || !isCommandMenuSurrenderShown(this.hasActiveMatch, canSurrender);
     }
     if (this.btnCmdQuit) {
       this.btnCmdQuit.hidden = !isTauriRuntime();
@@ -8491,7 +8608,7 @@ export class DialogsController {
       const capturing = this._capturingKeybindAction === actionId;
       const keyLabel = formatKeyCodeLabel(this._keybinds[actionId]);
       btn.classList.toggle('is-capturing', capturing);
-      btn.textContent = capturing ? t('uiFront.settings.pressKey', undefined, 'PRESS KEY…') : keyLabel;
+      setToggleLabel(btn, capturing, t('uiFront.settings.pressKey', undefined, 'PRESS KEY…'), keyLabel);
       btn.setAttribute('aria-pressed', String(capturing));
       btn.setAttribute(
         'aria-label',
@@ -9365,6 +9482,7 @@ export class DialogsController {
     stats = {},
     canExportReplay = false,
     defaultReplayTitle = '',
+    orbitalFront,
   }: {
     victory: boolean;
     observerMode?: boolean;
@@ -9384,6 +9502,7 @@ export class DialogsController {
     stats?: DebriefRawStats;
     canExportReplay?: boolean;
     defaultReplayTitle?: string;
+    orbitalFront?: { nextMapName: string; dispatch: string; onCommandDesk: () => void };
   }): void {
     if (!this.endgameDialog || this.endgameDialog.open) return;
 
@@ -9392,6 +9511,10 @@ export class DialogsController {
     const isDoomsday = gameMode === 'superweapon_race';
     const isNomadic = gameMode === 'nomadic_mcv';
     const isGauntlet = gameMode === 'tactical_gauntlet' || Boolean(gauntletStats);
+    const isSkirmish = gameMode === 'skirmish' && !isSiege && !isMonolith && !isGauntlet;
+    const front = isSkirmish && canRematch && !observerMode && !isReplayPlayback ? orbitalFront : undefined;
+    this._endgameCommandDesk = front?.onCommandDesk;
+    const preferNextDistrict = Boolean(front && victory);
     // An observer's match neither won nor lost: it takes the neutral (non-defeat) styling.
     this.endgameDialog.dataset.outcome = observerMode ? 'observer' : victory ? 'victory' : 'defeat';
 
@@ -9429,15 +9552,24 @@ export class DialogsController {
     this._endgameCanContinueEndless = Boolean(isSiege && victory && !observerMode && canContinueEndless);
     this._endgameNextOperationId = nextOpId;
     this._endgameCanNextOperation = Boolean(isGauntlet && nextOpId && canRematch && !observerMode);
-    if (this.btnEndgameNewSeed) this.btnEndgameNewSeed.hidden = !canRematch || isGauntlet;
+    if (this.btnEndgameNewSeed) {
+      this.btnEndgameNewSeed.hidden = !canRematch || isGauntlet;
+      this.btnEndgameNewSeed.textContent = front
+        ? `Next district · ${front.nextMapName}`
+        : t('html.dialogs.endgame.newSeedBtn', undefined, 'NEW SEED REMATCH');
+      setRematchPriority(this.btnEndgameNewSeed, preferNextDistrict);
+    }
     if (this.btnEndgameSwapSides) this.btnEndgameSwapSides.hidden = !this._endgameCanSwapSides;
     if (this.btnEndgamePlayAgain) {
       this.btnEndgamePlayAgain.hidden = !canRematch;
-      this.btnEndgamePlayAgain.textContent = isGauntlet
-        ? t('uiFront.endgame.retryOperation', undefined, 'RETRY OPERATION')
-        : isSiege || isMonolith
-          ? t('uiFront.endgame.sameSeedRematch', undefined, 'SAME SEED REMATCH')
-          : t('uiFront.endgame.playAgain', undefined, 'PLAY AGAIN');
+      setRematchPriority(this.btnEndgamePlayAgain, !preferNextDistrict);
+      this.btnEndgamePlayAgain.textContent = front
+        ? 'Fight again'
+        : isGauntlet
+          ? t('uiFront.endgame.retryOperation', undefined, 'RETRY OPERATION')
+          : isSiege || isMonolith
+            ? t('uiFront.endgame.sameSeedRematch', undefined, 'SAME SEED REMATCH')
+            : t('uiFront.endgame.playAgain', undefined, 'PLAY AGAIN');
     }
     if (this.btnEndgameContinueEndless) {
       this.btnEndgameContinueEndless.hidden = !this._endgameCanContinueEndless;
@@ -9551,6 +9683,12 @@ export class DialogsController {
 
     if (this.endgameStats) {
       this.endgameStats.replaceChildren();
+      if (front) {
+        this.endgameStats.appendChild(buildOrbitalDispatch(front.dispatch));
+        this.endgameDialog.setAttribute('aria-describedby', 'endgame-orbital-dispatch');
+      } else {
+        this.endgameDialog.removeAttribute('aria-describedby');
+      }
       let entries: DebriefStatCell[];
       if (isGauntlet && gauntletStats) {
         let medalComp: GauntletMedalComparison;
@@ -9671,6 +9809,8 @@ export class DialogsController {
 
     this._markDialogOpened?.(this.endgameDialog);
     this.endgameDialog.showModal();
+    // A previous debrief may still be scrolled down to its replay tools.
+    if (front && this.endgameStats?.parentElement) this.endgameStats.parentElement.scrollTop = 0;
     this.onPauseChange(true);
   }
 
@@ -10201,6 +10341,7 @@ export class DialogsController {
       }
     }
     if (endgameWasOpen) {
+      this._endgameCommandDesk = undefined;
       this.onEndgameClose();
     }
     // Every match start comes through here. The stage also lowers on the lobby's close event, but

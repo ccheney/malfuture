@@ -681,6 +681,25 @@
   gap: 8px;
 }
 
+.endgame-orbital-dispatch {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 20px;
+  padding: 10px 14px;
+  border-inline-start: 3px solid var(--voltaic);
+  background: linear-gradient(90deg, rgba(44, 246, 255, 0.1), rgba(44, 246, 255, 0.025));
+}
+
+.endgame-orbital-dispatch p {
+  flex: 1 1 20rem;
+  margin: 0;
+  font: 500 15px/1.4 var(--font-ui);
+  color: var(--chalk);
+  text-wrap: pretty;
+}
+
 .stat-tile {
   padding: 10px 12px;
   background: rgba(132, 190, 228, 0.08);

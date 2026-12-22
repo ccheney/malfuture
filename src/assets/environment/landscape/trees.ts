@@ -54,7 +54,7 @@ export function crown(m: Workshop, p: Point, r: number, h: number, colors: Ramp,
   }
 }
 
-function roots(m: Workshop, p: Point, r: number, count: number) {
+function roots(m: Workshop, p: Point, r: number, count: number, close = false) {
   for (let i = 0; i < count; i++) {
     const a = (turn * i) / count + 0.3,
       r1 = r * (0.9 + 0.17 * Math.sin(i * 3.5));
@@ -62,12 +62,34 @@ function roots(m: Workshop, p: Point, r: number, count: number) {
       m,
       [
         [...radial(p, a, r1, -0.018), 0],
+        ...(close
+          ? [[...radial(p, a - 0.03, r * 0.714, 0.055 * r), r * 0.073] as [number, number, number, number]]
+          : []),
         [...radial(p, a + 0.17, r * 0.47, 0.19 * r), 0.145 * r],
-        [...radial(p, a, r * 0.12, 0.68 * r), 0.175 * r],
+        ...(close
+          ? ([
+              [...radial(p, a + 0.142, r * 0.205, 0.412 * r), 0.123 * r],
+              [p[0] - 0.085 * r, p[1] + (0.57 + 0.071 * Math.sin(i)) * r, p[2] + 0.08 * r, 0.063 * r],
+            ] as Parameters<typeof limb>[1])
+          : [[...radial(p, a, r * 0.12, 0.68 * r), 0.175 * r] as [number, number, number, number]]),
       ],
       bark,
-      3
+      close ? 12 : 3
     );
+    if (close) {
+      const base = radial(p, a + 0.13, r * 0.447, 0.086 * r);
+      limb(
+        m,
+        [
+          [...base, 0.066 * r],
+          [...radial(p, a + 0.27, r * 0.749, 0.033), 0.052 * r],
+          [...radial(p, a + 0.435, r * 0.936, -0.016), 0.012 * r],
+        ],
+        bark,
+        8
+      );
+      rosette(m, radial(p, a + 0.514, r * 0.432, 0.015), 0.116 + 0.045 * Math.cos(i), fern, 9, a);
+    }
   }
 }
 
@@ -82,7 +104,9 @@ const crowns: Record<Tree, Ramp> = {
   jacaranda,
 };
 
-export function broadleaf(m: Workshop, kind: Tree) {
+// The closer pass keeps the original branch plan, but resolves bark,
+// hanging fronds and secondary roots at human eye level.
+export function broadleaf(m: Workshop, kind: Tree, close = false) {
   const fig = kind === 'banyan' || kind === 'rain';
   const flowering = kind === 'peach' || kind === 'jacaranda';
   const flat = kind === 'acacia' || kind === 'rain';
@@ -91,19 +115,41 @@ export function broadleaf(m: Workshop, kind: Tree) {
   const color = crowns[kind],
     lean = flat ? 0.18 : -0.11;
   const fork: Point = [lean * r, h * 0.38, 0.01];
-  roots(m, [0, 0, 0], r * 0.59, fig ? 8 : 5);
-  limb(
-    m,
-    [
-      [0, -0.04, 0, r * 0.21],
-      [-0.04 * r, 0.22 * h, 0.04, r * 0.118],
-      [...fork, 0.115 * r],
-      [0, h * 0.79, -0.1 * r, 0.06 * r],
-    ],
-    bark,
-    7
-  );
-
+  roots(m, [0, 0, 0], r * 0.59, fig ? 8 : 5, close);
+  if (close) {
+    // Bend the bark and flutes along a continuous S curve into the fork.
+    // The root crowns fade into the trunk instead of ending in a flat ring.
+    const trunk: Parameters<typeof limb>[1] = [];
+    const flutes: Parameters<typeof limb>[1][] = Array.from({ length: 13 }, () => []);
+    for (let q = 0; q <= 18; q++) {
+      const t = q / 18;
+      const cx = fork[0] * (0.5 - 0.5 * Math.cos(t * Math.PI)) - 0.11 * r * Math.sin(Math.PI * t);
+      const cz = 0.078 * Math.sin(Math.PI * t) + fork[2] * t;
+      const width = r * (0.126 + 0.101 * (1 - t) ** 3 + 0.016 * Math.cos(t * 6.28));
+      const base: Point = [cx, -0.04 + t * (fork[1] + 0.04), cz];
+      trunk.push([...base, width]);
+      for (const [i, ridge] of flutes.entries()) {
+        const a = i * goldenAngle + 0.142 * Math.sin(t * 4 + i) + 0.037 * Math.sin(9 * t - i * 0.7);
+        const size = (0.014 + 0.007 * Math.cos(i * 3.59)) * Math.sin(t * Math.PI);
+        ridge.push([...radial(base, a, width - 0.007), size]);
+      }
+    }
+    trunk.push([fork[0] * 0.84, h * 0.522, -0.04 * r, 0.102 * r], [0, h * 0.79, -0.1 * r, 0.06 * r]);
+    limb(m, trunk, bark, 22);
+    for (const ridge of flutes) limb(m, ridge, bark, 5);
+  } else {
+    limb(
+      m,
+      [
+        [0, -0.04, 0, r * 0.21],
+        [-0.04 * r, 0.22 * h, 0.04, r * 0.118],
+        [...fork, 0.115 * r],
+        [0, h * 0.79, -0.1 * r, 0.06 * r],
+      ],
+      bark,
+      7
+    );
+  }
   const count = fig ? 7 : 5;
   for (let i = 0; i < count; i++) {
     const a = (i * turn) / count + (flowering ? -0.38 : fig ? 0.82 : 0.38);
@@ -119,8 +165,24 @@ export function broadleaf(m: Workshop, kind: Tree) {
         [...p, 0.033 * r],
       ],
       bark,
-      4
+      close ? 12 : 4
     );
+    if (close)
+      for (const d of [-1, 1]) {
+        const tip = radial(p, a + d * 1.172, r * 0.342, h * 0.048);
+        const crotch = radial(elbow, a + d * 0.93, r * 0.293, h * 0.024);
+        limb(
+          m,
+          [
+            [...elbow, r * 0.034],
+            [...crotch, r * 0.022],
+            [...tip, r * 0.006],
+          ],
+          bark,
+          8
+        );
+        crown(m, tip, r * 0.192, h * 0.082, color, a + d, 12);
+      }
     if (kind === 'banyan') {
       // Climbing buttresses and aerial roots descend from the same bough.
       const base = radial([0, -0.02, 0], a - 0.33, 0.36 * r);
@@ -148,7 +210,7 @@ export function broadleaf(m: Workshop, kind: Tree) {
         );
       }
     }
-    crown(m, p, r * (0.47 + 0.04 * (i % 2)), h * (flat ? 0.1 : 0.148), color, a, fig ? 12 : 8);
+    crown(m, p, r * (0.47 + 0.04 * (i % 2)), h * (flat ? 0.1 : 0.148), color, a, close ? 20 : fig ? 12 : 8);
     const outer = radial(p, a + 0.36, 0.23 * r, 0.041 * h);
     crown(m, outer, 0.245 * r, 0.095 * h, color, a + 0.8, 6);
     if (flowering) {
@@ -164,6 +226,37 @@ export function broadleaf(m: Workshop, kind: Tree) {
       for (let j = 0; j < 5; j++) {
         const angle = a + (j - 2) * 0.58;
         const start = radial(p, angle, r * 0.334, 0.04 * h);
+        if (close) {
+          const length = h * (0.11 + 0.092 * Math.sin(i + j) ** 2);
+          const strand = (t: number) => radial(start, angle + 0.195 * t, r * 0.114 * t, -length * t * t);
+          limb(
+            m,
+            [
+              [...start, 0.011],
+              [...strand(0.41), 0.01],
+              [...strand(0.78), 0.006],
+              [...strand(1), 0],
+            ],
+            color,
+            5
+          );
+          for (let q = 0; q < 12; q++) {
+            const dir = angle + (q % 2 ? 1 : -1) * (1.215 - 0.04 * q);
+            const t = 0.16 + q * 0.068;
+            blade(
+              m,
+              strand(t),
+              dir,
+              0.141 - 0.066 * t,
+              -0.097 - 0.028 * t,
+              0.029 - 0.013 * t,
+              0.04,
+              color,
+              q % 3 === 1
+            );
+          }
+          continue;
+        }
         blade(
           m,
           start,

@@ -374,6 +374,8 @@ export function createAiControllersForSim(
   sim: Simulation,
   isGauntletExcluded: (teamIndex: number) => boolean
 ): SimAIController[] {
+  // Chapter scripts own patrols and reinforcements, including forces with a working yard.
+  if (sim.campaignRuntime) return [];
   const controllers: SimAIController[] = [];
   for (let i = 0; i < sim.teams.length; i++) {
     const t = sim.teams[i];

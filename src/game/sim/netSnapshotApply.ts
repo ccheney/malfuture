@@ -41,11 +41,17 @@ import {
   refreshGuestResearch,
   resolveGuestRepairTargets,
 } from './netEntityApply.js';
-import { recordAlertPingEntry, restoreTeamUpkeep } from './economy.js';
+import { campaignRivalTeam, recordAlertPingEntry, restoreTeamUpkeep } from './economy.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
-import { getSimNetInterpState, type NetDeltaSnapshot, type NetFactionSnapshotFields } from './netCommands.js';
+import {
+  getSimNetInterpState,
+  type NetCampaignSnapshotFields,
+  type NetDeltaSnapshot,
+  type NetFactionSnapshotFields,
+} from './netCommands.js';
 import { shouldEnterDefeatedObserver } from '../observerGate.js';
 import type { CraterMineEntry, PhotonicLinkEntry, ScrapCrateEntry, SlagPoolEntry } from './factionMechanics.js';
+import { applySimCampaignState, type CampaignCheckpointSimLike } from '../campaign/checkpoints.js';
 
 interface FactionNetApplyHost {
   slagPools?: SlagPoolEntry[];
@@ -270,6 +276,7 @@ export const netSnapshotApplyMethods = {
     }
 
     // 1. Sync team state & stats
+    const campaignSnap = (snap as NetSnapshot & NetCampaignSnapshotFields).campaign;
     const lt = this.localTeam ?? 0;
     let unitResearchChanged = 0;
     let sightResearchChanged = 0;
@@ -279,7 +286,9 @@ export const netSnapshotApplyMethods = {
         const ts = this.teams[i];
         if (!ts || !st) continue;
         const prevLow = Boolean(ts.lowPower);
-        if (typeof st.name === 'string' && st.name) ts.name = st.name;
+        const rival = campaignRivalTeam(i, campaignSnap?.runtime?.scenarioId);
+        if (rival) Object.assign(ts, rival);
+        else if (typeof st.name === 'string' && st.name) ts.name = st.name;
         if (st.credits !== undefined) ts.credits = st.credits;
         if (st.alloy !== undefined) ts.alloy = st.alloy;
         if (st.alloyIncome !== undefined) ts.alloyIncome = st.alloyIncome;
@@ -926,10 +935,14 @@ export const netSnapshotApplyMethods = {
       }));
     }
     if (snap.victoryReason !== undefined) this.victoryReason = snap.victoryReason;
+    if (snap.legends !== undefined) this.legends.restore(snap.legends);
     if (snap.relics) this.relics?.applyNet?.(snap.relics);
     if (snap.caches) this.caches?.applyNet?.(snap.caches);
     if (snap.worldMechanics) this.worldMechanics?.applyNet?.(snap.worldMechanics);
     if (snap.disasters) this.disasters?.applyNet?.(snap.disasters);
+    if (campaignSnap) {
+      applySimCampaignState(this as unknown as CampaignCheckpointSimLike, campaignSnap, { isNetClient: true });
+    }
 
     // 5. Replay incremental combat / destruction / terrain events (deduplicated by seq)
     if (Array.isArray(snap.events)) {

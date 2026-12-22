@@ -318,7 +318,7 @@ export function restoreLaunchingRocket(
   return base;
 }
 
-function updateStarshipMissionKinematics(
+export function updateStarshipMissionKinematics(
   r: SimLaunchingRocket,
   padAlive: boolean
 ): { catchCarriageY: number; catchArmClose: number; events: string[]; completed: boolean; aborted: boolean } {

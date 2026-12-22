@@ -53,6 +53,16 @@ void shadeWorldRim(vec3 viewN, float depth) {
     color = mix(obscure, color, fog.x);
     glow += cloud * ((1.0 - fog.x) * (1.0 - buried));
   }
+  // The newly torn rock is backlit by the break below it. This is confined
+  // to the cut face below the board and independent of the surface fog.
+  if (uPentadLift.y > 0.) {
+    float lift = uPentadLift.x;
+    float flare = smoothstep(0., .11, lift) * (1. - smoothstep(.22, .95, lift));
+    float edge = smoothstep(2.5, 13., -plane.y + 3. * grit.r);
+    vec3 light = vec3(1., .35, .07) * flare * edge * (.23 + grit.r * .74);
+    color += light;
+    glow += light;
+  }
   outColor = vec4(clamp(color, 0.0, 1.0), 1.0);
   outNormalDepthId = fogMaskedNormalDepth(viewN, depth, vWorldPos, 0.0, max(fog.x, buried));
   outEmissive = vec4(glow, 0.0);
@@ -72,6 +82,7 @@ void shadeHomeworld(vec3 viewN, vec3 worldPosDx, vec3 worldPosDy){
   vec4 grains=texture(uTerrainDetail,loc*.00616);
   float mineral=.57*strata.r+.27*chips.r+.16*grains.r;
   float mist=smoothstep(.52,.69,mineral);
+  float opening=uPentadLift.y*smoothstep(0.,.12,uPentadLift.x);
   vec3 color=vec3(0.),glow=vec3(0.);
   if(vFlags.x == -7.0){
     float ground=length(p);
@@ -130,6 +141,15 @@ void shadeHomeworld(vec3 viewN, vec3 worldPosDx, vec3 worldPosDy){
     float vapor=smoothstep(.524,.757,clouds*.79+chips.r*.21);
     color=mix(color,vec3(.457,.491,.535)*(.16+daylight*.84),vapor*.68);
     color=mix(color,vec3(.247,.235,.221),horizon*horizon*(.04+.63*daylight));
+    if(opening>0.){
+      // The very first latitude is the actual jagged three-way lip. Light
+      // it even where a near wall hides the lower strata from this angle.
+      float lip=exp2(-vUv.x*134.);
+      vec3 heat=vec3(1.,.38,.08)*lip*opening*(.49+.82*chips.r);
+      vec3 air=vec3(.17,.53,.86)*horizon*horizon*horizon*opening;
+      color+=heat+air;
+      glow+=heat+air*.43;
+    }
   }else if(vFlags.x == -11.0){
     // Tangential tower neighborhoods stand clear of the excavated pole.
     vec3 face = safeNormalize(cross(worldPosDx, worldPosDy));
@@ -188,6 +208,15 @@ void shadeHomeworld(vec3 viewN, vec3 worldPosDx, vec3 worldPosDy){
       color+=vec3(.095,.029,.026)*deepHeat;
       glow+=vec3(1.,.405,.12)*deepHeat*(1.-smoothstep(.012,.063,abs(chips.g-.21)));
     }
+    if(opening>0.){
+      // Light comes through the lower ledges and falls off up the walls.
+      // Retain individual bands of dark stone against the molten shelf.
+      float firing=1.-smoothstep(.18,.78,uPentadLift.x);
+      float hot=smoothstep(.05,.87,depth)*(.53+.41*chips.r+.28*stratum);
+      float ledge=exp2(-abs(depth-.19)*21.);
+      vec3 lava=mix(vec3(1.,.16,.035),vec3(1.,.74,.29),hot*hot);
+      glow+=opening*lava*(hot+.37*ledge)*(.88+.46*firing);
+    }
     color+=glow;
   }else{
     if(vFlags.x == -9.0)light=dot(safeNormalize(cross(worldPosDx, worldPosDy)),sun);
@@ -217,6 +246,14 @@ void shadeHomeworld(vec3 viewN, vec3 worldPosDx, vec3 worldPosDy){
       glow=vec3(1.,.816,.388)*vFlags.y*(vFlags.x == -12.0?.51:1.);
     }
     color+=glow;
+  }
+  // Air between the shelf and the distant neighborhoods is thickest
+  // along the limb. Leave the open fault and the nearer fragments clear.
+  if(uPentadLift.y>0. && uPentadLift.x<.32 && (vFlags.x==-7. || vFlags.x==-9. || vFlags.x==-11.)){
+    float limb=1.-max(0.,dot(normalize(-vViewPos),viewN));
+    float haze=(1.-smoothstep(.02,.32,uPentadLift.x))*(.13+.72*smoothstep(.16,.96,limb));
+    color=mix(color,vec3(.29,.47,.63),haze);
+    glow*=1.-haze;
   }
   outColor=vec4(clamp(color,0.,1.),1.);
   outNormalDepthId=vec4(viewN.xy*.5+.5,1.,0.);

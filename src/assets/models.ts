@@ -8,7 +8,7 @@ import { detailExpansion } from './environment/expansion.js';
 import { buildSalvageNode, buildScrapPile } from './environment/sites/salvage.js';
 import { reef, mineralSpring, recoveryCache } from './environment/resources.js';
 import { detailTraffic } from './environment/traffic.js';
-import { createEnvironment } from './environment/catalog.js';
+import { createEnvironment, measureLotRadii } from './environment/catalog.js';
 import { buildHeavyDrones } from './logisticsDrones.js';
 import { buildSwarmDrone } from './swarmDrone.js';
 import { MeshBuilder } from '../engine/meshBuilder.js';
@@ -20,6 +20,15 @@ import { buildWave2Features } from './wave2Models.js';
 import { buildWave7CityProps } from './cityPropsWave7.js';
 import { buildNativeFactionBuildings } from './buildings/index.js';
 import { buildFactionPropModels } from './factionPropModels.js';
+import { createCourierModels } from './campaign/couriers.js';
+import { createHomeWorks } from './campaign/homeWorks.js';
+import { installDistrictLibrary } from './campaign/districtLibrary.js';
+import { createDistrictModels } from './campaign/districtModels.js';
+import { createLegendModels } from './campaign/legends.js';
+import { buildRoadHome } from './campaign/homes/rustborn.js';
+import { buildQuarryLoader } from './campaign/quarryLoader.js';
+import { buildShiftBus } from './campaign/shiftBuses.js';
+import { createCampaignProps } from './campaign/props.js';
 
 export type Vec3Tuple = [number, number, number];
 
@@ -622,6 +631,12 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     makeModel,
   });
 
+  const environment = createEnvironment(buildWave7CityProps({ MeshBuilder, M, makePart, makeModel }));
+  const districtScenery = { ...createDistrictModels(), ...createHomeWorks() };
+  installDistrictLibrary(districtScenery);
+  measureLotRadii(districtScenery);
+  const campaignProps = createCampaignProps();
+
   return {
     buildings: {
       ...buildingsByFaction.ironbloom,
@@ -631,11 +646,20 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     buildingsByFaction,
     unitsByFaction,
     crystals: buildCrystals(),
-    ...createEnvironment(buildWave7CityProps({ MeshBuilder, M, makePart, makeModel })),
+    props: environment.props,
+    scenery: { ...environment.scenery, ...campaignProps, ...districtScenery },
     ambient,
     debris: buildDebrisModels(),
     expansion,
     features: {
+      ...createCourierModels(),
+      ...createLegendModels(),
+      campaign_quarry_loader: buildQuarryLoader(),
+      campaign_road_house: buildRoadHome('house'),
+      campaign_road_sunday: buildRoadHome('sunday'),
+      campaign_road_school: buildRoadHome('school'),
+      campaign_bus_may: buildShiftBus('may'),
+      campaign_bus_brother: buildShiftBus('brother'),
       scrapPile,
       wreckagePile: buildWreckagePile(),
       foundation: makeModel('foundation', { footing: makePart(skirt) }),

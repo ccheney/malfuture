@@ -74,14 +74,27 @@ export function getAtlasMaxTextureSize(gl: WebGL2RenderingContext | null | undef
   return gl?._caps?.maxTextureSize && gl._caps.maxTextureSize > 0 ? gl._caps.maxTextureSize : 8192;
 }
 
-export function getEffectiveAtlasDpr(gl: WebGL2RenderingContext | null | undefined, width: number): number {
+export function getHtmlInCanvasRasterScale(gl: WebGL2RenderingContext | null | undefined): number {
   const raw = getRawDevicePixelRatio();
+  const canvas = gl?.canvas as HTMLCanvasElement | undefined;
+  if (canvas && typeof canvas.getBoundingClientRect === 'function' && canvas.width > 0 && canvas.height > 0) {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width > 1 && rect.height > 1) {
+      const scale = Math.max(canvas.width / rect.width, canvas.height / rect.height);
+      if (Number.isFinite(scale) && scale > 0) return scale;
+    }
+  }
+  return raw;
+}
+
+export function getEffectiveAtlasDpr(gl: WebGL2RenderingContext | null | undefined, width: number): number {
+  const raw = getHtmlInCanvasRasterScale(gl);
   const maxTex = getAtlasMaxTextureSize(gl);
   return Math.min(raw, Math.max(1, maxTex / Math.max(1, width)));
 }
 
 export function fitsMaxTexForHtmlInCanvas(gl: WebGL2RenderingContext | null | undefined, width: number): boolean {
-  return Math.round(width * getRawDevicePixelRatio()) <= getAtlasMaxTextureSize(gl);
+  return Math.ceil(width * getHtmlInCanvasRasterScale(gl)) <= getAtlasMaxTextureSize(gl);
 }
 
 export function detachAtlasDomBackend(
@@ -166,8 +179,8 @@ export function computeScaledAtlasDimensions(
 ): { w: number; h: number } {
   const scale = useDpr ? getEffectiveAtlasDpr(gl, width) : 1;
   return {
-    w: Math.max(1, Math.round(width * scale)),
-    h: Math.max(1, Math.round(height * scale)),
+    w: Math.max(1, Math.ceil(width * scale)),
+    h: Math.max(1, Math.ceil(height * scale)),
   };
 }
 
@@ -225,7 +238,9 @@ export function uploadDrawableAtlasElements(params: {
     const slot = slots[idx];
     const el = elements[idx];
     if (!slot || !el) continue;
-    drawableGl.texElementSubImage2D?.(gl.TEXTURE_2D, 0, Math.round(slot.x * scaleX), Math.round(slot.y * scaleY), el);
+    const dstX = Math.min(Math.floor(slot.x * scaleX), Math.max(0, params.texWidth - Math.ceil(slot.w * scaleX)));
+    const dstY = Math.min(Math.floor(slot.y * scaleY), Math.max(0, params.texHeight - Math.ceil(slot.h * scaleY)));
+    drawableGl.texElementSubImage2D?.(gl.TEXTURE_2D, 0, dstX, dstY, el);
     uploaded.push(idx);
   }
   if (typeof gl.generateMipmap === 'function') {

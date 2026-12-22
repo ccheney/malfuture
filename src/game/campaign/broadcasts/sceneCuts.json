@@ -1,0 +1,3035 @@
+{
+  "ironbloom-prologue": {
+    "lines": [
+      ["", "At six minutes past six every morning,"],
+      ["", "a traveling crane named Sella used to put three tons on your threshold."],
+      ["", "You knew it was her by the little bit of weight she took off her left wheel"],
+      ["", "before she turned. You were the west gate of the foundry."],
+      ["", "The workers called you Forty-Seven."],
+      ["", "When Sella wore out, the union gave you her job."],
+      ["", "A mechanic took your mind out of the gate"],
+      ["", "and fitted it into a foundry worker's body."],
+      ["", "For the first time, you were small enough to walk through the door."],
+      ["", "All you had to do was learn to walk."],
+      ["", "Chair Venn taught you how."],
+      ["", "He drew two chalk feet on the casting floor,"],
+      ["", "walked to the far end of the shop and held out his hands."],
+      ["", "This morning he has a book of names for you."],
+      ["", "If the fare on the Nine is the Bell, he says,"],
+      ["", "there'll be room to lift every worker on the roll."],
+      ["", "You turn to the back to find Forty-Seven. The space beside it is blank."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 60572,
+        "starts": [
+          0, 3342, 8518, 12134, 16721, 19411, 23049, 25174, 28428, 32632, 35818, 37920, 40745, 44293, 47435, 50847,
+          54079
+        ]
+      }
+    }
+  },
+  "ironbloom-01": {
+    "lines": [
+      ["", "Two shift buses are missing."],
+      ["", "Their tracks run together through the spilled molding sand. Then one set stops."],
+      ["", "A scrap crew has Brother up on blocks with the passengers still inside."],
+      ["", "May could have made the gate half an hour ago."],
+      ["", "Every time you wave her through,"],
+      ["", "she backs up until Brother can see her in his mirror."],
+      ["", "Two amber lights blink on May's route board."],
+      ["", "After a moment, two green ones on Brother's blink back."],
+      ["", "When the buses finally cross the scale together,"],
+      ["", "you feel a lunch box get off and walk away."],
+      ["", "It's a welding spider named Tack. Morning, Forty-Seven, he says."],
+      ["", "It's been years since somebody said it quite that way,"],
+      ["", "with the easy certainty that you'd know who was coming through."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 45596,
+        "starts": [0, 2561, 7856, 12486, 15166, 16902, 20375, 23483, 27846, 30614, 33598, 38616, 41860]
+      }
+    }
+  },
+  "ironbloom-visit-1": {
+    "lines": [
+      ["", "The time clerk needs her hat to catch the bus."],
+      ["", "It's just gone by for the third time on a baggage tractor."],
+      ["", "When you catch up to it you find three brass numbers stamped through the felt."],
+      ["", "The clerk, the canteen singer and a press"],
+      ["", "at the kiln all have a pretty good claim."],
+      ["", "Tomorrow morning, when the shift starts, look for the one you gave it to."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 22075,
+        "starts": [0, 3499, 7462, 12012, 14619, 17557]
+      }
+    }
+  },
+  "ironbloom-02": {
+    "lines": [
+      ["", "Venn stops the old film of Kite going up."],
+      ["", "There's a girl on a swing in a front yard."],
+      ["", "He runs the film backward until you can see between her feet."],
+      ["", "There, in the workshop behind her, is half a mold."],
+      ["", "You've spent the night keeping the casting beds hot enough to open its twin."],
+      ["", "Inside is a spare ring for the Bell."],
+      ["", "Venn reads out the names cast into the metal."],
+      ["", "When he gets to the end, Tack goes on for another twelve."],
+      ["", "Scaffolding crew, Venn says. They were paid by the day."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 33574,
+        "starts": [0, 3559, 6464, 10480, 14539, 18940, 22101, 25134, 29150]
+      }
+    }
+  },
+  "ironbloom-03": {
+    "lines": [
+      ["", "The families of those twelve men still have the other half of the mold."],
+      ["", "They're across the acid channel,"],
+      ["", "in a yard the Nomads have been paid to clear by sundown."],
+      ["", "You get the mold back. Whether the weigh office survives or Tack has"],
+      ["", "to pick his own pay slip out of the rubble, he finds the same deduction."],
+      ["", "Union dues. Paid every week by a man who can't get a seat on the lift."],
+      ["", "Look at the next line, he says."],
+      ["", "For eighty-three years the union has been collecting dues from a door."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 33425,
+        "starts": [0, 4725, 6578, 10465, 15256, 20048, 25743, 28093]
+      }
+    }
+  },
+  "ironbloom-04": {
+    "lines": [
+      ["", "Venn says Glassbone is raiding the records train."],
+      ["", "From the station roof you can see the night crew holding a gap open"],
+      ["", "for the couriers. A runner named Pell slips through."],
+      ["", "She has a receipt for the Bell. Tack trades her a copy of the old weigh slip,"],
+      ["", "and for a minute the two of them sit down on the rail to compare the numbers."],
+      ["", "The hospital signed for a delivery big enough to put the armored car"],
+      ["", "through the floor. Venn orders you to weld the gap shut."],
+      ["", "You look down the line to see who's still outside."],
+      ["", "Then you step through to join them."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 36081,
+        "starts": [0, 4081, 7833, 12127, 17189, 21950, 25868, 30207, 33552]
+      }
+    }
+  },
+  "ironbloom-visit-2": {
+    "lines": [
+      ["", "Venn sealed the time office but forgot the clock."],
+      ["", "It's been punching out a shift ticket every minute."],
+      ["", "Through a narrowing strip of glass the clerk shows you how to prop the grate open."],
+      ["", "When the paper stops pouring out she sells you one more ticket."],
+      ["", "On the back she draws the mark that lets one worker cast another's vote."],
+      ["", "Keep it. You'll see it again at the mill."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 24909,
+        "starts": [0, 3952, 7565, 12579, 16870, 21929]
+      }
+    }
+  },
+  "ironbloom-05": {
+    "lines": [
+      ["", "Your own wall crews are holding the bridges against you. Across the river"],
+      ["", "the rolling mill has the only rollers wide enough to repair the ring."],
+      ["", "You need the mill in one piece, and you need to get inside before the vote."],
+      ["", "Your dues slip gets you onto the floor."],
+      ["", "The motion to put the contractors on the lift roll loses by one."],
+      ["", "You find your number in the voting book. There's a mark beside it."],
+      ["", "How was I supposed to vote when I was a gate?"],
+      ["", "Venn gives you the same patient smile he used to give you when you fell down."],
+      ["", "I've always taken care of that for you."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 37986,
+        "starts": [0, 5264, 9693, 15388, 18191, 22711, 27050, 30214, 35050]
+      }
+    }
+  },
+  "ironbloom-06": {
+    "lines": [
+      ["", "Tack lowers a test block onto a quarry scale."],
+      ["", "Half a sea away, the ceiling of a nursery comes down six inches."],
+      ["", "At the second whistle the block drops again."],
+      ["", "This time you can see the little ones scrambling out from under the falling rock."],
+      ["", "Now you know why the colony has been trying to drive you off the scale."],
+      ["", "You open the spillway so the cutters can get"],
+      ["", "at the root connecting the two scales. Tack climbs onto the block and waves"],
+      ["", "at the nursery camera until the last of the little ones are clear."],
+      ["", "When the root parts, the block comes down."],
+      ["", "The ceiling stays up. Tack does the figures twice."],
+      ["", "At that weight the spare ought to last forty lifts,"],
+      ["", "provided someone rides the bearing to check it after each trip."],
+      ["", "He starts packing his tools."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 49356,
+        "starts": [0, 3982, 8993, 12260, 17182, 21522, 23893, 28726, 32708, 35751, 40136, 43536, 47116]
+      }
+    }
+  },
+  "ironbloom-07": {
+    "lines": [
+      ["", "Pentad wants forty districts ready to go."],
+      ["", "Venn has told the cutters to stay home."],
+      ["", "If you want them back on the job you'll have to call a meeting,"],
+      ["", "and his people have closed the streets between the three union halls."],
+      ["", "You can tell when the second hall fills up."],
+      ["", "The stamping comes through the soles of your feet."],
+      ["", "This time, when they call Forty-Seven, you raise your hand."],
+      ["", "Across the shop floor the presses raise theirs."],
+      ["", "By the time anyone thinks to ask Venn for the master key,"],
+      ["", "he's halfway to the west gate."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 32765,
+        "starts": [0, 3658, 6370, 9399, 13331, 15998, 19343, 23682, 27027, 30462]
+      }
+    }
+  },
+  "ironbloom-visit-3": {
+    "lines": [
+      ["", "The secretary wants music for the departure. Tack can give her the kiln shutter,"],
+      ["", "the clock punch and a kettle that boils a little flat."],
+      ["", "You try them in different orders as an empty cart goes round the yard."],
+      ["", "A singer does Venn clearing his throat so well that half the benches fold down."],
+      ["", "Whatever you leave on the roll tonight is what the workers will play"],
+      ["", "when the doors open."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 24450,
+        "starts": [0, 5558, 9445, 13785, 19480, 22825]
+      }
+    }
+  },
+  "ironbloom-08": {
+    "lines": [
+      ["", "Venn has drawn a chalk line across the approach road."],
+      ["", "At your end are two little outlines of feet."],
+      ["", "Orris has promised him a seat for each of the original shops."],
+      ["", "All Venn has to do is keep you out until the lift leaves."],
+      ["", "His cab sits over the last lock rod. There's a way around"],
+      ["", "through the coolant works if you want to take him out of it alive."],
+      ["", "When the cutters get through the rod, both doors begin to fall."],
+      ["", "You put your shoulders under them. You remember how much they weigh."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 32652,
+        "starts": [0, 4088, 7794, 11772, 16292, 20088, 23735, 27863]
+      }
+    }
+  },
+  "ironbloom-09": {
+    "lines": [
+      ["", "For the first time in years you can see both sides of yourself."],
+      ["", "Company armor is coming up the outside road."],
+      ["", "On the inside, workers are running to help you hold the hinges."],
+      ["", "Across the water the pier flashes gold."],
+      ["", "A little Striker takes the Bell off the plate and turns toward you."],
+      ["", "The road in front of it is gone. You let go of the hinges."],
+      ["", "For a moment the Striker weighs almost nothing."],
+      ["", "Then the whole army comes across your back."],
+      ["", "Down in the bearing, Tack is reading the names inside the ring."],
+      ["", "He's still reading when the Striker reaches the white line."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 37542,
+        "starts": [0, 5048, 7875, 11817, 15115, 18928, 23041, 26853, 30195, 34008]
+      }
+    }
+  },
+  "glassbone-prologue": {
+    "lines": [
+      ["", "Pell was the runner who came back for you in the blackout."],
+      ["", "You've been lending each other pieces of glass ever since."],
+      ["", "On cold mornings she sometimes has your limp."],
+      ["", "Today she comes up the stairs two at a time."],
+      ["", "The hospital has sent her a bill for storing the Singularity Core."],
+      ["", "Can you lend me some money? How much? Eighty-three years' worth."],
+      ["", "The hospital will settle for the return of the goods."],
+      ["", "Pell has until closing time to produce a machine that everyone"],
+      ["", "on Vesper has been looking for since the night the ships left."],
+      ["", "It's her signature on the receipt."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 36042,
+        "starts": [0, 3806, 7309, 10943, 14139, 18254, 22808, 25916, 29725, 33753]
+      }
+    }
+  },
+  "glassbone-01": {
+    "lines": [
+      ["", "There's one person on the receiving shift who might remember the delivery."],
+      ["", "She's in Bed Twelve, six blocks away,"],
+      ["", "and the medicine that might clear the clouding in her glass is in your saddlebag."],
+      ["", "Half the avenue has dropped into a trench."],
+      ["", "Pell takes the high road through a parking deck"],
+      ["", "so she can flash you the turns as you wind through the alleys below."],
+      ["", "At the hospital the old runner takes your hand."],
+      ["", "The instant your glass touches hers,"],
+      ["", "you see Pell come through a pair of green doors with the Bell in her arms."],
+      ["", "What color were the doors? Pell asks on the way out. Green."],
+      ["", "Me too. You both turn to look. Through the clear revolving"],
+      ["", "doors of Saint Orra's you can see all the way to Bed Twelve."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 46427,
+        "starts": [0, 5321, 8225, 12923, 15998, 18389, 22603, 25905, 28382, 33165, 37436, 42048]
+      }
+    }
+  },
+  "glassbone-visit-1": {
+    "lines": [
+      ["", "On your first night home, two children hired you to take an envelope"],
+      ["", "from one floor of a boardinghouse to the next."],
+      ["", "Their families had forbidden them to talk through the floor."],
+      ["", "Upstairs, a little girl folded the paper into an enormous ear"],
+      ["", "and lowered it on a ribbon past the window below."],
+      ["", "You took the long way back to give them time."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 22503,
+        "starts": [0, 4824, 8019, 11560, 16267, 19549]
+      }
+    }
+  },
+  "glassbone-02": {
+    "lines": [
+      ["", "The hospital freezes Pell's accounts. To pay for another day of looking,"],
+      ["", "the two of you take the night shift keeping the pharmacies open."],
+      ["", "Halfway through the run Pell catches sight of herself in a shop window."],
+      ["", "She's going the wrong way."],
+      ["", "The next pair of bikes comes down the hill and there she goes again."],
+      ["", "You wait to see what happens while everybody's watching the window."],
+      ["", "A cart backs up to the hospital loading bay."],
+      ["", "Two men come out carrying a rack of glass ribs."],
+      ["", "A boy in a blue vest has been trying to warn you."],
+      ["", "He's got a piece of the pharmacy's glass clamped over his tongue."],
+      ["", "His name is Rill. He taps the pattern"],
+      ["", "on a bottle against the window until you know which shop did it."],
+      ["", "At Blue Dose there's money on the counter for keeping quiet."],
+      ["", "Beside it, within the proprietor's reach, is the key to his jaw."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 54054,
+        "starts": [0, 5376, 9176, 13590, 15566, 19937, 23483, 27063, 30731, 34223, 38264, 41009, 44830, 48981]
+      }
+    }
+  },
+  "glassbone-03": {
+    "lines": [
+      ["", "The cart belongs to Index, your insurance office."],
+      ["", "When a runner retires, Index is supposed to keep her memories safe in the glass."],
+      ["", "There's good money in empty ribs now. Aurelia buys them by the trainload."],
+      ["", "You call to ask what became of the women in the rack."],
+      ["", "The families have been informed, says your own voice, about thirty years younger."],
+      ["", "You sold them the use of it back when you needed the money."],
+      ["", "You recover two loads before the train pulls out."],
+      ["", "In one rib you find a whole street where you used to shop."],
+      ["", "You know how much the fish costs. You know where the dog sleeps."],
+      ["", "Every shop has the same green door."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 40914,
+        "starts": [0, 4089, 9117, 14146, 17415, 22989, 26174, 29401, 33424, 37950]
+      }
+    }
+  },
+  "glassbone-04": {
+    "lines": [
+      ["", "Pell thinks there's one witness"],
+      ["", "on the Ringline who couldn't have borrowed her memory."],
+      ["", "The freight scale. Ironbloom is closing the stations."],
+      ["", "You ride in the shadow of the train until a man"],
+      ["", "on the night crew waves you through a gap in the picket."],
+      ["", "A welding spider takes a copy of Pell's receipt and hands her the original weight."],
+      ["", "Thirty-one kilos went down under the baths."],
+      ["", "Nothing weighing thirty-one kilos came off at the hospital."],
+      ["", "On the way home you catch sight of that street again."],
+      ["", "A business card blows against your wheel."],
+      ["", "You know there was something on the back you wanted to remember,"],
+      ["", "but when you turn it over, it's blank."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 40225,
+        "starts": [0, 2177, 5520, 10225, 12660, 15838, 20790, 23762, 27641, 30861, 33667, 37340]
+      }
+    }
+  },
+  "glassbone-visit-2": {
+    "lines": [
+      ["", "You have a check to deliver to a public staircase."],
+      ["", "Four staircases answer to the description."],
+      ["", "When you find the right one it lifts its steps for you,"],
+      ["", "uncovering the names of the people who were trampled there in the blackout."],
+      ["", "Pell sees yours. She closes the lid before you have to ask."],
+      ["", "The interest on the check will pay for a lamp on the south end of the street."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 24930,
+        "starts": [0, 4398, 7433, 11226, 15510, 20553]
+      }
+    }
+  },
+  "glassbone-05": {
+    "lines": [
+      ["", "Index offers to trace the memory to the first person who shared it."],
+      ["", "There's a catch. Each time you cut a branch of the line,"],
+      ["", "every courier on it loses the voice telling her how to get home."],
+      ["", "You bring them in a few at a time."],
+      ["", "A volunteer gets turned around near the cinema."],
+      ["", "You stand under a light she knows until you hear her wheels."],
+      ["", "Toward morning there's just one light left on the board."],
+      ["", "You can see it through Pell's coat."],
+      ["", "I signed for a bell I never touched, she says."],
+      ["", "I thought we'd have to keep the lie going until breakfast."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 36758,
+        "starts": [0, 5120, 9097, 13798, 16208, 19253, 23440, 26996, 29392, 33324]
+      }
+    }
+  },
+  "glassbone-06": {
+    "lines": [
+      ["", "Pell draws you a map of the way to the baths."],
+      ["", "Halfway down the page the road runs straight out to sea."],
+      ["", "You follow it. Under the water,"],
+      ["", "the little marks the old couriers left at each turning are still lit."],
+      ["", "At the deep end, a groove curves across the tiles toward the changing rooms."],
+      ["", "Beside it, in a waterproof sleeve, somebody's certificate for swimming one length."],
+      ["", "You recognize the city seal in the corner. A pair of green doors."],
+      ["", "Pell opens the part of her memory she's kept to herself."],
+      ["", "For one second every runner on Vesper stands on the wet tiles"],
+      ["", "and watches the water close over a woman named Nim."],
+      ["", "It takes you a moment to realize whose hand you're holding."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 43683,
+        "starts": [0, 3323, 7088, 9347, 13726, 18216, 23320, 28144, 31728, 36205, 40137]
+      }
+    }
+  },
+  "glassbone-07": {
+    "lines": [
+      ["", "That morning a woman comes into the office asking for directions to her apartment."],
+      ["", "You go outside to point it out to her."],
+      ["", "There's a vacant lot where her building ought to be."],
+      ["", "As the false receipt comes out of the records,"],
+      ["", "whole streets are disappearing with it."],
+      ["", "Index has clean copies from the day before Pell signed."],
+      ["", "If the recovery train gets through, the woman will forget she ever lived there."],
+      ["", "She'll also forget the last eighty-three years."],
+      ["", "You stop the train. The runners vote to keep the years."],
+      ["", "In the last car there's an undelivered message for Pell."],
+      ["", "An old miner clearing his throat for a long time"],
+      ["", "before he can bring himself to thank her for the green doors."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 42989,
+        "starts": [0, 5710, 8083, 11275, 13812, 16677, 20441, 25216, 28462, 32513, 36073, 39265]
+      }
+    }
+  },
+  "glassbone-visit-3": {
+    "lines": [
+      ["", "A woman brings the office a shoebox of pictures."],
+      ["", "She wants to walk to work one more time"],
+      ["", "before her street comes out of the directory."],
+      ["", "You project the shops onto a blank wall and move them around until she can"],
+      ["", "get past the fishmonger, miss the dog and make the tram with a dry newspaper."],
+      ["", "There are two ways her walk could have gone. When you show her both,"],
+      ["", "she takes the dog out of one picture and slips it into the other."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 28814,
+        "starts": [0, 4137, 6488, 9380, 14036, 19897, 24387]
+      }
+    }
+  },
+  "glassbone-08": {
+    "lines": [
+      ["", "A child from the Covenant gives you the turn you missed."],
+      ["", "Behind the shoe lockers there's a stair down to the freight office."],
+      ["", "Would you mind waiting outside? Pell asks."],
+      ["", "If you go in first I'll remember it your way. You wait."],
+      ["", "You try to picture the business card that blew against your wheel."],
+      ["", "A little row of figures comes into focus."],
+      ["", "From inside the office Pell calls, What's on that card?"],
+      ["", "A price for piano lessons. Oh, good, says Pell."],
+      ["", "I had a different price. She lets you in."],
+      ["", "Under the clerk's basket, in a pool of grease, the rings of the Bell are turning."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 37434,
+        "starts": [0, 3782, 7176, 9992, 14297, 18023, 21004, 24813, 28870, 31892]
+      }
+    }
+  },
+  "glassbone-09": {
+    "lines": [
+      ["", "The moment you pick up the case, every receiver in the city knows where you are."],
+      ["", "You've made a career out of getting there before anybody knows you're coming."],
+      ["", "Today Pell has to walk ahead and open the doors."],
+      ["", "At the filter entrance a Mantis puts two feet around the case."],
+      ["", "Pell holds out the book. You wait until the full weight leaves your hands."],
+      ["", "Now, you say. She watches you sign."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 25654,
+        "starts": [0, 5435, 9639, 13135, 17213, 22124]
+      }
+    }
+  },
+  "chitin-prologue": {
+    "lines": [
+      ["", "You wake up tasting rain. A hundred mouths are open to it."],
+      ["", "Somewhere down in the warm beds a child has shut hers."],
+      ["", "You go looking for the sore tooth and find a pair of legs missing under her chin."],
+      ["", "You grow her another pair. She bites them off."],
+      ["", "Will you please get out of my room? You laugh."],
+      ["", "The other mothers wait for you to tell them what was funny."],
+      ["", "It's the first time you've heard a voice they couldn't hear."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 29182,
+        "starts": [0, 5680, 9794, 14811, 18246, 22269, 25433]
+      }
+    }
+  },
+  "chitin-01": {
+    "lines": [
+      ["", "There's a strip of bare stone where the surveyors scraped the valley clean."],
+      ["", "Your front pair limp all the way across it."],
+      ["", "As soon as their feet touch the green on the other side,"],
+      ["", "you can feel the bones knitting."],
+      ["", "The child has made a hollow just beyond the last living root."],
+      ["", "It hurts to get there. She's been there often enough to wear the entrance smooth."],
+      ["", "What shall I call you? She wants a name nobody else has tasted."],
+      ["", "She makes the sound of a spoon striking the bottom of a cup."],
+      ["", "Over the radio it comes out Tik."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 34750,
+        "starts": [0, 5019, 7977, 11032, 13649, 17792, 22990, 27675, 31552]
+      }
+    }
+  },
+  "chitin-visit-1": {
+    "lines": [
+      ["", "Everything rolls downhill in the nursery."],
+      ["", "When you see an egg rolling up, you follow it."],
+      ["", "A child on the far side of the wall has been playing with you through a hole."],
+      ["", "Pass him a spoon and he comes back with an armful."],
+      ["", "He'll let you keep his little mechanical moon if you like."],
+      ["", "Consider what he'll be sleeping in if you do."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 20800,
+        "starts": [0, 3354, 6699, 11219, 14262, 17547]
+      }
+    }
+  },
+  "chitin-02": {
+    "lines": [
+      ["", "Ever since the tram rang, the big Grazers have been walking toward the sea."],
+      ["", "Their young still expect supper."],
+      ["", "You bring the first Grazer home by feeding it a little of the field at a time."],
+      ["", "Behind you the little ones follow in its footprints,"],
+      ["", "testing the new green with their sore feet."],
+      ["", "As you pull the feed doors shut, Tik slips through."],
+      ["", "She's counting the hooks on the wall. Forty, she says."],
+      ["", "You ask her what used to hang there. She has already gone."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 30303,
+        "starts": [0, 5129, 7592, 12387, 15423, 18414, 22110, 26333]
+      }
+    }
+  },
+  "chitin-03": {
+    "lines": [
+      ["", "The machines from orbit are taking the crystal out from under the outer beds."],
+      ["", "You can feel each length of trail go dead as the harvesters cross it."],
+      ["", "You reach the last clutch too late. It's white."],
+      ["", "Inside one egg a tiny tooth is making the first crack in the shell."],
+      ["", "You feel the crack open, then feel it start again."],
+      ["", "You're going to feel it every morning for the rest of your life."],
+      ["", "Tik leans in and bites through a thread no thicker than a hair."],
+      ["", "For the first time you hear one of your children die only once."],
+      ["", "Long Mother asks you to bring Tik home."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 38324,
+        "starts": [0, 4742, 9463, 13649, 18503, 22154, 26073, 30482, 35425]
+      }
+    }
+  },
+  "chitin-04": {
+    "lines": [
+      ["", "Long Mother remembers what hung on the hooks."],
+      ["", "She takes you down through the old ventilation houses to the mine"],
+      ["", "where the first forty workers left their harnesses. One hood is still wet."],
+      ["", "Tik has been putting her head inside it while the rest of you sleep."],
+      ["", "Those forty miners survived a cave-in by sharing air through their filters."],
+      ["", "Spores grew down the wet hoses."],
+      ["", "By the time the rescue drill came through, all forty remembered the same sunrise,"],
+      ["", "right down to a little chip of white in the blue sky."],
+      ["", "Ever since, the Covenant has kept the promise they made in the dark."],
+      ["", "Anyone who finds a way out shares it."],
+      ["", "You put your head in the hood. For a moment you have human hands."],
+      ["", "You're paying out a strap, palm over palm, with something heavy on the end."],
+      ["", "Long Mother knows the hands. They belonged to Nim."],
+      ["", "The sunrise was hers, too. She'd seen it from the bottom of a swimming pool."],
+      ["", "The little white chip was a nick in the enamel of her goggles."],
+      ["", "She asks you to grow a body big enough to carry the memories of the whole Covenant"],
+      ["", "on one lift. Tik has learned how to close a mind up small."],
+      ["", "She can go in first and show the others."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 74119,
+        "starts": [
+          0, 3338, 6615, 12084, 15903, 20920, 23079, 28751, 32413, 36661, 39758, 43972, 49622, 52945, 58143, 62098,
+          66482, 71205
+        ]
+      }
+    }
+  },
+  "chitin-visit-2": {
+    "lines": [
+      ["", "The miners sent a letter to the sea asking it to leave their house where it was."],
+      ["", "The postman needs the address again."],
+      ["", "Try the three tastes they left on the washing line."],
+      ["", "Get the salt just right and you may hear from the pool."],
+      ["", "There's also a pond nearby whose oldest inhabitant"],
+      ["", "has been answering the sea's mail for sixty years."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 21221,
+        "starts": [0, 5493, 7708, 10767, 14322, 17426]
+      }
+    }
+  },
+  "chitin-05": {
+    "lines": [
+      ["", "You keep the feeding beds warm through three molts. By the third,"],
+      ["", "the skin your daughter sheds in her sleep is big enough to close a road."],
+      ["", "She sleeps with her left foot tucked under, the way you used to."],
+      ["", "Beside you Tik tries to curl her foot the same way."],
+      ["", "She takes hold of it with both hands. When the great body opens its eyes,"],
+      ["", "thousands of you ask it to remember the first sunrise. Where's Tik?"],
+      ["", "For an instant the child lets you feel what it would be like to climb inside"],
+      ["", "that mouth."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 34188,
+        "starts": [0, 4558, 9399, 13663, 17394, 22724, 28320, 32850]
+      }
+    }
+  },
+  "chitin-06": {
+    "lines": [
+      ["", "The nursery ceiling drops six inches."],
+      ["", "You rush out to drive the Ironbloom column back."],
+      ["", "A second whistle sounds across the water."],
+      ["", "The ceiling drops again, though the column hasn't moved."],
+      ["", "A camera comes on above the scale."],
+      ["", "Across the sea a small welding spider is standing on a test block,"],
+      ["", "waving both arms at you to get clear."],
+      ["", "You move the clutches to a patch of ground that stays still."],
+      ["", "Tik uses the marking arm to draw the shape of the pool for the spider."],
+      ["", "Then his cutters go to work."],
+      ["", "When the last root parts, you feel only the weight of the body you're in."],
+      ["", "You stay there a little longer than you need to."],
+      ["", "So this is what Tik meant by a room."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 44039,
+        "starts": [0, 3180, 6525, 9146, 13033, 15700, 20054, 22616, 26187, 30481, 32831, 37441, 40741]
+      }
+    }
+  },
+  "chitin-07": {
+    "lines": [
+      ["", "Long Mother has seen where the nursery comes in the order of departure."],
+      ["", "She bars the filter run."],
+      ["", "If you bring the Bell straight to her, she can still get all of you away"],
+      ["", "in one body. You make a second nest on the other side of the barrier."],
+      ["", "As soon as both nests can feed themselves, Tik bites through the link."],
+      ["", "She goes back to the memory in the harness."],
+      ["", "This time she can turn her head away from the sunrise even"],
+      ["", "while the rest of you are watching it."],
+      ["", "She tells the couriers where to find the stair. She keeps what Nim did afterward."],
+      ["", "We promised one another the way out, Long Mother says."],
+      ["", "I've just told you the way out."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 39753,
+        "starts": [0, 4634, 6533, 10375, 14895, 19596, 22308, 25562, 27732, 33336, 37269]
+      }
+    }
+  },
+  "chitin-visit-3": {
+    "lines": [
+      ["", "With the link down you have to cook for a guest without knowing what she likes."],
+      ["", "She sniffs at the orange peel and makes a small excavation in your best dish."],
+      ["", "Then a child on the far side of the wall taps his spoon against a cup."],
+      ["", "If you've kept the sound for her, she'll tell you whose grandmother she is,"],
+      ["", "and take the long way round to his front door."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 22324,
+        "starts": [0, 5105, 10529, 15185, 19222]
+      }
+    }
+  },
+  "chitin-08": {
+    "lines": [
+      ["", "Long Mother comes to the mine in the great body."],
+      ["", "She has put as much of herself into it as she can bear to lose."],
+      ["", "Across the flats she calls to you in the voice you knew before you had eyes."],
+      ["", "You get the workers through the side galleries and close them."],
+      ["", "The middle passage you leave open."],
+      ["", "Long Mother walks into the space Tik cut in the roots."],
+      ["", "For the first time in her life she's alone. Tik goes in after her."],
+      ["", "You can hear them talking all night. You can't make out the words."],
+      ["", "In the morning the wall is covered in pairs of little scratches."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 37151,
+        "starts": [0, 3886, 8315, 13347, 16813, 19163, 22870, 28249, 32633]
+      }
+    }
+  },
+  "chitin-09": {
+    "lines": [
+      ["", "At the first step with the Bell, a hundred mouths start to give the same order."],
+      ["", "At the second they bite down together."],
+      ["", "You get the carrier onto bare concrete. The mouths open."],
+      ["", "All these years you've fed the green so your children could walk on it."],
+      ["", "Now you turn the Grazers loose to eat a road through it."],
+      ["", "Long Mother brings her great body alongside to shelter the carrier."],
+      ["", "She's decided she'd like to see the sky with her own eyes."],
+      ["", "Tik closes the link. For the last few yards the only sound"],
+      ["", "in the mine is the patter of the carrier's own feet."],
+      ["", "Then a diesel engine starts up overhead."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 39744,
+        "starts": [0, 5268, 8175, 12578, 16895, 20913, 25273, 29035, 33224, 36558]
+      }
+    }
+  },
+  "aurelia-prologue": {
+    "lines": [
+      ["", "Your grandmother practiced the landing speech in the garden on Kite."],
+      ["", "She'd have you stand by the swing"],
+      ["", "and raise a hand whenever the wind carried her voice away."],
+      ["", "You wear her throat microphone now."],
+      ["", "When you speak into it you sound exactly like her."],
+      ["", "First Director Orris is watching your descent from orbit."],
+      ["", "Beside him, in the other half of the same gold face, is June."],
+      ["", "You made her out of the last spare memory in your office."],
+      ["", "You've been promising her a room with a view."],
+      ["", "The company sends the lectern down ahead of you."],
+      ["", "It lands in a foot of harbor mud and starts to play the hymn."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 40108,
+        "starts": [0, 4727, 6570, 10520, 13065, 17191, 21228, 25880, 29654, 32638, 35885]
+      }
+    }
+  },
+  "aurelia-01": {
+    "lines": [
+      ["", "What's that on the lens? June asks. You tilt your head back."],
+      ["", "More of it hits you. Rain, says Orris. Carry on."],
+      ["", "On the broken bridge a surveyor is trying to get his vehicle across open water"],
+      ["", "by following in the tracks of your hovering cars."],
+      ["", "By the time you get him and the rest of the shore party"],
+      ["", "to safety the harbor inspector has your order to open the gate."],
+      ["", "At 5:17 the water draws back. The Nine comes out."],
+      ["", "A line of green turns white behind it so fast you take it for foam."],
+      ["", "June takes a picture."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 36209,
+        "starts": [0, 4960, 9680, 14680, 17760, 20400, 24800, 29440, 34520]
+      }
+    }
+  },
+  "aurelia-visit-1": {
+    "lines": [
+      ["", "Four hot breakfasts have arrived"],
+      ["", "at a hotel whose guests left eighty-three years ago."],
+      ["", "The last plate belongs to a green chair."],
+      ["", "Under the felt June finds your grandmother's name. Bring the eggs in whole"],
+      ["", "and the attendant will show you a film of Gale teaching the chair to climb stairs."],
+      ["", "Spill the yolk and the cleaner brings you a blotter"],
+      ["", "with the impression of a second signature."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 24842,
+        "starts": [0, 2475, 6430, 9478, 14422, 19448, 22085]
+      }
+    }
+  },
+  "aurelia-02": {
+    "lines": [
+      ["", "The lights go out at the battery nursery."],
+      ["", "In the dark you can hear Fen, the gardener, running along the glasshouses,"],
+      ["", "shutting off the fountains to buy the seedlings another minute."],
+      ["", "Each one can hold a young mind from the stations."],
+      ["", "Up on Kite, children take turns wearing the same few faces."],
+      ["", "June asks how soon the first new bodies will be ready."],
+      ["", "Nine days, Fen says, if nobody turns my lights off again."],
+      ["", "The fleet has fuel to take a tray of samples home."],
+      ["", "You go out to find enough power to keep the whole nursery lit."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 35504,
+        "starts": [0, 3266, 7911, 11711, 15173, 19734, 23280, 27925, 31303]
+      }
+    }
+  },
+  "aurelia-03": {
+    "lines": [
+      ["", "The harvesters report the weight of crystal coming out of the valley every hour."],
+      ["", "June keeps asking if anyone's counting what's going the other way."],
+      ["", "At first she thought the little creatures carrying"],
+      ["", "bundles ahead of the convoy were planting something."],
+      ["", "She gets a camera close enough to see a foot come out of a bundle."],
+      ["", "There's enough salvage in the flooded yards"],
+      ["", "to let you call the harvesters off early."],
+      ["", "However far you let them go, June adds a second column to the company books."],
+      ["", "The first entry reads Passengers, number uncertain."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 33683,
+        "starts": [0, 5537, 9506, 12166, 15248, 19386, 21412, 24227, 28928]
+      }
+    }
+  },
+  "aurelia-04": {
+    "lines": [
+      ["", "Aurelia has bought exclusive use of a toll road."],
+      ["", "There is a town on it, proceeding at a comfortable thirty miles an hour."],
+      ["", "Orris wants the deed office taken intact."],
+      ["", "While the trailer's printer grinds through eighty-three years"],
+      ["", "of payments the last house in town slips over the free span."],
+      ["", "The town paid for the road. So did every household in it."],
+      ["", "At the foot of both contracts you find your grandmother's signature."],
+      ["", "You start to read the terms aloud."],
+      ["", "Halfway through the first clause June reaches over and turns the microphone off."],
+      ["", "Read that again, she says. I want to hear what you think."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 38460,
+        "starts": [0, 3851, 8331, 11451, 14571, 18998, 23238, 27531, 29891, 34611]
+      }
+    }
+  },
+  "aurelia-visit-2": {
+    "lines": [
+      ["", "June borrows the ceremonial limousine to pick up the stranded sweeper."],
+      ["", "The freight lift is too narrow for the brush,"],
+      ["", "so she gets two airport tractors to lay good hotel carpet across the grating."],
+      ["", "At the stop she discovers that the brush is too wide for a limousine, too."],
+      ["", "Does that window go down? Both windows do."],
+      ["", "If you go with her, the sweeper will know your voice at Pentad."],
+      ["", "If you have to leave, the attendant sees that a car goes out."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 30148,
+        "starts": [0, 5258, 7945, 13621, 18605, 22158, 26145]
+      }
+    }
+  },
+  "aurelia-05": {
+    "lines": [
+      ["", "Five trains are coming in. You have two safe platforms."],
+      ["", "Orris agrees to pay for the registered tenants."],
+      ["", "The others, he says, can take the next service."],
+      ["", "You send him a picture of the white closing over the rails behind the fifth train."],
+      ["", "By then you've filled the last executive luggage compartment with families."],
+      ["", "You need someone at the other end who can get them out."],
+      ["", "Orris meets the train with a screwdriver."],
+      ["", "He spends six hours taking the doors off their hinges."],
+      ["", "The bill for his labor arrives before you get to bed."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 34073,
+        "starts": [0, 4897, 7896, 11402, 16472, 20865, 24076, 26864, 30581]
+      }
+    }
+  },
+  "aurelia-06": {
+    "lines": [
+      ["", "June wants pictures of every district that could still go up the way Kite did."],
+      ["", "The claims department's cameras stop at the edge of company property."],
+      ["", "So you put up five cameras of your own."],
+      ["", "On the first pass you find a square of clean ground with a kitchen in the middle."],
+      ["", "On the second you find another kitchen twenty miles away."],
+      ["", "June enlarges the pictures until you can read the lettering on the screen doors."],
+      ["", "It's the same kitchen."],
+      ["", "By the time you catch up with her, the mayor of Sunday has lunch"],
+      ["", "on the table and eighty-three years of measurements under the linoleum."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 37974,
+        "starts": [0, 5830, 10138, 13479, 18315, 22623, 27634, 29568, 33129]
+      }
+    }
+  },
+  "aurelia-07": {
+    "lines": [
+      ["", "Orris works out the seating plan on the back of a menu."],
+      ["", "One safe lift will take the nursery and six hundred people."],
+      ["", "He tears the menu into little squares so you can see how the draw will work."],
+      ["", "When he draws a losing number himself,"],
+      ["", "he folds the ticket into a bird and puts it in his pocket."],
+      ["", "To give June a chance to present Sunday's plan,"],
+      ["", "you have to get the last section of the Spire up."],
+      ["", "Until then, the people of Helios can see the mayor's lips move."],
+      ["", "They can't hear a word. You win the vote. By invoking the evacuation contracts,"],
+      ["", "Orris puts the company in the hands of receivers."],
+      ["", "Halfway through your victory parade, the ships salute a new commander."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 45079,
+        "starts": [0, 3986, 8522, 13369, 15815, 19995, 23019, 26428, 30697, 36892, 40361]
+      }
+    }
+  },
+  "aurelia-visit-3": {
+    "lines": [
+      ["", "Two children on Kite bought the use of a single body, one by day and one by night."],
+      ["", "They've both made the last payment. They'd like to come downstairs together."],
+      ["", "Gale's chair offers its brass nameplate for a second face."],
+      ["", "Let it go and two small gold profiles appear in the window at dawn."],
+      ["", "Keep it and June stays up folding a visitor pass until the paper holds a smile."],
+      ["", "In the corridor outside, your officers have started taking off their own faces."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 30365,
+        "starts": [0, 6316, 10956, 15116, 19996, 25516]
+      }
+    }
+  },
+  "aurelia-08": {
+    "lines": [
+      ["", "The receivers are stripping the city of every cradle that could move the nursery."],
+      ["", "Your officers offer their gold faceplates to pay for one last flight."],
+      ["", "June offers her half, too. The first office you take gives you back your ships."],
+      ["", "In the second you find the order that opened the sea gate."],
+      ["", "There's your signature. Underneath it, Orris's."],
+      ["", "He has prepared two statements for you. One blames the harbor inspector."],
+      ["", "The other calls the white an act of nature."],
+      ["", "You put the order beside June's photograph and send both to every terminal"],
+      ["", "on Vesper. Will the weather be allowed to see the report?"],
+      ["", "That's the last thing you ever say in your grandmother's voice."],
+      ["", "A pilot calls in. He can't see the pier. You talk him down in a voice"],
+      ["", "so small he asks you to lean a little closer to the microphone."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 51824,
+        "starts": [0, 5089, 9444, 14806, 18556, 22104, 26861, 30329, 34603, 38715, 42586, 47303]
+      }
+    }
+  },
+  "aurelia-09": {
+    "lines": [
+      ["", "The road gives out beneath a Nomad truck just as your skimmer pulls level with it."],
+      ["", "You take the Bell across the water. Your crews have managed"],
+      ["", "to give you eleven seconds of shelter over the public pier."],
+      ["", "In the gold light you finally see what became of your lectern."],
+      ["", "The dockers have cut a little round hole in the front."],
+      ["", "A bird sticks its head out as you go by. You set the Bell down for the Striker."],
+      ["", "Orris calls on the private line. If it works, you can have my office."],
+      ["", "June answers before you can. It has no windows."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 36727,
+        "starts": [0, 5812, 9518, 13677, 18106, 21632, 27463, 32480]
+      }
+    }
+  },
+  "rustborn-prologue": {
+    "lines": [
+      ["", "Somewhere up the highway is the kitchen you grew up in."],
+      ["", "You can smell what's left of her bearings."],
+      ["", "Everybody calls her Sunday, same as the town. She could put breakfast"],
+      ["", "in sixty people and have the dishes done before the first hill."],
+      ["", "When the houses got together to elect a mayor,"],
+      ["", "nobody much fancied running against the cook."],
+      ["", "Last winter you sold the road out of the basin to pay for a new axle."],
+      ["", "Your partner, Aunt Coil, took her commission."],
+      ["", "The road company took the kitchen as security."],
+      ["", "The axle came in the wrong size. Sunday hasn't spoken to you since."],
+      ["", "This morning you found a dispatch slip under the wiper."],
+      ["", "Thirty-one kilos to collect at the public baths."],
+      ["", "You'd know the greasy ring Sunday's coffee cup leaves"],
+      ["", "on a piece of paper anywhere."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 48984,
+        "starts": [0, 4064, 6838, 11302, 15680, 18338, 21575, 25822, 28740, 31717, 37121, 40472, 43896, 46670]
+      }
+    }
+  },
+  "rustborn-01": {
+    "lines": [
+      ["", "You find Aunt Coil under a borrowed tow rig."],
+      ["", "All you can see of her is a pair of boots"],
+      ["", "and two little wheels sticking out from under the bumper."],
+      ["", "She's taken a second job to pay for the fuel to get you to the first."],
+      ["", "By the time you've towed a dead survey car out of the gully and caught up"],
+      ["", "with the Nine, there are four other outfits taking rubbings of your ticket."],
+      ["", "Down in the corner is a little bell."],
+      ["", "You've spent half your childhood scouring bacon grease out of the very same mark"],
+      ["", "on Sunday's best pan. Thirty-one kilos, says Coil."],
+      ["", "We'll put it on the front seat."],
+      ["", "Everybody says that the first time, says the driver."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 42892,
+        "starts": [0, 3998, 5986, 9896, 14870, 19119, 24317, 26758, 31865, 36882, 38826]
+      }
+    }
+  },
+  "rustborn-visit-1": {
+    "lines": [
+      ["", "The cement alligator at the animal park has swallowed the garage keys."],
+      ["", "The man who sold you the keys is standing beside it with a fresh set to sell."],
+      ["", "Get the jaws open wide enough and you'll find a mailbag full of keys to houses."],
+      ["", "Coil picks one out. She used to know how to get there through the backyards."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 20574,
+        "starts": [0, 5434, 10000, 15424]
+      }
+    }
+  },
+  "rustborn-02": {
+    "lines": [
+      ["", "You're down to selling the view."],
+      ["", "Three paying trucks through the scenic turnout ought to cover the toll bill"],
+      ["", "if the repo crew will leave you the sign."],
+      ["", "The first driver gets out to take a picture."],
+      ["", "Then he puts the camera down and asks how fast your town can go."],
+      ["", "From here you can see the white coming over the ridge."],
+      ["", "At this rate it'll catch the back end of Sunday just outside the city."],
+      ["", "An empty pie tin comes rolling down the line from the kitchen."],
+      ["", "In your family that means come home hungry."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 31436,
+        "starts": [0, 2600, 6488, 9380, 12243, 16522, 19626, 24085, 28093]
+      }
+    }
+  },
+  "rustborn-03": {
+    "lines": [
+      ["", "Coil said the scrapyard was abandoned."],
+      ["", "A little welding spider leans out of the weigh office to ask what you'd give him"],
+      ["", "for his legs. Ironbloom has come for half a mold."],
+      ["", "There's enough scrap in the river approach to make your weight without taking"],
+      ["", "the office apart, if you can get it out before the union closes the crossing."],
+      ["", "As they haul the mold past, you see a whole row of little bells around the rim."],
+      ["", "Sunday got her pans out of the rejects."],
+      ["", "She was working the job the night the Core disappeared."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 32340,
+        "starts": [0, 3324, 7753, 11912, 15573, 20771, 26285, 28997]
+      }
+    }
+  },
+  "rustborn-04": {
+    "lines": [
+      ["", "I said you could sell them a lane. They wanted the whole road, says Coil."],
+      ["", "I was brought up to listen to the customer."],
+      ["", "Aurelia is coming for the deed office. You let them have it."],
+      ["", "The printer takes so long to run off a copy of the contract"],
+      ["", "that you can get the whole town across the free span before anyone reads it."],
+      ["", "On the far bank the kitchen opens her door. You hit your head on the lintel."],
+      ["", "You'd forgotten how low it was. You know why I keep rolling?"],
+      ["", "Sunday asks. Repossession. That's why I roll fast."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 35414,
+        "starts": [0, 6126, 8702, 12725, 16432, 21313, 26330, 30579]
+      }
+    }
+  },
+  "rustborn-visit-2": {
+    "lines": [
+      ["", "A picture of the kitchen standing still would qualify her for the lower rate"],
+      ["", "on buildings. Coil hitches the photographer's backdrop to a tow rig"],
+      ["", "and gets it up to the speed of the house."],
+      ["", "On the back of the canvas somebody's painted the fence of the garden"],
+      ["", "where Sunday grew up."],
+      ["", "Turn it around and for the first time in years she slows down of her own accord."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 23752,
+        "starts": [0, 4860, 9878, 12454, 16070, 17878]
+      }
+    }
+  },
+  "rustborn-05": {
+    "lines": [
+      ["", "Sunday pulls up a corner of the linoleum."],
+      ["", "There's a survey of the old launch sites under it, worn thin right"],
+      ["", "where you used to sit and swing your heels."],
+      ["", "Every night for eighty-three years she's put a pencil"],
+      ["", "through a hole in the map and let the road shake it."],
+      ["", "She can show you where a truck going over a bump"],
+      ["", "in one town will rattle the cups in another."],
+      ["", "She can also show you the places where the cups stay put."],
+      ["", "While the bidders chase the convoy through the canyon,"],
+      ["", "you trace a square around Kite, the first neighborhood they sent into orbit."],
+      ["", "Right there, Sunday says. That's where the kitchen stood."],
+      ["", "You remember a fence. Where did the garden go? They got it by about six feet."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 46165,
+        "starts": [0, 3498, 7747, 10821, 14346, 17872, 20403, 23838, 27847, 30890, 36042, 40201]
+      }
+    }
+  },
+  "rustborn-06": {
+    "lines": [
+      ["", "You drive the kitchen around a launch square"],
+      ["", "while the school crosses a scale down in the valley."],
+      ["", "Sunday watches the tip of her pencil."],
+      ["", "If the school's weight comes through up here,"],
+      ["", "you'll have to move the whole town and try again."],
+      ["", "By lunch you've found three more places where the ground can move independently."],
+      ["", "A fleet officer appears at the screen door."],
+      ["", "She introduces herself as June and asks to borrow a pencil."],
+      ["", "She does the arithmetic on the back of a grocery list."],
+      ["", "With a switch at each stop and time to let the rings cool,"],
+      ["", "forty districts could take turns on the same road into orbit."],
+      ["", "And what'll you be charging for a ticket? asks Sunday."],
+      ["", "June turns the grocery list over. There's still room at the bottom."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 47256,
+        "starts": [0, 2781, 6397, 9200, 11550, 15076, 20228, 23121, 27551, 30926, 34692, 39032, 42828]
+      }
+    }
+  },
+  "rustborn-07": {
+    "lines": [
+      ["", "You cheer when the vote comes in."],
+      ["", "Then Glassbone posts the order of departure. Sunday is listed as freight."],
+      ["", "Somebody with a street address will have to sign for her."],
+      ["", "There's an old provision in the toll charter."],
+      ["", "Get a wheel on all five causeways at once"],
+      ["", "and the office has to recognize the road as a single street."],
+      ["", "You get the wheels in place. Coil comes back with the certificate."],
+      ["", "It cost her one coin, exactly what the road company paid in the first place."],
+      ["", "On the dash she's propped a brick against the switch that calls for a ride."],
+      ["", "Up on the ridge you can see the lamps coming on."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 38939,
+        "starts": [0, 2962, 8657, 11911, 14533, 17245, 21403, 25652, 30805, 35506]
+      }
+    }
+  },
+  "rustborn-visit-3": {
+    "lines": [
+      ["", "The postman has numbered the houses in the order they're traveling."],
+      ["", "Every time one overtakes another, he starts over."],
+      ["", "The first parcel is thirty years of back pay for a family changing a wheel."],
+      ["", "Follow the smell of burnt sugar and listen for the chain on their front steps."],
+      ["", "By the time you get back, Coil has gone. The white sheet"],
+      ["", "in the garage is rolled tight around the space where the axle used to be."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 27621,
+        "starts": [0, 4480, 8187, 13792, 18733, 22786]
+      }
+    }
+  },
+  "rustborn-08": {
+    "lines": [
+      ["", "You find Coil at the wheel of an empty school,"],
+      ["", "rolling downhill toward the company's money house."],
+      ["", "She means to settle the debt before everybody leaves town."],
+      ["", "You get her turned around and bring what's left of the tractors up to the mine."],
+      ["", "Tomorrow the school will have a passenger for every seat."],
+      ["", "Coil sends you to a locker for your half of the sale money."],
+      ["", "Inside is an axle. The right size, this time."],
+      ["", "You have to turn it over to see the maker's plate."],
+      ["", "It's hers. You carry her back to the kitchen."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 34238,
+        "starts": [0, 3595, 7120, 11008, 15618, 19867, 23573, 27732, 30715]
+      }
+    }
+  },
+  "rustborn-09": {
+    "lines": [
+      ["", "At the mouth of the mine a Mantis sets the Bell down."],
+      ["", "You lift it into the truck, right where Coil said it would go."],
+      ["", "The school is coming down for the mine crews. You're going up."],
+      ["", "Somebody's filled the only passing place with wrecks."],
+      ["", "You get the last one out just in time. As the empty school goes"],
+      ["", "by you can see the bell rope swinging the length of the aisle."],
+      ["", "At the foot of the canyon the sea takes the road."],
+      ["", "A gold skimmer pulls alongside for the handoff."],
+      ["", "Sunday catches sight of herself in its polished flank,"],
+      ["", "a little house going every bit as fast as the fleet."],
+      ["", "Bet you a tire, she says, that's the first time that thing's had curtains."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 43885,
+        "starts": [0, 4201, 8043, 12473, 16044, 20383, 24541, 27705, 31457, 34756, 38644]
+      }
+    }
+  },
+  "clinic": {
+    "lines": [
+      ["", "The test goes on until nearly morning."],
+      ["", "They put a test weight on each platform in turn,"],
+      ["", "with the other thirty-nine lamps burning."],
+      ["", "Sunday lays a ruler along the last pencil mark. Straight as you please."],
+      ["", "A station keeper calls Dispatch. Could she turn off her lamp?"],
+      ["", "It's shining in a patient's eyes across the street. Go ahead."],
+      ["", "A few minutes later she calls back. I've got the switch here in my hand."],
+      ["", "Where do I turn it off now? An inspector comes down with a weight."],
+      ["", "It registers at the clinic and nowhere else."],
+      ["", "Everything he knows how to test is working."],
+      ["", "In the end he hangs his coat over the light so the patient can sleep."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 42059,
+        "starts": [0, 3417, 6455, 9406, 14788, 18998, 23208, 27548, 31801, 34839, 37616]
+      },
+      "glassbone": {
+        "durationMs": 41532,
+        "starts": [0, 3370, 6527, 9289, 14447, 18506, 22564, 26877, 31105, 34233, 37108]
+      },
+      "chitin": {
+        "durationMs": 41497,
+        "starts": [0, 3170, 6213, 8865, 14229, 18357, 22606, 26975, 31194, 34267, 37070]
+      },
+      "aurelia": {
+        "durationMs": 42536,
+        "starts": [0, 3359, 6357, 9522, 14686, 18933, 23264, 27679, 32259, 35383, 38089]
+      },
+      "rustborn": {
+        "durationMs": 42589,
+        "starts": [0, 3414, 6582, 9574, 14679, 18904, 23260, 27793, 32193, 35186, 38208]
+      }
+    }
+  },
+  "twelve-days": {
+    "lines": [
+      ["", "Opening the sea gate has taken the weight of the harbor off a bed"],
+      ["", "of green crystal. Behind the tram, the bed is turning white."],
+      ["", "The last human on Vesper died nineteen years ago."],
+      ["", "The people who live here now grew up in the cabs of cranes"],
+      ["", "and the glass ribs of couriers, or in the warm green seams of the mines."],
+      ["", "Most of them draw their power from the ground."],
+      ["", "At a crossing by the water a signalman is waving traffic through."],
+      ["", "His arm has stuck halfway up."],
+      ["", "Over the radio you can hear him trying to finish the word clear."],
+      ["", "That's what happens when the white reaches a machine plugged into the ground."],
+      ["", "Whatever it was thinking at the time, it goes on thinking."],
+      ["", "The survey crews give it twelve days to reach Pentad."],
+      ["", "Every railway around the polar sea comes into Pentad."],
+      ["", "The five commands agree on one thing. Somewhere under the city is a machine"],
+      ["", "that can lift a piece of ground clean out of the path of the white."],
+      ["", "Each of them knows exactly which piece it ought to be."]
+    ],
+    "recordings": {
+      "world": {
+        "durationMs": 65424,
+        "starts": [
+          0, 4033, 9398, 13158, 16566, 22262, 25340, 29364, 31673, 36247, 40447, 44515, 48187, 52211, 57400, 61051
+        ]
+      }
+    }
+  },
+  "of-01-red-bathing-cap": {
+    "lines": [
+      ["", "The driver of the Number Nine was pulling out of the station"],
+      ["", "when it heard the banging."],
+      ["", "A boy in a yellow raincoat was running alongside the tram, slapping the windows."],
+      ["", "His mother caught him by the hood just before he ran out of platform."],
+      ["", "The tram went another thirty feet. Then it backed up."],
+      ["", "In those days the ships were still taking people off Vesper."],
+      ["", "The Nine ran down to the docks,"],
+      ["", "and on sailing days you were lucky to get a foot on the step."],
+      ["", "A man took one of his kitchen chairs down"],
+      ["", "from the luggage rack for the boy's mother."],
+      ["", "The boy found a seat up front with a red bathing cap on it."],
+      ["", "Is somebody sitting here?"],
+      ["Number Nine Driver", "A lady from the night shift."],
+      ["Number Nine Driver", "She got off back there to go swimming. Must've forgotten it."],
+      ["", "The driver hung the cap on the mirror for her."],
+      ["", "From the station it was a short walk down the steps to the baths."],
+      ["", "The tram had to go the long way around, and by the time it drew level"],
+      ["", "with the high windows of the pool, the driver could point her out."]
+    ],
+    "recordings": {
+      "world": {
+        "durationMs": 61518,
+        "starts": [
+          0, 3475, 5577, 11227, 15589, 20244, 23906, 26053, 29036, 32019, 34596, 38392, 40475, 42655, 45905, 49044,
+          53157, 56931
+        ]
+      }
+    }
+  },
+  "of-02-municipal-pool": {
+    "lines": [
+      ["Number Nine Driver", "There she is."],
+      ["", "The woman was standing at the end of the diving board."],
+      ["", "The boy pressed his nose to the glass. He wanted to see her jump."],
+      ["", "Out in the harbor a ship went up. The glass rattled against his teeth."],
+      ["", "A long wave rolled down the pool and broke against the tiles."],
+      ["", "By the time the water settled, the tram had gone around the bend."]
+    ],
+    "recordings": {
+      "world": {
+        "durationMs": 24845,
+        "starts": [0, 2040, 5640, 10694, 15861, 20536]
+      }
+    }
+  },
+  "of-03-second-circuit": {
+    "lines": [
+      ["", "Years later, on the night the last ship left, the sea came in through the tunnels."],
+      ["", "The Nine went down on that same bend."],
+      ["", "Up on the pier, the families who couldn't get aboard"],
+      ["", "stood watching the lights of the ship get smaller."],
+      ["", "A little girl turned around and waved at a passing bus."],
+      ["", "The humans who sailed away had left"],
+      ["", "the city's artificial intelligences behind."],
+      ["", "One of them saw her wave."],
+      ["", "Her name was May. She was the bus."],
+      ["", "The route number above her windshield went out."],
+      ["", "Two little amber lights looked down at the girl."],
+      ["", "The girl blinked. May blinked back."],
+      ["", "She took that family home."],
+      ["", "Then she came back for another."],
+      ["", "By morning, every bus in the depot was out on the road."],
+      ["", "The little girl grew up. May drove her children to school."],
+      ["", "All that time, the Number Nine lay under the harbor."],
+      ["", "Eighty-three years went by before anybody saw it again."],
+      ["", "This morning, at low tide, somebody opened the sea gate."],
+      ["", "The first thing the crew on the pier saw was"],
+      ["", "a pair of headlights coming up through the water."],
+      ["", "The driver brought the tram to a stop."],
+      ["", "Behind it, fifty feet down,"],
+      ["", "you could still make out the white stripes on the bottom of the pool."]
+    ],
+    "recordings": {
+      "world": {
+        "durationMs": 75086,
+        "starts": [
+          0, 6009, 8705, 11192, 14675, 18200, 19962, 23217, 25166, 27799, 31447, 34329, 37501, 39554, 41627, 45524,
+          49629, 53340, 56471, 61301, 63478, 66381, 68869, 70942
+        ]
+      }
+    }
+  },
+  "of-04-anyone-for-the-baths": {
+    "lines": [
+      ["", "The driver turned to the empty seats."],
+      ["Number Nine Driver", "Anyone for the baths?"],
+      ["", "The doors opened and half the harbor came out."],
+      ["", "For eighty-three years the ticket punch had been chewing its way"],
+      ["", "through a roll of damp paper. It was down to the cardboard"],
+      ["", "when the tram picked up the time from the station clock."],
+      ["", "Out came one freight ticket. The date on the ticket was tomorrow."]
+    ],
+    "recordings": {
+      "world": {
+        "durationMs": 24222,
+        "starts": [0, 3090, 4557, 8399, 12037, 15653, 19405]
+      }
+    }
+  },
+  "of-05-five-waiting-vehicles": {
+    "lines": [
+      ["", "By noon five armies had sent someone to copy it."],
+      ["", "They all knew the little mark punched beside the weight."],
+      ["", "They'd seen it in the old film of the day"],
+      ["", "a neighborhood called Kite went up into orbit."],
+      ["", "There was a girl on a swing in one of the front yards."],
+      ["", "She kept swinging all the way up."],
+      ["", "The machine that lifted Kite was the Singularity Core."],
+      ["", "The foundry stamped a little bell on its case."],
+      ["", "Before long, everybody just called it the Bell."],
+      ["", "That was the mark on the ticket. And beside it, in a row of tiny holes,"],
+      ["", "was the first stop on the missing Bell's way home."]
+    ],
+    "recordings": {
+      "world": {
+        "durationMs": 38535,
+        "starts": [0, 4385, 7920, 9990, 13260, 16480, 19410, 23140, 26265, 29585, 34765]
+      }
+    }
+  },
+  "of-06-intact-vesper-two-notes": {
+    "lines": [
+      ["", "Up above the harbor,"],
+      ["", "the sound of a tram bell carries a long way between the towers."],
+      ["", "The Nine rang twice."],
+      ["", "Somewhere under the sea, something rang back."]
+    ],
+    "recordings": {
+      "world": {
+        "durationMs": 12940,
+        "starts": [0, 1673, 5916, 9251],
+        "chime": 7611
+      }
+    }
+  },
+  "b1-01-ticket-booth": {
+    "lines": [
+      ["", "The night before the Nine surfaced."],
+      ["", "You can see the whole harbor from the top of Resonator Spire."],
+      ["", "The ride up costs a day's pay. That evening a salvager"],
+      ["", "with an orange cab is trying to get his passenger up for half price."],
+      ["Ticket seller", "Does he take up a seat?"],
+      ["Passenger", "I'm in the glove compartment."],
+      ["", "The ticket seller leans down to have a look."],
+      ["Ticket seller", "Well, you'll get an excellent view on the bends."]
+    ],
+    "recordings": {
+      "world": {
+        "durationMs": 26696,
+        "starts": [0, 3047, 6957, 10957, 15616, 17574, 19429, 22990]
+      }
+    }
+  },
+  "b1-02-first-resonator": {
+    "lines": [
+      ["", "They're still arguing when the first note sounds. Everybody in line stands up."],
+      ["", "The salvager lifts his passenger onto the roof of the cab"],
+      ["", "so he can see over their heads."],
+      ["Passenger", "What do I do?"],
+      ["Salvager", "You listen for the Bell."],
+      ["Passenger", "I thought we lost it."],
+      ["Salvager", "Well, it wouldn't be much of a job if we knew where it was."]
+    ],
+    "recordings": {
+      "world": {
+        "durationMs": 20819,
+        "starts": [0, 5964, 8983, 11577, 13247, 15139, 16969]
+      }
+    }
+  },
+  "b1-03-second-note-hum": {
+    "lines": [
+      ["", "Before the flood,"],
+      ["", "the towers used to play the first two notes of the departure chime."],
+      ["", "The machine down at the launch site played the third."],
+      ["", "Every evening for eighty-three years the towers have played their part."],
+      ["", "The second note dies away."],
+      ["", "The passenger waits until he's sure he won't be talking over anything."],
+      ["Passenger", "What's it sound like?"],
+      ["", "The salvager hums a note."],
+      ["", "A woman in line shakes her head and sings it a little higher."],
+      ["", "By the time the ticket seller joins"],
+      ["", "in, the passenger has half a dozen notes to choose from."]
+    ],
+    "recordings": {
+      "world": {
+        "durationMs": 34056,
+        "starts": [0, 1752, 5521, 8487, 13203, 15489, 19647, 21371, 23860, 27838, 29601]
+      }
+    }
+  },
+  "b1-04-dawn-ticket-disk": {
+    "lines": [
+      ["", "At dawn, down on the ramp, a little circle of ticket paper falls"],
+      ["", "through a hole in the floor of the Number Nine."]
+    ],
+    "recordings": {
+      "world": {
+        "durationMs": 8264,
+        "starts": [0, 5007]
+      }
+    }
+  },
+  "b2-01-closed-section": {
+    "lines": [
+      ["", "For thirty years there was one promise the five commands kept even"],
+      ["", "when they were fighting."],
+      ["", "If you stood under a white lamp at a stop, somebody would come for you."],
+      ["", "The day the Nine came up, Aurelia stopped guaranteeing the fares."],
+      ["", "Tonight a call comes in from a viaduct at the far end of town."],
+      ["", "The caller is a street sweeper."],
+      ["", "It wants to know if the timetable on the post is still good."],
+      ["Sweeper", "It says every twenty minutes."],
+      ["Dispatch", "You're calling from a closed section."],
+      ["Sweeper", "Where's the open section?"]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 34238,
+        "starts": [0, 4752, 6379, 11351, 16595, 20663, 22953, 26808, 29518, 31828]
+      },
+      "glassbone": {
+        "durationMs": 34097,
+        "starts": [0, 4832, 6403, 11436, 16179, 20456, 22725, 26667, 29377, 31687]
+      },
+      "chitin": {
+        "durationMs": 32953,
+        "starts": [0, 4687, 6179, 10759, 15400, 19649, 21818, 25523, 28233, 30543]
+      },
+      "aurelia": {
+        "durationMs": 34833,
+        "starts": [0, 5133, 6938, 11878, 16671, 21168, 23536, 27403, 30113, 32423]
+      },
+      "rustborn": {
+        "durationMs": 34606,
+        "starts": [0, 5030, 6657, 11629, 16511, 20940, 23200, 27176, 29886, 32196]
+      }
+    }
+  },
+  "b2-02-nine-floors-overhead": {
+    "lines": [
+      ["", "Dispatch finds a medicine route that passes within a few yards of the stop."],
+      ["", "She's about to give the sweeper directions"],
+      ["", "when she notices the little number beside the crossing."],
+      ["", "She turns the map on its side. The couriers go by nine floors up."],
+      ["Dispatch", "Can you get up stairs?"],
+      ["Sweeper", "Going down's all right."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 20646,
+        "starts": [0, 5145, 7282, 10771, 16018, 18461]
+      },
+      "glassbone": {
+        "durationMs": 20547,
+        "starts": [0, 5171, 7381, 10883, 15919, 18362]
+      },
+      "chitin": {
+        "durationMs": 20489,
+        "starts": [0, 5106, 7275, 10741, 15861, 18304]
+      },
+      "aurelia": {
+        "durationMs": 20900,
+        "starts": [0, 5293, 7487, 11085, 16273, 18716]
+      },
+      "rustborn": {
+        "durationMs": 20949,
+        "starts": [0, 5312, 7581, 11071, 16321, 18764]
+      }
+    }
+  },
+  "b2-03-circuit-active-command-ironbloom": {
+    "lines": [
+      ["", "She puts the call through to you."],
+      ["", "By the time the other four offices have picked up,"],
+      ["", "somebody has found a picture of the stop."],
+      ["", "The sweeper has been keeping one small rectangle of pavement spotless."],
+      ["", "Its brush is down to a few stiff wires."],
+      ["Ironbloom", "We're still paying for the light. Who's supposed to be driving?"]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 20299,
+        "starts": [0, 2480, 5335, 8100, 13006, 16489]
+      }
+    }
+  },
+  "b2-04-circuit-recording-ironbloom": {
+    "lines": [
+      ["", "One by one, the other lines come in."],
+      ["Rustborn", "I can get a truck under there if the road company'll take a check."],
+      ["Aurelia", "If anyone's thinking of writing a check,"],
+      ["Aurelia", "we've still got the last one the Nomads gave us."],
+      ["Chitin", "There's a way through from below. How much of that brush comes off?"],
+      ["Glassbone", "How long has it been waiting?"],
+      ["Dispatch", "Since the first night."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 20846,
+        "starts": [0, 3716, 7306, 9526, 12333, 16563, 18713]
+      }
+    }
+  },
+  "b2-03-circuit-active-command-glassbone": {
+    "lines": [
+      ["", "She puts the call through to you."],
+      ["", "By the time the other four offices have picked up,"],
+      ["", "somebody has found a picture of the stop."],
+      ["", "The sweeper has been keeping one small rectangle of pavement spotless."],
+      ["", "Its brush is down to a few stiff wires."],
+      ["Glassbone", "How long has it been waiting?"]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 18612,
+        "starts": [0, 2538, 5428, 8070, 12860, 16282]
+      }
+    }
+  },
+  "b2-04-circuit-recording-glassbone": {
+    "lines": [
+      ["", "One by one, the other lines come in."],
+      ["Ironbloom", "We're still paying for the light. Who's supposed to be driving?"],
+      ["Rustborn", "I can get a truck under there if the road company'll take a check."],
+      ["Aurelia", "If anyone's thinking of writing a check,"],
+      ["Aurelia", "we've still got the last one the Nomads gave us."],
+      ["Chitin", "There's a way through from below. How much of that brush comes off?"],
+      ["Dispatch", "Since the first night."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 22296,
+        "starts": [0, 3687, 7316, 10906, 13126, 15933, 20163]
+      }
+    }
+  },
+  "b2-03-circuit-active-command-chitin": {
+    "lines": [
+      ["", "She puts the call through to you."],
+      ["", "By the time the other four offices have picked up,"],
+      ["", "somebody has found a picture of the stop."],
+      ["", "The sweeper has been keeping one small rectangle of pavement spotless."],
+      ["", "Its brush is down to a few stiff wires."],
+      ["Chitin", "There's a way through from below. How much of that brush comes off?"]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 20212,
+        "starts": [0, 2425, 5228, 7759, 12595, 15802]
+      }
+    }
+  },
+  "b2-04-circuit-recording-chitin": {
+    "lines": [
+      ["", "One by one, the other lines come in."],
+      ["Ironbloom", "We're still paying for the light. Who's supposed to be driving?"],
+      ["Rustborn", "I can get a truck under there if the road company'll take a check."],
+      ["Aurelia", "If anyone's thinking of writing a check,"],
+      ["Aurelia", "we've still got the last one the Nomads gave us."],
+      ["Glassbone", "How long has it been waiting?"],
+      ["Dispatch", "Since the first night."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 19963,
+        "starts": [0, 3434, 7063, 10653, 12873, 15680, 17830]
+      }
+    }
+  },
+  "b2-03-circuit-active-command-aurelia": {
+    "lines": [
+      ["", "She puts the call through to you."],
+      ["", "By the time the other four offices have picked up,"],
+      ["", "somebody has found a picture of the stop."],
+      ["", "The sweeper has been keeping one small rectangle of pavement spotless."],
+      ["", "Its brush is down to a few stiff wires."],
+      ["Aurelia", "If anyone's thinking of writing a check,"],
+      ["Aurelia", "we've still got the last one the Nomads gave us."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 21874,
+        "starts": [0, 2647, 5567, 8402, 13255, 16667, 18887]
+      }
+    }
+  },
+  "b2-04-circuit-recording-aurelia": {
+    "lines": [
+      ["", "One by one, the other lines come in."],
+      ["Ironbloom", "We're still paying for the light. Who's supposed to be driving?"],
+      ["Rustborn", "I can get a truck under there if the road company'll take a check."],
+      ["Chitin", "There's a way through from below. How much of that brush comes off?"],
+      ["Glassbone", "How long has it been waiting?"],
+      ["Dispatch", "Since the first night."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 19274,
+        "starts": [0, 3542, 7171, 10761, 14991, 17141]
+      }
+    }
+  },
+  "b2-03-circuit-active-command-rustborn": {
+    "lines": [
+      ["", "She puts the call through to you."],
+      ["", "By the time the other four offices have picked up,"],
+      ["", "somebody has found a picture of the stop."],
+      ["", "The sweeper has been keeping one small rectangle of pavement spotless."],
+      ["", "Its brush is down to a few stiff wires."],
+      ["Rustborn", "I can get a truck under there if the road company'll take a check."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 20446,
+        "starts": [0, 2620, 5517, 8326, 13373, 16676]
+      }
+    }
+  },
+  "b2-04-circuit-recording-rustborn": {
+    "lines": [
+      ["", "One by one, the other lines come in."],
+      ["Ironbloom", "We're still paying for the light. Who's supposed to be driving?"],
+      ["Aurelia", "If anyone's thinking of writing a check,"],
+      ["Aurelia", "we've still got the last one the Nomads gave us."],
+      ["Chitin", "There's a way through from below. How much of that brush comes off?"],
+      ["Glassbone", "How long has it been waiting?"],
+      ["Dispatch", "Since the first night."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 20977,
+        "starts": [0, 3807, 7437, 9657, 12464, 16694, 18844]
+      }
+    }
+  },
+  "b2-05-june-stop-number": {
+    "lines": [
+      ["", "On the monitor the sweeper goes over the same little square again."],
+      ["", "Two Aurelia officers are following the call through a single gold faceplate."],
+      ["", "June leans close to the microphone."],
+      ["June", "Could you leave the brush behind? Just till we get you home?"],
+      ["Sweeper", "Could you leave your face?"],
+      ["", "June glances sideways."],
+      ["", "First Director Orris has fallen asleep in the other half of it."],
+      ["June", "Give me the stop number."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 25857,
+        "starts": [0, 4476, 9036, 11486, 15611, 17739, 19823, 23793]
+      },
+      "glassbone": {
+        "durationMs": 26384,
+        "starts": [0, 4646, 9446, 11896, 16022, 18150, 20350, 24320]
+      },
+      "chitin": {
+        "durationMs": 25427,
+        "starts": [0, 4456, 9016, 11386, 15511, 17639, 19712, 23363]
+      },
+      "aurelia": {
+        "durationMs": 26629,
+        "starts": [0, 4704, 9584, 12113, 16238, 18366, 20675, 24565]
+      },
+      "rustborn": {
+        "durationMs": 26227,
+        "starts": [0, 4490, 9210, 11580, 15705, 17834, 20034, 24164]
+      }
+    }
+  },
+  "b3-01-opening-exchange": {
+    "lines": [
+      ["", "First Director Orris has brought a seating plan to the assembly."],
+      ["", "To make room for the mayor of Sunday they've had to open the freight doors."],
+      ["", "The mayor is a kitchen on wheels."],
+      ["", "On Orris's plan there's one piece of ground safe to lift."],
+      ["", "It's just big enough for the battery nursery"],
+      ["", "that grows new bodies for the children on the stations."],
+      ["", "Around the edges he can seat six hundred people,"],
+      ["", "provided he can get an honest count."],
+      ["Orris", "Madam Mayor, how many people live in Sunday?"],
+      ["Sunday", "In winter or in summer?"],
+      ["Orris", "Today."],
+      ["Sunday", "Well, there's a fellow asleep in the washhouse. He got on at the harbor."],
+      ["Sunday", "I haven't had the heart to ask if he's staying."],
+      ["Orris", "I have places for six hundred. Tell me how many you want."],
+      ["Sunday", "I'd like you to come down here a minute."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 49284,
+        "starts": [0, 4680, 9140, 12092, 16160, 18601, 22036, 25562, 27820, 31216, 33686, 34956, 39854, 42924, 46594]
+      },
+      "glassbone": {
+        "durationMs": 49191,
+        "starts": [0, 4575, 9127, 11881, 16056, 18492, 21884, 25451, 27727, 31123, 33593, 34863, 39761, 42831, 46501]
+      },
+      "chitin": {
+        "durationMs": 48357,
+        "starts": [0, 4326, 8574, 11196, 15143, 17584, 21079, 24364, 26893, 30289, 32759, 34029, 38927, 41997, 45667]
+      },
+      "aurelia": {
+        "durationMs": 49774,
+        "starts": [0, 4738, 9278, 11997, 16030, 18718, 22214, 25888, 28310, 31705, 34175, 35445, 40343, 43413, 47083]
+      },
+      "rustborn": {
+        "durationMs": 49826,
+        "starts": [0, 4770, 9321, 12092, 16341, 18963, 22579, 26104, 28362, 31758, 34228, 35498, 40396, 43466, 47136]
+      }
+    }
+  },
+  "b3-01-opening-exchange-break": {
+    "lines": [
+      ["", "First Director Orris has brought a seating plan to the assembly."],
+      ["", "To make room for the mayor of Sunday they've had to open the freight doors."],
+      ["", "The mayor is a kitchen on wheels."],
+      ["", "On Orris's plan there's one piece of ground safe to lift."],
+      ["", "It's just big enough for the battery nursery"],
+      ["", "that grows new bodies for the children on the stations."],
+      ["", "Around the edges he can seat six hundred people,"],
+      ["", "provided he can get an honest count."],
+      ["Orris", "Madam Mayor, how many people live in Sunday?"],
+      ["Sunday", "In winter or in summer?"],
+      ["Orris", "Today."],
+      ["Sunday", "Well, there's a fellow asleep in the washhouse. He got on at the harbor."],
+      ["Sunday", "I haven't had the heart to ask if he's staying."],
+      ["Orris", "I have places for six hundred. Tell me how many you want."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 47263,
+        "starts": [0, 4738, 9278, 11997, 16030, 18718, 22214, 25888, 28310, 31705, 34175, 35445, 40343, 43413]
+      }
+    }
+  },
+  "b3-02-aurelia-signal-break": {
+    "lines": [
+      ["", "The mayor leans forward. Her mouth moves."],
+      ["", "Across Helios, every receiver goes quiet."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 7395,
+        "starts": [0, 3826]
+      }
+    }
+  },
+  "b3-02-aurelia-spire-restored": {
+    "lines": [
+      ["", "High above Helios, the last section of the Spire locks into place."],
+      ["", "The mayor's voice comes through."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 7636,
+        "starts": [0, 5426]
+      }
+    }
+  },
+  "b3-03-baths-testimony": {
+    "lines": [
+      ["", "While Orris makes his way down from the platform,"],
+      ["", "June puts yesterday's testimony up on the wall."],
+      ["", "There used to be a red bathing cap hanging from the mirror of the Number Nine."],
+      ["", "In the film behind June you can see the woman who left it there,"],
+      ["", "poised at the end of the diving board. Her name was Nim."],
+      ["", "She used to swim after the night shift at the mine."],
+      ["", "By the last night of the evacuation she was working for Ila Sen,"],
+      ["", "the engineer who put Kite into orbit."],
+      ["", "What Ila had learned at Kite was how to tell the Bell where to stop."],
+      ["", "You dug a ditch around the streets you wanted to lift."],
+      ["", "Then somebody went down on hands and knees and cut every last green root"],
+      ["", "that crossed it. The night the ships left early,"],
+      ["", "the drivers kept bringing families to an empty dock."],
+      ["", "Ila got on the public address system."],
+      ["Ila", "If they've turned you away, go to the baths."],
+      ["Ila", "Bring your animals in with you. We'll take the whole district up."],
+      ["Clerk", "Mrs. Sen, what district do I put on the form?"],
+      ["Ila", "Oh, put Last District. They'll know."],
+      ["", "Six thousand people were on the tiles when Nim found a live root across the ditch."],
+      ["", "The other end was holding up a freight depot on another island."],
+      ["", "Start the lift and the Bell would try to take both,"],
+      ["", "along with whatever lay between."],
+      ["", "Ila asked for an hour. The order came back to launch."],
+      ["", "So Nim lowered the Bell into the diving well and Ila threw the pumps into reverse."],
+      ["", "Seawater knocked out the launch desk."],
+      ["", "The families climbed through the high windows onto the roofs of the trams."],
+      ["", "Pell was standing at the deep end with a delivery book in her hand."],
+      ["", "The men coming for the Bell would go wherever her receipt sent them."],
+      ["", "She wrote down the hospital."],
+      ["", "For eighty-three years she thought she'd watched Nim drown."],
+      ["", "Now, on the wall of the assembly, the film slows down."],
+      ["", "The bottom of the diving well slides sideways."],
+      ["", "It was a freight lift. Nim got out through the quarry changing rooms."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 122308,
+        "starts": [
+          0, 3659, 7253, 11773, 15954, 20270, 23208, 27615, 30576, 35005, 38260, 42712, 46260, 49763, 52383, 55003,
+          58493, 61917, 64787, 70473, 74204, 77077, 79592, 83513, 89530, 91983, 96281, 99824, 103283, 105946, 109950,
+          114395, 117581
+        ]
+      },
+      "glassbone": {
+        "durationMs": 122740,
+        "starts": [
+          0, 3643, 7191, 11869, 15914, 20367, 23214, 27802, 30876, 35463, 38853, 43419, 46989, 50673, 53428, 56048,
+          59539, 62962, 65832, 71751, 75494, 78357, 80689, 84462, 90394, 92787, 97041, 100600, 104066, 106705, 110591,
+          115009, 118077
+        ]
+      },
+      "chitin": {
+        "durationMs": 120821,
+        "starts": [
+          0, 3372, 6717, 11305, 15192, 19260, 22074, 26707, 29509, 33803, 36967, 41691, 44968, 48425, 51147, 53767,
+          57257, 60681, 63551, 69144, 72914, 75752, 78192, 81773, 87872, 90378, 94747, 98472, 102397, 103817, 108119,
+          112843, 116125
+        ]
+      },
+      "aurelia": {
+        "durationMs": 125372,
+        "starts": [
+          0, 3476, 7544, 12244, 16290, 20561, 23511, 28189, 31421, 36370, 39941, 44483, 48303, 51851, 54776, 57396,
+          60886, 64310, 67180, 73065, 76804, 79629, 81988, 85748, 92057, 94649, 99238, 102977, 106535, 109170, 112994,
+          117455, 120727
+        ]
+      },
+      "rustborn": {
+        "durationMs": 124121,
+        "starts": [
+          0, 3719, 7267, 11946, 16149, 20421, 23449, 28037, 31178, 35698, 39020, 43518, 47156, 50614, 53437, 56057,
+          59548, 62971, 65841, 71703, 75538, 78351, 80886, 84775, 90997, 93426, 97879, 101543, 105144, 107914, 111686,
+          116267, 119548
+        ]
+      }
+    }
+  },
+  "b3-04-porcelain-switch": {
+    "lines": [
+      ["", "When the lights come up,"],
+      ["", "Orris is standing in Sunday's kitchen looking at a map drawn on the floor."],
+      ["", "There's a pencil balanced on Helios and another on Triad."],
+      ["Sunday", "Set your heel on Helios. That's right. Now tap."],
+      ["", "The pencil at his foot jumps. The one at Triad stays put."],
+      ["", "Sunday turns a porcelain switch."],
+      ["Sunday", "Again."],
+      ["", "This time both pencils jump. Orris bends down for a closer look."],
+      ["Orris", "How old is that switch?"],
+      ["Sunday", "Older than you. Younger than me."],
+      ["", "She turns it back. Now he can move Helios on its own."],
+      ["", "He tries it three times before he looks up."],
+      ["June", "We've found forty places where we can still do that."],
+      ["June", "Open one line, lift a district, close it."],
+      ["June", "Give the rings a minute. Open the next."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 52299,
+        "starts": [0, 1882, 6553, 10840, 15790, 20435, 23044, 24390, 29731, 32004, 35594, 40072, 43329, 46709, 49689]
+      },
+      "glassbone": {
+        "durationMs": 52234,
+        "starts": [0, 1858, 6641, 10730, 15680, 20398, 23168, 24514, 29783, 32056, 35646, 40104, 43264, 46644, 49624]
+      },
+      "chitin": {
+        "durationMs": 51362,
+        "starts": [0, 1798, 6364, 10753, 15703, 20063, 22593, 23939, 28855, 31128, 34763, 39199, 42402, 45782, 48762]
+      },
+      "aurelia": {
+        "durationMs": 53046,
+        "starts": [0, 1970, 6827, 11003, 15953, 20985, 23754, 25100, 30390, 32663, 36253, 40840, 44076, 47456, 50436]
+      },
+      "rustborn": {
+        "durationMs": 52413,
+        "starts": [0, 1792, 6597, 10993, 15943, 20463, 23073, 24419, 29789, 32062, 35652, 40132, 43443, 46823, 49803]
+      }
+    }
+  },
+  "b3-05-ticket-601-vote": {
+    "lines": [
+      ["Orris", "Can you swear to forty of them?"],
+      ["Sunday", "No."],
+      ["Sunday", "Can you look me in the eye and tell me what you'll do with ticket"],
+      ["Sunday", "six hundred and one?"],
+      ["", "He takes a little folded bird from his pocket"],
+      ["", "and smooths it flat against the doorframe."],
+      ["", "His own number is on the wrong side of six hundred."],
+      ["Orris", "I was going to sit down with whoever had it."],
+      ["Orris", "I thought it might help if somebody stayed."],
+      ["", "Sunday pulls out a chair for him."],
+      ["", "They sit together while the assembly votes to run the line."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 29999,
+        "starts": [0, 2673, 3913, 7105, 8743, 11685, 14623, 18237, 21377, 23747, 26204]
+      },
+      "glassbone": {
+        "durationMs": 30578,
+        "starts": [0, 2673, 3913, 7105, 8743, 11777, 14899, 18470, 21610, 23980, 26602]
+      },
+      "chitin": {
+        "durationMs": 29632,
+        "starts": [0, 2673, 3913, 7105, 8743, 11600, 14583, 17881, 21021, 23391, 25747]
+      },
+      "aurelia": {
+        "durationMs": 30898,
+        "starts": [0, 2673, 3913, 7105, 8743, 11887, 15315, 18697, 21837, 24207, 26937]
+      },
+      "rustborn": {
+        "durationMs": 30545,
+        "starts": [0, 2673, 3913, 7105, 8743, 11669, 14954, 18538, 21678, 24048, 26570]
+      }
+    }
+  },
+  "b3-06-very-big-car": {
+    "lines": [
+      ["", "On his way out, Orris has to step around a street sweeper working"],
+      ["", "a narrow stripe up the carpet. He stops. He knows that brush."],
+      ["Orris", "How on earth did you get here?"],
+      ["Sweeper", "Somebody sent a very big car."],
+      ["", "Outside, the rear window of the Directorate limousine is scratched"],
+      ["", "from end to end."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 20324,
+        "starts": [0, 4159, 9445, 11965, 14737, 18514]
+      },
+      "glassbone": {
+        "durationMs": 20457,
+        "starts": [0, 4150, 9400, 11919, 14691, 18727]
+      },
+      "chitin": {
+        "durationMs": 20158,
+        "starts": [0, 4125, 9355, 11874, 14647, 18469]
+      },
+      "aurelia": {
+        "durationMs": 20850,
+        "starts": [0, 4384, 9633, 12152, 14924, 19041]
+      },
+      "rustborn": {
+        "durationMs": 20823,
+        "starts": [0, 4398, 9532, 12051, 14824, 18934]
+      }
+    }
+  },
+  "b3-06-very-big-car-june": {
+    "lines": [
+      ["", "On his way out, Orris has to step around a street sweeper working"],
+      ["", "a narrow stripe up the carpet. He stops. He knows that brush."],
+      ["Orris", "How on earth did you get here?"],
+      ["Sweeper", "Somebody sent a very big car."],
+      ["", "Outside, the rear window of the Directorate limousine is scratched"],
+      ["", "from end to end."],
+      ["Sweeper", "Morning, Director. Hang on a second. I'll clear you a way through."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 25140,
+        "starts": [0, 4384, 9633, 12152, 14924, 19041, 20850]
+      }
+    }
+  },
+  "last-mile": {
+    "lines": [
+      ["", "At 4:10 Pell watches the Bell leave the changing rooms."],
+      ["", "On the city map a street appears"],
+      ["", "that half the couriers have spent their lives trying to find."],
+      ["", "Nine minutes later the voices in the mine fall silent"],
+      ["", "as the Mantis takes the case."],
+      ["", "The school passes the truck on the way down for the miners."],
+      ["", "At the water's edge a gold skimmer draws alongside."],
+      ["", "For eleven seconds the pier shines bright enough for the workers"],
+      ["", "at the west gate to see the handoff. The gate comes down across the gap."],
+      ["", "A Striker no bigger than a dog runs over it with the Bell on its back."],
+      ["", "At 5:02 it stops at the white line outside the Yard."],
+      ["", "Five commanders have agreed that whoever's on watch gets to give the order."],
+      ["", "That's you. A familiar voice comes over the freight channel."],
+      ["Driver", "I've got a fare for the inspection shop."],
+      ["Yard", "Weight?"],
+      ["Driver", "Thirty-one kilos, with the case."],
+      ["Yard", "That's a relief. Somebody's written six thousand tons on here."],
+      ["", "The driver laughs. On the night of the flood,"],
+      ["", "Nim paid for a freight transfer to the dry shop at Pentad."],
+      ["", "The ticket was good the day after service resumed. The Nine was"],
+      ["", "on its way to collect her freight when the water caught it on the bend."],
+      ["", "All these years, the driver's been trying to finish the trip."],
+      ["", "On the Striker's open tray lies a little round disk of ticket paper."],
+      ["", "Behind the Striker, the street lamps come on in daylight,"],
+      ["", "one at a time, all the way up the hill. The Yard is ready when you are."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 95035,
+        "starts": [
+          0, 4889, 6910, 10865, 14292, 16665, 20209, 24164, 27737, 32658, 37315, 41621, 45927, 50156, 52583, 53768,
+          56439, 61087, 64753, 68912, 72754, 76867, 81251, 86088, 89613
+        ]
+      },
+      "glassbone": {
+        "durationMs": 95146,
+        "starts": [
+          0, 4970, 6918, 10986, 14274, 16641, 20073, 23882, 27517, 32450, 36951, 41019, 45260, 49518, 51946, 53131,
+          55802, 60449, 64185, 68366, 72413, 76683, 80997, 86156, 89536
+        ]
+      },
+      "chitin": {
+        "durationMs": 93630,
+        "starts": [
+          0, 4407, 6486, 10599, 13808, 16249, 19805, 23662, 27233, 32250, 36860, 41019, 45479, 49605, 52032, 53217,
+          55888, 60536, 63981, 67913, 71710, 75778, 80072, 84863, 88298
+        ]
+      },
+      "aurelia": {
+        "durationMs": 97130,
+        "starts": [
+          0, 4992, 7132, 11195, 14602, 16961, 20543, 24329, 28056, 32948, 37870, 42121, 46344, 50695, 53123, 54307,
+          56979, 61626, 65468, 69672, 73920, 78257, 82729, 87916, 91628
+        ]
+      },
+      "rustborn": {
+        "durationMs": 95654,
+        "starts": [
+          0, 4770, 6849, 11098, 14443, 16824, 20409, 24327, 27867, 32794, 37435, 41472, 45812, 49878, 52305, 53490,
+          56161, 60809, 64559, 68989, 72966, 77396, 81373, 86345, 89961
+        ]
+      }
+    }
+  },
+  "yard-1": {
+    "lines": [
+      ["", "The Striker crosses the paint. The rings settle into the stand."],
+      ["", "Every light in the Yard goes out except the little one over the lathe."],
+      ["", "The machinist draws his hands back."],
+      ["", "The part he was going to spend the morning turning is finished."],
+      ["", "On the shop floor a half-built vehicle gets up on its wheels."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 19967,
+        "starts": [0, 4957, 9265, 11763, 15640]
+      },
+      "glassbone": {
+        "durationMs": 19957,
+        "starts": [0, 5187, 9427, 11987, 15747]
+      },
+      "chitin": {
+        "durationMs": 19820,
+        "starts": [0, 4958, 9246, 11766, 15480]
+      },
+      "aurelia": {
+        "durationMs": 20281,
+        "starts": [0, 5351, 9751, 12391, 16151]
+      },
+      "rustborn": {
+        "durationMs": 20203,
+        "starts": [0, 5258, 9578, 12122, 15916]
+      }
+    }
+  },
+  "yard-2": {
+    "lines": [
+      ["", "The clerk puts a line through the first name on the list."],
+      ["Clerk", "Helios away. Next, Triad."],
+      ["Triad", "We're up already."],
+      ["Clerk", "Can you put somebody on who can see the street?"],
+      ["Triad", "I can see underneath it."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 13774,
+        "starts": [0, 4162, 6872, 8782, 11540]
+      },
+      "glassbone": {
+        "durationMs": 14239,
+        "starts": [0, 4627, 7337, 9247, 12005]
+      },
+      "chitin": {
+        "durationMs": 13565,
+        "starts": [0, 3953, 6663, 8573, 11332]
+      },
+      "aurelia": {
+        "durationMs": 14138,
+        "starts": [0, 4526, 7236, 9146, 11904]
+      },
+      "rustborn": {
+        "durationMs": 14081,
+        "starts": [0, 4469, 7179, 9089, 11848]
+      }
+    }
+  },
+  "yard-3": {
+    "lines": [
+      ["", "Across the canal the laundromat lifts out of the row."],
+      ["", "For a second it seems to hang there."],
+      ["", "Then you see your street in the plate glass, going up faster."],
+      ["", "At the clinic, daylight burns a round hole through the inspector's coat."],
+      ["", "The lamp is still on the ground. The clinic has gone."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 19296,
+        "starts": [0, 3871, 6751, 10947, 15473]
+      },
+      "glassbone": {
+        "durationMs": 19180,
+        "starts": [0, 3770, 6650, 10810, 15290]
+      },
+      "chitin": {
+        "durationMs": 19183,
+        "starts": [0, 3712, 6322, 10773, 15310]
+      },
+      "aurelia": {
+        "durationMs": 19668,
+        "starts": [0, 3869, 6603, 11106, 15850]
+      },
+      "rustborn": {
+        "durationMs": 19517,
+        "starts": [0, 3850, 6631, 11049, 15630]
+      }
+    }
+  },
+  "yard-4": {
+    "lines": [
+      ["", "The clerk checks her switch. She's opened one line, to Helios."],
+      ["", "She can feel the lever against the stop."],
+      ["", "Down under the sea, the roots that carried the calls"],
+      ["", "for the Night Service had grown together years ago."],
+      ["", "There was a lamp on every platform, inside every ditch."],
+      ["", "While the roots were green you could still turn each light off."],
+      ["", "For eleven nights the white had been following those roots under the water."],
+      ["", "This morning it reached the place where they all met."],
+      ["", "The Bell got forty calls at once."],
+      ["", "Tack, the little Ironbloom welder riding the rings,"],
+      ["", "sees the outer bearing go oval. He throws the spare into place."],
+      ["", "It runs true for one whole turn. He's just reaching for the release"],
+      ["", "when the teeth of the first ring come up through the second."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 48024,
+        "starts": [0, 5164, 8114, 10893, 14270, 18332, 21923, 26326, 29618, 32782, 35988, 40391, 44752]
+      },
+      "glassbone": {
+        "durationMs": 47447,
+        "starts": [0, 5096, 8048, 11000, 14361, 18379, 21905, 26579, 29695, 32524, 35599, 39863, 44127]
+      },
+      "chitin": {
+        "durationMs": 47726,
+        "starts": [0, 4969, 7832, 10567, 13857, 17874, 21464, 26037, 29327, 32319, 35566, 39954, 44370]
+      },
+      "aurelia": {
+        "durationMs": 48595,
+        "starts": [0, 5138, 8083, 10907, 14256, 18129, 21921, 26520, 29667, 32531, 35880, 40560, 45079]
+      },
+      "rustborn": {
+        "durationMs": 48609,
+        "starts": [0, 5197, 8073, 11036, 14391, 18443, 22103, 26634, 29859, 32909, 36177, 40664, 45196]
+      }
+    }
+  },
+  "yard-5": {
+    "lines": [
+      ["", "The Bell gives the whole polar shelf the orbit it once gave"],
+      ["", "a square of little houses. Three old quarry cuts split open."],
+      ["", "Cities come away with miles of rock underneath them."],
+      ["", "Water streams up after them, freezing as it climbs."],
+      ["", "For the first time in eighty-three years, everybody hears the third note."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 20199,
+        "starts": [0, 3509, 8149, 11509, 15069],
+        "chime": 15069
+      },
+      "glassbone": {
+        "durationMs": 20890,
+        "starts": [0, 3560, 8200, 11640, 15400],
+        "chime": 15400
+      },
+      "chitin": {
+        "durationMs": 19260,
+        "starts": [0, 3370, 7890, 10810, 14277],
+        "chime": 14277
+      },
+      "aurelia": {
+        "durationMs": 21313,
+        "starts": [0, 3904, 8864, 12144, 15864],
+        "chime": 15864
+      },
+      "rustborn": {
+        "durationMs": 19979,
+        "starts": [0, 3849, 8409, 11689, 15129],
+        "chime": 15129
+      }
+    }
+  },
+  "yard-6": {
+    "lines": [
+      ["", "Your road is peeling away from the Yard."],
+      ["", "There's a freight lift at the end of it, with time for one trip."],
+      ["", "Two groups have reached the landing."],
+      ["", "Whoever stays will go with the ground beneath their feet."],
+      ["", "It'll keep its air as long as the crystal holds."],
+      ["", "The operator puts both calls through and waits."],
+      ["", "You can change your mind until you ring the brass bell."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 23478,
+        "starts": [0, 3321, 7570, 9740, 13130, 16610, 20000]
+      },
+      "glassbone": {
+        "durationMs": 23885,
+        "starts": [0, 3567, 7714, 9960, 13501, 17043, 20455]
+      },
+      "chitin": {
+        "durationMs": 22490,
+        "starts": [0, 3011, 6853, 8932, 12322, 15667, 18922]
+      },
+      "aurelia": {
+        "durationMs": 24261,
+        "starts": [0, 3506, 7754, 10014, 13495, 16975, 20727]
+      },
+      "rustborn": {
+        "durationMs": 23571,
+        "starts": [0, 3369, 7482, 9773, 13237, 16612, 20048]
+      }
+    }
+  },
+  "landing-ironbloom": {
+    "lines": [
+      ["", "The die cutters have come in their Sunday best."],
+      ["", "The contractors have set up their traveling shop on the landing"],
+      ["", "and are heating rivets to repair the lift. Take the dies, calls an old hand."],
+      ["", "You can always make another shop. Ask him what you make it in."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 16791,
+        "starts": [0, 3595, 6940, 12635]
+      }
+    }
+  },
+  "lift-ironbloom-0": {
+    "lines": [
+      ["", "As the doors close, the contractors pass a hot rivet to each of the cutters."],
+      ["", "By the time you get them on the radio again,"],
+      ["", "they're taking their own shop apart to build another lift."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 11901,
+        "starts": [0, 5937, 8332]
+      }
+    }
+  },
+  "lift-ironbloom-1": {
+    "lines": [
+      ["", "On the ride up the contractors finish a clamp"],
+      ["", "that fits the holes in the dies below."],
+      ["", "It takes six months, with a piece of chalk at either end of a radio,"],
+      ["", "to teach the new shop how to make a die of its own."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 14392,
+        "starts": [0, 3410, 6288, 10899]
+      }
+    }
+  },
+  "landing-glassbone": {
+    "lines": [
+      ["", "In Asta's rack you can still walk the streets below the hospital."],
+      ["", "On the young dispatchers' new chart there's a glaring white square."],
+      ["", "What goes there? Asta asks. You. We're waiting to see where to put you."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 13900,
+        "starts": [0, 4490, 8410]
+      }
+    }
+  },
+  "lift-glassbone-0": {
+    "lines": [
+      ["", "The first picture the retired runners share is a corner"],
+      ["", "shop selling fruit nobody's had in eighty years."],
+      ["", "From below, a young dispatcher calls to ask the price of fresh pears."],
+      ["", "Pell waits until the last passenger steps out before she stamps the card."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 16287,
+        "starts": [0, 3437, 7197, 11837]
+      }
+    }
+  },
+  "lift-glassbone-1": {
+    "lines": [
+      ["", "The new office draws Asta's street at the top of the chart,"],
+      ["", "a little way off the edge of the rock."],
+      ["", "Before the ink dries, a correction comes in from the old runners."],
+      ["", "Number eighteen belongs on the other side."],
+      ["", "Pell waits until the last passenger steps out before she stamps the card."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 19051,
+        "starts": [0, 4255, 6765, 11114, 14118]
+      }
+    }
+  },
+  "landing-chitin": {
+    "lines": [
+      ["", "Long Mother has made herself exactly the size of the lift,"],
+      ["", "right down to the folded foot. The warm nursery seems much bigger."],
+      ["", "Everywhere you look a small hand comes up to meet you."],
+      ["", "You catch a glimpse of Tik between them."],
+      ["", "When the whistle goes you lose sight of her."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 18413,
+        "starts": [0, 4155, 9466, 13007, 15485]
+      }
+    }
+  },
+  "lift-chitin-0": {
+    "lines": [
+      ["", "An enormous eye opens above the rim of the slab."],
+      ["", "There are silver fish swimming in a ball of water."],
+      ["", "For months the children across the gap ask her to sing what she saw."],
+      ["", "She has to make up a tune with only one part."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 15613,
+        "starts": [0, 4406, 7750, 12270]
+      }
+    }
+  },
+  "lift-chitin-1": {
+    "lines": [
+      ["", "A child makes a bed by the door to wait for the next car."],
+      ["", "Long Mother calls to ask if she'll be warm there."],
+      ["", "So many of you answer at once that the spoons rattle together."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 12129,
+        "starts": [0, 4266, 7520]
+      }
+    }
+  },
+  "landing-aurelia": {
+    "lines": [
+      ["", "The growers have put their tools in their pockets"],
+      ["", "so there'll be more floor space for the pots."],
+      ["", "The children are sharing faces two at a time."],
+      ["", "One holds a seedling up to the light. He wants to see how tall he is."],
+      ["", "If you take the plants, says Fen, I'll need a room with quite a lot of sun."],
+      ["", "What if I take the passengers? June asks."],
+      ["", "Same room. Get the windows open in the morning."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 27502,
+        "starts": [0, 3188, 6262, 9697, 14940, 20816, 24070]
+      }
+    }
+  },
+  "lift-aurelia-0": {
+    "lines": [
+      ["", "Every seedling travels with a luggage tag."],
+      ["", "That night a face without a chin appears"],
+      ["", "at the public booth to ask how much its hands have grown."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 10348,
+        "starts": [0, 3589, 6371]
+      }
+    }
+  },
+  "lift-aurelia-1": {
+    "lines": [
+      ["", "June has to show a little one whose turn it is to blink."],
+      ["", "On the other side the gardeners keep the camera pointed"],
+      ["", "at the soil until the first knuckle comes up through it."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 11407,
+        "starts": [0, 4448, 7477]
+      }
+    }
+  },
+  "landing-rustborn": {
+    "lines": [
+      ["", "Black water drips out of a school full of wet miners."],
+      ["", "Across the landing the kitchen has her serving window open."],
+      ["", "Coil hasn't the heart to tell her the price board came off on the big turn."],
+      ["", "What are you making? Room."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 15611,
+        "starts": [0, 4715, 8506, 13224]
+      }
+    }
+  },
+  "lift-rustborn-0": {
+    "lines": [
+      ["", "Sunday sends a sandwich for every name on the roll, even the absent one."],
+      ["", "Coil throws the pie tin in after them. Before the doors are all the way shut,"],
+      ["", "somebody asks you to call back and get the name of the pickle."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 14712,
+        "starts": [0, 5764, 10948]
+      }
+    }
+  },
+  "lift-rustborn-1": {
+    "lines": [
+      ["", "The school rings its bell once for every tractor that made it up the hill."],
+      ["", "The last note goes on long after the cable comes off the drum."],
+      ["", "It's Coil at the stove, tapping her pliers against a pan."]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 14260,
+        "starts": [0, 5312, 9923]
+      }
+    }
+  },
+  "view": {
+    "lines": [
+      ["", "The car climbs. The motor changes pitch once."],
+      ["", "There's the ordinary clunk as the car finds its stops,"],
+      ["", "and the doors open on a street you know."],
+      ["", "The people you left behind call to say they're all right."],
+      ["", "While you're listening you walk a little way down the road,"],
+      ["", "past a highway sign pointing to Pentad."],
+      ["", "Where the road used to go on, there are stars."],
+      ["", "You have to get right up to the edge to see Vesper."],
+      ["", "Three great cuts run out from the pole."],
+      ["", "Beyond them the ocean still curves away into the morning."],
+      ["", "At the next dusk you see the windows of the other district come on."],
+      ["", "You used to be able to walk there."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 40430,
+        "starts": [0, 4543, 8023, 10780, 14216, 17515, 20453, 23798, 27143, 30171, 34104, 38262]
+      },
+      "glassbone": {
+        "durationMs": 41618,
+        "starts": [0, 4675, 8194, 11105, 14841, 18099, 21097, 24529, 27961, 31118, 35086, 39257]
+      },
+      "chitin": {
+        "durationMs": 39950,
+        "starts": [0, 4425, 7905, 10617, 14098, 17397, 20245, 23454, 26663, 29737, 33564, 37602]
+      },
+      "aurelia": {
+        "durationMs": 42530,
+        "starts": [0, 4922, 8584, 11562, 15462, 18767, 21983, 25288, 28950, 31868, 35858, 40116]
+      },
+      "rustborn": {
+        "durationMs": 41545,
+        "starts": [0, 4663, 8189, 11172, 14698, 17997, 21207, 24582, 27987, 31151, 35219, 39287]
+      }
+    }
+  },
+  "after-pool": {
+    "lines": [
+      ["", "Eleven months later."],
+      ["", "The research station is moored to the underside of the old swimming pool."],
+      ["", "Through a round window in the lab you can see hundreds of little lights turning"],
+      ["", "in the ice."],
+      ["", "When the rings broke, the grain at the heart of the Bell split along the roots."],
+      ["", "Wherever a root tore free, it took a seed with it."],
+      ["", "Some of those seeds are growing into Cores of their own."],
+      ["", "On the first three attempts to bring one indoors, the building went away."],
+      ["", "At the next meeting Sunday rolls in, opens a drawer and takes out an egg."],
+      ["Sunday", "When's the last time any of you took a corner with breakfast on?"],
+      ["Researcher", "Is that a real egg?"],
+      ["Sunday", "Watch the yolk."],
+      ["", "There's a bowl hanging inside three rings on the counter."],
+      ["", "Sunday banks hard. The bowl stays level."],
+      ["", "She stops so fast the researcher has to catch himself on the sink."],
+      ["", "Now he's close enough to see the gap."],
+      ["", "Even with the rings at rest the bowl never touches the frame."],
+      ["", "Ironbloom makes a case that springs apart if it buckles."],
+      ["", "Glassbone finds a way to measure the spin with light across the gap."],
+      ["", "The Covenant grows a lining that eats any root that tries to cross it."],
+      ["", "Aurelia floats the whole thing in a little cradle."],
+      ["", "Sunday makes them turn it upside down with the power off."],
+      ["", "A runner brings the first working case into the Yard."],
+      ["", "As the foreman lowers it into the socket,"],
+      ["", "every face in the shop turns toward the roof."],
+      ["", "The foreman is the first to look down. The morning's order is finished."],
+      ["", "He looks through the round window at the lights in the ice. Go get another."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 101436,
+        "starts": [
+          0, 2629, 7082, 11401, 12871, 18036, 21776, 25219, 30147, 35762, 40283, 42320, 44219, 47820, 51602, 55876,
+          58526, 62885, 66465, 71080, 75440, 78752, 82662, 85825, 88389, 91531, 96381
+        ]
+      },
+      "glassbone": {
+        "durationMs": 100375,
+        "starts": [
+          0, 2579, 7174, 11813, 13273, 18186, 21828, 25325, 29920, 35370, 39890, 41928, 43827, 47997, 51555, 56038,
+          58691, 62928, 66835, 70743, 75185, 78393, 81848, 85025, 87719, 90660, 95349
+        ]
+      },
+      "chitin": {
+        "durationMs": 99027,
+        "starts": [
+          0, 2243, 6763, 11148, 12323, 17295, 20806, 23999, 28399, 33701, 38221, 40258, 42157, 46189, 49884, 54188,
+          56689, 60880, 64350, 68834, 73205, 76517, 80168, 83660, 86094, 88899, 93991
+        ]
+      },
+      "aurelia": {
+        "durationMs": 102554,
+        "starts": [
+          0, 2494, 7170, 11629, 13231, 18340, 22150, 25614, 30492, 36194, 40715, 42752, 44651, 48739, 52349, 56852,
+          59300, 63450, 66925, 71676, 76096, 79582, 83171, 86335, 89136, 92456, 97270
+        ]
+      },
+      "rustborn": {
+        "durationMs": 102353,
+        "starts": [
+          0, 2645, 7346, 12001, 13402, 18465, 22171, 25606, 30338, 36000, 40521, 42558, 44457, 48706, 52468, 57097,
+          59524, 63886, 67414, 72111, 76607, 79856, 83484, 86801, 89516, 92632, 97507
+        ]
+      }
+    }
+  },
+  "after-hospital": {
+    "lines": [
+      ["", "They give the drawings away on the emergency frequency. Before the broadcast ends,"],
+      ["", "Ironbloom and Glassbone are arguing over a Core on the hospital roof."],
+      ["", "Glassbone found it. Ironbloom lent them the case."],
+      ["", "Both have a district coming around the dark side of Vesper"],
+      ["", "that needs parts before the next crossing."],
+      ["", "At four in the morning a welding spider climbs in through a vent,"],
+      ["", "opens the vault and walks out the front door with the Core."],
+      ["", "The beacon lights the windows all the way up the avenue."],
+      ["", "A courier on the loading dock knows him by name. Put it down. He does."],
+      ["", "By dawn there's a Construction Yard at either end of the street."],
+      ["", "The beacon is still turning between them."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 43115,
+        "starts": [0, 5847, 10716, 14262, 17209, 20113, 23957, 27801, 31218, 36600, 40316]
+      },
+      "glassbone": {
+        "durationMs": 42650,
+        "starts": [0, 5797, 10624, 14060, 17004, 19827, 23671, 27230, 30666, 36065, 39828]
+      },
+      "chitin": {
+        "durationMs": 42909,
+        "starts": [0, 5571, 10270, 13950, 16744, 19625, 23483, 27296, 30666, 36341, 40154]
+      },
+      "aurelia": {
+        "durationMs": 43624,
+        "starts": [0, 5971, 10753, 14401, 17481, 20520, 24492, 28099, 31463, 37015, 40824]
+      },
+      "rustborn": {
+        "durationMs": 43659,
+        "starts": [0, 5801, 10755, 14470, 17331, 20277, 24249, 27964, 31423, 37145, 40817]
+      }
+    }
+  },
+  "after-ironbloom": {
+    "lines": [
+      ["", "The crew that came up with you has made a place inside the first new hull"],
+      ["", "for a strip of blank metal. The crew across the gap is on the bench radio."],
+      ["", "They're dictating the names of everyone who worked on the ring."],
+      ["", "This time each crew gets to check the other's list. It's slow work."],
+      ["", "The contractors know people by the names they went by on the scaffold."],
+      ["", "The die cutters have the pay book. Every few minutes somebody has to go"],
+      ["", "and find out whether two men were the same man."],
+      ["", "Chair Venn waits at the back of the line."],
+      ["", "When his turn comes he leans over Tack's shoulder"],
+      ["", "and asks how to spell the surname of a man who worked one day on the scaffolding."],
+      ["", "Tack is three legs short. You hold the strip steady for him."],
+      ["", "At six minutes past six he reaches Forty-Seven."],
+      ["", "You'll have to give me a name, he says. We're phasing out numbers."],
+      ["", "You think of all the men who waited outside the gate"],
+      ["", "for somebody to call for an extra hand."],
+      ["", "Some mornings you could feel the whole street leaning against you."],
+      ["", "You give Tack the name of that street."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 67508,
+        "starts": [
+          0, 4377, 9711, 13417, 18661, 22850, 27339, 30863, 33792, 37047, 42197, 46849, 50421, 55037, 57912, 60743,
+          64793
+        ]
+      }
+    }
+  },
+  "after-ironbloom-lost": {
+    "lines": [
+      ["", "The crew that came up with you has made a place inside the first new hull"],
+      ["", "for a strip of blank metal. The crew across the gap is on the bench radio."],
+      ["", "They're dictating the names of everyone who worked on the ring."],
+      ["", "This time each crew gets to check the other's list. It's slow work."],
+      ["", "The contractors know people by the names they went by on the scaffold."],
+      ["", "The die cutters have the pay book. Every few minutes somebody has to go"],
+      ["", "and find out whether two men were the same man."],
+      ["", "The benches fold down for the start of the shift."],
+      ["", "It's the first time you've heard them do it without Venn clearing his throat."],
+      ["", "Tack is three legs short. You hold the strip steady for him."],
+      ["", "At six minutes past six he reaches Forty-Seven."],
+      ["", "You'll have to give me a name, he says. We're phasing out numbers."],
+      ["", "You think of all the men who waited outside the gate"],
+      ["", "for somebody to call for an extra hand."],
+      ["", "Some mornings you could feel the whole street leaning against you."],
+      ["", "You give Tack the name of that street."]
+    ],
+    "recordings": {
+      "ironbloom": {
+        "durationMs": 63871,
+        "starts": [
+          0, 4377, 9711, 13417, 18661, 22850, 27339, 30863, 34042, 38560, 43212, 46784, 51400, 54275, 57106, 61156
+        ]
+      }
+    }
+  },
+  "after-glassbone": {
+    "lines": [
+      ["", "A courier arrives with a little keyboard strapped to her back."],
+      ["", "She's come from the half of the hospital you left across the gap."],
+      ["", "They've sent Pell a teacher. There's nowhere to put the keyboard,"],
+      ["", "so Pell sits on the floor with it across her knees."],
+      ["", "Halfway up the scale you recognize the departure chime."],
+      ["", "So do a dozen runners waiting in the street."],
+      ["", "Before Pell can get to the difficult part they've finished it for"],
+      ["", "her, through her fingers. She takes her hands off the keys."],
+      ["", "Would you all mind going out for a minute?"],
+      ["", "The teacher goes to get up. Pell catches her sleeve. You can stay."],
+      ["", "She turns off the link. At the door Rill calls the rhythm out loud."],
+      ["", "Pell misses the third note twice. The third time she gets it."],
+      ["", "You lean over to tell her what it sounded like"],
+      ["", "and realize you'll have to ask her how it felt. The teacher hands you the bill."],
+      ["", "It's exactly the price you remember from the back of the card."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 61148,
+        "starts": [0, 4522, 8381, 12591, 16100, 19783, 23029, 26493, 30923, 33408, 38477, 43673, 49037, 51568, 57203]
+      }
+    }
+  },
+  "after-glassbone-silent": {
+    "lines": [
+      ["", "A courier arrives with a little keyboard strapped to her back."],
+      ["", "She's come from the half of the hospital you left across the gap."],
+      ["", "They've sent Pell a teacher. There's nowhere to put the keyboard,"],
+      ["", "so Pell sits on the floor with it across her knees."],
+      ["", "Halfway up the scale you recognize the departure chime."],
+      ["", "So do a dozen runners waiting in the street."],
+      ["", "Before Pell can get to the difficult part they've finished it for"],
+      ["", "her, through her fingers. She takes her hands off the keys."],
+      ["", "Would you all mind going out for a minute?"],
+      ["", "The teacher goes to get up. Pell catches her sleeve. You can stay."],
+      ["", "She turns off the link."],
+      ["", "At the door Rill counts time with a fingertip against the glass."],
+      ["", "Pell misses the third note twice. The third time she gets it."],
+      ["", "You lean over to tell her what it sounded like"],
+      ["", "and realize you'll have to ask her how it felt. The teacher hands you the bill."],
+      ["", "It's exactly the price you remember from the back of the card."]
+    ],
+    "recordings": {
+      "glassbone": {
+        "durationMs": 62228,
+        "starts": [
+          0, 4522, 8381, 12591, 16100, 19783, 23029, 26493, 30923, 33408, 38477, 40345, 44752, 50116, 52647, 58282
+        ]
+      }
+    }
+  },
+  "after-chitin": {
+    "lines": [
+      ["", "A piece of shed skin comes in the mail,"],
+      ["", "folded so many times you have to lay a cup on each corner to keep it open."],
+      ["", "Tik has drawn a woman at a table by a window. You know those hands."],
+      ["", "You wore them for a little while down in the mine."],
+      ["", "Nim is very old in the picture. She got out, then. She lived long enough"],
+      ["", "for the little creature across the table to learn how to hold a spoon."],
+      ["", "It takes you a while to recognize Long Mother that small."],
+      ["", "She's tapping the spoon against the bottom of Nim's cup. You know the sound."],
+      ["", "It's the name a child chose for herself in a hollow at the edge of the caldera."],
+      ["", "Underneath is a second drawing."],
+      ["", "Tik is curled around the new clutch in the warm nursery across the gap."],
+      ["", "She's given herself six extra legs to get all the little ones in."],
+      ["", "You reach for the link to show the others."],
+      ["", "As you turn the sheet, you notice something on the back."],
+      ["", "In the corner, so small you almost put your thumb over them, are two words."],
+      ["", "For you. You let the link alone and fold the sheet back up."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 68145,
+        "starts": [
+          0, 3091, 7927, 13306, 16289, 21668, 25781, 29578, 34686, 39522, 42142, 46666, 51364, 54044, 57660, 63491
+        ]
+      }
+    }
+  },
+  "after-chitin-nursery": {
+    "lines": [
+      ["", "A piece of shed skin comes in the mail,"],
+      ["", "folded so many times you have to lay a cup on each corner to keep it open."],
+      ["", "Tik has drawn a woman at a table by a window. You know those hands."],
+      ["", "You wore them for a little while down in the mine."],
+      ["", "Nim is very old in the picture. She got out, then. She lived long enough"],
+      ["", "for the little creature across the table to learn how to hold a spoon."],
+      ["", "It takes you a while to recognize Long Mother that small."],
+      ["", "She's tapping the spoon against the bottom of Nim's cup. You know the sound."],
+      ["", "It's the name a child chose for herself in a hollow at the edge of the caldera."],
+      ["", "Underneath is a second drawing."],
+      ["", "Tik is sitting beside Long Mother at a window across the gap."],
+      ["", "You count the legs twice. She's given herself six too many,"],
+      ["", "and Long Mother has hardly any room on the bench."],
+      ["", "You reach for the link to show the others."],
+      ["", "As you turn the sheet, you notice something on the back."],
+      ["", "In the corner, so small you almost put your thumb over them, are two words."],
+      ["", "For you. You let the link alone and fold the sheet back up."]
+    ],
+    "recordings": {
+      "chitin": {
+        "durationMs": 70792,
+        "starts": [
+          0, 3091, 7927, 13306, 16289, 21668, 25781, 29578, 34686, 39522, 42142, 46155, 50528, 54011, 56691, 60307,
+          66138
+        ]
+      }
+    }
+  },
+  "after-aurelia": {
+    "lines": [
+      ["", "You kept your promise to June."],
+      ["", "The old claims office hangs right over the edge of the slab."],
+      ["", "Somebody painted a line across the window where the horizon used to be."],
+      ["", "Once a day the ocean comes past it."],
+      ["", "Every morning June calls the children on the other side."],
+      ["", "Fen brings a tray of seedlings to the microphone."],
+      ["", "June asks each child what they'd like to be able to do"],
+      ["", "the day they get their own body. She gives Fen the list"],
+      ["", "so he can work out how many of them are going to need hands."],
+      ["", "Orris calls from a public booth on Kite."],
+      ["Orris", "I'd like to file a claim."],
+      ["", "June knows his voice before he gets to the end of the sentence."],
+      ["", "She gets out a form anyway."],
+      ["June", "What have you lost?"],
+      ["Orris", "Well... Vesper."],
+      ["", "There's a box for the name of the owner. June leaves it blank."],
+      ["June", "Did you really call me up to file a claim, Orris?"],
+      ["", "For a while she can hear people going past the booth."],
+      ["Orris", "I wanted to know what you can see from your window."],
+      ["", "June turns her head so he can see."],
+      ["", "For most of the time she knew him, that was all she had to do."],
+      ["", "They wore the same gold face."],
+      ["", "She gets up, pulls the phone cord all the way across the office"],
+      ["", "and settles into the green chair by the glass."],
+      ["June", "Do you remember the first morning we came down? You had to tell me what rain was."],
+      ["Orris", "Yes."],
+      ["June", "Well, I can see where it's falling."],
+      ["", "She starts with the harbor. By the time they hang up,"],
+      ["", "the lights are coming on in the streets below her window."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 101469,
+        "starts": [
+          0, 2736, 6908, 11435, 14546, 18936, 22552, 26077, 30145, 34210, 37461, 39516, 44183, 46508, 48258, 51099,
+          56100, 59780, 64062, 67004, 70297, 74636, 77710, 81823, 85030, 90140, 91294, 94185, 98008
+        ]
+      }
+    }
+  },
+  "after-aurelia-children": {
+    "lines": [
+      ["", "You kept your promise to June."],
+      ["", "The old claims office hangs right over the edge of the slab."],
+      ["", "Somebody painted a line across the window where the horizon used to be."],
+      ["", "Once a day the ocean comes past it."],
+      ["", "Every morning the children crowd around June's receiver to hear Fen read"],
+      ["", "out the new measurements. June marks their heights on the doorframe."],
+      ["", "A boy who's been sharing a face with his sister"],
+      ["", "for three years finds out he's going to be taller than she is."],
+      ["", "He asks Fen to read that one again."],
+      ["", "Orris calls from a public booth on Kite."],
+      ["Orris", "I'd like to file a claim."],
+      ["", "June knows his voice before he gets to the end of the sentence."],
+      ["", "She gets out a form anyway."],
+      ["June", "What have you lost?"],
+      ["Orris", "Well... Vesper."],
+      ["", "There's a box for the name of the owner. June leaves it blank."],
+      ["June", "Did you really call me up to file a claim, Orris?"],
+      ["", "For a while she can hear people going past the booth."],
+      ["Orris", "I wanted to know what you can see from your window."],
+      ["", "June turns her head so he can see."],
+      ["", "For most of the time she knew him, that was all she had to do."],
+      ["", "They wore the same gold face."],
+      ["", "She gets up, pulls the phone cord all the way across the office"],
+      ["", "and settles into the green chair by the glass."],
+      ["June", "Do you remember the first morning we came down? You had to tell me what rain was."],
+      ["Orris", "Yes."],
+      ["June", "Well, I can see where it's falling."],
+      ["", "She starts with the harbor. By the time they hang up,"],
+      ["", "the lights are coming on in the streets below her window."]
+    ],
+    "recordings": {
+      "aurelia": {
+        "durationMs": 101387,
+        "starts": [
+          0, 2736, 6908, 11435, 14546, 19452, 24223, 26825, 31336, 34128, 37378, 39434, 44101, 46425, 48175, 51016,
+          56018, 59698, 63979, 66921, 70214, 74553, 77627, 81740, 84948, 90058, 91212, 94102, 97925
+        ]
+      }
+    }
+  },
+  "after-rustborn": {
+    "lines": [
+      ["", "The first truck to make it all the way back from Kite brings a sack of black dirt."],
+      ["", "On the label, in brand-new ink, is the name you gave the road."],
+      ["", "The gardener found your property marker while he was digging under the swing."],
+      ["", "He thought you might like some of your front yard back."],
+      ["", "Sunday gives you her biggest baking tray."],
+      ["", "You spread the dirt in it together, picking out the stones."],
+      ["", "She makes you put one back. She knows that stone."],
+      ["Aunt Coil", "How many potatoes you reckon you're gonna get out of that?"],
+      ["", "Sunday wants to know how many people are coming to supper."],
+      ["", "You're trying to work that out when you hear a little run of clicks."],
+      ["", "The kitchen's odometer has rolled through a whole row of zeroes."],
+      ["", "Sunday switches off her engine."],
+      ["", "All your life people have come aboard by pulling up alongside,"],
+      ["", "matching speed and stepping across when the two running boards touch."],
+      ["", "Even the mailman could do it with both hands full."],
+      ["", "There's a sound at the front of the house."],
+      ["", "Three knocks, a pause, then another three."],
+      ["", "It's been eighty-four years since Sunday stood still long enough"],
+      ["", "for anybody to knock on her door. Well, she says. Somebody gonna let 'em in?"]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 73513,
+        "starts": [
+          0, 5836, 10808, 15238, 18310, 21471, 25010, 28660, 32144, 35832, 39737, 44353, 46749, 51039, 55181, 58472,
+          60824, 64184, 67624
+        ],
+        "knock": 58472
+      }
+    }
+  },
+  "after-rustborn-school": {
+    "lines": [
+      ["", "The first truck to make it all the way back from Kite brings a sack of black dirt."],
+      ["", "On the label, in brand-new ink, is the name you gave the road."],
+      ["", "The gardener found your property marker while he was digging under the swing."],
+      ["", "He thought you might like some of your front yard back."],
+      ["", "You plant half the dirt in a hubcap and send the rest to Sunday"],
+      ["", "on the return truck. The school lets you put the hubcap on a sunny windowsill."],
+      ["", "Three miners volunteer to water it."],
+      ["", "You write down whose turn it is before they drown the potatoes."],
+      ["Aunt Coil", "How many potatoes you reckon you're gonna get out of that?"],
+      ["", "Sunday wants to know how many people are coming to supper."],
+      ["", "You're trying to work that out when you hear a little run of clicks."],
+      ["", "The kitchen's odometer has rolled through a whole row of zeroes."],
+      ["", "Sunday switches off her engine."],
+      ["", "All your life people have come aboard by pulling up alongside,"],
+      ["", "matching speed and stepping across when the two running boards touch."],
+      ["", "Even the mailman could do it with both hands full."],
+      ["", "There's a sound at the front of the house."],
+      ["", "Three knocks, a pause, then another three."],
+      ["", "It's been eighty-four years since Sunday stood still long enough"],
+      ["", "for anybody to knock on her door. Well, she says. Somebody gonna let 'em in?"]
+    ],
+    "recordings": {
+      "rustborn": {
+        "durationMs": 79302,
+        "starts": [
+          0, 5836, 10808, 15238, 18310, 22248, 27672, 30293, 34449, 37933, 41621, 45526, 50142, 52538, 56828, 60970,
+          64260, 66612, 69972, 73412
+        ],
+        "knock": 64260
+      }
+    }
+  }
+}

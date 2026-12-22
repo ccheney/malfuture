@@ -2212,6 +2212,78 @@ test('#221: HiDPI HtmlSignageAtlas & WayfindingAtlas scale slot offsets and fall
   }
 });
 
+test('HTML-in-Canvas raster scale tracks canvas backing-store ratio to prevent texElementSubImage2D overflow', async () => {
+  const { getHtmlInCanvasRasterScale, fitsMaxTexForHtmlInCanvas } = await import('../src/engine/atlasUtils.js');
+  const { HtmlSignageAtlas, SIGNAGE_SLOTS } = await import('../src/engine/htmlSignageAtlas.js');
+  const prevWindow = globalThis.window;
+
+  withSignageDomGlobals(({ makeEl }) => {
+    const subUploads: Array<{ x: number; y: number }> = [];
+    const fakeGl = createSignageMockGl({
+      withElementUpload: true,
+      onTexElementSubImage: (_t, _l, x, y) => subUploads.push({ x: x as number, y: y as number }),
+    });
+    if (fakeGl._caps) fakeGl._caps.maxTextureSize = 16384;
+
+    // Simulate screening.html: backing canvas 1600x900 styled into 961.5x540.8 CSS box at DPR=1
+    const canvas = makeEl('canvas');
+    canvas.width = 1600;
+    canvas.height = 900;
+    (canvas as unknown as { getBoundingClientRect: () => { width: number; height: number } }).getBoundingClientRect =
+      () => ({ width: 961.5, height: 540.84375 });
+    canvas.requestPaint = () => {};
+    (fakeGl as unknown as { canvas: unknown }).canvas = canvas;
+
+    try {
+      globalThis.window = { devicePixelRatio: 1 } as unknown as Window & typeof globalThis;
+      const scale = getHtmlInCanvasRasterScale(fakeGl);
+      assert.ok(Math.abs(scale - 1600 / 961.5) < 1e-4, `expected ~1.664 raster scale, got ${scale}`);
+      assert.equal(fitsMaxTexForHtmlInCanvas(fakeGl, 2048), true);
+
+      const atlas = new HtmlSignageAtlas(fakeGl, canvas as unknown as HTMLCanvasElement);
+      const atlasInternal = atlas as unknown as {
+        _texWidth: number;
+        _texHeight: number;
+        _tileEls: Array<{ el: unknown }>;
+      };
+      const expectedWidth = Math.ceil(2048 * scale);
+      assert.equal(
+        atlasInternal._texWidth,
+        expectedWidth,
+        'atlas backing texture must accommodate canvas raster scale'
+      );
+      assert.equal(atlasInternal._texHeight, Math.ceil(2048 * scale));
+
+      // Narrow 768x900 viewport at DPR=2 (1600/721.9 ≈ 2.216 > DPR=2) must grow texture and clamp slot offsets inside bounds
+      globalThis.window.devicePixelRatio = 2;
+      (canvas as unknown as { getBoundingClientRect: () => { width: number; height: number } }).getBoundingClientRect =
+        () => ({ width: 721.9, height: 406.06875 });
+      canvas.dispatchPaint();
+      const narrowScale = 1600 / 721.9;
+      assert.equal(atlasInternal._texWidth, Math.ceil(2048 * narrowScale));
+      assert.equal(atlasInternal._texHeight, Math.ceil(2048 * narrowScale));
+
+      subUploads.length = 0;
+      const lastIdx = SIGNAGE_SLOTS.length - 1;
+      canvas.dispatchPaint({ changedElements: [atlasInternal._tileEls[lastIdx].el] });
+      assert.equal(subUploads.length, 1);
+      const slot = SIGNAGE_SLOTS[lastIdx];
+      const scaledW = Math.ceil(slot.w * narrowScale);
+      const scaledH = Math.ceil(slot.h * narrowScale);
+      assert.ok(
+        subUploads[0].x >= 0 && subUploads[0].x + scaledW <= atlasInternal._texWidth,
+        `sub-upload X (${subUploads[0].x} + ${scaledW}) overflowed texWidth ${atlasInternal._texWidth}`
+      );
+      assert.ok(
+        subUploads[0].y >= 0 && subUploads[0].y + scaledH <= atlasInternal._texHeight,
+        `sub-upload Y (${subUploads[0].y} + ${scaledH}) overflowed texHeight ${atlasInternal._texHeight}`
+      );
+    } finally {
+      globalThis.window = prevWindow;
+    }
+  });
+});
+
 test('#221: 3D colorblind palette & cache invalidation, reduced-motion impact frames, motion/barrel/vet/artillery/brownout & steady camera', async () => {
   const { COLORBLIND_TEAM_PRESETS, getPalette, getSemanticPalette, getActiveColorblindMode, setActiveColorblindMode } =
     await import('../src/assets/palette.js');

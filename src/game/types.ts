@@ -1572,6 +1572,7 @@ export type NetCommandName =
   | 'surrender'
   | 'pickupRelic'
   | 'dropRelic'
+  | 'legend'
   | 'sacrificeCore'
   | 'loadDropship'
   | 'unloadDropship'
@@ -1706,6 +1707,7 @@ export interface MatchModeAndSystemFields {
   gauntletConfig?: GauntletConfig | null;
   tacticalGauntlet?: Record<string, unknown> | null;
   victoryReason?: string | null;
+  legends?: Record<string, unknown> | null;
   relics?: Record<string, unknown> | null;
   caches?: Record<string, unknown> | null;
   worldMechanics?: Record<string, unknown> | null;
@@ -1832,6 +1834,7 @@ export interface MatchMutators {
 }
 
 export interface SimulationLike {
+  legends?: import('./sim/legends.js').LegendSystem;
   structuralBreakups?: StructuralBreakup[];
   tick?: number;
   time?: number;
@@ -1871,6 +1874,16 @@ export interface SimulationLike {
   tacticalGauntlet?: {
     active: boolean;
     getState?: () => GauntletState;
+    [key: string]: unknown;
+  } | null;
+  campaignRuntime?: {
+    readonly scenarioId: string;
+    readonly difficulty: string;
+    readonly briefingPaused: boolean;
+    readonly outcome: 'running' | 'victory' | 'defeat';
+    setBriefingPaused: (paused: boolean, reason?: string) => void;
+    suppressesCompetingEnding: (kind: 'elimination' | 'wonder' | 'relic' | 'resonator') => boolean;
+    getState: () => unknown;
     [key: string]: unknown;
   } | null;
   mutators?: Partial<MatchMutators> & Record<string, unknown>;

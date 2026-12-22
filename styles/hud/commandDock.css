@@ -82,6 +82,14 @@
 }
 
 /* Vertical 42px Production Category Tab Rail (#132) */
+.build-tabs[hidden],
+.build-tab[hidden],
+.production-grid[hidden],
+.sidebar-footer[hidden],
+.powers-bar[hidden] {
+  display: none !important;
+}
+
 .build-tabs {
   position: fixed;
   right: 300px;
@@ -1170,7 +1178,15 @@
 #command-sidebar #btn-tech:hover {
   background-color: #2cf6ff26;
 }
-#command-sidebar .build-tabs {
+#command-sidebar .build-tabs[hidden],
+.build-tab[hidden],
+.production-grid[hidden],
+.sidebar-footer[hidden],
+.powers-bar[hidden] {
+  display: none !important;
+}
+
+.build-tabs {
   --ln: #64889d;
   background: #355163;
   gap: 1px;
@@ -1266,4 +1282,12 @@
 #command-sidebar .sidebar-footer .util-btn:not([aria-pressed='true']):is(:hover, :focus-visible) {
   color: var(--voltaic);
   border-color: var(--voltaic);
+}
+
+/* Compact top-right minimap card on zero-production campaign detachment chapters (no empty production drawer) */
+#app[data-campaign-detachment='true'] #command-sidebar {
+  bottom: auto;
+}
+#app[data-campaign-detachment='true'] #command-sidebar .sidebar-shell {
+  height: auto;
 }

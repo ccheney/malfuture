@@ -11,7 +11,7 @@ import type { SimulationLike } from '../game/types.js';
 import { getLocalizedFactionShort, getLocalizedMapName, getLocalizedModeName } from '../i18n/catalogFormat.js';
 import { formatNumber, t } from '../i18n/format.js';
 import { formatEntityDisplayName } from '../i18n/simFormat.js';
-import { formatClockMmSs } from './domUtils.js';
+import { reserveButtonLabels, setToggleLabel, formatClockMmSs } from './domUtils.js';
 
 export type ObserverModeKind = 'replay' | 'live';
 export type CasterTabId = 'economy' | 'production' | 'army' | 'graphs';
@@ -788,6 +788,12 @@ export class ObserverHud {
     playBtn.type = 'button';
     playBtn.className = 'obs-btn';
     playBtn.textContent = t('uiHud.observer.pause', undefined, 'PAUSE');
+    reserveButtonLabels(
+      playBtn,
+      playBtn.textContent,
+      t('uiHud.observer.play', undefined, 'PLAY'),
+      t('uiHud.observer.restart', undefined, 'RESTART')
+    );
     playBtn.title = t('uiHud.observer.playPauseTitle', undefined, 'Play / Pause (Space)');
     playBtn.addEventListener('click', () => this.cb.onTogglePause?.());
     this._playBtn = playBtn;
@@ -902,6 +908,11 @@ export class ObserverHud {
     scoreboardToggle.type = 'button';
     scoreboardToggle.className = 'obs-scoreboard-toggle';
     scoreboardToggle.textContent = t('uiHud.observer.hideStats', undefined, 'HIDE STATS');
+    reserveButtonLabels(
+      scoreboardToggle,
+      scoreboardToggle.textContent,
+      t('uiHud.observer.showStats', undefined, 'SHOW STATS')
+    );
     scoreboardToggle.setAttribute('aria-pressed', 'false');
     scoreboardToggle.setAttribute(
       'aria-label',
@@ -951,9 +962,12 @@ export class ObserverHud {
       sb.hidden = isLive;
     }
     if (this._exitBtn) {
-      this._exitBtn.textContent = isLive
-        ? t('uiHud.observer.menu', undefined, 'MENU')
-        : t('uiHud.observer.exit', undefined, 'EXIT');
+      setToggleLabel(
+        this._exitBtn,
+        isLive,
+        t('uiHud.observer.menu', undefined, 'MENU'),
+        t('uiHud.observer.exit', undefined, 'EXIT')
+      );
     }
     this._startTopRightReserveWatch();
   }
@@ -1412,6 +1426,7 @@ export class ObserverHud {
     const eyeBtn = document.createElement('button');
     eyeBtn.type = 'button';
     eyeBtn.className = 'obs-pov-eye';
+    reserveButtonLabels(eyeBtn, t('uiHud.observer.fow', undefined, 'FoW'), t('uiHud.observer.eye', undefined, 'EYE'));
     eyeBtn.addEventListener('click', (ev: MouseEvent) => {
       ev.stopPropagation();
       releasePointerFocus(eyeBtn, ev);

@@ -395,6 +395,8 @@ export interface OrbitalRocketStageLike {
 }
 
 export interface OrbitalLaunchingRocketLike {
+  /** Uniform presentation scale for a staged flight. Gameplay always uses 1. */
+  readonly storyScale?: number;
   id?: number;
   team?: number;
   buildingId?: number;
@@ -902,6 +904,8 @@ export interface RenderFogLike {
 }
 
 export interface RenderSimulationLike {
+  legends?: import('../../game/sim/legends.js').LegendSystem;
+  readonly campaignRuntime?: { readonly scenarioId: string; getFlag?: (key: string) => unknown } | null;
   structuralBreakups?: StructuralBreakup[];
   tick?: number;
   time?: number;
@@ -1382,6 +1386,7 @@ export interface RendererContext
   _commonLightingUbo?: WebGLBuffer | null;
   _commonLightingData?: Float32Array;
   _frameRenderSeq?: number;
+  _timeOfficeClock?: import('./timeOfficeClock.js').TimeOfficeClock;
   _commonTexturesBoundSeq?: number;
   _uboSyncedSeq?: number;
   _uboSyncedTime?: number;
@@ -1704,7 +1709,12 @@ export function registerNonShadowPropTypes(types: Iterable<string>): void {
 }
 
 export const isShadowCastingProp = (type: string | null | undefined): boolean =>
-  Boolean(type && !NON_SHADOW_PROP_TYPES.has(type));
+  Boolean(
+    type &&
+    !type.startsWith('campaign_ground_') &&
+    !type.startsWith('campaign_detail_') &&
+    !NON_SHADOW_PROP_TYPES.has(type)
+  );
 
 // AoE4-style unit-to-building visual scaling on the battlefield (sidebar UI icons keep 1.0x)
 export const UNIT_VISUAL_SCALE: Record<string, number> = {

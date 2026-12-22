@@ -1,5 +1,6 @@
 import { Mat4, clamp, lerp } from '../math.js';
 import { isSolarpunkMap } from '../../assets/palette.js';
+import { campaignFieldIdentity } from '../../game/campaign/runtime/fieldIdentity.js';
 import { FINISH, type Finish } from '../../game/destructionStyle.js';
 import { isCityBuildingProp } from '../../assets/propClassification.js';
 import { getUnitVisualScale } from './programsAndBuffers.js';
@@ -196,13 +197,14 @@ function capture(
   const prior = b.prop
     ? undefined
     : previous.find((item) => item.isBuilding === !b.unit && item.entity.id === b.id && item.entity.type === b.type);
+  const actor = !b.world && !b.prop ? campaignFieldIdentity(sim.campaignRuntime, b) : undefined;
+  const feature = actor?.model ? ctx.modelLibrary?.features?.[actor.model] : null;
   const source = b.world
     ? worldModel(ctx, sim, b.type)
     : b.prop
       ? (ctx.modelLibrary?.props?.[b.type] ?? worldModel(ctx, sim, b.type))
-      : b.unit
-        ? ctx._getUnitModel(b.type, faction)
-        : ctx._getBuildingModel(b.type, faction);
+      : (feature ??
+        (b.unit ? ctx._getUnitModel(b.type, actor?.faction ?? faction) : ctx._getBuildingModel(b.type, faction)));
   const colors = prior?.factionColors ?? ctx._getEntityTeamColors(sim, b.prop || b.world ? { team: 0 } : entity);
   const parts: Piece[] = [];
   const record = { startedAt: b.startedAt, entity, colors, parts, age: 0, frame: 0 };

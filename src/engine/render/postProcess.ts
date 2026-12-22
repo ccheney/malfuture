@@ -3,9 +3,10 @@
  * neon GI & bilateral denoiser, and final cel-ink Sobel composite pass.
  */
 
-import { clamp } from '../math.js';
+import { clamp, smoothstep } from '../math.js';
 import { setStaticSampler } from '../gl.js';
 import { createSmokeNoise3DTexture } from './fogSmoke3D.js';
+import { pentadLiftPose } from './pentadLift.js';
 import type { CameraLike, RendererContext } from './programsAndBuffers.js';
 
 interface ImpactFrameState {
@@ -325,6 +326,10 @@ export const postProcessMethods = {
       const camH = camera?.eye?.[1] ?? camera?.height ?? 48.0;
       gl.uniform1f(u.uCameraHeight, Number.isFinite(camH) ? camH : 48.0);
     }
+    if (u.uPentadAtmosphere) {
+      const lift = pentadLiftPose(this, camera?.eye?.[1] ?? 0);
+      gl.uniform1f(u.uPentadAtmosphere, lift ? 1 - smoothstep(0.02, 0.32, lift.progress) : 0);
+    }
     const camReduced = Boolean((camera as { reducedMotion?: boolean } | null | undefined)?.reducedMotion);
     const impactState = _impactFrameByCtx.get(this);
     let impactPunch = 0;
@@ -349,6 +354,9 @@ export const postProcessMethods = {
     if (u.uOutlineStrength) {
       const baseOutline = this.graphics.outlines ? 1.0 : 0.0;
       gl.uniform1f(u.uOutlineStrength, baseOutline > 0 ? baseOutline + impactPunch * 0.2 : 0.0);
+    }
+    if (u.uStoryMode) {
+      gl.uniform1f(u.uStoryMode, (this as { _storyCompositeMode?: number })._storyCompositeMode ? 1.0 : 0.0);
     }
     if (u.uImpactLightning) {
       gl.uniform1f(

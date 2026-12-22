@@ -11,6 +11,7 @@
  * steals focus on arrival.
  */
 
+import { reserveButtonLabels } from './domUtils.js';
 import { resolveAssetUrl } from '../engine/assetUrl.js';
 import { t } from '../i18n/format.js';
 import {
@@ -430,6 +431,16 @@ export class UpdateNoticeController {
     refreshBtn.textContent = this._desktopUpdater
       ? t('updateNotice.updateBtn', undefined, 'UPDATE')
       : t('updateNotice.refreshBtn', undefined, 'REFRESH');
+    if (this._desktopUpdater) {
+      reserveButtonLabels(
+        refreshBtn,
+        refreshBtn.textContent,
+        t('updateNotice.updatingBtn', undefined, 'UPDATING...'),
+        t('updateNotice.installingBtn', undefined, 'INSTALLING...'),
+        t('updateNotice.updatingPct', { pct: 100 }, 'UPDATING 100%'),
+        t('updateNotice.retryBtn', undefined, 'RETRY')
+      );
+    }
     refreshBtn.addEventListener('click', () => {
       if (this._desktopUpdater) {
         void this._installDesktopUpdate();

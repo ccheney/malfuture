@@ -337,9 +337,12 @@ export class RTSCamera {
       }
     }
 
-    const effPitch = clamp(this.pitch + pitchKick, 0.25, 1.45);
-    const camDist = this.height / Math.sin(this.pitch);
-    const horizDist = pitchKick !== 0 ? camDist * Math.cos(effPitch) : this.height / Math.tan(this.pitch);
+    // Home districts allow a higher overview. Ease the lens down a few
+    // degrees beyond the normal zoom limit to keep the map rim out of frame.
+    const viewPitch = this.pitch + clamp((this.height - CAMERA_DEFAULTS.maxHeight) / 43, 0, 1) * 4.5 * DEG2RAD;
+    const effPitch = clamp(viewPitch + pitchKick, 0.25, 1.45);
+    const camDist = this.height / Math.sin(viewPitch);
+    const horizDist = pitchKick !== 0 ? camDist * Math.cos(effPitch) : this.height / Math.tan(viewPitch);
     const eyeY = pitchKick !== 0 ? camDist * Math.sin(effPitch) : this.height;
 
     if (rollKick !== 0) {
@@ -370,7 +373,7 @@ export class RTSCamera {
     if (sx === 0 && sy === 0 && sz === 0 && pitchKick === 0 && rollKick === 0) {
       this.steadyInvViewProj.set(this.invViewProj);
     } else {
-      const steadyHoriz = this.height / Math.tan(this.pitch);
+      const steadyHoriz = this.height / Math.tan(viewPitch);
       this._steadyTarget[0] = this.targetX;
       this._steadyTarget[1] = this.focusElevation;
       this._steadyTarget[2] = this.targetZ;

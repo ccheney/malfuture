@@ -87,12 +87,29 @@ export interface ParkedStagePose {
 export function parkedStackPose(
   padX: number,
   padY: number,
-  padZ: number
+  padZ: number,
+  scale = 1
 ): { booster: ParkedStagePose; ship: ParkedStagePose } {
   const s = LAUNCHPAD_STACK;
   return {
-    booster: { x: padX, y: padY + s.mountY, z: padZ, yaw: s.padYaw, pitch: 0, roll: 0, scale: s.stageScale },
-    ship: { x: padX, y: padY + STACKED_SHIP_Y, z: padZ, yaw: s.padYaw, pitch: 0, roll: 0, scale: s.stageScale },
+    booster: {
+      x: padX,
+      y: padY + s.mountY * scale,
+      z: padZ,
+      yaw: s.padYaw,
+      pitch: 0,
+      roll: 0,
+      scale: s.stageScale * scale,
+    },
+    ship: {
+      x: padX,
+      y: padY + STACKED_SHIP_Y * scale,
+      z: padZ,
+      yaw: s.padYaw,
+      pitch: 0,
+      roll: 0,
+      scale: s.stageScale * scale,
+    },
   };
 }
 

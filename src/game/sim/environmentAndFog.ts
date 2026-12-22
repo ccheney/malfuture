@@ -15,6 +15,8 @@ import { shouldEnterDefeatedObserver } from '../observerGate.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer, isIonStormActive } from '../visibilityHelpers.js';
 import { PROP_HASH_CELL } from './propsAndCraters.js';
 import { getStarshieldPositions } from './buildingsAndPowers.js';
+import { revealQuarryCameras } from './operations/quarry.js';
+import { initCampaignStartingForces, isCampaignSim } from './campaignMissionRuntime.js';
 import { forEachIntactPropInCellRange } from './simHelpers.js';
 
 const WONDER_COUNTDOWN_REVEAL_RADIUS = 10;
@@ -57,6 +59,7 @@ function revealAlliedEntities(sim: Simulation, fog: SimFog, teamId: number, skip
     const u = sim.units[i];
     if (!u || u.hp <= 0) continue;
     if (skipSelfTeam ? u.team === teamId || !sim.isAllyTeam(teamId, u.team) : !sim.isAllyTeam(teamId, u.team)) continue;
+    if (u.isDecoy && !u.sight) continue;
     const sight = u.sight || UNITS[u.type]?.sight || 8;
     const ux = u.x / TILE_SIZE;
     const uz = u.z / TILE_SIZE;
@@ -100,8 +103,21 @@ function revealTeamInfluence(sim: Simulation, fog: SimFog, teamId: number): void
   }
 }
 
+// The player's noncombat home has a staffed public square. Give the public
+// district its own sight, even on visits where the party arrives elsewhere.
+function revealHomeDistrict(sim: Simulation, fog: SimFog, teamId: number) {
+  if (teamId !== 0 || !isCampaignSim(sim)) return;
+  const visit = sim.map.campaign.spec.homeVisitId;
+  if (!visit || visit !== sim.campaignRuntime?.definition.id) return;
+  const entry = sim.map.campaign.factionSpawns.find((s) => s.team === teamId);
+  if (entry) fog.revealCircle(entry.tx + 0.5, entry.tz + 0.5, 65);
+}
+
 function revealSharedTeamVision(sim: Simulation, fog: SimFog, teamId: number, fallbackSingleSat: boolean): void {
   revealTeamInfluence(sim, fog, teamId);
+  revealHomeDistrict(sim, fog, teamId);
+  if (teamId === 0 && sim.campaignRuntime?.scenarioId === 'ironbloom-06' && isCampaignSim(sim))
+    revealQuarryCameras(sim, fog);
   if (sim.orbitalSats && sim.orbitalSats.length > 0) {
     for (let t = 0; t < sim.orbitalSats.length; t++) {
       const sat = sim.orbitalSats[t];
@@ -296,6 +312,7 @@ function resolveTeamSpawns(sim: Simulation): Array<{ tx: number; tz: number } | 
 
 export const environmentAndFogMethods = {
   _initStartingForces(this: Simulation): void {
+    if (initCampaignStartingForces(this)) return;
     const spawns = this.map.spawns || [];
     const teamSpawns = resolveTeamSpawns(this);
     const centerTile = MAP_SIZE * 0.5;
@@ -572,6 +589,7 @@ export const environmentAndFogMethods = {
       this.fog.update(this, lt);
       const spawnLocal = teamSpawns[lt] || this.map.spawns?.[lt] || this.map.spawns?.[0];
       if (spawnLocal) {
+        revealHomeDistrict(this, this.fog, lt);
         // Reveal 20-tile radius around local team's spawn
         this.fog.revealCircle(spawnLocal.tx + 0.5, spawnLocal.tz + 0.5, 20);
 

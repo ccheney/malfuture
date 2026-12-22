@@ -1,5 +1,6 @@
 import { isSolarpunkMap } from '../../assets/palette.js';
 import { drawHomeworld, prepareHomeworld } from './homeworld.js';
+import { pentadLiftPose } from './pentadLift.js';
 import { plateReach } from './fractureOutline.js';
 import { addOrbitalIslands, type OrbitSpan } from './orbitalIslands.js';
 import { BIOME, hash2D, valueNoise2D } from '../../game/map/constants.js';
@@ -367,12 +368,19 @@ export function drawWorldRim(ctx: RendererContext) {
   const matrix = ctx._uboSyncedCam?.viewProj;
   if (matrix) rim.planes.update(matrix);
   const gl = ctx.gl;
+  const lift = pentadLiftPose(ctx, ctx._uboSyncedCam?.eye[1] ?? 0);
+  const uniform = lift && ctx.programs?.terrainCel?._uniforms.uPentadLift;
+  if (uniform) gl.uniform2f(uniform, lift.progress, lift.weight);
   let first = -1,
     last = 0;
   // Merge adjacent visible chunks into one submission per continuous span.
   for (let i = 0; i <= rim.ranges.length; i++) {
     const group = rim.ranges[i];
-    if (group && (!matrix || rim.planes.intersects(group.x, group.altitude ?? -8, group.z, group.radius ?? 23))) {
+    // The islands can trail the rising shelf well outside their static bounds.
+    if (
+      group &&
+      (lift?.progress || !matrix || rim.planes.intersects(group.x, group.altitude ?? -8, group.z, group.radius ?? 23))
+    ) {
       if (first < 0) {
         if (ctx._terrainVerts && rim.version !== ctx._lastTerrainVersion) syncCaps(ctx, rim, ctx._terrainVerts);
         first = group.first;
@@ -386,5 +394,6 @@ export function drawWorldRim(ctx: RendererContext) {
       first = -1;
     }
   }
-  if (last > 0) drawHomeworld(ctx);
+  if (last > 0 || lift) drawHomeworld(ctx, lift);
+  if (uniform) gl.uniform2f(uniform, 0, 0);
 }

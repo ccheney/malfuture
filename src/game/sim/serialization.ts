@@ -60,6 +60,12 @@ import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { VALID_STANCES, restoreWaypoints, serializeWaypoints } from './commands.js';
 import { restoreLaunchingRocket } from './buildingsAndPowers.js';
 import { packAirlift, restoreAirlift, type AirliftState } from './airlift.js';
+import {
+  applySimCampaignState,
+  captureSimCampaignState,
+  type CampaignCheckpointSimLike,
+  type SerializedCampaignSimState,
+} from '../campaign/checkpoints.js';
 
 type SavedTeamProcessingFields = Partial<
   Pick<
@@ -397,6 +403,7 @@ interface SavedSnapshot extends MatchModeAndSystemFields {
   scrapCrates?: ScrapCrateEntry[];
   craterMines?: CraterMineEntry[];
   nextFactionMechId?: number;
+  campaign?: SerializedCampaignSimState | null;
 }
 
 interface FactionMechCollectionsHost {
@@ -428,6 +435,7 @@ export interface SimKeyframe {
   readonly fogMemory: FogMemorySnapshot;
   /** Path of each value left out -> the marker that stands for it in `graph`. */
   readonly transients: Readonly<Record<string, object>>;
+  readonly campaign?: SerializedCampaignSimState | null;
 }
 
 export interface CloneSimGraphOptions {
@@ -792,12 +800,14 @@ export const serializationMethods = {
     const memo = new Map<unknown, unknown>([[this, graph]]);
     const self = this as unknown as Record<string, unknown>;
     for (const k of Object.keys(self)) graph[k] = cloneSimGraph(self[k], memo, { skip, copyBuffer, reuse });
+    const campaign = captureSimCampaignState(this as unknown as CampaignCheckpointSimLike);
     return {
       kind: 'sim-keyframe',
       tick: this.tick,
       graph,
       fogMemory: cloneSimGraph(exportFogMemory(this)),
       transients,
+      ...(campaign ? { campaign } : {}),
     };
   },
 
@@ -835,6 +845,9 @@ export const serializationMethods = {
     }
     Object.assign(self, next);
     importFogMemory(this, cloneSimGraph(kf.fogMemory));
+    if (kf.campaign) {
+      applySimCampaignState(this as unknown as CampaignCheckpointSimLike, kf.campaign);
+    }
 
     // The crystal world-position caches hold heights; recompute them against the restored map.
     const cs = this.crystalSim as unknown as Record<string, unknown> | null;
@@ -1238,6 +1251,7 @@ export const serializationMethods = {
       nomadic: this.nomadic?.serialize?.() || null,
       doomsday: this.doomsday?.serialize?.() || null,
       tacticalGauntlet: this.tacticalGauntlet?.serialize?.() || null,
+      legends: this.legends.serialize(),
       relics: this.relics?.serialize?.() || null,
       caches: this.caches?.serialize?.() || null,
       worldMechanics: this.worldMechanics?.serialize?.() || null,
@@ -1258,6 +1272,10 @@ export const serializationMethods = {
             ? { nextFactionMechId: fSim._nextFactionMechId }
             : {}),
         };
+      })(),
+      ...(() => {
+        const campaign = captureSimCampaignState(this as unknown as CampaignCheckpointSimLike);
+        return campaign ? { campaign } : {};
       })(),
     };
   },
@@ -1302,6 +1320,7 @@ export const serializationMethods = {
         const siegeRole: SiegeRole | undefined =
           st.siegeRole === 'defender' || st.siegeRole === 'attacker' ? st.siegeRole : undefined;
         const ts = createTeamState(st.id ?? idx, st.faction || 'ironbloom', {
+          campaignScenarioId: snap.campaign?.runtime?.scenarioId ?? this.campaignRuntime?.scenarioId,
           name: st.name,
           allianceTeam: st.allianceTeam,
           colorIndex: st.colorIndex,
@@ -1985,7 +2004,11 @@ export const serializationMethods = {
     }
 
     // 11. Rebuild AI controllers if active, economy, influence, spatial hash & terrain dirty flags
-    if (this.aiControllers && this.aiControllers.length > 0) {
+    if (snap.campaign?.runtime) {
+      // A checkpoint can restore the campaign runtime onto a fresh simulation.
+      this.aiControllers = [];
+      this.ai = null;
+    } else if (this.aiControllers && this.aiControllers.length > 0) {
       this.aiControllers = createAiControllersForSim(
         this,
         (i) => this.gameMode === 'tactical_gauntlet' && !this.teams[i].isHuman
@@ -2005,6 +2028,7 @@ export const serializationMethods = {
     }
     this.victoryReason = snap.victoryReason || null;
     this._rebuildEntityIndexMaps();
+    this.legends.restore(snap.legends);
     if (snap.relics) this.relics?.restore?.(snap.relics);
     if (snap.caches) this.caches?.restore?.(snap.caches);
     if (snap.worldMechanics) this.worldMechanics?.restore?.(snap.worldMechanics);
@@ -2073,6 +2097,9 @@ export const serializationMethods = {
       this.tacticalGauntlet.markNetDirty();
     } else {
       this.tacticalGauntlet = null;
+    }
+    if (snap.campaign) {
+      applySimCampaignState(this as unknown as CampaignCheckpointSimLike, snap.campaign);
     }
     this.pathfinder?.invalidateReachabilityCache?.();
     this._updateFog();

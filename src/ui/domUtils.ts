@@ -123,6 +123,22 @@ export class CachedDomController {
   }
 }
 
+/**
+ * Reserve the widest localized label before the first interaction. Pass the
+ * text span for a button that also has an icon or shortcut. See tokens.css.
+ */
+export function reserveButtonLabels(target: Element | null, ...labels: string[]): void {
+  if (!target) return;
+  const options = labels.join('\n');
+  if (target.getAttribute('data-button-labels') !== options) target.setAttribute('data-button-labels', options);
+}
+
+export function setToggleLabel(target: Element, active: boolean, on: string, off: string): void {
+  reserveButtonLabels(target, on, off);
+  const label = active ? on : off;
+  if (target.textContent !== label) target.textContent = label;
+}
+
 export function setButtonPressedState(btn: HTMLElement, active: boolean): void {
   btn.classList.toggle('active', active);
   btn.classList.toggle('on', active);

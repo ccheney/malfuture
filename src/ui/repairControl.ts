@@ -8,6 +8,7 @@ type Structure = Parameters<typeof availableWonderSapper>[2] & { type: string; r
 
 interface RepairControl {
   label: string;
+  labels: string[];
   title: string;
   disabled: boolean;
   pressed: boolean | null;
@@ -42,11 +43,11 @@ export function repairControl(
     }
   }
   if (normal) {
+    const repair = t('uiHud.cmd.repair', undefined, 'REPAIR');
+    const inProgress = t('uiHud.cmd.repairing', undefined, 'REPAIRING');
     return {
-      label:
-        repairing && !wonder
-          ? t('uiHud.cmd.repairing', undefined, 'REPAIRING')
-          : t('uiHud.cmd.repair', undefined, 'REPAIR'),
+      label: repairing && !wonder ? inProgress : repair,
+      labels: [repair, inProgress],
       title: wonder
         ? repairModeLabel()
         : t(
@@ -73,14 +74,27 @@ export function repairControl(
         u.engineerTargetId === wonder.id &&
         operationalSapper(u)
     );
+  const labels = {
+    another: t('uiHud.repair.another', undefined, 'SEND ANOTHER SAPPER'),
+    send: t('uiHud.repair.send', undefined, 'SEND SAPPER'),
+    onSite: t('uiHud.repair.onSite', undefined, 'SAPPER ON SITE'),
+    enRoute: t('uiHud.repair.enRoute', undefined, 'SAPPER EN ROUTE'),
+    unavailable: t('uiHud.repair.unavailable', undefined, 'NO IDLE SAPPER'),
+  };
   const label = available
     ? onSite || enRoute
-      ? t('uiHud.repair.another', undefined, 'SEND ANOTHER SAPPER')
-      : t('uiHud.repair.send', undefined, 'SEND SAPPER')
+      ? labels.another
+      : labels.send
     : onSite
-      ? t('uiHud.repair.onSite', undefined, 'SAPPER ON SITE')
+      ? labels.onSite
       : enRoute
-        ? t('uiHud.repair.enRoute', undefined, 'SAPPER EN ROUTE')
-        : t('uiHud.repair.unavailable', undefined, 'NO IDLE SAPPER');
-  return { label, title: wonderRepairDetails(factionId), disabled: !available, pressed: null };
+        ? labels.enRoute
+        : labels.unavailable;
+  return {
+    label,
+    labels: Object.values(labels),
+    title: wonderRepairDetails(factionId),
+    disabled: !available,
+    pressed: null,
+  };
 }

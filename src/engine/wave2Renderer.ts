@@ -1,3 +1,4 @@
+import { getStoryEffects } from './render/story/effects.js';
 import { emitTireTracks } from './render/tireTracks.js';
 import { emitCatenaries } from './render/catenaries.js';
 import { FxQuadBatch } from './render/fxInstances.js';
@@ -39,6 +40,7 @@ import {
 } from '../game/hazardSystem.js';
 import type { MapObjectFocusLike } from './render/siteMarkings.js';
 import { shoreCorner, waterWind } from './render/shoreline.js';
+import { activeStoryWater, drawStoryWater, releaseStoryWater } from './render/story/water.js';
 import { isRenderReducedMotion } from './render/postProcess.js';
 import { isDeadPropColorStyle } from './render/programsAndBuffers.js';
 import { SearchlightController, type SearchlightBeam } from './render/searchlights.js';
@@ -2297,12 +2299,14 @@ export class Wave2Renderer extends SubRendererBase<
     this._runSimPass(viewProj, sim, timeSec, ({ gl, viewProj: vp, camera, ctxObj, time }) => {
       // 1. Animated Moebius Water & Shallow Ford Surface (BIOME.WATER & BIOME.FORD), Z-row culled
       const waterProg = this.programs.wave2Water;
-      if (waterProg && this._waterMesh && this._waterMesh.vao && this._waterTileCount > 0) {
+      const stage = activeStoryWater(this.renderer, sim);
+      const water = this._waterMesh?.vao && this._waterTileCount > 0 ? this._waterMesh : null;
+      if (waterProg && (water || stage)) {
         let firstIndex = 0;
-        let drawCount = this._waterMesh.indexCount;
+        let drawCount = water?.indexCount ?? 0;
         const bounds =
           ctxObj?.bounds || this.renderer?._ambientCullBounds || (camera ? this._computeCullBounds(camera) : null);
-        if (bounds && this._waterRowIndexOffset && this._waterRowIndexCount && this._waterMapSize > 0) {
+        if (water && bounds && this._waterRowIndexOffset && this._waterRowIndexCount && this._waterMapSize > 0) {
           const size = this._waterMapSize;
           const zMin = clamp(Math.floor(bounds.minZ / TILE_SIZE) - 1, 0, size - 1);
           const zMax = clamp(Math.ceil(bounds.maxZ / TILE_SIZE), 0, size - 1);
@@ -2320,7 +2324,7 @@ export class Wave2Renderer extends SubRendererBase<
           }
         }
 
-        if (drawCount > 0) {
+        if (drawCount > 0 || stage) {
           const wu = waterProg._uniforms ?? {};
           gl.useProgram(waterProg);
           this._bindLightingUniforms(waterProg, vp, camera, time, sim);
@@ -2336,11 +2340,14 @@ export class Wave2Renderer extends SubRendererBase<
           gl.enable(gl.DEPTH_TEST);
           gl.enable(gl.POLYGON_OFFSET_FILL);
           gl.polygonOffset(-1.0, -2.0);
-          gl.bindVertexArray(this._waterMesh.vao);
-          gl.drawElements(gl.TRIANGLES, drawCount, gl.UNSIGNED_INT, firstIndex * 4);
+          if (water && drawCount > 0) {
+            gl.bindVertexArray(water.vao);
+            gl.drawElements(gl.TRIANGLES, drawCount, gl.UNSIGNED_INT, firstIndex * 4);
+            SubRender.recordDrawElementStats(this.renderer?._stats, drawCount);
+          }
+          if (stage) drawStoryWater(stage, gl, wu, sim.map?.seed ?? 0, this.renderer?._stats);
           gl.disable(gl.POLYGON_OFFSET_FILL);
           gl.bindVertexArray(null);
-          SubRender.recordDrawElementStats(this.renderer?._stats, drawCount);
         }
       }
 
@@ -3469,6 +3476,21 @@ export class Wave2Renderer extends SubRendererBase<
       );
     }
 
+    // Story actors are renderer-only. Use the same Aegis envelope without
+    // manufacturing buildings or borrowing shield stats from a running match.
+    const story = getStoryEffects(sim);
+    if (story) {
+      const [ox, oy, oz] = story.origin;
+      for (const fx of story.effects) {
+        if (fx.kind !== 'shield' || fx.strength <= 0 || fx.size <= 0) continue;
+        const x = ox + fx.x,
+          z = oz + fx.z;
+        if (!ignoreFog && !this._isVisible(sim, x, z)) continue;
+        const charge = clamp(fx.strength, 0, 1);
+        pushDome(x, oy + fx.y, z, fx.size, charge, charge * 0.23, PERSONAL_SHIELD_CYAN);
+      }
+    }
+
     const firstPersonal = domes.length;
     // Aurelia personal unit Aegis shield: true 3D geodesic hex dome ONLY on impact or active recharge
     const units = sim?.units || [];
@@ -3622,6 +3644,7 @@ export class Wave2Renderer extends SubRendererBase<
 
   dispose(freeGpu = true): void {
     const canFree = this._disposeBase(this.gl, freeGpu, this._modelOwnedMeshes);
+    if (this.renderer) releaseStoryWater(this.renderer, canFree);
     if (canFree && this.gl && this._waterMesh) {
       destroyMesh(this.gl, this._waterMesh);
     }

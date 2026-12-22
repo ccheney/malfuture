@@ -1,6 +1,12 @@
 import { softScenery } from '../../assets/environment/catalog.js';
 import { clamp, TILE_SIZE } from '../math.js';
-import type { PropBatch, RenderableItem, RendererContext, RenderUiStateLike } from './programsAndBuffers.js';
+import type { CameraLike, PropBatch, RendererContext, RenderUiStateLike } from './programsAndBuffers.js';
+import {
+  indexCampaignCutaways,
+  releaseCampaignCutaways,
+  updateCampaignCutaways,
+  type CoverItem,
+} from './campaignCutaways.js';
 import { BUILDINGS } from '../../game/config.js';
 
 interface Plant {
@@ -25,6 +31,7 @@ interface CoverState {
 }
 const byRenderer = new WeakMap<object, CoverState>();
 export function indexGroundCover(ctx: RendererContext) {
+  indexCampaignCutaways(ctx);
   const { mapSize: n } = ctx;
   const cells: (Plant | undefined)[] = new Array(n * n),
     all: Plant[] = [];
@@ -53,6 +60,7 @@ export function indexGroundCover(ctx: RendererContext) {
   else byRenderer.delete(ctx);
 }
 export function releaseGroundCover(ctx: RendererContext) {
+  releaseCampaignCutaways(ctx);
   byRenderer.delete(ctx);
 }
 
@@ -69,10 +77,12 @@ function coverAmount(plant: Plant, amount: number) {
 }
 export function updateGroundCover(
   ctx: RendererContext,
-  drawList: readonly Pick<RenderableItem, 'wx' | 'wz' | 'inCamera' | 'inShadow' | 'isBuilding' | 'entity'>[],
+  drawList: readonly CoverItem[],
   ui: RenderUiStateLike | null | undefined,
-  terrainVersion = 0
+  terrainVersion = 0,
+  camera?: CameraLike
 ) {
+  updateCampaignCutaways(ctx, drawList, camera);
   const state = byRenderer.get(ctx);
   if (!state) return;
   const { cells, touched, all } = state,

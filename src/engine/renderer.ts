@@ -73,10 +73,20 @@ import {
   type ProceduralTexturesLike,
 } from './render/programsAndBuffers.js';
 import { lightingMethods } from './render/lighting.js';
+import { campaignHiddenSigns } from './render/campaignCutaways.js';
 import { updateGroundCover } from './render/groundCover.js';
 import { paintLandscape, paintStreetAprons } from './render/landscapePlan.js';
 import { composeNeighborhoods } from './render/neighborhoods.js';
 import { initTerrainRelief, releaseTerrainRelief } from './render/terrainRelief.js';
+import {
+  applyLivingSurfaceAtmosphere,
+  drawLivingSurfacePass,
+  releaseLivingSurface,
+  resolveHorizonPassPlan,
+  syncLivingSurfaceForMap,
+  type HorizonPassPlan,
+} from './render/livingSurface.js';
+import type { HorizonStateId } from '../assets/campaign/types.js';
 import { bakeBiomeWeights, terrainPassMethods } from './render/terrainPass.js';
 import { instancedBatchesMethods } from './render/instancedBatches.js';
 import { entityPassMethods } from './render/entityPass.js';
@@ -273,6 +283,7 @@ export class ComicRenderer {
   _commonLightingUbo: WebGLBuffer | null;
   _commonLightingData: Float32Array;
   _frameRenderSeq: number;
+  _timeOfficeClock?: import('./render/timeOfficeClock.js').TimeOfficeClock;
   _commonTexturesBoundSeq: number;
   _uboSyncedSeq: number;
   _uboSyncedTime: number;
@@ -334,6 +345,7 @@ export class ComicRenderer {
   gbuffer: GBufferTargets | null;
   bloom: PingPongTargets | null;
   map: RenderMapLike | null;
+  horizonStateOverride: HorizonStateId | null;
   terrainMesh: UploadedMeshLike | null;
   _terrainVerts: Float32Array | null;
   _ownsTerrainMesh: boolean;
@@ -586,6 +598,7 @@ export class ComicRenderer {
 
     // Map & model library
     this.map = null;
+    this.horizonStateOverride = null;
     this.terrainMesh = null;
     this._terrainVerts = null;
     this._ownsTerrainMesh = false;
@@ -994,6 +1007,7 @@ export class ComicRenderer {
     this._disposePropBatches(false);
     this._disposeAmbientBatches(false);
     releaseTerrainRelief(this, false);
+    releaseLivingSurface(this, false);
     this._disposeDebrisBatches(false);
     this._disposePreBloomBatch(false);
     this._disposeRenderTargets(false);
@@ -1192,6 +1206,7 @@ export class ComicRenderer {
     }
 
     initTerrainRelief(this, map);
+    syncLivingSurfaceForMap(this, map, this.horizonStateOverride);
 
     // Cache static map props & build per-prop-type hardware instance VBOs
     this.staticProps = composeNeighborhoods(map, this.modelLibrary?.props);
@@ -1323,6 +1338,7 @@ export class ComicRenderer {
     opts.camera = camera;
     opts.time = time;
     opts.staticProps = this.staticProps;
+    opts.hiddenProps = campaignHiddenSigns(this);
     opts.buildings = sim?.buildings ?? [];
     opts.camBounds = camBounds;
     opts.ignoreFog = this.ignoreFog;
@@ -1470,6 +1486,7 @@ export class ComicRenderer {
     camera.setAspect(this.width, this.height);
     this._updateEnvironmentLighting(sim);
     applyThemeHazeColor(sim?.map || this.map, sim, this._envUniforms, this.hazeColor);
+    applyLivingSurfaceAtmosphere(this, sim, this.horizonStateOverride);
     this._updateCursorLight(uiState, dt);
 
     const camBounds = this._computeAmbientCullBounds(camera);
@@ -1545,10 +1562,12 @@ export class ComicRenderer {
         this._lastShadowSunZ = this.sunDir[2];
       }
     }
-    updateGroundCover(this, drawList, uiState, sim?.terrainVersion);
+    this._timeOfficeClock?.update();
+    updateGroundCover(this, drawList, uiState, sim?.terrainVersion, camera);
     this._prepareVisiblePropBatches(camBounds, shadowBounds, camera);
     if (drawShadows) this._drawShadowPass(drawList, sim, time);
     this._drawGBufferPass(drawList, sim, camera, time, uiState);
+    drawLivingSurfacePass(this, sim, camera, time, this.horizonStateOverride);
     this._drawSignagePass(sim, camera, time, camBounds);
     this._drawEmissiveSpritesAndSmokePass?.(sim, camera, time);
     if (this.graphics.bloom) {
@@ -1597,6 +1616,17 @@ export class ComicRenderer {
     );
   }
 
+  setHorizonState(state: HorizonStateId | null): void {
+    this.horizonStateOverride = state;
+    if (this.map) {
+      syncLivingSurfaceForMap(this, this.map, this.horizonStateOverride);
+    }
+  }
+
+  getHorizonPassPlan(sim?: RenderSimulationLike | null): HorizonPassPlan {
+    return resolveHorizonPassPlan(sim?.map || this.map, this.horizonStateOverride, this._envUniforms);
+  }
+
   getStats(): RenderStats {
     return { ...this._stats };
   }
@@ -1622,6 +1652,7 @@ export class ComicRenderer {
     this._disposePreBloomBatch(true);
     this._disposeAmbientBatches();
     releaseTerrainRelief(this);
+    releaseLivingSurface(this, true);
     this._disposeDebrisBatches();
     this._disposeRenderTargets();
     if (this._iconFbo) gl.deleteFramebuffer(this._iconFbo);

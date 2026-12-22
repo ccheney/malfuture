@@ -25,6 +25,7 @@ uniform float uOutlineStrength;
 uniform float uImpactLightning;
 uniform float uRayTraceStrength;
 uniform float uHdrPeak;
+uniform float uStoryMode;
 
 // @include ./spaceSky.glsl
 
@@ -419,8 +420,9 @@ void main() {
   // Responsive 1.0-1.25px Sobel ink line thickness: crisp foreground silhouettes, clean distant detail
   float edge = 0.0;
   if (!space && uOutlineStrength > 0.001) {
-    float resScale = clamp(min(uResolution.x, uResolution.y) / 900.0, 1.0, 1.25);
-    float depthThick = mix(1.22, 1.0, smoothstep(0.18, 0.58, centerDepth));
+    float story = step(0.5, uStoryMode);
+    float resScale = clamp(min(uResolution.x, uResolution.y) / 900.0, 1.0, mix(1.25, 1.0, story));
+    float depthThick = mix(mix(1.22, 0.92, story), mix(1.0, 0.85, story), smoothstep(0.18, 0.58, centerDepth));
     vec2 texel = (1.0 / uResolution) * max(resScale, depthThick);
 
     // 3x3 neighborhood samples from RT1
@@ -459,20 +461,31 @@ void main() {
     idDiff = max(idDiff, abs(sML.w - centerId));
     idDiff = max(idDiff, abs(sMR.w - centerId));
     float idEdge = smoothstep(0.002, 0.004, idDiff);
+    if (story > 0.5 && idEdge > 0.001) {
+      // In close-up/medium story shots, keep true foreground-vs-background silhouette ID edges crisp
+      // while gently softening coplanar internal limb-joint seams (elbows, knees, cuffs, eyelids) so
+      // small characters never turn into solid black silhouettes.
+      float maxNbrDepthDiff = max(
+        max(abs(sTC.z - centerDepth), abs(sBC.z - centerDepth)),
+        max(abs(sML.z - centerDepth), abs(sMR.z - centerDepth))
+      );
+      float silhouetteWeight = mix(0.24, 0.88, smoothstep(0.0014, 0.0048, maxNbrDepthDiff));
+      idEdge *= silhouetteWeight;
+    }
 
     // Terrain noise suppression: objectId == 0.0 keeps smooth ground & curved banks free of tile staircases
     float isTerrain = 1.0 - step(0.002, centerId);
-    float depthThreshLow = mix(0.011, 0.042, isTerrain);
-    float depthThreshHigh = mix(0.030, 0.095, isTerrain);
-    float normalThreshLow = mix(0.38, 1.48, isTerrain);
-    float normalThreshHigh = mix(0.88, 2.35, isTerrain);
+    float depthThreshLow = mix(mix(0.011, 0.026, story), 0.042, isTerrain);
+    float depthThreshHigh = mix(mix(0.030, 0.072, story), 0.095, isTerrain);
+    float normalThreshLow = mix(mix(0.38, 1.48, story), 1.48, isTerrain);
+    float normalThreshHigh = mix(mix(0.88, 2.55, story), 2.35, isTerrain);
 
-    float relDepthEdge = smoothstep(depthThreshLow, depthThreshHigh, depthGrad / max(centerDepth, 0.05));
-    float normalEdge = smoothstep(normalThreshLow, normalThreshHigh, normalGrad);
+    float relDepthEdge = smoothstep(depthThreshLow, depthThreshHigh, depthGrad / max(centerDepth, mix(0.05, 0.14, story)));
+    float normalEdge = smoothstep(normalThreshLow, normalThreshHigh, normalGrad) * mix(1.0, 0.62, story);
 
     float distFade = smoothstep(0.96, 0.48, centerDepth);
     edge = max(idEdge, max(relDepthEdge, normalEdge) * distFade);
-    edge = clamp(edge, 0.0, 0.94) * uOutlineStrength;
+    edge = clamp(edge, 0.0, mix(0.94, 0.80, story)) * uOutlineStrength;
   }
 
   vec3 inked = mix(baseColor, uInkColor, edge);

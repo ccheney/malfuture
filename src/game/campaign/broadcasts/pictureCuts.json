@@ -1,0 +1,1139 @@
+{
+  "ironbloom-prologue": [
+    [0, "p-sella"],
+    [2, "west-wheel"],
+    [3, "p-west"],
+    [5, "furnace-crane"],
+    [6, "p-transfer"],
+    [8, "first-door"],
+    [10, "01"],
+    [13, "p-roll"],
+    [16, "roll-blank"]
+  ],
+  "ironbloom-01": [
+    [0, "p-yard"],
+    [2, "blocks"],
+    [3, "p-mirror"],
+    [6, "shift-answer"],
+    [8, "p-scale"],
+    [9, "03"],
+    [11, "recognized"]
+  ],
+  "ironbloom-visit-1": [
+    [0, "hat-baggage"],
+    [2, "hat-holes"],
+    [3, "three-claims"],
+    [5, "hat-waiting"]
+  ],
+  "ironbloom-02": [
+    [0, "kite-film"],
+    [2, "film-return"],
+    [4, "hot-beds"],
+    [5, "inside-names"],
+    [7, "twelve-more"]
+  ],
+  "ironbloom-03": [
+    [0, "contractor-yard"],
+    [1, "acid-channel"],
+    [3, "mold-on-chain"],
+    [4, "tack-pay"],
+    [6, "door-dues"]
+  ],
+  "ironbloom-04": [
+    [0, "roof-venn"],
+    [1, "rail-watch"],
+    [3, "04"],
+    [5, "impossible-load"],
+    [6, "weld-order"],
+    [7, "through"]
+  ],
+  "ironbloom-visit-2": [
+    [0, "clock-grate"],
+    [2, "clock-prop"],
+    [3, "last-stub"],
+    [4, "proxy"]
+  ],
+  "ironbloom-05": [
+    [0, "wall-crew"],
+    [1, "rollers"],
+    [3, "entry-dues"],
+    [4, "lost-vote"],
+    [5, "stolen-mark"],
+    [7, "tutored"]
+  ],
+  "ironbloom-06": [
+    [0, "block-down"],
+    [1, "ceiling"],
+    [2, "whistle"],
+    [3, "clear-rock"],
+    [5, "cut-root"],
+    [6, "wave-scale"],
+    [8, "root-part"],
+    [9, "scale-figures"],
+    [11, "toolbag"]
+  ],
+  "ironbloom-07": [
+    [0, "pentad-order"],
+    [2, "closed-streets"],
+    [4, "stamping"],
+    [6, "05"],
+    [8, "fleeing"]
+  ],
+  "ironbloom-visit-3": [
+    [0, "kiln-instrument"],
+    [1, "kettle"],
+    [2, "cart-circuit"],
+    [3, "benches"],
+    [4, "music-roll"]
+  ],
+  "ironbloom-08": [
+    [0, "chalk-road"],
+    [2, "cab-vigil"],
+    [4, "lock-rod"],
+    [6, "06"]
+  ],
+  "ironbloom-09": [
+    [0, "both-sides"],
+    [2, "hinge-crew"],
+    [3, "gold-pier"],
+    [4, "striker-bell"],
+    [5, "bridge-fall"],
+    [7, "crossing"],
+    [8, "tack-names"]
+  ],
+  "glassbone-prologue": [
+    [0, "07"],
+    [2, "borrowed-limp"],
+    [4, "bill"],
+    [6, "return-goods"],
+    [7, "search-horizon"],
+    [9, "signature"]
+  ],
+  "glassbone-01": [
+    [0, "runner-bed"],
+    [2, "saddle-dose"],
+    [3, "avenue-crack"],
+    [4, "flash-turn"],
+    [6, "touch-glass"],
+    [8, "green-memory"],
+    [9, "green-question"],
+    [10, "clear-doors"]
+  ],
+  "glassbone-visit-1": [
+    [0, "letter-hire"],
+    [2, "blocked-floor"],
+    [3, "fold-ear"],
+    [4, "drop-ear"],
+    [5, "detour"]
+  ],
+  "glassbone-02": [
+    [0, "frozen"],
+    [1, "night-bikes"],
+    [2, "08"],
+    [4, "mirror-return"],
+    [5, "watch-window"],
+    [6, "cart-bay"],
+    [7, "glass-rack"],
+    [8, "jaw-seal"],
+    [10, "09"],
+    [12, "hush-money"],
+    [13, "jaw-key"]
+  ],
+  "glassbone-03": [
+    [0, "index-cart"],
+    [1, "kept-ribs"],
+    [2, "empty-ribs"],
+    [3, "own-voice"],
+    [5, "licensed"],
+    [6, "two-loads"],
+    [7, "in-rib"],
+    [8, "door-row"]
+  ],
+  "glassbone-04": [
+    [0, "one-witness"],
+    [2, "freight-scale"],
+    [3, "under-train"],
+    [5, "10"],
+    [7, "zero-weight"],
+    [8, "wheel-card"],
+    [10, "card-back"]
+  ],
+  "glassbone-visit-2": [
+    [0, "steps-check"],
+    [2, "steps-open"],
+    [3, "names-steps"],
+    [4, "shut-lid"],
+    [5, "south-lamp"]
+  ],
+  "glassbone-05": [
+    [0, "index-branch"],
+    [1, "gone-voice"],
+    [3, "cinema"],
+    [5, "wait-light"],
+    [6, "11"],
+    [8, "confession"]
+  ],
+  "glassbone-06": [
+    [0, "map-sea"],
+    [2, "lit-turns"],
+    [4, "groove"],
+    [5, "certificate"],
+    [6, "city-seal"],
+    [7, "private"],
+    [8, "wet-runners"],
+    [9, "nim-under"],
+    [10, "held-hand"]
+  ],
+  "glassbone-07": [
+    [0, "directions"],
+    [1, "vacant"],
+    [3, "gone-street"],
+    [5, "clean-stack"],
+    [6, "forget"],
+    [8, "keep-years"],
+    [9, "message"],
+    [10, "miner-thanks"]
+  ],
+  "glassbone-visit-3": [
+    [0, "shoe-box"],
+    [1, "last-commute"],
+    [3, "projected"],
+    [4, "dog-paper"],
+    [5, "fork-walk"],
+    [6, "dog-move"]
+  ],
+  "glassbone-08": [
+    [0, "tik-locker"],
+    [2, "12"],
+    [4, "focus-card"],
+    [6, "prices"],
+    [8, "let-in"],
+    [9, "turning"]
+  ],
+  "glassbone-09": [
+    [0, "city-signal"],
+    [1, "open-doors"],
+    [3, "case-claws"],
+    [4, "book-transfer"],
+    [5, "last-sign"]
+  ],
+  "chitin-prologue": [
+    [0, "c-rain"],
+    [1, "c-closed"],
+    [2, "c-chin"],
+    [3, "c-snip"],
+    [4, "c-laugh"],
+    [5, "c-mothers"]
+  ],
+  "chitin-01": [
+    [0, "c-bare"],
+    [1, "c-limp"],
+    [2, "c-knit"],
+    [4, "13"],
+    [6, "c-unsaid"],
+    [7, "c-name"]
+  ],
+  "chitin-visit-1": [
+    [0, "c-uphill"],
+    [2, "c-wall"],
+    [3, "c-spoons"],
+    [4, "c-moon"]
+  ],
+  "chitin-02": [
+    [0, "c-tide"],
+    [2, "c-lure"],
+    [3, "c-prints"],
+    [5, "c-slip"],
+    [6, "c-hooks"],
+    [7, "c-gone"]
+  ],
+  "chitin-03": [
+    [0, "c-basin"],
+    [1, "c-trail"],
+    [2, "c-white"],
+    [3, "c-tooth"],
+    [4, "c-fracture"],
+    [5, "c-every-dawn"],
+    [6, "14"],
+    [7, "c-silence"],
+    [8, "c-summons"]
+  ],
+  "chitin-04": [
+    [0, "c-descent"],
+    [1, "15"],
+    [3, "c-wet"],
+    [4, "c-air"],
+    [6, "c-drill"],
+    [7, "c-fleck"],
+    [8, "c-promise"],
+    [10, "c-palms"],
+    [11, "c-strap"],
+    [12, "c-nim"],
+    [13, "c-deep"],
+    [14, "c-chip"],
+    [15, "c-lift"],
+    [16, "c-first"]
+  ],
+  "chitin-visit-2": [
+    [0, "c-letter"],
+    [2, "c-tastes"],
+    [3, "c-reply"],
+    [4, "c-fraud"]
+  ],
+  "chitin-05": [
+    [0, "c-brine"],
+    [1, "c-molt"],
+    [2, "c-left"],
+    [3, "c-mimic"],
+    [4, "c-effort"],
+    [5, "c-wake"],
+    [6, "c-mouth"]
+  ],
+  "chitin-06": [
+    [0, "c-slate"],
+    [1, "c-ford"],
+    [3, "c-second"],
+    [4, "c-camera"],
+    [5, "c-wave"],
+    [7, "16"],
+    [9, "c-root"],
+    [11, "c-room"]
+  ],
+  "chitin-07": [
+    [0, "c-order"],
+    [2, "c-proposal"],
+    [3, "c-two"],
+    [4, "c-fork"],
+    [5, "17"],
+    [8, "c-directions"],
+    [9, "c-answer"]
+  ],
+  "chitin-visit-3": [
+    [0, "c-dinner"],
+    [1, "c-dish"],
+    [2, "c-tap"],
+    [3, "c-grandmother"]
+  ],
+  "chitin-08": [
+    [0, "c-return"],
+    [1, "c-many"],
+    [2, "c-call"],
+    [3, "c-galleries"],
+    [5, "c-step"],
+    [6, "18"],
+    [8, "c-pairs"]
+  ],
+  "chitin-09": [
+    [0, "c-bell"],
+    [1, "c-bite"],
+    [2, "c-curb"],
+    [3, "c-feed"],
+    [4, "c-strip"],
+    [5, "c-shelter"],
+    [6, "c-sky"],
+    [7, "c-last-link"],
+    [8, "c-feet"],
+    [9, "c-diesel"]
+  ],
+  "aurelia-prologue": [
+    [0, "a-rehearsal"],
+    [1, "a-wind"],
+    [3, "a-gale-voice"],
+    [5, "19"],
+    [7, "a-last-cell"],
+    [9, "a-parachute"],
+    [10, "a-hymn"]
+  ],
+  "aurelia-01": [
+    [0, "a-first-drop"],
+    [1, "a-rain"],
+    [2, "a-road-ends"],
+    [3, "a-wakes"],
+    [4, "a-authority"],
+    [6, "20"]
+  ],
+  "aurelia-visit-1": [
+    [0, "a-room-service"],
+    [2, "a-last-plate"],
+    [3, "a-felt"],
+    [4, "a-stairs"],
+    [5, "a-blotter"]
+  ],
+  "aurelia-02": [
+    [0, "a-blackout"],
+    [1, "a-fen"],
+    [2, "a-fountains"],
+    [3, "a-sprout"],
+    [4, "a-shifts"],
+    [5, "a-nine-days"],
+    [7, "a-one-tray"]
+  ],
+  "aurelia-03": [
+    [0, "a-tonnes"],
+    [1, "a-backwards"],
+    [2, "a-roots"],
+    [4, "a-foot"],
+    [5, "a-salvage"],
+    [7, "a-ruling"],
+    [8, "a-passengers"]
+  ],
+  "aurelia-04": [
+    [0, "a-moving-town"],
+    [2, "a-deeds"],
+    [3, "a-payments"],
+    [4, "a-free"],
+    [5, "a-twice"],
+    [6, "a-gale-signs"],
+    [7, "21"]
+  ],
+  "aurelia-visit-2": [
+    [0, "a-car-pool"],
+    [2, "a-carpet"],
+    [3, "a-too-wide"],
+    [4, "a-windows"],
+    [5, "a-recognition"],
+    [6, "a-portico"]
+  ],
+  "aurelia-05": [
+    [0, "a-ringline"],
+    [1, "a-registered"],
+    [3, "a-last-train"],
+    [4, "a-luggage"],
+    [6, "a-doors"],
+    [8, "a-invoice"]
+  ],
+  "aurelia-06": [
+    [0, "a-boundaries"],
+    [1, "a-blind-spot"],
+    [2, "a-five-eyes"],
+    [3, "a-first-pass"],
+    [4, "a-second-pass"],
+    [5, "22"],
+    [7, "23"]
+  ],
+  "aurelia-07": [
+    [0, "a-menu"],
+    [1, "a-seating"],
+    [2, "a-draw"],
+    [3, "a-paper-bird"],
+    [5, "a-mast"],
+    [7, "a-silent"],
+    [8, "a-vote"],
+    [9, "a-receivers"],
+    [10, "a-salute"]
+  ],
+  "aurelia-visit-3": [
+    [0, "a-day-night"],
+    [1, "a-paid"],
+    [2, "a-nameplate"],
+    [3, "a-dawn"],
+    [4, "a-smile"],
+    [5, "a-corridor"]
+  ],
+  "aurelia-08": [
+    [0, "a-cradles"],
+    [1, "a-collateral"],
+    [2, "a-half"],
+    [3, "a-order"],
+    [5, "a-inspector"],
+    [6, "a-nature"],
+    [7, "a-evidence"],
+    [8, "a-report"],
+    [9, "a-voice"],
+    [10, "24"]
+  ],
+  "aurelia-09": [
+    [0, "a-break"],
+    [1, "a-bell"],
+    [2, "a-roof"],
+    [3, "a-reflection"],
+    [4, "a-hole"],
+    [5, "a-bird"],
+    [6, "a-offer"],
+    [7, "a-view"]
+  ],
+  "rustborn-prologue": [
+    [0, "r-hot-hub"],
+    [2, "r-sixty"],
+    [4, "r-unopposed"],
+    [6, "r-last-winter"],
+    [8, "r-lien"],
+    [9, "r-short-shaft"],
+    [10, "r-wiper"],
+    [12, "r-cup-ring"]
+  ],
+  "rustborn-01": [
+    [0, "p-bay"],
+    [2, "r-little-wheels"],
+    [3, "25"],
+    [4, "r-gully"],
+    [5, "r-rubbing"],
+    [7, "r-best-pan"],
+    [8, "r-front-seat"],
+    [10, "r-first-time"]
+  ],
+  "rustborn-visit-1": [
+    [0, "r-teeth"],
+    [1, "r-key-sales"],
+    [2, "r-satchel"],
+    [3, "r-backyards"]
+  ],
+  "rustborn-02": [
+    [0, "r-view"],
+    [2, "r-repo"],
+    [3, "r-camera"],
+    [4, "r-question"],
+    [5, "r-white"],
+    [7, "26"]
+  ],
+  "rustborn-03": [
+    [0, "r-vacant"],
+    [1, "r-feet"],
+    [3, "r-shelf"],
+    [4, "r-crossing"],
+    [5, "r-bells"],
+    [6, "r-rejects"]
+  ],
+  "rustborn-04": [
+    [0, "r-lane"],
+    [2, "r-office"],
+    [3, "r-impact"],
+    [4, "r-span"],
+    [5, "r-lintel"],
+    [6, "r-welcome"],
+    [7, "r-fast"]
+  ],
+  "rustborn-visit-2": [
+    [0, "r-portrait"],
+    [1, "r-hitch"],
+    [2, "r-level"],
+    [3, "r-canvas"],
+    [5, "r-slow"]
+  ],
+  "rustborn-05": [
+    [0, "27"],
+    [3, "r-pencil"],
+    [5, "r-rattle"],
+    [7, "r-still"],
+    [8, "r-auction"],
+    [9, "r-kite"],
+    [10, "r-plot"],
+    [11, "r-missing"]
+  ],
+  "rustborn-06": [
+    [0, "r-terraces"],
+    [2, "r-trace"],
+    [5, "r-three"],
+    [6, "28"],
+    [9, "r-turns"],
+    [11, "r-fare"],
+    [12, "r-list"]
+  ],
+  "rustborn-07": [
+    [0, "r-vote"],
+    [1, "r-freight"],
+    [2, "r-charter"],
+    [4, "r-five"],
+    [6, "r-proof"],
+    [7, "r-price"],
+    [8, "r-brick"],
+    [9, "r-answer"]
+  ],
+  "rustborn-visit-3": [
+    [0, "r-renumber"],
+    [2, "r-wages"],
+    [3, "r-sugar"],
+    [4, "r-gone"],
+    [5, "r-sheet"]
+  ],
+  "rustborn-08": [
+    [0, "29"],
+    [3, "r-u-turn"],
+    [4, "r-class"],
+    [5, "r-locker"],
+    [6, "r-fit"],
+    [7, "r-maker"],
+    [8, "r-carry"]
+  ],
+  "rustborn-09": [
+    [0, "r-mine"],
+    [1, "r-passenger"],
+    [2, "r-climb"],
+    [3, "r-wrecks"],
+    [4, "r-last-one"],
+    [5, "r-bell-rope"],
+    [6, "r-surge"],
+    [7, "r-transfer"],
+    [8, "30"],
+    [10, "r-curtains"]
+  ],
+  "clinic": [
+    [0, "w-test-plate"],
+    [3, "w-straightedge"],
+    [4, "w-wakeful"],
+    [6, "w-switch-out"],
+    [7, "w-scale-visit"],
+    [9, "w-coat"]
+  ],
+  "twelve-days": [
+    [0, "w-drain"],
+    [1, "w-vein"],
+    [2, "w-human"],
+    [3, "p-work"],
+    [4, "w-glass-veins"],
+    [5, "w-contact"],
+    [6, "p-signal"],
+    [8, "w-syllable"],
+    [9, "w-thought"],
+    [11, "w-twelve"],
+    [12, "w-pentad"],
+    [13, "w-undercity"],
+    [15, "w-claims"]
+  ],
+  "of-01-red-bathing-cap": [
+    [0, "nine-platform"],
+    [2, "nine-running"],
+    [3, "nine-hood"],
+    [4, "nine-brake"],
+    [5, "w-boarding"],
+    [6, "nine-evacuation"],
+    [8, "nine-chair"],
+    [10, "nine-empty-seat"],
+    [12, "of-01-red-bathing-cap"],
+    [14, "nine-mirror"],
+    [16, "nine-long-way"]
+  ],
+  "of-02-municipal-pool": [
+    [0, "w-board"],
+    [2, "w-nose"],
+    [3, "w-launch"],
+    [4, "w-wave"],
+    [5, "w-past"]
+  ],
+  "of-03-second-circuit": [
+    [0, "w-flood"],
+    [2, "p-ship"],
+    [4, "p-wave"],
+    [5, "p-cranes"],
+    [7, "p-watch"],
+    [9, "nine-may"],
+    [12, "p-ride"],
+    [14, "p-depot"],
+    [15, "p-school"],
+    [16, "p-deep"],
+    [18, "w-gate"],
+    [19, "w-headlights"],
+    [21, "w-stripes"]
+  ],
+  "of-04-anyone-for-the-baths": [
+    [0, "w-anyone"],
+    [2, "w-surge"],
+    [3, "w-roll"],
+    [5, "w-synced"],
+    [6, "nine-ticket"]
+  ],
+  "of-05-five-waiting-vehicles": [
+    [0, "w-vehicles"],
+    [1, "w-rubbing"],
+    [2, "w-kite"],
+    [4, "w-swing"],
+    [6, "w-stamped"],
+    [9, "w-address"]
+  ],
+  "of-06-intact-vesper-two-notes": [
+    [0, "w-carry"],
+    [2, "w-vesper"]
+  ],
+  "b1-01-ticket-booth": [
+    [0, "w-resonator"],
+    [2, "w-bargain"],
+    [4, "w-glovebox"],
+    [6, "w-bends"]
+  ],
+  "b1-02-first-resonator": [
+    [0, "w-standing"],
+    [1, "w-rooftop"],
+    [3, "w-listen"],
+    [6, "w-missing"]
+  ],
+  "b1-03-second-note-hum": [
+    [0, "w-then"],
+    [2, "w-third"],
+    [3, "w-second"],
+    [5, "w-wait"],
+    [7, "w-correction"],
+    [9, "w-chorus"]
+  ],
+  "b1-04-dawn-ticket-disk": [[0, "w-disk"]],
+  "b2-01-closed-section": [
+    [0, "w-truce"],
+    [2, "w-white-lamp"],
+    [3, "w-fares"],
+    [4, "w-viaduct"],
+    [6, "w-interval"],
+    [8, "w-closed"]
+  ],
+  "b2-02-nine-floors-overhead": [
+    [0, "w-service"],
+    [1, "w-crossing"],
+    [3, "w-floors"],
+    [4, "w-stairs"]
+  ],
+  "b2-03-circuit-active-command-ironbloom": [
+    [0, "w-i-connect"],
+    [3, "w-i-clean"],
+    [5, "w-i-marshal"]
+  ],
+  "b2-04-circuit-recording-ironbloom": [
+    [0, "w-i-lines"],
+    [1, "w-i-jack"],
+    [2, "w-i-director"],
+    [4, "w-i-oracle"],
+    [5, "w-i-prism"],
+    [6, "w-i-dispatch"]
+  ],
+  "b2-03-circuit-active-command-glassbone": [
+    [0, "w-g-connect"],
+    [3, "w-g-clean"],
+    [5, "w-g-prism"]
+  ],
+  "b2-04-circuit-recording-glassbone": [
+    [0, "w-g-lines"],
+    [1, "w-g-marshal"],
+    [2, "w-g-jack"],
+    [3, "w-g-director"],
+    [5, "w-g-oracle"],
+    [6, "w-g-dispatch"]
+  ],
+  "b2-03-circuit-active-command-chitin": [
+    [0, "w-c-connect"],
+    [3, "w-c-clean"],
+    [5, "w-c-oracle"]
+  ],
+  "b2-04-circuit-recording-chitin": [
+    [0, "w-c-lines"],
+    [1, "w-c-marshal"],
+    [2, "w-c-jack"],
+    [3, "w-c-director"],
+    [5, "w-c-prism"],
+    [6, "w-c-dispatch"]
+  ],
+  "b2-03-circuit-active-command-aurelia": [
+    [0, "w-a-connect"],
+    [3, "w-a-clean"],
+    [5, "w-a-director"]
+  ],
+  "b2-04-circuit-recording-aurelia": [
+    [0, "w-a-lines"],
+    [1, "w-a-marshal"],
+    [2, "w-a-jack"],
+    [3, "w-a-oracle"],
+    [4, "w-a-prism"],
+    [5, "w-a-dispatch"]
+  ],
+  "b2-03-circuit-active-command-rustborn": [
+    [0, "w-r-connect"],
+    [3, "w-r-clean"],
+    [5, "w-r-jack"]
+  ],
+  "b2-04-circuit-recording-rustborn": [
+    [0, "w-r-lines"],
+    [1, "w-r-marshal"],
+    [2, "w-r-director"],
+    [4, "w-r-oracle"],
+    [5, "w-r-prism"],
+    [6, "w-r-dispatch"]
+  ],
+  "b2-05-june-stop-number": [
+    [0, "w-monitor"],
+    [1, "w-shared"],
+    [2, "w-lean"],
+    [4, "w-your-face"],
+    [5, "w-sideways"]
+  ],
+  "b3-01-opening-exchange": [
+    [0, "w-seating"],
+    [1, "w-freight-doors"],
+    [3, "w-ground"],
+    [4, "w-nursery"],
+    [6, "w-count"],
+    [8, "w-madam"],
+    [11, "w-washhouse"],
+    [13, "w-invitation"]
+  ],
+  "b3-01-opening-exchange-break": [
+    [0, "w-fold"],
+    [1, "w-arrival"],
+    [3, "w-boundary"],
+    [4, "w-sapling"],
+    [6, "w-lots"],
+    [8, "w-today"],
+    [11, "w-stowaway"],
+    [13, "w-six-hundred"]
+  ],
+  "b3-02-aurelia-signal-break": [
+    [0, "w-speaking"],
+    [1, "w-quiet"]
+  ],
+  "b3-02-aurelia-spire-restored": [[0, "w-spire-lock"]],
+  "b3-03-baths-testimony": [
+    [0, "w-testimony"],
+    [2, "w-red-again"],
+    [3, "w-film"],
+    [5, "w-night-shift"],
+    [6, "w-engineers"],
+    [8, "w-perimeter"],
+    [10, "w-cut"],
+    [11, "w-empty-dock"],
+    [13, "w-ila"],
+    [15, "w-animals"],
+    [16, "w-form"],
+    [18, "w-live-root"],
+    [19, "w-depot"],
+    [20, "w-linked"],
+    [22, "w-hour"],
+    [23, "w-lowering"],
+    [24, "w-reverse"],
+    [25, "w-roofs"],
+    [26, "w-witness"],
+    [28, "w-false"],
+    [30, "w-review"],
+    [31, "w-sideways-floor"],
+    [32, "w-escape"]
+  ],
+  "b3-04-porcelain-switch": [
+    [0, "w-kitchen"],
+    [2, "w-pair"],
+    [3, "w-heel"],
+    [4, "w-first-tap"],
+    [5, "w-switch"],
+    [7, "w-both"],
+    [8, "w-age"],
+    [10, "w-try"],
+    [12, "w-forty"],
+    [13, "w-pulse"]
+  ],
+  "b3-05-ticket-601-vote": [
+    [0, "w-swear"],
+    [2, "w-which-seat"],
+    [4, "w-bird"],
+    [6, "w-number"],
+    [7, "w-stay"],
+    [9, "w-vote"]
+  ],
+  "b3-06-very-big-car": [
+    [0, "w-stripe"],
+    [1, "w-wire"],
+    [2, "w-how"],
+    [4, "w-scratched"]
+  ],
+  "b3-06-very-big-car-june": [
+    [0, "w-exit"],
+    [1, "w-broom"],
+    [2, "w-ride"],
+    [4, "w-window"],
+    [6, "w-clear"]
+  ],
+  "last-mile": [
+    [0, "z-departure"],
+    [1, "z-missing-route"],
+    [3, "z-hushed"],
+    [5, "z-passing-place"],
+    [6, "z-surf"],
+    [7, "z-sheet-gold"],
+    [9, "z-small-courier"],
+    [10, "z-white-line"],
+    [11, "z-on-watch"],
+    [13, "z-fare"],
+    [16, "z-tonnage"],
+    [17, "z-deposit"],
+    [19, "z-water-bend"],
+    [21, "z-doors"],
+    [22, "z-ticket"],
+    [23, "z-lamp-hill"]
+  ],
+  "yard-1": [
+    [0, "z-receiving"],
+    [1, "z-task-light"],
+    [2, "z-turning"],
+    [4, "z-first-wheels"]
+  ],
+  "yard-2": [
+    [0, "z-struck"],
+    [2, "z-already-up"]
+  ],
+  "yard-3": [
+    [0, "z-wash"],
+    [2, "z-plate-glass"],
+    [3, "z-coat"],
+    [4, "z-missing-clinic"]
+  ],
+  "yard-4": [
+    [0, "z-helio-stop"],
+    [2, "z-common-rail"],
+    [4, "z-platforms"],
+    [6, "z-white-run"],
+    [7, "z-junction"],
+    [9, "z-oval"],
+    [10, "z-spare"],
+    [11, "z-true"],
+    [12, "z-teeth"]
+  ],
+  "yard-5": [
+    [0, "z-orbit"],
+    [1, "z-rifts"],
+    [2, "z-keels"],
+    [4, "z-third"]
+  ],
+  "yard-6": [
+    [0, "z-peel"],
+    [2, "z-two-shores"],
+    [4, "z-warm-air"],
+    [5, "z-ring-once"]
+  ],
+  "landing-ironbloom": [
+    [0, "z-sunday-best"],
+    [1, "z-travel-shop"],
+    [3, "z-counteroffer"]
+  ],
+  "lift-ironbloom-0": [
+    [0, "z-pass-hot"],
+    [1, "z-another-lift"]
+  ],
+  "lift-ironbloom-1": [
+    [0, "z-late-clamp"],
+    [2, "z-chalk-link"]
+  ],
+  "landing-glassbone": [
+    [0, "z-asta"],
+    [1, "z-new-office"],
+    [2, "z-your-square"]
+  ],
+  "lift-glassbone-0": [
+    [0, "z-fruit-shop"],
+    [2, "z-price-check"],
+    [3, "z-stamp-racks"]
+  ],
+  "lift-glassbone-1": [
+    [0, "z-odd-street"],
+    [2, "z-eighteen"],
+    [4, "z-stamp-chart"]
+  ],
+  "landing-chitin": [
+    [0, "z-folded-foot"],
+    [1, "z-warm-berth"],
+    [2, "z-crowd"],
+    [3, "z-lost-tik"]
+  ],
+  "lift-chitin-0": [
+    [0, "z-fish-eye"],
+    [2, "z-solo"]
+  ],
+  "lift-chitin-1": [
+    [0, "z-wait-next"],
+    [2, "z-rattle"]
+  ],
+  "landing-aurelia": [
+    [0, "z-pots"],
+    [2, "z-how-tall"],
+    [4, "z-sun-room"],
+    [5, "z-open-morning"]
+  ],
+  "lift-aurelia-0": [
+    [0, "z-tagged"],
+    [1, "z-without-chin"]
+  ],
+  "lift-aurelia-1": [
+    [0, "z-blink"],
+    [1, "z-knuckle"]
+  ],
+  "landing-rustborn": [
+    [0, "z-mine-water"],
+    [1, "z-serving"],
+    [2, "z-making-room"]
+  ],
+  "lift-rustborn-0": [
+    [0, "z-absent"],
+    [1, "z-pie-tin"],
+    [2, "z-pickle"]
+  ],
+  "lift-rustborn-1": [
+    [0, "z-tractor-bell"],
+    [1, "z-unspool"],
+    [2, "z-pan"]
+  ],
+  "view": [
+    [0, "z-winding"],
+    [1, "z-car-stop"],
+    [3, "z-check-in"],
+    [4, "z-sign"],
+    [6, "z-drop"],
+    [7, "z-vesper"],
+    [10, "z-neighbor"]
+  ],
+  "after-pool": [
+    [0, "z-under-pool"],
+    [2, "z-porthole"],
+    [4, "z-grain"],
+    [5, "z-dark-center"],
+    [7, "z-test"],
+    [8, "z-drawer"],
+    [9, "z-breakfast"],
+    [12, "z-bank"],
+    [14, "z-sink"],
+    [15, "z-gap"],
+    [17, "z-breakaway"],
+    [18, "z-read-spin"],
+    [19, "z-root-eater"],
+    [20, "z-float"],
+    [21, "z-invert"],
+    [22, "z-carry-sun"],
+    [23, "z-look-up"],
+    [25, "z-batch"],
+    [26, "z-another"]
+  ],
+  "after-hospital": [
+    [0, "z-free-plans"],
+    [1, "z-roof"],
+    [3, "z-dark-side"],
+    [5, "z-vent"],
+    [6, "z-heist"],
+    [7, "z-wake"],
+    [8, "z-grounded"],
+    [9, "z-two-yards"]
+  ],
+  "after-ironbloom": [
+    [0, "z-hull"],
+    [2, "z-dictation"],
+    [4, "z-scaffold"],
+    [5, "z-two-men"],
+    [7, "z-last-in-line"],
+    [9, "z-spelling"],
+    [10, "z-braced"],
+    [11, "z-phase-out"],
+    [13, "z-extra-hand"],
+    [15, "z-give-street"]
+  ],
+  "after-ironbloom-lost": [
+    [0, "z-new-bay"],
+    [1, "z-bench-set"],
+    [3, "z-face-check"],
+    [5, "z-pay-book"],
+    [7, "z-no-chair"],
+    [9, "z-steady"],
+    [10, "z-numbers"],
+    [12, "z-waiters"],
+    [14, "z-imprint"]
+  ],
+  "after-glassbone": [
+    [0, "z-keys-arrive"],
+    [2, "z-on-knees"],
+    [4, "z-listeners"],
+    [6, "z-finish-it"],
+    [8, "z-hold-sleeve"],
+    [10, "z-out-loud"],
+    [11, "z-right-note"],
+    [13, "z-fee"]
+  ],
+  "after-glassbone-silent": [
+    [0, "z-ferry-lesson"],
+    [2, "z-tile"],
+    [4, "z-chime"],
+    [6, "z-through-her"],
+    [7, "z-off-keys"],
+    [9, "z-stay"],
+    [11, "z-count-glass"],
+    [12, "z-try"],
+    [14, "z-carbon"]
+  ],
+  "after-chitin": [
+    [0, "z-skin"],
+    [2, "z-drawn-hands"],
+    [4, "z-old-nim"],
+    [5, "z-first-spoon"],
+    [7, "z-tap-name"],
+    [9, "z-underleaf"],
+    [11, "z-twelve"],
+    [12, "z-hesitate"],
+    [14, "z-dedicated"],
+    [15, "z-keep"]
+  ],
+  "after-chitin-nursery": [
+    [0, "z-mail"],
+    [2, "z-drawing"],
+    [4, "z-years"],
+    [5, "z-lesson"],
+    [7, "z-cup-note"],
+    [8, "z-hollow"],
+    [10, "z-bench-window"],
+    [11, "z-squeeze"],
+    [13, "z-reverse"],
+    [15, "z-private"],
+    [16, "z-folds"]
+  ],
+  "after-aurelia": [
+    [0, "z-overhang"],
+    [2, "z-sea-line"],
+    [4, "z-seed-call"],
+    [6, "z-list"],
+    [8, "z-hands"],
+    [9, "z-kite-booth"],
+    [11, "z-paper"],
+    [13, "z-lost-world"],
+    [15, "z-owner"],
+    [16, "z-hush"],
+    [18, "z-turn"],
+    [20, "z-shared"],
+    [22, "z-long-cord"],
+    [24, "z-first-rain"],
+    [25, "z-rainfall"],
+    [27, "z-watch-lights"]
+  ],
+  "after-aurelia-children": [
+    [0, "z-kept-room"],
+    [2, "z-blue-hour"],
+    [4, "z-listen-in"],
+    [5, "z-door-marks"],
+    [6, "z-taller"],
+    [9, "z-kite-line"],
+    [11, "z-recognized"],
+    [12, "z-file"],
+    [15, "z-unclaimed"],
+    [16, "z-passers"],
+    [18, "z-see"],
+    [20, "z-before"],
+    [22, "z-green-seat"],
+    [24, "z-word-rain"],
+    [26, "z-showers"],
+    [28, "z-lower-streets"]
+  ],
+  "after-rustborn": [
+    [0, "z-home-soil"],
+    [1, "z-address"],
+    [2, "z-under-swing"],
+    [4, "z-tray"],
+    [6, "z-one-stone"],
+    [7, "z-supper"],
+    [9, "z-mileage"],
+    [10, "z-turn-off"],
+    [12, "z-board"],
+    [14, "z-post"],
+    [15, "z-knock"],
+    [17, "z-let-in"]
+  ],
+  "after-rustborn-school": [
+    [0, "z-kite-truck"],
+    [1, "z-road-name"],
+    [2, "z-old-lot"],
+    [4, "z-half"],
+    [5, "z-hubcap"],
+    [6, "z-water"],
+    [8, "z-open-line"],
+    [10, "z-turnover"],
+    [11, "z-still"],
+    [13, "z-crossing"],
+    [15, "z-mailman"],
+    [16, "z-knuckles"],
+    [18, "z-somebody"]
+  ]
+}

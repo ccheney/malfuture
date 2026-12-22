@@ -725,8 +725,8 @@ export class WayfindingAtlas {
 
   private _ensureTextureSize(useDpr: boolean): void {
     const scale = useDpr ? getEffectiveAtlasDpr(this.gl, this.width) : 1;
-    const targetW = Math.max(1, Math.round(this.width * scale));
-    const targetH = Math.max(1, Math.round(this.height * scale));
+    const targetW = Math.max(1, Math.ceil(this.width * scale));
+    const targetH = Math.max(1, Math.ceil(this.height * scale));
     this.lastMemoryBytes = Math.round(targetW * targetH * 4 * (4 / 3));
     if (this._texWidth === targetW && this._texHeight === targetH) return;
     this._texWidth = targetW;

@@ -12,6 +12,7 @@ import { WAVE7_SIGNAGE_MOUNTS } from '../../assets/cityPropsWave7.js';
 import { SOLARPUNK_SIGNAGE_MOUNTS } from '../../assets/solarpunk/index.js';
 import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
 import { infrastructureScreens } from '../../assets/environment/infrastructure.js';
+import { campaignScreens } from '../../assets/campaign/liveSigns.js';
 import { cityScreens } from '../../assets/environment/skyline.js';
 import { variantSource } from '../../assets/environment/catalog.js';
 import { setStaticSampler } from '../gl.js';
@@ -71,6 +72,8 @@ export interface SignageMount {
   h: number;
   yaw?: number;
   slotType: string;
+  /** A civic display keeps its dedicated live atlas tile when ad rotation is active. */
+  liveOnly?: boolean;
   dead?: boolean;
 }
 
@@ -117,6 +120,7 @@ export interface BuildingSignageLike {
 }
 
 interface SignageWorldContextOptions {
+  hiddenProps?: ReadonlySet<PropInstanceLike>;
   sim?: RenderSimulationLike | null;
   buildings?: ReadonlyArray<BuildingSignageLike>;
   camBounds?: CullBounds | null;
@@ -261,6 +265,7 @@ export interface SignageDrawOptions extends SignageWorldContextOptions {
  * `src/assets/models.js`, `cityPropsWave4.js`, `cityPropsWave5.js`, and `expansionModels.js`.
  */
 export const PROP_SIGNAGE_MOUNTS: Record<string, SignageMount[]> = {
+  ...campaignScreens,
   // Tier 1 — Dedicated Signage & Commercial Landmarks
   holoMall: [
     { x: 0, y: 1.92, z: 1.965, w: 3.84, h: 0.42, yaw: 0, slotType: 'market' },
@@ -983,6 +988,7 @@ function copySubstationSeen(mem: SubstationReactiveMemory): void {
  */
 export function collectVisibleSignageQuads({
   staticProps = [],
+  hiddenProps,
   waystations = [],
   buildings = [],
   sim = null,
@@ -1199,7 +1205,7 @@ export function collectVisibleSignageQuads({
     const keys =
       entry && entry.type === type && entry.wx === wx && entry.wz === wz ? entry.wayfindingKeys[m] : undefined;
     const wfResolved =
-      !isExpansionEntity && mt.slotType !== 'billboard'
+      !mt.liveOnly && !isExpansionEntity && mt.slotType !== 'billboard'
         ? resolveWayfindingSlotForProp(p, wayfindingPlan, mt.slotType, mt.yaw || 0, keys)
         : -1;
     // A plate shows only on a mount whose shape is close to the plate's, so it is never stretched.
@@ -1207,7 +1213,7 @@ export function collectVisibleSignageQuads({
     let isWayfinding = wfSlot >= 0;
     const aspect = mt.w / Math.max(0.01, mt.h);
     const corpPick =
-      corpAtlasEnabled && !isExpansionEntity && !isWayfinding
+      !mt.liveOnly && corpAtlasEnabled && !isExpansionEntity && !isWayfinding
         ? selectCorpBillboardSlot(type, mt.slotType, m, seedBase, wx, wz, aspect, time, hasMultipleHumans)
         : null;
     let isCorp = corpPick !== null;
@@ -1295,8 +1301,9 @@ export function collectVisibleSignageQuads({
     const hw = mt.w * 0.5 * sc;
     const hh = mt.h * 0.5 * heightScale * sc;
 
+    const civic = mt.liveOnly && mt.slotType === 'roster';
     const animMode =
-      isSolarpunk || isCorp
+      civic || isSolarpunk || isCorp
         ? SIGNAGE_ANIM_MODE.STATIC
         : resolveSignageAnimMode(mt.slotType, slotIndex, isWayfinding, isDeadSign);
 
@@ -1314,7 +1321,7 @@ export function collectVisibleSignageQuads({
       isDeadSign ? PALETTE.metal.gunmetal : tint,
       // A dead mount neither glitches nor glows (#77); Solarpunk Art Nouveau enamel boards never glitch.
       isSolarpunk ? 0.0 : mt.dead ? 0.0 : isDeadSign ? 0.0 : glitchAmt,
-      mt.dead ? 0 : isDeadSign ? 0.18 : isSolarpunk ? 0.78 : isCorp ? 1.0 : isExpansionEntity ? 1.35 : 1.25,
+      mt.dead ? 0 : isDeadSign ? 0.18 : isSolarpunk || civic ? 0.78 : isCorp ? 1.0 : isExpansionEntity ? 1.35 : 1.25,
       (seedBase + m) * 0.13,
       isCorp ? 'corp' : isWayfinding ? 'wayfinding' : 'live',
       slotIndex,
@@ -1331,7 +1338,7 @@ export function collectVisibleSignageQuads({
     infCache: Map<PropInstanceLike, RgbTuple | null> | null,
     entry?: SignageIndexEntry
   ): void => {
-    if (!p || p.state === 'destroyed') return;
+    if (!p || p.state === 'destroyed' || hiddenProps?.has(p)) return;
     if (p.hp !== undefined && p.hp <= 0) return;
 
     const type = isExpansionEntity ? 'rail_waystation' : p.type;
@@ -1582,6 +1589,7 @@ export class SignagePass {
     camera,
     time = 0,
     staticProps,
+    hiddenProps,
     buildings,
     camBounds,
     ignoreFog = false,
@@ -1621,6 +1629,7 @@ export class SignagePass {
       [];
     const quads = this.collect({
       staticProps,
+      hiddenProps,
       waystations,
       buildings: buildings ?? (sim?.buildings as BuildingSignageLike[] | undefined) ?? [],
       sim,

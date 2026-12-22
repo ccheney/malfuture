@@ -116,7 +116,7 @@ function loadDropship(this: Simulation, team: number, unitIds: readonly number[]
   const candidates: SimUnitState[] = [];
   for (const id of new Set(unitIds)) {
     const unit = this.unitById.get(id);
-    if (unit && canBoardDropship(unit, ship)) candidates.push(unit);
+    if (unit && !this.legends?.special(id) && canBoardDropship(unit, ship)) candidates.push(unit);
   }
   candidates.sort((a, b) => distance(a, ship) - distance(b, ship) || a.id - b.id);
   let seats = DROPSHIP_CAPACITY - (ship.passengerCount ?? 0);

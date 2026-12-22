@@ -116,6 +116,18 @@ import { runLegacyMapRecipe } from './map/legacyMaps.js';
 import { generateProceduralMap } from './map/procedural.js';
 import { applyTerrainElevation } from './map/elevation.js';
 import { openPlateauRims, relayWalkTerrain, stampSpawnRidges } from './map/spawnRidges.js';
+import {
+  assertValidCampaignMapLayout,
+  getCampaignMapSpec,
+  isCampaignMap,
+  isCampaignMapId,
+  loadCampaignMap,
+  validateCampaignMapLayout,
+  type CampaignGameMap,
+  type CampaignMapLoadOptions,
+  type CampaignMapSpec,
+  type CampaignMapValidationResult,
+} from './map/campaign/index.js';
 
 export type {
   GameMapLike,
@@ -138,6 +150,10 @@ export type {
   MapLandUseZones,
   SceneSite,
   ZoneId,
+  CampaignGameMap,
+  CampaignMapLoadOptions,
+  CampaignMapSpec,
+  CampaignMapValidationResult,
 };
 
 export {
@@ -164,7 +180,24 @@ export {
   countPavedConnectedBases,
   areBasesConnectedByPavedLinks,
   assignSeededPlaceNames,
+  isCampaignMap,
+  isCampaignMapId,
+  getCampaignMapSpec,
+  loadCampaignMap,
+  validateCampaignMapLayout,
+  assertValidCampaignMapLayout,
 };
+
+export function generateCampaignMap(
+  specOrId: CampaignMapSpec | string,
+  options?: CampaignMapLoadOptions
+): CampaignGameMap {
+  const spec = typeof specOrId === 'string' ? getCampaignMapSpec(specOrId) : specOrId;
+  if (!spec) {
+    throw new Error(`Unknown campaign map id "${String(specOrId)}".`);
+  }
+  return loadCampaignMap(spec, options);
+}
 
 export function generateMap(
   mapId = 'rustbasin',
@@ -186,6 +219,12 @@ export function generateMap(
       opts.seed = customSeed;
     }
     return generateProceduralMap(opts);
+  }
+
+  const campaignSpec = getCampaignMapSpec(mapId);
+  if (campaignSpec) {
+    const explicitSeed = customSeed && typeof customSeed === 'object' ? undefined : customSeed;
+    return loadCampaignMap(campaignSpec, { seed: explicitSeed ?? extraOpts?.seed });
   }
 
   const id = MAP_SEEDS[mapId] ? mapId : 'rustbasin';

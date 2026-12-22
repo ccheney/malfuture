@@ -1,0 +1,161 @@
+/* Mission planning. The map only includes positions cleared for the briefing. */
+.chud-briefing-modal {
+  width: min(960px, calc(var(--ui-vw, 100vw) - 30px));
+}
+.plan-tabs {
+  display: flex;
+  align-items: stretch;
+  padding: 0 24px;
+  gap: 26px;
+  background: #09121e;
+  border-bottom: 1px solid var(--line-plate);
+  flex-shrink: 0;
+}
+.plan-tab.lb {
+  padding: 15px 2px 12px;
+  color: #a2b5ca;
+  background: transparent;
+  font-size: 12px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+}
+.plan-tab[aria-selected='true'] {color:var(--voltaic); border-color:currentColor;}
+.chud-briefing-modal .plan-tab:hover,.plan-link:hover { color: white; }
+.chud-briefing-modal button:focus-visible {outline:2px solid var(--voltaic);outline-offset:-2px;}
+.chud-briefing-modal .chud-brief-obj-list .chud-obj-row {
+  display:grid;
+  grid-template-columns: 24px minmax(0,1fr) auto;
+  gap: 5px 8px;
+  align-items: baseline;
+  padding: 10px 0;
+}
+.chud-brief-obj-list .chud-obj-title { font-size:16px; font-weight: 550; line-height:1.4; }
+.plan-links {display:flex;gap:5px 14px;grid-column:2/-1;flex-wrap:wrap;}
+.plan-link {
+  color:#8ce5ee;
+  font-size:14px;
+  line-height:1.45;
+  background:none;
+  border:0;
+  padding:0;
+  cursor:pointer;
+  text-align:left;
+}
+.plan-link::before {content:'';display:inline-block;width:6px;height:6px;border:1px solid currentColor;transform:rotate(45deg);margin:0 8px 1px 2px;}
+.plan-link:hover {text-decoration:underline;text-underline-offset:3px;}
+.chud-briefing-grid .chud-cp-note { color:var(--muted-txt); font-size:14px; }
+.chud-briefing-modal .chud-modal-body { min-height:min(39vh,320px); }
+.plan-map,.plan-history {display:grid;grid-template-columns: minmax(0, 0.9fr) minmax(0,1.1fr);align-items:start;}
+.plan-grid {
+  align-self:center;
+  display:grid;
+  width:min(100%,clamp(220px,36vh,344px));
+  aspect-ratio:1.13;
+  justify-self:center;
+  grid-template-columns:24px repeat(5,1fr);
+  grid-template-rows:20px repeat(5,1fr);
+  gap:3px;
+  color:#9fbacf;
+  font-size:13px;
+}
+.plan-axis,.plan-cell { display:grid;place-items:center;}
+.plan-cell {
+  min-width:0;
+  background:repeating-linear-gradient(135deg,transparent 0 6px,#6c9ab00c 6px 7px),#0c1724;
+  border:1px solid #263949;
+}
+.plan-pin {
+  color:var(--voltaic);
+  background:#0c3441;
+  border-color:#2d7683;
+  font-size:14px;
+  font-weight:650;
+  cursor:pointer;
+}
+.plan-pin:hover {border-color:var(--voltaic);}
+.plan-pin[aria-pressed='true'] {background:var(--voltaic);color:#06121a;border-color:var(--voltaic);}
+.plan-sites { align-self:center; }
+.plan-sites h3 {margin:0 0 12px;font-size:12px;}
+.plan-site {
+  display:grid;
+  grid-template-columns:38px minmax(0,1fr) auto;
+  align-items:center;
+  gap:12px;
+  padding:14px 12px;
+  width:100%;
+  background:none;
+  border:0;
+  border-left:2px solid transparent;
+  border-bottom:1px solid var(--line-dim);
+  color:#ecf4fe;
+  text-align:left;
+  font-size:16px;
+  cursor:pointer;
+}
+.plan-code {color:var(--voltaic);font-size:14px;font-weight:600;}
+.plan-ref {white-space:nowrap;font:12px var(--font-mono);color:#a5b8cd;}
+.plan-site[aria-pressed='true'],.plan-site:hover,.plan-episode-btn[aria-pressed='true'],.plan-episode-btn:hover {
+  background:#173140;
+  border-left-color:var(--voltaic);
+}
+.plan-history {grid-template-columns:minmax(0,1fr) minmax(0,1.75fr);}
+.plan-episodes {display:grid;gap:9px;}
+.plan-episode-btn {
+  display:flex;
+  gap:14px;
+  align-items:center;
+  padding:10px;
+  background:#101f2e;
+  color:#dae8f7;
+  border:0;
+  border-left:2px solid transparent;
+  text-align:left;
+  cursor:pointer;
+  font-weight:600;
+  font-size:15px;
+}
+.plan-episode-btn img {width:35%;aspect-ratio:16/9;object-fit:cover;}
+.plan-episode h3 {font:650 21px var(--font-display);margin:0;color:#eff7ff;}
+.plan-episode p,.plan-notes {font-size:16px;line-height:1.5;text-wrap:pretty;}
+.plan-episode p {color:#b5c9dc;margin:12px 0;}
+.plan-notes {display:grid;gap:10px;margin:16px 0 0;padding:16px 0 0 18px;border-top:1px solid var(--line-plate);}
+.plan-notes li::marker {color:var(--voltaic);}
+@media (max-height:760px) {
+  .plan-tab.lb {padding-block:10px 8px;}
+  .chud-briefing-modal .chud-brief-obj-list .chud-obj-row {padding-block:6px;}
+  .plan-site {padding-block:10px;}
+  .chud-briefing-modal .chud-modal-body {min-height:min(40vh,270px);}
+}
+@media (max-width:700px) {
+  .plan-map,.plan-history {grid-template-columns:1fr;}
+  .plan-tabs {gap:14px;padding:0 12px;}
+}
+
+/* The field guide lives under the active order, away from the map. */
+.chud-guide { border-top:1px solid var(--line-plate);padding:10px 0 1px; }
+.chud-guide>div {display:flex;align-items:center;gap:6px;}
+.chud-guide strong {flex:1;font:600 13px var(--font-display);letter-spacing:.04em;color:#85f1fb;}
+.chud-guide p {margin:6px 0 0;font-size:15px;line-height:1.38;color:#e0ecf4;}
+.chud-rail .bt.chud-guide-button{min-height:23px;padding:2px 6px;font-size:10px;line-height:1;}
+.chud-rail .chud-guide-button[aria-pressed='true']{border-color:#48bfd4;color:#8eeaf8;}
+.chud-guide .chud-guide-button:last-child{font-size:16px;}
+
+.chud-first-move {
+  border-inline-start: 2px solid var(--voltaic);
+  background: #0c2633;
+  padding: 10px 14px;
+  margin-top: 14px;
+  color: #e5f1fc;
+  font-size: 15px;
+  line-height: 1.4;
+}
+.chud-first-move strong { color: #87f2ff; }
+.chud-first-move p { margin: 3px 0 0; }
+.chud-rail .chud-guide { flex: none; padding: 10px; background: #0c2633; border: 0; border-inline-start: 2px solid var(--voltaic); }
+.chud-rail .chud-guide[hidden] { display:none; }
+/* Keep the first movement lesson free of optional work. */
+.chud-rail:has(.chud-guide:not([hidden]):is([data-lesson='select'],[data-lesson='move'])) .chud-sidejob-bar[data-sidejob-status='available'] {display:none;}
+@media (max-height:650px) {
+  .chud-first-move { order:-1; margin-top:0; padding:6px 10px; }
+}

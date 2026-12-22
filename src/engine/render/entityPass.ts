@@ -3,6 +3,9 @@
  * crane/radar/gate animation), renderable list building, and G-Buffer entity & MRT pass.
  */
 
+import { submergedLens } from './story/water.js';
+import { storyCast } from './story/roles.js';
+import { campaignFieldIdentity } from '../../game/campaign/runtime/fieldIdentity.js';
 import { prepareBreakups, resetStructureDebris } from './structuralDebris.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
 import { groundLift } from '../../game/sim/movementHeight.js';
@@ -1064,6 +1067,8 @@ export const entityPassMethods = {
     const sMinZ = shadowBounds ? shadowBounds.minZ : -1e9;
     const sMaxZ = shadowBounds ? shadowBounds.maxZ : 1e9;
 
+    const story = sim?.campaignRuntime;
+    const inStoryScene = Boolean(sim && storyCast(sim));
     const resolveBuildingBounds = (
       bType: string,
       bTeam: number,
@@ -1071,7 +1076,9 @@ export const entityPassMethods = {
       w: number | undefined,
       h: number | undefined,
       wx: number,
-      wz: number
+      wz: number,
+      id: number | undefined,
+      stageScale = 1
     ): {
       teamFaction: string;
       model: { parts: ModelPartLike[] };
@@ -1082,12 +1089,13 @@ export const entityPassMethods = {
       inShadow: boolean;
     } | null => {
       const teamFaction = faction || strVal(sim?.teams?.[bTeam]?.faction) || 'ironbloom';
-      const model = this._getBuildingModel(bType, teamFaction);
+      const feature = campaignFieldIdentity(story, { type: bType, id, team: bTeam })?.model;
+      const model = (feature && this.modelLibrary?.features?.[feature]) || this._getBuildingModel(bType, teamFaction);
       if (!model || !Array.isArray(model.parts)) return null;
       const def = BUILDINGS[bType] || { w: 2, h: 2 };
       const bw = w || def.w;
       const bh = h || def.h;
-      const pad = Math.max(bw, bh) * TILE_SIZE * 0.65 + 4.0;
+      const pad = (Math.max(bw, bh) * TILE_SIZE * 0.65 + 4.0) * stageScale;
       const inCamera = wx + pad >= cMinX && wx - pad <= cMaxX && wz + pad >= cMinZ && wz - pad <= cMaxZ;
       const inShadow = wx + pad >= sMinX && wx - pad <= sMaxX && wz + pad >= sMinZ && wz - pad <= sMaxZ;
       if (!inCamera && !inShadow) return null;
@@ -1111,7 +1119,18 @@ export const entityPassMethods = {
       const btz = b.tz ?? Math.floor((b.z ?? 0) / TILE_SIZE - bhRaw * 0.5);
       const wx = b.x ?? (btx + bwRaw * 0.5) * TILE_SIZE;
       const wz = b.z ?? (btz + bhRaw * 0.5) * TILE_SIZE;
-      const resolved = resolveBuildingBounds(bType, bTeam, strVal(b.faction), bwRaw, bhRaw, wx, wz);
+      const stageScale = bType === 'launchpad' && inStoryScene ? (b.scale ?? 1) : 1;
+      const resolved = resolveBuildingBounds(
+        bType,
+        bTeam,
+        strVal(b.faction),
+        bwRaw,
+        bhRaw,
+        wx,
+        wz,
+        optNum(b.id),
+        stageScale
+      );
       if (!resolved) continue;
       const { model, def, bw, bh, inCamera, inShadow } = resolved;
 
@@ -1163,9 +1182,9 @@ export const entityPassMethods = {
         wy,
         wz,
         numVal(b.yaw, 0),
-        bSx,
-        bSy,
-        bSz,
+        bSx * stageScale,
+        bSy * stageScale,
+        bSz * stageScale,
         encodeObjectId(objCounter++),
         this._getEntityTeamColors(sim, b),
         buildingEmissiveLevel({
@@ -1214,7 +1233,7 @@ export const entityPassMethods = {
               : 0.95;
         // Same frame as the sim's flight poses (world units above the pad, pad yaw, one stage scale),
         // so the stack does not jump at liftoff or at the end of the restack.
-        const parked = parkedStackPose(wx, wy, wz);
+        const parked = parkedStackPose(wx, wy, wz, stageScale);
 
         pushItem(
           b,
@@ -1276,7 +1295,7 @@ export const entityPassMethods = {
           const bTeam = g.team;
           const wx = g.x;
           const wz = g.z;
-          const resolved = resolveBuildingBounds(bType, bTeam, g.faction, g.w, g.h, wx, wz);
+          const resolved = resolveBuildingBounds(bType, bTeam, g.faction, g.w, g.h, wx, wz, g.id);
           if (!resolved) continue;
           const { teamFaction, model, def, bw, bh, inCamera, inShadow } = resolved;
 
@@ -1362,6 +1381,7 @@ export const entityPassMethods = {
           if (!r) continue;
           const rTeam = numVal(r.team ?? sat?.team, 0);
           const teamCols = this._getEntityTeamColors(sim, { team: rTeam });
+          const scale = LAUNCHPAD_STACK.stageScale * (r.storyScale ?? 1);
           const bStage = r.booster;
           const sStage = r.ship;
           if (bStage && bStage.visible !== false && !bStage.crashed) {
@@ -1378,9 +1398,9 @@ export const entityPassMethods = {
                 bStage.y,
                 bStage.z,
                 bStage.yaw,
-                LAUNCHPAD_STACK.stageScale,
-                LAUNCHPAD_STACK.stageScale,
-                LAUNCHPAD_STACK.stageScale,
+                scale,
+                scale,
+                scale,
                 encodeObjectId(objCounter++),
                 teamCols,
                 bStage.throttle > 0.1 ? 1.85 : 1.1,
@@ -1411,9 +1431,9 @@ export const entityPassMethods = {
                 sStage.y,
                 sStage.z,
                 sStage.yaw,
-                LAUNCHPAD_STACK.stageScale,
-                LAUNCHPAD_STACK.stageScale,
-                LAUNCHPAD_STACK.stageScale,
+                scale,
+                scale,
+                scale,
                 encodeObjectId(objCounter++),
                 teamCols,
                 sStage.flameKind === 'reentry_plasma' ? 2.15 : sStage.throttle > 0.1 ? 1.85 : 1.15,
@@ -1533,8 +1553,36 @@ export const entityPassMethods = {
       if (!u || (u.hp !== undefined && u.hp <= 0)) continue;
       const uType = strVal(u.type);
       const uTeam = numVal(u.team, 0);
-      const teamFaction = strVal(u.faction) || strVal(sim?.teams?.[uTeam]?.faction) || 'ironbloom';
-      const model = this._getUnitModel(uType, teamFaction);
+      const actor = campaignFieldIdentity(story, u);
+      const teamFaction = actor?.faction || strVal(u.faction) || strVal(sim?.teams?.[uTeam]?.faction) || 'ironbloom';
+      const bus =
+        story?.scenarioId === 'ironbloom-01' && uType === 'harvester' && uTeam === 0 && u.id != null
+          ? u.id === story.getFlag?.('ib01:may_bus_unit_id')
+            ? this.modelLibrary?.features?.campaign_bus_may
+            : u.id === story.getFlag?.('ib01:brother_bus_unit_id')
+              ? this.modelLibrary?.features?.campaign_bus_brother
+              : null
+          : null;
+      let bike;
+      if (story?.scenarioId === 'glassbone-01' && uType === 'scout' && uTeam === 0 && u.id != null) {
+        const paint = story.getFlag?.('bike:yellow') === u.id ? 'yellow' : 'blue';
+        const lamps = story.getFlag?.('cargo:unit') === u.id ? Number(story.getFlag?.('gb:lamps') ?? 5) : 0;
+        bike = this.modelLibrary?.features?.['campaign_bike_' + paint + '_' + lamps];
+      }
+      const leader = sim?.legends?.get(uTeam);
+      const legend = leader && leader.id === u.id ? leader : null;
+      const variant = legend
+        ? legend.faction + '_' + legend.style + '_' + (legend.core ? 1 : 0)
+        : leader?.sensor === u.id
+          ? teamFaction === 'glassbone'
+            ? 'mirror'
+            : 'shell'
+          : leader?.heart === u.id
+            ? 'heart'
+            : '';
+      const specialModel = variant ? this.modelLibrary?.features?.['legend_' + variant] : null;
+      const vehicle = actor?.model ? this.modelLibrary?.features?.[actor.model] : null;
+      const model = specialModel ?? bus ?? bike ?? vehicle ?? this._getUnitModel(uType, teamFaction);
       if (!model || !Array.isArray(model.parts)) continue;
 
       const ux = numVal(u.x, 0);
@@ -1563,6 +1611,11 @@ export const entityPassMethods = {
         const deck = bridgeY?.(wx, wz, wy, lift > 0);
         wy = deck !== undefined ? deck + lift : (optNum(u.y) ?? wy + lift);
         if (isMaglev && !reducedMotion) wy += Math.sin(time * 6 + numVal(u.id, i)) * 0.05;
+      }
+      if (legend && !reducedMotion) {
+        if (legend.faction === 'aurelia' || legend.faction === 'glassbone')
+          wy += 0.22 + 0.09 * Math.sin(time * 2.7 + uTeam);
+        else if (legend.faction !== 'rustborn') wy += 0.05 * Math.abs(Math.sin(numVal(u.walkPhase, 0)));
       }
       const uYaw = numVal(u.yaw, 0);
       const yaw = lerpAngle(numVal(u.prevYaw, uYaw), uYaw, alpha);
@@ -1603,7 +1656,11 @@ export const entityPassMethods = {
         uScale,
         encodeObjectId(objCounter++),
         this._getEntityTeamColors(sim, u),
-        uType === 'leviathan' && (u.empTimer ?? 0) > 0 ? 0 : vetStyle.emissiveBoost,
+        uType === 'leviathan' && (u.empTimer ?? 0) > 0
+          ? 0
+          : legend?.core && !reducedMotion
+            ? 1.25 + 0.23 * Math.sin(time * 3)
+            : vetStyle.emissiveBoost,
         1.0,
         hitFlash,
         hitPitch,
@@ -1720,6 +1777,36 @@ export const entityPassMethods = {
       }
     }
 
+    // Story actors use the same part animation, ink, depth and shadows as
+    // the live city. They are never submitted to gameplay systems.
+    const cast = sim && storyCast(sim);
+    if (cast) {
+      for (const a of cast) {
+        pushItem(
+          a,
+          a.model,
+          !a.mobile,
+          true,
+          true,
+          a.x,
+          a.y,
+          a.z,
+          a.yaw,
+          a.sx,
+          a.sy,
+          a.sz,
+          encodeObjectId(objCounter++),
+          a.colorSet,
+          a.glow,
+          1,
+          0,
+          a.pitch,
+          a.roll,
+          false
+        );
+      }
+    }
+
     // Dynamic / Preview Props (static map.props are hardware-instanced via _propBatches)
     const previewProps = sim?.previewProp ? [sim.previewProp] : sim?.dynamicProps || [];
     if (previewProps.length > 0) {
@@ -1815,6 +1902,7 @@ export const entityPassMethods = {
     time: number
   ): void {
     if (drawList.length === 0) return;
+    const storyLight = sim && storyCast(sim) ? (submergedLens(this, sim, camera.eye) ? 2 : 1) : 0;
     const gl = this.gl;
     const iProg = this.programs.meshCelInstanced;
     const frame = iProg && canUseHardwareInstancing(gl) ? prepareEntityFrame(this, drawList, sim, time, SURFACE) : null;
@@ -1822,6 +1910,7 @@ export const entityPassMethods = {
       if (frame.surface.length) {
         gl.useProgram(iProg);
         this._bindCommonLightingUniforms(iProg, camera, time);
+        if (iProg._uniforms.uStoryKey) gl.uniform1f(iProg._uniforms.uStoryKey, storyLight);
         frame.draw(this, SURFACE);
       }
 
@@ -1833,6 +1922,7 @@ export const entityPassMethods = {
     const u = mProg._uniforms;
     gl.useProgram(mProg);
     this._bindCommonLightingUniforms(mProg, camera, time);
+    if (mProg._uniforms.uStoryKey) gl.uniform1f(mProg._uniforms.uStoryKey, storyLight);
 
     gl.uniform3f(u.uTint, 1, 1, 1);
     const uniformCache: MeshCelUniformCache = {
@@ -1877,6 +1967,7 @@ export const entityPassMethods = {
   ): void {
     const gl = this.gl;
     if (!this.gbuffer) return;
+    (this as { _storyCompositeMode?: number })._storyCompositeMode = sim && storyCast(sim) ? 1 : 0;
     this._commonTexturesBoundSeq = 0;
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.gbuffer.fbo);
     gl.viewport(0, 0, this.gbuffer.width, this.gbuffer.height);

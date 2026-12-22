@@ -85,6 +85,7 @@ export interface SignageState {
   trainStatus: string;
   trainEtaSec: number;
   dominantFaction: string;
+  homeTitle?: string;
   newsHeadline?: string;
   playerCallsigns?: Record<number, string>;
   streetGuest?: { name: string; slot: number };
@@ -579,6 +580,8 @@ export function extractSignageStateFromSim(
   const localTeam: number = sim?.localTeam ?? sim?.playerTeam ?? 0;
   const dominantFaction: string = teams[localTeam]?.faction || teams[0]?.faction || 'ironbloom';
 
+  const home = sim?.map?.campaign?.spec;
+  const homeTitle = home?.homeVisitId ? sanitizeSignageLine(home.title, 44) : undefined;
   const cleanCallsigns = normalizeCallsignRecord(playerCallsigns);
   const buildings = Array.isArray(sim?.buildings) ? sim.buildings : [];
   const yardByTeam: Array<Record<string, unknown> | null> = [];
@@ -699,6 +702,7 @@ export function extractSignageStateFromSim(
     trainStatus,
     trainEtaSec,
     dominantFaction,
+    homeTitle,
     playerCallsigns: cleanCallsigns,
     teamSummaries,
     localCredits: localSummary?.credits ?? Math.round(Number(localTeamObj?.credits ?? 0)),
@@ -1004,7 +1008,20 @@ function computeTelemetryMetrics(st: SignageState, fallbackEconomyHistory: numbe
   return { ecoHist, prod, cons, pwrRatio, lowPwr, swRatio, swPct, swReady, edictLabel };
 }
 
-function featureStreetGuest(tiles: SignageTileDescriptor[], st: SignageState) {
+function personalizeStreetDisplay(tiles: SignageTileDescriptor[], st: SignageState) {
+  // During a home visit the public office owns the civic screen. Keep the
+  // existing atlas tile and both rendering backends in sync, including the
+  // enamel version on Aurelia's salt quay.
+  if (st.homeTitle) {
+    const brand = getLocalizedSignageBrand(st.dominantFaction);
+    const civic = tiles[2];
+    civic.kicker = t(`campaign.command.${st.dominantFaction}.home`, undefined, st.homeTitle).toUpperCase();
+    civic.title = t(`lore.faction.${st.dominantFaction}.short`, undefined, st.dominantFaction.toUpperCase());
+    civic.sub = brand.slogan;
+    if (st.dominantFaction === 'rustborn') civic.posterUrl = './assets/posters/poster_salvage_depot.png';
+    if (st.dominantFaction === 'aurelia') civic.posterUrl = './assets/posters/solarpunk/poster_sp_solar_grid.png';
+    return tiles;
+  }
   if (st.streetGuest && !tiles[2].alert && !st.disasterReentry && !st.ionStorm) {
     const { slot, name } = st.streetGuest;
     tiles[2] = {
@@ -1170,8 +1187,8 @@ export class HtmlSignageAtlas {
     const gl = this.gl;
     if (!gl || !this.texture || gl.isContextLost?.()) return false;
     const scale = useDpr ? getEffectiveAtlasDpr(this.gl, this.width) : 1;
-    const targetW = Math.max(1, Math.round(this.width * scale));
-    const targetH = Math.max(1, Math.round(this.height * scale));
+    const targetW = Math.max(1, Math.ceil(this.width * scale));
+    const targetH = Math.max(1, Math.ceil(this.height * scale));
     if (this._texWidth === targetW && this._texHeight === targetH) return false;
     this._texWidth = targetW;
     this._texHeight = targetH;
@@ -1392,13 +1409,15 @@ export class HtmlSignageAtlas {
               const slot = SIGNAGE_SLOTS[idx],
                 tile = this._tileEls[idx];
               if (!slot || !tile?.el) continue;
-              drawableGl.texElementSubImage2D?.(
-                this.gl.TEXTURE_2D,
-                0,
-                Math.round(slot.x * scaleX),
-                Math.round(slot.y * scaleY),
-                tile.el
+              const dstX = Math.min(
+                Math.floor(slot.x * scaleX),
+                Math.max(0, this._texWidth - Math.ceil(slot.w * scaleX))
               );
+              const dstY = Math.min(
+                Math.floor(slot.y * scaleY),
+                Math.max(0, this._texHeight - Math.ceil(slot.h * scaleY))
+              );
+              drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, dstX, dstY, tile.el);
               this.lastUploadedSlots.push(idx);
             }
             if (typeof this.gl.generateMipmap === 'function') {
@@ -1482,6 +1501,7 @@ export class HtmlSignageAtlas {
       prev.trainStatus !== next.trainStatus ||
       prev.trainEtaSec !== next.trainEtaSec ||
       prev.dominantFaction !== next.dominantFaction ||
+      prev.homeTitle !== next.homeTitle ||
       prev.newsHeadline !== next.newsHeadline ||
       prev.localCredits !== next.localCredits ||
       prev.localAlloy !== next.localAlloy ||
@@ -2145,7 +2165,7 @@ export class HtmlSignageAtlas {
       },
     ];
 
-    return featureStreetGuest(descriptors, st);
+    return personalizeStreetDisplay(descriptors, st);
   }
 
   _buildTileDescriptors(st: SignageState): SignageTileDescriptor[] {
@@ -2602,7 +2622,7 @@ export class HtmlSignageAtlas {
         }
       }
     }
-    return featureStreetGuest(descriptors, st);
+    return personalizeStreetDisplay(descriptors, st);
   }
 
   private _syncDomTiles(descriptors: readonly SignageTileDescriptor[]): number {

@@ -8,10 +8,11 @@
  */
 
 import { formatCredits, t } from '../i18n/format.js';
-import { FRONT_MENU_ACCENTS, FRONT_MENU_MODES } from './frontMenu.js';
 import { EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
 import { handleRovingTabKeydown, syncSelectedTabButton } from './domUtils.js';
 import {
+  FRONT_MENU_ACCENTS,
+  FRONT_MENU_MODES,
   MODE_SETTING_FIELDS,
   getBriefOrLabel,
   getModeBrief,

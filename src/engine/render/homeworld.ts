@@ -2,10 +2,11 @@
 // interior, cities and rubble never sample player activity on the slab.
 import { OrbitMesh } from './orbitMesh.js';
 import { MeshBuilder } from '../meshBuilder.js';
-import { SeededRNG } from '../math.js';
+import { Mat4, SeededRNG } from '../math.js';
 import { valueNoise2D } from '../../game/map/constants.js';
 import { resolveThemeGroundColors } from '../../game/map/terrainMesh.js';
 import { destroyMesh, uploadMesh } from '../gl.js';
+import { liftedHomeworldOrigin, type PentadLift } from './pentadLift.js';
 import type { RenderMapLike, RendererContext } from './programsAndBuffers.js';
 
 type Point = [number, number, number];
@@ -151,19 +152,19 @@ function strata(m: MeshBuilder, rng: SeededRNG, lip: Point[], width: number) {
   for (let i = 0; i < n; i++) facet(m, prev[i], prev[(i + 1) % n], well, ash);
 }
 
-function surface(m: OrbitMesh, rng: SeededRNG, profile: Float32Array) {
+function surface(m: OrbitMesh, rng: SeededRNG, profile: Float32Array, intact = false) {
   const n = spokes,
     lip: Point[] = [];
   // Indexed rings move from the precise outline into the main curvature.
   // The first rings retain every notch, then relax into circular latitudes.
-  const rows = 65;
+  const rows = intact ? 128 : 65;
   const angles = Float64Array.from(profile, (d) => Math.asin(d / radius));
   for (let j = 0; j <= rows; j++) {
     const t = j / rows;
     for (let i = 0; i < n; i++) {
       const u = i / n;
       const theta0 = angles[i];
-      const theta = theta0 + (2.09 - theta0) * t;
+      const theta = theta0 + ((intact ? Math.PI : 2.09) - theta0) * t;
       const st = Math.sin(theta);
       const phi = u * turn + twist(radius * st);
       const sx = Math.sin(phi) * st,
@@ -171,7 +172,9 @@ function surface(m: OrbitMesh, rng: SeededRNG, profile: Float32Array) {
         sy = Math.cos(theta);
       const fault = valueNoise2D(sx * 11, sz * 11, 103),
         rough = valueNoise2D(sx * 50, sz * 50, 73);
-      const r = radius + Math.min(1, j * 0.46) * (fault * 12 + rough * 7 + rng.range(-1.48, 1.48) - 7.6);
+      const r =
+        radius +
+        Math.min(1, j * 0.46, intact ? (rows - j) * 0.46 : 1) * (fault * 12 + rough * 7 + rng.range(-1.48, 1.48) - 7.6);
       const p: Point = [sx * r, sy * r, sz * r];
       if (!j) lip.push(p);
       m.vertex(p, [sx, sy, sz], t, u, slate, -7);
@@ -393,6 +396,94 @@ function wreckage(m: MeshBuilder, rng: SeededRNG) {
   }
 }
 
+// Bound everything except the high ejecta, including drift and spire tips.
+export const CITY_SPHERE = 1056;
+interface Body {
+  origin: Point;
+  firstParticle: number;
+  width: number;
+  tint: Point;
+  mesh: ReturnType<typeof uploadMesh>;
+}
+const worlds = new WeakMap<RendererContext, Body>();
+
+// Close the same radial rings at the pole before the Fracture. Use the
+// field's districts, spires and terrain materials without strata or ejecta.
+export function buildIntactVesper() {
+  const m = new OrbitMesh();
+  const rng = new SeededRNG(594143);
+  const unbroken = new Float32Array(spokes);
+  surface(m, rng, unbroken, true);
+  districts(m, unbroken);
+  spires(m, rng, unbroken);
+  return m.build();
+}
+
+export interface PlanetPose {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  scale: number;
+  pitch: number;
+  roll: number;
+}
+const framedPlanets = new WeakMap<object, { matrix: Float32Array; fractured: boolean }>();
+const intactWorlds = new WeakMap<RendererContext, ReturnType<typeof uploadMesh>>();
+const noPlanet = new Float32Array(16);
+
+export function frameVesper(camera: object, pose: PlanetPose | null, origin: readonly number[], fractured: boolean) {
+  if (!pose) {
+    framedPlanets.delete(camera);
+    return;
+  }
+  const a = Math.PI / 180,
+    k = pose.scale / radius;
+  // Point the inhabited pole at the lens. Model space stays in gameplay
+  // units so road noise, city lights and the sun survive a change of scale.
+  const view = framedPlanets.get(camera) ?? { matrix: Mat4.create(), fractured };
+  view.fractured = fractured;
+  Mat4.fromTRS(
+    view.matrix,
+    origin[0] + pose.x,
+    origin[1] + pose.y,
+    origin[2] + pose.z,
+    (84 + pose.pitch) * a,
+    pose.yaw * a,
+    pose.roll * a,
+    k,
+    k,
+    k
+  );
+  framedPlanets.set(camera, view);
+}
+
+export function drawFramedVesper(ctx: RendererContext) {
+  const view = ctx._uboSyncedCam && framedPlanets.get(ctx._uboSyncedCam);
+  const uniforms = ctx.programs?.terrainCel?._uniforms;
+  if (!view || !uniforms?.uVesperPose) return;
+  // After the Lift, frame the real map shell. Its distant, drifting
+  // debris must not cross in front of characters at the window.
+  const world = worlds.get(ctx);
+  const broken = view.fractured ? world : undefined;
+  let mesh = broken?.mesh ?? intactWorlds.get(ctx);
+  const gl = ctx.gl;
+  if (!mesh) {
+    mesh = uploadMesh(gl, buildIntactVesper());
+    delete mesh.vertices;
+    delete mesh.indices;
+    intactWorlds.set(ctx, mesh);
+  }
+  const count = broken?.firstParticle ?? mesh.indexCount;
+  gl.uniformMatrix4fv(uniforms.uVesperPose, false, view.matrix);
+  gl.uniform3fv(uniforms.uHomeworldStone, world?.tint ?? slate);
+  gl.bindVertexArray(mesh.vao);
+  gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+  gl.uniformMatrix4fv(uniforms.uVesperPose, false, noPlanet);
+  ctx._stats.drawCalls++;
+  ctx._stats.triangles += count / 3;
+}
+
 export function buildHomeworld(width: number) {
   const mesh = new OrbitMesh(),
     rng = new SeededRNG(594143);
@@ -413,17 +504,10 @@ export function buildHomeworld(width: number) {
   return { ...mesh.build(), firstParticle };
 }
 
-// Bound everything except the high ejecta, including drift and spire tips.
-export const CITY_SPHERE = 1056;
-interface Body {
-  origin: Point;
-  firstParticle: number;
-  width: number;
-  tint: Point;
-  mesh: ReturnType<typeof uploadMesh>;
-}
-const worlds = new WeakMap<RendererContext, Body>();
 export function releaseHomeworld(ctx: RendererContext, dispose: boolean) {
+  const intact = intactWorlds.get(ctx);
+  if (intact && dispose) destroyMesh(ctx.gl, intact);
+  intactWorlds.delete(ctx);
   const w = worlds.get(ctx);
   if (w && dispose) destroyMesh(ctx.gl, w.mesh);
   worlds.delete(ctx);
@@ -459,17 +543,19 @@ export function prepareHomeworld(ctx: RendererContext, width: number, map: Rende
 function clearsEdge(eye: number, center: number, height: number, depth: number) {
   return eye <= 0 || height * center + eye * depth <= CITY_SPHERE * Math.hypot(eye, height);
 }
-export function drawHomeworld(ctx: RendererContext) {
+export function drawHomeworld(ctx: RendererContext, lift: PentadLift | null = null) {
   const w = worlds.get(ctx);
   if (!w || !ctx._uboSyncedCam) return;
   const bounds = ctx._ambientCullBounds;
   if (bounds && bounds.minX > 0 && bounds.minZ > 0 && bounds.maxX < w.width && bounds.maxZ < w.width) return;
   const [x, y, z] = ctx._uboSyncedCam.eye;
-  const [cx, cy, cz] = w.origin;
+  const position = lift ? liftedHomeworldOrigin(w.origin, w.width, radius, lift) : w.origin;
+  const [cx, cy, cz] = position;
   const width = w.width,
     height = y + 32,
     depth = -cy - 32;
   const exposed =
+    lift !== null ||
     !bounds ||
     (bounds.minX <= 0 && clearsEdge(x, cx, height, depth)) ||
     (bounds.maxX >= width && clearsEdge(width - x, width - cx, height, depth)) ||
@@ -481,7 +567,7 @@ export function drawHomeworld(ctx: RendererContext) {
   const count = w.mesh.indexCount - first;
   const gl = ctx.gl;
   const origin = ctx.programs?.terrainCel?._uniforms.uHomeworldOrigin;
-  if (origin) gl.uniform3fv(origin, w.origin);
+  if (origin) gl.uniform3fv(origin, position);
   const tint = ctx.programs?.terrainCel?._uniforms.uHomeworldStone;
   if (tint) gl.uniform3fv(tint, w.tint);
   gl.bindVertexArray(w.mesh.vao);

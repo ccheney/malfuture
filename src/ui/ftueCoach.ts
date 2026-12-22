@@ -22,7 +22,7 @@ import { DEFAULT_KEYBINDS, formatKeyCodeLabel, normalizeKeybindMap, type Keybind
 import type { FactionId } from '../game/types.js';
 import { t } from '../i18n/format.js';
 import { economyTactic, fieldTactic, openingTactic } from './tutorialAdvice.js';
-import { createMemoryStorage, resolveLocalStorage } from './domUtils.js';
+import { reserveButtonLabels, createMemoryStorage, resolveLocalStorage } from './domUtils.js';
 
 export const FTUE_STORAGE_KEY = 'malfuture.ftue.v1';
 
@@ -904,6 +904,7 @@ export class FtueCoachController {
     skipBtn.id = 'btn-ftue-skip';
     skipBtn.className = 'bt ftue-skip-btn';
     skipBtn.textContent = t('uiHud.ftue.skip', undefined, 'SKIP COACH');
+    reserveButtonLabels(skipBtn, skipBtn.textContent, t('uiHud.ftue.dismiss', undefined, 'DISMISS'));
     skipBtn.addEventListener('click', () => {
       if (this._celebrating) {
         this.dismissCompletion();

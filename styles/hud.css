@@ -22,4 +22,9 @@
 @import './hud/updateNotice.css';
 @import './hud/console.css';
 @import './hud/mission.css';
+@import './hud/campaignBroadcast.css';
+@import './hud/campaignHud.css';
+@import './hud/campaignBriefing.css';
+@import './hud/campaignDebrief.css';
+@import './hud/legends.css';
 @import './hud/responsive.css';

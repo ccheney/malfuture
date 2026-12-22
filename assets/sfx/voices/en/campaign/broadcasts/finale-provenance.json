@@ -1,0 +1,3661 @@
+{
+  "provider": "ElevenLabs",
+  "model": "eleven_v4",
+  "flowId": "pRUcXEmpdNppwtKXbNm2",
+  "commandNarrationFlowId": "jQ501gH2TYwpkCPajgyj",
+  "production": "English. Cast and signal chain in docs/campaign/voice-casting.md. Shared recordings and character dialogue retain their original takes.",
+  "credits": 41813.9229,
+  "takes": [
+    {
+      "key": "ironbloom__last-mile",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "r2xOQhGxjNcvOcTp6B4m",
+      "sessionId": "XvLQ0xGIxr93NNpgtoRn",
+      "generationId": "40YkRrUMNG7ZodKghvSO",
+      "direction": "[gruff, reflective] At 4:10 Pell watches the Bell leave the changing rooms. On the city map a street appears that half the couriers have spent their lives trying to find. Nine minutes later the voices in the mine fall silent as the Mantis takes the case. The school passes the truck on the way down for the miners. At the water's edge a gold skimmer draws alongside. For eleven seconds the pier shines bright enough for the workers at the west gate to see the handoff. The gate comes down across the gap. A Striker no bigger than a dog runs over it with the Bell on its back. At 5:02 it stops at the white line outside the Yard. Five commanders have agreed that whoever's on watch gets to give the order. That's you. A familiar voice comes over the freight channel.",
+      "duration": 45.04,
+      "accent": "en-american",
+      "credits": 765.0,
+      "narrationMaster": {
+        "f0Before": 108.42,
+        "originalWpm": 188,
+        "wpm": 171,
+        "ratio": 1.0984388146209219,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "freight",
+      "speaker": "nine-driver",
+      "voiceId": "cjVigY5qzO86Huf0OWal",
+      "voice": "Eric - Smooth, Trustworthy",
+      "nodeId": "w9JsAumbQiwbllkhmWmc",
+      "sessionId": "0gKDRxw8NYellU4F4ZH4",
+      "generationId": "97nTfDeYsvcMhtXaRIRG",
+      "direction": "[conversational] I've got a fare for the inspection shop.",
+      "duration": 2.24,
+      "accent": "american",
+      "credits": 56.9943,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 114,
+        "send": 0.346
+      }
+    },
+    {
+      "key": "weight",
+      "speaker": "yard-clerk",
+      "voiceId": "HWWrpkZp1tOF9N7Hko0Y",
+      "voice": "Jeff Wells - Authoritative and Deep",
+      "nodeId": "v8Mw2HCqWywjhf1wLGCD",
+      "sessionId": "jqDJ0hQeVznvZYc8uuRD",
+      "generationId": "hxv56jzQG0PbP2tMeH1q",
+      "direction": "[conversational] Weight?",
+      "duration": 0.96,
+      "accent": "american",
+      "credits": 23.9976,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.238
+      }
+    },
+    {
+      "key": "case",
+      "speaker": "nine-driver",
+      "voiceId": "cjVigY5qzO86Huf0OWal",
+      "voice": "Eric - Smooth, Trustworthy",
+      "nodeId": "IhZ5sjR26IF9TzpIRM7q",
+      "sessionId": "fxJR6CEsYitt0wvwq4EY",
+      "generationId": "hrnRYs3hBNAazGxzkBHY",
+      "direction": "[conversational] Thirty-one kilos, with the case.",
+      "duration": 2.48,
+      "accent": "american",
+      "credits": 48.9951,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 114,
+        "send": 0.346
+      }
+    },
+    {
+      "key": "relief",
+      "speaker": "yard-clerk",
+      "voiceId": "HWWrpkZp1tOF9N7Hko0Y",
+      "voice": "Jeff Wells - Authoritative and Deep",
+      "nodeId": "pSrvbDgnvhlAO3CJPziu",
+      "sessionId": "ED1jzeER0km38ews0gsu",
+      "generationId": "UoZamag93DRGiy7ZOWaz",
+      "direction": "[relieved] That's a relief. Somebody's written six thousand tons on here.",
+      "duration": 4.48,
+      "accent": "american",
+      "credits": 72.9927,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.238
+      }
+    },
+    {
+      "key": "ironbloom__fare",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "TBYINsxAJUnLhDxbIJ6H",
+      "sessionId": "UVIeQSHcnRfa1WdUUjEA",
+      "generationId": "YwGbbWSTbtw2fsZmxlw0",
+      "direction": "[gruff, reflective] The driver laughs. On the night of the flood, Nim paid for a freight transfer to the dry shop at Pentad. The ticket was good the day after service resumed. The Nine was on its way to collect her freight when the water caught it on the bend. All these years, the driver's been trying to finish the trip. On the Striker's open tray lies a little round disk of ticket paper. Behind the Striker, the street lamps come on in daylight, one at a time, all the way up the hill. The Yard is ready when you are.",
+      "duration": 29.68,
+      "accent": "en-american",
+      "credits": 521.0,
+      "narrationMaster": {
+        "f0Before": 113.04,
+        "originalWpm": 200,
+        "wpm": 177,
+        "ratio": 1.13,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "glassbone__last-mile",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "qCoQz5OqCwwd2DKZ3faN",
+      "sessionId": "ngpgocwdtUx2bGHNbC74",
+      "generationId": "Q8tGDQsPe7Qig6hyfuJ3",
+      "direction": "[gentle, curious] At 4:10 Pell watches the Bell leave the changing rooms. On the city map a street appears that half the couriers have spent their lives trying to find. Nine minutes later the voices in the mine fall silent as the Mantis takes the case. The school passes the truck on the way down for the miners. At the water's edge a gold skimmer draws alongside. For eleven seconds the pier shines bright enough for the workers at the west gate to see the handoff. The gate comes down across the gap. A Striker no bigger than a dog runs over it with the Bell on its back. At 5:02 it stops at the white line outside the Yard. Five commanders have agreed that whoever's on watch gets to give the order. That's you. A familiar voice comes over the freight channel.",
+      "duration": 45.2,
+      "accent": "en-american",
+      "credits": 763.0,
+      "narrationMaster": {
+        "f0Before": 196.53,
+        "originalWpm": 187,
+        "wpm": 173,
+        "ratio": 1.0818967722134123,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "glassbone__fare",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "cehTgp4omg8LOC7gvb0M",
+      "sessionId": "W6WFnOKIs8PxUtoDRQEA",
+      "generationId": "IKQtV920wFNSdLibmIco",
+      "direction": "[gentle, curious] The driver laughs. On the night of the flood, Nim paid for a freight transfer to the dry shop at Pentad. The ticket was good the day after service resumed. The Nine was on its way to collect her freight when the water caught it on the bend. All these years, the driver's been trying to finish the trip. On the Striker's open tray lies a little round disk of ticket paper. Behind the Striker, the street lamps come on in daylight, one at a time, all the way up the hill. The Yard is ready when you are.",
+      "duration": 30.88,
+      "accent": "en-american",
+      "credits": 519.0,
+      "narrationMaster": {
+        "f0Before": 211.14,
+        "originalWpm": 192,
+        "wpm": 173,
+        "ratio": 1.111893138458774,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "chitin__last-mile",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "7axWowKhREkvZ06SthzD",
+      "sessionId": "k5pHbOPkwdflkxiUDYBt",
+      "generationId": "q43CuVKs4NYK44FOYZ9Z",
+      "direction": "[calm, alert] At 4:10 Pell watches the Bell leave the changing rooms. On the city map a street appears that half the couriers have spent their lives trying to find. Nine minutes later the voices in the mine fall silent as the Mantis takes the case. The school passes the truck on the way down for the miners. At the water's edge a gold skimmer draws alongside. For eleven seconds the pier shines bright enough for the workers at the west gate to see the handoff. The gate comes down across the gap. A Striker no bigger than a dog runs over it with the Bell on its back. At 5:02 it stops at the white line outside the Yard. Five commanders have agreed that whoever's on watch gets to give the order. That's you. A familiar voice comes over the freight channel.",
+      "duration": 43.36,
+      "accent": "en-american",
+      "credits": 759.0,
+      "narrationMaster": {
+        "f0Before": 178.08,
+        "originalWpm": 195,
+        "wpm": 173,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "chitin__fare",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "jKvhhpSxqmqLoN7vdETF",
+      "sessionId": "mRwFWgI8OflFgFma7sxE",
+      "generationId": "viB5VzzL5DKMqnHGBEcB",
+      "direction": "[calm, alert] The driver laughs. On the night of the flood, Nim paid for a freight transfer to the dry shop at Pentad. The ticket was good the day after service resumed. The Nine was on its way to collect her freight when the water caught it on the bend. All these years, the driver's been trying to finish the trip. On the Striker's open tray lies a little round disk of ticket paper. Behind the Striker, the street lamps come on in daylight, one at a time, all the way up the hill. The Yard is ready when you are.",
+      "duration": 28.96,
+      "accent": "en-american",
+      "credits": 515.0,
+      "narrationMaster": {
+        "f0Before": 183.18,
+        "originalWpm": 205,
+        "wpm": 182,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "aurelia__last-mile",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "HEdC5OXXvvmmpgtMeHAa",
+      "sessionId": "KcyUSRG4t6h6ArT332TJ",
+      "generationId": "dODseAWLwzXtjynACpvt",
+      "direction": "[poised, quietly authoritative] At 4:10 Pell watches the Bell leave the changing rooms. On the city map a street appears that half the couriers have spent their lives trying to find. Nine minutes later the voices in the mine fall silent as the Mantis takes the case. The school passes the truck on the way down for the miners. At the water's edge a gold skimmer draws alongside. For eleven seconds the pier shines bright enough for the workers at the west gate to see the handoff. The gate comes down across the gap. A Striker no bigger than a dog runs over it with the Bell on its back. At 5:02 it stops at the white line outside the Yard. Five commanders have agreed that whoever's on watch gets to give the order. That's you. A familiar voice comes over the freight channel.",
+      "duration": 45.84,
+      "accent": "en-british",
+      "credits": 777.0,
+      "narrationMaster": {
+        "f0Before": 202.66,
+        "originalWpm": 185,
+        "wpm": 169,
+        "ratio": 1.092041265218873,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "aurelia__fare",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "ZOS0jIIqVwWCRmN1hUZG",
+      "sessionId": "X1dlu9fe7lqrgEgCMvBX",
+      "generationId": "vhD5blZU1RMLdd2kOGr0",
+      "direction": "[poised, quietly authoritative] The driver laughs. On the night of the flood, Nim paid for a freight transfer to the dry shop at Pentad. The ticket was good the day after service resumed. The Nine was on its way to collect her freight when the water caught it on the bend. All these years, the driver's been trying to finish the trip. On the Striker's open tray lies a little round disk of ticket paper. Behind the Striker, the street lamps come on in daylight, one at a time, all the way up the hill. The Yard is ready when you are.",
+      "duration": 31.44,
+      "accent": "en-british",
+      "credits": 533.0,
+      "narrationMaster": {
+        "f0Before": 208.8,
+        "originalWpm": 189,
+        "wpm": 169,
+        "ratio": 1.117936672839785,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "rustborn__last-mile",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "qLJwQrah5O4sbDYbHpqA",
+      "sessionId": "W8568MYL7Lo6KcZl76Ap",
+      "generationId": "S6hRInQoIdS2hMoMwQw8",
+      "direction": "[warm, storytelling] At 4:10 Pell watches the Bell leave the changing rooms. On the city map a street appears that half the couriers have spent their lives trying to find. Nine minutes later the voices in the mine fall silent as the Mantis takes the case. The school passes the truck on the way down for the miners. At the water's edge a gold skimmer draws alongside. For eleven seconds the pier shines bright enough for the workers at the west gate to see the handoff. The gate comes down across the gap. A Striker no bigger than a dog runs over it with the Bell on its back. At 5:02 it stops at the white line outside the Yard. Five commanders have agreed that whoever's on watch gets to give the order. That's you. A familiar voice comes over the freight channel.",
+      "duration": 43.52,
+      "accent": "en-us-southern",
+      "credits": 766,
+      "narrationMaster": {
+        "f0Before": 110.55,
+        "originalWpm": 194,
+        "wpm": 172,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "rustborn__fare",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "9Q1hdb1BWZkqqPL29bPt",
+      "sessionId": "gug4kpv6mTn3sxogityf",
+      "generationId": "SH346nmMHqiKDJf2zRsH",
+      "direction": "[warm, storytelling] The driver laughs. On the night of the flood, Nim paid for a freight transfer to the dry shop at Pentad. The ticket was good the day after service resumed. The Nine was on its way to collect her freight when the water caught it on the bend. All these years, the driver's been trying to finish the trip. On the Striker's open tray lies a little round disk of ticket paper. Behind the Striker, the street lamps come on in daylight, one at a time, all the way up the hill. The Yard is ready when you are.",
+      "duration": 30.48,
+      "accent": "en-us-southern",
+      "credits": 522,
+      "narrationMaster": {
+        "f0Before": 113.65,
+        "originalWpm": 195,
+        "wpm": 172,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "ironbloom__lathe",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "k57u6YmFQroz29QwhwNx",
+      "sessionId": "Fg6N2O8BYbRkGbirEuWU",
+      "generationId": "SMhphTKnJk1WFw422fct",
+      "direction": "[gruff, reflective] The Striker crosses the paint. The rings settle into the stand. Every light in the Yard goes out except the little one over the lathe. The machinist draws his hands back. The part he was going to spend the morning turning is finished. On the shop floor a half-built vehicle gets up on its wheels.",
+      "duration": 17.92,
+      "accent": "en-american",
+      "credits": 316.0,
+      "narrationMaster": {
+        "f0Before": 112.62,
+        "originalWpm": 184,
+        "wpm": 171,
+        "ratio": 1.0769110275689222,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "glassbone__lathe",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "AhUsydFKWNG1InRAukxr",
+      "sessionId": "BUTphKhi0npMVofVXes4",
+      "generationId": "P8DatqSIJDM2Pc7vPSTj",
+      "direction": "[gentle, curious] The Striker crosses the paint. The rings settle into the stand. Every light in the Yard goes out except the little one over the lathe. The machinist draws his hands back. The part he was going to spend the morning turning is finished. On the shop floor a half-built vehicle gets up on its wheels.",
+      "duration": 19.28,
+      "accent": "en-american",
+      "credits": 314,
+      "narrationMaster": {
+        "f0Before": 212.69,
+        "originalWpm": 171,
+        "wpm": 171,
+        "ratio": 1.0,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "chitin__lathe",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "fyeygKG4z1wip4O0NVDx",
+      "sessionId": "dsV1cpzKeXS4Lvte257B",
+      "generationId": "wGvFfMzccMOWIN8OYcqy",
+      "direction": "[calm, alert] The Striker crosses the paint. The rings settle into the stand. Every light in the Yard goes out except the little one over the lathe. The machinist draws his hands back. The part he was going to spend the morning turning is finished. On the shop floor a half-built vehicle gets up on its wheels.",
+      "duration": 17.36,
+      "accent": "en-american",
+      "credits": 310,
+      "narrationMaster": {
+        "f0Before": 192.72,
+        "originalWpm": 190,
+        "wpm": 172,
+        "ratio": 1.1051870110384738,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "aurelia__lathe",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "jIGWGT64aGOeAcHgh92V",
+      "sessionId": "hFQvYHDO38ReGwH3JO0a",
+      "generationId": "Qwawl4hiVyKqc6S6kZCZ",
+      "direction": "[poised, quietly authoritative] The Striker crosses the paint. The rings settle into the stand. Every light in the Yard goes out except the little one over the lathe. The machinist draws his hands back. The part he was going to spend the morning turning is finished. On the shop floor a half-built vehicle gets up on its wheels.",
+      "duration": 19.6,
+      "accent": "en-british",
+      "credits": 328,
+      "narrationMaster": {
+        "f0Before": 200.68,
+        "originalWpm": 168,
+        "wpm": 168,
+        "ratio": 1.0,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "rustborn__lathe",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "vYoNxJQ4mOdVCzdUyOVk",
+      "sessionId": "5mUfVoKSBLven7skB4lg",
+      "generationId": "MCZjQE0Jy1RQAkSWKAr5",
+      "direction": "[warm, storytelling] The Striker crosses the paint. The rings settle into the stand. Every light in the Yard goes out except the little one over the lathe. The machinist draws his hands back. The part he was going to spend the morning turning is finished. On the shop floor a half-built vehicle gets up on its wheels.",
+      "duration": 18.32,
+      "accent": "en-us-southern",
+      "credits": 317.0,
+      "narrationMaster": {
+        "f0Before": 113.8,
+        "originalWpm": 180,
+        "wpm": 169,
+        "ratio": 1.0658639311645695,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "ironbloom__first",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "ouBllhvi5KRSyvNNTw9C",
+      "sessionId": "bJL1IUjFEdlHb14nZ6TR",
+      "generationId": "oRSD1TzFOtdB3hmPLSs9",
+      "direction": "[gruff, reflective] The clerk puts a line through the first name on the list.",
+      "duration": 3.12,
+      "accent": "en-american",
+      "credits": 77.0,
+      "narrationMaster": {
+        "f0Before": 95.54,
+        "originalWpm": 231,
+        "wpm": 204,
+        "ratio": 1.13,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "yard-clerk-1",
+      "speaker": "dispatch",
+      "voiceId": "HWWrpkZp1tOF9N7Hko0Y",
+      "voice": "Jeff Wells - Authoritative and Deep",
+      "nodeId": "yKijK7L8jR6hzdxuvZRH",
+      "sessionId": "ejb1M9Kiv6v55m0RTswc",
+      "generationId": "G6QSBfVzykJBYTM8Z0Xl",
+      "direction": "[briskly] Helios away. Next, Triad.",
+      "duration": 2.48,
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.238
+      }
+    },
+    {
+      "key": "yard-triad-1",
+      "speaker": "forge-marshal",
+      "voiceId": "nPczCjzI2devNBz1zQrb",
+      "voice": "Brian - Deep, Resonant and Comforting",
+      "nodeId": "WBhSDm9b1AZwaFB2itvO",
+      "sessionId": "Ho2wxIPV5ENHxncsXOYO",
+      "generationId": "kEl9Z3U3y5be7RXdm7R9",
+      "direction": "[confused] We're up already.",
+      "duration": 1.68,
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 91,
+        "send": 0.27
+      }
+    },
+    {
+      "key": "yard-clerk-2",
+      "speaker": "dispatch",
+      "voiceId": "HWWrpkZp1tOF9N7Hko0Y",
+      "voice": "Jeff Wells - Authoritative and Deep",
+      "nodeId": "xmTilmipJIYz2loFz6M8",
+      "sessionId": "oXQ5JgDNSxQqsCbhnrZr",
+      "generationId": "VEfdZEAJ3Ietl4veld49",
+      "direction": "[concerned] Can you put somebody on who can see the street?",
+      "duration": 2.56,
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.238
+      }
+    },
+    {
+      "key": "yard-triad-2",
+      "speaker": "forge-marshal",
+      "voiceId": "nPczCjzI2devNBz1zQrb",
+      "voice": "Brian - Deep, Resonant and Comforting",
+      "nodeId": "7338QnYCEqmp6hsyT9lh",
+      "sessionId": "yIG8DqUpb8GrQtrBCdIf",
+      "generationId": "5frpk46klPiSuKhJyhtJ",
+      "direction": "[hushed] I can see underneath it.",
+      "duration": 1.84,
+      "accent": "american",
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 91,
+        "send": 0.27
+      }
+    },
+    {
+      "key": "glassbone__first",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "9fpAoYoG3qtc5EIm0jEo",
+      "sessionId": "IZe22RsljB9aLzKBETey",
+      "generationId": "KriQ4AH8tawGvlbt9Aki",
+      "direction": "[gentle, curious] The clerk puts a line through the first name on the list.",
+      "duration": 3.52,
+      "accent": "en-american",
+      "credits": 75.0,
+      "narrationMaster": {
+        "f0Before": 210.45,
+        "originalWpm": 205,
+        "wpm": 181,
+        "ratio": 1.13,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "chitin__first",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "bj13WBa5BNQDTdhbKtK1",
+      "sessionId": "tPpZ0Opi2TrILRNNG11a",
+      "generationId": "z65xjHYuf0tYlzlCwhKq",
+      "direction": "[calm, alert] The clerk puts a line through the first name on the list.",
+      "duration": 2.96,
+      "accent": "en-american",
+      "credits": 71.0,
+      "narrationMaster": {
+        "f0Before": 169.37,
+        "originalWpm": 243,
+        "wpm": 215,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "aurelia__first",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "vS4WrxraKDnwyIhHGctH",
+      "sessionId": "JiM2QoMAmmd2o18qv98t",
+      "generationId": "Ow2NxhOsycz4JHmYJz13",
+      "direction": "[poised, quietly authoritative] The clerk puts a line through the first name on the list.",
+      "duration": 3.44,
+      "accent": "en-british",
+      "credits": 89.0,
+      "narrationMaster": {
+        "f0Before": 189.65,
+        "originalWpm": 209,
+        "wpm": 185,
+        "ratio": 1.13,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "rustborn__first",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "VKZKzj6PKgZuXagofD9T",
+      "sessionId": "2fKvJke0uf2q7BobnUQs",
+      "generationId": "LTTPHiNzPoRNHx0qYx5c",
+      "direction": "[warm, storytelling] The clerk puts a line through the first name on the list.",
+      "duration": 3.36,
+      "accent": "en-us-southern",
+      "credits": 78,
+      "narrationMaster": {
+        "f0Before": 104.22,
+        "originalWpm": 214,
+        "wpm": 190,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "ironbloom__reflection",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "KYogXfFHTiWiUxVxl3L5",
+      "sessionId": "s7imeRcKWzpp8FynoHmX",
+      "generationId": "G346iDd00wnbUKts3GVU",
+      "direction": "[gruff, reflective] Across the canal the laundromat lifts out of the row. For a second it seems to hang there. Then you see your street in the plate glass, going up faster. At the clinic, daylight burns a round hole through the inspector's coat. The lamp is still on the ground. The clinic has gone.",
+      "duration": 18.08,
+      "accent": "en-american",
+      "credits": 299.0,
+      "narrationMaster": {
+        "f0Before": 105.01,
+        "originalWpm": 176,
+        "wpm": 171,
+        "ratio": 1.0285669927029966,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "glassbone__reflection",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "xWmKnq14qhJgJHWOnRh9",
+      "sessionId": "UZBwxu35K8XewMa0Wgqx",
+      "generationId": "e8zM2U9sBplJG39cJjHK",
+      "direction": "[gentle, curious] Across the canal the laundromat lifts out of the row. For a second it seems to hang there. Then you see your street in the plate glass, going up faster. At the clinic, daylight burns a round hole through the inspector's coat. The lamp is still on the ground. The clinic has gone.",
+      "duration": 18.48,
+      "accent": "en-american",
+      "credits": 297.0,
+      "narrationMaster": {
+        "f0Before": 208.19,
+        "originalWpm": 172,
+        "wpm": 172,
+        "ratio": 1.0,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "chitin__reflection",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "YzJzEh4LNzOH6VCsyrKF",
+      "sessionId": "lhVqYTPOGvTctRhJbjWz",
+      "generationId": "TBGPaPqXf0yCBViHdeTT",
+      "direction": "[calm, alert] Across the canal the laundromat lifts out of the row. For a second it seems to hang there. Then you see your street in the plate glass, going up faster. At the clinic, daylight burns a round hole through the inspector's coat. The lamp is still on the ground. The clinic has gone.",
+      "duration": 17.28,
+      "accent": "en-american",
+      "credits": 293.0,
+      "narrationMaster": {
+        "f0Before": 180.51,
+        "originalWpm": 184,
+        "wpm": 172,
+        "ratio": 1.0699289405684753,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "aurelia__reflection",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "Y5FpmngKOVDsWhSOqFC0",
+      "sessionId": "S45eWQotqgWyXSL3jDLc",
+      "generationId": "omKg32AlBsHCW2QlUDCt",
+      "direction": "[poised, quietly authoritative] Across the canal the laundromat lifts out of the row. For a second it seems to hang there. Then you see your street in the plate glass, going up faster. At the clinic, daylight burns a round hole through the inspector's coat. The lamp is still on the ground. The clinic has gone.",
+      "duration": 18.72,
+      "accent": "en-british",
+      "credits": 311.0,
+      "narrationMaster": {
+        "f0Before": 204.44,
+        "originalWpm": 170,
+        "wpm": 169,
+        "ratio": 1.005158549537248,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "rustborn__reflection",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "YZUOq9ojJYzKzohOaZ1h",
+      "sessionId": "F8W6nC9Ykb2ijtR1ifTT",
+      "generationId": "z9yvm55P2LUb76rVpSDo",
+      "direction": "[warm, storytelling] Across the canal the laundromat lifts out of the row. For a second it seems to hang there. Then you see your street in the plate glass, going up faster. At the clinic, daylight burns a round hole through the inspector's coat. The lamp is still on the ground. The clinic has gone.",
+      "duration": 18.4,
+      "accent": "en-us-southern",
+      "credits": 300,
+      "narrationMaster": {
+        "f0Before": 109.91,
+        "originalWpm": 173,
+        "wpm": 169,
+        "ratio": 1.0226395677900695,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "ironbloom__forty",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "OGVmnxxH65BRE0OPFbug",
+      "sessionId": "ZPPUilqJ9W2NQ2KhOCKT",
+      "generationId": "aMuRMEGGN9tE5UyXxPjI",
+      "direction": "[gruff, reflective] The clerk checks her switch. She's opened one line, to Helios. She can feel the lever against the stop. Down under the sea, the roots that carried the calls for the Night Service had grown together years ago. There was a lamp on every platform, inside every ditch. While the roots were green you could still turn each light off. For eleven nights the white had been following those roots under the water. This morning it reached the place where they all met. The Bell got forty calls at once. Tack, the little Ironbloom welder riding the rings, sees the outer bearing go oval. He throws the spare into place. It runs true for one whole turn. He's just reaching for the release when the teeth of the first ring come up through the second.",
+      "duration": 44.32,
+      "accent": "en-american",
+      "credits": 757.0,
+      "narrationMaster": {
+        "f0Before": 111.71,
+        "originalWpm": 183,
+        "wpm": 171,
+        "ratio": 1.0687820634619039,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "glassbone__forty",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "yEQvXS8P6F7bSZGhvGzP",
+      "sessionId": "FAI5uOwcZMa2NvvCdogV",
+      "generationId": "lyxOmZSA9V7f2Ff3WuHr",
+      "direction": "[gentle, curious] The clerk checks her switch. She's opened one line, to Helios. She can feel the lever against the stop. Down under the sea, the roots that carried the calls for the Night Service had grown together years ago. There was a lamp on every platform, inside every ditch. While the roots were green you could still turn each light off. For eleven nights the white had been following those roots under the water. This morning it reached the place where they all met. The Bell got forty calls at once. Tack, the little Ironbloom welder riding the rings, sees the outer bearing go oval. He throws the spare into place. It runs true for one whole turn. He's just reaching for the release when the teeth of the first ring come up through the second.",
+      "duration": 45.68,
+      "accent": "en-american",
+      "credits": 755.0,
+      "narrationMaster": {
+        "f0Before": 202.62,
+        "originalWpm": 177,
+        "wpm": 173,
+        "ratio": 1.02497393276171,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "chitin__forty",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "l7dtqC2GJYZpIEaIQdG9",
+      "sessionId": "Iu6d9mA3RjNiD7nJiMM9",
+      "generationId": "7DBT5j5dGqvwpiA9bNAN",
+      "direction": "[calm, alert] The clerk checks her switch. She's opened one line, to Helios. She can feel the lever against the stop. Down under the sea, the roots that carried the calls for the Night Service had grown together years ago. There was a lamp on every platform, inside every ditch. While the roots were green you could still turn each light off. For eleven nights the white had been following those roots under the water. This morning it reached the place where they all met. The Bell got forty calls at once. Tack, the little Ironbloom welder riding the rings, sees the outer bearing go oval. He throws the spare into place. It runs true for one whole turn. He's just reaching for the release when the teeth of the first ring come up through the second.",
+      "duration": 44.08,
+      "accent": "en-american",
+      "credits": 751.0,
+      "narrationMaster": {
+        "f0Before": 183.35,
+        "originalWpm": 184,
+        "wpm": 172,
+        "ratio": 1.0683535221373401,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "aurelia__forty",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "db7iMI0J5xp9BLBRK02W",
+      "sessionId": "WgssCE4ajKKnpEF5xXoc",
+      "generationId": "Ob1Zcwwod786jdZRFKZ4",
+      "direction": "[poised, quietly authoritative] The clerk checks her switch. She's opened one line, to Helios. She can feel the lever against the stop. Down under the sea, the roots that carried the calls for the Night Service had grown together years ago. There was a lamp on every platform, inside every ditch. While the roots were green you could still turn each light off. For eleven nights the white had been following those roots under the water. This morning it reached the place where they all met. The Bell got forty calls at once. Tack, the little Ironbloom welder riding the rings, sees the outer bearing go oval. He throws the spare into place. It runs true for one whole turn. He's just reaching for the release when the teeth of the first ring come up through the second.",
+      "duration": 47.52,
+      "accent": "en-british",
+      "credits": 769.0,
+      "narrationMaster": {
+        "f0Before": 213.81,
+        "originalWpm": 170,
+        "wpm": 169,
+        "ratio": 1.008606777837547,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "rustborn__forty",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "gjFBHr0hCMsvEtw2FXAg",
+      "sessionId": "xedOQmdJ4cVBDaI4TOMz",
+      "generationId": "grPsFIdX9aDTMeOQmHGe",
+      "direction": "[warm, storytelling] The clerk checks her switch. She's opened one line, to Helios. She can feel the lever against the stop. Down under the sea, the roots that carried the calls for the Night Service had grown together years ago. There was a lamp on every platform, inside every ditch. While the roots were green you could still turn each light off. For eleven nights the white had been following those roots under the water. This morning it reached the place where they all met. The Bell got forty calls at once. Tack, the little Ironbloom welder riding the rings, sees the outer bearing go oval. He throws the spare into place. It runs true for one whole turn. He's just reaching for the release when the teeth of the first ring come up through the second.",
+      "duration": 44,
+      "accent": "en-us-southern",
+      "credits": 758,
+      "narrationMaster": {
+        "f0Before": 115.86,
+        "originalWpm": 184,
+        "wpm": 169,
+        "ratio": 1.0892953200645508,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "ironbloom__rise",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "R9Bn89zGGthi2cQ7e4dN",
+      "sessionId": "3GiYIDogpnWVH3piTpy9",
+      "generationId": "YSMrvyyvZVQQRCy1Xr3A",
+      "direction": "[gruff, reflective] The Bell gives the whole polar shelf the orbit it once gave a square of little houses. Three old quarry cuts split open. Cities come away with miles of rock underneath them. Water streams up after them, freezing as it climbs. For the first time in eighty-three years, everybody hears the third note.",
+      "duration": 19.52,
+      "accent": "en-american",
+      "credits": 319.0,
+      "narrationMaster": {
+        "f0Before": 117.56,
+        "originalWpm": 163,
+        "wpm": 163,
+        "ratio": 1.0,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "glassbone__rise",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "mAWm3yQBdgOkQkUSbi5k",
+      "sessionId": "KT4nUnjyN2RrjXqi71X2",
+      "generationId": "OxNQCJj8cHItfmiA6cuc",
+      "direction": "[gentle, curious] The Bell gives the whole polar shelf the orbit it once gave a square of little houses. Three old quarry cuts split open. Cities come away with miles of rock underneath them. Water streams up after them, freezing as it climbs. For the first time in eighty-three years, everybody hears the third note.",
+      "duration": 20.24,
+      "accent": "en-american",
+      "credits": 317.0,
+      "narrationMaster": {
+        "f0Before": 217.56,
+        "originalWpm": 157,
+        "wpm": 157,
+        "ratio": 1.0,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "chitin__rise",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "1olYGxUk6XQkNC6QP7k9",
+      "sessionId": "FlvdQgvOxYq7ZkipQ0Tz",
+      "generationId": "ElgTYPCNYTe5zQXPQ6yF",
+      "direction": "[calm, alert] The Bell gives the whole polar shelf the orbit it once gave a square of little houses. Three old quarry cuts split open. Cities come away with miles of rock underneath them. Water streams up after them, freezing as it climbs. For the first time in eighty-three years, everybody hears the third note.",
+      "duration": 18.56,
+      "accent": "en-american",
+      "credits": 313.0,
+      "narrationMaster": {
+        "f0Before": 196.18,
+        "originalWpm": 171,
+        "wpm": 171,
+        "ratio": 1.0,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "aurelia__rise",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "h6rXGvDvZaz4jH8J7JXI",
+      "sessionId": "M8yXPqEqDNG9BJV6oJIj",
+      "generationId": "A2szuQ2CgOtfI7VHbvtc",
+      "direction": "[poised, quietly authoritative] The Bell gives the whole polar shelf the orbit it once gave a square of little houses. Three old quarry cuts split open. Cities come away with miles of rock underneath them. Water streams up after them, freezing as it climbs. For the first time in eighty-three years, everybody hears the third note.",
+      "duration": 20.64,
+      "accent": "en-british",
+      "credits": 331.0,
+      "narrationMaster": {
+        "f0Before": 213.86,
+        "originalWpm": 154,
+        "wpm": 154,
+        "ratio": 1.0,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "rustborn__rise",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "CFK6WNOBoWskmryIt5E7",
+      "sessionId": "J36yqQeSVknh1H6PrPZ7",
+      "generationId": "cOSx8gRbLjJGqtXdJTI2",
+      "direction": "[warm, storytelling] The Bell gives the whole polar shelf the orbit it once gave a square of little houses. Three old quarry cuts split open. Cities come away with miles of rock underneath them. Water streams up after them, freezing as it climbs. For the first time in eighty-three years, everybody hears the third note.",
+      "duration": 19.28,
+      "accent": "en-us-southern",
+      "credits": 320.0,
+      "narrationMaster": {
+        "f0Before": 115.62,
+        "originalWpm": 165,
+        "wpm": 165,
+        "ratio": 1.0,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "ironbloom__road",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "ef047715mi07p0XRCGDV",
+      "sessionId": "BHjzgO6nSF0uPAMEw2QQ",
+      "generationId": "YaTaFXsoRTtNRHB2yRiK",
+      "direction": "[gruff, reflective] Your road is peeling away from the Yard. There's a freight lift at the end of it, with time for one trip. Two groups have reached the landing. Whoever stays will go with the ground beneath their feet. It'll keep its air as long as the crystal holds. The operator puts both calls through and waits. You can change your mind until you ring the brass bell.",
+      "duration": 20.16,
+      "accent": "en-american",
+      "credits": 373.0,
+      "narrationMaster": {
+        "f0Before": 106.88,
+        "originalWpm": 199,
+        "wpm": 176,
+        "ratio": 1.13,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "glassbone__road",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "k1vbCctF5jQqPBjstO74",
+      "sessionId": "4hmkYUyJz0uUb0c6ly07",
+      "generationId": "NcXPm3xM762rTEkOsbna",
+      "direction": "[gentle, curious] Your road is peeling away from the Yard. There's a freight lift at the end of it, with time for one trip. Two groups have reached the landing. Whoever stays will go with the ground beneath their feet. It'll keep its air as long as the crystal holds. The operator puts both calls through and waits. You can change your mind until you ring the brass bell.",
+      "duration": 21.52,
+      "accent": "en-american",
+      "credits": 371.0,
+      "narrationMaster": {
+        "f0Before": 208.44,
+        "originalWpm": 187,
+        "wpm": 173,
+        "ratio": 1.079785976749683,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "chitin__road",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "JXa7GDo8W2dA2D4ieufr",
+      "sessionId": "R4OGpSs7pxqfOPDzgobs",
+      "generationId": "t1a3BzgJ9pA4Fij9woTN",
+      "direction": "[calm, alert] Your road is peeling away from the Yard. There's a freight lift at the end of it, with time for one trip. Two groups have reached the landing. Whoever stays will go with the ground beneath their feet. It'll keep its air as long as the crystal holds. The operator puts both calls through and waits. You can change your mind until you ring the brass bell.",
+      "duration": 19.36,
+      "accent": "en-american",
+      "credits": 367.0,
+      "narrationMaster": {
+        "f0Before": 184.66,
+        "originalWpm": 208,
+        "wpm": 184,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "aurelia__road",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "hQ84E99JIATsvcl1ljC3",
+      "sessionId": "asAksuir98uHVorRfGMq",
+      "generationId": "kXzYUV2sGxYEvF3SJEne",
+      "direction": "[poised, quietly authoritative] Your road is peeling away from the Yard. There's a freight lift at the end of it, with time for one trip. Two groups have reached the landing. Whoever stays will go with the ground beneath their feet. It'll keep its air as long as the crystal holds. The operator puts both calls through and waits. You can change your mind until you ring the brass bell.",
+      "duration": 20.8,
+      "accent": "en-british",
+      "credits": 385.0,
+      "narrationMaster": {
+        "f0Before": 195.13,
+        "originalWpm": 193,
+        "wpm": 171,
+        "ratio": 1.13,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "rustborn__road",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "jS6tJd3hAETFzxF400WU",
+      "sessionId": "kghWei2QDNfwSV345bYT",
+      "generationId": "CNEVBSWPpv5FBcBsOfpl",
+      "direction": "[warm, storytelling] Your road is peeling away from the Yard. There's a freight lift at the end of it, with time for one trip. Two groups have reached the landing. Whoever stays will go with the ground beneath their feet. It'll keep its air as long as the crystal holds. The operator puts both calls through and waits. You can change your mind until you ring the brass bell.",
+      "duration": 20.24,
+      "accent": "en-us-southern",
+      "credits": 374.0,
+      "narrationMaster": {
+        "f0Before": 114.74,
+        "originalWpm": 199,
+        "wpm": 176,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "ironbloom__landing-ironbloom",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "emzimSq6bilN2ciMMEY2",
+      "sessionId": "t7oVepuCdyRKJxrcMVOs",
+      "generationId": "EsEfEYfL36LaaB3KUlF6",
+      "direction": "[gruff, reflective] The die cutters have come in their Sunday best. The contractors have set up their traveling shop on the landing and are heating rivets to repair the lift. Take the dies, calls an old hand. You can always make another shop. Ask him what you make it in.",
+      "duration": 14.24,
+      "accent": "en-american",
+      "credits": 271.0,
+      "narrationMaster": {
+        "f0Before": 122.44,
+        "originalWpm": 202,
+        "wpm": 179,
+        "ratio": 1.13,
+        "pitchRatio": 0.956
+      },
+      "machineQuotes": [
+        [
+          9686,
+          10940,
+          "dispatch"
+        ],
+        [
+          12353,
+          14646,
+          "dispatch"
+        ],
+        [
+          14658,
+          16091,
+          "dispatch"
+        ]
+      ]
+    },
+    {
+      "key": "ironbloom__lift-ironbloom-0",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "FMF8BKHhflWsBGiaju58",
+      "sessionId": "oWmIr4woWqTLkMpgd4uP",
+      "generationId": "fJVAYJ27A5RL8yiQLzLQ",
+      "direction": "[gruff, reflective] As the doors close, the contractors pass a hot rivet to each of the cutters. By the time you get them on the radio again, they're taking their own shop apart to build another lift.",
+      "duration": 9.92,
+      "accent": "en-american",
+      "credits": 200.0,
+      "narrationMaster": {
+        "f0Before": 119.95,
+        "originalWpm": 212,
+        "wpm": 187,
+        "ratio": 1.13,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "ironbloom__lift-ironbloom-1",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "bGkmAGl8cTanuQ0Uibtt",
+      "sessionId": "0EorfK2izBz42Up96aKb",
+      "generationId": "ouxu4fHmWXjLATVRd1Cb",
+      "direction": "[gruff, reflective] On the ride up the contractors finish a clamp that fits the holes in the dies below. It takes six months, with a piece of chalk at either end of a radio, to teach the new shop how to make a die of its own.",
+      "duration": 12.16,
+      "accent": "en-american",
+      "credits": 225.0,
+      "narrationMaster": {
+        "f0Before": 109.77,
+        "originalWpm": 222,
+        "wpm": 196,
+        "ratio": 1.13,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "glassbone__landing-glassbone",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "YhEt6BcD7iAM7jLIBT31",
+      "sessionId": "V9FXc9BdRiKcWxWBSJyJ",
+      "generationId": "hbfwXnicEYF5Dr16U8lA",
+      "direction": "[gentle, curious] In Asta's rack you can still walk the streets below the hospital. On the young dispatchers' new chart there's a glaring white square. What goes there? Asta asks. You. We're waiting to see where to put you.",
+      "duration": 13.2,
+      "accent": "en-american",
+      "credits": 223.0,
+      "narrationMaster": {
+        "f0Before": 231.29,
+        "originalWpm": 168,
+        "wpm": 168,
+        "ratio": 1.0,
+        "pitchRatio": 1.019
+      },
+      "machineQuotes": [
+        [
+          8128,
+          9332,
+          "dispatch"
+        ],
+        [
+          10968,
+          13200,
+          "dispatch"
+        ]
+      ]
+    },
+    {
+      "key": "glassbone__lift-glassbone-0",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "NK1PBzi5oIga7QeZaDLs",
+      "sessionId": "Jxi0JGxFDowIwTlP2pcJ",
+      "generationId": "IlmPtKqu5ZqaIkhBGmNl",
+      "direction": "[gentle, curious] The first picture the retired runners share is a corner shop selling fruit nobody's had in eighty years. From below, a young dispatcher calls to ask the price of fresh pears. Pell waits until the last passenger steps out before she stamps the card.",
+      "duration": 15.6,
+      "accent": "en-american",
+      "credits": 266,
+      "narrationMaster": {
+        "f0Before": 216.77,
+        "originalWpm": 169,
+        "wpm": 169,
+        "ratio": 1.0,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "glassbone__lift-glassbone-1",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "Svb6mYma7e4Zuv7Z9mIV",
+      "sessionId": "netMd7tFwMWVv92uhzEO",
+      "generationId": "C3maBsYrHk8NA19LBrZV",
+      "direction": "[gentle, curious] The new office draws Asta's street at the top of the chart, a little way off the edge of the rock. Before the ink dries, a correction comes in from the old runners. Number eighteen belongs on the other side. Pell waits until the last passenger steps out before she stamps the card.",
+      "duration": 16.4,
+      "accent": "en-american",
+      "credits": 299.0,
+      "narrationMaster": {
+        "f0Before": 204.19,
+        "originalWpm": 194,
+        "wpm": 173,
+        "ratio": 1.1208233469617934,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "chitin__landing-chitin",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "3iHAKKDNAkwYqNKGH6qN",
+      "sessionId": "iUQj3w9d8q2PMVBI9zt7",
+      "generationId": "wqNbqpLJEOCfEfwc2Epa",
+      "direction": "[calm, alert] Long Mother has made herself exactly the size of the lift, right down to the folded foot. The warm nursery seems much bigger. Everywhere you look a small hand comes up to meet you. You catch a glimpse of Tik between them. When the whistle goes you lose sight of her.",
+      "duration": 16.08,
+      "accent": "en-american",
+      "credits": 280,
+      "narrationMaster": {
+        "f0Before": 203.01,
+        "originalWpm": 190,
+        "wpm": 172,
+        "ratio": 1.1063866712946895,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "chitin__lift-chitin-0",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "JjoDd1KIuXpIYpbk9Hng",
+      "sessionId": "ksaDDF4pusUVIjjc6MQM",
+      "generationId": "GjMDlrLwD4o0fVaoLRjS",
+      "direction": "[calm, alert] An enormous eye opens above the rim of the slab. There are silver fish swimming in a ball of water. For months the children across the gap ask her to sing what she saw. She has to make up a tune with only one part.",
+      "duration": 13.28,
+      "accent": "en-american",
+      "credits": 228,
+      "narrationMaster": {
+        "f0Before": 187.16,
+        "originalWpm": 203,
+        "wpm": 180,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "chitin__lift-chitin-1",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "rzEJ1EayUIJir6LxRjf5",
+      "sessionId": "FL4LE8ihBzYXFP4HfOCz",
+      "generationId": "iMlRYaOtvM9k4N2StPi0",
+      "direction": "[calm, alert] A child makes a bed by the door to wait for the next car. Long Mother calls to ask if she'll be warm there. So many of you answer at once that the spoons rattle together.",
+      "duration": 10.16,
+      "accent": "en-american",
+      "credits": 184,
+      "narrationMaster": {
+        "f0Before": 192.02,
+        "originalWpm": 213,
+        "wpm": 188,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "aurelia__landing-aurelia",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "1RHzvjH8yVuP7jyznJOl",
+      "sessionId": "fZGqmXGE7sVVK3NmGgYb",
+      "generationId": "H9xLQ1pWwxrYRk0QABQF",
+      "direction": "[poised, quietly authoritative] The growers have put their tools in their pockets so there'll be more floor space for the pots. The children are sharing faces two at a time. One holds a seedling up to the light. He wants to see how tall he is. If you take the plants, says Fen, I'll need a room with quite a lot of sun. What if I take the passengers? June asks. Same room. Get the windows open in the morning.",
+      "duration": 23.76,
+      "accent": "en-british",
+      "credits": 409.0,
+      "narrationMaster": {
+        "f0Before": 238.25,
+        "originalWpm": 194,
+        "wpm": 172,
+        "ratio": 1.13,
+        "pitchRatio": 0.975
+      },
+      "machineQuotes": [
+        [
+          14658,
+          16319,
+          "dispatch"
+        ],
+        [
+          17370,
+          20568,
+          "dispatch"
+        ],
+        [
+          20534,
+          22556,
+          "dispatch"
+        ],
+        [
+          23788,
+          26802,
+          "dispatch"
+        ]
+      ]
+    },
+    {
+      "key": "aurelia__lift-aurelia-0",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "yi7HJZUqI5hNQOeCJOFH",
+      "sessionId": "RQd3EuIB6wVDXCs4e0d3",
+      "generationId": "rBy87BvDHXlu7FmVjenw",
+      "direction": "[poised, quietly authoritative] Every seedling travels with a luggage tag. That night a face without a chin appears at the public booth to ask how much its hands have grown.",
+      "duration": 8.96,
+      "accent": "en-british",
+      "credits": 173.0,
+      "narrationMaster": {
+        "f0Before": 223.63,
+        "originalWpm": 181,
+        "wpm": 169,
+        "ratio": 1.0698436179205408,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "aurelia__lift-aurelia-1",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "PWU4pUs8cBlvlf2ij9xv",
+      "sessionId": "RUidCyD0WeXvS0XXE8V3",
+      "generationId": "ajPQLNFboYTIwg6Nf6nO",
+      "direction": "[poised, quietly authoritative] June has to show a little one whose turn it is to blink. On the other side the gardeners keep the camera pointed at the soil until the first knuckle comes up through it.",
+      "duration": 9.52,
+      "accent": "en-british",
+      "credits": 201.0,
+      "narrationMaster": {
+        "f0Before": 211.24,
+        "originalWpm": 214,
+        "wpm": 190,
+        "ratio": 1.13,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "rustborn__landing-rustborn",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "VW9s2oy3uRaCwMH8ifdO",
+      "sessionId": "jXkrrQW8cJcnwu1lei0E",
+      "generationId": "ANME8yIhbKOpRRzYUpvX",
+      "direction": "[warm, storytelling] Black water drips out of a school full of wet miners. Across the landing the kitchen has her serving window open. Coil hasn't the heart to tell her the price board came off on the big turn. What are you making? Room.",
+      "duration": 14.16,
+      "accent": "en-us-southern",
+      "credits": 237.0,
+      "narrationMaster": {
+        "f0Before": 103.4,
+        "originalWpm": 178,
+        "wpm": 169,
+        "ratio": 1.0530538561829303,
+        "pitchRatio": 1
+      },
+      "machineQuotes": [
+        [
+          12942,
+          14329,
+          "scrapjack"
+        ],
+        [
+          14290,
+          14911,
+          "sunday"
+        ]
+      ]
+    },
+    {
+      "key": "rustborn__lift-rustborn-0",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "OkKepQO1ZD18a5eQLy0O",
+      "sessionId": "bomLNw2t2jg8SFUt1i8h",
+      "generationId": "K3BoxFMRrhrt8xitz4FQ",
+      "direction": "[warm, storytelling] Sunday sends a sandwich for every name on the roll, even the absent one. Coil throws the pie tin in after them. Before the doors are all the way shut, somebody asks you to call back and get the name of the pickle.",
+      "duration": 12.4,
+      "accent": "en-us-southern",
+      "credits": 234.0,
+      "narrationMaster": {
+        "f0Before": 127.46,
+        "originalWpm": 208,
+        "wpm": 184,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "rustborn__lift-rustborn-1",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "W8ATM8aDK0czJui7xETf",
+      "sessionId": "biX3gBOPJhSiKt1Xl27Y",
+      "generationId": "toaPyTdCssxX1a7PNHI3",
+      "direction": "[warm, storytelling] The school rings its bell once for every tractor that made it up the hill. The last note goes on long after the cable comes off the drum. It's Coil at the stove, tapping her pliers against a pan.",
+      "duration": 12,
+      "accent": "en-us-southern",
+      "credits": 216,
+      "narrationMaster": {
+        "f0Before": 109.58,
+        "originalWpm": 195,
+        "wpm": 173,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "ironbloom__view",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "EDTTvoZrSLSRSXOdixnt",
+      "sessionId": "LUbLmmQPL3ctNpadyYfr",
+      "generationId": "RUpQQcwz9xc98bZc6cyS",
+      "direction": "[gruff, reflective] The car climbs. The motor changes pitch once. There's the ordinary clunk as the car finds its stops, and the doors open on a street you know. The people you left behind call to say they're all right. While you're listening you walk a little way down the road, past a highway sign pointing to Pentad. Where the road used to go on, there are stars. You have to get right up to the edge to see Vesper. Three great cuts run out from the pole. Beyond them the ocean still curves away into the morning. At the next dusk you see the windows of the other district come on. You used to be able to walk there.",
+      "duration": 35.2,
+      "accent": "en-american",
+      "credits": 619.0,
+      "narrationMaster": {
+        "f0Before": 112.66,
+        "originalWpm": 201,
+        "wpm": 178,
+        "ratio": 1.13,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "glassbone__view",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "QbtEajixiOUDu8MvbbDV",
+      "sessionId": "YizDa9OQXkdRDJby2QvJ",
+      "generationId": "geRsqY5RWGLaOrF7KSEk",
+      "direction": "[gentle, curious] The car climbs. The motor changes pitch once. There's the ordinary clunk as the car finds its stops, and the doors open on a street you know. The people you left behind call to say they're all right. While you're listening you walk a little way down the road, past a highway sign pointing to Pentad. Where the road used to go on, there are stars. You have to get right up to the edge to see Vesper. Three great cuts run out from the pole. Beyond them the ocean still curves away into the morning. At the next dusk you see the windows of the other district come on. You used to be able to walk there.",
+      "duration": 37.68,
+      "accent": "en-american",
+      "credits": 617.0,
+      "narrationMaster": {
+        "f0Before": 211.92,
+        "originalWpm": 188,
+        "wpm": 173,
+        "ratio": 1.0861161223813556,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "chitin__view",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "pXzrGHHtdWLdy6wo8QA2",
+      "sessionId": "9mJRqRHwEOEYXKP5NeHQ",
+      "generationId": "qvH97TexrM7mlVWCoitV",
+      "direction": "[calm, alert] The car climbs. The motor changes pitch once. There's the ordinary clunk as the car finds its stops, and the doors open on a street you know. The people you left behind call to say they're all right. While you're listening you walk a little way down the road, past a highway sign pointing to Pentad. Where the road used to go on, there are stars. You have to get right up to the edge to see Vesper. Three great cuts run out from the pole. Beyond them the ocean still curves away into the morning. At the next dusk you see the windows of the other district come on. You used to be able to walk there.",
+      "duration": 34.8,
+      "accent": "en-american",
+      "credits": 613.0,
+      "narrationMaster": {
+        "f0Before": 188.92,
+        "originalWpm": 203,
+        "wpm": 180,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "aurelia__view",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "JRi9cbP6XrdCSfy8MBOk",
+      "sessionId": "nFkjfWMuqdTMJqjPcWnP",
+      "generationId": "bl1ITnX2nsTkuK2KKWyN",
+      "direction": "[poised, quietly authoritative] The car climbs. The motor changes pitch once. There's the ordinary clunk as the car finds its stops, and the doors open on a street you know. The people you left behind call to say they're all right. While you're listening you walk a little way down the road, past a highway sign pointing to Pentad. Where the road used to go on, there are stars. You have to get right up to the edge to see Vesper. Three great cuts run out from the pole. Beyond them the ocean still curves away into the morning. At the next dusk you see the windows of the other district come on. You used to be able to walk there.",
+      "duration": 37.52,
+      "accent": "en-british",
+      "credits": 631.0,
+      "narrationMaster": {
+        "f0Before": 209.75,
+        "originalWpm": 189,
+        "wpm": 169,
+        "ratio": 1.1165642623736767,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "rustborn__view",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "hnJP1IQ2lW1pe8nHDhRI",
+      "sessionId": "pRbAlN20Bz9oqFpC4ZQQ",
+      "generationId": "HLusZ5WgCecC6qGw3vFf",
+      "direction": "[warm, storytelling] The car climbs. The motor changes pitch once. There's the ordinary clunk as the car finds its stops, and the doors open on a street you know. The people you left behind call to say they're all right. While you're listening you walk a little way down the road, past a highway sign pointing to Pentad. Where the road used to go on, there are stars. You have to get right up to the edge to see Vesper. Three great cuts run out from the pole. Beyond them the ocean still curves away into the morning. At the next dusk you see the windows of the other district come on. You used to be able to walk there.",
+      "duration": 36.16,
+      "accent": "en-us-southern",
+      "credits": 620,
+      "narrationMaster": {
+        "f0Before": 116.72,
+        "originalWpm": 196,
+        "wpm": 173,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "ironbloom__lab",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "UNG6jVBY5fLANiVD3XE5",
+      "sessionId": "UyOS9YplAYAlC8Uh97vw",
+      "generationId": "exOpNF28KCI520LNnEKc",
+      "direction": "[gruff, reflective] Eleven months later. The research station is moored to the underside of the old swimming pool. Through a round window in the lab you can see hundreds of little lights turning in the ice. When the rings broke, the grain at the heart of the Bell split along the roots. Wherever a root tore free, it took a seed with it. Some of those seeds are growing into Cores of their own. On the first three attempts to bring one indoors, the building went away. At the next meeting Sunday rolls in, opens a drawer and takes out an egg.",
+      "duration": 31.52,
+      "accent": "en-american",
+      "credits": 542.0,
+      "narrationMaster": {
+        "f0Before": 110.2,
+        "originalWpm": 190,
+        "wpm": 171,
+        "ratio": 1.113189064030635,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "egg",
+      "speaker": "sunday",
+      "voiceId": "nyQ6Ftl3gFwx4EgtQvN1",
+      "voice": "Dolly - Southern Hospitality",
+      "nodeId": "Qx5tHPtbp8TcVVLpWKZI",
+      "sessionId": "sDtnXtUkfpuWJFFcgKxJ",
+      "generationId": "xZmNA4qRRBfaf9VmfgGn",
+      "direction": "[wryly] When's the last time any of you took a corner with breakfast on?",
+      "duration": 4.32,
+      "accent": "en-us-southern",
+      "credits": 71.9928,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.244
+      }
+    },
+    {
+      "key": "egg-real",
+      "speaker": "yard-clerk",
+      "voiceId": "HWWrpkZp1tOF9N7Hko0Y",
+      "voice": "Jeff Wells - Authoritative and Deep",
+      "nodeId": "hlGyODFzJjLCHTobc58h",
+      "sessionId": "wluzunQbaue5suYeib7i",
+      "generationId": "NZxwwhp0lC9phQwPnPyy",
+      "direction": "[surprised] Is that a real egg?",
+      "duration": 1.84,
+      "accent": "american",
+      "credits": 30.9969,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 122,
+        "send": 0.238
+      }
+    },
+    {
+      "key": "yolk",
+      "speaker": "sunday",
+      "voiceId": "nyQ6Ftl3gFwx4EgtQvN1",
+      "voice": "Dolly - Southern Hospitality",
+      "nodeId": "gJBvCbhUq3qZNHBQgVWh",
+      "sessionId": "h9ULE1NlG0lweVkZ33L2",
+      "generationId": "SPfQXXjX1DlhDoUkka5J",
+      "direction": "[patiently] Watch the yolk.",
+      "duration": 1.68,
+      "accent": "en-us-southern",
+      "credits": 26.9973,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 109,
+        "send": 0.244
+      }
+    },
+    {
+      "key": "ironbloom__bowl",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "IWkwnOKSaSXOyaO3oCLg",
+      "sessionId": "J9v8pB1xAwVcHWN4Zsia",
+      "generationId": "I5U3ZxxamFyMnFSoWhJF",
+      "direction": "[gruff, reflective] There's a bowl hanging inside three rings on the counter. Sunday banks hard. The bowl stays level. She stops so fast the researcher has to catch himself on the sink. Now he's close enough to see the gap. Even with the rings at rest the bowl never touches the frame. Ironbloom makes a case that springs apart if it buckles. Glassbone finds a way to measure the spin with light across the gap. The Covenant grows a lining that eats any root that tries to cross it. Aurelia floats the whole thing in a little cradle. Sunday makes them turn it upside down with the power off. A runner brings the first working case into the Yard. As the foreman lowers it into the socket, every face in the shop turns toward the roof. The foreman is the first to look down. The morning's order is finished. He looks through the round window at the lights in the ice. Go get another.",
+      "duration": 53.2,
+      "accent": "en-american",
+      "credits": 881.0,
+      "narrationMaster": {
+        "f0Before": 112.45,
+        "originalWpm": 183,
+        "wpm": 171,
+        "ratio": 1.0684606252473288,
+        "pitchRatio": 0.956
+      },
+      "machineQuotes": [
+        [
+          55525,
+          56312,
+          "yard-clerk"
+        ]
+      ]
+    },
+    {
+      "key": "glassbone__lab",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "h2qONkrWrJdWBhYkOur8",
+      "sessionId": "46UT9j4mJOr8RuY60y7m",
+      "generationId": "7TO3wvACTv4CtbDB8YMj",
+      "direction": "[gentle, curious] Eleven months later. The research station is moored to the underside of the old swimming pool. Through a round window in the lab you can see hundreds of little lights turning in the ice. When the rings broke, the grain at the heart of the Bell split along the roots. Wherever a root tore free, it took a seed with it. Some of those seeds are growing into Cores of their own. On the first three attempts to bring one indoors, the building went away. At the next meeting Sunday rolls in, opens a drawer and takes out an egg.",
+      "duration": 32,
+      "accent": "en-american",
+      "credits": 540,
+      "narrationMaster": {
+        "f0Before": 211.73,
+        "originalWpm": 188,
+        "wpm": 173,
+        "ratio": 1.083815028901734,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "glassbone__bowl",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "cCBHQ8ySAKFjXg3sdCk4",
+      "sessionId": "cnXtiQ6PehCAdnAyc4Ts",
+      "generationId": "DJpKOFJrpF5o9fjkT9CA",
+      "direction": "[gentle, curious] There's a bowl hanging inside three rings on the counter. Sunday banks hard. The bowl stays level. She stops so fast the researcher has to catch himself on the sink. Now he's close enough to see the gap. Even with the rings at rest the bowl never touches the frame. Ironbloom makes a case that springs apart if it buckles. Glassbone finds a way to measure the spin with light across the gap. The Covenant grows a lining that eats any root that tries to cross it. Aurelia floats the whole thing in a little cradle. Sunday makes them turn it upside down with the power off. A runner brings the first working case into the Yard. As the foreman lowers it into the socket, every face in the shop turns toward the roof. The foreman is the first to look down. The morning's order is finished. He looks through the round window at the lights in the ice. Go get another.",
+      "duration": 54.64,
+      "accent": "en-american",
+      "credits": 879.0,
+      "narrationMaster": {
+        "f0Before": 208.51,
+        "originalWpm": 178,
+        "wpm": 173,
+        "ratio": 1.0282754593386878,
+        "pitchRatio": 1.019
+      },
+      "machineQuotes": [
+        [
+          55047,
+          55706,
+          "yard-clerk"
+        ]
+      ]
+    },
+    {
+      "key": "chitin__lab",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "q0oWHxXGOXMs8uPUQyle",
+      "sessionId": "0TMHllbObsCMTVop4qzN",
+      "generationId": "18563NZyBgp8qiKBVz1m",
+      "direction": "[calm, alert] Eleven months later. The research station is moored to the underside of the old swimming pool. Through a round window in the lab you can see hundreds of little lights turning in the ice. When the rings broke, the grain at the heart of the Bell split along the roots. Wherever a root tore free, it took a seed with it. Some of those seeds are growing into Cores of their own. On the first three attempts to bring one indoors, the building went away. At the next meeting Sunday rolls in, opens a drawer and takes out an egg.",
+      "duration": 29.28,
+      "accent": "en-american",
+      "credits": 536.0,
+      "narrationMaster": {
+        "f0Before": 188.78,
+        "originalWpm": 205,
+        "wpm": 181,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "chitin__bowl",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "RC71lTdOfzRmiuv7a1fU",
+      "sessionId": "7Gh5K4VmFUMFh9II0luB",
+      "generationId": "TjGdJONDe626lIKzWj7e",
+      "direction": "[calm, alert] There's a bowl hanging inside three rings on the counter. Sunday banks hard. The bowl stays level. She stops so fast the researcher has to catch himself on the sink. Now he's close enough to see the gap. Even with the rings at rest the bowl never touches the frame. Ironbloom makes a case that springs apart if it buckles. Glassbone finds a way to measure the spin with light across the gap. The Covenant grows a lining that eats any root that tries to cross it. Aurelia floats the whole thing in a little cradle. Sunday makes them turn it upside down with the power off. A runner brings the first working case into the Yard. As the foreman lowers it into the socket, every face in the shop turns toward the roof. The foreman is the first to look down. The morning's order is finished. He looks through the round window at the lights in the ice. Go get another.",
+      "duration": 50.16,
+      "accent": "en-american",
+      "credits": 875.0,
+      "narrationMaster": {
+        "f0Before": 189.19,
+        "originalWpm": 194,
+        "wpm": 172,
+        "ratio": 1.1266273506175588,
+        "pitchRatio": 1
+      },
+      "machineQuotes": [
+        [
+          55425,
+          56135,
+          "yard-clerk"
+        ]
+      ]
+    },
+    {
+      "key": "aurelia__lab",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "H3eQP0qiMPzvpwM1fTc4",
+      "sessionId": "gT56Y2Utb0tmRQEFvpBr",
+      "generationId": "nb1Pnjcco8szMjeTYNag",
+      "direction": "[poised, quietly authoritative] Eleven months later. The research station is moored to the underside of the old swimming pool. Through a round window in the lab you can see hundreds of little lights turning in the ice. When the rings broke, the grain at the heart of the Bell split along the roots. Wherever a root tore free, it took a seed with it. Some of those seeds are growing into Cores of their own. On the first three attempts to bring one indoors, the building went away. At the next meeting Sunday rolls in, opens a drawer and takes out an egg.",
+      "duration": 32.8,
+      "accent": "en-british",
+      "credits": 554,
+      "narrationMaster": {
+        "f0Before": 209.87,
+        "originalWpm": 183,
+        "wpm": 169,
+        "ratio": 1.0824072737768797,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "aurelia__bowl",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "fS5chd2j86GZhJiRQ3F5",
+      "sessionId": "NMvARDIq4dQFvsPLrZxf",
+      "generationId": "p0TocH1x3olrXseoAoMN",
+      "direction": "[poised, quietly authoritative] There's a bowl hanging inside three rings on the counter. Sunday banks hard. The bowl stays level. She stops so fast the researcher has to catch himself on the sink. Now he's close enough to see the gap. Even with the rings at rest the bowl never touches the frame. Ironbloom makes a case that springs apart if it buckles. Glassbone finds a way to measure the spin with light across the gap. The Covenant grows a lining that eats any root that tries to cross it. Aurelia floats the whole thing in a little cradle. Sunday makes them turn it upside down with the power off. A runner brings the first working case into the Yard. As the foreman lowers it into the socket, every face in the shop turns toward the roof. The foreman is the first to look down. The morning's order is finished. He looks through the round window at the lights in the ice. Go get another.",
+      "duration": 55.44,
+      "accent": "en-british",
+      "credits": 893.0,
+      "narrationMaster": {
+        "f0Before": 212.93,
+        "originalWpm": 175,
+        "wpm": 169,
+        "ratio": 1.0374241143471912,
+        "pitchRatio": 0.975
+      },
+      "machineQuotes": [
+        [
+          56486,
+          57066,
+          "yard-clerk"
+        ]
+      ]
+    },
+    {
+      "key": "rustborn__lab",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "6NoN4Vj3NtZtYS3auaOZ",
+      "sessionId": "di6TrS1nUxoYNm0AwHQv",
+      "generationId": "Frla1gG7ptBDIWXr5hfB",
+      "direction": "[warm, storytelling] Eleven months later. The research station is moored to the underside of the old swimming pool. Through a round window in the lab you can see hundreds of little lights turning in the ice. When the rings broke, the grain at the heart of the Bell split along the roots. Wherever a root tore free, it took a seed with it. Some of those seeds are growing into Cores of their own. On the first three attempts to bring one indoors, the building went away. At the next meeting Sunday rolls in, opens a drawer and takes out an egg.",
+      "duration": 31.28,
+      "accent": "en-us-southern",
+      "credits": 543.0,
+      "narrationMaster": {
+        "f0Before": 115.26,
+        "originalWpm": 192,
+        "wpm": 170,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "rustborn__bowl",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "L7zqdviYV6pHqvXLS0Aq",
+      "sessionId": "ey0Jj0ojxcH6PVjIa9vM",
+      "generationId": "IkNP2uDv6zgx6Ul4WdKz",
+      "direction": "[warm, storytelling] There's a bowl hanging inside three rings on the counter. Sunday banks hard. The bowl stays level. She stops so fast the researcher has to catch himself on the sink. Now he's close enough to see the gap. Even with the rings at rest the bowl never touches the frame. Ironbloom makes a case that springs apart if it buckles. Glassbone finds a way to measure the spin with light across the gap. The Covenant grows a lining that eats any root that tries to cross it. Aurelia floats the whole thing in a little cradle. Sunday makes them turn it upside down with the power off. A runner brings the first working case into the Yard. As the foreman lowers it into the socket, every face in the shop turns toward the roof. The foreman is the first to look down. The morning's order is finished. He looks through the round window at the lights in the ice. Go get another.",
+      "duration": 51.68,
+      "accent": "en-us-southern",
+      "credits": 882.0,
+      "narrationMaster": {
+        "f0Before": 115.81,
+        "originalWpm": 188,
+        "wpm": 169,
+        "ratio": 1.1129023393848352,
+        "pitchRatio": 1
+      },
+      "machineQuotes": [
+        [
+          56530,
+          57166,
+          "yard-clerk"
+        ]
+      ]
+    },
+    {
+      "key": "ironbloom__avenue",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "FiNLOFwhYR6vaFuuOE2T",
+      "sessionId": "pScWGb0kJweVZeYM8Itw",
+      "generationId": "KcbRncUcOp9MovwYqnu6",
+      "direction": "[gruff, reflective] They give the drawings away on the emergency frequency. Before the broadcast ends, Ironbloom and Glassbone are arguing over a Core on the hospital roof. Glassbone found it. Ironbloom lent them the case. Both have a district coming around the dark side of Vesper that needs parts before the next crossing. At four in the morning a welding spider climbs in through a vent, opens the vault and walks out the front door with the Core. The beacon lights the windows all the way up the avenue. A courier on the loading dock knows him by name. Put it down. He does. By dawn there's a Construction Yard at either end of the street. The beacon is still turning between them.",
+      "duration": 39.76,
+      "accent": "en-american",
+      "credits": 685.0,
+      "narrationMaster": {
+        "f0Before": 109.74,
+        "originalWpm": 183,
+        "wpm": 171,
+        "ratio": 1.0678103709979174,
+        "pitchRatio": 0.956
+      },
+      "machineQuotes": [
+        [
+          33926,
+          35075,
+          "pell"
+        ]
+      ]
+    },
+    {
+      "key": "glassbone__avenue",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "S8k76fYp19WVrtd7XNF9",
+      "sessionId": "ulOzuvYTmUg2oMY8nxru",
+      "generationId": "Z2TD30PIr9wSvqghyw4u",
+      "direction": "[gentle, curious] They give the drawings away on the emergency frequency. Before the broadcast ends, Ironbloom and Glassbone are arguing over a Core on the hospital roof. Glassbone found it. Ironbloom lent them the case. Both have a district coming around the dark side of Vesper that needs parts before the next crossing. At four in the morning a welding spider climbs in through a vent, opens the vault and walks out the front door with the Core. The beacon lights the windows all the way up the avenue. A courier on the loading dock knows him by name. Put it down. He does. By dawn there's a Construction Yard at either end of the street. The beacon is still turning between them.",
+      "duration": 41.04,
+      "accent": "en-american",
+      "credits": 683.0,
+      "narrationMaster": {
+        "f0Before": 198.37,
+        "originalWpm": 177,
+        "wpm": 173,
+        "ratio": 1.0225467329209343,
+        "pitchRatio": 1.019
+      },
+      "machineQuotes": [
+        [
+          33165,
+          34598,
+          "pell"
+        ]
+      ]
+    },
+    {
+      "key": "chitin__avenue",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "f5wSSW0uCJFqQfsj9PeN",
+      "sessionId": "u79cwHLgKI3Kceyrpyxi",
+      "generationId": "CCgP3cm3ZDnHWpW6jYCS",
+      "direction": "[calm, alert] They give the drawings away on the emergency frequency. Before the broadcast ends, Ironbloom and Glassbone are arguing over a Core on the hospital roof. Glassbone found it. Ironbloom lent them the case. Both have a district coming around the dark side of Vesper that needs parts before the next crossing. At four in the morning a welding spider climbs in through a vent, opens the vault and walks out the front door with the Core. The beacon lights the windows all the way up the avenue. A courier on the loading dock knows him by name. Put it down. He does. By dawn there's a Construction Yard at either end of the street. The beacon is still turning between them.",
+      "duration": 38.08,
+      "accent": "en-american",
+      "credits": 679.0,
+      "narrationMaster": {
+        "f0Before": 174.31,
+        "originalWpm": 191,
+        "wpm": 172,
+        "ratio": 1.10843756107094,
+        "pitchRatio": 1
+      },
+      "machineQuotes": [
+        [
+          33398,
+          34941,
+          "pell"
+        ]
+      ]
+    },
+    {
+      "key": "aurelia__avenue",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "EBmJkGwHy6Fhc0ZRjCwr",
+      "sessionId": "QHUSXC83hCAbN2Cc6VYH",
+      "generationId": "dlgtk7al0FCjy3znhIln",
+      "direction": "[poised, quietly authoritative] They give the drawings away on the emergency frequency. Before the broadcast ends, Ironbloom and Glassbone are arguing over a Core on the hospital roof. Glassbone found it. Ironbloom lent them the case. Both have a district coming around the dark side of Vesper that needs parts before the next crossing. At four in the morning a welding spider climbs in through a vent, opens the vault and walks out the front door with the Core. The beacon lights the windows all the way up the avenue. A courier on the loading dock knows him by name. Put it down. He does. By dawn there's a Construction Yard at either end of the street. The beacon is still turning between them.",
+      "duration": 42.4,
+      "accent": "en-british",
+      "credits": 697.0,
+      "narrationMaster": {
+        "f0Before": 210.68,
+        "originalWpm": 171,
+        "wpm": 169,
+        "ratio": 1.0131740538126603,
+        "pitchRatio": 0.975
+      },
+      "machineQuotes": [
+        [
+          34139,
+          35560,
+          "pell"
+        ]
+      ]
+    },
+    {
+      "key": "rustborn__avenue",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "8eK6me11QpQ5igP4DrQI",
+      "sessionId": "NqYcEnqYNJFO4OAidfpT",
+      "generationId": "iciLfO1E7xP6ooUdAYC0",
+      "direction": "[warm, storytelling] They give the drawings away on the emergency frequency. Before the broadcast ends, Ironbloom and Glassbone are arguing over a Core on the hospital roof. Glassbone found it. Ironbloom lent them the case. Both have a district coming around the dark side of Vesper that needs parts before the next crossing. At four in the morning a welding spider climbs in through a vent, opens the vault and walks out the front door with the Core. The beacon lights the windows all the way up the avenue. A courier on the loading dock knows him by name. Put it down. He does. By dawn there's a Construction Yard at either end of the street. The beacon is still turning between them.",
+      "duration": 40.24,
+      "accent": "en-us-southern",
+      "credits": 686.0,
+      "narrationMaster": {
+        "f0Before": 109.86,
+        "originalWpm": 180,
+        "wpm": 169,
+        "ratio": 1.0675591421882902,
+        "pitchRatio": 1
+      },
+      "machineQuotes": [
+        [
+          34215,
+          35706,
+          "pell"
+        ]
+      ]
+    },
+    {
+      "key": "ironbloom__hull",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "ivRMtCUSYv54NnZlW8jH",
+      "sessionId": "CM6DIpNDuwJXomowpLVY",
+      "generationId": "dtrnSEpoIR5gt1uRDuNU",
+      "direction": "[gruff, reflective] The crew that came up with you has made a place inside the first new hull for a strip of blank metal. The crew across the gap is on the bench radio. They're dictating the names of everyone who worked on the ring. This time each crew gets to check the other's list. It's slow work. The contractors know people by the names they went by on the scaffold. The die cutters have the pay book. Every few minutes somebody has to go and find out whether two men were the same man.",
+      "duration": 26.72,
+      "accent": "en-american",
+      "credits": 491.0,
+      "narrationMaster": {
+        "f0Before": 111.05,
+        "originalWpm": 209,
+        "wpm": 185,
+        "ratio": 1.13,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "ironbloom__venn-0",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "RNhFZost0f7pdD25uVLd",
+      "sessionId": "e9Ts1HyPljooZTMYS2NQ",
+      "generationId": "YNFF30V19OYbh3RcQmeW",
+      "direction": "[gruff, reflective] Chair Venn waits at the back of the line. When his turn comes he leans over Tack's shoulder and asks how to spell the surname of a man who worked one day on the scaffolding.",
+      "duration": 9.76,
+      "accent": "en-american",
+      "credits": 193.0,
+      "narrationMaster": {
+        "f0Before": 112.26,
+        "originalWpm": 215,
+        "wpm": 190,
+        "ratio": 1.13,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "ironbloom__stamp",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "DSbRZEsRebu2erngiX4E",
+      "sessionId": "eEKzarYZvhqPz0bT8ClK",
+      "generationId": "qk3FWLJrxPqeR44Sh6Cv",
+      "direction": "[gruff, reflective] Tack is three legs short. You hold the strip steady for him. At six minutes past six he reaches Forty-Seven. You'll have to give me a name, he says. We're phasing out numbers. You think of all the men who waited outside the gate for somebody to call for an extra hand. Some mornings you could feel the whole street leaning against you. You give Tack the name of that street.",
+      "duration": 22.88,
+      "accent": "en-american",
+      "credits": 394.0,
+      "narrationMaster": {
+        "f0Before": 109.58,
+        "originalWpm": 186,
+        "wpm": 171,
+        "ratio": 1.08882345724451,
+        "pitchRatio": 0.956
+      },
+      "machineQuotes": [
+        [
+          8232,
+          9837,
+          "tack"
+        ],
+        [
+          10758,
+          12580,
+          "tack"
+        ]
+      ]
+    },
+    {
+      "key": "ironbloom__venn-1",
+      "speaker": "narrator",
+      "commandId": "ironbloom",
+      "voiceId": "cymHWdiF8WjUCg6vvFxx",
+      "voice": "Vane - Rugged and gravelly",
+      "nodeId": "iRkXF8AAYY9VJihRy2gJ",
+      "sessionId": "u8L2aWevUod02leVCqgp",
+      "generationId": "p9IkShhM7cqOdhdriopS",
+      "direction": "[gruff, reflective] The benches fold down for the start of the shift. It's the first time you've heard them do it without Venn clearing his throat.",
+      "duration": 6.48,
+      "accent": "en-american",
+      "credits": 147.0,
+      "narrationMaster": {
+        "f0Before": 106.31,
+        "originalWpm": 222,
+        "wpm": 197,
+        "ratio": 1.13,
+        "pitchRatio": 0.956
+      }
+    },
+    {
+      "key": "glassbone__lesson",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "9HsFbl0FxLrwN6Sd2L7V",
+      "sessionId": "4S1qPeWO8yJaSFiFhQxa",
+      "generationId": "Vhkt0XaIItj1rzZ7xwqe",
+      "direction": "[gentle, curious] A courier arrives with a little keyboard strapped to her back. She's come from the half of the hospital you left across the gap. They've sent Pell a teacher. There's nowhere to put the keyboard, so Pell sits on the floor with it across her knees. Halfway up the scale you recognize the departure chime. So do a dozen runners waiting in the street. Before Pell can get to the difficult part they've finished it for her, through her fingers. She takes her hands off the keys. Would you all mind going out for a minute? The teacher goes to get up. Pell catches her sleeve. You can stay.",
+      "duration": 34.48,
+      "accent": "en-american",
+      "credits": 601.0,
+      "narrationMaster": {
+        "f0Before": 214.64,
+        "originalWpm": 190,
+        "wpm": 173,
+        "ratio": 1.09638828909781,
+        "pitchRatio": 1.019
+      },
+      "machineQuotes": [
+        [
+          30641,
+          33191,
+          "pell"
+        ],
+        [
+          36693,
+          37777,
+          "pell"
+        ]
+      ]
+    },
+    {
+      "key": "glassbone__rill-0",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "PEWN5HcVHqhRnWJiaB9j",
+      "sessionId": "dhu0itehB65g38GO123f",
+      "generationId": "DHPEFg1rBRKRb9a88CUJ",
+      "direction": "[gentle, curious] She turns off the link. At the door Rill calls the rhythm out loud.",
+      "duration": 4.8,
+      "accent": "en-american",
+      "credits": 85.0,
+      "narrationMaster": {
+        "f0Before": 208.37,
+        "originalWpm": 175,
+        "wpm": 173,
+        "ratio": 1.0115606936416186,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "glassbone__teacher",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "K5OckUQrTlk0BICvT8Ag",
+      "sessionId": "1cYiPAIpB5nuBep9WpWQ",
+      "generationId": "2E7MM8w48C7WkYxTHaow",
+      "direction": "[gentle, curious] Pell misses the third note twice. The third time she gets it. You lean over to tell her what it sounded like and realize you'll have to ask her how it felt. The teacher hands you the bill. It's exactly the price you remember from the back of the card.",
+      "duration": 15.12,
+      "accent": "en-american",
+      "credits": 269.0,
+      "narrationMaster": {
+        "f0Before": 221.89,
+        "originalWpm": 198,
+        "wpm": 176,
+        "ratio": 1.13,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "glassbone__rill-1",
+      "speaker": "narrator",
+      "commandId": "glassbone",
+      "voiceId": "mqyRCI8OeJTogXjYUGZ5",
+      "voice": "Serena - melodic and poetic",
+      "nodeId": "yhzVohpMLiAKKmarM9JI",
+      "sessionId": "Oz2oogUTwRUtDNSkehO5",
+      "generationId": "NbKfj0ACrfINKLX8jBvA",
+      "direction": "[gentle, curious] She turns off the link. At the door Rill counts time with a fingertip against the glass.",
+      "duration": 5.84,
+      "accent": "en-american",
+      "credits": 106,
+      "narrationMaster": {
+        "f0Before": 204.52,
+        "originalWpm": 175,
+        "wpm": 173,
+        "ratio": 1.0095811228125744,
+        "pitchRatio": 1.019
+      }
+    },
+    {
+      "key": "chitin__cup",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "uwFFtnta0iEQjT0BA1eU",
+      "sessionId": "yXUESqP3v9NlFBH3NZm9",
+      "generationId": "kN8eGf3kdDIoiMpL9YkI",
+      "direction": "[calm, alert] A piece of shed skin comes in the mail, folded so many times you have to lay a cup on each corner to keep it open. Tik has drawn a woman at a table by a window. You know those hands. You wore them for a little while down in the mine. Nim is very old in the picture. She got out, then. She lived long enough for the little creature across the table to learn how to hold a spoon. It takes you a while to recognize Long Mother that small. She's tapping the spoon against the bottom of Nim's cup. You know the sound. It's the name a child chose for herself in a hollow at the edge of the caldera. Underneath is a second drawing.",
+      "duration": 36.72,
+      "accent": "en-american",
+      "credits": 638.0,
+      "narrationMaster": {
+        "f0Before": 176.25,
+        "originalWpm": 209,
+        "wpm": 185,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "chitin__tik-0",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "WSFwYzW1M9tK65bXP8bJ",
+      "sessionId": "lEFoohfGrBtb4GlwuWga",
+      "generationId": "HHVXMoHxohBCWoDPkU4V",
+      "direction": "[calm, alert] Tik is curled around the new clutch in the warm nursery across the gap. She's given herself six extra legs to get all the little ones in.",
+      "duration": 7.84,
+      "accent": "en-american",
+      "credits": 151.0,
+      "narrationMaster": {
+        "f0Before": 185.14,
+        "originalWpm": 207,
+        "wpm": 183,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "chitin__letter",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "rKfQJeLmQlwWIqpDdP3d",
+      "sessionId": "2DkHOKfnhXLCAXKePKts",
+      "generationId": "5sat2spMhgMdhL5j3Pht",
+      "direction": "[calm, alert] You reach for the link to show the others. As you turn the sheet, you notice something on the back. In the corner, so small you almost put your thumb over them, are two words. For you. You let the link alone and fold the sheet back up.",
+      "duration": 14.56,
+      "accent": "en-american",
+      "credits": 249.0,
+      "narrationMaster": {
+        "f0Before": 199.63,
+        "originalWpm": 198,
+        "wpm": 175,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "chitin__tik-1",
+      "speaker": "narrator",
+      "commandId": "chitin",
+      "voiceId": "cfc7wVYq4gw4OpcEEAom",
+      "voice": "Nayva - Deep, Intense, Warm, Storyteller Voice",
+      "nodeId": "TZTo9M0GmjFZdqhP9Tat",
+      "sessionId": "BD1Dqg8r8Isqx5zuiv1Z",
+      "generationId": "Vfmb0ltdwLXSrXKSDPCF",
+      "direction": "[calm, alert] Tik is sitting beside Long Mother at a window across the gap. You count the legs twice. She's given herself six too many, and Long Mother has hardly any room on the bench.",
+      "duration": 10.32,
+      "accent": "en-american",
+      "credits": 185.0,
+      "narrationMaster": {
+        "f0Before": 192.04,
+        "originalWpm": 192,
+        "wpm": 172,
+        "ratio": 1.115467820443483,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "aurelia__window",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "CIMacgQtFrUgVE38qLWh",
+      "sessionId": "5hKzvnz6mlcsw7p3RR5j",
+      "generationId": "jGhMYeDnB8k9hF0v903q",
+      "direction": "[poised, quietly authoritative] You kept your promise to June. The old claims office hangs right over the edge of the slab. Somebody painted a line across the window where the horizon used to be. Once a day the ocean comes past it.",
+      "duration": 12.48,
+      "accent": "en-british",
+      "credits": 231.0,
+      "narrationMaster": {
+        "f0Before": 208.32,
+        "originalWpm": 188,
+        "wpm": 169,
+        "ratio": 1.1094674556213018,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "aurelia__receiver-0",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "rS3iDVox99U3Nq1e263a",
+      "sessionId": "NUMUiArcOik1peqgILjx",
+      "generationId": "G1ycpNXlfj4fa6fXKB1B",
+      "direction": "[poised, quietly authoritative] Every morning June calls the children on the other side. Fen brings a tray of seedlings to the microphone. June asks each child what they'd like to be able to do the day they get their own body. She gives Fen the list so he can work out how many of them are going to need hands.",
+      "duration": 17.04,
+      "accent": "en-british",
+      "credits": 310,
+      "narrationMaster": {
+        "f0Before": 205.49,
+        "originalWpm": 201,
+        "wpm": 178,
+        "ratio": 1.13,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "aurelia__booth",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "exbZNhj7589uG8BNgA3V",
+      "sessionId": "E7j2S8S7btH5KYpiF7ca",
+      "generationId": "riOgjQjezY44OkS46PC2",
+      "direction": "[poised, quietly authoritative] Orris calls from a public booth on Kite.",
+      "duration": 2.72,
+      "accent": "en-british",
+      "credits": 72,
+      "narrationMaster": {
+        "f0Before": 200.8,
+        "originalWpm": 176,
+        "wpm": 169,
+        "ratio": 1.0442046641141665,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "claim",
+      "speaker": "orris",
+      "voiceId": "pNInz6obpgDQGcFmaJgB",
+      "voice": "Adam - Dominant, Firm",
+      "nodeId": "gv9k62h4ZOsZk6Fc9T2g",
+      "sessionId": "FYsmFUPiGR0trksAwMUY",
+      "generationId": "mrgHtPABt5PDpz275mQ9",
+      "direction": "[formal] I'd like to file a claim.",
+      "duration": 1.84,
+      "accent": "american",
+      "credits": 33.9966,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.225
+      }
+    },
+    {
+      "key": "aurelia__form",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "7WcIpV0LW38hOCHgcDCH",
+      "sessionId": "D8s3DHnn0P9dQQsB1w4E",
+      "generationId": "3IfBq3aG69W1TbDilB6E",
+      "direction": "[poised, quietly authoritative] June knows his voice before he gets to the end of the sentence. She gets out a form anyway.",
+      "duration": 5.84,
+      "accent": "en-british",
+      "credits": 123.0,
+      "narrationMaster": {
+        "f0Before": 196.01,
+        "originalWpm": 195,
+        "wpm": 173,
+        "ratio": 1.13,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "lost",
+      "speaker": "june",
+      "voiceId": "EXAVITQu4vr4xnSDxMaL",
+      "voice": "Sarah - Mature, Reassuring, Confident",
+      "nodeId": "HbJzXcARsxVqxS7BuGoX",
+      "sessionId": "6UXIFYndnHviBmWgck4J",
+      "generationId": "JDJPNxrgtlLm6Z7cONyr",
+      "direction": "[conversational] What have you lost?",
+      "duration": 1.52,
+      "accent": "american",
+      "credits": 35.9964,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 163,
+        "send": 0.203
+      }
+    },
+    {
+      "key": "vesper",
+      "speaker": "orris",
+      "voiceId": "pNInz6obpgDQGcFmaJgB",
+      "voice": "Adam - Dominant, Firm",
+      "nodeId": "UbLzS8E6KnJxkmsTrxuB",
+      "sessionId": "CW9e032Y7AfQ4l5szeKL",
+      "generationId": "S06NjXz3mFQMr0zpgXWw",
+      "direction": "[hesitant] Well... Vesper.",
+      "duration": 2.64,
+      "accent": "american",
+      "credits": 25.9974,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.225
+      }
+    },
+    {
+      "key": "aurelia__blank",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "6tHNm6FK2SEIZNLRdO8P",
+      "sessionId": "4la9ubAYTT85e5llfM7j",
+      "generationId": "3tYwOhnu4LiS9Q8iN6mJ",
+      "direction": "[poised, quietly authoritative] There's a box for the name of the owner. June leaves it blank.",
+      "duration": 4.08,
+      "accent": "en-british",
+      "credits": 94,
+      "narrationMaster": {
+        "f0Before": 215.32,
+        "originalWpm": 191,
+        "wpm": 169,
+        "ratio": 1.13,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "really",
+      "speaker": "june",
+      "voiceId": "EXAVITQu4vr4xnSDxMaL",
+      "voice": "Sarah - Mature, Reassuring, Confident",
+      "nodeId": "Ni9YcYRGG8Rc0mRlptzr",
+      "sessionId": "kL6IYx8vHH7FnRB7CgSt",
+      "generationId": "HteMZMdn65ppxd6sh7l9",
+      "direction": "[gently] Did you really call me up to file a claim, Orris?",
+      "duration": 3.52,
+      "accent": "american",
+      "credits": 57.9942,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 163,
+        "send": 0.203
+      }
+    },
+    {
+      "key": "aurelia__passers",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "f28X87OXLJFUIopLCkWK",
+      "sessionId": "66laAGk7VLAR5CCjetfz",
+      "generationId": "dDIcvoOSDB8puUDloHgJ",
+      "direction": "[poised, quietly authoritative] For a while she can hear people going past the booth.",
+      "duration": 3.6,
+      "accent": "en-british",
+      "credits": 85.0,
+      "narrationMaster": {
+        "f0Before": 220.45,
+        "originalWpm": 183,
+        "wpm": 169,
+        "ratio": 1.0848126232741617,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "view-call",
+      "speaker": "orris",
+      "voiceId": "pNInz6obpgDQGcFmaJgB",
+      "voice": "Adam - Dominant, Firm",
+      "nodeId": "W96X2oiG7u62lpZQ4ZjW",
+      "sessionId": "BWUB8CcEM884vTvPT4ua",
+      "generationId": "EuXfuIG6FMyGhEJmh5eu",
+      "direction": "[sincere] I wanted to know what you can see from your window.",
+      "duration": 2.72,
+      "accent": "american",
+      "credits": 60.9939,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.225
+      }
+    },
+    {
+      "key": "aurelia__shared",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "s4Q344BAABU5KLnEBy1Y",
+      "sessionId": "5NNiAorComBdcZJzHF9b",
+      "generationId": "Y5gWTf5p8I1K8fNt1KOj",
+      "direction": "[poised, quietly authoritative] June turns her head so he can see. For most of the time she knew him, that was all she had to do. They wore the same gold face. She gets up, pulls the phone cord all the way across the office and settles into the green chair by the glass.",
+      "duration": 15.6,
+      "accent": "en-british",
+      "credits": 270,
+      "narrationMaster": {
+        "f0Before": 211.43,
+        "originalWpm": 196,
+        "wpm": 174,
+        "ratio": 1.13,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "rain",
+      "speaker": "june",
+      "voiceId": "EXAVITQu4vr4xnSDxMaL",
+      "voice": "Sarah - Mature, Reassuring, Confident",
+      "nodeId": "M0RjNMsFAkM0MzPmFFGv",
+      "sessionId": "quylMul3TCV3QglPoPTJ",
+      "generationId": "r9iKIE2jUAEmQMyQZqKR",
+      "direction": "[warmly] Do you remember the first morning we came down? You had to tell me what rain was.",
+      "duration": 4.88,
+      "accent": "american",
+      "credits": 89.991,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 163,
+        "send": 0.203
+      }
+    },
+    {
+      "key": "yes",
+      "speaker": "orris",
+      "voiceId": "pNInz6obpgDQGcFmaJgB",
+      "voice": "Adam - Dominant, Firm",
+      "nodeId": "7lQaZszgeqRj4o9UIWL3",
+      "sessionId": "d9ZytQkHVTuT5m37sADa",
+      "generationId": "zK7XK4Uc9TOI4blNqHyQ",
+      "direction": "[conversational] Yes.",
+      "duration": 0.96,
+      "accent": "american",
+      "credits": 20.9979,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 111,
+        "send": 0.225
+      }
+    },
+    {
+      "key": "falling",
+      "speaker": "june",
+      "voiceId": "EXAVITQu4vr4xnSDxMaL",
+      "voice": "Sarah - Mature, Reassuring, Confident",
+      "nodeId": "O7eeFU408XlF1Fg4Cl3q",
+      "sessionId": "B1276S11dDqrsHK6qhRP",
+      "generationId": "nUqYpFgWPyXABiVkSQVA",
+      "direction": "[warmly] Well, I can see where it's falling.",
+      "duration": 2.72,
+      "accent": "american",
+      "credits": 43.9956,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 163,
+        "send": 0.203
+      }
+    },
+    {
+      "key": "aurelia__harbor",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "nkuWeD1uwft349PDCika",
+      "sessionId": "WcrEruQPUgeT5jkxFA6c",
+      "generationId": "icDP5lAwvTO0Kui7Qj9Y",
+      "direction": "[poised, quietly authoritative] She starts with the harbor. By the time they hang up, the lights are coming on in the streets below her window.",
+      "duration": 6.08,
+      "accent": "en-british",
+      "credits": 143.0,
+      "narrationMaster": {
+        "f0Before": 201.98,
+        "originalWpm": 217,
+        "wpm": 192,
+        "ratio": 1.13,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "aurelia__receiver-1",
+      "speaker": "narrator",
+      "commandId": "aurelia",
+      "voiceId": "Oqy85UMasXzUjUxF0ta5",
+      "voice": "Summer - British, Confident & Posh",
+      "nodeId": "EM4JLaGGxgg9qw5dRsUE",
+      "sessionId": "pWLq1bJQHdDLKgZJUaRB",
+      "generationId": "rsNnbx61XE3EflDUwHEA",
+      "direction": "[poised, quietly authoritative] Every morning the children crowd around June's receiver to hear Fen read out the new measurements. June marks their heights on the doorframe. A boy who's been sharing a face with his sister for three years finds out he's going to be taller than she is. He asks Fen to read that one again.",
+      "duration": 17.68,
+      "accent": "en-british",
+      "credits": 320.0,
+      "narrationMaster": {
+        "f0Before": 211.2,
+        "originalWpm": 183,
+        "wpm": 169,
+        "ratio": 1.0843663819647114,
+        "pitchRatio": 0.975
+      }
+    },
+    {
+      "key": "rustborn__garden",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "uD1T2B16XLWu0xC4bCTM",
+      "sessionId": "5adDyGWCqBrjji8VRtCo",
+      "generationId": "hUlquvosvdFvCatYCPtD",
+      "direction": "[warm, storytelling] The first truck to make it all the way back from Kite brings a sack of black dirt. On the label, in brand-new ink, is the name you gave the road. The gardener found your property marker while he was digging under the swing. He thought you might like some of your front yard back.",
+      "duration": 15.6,
+      "accent": "en-us-southern",
+      "credits": 300,
+      "narrationMaster": {
+        "f0Before": 114.46,
+        "originalWpm": 212,
+        "wpm": 187,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "rustborn__dirt-0",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "mVv7pHRFCm6weAsEbgl3",
+      "sessionId": "Omi5bBRfmxEKpNwftD35",
+      "generationId": "ngtM3B8zBwDMVMT9iAES",
+      "direction": "[warm, storytelling] Sunday gives you her biggest baking tray. You spread the dirt in it together, picking out the stones. She makes you put one back. She knows that stone.",
+      "duration": 9.44,
+      "accent": "en-us-southern",
+      "credits": 172,
+      "narrationMaster": {
+        "f0Before": 113.54,
+        "originalWpm": 178,
+        "wpm": 169,
+        "ratio": 1.0530538561829306,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "potatoes",
+      "speaker": "aunt-coil",
+      "voiceId": "FNhoq0qHG3T8YOWzBtd6",
+      "voice": "Allison - Cowgirl with a Southern Accent",
+      "nodeId": "uJ2dH5sEfeimQnjuLgmy",
+      "sessionId": "qxSt6iZMI3G9S8OoKN7p",
+      "generationId": "1ZFJgRR5Lbjiv1TBMEvP",
+      "direction": "[teasing] How many potatoes you reckon you're gonna get out of that?",
+      "duration": 3.28,
+      "accent": "en-us-southern",
+      "credits": 67.9932,
+      "machineVoice": {
+        "bands": 16,
+        "carrierHz": 115,
+        "send": 0.244
+      }
+    },
+    {
+      "key": "rustborn__engine",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "BcgRJU4gFnddVWllgope",
+      "sessionId": "53kkIfuSNfXIMAN7QAtx",
+      "generationId": "QSI7WeRquDyEOkIweo1U",
+      "direction": "[warm, storytelling] Sunday wants to know how many people are coming to supper. You're trying to work that out when you hear a little run of clicks. The kitchen's odometer has rolled through a whole row of zeroes. Sunday switches off her engine. All your life people have come aboard by pulling up alongside, matching speed and stepping across when the two running boards touch. Even the mailman could do it with both hands full.",
+      "duration": 23.36,
+      "accent": "en-us-southern",
+      "credits": 429.0,
+      "narrationMaster": {
+        "f0Before": 116.07,
+        "originalWpm": 188,
+        "wpm": 169,
+        "ratio": 1.1094674556213018,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "rustborn__knock",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "EG9cAjrN5GlARbyOuk6a",
+      "sessionId": "F3OSrwbOUHMRYpftvaFl",
+      "generationId": "0VdHU7heyFv2LT6HTAUO",
+      "direction": "[warm, reflective] There's a sound at the front of the house. Three knocks, a pause, then another three. It's been eighty-four years since Sunday stood still long enough for anybody to knock on her door. Well, she says. Somebody gonna let 'em in?",
+      "duration": 14.64,
+      "accent": "en-us-southern",
+      "credits": 246.0,
+      "narrationMaster": {
+        "f0Before": 112.03,
+        "originalWpm": 168,
+        "wpm": 168,
+        "ratio": 1.0,
+        "pitchRatio": 1
+      }
+    },
+    {
+      "key": "rustborn__dirt-1",
+      "speaker": "narrator",
+      "commandId": "rustborn",
+      "voiceId": "9XNfIsDIvdnSURk8DW4z",
+      "voice": "Wade - Southern Backwoods Neighbor",
+      "nodeId": "GxJ5TkWAfsnRIuiodTzo",
+      "sessionId": "98BqymmDsWNPZYURF3ry",
+      "generationId": "kLz51fVCbeup3cVP8rGT",
+      "direction": "[warm, storytelling] You plant half the dirt in a hubcap and send the rest to Sunday on the return truck. The school lets you put the hubcap on a sunny windowsill. Three miners volunteer to water it. You write down whose turn it is before they drown the potatoes.",
+      "duration": 13.92,
+      "accent": "en-us-southern",
+      "credits": 263.0,
+      "narrationMaster": {
+        "f0Before": 112.63,
+        "originalWpm": 203,
+        "wpm": 179,
+        "ratio": 1.13,
+        "pitchRatio": 1
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "file": "ironbloom/last-mile.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__last-mile",
+        "freight",
+        "weight",
+        "case",
+        "relief",
+        "ironbloom__fare"
+      ],
+      "durationMs": 95035,
+      "integratedLufs": -17.48,
+      "truePeakDbfs": -3.47,
+      "narratorEffect": "foundry",
+      "audioSha256": "9ecbf9558733ee9aca8b6a1b0a4f3daafcf7ef2c63f2d312e7e18c7b1ddeb85f"
+    },
+    {
+      "file": "glassbone/last-mile.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__last-mile",
+        "freight",
+        "weight",
+        "case",
+        "relief",
+        "glassbone__fare"
+      ],
+      "durationMs": 95146,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.3,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "d9efd7906da7e5e594c46ce54d79d7f3aad280ee520fee55ea1ec95c7b3726b9"
+    },
+    {
+      "file": "chitin/last-mile.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__last-mile",
+        "freight",
+        "weight",
+        "case",
+        "relief",
+        "chitin__fare"
+      ],
+      "durationMs": 93630,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.37,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "68956e62ceb7ac6c3b53513e0d841b81c355b9e26621ac204ce59d633c8e7256"
+    },
+    {
+      "file": "aurelia/last-mile.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__last-mile",
+        "freight",
+        "weight",
+        "case",
+        "relief",
+        "aurelia__fare"
+      ],
+      "durationMs": 97130,
+      "integratedLufs": -17.47,
+      "truePeakDbfs": -2.66,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "1a4982c0cd6c658f2cefae28b7f3c2caf5ea18937450f3bfda925af60e5119d5"
+    },
+    {
+      "file": "rustborn/last-mile.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__last-mile",
+        "freight",
+        "weight",
+        "case",
+        "relief",
+        "rustborn__fare"
+      ],
+      "durationMs": 95654,
+      "integratedLufs": -17.64,
+      "truePeakDbfs": -3.39,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "ccc0004f30d927c9b68b7227df25dc94dd50ea8d85bf106f897d6e807a8fad7f"
+    },
+    {
+      "file": "ironbloom/yard-1.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__lathe"
+      ],
+      "durationMs": 19967,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.7,
+      "narratorEffect": "foundry",
+      "audioSha256": "daa46aa3c0afc7a6a5815d334026c2d51b9f4624de7f3d61ef25629cb67dfc39"
+    },
+    {
+      "file": "glassbone/yard-1.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__lathe"
+      ],
+      "durationMs": 19957,
+      "integratedLufs": -17.73,
+      "truePeakDbfs": -3.79,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "1c91d90f46f9a72b194a4cc4f9109920feb4868b1fd6a56eaf8e8ad4ced3ddd3"
+    },
+    {
+      "file": "chitin/yard-1.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__lathe"
+      ],
+      "durationMs": 19820,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.56,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "5ad884c55d8d8749d0174237fbf5b329f55758605ea752061dd57422274f5553"
+    },
+    {
+      "file": "aurelia/yard-1.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__lathe"
+      ],
+      "durationMs": 20281,
+      "integratedLufs": -17.72,
+      "truePeakDbfs": -2.97,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "5eb2f8d99a4bf1ee68fdd9f9f8648f50af8d7ad88c1d7956aebbc1edbdde3a65"
+    },
+    {
+      "file": "rustborn/yard-1.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__lathe"
+      ],
+      "durationMs": 20203,
+      "integratedLufs": -17.63,
+      "truePeakDbfs": -3.47,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "b4a1dcd9dd9c89ad5d12a678f8e0d1f46e7cb1bcaec9d04fe87c7bf0ac6e3836"
+    },
+    {
+      "file": "ironbloom/yard-2.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__first",
+        "yard-clerk-1",
+        "yard-triad-1",
+        "yard-clerk-2",
+        "yard-triad-2"
+      ],
+      "durationMs": 13774,
+      "integratedLufs": -17.63,
+      "truePeakDbfs": -3.63,
+      "narratorEffect": "foundry",
+      "audioSha256": "e7abdf64ceeca3b9067137237664cdf24541095805dcab9293700df0c01b2b5d"
+    },
+    {
+      "file": "glassbone/yard-2.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__first",
+        "yard-clerk-1",
+        "yard-triad-1",
+        "yard-clerk-2",
+        "yard-triad-2"
+      ],
+      "durationMs": 14239,
+      "integratedLufs": -17.66,
+      "truePeakDbfs": -3.75,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "f9982cf212fc8b076cb2d2ced7008ddb0c30e67f062097e4e7856042e38c5c75"
+    },
+    {
+      "file": "chitin/yard-2.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__first",
+        "yard-clerk-1",
+        "yard-triad-1",
+        "yard-clerk-2",
+        "yard-triad-2"
+      ],
+      "durationMs": 13565,
+      "integratedLufs": -17.73,
+      "truePeakDbfs": -3.32,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "180c317c103caa188ed9390f7c1244c453d9e831f21fc4df370ebd86739058a5"
+    },
+    {
+      "file": "aurelia/yard-2.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__first",
+        "yard-clerk-1",
+        "yard-triad-1",
+        "yard-clerk-2",
+        "yard-triad-2"
+      ],
+      "durationMs": 14138,
+      "integratedLufs": -17.6,
+      "truePeakDbfs": -3.68,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "61422081146443b3bde8a4f088827ab9cacb079a48aab6ff7bd721e04f4717c5"
+    },
+    {
+      "file": "rustborn/yard-2.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__first",
+        "yard-clerk-1",
+        "yard-triad-1",
+        "yard-clerk-2",
+        "yard-triad-2"
+      ],
+      "durationMs": 14081,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.47,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "2381968304466d5124828ad2d1a26a063e9e3807350d00a93ea0dd2eb98ee28d"
+    },
+    {
+      "file": "ironbloom/yard-3.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__reflection"
+      ],
+      "durationMs": 19296,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.37,
+      "narratorEffect": "foundry",
+      "audioSha256": "b4c92c9bbcd88f84b86c275fb9de2dd8132d585a823b6ea695daedce23c38f02"
+    },
+    {
+      "file": "glassbone/yard-3.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__reflection"
+      ],
+      "durationMs": 19180,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.54,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "616dbc766ea4a640f9eac7e619e157e35846a1039c6d17ea26315590bfdb2f28"
+    },
+    {
+      "file": "chitin/yard-3.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__reflection"
+      ],
+      "durationMs": 19183,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.77,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "4da5e2775604f671ae786201a2a645420ba371d1c10191c1d95c71bbb2297c5a"
+    },
+    {
+      "file": "aurelia/yard-3.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__reflection"
+      ],
+      "durationMs": 19668,
+      "integratedLufs": -17.72,
+      "truePeakDbfs": -3.5,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "7468c24221e8bc3fd2c8c5e4aa32cce4e0479d1ac9be7a7ed7cacf038f833386"
+    },
+    {
+      "file": "rustborn/yard-3.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__reflection"
+      ],
+      "durationMs": 19517,
+      "integratedLufs": -17.71,
+      "truePeakDbfs": -3.62,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "f05e62bea0d878c42ca67a8042ca337f213dc932c61bea54caa4ca5d336a01e7"
+    },
+    {
+      "file": "ironbloom/yard-4.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__forty"
+      ],
+      "durationMs": 48024,
+      "integratedLufs": -17.49,
+      "truePeakDbfs": -3.55,
+      "narratorEffect": "foundry",
+      "audioSha256": "b46ce98fe01b095d9401d1e7bc0be2076d79389780d39232b6de0d9a8ba5b19a"
+    },
+    {
+      "file": "glassbone/yard-4.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__forty"
+      ],
+      "durationMs": 47447,
+      "integratedLufs": -17.66,
+      "truePeakDbfs": -3.65,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "6f4c37b1ab0d7cd83fecf046ec377c84833af23eb13e6ec628c646c80bc87736"
+    },
+    {
+      "file": "chitin/yard-4.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__forty"
+      ],
+      "durationMs": 47726,
+      "integratedLufs": -17.62,
+      "truePeakDbfs": -3.55,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "ee548563d6f59320606f28eade5165ad6f89efa489f4f2f6a6eaa389c51ba1e5"
+    },
+    {
+      "file": "aurelia/yard-4.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__forty"
+      ],
+      "durationMs": 48595,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.52,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "e00b6b3fc07f59c33d79f40755d3ef14c1f5d932d9f665e9988238457738d12a"
+    },
+    {
+      "file": "rustborn/yard-4.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__forty"
+      ],
+      "durationMs": 48609,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.44,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "82c53c9f175cb8891f6d02f82c7452bac642f65ebf5945ed7d8a0c087ef17841"
+    },
+    {
+      "file": "ironbloom/yard-5.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__rise"
+      ],
+      "durationMs": 20199,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.42,
+      "narratorEffect": "foundry",
+      "audioSha256": "f299c6d202e0b92de0de39b8e638b258a168bffb0842741f1f1d76906ad7aa06"
+    },
+    {
+      "file": "glassbone/yard-5.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__rise"
+      ],
+      "durationMs": 20890,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.69,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "b8a58f8823f7372988849dc89411222b059c767a69f7de4344b66a25deda1674"
+    },
+    {
+      "file": "chitin/yard-5.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__rise"
+      ],
+      "durationMs": 19260,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.81,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "c4d769168b95681b16371019a8f2b48706973b1e5a617a8bbc4cab2fa5ff52f2"
+    },
+    {
+      "file": "aurelia/yard-5.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__rise"
+      ],
+      "durationMs": 21313,
+      "integratedLufs": -17.69,
+      "truePeakDbfs": -2.56,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "c75c93e595cd813f2324d3e794d91420ac51eaaff29d75cc1a9138b2fd195945"
+    },
+    {
+      "file": "rustborn/yard-5.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__rise"
+      ],
+      "durationMs": 19979,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.51,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "65ee9bfc5ad96bd823b0bd1316c33f4f19870cf3232c5e469249ad53baaf036a"
+    },
+    {
+      "file": "ironbloom/yard-6.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__road"
+      ],
+      "durationMs": 23478,
+      "integratedLufs": -17.5,
+      "truePeakDbfs": -2.73,
+      "narratorEffect": "foundry",
+      "audioSha256": "8328bd69b8627021309cada560ca023764001e20c6e03af38467e93b17f17217"
+    },
+    {
+      "file": "glassbone/yard-6.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__road"
+      ],
+      "durationMs": 23885,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.62,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "6df771ad305e6d18a1a942cda8ffe4a2100ffae3257b59b2edb53183e02d78bd"
+    },
+    {
+      "file": "chitin/yard-6.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__road"
+      ],
+      "durationMs": 22490,
+      "integratedLufs": -17.49,
+      "truePeakDbfs": -3.62,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "d3ea1993f7d5594f6dfa8c0f9e84fad6a718692f46a1f189e055a3b5ea26a25e"
+    },
+    {
+      "file": "aurelia/yard-6.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__road"
+      ],
+      "durationMs": 24261,
+      "integratedLufs": -17.46,
+      "truePeakDbfs": -3.46,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "58b93ad96f82fbaab248c1cedd7b037b42853d3c6199507f413746e2c98d9b1b"
+    },
+    {
+      "file": "rustborn/yard-6.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__road"
+      ],
+      "durationMs": 23571,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.34,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "20e7e39642b62196033448d0a3c65fda7ebbf56bd449522b341702b71cfeccb8"
+    },
+    {
+      "file": "ironbloom/landing-ironbloom.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__landing-ironbloom"
+      ],
+      "durationMs": 16791,
+      "integratedLufs": -17.67,
+      "truePeakDbfs": -3.46,
+      "narratorEffect": "foundry",
+      "audioSha256": "dae4a42adb62a15db7716dc80563fddb2ce84feee092cf413ac6ab9bd9e1aa5b"
+    },
+    {
+      "file": "ironbloom/lift-ironbloom-0.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__lift-ironbloom-0"
+      ],
+      "durationMs": 11901,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.87,
+      "narratorEffect": "foundry",
+      "audioSha256": "12c7788ea47bc5ae06384cbce1f0cfc94a1a1cbc6d5385fa95eecab802730111"
+    },
+    {
+      "file": "ironbloom/lift-ironbloom-1.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__lift-ironbloom-1"
+      ],
+      "durationMs": 14392,
+      "integratedLufs": -17.5,
+      "truePeakDbfs": -3.83,
+      "narratorEffect": "foundry",
+      "audioSha256": "0ecb239f755abd4948c33b4a81199254d6220ef1780fb9eab89a8ada3e8dc1d8"
+    },
+    {
+      "file": "glassbone/landing-glassbone.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__landing-glassbone"
+      ],
+      "durationMs": 13900,
+      "integratedLufs": -17.75,
+      "truePeakDbfs": -3.58,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "0db0622074ec142080d020f391c2f8135ae6663fe2246135a17401e39779ee7e"
+    },
+    {
+      "file": "glassbone/lift-glassbone-0.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__lift-glassbone-0"
+      ],
+      "durationMs": 16287,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -3.51,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "e3ad8d0d9fb127884f61d8f126a2c3b922d0d93982481a370145768a4d80e902"
+    },
+    {
+      "file": "glassbone/lift-glassbone-1.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__lift-glassbone-1"
+      ],
+      "durationMs": 19051,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.56,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "dc316af444d123368b176da1a17a19f9d589eb0e9921fee9c31bbbbeec12e3f0"
+    },
+    {
+      "file": "chitin/landing-chitin.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__landing-chitin"
+      ],
+      "durationMs": 18413,
+      "integratedLufs": -17.44,
+      "truePeakDbfs": -3.8,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "7ef38aa5bfbf28243fdb1cefde32ea3cdc517cd0d0b47a7c024672ded3713b14"
+    },
+    {
+      "file": "chitin/lift-chitin-0.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__lift-chitin-0"
+      ],
+      "durationMs": 15613,
+      "integratedLufs": -17.68,
+      "truePeakDbfs": -3.95,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "b3938ce7d0f73205b5e8efca4a63950476c41922fbcf75ffdba315de5f6a54f2"
+    },
+    {
+      "file": "chitin/lift-chitin-1.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__lift-chitin-1"
+      ],
+      "durationMs": 12129,
+      "integratedLufs": -17.69,
+      "truePeakDbfs": -3.45,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "ae6bf267f75820337b8243811ff21dc56d82b384f17f3123e54b8a1da482b325"
+    },
+    {
+      "file": "aurelia/landing-aurelia.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__landing-aurelia"
+      ],
+      "durationMs": 27502,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.59,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "13639a309870d24b7c4b3507a990f50580917ae5029ab58d1cbeb2b8939cd96d"
+    },
+    {
+      "file": "aurelia/lift-aurelia-0.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__lift-aurelia-0"
+      ],
+      "durationMs": 10348,
+      "integratedLufs": -17.67,
+      "truePeakDbfs": -3.41,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "a16dbd4e7822addae4cf5b1d4237d0c52071dd2d52383123aa16a72849b97301"
+    },
+    {
+      "file": "aurelia/lift-aurelia-1.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__lift-aurelia-1"
+      ],
+      "durationMs": 11407,
+      "integratedLufs": -17.53,
+      "truePeakDbfs": -2.99,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "b64be05ea0ae8e852b500e6bc03bc852c4ca121049c6d2ede5f5924b0a5396e5"
+    },
+    {
+      "file": "rustborn/landing-rustborn.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__landing-rustborn"
+      ],
+      "durationMs": 15611,
+      "integratedLufs": -17.64,
+      "truePeakDbfs": -3.27,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "a090aa09623c8d4fbf2b51f11e5c35b01cc86317f6175c472eb0d6d7fd58138a"
+    },
+    {
+      "file": "rustborn/lift-rustborn-0.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__lift-rustborn-0"
+      ],
+      "durationMs": 14712,
+      "integratedLufs": -17.72,
+      "truePeakDbfs": -3.83,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "2764f1c73c1a890d7df66db61b96f7fc4ec0603b806702f1c57948e42f3b38d1"
+    },
+    {
+      "file": "rustborn/lift-rustborn-1.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__lift-rustborn-1"
+      ],
+      "durationMs": 14260,
+      "integratedLufs": -17.65,
+      "truePeakDbfs": -3.56,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "77f03297d4dd52f6cd8900a74e27fc480fb4fbb8e2bcd72ca93c32e1bcb892de"
+    },
+    {
+      "file": "ironbloom/view.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__view"
+      ],
+      "durationMs": 40430,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.32,
+      "narratorEffect": "foundry",
+      "audioSha256": "6866167d3bba2922e0357f632967280df19d2551600730b31c0186e05211f0a3"
+    },
+    {
+      "file": "glassbone/view.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__view"
+      ],
+      "durationMs": 41618,
+      "integratedLufs": -17.68,
+      "truePeakDbfs": -3.56,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "a61f5bcac33b681166f4e36bf984f5b9f6b23c3c262f5d436fbe1c4aeaaf0fcc"
+    },
+    {
+      "file": "chitin/view.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__view"
+      ],
+      "durationMs": 39950,
+      "integratedLufs": -17.66,
+      "truePeakDbfs": -3.63,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "64d55adc0fe2c138f4fa1dffe3368be9b3e0de6d47d65649a84d6a32d19d7afe"
+    },
+    {
+      "file": "aurelia/view.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__view"
+      ],
+      "durationMs": 42530,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.47,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "79f142c9bead1fc4610dce29ebe7c3c4ff51efd438989977b6c1d534fc249829"
+    },
+    {
+      "file": "rustborn/view.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__view"
+      ],
+      "durationMs": 41545,
+      "integratedLufs": -17.59,
+      "truePeakDbfs": -3.53,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "4542fe0c8b06d6acc415f0eb5e2967257cb949ef65ef286581ffd382184e52b7"
+    },
+    {
+      "file": "ironbloom/after-pool.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__lab",
+        "egg",
+        "egg-real",
+        "yolk",
+        "ironbloom__bowl"
+      ],
+      "durationMs": 101436,
+      "integratedLufs": -17.5,
+      "truePeakDbfs": -2.89,
+      "narratorEffect": "foundry",
+      "audioSha256": "6b7156c08c87a39026fc53a867425efee0878fec39fd4c1038b8857117a89ea4"
+    },
+    {
+      "file": "glassbone/after-pool.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__lab",
+        "egg",
+        "egg-real",
+        "yolk",
+        "glassbone__bowl"
+      ],
+      "durationMs": 100375,
+      "integratedLufs": -17.63,
+      "truePeakDbfs": -3.52,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "62f3dcc615481efcdd13e6212fee27e177de9a51da3e1f37110a12d653237bfb"
+    },
+    {
+      "file": "chitin/after-pool.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__lab",
+        "egg",
+        "egg-real",
+        "yolk",
+        "chitin__bowl"
+      ],
+      "durationMs": 99027,
+      "integratedLufs": -17.61,
+      "truePeakDbfs": -3.34,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "8f48044faf6d754b3d42cc4545ac6b2b52b453e5f2910b610c9aa7f935ac6c2e"
+    },
+    {
+      "file": "aurelia/after-pool.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__lab",
+        "egg",
+        "egg-real",
+        "yolk",
+        "aurelia__bowl"
+      ],
+      "durationMs": 102554,
+      "integratedLufs": -17.54,
+      "truePeakDbfs": -3.63,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "53f3255abc2a5a097bf26c5b38cd4fd17384622405a6b9fa9363892f9948f2b5"
+    },
+    {
+      "file": "rustborn/after-pool.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__lab",
+        "egg",
+        "egg-real",
+        "yolk",
+        "rustborn__bowl"
+      ],
+      "durationMs": 102353,
+      "integratedLufs": -17.71,
+      "truePeakDbfs": -3.36,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "338967bc520055dd0f77e9c3cb020efdc2100a441415b8cc5be3f554666590d8"
+    },
+    {
+      "file": "ironbloom/after-hospital.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__avenue"
+      ],
+      "durationMs": 43115,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.48,
+      "narratorEffect": "foundry",
+      "audioSha256": "76e89fb5cb8025a5cb915c4ec8e8c6a827260fa54c2558bfed5bacb0bc7f7b22"
+    },
+    {
+      "file": "glassbone/after-hospital.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__avenue"
+      ],
+      "durationMs": 42650,
+      "integratedLufs": -17.56,
+      "truePeakDbfs": -3.56,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "8ff87ea541806f57e3936110090b55bc5fdc69d794037cdcf013d4eca70ff5ca"
+    },
+    {
+      "file": "chitin/after-hospital.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__avenue"
+      ],
+      "durationMs": 42909,
+      "integratedLufs": -17.57,
+      "truePeakDbfs": -3.48,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "bca454a7e6df2745e39c158543782217a87b42e7070d1a5005c3223ac243af41"
+    },
+    {
+      "file": "aurelia/after-hospital.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__avenue"
+      ],
+      "durationMs": 43624,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.57,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "0273d09590d570ddcd30c7414cdf75242b446e0c7ec9791d96500da70608fe21"
+    },
+    {
+      "file": "rustborn/after-hospital.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__avenue"
+      ],
+      "durationMs": 43659,
+      "integratedLufs": -17.58,
+      "truePeakDbfs": -3.55,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "cf068fa6d4524cbd2d3a141dd9ecd5eb305badcf2366ea3326fbc73d97ee3bd0"
+    },
+    {
+      "file": "ironbloom/after-ironbloom.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__hull",
+        "ironbloom__venn-0",
+        "ironbloom__stamp"
+      ],
+      "durationMs": 67508,
+      "integratedLufs": -17.47,
+      "truePeakDbfs": -3.42,
+      "narratorEffect": "foundry",
+      "audioSha256": "12bde58f0de4bee41516922a2b99993e10196679fa34af178167a6cfee86a2d9"
+    },
+    {
+      "file": "ironbloom/after-ironbloom-lost.mp3",
+      "commandId": "ironbloom",
+      "parts": [
+        "ironbloom__hull",
+        "ironbloom__venn-1",
+        "ironbloom__stamp"
+      ],
+      "durationMs": 63871,
+      "integratedLufs": -17.47,
+      "truePeakDbfs": -3.46,
+      "narratorEffect": "foundry",
+      "audioSha256": "bb3463604948d183fd824ea06fb7bcd9294b0ab43455052af0618fade8832089"
+    },
+    {
+      "file": "glassbone/after-glassbone.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__lesson",
+        "glassbone__rill-0",
+        "glassbone__teacher"
+      ],
+      "durationMs": 61148,
+      "integratedLufs": -17.61,
+      "truePeakDbfs": -3.63,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "09bb9a0caace76d3766111bf5921c8764cbff25a7a0d0ef68d75827c31c4fac8"
+    },
+    {
+      "file": "glassbone/after-glassbone-silent.mp3",
+      "commandId": "glassbone",
+      "parts": [
+        "glassbone__lesson",
+        "glassbone__rill-1",
+        "glassbone__teacher"
+      ],
+      "durationMs": 62228,
+      "integratedLufs": -17.61,
+      "truePeakDbfs": -3.56,
+      "narratorEffect": "glass-harmony",
+      "audioSha256": "acf9fe90b54109e493f14df0eaa43a249227159ccafe8f9480f064edcb837859"
+    },
+    {
+      "file": "chitin/after-chitin.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__cup",
+        "chitin__tik-0",
+        "chitin__letter"
+      ],
+      "durationMs": 68145,
+      "integratedLufs": -17.55,
+      "truePeakDbfs": -3.65,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "c9adca0416a4974b64a0374a73ac76d6ddc1802e3f54d6a863a3a75292a87299"
+    },
+    {
+      "file": "chitin/after-chitin-nursery.mp3",
+      "commandId": "chitin",
+      "parts": [
+        "chitin__cup",
+        "chitin__tik-1",
+        "chitin__letter"
+      ],
+      "durationMs": 70792,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.68,
+      "narratorEffect": "chitin-chorus",
+      "audioSha256": "760eaf0ec92bbd5d2fd9afa2de4310ac485e59fc76ef8287990b599a8caebe58"
+    },
+    {
+      "file": "aurelia/after-aurelia.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__window",
+        "aurelia__receiver-0",
+        "aurelia__booth",
+        "claim",
+        "aurelia__form",
+        "lost",
+        "vesper",
+        "aurelia__blank",
+        "really",
+        "aurelia__passers",
+        "view-call",
+        "aurelia__shared",
+        "rain",
+        "yes",
+        "falling",
+        "aurelia__harbor"
+      ],
+      "durationMs": 101469,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -3.01,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "3fd9631d5b9accef8bfa68f60ae93a7fd72557876f0a3b056884204338d0c8d1"
+    },
+    {
+      "file": "aurelia/after-aurelia-children.mp3",
+      "commandId": "aurelia",
+      "parts": [
+        "aurelia__window",
+        "aurelia__receiver-1",
+        "aurelia__booth",
+        "claim",
+        "aurelia__form",
+        "lost",
+        "vesper",
+        "aurelia__blank",
+        "really",
+        "aurelia__passers",
+        "view-call",
+        "aurelia__shared",
+        "rain",
+        "yes",
+        "falling",
+        "aurelia__harbor"
+      ],
+      "durationMs": 101387,
+      "integratedLufs": -17.52,
+      "truePeakDbfs": -2.38,
+      "narratorEffect": "throat-mic-choir",
+      "audioSha256": "62420d7c46fb773aa26aeb5ea86b3a26bf56bbca7818dd7d95d15712f86daef2"
+    },
+    {
+      "file": "rustborn/after-rustborn.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__garden",
+        "rustborn__dirt-0",
+        "potatoes",
+        "rustborn__engine",
+        "rustborn__knock"
+      ],
+      "durationMs": 73513,
+      "integratedLufs": -17.71,
+      "truePeakDbfs": -3.55,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "b8c0f4078fcc31801898ddfef3cca97eeeb10fe6212fa78e39cf5626d9b48a37"
+    },
+    {
+      "file": "rustborn/after-rustborn-school.mp3",
+      "commandId": "rustborn",
+      "parts": [
+        "rustborn__garden",
+        "rustborn__dirt-1",
+        "potatoes",
+        "rustborn__engine",
+        "rustborn__knock"
+      ],
+      "durationMs": 79302,
+      "integratedLufs": -17.68,
+      "truePeakDbfs": -3.48,
+      "narratorEffect": "cab-radio",
+      "audioSha256": "8f0ddfa906374da7b825766523bb3387f90508ec909a74c65eb450d54088d920"
+    }
+  ]
+}
