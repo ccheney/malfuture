@@ -9,8 +9,9 @@ function buildPower(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { body, part, finish } = workshop(ctx, P, 'power', 3, 2);
   body.container(-1.96, 0.2, -0.28, 1.25, 1.15, 2.42);
   body.container(-1.96, 1.39, -0.37, 1.19, 1.09, 2.22, P.rustOrangeMatte);
-  body.hull(0.46, 0.2, -0.46, 3.56, 1.97, 2.32, 0.18, P.corrugatedTin, 0.15);
-  body.hull(0.95, 0.2, 0.94, 1.46, 1.53, 1.18, 0.13, P.primer, 0.11);
+  body.hull(0.46, 0.2, -0.46, 3.56, 1.97, 2.32, 0.3, P.corrugatedTin, 0.15, P.chalkStencil);
+  for (const a of sides) body.plate(0.46 + a * 1.36, 2.18, -0.46, 0.3, 1.6, P.rustOrangeMatte);
+  body.hull(0.95, 0.2, 0.94, 1.6, 1.53, 1.18, 0.2, P.rustPlate, 0.11, P.ochre);
   body.grille(0.95, 0.91, 1.52, 0.98, 0.97, 5, P.dieselEmber);
   body.addBox(0.94, 0.31, 1.71, 1.15, 0.12, 0.4, { ...P.zinc, rot: [0.48, 0, 0] });
   for (const x of [0.54, 1.54]) body.stack(x, 2.17, -0.93, 4.24, 0.272, true);
@@ -50,20 +51,24 @@ function buildPower(ctx: BuildingBuilderContext, P: RustbornPalette) {
     P.zinc
   );
   // Open spoked flywheel and two radial fans drive the furnace.
-  body.addCylinder(-0.64, 1.31, 0.96, 0.67, 0.67, 0.83, 12, { ...P.oiledSteel, axis: 'z' });
+  body.addCylinder(-0.64, 1.31, 0.96, 0.67, 0.67, 0.83, 14, { ...P.rustOrangeMatte, axis: 'z' });
   body.addCylinder(-0.64, 1.31, 0.94, 0.69, 0.69, 0.18, 12, { ...P.dieselEmber, axis: 'z' });
   const wheel = part('driveDrum', [-0.64, 1.31, 1.44]);
   wheel.addCylinder(0, 0, 0, 0.217, 0.24, 0.42, 8, { ...P.rustOrange, axis: 'z' });
   for (let i = 0; i < 12; i++) {
     const a = (i * turn) / 12;
-    wheel.addBox(0.701 * Math.sin(a), 0.701 * Math.cos(a), 0, 0.394, 0.137, 0.21, { ...P.zinc, rot: [0, 0, -a] });
+    wheel.addBox(0.72 * Math.sin(a), 0.72 * Math.cos(a), 0, 0.41, 0.2, 0.24, {
+      ...flat(i % 3 ? P.zinc : P.ochre),
+      rot: [0, 0, -a],
+    });
     if (i % 2 === 0) wheel.rod([0, 0, 0], [0.67 * Math.sin(a), 0.67 * Math.cos(a), 0], 0.083, P.primer);
   }
   for (const a of sides) {
     const x = 0.63 + 0.47 * a;
     body.addCylinder(x, 2.19, 0.01, 0.44, 0.45, 0.17, 9, P.scrapIron);
     const fan = part(a === 1 ? 'turbine' : 'turbine2', [x, 2.32, 0.01]);
-    for (let i = 0; i < 3; i++) fan.addBox(0, 0, 0, 0.78, 0.085, 0.14, { ...P.zinc, rot: [0, (turn * i) / 6, 0] });
+    for (let i = 0; i < 3; i++)
+      fan.addBox(0, 0, 0, 0.78, 0.085, 0.18, { ...flat(P.ochre), rot: [0, (turn * i) / 6, 0] });
   }
   const vent = part('heatVent', [0.94, 1.69, 0.78]);
   vent.addBox(0, 0.025, 0.31, 1.23, 0.105, 0.62, P.rustOrange);
@@ -90,22 +95,28 @@ function buildSilo(ctx: BuildingBuilderContext, P: RustbornPalette) {
     for (const b of sides) {
       const x = a * 0.826,
         z = b * 0.97;
-      body.addCylinder(x, 1.63, z, 0.69, 0.69, 2.02, 10, { ...P.zinc, capTop: false, capBottom: false });
-      body.addCylinder(x, 0.49, z, 0.69, 0.27, 0.28, 10, P.corrugatedTin);
+      for (const [y, h, mat] of [
+        [1.04, 0.84, P.zinc],
+        [1.79, 0.66, a === b ? P.rustOrangeMatte : P.rustPlate],
+        [2.38, 0.52, P.chalkStencil],
+      ] as const)
+        body.addCylinder(x, y, z, 0.69, 0.69, h, 12, { ...mat, capTop: false, capBottom: false });
+      body.addCylinder(x, 0.49, z, 0.69, 0.27, 0.28, 12, P.corrugatedTin);
       for (const dy of [0.74, 2.52])
-        body.addCylinder(x, dy, z, 0.719, 0.719, 0.095, 10, {
-          ...(dy > 2 ? P.rustOrangeMatte : P.primer),
+        body.addCylinder(x, dy, z, 0.73, 0.73, 0.12, 12, {
+          ...(dy > 2 ? P.ochre : P.primer),
           capBottom: false,
         });
       for (const s of sides) body.rod([x + s * 0.53, 0.2, z + 0.24], [x + s * 0.53, 0.98, z + 0.24], 0.064);
       for (const m of [short, tall]) {
         const y = m === short ? 2.63 : 4.08;
-        m.addCylinder(x, y + 0.19, z, 0.236, 0.69, 0.39, 10, { ...P.corrugatedTin, capBottom: false });
+        m.addCylinder(x, y + 0.19, z, 0.236, 0.69, 0.39, 12, { ...(a === b ? P.rustPlate : P.zinc), capBottom: false });
         m.addCylinder(x, y + 0.44, z, 0.24, 0.26, 0.13, 8, P.primer);
         m.addPipe(
           [
             [x, y + 0.45, z],
-            [x, y + 0.69, z],
+            [x, y + 0.64, z],
+            [x * 0.93, y + 0.75, z],
             [x * 0.6, y + 0.78, z],
             [0, y + 0.78, z],
           ],
@@ -114,8 +125,13 @@ function buildSilo(ctx: BuildingBuilderContext, P: RustbornPalette) {
           P.zinc
         );
       }
-      tall.addCylinder(x, 3.35, z, 0.69, 0.69, 1.46, 10, { ...P.corrugatedTin, capTop: false, capBottom: false });
-      tall.addCylinder(x, 4, z, 0.72, 0.72, 0.11, 10, { ...P.rustOrange, capBottom: false });
+      tall.addCylinder(x, 2.98, z, 0.692, 0.692, 0.72, 12, { ...P.zinc, capTop: false, capBottom: false });
+      tall.addCylinder(x, 3.71, z, 0.692, 0.692, 0.74, 12, {
+        ...(a === b ? P.rustOrangeMatte : P.chalkStencil),
+        capTop: false,
+        capBottom: false,
+      });
+      tall.addCylinder(x, 4.04, z, 0.73, 0.73, 0.13, 12, { ...P.ochre, capBottom: false });
       if (b > 0) {
         body.addBox(x, 1.53, z + 0.676, 0.41, 1.61, 0.081, P.sootIron);
         level.panel(x, 0.74, z + 0.73, 0.246, 1.48, P.vitrixSlag);
@@ -133,11 +149,11 @@ function buildSilo(ctx: BuildingBuilderContext, P: RustbornPalette) {
       }
     }
   for (const m of [short, tall]) m.addBox(0, m === short ? 3.41 : 4.86, 0, 0.15, 0.17, 2.16, P.zinc);
-  tall.addBox(0, 2.46, 0, 3.51, 0.16, 3.91, P.scrapIron);
+  tall.addBox(0, 2.46, 0, 3.51, 0.16, 3.91, flat(P.corrugatedTin));
   for (const a of sides) {
     tall.rail(a * 1.68, 2.54, 0, 3.77, true);
     tall.rail(0, 2.54, a * 1.89, 3.36);
-    for (const b of sides) tall.rod([a * 1.66, 0.2, b * 1.87], [a * 1.66, 2.54, b * 1.87], 0.093, P.primer);
+    for (const b of sides) tall.rod([a * 1.66, 0.2, b * 1.87], [a * 1.66, 2.54, b * 1.87], 0.12, P.ochre);
   }
   tall.stairs(0, 0.2, 2.28, 0.68, 2.32, 0.95);
   const valve = part('pressureValve', [0, 0.45, 2.34]);
@@ -225,15 +241,15 @@ function buildAlloySilo(ctx: BuildingBuilderContext, P: RustbornPalette) {
 
 function buildGeotap(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { body, part, finish } = workshop(ctx, P, 'geotap', 3, 3);
-  body.addBox(0, 0.83, -0.48, 2.11, 0.27, 3.01, P.primer);
+  body.addBox(0, 0.83, -0.48, 2.11, 0.27, 3.01, flat(P.ochre));
   for (const a of sides)
     for (const b of sides) body.rod([a * 0.91, 0.21, -0.51 + b * 1.31], [a * 0.79, 0.85, -0.51 + b * 1.26], 0.146);
   body.tower(0, 0.94, 0.01, 1.53, 0.53, 2.37, 3, 0.102);
   body.addCylinder(0, 3.33, 0, 0.23, 0.23, 0.99, 8, { ...P.zinc, axis: 'x' });
   // An arched walking beam, horsehead, sucker rod and an eccentric flywheel.
   const beam = part('pumpArm', [0, 3.33, 0]);
-  beam.addBox(0, 0, 0, 0.49, 0.39, 3.96, P.primer);
-  beam.addBox(0, 0.18, 0, 0.57, 0.06, 3.99, P.zinc);
+  beam.addBox(0, 0, 0, 0.56, 0.44, 3.96, P.rustPlate);
+  for (let i = 0; i < 5; i++) beam.plate(0, 0.226, (i - 2) * 0.79, 0.56, 0.78, i % 2 ? P.ochre : P.chalkStencil);
   for (let j = -1; j <= 1; j++)
     beam.addBox(0, j * 0.482 - 0.09, 2.03 - 0.102 * Math.abs(j), 0.61, 0.54, 0.54, {
       ...P.rustOrangeMatte,
@@ -255,7 +271,9 @@ function buildGeotap(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const wheel = part('driveWheel', [0, 1.49, -1.47]);
   wheel.addCylinder(0, 0, 0, 0.525, 0.525, 1.37, 10, { ...P.corrugatedTin, axis: 'x' });
   for (const s of sides) wheel.addBox(s * 0.734, 0.15, 0, 0.153, 0.62, 0.221, P.rustOrange);
-  body.addCylinder(-1.87, 0.8, 0.34, 0.517, 0.517, 2.24, 10, { ...P.primer, axis: 'z' });
+  body.addCylinder(-1.87, 0.8, 0.34, 0.56, 0.56, 2.24, 12, { ...P.zinc, axis: 'z' });
+  for (const s of sides)
+    body.addCylinder(-1.87, 0.8, 0.34 + s * 0.68, 0.59, 0.59, 0.3, 12, { ...P.rustOrangeMatte, axis: 'z' });
   body.stack(-1.87, 1.24, -0.25, 2.62, 0.143);
   body.tarp(1.73, 0.2, 0.38, 1.7, 1.5, 1.62);
   body.crate(1.84, 0.2, 0.51, 0.59);
