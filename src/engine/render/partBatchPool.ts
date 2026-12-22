@@ -7,6 +7,7 @@
  */
 
 import { VERTEX_STRIDE_BYTES, bindVertexLayout } from '../gl.js';
+import { bindMeshEdges } from '../meshEdges.js';
 
 export const PROP_INSTANCE_STRIDE_BYTES = 8 * Float32Array.BYTES_PER_ELEMENT;
 export const ENTITY_GBUF_STRIDE_FLOATS = 36;
@@ -211,6 +212,7 @@ export function createPartInstanceVao(
   gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo ?? null);
   if (layout === 'surface') {
     bindVertexLayout(gl);
+    bindMeshEdges(gl, part.vbo);
   } else {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, part.positionStrideBytes ?? VERTEX_STRIDE_BYTES, 0);

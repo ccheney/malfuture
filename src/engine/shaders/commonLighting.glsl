@@ -252,6 +252,15 @@ vec3 computeComicLighting(
   vec3 midTone = albedo * (uSkyAmbient * 0.88 + uSunColor * 0.44);
   vec3 highTone = albedo * (uSunColor * 1.04 + uSkyAmbient * 0.24);
 
+#ifndef GROUND_RECEIVER
+  // Models keep their paint in shade. The ground stays darker, so they separate from it.
+  if (storyMode < 0.5) {
+    vec3 fill = uSkyAmbient * (1.0 + 1.35 * uWeatherNight);
+    darkTone = albedo * (uShadowTint * 1.20 + fill * 0.36);
+    midTone = albedo * (fill * 0.90 + uSunColor * 0.52);
+    highTone = albedo * (uSunColor * 1.18 + fill * 0.30);
+  }
+#endif
   vec3 color = mix(darkTone, midTone, midBand);
   color = mix(color, highTone, highBand);
 
@@ -268,8 +277,24 @@ vec3 computeComicLighting(
     float deepShadowWeight = (1.0 - smoothstep(-0.22, -0.06, lit)) * clamp(0.35 + specHatch * 0.5, 0.3, 0.9);
     float inkMask = mix(1.0, hatch.r, shadowWeight * 0.65);
     inkMask = min(inkMask, mix(1.0, hatch.g, deepShadowWeight * 0.72));
+#ifndef GROUND_RECEIVER
+    // World-sized strokes would cover a whole unit, so models carry only a hint of them.
+    inkMask = mix(1.0, inkMask, 0.30);
+#endif
     color = mix(uInkColor * 1.15, color, inkMask);
   }
+
+#ifndef GROUND_RECEIVER
+  // Sky light from behind the subject gives each shaded side its own flat tone, plus a hard rim.
+  if (storyMode < 0.5) {
+    vec3 back = safeNormalize(vec3(-L.x, 0.30, -L.z));
+    float turned = smoothstep(0.30, 0.38, dot(N, back)) * (1.0 - highBand * shadow);
+    color += albedo * uSkyAmbient * (0.42 * turned);
+    float graze = 1.0 - max(dot(N, V), 0.0);
+    float rim = smoothstep(0.66, 0.72, graze) * smoothstep(-0.05, 0.25, N.y + turned * 0.4);
+    color += (albedo * 0.5 + 0.10) * uSkyAmbient * (rim * 0.55);
+  }
+#endif
 
   // Stepped metallic/comic specular highlight
   if (specHatch > 0.15) {

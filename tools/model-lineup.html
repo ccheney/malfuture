@@ -14,7 +14,11 @@
       const stage = document.querySelector('#stage');
       stage.width = innerWidth;
       stage.height = innerHeight;
-      if (import.meta.env.DEV) await import('/src/dev/lineup.ts');
+      if (import.meta.env.DEV) {
+        await import('/src/dev/lineup.ts').catch((error) => {
+          window.lineupError = String(error?.stack ?? error).slice(0, 1200);
+        });
+      }
     </script>
   </body>
 </html>

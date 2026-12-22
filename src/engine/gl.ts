@@ -5,6 +5,8 @@
  * Zero external dependencies.
  */
 
+import { bindMeshEdges, deleteMeshEdges, queueMeshEdges } from './meshEdges.js';
+
 export const VERTEX_STRIDE_FLOATS = 14;
 export const VERTEX_STRIDE_BYTES = VERTEX_STRIDE_FLOATS * 4;
 export const COMMON_LIGHTING_UBO_BINDING = 0;
@@ -951,7 +953,7 @@ function createIndexedVao(
 export function uploadMesh(
   gl: WebGL2RenderingContext,
   cpuMesh: CpuMeshInput,
-  options: { dynamic?: boolean } | number = {}
+  options: { dynamic?: boolean; edges?: boolean } | number = {}
 ): GpuMesh {
   const { vertices, indices } = cpuMesh;
   const vertData = vertices instanceof Float32Array ? vertices : new Float32Array(vertices);
@@ -960,6 +962,13 @@ export function uploadMesh(
   const eboUsage = typeof options === 'number' ? options : gl.STATIC_DRAW;
 
   const { vao, vbo, ebo } = createIndexedVao(gl, vertData, vboUsage, idxData, eboUsage);
+  if (typeof options !== 'number' && options.edges) {
+    queueMeshEdges(gl, vbo, vertData, idxData);
+    gl.bindVertexArray(vao);
+    bindMeshEdges(gl, vbo);
+    gl.bindVertexArray(null);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  }
 
   return {
     vao,
@@ -979,7 +988,10 @@ export function uploadMesh(
 export function destroyMesh(gl: WebGL2RenderingContext, mesh: DestroyableGpuMesh | null | undefined): void {
   if (!mesh) return;
   if (mesh.vao) gl.deleteVertexArray(mesh.vao);
-  if (mesh.vbo) gl.deleteBuffer(mesh.vbo);
+  if (mesh.vbo) {
+    deleteMeshEdges(gl, mesh.vbo);
+    gl.deleteBuffer(mesh.vbo);
+  }
   if (mesh.ebo) gl.deleteBuffer(mesh.ebo);
 }
 

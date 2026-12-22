@@ -30,6 +30,7 @@ import crystalInstancedVs from './shaders/crystalInstanced.vert?raw';
 import crystalInstancedFs from './shaders/crystalInstanced.frag?raw';
 import fullscreenVs from './shaders/fullscreen.vert?raw';
 import bloomBlurFs from './shaders/bloomBlur.frag?raw';
+import edgeSmoothingFs from './shaders/edgeSmoothing.frag?raw';
 import rtGiFs from './shaders/rtGi.frag?raw';
 import rtBlurFs from './shaders/rtBlur.frag?raw';
 import compositeFs from './shaders/composite.frag?raw';
@@ -40,6 +41,7 @@ import combat from './shaders/combat.glsl?raw';
 import unitStatus from './shaders/unitStatus.glsl?raw';
 import satScan from './shaders/satScan.glsl?raw';
 import lampCadence from './shaders/lampCadence.glsl?raw';
+import paintedEdges from './shaders/paintedEdges.glsl?raw';
 import unitFinish from './shaders/unitFinish.glsl?raw';
 import buildingLight from './shaders/buildingLight.glsl?raw';
 import fracture from './shaders/fracture.glsl?raw';
@@ -66,6 +68,7 @@ function withCommonLighting(src: string): string {
     .replace('// @include ./lampCadence.glsl', lampCadence)
     .replace('// @include ./buildingLight.glsl', buildingLight)
     .replace('// @include ./unitFinish.glsl', unitFinish)
+    .replace('// @include ./paintedEdges.glsl', paintedEdges)
     .replace('// @include ./commonLighting.glsl', `\n${resolvedCommonLighting}`)
     .replace('// @include ./commonUbo.glsl', `\n${commonUbo}`);
 }
@@ -91,6 +94,7 @@ export const CRYSTAL_INSTANCED_VS: string = withCommonLighting(crystalInstancedV
 export const CRYSTAL_INSTANCED_FS: string = withCommonLighting(crystalInstancedFs);
 export const FULLSCREEN_VS: string = fullscreenVs;
 export const BLOOM_BLUR_FS: string = bloomBlurFs;
+export const EDGE_SMOOTHING_FS: string = edgeSmoothingFs;
 export const RT_GI_FS: string = withCommonLighting(rtGiFs);
 export const RT_BLUR_FS: string = rtBlurFs;
 export const COMPOSITE_FS: string = withCommonLighting(compositeFs).replace('// @include ./spaceSky.glsl', spaceSky);

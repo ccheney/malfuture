@@ -2,20 +2,16 @@
  * Dev-only stage for judging art. Lays out one faction's units or buildings on real terrain
  * with the match renderer, so a capture shows what a player would see up close.
  */
-import { createModelLibrary } from '../assets/models.js';
 import { RTSCamera } from '../engine/camera.js';
-import { createGL, uploadMesh, type CpuMeshInput } from '../engine/gl.js';
+import { createGL } from '../engine/gl.js';
 import { TILE_SIZE, WORLD_SIZE } from '../engine/math.js';
+import { drainMeshEdges } from '../engine/meshEdges.js';
 import { ComicRenderer, type RenderCameraLike } from '../engine/renderer.js';
-import {
-  computeVertexBounds,
-  type ModelLibraryLike,
-  type RenderSimulationLike,
-  type UploadedMeshLike,
-} from '../engine/render/programsAndBuffers.js';
+import type { ModelLibraryLike, RenderSimulationLike } from '../engine/render/programsAndBuffers.js';
 import { BUILDINGS, FACTION_ORDER, UNITS, isAllowedForFaction } from '../game/config.js';
 import { createModelStudio, prepareModel } from './modelStudio.js';
 import { SandboxWorld } from './sandbox/world.js';
+import { createStageModels } from './stageModels.js';
 
 export interface LineupOptions {
   faction?: string;
@@ -36,13 +32,10 @@ export interface LineupOptions {
 
 const canvas = document.querySelector<HTMLCanvasElement>('#stage')!;
 const gl = createGL(canvas);
-const models = createModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, (mesh: CpuMeshInput) => {
-  const gpu: UploadedMeshLike = uploadMesh(gl, mesh);
-  gpu.bounds = computeVertexBounds(mesh.vertices, 14);
-  return gpu;
-});
+const models = createStageModels(gl);
 const renderer = await ComicRenderer.createAsync(canvas, models as unknown as ModelLibraryLike);
 renderer.ignoreFog = true;
+drainMeshEdges(gl, Infinity);
 const camera = new RTSCamera({ minHeight: 4, maxHeight: 400, yawNudgeMaxDeg: 180 });
 
 function factionTypes(faction: string, kind: 'units' | 'buildings') {
