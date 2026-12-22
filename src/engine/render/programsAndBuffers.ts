@@ -34,6 +34,8 @@ import {
   createFramebuffer,
   type CpuMeshInput,
 } from '../gl.js';
+import { bindMeshEdges } from '../meshEdges.js';
+import { disposeEdgeSmoothing } from './edgeSmoothing.js';
 
 export function computeVertexBounds(
   verts: ArrayLike<number>,
@@ -78,6 +80,7 @@ import {
   CRYSTAL_INSTANCED_FS,
   FULLSCREEN_VS,
   BLOOM_BLUR_FS,
+  EDGE_SMOOTHING_FS,
   RT_GI_FS,
   RT_BLUR_FS,
   COMPOSITE_FS,
@@ -121,6 +124,7 @@ export interface RendererProgramMap {
   propInstanced?: ProgramLike;
   crystalInstanced?: ProgramLike;
   bloomBlur?: ProgramLike;
+  edgeSmoothing?: ProgramLike;
   rtGi?: ProgramLike;
   rtBlur?: ProgramLike;
   composite?: ProgramLike;
@@ -1830,6 +1834,7 @@ export function getRendererProgramSpecs(): RendererProgramSpec[] {
     { key: 'rtGi', vs: FULLSCREEN_VS, fs: RT_GI_FS },
     { key: 'rtBlur', vs: FULLSCREEN_VS, fs: RT_BLUR_FS },
     { key: 'composite', vs: FULLSCREEN_VS, fs: COMPOSITE_FS },
+    { key: 'edgeSmoothing', vs: FULLSCREEN_VS, fs: EDGE_SMOOTHING_FS },
     { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS },
     { key: 'unitOutline', vs: UNIT_OUTLINE_VS, fs: UNIT_OUTLINE_FS },
     { key: 'unitOutlineInstanced', vs: UNIT_OUTLINE_INSTANCED_VS, fs: UNIT_OUTLINE_INSTANCED_FS },
@@ -2276,6 +2281,7 @@ export const programsAndBuffersMethods = {
     if (mesh.vbo) {
       gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
       bindVertexLayout(gl);
+      bindMeshEdges(gl, mesh.vbo);
     }
 
     if (mesh.ebo) {
@@ -2357,6 +2363,7 @@ export const programsAndBuffersMethods = {
     }
     this._disposeBloomTargets?.(freeGpu);
     this._disposeRtgiTargets?.(freeGpu);
+    disposeEdgeSmoothing(this, freeGpu);
   },
 
   _ensureBloomTargets(this: RendererContext): PingPongTargets | null {

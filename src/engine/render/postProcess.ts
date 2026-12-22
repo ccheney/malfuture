@@ -5,6 +5,7 @@
 
 import { clamp, smoothstep } from '../math.js';
 import { setStaticSampler } from '../gl.js';
+import { beginEdgeSmoothing, finishEdgeSmoothing } from './edgeSmoothing.js';
 import { createSmokeNoise3DTexture } from './fogSmoke3D.js';
 import { pentadLiftPose } from './pentadLift.js';
 import type { CameraLike, RendererContext } from './programsAndBuffers.js';
@@ -253,7 +254,7 @@ export const postProcessMethods = {
     if (!prog || !gb) return;
     const u = prog._uniforms;
 
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    const smoothing = beginEdgeSmoothing(this);
     gl.viewport(0, 0, this.width, this.height);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
@@ -380,6 +381,7 @@ export const postProcessMethods = {
     gl.drawArrays(gl.TRIANGLES, 0, 6);
     this._stats.drawCalls++;
     this._stats.triangles += 2;
+    if (smoothing) finishEdgeSmoothing(this);
     gl.bindVertexArray(null);
   },
 };

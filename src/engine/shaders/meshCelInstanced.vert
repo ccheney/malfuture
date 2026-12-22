@@ -6,6 +6,7 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec3 aColor;
 layout(location = 4) in vec3 aFlags;
+layout(location = 14) in vec4 aCorners;
 
 layout(location = 5) in vec4 iModelRow0;
 layout(location = 6) in vec4 iModelRow1;
@@ -27,6 +28,7 @@ out vec3 vViewPos;
 out vec3 vViewNormal;
 out vec3 vColor;
 out vec3 vFlags;
+out vec3 vCorners;
 flat out vec4 vFacPrimary_ObjId;
 flat out vec4 vFacSecondary_HitFlash;
 flat out vec4 vFacAccent_Emissive;
@@ -59,6 +61,7 @@ void main() {
   vViewNormal = safeNormalize(mat3(uView) * worldN);
   vColor = aColor;
   vFlags = aFlags;
+  vCorners = aCorners.xyz;
   vFacPrimary_ObjId = iFacPrimary_ObjId;
   vFacSecondary_HitFlash = iFacSecondary_HitFlash;
   vFacAccent_Emissive = iFacAccent_Emissive;

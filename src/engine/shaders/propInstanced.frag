@@ -9,6 +9,7 @@ in vec3 vViewPos;
 in vec3 vViewNormal;
 in vec3 vColor;
 in vec3 vFlags;
+in vec3 vCorners;
 in float vBlinkMode;
 flat in float vBeaconPhase;
 in float vSeed;
@@ -27,8 +28,10 @@ layout(location = 1) out vec4 outNormalDepthId;
 layout(location = 2) out vec4 outEmissive;
 
 // @include ./lampCadence.glsl
+// @include ./paintedEdges.glsl
 
 void main() {
+  float pixel = length(fwidth(vLocalPos)) * 0.6;
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   // Keep ground clutter, trees, and low structures hidden in unexplored fog, while letting tall neutral
   // skyscrapers (y > 4.5) rise gradually out of the deep volumetric mist bed (base fully swallowed by fog).
@@ -133,11 +136,14 @@ void main() {
     float brushVar;
     float panelInk = sampleTriplanarPanelInk(vLocalPos, vLocalNormal, brushVar);
     baseColor *= mix(0.93, 1.05, brushVar);
-    baseColor = mix(baseColor, uInkColor, (1.0 - panelInk) * 0.68);
+    baseColor = mix(baseColor, uInkColor, (1.0 - panelInk) * 0.34);
   } else if (vFlags.x < 0.15 && vStyleIdx < -0.5) {
     // Natural foliage & rock tonal variety across 400+ instanced trees/bushes/rocks
     baseColor *= mix(0.89, 1.11, seedRand);
   }
+
+  if (vFlags.x < 0.15 && windowMask < 0.1)
+    baseColor = paintEdges(baseColor, cornerDistance(vCorners), pixel, vLocalPos, vWorldNormal, smoothstep(0.12, 0.3, vFlags.y));
 
   // Dead/abandoned style: desaturate, fracture-weather, and add base soot across hull, trim, and unstyled props
   if (isDead) {
