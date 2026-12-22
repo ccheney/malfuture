@@ -23,6 +23,7 @@ import { Simulation } from '../src/game/simulation.js';
 import { computeSimCheckpointHash, type ReplaySimLike } from '../src/game/replayManager.js';
 import { SUPPORTED_COMMAND_LIST } from '../src/net/netSync.js';
 import { buildCpuModels } from '../src/assets/models.js';
+import { CAMPAIGN_ENABLED } from '../src/ui/campaignAvailability.js';
 import { shouldCopyStaticAsset } from '../vite.config.js';
 
 const ROOT = resolve(import.meta.dirname, '..');
@@ -296,6 +297,23 @@ test('api/ helper prefix convention, static asset filter, and og-video size budg
 
   const ogVideoSize = statSync(join(assetsDir, 'og-video.mp4')).size;
   assert.ok(ogVideoSize < 5 * 1024 * 1024, `assets/og-video.mp4 must stay under 5 MB (got ${ogVideoSize} bytes)`);
+});
+
+test('campaign broadcast pictures ship exactly when players can open the campaign', () => {
+  const assetsDir = join(ROOT, 'assets');
+  const picture = join(assetsDir, 'campaign/broadcasts/example.webp');
+  for (const desktop of [false, true]) {
+    assert.equal(shouldCopyStaticAsset(picture, assetsDir, null, desktop, false), false);
+    assert.equal(shouldCopyStaticAsset(picture, assetsDir, null, desktop, true), true);
+    // Only the pictures are held back.
+    assert.equal(
+      shouldCopyStaticAsset(join(assetsDir, 'sfx/campaign/pentad_arrival.mp3'), assetsDir, null, desktop, false),
+      true
+    );
+  }
+  // Vercel rejects uploads over 1 GB, and these pictures take the web upload past that.
+  const ignored = readFileSync(join(ROOT, '.vercelignore'), 'utf8').split('\n');
+  assert.equal(ignored.includes('assets/campaign/broadcasts'), !CAMPAIGN_ENABLED);
 });
 
 test('Vercel redirects, /r/:id rewrite, Chrome Origin-Trial headers, and commented index.html meta slots', () => {
