@@ -1,55 +1,90 @@
 import {
   axle,
   bar,
+  bigBlock,
+  block,
   cab,
   caution,
-  fold,
   hand,
-  hull,
+  lathe,
   rig,
+  shell,
   sides,
+  spike,
   stack,
-  tooth,
+  tube,
   type Point,
   type Rig,
   type Shop,
 } from './garage.js';
-import { tracks } from './chassis.js';
+import { bumper, lamp, mudguard, patch, tracks } from './chassis.js';
 
-// Open, double-skinned skip. The bottom of the load lies exactly on the floor.
+/** Open bin with flared walls. The load stands exactly on its floor. */
 function skip(g: Rig, z: number, y: number, scrap: boolean) {
   const { body: m, part, p } = g;
-  const w = scrap ? 1.076 : 0.898,
-    d = scrap ? 0.812 : 0.672;
-  const h = scrap ? 0.383 : 0.301;
-  m.addBox(0, y - 0.047, z, w, 0.094, d, p.sootIron);
+  const w = scrap ? 1.04 : 0.92,
+    d = scrap ? 0.86 : 0.74,
+    h = scrap ? 0.36 : 0.34;
+  const flare = scrap ? 0.05 : 0.17;
+  m.addBox(0, y - 0.03, z, w, 0.06, d, p.sootIron);
+  const wall = scrap
+    ? [p.zinc, p.rustPlate, p.primer, p.ochre]
+    : [p.rustOrange, p.rustPlate, p.rustOrange, p.rustPlate];
   for (const s of sides) {
-    const x = s * w * 0.5;
-    m.addBox(x, y + h * 0.47, z, 0.072, h * 1.102, d + 0.037, { ...p.primer, rot: [0, 0, -s * 0.251] });
-    m.addBox(x + s * 0.128 * h, y + h, z, 0.09, 0.054, d + 0.089, scrap ? p.ochre : p.rustOrange);
-    m.addBox(0, y + h * 0.437, z + s * d * 0.5, w + 0.054, h * 0.94, 0.056, p.rustPlate);
-    m.addBox(0, y + h * 0.958, z + s * d * 0.5, w + 0.052, 0.091, 0.067, p.oiledSteel);
-    m.addBox(x * 0.741, y + h * 0.304, z - 0.5 * d - 0.031, 0.12, 0.054, 0.026, p.warningRed);
-    for (const t of sides) {
-      bar(m, [x + s * 0.003, y - 0.03, z + t * d * 0.297], [x + s * h * 0.23, y + h, z + t * d * 0.297], 0.057, p.zinc);
-    }
+    const x0 = s * w * 0.5,
+      x1 = x0 + s * flare;
+    const [za, zb] = [z - d / 2, z + d / 2];
+    const [zc, zd] = [za - flare * 0.7, zb + flare * 0.3];
+    // Outside skin, inside skin and a rolled rim.
+    m.addQuad([x0, y, za], [x0, y, zb], [x1, y + h, zd], [x1, y + h, zc], wall[s < 0 ? 0 : 1], [s, -0.2, 0]);
+    m.addQuad(
+      [x0 - s * 0.03, y, za],
+      [x0 - s * 0.03, y, zb],
+      [x1 - s * 0.05, y + h, zd],
+      [x1 - s * 0.05, y + h, zc],
+      p.scrapIron,
+      [-s, 0.2, 0]
+    );
+    m.addBox(x1 - s * 0.02, y + h, z + (zc + zd - 2 * z) / 2, 0.08, 0.05, zd - zc + 0.05, p.ochre);
+    const e = s < 0 ? zc : zd,
+      b = s < 0 ? za : zb;
+    m.addQuad(
+      [-w / 2, y, b],
+      [w / 2, y, b],
+      [w / 2 + flare, y + h, e],
+      [-w / 2 - flare, y + h, e],
+      wall[s < 0 ? 2 : 3],
+      [0, -0.2, s]
+    );
+    m.addQuad(
+      [-w / 2, y, b - s * 0.03],
+      [w / 2, y, b - s * 0.03],
+      [w / 2 + flare, y + h, e - s * 0.05],
+      [-w / 2 - flare, y + h, e - s * 0.05],
+      p.scrapIron,
+      [0, 0.2, -s]
+    );
+    m.addBox(0, y + h, e - s * 0.02, w + flare * 2, 0.05, 0.08, p.ochre);
+    for (const t of [-0.3, 0.3])
+      bar(m, [x0 + s * 0.02, y - 0.05, z + t * d], [x1 + s * 0.03, y + h, z + t * d * 1.1], 0.06, p.zinc);
+    m.addBox(s * w * 0.36, y + h * 0.3, za - flare * 0.2 - 0.05, 0.12, 0.06, 0.04, p.warningRed);
   }
   const load = part('cargo', [0, y, z]);
   let i = 0;
   for (const a of [-1, 0, 1])
     for (const b of [-1, 0, 1]) {
-      const x = a * w * 0.291,
+      const x = a * w * 0.29,
         v = b * d * 0.275;
-      const peak = h * (a === 0 && b === 0 ? 1.72 : 1.17 + 0.292 * Math.sin(i * 4.3));
+      const peak = h * (a === 0 && b === 0 ? 1.62 : 1.12 + 0.29 * Math.sin(i * 4.3));
       if (scrap) {
-        const alloy = [p.zinc, p.oiledSteel, p.rustPlate, p.corrugatedTin][i % 4];
-        if (i % 2 === 1) {
-          load.addCylinder(x, peak / 2, v, 0.122, 0.094, peak, 6, { ...alloy, topOffsetZ: 0.071, capBottom: false });
-        } else {
-          fold(
+        const alloy = [p.zinc, p.ochre, p.rustPlate, p.corrugatedTin][i % 4];
+        if (i % 2 === 1)
+          load.addCylinder(x, peak / 2, v, 0.122, 0.094, peak, 7, { ...alloy, topOffsetZ: 0.071, capBottom: false });
+        else
+          shell(
             load,
             x,
-            0.286,
+            0.28,
             [
               [v - 0.145, 0],
               [v + 0.131, 0],
@@ -59,16 +94,12 @@ function skip(g: Rig, z: number, y: number, scrap: boolean) {
             ],
             alloy
           );
-        }
       } else {
-        const pale = {
+        load.addPrism(x, peak / 2, v, 5, 0, 0.19, peak, {
           ...p.chalkStencil,
           color: [0.955, 0.983, 1] as Point,
           emissive: i % 2 ? 0.43 : 0.27,
           specHatch: 0.61,
-        };
-        load.addPrism(x, peak / 2, v, 5, 0, 0.19, peak, {
-          ...pale,
           capBottom: false,
           angleOffset: i,
           topOffsetX: 0.054 * Math.cos(i * 4),
@@ -79,94 +110,158 @@ function skip(g: Rig, z: number, y: number, scrap: boolean) {
     }
 }
 
+/** Street-eater: a toothed barrel as wide as the machine, a lopsided cab and a flared bin. */
 function dozer(shop: Shop) {
   const g = rig(shop),
     { body: m, part, p } = g;
-  tracks(g, 0.522, -0.067, 0.24, 1.366, 0.369);
-  hull(m, 0, 0.308, -0.014, 0.864, 0.239, 1.366, 0.107, p.scrapIron, 0.983);
-  skip(g, -0.368, 0.452, false);
-  cab(m, p, -0.324, 0.406, 0.252, 0.387, 0.462, 0.459, p.rustOrange);
-  stack(m, p, 0.426, 0.412, 0.088, 0.522, 0.069);
-  stack(m, p, 0.295, 0.418, 0.073, 0.416, 0.054);
-  // Toothed roller between end bearings, with the upper throat open to the bin.
-  for (const s of sides) {
-    const x = s * 0.393;
-    fold(
-      m,
-      x,
-      0.112,
-      [
-        [0.42, 0.352],
-        [0.795, 0.313],
-        [0.882, 0.535],
-        [0.753, 0.7],
-        [0.376, 0.574],
-      ],
-      p.rustOrange,
-      p.rustPlate
-    );
-    m.addCylinder(x, 0.519, 0.723, 0.117, 0.117, 0.143, 8, { ...p.oiledSteel, axis: 'x' });
-    bar(m, [s * 0.261, 0.477, 0.717], [s * 0.261, 0.653, -0.042], 0.061, p.zinc);
-  }
-  fold(
+  tracks(g, 0.52, -0.06, 0.27, 1.42, 0.38, {
+    skirts: [
+      [p.zinc, p.rustPlate],
+      [p.rustPlate, p.zinc],
+    ],
+  });
+  shell(
     m,
     0,
-    0.504,
+    0.82,
     [
-      [0.015, 0.468],
-      [0.616, 0.382],
-      [0.694, 0.481],
-      [0.015, 0.654],
+      [-0.74, 0.18],
+      [0.6, 0.18],
+      [0.68, 0.32],
+      [0.62, 0.42],
+      [-0.74, 0.44],
     ],
-    p.sootIron
+    { top: p.primer, side: p.scrapIron, under: p.sootIron },
+    0.03
   );
-  for (let j = 0; j < 4; j++) m.addBox(0, 0.629 - 0.033 * j, 0.145 + j * 0.12, 0.478, 0.026, 0.035, p.scrapIron);
-  const drum = part('cutter', [0, 0.519, 0.723]);
-  drum.addCylinder(0, 0, 0, 0.148, 0.148, 0.709, 8, { ...p.scrapIron, axis: 'x' });
-  for (let k = 0; k < 6; k++) {
-    const angle = (Math.PI * k) / 3,
-      y = 0.15 * Math.cos(angle),
-      z = 0.15 * Math.sin(angle);
-    for (const s of sides) {
-      drum.addBox(s * 0.164, y, z, 0.27, 0.088, 0.061, { ...(k % 2 ? p.zinc : p.ochre), rot: [angle, s * 0.21, 0] });
-    }
-  }
-  const scoop = part('scoop', [0, 0.327, 0.39]);
+  skip(g, -0.38, 0.45, false);
+  cab(m, p, -0.31, 0.42, 0.26, 0.36, 0.42, 0.42, { roof: p.rustOrange, door: p.ochre });
+  stack(m, p, 0.44, 0.42, 0.1, 0.5, 0.062);
+  stack(m, p, 0.3, 0.42, 0.08, 0.38, 0.05);
+  // Conveyor from the throat to the bin.
+  shell(
+    m,
+    0.1,
+    0.42,
+    [
+      [0.02, 0.44],
+      [0.6, 0.36],
+      [0.66, 0.47],
+      [0.02, 0.76],
+    ],
+    { top: p.sootIron, side: p.rustPlate }
+  );
+  for (const [t, paint] of [
+    [0.18, p.ochre],
+    [0.52, p.zinc],
+    [0.84, p.ochre],
+  ] as const)
+    m.addBox(0.1, 0.76 - 0.29 * t, 0.02 + 0.64 * t, 0.36, 0.05, 0.13, { ...paint, rot: [0.424, 0, 0] });
   for (const s of sides) {
-    const x = 0.609 * s;
-    bar(scoop, [x, 0, 0], [x, -0.182, 0.574], 0.09, p.oiledSteel, 0.115);
-    fold(
-      scoop,
+    const x = s * 0.45;
+    // Bearing cheeks shaped like hammer heads.
+    shell(
+      m,
       x,
       0.1,
       [
-        [0.357, -0.196],
-        [0.831, -0.252],
-        [0.657, 0.042],
-        [0.412, 0.096],
+        [0.38, 0.34],
+        [0.74, 0.31],
+        [0.9, 0.44],
+        [0.9, 0.62],
+        [0.76, 0.72],
+        [0.36, 0.58],
       ],
-      p.rustOrange,
-      p.hazardAmber
+      { top: p.rustOrange, side: p.rustOrange },
+      0.025
     );
-    scoop.addCylinder(x, -0.002, 0, 0.083, 0.083, 0.126, 6, { ...p.weldedBrass, axis: 'x' });
+    lathe(
+      m,
+      [s * 0.49, 0.519, 0.723],
+      [s, 0, 0],
+      [
+        [0, 0.12],
+        [0.05, 0.12],
+        [0.06, 0.06],
+        [0.1, 0],
+      ],
+      10,
+      [p.zinc, p.ochre, p.zinc]
+    );
   }
-  fold(
+  lamp(m, p, -0.4, 0.74, 0.66, 0.06);
+  lamp(m, p, 0.4, 0.74, 0.66, 0.06);
+  const drum = part('cutter', [0, 0.519, 0.723]);
+  lathe(
+    drum,
+    [-0.39, 0, 0],
+    [1, 0, 0],
+    [
+      [0, 0.16],
+      [0.26, 0.17],
+      [0.52, 0.17],
+      [0.78, 0.16],
+    ],
+    12,
+    [p.scrapIron, p.oiledSteel, p.scrapIron]
+  );
+  for (let k = 0; k < 15; k++) {
+    const a = (k * Math.PI * 2 * 3) / 15 + (k % 3) * 0.3;
+    const x = -0.33 + (k / 14) * 0.66;
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    spike(
+      drum,
+      [x, c * 0.15, s * 0.15],
+      [x, c * 0.29 - s * 0.05, s * 0.29 + c * 0.05],
+      0.06,
+      k % 2 ? p.chalkStencil : p.zinc
+    );
+  }
+  const scoop = part('scoop', [0, 0.327, 0.39]);
+  for (const s of sides) {
+    const x = 0.62 * s;
+    bar(scoop, [x, 0, 0], [x, -0.16, 0.56], 0.08, p.zinc, 0.11);
+    shell(
+      scoop,
+      x,
+      0.09,
+      [
+        [0.36, -0.24],
+        [0.84, -0.26],
+        [0.76, -0.06],
+        [0.62, 0.05],
+        [0.42, 0.02],
+      ],
+      { top: p.ochre, side: p.ochre },
+      0.02
+    );
+    lathe(
+      scoop,
+      [x - s * 0.04, 0, 0],
+      [s, 0, 0],
+      [
+        [0, 0.09],
+        [0.1, 0.09],
+        [0.1, 0],
+      ],
+      8,
+      [p.weldedBrass, p.primer]
+    );
+  }
+  shell(
     scoop,
     0,
-    1.18,
+    1.2,
     [
-      [0.553, -0.219],
-      [0.817, -0.25],
-      [0.805, -0.18],
-      [0.55, -0.145],
+      [0.52, -0.24],
+      [0.86, -0.27],
+      [0.86, -0.2],
+      [0.54, -0.14],
     ],
-    p.scrapIron,
-    p.zinc
+    { top: p.zinc, side: p.zinc, front: p.oiledSteel, under: p.sootIron }
   );
-  scoop.addBox(0, -0.189, 0.786, 1.248, 0.093, 0.082, p.oiledSteel);
-  caution(scoop, p, 0, -0.188, 0.83, 1.191, 0.063, 10);
-  for (let i = -3; i <= 3; i++)
-    tooth(scoop, [i * 0.185, -0.198, 0.807], [i * 0.192, -0.261, 0.933], 0.143, 0.077, p.zinc);
+  caution(scoop, p, 0, -0.235, 0.864, 1.14, 0.06, 9);
+  for (let i = -3; i <= 3; i++) spike(scoop, [i * 0.18, -0.225, 0.84], [i * 0.19, -0.27, 1.02], 0.065, p.chalkStencil);
   return g.finish('harvester', 0.92, [
     [0, 0.151, 1.225],
     [0, 0.622, 0.853],
@@ -174,46 +269,115 @@ function dozer(shop: Shop) {
   ]);
 }
 
+/** Magpie: a long-necked claw crane over a stake-sided cart, driven from a bubble on the wing. */
 function picker(shop: Shop) {
   const g = rig(shop),
     { p, body: m, part } = g;
-  for (const [i, z] of [-0.656, -0.074, 0.566].entries()) axle(g, i, 0.586, z, 0.286, 0.266, p.hazardAmber);
-  hull(m, 0, 0.406, -0.022, 0.98, 0.312, 1.748, 0.134, p.scrapIron, 1.041, 0, p.primer);
-  skip(g, -0.475, 0.575, true);
-  for (const s of sides) {
-    m.addBox(0.558 * s, 0.578, -0.013, 0.351, 0.068, 1.556, p.rustPlate);
-    m.addBox(0.55 * s, 0.62, 0.387, 0.311, 0.054, 0.523, p.rustOrange);
-    m.addBox(0.53 * s, 0.504, 0.793, 0.143, 0.069, 0.073, p.weldArc);
-    bar(m, [0.509 * s, 0.598, 0.082], [0.596 * s, 0.298, 0.86], 0.08, p.ochre);
-  }
-  cab(m, p, 0.438, 0.633, 0.36, 0.387, 0.411, 0.449);
-  stack(m, p, -0.466, 0.6, 0.152, 0.501, 0.076);
-  stack(m, p, -0.566, 0.599, 0.305, 0.391, 0.058);
-  m.addCylinder(0, 0.648, 0.207, 0.225, 0.244, 0.166, 8, p.oiledSteel);
+  for (const [i, z] of [-0.66, -0.06, 0.58].entries())
+    axle(g, i, 0.56, z, i === 2 ? 0.31 : 0.26, i === 2 ? 0.28 : 0.22, i === 2 ? p.ochre : p.zinc, {
+      odd: i === 1 ? p.rustPlate : p.ochre,
+    });
+  shell(
+    m,
+    0,
+    0.8,
+    [
+      [-0.92, 0.32],
+      [0.72, 0.24],
+      [0.9, 0.36],
+      [0.84, 0.5],
+      [-0.92, 0.54],
+    ],
+    { top: p.primer, side: p.scrapIron, under: p.sootIron },
+    0.035
+  );
+  skip(g, -0.5, 0.575, true);
+  // Wooden stakes keep the pile in. Their tops are ragged on purpose.
+  for (const s of sides)
+    for (let i = 0; i < 4; i++)
+      m.addBox(s * 0.57, 0.8 + (i % 2) * 0.05, -0.84 + i * 0.225, 0.045, 0.44 + (i % 2) * 0.1, 0.12, {
+        ...(i % 2 ? p.tarpCanvas : p.rustPlate),
+        rot: [0, 0, -s * 0.12],
+      });
+  for (const s of sides) mudguard(m, s * 0.56, 0.58, 0.31, 0.3, s < 0 ? p.rustPlate : p.rustOrange);
+  cab(m, p, 0.42, 0.52, 0.34, 0.36, 0.42, 0.42, { roof: p.rustOrange, door: p.rustPlate });
+  bigBlock(m, p, -0.4, 0.52, 0.42, 0.38, 0.36, p.ochre);
+  stack(m, p, -0.52, 0.56, 0.14, 0.44, 0.06);
+  bumper(m, p, 0.92, 0.38, 0.8);
+  m.addCylinder(0, 0.62, 0.207, 0.21, 0.26, 0.22, 12, { ...p.oiledSteel, capBottom: false });
   const crane = part('crane', [0, 0.716, 0.207]);
-  crane.addCylinder(0, 0.055, 0, 0.191, 0.211, 0.121, 7, p.rustOrange);
-  const knee: Point = [0, 0.689, 0.293],
+  lathe(
+    crane,
+    [0, 0, 0],
+    [0, 1, 0],
+    [
+      [0, 0.23],
+      [0.1, 0.23],
+      [0.14, 0.17],
+      [0.14, 0],
+    ],
+    12,
+    [p.ochre, p.ochre, p.zinc]
+  );
+  const knee: Point = [0, 0.75, 0.24],
     tip: Point = [0, 0.424, 0.912];
-  bar(crane, [0, 0.068, 0], knee, 0.201, p.hazardAmber, 0.167);
-  bar(crane, knee, tip, 0.136, p.rustOrange, 0.149);
-  bar(crane, [0, 0.134, 0.164], [0, 0.463, 0.479], 0.063, p.zinc);
+  // Tapered box booms with the hydraulic ram slung beneath.
+  shell(
+    crane,
+    0,
+    0.17,
+    [
+      [-0.09, 0.08],
+      [0.1, 0.06],
+      [0.32, 0.72],
+      [0.24, 0.84],
+      [0.14, 0.78],
+    ],
+    { top: p.rustOrange, side: p.rustOrange, front: p.rustPlate },
+    0.025
+  );
+  bar(crane, knee, tip, 0.12, p.ochre, 0.14);
+  bar(crane, [0, 0.16, 0.18], [0, 0.55, 0.56], 0.06, p.zinc);
+  for (const q of [knee, tip])
+    lathe(
+      crane,
+      [-0.13, q[1], q[2]],
+      [1, 0, 0],
+      [
+        [0, 0],
+        [0, 0.1],
+        [0.26, 0.1],
+        [0.26, 0],
+      ],
+      10,
+      [p.zinc, p.scrapIron, p.zinc]
+    );
+  tube(
+    crane,
+    [
+      [0.1, 0.2, 0],
+      [0.15, 0.7, 0.1],
+      [0.11, 0.78, 0.42],
+      [0.08, 0.5, 0.84],
+    ],
+    0.022,
+    p.sootIron,
+    4
+  );
+  for (const s of sides) bar(crane, [s * 0.07, 0.424, 0.912], [s * 0.1, -0.22, 0.83], 0.035, p.zinc);
+  block(crane, 0, -0.32, 0.837, 0.44, 0.14, 0.2, { top: p.ochre, side: p.ochre }, { bevel: 0.035, floor: true });
+  caution(crane, p, 0, -0.262, 0.942, 0.36, 0.07, 4);
   for (const s of sides) {
-    const x = s * 0.094;
-    bar(crane, [x, 0.215, 0.008], [x, 0.716, 0.264], 0.04, p.scrapIron);
-    bar(crane, [x, 0.692, 0.27], [x, 0.477, 0.843], 0.037, p.zinc);
-  }
-  crane.addCylinder(...knee, 0.111, 0.111, 0.268, 7, { ...p.scrapIron, axis: 'x' });
-  crane.addCylinder(...tip, 0.096, 0.096, 0.242, 7, { ...p.oiledSteel, axis: 'x' });
-  for (const s of sides) bar(crane, [s * 0.081, 0.424, 0.912], [s * 0.115, -0.251, 0.818], 0.029, p.sootIron);
-  crane.addBox(0, -0.252, 0.837, 0.424, 0.131, 0.157, p.hazardAmber);
-  caution(crane, p, 0, -0.252, 0.917, 0.363, 0.078, 4);
-  // Two tines suspended from the rotating yoke. The fork sweeps through the feed path.
-  for (const s of sides) {
+    // Hooked claws, two prongs each, that close under the load.
     const jaw = part('jaw' + hand(s), [s * 0.117, -0.25, 0.843], 'crane');
-    bar(jaw, [0, 0, 0], [s * 0.163, -0.126, 0.171], 0.083, p.oiledSteel, 0.096);
-    bar(jaw, [s * 0.163, -0.126, 0.171], [s * 0.129, -0.225, 0.269], 0.082, p.rustOrange);
-    tooth(jaw, [s * 0.128, -0.22, 0.248], [-s * 0.058, -0.253, 0.319], 0.099, 0.083, p.zinc);
+    for (const u of sides) {
+      const z = u * 0.06;
+      bar(jaw, [0, 0, z], [s * 0.2, -0.1, z + 0.12], 0.075, p.zinc, 0.09);
+      bar(jaw, [s * 0.2, -0.1, z + 0.12], [s * 0.17, -0.2, z + 0.19], 0.07, p.rustOrange);
+      spike(jaw, [s * 0.18, -0.18, z + 0.17], [-s * 0.02, -0.3, z + 0.23], 0.055, p.chalkStencil);
+    }
   }
+  patch(m, 0.02, 0.535, 0.66, 0.36, 0.16, p.zinc, 0.1);
   return g.finish('salvager', 0.92, [
     [0.151, 0.141, 1.225],
     [0.044, 0.768, 1.375],
