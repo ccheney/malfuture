@@ -7,11 +7,13 @@ import type { IronbloomPalette } from './palette.js';
 function radar(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const { body: b, part, finish } = site(ctx, p, 'radar', 3, 2);
   b.turn(0, 0.2, 0, 8, [
-    [0, 1.57, p.iron],
-    [0.89, 1.38, p.plate],
-    [1, 1.44, p.steel],
-    [1.05, 1.36, p.iron],
-    [1.05, 0, p.plate],
+    [0, 1.62, p.steel],
+    [0.2, 1.54, p.steel],
+    [0.72, 1.4, p.iron],
+    [0.76, 1.5, p.steel],
+    [0.86, 1.5, p.chalk],
+    [1.05, 1.24, p.red],
+    [1.05, 0, p.red],
   ]);
   b.door(0, 0.2, 1.39, 0.84, 0.85);
   for (const s of sides) {
@@ -25,7 +27,7 @@ function radar(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   for (let i = 0; i < 8; i++) {
     const a = ((i + 0.5) * TAU) / 8;
     b.addBox(Math.sin(a) * 1.53, 0.68, Math.cos(a) * 1.53, 0.16, 0.95, 0.27, { ...p.iron, rot: [-0.22, a, 0] });
-    b.addBox(Math.sin(a) * 1.55, 0.92, Math.cos(a) * 1.55, 0.093, 0.17, 0.13, p.lava);
+    b.addBox(Math.sin(a) * 1.55, 0.72, Math.cos(a) * 1.55, 0.093, 0.2, 0.13, p.lava);
   }
   const base = part('azimuthBase', [0, 1.25, 0]);
   base.turn(0, 0, 0, 10, [
@@ -35,7 +37,7 @@ function radar(ctx: BuildingBuilderContext, p: IronbloomPalette) {
     [0.27, 0, p.plate],
   ]);
   for (const s of sides) {
-    base.shell(0.39 * s, 0.26, 0, 0.45, 1.32, 0.87, p.plate, 0.095, 0.105);
+    base.shell(0.39 * s, 0.26, 0, 0.45, 1.32, 0.87, p.red, 0.095, 0.105);
     base.addPrism(s * 0.43, 1.57, 0, 8, 0.26, 0.26, 0.35, { ...p.bronze, axis: 'x' });
     base.addPrism(s * 0.6, 1.57, 0, 8, 0.14, 0.14, 0.13, { ...p.rim, axis: 'x' });
   }
@@ -45,15 +47,15 @@ function radar(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   bowl.turn(0, 0, 0, 16, [
     [-0.13, 0, p.iron],
     [-0.13, 0.37, p.steel],
-    [0.13, 0.52, p.iron],
-    [0.26, 1.08, p.plate],
-    [0.54, 1.73, p.iron],
-    [0.65, 1.82, p.bronze],
-    [0.72, 1.82, p.brass],
-    [0.72, 1.71, p.rim],
-    [0.5, 1.31, p.plate],
-    [0.31, 0.68, p.rim],
-    [0.27, 0.26, p.plate],
+    [0.13, 0.52, p.gold],
+    [0.26, 1.08, p.red],
+    [0.54, 1.73, p.red],
+    [0.63, 1.84, p.steel],
+    [0.74, 1.84, p.red],
+    [0.74, 1.7, p.red],
+    [0.5, 1.31, p.chalk],
+    [0.31, 0.68, p.chalk],
+    [0.27, 0.26, p.gold],
     [0.27, 0, p.seam],
   ]);
   for (let i = 0; i < 16; i++) {
@@ -90,7 +92,22 @@ function radar(ctx: BuildingBuilderContext, p: IronbloomPalette) {
 
 function tech(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const { body: b, part, finish } = site(ctx, p, 'tech', 4, 3);
-  b.shell(-0.33, 0.2, 0.29, 5.3, 1.07, 3.97, p.iron, 0.47, 0.09, p.plate);
+  b.courses(
+    -0.33,
+    0.2,
+    0.29,
+    5.3,
+    3.97,
+    0.47,
+    [
+      [0, 0.05, p.steel],
+      [0.22, 0, p.steel],
+      [0.9, -0.04, p.iron],
+      [0.93, 0.06, p.steel],
+      [1.07, 0.06, p.chalk],
+    ],
+    p.iron
+  );
   b.door(-0.33, 0.2, 2.23, 1.34, 0.87);
   b.ladder(0.76, 0.2, 2.34, 1.12);
   b.rail(-0.34, 1.27, 2.08, 4.33);
@@ -107,10 +124,10 @@ function tech(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const x = -0.33,
     z = 0.37;
   b.turn(x, 1.27, z, 12, [
-    [0, 1.53, p.steel],
-    [0.31, 1.33, p.iron],
-    [0.4, 1.22, p.red],
-    [0.4, 0.93, p.rim],
+    [0, 1.6, p.steel],
+    [0.24, 1.44, p.red],
+    [0.4, 1.3, p.red],
+    [0.4, 0.93, p.chalk],
     [0.28, 0.86, p.bronze],
     [0.28, 0, p.lava],
   ]);
@@ -127,11 +144,12 @@ function tech(ctx: BuildingBuilderContext, p: IronbloomPalette) {
       p.plate
     );
   b.turn(x, 3.54, z, 12, [
-    [0, 0.84, p.iron],
-    [0.15, 0.78, p.plate],
-    [0.22, 0.61, p.red],
-    [0.33, 0.52, p.steel],
-    [0.33, 0, p.iron],
+    [0, 0.8, p.steel],
+    [0.08, 0.92, p.steel],
+    [0.2, 0.92, p.chalk],
+    [0.5, 0.42, p.red],
+    [0.62, 0.3, p.gold],
+    [0.62, 0, p.gold],
   ]);
   const core = part('researchCore', [x, 2.49, z]);
   core.turn(0, 0, 0, 10, [
@@ -148,11 +166,11 @@ function tech(ctx: BuildingBuilderContext, p: IronbloomPalette) {
     const ring = part(inside ? 'innerRing' : 'ring', [x, inside ? 2.28 : 3.35, z]);
     ring.turn(0, 0, 0, 12, [
       [-0.21, r - 0.37, p.steel],
-      [-0.21, r - 0.07, p.iron],
-      [-0.11, r, p.steel],
-      [0.14, r, p.plate],
-      [0.19, r - 0.09, p.rim],
-      [0.19, r - 0.36, p.iron],
+      [-0.21, r - 0.07, p.steel],
+      [-0.13, r, p.steel],
+      [0.14, r, inside ? p.gold : p.red],
+      [0.19, r - 0.09, p.chalk],
+      [0.19, r - 0.36, inside ? p.gold : p.red],
       [0.06, r - 0.42, p.lava],
       [-0.21, r - 0.37, p.bronze],
     ]);
@@ -176,14 +194,14 @@ function pylon(ctx: BuildingBuilderContext, p: IronbloomPalette) {
       for (let i = 0; i < 6; i++) {
         const h = 0.2 + i * 0.67,
           k = h + 0.67;
-        b.line([s * width(h), h, v * width(h)], [s * width(k), k, v * width(k)], 0.045, p.plate);
+        b.line([s * width(h), h, v * width(h)], [s * width(k), k, v * width(k)], 0.06, i % 2 ? p.chalk : p.red);
         b.line([s * width(h), h, v * width(h)], [-s * width(k), k, v * width(k)], 0.027, p.iron);
         b.line([s * width(h), h, v * width(h)], [s * width(k), k, -v * width(k)], 0.027, p.iron);
       }
       b.addBox(s * 0.43, 0.29, v * 0.43, 0.17, 0.18, 0.17, p.steel);
     }
     b.shell(s * 0.66, 0.2, -0.43, 0.37, 0.62, 0.67, p.plate, 0.056);
-    b.addBox(s * 0.66, 0.86, -0.43, 0.26, 0.11, 0.47, p.red);
+    b.shell(s * 0.66, 0.82, -0.43, 0.42, 0.18, 0.72, p.red, 0.06, 0.07);
     b.pipe(
       [
         [s * 0.66, 0.9, -0.43],
@@ -199,7 +217,7 @@ function pylon(ctx: BuildingBuilderContext, p: IronbloomPalette) {
       for (let j = 0; j < 3; j++) b.addPrism(s * 0.81, h - 0.14 - j * 0.12, 0, 6, 0.089, 0.103, 0.069, p.hot);
     }
   }
-  for (const h of [2.9, 3.86]) b.addBox(0, h, 0, 1.74, 0.063, 0.13, p.iron);
+  for (const h of [2.9, 3.86]) b.addBox(0, h, 0, 1.78, 0.13, 0.2, p.red);
   const core = part('tetherCore', [0, 2.01, 0]);
   core.addPrism(0, 0, 0, 6, 0.055, 0.088, 1.45, p.lava);
   part('ring', [0, 3.41, 0]).hoop(0, 0, 0, 0.23, 0.068, 0.086, p.gold, 8);
@@ -208,97 +226,132 @@ function pylon(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   return finish();
 }
 
+// One battered storey of the furnace. Every face carries raked buttresses, lit slots and a red shoulder.
 function terrace(b: Foundry, y: number, w: number, h: number, level: number) {
   const p = b.p;
   const top = y + h;
-  b.shell(0, y, 0, w, h, w, p.iron, 0.24, 0.38, p.steel);
-  b.shell(0, top - 0.11, 0, w - 0.41, 0.21, w - 0.41, p.plate, 0.31, 0, p.plate);
+  b.courses(
+    0,
+    y,
+    0,
+    w,
+    w,
+    0.5,
+    [
+      [0, 0, p.steel],
+      [0.3, -0.06, p.steel],
+      [h * 0.66, -0.2, p.iron],
+      [h * 0.68, -0.06, p.steel],
+      [h * 0.76, -0.06, p.chalk],
+      [h, -0.44, p.red],
+    ],
+    p.iron
+  );
   for (let i = 0; i < 4; i++) {
     const face = new Foundry(p);
     const z = w / 2;
     for (const s of sides) {
-      face.addBox(s * w * 0.29, y + h * 0.49, z - 0.05, 0.45, h * 1.025, 0.59, { ...p.plate, rot: [-0.2, 0, 0] });
-      face.shell(s * w * 0.29, y, z + 0.16, 0.55, 0.47, 0.53, p.steel, 0.061, 0.05);
-      if (level < 2) face.addBox(s * (z - 0.62), y + 0.69, z - 0.11, 0.18, 0.64, 0.16, p.lava);
+      const x = s * w * 0.29;
+      face.profile(
+        x - 0.24,
+        x + 0.24,
+        [
+          [z - 0.6, y],
+          [z + (level ? 0.12 : 0.32), y],
+          [z + (level ? 0.06 : 0.22), y + h * 0.4],
+          [z - 0.32, top + 0.16],
+          [z - 0.6, top + 0.16],
+        ],
+        [p.steel, p.steel, p.red, p.chalk, p.steel],
+        p.steel
+      );
+      face.addBox(s * (z - 0.78), y + h * 0.36, z - 0.1, 0.24, h * 0.36, 0.12, p.lava);
     }
-    if (level === 0) face.door(0, y, z, 1.41, 1.33);
-    else {
-      for (const x of [-0.44, 0, 0.44])
-        face.addBox(x, y + 0.63, z - 0.08, 0.21, 0.88, 0.26, { ...p.hot, rot: [-0.18, 0, 0] });
-    }
-    face.addBox(0, y + h * 0.75, z - 0.27, 1.12, 0.42, 0.15, p.steel);
-    for (let j = -1; j <= 1; j++) face.panel(0, y + h * 0.75 + j * 0.1, z - 0.18, 0.92, 0.047, p.plate);
-    if (level < 2) {
-      face.rail(0, top + 0.1, z - 0.43, w - 1.45);
-      face.grille(0, top + 0.1, z - 0.81, w * 0.29, 0.38);
-      for (const s of sides) face.paint(s * w * 0.298, top + 0.11, z - 0.69, 0.45, 0.13, p.red);
-    }
+    if (level === 0) {
+      face.door(0, y, z - 0.02, 1.7, 1.3);
+      face.caution(0, y, z + 0.34, 2, 0.4, 7);
+    } else for (const x of [-0.4, 0, 0.4]) face.addBox(x, y + h * 0.36, z - 0.1, 0.24, h * 0.42, 0.12, p.hot);
+    if (level < 2) face.rail(0, top, z - 0.62, w * 0.42);
     b.merge(face, 0, 0, 0, 0, (i * Math.PI) / 2);
-  }
-  if (level < 2) {
-    for (let i = 0; i < 11; i++)
-      b.addBox(w * 0.39 - i * 0.234, y + 0.12 + (h * i) / 11, w * 0.5 + 0.35, 0.29, 0.19, 0.67, p.plate);
-    b.line([w * 0.39, y + 0.051, w * 0.5 + 0.36], [w * 0.39 - 2.34, top - 0.157, w * 0.5 + 0.36], 0.138, p.iron);
-    for (let i = 0; i < 3; i++)
-      b.addBox(w * 0.39 - 1.17 * i, y + 0.19 + (h * i) / 2, w * 0.5 + 0.68, 0.039, 0.42, 0.039, p.brass);
-    b.line([w * 0.39, y + 0.36, w * 0.5 + 0.69], [w * 0.39 - 2.34, top + 0.27, w * 0.5 + 0.69], 0.054, p.brass);
   }
 }
 
-function wonder(ctx: BuildingBuilderContext, p: IronbloomPalette) {
-  const { body: b, part, finish } = site(ctx, p, 'wonder', 5, 5);
-  terrace(b, 0.2, 8.14, 2.04, 0);
-  const two = part('tier2');
-  terrace(two, 2.34, 5.54, 2.04, 1);
-  const three = part('tier3');
-  terrace(three, 4.48, 3.27, 2.11, 2);
-  for (const s of sides) {
-    b.tower(3.15 * s, 2.34, -2.68 * s, 0.37, 1.88, 4);
-    const crane = new Foundry(p);
-    crane.jib(0, 0, 0, 1.83, 1.01);
-    b.merge(crane, 3.15 * s, 4.31, -2.68 * s, 0, s * Math.PI * 0.5);
-  }
-  for (const stage of [1, 2]) {
-    const y = stage === 1 ? 2.34 : 4.48;
-    const deck = part(stage === 1 ? 'onlyTier1' : 'onlyTier2');
-    const r = stage === 1 ? 2.26 : 1.67;
-    deck.turn(0, y, 0, 12, [
-      [0, r, p.iron],
-      [0.34, r * 0.95, p.plate],
-      [0.37, r * 0.81, p.seam],
-      [0.22, r * 0.74, p.rust],
-      [0.22, 0, p.lava],
-    ]);
-    const flywheel = part('driveRotor' + stage, [0, y + 0.44, 0]);
-    for (let i = 0; i < 3; i++)
-      flywheel.addBox(0, 0, 0, 0.19, 0.16, r * 1.76, { ...p.iron, rot: [0, (i * Math.PI) / 3, 0] });
-    flywheel.addPrism(0, 0.09, 0, 8, 0.28, 0.36, 0.25, p.gold);
-  }
-  three.turn(0, 6.69, 0, 12, [
-    [0, 1.21, p.iron],
-    [0.31, 1.12, p.steel],
-    [0.68, 1, p.lava],
-    [0.79, 0.99, p.red],
-    [0.88, 1.04, p.plate],
-    [0.88, 0.76, p.rim],
-    [0.67, 0.72, p.lava],
-    [0.67, 0, p.hot],
+// Open blast-furnace throat: a flared cauldron held by claws. It crowns whichever stage is finished.
+function throat(b: Foundry, y: number, r: number, h: number) {
+  const p = b.p;
+  b.turn(0, y, 0, 14, [
+    [0, r * 1.06, p.steel],
+    [h * 0.12, r, p.gold],
+    [h * 0.16, r * 0.82, p.steel],
+    [h * 0.42, r * 0.76, p.lava],
+    [h * 0.46, r * 0.86, p.steel],
+    [h * 0.9, r * 1.02, p.red],
+    [h, r * 1.06, p.chalk],
+    [h, r * 0.86, p.chalk],
+    [h * 0.8, r * 0.72, p.lava],
+    [h * 0.8, 0, p.hot],
   ]);
   for (let i = 0; i < 8; i++) {
-    const a = (i * TAU) / 8;
-    three.addBox(Math.sin(a) * 1.1, 7.22, Math.cos(a) * 1.1, 0.18, 1.14, 0.214, { ...p.plate, rot: [-0.21, a, 0] });
+    const claw = new Foundry(p);
+    claw.profile(
+      -r * 0.085,
+      r * 0.085,
+      [
+        [r * 0.72, 0],
+        [r * 1.24, 0],
+        [r * 1.3, h * 0.6],
+        [r * 1.16, h * 1.24],
+        [r * 0.94, h * 1.42],
+        [r * 1.02, h * 1.02],
+        [r * 1.04, h * 0.62],
+      ],
+      [p.steel, p.steel, p.steel, p.gold, p.gold, p.steel, p.steel],
+      p.plate
+    );
+    b.merge(claw, 0, y, 0, 0, ((i + 0.5) * TAU) / 8);
   }
+}
+
+// 05. Monolith of Labor. Each stage lifts the furnace another storey and relights its crown.
+function wonder(ctx: BuildingBuilderContext, p: IronbloomPalette) {
+  const { body: b, part, finish } = site(ctx, p, 'wonder', 5, 5);
+  terrace(b, 0.2, 8.5, 2.04, 0);
+  const two = part('tier2');
+  terrace(two, 2.24, 5.7, 2.04, 1);
+  const three = part('tier3');
+  terrace(three, 4.28, 3.6, 2.3, 2);
+  for (const s of sides) {
+    // Corner flues on one diagonal, slewing cranes on the other.
+    b.chimney(3.12 * s, 2.24, 3.12 * s * -1, 0.52, 2.5);
+    b.shell(3.1 * s, 2.24, 3.1 * s, 0.9, 0.3, 0.9, p.red, 0.16, 0.08, p.steel);
+    b.tower(3.1 * s, 2.5, 3.1 * s, 0.44, 1.5, 3);
+    const crane = new Foundry(p);
+    crane.jib(0, 0, 0, 1.75, 1.05);
+    b.merge(crane, 3.1 * s, 4.2, 3.1 * s, 0, s > 0 ? Math.PI / 2 : -Math.PI / 2);
+  }
+  for (const stage of [1, 2]) {
+    const y = stage === 1 ? 2.24 : 4.28;
+    const r = stage === 1 ? 1.95 : 1.35,
+      h = stage === 1 ? 1.7 : 1.3;
+    throat(part(stage === 1 ? 'onlyTier1' : 'onlyTier2'), y, r, h);
+    // Skimmer arms sweep the melt.
+    const skimmer = part('driveRotor' + stage, [0, y + h * 0.8 + 0.1, 0]);
+    for (let i = 0; i < 2; i++)
+      skimmer.addBox(0, 0, 0, 0.2, 0.14, r * 1.36, { ...p.steel, rot: [0, (i * Math.PI) / 2, 0] });
+    skimmer.addPrism(0, 0.1, 0, 8, 0.26, 0.4, 0.3, p.gold);
+  }
+  throat(three, 6.58, 0.98, 1.15);
   const crown = part('crownRing', [0, 7.54, 0], null, 3);
-  crown.hoop(0, 0, 0, 0.74, 0.131, 0.18, p.bronze);
-  for (const s of sides) crown.addBox(0.71 * s, 0, 0, 0.16, 0.22, 0.28, p.hot);
+  crown.hoop(0, 0, 0, 0.62, 0.131, 0.18, p.gold);
+  for (const s of sides) crown.addBox(0.6 * s, 0, 0, 0.16, 0.22, 0.28, p.hot);
   const fire = part('apexCore', [0, 7.46, 0], null, 3);
   fire.turn(0, 0, 0, 8, [
     [-0.22, 0.32, p.hot],
-    [0.13, 0.54, p.hot],
+    [0.13, 0.5, p.hot],
     [0.38, 0.28, p.pulse],
     [0.74, 0, p.lava],
   ]);
-  return finish([[0, 7.59, 0, 3]]);
+  return finish([[0, 7.5, 0, 3]]);
 }
 
 // Low sockets cap all four mask directions. The gate's sockets end at its
@@ -320,48 +373,143 @@ function wall(ctx: BuildingBuilderContext, p: IronbloomPalette, id: 'wall' | 'wa
     }
     const depth = gate ? 0.36 : 0.69;
     const z = 1.012 - depth * 0.5;
-    joint.addBox(0, 0.37, z, 0.69, 0.35, depth, p.iron);
-    joint.addBox(0, 0.85, z, 0.46, 0.69, depth, p.plate);
-    joint.addBox(0, 1.21, z, 0.54, 0.13, depth, p.steel);
-    joint.addBox(0, 1.29, z, 0.28, 0.047, depth, p.red);
+    // Battered cross-section shared with the blocks, so a run of wall reads as one rampart.
+    joint.section(
+      z - depth / 2,
+      z + depth / 2,
+      [
+        [-0.42, 0.2],
+        [0.42, 0.2],
+        [0.36, 0.52],
+        [0.29, 1.06],
+        [0.38, 1.1],
+        [0.38, 1.24],
+        [0.22, 1.4],
+        [-0.22, 1.4],
+        [-0.38, 1.24],
+        [-0.38, 1.1],
+        [-0.29, 1.06],
+        [-0.36, 0.52],
+      ],
+      [p.steel, p.steel, p.plate, p.steel, p.chalk, p.red, p.red, p.red, p.chalk, p.steel, p.plate, p.steel],
+      p.iron
+    );
     part(name).merge(joint, 0, 0, 0, 0, i * Math.PI * 0.5);
   }
   if (id === 'wall') {
-    b.shell(0, 0.2, 0, 1.69, 1.16, 0.71, p.plate, 0.09, 0.08);
-    for (const x of [-0.68, 0, 0.68]) {
-      b.addBox(x, 0.78, 0, 0.14, 1.18, 0.83, p.iron);
-      b.shell(x, 0.2, 0.39, 0.19, 0.41, 0.32, p.steel, 0.04, 0.038);
-      b.panel(x, 1.2, 0.423, 0.075, 0.144, p.lava);
-      two.addBox(x, 1.31, 0.38, 0.135, 1.68, 0.22, { ...p.plate, rot: [-0.16, 0, 0] });
-    }
-    one.addBox(0, 1.41, 0, 1.84, 0.15, 0.83, p.iron);
-    one.addBox(0, 1.5, 0, 0.73, 0.047, 0.26, p.red);
-    two.shell(0, 1.36, 0, 1.56, 0.72, 0.54, p.iron, 0.047, -0.08);
-    two.addBox(0, 2.08, 0, 1.83, 0.16, 0.92, p.steel);
+    // A squat bollard of armour: striped foot, raked faces and a heavy lacquered cap.
+    b.courses(
+      0,
+      0.2,
+      0,
+      1.62,
+      1.2,
+      0.26,
+      [
+        [0, 0.08, p.steel],
+        [0.26, 0.04, p.steel],
+        [0.3, -0.02, p.gold],
+        [0.44, -0.03, p.gold],
+        [1.1, -0.12, p.plate],
+        [1.14, 0.06, p.steel],
+        [1.3, 0.06, p.chalk],
+      ],
+      p.steel
+    );
     for (const s of sides) {
-      two.rail(0, 2.16, s * 0.37, 1.64);
-      two.panel(0.34 * s, 1.76, 0.36, 0.34, 0.1, p.black);
-      three.shell(0.76 * s, 2.14, 0, 0.32, 0.49, 0.94, p.plate, 0.061);
-      three.addPrism(0.76 * s, 2.71, 0.26, 8, 0.113, 0.119, 0.27, { ...p.steel, axis: 'z' });
-      three.addPrism(0.76 * s, 2.71, 0.411, 8, 0.079, 0.075, 0.07, { ...p.hot, axis: 'z' });
-
-      for (let i = 0; i < 12; i++) {
-        const y = i % 2 === 0 ? 0.058 : -0.058;
-        three.line([-0.66 + i * 0.11, 2.58 + y, s * 0.32], [-0.55 + i * 0.11, 2.58 - y, s * 0.32], 0.025, p.running);
-      }
+      for (const x of [-0.42, 0.42])
+        b.profile(
+          x - 0.12,
+          x + 0.12,
+          [
+            [s * 0.4, 0.2],
+            [s * 0.84, 0.2],
+            [s * 0.8, 0.62],
+            [s * 0.56, 1.32],
+            [s * 0.4, 1.32],
+          ],
+          [p.steel, p.steel, p.red, p.steel, p.steel],
+          p.steel
+        );
+      b.window(0, 0.98, s * 0.53, 0.34, 0.12, 1, p.lava);
     }
-    const access = new Foundry(p);
-    access.ladder(0, 0.2, 0.85, 1.94);
-    two.merge(access, 0, 0, 0, 0, -Math.PI / 2);
-    three.addBox(0, 2.31, 0, 1.62, 0.29, 0.74, p.iron);
-    three.addBox(0, 2.46, 0, 1.56, 0.086, 0.47, p.red);
+    one.courses(
+      0,
+      1.5,
+      0,
+      1.62,
+      1.2,
+      0.26,
+      [
+        [0, 0.06, p.chalk],
+        [0.26, -0.2, p.red],
+      ],
+      p.red
+    );
+    one.cog(0, 1.76, 0, 0.3);
+    // The second course widens into a covered fighting gallery.
+    two.courses(
+      0,
+      1.5,
+      0,
+      1.5,
+      1.02,
+      0.2,
+      [
+        [0, 0, p.steel],
+        [0.44, -0.06, p.iron],
+        [0.56, 0.12, p.steel],
+        [0.72, 0.12, p.chalk],
+      ],
+      p.steel
+    );
+    for (const s of sides) {
+      two.window(0, 1.74, s * 0.47, 1.0, 0.14, 3, p.hot);
+      two.rail(0, 2.22, s * 0.52, 1.3);
+      three.shell(0.62 * s, 2.2, 0, 0.46, 0.52, 1.2, p.red, 0.1, 0.08, p.chalk);
+      three.addPrism(0.62 * s, 2.86, 0.2, 8, 0.17, 0.19, 0.4, { ...p.steel, axis: 'z' });
+      three.addPrism(0.62 * s, 2.86, 0.42, 8, 0.13, 0.13, 0.06, { ...p.hot, axis: 'z' });
+    }
+    three.courses(
+      0,
+      2.2,
+      0,
+      0.8,
+      0.9,
+      0.12,
+      [
+        [0, 0, p.steel],
+        [0.2, 0, p.iron],
+        [0.22, 0.06, p.gold],
+        [0.36, 0, p.red],
+      ],
+      p.red
+    );
+    for (const s of sides) three.line([-0.5, 2.64, s * 0.3], [0.5, 2.64, s * 0.3], 0.06, p.running);
   } else if (gate) {
     for (const s of sides) {
       const x = 0.734 * s;
-      b.shell(x, 0.2, 0, 0.41, 1.53, 0.77, p.plate, 0.065, 0.041);
-      b.addBox(x, 1.13, 0.38, 0.091, 0.56, 0.082, p.lava);
-      b.tower(x, 1.73, 0, 0.156, 0.57, 2, p.brass);
-      b.addBox(x, 2.34, 0, 0.37, 0.28, 0.44, p.gold);
+      b.courses(
+        x,
+        0.2,
+        0,
+        0.41,
+        0.86,
+        0.08,
+        [
+          [0, 0.05, p.steel],
+          [0.3, 0.03, p.gold],
+          [0.34, -0.01, p.steel],
+          [1.3, -0.04, p.iron],
+          [1.33, 0.06, p.steel],
+          [1.46, 0.06, p.chalk],
+          [1.62, -0.05, p.red],
+        ],
+        p.red
+      );
+      b.addBox(x, 1.04, 0.42, 0.12, 0.6, 0.08, p.lava);
+      b.tower(x, 1.8, 0, 0.2, 0.46, 2, p.brass);
+      b.addBeveledBox(x, 2.34, 0, 0.42, 0.34, 0.56, 0.06, p.red);
       const door = part(s < 0 ? 'gateDoorL' : 'gateDoorR', [0, 0.2, 0]);
       door.leaf(0.279 * s, 0, 0, 0.55, 1.43, s);
       door.addBox(0.28 * s, 1.41, 0.05, 0.48, 0.083, 0.077, p.hot);
@@ -369,38 +517,56 @@ function wall(ctx: BuildingBuilderContext, p: IronbloomPalette, id: 'wall' | 'wa
       two.addBox(x, 0.83, 0.39, 0.21, 1.24, 0.24, { ...p.iron, rot: [-0.18, 0, 0] });
       three.addBox(x, 2.54, 0, 0.16, 0.157, 0.16, p.pilot);
     }
-    for (const k of sides) b.addBox(0, 2.32 + k * 0.11, 0, 1.44, 0.059, 0.16, p.brass);
+    for (const k of sides) b.addBox(0, 2.32 + k * 0.12, 0, 1.3, 0.08, 0.26, p.gold);
     for (let i = 0; i < 7; i++)
       b.addBox(i * 0.17 - 0.51, 2.32, 0, 0.046, 0.28, 0.063, { ...p.bronze, rot: [0, 0, i % 2 ? 0.68 : -0.68] });
     two.addBox(0, 1.76, 0, 1.61, 0.15, 0.25, p.iron);
     three.addBox(0, 2.31, 0, 1.35, 0.11, 0.081, p.running);
   } else {
-    b.shell(0, 0.2, 0, 1.59, 1.33, 1.59, p.plate, 0.42, 0.11);
+    b.courses(
+      0,
+      0.2,
+      0,
+      1.62,
+      1.62,
+      0.42,
+      [
+        [0, 0.06, p.steel],
+        [0.28, 0.02, p.steel],
+        [0.94, -0.12, p.plate],
+        [0.98, 0.04, p.steel],
+        [1.12, 0.04, p.chalk],
+        [1.33, -0.16, p.red],
+      ],
+      p.steel
+    );
     for (const s of sides) {
-      b.addBox(0.65 * s, 1.03, 0, 0.31, 0.76, 1.51, p.iron);
-      b.shell(s * 0.47, 0.2, 0.62, 0.23, 0.77, 0.48, p.iron, 0.044, 0.052);
-      two.addBox(0.67 * s, 1.49, 0, 0.29, 0.25, 1.58, p.red);
-      three.addBox(0.67 * s, 1.58, 0.72, 0.22, 0.16, 0.15, p.hot);
+      b.shell(s * 0.47, 0.2, 0.68, 0.25, 0.86, 0.42, p.steel, 0.044, 0.052);
+      two.addBeveledBox(0.7 * s, 1.44, 0, 0.2, 0.2, 1.1, 0.04, p.gold);
+      three.addBox(0.7 * s, 1.44, 0.56, 0.14, 0.14, 0.08, p.hot);
     }
-    b.window(0, 0.91, 0.743, 0.13, 0.42, 1);
+    b.window(0, 0.76, 0.73, 0.2, 0.42, 1);
     one.addPrism(0, 1.51, 0, 8, 0.72, 0.77, 0.14, p.iron);
     two.addPrism(0, 1.52, 0, 8, 0.74, 0.78, 0.16, p.bronze);
     three.hoop(0, 1.53, 0, 0.74, 0.093, 0.09, p.lava, 8);
     const turret = part('turret', [0, 1.56, 0]);
     turret.turn(0, 0, 0, 8, [
-      [0, 0.62, p.iron],
-      [0.16, 0.68, p.plate],
-      [0.24, 0.61, p.steel],
-      [0.43, 0.61, p.black],
-      [0.48, 0.69, p.plate],
-      [0.63, 0.56, p.plate],
-      [0.63, 0, p.iron],
+      [0, 0.62, p.steel],
+      [0.14, 0.72, p.gold],
+      [0.24, 0.62, p.steel],
+      [0.44, 0.62, p.seam],
+      [0.5, 0.76, p.chalk],
+      [0.72, 0.5, p.red],
+      [0.72, 0, p.red],
     ]);
-    turret.addBox(0, 0.67, -0.11, 0.43, 0.062, 0.23, p.red);
-    for (const x of [-0.28, 0.23]) turret.addPrism(x, 0.87, -0.12, 5, 0.019, 0.039, x < 0 ? 0.78 : 0.57, p.steel);
+    turret.cog(0, 0.72, -0.05, 0.3);
+    turret.addPrism(-0.4, 0.95, -0.3, 5, 0.019, 0.039, 0.7, p.steel);
     const tip = part('barrel', [0, 0.34, 0.36], 'turret');
-    tip.addBox(0, 0, 0.25, 0.247, 0.189, 0.56, p.steel);
-    tip.addPrism(0, 0, 0.53, 6, 0.062, 0.093, 0.34, { ...p.plate, axis: 'z' });
+    tip.addBeveledBox(0, 0, 0.2, 0.34, 0.26, 0.6, 0.05, p.steel);
+    for (const s of sides) {
+      tip.addPrism(s * 0.09, 0, 0.64, 6, 0.06, 0.07, 0.56, { ...p.plate, axis: 'z' });
+      tip.addPrism(s * 0.09, 0, 0.92, 6, 0.085, 0.085, 0.14, { ...p.gold, axis: 'z' });
+    }
   }
   return finish();
 }

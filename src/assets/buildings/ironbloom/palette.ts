@@ -10,11 +10,11 @@ function metal(hex: string, specHatch = 0.45, emissive = 0): MaterialDef {
 // Reserve team masks for lacquered armor, gantry flanges and safety markings.
 export function createIronbloomPalette(M: MaterialMap) {
   return {
-    pad: metal('#88898a', 0.04),
-    iron: metal('#5e6672', 0.45, 0.075),
-    plate: metal('#77818c', 0.45, 0.075),
-    rim: metal('#a4a9aa', 0.7),
-    steel: metal('#39414e', 0.45, 0.06),
+    pad: metal('#7b7678', 0.04),
+    iron: metal('#566480', 0.45, 0.075),
+    plate: metal('#7f8fa8', 0.45, 0.075),
+    rim: metal('#aab4be', 0.7),
+    steel: metal('#3a4459', 0.45, 0.06),
     seam: metal('#232731'),
     black: M.recess,
     bronze: metal('#a06a34'),
