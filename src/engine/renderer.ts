@@ -8,6 +8,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, Mat4, Vec3 } from './math.js';
+import { drainMeshEdges } from './meshEdges.js';
 import { PALETTE } from '../assets/palette.js';
 import { BUILDINGS, UNITS } from '../game/config.js';
 import { createCrystalStream } from '../game/sim/crystalInstances.js';
@@ -1474,6 +1475,7 @@ export class ComicRenderer {
     if (this._contextLost || !this._shadersReady || !this.programs?.composite) {
       return;
     }
+    drainMeshEdges(this.gl);
     this._stats.drawCalls = 0;
     this._stats.triangles = 0;
     this._stats.fxVertices = 0;

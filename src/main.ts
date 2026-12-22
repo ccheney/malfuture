@@ -570,7 +570,7 @@ async function main(): Promise<void> {
   gameCanvas.height = Math.max(1, Math.round((gameCanvas.clientHeight || window.innerHeight) * initDpr));
 
   const uploadMeshWithBounds = (glCtx: WebGL2RenderingContext, cpuMesh: CpuMeshInput): UploadedMeshLike => {
-    const uploaded: UploadedMeshLike = uploadMesh(glCtx, cpuMesh);
+    const uploaded: UploadedMeshLike = uploadMesh(glCtx, cpuMesh, { edges: true });
     const verts = cpuMesh?.vertices;
     if (verts && verts.length >= 14) {
       const bounds = computeVertexBounds(verts, 14);

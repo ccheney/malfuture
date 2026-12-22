@@ -77,6 +77,8 @@ async function main() {
     await cdp.send('Page.navigate', { url: `${opts.url ?? server.url}/tools/model-lineup.html` });
     const deadline = Date.now() + 90_000;
     while (!(await cdp.eval('typeof window.lineup === "function"').catch(() => false))) {
+      const failure = await cdp.eval('window.lineupError').catch(() => null);
+      if (failure) throw new Error(failure);
       if (Date.now() > deadline) throw new Error('The lineup page did not load.');
       await new Promise((r) => setTimeout(r, 200));
     }
@@ -89,6 +91,7 @@ async function main() {
       })()`);
       await fs.writeFile(path.join(opts.out, name + '.png'), Buffer.from(result.url.split(',')[1], 'base64'));
       console.log(name, result.types.length, result.missing.length ? 'missing ' + result.missing.join(' ') : '');
+      if (result.triangles) console.log('  triangles', JSON.stringify(result.triangles));
     }
   } finally {
     await cleanupSessionResources(session, server);
