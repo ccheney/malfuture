@@ -536,20 +536,27 @@ function buildSleeper(ctx: Context, P: Paint) {
     decal(lid, 0, 0.063, 0.59 + s * 0.47, 0.09, 0.23, P.gold);
     decal(lid, s * 0.47, 0.063, 0.59, 0.23, 0.09, P.gold);
   }
+  // Folded away it is a paving slab. Raised, a pearl dome turns on a gold collar.
   const pop = part('popTurret', [0, 0.15, 0]);
-  lathe(pop, 0, 0, 6, [
+  lathe(pop, 0, 0, 12, [
     [0, 0.483],
-    [0.43, 0.397, P.gold],
-    [0.52, 0.32, P.factionPanel],
-    [1.16, 0.29, P.solarisSoft],
-    [1.29, 0.34, P.gold],
-    [1.32, 0.24, P.navyDeep],
+    [0.1, 0.44, P.gold],
+    [0.2, 0.25, P.navySlate],
+    [0.58, 0.23, P.navyDeep],
+    [0.66, 0.42, P.gold],
+    [0.74, 0.47, P.gold],
+    [0.96, 0.49, P.pearl],
+    [1.14, 0.41, P.factionPanel],
+    [1.26, 0.26, P.factionPanel],
+    [1.32, 0.13, P.gold],
   ]);
+  pop.addBox(0, 0.94, 0.4, 0.2, 0.15, 0.2, P.solarisGlow);
   for (const s of sides) {
-    pop.addBox(s * 0.21, 0.84, 0, 0.11, 0.69, 0.33, P.gold);
-    const barrel = part(s < 0 ? 'barrelL' : 'barrelR', [s * 0.135, 1, 0.23], 'popTurret');
-    barrel.addCylinder(0, 0, 0.13, 0.08, 0.102, 0.39, 6, { ...P.navySlate, axis: 'z' });
-    barrel.addCylinder(0, 0, 0.34, 0.053, 0.06, 0.054, 6, { ...P.solarisGlow, axis: 'z' });
+    pop.addBox(s * 0.46, 0.91, 0, 0.13, 0.3, 0.42, P.gold);
+    const barrel = part(s < 0 ? 'barrelL' : 'barrelR', [s * 0.25, 0.92, 0.33], 'popTurret');
+    barrel.addCylinder(0, 0, 0.13, 0.085, 0.115, 0.42, 8, { ...P.navySlate, axis: 'z' });
+    barrel.addCylinder(0, 0, 0.36, 0.12, 0.12, 0.1, 8, { ...P.gold, axis: 'z' });
+    barrel.addCylinder(0, 0, 0.42, 0.075, 0.075, 0.04, 8, { ...P.solarisGlow, axis: 'z' });
   }
   return finish();
 }
