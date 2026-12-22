@@ -46,14 +46,14 @@ vec3 gradeGround(vec3 color, float sol) {
 }
 
 // The ground never competes with roofs and hulls. Tones above the knee crowd together below `ceiling`
-// and lose a little colour, so pale sand and stone keep their steps without glowing in full sun.
+// and gain colour instead, so pale sand and stone turn rich in full sun where they would have glowed.
 vec3 calmGround(vec3 color, float ceiling) {
   float value = dot(color, vec3(0.2126, 0.7152, 0.0722));
   float knee = ceiling * 0.56;
   float over = max(value - knee, 0.0);
   float room = ceiling - knee;
   float calm = min(value, knee) + room * (1.0 - exp(-over / room));
-  return mix(color * (calm / max(value, 0.001)), vec3(calm), 0.20 * smoothstep(0.0, room, over));
+  return max(vec3(0.0), mix(vec3(calm), color * (calm / max(value, 0.001)), 1.10 + 0.16 * smoothstep(0.0, room, over)));
 }
 
 // Open earth. Two chiselled region maps give three flat tones, with an ink contour that swells and
@@ -66,8 +66,8 @@ vec3 inkSoil(vec3 ground, vec4 region, vec4 art, float hollow, float deposit, fl
   float dust = smoothstep(-px, px, deposit) * (1.0 - low * 0.55);
   vec3 pigment = mix(ground, uGroundCover.rgb, 0.48);
   vec3 color = mix(ground, pigment, dust);
-  color *= mix(vec3(1.0), vec3(0.80, 0.79, 0.86), low);
-  color *= mix(vec3(1.0), vec3(0.86, 0.86, 0.90), deep);
+  color *= mix(vec3(1.0), vec3(0.70, 0.67, 0.82), low);
+  color *= mix(vec3(1.0), vec3(0.84, 0.83, 0.92), deep);
   color *= 1.0 + (art.a - 0.5) * 0.92;
   // The lit lip sits on the high side of the contour.
   float lip = smoothstep(-0.62 - px, -0.42, hollow) * (1.0 - low) * smoothstep(0.42, 0.58, 1.0 - press);
@@ -150,7 +150,8 @@ vec3 rockSurface(vec3 pos, vec3 normal, vec3 stone, float lip, vec3 dx, vec3 dy,
     vec4 coat = textureGrad(uTerrainDetail, vec3(pos.xz / COAT_SPAN, INK_REGIONS), dx.xz / COAT_SPAN, dy.xz / COAT_SPAN);
     float worn = (coat.r - 0.5) * REGION_REACH * (COAT_SPAN / REGION_SPAN);
     float nib = 0.09 * coat.a;
-    color *= mix(vec3(1.0), vec3(0.80, 0.82, 0.89), smoothstep(-px * 0.5, px * 0.5, worn));
+    float stained = smoothstep(-px * 0.5, px * 0.5, worn);
+    color = mix(color, color * 0.42 + uGroundCover.rgb * vec3(0.52, 0.46, 0.44), stained * 0.78);
     color = mix(color, ink, 0.55 * (1.0 - smoothstep(nib, nib + px, abs(worn))));
   }
   color = calmGround(color, 0.48);
