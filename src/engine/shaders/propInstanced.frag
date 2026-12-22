@@ -143,7 +143,9 @@ void main() {
 
       // Street-level ground lobby windows slightly warmer/busier
       float lobbyBonus = vLocalPos.y < 0.85 ? 0.18 : 0.0;
-      float occThresh = clamp(mix(0.36, 0.70, uWeatherNight) + lobbyBonus, 0.0, 0.90);
+      // Whole floors sit dark between busy ones, so a tower reads as stacked storeys and not as static.
+      float floorHash = fract(sin(cell.y * 71.7 + vSeed * 9.1) * 9631.7);
+      float occThresh = clamp(mix(0.30, 0.50, uWeatherNight) * (floorHash < 0.34 ? 0.24 : 1.18) + lobbyBonus, 0.0, 0.90);
 
       // Subtle slow room-switch toggle on only ~4% of occupied rooms (zero strobe); dead props stay dark
       float isToggleRoom = step(0.955, fract(cellHash * 17.3));
@@ -152,9 +154,9 @@ void main() {
 
       // Realistic cyberpunk interior tones + ~22% district neon accent rooms
       // On Solarpunk maps, warm stained-glass amber/parchment & serene aquamarine conservatory windows
-      vec3 warmGold = uSolarpunkMode > 0.5 ? vec3(0.94, 0.77, 0.42) : vec3(1.00, 0.76, 0.38);
-      vec3 warmIvory = uSolarpunkMode > 0.5 ? vec3(0.96, 0.91, 0.80) : vec3(1.00, 0.91, 0.76);
-      vec3 coolFluoro = uSolarpunkMode > 0.5 ? vec3(0.36, 0.79, 0.72) : vec3(0.74, 0.94, 1.00);
+      vec3 warmGold = uSolarpunkMode > 0.5 ? vec3(0.94, 0.77, 0.42) : vec3(1.00, 0.68, 0.27);
+      vec3 warmIvory = uSolarpunkMode > 0.5 ? vec3(0.96, 0.91, 0.80) : vec3(1.00, 0.83, 0.55);
+      vec3 coolFluoro = uSolarpunkMode > 0.5 ? vec3(0.36, 0.79, 0.72) : vec3(0.50, 0.86, 1.00);
       vec3 roomCol = colorHash < 0.38
         ? warmGold
         : colorHash < 0.64
@@ -172,7 +174,7 @@ void main() {
           : (uInkColor * 1.15 + vec3(0.04, 0.07, 0.11)));
       baseColor = mix(darkGlass, roomCol * paneGrad, isLit);
       windowMask = isLit;
-      float wInt = (uSolarpunkMode > 0.5 ? mix(0.20, 1.05, uWeatherNight) : mix(0.45, 1.18, uWeatherNight))
+      float wInt = (uSolarpunkMode > 0.5 ? mix(0.20, 1.05, uWeatherNight) : mix(0.45, 1.05, uWeatherNight))
         * (0.85 + 0.30 * fract(cellHash * 3.9));
       windowGlow = isDead ? vec3(0.0) : roomCol * paneGrad * (isLit * wInt);
     }
