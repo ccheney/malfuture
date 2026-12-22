@@ -193,38 +193,41 @@ function solaris(make: Forge) {
     turret,
     0,
     [
-      [-0.46, 0.18, -0.04, 0.02, 0.11, 0.15],
-      [-0.08, 0.3, -0.04, 0.04, 0.22, 0.29],
-      [0.33, 0.24, -0.04, 0.03, 0.16, 0.21],
+      [-0.52, 0.24, -0.04, 0.04, 0.16, 0.2],
+      [-0.2, 0.4, -0.04, 0.06, 0.27, 0.34],
+      [0.1, 0.36, -0.04, 0.05, 0.23, 0.3],
+      [0.35, 0.22, -0.04, 0.03, 0.15, 0.19],
     ],
-    yacht(P, P.factionPanel),
-    0.6
+    yacht(P, P.factionPanel, P.pearlBright),
+    0.7
   );
   for (const s of sides) {
-    const x = s * 0.285;
-    // Fuel spheres sit in navy cups under a wide enamel band.
-    lathe(turret, x, -0.235, 10, [
-      [-0.09, 0.11],
-      [-0.01, 0.19, P.navy],
-      [0.03, 0.212, P.gold],
-      [0.15, 0.222, P.factionPanel],
-      [0.18, 0.216, P.gold],
-      [0.29, 0.165, P.pearlBright],
-      [0.36, 0.09, P.pearlBright],
-      [0.375, 0.07, P.bullionGlow],
-    ]);
+    const x = s * 0.36;
+    // Pressure flasks lie along the flanks, so the broad deck between them stays clear.
     bone(
       turret,
       [
-        [x, 0.18, -0.1, 0.058],
-        [x * 0.98, 0.17, 0.12, 0.058],
+        [x, 0.12, -0.52, 0.05],
+        [x, 0.12, -0.46, 0.11, P.gold],
+        [x, 0.12, -0.42, 0.13, P.gold],
+        [x, 0.12, 0, 0.13, P.pearlBright],
+        [x, 0.12, 0.05, 0.1, P.gold],
+      ],
+      8,
+      P.navy
+    );
+    bone(
+      turret,
+      [
+        [x, 0.12, 0, 0.058],
+        [x * 0.92, 0.13, 0.14, 0.058],
         [s * 0.13, 0.14, 0.27, 0.058],
       ],
       6,
       P.goldDeep
     );
   }
-  const core = part('core', [0, 0.281, -0.104], 'turret');
+  const core = part('core', [0, 0.355, -0.13], 'turret');
   lathe(core, 0, 0, 8, [
     [-0.076, 0.117],
     [0.03, 0.134, P.goldDeep],
@@ -274,7 +277,7 @@ function hyperion(make: Forge) {
       [0.12, 0.4, 0.15, 0.3, 0.42, 0.47],
       [0.7, 0.18, 0.23, 0.31, 0.37, 0.39],
     ],
-    yacht(P, P.navy, P.navySlate),
+    yacht(P, P.factionPanel, P.pearl),
     0.7
   );
   for (const s of sides) {
@@ -332,12 +335,9 @@ function hyperion(make: Forge) {
     yacht(P, P.pearlBright),
     0.56
   );
-  // Capacitor fins stand proud of the breech.
-  for (let i = 0; i < 3; i++) {
-    const z = -0.42 + i * 0.13;
-    turret.addBeveledBox(0, 0.34 + i * 0.03, z, 0.5 - i * 0.02, 0.17, 0.06, 0.02, { ...P.navy, rot: [-0.3, 0, 0] });
-    turret.addBox(0, 0.435 + i * 0.03, z - 0.03, 0.4 - i * 0.02, 0.035, 0.07, { ...P.solarisGlow, rot: [-0.3, 0, 0] });
-  }
+  // One capacitor block stands proud of the breech, with a single wide strip of light across it.
+  turret.addBeveledBox(0, 0.36, -0.32, 0.46, 0.2, 0.3, 0.03, { ...P.navy, rot: [-0.16, 0, 0] });
+  turret.addBox(0, 0.466, -0.335, 0.34, 0.03, 0.17, { ...P.solarisGlow, rot: [-0.16, 0, 0] });
   // A three-pronged rotor turns around the exposed blue spine.
   const coil = part('coil', [0, 0.183, 0.467], 'turret');
   hoop(coil, 0.255, 0.05, 0.1, P.gold, Math.PI / 2, 0, 12);

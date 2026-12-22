@@ -128,6 +128,28 @@ function pauldron(suit: MeshBuilder, P: Paint, s: number, size: number, mat: Mat
   suit.merge(tilted, { pos: [s * x, y, 0], rot: [0, 0, -s * 0.38] });
 }
 
+/**
+ * One broad dorsal plate, sloping back from the shoulders. The strategy camera looks down on a trooper's
+ * back, so this is the face that carries the team colour across a battlefield.
+ */
+function mantle(suit: MeshBuilder, face: Mat, trim: Mat, size: number, y: number, z: number) {
+  const slab = plate(
+    [
+      [-0.2, -0.13],
+      [0.2, -0.13],
+      [0.228, 0.01],
+      [0.128, 0.176],
+      [-0.128, 0.176],
+      [-0.228, 0.01],
+    ],
+    0.076,
+    0.018,
+    face,
+    trim
+  );
+  suit.merge(slab, 0, y, z, -Math.PI / 2 - 0.68, 0, 0, size, size, 1);
+}
+
 /** Upper arm, heavy gauntlet and fist. The gauntlet widens towards the wrist. */
 function arm(suit: MeshBuilder, P: Paint, s: number, elbow: V, hand: V, cuff: Mat) {
   bone(
@@ -211,7 +233,8 @@ function enforcer(make: Forge) {
     ],
     P.gold
   );
-  for (const s of sides) pauldron(suit, P, s, 1, P.factionPanel);
+  for (const s of sides) pauldron(suit, P, s, 1.14, P.pearlBright, 0.238);
+  mantle(suit, P.factionPanel, P.gold, 0.98, 0.212, -0.142);
   arm(suit, P, 1, [0.232, 0.044, -0.012], [0.128, 0.094, 0.142], P.gold);
   arm(suit, P, -1, [-0.23, 0.05, 0.062], [0.016, 0.106, 0.3], P.gold);
   spar(
@@ -219,10 +242,10 @@ function enforcer(make: Forge) {
     [
       [-0.246, 0, -0.246, 0.35, 0.026],
       [-0.206, 0, -0.232, 0.336, 0.03, P.gold],
-      [0.07, 0, -0.152, 0.252, 0.034],
-      [0.222, 0, -0.092, 0.216, 0.04],
+      [0.07, 0, -0.172, 0.252, 0.034],
+      [0.18, 0, -0.152, 0.216, 0.04],
     ],
-    P.factionPanel
+    P.navy
   );
   const rifle = part('barrel', [0.103, 0.151, 0.116], 'turret');
   fairing(
@@ -324,9 +347,9 @@ function auditor(make: Forge) {
   shell(suit, 0, -0.166, 0.04, [
     [-0.03, 0.2, 0.09],
     [0.03, 0.286, 0.152, P.navy],
-    [0.252, 0.27, 0.146, P.factionPanel],
-    [0.296, 0.19, 0.096, P.pearlBright],
+    [0.2, 0.27, 0.146, P.pearlBright],
   ]);
+  mantle(suit, P.factionPanel, P.gold, 0.94, 0.206, -0.176);
   const aerial = part('mast', [0, 0.25, -0.141], 'torso');
   bone(
     aerial,
@@ -390,19 +413,18 @@ function sterilizer(make: Forge) {
   const slit = { ...P.bullionGlow, emissive: 0.9 };
   helmet(suit, P, slit, P.gold, P.goldDeep);
   for (const s of sides) {
-    pauldron(suit, P, s, 1.04, P.pearlBright, 0.25, 0.186);
+    pauldron(suit, P, s, 1.14, P.pearlBright, 0.262, 0.186);
     arm(suit, P, s, [s * 0.266, 0.036, 0.03], [s * 0.13, 0.094, 0.216], P.goldDeep);
     const x = s * 0.112;
-    lathe(suit, x, -0.166, 8, [
-      [-0.03, 0.05],
-      [0.02, 0.1, P.navy],
-      [0.05, 0.102, P.gold],
-      [0.318, 0.102, P.factionPanel],
-      [0.35, 0.104, P.gold],
-      [0.422, 0.056, P.pearlBright],
-      [0.452, 0.034, P.bullionGlow],
+    lathe(suit, x, -0.2, 8, [
+      [-0.06, 0.05],
+      [-0.01, 0.1, P.navy],
+      [0.02, 0.102, P.gold],
+      [0.2, 0.102, P.pearlBright],
+      [0.23, 0.06, P.bullionGlow],
     ]);
   }
+  mantle(suit, P.factionPanel, P.gold, 1.1, 0.23, -0.17);
   bone(
     suit,
     [
