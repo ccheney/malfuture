@@ -44,7 +44,7 @@ export function buildGlassboneDefenses(ctx: BuildingBuilderContext, p: Glassbone
   }
 
   function turret() {
-    const { body, part, finish } = structure(ctx, p, 'turret', 2, 2, true);
+    const { body, part, finish } = structure(ctx, p, 'turret', 2, 2);
     pedestal(body, 1.19);
     const mount = part('turret', 0, 0.62);
     rib(
@@ -100,7 +100,7 @@ export function buildGlassboneDefenses(ctx: BuildingBuilderContext, p: Glassbone
   }
 
   function sam() {
-    const { body, part, finish } = structure(ctx, p, 'sam', 2, 2, true);
+    const { body, part, finish } = structure(ctx, p, 'sam', 2, 2);
     pedestal(body, 0.96);
     const stem = part('turret', 0, 0.6);
     stem.addPrism(0, 0.39, 0, 8, 0.59, 0.38, 0.74, p.shadow);
@@ -147,7 +147,7 @@ export function buildGlassboneDefenses(ctx: BuildingBuilderContext, p: Glassbone
   }
 
   function hive() {
-    const { body, part, finish } = structure(ctx, p, 'hive', 2, 2, true);
+    const { body, part, finish } = structure(ctx, p, 'hive', 2, 2);
     ring(body, 1.36, 0.226, 0.053, p.sand, 16);
     ring(body, 0.79, 0.228, 0.074, p.violet, 12, 0, true);
     for (const s of sides) for (const t of sides) body.addPrism(s * 1.07, 0.42, t * 1.07, 4, 0, 0.194, 0.41, p.shadow);
@@ -198,7 +198,7 @@ export function buildGlassboneDefenses(ctx: BuildingBuilderContext, p: Glassbone
   }
 
   function emp() {
-    const { body, part, finish } = structure(ctx, p, 'emptower', 2, 2, true);
+    const { body, part, finish } = structure(ctx, p, 'emptower', 2, 2);
     pedestal(body, 1.03);
     const tine = new MeshBuilder();
     rib(
@@ -274,7 +274,7 @@ export function buildGlassboneDefenses(ctx: BuildingBuilderContext, p: Glassbone
   }
 
   function obelisk() {
-    const { body, part, finish } = structure(ctx, p, 'obelisk', 2, 2, true);
+    const { body, part, finish } = structure(ctx, p, 'obelisk', 2, 2);
     const blade = new MeshBuilder();
     rib(
       blade,
@@ -330,7 +330,7 @@ export function buildGlassboneDefenses(ctx: BuildingBuilderContext, p: Glassbone
   // Artillery has no separate orthographic on sheet 08. It inherits the prism mount,
   // with a much higher cradle and long ascending frame to distinguish its silhouette.
   function artillery() {
-    const { body, part, finish } = structure(ctx, p, 'artillery', 2, 2, true);
+    const { body, part, finish } = structure(ctx, p, 'artillery', 2, 2);
     pedestal(body, 1.39);
     const yoke = part('turret', 0, 0.61);
     yoke.addPrism(0, 0.24, 0, 8, 0.73, 0.91, 0.45, p.bone);
@@ -377,7 +377,7 @@ export function buildGlassboneDefenses(ctx: BuildingBuilderContext, p: Glassbone
   }
 
   function aegis() {
-    const { body, part, finish } = structure(ctx, p, 'aegis_dome', 3, 3, true);
+    const { body, part, finish } = structure(ctx, p, 'aegis_dome', 3, 3);
     pedestal(body, 1.65);
     ring(body, 2.32, 0.226, 0.066, p.violet, 24, 0, true);
     const arch = new MeshBuilder();
@@ -437,7 +437,7 @@ export function buildGlassboneDefenses(ctx: BuildingBuilderContext, p: Glassbone
   }
 
   function sleeper() {
-    const { body, part, finish } = structure(ctx, p, 'sleeper', 1, 1, true);
+    const { body, part, finish } = structure(ctx, p, 'sleeper', 1, 1);
     body.addBox(0, 0.228, 0, 1.44, 0.062, 1.44, p.shadow);
     const lid = part('camouflageLid', 0, 0.292, -0.708);
     lid.addBox(0, 0, 0.708, 1.43, 0.117, 1.43, p.bone);

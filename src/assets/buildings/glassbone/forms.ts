@@ -159,12 +159,14 @@ export interface BladeOptions {
   /** Curve steps between two knots. */
   steps?: number;
   back?: Paint;
+  /** A strip of light or team colour along the middle of the outer face. */
+  inlay?: Paint;
 }
 
 /** A tapering blade of bone swept through knots: a flat or ridged outer face, two chamfers
  * and a darker inside. With `across`, the outer face is across x direction of travel. */
 export function blade(m: MeshBuilder, knots: readonly Knot[], face: Paint, chamfer: Paint, options: BladeOptions = {}) {
-  const { flat = 0.42, steps = 3, back = chamfer } = options;
+  const { flat = 0.42, steps = 3, back = chamfer, inlay } = options;
   const path = smooth(knots, steps);
   const paints = [face, chamfer, back, back, back, chamfer];
   const rings = path.map((k, i) => {
@@ -192,6 +194,7 @@ export function blade(m: MeshBuilder, knots: readonly Knot[], face: Paint, chamf
       out,
       side,
       points: [at(-f, 0.5), at(f, 0.5), at(0.5, 0.06), at(0.3, -0.5), at(-0.3, -0.5), at(-0.5, 0.06)],
+      strip: [at(-f * 0.5, 0.5 + 0.016 / Math.max(t, 0.05)), at(f * 0.5, 0.5 + 0.016 / Math.max(t, 0.05))],
     };
   });
   for (let i = 1; i < rings.length; i++) {
@@ -208,6 +211,7 @@ export function blade(m: MeshBuilder, knots: readonly Knot[], face: Paint, chamf
       ];
       m.addQuad(a.points[j], a.points[n], b.points[n], b.points[j], paints[j], hint);
     }
+    if (inlay && i > 1 && i < rings.length - 1) m.addQuad(a.strip[0], a.strip[1], b.strip[1], b.strip[0], inlay, a.out);
   }
   for (const end of [0, 1]) {
     const { points, side, out } = rings[end ? rings.length - 1 : 0];

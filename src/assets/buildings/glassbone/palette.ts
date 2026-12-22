@@ -56,3 +56,18 @@ export function createGlassbonePalette(M: MaterialMap) {
   };
 }
 export type GlassbonePalette = ReturnType<typeof createGlassbonePalette>;
+
+/** The same colours for architecture. Large walls stay clean: above a hatch of 0.15 the paint
+ * shader tiles a panel pattern across them. */
+export function createArchitecturePalette(M: MaterialMap): GlassbonePalette {
+  const p = createGlassbonePalette(M);
+  const calm = (paint: MaterialDef): MaterialDef => ({ ...paint, specHatch: Math.min(paint.specHatch ?? 0, 0.14) });
+  return {
+    ...p,
+    carbon: calm(p.carbon),
+    slate: calm(p.slate),
+    steel: calm(p.steel),
+    white: calm(p.white),
+    team: calm(p.team) as GlassbonePalette['team'],
+  };
+}
