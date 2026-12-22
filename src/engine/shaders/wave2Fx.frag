@@ -58,15 +58,22 @@ void main() {
     float d = length(vUv - vec2(0.5)) * 2.0;
     alpha *= smoothstep(1.0, 0.15, d);
   } else if (mode >= 1.5 && mode < 2.5) {
-    // Low-health exhaust. Break the silhouette into cool, inked lobes.
+    // Low-health exhaust: three overlapping lobes, the same inked cloud as the smoke of a blast.
     vec2 p = vUv*2.0 - 1.0;
-    float turbulence = sin(8.0*p.y+3.0*p.x)*cos(5.0*p.x-2.0*p.y);
-    float d = length(p) + 0.12*turbulence - 0.76;
-    float w = clamp(fwidth(d),0.018,0.13);
-    float light = 0.42 + 0.31*p.y - 0.14*p.x + 0.15*turbulence;
-    col = mix(celSoot(light,w),col,0.39);
-    col = mix(col,FX_INK,smoothstep(-2.45*w,0.0,d));
-    alpha *= 1.0-smoothstep(-w,w,d);
+    float w = clamp(0.5*(gPx.x+gPx.y),0.012,0.13);
+    vec3 a = vec3(p-vec2(-0.3,-0.2),0.52);
+    vec3 b = vec3(p-vec2(0.36,-0.08),0.45);
+    vec3 c = vec3(p-vec2(-0.02,0.34),0.5);
+    float da = a.z-length(a.xy), db = b.z-length(b.xy), dc = c.z-length(c.xy);
+    float edge = da;
+    vec3 lobe = a;
+    if (db > 0.0) { edge = db; lobe = b; }
+    if (dc > 0.0) { edge = dc; lobe = c; }
+    float rim = max(da,max(db,dc));
+    float light = 0.46 + (0.34*lobe.y - 0.24*lobe.x)/lobe.z;
+    col = mix(FX_INK,celSmoke(mix(col,FX_SOOT,0.4),light,w),smoothstep(0.02,0.05+w,edge));
+    col = mix(FX_INK,col,smoothstep(0.05,0.08+w,rim));
+    alpha = min(1.0,alpha*1.5)*smoothstep(-w,w,rim);
   } else if (mode >= 2.5 && mode < 3.5) {
     shadeGroundMarker(vUv,col,alpha);
   } else if (mode >= 3.5 && mode < 4.5) {
@@ -116,7 +123,7 @@ void main() {
     float edge = .729-length(flow*vec2(.91,1.24));
     edge = max(edge,.235-length((p-vec2(.39,-.45))*vec2(.75,1.)));
     edge -= .041*abs(cos(p.x*33.-p.y*9.));
-    float aa=clamp(fwidth(edge),.011,.08);
+    float aa=clamp(.6*(gPx.x+gPx.y),.011,.08);
     float wet=smoothstep(-aa,aa,edge);
     float ink=1.-smoothstep(.0,.025+aa,edge);
     float rime=1.-smoothstep(.013,.112,edge);
@@ -147,7 +154,7 @@ void main() {
     vec2 q=abs(p);
     float d=length(p);
     float tick=min(min(q.x,q.y),abs(q.x-q.y)*.707);
-    float aa=clamp(fwidth(d),.004,.04);
+    float aa=clamp(.5*(gPx.x+gPx.y),.004,.04);
     float flank=1.-smoothstep(.072,.128,tick);
     float shaft=1.-smoothstep(.002,.009+aa,tick);
     float cap=1.-smoothstep(.001,.008+aa,abs(d-.965+.19*tick));
@@ -160,7 +167,7 @@ void main() {
     vec2 p=vUv*2.-1.;
     p.y+=.41*p.x;
     float d=abs(p.y+.25*p.x*p.x)+.65*p.x*p.x;
-    float aa=clamp(fwidth(d),.009,.52);
+    float aa=clamp(gPx.x+gPx.y,.009,.52);
     vec3 leaf=mix(vColor*.58,vColor*1.24,smoothstep(-.1,.11,p.y));
     col=mix(leaf,FX_INK,smoothstep(.36,.57,d)*.78);
     alpha*=1.-smoothstep(.56-aa,.56+aa,d);
@@ -178,7 +185,7 @@ void main() {
     float steam=sin(p.y*15.-uTime*4.)*.17+cos(p.y*26.+p.x*6.-uTime*6.)*.09;
     float span=.24+.51*p.y;
     float d=abs(p.x+steam*p.y*1.12)-span-.10*sin(p.y*25.-uTime*8.+p.x*5.);
-    float w=clamp(fwidth(d),.012,.32);
+    float w=clamp(gPx.x*1.4,.012,.32);
     vec3 vapor=mix(vec3(.49,.58,.64),vec3(.84,.92,.96),smoothstep(-.22,-.17,d));
     col=mix(vColor*1.38,vapor,smoothstep(.09,.38,p.y+steam*.37));
     col=mix(col,FX_INK,smoothstep(-w,.01,d)*.48);

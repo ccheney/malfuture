@@ -5,11 +5,10 @@ import { CRASH_LIFT } from '../../game/sim/airCrash.js';
 import { Mat4, clamp, lerp } from '../math.js';
 import { COMBAT_FX } from './combatFx.js';
 import { BLAST_MODE } from './destruction.js';
+import { blastStyle, teamBlastStyle } from './fxBlastStyle.js';
 import type { CameraLike, RendererContext, RenderSimulationLike, RgbTuple } from './programsAndBuffers.js';
 
-const hot: RgbTuple = [1, 0.24, 0.013];
-const fuel: RgbTuple = [1, 0.43, 0.035];
-const ash: RgbTuple = [0.15, 0.14, 0.18];
+const ash: RgbTuple = [0.21, 0.2, 0.26];
 const sand: RgbTuple = [0.51, 0.39, 0.34];
 const plume = Mat4.create();
 
@@ -49,6 +48,7 @@ export function drawCrashTrail(
   const hit = b.crash!;
   const since = age - hit.at;
   const scale = b.span;
+  const { shape, flame, accent } = blastStyle(teamBlastStyle(sim, b.team));
   const step = reduced || (ctx.perfRelief?.particleScale ?? 1) < 0.6 ? 0.12 : 0.068;
   const exhausts = b.type === 'dropship' && !reduced ? 2 : 1;
   const side = b.id & 1 ? 1 : -1;
@@ -78,7 +78,7 @@ export function drawCrashTrail(
       const r = scale * (0.29 + t * 1.39 + 0.086 * Math.cos(seed * 5)) * (engine ? 0.72 : 1);
       const opacity = (1 - t * t) * (reduced ? 0.45 : 0.87);
       if (visible && !reduced && t < 0.28) {
-        ctx._pushTaperedBeam(px, py, pz, x, y, z, r * 0.71, r, camera, hot, 0, opacity, COMBAT_FX.fire, 0, seed);
+        ctx._pushTaperedBeam(px, py, pz, x, y, z, r * 0.71, r, camera, flame, 0, opacity, COMBAT_FX.fire, 0, seed);
       }
       const fire = t < 0.44;
       if (fire && !reduced && t > 0.045) {
@@ -100,8 +100,8 @@ export function drawCrashTrail(
             0.022,
             0.062,
             camera,
-            fuel,
-            1.3,
+            accent,
+            0.3,
             1 - 2 * t,
             BLAST_MODE.spark,
             0,
@@ -116,12 +116,12 @@ export function drawCrashTrail(
         r,
         r * 1.18,
         camera,
-        fire ? hot : ash,
+        fire ? flame : ash,
+        (fire ? shape * 64 : 0) + r * 0.8,
+        reduced ? 0.6 : 1,
+        fire ? BLAST_MODE.billow : BLAST_MODE.puff,
         0,
-        opacity,
-        fire ? BLAST_MODE.billow : BLAST_MODE.dust,
-        0,
-        t * 1.28,
+        0.06 + t * 0.94,
         seed
       );
       px = x;
@@ -153,10 +153,10 @@ export function drawCrashTrail(
       r,
       r * (dust ? 0.61 : 1.36),
       camera,
-      dust ? sand : fuel,
-      0,
-      (1 - t * t) * (dust ? 0.79 : 0.95),
-      dust ? BLAST_MODE.dust : BLAST_MODE.billow,
+      dust ? sand : flame,
+      (dust ? 0 : shape * 64) + r * 0.8,
+      1,
+      dust ? BLAST_MODE.puff : BLAST_MODE.billow,
       0,
       t,
       b.id * 0.59 + i

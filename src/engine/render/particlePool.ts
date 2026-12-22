@@ -1054,11 +1054,11 @@ export const particlePoolMethods = {
             extent,
             camera,
             _colScratch,
+            extent * 0.8,
+            fire ? alpha : Math.min(1, p.alpha * 2),
+            fire ? BLAST_MODE.billow : BLAST_MODE.puff,
             0,
-            alpha,
-            fire ? BLAST_MODE.billow : BLAST_MODE.dust,
-            0,
-            fire ? 0.06 + prog * 0.61 : prog,
+            fire ? 0.06 + prog * 0.61 : 0.04 + prog * 0.96,
             p.rot - p.vrot * (p.maxLife - p.life) + p.x * 0.021
           );
         } else if (p.kind === 'spark' || p.kind === 'arc' || p.kind === 'streamer') {

@@ -86,10 +86,14 @@ const plasma: RgbTuple[] = [
   [0.6, 0.45, 1],
 ];
 
+const fuel = [{ ...smoke, count: 7, lift: [2.4, 5.6], life: [0.9, 1.6] }, { ...chunks, count: 6 }, embers] as const;
+
 const SPRAYS: Record<string, readonly Spray[]> = {
   heavy_armor: [smoke, chunks, sparks],
+  kinetic: [smoke, chunks, sparks],
   air_crash: [{ ...smoke, count: 6, tall: 1.4 }, { ...chunks, count: 7 }, sparks],
-  fuel_thermobaric: [{ ...smoke, count: 7, lift: [2.4, 5.6], life: [0.9, 1.6] }, { ...chunks, count: 6 }, embers],
+  fuel_thermobaric: fuel,
+  thermal: fuel,
   crystal_vitrix: [
     { ...chunks, kind: 'shard', count: 12, size: [0.17, 0.32], bounce: 0.45, colors: crystals },
     { ...sparks, count: 7, colors: crystals },

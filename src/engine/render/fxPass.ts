@@ -7,16 +7,16 @@ import { drawCommandFields } from './commandFields.js';
 import { drawBurningSections } from './structuralDebris.js';
 import { drawBuildingWork } from './buildingWorkFx.js';
 import { drawAirlift } from './airliftFx.js';
-import { TILE_SIZE, clamp, lerp } from '../math.js';
+import { TILE_SIZE, lerp } from '../math.js';
 import { BillboardBatch } from './signageInstances.js';
 import { PALETTE, getPalette, hexToRgb } from '../../assets/palette.js';
 import { getBuildingTrainProgress, getEffectiveBuildingTier } from './buildingAnim.js';
 import {
-  COMBAT_FX,
   drawProjectiles,
   drawBeams,
   drawBeam,
   drawCombatFlash,
+  drawCatalystStrike,
   drawEmpPulse,
   drawEmpZap,
   eventAge,
@@ -931,6 +931,8 @@ export const fxPassMethods = {
       } else {
         const fxPad = (fx.radius || 4.0) + 4.0;
         if (fxX + fxPad < fxMinX || fxX - fxPad > fxMaxX || fxZ + fxPad < fxMinZ || fxZ - fxPad > fxMaxZ) continue;
+        // Destruction and most hits are timed by the render pool, independent of the simulation tick.
+        if (isPooledImpact(fx)) continue;
         if (!this._isWorldVisible(sim, fxX, fxZ)) continue;
         if (
           fxKind === 'muzzle' ||
@@ -948,157 +950,12 @@ export const fxPassMethods = {
           drawAirlift(this, sim, camera, fx, t);
         } else if (fxKind === 'catalyst_beam') {
           const baseY = fx.y ?? this.sampleTerrainHeight(fxX, fxZ);
-          const radius = fx.radius || 7.5;
-          const beamFade = clamp(fade * 1.15, 0, 1);
-          // Massive orbital cyan/green Vitrix column
-          this._pushVerticalColumn(
-            fxX,
-            baseY,
-            fxZ,
-            42.0,
-            2.8 * beamFade,
-            camera,
-            PALETTE.vitrix.viridianMid,
-            1.6,
-            0.62 * beamFade
-          );
-          this._pushVerticalColumn(
-            fxX,
-            baseY,
-            fxZ,
-            42.0,
-            1.55 * beamFade,
-            camera,
-            PALETTE.vitrix.voltaicMid,
-            2.0,
-            0.85 * beamFade
-          );
-          this._pushVerticalColumn(
-            fxX,
-            baseY,
-            fxZ,
-            42.0,
-            0.72 * beamFade,
-            camera,
-            PALETTE.vitrix.voltaicCore,
-            2.4,
-            0.98 * beamFade,
-            COMBAT_FX.column,
-            t
-          );
-          // Ground impact flash + crisp AoE boundary telegraph + eased comic starburst ring
-          const easeOut = 1 - Math.pow(1 - t, 2.4);
-          const ringR = radius * (0.2 + 0.92 * easeOut);
-          const innerR = ringR * 0.62;
-          const boundR = radius * (1.0 + 0.04 * (1.0 - t));
-          const gy = baseY + 0.14;
-          const vc = PALETTE.vitrix.voltaicCore;
-          const virC = PALETTE.vitrix.viridianCore;
-          this._pushBillboardQuad(
-            fxX,
-            baseY + 0.9,
-            fxZ,
-            3.2 * beamFade,
-            3.2 * beamFade,
-            camera,
-            PALETTE.vitrix.voltaicMid,
-            0,
-            beamFade,
-            BLAST_MODE.billow,
-            0,
-            t * 0.58,
-            fxX * 0.37 + fxZ
-          );
-          // Outer exact-radius boundary telegraph ring
-          this._pushFxQuadRaw(
-            fxX - boundR,
-            gy + 0.01,
-            fxZ - boundR,
-            fxX + boundR,
-            gy + 0.01,
-            fxZ - boundR,
-            fxX + boundR,
-            gy + 0.01,
-            fxZ + boundR,
-            fxX - boundR,
-            gy + 0.01,
-            fxZ + boundR,
-            vc[0],
-            vc[1],
-            vc[2],
-            2.1,
-            clamp(fade * 1.15, 0, 1) * 0.88,
-            3.0,
-            1
-          );
-          this._pushFxQuadRaw(
-            fxX - ringR,
-            gy,
-            fxZ - ringR,
-            fxX + ringR,
-            gy,
-            fxZ - ringR,
-            fxX + ringR,
-            gy,
-            fxZ + ringR,
-            fxX - ringR,
-            gy,
-            fxZ + ringR,
-            vc[0],
-            vc[1],
-            vc[2],
-            1.8,
-            fade,
-            3.0,
-            1
-          );
-          this._pushFxQuadRaw(
-            fxX - innerR,
-            gy + 0.02,
-            fxZ - innerR,
-            fxX + innerR,
-            gy + 0.02,
-            fxZ - innerR,
-            fxX + innerR,
-            gy + 0.02,
-            fxZ + innerR,
-            fxX - innerR,
-            gy + 0.02,
-            fxZ + innerR,
-            virC[0],
-            virC[1],
-            virC[2],
-            1.5,
-            fade * 0.85,
-            3.0,
-            1
-          );
-          for (let ray = 0; ray < 8; ray++) {
-            const ang = (ray / 8) * Math.PI * 2 + t * 0.4;
-            const r0 = ringR * 0.25;
-            const r1 = ringR * 1.15;
-            this._pushGroundLine(
-              fxX + Math.cos(ang) * r0,
-              gy + 0.03,
-              fxZ + Math.sin(ang) * r0,
-              fxX + Math.cos(ang) * r1,
-              gy + 0.03,
-              fxZ + Math.sin(ang) * r1,
-              0.18 * fade,
-              vc,
-              1.8,
-              fade * 0.9,
-              1
-            );
-          }
+          drawCatalystStrike(this, camera, fxX, baseY, fxZ, fx.radius || 7.5, t);
         } else if (fxKind === 'emp_dome') {
           drawEmpPulse(this, camera, fxX, (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.18, fxZ, fx.radius || 10, t);
         } else if (fxKind === 'emp_ring') {
-          const maxR = fx.radius || 8.0;
-          const easeOut = 1 - Math.pow(1 - t, 2.4);
-          const r = maxR * (0.2 + 0.85 * easeOut);
           const y = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.16;
-          pushAlignedGroundQuad(this, fxX, y, fxZ, r, r, PALETTE.vitrix.voltaicCore, 1.9, fade * 0.9, 3.0, 1);
+          drawEmpPulse(this, camera, fxX, y, fxZ, fx.radius || 8.0, t);
         } else if (fxKind === 'emp_zap') {
           drawEmpZap(this, camera, fxX, fx.y ?? 1.5, fxZ, fx.radius || 1.0, t);
         } else if (fxKind === 'recon_ring') {
@@ -1233,9 +1090,9 @@ export const fxPassMethods = {
             maxR * 0.48,
             camera,
             dustCol,
-            0.1,
-            fade * 0.55,
-            BLAST_MODE.dust,
+            maxR * 0.4,
+            1,
+            BLAST_MODE.puff,
             0,
             t,
             fxX * 0.61 + fxZ
@@ -1251,9 +1108,9 @@ export const fxPassMethods = {
             r,
             camera,
             col,
-            fxKind === 'spore' ? 0.5 : 0.0,
-            fade * 0.85,
-            fxKind === 'smoke' ? BLAST_MODE.dust : 2,
+            r * 0.8,
+            0.9,
+            BLAST_MODE.puff,
             0,
             t,
             fxZ * 0.37 + fxX
@@ -1265,24 +1122,22 @@ export const fxPassMethods = {
           fxKind === 'voltaic' ||
           fxKind === 'burst'
         ) {
-          // Destruction is timed by the render pool, independent of the simulation tick.
-          if (fx.destruction || isPooledImpact(fx)) continue;
+          if (fx.destruction) continue;
           const isVol = fxKind !== 'explosion' && fxKind !== 'burst';
           const col = fx.variant !== undefined || !isVol ? destructionColor(fx) : PALETTE.vitrix.voltaicMid;
           const r = (fx.radius || (fx.big ? 3.2 : 1.6)) * (0.35 + 0.85 * Math.sqrt(t));
           const y = (fx.y ?? this.sampleTerrainHeight(fxX, fxZ)) + 0.46;
           if (fxKind !== 'voltaic_burst' || fx.variant === undefined) {
-            this._pushBillboardQuad(fxX, y, fxZ, r, r, camera, col, 1.3, fade * 0.83, 1);
             this._pushBillboardQuad(
               fxX,
               y,
               fxZ,
-              r * 0.76,
-              r * 0.76,
+              r * 0.9,
+              r * 0.9,
               camera,
               col,
-              0,
-              fade,
+              r * 0.72,
+              1,
               BLAST_MODE.billow,
               0,
               t,
