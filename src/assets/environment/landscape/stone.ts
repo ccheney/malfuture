@@ -18,11 +18,11 @@ import {
 } from './shapes.js';
 import { crown } from './trees.js';
 
-const slate = ramp('#272738', '#444555', '#696972', '#afa08a');
+const slate = ramp('#34354a', '#575a6e', '#81828c', '#c4b59c');
 const rust = ramp('#493139', '#834435', '#bd6340', '#ef9b59');
 const lime = ramp('#4d514d', '#928571', '#ceb695', '#f7dfb9');
 const sand = ramp('#6d4540', '#ac694c', '#dc975e', '#ffd693');
-const basalt = ramp('#1e2937', '#364153', '#556279', '#9ea3af');
+const basalt = ramp('#2a384a', '#465469', '#6b7a93', '#b4bac7');
 const sulfur = ramp('#3f4328', '#73791e', '#b8cf34', '#edff8d');
 
 // Sheared shelves follow one fracture line. Layer heights and bevels are
@@ -156,32 +156,51 @@ export function crag(m: Workshop, kind: 'fault' | 'fans' | 'butte' | 'sand' | 'k
   }
 }
 
-export function boulders(m: Workshop, dark: boolean) {
-  const c = dark ? basalt : slate;
-  const rocks: [number, number, number, number][] = [
-    [-0.352, -0.337, 0.627, 0.89],
-    [0.48, -0.465, 0.451, 0.524],
-    [0.126, 0.302, 0.615, 0.428],
-    [-0.625, 0.313, 0.359, 0.268],
-    [0.812, 0.153, 0.275, 0.197],
-    [-0.184, 0.736, 0.182, 0.175],
-  ];
-  for (const [i, [x, z, w, h]] of rocks.entries()) {
-    stone(
-      m,
-      [x, -0.017, z],
-      w,
-      w * 0.901,
-      h,
-      c,
-      0.7 * i,
-      dark ? 0.051 : -0.035,
-      dark && i < 2 ? vein : block,
-      5 + (i % 3)
-    );
+// Six-sided cooling columns, tallest at the back, snapped off at different heights.
+function columns(m: Workshop, c: Ramp) {
+  const pitch = 0.31;
+  for (let row = -2; row <= 2; row++) {
+    for (let col = -2; col <= 2; col++) {
+      const x = pitch * 1.732 * (col + (row & 1) * 0.5) * 0.98,
+        z = pitch * 1.5 * row;
+      const far = Math.hypot(x * 0.95, z * 1.1);
+      if (far > 0.95) continue;
+      const jitter = 0.5 + 0.5 * Math.sin(col * 7.3 + row * 4.1);
+      const h = Math.max(0.12, (1.02 - far * 0.82 - z * 0.42) * (0.66 + 0.5 * jitter));
+      const rim = (r: number, y: number): Point[] =>
+        Array.from({ length: 6 }, (_, i) => radial([x, y, z], (turn * i) / 6 + turn / 12, r));
+      const low = rim(pitch * 0.98, -0.02),
+        high = rim(pitch * 0.96, h - 0.05),
+        cap = rim(pitch * 0.82, h + 0.05 * (jitter - 0.4));
+      for (let i = 0; i < 6; i++) {
+        const k = (i + 1) % 6;
+        m.addQuad(low[i], high[i], high[k], low[k], c[i % 3 === 0 ? 2 : i % 3 === 1 ? 1 : 0]);
+        m.addQuad(high[i], cap[i], cap[k], high[k], c[3]);
+        face(m, radial([x, cap[0][1], z], 0, 0), cap[k], cap[i], c[jitter > 0.55 ? 3 : 2]);
+      }
+    }
   }
-  rubble(m, 0.973, c, 5, 0.822);
-  if (dark) rosette(m, [0.569, 0, 0.55], 0.269, fern);
+}
+
+export function boulders(m: Workshop, dark: boolean) {
+  if (dark) {
+    columns(m, basalt);
+    rubble(m, 1.02, basalt, 7, 0.86);
+    rosette(m, [0.669, 0, 0.55], 0.269, fern);
+    return;
+  }
+  const rocks: [x: number, z: number, w: number, h: number, lean: number][] = [
+    [-0.3, -0.33, 0.66, 1.02, -0.16],
+    [0.5, -0.4, 0.45, 0.6, 0.14],
+    [0.16, 0.36, 0.58, 0.44, 0.05],
+    [-0.66, 0.33, 0.34, 0.29, -0.05],
+    [0.84, 0.2, 0.25, 0.2, 0.04],
+  ];
+  for (const [i, [x, z, w, h, lean]] of rocks.entries())
+    stone(m, [x, -0.017, z], w, w * 0.88, h, slate, 0.7 * i, lean, i < 2 ? vein : block, 6 + (i % 2));
+  rubble(m, 0.973, slate, 6, 0.822);
+  crown(m, [-0.42, 0.93, -0.36], 0.36, 0.13, olive, 0.4, 7);
+  rosette(m, [0.6, 0.01, 0.52], 0.26, olive);
 }
 
 export function spire(m: Workshop, split: boolean) {

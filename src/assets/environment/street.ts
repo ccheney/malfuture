@@ -19,6 +19,7 @@ import {
   mint,
   cedar,
   paint,
+  type Paint,
 } from './workshop.js';
 import { cityScreens, panel, type FacadeSign } from './skyline.js';
 
@@ -136,23 +137,75 @@ function verge(m: Workshop, i: number) {
     m.box(0, 0.24, -0.053, 0.94, 0.048, 0.014, primary);
   }
 }
+// Side profile from tail to nose, extruded across the body and pinched in at the roof.
+type Station = [z: number, y: number, half: number];
+function skin(m: Workshop, line: Station[], floor: number, finish: (i: number) => Paint, side: Paint) {
+  for (let i = 1; i < line.length; i++) {
+    const [z0, y0, w0] = line[i - 1],
+      [z1, y1, w1] = line[i];
+    m.addQuad([-w0, y0, z0], [-w1, y1, z1], [w1, y1, z1], [w0, y0, z0], finish(i));
+    const f0 = line[0][2],
+      base = Math.max(f0, line[line.length - 1][2]);
+    m.addQuad([base, floor, z0], [w0, y0, z0], [w1, y1, z1], [base, floor, z1], side);
+    m.addQuad([-base, floor, z1], [-w1, y1, z1], [-w0, y0, z0], [-base, floor, z0], side);
+  }
+  const [tz, ty, tw] = line[0],
+    [nz, ny, nw] = line[line.length - 1];
+  m.addQuad([tw, floor, tz], [-tw, floor, tz], [-tw, ty, tz], [tw, ty, tz], side);
+  m.addQuad([-nw, floor, nz], [nw, floor, nz], [nw, ny, nz], [-nw, ny, nz], side);
+}
+// Sedan, taxi, van, coupe and cargo trike. About ten pixels long in a match, so shape beats detail.
 function vehicle(m: Workshop, i: number) {
-  const long = i === 2,
-    w = i === 4 ? 0.244 : 0.291,
-    h = long ? 0.235 : i === 3 ? 0.147 : 0.183;
+  const van = i === 2,
+    low = i === 3,
+    trike = i === 4;
+  const w = trike ? 0.13 : 0.158;
   const shell = [steel, brass, porcelain, crimson, blue][i];
-  m.box(0, 0.074, 0, w, 0.088, 0.509, iron);
-  m.course(0, 0.079, 0, w + 0.031, 0.07, 0.534, 0.056, shell);
-  m.box(0, h * 0.5 + 0.068, -0.021, w * 0.89, h * 0.573, 0.29, glass);
-  m.box(0, h * 0.777 + 0.078, -0.041, w * 0.811, 0.024, 0.217, shell);
-  if (long) m.box(0, 0.189, -0.131, w, 0.203, 0.278, porcelain);
-  if (i === 1) m.box(0, 0.245, 0, 0.113, 0.044, 0.058, amber);
-  if (i === 3) m.box(0, 0.197, -0.231, w, 0.021, 0.063, ink);
-  if (i === 4) m.box(0, 0.169, -0.162, 0.219, 0.127, 0.184, copper);
+  const deck = low ? 0.115 : van ? 0.15 : 0.137,
+    roof = low ? 0.172 : van ? 0.3 : 0.226;
+  skin(
+    m,
+    [
+      [-0.27, deck - 0.012, w * 0.94],
+      [-0.2, deck + 0.008, w],
+      [0.08, deck, w],
+      [0.23, deck - 0.02, w * 0.95],
+      [0.272, deck - 0.05, w * 0.84],
+    ],
+    0.045,
+    () => shell,
+    shell
+  );
+  const cabin: Station[] = van
+    ? [
+        [-0.262, deck, w * 0.95],
+        [-0.25, roof, w * 0.86],
+        [0.1, roof, w * 0.86],
+        [0.215, deck - 0.008, w * 0.93],
+      ]
+    : [
+        [low ? -0.215 : trike ? -0.05 : -0.2, deck, w * 0.93],
+        [low ? -0.08 : trike ? -0.03 : -0.135, roof, w * 0.72],
+        [low ? 0.02 : 0.045, roof, w * 0.72],
+        [low ? 0.16 : 0.145, deck - 0.004, w * 0.9],
+      ];
+  skin(m, cabin, deck - 0.004, (k) => (k === 2 ? shell : glass), van ? shell : glass);
+  if (i === 1) m.box(0, roof + 0.02, -0.04, 0.12, 0.036, 0.05, amber);
+  if (van) m.box(0, roof + 0.014, -0.09, 0.17, 0.028, 0.16, iron);
+  if (low) {
+    m.box(0, 0.168, -0.247, w * 2.05, 0.014, 0.062, ink);
+    for (const s of [-1, 1]) m.box(s * w * 0.6, 0.134, -0.243, 0.014, 0.06, 0.034, ink);
+    m.plate(0, deck + 0.004, 0.17, 0.05, 0.13, porcelain, true);
+  }
+  for (const t of [-1, 1]) m.box(0, 0.062, t * 0.272, w * 1.74, 0.034, 0.026, iron);
+  if (trike) m.course(0, deck, -0.165, 0.25, 0.135, 0.2, 0.03, copper);
   for (const s of [-1, 1]) {
-    for (const t of [-1, 1]) m.addPrism(s * w * 0.473, 0.056, t * 0.165, 7, 0.062, 0.062, 0.065, { axis: 'x', ...ink });
-    m.box(s * 0.089, 0.126, 0.267, 0.077, 0.026, 0.024, light);
-    m.box(s * 0.091, 0.124, -0.267, 0.072, 0.032, 0.022, crimson);
+    for (const t of [-1, 1]) {
+      m.addPrism(s * w * 0.96, 0.058, t * 0.168, 8, 0.062, 0.062, 0.05, { axis: 'x', ...ink });
+      m.box(s * (w * 0.96 + 0.026), 0.058, t * 0.168, 0.01, 0.05, 0.05, steel);
+    }
+    m.box(s * w * 0.62, deck - 0.045, 0.268, 0.066, 0.026, 0.02, light);
+    m.box(s * w * 0.62, deck - 0.03, -0.272, 0.072, 0.024, 0.014, crimson);
   }
 }
 function crates(m: Workshop, i: number) {
