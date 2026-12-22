@@ -1,7 +1,7 @@
 /** Communications, research and fortress architecture on sheets 06–08. */
 import { addHoloRingAssembly, type BuildingBuilderContext } from '../primitives.js';
 import type { RustbornPalette } from './palette.js';
-import { Scrap, turn, sides, workshop } from './scrap.js';
+import { flat, Scrap, turn, sides, workshop } from './scrap.js';
 import { rampart } from './yard.js';
 
 /** Dished panels with an open lip and three feed struts. */
@@ -19,7 +19,7 @@ function receiver(m: Scrap, x: number, y: number, z: number, r: number, yaw: num
       at(i, 1, 0.34),
       at(i + 1, 1, 0.34),
       at(i + 1, 0.22, 0),
-      i % 4 ? P.zinc : P.chalkStencil,
+      i % 3 ? P.chalkStencil : P.rustOrangeMatte,
       [0, 0, 1]
     );
     bowl.addQuad(at(i, 0.22, 0), at(i, 1, 0.34), at(i + 1, 1, 0.34), at(i + 1, 0.22, 0), P.corrugatedTin, [0, 0, -1]);
@@ -34,7 +34,8 @@ function receiver(m: Scrap, x: number, y: number, z: number, r: number, yaw: num
 function buildRadar(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { part, body, finish } = workshop(ctx, P, 'radar', 3, 2);
   body.hull(-0.49, 0.2, 0, 3.13, 1.39, 2.92, 0.239, P.corrugatedTin, 0.091);
-  body.hull(-0.49, 1.58, 0, 3.46, 0.14, 3.13, 0.22, P.zinc);
+  body.hull(-0.49, 1.58, 0, 3.46, 0.14, 3.13, 0.22, P.zinc, 0, P.chalkStencil);
+  body.plate(-0.49, 1.73, 0, 2.5, 2.1, P.ochre);
   body.rail(-0.49, 1.72, 1.46, 2.96);
   body.rail(-1.99, 1.72, 0, 2.65, true);
   body.grille(-0.52, 0.85, 1.46, 1.16, 1.12, 3, P.zinc);
@@ -76,7 +77,9 @@ function buildRadar(ctx: BuildingBuilderContext, P: RustbornPalette) {
 function buildTech(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { body, part, finish } = workshop(ctx, P, 'tech', 4, 3);
   body.hull(-0.47, 0.2, -1.21, 3.55, 2.88, 2.76, 0.33, P.corrugatedTin, 0.14);
-  body.hull(-0.47, 3.06, -1.21, 3.78, 0.25, 2.86, 0.38, P.primer);
+  body.hull(-0.47, 3.06, -1.21, 3.78, 0.25, 2.86, 0.38, P.ochre, 0, P.zinc);
+  body.hoop(-0.47, 3.322, -1.094, 1.08, 1.3, 16, P.rustOrangeMatte);
+  for (const a of sides) body.plate(-0.47 + a * 1.6, 3.32, -0.5, 0.4, 1, P.ochre);
   body.hull(-1.61, 0.2, 1.11, 3.57, 1.57, 2.31, 0.14, P.primer);
   body.roof(-1.61, 1.74, 1.11, 3.83, 0.782, 2.57);
   body.grille(-1.66, 0.978, 2.291, 2.22, 1.19, 6, P.scrapIron);
@@ -136,10 +139,13 @@ function buildRelayPylon(ctx: BuildingBuilderContext, P: RustbornPalette) {
   );
   for (const a of sides)
     for (const y of [2.21, 2.93]) {
-      body.rod([0, y + 0.33, -0.089], [a * 0.85, y, -0.089], 0.059, P.primer);
-      body.rod([0, y, -0.089], [a * 0.85, y, -0.089], 0.055, P.zinc);
+      body.addBox(a * 0.45, y + 0.03, -0.089, 0.86, 0.13, 0.17, flat(P.ochre));
+      body.rod([0, y + 0.36, -0.089], [a * 0.8, y + 0.06, -0.089], 0.06, P.zinc);
       for (let i = 0; i < 3; i++)
-        body.addCylinder(a * 0.816, y - i * 0.085, -0.089, 0.092, 0.11, 0.078, 6, { ...P.zinc, capBottom: false });
+        body.addCylinder(a * 0.79, y - 0.05 - i * 0.09, -0.089, 0.1, 0.13, 0.08, 7, {
+          ...P.chalkStencil,
+          capBottom: false,
+        });
       body.addPipe(
         [
           [a * 0.816, y - 0.192, -0.089],
@@ -153,7 +159,7 @@ function buildRelayPylon(ctx: BuildingBuilderContext, P: RustbornPalette) {
     }
   addHoloRingAssembly(part('ring', [0, 2.61, -0.085]), 0.278, 7, 0.093, 0.113, P.rustOrange, 0);
   part('tetherCore', [0, 1.663, -0.089]).addCylinder(0, 0, 0, 0.151, 0.121, 1.54, 7, P.weldedBrass);
-  body.addCylinder(0, 3.58, -0.089, 0.267, 0.212, 0.23, 7, P.scrapIron);
+  body.addCylinder(0, 3.58, -0.089, 0.4, 0.3, 0.2, 10, P.rustOrangeMatte);
   part('emitterTip', [0, 3.858, -0.089]).addCylinder(0, 0, 0, 0.136, 0.174, 0.491, 8, P.weldArc);
   return finish();
 }
@@ -161,42 +167,56 @@ function buildRelayPylon(ctx: BuildingBuilderContext, P: RustbornPalette) {
 function buildWonder(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { body, part, finish } = workshop(ctx, P, 'wonder', 5, 5);
   rampart(body, 0.2, 8.49, 2.04);
-  body.hull(0, 2.31, 0, 5.58, 2.29, 5.51, 0.58, P.zinc, 0.48);
-  body.hull(0, 4.59, 0, 5.42, 0.19, 5.35, 0.56, P.primer);
-  for (const a of sides) {
+  body.hull(0, 2.31, 0, 5.58, 2.29, 5.51, 0.58, P.rustPlate, 0.48);
+  body.hull(0, 4.59, 0, 5.42, 0.19, 5.35, 0.56, P.zinc, 0, P.rustOrangeMatte);
+  // Terrace lanes, a war-painted face and leaning girders on all four sides.
+  body.around(4, (m) => {
+    m.plate(0, 2.33, 3.42, 4.9, 0.72, P.rustOrangeMatte);
+    m.plate(0, 2.34, 3.42, 1.1, 0.72, P.chalkStencil);
+    m.grin(2.62, 2.7, 2.9, 1.72, 0.2);
+    for (const x of [-2.3, -0.78, 0.78, 2.3]) m.spike(x, 2.2, 4, 1.05, 0.3, 0, 0.42);
+  });
+  // Four striped ribs climb from the terrace corners and meet at the forge.
+  const rib = [
+    [4.44, 2.2],
+    [4.2, 3.5],
+    [3.62, 4.68],
+    [2.78, 5.6],
+    [1.7, 6.12],
+  ] as const;
+  body.around(4, (m) => m.arch(rib, 0.62, 0.42, [P.rustPlate, P.chalkStencil]), 0, 0, 0, turn / 8);
+  for (const a of sides)
     for (const b of sides) {
-      const x = a * 3.78,
-        z = b * 3.78;
-      body.hull(x, 0.2, z, 1.64, 2.99, 1.64, 0.234, P.corrugatedTin, 0.216);
-      body.hull(x, 3.17, z, 1.51, 0.189, 1.51, 0.194, P.primer);
-      body.hull(x, 3.34, z, 1.12, 0.613, 1.12, 0.139, P.glass);
-      body.hull(x, 3.94, z, 1.52, 0.391, 1.52, 0.104, P.zinc, 0.39);
-      body.flood(x, 3.96, z + 0.548, 0.179);
-      body.addBox(a * 1.73, 3.44, b * 2.581, 0.303, 2.21, 0.459, { ...P.primer, rot: [-0.19 * b, 0, 0] });
+      const x = a * 3.86,
+        z = b * 3.86;
+      body.hull(x, 0.2, z, 1.62, 3.1, 1.62, 0.26, a === b ? P.corrugatedTin : P.zinc, 0.18);
+      body.hull(x, 3.3, z, 1.06, 0.62, 1.06, 0.18, P.weldArc);
+      body.tent(x, 4.06, z, 1.66, 0.9);
+      if (b > 0) body.flag(x, 4.8, z, 1.5, 1.05, a > 0 ? 2.4 : 0.7);
     }
-    for (let i = -3; i <= 3; i++) {
-      body.addBox(a * 3.937, 2.465, i * 0.854, 0.49, 0.4, 0.521, P.zinc);
-      body.addBox(i * 0.854, 2.465, a * 3.937, 0.521, 0.4, 0.49, P.zinc);
-    }
-    body.rail(0, 4.78, a * 2.571, 4.184);
-  }
-  body.grille(0, 3.52, 2.553, 1.47, 1.23, 4, P.ochre);
+  // The first forge is a squat furnace in a ring of girders. Later stages build the keep over it.
   const low = part('onlyTier1');
-  low.hull(0, 4.78, 0, 3.58, 0.66, 3.48, 0.41, P.scrapIron, 0.17);
-  low.grille(0, 5.089, 1.68, 2.09, 0.421, 6, P.weldArc);
-  low.jib(0, 5.44, 0, 1.46, 0.71, 1.43);
+  low.hull(0, 4.78, 0, 3.86, 1.18, 3.86, 0.62, P.corrugatedTin, 0.3);
+  low.addCylinder(0, 6.26, 0, 1.12, 1.4, 0.64, 12, P.rustPlate);
+  low.addCylinder(0, 6.62, 0, 1.26, 1.26, 0.16, 12, P.ochre);
+  low.addCylinder(0, 6.71, 0, 0.92, 0.92, 0.05, 12, P.dieselEmber);
+  low.around(8, (m, i) => m.spike(0, 5.9, 1.42, i % 2 ? 1.5 : 2, 0.27, 0, 0.36, i % 2 ? P.zinc : P.chalkStencil));
+  low.around(4, (m) => m.grille(0, 5.42, 1.86, 1.7, 0.5, 4, P.weldArc));
   const keep = part('tier2');
   keep.hull(0, 4.78, 0, 4.25, 1.752, 4.21, 0.452, P.corrugatedTin, 0.417);
-  keep.hull(0, 6.53, 0, 3.92, 0.273, 3.93, 0.481, P.zinc);
+  keep.hull(0, 6.53, 0, 3.92, 0.273, 3.93, 0.481, P.zinc, 0, P.rustOrangeMatte);
   for (const a of sides) {
     keep.jib(a * 2.16, 4.78, 1.94, a * 1.229, 0.581, 1.673);
-    keep.grille(a * 0.774, 5.594, 1.976, 0.872, 0.66, 4, P.dieselEmber);
     keep.rod([a * 2.28, 2.317, -1.24], [a * 2.27, 4.62, -1.24], 0.143, P.primer);
   }
+  keep.around(4, (m) => {
+    m.grille(0, 5.6, 1.98, 2.3, 0.7, 5, P.dieselEmber);
+    for (const s of sides) m.spike(s * 1.1, 6.76, 1.72, 0.95, 0.24, 0, 0.3);
+  });
   const forge = part('tier3');
-  forge.addCylinder(0, 7.273, 0, 1.122, 1.61, 0.959, 10, P.primer);
-  forge.addCylinder(0, 7.983, 0, 1.01, 1.158, 0.489, 10, P.dieselEmber);
-  forge.addCylinder(0, 8.25, 0, 1.19, 1.04, 0.111, 10, P.zinc);
+  forge.addCylinder(0, 7.273, 0, 1.122, 1.61, 0.959, 12, P.rustPlate);
+  forge.addCylinder(0, 7.983, 0, 1.01, 1.158, 0.489, 12, P.dieselEmber);
+  forge.addCylinder(0, 8.25, 0, 1.24, 1.04, 0.13, 12, P.ochre);
   for (const a of sides)
     for (const b of sides) {
       const x = a * 1.871,
@@ -206,14 +226,11 @@ function buildWonder(ctx: BuildingBuilderContext, P: RustbornPalette) {
     }
   // Gear rim and hooked teeth float just clear of the four corner torches.
   const crown = part('crownRing', [0, 8.997, 0], null, 3);
-  addHoloRingAssembly(crown, 1.854, 12, 0.219, 0.229, P.rustOrangeMatte, 0);
-  for (let i = 0; i < 12; i++) {
-    const t = (turn * i) / 12;
-    const x = Math.sin(t),
-      z = Math.cos(t);
-    crown.addBox(x * 1.927, 0.24, z * 1.927, 0.247, 0.89, 0.154, { ...P.zinc, rot: [0.33, t, 0] });
-    if (i % 2 === 0) crown.rod([0, 0, 0], [x * 1.811, 0, z * 1.811], 0.109, P.ochre);
-  }
+  addHoloRingAssembly(crown, 1.854, 12, 0.3, 0.26, P.rustOrangeMatte, 0);
+  crown.around(12, (m, i) => {
+    m.spike(0, -0.1, 1.93, 1.02, 0.24, 0, 0.34, i % 2 ? P.zinc : P.chalkStencil);
+    if (i % 2 === 0) m.rod([0, 0, 0], [0, 0, 1.811], 0.109, P.ochre);
+  });
   const hub = part('apexCore', [0, 8.868, 0], null, 3);
   hub.addCylinder(0, 0, 0, 0.476, 0.648, 0.387, 9, P.corrugatedTin);
   hub.addPrism(0, 0.539, 0, 6, 0.058, 0.213, 0.949, P.weldArc);
@@ -223,101 +240,111 @@ function buildWonder(ctx: BuildingBuilderContext, P: RustbornPalette) {
   ]);
 }
 
+/** Sheets of armour welded on at odd angles, one per side. */
+function patchwork(m: Scrap, y: number, r: number, w: number, h: number) {
+  const { P } = m;
+  m.around(4, (f, i) => {
+    f.addBox(i % 2 ? 0.08 : -0.06, y, r, w, h, 0.1, {
+      ...flat([P.zinc, P.ochre, P.chalkStencil, P.zinc][i]),
+      rot: [0, 0, i % 2 ? 0.1 : -0.08],
+    });
+  });
+}
+
+/** Square forts, because a wall tile never turns to follow its neighbours. */
 function buildWall(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { body, part, finish } = workshop(ctx, P, 'wall', 1, 1);
-  body.addBox(0, 0.627, 0, 1.81, 0.847, 0.164, P.primer);
-  const fence = part('onlyTier1');
-  for (let i = -2; i <= 2; i++) {
-    const y = i % 2 ? 0.97 : 1.12;
-    fence.addBox(i * 0.355, y * 0.5 + 0.2, i % 2 ? 0.11 : 0.15, 0.339, y, 0.096, {
-      ...(i % 2 ? P.zinc : P.corrugatedTin),
-      rot: [0, 0, 0.035 * i],
-    });
-    if (i % 2)
-      fence.addBox(i * 0.355, 0.741, 0.179, 0.282, 0.217, 0.043, { ...P.rustOrangeMatte, rot: [0, 0, 0.109 * i] });
-    fence.addBox(i * 0.355, 1.271, 0, 0.057, 0.529, 0.06, { ...P.burntIron, rot: [-0.34, 0, 0] });
-  }
-  fence.rod([-0.86, 1.427, -0.06], [0.86, 1.427, -0.06], 0.039);
-  for (const a of sides) fence.rod([a * 0.789, 0.244, 0.552], [a * 0.789, 1.151, 0], 0.089);
+  body.hull(0, 0.2, 0, 1.62, 0.34, 1.62, 0.3, P.scrapIron, 0.08);
+  const fort = part('onlyTier1');
+  fort.hull(0, 0.5, 0, 1.3, 0.72, 1.3, 0.24, P.rustPlate, 0.1, P.rustOrangeMatte);
+  patchwork(fort, 0.78, 0.62, 0.62, 0.42);
+  fort.plate(0, 1.23, 0, 0.42, 0.42, P.chalkStencil);
+  fort.around(4, (m) => m.spike(0, 0.82, 0.66, 0.86, 0.21, 0, 0.26), 0, 0, 0, turn / 8);
   const wall = part('tier2');
-  wall.hull(0, 0.2, 0, 1.853, 1.293, 0.789, 0.109, P.corrugatedTin, 0.088);
-  wall.stripes(0, 0.998, 0.392, 1.44, 0.287, 5);
+  wall.hull(0, 0.5, 0, 1.52, 1.02, 1.52, 0.26, P.corrugatedTin, 0.1);
   const post = part('onlyTier2');
-  post.container(-0.349, 1.499, 0, 1.06, 0.707, 0.701, P.rustOrangeMatte);
-  post.grille(-0.349, 1.883, 0.354, 0.733, 0.247, 3, P.glass);
-  post.addBox(0.571, 1.834, 0, 0.483, 0.678, 0.572, P.glass);
-  post.grille(0.562, 1.762, 0.306, 0.477, 0.279, 2, P.weldArc);
-  post.addBox(0.571, 2.166, 0, 0.612, 0.098, 0.681, P.zinc);
-  for (const s of sides) post.rod([0.552 + s * 0.123, 0.21, 0.464], [0.552 + s * 0.123, 1.559, 0.464], 0.036);
-  for (let i = 0; i < 6; i++) post.addBox(0.552, 0.391 + i * 0.218, 0.464, 0.273, 0.044, 0.06, P.zinc);
+  patchwork(post, 0.78, 0.735, 0.7, 0.4);
+  post.container(0, 1.52, 0, 1.2, 0.62, 0.92, P.rustOrangeMatte);
+  post.grille(0, 1.86, 0.47, 0.8, 0.26, 3, P.weldArc);
+  post.around(4, (m) => m.spike(0, 1.3, 0.8, 0.8, 0.19, 0, 0.22), 0, 0, 0, turn / 8);
   const bunker = part('tier3');
-  bunker.hull(0, 0.2, 0, 1.793, 2.068, 1.263, 0.093, P.zinc, 0.226);
-  bunker.addBox(0, 2.281, 0, 1.89, 0.283, 1.18, P.corrugatedTin);
-  for (const a of sides) {
-    bunker.addBox(a * 0.61, 0.946, 0.604, 0.16, 1.531, 0.261, { ...P.primer, rot: [-0.172, 0, 0] });
-    bunker.flood(a * 0.64, 2.364, 0.267, 0.349, 1);
-  }
-  bunker.stripes(0, 2.291, 0.603, 1.83, 0.21, 6);
-  bunker.stripes(0, 1.416, 0.531, 1.152, 0.261, 4);
-  // Continuous wire coils stand off the top rear edge.
-  const wire: [number, number, number][] = [];
-  for (let i = 0; i <= 40; i++)
-    wire.push([-0.811 + i * 0.04, 2.604 + 0.157 * Math.cos((turn * i) / 5), -0.273 + 0.163 * Math.sin((turn * i) / 5)]);
-  bunker.addPipe(wire, 0.022, 3, { ...P.sootIron, cap: false });
-  for (const a of sides) {
-    bunker.addBox(0.618 * a, 2.41, -0.29, 0.114, 0.141, 0.384, P.rustOrangeMatte);
-    bunker.rod([a * 0.621, 2.356, -0.26], [a * 0.621, 2.784, -0.377], 0.042);
-  }
+  bunker.hull(0, 0.2, 0, 1.74, 1.96, 1.74, 0.34, P.zinc, 0.14);
+  bunker.hull(0, 2.1, 0, 1.66, 0.24, 1.66, 0.36, P.ochre, 0, P.rustOrangeMatte);
+  bunker.around(4, (m) => {
+    m.stripes(0, 0.62, 0.86, 1.02, 0.3, 4);
+    m.addBox(0, 1.3, 0.83, 0.84, 0.6, 0.12, { ...flat(P.rustPlate), rot: [-0.07, 0, 0] });
+    m.panel(0, 1.42, 0.9, 0.6, 0.17, P.weldArc);
+  });
+  bunker.around(4, (m) => m.spike(0, 1.9, 0.92, 1.02, 0.22, 0, 0.2), 0, 0, 0, turn / 8);
+  bunker.hull(0, 2.34, 0, 0.72, 0.2, 0.72, 0.18, P.chalkStencil);
   return finish(undefined, undefined, 1.13);
 }
 
 function buildWallGate(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { body, part, finish } = workshop(ctx, P, 'wallgate', 1, 1);
-  body.addBox(0, 1.998, 0, 1.76, 0.18, 0.21, P.primer);
-  body.stripes(0, 2, 0.119, 1.209, 0.143, 5);
+  body.addBox(0, 2.02, 0, 1.76, 0.26, 0.34, P.rustPlate);
+  body.plate(0, 2.156, 0, 1.2, 0.3, P.rustOrangeMatte);
+  body.stripes(0, 2.02, 0.178, 1.16, 0.2, 5);
   const feet = part('tier2'),
     rim = part('tier3');
   for (const a of sides) {
-    body.hull(a * 0.702, 0.2, 0, 0.478, 1.332, 0.887, 0.079, P.corrugatedTin, 0.061);
-    body.addBox(a * 0.702, 1.704, 0, 0.178, 0.636, 0.179, P.rustOrangeMatte);
-    body.addCylinder(a * 0.701, 1.991, 0, 0.128, 0.128, 0.329, 8, { ...P.zinc, axis: 'z' });
-    body.addCylinder(a * 0.706, 2.144, 0, 0.078, 0.093, 0.137, 6, P.strobeAmber);
-    body.rod([a * 0.391, 1.98, 0], [a * 0.391, 0.302, 0], 0.031);
+    body.hull(a * 0.7, 0.2, 0, 0.52, 1.5, 1.04, 0.1, a > 0 ? P.zinc : P.corrugatedTin, 0.05, P.ochre);
+    body.addBox(a * 0.7, 1.86, 0, 0.26, 0.4, 0.3, P.zinc);
+    for (const b of sides) body.spike(a * 0.78, 1.52, b * 0.4, 0.72, 0.17, a * 0.1, b * 0.16);
+    body.addCylinder(a * 0.7, 2.2, 0, 0.12, 0.14, 0.14, 8, P.strobeAmber);
     const door = part(a === -1 ? 'gateDoorL' : 'gateDoorR', [a * 0.271, 0.861, 0]);
-    door.addBox(0, 0, 0, 0.536, 1.298, 0.16, P.zinc);
-    door.rod([-a * 0.248, 0.181, 0.083], [a * 0.239, 0.611, 0.083], 0.042);
-    door.rod([-a * 0.248, 0.181, 0.083], [-a * 0.248, -0.61, 0.083], 0.046);
-    door.stripes(0, -0.498, 0.091, 0.51, 0.141, 2);
-    feet.addBox(a * 0.637, 0.53, 0.449, 0.161, 0.677, 0.426, { ...P.primer, rot: [-0.18, 0, 0] });
-    rim.addBox(a * 0.703, 1.467, 0, 0.533, 0.144, 1.008, P.zinc);
-    rim.rail(a * 0.881, 1.539, 0, 0.96, true, 0.261);
+    door.addBox(0, 0, 0, 0.536, 1.298, 0.18, P.rustOrangeMatte);
+    for (const f of sides) {
+      const face = new Scrap(P);
+      face.addQuad(
+        [-0.25, -0.24, 0.1],
+        [-0.25, 0, 0.1],
+        [0.25, 0.42, 0.1],
+        [0.25, 0.18, 0.1],
+        flat(P.chalkStencil),
+        [0, 0, 1]
+      );
+      face.stripes(0, -0.498, 0.1, 0.51, 0.2, 2);
+      door.merge(face, { scale: [a * f, 1, 1], rot: [0, f > 0 ? 0 : turn / 2, 0] });
+    }
+    feet.addBox(a * 0.7, 0.53, 0.56, 0.3, 0.68, 0.3, { ...P.primer, rot: [-0.18, 0, 0] });
+    feet.addBox(a * 0.7, 0.53, -0.56, 0.3, 0.68, 0.3, { ...P.primer, rot: [0.18, 0, 0] });
+    rim.addBox(a * 0.7, 1.66, 0, 0.58, 0.16, 1.12, flat(P.chalkStencil));
+    for (const b of sides) rim.addBox(a * 0.7, 1.3, b * 0.53, 0.3, 0.22, 0.08, P.weldArc);
   }
   return finish(undefined, undefined, 1.09);
 }
 
 function buildWallTurret(ctx: BuildingBuilderContext, P: RustbornPalette) {
   const { body, part, finish } = workshop(ctx, P, 'wallturret', 1, 1);
-  body.hull(0, 0.2, 0, 1.811, 1.318, 1.594, 0.282, P.corrugatedTin, 0.179);
-  body.hull(0, 1.501, 0, 1.773, 0.218, 1.53, 0.381, P.zinc);
-  body.grille(0, 1.034, 0.718, 0.641, 0.253, 4, P.glass);
+  body.hull(0, 0.2, 0, 1.76, 1.3, 1.76, 0.38, P.corrugatedTin, 0.2);
+  body.hull(0, 1.46, 0, 1.62, 0.22, 1.62, 0.42, P.zinc, 0, P.ochre);
+  patchwork(body, 0.74, 0.8, 0.7, 0.54);
   const brace = part('tier2'),
     parapet = part('tier3');
-  for (const a of sides) {
-    brace.addBox(a * 0.566, 0.692, 0.776, 0.143, 0.981, 0.171, { ...P.primer, rot: [-0.157, 0, 0] });
-    parapet.addBox(a * 0.831, 1.462, 0, 0.21, 0.592, 0.832, P.rustPlate);
-    parapet.rod([a * 0.841, 1.619, -0.294], [a * 0.841, 2.121, -0.294], 0.033);
-  }
+  brace.around(
+    4,
+    (m) => m.addBox(0, 0.66, 0.96, 0.24, 1, 0.3, { ...P.rustPlate, rot: [-0.2, 0, 0] }),
+    0,
+    0,
+    0,
+    turn / 8
+  );
+  parapet.around(4, (m) => m.spike(0, 1.3, 0.9, 0.8, 0.2, 0, 0.12), 0, 0, 0, turn / 8);
   const head = part('turret', [0, 1.713, 0]);
-  head.addCylinder(0, 0.062, 0, 0.628, 0.717, 0.126, 8, P.scrapIron);
-  head.hull(0, 0.128, 0, 1.32, 0.609, 1.27, 0.298, P.zinc, 0.119);
-  head.grille(0, 0.391, 0.599, 0.644, 0.234, 2, P.burntIron);
-  head.plate(-0.234, 0.748, -0.029, 0.339, 0.503, P.rustOrangeMatte);
-  head.rod([-0.312, 0.698, -0.251], [-0.312, 1.134, -0.251], 0.039);
-  head.addCylinder(-0.312, 1.137, -0.251, 0.043, 0.047, 0.068, 6, P.strobeEmber);
-  head.flood(0.249, 0.698, -0.143, 0.176, 1);
+  head.addCylinder(0, 0.04, 0, 0.62, 0.72, 0.16, 12, P.scrapIron);
+  head.hull(0, 0.12, -0.06, 1.34, 0.62, 1.3, 0.34, P.rustPlate, 0.16, P.rustOrangeMatte);
+  head.addBox(0, 0.4, 0.56, 1.06, 0.5, 0.18, { ...flat(P.zinc), rot: [-0.2, 0, 0] });
+  head.plate(0, 0.755, -0.12, 0.24, 0.7, P.chalkStencil);
+  for (const a of sides) head.spike(a * 0.56, 0.36, 0.5, 0.62, 0.15, a * 0.22, 0.2);
+  head.rod([-0.36, 0.66, -0.34], [-0.36, 1.14, -0.34], 0.045);
+  head.addCylinder(-0.36, 1.15, -0.34, 0.06, 0.06, 0.09, 6, P.strobeEmber);
   const barrel = part('barrel', [0, 0.396, 0.591], 'turret');
-  for (const a of sides)
-    barrel.addCylinder(a * 0.149, 0, 0.194, 0.051, 0.076, 0.481, 7, { ...P.oiledSteel, axis: 'z' });
+  for (const a of sides) {
+    barrel.addCylinder(a * 0.22, 0, 0.26, 0.1, 0.13, 0.62, 8, { ...P.corrugatedTin, axis: 'z' });
+    barrel.addCylinder(a * 0.22, 0, 0.56, 0.15, 0.15, 0.18, 8, { ...P.ochre, axis: 'z' });
+    barrel.addCylinder(a * 0.22, 0, 0.66, 0.08, 0.08, 0.03, 8, { ...P.sootIron, axis: 'z' });
+  }
   return finish(undefined, undefined, 1.178);
 }
 

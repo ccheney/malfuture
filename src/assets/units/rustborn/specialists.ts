@@ -1,242 +1,498 @@
-import { bar, fold, hand, hull, rig, sides, tooth, type Metal, type Paint, type Point, type Shop } from './garage.js';
+import {
+  bar,
+  block,
+  hand,
+  lathe,
+  rig,
+  shell,
+  sides,
+  spike,
+  stack,
+  tube,
+  type Metal,
+  type Paint,
+  type Point,
+  type Shop,
+} from './garage.js';
+import { lamp, patch } from './chassis.js';
 
-// A swept metal vane with a yellow tip and a much darker lower skin.
-export function fan(m: Metal, p: Paint, n: number, r: number, spin: number) {
-  const thickness = r * 0.047;
+/** Broad scrap paddles with a painted tip and a heavy hub, big enough to read as a disc. */
+export function fan(m: Metal, p: Paint, n: number, r: number, spin: number, blade = p.zinc) {
+  const thick = r * 0.045;
   for (let k = 0; k < n; k++) {
     const angle = (k * Math.PI * 2) / n,
       c = Math.cos(angle),
       s = Math.sin(angle);
     const at = (a: number, b: number, y: number): Point => [r * (a * c - b * s * spin), y, r * (a * s + b * c * spin)];
-    const shape = (h: number) => [
-      at(0.073, -0.061, h),
-      at(0.845, -0.131, h),
-      at(1, -0.158, h),
-      at(0.958, 0.035, h),
-      at(0.83, 0.066, h),
-      at(0.109, 0.069, h),
-    ];
-    const top = shape(thickness),
-      bottom = shape(-thickness);
-    m.addQuad(top[0], top[1], top[4], top[5], p.oiledSteel, [0, 1, 0]);
-    m.addQuad(top[1], top[2], top[3], top[4], p.hazardAmber, [0, 1, 0]);
-    m.addQuad(bottom[0], bottom[1], bottom[4], bottom[5], p.sootIron, [0, -1, 0]);
-    m.addQuad(bottom[1], bottom[2], bottom[3], bottom[4], p.ochre, [0, -1, 0]);
-    for (let i = 0; i < 6; i++) {
-      const j = (i + 1) % 6;
-      if (spin > 0) m.addQuad(top[i], top[j], bottom[j], bottom[i], p.scrapIron);
-      else m.addQuad(bottom[i], bottom[j], top[j], top[i], p.scrapIron);
+    // The leading edge rides high, so light catches one side of every blade.
+    const lead = (a: number, b: number) => at(a, b, thick * 1.4);
+    const trail = (a: number, b: number) => at(a, b, -thick * 0.4);
+    const inner = [lead(0.1, -0.08), lead(0.72, -0.17), trail(0.72, 0.1), trail(0.1, 0.08)];
+    const tip = [lead(0.72, -0.17), lead(0.96, -0.18), trail(0.93, 0.09), trail(0.72, 0.1)];
+    for (const [quad, top] of [
+      [inner, blade],
+      [tip, p.ochre],
+    ] as const) {
+      m.addQuad(quad[0], quad[1], quad[2], quad[3], top, [0, 1, 0]);
+      const under = quad.map(([x, y, z]): Point => [x, y - thick, z]);
+      m.addQuad(under[0], under[1], under[2], under[3], p.sootIron, [0, -1, 0]);
+      m.addQuad(quad[0], quad[1], under[1], under[0], p.scrapIron, [s * spin, 0, -c * spin]);
     }
   }
-  m.addCylinder(0, 0.029, 0, r * 0.146, r * 0.239, 0.108, 7, p.rustOrange);
-  m.addCylinder(0, 0.092, 0, r * 0.084, r * 0.087, 0.027, 6, p.zinc);
+  lathe(
+    m,
+    [0, -thick * 1.5, 0],
+    [0, 1, 0],
+    [
+      [0, r * 0.21],
+      [r * 0.13, r * 0.21],
+      [r * 0.2, r * 0.12],
+      [r * 0.29, 0],
+    ],
+    8,
+    [p.rustOrange, p.rustOrange, p.ochre]
+  );
 }
 
+/** Fly-by-night: a shark-jawed cockpit slung between two ducted barrels. */
 function wasp(shop: Shop) {
   const g = rig(shop),
     { body: m, p, part } = g;
-  // The cockpit hangs below the twin diesel pods. A striped tail counterbalances the nose.
-  hull(m, 0, 0.369, 0.053, 0.449, 0.224, 1.012, 0.148, p.scrapIron, 0.991, -0.042);
-  hull(m, 0, 0.49, 0.281, 0.423, 0.244, 0.604, 0.139, p.glass, 0.761, -0.13);
-  hull(m, 0, 0.613, 0.151, 0.364, 0.063, 0.432, 0.077, p.rustOrange, 0.951);
+  // Lower jaw, upper snout and the glazed greenhouse behind it.
+  shell(
+    m,
+    0,
+    0.44,
+    [
+      [-0.34, 0.3],
+      [0.46, 0.2],
+      [0.74, 0.3],
+      [0.65, 0.37],
+      [-0.34, 0.46],
+    ],
+    { top: p.primer, side: p.rustPlate, under: p.sootIron },
+    0.05
+  );
+  shell(
+    m,
+    0,
+    0.42,
+    [
+      [-0.36, 0.42],
+      [0.56, 0.41],
+      [0.84, 0.43],
+      [0.78, 0.52],
+      [0.38, 0.66],
+      [-0.2, 0.72],
+      [-0.4, 0.6],
+    ],
+    { top: p.rustOrange, side: p.rustOrange, under: p.warningRed },
+    0.07
+  );
+  shell(
+    m,
+    0,
+    0.34,
+    [
+      [-0.08, 0.62],
+      [0.52, 0.58],
+      [0.3, 0.75],
+      [0.0, 0.78],
+    ],
+    p.glass,
+    0.04,
+    0.2
+  );
+  m.addBox(0, 0.77, 0.13, 0.08, 0.045, 0.36, { ...p.ochre, rot: [0.08, 0, 0] });
   for (const s of sides) {
-    bar(m, [s * 0.103, 0.359, 0.575], [s * 0.087, 0.635, 0.318], 0.043, p.weldedBrass);
-    bar(m, [s * 0.164, 0.387, 0.528], [s * 0.178, 0.626, 0.269], 0.039, p.scrapIron);
-    m.addBox(s * 0.219, 0.424, 0.286, 0.078, 0.062, 0.195, p.weldArc);
+    bar(m, [s * 0.15, 0.6, 0.5], [s * 0.13, 0.76, 0.29], 0.035, p.ochre);
+    // Bone teeth hang from the snout and stand in the jaw.
+    for (let i = 0; i < 4; i++) {
+      const z = 0.36 + i * 0.105;
+      spike(m, [s * 0.2, 0.44, z], [s * 0.215, 0.33, z + 0.02], 0.045, p.chalkStencil);
+    }
+    m.addBox(s * 0.2, 0.51, 0.6, 0.05, 0.06, 0.12, p.warningRed);
     const x = s * 0.82;
-    bar(m, [s * 0.129, 0.469, -0.067], [x, 0.486, -0.04], 0.183, p.rustPlate, 0.113);
-    bar(m, [s * 0.14, 0.341, 0.236], [x, 0.424, -0.04], 0.063, p.zinc);
-    bar(m, [s * 0.14, 0.314, -0.335], [x, 0.447, -0.04], 0.056, p.oiledSteel);
-    fold(
+    // Stub wing, then the open barrel that carries the rotor.
+    shell(
       m,
-      x,
-      0.24,
+      s * 0.42,
+      0.5,
       [
-        [-0.301, 0.37],
-        [-0.283, 0.498],
-        [-0.122, 0.56],
-        [0.142, 0.51],
-        [0.193, 0.408],
-        [0.088, 0.312],
-        [-0.218, 0.317],
+        [-0.24, 0.48],
+        [0.16, 0.46],
+        [0.12, 0.55],
+        [-0.22, 0.57],
       ],
-      p.rustOrange,
-      p.primer
+      { top: s < 0 ? p.rustOrange : p.zinc, side: p.scrapIron, under: p.sootIron },
+      0.02
     );
-    m.addBox(x, 0.417, 0.164, 0.161, 0.087, 0.053, p.sootIron);
-    m.addBox(x, 0.424, -0.298, 0.136, 0.081, 0.034, p.dieselEmber);
-    m.addCylinder(x, 0.563, -0.04, 0.079, 0.139, 0.128, 8, p.oiledSteel);
-    fan(part('rotor' + hand(s), [x, 0.64, -0.04]), p, 3, 0.419, s);
-    // Double rudder with forward-swept shoulders and an amber trailing tab.
-    fold(
+    bar(m, [s * 0.18, 0.32, 0.12], [x * 0.86, 0.4, -0.02], 0.06, p.zinc);
+    lathe(
       m,
-      s * 0.118,
-      0.055,
+      [x, 0.2, -0.04],
+      [0, 1, 0],
       [
-        [-0.595, 0.387],
-        [-0.45, 0.379],
-        [-0.307, 0.518],
-        [-0.57, 0.678],
-        [-0.669, 0.66],
+        [0, 0.1],
+        [0.06, 0.2],
+        [0.28, 0.23],
+        [0.32, 0.2],
+        [0.4, 0.12],
+        [0.41, 0],
       ],
-      p.ochre,
-      p.rustPlate
+      10,
+      [p.dieselEmber, s < 0 ? p.rustPlate : p.ochre, p.zinc, p.oiledSteel, p.sootIron]
+    );
+    for (const e of sides) bar(m, [x, 0.42, -0.04 + e * 0.2], [x, 0.58, -0.04 + e * 0.06], 0.05, p.zinc);
+    bar(m, [x, 0.34, 0.16], [x, 0.3, 0.5], 0.075, p.oiledSteel);
+    m.addBox(x, 0.3, 0.52, 0.12, 0.12, 0.12, p.ochre);
+    fan(part('rotor' + hand(s), [x, 0.64, -0.04]), p, 3, 0.53, s, s < 0 ? p.zinc : p.corrugatedTin);
+    // Splayed tail fins.
+    shell(
+      m,
+      s * 0.13,
+      0.05,
+      [
+        [-0.88, 0.46],
+        [-0.58, 0.46],
+        [-0.72, 0.76],
+        [-0.92, 0.78],
+      ],
+      s < 0 ? p.rustOrange : p.ochre,
+      0,
+      -0.6
     );
   }
-  m.addCylinder(0, 0.425, -0.315, 0.194, 0.105, 0.682, 7, { ...p.sootIron, axis: 'z' });
-  for (let i = 0; i < 3; i++)
-    m.addCylinder(0, 0.425, -0.205 - 0.16 * i, 0.183 - i * 0.019, 0.175 - i * 0.02, 0.087, 7, {
-      ...p.hazardAmber,
-      axis: 'z',
-    });
-  m.addBox(0, 0.425, -0.663, 0.106, 0.09, 0.053, p.warningRed);
+  lathe(
+    m,
+    [0, 0.54, -0.3],
+    [0, 0.02, -1],
+    [
+      [0, 0.19],
+      [0.16, 0.18],
+      [0.18, 0.13],
+      [0.34, 0.12],
+      [0.36, 0.14],
+      [0.52, 0.11],
+      [0.6, 0],
+    ],
+    8,
+    [p.rustPlate, p.zinc, p.scrapIron, p.ochre, p.rustPlate, p.warningRed]
+  );
   const t = part('turret', [0, 0.289, 0.354]);
-  hull(t, 0, -0.034, 0, 0.297, 0.158, 0.327, 0.071, p.oiledSteel, 0.962);
-  t.addBox(0, -0.043, 0.147, 0.078, 0.049, 0.052, p.dieselEmber);
+  lathe(
+    t,
+    [0, 0.0, 0],
+    [0, -1, 0],
+    [
+      [0, 0.19],
+      [0.07, 0.18],
+      [0.14, 0.09],
+      [0.14, 0],
+    ],
+    10,
+    [p.oiledSteel, p.scrapIron, p.sootIron]
+  );
   const gun = part('barrel', [0, -0.036, 0.113], 'turret');
-  for (const s of sides) {
-    gun.addCylinder(0.091 * s, 0, 0.181, 0.027, 0.036, 0.374, 6, { ...p.zinc, axis: 'z' });
-    gun.addBox(0.091 * s, 0, 0.337, 0.085, 0.086, 0.127, p.scrapIron);
-  }
+  for (const s of sides)
+    lathe(
+      gun,
+      [0.08 * s, -0.02, -0.02],
+      [0, 0, 1],
+      [
+        [0, 0.05],
+        [0.3, 0.05],
+        [0.32, 0.075],
+        [0.44, 0.075],
+        [0.44, 0.035],
+        [0.38, 0],
+      ],
+      8,
+      [p.zinc, p.ochre, p.ochre, p.sootIron, p.sootIron]
+    );
   return g.finish('gunship', 0.78);
 }
 
+/** Bog runner: air-cushion sled with patched rubber skirts and an open propeller ring. */
 function skiff(shop: Shop) {
   const g = rig(shop),
     { body: m, p, part } = g;
-  // Fan sits in an open well aft. The deck is low enough to see the fan blades.
-  hull(m, 0, 0.281, -0.083, 0.749, 0.141, 1.266, 0.213, p.scrapIron, 1.049);
-  hull(m, 0, 0.377, 0.241, 0.652, 0.171, 0.824, 0.14, p.rustOrange, 0.896, -0.081);
-  hull(m, 0, 0.526, 0.072, 0.451, 0.196, 0.421, 0.087, p.glass, 0.666, -0.046);
-  m.addBox(0, 0.627, 0.04, 0.34, 0.055, 0.273, p.zinc);
+  block(
+    m,
+    0,
+    0.1,
+    -0.02,
+    1.34,
+    0.2,
+    1.36,
+    { top: p.asphalt, side: p.sootIron },
+    { cut: 0.3, bevel: 0.07, taper: 0.92 }
+  );
+  block(m, 0, 0.29, -0.02, 1.12, 0.1, 1.22, { top: p.rustPlate, side: p.primer }, { cut: 0.26, bevel: 0.035 });
+  shell(
+    m,
+    0,
+    0.62,
+    [
+      [-0.1, 0.37],
+      [0.62, 0.37],
+      [0.5, 0.48],
+      [0.24, 0.56],
+      [-0.1, 0.56],
+    ],
+    { top: p.rustOrange, side: p.rustOrange },
+    0.05
+  );
+  shell(
+    m,
+    0,
+    0.42,
+    [
+      [-0.1, 0.52],
+      [0.34, 0.52],
+      [0.18, 0.65],
+      [-0.08, 0.67],
+    ],
+    p.glass,
+    0.03,
+    0.16
+  );
+  patch(m, 0, 0.675, 0.04, 0.3, 0.2, p.zinc, 0.05);
   for (const s of sides) {
+    patch(m, s * 0.44, 0.395, 0.24, 0.2, 0.42, s < 0 ? p.ochre : p.rustOrange, s * 0.04);
+    lamp(m, p, s * 0.4, 0.42, 0.5, 0.055);
     const x = s * 0.638;
-    bar(m, [s * 0.21, 0.224, 0.238], [x, 0.287, 0.373], 0.145, p.ochre, 0.081);
-    bar(m, [s * 0.193, 0.261, -0.486], [x, 0.266, -0.382], 0.123, p.zinc, 0.069);
-    fold(
-      m,
-      x,
-      0.236,
-      [
-        [-0.637, 0.188],
-        [0.373, 0.151],
-        [0.694, 0.344],
-        [0.594, 0.421],
-        [-0.531, 0.353],
-      ],
-      p.rustPlate,
-      p.primer
-    );
-    hull(m, x, 0.383, -0.082, 0.262, 0.081, 1.048, 0.086, p.rustOrange, 0.931);
-    m.addBox(x, 0.429, 0.166, 0.234, 0.022, 0.091, p.chalkStencil);
-    m.addBox(x, 0.357, 0.615, 0.108, 0.046, 0.131, p.weldArc);
+    for (const z of [-0.36, -0.54]) bar(m, [s * 0.42, 0.35, z + 0.06], [x, 0.41, z], 0.07, p.zinc);
     const rudder = part('fin' + hand(s), [x, 0.391, -0.418]);
-    fold(
+    shell(
       rudder,
       0,
-      0.057,
+      0.05,
       [
-        [-0.134, -0.007],
-        [0.223, 0.005],
-        [-0.09, 0.244],
-        [-0.205, 0.249],
+        [-0.24, -0.02],
+        [0.14, -0.02],
+        [-0.08, 0.27],
+        [-0.28, 0.29],
       ],
-      p.scrapIron,
-      p.hazardAmber
+      s < 0 ? p.rustOrange : p.ochre
     );
-    rudder.addBox(0, 0.16, -0.083, 0.062, 0.055, 0.157, p.primer);
+    rudder.addBox(0, 0.19, -0.14, 0.058, 0.07, 0.2, p.chalkStencil);
   }
-  // Individually folded ring panels leave the engine exposed from above.
-  const ring = (i: number, r: number, h: number): Point => {
-    const a = ((i + 0.5) * Math.PI) / 5;
-    return [r * Math.sin(a), h, -0.429 + r * Math.cos(a)];
-  };
-  for (let i = 0; i < 10; i++) {
-    const j = i + 1;
-    const innerA = ring(i, 0.304, 0.512),
-      innerB = ring(j, 0.304, 0.512);
-    const outerA = ring(i, 0.375, 0.512),
-      outerB = ring(j, 0.375, 0.512);
-    const panel = i % 2 ? p.rustPlate : p.ochre;
-    m.addQuad(innerA, outerA, outerB, innerB, panel);
-    m.addQuad(outerA, ring(i, 0.375, 0.345), ring(j, 0.375, 0.345), outerB, panel);
-    m.addQuad(innerB, ring(j, 0.304, 0.345), ring(i, 0.304, 0.345), innerA, p.scrapIron);
-    m.addQuad(ring(i, 0.304, 0.345), ring(j, 0.304, 0.345), ring(j, 0.375, 0.345), ring(i, 0.375, 0.345), p.sootIron);
-  }
-  m.addCylinder(0, 0.369, -0.429, 0.298, 0.29, 0.091, 10, p.sootIron);
-  fan(part('fan', [0, 0.451, -0.429]), p, 5, 0.273, 1);
+  lathe(
+    m,
+    [0, 0.34, -0.429],
+    [0, 1, 0],
+    [
+      [0, 0.4],
+      [0.17, 0.4],
+      [0.2, 0.36],
+      [0.17, 0.31],
+      [0.04, 0.29],
+      [0.04, 0],
+    ],
+    14,
+    [[p.ochre, p.rustPlate], [p.ochre, p.rustPlate], [p.ochre, p.rustPlate], p.scrapIron, p.sootIron]
+  );
+  fan(part('fan', [0, 0.451, -0.429]), p, 5, 0.29, 1);
   const t = part('turret', [0, 0.476, 0.431]);
-  hull(t, 0, 0.045, 0, 0.306, 0.148, 0.321, 0.051, p.oiledSteel, 0.81, 0, p.rustPlate);
-  const tube = part('barrel', [0, 0.061, 0.092], 'turret');
-  tube.addBox(0, 0, 0.281, 0.068, 0.074, 0.536, p.arcCyan);
+  block(
+    t,
+    0,
+    -0.04,
+    0,
+    0.3,
+    0.16,
+    0.32,
+    { top: p.rustPlate, side: p.oiledSteel },
+    { cut: 0.07, bevel: 0.03, taper: 0.86 }
+  );
+  const rail = part('barrel', [0, 0.061, 0.092], 'turret');
+  rail.addBox(0, 0, 0.281, 0.068, 0.074, 0.536, p.arcCyan);
   for (const s of sides)
-    fold(
-      tube,
+    shell(
+      rail,
       s * 0.071,
-      0.073,
+      0.06,
       [
         [0.006, -0.061],
         [0.486, -0.039],
         [0.594, 0.042],
         [0.003, 0.063],
       ],
-      p.zinc,
-      p.oiledSteel
+      p.zinc
     );
-  tube.addBox(0, 0, 0.162, 0.236, 0.141, 0.079, p.hazardAmber);
+  rail.addBox(0, 0, 0.162, 0.236, 0.141, 0.079, p.ochre);
   return g.finish('skimmer', 0.76);
 }
 
+/** Storm-walker: four girder legs under a boiler, with a caged ball of lightning on its back. */
 function stomper(shop: Shop) {
   const g = rig(shop),
     { part, p, body: m } = g;
-  hull(m, 0, 0.551, -0.021, 0.654, 0.275, 0.651, 0.139, p.scrapIron, 1.099, 0.021, p.primer);
+  block(
+    m,
+    0,
+    0.44,
+    0,
+    0.6,
+    0.24,
+    0.62,
+    { top: p.scrapIron, side: p.primer, under: p.sootIron },
+    { cut: 0.16, bevel: 0.05, floor: true }
+  );
   for (const s of sides)
     for (const end of sides) {
       const rear = end === -1;
       const leg = part((rear ? 'legRear' : 'leg') + hand(s), [s * 0.263, 0.576, end * 0.195]);
-      const joint: Point = [s * 0.216, -0.182, end * 0.157];
-      bar(leg, [0, 0, 0], joint, 0.177, p.rustOrange, 0.153);
-      leg.addCylinder(...joint, 0.117, 0.119, 0.177, 7, { ...p.oiledSteel, axis: 'x' });
-      leg.addBox(s * 0.307, -0.182, end * 0.157, 0.048, 0.11, 0.119, p.zinc);
-      bar(leg, joint, [s * 0.178, -0.481, end * 0.253], 0.126, p.ochre, 0.151);
-      bar(leg, [s * 0.107, -0.109, end * 0.029], [s * 0.136, -0.412, end * 0.2], 0.049, p.zinc);
-      fold(
+      const joint: Point = [s * 0.21, 0.08, end * 0.16],
+        ankle: Point = [s * 0.22, -0.44, end * 0.2];
+      const paint = s === end ? p.rustOrange : p.rustPlate;
+      bar(leg, [0, 0, 0], joint, 0.15, p.scrapIron, 0.13);
+      lathe(
         leg,
-        s * 0.18,
-        0.222,
+        [joint[0] - s * 0.1, joint[1], joint[2]],
+        [s, 0, 0],
         [
-          [end * 0.079, -0.576],
-          [end * 0.417, -0.576],
-          [end * 0.376, -0.473],
-          [end * 0.19, -0.399],
-          [end * 0.083, -0.443],
+          [0, 0.11],
+          [0.18, 0.11],
+          [0.21, 0.06],
+          [0.21, 0],
         ],
-        p.oiledSteel,
-        p.primer
+        8,
+        [p.oiledSteel, p.ochre, p.ochre]
       );
-      leg.addBox(s * 0.191, -0.533, end * 0.39, 0.236, 0.082, 0.081, p.rustPlate);
+      // Shin guard: a flared plate wider than the strut behind it.
+      bar(leg, joint, ankle, 0.1, p.oiledSteel);
+      const [za, zb, zc] = [end * 0.14, end * 0.32, end * 0.36];
+      shell(
+        leg,
+        s * 0.22,
+        0.25,
+        [
+          [za, 0.06],
+          [zb - end * 0.03, 0.12],
+          [zc, -0.28],
+          [zb, -0.42],
+          [za + end * 0.02, -0.4],
+        ],
+        { top: paint, side: paint },
+        0.035
+      );
+      block(
+        leg,
+        s * 0.22,
+        -0.576,
+        end * 0.23,
+        0.27,
+        0.13,
+        0.34,
+        { top: p.zinc, side: p.scrapIron },
+        { cut: 0.07, bevel: 0.045, taper: 0.8 }
+      );
+      for (const u of sides)
+        spike(
+          leg,
+          [s * 0.22 + u * 0.07, -0.53, end * 0.34],
+          [s * 0.22 + u * 0.09, -0.555, end * 0.5],
+          0.06,
+          p.chalkStencil
+        );
     }
-  m.addCylinder(0, 0.757, 0, 0.266, 0.291, 0.158, 8, p.oiledSteel);
+  m.addCylinder(0, 0.75, 0, 0.27, 0.3, 0.15, 12, { ...p.oiledSteel, capBottom: false });
   const t = part('turret', [0, 0.819, 0]);
-  hull(t, 0, 0.042, 0, 0.668, 0.215, 0.663, 0.11, p.rustOrange, 0.872, -0.049);
-  t.addBox(0, 0.069, 0.299, 0.346, 0.112, 0.089, p.sootIron);
-  t.addBox(0, 0.077, 0.347, 0.238, 0.045, 0.019, p.weldArc);
-  // Porcelain insulators and forked electrodes around a beating arc globe.
+  shell(
+    t,
+    0,
+    0.7,
+    [
+      [-0.36, -0.05],
+      [0.3, -0.07],
+      [0.43, 0.03],
+      [0.3, 0.17],
+      [-0.28, 0.2],
+      [-0.4, 0.08],
+    ],
+    { top: p.rustOrange, side: p.rustOrange, under: p.sootIron },
+    0.07
+  );
+  shell(
+    t,
+    0,
+    0.4,
+    [
+      [0.3, 0.02],
+      [0.405, 0.04],
+      [0.33, 0.13],
+    ],
+    p.weldArc
+  );
+  patch(t, -0.2, 0.2, 0.12, 0.22, 0.24, p.zinc, 0.12);
+  lathe(
+    t,
+    [0, 0.16, -0.045],
+    [0, 1, 0],
+    [
+      [0, 0.3],
+      [0.08, 0.27],
+      [0.1, 0.2],
+      [0.12, 0],
+    ],
+    12,
+    [p.ochre, p.burntIron, p.sootIron]
+  );
   for (const s of sides) {
-    t.addCylinder(0.292 * s, 0.229, -0.125, 0.045, 0.061, 0.358, 6, p.arcCyan);
-    for (let k = 0; k < 3; k++)
-      t.addCylinder(0.292 * s, 0.183 + k * 0.101, -0.125, 0.097, 0.074, 0.059, 6, k === 1 ? p.zinc : p.weldedBrass);
-    bar(t, [s * 0.289, 0.395, -0.125], [s * 0.193, 0.464, -0.084], 0.061, p.corrugatedTin);
+    // Ribbed insulator towers lean in over the ball.
+    lathe(
+      t,
+      [s * 0.29, 0.12, -0.14],
+      [s * 0.08, 1, 0],
+      [
+        [0, 0.09],
+        [0.08, 0.11],
+        [0.12, 0.06],
+        [0.18, 0.1],
+        [0.22, 0.055],
+        [0.28, 0.09],
+        [0.34, 0.05],
+        [0.4, 0.05],
+        [0.42, 0],
+      ],
+      8,
+      [p.weldedBrass, p.weldedBrass, p.chalkStencil, p.chalkStencil, p.weldedBrass, p.weldedBrass, p.zinc, p.zinc]
+    );
+    tube(
+      t,
+      [
+        [s * 0.335, 0.5, -0.16],
+        [s * 0.3, 0.64, -0.12],
+        [s * 0.12, 0.69, -0.06],
+      ],
+      0.03,
+      p.zinc,
+      5
+    );
   }
-  t.addCylinder(0, 0.195, -0.045, 0.158, 0.194, 0.127, 7, p.burntIron);
+  stack(t, p, 0.18, 0.14, -0.33, 0.34, 0.055, [0.1, 1, -0.4]);
   const spark = part('core', [0, 0.359, -0.045], 'turret');
-  spark.addCylinder(0, -0.056, 0, 0.149, 0.104, 0.149, 8, { ...p.arcCyan, capTop: false });
-  spark.addPrism(0, 0.092, 0, 8, 0.053, 0.149, 0.149, { ...p.arcCyan, capBottom: false });
+  lathe(
+    spark,
+    [0, -0.12, 0],
+    [0, 1, 0],
+    [
+      [0, 0.08],
+      [0.07, 0.18],
+      [0.17, 0.21],
+      [0.27, 0.17],
+      [0.35, 0.07],
+      [0.37, 0],
+    ],
+    10,
+    p.arcCyan
+  );
   const arc = part('barrel', [0, 0.149, 0.221], 'turret');
   for (const s of sides) {
-    bar(arc, [s * 0.142, 0.001, 0], [s * 0.141, 0.103, 0.219], 0.064, p.weldedBrass);
-    tooth(arc, [s * 0.142, 0.088, 0.163], [s * 0.055, 0.119, 0.391], 0.091, 0.101, p.arcCyan);
+    bar(arc, [s * 0.142, 0.001, 0], [s * 0.18, 0.05, 0.27], 0.08, p.weldedBrass);
+    spike(arc, [s * 0.18, 0.05, 0.25], [s * 0.05, 0.07, 0.46], 0.06, p.arcCyan);
   }
   return g.finish('empwalker', 0.8);
 }

@@ -1,7 +1,7 @@
 /** Tracked camp, signal post, engine works and crowned keep from sheet 02. */
 import type { BuildingBuilderContext } from '../primitives.js';
 import type { RustbornPalette } from './palette.js';
-import { Scrap, sides, turn, workshop } from './scrap.js';
+import { flat, Scrap, sides, turn, workshop } from './scrap.js';
 
 function roadTrain(m: Scrap) {
   const { P } = m;
@@ -12,9 +12,12 @@ function roadTrain(m: Scrap) {
   m.hull(0, 1.25, 1.1, 2.43, 1.36, 1.62, 0.19, P.zinc, 0.14);
   m.hull(0, 2.59, 1.08, 2.38, 0.18, 1.62, 0.2, P.rustOrange);
   m.addBox(0, 2.25, 1.87, 1.94, 0.64, 0.12, { ...P.sootIron, rot: [-0.13, 0, 0] });
-  m.hull(0, 1.13, 2.43, 1.55, 0.9, 1.26, 0.19, P.primer, 0.08);
+  m.hull(0, 1.13, 2.43, 1.62, 0.9, 1.3, 0.22, P.rustPlate, 0.08, P.rustOrangeMatte);
+  m.plate(0, 2.045, 2.36, 0.34, 0.9, P.chalkStencil);
   m.grille(0, 1.51, 3.08, 1.25, 0.91, 7, P.zinc);
-  m.addBox(0, 0.79, 3.11, 2.41, 0.2, 0.25, P.corrugatedTin);
+  m.addBox(0, 0.79, 3.2, 2.9, 0.34, 0.24, { ...flat(P.ochre), rot: [-0.3, 0, 0] });
+  for (let i = -2; i <= 2; i++) m.spike(i * 0.6, 0.7, 3.3, 0.62, 0.19, 0, 0.26);
+  for (const a of sides) m.flag(a * 1.36, 2.74, -2.7, 1.9, 1.3, a > 0 ? 0.5 : 0.9);
   for (const a of sides) {
     const x = a * 1.31;
     m.panel(a * 0.456, 2.26, 1.96, 0.83, 0.45, P.glass);
@@ -32,7 +35,7 @@ function roadTrain(m: Scrap) {
     m.addBox(a * 1.168, 2.196, 1.093, 0.086, 0.432, 0.734, { ...P.glass, rot: [0, 0, a * 0.113] });
     m.rod([a * 1.173, 2.282, 1.446], [a * 1.491, 2.291, 1.483], 0.042);
     m.addBox(a * 1.536, 2.27, 1.497, 0.127, 0.301, 0.119, P.zinc);
-    m.addBox(x, 1.13, 0.39, 0.98, 0.13, 5.02, P.primer);
+    m.addBox(x, 1.13, 0.39, 0.98, 0.13, 5.02, flat(P.ochre));
     m.exhaust(a * 0.61, 2.94, -1.86, 1.07, 0.172);
     m.tarp(a * 2.47, 0.2, -0.73, 2.13, 1.77, 3.08);
     m.crate(a * 2.17, 0.2, 0.87, 0.66);
@@ -54,18 +57,22 @@ export function rampart(m: Scrap, y: number, w: number, h: number) {
     const wall = new Scrap(P);
     for (const s of sides) {
       for (const x of [1.32, 2.37]) {
-        wall.addBox(s * x * k, h * 0.415, -0.02 * k, 0.23 * k, h * 0.88, 0.41 * k, { ...P.primer, rot: [-0.24, 0, 0] });
+        wall.addBox(s * x * k, h * 0.415, -0.02 * k, 0.23 * k, h * 0.88, 0.41 * k, {
+          ...P.rustPlate,
+          rot: [-0.24, 0, 0],
+        });
         wall.panel(s * x * k, h * 0.18, 0.13 * k, 0.15 * k, 0.28, P.zinc);
       }
       wall.addBox(s * 1.8 * k, h * 0.56, -0.14 * k, 0.66 * k, h * 0.39, 0.1, {
-        ...(s > 0 ? P.primer : P.scrapIron),
+        ...flat(s > 0 ? P.ochre : P.zinc),
         rot: [-0.18, 0, 0],
       });
     }
-    wall.addBox(0, h * 0.39, -0.05 * k, 1.97 * k, h * 0.78, 0.28, P.scrapIron);
+    wall.addBox(0, h * 0.39, -0.05 * k, 1.97 * k, h * 0.78, 0.28, P.rustPlate);
+    wall.addBox(0, h * 0.83, -0.06 * k, 2.2 * k, h * 0.16, 0.42, flat(P.ochre));
     wall.panel(0, h * 0.36, 0.1 * k, 1.69 * k, h * 0.7, P.burntIron);
     for (let j = -3; j <= 3; j++) wall.panel(j * 0.22 * k, h * 0.35, 0.113 * k, 0.068 * k, h * 0.69, P.corrugatedTin);
-    wall.panel(0, h * 0.58, 0.125 * k, 1.61 * k, h * 0.08, P.rustOrange);
+    wall.panel(0, h * 0.52, 0.125 * k, 1.61 * k, h * 0.2, P.rustOrangeMatte);
     const a = (i * turn) / 4;
     m.merge(wall, (Math.sin(a) * w) / 2, y, (Math.cos(a) * w) / 2, 0, a);
   }
@@ -81,10 +88,14 @@ export function buildYard(ctx: BuildingBuilderContext, P: RustbornPalette) {
 
   const fort = part('tier2');
   rampart(fort, 0.2, 6.95, 1.8);
+  fort.around(4, (m) => {
+    m.plate(0, 2.08, 2.42, 4.2, 0.62, P.rustOrangeMatte);
+    m.plate(0, 2.09, 2.42, 0.9, 0.62, P.chalkStencil);
+  });
   fort.hull(-2.07, 2.06, 0.65, 1.44, 0.86, 1.61, 0.11, P.scrapIron, 0.1);
   part('crane', [-2.07, 2.92, 0.65], null, 2).jib(0, 0, 0, -0.48, 1.85, 1.87, true);
   const post = part('onlyTier2');
-  post.hull(0.34, 2.06, -0.51, 2.58, 1.96, 2.33, 0.24, P.corrugatedTin, 0.22);
+  post.hull(0.34, 2.06, -0.51, 2.58, 1.96, 2.33, 0.24, P.rustPlate, 0.22);
   post.grille(0.34, 2.98, 0.57, 1.17, 1.16, 4);
   post.stairs(2.18, 2.06, 0.08, 0.82, 1.98, 2.22);
   post.hull(0.34, 4, -0.51, 3.42, 0.19, 3, 0.25, P.zinc);
@@ -114,23 +125,22 @@ export function buildYard(ctx: BuildingBuilderContext, P: RustbornPalette) {
     for (const b of sides) {
       const x = a * 2.87,
         z = b * 2.87;
-      bastion.addCylinder(x, 1.44, z, 0.62, 0.85, 2.48, 8, { ...P.corrugatedTin, capBottom: false });
-      bastion.addCylinder(x, 2.62, z, 0.78, 0.76, 0.19, 8, P.zinc);
-      bastion.addCylinder(x, 2.74, z, 0.63, 0.66, 0.1, 8, P.scrapIron);
-    }
-    for (let j = -2; j <= 2; j++) {
-      bastion.addBox(a * 3.09, 2.23, j * 0.92, 0.39, 0.41, 0.46, P.primer);
-      bastion.addBox(j * 0.92, 2.23, a * 3.09, 0.46, 0.41, 0.39, P.primer);
+      bastion.addCylinder(x, 1.44, z, 0.62, 0.85, 2.48, 12, { ...P.zinc, capBottom: false });
+      bastion.addCylinder(x, 2.62, z, 0.8, 0.76, 0.19, 12, P.ochre);
+      bastion.addCylinder(x, 2.74, z, 0.64, 0.66, 0.1, 12, P.rustOrangeMatte);
     }
     bastion.stack(1.9, 2.06, -1.9 + a * 0.46, 5.68, 0.265, true);
   }
-  bastion.hull(1.92, 2.07, -1.88, 1.42, 1.29, 2.09, 0.19, P.scrapIron);
+  bastion.around(4, (m) => {
+    for (const x of [-1.5, -0.5, 0.5, 1.5]) m.spike(x, 1.98, 3.08, 0.95, 0.26, 0, 0.36);
+  });
+  bastion.hull(1.92, 2.07, -1.88, 1.42, 1.29, 2.09, 0.19, P.rustPlate);
   bastion.grille(1.94, 2.83, -0.83, 1.01, 0.7, 4, P.dieselEmber);
   const works = part('onlyTier3');
   works.container(-0.39, 2.08, 0.25, 2.79, 1.08, 3.29);
   works.container(-0.42, 3.2, -0.06, 2.29, 1.08, 2.83, P.rustOrange);
   works.engine(-0.42, 4.32, -0.06, 1.24);
-  works.hull(1.71, 2.07, 0.82, 1.56, 1.76, 2.53, 0.18, P.corrugatedTin, 0.14);
+  works.hull(1.71, 2.07, 0.82, 1.56, 1.76, 2.53, 0.24, P.corrugatedTin, 0.14, P.ochre);
   works.grille(1.71, 2.9, 2.07, 1.24, 1.09, 6, P.dieselEmber);
   for (let i = -1; i <= 1; i++)
     works.addPipe(
@@ -149,25 +159,25 @@ export function buildYard(ctx: BuildingBuilderContext, P: RustbornPalette) {
   part('drivePiston3', [-0.42, 5.44, -0.06]).addBox(0, 0, 0, 0.55, 0.24, 1.91, P.hazardAmber);
 
   const keep = part('tier4');
-  keep.hull(0, 2.07, -0.08, 3.14, 2.29, 3.57, 0.35, P.zinc, 0.31);
-  keep.grille(0, 3.44, 1.59, 1.47, 0.46, 5, P.ochre);
-  keep.grille(0, 2.618, 1.713, 0.842, 0.924, 2, P.corrugatedTin);
+  keep.hull(0, 2.07, -0.08, 3.14, 2.29, 3.57, 0.35, P.rustPlate, 0.31);
+  keep.grin(2.5, 1.65, 2.2, 1.5, 0.135);
   keep.rod([-1.338, 2.071, 1.488], [-1.117, 4.298, 1.234], 0.13, P.primer);
   keep.rod([1.338, 2.071, 1.488], [1.117, 4.298, 1.234], 0.13, P.primer);
   keep.hull(0, 2.079, -2.179, 1.389, 0.819, 1.345, 0.121, P.primer);
   keep.stack(0, 2.888, -2.497, 5.129, 0.274, true);
   keep.hull(0, 4.34, -0.08, 3.5, 0.3, 3.91, 0.58, P.scrapIron);
-  keep.hull(0, 4.62, -0.08, 3.62, 0.13, 4.06, 0.64, P.zinc);
+  keep.hull(0, 4.62, -0.08, 3.62, 0.13, 4.06, 0.64, P.zinc, 0, P.rustOrangeMatte);
   keep.rail(0, 4.75, 1.89, 2.41);
   for (const a of sides) keep.rail(a * 1.711, 4.75, -0.381, 2.138, true);
   keep.hull(0, 4.73, -0.12, 2.19, 1.54, 2.26, 0.27, P.corrugatedTin, 0.24);
-  keep.addCylinder(0, 6.31, -0.12, 1.31, 0.98, 0.44, 8, P.glass);
-  keep.addCylinder(0, 6.63, -0.12, 1.49, 1.34, 0.24, 8, P.rustOrange);
-  keep.addCylinder(0, 6.8, -0.12, 1.21, 1.24, 0.16, 8, P.zinc);
+  keep.addCylinder(0, 6.31, -0.12, 1.31, 0.98, 0.44, 12, P.weldArc);
+  keep.addCylinder(0, 6.63, -0.12, 1.49, 1.34, 0.24, 12, P.ochre);
+  keep.addCylinder(0, 6.8, -0.12, 1.21, 1.24, 0.16, 12, P.rustOrangeMatte);
+  keep.addCylinder(0, 6.9, -0.12, 0.5, 0.56, 0.06, 12, P.weldArc);
   for (let i = 0; i < 10; i++) {
     const a = (i * turn) / 10;
-    keep.addPrism(Math.cos(a) * 1.34, 7.13, -0.12 + Math.sin(a) * 1.34, 4, 0.015, 0.177, i % 2 ? 1.39 : 0.91, {
-      ...P.corrugatedTin,
+    keep.addPrism(Math.cos(a) * 1.34, 7.13, -0.12 + Math.sin(a) * 1.34, 4, 0.02, 0.24, i % 2 ? 1.39 : 0.95, {
+      ...flat(i % 2 ? P.chalkStencil : P.zinc),
       topOffsetX: 0.25 * Math.cos(a),
       topOffsetZ: 0.25 * Math.sin(a),
     });
