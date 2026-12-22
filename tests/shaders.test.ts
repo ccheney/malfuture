@@ -794,7 +794,8 @@ test('#221: Bloom texelSize/unit Rákos passes, half-res GBuffer offset, HDR sub
   assert.match(shaderExports.MESH_CEL_FS, /uvDepth\.z\s*<=\s*0\.001/);
   assert.match(shaderExports.COMPOSITE_FS, /vec3 baseClamp = clamp\(sdrBase, 0\.0, 1\.0\);/);
   assert.match(shaderExports.COMPOSITE_FS, /vec3 totalSrgb = baseClamp \+ rawEmit;/);
-  assert.match(shaderExports.COMPOSITE_FS, /srgbToLinear\(clamp\(totalSrgb,\s*0\.0,\s*1\.0\)\)/);
+  assert.match(shaderExports.COMPOSITE_FS, /srgbToLinear\(holdHue\(totalSrgb\)\)/);
+  assert.match(shaderExports.COMPOSITE_FS, /vec3 holdHue\(vec3 c\) \{[^}]*if \(peak <= 1\.0\) return c;/);
   assert.match(shaderExports.COMPOSITE_FS, /pow\(max\(\(x \+ 0\.055\) \/ 1\.055, vec3\(1e-5\)\), vec3\(2\.4\)\)/);
   assert.match(shaderExports.COMPOSITE_FS, /0\.2126,\s*0\.7152,\s*0\.0722/);
   assert.match(shaderExports.MESH_CEL_FS, /0\.2126,\s*0\.7152,\s*0\.0722/);
