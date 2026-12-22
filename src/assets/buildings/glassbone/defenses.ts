@@ -479,9 +479,9 @@ export function buildGlassboneDefenses(ctx: BuildingBuilderContext, p: Glassbone
       const jaw = part(s < 0 ? 'barrelL' : 'barrelR', s * 0.48, 0.075, 0, 'popTurret');
       const hook = new MeshBuilder();
       for (const [z, h] of [
-        [-0.34, 0.62],
-        [0.06, 0.78],
-        [0.44, 0.66],
+        [-0.34, 0.52],
+        [0.06, 0.65],
+        [0.44, 0.56],
       ])
         tusk(
           hook,
@@ -497,7 +497,7 @@ export function buildGlassboneDefenses(ctx: BuildingBuilderContext, p: Glassbone
         );
       jaw.merge(hook, 0, 0, 0, 0, s * quarter);
     }
-    gem(mouth, p.violetGlass, [0, 0.12, 0], [0, 0.86, 0], 0.27, { belly: 0.24, shoulder: 0.5 });
+    gem(mouth, p.violetGlass, [0, 0.12, 0], [0, 0.73, 0], 0.28, { belly: 0.24, shoulder: 0.5 });
     return finish();
   }
 
