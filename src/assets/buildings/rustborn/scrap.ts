@@ -302,6 +302,132 @@ export class Scrap extends MeshBuilder {
     }
   }
 
+  /** Repeats one fitting around an upright axis. The drawing faces +Z. */
+  around(n: number, draw: (m: Scrap, i: number) => void, x = 0, y = 0, z = 0, start = 0) {
+    for (let i = 0; i < n; i++) {
+      const m = new Scrap(this.P);
+      draw(m, i);
+      this.merge(m, x, y, z, 0, start + (i * turn) / n);
+    }
+  }
+
+  /** Sharpened girder standing on `y`, leaning out by `dx` and `dz` at its point. */
+  spike(x: number, y: number, z: number, h: number, r: number, dx = 0, dz = 0, mat: Mat = this.P.chalkStencil) {
+    this.addPrism(x, y + h / 2, z, 4, 0.02, r, h, {
+      ...flat(mat),
+      capBottom: false,
+      capTop: false,
+      topOffsetX: dx,
+      topOffsetZ: dz,
+    });
+  }
+
+  /** Four-sided big-top roof with striped panels and a deep valance. */
+  tent(x: number, y: number, z: number, w: number, h: number, paint: Mat = this.P.rustOrangeMatte) {
+    const { P } = this;
+    this.around(
+      4,
+      (m) => {
+        for (let i = 0; i < 3; i++) {
+          const cloth = flat(i % 2 ? P.chalkStencil : paint);
+          const [a, b] = [(i / 3 - 0.5) * w, ((i + 1) / 3 - 0.5) * w];
+          m.addTriangle([a, 0, w / 2], [b, 0, w / 2], [0, h, 0], null, null, null, cloth);
+          m.addQuad([a, -0.2, w / 2], [b, -0.2, w / 2], [b, 0, w / 2], [a, 0, w / 2], cloth);
+        }
+      },
+      x,
+      y,
+      z
+    );
+  }
+
+  /** Two-tone war banner on a leaning pole, painted on both faces. */
+  flag(x: number, y: number, z: number, h: number, len: number, yaw = 0.8, paint: Mat = this.P.rustOrangeMatte) {
+    const { P } = this;
+    const m = new Scrap(P);
+    m.rod([0, 0, 0], [0, h, 0], 0.045, P.zinc);
+    const drop = Math.min(h * 0.6, len * 0.62);
+    const at = (t: number, v: number): V => [t * len, h - 0.06 - v * drop - t * t * drop * 0.2, 0];
+    for (const [a, b, mat] of [
+      [0, 0.5, paint],
+      [0.5, 1, P.chalkStencil],
+    ] as [number, number, Mat][])
+      for (const s of sides) {
+        const cloth = flat(mat);
+        m.addQuad(at(0, a), at(0.8, a), at(0.8, b), at(0, b), cloth, [0, 0, s]);
+        m.addTriangle(at(0.8, a), at(1.06, a), at(0.8, b), null, null, null, cloth, [0, 0, s]);
+      }
+    this.merge(m, x, y, z, 0, yaw);
+  }
+
+  /** Curved girder in the plane facing +Z: points are [distance, height]. Segments alternate paint. */
+  arch(points: readonly (readonly [number, number])[], w: number, t: number, paints: readonly Mat[]) {
+    const lower = points.map(([z, y], i) => {
+      const [a, b] = [points[Math.max(0, i - 1)], points[Math.min(points.length - 1, i + 1)]];
+      const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1;
+      return [z + ((b[1] - a[1]) / l) * -t, y + ((b[0] - a[0]) / l) * t] as const;
+    });
+    for (let i = 0; i + 1 < points.length; i++) {
+      const mat = paints[i % paints.length];
+      const [a, b, c, d] = [points[i], points[i + 1], lower[i + 1], lower[i]];
+      this.addQuad(
+        [-w / 2, a[1], a[0]],
+        [w / 2, a[1], a[0]],
+        [w / 2, b[1], b[0]],
+        [-w / 2, b[1], b[0]],
+        flat(mat),
+        [0, 1, 0.6]
+      );
+      for (const s of sides)
+        this.addQuad(
+          [(s * w) / 2, a[1], a[0]],
+          [(s * w) / 2, b[1], b[0]],
+          [(s * w) / 2, c[1], c[0]],
+          [(s * w) / 2, d[1], d[0]],
+          mat,
+          [s, 0, 0]
+        );
+    }
+  }
+
+  /** Flat painted ring for landing marks and tank tops. */
+  hoop(x: number, y: number, z: number, inner: number, outer: number, n: number, mat: Mat) {
+    const at = (r: number, i: number): V => [x + r * Math.sin((turn * i) / n), y, z + r * Math.cos((turn * i) / n)];
+    for (let i = 0; i < n; i++)
+      this.addQuad(at(inner, i), at(outer, i), at(outer, i + 1), at(inner, i + 1), flat(mat), [0, 1, 0]);
+  }
+
+  /** Grinning war paint on a wall leaning back by `lean` per unit of height: two hot eyes and fangs. */
+  grin(y: number, z: number, w: number, h: number, lean: number) {
+    const { P } = this;
+    const at = (x: number, v: number, off = 0.03): V => [x * w * 0.5, y + v * h, z - v * h * lean + off];
+    this.addQuad(at(-1, 0), at(1, 0), at(1, 1), at(-1, 1), P.sootIron, [0, 0, 1]);
+    for (const s of sides)
+      this.addTriangle(
+        at(s * 0.2, 0.52, 0.05),
+        at(s * 0.86, 0.6, 0.05),
+        at(s * 0.86, 0.94, 0.05),
+        null,
+        null,
+        null,
+        P.dieselEmber,
+        [0, 0, 1]
+      );
+    for (let i = 0; i < 5; i++) {
+      const x = (i - 2) * 0.38;
+      this.addTriangle(
+        at(x - 0.17, 0.42, 0.05),
+        at(x + 0.17, 0.42, 0.05),
+        at(x, 0.05, 0.05),
+        null,
+        null,
+        null,
+        P.chalkStencil,
+        [0, 0, 1]
+      );
+    }
+  }
+
   /** Lattice tower with flared feet, bold posts and one zigzag brace per face. */
   tower(
     x: number,
@@ -456,20 +582,6 @@ export class Scrap extends MeshBuilder {
   }
 }
 
-export function cage(m: Scrap, x: number, y: number, z: number, w: number, h: number, d: number, n: number) {
-  const { P } = m;
-  for (const a of sides) {
-    for (const b of sides) m.addBox(x + (a * w) / 2, y + h / 2, z + (b * d) / 2, 0.137, h, 0.137, P.primer);
-    for (let j = 0; j <= n; j++) {
-      const t = j / n;
-      const r = j === 0 || j === n ? 0.072 : 0.031;
-      m.rod([x - w / 2, y + t * h, z + (a * d) / 2], [x + w / 2, y + t * h, z + (a * d) / 2], r, P.corrugatedTin);
-      m.rod([x + (a * w) / 2, y + t * h, z - d / 2], [x + (a * w) / 2, y + t * h, z + d / 2], r, P.corrugatedTin);
-      m.rod([x + w * (t - 0.5), y, z + (a * d) / 2], [x + w * (t - 0.5), y + h, z + (a * d) / 2], 0.037);
-      m.rod([x + (a * w) / 2, y, z + d * (t - 0.5)], [x + (a * w) / 2, y + h, z + d * (t - 0.5)], 0.037);
-    }
-  }
-}
 /** Local origins are expressed in the parent part's coordinates. */
 export function workshop(ctx: BuildingBuilderContext, P: RustbornPalette, id: string, w: number, h: number) {
   const builders: { role: string; mesh: Scrap; pivot: V; parent: string | null; minTier?: number; maxTier?: number }[] =
@@ -494,10 +606,10 @@ export function workshop(ctx: BuildingBuilderContext, P: RustbornPalette, id: st
             link.addBox(a * 0.684, 0.55, 0.679, 0.248, 0.079, 0.701, P.corrugatedTin);
           }
         } else {
-          link.addBox(0, 0.34, 0.672, 0.413, 0.272, 0.734, P.scrapIron);
-          link.addBox(0, 0.43 + wallHeight * 0.28, 0.62, 0.184, wallHeight * 0.61, 0.838, P.primer);
-          link.addBox(0, 0.45 + wallHeight * 0.58, 0.62, 0.221, 0.102, 0.833, P.zinc);
-          link.addBox(0, 0.701, 0.959, 0.264, 0.221, 0.11, P.rustOrangeMatte);
+          // Heavy slabs meet at the tile edge, so a run of walls reads as one barricade.
+          link.addBox(0, 0.2 + wallHeight * 0.36, 0.78, 0.68, wallHeight * 0.72, 0.52, P.corrugatedTin);
+          link.addBox(0, 0.25 + wallHeight * 0.72, 0.78, 0.8, 0.12, 0.52, flat(P.rustOrangeMatte));
+          for (const a of sides) link.addBox(a * 0.35, 0.52, 0.82, 0.07, 0.36, 0.3, flat(P.ochre));
         }
         part(name).merge(link, 0, 0, 0, 0, (i * turn) / 4);
       }
