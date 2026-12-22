@@ -2,44 +2,35 @@ import type { MaterialDef, ModelFactoryHelpers, Vec3Tuple } from '../../models.j
 import { type Machine, rig, side, sides } from './workshop.js';
 
 const bed = 0.59,
-  lip = 1.046,
-  center = -0.442;
+  lip = 1.1,
+  center = -0.46;
 
-// Common replaceable skip. The four flared walls have a contrasting folded
-// rim and a dark liner so the contents remain legible at partial fill.
+// Quarry skip shared by both collectors. Red flared walls, a pale liner and a striped tailboard.
 function hopper(body: Machine) {
   const p = body.p;
-  body.addBox(0, bed - 0.06, center, 1.062, 0.12, 0.938, p.seam);
+  body.addBox(0, bed - 0.06, center, 1.0, 0.12, 0.9, p.seam);
   const corners = (a: number, b: number, y: number): Vec3Tuple[] => [
     [a, y, center - b],
     [a, y, center + b],
     [-a, y, center + b],
     [-a, y, center - b],
   ];
-  const base = corners(0.49, 0.43, bed - 0.016),
-    rim = corners(0.66, 0.551, lip),
-    inside = corners(0.578, 0.475, lip),
-    floor = corners(0.445, 0.386, bed);
+  const base = corners(0.5, 0.42, bed - 0.03),
+    belt = corners(0.71, 0.54, lip - 0.14),
+    rim = corners(0.74, 0.56, lip),
+    inside = corners(0.63, 0.47, lip),
+    floor = corners(0.46, 0.39, bed);
   for (let i = 0; i < 4; i++) {
     const j = (i + 1) % 4;
-    body.addQuad(base[i], rim[i], rim[j], base[j], i % 2 ? p.iron : p.red);
-    body.addQuad(rim[i], inside[i], inside[j], rim[j], p.rim);
-    body.addQuad(floor[i], floor[j], inside[j], inside[i], p.steel);
+    body.addQuad(base[i], belt[i], belt[j], base[j], p.red);
+    body.addQuad(belt[i], rim[i], rim[j], belt[j], p.chalk);
+    body.addQuad(rim[i], inside[i], inside[j], rim[j], p.chalk);
+    body.addQuad(floor[i], floor[j], inside[j], inside[i], p.iron);
   }
-  for (const s of sides) {
-    for (const dz of [-0.384, 0, 0.384]) {
-      body.strut(
-        [s * 0.492, bed - 0.011, center + dz],
-        [s * 0.668, lip - 0.011, center + dz * 1.2],
-        0.076,
-        0.061,
-        p.steel
-      );
-    }
-    body.addBox(s * 0.638, lip - 0.013, center, 0.118, 0.054, 1.104, p.red);
-    body.vents(s * 0.638, lip + 0.014, center, 0.086, 0.543, 5, p.rim);
-  }
-  body.stripes(0, lip, center - 0.511, 1.125, 0.074, 10);
+  for (const s of sides)
+    for (const dz of [-0.36, 0, 0.36])
+      body.strut([s * 0.51, bed - 0.03, center + dz], [s * 0.75, lip - 0.06, center + dz * 1.25], 0.1, 0.08, p.steel);
+  body.stripes(0, lip, center - 0.515, 1.2, 0.08, 9);
 }
 
 function ore(cargo: Machine) {
@@ -71,116 +62,124 @@ function ore(cargo: Machine) {
     }
 }
 
+// Furnace Hauler. The jaw and the skip are the whole machine; the crew get one corner.
 export function hauler(ctx: ModelFactoryHelpers) {
   const { p, body, part, wheels, finish } = rig(ctx, 'harvester', 0.9);
-  wheels(0.638, [-0.646, -0.034, 0.565], 0.298, 0.268);
+  wheels(0.62, [-0.67, -0.055, 0.56], 0.33, 0.295);
   body.hull(
     0,
     [
-      [-0.958, 1.13, 0.266, 0.411],
-      [-0.817, 1.21, 0.199, 0.552],
-      [0.624, 1.235, 0.171, 0.547],
-      [0.858, 1.15, 0.24, 0.49],
+      [-1.0, 0.8, 0.3, 0.5],
+      [-0.86, 0.92, 0.2, 0.56],
+      [0.66, 0.92, 0.18, 0.56],
+      [0.84, 0.86, 0.26, 0.48],
     ],
     p.steel,
-    p.plate
+    p.iron
   );
   hopper(body);
   ore(part('cargo', [0, bed, center]));
-  // Belt rises between the two furnace shoulders to spill into the open skip.
+  // Belt from the crushers up into the skip.
   body.hull(
     0,
     [
-      [0.018, 0.394, 0.888, 1.095],
-      [0.184, 0.394, 0.503, 1.084],
-      [0.772, 0.372, 0.381, 0.641],
+      [0.03, 0.34, 0.8, 1.12],
+      [0.2, 0.34, 0.5, 1.09],
+      [0.77, 0.34, 0.38, 0.64],
     ],
-    p.iron,
+    p.steel,
     p.seam
   );
   for (let i = 0; i < 5; i++)
-    body.addBox(0, 0.715 + i * 0.075, 0.679 - i * 0.099, 0.298, 0.031, 0.054, { ...p.rim, rot: [0.646, 0, 0] });
+    body.addBox(0, 0.725 + i * 0.075, 0.679 - i * 0.099, 0.27, 0.035, 0.06, { ...p.gold, rot: [0.646, 0, 0] });
   for (const s of sides) {
-    const x = s * 0.643;
-    body.hull(
-      x,
+    // One running board per side, cut up over the front wheel.
+    body.profile(
+      s * 0.53,
+      s * 0.8,
       [
-        [-0.944, 0.352, 0.52, 0.596],
-        [-0.828, 0.352, 0.53, 0.664],
-        [0.586, 0.352, 0.533, 0.679],
-        [0.79, 0.352, 0.512, 0.565],
-      ],
-      p.iron,
-      p.red
-    );
-    body.hull(
-      s * 0.403,
-      [
-        [0.089, 0.449, 0.44, 1.036],
-        [0.355, 0.449, 0.448, 1.14],
-        [0.559, 0.449, 0.441, 1.14],
-        [0.789, 0.449, 0.354, 0.911],
+        [-1.02, 0.5],
+        [-0.93, 0.6],
+        [0.7, 0.6],
+        [0.9, 0.42],
+        [0.95, 0.5],
+        [0.74, 0.69],
+        [-0.96, 0.69],
+        [-1.08, 0.56],
       ],
       p.red,
-      p.plate,
-      p.steel
+      p.red
     );
-    body.stack(s * 0.414, 1.004, 0.232, 0.352, 0.093);
-    body.vents(s * 0.411, 1.14, 0.453, 0.314, 0.16, 3);
-    body.lamps(s * 0.48, 0.79, 0.789, 0.247, 0.148);
-    body.addBox(s * 0.571, 0.944, 0.42, 0.2, 0.129, 0.5, p.gold);
-    body.strut([s * 0.159, 0.629, 0.817], [s * 0.159, 1.094, 0.08], 0.071, 0.075, p.gold);
     // Two counter-running toothed rolls, each on its own Z shaft.
     const roll = part('crusher' + side(s), [s * 0.267, 0.637, 0.88]);
     roll.drum(0, 0, 0, 8, [
-      [-0.152, 0.164, p.seam],
-      [0.109, 0.17, p.iron],
-      [0.141, 0.115, p.rim],
-      [0.141, 0.066, p.seam],
-      [0.168, 0, p.gold],
+      [-0.152, 0.17, p.seam],
+      [0.11, 0.18, p.iron],
+      [0.14, 0.12, p.rim],
+      [0.14, 0.07, p.seam],
+      [0.17, 0, p.gold],
     ]);
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3;
-      roll.addBox(0.178 * Math.cos(a), 0.178 * Math.sin(a), -0.018, 0.077, 0.068, 0.228, {
-        ...(i % 2 ? p.brass : p.chalk),
+      roll.addBox(0.19 * Math.cos(a), 0.19 * Math.sin(a), -0.018, 0.1, 0.08, 0.23, {
+        ...(i % 2 ? p.gold : p.chalk),
         rot: [0, 0.16 * s, a],
       });
     }
   }
+  body.cab(-0.46, 0.67, 0.42, 0.56, 0.54, 0.6);
+  // Boiler and paired flues opposite the cab.
+  body.armour(
+    0.46,
+    [
+      [0.12, 0.5, 0.54, 0.38, 0.62, 0.8, 1.0],
+      [0.22, 0.52, 0.58, 0.4, 0.62, 0.82, 1.1],
+      [0.56, 0.52, 0.58, 0.4, 0.62, 0.82, 1.1],
+      [0.74, 0.46, 0.52, 0.36, 0.6, 0.74, 0.9],
+    ],
+    { belly: p.steel, side: p.red, roof: p.iron, nose: p.steel }
+  );
+  body.vents(0.46, 1.1, 0.44, 0.3, 0.2, 3, p.lava);
+  body.lamps(0.46, 0.72, 0.745, 0.32, 0.11, p.lava, 3);
+  for (const x of [0.34, 0.58]) body.stack(x, 1.0, 0.2, 0.46, 0.1);
   const scoop = part('scoop', [0, 0.363, 0.727]);
   scoop.hull(
     0,
     [
-      [0.075, 1.095, -0.18, -0.11],
-      [0.337, 1.238, -0.258, -0.172],
-      [0.62, 1.352, -0.286, -0.227],
+      [0.075, 1.1, -0.2, -0.1],
+      [0.337, 1.26, -0.27, -0.16],
+      [0.62, 1.4, -0.29, -0.2],
     ],
     p.steel,
     p.plate
   );
   for (const s of sides) {
-    scoop.hull(
-      s * 0.567,
+    // Deep side cheeks turn the plate into a jaw.
+    scoop.profile(
+      s * 0.62,
+      s * 0.74,
       [
-        [-0.084, 0.15, -0.092, 0.094],
-        [0.233, 0.152, -0.224, 0.071],
-        [0.616, 0.115, -0.277, -0.174],
+        [-0.1, -0.1],
+        [0.2, -0.25],
+        [0.7, -0.29],
+        [0.74, -0.2],
+        [0.42, 0.1],
+        [-0.06, 0.13],
       ],
-      p.red,
+      p.gold,
       p.gold
     );
-    scoop.joint(s * 0.602, 0, 0, s, 0.111, 0.167);
-    scoop.strut([s * 0.565, -0.068, 0.197], [s * 0.566, -0.16, 0.523], 0.17, 0.059, p.rim);
+    scoop.joint(s * 0.7, 0, 0, s, 0.12, 0.12, p.red);
   }
-  scoop.stripes(0, -0.219, 0.589, 0.94, 0.055, 8);
+  scoop.stripes(0, -0.195, 0.55, 1.14, 0.11, 8);
   for (let i = -3; i <= 3; i++)
     scoop.hull(
-      i * 0.19,
+      i * 0.198,
       [
-        [0.576, 0.132, -0.293, -0.202],
-        [0.781, 0.067, -0.301, -0.269],
+        [0.56, 0.15, -0.3, -0.17],
+        [0.84, 0.06, -0.31, -0.27],
       ],
-      p.iron,
+      p.steel,
       p.gold
     );
   return finish([
@@ -209,90 +208,97 @@ function scrap(cargo: Machine) {
   cargo.addPrism(0.104, 0.621, 0.012, 8, 0.182, 0.182, 0.128, { ...p.steel, axis: 'z', rot: [-0.32, 0.57, 0] });
 }
 
+// Magnet-Crawler. A yellow knuckle boom and a dinner-table magnet ahead of the skip.
 export function crawler(ctx: ModelFactoryHelpers) {
   const { p, body, part, tracks, finish } = rig(ctx, 'salvager', 0.92);
-  tracks(0.625, -0.071, 0.321, 0.439, 1.862);
+  tracks(0.625, -0.071, 0.32, 0.45, 1.9, 3);
   body.hull(
     0,
     [
-      [-0.966, 1.07, 0.24, 0.446],
-      [-0.72, 1.18, 0.15, 0.57],
-      [0.648, 1.17, 0.165, 0.57],
-      [0.893, 1.06, 0.28, 0.411],
+      [-0.98, 0.94, 0.24, 0.46],
+      [-0.76, 0.98, 0.15, 0.57],
+      [0.65, 0.98, 0.165, 0.57],
+      [0.9, 0.92, 0.28, 0.42],
     ],
-    p.iron,
-    p.steel
+    p.steel,
+    p.iron
   );
   hopper(body);
   scrap(part('cargo', [0, bed, center]));
-  body.cab(-0.404, 0.518, 0.46, 0.446, 0.518, 0.576);
-  body.hull(
-    0.417,
+  body.cab(-0.47, 0.53, 0.47, 0.5, 0.54, 0.6);
+  body.armour(
+    0.47,
     [
-      [0.071, 0.456, 0.51, 0.752],
-      [0.205, 0.454, 0.494, 0.841],
-      [0.619, 0.46, 0.489, 0.841],
-      [0.781, 0.429, 0.436, 0.654],
+      [0.14, 0.42, 0.5, 0.38, 0.52, 0.66, 0.8],
+      [0.22, 0.44, 0.54, 0.4, 0.52, 0.68, 0.88],
+      [0.6, 0.44, 0.54, 0.4, 0.52, 0.68, 0.88],
+      [0.78, 0.4, 0.46, 0.34, 0.5, 0.6, 0.7],
     ],
-    p.plate,
-    p.red
+    { belly: p.steel, side: p.red, roof: p.red, nose: p.steel }
   );
-  body.vents(0.413, 0.841, 0.42, 0.311, 0.342, 5, p.copper);
+  body.vents(0.47, 0.88, 0.41, 0.3, 0.26, 4, p.copper);
   for (const s of sides) {
+    // Gathering forks reach under the magnet.
     body.hull(
-      s * 0.471,
+      s * 0.5,
       [
-        [0.683, 0.178, 0.187, 0.447],
-        [1.076, 0.169, 0.087, 0.335],
-        [1.327, 0.123, 0.06, 0.115],
+        [0.66, 0.2, 0.18, 0.46],
+        [1.08, 0.18, 0.08, 0.32],
+        [1.36, 0.1, 0.05, 0.11],
       ],
       p.steel,
       p.gold
     );
-    body.lamps(s * 0.368, 0.37, 0.895, 0.177, 0.082, p.arc);
+    body.lamps(s * 0.3, 0.34, 0.905, 0.2, 0.09, p.hot, 1);
   }
-  body.turn(0, 0.522, 0.373, 8, [
-    [0, 0.235, p.seam],
-    [0.174, 0.219, p.iron],
-    [0.221, 0.203, p.gold],
-    [0.221, 0, p.seam],
+  body.turn(0, 0.54, 0.373, 10, [
+    [0, 0.27, p.steel],
+    [0.12, 0.27, p.red],
+    [0.19, 0.22, p.seam],
+    [0.19, 0, p.seam],
   ]);
-  // Knuckle boom and the suspended, energised horseshoe magnet.
   const crane = part('crane', [0, 0.733, 0.373]);
-  crane.hull(
-    0,
+  crane.profile(
+    -0.12,
+    0.12,
     [
-      [-0.209, 0.275, -0.066, 0.387],
-      [-0.092, 0.293, -0.033, 0.723],
-      [0.125, 0.236, 0.016, 0.712],
-      [0.391, 0.199, 0.477, 0.647],
-      [0.838, 0.163, 0.429, 0.567],
+      [-0.24, -0.02],
+      [0.16, -0.02],
+      [0.2, 0.34],
+      [0.42, 0.52],
+      [0.96, 0.46],
+      [1.0, 0.58],
+      [0.42, 0.74],
+      [-0.02, 0.8],
+      [-0.26, 0.5],
     ],
     p.gold,
-    p.red,
-    p.seam
+    p.gold,
+    0.03
   );
-  crane.joint(0, 0.584, 0, 1, 0.14, 0.344);
+  crane.addPrism(0, 0.6, 0.1, 8, 0.14, 0.14, 0.34, { ...p.red, axis: 'x' });
+  crane.addBox(0, 0.42, -0.24, 0.36, 0.3, 0.2, p.red);
+  crane.addBox(0, 0.84, 0.02, 0.15, 0.09, 0.13, p.pilot);
   for (const s of sides) {
-    crane.strut([s * 0.113, 0.112, 0.037], [s * 0.113, 0.53, 0.573], 0.059, 0.071, p.steel);
-    crane.line([s * 0.067, 0.455, 0.721], [s * 0.127, 0.133, 0.862], 0.022, p.rim);
-    crane.line([s * 0.058, 0.461, 0.819], [s * 0.132, 0.133, 0.913], 0.023, p.seam);
+    crane.strut([s * 0.17, 0.1, 0.1], [s * 0.17, 0.5, 0.46], 0.06, 0.07, p.rim);
+    crane.line([s * 0.05, 0.5, 0.9], [s * 0.17, 0.12, 0.9], 0.024, p.seam);
   }
-  crane.addBox(0, 0.747, -0.035, 0.156, 0.073, 0.129, p.pilot);
-  crane.turn(0, 0, 0.884, 8, [
-    [-0.12, 0, p.arc],
-    [-0.12, 0.21, p.blue],
-    [-0.055, 0.227, p.seam],
-    [0.009, 0.232, p.arc],
-    [0.114, 0.175, p.red],
-    [0.14, 0, p.rim],
+  crane.turn(0, 0, 0.9, 12, [
+    [-0.13, 0, p.arc],
+    [-0.13, 0.24, p.arc],
+    [-0.1, 0.3, p.seam],
+    [-0.02, 0.3, p.arc],
+    [0, 0.31, p.seam],
+    [0.08, 0.31, p.red],
+    [0.14, 0.2, p.red],
+    [0.17, 0, p.chalk],
   ]);
-  // A second separator roller takes the loose scraps below the magnet.
+  // The separator roller takes loose scraps below the magnet.
   const separator = part('cutter', [0, 0.241, 1.054]);
-  separator.addPrism(0, 0, 0, 8, 0.107, 0.107, 0.87, { ...p.iron, axis: 'x' });
+  separator.addPrism(0, 0, 0, 8, 0.107, 0.107, 0.8, { ...p.iron, axis: 'x' });
   for (let i = -2; i <= 2; i++)
     separator.addPrism(i * 0.14, 0, 0, 5, 0.172, 0.172, 0.068, {
-      ...(i % 2 ? p.brass : p.plate),
+      ...(i % 2 ? p.gold : p.plate),
       axis: 'x',
       angleOffset: i * 0.67,
     });
