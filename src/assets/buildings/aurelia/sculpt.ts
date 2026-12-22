@@ -159,3 +159,55 @@ export function glasshouse(
   }
   skin(m, loops, (band, side) => (side < 0 || side % 2 === 0 ? rib : glass(band, side >> 1)));
 }
+
+/**
+ * A yacht hull. Each frame has a flat keel, a widest beam, a gunwale and a narrower crowned deck, so the
+ * topsides, shoulders and deck can each carry their own colour from bow to stern.
+ */
+type Frame = [z: number, beam: number, keel: number, water: number, gunwale: number, deck: number, dx?: number];
+export interface Livery {
+  deck: Mat;
+  shoulder: Mat;
+  side: Mat;
+  keel: Mat;
+}
+export function hull(m: MeshBuilder, x: number, rows: Frame[], { deck, shoulder, side, keel }: Livery, crown = 0.46) {
+  const panels = [keel, keel, side, shoulder, deck, shoulder, side, keel];
+  const loops = rows.map(([z, w, y0, y1, y2, y3, dx = 0]): V[] => {
+    const c = x + dx;
+    return [
+      [c - w * 0.5, y0, z],
+      [c + w * 0.5, y0, z],
+      [c + w, y1, z],
+      [c + w * 0.86, y2, z],
+      [c + w * crown, y3, z],
+      [c - w * crown, y3, z],
+      [c - w * 0.86, y2, z],
+      [c - w, y1, z],
+    ];
+  });
+  skin(m, loops, (_, i) => (i < 0 ? keel : panels[i]));
+}
+
+type Station = [x: number, y: number, halfWidth: number, thickness: number, top?: Mat];
+/**
+ * A sail or petal swept through an XY path, widest across Z. Run the path from the ground up and in
+ * towards the middle, and the crest faces out. The rim on both sides takes the trim colour.
+ */
+export function sweep(m: MeshBuilder, path: Station[], top: Mat, trim: Mat, under: Mat) {
+  const loops = path.map(([x, y, w, t], i): V[] => {
+    const [ax, ay] = path[Math.max(0, i - 1)],
+      [bx, by] = path[Math.min(path.length - 1, i + 1)];
+    const l = Math.hypot(bx - ax, by - ay) || 1;
+    const [nx, ny] = [((by - ay) / l) * t, (-(bx - ax) / l) * t];
+    return [
+      [x + nx, y + ny, w * 0.7],
+      [x, y, w],
+      [x - nx, y - ny, w * 0.6],
+      [x - nx, y - ny, -w * 0.6],
+      [x, y, -w],
+      [x + nx, y + ny, -w * 0.7],
+    ];
+  });
+  skin(m, loops, (band, side) => (side === 5 ? (path[band + 1][4] ?? top) : side === 2 ? under : trim));
+}

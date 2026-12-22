@@ -26,18 +26,26 @@ export function campus(ctx: BuildingBuilderContext, P: Paint, id: string, w: num
   const height = trap ? 0.08 : 0.2;
   const W = 2 * w - 0.16,
     D = 2 * h - 0.16;
-  shell(body, 0, 0, Math.min(w, h) * 0.14, [
-    [0, W, D],
-    [height * 0.68, W, D, P.navyDeep],
-    [height, W - 0.1, D - 0.1, wall ? P.silverPearl : P.navySlate],
-  ]);
-  if (!wall && !trap) {
+  const cut = Math.min(w, h) * 0.14;
+  // Every plot is a dark marble floor inside a white kerb, with one gold line let into the stone.
+  if (wall || trap)
+    shell(body, 0, 0, cut, [
+      [0, W, D],
+      [height * 0.68, W, D, P.navyDeep],
+      [height, W - 0.1, D - 0.1, P.navySlate],
+    ]);
+  else {
+    shell(body, 0, 0, cut, [
+      [0, W, D],
+      [height * 0.6, W, D, P.navyDeep],
+      [height, W - 0.09, D - 0.09, P.silverPearl],
+      [height, W - 0.34, D - 0.34, P.silverPearl],
+      [height, W - 0.46, D - 0.46, P.gold],
+      [height, W - 0.48, D - 0.48, P.navySlate],
+    ]);
     for (const s of sides)
-      for (const t of sides) {
-        decal(body, s * (w - 0.67), 0.21, t * (h - 0.25), 0.65, 0.052, P.factionGold);
-        decal(body, s * (w - 0.25), 0.21, t * (h - 0.67), 0.052, 0.65, P.goldDeep);
-        decal(body, s * (w - 0.37), 0.212, t * (h - 0.37), 0.14, 0.14, P.solarisSoft, turn / 8);
-      }
+      for (const t of sides)
+        decal(body, s * (w - 0.6), height + 0.012, t * (h - 0.6), 0.17, 0.17, P.solarisSoft, turn / 8);
   }
   if (upgradeHeight > 0) {
     const rig = part('upgradeRig');
@@ -270,14 +278,52 @@ export function pearlDish(m: MeshBuilder, P: Paint, r: number) {
   m.merge(cup, 0, r * 0.8, 0, 1);
 }
 export function orb(m: MeshBuilder, P: Paint, r: number) {
-  lathe(m, 0, 0, 9, [
-    [-r * 0.91, r * 0.4],
-    [-r * 0.49, r * 0.88, P.solarisSoft],
-    [r * 0.32, r, P.solarisGlow],
-    [r * 0.8, r * 0.6, P.solarisGlow],
-    [r, r * 0.18, P.pearlBright],
+  lathe(m, 0, 0, 12, [
+    [-r * 0.96, r * 0.24],
+    [-r * 0.7, r * 0.71, P.solarisSoft],
+    [-r * 0.1, r * 0.99, P.solarisSoft],
+    [r * 0.38, r * 0.92, P.solarisGlow],
+    [r * 0.78, r * 0.62, P.solarisGlow],
+    [r * 0.98, r * 0.18, P.pearlBright],
   ]);
 }
+
+interface Storey {
+  r: number;
+  y: number;
+  h: number;
+  deck: Mat;
+  n?: number;
+  x?: number;
+  z?: number;
+  lit?: Mat;
+}
+/** One storey of a liner: a white bulwark, a recessed band of lit glass, then a gilded overhanging deck. */
+export function terrace(
+  m: MeshBuilder,
+  P: Paint,
+  { r, y, h, deck, n = 16, x = 0, z = 0, lit = P.solarisSoft }: Storey
+) {
+  lathe(m, x, z, n, [
+    [y, r * 0.97],
+    [y + h * 0.36, r * 0.92, P.pearl],
+    [y + h * 0.4, r * 0.86, P.navy],
+    [y + h * 0.7, r * 0.86, lit],
+    [y + h * 0.76, r, P.navyDeep],
+    [y + h * 0.9, r * 1.015, P.gold],
+    [y + h, r * 0.985, P.pearlBright],
+    [y + h, r * 0.87, P.pearlBright],
+    [y + h, r * 0.86, deck],
+  ]);
+}
+
+/** Copies of one sail set in a ring, like the petals of a lotus. */
+export function petals(m: MeshBuilder, count: number, start: number, draw: (petal: MeshBuilder) => void) {
+  const petal = new MeshBuilder();
+  draw(petal);
+  radial(m, petal, count, start);
+}
+
 export function hexDock(m: MeshBuilder, P: Paint, x: number, z: number, r: number, y = 0.2) {
   lathe(m, x, z, 6, [
     [y, r],
