@@ -1,118 +1,168 @@
-// The material map is sampled in two different world-space frames so that
-// individual deposits don't repeat in lockstep with their rock or grass detail.
-uniform sampler2D uTerrainDetail;
+// Baked, hand-inked ground art (see terrainInk.ts). Strokes are signed distances to the edge of a pen
+// line, so each surface chooses how hard the nib presses. Stones, chips and tone plates are flat paint
+// around neutral gray. Every lookup outside the main path passes explicit gradients.
+uniform highp sampler2DArray uTerrainDetail;
 uniform vec4 uGroundCover; // secondary pigment + landscape family
+uniform vec3 uTurf[3];     // shaded, open and sunlit growth
 
-vec3 paintGround(vec3 ground, vec4 wash, vec4 scatter, vec4 fine, float wet, float moss, float soil, float shadow) {
-  float kind = uGroundCover.w;
-  bool ash = kind == 1.0;
-  bool shore = kind == 3.0;
-  bool urban = kind == 5.0;
-  bool garden = kind == 6.0;
-  bool dry = kind < 1.5 || urban;
-  float relief = wash.r * 0.69 + scatter.r * 0.21 + fine.r * 0.10;
-  float ridge = smoothstep(0.474,0.492,relief);
-  float ridgeLip = ridge * (1.0 - smoothstep(0.496,0.525,relief));
-  float pools = smoothstep(0.624,0.643,relief);
-  float growth = clamp(wet * 0.23 + moss * 0.68 + (garden ? 0.14 : 0.0),0.0,0.8);
-  float band = (wash.r * 0.48 + scatter.r * 0.41 + fine.r * 0.11) + growth;
-  float other = smoothstep(0.51,0.68,band) * 0.63 + smoothstep(0.58,0.60,band) * 0.19;
-  float fibers = scatter.a - 0.5;
-  float gravel = scatter.b - 0.5;
-  float chip = fine.b - 0.5;
-  float fault = wash.g - 0.5;
+const float INK_GRAIN = 0.0;
+const float INK_REGIONS = 1.0;
+const float INK_SOIL = 2.0;
+const float INK_TURF = 3.0;
+const float INK_PAVEMENT = 4.0;
+const float INK_ROCK = 5.0;
+const float REGION_SPAN = 112.0;
+const float REGION_REACH = 8.75; // world units between the two ends of a region distance
+const float SOIL_SPAN = 30.0;
+const float TURF_SPAN = 24.0;
+const float PAVEMENT_SPAN = 40.0;
+const float ROCK_SPAN = 22.0;
+const float COAT_SPAN = 52.0; // the region map again, drawn smaller on the caps of cliffs
+const float STROKE_SLOPE = 42.5; // change in stroke value across one full tile
 
-  vec3 pigment = uGroundCover.rgb;
-  if (dry && moss > 0.01) pigment = mix(pigment, vec3(0.29,0.421,0.235),moss);
-  vec3 loam = mix(ground*vec3(0.79,0.78,0.81),pigment,(urban ? 0.44 : 0.69)*other*shadow);
-  loam *= 0.89 + 0.14*ridge + 0.10*pools + 0.08*ridgeLip + 0.36*(scatter.r-0.5);
-  // Ochre and pale dust over darker shale, with broken feathers along the contact.
-  float deposit = smoothstep(0.27,0.31,0.66*wash.r+0.34*fine.r);
-  vec3 talus = mix(vec3(0.255,0.266,0.281),ground*0.64,0.52);
-  loam = mix(talus,loam,0.58+0.42*deposit);
-  float chips = 1.0 - smoothstep(0.34,0.65,band);
-  float tufts = smoothstep(0.36,0.68,band);
-  loam *= 1.0 + gravel*(0.55+chips*0.97) + chip*0.46;
-  loam += max(gravel,0.0)*mix(vec3(0.20,0.17,0.12),vec3(0.24,0.265,0.26),float(ash || urban))*chips;
-  loam *= 1.0 + fibers*tufts*(dry?0.64:1.09);
-  loam += max(fibers,0.0)*tufts*(dry?vec3(0.16,0.125,0.055):vec3(0.19,0.26,0.07));
-  loam *= 1.0 + fault*(0.36+chips*0.67);
-  if(ash)loam+=vec3(0.47,0.127,0.026)*max(-fault,0.0)*pools;
-  if(shore)loam+=vec3(0.081,0.074,0.044)*pools;
-  return mix(ground,loam,soil*shadow);
+vec4 grainMask(vec2 uv) {
+  return texture(uTerrainDetail, vec3(uv, INK_GRAIN));
 }
 
-// Split the vegetation into broad meadows and a cooler, broken understory.
-// The same tapered strokes read as straw in sunlight and litter in a wood.
-vec3 paintUnderstory(vec3 ground, vec4 wash, vec4 scatter, vec4 fine, float cover, float decay, float marsh) {
-  float kind = uGroundCover.w;
-  bool ash = kind == 1.0;
-  bool dry = kind < 1.5 || kind == 5.0;
-  float woods = smoothstep(0.16, 0.72, cover + (scatter.r - 0.50) * 0.28);
-  float damp = max(marsh, float(kind == 4.0) * 0.56);
-  float toxin = smoothstep(0.11, 0.82, decay + (wash.r - 0.5) * 0.29);
-  float drift = wash.r * 0.47 + scatter.r * 0.39 + fine.r * 0.14;
-  float lush = drift + 0.19 * woods + 0.11 * damp + (dry ? -0.085 : 0.044);
-  float turf = smoothstep(0.398, 0.52, lush);
-  float shoots = smoothstep(0.535, 0.563, lush);
-  float straw = smoothstep(0.535, 0.592, wash.r * 0.78 + fine.r * 0.22);
-  vec3 rye = dry ? mix(uGroundCover.rgb, vec3(0.66, 0.49, 0.19), 0.48)
-                 : mix(vec3(0.34, 0.54, 0.23), uGroundCover.rgb, 0.51);
-  vec3 prairie = mix(rye, vec3(0.75, 0.61, 0.30), straw * (dry ? 0.55 : 0.40));
-  if (ash) prairie = mix(prairie, vec3(0.38, 0.265, 0.15), 0.56);
-  vec3 moss = mix(vec3(0.15, 0.31, 0.23), vec3(0.295, 0.465, 0.21), shoots);
-  vec3 shade = mix(vec3(0.125, 0.22, 0.18), moss, 0.46 + 0.53 * smoothstep(0.41, 0.52, drift));
-  if (dry) shade = mix(shade, ground * vec3(0.96, 0.89, 0.66), 0.42);
-  vec3 field = mix(prairie, moss, damp * 0.81);
-  vec3 color = mix(field, shade, woods);
-
-  // Dark peat, dry reed mats and sulfurous flecks along the poisoned banks.
-  float mat = smoothstep(0.46, 0.49, scatter.r * 0.67 + fine.r * 0.33);
-  vec3 peat = mix(vec3(0.17, 0.155, 0.125), vec3(0.36, 0.385, 0.165), mat);
-  peat = mix(peat, vec3(0.525, 0.41, 0.21), straw * 0.73);
-  color = mix(color, peat, toxin * 0.91);
-  float stroke = scatter.a - 0.5 + (fine.a - 0.5) * 0.42;
-  float leaf = wash.a - 0.50;
-  float drifts = smoothstep(0.453, 0.475, scatter.r * 0.77 + 0.23 * fine.r);
-  float light = 0.75 + 0.20 * shoots + 0.095 * drifts + 0.39 * (fine.r - 0.5) + 0.31 * (scatter.r - 0.5);
-  color *= light + stroke * 1.19 + 0.61 * leaf + 0.53 * (fine.b - 0.50);
-  vec3 highlight = mix(vec3(0.25, 0.30, 0.12), vec3(0.64, 0.39, 0.086), woods);
-  highlight = mix(highlight, vec3(0.57, 0.64, 0.12), toxin);
-  color += highlight * (max(0.0, leaf) * 1.34 + max(0.0, stroke) * 0.82);
-  float layer = max(0.71 * turf, max(woods * 0.88, toxin * 0.78));
-  return mix(ground, color, layer * smoothstep(-0.76, -0.11, cover));
+// Coverage of a pen stroke. Positive pressure thickens the line and negative pressure lifts the nib.
+float penLine(float value, float pressure, float aa) {
+  return smoothstep(0.5 - aa, 0.5 + aa, value + pressure);
 }
 
-vec3 weatherPavement(vec3 cement, vec4 wash, vec4 aggregate, vec4 grit, float sol) {
-  // Broad bands of worn cement and irregular fracture lines, never tiled joints.
-  float exposed = smoothstep(0.38,0.68,wash.r*0.65+aggregate.r*0.35);
-  float chips = aggregate.b - 0.50;
-  float repair = smoothstep(0.42,0.44,wash.r*0.77+grit.r*0.23);
-  vec3 c = cement * (0.84 + 0.16*exposed + 0.066*repair + 0.11*(aggregate.r-0.5));
-  c *= 1.0 + (wash.g-0.5)*(0.86-exposed*0.5) + (aggregate.g-0.5)*0.28 + chips*(0.68-0.38*exposed);
-  c += mix(vec3(0.02,0.02,0.045),vec3(0.046,0.037,0.013),sol)*(1.0-exposed);
-  return c * (1.0 + (grit.b-0.5)*0.24 + (grit.a-0.5)*0.086);
+// Flat paint: ink and cast shade below neutral, sunlit faces above it.
+vec3 paintRelief(vec3 color, float value, vec3 light) {
+  float dark = clamp(1.0 - value * 2.0, 0.0, 1.0);
+  float lit = clamp(value * 2.0 - 1.0, 0.0, 1.0);
+  return mix(color * (1.0 - dark * 0.86), light, lit * 0.72);
 }
 
-// Inclined bedding crosses the facets, with weathered steps running through
-// the face and a separate scatter of lichen and shale on upward-facing caps.
-vec3 rockSurface(vec3 pos, vec3 normal, vec3 stone) {
-  vec2 proj = pos.xz + pos.y * vec2(0.58,0.84);
-  vec4 flake = texture(uTerrainDetail, proj * 0.053);
-  vec4 grain = texture(uTerrainDetail, (proj.yx + vec2(pos.y,0.0)) * 0.143);
-  float cap = smoothstep(0.57,0.93,normal.y);
-  float deposit = pos.y*1.08+pos.x*0.068-pos.z*0.087+flake.r*0.66+grain.r*0.13;
-  float level = fract(deposit);
-  float shadow = 1.0-smoothstep(0.025,0.097,level);
-  float rim = smoothstep(0.79,0.96,level);
-  float variation = 0.81+flake.r*0.36+(grain.b-.5)*0.40+(flake.g-0.5)*0.96;
-  vec3 wall = stone * variation * (1.0 - shadow*0.38 + rim*0.18 + step(.63,level)*.06);
-  vec3 summit = stone * variation * (0.97+0.26*(flake.b-.5)+0.11*step(0.54,flake.r));
-  float moss = smoothstep(0.416,0.641,flake.r*.82+grain.r*.18);
-  summit = mix(summit, uGroundCover.rgb*(1.0+(flake.a-.5)*.92), moss*.76);
-  vec3 color = mix(wall,summit,cap);
-  color *= 1.0-uWeatherWetness*0.18;
-  return mix(color,vec3(.83,.88,.92),clamp(cap*uWeatherSnow*(.74+flake.r*.32),0.0,1.0));
+// Theme grounds are authored dark. Lift them to a middle value and separate their hues, so that dark
+// hulls and black outlines read against the land.
+vec3 gradeGround(vec3 color, float sol) {
+  float value = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  vec3 hue = color / max(value, 0.02);
+  float lifted = 0.105 + value * 0.95 - value * value * 0.30;
+  return max(vec3(0.0), lifted * mix(vec3(1.0), hue, 1.18)) * (1.0 - sol) + color * sol;
+}
+
+// The ground never competes with roofs and hulls. Tones above the knee crowd together below `ceiling`
+// and lose a little colour, so pale sand and stone keep their steps without glowing in full sun.
+vec3 calmGround(vec3 color, float ceiling) {
+  float value = dot(color, vec3(0.2126, 0.7152, 0.0722));
+  float knee = ceiling * 0.56;
+  float over = max(value - knee, 0.0);
+  float room = ceiling - knee;
+  float calm = min(value, knee) + room * (1.0 - exp(-over / room));
+  return mix(color * (calm / max(value, 0.001)), vec3(calm), 0.20 * smoothstep(0.0, room, over));
+}
+
+// Open earth. Two chiselled region maps give three flat tones, with an ink contour that swells and
+// lifts along the border and a comb of hatching just inside the shaded side.
+vec3 inkSoil(vec3 ground, vec4 region, vec4 art, float hollow, float deposit, float px, float aa, float wet) {
+  bool ash = uGroundCover.w == 1.0;
+  float press = region.a;
+  float low = smoothstep(-px, px, hollow);
+  float deep = smoothstep(-px, px, hollow - 1.5 - press);
+  float dust = smoothstep(-px, px, deposit) * (1.0 - low * 0.55);
+  vec3 pigment = mix(ground, uGroundCover.rgb, 0.48);
+  vec3 color = mix(ground, pigment, dust);
+  color *= mix(vec3(1.0), vec3(0.80, 0.79, 0.86), low);
+  color *= mix(vec3(1.0), vec3(0.86, 0.86, 0.90), deep);
+  color *= 1.0 + (art.a - 0.5) * 0.92;
+  // The lit lip sits on the high side of the contour.
+  float lip = smoothstep(-0.62 - px, -0.42, hollow) * (1.0 - low) * smoothstep(0.42, 0.58, 1.0 - press);
+  color *= 1.0 + 0.20 * lip;
+  vec3 ink = mix(color * 0.30, uInkColor, 0.42);
+  float nib = mix(-0.07, 0.21, press);
+  float contour = 1.0 - smoothstep(nib - px * 0.5, nib + px * 0.5 + 0.02, abs(hollow));
+  float rim = 1.0 - smoothstep(nib * 0.6 - px * 0.5, nib * 0.6 + px * 0.5 + 0.02, abs(deposit));
+  float band = low * (1.0 - smoothstep(1.1, 2.6, hollow));
+  float hatch = penLine(art.g, 0.05 - 0.5 * (1.0 - band), aa);
+  float crack = penLine(art.r, 0.02 - 0.16 * wet - 0.10 * dust, aa);
+  float rill = penLine(region.b, -0.02, max(0.02, px * 0.21));
+  float lines = max(max(contour, crack), max(hatch * 0.72, max(rill * 0.55, rim * 0.42)));
+  color = mix(color, ink, lines * 0.86);
+  color = paintRelief(color, art.b, mix(color, vec3(0.93, 0.87, 0.76), 0.5) * 1.18);
+  if (ash) color += vec3(0.42, 0.10, 0.02) * crack * deep;
+  return color;
+}
+
+// Growth in three flat tones with tufts drawn root to tip.
+vec3 inkTurf(vec3 ground, vec4 region, vec4 art, float hollow, float deposit, float woods, float toxin, float px, float aa) {
+  float low = smoothstep(-px, px, hollow);
+  float high = smoothstep(-px, px, deposit) * (1.0 - low);
+  vec3 color = mix(uTurf[1], uTurf[2], high);
+  color = mix(color, uTurf[0], max(low, woods * 0.8));
+  color = mix(color, ground, 0.16);
+  vec3 peat = mix(vec3(0.30, 0.31, 0.17), vec3(0.50, 0.46, 0.22), high);
+  color = mix(color, peat, toxin * 0.86);
+  color *= 1.0 + (art.a - 0.5) * 0.95;
+  float dark = penLine(art.r, 0.02 + 0.03 * low, aa);
+  float light = penLine(art.g, -0.01, aa);
+  color = mix(color, mix(color * 0.40, uInkColor, 0.18), dark * 0.80);
+  color = mix(color, color * 1.32 + vec3(0.05, 0.05, 0.01), light * 0.85);
+  float nib = mix(-0.10, 0.13, region.a);
+  float contour = 1.0 - smoothstep(nib - px * 0.5, nib + px * 0.5 + 0.02, abs(hollow));
+  color = mix(color, color * 0.42, contour * 0.62);
+  return paintRelief(color, art.b, color * 1.35 + vec3(0.06, 0.06, 0.02));
+}
+
+// Cast slabs: flat worn tones, broken joints, sharp fractures and chips with a lit lip.
+vec3 inkPavement(vec3 cement, vec4 region, vec4 art, float seams, float aa, float sol) {
+  vec3 color = cement * (1.0 + (art.a - 0.5) * 1.05);
+  float press = (region.a - 0.5) * 0.09;
+  float fracture = penLine(art.r, press - 0.015, aa);
+  float joint = penLine(art.g, press * 0.6 - 0.02, aa) * seams;
+  vec3 ink = mix(color * 0.40, uInkColor, 0.30 - 0.18 * sol);
+  color = mix(color, ink, max(fracture * 0.88, joint * 0.46));
+  return paintRelief(color, art.b, color * 1.24 + 0.05);
+}
+
+// Bedding, hatching and cut chips on the faces of a cliff; scree, cracks and growth on its caps.
+// `lip` runs from -1 on top of a block, through 0 at its broken edge, to 1 at the foot of the wall.
+vec3 rockSurface(vec3 pos, vec3 normal, vec3 stone, float lip, vec3 dx, vec3 dy, float px) {
+  vec3 n = normalize(normal);
+  bool cap = n.y > 0.62;
+  bool alongZ = abs(n.x) > abs(n.z);
+  float layer = cap ? INK_SOIL : INK_ROCK;
+  float span = cap ? SOIL_SPAN : ROCK_SPAN;
+  // Beds dip gently across the map, so neighbouring faces continue one another.
+  float dip = pos.x * 0.068 - pos.z * 0.087;
+  vec2 uv = cap ? pos.xz : vec2(alongZ ? pos.z : pos.x, pos.y + dip);
+  vec2 du = cap ? dx.xz : vec2(alongZ ? dx.z : dx.x, dx.y + dx.x * 0.068 - dx.z * 0.087);
+  vec2 dv = cap ? dy.xz : vec2(alongZ ? dy.z : dy.x, dy.y + dy.x * 0.068 - dy.z * 0.087);
+  vec4 art = textureGrad(uTerrainDetail, vec3(uv / span, layer), du / span, dv / span);
+  float aa = max(0.02, px * STROKE_SLOPE / span * 0.55);
+  float sunward = dot(n, uSunDir);
+  float shade = 1.0 - smoothstep(0.10, 0.42, sunward);
+  vec3 color = stone * (1.0 + (art.a - 0.5) * (cap ? 1.3 : 2.5));
+  // Pale beds run warm and dark beds run cool.
+  if (!cap) color *= mix(vec3(0.94, 0.97, 1.08), vec3(1.05, 1.0, 0.93), smoothstep(0.42, 0.60, art.a));
+  vec3 ink = mix(color * 0.26, uInkColor, 0.45);
+  float bedding = penLine(art.r, cap ? 0.0 : 0.02, aa);
+  float hatch = penLine(art.g, cap ? -0.5 : 0.05 - 0.4 * (1.0 - shade), aa);
+  color = mix(color, ink, max(bedding * 0.88, hatch * 0.66));
+  color = paintRelief(color, art.b, stone * 1.42 + 0.05);
+  // A dry brush of sunlight along every broken edge, then a heavy line where the face turns under.
+  float brush = 0.10 + 0.20 * art.a + 0.12 * sin(pos.x * 1.9 + pos.z * 2.3 + pos.y * 3.1);
+  // A weathered coat lies on the caps in flat, ragged plates with a light pen line around them.
+  if (cap) {
+    vec4 coat = textureGrad(uTerrainDetail, vec3(pos.xz / COAT_SPAN, INK_REGIONS), dx.xz / COAT_SPAN, dy.xz / COAT_SPAN);
+    float worn = (coat.r - 0.5) * REGION_REACH * (COAT_SPAN / REGION_SPAN);
+    float nib = 0.09 * coat.a;
+    color *= mix(vec3(1.0), vec3(0.80, 0.82, 0.89), smoothstep(-px * 0.5, px * 0.5, worn));
+    color = mix(color, ink, 0.55 * (1.0 - smoothstep(nib, nib + px, abs(worn))));
+  }
+  color = calmGround(color, 0.48);
+  float edge = smoothstep(-brush - 0.03, -brush, lip) * (1.0 - smoothstep(0.02, 0.05, lip));
+  vec3 bare = stone * vec3(1.62, 1.55, 1.42) + 0.06;
+  bare *= min(1.0, 0.86 / max(bare.r, max(bare.g, bare.b)));
+  color = mix(color, bare, edge * 0.78);
+  float under = smoothstep(0.06, 0.09, lip) * (1.0 - smoothstep(0.10 + brush * 0.25, 0.14 + brush * 0.3, lip));
+  color = mix(color, ink, under * 0.6);
+  color *= 1.0 - 0.26 * smoothstep(0.62, 0.66, lip);
+  color *= 1.0 - uWeatherWetness * 0.18;
+  return mix(color, vec3(0.67, 0.72, 0.78), clamp(smoothstep(0.55, 0.62, n.y) * uWeatherSnow * 1.05, 0.0, 1.0));
 }
 
 // A vent has its own cadence. Hashing the event number as well as the vent

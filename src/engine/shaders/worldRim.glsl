@@ -1,17 +1,21 @@
 // The cut face takes only sky light. Neither the player light list nor
 // exploration-dependent terrain decals project below the playable surface.
-void shadeWorldRim(vec3 viewN, float depth) {
+void shadeWorldRim(vec3 viewN, float depth, vec3 dx, vec3 dy, float px) {
   vec3 n = safeNormalize(vWorldNormal);
   float buried = smoothstep(0.65, 10.0, -vWorldPos.y);
   vec2 fog = sampleFogMasks(vec3(vWorldPos.x, max(0.0, vWorldPos.y), vWorldPos.z));
   vec2 plane = vec2(vWorldPos.x + vWorldPos.z, vWorldPos.y);
-  vec4 grit = texture(uTerrainDetail, plane * vec2(0.031, 0.064));
+  // Broad slopes are mapped from above, since the side view would smear along them.
+  bool slope = n.y > 0.45;
+  vec4 grit = textureGrad(uTerrainDetail,
+    vec3(slope ? vWorldPos.xz * 0.052 : plane * vec2(0.031, 0.064), INK_GRAIN),
+    slope ? dx.xz * 0.052 : vec2(dx.x + dx.z, dx.y) * vec2(0.031, 0.064),
+    slope ? dy.xz * 0.052 : vec2(dy.x + dy.z, dy.y) * vec2(0.031, 0.064));
   float grain = texture(uPanelInkTex, plane * vec2(0.017, 0.039)).b;
   float layer = plane.y * 0.69 + 0.08 * plane.x + 0.47 * grit.r + 0.35 * grain;
-  float joint = 1.0 - smoothstep(0.02, 0.104, fract(layer));
-  float lip = smoothstep(0.81, 0.946, fract(layer));
-  float quartz = 1.0 - smoothstep(0.013, 0.049, abs(fract(layer * 0.22) - 0.5));
-  float deposit = smoothstep(0.50, 0.71, grain + (grit.r - 0.5) * 0.51);
+  // One hard vein of ore, broken wherever the rock around it holds none.
+  float quartz = 1.0 - smoothstep(0.014, 0.018 + px * 0.05, abs(fract(layer * 0.22) - 0.5));
+  float deposit = smoothstep(0.56, 0.62, grain + (grit.r - 0.5) * 0.51);
   float key = dot(n, uSunDir) * 0.53 + n.y * 0.47;
   float face = 0.57 + 0.22 * smoothstep(-0.19, -0.11, key) + 0.29 * smoothstep(0.25, 0.32, key);
   vec3 glow = vec3(0.0);
@@ -23,9 +27,9 @@ void shadeWorldRim(vec3 viewN, float depth) {
   } else if (vFlags.x == -4.0) {
     color += vec3(0.49, 0.73, 0.72) * smoothstep(0.31, 0.88, grain);
   } else {
-    color *= 0.99 - 0.43 * joint + 0.16 * lip + 0.69 * (grit.g - 0.5) + 0.42 * (grit.b - 0.5);
+    color = rockSurface(vWorldPos, n, vColor, -1.0, dx, dy, px);
     vec3 vein = mix(vec3(0.54, 0.34, 0.23), vec3(0.10, 0.65, 0.74), buried);
-    color = mix(color, vein, quartz * (0.18 + deposit * 0.67));
+    color = mix(color, vein, quartz * deposit * 0.85);
     glow = vein * (0.54 * quartz * deposit * buried);
     // Heat seeps through broken strata in pockets below the cooler crust.
     float fault = abs(fract(layer * 0.18 + 0.25 * grit.r + 0.22 * grain) - 0.5);
@@ -34,9 +38,9 @@ void shadeWorldRim(vec3 viewN, float depth) {
     float halo = 1.0 - smoothstep(0.012, 0.093, fault);
     if(uSolarpunkMode > .5) {
       vec3 chalk = mix(vec3(.83,.745,.532),vec3(.18,.327,.314),buried);
-      color = mix(color,chalk,.46+.17*joint);
-      float vine = (1.-smoothstep(1.4,5.3,-plane.y))*smoothstep(.52,.61,grit.g+.06*grain);
-      color = mix(color,mix(vec3(.08,.265,.15),vec3(.52,.675,.244),grit.r),vine*.89);
+      color = mix(color,chalk*(.55+1.1*dot(color,vec3(.333))),.46);
+      float vine = (1.-smoothstep(1.4,5.3,-plane.y))*smoothstep(.615,.63,grit.r+.06*grain);
+      color = mix(color,mix(vec3(.13,.29,.18),vec3(.30,.44,.22),step(.645,grit.r)),vine*.8);
       glow += vec3(.12,.63,.52)*core*heat;
     }else glow += heat * (core * vec3(1.06, 0.35, 0.035) + halo * vec3(0.31, 0.043, 0.014));
   }
@@ -77,9 +81,9 @@ void shadeHomeworld(vec3 viewN, vec3 worldPosDx, vec3 worldPosDy){
   float light=dot(n,sun);
   vec3 p=vWorldPos;
   vec2 loc=vec2(p.x+.373*p.z, p.z-.373*p.x)+vec2(.63,.97)*p.y;
-  vec4 strata=texture(uTerrainDetail,loc*.00051);
-  vec4 chips=texture(uTerrainDetail,loc*.00192);
-  vec4 grains=texture(uTerrainDetail,loc*.00616);
+  vec4 strata=grainMask(loc*.00051);
+  vec4 chips=grainMask(loc*.00192);
+  vec4 grains=grainMask(loc*.00616);
   float mineral=.57*strata.r+.27*chips.r+.16*grains.r;
   float mist=smoothstep(.52,.69,mineral);
   float opening=uPentadLift.y*smoothstep(0.,.12,uPentadLift.x);
@@ -100,15 +104,15 @@ void shadeHomeworld(vec3 viewN, vec3 worldPosDx, vec3 worldPosDy){
     color=mix(vec3(.018,.023,.039),continent*rugged,daylight);
     // Warm pinpoints in inhabited valleys. Branching fracture masks bring
     // electricity to a handful of cold white urban cores between dark tracts.
-    float zone=texture(uTerrainDetail,loc*.000817+strata.rg*.042).r;
-    float district=texture(uTerrainDetail,loc*.000963+vec2(.419,.078)).r;
+    float zone=grainMask(loc*.000817+strata.rg*.042).r;
+    float district=grainMask(loc*.000963+vec2(.419,.078)).r;
     float avenue=exp2(-136.*abs(.54-zone));
     float artery=exp2(-163.*abs(.464-district));
     float power=smoothstep(.25,.52,district*.62+chips.r*.38)*(1.-smoothstep(.71,.88,zone));
-    float windows2=texture(uTerrainDetail,loc*.00394+vec2(.79,.102)).b;
+    float windows2=grainMask(loc*.00394+vec2(.79,.102)).b;
     float road=1.-smoothstep(.029,.071,abs((chips.r*.66+zone*.34)-.481));
 
-    float glare=texture(uTerrainDetail,loc*.0019+vec2(.17,.72)).r;
+    float glare=grainMask(loc*.0019+vec2(.17,.72)).r;
     float windows=clamp((grains.b-.505)*11.,0.,1.);
     float veins=power*(avenue*.71+artery*.65+road*.16);
     float wards=power*(.037+windows*1.54*glare+max(windows2-.5,0.)*1.14)+veins;
@@ -137,7 +141,7 @@ void shadeHomeworld(vec3 viewN, vec3 worldPosDx, vec3 worldPosDy){
     }
     color+=glow;
     color+=vec3(.087,.075,.041)*smoothstep(.69,.92,mineral)*daylight;
-    float clouds=texture(uTerrainDetail,loc*vec2(.000423,.000747)+vec2(uTime*.00035,0.)).r;
+    float clouds=grainMask(loc*vec2(.000423,.000747)+vec2(uTime*.00035,0.)).r;
     float vapor=smoothstep(.524,.757,clouds*.79+chips.r*.21);
     color=mix(color,vec3(.457,.491,.535)*(.16+daylight*.84),vapor*.68);
     color=mix(color,vec3(.247,.235,.221),horizon*horizon*(.04+.63*daylight));
