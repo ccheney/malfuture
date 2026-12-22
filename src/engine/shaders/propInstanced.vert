@@ -90,8 +90,8 @@ void resolveBuildingPalette(int idx, out vec3 hull, out vec3 trim, out vec3 neon
     hull = vec3(0.875, 0.843, 0.769); trim = vec3(0.690, 0.545, 0.322);
     neonA = vec3(0.949, 0.788, 0.408); neonB = vec3(0.322, 0.659, 0.784);
   } else {
-    // 10 (DEAD_COLOR_STYLE): Dead / Abandoned (powered-down weathered ash/slate & dark unlit neon faces)
-    hull = vec3(0.22, 0.23, 0.24); trim = vec3(0.14, 0.14, 0.15);
+    // 10 (DEAD_COLOR_STYLE): Dead / Abandoned (bleached plaster, rusted trim & dark unlit neon faces)
+    hull = vec3(0.52, 0.49, 0.43); trim = vec3(0.45, 0.27, 0.18);
     neonA = vec3(0.09, 0.10, 0.11); neonB = vec3(0.11, 0.11, 0.12);
   }
 }
@@ -194,13 +194,13 @@ void main() {
     float luma = dot(resolvedColor, vec3(0.2126, 0.7152, 0.0722));
     if (aFlags.x > 0.1) {
       // Powered-down emissive sign/trim faces look dark and unlit
-      resolvedColor = mix(vec3(0.08, 0.09, 0.10), vec3(luma) * 0.24, 0.35);
+      resolvedColor = mix(vec3(0.17, 0.19, 0.22), vec3(luma) * 0.34, 0.35);
     } else if (aFlags.z <= 0.5) {
-      // Desaturate and weather/darken unstyled props (foliage, rocks, props with vertex colors)
-      resolvedColor = mix(resolvedColor, vec3(luma), 0.72) * mix(0.64, 0.78, seedRand);
+      // Sun-faded paint on props with their own vertex colors
+      resolvedColor = mix(resolvedColor, vec3(luma) * vec3(1.08, 1.0, 0.88), 0.50) * mix(0.82, 0.96, seedRand);
     } else {
-      // Subtle soot/weathering variation across recolorable hull/trim
-      resolvedColor *= mix(0.84, 0.98, seedRand);
+      // Each ruin keeps a trace of its old plaster, from cold green to warm clay
+      resolvedColor *= mix(vec3(0.84, 1.0, 0.98), vec3(1.08, 0.94, 0.80), seedRand);
     }
   }
 
