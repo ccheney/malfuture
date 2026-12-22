@@ -11,6 +11,49 @@ export const sides = [-1, 1];
 export const TAU = Math.PI * 2;
 const floor = NATIVE_PAD_H;
 type Section = [height: number, radius: number, finish: MaterialDef];
+export type Point = [number, number];
+/** One finish for a whole edge band, or one for each edge of the outline in order. */
+type Edging = MaterialDef | MaterialDef[];
+
+// Move every corner of a counter-clockwise outline inwards by the same distance.
+function inset(outline: Point[], d: number): Point[] {
+  const n = outline.length;
+  return outline.map((p, i) => {
+    const a = outline[(i + n - 1) % n],
+      b = outline[(i + 1) % n];
+    const s = Math.hypot(p[0] - a[0], p[1] - a[1]),
+      t = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const u = [(a[1] - p[1]) / s, (p[0] - a[0]) / s],
+      v = [(p[1] - b[1]) / t, (b[0] - p[0]) / t];
+    const k = d / (1 + u[0] * v[0] + u[1] * v[1]);
+    return [p[0] + (u[0] + v[0]) * k, p[1] + (u[1] + v[1]) * k];
+  });
+}
+
+// Clip ears so notched outlines close without overlapping faces.
+function triangulate(o: Point[]): [number, number, number][] {
+  const turn = (a: number, b: number, c: number) =>
+    (o[b][0] - o[a][0]) * (o[c][1] - o[a][1]) - (o[b][1] - o[a][1]) * (o[c][0] - o[a][0]);
+  const left = o.map((_, i) => i),
+    out: [number, number, number][] = [];
+  while (left.length > 2) {
+    const m = left.length;
+    const at = left.findIndex((b, i) => {
+      const a = left[(i + m - 1) % m],
+        c = left[(i + 1) % m];
+      return (
+        turn(a, b, c) > 1e-9 &&
+        !left.some(
+          (q) => q !== a && q !== b && q !== c && turn(a, b, q) >= 0 && turn(b, c, q) >= 0 && turn(c, a, q) >= 0
+        )
+      );
+    });
+    const i = Math.max(0, at);
+    out.push([left[(i + m - 1) % m], left[i], left[(i + 1) % m]]);
+    left.splice(i, 1);
+  }
+  return out;
+}
 
 export class Foundry extends MeshBuilder {
   readonly p: IronbloomPalette;
@@ -55,6 +98,78 @@ export class Foundry extends MeshBuilder {
       this.addQuad(base[i], top[i], top[j], base[j], mat);
     }
     for (let i = 2; i < 8; i++) this.addTriangle(top[0], top[i], top[i - 1], null, null, null, roof);
+  }
+
+  // Extrude an outline from depth `lo` to `hi`. A cut chamfers that end. A null face stays open.
+  protected slab(
+    outline: Point[],
+    [lo, hi]: Point,
+    [cutLo, cutHi]: Point,
+    at: (u: number, v: number, w: number) => Vec3Tuple,
+    edge: Edging,
+    back: MaterialDef | null,
+    front: MaterialDef | null
+  ) {
+    const n = outline.length;
+    let area = 0;
+    for (let i = 0; i < n; i++) {
+      const a = outline[i],
+        b = outline[(i + 1) % n];
+      area += a[0] * b[1] - b[0] * a[1];
+    }
+    const shape = area < 0 ? [...outline].reverse() : outline;
+    const finish = (i: number) => (Array.isArray(edge) ? edge[area < 0 ? (2 * n - 2 - i) % n : i] : edge);
+    const levels: [number, Point[]][] = [];
+    if (cutLo) levels.push([lo, inset(shape, cutLo)]);
+    levels.push([lo + cutLo, shape], [hi - cutHi, shape]);
+    if (cutHi) levels.push([hi, inset(shape, cutHi)]);
+    for (let k = 1; k < levels.length; k++) {
+      const [w0, a] = levels[k - 1],
+        [w1, b] = levels[k];
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        this.addQuad(
+          at(...a[i], w0),
+          at(...a[j], w0),
+          at(...b[j], w1),
+          at(...b[i], w1),
+          finish(i),
+          at(shape[j][1] - shape[i][1], shape[i][0] - shape[j][0], 0)
+        );
+      }
+    }
+    for (const [mat, [w, ring], side] of [
+      [back, levels[0], -1],
+      [front, levels[levels.length - 1], 1],
+    ] as const) {
+      if (!mat) continue;
+      for (const [a, b, c] of triangulate(ring))
+        this.addTriangle(
+          at(...ring[a], w),
+          at(...ring[b], w),
+          at(...ring[c], w),
+          null,
+          null,
+          null,
+          mat,
+          at(0, 0, side)
+        );
+    }
+  }
+
+  // Armour plate cut to a plan outline of [x, z] corners. The unseen underside stays open.
+  plan(y: number, h: number, outline: Point[], edge: Edging, top: MaterialDef, cut = 0) {
+    this.slab(outline, [y, y + h], [0, cut], (u, v, w) => [u, w, v], edge, null, top);
+  }
+
+  // Side silhouette of [z, y] corners carried across X.
+  profile(x0: number, x1: number, outline: Point[], edge: Edging, face: MaterialDef, cut = 0) {
+    this.slab(outline, [Math.min(x0, x1), Math.max(x0, x1)], [cut, cut], (u, v, w) => [w, v, u], edge, face, face);
+  }
+
+  // Front silhouette of [x, y] corners carried along Z.
+  section(z0: number, z1: number, outline: Point[], edge: Edging, face: MaterialDef, cut = 0) {
+    this.slab(outline, [z0, z1], [0, cut], (u, v, w) => [u, v, w], edge, face, face);
   }
 
   // Revolve a single connected profile, including overhangs and recessed

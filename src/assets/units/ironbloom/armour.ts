@@ -13,318 +13,364 @@ function cupola(m: Machine, x: number, y: number, z: number, r: number) {
   m.lamps(x, y + r * 0.55, z + r * 0.637, r * 0.96, r * 0.4, p.hot, 1);
 }
 
-// A broad glacis, stepped cheek plates and a long, low bustle make up the Anvil.
+// Anvil: an arrowhead turret almost as wide as the tracks, and a gun to match it.
 export function anvil(ctx: ModelFactoryHelpers) {
   const { p, body, part, tracks, finish } = rig(ctx, 'tank', 0.8);
-  tracks(0.571, -0.019, 0.36, 0.438, 1.853, 4);
+  tracks(0.595, -0.01, 0.36, 0.47, 1.95, 4, false);
   body.hull(
     0,
     [
-      [-0.938, 0.927, 0.235, 0.422],
-      [-0.789, 1.034, 0.117, 0.566],
-      [0.494, 1.073, 0.115, 0.566, 0.884],
-      [0.936, 0.83, 0.212, 0.348],
+      [-0.95, 0.84, 0.22, 0.5],
+      [-0.8, 0.84, 0.12, 0.5],
+      [0.6, 0.84, 0.12, 0.52],
+      [0.99, 0.8, 0.26, 0.37],
     ],
     p.steel,
-    p.plate,
-    p.iron
+    p.chalk,
+    p.plate
   );
-  body.vents(0, 0.566, -0.662, 0.661, 0.187, 4);
-  body.lamps(0, 0.269, 0.936, 0.311, 0.092, p.hot, 3);
-  body.turn(0, 0.524, -0.052, 10, [
-    [0, 0.427, p.seam],
-    [0.112, 0.359, p.iron],
-    [0.112, 0, p.seam],
-  ]);
-  for (const s of sides) {
-    body.addBox(0.354 * s, 0.26, 0.917, 0.136, 0.138, 0.111, p.red);
-    body.lamps(0.354 * s, 0.26, 0.973, 0.11, 0.085, p.hot, 1);
-    body.strut([0.291 * s, 0.567, 0.434], [0.183 * s, 0.369, 0.924], 0.087, 0.061, p.gold);
-    // Spaced armour skirts over the return run of each tread.
-    for (let i = -1; i <= 1; i++) {
-      body.addBox(0.761 * s, 0.364, 0.338 * i, 0.067, 0.198, 0.303, {
-        ...(i ? p.iron : p.red),
-        rot: [0, 0, -s * 0.17],
-      });
-    }
-    body.addBox(0.594 * s, 0.529, -0.023, 0.273, 0.08, 0.164, p.steel);
-    body.stripes(0.594 * s, 0.569, -0.023, 0.238, 0.128, 4);
-  }
-  const turret = part('turret', [0, 0.609, -0.078]);
-  turret.hull(
-    0,
+  // Sponson deck over the return run. Both ends of the belts stay in view.
+  body.plan(
+    0.47,
+    0.14,
     [
-      [-0.586, 0.537, 0.07, 0.234],
-      [-0.481, 0.748, 0.034, 0.348, 0.622],
-      [0.129, 1.014, 0.003, 0.348, 0.69],
-      [0.413, 0.572, 0.049, 0.237, 0.451],
+      [-0.7, -0.88],
+      [0.7, -0.88],
+      [0.79, -0.72],
+      [0.79, 0.28],
+      [0.55, 0.52],
+      [-0.55, 0.52],
+      [-0.79, 0.28],
+      [-0.79, -0.72],
     ],
-    p.iron,
     p.red,
-    p.steel
+    p.plate,
+    0.05
   );
+  body.vents(0, 0.61, -0.73, 0.62, 0.2, 4, p.lava);
+  body.lamps(0, 0.32, 0.99, 0.34, 0.075, p.hot, 3);
   for (const s of sides) {
-    turret.hull(
-      0.369 * s,
+    body.profile(
+      s * 0.42,
+      s * 0.79,
       [
-        [-0.336, 0.166, 0.031, 0.266],
-        [-0.04, 0.345, 0.018, 0.298, 0.276],
-        [0.277, 0.268, 0.045, 0.245, 0.167],
-        [0.394, 0.139, 0.086, 0.19],
+        [0.22, 0.5],
+        [0.66, 0.5],
+        [1.0, 0.3],
+        [1.06, 0.38],
+        [0.72, 0.62],
+        [0.22, 0.62],
       ],
-      p.steel,
-      p.plate,
+      p.red,
       p.red
     );
-    turret.addBox(0.399 * s, 0.174, -0.397, 0.126, 0.167, 0.189, p.gold);
-    turret.vents(0.171 * s, 0.348, -0.36, 0.183, 0.15, 3);
-    turret.lamps(s * 0.352, 0.143, 0.394, 0.117, 0.073, p.hot, 1);
+    body.skirt(s, 0.76, [-0.86, -0.18], [0.22, 0.52], p.red);
+    body.skirt(s, 0.76, [-0.15, 0.42], [0.22, 0.52], p.red);
+    body.addBox(s * 0.32, 0.27, 1.0, 0.12, 0.17, 0.12, p.gold);
+    // Twin mufflers slung over the rear corners.
+    body.drum(s * 0.56, 0.69, 0, 8, [
+      [-1.06, 0, p.lava],
+      [-1.02, 0.06, p.hot],
+      [-1.06, 0.1, p.seam],
+      [-0.98, 0.115, p.copper],
+      [-0.66, 0.115, p.copper],
+      [-0.6, 0, p.steel],
+    ]);
   }
-  cupola(turret, -0.143, 0.348, -0.059, 0.141);
-  turret.chevron(0.144, 0.348, -0.02, 0.195, 0.172);
-  turret.addBox(0, 0.132, 0.398, 0.356, 0.24, 0.185, p.seam);
+  const turret = part('turret', [0, 0.609, -0.078]);
+  turret.addPrism(0, 0.015, 0, 10, 0.46, 0.46, 0.05, { ...p.seam, capBottom: false });
+  turret.armour(
+    0,
+    [
+      [-0.66, 0.5, 0.7, 0.5, 0.1, 0.18, 0.32],
+      [-0.46, 0.7, 1.0, 0.72, 0.03, 0.15, 0.41],
+      [-0.02, 0.84, 1.24, 0.74, 0.02, 0.13, 0.43],
+      [0.34, 0.6, 0.86, 0.5, 0.03, 0.12, 0.35],
+      [0.54, 0.38, 0.5, 0.36, 0.05, 0.12, 0.25],
+    ],
+    { belly: p.steel, side: p.red, roof: p.red, nose: p.steel }
+  );
+  for (const s of sides) {
+    // Spaced slabs stand off the arrowhead and catch the light on their top edge.
+    turret.addBeveledBox(s * 0.47, 0.19, 0.27, 0.07, 0.27, 0.56, 0.03, { ...p.chalk, rot: [0, -s * 0.72, s * 0.34] });
+    turret.addBox(s * 0.4, 0.24, -0.6, 0.2, 0.2, 0.2, p.gold);
+    turret.addPrism(s * 0.45, 0.33, -0.21, 6, 0.05, 0.05, 0.3, { ...p.iron, axis: 'z', rot: [-0.35, s * 0.3, 0] });
+  }
+  turret.addBox(0, 0.27, -0.68, 0.56, 0.16, 0.13, p.steel);
+  cupola(turret, -0.17, 0.42, -0.12, 0.17);
+  turret.chevron(0.17, 0.43, -0.08, 0.26, 0.24);
+  turret.addBeveledBox(0, 0.15, 0.5, 0.44, 0.3, 0.26, 0.06, p.plate);
   const antenna = part('mast', [0.277, 0.342, -0.369], 'turret');
-  antenna.addPrism(0, 0.121, 0, 5, 0.011, 0.025, 0.249, p.rim);
-  antenna.addBox(0, 0.234, 0, 0.028, 0.068, 0.032, p.pilot);
+  antenna.addPrism(0, 0.16, 0, 5, 0.012, 0.03, 0.28, p.rim);
+  antenna.addBox(0, 0.3, 0, 0.045, 0.08, 0.045, p.pilot);
   const barrel = part('barrel', [0, 0.141, 0.428], 'turret');
-  barrel.drum(0, 0, 0, 8, [
-    [0, 0.138, p.black],
-    [0.177, 0.126, p.plate],
-    [0.222, 0.083, p.steel],
-    [0.281, 0.083, p.gold],
-    [0.31, 0.072, p.seam],
-    [0.788, 0.067, p.iron],
-    [0.816, 0.079, p.rim],
-    [0.866, 0.079, p.seam],
+  barrel.drum(0, 0, 0, 10, [
+    [0.1, 0.155, p.steel],
+    [0.27, 0.145, p.iron],
+    [0.29, 0.1, p.seam],
+    [0.34, 0.1, p.gold],
+    [0.36, 0.09, p.steel],
+    [0.6, 0.088, p.plate],
+    [0.62, 0.128, p.seam],
+    [0.84, 0.128, p.red],
+    [0.86, 0.088, p.seam],
+    [1.0, 0.085, p.plate],
   ]);
+  // A slab-sided brake, wide enough to read from the match camera.
   barrel.hull(
     0,
     [
-      [0.842, 0.168, -0.073, 0.073],
-      [0.913, 0.243, -0.087, 0.087],
-      [1.094, 0.221, -0.068, 0.084],
+      [0.96, 0.22, -0.09, 0.09],
+      [1.02, 0.34, -0.125, 0.125, 0.28],
+      [1.26, 0.32, -0.115, 0.115, 0.26],
     ],
     p.steel,
     p.red,
     p.plate
   );
-  barrel.lamps(0, 0.008, 1.094, 0.152, 0.106, p.black, 1);
-  for (const s of sides) barrel.paint(0, 0.091, 0.955 + s * 0.031, 0.155, 0.026, p.seam);
+  barrel.drum(0, 0, 0, 8, [
+    [1.262, 0.09, p.black],
+    [1.262, 0, p.black],
+  ]);
+  for (const z of [1.09, 1.18]) barrel.paint(0, 0.129, z, 0.24, 0.045, p.seam);
   return finish();
 }
 
+// Blast-Furnace Tank. A caged furnace on tracks that pours itself out of the front.
 export function furnace(ctx: ModelFactoryHelpers) {
   const { p, body, part, tracks, finish } = rig(ctx, 'flamer', 0.76);
-  tracks(0.557, -0.046, 0.318, 0.386, 1.556);
+  tracks(0.565, -0.04, 0.33, 0.42, 1.66, 3);
   body.hull(
     0,
     [
-      [-0.85, 0.955, 0.187, 0.38],
-      [-0.686, 1.039, 0.111, 0.492],
-      [0.382, 1.09, 0.127, 0.492],
-      [0.749, 0.817, 0.234, 0.366],
+      [-0.88, 0.8, 0.2, 0.42],
+      [-0.7, 0.84, 0.11, 0.5],
+      [0.44, 0.84, 0.12, 0.5],
+      [0.8, 0.8, 0.22, 0.34],
     ],
     p.steel,
     p.iron
   );
-  // Paired heat exchangers mounted longitudinally behind the turret bearing.
+  // Fuel drums across the stern, capped in yellow.
   for (const s of sides) {
-    body.drum(0.44 * s, 0.597, 0, 8, [
-      [-0.841, 0, p.iron],
-      [-0.792, 0.151, p.plate],
-      [-0.704, 0.171, p.seam],
-      [-0.681, 0.174, p.gold],
-      [-0.268, 0.174, p.copper],
-      [-0.231, 0.174, p.seam],
-      [-0.21, 0.135, p.rim],
-      [-0.201, 0, p.seam],
+    body.drum(0.27 * s, 0.7, 0, 10, [
+      [-0.96, 0, p.gold],
+      [-0.94, 0.15, p.gold],
+      [-0.88, 0.2, p.gold],
+      [-0.86, 0.21, p.seam],
+      [-0.84, 0.21, p.copper],
+      [-0.42, 0.21, p.copper],
+      [-0.4, 0, p.seam],
     ]);
-    body.addBox(s * 0.445, 0.564, -0.472, 0.363, 0.456, 0.072, p.steel);
+    body.addBox(s * 0.27, 0.62, -0.64, 0.46, 0.38, 0.08, p.steel);
     body.hull(
-      s * 0.297,
+      s * 0.28,
       [
-        [0.477, 0.331, 0.289, 0.447],
-        [0.741, 0.31, 0.115, 0.401],
-        [0.861, 0.344, 0.127, 0.306],
+        [0.46, 0.26, 0.4, 0.52],
+        [0.78, 0.26, 0.18, 0.42],
+        [0.88, 0.26, 0.16, 0.3],
       ],
       p.red,
       p.gold,
-      p.iron
+      p.steel
     );
-    body.lamps(s * 0.296, 0.233, 0.861, 0.268, 0.124, p.hot);
+    body.lamps(s * 0.28, 0.23, 0.882, 0.2, 0.11, p.hot);
   }
-  body.vents(0, 0.492, -0.698, 0.353, 0.216, 4, p.lava);
-  // An exposed vertical blast chamber with pulsing embers and a guard cage.
   const turret = part('turret', [0, 0.481, 0.051]);
-  turret.turn(0, 0, 0, 10, [
-    [-0.029, 0.37, p.iron],
-    [0.074, 0.365, p.steel],
-    [0.133, 0.338, p.red],
-    [0.133, 0, p.seam],
+  turret.turn(0, 0, 0, 12, [
+    [0, 0.42, p.steel],
+    [0.12, 0.44, p.red],
+    [0.15, 0.38, p.red],
+    [0.15, 0, p.seam],
   ]);
-  turret.turn(0, 0, 0, 10, [
-    [0.346, 0.362, p.iron],
-    [0.417, 0.353, p.red],
-    [0.477, 0.278, p.red],
-    [0.477, 0.199, p.rim],
-    [0.455, 0, p.black],
+  turret.turn(0, 0, 0, 12, [
+    [0.36, 0.38, p.seam],
+    [0.38, 0.45, p.red],
+    [0.46, 0.44, p.red],
+    [0.58, 0.29, p.red],
+    [0.6, 0.29, p.chalk],
+    [0.6, 0.2, p.chalk],
+    [0.5, 0.17, p.black],
   ]);
   for (let i = 0; i < 8; i++) {
-    const a = (i * Math.PI) / 4;
-    turret.addBox(Math.sin(a) * 0.306, 0.241, Math.cos(a) * 0.306, 0.084, 0.253, 0.091, { ...p.steel, rot: [0, a, 0] });
+    const a = ((i + 0.5) * Math.PI) / 4;
+    turret.addBox(Math.sin(a) * 0.4, 0.26, Math.cos(a) * 0.4, 0.09, 0.25, 0.08, { ...p.steel, rot: [0, a, 0] });
   }
   const core = part('core', [0, 0.241, 0], 'turret');
-  core.addPrism(0, 0, 0, 10, 0.297, 0.297, 0.261, p.lava);
+  core.addPrism(0, 0, 0, 12, 0.35, 0.35, 0.26, p.lava);
   core.turn(0, 0, 0, 8, [
-    [0.193, 0.18, p.iron],
-    [0.271, 0.164, p.copper],
-    [0.271, 0.105, p.gold],
-    [0.256, 0, p.hot],
+    [0.18, 0.17, p.lava],
+    [0.29, 0.16, p.lava],
+    [0.34, 0, p.hot],
   ]);
   for (const s of sides) {
-    turret.stack(s * 0.269, 0.09, -0.135, 0.456, 0.079);
+    turret.stack(s * 0.3, 0.3, -0.28, 0.5, 0.095);
     turret.addPipe(
       [
-        [s * 0.209, 0.23, 0.156],
-        [s * 0.34, 0.224, 0.369],
-        [s * 0.288, 0.198, 0.506],
-        [s * 0.098, 0.198, 0.516],
+        [s * 0.34, 0.12, 0.26],
+        [s * 0.4, 0.14, 0.46],
+        [s * 0.3, 0.16, 0.6],
+        [s * 0.12, 0.18, 0.64],
       ],
-      0.048,
+      0.052,
       6,
-      { ...p.copper, cap: false }
+      { ...p.gold, cap: false }
     );
   }
   const barrel = part('barrel', [0, 0.218, 0.235], 'turret');
-  barrel.hull(
+  barrel.armour(
     0,
     [
-      [0, 0.306, -0.147, 0.132],
-      [0.289, 0.348, -0.126, 0.156, 0.26],
-      [0.505, 0.302, -0.118, 0.111],
+      [0.06, 0.26, 0.34, 0.24, -0.16, 0, 0.15],
+      [0.34, 0.28, 0.38, 0.26, -0.17, 0, 0.18],
+      [0.5, 0.22, 0.3, 0.2, -0.13, 0, 0.13],
     ],
-    p.seam,
-    p.red
+    { belly: p.steel, side: p.red, roof: p.red }
   );
-  barrel.stripes(0, 0.159, 0.253, 0.211, 0.076, 4);
-  barrel.drum(0, 0, 0, 8, [
-    [0.44, 0.131, p.iron],
-    [0.529, 0.136, p.steel],
-    [0.585, 0.162, p.lava],
-    [0.661, 0.194, p.copper],
-    [0.788, 0.211, p.seam],
-    [0.835, 0.19, p.gold],
-    [0.835, 0.145, p.rim],
-    [0.781, 0.114, p.lava],
-    [0.771, 0, p.hot],
+  barrel.stripes(0, 0.17, 0.26, 0.2, 0.11, 4);
+  // Bell mouth with the pour glowing inside.
+  barrel.drum(0, 0, 0, 12, [
+    [0.44, 0.13, p.steel],
+    [0.56, 0.14, p.lava],
+    [0.58, 0.18, p.seam],
+    [0.72, 0.235, p.copper],
+    [0.8, 0.26, p.gold],
+    [0.88, 0.26, p.gold],
+    [0.88, 0.2, p.chalk],
+    [0.76, 0.14, p.lava],
+    [0.74, 0, p.hot],
   ]);
   return finish();
 }
 
+// Crucible Land-Ship. A cream prow under two rails that outrun the hull.
 export function crucible(ctx: ModelFactoryHelpers) {
   const { p, body, part, tracks, finish } = rig(ctx, 'railgun', 0.88);
-  tracks(0.69, -0.079, 0.319, 0.418, 1.986, 4);
-  // Raised forecastle and two low pontoon bows with their own deck lights.
+  tracks(0.68, -0.06, 0.34, 0.44, 2.06, 4, false);
   body.hull(
     0,
     [
-      [-1.069, 0.75, 0.241, 0.485],
-      [-0.813, 1.235, 0.133, 0.705, 0.976],
-      [-0.124, 1.229, 0.124, 0.671, 0.964],
-      [0.543, 1.1, 0.208, 0.511, 0.83],
-      [0.953, 0.4, 0.395, 0.466],
+      [-1.06, 0.98, 0.24, 0.46],
+      [-0.86, 1.02, 0.13, 0.5],
+      [0.6, 1.02, 0.13, 0.5],
+      [1.02, 0.7, 0.24, 0.4],
     ],
     p.steel,
-    p.plate,
+    p.iron
+  );
+  // Ship's deck: square stern, waist over the tracks, pointed bow.
+  body.plan(
+    0.46,
+    0.18,
+    [
+      [-0.62, -1.02],
+      [0.62, -1.02],
+      [0.86, -0.82],
+      [0.86, 0.3],
+      [0.5, 0.74],
+      [0.14, 1.12],
+      [-0.14, 1.12],
+      [-0.5, 0.74],
+      [-0.86, 0.3],
+      [-0.86, -0.82],
+    ],
+    p.chalk,
+    p.chalk,
+    0.07
+  );
+  body.plan(
+    0.63,
+    0.035,
+    [
+      [-0.14, 0.2],
+      [0.14, 0.2],
+      [0.14, 0.86],
+      [0, 1.0],
+      [-0.14, 0.86],
+    ],
+    p.red,
     p.red
   );
+  body.vents(0, 0.64, -0.88, 0.62, 0.18, 3, p.arc);
   for (const s of sides) {
-    body.hull(
-      0.557 * s,
-      [
-        [-0.728, 0.344, 0.418, 0.671],
-        [-0.131, 0.423, 0.333, 0.659, 0.281],
-        [0.687, 0.408, 0.279, 0.547, 0.247],
-        [1.007, 0.188, 0.385, 0.42],
-      ],
-      p.iron,
-      p.chalk,
-      p.seam
+    body.skirt(s, 0.83, [-0.84, -0.3], [0.22, 0.5], p.red);
+    body.skirt(s, 0.83, [-0.27, 0.27], [0.22, 0.5], p.red);
+    body.addQuad(
+      [s * 0.78, 0.5, 0.42],
+      [s * 0.53, 0.5, 0.735],
+      [s * 0.53, 0.57, 0.735],
+      [s * 0.78, 0.57, 0.42],
+      p.arc,
+      [s, 0, 1]
     );
-    body.strut([s * 0.557, 0.679, -0.145], [s * 0.557, 0.573, 0.602], 0.116, 0.044, p.red);
-    body.addBox(s * 0.578, 0.434, 0.799, 0.266, 0.108, 0.267, { ...p.gold, rot: [0.23, 0, 0] });
-    body.lamps(s * 0.571, 0.403, 1.007, 0.147, 0.037, p.arc, 1);
-    body.stack(s * 0.354, 0.63, -0.796, 0.323, 0.096);
+    body.vents(s * 0.62, 0.64, 0.02, 0.26, 0.34, 4, p.iron);
+    body.stack(s * 0.62, 0.6, -0.86, 0.34, 0.1);
   }
-  body.strut([0, 0.65, -0.08], [0, 0.453, 0.965], 0.172, 0.049, p.seam);
   const turret = part('turret', [0, 0.669, -0.297]);
-  turret.turn(0, 0, 0, 10, [
-    [-0.04, 0.455, p.seam],
-    [0.118, 0.397, p.iron],
-    [0.139, 0, p.red],
+  turret.turn(0, 0, 0, 12, [
+    [-0.04, 0.5, p.steel],
+    [0.1, 0.46, p.gold],
+    [0.12, 0, p.seam],
   ]);
-  turret.hull(
+  turret.armour(
     0,
     [
-      [-0.607, 0.472, 0.143, 0.311],
-      [-0.396, 0.792, 0.104, 0.606, 0.55],
-      [0.077, 0.789, 0.088, 0.606, 0.555],
-      [0.36, 0.471, 0.151, 0.51],
+      [-0.66, 0.4, 0.56, 0.4, 0.16, 0.26, 0.44],
+      [-0.46, 0.6, 0.9, 0.56, 0.1, 0.24, 0.62],
+      [0.1, 0.64, 0.98, 0.56, 0.08, 0.22, 0.62],
+      [0.36, 0.5, 0.7, 0.46, 0.12, 0.24, 0.52],
     ],
-    p.iron,
-    p.red,
-    p.steel
+    { belly: p.steel, side: p.red, roof: p.red, nose: p.steel }
   );
-  turret.vents(0, 0.606, -0.214, 0.402, 0.252, 5, p.arc);
-  turret.chevron(0, 0.606, -0.012, 0.232, 0.108);
+  turret.vents(0, 0.62, -0.26, 0.4, 0.28, 4, p.arc);
   for (const s of sides) {
-    turret.hull(
-      s * 0.351,
-      [
-        [-0.366, 0.152, 0.19, 0.515],
-        [-0.104, 0.258, 0.093, 0.574, 0.17],
-        [0.276, 0.265, 0.135, 0.483, 0.196],
-        [0.482, 0.138, 0.247, 0.426],
-      ],
-      p.steel,
-      p.chalk
-    );
-    turret.addBox(s * 0.409, 0.35, 0.073, 0.161, 0.116, 0.435, p.blue);
-    turret.lamps(0.35 * s, 0.339, 0.482, 0.104, 0.145, p.arc, 1);
+    // Capacitor banks flank the breech.
+    turret.addBeveledBox(s * 0.5, 0.36, -0.18, 0.2, 0.34, 0.68, 0.06, p.chalk);
+    turret.addBox(s * 0.61, 0.36, -0.18, 0.02, 0.1, 0.46, p.arc);
   }
   const coil = part('coil', [0, 0.364, 0.544], 'turret');
-  coil.drum(0, 0, 0, 8, [
-    [-0.218, 0.196, p.iron],
-    [0.1, 0.196, p.arc],
-    [0.123, 0.218, p.copper],
-    [0.176, 0.203, p.plate],
-    [0.179, 0.116, p.seam],
+  coil.drum(0, 0, 0, 10, [
+    [-0.24, 0.24, p.steel],
+    [-0.1, 0.24, p.gold],
+    [-0.08, 0.2, p.seam],
+    [0.02, 0.2, p.arc],
+    [0.04, 0.24, p.seam],
+    [0.16, 0.24, p.gold],
+    [0.18, 0.13, p.seam],
   ]);
-  for (let i = 0; i < 6; i++) {
-    const a = (i * Math.PI) / 3;
-    coil.addBox(0.184 * Math.cos(a), 0.184 * Math.sin(a), -0.061, 0.057, 0.111, 0.327, { ...p.steel, rot: [0, 0, a] });
-  }
+  for (let i = 0; i < 3; i++) coil.addBox(0, 0, -0.03, 0.53, 0.1, 0.2, { ...p.steel, rot: [0, 0, (i * Math.PI) / 3] });
   const barrel = part('barrel', [0, 0.364, 0.681], 'turret');
-  barrel.addBox(0, 0, 0.653, 0.091, 0.096, 1.403, p.arc);
+  barrel.addBox(0, 0, 0.66, 0.1, 0.1, 1.42, p.arc);
   for (const s of sides) {
     barrel.hull(
-      s * 0.103,
+      s * 0.125,
       [
-        [-0.089, 0.135, -0.109, 0.109],
-        [0.317, 0.139, -0.098, 0.098],
-        [1.204, 0.109, -0.068, 0.068],
-        [1.426, 0.133, -0.084, 0.084],
+        [-0.09, 0.17, -0.14, 0.14],
+        [0.3, 0.17, -0.13, 0.13],
+        [1.2, 0.13, -0.085, 0.085],
+        [1.24, 0.13, -0.085, 0.085],
       ],
-      p.steel,
+      p.iron,
       p.plate
     );
-    barrel.addBox(0.104 * s, 0, 1.319, 0.164, 0.184, 0.183, p.red);
-    barrel.addBox(0.102 * s, 0, 0.369, 0.151, 0.205, 0.051, p.gold);
+    // Forked red jaws at the muzzle.
+    barrel.hull(
+      s * 0.14,
+      [
+        [1.18, 0.18, -0.13, 0.13],
+        [1.3, 0.2, -0.14, 0.14],
+        [1.52, 0.12, -0.08, 0.08],
+      ],
+      p.red,
+      p.red,
+      p.chalk
+    );
+    for (const z of [0.22, 0.6, 0.94]) barrel.addBox(0.12 * s, 0, z, 0.2, 0.3 - z * 0.08, 0.07, p.gold);
   }
   return finish();
 }
 
-// Four independent track blocks carry the bridge and its transverse generator.
+// Ironclad Juggernaut. A ram on four track blocks, driving three molten flywheels.
 export function juggernaut(ctx: ModelFactoryHelpers) {
   const { p, body, part, tracks, finish } = rig(ctx, 'leviathan', 1.28);
   tracks(0.879, -0.576, 0.426, 0.544, 1.063, 2);
@@ -332,59 +378,51 @@ export function juggernaut(ctx: ModelFactoryHelpers) {
   body.hull(
     0,
     [
-      [-1.147, 1.29, 0.267, 0.512],
-      [-0.916, 1.613, 0.131, 0.666],
-      [0.612, 1.674, 0.131, 0.666, 1.42],
-      [1.17, 0.952, 0.214, 0.432],
+      [-1.16, 1.18, 0.27, 0.52],
+      [-0.94, 1.3, 0.13, 0.67],
+      [0.7, 1.3, 0.13, 0.67],
+      [0.84, 1.2, 0.2, 0.6],
     ],
-    p.iron,
-    p.plate,
-    p.steel
-  );
-  body.hull(
-    0,
-    [
-      [0.561, 0.546, 0.364, 0.692],
-      [0.771, 0.542, 0.176, 0.645],
-      [1.22, 0.431, 0.129, 0.441],
-    ],
-    p.seam,
-    p.red,
+    p.steel,
     p.iron
   );
-  body.lamps(0, 0.322, 1.22, 0.376, 0.149, p.hot, 4);
-  body.stripes(0, 0.686, 0.631, 0.379, 0.072, 5);
-  body.vents(0, 0.666, -0.965, 0.641, 0.202);
+  // One broad ram from the bridge to the ground.
+  body.profile(
+    -0.6,
+    0.6,
+    [
+      [0.62, 0.18],
+      [1.22, 0.1],
+      [1.36, 0.2],
+      [1.32, 0.34],
+      [0.86, 0.74],
+      [0.62, 0.74],
+    ],
+    [p.steel, p.steel, p.gold, p.red, p.red, p.steel],
+    p.red,
+    0.05
+  );
+  const plough = new Machine(p);
+  plough.stripes(0, 0, 0, 1.06, 0.13, 9);
+  plough.chevron(0, 0, -0.3, 0.5, 0.26);
+  body.merge(plough, 0, 0.415, 1.234, 0.715);
+  for (const s of sides) body.lamps(s * 0.4, 0.27, 1.342, 0.22, 0.09, p.hot);
+  body.vents(0, 0.672, -0.8, 0.8, 0.24, 5, p.copper);
   for (const s of sides) {
     // Outboard arches over the joint between drive units.
-    body.hull(
+    body.armour(
       0.911 * s,
       [
-        [-0.557, 0.402, 0.493, 0.624],
-        [-0.336, 0.446, 0.327, 0.781, 0.328],
-        [0.323, 0.446, 0.327, 0.781, 0.328],
-        [0.558, 0.402, 0.494, 0.626],
+        [-0.5, 0.4, 0.44, 0.3, 0.48, 0.56, 0.66],
+        [-0.32, 0.4, 0.5, 0.34, 0.32, 0.56, 0.82],
+        [0.32, 0.4, 0.5, 0.34, 0.32, 0.56, 0.82],
+        [0.5, 0.4, 0.44, 0.3, 0.48, 0.56, 0.66],
       ],
-      p.steel,
-      p.chalk
+      { belly: p.steel, side: p.chalk, roof: p.chalk }
     );
-    body.vents(0.911 * s, 0.781, -0.123, 0.251, 0.336, 4, p.copper);
-    body.stripes(0.911 * s, 0.781, 0.187, 0.241, 0.113, 4);
-    body.addBox(0.954 * s, 0.485, 0, 0.404, 0.117, 0.482, p.gold);
-    body.hull(
-      0.593 * s,
-      [
-        [0.491, 0.466, 0.378, 0.671],
-        [0.83, 0.414, 0.239, 0.598, 0.303],
-        [1.104, 0.368, 0.278, 0.474],
-      ],
-      p.iron,
-      p.red,
-      p.steel
-    );
-    body.lamps(0.593 * s, 0.374, 1.104, 0.318, 0.135, p.hot);
-    body.strut([s * 0.294, 0.673, 0.589], [s * 0.268, 0.439, 1.156], 0.099, 0.054, p.gold);
-    body.vents(0.524 * s, 0.666, -0.862, 0.307, 0.372, 5);
+    body.vents(0.911 * s, 0.82, -0.09, 0.25, 0.32, 4, p.copper);
+    body.stripes(0.911 * s, 0.82, 0.21, 0.25, 0.13, 4);
+    body.addBox(0.954 * s, 0.45, 0, 0.404, 0.117, 0.482, p.gold);
   }
   body.turn(0, 0.65, -0.066, 12, [
     [-0.011, 0.662, p.iron],
@@ -396,8 +434,8 @@ export function juggernaut(ctx: ModelFactoryHelpers) {
   body.shell(0, 0.808, -0.09, 1.427, 0.29, 1.218, p.red, 0.154, 0.086, p.plate);
   body.cab(0, 0.871, 0.451, 0.996, 0.423, 0.466);
   for (const s of sides) {
-    body.stack(0.499 * s, 0.935, -0.546, 0.817, 0.115);
-    body.stack(0.227 * s, 1.013, -0.609, 0.588, 0.1);
+    body.stack(0.499 * s, 0.935, -0.546, 0.817, 0.14);
+    body.stack(0.2 * s, 1.013, -0.609, 0.588, 0.12);
     body.shell(0.694 * s, 0.739, -0.09, 0.167, 0.674, 0.658, p.red, 0.044, 0.03, p.gold);
     body.joint(0.716 * s, 1.363, -0.091, s, 0.151, 0.151, p.running);
     body.stripes(0.588 * s, 1.098, 0.296, 0.118, 0.178, 3);
@@ -426,14 +464,15 @@ export function juggernaut(ctx: ModelFactoryHelpers) {
   for (let i = -1; i <= 1; i++) flywheel.merge(wheel, 0.424 * i, 0, 0, 0, 0, Math.PI / 2);
   body.hoop(0, 1.81, 0, 0.233, 0.096, 0.066, p.brass);
   const cell = part('sealedCore', [0, 2.1, 0]);
-  cell.turn(0, 0, 0, 8, [
+  cell.turn(0, 0, 0, 10, [
     [-0.227, 0, p.black],
-    [-0.111, 0.224, p.iron],
-    [0.091, 0.224, p.seam],
-    [0.128, 0.224, p.brass],
-    [0.211, 0.163, p.steel],
-    [0.211, 0, p.iron],
+    [-0.111, 0.224, p.chalk],
+    [-0.04, 0.24, p.red],
+    [0, 0.21, p.hot],
+    [0.05, 0.24, p.seam],
+    [0.128, 0.23, p.red],
+    [0.211, 0.15, p.chalk],
+    [0.211, 0, p.gold],
   ]);
-  cell.stripes(0, 0.211, 0, 0.22, 0.104, 4);
   return finish();
 }
