@@ -3,6 +3,7 @@
  * catalyst beams, EMP domes, explosions, shock ripples, and bio-sparks.
  */
 
+import { renderSlagPools, type FactionFxSimLike } from './factionFxPass.js';
 import { drawCommandFields } from './commandFields.js';
 import { drawBurningSections } from './structuralDebris.js';
 import { drawBuildingWork } from './buildingWorkFx.js';
@@ -1208,6 +1209,7 @@ export const fxPassMethods = {
 
     const fxBounds = this._ambientCullBounds || this._computeAmbientCullBounds(camera);
 
+    renderSlagPools(this, sim as unknown as FactionFxSimLike, camera, time, fxBounds);
     drawCommandFields(this, sim, uiState, alpha, fxBounds);
     this._pushSelectionAndUnitAuras(sim, uiState, time, alpha, fxBounds);
     this._pushPlacementOverlay(sim, uiState, time);

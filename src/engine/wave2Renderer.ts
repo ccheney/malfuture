@@ -706,6 +706,15 @@ function isLivingUnit(u: any): boolean {
   return Boolean(u && (u.hp === undefined || u.hp > 0));
 }
 
+interface Wave2SimPass {
+  gl: WebGL2RenderingContext;
+  viewProj: Float32Array | null;
+  view: Float32Array | null;
+  camera: Wave2CameraLike | null;
+  ctxObj: Wave2PassContext | null;
+  time: number;
+}
+
 export class Wave2Renderer extends SubRendererBase<
   NormalizedWave2Part,
   Wave2DrawItem,
@@ -2252,14 +2261,7 @@ export class Wave2Renderer extends SubRendererBase<
     viewProj: Float32Array | Wave2PassContext | Wave2CameraLike | null | undefined,
     sim: any,
     timeSec: number,
-    fn: (pass: {
-      gl: WebGL2RenderingContext;
-      viewProj: Float32Array | null;
-      view: Float32Array | null;
-      camera: Wave2CameraLike | null;
-      ctxObj: Wave2PassContext | null;
-      time: number;
-    }) => void
+    fn: (pass: Wave2SimPass) => void
   ): void {
     if (!this.initialized) this.init();
     const gl = this.gl;
@@ -2590,9 +2592,6 @@ export class Wave2Renderer extends SubRendererBase<
     const ignoreFog = Boolean(this.renderer?.ignoreFog);
     const isExploredAt = (wx: number, wz: number): boolean => this._isExplored(sim, wx, wz);
     const isVisibleAt = (wx: number, wz: number): boolean => this._isVisible(sim, wx, wz);
-
-    // 1. Persistent terrain tire/tread tracks (Mode 8 — shroud-gated)
-    emitTireTracks(this, sim, bounds);
 
     // Show the exact extent only on request or while a hazard is firing.
     // All reads of timers are visibility-gated. In remembered territory the
@@ -3559,49 +3558,67 @@ export class Wave2Renderer extends SubRendererBase<
     gl.disable(gl.CULL_FACE);
   }
 
+  /** Tread marks lie on the ground, so they go down before shots, fire and smoke. */
+  drawGroundMarks(ctx: Wave2PassContext, sim: any, timeSec = 0): void {
+    this._runSimPass(ctx, sim, timeSec, (pass) => {
+      this._fxBuf.begin(pass.viewProj);
+      emitTireTracks(this, sim, this._computeCullBounds(pass.camera));
+      if (!this._fxBuf.count) return;
+      pass.gl.bindFramebuffer(pass.gl.FRAMEBUFFER, null);
+      SubRender.beginFxOverlayBlend(pass.gl);
+      this._drawFxBatch(pass);
+      pass.gl.disable(pass.gl.BLEND);
+      pass.gl.bindVertexArray(null);
+    });
+  }
+
+  _drawFxBatch({ gl, viewProj: vp, view, camera, ctxObj, time }: Wave2SimPass): void {
+    const width = this.renderer?.width || ctxObj?.width || 1280;
+    const height = this.renderer?.height || ctxObj?.height || 720;
+    if (this._fxBuf.count > 0 && this.fxBatch && this.programs.wave2Fx) {
+      const prog = this.programs.wave2Fx;
+      const gbufferRt1 = this.renderer?.gbuffer?.rt1 ?? null;
+      const hasDepth = Boolean(gbufferRt1 && view);
+      const { u, uboOk } = this._bindCompositeProgramBase(prog, camera, time, width, height, hasDepth, gbufferRt1);
+      if (!uboOk) {
+        if (u.uViewProj && vp) gl.uniformMatrix4fv(u.uViewProj, false, vp);
+        if (u.uView) gl.uniformMatrix4fv(u.uView, false, view || this._identityMat);
+        if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
+        if (u.uTime) gl.uniform1f(u.uTime, time);
+        SubRender.bindHdrModeUniforms(gl, u, this.renderer);
+        const mapWorldSize = this.renderer?.mapWorldSize || MAP_SIZE * TILE_SIZE;
+        if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, mapWorldSize);
+        if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, this.renderer?.fogTex && !this.renderer?.ignoreFog ? 0.0 : 1.0);
+      } else {
+        // Standalone drawComposite without fogTex still needs uIgnoreFog = 1 if renderer fogTex absent
+        if (!this.renderer?.fogTex && u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, 1.0);
+      }
+
+      const fogTex = this.renderer?.fogTex ?? null;
+      if (fogTex && u.uFogTex) {
+        gl.activeTexture(gl.TEXTURE1);
+        gl.bindTexture(gl.TEXTURE_2D, fogTex);
+        setStaticSampler(gl, prog, 'uFogTex', u.uFogTex, 1);
+      }
+
+      this.fxBatch.draw(this._fxBuf, this.renderer?._stats);
+    }
+  }
+
   drawComposite(
     viewProj: Float32Array | Wave2PassContext | Wave2CameraLike | null | undefined,
     sim: any,
     timeSec = 0
   ): void {
-    this._runSimPass(viewProj, sim, timeSec, ({ gl, viewProj: vp, view, camera, ctxObj, time }) => {
+    this._runSimPass(viewProj, sim, timeSec, (pass) => {
+      const { gl, viewProj: vp, camera, ctxObj, time } = pass;
       this._fxBuf.begin(vp);
       this._buildCompositeFxGeometry(sim, camera, time, ctxObj?.uiState);
 
-      const width = this.renderer?.width || ctxObj?.width || 1280;
-      const height = this.renderer?.height || ctxObj?.height || 720;
-
       SubRender.beginFxOverlayBlend(gl);
 
-      // 1. Extended Wave 2 FX Batch (tracks, cryo slicks, bio-park mist, wakes, beams, catenaries, sunbeams, particles)
-      if (this._fxBuf.count > 0 && this.fxBatch && this.programs.wave2Fx) {
-        const prog = this.programs.wave2Fx;
-        const gbufferRt1 = this.renderer?.gbuffer?.rt1 ?? null;
-        const hasDepth = Boolean(gbufferRt1 && view);
-        const { u, uboOk } = this._bindCompositeProgramBase(prog, camera, time, width, height, hasDepth, gbufferRt1);
-        if (!uboOk) {
-          if (u.uViewProj && vp) gl.uniformMatrix4fv(u.uViewProj, false, vp);
-          if (u.uView) gl.uniformMatrix4fv(u.uView, false, view || this._identityMat);
-          if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
-          if (u.uTime) gl.uniform1f(u.uTime, time);
-          SubRender.bindHdrModeUniforms(gl, u, this.renderer);
-          const mapWorldSize = this.renderer?.mapWorldSize || (sim?.map?.size || MAP_SIZE) * TILE_SIZE;
-          if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, mapWorldSize);
-          if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, this.renderer?.fogTex && !this.renderer?.ignoreFog ? 0.0 : 1.0);
-        } else {
-          // Standalone drawComposite without fogTex still needs uIgnoreFog = 1 if renderer fogTex absent
-          if (!this.renderer?.fogTex && u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, 1.0);
-        }
-
-        const fogTex = this.renderer?.fogTex ?? null;
-        if (fogTex && u.uFogTex) {
-          gl.activeTexture(gl.TEXTURE1);
-          gl.bindTexture(gl.TEXTURE_2D, fogTex);
-          setStaticSampler(gl, prog, 'uFogTex', u.uFogTex, 1);
-        }
-
-        this.fxBatch.draw(this._fxBuf, this.renderer?._stats);
-      }
+      // 1. Extended Wave 2 FX Batch (cryo slicks, bio-park mist, wakes, beams, catenaries, sunbeams, particles)
+      this._drawFxBatch(pass);
 
       // 2. Aegis Dome Translucent Hexagonal Energy Domes
       this._drawAegisHexDomes(sim, vp, camera, time);

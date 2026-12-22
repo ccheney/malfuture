@@ -1610,6 +1610,7 @@ export class ComicRenderer {
     fxCtx.ignoreFog = Boolean(this.ignoreFog) || (fxCtx.viewerTeam ?? 0) < 0;
     fxCtx.fxBounds = camBounds;
     renderFactionMechanicsFx(this, sim as unknown as FactionFxSimLike, fxCtx);
+    this.wave2Renderer?.drawGroundMarks?.({ viewProj: camera.viewProj, view: camera.view, camera, time }, sim, time);
     this._drawFxPass(camera, time);
     this.wave2Renderer?.drawComposite?.(
       { viewProj: camera.viewProj, view: camera.view, camera, width: this.width, height: this.height, time, uiState },
