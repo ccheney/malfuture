@@ -10,6 +10,7 @@ in vec3 vViewNormal;
 in vec2 vUv;
 in vec3 vColor;
 in vec3 vFlags;
+in vec3 vCorners;
 
 uniform float uObjectId;
 uniform vec3 uFactionPrimary;
@@ -36,13 +37,16 @@ uniform vec2 uFracture;
 // @include ./lampCadence.glsl
 // @include ./buildingLight.glsl
 // @include ./unitFinish.glsl
+// @include ./paintedEdges.glsl
 
 void main() {
+  float pixel = length(fwidth(vLocalPos)) * 0.6;
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   if (fogMasks.x < 0.008) discard;
   vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
 
+  float corner = cornerDistance(vCorners);
   float fMask = vFlags.z;
   vec3 baseColor = vColor;
   if (fMask > 0.01) {
@@ -71,9 +75,11 @@ void main() {
     float brushVar;
     float panelInk = sampleTriplanarPanelInk(vLocalPos, vLocalNormal, brushVar);
     baseColor *= mix(0.93, 1.05, brushVar);
-    float seamMask = 1.0 - panelInk;
-    baseColor = mix(baseColor, uInkColor, seamMask * 0.68);
+    // The tiled seams ignore the shape. Buildings keep them as faint plating.
+    baseColor = mix(baseColor, uInkColor, (1.0 - panelInk) * (uVetRank < 0.0 ? 0.34 : 0.0));
   }
+  if (vFlags.x < 0.15)
+    baseColor = paintEdges(baseColor, corner, pixel, vLocalPos, vWorldNormal, smoothstep(0.12, 0.3, vFlags.y));
 
   // Upward-facing snow accumulation & rain wetness on buildings and units
   if (vFlags.x < 0.2) {

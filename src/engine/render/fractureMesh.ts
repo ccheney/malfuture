@@ -2,6 +2,7 @@
  * every triangle its own vertices, so weld by position only for connectivity.
  * The draw buffers still use every original vertex, normal, UV and material. */
 import { bindVertexLayout, VERTEX_STRIDE_FLOATS as STRIDE } from '../gl.js';
+import { bindMeshEdges } from '../meshEdges.js';
 import type { MeshBounds, ModelPartLike, RendererContext } from './programsAndBuffers.js';
 
 interface Island extends MeshBounds {
@@ -156,6 +157,7 @@ export function meshSections(ctx: RendererContext, part: ModelPartLike): MeshSec
       gl.bindVertexArray(vao);
       gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);
       bindVertexLayout(gl);
+      bindMeshEdges(gl, part.vbo);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(b.triangles), gl.STATIC_DRAW);
       gl.bindVertexArray(null);
