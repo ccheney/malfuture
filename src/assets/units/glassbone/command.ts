@@ -1,5 +1,6 @@
 /** Command hulls carry pieces of the faction architecture into the field. */
-import { foil, frame, halo, jet, makeMesh, mirror, optic, shell, sides, spar, type Kit } from './facets.js';
+import { blade, gem, plate, symmetric } from '../../buildings/glassbone/forms.js';
+import { frame, halo, jet, makeMesh, mirror, optic, shell, spar, type Kit } from './facets.js';
 
 export function arcology(kit: Kit) {
   const { body, p, part, pair, finish } = frame(kit, 'mcv', 1.05);
@@ -7,107 +8,93 @@ export function arcology(kit: Kit) {
     body,
     p,
     [
-      [-0.993, 0.374, 0.786, 0.456],
-      [-0.722, 0.401, 1.412, 0.553],
-      [0.28, 0.397, 1.573, 0.554],
-      [0.946, 0.331, 0.617, 0.309],
+      [-0.993, 0.374, 0.786, 0.4],
+      [-0.722, 0.36, 1.35, 0.46],
+      [0.28, 0.36, 1.42, 0.46],
+      [0.946, 0.331, 0.617, 0.28],
     ],
     p.slate,
-    p.carbon,
-    p.cyan
+    p.carbon
   );
+  // A blue manta mantle with a bone rim, split along the spine by the foundry throat.
   const side = makeMesh();
-  jet(side, p, [0.629, 0.392, -0.968], 0.423, 0.394, 1.161);
-  shell(
+  jet(side, p, [0.6, 0.392, -1.0], 0.42, 0.38, 0.6);
+  plate(
     side,
-    p,
     [
-      [-0.773, 0.627, 0.228, 0.261, 0.563],
-      [-0.064, 0.567, 0.592, 0.574, 0.642],
-      [0.462, 0.473, 0.412, 0.518, 0.661],
-      [0.905, 0.337, 0.149, 0.275, 0.567],
+      [0.2, 0.98],
+      [0.46, 0.96],
+      [0.8, 0.5],
+      [0.96, -0.1],
+      [0.88, -0.7],
+      [0.66, -0.86],
+      [0.44, -0.74],
+      [0.4, 0.2],
     ],
-    p.team,
-    p.white,
-    p.ink
+    0.32,
+    0.46,
+    { top: p.team, rim: p.white, side: p.slate, under: p.ink },
+    0.13,
+    0.12,
+    0.14
   );
-  shell(
-    side,
-    p,
-    [
-      [-0.456, 0.753, 0.201, 0.209, 0.603],
-      [0.064, 0.751, 0.318, 0.213, 0.628],
-      [0.571, 0.602, 0.167, 0.139, 0.639],
-    ],
-    p.white,
-    p.slate,
-    p.ice
-  );
-  for (let i = 0; i < 3; i++) side.addBox(0.612, 0.854, 0.018 - 0.094 * i, 0.156, 0.049, 0.045, p.carbon);
-  optic(side, p, [0.567, 0.35, 0.888], 0.091, p.cyan, p.carbon);
+  for (let i = 0; i < 3; i++) side.addBox(0.66, 0.79, -0.3 - 0.13 * i, 0.26, 0.03, 0.06, p.ink);
+  gem(side, p.cyanGlass, [0.67, 0.79, -0.08], [0.6, 0.79, 0.4], 0.11, { squash: 0.7, belly: 0.4, spin: Math.PI / 6 });
+  optic(side, p, [0.5, 0.33, 0.93], 0.11, p.cyan, p.gold);
   mirror(body, side);
   shell(
     body,
     p,
     [
-      [0.113, 0.638, 0.838, 0.406],
-      [0.514, 0.557, 0.59, 0.316],
-      [0.955, 0.437, 0.385, 0.191],
+      [0.1, 0.62, 0.74, 0.4],
+      [0.514, 0.58, 0.62, 0.34],
+      [1.0, 0.43, 0.34, 0.2],
     ],
-    p.carbon,
-    p.steel,
-    p.gold
+    p.white,
+    p.white,
+    undefined,
+    p.carbon
   );
   shell(
     body,
     p,
     [
-      [0.311, 0.697, 0.386, 0.173],
-      [0.734, 0.566, 0.385, 0.196],
-      [0.943, 0.475, 0.271, 0.074],
+      [0.3, 0.78, 0.34, 0.16],
+      [0.56, 0.72, 0.38, 0.17],
+      [0.94, 0.52, 0.2, 0.09],
     ],
-    p.glass,
-    p.team,
-    p.cyan
+    p.cyanGlass.mid,
+    p.cyanGlass.deep
   );
-
-  body.addBox(0, 0.461, 0.954, 0.266, 0.067, 0.053, p.cyan);
-  // Nested, swept-back sections of the arcology telescope from a luminous octagonal socket.
-  body.addPrism(0, 0.673, -0.231, 8, 0.459, 0.467, 0.223, p.ink);
-  body.addPrism(0, 0.781, -0.231, 8, 0.43, 0.452, 0.063, p.cyan);
+  // The seed crystal of a new city rides in a gold socket, held between bone ribs.
+  body.addPrism(0, 0.673, -0.231, 10, 0.46, 0.48, 0.2, p.slate);
+  body.addPrism(0, 0.79, -0.231, 10, 0.4, 0.44, 0.05, p.gold);
+  body.addPrism(0, 0.82, -0.231, 10, 0.35, 0.36, 0.03, p.cyan);
   const tower = part('piston', [0, 0.793, -0.231]);
-  tower.addPrism(0, 0.087, 0, 8, 0.307, 0.411, 0.281, { ...p.slate, capTop: false });
-  tower.addPrism(0, 0.228, 0, 8, 0.271, 0.342, 0.062, p.gold);
+  tower.addPrism(0, 0.09, 0, 8, 0.2, 0.3, 0.2, { ...p.white, capBottom: false });
+  tower.addPrism(0, 0.2, 0, 8, 0.2, 0.22, 0.05, p.gold);
   const arc = pair('fin', [0.332, 0.735, -0.264]);
-  spar(
-    arc,
-    p,
-    [
-      [-0.069, 0, 0.253, 0.886],
-      [0.253, -0.143, 0.211, 0.644, -0.038],
-      [0.531, -0.478, 0.147, 0.298, -0.09],
-      [0.652, -0.662, 0.072, 0.086, -0.119],
-    ],
-    p.carbon,
-    p.slate,
-    p.cyan
-  );
-  spar(
-    arc,
-    p,
-    [
-      [-0.064, 0.069, 0.197, 0.522, 0.158],
-      [0.189, -0.109, 0.169, 0.452, 0.142],
-      [0.392, -0.436, 0.065, 0.169, 0.127],
-    ],
-    p.white,
-    p.team,
-    p.gold
-  );
+  for (const [z, w, h] of [
+    [0.24, 0.17, 0.56],
+    [-0.04, 0.22, 0.74],
+    [-0.36, 0.19, 0.6],
+  ]) {
+    blade(
+      arc,
+      [
+        [0.02, -0.06, z, w, 0.17],
+        [0.17, h * 0.4, z * 1.12, w * 1.05, 0.15],
+        [0.12, h * 0.82, z * 1.2, w * 0.7, 0.11],
+        [-0.1, h, z * 1.24, 0, 0.02],
+      ],
+      p.white,
+      p.white,
+      { across: [0, 0, -1], back: p.steel, steps: 2 }
+    );
+  }
   const crystal = part('crystal', [0, 0.221, 0], 'piston');
-  crystal.addPrism(0, 0.067, 0, 5, 0.151, 0.038, 0.183, { ...p.blue, capTop: false });
-  crystal.addPrism(0, 0.274, 0, 5, 0, 0.151, 0.231, { ...p.ice, capBottom: false });
-  halo(crystal, [0, 0.189, 0], 0.212, 0.029, 0.032, 10, p.gold, p.ice, p.blue);
+  gem(crystal, p.cyanGlass, [0, -0.06, 0], [0, 0.6, 0], 0.235, { belly: 0.34, shoulder: 0.58, neck: 0.8, base: 0.5 });
+  halo(crystal, [0, 0.16, 0], 0.34, 0.04, 0.045, 14, p.gold, p.ice, p.gold);
   return finish();
 }
 
@@ -118,26 +105,30 @@ export function flatDeck(kit: Kit) {
     p,
     [
       [-0.828, 0.349, 0.749, 0.315],
-      [-0.567, 0.356, 1.251, 0.445],
-      [0.394, 0.361, 1.339, 0.458],
+      [-0.567, 0.356, 1.1, 0.4],
+      [0.394, 0.361, 1.16, 0.4],
       [0.847, 0.356, 0.602, 0.281],
     ],
     p.slate,
-    p.carbon,
-    p.cyan
+    p.carbon
   );
   const side = makeMesh();
-  jet(side, p, [0.474, 0.361, -0.827], 0.329, 0.298, 0.763);
-  shell(
+  jet(side, p, [0.474, 0.361, -0.86], 0.34, 0.3, 0.4);
+  plate(
     side,
-    p,
     [
-      [-0.462, 0.372, 0.238, 0.325, 0.587],
-      [0.316, 0.378, 0.346, 0.286, 0.57],
-      [0.714, 0.346, 0.149, 0.239, 0.456],
+      [0.3, 0.92],
+      [0.52, 0.74],
+      [0.74, 0.2],
+      [0.76, -0.42],
+      [0.62, -0.72],
+      [0.3, -0.72],
     ],
-    p.team,
-    p.white
+    0.2,
+    0.32,
+    { top: p.team, side: p.team, under: p.ink },
+    0.05,
+    0.12
   );
   mirror(body, side);
   // A high bridge aft leaves two parallel launch lanes and the central recovery ramp clear.
@@ -145,160 +136,184 @@ export function flatDeck(kit: Kit) {
     body,
     p,
     [
-      [-0.741, 0.514, 0.374, 0.165],
-      [0.663, 0.534, 0.422, 0.166],
-      [0.844, 0.476, 0.245, 0.126],
+      [-0.741, 0.5, 0.36, 0.165],
+      [0.663, 0.52, 0.36, 0.166],
+      [0.9, 0.44, 0.2, 0.1],
     ],
-    p.steel,
-    p.carbon
+    p.white,
+    p.slate
   );
-  for (let i = 0; i < 5; i++) body.addBox(0, 0.614, -0.217 + i * 0.174, 0.054, 0.027, 0.092, p.ice);
+  for (let i = 0; i < 5; i++) body.addBox(0, 0.605, -0.217 + i * 0.19, 0.14, 0.025, 0.1, p.cyan);
   const turret = part('turret', [0, 0.576, -0.534]);
   spar(
     turret,
     p,
     [
-      [-0.044, 0, 0.391, 0.313],
-      [0.172, -0.091, 0.253, 0.225],
-      [0.316, -0.069, 0.215, 0.224],
+      [-0.044, 0, 0.36, 0.34],
+      [0.172, -0.07, 0.25, 0.25],
+      [0.316, -0.069, 0.25, 0.25],
     ],
     p.team,
     p.slate
   );
-  shell(
+  plate(
     turret,
-    p,
-    [
-      [-0.248, 0.261, 0.237, 0.196],
-      [-0.026, 0.271, 0.471, 0.207],
-      [0.147, 0.258, 0.279, 0.131],
-    ],
-    p.white,
-    p.glass,
-    p.cyan
+    symmetric([
+      [0, 0.22],
+      [0.2, 0.16],
+      [0.34, -0.12],
+      [0.18, -0.24],
+      [0, -0.22],
+    ]),
+    0.2,
+    0.2,
+    { top: p.white, side: p.cyanGlass.mid, under: p.ink },
+    0.07,
+    0.07
   );
-  turret.addBox(0, 0.268, 0.152, 0.224, 0.066, 0.047, p.cyan);
+  const crest = makeMesh();
+  blade(
+    crest,
+    [
+      [0.16, 0.34, -0.1, 0.15, 0.08],
+      [0.26, 0.52, -0.2, 0.13, 0.07],
+      [0.33, 0.69, -0.44, 0, 0.01],
+    ],
+    p.team,
+    p.white,
+    { face: [1, 0.3, 0], back: p.slate, steps: 2 }
+  );
+  mirror(turret, crest);
   const radar = part('dish', [0, 0.374, -0.064], 'turret');
-  radar.addPrism(0, 0.044, 0, 5, 0.061, 0.059, 0.129, p.ink);
-  radar.addBox(0, 0.126, 0, 0.381, 0.069, 0.081, p.team);
-  radar.addBox(0, 0.126, 0.041, 0.326, 0.032, 0.026, p.cyan);
+  radar.addPrism(0, 0.044, 0, 6, 0.06, 0.08, 0.129, p.gold);
+  radar.addBeveledBox(0, 0.14, 0, 0.42, 0.1, 0.09, 0.03, p.white);
+  radar.addBox(0, 0.14, 0.05, 0.34, 0.05, 0.02, p.cyan);
 
   // The magazines translate sideways to separate their folded darts for launch.
   const deck = pair('pod', [0.372, 0.576, 0]);
-  shell(
+  plate(
     deck,
-    p,
     [
-      [-0.729, 0, 0.304, 0.109],
-      [-0.407, 0.027, 0.484, 0.173],
-      [0.49, 0.027, 0.489, 0.173],
-      [0.801, 0.008, 0.237, 0.134],
+      [-0.17, 0.78],
+      [0.12, 0.84],
+      [0.27, 0.56],
+      [0.27, -0.56],
+      [0.12, -0.78],
+      [-0.17, -0.74],
     ],
-    p.carbon,
-    p.team,
-    p.white
+    -0.05,
+    0.15,
+    { top: p.team, rim: p.white, side: p.slate, under: p.ink },
+    0.05,
+    0.04
   );
-  for (const s of sides) deck.addBox(0.146 * s, 0.109, 0.044, 0.023, 0.018, 0.912, p.cyan);
   for (let i = 0; i < 3; i++) {
-    const z = -0.33 + i * 0.351;
-    deck.addPrism(0, 0.116, z, 6, 0.128, 0.141, 0.009, { ...p.ink, aspectZ: 1.15, capBottom: false });
-    deck.addPrism(0, 0.144, z, 3, 0.124, 0.141, 0.058, {
-      ...p.white,
-      angleOffset: Math.PI / 2,
-      aspectZ: 1.32,
-      capBottom: false,
-    });
-    deck.addPrism(0, 0.181, z - 0.004, 3, 0.051, 0.078, 0.063, {
-      ...p.team,
-      angleOffset: Math.PI / 2,
-      aspectZ: 1.68,
-      capBottom: false,
-    });
-    deck.addBox(0, 0.176, z - 0.065, 0.102, 0.038, 0.047, p.strobe);
+    const z = -0.48 + i * 0.46;
+    const dart = makeMesh();
+    plate(
+      dart,
+      symmetric([
+        [0, 0.27],
+        [0.19, -0.1],
+        [0.17, -0.19],
+        [0, -0.1],
+      ]),
+      0.03,
+      0.075,
+      { top: p.white, side: p.steel },
+      0.03,
+      0.02
+    );
+    gem(dart, p.violetGlass, [0, 0.105, -0.1], [0, 0.105, 0.22], 0.05, { sides: 4 });
+    deck.merge(dart, 0.04, 0.1, z);
+    deck.addBox(0.04, 0.16, z - 0.16, 0.09, 0.04, 0.05, p.strobe);
   }
   return finish();
 }
 
-// A fork of optical glass with a row of diamond berths floating in the gap.
+// A fork of bone and blue glass, with a row of repair crystals floating in the gap.
 export function shardspine(kit: Kit) {
   const { p, body, part, pair, finish } = frame(kit, 'logistics', 0.86);
   const runner = makeMesh();
-  shell(
+  plate(
     runner,
-    p,
     [
-      [-0.996, 0.238, 0.086, 0.087, 0.566],
-      [-0.611, 0.182, 0.381, 0.304, 0.514],
-      [-0.229, 0.154, 0.339, 0.283, 0.467],
-      [0.649, 0.142, 0.234, 0.174, 0.361],
-      [1.146, 0.161, 0.076, 0.073, 0.304],
+      [0.22, 1.18],
+      [0.46, 0.86],
+      [0.68, 0.3],
+      [0.8, -0.3],
+      [0.74, -0.8],
+      [0.54, -0.96],
+      [0.34, -0.74],
+      [0.36, -0.2],
+      [0.32, 0.4],
     ],
-    p.team,
-    p.glass,
-    p.flow
+    0.04,
+    0.27,
+    { top: p.team, rim: p.white, side: p.slate, under: p.ink },
+    0.06,
+    0.07
   );
-  shell(
+  blade(
     runner,
-    p,
     [
-      [-0.812, 0.252, 0.124, 0.154, 0.513],
-      [-0.275, 0.287, 0.314, 0.2, 0.452],
-      [0.256, 0.211, 0.171, 0.147, 0.383],
-      [0.969, 0.168, 0.041, 0.129, 0.332],
+      [0.52, 0.29, -0.78, 0.12, 0.08],
+      [0.52, 0.34, -0.5, 0.13, 0.1],
+      [0.47, 0.31, -0.1, 0, 0.02],
     ],
-    p.carbon,
-    p.slate,
-    p.ice
+    p.white,
+    p.white,
+    { face: [0, 1, 0], back: p.steel, steps: 1 }
   );
-  jet(runner, p, [0.464, 0.143, -0.918], 0.31, 0.17, 0.494);
-  foil(
-    runner,
-    p,
-    [
-      [0, 0.253, -0.59, 0.373, 0.199],
-      [0.598, 0.221, -0.516, 0.464, 0.19],
-      [0.846, 0.184, -0.766, 0.206, 0.091],
-    ],
-    p.slate,
-    p.gold,
-    p.cyan
-  );
+  jet(runner, p, [0.5, 0.18, -0.98], 0.3, 0.22, 0.34);
   mirror(body, runner);
-  spar(
+  // One arch joins the runners at the tail and carries the crane spine.
+  plate(
     body,
-    p,
-    [
-      [0.134, -0.493, 0.234, 0.474],
-      [0.429, -0.676, 0.106, 0.311],
-      [0.802, -0.833, 0.056, 0.073],
-    ],
-    p.ink,
-    p.team,
-    p.cyan
+    symmetric([
+      [0, -0.42],
+      [0.42, -0.36],
+      [0.5, -0.62],
+      [0.26, -0.84],
+      [0, -0.88],
+    ]),
+    0.14,
+    0.26,
+    { top: p.white, side: p.slate, under: p.ink },
+    0.09,
+    0.06
   );
-  for (let i = 0; i < 3; i++) {
-    body.addBox(0, 0.387, -0.591 - 0.046 * i, 0.104, 0.044, 0.026, p.flow);
-  }
-  const fins = pair('fin', [0.655, 0.234, -0.54]);
-  spar(
-    fins,
-    p,
+  blade(
+    body,
     [
-      [-0.082, 0, 0.122, 0.213],
-      [0.133, -0.136, 0.116, 0.174, 0.087],
-      [0.297, -0.286, 0.021, 0.075, 0.147],
+      [0, 0.32, -0.7, 0.24, 0.2],
+      [0, 0.56, -0.81, 0.18, 0.18],
+      [0, 0.81, -0.73, 0.11, 0.12],
+      [0, 0.89, -0.42, 0, 0.03],
     ],
     p.team,
-    p.carbon,
-    p.cyan
+    p.white,
+    { across: [1, 0, 0], back: p.slate, steps: 2 }
+  );
+  body.addBox(0, 0.405, -0.54, 0.34, 0.03, 0.05, p.flow);
+  const fins = pair('fin', [0.655, 0.234, -0.54]);
+  blade(
+    fins,
+    [
+      [0, 0, 0.06, 0.34, 0.1],
+      [0.14, 0.12, -0.1, 0.28, 0.08],
+      [0.26, 0.34, -0.42, 0, 0.01],
+    ],
+    p.white,
+    p.white,
+    { face: [0.6, 1, 0], back: p.steel, steps: 2 }
   );
   const beds = part('core', [0, 0.283, 0.163]);
   for (const i of [-1, 0, 1]) {
     const z = i * 0.405;
-    beds.addPrism(0, 0, z, 4, 0.201, 0.147, 0.121, { ...p.ink, angleOffset: 0 });
-    beds.addPrism(0, 0.069, z, 4, 0.132, 0.183, 0.039, { ...p.cyan, angleOffset: 0 });
-    beds.addPrism(0, 0.089, z, 4, 0.117, 0.127, 0.017, { ...p.glass, angleOffset: 0 });
-    beds.addBox(0, 0.101, z, 0.052, 0.012, 0.119, p.strobe);
+    beds.addPrism(0, -0.06, z, 6, 0.21, 0.13, 0.12, { ...p.slate, angleOffset: 0 });
+    beds.addPrism(0, 0.02, z, 6, 0.17, 0.21, 0.05, { ...p.gold, angleOffset: 0 });
+    gem(beds, p.cyanGlass, [0, 0.03, z], [0, 0.42 - Math.abs(i) * 0.05, z], 0.14, { belly: 0.34, shoulder: 0.56 });
   }
   return finish();
 }
@@ -308,81 +323,70 @@ export function apex(kit: Kit) {
   // Two disconnected crescent keels curl inwards at the tips, away from the
   // orbital path of the central prisms. Keep the negative space visible from above.
   const arc = makeMesh();
-  shell(
+  plate(
     arc,
-    p,
     [
-      [-1.269, 0.34, 0.122, 0.124, 0.188],
-      [-1.05, 0.381, 0.491, 0.315, 0.54],
-      [-0.549, 0.402, 0.512, 0.605, 0.902],
-      [0.087, 0.391, 0.533, 0.487, 1.017],
-      [0.636, 0.359, 0.442, 0.469, 0.879],
-      [1.024, 0.284, 0.351, 0.298, 0.511],
-      [1.35, 0.316, 0.095, 0.105, 0.123],
+      [0.12, 1.42],
+      [0.62, 1.14],
+      [1.06, 0.62],
+      [1.24, 0],
+      [1.12, -0.66],
+      [0.74, -1.12],
+      [0.2, -1.32],
+      [0.56, -0.88],
+      [0.8, -0.44],
+      [0.86, 0],
+      [0.78, 0.5],
+      [0.5, 0.98],
     ],
-    p.carbon,
-    p.slate,
-    p.flow
+    0.14,
+    0.42,
+    { top: p.team, rim: p.white, side: p.slate, under: p.ink },
+    0.1,
+    0.12
   );
-  shell(
-    arc,
-    p,
-    [
-      [-1.202, 0.466, 0.106, 0.112, 0.352],
-      [-0.698, 0.664, 0.393, 0.216, 0.824],
-      [0.025, 0.668, 0.328, 0.241, 0.955],
-      [0.679, 0.559, 0.197, 0.234, 0.819],
-      [1.183, 0.383, 0.083, 0.134, 0.356],
-    ],
-    p.team,
-    p.ink,
-    p.cyan
-  );
-  spar(
-    arc,
-    p,
-    [
-      [0.472, -0.162, 0.478, 1.216, 0.987],
-      [0.832, -0.246, 0.348, 0.989, 1.099],
-      [1.267, -0.337, 0.214, 0.713, 0.989],
-      [1.582, -0.39, 0.141, 0.416, 0.774],
-      [1.767, -0.428, 0.053, 0.165, 0.517],
-    ],
-    p.carbon,
-    p.slate,
-    p.flow
-  );
-  jet(arc, p, [0.731, 0.445, -0.983], 0.27, 0.264, 0.572);
-  optic(arc, p, [0.546, 0.348, 1.064], 0.077, p.ice, p.accent);
+  // Tall bone tusks stand on the keels and lean over the reactor.
+  for (const [a, h, w] of [
+    [-0.62, 1.0, 0.3],
+    [-0.06, 1.3, 0.38],
+    [0.5, 1.02, 0.3],
+  ]) {
+    const tusk = makeMesh();
+    blade(
+      tusk,
+      [
+        [0.98, 0.42, 0, w, 0.27],
+        [1.2, 0.42 + h * 0.36, 0, w * 1.08, 0.23],
+        [1.14, 0.42 + h * 0.74, 0, w * 0.74, 0.16],
+        [0.84, 0.42 + h, 0, 0, 0.03],
+      ],
+      p.white,
+      p.white,
+      { across: [0, 0, -1], back: p.steel, steps: 2 }
+    );
+    tusk.addBeveledBox(1.0, 0.56, 0, 0.42, 0.13, w * 1.25, 0.04, p.gold);
+    arc.merge(tusk, 0, 0, 0, 0, a);
+  }
+  jet(arc, p, [0.62, 0.36, -1.12], 0.3, 0.28, 0.36);
+  optic(arc, p, [0.5, 0.348, 1.12], 0.12, p.violet, p.gold);
   mirror(body, arc);
-  halo(body, [0, 0.431, 0], 0.808, 0.087, 0.126, 24, p.team, p.flow, p.ink);
+  halo(body, [0, 0.4, 0], 0.82, 0.13, 0.16, 24, p.steel, p.cyan, p.slate);
+  body.addPrism(0, 0.2, 0, 12, 0.5, 0.3, 0.16, p.slate);
+  body.addPrism(0, 0.3, 0, 12, 0.36, 0.44, 0.06, p.cyan);
   const orbit = part('crystal', [0, 0.735, 0]);
-  halo(orbit, [0, 0, 0], 0.619, 0.172, 0.126, 18, p.ink, p.ice, p.glass);
+  halo(orbit, [0, 0, 0], 0.64, 0.17, 0.12, 18, p.white, p.gold, p.slate);
   for (let i = 0; i < 3; i++) {
     const a = (i * 2 * Math.PI) / 3;
     const pillar = makeMesh();
-    spar(
-      pillar,
-      p,
-      [
-        [0, 0.545, 0.237, 0.284],
-        [0.153, 0.584, 0.271, 0.247],
-        [0.912, 0.647, 0.153, 0.174],
-        [1.349, 0.547, 0.114, 0.102],
-        [1.57, 0.419, 0.049, 0.047],
-      ],
-      p.glass,
-      p.ink,
-      p.cyan
-    );
-    pillar.addPrism(0, 0.189, 0.581, 6, 0.159, 0.162, 0.05, p.gold);
-    pillar.addPrism(0, 1.298, 0.574, 6, 0.078, 0.103, 0.047, p.ice);
+    gem(pillar, p.violetGlass, [0, 0, 0.55], [0, 1.45, 0.42], 0.19, { belly: 0.2, shoulder: 0.66, neck: 0.8 });
+    pillar.addPrism(0, 0.12, 0.54, 6, 0.21, 0.24, 0.13, { ...p.gold, angleOffset: 0 });
     orbit.merge(pillar, 0, 0, 0, 0, a);
   }
-  halo(orbit, [0, 1.021, 0], 0.495, 0.038, 0.039, 18, p.gold, p.ice, p.blue);
+  halo(orbit, [0, 0.8, 0], 0.62, 0.07, 0.07, 18, p.gold, p.ice, p.gold);
+  // The core stays sealed: a dark crystal banded with gold.
   const cell = part('sealedCore', [0, 2.1, 0]);
-  cell.addPrism(0, 0.13, 0, 5, 0.033, 0.28, 0.27, p.carbon);
-  cell.addPrism(0, -0.157, 0, 5, 0.28, 0.02, 0.304, p.ink);
-  halo(cell, [0, 0, 0], 0.266, 0.045, 0.051, 10, p.steel, p.ink, p.slate);
+  const dark = { light: p.steel, mid: p.slate, deep: p.carbon };
+  gem(cell, dark, [0, -0.36, 0], [0, 0.34, 0], 0.27, { base: 0, belly: 0.46, shoulder: 0.56, neck: 0.98 });
+  halo(cell, [0, 0, 0], 0.32, 0.06, 0.08, 12, p.gold, p.violet, p.gold);
   return finish();
 }

@@ -1,3 +1,4 @@
+import { gem } from '../../buildings/glassbone/forms.js';
 import { foil, frame, halo, jet, makeMesh, mirror, optic, plume, shell, spar, type Kit } from './facets.js';
 
 export function interceptor(kit: Kit) {
@@ -12,8 +13,8 @@ export function interceptor(kit: Kit) {
       [0.233, 0.39, 0.445, 0.288],
       [0.841, 0.354, 0.046, 0.056],
     ],
+    p.steel,
     p.slate,
-    p.carbon,
     p.cyan
   );
   shell(
@@ -25,9 +26,8 @@ export function interceptor(kit: Kit) {
       [0.224, 0.509, 0.249, 0.167],
       [0.575, 0.422, 0.061, 0.054],
     ],
-    p.glass,
-    p.blue,
-    p.ice
+    p.cyanGlass.mid,
+    p.cyanGlass.deep
   );
   optic(body, p, [0, 0.357, 0.739], 0.071);
   const flank = makeMesh();
@@ -70,6 +70,8 @@ export function interceptor(kit: Kit) {
     p.white,
     p.ice
   );
+  gem(flank, p.violetGlass, [0.36, 0.3, 0.1], [0.3, 0.29, 1.02], 0.065, { sides: 5 });
+  flank.addPrism(0.353, 0.3, 0.24, 6, 0.08, 0.085, 0.12, { ...p.gold, axis: 'z' });
   mirror(body, flank);
   const rake = pair('sweep', [0.404, 0.37, 0.177]);
   foil(
@@ -103,9 +105,9 @@ export function dropship(kit: Kit) {
       [0.993, 0.379, 0.522, 0.288],
       [1.169, 0.423, 0.118, 0.074],
     ],
-    p.slate,
     p.steel,
-    p.cyan,
+    p.slate,
+    undefined,
     p.carbon
   );
   shell(
@@ -117,9 +119,8 @@ export function dropship(kit: Kit) {
       [0.779, 0.559, 0.464, 0.211],
       [1.086, 0.454, 0.238, 0.099],
     ],
-    p.glass,
-    p.blue,
-    p.cyan
+    p.cyanGlass.mid,
+    p.cyanGlass.deep
   );
   shell(
     body,
@@ -132,8 +133,8 @@ export function dropship(kit: Kit) {
       [0.655, 0.629, 0.05, 0.105],
     ],
     p.white,
-    p.steel,
-    p.accent
+    p.white,
+    p.gold
   );
   body.addBox(0, 0.881, -0.444, 0.442, 0.036, 0.137, p.ink);
   part('payload', [0, 0.907, -0.444]).addBox(0, 0, 0, 0.386, 0.032, 0.075, p.cyan);
