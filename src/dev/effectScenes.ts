@@ -1,0 +1,259 @@
+/**
+ * Dev-only combat scenes for judging effects. Every scene uses the real simulation: units are killed,
+ * weapons fire and strikes land through the same methods as a match, so the strip shows match art.
+ */
+import { FACTION_ORDER, UNITS } from '../game/config.js';
+import type { SimBuildingState, SimUnitState } from '../game/simulation.js';
+import { SandboxWorld } from './sandbox/world.js';
+
+export interface EffectStage {
+  sim: SandboxWorld;
+  /** Place an actor on screen axes: `across` runs to the right, `down` runs toward the viewer. */
+  unit(team: number, type: string, across: number, down: number, facing?: number): SimUnitState;
+  building(team: number, type: string, across: number, down: number): SimBuildingState;
+  at(across: number, down: number): { x: number; y: number; z: number };
+  fire(from: SimUnitState | SimBuildingState, to: SimUnitState | SimBuildingState): void;
+  team: number;
+  enemy: number;
+}
+
+export interface EffectScene {
+  /** World units across one frame of the close view. */
+  span: number;
+  /** Seconds after the trigger. Defaults to the shared blast timeline. */
+  times?: number[];
+  /** Places the actors and returns the trigger. */
+  setup(stage: EffectStage): () => void;
+}
+
+export const BLAST_TIMES = [0.03, 0.1, 0.25, 0.5, 0.9, 1.6];
+const SHOT_TIMES = [0.03, 0.08, 0.15, 0.25, 0.4, 0.6];
+/** Headings along the screen at the default camera yaw. */
+const RIGHT = Math.PI * 0.25;
+const LEFT = Math.PI * 1.25;
+
+function death(type: string, projectile: string, team?: number): EffectScene {
+  return {
+    span: UNITS[type]?.category === 'droid' ? 8 : 13,
+    setup: ({ sim, unit, ...stage }) => {
+      const u = unit(team ?? stage.enemy, type, 0, 0);
+      unit(team ?? stage.enemy, 'tank', 4.6, 0.6);
+      return () => sim.killUnit(u, null, projectile);
+    },
+  };
+}
+
+function collapse(type: string, projectile: string): EffectScene {
+  return {
+    span: 24,
+    setup: ({ sim, unit, building, enemy }) => {
+      const b = building(enemy, type, 0, 0);
+      unit(enemy, 'tank', -7, 3);
+      return () => sim.killBuilding(b, null, projectile);
+    },
+  };
+}
+
+function burst(profile: string, radius: number, type = 'explosion', life = 0.5): EffectScene {
+  return {
+    span: Math.max(9, radius * 5),
+    setup: ({ sim, unit, at, enemy }) => {
+      unit(enemy, 'tank', 0, 0);
+      const p = at(-0.4, 0.5);
+      return () =>
+        void sim.pushEffect({
+          type,
+          blastProfile: profile,
+          x: p.x,
+          y: p.y + 0.6,
+          z: p.z,
+          radius,
+          life,
+          maxLife: life,
+        } as never);
+    },
+  };
+}
+
+/** One lane per shooter, so weapon families or factions can be compared in a single frame. */
+function volley(lanes: Array<[team: number, type: string, target?: string]>, reach = 8, span = 14): EffectScene {
+  return {
+    span,
+    times: SHOT_TIMES,
+    setup: ({ unit, fire }) => {
+      const pairs = lanes.map(([team, type, target = 'tank'], i) => {
+        const down = (i - (lanes.length - 1) / 2) * 3.4;
+        const from = unit(team, type, -reach / 2, down, RIGHT);
+        const to = unit((team + 1) % FACTION_ORDER.length, target, reach / 2, down, LEFT);
+        to.hp = to.maxHp = 1e6;
+        return [from, to] as const;
+      });
+      return () => pairs.forEach(([from, to]) => fire(from, to));
+    },
+  };
+}
+
+const everyFaction = (type: string, target?: string) =>
+  FACTION_ORDER.map((_, team): [number, string, string?] => [team, type, target]);
+
+export const EFFECT_SCENES: Record<string, EffectScene> = {
+  shell: burst('heavy_armor', 1.2),
+  artillery: burst('heavy_armor', 3.4),
+  fuel: burst('fuel_thermobaric', 4.2, 'explosion', 0.9),
+  crystal: burst('crystal_vitrix', 4.5, 'voltaic_burst', 0.9),
+  plasma: burst('emp_plasma', 4.5, 'explosion', 0.7),
+  debris: burst('debris_puff', 1.9, 'explosion', 0.59),
+  crash: burst('air_crash', 3.1, 'explosion', 0.87),
+  droid: death('droid', 'tracer'),
+  scout: death('scout', 'tracer'),
+  tank: death('tank', 'shell'),
+  tankPrism: death('tank', 'prism'),
+  tankRail: death('tank', 'rail'),
+  tankEmp: death('tank', 'emp'),
+  tankAcid: death('tank', 'chem'),
+  tankFlame: death('tank', 'flame'),
+  flamer: death('flamer', 'missile'),
+  empwalker: death('empwalker', 'shell'),
+  harvester: {
+    span: 13,
+    setup: ({ sim, unit, enemy }) => {
+      const u = unit(enemy, 'harvester', 0, 0);
+      u.cargo = u.cargoCapacity;
+      return () => sim.killUnit(u, null, 'shell');
+    },
+  },
+  factory: collapse('factory', 'shell'),
+  power: collapse('power', 'missile'),
+  tech: collapse('tech', 'shell'),
+  obelisk: collapse('obelisk', 'rail'),
+  turret: collapse('turret', 'shell'),
+  guns: volley(
+    [
+      [0, 'droid', 'droid'],
+      [0, 'tank'],
+      [0, 'rocket'],
+      [0, 'siege'],
+    ],
+    8,
+    18
+  ),
+  energy: volley([
+    [1, 'railgun'],
+    [1, 'empwalker'],
+    [3, 'skimmer'],
+  ]),
+  chem: volley(
+    [
+      [2, 'purge', 'droid'],
+      [4, 'flamer'],
+      [0, 'flamer'],
+    ],
+    6,
+    11
+  ),
+  tanks: volley(everyFaction('tank'), 8, 21),
+  droids: volley(everyFaction('droid', 'droid'), 7, 21),
+  rockets: volley(everyFaction('rocket'), 9, 21),
+  flames: volley(everyFaction('flamer'), 6, 21),
+  prism: {
+    span: 21,
+    times: SHOT_TIMES,
+    setup: ({ unit, building, fire, team, enemy }) => {
+      const from = building(team, 'obelisk', -6, 0);
+      const to = unit(enemy, 'tank', 6, 0);
+      to.hp = to.maxHp = 1e6;
+      return () => fire(from, to);
+    },
+  },
+  emp: {
+    span: 40,
+    setup: ({ building, unit, fire, team, enemy }) => {
+      const from = building(team, 'emptower', 0, 0);
+      const to = unit(enemy, 'tank', 7, 2);
+      to.hp = to.maxHp = 1e6;
+      return () => fire(from, to);
+    },
+  },
+  shield: volley(
+    [
+      [2, 'droid', 'tank'],
+      [2, 'tank', 'tank'],
+      [2, 'rocket', 'tank'],
+    ],
+    8,
+    14
+  ),
+  dome: {
+    span: 34,
+    times: SHOT_TIMES,
+    setup: ({ building, unit, fire, team, enemy }) => {
+      const to = building(enemy, 'aegis_dome', 5, 0);
+      const from = unit(team, 'tank', -9, 0, RIGHT);
+      return () => fire(from, to);
+    },
+  },
+  sam: {
+    span: 26,
+    times: [0.1, 0.25, 0.5, 0.75, 0.95, 1.2],
+    setup: ({ building, unit, fire, team, enemy }) => {
+      const from = building(team, 'sam', -8, 3);
+      const to = unit(enemy, 'gunship', 8, -2);
+      to.hp = to.maxHp = 1e6;
+      return () => fire(from, to);
+    },
+  },
+  gunship: {
+    span: 26,
+    times: [0.1, 0.3, 0.6, 0.9, 1.3, 1.9],
+    setup: ({ sim, unit, enemy }) => {
+      const u = unit(enemy, 'gunship', -5, 0, RIGHT);
+      return () => sim.killUnit(u, null, 'missile');
+    },
+  },
+  strike: {
+    span: 34,
+    setup: ({ sim, unit, at, team, enemy }) => {
+      for (let i = 0; i < 6; i++) unit(enemy, i % 2 ? 'tank' : 'droid', (i % 3) * 4 - 4, i < 3 ? -2 : 2);
+      const p = at(0, 0);
+      return () => void sim._resolveCatalystStrikeImpact(team, p.x, p.z);
+    },
+  },
+  orbital: {
+    span: 60,
+    setup: ({ sim, at }) => {
+      const p = at(0, 0);
+      return () => {
+        sim.pushEffect({
+          type: 'orbital_shockwave',
+          blastProfile: 'orbital_impact',
+          x: p.x,
+          y: p.y + 1,
+          z: p.z,
+          radius: 9.5,
+          big: true,
+          shake: 2.2,
+          life: 2.6,
+          maxLife: 2.6,
+        } as never);
+      };
+    },
+  },
+  battle: {
+    span: 36,
+    times: [0.2, 0.7, 1.2, 1.7, 2.4, 3.2],
+    setup: ({ unit, sim }) => {
+      const mix = ['tank', 'droid', 'rocket', 'tank', 'flamer', 'droid', 'railgun', 'siege', 'purge', 'tank'];
+      mix.forEach((type, i) => {
+        for (const side of [0, 1]) {
+          const sign = side ? 1 : -1;
+          unit(side ? 2 : 0, type, sign * (3.5 + (i % 2) * 3.4), (i - 4.5) * 2.5, side ? LEFT : RIGHT);
+        }
+      });
+      for (const u of sim.units) {
+        u.hp = Math.min(u.hp, u.maxHp * 0.45);
+        u.cooldown = 0;
+      }
+      return () => {};
+    },
+  },
+};

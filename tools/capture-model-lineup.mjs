@@ -7,6 +7,11 @@
  *   node tools/capture-model-lineup.mjs --out /tmp/x --shot '{"name":"tank","types":["tank"],"height":9}'
  *   node tools/capture-model-lineup.mjs --out /tmp/x --sheet
  *
+ * Combat effects over time, close up and at match zoom, by day and by night:
+ *
+ *   node tools/capture-model-lineup.mjs --out /tmp/fx-before --effects all
+ *   node tools/capture-model-lineup.mjs --out /tmp/x --effects tank,factory --tod 0.35
+ *
  * Never commit the images.
  */
 import fs from 'node:fs/promises';
@@ -30,10 +35,11 @@ async function main() {
       out: '.review-screenshots/lineup',
       factions: ['ironbloom', 'glassbone', 'chitin', 'aurelia', 'rustborn'],
       kinds: ['units', 'buildings'],
-      tod: [0.35],
+      tod: null,
       map: 'rustbasin',
       shots: [],
       sheet: false,
+      effects: null,
       width: 1600,
       height: 900,
       url: null,
@@ -44,6 +50,8 @@ async function main() {
       else if (arg === '--kinds') o.kinds = list(next());
       else if (arg === '--tod') o.tod = list(next()).map(Number);
       else if (arg === '--sheet') o.sheet = true;
+      else if (arg === '--effects') o.effects = list(next());
+      else if (arg === '--reduced-motion') o.reducedMotion = true;
       else if (arg === '--map') o.map = next();
       else if (arg === '--shot') o.shots.push(JSON.parse(next()));
       else if (arg === '--width') o.width = Number(next());
@@ -59,7 +67,7 @@ async function main() {
     ? opts.shots
     : opts.factions.flatMap((faction) =>
         opts.kinds.flatMap((kind) =>
-          (opts.sheet ? ['sheet'] : opts.tod).map((tod) => ({
+          (opts.sheet ? ['sheet'] : (opts.tod ?? [0.35])).map((tod) => ({
             name: `${faction}-${kind}-${tod}`,
             faction,
             kind,
@@ -81,6 +89,21 @@ async function main() {
       await new Promise((r) => setTimeout(r, 200));
     }
     await fs.mkdir(opts.out, { recursive: true });
+    if (opts.effects) {
+      const names = opts.effects.includes('all') ? await cdp.eval('window.effectScenes') : opts.effects;
+      for (const scene of names) {
+        const shot = { scene, map: opts.map, faction: opts.factions[0], reducedMotion: opts.reducedMotion };
+        const strip = await cdp.eval(
+          `window.filmstrip(${JSON.stringify({ ...shot, ...(opts.tod ? { tods: opts.tod } : {}) })})`
+        );
+        for (const [tod, url] of Object.entries(strip.urls)) {
+          const file = path.join(opts.out, `${scene}-${Number(tod) > 0.7 ? 'night' : 'day'}.png`);
+          await fs.writeFile(file, Buffer.from(url.split(',')[1], 'base64'));
+        }
+        console.log(scene, 'quads', strip.quads.join(' '));
+      }
+      return;
+    }
     for (const { name, ...shot } of shots) {
       const result = await cdp.eval(`(async () => {
         await new Promise((r) => requestAnimationFrame(r));
