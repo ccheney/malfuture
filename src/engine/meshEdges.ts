@@ -152,6 +152,17 @@ export function drainMeshEdges(gl: WebGL2RenderingContext, budgetMs = 3): number
   return queue.length;
 }
 
+/** Work out the corners of one mesh now, for a still picture that cannot wait its turn. */
+export function finishMeshEdges(gl: WebGL2RenderingContext, vbo: WebGLBuffer | null | undefined): void {
+  const queue = pending.get(gl);
+  const buffer = vbo ? edgeBuffers.get(vbo) : undefined;
+  const at = buffer && queue ? queue.findIndex((job) => job.buffer === buffer) : -1;
+  if (at < 0) return;
+  // The queue empties from the back, so the wanted mesh goes there.
+  queue!.push(...queue!.splice(at, 1));
+  drainMeshEdges(gl, 0);
+}
+
 /** Add the corner distances of `vbo` to the bound vertex array. Leaves ARRAY_BUFFER changed. */
 export function bindMeshEdges(gl: WebGL2RenderingContext, vbo: WebGLBuffer | null | undefined): void {
   const buffer = vbo ? edgeBuffers.get(vbo) : undefined;

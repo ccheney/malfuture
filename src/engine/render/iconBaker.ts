@@ -7,6 +7,7 @@ import unitFinish from '../shaders/unitFinish.glsl?raw';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
 import { acquireProgram, VERTEX_STRIDE_FLOATS } from '../gl.js';
+import { finishMeshEdges } from '../meshEdges.js';
 import {
   getFactionColors,
   type MeshBounds,
@@ -15,6 +16,10 @@ import {
   type RenderEntityData,
   type RendererContext,
 } from './programsAndBuffers.js';
+
+/** Tiles are drawn large and shown small, which smooths their edges. */
+const ICON_SIZE = 192;
+const INK = '#070b12';
 
 const SHARED_FACTION_ICON_CACHE = new WeakMap<object, Record<string, Record<string, string>>>();
 
@@ -25,6 +30,7 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUv;
 layout(location = 3) in vec3 aColor;
 layout(location = 4) in vec3 aFlags;
+layout(location = 14) in vec4 aCorners;
 
 uniform mat4 uViewProj;
 uniform mat4 uModel;
@@ -34,6 +40,7 @@ out vec3 vWorldPos;
 out vec3 vWorldNormal;
 out vec3 vColor;
 out vec3 vFlags;
+out vec3 vCorners;
 
 vec3 safeNormalize(vec3 v) {
   float len2 = dot(v, v);
@@ -46,6 +53,7 @@ void main() {
   vWorldNormal = safeNormalize(uNormalMat * aNormal);
   vColor = aColor;
   vFlags = aFlags;
+  vCorners = aCorners.xyz;
   // MeshBuilder packs the blink mode into the tens digit. Static previews
   // use the authored brightness before interpolation.
   if (aFlags.x >= 10.0) vFlags.x = mod(aFlags.x, 10.0);
@@ -59,8 +67,11 @@ in vec3 vWorldPos;
 in vec3 vWorldNormal;
 in vec3 vColor;
 in vec3 vFlags;
+in vec3 vCorners;
 
 uniform vec3 uCameraPos;
+// Distance to the front of the model, and its depth. Alpha carries where each pixel lies between.
+uniform vec2 uDepthRange;
 uniform vec3 uFactionPrimary;
 uniform vec3 uFactionSecondary;
 uniform vec3 uFactionAccent;
@@ -77,6 +88,7 @@ const float uWeatherNight = 0.0;
 ${unitFinish}
 
 void main() {
+  float pixel = max(length(dFdx(vWorldPos)), length(dFdy(vWorldPos)));
   float fMask = vFlags.z;
   vec3 baseColor = vColor;
   if (fMask > 0.01) {
@@ -93,25 +105,30 @@ void main() {
   vec3 V = safeNormalize(uCameraPos - vWorldPos);
   // Separate the top, front and side faces even on pale armor at HUD scale.
   float ndl = dot(N, normalize(vec3(-0.38, 0.85, 0.38)));
-  float light = ndl > 0.62 ? 1.0 : (ndl > 0.02 ? 0.82 : 0.58);
-  float fresnel = pow(max(1.0 - clamp(abs(dot(N, V)), 0.0, 1.0), 1e-5), 2.4);
-  vec3 rimCol = mix(uFactionSecondary, vec3(0.72, 0.92, 1.0), 0.35);
+  vec3 light = ndl > 0.62 ? vec3(1.20, 1.13, 1.00) : (ndl > 0.02 ? vec3(0.86, 0.85, 0.89) : vec3(0.48, 0.52, 0.68));
+  // Black paint settles on slate so the ink still shows on it.
+  float luma = dot(baseColor, vec3(0.2126, 0.7152, 0.0722));
+  baseColor += vec3(0.075, 0.085, 0.108) * (1.0 - smoothstep(0.02, 0.24, luma));
 
-  vec3 col = baseColor * light + rimCol * fresnel * 0.28;
+  vec3 col = baseColor * light;
 
-  // Crisp comic silhouette ink edge on grazing non-emissive silhouettes
+  // A pen line on every hard corner, with a dry brush stroke of light beside it.
+  vec3 sides = 16.0 * (1.0 - vCorners);
+  float corner = min(sides.x, min(sides.y, sides.z)) / max(pixel, 1e-5);
   if (vFlags.x < 0.15) {
     // Glass and folded steel reflect the studio sky in unit space.
     if (fMask < -0.5) col = mobileFinish(col, baseColor, N, vWorldPos, vWorldPos, fMask, 1.0);
-    float inkEdge = 1.0 - smoothstep(0.10, 0.32, abs(dot(N, V)));
-    col = mix(col, vec3(0.05, 0.06, 0.09), inkEdge * 0.72);
+    float stroke = (1.0 - smoothstep(2.6, 3.6, corner)) * smoothstep(-0.35, 0.50, N.y);
+    col = mix(col, col * 1.38 + 0.09, stroke * 0.80);
+    col = mix(col, vec3(0.03, 0.04, 0.07), (1.0 - smoothstep(0.5, 1.4, corner)) * 0.78);
   } else {
     float em = clamp(vFlags.x, 0.5, 1.8);
     // Keep the forms of large glowing tanks and crystal faces legible.
     col = mix(col, baseColor * (1.1 + em * 0.2), 0.62);
   }
 
-  outColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+  float depth = (length(uCameraPos - vWorldPos) - uDepthRange.x) / max(uDepthRange.y, 1e-4);
+  outColor = vec4(clamp(col, 0.0, 1.0), 0.2 + 0.8 * clamp(depth, 0.0, 1.0));
 }
 `;
 
@@ -150,7 +167,7 @@ function fitIcon(
   }
 
   // Recenter and zoom in clip space. Preserve aspect and depth, leaving
-  // roughly four pixels of margin on each side of the 96px tile.
+  // roughly four percent of the tile clear on each side.
   const size = Math.max(right - left, top - bottom);
   if (!(size > 0)) return;
   const scale = (2 * 0.91) / size;
@@ -181,6 +198,35 @@ export function poseUnitIconPart(out: Float32Array, part: ModelPartLike, parts: 
   }
 }
 
+/**
+ * Ink the far side of every place where one part passes in front of another, then drop the depth
+ * that the studio shader left in alpha.
+ */
+export function inkDepthBreaks(pixels: Uint8ClampedArray, size: number): void {
+  const depth = new Uint8Array(size * size);
+  for (let i = 0; i < depth.length; i++) depth[i] = pixels[i * 4 + 3];
+  const gap = 9;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const i = y * size + x;
+      if (!depth[i]) continue;
+      pixels[i * 4 + 3] = 255;
+      const nearest = depth[i] - gap;
+      const hidden = (j: number) => depth[j] > 0 && depth[j] < nearest;
+      if (
+        (x > 1 && (hidden(i - 1) || hidden(i - 2))) ||
+        (x < size - 2 && (hidden(i + 1) || hidden(i + 2))) ||
+        (y > 1 && (hidden(i - size) || hidden(i - 2 * size))) ||
+        (y < size - 2 && (hidden(i + size) || hidden(i + 2 * size)))
+      ) {
+        pixels[i * 4] = 7;
+        pixels[i * 4 + 1] = 11;
+        pixels[i * 4 + 2] = 18;
+      }
+    }
+  }
+}
+
 export interface IconEntry {
   id: string;
   isBuilding: boolean;
@@ -190,7 +236,7 @@ export interface IconEntry {
 export const iconBakerMethods = {
   /**
    * Live 3D Cel-Shaded Isometric Icon Baker (cached per modelLibrary & faction).
-   * Renders the faction's buildings and units into a single atlas of 96x96 tiles
+   * Renders the faction's buildings and units into a single atlas of 192x192 tiles
    * with one synchronous readPixels stall, then adds each icon's backdrop.
    */
   bakeFactionIcons(this: RendererContext, faction = 'ironbloom'): Record<string, string> {
@@ -244,7 +290,6 @@ export const iconBakerMethods = {
 
   bakeModelIcons(this: RendererContext, fac: string, entries: IconEntry[]): Record<string, string> {
     const gl = this.gl;
-    const ICON_SIZE = 96;
     const ATLAS_COLS = 6;
     const ATLAS_ROWS = Math.max(5, Math.ceil(entries.length / ATLAS_COLS));
     const ATLAS_W = ATLAS_COLS * ICON_SIZE;
@@ -294,11 +339,18 @@ export const iconBakerMethods = {
     tmpCanvas.width = ICON_SIZE;
     tmpCanvas.height = ICON_SIZE;
     const tmpCtx = tmpCanvas.getContext('2d');
+    const outlineCanvas = document.createElement('canvas');
+    outlineCanvas.width = ICON_SIZE;
+    outlineCanvas.height = ICON_SIZE;
+    const outlineCtx = outlineCanvas.getContext('2d');
     const backdropCanvas = document.createElement('canvas');
     backdropCanvas.width = ICON_SIZE;
     backdropCanvas.height = ICON_SIZE;
     const backdropCtx = backdropCanvas.getContext('2d');
-    if (!tmpCtx || !backdropCtx) return {};
+    if (!tmpCtx || !outlineCtx || !backdropCtx) return {};
+    for (const { model } of entries) {
+      for (const part of model?.parts ?? []) finishMeshEdges(gl, part.vbo ?? part.mesh?.vbo);
+    }
 
     // Save full GL state before mutating any bindings or flags
     const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
@@ -449,6 +501,7 @@ export const iconBakerMethods = {
         fitIcon(viewProj, visible, poses, clip);
         gl.uniformMatrix4fv(u.uViewProj, false, viewProj);
         gl.uniform3fv(u.uCameraPos, eye);
+        gl.uniform2f(u.uDepthRange, dist - radius, radius * 2);
 
         for (let p = 0; p < visible.length; p++) {
           const part = visible[p];
@@ -486,29 +539,33 @@ export const iconBakerMethods = {
       else gl.disable(gl.CULL_FACE);
     }
 
-    // Pre-paint faction vignette + crosshair backdrop once, then slice each tile from the atlas
+    // Pre-paint the faction backdrop once, then slice each tile from the atlas
     const grad = backdropCtx.createRadialGradient(
       ICON_SIZE * 0.5,
       ICON_SIZE * 0.56,
-      6,
+      ICON_SIZE * 0.06,
       ICON_SIZE * 0.5,
       ICON_SIZE * 0.5,
       ICON_SIZE * 0.64
     );
-    grad.addColorStop(0, `${facPalHex.primaryHex || '#e25236'}36`);
-    grad.addColorStop(0.52, '#141b26');
+    grad.addColorStop(0, `${facPalHex.primaryHex || '#e25236'}8c`);
+    grad.addColorStop(0.62, '#172130');
     grad.addColorStop(1, '#090d14');
     backdropCtx.clearRect(0, 0, ICON_SIZE, ICON_SIZE);
     backdropCtx.fillStyle = grad;
     backdropCtx.fillRect(0, 0, ICON_SIZE, ICON_SIZE);
-    backdropCtx.strokeStyle = 'rgba(255,255,255,0.05)';
-    backdropCtx.lineWidth = 1;
+    // Printed comic dots that shrink towards the top
+    backdropCtx.fillStyle = `${facPalHex.primaryHex || '#e25236'}3a`;
     backdropCtx.beginPath();
-    backdropCtx.moveTo(0, ICON_SIZE * 0.5);
-    backdropCtx.lineTo(ICON_SIZE, ICON_SIZE * 0.5);
-    backdropCtx.moveTo(ICON_SIZE * 0.5, 0);
-    backdropCtx.lineTo(ICON_SIZE * 0.5, ICON_SIZE);
-    backdropCtx.stroke();
+    for (let row = 0; row < 14; row++) {
+      const y = ICON_SIZE - row * 9;
+      const r = 4.2 * (1 - row / 14);
+      for (let x = (row % 2) * 6; x <= ICON_SIZE; x += 12) {
+        backdropCtx.moveTo(x + r, y);
+        backdropCtx.arc(x, y, r, 0, Math.PI * 2);
+      }
+    }
+    backdropCtx.fill();
 
     const dst = tmpImg.data;
     const rowBytes = ICON_SIZE * 4;
@@ -521,9 +578,19 @@ export const iconBakerMethods = {
         const srcOff = ((vy + ICON_SIZE - 1 - y) * ATLAS_W + vx) * 4;
         dst.set(iconPixels.subarray(srcOff, srcOff + rowBytes), y * rowBytes);
       }
+      inkDepthBreaks(dst, ICON_SIZE);
       tmpCtx.putImageData(tmpImg, 0, 0);
+      outlineCtx.globalCompositeOperation = 'copy';
+      outlineCtx.drawImage(tmpCanvas, 0, 0);
+      outlineCtx.globalCompositeOperation = 'source-in';
+      outlineCtx.fillStyle = INK;
+      outlineCtx.fillRect(0, 0, ICON_SIZE, ICON_SIZE);
       ctx2d.clearRect(0, 0, ICON_SIZE, ICON_SIZE);
       ctx2d.drawImage(backdropCanvas, 0, 0);
+      for (let k = 0; k < 12; k++) {
+        const a = (k * Math.PI) / 6;
+        ctx2d.drawImage(outlineCanvas, Math.cos(a) * 3.4, Math.sin(a) * 3.4);
+      }
       ctx2d.drawImage(tmpCanvas, 0, 0);
       result[entries[i].id] = iconCanvas.toDataURL('image/png');
     }

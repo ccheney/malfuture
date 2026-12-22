@@ -3,7 +3,7 @@ import { test } from 'vite-plus/test';
 import { Mat4, projectToScreen } from '../src/engine/math.js';
 import { MeshBuilder, VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
 import { entityPassMethods } from '../src/engine/render/entityPass.js';
-import { ICON_STUDIO_FS, ICON_STUDIO_VS, iconBakerMethods } from '../src/engine/render/iconBaker.js';
+import { ICON_STUDIO_FS, ICON_STUDIO_VS, iconBakerMethods, inkDepthBreaks } from '../src/engine/render/iconBaker.js';
 import type { ModelPartLike, RendererContext } from '../src/engine/render/programsAndBuffers.js';
 import { createProxySignageGl, loadVerifyShaders } from './mapRenderBatchHelpers.js';
 import { createProxyCanvas2dCtx } from './uiBatchHelpers.js';
@@ -93,4 +93,28 @@ test('unit previews fit the unloaded machine at rest, including nested moving pa
   for (const axis of [xs, ys]) assert.ok(Math.abs(Math.max(...axis) + Math.min(...axis) - 96) < 0.001);
   const margin = Math.min(...xs, ...ys);
   assert.ok(margin > 3 && margin < 5);
+});
+
+test('icon ink falls behind the nearer part and leaves the background clear', () => {
+  const size = 8;
+  const pixels = new Uint8ClampedArray(size * size * 4).fill(200);
+  const at = (x: number, y: number) => (y * size + x) * 4;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      // Empty column, a near part, then a far part.
+      pixels[at(x, y) + 3] = x === 0 ? 0 : x < 4 ? 80 : 160;
+    }
+  }
+  inkDepthBreaks(pixels, size);
+  const row = Array.from({ length: size }, (_, x) => [pixels[at(x, 4)], pixels[at(x, 4) + 3]]);
+  assert.deepEqual(row, [
+    [200, 0],
+    [200, 255],
+    [200, 255],
+    [200, 255],
+    [7, 255],
+    [7, 255],
+    [200, 255],
+    [200, 255],
+  ]);
 });
