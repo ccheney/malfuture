@@ -78,8 +78,9 @@ class Facets {
     this.color = color;
   }
   // `lips` says how far each rock corner is from a broken edge: -1 on top of the block, 0 on the edge
-  // itself, 1 at the foot of the wall. The shader paints its highlights and undercuts from it.
-  triangle(a: Point, b: Point, c: Point, shade: number, blade?: Point, trim?: Point, lips: Point = OPEN_ROCK) {
+  // itself, 1 at the foot of the wall. The shader paints its highlights and undercuts from it. `level`
+  // marks the caps of a plateau, which are lit as one sheet while boulders keep their facets.
+  triangle(a: Point, b: Point, c: Point, shade: number, blade?: Point, trim?: Point, lips = OPEN_ROCK, level = 0) {
     const ux = b[0] - a[0],
       uy = b[1] - a[1],
       uz = b[2] - a[2];
@@ -107,7 +108,7 @@ class Facets {
       data[offset++] = blade ? 0.83 : ny / len;
       data[offset++] = blade ? (nz / len) * 0.39 : nz / len;
       const tip = blade && i === 2;
-      data[offset++] = blade ? (a[0] + b[0]) * 0.5 : trim ? (a[0] + b[0] + c[0]) / 3 : 0;
+      data[offset++] = blade ? (a[0] + b[0]) * 0.5 : trim ? (a[0] + b[0] + c[0]) / 3 : level;
       data[offset++] = blade || trim ? (tip ? 1 : 0) : lips[i];
       const pigment = blade ?? trim ?? this.color;
       const intensity = shade * (blade ? (tip ? 1.51 : 0.58) : 1);
@@ -404,7 +405,7 @@ export function buildTerrainRelief(map: RenderMapLike) {
           const prev = (i + 3) % 4;
           const other = edge(p, -stepX[prev], -stepZ[prev]);
           wall(exit, other, light);
-          mesh.triangle(p, other[0], exit[0], 1.08, undefined, undefined, [-1, 0, 0]);
+          mesh.triangle(p, other[0], exit[0], 1.08, undefined, undefined, [-1, 0, 0], 1);
         }
         corner(exit[0], 0);
       } else if (q && !p && !split) {
@@ -416,7 +417,7 @@ export function buildTerrainRelief(map: RenderMapLike) {
     if (exit && enter) wall(exit, enter, light);
     for (let i = 2; i < poly.length; i++) {
       const lips: Point = [polyLips[0], polyLips[i], polyLips[i - 1]];
-      mesh.triangle(poly[0], poly[i], poly[i - 1], 1.1, undefined, undefined, lips);
+      mesh.triangle(poly[0], poly[i], poly[i - 1], 1.1, undefined, undefined, lips, 1);
     }
     if (a && b && c && d && hash2D(x, z, seed + 73) > 0.51 && fbm2D(x * 0.25, z * 0.25, seed + 33) > 0.47) {
       mesh.shard(a[0], a[1] - 0.22, a[2], 1.18 + light * 0.8, 0.66 + hash2D(x, z, seed + 41) * 1.85, light * 0.8);
