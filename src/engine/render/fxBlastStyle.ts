@@ -3,7 +3,7 @@
  * Everything here reads the simulation. A shape is only looked up for an effect the viewer can see.
  */
 import { FACTION_ORDER } from '../../game/config.js';
-import type { RenderSimulationLike, RgbTuple } from './programsAndBuffers.js';
+import type { BlastEffectLike, RenderSimulationLike, RgbTuple } from './programsAndBuffers.js';
 
 type Scene = RenderSimulationLike | null | undefined;
 
@@ -12,19 +12,21 @@ export interface BlastStyle {
   shape: number;
   flame: RgbTuple;
   accent: RgbTuple;
+  /** Shots, muzzle flashes and beams. Brighter than the flame, because the shapes are thin. */
+  bolt: RgbTuple;
 }
 
 export const BLAST_STYLES: readonly BlastStyle[] = [
   // Ironbloom: round furnace fire with copper sparks.
-  { shape: 0, flame: [1, 0.235, 0.018], accent: [1, 0.55, 0.09] },
+  { shape: 0, flame: [1, 0.235, 0.018], accent: [1, 0.55, 0.09], bolt: [1, 0.49, 0.055] },
   // Glassbone: splintering cyan glass with magenta light in the cracks.
-  { shape: 1, flame: [0.035, 0.5, 1], accent: [1, 0.24, 0.78] },
+  { shape: 1, flame: [0.035, 0.5, 1], accent: [1, 0.24, 0.78], bolt: [0.04, 0.72, 1] },
   // Chitin: dripping acid over violet smoke.
-  { shape: 2, flame: [0.2, 0.74, 0.03], accent: [0.72, 0.24, 1] },
+  { shape: 2, flame: [0.2, 0.74, 0.03], accent: [0.72, 0.24, 1], bolt: [0.34, 1, 0.05] },
   // Aurelia: clean gold fire with cyan sparks.
-  { shape: 3, flame: [1, 0.5, 0.05], accent: [0.1, 0.88, 1] },
+  { shape: 3, flame: [1, 0.5, 0.05], accent: [0.1, 0.88, 1], bolt: [1, 0.76, 0.16] },
   // Rustborn: torn crimson fire in heavy soot.
-  { shape: 4, flame: [1, 0.085, 0.035], accent: [1, 0.4, 0.04] },
+  { shape: 4, flame: [1, 0.085, 0.035], accent: [1, 0.4, 0.04], bolt: [1, 0.14, 0.06] },
 ];
 
 export function blastStyle(id: number): BlastStyle {
@@ -93,4 +95,15 @@ export function shotBlastStyle(ctx: object, x: number, z: number): number {
     }
   }
   return style;
+}
+
+const hitStyles = new WeakMap<object, number>();
+
+/** Shots are gone by the time their hit is drawn, so match each new hit with its shot once. */
+export function rememberHit(ctx: object, fx: BlastEffectLike): void {
+  hitStyles.set(fx, shotBlastStyle(ctx, fx.x ?? 0, fx.z ?? 0));
+}
+
+export function hitBlastStyle(fx: BlastEffectLike): number {
+  return hitStyles.get(fx) ?? 0;
 }

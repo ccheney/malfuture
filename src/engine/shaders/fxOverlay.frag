@@ -218,7 +218,7 @@ void main() {
     float h = vUv.y;
     float d = abs(2.0*vUv.x-1.0) / (0.53 + 0.095*sin(21.0*h+vRadarParam.x*9.0));
     col = vec3(0.14,0.97,0.86);
-    celStroke(d, vec3(0.88,1.16,1.08),col,alpha);
+    celStroke(d, gPx.x*2.0, vec3(0.88,1.16,1.08),col,alpha);
     alpha *= smoothstep(0.0,0.025,h)*(1.0-smoothstep(0.72,1.0,h));
   } else if (mode > 73.5 && mode < 74.5) {
     // The dedicated Starshield contact echo belongs to the orbital swath.
@@ -239,8 +239,8 @@ void main() {
     }
     col = mix(vColor, vec3(1.0), clamp(light*0.45,0.0,0.66));
     alpha *= min(1.0,light)*(1.0-smoothstep(0.7,1.0,max(abs(p.x),abs(p.y))));
-  } else if (mode > 59.5 && mode < 72.5) {
-    shadeCombat(mode,vUv,vRadarParam,col,alpha);
+  } else if ((mode > 59.5 && mode < 72.5) || mode > 89.5) {
+    shadeCombat(mode,vUv,vRadarParam,emissive,col,alpha);
   } else if (mode > 49.5 && mode < 59.5) {
     shadeUnitStatus(mode,vUv * 2.0 - 1.0,vRadarParam,col,alpha);
   } else if (mode > 48.5 && mode < 49.5) {

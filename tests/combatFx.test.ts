@@ -123,7 +123,9 @@ test('Air defense wakes arc through visible space without marking terrain or dis
     assert.ok(beams.every((b) => b[0] >= 17 && b[3] >= 17));
     assert.ok(lights.every((b) => b[0] >= 17 && b[1] > 2));
     assert.equal(marks.length, 0);
-    signatures.add(beams.at(-1)![12]);
+    // The rocket body is shared. The wake right behind it belongs to the faction.
+    assert.equal(beams.at(-1)![12], COMBAT_FX.rocket);
+    signatures.add(beams.at(-2)![12]);
   }
   assert.equal(signatures.size, 5);
 });
