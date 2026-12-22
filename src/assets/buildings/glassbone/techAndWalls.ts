@@ -429,7 +429,7 @@ export function buildGlassboneTechAndWalls(ctx: BuildingBuilderContext, p: Glass
   }
 
   function barrier(type: 'wall' | 'wallgate' | 'wallturret') {
-    const { body, part, finish } = structure(ctx, p, type, 1, 1, true);
+    const { body, part, finish } = structure(ctx, p, type, 1, 1);
     const low = part('onlyTier1'),
       mid = part('tier2'),
       high = part('tier3');

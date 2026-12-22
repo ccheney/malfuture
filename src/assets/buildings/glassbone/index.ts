@@ -7,14 +7,14 @@
 
 import type { CpuMesh, ModelDef } from '../../models.js';
 import type { BuildingBuilderContext } from '../primitives.js';
-import { createGlassbonePalette } from './palette.js';
+import { createArchitecturePalette } from './palette.js';
 import { buildGlassboneEconomy } from './economy.js';
 import { buildGlassboneProduction } from './production.js';
 import { buildGlassboneTechAndWalls } from './techAndWalls.js';
 import { buildGlassboneDefenses } from './defenses.js';
 
 export function buildGlassboneBuildings(ctx: BuildingBuilderContext): Record<string, ModelDef<CpuMesh>> {
-  const pal = createGlassbonePalette(ctx.M);
+  const pal = createArchitecturePalette(ctx.M);
   return {
     ...buildGlassboneEconomy(ctx, pal),
     ...buildGlassboneProduction(ctx, pal),
