@@ -390,10 +390,10 @@ export function buildGlassboneEconomy(ctx: BuildingBuilderContext, p: GlassboneP
     const tier = part('tier2');
     const dock = new MeshBuilder();
     dock.addBox(2.19, 0.5, 0, 1.69, 0.3, 0.63, p.slate);
-    dock.addPrism(3.07, 0.6, 0, 8, 0.86, 1, 0.5, { ...p.white, aspectZ: 1.15 });
-    paint(dock, 3.07, 0.87, 0, 0.98, 1.1, p.team);
-    for (const s of sides) paint(dock, 3.07 + 0.4 * s, 0.885, 0, 0.08, 0.9, p.strobe);
-    paint(dock, 3.07, 0.885, 0, 0.36, 0.42, p.cyan);
+    dock.addPrism(2.94, 0.6, 0, 8, 0.82, 0.94, 0.5, { ...p.white, aspectZ: 1.15 });
+    paint(dock, 2.94, 0.87, 0, 0.98, 1.1, p.team);
+    for (const s of sides) paint(dock, 2.94 + 0.4 * s, 0.885, 0, 0.08, 0.9, p.strobe);
+    paint(dock, 2.94, 0.885, 0, 0.36, 0.42, p.cyan);
     mirror(tier, dock);
     dais(tier, p, 1.56, 2.05, 1.64);
     const drum = part('driveRotor', 0, 2.61, 0, null, 2);
