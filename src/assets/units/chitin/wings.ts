@@ -1,7 +1,17 @@
-import { C, type Context, type Cuticle, type V, creature, enamel, hand, heraldry, pollen, sides } from './anatomy.js';
+import { C, type Context, type Cuticle, type V, collar, creature, hand, hide, pollen, sides } from './anatomy.js';
 
-// Build a cambered, scalloped membrane around a stiff leading spar. Span and
-// sweep share a local frame so the veins follow even the folded locust wing.
+// Outline of one wing: distance along the span, then the front and back edges across the chord.
+const OUTLINE = [
+  [0, 0, 0.16],
+  [0.26, -0.13, 0.52],
+  [0.52, -0.17, 0.7],
+  [0.78, -0.13, 0.6],
+  [0.94, 0, 0.42],
+  [1, 0.16, 0.24],
+];
+
+// Smooth cambered pane behind a stiff leading spar. Span and sweep share a local frame so the veins
+// follow even the folded locust wing.
 export function membrane(
   wing: Cuticle,
   s: number,
@@ -18,297 +28,266 @@ export function membrane(
     origin[1] + lift * u + chord * y,
     origin[2] + sweep * u - (span / l) * chord * v,
   ];
-  const front = bright ? C.orchid : enamel;
-  const back = bright ? C.iris : C.plate;
-  const edge = [
-    [0, 0, 0],
-    [0.37, -0.16, 0.18],
-    [0.78, -0.17, 0.137],
-    [1, 0, 0],
-    [0.92, 0.46, -0.07],
-    [0.75, 0.512, -0.1],
-    [0.672, 0.758, -0.12],
-    [0.44, 0.58, -0.158],
-    [0.293, 0.648, -0.194],
-  ];
-  const rim = edge.map(([u, v, h]) => point(u, v, h));
-  const ridge = point(0.422, 0.15, 0.213);
-  const low = point(0.422, 0.15, -0.12);
-  for (let i = 0; i < rim.length; i++) {
-    const a = rim[i],
-      b = rim[(i + 1) % rim.length];
-    wing.addTriangle(
-      a,
-      b,
-      ridge,
-      null,
-      null,
-      null,
-      i === 3 ? heraldry : i < 3 ? C.shell : i % 2 ? front : back,
-      [0, 1, 0]
-    );
-    wing.addTriangle(a, b, low, null, null, null, C.plate, [0, -1, 0]);
+  const row = (v: (front: number, back: number) => number, y: number) =>
+    OUTLINE.map(([u, front, back]) => point(u, v(front, back), y * Math.sin(Math.PI * Math.min(1, u + 0.14))));
+  const front = row((f) => f, 0.03),
+    crest = row((f, b) => f * 0.55 + b * 0.45, 0.13),
+    rear = row((_, b) => b, -0.05);
+  const pane = bright ? [C.pink, C.orchid] : [C.violet, C.dusk];
+  const from = wing.vertexCount;
+  for (let i = 1; i < front.length; i++) {
+    wing.addQuad(front[i - 1], front[i], crest[i], crest[i - 1], pane[0], [0, 1, 0]);
+    wing.addQuad(crest[i - 1], crest[i], rear[i], rear[i - 1], pane[1], [0, 1, 0]);
   }
+  wing.soften(from);
+  const spar = [0.075, 0.068, 0.055, 0.04, 0.03, 0];
   wing.stem(
-    [
-      [...rim[0], 0.059],
-      [...rim[1], 0.048],
-      [...rim[2], 0.031],
-      [...rim[3], 0],
-    ],
-    [heraldry, C.bone, C.ivory],
+    front.map((p, i) => [...p, spar[i] * Math.min(1, chord * 2)]),
+    [C.violet, C.lilac, C.lilac, C.ivory],
     5
   );
-  wing.stem(
-    [
-      [...rim[0], 0.043],
-      [...ridge, 0.028],
-      [...rim[4], 0],
-    ],
-    [C.plate, C.bone]
-  );
-  for (const i of [2, 6, 8])
+  // Two dark veins fan out from the shoulder.
+  for (const [mid, end] of [
+    [crest[2], rear[3]],
+    [crest[1], rear[2]],
+  ])
     wing.stem(
       [
-        [...ridge, 0.018],
-        [...rim[i], 0],
+        [...front[0], 0.03],
+        [mid[0], mid[1] + 0.012, mid[2], 0.026],
+        [...end, 0],
       ],
-      C.shell
+      C.gap,
+      4
     );
-  const a = point(0.716, 0.18, 0.077);
-  wing.sac(...a, 0.117 * chord, 0.066 * chord, 0.177 * chord, C.moss, pollen, 5);
 }
 
+/** Locust. Folded jumping legs rise higher than the back. */
 export function locust(ctx: Context) {
   const bug = creature(ctx, 'scout', 0.62);
   const { body } = bug;
-  body.stem(
+  body.hull(
     [
-      [0, 0.259, -0.952, 0],
-      [0, 0.43, -0.58, 0.122],
-      [0, 0.481, -0.135, 0.191],
-      [0, 0.39, 0.24, 0.217],
-      [0, 0.43, 0.51, 0.147],
+      [0, 0.32, -1.02, 0, 0],
+      [0, 0.4, -0.7, 0.12, 0.1],
+      [0, 0.42, -0.3, 0.2, 0.16],
+      [0, 0.42, 0.1, 0.23, 0.18],
+      [0, 0.42, 0.4, 0.17, 0.15],
+      [0, 0.44, 0.52, 0.1, 0.1],
     ],
-    [C.horn, C.seam, C.plate, C.shell],
-    7
+    { top: C.dusk, side: C.dusk, belly: C.gap },
+    8
   );
-  for (let i = 0; i < 4; i++) {
-    body.scute(
-      0,
-      0.582 - i * i * 0.022,
-      0.179 - i * 0.237,
-      0.258 - i * 0.046,
-      0.125 - i * 0.018,
-      0.232,
-      i === 2 ? pollen : heraldry
-    );
-  }
+  body.plates(
+    [
+      [0.42, -0.68, 0.16, 0.15, 0.22],
+      [0.43, -0.46, 0.21, 0.19, 0.24],
+      [0.43, 0.24, 0.25, 0.25, 0.42],
+    ],
+    { n: 8, roll: 0.055 }
+  );
   for (const s of sides) {
     const wing = bug.part('wing' + hand(s), [s * 0.148, 0.586, 0.161]);
-    membrane(wing, s, 0.66, 0.115, -0.957, 0.409, [0, 0, 0], false);
-    // A grasshopper's powerful folded hind legs, held clear of the surface.
+    membrane(wing, s, 0.24, 0.12, -1.04, 0.34, [0, 0, 0], true);
+    // The great hind thighs.
     body.stem(
       [
-        [s * 0.143, 0.368, -0.023, 0.082],
-        [s * 0.291, 0.429, -0.224, 0.138],
-        [s * 0.437, 0.377, -0.584, 0.078],
-        [s * 0.482, 0.389, -0.743, 0],
+        [s * 0.17, 0.4, 0.02, 0.09],
+        [s * 0.47, 0.62, -0.22, 0.17],
+        [s * 0.7, 0.82, -0.6, 0.08],
       ],
-      [C.seam, heraldry, C.bone],
-      6
+      [C.plum, C.violet],
+      7
     );
     body.stem(
       [
-        [s * 0.434, 0.369, -0.563, 0.063],
-        [s * 0.459, 0.201, -0.281, 0.037],
-        [s * 0.433, 0.114, 0.041, 0],
+        [s * 0.7, 0.92, -0.64, 0],
+        [s * 0.71, 0.81, -0.65, 0.095],
+        [s * 0.71, 0.42, -0.64, 0.075],
+        [s * 0.66, 0.11, -0.32, 0],
       ],
-      [C.ivory, C.horn]
+      [C.gap, C.lilac, C.ivory],
+      5
     );
     for (let i = 0; i < 2; i++) {
-      const z = 0.288 - i * 0.213;
+      const z = 0.32 - i * 0.22;
       body.stem(
         [
-          [s * 0.123, 0.372, z, 0.061],
-          [s * (0.346 + i * 0.061), 0.331, z + 0.127, 0.06],
-          [s * (0.4 + i * 0.086), 0.155, z - 0.037, 0.032],
-          [s * (0.386 + i * 0.064), 0.121, z - 0.161, 0],
+          [s * 0.15, 0.37, z, 0.06],
+          [s * (0.38 + i * 0.05), 0.4, z + 0.1, 0.07],
+          [s * (0.46 + i * 0.06), 0.12, z + 0.12, 0],
         ],
-        [C.horn, C.plate, C.ivory]
+        [C.dusk, C.bone],
+        5
       );
     }
   }
   const { head, throat } = bug.head(0.436, 0.436, [0, -0.023, 0.126]);
-  head.mask(0.01, 0.04, 0.224, C.lime, false);
-  head.antennae(0.131, 0.045, 0.358);
+  head.carapace(0, 0, 0.05, 0.2, 0.17, 0.24, { n: 10, lip: 0.04 });
+  for (const s of sides) {
+    head.eye(s * 0.15, 0.1, 0.12, 0.09);
+    head.stem(
+      [
+        [s * 0.07, 0.14, 0.1, 0.028],
+        [s * 0.2, 0.36, 0.16, 0.026],
+        [s * 0.32, 0.38, 0.42, 0],
+      ],
+      [C.dusk, C.lilac],
+      4
+    );
+    throat.horn([s * 0.09, -0.03, 0.08], [s * 0.14, -0.05, 0.25], [s * 0.05, -0.05, 0.42], 0.055);
+  }
   throat.stem(
     [
-      [0, 0, 0, 0.107],
-      [0, 0, 0.204, 0.128],
-      [0, 0, 0.318, 0.06],
-      [0, 0, 0.506, 0],
+      [0, 0, 0, 0.1],
+      [0, 0, 0.2, 0.09],
+      [0, 0, 0.46, 0],
     ],
-    [C.shell, heraldry, C.lime],
+    [C.dusk, C.lime],
     6
   );
-  for (const s of sides)
-    throat.stem(
-      [
-        [s * 0.08, 0, 0.071, 0.069],
-        [s * 0.105, -0.032, 0.202, 0.057],
-        [s * 0.066, 0.012, 0.393, 0],
-      ],
-      [C.horn, C.ivory]
-    );
   return bug.finish();
 }
 
+/** Wasp. Wide shoulders, no waist, and a striped abdomen that ends in the gun. */
 export function wasp(ctx: Context) {
   const bug = creature(ctx, 'gunship', 0.78);
   const { body } = bug;
-  body.sac(0, 0.56, 0.093, 0.268, 0.224, 0.375, C.throat, C.plate, 8);
-  body.scute(0, 0.659, 0.141, 0.287, 0.18, 0.272, heraldry);
-  body.scute(0, 0.665, -0.089, 0.204, 0.137, 0.204, C.bone);
+  body.hull(
+    [
+      [0, 0.56, -0.24, 0.07, 0.07],
+      [0, 0.56, -0.08, 0.2, 0.16],
+      [0, 0.56, 0.14, 0.27, 0.22],
+      [0, 0.54, 0.34, 0.15, 0.14],
+      [0, 0.52, 0.42, 0.09, 0.09],
+    ],
+    { top: C.dusk, side: C.dusk, belly: C.gap },
+    10
+  );
+  body.plates([[0.54, 0.12, 0.29, 0.29, 0.38]], { n: 10, roll: 0.06 });
   // A pinched waist gives way to warning bands along the pendent abdomen.
   const sting = bug.part('mast', [0, 0.54, -0.144]);
   sting.stem(
     [
-      [0, 0, 0, 0.11],
-      [0, -0.027, -0.177, 0.081],
-      [0, -0.051, -0.275, 0.181],
-      [0, -0.087, -0.38, 0.235],
-      [0, -0.139, -0.505, 0.231],
-      [0, -0.189, -0.616, 0.161],
-      [0, -0.248, -0.713, 0.109],
-      [0, -0.379, -0.92, 0],
+      [0, 0.01, -0.02, 0.075],
+      [0, -0.01, -0.16, 0.07],
+      [0, -0.04, -0.27, 0.19],
+      [0, -0.07, -0.37, 0.25],
+      [0, -0.12, -0.5, 0.265],
+      [0, -0.17, -0.62, 0.24],
+      [0, -0.23, -0.74, 0.19],
+      [0, -0.28, -0.82, 0.11],
+      [0, -0.44, -1.0, 0],
     ],
-    [C.seam, C.shell, pollen, C.plate, C.lime, C.seam, C.ivory],
-    8
+    [C.gap, C.violet, pollen, C.gap, pollen, C.violet, C.gap, C.ivory],
+    10
   );
   for (const s of sides) {
     const wing = bug.part('wing' + hand(s), [s * 0.155, 0.648, 0.125]);
-    membrane(wing, s, 1.012, 0.207, 0.271, 0.347, [0, 0, 0], true);
-    membrane(wing, s, 0.878, 0.155, -0.413, 0.439, [0, -0.017, -0.063], true);
-    body.sac(s * 0.216, 0.679, 0.077, 0.122, 0.11, 0.162, C.shell, heraldry, 6);
+    membrane(wing, s, 1.04, 0.207, 0.24, 0.4, [0, 0, 0], true);
+    membrane(wing, s, 0.86, 0.155, -0.42, 0.42, [0, -0.02, -0.08], true);
     for (let i = 0; i < 3; i++) {
-      const z = 0.285 - i * 0.153;
+      const z = 0.27 - i * 0.16;
       body.stem(
         [
-          [s * 0.121, 0.502, z, 0.06],
-          [s * (0.32 + i * 0.039), 0.385, z + 0.043, 0.065],
-          [s * (0.328 + i * 0.057), 0.238, z - 0.107, 0.041],
-          [s * (0.304 + i * 0.061), 0.173, z - 0.302, 0.024],
-          [s * (0.281 + i * 0.048), 0.113, z - 0.277, 0],
+          [s * 0.13, 0.46, z, 0.06],
+          [s * (0.34 + i * 0.03), 0.38, z + 0.05, 0.075],
+          [s * (0.32 + i * 0.05), 0.12, z - 0.2, 0],
         ],
-        [C.horn, C.plate, C.shell, C.ivory]
+        [C.dusk, C.bone],
+        5
       );
     }
   }
   const { head, throat } = bug.head(0.473, 0.326, [0, -0.082, 0.164]);
-  head.mask(0.057, 0.117, 0.246, C.lime);
-  head.antennae(0.18, 0.18, 0.322);
+  head.hull(
+    [
+      [0, 0.08, 0.02, 0.09, 0.08],
+      [0, 0.08, 0.12, 0.23, 0.17, 0.15],
+      [0, 0.05, 0.24, 0.2, 0.14, 0.14],
+      [0, 0, 0.36, 0, 0],
+    ],
+    hide,
+    10
+  );
   for (const s of sides) {
-    head.sac(s * 0.181, 0.093, 0.215, 0.109, 0.123, 0.119, C.moss, pollen, 6);
-    throat.stem(
+    head.eye(s * 0.18, 0.13, 0.2, 0.12);
+    head.stem(
       [
-        [s * 0.083, 0, -0.133, 0.099],
-        [s * 0.203, -0.025, 0.113, 0.083],
-        [s * 0.199, -0.021, 0.221, 0.042],
-        [s * 0.15, -0.03, 0.411, 0],
+        [s * 0.07, 0.2, 0.22, 0.03],
+        [s * 0.2, 0.36, 0.34, 0.028],
+        [s * 0.34, 0.3, 0.58, 0],
       ],
-      [heraldry, C.bone, C.acid],
-      6
+      [C.dusk, C.lilac],
+      4
     );
-    throat.thorn(s * 0.19, -0.012, 0.191, 0.053, s * 0.083, 0.039, 0.128, C.ivory);
+    throat.horn([s * 0.1, 0, -0.04], [s * 0.23, -0.03, 0.2], [s * 0.07, -0.04, 0.42], 0.085);
   }
   return bug.finish();
 }
 
+/** Pond skater. Four broad floats around a slim hull. */
 export function strider(ctx: Context) {
   const bug = creature(ctx, 'skimmer', 0.76);
   const { body } = bug;
-  body.stem(
+  body.hull(
     [
-      [0, 0.383, -0.881, 0],
-      [0, 0.428, -0.463, 0.159],
-      [0, 0.39, -0.058, 0.236],
-      [0, 0.357, 0.42, 0.167],
-      [0, 0.279, 0.648, 0],
+      [0, 0.4, -0.9, 0, 0],
+      [0, 0.42, -0.5, 0.16, 0.13],
+      [0, 0.4, 0, 0.24, 0.17],
+      [0, 0.36, 0.42, 0.16, 0.13],
+      [0, 0.3, 0.66, 0, 0],
     ],
-    [C.horn, C.shell, C.plate, C.seam],
+    { top: C.dusk, side: C.dusk, belly: C.gap },
     8
   );
-  for (let i = 0; i < 3; i++) {
-    body.scute(
-      0,
-      0.491 - i * 0.019,
-      -0.115 - i * 0.209,
-      0.274 - i * 0.041,
-      0.171 - i * 0.02,
-      0.233,
-      i === 1 ? pollen : heraldry
-    );
-    body.thorn(0, 0.575 - i * 0.031, -0.183 - i * 0.21, 0.068, 0, 0.107, -0.233, C.bone);
-  }
+  body.plates(
+    [
+      [0.4, -0.56, 0.18, 0.18, 0.24],
+      [0.4, -0.32, 0.23, 0.22, 0.26],
+      [0.39, -0.06, 0.27, 0.25, 0.28],
+    ],
+    { n: 8, roll: 0.05 }
+  );
   for (const s of sides) {
     const leg = bug.part('fin' + hand(s), [s * 0.146, 0.367, 0.013]);
-    // Flattened water-skating shoes flare on the surface to turn.
     for (const dir of sides) {
       const x = s * (dir > 0 ? 0.504 : 0.602),
         z = dir * 0.383;
       leg.stem(
         [
-          [0, 0, z * 0.24, 0.086],
-          [x * 0.55, 0.127, z * 0.42, 0.092],
-          [x, -0.074, z, 0.068],
-          [x * 1.1, -0.13, z * 1.21, 0],
+          [0, 0, z * 0.24, 0.07],
+          [x * 0.55, 0.14, z * 0.5, 0.1],
+          [x, -0.05, z, 0.06],
         ],
-        [C.shell, C.bone, C.ivory],
-        5
+        [C.dusk, C.lilac],
+        6
       );
-      leg.stem(
+      leg.hull(
         [
-          [x, -0.113, z - 0.355, 0],
-          [x, -0.133, z - 0.096, 0.085],
-          [x, -0.094, z + 0.092, 0.079],
-          [x, -0.031, z + 0.265, 0],
+          [x, -0.08, z - 0.33, 0, 0],
+          [x, -0.09, z - 0.12, 0.1, 0.07],
+          [x, -0.09, z + 0.1, 0.09, 0.07],
+          [x, -0.04, z + 0.3, 0, 0],
         ],
-        [C.lime, heraldry, C.bone],
-        5
+        [hide, hide, collar],
+        6
       );
-      leg.scute(x, -0.067, z - 0.068, 0.108, 0.091, 0.216, heraldry, C.plate, -s * 0.123);
     }
-    body.stem(
-      [
-        [s * 0.152, 0.398, -0.066, 0.057],
-        [s * 0.385, 0.333, -0.199, 0.042],
-        [s * 0.473, 0.28, -0.486, 0],
-      ],
-      [C.plate, C.ivory]
-    );
   }
   const { head, throat } = bug.head(0.473, 0.197, [0, 0.051, 0.159]);
-  head.mask(0.064, 0.091, 0.214, C.gold);
+  head.carapace(0, 0.02, 0.06, 0.24, 0.2, 0.26, { n: 10, lip: 0.05 });
   for (const s of sides) {
-    head.scute(s * 0.246, 0.073, 0.025, 0.138, 0.179, 0.317, heraldry, C.plate, -s * 0.28);
+    head.eye(s * 0.15, 0.17, 0.18, 0.08, C.sun, C.gold);
     throat.stem(
       [
-        [s * 0.202, 0, -0.14, 0.129],
-        [s * 0.237, 0, 0.232, 0.114],
-        [s * 0.273, -0.032, 0.467, 0.052],
-        [s * 0.244, -0.074, 0.769, 0],
+        [s * 0.2, 0, -0.14, 0.1],
+        [s * 0.25, 0, 0.24, 0.1],
+        [s * 0.27, -0.03, 0.48, 0.06],
+        [s * 0.24, -0.06, 0.77, 0],
       ],
-      [enamel, C.ivory, C.lime],
+      [C.violet, C.bone, C.lime],
       6
-    );
-    throat.stem(
-      [
-        [s * 0.19, 0.063, -0.081, 0.061],
-        [s * 0.27, 0.097, 0.246, 0.054],
-        [s * 0.319, 0.004, 0.584, 0],
-      ],
-      [C.shell, C.bone]
     );
   }
   return bug.finish();

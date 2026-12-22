@@ -38,14 +38,35 @@ function yard(ctx: BuildingBuilderContext) {
     5
   );
 
+  // Two rows of scales close over the brood like an artichoke. Four tusks arch above the wet mouth.
   const pod = part('onlyTier1');
   for (let i = 0; i < 9; i++) {
     const a = (i * turn) / 9,
       s = Math.sin(a),
       c = Math.cos(a);
-    pod.scale(s * 0.89, 0.64, c * 0.89, a, 0.84, 1.47, 1.58);
-    pod.sac(s * 2.09, 1.53, c * 2.09, 0.19, 0.21, 0.19, C.nerve, C.pink, 5);
-    if (i !== 0) pod.hook(s * 1.54, 1.69, c * 1.54, a, 0.166, 0.64, 0.12);
+    pod.scale(s * 1.24, 0.42, c * 1.24, a, 0.9, 1.05, 1.42);
+    const b = a + turn / 18;
+    pod.scale(Math.sin(b) * 0.82, 1.24, Math.cos(b) * 0.82, b, 0.66, 0.86, 1.02);
+  }
+  const lips = Array.from({ length: 11 }, (_, i): [number, number, number, number] => {
+    const a = (i * turn) / 10;
+    return [Math.sin(a) * 1.05, 2.12 + 0.1 * Math.cos(2 * a), Math.cos(a) * 1.05, 0.19];
+  });
+  pod.stem(lips, C.gum, 6);
+  for (let i = 0; i < 4; i++) {
+    const a = ((i + 0.5) * turn) / 4,
+      s = Math.sin(a),
+      c = Math.cos(a);
+    pod.stem(
+      [
+        [s * 2.95, 0.3, c * 2.95, 0.42],
+        [s * 2.86, 1.45, c * 2.86, 0.33],
+        [s * 2.25, 2.5, c * 2.25, 0.24],
+        [s * 1.2, 3.1, c * 1.2, 0],
+      ],
+      [C.horn, C.bone, C.ivory],
+      7
+    );
   }
 
   const cage = part('tier2', [0, 0, 0], null, { maxTier: 2 });
@@ -165,7 +186,7 @@ function refinery(ctx: BuildingBuilderContext) {
   const crusher = part('crusher', [x, 0.68, 1.57]);
   for (let i = 0; i < 5; i++) {
     const a = (i * turn) / 5;
-    crusher.gem(0.6 * Math.sin(a), 0, 0.6 * Math.cos(a), 0.16, 0.51, C.moss, C.acid, C.lime);
+    crusher.orb(0.6 * Math.sin(a), 0.16, 0.6 * Math.cos(a), 0.2, 0.24, 0.2, C.moss, C.lime, C.gleam, 7);
   }
   part('beacon', [x, 2.29, -0.91]).bud(0, 0, 0, 1.45, 0.97, 1.49);
   for (const z of [-1.83, -1.07, -0.31, 0.45]) body.rib(z, 1.82, up, 3.22 - Math.abs(z + 0.66) * 0.21, 0.147, x);
@@ -395,7 +416,26 @@ function silo(ctx: BuildingBuilderContext) {
 
 function alloysilo(ctx: BuildingBuilderContext) {
   const { body, part, finish, upgrade } = colony(ctx, 'alloysilo', 3, 2);
-  body.rim(0, 0.94, 0, 2.33, 0.52, 0.82, C.plate, 12, 1.42, C.root);
+  // An oval gut walled in by scales. Curved teeth close over the scrap inside.
+  body.rim(0, 0.94, 0, 2.16, 0.36, 0.82, C.gum, 16, 1.36, C.root);
+  for (let i = 0; i < 12; i++) {
+    const a = ((i + 0.5) * turn) / 12,
+      s = Math.sin(a),
+      c = Math.cos(a);
+    const b = Math.atan2(s * 1.42, c * 2.3);
+    if (Math.abs(s) > 0.3 || c < 0) body.scale(s * 1.84, up, c * 1.08, b, 0.62, 0.92, 0.72);
+    if (i % 2)
+      body.stem(
+        [
+          [s * 2.2, 0.7, c * 1.42, 0.2],
+          [s * 2.32, 1.24, c * 1.52, 0.17],
+          [s * 1.98, 1.68, c * 1.24, 0.11],
+          [s * 1.4, 1.72, c * 0.8, 0],
+        ],
+        [C.horn, C.bone, C.ivory],
+        6
+      );
+  }
   body.addPrism(0, 0.35, 0, 12, 1.91, 1.98, 0.27, { ...C.throat, aspectZ: 0.61 });
   const cargo = part('ingotCargo', [0, 0.44, 0]);
   for (let i = -2; i <= 2; i++)
@@ -413,11 +453,6 @@ function alloysilo(ctx: BuildingBuilderContext) {
   }
   canopy.merge(vault, 0, 0, 0, 0, Math.PI / 2);
   for (const s of sides) {
-    for (let i = 0; i < 3; i++) {
-      const a = s * (i * 0.48 + 1.09);
-      body.scale(1.84 * Math.sin(a), up, 1.05 * Math.cos(a), a, 0.55, 1.22, 0.84);
-      body.hook(1.77 * Math.sin(a), 0.81, Math.cos(a), a, 0.14, 0.92, 0.29);
-    }
     canopy.leg((s * Math.PI) / 2, 1.35, 2.59, 0.51, 1.94, 0.83);
     for (let i = -1; i <= 1; i++)
       for (let j = 0; j < 2; j++) {
