@@ -67,6 +67,8 @@ void main() {
   vec3 worldPosDy = dFdy(vWorldPos);
   vec2 worldDx = worldPosDx.xz;
   vec2 worldDy = worldPosDy.xz;
+  // World units under one pixel. Ink fades and widens with it, so fine lines never alias.
+  float inkPixel = 0.5 * (length(worldPosDx) + length(worldPosDy));
   vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
   if(vFlags.x<=-7.0){
@@ -115,7 +117,7 @@ void main() {
   if (vFlags.x > 1.5) {
     bool foliage = vFlags.x == 3.0;
     vec3 rock = vFlags.x > 2.5 ? mix(vColor, vec3(.76,.82,.83),uWeatherSnow*.77)
-                        : rockSurface(vWorldPos,vWorldNormal,vColor);
+                        : rockSurface(vWorldPos,vWorldNormal,vColor,vUv.y,worldPosDx,worldPosDy,inkPixel);
     if (foliage) {
       float edge = smoothstep(0.60, 0.68, vUv.y);
       rock *= (0.82 + edge * 0.27) * (1.0 - 0.11 * uWeatherWetness);
@@ -131,19 +133,22 @@ void main() {
       lit = mix(fog,lit,fogMasks.x);
     }
     outColor = vec4(clamp(lit,0.0,1.0),1.0);
-    outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, 0.0, fogMasks.x);
+    // Lean the stored normal toward the sky, so the outline pass draws ledges and silhouettes while the
+    // painted strokes above describe the smaller facets.
+    vec3 skyN = (uView * vec4(0.0, 1.0, 0.0, 0.0)).xyz;
+    vec3 ledgeN = foliage ? viewN : safeNormalize(mix(viewN, skyN, vWorldNormal.y > 0.62 ? 0.62 : 0.24));
+    outNormalDepthId = fogMaskedNormalDepth(ledgeN, linDepth, vWorldPos, 0.0, fogMasks.x);
     outEmissive = vec4(cloud*(1.0-fogMasks.x),0.0);
     return;
   }
 
   vec4 noiseA = texture(uNoiseTex, vWorldPos.xz * 0.042);
   vec4 noiseB = texture(uNoiseTex, vWorldPos.xz * 0.145);
-  vec4 noiseC = texture(uNoiseTex, vWorldPos.xz * 0.52);
-  vec2 washUv = mat2(0.92,0.39,-0.39,0.92)*vWorldPos.xz;
-  vec2 detailUv = mat2(0.79,-0.61,0.61,0.79)*vWorldPos.xz;
-  vec4 wash = texture(uTerrainDetail, washUv*0.014 + (noiseA.rb-0.5)*0.016);
-  vec4 scatter = texture(uTerrainDetail,detailUv*0.043);
-  vec4 grit = texture(uTerrainDetail, washUv*0.119);
+  // Two region maps in one lookup, turned against the grid and nudged so the tiling never lines up.
+  vec2 regionUv = (mat2(0.92, 0.39, -0.39, 0.92) * vWorldPos.xz) / REGION_SPAN + (noiseA.rg - 0.5) * 0.010;
+  vec4 region = texture(uTerrainDetail, vec3(regionUv, INK_REGIONS));
+  float hollow = (region.r - 0.5) * REGION_REACH;
+  float deposit = (region.g - 0.5) * REGION_REACH;
   vec4 rootSample = texture(uRootTex, mapUv);
   vec4 infSample = texture(uInfluenceTex, mapUv);
 
@@ -167,82 +172,103 @@ void main() {
   // Crisp pre-baked world-space road SDF & corridor mask (1 world unit per texel, zero diagonal smearing)
   vec4 roadS = texture(uRoadTex, mapUv);
   float roadSdf = (roadS.r - 0.5) * 12.0;
-  float asphaltMask = smoothstep(-0.08, 0.08, roadSdf) * (1.0 - waterMask);
-  float curbLip = smoothstep(-0.26, -0.04, roadSdf) * (1.0 - smoothstep(0.02, 0.14, roadSdf)) * (1.0 - waterMask);
+  float roadPixel = max(inkPixel * 0.6, 0.03);
+  float asphaltMask = smoothstep(-roadPixel, roadPixel, roadSdf) * (1.0 - waterMask);
+  float curbLip = smoothstep(-roadPixel, roadPixel, roadSdf + 0.36)
+    * (1.0 - smoothstep(-roadPixel, roadPixel, roadSdf - 0.05)) * (1.0 - waterMask);
+  // Pen lines on both sides of the curb stone. The outer one swells where the ground is worn.
+  float curbInk = max(1.0 - smoothstep(0.03, 0.03 + roadPixel * 1.6, abs(roadSdf - 0.08)),
+    0.8 * (1.0 - smoothstep(0.05 * region.a, 0.05 * region.a + roadPixel * 1.6, abs(roadSdf + 0.39)))) * (1.0 - waterMask);
 
   // Detect urban pavement & real-time crater depth directly from crater/influence map + vertex data
   float cDepth = clamp(max(infSample.g, vFlags.z), 0.0, 1.0);
   float cHeat = infSample.b;
   float vLum = dot(vColor, vec3(0.2126, 0.7152, 0.0722));
   float craterDarken = min(clamp(vLum / 0.24, 0.34, 1.0), 1.0 - smoothstep(0.08, 0.72, cDepth) * 0.72);
-  float edgeErosion = (scatter.r-0.5)*0.18 + (scatter.b-0.5)*0.13;
-  float concreteMask = smoothstep(0.16,0.79,splatSoft.b + edgeErosion);
+  // Broken borders: a chewed line with long bites, never a soft gradient.
+  float edgeErosion = (noiseB.r - 0.5) * 0.15 + (region.a - 0.5) * 0.05;
+  float padEdge = splatSoft.b + edgeErosion - 0.46;
+  float padPixel = inkPixel * 0.16 + 0.012;
+  float concreteMask = smoothstep(-padPixel, padPixel, padEdge);
   float urbanSurfaceMask = max(asphaltMask, concreteMask);
   float isNatural = 1.0 - urbanSurfaceMask * 0.85;
 
-  // Natural soil + weathered urban concrete + marsh moss + dark asphalt blends
   float brushNoise = noiseA.r * 0.65 + noiseB.r * 0.35;
   float brushHigh = smoothstep(0.50, 0.70, brushNoise);
-  float brushLow = smoothstep(0.50, 0.70, 1.0 - brushNoise);
 
   bool isSolarpunk = uSolarpunkMode > 0.5;
-  vec3 marshCol = isSolarpunk ? vec3(0.275, 0.447, 0.333) : vec3(0.185, 0.335, 0.255);
-  vec3 mossTint = isSolarpunk ? vec3(0.369, 0.541, 0.361) : vec3(0.275, 0.455, 0.215);
-  vec3 concreteCol = (isSolarpunk
-    ? mix(vec3(0.784, 0.749, 0.659), vec3(0.847, 0.816, 0.737), noiseA.b * 0.6 + noiseB.b * 0.4)
-    : mix(vec3(0.325, 0.362, 0.405), vec3(0.395, 0.435, 0.480), noiseA.b * 0.6 + noiseB.b * 0.4)
-  ) * mix(0.42, 1.0, craterDarken);
-  vec3 asphaltCol = (isSolarpunk
-    ? mix(vec3(0.659, 0.616, 0.525), vec3(0.755, 0.715, 0.625), noiseB.g * 0.55 + noiseC.r * 0.45)
-    : mix(vec3(0.145, 0.158, 0.180), vec3(0.195, 0.210, 0.236), noiseB.g * 0.55 + noiseC.r * 0.45)
-  ) * mix(0.42, 1.0, craterDarken);
+  float sol = float(isSolarpunk);
+  vec3 marshCol = isSolarpunk ? vec3(0.275, 0.447, 0.333) : vec3(0.225, 0.385, 0.290);
+  vec3 mossTint = isSolarpunk ? vec3(0.369, 0.541, 0.361) : vec3(0.345, 0.530, 0.255);
+  float scorch = mix(0.42, 1.0, craterDarken);
+  vec3 concreteCol = (isSolarpunk ? vec3(0.735, 0.690, 0.585) : vec3(0.485, 0.505, 0.535)) * scorch;
+  vec3 asphaltCol = (isSolarpunk ? vec3(0.640, 0.590, 0.490) : vec3(0.205, 0.218, 0.248)) * scorch;
 
-  // Preserve vertex-baked cyberpunk urban pavement, natural terracotta dirt, and charred crater soot
-  vec3 landAlbedo = vColor * (0.94 + brushNoise * 0.12 + (noiseC.r - 0.5) * 0.10 * isNatural);
+  vec3 landAlbedo = gradeGround(vColor, sol);
   landAlbedo = mix(landAlbedo, marshCol * mix(0.45, 1.0, craterDarken), marshMask * 0.78);
   landAlbedo = mix(landAlbedo, mossTint * mix(0.45, 1.0, craterDarken), marshMask * brushHigh * 0.34);
 
-  landAlbedo = paintGround(landAlbedo,wash,scatter,grit,rootSample.b,marshMask,isNatural,craterDarken);
   // Regular ground encodes 3 + cover in UV.x and toxicity in flags.x.
   // Unplanned meshes keep their original 0..1 UV and their native palette.
-  if (vUv.x > 1.5 && urbanSurfaceMask < 0.99) {
-    float decay = max(vFlags.x, smoothstep(0.01, 0.44, seepMask));
-    float soilMask = smoothstep(0.77, 0.95, vWorldNormal.y) * (1.0 - urbanSurfaceMask);
-    vec3 growth = paintUnderstory(landAlbedo, wash, scatter, grit, vUv.x - 3.0, decay, marshMask);
-    landAlbedo = mix(landAlbedo, growth, soilMask * craterDarken * (1.0 - waterMask));
+  bool planned = vUv.x > 1.5;
+  float cover = planned ? vUv.x - 3.0 : -1.0;
+  float decay = planned ? max(vFlags.x, smoothstep(0.01, 0.44, seepMask)) : 0.0;
+  float growth = cover + max(deposit, 0.0) * 0.16 - max(hollow, 0.0) * 0.05 + (region.a - 0.5) * 0.30
+               + (noiseB.r - 0.5) * 0.42 + marshMask * 0.55 + (uGroundCover.w < 1.5 || uGroundCover.w == 5.0 ? -0.22 : 0.34);
+  float growthPixel = inkPixel * 0.10 + 0.015;
+  float turf = smoothstep(-growthPixel, growthPixel, growth) * smoothstep(0.80, 0.90, vWorldNormal.y);
+
+  // One close-up plate per pixel. The layer changes only where a hard border hides the seam.
+  bool paved = urbanSurfaceMask > 0.5;
+  bool grown = !paved && turf > 0.5;
+  float artLayer = paved ? INK_PAVEMENT : grown ? INK_TURF : INK_SOIL;
+  float artSpan = paved ? PAVEMENT_SPAN : grown ? TURF_SPAN : SOIL_SPAN;
+  vec4 art = textureGrad(uTerrainDetail, vec3(vWorldPos.xz / artSpan, artLayer), worldDx / artSpan, worldDy / artSpan);
+  float strokeAa = max(0.02, inkPixel * STROKE_SLOPE / artSpan * 0.55);
+
+  vec3 natural;
+  if (grown) {
+    natural = inkTurf(landAlbedo, region, art, hollow, deposit, smoothstep(0.16, 0.72, cover), decay, inkPixel, strokeAa);
+  } else {
+    natural = inkSoil(landAlbedo, region, art, hollow, deposit, inkPixel, strokeAa, max(marshMask, rootSample.b));
   }
+  // The turf ends in a drawn fringe.
+  float fringe = 1.0 - smoothstep(growthPixel * 0.6, growthPixel * 1.2 + 0.045 * region.a, abs(growth));
+  natural = mix(natural, natural * 0.45, fringe * 0.55 * float(planned));
+  landAlbedo = mix(landAlbedo, natural, craterDarken * (paved ? 0.0 : 1.0));
 
   // Positive alpha holds the littoral shelf, negative holds worn switchbacks.
   // Both fade across the road edge so neither can cut into an asphalt lane.
   float shelf = splatSoft.a * 2.0 - 1.0;
-  float shore = smoothstep(0.05,0.53,shelf+edgeErosion);
-  vec3 sand = mix(vec3(.48,.411,.303),vec3(.75,.66,.47),float(isSolarpunk));
-  vec3 bank = mix(landAlbedo,sand,0.55+0.21*wash.r);
-  bank *= (1.08+1.25*(scatter.b-.5)+0.75*(grit.b-.5))*(1.0-smoothstep(.29,.42,shelf+edgeErosion)*.46);
-  landAlbedo = mix(landAlbedo,bank,shore*craterDarken);
-  float pass = smoothstep(.10,.82,-shelf+edgeErosion);
-  vec3 worn = mix(landAlbedo,uGroundCover.rgb,.41) * vec3(1.32,1.24,1.1);
-  float grooves = fract(vWorldPos.y*5.2+0.4*wash.r);
-  float rut = (1.0-smoothstep(.03,.24,grooves))*smoothstep(.016,.1,1.0-vWorldNormal.y);
-  landAlbedo = mix(landAlbedo,worn*(1.0-.23*rut+.45*(grit.b-.5)),pass*craterDarken);
+  float shoreLine = shelf + edgeErosion - 0.30;
+  float shore = smoothstep(-0.03, 0.03, shoreLine);
+  vec3 sand = mix(vec3(0.62, 0.545, 0.405), vec3(0.75, 0.66, 0.47), sol);
+  vec3 bank = sand * (1.0 + (art.a - 0.5) * 0.8);
+  bank = mix(bank, bank * 0.72, smoothstep(0.0, 0.03, shoreLine - 0.22));
+  bank = paintRelief(bank, art.b, bank * 1.3);
+  bank = mix(bank, bank * 0.42, 1.0 - smoothstep(0.012, 0.040, abs(shoreLine)));
+  landAlbedo = mix(landAlbedo, bank, shore * craterDarken);
+  float pass = smoothstep(0.30, 0.36, -shelf + edgeErosion);
+  vec3 worn = mix(landAlbedo, uGroundCover.rgb, 0.41) * vec3(1.20, 1.14, 1.04);
+  float grooves = fract(vWorldPos.y * 5.2 + 0.4 * region.a);
+  float rut = (1.0 - smoothstep(0.03, 0.24, grooves)) * smoothstep(0.016, 0.1, 1.0 - vWorldNormal.y);
+  landAlbedo = mix(landAlbedo, worn * (1.0 - 0.34 * rut), pass * craterDarken);
 
   // Fault scarps use the same tilted block field that lifts the mesh.
-  // An uneven broken lip, a mineral vein and coarse scree on the low side.
-  float rise = smoothstep(.058,.202,length(vWorldNormal.xz));
-  float faultDistance = vUv.y + (wash.r-.5)*.89 + (scatter.r-.5)*.58 + (grit.b-.5)*.31;
-  float exposed = (1.0 - smoothstep(1.45,3.35,abs(faultDistance))) * rise
-     * (1.0 - max(urbanSurfaceMask, max(shore,pass))) * craterDarken;
-  if(exposed>.005) {
-    float layer = fract(vWorldPos.y*2.45+faultDistance*.32+wash.r*.41+grit.r*.21);
-    float split = (1.0-smoothstep(.035,.16,abs(faultDistance)));
-    float edge = smoothstep(.09,.15,faultDistance)*(1.0-smoothstep(.16,.39,faultDistance));
-    vec3 rock = mix(landAlbedo,vec3(.31,.277,.276),.47);
-    float fracture = 1.0 - smoothstep(.024,.153,layer);
-    rock *= .89+.14*step(.55,layer)-.28*fracture+.67*(scatter.g-.5);
-    rock *= 1.0 + (scatter.b-.5)*1.29*(1.0-smoothstep(-1.42,.13,faultDistance));
-    rock = mix(rock,uInkColor*1.23,split*.76);
-    rock += mix(vec3(.242,.176,.091),vec3(.66,.185,.042),float(uGroundCover.w==1.0)) * edge;
-    landAlbedo = mix(landAlbedo,rock,exposed);
+  // A broken inked lip, a mineral vein and coarse beds on the low side.
+  float rise = smoothstep(0.058, 0.202, length(vWorldNormal.xz));
+  float faultDistance = vUv.y + (region.a - 0.5) * 0.9 + (noiseB.r - 0.5) * 1.1;
+  float exposed = smoothstep(0.35, 0.55, (1.0 - smoothstep(1.45, 3.35, abs(faultDistance))) * rise)
+     * (1.0 - max(urbanSurfaceMask, max(shore, pass))) * craterDarken;
+  if (exposed > 0.005) {
+    float layer = fract(vWorldPos.y * 1.9 + faultDistance * 0.32 + region.a * 0.5);
+    float split = 1.0 - smoothstep(0.05, 0.05 + inkPixel + 0.10 * region.a, abs(faultDistance));
+    float edge = smoothstep(0.12, 0.16, faultDistance) * (1.0 - smoothstep(0.34, 0.40, faultDistance));
+    vec3 rock = mix(landAlbedo, vec3(0.42, 0.375, 0.36), 0.42) * (0.90 + 0.18 * step(0.55, layer));
+    rock = mix(rock, rock * 0.42, 1.0 - smoothstep(0.05, 0.09 + inkPixel, layer));
+    rock = mix(rock, uInkColor * 1.23, split * 0.82);
+    rock += mix(vec3(0.242, 0.176, 0.091), vec3(0.66, 0.185, 0.042), float(uGroundCover.w == 1.0)) * edge;
+    landAlbedo = mix(landAlbedo, rock, exposed);
   }
 
   // Subtle cliff strata on steeper rocky faces
@@ -251,18 +277,21 @@ void main() {
     vec3 sandstone = (isSolarpunk ? vec3(0.769, 0.678, 0.529) : vec3(0.75, 0.56, 0.40)) * mix(0.45, 1.0, craterDarken);
     landAlbedo = mix(landAlbedo, sandstone, ledgeMask * 0.42);
     float cliffWeight = smoothstep(0.84, 0.62, vWorldNormal.y);
-    float contourFrac = fract(vWorldPos.y * 1.25 + noiseA.r * 0.45);
+    float contourFrac = fract(vWorldPos.y * 1.25 + region.a * 0.45);
     float contourLine = 1.0 - smoothstep(0.04, 0.12, min(contourFrac, 1.0 - contourFrac));
     landAlbedo = mix(landAlbedo, uInkColor * 1.32, contourLine * cliffWeight * 0.54);
   }
 
   if (concreteMask > 0.001) {
-    vec3 pad = weatherPavement(concreteCol,wash,scatter,grit,float(isSolarpunk));
-    float seam = smoothstep(0.31,0.45,concreteMask)*(1.0-smoothstep(0.48,0.59,concreteMask));
-    float lip = smoothstep(0.47,0.61,concreteMask)*(1.0-smoothstep(0.63,0.72,concreteMask));
-    landAlbedo = mix(landAlbedo,pad,concreteMask*0.94);
-    landAlbedo *= 1.0+(lip*0.15-seam*0.25)*craterDarken;
+    vec3 pad = inkPavement(concreteCol, region, art, 1.0, strokeAa, sol);
+    // Broad worn hollows in a second flat tone, with a soft pen line where they start.
+    pad *= mix(vec3(1.0), vec3(0.90, 0.915, 0.95), smoothstep(-inkPixel, inkPixel, hollow) * (1.0 - sol * 0.6));
+    landAlbedo = mix(landAlbedo, pad, concreteMask);
   }
+  // The slab stands proud of the soil: ink where they meet, then a bright broken arris.
+  float padInk = 1.0 - smoothstep(padPixel * 0.6, padPixel * 1.4 + 0.022 * region.a, abs(padEdge + 0.008));
+  float padLip = smoothstep(0.035, 0.05, padEdge) * (1.0 - smoothstep(0.085, 0.10, padEdge));
+  landAlbedo *= 1.0 + (padLip * 0.14 - padInk * 0.62) * craterDarken * (1.0 - asphaltMask) * (1.0 - curbLip);
 
   // Clean architectural asphalt avenues with to-scale markings driven by exact SDF & single-axis corridors
   float gutterMask = 0.0;
@@ -290,25 +319,26 @@ void main() {
       float curbCrown = smoothstep(-0.22, -0.08, roadSdf) * (1.0 - smoothstep(0.00, 0.07, roadSdf));
       vec3 curbStone = mix(vec3(0.76, 0.72, 0.62), vec3(0.89, 0.86, 0.77), curbCrown * 0.72)
         * (1.0 - curbJoint * 0.14)
-        * mix(0.45, 1.0, craterDarken);
+        * scorch;
 
       vec3 centerInlay = vec3(0.86, 0.82, 0.72) * mix(0.45, 1.0, craterDarken);
       float centerStrip = smoothstep(0.14, 0.04, centerDist) * corridorMask * 0.42;
       float shoulderTrim = smoothstep(0.09, 0.02, abs(roadSdf - 0.28)) * asphaltMask * 0.38;
 
-      vec3 promenadeCol = weatherPavement(asphaltCol,scatter,wash,grit,1.0);
+      vec3 promenadeCol = inkPavement(asphaltCol, region, art, 1.0, strokeAa, 1.0);
       promenadeCol = mix(promenadeCol, centerInlay, clamp(centerStrip + shoulderTrim, 0.0, 0.55) * craterDarken);
 
 
       landAlbedo = mix(landAlbedo, promenadeCol, asphaltMask * 0.96);
-      landAlbedo = mix(landAlbedo, curbStone, curbLip * 0.88);
+      landAlbedo = mix(landAlbedo, curbStone, curbLip);
+      landAlbedo = mix(landAlbedo, landAlbedo * 0.62, curbInk * 0.7);
       gutterMask = 0.0;
       roadGlow = vec3(0.0);
     } else {
       // Subtle darker tire-wear tracks centered in each lane (~0.95u from centerline)
       float tireTrack = (1.0 - smoothstep(0.10, 0.34, abs(centerDist - 0.95))) * corridorMask;
       // Wet-gutter channel along inner curb edge (~0.0..0.48u inside asphalt boundary)
-      gutterMask = smoothstep(-0.02, 0.09, roadSdf) * (1.0 - smoothstep(0.28, 0.62, roadSdf)) * asphaltMask;
+      gutterMask = (1.0 - smoothstep(-roadPixel, roadPixel, roadSdf - 0.40 - 0.10 * region.a)) * asphaltMask;
 
       // Crisp, to-scale lane markings proportioned to street vehicles (~0.6u-0.75u car width)
       float dashPhase = fract(roadLong * 0.42);
@@ -318,7 +348,7 @@ void main() {
         * corridorMask;
 
       // Constant-width outer shoulder edge line inset cleanly inside curb (works around turns & intersections)
-      float shoulderLine = smoothstep(0.062, 0.018, abs(roadSdf - 0.32)) * asphaltMask;
+      float shoulderLine = (1.0 - smoothstep(0.035, 0.035 + roadPixel * 1.4, abs(roadSdf - 0.62))) * asphaltMask;
 
       // Approach-lane stop bar & perpendicular zebra crosswalk bars at grid crossings / junctions
       float crosswalkZone = smoothstep(0.10, 0.19, corridorRaw)
@@ -343,15 +373,18 @@ void main() {
       // Chamfered concrete curb trim: lighter bevel crown, darker gutter lip & expansion joints every 2u
       float curbJoint = 1.0 - smoothstep(0.02, 0.06, abs(fract(roadLong * 0.5) - 0.5));
       float curbCrown = smoothstep(-0.22, -0.08, roadSdf) * (1.0 - smoothstep(0.00, 0.07, roadSdf));
-      vec3 curbConcrete = mix(vec3(0.22, 0.25, 0.29), vec3(0.34, 0.38, 0.43), curbCrown * 0.68)
-        * (1.0 - curbJoint * 0.18)
-        * mix(0.45, 1.0, craterDarken);
+      vec3 curbConcrete = mix(vec3(0.40, 0.42, 0.45), vec3(0.60, 0.62, 0.64), curbCrown)
+        * (1.0 - curbJoint * 0.40)
+        * scorch;
 
-      float tarSeam = smoothstep(.07,.35,.5-wash.g)*asphaltMask*craterDarken;
-      float paintWear = (.58+scatter.r*.41) * (0.7+grit.b*.48);
-      vec3 roadPainted = asphaltCol * (0.93 + (wash.r-.5)*.20 + (grit.b-.5)*.32 + (scatter.b-.5)*.31
-        - tireTrack * 0.17 - tarSeam * 0.41 - gutterMask * 0.18);
-      roadPainted += vec3(.025,.021,.018)*smoothstep(.56,.61,scatter.r);
+      // Tar runs along the long contour strokes. Paint is chipped by the same cracks as the road.
+      float tar = penLine(region.b, 0.02, max(0.02, inkPixel * 0.21)) * craterDarken;
+      vec3 roadPainted = inkPavement(asphaltCol, region, art, 0.0, strokeAa, 0.0);
+      roadPainted *= 1.0 - tireTrack * 0.15 - gutterMask * 0.18;
+      roadPainted *= mix(1.0, 1.13, smoothstep(-inkPixel, inkPixel, deposit));
+      roadPainted = mix(roadPainted, asphaltCol * 0.52, tar * 0.85);
+      float paintWear = (0.74 + 0.26 * smoothstep(0.42, 0.50, noiseB.a * 0.6 + region.a * 0.4))
+        * (1.0 - 0.8 * penLine(art.r, 0.0, strokeAa));
       roadPainted = mix(roadPainted, roadAmber, centerDash * 0.76 * paintWear * craterDarken);
       roadPainted = mix(
         roadPainted,
@@ -360,7 +393,8 @@ void main() {
       );
 
       landAlbedo = mix(landAlbedo, roadPainted, asphaltMask * 0.97);
-      landAlbedo = mix(landAlbedo, curbConcrete, curbLip * 0.86);
+      landAlbedo = mix(landAlbedo, curbConcrete, curbLip);
+      landAlbedo = mix(landAlbedo, uInkColor * 1.1, curbInk * 0.78);
 
       // Subtle recessed avenue cat's-eye & sidewalk vent glow (zero intersection contour blobs)
       vec3 studGlowCol = mix(vec3(0.22, 0.86, 1.0), vec3(1.0, 0.68, 0.22), step(0.5, fract(roadLong * 0.05)));
@@ -371,7 +405,7 @@ void main() {
   // Damp muddy-moss bank collar before river water (warm limestone pebble shore on Solarpunk maps)
   vec3 shoreCol = isSolarpunk ? vec3(0.58, 0.59, 0.49) : vec3(0.18, 0.27, 0.20);
   landAlbedo = mix(landAlbedo, shoreCol, shoreWetMask * (isSolarpunk ? 0.38 : 0.52));
-  landAlbedo = clamp(landAlbedo * (1.0 + (brushHigh - brushLow) * 0.045), 0.0, 1.0);
+  landAlbedo = clamp(landAlbedo, 0.0, 1.0);
 
   // Map-space baked ground decals: parking bays, helipad H, hazard traces, stains, track ballast & wet apron hooks
   vec2 decalTexCoord = clamp(mapUv, 0.001, 0.999) * 384.0;
@@ -468,7 +502,7 @@ void main() {
 
       if (decalId >= 10) {
         vec2 edge = abs(sampleLocal - 0.5);
-        float wear = smoothstep(0.10, 0.54, scatter.r*0.6+grit.b*0.4+grit.g*0.25-0.16);
+        float wear = smoothstep(0.36, 0.50, noiseB.a * 0.55 + region.a * 0.45);
         float coat = dryMask * smoothstep(0.34,0.75,roadSdf) * (0.32+0.43*wear)
                    * (1.0-smoothstep(0.445,0.475,max(edge.x,edge.y)));
         vec3 chalk = isSolarpunk ? vec3(0.38,0.40,0.34) : vec3(0.82,0.80,0.69);
@@ -513,29 +547,31 @@ void main() {
       0.96
     );
     snowFinal = snowCover * (1.0 - snowTrack * 0.78);
-    vec3 snowCol = vec3(0.88, 0.93, 0.98) * (0.96 + noiseC.r * 0.07);
+    vec3 snowCol = mix(vec3(0.88, 0.93, 0.98), vec3(0.74, 0.82, 0.93), smoothstep(-inkPixel, inkPixel, hollow));
     vec3 trackSlate = vec3(0.42, 0.48, 0.56);
     landAlbedo = mix(landAlbedo, trackSlate, snowCover * snowTrack * 0.72);
     landAlbedo = mix(landAlbedo, snowCol, snowFinal);
   }
 
   // Organic world-space puddles on urban pavement/asphalt & permanent nocturnal gutter dampness
-  float pField = noiseA.b * 0.56 + noiseB.r * 0.44;
+  // Pools fill the same drawn hollows, so their banks are clean shapes that grow with the rain.
+  float pool = min(hollow, 1.6) + (noiseA.r - 0.5) * 5.0 + (noiseB.r - 0.5) * 1.2 - 0.9;
   float flatUrban = max(urbanSurfaceMask, decalWetPad)
     * smoothstep(0.92, 0.98, vWorldNormal.y)
     * (1.0 - snowFinal) * (1.0 - waterMask) * (1.0 - smoothstep(0.18, 0.85, cDepth));
-  float rainPuddle = uWeatherWetness > 0.005
-    ? smoothstep(0.56, 0.69, pField) * (0.50 + 0.50 * asphaltMask) * smoothstep(0.08, 0.68, uWeatherWetness)
-    : 0.0;
+  float rainPool = pool - 1.3 * (1.0 - clamp(uWeatherWetness * 1.4, 0.0, 1.0));
+  float rainPuddle = uWeatherWetness > 0.005 ? smoothstep(-inkPixel, inkPixel, rainPool) : 0.0;
   float nocturnalPuddle = isSolarpunk
     ? 0.0
-    : smoothstep(0.66, 0.78, pField) * (0.38 + 0.62 * gutterMask) * (0.28 + 0.72 * uWeatherNight);
+    : smoothstep(-inkPixel, inkPixel, pool - 1.5 + gutterMask) * (0.28 + 0.72 * uWeatherNight);
   float puddleMask = clamp(max(rainPuddle, nocturnalPuddle * 0.68) * flatUrban, 0.0, 1.0);
+  float puddleRim = rainPuddle * flatUrban * (1.0 - smoothstep(0.05 + 0.10 * region.a, 0.09 + 0.10 * region.a + inkPixel, rainPool));
   if (uWeatherWetness > 0.005) {
     float wetFactor = uWeatherWetness * (1.0 - snowFinal) * (1.0 - waterMask);
     landAlbedo *= mix(1.0, 0.87, wetFactor);
   }
-  landAlbedo *= mix(1.0, 0.78, puddleMask * 0.85);
+  landAlbedo *= mix(vec3(1.0), vec3(0.66, 0.70, 0.78), puddleMask * 0.85);
+  landAlbedo += vec3(0.16, 0.19, 0.22) * puddleRim;
 
   // Dramatic 3D blast crater shading: dark cavity AO, charred soot halo, radial rim fractures & hot slag core
   float pitAO = 0.0;
