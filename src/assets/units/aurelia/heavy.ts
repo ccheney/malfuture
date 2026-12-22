@@ -1,9 +1,11 @@
 import {
   bearing,
+  bone,
   canopy,
   fairing,
   foil,
   hoop,
+  hull,
   lathe,
   lens,
   MeshBuilder,
@@ -13,7 +15,9 @@ import {
   side,
   sides,
   spar,
+  thruster,
   wake,
+  yacht,
   type Craft,
   type Forge,
   type V,
@@ -29,135 +33,137 @@ function strut({ P, part }: Craft, s: number, rear = false, tall = false) {
     a = tall ? 0.342 : 0.262,
     k = tall ? 0.181 : 0.127;
   const leg = part((rear ? 'legRear' : 'leg') + side(s), [s * x, y, tall ? 0 : d * 0.456]);
-  spar(
+  const knee: V = [s * (a + 0.08), -y * 0.346, d * k];
+  bone(
     leg,
     [
-      [-y + 0.049, s * a, -d * 0.016, 0.117, 0.143],
-      [-y + 0.152, s * a, -d * 0.047, 0.169, 0.157],
-      [-y * 0.57, s * (a + 0.029), d * 0.056, 0.144, 0.152, P.pearl],
-      [-y * 0.346, s * (a + 0.069), d * k, 0.197, 0.196, P.gold],
-      [-y * 0.116, s * 0.147, d * 0.02, 0.164, 0.23, P.pearlBright],
-      [0.061, 0, 0, 0.151, 0.171],
+      [0, 0.06, 0, 0.1],
+      [s * 0.1, -y * 0.08, d * 0.01, 0.15],
+      [s * (a - 0.02), -y * 0.27, d * k * 0.86, 0.115, P.factionPanel],
+      [...knee, 0.09, P.gold],
     ],
+    6,
     P.navy
   );
-  spar(
+  bone(
     leg,
     [
-      [-y + 0.106, s * a, 0.028, 0.105, 0.076],
-      [-y * 0.581, s * (a + 0.032), d * 0.093, 0.125, 0.134],
-      [-y * 0.416, s * (a + 0.047), d * (k + 0.038), 0.17, 0.071, P.silverPearl],
+      [...knee, 0.085],
+      [s * (a + 0.06), -y * 0.47, d * k * 0.7, 0.124, P.gold],
+      [s * (a + 0.02), -y * 0.7, d * 0.03, 0.112, P.pearlBright],
+      [s * a, -y + 0.11, -d * 0.02, 0.075, P.navy],
+      [s * a, -y + 0.06, -d * 0.01, 0.09, P.navy],
     ],
-    P.factionPanel
+    6,
+    P.navy
   );
-  fairing(
+  hull(
     leg,
     s * a,
     [
-      [-0.183, 0.068, -y, -y + 0.056],
-      [-0.071, 0.119, -y, -y + 0.123],
-      [0.074, 0.132, -y, -y + 0.113],
-      [0.2, 0.061, -y, -y + 0.038],
+      [-0.21, 0.07, -y, -y + 0.03, -y + 0.06, -y + 0.07],
+      [-0.07, 0.135, -y, -y + 0.05, -y + 0.12, -y + 0.15],
+      [0.08, 0.145, -y, -y + 0.05, -y + 0.11, -y + 0.14],
+      [0.24, 0.07, -y, -y + 0.02, -y + 0.045, -y + 0.05],
     ],
-    P.pearl,
-    P.silverPearl,
-    P.navyDeep,
-    P.gold
+    { deck: P.pearlBright, shoulder: P.gold, side: P.pearl, keel: P.navyDeep },
+    0.6
   );
-  leg.addPrism(s * (a + 0.085), -y * 0.346, d * k, 7, 0.114, 0.114, 0.164, { ...P.factionGold, axis: 'x' });
-  leg.addPrism(s * (a + 0.167), -y * 0.346, d * k, 6, 0.061, 0.061, 0.033, { ...P.navy, axis: 'x' });
+  leg.addPrism(knee[0], knee[1], knee[2], 8, 0.128, 0.128, 0.2, { ...P.gold, axis: 'x' });
+  leg.addPrism(knee[0] + s * 0.095, knee[1], knee[2], 8, 0.08, 0.08, 0.05, { ...P.navy, axis: 'x' });
 }
 
 function archon(make: Forge) {
   const rig = make('siege', 0.94),
     { P, body, part, finish } = rig;
-  fairing(
+  hull(
     body,
     0,
     [
-      [-0.712, 0.243, 0.333, 0.606],
-      [-0.462, 0.45, 0.313, 0.717],
-      [0.254, 0.437, 0.299, 0.675],
-      [0.681, 0.297, 0.442, 0.631],
+      [-0.72, 0.25, 0.34, 0.42, 0.56, 0.61],
+      [-0.44, 0.46, 0.31, 0.42, 0.66, 0.72],
+      [0.26, 0.44, 0.3, 0.42, 0.64, 0.7],
+      [0.72, 0.26, 0.44, 0.49, 0.58, 0.61],
     ],
-    P.pearl,
-    P.silverPearl,
-    P.navy,
-    P.factionGold
+    yacht(P, P.factionPanel),
+    0.62
   );
-  canopy(body, P, 0, 0.519, 0.367, 0.702, 0.234, 0.157);
+  canopy(body, P, 0, 0.59, 0.24, 0.78, 0.24, 0.18);
   for (const s of sides) {
     strut(rig, s);
     strut(rig, s, true);
-    fairing(
-      body,
-      s * 0.36,
-      [
-        [-0.64, 0.104, 0.428, 0.616],
-        [-0.357, 0.182, 0.409, 0.713],
-        [0.327, 0.143, 0.401, 0.706],
-        [0.633, 0.123, 0.442, 0.598],
-      ],
-      P.factionPanel,
-      P.pearl,
-      P.navy,
-      P.gold
-    );
+    thruster(body, P, [s * 0.24, 0.5, -0.68], 0.12, 0.26, P.navySlate, 8);
   }
   bearing(body, P, 0.758, 0.384, -0.101);
   const turret = part('turret', [0, 0.749, -0.101]);
-  shell(turret, 0, -0.183, 0.115, [
-    [-0.048, 0.679, 0.885],
-    [0.144, 0.776, 0.931, P.navy],
-    [0.211, 0.715, 0.869, P.factionGold],
-    [0.261, 0.575, 0.796, P.pearlBright],
+  shell(turret, 0, -0.14, 0.16, [
+    [-0.048, 0.7, 0.84],
+    [0.05, 0.8, 0.94, P.navy],
+    [0.09, 0.8, 0.94, P.gold],
+    [0.12, 0.7, 0.84, P.pearl],
   ]);
+  // Two tall cheeks cradle the gun and leave its breech exposed between them.
   for (const s of sides) {
-    fairing(
+    hull(
       turret,
-      s * 0.261,
+      s * 0.31,
       [
-        [-0.627, 0.094, 0.043, 0.279],
-        [-0.315, 0.126, 0.048, 0.402],
-        [0.121, 0.125, 0.051, 0.331],
-        [0.386, 0.054, 0.023, 0.131],
+        [-0.62, 0.06, 0.08, 0.14, 0.24, 0.27],
+        [-0.34, 0.125, 0.08, 0.16, 0.4, 0.46],
+        [0.1, 0.13, 0.08, 0.15, 0.34, 0.4],
+        [0.42, 0.05, 0.03, 0.07, 0.13, 0.15, -s * 0.02],
       ],
-      P.factionPanel,
-      P.pearl,
-      P.navy,
-      P.gold
+      yacht(P, P.factionPanel, P.pearlBright),
+      0.56
     );
-    turret.addPrism(s * 0.298, 0.181, 0.086, 8, 0.127, 0.127, 0.203, { ...P.gold, axis: 'x' });
-    turret.addPrism(s * 0.404, 0.181, 0.086, 6, 0.082, 0.082, 0.037, { ...P.solarisSoft, axis: 'x' });
+    turret.addPrism(s * 0.4, 0.2, 0.05, 8, 0.13, 0.13, 0.12, { ...P.gold, axis: 'x' });
+    turret.addPrism(s * 0.455, 0.2, 0.05, 8, 0.078, 0.078, 0.05, { ...P.solarisGlow, axis: 'x' });
   }
   // A permanent upward rake makes the artillery silhouette unambiguous even
   // while idle. Recoil and elevation are relative to the trunnion.
   const barrel = part('barrel', [0, 0.183, 0.09], 'turret'),
     tube = new MeshBuilder();
-  lens(tube, 0, 0, 8, [
-    [-0.303, 0.178],
-    [0.166, 0.184, P.navySlate],
-    [0.273, 0.153, P.gold],
-    [0.413, 0.117, P.solarisSoft],
-    [0.811, 0.125, P.navy],
-    [0.917, 0.172, P.gold],
-    [1.127, 0.169, P.factionPanel],
-    [1.153, 0.158, P.goldDeep],
-    [1.153, 0.11, P.gold],
-    [1.051, 0.102, P.navyDeep],
+  lens(tube, 0, 0, 10, [
+    [-0.5, 0.02],
+    [-0.48, 0.12, P.gold],
+    [-0.38, 0.17, P.goldDeep],
+    [-0.36, 0.2, P.navy],
+    [0.1, 0.2, P.navy],
+    [0.11, 0.222, P.gold],
+    [0.2, 0.222, P.gold],
+    [0.21, 0.15, P.goldDeep],
+    [0.82, 0.13, P.pearlBright],
+    [0.84, 0.2, P.gold],
+    [0.91, 0.212, P.gold],
+    [1.17, 0.212, P.factionPanel],
+    [1.24, 0.212, P.gold],
+    [1.24, 0.146, P.goldDeep],
+    [1.08, 0.12, P.navyDeep],
+    [1.085, 0.116, P.solarisGlow],
   ]);
+  for (const s of sides)
+    bone(
+      tube,
+      [
+        [s * 0.16, -0.05, 0.12, 0.05],
+        [s * 0.155, -0.05, 0.52, 0.05, P.goldDeep],
+        [s * 0.15, -0.05, 0.54, 0.032, P.gold],
+        [s * 0.14, -0.05, 0.86, 0.032, P.silverPearl],
+      ],
+      6,
+      P.goldDeep
+    );
   fairing(
     tube,
     0,
     [
-      [0.21, 0.081, 0.047, 0.156],
-      [0.547, 0.151, 0.014, 0.187],
-      [0.864, 0.114, 0.045, 0.139],
+      [0.2, 0.12, 0.05, 0.19],
+      [0.34, 0.15, 0.04, 0.215],
+      [0.72, 0.1, 0.05, 0.165],
     ],
-    P.pearl,
-    P.factionPanel,
-    P.navy,
-    P.gold
+    P.pearlBright,
+    P.navySlate,
+    P.navy
   );
   barrel.merge(tube, 0, 0, 0, -0.33);
   return finish();
@@ -180,49 +186,48 @@ function arbitrator(make: Forge) {
     P.navyDeep
   );
   for (const s of sides) strut(rig, s, false, true);
-  bearing(body, P, 0.791, 0.299);
+  bearing(body, P, 0.791, 0.32);
   const turret = part('turret', [0, 0.79, 0]);
-  fairing(
+  hull(
     turret,
     0,
     [
-      [-0.434, 0.149, -0.009, 0.221],
-      [-0.214, 0.345, -0.046, 0.357],
-      [0.134, 0.332, -0.038, 0.306],
-      [0.327, 0.211, 0.06, 0.205],
+      [-0.45, 0.17, 0, 0.06, 0.18, 0.22],
+      [-0.2, 0.37, -0.05, 0.05, 0.27, 0.33],
+      [0.14, 0.36, -0.04, 0.05, 0.24, 0.3],
+      [0.36, 0.22, 0.05, 0.1, 0.17, 0.2],
     ],
-    P.factionPanel,
-    P.silverPearl,
-    P.navy,
-    P.gold
+    yacht(P, P.factionPanel),
+    0.62
   );
+  // A golden tuning fork cups the discharge sphere well clear of the crew.
   for (const s of sides) {
-    // High sweeping prongs isolate the field from the crew compartment.
     spar(
       turret,
       [
-        [-0.061, s * 0.243, 0.004, 0.129, 0.313],
-        [0.212, s * 0.399, -0.017, 0.168, 0.314],
-        [0.478, s * 0.372, -0.034, 0.129, 0.171, P.factionPanel],
-        [0.639, s * 0.285, -0.062, 0.067, 0.117, P.gold],
+        [-0.04, s * 0.27, -0.03, 0.15, 0.34],
+        [0.2, s * 0.43, -0.04, 0.17, 0.33],
+        [0.44, s * 0.43, -0.05, 0.12, 0.22, P.pearlBright],
+        [0.47, s * 0.425, -0.05, 0.125, 0.22, P.gold],
+        [0.72, s * 0.31, -0.06, 0.06, 0.11, P.gold],
       ],
-      P.pearl,
-      P.gold
+      P.pearlBright
     );
-    turret.addBox(s * 0.417, 0.221, 0.144, 0.085, 0.094, 0.069, P.solarisGlow);
+    turret.addBox(s * 0.44, 0.24, 0.14, 0.11, 0.1, 0.05, P.solarisGlow);
   }
   const core = part('core', [0, 0.428, -0.059], 'turret');
-  lathe(core, 0, 0, 8, [
-    [-0.206, 0.014],
-    [-0.089, 0.121, P.solarisSoft],
-    [0.032, 0.153, P.solarisGlow],
-    [0.146, 0.08, P.solarisSoft],
-    [0.209, 0.017, P.solarisGlow],
+  lathe(core, 0, 0, 10, [
+    [-0.17, 0.05],
+    [-0.13, 0.13, P.gold],
+    [-0.06, 0.19, P.solarisSoft],
+    [0.05, 0.198, P.solarisGlow],
+    [0.14, 0.14, P.solarisGlow],
+    [0.2, 0.045, P.solarisSoft],
   ]);
   const ring = part('ring', [0, 0.501, -0.064], 'turret');
-  hoop(ring, 0.258, 0.041, 0.034, P.gold, 0, 0, 12);
+  hoop(ring, 0.288, 0.04, 0.045, P.gold, 0, 0, 14);
   const clip = new MeshBuilder();
-  clip.addBox(0.238, 0, 0, 0.077, 0.079, 0.113, P.factionPanel);
+  clip.addBox(0.27, 0, 0, 0.08, 0.1, 0.12, P.navy);
   radial(ring, clip, 3);
   const barrel = part('barrel', [0, 0.162, 0.216], 'turret');
   lens(barrel, 0, 0, 8, [
@@ -260,22 +265,22 @@ function praetor(make: Forge) {
     return [Math.sin(a) * r, y, Math.cos(a) * r];
   };
   const profile: [number, number][] = [
-    [0.451, 0.146],
+    [0.436, 0.15],
     [0.487, 0.238],
-    [0.806, 0.238],
-    [0.84, 0.196],
-    [0.836, 0.116],
+    [0.756, 0.238],
+    [0.85, 0.176],
+    [0.846, 0.116],
     [0.732, 0.028],
     [0.483, 0.058],
   ];
-  const panels = [P.gold, P.pearlBright, P.factionGold, P.navy, P.solarisSoft, P.navyDeep, P.factionPanel];
+  const panels = [P.gold, P.pearlBright, P.factionPanel, P.gold, P.solarisSoft, P.navyDeep, P.navy];
   const section = (i: number) => profile.map(([r, y]) => point(i, r, y));
   let a = section(0);
   for (let i = 1; i <= 8; i++) {
     const b = section(i);
     for (let j = 0; j < panels.length; j++) {
       const k = (j + 1) % panels.length;
-      deck.addQuad(a[j], a[k], b[k], b[j], j === 1 && (i === 2 || i === 7) ? P.factionPanel : panels[j]);
+      deck.addQuad(a[j], a[k], b[k], b[j], j === 1 && i > 2 && i < 7 ? P.navySlate : panels[j]);
     }
     a = b;
   }
@@ -286,21 +291,18 @@ function praetor(make: Forge) {
   }
   deck.addBox(0, 0.127, 0.331, 0.117, 0.101, 0.408, P.gold);
   deck.addBox(0, 0.181, 0.332, 0.067, 0.015, 0.319, P.conduit);
-  lathe(deck, 0, 0.645, 12, [
-    [0.22, 0.175],
-    [0.262, 0.164, P.navy],
-    [0.286, 0.138, P.gold],
-    [0.286, 0.102, P.factionGold],
-    [0.259, 0.092, P.navyDeep],
-    [0.262, 0.033, P.navy],
-    [0.268, 0.03, P.indicator],
+  // Each cradle offers a raised landing ring over a dark, recessed deck.
+  lathe(deck, 0, 0.62, 12, [
+    [0.22, 0.17],
+    [0.28, 0.16, P.pearlBright],
+    [0.294, 0.142, P.gold],
+    [0.294, 0.11, P.gold],
+    [0.25, 0.1, P.goldDeep],
+    [0.252, 0.05, P.navyDeep],
+    [0.256, 0.046, P.solarisGlow],
   ]);
-  // Gold seams follow the panel lines and break up the white arc at icon scale.
-  for (const i of [2, 6]) {
-    const seam = point(i, 0.642, 0.243);
-    deck.addBox(...seam, 0.027, 0.014, 0.289, { ...P.gold, rot: [0, (i - 4) * 0.23, 0] });
-    deck.addBox(...point(i, 0.749, 0.254), 0.055, 0.014, 0.043, P.navy);
-  }
+  for (const i of [2, 6])
+    deck.addBox(...point(i, 0.62, 0.243), 0.034, 0.022, 0.25, { ...P.gold, rot: [0, (i - 4) * 0.23, 0] });
   radial(body, deck, 3);
   lathe(body, 0, 0, 12, [
     [-0.015, 0.136],
@@ -334,36 +336,32 @@ function praetor(make: Forge) {
 function sovereign(make: Forge) {
   const rig = make('leviathan', 1.28),
     { P, body, part, finish } = rig;
-  fairing(
+  hull(
     body,
     0,
     [
-      [-1.21, 0.487, 0.293, 0.521],
-      [-0.793, 0.816, 0.147, 0.603],
-      [0.229, 0.79, 0.133, 0.683],
-      [0.961, 0.537, 0.172, 0.561],
-      [1.277, 0.247, 0.273, 0.444],
+      [-1.21, 0.5, 0.29, 0.38, 0.49, 0.54],
+      [-0.79, 0.82, 0.15, 0.34, 0.56, 0.62],
+      [0.23, 0.79, 0.14, 0.34, 0.6, 0.67],
+      [0.96, 0.54, 0.18, 0.33, 0.51, 0.56],
+      [1.3, 0.2, 0.29, 0.35, 0.41, 0.43],
     ],
-    P.factionPanel,
-    P.silverPearl,
-    P.navy,
-    P.gold
+    yacht(P, P.navySlate),
+    0.74
   );
-  fairing(
+  hull(
     body,
     0,
     [
-      [0.253, 0.392, 0.366, 0.686],
-      [0.748, 0.451, 0.328, 0.697],
-      [1.019, 0.297, 0.281, 0.599],
-      [1.69, 0.077, 0.301, 0.426],
+      [0.25, 0.4, 0.4, 0.5, 0.64, 0.69],
+      [0.75, 0.46, 0.36, 0.46, 0.64, 0.69],
+      [1.1, 0.3, 0.32, 0.4, 0.53, 0.57],
+      [1.7, 0.03, 0.36, 0.39, 0.41, 0.42],
     ],
-    P.pearlBright,
-    P.factionPanel,
-    P.navy,
-    P.factionGold
+    yacht(P, P.factionPanel, P.pearlBright),
+    0.64
   );
-  canopy(body, P, 0, 0.597, 0.52, 1.088, 0.289, 0.146);
+  canopy(body, P, 0, 0.62, 0.5, 1.2, 0.27, 0.21);
   for (const s of sides) {
     const x = s * 0.759;
     fairing(
@@ -380,40 +378,22 @@ function sovereign(make: Forge) {
       P.solarisSoft,
       P.navyDeep
     );
-    fairing(
+    hull(
       body,
       x,
       [
-        [-1.132, 0.198, 0.319, 0.62],
-        [-0.917, 0.253, 0.306, 0.724],
-        [-0.118, 0.269, 0.271, 0.613],
-        [0.228, 0.164, 0.308, 0.518],
+        [-1.08, 0.18, 0.31, 0.42, 0.56, 0.6],
+        [-0.85, 0.26, 0.28, 0.4, 0.66, 0.72],
+        [0.1, 0.25, 0.27, 0.38, 0.57, 0.63],
+        [0.6, 0.23, 0.27, 0.37, 0.54, 0.6, -s * 0.03],
+        [1.02, 0.15, 0.29, 0.36, 0.46, 0.5, -s * 0.13],
+        [1.42, 0.02, 0.36, 0.38, 0.395, 0.4, -s * 0.42],
       ],
-      P.factionPanel,
-      P.pearl,
-      P.navy,
-      P.gold
+      yacht(P, P.pearlBright, P.pearl),
+      0.62
     );
-    fairing(
-      body,
-      x,
-      [
-        [0.155, 0.168, 0.321, 0.579],
-        [0.537, 0.254, 0.263, 0.669],
-        [0.976, 0.176, 0.289, 0.581, -s * 0.064],
-        [1.404, 0.063, 0.348, 0.427, -s * 0.421],
-      ],
-      P.pearl,
-      P.silverPearl,
-      P.navy,
-      P.factionGold
-    );
-    for (let i = 0; i < 4; i++) {
-      body.addBox(x, 0.666 + 0.016 * i, -0.519 - i * 0.117, 0.272, 0.035, 0.047, {
-        ...P.navySlate,
-        rot: [0.127, 0, 0],
-      });
-    }
+    thruster(body, P, [x, 0.5, -1.08], 0.23, 0.44, P.factionPanel, 12);
+    for (let i = 0; i < 3; i++) body.addBox(x, 0.7, -0.44 - i * 0.12, 0.26, 0.05, 0.06, P.navy);
     foil(
       body,
       s,
@@ -440,15 +420,18 @@ function sovereign(make: Forge) {
       P.solarisGlow
     );
   }
-  wake(rig, 0.757, 0.461, -1.127, 0.157, 0.267);
+  wake(rig, 0.759, 0.5, -1.13, 0.14, 0.27);
   rudders(rig, 0.874, 0.657, -0.847, 0.307, 0.346, 0.214);
 
   shell(body, 0, -0.051, 0.21, [
     [0.521, 1.222, 1.62],
-    [0.832, 1.13, 1.37, P.pearl],
-    [0.873, 1.163, 1.397, P.gold],
-    [0.956, 1.077, 1.27, P.navy],
-    [1.036, 0.908, 1.18, P.factionPanel],
+    [0.76, 1.13, 1.4, P.pearlBright],
+    [0.8, 1.17, 1.44, P.gold],
+    [0.84, 1.1, 1.36, P.gold],
+    [0.84, 0.98, 1.24, P.navy],
+    [0.98, 0.94, 1.18, P.solarisSoft],
+    [1.0, 1.0, 1.24, P.gold],
+    [1.05, 0.92, 1.14, P.factionPanel],
   ]);
   lathe(body, 0, 0, 12, [
     [1.021, 0.521],
@@ -464,7 +447,7 @@ function sovereign(make: Forge) {
     [
       [0.859, 0, 0.478, 0.339, 0.219],
       [1.291, 0, 0.688, 0.237, 0.167],
-      [1.794, 0, 0.618, 0.146, 0.107, P.pearl],
+      [1.794, 0, 0.618, 0.146, 0.107, P.pearlBright],
       [2.242, 0, 0.516, 0.117, 0.087, P.gold],
       [2.426, 0, 0.359, 0.092, 0.057, P.gold],
     ],
