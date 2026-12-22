@@ -186,16 +186,8 @@ export function buildGlassboneEconomy(ctx: BuildingBuilderContext, p: GlassboneP
       2,
       0.6
     );
-    shield.addPipe(
-      [
-        [-0.52, 4.3, 1.36],
-        [0, 4.72, 1.36],
-        [0.52, 4.3, 1.36],
-      ],
-      0.09,
-      4,
-      p.gold
-    );
+    // A gold clasp wraps each shield.
+    shield.addBeveledBox(0, 4.3, 1.14, 1.16, 0.3, 0.64, 0.08, p.gold);
     rib(
       shield,
       [
