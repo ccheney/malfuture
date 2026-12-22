@@ -11,6 +11,49 @@ export const sides = [-1, 1];
 export const TAU = Math.PI * 2;
 const floor = NATIVE_PAD_H;
 type Section = [height: number, radius: number, finish: MaterialDef];
+export type Point = [number, number];
+/** One finish for a whole edge band, or one for each edge of the outline in order. */
+type Edging = MaterialDef | MaterialDef[];
+
+// Move every corner of a counter-clockwise outline inwards by the same distance.
+function inset(outline: Point[], d: number): Point[] {
+  const n = outline.length;
+  return outline.map((p, i) => {
+    const a = outline[(i + n - 1) % n],
+      b = outline[(i + 1) % n];
+    const s = Math.hypot(p[0] - a[0], p[1] - a[1]),
+      t = Math.hypot(b[0] - p[0], b[1] - p[1]);
+    const u = [(a[1] - p[1]) / s, (p[0] - a[0]) / s],
+      v = [(p[1] - b[1]) / t, (b[0] - p[0]) / t];
+    const k = d / (1 + u[0] * v[0] + u[1] * v[1]);
+    return [p[0] + (u[0] + v[0]) * k, p[1] + (u[1] + v[1]) * k];
+  });
+}
+
+// Clip ears so notched outlines close without overlapping faces.
+function triangulate(o: Point[]): [number, number, number][] {
+  const turn = (a: number, b: number, c: number) =>
+    (o[b][0] - o[a][0]) * (o[c][1] - o[a][1]) - (o[b][1] - o[a][1]) * (o[c][0] - o[a][0]);
+  const left = o.map((_, i) => i),
+    out: [number, number, number][] = [];
+  while (left.length > 2) {
+    const m = left.length;
+    const at = left.findIndex((b, i) => {
+      const a = left[(i + m - 1) % m],
+        c = left[(i + 1) % m];
+      return (
+        turn(a, b, c) > 1e-9 &&
+        !left.some(
+          (q) => q !== a && q !== b && q !== c && turn(a, b, q) >= 0 && turn(b, c, q) >= 0 && turn(c, a, q) >= 0
+        )
+      );
+    });
+    const i = Math.max(0, at);
+    out.push([left[(i + m - 1) % m], left[i], left[(i + 1) % m]]);
+    left.splice(i, 1);
+  }
+  return out;
+}
 
 export class Foundry extends MeshBuilder {
   readonly p: IronbloomPalette;
@@ -55,6 +98,78 @@ export class Foundry extends MeshBuilder {
       this.addQuad(base[i], top[i], top[j], base[j], mat);
     }
     for (let i = 2; i < 8; i++) this.addTriangle(top[0], top[i], top[i - 1], null, null, null, roof);
+  }
+
+  // Extrude an outline from depth `lo` to `hi`. A cut chamfers that end. A null face stays open.
+  protected slab(
+    outline: Point[],
+    [lo, hi]: Point,
+    [cutLo, cutHi]: Point,
+    at: (u: number, v: number, w: number) => Vec3Tuple,
+    edge: Edging,
+    back: MaterialDef | null,
+    front: MaterialDef | null
+  ) {
+    const n = outline.length;
+    let area = 0;
+    for (let i = 0; i < n; i++) {
+      const a = outline[i],
+        b = outline[(i + 1) % n];
+      area += a[0] * b[1] - b[0] * a[1];
+    }
+    const shape = area < 0 ? [...outline].reverse() : outline;
+    const finish = (i: number) => (Array.isArray(edge) ? edge[area < 0 ? (2 * n - 2 - i) % n : i] : edge);
+    const levels: [number, Point[]][] = [];
+    if (cutLo) levels.push([lo, inset(shape, cutLo)]);
+    levels.push([lo + cutLo, shape], [hi - cutHi, shape]);
+    if (cutHi) levels.push([hi, inset(shape, cutHi)]);
+    for (let k = 1; k < levels.length; k++) {
+      const [w0, a] = levels[k - 1],
+        [w1, b] = levels[k];
+      for (let i = 0; i < n; i++) {
+        const j = (i + 1) % n;
+        this.addQuad(
+          at(...a[i], w0),
+          at(...a[j], w0),
+          at(...b[j], w1),
+          at(...b[i], w1),
+          finish(i),
+          at(shape[j][1] - shape[i][1], shape[i][0] - shape[j][0], 0)
+        );
+      }
+    }
+    for (const [mat, [w, ring], side] of [
+      [back, levels[0], -1],
+      [front, levels[levels.length - 1], 1],
+    ] as const) {
+      if (!mat) continue;
+      for (const [a, b, c] of triangulate(ring))
+        this.addTriangle(
+          at(...ring[a], w),
+          at(...ring[b], w),
+          at(...ring[c], w),
+          null,
+          null,
+          null,
+          mat,
+          at(0, 0, side)
+        );
+    }
+  }
+
+  // Armour plate cut to a plan outline of [x, z] corners. The unseen underside stays open.
+  plan(y: number, h: number, outline: Point[], edge: Edging, top: MaterialDef, cut = 0) {
+    this.slab(outline, [y, y + h], [0, cut], (u, v, w) => [u, w, v], edge, null, top);
+  }
+
+  // Side silhouette of [z, y] corners carried across X.
+  profile(x0: number, x1: number, outline: Point[], edge: Edging, face: MaterialDef, cut = 0) {
+    this.slab(outline, [Math.min(x0, x1), Math.max(x0, x1)], [cut, cut], (u, v, w) => [w, v, u], edge, face, face);
+  }
+
+  // Front silhouette of [x, y] corners carried along Z.
+  section(z0: number, z1: number, outline: Point[], edge: Edging, face: MaterialDef, cut = 0) {
+    this.slab(outline, [z0, z1], [0, cut], (u, v, w) => [u, v, w], edge, face, face);
   }
 
   // Revolve a single connected profile, including overhangs and recessed
@@ -178,34 +293,181 @@ export class Foundry extends MeshBuilder {
     );
     this.addPrism(x, 0.27, z, 6, 0.145, 0.18, 0.14, p.steel);
   }
-  // Heavy structural collar, tapered flue, two expansion joints and a dark bore.
-  chimney(x: number, y: number, z: number, r: number, h: number, lip = this.p.rust) {
-    const p = this.p;
-    this.shell(x, y - 0.02, z, r * 2.8, 0.2, r * 2.8, p.steel, 0.09, 0.09, p.plate);
-    this.turn(x, y, z, 8, [
-      [0.17, r * 1.12, p.iron],
-      [0.28, r * 1.04, p.steel],
-      [h * 0.4, r * 0.92, p.plate],
-      [h * 0.4 + 0.072, r * 1.03, p.steel],
-      [h * 0.4 + 0.108, r * 0.92, p.rim],
-      [h * 0.69, r * 0.82, p.plate],
-      [h * 0.69 + 0.062, r * 0.93, p.steel],
-      [h * 0.69 + 0.09, r * 0.82, p.rim],
-      [h - Math.min(0.31, h * 0.175), r * 0.73, p.plate],
-      [h - 0.06, r * 0.76, lip],
-      [h, r * 0.8, p.seam],
-      [h, r * 0.58, p.rim],
-      [h - 0.12, r * 0.52, p.seam],
-      [h - 0.12, 0, p.black],
+  // Bolted foot, tapered flue with one brass band, and a broad lacquered crown round a lit bore.
+  chimney(x: number, y: number, z: number, r: number, h: number, lip = this.p.red) {
+    const p = this.p,
+      crown = h - Math.min(0.62, h * 0.27),
+      band = 0.3 + (crown - 0.3) * 0.5;
+    this.turn(x, y - 0.02, z, r > 0.36 ? 10 : 8, [
+      [0, r * 1.4, p.steel],
+      [0.16, r * 1.36, p.gold],
+      [0.32, r, p.steel],
+      [band, r * 0.88, p.plate],
+      [band + 0.03, r, p.seam],
+      [band + 0.15, r, p.brass],
+      [band + 0.18, r * 0.86, p.seam],
+      [crown, r * 0.78, p.plate],
+      [crown + 0.07, r * 1.04, p.seam],
+      [h - 0.1, r * 1.08, lip],
+      [h + 0.02, r * 1.02, p.chalk],
+      [h + 0.02, r * 0.76, p.chalk],
+      [h - 0.14, r * 0.64, p.lava],
+      [h - 0.14, 0, p.black],
     ]);
   }
-  // Roll-formed blast shelter, with a separate sloped shoulder and flush roof.
-  hall(x: number, y: number, z: number, w: number, h: number, d: number, mat = this.p.iron, bevel = 0.32) {
-    const p = this.p;
-    this.shell(x, y, z, w, h - bevel, d, mat, 0.15);
-    this.shell(x, y + h - bevel, z, w, bevel, d, p.plate, 0.15, bevel, p.iron);
-    for (const s of sides) {
-      this.addBox(x + s * (w * 0.5 - bevel - 0.07), y + h + 0.017, z, 0.11, 0.04, d - 2 * bevel - 0.14, p.steel);
+  // Stacked courses of one shorn-cornered plan. Each finish coats the wall up to its height,
+  // and `grow` pushes that course out past the nominal footprint.
+  courses(
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    d: number,
+    cut: number,
+    levels: [height: number, grow: number, finish: MaterialDef][],
+    roof: MaterialDef
+  ) {
+    const ring = ([h, grow]: [number, number, MaterialDef]): Vec3Tuple[] => {
+      const a = Math.max(0.02, w / 2 + grow),
+        b = Math.max(0.02, d / 2 + grow),
+        c = Math.min(cut, a * 0.85, b * 0.85);
+      return [
+        [x + a, y + h, z - b + c],
+        [x + a, y + h, z + b - c],
+        [x + a - c, y + h, z + b],
+        [x - a + c, y + h, z + b],
+        [x - a, y + h, z + b - c],
+        [x - a, y + h, z - b + c],
+        [x - a + c, y + h, z - b],
+        [x + a - c, y + h, z - b],
+      ];
+    };
+    let low = ring(levels[0]);
+    for (const level of levels.slice(1)) {
+      const next = ring(level);
+      for (let i = 0; i < 8; i++) {
+        const j = (i + 1) % 8;
+        this.addQuad(low[i], next[i], next[j], low[j], level[2]);
+      }
+      low = next;
+    }
+    for (let i = 2; i < 8; i++) this.addTriangle(low[0], low[i], low[i - 1], null, null, null, roof);
+  }
+  // Union blast shelter: battered footing, steel wall, cream eave and a lacquered shoulder roof.
+  hall(
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    mat = this.p.iron,
+    bevel = 0.32,
+    roof = this.p.red
+  ) {
+    const p = this.p,
+      eave = h - bevel;
+    this.courses(
+      x,
+      y,
+      z,
+      w,
+      d,
+      0.15,
+      [
+        [0, 0.05, p.steel],
+        [0.2, 0, p.steel],
+        [eave - 0.12, 0, mat],
+        [eave - 0.09, 0.055, p.steel],
+        [eave, 0.055, p.chalk],
+        [h, 0.055 - bevel, p.red],
+      ],
+      roof
+    );
+  }
+  // North-light factory roof. Lacquered slopes climb to glazed risers on the +Z side, or -X when
+  // turned. Those are the two sides the match camera sees.
+  sawtooth(x: number, y: number, z: number, w: number, d: number, h: number, n: number, turned = false) {
+    const p = this.p,
+      m = new Foundry(p),
+      step = d / n;
+    const outline: Point[] = [],
+      edge: MaterialDef[] = [];
+    for (let i = 0; i < n; i++) {
+      const lo = i * step - d / 2;
+      outline.push([lo, 0], [lo + step * 0.8, h]);
+      edge.push(p.red, p.lava);
+    }
+    outline.push([d / 2, 0]);
+    edge.push(p.steel);
+    m.profile(-w / 2, w / 2, outline, edge, p.chalk);
+    for (let i = 0; i < n; i++) {
+      const top = i * step - d / 2 + step * 0.8;
+      m.addBox(0, h + 0.01, top - 0.02, w + 0.1, 0.09, 0.13, p.chalk);
+      const bars = Math.max(2, Math.round(w / 0.55));
+      for (let k = 1; k < bars; k++)
+        m.addBox(w * (k / bars - 0.5), h * 0.5, top + step * 0.1 + 0.01, 0.05, h * 1.02, 0.05, {
+          ...p.steel,
+          rot: [-Math.atan2(step * 0.2, h), 0, 0],
+        });
+    }
+    this.merge(m, x, y, z, 0, turned ? -Math.PI / 2 : 0);
+  }
+  // Barrel roof along X, or along Z when turned, clamped by cream hoops.
+  vault(x: number, y: number, z: number, w: number, d: number, h: number, ribs: number, turned = false) {
+    const p = this.p,
+      m = new Foundry(p);
+    const arch = (k: number): Point[] =>
+      Array.from({ length: 11 }, (_, i) => {
+        const a = (i * Math.PI) / 10;
+        return [Math.cos(a) * (d / 2 + k), Math.sin(a) * (h + k)];
+      });
+    m.profile(-w / 2, w / 2, arch(0), p.red, p.steel);
+    for (let i = 0; i < ribs; i++) {
+      const at = (w - 0.16) * (ribs > 1 ? i / (ribs - 1) - 0.5 : 0);
+      m.profile(at - 0.08, at + 0.08, arch(0.06), p.chalk, p.chalk);
+    }
+    this.merge(m, x, y, z, 0, turned ? Math.PI / 2 : 0);
+  }
+  // Toothed flywheel on the X axis. Spokes and counterweight make its rotation easy to read.
+  flywheel(r: number, w: number, teeth = 12) {
+    const p = this.p,
+      m = new Foundry(p);
+    m.turn(0, 0, 0, 14, [
+      [-w / 2, r * 0.68, p.gold],
+      [-w / 2, r * 0.9, p.gold],
+      [w / 2, r * 0.9, p.red],
+      [w / 2, r * 0.68, p.gold],
+      [-w / 2, r * 0.68, p.steel],
+    ]);
+    for (let i = 0; i < teeth; i++) {
+      const a = (i * TAU) / teeth;
+      m.addBox(Math.sin(a) * r * 0.94, 0, Math.cos(a) * r * 0.94, r * 0.25, w * 0.72, r * 0.14, {
+        ...p.steel,
+        rot: [0, a, 0],
+      });
+    }
+    for (let i = 0; i < 3; i++)
+      m.addBox(0, 0, 0, r * 1.44, w * 0.42, r * 0.17, { ...p.rim, rot: [0, (i * Math.PI) / 3, 0] });
+    m.addPrism(0, 0, 0, 8, r * 0.2, r * 0.25, w * 1.35, p.red);
+    m.addBox(0, 0, r * 0.52, r * 0.5, w * 0.8, r * 0.3, p.chalk);
+    this.merge(m, 0, 0, 0, 0, 0, -Math.PI / 2);
+  }
+  // Cog of the Union, painted flat on roofs and decks.
+  cog(x: number, y: number, z: number, r: number, mat = this.p.chalk) {
+    const at = (a: number, k: number): Vec3Tuple => [x + Math.sin(a) * r * k, y + 0.012, z + Math.cos(a) * r * k];
+    for (let i = 0; i < 8; i++) {
+      const a = (i * TAU) / 8,
+        half = TAU / 32;
+      this.addQuad(
+        at(a - half * 2, 0.5),
+        at(a + half * 2, 0.5),
+        at(a + half * 2, 0.8),
+        at(a - half * 2, 0.8),
+        mat,
+        [0, 1, 0]
+      );
+      this.addQuad(at(a - half, 0.8), at(a + half, 0.8), at(a + half * 0.8, 1), at(a - half * 0.8, 1), mat, [0, 1, 0]);
     }
   }
   // Split steel leaves with diagonal pressed webs.
@@ -302,19 +564,23 @@ export class Foundry extends MeshBuilder {
   }
   // Open lattice jib with back weight, tie cable and suspended hook. +X reach.
   jib(x: number, y: number, z: number, span: number, drop: number) {
-    const p = this.p;
-    this.addBox(x, y, z, 0.44, 0.44, 0.48, p.gold);
-    this.addBox(x - span * 0.28, y, z, 0.37, 0.33, 0.5, p.plate);
-    for (const s of sides) this.addBox(x + span * 0.35, y + s * 0.12, z, span * 1.3, 0.072, 0.19, p.brass);
-    const n = Math.ceil(span / 0.32);
+    const p = this.p,
+      k = 0.55 + span * 0.2;
+    this.addBeveledBox(x, y, z, 0.5 * k, 0.46 * k, 0.56 * k, 0.07 * k, p.red);
+    this.addBeveledBox(x - span * 0.28, y - 0.04, z, 0.42 * k, 0.5 * k, 0.6 * k, 0.07 * k, p.steel);
+    for (const s of sides) this.addBox(x + span * 0.35, y + s * 0.15 * k, z, span * 1.3, 0.09 * k, 0.28 * k, p.gold);
+    const n = Math.ceil(span / 0.42);
     for (let i = 0; i < n; i++) {
-      const dh = i % 2 === 0 ? 0.11 : -0.11;
-      this.line([x + (span * i) / n, y + dh, z], [x + (span * (i + 1)) / n, y - dh, z], 0.04, p.bronze);
+      const dh = (i % 2 === 0 ? 0.13 : -0.13) * k;
+      this.line([x + (span * i) / n, y + dh, z], [x + (span * (i + 1)) / n, y - dh, z], 0.06 * k, p.brass);
     }
-    this.line([x, y, z], [x, y + 0.58, z], 0.062, p.brass);
-    this.line([x, y + 0.58, z], [x + span * 0.9, y + 0.13, z], 0.022, p.steel);
-    this.line([x + span * 0.88, y - 0.12, z], [x + span * 0.88, y - drop, z], 0.023, p.seam);
-    this.addPrism(x + span * 0.88, y - drop, z, 6, 0.1, 0.1, 0.11, { ...p.gold, axis: 'z' });
+    this.line([x, y, z], [x, y + 0.62 * k, z], 0.09 * k, p.gold);
+    this.line([x, y + 0.62 * k, z], [x + span * 0.9, y + 0.13, z], 0.03, p.steel);
+    this.line([x, y + 0.62 * k, z], [x - span * 0.28, y + 0.1, z], 0.03, p.steel);
+    this.addBox(x + span, y, z, 0.1 * k, 0.44 * k, 0.34 * k, p.chalk);
+    this.line([x + span * 0.88, y - 0.12, z], [x + span * 0.88, y - drop, z], 0.03, p.seam);
+    this.addPrism(x + span * 0.88, y - drop, z, 6, 0.15 * k, 0.15 * k, 0.16 * k, { ...p.red, axis: 'z' });
+    this.addBox(x + span * 0.88, y - drop - 0.17 * k, z, 0.09 * k, 0.17 * k, 0.09 * k, p.steel);
   }
 }
 

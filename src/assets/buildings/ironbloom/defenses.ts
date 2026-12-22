@@ -9,17 +9,20 @@ import type { IronbloomPalette } from './palette.js';
 function plinth(b: Foundry) {
   const p = b.p;
   b.turn(0, 0.2, 0, 12, [
-    [0, 1.32, p.steel],
-    [0.11, 1.31, p.plate],
-    [0.43, 1.18, p.iron],
-    [0.49, 1.22, p.steel],
-    [0.56, 1.16, p.rim],
-    [0.56, 0.96, p.plate],
+    [0, 1.36, p.steel],
+    [0.16, 1.34, p.steel],
+    [0.38, 1.18, p.iron],
+    [0.42, 1.28, p.steel],
+    [0.5, 1.28, p.chalk],
+    [0.58, 1.08, p.red],
     [0.54, 0, p.seam],
   ]);
   for (let i = 0; i < 8; i++) {
     const a = ((i + 0.5) * TAU) / 8;
-    b.addBox(1.31 * Math.sin(a), 0.42, 1.31 * Math.cos(a), 0.24, 0.56, 0.28, { ...p.plate, rot: [-0.61, a, 0] });
+    b.addBox(1.34 * Math.sin(a), 0.42, 1.34 * Math.cos(a), 0.26, 0.6, 0.3, {
+      ...(i % 2 ? p.gold : p.steel),
+      rot: [-0.5, a, 0],
+    });
     b.addBox(1.44 * Math.sin(a), 0.34, 1.44 * Math.cos(a), 0.15, 0.12, 0.19, { ...p.iron, rot: [0, a, 0] });
   }
 }
@@ -30,14 +33,14 @@ function tube(b: Foundry, x: number, y: number, z: number, r: number, len: numbe
   const barrel = new Foundry(p);
   barrel.turn(0, 0, 0, 8, [
     [0, 1.24 * r, p.steel],
-    [len * 0.23, 1.35 * r, p.iron],
-    [len * 0.26, 1.38 * r, p.plate],
-    [len * 0.32, 1.36 * r, p.bronze],
-    [len * 0.36, 0.9 * r, p.seam],
-    [len * 0.83, 0.77 * r, p.plate],
-    [len * 0.86, 0.84 * r, p.steel],
-    [len, 0.84 * r, p.iron],
-    [len, 0.57 * r, p.rim],
+    [len * 0.24, 1.38 * r, p.red],
+    [len * 0.27, 1.5 * r, p.steel],
+    [len * 0.34, 1.5 * r, p.gold],
+    [len * 0.36, 0.96 * r, p.seam],
+    [len * 0.78, 0.8 * r, p.plate],
+    [len * 0.8, 1.16 * r, p.steel],
+    [len, 1.16 * r, p.red],
+    [len, 0.62 * r, p.chalk],
     [len * 0.93, 0.54 * r, p.seam],
     [len * 0.93, 0, p.black],
   ]);
@@ -48,21 +51,48 @@ function turret(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const { body: b, part, finish } = site(ctx, p, 'turret', 2, 2);
   plinth(b);
   const head = part('turret', [0, 0.74, 0]);
-  head.addPrism(0, 0.09, 0, 10, 0.85, 0.96, 0.19, p.iron);
-  head.shell(0, 0.23, -0.24, 1.16, 0.68, 0.98, p.steel, 0.12, 0.16);
-  head.shell(0, 0.84, -0.29, 1.39, 0.58, 1.34, p.iron, 0.21, 0.11, p.plate);
-  head.grille(0, 1.42, -0.44, 0.71, 0.41);
-  head.addBox(0, 1.11, -0.79, 0.71, 0.19, 0.068, p.steel);
-  head.addBox(0, 1.11, -0.831, 0.44, 0.061, 0.049, p.running);
-  head.addBox(0, 1.35, 0.32, 0.87, 0.13, 0.23, p.red);
+  head.addPrism(0, 0.09, 0, 10, 0.85, 0.96, 0.19, p.steel);
+  head.shell(0, 0.18, -0.2, 1.16, 0.56, 1.1, p.steel, 0.12, 0.1);
+  // Wedge housing: a long glacis over the breeches, slab cheeks and a raised counterweight.
+  head.profile(
+    -0.56,
+    0.56,
+    [
+      [-1.0, 0.8],
+      [0.44, 0.72],
+      [0.62, 0.9],
+      [0.16, 1.56],
+      [-0.72, 1.56],
+      [-1.06, 1.3],
+    ],
+    [p.steel, p.steel, p.red, p.red, p.gold, p.steel],
+    p.iron,
+    0.08
+  );
+  head.cog(0, 1.56, -0.3, 0.3);
+  head.addBox(0, 1.06, -1.06, 0.7, 0.2, 0.08, p.running);
   for (const s of sides) {
-    head.addBox(0.7 * s, 1.02, 0.15, 0.21, 1.1, 0.93, { ...p.plate, rot: [-0.39, 0, 0] });
-    head.addPrism(s * 0.8, 0.98, 0.16, 8, 0.24, 0.24, 0.15, { ...p.iron, axis: 'x' });
-    head.addPrism(s * 0.9, 0.98, 0.16, 6, 0.12, 0.12, 0.08, { ...p.gold, axis: 'x' });
+    head.profile(
+      s * 0.58,
+      s * 0.86,
+      [
+        [-0.6, 0.42],
+        [0.34, 0.42],
+        [0.86, 0.86],
+        [0.5, 1.62],
+        [-0.1, 1.74],
+        [-0.6, 1.1],
+      ],
+      [p.steel, p.steel, p.chalk, p.red, p.red, p.steel],
+      p.red,
+      0.05
+    );
+    head.addPrism(s * 0.88, 0.98, 0.16, 8, 0.24, 0.24, 0.1, { ...p.steel, axis: 'x' });
+    head.addPrism(s * 0.95, 0.98, 0.16, 6, 0.13, 0.13, 0.08, { ...p.gold, axis: 'x' });
     const barrel = part(s < 0 ? 'barrelL' : 'barrelR', [s * 0.28, 1.1, 0.35], 'turret');
-    tube(barrel, 0, 0, 0, 0.14, 1.58);
+    tube(barrel, 0, 0, 0, 0.19, 1.72);
   }
-  const drum = part('ammoDrum', [0.67, 0.92, -0.5], 'turret');
+  const drum = part('ammoDrum', [0.67, 0.92, -0.86], 'turret');
   drum.addPrism(0, 0, 0, 10, 0.39, 0.39, 0.58, { ...p.steel, axis: 'z' });
   for (let i = 0; i < 8; i++) {
     const a = (i * TAU) / 8;
@@ -76,19 +106,45 @@ function sam(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   plinth(b);
   const head = part('turret', [0, 0.74, 0]);
   head.addPrism(0, 0.16, 0, 8, 0.79, 0.93, 0.32, p.plate);
-  for (const s of sides) head.shell(s * 0.49, 0.32, 0, 0.43, 0.93, 1.1, p.iron, 0.13, 0.12);
+  for (const s of sides) head.shell(s * 0.49, 0.32, 0, 0.43, 0.93, 1.1, p.steel, 0.13, 0.12);
   head.addPrism(0, 1.17, 0, 8, 0.29, 0.29, 1.71, { ...p.bronze, axis: 'x' });
   const pod = part('launcherPod', [0, 1.23, 0], 'turret');
   for (const s of sides) {
     const x = s * 0.73;
-    pod.shell(x, -0.54, 0, 1.24, 1.08, 2.06, p.plate, 0.1);
+    pod.section(
+      -1.03,
+      1.03,
+      [
+        [x - 0.6, -0.44],
+        [x - 0.46, -0.56],
+        [x + 0.46, -0.56],
+        [x + 0.6, -0.44],
+        [x + 0.6, 0.36],
+        [x + 0.4, 0.56],
+        [x - 0.4, 0.56],
+        [x - 0.6, 0.36],
+      ],
+      [p.steel, p.steel, p.steel, p.iron, p.red, p.red, p.red, p.iron],
+      p.steel
+    );
     for (const z of [-0.61, 0.64]) {
-      pod.addBox(x, 0, z, 1.3, 1.14, 0.14, p.bronze);
-      pod.addBox(x, 0.586, z, 1.13, 0.062, 0.16, p.gold);
+      pod.section(
+        z - 0.09,
+        z + 0.09,
+        [
+          [x - 0.65, -0.5],
+          [x + 0.65, -0.5],
+          [x + 0.65, 0.39],
+          [x + 0.43, 0.62],
+          [x - 0.43, 0.62],
+          [x - 0.65, 0.39],
+        ],
+        p.gold,
+        p.brass
+      );
     }
-    pod.addBox(x, 0, 1.05, 1.22, 1.08, 0.1, p.iron);
-    pod.addBox(x, 0.56, 0, 0.84, 0.06, 0.58, p.red);
-    pod.grille(x, 0.59, 0, 0.47, 0.33);
+    pod.addBeveledBox(x, -0.02, 1.05, 1.18, 1.06, 0.12, 0.04, p.chalk);
+    pod.cog(x, 0.57, 0, 0.3);
     pod.addBox(x, 0, -1.04, 0.96, 0.84, 0.067, p.iron);
     for (const k of sides) {
       pod.addBox(x, 0.28 * k, -1.086, 0.72, 0.083, 0.05, p.seam);
@@ -96,7 +152,7 @@ function sam(ctx: BuildingBuilderContext, p: IronbloomPalette) {
     }
     for (const k of sides)
       for (const j of sides)
-        pod.addPrism(x + 0.291 * k, 0.251 * j, 1.12, 8, 0.232, 0.232, 0.08, { ...p.black, axis: 'z' });
+        pod.addPrism(x + 0.291 * k, 0.251 * j, 1.12, 8, 0.232, 0.232, 0.08, { ...p.seam, axis: 'z' });
   }
   for (let i = 0; i < 4; i++) {
     const x = i % 2 === 0 ? -0.291 : 0.291,
@@ -112,28 +168,67 @@ function sam(ctx: BuildingBuilderContext, p: IronbloomPalette) {
 
 function hive(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const { body: b, part, finish } = site(ctx, p, 'hive', 2, 2);
-  b.shell(0, 0.2, 0, 2.59, 1.22, 2.59, p.seam, 0.43);
-  b.shell(0, 1.43, 0, 2.84, 0.42, 2.84, p.iron, 0.56, 0.32, p.plate);
-  b.shell(0, 1.84, 0, 2.16, 0.26, 2.16, p.plate, 0.42, 0.14, p.iron);
+  // Hex-Cell Launch Citadel: six honeycomb silos shoulder a taller queen cell.
+  b.courses(
+    0,
+    0.2,
+    0,
+    2.9,
+    2.9,
+    0.62,
+    [
+      [0, 0.04, p.steel],
+      [0.26, 0, p.steel],
+      [0.72, -0.14, p.iron],
+      [0.76, -0.02, p.steel],
+      [0.88, -0.02, p.gold],
+    ],
+    p.steel
+  );
+  const cell = (x: number, z: number, y: number, h: number, r: number) =>
+    b.turn(
+      x,
+      y,
+      z,
+      6,
+      [
+        [0, r, p.steel],
+        [h * 0.5, r * 0.94, p.iron],
+        [h * 0.54, r * 1.02, p.steel],
+        [h * 0.88, r * 1.02, p.red],
+        [h, r * 0.92, p.chalk],
+        [h, r * 0.72, p.chalk],
+        [h * 0.8, r * 0.62, p.seam],
+        [h * 0.8, 0, p.hot],
+      ],
+      0
+    );
+  for (let i = 0; i < 6; i++) {
+    const a = ((i + 0.5) * TAU) / 6;
+    cell(Math.cos(a) * 1.02, Math.sin(a) * 1.02, 0.96, i % 2 ? 0.92 : 0.74, 0.55);
+  }
+  cell(0, 0, 0.96, 1.36, 0.6);
   for (let i = 0; i < 4; i++) {
     const bay = new Foundry(p);
-    bay.shell(0.99, 0.2, 0.99, 0.68, 1.37, 0.68, p.plate, 0.13, 0.092);
-    bay.addBox(1.12, 1.24, 1.12, 0.53, 0.19, 0.39, { ...p.red, rot: [0, 0.79, 0] });
-    for (const y of [0.39, 0.76, 1.13]) {
-      bay.addBox(0, y, 1.36, 1.46, 0.065, 0.39, p.iron);
-      bay.addBox(0, y + 0.12, 1.39, 0.79, 0.12, 0.23, p.bronze);
-      bay.panel(0, y + 0.12, 1.51, 0.23, 0.071, p.lava);
-    }
-    if (i !== 0) bay.addBox(0, 1.39, 1.55, 1.52, 0.089, 0.73, { ...p.plate, rot: [-0.18, 0, 0] });
+    bay.shell(1.2, 0.2, 1.2, 0.5, 0.94, 0.5, p.steel, 0.13, 0.08, p.gold);
+    for (const s of sides) bay.panel(s * 0.62, 0.62, 1.42, 0.4, 0.2, p.lava);
     b.merge(bay, 0, 0, 0, 0, (i * Math.PI) / 2);
   }
-  part('cellHatches', [0, 1.441, 1.245]).addBox(0, -0.32, 0.22, 1.45, 0.78, 0.083, { ...p.plate, rot: [-0.37, 0, 0] });
-  b.addPrism(0, 2.11, 0, 8, 0.52, 0.63, 0.2, p.plate);
+  b.caution(0, 0.2, 1.62, 1.2, 0.2, 5);
+  // Front launch flap, hinged on its upper edge.
+  const flap = part('cellHatches', [0, 1.02, 1.36]);
+  flap.addBeveledBox(0, -0.3, 0.12, 0.76, 0.62, 0.1, 0.04, p.red);
+  flap.addBox(0, -0.3, 0.18, 0.5, 0.09, 0.03, p.hot);
   const hub = part('reserveCore', [0, 2.29, 0]);
-  hub.addPrism(0, 0, 0, 8, 0.29, 0.43, 0.21, p.iron);
-  for (const s of sides) hub.addBox(0.31 * s, 0.07, 0, 0.13, 0.14, 0.27, p.gold);
-  for (const x of [-0.53, 0.33, 0.56]) b.addPrism(x, 2.44, -0.48, 5, 0.018, 0.048, x < 0 ? 1.26 : 0.91, p.plate);
-  part('beacon', [-0.53, 3.07, -0.48]).addBox(0, 0, 0, 0.119, 0.134, 0.119, p.pilot);
+  hub.turn(0, 0, 0, 6, [
+    [-0.22, 0.34, p.hot],
+    [0.06, 0.4, p.hot],
+    [0.12, 0.3, p.gold],
+    [0.26, 0.14, p.gold],
+    [0.26, 0, p.gold],
+  ]);
+  b.addPrism(-1.22, 1.72, -1.22, 5, 0.026, 0.06, 1.2, p.plate);
+  part('beacon', [-1.22, 2.36, -1.22]).addBox(0, 0, 0, 0.14, 0.15, 0.14, p.pilot);
   return finish();
 }
 
@@ -141,11 +236,11 @@ function emp(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const { body: b, part, finish } = site(ctx, p, 'emptower', 2, 2);
   plinth(b);
   b.turn(0, 0.74, 0, 10, [
-    [0, 0.92, p.plate],
-    [0.26, 0.82, p.bronze],
-    [0.33, 0.85, p.steel],
-    [0.49, 0.61, p.plate],
-    [0.61, 0.6, p.red],
+    [0, 0.96, p.steel],
+    [0.3, 0.9, p.red],
+    [0.36, 0.96, p.chalk],
+    [0.56, 0.62, p.red],
+    [0.61, 0.56, p.steel],
     [0.71, 0.38, p.iron],
     [2.98, 0.32, p.copper],
     [3.06, 0.42, p.steel],
@@ -202,12 +297,15 @@ function emp(ctx: BuildingBuilderContext, p: IronbloomPalette) {
 function obelisk(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const { body: b, part, finish } = site(ctx, p, 'obelisk', 2, 2);
   b.turn(0, 0.2, 0, 8, [
-    [0, 1.31, p.steel],
-    [0.72, 1.1, p.iron],
-    [1.01, 0.82, p.plate],
+    [0, 1.36, p.steel],
+    [0.2, 1.3, p.steel],
+    [0.66, 1.1, p.iron],
+    [0.7, 1.2, p.chalk],
+    [1.06, 0.84, p.red],
     [1.18, 0.79, p.steel],
-    [2.92, 0.52, p.plate],
-    [3.13, 0.78, p.bronze],
+    [2.86, 0.52, p.red],
+    [2.92, 0.62, p.steel],
+    [3.13, 0.82, p.gold],
     [3.31, 0.83, p.brass],
     [3.31, 0, p.steel],
   ]);
@@ -255,37 +353,47 @@ function artillery(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const { body: b, part, finish } = site(ctx, p, 'artillery', 2, 2);
   b.turn(0, 0.2, 0, 8, [
     [0, 1.62, p.steel],
-    [0.37, 1.56, p.iron],
-    [0.53, 1.41, p.plate],
-    [0.61, 1.39, p.red],
-    [0.61, 1.14, p.iron],
+    [0.32, 1.54, p.iron],
+    [0.36, 1.62, p.steel],
+    [0.46, 1.62, p.chalk],
+    [0.61, 1.42, p.red],
+    [0.61, 1.14, p.red],
     [0.46, 1.08, p.steel],
     [0.46, 0, p.black],
   ]);
   for (const s of sides)
     for (const k of sides) {
       b.shell(1.17 * s, 0.2, k * 1.17, 0.62, 0.61, 0.71, p.plate, 0.068, 0.111);
-      b.addBox(1.17 * s, 0.79, 1.17 * k, 0.26, 0.101, 0.29, p.bronze);
+      b.addBox(1.17 * s, 0.82, 1.17 * k, 0.34, 0.14, 0.4, p.gold);
     }
   b.caution(0, 0.21, 1.58, 1.39, 0.14, 6);
   const head = part('turret', [0, 0.68, 0]);
   head.addPrism(0, 0.21, 0, 8, 0.88, 1.06, 0.4, p.plate);
-  head.shell(0, 0.43, -0.71, 1.44, 0.92, 0.75, p.iron, 0.11, 0.14);
+  head.shell(0, 0.43, -0.71, 1.44, 0.92, 0.75, p.red, 0.11, 0.14);
   head.grille(0, 1.35, -0.71, 0.85, 0.32);
   for (const s of sides) {
-    head.shell(0.67 * s, 0.39, 0, 0.47, 1.09, 1.19, p.iron, 0.1, 0.081);
-    head.addBox(0.71 * s, 1.12, 0.42, 0.54, 1.19, 0.37, { ...p.plate, rot: [-0.36, 0, 0] });
-    head.addPrism(0.8 * s, 1.35, 0, 8, 0.33, 0.33, 0.32, { ...p.bronze, axis: 'x' });
-    head.addPrism(0.978 * s, 1.35, 0, 8, 0.21, 0.21, 0.097, { ...p.steel, axis: 'x' });
-    head.addBox(0.7 * s, 1.56, 0.32, 0.59, 0.22, 0.23, { ...p.red, rot: [-0.36, 0, 0] });
+    head.profile(
+      s * 0.46,
+      s * 0.94,
+      [
+        [-0.62, 0.4],
+        [0.74, 0.4],
+        [0.92, 0.66],
+        [0.42, 1.72],
+        [-0.16, 1.86],
+        [-0.62, 1.2],
+      ],
+      [p.steel, p.steel, p.red, p.gold, p.red, p.steel],
+      p.red,
+      0.06
+    );
+    head.addPrism(0.84 * s, 1.35, 0, 8, 0.33, 0.33, 0.32, { ...p.steel, axis: 'x' });
+    head.addPrism(1.02 * s, 1.35, 0, 8, 0.2, 0.2, 0.1, { ...p.gold, axis: 'x' });
   }
   const assembly = new Foundry(p);
   assembly.shell(0, -0.34, -0.22, 0.92, 0.69, 1.08, p.steel, 0.11);
-  tube(assembly, 0, 0, 0.27, 0.33, 2.31);
+  tube(assembly, 0, 0, 0.27, 0.36, 2.4);
   assembly.addPrism(0, -0.27, 0.78, 8, 0.103, 0.16, 1.22, { ...p.brass, axis: 'z' });
-  assembly.addBox(0, 0, 2.52, 0.66, 0.54, 0.38, p.plate);
-  assembly.addPrism(0, 0, 2.7, 8, 0.207, 0.23, 0.064, { ...p.seam, axis: 'z' });
-  for (const s of sides) assembly.addBox(s * 0.33, 0, 2.52, 0.017, 0.184, 0.26, p.black);
   part('barrel', [0, 1.35, 0], 'turret').merge(assembly, 0, 0, 0, -0.67);
   return finish();
 }
@@ -294,10 +402,10 @@ function aegis(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const { body: b, part, finish } = site(ctx, p, 'aegis_dome', 3, 3);
   b.turn(0, 0.2, 0, 12, [
     [0, 2.17, p.steel],
-    [0.17, 2.2, p.plate],
-    [0.44, 2.11, p.iron],
-    [0.56, 2.16, p.red],
-    [0.69, 2.09, p.plate],
+    [0.17, 2.2, p.steel],
+    [0.4, 2.08, p.iron],
+    [0.5, 2.2, p.chalk],
+    [0.69, 2.06, p.red],
     [0.71, 1.97, p.steel],
     [0.74, 0, p.iron],
   ]);
@@ -400,25 +508,41 @@ function sleeper(ctx: BuildingBuilderContext, p: IronbloomPalette) {
 
 function catalyst(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const { body: b, part, finish } = site(ctx, p, 'superweapon', 5, 4);
-  b.shell(0, 0.2, 0, 6.83, 1.54, 6.02, p.iron, 1.08, 0.32, p.plate);
-  b.shell(0, 1.74, 0, 6.41, 0.22, 5.61, p.steel, 0.94, 0, p.plate);
+  b.courses(
+    0,
+    0.2,
+    0,
+    6.6,
+    5.8,
+    1.0,
+    [
+      [0, 0.1, p.steel],
+      [0.3, 0.04, p.steel],
+      [1.1, -0.1, p.iron],
+      [1.14, 0.06, p.steel],
+      [1.3, 0.06, p.chalk],
+      [1.76, -0.5, p.red],
+    ],
+    p.steel
+  );
   b.door(0, 0.2, 2.97, 1.49, 1.22);
-  b.rail(0, 1.96, 2.68, 4.26);
+  b.rail(0, 1.96, 2.24, 3.4);
   for (const s of sides) {
-    b.rail(s * 3.04, 1.96, 0, 3.34, true);
-    b.addBox(s * 1.36, 0.98, 2.9, 0.54, 1.66, 0.61, { ...p.rim, rot: [-0.37, 0, 0] });
+    b.rail(s * 2.66, 1.96, 0, 3, true);
+    b.addBox(s * 1.36, 0.98, 2.86, 0.54, 1.66, 0.61, { ...p.gold, rot: [-0.37, 0, 0] });
     b.feed(s * 2.08, 1.04, 3.21, 0.54);
     b.feed(s * 1.78, 1.26, 3.29, 0.57, p.plate);
     const x = s * 3.56;
     b.turn(x, 0.2, 1.97, 10, [
-      [0, 0.79, p.iron],
+      [0, 0.79, p.steel],
       [0.21, 0.82, p.steel],
-      [0.29, 0.75, p.red],
-      [1.94, 0.75, p.plate],
-      [2.18, 0.77, p.red],
-      [2.44, 0.38, p.plate],
+      [0.29, 0.75, p.gold],
+      [1.6, 0.75, p.plate],
+      [1.64, 0.84, p.steel],
+      [1.86, 0.84, p.chalk],
+      [2.36, 0.4, p.red],
       [2.51, 0.27, p.steel],
-      [2.51, 0, p.iron],
+      [2.51, 0, p.gold],
     ]);
     b.pipe(
       [
@@ -458,28 +582,40 @@ function catalyst(ctx: BuildingBuilderContext, p: IronbloomPalette) {
   const head = part('turret', [0, 1.96, 0]);
   head.turn(0, 0, 0, 12, [
     [0, 1.97, p.steel],
-    [0.19, 1.85, p.iron],
-    [0.31, 1.78, p.bronze],
-    [0.39, 1.61, p.plate],
-    [0.39, 0, p.iron],
+    [0.16, 1.9, p.gold],
+    [0.2, 1.74, p.steel],
+    [0.39, 1.6, p.red],
+    [0.39, 0, p.steel],
   ]);
   for (const s of sides) {
-    head.shell(s * 1.04, 0.39, 0, 0.57, 1.58, 2.06, p.plate, 0.12, 0.19);
-    head.addBox(s * 1.04, 1.11, 0.54, 0.39, 1.59, 0.58, { ...p.iron, rot: [-0.47, 0, 0] });
-    head.addPrism(s * 1.03, 1.84, 0, 10, 0.51, 0.51, 0.54, { ...p.bronze, axis: 'x' });
-    head.addPrism(s * 1.34, 1.84, 0, 10, 0.35, 0.35, 0.21, { ...p.iron, axis: 'x' });
+    head.profile(
+      s * 0.76,
+      s * 1.34,
+      [
+        [-1.12, 0.36],
+        [1.12, 0.36],
+        [1.2, 0.62],
+        [0.56, 2.2],
+        [-0.3, 2.44],
+        [-1.12, 1.3],
+      ],
+      [p.steel, p.steel, p.red, p.chalk, p.red, p.steel],
+      p.red,
+      0.08
+    );
+    head.addPrism(s * 1.1, 1.84, 0, 10, 0.48, 0.48, 0.6, { ...p.steel, axis: 'x' });
+    head.addPrism(s * 1.4, 1.84, 0, 10, 0.35, 0.35, 0.21, { ...p.gold, axis: 'x' });
     head.addPrism(s * 1.47, 1.84, 0, 8, 0.19, 0.19, 0.12, { ...p.plate, axis: 'x' });
   }
   const cradle = part('elevationCradle', [0, 1.84, 0], 'turret');
-  cradle.addPrism(0, 0, -0.19, 12, 0.71, 0.81, 1.61, { ...p.iron, axis: 'z' });
+  cradle.addPrism(0, 0, -0.19, 12, 0.71, 0.81, 1.61, { ...p.steel, axis: 'z' });
   cradle.addPrism(0, 0, 0.58, 12, 0.76, 0.76, 0.27, { ...p.bronze, axis: 'z' });
   for (const s of sides) {
     cradle.addPrism(0.52 * s, 0.52, 0.12, 8, 0.166, 0.25, 2.14, { ...p.brass, axis: 'z' });
     cradle.addPrism(0.52 * s, 0.52, 1.17, 8, 0.11, 0.11, 0.17, { ...p.hot, axis: 'z' });
   }
   const slide = part('recoilSled', [0, 0, 0.39], 'elevationCradle');
-  tube(slide, 0, 0, -0.33, 0.481, 3.65);
-  slide.addPrism(0, 0, 1.46, 12, 0.44, 0.46, 0.14, { ...p.red, axis: 'z' });
+  tube(slide, 0, 0, -0.33, 0.52, 3.75);
   const vents = part('heatVents', [0, 0.54, -1.39], 'turret');
   for (let i = 0; i < 5; i++)
     vents.addBox(i * 0.26 - 0.52, 0, 0.33, 0.21, 0.13, 0.71, { ...p.plate, rot: [-0.18, 0, 0] });
