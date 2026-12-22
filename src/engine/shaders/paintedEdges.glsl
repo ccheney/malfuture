@@ -8,6 +8,12 @@ float cornerDistance(vec3 corners) {
   return min(d.x, min(d.y, d.z));
 }
 
+// Black paint swallows the ink drawn on it, so the darkest tones settle on a cool slate instead.
+vec3 liftBlacks(vec3 paint) {
+  float luma = dot(paint, vec3(0.2126, 0.7152, 0.0722));
+  return paint + vec3(0.070, 0.078, 0.098) * (1.0 - smoothstep(0.02, 0.22, luma));
+}
+
 // `px` is the size of one pixel in model units. Strokes never get thinner than a pixel, so they
 // hold steady at match zoom, and the fine marks fade out before they can shimmer.
 vec3 paintEdges(vec3 paint, float d, float px, vec3 local, vec3 n, float metal) {

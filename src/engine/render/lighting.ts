@@ -1300,7 +1300,7 @@ export const lightingMethods = {
     if (isSolarpunk) {
       // Golden-morning daylight -> breathable indigo-teal & warm amber-lantern twilight
       // Strictly gated on Solarpunk maps so cyberpunk maps stay pixel-identical.
-      const spDaySun: readonly [number, number, number] = [1.04, 0.96, 0.84];
+      const spDaySun: readonly [number, number, number] = [1.06, 0.98, 0.86];
       const spNightSun: readonly [number, number, number] = [0.46, 0.5, 0.56];
       const spDayAmb: readonly [number, number, number] = [0.44, 0.56, 0.68];
       const spNightAmb: readonly [number, number, number] = [0.2, 0.32, 0.4];

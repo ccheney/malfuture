@@ -35,7 +35,7 @@ flat out vec3 vNeonB;
 void resolveBuildingPalette(int idx, out vec3 hull, out vec3 trim, out vec3 neonA, out vec3 neonB) {
   if (idx == 0) {
     // Neo-Tokyo Magenta
-    hull = vec3(0.24, 0.23, 0.31); trim = vec3(0.56, 0.58, 0.66);
+    hull = vec3(0.35, 0.33, 0.47); trim = vec3(0.60, 0.62, 0.72);
     neonA = vec3(1.00, 0.18, 0.62); neonB = vec3(0.18, 0.94, 1.00);
   } else if (idx == 1) {
     // Brutalist Terracotta
@@ -47,11 +47,11 @@ void resolveBuildingPalette(int idx, out vec3 hull, out vec3 trim, out vec3 neon
     neonA = vec3(0.20, 0.96, 0.56); neonB = vec3(0.10, 0.80, 0.78);
   } else if (idx == 3) {
     // Syndicate Crimson
-    hull = vec3(0.18, 0.19, 0.23); trim = vec3(0.46, 0.20, 0.22);
+    hull = vec3(0.37, 0.26, 0.29); trim = vec3(0.66, 0.24, 0.24);
     neonA = vec3(1.00, 0.22, 0.28); neonB = vec3(1.00, 0.52, 0.14);
   } else if (idx == 4) {
     // Arcology Cobalt
-    hull = vec3(0.32, 0.40, 0.52); trim = vec3(0.68, 0.74, 0.82);
+    hull = vec3(0.35, 0.47, 0.64); trim = vec3(0.68, 0.74, 0.82);
     neonA = vec3(0.22, 0.60, 1.00); neonB = vec3(0.82, 0.96, 1.00);
   } else if (idx == 5) {
     // Acid Ochre Yard
@@ -59,7 +59,7 @@ void resolveBuildingPalette(int idx, out vec3 hull, out vec3 trim, out vec3 neon
     neonA = vec3(0.76, 1.00, 0.22); neonB = vec3(1.00, 0.68, 0.14);
   } else if (idx == 6) {
     // Ultraviolet Market
-    hull = vec3(0.24, 0.20, 0.36); trim = vec3(0.48, 0.38, 0.30);
+    hull = vec3(0.37, 0.28, 0.55); trim = vec3(0.62, 0.46, 0.34);
     neonA = vec3(0.68, 0.32, 1.00); neonB = vec3(1.00, 0.36, 0.56);
   } else if (idx == 7) {
     // Chalk Solar-Tech
@@ -67,11 +67,11 @@ void resolveBuildingPalette(int idx, out vec3 hull, out vec3 trim, out vec3 neon
     neonA = vec3(1.00, 0.82, 0.28); neonB = vec3(0.28, 0.90, 0.88);
   } else if (idx == 8) {
     // Verdigris Foundry
-    hull = vec3(0.25, 0.38, 0.36); trim = vec3(0.58, 0.34, 0.22);
+    hull = vec3(0.29, 0.47, 0.43); trim = vec3(0.58, 0.34, 0.22);
     neonA = vec3(1.00, 0.42, 0.12); neonB = vec3(0.34, 0.95, 0.68);
   } else if (idx == 9) {
     // Stealth Blacknet
-    hull = vec3(0.16, 0.18, 0.21); trim = vec3(0.30, 0.34, 0.39);
+    hull = vec3(0.25, 0.29, 0.36); trim = vec3(0.42, 0.48, 0.56);
     neonA = vec3(0.95, 0.18, 0.24); neonB = vec3(0.34, 0.72, 1.00);
   } else if (idx == 11) {
     // Solarpunk: Terracotta & Brass Ward
