@@ -11,7 +11,7 @@ export const ramp = (a: string, b: string, c: string, d: string): Ramp => [
   pigment(c),
   pigment(d),
 ];
-export const bark = ramp('#352735', '#604036', '#975d42', '#d99559');
+export const bark = ramp('#584058', '#96604c', '#cb8856', '#f5c07c');
 export const olive = ramp('#162f32', '#2c5941', '#5b8c3e', '#acd251');
 export const fern = ramp('#122f3a', '#116054', '#359964', '#90d975');
 export const straw = ramp('#553637', '#995d35', '#dda545', '#ffdc82');
@@ -30,7 +30,7 @@ export function face(m: Workshop, a: Point, b: Point, c: Point, color: Paint) {
 
 // Rings run clockwise as viewed from above. A single connected skin keeps the
 // edges of a crooked limb together, including where it narrows to a spike.
-type Joint = [x: number, y: number, z: number, radius: number];
+export type Joint = [x: number, y: number, z: number, radius: number];
 export function limb(m: Workshop, path: Joint[], colors: Ramp = bark, n = 4, cut?: Paint) {
   const [x, , z] = path[0],
     end = path[path.length - 1];

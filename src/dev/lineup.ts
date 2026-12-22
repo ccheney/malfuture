@@ -7,7 +7,7 @@ import { createGL } from '../engine/gl.js';
 import { TILE_SIZE, WORLD_SIZE } from '../engine/math.js';
 import { drainMeshEdges } from '../engine/meshEdges.js';
 import { ComicRenderer, type RenderCameraLike } from '../engine/renderer.js';
-import type { ModelLibraryLike, RenderSimulationLike } from '../engine/render/programsAndBuffers.js';
+import type { ModelEntryLike, ModelLibraryLike, RenderSimulationLike } from '../engine/render/programsAndBuffers.js';
 import { BUILDINGS, FACTION_ORDER, UNITS, isAllowedForFaction } from '../game/config.js';
 import { createModelStudio, prepareModel } from './modelStudio.js';
 import { SandboxWorld } from './sandbox/world.js';
@@ -104,20 +104,22 @@ function stage(options: LineupOptions) {
 
 export interface SheetOptions {
   faction?: string;
-  kind?: 'units' | 'buildings';
+  kind?: 'units' | 'buildings' | 'props';
   types?: string[];
   columns?: number;
   yaw?: number;
   pitch?: number;
 }
 
+const library = models as unknown as Record<'props' | 'scenery', Record<string, ModelEntryLike> | undefined>;
+const scenery: Record<string, ModelEntryLike> = { ...library.scenery, ...library.props };
 const studio = createModelStudio(renderer);
 const paper = new Float32Array([0.5, 0.53, 0.55]);
 
 /** Contact sheet: every model fills its own cell, so size differences do not hide detail. */
 function sheet(options: SheetOptions) {
   const { faction = 'ironbloom', kind = 'units', yaw = 0.72, pitch = 0.62 } = options;
-  const types = options.types ?? factionTypes(faction, kind);
+  const types = options.types ?? (kind === 'props' ? Object.keys(scenery) : factionTypes(faction, kind));
   const columns = options.columns ?? 5;
   const rows = Math.ceil(types.length / columns);
   const { width, height } = canvas;
@@ -131,7 +133,12 @@ function sheet(options: SheetOptions) {
   const missing: string[] = [];
   const triangles: Record<string, number> = {};
   types.forEach((type, i) => {
-    const model = kind === 'units' ? renderer._getUnitModel(type, faction) : renderer._getBuildingModel(type, faction);
+    const model =
+      kind === 'units'
+        ? renderer._getUnitModel(type, faction)
+        : kind === 'buildings'
+          ? renderer._getBuildingModel(type, faction)
+          : scenery[type];
     if (!model || !Array.isArray(model.parts)) {
       missing.push(type);
       return;
