@@ -93,6 +93,14 @@ const X_UV: MeshVec2 = [1, 0];
 const Y_UV: MeshVec2 = [0, 1];
 const DEFAULT_COLOR: readonly [number, number, number] = [0.6, 0.6, 0.6];
 
+/** `Math.hypot` is several times slower, and a texture length has no use for its last bit. */
+function sideLength(a: MeshVec3, b: MeshVec3): number {
+  const x = b[0] - a[0],
+    y = b[1] - a[1],
+    z = b[2] - a[2];
+  return Math.sqrt(x * x + y * y + z * z);
+}
+
 type Transform = (x: number, y: number, z: number) => [number, number, number];
 const identity: Transform = (x, y, z) => [x, y, z];
 
@@ -280,8 +288,8 @@ export class MeshBuilder {
     outwardHint: MeshVec3 | null = null
   ): void {
     const uvScale = opts.uvScale !== undefined ? opts.uvScale : 1.0;
-    const uLen = Math.hypot(p1[0] - p0[0], p1[1] - p0[1], p1[2] - p0[2]) * uvScale;
-    const vLen = Math.hypot(p3[0] - p0[0], p3[1] - p0[1], p3[2] - p0[2]) * uvScale;
+    const uLen = sideLength(p0, p1) * uvScale;
+    const vLen = sideLength(p0, p3) * uvScale;
     const uv0 = ORIGIN_UV;
     const uv1: MeshVec2 = [uLen, 0];
     const uv2: MeshVec2 = [uLen, vLen];

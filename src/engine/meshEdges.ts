@@ -6,6 +6,7 @@
  * The buffer starts zeroed, which means "no corners", and fills in over later frames.
  */
 import { VERTEX_STRIDE } from './meshBuilder.js';
+import { scratchInts, weldVertices } from './weldVertices.js';
 
 /** Largest distance, in model units, that the packed format can hold. */
 const RANGE = 16;
@@ -21,41 +22,14 @@ interface PendingEdges {
 
 const edgeBuffers = new WeakMap<WebGLBuffer, WebGLBuffer>();
 const pending = new WeakMap<WebGL2RenderingContext, PendingEdges[]>();
+/**
+ * Queued buffers that have since been deleted. `gl.isBuffer` would answer the same question, but
+ * it waits for the GPU process every time.
+ */
+const deleted = new WeakSet<WebGLBuffer>();
 
-function capacityFor(count: number): number {
-  let size = 16;
-  while (size < count * 2) size *= 2;
-  return size;
-}
-
-/** Give every distinct position one number, however many triangles repeat it. */
-function weld(vertices: Float32Array, count: number): Uint32Array {
-  const ids = new Uint32Array(count);
-  const mask = capacityFor(count) - 1;
-  const slots = new Int32Array(mask + 1).fill(-1);
-  const q = new Int32Array(count * 3);
-  for (let i = 0; i < count; i++) {
-    const v = i * VERTEX_STRIDE;
-    const x = (q[i * 3] = Math.round(vertices[v] * 2048));
-    const y = (q[i * 3 + 1] = Math.round(vertices[v + 1] * 2048));
-    const z = (q[i * 3 + 2] = Math.round(vertices[v + 2] * 2048));
-    let h = Math.imul(x, 73856093) ^ Math.imul(y, 19349663) ^ Math.imul(z, 83492791);
-    h = (h ^ (h >>> 15)) & mask;
-    for (;;) {
-      const j = slots[h];
-      if (j < 0) {
-        slots[h] = i;
-        ids[i] = i;
-        break;
-      }
-      if (q[j * 3] === x && q[j * 3 + 1] === y && q[j * 3 + 2] === z) {
-        ids[i] = j;
-        break;
-      }
-      h = (h + 1) & mask;
-    }
-  }
-  return ids;
+function length3(x: number, y: number, z: number): number {
+  return Math.sqrt(x * x + y * y + z * z);
 }
 
 /**
@@ -64,40 +38,48 @@ function weld(vertices: Float32Array, count: number): Uint32Array {
  */
 export function computeEdgeDistances(vertices: Float32Array, indices: Uint32Array): Uint16Array {
   const count = Math.floor(vertices.length / VERTEX_STRIDE);
+  const corners = indices.length - (indices.length % 3);
   const out = new Uint16Array(count * 4);
-  const ids = weld(vertices, count);
-  const mask = capacityFor(indices.length) - 1;
-  const keyA = new Int32Array(mask + 1).fill(-1);
-  const keyB = new Int32Array(mask + 1);
-  const normal = new Int32Array(mask + 1);
+  const ids = weldVertices(vertices, count, 2048);
+  // Each edge hangs on the list of its lower-numbered end.
+  const first = scratchInts('first', count).fill(-1, 0, count);
+  const next = scratchInts('next', corners);
+  const far = scratchInts('far', corners);
+  const normal = scratchInts('normal', corners);
   // 0: one face so far, 1: flat join, 2: hard corner.
-  const kind = new Uint8Array(mask + 1);
-  const side = new Int32Array(indices.length);
-  for (let i = 0; i < indices.length; i++) {
-    // Side i lies opposite corner i of its triangle.
-    const base = i - (i % 3);
-    const va = indices[base + ((i + 1) % 3)];
-    const vb = indices[base + ((i + 2) % 3)];
-    const a = Math.min(ids[va], ids[vb]);
-    const b = Math.max(ids[va], ids[vb]);
-    let h = Math.imul(a, 73856093) ^ Math.imul(b, 19349663);
-    h = (h ^ (h >>> 15)) & mask;
-    while (keyA[h] >= 0 && (keyA[h] !== a || keyB[h] !== b)) h = (h + 1) & mask;
-    side[i] = h;
-    const n = va * VERTEX_STRIDE + 3;
-    if (keyA[h] < 0) {
-      keyA[h] = a;
-      keyB[h] = b;
-      normal[h] = n;
-      continue;
+  const kind = scratchInts('kind', corners);
+  const side = scratchInts('side', corners);
+  let edges = 0;
+  for (let base = 0; base < corners; base += 3) {
+    for (let s = 0; s < 3; s++) {
+      // Side s lies opposite corner s of its triangle.
+      const va = indices[base + (s === 2 ? 0 : s + 1)];
+      const vb = indices[base + (s === 0 ? 2 : s - 1)];
+      const a = Math.min(ids[va], ids[vb]);
+      const b = Math.max(ids[va], ids[vb]);
+      const n = va * VERTEX_STRIDE + 3;
+      let e = first[a];
+      while (e >= 0 && far[e] !== b) e = next[e];
+      if (e < 0) {
+        e = edges++;
+        next[e] = first[a];
+        first[a] = e;
+        far[e] = b;
+        normal[e] = n;
+        kind[e] = 0;
+      } else {
+        const m = normal[e];
+        const turn = vertices[n] * vertices[m] + vertices[n + 1] * vertices[m + 1] + vertices[n + 2] * vertices[m + 2];
+        if (turn < FLAT_DOT) kind[e] = 2;
+        else if (kind[e] === 0) kind[e] = 1;
+      }
+      side[base + s] = e;
     }
-    const m = normal[h];
-    const turn = vertices[n] * vertices[m] + vertices[n + 1] * vertices[m + 1] + vertices[n + 2] * vertices[m + 2];
-    if (turn < FLAT_DOT) kind[h] = 2;
-    else if (kind[h] === 0) kind[h] = 1;
   }
-  for (let base = 0; base + 2 < indices.length; base += 3) {
-    const [i0, i1, i2] = [indices[base], indices[base + 1], indices[base + 2]];
+  for (let base = 0; base < corners; base += 3) {
+    const i0 = indices[base];
+    const i1 = indices[base + 1];
+    const i2 = indices[base + 2];
     const p0 = i0 * VERTEX_STRIDE;
     const p1 = i1 * VERTEX_STRIDE;
     const p2 = i2 * VERTEX_STRIDE;
@@ -107,11 +89,12 @@ export function computeEdgeDistances(vertices: Float32Array, indices: Uint32Arra
     const e2x = vertices[p2] - vertices[p0];
     const e2y = vertices[p2 + 1] - vertices[p0 + 1];
     const e2z = vertices[p2 + 2] - vertices[p0 + 2];
-    const area = Math.hypot(e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x);
-    const lengths = [Math.hypot(e2x - e1x, e2y - e1y, e2z - e1z), Math.hypot(e2x, e2y, e2z), Math.hypot(e1x, e1y, e1z)];
+    const area = length3(e1y * e2z - e1z * e2y, e1z * e2x - e1x * e2z, e1x * e2y - e1y * e2x);
     for (let s = 0; s < 3; s++) {
       if (kind[side[base + s]] === 1) continue;
-      const height = Math.min(RANGE, area / Math.max(lengths[s], 1e-6));
+      const length =
+        s === 0 ? length3(e2x - e1x, e2y - e1y, e2z - e1z) : s === 1 ? length3(e2x, e2y, e2z) : length3(e1x, e1y, e1z);
+      const height = Math.min(RANGE, area / Math.max(length, 1e-6));
       out[i0 * 4 + s] = out[i1 * 4 + s] = out[i2 * 4 + s] = 65535;
       out[indices[base + s] * 4 + s] = Math.round((1 - height / RANGE) * 65535);
     }
@@ -144,7 +127,7 @@ export function drainMeshEdges(gl: WebGL2RenderingContext, budgetMs = 3): number
   const start = performance.now();
   do {
     const { buffer, vertices, indices } = queue.pop()!;
-    if (!gl.isBuffer(buffer)) continue;
+    if (deleted.has(buffer)) continue;
     gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
     gl.bufferSubData(gl.ARRAY_BUFFER, 0, computeEdgeDistances(vertices, indices));
   } while (queue.length && performance.now() - start < budgetMs);
@@ -163,6 +146,10 @@ export function finishMeshEdges(gl: WebGL2RenderingContext, vbo: WebGLBuffer | n
   drainMeshEdges(gl, 0);
 }
 
+export function hasMeshEdges(vbo: WebGLBuffer): boolean {
+  return edgeBuffers.has(vbo);
+}
+
 /** Add the corner distances of `vbo` to the bound vertex array. Leaves ARRAY_BUFFER changed. */
 export function bindMeshEdges(gl: WebGL2RenderingContext, vbo: WebGLBuffer | null | undefined): void {
   const buffer = vbo ? edgeBuffers.get(vbo) : undefined;
@@ -176,5 +163,11 @@ export function deleteMeshEdges(gl: WebGL2RenderingContext, vbo: WebGLBuffer): v
   const buffer = edgeBuffers.get(vbo);
   if (!buffer) return;
   gl.deleteBuffer(buffer);
+  deleted.add(buffer);
   edgeBuffers.delete(vbo);
+}
+
+/** Forget work queued before the context was lost. Its buffers are gone, and the restored context uploads new meshes. */
+export function discardMeshEdges(gl: WebGL2RenderingContext): void {
+  pending.delete(gl);
 }

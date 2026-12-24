@@ -1,4 +1,5 @@
 import { MeshBuilder, VERTEX_STRIDE } from '../../../engine/meshBuilder.js';
+import { forEachWeldedCorner } from '../../../engine/weldVertices.js';
 import type { MaterialDef, Vec3Tuple } from '../../models.js';
 
 type V = Vec3Tuple;
@@ -28,33 +29,41 @@ export class Carapace extends MeshBuilder {
 
   /** Round the shading of every face added since `from`, except across corners sharper than `crease`. */
   soften(from: number, crease = 1.3) {
-    const v = this._verts;
-    const flat = v.slice(from * VERTEX_STRIDE);
-    const corners = new Map<string, number[]>();
-    for (let i = 0; i < flat.length; i += VERTEX_STRIDE) {
-      const key = [flat[i], flat[i + 1], flat[i + 2]].map((x) => Math.round(x * 4096)).join();
-      const found = corners.get(key);
-      if (found) found.push(i + 3);
-      else corners.set(key, [i + 3]);
-    }
-    const dot = (a: number, b: number) => flat[a] * flat[b] + flat[a + 1] * flat[b + 1] + flat[a + 2] * flat[b + 2];
+    const v = this._verts.subarray(from * VERTEX_STRIDE);
+    const flat = v.slice();
+    const dot = (a: number, b: number) =>
+      flat[a + 3] * flat[b + 3] + flat[a + 4] * flat[b + 4] + flat[a + 5] * flat[b + 5];
     const limit = Math.cos(crease);
-    for (const group of corners.values()) {
-      for (const i of group) {
-        const faces: number[] = [];
-        // The two halves of a flat quad count once.
-        for (const j of group) if (dot(i, j) >= limit && !faces.some((k) => dot(j, k) > 0.9995)) faces.push(j);
-        const n = [0, 1, 2].map((a) => faces.reduce((sum, j) => sum + flat[j + a], 0));
-        const length = Math.hypot(n[0], n[1], n[2]) || 1;
-        const cos = Math.min(1, (n[0] * flat[i] + n[1] * flat[i + 1] + n[2] * flat[i + 2]) / length);
+    const faces: number[] = [];
+    forEachWeldedCorner(flat, 4096, (corners, count) => {
+      for (let c = 0; c < count; c++) {
+        const i = corners[c];
+        let [nx, ny, nz] = [0, 0, 0];
+        faces.length = 0;
+        for (let d = 0; d < count; d++) {
+          const j = corners[d];
+          if (dot(i, j) < limit) continue;
+          // The two halves of a flat quad count once.
+          let known = 0;
+          while (known < faces.length && dot(j, faces[known]) <= 0.9995) known++;
+          if (known < faces.length) continue;
+          faces.push(j);
+          nx += flat[j + 3];
+          ny += flat[j + 4];
+          nz += flat[j + 5];
+        }
+        const length = Math.hypot(nx, ny, nz) || 1;
+        const cos = Math.min(1, (nx * flat[i + 3] + ny * flat[i + 4] + nz * flat[i + 5]) / length);
         const angle = Math.acos(cos);
         if (angle < 1e-3) continue;
         const t = Math.min(1, LEAN / angle);
         const keep = Math.sin((1 - t) * angle) / Math.sin(angle);
         const lean = Math.sin(t * angle) / Math.sin(angle) / length;
-        for (let a = 0; a < 3; a++) v[from * VERTEX_STRIDE + i + a] = flat[i + a] * keep + n[a] * lean;
+        v[i + 3] = flat[i + 3] * keep + nx * lean;
+        v[i + 4] = flat[i + 4] * keep + ny * lean;
+        v[i + 5] = flat[i + 5] * keep + nz * lean;
       }
-    }
+    });
   }
 
   /** Tilt the shading of small round parts towards the sky. The outline pass inks any pixel whose
