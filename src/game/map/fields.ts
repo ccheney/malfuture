@@ -463,10 +463,8 @@ export function computeSpawnWalkCostFields(
   const stepMask = buildTerrainStepMask(size, biomes, heights, walkGrid);
   for (let i = 0; i < spawns.length; i++) {
     const rawCost = new Int32Array(size * size);
-    const parent = new Int32Array(size * size);
     const startIdx = findNearestWalkableTile(spawns[i].tx, spawns[i].tz, size, biomes, walkGrid, 8);
-    octileCostField(size, stepMask, startIdx, rawCost, parent);
-    if (startIdx < 0) rawCost.fill(RAW_COST_INF);
+    octileCostField(size, stepMask, startIdx, rawCost, null);
     out.push(rawCost);
   }
   return out;

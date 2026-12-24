@@ -131,7 +131,7 @@ test('#84: a still camera accepts the same prop lights on consecutive frames', (
   );
 });
 
-test('#84: the lit-prop index lists lamp types only and is rebuilt when propsVersion changes', () => {
+test('#84: the lit-prop index lists lamp types only and a destroyed lamp goes out', () => {
   const props: FakeProp[] = [
     { type: 'rockCluster', x: 0, z: 0 },
     { type: 'streetLamp', x: 10, z: 10 },

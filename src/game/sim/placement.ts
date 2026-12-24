@@ -2,6 +2,7 @@
  * Build influence fields, exit aprons, wall tiers/connections, crystal clearing, and building placement validation.
  */
 
+import { publishPropChange } from './propChanges.js';
 import { groundMoveCode, movementHeight } from './movementHeight.js';
 import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
@@ -685,6 +686,7 @@ export const placementMethods = {
       this.pathfinder.clearPropTiles(p.blockedTiles);
       this._unlockDemolishedTiles(p.blockedTiles);
       crushedAnyProp = true;
+      publishPropChange(this, p);
       this._recordNetEvent({ k: 'prop', propId: p.propId, instant: true });
       if (wasUrbanBuilding) {
         urbanSalvageCount++;
@@ -701,7 +703,6 @@ export const placementMethods = {
     });
     if (crushedAnyProp) {
       this._crystalObstructDirty = true;
-      this.propsVersion++;
       this.propsDirty = true;
       if (urbanSalvageCount > 0 && ts) {
         const bonusScrap = Math.min(URBAN_CLEAR_SALVAGE_CAP, urbanSalvageCount * URBAN_BUILDING_SALVAGE_ALLOY);

@@ -2,6 +2,7 @@
  * Destructible city props, crystal obstruction, terrain craters, rubble/wreckage buffers, and collateral AoE.
  */
 
+import { publishPropChange } from './propChanges.js';
 import { destructionStyle } from '../destructionStyle.js';
 import { publishTerrainChange } from './terrainChanges.js';
 import { beginBreakup } from './structuralDebris.js';
@@ -473,7 +474,7 @@ export const propsAndCratersMethods = {
     prop.collapseProgress = 0;
     this._collapsingProps.push(prop);
     this._crystalObstructDirty = true;
-    this.propsVersion++;
+    publishPropChange(this, prop);
     this._recordNetEvent({ k: 'prop', propId: prop.propId });
 
     const scale = prop.baseScale || 1.0;
@@ -574,7 +575,6 @@ export const propsAndCratersMethods = {
 
   _updateCollapsingProps(this: Simulation, dt: number): void {
     if (this._collapsingProps.length === 0) return;
-    let dirty = false;
     for (let i = this._collapsingProps.length - 1; i >= 0; i--) {
       const prop = this._collapsingProps[i];
       if (!prop || prop.state !== 'collapsing') {
@@ -599,7 +599,7 @@ export const propsAndCratersMethods = {
       if (p >= 1.0) {
         // Static batches already hid the prop when it started collapsing.
         // Motion reads the live pose. Refresh baked lights on destruction.
-        dirty = true;
+        publishPropChange(this, prop);
         prop.state = 'destroyed';
         prop.scale = 0.0;
         prop.blocksPath = false;
@@ -611,9 +611,6 @@ export const propsAndCratersMethods = {
           this._dropWreckageScrap(prop.x, prop.z, URBAN_BUILDING_SALVAGE_ALLOY);
         }
       }
-    }
-    if (dirty) {
-      this.propsVersion++;
     }
   },
 
