@@ -133,18 +133,31 @@ float sampleSmokeVolume(
   vec2 pMacro = p.xz - vec2(0.32, 0.18) * t;
   vec4 nMacro = texture(uSmokeNoise3D, vec3(pMacro * 0.0095, (p.y - t * 0.16) * 0.022));
   float stormFront = smoothstep(0.18, 0.84, nMacro.r);
+  float clearWave = smoothstep(0.02, 0.35, outClearPulse);
+
+  // Nothing reaches above the tallest dome this column allows, wherever the ragged border falls.
+  float deckTop = mix(5.8, FOG_VOL_MAX_Y, stormFront);
+  float highest = deckTop + obsLift + clearWave * 2.8;
+  if (p.y - FOG_VOL_MIN_Y > 1.0502 * max(highest - FOG_VOL_MIN_Y, 1.0)) return 0.0;
 
   // Ragged multi-scale smoke rim: pushes irregular billowing tongues & receding bays across the fog border
-  float borderLobe = texture(uSmokeNoise3D, vec3((p.xz - vec2(-0.18, 0.24) * t) * 0.022, p.y * 0.04)).r;
-  float borderWisp = texture(uSmokeNoise3D, vec3((p.xz + vec2(0.28, -0.20) * t) * 0.068, p.y * 0.08 - t * 0.35)).g;
-  float edgePerturb = ((borderLobe * 0.62 + borderWisp * 0.38) - 0.50) * 0.34;
-  // Slightly wider raggedness at mid-height so upper smoke tendrils curl naturally past the ground line
-  float edgeMask = clamp(fVis + edgePerturb * (0.75 + 0.45 * smoothstep(1.0, 7.5, p.y)), 0.0, 1.0);
+  float borderLobe = 0.5;
+  float borderWisp = 0.5;
+  float edgeMask = fVis;
+  float activeMask = fSmoke;
+  // The rim moves the mask by at most 0.204. This deep in the shroud, all that depends on it is at its limit anyway.
+  if (fVis > 0.08 || clearWave > 0.0) {
+    borderLobe = texture(uSmokeNoise3D, vec3((p.xz - vec2(-0.18, 0.24) * t) * 0.022, p.y * 0.04)).r;
+    borderWisp = texture(uSmokeNoise3D, vec3((p.xz + vec2(0.28, -0.20) * t) * 0.068, p.y * 0.08 - t * 0.35)).g;
+    float edgePerturb = ((borderLobe * 0.62 + borderWisp * 0.38) - 0.50) * 0.34;
+    // Slightly wider raggedness at mid-height so upper smoke tendrils curl naturally past the ground line
+    edgeMask = clamp(fVis + edgePerturb * (0.75 + 0.45 * smoothstep(1.0, 7.5, p.y)), 0.0, 1.0);
+    activeMask = clamp(fSmoke + edgePerturb * 0.85, 0.0, 1.0);
+  }
   float staticShroud = 1.0 - smoothstep(0.05, 0.46, edgeMask);
 
   // Active clearing smoke whip: pushes & curls dissolving smoke OUTWARD, SIDEWAYS & UPWARD as a unit clears it!
   vec3 sp = p;
-  float clearWave = smoothstep(0.02, 0.35, outClearPulse);
   if (clearWave > 0.005) {
     vec2 outDir;
     vec2 tanDir = computeClearWhipDir(p.xz, invMap, outDir);
@@ -156,28 +169,36 @@ float sampleSmokeVolume(
   }
 
   // Active smoke presence combines static ragged shroud + lingering dissipating clearing billows
-  float activeMask = clamp(fSmoke + edgePerturb * 0.85, 0.0, 1.0);
   float smokePresence = max(staticShroud, (1.0 - smoothstep(0.05, 0.56, activeMask)) * clearWave);
   if (smokePresence < 0.005) return 0.0;
 
   // Cloud deck ceiling rises organically into towering pyroclastic domes (+ billowing surge on clearing!)
   float borderRise = smoothstep(0.0, 0.36, smokePresence);
-  float domeTop = mix(5.8, FOG_VOL_MAX_Y, stormFront) * mix(0.26, 1.0, borderRise) + obsLift + clearWave * 2.8;
+  float domeTop = deckTop * mix(0.26, 1.0, borderRise) + obsLift + clearWave * 2.8;
   outHNorm = clamp((p.y - FOG_VOL_MIN_Y) / max(domeTop - FOG_VOL_MIN_Y, 1.0), 0.0, 1.5);
   if (outHNorm > 1.05) return 0.0;
 
   // 1) Soft atmospheric mist bed (driven by staticShroud so revealed ground/units clear cleanly while wisps whip above!)
   float mistBed = exp(-max(p.y, 0.0) * 0.34) * smoothstep(0.02, 0.38, staticShroud) * (0.28 + 0.16 * nMacro.a);
 
+  // Vertical dome envelope: billowing domes above the mist bed, lifting off the ground as they dissipate
+  float baseLift = mix(0.0, 0.22, clearWave * smoothstep(0.08, 0.55, fSmoke));
+  float vEnv = smoothstep(baseLift, baseLift + 0.16, outHNorm) * smoothstep(1.04, 0.44, outHNorm);
+  float stormWeight = 0.72 + 0.28 * stormFront;
+  // A billow starts at 0.14. Each layer below only carves smoke away, so stop once that is out of reach.
+  if (smokePresence <= 0.02 || vEnv * stormWeight < 0.1399) return mistBed;
+
   // 2) Medium billowing pyroclastic cloud bodies (rigid slow drift + active clear whip)
   vec2 pMed = R1 * (sp.xz - vec2(-0.52, 0.78) * t);
   vec4 nMed = texture(uSmokeNoise3D, vec3(pMed * 0.031, (sp.y - t * 0.42) * 0.052));
+
+  float bigShape = mix(nMed.r * 0.62 + nMed.g * 0.38, nMacro.r * 0.52 + nMed.r * 0.28 + nMed.g * 0.20, 0.55);
+  if (bigShape / 0.62 * vEnv * stormWeight < 0.1399) return mistBed;
 
   // 3) Crisp fine cauliflower bumps & wispy tendrils
   vec2 pFine = R2 * (sp.xz - vec2(0.95, -0.68) * t);
   vec4 nFine = texture(uSmokeNoise3D, vec3(pFine * 0.088, (sp.y - t * 0.88) * 0.105));
 
-  float bigShape = mix(nMed.r * 0.62 + nMed.g * 0.38, nMacro.r * 0.52 + nMed.r * 0.28 + nMed.g * 0.20, 0.55);
   float fineCarve = nFine.g * 0.54 + nFine.b * 0.46;
 
   if (detailWeight > 0.55) {
@@ -191,11 +212,8 @@ float sampleSmokeVolume(
   float erodeAmt = mix(0.32, 0.48, outHNorm) + 0.08 * detailWeight + clearErode;
   float carved = clamp((bigShape - (1.0 - fineCarve) * erodeAmt) / 0.62, 0.0, 1.0);
 
-  // Vertical dome envelope: billowing domes above the mist bed, lifting off the ground as they dissipate
-  float baseLift = mix(0.0, 0.22, clearWave * smoothstep(0.08, 0.55, fSmoke));
-  float vEnv = smoothstep(baseLift, baseLift + 0.16, outHNorm) * smoothstep(1.04, 0.44, outHNorm);
   float billowFade = mix(1.0, smoothstep(0.60, 0.05, fSmoke), clearWave);
-  float billow = smoothstep(0.14, 0.68, carved * vEnv * (0.72 + 0.28 * stormFront))
+  float billow = smoothstep(0.14, 0.68, carved * vEnv * stormWeight)
                * smoothstep(0.02, 0.34, smokePresence) * billowFade;
 
   outIsBillow = billow;
@@ -207,11 +225,14 @@ float sampleSmokeShadow(vec3 p, float t, float invMap) {
   vec2 fuv = clamp(p.xz * invMap, 0.001, 0.999);
   float shroud = 1.0 - smoothstep(0.04, 0.48, texture(uFogTex, fuv).g);
   if (shroud < 0.02 || p.y > FOG_VOL_MAX_Y) return 0.0;
+  // The shadow starts at 0.24, and the noise below never exceeds 1.
+  float hFade = smoothstep(FOG_VOL_MAX_Y, FOG_VOL_MAX_Y * 0.38, p.y);
+  if (hFade < 0.2399) return 0.0;
   const mat2 R1 = mat2( 0.799, -0.602,  0.602,  0.799);
   float macro = texture(uSmokeNoise3D, vec3((p.xz - vec2(0.32, 0.18) * t) * 0.0095, (p.y - t * 0.16) * 0.022)).r;
+  if ((macro * 0.45 + 0.55) * hFade < 0.2399) return 0.0;
   vec2 pMed = R1 * (p.xz - vec2(-0.52, 0.78) * t);
   vec4 nMed = texture(uSmokeNoise3D, vec3(pMed * 0.031, (p.y - t * 0.42) * 0.052));
-  float hFade = smoothstep(FOG_VOL_MAX_Y, FOG_VOL_MAX_Y * 0.38, p.y);
   return smoothstep(0.24, 0.74, (macro * 0.45 + nMed.r * 0.35 + nMed.g * 0.20) * hFade) * shroud;
 }
 

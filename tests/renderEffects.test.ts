@@ -2031,8 +2031,9 @@ test('Positional cues: gunfire in fog stays silent; observers with full vision h
   assert.match(main, /setRenderFxSeeking\(renderer, false, sim as unknown as RenderSimulationLike\);/);
 });
 
-test('#221: context restore resets nested modelLibrary VAOs & freeGpu=false, and dispose frees unique buffers once', async () => {
+test('#221: context restore uploads each shared model mesh once & freeGpu=false, and dispose frees unique buffers once', async () => {
   const { uploadMesh } = await import('../src/engine/gl.js');
+  const { hasMeshEdges } = await import('../src/engine/meshEdges.js');
   const { ComicRenderer, walkModelLibraryGpuMeshes } = await import('../src/engine/renderer.js');
 
   const deleted = { vaos: 0, buffers: 0, set: new Set<unknown>() };
@@ -2067,8 +2068,10 @@ test('#221: context restore resets nested modelLibrary VAOs & freeGpu=false, and
 
   const verts = new Float32Array(14 * 3);
   const indices = new Uint32Array([0, 1, 2]);
-  const meshA = uploadMesh(fakeGl, { vertices: verts, indices });
+  const meshA = uploadMesh(fakeGl, { vertices: verts, indices }, { edges: true });
   const meshB = uploadMesh(fakeGl, { vertices: verts, indices: new Uint16Array([0, 1, 2]) });
+  // The renderer keeps parts as copies that point back at the mesh they share.
+  const copyA = { ...meshA, role: 'turret', _batchGeometry: meshA };
   assert.equal(meshA.vertices, verts, 'uploadMesh preserves CPU vertices');
   assert.equal(meshA.indices, indices, 'uploadMesh preserves CPU indices');
 
@@ -2078,13 +2081,15 @@ test('#221: context restore resets nested modelLibrary VAOs & freeGpu=false, and
       ironbloom: { yard: { parts: [meshA] } },
       synchro: { power: { parts: [meshB] } },
     },
-    unitsByFaction: { ironbloom: { tank: { parts: [meshB] } } },
+    unitsByFaction: { ironbloom: { tank: { parts: [meshB, copyA] } } },
   };
   let visits = 0;
   walkModelLibraryGpuMeshes(modelLibrary as unknown as Parameters<typeof walkModelLibraryGpuMeshes>[0], () => {
     visits++;
   });
-  assert.equal(visits, 2, 'shared parts across nested maps must be visited once');
+  assert.equal(visits, 3, 'shared parts across nested maps must be visited once');
+  const oldA = meshA.vbo;
+  const oldB = meshB.vbo;
 
   let expDisposeArg: boolean | null = null;
   let w2DisposeArg: boolean | null = null;
@@ -2172,9 +2177,11 @@ test('#221: context restore resets nested modelLibrary VAOs & freeGpu=false, and
     fakeRenderer
   );
   assert.equal(fakeRenderer._contextLost, false);
-  assert.equal(meshA.vao, null);
-  assert.equal(meshA.vbo, null);
-  assert.equal(meshA.ebo, null);
+  assert.ok(meshA.vao && meshA.vbo && meshA.ebo && meshA.vbo !== oldA, 'uploaded again');
+  assert.deepEqual([copyA.vao, copyA.vbo, copyA.ebo], [meshA.vao, meshA.vbo, meshA.ebo]);
+  assert.equal(copyA.vbo, meshA.vbo, 'copies still share one mesh, so units are still drawn together');
+  assert.ok(meshB.vbo && meshB.vbo !== oldB && meshB.vbo !== meshA.vbo);
+  assert.ok(hasMeshEdges(meshA.vbo) && !hasMeshEdges(meshB.vbo), 'inked corners come back with the mesh that had them');
   assert.ok(meshA.vertices && meshA.indices, 'CPU geometry preserved across restore');
   assert.equal(fakeRenderer.map.terrainMesh.vao, null);
   assert.equal(expDisposeArg, false, 'context restore passes freeGpu=false');
@@ -2197,6 +2204,7 @@ test('#221: context restore resets nested modelLibrary VAOs & freeGpu=false, and
   meshB.vao = handles.bVao as unknown as WebGLVertexArrayObject;
   meshB.vbo = handles.bVbo as unknown as WebGLBuffer;
   meshB.ebo = handles.bEbo as unknown as WebGLBuffer;
+  Object.assign(copyA, { vao: meshA.vao, vbo: meshA.vbo, ebo: meshA.ebo });
   ComicRenderer.prototype.dispose.call(fakeRenderer as unknown as InstanceType<typeof ComicRenderer>);
   for (const h of Object.values(handles)) {
     assert.ok(deleted.set.has(h), `dispose deleted ${h.id}`);

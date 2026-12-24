@@ -8,7 +8,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, Mat4, Vec3 } from './math.js';
-import { drainMeshEdges } from './meshEdges.js';
+import { discardMeshEdges, drainMeshEdges } from './meshEdges.js';
 import { PALETTE } from '../assets/palette.js';
 import { BUILDINGS, UNITS } from '../game/config.js';
 import { createCrystalStream } from '../game/sim/crystalInstances.js';
@@ -77,6 +77,7 @@ import { lightingMethods } from './render/lighting.js';
 import { campaignHiddenSigns } from './render/campaignCutaways.js';
 import { updateGroundCover } from './render/groundCover.js';
 import { paintLandscape, paintStreetAprons } from './render/landscapePlan.js';
+import { reuploadModelMeshes, walkModelLibraryGpuMeshes } from './render/modelMeshes.js';
 import { composeNeighborhoods } from './render/neighborhoods.js';
 import { initTerrainRelief, releaseTerrainRelief } from './render/terrainRelief.js';
 import {
@@ -198,45 +199,7 @@ const MAX_POINT_LIGHTS = 24;
 export interface ComicRenderer
   extends ComicRendererMixins, RendererSharedCrystalFields, RendererSharedMatrixFields, RendererSharedIconFields {}
 
-interface MutableGpuHandleHolder {
-  vao?: WebGLVertexArrayObject | null;
-  vbo?: WebGLBuffer | null;
-  ebo?: WebGLBuffer | null;
-  [key: string]: unknown;
-}
-
-/**
- * Recursively visit every mesh/part object holding GPU handles (`vao`/`vbo`/`ebo`)
- * inside a nested `ModelLibraryLike` tree, deduplicating shared references.
- */
-export function walkModelLibraryGpuMeshes(root: unknown, visitor: (mesh: MutableGpuHandleHolder) => void): void {
-  if (!root || typeof root !== 'object') return;
-  const visited = new Set<object>();
-  const stack: unknown[] = [root];
-  while (stack.length > 0) {
-    const cur = stack.pop();
-    if (!cur || typeof cur !== 'object' || ArrayBuffer.isView(cur)) continue;
-    if (visited.has(cur)) continue;
-    visited.add(cur);
-
-    if (Array.isArray(cur)) {
-      for (let i = 0; i < cur.length; i++) {
-        stack.push(cur[i]);
-      }
-      continue;
-    }
-
-    const rec = cur as MutableGpuHandleHolder;
-    if ('vao' in rec || 'vbo' in rec || 'ebo' in rec) {
-      visitor(rec);
-    }
-    for (const val of Object.values(rec)) {
-      if (val && typeof val === 'object' && !ArrayBuffer.isView(val)) {
-        stack.push(val);
-      }
-    }
-  }
-}
+export { walkModelLibraryGpuMeshes };
 
 export class ComicRenderer {
   canvas: HTMLCanvasElement;
@@ -991,6 +954,7 @@ export class ComicRenderer {
     const gl = this.gl;
     if (!gl || gl.isContextLost?.()) return;
     this._contextLost = false;
+    discardMeshEdges(gl);
 
     // Issue #9 & #15: Refresh WebGL2 capabilities (EXT_color_buffer_float, OES_texture_float_linear, KHR_parallel_shader_compile)
     refreshGLCaps(gl);
@@ -1059,11 +1023,7 @@ export class ComicRenderer {
       this.signagePass = new SignagePass(gl);
     }
     if (this.modelLibrary) {
-      walkModelLibraryGpuMeshes(this.modelLibrary, (meshObj) => {
-        meshObj.vao = null;
-        meshObj.vbo = null;
-        meshObj.ebo = null;
-      });
+      reuploadModelMeshes(gl, this.modelLibrary);
       this.setModelLibrary(this.modelLibrary);
     }
     if (this.map) {
@@ -1555,7 +1515,8 @@ export class ComicRenderer {
       if (cameraOrSunMoved || shadowSkip <= 1 || this._shadowFrameIdx % shadowSkip === 1) {
         this._updateLightMatrix(camera);
         drawShadows = true;
-        this._shadowDirty = false;
+        // Redrawn every frame, the map holds only the casters this view needs, so it cannot be reused.
+        this._shadowDirty = shadowSkip <= 1;
         this._lastShadowTargetX = camX;
         this._lastShadowTargetZ = camZ;
         this._lastShadowHalfSpan = halfSpan;

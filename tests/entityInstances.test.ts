@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { entityPassMethods } from '../src/engine/render/entityPass.js';
-import { ClipPlanes, frameViews } from '../src/engine/render/propCulling.js';
+import { CasterView, ClipPlanes, frameViews } from '../src/engine/render/propCulling.js';
 import { visiblePartPasses, OUTLINE, SHADOW, SURFACE } from '../src/engine/render/entityInstances.js';
 import { packPartPositions } from '../src/engine/render/positionMesh.js';
 import type {
@@ -474,7 +474,9 @@ test('pooled renderables drop enemies leaving vision, even on frames with no sha
 
 function testViews() {
   const matrix = Float32Array.of(1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1);
-  const views = { camera: new ClipPlanes(), light: new ClipPlanes(), outlined: new ClipPlanes() };
+  const camera = new ClipPlanes();
+  const light = new ClipPlanes();
+  const views = { camera, light, casters: new CasterView(camera, light), outlined: new ClipPlanes() };
   views.camera.update(matrix);
   views.outlined.update(matrix, 0.1, 0.1);
   matrix[12] = -6;

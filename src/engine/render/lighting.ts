@@ -317,8 +317,8 @@ const PROP_LIGHT_EMITTERS: Record<string, CityLightSpec> = {
 };
 
 /**
- * Indices of the props whose type carries a point light. Built once per prop list and rebuilt
- * when the list or `propsVersion` changes, so the per-frame pick is by distance over a fixed set.
+ * Indices of the props whose type carries a point light. Built once per prop list, so the
+ * per-frame pick is by distance over a fixed set. A lamp that falls stays listed and gives no light.
  */
 export function buildLitPropIndex(props: ReadonlyArray<PropInstanceLike | null | undefined>): Int32Array {
   const idx: number[] = [];
@@ -368,7 +368,6 @@ interface CrystalLightCandidate {
 interface LitPropIndexCache {
   props: ReadonlyArray<PropInstanceLike>;
   length: number;
-  propsVersion: number;
   indices: Int32Array;
 }
 
@@ -1113,15 +1112,9 @@ export const lightingMethods = {
 
     // Static prop lights: every lit prop in range, from an index built once per prop list, so a
     // still camera picks the same lamps on every frame.
-    const propsVersion = sim?.propsVersion ?? -1;
     let litIndex = lHolder._litPropIndex;
-    if (
-      !litIndex ||
-      litIndex.props !== sProps ||
-      litIndex.length !== sProps.length ||
-      litIndex.propsVersion !== propsVersion
-    ) {
-      litIndex = { props: sProps, length: sProps.length, propsVersion, indices: buildLitPropIndex(sProps) };
+    if (!litIndex || litIndex.props !== sProps || litIndex.length !== sProps.length) {
+      litIndex = { props: sProps, length: sProps.length, indices: buildLitPropIndex(sProps) };
       lHolder._litPropIndex = litIndex;
     }
     const litIndices = litIndex.indices;
