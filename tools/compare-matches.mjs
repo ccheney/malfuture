@@ -19,6 +19,7 @@ const scenarios = {
   battle2: [6, 1200, 'helios_commons', 80, '--binary', '--seed', 31781],
   playback: [6, 1200, 'helios_commons', 80, '--binary', '--playback', '--seed', 31781],
   ring: [6, 1200, 'six_sector_ring', 80, '--binary', '--seed', 8675309],
+  fronts: [6, 900, 'helios_commons', 0, '--fronts', '--binary', '--seed', 31781],
   late: [6, 12000, 'helios_commons', 0, '--binary'],
 };
 const { values, positionals } = parseArgs({

@@ -1,6 +1,6 @@
 # MALFUTURE performance study
 
-The [follow-up experiments](performance-hill-climb.md) use a newer baseline, the shipped binary codec and additional seeds. The results below describe the original study.
+The [follow-up experiments](performance-hill-climb.md) use a newer baseline, the shipped binary codec and additional seeds. The [current strategy](performance-strategy.md) starts at v1.9.0 and adds pixel comparisons. The results below describe the original study.
 
 The largest gain was in group orders. Spawning and ordering 480 reinforcements took 223 ms instead of 1.65 s. Offline simulation time fell by 35%, and six-player simulation time fell by 50%. These results fall short of a 1,000× overall speedup.
 

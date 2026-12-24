@@ -1,11 +1,15 @@
 /**
- * node tools/measure-gameplay.mjs [duel|city|battle|ring|fronts] [--frames 390] [--seed 31781] [--live] [--sustain]
+ * node tools/measure-gameplay.mjs [duel|city|battle|ring|fronts] [--frames 390] [--seed 31781] [--live] [--sustain] [--profile] [--trace file.json]
  * Run the actual skirmish loop including live signage, the HUD, minimap and effects.
  * By default, give the main callback 60 Hz timestamps for repeatable simulation progress.
  * --live keeps native RAF timing and automatic graphics relief. Match outcomes may vary.
  * --sustain tops up the three fronts every five game seconds as troops are lost.
+ * --profile samples the measured frames and lists the functions with the most self time.
+ * --trace saves a Chrome trace of the same frames with style, layout and paint work and what caused it.
+ * Both slow the run, so take timings without them.
  * Results measure main-thread work. Use measure-render.mjs for GPU timings.
  */
+import { writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import {
   cleanupSessionResources, findChromeBinary, getFreePort, launchChromeCdp,
@@ -119,6 +123,55 @@ function distribution(values) {
   };
 }
 
+// Share of samples per function, by its own time and including everything it calls.
+function summarizeProfile({ nodes, samples, timeDeltas }) {
+  const byId = new Map(nodes.map((n) => [n.id, { ...n, self: 0 }]));
+  let total = 0;
+  samples.forEach((id, i) => {
+    byId.get(id).self += timeDeltas[i];
+    total += timeDeltas[i];
+  });
+  const label = ({ callFrame: f }) => `${f.functionName || '(anonymous)'} ${f.url.replace(/^.*?\/(src|@)/, '$1').replace(/\?.*/, '')}:${f.lineNumber + 1}`;
+  const own = new Map();
+  const inclusive = new Map();
+  const visit = (node, stack) => {
+    const name = label(node);
+    const outermost = !stack.has(name);
+    if (outermost) stack.add(name);
+    let sum = node.self;
+    for (const child of node.children ?? []) sum += visit(byId.get(child), stack);
+    own.set(name, (own.get(name) ?? 0) + node.self);
+    if (outermost) {
+      stack.delete(name);
+      inclusive.set(name, (inclusive.get(name) ?? 0) + sum);
+    }
+    return sum;
+  };
+  visit(byId.get(nodes[0].id), new Set());
+  const top = (map, count) => [...map].sort((a, b) => b[1] - a[1]).slice(0, count)
+    .map(([name, us]) => `${(us / 1000).toFixed(1).padStart(8)} ms ${((100 * us) / total).toFixed(1).padStart(5)}%  ${name}`);
+  return { self: top(own, 60), inclusive: top(inclusive, 90) };
+}
+
+async function stopTrace(cdp) {
+  const done = new Promise((resolve) => cdp.ws.addEventListener('message', function listen(event) {
+    const message = JSON.parse(event.data);
+    if (message.method !== 'Tracing.tracingComplete') return;
+    cdp.ws.removeEventListener('message', listen);
+    resolve(message.params.stream);
+  }));
+  await cdp.send('Tracing.end');
+  const handle = await done;
+  let text = '';
+  for (let eof = false; !eof;) {
+    const chunk = await cdp.send('IO.read', { handle, size: 4 * 1024 * 1024 });
+    text += chunk.data;
+    eof = chunk.eof;
+  }
+  await cdp.send('IO.close', { handle });
+  return text;
+}
+
 async function browserMetrics(cdp) {
   const { metrics } = await cdp.send('Performance.getMetrics');
   return Object.fromEntries(metrics.map(({ name, value }) => [name, value]));
@@ -132,6 +185,8 @@ async function main() {
       seed: { type: 'string', default: '31781' },
       live: { type: 'boolean', default: false },
       sustain: { type: 'boolean', default: false },
+      profile: { type: 'boolean', default: false },
+      trace: { type: 'string' },
     },
   });
   const [scenario = 'battle'] = positionals;
@@ -153,7 +208,26 @@ async function main() {
     const start = await cdp.eval('(' + startMatch.toString() + ')(...' + JSON.stringify([scenarios[scenario], seed, values.sustain]) + ')');
     await cdp.send('Performance.enable');
     const before = await browserMetrics(cdp);
+    if (values.profile) {
+      await cdp.send('Profiler.enable');
+      await cdp.send('Profiler.setSamplingInterval', { interval: 100 });
+      await cdp.send('Profiler.start');
+    }
+    if (values.trace) {
+      await cdp.send('Tracing.start', {
+        transferMode: 'ReturnAsStream',
+        traceConfig: {
+          includedCategories: ['devtools.timeline', 'disabled-by-default-devtools.timeline', 'blink', 'cc', 'gpu',
+            'disabled-by-default-devtools.timeline.invalidationTracking'],
+        },
+      });
+    }
     const rows = await cdp.eval('window.playTest.run(' + frames + ')');
+    if (values.trace) writeFileSync(values.trace, await stopTrace(cdp));
+    if (values.profile) {
+      const { self, inclusive } = summarizeProfile((await cdp.send('Profiler.stop')).profile);
+      console.log(['Self time', ...self, '', 'Including callees', ...inclusive, ''].join('\n'));
+    }
     const after = await browserMetrics(cdp);
     const reliefChanges = values.live ? await cdp.eval('window.playTest.changes') : undefined;
     const end = await cdp.eval(`(async () => {
