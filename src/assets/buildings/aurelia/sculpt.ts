@@ -1,5 +1,6 @@
 /** Shaping tools for Aurelia's yacht-like shells: skinned loops, tapered limbs, bevelled plates and glazed domes. */
 import { MeshBuilder, VERTEX_STRIDE } from '../../../engine/meshBuilder.js';
+import { forEachWeldedCorner } from '../../../engine/weldVertices.js';
 import type { MaterialDef as Mat, Vec3Tuple as V } from '../../models.js';
 
 type Paint = Mat | ((band: number, side: number) => Mat);
@@ -13,7 +14,6 @@ export function soften(m: MeshBuilder, degrees = 38): MeshBuilder {
   const limit = Math.cos((degrees * Math.PI) / 180);
   const faces = m.vertexCount / 3;
   const area = new Float64Array(faces);
-  const corners = new Map<string, number[]>();
   for (let f = 0; f < faces; f++) {
     const a = f * 3 * VERTEX_STRIDE,
       b = a + VERTEX_STRIDE,
@@ -21,28 +21,26 @@ export function soften(m: MeshBuilder, degrees = 38): MeshBuilder {
     const [ux, uy, uz] = [v[b] - v[a], v[b + 1] - v[a + 1], v[b + 2] - v[a + 2]];
     const [wx, wy, wz] = [v[c] - v[a], v[c + 1] - v[a + 1], v[c + 2] - v[a + 2]];
     area[f] = Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx);
-    for (const at of [a, b, c]) {
-      const key = [0, 1, 2].map((i) => Math.round(v[at + i] * 4096)).join();
-      const ring = corners.get(key);
-      if (ring) ring.push(at);
-      else corners.set(key, [at]);
-    }
   }
-  for (const ring of corners.values()) {
-    const flat = ring.map((at) => [v[at + 3], v[at + 4], v[at + 5], area[Math.floor(at / VERTEX_STRIDE / 3)]]);
-    ring.forEach((at, i) => {
-      const [nx, ny, nz] = flat[i];
-      const sum: V = [0, 0, 0];
-      for (const [x, y, z, weight] of flat) {
-        if (nx * x + ny * y + nz * z < limit) continue;
-        sum[0] += x * weight;
-        sum[1] += y * weight;
-        sum[2] += z * weight;
+  const flat = v.slice();
+  forEachWeldedCorner(flat, 4096, (corners, count) => {
+    for (let c = 0; c < count; c++) {
+      const at = corners[c];
+      let [sx, sy, sz] = [0, 0, 0];
+      for (let d = 0; d < count; d++) {
+        const n = corners[d] + 3;
+        if (flat[at + 3] * flat[n] + flat[at + 4] * flat[n + 1] + flat[at + 5] * flat[n + 2] < limit) continue;
+        const weight = area[Math.floor(n / VERTEX_STRIDE / 3)];
+        sx += flat[n] * weight;
+        sy += flat[n + 1] * weight;
+        sz += flat[n + 2] * weight;
       }
-      const length = Math.hypot(...sum) || 1;
-      for (let k = 0; k < 3; k++) v[at + 3 + k] = sum[k] / length;
-    });
-  }
+      const length = Math.hypot(sx, sy, sz) || 1;
+      v[at + 3] = sx / length;
+      v[at + 4] = sy / length;
+      v[at + 5] = sz / length;
+    }
+  });
   return m;
 }
 
