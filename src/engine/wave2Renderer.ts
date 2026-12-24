@@ -467,17 +467,26 @@ const ZERO_SECONDARY_MOTION: UnitSecondaryMotion = Object.freeze({
   antennaBob: 0,
 });
 
-const _motionUpdateScratch: UnitSecondaryMotion = {
-  barrelRecoil: 0,
-  barrelOffsetZ: 0,
-  barrelPitch: 0,
-  chassisPitch: 0,
-  chassisRoll: 0,
-  chassisBob: 0,
-  antennaWhipX: 0,
-  antennaWhipZ: 0,
-  antennaBob: 0,
-};
+function getBarrelRecoil(unit: any, t: number): number {
+  let recoil = Number(unit.recoil) || 0;
+  if (recoil <= 0 && Number.isFinite(unit.fireFlash) && unit.fireFlash > 0) {
+    recoil = unit.fireFlash;
+  }
+  if (recoil <= 0 && Number.isFinite(unit.lastFireTime) && t >= unit.lastFireTime) {
+    const dtFire = t - unit.lastFireTime;
+    if (dtFire < 0.28) {
+      recoil = Math.exp(-dtFire * 13.0);
+    }
+  }
+  return clamp(Math.abs(recoil), 0, 1.5);
+}
+
+/** Positive accel pitches nose slightly up (-rx), braking pitches nose forward (+rx). */
+function getChassisPitch(barrelRecoil: number, accel: number, motionState: UnitMotionState | null): number {
+  const recoilRock = barrelRecoil * 0.045;
+  const pitch = clamp(-accel * 0.018 + recoilRock, -0.14, 0.14);
+  return motionState ? lerp(motionState.pitch || 0, pitch, 0.35) : pitch;
+}
 
 export function getUnitSecondaryMotion(
   unit: any,
@@ -504,18 +513,7 @@ export function getUnitSecondaryMotion(
   const t = Number.isFinite(timeSec) ? timeSec : 0;
   const phase = ((Number(unit.id) || 0) * 1.37) % (Math.PI * 2);
 
-  // Barrel recoil kick
-  let rawRecoil = Number(unit.recoil) || 0;
-  if (rawRecoil <= 0 && Number.isFinite(unit.fireFlash) && unit.fireFlash > 0) {
-    rawRecoil = unit.fireFlash;
-  }
-  if (rawRecoil <= 0 && Number.isFinite(unit.lastFireTime) && t >= unit.lastFireTime) {
-    const dtFire = t - unit.lastFireTime;
-    if (dtFire < 0.28) {
-      rawRecoil = Math.exp(-dtFire * 13.0);
-    }
-  }
-  const barrelRecoil = clamp(Math.abs(rawRecoil), 0, 1.5);
+  const barrelRecoil = getBarrelRecoil(unit, t);
   const barrelOffsetZ = -0.44 * barrelRecoil;
   const barrelPitch = 0.085 * barrelRecoil;
 
@@ -538,10 +536,7 @@ export function getUnitSecondaryMotion(
     accel = (dvx * fx + dvz * fz) * 12.0;
   }
 
-  // Positive accel pitches nose slightly up (-rx), braking pitches nose forward (+rx)
-  const recoilRock = barrelRecoil * 0.045;
-  const rawPitch = clamp(-accel * 0.018 + recoilRock, -0.14, 0.14);
-  const chassisPitch = motionState ? lerp(motionState.pitch || 0, rawPitch, 0.35) : rawPitch;
+  const chassisPitch = getChassisPitch(barrelRecoil, accel, motionState);
 
   const angVel = motionState ? motionState.angularVel : Number(unit.angularVel) || 0;
   const rawRoll = Number.isFinite(unit.roll) ? Number(unit.roll) : clamp(angVel * 0.09, -0.16, 0.16);
@@ -1570,6 +1565,13 @@ export class Wave2Renderer extends SubRendererBase<
     seenIds.clear();
     let wakeIdx = 0;
     const wakeBounds = this.renderer?._ambientCullBounds;
+    const localTeam = this._viewerTeam(sim);
+    const ignoreFog = Boolean(this.renderer?.ignoreFog);
+    const effDt = Math.max(stepDt, 0.04);
+    const accelBlend = 1 - Math.exp(-10.0 * stepDt);
+    const accelDecay = Math.exp(-5.5 * stepDt);
+    const yawBlend = 1 - Math.exp(-11.0 * stepDt);
+    const yawDecay = Math.exp(-7.0 * stepDt);
 
     for (let i = 0; i < units.length; i++) {
       const u = units[i];
@@ -1581,8 +1583,6 @@ export class Wave2Renderer extends SubRendererBase<
       const yaw = u.yaw ?? 0;
       const isFlying = Boolean(u.flying);
       const isHover = Boolean(u.movementClass === 'hover' || u.type === 'skimmer' || u.maglev);
-      const localTeam = this._viewerTeam(sim);
-      const ignoreFog = Boolean(this.renderer?.ignoreFog);
       const isFriendly = this._isFriendlyTeam(sim, u.team);
       const unitVisible = isFriendly || this._isVisible(sim, ux, uz);
       const concealed =
@@ -1662,27 +1662,22 @@ export class Wave2Renderer extends SubRendererBase<
             st.wakeMoving = st.wakeVisible && visible && nSpeed > 0.01;
             st.wakeVisible = visible;
           }
-          const fx = Math.sin(yaw);
-          const fz = Math.cos(yaw);
           const dvx = nvx - st.vx;
           const dvz = nvz - st.vz;
-          const effDt = Math.max(stepDt, 0.04);
           if (sampled && (Math.abs(dvx) > 1e-4 || Math.abs(dvz) > 1e-4)) {
-            const rawAccel = (dvx * fx + dvz * fz) / effDt;
-            const accelBlend = 1 - Math.exp(-10.0 * stepDt);
+            const rawAccel = (dvx * Math.sin(yaw) + dvz * Math.cos(yaw)) / effDt;
             st.smoothedAccel = lerp(st.smoothedAccel, clamp(rawAccel, -28, 28), accelBlend);
           } else {
-            st.smoothedAccel *= Math.exp(-5.5 * stepDt);
+            st.smoothedAccel *= accelDecay;
           }
 
           let dYaw = (yaw - st.yaw + Math.PI) % (Math.PI * 2);
           if (dYaw < 0) dYaw += Math.PI * 2;
           dYaw -= Math.PI;
           if (Math.abs(dYaw) > 1e-4) {
-            const yawBlend = 1 - Math.exp(-11.0 * stepDt);
             st.angularVel = lerp(st.angularVel, clamp(dYaw / effDt, -6, 6), yawBlend);
           } else {
-            st.angularVel *= Math.exp(-7.0 * stepDt);
+            st.angularVel *= yawDecay;
           }
 
           st.prevVx = st.vx;
@@ -1692,8 +1687,7 @@ export class Wave2Renderer extends SubRendererBase<
           st.vz = nvz;
           st.speed = nSpeed;
           st.yaw = yaw;
-          const m = getUnitSecondaryMotion(u, time, st, _motionUpdateScratch);
-          st.pitch = m.chassisPitch;
+          st.pitch = getChassisPitch(getBarrelRecoil(u, time), st.smoothedAccel, st);
         }
 
         const biome = this._getBiomeAt(sim, ux, uz);
@@ -1897,8 +1891,6 @@ export class Wave2Renderer extends SubRendererBase<
 
     // 3. Wave 2 Hazard emitters (Geo-Vents, Cryo Flash-Boil, Street Transformers)
     if (doEmit || doSpark) {
-      const localTeam = this._viewerTeam(sim);
-      const ignoreFog = Boolean(this.renderer?.ignoreFog);
       for (const gv of getSimHazardList(sim, 'geoVents')) {
         if (!gv) continue;
         const [gx, gz] = SubRender.resolveHazardWorldXZ(gv);

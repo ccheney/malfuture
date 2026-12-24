@@ -39,7 +39,7 @@ export function visiblePartPasses(views: FrameViews, bounds: MeshBounds, m: Floa
   const r = Math.sqrt(dx * dx + dy * dy + dz * dz) + 0.05;
   const camera = flags & OUTLINE ? views.outlined : views.camera;
   if (flags & SURFACE && !camera.intersects(x, y, z, r)) flags &= SHADOW;
-  if (flags & SHADOW && !views.light.intersects(x, y, z, r)) flags &= ~SHADOW;
+  if (flags & SHADOW && !views.casters.intersects(x, y, z, r)) flags &= ~SHADOW;
   return flags;
 }
 

@@ -4,6 +4,7 @@
  * Vitrix crystal clusters, and their G-Buffer draw pass.
  */
 
+import { propsChangedSince } from '../../game/sim/propChanges.js';
 import { gatherCrystalInstances } from './crystalBatches.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
 import { CHUNK_GRID, ChunkMask } from './chunkMask.js';
@@ -11,8 +12,9 @@ import { CUTAWAY_STYLE, indexCampaignCutaways, isCampaignArchitecture } from './
 import { TimeOfficeClock } from './timeOfficeClock.js';
 import { indexGroundCover, releaseGroundCover } from './groundCover.js';
 import { variantSource, softScenery } from '../../assets/environment/catalog.js';
-import { ClipPlanes, frameViews, packVisibleProps, propRadius } from './propCulling.js';
+import { CasterView, ClipPlanes, frameViews, packVisibleProps, propColumn } from './propCulling.js';
 import { clamp } from '../math.js';
+import { ScenicLot } from './neighborhoods.js';
 import { isSolarpunkMap } from '../../assets/palette.js';
 import { drawInstancedPartList, uploadBufferSlice } from './partBatchPool.js';
 import {
@@ -26,6 +28,7 @@ import {
   type InstancedBatchPart,
   type ModelEntryLike,
   type ModelPartLike,
+  type PropBatch,
   type PropChunk,
   type PropInstanceLike,
   type RenderSimulationLike,
@@ -183,6 +186,79 @@ interface DebrisCacheState {
   ignoreFog: boolean;
 }
 
+/** Copy a prop into its instance row. Returns whether the row changed. */
+function syncPropRow(
+  data: Float32Array,
+  o: number,
+  p: PropInstanceLike,
+  scaleMult: number,
+  architecture: boolean
+): boolean {
+  const wx = p.x ?? 0;
+  const wy = p.y ?? 0;
+  const wz = p.z ?? 0;
+  const sc = p.state === 'destroyed' || p.state === 'collapsing' ? 0.0 : (p.scale ?? 1.0) * scaleMult;
+  const yaw = p.yaw ?? 0;
+  // Ignore the temporary screen-door style on unrelated prop revisions.
+  // The cutaway restores the latest source palette when the actor moves.
+  const styleIdx =
+    architecture && data[o + 6] === CUTAWAY_STYLE
+      ? CUTAWAY_STYLE
+      : p.colorStyle !== undefined && Number.isFinite(p.colorStyle)
+        ? p.colorStyle
+        : -1.0;
+  if (
+    data[o] === Math.fround(wx) &&
+    data[o + 1] === Math.fround(wy) &&
+    data[o + 2] === Math.fround(wz) &&
+    data[o + 3] === Math.fround(sc) &&
+    data[o + 4] === Math.fround(yaw) &&
+    data[o + 6] === Math.fround(styleIdx)
+  )
+    return false;
+  data[o] = wx;
+  data[o + 1] = wy;
+  data[o + 2] = wz;
+  data[o + 3] = sc;
+  data[o + 4] = yaw;
+  data[o + 6] = styleIdx;
+  return true;
+}
+
+interface PropRow {
+  batch: PropBatch;
+  props: PropInstanceLike[];
+  data: Float32Array;
+  index: number;
+}
+
+const rowsOfBatches = new WeakMap<PropBatch[], Map<object, PropRow[]>>();
+
+/** Every row that shows each map prop. A stand-in model wraps the prop it replaces, so look inside it. */
+function indexPropRows(batches: PropBatch[]): Map<object, PropRow[]> {
+  let rows = rowsOfBatches.get(batches);
+  if (rows) return rows;
+  rows = new Map();
+  rowsOfBatches.set(batches, rows);
+  for (const batch of batches) {
+    if (softScenery.has(batch.type)) continue;
+    for (const { props, data } of batch.chunks) {
+      for (let index = 0; index < props.length; index++) {
+        let source = props[index];
+        while (source instanceof ScenicLot) source = source.source;
+        const row = { batch, props, data, index };
+        const shown = rows.get(source);
+        if (shown) shown.push(row);
+        else rows.set(source, [row]);
+      }
+    }
+  }
+  return rows;
+}
+
+const drawsArchitecture = ({ type, chunks }: PropBatch): boolean =>
+  isCampaignArchitecture(type, chunks[0]?.props[0]?.stage);
+
 export const instancedBatchesMethods = {
   _setupCrystalInstancing(this: RendererContext): void {
     const crystals = this.modelLibrary?.crystals;
@@ -314,7 +390,7 @@ export const instancedBatchesMethods = {
       if (created) {
         this._propBatches.push({
           type,
-          radius: propRadius(validParts, heightScale),
+          column: propColumn(validParts, heightScale),
           scaleMult: propScaleMult,
           heightScale,
           count: list.length,
@@ -344,60 +420,35 @@ export const instancedBatchesMethods = {
     // Each renderer tracks the authoritative prop revision independently.
     // A replay restore advances it past both timelines.
     if (sim.propsVersion === undefined ? !sim.propsDirty : sim.propsVersion === this._lastPropsVersion) return;
-    if (sim.propsVersion !== undefined) this._lastPropsVersion = sim.propsVersion;
+    let changed: object[] | null = null;
+    if (sim.propsVersion !== undefined) {
+      changed = propsChangedSince(sim.map, this._lastPropsVersion, sim.propsVersion);
+      this._lastPropsVersion = sim.propsVersion;
+    }
     let rebuildCutaways = false;
 
-    for (let b = 0; b < this._propBatches.length; b++) {
-      const batch = this._propBatches[b];
-      if (softScenery.has(batch.type)) continue;
-      const chunks = batch.chunks;
-      if (!chunks) continue;
-      const scaleMult = batch.scaleMult ?? 1.0;
-      const architecture = isCampaignArchitecture(batch.type, chunks[0]?.props[0]?.stage);
-
-      let dirty = false;
-      for (let c = 0; c < chunks.length; c++) {
-        const chunk = chunks[c];
-        const props = chunk.props;
-        const data = chunk.data;
-        for (let i = 0; i < props.length; i++) {
-          const p = props[i];
-          const o = i * 8;
-          const wx = p.x ?? 0;
-          const wy = p.y ?? 0;
-          const wz = p.z ?? 0;
-          const sc = p.state === 'destroyed' || p.state === 'collapsing' ? 0.0 : (p.scale ?? 1.0) * scaleMult;
-          const yaw = p.yaw ?? 0;
-          // Ignore the temporary screen-door style on unrelated prop revisions.
-          // The cutaway restores the latest source palette when the actor moves.
-          const styleIdx =
-            architecture && data[o + 6] === CUTAWAY_STYLE
-              ? CUTAWAY_STYLE
-              : p.colorStyle !== undefined && Number.isFinite(p.colorStyle)
-                ? p.colorStyle
-                : -1.0;
-          if (
-            data[o] !== Math.fround(wx) ||
-            data[o + 1] !== Math.fround(wy) ||
-            data[o + 2] !== Math.fround(wz) ||
-            data[o + 3] !== Math.fround(sc) ||
-            data[o + 4] !== Math.fround(yaw) ||
-            data[o + 6] !== Math.fround(styleIdx)
-          ) {
-            data[o] = wx;
-            data[o + 1] = wy;
-            data[o + 2] = wz;
-            data[o + 3] = sc;
-            data[o + 4] = yaw;
-            data[o + 6] = styleIdx;
-            dirty = true;
-          }
+    if (changed) {
+      const rows = indexPropRows(this._propBatches);
+      for (const prop of changed) {
+        for (const { batch, props, data, index } of rows.get(prop) ?? []) {
+          const architecture = drawsArchitecture(batch);
+          if (!syncPropRow(data, index * 8, props[index], batch.scaleMult ?? 1.0, architecture)) continue;
+          batch._dirty = true;
+          if (architecture) rebuildCutaways = true;
         }
       }
-
-      if (dirty) {
-        batch._dirty = true;
-        if (architecture) rebuildCutaways = true;
+    } else {
+      for (const batch of this._propBatches) {
+        if (softScenery.has(batch.type) || !batch.chunks) continue;
+        const scaleMult = batch.scaleMult ?? 1.0;
+        const architecture = drawsArchitecture(batch);
+        for (const { props, data } of batch.chunks) {
+          for (let i = 0; i < props.length; i++) {
+            if (!syncPropRow(data, i * 8, props[i], scaleMult, architecture)) continue;
+            batch._dirty = true;
+            if (architecture) rebuildCutaways = true;
+          }
+        }
       }
     }
     if (rebuildCutaways) indexCampaignCutaways(this);
@@ -415,13 +466,17 @@ export const instancedBatchesMethods = {
     let viewsChanged = false;
     if (camera?.viewProj && this._lightViewProj) {
       if (!views) {
-        views = { camera: new ClipPlanes(), light: new ClipPlanes(), outlined: new ClipPlanes() };
+        const clip = new ClipPlanes();
+        const light = new ClipPlanes();
+        views = { camera: clip, light, casters: new CasterView(clip, light), outlined: new ClipPlanes() };
         frameViews.set(this, views);
       }
       const cameraChanged = views.camera.update(camera.viewProj);
       // Outlines move up to 2.85 CSS pixels at up to 3x resolution.
       views.outlined.update(camera.viewProj, 18 / Math.max(1, this.width), 18 / Math.max(1, this.height));
-      viewsChanged = views.light.update(this._lightViewProj) || cameraChanged;
+      const lightChanged = views.light.update(this._lightViewProj);
+      const castersChanged = views.casters.update(this.sunDir, (this.perfRelief?.shadowSkip ?? 1) <= 1);
+      viewsChanged = cameraChanged || lightChanged || castersChanged;
     } else if (views) {
       frameViews.delete(this);
       views = undefined;

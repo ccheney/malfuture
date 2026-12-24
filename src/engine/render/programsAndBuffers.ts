@@ -14,7 +14,7 @@ import type {
 } from '../../game/types.js';
 import type { GroundDirtyRect, GroundLayersState } from './groundLayers.js';
 import type { EntityPartBatch, EntityFrame } from './entityInstances.js';
-import type { PropVisibility } from './propCulling.js';
+import type { PropColumn, PropVisibility } from './propCulling.js';
 import type { FxQuadBatch, FxQuads } from './fxInstances.js';
 import { PROP_INSTANCE_STRIDE_BYTES, bindInstanceColumns } from './partBatchPool.js';
 import type { FxQuadFn, FxQuadRawFn, FxQuadColorRawFn } from './subRendererCommon.js';
@@ -541,7 +541,8 @@ export interface RendererSharedIconFields {
 }
 
 export interface PropBatch {
-  radius?: number;
+  /** Missing when the model has no vertex data to measure. Every instance is then drawn. */
+  column?: PropColumn;
   visibility?: PropVisibility;
   type: string;
   scaleMult: number;
