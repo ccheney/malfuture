@@ -51,13 +51,14 @@ export async function getFreePort() {
   });
 }
 
-export async function startViteDevServer(port) {
+// Pass another checkout as root to serve an older build beside this one.
+export async function startViteDevServer(port, root = ROOT) {
   const viteBin = path.resolve(ROOT, 'node_modules/vite-plus/bin/vp');
   const proc = spawn(
     process.execPath,
     [viteBin, 'dev', '--host', '127.0.0.1', '--port', String(port), '--strictPort'],
     {
-      cwd: ROOT,
+      cwd: root,
       stdio: ['ignore', 'pipe', 'pipe'],
     }
   );
@@ -252,10 +253,35 @@ export function runInLocalAudioPage(fn, ...args) {
   return runIsolatedPage(fn, args, true);
 }
 
+// Serve two checkouts and hand both origins to one page as its first argument.
+// The dev server answers cross-origin module requests from other local ports.
+// Each argument list runs in a browser of its own, one after another.
+export async function runInPairedPages(fn, beforeRoot, argLists) {
+  const servers = [];
+  try {
+    for (const root of [path.resolve(beforeRoot), ROOT]) servers.push(await startViteDevServer(await getFreePort(), root));
+    const origins = { before: servers[0].url, after: servers[1].url };
+    const results = [];
+    for (const args of argLists) results.push(await runInFreshBrowser(servers[1], fn, [origins, ...args]));
+    return results;
+  } finally {
+    for (const server of servers) await cleanupSessionResources(null, server);
+  }
+}
+
 async function runIsolatedPage(fn, args, unlockAudio) {
+  if (!findChromeBinary()) throw new Error('Chrome or Chromium is required. Set CHROME_BIN to its path.');
+  const server = await startViteDevServer(await getFreePort());
+  try {
+    return await runInFreshBrowser(server, fn, args, unlockAudio);
+  } finally {
+    await cleanupSessionResources(null, server);
+  }
+}
+
+async function runInFreshBrowser(server, fn, args, unlockAudio = false) {
   const binary = findChromeBinary();
   if (!binary) throw new Error('Chrome or Chromium is required. Set CHROME_BIN to its path.');
-  const server = await startViteDevServer(await getFreePort());
   let chrome;
   try {
     chrome = await launchChromeCdp(binary, 1920, 1080);
@@ -275,7 +301,7 @@ async function runIsolatedPage(fn, args, unlockAudio) {
     }
     throw new Error('Timed out loading the local test page');
   } finally {
-    await cleanupSessionResources(chrome, server);
+    await cleanupSessionResources(chrome, null);
   }
 }
 

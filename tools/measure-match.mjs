@@ -1,7 +1,8 @@
 /**
  * Seeded headless game loop and host → wire → guest benchmark.
  * Build with bun build tools/measure-match.mjs --target=node --outfile=/tmp/match.mjs.
- * node /tmp/match.mjs [players] [ticks] [mapId] [reinforcements per team] [--seed N] [--binary | --offline]
+ * node /tmp/match.mjs [players] [ticks] [mapId] [reinforcements per team] [--seed N] [--fronts] [--binary | --offline]
+ * --fronts fights three crater-heavy battles at once and tops them up every five game seconds.
  * Add --hash-every N on separate correctness runs to locate intermediate divergences.
  * Add --playback to run the guest interpolation buffer and visuals at a fixed 60 Hz.
  * Default to JSON for historical comparisons. --binary exercises the shipped codec and framing.
@@ -10,7 +11,7 @@
  */
 import { createHash } from 'node:crypto';
 import { parseArgs } from 'node:util';
-import { matchConfig, deployArmies } from './bench/scenarios.mjs';
+import { matchConfig, deployArmies, deployBattlefronts } from './bench/scenarios.mjs';
 import { Simulation } from '../src/game/simulation.js';
 import { SIM_DT } from '../src/game/config.js';
 import { computeSimCheckpointHash } from '../src/game/replayManager.js';
@@ -27,12 +28,14 @@ const { values, positionals: args } = parseArgs({
     binary: { type: 'boolean', default: false },
     offline: { type: 'boolean', default: false },
     playback: { type: 'boolean', default: false },
+    fronts: { type: 'boolean', default: false },
   },
 });
-const { offline, binary, playback } = values;
+const { offline, binary, playback, fronts } = values;
 if (offline && playback) throw new Error('Guest playback requires a networked run');
 const seed = Number(values.seed);
 const interval = Number(values['hash-every']);
+if (fronts && Number(args[3] ?? 0)) throw new Error('Choose fronts or reinforcements');
 if (args.length > 4 || (offline && binary)) throw new Error('Expected four positional options at most and one mode');
 if (!values.seed.trim() || !Number.isInteger(seed) || seed < 0 || seed > 0xffffffff)
   throw new Error('Expected an unsigned 32-bit seed');
@@ -70,7 +73,8 @@ const framesPerTick = Math.round(60 * SIM_DT);
 // Dense, converging armies exercise movement, target acquisition and large snapshots.
 const orderStart = performance.now();
 deployArmies(host, players, reinforcements);
-if (reinforcements) record('deploy', orderStart);
+if (fronts) deployBattlefronts(host);
+if (reinforcements || fronts) record('deploy', orderStart);
 let hostBase = null;
 let guestBase = null;
 let wireBytes = 0;
@@ -80,6 +84,7 @@ let maxUnits = 0;
 const checkpoints = interval ? [] : undefined;
 const stateHash = (state) => createHash('sha256').update(JSON.stringify(state)).digest('hex');
 for (let i = 0; i < ticks && !host.gameOver; i++) {
+  if (fronts && i % 100 === 99) deployBattlefronts(host, true);
   const t = performance.now();
   host.step(SIM_DT);
   record('step', t);
