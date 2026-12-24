@@ -74,13 +74,27 @@ export function formatCeilClockMmSs(sec: unknown): string {
   return `${mm}:${ss}`;
 }
 
+/**
+ * Set an element's text by editing its text node in place. Assigning `textContent` swaps the node, and
+ * every node added below `#app` makes the browser re-check the `:has()` rules that hang off it, which
+ * restyles the whole HUD for a changed digit.
+ */
+export function writeText(el: Element, text: string): void {
+  const node = el.firstChild;
+  if (text && node && node === el.lastChild && node.nodeType === 3) {
+    if (node.nodeValue !== text) node.nodeValue = text;
+  } else {
+    el.textContent = text;
+  }
+}
+
 export class CachedDomController {
   _domCache: Record<string, any> = Object.create(null);
 
   _setText(key: string, el: HTMLElement | null, val: string): void {
     if (!el || this._domCache[key] === val) return;
     this._domCache[key] = val;
-    el.textContent = val;
+    writeText(el, val);
   }
 
   _setHidden(key: string, el: HTMLElement | null, val: boolean): void {
@@ -136,7 +150,7 @@ export function reserveButtonLabels(target: Element | null, ...labels: string[])
 export function setToggleLabel(target: Element, active: boolean, on: string, off: string): void {
   reserveButtonLabels(target, on, off);
   const label = active ? on : off;
-  if (target.textContent !== label) target.textContent = label;
+  if (target.textContent !== label) writeText(target, label);
 }
 
 export function setButtonPressedState(btn: HTMLElement, active: boolean): void {

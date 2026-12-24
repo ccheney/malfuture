@@ -162,7 +162,8 @@ export class LegendHud {
     this.comms.sync(l, selected, enabled, sim?.time ?? 0);
     this.hero = l;
     this.enabled = !!l && enabled;
-    this.root.hidden = !this.enabled;
+    // Rewriting an unchanged attribute still restyles the element, and this runs every frame.
+    if (this.root.hidden === this.enabled) this.root.hidden = !this.enabled;
     if (!l || !sim || !enabled) {
       this.cancel();
       return;

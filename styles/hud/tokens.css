@@ -947,9 +947,10 @@ body[data-perf-level]:not([data-perf-level='0'])
     opacity: 0.5;
   }
 }
+/* A transform, so the compositor can run it: animating width lays out and repaints the HUD every frame. */
 @keyframes drain {
   to {
-    width: 0;
+    transform: scaleX(0);
   }
 }
 @keyframes vglow {

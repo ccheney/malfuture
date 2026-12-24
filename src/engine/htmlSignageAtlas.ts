@@ -14,6 +14,7 @@
  *  - 29..31 : Wave 6 Fuel Canopy, Toll Gantry & AI Sector News Ticker (1024x256, y=1536..2048)
  */
 
+import { writeText } from '../ui/domUtils.js';
 import { clamp } from './math.js';
 import { isSolarpunkMap } from '../assets/palette.js';
 import { t } from '../i18n/format.js';
@@ -2662,14 +2663,14 @@ export class HtmlSignageAtlas {
       if (d.animBucket !== undefined) {
         refs.el.style.setProperty('--sg-anim-bucket', String(d.animBucket));
       }
-      // Always write via textContent — never innerHTML
+      // Always write plain text, never innerHTML
       if (d.streetGuest) {
         refs.el.className += ' sg-guest';
         refs.el.style.setProperty('--guest-size', guestSize(d.title) + 'px');
       }
-      refs.kicker.textContent = d.kicker;
-      refs.title.textContent = d.title;
-      refs.sub.textContent = d.sub;
+      writeText(refs.kicker, d.kicker);
+      writeText(refs.title, d.title);
+      writeText(refs.sub, d.sub);
 
       if (d.svgKind === 'sparkline' && refs.svgPrimary && refs.svgSecondary) {
         const { line, area } = buildSparklinePoints(d.svgValues || [], 132, 48);
