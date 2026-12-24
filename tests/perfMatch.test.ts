@@ -719,6 +719,58 @@ test('target searches see mid-tick reinforcements, live alliances and restored c
   assert.equal(query(), replacement);
 });
 
+test('the outward target search picks the same unit as checking every unit', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  sim.units.length = 0;
+  sim.buildings.length = 0;
+  must(sim.caches).neutralEntities.length = 0;
+  sim.teams[0].isWaveDirector = true; // sees everything, so only the search is under test
+  let seed = 7;
+  const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  // Whole-unit positions make exact ties common, including across grid cells.
+  const place = () => random(120) * 2;
+  const types = ['droid', 'harvester', 'gunship', 'gunship'];
+  const units = Array.from({ length: 60 }, (_, i) => must(sim.spawnUnit(1, types[i % 4], place(), place())));
+  const weapons = [
+    { canHitAir: false, airOnly: false },
+    { canHitAir: true, airOnly: false, bonusVsAir: 2 },
+    { canHitAir: true, airOnly: true, bonusVsAir: 2 },
+    { canHitAir: true, airOnly: false, minRange: 12 },
+  ] as unknown as NonNullable<Parameters<Simulation['_findBestTarget']>[4]>[];
+  let found = 0;
+  for (let round = 0; round < 250; round++) {
+    for (const u of units) {
+      u.x = place();
+      u.z = place();
+    }
+    sim._rebuildUnitSpatialGrid();
+    // Units move after the grid is built, so their cell can be slightly stale.
+    for (const u of units) {
+      u.x += random(3) - 1;
+      u.z += random(3) - 1;
+    }
+    for (let shot = 0; shot < 40; shot++) {
+      const [x, z, range, weapon] = [place(), place(), 30 + random(40), weapons[shot % 4]];
+      let best = null;
+      let bestScore = Infinity;
+      for (const u of units) {
+        if (u.flying ? !weapon.canHitAir : weapon.airOnly) continue;
+        if (sim.hazards.isUnitConcealed?.(u, 0)) continue;
+        const dist = Math.sqrt((u.x - x) ** 2 + (u.z - z) ** 2);
+        if (dist > range + (u.radius || 0.5) || dist < (weapon.minRange ?? 0)) continue;
+        const score = dist + (u.type === 'harvester' ? 2 : 0) + (u.flying && weapon.bonusVsAir ? -2 : 0);
+        if (score < bestScore) {
+          bestScore = score;
+          best = u;
+        }
+      }
+      if (best) found++;
+      assert.equal(sim._findBestTarget(x, z, 0, range, weapon), best, `round ${round}, shot ${shot}`);
+    }
+  }
+  assert.ok(found > 9000, `the search should nearly always find something (${found})`);
+});
+
 test('building scans skip gaps and retain traversal, tie order and early exit after rebuilds', () => {
   const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
   const original = must(sim.buildings.find((b) => b.team === 1));

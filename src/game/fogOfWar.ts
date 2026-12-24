@@ -8,6 +8,7 @@
 
 import { TILE_SIZE, MAP_SIZE, clamp } from '../engine/math.js';
 import { BUILDINGS, UNITS } from './config.js';
+import { isTileRayClear, sightMaskAt, type SightMask } from './sim/sightMasks.js';
 import { TextureChanges } from './sim/textureChanges.js';
 import type { BuildingState, SimulationLike, UnitState } from './types.js';
 
@@ -92,31 +93,6 @@ export function computeObserverSightTiles(
     sight = Math.max(2, sight * (sightJamMult ?? 0.45));
   }
   return sight;
-}
-
-function isTileRayClear(
-  heights: Float32Array,
-  size: number,
-  ox: number,
-  oz: number,
-  tx: number,
-  tz: number,
-  blockElev: number
-): boolean {
-  if (tx === ox && tz === oz) return true;
-  if (heights[tz * size + tx] >= blockElev) return false;
-  const dx = tx - ox;
-  const dz = tz - oz;
-  const steps = Math.max(Math.abs(dx), Math.abs(dz));
-  if (steps <= 1) return true;
-  const stepX = dx / steps;
-  const stepZ = dz / steps;
-  for (let s = 1; s < steps; s++) {
-    const ix = Math.round(ox + stepX * s);
-    const iz = Math.round(oz + stepZ * s);
-    if (heights[iz * size + ix] >= blockElev) return false;
-  }
-  return true;
 }
 
 /**
@@ -262,6 +238,11 @@ export class FogOfWar {
   }
 
   revealCircle(centerTx: number, centerTz: number, radiusTiles: number): void {
+    this._revealDisc(centerTx, centerTz, radiusTiles);
+  }
+
+  /** Reveal a disc, or the part of it that `mask` leaves clear. A mask needs the packed grid. */
+  _revealDisc(centerTx: number, centerTz: number, radiusTiles: number, mask?: SightMask): void {
     const r = Math.max(1, radiusTiles);
     const r2 = r * r;
     const size = this.size;
@@ -310,7 +291,17 @@ export class FogOfWar {
           // One full byte per tile, from the first tile through end - 1.
           const left = -1 << ((start & 3) * 8);
           const right = -1 >>> ((-end & 3) * 8);
-          if (i === last) {
+          if (mask) {
+            const at = (tz - mask.minZ) * mask.stride - mask.firstWord - (row >>> 2);
+            const { clear } = mask;
+            if (i === last) {
+              newlyExplored |= revealEdge(words, i, left & right & clear[at + i]);
+            } else {
+              newlyExplored |= revealEdge(words, i, left & clear[at + i]);
+              for (i++; i < last; i++) newlyExplored |= revealEdge(words, i, clear[at + i]);
+              newlyExplored |= revealEdge(words, last, right & clear[at + last]);
+            }
+          } else if (i === last) {
             newlyExplored |= revealEdge(words, i, left & right);
           } else {
             newlyExplored |= revealEdge(words, i++, left);
@@ -335,8 +326,8 @@ export class FogOfWar {
 
   /**
    * AoE4-style terrain-aware vision reveal for ground units and buildings.
-   * Delegates to the word-packed `revealCircle` fast path whenever no cliff tile
-   * inside the circle rises above `originElev + cliffStep` (flat maps & high ground).
+   * Reveals the whole circle whenever no cliff tile inside it rises above
+   * `originElev + cliffStep` (flat maps & high ground).
    */
   revealCircleWithTerrain(
     centerTx: number,
@@ -359,6 +350,19 @@ export class FogOfWar {
     const minX = Math.max(0, Math.floor(centerTx - r));
     const maxX = Math.min(maxCoord, Math.ceil(centerTx + r));
     const blockElev = originElev + cliffStep;
+    if (
+      IS_LITTLE_ENDIAN &&
+      !(size & 3) &&
+      centerTx >= 0 &&
+      centerTx < size &&
+      centerTz >= 0 &&
+      centerTz < size &&
+      packedGrid(this.grid)
+    ) {
+      const mask = sightMaskAt(heights, size, Math.floor(centerTx), Math.floor(centerTz), r, blockElev);
+      this._revealDisc(centerTx, centerTz, r, mask.open ? undefined : mask);
+      return;
+    }
 
     let hasCliffBlocker = false;
     for (let tz = minZ; tz <= maxZ && !hasCliffBlocker; tz++) {

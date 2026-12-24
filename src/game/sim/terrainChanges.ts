@@ -1,4 +1,5 @@
 import { MAP_SIZE } from '../../engine/math.js';
+import { updateSightMasks } from './sightMasks.js';
 
 /** One artillery volley can touch several distant bases between draws. Keep the
  * individual map edits so each view can catch up without repainting the gap.
@@ -14,13 +15,14 @@ const byMap = new WeakMap<object, Changes>();
 type Visit = (minTx: number, maxTx: number, minTz: number, maxTz: number) => void;
 
 export function publishTerrainChange(
-  map: object,
+  map: { heights?: Float32Array },
   version: number,
   minTx: number,
   maxTx: number,
   minTz: number,
   maxTz: number
 ) {
+  updateSightMasks(map.heights, MAP_SIZE, minTx, maxTx, minTz, maxTz);
   // Restoring a save or replay republishes the whole map. A view that missed
   // that revision must refresh once, even if more impacts have arrived since.
   if (minTx === 0 && minTz === 0 && maxTx === MAP_SIZE - 1 && maxTz === MAP_SIZE - 1) {

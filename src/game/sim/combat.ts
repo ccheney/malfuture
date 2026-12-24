@@ -1549,16 +1549,20 @@ export const combatMethods = {
     const teams = unitGridTeamMasks.get(this._unitGridCells);
     const otherTeams = ~unitTeamBit(team);
     const invCell = 1 / this._unitGridCellSize;
-    const dim = this._unitGridDim;
-    const radius = maxRange + 1.5;
-    const x0 = clamp(Math.floor((x - radius) * invCell), 0, dim - 1);
-    const x1 = clamp(Math.floor((x + radius) * invCell), 0, dim - 1);
-    const z0 = clamp(Math.floor((z - radius) * invCell), 0, dim - 1);
-    const z1 = clamp(Math.floor((z + radius) * invCell), 0, dim - 1);
-    for (let cz = z0; cz <= z1; cz++) {
-      const row = cz * dim;
-      const end = row + x1;
-      for (let cellIdx = row + x0; cellIdx <= end; cellIdx++) {
+    const maxCell = this._unitGridDim - 1;
+    const cellOf = (v: number) => clamp(Math.floor(v * invCell), 0, maxCell);
+    let reach = maxRange + 1.5;
+    let z0 = cellOf(z - reach);
+    let z1 = cellOf(z + reach);
+    const mid = cellOf(z);
+    // Work outward from the shooter's row: once a target is held, cells too far
+    // away to hold a better one are never visited.
+    for (let step = 0; mid - (step >> 1) >= z0 || mid + ((step + 1) >> 1) <= z1; step++) {
+      const cz = step & 1 ? mid + ((step + 1) >> 1) : mid - (step >> 1);
+      if (cz < z0 || cz > z1) continue;
+      const row = cz * this._unitGridDim;
+      const end = row + cellOf(x + reach);
+      for (let cellIdx = row + cellOf(x - reach); cellIdx <= end; cellIdx++) {
         if (teams && !(teams[cellIdx] & otherTeams)) continue;
         const cell = cells[cellIdx];
         for (let i = 0; i < cell.length; i++) {
@@ -1583,6 +1587,10 @@ export const combatMethods = {
             bestScore = score;
             bestUnitIdx = uIdx;
             best = u;
+            // The air bonus is worth 2, and units drift from their cell during a tick.
+            reach = Math.min(reach, score + 6);
+            z0 = cellOf(z - reach);
+            z1 = cellOf(z + reach);
           }
         }
       }

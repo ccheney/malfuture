@@ -2,6 +2,7 @@
  * Network client snapshot application and entity reconciliation.
  */
 
+import { publishPropChange } from './propChanges.js';
 import { TILE_SIZE } from '../../engine/math.js';
 import { applyDroneStatus } from './supportState.js';
 import {
@@ -1112,7 +1113,7 @@ export const netSnapshotApplyMethods = {
               this.pathfinder.clearPropTiles(prop.blockedTiles);
               this._unlockDemolishedTiles(prop.blockedTiles);
               this._crystalObstructDirty = true;
-              this.propsVersion++;
+              publishPropChange(this, prop);
               this.propsDirty = true;
             } else {
               prop.state = 'collapsing';
@@ -1120,7 +1121,7 @@ export const netSnapshotApplyMethods = {
               prop.collapseProgress = 0;
               this._collapsingProps.push(prop);
               this._crystalObstructDirty = true;
-              this.propsVersion++;
+              publishPropChange(this, prop);
               this._alertCivilians(prop.x, prop.z, 20);
             }
           }
