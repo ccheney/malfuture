@@ -386,6 +386,9 @@ export interface ResolvedSiegePortal extends SiegePortalDef {
   wz: number;
 }
 
+// The list follows the system setting by itself, and the minimap asks several times a frame.
+let motionQuery: { matchMedia: typeof window.matchMedia; list: MediaQueryList } | undefined;
+
 /** Checks whether reduced motion is active via document dataset or media query. */
 export function isReducedMotionPreferred(): boolean {
   if (typeof document !== 'undefined') {
@@ -394,7 +397,13 @@ export function isReducedMotionPreferred(): boolean {
     if (rm === 'false') return false;
   }
   if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
-    return Boolean(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (motionQuery?.matchMedia !== window.matchMedia) {
+      motionQuery = {
+        matchMedia: window.matchMedia,
+        list: window.matchMedia('(prefers-reduced-motion: reduce)'),
+      };
+    }
+    return Boolean(motionQuery.list.matches);
   }
   return false;
 }

@@ -1061,6 +1061,7 @@
   height: 2px;
   width: 100%;
   background: var(--ln);
+  transform-origin: left;
   animation: drain 4.2s linear forwards;
   pointer-events: none;
 }

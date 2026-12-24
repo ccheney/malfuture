@@ -142,7 +142,7 @@ import {
   resolveTacticalGauntletContext,
   tallyGauntletObjectives,
 } from '../net/modeTelemetry.js';
-import { reserveButtonLabels, setToggleLabel, formatCeilClockMmSs, formatPopupText } from './domUtils.js';
+import { reserveButtonLabels, setToggleLabel, formatCeilClockMmSs, formatPopupText, writeText } from './domUtils.js';
 import { getBonusIconSvg } from './bonusIcons.js';
 import {
   attachFallbackTooltip,
@@ -2604,7 +2604,7 @@ export function updatePerfGovernorPill(
   }
 
   if (!enabled || level === 0) {
-    el.hidden = true;
+    if (!el.hidden) el.hidden = true;
     el.setAttribute('aria-hidden', 'true');
     el.dataset.tooltip =
       state?.tooltip ||
@@ -2640,7 +2640,7 @@ export function updatePerfGovernorPill(
   );
   const tooltip = state?.tooltip || fallbackTip;
 
-  el.hidden = false;
+  if (el.hidden) el.hidden = false;
   el.removeAttribute('aria-hidden');
   el.dataset.tooltip = tooltip;
   el.setAttribute('aria-label', `${label}: ${tooltip}`);
@@ -3454,7 +3454,7 @@ export class HUDController {
   _setText(key: string, el: HTMLElement | null | undefined, val: string): void {
     if (!el || this._domCache[key] === val) return;
     this._domCache[key] = val;
-    el.textContent = val;
+    writeText(el, val);
   }
 
   _setStyleWidth(key: string, el: HTMLElement | null | undefined, val: string): void {
@@ -4741,7 +4741,7 @@ export class HUDController {
     const view = getCampaignHudRosterView(sim as unknown as CampaignRosterSimLike, playerTeam, activeFaction);
     if (isGauntlet) return view;
 
-    const tabBtns =
+    const tabBtns = () =>
       typeof document !== 'undefined' ? Array.from(document.querySelectorAll<HTMLElement>('.build-tab')) : [];
 
     if (view.restricted) {
@@ -4754,7 +4754,7 @@ export class HUDController {
       if (this.btnHarv) this.btnHarv.hidden = !view.showHarvButton;
       if (this.powersBarEl) this.powersBarEl.hidden = view.visiblePowers.length === 0;
 
-      for (const btn of tabBtns) {
+      for (const btn of tabBtns()) {
         const tabId = btn.dataset.tab as CampaignProductionTabId;
         const visible = view.visibleTabs.includes(tabId);
         btn.hidden = !visible;
@@ -4777,7 +4777,7 @@ export class HUDController {
       if (this.btnHome) this.btnHome.hidden = false;
       if (this.btnHarv) this.btnHarv.hidden = false;
       if (this.powersBarEl) this.powersBarEl.hidden = false;
-      for (const btn of tabBtns) {
+      for (const btn of tabBtns()) {
         btn.hidden = false;
         btn.removeAttribute('aria-hidden');
         btn.tabIndex = 0;
@@ -7634,12 +7634,12 @@ export class HUDController {
       if (entry._lastStateKey === stateKey) continue;
       entry._lastStateKey = stateKey;
 
-      if (nameEl) nameEl.textContent = cardShort;
+      if (nameEl) writeText(nameEl, cardShort);
       if (core && entry.powerEl) {
-        entry.powerEl.textContent = core.coreId === 0 ? `${def.buildTime}s` : `${def.buildTime}s · ◆1`;
+        writeText(entry.powerEl, core.coreId === 0 ? `${def.buildTime}s` : `${def.buildTime}s · ◆1`);
       }
-      costEl.textContent = costText;
-      alloyEl.textContent = alloyText;
+      writeText(costEl, costText);
+      writeText(alloyEl, alloyText);
 
       if (btn.dataset.cardState !== cardState) btn.dataset.cardState = cardState;
       const cardReason = isDone
@@ -7710,7 +7710,7 @@ export class HUDController {
       }
 
       if (popBadge) {
-        popBadge.textContent = `${formatNumber(popCost)}P`;
+        writeText(popBadge, `${formatNumber(popCost)}P`);
         popBadge.classList.toggle('is-capped', isPopCapped);
       }
       if (popCapTag) {
@@ -7719,7 +7719,7 @@ export class HUDController {
 
       pctOverlayEl.hidden = !isActiveCard;
       if (isActiveCard) {
-        pctLabelEl.textContent = `${pctRounded}%`;
+        writeText(pctLabelEl, `${pctRounded}%`);
         pctBarEl.style.width = `${pctRounded}%`;
       }
 
@@ -7727,14 +7727,14 @@ export class HUDController {
       lockOverlayEl.hidden = !isLockedCard;
       shortfallEl.hidden = !unaff;
       if (unaff) {
-        shortfallTextEl.textContent = shortfall.label;
+        writeText(shortfallTextEl, shortfall.label);
       }
 
       if (doneTag) doneTag.hidden = !isDone;
       // Training shows its queue (×1 and up); construction shows a count only for several sites.
       if (count > (kind === 'building' ? 1 : 0) && !isDone) {
         queueBadge.hidden = false;
-        queueBadge.textContent = `×${count}`;
+        writeText(queueBadge, `×${count}`);
       } else {
         queueBadge.hidden = true;
       }

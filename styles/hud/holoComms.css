@@ -311,6 +311,12 @@
   pointer-events: none;
 }
 
+/* The portrait stops when the panel closes, and so must its ring: spinning in the invisible panel
+   makes the browser rebuild the page's layers every frame. */
+.holo-comms-panel:not(.is-active, .is-log-open, [data-active='true']) .holo-comms-viewport::before {
+  animation-play-state: paused;
+}
+
 #holo-comms-canvas,
 .holo-comms-canvas {
   width: 62px;

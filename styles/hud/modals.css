@@ -983,6 +983,7 @@ dialog::backdrop {
   height: 3px;
   width: 100%;
   background: var(--vermilion);
+  transform-origin: left;
   animation: drain 3s linear both;
 }
 
