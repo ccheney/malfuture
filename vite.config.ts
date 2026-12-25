@@ -1,5 +1,5 @@
-import { randomBytes } from 'node:crypto';
-import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash, randomBytes } from 'node:crypto';
+import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { defineConfig } from 'vite-plus';
 import { earlyWorkerScript } from './src/engine/workAhead.js';
@@ -232,6 +232,48 @@ export function startWorkersEarly() {
   };
 }
 
+/** Folders the game loads from by name. Campaign files are left out: 1,300 more, for a mode players cannot open yet. */
+const VERSIONED_DIRS = ['lobby-bg', 'logos', 'music', 'portraits', 'posters', 'sfx'];
+
+/**
+ * A content hash for each file the game loads by name, so a release re-downloads only what changed.
+ * Voice lines share one hash per language and faction (3 MB at most), or 1,880 more would ship to every visitor.
+ */
+export function hashAssets(assetsDir: string): Record<string, string> {
+  const versions: Record<string, string> = {};
+  const visit = (dir: string) => {
+    const entries = readdirSync(resolve(assetsDir, dir), { withFileTypes: true })
+      .map((entry) => ({ path: `${dir}/${entry.name}`, folder: entry.isDirectory() }))
+      .filter(({ path }) => !path.endsWith('/campaign') && shouldCopyStaticAsset(resolve(assetsDir, path), assetsDir))
+      .sort((a, b) => (a.path < b.path ? -1 : 1));
+    const together = /^sfx\/voices\/[^/]+\/[^/]+$/.test(dir) ? createHash('sha256') : null;
+    for (const { path, folder } of entries) {
+      if (folder) {
+        visit(path);
+        continue;
+      }
+      const bytes = readFileSync(resolve(assetsDir, path));
+      if (together) together.update(`${path}\n${bytes.length}\n`).update(bytes);
+      else versions[path] = createHash('sha256').update(bytes).digest('base64url').slice(0, 6);
+    }
+    if (together) versions[dir] = together.digest('base64url').slice(0, 6);
+  };
+  for (const dir of VERSIONED_DIRS) visit(dir);
+  return versions;
+}
+
+/** Fills in `src/engine/assetVersions.ts` for the website. Desktop files are local, so they need no versions. */
+export function stampAssetVersions(assetsDir: string, desktop: boolean) {
+  return {
+    name: 'stamp-asset-versions',
+    apply: 'build' as const,
+    load(id: string) {
+      if (desktop || !id.replaceAll('\\', '/').endsWith('/src/engine/assetVersions.ts')) return null;
+      return `export const ASSET_VERSIONS = ${JSON.stringify(hashAssets(assetsDir))};\n`;
+    },
+  };
+}
+
 /** Runtime UI/3D frameworks banned to preserve zero runtime deps and the custom WebGL2/DOM engine. */
 const BANNED_FRAMEWORK_PATHS = [
   { name: 'react', message: 'Zero-runtime-dependency direct DOM UI only.' },
@@ -293,6 +335,7 @@ export default defineConfig(({ command }) => {
       startWorkersEarly(),
       shareCodeWithWorkers(),
       writeOutTables(),
+      stampAssetVersions(resolve(import.meta.dirname, 'assets'), desktop || Boolean(bundleLocale)),
     ],
     fmt: {
       singleQuote: true,

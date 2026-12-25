@@ -18,6 +18,7 @@ import { writeText } from '../ui/domUtils.js';
 import { clamp } from './math.js';
 import { isSolarpunkMap } from '../assets/palette.js';
 import { t } from '../i18n/format.js';
+import { resolveAssetUrl } from './assetUrl.js';
 import {
   allocateAtlasTextureStorage,
   createAtlasCanvas,
@@ -1735,7 +1736,7 @@ export class HtmlSignageAtlas {
       img.onerror = () => {
         this._posterImages.set(url, null);
       };
-      img.src = url;
+      img.src = resolveAssetUrl(url);
       this._posterImages.set(url, img);
       return img;
     } catch {
@@ -2647,7 +2648,7 @@ export class HtmlSignageAtlas {
         if (d.posterUrl) {
           if (refs.posterImg.dataset.posterSrc !== d.posterUrl) {
             refs.posterImg.dataset.posterSrc = d.posterUrl;
-            refs.posterImg.src = d.posterUrl;
+            refs.posterImg.src = resolveAssetUrl(d.posterUrl);
           }
           refs.posterImg.style.display = 'block';
         } else {
