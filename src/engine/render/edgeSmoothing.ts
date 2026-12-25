@@ -2,7 +2,7 @@
  * Final screen smoothing. The inked scene draws into an offscreen target, then a single pass
  * softens stair-steps on its way to the canvas. Overlays draw afterwards and stay sharp.
  */
-import { createFramebuffer, createTexture2D, setStaticSampler } from '../gl.js';
+import { createFramebuffer, createTexture2D, deleteRenderTarget, setStaticSampler } from '../gl.js';
 import type { RendererContext } from './programsAndBuffers.js';
 
 interface SmoothingTarget {
@@ -22,11 +22,7 @@ const MAX_RELIEF_LEVEL = 3;
 
 export function disposeEdgeSmoothing(ctx: RendererContext, freeGpu = true): void {
   const target = targets.get(ctx);
-  if (!target) return;
-  if (freeGpu && !ctx.gl.isContextLost?.()) {
-    ctx.gl.deleteFramebuffer(target.fbo);
-    ctx.gl.deleteTexture(target.tex);
-  }
+  if (target && freeGpu) deleteRenderTarget(ctx.gl, target.fbo, [target.tex]);
   targets.delete(ctx);
 }
 

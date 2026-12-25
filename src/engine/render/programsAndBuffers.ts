@@ -36,6 +36,7 @@ import {
 } from '../gl.js';
 import { bindMeshEdges } from '../meshEdges.js';
 import { disposeEdgeSmoothing } from './edgeSmoothing.js';
+import { disposeSmokeVolume } from './smokeVolume.js';
 
 export function computeVertexBounds(
   verts: ArrayLike<number>,
@@ -83,6 +84,7 @@ import {
   EDGE_SMOOTHING_FS,
   RT_GI_FS,
   RT_BLUR_FS,
+  SMOKE_VOLUME_FS,
   COMPOSITE_FS,
   FX_OVERLAY_VS,
   FX_OVERLAY_FS,
@@ -128,6 +130,7 @@ export interface RendererProgramMap {
   edgeSmoothing?: ProgramLike;
   rtGi?: ProgramLike;
   rtBlur?: ProgramLike;
+  smokeVolume?: ProgramLike;
   composite?: ProgramLike;
   fxOverlay?: ProgramLike;
   unitOutline?: ProgramLike;
@@ -1837,6 +1840,7 @@ export function getRendererProgramSpecs(): RendererProgramSpec[] {
     { key: 'bloomBlur', vs: FULLSCREEN_VS, fs: BLOOM_BLUR_FS },
     { key: 'rtGi', vs: FULLSCREEN_VS, fs: RT_GI_FS },
     { key: 'rtBlur', vs: FULLSCREEN_VS, fs: RT_BLUR_FS },
+    { key: 'smokeVolume', vs: FULLSCREEN_VS, fs: SMOKE_VOLUME_FS },
     { key: 'composite', vs: FULLSCREEN_VS, fs: COMPOSITE_FS },
     { key: 'edgeSmoothing', vs: FULLSCREEN_VS, fs: EDGE_SMOOTHING_FS },
     { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS },
@@ -2372,6 +2376,7 @@ export const programsAndBuffersMethods = {
     }
     this._disposeBloomTargets?.(freeGpu);
     this._disposeRtgiTargets?.(freeGpu);
+    disposeSmokeVolume(this, freeGpu);
     disposeEdgeSmoothing(this, freeGpu);
   },
 
