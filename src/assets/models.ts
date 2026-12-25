@@ -4,6 +4,7 @@
  * Every mesh uses the 14-float flat-shaded comic vertex layout from MeshBuilder.
  */
 
+import { workAhead } from '../engine/workAhead.js';
 import { detailExpansion } from './environment/expansion.js';
 import { buildSalvageNode, buildScrapPile } from './environment/sites/salvage.js';
 import { reef, mineralSpring, recoveryCache } from './environment/resources.js';
@@ -607,7 +608,15 @@ function buildWreckagePile(): ModelDef<CpuMesh> {
   );
 }
 
-export function buildCpuModels(): ModelLibrary<CpuMesh> {
+/** The districts, homes and street furniture that only campaign maps and films place: a quarter of all vertices. */
+export function buildCampaignScenery(): ModelMap<CpuMesh> {
+  const districts = { ...createDistrictModels(), ...createHomeWorks() };
+  installDistrictLibrary(districts);
+  measureLotRadii(districts);
+  return { ...createCampaignProps(), ...districts };
+}
+
+export function buildCpuModels({ campaign = true } = {}): ModelLibrary<CpuMesh> {
   // Native models cover the entire roster. Avoid constructing legacy copies that
   // would be replaced before upload (including the two expansion factions).
   const buildingsByFaction = buildNativeFactionBuildings({ MeshBuilder, M, makePart });
@@ -632,10 +641,6 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
   });
 
   const environment = createEnvironment(buildWave7CityProps({ MeshBuilder, M, makePart, makeModel }));
-  const districtScenery = { ...createDistrictModels(), ...createHomeWorks() };
-  installDistrictLibrary(districtScenery);
-  measureLotRadii(districtScenery);
-  const campaignProps = createCampaignProps();
 
   return {
     buildings: {
@@ -647,7 +652,7 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
     unitsByFaction,
     crystals: buildCrystals(),
     props: environment.props,
-    scenery: { ...environment.scenery, ...campaignProps, ...districtScenery },
+    scenery: campaign ? { ...environment.scenery, ...buildCampaignScenery() } : environment.scenery,
     ambient,
     debris: buildDebrisModels(),
     expansion,
@@ -670,11 +675,10 @@ export function buildCpuModels(): ModelLibrary<CpuMesh> {
   };
 }
 
-export function createModelLibrary<TGpuMesh = unknown, TGl = WebGL2RenderingContext>(
-  gl: TGl,
-  uploadMeshFn: ((mesh: CpuMesh) => TGpuMesh) | ((gl: TGl, mesh: CpuMesh) => TGpuMesh)
-): ModelLibrary<TGpuMesh> {
-  const cpu = buildCpuModels();
+type UploadMesh<TGpuMesh, TGl> = ((mesh: CpuMesh) => TGpuMesh) | ((gl: TGl, mesh: CpuMesh) => TGpuMesh);
+
+/** Upload models, giving parts that share a mesh the same upload. */
+function modelUploader<TGpuMesh, TGl>(gl: TGl, uploadMeshFn: UploadMesh<TGpuMesh, TGl>) {
   const uploads = new Map<CpuMesh, TGpuMesh>();
 
   const uploadPart = (part: ModelPart<CpuMesh>): ModelPart<TGpuMesh> => {
@@ -707,6 +711,30 @@ export function createModelLibrary<TGpuMesh = unknown, TGl = WebGL2RenderingCont
     }
     return out;
   };
+
+  return { uploadModel, uploadCategory };
+}
+
+/** Build the base models in a worker, for `createModelLibrary` to upload. */
+export function buildModelsAhead(): () => Promise<ModelLibrary<CpuMesh> | null> {
+  return workAhead(() => new Worker(new URL('./modelWorker.ts', import.meta.url), { type: 'module' }));
+}
+
+/** Everything `createModelLibrary` leaves out when it is asked for no campaign models. */
+export function createCampaignScenery<TGpuMesh = unknown, TGl = WebGL2RenderingContext>(
+  gl: TGl,
+  uploadMeshFn: UploadMesh<TGpuMesh, TGl>
+): ModelMap<TGpuMesh> {
+  return modelUploader(gl, uploadMeshFn).uploadCategory(buildCampaignScenery());
+}
+
+export function createModelLibrary<TGpuMesh = unknown, TGl = WebGL2RenderingContext>(
+  gl: TGl,
+  uploadMeshFn: UploadMesh<TGpuMesh, TGl>,
+  options?: { campaign?: boolean; built?: ModelLibrary<CpuMesh> | null }
+): ModelLibrary<TGpuMesh> {
+  const cpu = options?.built ?? buildCpuModels(options);
+  const { uploadModel, uploadCategory } = modelUploader(gl, uploadMeshFn);
 
   const uploadByFaction = (byFaction: FactionModelMap<CpuMesh>): FactionModelMap<TGpuMesh> => {
     const out: FactionModelMap<TGpuMesh> = {};

@@ -37,6 +37,9 @@ const holdout = {
   heliosBase: { map: 'helios_commons', height: 36, yaw: 120, fog: true, seed: 31781, night: true },
   rustEdge: { map: 'rustbasin', height: 56, yaw: 160, fog: true, shift: 34, seed: 4242 },
   rustClose: { map: 'rustbasin', height: 26, yaw: 300, center: true, seed: 99, rain: true },
+  // These load the campaign's own scenery on the way in.
+  street: { map: 'campaign_narrow_street', height: 40, yaw: 45, center: true, seed: 5 },
+  harbor: { map: 'campaign_flooded_harbor', height: 64, yaw: 210, center: true, seed: 6 },
   // States that reuse or rebuild what the renderer keeps between frames.
   relief: { map: 'helios_commons', height: 52, yaw: 80, center: true, fronts: true, seed: 7, relief: { level: 2, shadowSkip: 3, maxPointLights: 12 } },
   restored: { map: 'helios_commons', height: 58, yaw: 215, center: true, fronts: true, seed: 11, loseContext: true },
@@ -89,12 +92,16 @@ async function runInPage(origins, chosen, { load, blocks, passes, check, checkFr
       this.canvas = canvas;
       this.gl = gl.createGL(canvas);
       this.gl.texElementSubImage2D = undefined; // Asynchronous HTML paints cannot be compared.
-      const library = this.enter(() => models.createModelLibrary(this.gl, (ctx, mesh) => {
+      const upload = (ctx, mesh) => {
         const uploaded = gl.uploadMesh(ctx, mesh, { edges: true });
         uploaded.bounds = buffers.computeVertexBounds(mesh.vertices, 14);
         return uploaded;
-      }));
-      this.renderer = await renderer.ComicRenderer.createAsync(canvas, library, { liveSignageEnabled: true });
+      };
+      const library = this.enter(() => models.createModelLibrary(this.gl, upload, { campaign: false }));
+      this.renderer = await renderer.ComicRenderer.createAsync(canvas, library, {
+        liveSignageEnabled: true,
+        campaignScenery: () => models.createCampaignScenery(this.gl, upload),
+      });
       this.timer = this.gl.getExtension('EXT_disjoint_timer_query_webgl2');
       const atlas = this.renderer.signageAtlas;
       if (atlas) {

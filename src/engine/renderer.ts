@@ -72,6 +72,7 @@ import {
   type ProgramLike,
   type FullscreenQuadLike,
   type ProceduralTexturesLike,
+  normalizeModel,
 } from './render/programsAndBuffers.js';
 import { lightingMethods } from './render/lighting.js';
 import { campaignHiddenSigns } from './render/campaignCutaways.js';
@@ -83,6 +84,7 @@ import { initTerrainRelief, releaseTerrainRelief } from './render/terrainRelief.
 import {
   applyLivingSurfaceAtmosphere,
   drawLivingSurfacePass,
+  isCampaignSurfaceMap,
   releaseLivingSurface,
   resolveHorizonPassPlan,
   syncLivingSurfaceForMap,
@@ -131,6 +133,8 @@ export interface ComicRendererOptions extends CompileProgramsAsyncOptions {
   cursorLightEnabled?: boolean;
   deferShaders?: boolean;
   deferPrograms?: boolean;
+  /** Builds the scenery that only campaign maps and films place, when it was left out of the library. */
+  campaignScenery?: () => NonNullable<ModelLibraryLike['props']>;
 }
 
 export interface GraphicsOptionsInput extends GraphicsOptions {
@@ -200,6 +204,23 @@ export interface ComicRenderer
   extends ComicRendererMixins, RendererSharedCrystalFields, RendererSharedMatrixFields, RendererSharedIconFields {}
 
 export { walkModelLibraryGpuMeshes };
+
+/**
+ * Hand every shader to the driver, which compiles them on its own threads. Call this before any long
+ * work on the main thread and pass the promise to `createAsync`, so the two overlap.
+ */
+export async function startRendererPrograms(
+  gl: WebGL2RenderingContext,
+  options?: CompileProgramsAsyncOptions
+): Promise<RendererProgramMap> {
+  const specs = [
+    ...getRendererProgramSpecs(),
+    ...ExpansionRenderer.prototype.getProgramSpecs(),
+    ...Wave2Renderer.prototype.getProgramSpecs(),
+  ];
+  const unique = new Map(specs.map((spec) => [spec.key, spec]));
+  return (await compileProgramsAsync(gl, [...unique.values()], options)) as RendererProgramMap;
+}
 
 export class ComicRenderer {
   canvas: HTMLCanvasElement;
@@ -348,6 +369,7 @@ export class ComicRenderer {
   _lastRenderTime: number | null;
   _constructSparkAccum: number;
   _factionFxViewCtx: FactionFxViewContext;
+  _campaignScenery: (() => NonNullable<ModelLibraryLike['props']>) | null;
   _onContextLost: (e: Event) => void;
   _onContextRestored: () => void;
 
@@ -360,6 +382,7 @@ export class ComicRenderer {
     this.gl = createGL(canvas);
     const gl = this.gl;
     this._initOptions = options || {};
+    this._campaignScenery = options.campaignScenery ?? null;
     this._contextLost = false;
 
     this.hasFloatRT1 = Boolean(gl._caps?.colorBufferFloat);
@@ -619,6 +642,7 @@ export class ComicRenderer {
     this._iconProgram = null;
     this._iconCanvas = null;
     this._iconPixels = null;
+    this._iconJob = null;
 
     if (modelLibrary) {
       this.setModelLibrary(modelLibrary);
@@ -660,51 +684,43 @@ export class ComicRenderer {
   static async createAsync(
     canvas: HTMLCanvasElement,
     modelLibrary: ModelLibraryLike | null = null,
-    options: ComicRendererOptions = {}
+    options: ComicRendererOptions = {},
+    started?: Promise<RendererProgramMap | null>
   ): Promise<ComicRenderer> {
     const renderer = new ComicRenderer(canvas, modelLibrary, { ...options, deferShaders: true });
-    await renderer.initAsync(options);
+    await renderer.initAsync(options, started);
     return renderer;
   }
 
   /**
    * Compile all core + Expansion + Wave2 shader programs asynchronously without stalling the main thread.
    */
-  async compileShadersAsync(options: ComicRendererOptions = {}): Promise<RendererProgramMap> {
+  async compileShadersAsync(
+    options: ComicRendererOptions = {},
+    started?: Promise<RendererProgramMap | null>
+  ): Promise<RendererProgramMap> {
     const gl = this.gl;
     if (this._shadersReady && Object.keys(this.programs).length > 0) {
       options.onProgress?.({ completed: 1, total: 1, ratio: 1, key: null });
       return this.programs;
     }
 
-    const coreSpecs = getRendererProgramSpecs();
-    const expSpecs = this.expansionRenderer?.getProgramSpecs?.() || [];
-    const w2Specs = this.wave2Renderer?.getProgramSpecs?.() || [];
-    const combinedSpecs = [...coreSpecs];
-    const seenKeys = new Set(coreSpecs.map((s) => s.key));
-    for (const s of [...expSpecs, ...w2Specs]) {
-      if (!seenKeys.has(s.key)) {
-        seenKeys.add(s.key);
-        combinedSpecs.push(s);
-      }
-    }
-
     const compileOpts = this._compileAbort
       ? { ...options, signal: options.signal ?? this._compileAbort.signal }
       : options;
-    const compiled = await compileProgramsAsync(gl, combinedSpecs, compileOpts);
+    const compiled = (await started) ?? (await startRendererPrograms(gl, compileOpts));
     if (compileOpts.signal?.aborted || this._contextLost) {
       return this.programs;
     }
-    this.programs = compiled as RendererProgramMap;
+    this.programs = compiled;
     this.expansionRenderer?.init?.(compiled);
     this.wave2Renderer?.init?.(compiled);
     this._shadersReady = true;
     return this.programs;
   }
 
-  async initAsync(options: ComicRendererOptions = {}): Promise<this> {
-    await this.compileShadersAsync(options);
+  async initAsync(options: ComicRendererOptions = {}, started?: Promise<RendererProgramMap | null>): Promise<this> {
+    await this.compileShadersAsync(options, started);
     return this;
   }
 
@@ -1062,12 +1078,22 @@ export class ComicRenderer {
     this._stats.resolution[1] = nextH;
   }
 
+  /** Add the campaign's own scenery to the library the first time a campaign map or film needs it. */
+  loadCampaignScenery(): void {
+    const build = this._campaignScenery;
+    const props = this.modelLibrary?.props;
+    if (!build || !props || this._contextLost) return;
+    this._campaignScenery = null;
+    for (const [id, model] of Object.entries(build())) props[id] = normalizeModel(this.gl, model);
+  }
+
   /**
    * Initialize terrain geometry and static map props from map data.
    */
   initMap(map: RenderMapLike | null): void {
     const gl = this.gl;
     this.map = map;
+    if (isCampaignSurfaceMap(map)) this.loadCampaignScenery();
 
     if (this._ownsTerrainMesh && this.terrainMesh) {
       destroyMesh(gl, this.terrainMesh);

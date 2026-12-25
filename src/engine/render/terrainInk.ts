@@ -678,14 +678,10 @@ function grain(): Uint8Array {
   return out;
 }
 
-let cached: Uint8Array | undefined;
-
-/** All layers in one block, ready for a single `texImage3D`. Kept for GL restores. */
+/** All layers in one block, ready for a single `texImage3D`. */
 export function terrainInkPixels(): Uint8Array {
-  if (cached) return cached;
   const layers = [grain, regions, soil, turf, pavement, rock];
   const out = new Uint8Array(N * N * 4 * layers.length);
   layers.forEach((layer, i) => out.set(layer(), i * N * N * 4));
-  cached = out;
   return out;
 }
