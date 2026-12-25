@@ -2461,8 +2461,10 @@ export const programsAndBuffersMethods = {
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
 
+    // Direct3D links a shader for its first output alone, and builds all of it at the first draw. The normals come
+    // first because they take the least work to build.
     const gbufferFbo = createFramebuffer(gl, {
-      colorAttachments: [rt0, rt1, rt2],
+      colorAttachments: [rt1, rt0, rt2],
       depthRenderbuffer: depthRbo,
     });
 
