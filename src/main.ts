@@ -159,7 +159,8 @@ import {
   ReplayEventTracker,
   runEnvironmentOverride,
 } from './game/replaySession.js';
-import { reserveButtonLabels, copyTextToClipboard } from './ui/domUtils.js';
+import { reserveButtonLabels } from './ui/domUtils.js';
+import { PHONE_CARD_QUERY, takePhoneCard } from './ui/phoneCard.js';
 import {
   DoomsdayCueTracker,
   HUDController,
@@ -9417,8 +9418,6 @@ async function main(): Promise<void> {
   }
 }
 
-const MOBILE_GATE_QUERY = '(max-width: 960px), (pointer: coarse) and (max-height: 540px)';
-
 function initApp() {
   try {
     activeUserHudScale = loadStoredSettings().hudScale;
@@ -9428,38 +9427,15 @@ function initApp() {
   syncViewportUiScale();
   window.addEventListener('resize', syncViewportUiScale);
   const mobileGate = document.getElementById('mobile-gate');
-  const urlEl = document.getElementById('mobile-url-text');
-  const copyBtn = document.getElementById('mobile-copy-btn');
   const mobileSpectateBtn = document.getElementById('mobile-spectate-btn');
   const mobileGateNotice = document.getElementById('mobile-gate-notice');
-  let hasReplayQuery = false;
-  try {
-    hasReplayQuery = Boolean(new URLSearchParams(window.location.search).get('replay'));
-  } catch {
-    hasReplayQuery = false;
-  }
+  const phoneCard = takePhoneCard();
+  phoneCard.game = {
+    say: (key, english) => t(key, undefined, english),
+    spectate: () => spectatorBypass.start(),
+  };
 
-  if (urlEl) {
-    const path = window.location.pathname !== '/' ? window.location.pathname : '';
-    const displayUrl = `${window.location.host}${path}${window.location.search || ''}`;
-    urlEl.textContent = displayUrl || 'malfuture.com';
-  }
-
-  let copyResetTimer: ReturnType<typeof setTimeout> | null = null;
-  if (copyBtn) {
-    copyBtn.addEventListener('click', async () => {
-      const copied = await copyTextToClipboard(window.location.href);
-      copyBtn.textContent = copied
-        ? t('uiFront.mobile.copied', undefined, 'COPIED — OPEN ON DESKTOP')
-        : t('uiFront.mobile.copyFallback', undefined, 'COPY FROM URL BAR ABOVE');
-      if (copyResetTimer) clearTimeout(copyResetTimer);
-      copyResetTimer = setTimeout(() => {
-        copyBtn.textContent = t('uiFront.mobile.copyLink', undefined, 'COPY DESKTOP LINK');
-      }, 2500);
-    });
-  }
-
-  const mq = window.matchMedia(MOBILE_GATE_QUERY);
+  const mq = window.matchMedia(PHONE_CARD_QUERY);
   let gameBooted = false;
   let dialogSuspendedByGate: HTMLDialogElement | null = null;
 
@@ -9518,12 +9494,6 @@ function initApp() {
     }
   };
 
-  if (mobileSpectateBtn && hasReplayQuery) {
-    mobileSpectateBtn.hidden = false;
-    mobileSpectateBtn.addEventListener('click', () => {
-      spectatorBypass.start();
-    });
-  }
   spectatorBypass.onChange = (bypass) => {
     if (!bypass.active) {
       // Once ended, the share link has done its job: the spectate button is not offered again.
@@ -9546,7 +9516,8 @@ function initApp() {
     syncGateState(bypass.active ? false : mq.matches);
   };
 
-  syncGateState(mq.matches);
+  if (phoneCard.spectating) spectatorBypass.start();
+  else syncGateState(mq.matches);
   if (typeof mq.addEventListener === 'function') {
     mq.addEventListener('change', (e) => syncGateState(e.matches));
   } else if (typeof mq.addListener === 'function') {

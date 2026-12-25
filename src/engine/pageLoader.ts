@@ -1,3 +1,5 @@
+import type { PhoneCard } from '../ui/phoneCard.js';
+
 /** Gets the game onto the page over a connection that drops or goes silent, and through a release while it loads. */
 
 export interface PageFiles {
@@ -14,15 +16,14 @@ interface PageLoader {
   lineBack: () => Promise<void>;
 }
 
-type LoadingPage = { pageLoader?: PageLoader };
+type LoadingPage = { pageLoader?: PageLoader; phoneCard?: PhoneCard };
 
 /**
  * Runs in the page's head, before any file of the game has arrived, so it must not use anything outside itself.
  *
  * A file that fails is asked for again at the same address. Another address would be another file to the browser:
  * the main script would download twice and the game could start twice. The scripts are added one by one, because
- * Safari never forgives a script whose import failed. They still download together: the page has a preload link for
- * each. Nothing here waits for those links, because in Firefox one that failed keeps failing.
+ * Safari never forgives a script whose import failed. They still download together: each gets a preload link. Nothing here waits for those links, because in Firefox one that failed keeps failing.
  */
 export function loadPage({ scripts, style, buildId }: PageFiles): void {
   const versionUrl = new URL('version.json', location.href);
@@ -95,6 +96,7 @@ export function loadPage({ scripts, style, buildId }: PageFiles): void {
     document.head.append(link.cloneNode());
   };
   let styleArrived = false;
+  let wanted = false;
   const styled = new Promise<void>((resolve) => {
     const hear = ({ type, target }: Event) => {
       if (styleArrived || target !== styleLink()) return;
@@ -120,8 +122,14 @@ export function loadPage({ scripts, style, buildId }: PageFiles): void {
       };
       document.head.append(script);
     });
-  void (async () => {
-    const parsed = new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve));
+  const parsed = new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve));
+  const loadGame = async () => {
+    wanted = true;
+    for (const href of scripts) {
+      document.head.append(
+        Object.assign(document.createElement('link'), { rel: 'modulepreload', crossOrigin: '', href })
+      );
+    }
     for (const address of scripts) {
       const isMain = address === scripts.at(-1);
       if (isMain) {
@@ -133,12 +141,14 @@ export function loadPage({ scripts, style, buildId }: PageFiles): void {
       loader.started = isMain;
       pause = 250;
     }
-  })();
+  };
+  // A phone gets the card alone, and none of the game (see `phoneCard.ts`).
+  void (globalThis as LoadingPage).phoneCard!.wanted.then(loadGame);
 
   // A connection can also go silent without closing. Asking for something makes the browser notice and give it up.
   let elements = 0;
   const watch = async () => {
-    if (outage) return;
+    if (outage || (styleArrived && !wanted)) return;
     try {
       await askVersion();
       // The page itself was cut off, and the browser waits for the rest without a word.
