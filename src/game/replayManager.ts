@@ -38,7 +38,7 @@ import {
   MAX_PLAYBACK_KEYFRAMES,
   NEAR_INTERVAL_TICKS,
   ReplayKeyframes,
-  type PlaybackKeyframe,
+  isSimKeyframe,
 } from './replayKeyframes.js';
 import type { SimKeyframe } from './sim/serialization.js';
 import type { SimRepairDrone } from './simulation.js';
@@ -252,10 +252,6 @@ export interface ReplaySimLike extends SimulationLike {
   /** The same capture in pieces; the sim must not step before the last one. */
   captureKeyframeSteps?: () => Generator<void, SimKeyframe>;
   restoreKeyframe?: (kf: SimKeyframe) => boolean;
-}
-
-function isSimKeyframe(kf: PlaybackKeyframe): kf is SimKeyframe {
-  return (kf as SimKeyframe).kind === 'sim-keyframe';
 }
 
 export interface CheckpointMismatchInfo {
@@ -1694,8 +1690,7 @@ export class PlaybackController {
     return false;
   }
 
-  _restoreKeyframe(tick: number, sim: ReplaySimLike): boolean {
-    const kf = this._keyframes.get(tick);
+  _restoreKeyframe(tick: number, sim: ReplaySimLike, kf = this._keyframes.get(tick)): boolean {
     if (!kf) return false;
     let ok = false;
     if (isSimKeyframe(kf)) {
@@ -1734,6 +1729,14 @@ export class PlaybackController {
         currentSimVersion: REPLAY_SIM_VERSION,
       });
     }
+  }
+
+  /** Playback is over: frees the keyframes. */
+  dispose(): void {
+    this.stop();
+    this._seekId++;
+    this._capture = null;
+    this._keyframes.dispose();
   }
 
   setSpeed(speed: number): number {
@@ -1873,25 +1876,23 @@ export class PlaybackController {
     return out;
   }
 
-  _prepareSeek(targetTick: number, sim: ReplaySimLike | null): number {
+  /** Clamps and announces the target of a seek. */
+  _startSeek(targetTick: number, sim: ReplaySimLike | null): number {
     const clampedTarget = Math.max(0, Math.min(this.totalTicks, Math.floor(Number(targetTick) || 0)));
     if (sim) this.sim = sim;
-    const activeSim = sim || this.sim;
     this._capture = null;
-
-    // Nearest keyframe at or before the target. Going back always restores one; going forward
-    // restores one only when it is ahead of where playback already is.
-    const bestKfTick = this._keyframes.lastBefore(clampedTarget);
-    if (activeSim && bestKfTick >= 0) {
-      if (clampedTarget < this.currentTick || bestKfTick > this.currentTick) {
-        this._restoreKeyframe(bestKfTick, activeSim);
-      }
-    }
-
     this.accumulator = 0;
     this.ended = false;
     this.seekTargetTick = clampedTarget;
     return clampedTarget;
+  }
+
+  /**
+   * Whether to seek from the keyframe of `tick`. Going back always restores one; going forward
+   * restores one only when it is ahead of where playback already is.
+   */
+  _seeksFrom(tick: number, clampedTarget: number): boolean {
+    return tick >= 0 && (clampedTarget < this.currentTick || tick > this.currentTick);
   }
 
   _finishSeek(): number {
@@ -1903,14 +1904,17 @@ export class PlaybackController {
   }
 
   /**
-   * Synchronous seek using cached keyframes + deterministic fast-forward.
+   * Synchronous seek using cached keyframes + deterministic fast-forward. Unpacking a keyframe
+   * takes a while, so this one starts from the last that is not packed.
    */
   seekToTick(targetTick: number, sim: ReplaySimLike | null = this.sim): number {
     this._seekId++;
     this.seeking = true;
     try {
-      const clampedTarget = this._prepareSeek(targetTick, sim);
+      const clampedTarget = this._startSeek(targetTick, sim);
       const activeSim = sim || this.sim;
+      const from = this._keyframes.lastBefore(clampedTarget, true);
+      if (activeSim && this._seeksFrom(from, clampedTarget)) this._restoreKeyframe(from, activeSim);
       while (this.currentTick < clampedTarget) {
         this._executeTick(activeSim, true);
       }
@@ -1936,19 +1940,17 @@ export class PlaybackController {
     const stopped = () => Boolean(opts.signal?.cancelled) || id !== this._seekId;
     this.seeking = true;
     try {
-      const clampedTarget = this._prepareSeek(targetTick, sim);
+      const clampedTarget = this._startSeek(targetTick, sim);
       const activeSim = sim || this.sim;
-      const span = Math.max(0, clampedTarget - this.currentTick);
-      // Long fast-forwards thin intermediate keyframe captures to avoid cloning dozens of
-      // snapshots that would immediately be discarded.
-      const kfInterval =
-        span > KEYFRAME_INTERVAL_TICKS * this.maxKeyframes
-          ? Math.max(
-              KEYFRAME_INTERVAL_TICKS,
-              Math.ceil(span / Math.max(2, this.maxKeyframes - 2) / KEYFRAME_INTERVAL_TICKS) * KEYFRAME_INTERVAL_TICKS
-            )
-          : KEYFRAME_INTERVAL_TICKS;
-
+      for (;;) {
+        const from = this._keyframes.lastBefore(clampedTarget);
+        if (!activeSim || !this._seeksFrom(from, clampedTarget)) break;
+        const keyframe = await this._keyframes.load(from);
+        if (stopped()) return this.currentTick;
+        if (!keyframe) continue;
+        this._restoreKeyframe(from, activeSim, keyframe);
+        break;
+      }
       if (this.currentTick === clampedTarget) this._captureNear(activeSim);
       while (this.currentTick < clampedTarget || this._capture) {
         if (stopped()) return this.currentTick;
@@ -1957,7 +1959,7 @@ export class PlaybackController {
         let ticks = 0;
         do {
           if (!this._continueCapture(leftMs()) || this.currentTick >= clampedTarget) break;
-          this._executeTick(activeSim, true, kfInterval);
+          this._executeTick(activeSim, true);
           ticks++;
           const left = clampedTarget - this.currentTick;
           if (left <= SEEK_TAIL_TICKS && left % NEAR_INTERVAL_TICKS === 0) this._captureNear(activeSim);
@@ -2224,6 +2226,7 @@ export class ReplayManager {
   }
 
   loadReplay(replayData: unknown, options: PlaybackOptions = {}): PlaybackController {
+    this.playback?.dispose();
     this.playback = new PlaybackController(replayData, options);
     return this.playback;
   }
@@ -2253,7 +2256,7 @@ export class ReplayManager {
   }
 
   stopPlayback(): void {
-    this.playback?.stop();
+    this.playback?.dispose();
     this.playback = null;
   }
 }

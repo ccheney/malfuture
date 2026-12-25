@@ -1158,6 +1158,7 @@ export interface SimPathfinder {
   updateBuildingObstacles: (buildings: SimBuildingState[], teams: SimTeamState[]) => void;
   updatePropObstacles: (props: SimProp[]) => void;
   clearPropTiles: (tiles?: number[]) => void;
+  clearOldSearches: () => void;
   _isTileWalkableFast: (tx: number, tz: number, teamAlliance: number, moveCode: number, teamId?: number) => boolean;
   isWorldWalkableFast: (wx: number, wz: number, teamAlliance: number, moveCode: number, teamId?: number) => boolean;
   canMoveWorldFast: Pathfinder['canMoveWorldFast'];

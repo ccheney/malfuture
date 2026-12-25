@@ -811,6 +811,7 @@ export const serializationMethods = {
    * step between the first piece and the last.
    */
   *captureKeyframeSteps(this: Simulation): Generator<void, SimKeyframe> {
+    this.pathfinder.clearOldSearches();
     let copies = keyframeBufferCopies.get(this);
     if (!copies) {
       copies = new WeakMap();

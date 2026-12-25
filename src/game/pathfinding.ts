@@ -322,6 +322,20 @@ export class Pathfinder {
     );
   }
 
+  /**
+   * Zero what searches before the last one left in the scratch buffers. No search reads it again,
+   * and a replay keyframe packs smaller without it.
+   */
+  clearOldSearches(): void {
+    const open = this._stamp - 1;
+    for (let i = 0; i < this._visitStamp.length; i++) {
+      if (this._visitStamp[i] >= open) continue;
+      this._visitStamp[i] = 0;
+      this._gScore[i] = 0;
+      this._cameFrom[i] = 0;
+    }
+  }
+
   /** Supply the live roster after bridge destruction, repairs or restore. */
   invalidateReachabilityCache(crossings?: CrossingRoster): void {
     if (crossings) this._crossings = compileBridgeNavigation(crossings, NB_DX, NB_DZ);

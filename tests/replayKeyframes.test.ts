@@ -7,6 +7,7 @@ import { FACTION_ORDER, SIM_DT } from '../src/game/config.js';
 import { computeSimCheckpointHash } from '../src/game/replayManager.js';
 import { Simulation } from '../src/game/simulation.js';
 import type { WonderAttempt } from '../src/game/ai/wonderCapture.js';
+import { decodeKeyframe, encodeKeyframe, indexKeyframeBase } from '../src/game/sim/keyframeCodec.js';
 import type { GameModeId } from '../src/game/types.js';
 import { asReplaySim } from './simBatchHelpers.js';
 import { diffSimState } from './simStateCompare.js';
@@ -40,6 +41,13 @@ function createBattle(gameMode: GameModeId, players: number, mapId: string): Sim
   return sim;
 }
 
+function finish<T>(steps: Generator<void, T>): T {
+  for (;;) {
+    const step = steps.next();
+    if (step.done) return step.value;
+  }
+}
+
 const MATCHES: Array<[GameModeId, number, string]> = [
   ['skirmish', 2, 'rustbasin'],
   ['skirmish', 6, 'helios_commons'],
@@ -58,6 +66,7 @@ for (const [mode, players, mapId] of MATCHES) {
   test(`restoring a keyframe does not change a ${players}-team ${mode} match`, () => {
     const straight = createBattle(mode, players, mapId);
     const seeked = createBattle(mode, players, mapId);
+    const base = finish(indexKeyframeBase(seeked.captureKeyframe()));
     const same = (when: string) => {
       assert.deepEqual(diffSimState(straight, seeked), [], when);
       assert.equal(computeSimCheckpointHash(asReplaySim(seeked)), computeSimCheckpointHash(asReplaySim(straight)));
@@ -71,7 +80,10 @@ for (const [mode, players, mapId] of MATCHES) {
         const keyframe = seeked.captureKeyframe();
         // Leave traces of a future that the restore has to undo.
         for (let i = 0; i < 60; i++) seeked.step(SIM_DT);
-        assert.equal(seeked.restoreKeyframe(keyframe), true);
+        // Playback packs its keyframes against the one of tick 0.
+        const packed = tick % 2 === 0;
+        const unpacked = packed ? decodeKeyframe(finish(encodeKeyframe(keyframe, base)), base) : keyframe;
+        assert.equal(seeked.restoreKeyframe(unpacked), true);
         restored = tick;
         same(`right after restoring tick ${tick}`);
       } else if (restored && (tick - restored <= 2 || (tick - restored) % 130 === 0)) {

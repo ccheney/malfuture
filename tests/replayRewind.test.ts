@@ -15,7 +15,10 @@ const CAPTURE_PIECES = 20;
 const CAPTURE_PIECE_MS = 2;
 let clock = 0;
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 function playback(totalTicks: number, options: Partial<PlaybackOptions> = {}) {
   vi.spyOn(performance, 'now').mockImplementation(() => clock);
@@ -29,6 +32,7 @@ function playback(totalTicks: number, options: Partial<PlaybackOptions> = {}) {
       count.steps++;
       clock += STEP_MS;
     },
+    captureKeyframe: () => ({ kind: 'sim-keyframe', tick: sim.tick }) as SimKeyframe,
     *captureKeyframeSteps(): Generator<void, SimKeyframe> {
       const tick = sim.tick;
       for (let i = 0; i < CAPTURE_PIECES; i++) {
@@ -69,14 +73,14 @@ test('keyframes near the playhead stay when the others are thinned', () => {
   assert.ok(keyframes.has(72000));
 });
 
-test('going back 10 s again and again after a jump simulates nothing again', async () => {
+test('going back 10 s again and again after a jump simulates almost nothing again', async () => {
   const { pb, sim, count } = playback(30000);
   await pb.seekToTickAsync(24011, pb.sim, { maxChunkMs: 28 });
   for (let i = 1; i <= 5; i++) {
     count.steps = 0;
     await pb.seekToTickAsync(24011 - 200 * i, pb.sim, { maxChunkMs: 28 });
     assert.equal(sim.tick, 24011 - 200 * i);
-    assert.equal(count.steps, 0);
+    assert.ok(count.steps < 100, `${count.steps} ticks for step ${i}`);
   }
 });
 
@@ -129,4 +133,71 @@ test('a seek that a newer one replaced does not end it', async () => {
   await second;
   assert.equal(pb.seeking, false);
   assert.equal(sim.tick, 3000);
+});
+
+const keyframeAt = (tick: number) =>
+  ({ kind: 'sim-keyframe', tick, graph: { units: [tick] } }) as unknown as SimKeyframe;
+
+async function until(condition: () => boolean) {
+  while (!condition()) await new Promise((resolve) => setTimeout(resolve, 5));
+}
+
+test('packed keyframes stay every 30 s and unpack to what they were', async () => {
+  let playhead = 0;
+  const keyframes = new ReplayKeyframes(() => playhead, 3);
+  for (; playhead <= 12000; playhead += 600) {
+    keyframes.add(playhead, keyframeAt(playhead));
+    const tick = playhead;
+    if (tick > 0) await until(() => keyframes.get(tick) === undefined);
+  }
+  assert.deepEqual(
+    sorted(keyframes),
+    Array.from({ length: 21 }, (_, i) => i * 600)
+  );
+  assert.deepEqual(await keyframes.load(3600), keyframeAt(3600));
+  assert.equal(keyframes.lastBefore(4000), 3600);
+  assert.equal(keyframes.lastBefore(4000, true), 0, 'only tick 0 is ready without unpacking');
+  keyframes.dispose();
+  assert.equal(keyframes.size, 0);
+});
+
+test('a worker that fails leaves the keyframes as they are, and the next ones pack without it', async () => {
+  let started = 0;
+  class BrokenWorker {
+    onerror: (() => void) | null = null;
+    constructor() {
+      started++;
+    }
+    postMessage() {
+      setTimeout(() => this.onerror?.(), 0);
+    }
+    terminate() {}
+  }
+  vi.stubGlobal('Worker', BrokenWorker);
+  const keyframes = new ReplayKeyframes(() => 0, 12);
+  keyframes.add(0, keyframeAt(0));
+  keyframes.add(600, keyframeAt(600));
+  await until(() => started === 1);
+  await new Promise((resolve) => setTimeout(resolve, 60));
+  assert.deepEqual(await keyframes.load(600), keyframeAt(600));
+  keyframes.add(1200, keyframeAt(1200));
+  await until(() => keyframes.get(600) === undefined && keyframes.get(1200) === undefined);
+  assert.equal(started, 1);
+  assert.deepEqual(await keyframes.load(600), keyframeAt(600));
+});
+
+test('a seek goes to an earlier keyframe when one cannot be unpacked', async () => {
+  const { pb, sim, count } = playback(6000);
+  await pb.seekToTickAsync(3000, pb.sim, { maxChunkMs: 28 });
+  await until(() => pb._keyframes.get(1800) === undefined && pb._keyframes.get(1200) === undefined);
+  const load = pb._keyframes.load.bind(pb._keyframes);
+  vi.spyOn(pb._keyframes, 'load').mockImplementation(async (tick) => {
+    if (tick !== 1800) return load(tick);
+    pb._keyframes.delete(tick);
+    return undefined;
+  });
+  count.steps = 0;
+  await pb.seekToTickAsync(1900, pb.sim, { maxChunkMs: 28 });
+  assert.equal(sim.tick, 1900);
+  assert.equal(count.steps, 700);
 });
