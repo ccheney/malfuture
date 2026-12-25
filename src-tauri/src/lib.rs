@@ -14,6 +14,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
 use url::Url;
 
+mod graphics;
 mod pqc;
 
 const DEFAULT_API_BASE: &str = "https://malfuture.com";
@@ -541,6 +542,9 @@ pub fn run() {
         pqc: pqc::PqcState::new(),
     };
 
+    let mut context = tauri::generate_context!();
+    graphics::prefer_fast_chip(context.config_mut());
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
@@ -592,7 +596,7 @@ pub fn run() {
             pqc_kem_encapsulate,
             pqc_kem_decapsulate,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running MALFUTURE desktop application");
 }
 

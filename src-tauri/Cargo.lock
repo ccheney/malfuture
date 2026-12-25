@@ -2322,6 +2322,7 @@ dependencies = [
  "tauri-plugin-updater",
  "tokio",
  "url",
+ "windows",
  "x25519-dalek",
 ]
 
