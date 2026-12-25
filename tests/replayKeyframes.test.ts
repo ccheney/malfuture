@@ -2,12 +2,14 @@
 // recorded, so these tests compare the complete state with a simulation that never seeked.
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
+import { Session } from 'node:inspector/promises';
 import { WORLD_SIZE } from '../src/engine/math.js';
 import { FACTION_ORDER, SIM_DT } from '../src/game/config.js';
 import { computeSimCheckpointHash } from '../src/game/replayManager.js';
 import { Simulation } from '../src/game/simulation.js';
 import type { WonderAttempt } from '../src/game/ai/wonderCapture.js';
 import { decodeKeyframe, encodeKeyframe, indexKeyframeBase } from '../src/game/sim/keyframeCodec.js';
+import { cloneSimGraph, type SimKeyframe } from '../src/game/sim/serialization.js';
 import type { GameModeId } from '../src/game/types.js';
 import { asReplaySim } from './simBatchHelpers.js';
 import { diffSimState } from './simStateCompare.js';
@@ -108,4 +110,73 @@ test('a keyframe carries what a commander noted about capturing a Wonder', () =>
   assert.equal(attempt?.targetId, 7);
   // The commander tells its own move orders apart by identity.
   assert.equal(attempt?.goal, sim.unitById.get(unit.id)?.moveGoal);
+});
+
+test('a copied or unpacked object is the same down to the order of its fields', () => {
+  class Part {
+    a: unknown = undefined;
+    b = -0;
+    c = NaN;
+    get twice() {
+      return this.b * 2;
+    }
+  }
+  const part = new Part();
+  const bare = Object.assign(Object.create(null) as Record<string, unknown>, { z: 1, a: null });
+  const many = Object.fromEntries(Array.from({ length: 200 }, (_, i) => [`f${(i * 7) % 200}`, i % 3 ? i / 8 : [i]]));
+  const root: Record<string, unknown> = { zero: 0, part, other: new Part(), bare, many, text: 'x', 7: 'seven' };
+  root.again = [part, many, bare, undefined, root];
+  root.holes = new Array(2);
+  root.byPart = new Map<unknown, unknown>([[part, bare]]);
+  // The same fields as `part`, with values of other kinds.
+  root.kinds = [1, 0.5, 'text', null, false, [1], { a: 1 }].map((a) => Object.assign(new Part(), { a, b: a, c: a }));
+  part.a = root;
+
+  const base = finish(indexKeyframeBase({ kind: 'sim-keyframe' } as SimKeyframe));
+  const unpacked = decodeKeyframe(finish(encodeKeyframe(root as unknown as SimKeyframe, base)), base);
+  for (const copy of [cloneSimGraph(root), unpacked, cloneSimGraph(unpacked)]) {
+    const pairs = new Map<unknown, unknown>();
+    const same = (x: unknown, y: unknown, path: string): void => {
+      if (x === null || typeof x !== 'object') return assert.ok(Object.is(x, y), path);
+      if (pairs.has(x)) return assert.equal(pairs.get(x), y, `${path} refers to the same object`);
+      pairs.set(x, y);
+      assert.notEqual(x, y, path);
+      assert.equal(Object.getPrototypeOf(x), Object.getPrototypeOf(y), path);
+      if (x instanceof Map) return same([...x], [...(y as typeof x)], path);
+      // Where an array has a hole, a copy has `undefined`.
+      const keys = Array.isArray(x) ? [...x.keys()].map(String) : Object.keys(x);
+      assert.deepEqual(Object.keys(y as object), keys, path);
+      for (const k of keys) same((x as typeof root)[k], (y as typeof root)[k], `${path}.${k}`);
+    };
+    same(root, copy, 'root');
+  }
+});
+
+/** Bytes in use after a garbage collection. */
+async function heapInUse(): Promise<number> {
+  const session = new Session();
+  session.connect();
+  await session.post('HeapProfiler.collectGarbage');
+  session.disconnect();
+  return process.memoryUsage().heapUsed;
+}
+
+test('units stay quick to use after a jump instead of turning into hash tables', async () => {
+  const sim = createBattle('skirmish', 2, 'rustbasin');
+  const base = finish(indexKeyframeBase({ kind: 'sim-keyframe' } as SimKeyframe));
+  const packed = finish(encodeKeyframe(sim.units as unknown as SimKeyframe, base));
+  // An engine does not say how it stores an object, but a hash table takes several times the memory.
+  const bytesPerUnit = async (copy: () => unknown) => {
+    const copies: unknown[] = new Array(100).fill(null);
+    const before = await heapInUse();
+    for (let i = 0; i < copies.length; i++) copies[i] = copy();
+    const after = await heapInUse();
+    return Math.round((after - before) / copies.length / sim.units.length);
+  };
+  const flat = await bytesPerUnit(() => sim.units.map((u) => ({ ...u })));
+  const cloned = await bytesPerUnit(() => cloneSimGraph(sim.units));
+  const unpacked = await bytesPerUnit(() => decodeKeyframe(packed, base));
+  // The deep copies also hold what a unit refers to.
+  const sizes = `${flat} bytes flat, ${cloned} cloned, ${unpacked} unpacked`;
+  assert.ok(flat > 1000 && cloned < flat * 2.5 && unpacked < flat * 2.5, sizes);
 });
