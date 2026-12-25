@@ -44,6 +44,7 @@
   "html.splash.factionAurelia": "AURELIA",
   "html.splash.factionRustborn": "RUSTBORN",
   "html.splash.stageInit": "INITIALIZING TACTICAL DISPLAY",
+  "html.splash.reconnecting": "CONNECTION LOST — RECONNECTING",
   "html.splash.intelTag": "INTEL",
   "html.splash.defaultTip": "Vitrix crystal veins are finite — expand early toward contested Voltaic & Starfire fields.",
   "html.splash.startCommand": "START COMMAND",

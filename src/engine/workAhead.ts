@@ -4,11 +4,17 @@ export const WORK_STARTED = 'started';
 /** A worker the page started before its own code had loaded, and what it has said since. */
 type EarlyWorker = Worker & { said?: (MessageEvent | ErrorEvent)[] };
 
-/** A script for the page's head that starts the workers at these addresses for `earlyWorker` to take. */
+/**
+ * A script for the page's head that starts the workers at these addresses for `earlyWorker` to take.
+ * One that did not arrive is started again with the rest of the page (see `pageLoader.ts`), unless the
+ * main script runs by then: that starts its own.
+ */
 export const earlyWorkerScript = (addresses: Record<string, string>): string =>
-  `window.earlyWorkers={};for(const[n,a]of Object.entries(${JSON.stringify(addresses)}))` +
-  `try{const w=earlyWorkers[n]=new Worker(a,{type:'module'});` +
-  `w.said=[];w.onmessage=w.onerror=e=>w.said.push(e)}catch{}`;
+  `window.earlyWorkers={};{const go=(n,a)=>{try{const w=earlyWorkers[n]=new Worker(a,{type:'module'});` +
+  `w.said=[];w.onmessage=e=>w.said.push(e);w.onerror=e=>{const p=window.pageLoader;` +
+  `if(!p||p.started||w.said.length)return w.said.push(e);` +
+  `delete earlyWorkers[n];p.lineBack().then(()=>p.started||go(n,a))}}catch{}};` +
+  `for(const[n,a]of Object.entries(${JSON.stringify(addresses)}))go(n,a)}`;
 
 /** A worker the page started, for the first to ask. The dev server's page starts none. */
 export function earlyWorker(name: string): Worker | undefined {

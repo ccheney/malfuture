@@ -44,6 +44,7 @@
   "html.splash.factionAurelia": "АУРЕЛІЯ",
   "html.splash.factionRustborn": "ІРЖАВОРОДНІ",
   "html.splash.stageInit": "ІНІЦІАЛІЗАЦІЯ ТАКТИЧНОГО ДИСПЛЕЮ",
+  "html.splash.reconnecting": "ЗВ'ЯЗОК ВТРАЧЕНО — ПЕРЕПІД'ЄДНАННЯ",
   "html.splash.intelTag": "РОЗВІДКА",
   "html.splash.defaultTip": "Жили кристалів Вітріксу вичерпні — захоплюйте спірні поля Вольтаїку та Зорепалу якомога раніше.",
   "html.splash.startCommand": "ПОЧАТИ КОМАНДУВАННЯ",

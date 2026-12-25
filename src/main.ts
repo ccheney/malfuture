@@ -15,6 +15,7 @@ import {
   type UploadedMeshLike,
 } from './engine/render/programsAndBuffers.js';
 import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
+import { keepTrying } from './engine/pageLoader.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { FrameHold, wakeOnEvents } from './engine/frameHold.js';
 import { WakeLockManager } from './engine/wakeLock.js';
@@ -608,7 +609,7 @@ async function main(): Promise<void> {
     },
   }).catch(() => null);
   // The builders are a large script that only the worker needs, unless it failed or a campaign opens.
-  const loadBuilders = () => import('./assets/models.js');
+  const loadBuilders = () => keepTrying(() => import('./assets/models.js'));
   const modelsUploaded = (async () => {
     const built = (await modelsBuilt()) ?? (await loadBuilders()).buildCpuModels({ campaign: false });
     return uploadModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, uploadMeshWithBounds, built);
@@ -7085,7 +7086,7 @@ async function main(): Promise<void> {
   };
   // A large script that nobody needs in order to press start.
   const agentLoaded = bootSplash.offered.then(async () => {
-    const { WebMcpBridge } = await import('./net/webmcp.js');
+    const { WebMcpBridge } = await keepTrying(() => import('./net/webmcp.js'));
     webMcp = new WebMcpBridge({ ...webMcpOptions, enabled: settings.webmcpEnabled });
     syncWebMcp();
   });

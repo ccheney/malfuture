@@ -129,6 +129,7 @@ import {
   type SupportedLocale,
   type TranslationParams,
 } from './types.js';
+import { keepTrying } from '../engine/pageLoader.js';
 import { getTauriSystemLocale, isTauriRuntime, setTauriWindowTitle } from '../net/tauriRuntime.js';
 
 export {
@@ -263,7 +264,7 @@ export async function loadCampaignLocaleCatalog(locale: SupportedLocale): Promis
   if (!loader) {
     return Object.freeze({});
   }
-  const mod = await loader();
+  const mod = await keepTrying(loader);
   const frozen = Object.freeze({ ...mod.default });
   loadedCampaignBundles.set(locale, frozen);
   return frozen;
@@ -278,7 +279,7 @@ export async function loadLocaleCatalog(locale: SupportedLocale): Promise<Messag
     .filter((k) => k.startsWith(prefix))
     .sort();
 
-  const modules = await Promise.all(matchingKeys.map((k) => localeJsonLoaders[k]()));
+  const modules = await Promise.all(matchingKeys.map((k) => keepTrying(localeJsonLoaders[k])));
   const merged: Record<string, string> = {};
   for (const mod of modules) {
     Object.assign(merged, mod.default);
