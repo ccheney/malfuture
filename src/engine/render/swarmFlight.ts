@@ -12,6 +12,7 @@ import type {
 import { COMBAT_FX } from './combatFx.js';
 
 type Scene = RenderSimulationLike | null | undefined;
+type SortieScene = Pick<RenderSimulationLike, 'units' | 'buildings' | 'time'>;
 type Sortie = NonNullable<RenderSimulationLike['activeSwarms']>[number];
 const HULLS = ['swarmDart', 'swarmKite', 'swarmManta'] as const;
 // Hull and exhaust scale together. Flight paths and roster sizes are independent.
@@ -120,8 +121,13 @@ function samplePath(out: Point, path: FlightPath, index: number, count: number, 
   return smooth(clamp(u * 7, 0, 1));
 }
 
-function findLauncher(scene: Scene, sw: Sortie): RenderEntityData | undefined {
-  const entities = sw.launcherIsBuilding ? scene?.buildings : scene?.units;
+/** Read the lists once per pass: an observer's team view filters all units on every read of `units`. */
+function sortieScene(sim: RenderSimulationLike): SortieScene {
+  return { units: sim.units, buildings: sim.buildings, time: sim.time };
+}
+
+function findLauncher(scene: SortieScene, sw: Sortie): RenderEntityData | undefined {
+  const entities = sw.launcherIsBuilding ? scene.buildings : scene.units;
   if (!entities || sw.launcherId == null) return;
   for (let i = 0; i < entities.length; i++) {
     const u = entities[i];
@@ -129,7 +135,7 @@ function findLauncher(scene: Scene, sw: Sortie): RenderEntityData | undefined {
   }
 }
 
-function fillPath(ctx: RendererContext, sim: Scene, sw: Sortie, alpha: number, reduced: boolean): FlightPath {
+function fillPath(ctx: RendererContext, scene: SortieScene, sw: Sortie, alpha: number, reduced: boolean): FlightPath {
   const sx = lerp(sw.prevX ?? sw.x ?? 0, sw.x ?? 0, alpha);
   const sz = lerp(sw.prevZ ?? sw.z ?? 0, sw.z ?? 0, alpha);
   const x = sw.targetX ?? sx,
@@ -137,7 +143,7 @@ function fillPath(ctx: RendererContext, sim: Scene, sw: Sortie, alpha: number, r
   const y = sw.targetY ?? ctx.sampleTerrainHeight(x, z) + 0.9;
   const phase = sw.phase ?? 'outbound';
   const returning = phase === 'returning';
-  const parent = phase === 'attacking' ? undefined : findLauncher(sim, sw);
+  const parent = phase === 'attacking' ? undefined : findLauncher(scene, sw);
   const baseX = parent?.x != null ? lerp(parent.prevX ?? parent.x, parent.x, alpha) : (sw.launchX ?? sx);
   const baseZ = parent?.z != null ? lerp(parent.prevZ ?? parent.z, parent.z, alpha) : (sw.launchZ ?? sz);
   const baseY = parent
@@ -171,7 +177,7 @@ function fillPath(ctx: RendererContext, sim: Scene, sw: Sortie, alpha: number, r
     progress,
     sideX: (baseZ - z) / length,
     sideZ: (x - baseX) / length,
-    clock: (sim?.time ?? sw.timer ?? 0) + alpha * SIM_DT,
+    clock: (scene.time ?? sw.timer ?? 0) + alpha * SIM_DT,
     progressRate,
     reduced,
   };
@@ -192,11 +198,12 @@ export function prepareSwarmFlight(
     flights.set(ctx, frame);
   }
   const reduced = isRenderReducedMotion(ctx);
+  const scene = sortieScene(sim);
   for (const sw of sim.activeSwarms) {
     if (!sw || !sw.count) continue;
     const friendly = ctx._isFriendlyTeam(sim, sw.team);
     if (!friendly && !ctx._isWorldVisible(sim, sw.x ?? 0, sw.z ?? 0)) continue;
-    const path = fillPath(ctx, sim, sw, alpha, reduced);
+    const path = fillPath(ctx, scene, sw, alpha, reduced);
     const seed = ((sw.id ?? 1) * 2.399963) % TAU;
     const count = Math.min(36, Math.floor(sw.count));
     const total = Math.max(count, sw.maxCount ?? 0);
@@ -266,9 +273,10 @@ export function drawSwarmTrails(
 ): void {
   const frame = flights.get(this);
   if (!frame || !sim?.activeSwarms?.length) return;
+  const scene = sortieScene(sim);
   for (const sw of sim.activeSwarms) {
     if (sw.phase === 'attacking' || !sw.count) continue;
-    const parent = findLauncher(sim, sw);
+    const parent = findLauncher(scene, sw);
     if (parent?.x == null || parent.z == null) continue;
     const x = lerp(parent.prevX ?? parent.x, parent.x, alpha);
     const z = lerp(parent.prevZ ?? parent.z, parent.z, alpha);
