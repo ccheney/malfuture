@@ -2,7 +2,7 @@
  * Small-size march of the fog-of-war smoke. Smoke is soft, so it is marched for a fraction of the pixels
  * and the composite scales it up along depth edges. Without a usable target the composite marches every pixel itself.
  */
-import { createFramebuffer, createTexture2D, setStaticSampler } from '../gl.js';
+import { createFramebuffer, createTexture2D, deleteRenderTarget, setStaticSampler } from '../gl.js';
 import type { CameraLike, RendererContext } from './programsAndBuffers.js';
 
 export interface SmokeTarget {
@@ -45,13 +45,7 @@ export function smokeCameraHeight(camera: CameraLike | null | undefined): number
 
 export function disposeSmokeVolume(ctx: RendererContext, freeGpu = true): void {
   const target = targets.get(ctx);
-  if (!target) return;
-  if (freeGpu && !ctx.gl.isContextLost?.()) {
-    ctx.gl.deleteFramebuffer(target.fbo);
-    ctx.gl.deleteTexture(target.lit);
-    ctx.gl.deleteTexture(target.glow);
-    ctx.gl.deleteTexture(target.guide);
-  }
+  if (target && freeGpu) deleteRenderTarget(ctx.gl, target.fbo, [target.lit, target.glow, target.guide]);
   targets.delete(ctx);
 }
 
