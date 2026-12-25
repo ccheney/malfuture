@@ -247,10 +247,13 @@ export function loadPagePatiently(buildId: string) {
         };
         add(main[1]);
         const loader = pageLoaderScript({ scripts: [...scripts], style: style[1], buildId });
+        // Whatever goes wrong in there, the page still loads its main script like any other.
+        const plainly = `Object.assign(document.createElement('script'),{type:'module',crossOrigin:'',src:'./${main[1]}'})`;
+        const script = `try{${phoneCardScript()};${loader}}catch(e){console.error(e);document.head.append(${plainly})}`;
         // The loader comes before the first file it has to look after.
         return html
           .replace(/\s*<link rel="modulepreload"[^>]*>/g, '')
-          .replace(main[0], () => `<script>${phoneCardScript()};${loader}</script>`);
+          .replace(main[0], () => `<script>${script}</script>`);
       },
     },
   };

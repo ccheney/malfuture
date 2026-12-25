@@ -7,14 +7,14 @@ type EarlyWorker = Worker & { said?: (MessageEvent | ErrorEvent)[] };
 /**
  * A script for the page's head that starts the workers at these addresses for `earlyWorker` to take.
  * One that did not arrive is started again with the rest of the page (see `pageLoader.ts`), unless the
- * main script runs by then: that starts its own.
+ * main script runs by then: that starts its own. After three more tries it is left broken.
  */
 export const earlyWorkerScript = (addresses: Record<string, string>): string =>
-  `window.earlyWorkers={};{const go=(n,a)=>{try{const w=earlyWorkers[n]=new Worker(a,{type:'module'});` +
+  `window.earlyWorkers={};{const go=(n,a,left)=>{try{const w=earlyWorkers[n]=new Worker(a,{type:'module'});` +
   `w.said=[];w.onmessage=e=>w.said.push(e);w.onerror=e=>{const p=window.pageLoader;` +
-  `if(!p||p.started||w.said.length)return w.said.push(e);` +
-  `delete earlyWorkers[n];p.lineBack().then(()=>p.started||go(n,a))}}catch{}};` +
-  `for(const[n,a]of Object.entries(${JSON.stringify(addresses)}))go(n,a)}`;
+  `if(!p||p.started||!left||w.said.length)return w.said.push(e);` +
+  `delete earlyWorkers[n];p.lineBack().then(()=>p.started||go(n,a,left-1))}}catch{}};` +
+  `for(const[n,a]of Object.entries(${JSON.stringify(addresses)}))go(n,a,3)}`;
 
 /** A worker the page started, for the first to ask. The dev server's page starts none. */
 export function earlyWorker(name: string): Worker | undefined {

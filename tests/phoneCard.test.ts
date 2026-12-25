@@ -8,6 +8,7 @@ const read = (file: string) => readFileSync(resolve(import.meta.dirname, '..', f
 
 /** A page that runs the card's own script, on a screen that is `narrow` or not. */
 function openCard({ narrow = true, search = '', clipboard = true } = {}) {
+  let pageLoaded = () => {};
   const part = (hidden = false) => ({
     hidden,
     textContent: 'as in the page',
@@ -37,6 +38,7 @@ function openCard({ narrow = true, search = '', clipboard = true } = {}) {
   const field = { style: {}, select() {}, remove() {}, value: '' };
   const scope = {
     globalThis: window,
+    addEventListener: (_type: string, run: () => void) => (pageLoaded = run),
     matchMedia: (query: string) => {
       assert.equal(query, PHONE_CARD_QUERY);
       return screen;
@@ -71,7 +73,7 @@ function openCard({ narrow = true, search = '', clipboard = true } = {}) {
     screen.matches = matches;
     screen.change();
   };
-  return { card, parts, copied, classes, isWanted, resize };
+  return { card, parts, copied, classes, isWanted, resize, pageLoaded: () => pageLoaded() };
 }
 
 beforeEach(() => void vi.useFakeTimers());
@@ -120,11 +122,25 @@ test('phone card: a replay link offers to watch, which loads the game and later 
   assert.equal(phone.parts['mobile-copy-btn'].textContent, 'uiFront.mobile.copied', 'in the language of the game');
 });
 
+test('phone card: with a replay link the game loads behind the finished card, with any other link it does not', async () => {
+  const phone = openCard({ search: '?replay=abc' });
+  assert.equal(await phone.isWanted(), false, 'the card comes first');
+  phone.pageLoaded();
+  assert.equal(await phone.isWanted(), true);
+  assert.equal(phone.card.spectating, false);
+  assert.equal(phone.parts['mobile-gate'].aria, 'false', 'the card stays');
+  const other = openCard({ search: '?join=ABCDEF' });
+  other.pageLoaded();
+  assert.equal(await other.isWanted(), false);
+});
+
 test('phone card: page, styles and game agree on who gets it, and it fetches a small picture and nothing of the splash', () => {
   const html = read('index.html');
   for (const file of ['styles/loading.css', 'styles/hud/responsive.css'])
     assert.ok(read(file).includes(`@media ${PHONE_CARD_QUERY} {`), file);
-  assert.ok(html.includes(`href="./assets/loading-bg.jpg" media="not (${PHONE_CARD_QUERY})"`));
+  // A comma ends a query, so inside `not (...)` it would make one that no screen matches.
+  const [narrow, flat] = PHONE_CARD_QUERY.split(', ');
+  assert.ok(html.includes(`href="./assets/loading-bg.jpg" media="not (${narrow} or (${flat}))"`));
   assert.match(html, /<img class="boot-bg-img"[^>]* loading="lazy"/);
   const main = read('src/main.ts');
   assert.match(main, /matchMedia\(PHONE_CARD_QUERY\)/);

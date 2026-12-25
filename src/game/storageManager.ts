@@ -334,6 +334,8 @@ export class StorageManager {
           const ok = await keepTrying(() => this._startWorker(), 2);
           if (ok) {
             this._backend = 'opfs-worker';
+          } else {
+            this._terminateWorker();
           }
         } catch {
           this._terminateWorker();
@@ -364,10 +366,17 @@ export class StorageManager {
     return this._initPromise;
   }
 
+  /** Fails only when the worker's script did not arrive, which is worth another try. */
   async _startWorker(): Promise<boolean> {
     this._terminateWorker();
-    const worker = new Worker(new URL('./storageWorker.ts', import.meta.url), { type: 'module' });
+    let worker: Worker;
+    try {
+      worker = new Worker(new URL('./storageWorker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      return false; // This browser allows none.
+    }
     this._worker = worker;
+    let broken = false;
 
     worker.addEventListener('message', (event: MessageEvent<StorageResult & { id?: number }>) => {
       const msg = event?.data || ({} as StorageResult & { id?: number });
@@ -380,6 +389,7 @@ export class StorageManager {
     });
 
     worker.addEventListener('error', (err: ErrorEvent) => {
+      broken = true;
       this._rejectPending(new Error(err?.message || 'Storage worker failed'));
       this._terminateWorker();
       if (this._backend === 'opfs-worker') {
@@ -387,8 +397,13 @@ export class StorageManager {
       }
     });
 
-    const res = await this._postWorker({ action: 'init' }, 4000);
-    return Boolean(res?.ok);
+    try {
+      const res = await this._postWorker({ action: 'init' }, 4000);
+      return Boolean(res?.ok);
+    } catch (error) {
+      if (broken) throw error;
+      return false; // It is too slow.
+    }
   }
 
   _terminateWorker(): void {
