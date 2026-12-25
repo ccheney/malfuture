@@ -363,9 +363,9 @@ test('locale-variant resolver supports all 8 SUPPORTED_LOCALES with en fallback,
   // Verify vite.config.ts per-locale Tauri desktop static filter includes en campaign voices for en builds and prunes them for other locales
   const assetsDir = join(ROOT, 'assets');
   const enSample = join(assetsDir, 'sfx/voices/en/campaign/pell_gb05_confession.mp3');
-  assert.equal(shouldCopyStaticAsset(enSample, assetsDir, null), true);
-  assert.equal(shouldCopyStaticAsset(enSample, assetsDir, 'en'), true);
-  assert.equal(shouldCopyStaticAsset(enSample, assetsDir, 'ja'), false);
+  assert.equal(shouldCopyStaticAsset(enSample, assetsDir, null, false, true), true);
+  assert.equal(shouldCopyStaticAsset(enSample, assetsDir, 'en', false, true), true);
+  assert.equal(shouldCopyStaticAsset(enSample, assetsDir, 'ja', false, true), false);
 });
 
 test('every mandatory and optional voice entry carries strictly ordered, bounded timed transcripts and spatial filter presets', () => {

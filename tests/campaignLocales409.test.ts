@@ -556,12 +556,12 @@ test('#409 Check 3a: locale voice packaging filter (MALFUTURE_BUNDLE_LOCALE) and
 
       // 1. Slim Tauri desktop filter (shouldCopyStaticAsset) keeps ONLY target locale campaign voices and prunes others
       const targetVoicePath = join(assetsDir, `sfx/voices/${loc}/campaign/${sampleEntry.stem}.mp3`);
-      assert.equal(shouldCopyStaticAsset(targetVoicePath, assetsDir, loc), true);
-      assert.equal(shouldCopyStaticAsset(targetVoicePath, assetsDir, null), true);
+      assert.equal(shouldCopyStaticAsset(targetVoicePath, assetsDir, loc, false, true), true);
+      assert.equal(shouldCopyStaticAsset(targetVoicePath, assetsDir, null, false, true), true);
       for (const other of SUPPORTED_LOCALES) {
         if (other === loc) continue;
         const otherVoicePath = join(assetsDir, `sfx/voices/${other}/campaign/${sampleEntry.stem}.mp3`);
-        assert.equal(shouldCopyStaticAsset(otherVoicePath, assetsDir, loc), false);
+        assert.equal(shouldCopyStaticAsset(otherVoicePath, assetsDir, loc, false, true), false);
       }
 
       // 2. resolveCampaignVoiceLocaleAsset handles all 8 locales cleanly
@@ -592,7 +592,7 @@ test('#409 Check 3a: locale voice packaging filter (MALFUTURE_BUNDLE_LOCALE) and
         catalog: cat,
         bundledLocale: loc,
         hasAssetPath: (relPath) =>
-          existsSync(join(ROOT, relPath)) && shouldCopyStaticAsset(join(ROOT, relPath), assetsDir, loc),
+          existsSync(join(ROOT, relPath)) && shouldCopyStaticAsset(join(ROOT, relPath), assetsDir, loc, false, true),
       });
       assert.equal(slimPlayback.ok, true);
       assert.equal(slimPlayback.objectiveBlocked, false);
