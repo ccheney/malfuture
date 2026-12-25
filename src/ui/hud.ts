@@ -1992,8 +1992,6 @@ export interface PerfGovernorState {
   particleScale?: number;
   maxPointLights?: number;
   allowRtGi?: boolean;
-  label?: string;
-  tooltip?: string;
 }
 
 export interface HudMusicTrack {
@@ -2576,8 +2574,13 @@ export function getEntityIconHtml(
   return (id && EMBLEM_SVGS[id]) || '';
 }
 
+/** Names the level only. Frame times do not tell why the game was slow, so no cause such as heat. */
+function autoTuneLabel(level: number): string {
+  return t('uiHud.perf.autoTune', { level }, `AUTO-TUNE · L${level}`);
+}
+
 /**
- * Updates the compact `#hud-perf-pill` thermal/performance governor indicator.
+ * Updates the compact `#hud-perf-pill` performance governor indicator.
  * Hidden when `level === 0` or governor is disabled; displays amber (`data-level="1"`)
  * or crimson (`data-level="2"`) pill with an accessible tooltip otherwise.
  */
@@ -2606,17 +2609,15 @@ export function updatePerfGovernorPill(
   if (!enabled || level === 0) {
     if (!el.hidden) el.hidden = true;
     el.setAttribute('aria-hidden', 'true');
-    el.dataset.tooltip =
-      state?.tooltip ||
-      t('uiHud.perf.nominalTooltip', undefined, 'System load nominal — full graphics settings active.');
+    el.dataset.tooltip = t(
+      'uiHud.perf.nominalTooltip',
+      undefined,
+      'System load nominal — full graphics settings active.'
+    );
     return el;
   }
 
-  const label =
-    state?.label ||
-    (level >= 2
-      ? t('uiHud.perf.thermalRelief', undefined, 'THERMAL RELIEF · L2')
-      : t('uiHud.perf.autoTune', undefined, 'AUTO-TUNE · L1'));
+  const label = autoTuneLabel(reliefLevel);
   const adjustments: string[] = [];
   if (typeof state?.dprScale === 'number' && state.dprScale < 1) {
     adjustments.push(`DPR ×${state.dprScale.toFixed(2)}`);
@@ -2633,12 +2634,11 @@ export function updatePerfGovernorPill(
   const scaledItems = adjustments.length
     ? adjustments.join(', ')
     : t('uiHud.perf.effectsFallback', undefined, 'effects');
-  const fallbackTip = t(
+  const tooltip = t(
     'uiHud.perf.highLoadTooltip',
-    { pressure, items: scaledItems },
-    `High system load (${pressure}) — temporarily scaled back ${scaledItems} to keep FPS smooth. Restores automatically when load drops.`
+    { items: scaledItems },
+    `Low frame rate — temporarily reduced: ${scaledItems}. Full quality returns when the frame rate recovers.`
   );
-  const tooltip = state?.tooltip || fallbackTip;
 
   if (el.hidden) el.hidden = false;
   el.removeAttribute('aria-hidden');
@@ -3374,7 +3374,7 @@ export class HUDController {
       dot.setAttribute('aria-hidden', 'true');
       const lbl = document.createElement('span');
       lbl.className = 'perf-pill-label';
-      lbl.textContent = t('uiHud.perf.autoTune', undefined, 'AUTO-TUNE · L1');
+      lbl.textContent = autoTuneLabel(1);
       pill.append(dot, lbl);
       strip.appendChild(pill);
     }
@@ -4289,7 +4289,7 @@ export class HUDController {
       }
     }
 
-    // 3. Thermal / Performance Governor pill (`#hud-perf-pill`) tooltip via `#hud-tooltip-popover`
+    // 3. Performance Governor pill (`#hud-perf-pill`) tooltip via `#hud-tooltip-popover`
     if (this.perfPillEl && this.hudTooltipPopover) {
       attachFallbackTooltip(
         this.perfPillEl,
@@ -4300,11 +4300,9 @@ export class HUDController {
             t('uiHud.perf.nominalTooltip', undefined, 'System load nominal — full graphics settings active.');
           const lvl = Number(trigger.dataset.level || 0);
           const title =
-            lvl >= 2
-              ? t('uiHud.perf.thermalRelief', undefined, 'THERMAL RELIEF · L2')
-              : lvl === 1
-                ? t('uiHud.perf.autoTune', undefined, 'AUTO-TUNE · L1')
-                : t('uiHud.perf.governorTitle', undefined, 'PERFORMANCE GOVERNOR');
+            lvl > 0
+              ? autoTuneLabel(Number(document.body.dataset.perfLevel || lvl))
+              : t('uiHud.perf.governorTitle', undefined, 'PERFORMANCE GOVERNOR');
           this._renderSimpleTooltip(popover, title, tip, lvl >= 2 ? 'crit' : lvl === 1 ? 'warn' : 'info');
         },
         { placement: 'bottom', gap: 8 }

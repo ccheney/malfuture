@@ -1716,7 +1716,6 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
   assert.equal(gov.getReliefState().level, 0);
   play(26, 1);
   assert.equal(gov.getReliefState().level, 1);
-  assert.equal(gov.getReliefState().label, PERF_RELIEF_LEVELS[1].label);
   assert.equal(gov.getReliefState().dprCap, 1.25);
   assert.equal(gov.getReliefState().maxParticles, 500);
 
