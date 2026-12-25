@@ -136,7 +136,7 @@ export const postProcessMethods = {
     gl.disable(gl.BLEND);
     gl.bindVertexArray(this.quad.vao);
 
-    // Pass 1: Half-res Screen-Space Ray-Traced Neon GI & Reflections -> rt.fboA
+    // Pass 1: Reduced-size Screen-Space Ray-Traced Neon GI & Reflections -> rt.fboA
     const giU = giProg._uniforms;
     gl.useProgram(giProg);
     const giUboOk = Boolean(giProg._hasCommonLightingUbo && camera && this._syncCommonLightingUbo?.(camera, time));
@@ -170,7 +170,8 @@ export const postProcessMethods = {
       gl.uniformMatrix4fv(giU.uInvViewProj, false, camera.invViewProj);
     }
     if (giU.uHasHeightField) gl.uniform1f(giU.uHasHeightField, hasHeightField ? 1.0 : 0.0);
-    if (giU.uResolution) gl.uniform2f(giU.uResolution, rt.width, rt.height);
+    // Rays are measured in half-canvas pixels, whatever size the target has, so the glow keeps its width.
+    if (giU.uResolution) gl.uniform2f(giU.uResolution, gb.width / 2, gb.height / 2);
     if (!giUboOk) {
       if (giU.uCameraPos && camera?.eye) {
         gl.uniform3fv(giU.uCameraPos, camera.eye);
