@@ -1483,8 +1483,8 @@ interface LobbyCardJob {
   baseColors: string[];
 }
 
-/** How long new cards wait for the graphs the build made before the page starts making its own. */
-const PRESET_CARDS_WAIT_MS = 1000;
+/** How long after it asked for the graphs the build made the page starts making its own. */
+const PRESET_CARDS_WAIT_MS = 400;
 
 interface PreviewProcOpts {
   players: number;
@@ -4530,14 +4530,16 @@ export class DialogsController {
       draw(cached);
       return;
     }
-    scheduleLobbyIdle(() => {
-      if (canvas.isConnected === false) return;
-      try {
-        draw(this._buildCardGraph(mapId, meta.theme));
-      } catch {
-        // Ignore thumbnail generation failures in headless test environments
-      }
-    });
+    void this.loadPresetCards().then(() =>
+      scheduleLobbyIdle(() => {
+        if (canvas.isConnected === false) return;
+        try {
+          draw(this._buildCardGraph(mapId, meta.theme));
+        } catch {
+          // Ignore thumbnail generation failures in headless test environments
+        }
+      })
+    );
   }
 
   _syncContinueSlot(): void {
@@ -5972,8 +5974,13 @@ export class DialogsController {
     }
   }
 
-  /** Get the graphs the build made, and draw the waiting cards that have one, however late they come. */
-  _loadPresetCards(): Promise<void> {
+  /** Get the graphs the build made, once. Resolves when they are here, or when a card should not wait any longer. */
+  loadPresetCards(): Promise<void> {
+    return (this._presetCardsLoading ??= this._fetchPresetCards());
+  }
+
+  /** Draws the waiting cards that have a graph when it arrives, however late that is. */
+  _fetchPresetCards(): Promise<void> {
     const load = keepTrying(() => import('./presetCardGraphs.js'))
       .then(({ presetCardGraphs }) => {
         this._presetCards = presetCardGraphs;
@@ -5990,8 +5997,7 @@ export class DialogsController {
   /** Draw queued cards one per idle callback, so opening a tab never generates every map at once. */
   _pumpCardQueue(): void {
     if (this._cardQueue.length === 0) return;
-    this._presetCardsLoading ??= this._loadPresetCards();
-    void this._presetCardsLoading.then(() => this._drawNextCard());
+    void this.loadPresetCards().then(() => this._drawNextCard());
   }
 
   _drawNextCard(): void {

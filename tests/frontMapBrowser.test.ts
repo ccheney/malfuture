@@ -1,6 +1,7 @@
 import { describe, test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {
+  MAPS,
   MAP_CATALOG,
   PROCEDURAL_OPTIONS,
   SIEGE_MAP_BY_ID,
@@ -170,6 +171,14 @@ const pendingCards = (dialogs: DialogsController) => dialogs._cardQueue.map((job
 
 /** Opens the map browser with this answer to its download of the card graphs, on a clock that stands still. */
 async function openBrowserWith(download: () => Promise<CardGraphs>) {
+  const { dom, close } = await answerDownloadWith(download);
+  const dialogs = new DialogsController();
+  dialogs.openSkirmish({ view: 'setup' });
+  dom.get('btn-change-map').click();
+  return { dialogs, all: pendingCards(dialogs).length, close };
+}
+
+async function answerDownloadWith(download: () => Promise<CardGraphs>) {
   // An earlier test's download may still be on its way. It must not answer this one.
   await import('../src/ui/presetCardGraphs.js');
   vi.doMock(CARD_GRAPHS, download);
@@ -180,25 +189,36 @@ async function openBrowserWith(download: () => Promise<CardGraphs>) {
     vi.doUnmock(CARD_GRAPHS);
     dom.restore();
   };
-  const dialogs = new DialogsController();
-  dialogs.openSkirmish({ view: 'setup' });
-  dom.get('btn-change-map').click();
-  return { dialogs, all: pendingCards(dialogs).length, close };
+  return { dom, close };
+}
+
+const recordCalls = (said: string[]): ProxyHandler<object> => ({
+  get:
+    (_, name) =>
+    (...args: unknown[]) =>
+      void said.push(`${String(name)}(${JSON.stringify(args)})`),
+  set: (_, name, value) => said.push(`${String(name)}=${value}`) > 0,
+});
+
+/** Asks for the small lobby picture of a map. `said` fills up when it is drawn, `made` when the page made its graph. */
+function smallMap(dialogs: DialogsController, mapId: string) {
+  const made: string[] = [];
+  const make = dialogs._buildCardGraph;
+  dialogs._buildCardGraph = function (...card) {
+    if (!this._peekCardGraph(...card)) made.push(card[0]);
+    return make.apply(this, card);
+  };
+  const said: string[] = [];
+  const getContext = () => new Proxy({}, recordCalls(said));
+  const canvas = { width: 136, height: 136, isConnected: true, getContext } as unknown as HTMLCanvasElement;
+  dialogs._renderFrontThumbnail(mapId, canvas);
+  return { said, made };
 }
 
 /** Everything a drawing asks of its canvas, in order. */
 function drawnBy(draw: (ctx: CanvasRenderingContext2D) => void): string[] {
   const said: string[] = [];
-  const ctx = new Proxy(
-    {},
-    {
-      get:
-        (_, name) =>
-        (...args: unknown[]) =>
-          void said.push(`${String(name)}(${JSON.stringify(args)})`),
-      set: (_, name, value) => said.push(`${String(name)}=${value}`) > 0,
-    }
-  );
+  const ctx = new Proxy({}, recordCalls(said));
   draw(ctx as CanvasRenderingContext2D);
   return said;
 }
@@ -624,8 +644,18 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
         assert.deepEqual(pendingCards(dialogs), []);
       }
       assert.deepEqual(madeByPage, []);
-      // Nothing is missing, and nothing is downloaded that no card shows.
-      assert.deepEqual([...shown.keys()].sort(), Object.keys(presetCardGraphs).sort());
+      // Nothing is missing, and nothing is downloaded that neither a card nor a small lobby map shows.
+      const keys = new Set(shown.keys());
+      for (const count of [1, 2, 3, 4, 5, 6]) {
+        const lobby = {
+          _getActivePlayerCount: () => count,
+          _resolveMultiCountMapMeta: dialogs._resolveMultiCountMapMeta,
+        };
+        for (const id of Object.keys(MAPS)) {
+          if (id !== 'procedural') keys.add(lobby._resolveMultiCountMapMeta(id).graphKey);
+        }
+      }
+      assert.deepEqual([...keys].sort(), Object.keys(presetCardGraphs).sort());
       for (const { id } of MAP_CATALOG) {
         if (id !== 'procedural') assert.ok(shown.has(id) || getSelectableMapPlayerCounts(id), id);
       }
@@ -648,7 +678,7 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
         return make.apply(this, card);
       };
       assert.ok(all > 20);
-      await vi.advanceTimersByTimeAsync(900);
+      await vi.advanceTimersByTimeAsync(300);
       assert.equal(pendingCards(dialogs).length, all, 'a short wait first');
       await vi.advanceTimersByTimeAsync(100 + 16);
       assert.equal(pendingCards(dialogs).length, all - 1);
@@ -674,7 +704,39 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
     }
   });
 
-  test('only a player who opens the map browser downloads the card graphs', () => {
+  test('a small lobby map is drawn from the build, and the page makes the same one if the download fails or is late', async () => {
+    const built = await builtCardGraphs();
+    const late = Promise.withResolvers<CardGraphs>();
+    const pictures: string[][] = [];
+    for (const [download, waitMs, madeByPage] of [
+      [() => Promise.resolve(built), 0, []],
+      [() => Promise.reject(new Error('offline')), 0, ['triad_foundry']],
+      [() => late.promise, 400, ['triad_foundry']],
+    ] as Array<[() => Promise<CardGraphs>, number, string[]]>) {
+      const { close } = await answerDownloadWith(download);
+      try {
+        // A whole map that is at hand draws its own card, so there must be none.
+        for (const filler of ['a', 'b', 'c', 'd']) keepMap(filler, {} as never);
+        const dialogs = new DialogsController();
+        const { said, made } = smallMap(dialogs, 'triad_foundry');
+        if (waitMs) {
+          await vi.advanceTimersByTimeAsync(waitMs - 100);
+          assert.deepEqual(made, [], 'a short wait first');
+          await vi.advanceTimersByTimeAsync(100);
+        } else await dialogs.loadPresetCards();
+        await vi.advanceTimersByTimeAsync(16);
+        assert.deepEqual(made, madeByPage);
+        assert.ok(said.length > 100);
+        pictures.push(said);
+      } finally {
+        close();
+      }
+    }
+    assert.deepEqual(pictures[1], pictures[0]);
+    assert.deepEqual(pictures[2], pictures[0]);
+  });
+
+  test('the page downloads the card graphs with the lobby, not with the game', () => {
     const sources = import.meta.glob<string>('../src/**/*.ts', { eager: true, query: '?raw', import: 'default' });
     const users = Object.entries(sources).filter(([, code]) => /['"][^'"]*\/presetCardGraphs\.js['"]/.test(code));
     assert.deepEqual(
@@ -682,5 +744,6 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
       ['../src/ui/dialogs.ts']
     );
     assert.doesNotMatch(users[0][1], /from '[^']*presetCardGraphs\.js'/);
+    assert.match(sources['../src/main.ts'], /lobbyStage\.raise\(\);\s+void dialogs\.loadPresetCards\(\);/);
   });
 });
