@@ -12,7 +12,7 @@
  */
 
 import { reserveButtonLabels } from './domUtils.js';
-import { resolveAssetUrl } from '../engine/assetUrl.js';
+import { forgetAssetVersions, resolveAssetUrl } from '../engine/assetUrl.js';
 import { t } from '../i18n/format.js';
 import {
   createTauriDesktopUpdater,
@@ -278,6 +278,7 @@ export class UpdateNoticeController {
       const data = (await resp.json()) as UpdateVersionPayload | null;
       if (!data || !isNewerBuildId(this._currentBuildId, data.buildId)) return false;
 
+      forgetAssetVersions();
       const remoteBuild = String(data.buildId).trim();
       const isNewBuild = this._availableBuildId !== remoteBuild;
       this._availableBuildId = remoteBuild;
