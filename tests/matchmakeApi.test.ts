@@ -178,6 +178,46 @@ test('Core matchmaker API parity: HTTP verbs, 503 unconfigured, listing order, q
   assert.equal(afterTtl.data.rooms.length, 0);
 });
 
+test('Only the plain room list may be kept by the CDN, for 3 seconds and never in the browser', async () => {
+  const noStore = 'no-store, no-cache, must-revalidate';
+  const handler = createMatchmakerHandler({ store: createMemoryStore() });
+  const cacheControl = async (opts: InvokeApiOptions, status = 200, target = handler) => {
+    const res = await invokeHandler(target, opts);
+    assert.equal(res.status, status, JSON.stringify(opts));
+    assert.equal(res.headers.getHeader('cdn-cache-control'), undefined);
+    assert.equal(res.headers.getHeader('vercel-cdn-cache-control'), undefined);
+    return res.headers.getHeader('cache-control');
+  };
+
+  assert.equal(await cacheControl({}), 'public, max-age=0, s-maxage=3', 'empty list');
+  const hosted = await invokeHandler(handler, { method: 'POST', body: { action: 'quickmatch' } });
+  assert.equal(hosted.data.mode, 'host');
+  assert.equal(hosted.headers.getHeader('cache-control'), noStore, 'the reply with the host secret');
+  assert.equal(await cacheControl({}), 'public, max-age=0, s-maxage=3', 'list with a room');
+
+  const uncached: InvokeApiOptions[] = [
+    { url: '/api/matchmake?pqc=1' },
+    { url: '/api/matchmake?sign=1' },
+    { url: '/api/matchmake?other=1' },
+    { query: { sign: '1' } },
+    { headers: { authorization: 'Bearer x' } },
+    { headers: { 'content-length': '2' }, rawStream: '{}' },
+    { method: 'POST', body: { action: 'list' } },
+    { method: 'POST', body: { action: 'quickmatch' } },
+    { method: 'POST', body: { action: 'pqc' } },
+  ];
+  for (const opts of uncached) assert.equal(await cacheControl(opts), noStore, JSON.stringify(opts));
+  assert.equal(await cacheControl({ method: 'POST', body: { action: 'nothing' } }, 400), noStore);
+  assert.equal(await cacheControl({ method: 'HEAD' }, 405), noStore);
+  assert.equal(await cacheControl({}, 503, createMatchmakerHandler({ store: null })), noStore);
+
+  const broken = createMemoryStore();
+  broken.listRooms = async () => {
+    throw new Error('Upstash HTTP 500');
+  };
+  assert.equal(await cacheControl({}, 500, createMatchmakerHandler({ store: broken })), noStore, 'store failure');
+});
+
 test('Upstash store executes expected Redis REST commands including NX nonce consumption', async () => {
   const calls: Array<{ url: string; body: unknown }> = [];
   const origFetch = globalThis.fetch;
