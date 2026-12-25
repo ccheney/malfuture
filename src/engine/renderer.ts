@@ -1286,6 +1286,8 @@ export class ComicRenderer {
     time: number,
     camBounds: CullBounds
   ): void {
+    // Also with live signs off, so that a lower quality setting still shrinks the texture.
+    this.signagePass?.corpAtlas?.update(this.perfRelief?.level ?? 0);
     if (
       !this.liveSignageEnabled ||
       !this.signageAtlas ||

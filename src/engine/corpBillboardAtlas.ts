@@ -21,7 +21,8 @@
  *   - Slots 65..67 : Quantum Tarot, Analog Front Resistance & Great Server Migration Cult
  *   - Slots 68..71 : Conway Life Glider, x86 ASM Crackme, Prime Regex Oracle & Textless Moiré Cipher
  *
- * Baked once as SVG assets decode (and on HiDPI DPR changes) with ZERO per-frame repaints.
+ * Baked once as SVG assets decode, then the tiles leave the canvas: Chrome repaints every attached
+ * tile whenever the canvas resolution changes. They return only when full quality needs another scale.
  */
 
 import { resolveAssetUrl } from './assetUrl.js';
@@ -36,6 +37,8 @@ import {
   fitsMaxTexForHtmlInCanvas,
   generateTextureMipmapsSafe,
   getAtlasMaxTextureSize,
+  getEffectiveAtlasDpr,
+  getRawDevicePixelRatio,
   uploadDrawableAtlasElements,
   uploadFallbackCanvasRects,
   type AtlasRect,
@@ -89,7 +92,8 @@ export interface CorpSlotDef {
 interface CorpTileRef {
   el: HTMLDivElement;
   img: HTMLImageElement;
-  loaded: boolean;
+  /** The artwork has loaded, or failed and left its text card for good. */
+  settled: boolean;
 }
 
 interface CorpDomBackend {
@@ -817,6 +821,9 @@ export function resolveCyclingCorpBillboard(signHash: number, timeSec: number): 
   return { slotIndex, transitionPulse };
 }
 
+/** Rounding the canvas to whole pixels moves its scale by a fraction of this. Quality steps move it far more. */
+const CORP_SCALE_TOLERANCE = 0.01;
+
 const CORP_ATLAS_STYLE_ID = 'world-corp-billboard-atlas-styles';
 
 function injectCorpAtlasStylesOnce(): void {
@@ -912,6 +919,8 @@ export class CorpBillboardAtlas {
   private _dom: CorpDomBackend | null;
   private _pendingDirtySlots: Set<number>;
   private _paintPending: boolean;
+  /** Canvas width, height, DPR and quality step at the last scale check. */
+  private _checkedCanvas: [number, number, number, number];
   private _fallbackCanvas: HTMLCanvasElement | OffscreenCanvas | null;
   private _fallbackCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
   private _fallbackSlots: readonly AtlasRect[];
@@ -937,6 +946,7 @@ export class CorpBillboardAtlas {
     this._dom = null;
     this._pendingDirtySlots = new Set<number>();
     this._paintPending = false;
+    this._checkedCanvas = [0, 0, 0, 0];
 
     this._fallbackCanvas = null;
     this._fallbackCtx = null;
@@ -1017,12 +1027,17 @@ export class CorpBillboardAtlas {
     img.alt = '';
     img.decoding = 'async';
 
-    const ref: CorpTileRef = { el, img, loaded: false };
+    const ref: CorpTileRef = { el, img, settled: false };
     img.addEventListener('load', () => {
       if (this._disposed || !this.useHtmlInCanvas) return;
-      ref.loaded = true;
+      ref.settled = true;
       el.className = 'cb-tile is-loaded';
       this._pendingDirtySlots.add(slotIdx);
+      this._attachTiles();
+    });
+    img.addEventListener('error', () => {
+      if (this._disposed || !this.useHtmlInCanvas) return;
+      ref.settled = true;
       this._requestDomPaint();
     });
     img.src = resolveAssetUrl(meta.url);
@@ -1033,10 +1048,38 @@ export class CorpBillboardAtlas {
     return ref;
   }
 
+  private _attachTiles(): void {
+    const root = this._dom?.root;
+    if (!root || !this.canvas) return;
+    if (!root.parentNode) {
+      CORP_SLOTS.forEach((_, idx) => this._pendingDirtySlots.add(idx));
+      this.canvas.appendChild(root);
+    }
+    this._requestDomPaint();
+  }
+
+  /**
+   * Call before each draw, after the canvas is sized. A finished texture keeps its scale through the
+   * governor's quality steps (`perfLevel` above 0), and is baked again only when full quality needs
+   * another scale (display or settings change) or the canvas has become finer than the texture.
+   */
+  update(perfLevel = 0): void {
+    const { canvas, _dom: dom, _checkedCanvas: checked } = this;
+    if (!canvas || !dom || dom.root.parentNode || this.gl.isContextLost?.()) return;
+    const dpr = getRawDevicePixelRatio();
+    if (checked[0] === canvas.width && checked[1] === canvas.height && checked[2] === dpr && checked[3] === perfLevel) {
+      return;
+    }
+    this._checkedCanvas = [canvas.width, canvas.height, dpr, perfLevel];
+    const change = (getEffectiveAtlasDpr(this.gl, this.width) * this.width) / this._texWidth - 1;
+    if (change > CORP_SCALE_TOLERANCE || (perfLevel === 0 && change < -CORP_SCALE_TOLERANCE)) this._attachTiles();
+  }
+
   private _handleDomPaint(ev?: Event & { changedElements?: unknown[] }): void {
     this._paintPending = false;
     const dom = this._dom;
-    if (this._disposed || !this.texture || !dom || this.gl.isContextLost?.()) return;
+    // Other atlases share this canvas and its paint events.
+    if (this._disposed || !this.texture || !dom?.root.parentNode || this.gl.isContextLost?.()) return;
     try {
       const resized = this._ensureTextureSize(true);
       this.lastUploadedSlots = uploadDrawableAtlasElements({
@@ -1053,6 +1096,8 @@ export class CorpBillboardAtlas {
         texWidth: this._texWidth,
         texHeight: this._texHeight,
       });
+      // The texture is complete, so stop Chrome repainting the tiles.
+      if (dom.tiles.every((tile) => tile.settled)) dom.root.parentNode.removeChild(dom.root);
     } catch {
       this._teardownDomBackend();
       this._initFallbackCanvas();
