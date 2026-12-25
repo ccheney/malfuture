@@ -65,7 +65,8 @@ import {
   type KeybindActionId,
   type KeybindMap,
 } from '../game/input.js';
-import { generateMap, resolveMapSeed, BIOME } from '../game/mapGen.js';
+import { generateMap, BIOME } from '../game/mapGen.js';
+import { keepMap, keptMap, lobbyMap, mapKey, type MapData, type MapRequest } from '../game/matchMap.js';
 import { MAP_SIZE } from '../engine/math.js';
 import {
   drawWorldGraphDiagram,
@@ -137,6 +138,7 @@ import {
 import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js';
+import { MapMaker } from './mapMaker.js';
 import { bindRovingGroup, focusFirstInteractive, syncRovingTabindex } from './frontKeyboard.js';
 import { bindSettingsTabs } from './settingsTabs.js';
 import { FrontViewHost, type FrontViewId } from './frontViewHost.js';
@@ -1472,22 +1474,6 @@ export interface DialogsControllerOptions {
   ) => void;
 }
 
-/** What the lobby draws of a map. The cache keeps no more than this from a match's own map. */
-type GeneratedMapPreview = Pick<
-  ReturnType<typeof generateMap>,
-  | 'size'
-  | 'biomes'
-  | 'heights'
-  | 'moisture'
-  | 'initialCrystals'
-  | 'salvageNodes'
-  | 'spawns'
-  | 'worldGraph'
-  | 'mapTheme'
-  | 'proceduralConfig'
-  | 'breachPortals'
->;
-
 /** What a lobby card draws: places, links and bases only, never the generated map itself. */
 interface LobbyCardGraph {
   data: WorldGraphDiagramData;
@@ -1504,16 +1490,13 @@ interface LobbyCardJob {
   baseColors: string[];
 }
 
-/** Whole generated maps kept for the large lobby preview (typed arrays included); oldest dropped first. */
-const PREVIEW_MAP_CACHE_LIMIT = 4;
-
-function cachePreviewMap(cache: Map<string, GeneratedMapPreview>, key: string, previewMap: GeneratedMapPreview): void {
-  while (cache.size >= PREVIEW_MAP_CACHE_LIMIT) {
-    const oldest = cache.keys().next().value;
-    if (oldest === undefined) break;
-    cache.delete(oldest);
-  }
-  cache.set(key, previewMap);
+interface PreviewProcOpts {
+  players: number;
+  theme: string;
+  resources: string;
+  urbanDensity: string;
+  waterLevel: string;
+  seed: number;
 }
 
 const scheduleLobbyIdle = (cb: () => void): number => {
@@ -2186,8 +2169,10 @@ export class DialogsController {
   _capturingKeybindAction: KeybindActionId | null;
   _onKeybindCaptureKeyDown: ((e: KeyboardEvent) => void) | null;
   _previewCacheKey: string | null;
-  _previewMap: GeneratedMapPreview | null;
-  _previewMapCache: Map<string, GeneratedMapPreview>;
+  _previewMap: MapData | null;
+  _mapMaker?: MapMaker;
+  /** Canvases that still show an older map, and how to draw each once a map arrives. */
+  _previewWaiting: Map<HTMLCanvasElement, () => void>;
   _cardGraphCache: Map<string, LobbyCardGraph>;
   _cardQueue: LobbyCardJob[];
   _cardIdleHandle: number | null;
@@ -2638,7 +2623,12 @@ export class DialogsController {
     this._onKeybindCaptureKeyDown = null;
     this._previewCacheKey = null;
     this._previewMap = null;
-    this._previewMapCache = new Map();
+    this._previewWaiting = new Map();
+    this._mapMaker = new MapMaker((made) => {
+      if (made) keepMap(made.key, made.data);
+      // Drawing takes a canvas off the list, or puts it back when its map is still to come.
+      for (const draw of [...this._previewWaiting.values()]) draw();
+    });
     this._cardGraphCache = new Map();
     this._cardQueue = [];
     this._cardIdleHandle = null;
@@ -5930,94 +5920,16 @@ export class DialogsController {
     players: number | undefined;
     siegeSplit: MonolithSiegeSplit | undefined;
     graphKey: string;
-    previewKey: string;
   } {
     return resolveMultiCountMapMeta(this, mapId, playersOverride);
   }
 
-  _getCachedPreviewMap(
-    mapId: string,
-    procOpts?: {
-      players: number;
-      theme: string;
-      resources: string;
-      urbanDensity: string;
-      waterLevel: string;
-      seed: number;
-    },
-    playersOverride?: number
-  ): GeneratedMapPreview {
-    const isProc = mapId === 'procedural' && Boolean(procOpts);
-    const {
-      players: multiCountPlayers,
-      siegeSplit,
-      previewKey,
-    } = resolveMultiCountMapMeta(this, mapId, playersOverride);
-    const cacheKey =
-      isProc && procOpts
-        ? `proc:${procOpts.players}:${procOpts.theme}:${procOpts.resources}:${procOpts.urbanDensity}:${procOpts.waterLevel}:${procOpts.seed}`
-        : previewKey;
-    const hit = this._previewMapCache.get(cacheKey);
-    if (hit) {
-      this._previewMapCache.delete(cacheKey);
-      this._previewMapCache.set(cacheKey, hit);
-      return hit;
-    }
-
-    const previewMap =
-      isProc && procOpts
-        ? generateMap('procedural', procOpts.seed, {
-            players: procOpts.players,
-            theme: procOpts.theme,
-            resources: procOpts.resources,
-            urbanDensity: procOpts.urbanDensity,
-            waterLevel: procOpts.waterLevel,
-            seed: procOpts.seed,
-            previewOnly: true,
-          })
-        : generateMap(
-            mapId,
-            undefined,
-            multiCountPlayers
-              ? { previewOnly: true, players: multiCountPlayers, ...(siegeSplit ? { siegeSplit } : {}) }
-              : { previewOnly: true }
-          );
-
-    cachePreviewMap(this._previewMapCache, cacheKey, previewMap);
-    return previewMap;
-  }
-
-  /**
-   * Use a match's map as the lobby preview, so the same map is not generated twice.
-   * The two are the same only for a preset made with its own seed and player count.
-   * The match goes on changing its ground, so that is copied.
-   */
-  adoptPreviewMap(map: ReturnType<typeof generateMap>, players = MAPS[map.id]?.players): void {
-    const { isMulti, previewKey } = resolveMultiCountMapMeta(this, map.id);
-    if (isMulti || map.id === 'procedural') return;
-    if (map.seed !== resolveMapSeed(map.id) || players !== MAPS[map.id]?.players) return;
-    if (this._previewMapCache.has(previewKey)) return;
-    cachePreviewMap(this._previewMapCache, previewKey, {
-      size: map.size,
-      biomes: map.biomes.slice(),
-      heights: map.heights.slice(),
-      moisture: map.moisture.slice(),
-      initialCrystals: map.initialCrystals.map((crystal) => ({ ...crystal })),
-      salvageNodes: map.salvageNodes?.map((node) => ({ ...node })),
-      spawns: map.spawns,
-      worldGraph: map.worldGraph,
-      mapTheme: map.mapTheme,
-      proceduralConfig: map.proceduralConfig,
-      breachPortals: map.breachPortals,
-    });
-  }
-
   /** Card graph for a preset: from the cache, from a preview map already generated, or null if not built yet. */
   _peekCardGraph(mapId: string, theme: string, playersOverride?: number): LobbyCardGraph | null {
-    const { graphKey, previewKey } = resolveMultiCountMapMeta(this, mapId, playersOverride);
+    const { graphKey } = resolveMultiCountMapMeta(this, mapId, playersOverride);
     const hit = this._cardGraphCache.get(graphKey);
     if (hit) return hit;
-    const previewMap = this._previewMapCache.get(previewKey);
+    const previewMap = keptMap(mapKey(...previewRequest(this, mapId, undefined, playersOverride)));
     if (!previewMap) return null;
     const graph: LobbyCardGraph = {
       data: extractWorldGraphDiagramData(previewMap),
@@ -7031,7 +6943,7 @@ export class DialogsController {
     }, delayMs);
   }
 
-  _bakePreviewTerrain(map: GeneratedMapPreview | null, theme: string): void {
+  _bakePreviewTerrain(map: MapData | null, theme: string): void {
     if (!this._previewOffscreen) {
       this._previewOffscreen = document.createElement('canvas');
       this._previewOffscreen.width = MAP_SIZE;
@@ -7209,7 +7121,7 @@ export class DialogsController {
       normalizeMonolithSlotRoles(activeSlots, playerCount);
     }
 
-    // Draw fast previewOnly map onto #lobby-map-preview
+    // Draw the map onto #lobby-map-preview
     const canvas = this.lobbyPreviewCanvas;
     if (!canvas || !drawCanvas) return;
     const previewMap = this._renderMapPreviewCanvas(canvas);
@@ -7218,9 +7130,10 @@ export class DialogsController {
     }
   }
 
-  _renderMapPreviewCanvas(canvas: HTMLCanvasElement, mapIdOverride?: string): GeneratedMapPreview | null {
+  _renderMapPreviewCanvas(canvas: HTMLCanvasElement, mapIdOverride?: string): MapData | null {
     const ctx = canvas.getContext('2d');
     if (!ctx) return null;
+    this._previewWaiting?.delete(canvas);
 
     const isProc = !mapIdOverride && (this.lobbyState.procedural.enabled || this.lobbyState.mapId === 'procedural');
     const isSiege = this._isSiegeMode();
@@ -7264,30 +7177,22 @@ export class DialogsController {
 
     const W = canvas.width;
     const H = canvas.height;
-    const siegeSplit =
-      isMonolith && SIEGE_MAP_BY_ID[mapMeta.id] ? deriveMonolithSiegeSplit(activeSlots, playerCount) : undefined;
-    const cacheKey = isProc
-      ? `proc:${playerCount}:${theme}:${resources}:${urbanDensity}:${waterLevel}:${seed}`
-      : SURVIVAL_MAP_BY_ID[mapMeta.id] ||
-          GAUNTLET_MAP_BY_ID[mapMeta.id] ||
-          Boolean(getSelectableMapPlayerCounts(mapMeta))
-        ? `map:${mapMeta.id}:${playerCount}${siegeSplit ? `:${siegeSplit}` : ''}`
-        : `map:${mapMeta.id}`;
+    const request = isProc
+      ? previewRequest(this, 'procedural', { players: playerCount, theme, resources, urbanDensity, waterLevel, seed })
+      : previewRequest(this, mapMeta.id, undefined, playerCount);
+    const key = mapKey(...request);
 
-    if (this._previewCacheKey !== cacheKey || !this._previewMap) {
-      const previewMap = isProc
-        ? this._getCachedPreviewMap('procedural', {
-            players: playerCount,
-            theme,
-            resources,
-            urbanDensity,
-            waterLevel,
-            seed,
-          })
-        : this._getCachedPreviewMap(mapMeta.id, undefined, playerCount);
-      this._previewMap = previewMap;
-      this._previewCacheKey = cacheKey;
-      this._bakePreviewTerrain(previewMap, theme);
+    if (this._previewCacheKey !== key || !this._previewMap) {
+      if (!keptMap(key) && this._mapMaker?.ask(request)) {
+        // The old picture stays up until the worker has made the new map.
+        this._previewWaiting.set(canvas, () =>
+          mapIdOverride ? this._renderMapPreviewCanvas(canvas, mapIdOverride) : this._renderMapPreview()
+        );
+        return null;
+      }
+      this._previewMap = lobbyMap(...request);
+      this._previewCacheKey = key;
+      this._bakePreviewTerrain(this._previewMap, theme);
     }
 
     const previewMap = this._previewMap;
@@ -10458,6 +10363,18 @@ function applyLobbyProceduralPatch(
   }
 }
 
+/** The map to draw for a choice in the lobby. It is the one a match started with that choice asks for. */
+function previewRequest(
+  self: Parameters<typeof resolveMultiCountMapMeta>[0],
+  mapId: string,
+  procOpts?: PreviewProcOpts,
+  playersOverride?: number
+): MapRequest {
+  if (mapId === 'procedural' && procOpts) return [mapId, procOpts.seed, procOpts];
+  const { players, siegeSplit } = resolveMultiCountMapMeta(self, mapId, playersOverride);
+  return [mapId, undefined, players ? { players, siegeSplit } : null];
+}
+
 function resolveMultiCountMapMeta(
   self: {
     _getActivePlayerCount?: () => number;
@@ -10471,7 +10388,6 @@ function resolveMultiCountMapMeta(
   players: number | undefined;
   siegeSplit: MonolithSiegeSplit | undefined;
   graphKey: string;
-  previewKey: string;
 } {
   const isSurvival = Boolean(SURVIVAL_MAP_BY_ID[mapId]);
   const isNomad = Boolean(NOMAD_MAP_BY_ID[mapId]);
@@ -10498,8 +10414,7 @@ function resolveMultiCountMapMeta(
       : undefined;
   const isMulti = isSurvival || isNomad || isSiegeMap || isGauntletMap || isGenericMulti;
   const graphKey = isMulti && players ? `${mapId}:${players}${siegeSplit ? `:${siegeSplit}` : ''}` : mapId;
-  const previewKey = `map:${graphKey}`;
-  return { isMulti, players, siegeSplit, graphKey, previewKey };
+  return { isMulti, players, siegeSplit, graphKey };
 }
 
 function createRosterRowShell(

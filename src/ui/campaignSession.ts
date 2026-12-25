@@ -170,6 +170,8 @@ export interface CampaignSessionHost {
   readonly setHorizonState?: (state: FractureHorizonState) => void;
   readonly getAudioSettings?: () => CampaignAudioVolumes;
   readonly startPentadSkirmish?: (command: CampaignCommandId, difficulty: CampaignDifficultyId) => void;
+  /** Fetches the models only campaign maps use. A match must not start without them. */
+  readonly loadCampaignModels?: () => Promise<void>;
   readonly startCampaignMatch: (payload: CampaignMatchLaunchPayload) => CampaignLiveSimHandle | null;
   readonly getSim: () => CampaignLiveSimHandle | null;
   readonly getControls?: () => CampaignControls;
@@ -1121,8 +1123,19 @@ export function createCampaignSessionController(host: CampaignSessionHost): Camp
     host.setSkirmishMusicSuppressed?.(true);
 
     await pendingWrite;
-    const store = await loadStoreSafe();
+    const [store, modelsReady] = await Promise.all([
+      loadStoreSafe(),
+      Promise.resolve(host.loadCampaignModels?.()).then(
+        () => true,
+        () => false
+      ),
+    ]);
     if (seq !== launchSeq) return;
+    if (!modelsReady) {
+      teardown();
+      await host.openCampaignDesk(request.commandId);
+      return;
+    }
 
     const commandProfile = store.commands[request.commandId];
     if (request.mode === 'pentad_skirmish') {

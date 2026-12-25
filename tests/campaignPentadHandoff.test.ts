@@ -124,3 +124,46 @@ it('records the actual freight choice and Legend before giving control to a new 
     harness.restore();
   }
 });
+
+it('waits for the campaign models before starting a match, and returns to the desk without them', async () => {
+  const harness = installFrontHarness({ bodyQuery: true });
+  const storage = new StorageManager({ useWorker: false, indexedDB: null, localStorage: null });
+  const store = createFreshCampaignProfileStore();
+  const { launch } = buildCampaignMenuViewModel(store, { selectedCommandId: 'ironbloom' }).selectedCommand
+    .primaryAction;
+  const fetched = Promise.withResolvers<void>();
+  const loadCampaignModels = vi.fn(() => fetched.promise);
+  const startCampaignMatch = vi.fn(() => null);
+  const openCampaignDesk = vi.fn();
+  const closeFrontMenu = vi.fn();
+  const session = createCampaignSessionController({
+    storageManager: storage,
+    closeFrontMenu,
+    openCampaignDesk,
+    setPaused: vi.fn(),
+    getSim: () => null,
+    loadCampaignModels,
+    startCampaignMatch,
+  });
+  try {
+    const started = session.launch({ ...launch, difficulty: 'hard' });
+    await vi.waitFor(() => expect(loadCampaignModels).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(startCampaignMatch).not.toHaveBeenCalled();
+    fetched.resolve();
+    await started;
+    expect(startCampaignMatch).toHaveBeenCalledOnce();
+    expect(openCampaignDesk).not.toHaveBeenCalled();
+
+    closeFrontMenu.mockClear();
+    loadCampaignModels.mockRejectedValueOnce(new Error('offline'));
+    await session.launch({ ...launch, difficulty: 'hard' });
+    expect(startCampaignMatch).toHaveBeenCalledOnce();
+    expect(closeFrontMenu).not.toHaveBeenCalled();
+    expect(openCampaignDesk).toHaveBeenCalledExactlyOnceWith('ironbloom');
+    expect(session.isActive()).toBe(false);
+  } finally {
+    session.teardown();
+    harness.restore();
+  }
+});

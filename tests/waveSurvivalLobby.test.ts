@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vite-plus/test';
 import { SIEGE_PROTOCOL_CONFIG, SURVIVAL_MAPS, getMapsForMode } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
+import { keepMap, keptMap } from '../src/game/matchMap.js';
 import { Simulation, type SimulationOptions } from '../src/game/simulation.js';
 import type { SiegeConfig } from '../src/game/types.js';
 import { BootSplashController } from '../src/ui/bootSplash.js';
@@ -122,12 +123,12 @@ describe('Issue #186: Siege Protocol lobby, co-op roster & survival map cards', 
       expect(dom.get('tab-map-6p').hidden).toBe(true);
       expect(dom.get('tab-map-procedural').hidden).toBe(false);
 
-      // Check _buildCardGraph uses graphOnly caching without populating _previewMapCache (#227)
-      ctrl._previewMapCache.clear();
+      // Check _buildCardGraph uses graphOnly caching without keeping whole maps (#227)
+      for (const filler of ['a', 'b', 'c', 'd']) keepMap(filler, {} as never);
       const graph = ctrl._buildCardGraph('bastion_caldera', 'volcanic');
       expect(graph).toBeTruthy();
       expect(graph?.data.breachPortals?.length).toBeGreaterThanOrEqual(3);
-      expect(ctrl._previewMapCache.size).toBe(0);
+      for (const filler of ['a', 'b', 'c', 'd']) expect(keptMap(filler)).toBeTruthy();
 
       // Unchecking Include Skirmish Maps returns to Survival tab cleanly
       ctrl._selectMapCategory('2');

@@ -219,6 +219,9 @@ export class BootSplashController {
   private _dismissing: boolean;
   private _readyToStart: boolean;
   private _startResolver: (() => void) | null;
+  /** Settles as the start button appears, or the splash goes without one. */
+  readonly offered: Promise<void>;
+  private _offer: () => void = () => {};
   private _lastStageLabel: string;
   private _tipIndex: number;
   private _embers: EmberParticle[];
@@ -303,8 +306,10 @@ export class BootSplashController {
     this._matchAccentColor = '#2cf6ff';
     this._activeMapTheme = null;
     this._eventsBound = false;
+    this.offered = new Promise((resolve) => (this._offer = resolve));
 
-    this._startedAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    // The page has shown the splash since its first paint, long before this script ran.
+    this._startedAt = performance.getEntriesByName('first-contentful-paint')[0]?.startTime ?? performance.now();
     this._targetPct = 4;
     this._displayPct = 0;
     this._rafId = null;
@@ -1021,10 +1026,18 @@ export class BootSplashController {
     }
   }
 
+  /** How long until the splash has been up for its shortest time, which the start button waits for. */
+  get waitMs(): number {
+    return Math.max(0, this._startedAt + Math.min(this.minDisplayMs, 750) - performance.now());
+  }
+
+  /** Offers the start button and fades out once it is pressed, but not before `until`: what the splash still hides. */
   async complete({
     instant = false,
     waitForStart = true,
-  }: { instant?: boolean; waitForStart?: boolean } = {}): Promise<void> {
+    until,
+  }: { instant?: boolean; waitForStart?: boolean; until?: Promise<void> } = {}): Promise<void> {
+    if (instant) await until;
     if (this._dismissed) return;
     this.setStage(100, t('uiFront.boot.stage.ready', undefined, 'SYSTEMS ONLINE — READY TO DEPLOY'));
 
@@ -1033,9 +1046,7 @@ export class BootSplashController {
       return;
     }
 
-    const elapsed = (typeof performance !== 'undefined' ? performance.now() : Date.now()) - this._startedAt;
-    const minWait = Math.min(this.minDisplayMs, 750);
-    const waitMs = Math.max(0, minWait - elapsed);
+    const { waitMs } = this;
     if (waitMs > 0) {
       await new Promise<void>((resolve) => {
         this._floorTimer = setTimeout(resolve, waitMs);
@@ -1043,6 +1054,7 @@ export class BootSplashController {
     }
     if (this._dismissed) return;
 
+    this._offer();
     if (waitForStart && this.startBtn) {
       this._readyToStart = true;
       if (this.startWrap) this.startWrap.hidden = false;
@@ -1053,8 +1065,9 @@ export class BootSplashController {
       await new Promise<void>((resolve) => {
         this._startResolver = resolve;
       });
-      if (this._dismissed) return;
     }
+    await until;
+    if (this._dismissed) return;
 
     this._dismissing = true;
     if (this.root) {
@@ -1084,6 +1097,7 @@ export class BootSplashController {
   destroy(): void {
     if (this._dismissed) return;
     this._dismissed = true;
+    this._offer();
     this._dismissing = false;
     this._readyToStart = false;
     this._eventsBound = false;

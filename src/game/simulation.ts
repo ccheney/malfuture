@@ -1776,7 +1776,7 @@ export class Simulation {
     }
     this.victoryReason = null;
     this.seed = resolveMapSeed(mapId, seed);
-    if (campaignScenario) {
+    if (!globalThis.__MALFUTURE_NO_CAMPAIGN__ && campaignScenario) {
       this.campaignRuntime = new CampaignScenarioEngine(campaignScenario, { seed: this.seed });
       this.campaignRuntime.applySuppressionToMutators(this.mutators);
     }
@@ -2827,7 +2827,7 @@ export class Simulation {
       this._checkLocalAlerts();
     }
 
-    if (this.campaignRuntime) {
+    if (!globalThis.__MALFUTURE_NO_CAMPAIGN__ && this.campaignRuntime) {
       stepCampaignMissionRuntime(this, stepDt);
       this.campaignRuntime.stepFromSimulation(this, stepDt, cinLocked);
     }

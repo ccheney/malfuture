@@ -391,15 +391,15 @@ export class StorageManager {
   }
 
   _terminateWorker(): void {
+    // As the page starts there is none. Making an error costs 40 ms there: the browser reads all of `main` for its lines.
+    if (!this._worker) return;
     this._rejectPending(new Error('Storage worker terminated'));
-    if (this._worker) {
-      try {
-        this._worker.terminate();
-      } catch {
-        // Ignore termination failures
-      }
-      this._worker = null;
+    try {
+      this._worker.terminate();
+    } catch {
+      // Ignore termination failures
     }
+    this._worker = null;
   }
 
   _rejectPending(err: unknown): void {

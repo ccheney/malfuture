@@ -3227,7 +3227,8 @@ test('Observer gate: replay playback and spectator hosts refuse every local comm
   assert.match(entry(/const runPlayerCommand = \(/), /isObserving\(\)/);
   assert.match(entry(/const handleVoiceCommand = \(/), /isObserving\(\)/);
   assert.match(entry(/onIssueMove: \(/), /isObserving\(\)/);
-  assert.match(entry(/webMcp = new WebMcpBridge\(/), /isObserving\(\)/);
+  assert.match(entry(/const webMcpOptions: WebMcpBridgeOptions = \{/), /isObserving\(\)/);
+  assert.match(entry(/webMcp = new WebMcpBridge\(/), /^webMcp = new WebMcpBridge\(\{ \.\.\.webMcpOptions,/);
   assert.doesNotMatch(mainSrc, /sim\.localTeam = idx|sim\.playerTeam = idx|sim\.fog = targetFog/);
 });
 

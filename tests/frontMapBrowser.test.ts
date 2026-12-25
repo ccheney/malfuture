@@ -11,8 +11,15 @@ import {
   mapMatchesPlayerFilter,
   stepModeMapPool,
 } from '../src/ui/frontMapBrowser.js';
+import { generateMapData, mapKey, type MapRequest } from '../src/game/matchMap.js';
 import { MODE_SETTING_FIELDS } from '../src/ui/lobbyModeBriefs.js';
-import { buildModeToggleNav, installFrontHarness, readRepoFile, type FrontFakeElement } from './uiBatchHelpers.js';
+import {
+  buildModeToggleNav,
+  installFrontHarness,
+  overrideGlobals,
+  readRepoFile,
+  type FrontFakeElement,
+} from './uiBatchHelpers.js';
 
 function installMapBrowserHarness() {
   const { byId, reg, skirmishDialog, restore } = installFrontHarness({
@@ -303,6 +310,88 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
       assert.equal(dom.get('maps-detail-name').textContent, dom.get('lobby-preview-name').textContent);
       assert.deepEqual(rendered, ['bridgehead', 'caldera', 'caldera']);
     } finally {
+      dom.restore();
+    }
+  });
+
+  test('a chosen map is made by the worker, and the old picture stays up until it arrives', () => {
+    const dom = installMapBrowserHarness();
+    const asked: MapRequest[] = [];
+    let worker!: Worker;
+    const restoreWorker = overrideGlobals({
+      Worker: class {
+        constructor() {
+          worker = this as unknown as Worker;
+        }
+        postMessage(request: MapRequest) {
+          asked.push(request);
+        }
+        terminate() {}
+      },
+    });
+    const reply = () => {
+      const request = asked.at(-1)!;
+      worker.onmessage?.({ data: { key: mapKey(...request), data: generateMapData(...request) } } as MessageEvent);
+    };
+    try {
+      const dialogs = new DialogsController();
+      const drawn: string[] = [];
+      const lobbyCanvas = dom.get('lobby-map-preview') as unknown as HTMLCanvasElement;
+      const detailCanvas = dom.get('maps-detail-preview') as unknown as HTMLCanvasElement;
+      for (const [name, canvas] of Object.entries({ lobbyCanvas, detailCanvas })) {
+        const ctx = canvas.getContext('2d')!;
+        ctx.clearRect = () => void drawn.push(`${name} ${JSON.parse(dialogs._previewCacheKey!)[0]}`);
+        canvas.getContext = (() => ctx) as unknown as HTMLCanvasElement['getContext'];
+      }
+      const askedFor = () => asked.map(([mapId]) => mapId);
+
+      dialogs.openSkirmish({ view: 'setup' });
+      assert.deepEqual([askedFor(), drawn], [['rustbasin'], []]);
+      reply();
+      assert.deepEqual(drawn, ['lobbyCanvas rustbasin']);
+
+      // Two quick steps: the picture for the first is never drawn, because it is no longer the choice.
+      dialogs.setSkirmishOptions({ mapId: 'bridgehead' });
+      dialogs.setSkirmishOptions({ mapId: 'caldera' });
+      assert.deepEqual([askedFor(), drawn.length], [['rustbasin', 'bridgehead'], 1]);
+      reply();
+      assert.deepEqual([askedFor(), drawn.length], [['rustbasin', 'bridgehead', 'caldera'], 1]);
+      reply();
+      assert.deepEqual(drawn.slice(1), ['lobbyCanvas caldera']);
+
+      // Back to a map that is already made: drawn at once, and nobody is asked.
+      dialogs.setSkirmishOptions({ mapId: 'rustbasin' });
+      assert.deepEqual([asked.length, drawn.slice(2)], [3, ['lobbyCanvas rustbasin']]);
+
+      // The browser's own canvas waits in the same way.
+      dom.get('btn-change-map').click();
+      drawn.length = 0;
+      dom.get('lobby-map-cards').querySelector('[data-map-id="helios_commons"]')?.click();
+      assert.deepEqual([asked.length, askedFor()[3], drawn], [4, 'helios_commons', []]);
+      reply();
+      assert.equal(drawn.length, 1);
+      assert.equal(drawn[0], 'detailCanvas helios_commons');
+
+      // A map that arrives after the choice has moved on to one already made stays off the canvas.
+      drawn.length = 0;
+      dom.get('lobby-map-cards').querySelector('[data-map-id="sunken_harbor"]')?.click();
+      dom.get('lobby-map-cards').querySelector('[data-map-id="helios_commons"]')?.click();
+      assert.deepEqual([asked.length, drawn.length], [5, 1]);
+      reply();
+      assert.equal(drawn.length, 1);
+
+      // A worker that breaks hands the choice back to the page, which makes the map itself.
+      drawn.length = 0;
+      dom.get('lobby-map-cards').querySelector('[data-map-id="caldera"]')?.click();
+      dom.get('lobby-map-cards').querySelector('[data-map-id="six_sector_ring"]')?.click();
+      assert.deepEqual([asked.length, askedFor()[5]], [6, 'six_sector_ring']);
+      drawn.length = 0;
+      worker.onerror?.({} as ErrorEvent);
+      assert.equal(drawn.length, 1);
+      assert.equal(drawn[0], 'detailCanvas six_sector_ring');
+      assert.equal(asked.length, 6);
+    } finally {
+      restoreWorker();
       dom.restore();
     }
   });

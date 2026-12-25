@@ -1,6 +1,6 @@
 import { maglevClearance } from '../../game/map/maglevClearance.js';
 import { BIOME, hash2D } from '../../game/map/constants.js';
-import { marinas } from '../../assets/environment/marina.js';
+import { marinas } from '../../assets/environment/tables.js';
 import type { RenderMapLike, PropInstanceLike } from './programsAndBuffers.js';
 import { TILE_SIZE } from '../math.js';
 
