@@ -1,6 +1,13 @@
-import { describe, test } from 'vite-plus/test';
+import { describe, test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
-import { MAP_CATALOG, PROCEDURAL_OPTIONS, getMapsForMode } from '../src/game/config.js';
+import {
+  MAP_CATALOG,
+  PROCEDURAL_OPTIONS,
+  SIEGE_MAP_BY_ID,
+  getMapsForMode,
+  getSelectableMapPlayerCounts,
+} from '../src/game/config.js';
+import { generateMap } from '../src/game/mapGen.js';
 import { DialogsController } from '../src/ui/dialogs.js';
 import {
   buildBattlefieldSpecs,
@@ -11,8 +18,10 @@ import {
   mapMatchesPlayerFilter,
   stepModeMapPool,
 } from '../src/ui/frontMapBrowser.js';
-import { generateMapData, mapKey, type MapRequest } from '../src/game/matchMap.js';
+import { generateMapData, keepMap, mapKey, type MapRequest } from '../src/game/matchMap.js';
 import { MODE_SETTING_FIELDS } from '../src/ui/lobbyModeBriefs.js';
+import { drawWorldGraphDiagram } from '../src/ui/worldGraphDiagram.js';
+import { writeOutTables } from '../vite.config.js';
 import {
   buildModeToggleNav,
   installFrontHarness,
@@ -143,6 +152,55 @@ function installMapBrowserHarness() {
   skirmishDialog.append(frontMenu, matchSetup, frontMaps, frontMp);
 
   return { byId, get, colBf, restore };
+}
+
+type CardGraphs = typeof import('../src/ui/presetCardGraphs.js');
+const CARD_GRAPHS = '../src/ui/presetCardGraphs.js';
+
+/** The card graphs as a build writes them out. */
+let written: Promise<CardGraphs> | undefined;
+const builtCardGraphs = () => (written ??= writeCardGraphs());
+
+async function writeCardGraphs(): Promise<CardGraphs> {
+  const code = await writeOutTables().load('C:\\any\\src\\ui\\presetCardGraphs.ts');
+  return (await import(`data:text/javascript,${encodeURIComponent(code!)}`)) as CardGraphs;
+}
+
+const pendingCards = (dialogs: DialogsController) => dialogs._cardQueue.map((job) => job.mapId);
+
+/** Opens the map browser with this answer to its download of the card graphs, on a clock that stands still. */
+async function openBrowserWith(download: () => Promise<CardGraphs>) {
+  // An earlier test's download may still be on its way. It must not answer this one.
+  await import('../src/ui/presetCardGraphs.js');
+  vi.doMock(CARD_GRAPHS, download);
+  const dom = installMapBrowserHarness();
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+  const close = () => {
+    vi.useRealTimers();
+    vi.doUnmock(CARD_GRAPHS);
+    dom.restore();
+  };
+  const dialogs = new DialogsController();
+  dialogs.openSkirmish({ view: 'setup' });
+  dom.get('btn-change-map').click();
+  return { dialogs, all: pendingCards(dialogs).length, close };
+}
+
+/** Everything a drawing asks of its canvas, in order. */
+function drawnBy(draw: (ctx: CanvasRenderingContext2D) => void): string[] {
+  const said: string[] = [];
+  const ctx = new Proxy(
+    {},
+    {
+      get:
+        (_, name) =>
+        (...args: unknown[]) =>
+          void said.push(`${String(name)}(${JSON.stringify(args)})`),
+      set: (_, name, value) => said.push(`${String(name)}=${value}`) > 0,
+    }
+  );
+  draw(ctx as CanvasRenderingContext2D);
+  return said;
 }
 
 describe('Issue #284: Battlefield column and full-screen map browser', () => {
@@ -511,5 +569,118 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
     } finally {
       dom.restore();
     }
+  });
+
+  test('every card the browser can show is drawn from the build, just as its own map would draw it', async () => {
+    const { presetCardGraphs } = await builtCardGraphs();
+    const dom = installMapBrowserHarness();
+    try {
+      const dialogs = new DialogsController();
+      dialogs._renderMapPreviewCanvas = () => null;
+      // A whole map that is at hand draws its own card, so there must be none.
+      for (const filler of ['a', 'b', 'c', 'd']) keepMap(filler, {} as never);
+      const madeByPage: string[] = [];
+      const shown = new Map<string, () => void>();
+      const draw = dialogs._drawCardGraph;
+      dialogs._drawCardGraph = function (job, graph) {
+        const { siegeSplit, graphKey } = this._resolveMultiCountMapMeta(job.mapId, job.players);
+        draw.call(this, job, graph);
+        shown.set(graphKey, () => {
+          const map = generateMap(job.mapId, undefined, { graphOnly: true, players: job.players, siegeSplit });
+          const look = { width: 160, height: 160, drawBackdrop: true, compact: true, accentColor: graph.accentColor };
+          const [ours, theirs] = [graph.data, map].map((data) =>
+            drawnBy((ctx) => drawWorldGraphDiagram(ctx, data, look))
+          );
+          assert.ok(ours.length > 100, graphKey);
+          assert.deepEqual(ours, theirs, graphKey);
+        });
+      };
+      dialogs._presetCards = presetCardGraphs;
+
+      const open = () => {
+        dialogs.openSkirmish({ view: 'setup' });
+        dom.get('btn-change-map').click();
+        assert.deepEqual(pendingCards(dialogs), []);
+        for (const filter of dom.get('maps-filter-players').querySelectorAll('[data-player-filter]')) {
+          filter.click();
+          assert.deepEqual(pendingCards(dialogs), []);
+        }
+        assert.ok(dom.get('lobby-map-cards').querySelectorAll('.is-pending').length === 0);
+      };
+      for (const mode of Object.keys(MODE_SETTING_FIELDS) as Array<keyof typeof MODE_SETTING_FIELDS>) {
+        dialogs._selectGameMode(mode);
+        open();
+      }
+      dialogs._selectGameMode('siege_protocol');
+      dialogs._setIncludeSkirmishMaps(true);
+      open();
+
+      const { defender: d, attacker: a } = { defender: 'defender', attacker: 'attacker' } as const;
+      for (const roles of [[d, a], [d, a, a], [d, d, a], [d, d, a, a], [d, a, a, a], []]) {
+        dialogs._selectGameMode('monolith_siege');
+        dialogs.openSkirmish({ view: 'setup' });
+        for (const [i, slot] of dialogs.lobbyState.slots.entries()) slot.siegeRole = roles[i];
+        dialogs.frontMapBrowser!.renderBrowser();
+        assert.deepEqual(pendingCards(dialogs), []);
+      }
+      assert.deepEqual(madeByPage, []);
+      // Nothing is missing, and nothing is downloaded that no card shows.
+      assert.deepEqual([...shown.keys()].sort(), Object.keys(presetCardGraphs).sort());
+      for (const { id } of MAP_CATALOG) {
+        if (id !== 'procedural') assert.ok(shown.has(id) || getSelectableMapPlayerCounts(id), id);
+      }
+      for (const id of Object.keys(SIEGE_MAP_BY_ID)) assert.ok(shown.has(`${id}:4:1v3`), id);
+      for (const compare of shown.values()) compare();
+    } finally {
+      dom.restore();
+    }
+  });
+
+  test('cards whose graphs do not arrive are made by the page, one at a time, until they do', async () => {
+    const built = await builtCardGraphs();
+    const download = Promise.withResolvers<CardGraphs>();
+    const { dialogs, all, close } = await openBrowserWith(() => download.promise);
+    try {
+      const made: string[] = [];
+      const make = dialogs._buildCardGraph;
+      dialogs._buildCardGraph = function (...card) {
+        made.push(card[0]);
+        return make.apply(this, card);
+      };
+      assert.ok(all > 20);
+      await vi.advanceTimersByTimeAsync(900);
+      assert.equal(pendingCards(dialogs).length, all, 'a short wait first');
+      await vi.advanceTimersByTimeAsync(100 + 16);
+      assert.equal(pendingCards(dialogs).length, all - 1);
+      await vi.advanceTimersByTimeAsync(16);
+      assert.equal(pendingCards(dialogs).length, all - 2);
+      download.resolve(built);
+      vi.useRealTimers();
+      await vi.waitFor(() => assert.deepEqual(pendingCards(dialogs), []), 60_000);
+      assert.equal(made.length, 2);
+    } finally {
+      close();
+    }
+  });
+
+  test('a page that cannot download the card graphs makes its own without waiting', async () => {
+    const { dialogs, all, close } = await openBrowserWith(() => Promise.reject(new Error('offline')));
+    try {
+      await dialogs._presetCardsLoading;
+      await vi.advanceTimersByTimeAsync(16);
+      assert.equal(pendingCards(dialogs).length, all - 1);
+    } finally {
+      close();
+    }
+  });
+
+  test('only a player who opens the map browser downloads the card graphs', () => {
+    const sources = import.meta.glob<string>('../src/**/*.ts', { eager: true, query: '?raw', import: 'default' });
+    const users = Object.entries(sources).filter(([, code]) => /['"][^'"]*\/presetCardGraphs\.js['"]/.test(code));
+    assert.deepEqual(
+      users.map(([file]) => file),
+      ['../src/ui/dialogs.ts']
+    );
+    assert.doesNotMatch(users[0][1], /from '[^']*presetCardGraphs\.js'/);
   });
 });

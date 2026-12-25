@@ -236,11 +236,17 @@ export interface IconEntry {
 type Icons = Record<string, string>;
 type IconSteps = Generator<void, Icons, void>;
 
+/** A player flicking through the factions is not slowed down: baking waits until one has been picked for this long. */
+const PICK_SETTLE_MS = 400;
+
 /** Icons being baked in idle moments. */
 export interface IconJob {
   faction: string;
   steps: IconSteps;
-  done: (icons: Icons) => void;
+  /** Shows the icons. Without it they are only made ready for a match. */
+  done?: (icons: Icons) => void;
+  /** The faction to make ready after the icons that are to be shown. */
+  next?: string;
 }
 
 function finish(steps: IconSteps): Icons {
@@ -263,8 +269,16 @@ export const iconBakerMethods = {
     return finish(job?.faction === fac ? job.steps : iconBakerMethods._factionIconSteps.call(this, fac));
   },
 
-  /** Bake a faction's icons in idle moments. `finishFactionIcons` completes them at once. */
-  bakeFactionIconsWhenIdle(this: RendererContext, faction: string, done: IconJob['done']): void {
+  /**
+   * Bake a faction's icons in idle moments. Another faction replaces it, unless its icons are to be shown.
+   * `finishFactionIcons` completes those at once.
+   */
+  bakeFactionIconsWhenIdle(this: RendererContext, faction: string, done?: IconJob['done']): void {
+    const current = this._iconJob;
+    if (!done && current) {
+      if (current.done) current.next = faction;
+      if (current.done || current.faction === faction) return;
+    }
     const job: IconJob = { faction, steps: iconBakerMethods._factionIconSteps.call(this, faction), done };
     this._iconJob = job;
     const wait = (work: (deadline?: IdleDeadline) => void) => {
@@ -277,8 +291,8 @@ export const iconBakerMethods = {
           if (this._iconJob !== job) return;
           const step = job.steps.next();
           if (step.done) {
-            this._iconJob = null;
-            done(step.value);
+            iconBakerMethods._endIconJob.call(this, job, step.value);
+            return;
           }
         } while (deadline && deadline.timeRemaining() > 4);
         wait(work);
@@ -287,15 +301,26 @@ export const iconBakerMethods = {
         console.warn('Icon bake failed:', err);
       }
     };
-    wait(work);
+    if (done) wait(work);
+    else setTimeout(() => wait(work), PICK_SETTLE_MS);
   },
 
   /** Something is about to show the icons that are still being baked. */
   finishFactionIcons(this: RendererContext): void {
     const job = this._iconJob;
-    if (!job) return;
+    if (job?.done) iconBakerMethods._endIconJob.call(this, job, finish(job.steps));
+  },
+
+  /** Stop making icons ready for a match that is not coming. */
+  dropIdleIcons(this: RendererContext): void {
+    if (this._iconJob?.done) this._iconJob.next = undefined;
+    else this._iconJob = null;
+  },
+
+  _endIconJob(this: RendererContext, job: IconJob, icons: Icons): void {
     this._iconJob = null;
-    job.done(finish(job.steps));
+    job.done?.(icons);
+    if (job.next) iconBakerMethods.bakeFactionIconsWhenIdle.call(this, job.next);
   },
 
   *_factionIconSteps(this: RendererContext, fac: string): IconSteps {
@@ -348,6 +373,7 @@ export const iconBakerMethods = {
 
   bakeModelIcons(this: RendererContext, fac: string, entries: IconEntry[]): Icons {
     iconBakerMethods.finishFactionIcons.call(this);
+    this._iconJob = null;
     return finish(iconBakerMethods._modelIconSteps.call(this, fac, entries));
   },
 

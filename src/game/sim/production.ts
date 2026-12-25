@@ -167,15 +167,8 @@ const PRODUCTION_LANES: ReadonlyArray<readonly [string, string]> = [
   ['vehicle', 'helipad'],
 ];
 
-/** Transient per-simulation rate-limit timestamps for factory/droidbay rollout cues (never persisted). */
-const _rolloutCueTimers = new WeakMap<Simulation, Map<number, number>>();
-
 function canEmitFactoryRollout(sim: Simulation, team: number, cooldownSec = 0.75): boolean {
-  let map = _rolloutCueTimers.get(sim);
-  if (!map) {
-    map = new Map<number, number>();
-    _rolloutCueTimers.set(sim, map);
-  }
+  const map = sim._rolloutCueTimers;
   const now = sim.time;
   const last = map.get(team);
   if (last !== undefined && last <= now && now - last < cooldownSec) {

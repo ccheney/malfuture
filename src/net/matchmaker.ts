@@ -7,7 +7,6 @@
 import { hasKey, t } from '../i18n/format.js';
 import {
   detectWebCryptoPqcSupport,
-  generateHostKemKeyPair,
   generateHostPqcIdentity,
   openResponseEnvelope,
   sealRequestEnvelope,
@@ -15,13 +14,7 @@ import {
   verifyServerKeyBundle,
   verifySignedResponsePayload,
 } from './pqc.js';
-import type {
-  PqcHostIdentity,
-  PqcHostKemKeyPair,
-  PqcPublicKeyBundle,
-  PqcResponseEnvelope,
-  PqcResponseSignature,
-} from './pqc.js';
+import type { PqcHostIdentity, PqcPublicKeyBundle, PqcResponseEnvelope, PqcResponseSignature } from './pqc.js';
 import { getApiFetch, isTauriRuntime } from './tauriRuntime.js';
 
 export const MATCHMAKE_ENDPOINT = '/api/matchmake';
@@ -29,13 +22,6 @@ export const HEARTBEAT_INTERVAL_MS = 15000;
 export const STALE_JOIN_TIMEOUT_MS = 8000;
 
 export type MatchmakerPqcMode = 'auto' | 'required' | 'off';
-
-export interface MatchmakerRoomPqcInfo {
-  kemAlg?: string;
-  kemPublicKey?: string;
-  dsaAlg?: string;
-  dsaPublicKey?: string;
-}
 
 export interface MatchmakerRoomInfo {
   code?: string;
@@ -47,7 +33,6 @@ export interface MatchmakerRoomInfo {
   mapName?: string;
   gameMode?: string;
   createdAt?: number;
-  pqc?: MatchmakerRoomPqcInfo;
   [key: string]: unknown;
 }
 
@@ -144,7 +129,6 @@ export class MatchmakerClient {
   private _pqcUnsupported: boolean;
   private _pqcFetchPromise: Promise<PqcPublicKeyBundle | null> | null;
   private _hostPqcIdentity: PqcHostIdentity | null;
-  private _hostKemKeyPair: PqcHostKemKeyPair | null;
   private _customFetch: typeof fetch | null;
 
   constructor(opts: MatchmakerClientOptions = {}) {
@@ -171,7 +155,6 @@ export class MatchmakerClient {
     this._pqcUnsupported = false;
     this._pqcFetchPromise = null;
     this._hostPqcIdentity = null;
-    this._hostKemKeyPair = null;
   }
 
   private _doFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
@@ -188,10 +171,6 @@ export class MatchmakerClient {
       pqcAlg: this.pqcAlg,
       pqcKeyId: this.pqcKeyId,
     };
-  }
-
-  getHostKemKeyPair(): PqcHostKemKeyPair | null {
-    return this._hostKemKeyPair;
   }
 
   getHostPqcIdentity(): PqcHostIdentity | null {
@@ -328,8 +307,6 @@ export class MatchmakerClient {
   private async _ensureHostPqcKeys(): Promise<{
     hostPqcPublicKey?: string;
     hostPqcAlg?: string;
-    hostKemPublicKey?: string;
-    hostKemAlg?: string;
   }> {
     if (this.pqcMode === 'off' || !this.usePqcHostAuth) {
       return {};
@@ -352,14 +329,9 @@ export class MatchmakerClient {
     if (!this._hostPqcIdentity) {
       this._hostPqcIdentity = await generateHostPqcIdentity('ML-DSA-65');
     }
-    if (!this._hostKemKeyPair) {
-      this._hostKemKeyPair = await generateHostKemKeyPair('ML-KEM-768');
-    }
     return {
       hostPqcPublicKey: this._hostPqcIdentity.publicKey,
       hostPqcAlg: this._hostPqcIdentity.alg,
-      hostKemPublicKey: this._hostKemKeyPair.publicKey,
-      hostKemAlg: this._hostKemKeyPair.alg,
     };
   }
 
@@ -775,9 +747,6 @@ export class MatchmakerClient {
         ...(pqcAuth ? { pqcAuth } : {}),
         ...(this._hostPqcIdentity
           ? { hostPqcPublicKey: this._hostPqcIdentity.publicKey, hostPqcAlg: this._hostPqcIdentity.alg }
-          : {}),
-        ...(this._hostKemKeyPair
-          ? { hostKemPublicKey: this._hostKemKeyPair.publicKey, hostKemAlg: this._hostKemKeyPair.alg }
           : {}),
         ...this._lastPayload,
       });

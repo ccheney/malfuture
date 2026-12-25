@@ -34,6 +34,8 @@ export const SIGNAL_MAX_PEERS = 6;
 export const SIGNAL_RATE_LIMIT_MAX = 1200; // requests / 60s per IP (comfortably handles host + 6 local/NAT players)
 export const SIGNAL_HOST_RATE_LIMIT_MAX = 30; // new rooms / 60s per IP
 export const SIGNAL_RATE_WINDOW_SEC = 60;
+/** Shorter than the client's own request timeout, so a hung store call still gets an answer. */
+export const SIGNAL_STORE_TIMEOUT_MS = 3000;
 
 const ALLOWED_PROD_ORIGINS = new Set(['https://malfuture.com']);
 const LOCALHOST_ORIGIN_RE = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d{1,5})?$/i;
@@ -69,14 +71,19 @@ export interface SignalAnswerRecord {
   createdAt: number;
 }
 
+/** Names one delivered offer. A newer offer from the same peer has another offerId. */
+export type SignalOfferRef = Pick<SignalOfferRecord, 'peerId' | 'offerId'>;
+
 export interface SignalStore {
   getRoom: (roomCode: string) => Promise<SignalRoomRecord | null>;
   putRoom: (room: SignalRoomRecord, ttlSec: number) => Promise<void>;
   deleteRoom: (roomCode: string) => Promise<void>;
   putOffer: (roomCode: string, offer: SignalOfferRecord, maxOffers: number, ttlSec: number) => Promise<'ok' | 'full'>;
-  drainOffers: (roomCode: string) => Promise<SignalOfferRecord[]>;
+  /** Deletes only the acknowledged offers and returns the rest, which stay until acknowledged. */
+  readOffers: (roomCode: string, acked: SignalOfferRef[]) => Promise<SignalOfferRecord[]>;
   putAnswer: (roomCode: string, toPeerId: string, answer: SignalAnswerRecord, ttlSec: number) => Promise<void>;
-  takeAnswer: (roomCode: string, peerId: string, offerId?: string) => Promise<SignalAnswerRecord | null>;
+  /** The answer stays until its TTL, so the guest can ask again if the reply is lost. */
+  getAnswer: (roomCode: string, peerId: string, offerId: string) => Promise<SignalAnswerRecord | null>;
   checkRateLimit: (key: string, max: number, windowSec: number) => Promise<boolean>;
 }
 
@@ -106,6 +113,10 @@ function sendJson(res: SignalResponse, statusCode: number, payload: Record<strin
   res.setHeader('Cache-Control', 'no-store');
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.end(body);
+}
+
+function sendUpdateRequired(res: SignalResponse): void {
+  sendJson(res, 426, { ok: false, error: 'Reload to update the game', code: 'UPDATE_REQUIRED' });
 }
 
 function secretsEqual(a: unknown, b: unknown): boolean {
@@ -223,26 +234,25 @@ export function createMemorySignalStore(nowFn: () => number = Date.now): SignalS
       bucket.exp = now + Math.max(1, ttlSec) * 1000;
       return 'ok';
     },
-    async drainOffers(roomCode) {
-      const now = nowFn();
+    async readOffers(roomCode, acked) {
       const bucket = offers.get(roomCode);
-      offers.delete(roomCode);
-      if (!bucket || now >= bucket.exp) return [];
+      if (!bucket || nowFn() >= bucket.exp) return [];
+      for (const { peerId, offerId } of acked) {
+        if (bucket.map.get(peerId)?.offerId === offerId) bucket.map.delete(peerId);
+      }
       return Array.from(bucket.map.values());
     },
     async putAnswer(roomCode, toPeerId, answer, ttlSec) {
       answers.set(`${roomCode}:${toPeerId}`, { data: { ...answer }, exp: nowFn() + Math.max(1, ttlSec) * 1000 });
     },
-    async takeAnswer(roomCode, peerId, offerId) {
+    async getAnswer(roomCode, peerId, offerId) {
       const key = `${roomCode}:${peerId}`;
       const e = answers.get(key);
       if (!e || nowFn() >= e.exp) {
         answers.delete(key);
         return null;
       }
-      if (offerId && e.data.offerId !== offerId) return null;
-      answers.delete(key);
-      return { ...e.data };
+      return e.data.offerId === offerId ? { ...e.data } : null;
     },
     async checkRateLimit(key, max, windowSec) {
       const now = nowFn();
@@ -257,12 +267,32 @@ export function createMemorySignalStore(nowFn: () => number = Date.now): SignalS
   };
 }
 
+/** Upstash returns HGETALL as `[field, value, ...]`; an object is accepted too. */
+function parseOfferHash(raw: unknown): SignalOfferRecord[] {
+  const values = Array.isArray(raw)
+    ? raw.filter((_, i) => i % 2 === 1)
+    : raw && typeof raw === 'object'
+      ? Object.values(raw as Record<string, unknown>)
+      : [];
+  const list: SignalOfferRecord[] = [];
+  for (const val of values) {
+    if (typeof val !== 'string') continue;
+    try {
+      list.push(JSON.parse(val) as SignalOfferRecord);
+    } catch {}
+  }
+  return list;
+}
+
 export function createUpstashSignalStore(url: string, token: string): SignalStore {
   const { redisCmd, redisPipeline } = createUpstashClient(url, token, {
     pipelineErrorPrefix: 'Upstash signal pipeline error',
+    timeoutMs: SIGNAL_STORE_TIMEOUT_MS,
   });
   const roomKey = (code: string) => `sig:room:${code}`;
   const offersKey = (code: string) => `sig:offers:${code}`;
+  // One hash field per offer, so an acknowledgement can never delete a newer offer from the same peer.
+  const offerField = (ref: SignalOfferRef) => `${ref.peerId}:${ref.offerId}`;
   const ansKey = (code: string, peerId: string) => `sig:ans:${code}:${peerId}`;
   const rlKey = (k: string) => `sig:rl:${k}`;
 
@@ -293,42 +323,29 @@ export function createUpstashSignalStore(url: string, token: string): SignalStor
     },
     async putOffer(roomCode, offer, maxOffers, ttlSec) {
       const oKey = offersKey(roomCode);
-      const [exists, len] = await redisPipeline([
-        ['HEXISTS', oKey, offer.peerId],
-        ['HLEN', oKey],
-      ]);
-      if (!Number(exists) && Number(len || 0) >= maxOffers) {
+      const raw = await redisCmd(['HKEYS', oKey]);
+      const fields = Array.isArray(raw) ? raw.map(String) : [];
+      const peerOf = (field: string) => field.split(':', 1)[0];
+      const peers = new Set(fields.map(peerOf));
+      if (!peers.has(offer.peerId) && peers.size >= maxOffers) {
         return 'full';
       }
+      const field = offerField(offer);
+      const replaced = fields.filter((f) => f !== field && peerOf(f) === offer.peerId);
       await redisPipeline([
-        ['HSET', oKey, offer.peerId, JSON.stringify(offer)],
+        ...(replaced.length > 0 ? [['HDEL', oKey, ...replaced]] : []),
+        ['HSET', oKey, field, JSON.stringify(offer)],
         ['EXPIRE', oKey, String(Math.max(1, Math.round(ttlSec)))],
       ]);
       return 'ok';
     },
-    async drainOffers(roomCode) {
+    async readOffers(roomCode, acked) {
       const oKey = offersKey(roomCode);
-      const [raw] = await redisPipeline([
+      const results = await redisPipeline([
+        ...(acked.length > 0 ? [['HDEL', oKey, ...acked.map(offerField)]] : []),
         ['HGETALL', oKey],
-        ['DEL', oKey],
       ]);
-      const list: SignalOfferRecord[] = [];
-      if (Array.isArray(raw)) {
-        for (let i = 1; i < raw.length; i += 2) {
-          if (typeof raw[i] !== 'string') continue;
-          try {
-            list.push(JSON.parse(raw[i]) as SignalOfferRecord);
-          } catch {}
-        }
-      } else if (raw && typeof raw === 'object') {
-        for (const val of Object.values(raw as Record<string, unknown>)) {
-          if (typeof val !== 'string') continue;
-          try {
-            list.push(JSON.parse(val) as SignalOfferRecord);
-          } catch {}
-        }
-      }
-      return list;
+      return parseOfferHash(results[results.length - 1]);
     },
     async putAnswer(roomCode, toPeerId, answer, ttlSec) {
       await redisCmd([
@@ -339,19 +356,15 @@ export function createUpstashSignalStore(url: string, token: string): SignalStor
         String(Math.max(1, Math.round(ttlSec))),
       ]);
     },
-    async takeAnswer(roomCode, peerId, offerId) {
-      const key = ansKey(roomCode, peerId);
-      const raw = await redisCmd(['GET', key]);
+    async getAnswer(roomCode, peerId, offerId) {
+      const raw = await redisCmd(['GET', ansKey(roomCode, peerId)]);
       if (typeof raw !== 'string' || !raw) return null;
-      let parsed: SignalAnswerRecord | null = null;
       try {
-        parsed = JSON.parse(raw) as SignalAnswerRecord;
+        const parsed = JSON.parse(raw) as SignalAnswerRecord | null;
+        return parsed?.offerId === offerId ? parsed : null;
       } catch {
         return null;
       }
-      if (!parsed || (offerId && parsed.offerId !== offerId)) return null;
-      await redisCmd(['DEL', key]);
-      return parsed;
     },
     async checkRateLimit(key, max, windowSec) {
       const rKey = rlKey(key);
@@ -362,6 +375,16 @@ export function createUpstashSignalStore(url: string, token: string): SignalStor
       return count <= max;
     },
   };
+}
+
+function parseOfferAcks(raw: unknown[]): SignalOfferRef[] {
+  const acks: SignalOfferRef[] = [];
+  for (const item of raw.slice(0, SIGNAL_MAX_PEERS * 2)) {
+    const { peerId, offerId } = (item || {}) as { peerId?: unknown; offerId?: unknown };
+    if (typeof peerId !== 'string' || typeof offerId !== 'string') continue;
+    if (PEER_ID_RE.test(peerId) && OFFER_ID_RE.test(offerId)) acks.push({ peerId, offerId });
+  }
+  return acks;
 }
 
 async function readJsonBody(req: SignalRequest): Promise<Record<string, unknown>> {
@@ -437,44 +460,50 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
       return;
     }
 
-    const ipHash = hashClientIp(req);
-    const allowed = await store.checkRateLimit(`ip:${ipHash}`, SIGNAL_RATE_LIMIT_MAX, SIGNAL_RATE_WINDOW_SEC);
-    if (!allowed) {
-      sendJson(res, 429, { ok: false, error: 'Rate limit exceeded', code: 'RATE_LIMITED' });
-      return;
-    }
-
-    let body: Record<string, unknown>;
     try {
-      body = await readJsonBody(req);
-    } catch (err) {
-      const httpErr = err as HttpError | null;
-      sendJson(res, httpErr?.statusCode || 400, { ok: false, error: httpErr?.message || 'Invalid JSON body' });
-      return;
-    }
+      const ipHash = hashClientIp(req);
+      const allowed = await store.checkRateLimit(`ip:${ipHash}`, SIGNAL_RATE_LIMIT_MAX, SIGNAL_RATE_WINDOW_SEC);
+      if (!allowed) {
+        sendJson(res, 429, { ok: false, error: 'Rate limit exceeded', code: 'RATE_LIMITED' });
+        return;
+      }
 
-    const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : '';
-    const roomCode = typeof body.roomCode === 'string' ? body.roomCode.trim().toUpperCase() : '';
-    if (!ROOM_CODE_RE.test(roomCode)) {
-      sendJson(res, 400, {
-        ok: false,
-        error: 'Invalid MALFUTURE roomCode (expected MALF-XXXX)',
-        code: 'INVALID_ROOM_CODE',
-      });
-      return;
-    }
+      let body: Record<string, unknown>;
+      try {
+        body = await readJsonBody(req);
+      } catch (err) {
+        const httpErr = err as HttpError | null;
+        sendJson(res, httpErr?.statusCode || 400, { ok: false, error: httpErr?.message || 'Invalid JSON body' });
+        return;
+      }
 
-    try {
+      const action = typeof body.action === 'string' ? body.action.trim().toLowerCase() : '';
+      const roomCode = typeof body.roomCode === 'string' ? body.roomCode.trim().toUpperCase() : '';
+      if (!ROOM_CODE_RE.test(roomCode)) {
+        sendJson(res, 400, {
+          ok: false,
+          error: 'Invalid MALFUTURE roomCode (expected MALF-XXXX)',
+          code: 'INVALID_ROOM_CODE',
+        });
+        return;
+      }
+
       if (action === 'host') {
         const peerId = typeof body.peerId === 'string' ? body.peerId.trim() : '';
         if (!PEER_ID_RE.test(peerId)) {
           sendJson(res, 400, { ok: false, error: 'Invalid MALFUTURE peerId' });
           return;
         }
+        // The host picks its secret, so it can register again when a reply is lost.
+        const hostSecret = typeof body.hostSecret === 'string' ? body.hostSecret.trim() : '';
+        if (!HOST_SECRET_RE.test(hostSecret)) {
+          sendUpdateRequired(res);
+          return;
+        }
         const maxPeers = clampMaxPeers(body.maxPeers);
         const existing = await store.getRoom(roomCode);
         if (existing) {
-          if (!secretsEqual(body.hostSecret, existing.hostSecret)) {
+          if (!secretsEqual(hostSecret, existing.hostSecret)) {
             sendJson(res, 409, { ok: false, error: 'Room code already hosted by another peer', code: 'ROOM_TAKEN' });
             return;
           }
@@ -485,13 +514,7 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
             updatedAt: now(),
           };
           await store.putRoom(updated, SIGNAL_ROOM_TTL_SEC);
-          sendJson(res, 200, {
-            ok: true,
-            roomCode,
-            hostSecret: existing.hostSecret,
-            maxPeers,
-            ttlSec: SIGNAL_ROOM_TTL_SEC,
-          });
+          sendJson(res, 200, { ok: true, roomCode, maxPeers, ttlSec: SIGNAL_ROOM_TTL_SEC });
           return;
         }
         const hostAllowed = await store.checkRateLimit(
@@ -503,23 +526,27 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
           sendJson(res, 429, { ok: false, error: 'Too many rooms created from this IP', code: 'RATE_LIMITED' });
           return;
         }
-        const hostSecret = crypto.randomBytes(16).toString('hex');
         const ts = now();
         await store.putRoom(
           { roomCode, hostPeerId: peerId, hostSecret, maxPeers, createdAt: ts, updatedAt: ts },
           SIGNAL_ROOM_TTL_SEC
         );
-        sendJson(res, 200, { ok: true, roomCode, hostSecret, maxPeers, ttlSec: SIGNAL_ROOM_TTL_SEC });
+        sendJson(res, 200, { ok: true, roomCode, maxPeers, ttlSec: SIGNAL_ROOM_TTL_SEC });
         return;
       }
 
       if (action === 'poll') {
+        // An older host names no offers, so it would get the same ones on every poll.
+        if (!Array.isArray(body.ackOffers)) {
+          sendUpdateRequired(res);
+          return;
+        }
         const hostSecret = typeof body.hostSecret === 'string' ? body.hostSecret.trim() : '';
         const room = await requireAuthorizedHostRoom(store, roomCode, hostSecret, res);
         if (!room) return;
         const nextMax = body.maxPeers !== undefined ? clampMaxPeers(body.maxPeers) : room.maxPeers;
         await store.putRoom({ ...room, maxPeers: nextMax, updatedAt: now() }, SIGNAL_ROOM_TTL_SEC);
-        const offers = await store.drainOffers(roomCode);
+        const offers = await store.readOffers(roomCode, parseOfferAcks(body.ackOffers));
         sendJson(res, 200, { ok: true, roomCode, offers });
         return;
       }
@@ -597,11 +624,11 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
       if (action === 'poll_answer') {
         const peerId = typeof body.peerId === 'string' ? body.peerId.trim() : '';
         const offerId = typeof body.offerId === 'string' ? body.offerId.trim() : '';
-        if (!PEER_ID_RE.test(peerId) || (offerId && !OFFER_ID_RE.test(offerId))) {
+        if (!PEER_ID_RE.test(peerId) || !OFFER_ID_RE.test(offerId)) {
           sendJson(res, 400, { ok: false, error: 'Invalid poll_answer parameters' });
           return;
         }
-        const ans = await store.takeAnswer(roomCode, peerId, offerId || undefined);
+        const ans = await store.getAnswer(roomCode, peerId, offerId);
         if (ans) {
           sendJson(res, 200, {
             ok: true,

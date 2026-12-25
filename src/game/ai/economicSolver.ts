@@ -1370,6 +1370,18 @@ export class AIEconomicSolver {
     const doomsdayOn = Boolean(this.sim.gameMode === 'superweapon_race' || perceptionSnap?.doomsdayIntel?.active);
     const nonShieldDoom = getDoomsdayNonShieldAdjustments(factionId, doomsdayOn);
 
+    // The scan scores thousands of tiles. Pick out the buildings each score
+    // looks at once, in the same order, instead of passing the whole base.
+    const plants = myBuildings.filter((b) => b?.type === 'power');
+    const powerUsers = myBuildings.filter((b) => b && POWER_ADJACENCY_TARGETS.has(b.type));
+    const walls = myBuildings.filter((b) => b && WALL_TYPES.has(b.type));
+    const photonicNodes = myBuildings.filter((b) => b && GLASSBONE_PHOTONIC_NODES.has(b.type));
+    const commandSites = myBuildings.filter((b) => b?.type === 'yard' || b?.type === 'tech');
+    const furnaceSites = myBuildings.filter(
+      (b) =>
+        b && (b.type === 'power' || IRONBLOOM_OVERPRESSURE_CORE.has(b.type) || IRONBLOOM_OVERPRESSURE_EXTRA.has(b.type))
+    );
+
     for (let ai = 0; ai < anchors.length; ai++) {
       const anchor = anchors[ai];
       const acx = anchor.tx;
@@ -1464,18 +1476,17 @@ export class AIEconomicSolver {
               adjBonus +
               (this._footprintHasCrystals(tx, tz, 1, 1) ? 4.0 : 0.0);
           } else if (type === 'power') {
-            const adjHubs = this._countPowerAdjacencyNeighbors(tx, tz, def.w, def.h, myBuildings);
+            const adjHubs = this._countPowerAdjacencyNeighbors(tx, tz, def.w, def.h, powerUsers);
             const ironbloomFurnaceBonus =
-              factionId === 'ironbloom' ? this._scoreIronbloomFurnacePlacement(tx, tz, def.w, def.h, myBuildings) : 0;
+              factionId === 'ironbloom' ? this._scoreIronbloomFurnacePlacement(tx, tz, def.w, def.h, furnaceSites) : 0;
             const glassbonePowerLattice =
-              factionId === 'glassbone' ? this._scoreGlassboneHarmonicSpot(tx, tz, def.w, def.h, myBuildings) : 0;
+              factionId === 'glassbone' ? this._scoreGlassboneHarmonicSpot(tx, tz, def.w, def.h, photonicNodes) : 0;
             const pWx = (tx + def.w * 0.5) * TILE_SIZE;
             const pWz = (tz + def.h * 0.5) * TILE_SIZE;
             let slagBreachPenalty = 0;
             if (factionId === 'ironbloom') {
-              for (let bi = 0; bi < myBuildings.length; bi++) {
-                const ob = myBuildings[bi];
-                if (!ob || ob.hp <= 0 || (ob.type !== 'yard' && ob.type !== 'tech')) continue;
+              for (const ob of commandSites) {
+                if (ob.hp <= 0) continue;
                 const halfW = (ob.w || 3) * TILE_SIZE * 0.5;
                 const halfH = (ob.h || 3) * TILE_SIZE * 0.5;
                 const edgeDist = Math.hypot(
@@ -1522,8 +1533,8 @@ export class AIEconomicSolver {
           } else if (POWER_ADJACENCY_TARGETS.has(type)) {
             const adjPowers =
               factionId === 'ironbloom'
-                ? this._countIronbloomFurnacesWithin3Tiles(tx, tz, def.w, def.h, myBuildings)
-                : this._countAdjacentPowerPlants(tx, tz, def.w, def.h, myBuildings);
+                ? this._countIronbloomFurnacesWithin3Tiles(tx, tz, def.w, def.h, plants)
+                : this._countAdjacentPowerPlants(tx, tz, def.w, def.h, plants);
             const powerMult = factionId === 'ironbloom' && type === 'factory' ? 18.0 : 14.0;
             if (basin) {
               // Shorter round trips beat a small unload bonus on the far side of the yard.
@@ -1540,15 +1551,15 @@ export class AIEconomicSolver {
             const dWx = (tx + def.w * 0.5) * TILE_SIZE;
             const dWz = (tz + def.h * 0.5) * TILE_SIZE;
             const highGroundBonus = (influenceMap?.sample?.('highGround', dWx, dWz) || 0) * 16.0;
-            const adjWalls = this._countAdjacentWalls(tx, tz, def.w, def.h, myBuildings);
+            const adjWalls = this._countAdjacentWalls(tx, tz, def.w, def.h, walls);
             const ironbloomFurnaces =
               factionId === 'ironbloom' && type === 'turret'
-                ? this._countIronbloomFurnacesWithin3Tiles(tx, tz, def.w, def.h, myBuildings) * 14.0
+                ? this._countIronbloomFurnacesWithin3Tiles(tx, tz, def.w, def.h, plants) * 14.0
                 : 0;
             const glassboneLattice =
               factionId === 'glassbone' && type === 'obelisk'
-                ? this._scoreGlassboneHarmonicSpot(tx, tz, def.w, def.h, myBuildings) +
-                  this._scoreGlassbonePrismFeederBonus(tx, tz, def.w, def.h, myBuildings)
+                ? this._scoreGlassboneHarmonicSpot(tx, tz, def.w, def.h, photonicNodes) +
+                  this._scoreGlassbonePrismFeederBonus(tx, tz, def.w, def.h, photonicNodes)
                 : 0;
             let rustbornScrapBonus = 0;
             if (factionId === 'rustborn' && type === 'turret' && activeScrap.length > 0) {
@@ -1580,7 +1591,7 @@ export class AIEconomicSolver {
               const idealForwardBias = Math.abs(forwardDotHome - 3.0) * 0.55;
               const ironbloomArtFurnace =
                 factionId === 'ironbloom'
-                  ? this._countIronbloomFurnacesWithin3Tiles(tx, tz, def.w, def.h, myBuildings) * 8.0
+                  ? this._countIronbloomFurnacesWithin3Tiles(tx, tz, def.w, def.h, plants) * 8.0
                   : 0;
               score =
                 Math.abs(distHome - 6.5) * 1.45 +
@@ -1635,8 +1646,8 @@ export class AIEconomicSolver {
               score = dBasin * 1.2 - forwardDotHome * 0.45;
             } else if (factionId === 'glassbone') {
               score =
-                this._scoreGlassboneHarmonicSpot(tx, tz, def.w, def.h, myBuildings) +
-                this._scoreGlassbonePrismFeederBonus(tx, tz, def.w, def.h, myBuildings) -
+                this._scoreGlassboneHarmonicSpot(tx, tz, def.w, def.h, photonicNodes) +
+                this._scoreGlassbonePrismFeederBonus(tx, tz, def.w, def.h, photonicNodes) -
                 forwardDotLocal * 0.35 +
                 Math.abs(distAnchor - 12.0) * 0.4;
             } else if (expSpot) {
@@ -1659,7 +1670,7 @@ export class AIEconomicSolver {
             if (isExpansionExtractor && (activeScrap.length === 0 || bestScrapTileDist > 18)) continue;
             const ironbloomFurnaces =
               factionId === 'ironbloom'
-                ? this._countIronbloomFurnacesWithin3Tiles(tx, tz, def.w, def.h, myBuildings) * 14.0
+                ? this._countIronbloomFurnacesWithin3Tiles(tx, tz, def.w, def.h, plants) * 14.0
                 : 0;
             let rustbornScrapFortressBonus = 0;
             if (scrapFortress) {

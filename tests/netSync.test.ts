@@ -84,11 +84,12 @@ interface TestRoom extends Omit<FakeDirectRoom, 'getRttMs' | 'onPeerLeft'> {
   broadcastSerialized?: (frame: string, excludePeerId?: string | null, opts?: unknown) => number;
   hostRoom?: () => Promise<{ roomCode: string; peerId: string }>;
   setMaxPeers?: (n: number) => void;
-  setInMatch?: (inMatch: boolean) => void;
+  setInMatch?: (inMatch: boolean, guestSeats?: number) => void;
   disconnectPeer?: (pid: string, reason?: string) => boolean;
   getPeerBufferedAmount?: (pid: string) => number;
   isPeerBackpressured?: (pid: string, threshold?: number) => boolean;
   onPeerLeft?: (peerId: string, reason?: string) => void;
+  onPeerResumed?: (peerId: string) => void;
 }
 
 function makeFakeRoom(localPeerId: string, overrides: Partial<TestRoom> = {}): TestRoom {
@@ -2986,6 +2987,27 @@ test('Snapshot sync: one guest losing its baseline gets a keyframe with its miss
   );
 });
 
+test('Snapshot sync: a guest that moved to a new connection gets the missed events in one keyframe', () => {
+  let resumed = 0;
+  const { rig, sentEvents, markerCounts } = runMarkerMatch({
+    guests: ['g1'],
+    latency: 2,
+    onTick: (t, r) => {
+      const peer = { peerId: 'g1', callsign: 'G1' };
+      if (t === 400) r.peers.delete('g1');
+      if (t !== 410) return;
+      r.peers.set('g1', peer);
+      r.host.onPeerResumedInGame = () => resumed++;
+      r.hostRoom.onPeerResumed?.('g1');
+    },
+  });
+  assert.equal(resumed, 1);
+  assert.equal(rig.keyframeRequests.get('g1'), 0, 'the host sends the keyframe unasked');
+  assert.equal(markerCounts('g1').size, sentEvents, 'every marker event reaches the guest');
+  const late = must(rig.framesTo.get('g1')).slice(200);
+  assert.equal(late.filter((f) => !f.delta).length, 1);
+});
+
 test('Snapshot sync: the final game-over snapshot is a keyframe even when the guest lost its baseline', () => {
   const hostSim = new Simulation({
     mapId: 'quadrant_megaplex',
@@ -3747,10 +3769,11 @@ test('In-match P2PRoom auto-reconnect + manual reconnect(), mid-match seat recla
     }
     list.push(msg);
   };
+  const inMatchCalls: unknown[][] = [];
   const hostRoom = makeFakeRoom('host-0', {
     peers: activePeers,
     getRttMs: () => 8,
-    setInMatch() {},
+    setInMatch: (...args) => inMatchCalls.push(args),
     setMaxPeers() {},
     disconnectPeer(pid, reason) {
       disconnectedReasons.set(pid, reason);
@@ -3805,6 +3828,7 @@ test('In-match P2PRoom auto-reconnect + manual reconnect(), mid-match seat recla
   assert.equal(hostNet._peerToSlot.get('peer-grok-1'), 1);
 
   hostNet.launchMatch();
+  assert.deepEqual(inMatchCalls, [[true, 1]], 'the room knows how many guests the match has');
   hostNet._announceIntroStart('all_ready', 0);
 
   // Guest cannot issue host-only humanReclaim

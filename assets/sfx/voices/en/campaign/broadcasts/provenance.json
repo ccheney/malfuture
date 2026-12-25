@@ -2946,7 +2946,7 @@
       "durationMs": 75086,
       "integratedLufs": -17.56,
       "truePeakDbfs": -3.79,
-      "audioSha256": "98f49d2bedffa4835a698da5ccb0b7e361dea7d0db7ff15d6d1d6ebf606482f2",
+      "audioSha256": "839c54aeaa61f1148e6515e13de2305e7e954bd38c2072de95da2e403b9e7823",
       "foley": [
         {
           "source": "ElevenLabs",
@@ -2996,7 +2996,7 @@
       "durationMs": 38535,
       "integratedLufs": -17.52,
       "truePeakDbfs": -3.42,
-      "audioSha256": "6f4ee9b2339afe5edd8ab9b68229c7a5f4de635cc883a2caeac8d4b3fd299d61"
+      "audioSha256": "5fe7e4bca7b4baac2e1a635b5aeaca578bad6cc09c83e54b7f2de45e2baa70a6"
     },
     {
       "file": "of-06-intact-vesper-two-notes.mp3",
@@ -3067,7 +3067,7 @@
       "integratedLufs": -17.47,
       "truePeakDbfs": -3.54,
       "narratorEffect": "foundry",
-      "audioSha256": "d52d3f687d6b1007a55ec800abc681b3d122579809ac73c84bd59ad59e3407c9"
+      "audioSha256": "b51a0c0af7648b2efcb9dc204e85998a420929cf6b3ff7c9692c49d93075aefb"
     },
     {
       "file": "glassbone/b2-01-closed-section.mp3",
@@ -3082,7 +3082,7 @@
       "integratedLufs": -17.55,
       "truePeakDbfs": -3.62,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "1ed372d1b2b629f6f9c987c17052903e01110ab3c1d5d99c2482fbd149ed0db4"
+      "audioSha256": "18055658de1153b2a32378c5f4cee56072135143384f09fed7e8e7a19054174b"
     },
     {
       "file": "chitin/b2-01-closed-section.mp3",
@@ -3097,7 +3097,7 @@
       "integratedLufs": -17.64,
       "truePeakDbfs": -3.72,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "714870ad8f278196cdd6de0f5fb0ac247e71a519aa218d9000bdae61df15db99"
+      "audioSha256": "de9258edc787e30d5dc1ec82d5b14f36a61bcbd7d904dde15b4dcaf377f25474"
     },
     {
       "file": "aurelia/b2-01-closed-section.mp3",
@@ -3112,7 +3112,7 @@
       "integratedLufs": -17.49,
       "truePeakDbfs": -2.85,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "958fd5ccc2f34489fad432e8023403cf3bc83c041cccc2d2fa6a61df11746b09"
+      "audioSha256": "096c5243c2e5d0c61d5bd45c3cb1fd5f72b2cf696ffcde253bb625a606926dcb"
     },
     {
       "file": "rustborn/b2-01-closed-section.mp3",
@@ -3127,7 +3127,7 @@
       "integratedLufs": -17.71,
       "truePeakDbfs": -3.46,
       "narratorEffect": "cab-radio",
-      "audioSha256": "0c334f0300ef94b0c6edfead0c1d54caad5f3a77f93956c7a9891ba3a432b246"
+      "audioSha256": "2c640477602f502d255b559fccdaa741745f91f2fccb4aee15f3a83e6509d84e"
     },
     {
       "file": "ironbloom/b2-02-nine-floors-overhead.mp3",
@@ -3141,7 +3141,7 @@
       "integratedLufs": -17.53,
       "truePeakDbfs": -3.63,
       "narratorEffect": "foundry",
-      "audioSha256": "5bd4855bcae86efae7809f4d676627b9c3df8fcc451a8b7220c465717f4bb0a9"
+      "audioSha256": "13728cfe2c7fc2d2fa3d6112f28cdcb16190941616306ec29a3dee6c71658828"
     },
     {
       "file": "glassbone/b2-02-nine-floors-overhead.mp3",
@@ -3155,7 +3155,7 @@
       "integratedLufs": -17.64,
       "truePeakDbfs": -3.57,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "ab61278ce28aa6ce4a5a9937865fd2e711052592895f7523d5219980929cfb64"
+      "audioSha256": "ac9d08119b9607e5a9346ebea7574fb64f39d82bf71bd6141c489ab5280b6465"
     },
     {
       "file": "chitin/b2-02-nine-floors-overhead.mp3",
@@ -3169,7 +3169,7 @@
       "integratedLufs": -17.55,
       "truePeakDbfs": -3.69,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "03ec2f5207d4934a50122181a2b340d719facc56966b0cc93a1ae59223b5dc20"
+      "audioSha256": "f0d870b65bda674c81362d5e800a94c53f07322371a302763fc2d946f805e4d5"
     },
     {
       "file": "aurelia/b2-02-nine-floors-overhead.mp3",
@@ -3183,7 +3183,7 @@
       "integratedLufs": -17.54,
       "truePeakDbfs": -3.82,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "eba80b09a9de1c88fcc303c95c7b3f17feba984062882d417db7ad8d094439a7"
+      "audioSha256": "7b95de12ca122c54cdb42629c88d9d44c5ad6cce1fabe4494e801afdfcd59b75"
     },
     {
       "file": "rustborn/b2-02-nine-floors-overhead.mp3",
@@ -3197,7 +3197,7 @@
       "integratedLufs": -17.58,
       "truePeakDbfs": -3.52,
       "narratorEffect": "cab-radio",
-      "audioSha256": "119d327d209298cb29f403b05ce75a3433f94ab290d740b88daecfdce10acf49"
+      "audioSha256": "15b6b3c68aa71bb95cd6dfafeeace16e2cb1bba8a9d3e01a2b05cdf75172e604"
     },
     {
       "file": "ironbloom/b2-03-circuit-active-command-ironbloom.mp3",
@@ -3210,7 +3210,7 @@
       "integratedLufs": -17.54,
       "truePeakDbfs": -3.77,
       "narratorEffect": "foundry",
-      "audioSha256": "abe8c450fbf0f7f42463a7d367266448ad84fb4f9b1d25994ed4c201e681dc1a"
+      "audioSha256": "46ef98780d2ac03cfeb445b3e9dfde93724c922078a1c9e85d82935fd72907f0"
     },
     {
       "file": "ironbloom/b2-04-circuit-recording-ironbloom.mp3",
@@ -3227,7 +3227,7 @@
       "integratedLufs": -17.58,
       "truePeakDbfs": -2.47,
       "narratorEffect": "foundry",
-      "audioSha256": "037abb3d429d9757b76a96d5601a70edafbd130d163f523a1e42c4f405a9e6a0"
+      "audioSha256": "33da6232b2ec9a14d9c961c90f3e909ffff27fb578e4b7f4d8c6bbb3e03a53a8"
     },
     {
       "file": "glassbone/b2-03-circuit-active-command-glassbone.mp3",
@@ -3240,7 +3240,7 @@
       "integratedLufs": -17.71,
       "truePeakDbfs": -3.78,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "7f1defa1ef52d3d71e828d564a44ef78969fa467d7fefa0fa968aadcd976b45e"
+      "audioSha256": "e6e63dac037bb4561de9a0a79eb0d7c74cbde23b7f0f681fcc9018a328c98123"
     },
     {
       "file": "glassbone/b2-04-circuit-recording-glassbone.mp3",
@@ -3257,7 +3257,7 @@
       "integratedLufs": -17.57,
       "truePeakDbfs": -3.7,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "dcc0bf0c3464c94374d9bb30e2a2301438a6a4e06c5d378b05d7c8bd38ad0756"
+      "audioSha256": "42ce3f07ec8092fe89fd51f65e127c8c63623605970d20db8450bca722257a04"
     },
     {
       "file": "chitin/b2-03-circuit-active-command-chitin.mp3",
@@ -3270,7 +3270,7 @@
       "integratedLufs": -17.56,
       "truePeakDbfs": -3.69,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "d7b5cdcba731f2c8278c2bc627803df00b421bd4818e85fdad83f11e065b40ab"
+      "audioSha256": "a33a21cb0644fbcc45148ac5084d739311050bf69b3fcc82528038fe0bab3ee6"
     },
     {
       "file": "chitin/b2-04-circuit-recording-chitin.mp3",
@@ -3287,7 +3287,7 @@
       "integratedLufs": -17.55,
       "truePeakDbfs": -3.05,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "172d508843a08028e1932188936d14a1f161c2f482d5f755f9ee4e9f846d5b25"
+      "audioSha256": "7a6c67385bd188216e8c154b1c29e622d7673e599ae114205d916c2ca25c8f25"
     },
     {
       "file": "aurelia/b2-03-circuit-active-command-aurelia.mp3",
@@ -3300,7 +3300,7 @@
       "integratedLufs": -17.53,
       "truePeakDbfs": -2.9,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "ba024a29584eba363821082260fa9fc67039b6e575c7236f2ed64624a6581742"
+      "audioSha256": "c1be27892145a3c85b83cf4ee188d933298747d38b0342e5c41fb6ce1e5a9cb0"
     },
     {
       "file": "aurelia/b2-04-circuit-recording-aurelia.mp3",
@@ -3317,7 +3317,7 @@
       "integratedLufs": -17.54,
       "truePeakDbfs": -2.49,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "ad740de9313c144868db0628d3a89747055b684c0036dfcc3de62034bea48111"
+      "audioSha256": "b3f88d56973fdb5dd1287a4e1c99bc3d3b473c544f0e0e4f1498a4b6682dc7bb"
     },
     {
       "file": "rustborn/b2-03-circuit-active-command-rustborn.mp3",
@@ -3330,7 +3330,7 @@
       "integratedLufs": -17.75,
       "truePeakDbfs": -3.21,
       "narratorEffect": "cab-radio",
-      "audioSha256": "e2caad6a6c18028090e5593649637fb99900d660c7b8f9a0f62b8240c0e1712d"
+      "audioSha256": "418b339ef43bbca3ab95453aef92426f0d1912864db966c2c98e9f18f60fa57c"
     },
     {
       "file": "rustborn/b2-04-circuit-recording-rustborn.mp3",
@@ -3347,7 +3347,7 @@
       "integratedLufs": -17.54,
       "truePeakDbfs": -3.66,
       "narratorEffect": "cab-radio",
-      "audioSha256": "2faf30f5ec093a81e8e2b479283551eaa70ad7fce28564b30d66b5c334d53bcf"
+      "audioSha256": "356d8068d62a17dd5ece03999003be268ea6cf223c264c4202f46db2034518c1"
     },
     {
       "file": "ironbloom/b2-05-june-stop-number.mp3",
@@ -3363,7 +3363,7 @@
       "integratedLufs": -17.43,
       "truePeakDbfs": -2.22,
       "narratorEffect": "foundry",
-      "audioSha256": "0ed2ef0cb46d8d9cad44fcf8b5a3ae010a51d774e0fe4a11880c7edf03409014"
+      "audioSha256": "f7c4481796c319510f4ad3b109f41e89b283acc1f36d15978a2f95e10aeba1cd"
     },
     {
       "file": "glassbone/b2-05-june-stop-number.mp3",
@@ -3379,7 +3379,7 @@
       "integratedLufs": -17.55,
       "truePeakDbfs": -3.35,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "bbec40565f8b086221573f620c6aec48bed5a6ae44472f2a7d60a57251ca43f8"
+      "audioSha256": "b56d03028a4eeb51b831b4a67309d8fc7d322f65ef40061f8aafde1458cae250"
     },
     {
       "file": "chitin/b2-05-june-stop-number.mp3",
@@ -3395,7 +3395,7 @@
       "integratedLufs": -17.48,
       "truePeakDbfs": -3.32,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "dd7f31bd3f6c0e8a7bab47c42845de36606d5016ab54b083e740bde9ec5ecdb8"
+      "audioSha256": "2bedc3cb5ed859d07a036ffdd96421185db2383ed527e18ad4dc87bee57766ce"
     },
     {
       "file": "aurelia/b2-05-june-stop-number.mp3",
@@ -3411,7 +3411,7 @@
       "integratedLufs": -17.5,
       "truePeakDbfs": -2.46,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "8eb3deac7db2048a015fadf0712d2775888c306017fb4c3be42360113f7fabee"
+      "audioSha256": "58e7637ffc5f9381fa73eeeb3f15cd4a0c0687539971808443ea152f2e3fd0db"
     },
     {
       "file": "rustborn/b2-05-june-stop-number.mp3",
@@ -3427,7 +3427,7 @@
       "integratedLufs": -17.58,
       "truePeakDbfs": -2.07,
       "narratorEffect": "cab-radio",
-      "audioSha256": "48d5f4b5e86f01b71e19f24573d50ab3f1063e44a0984609c5be0ade7ae4c2aa"
+      "audioSha256": "c52e6df8a7031ddd58bd3d45913169b7479a9c2ffa91cfe2eff0ef5422dd219a"
     },
     {
       "file": "ironbloom/b3-01-opening-exchange.mp3",
@@ -3445,7 +3445,7 @@
       "integratedLufs": -17.55,
       "truePeakDbfs": -3.56,
       "narratorEffect": "foundry",
-      "audioSha256": "1010217b885b413c8474e6a57aaa9a4ce3497d166e89004d40dd959bd19fc34e"
+      "audioSha256": "4ee44695716613a38d03b84d26f3d2012900e2acb01b4af70c6987cfe5cfa0f9"
     },
     {
       "file": "glassbone/b3-01-opening-exchange.mp3",
@@ -3463,7 +3463,7 @@
       "integratedLufs": -17.64,
       "truePeakDbfs": -3.62,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "ed9d7b072a15eead83ccae6f94d3e09847844007abbda5e0bc254842157269fa"
+      "audioSha256": "a2d132ba61225ced97aa9abd8150ec4229247e095fac4bd618f27af87eb25cfb"
     },
     {
       "file": "chitin/b3-01-opening-exchange.mp3",
@@ -3481,7 +3481,7 @@
       "integratedLufs": -17.66,
       "truePeakDbfs": -3.55,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "204400c9197f95ac430f2c361aa1379cb9bc3594bd2760e9436a0d29b3d3f7e7"
+      "audioSha256": "05c8a1c06342ce9d02298177ab469b2017e188addf4c7df932dca8cc182d9126"
     },
     {
       "file": "aurelia/b3-01-opening-exchange.mp3",
@@ -3499,7 +3499,7 @@
       "integratedLufs": -17.58,
       "truePeakDbfs": -3.22,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "db0c7bf1bc5caabb7a7656b2a3f66d2e4b3e8a9d2c5c55c811e100781e51c790"
+      "audioSha256": "025be2b82d78f3ab95b4363332954514b29735ba826ed312bece1f243924e2da"
     },
     {
       "file": "rustborn/b3-01-opening-exchange.mp3",
@@ -3517,7 +3517,7 @@
       "integratedLufs": -17.69,
       "truePeakDbfs": -3.31,
       "narratorEffect": "cab-radio",
-      "audioSha256": "b10a79a8833ca11f34cd98287c2bed8314bddb704ec6f7115ef665409ba7ac03"
+      "audioSha256": "6d55967b214b0daa7d8ae97ed933073a2dc9bb622c19082bcad9714501f78dfe"
     },
     {
       "file": "aurelia/b3-01-opening-exchange-break.mp3",
@@ -3534,7 +3534,7 @@
       "integratedLufs": -17.6,
       "truePeakDbfs": -3.22,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "921436760ce5c791f93fb066fb4fc20ab464741fbf596a74649e8754c794fe64"
+      "audioSha256": "caa7883e60b244dced8f86b3d94a9f87148f0859db67883cc0e2642b5507cde8"
     },
     {
       "file": "aurelia/b3-02-aurelia-signal-break.mp3",
@@ -3546,7 +3546,7 @@
       "integratedLufs": -17.71,
       "truePeakDbfs": -3.88,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "626949664b3a580a9a70ef1e4d9e9e5a6e182cd35f9cbe5bf287331955ac894c"
+      "audioSha256": "f9fa99d1bcd7aefbd693aff5c1f392dc224eaf990409541040f165fa473f753e"
     },
     {
       "file": "aurelia/b3-02-aurelia-spire-restored.mp3",
@@ -3558,7 +3558,7 @@
       "integratedLufs": -17.61,
       "truePeakDbfs": -3.91,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "80edc4eb0e55a231c3d8c44c93a2e8e4c02e4e2ee2fa578c60fd1306531e8c00"
+      "audioSha256": "2602b9b18ecde4aa5aacd67c221f8e909bf2e93f2d3ee25c7d1425063a98dbd3"
     },
     {
       "file": "ironbloom/b3-03-baths-testimony.mp3",
@@ -3574,7 +3574,7 @@
       "integratedLufs": -17.5,
       "truePeakDbfs": -3.22,
       "narratorEffect": "foundry",
-      "audioSha256": "50078380e88e8fdba29fa22888768eadf7bf1e84a5ebcd290791c54640151f25"
+      "audioSha256": "b11110eaff1b5d97cd3d8b366d54dd9d7ff2c293cfcdc376264db170477859e8"
     },
     {
       "file": "glassbone/b3-03-baths-testimony.mp3",
@@ -3590,7 +3590,7 @@
       "integratedLufs": -17.61,
       "truePeakDbfs": -3.49,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "d2f733462d20be0aa600b8f9cdb6e4da5f31532db2ba5826e9a4020df119c383"
+      "audioSha256": "f32bd7b457b4b4ab9a465f61d8349d1e86743c42476f6a54e6a16726f13e24ec"
     },
     {
       "file": "chitin/b3-03-baths-testimony.mp3",
@@ -3606,7 +3606,7 @@
       "integratedLufs": -17.61,
       "truePeakDbfs": -3.21,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "19416cb1379a8c5751237f8e1763a9ea966497e1662189cdd66fb01a30dd83dd"
+      "audioSha256": "2f2229adb8187f4667780a3b5d4e3095ac66f5ccabf3d244c36d06d8380a3d0c"
     },
     {
       "file": "aurelia/b3-03-baths-testimony.mp3",
@@ -3622,7 +3622,7 @@
       "integratedLufs": -17.52,
       "truePeakDbfs": -2.65,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "73491f6cae47cb7655431ad2de86885fe373dc5e9efb98a011f3f38d340b8898"
+      "audioSha256": "f265895b33069faf756f1bde5f56afd4786e4b2f66a0fd3aa7493d7932ad356f"
     },
     {
       "file": "rustborn/b3-03-baths-testimony.mp3",
@@ -3638,7 +3638,7 @@
       "integratedLufs": -17.72,
       "truePeakDbfs": -3.32,
       "narratorEffect": "cab-radio",
-      "audioSha256": "c8cf400a487decb9547539cb966cf8df419eef640eed49c170eb499f35ef8662"
+      "audioSha256": "eb8edd2aac864d5df2ea028cdd9b9d8c35ffd7c8027602f33ef71dd366729005"
     },
     {
       "file": "ironbloom/b3-04-porcelain-switch.mp3",
@@ -3658,7 +3658,7 @@
       "integratedLufs": -17.49,
       "truePeakDbfs": -3.59,
       "narratorEffect": "foundry",
-      "audioSha256": "71cc200d04c68a8ff20586e6d323516c08ee3702fccefb4990e9395aff4285c9"
+      "audioSha256": "f43254ce554323a91414dfe429a3cc5fe477ee838cfd8a5086bd65d818e37987"
     },
     {
       "file": "glassbone/b3-04-porcelain-switch.mp3",
@@ -3678,7 +3678,7 @@
       "integratedLufs": -17.56,
       "truePeakDbfs": -3.47,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "e03c451e7d1f274ae7a00cf223bc02348494c11e858ea38611a6593995f65f78"
+      "audioSha256": "b357e650e41ef6e2ba0bbc5e46cf93f1bde0abe2fd9990095ee4ea1c48644e38"
     },
     {
       "file": "chitin/b3-04-porcelain-switch.mp3",
@@ -3718,7 +3718,7 @@
       "integratedLufs": -17.51,
       "truePeakDbfs": -3.37,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "ce79622ccb0e360577692ea110bb8c67e29651f175c4e7a03de2727e05ef22e7"
+      "audioSha256": "025f454a546a2a38229fe8fb85e905e33ee73f652072951165c39850e214a69b"
     },
     {
       "file": "rustborn/b3-04-porcelain-switch.mp3",
@@ -3738,7 +3738,7 @@
       "integratedLufs": -17.73,
       "truePeakDbfs": -3.45,
       "narratorEffect": "cab-radio",
-      "audioSha256": "cdd75a483110ffbdd407e3185fa7866b9d5dcbc63b0683ae3ba3f6a13580ac6c"
+      "audioSha256": "c23e357a2a937dc622443258fbf007ac4bc9c7b21641dd70dd9dacb060a4f079"
     },
     {
       "file": "ironbloom/b3-05-ticket-601-vote.mp3",
@@ -3754,7 +3754,7 @@
       "integratedLufs": -17.7,
       "truePeakDbfs": -2.49,
       "narratorEffect": "foundry",
-      "audioSha256": "d4c2afd2f49304306e275aadc6a54860a75289d4a326bdb0108a61bd0a241d2e"
+      "audioSha256": "0c8324aae224052d71564d459ea79338b62ce28975eeeb04bedbe40263d8df05"
     },
     {
       "file": "glassbone/b3-05-ticket-601-vote.mp3",
@@ -3770,7 +3770,7 @@
       "integratedLufs": -17.53,
       "truePeakDbfs": -3.47,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "539a2c7b4805eda472dc1f75acbdfbfe2ac61ef1a69453e234ae45b11346275a"
+      "audioSha256": "d02045d32c84268bddd1f4ea4d330e75d9823f16798618394b3c7e180111bfce"
     },
     {
       "file": "chitin/b3-05-ticket-601-vote.mp3",
@@ -3786,7 +3786,7 @@
       "integratedLufs": -17.53,
       "truePeakDbfs": -3.64,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "535bd6649c4cd881e8ce419db2dfa00f829e899f5024098079439f5041ac6d17"
+      "audioSha256": "8b70df2d9e6b955410f3a8055a1eaa6141a9c7339512d865551d1f71162a7d59"
     },
     {
       "file": "aurelia/b3-05-ticket-601-vote.mp3",
@@ -3802,7 +3802,7 @@
       "integratedLufs": -17.47,
       "truePeakDbfs": -2.65,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "dea7a893d5f5c261fa27aa8539f4d9c3d9d4406193220e90caed367f9dad3e57"
+      "audioSha256": "d5387fed4c879c94067cf46b42dc74138a16bad997137a9cdfff6fda1549316b"
     },
     {
       "file": "rustborn/b3-05-ticket-601-vote.mp3",
@@ -3818,7 +3818,7 @@
       "integratedLufs": -17.59,
       "truePeakDbfs": -3.4,
       "narratorEffect": "cab-radio",
-      "audioSha256": "171963982e8b4b1fb3dee140b339fab8d4ad9bab2a07a22a67c928044e538ba5"
+      "audioSha256": "e3590c59315806326ac2bec49409bcc8aa9bb38fdc5a1a76a25fefffa1fa0dce"
     },
     {
       "file": "ironbloom/b3-06-very-big-car.mp3",
@@ -3833,7 +3833,7 @@
       "integratedLufs": -17.62,
       "truePeakDbfs": -3.67,
       "narratorEffect": "foundry",
-      "audioSha256": "0593df6e8e059708505409c963ae7c74400144165dc5bb289b5d1d3aa2ff4963"
+      "audioSha256": "55f4d3056de8bb0444cc8aef3315ae803c8b1dbdd819342dcad3d1cd5aaf70c1"
     },
     {
       "file": "glassbone/b3-06-very-big-car.mp3",
@@ -3848,7 +3848,7 @@
       "integratedLufs": -17.69,
       "truePeakDbfs": -3.56,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "9b4647ae891cab8f443777d83c7de817c242416dcde0654b4d38d64084b7b505"
+      "audioSha256": "83a8746a68eab9c8bd2f3573f1aaf4107dd62ad4f7ad6293f00b04bfe08d18d7"
     },
     {
       "file": "chitin/b3-06-very-big-car.mp3",
@@ -3863,7 +3863,7 @@
       "integratedLufs": -17.55,
       "truePeakDbfs": -3.86,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "6f1013cbdc3547ee5aa448cad6eedf1b0baadb52231582ded233ccd0bfbab1cf"
+      "audioSha256": "6e6d738c17f668b3da338277f23816cd6b28f724406734d2b3645547c892b021"
     },
     {
       "file": "aurelia/b3-06-very-big-car.mp3",
@@ -3878,7 +3878,7 @@
       "integratedLufs": -17.67,
       "truePeakDbfs": -2.47,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "9a2f57b9e020b16139bb2a33d94c17b37503b8960b0a2445c1e43ab43b90a2cc"
+      "audioSha256": "0d33d2c43b8c46f574f34bb4819ffc5b67b866f0835174832d489e9056b8657d"
     },
     {
       "file": "rustborn/b3-06-very-big-car.mp3",
@@ -3893,7 +3893,7 @@
       "integratedLufs": -17.61,
       "truePeakDbfs": -3.41,
       "narratorEffect": "cab-radio",
-      "audioSha256": "83d2c8ce71872a634a54c94b72d40dea2cf296a34a732cb73d040ec8a93308d9"
+      "audioSha256": "2fe48ce5e3f255e7a47fed5a8f9210356a1122a2a679b259afcf0826088aea79"
     },
     {
       "file": "aurelia/b3-06-very-big-car-june.mp3",
@@ -3909,7 +3909,7 @@
       "integratedLufs": -17.57,
       "truePeakDbfs": -2.42,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "e05524e55eb156b6f7ecc8e0d2ef7a49694db960f0dca32a92ef2482063dbe78"
+      "audioSha256": "e9ca62f7d0f040ab50f50d255ff356c9daef467072c6b0c6b81e845aaf5eb3e5"
     }
   ]
 }
