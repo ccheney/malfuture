@@ -239,8 +239,8 @@ uniform float uTime;
 uniform float uRisingBlend;
 uniform float uMapWorldSize;
 
-layout(location = 0) out vec4 outColor;
-layout(location = 1) out vec4 outNormalDepthId;
+layout(location = 0) out vec4 outNormalDepthId;
+layout(location = 1) out vec4 outColor;
 layout(location = 2) out vec4 outEmissive;
 
 vec3 safeNormalize(vec3 v) {
@@ -321,8 +321,8 @@ uniform float uWeatherWetness;
 uniform float uTime;
 uniform float uRisingBlend;
 
-layout(location = 0) out vec4 outColor;
-layout(location = 1) out vec4 outNormalDepthId;
+layout(location = 0) out vec4 outNormalDepthId;
+layout(location = 1) out vec4 outColor;
 layout(location = 2) out vec4 outEmissive;
 
 float cloudBand(vec2 p) {

@@ -75,7 +75,7 @@ class TargetBuilder {
     }
     gl.bindVertexArray(this._vao);
     gl.bindFramebuffer(gl.FRAMEBUFFER, this._framebuffer);
-    gl.drawBuffers([gl.COLOR_ATTACHMENT0, withoutNormals ? gl.NONE : gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
+    gl.drawBuffers([withoutNormals ? gl.NONE : gl.COLOR_ATTACHMENT0, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     for (const location of moved) gl.uniform1i(location, 0);
     gl.bindBufferBase(gl.UNIFORM_BUFFER, COMMON_LIGHTING_UBO_BINDING, block);

@@ -29,13 +29,11 @@ async function checkDepth() {
   renderer._drawTerrainGBuffer = function (...args) {
     terrain.apply(this, args);
     const read = () => {
-      gl.readBuffer(gl.COLOR_ATTACHMENT1);
       const byte = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE) === gl.UNSIGNED_BYTE;
       const pixels = byte
         ? new Uint8Array(canvas.width * canvas.height * 4)
         : new Float32Array(canvas.width * canvas.height * 4);
       gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, byte ? gl.UNSIGNED_BYTE : gl.FLOAT, pixels);
-      gl.readBuffer(gl.COLOR_ATTACHMENT0);
       return pixels;
     };
     const before = read();

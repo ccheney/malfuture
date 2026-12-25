@@ -20,8 +20,8 @@ uniform vec2 uPentadLift;
 // @include ./commonLighting.glsl
 // @include ./terrainMaterial.glsl
 
-layout(location = 0) out vec4 outColor;
-layout(location = 1) out vec4 outNormalDepthId;
+layout(location = 0) out vec4 outNormalDepthId;
+layout(location = 1) out vec4 outColor;
 layout(location = 2) out vec4 outEmissive;
 
 // @include ./worldRim.glsl
