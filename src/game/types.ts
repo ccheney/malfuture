@@ -1823,6 +1823,26 @@ export interface NetSnapshot extends MatchModeAndSystemFields {
   weather?: Record<string, unknown> | null;
   mutators?: (Partial<MatchMutators> & Record<string, unknown>) | null;
   events?: Array<Record<string, unknown>>;
+  /** `events` holds everything since this event that the guest still needs. Without that event it must ask again. */
+  eventsAfter?: number;
+  /** Present when the host no longer keeps every event since `eventsAfter`. */
+  world?: NetWorldState;
+}
+
+/** What events have done to the map and the match records, for a guest that missed too many of them. */
+export interface NetWorldState {
+  /** Newest event of this kind the host no longer keeps: guests past it do not need this state. */
+  after: number;
+  /** Terrain corners that differ from the generated map: [first index, centimetres below the highest rim...]. */
+  corners: number[][];
+  /** Scorched tiles: [first index, hundredths...]. */
+  scorch: number[][];
+  /** Destroyed props: gaps between their indices. */
+  props: number[];
+  craters: number[][];
+  rubble: number[][];
+  wreckage: number[][];
+  losses: unknown[][];
 }
 
 export interface MatchMutators {

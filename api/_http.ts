@@ -60,6 +60,8 @@ export function formatReplayDuration(sec: number): string {
 export interface UpstashClient {
   redisCmd: (args: unknown[]) => Promise<unknown>;
   redisPipeline: (commands: unknown[][]) => Promise<unknown[]>;
+  /** Like redisCmd, but commands asked for in the same turn travel in one request. */
+  redisTogether: (args: unknown[]) => Promise<unknown>;
 }
 
 /** Longest wait for one store reply. Replay uploads send up to about 700 KB. */
@@ -123,5 +125,25 @@ export function createUpstashClient(
     });
   }
 
-  return { redisCmd, redisPipeline };
+  let waiting: unknown[][] = [];
+  let sent: Promise<unknown[]> | null = null;
+  async function redisTogether(args: unknown[]): Promise<unknown> {
+    const index = waiting.push(args) - 1;
+    sent ??= Promise.resolve().then(async () => {
+      const commands = waiting;
+      waiting = [];
+      sent = null;
+      return commands.length > 1 ? redisPipeline(commands) : [await redisCmd(commands[0])];
+    });
+    return (await sent)[index];
+  }
+
+  return { redisCmd, redisPipeline, redisTogether };
+}
+
+export function resolveUpstashEnv(): { url: string; token: string } | null {
+  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '';
+  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';
+  if (!url || !token) return null;
+  return { url, token };
 }
