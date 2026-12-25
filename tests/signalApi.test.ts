@@ -680,6 +680,8 @@ async function startMatch(
   const info = await host.hostRoom('Host');
   assert.ok(info);
   const guests = Array.from({ length: guestCount }, makeRoom);
+  const gaveUp: string[] = [];
+  for (const g of guests) g.onPeerLeft = (_id, reason) => gaveUp.push(String(reason));
   for (const g of guests) await g.joinRoom(info.roomCode, 'Guest');
   await run(4000);
   assert.equal(host.getPeers().length, guestCount);
@@ -689,6 +691,7 @@ async function startMatch(
   return {
     host,
     guests,
+    gaveUp,
     paths,
     live,
     calls,
@@ -831,8 +834,6 @@ test('A new connection that closes before the host said a word is not a refusal'
   const m = await startMatch(1);
   try {
     const [guest] = m.guests;
-    let gaveUp = 0;
-    guest.onPeerLeft = () => gaveUp++;
     const hostId = m.host.localPeerId;
     // The host hears nothing on the first new connection, which then closes.
     let first: unknown;
@@ -847,7 +848,7 @@ test('A new connection that closes before the host said a word is not a refusal'
     guest._removePeer(hostId, 'pc_failed');
     await m.run(10_000);
     assert.equal(m.calls.offer, 3);
-    assert.equal(gaveUp, 0);
+    assert.equal(m.gaveUp.length, 0);
     assert.deepEqual(m.events, ['resumed']);
   } finally {
     m.end();
@@ -859,8 +860,6 @@ test('A guest that gives up while it is moving over stops knocking on the room',
   const m = await startMatch(1, { offline: () => offline });
   try {
     const [guest] = m.guests;
-    let gaveUp = 0;
-    guest.onPeerLeft = () => gaveUp++;
     const refuse = () => {
       m.host._removePeer(guest.localPeerId, 'match_in_progress');
       guest._removePeer(m.host.localPeerId, 'channel_error');
@@ -870,7 +869,7 @@ test('A guest that gives up while it is moving over stops knocking on the room',
     while (!m.calls.offer || m.calls.offer < 3) await m.run(50);
     offline = true;
     refuse();
-    assert.equal(gaveUp, 1);
+    assert.equal(m.gaveUp.length, 1);
     await m.run(40_000);
     assert.equal(m.calls.offer, 3);
     assert.equal(guest.getPeers().length, 0);
@@ -884,8 +883,6 @@ test('A guest whose new connection is being set up at the time limit does not gi
   const m = await startMatch(1, { offline: () => offline });
   try {
     const [guest] = m.guests;
-    let gaveUp = 0;
-    guest.onPeerLeft = () => gaveUp++;
     offline = true;
     setPathDead(m.paths[0], true);
     guest._removePeer(m.host.localPeerId, 'pc_failed');
@@ -897,7 +894,7 @@ test('A guest whose new connection is being set up at the time limit does not gi
       setTimeout(() => guest._attachDataChannel(peer, dc), 6000); // a slow handshake
     });
     await m.run(15_000);
-    assert.equal(gaveUp, 0);
+    assert.equal(m.gaveUp.length, 0);
     assert.deepEqual(m.events, ['resumed']);
   } finally {
     m.end();
