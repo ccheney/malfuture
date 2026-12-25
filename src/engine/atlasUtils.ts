@@ -257,35 +257,61 @@ export function uploadDrawableAtlasElements(params: {
   return uploaded;
 }
 
+/** More rects than this cost less as one large upload. */
+const MAX_RECT_UPLOADS = 8;
+
+/**
+ * Uploads parts of a canvas, each through a small canvas of its own size. Safari and Firefox read back the
+ * whole source canvas for every upload, even when only a part of it is asked for.
+ */
+export class AtlasRectUploader {
+  /** One canvas for each size: changing the size of a canvas allocates it again. */
+  private _scratch = new Map<string, CanvasRenderingContext2D | null>();
+
+  /** Copies the rects to the same place in the bound texture. `false` means nothing was uploaded. */
+  upload(
+    gl: WebGL2RenderingContext,
+    source: HTMLCanvasElement | OffscreenCanvas,
+    slots: readonly AtlasRect[],
+    dirtyIndices: readonly number[]
+  ): boolean {
+    if (dirtyIndices.length > MAX_RECT_UPLOADS) return false;
+    if (dirtyIndices.some((idx) => !this._scratchFor(slots[idx]))) return false;
+    for (const idx of dirtyIndices) {
+      const s = slots[idx];
+      const ctx = this._scratchFor(s) as CanvasRenderingContext2D;
+      ctx.drawImage(source, s.x, s.y, s.w, s.h, 0, 0, s.w, s.h);
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, s.x, s.y, gl.RGBA, gl.UNSIGNED_BYTE, ctx.canvas);
+    }
+    return true;
+  }
+
+  private _scratchFor({ w, h }: AtlasRect): CanvasRenderingContext2D | null {
+    const size = `${w}x${h}`;
+    let ctx = this._scratch.get(size);
+    if (ctx === undefined) {
+      ctx = (createAtlasCanvas(w, h)?.getContext('2d') ?? null) as CanvasRenderingContext2D | null;
+      this._scratch.set(size, ctx);
+    }
+    return ctx;
+  }
+
+  dispose(): void {
+    this._scratch.clear();
+  }
+}
+
 export function uploadFallbackCanvasRects(
   gl: WebGL2RenderingContext,
   texture: WebGLTexture,
   sourceCanvas: HTMLCanvasElement | OffscreenCanvas,
-  atlasWidth: number,
+  uploader: AtlasRectUploader,
   slots: readonly AtlasRect[],
-  dirtyIndices: readonly number[],
-  maxSubRects = 6
+  dirtyIndices: readonly number[]
 ): void {
   if (!dirtyIndices.length || gl.isContextLost?.()) return;
   gl.bindTexture(gl.TEXTURE_2D, texture);
-  const hasSubRect =
-    typeof gl.pixelStorei === 'function' &&
-    gl.UNPACK_ROW_LENGTH !== undefined &&
-    gl.UNPACK_SKIP_PIXELS !== undefined &&
-    gl.UNPACK_SKIP_ROWS !== undefined;
-  if (hasSubRect && dirtyIndices.length <= maxSubRects) {
-    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, atlasWidth);
-    for (const idx of dirtyIndices) {
-      const s = slots[idx];
-      if (!s) continue;
-      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, s.x);
-      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, s.y);
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, s.x, s.y, s.w, s.h, gl.RGBA, gl.UNSIGNED_BYTE, sourceCanvas);
-    }
-    gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-    gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
-    gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-  } else {
+  if (!uploader.upload(gl, sourceCanvas, slots, dirtyIndices)) {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, sourceCanvas);
   }
   if (typeof gl.generateMipmap === 'function') {
