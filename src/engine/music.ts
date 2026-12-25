@@ -5,6 +5,7 @@
  */
 import { getLocale, t } from '../i18n/format.js';
 import { resolveAssetUrl } from './assetUrl.js';
+import { AUDIBLE_LEVEL, audioRetryDelayMs, probeAudioFile } from './audioLoading.js';
 import { EXPANSION_MUSIC_TRACKS } from './expansionAudio.js';
 import { WAVE2_MUSIC_TRACKS } from './wave2Audio.js';
 
@@ -1542,6 +1543,8 @@ export function resolveIntroStinger(mapId?: string, themeMusic?: string): MapInt
   return title === spec.title ? spec : { ...spec, title };
 }
 const MAX_RECENT_PER_MOOD = 6;
+/** Fresh loads of one track the server does have, before the music moves on to another. */
+const MAX_TRACK_RELOADS = 2;
 let _memoryRecentTracks: string[] = [];
 
 export class MusicEngine {
@@ -1549,7 +1552,10 @@ export class MusicEngine {
   masterVolume: number;
   crossfadeSec: number;
   battleExitCrossfadeSec: number;
+  /** The player's own mute. With it on, or a volume at zero, no track or stinger loads. */
   muted: boolean;
+  /** Silent because other music has the floor (a campaign, the pentad opening); tracks still load and run on. */
+  suppressed: boolean;
   pauseMuted: boolean;
   unlocked: boolean;
   mode: MusicMode;
@@ -1575,9 +1581,13 @@ export class MusicEngine {
   private _currentTrackId: string;
   _pendingStart: boolean;
   private _loadSeq: number;
-  private _lastErrorAdvanceAt: number;
+  /** True when the current track was not loaded because nobody could hear it. */
+  private _loadDeferred: boolean;
   private _consecutiveErrors: number;
+  private _connectionFailures: number;
+  private _trackReloads: number;
   private _errorRetryTimer: ReturnType<typeof setTimeout> | null;
+  private _retryTrack: (() => void) | null;
   private _decks: [MusicDeckAudio, MusicDeckAudio];
   private _activeIdx: number;
   private _fade: CrossfadeState;
@@ -1609,6 +1619,7 @@ export class MusicEngine {
     this.crossfadeSec = crossfadeSec;
     this.battleExitCrossfadeSec = battleExitCrossfadeSec;
     this.muted = false;
+    this.suppressed = false;
     this.pauseMuted = false;
     this.unlocked = false;
 
@@ -1642,9 +1653,12 @@ export class MusicEngine {
     this._pendingStart = true;
 
     this._loadSeq = 0;
-    this._lastErrorAdvanceAt = 0;
+    this._loadDeferred = false;
     this._consecutiveErrors = 0;
+    this._connectionFailures = 0;
+    this._trackReloads = 0;
     this._errorRetryTimer = null;
+    this._retryTrack = null;
 
     this._decks = [this._createDeck(0), this._createDeck(1)];
     this._activeIdx = 0;
@@ -1735,7 +1749,7 @@ export class MusicEngine {
     if (!this._webAudioConnected || !this._webAudioLowpass || !this._webAudioCtx) return;
     if (this._defeatMixActive) return;
     const now = this._webAudioCtx.currentTime || 0;
-    const isPauseMuffled = this.pauseMuted && this.mode !== 'menu' && !this.muted;
+    const isPauseMuffled = this.pauseMuted && this.mode !== 'menu' && !this.muted && !this.suppressed;
     const targetFreq = isPauseMuffled ? 520 : 20000;
     const tau = isPauseMuffled ? 0.08 : 0.14;
     this._webAudioLowpass.frequency.cancelScheduledValues?.(now);
@@ -1749,7 +1763,7 @@ export class MusicEngine {
   private _computeTargetMusicVolume(): number {
     const duck = Math.min(this._voiceDuckCurrent ?? 1.0, this._inputDuckCurrent ?? 1.0);
     if (this._webAudioConnected) {
-      if (this.muted) return 0;
+      if (this.muted || this.suppressed) return 0;
       const pauseFactor = this.pauseMuted && this.mode !== 'menu' ? 0.22 : 1.0;
       return this.volume * this.masterVolume * duck * pauseFactor;
     }
@@ -1832,6 +1846,7 @@ export class MusicEngine {
       clearTimeout(this._errorRetryTimer);
       this._errorRetryTimer = null;
     }
+    this._retryTrack = null;
   }
 
   private _createDeck(idx: number): MusicDeckAudio {
@@ -1851,6 +1866,7 @@ export class MusicEngine {
       ) {
         audio._ready = true;
         this._consecutiveErrors = 0;
+        this._connectionFailures = 0;
       }
     };
 
@@ -1876,29 +1892,54 @@ export class MusicEngine {
         return;
       }
 
-      const failedId = audio.dataset?.trackId;
-      if (errCode === 4 && failedId && TRACK_MAP[failedId]) {
-        TRACK_MAP[failedId].available = false;
-      }
-
-      this._consecutiveErrors++;
-      if (this._consecutiveErrors > 3) {
-        this._clearErrorRetryTimer();
-        return;
-      }
-
-      this._clearErrorRetryTimer();
-      this._lastErrorAdvanceAt = Date.now();
-      const expectedSeq = this._loadSeq;
-      this._errorRetryTimer = setTimeout(() => {
-        this._errorRetryTimer = null;
-        if (this._loadSeq === expectedSeq) {
-          this._ensureValidTrack(false);
-        }
-      }, 1200);
+      this._recoverTrack(audio, errCode);
     });
 
     return audio;
+  }
+
+  /**
+   * A track failed. If the server cannot be reached, keep asking, further and further apart, and pick
+   * the track up where it stopped. If the file is missing or does not decode, move on to another track.
+   */
+  private _recoverTrack(deck: MusicDeckAudio, errCode: number | undefined): void {
+    this._clearErrorRetryTimer();
+    const seq = this._loadSeq;
+    const trackId = deck._expectedTrackId ?? '';
+    const stoppedAt = deck.currentTime || 0;
+    const retry = async (): Promise<void> => {
+      this._clearErrorRetryTimer();
+      if (this._loadSeq !== seq || trackId !== this._currentTrackId) return;
+      if (!this._isWanted()) {
+        this._deferLoad();
+        return;
+      }
+      const file = errCode === 3 ? 'broken' : await probeAudioFile(resolveAssetUrl(TRACK_MAP[trackId].url));
+      if (this._loadSeq !== seq) return;
+      if (file === 'unreachable') {
+        this._connectionFailures++;
+        this._recoverTrack(deck, errCode);
+        return;
+      }
+      if (file === 'found' && this._trackReloads < MAX_TRACK_RELOADS) {
+        this._trackReloads++;
+        this._loadDeck(deck, trackId, stoppedAt);
+        if (this.unlocked) this._safePlay(deck);
+        return;
+      }
+      if (file === 'missing') TRACK_MAP[trackId].available = false;
+      this._consecutiveErrors++;
+      if (this._consecutiveErrors <= 3) this._ensureValidTrack(false);
+    };
+    this._retryTrack = () => void retry();
+    this._errorRetryTimer = setTimeout(this._retryTrack, audioRetryDelayMs(this._connectionFailures));
+  }
+
+  /** The browser says the connection is back: retry a failed track now. */
+  retryLoads(): void {
+    if (!this._retryTrack) return;
+    this._connectionFailures = 0;
+    this._retryTrack();
   }
 
   private _fisherYatesShuffle<T>(items: readonly T[]): T[] {
@@ -2144,20 +2185,12 @@ export class MusicEngine {
     const deck = this._decks[this._activeIdx];
     if (!deck) return Promise.resolve(false);
 
-    if (deck.dataset?.trackId !== track.id || !deck.src) {
-      const seq = ++this._loadSeq;
-      deck._loadSeq = seq;
-      deck._ready = false;
-      deck._expectedTrackId = track.id;
-      if (deck.dataset) deck.dataset.trackId = track.id;
-      deck.src = resolveAssetUrl(track.url);
-      try {
-        deck.currentTime = 0;
-      } catch {}
-      try {
-        deck.load?.();
-      } catch {}
+    if (!this._isWanted()) {
+      this._pendingStart = true;
+      onStateChange?.(this.getState());
+      return Promise.resolve(false);
     }
+    if (deck.dataset?.trackId !== track.id || !deck.src) this._loadDeck(deck, track.id);
     this._setDeckLevel(deck, this._computeTargetMusicVolume(), true);
 
     if (this.isEffectivelyMuted()) {
@@ -2210,7 +2243,7 @@ export class MusicEngine {
       }
     } else {
       const deck = this._decks[this._activeIdx];
-      if (deck && deck.paused && deck.src && !this.isEffectivelyMuted()) {
+      if (deck && deck.paused && deck.src && !this._loadDeferred && !this.isEffectivelyMuted()) {
         this._safePlay(deck);
       }
     }
@@ -2390,7 +2423,7 @@ export class MusicEngine {
   }
 
   isEffectivelyMuted(): boolean {
-    return this.muted || (this.pauseMuted && this.mode !== 'menu');
+    return this.muted || this.suppressed || (this.pauseMuted && this.mode !== 'menu');
   }
 
   setPauseMuted(paused: boolean): void {
@@ -2403,15 +2436,51 @@ export class MusicEngine {
     this.muted = Boolean(muted);
     this._applyDeckVolumes();
     this._syncMusicFilter();
+    this._loadIfWanted();
+  }
+
+  setSuppressed(suppressed: boolean): void {
+    this.suppressed = Boolean(suppressed);
+    this._applyDeckVolumes();
+    this._syncMusicFilter();
   }
 
   setVolume(vol: number): void {
     this.volume = Math.max(0, Math.min(1, Number(vol) || 0));
     this._applyDeckVolumes();
+    this._loadIfWanted();
   }
 
   setMasterVolume(vol: number): void {
     this.masterVolume = Math.max(0, Math.min(1, Number(vol) || 0));
+    this._applyDeckVolumes();
+    this._loadIfWanted();
+  }
+
+  /** Whether the player has music on at all. Pausing or giving way to other music does not turn it off. */
+  private _isWanted(): boolean {
+    return !this.muted && this.volume > AUDIBLE_LEVEL && this.masterVolume > AUDIBLE_LEVEL;
+  }
+
+  /** Leave the current track unloaded, and stop the one it replaces, until the player turns music on. */
+  private _deferLoad(): void {
+    this._clearErrorRetryTimer();
+    this._loadDeferred = true;
+    this._loadSeq++;
+    this._stopFade();
+    for (const deck of this._decks) deck.pause();
+  }
+
+  private _loadIfWanted(): void {
+    if (this._loadDeferred && this.unlocked && this._isWanted()) {
+      this._playTrackOnAlternateDeck(this._currentTrackId, true);
+    }
+  }
+
+  private _stopFade(): void {
+    if (!this._fade.active) return;
+    this._fade.active = false;
+    this._decks[this._fade.fromIdx].pause();
     this._applyDeckVolumes();
   }
 
@@ -2499,7 +2568,6 @@ export class MusicEngine {
     this.mode = newMode;
     this.sustainedCombatSec = 0;
     this.calmSec = 0;
-    this._clearErrorRetryTimer();
     const bag = this._resetShuffleBag(newMode);
     const targetId = bag[0];
     if (targetId && targetId !== this._currentTrackId) {
@@ -2564,6 +2632,7 @@ export class MusicEngine {
     }
 
     this._clearErrorRetryTimer();
+    this._trackReloads = 0;
     this._currentTrackId = trackId;
     this._recordRecentTrack(trackId);
     if (!this.unlocked) {
@@ -2577,6 +2646,10 @@ export class MusicEngine {
   private _playTrackOnAlternateDeck(trackId: string, immediate = false, fadeDurationSec: number | null = null): void {
     const track = TRACK_MAP[trackId];
     if (!track || track.available === false) return;
+    if (!this._isWanted()) {
+      this._deferLoad();
+      return;
+    }
 
     this._clearErrorRetryTimer();
 
@@ -2594,22 +2667,10 @@ export class MusicEngine {
       fromDeck.src
     );
 
-    const seq = ++this._loadSeq;
-    toDeck._loadSeq = seq;
-    toDeck._ready = false;
-    toDeck._expectedTrackId = trackId;
-    if (toDeck.dataset) toDeck.dataset.trackId = trackId;
-
     try {
       toDeck.pause();
     } catch {}
-    toDeck.src = resolveAssetUrl(track.url);
-    try {
-      toDeck.currentTime = 0;
-    } catch {}
-    try {
-      toDeck.load?.();
-    } catch {}
+    this._loadDeck(toDeck, trackId);
 
     this._activeIdx = toIdx;
 
@@ -2634,6 +2695,22 @@ export class MusicEngine {
     }
 
     this._safePlay(toDeck);
+  }
+
+  private _loadDeck(deck: MusicDeckAudio, trackId: string, startAt = 0): void {
+    this._loadDeferred = false;
+    deck._loadSeq = ++this._loadSeq;
+    deck._ready = false;
+    deck._expectedTrackId = trackId;
+    if (deck.dataset) deck.dataset.trackId = trackId;
+    deck.src = resolveAssetUrl(TRACK_MAP[trackId].url);
+    try {
+      deck.currentTime = 0;
+    } catch {}
+    try {
+      deck.load?.();
+      if (startAt > 0) deck.currentTime = startAt;
+    } catch {}
   }
 
   private _safePlay(deck: MusicDeckAudio): void {
@@ -2696,14 +2773,14 @@ export class MusicEngine {
     const voiceDuckFactor = Number((this._voiceDuckCurrent ?? 1).toFixed(3));
     const inputDuckFactor = Number((this._inputDuckCurrent ?? 1).toFixed(3));
     const locale = getLocale();
-    const key = `${locale}:${this.unlocked ? 1 : 0}:${this.muted ? 1 : 0}:${this.pauseMuted ? 1 : 0}:${effMuted ? 1 : 0}:${this.volume}:${this.masterVolume}:${this.mode}:${this.manualMode ? 1 : 0}:${this.mapId}:${this.factionId}:${this._currentTrackId}:${combatHeat}:${playing ? 1 : 0}:${readyState}:${crossfading ? 1 : 0}:${this._voiceDuckActive ? 1 : 0}:${voiceDuckFactor}:${this._inputDuckActive ? 1 : 0}:${inputDuckFactor}`;
+    const key = `${locale}:${this.unlocked ? 1 : 0}:${this.muted || this.suppressed ? 1 : 0}:${this.pauseMuted ? 1 : 0}:${effMuted ? 1 : 0}:${this.volume}:${this.masterVolume}:${this.mode}:${this.manualMode ? 1 : 0}:${this.mapId}:${this.factionId}:${this._currentTrackId}:${combatHeat}:${playing ? 1 : 0}:${readyState}:${crossfading ? 1 : 0}:${this._voiceDuckActive ? 1 : 0}:${voiceDuckFactor}:${this._inputDuckActive ? 1 : 0}:${inputDuckFactor}`;
     if (this._cachedState && this._cachedStateKey === key) {
       return this._cachedState;
     }
     this._cachedStateKey = key;
     this._cachedState = {
       unlocked: this.unlocked,
-      muted: this.muted,
+      muted: this.muted || this.suppressed,
       pauseMuted: this.pauseMuted,
       effectivelyMuted: effMuted,
       volume: this.volume,
@@ -2777,7 +2854,7 @@ export class MusicEngine {
     const spec = DISCOVERY_STINGERS.find((s) => s.id === stingerOrKitId) ?? resolveDiscoveryStinger(stingerOrKitId);
     if (!spec) return false;
     this._discoveredStingers.add(spec.id);
-    if (!this.unlocked || this.isEffectivelyMuted()) return false;
+    if (!this.unlocked || this.isEffectivelyMuted() || !this._isWanted()) return false;
     this.setVoiceDucking(true, { factor: 0.45, holdMs: 1800, attackSec: 0.08, releaseSec: 0.5 });
     try {
       if (typeof Audio !== 'undefined') {
@@ -2882,8 +2959,8 @@ export class MusicEngine {
     if (typeof Audio === 'undefined') return null;
     const audio = this._introStingerEl ?? new Audio();
     this._introStingerEl = audio;
-    if (this._introStingerSpecId !== spec.id) {
-      // Only reassign the source for a different map, so a preloaded file is not fetched again
+    if (this._introStingerSpecId !== spec.id || audio.error) {
+      // Only reassign the source for a different map or after a failure, so a preloaded file is not fetched again
       this._introStingerSpecId = spec.id;
       audio.preload = 'auto';
       audio.src = resolveAssetUrl(spec.url);
@@ -2900,6 +2977,7 @@ export class MusicEngine {
 
   /** Fetch the map's stinger during warm-up so the hit is not late on first play. */
   preloadIntroStinger(mapId?: string, themeMusic?: string): boolean {
+    if (!this._isWanted()) return false;
     const spec = resolveIntroStinger(mapId ?? this.mapId, themeMusic ?? this.themeMusic);
     try {
       return Boolean(this._ensureIntroStingerEl(spec));
@@ -2914,7 +2992,7 @@ export class MusicEngine {
    */
   playIntroStinger(mapId?: string, themeMusic?: string): boolean {
     const spec = resolveIntroStinger(mapId ?? this.mapId, themeMusic ?? this.themeMusic);
-    if (!this.unlocked || this.isEffectivelyMuted() || !this.volume || !this.masterVolume) return false;
+    if (!this.unlocked || this.isEffectivelyMuted() || !this._isWanted()) return false;
     this._clearIntroStingerFade();
     try {
       const audio = this._ensureIntroStingerEl(spec);

@@ -33,6 +33,8 @@ import {
 } from './expansionAudio.js';
 import { WAVE2_SFX_MANIFEST, WAVE2_FACTION_AUDIO_PROFILES, playWave2SynthFallback } from './wave2Audio.js';
 import { createProceduralNoiseBuffer, getWindowAudioContextCtor } from './synthAudio.js';
+import { AUDIBLE_LEVEL, AudioConnectionError, AudioLoadQueue, fetchAudioFile } from './audioLoading.js';
+import voiceClipLengths from './voiceClipLengths.json';
 
 export interface SfxManifestEntry {
   urls: readonly string[];
@@ -139,7 +141,7 @@ export interface AnnouncementEvent {
 
 /** How long a queued line waits for a suspended AudioContext to resume before it becomes a caption. */
 export const VOICE_RESUME_WAIT_SEC = 1.2;
-/** Caption-only hold when the line's clip length is not known yet. */
+/** Caption-only hold when the line's clip length is not known. */
 export const CAPTION_ONLY_HOLD_SEC = 2.0;
 /** Music bus level during the defeat mix, on top of the 0.16 voice duck (about -22 dB in all). */
 export const DEFEAT_MUSIC_BUS_GAIN = 0.5;
@@ -670,7 +672,6 @@ export const CORE_PRELOAD_KEYS = new Set<string>([
   'build_start',
   'build_complete',
 ]);
-const MAX_CONCURRENT_AUDIO_LOADS = 6;
 
 export const VOICE_COOLDOWNS: Record<string, number> = {
   under_attack: 12,
@@ -1113,6 +1114,15 @@ export function getVoiceFallbackUrls(locale: SupportedLocale, faction: string, c
   return urls;
 }
 
+const VOICE_CLIP_INDEX = new Map(voiceClipLengths.cues.split(' ').map((cue, i) => [cue, i]));
+
+/** Length of an announcer clip without loading it; NaN when it was not measured (tools/measure-voice-clips.mjs). */
+export function voiceClipSeconds(locale: SupportedLocale, faction: string, cue: string): number {
+  const row = (voiceClipLengths.hundredths as Record<string, string>)[`${locale}/${faction}`];
+  const i = VOICE_CLIP_INDEX.get(cue);
+  return row && i !== undefined ? Number(row.split(' ')[i]) / 100 : NaN;
+}
+
 function normalizeFaction(faction: unknown, fallback = 'ironbloom'): string {
   if (typeof faction === 'string') {
     const k = faction.toLowerCase();
@@ -1210,8 +1220,8 @@ export class AudioEngine {
   private _factionDriveBus: Map<string, AudioNode>;
   private _distanceBusCache: WeakMap<AudioNode, AudioNode[]>;
   private _driveCurveCache: Map<number, Float32Array<ArrayBuffer>>;
-  private _preloadQueue: Array<{ priority: number; task: () => Promise<void> }>;
-  private _preloadInFlight: number;
+  /** Every effect, voice and ambience file loads through here, and only while effects are audible. */
+  private readonly _loads = new AudioLoadQueue(() => Boolean(this.ctx) && this._effectsAudible());
   private _voicePreloadedFactions: Set<string>;
   muted: boolean;
   captionsEnabled: boolean;
@@ -1311,8 +1321,6 @@ export class AudioEngine {
     this._factionDriveBus = new Map();
     this._distanceBusCache = new WeakMap();
     this._driveCurveCache = new Map();
-    this._preloadQueue = [];
-    this._preloadInFlight = 0;
     this._voicePreloadedFactions = new Set();
 
     this.muted = false;
@@ -1348,6 +1356,11 @@ export class AudioEngine {
     Promise.resolve(pending)
       .then(() => this._onContextRunning())
       .catch(() => {});
+  }
+
+  /** The browser says the connection is back: ask again now for whatever failed. */
+  retryLoads(): void {
+    this._loads.retryNow();
   }
 
   private _onContextRunning(): void {
@@ -1627,34 +1640,6 @@ export class AudioEngine {
     return true;
   }
 
-  private _enqueuePreload(priority: number, task: () => Promise<void>): void {
-    this._preloadQueue.push({ priority, task });
-    this._drainPreloadQueue();
-  }
-
-  private _drainPreloadQueue(): void {
-    if (!this.ctx || this._preloadInFlight >= MAX_CONCURRENT_AUDIO_LOADS || this._preloadQueue.length === 0) return;
-    while (this._preloadInFlight < MAX_CONCURRENT_AUDIO_LOADS && this._preloadQueue.length > 0) {
-      let bestIdx = 0;
-      let bestPri = this._preloadQueue[0].priority;
-      for (let i = 1; i < this._preloadQueue.length; i++) {
-        if (this._preloadQueue[i].priority < bestPri) {
-          bestPri = this._preloadQueue[i].priority;
-          bestIdx = i;
-        }
-      }
-      const next = this._preloadQueue.splice(bestIdx, 1)[0];
-      this._preloadInFlight++;
-      Promise.resolve()
-        .then(() => next.task())
-        .catch(() => {})
-        .finally(() => {
-          this._preloadInFlight = Math.max(0, this._preloadInFlight - 1);
-          this._drainPreloadQueue();
-        });
-    }
-  }
-
   private _preloadSamples(): void {
     if (!this.ctx || typeof fetch !== 'function' || this._samplesStarted) return;
     this._samplesStarted = true;
@@ -1663,27 +1648,21 @@ export class AudioEngine {
       this.samples.set(key, list);
       const priority = CORE_PRELOAD_KEYS.has(key) ? 0 : 1;
       for (const url of entry.urls) {
-        this._enqueuePreload(priority, () =>
-          fetch(resolveAssetUrl(url))
-            .then((res) => (res.ok ? res.arrayBuffer() : null))
-            .then((arr) => (arr && this.ctx ? this.ctx.decodeAudioData(arr) : null))
-            .then((buf) => {
-              if (buf) {
-                const take = measureTake(key, buf);
-                if (take) this._takes.set(buf, take);
-                list.push(buf);
-              }
-            })
-            .catch(() => {
-              // Keep procedural synthesis fallback silently active if sample fails
-            })
-        );
+        // Procedural synthesis stands in for a sample that is missing or not here yet.
+        this._loads.add(priority, async () => {
+          const arr = await fetchAudioFile(resolveAssetUrl(url));
+          const buf = arr && this.ctx ? await this.ctx.decodeAudioData(arr) : null;
+          if (!buf) return;
+          const take = measureTake(key, buf);
+          if (take) this._takes.set(buf, take);
+          list.push(buf);
+        });
       }
     }
   }
 
   preloadVoices(faction = this.localFaction, locale: SupportedLocale = this.voiceLocale): void {
-    if (this._voicesDisabled || !this.ctx || typeof fetch !== 'function') return;
+    if (this._voicesDisabled || !this.ctx || !this._effectsAudible() || typeof fetch !== 'function') return;
     const fac = normalizeFaction(faction, this.localFaction);
     const loc = normalizeVoiceLocale(locale);
     const preloadKey = `${loc}/${fac}`;
@@ -1692,7 +1671,7 @@ export class AudioEngine {
     for (const cue of VOICE_CUES) {
       const cacheKey = `${loc}/${fac}/${cue}`;
       if (this._voiceBuffers.has(cacheKey) || this._voiceLoading.has(cacheKey)) continue;
-      this._enqueuePreload(2, () => this._loadVoiceBuffer(fac, cue, loc).then(() => {}));
+      this._loads.add(2, () => this._requestVoiceBuffer(fac, cue, loc).then(() => {}));
     }
   }
 
@@ -1705,23 +1684,28 @@ export class AudioEngine {
     for (const relUrl of candidates) {
       if (this._voicesDisabled) return null;
       try {
-        const res = await fetch(resolveAssetUrl(relUrl));
-        if (!res.ok) continue;
-        const arr = await res.arrayBuffer();
-        if (!arr || !this.ctx) return null;
+        const arr = await fetchAudioFile(resolveAssetUrl(relUrl));
+        if (!arr) continue;
+        if (!this.ctx) return null;
         return await this.ctx.decodeAudioData(arr);
-      } catch {
+      } catch (err) {
+        if (err instanceof AudioConnectionError) throw err;
         // Continue to next locale/faction fallback candidate
       }
     }
     return null;
   }
 
+  /** The clip for a line about to play, or null: a line never waits for the connection to come back. */
   private _loadVoiceBuffer(
     faction: string,
     cue: string,
     locale: SupportedLocale = this.voiceLocale
   ): Promise<AudioBuffer | null> {
+    return this._requestVoiceBuffer(faction, cue, locale).catch(() => null);
+  }
+
+  private _requestVoiceBuffer(faction: string, cue: string, locale: SupportedLocale): Promise<AudioBuffer | null> {
     const fac = normalizeFaction(faction, this.localFaction);
     const loc = normalizeVoiceLocale(locale);
     const cacheKey = `${loc}/${fac}/${cue}`;
@@ -1744,18 +1728,16 @@ export class AudioEngine {
           if (!list.includes(buf)) list.unshift(buf);
           this._voiceVariants.set(cacheKey, list);
           if (VOICE_MULTI_VARIANT_CUES.has(cue) && list.length < 2) {
-            void this._fetchDecodeVoice(fac, `${cue}_v2`, loc).then((v2) => {
+            const loadSecondTake = async (): Promise<void> => {
+              const v2 = await this._fetchDecodeVoice(fac, `${cue}_v2`, loc);
               if (v2 && !list.includes(v2)) list.push(v2);
-            });
+            };
+            void loadSecondTake().catch(() => this._loads.add(2, loadSecondTake));
           }
         }
-        this._voiceLoading.delete(cacheKey);
         return buf || null;
       })
-      .catch(() => {
-        this._voiceLoading.delete(cacheKey);
-        return null;
-      });
+      .finally(() => this._voiceLoading.delete(cacheKey));
     this._voiceLoading.set(cacheKey, p);
     return p;
   }
@@ -2741,7 +2723,7 @@ export class AudioEngine {
   } {
     return {
       destination: this._ambienceInput ?? this.compressor ?? this.master ?? null,
-      enqueueLoad: (priority, task) => this._enqueuePreload(priority, task),
+      enqueueLoad: (priority, task) => this._loads.add(priority, task),
     };
   }
 
@@ -2829,6 +2811,9 @@ export class AudioEngine {
         this.master.gain.value = masterTarget;
       }
     }
+    // A channel that has just become audible loads what it went without.
+    this.preloadVoices();
+    this._loads.drain();
   }
 
   private _nowSec(): number {
@@ -2852,15 +2837,15 @@ export class AudioEngine {
   }
 
   private _effectsAudible(): boolean {
-    return !this.muted && this.volume > 0.005 && this.masterVolume > 0.005;
+    return !this.muted && this.volume > AUDIBLE_LEVEL && this.masterVolume > AUDIBLE_LEVEL;
   }
 
-  /** How long a caption-only line holds: its clip length when the clip is loaded, else about 2 s. */
+  /** How long a caption-only line holds: the length of its clip, which a muted player never loads. */
   private _captionHoldSec(faction: string, cue: string): number {
     const fac = normalizeFaction(faction, this.localFaction);
     const loc = this.voiceLocale;
     const buf = this._voiceBuffers.get(`${loc}/${fac}/${cue}`);
-    const dur = buf ? Number(buf.duration) : NaN;
+    const dur = buf ? Number(buf.duration) : voiceClipSeconds(loc, fac, cue);
     if (Number.isFinite(dur) && dur > 0) {
       const baseVocoder = FACTION_AUDIO_PROFILES[fac]?.vocoder;
       const rate = baseVocoder ? tuneVocoderForLocale(baseVocoder, loc).playbackRate : 1.0;
@@ -3914,7 +3899,7 @@ export class AudioEngine {
     }
 
     // Start lazy-loading immediately even while queued
-    if (this.ctx) {
+    if (this.ctx && audioAudible) {
       void this._loadVoiceBuffer(fac, normalizedCue, this.voiceLocale);
     }
     this._drainVoiceQueue(now);

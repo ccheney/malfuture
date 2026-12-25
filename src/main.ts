@@ -642,6 +642,8 @@ async function main(): Promise<void> {
   // whatever the SFX mute says.
   function resumeAudioOnGesture(): void {
     audio.resumeContext();
+    // Music turned on after the first unlock starts then, and the browser may ask for a gesture again.
+    if (music._pendingStart) music.unlock();
   }
   function unlockAudio(): void {
     audio.unlock();
@@ -666,6 +668,10 @@ async function main(): Promise<void> {
   window.addEventListener('keydown', unlockAudio, { capture: true });
   window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
   window.addEventListener('click', unlockAudio, { capture: true });
+  window.addEventListener('online', () => {
+    audio.retryLoads();
+    music.retryLoads();
+  });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     if (!music.unlocked) {
@@ -1352,7 +1358,7 @@ async function main(): Promise<void> {
     if (!pentad) return;
     pentad.dispose();
     pentad = null;
-    music.setMuted(uiState.musicMuted);
+    music.setSuppressed(false);
   };
 
   const finishMatchIntro = (skipped: boolean): boolean => {
@@ -1687,7 +1693,8 @@ async function main(): Promise<void> {
     ambience.setMuted(uiState.muted);
     music.setMasterVolume(settings.masterVol);
     music.setVolume(settings.musicVol);
-    music.setMuted(Boolean(campaignSession?.isActive()) || uiState.musicMuted);
+    music.setMuted(uiState.musicMuted);
+    music.setSuppressed(Boolean(campaignSession?.isActive()));
     campaignSession?.syncAudioSettings({
       master: settings.masterVol,
       music: settings.musicVol,
@@ -3551,7 +3558,7 @@ async function main(): Promise<void> {
       immediate: Boolean(opts.immediateAudio),
     };
     if (pentad) {
-      music.setMuted(true);
+      music.setSuppressed(true);
       music.setContext({ ...matchMusicContext, mode: 'ambient' });
     } else if (introPadsMusic) {
       // Stripped-back pad from the map's own beatless slot until the music opens at 7.5 s
@@ -4827,7 +4834,7 @@ async function main(): Promise<void> {
         setPaused(paused);
       },
       setSkirmishMusicSuppressed: (suppressed: boolean) => {
-        music.setMuted(suppressed || uiState.musicMuted);
+        music.setSuppressed(suppressed);
       },
       setHorizonState: (horizonState) => {
         if (sim) {
