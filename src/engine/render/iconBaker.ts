@@ -7,7 +7,7 @@ import unitFinish from '../shaders/unitFinish.glsl?raw';
 import { PALETTE } from '../../assets/palette.js';
 import { BUILDINGS, UNITS } from '../../game/config.js';
 import { acquireProgram, VERTEX_STRIDE_FLOATS } from '../gl.js';
-import { finishMeshEdges } from '../meshEdges.js';
+import { fillMesh, meshData } from '../meshStore.js';
 import {
   getFactionColors,
   type MeshBounds,
@@ -148,7 +148,7 @@ function fitIcon(
     bottom = Infinity,
     top = -Infinity;
   for (let p = 0; p < visible.length; p++) {
-    const vertices = visible[p].vertices ?? visible[p].mesh?.vertices;
+    const { vertices } = meshData(visible[p]);
     if (!vertices?.length) return;
     Mat4.multiply(clip, viewProj, poses[p]);
     for (let i = 0; i < vertices.length; i += VERTEX_STRIDE_FLOATS) {
@@ -438,9 +438,9 @@ export const iconBakerMethods = {
     const backdropCtx = backdropCanvas.getContext('2d');
     if (!tmpCtx || !outlineCtx || !backdropCtx) return {};
     for (const { model } of entries) {
-      for (const part of model?.parts ?? []) finishMeshEdges(gl, part.vbo ?? part.mesh?.vbo);
+      for (const part of model?.parts ?? []) fillMesh(gl, part.vbo ?? part.mesh?.vbo);
+      yield;
     }
-    yield;
 
     // Save full GL state before mutating any bindings or flags
     const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;

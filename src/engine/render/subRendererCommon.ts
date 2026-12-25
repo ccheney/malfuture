@@ -3,6 +3,7 @@
  * dynamic FX overlay primitives, normal matrix computation, and pooled particle
  * management used by `ExpansionRenderer`, `Wave2Renderer`, and `src/engine/render/`.
  */
+import { fillMesh } from '../meshStore.js';
 import { FxQuads, type FxQuadBatch } from './fxInstances.js';
 import { MAP_SIZE, Mat4, TILE_SIZE, clamp, lerp } from '../math.js';
 import { PALETTE, getTeamColor } from '../../assets/palette.js';
@@ -609,6 +610,7 @@ export function drawFallbackPartMesh(
   part: Omit<BatchablePart, 'indexCount'> & { indexCount?: number },
   stats: SubRendererStatsLike | null | undefined
 ): void {
+  fillMesh(gl, part.vbo);
   gl.bindVertexArray(part.vao ?? null);
   const count = part.indexCount || 0;
   gl.drawElements(gl.TRIANGLES, count, part.indexType || gl.UNSIGNED_INT, 0);

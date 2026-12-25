@@ -8,6 +8,7 @@
 
 import { VERTEX_STRIDE_BYTES, bindVertexLayout } from '../gl.js';
 import { bindMeshEdges } from '../meshEdges.js';
+import { fillMesh } from '../meshStore.js';
 
 export const PROP_INSTANCE_STRIDE_BYTES = 8 * Float32Array.BYTES_PER_ELEMENT;
 export const ENTITY_GBUF_STRIDE_FLOATS = 36;
@@ -207,6 +208,7 @@ export function createPartInstanceVao(
   strideBytes: number,
   layout: 'surface' | 'shadow' | 'outline'
 ): WebGLVertexArrayObject | null {
+  fillMesh(gl, part.vbo);
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
   gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo ?? null);
@@ -393,12 +395,13 @@ export function flushGbufPartBatches<P extends BatchablePart>(
 
 export function drawInstancedPartList(
   gl: WebGL2RenderingContext,
-  parts: ReadonlyArray<{ vao: WebGLVertexArrayObject | null; mesh: { indexCount: number } }>,
+  parts: ReadonlyArray<{ vao: WebGLVertexArrayObject | null; mesh: { indexCount: number; vbo?: WebGLBuffer | null } }>,
   drawCount: number,
   stats?: { drawCalls: number; triangles: number } | null
 ): void {
   for (let p = 0; p < parts.length; p++) {
     const part = parts[p];
+    fillMesh(gl, part.mesh.vbo);
     gl.bindVertexArray(part.vao);
     gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, drawCount);
     if (stats) {
@@ -410,9 +413,10 @@ export function drawInstancedPartList(
 
 export function drawSinglePartMesh(
   gl: WebGL2RenderingContext,
-  part: { vao?: WebGLVertexArrayObject | null; indexCount: number },
+  part: { vao?: WebGLVertexArrayObject | null; vbo?: WebGLBuffer | null; indexCount: number },
   stats?: { drawCalls: number; triangles: number } | null
 ): void {
+  fillMesh(gl, part.vbo);
   gl.bindVertexArray(part.vao ?? null);
   gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
   if (stats) {

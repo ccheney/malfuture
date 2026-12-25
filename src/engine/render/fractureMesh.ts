@@ -3,6 +3,7 @@
  * The draw buffers still use every original vertex, normal, UV and material. */
 import { bindVertexLayout, VERTEX_STRIDE_FLOATS as STRIDE } from '../gl.js';
 import { bindMeshEdges } from '../meshEdges.js';
+import { fillMesh, meshData, type MeshData } from '../meshStore.js';
 import type { MeshBounds, ModelPartLike, RendererContext } from './programsAndBuffers.js';
 
 interface Island extends MeshBounds {
@@ -46,9 +47,7 @@ function finish(b: Island): void {
     d = b.maxZ - b.minZ;
   b.mass = w * d + (w + d) * h;
 }
-function collect(b: Island, part: ModelPartLike, tri: number): void {
-  const verts = part.vertices!,
-    ids = part.indices!;
+function collect(b: Island, { vertices: verts, indices: ids }: MeshData, tri: number): void {
   for (let v = tri; v < tri + 3; v++) {
     const idx = ids[v];
     b.triangles.push(idx);
@@ -66,14 +65,14 @@ function collect(b: Island, part: ModelPartLike, tri: number): void {
 }
 
 export function partitionPart(part: ModelPartLike): Island[] {
-  const verts = part.vertices,
-    indices = part.indices;
+  const { vertices: verts, indices } = meshData(part);
   if (!verts || !indices?.length) return [];
+  const mesh = { vertices: verts, indices };
   // Dishes, turbines, cranes, doors and other animated parts leave as complete mechanisms.
   const split = part.role === 'body' || !part.role || part.role.startsWith('tier') || part.role.startsWith('onlyTier');
   if (!split) {
     const b = emptyIsland();
-    for (let i = 0; i < indices.length; i += 3) collect(b, part, i);
+    for (let i = 0; i < indices.length; i += 3) collect(b, mesh, i);
     finish(b);
     return [b];
   }
@@ -107,7 +106,7 @@ export function partitionPart(part: ModelPartLike): Island[] {
       b = emptyIsland();
       parts.set(id, b);
     }
-    collect(b, part, i * 3);
+    collect(b, mesh, i * 3);
   }
   const sorted = Array.from(parts.values());
   for (const b of sorted) finish(b);
@@ -149,6 +148,7 @@ export function meshSections(ctx: RendererContext, part: ModelPartLike): MeshSec
   const sections: MeshSection[] = [];
   const groups = partitionPart(part);
   const gl = ctx.gl;
+  if (gl) fillMesh(gl, part.vbo);
   for (const b of groups) {
     let mesh = part;
     if (groups.length > 1 && part.vbo && gl) {

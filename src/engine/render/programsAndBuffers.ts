@@ -35,6 +35,7 @@ import {
   type CpuMeshInput,
 } from '../gl.js';
 import { bindMeshEdges } from '../meshEdges.js';
+import { wantMesh, type StoredMesh } from '../meshStore.js';
 import { disposeEdgeSmoothing } from './edgeSmoothing.js';
 
 export function computeVertexBounds(
@@ -162,6 +163,7 @@ export interface UploadedMeshLike {
   indexCount: number;
   vertexCount?: number;
   indexType?: number;
+  stored?: StoredMesh;
   vertices?: Float32Array | number[] | null;
   indices?: Uint32Array | number[] | null;
   bounds?: MeshBounds | null;
@@ -189,6 +191,7 @@ export interface ModelPartLike {
   _parentIndex?: number;
   _batchGeometry?: UploadedMeshLike;
   bounds?: MeshBounds | null;
+  stored?: StoredMesh;
   vertices?: Float32Array | number[] | null;
   indices?: Uint32Array | number[] | null;
   mesh?: UploadedMeshLike | null;
@@ -2288,6 +2291,7 @@ export const programsAndBuffersMethods = {
     gl.bindVertexArray(instVao);
 
     if (mesh.vbo) {
+      wantMesh(gl, mesh.vbo);
       gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
       bindVertexLayout(gl);
       bindMeshEdges(gl, mesh.vbo);

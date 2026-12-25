@@ -12,6 +12,7 @@ import { CUTAWAY_STYLE, indexCampaignCutaways, isCampaignArchitecture } from './
 import { TimeOfficeClock } from './timeOfficeClock.js';
 import { indexGroundCover, releaseGroundCover } from './groundCover.js';
 import { variantSource, softScenery } from '../../assets/environment/tables.js';
+import { fillMesh } from '../meshStore.js';
 import { CasterView, ClipPlanes, frameViews, packVisibleProps, propColumn } from './propCulling.js';
 import { clamp } from '../math.js';
 import { ScenicLot } from './neighborhoods.js';
@@ -872,6 +873,7 @@ export const instancedBatchesMethods = {
           this._bindCommonLightingUniforms(cProg, camera, time);
           boundProgram = true;
         }
+        fillMesh(gl, mesh.vbo);
         gl.bindVertexArray(instVao);
         gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0, instCount);
         this._stats.drawCalls++;
