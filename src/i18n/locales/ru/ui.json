@@ -44,6 +44,7 @@
   "html.splash.factionAurelia": "АВРЕЛИЯ",
   "html.splash.factionRustborn": "РЖАВЫЕ",
   "html.splash.stageInit": "ЗАПУСК ТАКТИЧЕСКОГО ДИСПЛЕЯ",
+  "html.splash.reconnecting": "СВЯЗЬ ПОТЕРЯНА — ПЕРЕПОДКЛЮЧЕНИЕ",
   "html.splash.intelTag": "СВОДКА",
   "html.splash.defaultTip": "Жилы Витрикса конечны — расширяйтесь рано к спорным Вольтаическим полям и месторождениям Звёздного Огня.",
   "html.splash.startCommand": "В БОЙ",
