@@ -71,6 +71,7 @@ import {
   SHADOW_MATRIX_INSTANCED_VS,
   TERRAIN_CEL_VS,
   TERRAIN_CEL_FS,
+  WORLD_RIM_FS,
   MESH_CEL_VS,
   MESH_CEL_FS,
   MESH_CEL_INSTANCED_VS,
@@ -122,6 +123,7 @@ export interface RendererProgramMap {
   shadowInstanced?: ProgramLike;
   shadowMatrixInstanced?: ProgramLike;
   terrainCel?: ProgramLike;
+  worldRim?: ProgramLike;
   meshCel?: ProgramLike;
   meshCelInstanced?: ProgramLike;
   propInstanced?: ProgramLike;
@@ -1833,6 +1835,7 @@ export function getRendererProgramSpecs(): RendererProgramSpec[] {
     { key: 'shadowInstanced', vs: SHADOW_INSTANCED_VS, fs: SHADOW_DEPTH_FS },
     { key: 'shadowMatrixInstanced', vs: SHADOW_MATRIX_INSTANCED_VS, fs: SHADOW_DEPTH_FS },
     { key: 'terrainCel', vs: TERRAIN_CEL_VS, fs: TERRAIN_CEL_FS },
+    { key: 'worldRim', vs: TERRAIN_CEL_VS, fs: WORLD_RIM_FS },
     { key: 'meshCel', vs: MESH_CEL_VS, fs: MESH_CEL_FS },
     { key: 'meshCelInstanced', vs: MESH_CEL_INSTANCED_VS, fs: MESH_CEL_INSTANCED_FS },
     { key: 'propInstanced', vs: PROP_INSTANCED_VS, fs: PROP_INSTANCED_FS },
