@@ -35,6 +35,7 @@ import type {
   SimWaveSurvivalSystem,
   Simulation,
 } from '../simulation.js';
+import { applyNetWorldState, destroyPropNow } from './netWorldSync.js';
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
 import {
   reconcileGuestUnits,
@@ -945,6 +946,10 @@ export const netSnapshotApplyMethods = {
       applySimCampaignState(this as unknown as CampaignCheckpointSimLike, campaignSnap, { isNetClient: true });
     }
 
+    if (snap.world) {
+      applyNetWorldState(this, snap.world);
+    }
+
     // 5. Replay incremental combat / destruction / terrain events (deduplicated by seq)
     if (Array.isArray(snap.events)) {
       for (let i = 0; i < snap.events.length; i++) {
@@ -1106,15 +1111,7 @@ export const netSnapshotApplyMethods = {
           const prop = ev.propId != null ? this._propById.get(ev.propId) : undefined;
           if (prop && prop.state === 'intact') {
             if (ev.instant) {
-              prop.state = 'destroyed';
-              prop.hp = 0;
-              prop.scale = 0.0;
-              prop.blocksPath = false;
-              this.pathfinder.clearPropTiles(prop.blockedTiles);
-              this._unlockDemolishedTiles(prop.blockedTiles);
-              this._crystalObstructDirty = true;
-              publishPropChange(this, prop);
-              this.propsDirty = true;
+              destroyPropNow(this, prop);
             } else {
               prop.state = 'collapsing';
               prop.hp = 0;
@@ -1185,8 +1182,8 @@ export const netSnapshotApplyMethods = {
               yaw: ev.yaw ?? 0,
               scale: ev.scale ?? 1,
               kind: 'building',
-              bornAt: this.time,
-              smokeUntil: this.time + 26,
+              bornAt: ev.time ?? this.time,
+              smokeUntil: (ev.time ?? this.time) + 26,
               tx: ev.tx ?? 0,
               tz: ev.tz ?? 0,
             });
@@ -1206,8 +1203,8 @@ export const netSnapshotApplyMethods = {
               yaw: ev.yaw ?? 0,
               scale: ev.scale ?? 1,
               colorStyle: ev.colorStyle ?? 0,
-              bornAt: this.time,
-              smokeUntil: this.time + 18,
+              bornAt: ev.time ?? this.time,
+              smokeUntil: (ev.time ?? this.time) + 18,
             });
             if (this.wreckage.length > MAX_WRECKAGE) this.wreckage.shift();
             this.wreckageVersion++;

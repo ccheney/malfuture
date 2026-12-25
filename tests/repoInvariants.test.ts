@@ -299,6 +299,39 @@ test('api/ helper prefix convention, static asset filter, and og-video size budg
   assert.ok(ogVideoSize < 5 * 1024 * 1024, `assets/og-video.mp4 must stay under 5 MB (got ${ogVideoSize} bytes)`);
 });
 
+test('server functions load only the small shared files they use, never the game', () => {
+  // A function reads all of these before its first answer. Add a file only if it does not import the game.
+  const shared = [
+    'src/game/replayText.ts',
+    'src/i18n/negotiate.ts',
+    'src/i18n/types.ts',
+    'src/net/pqcShared.ts',
+    'src/ui/domUtils.ts',
+  ];
+  // `import type` is erased when a function is built. Every other import, also `import { type A }`, loads the file.
+  const importRe =
+    /^(?:import|export)\s+(?!type\s)(?:[^'"`;]*?\sfrom\s+)?['"](\.[^'"]+)['"]|\bimport\(\s*['"](\.[^'"]+)['"]/gm;
+  const reached = new Set<string>();
+  const extra: string[] = [];
+  const visit = (name: string, from: string) => {
+    if (reached.has(name)) return;
+    reached.add(name);
+    if (!name.startsWith('api/') && !shared.includes(name)) {
+      extra.push(`${from} -> ${name}`);
+      return;
+    }
+    for (const m of readFileSync(join(ROOT, name), 'utf8').matchAll(importRe)) {
+      const file = resolve(ROOT, name, '..', (m[1] ?? m[2]).replace(/\.js$/, '.ts'));
+      visit(relative(ROOT, file).split(sep).join('/'), name);
+    }
+  };
+  for (const file of readdirSync(join(ROOT, 'api'))) {
+    if (file.endsWith('.ts') && !file.startsWith('_')) visit(`api/${file}`, '');
+  }
+  assert.deepEqual(extra, [], 'these imports make a function load more than it needs');
+  assert.deepEqual([...reached].filter((name) => !name.startsWith('api/')).sort(), shared, 'the list has no leftovers');
+});
+
 test('campaign media ship exactly when players can open the campaign, and no other file depends on it', () => {
   const assetsDir = join(ROOT, 'assets');
   const files = readdirSync(assetsDir, { recursive: true, withFileTypes: true })
@@ -544,4 +577,94 @@ test('builds copy only media and font licences from assets/, never production re
     );
     assert.deepEqual(extra, [], desktop ? 'desktop' : 'web');
   }
+});
+
+// The pathfinder remembers routes until invalidateReachabilityCache is called. These are the
+// places that change what it reads outside of the map generator and the pathfinder's own methods,
+// and where each one announces it. Before you add a line here, make sure that the announcement
+// comes before the next route search.
+const GRID_WRITES: Record<string, string[]> = {
+  // _recomputeDynamicLayers announces at its end
+  'src/game/campaign/world/dynamics.ts': [
+    'this.map.walkGrid[idx] = base.walk;',
+    'this.map.biomes[idx] = base.biome;',
+    'this.map.walkGrid[idx] = eff.activeWalkGridValue;',
+    'this.map.walkGrid[idx] = eff.activeWalkGridValue;',
+    'this.map.biomes[idx] = eff.activeBiomeOverride;',
+    'this.map.walkGrid[idx] = 1;',
+    'this.map.biomes[idx] = eff.openBiomeOverride;',
+  ],
+  // placeBuilding calls updateBuildingObstacles once the building stands
+  'src/game/sim/placement.ts': ['this.map.walkGrid[idx] = 1;'],
+  // createCrater, for maps without their own sculptCrater
+  'src/game/sim/propsAndCraters.ts': ['this.map.heights[idx] = (h00 + h10 + h01 + h11) * 0.25;'],
+  // restoreState calls updatePropObstacles and updateBuildingObstacles, and announces at its end
+  'src/game/sim/serialization.ts': ['this.pathfinder.buildingGrid.fill(0);'],
+  // the constructor, and _rebuildDiplomacyMatrices, which announces at its end
+  'src/game/simulation.ts': [
+    'this._allyMatrix = new Uint8Array(64);',
+    'this.pathfinder.allyMatrix = this._allyMatrix;',
+    'this._allyMatrix.fill(0);',
+    'this._allyMatrix[idx] = 1;',
+    "this._allyMatrix[idx] = diplo.stance === 'ally' ? 1 : 0;",
+    'this._allyMatrix[idx] = same ? 1 : 0;',
+    'this._allyMatrix[idx] = 0;',
+  ],
+  // every caller ends in _syncWorldGraphCrossingStates
+  'src/game/worldMechanics.ts': [
+    'map.walkGrid[t.idx] = walkable ? 1 : 0;',
+    'map.walkGrid[t.idx] = blocked ? 0 : (t.prevWalk ?? 1);',
+  ],
+};
+
+/** Lines that write to a grid the pathfinder reads, directly or through a local name for it. */
+function gridWrites(source: string): string[] {
+  const grid = '_?(?:walkGrid|biomes|heights|buildingGrid|propGrid|gateTeamGrid|gateOwnerGrid|allyMatrix)';
+  const names = new Set<string>();
+  const alias = new RegExp(
+    `(?:const|let|var|,)\\s+(\\w+)(?:: [^=;,]+)? = [^;,(]*\\.${grid}\\b(?=!?\\s*(?:[;,:|]|\\?\\?|as ))`,
+    'g'
+  );
+  for (const [, name] of source.matchAll(alias)) names.add(name);
+  for (const [, fields] of source.matchAll(/(?:const|let|var) \{([^}]*)\} = [\w.?!]*(?:map|pathfinder|terrain)\b/gi)) {
+    for (const [, field, name] of fields.matchAll(/(\w+)(?:: (\w+))?/g)) {
+      if (new RegExp(`^${grid}$`).test(field)) names.add(name ?? field);
+    }
+  }
+  const target = `(?:(?:\\.|\\?\\.)${grid}${names.size ? `|(?<![.\\w])(?:${[...names].join('|')})` : ''})\\b[!)]*`;
+  const write = new RegExp(
+    `${target}(?:\\[(?:[^[\\]]|\\[[^[\\]]*\\])*\\]\\s*(?:[-+*/|&^%]?=(?!=)|<<=|>>=|\\?\\?=|\\+\\+|--)|\\??\\.(?:set|fill|copyWithin|sort|reverse)\\()` +
+      `|\\.${grid}\\s*=(?!=)|(?:\\+\\+|--)[\\w.!]*${target}\\[`
+  );
+  return source
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => !/^(?:\/\/|\*|\/\*)/.test(line) && write.test(line));
+}
+
+test('only the known places change the grids that remembered routes depend on', () => {
+  for (const sneaky of [
+    'sim.map.walkGrid[a[0]] = 0;',
+    'map.biomes![i]++;',
+    'const { walkGrid: w } = sim.map;\nw[i] = 1;',
+    'const g = this.sim.pathfinder.propGrid;\ng.fill(0);',
+    'pf.gateTeamGrid = new Int8Array(9);',
+    'const n = map.size,\n  b = map.biomes;\nb[n] = 3;',
+  ])
+    assert.equal(gridWrites(sneaky).length, 1, sneaky);
+  assert.deepEqual(
+    gridWrites('if (map.walkGrid[i] === 1) x[0] = map.biomes[i];\nconst h = map.heights[i];\nh.x[1] = 2;'),
+    []
+  );
+
+  const found: Record<string, string[]> = {};
+  for (const file of walkFiles(join(ROOT, 'src'))) {
+    const name = relative(ROOT, file).split(sep).join('/');
+    // The generator owns a map until the match starts. terrainMesh.ts also shapes live craters.
+    if (!name.endsWith('.ts') || name === 'src/game/pathfinding.ts') continue;
+    if (/^src\/game\/map(?:Gen\.ts|\/)/.test(name) && name !== 'src/game/map/terrainMesh.ts') continue;
+    const writes = gridWrites(readFileSync(file, 'utf8'));
+    if (writes.length) found[name] = writes;
+  }
+  assert.deepEqual(found, GRID_WRITES);
 });

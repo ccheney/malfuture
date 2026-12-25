@@ -167,7 +167,8 @@ function createDomAtlas(scale: number) {
   vi.stubGlobal('document', document);
   vi.stubGlobal('window', win);
   const canvas = makeEl('canvas');
-  Object.assign(canvas, { getBoundingClientRect: () => ({ width: 1000, height: 500 }) });
+  let shown = true;
+  Object.assign(canvas, { getBoundingClientRect: () => ({ width: shown ? 1000 : 0, height: shown ? 500 : 0 }) });
   let paintRequested = false;
   canvas.requestPaint = () => {
     paintRequested = true;
@@ -187,12 +188,17 @@ function createDomAtlas(scale: number) {
     canvas,
     win,
     resize,
+    show(next: boolean) {
+      shown = next;
+    },
+    tiles: root.children,
     images: root.children.map((tile) => tile.children.find((el) => el.tagName === 'IMG')!),
     attached: () => canvas.children.includes(root),
     uploads: () => gl.texElementCalls.length,
-    paint() {
-      if (paintRequested) canvas.dispatchPaint();
+    paint(ev?: { changedElements: unknown[] }) {
+      if (!paintRequested) return;
       paintRequested = false;
+      canvas.dispatchPaint(ev);
     },
   };
 }
@@ -280,6 +286,85 @@ test('a billboard texture baked during a quality step sharpens with the canvas',
       paint();
       assert.equal(atlas.texWidth, Math.ceil(CORP_ATLAS_WIDTH * width));
     }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('a hidden canvas leaves the billboard texture alone until it is shown again', () => {
+  try {
+    const { atlas, images, attached, uploads, paint, resize, show, canvas } = createDomAtlas(1);
+    // The small screen card covers the game while the logos load.
+    show(false);
+    images.forEach((img) => img.dispatch('load'));
+    paint();
+    assert.equal(uploads(), 0);
+    assert.equal(attached(), true);
+    show(true);
+    canvas.dispatchPaint();
+    assert.equal(uploads(), 72);
+    assert.equal(attached(), false);
+
+    // Page zoom brings the card back over a finished texture.
+    show(false);
+    resize(2);
+    atlas.update(0);
+    paint();
+    assert.equal(uploads(), 72);
+    assert.equal(atlas.texWidth, CORP_ATLAS_WIDTH);
+    show(true);
+    atlas.update(0);
+    assert.equal(attached(), true, 'The same canvas size is checked again once it can be seen');
+
+    // It is hidden again before the browser paints.
+    show(false);
+    paint();
+    assert.equal(uploads(), 72);
+    show(true);
+    canvas.dispatchPaint();
+    assert.equal(uploads(), 144);
+    assert.equal(atlas.texWidth, CORP_ATLAS_WIDTH * 2);
+    assert.equal(attached(), false);
+    assert.equal(atlas.useHtmlInCanvas, true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('a billboard the browser leaves out of a paint is uploaded before the tiles leave the canvas', () => {
+  try {
+    const { atlas, images, tiles, attached, paint } = createDomAtlas(1);
+    paint();
+    images.forEach((img) => img.dispatch('load'));
+    // Fewer than all tiles wait, so only the ones named here are uploaded.
+    atlas['_pendingDirtySlots'].delete(3);
+    paint({ changedElements: tiles.filter((_, idx) => idx !== 7) });
+    assert.equal(attached(), true, 'Billboard 7 is still its loading card in the texture');
+    paint();
+    assert.deepEqual(atlas.lastUploadedSlots, [7]);
+    assert.equal(attached(), false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('a logo that never answers keeps the tiles on the canvas, where they follow every size as before', () => {
+  try {
+    const { atlas, images, attached, paint, resize, canvas } = createDomAtlas(1);
+    images.slice(1).forEach((img) => img.dispatch('load'));
+    paint();
+    for (const scale of [2, 0.75, 1]) {
+      resize(scale);
+      atlas.update(0);
+      canvas.dispatchPaint();
+      assert.equal(atlas.texWidth, CORP_ATLAS_WIDTH * scale);
+      assert.equal(atlas.lastUploadedSlots.length, 72);
+      assert.equal(attached(), true);
+    }
+    images[0].dispatch('load');
+    paint();
+    assert.deepEqual(atlas.lastUploadedSlots, [0]);
+    assert.equal(attached(), false);
   } finally {
     vi.unstubAllGlobals();
   }

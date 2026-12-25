@@ -13,8 +13,9 @@
 import { t } from '../i18n/format.js';
 import { versionMismatchError } from '../game/versionRefusal.js';
 import type { NetSnapshot } from '../game/types.js';
-import { PeerLink, SilenceMeter, WATCH_INTERVAL_MS } from './peerLink.js';
+import { PEER_SILENT_MS, PeerLink, SilenceMeter, WATCH_INTERVAL_MS } from './peerLink.js';
 import { encodeBinarySnapshot, decodeBinarySnapshot } from './snapshotBinary.js';
+import { packSnapshotBytes, unpackSnapshotBytes } from './snapshotPacking.js';
 import {
   CHANNEL_MAX_BUFFERED_BYTES,
   SNAPSHOT_CODEC_VERSION,
@@ -234,6 +235,8 @@ export interface P2PRoomOptions {
 
 interface PeerRecord {
   snapshotAssembler?: SnapshotAssembler;
+  /** Encoded bytes of the last snapshot sent or received on this channel. The next one refers to them. */
+  lastSnapshot?: Uint8Array;
   peerId: string;
   pc: PeerConnectionLike;
   dc: DataChannelLike | null;
@@ -1048,33 +1051,41 @@ export class P2PRoom {
     return this._sendFrame(peer, serializedFrame, opts);
   }
 
-  /** Encode each baseline group once and reuse its binary frames for every recipient. */
+  /** Encode each baseline group once and reuse its binary frames for recipients that got the same last snapshot. */
   sendSnapshotGroup(ids: string[], snap: NetSnapshot, opts?: SendFrameOptions): { delivered: string[]; bytes: number } {
     const delivered: string[] = [];
     if (this.role !== 'host' || ids.length === 0) return { delivered, bytes: 0 };
     const encoded = encodeBinarySnapshot(snap);
-    const frames = encoded && snapshotFrames(encoded);
-    if (!frames) return { delivered, bytes: 0 };
-
-    const bytes = frames.reduce((n, part) => n + part.byteLength, 0);
+    if (!encoded) return { delivered, bytes: 0 };
+    // A full snapshot stands alone, so that it can repair a guest whose stream broke.
+    const standalone = !(snap as { delta?: boolean }).delta;
+    const packed = new Map<Uint8Array | undefined, { frames: Uint8Array<ArrayBuffer>[]; bytes: number }>();
+    let largest = 0;
     for (const id of ids) {
       const peer = this._peers.get(id);
       const dc = peer?.dc;
       if (!peer?.open || !dc || dc.readyState !== 'open') continue;
       const buffered = dc.bufferedAmount || 0;
-      if (
-        buffered + bytes > CHANNEL_MAX_BUFFERED_BYTES ||
-        (buffered > 0 && buffered >= (opts?.maxBufferedBytes ?? CHANNEL_MAX_BUFFERED_BYTES))
-      )
-        continue;
+      if (buffered > 0 && buffered >= (opts?.maxBufferedBytes ?? CHANNEL_MAX_BUFFERED_BYTES)) continue;
+      const previous = standalone ? undefined : peer.lastSnapshot;
+      let message = packed.get(previous);
+      if (!message) {
+        const frames = snapshotFrames(packSnapshotBytes(encoded, previous)) ?? [];
+        message = { frames, bytes: frames.reduce((n, part) => n + part.byteLength, 0) };
+        packed.set(previous, message);
+      }
+      if (!message.bytes || buffered + message.bytes > CHANNEL_MAX_BUFFERED_BYTES) continue;
+      largest = Math.max(largest, message.bytes);
       try {
-        for (const frame of frames) dc.send(frame.buffer);
+        for (const frame of message.frames) dc.send(frame.buffer);
+        // Not after a failed send: the guest then still holds the one before.
+        peer.lastSnapshot = encoded;
         delivered.push(id);
       } catch (err) {
         this._emitSendError(err, Boolean(opts?.silentOnBackpressure));
       }
     }
-    return { delivered, bytes };
+    return { delivered, bytes: largest };
   }
 
   /**
@@ -2183,6 +2194,7 @@ export class P2PRoom {
     peer.dc = dc;
     dc.binaryType = 'arraybuffer';
     peer.snapshotAssembler = undefined;
+    peer.lastSnapshot = undefined;
 
     const handleOpen = () => {
       if (epoch !== this._sessionEpoch) return;
@@ -2191,7 +2203,8 @@ export class P2PRoom {
         if (this.role === 'host') return;
         this._moveToReplacement(peer);
       }
-      if (this._peers.get(peer.peerId) === peer) this._openPeer(peer);
+      // A browser can hand over a channel that is open already, and report it open again after that.
+      if (this._peers.get(peer.peerId) === peer && !peer.open) this._openPeer(peer);
     };
 
     dc.onopen = handleOpen;
@@ -2310,13 +2323,17 @@ export class P2PRoom {
     this._watchedAt = now;
 
     const maxAge = this.role === 'host' ? HOST_REPLACEMENT_TIMEOUT_MS : REPLACEMENT_TIMEOUT_MS;
+    // After a stall, what the new connection said meanwhile is still waiting to be read.
+    const stalled = Math.max(0, elapsed - PEER_SILENT_MS);
     for (const peer of [...this._replacements.values()]) {
+      peer.connectedAt += stalled;
       if (now - peer.connectedAt > maxAge) this._loseConnection(peer, 'replacement_timeout');
     }
     if (this._reconnecting && this.hostPeerId) {
       const peer = this._peers.get(this.hostPeerId);
-      if (peer && !peer.open && peer.transport === 'signal' && now - peer.connectedAt > REPLACEMENT_TIMEOUT_MS) {
-        this._removePeer(peer.peerId, 'replacement_timeout');
+      if (peer && !peer.open && peer.transport === 'signal') {
+        peer.connectedAt += stalled;
+        if (now - peer.connectedAt > REPLACEMENT_TIMEOUT_MS) this._removePeer(peer.peerId, 'replacement_timeout');
       }
     }
     if (!this.inMatch) return;
@@ -2585,12 +2602,14 @@ export class P2PRoom {
   _handleChannelMessage(peer: PeerRecord, raw: unknown, fromChunks = false): void {
     if (raw instanceof ArrayBuffer) {
       if (this.role !== 'guest' || peer.peerId !== this.hostPeerId || peer.role !== 'host') return;
-      const bytes = peer.snapshotAssembler?.push(raw);
+      const packed = peer.snapshotAssembler?.push(raw);
+      if (!packed) return;
+      const bytes = unpackSnapshotBytes(packed, peer.lastSnapshot);
       const snap = bytes && decodeBinarySnapshot(bytes);
-      if (snap) {
-        this._reconnectAttempted = false;
-        this.onMessage(peer.peerId, { t: 'snap', snap });
-      }
+      peer.lastSnapshot = snap ? bytes : undefined;
+      if (snap) this._reconnectAttempted = false;
+      // null: damaged. The game asks for a full snapshot.
+      this.onMessage(peer.peerId, { t: 'snap', snap });
       return;
     }
     let parsed: unknown;
@@ -3230,7 +3249,9 @@ export class P2PRoom {
     }
 
     // In a match the host looks for a lost guest every second, so an unanswered offer went astray.
-    const offerTtlMs = this._replacing || this._reconnecting ? REPLACEMENT_TIMEOUT_MS : SIGNAL_GUEST_OFFER_TTL_MS;
+    // Not when the poll itself failed: the answer may be there.
+    const inHurry = res?.ok && (this._replacing || this._reconnecting);
+    const offerTtlMs = inHurry ? REPLACEMENT_TIMEOUT_MS : SIGNAL_GUEST_OFFER_TTL_MS;
     if (Date.now() - pending.createdAt > offerTtlMs) {
       // Offer expired without answer — rotate a fresh offer
       this._stopSignal(false);
@@ -3396,11 +3417,17 @@ export class P2PRoom {
     }
 
     if (this._reconnectTimer) clearTimeout(this._reconnectTimer);
-    this._reconnectTimer = setTimeout(() => {
+    const giveUp = () => {
       this._reconnectTimer = null;
       if (epoch !== this._sessionEpoch || !this._reconnecting) return;
+      if (this.hostPeerId && this._peers.has(this.hostPeerId)) {
+        // The host answered and the connection is being set up, which has its own time limit.
+        this._reconnectTimer = setTimeout(giveUp, WATCH_INTERVAL_MS);
+        return;
+      }
       this._finishReconnectFailed(prevHostPeerId, reason);
-    }, this.reconnectTimeoutMs);
+    };
+    this._reconnectTimer = setTimeout(giveUp, this.reconnectTimeoutMs);
   }
 
   _finishReconnectFailed(prevHostPeerId: string, reason: string): void {
@@ -3460,7 +3487,8 @@ export class P2PRoom {
       isGuestHostDrop &&
       !isIntentionalClose &&
       wasJoined &&
-      !this._reconnectAttempted &&
+      // Closed before the host said a word is no refusal.
+      (!this._reconnectAttempted || peer.resuming) &&
       !this._reconnecting &&
       Boolean(this.roomCode);
 
@@ -3470,7 +3498,8 @@ export class P2PRoom {
     }
 
     if (isGuestHostDrop) {
-      if (this._reconnecting && !wasJoined) {
+      // An answer can lead nowhere, for example when the host has given up that connection. Then ask again.
+      if (!wasJoined && (this._reconnecting || (peer.transport === 'signal' && !isIntentionalClose))) {
         if (!isIntentionalClose && !this._signalGuestOffer && this._canUseSignal(this._joinEnableTrackers)) {
           this._startSignal(this._sessionEpoch);
         }
@@ -3480,6 +3509,7 @@ export class P2PRoom {
         this._finishReconnectFailed(peerId, reason);
         return;
       }
+      this._cancelReplacement();
       this.state = 'closed';
     }
 

@@ -34,8 +34,8 @@ export { PROP_HASH_CELL, propBucketKey };
 
 function buildDebrisNetPayload(
   k: 'rubble' | 'wreck',
-  item: { id: number; x: number; z: number; yaw: number; scale: number }
-): { k: 'rubble' | 'wreck'; id: number; x: number; z: number; yaw: number; scale: number } {
+  item: { id: number; x: number; z: number; yaw: number; scale: number; bornAt: number }
+): { k: 'rubble' | 'wreck'; id: number; x: number; z: number; yaw: number; scale: number; time: number } {
   return {
     k,
     id: item.id,
@@ -43,6 +43,7 @@ function buildDebrisNetPayload(
     z: Math.round(item.z * 10) / 10,
     yaw: Math.round(item.yaw * 100) / 100,
     scale: Math.round(item.scale * 100) / 100,
+    time: Math.round(item.bornAt * 10) / 10,
   };
 }
 

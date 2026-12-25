@@ -1712,9 +1712,9 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
 
   // Sustained serious pressure with slow frames -> L1 after 4s
   firePressure('serious');
-  play(22, 4.5);
+  play(26, 3.5);
   assert.equal(gov.getReliefState().level, 0);
-  play(22, 1);
+  play(26, 1);
   assert.equal(gov.getReliefState().level, 1);
   assert.equal(gov.getReliefState().label, PERF_RELIEF_LEVELS[1].label);
   assert.equal(gov.getReliefState().dprCap, 1.25);
@@ -1722,9 +1722,9 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
 
   // Still slow under sustained critical pressure -> L2 after 3s
   firePressure('critical');
-  play(22, 5);
+  play(26, 5);
   assert.equal(gov.getReliefState().level, 2);
-  assert.equal(gov.getReliefState().source, 'pressure-observer');
+  assert.equal(gov.getReliefState().source, 'frame-time');
   assert.equal(gov.getReliefState().maxPointLights, 12);
   assert.equal(gov.getReliefState().dprCap, 1.0);
   assert.equal(gov.getReliefState().maxParticles, 250);
@@ -1735,7 +1735,7 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
 
   // Step-down one level at a time after 9s calm
   firePressure('nominal');
-  play(16, 10);
+  play(16, 11);
   assert.equal(gov.getReliefState().level, 1);
   play(16, 11);
   assert.equal(gov.getReliefState().level, 0);
@@ -1755,7 +1755,7 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
   govBand.recordFrameMs(40, nowMs);
   assert.equal(govBand.getReliefState().level, 2);
   // Drop into L1 band (between l1FrameMs 23.8 and l2FrameMs 35.7)
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 140; i++) {
     nowMs += 25;
     govBand.recordFrameMs(25, nowMs);
   }

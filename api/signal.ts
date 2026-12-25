@@ -17,8 +17,7 @@
 
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createUpstashClient, handleOptionsPreflight, readStreamBuffer } from './_http.js';
-import { resolveUpstashEnv } from './_replayStore.js';
+import { createUpstashClient, handleOptionsPreflight, readStreamBuffer, resolveUpstashEnv } from './_http.js';
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_CODE_RE = new RegExp(`^MALF-[${ROOM_ALPHABET}]{4}$`);
@@ -262,16 +261,17 @@ export function createMemorySignalStore(nowFn: () => number = Date.now): SignalS
       }
     },
     async putAnswer(roomCode, toPeerId, answer, ttlSec) {
-      answers.set(`${roomCode}:${toPeerId}`, { data: { ...answer }, exp: nowFn() + Math.max(1, ttlSec) * 1000 });
+      const key = `${roomCode}:${toPeerId}:${answer.offerId}`;
+      answers.set(key, { data: { ...answer }, exp: nowFn() + Math.max(1, ttlSec) * 1000 });
     },
     async getAnswer(roomCode, peerId, offerId) {
-      const key = `${roomCode}:${peerId}`;
+      const key = `${roomCode}:${peerId}:${offerId}`;
       const e = answers.get(key);
       if (!e || nowFn() >= e.exp) {
         answers.delete(key);
         return null;
       }
-      return e.data.offerId === offerId ? { ...e.data } : null;
+      return { ...e.data };
     },
     async checkRateLimit(key, max, windowSec) {
       const now = nowFn();
@@ -310,7 +310,8 @@ export function createUpstashSignalStore(url: string, token: string): SignalStor
   const ROOM_FIELD = 'room';
   // One hash field per offer, so an acknowledgement can never delete a newer offer from the same peer.
   const offerField = (ref: SignalOfferRef) => `${ref.peerId}:${ref.offerId}`;
-  const ansKey = (code: string, peerId: string) => `sig:ans:${code}:${peerId}`;
+  // One key per offer, so a late answer to an old offer cannot hide the answer to the new one.
+  const ansKey = (code: string, peerId: string, offerId: string) => `sig:ans:${code}:${peerId}:${offerId}`;
   const rlKey = (k: string) => `sig:rl:${k}`;
 
   /** Offers past their time are left out and deleted, because the hash lives as long as the room. */
@@ -373,26 +374,26 @@ export function createUpstashSignalStore(url: string, token: string): SignalStor
     async putAnswer(roomCode, toPeerId, answer, ttlSec) {
       await redisCmd([
         'SET',
-        ansKey(roomCode, toPeerId),
+        ansKey(roomCode, toPeerId, answer.offerId),
         JSON.stringify(answer),
         'EX',
         String(Math.max(1, Math.round(ttlSec))),
       ]);
     },
     async getAnswer(roomCode, peerId, offerId) {
-      const raw = await redisTogether(['GET', ansKey(roomCode, peerId)]);
+      const raw = await redisTogether(['GET', ansKey(roomCode, peerId, offerId)]);
       if (typeof raw !== 'string' || !raw) return null;
       try {
-        const parsed = JSON.parse(raw) as SignalAnswerRecord | null;
-        return parsed?.offerId === offerId ? parsed : null;
+        return JSON.parse(raw) as SignalAnswerRecord;
       } catch {
         return null;
       }
     },
     async checkRateLimit(key, max, windowSec) {
-      const rKey = rlKey(key);
+      // A new key for every window: a lost EXPIRE then leaves a small key behind, but never a lasting ban.
+      const rKey = rlKey(`${key}:${Math.floor(Date.now() / (Math.max(1, windowSec) * 1000))}`);
       const count = Number((await redisTogether(['INCR', rKey])) || 0);
-      if (count <= 1 || count === max + 1) {
+      if (count <= 2) {
         await redisCmd(['EXPIRE', rKey, String(Math.max(1, Math.round(windowSec)))]);
       }
       return count <= max;
