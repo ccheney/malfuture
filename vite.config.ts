@@ -36,6 +36,8 @@ export function shouldCopyStaticAsset(
 ): boolean {
   const parts = relative(assetsDir, src).split(sep);
   const name = parts[parts.length - 1].toLowerCase();
+  // Production records for the repo and its tests. The game never reads them.
+  if (name.endsWith('provenance.json')) return false;
   if (parts[0] === 'fonts' && name.endsWith('.woff2')) return false;
   if (parts.length > 1 && PNG_SOURCE_DIRS.includes(parts[0]) && name.endsWith('.png')) return false;
   if (!campaignEnabled && parts.includes('campaign')) return false;
