@@ -1,5 +1,6 @@
 import { describe, test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
+import { getTeamColor } from '../src/assets/palette.js';
 import { DialogsController } from '../src/ui/dialogs.js';
 import { computeRoomReadySummary, formatFastLinkBadge, formatRoomStatusPill } from '../src/ui/frontRoom.js';
 import {
@@ -550,6 +551,69 @@ describe('Issue #286: Front-end room setup with room bar, ready states and lobby
       dom.get('mp-chat-input').value = '  gl hf  ';
       dom.get('btn-mp-chat-send').click();
       assert.deepEqual(sentChats, [{ text: 'gl hf', scope: 'all' }]);
+    } finally {
+      dom.restore();
+    }
+  });
+
+  test('typing a callsign: the field keeps its focus, text and place while the room redraws around it', () => {
+    const dom = installRoomHarness();
+    try {
+      const doc = globalThis.document as unknown as { activeElement: unknown };
+      const dialogs = new DialogsController({});
+      const human = (slotIndex: number, name: string, ready: boolean, colorIndex = slotIndex) => ({
+        slotIndex,
+        type: 'human',
+        peerId: `p${slotIndex}`,
+        name,
+        faction: 'ironbloom',
+        allianceTeam: slotIndex + 1,
+        ready,
+        colorIndex,
+      });
+      const guests = (...slots: ReturnType<typeof human>[]) => ({ role: 'guest', roomCode: 'MALF-7Q2K', slots });
+      dialogs.syncMultiplayerState({
+        ...guests(human(0, 'HOST', true), human(1, 'Commander', false), human(2, 'KESTREL', false)),
+        localTeam: 1,
+      });
+      const list = dom.get('lobby-roster-list');
+      const input = dom.get('mp-callsign-live');
+      const ready = (row: number) => list.children[row].querySelector('.fc-rdy')?.textContent;
+      const layout = () => list.children.map((row) => row.children.map((cell) => cell.className.split(' ')[0]));
+      assert.equal(list.children[1].querySelector('#mp-callsign-live'), input);
+      const drawn = layout();
+
+      // The room answers every few letters with the name so far, and other players come and go.
+      input.focus();
+      input.value = 'Red ';
+      dialogs.syncMultiplayerState(guests(human(0, 'HOST', true), human(1, 'Red', true), human(2, 'KESTREL', true)));
+      assert.equal(doc.activeElement, input);
+      assert.equal(input.value, 'Red ', 'the space being typed is not trimmed away');
+      assert.deepEqual(layout(), drawn);
+      assert.equal(ready(2), 'READY');
+      assert.equal(ready(1), 'READY', 'the rest of the own row is new too');
+      assert.equal(list.querySelectorAll('#mp-callsign-live').length, 1);
+
+      // Moving to another seat takes the field along.
+      dialogs.syncMultiplayerState({ ...guests(human(0, 'Red', true, 4), human(1, 'HOST', true)), localTeam: 0 });
+      assert.equal(doc.activeElement, input);
+      assert.equal(list.children.length, 2);
+      assert.equal(list.children[0].querySelector('#mp-callsign-live'), input);
+      assert.equal(list.children[0].dataset.slotIndex, '0');
+      assert.equal(list.children[0].querySelector('.fc-no')?.textContent, '1');
+      assert.equal(list.children[0].style.getPropertyValue('--pc'), getTeamColor(4).primaryHex);
+
+      // Once the player is done, the room's name for them shows.
+      input.blur();
+      dialogs.syncMultiplayerState(guests(human(0, 'Red Baron', true), human(1, 'HOST', true)));
+      assert.equal(input.value, 'Red Baron');
+      assert.equal(list.children[0].querySelector('#mp-callsign-live'), input);
+
+      // Without a seat there is no row to type in.
+      input.focus();
+      dialogs.syncMultiplayerState({ ...guests(human(0, 'HOST', true), human(1, 'KESTREL', true)), localTeam: -1 });
+      assert.equal(input.parentNode, dom.get('mp-callsign-live-dock'));
+      assert.equal(list.children.length, 2);
     } finally {
       dom.restore();
     }

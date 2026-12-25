@@ -24,6 +24,14 @@ import { computeLobbyReadyState } from '../net/lobbyReady.js';
 import type { LobbySlotConfig, MultiplayerChatEntry } from './dialogs.js';
 import { bindRovingGroup, syncRovingTabindex } from './frontKeyboard.js';
 
+/** `parent.replaceChildren(...nodes)`, except that `kept`, one of the nodes, never leaves the page. */
+function replaceChildrenAround(parent: HTMLElement, kept: HTMLElement, nodes: Element[]): void {
+  for (const child of Array.from(parent.children)) if (child !== kept) child.remove();
+  const at = nodes.indexOf(kept);
+  kept.before(...nodes.slice(0, at));
+  kept.after(...nodes.slice(at + 1));
+}
+
 export interface RoomStatusFormatInput {
   isHost: boolean;
   peerCount: number;
@@ -323,7 +331,7 @@ export class FrontRoomController {
   private _cb: FrontRoomCallbacks;
   private _bound = false;
   private _copyTimers = new WeakMap<HTMLButtonElement, ReturnType<typeof setTimeout>>();
-  private _callsignWasFocused = false;
+  private _typingCell: HTMLElement | null = null;
 
   constructor(callbacks: FrontRoomCallbacks) {
     this._cb = callbacks;
@@ -540,20 +548,51 @@ export class FrontRoomController {
     this.btnMpSdpToggleLive.classList.toggle('open', expanded);
   }
 
-  /**
-   * Moves `#mp-callsign-live` into the hidden dock before `#lobby-roster-list.replaceChildren()`
-   * so the single element is never lost or duplicated across re-renders.
-   */
+  /** Moves `#mp-callsign-live` into the hidden dock so the single element is never lost or duplicated. */
   parkCallsignInput(): void {
     const input = this.mpCallsignLiveInput;
-    if (!input) {
-      this._callsignWasFocused = false;
-      return;
-    }
-    this._callsignWasFocused = typeof document !== 'undefined' && document.activeElement === input;
-    if (this.mpCallsignLiveDock && input.parentNode !== this.mpCallsignLiveDock) {
+    if (input && this.mpCallsignLiveDock && input.parentNode !== this.mpCallsignLiveDock) {
       this.mpCallsignLiveDock.appendChild(input);
     }
+  }
+
+  /**
+   * Call before building new roster rows, and `finishRoster` after. A browser drops the focus and any
+   * half-composed text of a field that is moved, so the callsign stays where it is while the player types.
+   */
+  startRoster(list: HTMLElement, hasLocalRow: boolean): void {
+    const input = this.mpCallsignLiveInput;
+    const cell = input?.parentElement;
+    const typing = hasLocalRow && document.activeElement === input && cell?.parentElement?.parentElement === list;
+    this._typingCell = typing ? cell : null;
+    if (!typing) this.parkCallsignInput();
+  }
+
+  /** Shows the new rows. The cell being typed in keeps its place and the rest is swapped around it. */
+  finishRoster(list: HTMLElement, rows: HTMLElement[], localRow: HTMLElement | undefined): void {
+    const cell = this._typingCell;
+    const row = cell?.parentElement;
+    this._typingCell = null;
+    if (!cell || !row || !localRow) {
+      list.replaceChildren(...rows);
+      return;
+    }
+    const newCell = localRow.querySelector('.lobby-slot-identity');
+    const sub = cell.querySelector('.lobby-slot-sub');
+    if (sub) sub.textContent = newCell?.textContent ?? '';
+    row.className = localRow.className;
+    row.dataset.slotIndex = localRow.dataset.slotIndex;
+    row.style.setProperty('--pc', localRow.style.getPropertyValue('--pc'));
+    replaceChildrenAround(
+      row,
+      cell,
+      Array.from(localRow.children, (child) => (child === newCell ? cell : child))
+    );
+    replaceChildrenAround(
+      list,
+      row,
+      rows.map((each) => (each === localRow ? row : each))
+    );
   }
 
   /**
@@ -566,18 +605,16 @@ export class FrontRoomController {
     const doc = idCell.ownerDocument || (typeof document !== 'undefined' ? document : null);
     if (!doc) return false;
 
-    input.classList.add('fc-cin');
-    if (typeof document === 'undefined' || document.activeElement !== input) {
-      input.value = slotName || t('uiFront.common.commander', undefined, 'Commander');
-    }
     const sub = doc.createElement('small');
     sub.className = 'lobby-slot-sub';
     sub.textContent = subText;
-    idCell.append(input, sub);
-    if (this._callsignWasFocused) {
-      this._callsignWasFocused = false;
-      input.focus?.();
+    if (this._typingCell) {
+      idCell.append(sub);
+      return true;
     }
+    input.classList.add('fc-cin');
+    input.value = slotName || t('uiFront.common.commander', undefined, 'Commander');
+    idCell.append(input, sub);
     return true;
   }
 

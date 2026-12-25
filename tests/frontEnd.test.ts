@@ -873,7 +873,8 @@ describe('Front End polish, keyboard, responsive & reduced-motion (#287)', () =>
       dialogs.openSkirmish({ view: 'setup' });
 
       const verifyHorizontalRoving = (groupEl: FrontFakeElement, expectedNextFocusIdx?: number) => {
-        const btns = groupEl.children.filter((b) => !b.hidden && !b.disabled);
+        const shown = () => groupEl.children.filter((b) => !b.hidden && !b.disabled);
+        const btns = shown();
         const curIdx = btns.findIndex((b) => b.tabIndex === 0);
         assert.ok(curIdx >= 0, `${groupEl.id} has one button with tabIndex === 0`);
         for (let i = 0; i < btns.length; i++) {
@@ -882,12 +883,14 @@ describe('Front End polish, keyboard, responsive & reduced-motion (#287)', () =>
         btns[curIdx].focus();
         btns[curIdx].dispatchEvent({ type: 'keydown', key: 'ArrowRight' });
         const nextIdx = expectedNextFocusIdx ?? (curIdx + 1) % btns.length;
+        // The choice may have redrawn the group, so look at the buttons that are there now.
+        const after = shown();
         assert.ok(
-          (globalThis.document.activeElement as unknown) === btns[nextIdx],
+          (globalThis.document.activeElement as unknown) === after[nextIdx],
           `${groupEl.id} moves focus on ArrowRight`
         );
-        assert.equal(btns[nextIdx].tabIndex, 0);
-        assert.equal(btns[curIdx].tabIndex, -1);
+        assert.equal(after[nextIdx].tabIndex, 0);
+        assert.equal(after[curIdx].tabIndex, -1);
       };
 
       // Skirmish 6P team presets

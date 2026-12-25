@@ -196,16 +196,44 @@ export function createFrontFakeElement(tagName = 'div', id = '', opts: FrontElem
     if (k === 'tabindex') base.tabIndex = Number(v);
   };
 
-  base.appendChild = <T extends FakeElement | null | undefined>(child: T): T => {
-    if (!child || typeof child !== 'object') return child;
-    if (child.parentNode && child.parentNode !== base && Array.isArray(child.parentNode.children)) {
+  // A browser drops the focus of anything taken out of the page, even if it goes straight back in.
+  const dropFocus = (node: FakeElement) => {
+    const doc = (globalThis as Record<string, unknown>).document as { activeElement?: unknown } | undefined;
+    for (let at = doc?.activeElement as FakeElement | null | undefined; at; at = at.parentNode) {
+      if (at === node) doc!.activeElement = null;
+    }
+  };
+
+  const insert = (parent: FakeElement, child: FakeElement, index: () => number) => {
+    if (child.parentNode && Array.isArray(child.parentNode.children)) {
+      dropFocus(child);
       const idx = child.parentNode.children.indexOf(child);
       if (idx >= 0) child.parentNode.children.splice(idx, 1);
     }
-    child.parentNode = base;
-    child.parentElement = base;
-    base.children.push(child);
+    child.parentNode = parent;
+    child.parentElement = parent;
+    parent.children.splice(index(), 0, child);
+  };
+
+  base.appendChild = <T extends FakeElement | null | undefined>(child: T): T => {
+    if (child && typeof child === 'object') insert(base, child, () => base.children.length);
     return child;
+  };
+
+  base.before = (...nodes: FakeElement[]) => {
+    const parent = base.parentNode;
+    if (parent) for (const node of nodes) insert(parent, node, () => parent.children.indexOf(base));
+  };
+
+  base.after = (...nodes: FakeElement[]) => {
+    const parent = base.parentNode;
+    if (parent) for (const node of nodes.reverse()) insert(parent, node, () => parent.children.indexOf(base) + 1);
+  };
+
+  const baseRemove = base.remove.bind(base);
+  base.remove = () => {
+    dropFocus(base);
+    baseRemove();
   };
 
   base.append = (...nodes: Array<FakeElement | string | null | undefined>) => {
@@ -216,6 +244,7 @@ export function createFrontFakeElement(tagName = 'div', id = '', opts: FrontElem
 
   base.replaceChildren = (...nodes: Array<FakeElement | string | null | undefined>) => {
     for (const ch of base.children) {
+      dropFocus(ch);
       ch.parentNode = null;
       ch.parentElement = null;
     }
