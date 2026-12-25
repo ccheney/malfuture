@@ -895,6 +895,7 @@
   "uiFront.settings.voice.ready": "ON-DEVICE READY",
   "uiFront.settings.voice.unavailable": "UNAVAILABLE",
   "uiFront.settings.voice.unsupported": "UNSUPPORTED",
+  "uiFront.settings.graphicsChipSoftware": "None: drawn in software ({name})",
   "uiFront.setup.val.doomsday-cap.1": "1",
   "uiFront.setup.val.doomsday-cap.2": "2",
   "uiFront.setup.val.doomsday-cap.unlimited": "UNLIMITED",

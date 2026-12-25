@@ -895,6 +895,7 @@
   "uiFront.settings.voice.ready": "端侧已就绪",
   "uiFront.settings.voice.unavailable": "不可用",
   "uiFront.settings.voice.unsupported": "不支持",
+  "uiFront.settings.graphicsChipSoftware": "无：软件绘制（{name}）",
   "uiFront.setup.val.doomsday-cap.1": "1",
   "uiFront.setup.val.doomsday-cap.2": "2",
   "uiFront.setup.val.doomsday-cap.unlimited": "无上限",

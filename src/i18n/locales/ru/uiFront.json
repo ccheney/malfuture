@@ -895,6 +895,7 @@
   "uiFront.settings.voice.ready": "ЛОКАЛЬНО ГОТОВ",
   "uiFront.settings.voice.unavailable": "НЕДОСТУПНО",
   "uiFront.settings.voice.unsupported": "НЕ ПОДДЕРЖИВАЕТСЯ",
+  "uiFront.settings.graphicsChipSoftware": "Нет: программная отрисовка ({name})",
   "uiFront.setup.val.doomsday-cap.1": "1",
   "uiFront.setup.val.doomsday-cap.2": "2",
   "uiFront.setup.val.doomsday-cap.unlimited": "БЕЗ ЛИМИТА",

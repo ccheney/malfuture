@@ -895,6 +895,7 @@
   "uiFront.settings.voice.ready": "온디바이스 준비 완료",
   "uiFront.settings.voice.unavailable": "사용 불가",
   "uiFront.settings.voice.unsupported": "미지원",
+  "uiFront.settings.graphicsChipSoftware": "없음: 소프트웨어로 그림 ({name})",
   "uiFront.setup.val.doomsday-cap.1": "1",
   "uiFront.setup.val.doomsday-cap.2": "2",
   "uiFront.setup.val.doomsday-cap.unlimited": "무제한",
