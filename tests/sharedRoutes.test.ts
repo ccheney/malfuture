@@ -210,30 +210,48 @@ test('one click sends a whole army without a search per unit', () => {
   assert.equal(pf._stamp, own, 'nobody searches alone');
 });
 
-test('a small order and a small chase search as they always did', () => {
+test('only an army shares: on the click, and again close to its target', () => {
   for (const size of [ARMY_SIZE - 1, ARMY_SIZE]) {
     const sim = field('rustbasin');
     const pf = pathfinderOf(sim);
     const { ids, target } = army(sim, size);
+    const big = size >= ARMY_SIZE;
     let shared = 0;
+    let own = 0;
     const search = pf.findPathWorld.bind(pf);
     pf.findPathWorld = (x, z, gx, gz, options) => {
-      if (options?.shared || options?.landmarks) shared++;
+      if (options?.shared) shared++;
+      else own++;
       return search(x, z, gx, gz, options);
     };
-    const orders = [
-      () => sim.issueMove(ids, target.x, target.z),
-      () => sim.issueAttack(ids, target.id),
-      () => {
-        for (let i = 0; i < 10; i++) sim.step(SIM_DT);
-      },
-    ];
-    for (const order of orders) {
-      shared = 0;
-      order();
-      assert.equal(shared >= size, size >= ARMY_SIZE, `${size} units: ${shared} shared routes`);
-      if (size < ARMY_SIZE) assert.equal(shared, 0);
+    const count = (what: () => void) => {
+      shared = own = 0;
+      what();
+      return [shared, own];
+    };
+    const steps = (n: number) => () => {
+      for (let i = 0; i < n; i++) sim.step(SIM_DT);
+    };
+    assert.deepEqual(
+      count(() => sim.issueMove(ids, target.x, target.z)),
+      big ? [size, 0] : [0, size]
+    );
+    assert.deepEqual(
+      count(() => sim.issueAttack(ids, target.id)),
+      big ? [size, 0] : [0, size]
+    );
+    // Far away an army keeps its ways for a while. A small group looks again every half second.
+    const [sharedFar, ownFar] = count(steps(100));
+    assert.equal(sharedFar, 0);
+    if (big) assert.ok(ownFar >= size && ownFar < size * 3, `${ownFar}`);
+    else assert.ok(ownFar >= size * 9, `${ownFar}`);
+    for (const [i, id] of ids.entries()) {
+      const spot = must(pf.findNearestWalkable(Math.floor(target.x / 2) - 16 + (i % 5), Math.floor(target.z / 2), 30));
+      Object.assign(must(sim.unitById.get(id)), { x: at(spot.tx), z: at(spot.tz) });
     }
+    const [sharedNear, ownNear] = count(steps(10));
+    assert.equal(sharedNear > 0, big, `${size} units: ${sharedNear} ${ownNear}`);
+    if (!big) assert.ok(ownNear > 0);
   }
 });
 
