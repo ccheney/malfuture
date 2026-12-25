@@ -27,7 +27,7 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } fr
 import { EMP_FIRE_THRESHOLD, RECOIL_DECAY, REPAIR_CONFIG, BUILDINGS, UNITS, VETERANCY } from '../config.js';
 import type { CoverField, WeaponDef } from '../types.js';
 import type { SimBuildingState, SimTarget, SimUnitState, Simulation } from '../simulation.js';
-import type { ExtendedWaypoint } from './commands.js';
+import { ARMY_SIZE, type ExtendedWaypoint } from './commands.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { canAttackLayer } from './airCombat.js';
 import { getPreyChaseSpeedMult, getSiegeAnchorModifiers } from './factionMechanics.js';
@@ -564,6 +564,11 @@ export const combatMethods = {
     const flyingUnits = this._flyingUnitsBuf;
     groundUnits.length = 0;
     flyingUnits.length = 0;
+    const chasers = this._chasersBuf;
+    chasers.clear();
+    for (const { hp, attackTargetId } of this.units) {
+      if (hp > 0 && attackTargetId != null) chasers.set(attackTargetId, (chasers.get(attackTargetId) ?? 0) + 1);
+    }
     const recoilDecay = Math.exp(-dt * RECOIL_DECAY);
 
     for (let i = 0; i < this.units.length; i++) {
@@ -1275,7 +1280,8 @@ export const combatMethods = {
           u.guardAnchor = { x: u.x, z: u.z };
         }
         if (u.path.length === 0 || this.tick % 10 === 0) {
-          u.path = this._computePathForUnit(u, target.x, target.z);
+          const army = u.attackTargetId === target.id && (this._chasersBuf.get(target.id) ?? 0) >= ARMY_SIZE;
+          u.path = this._computePathForUnit(u, target.x, target.z, army);
         }
         this._followPath(u, dt);
         this._aimAndFire(u, target, dt, false);

@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE } from '../src/engine/math.js';
-import { MAP_CATALOG } from '../src/game/config.js';
+import { MAP_CATALOG, SIM_DT } from '../src/game/config.js';
 import { BIOME } from '../src/game/mapGen.js';
 import { Pathfinder, type PathOptions, type WorldCoord } from '../src/game/pathfinding.js';
+import { ARMY_SIZE } from '../src/game/sim/commands.js';
 import { Simulation } from '../src/game/simulation.js';
 import { forgetfulFinder } from './routeCheckHelpers.js';
 import { must, pathfinderOf, worldMech } from './simBatchHelpers.js';
@@ -37,6 +38,19 @@ function walked(path: WorldCoord[], x: number, z: number): number {
     ({ x, z } = p);
   }
   return total;
+}
+
+/** Tanks beside the first base, and a building of the other to send them to. */
+function army(sim: Simulation, size: number) {
+  const home = must(sim.buildings.find((b) => b.team === 0));
+  const target = must(sim.buildings.find((b) => b.team === 1));
+  const ids = Array.from({ length: size }, (_, i) => {
+    const spot = must(
+      pathfinderOf(sim).findNearestWalkable(Math.floor(home.x / 2) + (i % 10), Math.floor(home.z / 2) + 6, 30)
+    );
+    return must(sim.spawnUnit(0, 'tank', at(spot.tx), at(spot.tz) + (i % 3) * 0.3)).id;
+  });
+  return { ids, target };
 }
 
 /** Block some ground, and cross one side of the board with a wall that has gates of both teams. */
@@ -179,12 +193,7 @@ test('what was asked before never shows in a shared route', { timeout: 60000 }, 
 test('one click sends a whole army without a search per unit', () => {
   const sim = field('rustbasin');
   const pf = pathfinderOf(sim);
-  const home = must(sim.buildings.find((b) => b.team === 0));
-  const target = must(sim.buildings.find((b) => b.team === 1));
-  const ids = Array.from({ length: 100 }, (_, i) => {
-    const spot = must(pf.findNearestWalkable(Math.floor(home.x / 2) + (i % 10), Math.floor(home.z / 2) + 6, 30));
-    return must(sim.spawnUnit(0, 'tank', at(spot.tx), at(spot.tz) + (i % 3) * 0.3)).id;
-  });
+  const { ids, target } = army(sim, 100);
   const own = pf._stamp;
   let rounds = 0;
   const mover = pf['sharedRoutes']({ teamAlliance: 1, teamId: 0, movementClass: 'ground', moveCode: 0 });
@@ -199,6 +208,33 @@ test('one click sends a whole army without a search per unit', () => {
   sim.issueAttack(ids, target.id);
   assert.ok(goals.size > 0 && goals.size <= 8, `${goals.size} searches for an attack`);
   assert.equal(pf._stamp, own, 'nobody searches alone');
+});
+
+test('a small order and a small chase search as they always did', () => {
+  for (const size of [ARMY_SIZE - 1, ARMY_SIZE]) {
+    const sim = field('rustbasin');
+    const pf = pathfinderOf(sim);
+    const { ids, target } = army(sim, size);
+    let shared = 0;
+    const search = pf.findPathWorld.bind(pf);
+    pf.findPathWorld = (x, z, gx, gz, options) => {
+      if (options?.shared || options?.landmarks) shared++;
+      return search(x, z, gx, gz, options);
+    };
+    const orders = [
+      () => sim.issueMove(ids, target.x, target.z),
+      () => sim.issueAttack(ids, target.id),
+      () => {
+        for (let i = 0; i < 10; i++) sim.step(SIM_DT);
+      },
+    ];
+    for (const order of orders) {
+      shared = 0;
+      order();
+      assert.equal(shared >= size, size >= ARMY_SIZE, `${size} units: ${shared} shared routes`);
+      if (size < ARMY_SIZE) assert.equal(shared, 0);
+    }
+  }
 });
 
 test('a shared route wades only where the way itself does', () => {
