@@ -385,8 +385,7 @@ function ringOff(sim: Simulation, at: { x: number; z: number }, rTiles = 3): voi
       sim.pathfinder.propGrid[(cz + dz) * MAP_SIZE + (cx + dx)] = 1;
     }
   }
-  const pf = sim.pathfinder as unknown as { _gridVersion?: number };
-  pf._gridVersion = (pf._gridVersion || 0) + 1;
+  sim.pathfinder.invalidateReachabilityCache?.();
 }
 
 /** Two walled-off wrecks in sight of the base, and one rig. */
