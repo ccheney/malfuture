@@ -5,6 +5,7 @@
  */
 import { createGL, uploadMesh, type CpuMeshInput } from './engine/gl.js';
 import { ComicRenderer, startRendererPrograms, type RenderCameraLike } from './engine/renderer.js';
+import { packModelsWhenIdle } from './engine/render/modelMeshes.js';
 import { setImpactFrameReducedMotion } from './engine/render/postProcess.js';
 import { setRenderFxSeeking } from './engine/render/particlePool.js';
 import {
@@ -1872,8 +1873,11 @@ async function main(): Promise<void> {
     {
       hdrEnabled: settings.hdrEnabled,
       liveSignageEnabled: settings.liveSignageEnabled,
-      campaignScenery: () =>
-        builders!.createCampaignScenery(gl, uploadMeshWithBounds) as unknown as NonNullable<ModelLibraryLike['props']>,
+      campaignScenery: () => {
+        const scenery = builders!.createCampaignScenery(gl, uploadMeshWithBounds);
+        packModelsWhenIdle(scenery);
+        return scenery as unknown as NonNullable<ModelLibraryLike['props']>;
+      },
     },
     programs
   );
@@ -9502,6 +9506,7 @@ async function main(): Promise<void> {
       void dialogs.loadPresetCardsAfterScene();
       renderer?.bakeFactionIconsWhenIdle(currentMatchOpts.playerFaction || 'ironbloom', showFactionIcons);
     }
+    packModelsWhenIdle(models);
   })();
   if (deepLinkReplayHandled) await underSplash;
   else await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted, until: underSplash });

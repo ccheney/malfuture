@@ -5,7 +5,6 @@
 import { CAMERA_DEFAULTS, RTSCamera } from '../engine/camera.js';
 import { createGL } from '../engine/gl.js';
 import { TILE_SIZE, WORLD_SIZE } from '../engine/math.js';
-import { drainMeshEdges } from '../engine/meshEdges.js';
 import { setImpactFrameReducedMotion } from '../engine/render/postProcess.js';
 import { ComicRenderer, type RenderCameraLike } from '../engine/renderer.js';
 import type { ModelEntryLike, ModelLibraryLike, RenderSimulationLike } from '../engine/render/programsAndBuffers.js';
@@ -35,7 +34,6 @@ const gl = createGL(canvas);
 const models = createStageModels(gl);
 const renderer = await ComicRenderer.createAsync(canvas, models as unknown as ModelLibraryLike);
 renderer.ignoreFog = true;
-drainMeshEdges(gl, Infinity);
 const camera = new RTSCamera({ minHeight: 4, maxHeight: 400, yawNudgeMaxDeg: 180 });
 
 function factionTypes(faction: string, kind: 'units' | 'buildings') {

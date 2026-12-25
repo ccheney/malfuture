@@ -2,8 +2,6 @@
  * Finds the hard corners of a flat-shaded mesh so the cel shaders can paint worn edges and inset
  * seams that follow the shape. Each vertex carries its triangle's distance to all three sides.
  * Sides that lie inside a flat or gently curved surface read as far away.
- *
- * The buffer starts zeroed, which means "no corners", and fills in over later frames.
  */
 import { VERTEX_STRIDE } from './meshBuilder.js';
 import { scratchInts, weldVertices } from './weldVertices.js';
@@ -14,19 +12,7 @@ const RANGE = 16;
 const FLAT_DOT = 0.78;
 const EDGE_ATTRIBUTE = 14;
 
-interface PendingEdges {
-  buffer: WebGLBuffer;
-  vertices: Float32Array;
-  indices: Uint32Array;
-}
-
 const edgeBuffers = new WeakMap<WebGLBuffer, WebGLBuffer>();
-const pending = new WeakMap<WebGL2RenderingContext, PendingEdges[]>();
-/**
- * Queued buffers that have since been deleted. `gl.isBuffer` would answer the same question, but
- * it waits for the GPU process every time.
- */
-const deleted = new WeakSet<WebGLBuffer>();
 
 function length3(x: number, y: number, z: number): number {
   return Math.sqrt(x * x + y * y + z * z);
@@ -102,52 +88,11 @@ export function computeEdgeDistances(vertices: Float32Array, indices: Uint32Arra
   return out;
 }
 
-/** Reserve the corner buffer for a mesh and queue the work. */
-export function queueMeshEdges(
-  gl: WebGL2RenderingContext,
-  vbo: WebGLBuffer | null,
-  vertices: Float32Array,
-  indices: Uint32Array
-): void {
-  const buffer = vbo && indices.length ? gl.createBuffer() : null;
-  if (!vbo || !buffer) return;
-  gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, Math.floor(vertices.length / VERTEX_STRIDE) * 8, gl.STATIC_DRAW);
-  gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  edgeBuffers.set(vbo, buffer);
-  const queue = pending.get(gl);
-  if (queue) queue.push({ buffer, vertices, indices });
-  else pending.set(gl, [{ buffer, vertices, indices }]);
-}
-
-/** Work through queued meshes for at most `budgetMs`. Returns the number still waiting. */
-export function drainMeshEdges(gl: WebGL2RenderingContext, budgetMs = 3): number {
-  const queue = pending.get(gl);
-  if (!queue?.length) return 0;
-  const start = performance.now();
-  do {
-    const { buffer, vertices, indices } = queue.pop()!;
-    if (deleted.has(buffer)) continue;
-    gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-    gl.bufferSubData(gl.ARRAY_BUFFER, 0, computeEdgeDistances(vertices, indices));
-  } while (queue.length && performance.now() - start < budgetMs);
-  gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  return queue.length;
-}
-
-/** Work out the corners of one mesh now, for a still picture that cannot wait its turn. */
-export function finishMeshEdges(gl: WebGL2RenderingContext, vbo: WebGLBuffer | null | undefined): void {
-  const queue = pending.get(gl);
-  const buffer = vbo ? edgeBuffers.get(vbo) : undefined;
-  const at = buffer && queue ? queue.findIndex((job) => job.buffer === buffer) : -1;
-  if (at < 0) return;
-  // The queue empties from the back, so the wanted mesh goes there.
-  queue!.push(...queue!.splice(at, 1));
-  drainMeshEdges(gl, 0);
-}
-
-export function hasMeshEdges(vbo: WebGLBuffer): boolean {
-  return edgeBuffers.has(vbo);
+/** Make the corner buffer of a mesh. It has no memory until `fillMesh` uploads the mesh. */
+export function reserveMeshEdges(gl: WebGL2RenderingContext, vbo: WebGLBuffer): WebGLBuffer | null {
+  const buffer = gl.createBuffer();
+  if (buffer) edgeBuffers.set(vbo, buffer);
+  return buffer;
 }
 
 /** Add the corner distances of `vbo` to the bound vertex array. Leaves ARRAY_BUFFER changed. */
@@ -163,11 +108,5 @@ export function deleteMeshEdges(gl: WebGL2RenderingContext, vbo: WebGLBuffer): v
   const buffer = edgeBuffers.get(vbo);
   if (!buffer) return;
   gl.deleteBuffer(buffer);
-  deleted.add(buffer);
   edgeBuffers.delete(vbo);
-}
-
-/** Forget work queued before the context was lost. Its buffers are gone, and the restored context uploads new meshes. */
-export function discardMeshEdges(gl: WebGL2RenderingContext): void {
-  pending.delete(gl);
 }

@@ -668,3 +668,46 @@ test('only the known places change the grids that remembered routes depend on', 
   }
   assert.deepEqual(found, GRID_WRITES);
 });
+
+// A model has no graphics memory until it is drawn. The draw call fills it if the vertex array was built
+// with bindMeshVertices or readsMesh. These build vertex arrays over data of their own instead:
+const OWN_VERTEX_ARRAYS: Record<string, number> = {
+  // The full upload and the fullscreen quad
+  'src/engine/gl.ts': 2,
+  'src/engine/render/fxInstances.ts': 1,
+  'src/engine/render/introWarmUp.ts': 1,
+  'src/engine/render/story/water.ts': 1,
+  'src/engine/render/terrainRelief.ts': 1,
+};
+
+/** Vertex arrays in this source that do not say which model they read. */
+function ownVertexArrays(source: string): number {
+  const builders = source.split(/\.createVertexArray\(/).slice(1);
+  return builders.filter((after) => {
+    const code = after.split('\n').slice(0, 14).join('\n');
+    return !/\b(?:bindMeshVertices|readsMesh)\(/.test(code);
+  }).length;
+}
+
+test('every vertex array that reads a model lets the draw call fill it', () => {
+  assert.equal(ownVertexArrays('const v = gl.createVertexArray();\ngl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);'), 1);
+  assert.equal(ownVertexArrays('const v = gl.createVertexArray();\nbindMeshVertices(gl, part.vbo);'), 0);
+  const found: Record<string, number> = {};
+  for (const file of walkFiles(join(ROOT, 'src'))) {
+    if (!file.endsWith('.ts')) continue;
+    const name = relative(ROOT, file).split(sep).join('/');
+    const source = readFileSync(file, 'utf8');
+    const own = ownVertexArrays(source);
+    if (own) found[name] = own;
+    assert.doesNotMatch(
+      source,
+      /\.drawRangeElements\(|multi_draw/i,
+      `${name}: meshStore.ts does not fill models there`
+    );
+  }
+  assert.deepEqual(
+    found,
+    OWN_VERTEX_ARRAYS,
+    'A new vertex array: call bindMeshVertices if it reads a model, or list it here if it has its own data'
+  );
+});
