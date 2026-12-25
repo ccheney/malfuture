@@ -1468,7 +1468,8 @@ export interface DialogsControllerOptions {
   onToggleChatTranslation?: (enabled: boolean) => void;
   onModalOpen?: () => void;
   onModalClose?: () => void;
-  onEndgameClose?: () => void;
+  /** The end screen closed on `choice`, the value of the button pressed. */
+  onEndgameClose?: (choice?: string) => void;
   onCommandMenuAction?: (
     action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish' | 'restart_chapter' | 'campaign_desk'
   ) => void;
@@ -1867,7 +1868,7 @@ export class DialogsController {
   onToggleChatTranslation: (enabled: boolean) => void;
   onModalOpen: () => void;
   onModalClose: () => void;
-  onEndgameClose: () => void;
+  onEndgameClose: (choice?: string) => void;
 
   skirmishDialog: HTMLDialogElement | null;
   lobbyStage: LobbyStage;
@@ -3522,7 +3523,7 @@ export class DialogsController {
         endgameDialog.returnValue = '';
         const commandDesk = this._endgameCommandDesk;
         this._endgameCommandDesk = undefined;
-        this.onEndgameClose();
+        this.onEndgameClose(rv);
         this.onUiClick();
         if (rv === 'replay' && this._endgameCanRematch) {
           this.onReplay(this.getSkirmishOptions());

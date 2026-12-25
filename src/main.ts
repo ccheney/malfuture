@@ -171,10 +171,10 @@ import {
 } from './ui/hud.js';
 import { alertToastOptions, unannouncedCoreCue, type AlertToastOptions } from './ui/alertStack.js';
 import { MinimapController, minimapViewOptions, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
+import { NewSeedRematch } from './ui/newSeedRematch.js';
 import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
 import {
   DialogsController,
-  buildNewSeedRematchOptions,
   canOfferSoloRematch,
   getReplayPovLabel,
   getReplayProgress,
@@ -2872,7 +2872,10 @@ async function main(): Promise<void> {
     }
   };
 
+  const newSeedRematch = new NewSeedRematch();
+
   const resetPerMatchRuntimeState = () => {
+    newSeedRematch.drop();
     uiState.selectedIds = [];
     uiState.mode = 'normal';
     uiState.placement = { active: false, type: null, tx: 0, tz: 0, valid: false };
@@ -4975,7 +4978,8 @@ async function main(): Promise<void> {
       syncWebMcp();
       syncWakeLockWanted();
     },
-    onEndgameClose: () => {
+    onEndgameClose: (choice) => {
+      if (choice !== 'new-seed') newSeedRematch.drop();
       holoComms.resetDefeatOverlay?.();
       audio.resetMixAfterDefeat?.();
       localAi.releaseSessions?.();
@@ -5147,7 +5151,7 @@ async function main(): Promise<void> {
       const online = netSession.isOnline();
       leaveActiveMultiplayerForSolo();
       clearAutosave();
-      const rematchOpts = buildNewSeedRematchOptions({ ...currentMatchOpts, ...opts });
+      const rematchOpts = newSeedRematch.take({ ...currentMatchOpts, ...opts });
       dialogs.setSkirmishOptions(rematchOpts);
       if (!online) rememberSkirmishSetup('newSeedRematch', true);
       startSkirmish({ ...rematchOpts, startPaused: false });
@@ -9020,6 +9024,9 @@ async function main(): Promise<void> {
         });
         if (signoff) audio.playAnnouncement?.(signoff, localFaction);
         dialogs.openEndgame(endgamePayload);
+        if (dialogs.btnEndgameNewSeed?.hidden === false && !currentFront()) {
+          newSeedRematch.prepare({ ...currentMatchOpts, ...dialogs.getSkirmishOptions() });
+        }
         updateNotice?.syncVisibility();
         const allTrackedPlaces = new Set([...placeKillsByName.keys(), ...placeLossesByName.keys()]);
         const placeKillCounts = [...allTrackedPlaces]
