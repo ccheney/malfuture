@@ -113,6 +113,7 @@ import { postProcessMethods } from './render/postProcess.js';
 import { iconBakerMethods } from './render/iconBaker.js';
 import { SignagePass } from './render/signagePass.js';
 import { warmUpMatchRenderer } from './render/introWarmUp.js';
+import { buildForTargetsWhile } from './render/targetBuilds.js';
 import { INTRO_WAVE_PATH_MAX_POINTS } from './introTimeline.js';
 import {
   DECAL_ATLAS_MAX_MIP_LEVEL,
@@ -710,7 +711,10 @@ export class ComicRenderer {
     const compileOpts = this._compileAbort
       ? { ...options, signal: options.signal ?? this._compileAbort.signal }
       : options;
-    const compiled = (await started) ?? (await startRendererPrograms(gl, compileOpts));
+    const compiled = await buildForTargetsWhile(
+      gl,
+      Promise.resolve(started).then((programs) => programs ?? startRendererPrograms(gl, compileOpts))
+    );
     if (compileOpts.signal?.aborted || this._contextLost) {
       return this.programs;
     }
