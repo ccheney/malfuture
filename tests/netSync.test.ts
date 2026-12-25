@@ -2987,7 +2987,7 @@ test('Snapshot sync: one guest losing its baseline gets a keyframe with its miss
   );
 });
 
-test('Snapshot sync: a guest that moved to a new connection gets the missed events in one keyframe', () => {
+test('Snapshot sync: a guest that moved to a new connection gets keyframes with the missed events until it acknowledges one', () => {
   let resumed = 0;
   const { rig, sentEvents, markerCounts } = runMarkerMatch({
     guests: ['g1'],
@@ -3005,7 +3005,9 @@ test('Snapshot sync: a guest that moved to a new connection gets the missed even
   assert.equal(rig.keyframeRequests.get('g1'), 0, 'the host sends the keyframe unasked');
   assert.equal(markerCounts('g1').size, sentEvents, 'every marker event reaches the guest');
   const late = must(rig.framesTo.get('g1')).slice(200);
-  assert.equal(late.filter((f) => !f.delta).length, 1);
+  const firstDelta = late.findIndex((f) => f.delta);
+  assert.ok(firstDelta >= 1 && firstDelta <= 6, `deltas return after one round trip (got ${firstDelta} keyframes)`);
+  assert.ok(late.slice(firstDelta).every((f) => f.delta));
 });
 
 test('Snapshot sync: the final game-over snapshot is a keyframe even when the guest lost its baseline', () => {
@@ -3110,7 +3112,7 @@ test('Snapshot sync fidelity: every snapshot a guest rebuilds from deltas equals
   });
   const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
   // Everything applyNetSnapshot reads; events and sequence numbers travel separately.
-  const SKIP = new Set(['events', 'netSeq', 'serverTime', 'eventSeq', 'lastEventSeq', 'audioEventSeq']);
+  const SKIP = new Set(['events', 'eventsAfter', 'netSeq', 'serverTime', 'eventSeq', 'lastEventSeq', 'audioEventSeq']);
   const ROWS = [
     'units',
     'buildings',

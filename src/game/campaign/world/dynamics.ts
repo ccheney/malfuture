@@ -1925,10 +1925,12 @@ export class CampaignWorldDynamicsEngine {
     const prevWalk = new Map<number, number>();
     const prevBuild = new Map<number, number>();
     const prevInfantry = new Map<number, number>();
+    const prevBiome = new Map<number, number>();
     for (const [idx, base] of this._baselineTiles.entries()) {
       prevWalk.set(idx, this.map.walkGrid[idx]);
       prevBuild.set(idx, this.map.buildGrid[idx]);
       prevInfantry.set(idx, this.map.campaign.infantryOnlyMask[idx]);
+      prevBiome.set(idx, this.map.biomes[idx]);
       this.map.walkGrid[idx] = base.walk;
       this.map.buildGrid[idx] = base.build;
       this.map.biomes[idx] = base.biome;
@@ -2022,6 +2024,7 @@ export class CampaignWorldDynamicsEngine {
     }
 
     let changedTileCount = 0;
+    let terrainChanged = false;
     for (const idx of this._baselineTiles.keys()) {
       const passChanged = !this._passabilityEquals(this._tilePassabilityOverrides.get(idx), nextOverrides.get(idx));
       if (
@@ -2032,7 +2035,10 @@ export class CampaignWorldDynamicsEngine {
       ) {
         changedTileCount += 1;
       }
+      if (prevBiome.get(idx) !== this.map.biomes[idx]) terrainChanged = true;
     }
+    // A shed about to open changes its terrain type before its walk value. Routes read both.
+    if (terrainChanged) this._pathfinder?.invalidateReachabilityCache?.();
 
     this._tilePassabilityOverrides = nextOverrides;
     this._tileHazards = nextHazards;

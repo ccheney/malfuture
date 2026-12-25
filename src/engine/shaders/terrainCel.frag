@@ -25,8 +25,6 @@ uniform vec2 uPlacementCenter;
 uniform float uShowInfluence;
 uniform vec3 uInfluenceColor;
 uniform vec4 uIntroPowerWave;
-uniform vec3 uHomeworldStone;
-uniform vec2 uPentadLift;
 
 #define GROUND_RECEIVER
 // @include ./commonLighting.glsl
@@ -57,12 +55,10 @@ float decalLocalY(float relX, float relZ, float yaw) {
   return -(relX * sin(yaw) + relZ * cos(yaw));
 }
 
-// @include ./worldRim.glsl
-
 void main() {
   // Screen derivatives of the continuous world position, taken in uniform control flow. Decal atlas lookups
-  // and flat homeworld facets build their gradients from these (avoiding undefined derivatives in divergent
-  // branches, which also triggers a fatal AGXCompilerCore crash on Apple M5 / Metal 4).
+  // build their gradients from these (avoiding undefined derivatives in divergent branches, which also
+  // triggers a fatal AGXCompilerCore crash on Apple M5 / Metal 4).
   vec3 worldPosDx = dFdx(vWorldPos);
   vec3 worldPosDy = dFdy(vWorldPos);
   vec2 worldDx = worldPosDx.xz;
@@ -71,28 +67,6 @@ void main() {
   float inkPixel = 0.5 * (length(worldPosDx) + length(worldPosDy));
   vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);
-  if(vFlags.x<=-7.0){
-    shadeHomeworld(viewN, worldPosDx, worldPosDy);
-    return;
-  }
-  if(vFlags.x == -5.0){
-    // Fictional derelict districts tumble together around a common pivot.
-    // No light or map samples from the match reach these detached islands.
-    vec3 n=safeNormalize(vWorldNormal);
-    float light=dot(n,vec3(-.31,.68,.62));
-    float rim=1.0-abs(dot(viewN,safeNormalize(-vViewPos)));
-    vec3 glow=vColor*vUv.x*(.83+.15*sin(uTime*1.31+vFlags.y));
-    vec3 color=vColor*(.48+.24*step(-.11,light)+.35*step(.54,light))
-              +vec3(.024,.055,.115)*(.56+1.43*rim)+glow*.74;
-    outColor=vec4(clamp(color,0.,1.),1.);
-    outNormalDepthId=vec4(viewN.xy*.5+.5,linDepth,.0);
-    outEmissive=vec4(glow*.51,.0);
-    return;
-  }
-  if (vFlags.x < -0.5) {
-    shadeWorldRim(viewN, linDepth, worldPosDx, worldPosDy, inkPixel);
-    return;
-  }
   vec2 mapUv = clamp(vWorldPos.xz / uMapWorldSize, 0.001, 0.999);
   vec3 bakedLight = texture(uBakedLightTex, mapUv).rgb;
   vec2 fogMasks = sampleFogMasks(vWorldPos);

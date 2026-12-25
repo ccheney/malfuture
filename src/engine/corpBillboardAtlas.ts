@@ -27,6 +27,7 @@
 
 import { resolveAssetUrl } from './assetUrl.js';
 import {
+  AtlasRectUploader,
   allocateAtlasTextureStorage,
   announceAtlasChange,
   computeScaledAtlasDimensions,
@@ -95,6 +96,8 @@ interface CorpTileRef {
   img: HTMLImageElement;
   /** The artwork has loaded, or failed and left its text card for good. */
   settled: boolean;
+  /** The settled tile has been copied into the texture. */
+  baked: boolean;
 }
 
 interface CorpDomBackend {
@@ -924,6 +927,7 @@ export class CorpBillboardAtlas {
   private _checkedCanvas: [number, number, number, number];
   private _fallbackCanvas: HTMLCanvasElement | OffscreenCanvas | null;
   private _fallbackCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  private _rectUploader: AtlasRectUploader;
   private _fallbackSlots: readonly AtlasRect[];
   private _fallbackImages: Map<number, HTMLImageElement | null>;
   private _fallbackDirtySlots: Set<number>;
@@ -951,6 +955,7 @@ export class CorpBillboardAtlas {
 
     this._fallbackCanvas = null;
     this._fallbackCtx = null;
+    this._rectUploader = new AtlasRectUploader();
     this._fallbackSlots = CORP_SLOTS;
     this._fallbackImages = new Map();
     this._fallbackDirtySlots = new Set<number>();
@@ -1028,19 +1033,16 @@ export class CorpBillboardAtlas {
     img.alt = '';
     img.decoding = 'async';
 
-    const ref: CorpTileRef = { el, img, settled: false };
-    img.addEventListener('load', () => {
+    const ref: CorpTileRef = { el, img, settled: false, baked: false };
+    const settle = (className: string) => {
       if (this._disposed || !this.useHtmlInCanvas) return;
       ref.settled = true;
-      el.className = 'cb-tile is-loaded';
+      el.className = className;
       this._pendingDirtySlots.add(slotIdx);
       this._attachTiles();
-    });
-    img.addEventListener('error', () => {
-      if (this._disposed || !this.useHtmlInCanvas) return;
-      ref.settled = true;
-      this._requestDomPaint();
-    });
+    };
+    img.addEventListener('load', () => settle('cb-tile is-loaded'));
+    img.addEventListener('error', () => settle('cb-tile'));
     img.src = resolveAssetUrl(meta.url);
 
     el.appendChild(fallback);
@@ -1050,13 +1052,29 @@ export class CorpBillboardAtlas {
   }
 
   private _attachTiles(): void {
-    const root = this._dom?.root;
-    if (!root || !this.canvas) return;
-    if (!root.parentNode) {
+    const dom = this._dom;
+    if (!dom || !this.canvas) return;
+    if (!dom.root.parentNode) {
       CORP_SLOTS.forEach((_, idx) => this._pendingDirtySlots.add(idx));
-      this.canvas.appendChild(root);
+      this.canvas.appendChild(dom.root);
     }
     this._requestDomPaint();
+  }
+
+  /** Chrome keeps no picture of the tiles while the canvas is hidden, such as behind the small screen card. */
+  private _isCanvasHidden(): boolean {
+    const rect = this.canvas?.getBoundingClientRect?.();
+    return Boolean(rect && (rect.width <= 1 || rect.height <= 1));
+  }
+
+  /** Takes the tiles off the canvas, so Chrome stops repainting them, once the texture holds every one. */
+  private _detachBakedTiles(dom: CorpDomBackend): void {
+    for (const idx of this.lastUploadedSlots) dom.tiles[idx].baked = dom.tiles[idx].settled;
+    dom.tiles.forEach((tile, idx) => {
+      if (tile.settled && !tile.baked) this._pendingDirtySlots.add(idx);
+    });
+    if (this._pendingDirtySlots.size > 0) this._requestDomPaint();
+    else if (dom.tiles.every((tile) => tile.settled)) dom.root.parentNode?.removeChild(dom.root);
   }
 
   /**
@@ -1071,6 +1089,7 @@ export class CorpBillboardAtlas {
     if (checked[0] === canvas.width && checked[1] === canvas.height && checked[2] === dpr && checked[3] === perfLevel) {
       return;
     }
+    if (this._isCanvasHidden()) return;
     this._checkedCanvas = [canvas.width, canvas.height, dpr, perfLevel];
     const change = (getEffectiveAtlasDpr(this.gl, this.width) * this.width) / this._texWidth - 1;
     if (change > CORP_SCALE_TOLERANCE || (perfLevel === 0 && change < -CORP_SCALE_TOLERANCE)) this._attachTiles();
@@ -1081,6 +1100,8 @@ export class CorpBillboardAtlas {
     const dom = this._dom;
     // Other atlases share this canvas and its paint events.
     if (this._disposed || !this.texture || !dom?.root.parentNode || this.gl.isContextLost?.()) return;
+    // The browser paints every tile when the canvas comes back.
+    if (this._isCanvasHidden()) return;
     try {
       const resized = this._ensureTextureSize(true);
       this.lastUploadedSlots = uploadDrawableAtlasElements({
@@ -1097,8 +1118,7 @@ export class CorpBillboardAtlas {
         texWidth: this._texWidth,
         texHeight: this._texHeight,
       });
-      // The texture is complete, so stop Chrome repainting the tiles.
-      if (dom.tiles.every((tile) => tile.settled)) dom.root.parentNode.removeChild(dom.root);
+      this._detachBakedTiles(dom);
     } catch {
       this._teardownDomBackend();
       this._initFallbackCanvas();
@@ -1185,27 +1205,38 @@ export class CorpBillboardAtlas {
     const gl = this.gl;
     const ctx = this._fallbackCtx;
     if (!gl || !ctx || !this.texture || !this._fallbackCanvas || gl.isContextLost?.()) return;
-    if (this._fallbackDirtySlots.size === 0) return;
+    // One logo a frame: most arrive together, and Safari needs up to 90 ms to draw each.
+    const [idx, next] = this._fallbackDirtySlots;
+    if (idx === undefined) return;
+    this._fallbackDirtySlots.delete(idx);
+    if (next !== undefined) this._scheduleFallbackUpload(next);
 
-    const dirty = Array.from(this._fallbackDirtySlots);
-    this._fallbackDirtySlots.clear();
-
-    ctx.imageSmoothingEnabled = true;
-    if ('imageSmoothingQuality' in ctx) {
-      (ctx as CanvasRenderingContext2D).imageSmoothingQuality = 'high';
-    }
-    for (const idx of dirty) {
-      const slot = this._fallbackSlots[idx];
-      const img = this._fallbackImages.get(idx);
-      if (!slot || !img || !img.complete || img.naturalWidth <= 0) continue;
+    const slot = this._fallbackSlots[idx];
+    const img = this._fallbackImages.get(idx);
+    if (slot && img && img.complete && img.naturalWidth > 0) {
+      ctx.imageSmoothingEnabled = true;
+      if ('imageSmoothingQuality' in ctx) {
+        (ctx as CanvasRenderingContext2D).imageSmoothingQuality = 'high';
+      }
       ctx.fillStyle = '#020306';
       ctx.fillRect(slot.x, slot.y, slot.w, slot.h);
       ctx.drawImage(img, slot.x, slot.y, slot.w, slot.h);
+      uploadFallbackCanvasRects(gl, this.texture, this._fallbackCanvas, this._rectUploader, this._fallbackSlots, [idx]);
+      this.lastUploadedSlots = [idx];
+      announceAtlasChange(this.canvas);
     }
+    this._settleFallbackLogo(idx);
+  }
 
-    uploadFallbackCanvasRects(gl, this.texture, this._fallbackCanvas, this._texWidth, this._fallbackSlots, dirty, 6);
-    this.lastUploadedSlots = dirty;
-    announceAtlasChange(this.canvas);
+  /** The logo is in the texture, or has failed and keeps its text card. After the last one the canvas is not needed. */
+  private _settleFallbackLogo(slotIdx: number): void {
+    this._fallbackImages.set(slotIdx, null);
+    if (Array.from(this._fallbackImages.values()).some((img) => img)) return;
+    // Safari holds on to the memory of a canvas until its size is 0.
+    if (this._fallbackCanvas) this._fallbackCanvas.width = this._fallbackCanvas.height = 0;
+    this._fallbackCanvas = null;
+    this._fallbackCtx = null;
+    this._rectUploader.dispose();
   }
 
   private _initFallbackCanvas(): void {
@@ -1244,7 +1275,7 @@ export class CorpBillboardAtlas {
 
     if (this.texture) {
       const allSlots = this._fallbackSlots.map((_, i) => i);
-      uploadFallbackCanvasRects(this.gl, this.texture, canvas, targetW, this._fallbackSlots, allSlots, 0);
+      uploadFallbackCanvasRects(this.gl, this.texture, canvas, this._rectUploader, this._fallbackSlots, allSlots);
       this.lastUploadedSlots = allSlots;
     }
 
@@ -1254,7 +1285,7 @@ export class CorpBillboardAtlas {
         const img = new Image();
         img.decoding = 'async';
         img.onload = () => this._scheduleFallbackUpload(idx);
-        img.onerror = () => this._fallbackImages.set(idx, null);
+        img.onerror = () => this._settleFallbackLogo(idx);
         img.src = resolveAssetUrl(meta.url);
         this._fallbackImages.set(idx, img);
       } catch {
@@ -1281,6 +1312,7 @@ export class CorpBillboardAtlas {
     this.texture = null;
     this._fallbackCanvas = null;
     this._fallbackCtx = null;
+    this._rectUploader.dispose();
     this._fallbackImages.clear();
     this._fallbackDirtySlots.clear();
   }

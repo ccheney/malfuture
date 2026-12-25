@@ -76,8 +76,63 @@
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
     },
     {
-      "source": "/assets/(.*)",
-      "has": [{ "type": "query", "key": "v", "value": "^[A-Za-z0-9_-]{6}$" }],
+      "source": "/assets/lobby-bg/(.*)",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "^(?:d0ykWJ|iaXbcJ|esJ-bn|_DnOW0|jR0lhF|N_9Xph|Y9dNKD|iPpAlh|-Mp-vX|1PBnZj|j6iyvh|JSMSt5)$"
+        }
+      ],
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/assets/logos/(.*)",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "^(?:niJmU5|niypfL|eRf8KY|7JZuxA|rwxSxJ|_FYlbw|bBI4-Y|4UXi47|XAW4TS|m-CKcC|TdQf_A|MwcY6L|nToXf5|crg-2Q|0JeQ3Y|d8MCdw|yS73cx|IJI0CN|1vm91V|uF021F|fzk5Fu|sbN9lZ|qejpra|UoQZGu|LA2nPf|fnE_oE|ZJ8S2k|BWdYq6|qJp6u-|mbqNWd|od0o1O|itYyFp|I96Kz7|hVN0Yq|wpr7Ag|TCkO3v|vPfz0N|J53mC8|UoylGJ|WhJIyv|aR_ARn|_-nSAO|hEZSeZ|eMDP89|OtD9_z|SaaIQL|e_iu03|rAJeR3|Y-viYF|vj1LJB|BIEXCZ|JDO82W|D4wqo5|7-18WY|WYdT3B|wM_bEz|HnMqHA|Kog38B|nfSUcg|YbAHd3|WjcXvd|aRILZy|J5yFD4|TLpC81|J8qGqr|Yr8C3z|l5v8WD|Vkuc5O|f1ARkp|rktLe8|9RwPtJ|9g75se)$"
+        }
+      ],
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/assets/music/(.*)",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "^(?:7-m7LM|942_Y0|NxZ6F_|v6gVjo|V6F_03|0Isa-U|1BaYV8|4CRu9-|lcZ0d4|fWya12|oaLCoW|OPWeQa|eZP1aZ|811zSi|zCeZJT|buNXK0|RO74X3|lH6_8t|RTyzJ-|4n4qcW|yL9NXn|7gVikL|WZ_Rnc|LYgD5m|HB6pVx|DJ1xjE|d-QaWO|3yKHXr|q9sTRm|ms1TeJ|8pPHs_|5srZQ0|GoZZvh|39Vzrw|ZENNHy|Kk-UMI|OdyQXf|c0mjR-|JpT_oC|O3P2kK|VLOkBW|tgYOpE|eh9GR5|wyvZFn|xF3gwd|cXstXu|lMo41d|IBwRmo|-6VDvl|YghCxf|_8urN0|5qnKlq|Ll0uhc|DrlXpp|KnS5BY|WBqA3P|qCdRWD|Cx9iRG|6YX6vw|04I2Vo|bgbZY_|J4gOoA|-Vc8om|AXaUba|gx3oE2|QteAoQ|HzslzG|7yOR3_|A1B9IQ|r95ECL|xw_RX9|Lhdytx|AHyIZ9|S-1AvX|kJYQCw|dwo1fj|cTkzJz|DL_yDt|QXeSaq|VNvdov|iI96XX|Pvvtnt|_cr21h|a63v64|F3lIc5|3zKkmA|RTlH6J|e1_zJR|3cG0ZG|HQmCbx|F4G1-e|1Jlf8z|wZP2CB|wf_NkH|_Mk5Y2|_wEJGS|OLinY_|c3Zhye|mJ_973|ZBu6WI|UlTJXf|5Apeud|_kwMWl|8bdIXL|0gFoyb|hp3jHT|D9Zmrt|Eczk4L|DCxXnr|8nmAsG|GRQXkc|SWdCnv|c1_oQc|g07SMw|JITeWo|oDLIra|gQte5U|tl0p_L|4GaL7p|lCmRaJ|_G0W_I|aEFKWZ|mw49Tx|BXcnyK|VulBip|4lCfui|oCHnlq|K4rW-p|e9mQ-w|wwES6M|aZFVA4|NjA30f|urtfG-|H9Vm3w|PUtEBY|JAI3UG|sE-ffL|9xHgZQ|oUIA6A)$"
+        }
+      ],
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/assets/portraits/(.*)",
+      "has": [{ "type": "query", "key": "v", "value": "^(?:5R-wwW|whKWat|Bh8n8d|gfRyEZ|-JnfzP)$" }],
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/assets/posters/(.*)",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "^(?:2IjdqV|nu5dMZ|VzOFCD|Eo7JAB|y3qeoO|SXbUQ0|X9iu3B|SKQ0c4|A5PUSu|48oLve|rHho2v|RUWQo9)$"
+        }
+      ],
+      "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
+    },
+    {
+      "source": "/assets/sfx/(.*)",
+      "has": [
+        {
+          "type": "query",
+          "key": "v",
+          "value": "^(?:YWlUDs|UewKnY|LqnryO|sqPN93|_gVNaK|7NY6EU|fWdmVP|pMx4fD|tmq8-R|NCD1G0|8UhJ6O|zRohzF|uFN7ok|nlJ7vR|W2pQ4M|2udqCB|1zR_YI|WPDI6-|M4pleC|_2WRXn|FjuRCh|E8MdHk|CUDKM6|hZ62yy|MvP4jP|PFNjwh|PjWtZM|eqvs-3|jcTc44|_FxwDq|MIynFP|nrva9y|oCPWuf|CRbMdm|6yJtQ6|MeVHK1|gTA8Ra|b1_lB4|Vzd7vT|gFSyB8|Zpc19b|z8jnEp|rqEg8g|rKOTib|kP4ztf|_OWS5n|flGGf-|icREO1|xBT3XY|Jp7DtJ|nvv8Ck|pv-F7j|DXoFzY|4QpGRf|9_fREW|7dvckA|2qXqgK|VT_Yug|f__3tY|oHJ2CO|KsInc8|G6x3Qc|LevJqQ|z2wYVf|EAGpjI|pjXEim|YtOPly|SEysrT|y3QYM7|dZpFMy|ePqHBg|rcHQsJ|iqVUUn|FFSab9|2u5orU|AD0l66|2SZTGL|NKrIcP|w3G8Fr|3hRLtL|2CtWfI|ba7v1Y|wKw0wU|qj0eTF|u0SQWa|cGqFJV|1Uz0Ed|RxN20q|4zZ9gL|L99P77|znqoXN|wzXK3z|214iD5|V6u5mE|7Ch3FE|lKD40g|tcwOxu|ouVZ-c|rN7MJh|-TRllm|_ODhw-|mG8GeK|pymfcv|9SWP84|PhbxuY|zdjhMC|bADANO|Zwe74m|ZEoVJK|xpRGT8|ypwnCD|_aoKtK|4N0TUm|uc9h0M|Lg2rkO|kr0HpJ|xdz2wN|nhOS0C|yUuoh0|juIhGj|TZNW0A|fD5Sfi|iwehvY|cNnc-w|U0kT8Y|DED0Gk|7IFV-e|HoeO38|GhRZeA|593uZf|uVA586|n4O1QK|Pljytx|sDlHCG|jJg96s|zikDh2|UtgWFk|QWpP0N|ZUWpSy|8cK13b|eh3ma9|HDNJAB|6K-uxi|wg2gL-|hUf3nF|WOV750|XTj2Bs|jrxa4v|zYmjtY|a7ZW3d|NdyS9O|_0k61i|1zYFBS|pkfmbp|3BKsrJ|tpIQo0|htmWyr|QlXPB6|9SurJR|G1cvof|rExUqz|5ueqdk|jHWPsS|H7cyYd|sXQDox|jPtHxp|UqmUsr|ezieWb|aup2im|6WZ9YP|aUjmr4|JHE5ZO|JgbAzH|omfGmm|iJKmTU|MFBv5Z|fWfrOV|FCFy_B|uQFD9g|DsStKt|oqUORe|KA5nwf|GAF3r5|qA0TQY|0en8k8|qwtfUO|MLlQFh|LWntXo|MLo8IW|MJcCf1|Gc_eN7|-gVw4U|uiD_pP|j8lEUt|AIWlO_|ZtP0hI|fnTGKr|tjJP-u|7pK3Jq|ecHz-O|DB0i4l|uL7FXU|hYfK28|enwoX9|L-orfR|UZ_qSG|RTCo5a|B5WYFq|i67Gwb|MpcUvA|Df_jXa|TJ6fo1|9qwWpn|CmZ3D0|whV629|OMZR5o|8zjbQe|hYmgDp|YOWDcr|9SeKxY|8QS2R9|Ls4c6x|JudKXQ|gnD-25|y7Pv_2|EANdu3|o24uWq|tEyZme|-ZiLHF|CxD3zu|DoesVW|saSnhr|L5F_0M|S4rIHY|12qikO|3Mrkbp|TXW03x|m4kXjA)$"
+        }
+      ],
       "headers": [{ "key": "Cache-Control", "value": "public, max-age=31536000, immutable" }]
     }
   ]

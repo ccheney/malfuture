@@ -8,6 +8,7 @@ import { setStaticSampler } from '../gl.js';
 import { beginEdgeSmoothing, finishEdgeSmoothing } from './edgeSmoothing.js';
 import { createSmokeNoise3DTexture } from './fogSmoke3D.js';
 import { pentadLiftPose } from './pentadLift.js';
+import { drawSmokeVolume, isSmokeActive, smokeCameraHeight } from './smokeVolume.js';
 import type { CameraLike, RendererContext } from './programsAndBuffers.js';
 
 interface ImpactFrameState {
@@ -254,6 +255,7 @@ export const postProcessMethods = {
     if (!prog || !gb) return;
     const u = prog._uniforms;
 
+    const smoke = drawSmokeVolume(this, camera, time);
     const smoothing = beginEdgeSmoothing(this);
     gl.viewport(0, 0, this.width, this.height);
     gl.disable(gl.DEPTH_TEST);
@@ -315,17 +317,26 @@ export const postProcessMethods = {
     if (u.uInvViewProj && camera?.invViewProj) {
       gl.uniformMatrix4fv(u.uInvViewProj, false, camera.invViewProj);
     }
-    const volFogActive = Boolean(
-      this.fogTex && !this.ignoreFog && camera?.invViewProj && this.smokeNoise3D && (this.perfRelief?.level ?? 0) < 4
-    );
     if (u.uVolFogActive) {
-      gl.uniform1f(u.uVolFogActive, volFogActive ? 1.0 : 0.0);
+      gl.uniform1f(u.uVolFogActive, isSmokeActive(this, camera) ? 1.0 : 0.0);
+    }
+    if (u.uSmokeTexel) {
+      gl.uniform1i(u.uSmokeTexel, smoke?.texel ?? 0);
+      gl.activeTexture(gl.TEXTURE9);
+      gl.bindTexture(gl.TEXTURE_2D, smoke?.lit ?? gb.rt2);
+      setStaticSampler(gl, prog, 'uSmokeLitTex', u.uSmokeLitTex, 9);
+      // Unit 10 keeps the city glow for passes that share the common lighting.
+      gl.activeTexture(gl.TEXTURE11);
+      gl.bindTexture(gl.TEXTURE_2D, smoke?.glow ?? gb.rt2);
+      setStaticSampler(gl, prog, 'uSmokeGlowTex', u.uSmokeGlowTex, 11);
+      gl.activeTexture(gl.TEXTURE12);
+      gl.bindTexture(gl.TEXTURE_2D, smoke?.guide ?? gb.rt2);
+      setStaticSampler(gl, prog, 'uSmokeGuideTex', u.uSmokeGuideTex, 12);
     }
 
     gl.uniform2f(u.uResolution, this.width, this.height);
     if (u.uCameraHeight) {
-      const camH = camera?.eye?.[1] ?? camera?.height ?? 48.0;
-      gl.uniform1f(u.uCameraHeight, Number.isFinite(camH) ? camH : 48.0);
+      gl.uniform1f(u.uCameraHeight, smokeCameraHeight(camera));
     }
     if (u.uPentadAtmosphere) {
       const lift = pentadLiftPose(this, camera?.eye?.[1] ?? 0);

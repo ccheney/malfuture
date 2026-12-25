@@ -805,8 +805,10 @@ export const economyMethods = {
   getPopUsage(this: Simulation, team: number): { used: number; queued: number; cap: number; maxCap: number } {
     const ts = this.teams[team];
     let used = 0;
-    for (let i = 0; i < this.units.length; i++) {
-      const u = this.units[i];
+    // Read once: an observer's team view filters the whole list on every read of `units`.
+    const units = this.units;
+    for (let i = 0; i < units.length; i++) {
+      const u = units[i];
       if (!u || u.team !== team || u.hp <= 0) continue;
       if (u.isDecoy) continue;
       used += u.popCost ?? resolveUnitDef(u.type, ts?.faction)?.popCost ?? UNITS[u.type]?.popCost ?? 1;

@@ -1,6 +1,6 @@
 {
   "name": "malfuture",
-  "version": "1.9.3",
+  "version": "1.9.4",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,6 +8,7 @@
     "sandbox": "vp dev --host 127.0.0.1 --open /sandbox.html",
     "build": "vp build",
     "preview": "vp preview",
+    "assets:versions": "bun tools/stamp-asset-versions.mjs",
     "check": "vp check",
     "lint": "vp lint",
     "typecheck": "vp check --no-fmt --no-lint",

@@ -7,7 +7,7 @@ import { visitTerrainChanges } from '../../game/sim/terrainChanges.js';
 import { influenceFieldRevision } from '../../game/sim/textureChanges.js';
 import { uploadBufferSlice } from './partBatchPool.js';
 import { uploadMapRect } from './mapTextureUpload.js';
-import { drawTerrainRelief } from './terrainRelief.js';
+import { drawTerrainRelief, drawUnderworld } from './terrainRelief.js';
 import { TILE_SIZE, clamp, lerp } from '../math.js';
 import { PALETTE, SOLARPUNK_TERRAIN_PALETTE, isSolarpunkMap } from '../../assets/palette.js';
 import { BIOME, deformTerrainVertices, resolveThemeGroundColors } from '../../game/mapGen.js';
@@ -857,10 +857,8 @@ export const terrainPassMethods = {
       gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.procTex.terrainDetailTex ?? null);
       setStaticSampler(gl, tProg, 'uTerrainDetail', tProg._uniforms.uTerrainDetail, 15);
     }
-    if (tProg._uniforms.uGroundCover) {
-      const c = groundCover[this.map?.mapTheme?.naturalSet ?? ''] ?? groundCover.urban_scrub;
-      gl.uniform4f(tProg._uniforms.uGroundCover, c[0], c[1], c[2], c[3]);
-    }
+    const cover = groundCover[this.map?.mapTheme?.naturalSet ?? ''] ?? groundCover.urban_scrub;
+    if (tProg._uniforms.uGroundCover) gl.uniform4fv(tProg._uniforms.uGroundCover, cover);
     const turf = tProg._uniforms['uTurf[0]'] ?? tProg._uniforms.uTurf;
     if (turf) gl.uniform3fv(turf, turfTones[this.map?.mapTheme?.naturalSet ?? ''] ?? turfTones.urban_scrub);
 
@@ -934,6 +932,18 @@ export const terrainPassMethods = {
       gl.drawElements(gl.TRIANGLES, this.terrainMesh.indexCount, gl.UNSIGNED_INT, 0);
       this._stats.drawCalls++;
       this._stats.triangles += this.terrainMesh.indexCount / 3;
+    }
+    // The ground's textures are still bound, so the rim only needs to know their units.
+    const rim = this.programs.worldRim;
+    if (rim) {
+      gl.useProgram(rim);
+      this._bindCommonLightingUniforms(rim, camera, time);
+      setStaticSampler(gl, rim, 'uNoiseTex', rim._uniforms.uNoiseTex, 4);
+      setStaticSampler(gl, rim, 'uTerrainDetail', rim._uniforms.uTerrainDetail, 15);
+      setStaticSampler(gl, rim, 'uInfluenceTex', rim._uniforms.uInfluenceTex, 7);
+      if (rim._uniforms.uGroundCover) gl.uniform4fv(rim._uniforms.uGroundCover, cover);
+      drawUnderworld(this);
+      gl.useProgram(tProg);
     }
     drawTerrainRelief(this);
   },

@@ -5,6 +5,8 @@ export const PEER_SILENT_MS = 2000;
 export const WATCH_INTERVAL_MS = 500;
 /** Far more than two pings' worth. A peer that never reports what it got cannot fill the memory. */
 const MAX_PENDING_FRAMES = 2000;
+/** More than this may not fit the send buffer of a new connection. The guest then joins again instead. */
+const MAX_PENDING_CHARS = 512 * 1024;
 
 /**
  * The message stream between two peers. It outlives the connection that carries it, so a replacement
@@ -16,6 +18,7 @@ export class PeerLink {
   got = 0;
   private sent = 0;
   private unacked: string[] = [];
+  private unackedChars = 0;
 
   /** The host names each guest's link with a random key that only that guest learns. */
   key: string;
@@ -27,15 +30,20 @@ export class PeerLink {
   push(frame: string): void {
     this.sent++;
     this.unacked.push(frame);
-    if (this.unacked.length > MAX_PENDING_FRAMES) this.unacked.shift();
+    this.unackedChars += frame.length;
+    while (this.unacked.length > MAX_PENDING_FRAMES || this.unackedChars > MAX_PENDING_CHARS) this.forgetOldest();
   }
 
   /** Forgets what the other side has received. False when the count cannot belong to this link. */
   ack(got: unknown): boolean {
     const missing = this.sent - Number(got);
     if (!Number.isInteger(got) || missing < 0 || missing > this.unacked.length) return false;
-    this.unacked.splice(0, this.unacked.length - missing);
+    while (this.unacked.length > missing) this.forgetOldest();
     return true;
+  }
+
+  private forgetOldest(): void {
+    this.unackedChars -= this.unacked.shift()?.length ?? 0;
   }
 
   pending(): readonly string[] {
