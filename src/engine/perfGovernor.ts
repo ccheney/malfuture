@@ -1,5 +1,5 @@
 /**
- * Automatic Thermal & Performance Governor (Issue #11).
+ * Automatic Performance Governor (Issue #11).
  *
  * Only slow frames lower quality. CPU compute pressure (`PressureObserver`,
  * `cpu`) is reported but decides nothing: a machine that is busy with other
@@ -37,7 +37,6 @@ export interface PerfReliefSpec {
   readonly signageIntervalMs: number;
   readonly maxEnvLights: number;
   readonly enableWetCurbSsr: boolean;
-  readonly label: string;
 }
 
 export type PerfRelief = PerfReliefSpec;
@@ -47,7 +46,6 @@ export interface PerfReliefState extends PerfReliefSpec {
   pressureState: PressureState;
   source: ReliefSource;
   avgFrameMs: number;
-  tooltip: string;
 }
 
 export interface PressureObserverInstanceLike {
@@ -106,7 +104,6 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
     signageIntervalMs: 110,
     maxEnvLights: 14,
     enableWetCurbSsr: true,
-    label: '',
   }),
   1: Object.freeze({
     level: 1 as const,
@@ -122,7 +119,6 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
     signageIntervalMs: 180,
     maxEnvLights: 10,
     enableWetCurbSsr: true,
-    label: 'AUTO-TUNE · L1',
   }),
   2: Object.freeze({
     level: 2 as const,
@@ -138,7 +134,6 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
     signageIntervalMs: 320,
     maxEnvLights: 6,
     enableWetCurbSsr: false,
-    label: 'THERMAL RELIEF · L2',
   }),
   3: Object.freeze({
     level: 3 as const,
@@ -154,7 +149,6 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
     signageIntervalMs: 500,
     maxEnvLights: 4,
     enableWetCurbSsr: false,
-    label: 'THERMAL RELIEF · L3',
   }),
   4: Object.freeze({
     level: 4 as const,
@@ -170,7 +164,6 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
     signageIntervalMs: 800,
     maxEnvLights: 2,
     enableWetCurbSsr: false,
-    label: 'THERMAL RELIEF · L4',
   }),
 });
 
@@ -236,42 +229,6 @@ function defaultNow(): number {
 
 function isValidPressureState(state: unknown): state is PressureState {
   return state === 'nominal' || state === 'fair' || state === 'serious' || state === 'critical';
-}
-
-function formatTooltip(
-  level: ReliefLevel,
-  enabled: boolean,
-  pressureState: PressureState,
-  source: ReliefSource,
-  avgFrameMs: number
-): string {
-  if (!enabled) {
-    return 'Automatic performance governor is disabled.';
-  }
-  const spec = PERF_RELIEF_LEVELS[level] || PERF_RELIEF_LEVELS[0];
-  const fpsNote = avgFrameMs > 0 ? ` (~${Math.round(1000 / avgFrameMs)} FPS)` : '';
-  const signalNote =
-    source === 'pressure-observer'
-      ? `CPU pressure: ${pressureState}`
-      : source === 'long-animation-frame'
-        ? `frame stalls detected${fpsNote}`
-        : `frame pacing${fpsNote}`;
-
-  if (level === 0) {
-    return `System load nominal (${pressureState}) — full graphics settings active.`;
-  }
-  if (level === 1) {
-    return (
-      `High system load detected (${signalNote}) — temporarily scaled render resolution (${Math.round(spec.dprScale * 100)}%), ` +
-      `particles (${Math.round(spec.particleScale * 100)}%), and extra shadows and traffic to keep FPS smooth. ` +
-      'Restores automatically when load drops.'
-    );
-  }
-  return (
-    `Critical system load detected (${signalNote}) — temporarily scaled back render resolution (${Math.round(spec.dprScale * 100)}%), ` +
-    `particles (${Math.round(spec.particleScale * 100)}%), dynamic lights, ` +
-    'ambient traffic, and Neon RT GI to keep FPS smooth. Restores automatically when load drops.'
-  );
 }
 
 export class PerfGovernor {
@@ -539,8 +496,6 @@ export class PerfGovernor {
       maxEnvLights: spec.maxEnvLights,
       enableWetCurbSsr: spec.enableWetCurbSsr,
       avgFrameMs: this._hasFrameSample ? Math.round(this._emaFrameMs * 10) / 10 : 0,
-      label: spec.label,
-      tooltip: formatTooltip(spec.level, this._enabled, pressureState, source, this._emaFrameMs),
     };
   }
 
