@@ -23,6 +23,7 @@ import {
   type CrossingRoster,
   type NavigableBridge,
 } from './map/bridgeNavigation.js';
+import { SharedRoutes, type GoalField } from './sim/sharedRoutes.js';
 import type { BuildingState, TeamState, UnitState } from './types.js';
 
 // Resolve the fixed board dimensions and terrain codes once, outside the
@@ -49,6 +50,13 @@ export interface PathOptions {
   movementClass?: MovementClass | string;
   smooth?: boolean;
   allowPartial?: boolean;
+  /** Share the search with everybody bound for the same tile. */
+  shared?: boolean;
+  /**
+   * For an order with a place for each unit: hand in one list of tiles for all of its routes. Units
+   * go by a tile near their own place, and the list collects the places that needed a search.
+   */
+  landmarks?: number[];
 }
 
 export type PathOptionInput = number | MovementClass | string | PathOptions;
@@ -234,6 +242,7 @@ interface Mover {
   teamId: number;
   moveCode: number;
   moves: Uint16Array;
+  shared?: SharedRoutes;
 }
 
 // Results that hold until the grid changes. Every edit to the terrain codes,
@@ -243,6 +252,7 @@ interface GridResults {
   stale: boolean;
   movers: Mover[];
   routes: Map<number, TileCoord[]>;
+  fields: GoalField[];
 }
 
 const MOVES_KNOWN = 256;
@@ -563,7 +573,8 @@ export class Pathfinder {
     teamAlliance: number,
     moveCode: number,
     teamId = -1,
-    avoidFord = false
+    avoidFord = false,
+    moves?: Uint16Array // The mover's legal steps, if at hand. They say nothing of fords.
   ): boolean {
     if (!(
       x >= 0 &&
@@ -619,18 +630,23 @@ export class Pathfinder {
       const current = tz * MAP_SIZE + tx;
       const next = nz * MAP_SIZE + nx;
       if (noFords && noFords[next] === FORD) return false;
-      if ((nx !== gx || nz !== gz) && !this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) return false;
-      if (stepX && stepZ) {
-        if (
-          !this._isTileWalkableFast(nx, tz, teamAlliance, moveCode, teamId) ||
-          !this._isTileWalkableFast(tx, nz, teamAlliance, moveCode, teamId)
-        )
-          return false;
-        const a = tz * MAP_SIZE + nx;
-        const b = nz * MAP_SIZE + tx;
-        if (noFords && (noFords[a] === FORD || noFords[b] === FORD)) return false;
-        if (biomes && heights && !canClimbCorner(biomes, heights, current, a, b, next, crossings?.tiles)) return false;
-      } else if (biomes && heights && !canClimb(biomes, heights, current, next, crossings?.tiles)) return false;
+      // A step known to be legal passed all of these checks before.
+      const bit = stepX ? (stepZ ? (sz > 0 ? 16 : 64) << Number(sx < 0) : sx > 0 ? 1 : 2) : sz > 0 ? 4 : 8;
+      if (!moves || !(moves[current] & bit)) {
+        if ((nx !== gx || nz !== gz) && !this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) return false;
+        if (stepX && stepZ) {
+          if (
+            !this._isTileWalkableFast(nx, tz, teamAlliance, moveCode, teamId) ||
+            !this._isTileWalkableFast(tx, nz, teamAlliance, moveCode, teamId)
+          )
+            return false;
+          const a = tz * MAP_SIZE + nx;
+          const b = nz * MAP_SIZE + tx;
+          if (noFords && (noFords[a] === FORD || noFords[b] === FORD)) return false;
+          if (biomes && heights && !canClimbCorner(biomes, heights, current, a, b, next, crossings?.tiles))
+            return false;
+        } else if (biomes && heights && !canClimb(biomes, heights, current, next, crossings?.tiles)) return false;
+      }
       tx = nx;
       tz = nz;
       if (stepX) nextX += dz * TILE_SIZE;
@@ -989,6 +1005,10 @@ export class Pathfinder {
 
     const startIdx = sz * MAP_SIZE + sx;
     const goalIdx = gz * MAP_SIZE + gx;
+    if (smooth && (options.shared || options.landmarks)) {
+      const tiles = this.sharedRoutes(resolvedOpts).route(startIdx, goalIdx, options.landmarks ?? [], allowPartial);
+      if (tiles) return tiles.map((idx) => ({ tx: idx % MAP_SIZE, tz: Math.floor(idx / MAP_SIZE) }));
+    }
     // Smoothing probes the whole segment first. If it passes even the
     // stricter no-ford test, that probe always returns just the endpoints.
     // Each diagonal also has a legal two-cardinal route through its corners.
@@ -1127,12 +1147,15 @@ export class Pathfinder {
   private currentResults(): GridResults {
     let results = gridResults.get(this);
     if (!results) {
-      results = { stale: false, movers: [], routes: new Map() };
+      results = { stale: false, movers: [], routes: new Map(), fields: [] };
       gridResults.set(this, results);
     } else if (results.stale) {
       // Buildings often change several times between searches. Clear once.
       results.stale = false;
-      for (const mover of results.movers) mover.moves.fill(0);
+      for (const mover of results.movers) {
+        mover.moves.fill(0);
+        mover.shared = undefined;
+      }
       results.routes.clear();
     }
     return results;
@@ -1186,6 +1209,123 @@ export class Pathfinder {
     return legal;
   }
 
+  private sharedRoutes(options: ResolvedPathOptions): SharedRoutes {
+    const mover = this.moverFor(options);
+    if (mover.shared) return mover.shared;
+    this.fillMoves(mover);
+    const { moves } = mover;
+    const fords = new Uint8Array(moves.length);
+    const biomes = options.moveCode === 0 ? this.map.biomes : undefined;
+    const crossings = options.moveCode === 0 ? this._crossings : undefined;
+    if (biomes) for (let idx = 0; idx < fords.length; idx++) fords[idx] = Number(biomes[idx] === FORD);
+    return (mover.shared = new SharedRoutes(
+      {
+        moves,
+        fords,
+        sees: (from, to, avoidFord) => {
+          const x0 = from % MAP_SIZE;
+          const z0 = (from - x0) / MAP_SIZE;
+          const x1 = to % MAP_SIZE;
+          const z1 = (to - x1) / MAP_SIZE;
+          // Rails and abutments are finer than tiles.
+          if (crossings && (crossings.tiles[from] | crossings.tiles[to]) & NEAR_BRIDGE)
+            return this.canMoveWorldFast(
+              (x0 + 0.5) * TILE_SIZE,
+              (z0 + 0.5) * TILE_SIZE,
+              (x1 + 0.5) * TILE_SIZE,
+              (z1 + 0.5) * TILE_SIZE,
+              options.teamAlliance,
+              options.moveCode,
+              options.teamId,
+              avoidFord,
+              moves
+            );
+          const noFords = avoidFord ? biomes : undefined;
+          if (noFords && noFords[from] === FORD) return false;
+          const dx = Math.abs(x1 - x0);
+          const dz = Math.abs(z1 - z0);
+          const sx = x0 < x1 ? 1 : -1;
+          const sz = z0 < z1 ? 1 : -1;
+          // The bits of a step along x, along z and along both, as in NB_DX order.
+          const bitX = sx > 0 ? 1 : 2;
+          const bitZ = sz > 0 ? 4 : 8;
+          const bitXZ = sz > 0 ? (sx > 0 ? 16 : 32) : sx > 0 ? 64 : 128;
+          // The same tiles as _lineOfSight, with every check already in the legal steps.
+          let err = dx - dz;
+          for (let at = from; at !== to;) {
+            const e2 = 2 * err;
+            const stepX = e2 > -dz;
+            const stepZ = e2 < dx;
+            if (!(moves[at] & (stepX ? (stepZ ? bitXZ : bitX) : bitZ))) return false;
+            if (stepX) {
+              err -= dz;
+              at += sx;
+            }
+            if (stepZ) {
+              err += dx;
+              at += sz * MAP_SIZE;
+            }
+            if (noFords && noFords[at] === FORD) return false;
+          }
+          return (
+            !crossings ||
+            !crossesBridgeBarrier(
+              crossings.spans,
+              (x0 + 0.5) * TILE_SIZE,
+              (z0 + 0.5) * TILE_SIZE,
+              (x1 + 0.5) * TILE_SIZE,
+              (z1 + 0.5) * TILE_SIZE
+            )
+          );
+        },
+      },
+      this.currentResults().fields
+    ));
+  }
+
+  /** legalMoves for the whole board at once, without checking any tile or slope twice. */
+  private fillMoves({ moves, ...options }: Mover): void {
+    const { teamAlliance, teamId, moveCode } = options;
+    const biomes = moveCode === 0 ? this.map.biomes : undefined;
+    const heights = biomes ? this.map.heights : undefined;
+    const crossings = this._crossings;
+    const edges = moveCode === 0 ? crossings?.edges : undefined;
+    const tiles = moves.length;
+    const open = new Uint8Array(tiles);
+    for (let idx = 0; idx < tiles; idx++) {
+      const x = idx % MAP_SIZE;
+      open[idx] = Number(this._isTileWalkableFast(x, (idx - x) / MAP_SIZE, teamAlliance, moveCode, teamId));
+    }
+    // Whether the slope to the next tile along x (1) and z (2) can be driven.
+    const slopes = new Uint8Array(tiles).fill(3);
+    if (biomes && heights) {
+      for (let idx = 0; idx < tiles; idx++) {
+        const alongX = idx + 1 < tiles && canClimb(biomes, heights, idx, idx + 1, crossings?.tiles);
+        const alongZ = idx + MAP_SIZE < tiles && canClimb(biomes, heights, idx, idx + MAP_SIZE, crossings?.tiles);
+        slopes[idx] = Number(alongX) | (Number(alongZ) << 1);
+      }
+    }
+    for (let idx = 0; idx < tiles; idx++) {
+      moves[idx] = MOVES_KNOWN;
+      if (!open[idx]) continue;
+      const x = idx % MAP_SIZE;
+      const up = idx - MAP_SIZE;
+      const down = idx + MAP_SIZE;
+      let legal = 0;
+      if (x < MAP_SIZE - 1 && open[idx + 1] && slopes[idx] & 1) legal |= 1;
+      if (x > 0 && open[idx - 1] && slopes[idx - 1] & 1) legal |= 2;
+      if (down < tiles && open[down] && slopes[idx] & 2) legal |= 4;
+      if (up >= 0 && open[up] && slopes[up] & 2) legal |= 8;
+      const blocked = edges ? edges[idx] : 0;
+      legal &= ~blocked;
+      if ((legal & 5) === 5 && open[down + 1] && slopes[idx + 1] & 2 && slopes[down] & 1) legal |= 16;
+      if ((legal & 6) === 6 && open[down - 1] && slopes[idx - 1] & 2 && slopes[down - 1] & 1) legal |= 32;
+      if ((legal & 9) === 9 && open[up + 1] && slopes[up + 1] & 2 && slopes[up] & 1) legal |= 64;
+      if ((legal & 10) === 10 && open[up - 1] && slopes[up - 1] & 2 && slopes[up - 1] & 1) legal |= 128;
+      moves[idx] |= legal & ~blocked;
+    }
+  }
+
   private _tracePath(
     startIdx: number,
     endIdx: number,
@@ -1213,7 +1353,8 @@ export class Pathfinder {
   findPathWorld(wx0: number, wz0: number, wx1: number, wz1: number, options: PathOptions = {}): WorldCoord[] {
     const start = this.map.worldToTile(wx0, wz0);
     const goal = this.map.worldToTile(wx1, wz1);
-    const { teamAlliance, moveCode, teamId } = resolvePathOptions(options);
+    const resolved = resolvePathOptions(options);
+    const { teamAlliance, moveCode, teamId } = resolved;
     if (
       moveCode === 0 &&
       options.smooth !== false &&
@@ -1227,6 +1368,7 @@ export class Pathfinder {
     }
     const tilePath = this.worldRoute(start, goal, options);
     if (tilePath.length === 0) return [];
+    const moves = moveCode === 2 ? undefined : this.moverFor(resolved).moves;
 
     const waypoints: WorldCoord[] = [];
     for (let i = 1; i < tilePath.length - 1; i++) {
@@ -1247,14 +1389,24 @@ export class Pathfinder {
       const origin = this.map.tileToWorld(first.tx, first.tz);
       if (
         (origin.x !== wx0 || origin.z !== wz0) &&
-        !this.canMoveWorldFast(wx0, wz0, next.x, next.z, teamAlliance, moveCode, teamId)
+        !this.canMoveWorldFast(wx0, wz0, next.x, next.z, teamAlliance, moveCode, teamId, false, moves)
       )
         waypoints.unshift(origin);
       const prev = waypoints[waypoints.length - 1];
       if (
         (center.x !== end.x || center.z !== end.z) &&
         (prev || (wx0 === origin.x && wz0 === origin.z)) &&
-        !this.canMoveWorldFast(prev?.x ?? wx0, prev?.z ?? wz0, end.x, end.z, teamAlliance, moveCode, teamId)
+        !this.canMoveWorldFast(
+          prev?.x ?? wx0,
+          prev?.z ?? wz0,
+          end.x,
+          end.z,
+          teamAlliance,
+          moveCode,
+          teamId,
+          false,
+          moves
+        )
       ) {
         waypoints.push(center);
       }
@@ -1267,14 +1419,15 @@ export class Pathfinder {
   // their own waypoints, including the exact destination within a tile.
   private worldRoute(start: TileCoord, goal: TileCoord, options: PathOptions): TileCoord[] {
     const resolved = resolvePathOptions(options);
-    if (typeof options !== 'object' || options.smooth === false || resolved.moveCode === 2) {
+    if (typeof options !== 'object' || options.smooth === false || resolved.moveCode === 2 || options.landmarks) {
       return this.findPath(start.tx, start.tz, goal.tx, goal.tz, options);
     }
     const mover = this.moverFor(resolved);
     const { movers, routes } = this.currentResults();
     const key =
-      (routeTileIndex(start) * (MAP_SIZE * MAP_SIZE) + routeTileIndex(goal)) * (MAX_MOVERS * 2) +
-      movers.indexOf(mover) * 2 +
+      (routeTileIndex(start) * (MAP_SIZE * MAP_SIZE) + routeTileIndex(goal)) * (MAX_MOVERS * 4) +
+      movers.indexOf(mover) * 4 +
+      Number(!!options.shared) * 2 +
       Number(!!options.allowPartial);
     const known = routes.get(key);
     if (known) return known;

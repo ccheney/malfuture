@@ -3,7 +3,7 @@
  */
 
 import { popupText } from '../simTextKeys.js';
-import { TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
+import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS } from '../config.js';
 import type { SimBuildingState, SimScrapField, SimUnitState, SimWaypoint, Simulation } from '../simulation.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
@@ -149,9 +149,19 @@ export function restoreWaypoints(raw: unknown): ExtendedWaypoint[] {
   return out;
 }
 
+/** From this many units on, an order is worth a search made for all of them. Smaller ones search alone. */
+export const ARMY_SIZE = 17;
+
 export const commandsMethods = {
   ...airliftMethods,
-  _computePathForUnit(this: Simulation, u: SimUnitState, tx: number, tz: number): Array<{ x: number; z: number }> {
+  _computePathForUnit(
+    this: Simulation,
+    u: SimUnitState,
+    tx: number,
+    tz: number,
+    shared = false,
+    landmarks?: number[]
+  ): Array<{ x: number; z: number }> {
     if (u.flying) {
       u.pathBlocked = false;
       u.pathBlockedReason = undefined;
@@ -163,6 +173,8 @@ export const commandsMethods = {
       teamAlliance: alliance,
       teamId: u.team,
       movementClass,
+      shared,
+      landmarks: shared ? landmarks : undefined,
     });
     if (path.length > 0) {
       u.pathBlocked = false;
@@ -180,6 +192,8 @@ export const commandsMethods = {
       teamId: u.team,
       movementClass,
       allowPartial: true,
+      shared,
+      landmarks: shared ? landmarks : undefined,
     });
   },
 
@@ -233,17 +247,31 @@ export const commandsMethods = {
     const cols = Math.ceil(Math.sqrt(unitsToOrder.length));
     const support = attackMove ? supportFormation(unitsToOrder, gx, gz, queue) : undefined;
     const spacing = 1.9;
+    const rows = Math.ceil(unitsToOrder.length / cols);
+    const place = (row: number, col: number) => ({
+      x: clamp(gx + (col - (cols - 1) * 0.5) * spacing, 1.5, WORLD_SIZE - 1.5),
+      z: clamp(gz + (row - (rows - 1) * 0.5) * spacing, 1.5, WORLD_SIZE - 1.5),
+    });
+    // Ways into a large formation pass near its closest corner, and the farthest one tells how short
+    // they can be. So the order starts by searching from those two.
+    const landmarks: number[] = [];
+    const army = unitsToOrder.length >= ARMY_SIZE;
+    if (army) {
+      const [lead] = unitsToOrder;
+      const corners = [place(0, 0), place(0, cols - 1), place(rows - 1, 0), place(rows - 1, cols - 1)]
+        .map(({ x, z }) => ({ x, z, away: (x - lead.x) ** 2 + (z - lead.z) ** 2 }))
+        .sort((a, b) => a.away - b.away);
+      for (const { x, z } of [corners[0], corners[3]]) {
+        const { tx, tz } = this.map.worldToTile(x, z);
+        landmarks.push(tz * MAP_SIZE + tx);
+      }
+    }
 
     for (let i = 0; i < unitsToOrder.length; i++) {
       const u = unitsToOrder[i];
       if (attackMove && u.stance === 'hold' && isSupportVehicle(u.type)) continue;
       const order = support?.get(u.id);
-      const row = Math.floor(i / cols);
-      const col = i % cols;
-      const offX = (col - (cols - 1) * 0.5) * spacing;
-      const offZ = (row - (Math.ceil(unitsToOrder.length / cols) - 1) * 0.5) * spacing;
-      const tx = clamp(gx + offX, 1.5, WORLD_SIZE - 1.5);
-      const tz = clamp(gz + offZ, 1.5, WORLD_SIZE - 1.5);
+      const { x: tx, z: tz } = place(Math.floor(i / cols), i % cols);
       if (u.liftOrigin && !inDropshipRange(u, tx, tz)) continue;
 
       const isBusy = isUnitBusyForQueue(u);
@@ -253,7 +281,7 @@ export const commandsMethods = {
         u.waypoints.push(wp);
         u.patrolPoints = [];
       } else {
-        startUnitMove(u, tx, tz, order ? [] : this._computePathForUnit(u, tx, tz), attackMove);
+        startUnitMove(u, tx, tz, order ? [] : this._computePathForUnit(u, tx, tz, army, landmarks), attackMove);
         if (order) {
           u.supportOrder = order;
           u.moveGoal = null;
@@ -362,6 +390,7 @@ export const commandsMethods = {
     const target = this.findEntityById(targetId);
     if (!target || target.hp <= 0) return;
     this.strategy?.noteManualTowOrder?.(unitIds);
+    const army = Array.isArray(unitIds) && unitIds.length >= ARMY_SIZE;
 
     forEachLivingUnit(this, unitIds, (u) => {
       if (u.isEngineer && target.kind === 'building') {
@@ -389,7 +418,7 @@ export const commandsMethods = {
       resetUnitCombatOrders(u);
       u.attackTargetId = target.id;
       u.state = 'ATTACKING';
-      u.path = this._computePathForUnit(u, target.x, target.z);
+      u.path = this._computePathForUnit(u, target.x, target.z, army);
     });
   },
 

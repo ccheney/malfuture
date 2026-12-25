@@ -44,8 +44,8 @@ const bytes = (a: Uint8Array | Int8Array | Float32Array) => Buffer.from(a.buffer
 
 /**
  * Compare the routes of a running match with searches that start from nothing: every remembered
- * one, and one in `sample` of the others. Every search also checks that no grid changed without
- * notice. Call `watch` again after a replay seek, which replaces the pathfinder.
+ * one, every shared one, and one in `sample` of the others. Every search also checks that no grid
+ * changed without notice. Call `watch` again after a replay seek, which replaces the pathfinder.
  */
 export function checkEveryRoute(sim: Simulation, Finder = Pathfinder, sample = 1) {
   const stats = { searches: 0, repeats: 0, edits: 0 };
@@ -74,14 +74,17 @@ export function checkEveryRoute(sim: Simulation, Finder = Pathfinder, sample = 1
           asked.clear();
           stats.edits++;
         }
+        const again = options?.landmarks ? { ...options, landmarks: options.landmarks.slice() } : options;
         const route = cached.call(pf, x0, z0, x1, z1, options);
         const a = pf.map.worldToTile(x0, z0);
         const b = pf.map.worldToTile(x1, z1);
         const key = JSON.stringify([a, b, options]);
         const repeat = asked.has(key);
-        if (repeat || stats.searches % sample === 0) {
-          const expected = fresh.findPathWorld(x0, z0, x1, z1, options);
+        // A shared route also reads distances that earlier orders worked out.
+        if (repeat || options?.shared || stats.searches % sample === 0) {
+          const expected = fresh.findPathWorld(x0, z0, x1, z1, again);
           assert.deepEqual(route, expected, `tick ${sim.tick}: ${x0},${z0} to ${x1},${z1} ${JSON.stringify(options)}`);
+          assert.deepEqual(options?.landmarks, again?.landmarks);
         }
         stats.searches++;
         if (repeat) stats.repeats++;
