@@ -64,9 +64,15 @@ The Protobuf benchmark uses protobufjs 8.8.1 and a proto3 schema with packed str
 
 The game encodes the already quantized network snapshot. A compact hundredth is used only if dividing its integer representation by 100 reconstructs the exact JavaScript number. Other finite fractions and large timestamps retain full double precision. JSON null and omitted-field semantics are preserved. Object IDs, event sequences, fog rules, AI behavior, save data and interpolation stay in their existing systems.
 
-The transport hello identifies the required snapshot format. A missing or different version closes the connection in the lobby. The host serializes each group sharing a baseline once and reuses the binary frames for all of its guests. Control messages, game commands, lobby state, chat and replay transfers retain their existing formats. Only a guest accepts binary snapshots from its host.
+The transport hello identifies the required snapshot format. A missing or different version closes the connection in the lobby. The host builds each guest's delta on the last snapshot sent to that guest, which the ordered channel is bound to deliver first. Guests that share a baseline share one serialization and its binary frames. Control messages, game commands, lobby state, chat and replay transfers retain their existing formats. Only a guest accepts binary snapshots from its host.
 
 Binary messages are at most 16 KiB including an eight-byte header. The header contains the magic number, version, part index and total payload length. The ordered channel allows one partial snapshot per connection. A new first part replaces an interrupted transfer. The existing send-buffer limit applies before any part is queued. The sender skips invalid or oversized snapshots without queuing any fragments. Missing parts and unknown versions cannot complete a snapshot.
+
+Format 3 packs the encoded bytes before framing (`src/net/snapshotPacking.ts`). Repeated bytes become references to earlier ones, in the same snapshot or in the last one sent on that channel. Successive deltas repeat most of their nested fields, so this roughly halves them. A checksum names the snapshot referred to. A full snapshot refers to nothing, so it repairs a guest that could not read a message. The stated size may not exceed the send-buffer limit or 255 times the message, and unpacking never writes past it.
+
+## Events
+
+A snapshot carries the events since the last one sent to the guest and says where they resume, so a guest can tell a gap from a quiet moment. The host keeps the newest 1,000 events of any kind and older ones that leave a lasting mark: craters, destroyed props, debris, losses. A guest that is further behind than that history, or that rejoins with a new game, receives the terrain, destroyed props, debris and losses themselves (`NetWorldState` in `src/game/sim/netWorldSync.ts`). A guest that missed a broadcast does not get effects and combat sounds older than half a second, nor alerts older than eight seconds.
 
 ## Reproduction
 

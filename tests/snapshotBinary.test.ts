@@ -195,6 +195,15 @@ test('partial, oversize, malformed and unknown frames cannot complete a snapshot
   );
 });
 
+/** Text that does not pack, so the message stays large. */
+function noise(length: number): string {
+  let seed = 1;
+  return Array.from({ length }, () => {
+    seed = Math.imul(seed, 48271) & 0x7fffffff;
+    return String.fromCharCode(33 + ((seed >> 8) % 94));
+  }).join('');
+}
+
 function channel(room: P2PRoom, id: string, role: 'host' | 'guest') {
   const writes: Array<string | ArrayBuffer> = [];
   const dc: DataChannelLike = {
@@ -212,14 +221,14 @@ function channel(room: P2PRoom, id: string, role: 'host' | 'guest') {
   room._attachDataChannel(peer, dc);
   const hello = JSON.parse(writes[0] as string);
   writes.length = 0;
-  return { dc, writes, hello };
+  return { peer, dc, writes, hello };
 }
 
 test('binary-only rooms refuse incompatible formats before gameplay', () => {
   const errors: Error[] = [];
   const host = new P2PRoom({ onError: (err) => errors.push(err) });
   host.role = 'host';
-  for (const snapshotCodec of [undefined, 1, 99]) {
+  for (const snapshotCodec of [undefined, 2, 99]) {
     const peer = channel(host, 'guest', 'guest');
     peer.dc.onmessage?.({ data: JSON.stringify({ __p2p: 'hello', snapshotCodec }) });
     assert.equal(host.getPeers().length, 0);
@@ -235,7 +244,7 @@ test('binary-only rooms reject guest snapshot input and respect whole-snapshot b
   const ids = ['modern'];
   const snap = fixture();
   assert.equal(modern.dc.binaryType, 'arraybuffer');
-  assert.equal(modern.hello.snapshotCodec, 2);
+  assert.equal(modern.hello.snapshotCodec, 3);
   assert.deepEqual(host.sendSnapshotGroup(ids, snap).delivered, ids);
   const binary = modern.writes[0];
   assert.ok(binary instanceof ArrayBuffer);
@@ -257,7 +266,7 @@ test('binary-only rooms reject guest snapshot input and respect whole-snapshot b
   assert.equal(inbound, 1);
 
   modern.writes.length = 0;
-  const big = { ...snap, units: [['x'.repeat(58000)]] };
+  const big = { ...snap, units: [[noise(58000)]] };
   modern.dc.bufferedAmount = SNAPSHOT_BACKPRESSURE_BYTES;
   assert.deepEqual(
     host.sendSnapshotGroup(['modern'], big, { maxBufferedBytes: SNAPSHOT_BACKPRESSURE_BYTES }).delivered,
@@ -270,4 +279,67 @@ test('binary-only rooms reject guest snapshot input and respect whole-snapshot b
   assert.deepEqual(host.sendSnapshotGroup(['modern'], big).delivered, ['modern']);
   assert.equal(modern.writes.length, 4);
   assert.equal(host.sendSnapshotGroup(ids, { ...snap, units: [['x'.repeat(CHANNEL_MAX_BUFFERED_BYTES)]] }).bytes, 0);
+});
+
+test('a snapshot refers to the one before it on its own channel, and a damaged one costs a full snapshot', () => {
+  const host = new P2PRoom({});
+  host.role = 'host';
+  const received = new Map<string, unknown[]>();
+  const links = ['a', 'b'].map((id) => {
+    const out = channel(host, id, 'guest');
+    const got: unknown[] = [];
+    received.set(id, got);
+    const room = new P2PRoom({ onMessage: (_, msg) => got.push((msg as { snap: unknown }).snap) });
+    room.role = 'guest';
+    room.hostPeerId = 'authority';
+    const { dc } = channel(room, 'authority', 'host');
+    dc.onmessage?.({ data: JSON.stringify(out.hello) });
+    const pump = (damage = false) => {
+      for (const data of out.writes.splice(0)) {
+        if (damage) new Uint8Array(data as ArrayBuffer)[9] ^= 1;
+        dc.onmessage?.({ data });
+      }
+    };
+    return { ...out, id, pump };
+  });
+  const [a, b] = links;
+  const delta = (netSeq: number): NetSnapshot => ({ ...fixture(), netSeq, delta: true }) as NetSnapshot;
+  const plain = (snap: NetSnapshot): unknown => JSON.parse(JSON.stringify(snap));
+
+  const first = host.sendSnapshotGroup(['a', 'b'], delta(1));
+  const second = host.sendSnapshotGroup(['a'], delta(2));
+  assert.ok(second.bytes < first.bytes / 3, `${second.bytes} of ${first.bytes} bytes`);
+  // b missed one, so the same snapshot travels in two forms.
+  host.sendSnapshotGroup(['a', 'b'], delta(3));
+  for (const link of links) link.pump();
+  assert.deepEqual(received.get('a'), [1, 2, 3].map(delta).map(plain));
+  assert.deepEqual(received.get('b'), [1, 3].map(delta).map(plain));
+
+  // A send that fails halfway must not become something the next snapshot refers to.
+  const { send } = a.dc;
+  let left = 1;
+  a.dc.send = (data) => {
+    if (left-- === 0) throw new Error('closed');
+    send(data);
+  };
+  assert.deepEqual(host.sendSnapshotGroup(['a'], { ...delta(4), units: [[noise(40000)]] }).delivered, []);
+  a.dc.send = send;
+  host.sendSnapshotGroup(['a'], delta(5));
+  a.pump();
+  assert.deepEqual(received.get('a')?.at(-1), plain(delta(5)));
+
+  host.sendSnapshotGroup(['b'], delta(4));
+  b.pump(true);
+  host.sendSnapshotGroup(['b'], delta(5));
+  b.pump();
+  assert.deepEqual(received.get('b')?.slice(-2), [null, null]);
+  host.sendSnapshotGroup(['b'], { ...fixture(), netSeq: 6 });
+  host.sendSnapshotGroup(['b'], delta(7));
+  b.pump();
+  assert.deepEqual(received.get('b')?.slice(-2), [plain({ ...fixture(), netSeq: 6 }), plain(delta(7))]);
+
+  // A replaced connection starts afresh on both sides.
+  assert.ok(b.peer.lastSnapshot);
+  host._attachDataChannel(b.peer, b.dc);
+  assert.equal(b.peer.lastSnapshot, undefined);
 });

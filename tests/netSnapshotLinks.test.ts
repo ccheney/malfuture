@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'vite-plus/test';
+import { test, vi } from 'vite-plus/test';
 import { Simulation } from '../src/game/simulation.js';
 import { MAPGEN_VERSION, type NetSnapshot } from '../src/game/types.js';
 import type { NetDeltaSnapshot } from '../src/game/sim/netCommands.js';
@@ -60,6 +60,8 @@ interface Guest {
   applied: Array<{ netSeq: number; snap: NetSnapshot }>;
   frames: NetDeltaSnapshot[];
   refusals: number;
+  /** Snapshots that arrive unreadable. */
+  damaged: (snap: NetDeltaSnapshot) => boolean;
   sim: Simulation | null;
 }
 
@@ -109,6 +111,7 @@ function makeRig(sim: Simulation, ids: string[], bytesPerTick = Infinity, latenc
       applied: [],
       frames: [],
       refusals: 0,
+      damaged: () => false,
       sim: null,
       net: null as unknown as NetSession,
     };
@@ -145,9 +148,11 @@ function makeRig(sim: Simulation, ids: string[], bytesPerTick = Infinity, latenc
     now++;
     for (const g of guests.values()) {
       for (const packet of g.down.tick(now)) {
-        const msg = packet instanceof Uint8Array ? { t: 'snap', snap: must(decodeBinarySnapshot(packet)) } : packet;
-        if (packet instanceof Uint8Array) g.frames.push((msg as { snap: NetDeltaSnapshot }).snap);
-        g.net.room.onMessage?.('host', msg);
+        if (packet instanceof Uint8Array) {
+          const snap = must(decodeBinarySnapshot(packet)) as NetDeltaSnapshot;
+          g.frames.push(snap);
+          g.net.room.onMessage?.('host', { t: 'snap', snap: g.damaged(snap) ? null : snap });
+        } else g.net.room.onMessage?.('host', packet);
       }
       for (const msg of g.up.tick(now)) hostRoom.onMessage?.(g.id, msg as Record<string, unknown>);
     }
@@ -379,5 +384,53 @@ test('the state sent in place of old events rebuilds the map to within a centime
     assert.equal(guest.applyNetSnapshot({ ...received, world: damaged as unknown as NetSnapshot['world'] }), true);
     assert.ok(must(guest.map.cornerHeights).every(Number.isFinite));
     assert.ok(must(guest.map.craterDepth).every((v) => v >= 0 && v <= 1));
+  }
+});
+
+test('a guest that cannot read a snapshot asks for a full one and goes on', () => {
+  const sim = busySim();
+  const rig = makeRig(sim, ['g1']);
+  const guest = must(rig.guests.get('g1'));
+  const play = (frames: number) => {
+    for (let i = 0; i < frames; i++) {
+      sim.step(0.05);
+      rig.frame();
+    }
+  };
+  play(20);
+  // What P2PRoom reports for a message it could not unpack.
+  guest.net.room.onMessage?.('host', { t: 'snap', snap: null });
+  guest.net.room.onMessage?.('host', { t: 'snap', snap: null });
+  assert.equal(guest.refusals, 1, 'one request, not one per message');
+  const before = guest.applied.length;
+  play(20);
+  rig.drain();
+  assert.ok(guest.applied.length > before + 5);
+  assert.equal(guest.net._guestAwaitingKeyframe, false);
+  assert.deepEqual(
+    stateOf(must(guest.applied.at(-1)).snap),
+    stateOf(must(rig.host._hostSnapshotHistory.get(must(guest.applied.at(-1)).netSeq)))
+  );
+});
+
+test('a guest whose full snapshot is lost gets another one', () => {
+  // With new events the host would see at once that the snapshot on its way does not cover the gap.
+  const sim = new Simulation({ mapId: 'rustbasin', enableAI: false });
+  const rig = makeRig(sim, ['g1'], Infinity, 6);
+  const guest = must(rig.guests.get('g1'));
+  let clock = 0;
+  const wall = vi.spyOn(Date, 'now').mockImplementation(() => 100_000 + clock * TICK_MS);
+  try {
+    // The host repeats full snapshots until one is acknowledged. The first arrives, the later ones do not.
+    let lost = 0;
+    guest.damaged = (snap) => !snap.delta && snap.netSeq! > 1 && lost++ < 10;
+    for (; clock < 100; clock++) {
+      sim.step(0.05);
+      rig.frame();
+    }
+    assert.ok(lost > 1);
+    assert.ok(must(guest.applied.at(-1)).netSeq > rig.host._snapshotSeq - 10, 'updates go on');
+  } finally {
+    wall.mockRestore();
   }
 });

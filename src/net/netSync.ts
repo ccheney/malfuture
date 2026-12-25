@@ -3178,6 +3178,20 @@ export class NetSession {
     return events;
   }
 
+  /** Guest: ask for a full snapshot, and refuse deltas until it comes. Repeats after a while if it does not. */
+  _requestKeyframe(): void {
+    const now = Date.now();
+    if (this._guestAwaitingKeyframe && now - this._guestKeyframeRequestedAt < KEYFRAME_REREQUEST_MS) return;
+    this._guestAwaitingKeyframe = true;
+    this._guestKeyframeRequestedAt = now;
+    this.room.sendToHost({
+      t: 'snap_ack',
+      netSeq: this._lastAppliedNetSeq,
+      eventSeq: this._guestEventSeq,
+      needKeyframe: true,
+    });
+  }
+
   // =========================================================================
   // Internal Room Event Routing & Disconnect Resilience
   // =========================================================================
@@ -4137,7 +4151,9 @@ export class NetSession {
         // Ignore snapshots if this guest was refused mid-match or holds no seat outside a match
         // (prevents ghost-guest state updates when a mid-match join was rejected).
         if (this._matchRejected || (!this.inMatch && this.localTeam < 0)) return;
-        const snap = msg.snap as NetSnapshot | undefined;
+        const snap = msg.snap as NetSnapshot | null | undefined;
+        // The transport could not read this one, and may be unable to read those that build on it.
+        if (snap === null) this._requestKeyframe();
         if (!snap || typeof snap !== 'object') return;
         if (snap.mapgenVersion !== this.mapgenVersion) {
           // Unreachable after the hello / lobby / match-start checks; if it is ever hit, report
@@ -4163,17 +4179,7 @@ export class NetSession {
           (deltaSnap.delta &&
             (this._guestAwaitingKeyframe || !baseSnap || baseSnap.mapgenVersion !== snap.mapgenVersion))
         ) {
-          const requestMs = Date.now();
-          if (!this._guestAwaitingKeyframe || requestMs - this._guestKeyframeRequestedAt >= KEYFRAME_REREQUEST_MS) {
-            this._guestAwaitingKeyframe = true;
-            this._guestKeyframeRequestedAt = requestMs;
-            this.room.sendToHost({
-              t: 'snap_ack',
-              netSeq: this._lastAppliedNetSeq,
-              eventSeq: this._guestEventSeq,
-              needKeyframe: true,
-            });
-          }
+          this._requestKeyframe();
           return;
         }
         if (baseSnap) resolvedSnap = reconstructFullNetSnapshot(baseSnap, deltaSnap);
