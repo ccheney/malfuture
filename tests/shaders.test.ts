@@ -55,7 +55,7 @@ import { ARCHETYPE_THEMES, PRESET_MAP_THEMES } from '../src/game/map/mapThemes.j
 
 test('Every exported shader string starts with #version 300 es and has no unresolved @include', () => {
   const entries = Object.entries(shaderExports);
-  assert.equal(entries.length, 35, `Expected 35 shader exports, got ${entries.length}`);
+  assert.equal(entries.length, 36, `Expected 36 shader exports, got ${entries.length}`);
 
   for (const [name, source] of entries) {
     assert.equal(typeof source, 'string', `${name} must be a string`);
@@ -64,9 +64,9 @@ test('Every exported shader string starts with #version 300 es and has no unreso
   }
 });
 
-test('All 34 GLSL shader files compile and validate cleanly for WebGL2 in under 1000ms', async () => {
+test('All 35 GLSL shader files compile and validate cleanly for WebGL2 in under 1000ms', async () => {
   const result = await compileAllShaders();
-  assert.equal(result.count, 34, `Expected 34 shader files, found ${result.count}`);
+  assert.equal(result.count, 35, `Expected 35 shader files, found ${result.count}`);
   assert.equal(
     result.errors.length,
     0,
@@ -616,9 +616,9 @@ async function runPassAgainstShader(
   const ctx = {
     gl,
     programs: { composite: prog, rtGi: prog, rtBlur: { _uniforms: {} } },
-    gbuffer: { rt0: 'rt0', rt1: 'rt1', rt2: 'rt2' },
+    gbuffer: { rt0: 'rt0', rt1: 'rt1', rt2: 'rt2', width: 640, height: 360 },
     bloom: { texB: 'bloomB' },
-    rtgi: { texA: 'rtA', texB: 'rtB', fboA: 'fboA', fboB: 'fboB', width: 320, height: 180 },
+    rtgi: { texA: 'rtA', texB: 'rtB', fboA: 'fboA', fboB: 'fboB', width: 160, height: 90 },
     quad: { vao: 'quad' },
     width: 640,
     height: 360,
@@ -731,6 +731,8 @@ test('Height-field RTGI (#113): 384x384 RG8 height encoding, dynamic building sy
   assert.equal(rt.samplerTexture.uHeightFieldTex, heightFieldTex);
   assert.equal(rt.samplerTexture.uBakedLightTex, bakedLightTex);
   assert.deepEqual(rt.uniforms.get('uHasHeightField'), [1]);
+  // Rays keep their length on screen when the target is smaller than half the canvas.
+  assert.deepEqual(rt.uniforms.get('uResolution'), [320, 180]);
 });
 
 test('#221: Bloom texelSize/unit Rákos passes, half-res GBuffer offset, HDR sub-1.0 math, SDR sRGB, light-view snap & panelInkTex periodicity', async () => {
