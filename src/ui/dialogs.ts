@@ -1426,6 +1426,7 @@ export interface DialogsControllerOptions {
   onReplayCoach?: () => void;
   onUiClick?: () => void;
   onFactionPreview?: (factionId: string) => void;
+  onTutorialFaction?: (factionId: string) => void;
   onSettingsChange?: (patch: DialogsSettingsState) => void;
   onTestSfx?: () => void;
   onNextTrack?: () => void;
@@ -2216,6 +2217,7 @@ export class DialogsController {
     onReplayCoach,
     onUiClick,
     onFactionPreview,
+    onTutorialFaction,
     onSettingsChange,
     onTestSfx,
     onNextTrack,
@@ -2744,6 +2746,7 @@ export class DialogsController {
         this.setFrontView('multiplayer');
         this._syncOpenLobbiesPolling();
       },
+      onTutorialFaction,
       onGuidedSkirmish: (faction) => {
         this.onUiClick();
         if (this.mpState.role === 'offline') this.setLobbyMode('solo');

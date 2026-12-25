@@ -2854,6 +2854,11 @@ async function main(): Promise<void> {
     dialogs.setFactionIcons?.(icons);
   };
 
+  /** Get the icons of the commander chosen in the lobby ready before the match. */
+  const readyLobbyIcons = (faction = dialogs._getLocalSlotFaction()) => {
+    if (faction && Object.hasOwn(FACTIONS, faction)) renderer?.bakeFactionIconsWhenIdle(faction);
+  };
+
   const initMatchMapPresentation = (resolvedPlayerFaction: string, behindLobby = false) => {
     if (!sim) return;
     renderer?.initMap(sim.map);
@@ -4896,6 +4901,7 @@ async function main(): Promise<void> {
         playbackActive: Boolean(replayManager.playback),
         playbackEnded: Boolean(replayManager.playback?.ended),
       });
+      readyLobbyIcons();
     },
     onResumeAutosave: () => {
       unlockAudio();
@@ -5398,8 +5404,11 @@ async function main(): Promise<void> {
     onFactionPreview: (faction: string) => {
       unlockAudio();
       music.previewFaction(faction);
+      readyLobbyIcons(faction);
     },
+    onTutorialFaction: readyLobbyIcons,
     onPauseChange: (paused: boolean) => {
+      if (!paused) renderer?.dropIdleIcons();
       if (!netSession.isOnline()) {
         setPaused(paused);
       }
@@ -5443,6 +5452,7 @@ async function main(): Promise<void> {
       matchmaker.syncRoom(computeMatchmakerLobbyMeta(lobbyState));
     }
     dialogs.syncMultiplayerState?.(buildUiNetState(lobbyState));
+    if (dialogs.skirmishDialog?.open) readyLobbyIcons();
     updateHudNetStatus();
     syncWebMcp();
   };
