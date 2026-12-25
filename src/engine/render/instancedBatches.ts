@@ -11,7 +11,7 @@ import { CHUNK_GRID, ChunkMask } from './chunkMask.js';
 import { CUTAWAY_STYLE, indexCampaignCutaways, isCampaignArchitecture } from './campaignCutaways.js';
 import { TimeOfficeClock } from './timeOfficeClock.js';
 import { indexGroundCover, releaseGroundCover } from './groundCover.js';
-import { variantSource, softScenery } from '../../assets/environment/catalog.js';
+import { variantSource, softScenery } from '../../assets/environment/tables.js';
 import { CasterView, ClipPlanes, frameViews, packVisibleProps, propColumn } from './propCulling.js';
 import { clamp } from '../math.js';
 import { ScenicLot } from './neighborhoods.js';

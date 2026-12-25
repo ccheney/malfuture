@@ -1,4 +1,4 @@
-import { towerNames } from '../../assets/environment/skyline.js';
+import { towerNames } from '../../assets/environment/tables.js';
 import { TILE_SIZE, clamp } from '../math.js';
 import type { CameraLike, PropBatch, PropInstanceLike, RenderableItem, RendererContext } from './programsAndBuffers.js';
 

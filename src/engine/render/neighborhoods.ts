@@ -8,10 +8,17 @@ import { placeMarinas } from './marinas.js';
 import { BIOME, hash2D, normalizeSeed, valueNoise2D } from '../../game/map/constants.js';
 import { TILE_SIZE, clamp } from '../math.js';
 import type { PropInstanceLike, RenderMapLike } from './programsAndBuffers.js';
-import { landscapeVariants } from '../../assets/environment/landscape.js';
-import { towerNames } from '../../assets/environment/skyline.js';
-import { apartments, shops, fringe, spHomes } from '../../assets/environment/neighborhoods.js';
-import { variants, districtSkins, variantSource } from '../../assets/environment/catalog.js';
+import {
+  apartments,
+  districtSkins,
+  fringe,
+  landscapeVariants,
+  shops,
+  spHomes,
+  towerNames,
+  variants,
+  variantSource,
+} from '../../assets/environment/tables.js';
 import { isCityBuildingProp } from '../../assets/propClassification.js';
 
 type District = NonNullable<RenderMapLike['urbanDistricts']>[number];

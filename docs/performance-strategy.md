@@ -1,8 +1,8 @@
 # Hill climbing performance without changing the picture
 
-This study starts at `418e9959` (v1.9.0). It covers how to choose, measure and accept a change, then what 47 experiments found. The [first study](performance.md) and the [simulation experiments](performance-hill-climb.md) describe earlier gains that are already in that revision.
+This study starts at `418e9959` (v1.9.0). It covers how to choose, measure and accept a change, then what 70 experiments found. The [first study](performance.md) and the [simulation experiments](performance-hill-climb.md) describe earlier gains that are already in that revision.
 
-Twenty-five changes were kept, one of them a repair to an earlier change. Twenty-two were dropped. The page is ready to play in 1.0 second instead of 2.0. In a sustained battle of about 500 units, the average main-thread frame fell from 5.56 to 4.69 ms and the slowest 5% of frames start at 8.8 ms instead of 11.5 ms. The final screen and the three G-buffer images are byte-identical to v1.9.0 in twelve scenes over 120 frames each. The thirteenth scene loses its graphics context on purpose, and v1.9.0 draws it wrongly. The final code was compared again over 20 frames. One of 11 runs of the `relief` scene had two colour values off by at most 2 out of 255 in one frame. The other ten were identical, and the cause was not found.
+Forty-one changes were kept, one of them a repair to an earlier change. Twenty-nine were dropped. On a first visit over a 20 Mbps connection, the start button appears after 1.5 seconds, where v1.9.1 took 3.5. Deploying freezes the page for about 0.18 seconds instead of 0.3. In a sustained battle of about 500 units, the average main-thread frame fell from 5.56 to 4.69 ms and the slowest 5% of frames start at 8.8 ms instead of 11.5 ms. The final screen and the three G-buffer images are byte-identical to v1.9.0 in twelve scenes over 120 frames each. The thirteenth scene loses its graphics context on purpose, and v1.9.0 draws it wrongly. The final code was compared again over 20 frames, in five passes over the held-back scenes. Three passes were identical. In the other two, up to three scenes had a few values off, at most 100 values in a scene and at most 12 out of 255. Each of those scenes was then identical in three runs of its own. Comparing the code with itself also gave a difference in one pass of four, though only two values off by 2. No drawing logic changed after v1.9.2, so the graphics card is the likely source, but that was not proved.
 
 All timings come from one Apple M5 Max with Node 24.22.1, Bun 1.4.5 and headless Chrome on ANGLE Metal. Other GPUs were not measured.
 
@@ -18,7 +18,7 @@ All timings come from one Apple M5 Max with Node 24.22.1, Bun 1.4.5 and headless
 ### The loop
 
 1. Profile a real workload. Start with the largest cost.
-2. **Price the idea before building it.** Remove the work entirely, ignoring the damage, and time that. The result is the most the idea could ever save. Seven ideas ended here.
+2. **Price the idea before building it.** Remove the work entirely, ignoring the damage, and time that. The result is the most the idea could ever save. Ten ideas ended here.
 3. Make one change. Prove the output is identical.
 4. Time it in pairs, in random order, on a quiet machine. Repeat anything close.
 5. Keep or revert. Write down the result either way.
@@ -31,6 +31,8 @@ All timings come from one Apple M5 Max with Node 24.22.1, Bun 1.4.5 and headless
 - **Count independent runs.** One page load can favour either build by 5–8% for as long as it lives. More frames in the same page do not fix that. The interval resamples whole page loads.
 - **Measure the noise.** Compare a build with itself first. For renderer timings that gave −0.3 to −0.9% wall time in favour of the second build. For match timings it reached ±5%.
 - **Prefer wall time for drawing.** GPU timer queries count overlapping frames twice on this GPU. In `ring` the timer rose 14% while the frames finished 6.3% sooner. With one frame in flight at a time, the timer fell 2.1%.
+- **Time what the player can use.** For page load that is the start button, and the lobby for someone who presses it at once. A status text that says the game is ready proves nothing.
+- **Measure with a real connection.** A local server hides the download. `First visit` figures below use a server limited to a set speed and delay, with an empty browser cache.
 - **Hold scenes back.** Seven scenes, extra seeds and a second JavaScript engine are kept out of tuning.
 - **Use workloads that resemble play.** The `fronts` match, with three crater-heavy battles, was added midway. It showed at once that an accepted change was 3% slower than the original there.
 
@@ -88,19 +90,35 @@ Median wall time per frame over six page loads. The change is the median within 
 
 ### Page load
 
-Production build served from the same machine, six pairs of fresh browsers, against v1.9.1.
+Production build with an empty browser cache, median of seven visits per version, in turns. "Lobby" is when it opens for a player who presses the button the moment it appears.
 
-| | v1.9.1 | Now |
-| --- | ---: | ---: |
-| Ready to deploy, ms | 2,043 | 1,001 (−51%) |
-| Long tasks until then, ms | 1,749 | 492 (−72%) |
-| GPU buffers, MB | 315 | 245 |
+| Connection | | v1.9.1 | v1.9.2 | Now |
+| --- | --- | ---: | ---: | ---: |
+| 20 Mbps, 40 ms round trip | Start button, ms | 3,501 | 2,725 | 1,452 (−59%) |
+| | Lobby, ms | 4,071 | 3,298 | 2,323 (−43%) |
+| Same machine | Start button, ms | 2,292 | 1,133 | 885 (−61%) |
+| | Lobby, ms | 2,882 | 1,781 | 1,579 (−45%) |
 
-Neither timing overlapped between the two versions in any run. The page now does one thing while a worker does another: it generates the opening match's map while the worker builds the models. The worker script adds 1.5 MB to a 9.3 MB download. On a connection too slow for it to arrive in time, the page builds the models itself, as before.
+The last connection is a server on the same machine, which is close to what a returning player gets from the cache.
+
+Three workers start from the page's head, before the main script has arrived: one builds the models, one generates the opening map and one draws the fixed textures. The page and the map workers share one file of map code, so that split costs no extra download. The main script shrank from 9.3 to 5.2 MB, or from 2.9 to 1.6 MB compressed. It no longer carries the model builders, the scenery tables' source, the agent interface or the campaign. The campaign is closed to players, and a build includes it again once `CAMPAIGN_ENABLED` is true.
+
+A match plays behind the lobby, out of sight. It now waits until the start button is on screen. If the player presses at once, the splash stays up until that match is ready, so the battlefield never shows. If a worker is blocked or its file is missing, the page does the work itself.
 
 ### Match start
 
-Working out the ink lines for all 3,133 models took 132 ms, spread over the opening frames. It now takes 64 ms. Creating the map still takes about 300 ms.
+Working out the ink lines for all 3,133 models took 132 ms, spread over the opening frames. It now takes 64 ms.
+
+The longest freeze after pressing Deploy, in the production build:
+
+| | Before | Now |
+| --- | ---: | ---: |
+| Opening map, a rematch or a restart, ms | 305 | 171 (−44%) |
+| A newly chosen map, ms | 317 | 182 (−43%) |
+
+These are medians of five and four pairs, and no two runs overlapped. A match changes its map's ground, so the last four maps are kept as they were generated, and a match plays a copy. Choosing a map in the lobby used to stop the page for 90–130 ms while it was generated. A worker now makes it, which leaves the page free. The picture appears about 40 ms later than it did and is identical on the ten maps compared. If the player deploys before the worker is done, the page generates the map itself, as before.
+
+Monolith Siege is the exception. Its lobby draws the map for the chosen team split, but the match does not pass the split on, so it asks for another map and has to generate it. With 2v1 or 2v2 teams the two have different ground. That was already so in v1.9.0. Correcting it would change what existing saves and replays load, so it was left alone.
 
 Building those models when the page loads fell from 662–700 ms to 572–583 ms, and every model is byte-identical. The match timings above were taken before that change, which does not run during a match.
 
@@ -129,6 +147,24 @@ Building those models when the page loads fell from 662–700 ms to 572–583 ms
 | 44 | Build the models in a worker | Ready 1,446 → 1,404 ms, long tasks 1,134 → 588 ms |
 | 45 | Generate the opening map while that worker runs | Ready 1,448 → 1,207 ms |
 | 46 | Bake the opening match's icons while the loading screen waits for a click | Ready 1,156 → 1,002 ms |
+| 49 | Keep an untouched copy of the last map generated | Freeze after Deploy 305 → 171 ms |
+| 50 | Generate the map chosen in the lobby in a worker | Page blocked 90–130 → 0–1 ms per choice |
+| 51 | Have that worker make the whole map, for the lobby to draw and the match to copy | Freeze after Deploy on a new map 317 → 182 ms |
+| 55 | Start the model worker from the page's head | Ready text 2,700 → 2,482 ms |
+| 57 | Fetch a language's two files together | Ready text in German 2,583 → 2,537 ms |
+| 58 | Take the model builders out of the main script | Ready text 2,487 → 2,366 ms, 316 kB less |
+| 59 | Leave the closed campaign out of builds | Ready text 2,361 → 2,123 ms, 553 kB less |
+| 60 | Write the scenery tables out as plain data | Ready text 2,121 → 2,070 ms, 125 kB less |
+| 61 | Generate the opening map in a worker that shares the page's code file | Ready text 2,080 → 2,035 ms |
+| 62 | Start the texture worker from the page's head too | Ready text 2,045 → 1,874 ms |
+| 63 | Open storage first, and make no error object while doing so | Ready text 1,852 → 1,825 ms |
+| 64 | Wait for the model worker's download instead of fetching the same code twice | 2,237 → 2,027 ms when the server sends the main script first, otherwise a tie |
+| 65 | Open the graphics context, compile shaders and upload models while the texts download | Ready text 1,827 → 1,764 ms |
+| 66 | Count the splash's minimum time from the first paint | Start button 2,086 → 1,740 ms |
+| 67 | Let the hidden match behind the lobby make way for the start button | Start button 1,755 → 1,437 ms, lobby 2,327 → 2,287 ms |
+| 69 | Load the agent interface after the start button | Start button 1,451 → 1,404 ms, lobby 2,302 → 2,256 ms |
+
+Rows 41–51 were timed with a local server. Rows 55–69 are first visits at 20 Mbps with a 40 ms round trip.
 
 The countdown bar now moves by transform, so its edge can sit a fraction of a pixel from where it did. It is the only intended change to the HUD's appearance.
 
@@ -156,6 +192,13 @@ The countdown bar now moves by transform, so its edge can sit a fraction of a pi
 | 37 | Reuse searches during map generation | 42 of 48 are different |
 | 38 | Grow vertex buffers in larger steps | Tie across six policies, 514–525 ms |
 | 47 | Split the models across two workers | Ready 3% sooner, but long tasks after it grew by as much |
+| 48 | Build the renderer while the page waits for its models | Slower in 4 of 6 pairs |
+| 52 | Draw the road texture in sweeps | First call 18.5 → 23 ms, since most of the cost is code not yet compiled |
+| 53 | Cheaper autosaves | At most 4 ms every ten seconds |
+| 54 | Prepare the map's ground in the worker | 35 MB per map, and hard to know when it is out of date |
+| 56 | Fetch the texts from the page's head | Tie, and the first paint came 36 ms later |
+| 68 | Hold the models back until the main script has arrived | Button 190 ms sooner, but the lobby 160 ms later |
+| 70 | Load the simulation and AI after the start button | Button 32–50 ms later. The bundler moves the shared code into a file of its own, which competes with the models |
 
 Experiments 8, 24 and 30 may help other GPUs. Merged passes and shared corners target hardware with less bandwidth or vertex throughput than this one. Measure there before trying them again.
 
@@ -165,7 +208,12 @@ Experiments 8, 24 and 30 may help other GPUs. Merged passes and shared corners t
 - **Break the code to test the tests.** Each new test was run against deliberate faults. A fault that goes unnoticed means a missing case or redundant code.
 - **Less work can be slower.** Experiments 18 and 28 did fewer operations and lost. The simple loop was already easy for the processor or shader compiler.
 - **Watch for work that only moves.** A function can look expensive because it triggers work the frame needs anyway. Judge by the whole frame.
+- **A profiler can invent idle time.** Experiment 48 filled a wait that showed in the CPU profile. Without the profiler, the page never waited there.
 - **Compare every case before reusing a result.** Experiment 43 looked safe on the default map. A comparison of all 36 maps at each player count found four that generate differently when a match asks for another number of players.
+- **A hidden wait can turn real gains into ties.** Experiments 61–65 moved the ready text and left the button where it was, because the splash had a fixed minimum time. Experiment 66 found it by timing the button.
+- **Do not trade one player for another.** Experiment 68 showed the button sooner and made whoever pressed it wait longer. Both are now timed.
+- **Splitting a script can slow it down.** Files on one connection share its speed. A new file takes its share from whatever the page needs next.
+- **Ask early, from outside.** Loading the agent interface later left a moment in which it answered that it had no tools. Requests now wait for it. A browser test that asked as early as possible found this.
 - **Shader edits can change rounding.** Moving arithmetic across a branch changed one value by one step in experiment 15. Keeping it inside the branch fixed it.
 - **Run pixel checks in a browser of their own.** After heavy use, this GPU can flip a few values between two copies of the same build. Repeat with the same code on both sides before blaming a change.
 

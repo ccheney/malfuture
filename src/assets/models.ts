@@ -4,7 +4,7 @@
  * Every mesh uses the 14-float flat-shaded comic vertex layout from MeshBuilder.
  */
 
-import { workAhead } from '../engine/workAhead.js';
+import { modelUploader, uploadModelLibrary, type UploadMesh } from './modelUpload.js';
 import { detailExpansion } from './environment/expansion.js';
 import { buildSalvageNode, buildScrapPile } from './environment/sites/salvage.js';
 import { reef, mineralSpring, recoveryCache } from './environment/resources.js';
@@ -675,51 +675,6 @@ export function buildCpuModels({ campaign = true } = {}): ModelLibrary<CpuMesh> 
   };
 }
 
-type UploadMesh<TGpuMesh, TGl> = ((mesh: CpuMesh) => TGpuMesh) | ((gl: TGl, mesh: CpuMesh) => TGpuMesh);
-
-/** Upload models, giving parts that share a mesh the same upload. */
-function modelUploader<TGpuMesh, TGl>(gl: TGl, uploadMeshFn: UploadMesh<TGpuMesh, TGl>) {
-  const uploads = new Map<CpuMesh, TGpuMesh>();
-
-  const uploadPart = (part: ModelPart<CpuMesh>): ModelPart<TGpuMesh> => {
-    const existing = uploads.get(part.mesh);
-    if (existing !== undefined) return { ...part, mesh: existing };
-    const uploaded =
-      uploadMeshFn.length === 1
-        ? (uploadMeshFn as (mesh: CpuMesh) => TGpuMesh)(part.mesh)
-        : (uploadMeshFn as (gl: TGl, mesh: CpuMesh) => TGpuMesh)(gl, part.mesh);
-    uploads.set(part.mesh, uploaded);
-    return { ...part, mesh: uploaded };
-  };
-
-  const uploadModel = (model: ModelDef<CpuMesh>): ModelDef<TGpuMesh> => {
-    const parts: Record<string, ModelPart<TGpuMesh>> = {};
-    for (const [partName, part] of Object.entries(model.parts)) {
-      parts[partName] = uploadPart(part);
-    }
-    return {
-      ...model,
-      parts,
-      mesh: parts.body ? parts.body.mesh : null,
-    };
-  };
-
-  const uploadCategory = (group: ModelMap<CpuMesh>): ModelMap<TGpuMesh> => {
-    const out: ModelMap<TGpuMesh> = {};
-    for (const [id, model] of Object.entries(group)) {
-      out[id] = uploadModel(model);
-    }
-    return out;
-  };
-
-  return { uploadModel, uploadCategory };
-}
-
-/** Build the base models in a worker, for `createModelLibrary` to upload. */
-export function buildModelsAhead(): () => Promise<ModelLibrary<CpuMesh> | null> {
-  return workAhead(() => new Worker(new URL('./modelWorker.ts', import.meta.url), { type: 'module' }));
-}
-
 /** Everything `createModelLibrary` leaves out when it is asked for no campaign models. */
 export function createCampaignScenery<TGpuMesh = unknown, TGl = WebGL2RenderingContext>(
   gl: TGl,
@@ -731,37 +686,7 @@ export function createCampaignScenery<TGpuMesh = unknown, TGl = WebGL2RenderingC
 export function createModelLibrary<TGpuMesh = unknown, TGl = WebGL2RenderingContext>(
   gl: TGl,
   uploadMeshFn: UploadMesh<TGpuMesh, TGl>,
-  options?: { campaign?: boolean; built?: ModelLibrary<CpuMesh> | null }
+  options?: { campaign?: boolean }
 ): ModelLibrary<TGpuMesh> {
-  const cpu = options?.built ?? buildCpuModels(options);
-  const { uploadModel, uploadCategory } = modelUploader(gl, uploadMeshFn);
-
-  const uploadByFaction = (byFaction: FactionModelMap<CpuMesh>): FactionModelMap<TGpuMesh> => {
-    const out: FactionModelMap<TGpuMesh> = {};
-    for (const [fac, group] of Object.entries(byFaction)) {
-      out[fac] = uploadCategory(group);
-    }
-    return out;
-  };
-
-  const buildingsByFaction = uploadByFaction(cpu.buildingsByFaction);
-  const unitsByFaction = uploadByFaction(cpu.unitsByFaction);
-  const salvageNode = uploadModel(cpu.buildings.salvageNode);
-
-  return {
-    buildings: {
-      ...buildingsByFaction.ironbloom,
-      salvageNode,
-    },
-    units: unitsByFaction.ironbloom,
-    buildingsByFaction,
-    unitsByFaction,
-    crystals: uploadCategory(cpu.crystals),
-    props: uploadCategory({ ...cpu.props, ...cpu.scenery }),
-    ambient: uploadCategory(cpu.ambient),
-    debris: uploadCategory(cpu.debris),
-    expansion: uploadCategory(cpu.expansion),
-    features: uploadCategory(cpu.features || {}),
-    wave2: uploadCategory(cpu.wave2 || {}),
-  };
+  return uploadModelLibrary(gl, uploadMeshFn, buildCpuModels(options));
 }

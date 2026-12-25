@@ -11,10 +11,8 @@ import { PALETTE, getActiveColorblindMode, getTeamColor, isSolarpunkMap } from '
 import { WAVE7_SIGNAGE_MOUNTS } from '../../assets/cityPropsWave7.js';
 import { SOLARPUNK_SIGNAGE_MOUNTS } from '../../assets/solarpunk/index.js';
 import { BUILDINGS, BUILD_RADIUS_TILES } from '../../game/config.js';
-import { infrastructureScreens } from '../../assets/environment/infrastructure.js';
+import { cityScreens, infrastructureScreens, variantSource } from '../../assets/environment/tables.js';
 import { campaignScreens } from '../../assets/campaign/liveSigns.js';
-import { cityScreens } from '../../assets/environment/skyline.js';
-import { variantSource } from '../../assets/environment/catalog.js';
 import { setStaticSampler } from '../gl.js';
 import {
   HERO_ANIM_SLOT_INDICES,

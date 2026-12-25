@@ -74,7 +74,8 @@ import {
   type CameraGlideState,
   type OpeningGlideMapLike,
 } from './engine/cameraGlide.js';
-import { buildModelsAhead, createCampaignScenery, createModelLibrary } from './assets/models.js';
+import { buildModelsAhead, uploadModelLibrary } from './assets/modelUpload.js';
+import { makeOpeningMapAhead } from './ui/openingMap.js';
 import { bakePixelsAhead } from './engine/bakedPixels.js';
 import { normalizeColorblindMode, setActiveColorblindMode } from './assets/palette.js';
 import {
@@ -100,7 +101,8 @@ import {
 } from './game/config.js';
 import { isArmyUnit, isGauntletCombatOrSpecialistUnit, isHarvesterDockUnit } from './game/tacticalGauntletSystem.js';
 import { TILE_SIZE, WORLD_SIZE, clamp } from './engine/math.js';
-import { generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
+import { type generateMap, MAPGEN_VERSION, resolveMapSeed } from './game/mapGen.js';
+import { matchMap, OPENING_MAP } from './game/matchMap.js';
 import { getSceneKitLore } from './game/mapObjects.js';
 import { resolveSkirmishSeed } from './game/map/constants.js';
 import { commandCoreOffer, queuedPopulation } from './game/sim/commandCore.js';
@@ -241,23 +243,18 @@ import {
 } from './ui/hardwareCursors.js';
 import { HostBackgroundTicker } from './net/hostHeartbeat.js';
 import { normalizeRoomCode } from './net/p2p.js';
+import type { WebMcpBridge, WebMcpBridgeOptions, WebMcpSimLike } from './net/webmcp.js';
+import { buildLobbyStatus } from './net/webmcp/chatLobbyTools.js';
+import { ackToDispatchResult, commandFailureText } from './net/webmcp/commandResult.js';
+import type { HomeOpenLobbyEntry, HomeSetupState, HomeSkirmishPatch, HomeToolActions } from './net/webmcp/homeTools.js';
 import {
-  WebMcpBridge,
-  ackToDispatchResult,
-  buildLobbyStatus,
-  commandFailureText,
   resolveSessionStatus,
   resolveWebMcpPhase,
   shouldRefreshNetStatus,
-  type HomeOpenLobbyEntry,
-  type HomeSetupState,
-  type HomeSkirmishPatch,
-  type HomeToolActions,
   type WebMcpPhase,
   type WebMcpSessionInfo,
-  type WebMcpSimLike,
   type WebMcpUnifiedPhase,
-} from './net/webmcp.js';
+} from './net/webmcp/session.js';
 import {
   ObserverGate,
   PovViewCache,
@@ -509,7 +506,7 @@ interface MalfutureDebugApi {
   getHoloCommsState: () => ReturnType<HoloCommsController['getState']>;
   registerIntroHooks: (hooks: MatchIntroHooks | null) => void;
   /** Documented, zero-cheat Agent API mirroring WebMCP tools when `navigator.modelContext` is absent (#297). */
-  agent: {
+  agent?: {
     readonly version: number;
     readonly webmcpAvailable: boolean;
     readonly modelContextSource: 'injected' | 'navigator' | 'document' | 'none';
@@ -562,8 +559,11 @@ const spectatorBypass = new SpectatorBypass();
 
 async function main(): Promise<void> {
   const modelsBuilt = buildModelsAhead();
+  const openingMapMade = makeOpeningMapAhead();
   const pixelsBaked = bakePixelsAhead();
-  await initI18n().catch(() => {});
+  const storage = new StorageManager();
+  const storageReady = storage.init().catch(() => {});
+  const texts = initI18n().catch(() => {});
   const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
   const overlayCanvas = document.getElementById('ui-overlay') as HTMLCanvasElement | null;
   const minimapCanvas = document.getElementById('minimap-canvas') as HTMLCanvasElement | null;
@@ -588,6 +588,32 @@ async function main(): Promise<void> {
     return uploaded;
   };
 
+  const gl = createGL(gameCanvas);
+  // The driver compiles these while the texts arrive and the models are built.
+  let bootSplashRef: BootSplashController | null = null;
+  let inking = false;
+  const programs = startRendererPrograms(gl, {
+    onProgress: ({ completed, total, ratio }) => {
+      if (!inking) return;
+      const pct = 48 + Math.round((ratio ?? completed / Math.max(1, total)) * 34);
+      bootSplashRef?.setStage(
+        pct,
+        t(
+          'uiFront.main.boot.inkingVisualsProgress',
+          { completed, total },
+          `INKING COMIC VISUALS & NEON LIGHT (${completed}/${total})`
+        )
+      );
+    },
+  }).catch(() => null);
+  // The builders are a large script that only the worker needs, unless it failed or a campaign opens.
+  const loadBuilders = () => import('./assets/models.js');
+  const modelsUploaded = (async () => {
+    const built = (await modelsBuilt()) ?? (await loadBuilders()).buildCpuModels({ campaign: false });
+    return uploadModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, uploadMeshWithBounds, built);
+  })();
+
+  await texts;
   installSafariHintGuard();
   installAnchoredContainerQueries();
   if (isTauriRuntime()) {
@@ -611,7 +637,6 @@ async function main(): Promise<void> {
     music.playTrack(bootTrack.id, { manual: false, immediate: true });
   }
 
-  let bootSplashRef: BootSplashController | null = null;
   // Music and SFX share one AudioContext. After the first unlock, every later gesture still
   // resumes it when the browser has suspended or interrupted it (iOS calls, tab switches),
   // whatever the SFX mute says.
@@ -684,7 +709,6 @@ async function main(): Promise<void> {
     virtualCursor: { active: false, x: 0, y: 0, mode: 'normal' },
   };
 
-  const storage = new StorageManager();
   const netSession = new NetSession({ localLegends: () => storage.legends });
   const matchmaker = new MatchmakerClient();
   const replayManager = new ReplayManager();
@@ -1043,8 +1067,8 @@ async function main(): Promise<void> {
     notifyPhaseWaiters();
   };
   let currentMatchOpts: MatchOpts = {
-    mapId: 'rustbasin',
-    map: 'rustbasin',
+    mapId: OPENING_MAP,
+    map: OPENING_MAP,
     playerFaction: 'ironbloom',
     faction: 'ironbloom',
     aiFaction: 'glassbone',
@@ -1802,34 +1826,17 @@ async function main(): Promise<void> {
 
   bootSplash.setStage(16, t('uiFront.main.boot.displayStorage', undefined, 'INITIALIZING DISPLAY & SAVE STORAGE'));
   await nextFrame();
-  await storage.init().catch(() => {});
+  await storageReady;
   await storage.loadCampaignProfiles({ markInterruptedRuns: false, persistRecovery: false }).catch(() => {});
-  const gl = createGL(gameCanvas);
-  // The driver compiles these while the models are built.
-  let inking = false;
-  const programs = startRendererPrograms(gl, {
-    onProgress: ({ completed, total, ratio }) => {
-      if (!inking) return;
-      const pct = 48 + Math.round((ratio ?? completed / Math.max(1, total)) * 34);
-      bootSplash.setStage(
-        pct,
-        t(
-          'uiFront.main.boot.inkingVisualsProgress',
-          { completed, total },
-          `INKING COMIC VISUALS & NEON LIGHT (${completed}/${total})`
-        )
-      );
-    },
-  }).catch(() => null);
-
   bootSplash.setStage(34, t('uiFront.main.boot.forgingArsenal', undefined, 'FORGING PROCEDURAL 3D ARSENAL'));
   await nextFrame();
-  // The worker is still building models. Make the opening match's map in the meantime.
-  const openingMap = replayParam ? null : generateMap(currentMatchOpts.mapId, undefined, currentMatchOpts.procedural);
-  const models = createModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, uploadMeshWithBounds, {
-    campaign: false,
-    built: await modelsBuilt(),
-  });
+  await openingMapMade();
+  const openingMap = replayParam ? null : matchMap(currentMatchOpts.mapId, undefined, currentMatchOpts.procedural);
+  const models = await modelsUploaded;
+  let builders: Awaited<ReturnType<typeof loadBuilders>> | undefined;
+  const loadCampaignModels = async () => {
+    builders ??= await loadBuilders();
+  };
 
   bootSplash.setStage(48, t('uiFront.main.boot.inkingVisuals', undefined, 'INKING COMIC VISUALS & NEON LIGHT'));
   await nextFrame();
@@ -1842,11 +1849,13 @@ async function main(): Promise<void> {
       hdrEnabled: settings.hdrEnabled,
       liveSignageEnabled: settings.liveSignageEnabled,
       campaignScenery: () =>
-        createCampaignScenery(gl, uploadMeshWithBounds) as unknown as NonNullable<ModelLibraryLike['props']>,
+        builders!.createCampaignScenery(gl, uploadMeshWithBounds) as unknown as NonNullable<ModelLibraryLike['props']>,
     },
     programs
   );
-  const campaignFilm = installCampaignFilm(renderer, gameCanvas);
+  const campaignFilm = globalThis.__MALFUTURE_NO_CAMPAIGN__
+    ? null
+    : installCampaignFilm(renderer, gameCanvas, loadCampaignModels);
   applySettings();
 
   let dialogs!: DialogsController;
@@ -3126,8 +3135,7 @@ async function main(): Promise<void> {
               : getSelectableMapPlayerCounts(mapId) && rawSlots && rawSlots.length >= 2
                 ? { players: rawSlots.length }
                 : undefined);
-    const map = opts.campaignMap ?? opts.readyMap ?? generateMap(mapId, mapSeed, mapGenOpts);
-    if (!opts.campaignMap) dialogs.adoptPreviewMap(map, mapGenOpts?.players);
+    const map = opts.campaignMap ?? opts.readyMap ?? matchMap(mapId, mapSeed, mapGenOpts);
     const {
       map: _ignoredMapName,
       campaignMap: _ignoredCampaignMap,
@@ -3325,7 +3333,13 @@ async function main(): Promise<void> {
     const themeLine = getLocalizedMapIntro(mapId, introTheme);
     const accentColor = resolveThemeAccentColor(mapGeo.mapTheme);
 
-    if (renderer && orbitalFront && opts.showPentadOpening && mapId === PENTAD_SKIRMISH_MAP_ID) {
+    if (
+      !globalThis.__MALFUTURE_NO_CAMPAIGN__ &&
+      renderer &&
+      orbitalFront &&
+      opts.showPentadOpening &&
+      mapId === PENTAD_SKIRMISH_MAP_ID
+    ) {
       introSession.start({ playIntro: true, isMultiplayer: false, isReplay: false });
       document.body.classList.add('is-match-intro', 'intro-active');
       pentad = openPentad({
@@ -3699,7 +3713,7 @@ async function main(): Promise<void> {
               : getSelectableMapPlayerCounts(mapId) && savedTeamCount >= 2
                 ? { players: savedTeamCount }
                 : undefined);
-    const map = generateMap(mapId, mapSeed, restoreMapOpts);
+    const map = matchMap(mapId, mapSeed, restoreMapOpts);
 
     const { map: _ignoredCfgMap, ...simCfg } = cfg;
     sim = new Simulation(map, {
@@ -4800,63 +4814,67 @@ async function main(): Promise<void> {
     await dialogs.frontMenu.openCampaign(undefined, commandId);
   };
 
-  campaignSession = createCampaignSessionController({
-    storageManager: storage,
-    closeFrontMenu: () => {
-      dialogs.frontMenu.closeCampaign({ restoreFocus: false });
-      dialogs.closeAll();
-      dialogs.hasActiveMatch = true;
-    },
-    openCampaignDesk: showCampaignDesk,
-    setPaused: (paused: boolean) => {
-      setPaused(paused);
-    },
-    setSkirmishMusicSuppressed: (suppressed: boolean) => {
-      music.setMuted(suppressed || uiState.musicMuted);
-    },
-    setHorizonState: (horizonState) => {
-      if (sim) {
-        (sim as unknown as { horizonState?: 'intact' | 'rising' | 'fractured' }).horizonState = horizonState;
-      }
-    },
-    getAudioSettings: campaignVolumeSettings,
-    startPentadSkirmish: (command, difficulty) => deployOrbital({ command, difficulty }, PENTAD_SKIRMISH_MAP_ID, true),
-    startCampaignMatch: (payload) => {
-      unlockAudio();
-      startSkirmish({
-        mapId: payload.map.campaign.spec.id,
-        campaignMap: payload.map,
-        campaignScenario: payload.scenarioDef,
-        playerFaction: payload.request.commandId,
-        aiFaction: payload.aiFaction,
-        difficulty: payload.aiDifficulty,
-        seed: payload.seed,
-        localTeam: 0,
-        startPaused: payload.startPaused,
-        enableAI: payload.enableAI,
-        matchIntroMode: 'never',
-        resetCameraAtStart: true,
-      });
-      return sim;
-    },
-    getSim: () => sim,
-    focusLocation: (x, z) => camera.jumpTo(x, z),
-    getControls: () => ({
-      selectedIds: uiState.selectedIds,
-      cameraX: camera.targetX,
-      cameraZ: camera.targetZ,
-      height: camera.height,
-      groupCount: input?.groups.size ?? 0,
-      placing: uiState.mode === 'place',
-      placement: uiState.placement.active ? uiState.placement : null,
-      paused: uiState.paused,
-    }),
-    isReducedMotion: () => normalizeReducedMotionMode(settings.reducedMotion) === 'on',
-    isSoundCaptionsEnabled: () => Boolean(settings.soundCaptionsEnabled),
-    onSoundCaptionsChange: (enabled: boolean) => {
-      applySettings({ soundCaptionsEnabled: enabled });
-    },
-  });
+  if (!globalThis.__MALFUTURE_NO_CAMPAIGN__) {
+    campaignSession = createCampaignSessionController({
+      storageManager: storage,
+      closeFrontMenu: () => {
+        dialogs.frontMenu.closeCampaign({ restoreFocus: false });
+        dialogs.closeAll();
+        dialogs.hasActiveMatch = true;
+      },
+      openCampaignDesk: showCampaignDesk,
+      setPaused: (paused: boolean) => {
+        setPaused(paused);
+      },
+      setSkirmishMusicSuppressed: (suppressed: boolean) => {
+        music.setMuted(suppressed || uiState.musicMuted);
+      },
+      setHorizonState: (horizonState) => {
+        if (sim) {
+          (sim as unknown as { horizonState?: 'intact' | 'rising' | 'fractured' }).horizonState = horizonState;
+        }
+      },
+      getAudioSettings: campaignVolumeSettings,
+      startPentadSkirmish: (command, difficulty) =>
+        deployOrbital({ command, difficulty }, PENTAD_SKIRMISH_MAP_ID, true),
+      loadCampaignModels,
+      startCampaignMatch: (payload) => {
+        unlockAudio();
+        startSkirmish({
+          mapId: payload.map.campaign.spec.id,
+          campaignMap: payload.map,
+          campaignScenario: payload.scenarioDef,
+          playerFaction: payload.request.commandId,
+          aiFaction: payload.aiFaction,
+          difficulty: payload.aiDifficulty,
+          seed: payload.seed,
+          localTeam: 0,
+          startPaused: payload.startPaused,
+          enableAI: payload.enableAI,
+          matchIntroMode: 'never',
+          resetCameraAtStart: true,
+        });
+        return sim;
+      },
+      getSim: () => sim,
+      focusLocation: (x, z) => camera.jumpTo(x, z),
+      getControls: () => ({
+        selectedIds: uiState.selectedIds,
+        cameraX: camera.targetX,
+        cameraZ: camera.targetZ,
+        height: camera.height,
+        groupCount: input?.groups.size ?? 0,
+        placing: uiState.mode === 'place',
+        placement: uiState.placement.active ? uiState.placement : null,
+        paused: uiState.paused,
+      }),
+      isReducedMotion: () => normalizeReducedMotionMode(settings.reducedMotion) === 'on',
+      isSoundCaptionsEnabled: () => Boolean(settings.soundCaptionsEnabled),
+      onSoundCaptionsChange: (enabled: boolean) => {
+        applySettings({ soundCaptionsEnabled: enabled });
+      },
+    });
+  }
 
   dialogs = new DialogsController({
     onDeploy: handleDeployMatch,
@@ -6923,8 +6941,7 @@ async function main(): Promise<void> {
     });
   };
 
-  webMcp = new WebMcpBridge({
-    enabled: settings.webmcpEnabled,
+  const webMcpOptions: WebMcpBridgeOptions = {
     getSim: () => sim as unknown as WebMcpSimLike | null,
     getLocalTeam,
     dispatchCommand: (cmd, payload, opts) => {
@@ -7027,6 +7044,12 @@ async function main(): Promise<void> {
     setReady: (ready) => netSession.updateMySlot({ ready }),
     waitForPhase: (targets, timeoutMs) => waitForUnifiedPhase(targets, timeoutMs, 15_000),
     homeActions,
+  };
+  // A large script that nobody needs in order to press start.
+  const agentLoaded = bootSplash.offered.then(async () => {
+    const { WebMcpBridge } = await import('./net/webmcp.js');
+    webMcp = new WebMcpBridge({ ...webMcpOptions, enabled: settings.webmcpEnabled });
+    syncWebMcp();
   });
   updateNotice = new UpdateNoticeController({ isNonGameplayScreen, getActiveModalHost });
   syncWebMcp();
@@ -8020,6 +8043,26 @@ async function main(): Promise<void> {
   };
 
   // Expose QA & Inspection API on window.__MALFUTURE__
+  const agent: MalfutureDebugApi['agent'] = {
+    version: 1,
+    get webmcpAvailable() {
+      return Boolean(webMcp?.isSupported());
+    },
+    get modelContextSource() {
+      return webMcp ? webMcp.getModelContextSource() : 'none';
+    },
+    listTools: () => (webMcp ? webMcp.listTools() : []),
+    invoke: (tool: string, args: Record<string, unknown> = {}) =>
+      webMcp ? webMcp.invokeTool(tool, args) : Promise.resolve({ ok: false, error: 'Agent bridge not ready' }),
+    getPhase: () => (webMcp ? webMcp.getUnifiedPhase() : 'home'),
+    getSessionStatus: () => (webMcp ? webMcp.getSessionSnapshot() : { ok: false, error: 'Agent bridge not ready' }),
+    waitForPhase: (targetPhase: string | string[], timeoutMs = 30_000) => {
+      const targets = Array.isArray(targetPhase) ? targetPhase : [targetPhase];
+      return waitForUnifiedPhase(targets, timeoutMs, 30_000);
+    },
+    subscribe: (listener: (event: Record<string, unknown>) => void) =>
+      webMcp ? webMcp.subscribeEvents((ev) => listener(ev as unknown as Record<string, unknown>)) : () => {},
+  };
   window.__MALFUTURE__ = {
     getMetrics: () => ({
       ...metrics,
@@ -8164,25 +8207,8 @@ async function main(): Promise<void> {
     registerIntroHooks: (hooks: MatchIntroHooks | null) => {
       externalIntroHooks = hooks;
     },
-    agent: {
-      version: 1,
-      get webmcpAvailable() {
-        return Boolean(webMcp?.isSupported());
-      },
-      get modelContextSource() {
-        return webMcp ? webMcp.getModelContextSource() : 'none';
-      },
-      listTools: () => (webMcp ? webMcp.listTools() : []),
-      invoke: (tool: string, args: Record<string, unknown> = {}) =>
-        webMcp ? webMcp.invokeTool(tool, args) : Promise.resolve({ ok: false, error: 'Agent bridge not ready' }),
-      getPhase: () => (webMcp ? webMcp.getUnifiedPhase() : 'home'),
-      getSessionStatus: () => (webMcp ? webMcp.getSessionSnapshot() : { ok: false, error: 'Agent bridge not ready' }),
-      waitForPhase: (targetPhase: string | string[], timeoutMs = 30_000) => {
-        const targets = Array.isArray(targetPhase) ? targetPhase : [targetPhase];
-        return waitForUnifiedPhase(targets, timeoutMs, 30_000);
-      },
-      subscribe: (listener: (event: Record<string, unknown>) => void) =>
-        webMcp ? webMcp.subscribeEvents((ev) => listener(ev as unknown as Record<string, unknown>)) : () => {},
+    get agent() {
+      return webMcp ? agent : undefined;
     },
     ...(import.meta.env.DEV
       ? {
@@ -8268,7 +8294,7 @@ async function main(): Promise<void> {
   };
 
   // Same-origin postMessage fallback bridge for browser extensions / agents without navigator.modelContext (#297).
-  window.addEventListener('message', (ev: MessageEvent) => {
+  window.addEventListener('message', async (ev: MessageEvent) => {
     if (ev.origin !== window.location.origin) return;
     const data = ev.data as Record<string, unknown> | null;
     if (!data || typeof data !== 'object' || typeof data.type !== 'string') return;
@@ -8278,10 +8304,11 @@ async function main(): Promise<void> {
         window.postMessage({ type: 'malfuture:agent:result', id: reqId, ...payload }, window.location.origin);
       } catch {}
     };
+    await agentLoaded.catch(() => {});
     if (data.type === 'malfuture:agent:list') {
-      reply({ ok: true, tools: window.__MALFUTURE__?.agent.listTools() ?? [] });
+      reply({ ok: true, tools: window.__MALFUTURE__?.agent?.listTools() ?? [] });
     } else if (data.type === 'malfuture:agent:status') {
-      reply({ ok: true, status: window.__MALFUTURE__?.agent.getSessionStatus() ?? null });
+      reply({ ok: true, status: window.__MALFUTURE__?.agent?.getSessionStatus() ?? null });
     } else if (data.type === 'malfuture:agent:call') {
       const toolName = typeof data.tool === 'string' ? data.tool : '';
       const toolArgs =
@@ -8289,7 +8316,7 @@ async function main(): Promise<void> {
           ? (data.args as Record<string, unknown>)
           : {};
       void (
-        window.__MALFUTURE__?.agent.invoke(toolName, toolArgs) ??
+        window.__MALFUTURE__?.agent?.invoke(toolName, toolArgs) ??
         Promise.resolve({ ok: false, error: 'Agent bridge not ready' })
       ).then((result) => reply({ result }));
     }
@@ -9161,7 +9188,7 @@ async function main(): Promise<void> {
       }
       // While seeking or showing the story, both the battlefield and its
       // minimap are hidden. Only the active view owns the WebGL canvas.
-      if (!activeSeekToken && !campaignFilm.render()) {
+      if (!activeSeekToken && !campaignFilm?.render()) {
         // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
         if (!dialogs?.lobbyStage?.covering) {
           renderer?.render(
@@ -9234,6 +9261,7 @@ async function main(): Promise<void> {
   bootSplash.setStage(84, t('uiFront.boot.stage.terrain', undefined, 'GENERATING SECTOR TERRAIN & CITY GLOW'));
   await nextFrame();
   let deepLinkReplayHandled = false;
+  let startsBackdrop = false;
   if (replayParam) {
     deepLinkReplayHandled = true;
     await bootSplash.complete({ instant: true });
@@ -9304,45 +9332,61 @@ async function main(): Promise<void> {
       window.__MALFUTURE__?.review?.applyPose(idx);
     }
     bootSplash.syncAudio(music.getState());
-  } else if (!externalMatchStarted) {
-    startSkirmish({ ...currentMatchOpts, startPaused: true, readyMap: openingMap, behindLobby: true });
-    dialogs.hasActiveMatch = false;
-    syncWebMcp();
-    updateNotice.syncVisibility();
-    syncCanvasSize();
-    bootSplash.syncAudio(music.getState());
+  } else {
+    startsBackdrop = !externalMatchStarted;
   }
 
   // Stage 5: Calibrate audio, autosave banner, start render loop & open Skirmish Lobby after boot crossfade
   bootSplash.setStage(96, t('uiFront.boot.stage.calibrating', undefined, 'CALIBRATING AUDIO & COMMAND LOBBY'));
-  const bootAutosave = await getAutosaveSummary();
-  dialogs.setAutosaveInfo?.(bootAutosave);
-  notifyAutosaveRefused();
-  void localAi.getStatus().then((st) => dialogs.setLocalAiStatus?.(st));
-  ensureFrameLoop();
-  await nextFrame();
+  const startButton = async () => {
+    if (joinParam) return;
+    await bootSplash.offered;
+    await nextFrame();
+    await nextFrame();
+  };
+  const underSplash = (async () => {
+    if (startsBackdrop) {
+      // Nobody sees this match: the splash covers it, and then the lobby stage does. So it makes way for the start
+      // button, before it begins or half way through.
+      if (!bootSplash.waitMs) await startButton();
+      if (!externalMatchStarted) {
+        startSkirmish({ ...currentMatchOpts, startPaused: true, readyMap: openingMap, behindLobby: true });
+        dialogs.hasActiveMatch = false;
+        syncWebMcp();
+        updateNotice.syncVisibility();
+        syncCanvasSize();
+        bootSplash.syncAudio(music.getState());
+      }
+      await startButton();
+    }
+    const bootAutosave = await getAutosaveSummary();
+    dialogs.setAutosaveInfo?.(bootAutosave);
+    notifyAutosaveRefused();
+    void localAi.getStatus().then((st) => dialogs.setLocalAiStatus?.(st));
+    ensureFrameLoop();
+    await nextFrame();
 
-  // The lobby opens on the last solo setup; the boot match above has already written its own into the lobby.
-  if (
-    shouldRestoreSkirmishSetup({
-      joining: Boolean(joinParam),
-      externalMatch: externalMatchStarted,
-      lobbyRole: dialogs.mpState?.role,
-    })
-  ) {
-    const storedSetup = loadSkirmishSetup();
-    if (storedSetup) dialogs.setSkirmishOptions(skirmishSetupToOptions(storedSetup));
-  }
-  if (!externalMatchStarted && !deepLinkReplayHandled) {
-    document.body?.classList?.add('in-lobby');
-    // Raise the lobby stage under the splash before it can fade: the splash then crossfades onto
-    // the lobby key art, never onto the battlefield behind it.
-    dialogs.lobbyStage.raise();
-    renderer.bakeFactionIconsWhenIdle(currentMatchOpts.playerFaction || 'ironbloom', showFactionIcons);
-  }
-  if (!deepLinkReplayHandled) {
-    await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted });
-  }
+    // The lobby opens on the last solo setup; the boot match above has already written its own into the lobby.
+    if (
+      shouldRestoreSkirmishSetup({
+        joining: Boolean(joinParam),
+        externalMatch: externalMatchStarted,
+        lobbyRole: dialogs.mpState?.role,
+      })
+    ) {
+      const storedSetup = loadSkirmishSetup();
+      if (storedSetup) dialogs.setSkirmishOptions(skirmishSetupToOptions(storedSetup));
+    }
+    if (!externalMatchStarted && !deepLinkReplayHandled) {
+      document.body?.classList?.add('in-lobby');
+      // Raise the lobby stage under the splash before it can fade: the splash then crossfades onto
+      // the lobby key art, never onto the battlefield behind it.
+      dialogs.lobbyStage.raise();
+      renderer?.bakeFactionIconsWhenIdle(currentMatchOpts.playerFaction || 'ironbloom', showFactionIcons);
+    }
+  })();
+  if (deepLinkReplayHandled) await underSplash;
+  else await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted, until: underSplash });
   if (!externalMatchStarted && !deepLinkReplayHandled) {
     syncLobbyChrome();
     dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });

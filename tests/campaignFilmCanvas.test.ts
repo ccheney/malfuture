@@ -5,9 +5,12 @@ import { CampaignPictures } from '../src/ui/campaignPictures.js';
 import { sceneTrack } from '../src/game/campaign/broadcasts/recordings.js';
 import { installFrontHarness } from './uiBatchHelpers.js';
 
-const log = vi.hoisted(() => ({ release: vi.fn(), prime: vi.fn(), render: vi.fn() }));
+const log = vi.hoisted(() => ({ cast: vi.fn(), release: vi.fn(), prime: vi.fn(), render: vi.fn() }));
 vi.mock('../src/engine/render/story/production.js', () => ({
   Production: class {
+    constructor() {
+      log.cast();
+    }
     prime = log.prime;
     release = log.release;
     render = log.render;
@@ -20,7 +23,8 @@ it('warms the cast during gameplay, borrows the canvas for the film and restores
     const field = document.createElement('div'),
       canvas = document.createElement('canvas');
     field.appendChild(canvas);
-    const host = installCampaignFilm({ gl: { isContextLost: () => false } } as unknown as ComicRenderer, canvas);
+    const renderer = { gl: { isContextLost: () => false } } as unknown as ComicRenderer;
+    const host = installCampaignFilm(renderer, canvas, async () => {});
     const player = new CampaignPictures(document);
     // The lightweight DOM fixture has no connected tree or sibling traversal.
     Object.defineProperty(player.layer, 'isConnected', { value: true });
@@ -47,4 +51,26 @@ it('warms the cast during gameplay, borrows the canvas for the film and restores
   } finally {
     dom.restore();
   }
+});
+
+it('casts nobody until the campaign models are there, and gives up on the film if they cannot be fetched', async () => {
+  const canvas = Object.assign(new EventTarget(), { parentElement: {} }) as unknown as HTMLCanvasElement;
+  const warned = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  log.cast.mockClear();
+  let arrive = () => {};
+  const host = installCampaignFilm({} as ComicRenderer, canvas, () => new Promise((resolve) => (arrive = resolve)));
+  const warm = host.warm();
+  await vi.dynamicImportSettled();
+  expect(log.cast).not.toHaveBeenCalled();
+  arrive();
+  await warm;
+  expect(log.cast).toHaveBeenCalledOnce();
+  expect(host.available).toBe(true);
+
+  const offline = installCampaignFilm({} as ComicRenderer, canvas, () => Promise.reject(new Error('offline')));
+  await offline.warm();
+  expect(offline.available).toBe(false);
+  expect(log.cast).toHaveBeenCalledOnce();
+  expect(warned).toHaveBeenCalledOnce();
+  warned.mockRestore();
 });

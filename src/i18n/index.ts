@@ -328,12 +328,11 @@ export async function initI18n(opts: InitI18nOptions = {}): Promise<LocaleId> {
     });
 
   const contentLocale: SupportedLocale = resolved === 'qps' ? 'en' : resolved;
-  const activeCatalog = await loadLocaleCatalog(contentLocale);
+  const active = loadLocaleCatalog(contentLocale);
   // A missing fallback must never discard a successfully loaded translation.
-  const enCatalog =
-    contentLocale === 'en' || bundledLocale === contentLocale
-      ? activeCatalog
-      : await loadLocaleCatalog('en').catch(() => activeCatalog);
+  const english =
+    contentLocale === 'en' || bundledLocale === contentLocale ? active : loadLocaleCatalog('en').catch(() => active);
+  const [activeCatalog, enCatalog] = await Promise.all([active, english]);
   setActiveCatalog(resolved, activeCatalog, enCatalog);
 
   if (opts.applyDom !== false) {

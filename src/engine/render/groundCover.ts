@@ -1,4 +1,4 @@
-import { softScenery } from '../../assets/environment/catalog.js';
+import { softScenery } from '../../assets/environment/tables.js';
 import { clamp, TILE_SIZE } from '../math.js';
 import type { CameraLike, PropBatch, RendererContext, RenderUiStateLike } from './programsAndBuffers.js';
 import {
