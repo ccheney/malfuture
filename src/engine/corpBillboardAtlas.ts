@@ -95,6 +95,8 @@ interface CorpTileRef {
   img: HTMLImageElement;
   /** The artwork has loaded, or failed and left its text card for good. */
   settled: boolean;
+  /** The settled tile has been copied into the texture. */
+  baked: boolean;
 }
 
 interface CorpDomBackend {
@@ -1028,19 +1030,16 @@ export class CorpBillboardAtlas {
     img.alt = '';
     img.decoding = 'async';
 
-    const ref: CorpTileRef = { el, img, settled: false };
-    img.addEventListener('load', () => {
+    const ref: CorpTileRef = { el, img, settled: false, baked: false };
+    const settle = (className: string) => {
       if (this._disposed || !this.useHtmlInCanvas) return;
       ref.settled = true;
-      el.className = 'cb-tile is-loaded';
+      el.className = className;
       this._pendingDirtySlots.add(slotIdx);
       this._attachTiles();
-    });
-    img.addEventListener('error', () => {
-      if (this._disposed || !this.useHtmlInCanvas) return;
-      ref.settled = true;
-      this._requestDomPaint();
-    });
+    };
+    img.addEventListener('load', () => settle('cb-tile is-loaded'));
+    img.addEventListener('error', () => settle('cb-tile'));
     img.src = resolveAssetUrl(meta.url);
 
     el.appendChild(fallback);
@@ -1050,13 +1049,29 @@ export class CorpBillboardAtlas {
   }
 
   private _attachTiles(): void {
-    const root = this._dom?.root;
-    if (!root || !this.canvas) return;
-    if (!root.parentNode) {
+    const dom = this._dom;
+    if (!dom || !this.canvas) return;
+    if (!dom.root.parentNode) {
       CORP_SLOTS.forEach((_, idx) => this._pendingDirtySlots.add(idx));
-      this.canvas.appendChild(root);
+      this.canvas.appendChild(dom.root);
     }
     this._requestDomPaint();
+  }
+
+  /** Chrome keeps no picture of the tiles while the canvas is hidden, such as behind the small screen card. */
+  private _isCanvasHidden(): boolean {
+    const rect = this.canvas?.getBoundingClientRect?.();
+    return Boolean(rect && (rect.width <= 1 || rect.height <= 1));
+  }
+
+  /** Takes the tiles off the canvas, so Chrome stops repainting them, once the texture holds every one. */
+  private _detachBakedTiles(dom: CorpDomBackend): void {
+    for (const idx of this.lastUploadedSlots) dom.tiles[idx].baked = dom.tiles[idx].settled;
+    dom.tiles.forEach((tile, idx) => {
+      if (tile.settled && !tile.baked) this._pendingDirtySlots.add(idx);
+    });
+    if (this._pendingDirtySlots.size > 0) this._requestDomPaint();
+    else if (dom.tiles.every((tile) => tile.settled)) dom.root.parentNode?.removeChild(dom.root);
   }
 
   /**
@@ -1071,6 +1086,7 @@ export class CorpBillboardAtlas {
     if (checked[0] === canvas.width && checked[1] === canvas.height && checked[2] === dpr && checked[3] === perfLevel) {
       return;
     }
+    if (this._isCanvasHidden()) return;
     this._checkedCanvas = [canvas.width, canvas.height, dpr, perfLevel];
     const change = (getEffectiveAtlasDpr(this.gl, this.width) * this.width) / this._texWidth - 1;
     if (change > CORP_SCALE_TOLERANCE || (perfLevel === 0 && change < -CORP_SCALE_TOLERANCE)) this._attachTiles();
@@ -1081,6 +1097,8 @@ export class CorpBillboardAtlas {
     const dom = this._dom;
     // Other atlases share this canvas and its paint events.
     if (this._disposed || !this.texture || !dom?.root.parentNode || this.gl.isContextLost?.()) return;
+    // The browser paints every tile when the canvas comes back.
+    if (this._isCanvasHidden()) return;
     try {
       const resized = this._ensureTextureSize(true);
       this.lastUploadedSlots = uploadDrawableAtlasElements({
@@ -1097,8 +1115,7 @@ export class CorpBillboardAtlas {
         texWidth: this._texWidth,
         texHeight: this._texHeight,
       });
-      // The texture is complete, so stop Chrome repainting the tiles.
-      if (dom.tiles.every((tile) => tile.settled)) dom.root.parentNode.removeChild(dom.root);
+      this._detachBakedTiles(dom);
     } catch {
       this._teardownDomBackend();
       this._initFallbackCanvas();

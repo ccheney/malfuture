@@ -70,7 +70,7 @@ test('isolated long frames cannot accumulate across gaps, but sustained fallback
     gov.recordFrameMs(16);
     vi.advanceTimersByTime(60_000);
     assert.equal(gov.getReliefState().level, 4, 'silence is not evidence that the machine recovered');
-    for (let t = 0; t <= 9100; t += 16) {
+    for (let t = 0; t <= 10_100; t += 16) {
       vi.advanceTimersByTime(16);
       gov.recordFrameMs(16);
     }
@@ -159,7 +159,74 @@ function simulate(trace: FrameTrace) {
   }
 }
 
-const RATES = [50, 60, 90, 120, 144];
+const RATES = [50, 60, 75, 90, 120, 144];
+
+/** Plays a trace with pauses at random moments. While paused, frames arrive at an idle or a struggling pace. */
+function simulateWithPauses(trace: FrameTrace, seed: number) {
+  const noise = seededNoise(seed);
+  let clock = 0;
+  let pausedMs = 0;
+  let nextPauseAt = 5000 + noise() * 60_000;
+  let changes = 0;
+  const gov = new PerfGovernor({ autoStart: false, now: () => clock });
+  const pause = () => {
+    const level = gov.getReliefState().level;
+    const idleMs = [8.3, 16.7, 60, 200][Math.floor(noise() * 4)];
+    const end = clock + [500, 3000, 20_000, 120_000][Math.floor(noise() * 4)];
+    gov.setHeld(true);
+    while (clock < end) {
+      clock += idleMs;
+      pausedMs += idleMs;
+      gov.recordFrameMs(idleMs, clock);
+      if (gov.getReliefState().level !== level) changes++;
+    }
+    gov.setHeld(false);
+    if (gov.getReliefState().level !== level) changes++;
+  };
+  const run = runFrameTrace(
+    {
+      getReliefState: () => gov.getReliefState(),
+      recordPressureState: (state, now = 0) => gov.recordPressureState(state, now + pausedMs),
+      recordFrameMs: (ms, now = 0) => {
+        clock = now + pausedMs;
+        gov.recordFrameMs(ms, clock);
+        if (now < nextPauseAt) return;
+        pause();
+        nextPauseAt = now + 2000 + noise() * 60_000;
+      },
+    },
+    trace
+  );
+  gov.destroy();
+  return { ...run, changes };
+}
+
+function seededNoise(seed: number) {
+  return () => {
+    seed = (seed * 48271) % 2147483647;
+    return seed / 2147483647;
+  };
+}
+
+test('pauses at random moments never change the level, and play stays as smooth as without them', () => {
+  const seeds = 60;
+  let extraSlow = 0;
+  for (let seed = 1; seed <= seeds; seed++) {
+    const noise = seededNoise(seed * 7919);
+    const [before, after] = [4 + noise() * 60, 4 + noise() * 60];
+    const trace: FrameTrace = {
+      seconds: 300,
+      hz: RATES[seed % RATES.length],
+      gpu: (s) => (s < 120 ? before : after),
+      seed,
+    };
+    const paused = simulateWithPauses(trace, seed + 1000);
+    assert.equal(paused.changes, 0, `seed ${seed}: ${before.toFixed(1)} then ${after.toFixed(1)} ms at ${trace.hz} Hz`);
+    extraSlow += paused.slowShare - simulate(trace).slowShare;
+  }
+  // One match can go either way, because a pause shifts the moment of the next try. The average must not.
+  assert.ok(extraSlow / seeds < 0.03, `${((100 * extraSlow) / seeds).toFixed(1)}% more slow play`);
+});
 
 test('a busy CPU leaves the quality alone while frames arrive on time, on every display rate', () => {
   for (const hz of RATES) {
@@ -172,11 +239,53 @@ test('a busy CPU leaves the quality alone while frames arrive on time, on every 
   }
 });
 
-test('a busy CPU with slow frames lowers quality within five seconds, straight to level 2 when critical', () => {
-  const start = 20;
-  const run = simulate({ seconds: 40, gpu: (s) => (s < start ? 8 : 24), pressure: () => 'critical' });
-  assert.equal(run.steps[0][1], 2);
-  assert.ok(run.steps[0][0] - start <= 5, `reacted after ${run.steps[0][0] - start} s`);
+test('CPU pressure does not change what slow frames do: the smallest cut comes first', () => {
+  for (const gpu of [25, 32, 48]) {
+    const [calm, busy] = (['nominal', 'critical'] as const).map((state) =>
+      simulate({ seconds: 300, gpu: () => gpu, pressure: () => state })
+    );
+    assert.deepEqual(busy.steps, calm.steps);
+  }
+  assert.equal(simulate({ seconds: 20, gpu: () => 25, pressure: () => 'critical' }).steps[0][1], 1);
+});
+
+test('at 45 to 54 frames a second the picture stays at full quality, on every display rate', () => {
+  for (const hz of RATES) {
+    for (const gpu of [18.6, 20, 22]) {
+      const run = simulate({ seconds: 300, hz, gpu: () => gpu });
+      assert.deepEqual(run.steps, [], `${gpu} ms at ${hz} Hz`);
+    }
+  }
+});
+
+test('level 1 is kept when it lifts the game over 42 frames a second, almost without tries', () => {
+  for (const hz of [60, 75, 90, 120, 144]) {
+    for (const gpu of [26, 28]) {
+      // The first seconds show how quick the display is, as the lobby does.
+      const run = simulate({ seconds: 900, hz, gpu: (s) => (s < 3 ? 5 : gpu) });
+      assert.ok(
+        run.steps.every(([, level]) => level <= 1),
+        JSON.stringify(run.steps)
+      );
+      assert.ok(run.steps.length <= 5, `${gpu} ms at ${hz} Hz: ${JSON.stringify(run.steps)}`);
+      assert.equal(run.state.level, 1);
+    }
+  }
+});
+
+test('a browser that rounds its clock gets the same quality as one that does not', () => {
+  for (const hz of [60, 120, 144]) {
+    for (const [clockMs, limit] of [
+      [1, 0],
+      [1000 / 60, 0],
+      [100, 0],
+    ]) {
+      const fast = simulate({ seconds: 60, hz, clockMs });
+      assert.equal(fast.steps.length, limit, `${clockMs} ms clock at ${hz} Hz: ${JSON.stringify(fast.steps)}`);
+      const slow = simulate({ seconds: 40, hz, clockMs, gpu: () => 32 });
+      assert.equal(slow.levelAt(16), 2, `${clockMs} ms clock at ${hz} Hz: ${JSON.stringify(slow.steps)}`);
+    }
+  }
 });
 
 test('a real slowdown is answered as fast as before', () => {
@@ -194,16 +303,13 @@ test('a real slowdown is answered as fast as before', () => {
 test('a GPU that is too slow for level 1 settles at level 2 and retries level 1 ever more rarely', () => {
   for (const strictVsync of [false, true]) {
     for (const hz of strictVsync ? [60, 120] : [60, 90, 120, 144]) {
-      const run = simulate({ seconds: 900, hz, gpu: () => 32, strictVsync });
+      const run = simulate({ seconds: 2400, hz, gpu: () => 32, strictVsync });
       const tries = run.steps.filter(([, level]) => level === 1).map(([t]) => t);
       const gaps = tries.slice(2).map((t, i) => t - tries[i + 1]);
-      assert.ok(run.slowShare < 0.05, `${hz} Hz: slow ${run.slowShare}`);
+      assert.ok(run.slowShare < 0.02, `${hz} Hz: slow ${run.slowShare}`);
       assert.ok(run.steps.every(([t, level]) => t < 5 || level > 0));
       assert.ok(gaps[0] > 25 && gaps[1] > 75, `gaps ${gaps}`);
-      assert.ok(
-        gaps.slice(2).every((gap) => gap > 175 && gap < 200),
-        `bounded: ${gaps}`
-      );
+      assert.ok(gaps[2] > 240 && gaps.slice(3).every((gap) => gap > 595 && gap < 620), `bounded: ${gaps}`);
       assert.equal(run.state.level, 2);
       for (const [t, level] of run.steps) {
         if (level === 1 && t > 5) assert.equal(run.levelAt(t + 3), 2, `the failed try at ${t} s ends within 3 s`);
@@ -233,16 +339,10 @@ function withPlay(run: (play: (ms: number, seconds: number) => number, gov: Perf
   }
 }
 
-test('level 1 at 48 frames a second is still slow on a 60 Hz display when level 2 can hold 60', () => {
-  const run = simulate({ seconds: 300, gpu: () => 26.5 });
-  assert.ok(run.slowShare < 0.08, `slow ${run.slowShare}`);
-  assert.equal(run.levelAt(12), 2, JSON.stringify(run.steps));
-});
-
 test('a raised level that ends in an emergency also counts as a failed try', () => {
   withPlay((play) => {
     assert.equal(play(40, 4), 2);
-    assert.equal(play(16, 10), 1);
+    assert.equal(play(16, 11), 1);
     assert.equal(play(30, 3), 2);
     assert.equal(play(16, 27.15), 1);
     // Frames this slow raise the alarm before two paces are complete.
@@ -256,21 +356,44 @@ test('a raised level that ends in an emergency also counts as a failed try', () 
 test('the failed level is tried again at once after a resize, a setting or a new match', () => {
   withPlay((play, gov) => {
     assert.equal(play(40, 4), 2);
-    assert.equal(play(16, 10), 1);
+    assert.equal(play(16, 11), 1);
     assert.equal(play(30, 3), 2);
     assert.equal(play(16, 20), 2, 'waits longer than the usual nine seconds');
     gov.forgetTrials();
     assert.equal(gov.getReliefState().level, 2, 'forgetting does not change the picture by itself');
-    assert.equal(play(16, 10), 1);
+    assert.equal(play(16, 11), 1);
     assert.equal(play(16, 11), 0);
   });
 });
 
 test('quality returns soon after the scene gets light, and the display shows it was not needed', () => {
-  // At 120 Hz the working level is seen to get much faster, so the long wait is dropped.
+  // At 120 Hz the frames show that level 1 has become cheap, so the long wait is dropped.
   const run = simulate({ seconds: 200, hz: 120, gpu: (s) => (s < 140 ? 34 : 6) });
   assert.equal(run.levelAt(139), 2);
   assert.ok(run.steps.some(([t, level]) => level === 0 && t < 170));
+});
+
+test('a 30 Hz display is found out once, not again in every match', () => {
+  withPlay((play, gov) => {
+    let steps = 0;
+    gov.onChange(() => steps++);
+    assert.equal(play(33.3, 40), 0);
+    assert.equal(steps, 3);
+    gov.forgetTrials();
+    play(33.3, 300);
+    assert.equal(steps, 3);
+    // Quicker frames show that the display changed, so slow frames count again.
+    play(16.7, 5);
+    assert.equal(play(33.3, 6), 1);
+  });
+});
+
+test('stalls while the picture is reduced do not keep it reduced', () => {
+  for (const hz of [60, 120]) {
+    const stall = (sec: number, prev: number) => (Math.floor(sec / 6) !== Math.floor(prev / 6) ? 230 : 0);
+    const run = simulate({ seconds: 80, hz, gpu: (s) => (s < 8 ? 40 : 5), stall });
+    assert.equal(run.state.level, 0, `${hz} Hz ${JSON.stringify(run.steps)}`);
+  }
 });
 
 test('relief that does not speed up the frames is given back: 30 Hz displays, frame caps and a slow CPU', () => {
@@ -315,4 +438,57 @@ test('after a slow load full quality is back even if a frame stalls now and then
     assert.equal(run.steps[0][1], 2);
     assert.equal(run.levelAt(35), 0, `${hz} Hz ${JSON.stringify(run.steps)}`);
   }
+});
+
+test('300 random machines: those above 45 fps are never cut and none keeps switching', () => {
+  let seed = 4242;
+  const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
+  for (let i = 0; i < 300; i++) {
+    const base = 4 + 50 * random() ** 2;
+    const cpu = 2 + 20 * random() ** 2;
+    const swing = random() < 0.4 ? 0 : random();
+    const phase = 20 + 200 * random();
+    const wave = (sec: number) => (sec % phase < phase / 2 ? 0 : 1);
+    const trace: FrameTrace = {
+      seconds: 300,
+      hz: RATES[Math.floor(random() * RATES.length)],
+      strictVsync: random() < 0.25,
+      seed: i + 1,
+      gpu: (sec) => base * (1 + swing * wave(sec)),
+      cpu: (sec) => cpu * (1 + swing * wave(sec)),
+    };
+    const run = simulate(trace);
+    const what = `machine ${i}, ${JSON.stringify({ base, cpu, swing, phase, hz: trace.hz })}: ${JSON.stringify(run.steps)}`;
+    // The frame time the player sees at full quality when the scene is at its heaviest.
+    const period = 1000 / trace.hz!;
+    const work = Math.max(base, cpu) * (1 + swing) * 1.06;
+    const seen = trace.strictVsync ? Math.ceil(work / period) * period : Math.max(work, period);
+    if (seen < 22) assert.deepEqual(run.steps, [], what);
+    assert.ok(run.steps.length <= 20, what);
+  }
+});
+
+test('full quality is kept as soon as a lighter scene runs at 42 frames a second or more', () => {
+  for (const hz of [60, 120]) {
+    const run = simulate({ seconds: 240, hz, gpu: (sec) => (sec < 60 ? 29 : 21) });
+    assert.equal(run.levelAt(59), 1, `${hz} Hz: ${JSON.stringify(run.steps)}`);
+    assert.ok(run.steps.at(-1)![0] < 80 && run.steps.at(-1)![1] === 0, `${hz} Hz: ${JSON.stringify(run.steps)}`);
+  }
+});
+
+test('a very slow GPU stays at level 2 when that gives 28 frames a second, not at a quarter of the pixels', () => {
+  for (const gpu of [55, 60, 65]) {
+    const run = simulate({ seconds: 400, gpu: () => gpu });
+    assert.equal(run.levelAt(400), 2, `${gpu} ms: ${JSON.stringify(run.steps)}`);
+    assert.ok(run.steps.length <= 6, `${gpu} ms: ${JSON.stringify(run.steps)}`);
+  }
+});
+
+test('regular stalls do not make a level look slower than it is and start a switching loop', () => {
+  const every = (gapSec: number, ms: number) => (sec: number, prevSec: number) =>
+    Math.floor(sec / gapSec) !== Math.floor(prevSec / gapSec) ? ms : 0;
+  const busy = simulate({ seconds: 300, hz: 120, cpu: () => 31.2, gpu: () => 37.4, stall: every(5.1, 166) });
+  assert.ok(busy.steps.length <= 6, JSON.stringify(busy.steps));
+  const even = simulate({ seconds: 300, hz: 60, cpu: () => 31.5, gpu: () => 38.2, stall: every(3.7, 90) });
+  assert.ok(even.steps.length <= 12, JSON.stringify(even.steps));
 });

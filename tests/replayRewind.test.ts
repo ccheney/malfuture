@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import {
   PlaybackController,
   ReplayManager,
+  computeSimCheckpointHash,
   type PlaybackOptions,
   type ReplaySimLike,
 } from '../src/game/replayManager.js';
 import { MAX_PLAYBACK_KEYFRAMES, ReplayKeyframes } from '../src/game/replayKeyframes.js';
-import type { SimKeyframe } from '../src/game/sim/serialization.js';
+import { cloneSimGraph, type SimKeyframe } from '../src/game/sim/serialization.js';
+import { Simulation } from '../src/game/simulation.js';
+import { diffSimState } from './simStateCompare.js';
 
 /** Virtual milliseconds: every tick and every piece of a capture takes a known time. */
 const STEP_MS = 4;
@@ -95,18 +98,23 @@ test('going back 10 s during normal playback simulates less than 10 s again', as
 
 test('a seek gives the thread back when its time is up, also while it captures a keyframe', async () => {
   const { pb } = playback(6000);
+  const start = clock;
   let last = clock;
+  let longestAtFirst = 0;
   let longest = 0;
   await pb.seekToTickAsync(3000, pb.sim, {
     chunkSize: 120,
     maxChunkMs: 28,
     onProgress: () => {
+      if (clock - start < 500) longestAtFirst = Math.max(longestAtFirst, clock - last);
       longest = Math.max(longest, clock - last);
       last = clock;
     },
   });
   assert.equal(pb.currentTick, 3000);
-  assert.ok(longest <= 28 + STEP_MS, `${longest} ms without a break`);
+  assert.ok(longestAtFirst <= 28 + STEP_MS, `${longestAtFirst} ms without a break at the start`);
+  // A long seek spends less of its time on frames, but it still draws them.
+  assert.ok(longest >= 100 && longest <= 100 + STEP_MS, `${longest} ms without a break`);
 });
 
 test('a frame of playback spends only a little time on a keyframe', () => {
@@ -200,4 +208,200 @@ test('a seek goes to an earlier keyframe when one cannot be unpacked', async () 
   await pb.seekToTickAsync(1900, pb.sim, { maxChunkMs: 28 });
   assert.equal(sim.tick, 1900);
   assert.equal(count.steps, 700);
+});
+
+test('a worker that never answers does not hold up a seek for long', async () => {
+  class SilentWorker {
+    postMessage() {}
+    terminate() {}
+  }
+  const keyframes = new ReplayKeyframes(() => 0, 12);
+  keyframes.add(0, keyframeAt(0));
+  keyframes.add(600, keyframeAt(600));
+  await until(() => keyframes.get(600) === undefined);
+  vi.stubGlobal('Worker', SilentWorker);
+  const load = keyframes.load(600);
+  assert.deepEqual(await load, keyframeAt(600), 'the page unpacks it instead');
+  assert.deepEqual(sorted(keyframes), [0, 600]);
+});
+
+test('a browser that refuses to start a worker packs in the page', async () => {
+  vi.stubGlobal(
+    'Worker',
+    class {
+      constructor() {
+        throw new Error('refused');
+      }
+    }
+  );
+  const keyframes = new ReplayKeyframes(() => 0, 12);
+  keyframes.add(0, keyframeAt(0));
+  keyframes.add(600, keyframeAt(600));
+  await until(() => keyframes.get(600) === undefined);
+  assert.deepEqual(await keyframes.load(600), keyframeAt(600));
+});
+
+test('a damaged keyframe is dropped before it reaches the match', async () => {
+  // Without compression nothing but our own checksum can tell.
+  vi.stubGlobal('CompressionStream', undefined);
+  const keyframes = new ReplayKeyframes(() => 0, 12);
+  keyframes.add(0, keyframeAt(0));
+  keyframes.add(600, keyframeAt(600));
+  await until(() => keyframes.get(600) === undefined);
+  const entry = (keyframes as unknown as { byTick: Map<number, { packed: Uint8Array }> }).byTick.get(600)!;
+  entry.packed[entry.packed.length - 1] ^= 1;
+  assert.equal(await keyframes.load(600), undefined);
+  assert.deepEqual(sorted(keyframes), [0]);
+});
+
+/** Makes restoring any keyframe after tick 0 go wrong. */
+function breakRestores(sim: { tick: number; restoreKeyframe(kf: SimKeyframe): boolean }, wrong: () => void) {
+  const restore = sim.restoreKeyframe.bind(sim);
+  sim.restoreKeyframe = (kf) => {
+    restore(kf);
+    if (kf.tick > 0) wrong();
+    return true;
+  };
+}
+
+test('a seek re-simulates when a keyframe restores another match or none', async () => {
+  for (const wrong of ['differs', 'throws']) {
+    const { pb, sim, count } = playback(6000);
+    await pb.seekToTickAsync(3000, pb.sim, { maxChunkMs: 28 });
+    breakRestores(sim, () => {
+      sim.tick += 7;
+      if (wrong === 'throws') throw new Error('cannot restore');
+    });
+    count.steps = 0;
+    await pb.seekToTickAsync(1900, pb.sim, { maxChunkMs: 28 });
+    assert.equal(sim.tick, 1900, wrong);
+    assert.equal(count.steps, 1900, wrong);
+    pb.seekToTick(1300);
+    assert.equal(sim.tick, 1300, wrong);
+    pb.dispose();
+  }
+});
+
+/** A match whose hash depends on `credits`, with the checkpoints of a clean run. */
+function checkedPlayback(options: Partial<PlaybackOptions> = {}, lie: (tick: number) => boolean = () => false) {
+  const teams = [{ id: 0, credits: 100 }];
+  const made = playback(6000);
+  Object.assign(made.sim, { teams });
+  const checkpoints = [];
+  for (let tick = 600; tick <= 6000; tick += 600) {
+    made.sim.tick = tick;
+    const hash = lie(tick) ? 'deadbeef' : computeSimCheckpointHash(made.sim as unknown as ReplaySimLike);
+    checkpoints.push({ tick, hash });
+  }
+  made.sim.tick = 0;
+  const pb = new PlaybackController(
+    { ...made.pb.replay, checkpoints },
+    { sim: made.sim as unknown as ReplaySimLike, ...options }
+  );
+  return { ...made, pb, teams };
+}
+
+test('a match that a keyframe changed is played again from the start, without a warning', async () => {
+  const mismatches: number[] = [];
+  const { pb, sim, teams, count } = checkedPlayback({ onCheckpointMismatch: (i) => mismatches.push(i.tick) });
+  await pb.seekToTickAsync(4000, pb.sim, { maxChunkMs: 28 });
+  await pb.seekToTickAsync(1900, pb.sim, { maxChunkMs: 28 });
+  // Something the checks at the restore could not see changes the match later on.
+  teams[0].credits = 90;
+  const step = sim.restoreKeyframe.bind(sim);
+  sim.restoreKeyframe = (kf) => {
+    if (kf.tick === 0) teams[0].credits = 100;
+    return step(kf);
+  };
+  for (const tick of [...pb._keyframes.keys()]) if (tick > 1900) pb._keyframes.delete(tick);
+  count.steps = 0;
+  await pb.seekToTickAsync(3000, pb.sim, { maxChunkMs: 28 });
+  assert.equal(sim.tick, 3000);
+  assert.equal(teams[0].credits, 100);
+  assert.equal(count.steps, 2400 - 1900 + 3000);
+  assert.deepEqual(mismatches, []);
+  assert.deepEqual(sorted(pb._keyframes), [0], 'keyframes are not trusted any more');
+
+  // The same during playback: the page is asked to seek, and playback stands still until it does.
+  const asked: number[] = [];
+  const playing = checkedPlayback({ autoPlay: true, onReplayAgain: (tick) => asked.push(tick) });
+  await playing.pb.seekToTickAsync(3000, playing.pb.sim, { maxChunkMs: 28 });
+  await playing.pb.seekToTickAsync(1700, playing.pb.sim, { maxChunkMs: 28 });
+  playing.teams[0].credits = 90;
+  while (asked.length === 0) playing.pb.update(1 / 60);
+  assert.deepEqual(asked, [1800]);
+  assert.equal(playing.pb.currentTick, 1800);
+});
+
+test('a match that never fitted its recording warns once and keeps its keyframes', async () => {
+  const mismatches: number[] = [];
+  const { pb, sim, count } = checkedPlayback(
+    { onCheckpointMismatch: (i) => mismatches.push(i.tick) },
+    (tick) => tick >= 3600
+  );
+  await pb.seekToTickAsync(2500, pb.sim, { maxChunkMs: 28 });
+  await pb.seekToTickAsync(2000, pb.sim, { maxChunkMs: 28 });
+  // First seen after a keyframe, so playback makes sure by starting over.
+  await pb.seekToTickAsync(5000, pb.sim, { maxChunkMs: 28 });
+  assert.equal(sim.tick, 5000);
+  assert.deepEqual(mismatches, [3600]);
+  assert.equal(pb.diverged, true);
+  assert.ok(pb._keyframes.has(4800));
+  // Passing it again needs no second look, also from a keyframe before it.
+  for (const from of [0, 3000]) {
+    await pb.seekToTickAsync(3000, pb.sim, { maxChunkMs: 28 });
+    assert.equal(pb.diverged, false);
+    assert.equal(pb._fromKeyframe, from > 0);
+    for (const tick of [...pb._keyframes.keys()]) if (tick > 3000) pb._keyframes.delete(tick);
+    count.steps = 0;
+    await pb.seekToTickAsync(4000, pb.sim, { maxChunkMs: 28 });
+    assert.equal(count.steps, 1000);
+  }
+  assert.deepEqual(mismatches, [3600, 3600, 3600]);
+  assert.ok(pb._keyframes.size > 1);
+});
+
+test('random seeks land on the same match as playing without a break', async () => {
+  const TICKS = 1300;
+  let state = 77;
+  const random = (n: number) => (state = (Math.imul(state, 48271) >>> 0) % 0x7fffffff) % n;
+  const match = (): Simulation & ReplaySimLike =>
+    new Simulation({
+      mapId: 'triad_foundry',
+      seed: 77,
+      enableAI: true,
+      localTeam: -1,
+      slots: [{ faction: 'ironbloom' }, { faction: 'chitin' }, { faction: 'helix' }],
+    }) as unknown as Simulation & ReplaySimLike;
+  const played = match();
+  const recorder = new ReplayManager();
+  recorder.startRecording({ mapId: 'triad_foundry', seed: 77, teams: played.teams.map(({ id }) => ({ id })) });
+  const hashes = [computeSimCheckpointHash(played)];
+  const states = new Map<number, Simulation>();
+  for (let tick = 1; tick <= TICKS; tick++) {
+    played.step(1 / 20);
+    hashes.push(computeSimCheckpointHash(played));
+    if (tick % 600 === 0) recorder.recordCheckpoint(tick, hashes[tick]);
+    if (tick === 390 || tick === 1111) states.set(tick, cloneSimGraph(played));
+  }
+  const sim = match();
+  const onCheckpointMismatch = vi.fn();
+  const onReplayAgain = vi.fn();
+  const pb = new PlaybackController(recorder.stopRecording(TICKS), {
+    sim,
+    onCheckpointMismatch,
+    onReplayAgain,
+  });
+  const marks = [...states.keys()];
+  for (let i = 0; i < 16; i++) {
+    const target = i % 2 ? marks[random(marks.length)] : random(TICKS + 1);
+    const how = random(4);
+    if (how === 0) pb.seekToTick(target);
+    else await pb.seekToTickAsync(target, undefined, { maxChunkMs: how * 14 });
+    assert.equal(sim.tick, target);
+    assert.equal(computeSimCheckpointHash(sim), hashes[target], `tick ${target}`);
+    if (states.has(target)) assert.deepEqual(diffSimState(states.get(target)!, sim, 5), [], `tick ${target}`);
+  }
+  assert.equal(onCheckpointMismatch.mock.calls.length + onReplayAgain.mock.calls.length, 0);
+  pb.dispose();
 });
