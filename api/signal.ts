@@ -16,8 +16,7 @@
 
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { createUpstashClient, handleOptionsPreflight, readStreamBuffer } from './_http.js';
-import { resolveUpstashEnv } from './_replayStore.js';
+import { createUpstashClient, handleOptionsPreflight, readStreamBuffer, resolveUpstashEnv } from './_http.js';
 
 const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const ROOM_CODE_RE = new RegExp(`^MALF-[${ROOM_ALPHABET}]{4}$`);
