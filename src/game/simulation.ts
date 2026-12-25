@@ -1184,6 +1184,7 @@ export interface SimPathfinder {
   findPathWorld: FindPathWorldFn;
   _gridVersion?: number;
   invalidateReachabilityCache?: () => void;
+  forgetSearches?: () => void;
   [key: string]: unknown;
 }
 

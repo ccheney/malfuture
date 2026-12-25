@@ -844,6 +844,8 @@ export const serializationMethods = {
       if (!(k in next)) delete self[k];
     }
     Object.assign(self, next);
+    // The map changed under the pathfinder. Its grid version belongs to the match, so keep that.
+    this.pathfinder.forgetSearches?.();
     importFogMemory(this, cloneSimGraph(kf.fogMemory));
     if (kf.campaign) {
       applySimCampaignState(this as unknown as CampaignCheckpointSimLike, kf.campaign);
