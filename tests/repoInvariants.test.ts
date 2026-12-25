@@ -305,7 +305,8 @@ test('campaign media ship exactly when players can open the campaign, and no oth
     .filter((entry) => entry.isFile())
     .map((entry) => join(entry.parentPath, entry.name));
   const inCampaignFolder = (file: string) => relative(assetsDir, file).split(sep).slice(0, -1).includes('campaign');
-  const campaign = files.filter(inCampaignFolder);
+  // Notes on where the media came from never ship.
+  const campaign = files.filter((file) => inCampaignFolder(file) && !file.endsWith('provenance.json'));
   for (const folder of [
     'campaign/broadcasts',
     'campaign/gallery',
@@ -449,4 +450,98 @@ test('net snapshot building row-length contract (28 standard / 32 launchpad), re
   const netCommandsSrc = readFileSync(join(ROOT, 'src/game/sim/netCommands.ts'), 'utf8');
   const missingHandlers = SUPPORTED_COMMAND_LIST.filter((cmd) => !netCommandsSrc.includes(`case '${cmd}':`));
   assert.deepEqual(missingHandlers, [], `SUPPORTED_COMMAND_LIST commands missing handlers in netCommands.ts`);
+});
+
+test('sounds, pictures and video in assets/ carry no provenance or descriptive metadata', async () => {
+  const toolPath = '../tools/strip-asset-metadata.mjs';
+  const { stripMetadata } = (await import(toolPath)) as { stripMetadata(bytes: Buffer, name: string): Buffer };
+
+  const chunk = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.writeUInt32BE(data.length);
+    head.write(type, 4, 'latin1');
+    return Buffer.concat([head, data, Buffer.alloc(4)]);
+  };
+  const riff = (type: string, data: Buffer) => {
+    const head = Buffer.alloc(8);
+    head.write(type, 0, 'latin1');
+    head.writeUInt32LE(data.length, 4);
+    return Buffer.concat([head, data, Buffer.alloc(data.length & 1)]);
+  };
+  const webp = (...chunks: Buffer[]) => riff('RIFF', Buffer.concat([Buffer.from('WEBP'), ...chunks]));
+  const segment = (marker: number, data: Buffer) =>
+    Buffer.concat([Buffer.from([0xff, marker, 0, data.length + 2]), data]);
+  // EXIF with one entry, the picture's orientation: 1 is upright, 6 is turned on its side.
+  const exif = (orientation: number) =>
+    Buffer.from([0x4d, 0x4d, 0, 42, 0, 0, 0, 8, 0, 1, 1, 0x12, 0, 3, 0, 0, 0, 1, 0, orientation, 0, 0, 0, 0, 0, 0]);
+  const c2pa = Buffer.from('jumdc2pa');
+
+  const frames = Buffer.concat([Buffer.from([0xff, 0xfb, 0x90, 0x64]), Buffer.from('Info'), Buffer.alloc(200, 0x55)]);
+  const id3 = Buffer.concat([Buffer.from([0x49, 0x44, 0x33, 4, 0, 0, 0, 0, 1, 2]), Buffer.alloc(130, 0x41)]);
+  const id3v1 = Buffer.concat([Buffer.from('TAG'), Buffer.alloc(125)]);
+  const signature = Buffer.from('\x89PNG\r\n\x1a\n', 'latin1');
+  const pixels = [chunk('IHDR', Buffer.alloc(13)), chunk('iCCP', c2pa), chunk('acTL', Buffer.alloc(8))];
+  const soi = Buffer.from([0xff, 0xd8]);
+  const icc = segment(0xe2, Buffer.from('ICC_PROFILE'));
+  const scan = Buffer.from([0xff, 0xda, 0, 2, 0xff, 0xfe, 0, 4, 1, 2, 0xff, 0xd9]);
+  const jpegExif = (orientation: number) => segment(0xe1, Buffer.concat([Buffer.from('Exif\0\0'), exif(orientation)]));
+  const picture = riff('VP8 ', Buffer.alloc(5));
+  const profile = riff('ICCP', Buffer.alloc(3));
+  const vp8x = (flags: number) => riff('VP8X', Buffer.from([flags, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+
+  const cases: [name: string, tagged: Buffer, clean: Buffer][] = [
+    ['a.mp3', Buffer.concat([id3, id3, frames, id3v1]), frames],
+    [
+      'a.png',
+      Buffer.concat([signature, ...pixels, chunk('caBX', c2pa), chunk('tEXt', c2pa), chunk('eXIf', exif(1))]),
+      Buffer.concat([signature, ...pixels]),
+    ],
+    [
+      'a.jpg',
+      Buffer.concat([soi, jpegExif(1), icc, segment(0xeb, c2pa), segment(0xfe, c2pa), scan]),
+      Buffer.concat([soi, icc, scan]),
+    ],
+    [
+      'a.webp',
+      webp(vp8x(0x2c), profile, picture, riff('EXIF', exif(1)), riff('XMP ', c2pa)),
+      webp(vp8x(0x20), profile, picture),
+    ],
+  ];
+  const turned: [name: string, bytes: Buffer][] = [
+    ['turned.png', Buffer.concat([signature, ...pixels, chunk('eXIf', exif(6))])],
+    ['turned.jpg', Buffer.concat([soi, jpegExif(6), scan])],
+    ['turned.webp', webp(vp8x(0x08), picture, riff('EXIF', exif(6)))],
+  ];
+  for (const [name, tagged, clean] of cases) assert.deepEqual(stripMetadata(tagged, name), clean, name);
+  for (const [name, bytes] of turned) assert.deepEqual(stripMetadata(bytes, name), bytes, name);
+
+  const dirty = walkFiles(join(ROOT, 'assets')).filter((file) => {
+    const bytes = readFileSync(file);
+    // The tool does not edit video, fonts or SVG, so for those only look for a C2PA record or, in video, the encoder's name.
+    return (
+      stripMetadata(bytes, file).length !== bytes.length ||
+      bytes.includes(c2pa) ||
+      (extname(file) === '.mp4' && /Lavf|Lavc|x264 - core/.test(bytes.toString('latin1')))
+    );
+  });
+  assert.deepEqual(
+    dirty.map((file) => relative(ROOT, file)),
+    [],
+    'Run node tools/strip-asset-metadata.mjs on these files (its header covers video)'
+  );
+});
+
+test('builds copy only media and font licences from assets/, never production records', () => {
+  const assetsDir = join(ROOT, 'assets');
+  const files = walkFiles(assetsDir);
+  assert.ok(files.some((file) => file.endsWith('provenance.json')));
+  for (const desktop of [false, true]) {
+    const extra = files.filter(
+      (file) =>
+        shouldCopyStaticAsset(file, assetsDir, null, desktop, true) &&
+        !/\.(?:mp3|mp4|webp|png|jpg|svg)$/.test(file) &&
+        !file.includes(`${sep}fonts${sep}OFL-`)
+    );
+    assert.deepEqual(extra, [], desktop ? 'desktop' : 'web');
+  }
 });
