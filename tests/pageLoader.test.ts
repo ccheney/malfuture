@@ -6,6 +6,7 @@ import { keepTrying, pageLoaderScript } from '../src/engine/pageLoader.js';
 import { earlyWorkerScript } from '../src/engine/workAhead.js';
 import { localizeHtmlDocument } from '../src/i18n/buildHtml.js';
 import { SUPPORTED_LOCALES, type MessageCatalog } from '../src/i18n/types.js';
+import { phoneCardScript } from '../src/ui/phoneCard.js';
 import { loadPagePatiently } from '../vite.config.js';
 
 const DEP = './assets/map-a1.js';
@@ -16,6 +17,8 @@ const FILES = { scripts: [DEP, MAIN], style: STYLE, buildId: 'old' };
 interface Tag {
   tag: string;
   src?: string;
+  rel?: string;
+  href?: string;
   textContent?: string;
   onload?: () => void;
   onerror?: () => void;
@@ -24,7 +27,12 @@ interface Tag {
 }
 
 /** A page that runs the loader's own script. `fails` says how often each address still fails to arrive. */
-function openPage(fails: Record<string, number> = {}, state: unknown = null, silent = false) {
+function openPage(
+  fails: Record<string, number> = {},
+  state: unknown = null,
+  silent = false,
+  gamePromise = Promise.resolve()
+) {
   const heard: Record<string, ((event: unknown) => void)[]> = {};
   const parts = {
     'boot-reconnect': { hidden: true },
@@ -53,7 +61,10 @@ function openPage(fails: Record<string, number> = {}, state: unknown = null, sil
       page.readyState = 'interactive';
       page.say('DOMContentLoaded');
     },
-    window: {} as { pageLoader?: { started: boolean; lineBack: () => Promise<void> } },
+    window: { phoneCard: { wanted: gamePromise } } as {
+      phoneCard: unknown;
+      pageLoader?: { started: boolean; lineBack: () => Promise<void> };
+    },
   };
   const element = (tag: string): Tag => ({
     tag,
@@ -78,13 +89,16 @@ function openPage(fails: Record<string, number> = {}, state: unknown = null, sil
     getElementsByTagName: () => page.head,
     createElement: element,
     querySelector: (selector: string) =>
-      selector.includes('noscript') ? page.whole || null : (page.head.find(({ tag }) => tag === 'link') ?? null),
+      selector.includes('noscript')
+        ? page.whole || null
+        : (page.head.find(({ tag, rel }) => tag === 'link' && !rel) ?? null),
     addEventListener: (type: string, hear: (event: unknown) => void) => (heard[type] ??= []).push(hear),
     head: {
       append(tag: Tag) {
         page.head.push(tag);
         if (tag.tag === 'script') arrive(tag.src!, (ok) => (ok ? tag.onload : tag.onerror)?.());
-        if (tag.tag === 'link') arrive(STYLE, (ok) => page.say(ok ? 'load' : 'error', tag));
+        if (tag.tag === 'link' && tag.rel !== 'modulepreload')
+          arrive(STYLE, (ok) => page.say(ok ? 'load' : 'error', tag));
       },
     },
   };
@@ -116,13 +130,30 @@ afterEach(() => {
 test('page loader: on a good line each file is asked for once, and the main script waits for all it needs', async () => {
   const page = openPage();
   await vi.advanceTimersByTimeAsync(100);
-  assert.deepEqual(page.asked, [DEP, STYLE], 'the page is not read to its end yet');
+  assert.deepEqual(page.asked, [STYLE, DEP], 'the page is not read to its end yet');
   page.parsed();
   await vi.advanceTimersByTimeAsync(100);
-  assert.deepEqual(page.asked, [DEP, STYLE, MAIN]);
+  assert.deepEqual(page.asked, [STYLE, DEP, MAIN]);
   assert.equal(page.window.pageLoader?.started, true);
   assert.equal(page.versions, 0);
   assert.equal(page.message(), false);
+});
+
+test('page loader: a visitor who gets the phone card downloads nothing of the game until they want it', async () => {
+  let want = () => {};
+  const page = openPage({}, null, false, new Promise<void>((resolve) => (want = resolve)));
+  page.parsed();
+  await vi.advanceTimersByTimeAsync(60_000);
+  assert.deepEqual(page.asked, [STYLE]);
+  assert.equal(page.versions, 0);
+  assert.ok(!page.head.some(({ rel }) => rel === 'modulepreload'));
+  want();
+  await vi.advanceTimersByTimeAsync(100);
+  assert.deepEqual(page.asked, [STYLE, DEP, MAIN]);
+  assert.deepEqual(
+    page.head.filter(({ rel }) => rel === 'modulepreload').map(({ href }) => href),
+    [DEP, MAIN]
+  );
 });
 
 test('page loader: after a lost connection it says so, asks again at the same addresses, and starts the game once', async () => {
@@ -172,7 +203,7 @@ test('page loader: a main script or an import that fails is asked for until it a
   assert.ok(!begun.includes(true), 'a worker lost together with the main script has to be started again');
   await vi.advanceTimersByTimeAsync(60_000);
   assert.equal(page.window.pageLoader!.started, true);
-  assert.deepEqual(page.asked, [DEP, STYLE, DEP, DEP, DEP, MAIN, MAIN, MAIN]);
+  assert.deepEqual(page.asked, [STYLE, DEP, DEP, DEP, DEP, MAIN, MAIN, MAIN]);
   assert.equal(page.head.filter(({ src }) => src === MAIN).length, 1);
 });
 
@@ -282,7 +313,7 @@ test('later parts: every script and language file the game loads later is asked 
       assert.match(source.slice(index, index + line.length), /keepTrying\(\(\) => import\(/, `${file}: ${line}`);
     }
   }
-  assert.equal(found, 3);
+  assert.equal(found, 4);
   const languages = sources['../src/i18n/index.ts'];
   assert.match(languages, /keepTrying\(loader\)/);
   assert.match(languages, /keepTrying\(localeJsonLoaders\[k\]\)/);
@@ -292,6 +323,7 @@ test('later parts: every script and language file the game loads later is asked 
 test('built page: the loader comes before the files it looks after, and lists each after what it imports', () => {
   const { handler } = loadPagePatiently('b7').transformIndexHtml;
   const html =
+    '<link rel="modulepreload" crossorigin href="./assets/map-a1.js">' +
     '<script type="module" crossorigin src="./assets/index-b2.js"></script>\n' +
     '<link rel="stylesheet" crossorigin href="./assets/index-c3.css">';
   const bundle = {
@@ -302,9 +334,9 @@ test('built page: the loader comes before the files it looks after, and lists ea
   const built = handler(html, { bundle });
   assert.ok(built.indexOf('<script>') < built.indexOf('<link'));
   assert.doesNotMatch(built, /<script type="module"/);
-  assert.match(built, /<link rel="modulepreload" crossorigin href="\.\/assets\/index-b2\.js">/);
+  assert.doesNotMatch(built, /modulepreload" cross/, 'a phone would download it');
   const files = { scripts: ['./assets/base-d4.js', DEP, MAIN], style: STYLE, buildId: 'b7' };
-  assert.ok(built.includes(`<script>${pageLoaderScript(files)}</script>`));
+  assert.ok(built.includes(`<script>${phoneCardScript()};${pageLoaderScript(files)}</script>`));
   assert.match(localizeHtmlDocument(built, 'de', {}, { rootRelativeAssets: true }), /"\/assets\/index-b2\.js"\]/);
   assert.equal(handler(html, {}), html, 'the dev server serves the main script itself');
   assert.throws(() => handler('', { bundle }), /no main script/);

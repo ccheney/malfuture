@@ -7,6 +7,7 @@ import { earlyWorkerScript } from './src/engine/workAhead.js';
 import { localizeHtmlDocument, localizeManifest } from './src/i18n/buildHtml.js';
 import { SUPPORTED_LOCALES, type MessageCatalog, type SupportedLocale } from './src/i18n/types.js';
 import { CAMPAIGN_ENABLED } from './src/ui/campaignAvailability.js';
+import { phoneCardScript } from './src/ui/phoneCard.js';
 
 /** Folders whose `.png` files are source art: only the WebP derivatives beside them ship. */
 const PNG_SOURCE_DIRS = ['portraits', 'lobby-bg'];
@@ -225,7 +226,10 @@ export function shareCodeWithWorkers() {
   };
 }
 
-/** Has the built page fetch the main script through a loader that asks again for whatever does not arrive. */
+/**
+ * Has the built page fetch the main script through a loader that asks again for whatever does not arrive, and
+ * fetches nothing of the game for a visitor who only gets the phone card.
+ */
 export function loadPagePatiently(buildId: string) {
   return {
     name: 'load-page-patiently',
@@ -244,8 +248,9 @@ export function loadPagePatiently(buildId: string) {
         add(main[1]);
         const loader = pageLoaderScript({ scripts: [...scripts], style: style[1], buildId });
         // The loader comes before the first file it has to look after.
-        const tags = `<script>${loader}</script>\n  <link rel="modulepreload" crossorigin href="./${main[1]}">`;
-        return html.replace(main[0], () => tags);
+        return html
+          .replace(/\s*<link rel="modulepreload"[^>]*>/g, '')
+          .replace(main[0], () => `<script>${phoneCardScript()};${loader}</script>`);
       },
     },
   };
@@ -266,7 +271,7 @@ export function startWorkersEarly() {
           if (!built) throw new Error(`The build has no ${name} for the page to start`);
           return [name, `./${built}`];
         });
-        const children = earlyWorkerScript(Object.fromEntries(addresses));
+        const children = `phoneCard.wanted.then(()=>{${earlyWorkerScript(Object.fromEntries(addresses))}})`;
         // After the stylesheets, which the first picture waits for.
         return [{ tag: 'script', children, injectTo: 'head' as const }];
       },

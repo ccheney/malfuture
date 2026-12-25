@@ -79,7 +79,7 @@
   </script>
 
   <link rel="stylesheet" href="./styles/loading.css">
-  <link rel="preload" as="image" href="./assets/loading-bg.jpg" fetchpriority="high">
+  <link rel="preload" as="image" href="./assets/loading-bg.jpg" media="not ((max-width: 960px), (pointer: coarse) and (max-height: 540px))" fetchpriority="high">
   <link rel="stylesheet" href="./styles/hud.css">
   <link rel="stylesheet" href="./styles/expansion.css">
   <link rel="stylesheet" href="./styles/hudV2.css">
@@ -89,7 +89,7 @@
   <section id="mobile-gate" class="mobile-gate" aria-labelledby="mobile-gate-title" aria-hidden="true">
     <div class="comic-panel mobile-gate-card">
       <div class="mobile-gate-hero">
-        <img class="mobile-gate-art" src="./assets/og-image.png" alt="MALFUTURE cyberpunk megacity battle artwork" data-i18n-alt="html.mobile.heroAlt" width="1200" height="630" loading="lazy" decoding="async">
+        <img class="mobile-gate-art" src="./assets/phone-card/phone-card-1200.webp" srcset="./assets/phone-card/phone-card-480.webp 480w, ./assets/phone-card/phone-card-800.webp 800w, ./assets/phone-card/phone-card-1200.webp 1200w" sizes="(max-width: 492px) calc(100vw - 34px), 458px" alt="MALFUTURE cyberpunk megacity battle artwork" data-i18n-alt="html.mobile.heroAlt" width="1200" height="630" loading="lazy" decoding="async">
         <div class="mobile-gate-scrim" aria-hidden="true"></div>
       </div>
       <div class="mobile-gate-body">
@@ -115,7 +115,7 @@
   <!-- Animated Boot Loading Screen -->
   <section id="boot-splash" class="boot-splash" role="region" aria-label="Loading MALFUTURE: Neon Monolith" data-i18n-aria="html.splash.regionAria">
     <div class="boot-bg-wrap" aria-hidden="true">
-      <img class="boot-bg-img" src="./assets/loading-bg.jpg" alt="" decoding="async" fetchpriority="high">
+      <img class="boot-bg-img" src="./assets/loading-bg.jpg" alt="" decoding="async" loading="lazy" fetchpriority="high">
     </div>
     <div class="boot-vignette" aria-hidden="true"></div>
     <div class="boot-scanlines" aria-hidden="true"></div>
