@@ -16,6 +16,7 @@ import {
 } from './engine/render/programsAndBuffers.js';
 import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
 import { keepTrying } from './engine/pageLoader.js';
+import { readRendererName } from './engine/graphicsChip.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { FrameHold, wakeOnEvents } from './engine/frameHold.js';
 import { WakeLockManager } from './engine/wakeLock.js';
@@ -5470,6 +5471,7 @@ async function main(): Promise<void> {
     },
   });
   dialogsRef = dialogs;
+  dialogs.rendererName = () => readRendererName(gl);
 
   // Wire NetSession lifecycle & sync events
   matchmaker.onStateChange = () => {

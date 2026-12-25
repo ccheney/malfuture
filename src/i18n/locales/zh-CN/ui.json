@@ -677,6 +677,7 @@
   "html.settings.hdr": "真 HDR 与 P3 广色域",
   "html.settings.liveSignage": "动态赛博霓虹招牌",
   "html.settings.perfGovernor": "帧率自动调优器",
+  "html.settings.graphicsChip": "图形芯片",
   "html.settings.dayNight": "昼夜循环",
   "html.settings.weather": "动态天气",
   "html.settings.keybindsAria": "自定义键位",
