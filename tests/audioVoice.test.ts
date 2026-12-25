@@ -4091,7 +4091,14 @@ test('i18n voices: setLocale updates cache keys and follows 3-step URL fallback 
     let decodeSeq = 0;
     ei.ctx = {
       decodeAudioData: async () =>
-        ({ duration: ++decodeSeq, numberOfChannels: 1, length: 128, sampleRate: 48000 }) as unknown as MockAudioBuffer,
+        ({
+          duration: ++decodeSeq,
+          numberOfChannels: 1,
+          length: 128,
+          sampleRate: 48000,
+          getChannelData: () => new Float32Array(128),
+        }) as unknown as MockAudioBuffer,
+      createBuffer: () => ({ getChannelData: () => new Float32Array(128) }),
     } as unknown as MockAudioContextLike;
     const preloadCalls: Array<[string | undefined, SupportedLocale | undefined]> = [];
     engine.preloadVoices = (fac?: string, loc?: SupportedLocale) => {
