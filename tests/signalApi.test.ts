@@ -833,6 +833,52 @@ test('A guest that the host keeps refusing gives up instead of reconnecting for 
   }
 });
 
+test('A guest whose host restarted leaves the old link behind, and gives up when the new host refuses it', async () => {
+  for (const refuses of [false, true]) {
+    const m = await startMatch(1);
+    const next = m.makeRoom();
+    try {
+      const [guest] = m.guests;
+      const events: string[] = [];
+      guest.onPeerJoined = () => events.push('joined');
+      guest.onPeerLeft = () => events.push('gave up');
+      const guestRoom = guest as unknown as { _removePeer: (id: string, reason: string) => void };
+      const nextRoom = next as unknown as { _removePeer: (id: string, reason: string) => void };
+      const oldHostId = m.host.localPeerId;
+      // The host's page dies: no goodbye gets through, and it opens the same room again.
+      setPathDead(m.paths[0], true);
+      m.host.close();
+      await next.hostRoom('Host', { roomCode: m.roomCode });
+      next.onPeerJoined = (peer) => {
+        // The session answers a guest it lets in, and the first refusals of a slow link get lost.
+        if (!refuses) next.send(peer.peerId, { t: 'lobby_state' });
+        else
+          setTimeout(() => {
+            nextRoom._removePeer(peer.peerId, 'match_in_progress');
+            guestRoom._removePeer(next.localPeerId, 'channel_error');
+          }, 500);
+      };
+      await m.run(16_000);
+      assert.deepEqual(
+        guest.getPeers().map((p) => p.peerId),
+        [oldHostId],
+        'the old connection stays until the browser gives up on it'
+      );
+      guestRoom._removePeer(oldHostId, 'pc_failed');
+      await m.run(40_000);
+      assert.deepEqual(events, refuses ? ['joined', 'gave up'] : ['joined']);
+      assert.deepEqual(
+        guest.getPeers().map((p) => p.peerId),
+        refuses ? [] : [next.localPeerId]
+      );
+      assert.equal(guest.isReconnecting(), false);
+    } finally {
+      next.close();
+      m.end();
+    }
+  }
+});
+
 test('The host polls slowly while every seat of this match is healthy, and fast for a minute after a loss', async () => {
   const m = await startMatch(1, { pingIntervalMs: 5000 });
   const pollsIn = async (ms: number) => {

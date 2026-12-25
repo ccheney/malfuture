@@ -3176,6 +3176,11 @@ export class P2PRoom {
     const hostPeerId = typeof res?.hostPeerId === 'string' ? res.hostPeerId : '';
     const ansSdp = ansObj?.sdp ? `${ansObj.sdp.trim().replace(/\r?\n/g, '\r\n')}\r\n` : '';
     if (res?.ok && ansSdp && hostPeerId) {
+      if (this._replacing && !this._peers.has(hostPeerId)) {
+        // Another host has the room now, so there is no link to go on with. Rejoin once the old one fails.
+        this._cancelReplacement();
+        return;
+      }
       this._signalGuestOffer = null;
       this.hostPeerId = hostPeerId;
       const nowMs = Date.now();
@@ -3189,7 +3194,7 @@ export class P2PRoom {
         handshakeStartedAt: nowMs,
         localSdp: pending.pc.localDescription?.sdp || '',
         remoteSdp: ansSdp,
-        replaces: this._replacing && this._peers.has(hostPeerId),
+        replaces: this._replacing,
       });
       this._attachDataChannel(peer, pending.dc);
       try {
