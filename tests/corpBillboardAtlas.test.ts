@@ -1,4 +1,4 @@
-import { test } from 'vite-plus/test';
+import { test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -22,6 +22,7 @@ import {
   SignagePass,
   collectVisibleSignageQuads,
 } from '../src/engine/render/signagePass.js';
+import { ComicRenderer } from '../src/engine/renderer.js';
 import { createProxySignageGl, createSignageDomHost, createSignageMockGl } from './mapRenderBatchHelpers.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
@@ -157,6 +158,143 @@ test('CorpBillboardAtlas uses HTML-in-Canvas Origin Trial path (texElementSubIma
     globalThis.document = prevDoc;
     globalThis.window = prevWin;
   }
+});
+
+/** An atlas on a 1000x500 CSS pixel canvas, with helpers for the browser's side of the work. */
+function createDomAtlas(scale: number) {
+  const { document, makeEl } = createSignageDomHost();
+  const win = { devicePixelRatio: scale };
+  vi.stubGlobal('document', document);
+  vi.stubGlobal('window', win);
+  const canvas = makeEl('canvas');
+  Object.assign(canvas, { getBoundingClientRect: () => ({ width: 1000, height: 500 }) });
+  let paintRequested = false;
+  canvas.requestPaint = () => {
+    paintRequested = true;
+  };
+  const resize = (next: number) => {
+    canvas.width = Math.round(1000 * next);
+    canvas.height = Math.round(500 * next);
+  };
+  resize(scale);
+  const gl = createSignageMockGl({ withElementUpload: true });
+  gl._caps!.maxTextureSize = 8192;
+  Object.assign(gl, { canvas });
+  const atlas = new CorpBillboardAtlas(gl, canvas as unknown as HTMLCanvasElement);
+  const root = canvas.children[0];
+  return {
+    atlas,
+    canvas,
+    win,
+    resize,
+    images: root.children.map((tile) => tile.children.find((el) => el.tagName === 'IMG')!),
+    attached: () => canvas.children.includes(root),
+    uploads: () => gl.texElementCalls.length,
+    paint() {
+      if (paintRequested) canvas.dispatchPaint();
+      paintRequested = false;
+    },
+  };
+}
+
+test('billboard tiles leave the canvas once every logo is in the texture, or has failed to load', () => {
+  try {
+    const { atlas, images, attached, uploads, paint, canvas, resize } = createDomAtlas(1);
+    paint();
+    images.slice(2).forEach((img) => img.dispatch('load'));
+    paint();
+    assert.equal(attached(), true, 'Two logos are still on their way');
+    images[0].dispatch('error');
+    paint();
+    images[1].dispatch('load');
+    assert.equal(attached(), true, 'The last logo is not in the texture yet');
+    paint();
+    assert.equal(attached(), false);
+    assert.deepEqual(atlas.lastUploadedSlots, [1]);
+
+    // The live signs keep painting on the same canvas.
+    const before = uploads();
+    resize(0.5);
+    canvas.dispatchPaint({ changedElements: [{}] });
+    assert.equal(uploads(), before);
+    assert.equal(atlas.texWidth, CORP_ATLAS_WIDTH);
+    assert.equal(atlas.useHtmlInCanvas, true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('the billboard texture ignores quality steps and window sizes, and follows the display and the settings', () => {
+  try {
+    const { atlas, images, attached, uploads, paint, resize, win } = createDomAtlas(2);
+    images.forEach((img) => img.dispatch('load'));
+    paint();
+    const baked = uploads();
+    const frame = (scale: number, level: number) => {
+      resize(scale);
+      atlas.update(level);
+      paint();
+    };
+    for (const [scale, level] of [
+      [2, 0],
+      [1.25, 1],
+      [1, 2],
+      [0.75, 4],
+      [0.9, 3],
+      [2, 0],
+    ])
+      frame(scale, level);
+    frame(1.997, 0); // a pixel or so of rounding, as while a window is dragged
+    assert.equal(uploads(), baked);
+    assert.equal(atlas.texWidth, CORP_ATLAS_WIDTH * 2);
+
+    // The window moves to a 1x display, then the player picks a lower quality, then full quality again.
+    win.devicePixelRatio = 1;
+    for (const scale of [1, 0.75, 1]) {
+      frame(scale, 0);
+      assert.equal(atlas.texWidth, CORP_ATLAS_WIDTH * scale);
+      assert.equal(atlas.lastUploadedSlots.length, 72);
+      assert.equal(attached(), false);
+    }
+    assert.equal(uploads(), baked + 3 * 72);
+    atlas.dispose();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('a billboard texture baked during a quality step sharpens with the canvas', () => {
+  try {
+    const { atlas, images, paint, resize } = createDomAtlas(1);
+    resize(0.5);
+    images.forEach((img) => img.dispatch('load'));
+    paint();
+    assert.equal(atlas.texWidth, CORP_ATLAS_WIDTH / 2);
+    for (const [scale, level, width] of [
+      [0.6, 3, 0.6],
+      [0.5, 4, 0.6],
+      [1, 0, 1],
+    ]) {
+      resize(scale);
+      atlas.update(level);
+      paint();
+      assert.equal(atlas.texWidth, Math.ceil(CORP_ATLAS_WIDTH * width));
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('the renderer checks the billboard texture each frame, even with live signs off', () => {
+  const levels: number[] = [];
+  const renderer = {
+    signagePass: { corpAtlas: { update: (level: number) => levels.push(level) } },
+    perfRelief: { level: 3 },
+    liveSignageEnabled: false,
+    _stats: { signageQuads: 5 },
+  };
+  ComicRenderer.prototype._drawSignagePass.call(renderer as never, null, {} as never, 0, {} as never);
+  assert.deepEqual(levels, [3]);
 });
 
 test('resolveCyclingCorpBillboard cycles randomized billboards every 10s with staggered per-sign phases and full 72-card deck coverage', () => {
