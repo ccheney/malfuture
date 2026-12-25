@@ -1,4 +1,4 @@
-import { describe, test } from 'vite-plus/test';
+import { describe, test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { DialogsController } from '../src/ui/dialogs.js';
 import {
@@ -454,6 +454,45 @@ describe('Issue #285: Multiplayer view and open lobbies by mode', () => {
       assert.equal(dom.get('mp-bar').hidden, true);
       assert.equal(dom.get('mp-sdp-drawer').parentNode, dom.get('front-mp-sdp-slot'));
     } finally {
+      dom.restore();
+    }
+  });
+
+  test('Open lobby polling stops while the tab is hidden and refreshes at once on return', () => {
+    const dom = installMultiplayerHarness();
+    vi.useFakeTimers();
+    try {
+      let refreshes = 0;
+      const dialogs = new DialogsController({ onRefreshOpenLobbies: () => refreshes++ });
+      const doc = document as unknown as { hidden: boolean; dispatchEvent: (type: string) => void };
+      const setHidden = (hidden: boolean) => {
+        doc.hidden = hidden;
+        doc.dispatchEvent('visibilitychange');
+      };
+
+      dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true });
+      dom.get('btn-front-multiplayer').click();
+      refreshes = 0;
+      vi.advanceTimersByTime(12_000);
+      assert.equal(refreshes, 2);
+
+      setHidden(true);
+      vi.advanceTimersByTime(60_000);
+      assert.equal(refreshes, 2);
+
+      setHidden(false);
+      assert.equal(refreshes, 3);
+      vi.advanceTimersByTime(6000);
+      assert.equal(refreshes, 4);
+
+      // Away from the multiplayer view, returning to the tab asks for nothing
+      dom.get('btn-mp-back').click();
+      setHidden(true);
+      setHidden(false);
+      vi.advanceTimersByTime(12_000);
+      assert.equal(refreshes, 4);
+    } finally {
+      vi.useRealTimers();
       dom.restore();
     }
   });
