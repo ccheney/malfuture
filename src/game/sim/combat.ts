@@ -27,7 +27,7 @@ import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } fr
 import { EMP_FIRE_THRESHOLD, RECOIL_DECAY, REPAIR_CONFIG, BUILDINGS, UNITS, VETERANCY } from '../config.js';
 import type { CoverField, WeaponDef } from '../types.js';
 import type { SimBuildingState, SimTarget, SimUnitState, Simulation } from '../simulation.js';
-import type { ExtendedWaypoint } from './commands.js';
+import { ARMY_SIZE, type ExtendedWaypoint } from './commands.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { canAttackLayer } from './airCombat.js';
 import { getPreyChaseSpeedMult, getSiegeAnchorModifiers } from './factionMechanics.js';
@@ -304,6 +304,10 @@ export function isUnitInCover(
   return getUnitCoverField(sim, unit) !== null;
 }
 
+/** An army farther than this from its target looks for a new way only every `MARCH_TICKS`, one unit at a time. */
+const MARCH_DIST = 24 * TILE_SIZE;
+const MARCH_TICKS = 100;
+
 /** Damage multiplier behind a friendly fortress wall (applied in `damageUnit`). */
 export const WALL_COVER_DAMAGE_MULT = 0.7;
 
@@ -564,6 +568,11 @@ export const combatMethods = {
     const flyingUnits = this._flyingUnitsBuf;
     groundUnits.length = 0;
     flyingUnits.length = 0;
+    const chasers = this._chasersBuf;
+    chasers.clear();
+    for (const { hp, attackTargetId } of this.units) {
+      if (hp > 0 && attackTargetId != null) chasers.set(attackTargetId, (chasers.get(attackTargetId) ?? 0) + 1);
+    }
     const recoilDecay = Math.exp(-dt * RECOIL_DECAY);
 
     for (let i = 0; i < this.units.length; i++) {
@@ -1274,8 +1283,13 @@ export const combatMethods = {
         if (stance === 'guard' && !u.guardAnchor) {
           u.guardAnchor = { x: u.x, z: u.z };
         }
-        if (u.path.length === 0 || this.tick % 10 === 0) {
-          u.path = this._computePathForUnit(u, target.x, target.z);
+        const army = u.attackTargetId === target.id && (this._chasersBuf.get(target.id) ?? 0) >= ARMY_SIZE;
+        // On a long march each unit keeps the way it has, unless it is stuck. Putting a whole army back on
+        // the one best line every half second makes it arrive weaker.
+        const marching = army && dist > MARCH_DIST && u.path.length > 0;
+        const settled = marching && (u.stuckTimer || 0) < 0.5;
+        if (u.path.length === 0 || (settled ? (this.tick + u.id) % MARCH_TICKS === 0 : this.tick % 10 === 0)) {
+          u.path = this._computePathForUnit(u, target.x, target.z, army && !marching);
         }
         this._followPath(u, dt);
         this._aimAndFire(u, target, dt, false);
