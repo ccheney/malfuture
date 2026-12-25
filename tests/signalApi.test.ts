@@ -641,14 +641,17 @@ for (const [name, matches] of LOST_MESSAGES) {
 const HELD_MESSAGE = { t: 'cmd', n: 0 };
 
 /** A running match over the mock signalling server and mock connections, on a fake clock. */
-async function startMatch(guestCount: number, opts: { offline?: () => boolean; pingIntervalMs?: number } = {}) {
+async function startMatch(
+  guestCount: number,
+  opts: { offline?: (action: string) => boolean; pingIntervalMs?: number } = {}
+) {
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
   const calls: Record<string, number> = {};
   const paths: MockPath[] = [];
   const live = new Set<unknown>();
   const signalFetch = createSignalFetch(createSignalHandler({ store: createMemorySignalStore() }), (action) => {
     calls[action] = (calls[action] || 0) + 1;
-    return opts.offline?.() ?? false;
+    return opts.offline?.(action) ?? false;
   });
   const createPeerConnection = createMockPeerConnections(paths, live) as never;
   const makeRoom = () =>
@@ -677,6 +680,8 @@ async function startMatch(guestCount: number, opts: { offline?: () => boolean; p
   const info = await host.hostRoom('Host');
   assert.ok(info);
   const guests = Array.from({ length: guestCount }, makeRoom);
+  const gaveUp: string[] = [];
+  for (const g of guests) g.onPeerLeft = (_id, reason) => gaveUp.push(String(reason));
   for (const g of guests) await g.joinRoom(info.roomCode, 'Guest');
   await run(4000);
   assert.equal(host.getPeers().length, guestCount);
@@ -686,6 +691,7 @@ async function startMatch(guestCount: number, opts: { offline?: () => boolean; p
   return {
     host,
     guests,
+    gaveUp,
     paths,
     live,
     calls,
@@ -766,6 +772,130 @@ test('A guest that cannot reach signalling keeps its old connection and tries ag
     await m.run(6000);
     assert.deepEqual(m.events, ['resumed']);
     assert.equal(m.live.size, 2);
+  } finally {
+    m.end();
+  }
+});
+
+test('A channel reported open twice keeps its link', async () => {
+  const m = await startMatch(1);
+  try {
+    const { _peers } = m.host as unknown as { _peers: Map<string, { dc: { onopen: () => void } }> };
+    m.guests[0].sendToHost({ ...HELD_MESSAGE, n: 1 });
+    m.host.broadcast({ ...HELD_MESSAGE, n: 1 });
+    for (const peer of _peers.values()) peer.dc.onopen();
+    setPathDead(m.paths[0], true);
+    await m.run(8000);
+    assert.deepEqual(m.events, ['resumed']);
+  } finally {
+    m.end();
+  }
+});
+
+test('A guest that cannot fetch the answer to its offer keeps the offer', async () => {
+  let pollsFail = false;
+  const m = await startMatch(1, { offline: (action) => pollsFail && action === 'poll_answer' });
+  try {
+    setPathDead(m.paths[0], true);
+    pollsFail = true;
+    await m.run(17_000);
+    assert.equal(m.calls.offer, 2);
+    pollsFail = false;
+    await m.run(2000);
+    assert.deepEqual(m.events, ['resumed']);
+    assert.equal(m.calls.offer, 2, 'the answer was there all along');
+  } finally {
+    m.end();
+  }
+});
+
+test('A host that stalls while a guest moves over still reads what the guest said on the new connection', async () => {
+  const m = await startMatch(1);
+  try {
+    const accept = vi.spyOn(m.host, '_acceptReplacement');
+    const heard: Array<() => void> = [];
+    accept.mockImplementation((...args) => void heard.push(() => m.host._acceptReplacement(...args)));
+    setPathDead(m.paths[0], true);
+    while (heard.length === 0) await m.run(50);
+    // The host's page stops for 16 s with the guest's hello waiting. Its timers can run first after that.
+    accept.mockRestore();
+    vi.setSystemTime(Date.now() + 16_000);
+    m.host._watchPeers();
+    heard[0]();
+    await m.run(3000);
+    assert.deepEqual(m.events, ['resumed']);
+    assert.equal(m.guests[0].getPeers().length, 1);
+  } finally {
+    m.end();
+  }
+});
+
+test('A new connection that closes before the host said a word is not a refusal', async () => {
+  const m = await startMatch(1);
+  try {
+    const [guest] = m.guests;
+    const hostId = m.host.localPeerId;
+    // The host hears nothing on the first new connection, which then closes.
+    let first: unknown;
+    const accept = vi.spyOn(m.host, '_acceptReplacement').mockImplementation((peer, raw) => {
+      if (!first) setTimeout(() => guest._removePeer(hostId, 'channel_closed'), 200);
+      first ??= peer;
+      if (peer === first) return;
+      accept.mockRestore();
+      m.host._acceptReplacement(peer, raw);
+    });
+    setPathDead(m.paths[0], true);
+    guest._removePeer(hostId, 'pc_failed');
+    await m.run(10_000);
+    assert.equal(m.calls.offer, 3);
+    assert.equal(m.gaveUp.length, 0);
+    assert.deepEqual(m.events, ['resumed']);
+  } finally {
+    m.end();
+  }
+});
+
+test('A guest that gives up while it is moving over stops knocking on the room', async () => {
+  let offline = false;
+  const m = await startMatch(1, { offline: () => offline });
+  try {
+    const [guest] = m.guests;
+    const refuse = () => {
+      m.host._removePeer(guest.localPeerId, 'match_in_progress');
+      guest._removePeer(m.host.localPeerId, 'channel_error');
+    };
+    refuse();
+    m.host.onPeerJoined = () => setPathDead(m.paths[1], true);
+    while (!m.calls.offer || m.calls.offer < 3) await m.run(50);
+    offline = true;
+    refuse();
+    assert.equal(m.gaveUp.length, 1);
+    await m.run(40_000);
+    assert.equal(m.calls.offer, 3);
+    assert.equal(guest.getPeers().length, 0);
+  } finally {
+    m.end();
+  }
+});
+
+test('A guest whose new connection is being set up at the time limit does not give up on it', async () => {
+  let offline = false;
+  const m = await startMatch(1, { offline: () => offline });
+  try {
+    const [guest] = m.guests;
+    offline = true;
+    setPathDead(m.paths[0], true);
+    guest._removePeer(m.host.localPeerId, 'pc_failed');
+    await m.run(20_000);
+    offline = false;
+    const attach = vi.spyOn(guest, '_attachDataChannel').mockImplementation((peer, dc) => {
+      if (peer) peer.dc = dc ?? null;
+      attach.mockRestore();
+      setTimeout(() => guest._attachDataChannel(peer, dc), 6000); // a slow handshake
+    });
+    await m.run(15_000);
+    assert.equal(m.gaveUp.length, 0);
+    assert.deepEqual(m.events, ['resumed']);
   } finally {
     m.end();
   }
@@ -949,4 +1079,13 @@ test('A link accepts only a count that fits what was sent', () => {
   assert.deepEqual(link.pending(), ['b', 'c']);
   assert.equal(link.ack(3), true);
   assert.deepEqual(link.pending(), []);
+});
+
+test('A link that holds more than a new connection can take no longer goes on', () => {
+  const link = new PeerLink('key');
+  link.push('x'.repeat(400_000));
+  assert.equal(link.ack(0), true);
+  link.push('x'.repeat(400_000));
+  assert.equal(link.ack(0), false);
+  assert.equal(link.ack(1), true, 'the other side got the first one');
 });
