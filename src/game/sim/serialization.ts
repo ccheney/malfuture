@@ -34,11 +34,17 @@ import { NomadicSystem } from '../nomadicSystem.js';
 import { SuperweaponModeSystem } from '../superweaponMode.js';
 import { TacticalGauntletSystem } from '../tacticalGauntletSystem.js';
 import { versionMismatchError } from '../versionRefusal.js';
-import { CRYSTAL_VIRIDIAN, getCrystalMaxAmount } from '../crystalSim.js';
+import { CRYSTAL_VIRIDIAN, getCrystalMaxAmount, type PublishedCrystalTiles } from '../crystalSim.js';
 import { MUTATOR_DEFAULTS } from '../expansionConfig.js';
 import { WaveSurvivalSystem } from '../waveSurvivalSystem.js';
 import { decodeBase64, encodeBase64 } from '../storageManager.js';
-import { createAiControllersForSim, insertPropIntoHash, packModeConfigFields } from './simHelpers.js';
+import {
+  captureUnitGrid,
+  createAiControllersForSim,
+  insertPropIntoHash,
+  packModeConfigFields,
+  restoreUnitGrid,
+} from './simHelpers.js';
 import type {
   SimActiveSwarm,
   SimBuildingState,
@@ -426,13 +432,16 @@ interface FactionMechCollectionsHost {
  *   simulation are shared between keyframes (most of the map, props and road tiles never change
  *   after generation). Shared parts are only ever read: restore copies out of them.
  * - Render data rebuilt from other state (crystal instances and textures, fog textures, crystal
- *   world-position caches) is not captured; restore keeps the live arrays and rebuilds them.
+ *   world-position caches) is not captured; restore keeps the live arrays and rebuilds them. A
+ *   rebuild must leave what the simulation reads as it was: see `crystalTiles` and `unitGrid`.
  */
 export interface SimKeyframe {
   readonly kind: 'sim-keyframe';
   readonly tick: number;
   readonly graph: Record<string, unknown>;
   readonly fogMemory: FogMemorySnapshot;
+  readonly crystalTiles: PublishedCrystalTiles | null;
+  readonly unitGrid: Int32Array;
   /** Path of each value left out -> the marker that stands for it in `graph`. */
   readonly transients: Readonly<Record<string, object>>;
   readonly campaign?: SerializedCampaignSimState | null;
@@ -768,9 +777,41 @@ function readVersionMax(holders: Array<Record<string, unknown>>): number {
   return max;
 }
 
+/**
+ * The simulation also keeps results that stay valid until `_influenceVersion` or `terrainVersion`
+ * changes, and some of them (furnace stacks, a depot's supply area) are older than the state they
+ * were read from. Continuous play goes on using them after this tick, so they must stay valid when
+ * a restore moves the counters on from `influence` and `terrain`.
+ */
+function keepSimCachesValid(sim: Simulation, influence: number, terrain: number): void {
+  const move = (owner: object | null | undefined, key: string, from: number, to: number) => {
+    const o = owner as Record<string, unknown> | null | undefined;
+    if (o && o[key] === from) o[key] = to;
+  };
+  move(sim.strategy, '_adjCacheInfVer', influence, sim._influenceVersion);
+  move(sim.strategy, '_furnaceSyncInfVer', influence, sim._influenceVersion);
+  move(sim.hazards, '_geoTapCacheInfVer', influence, sim._influenceVersion);
+  for (const b of sim.buildings) move(b, '_infVer', influence, sim._influenceVersion);
+  for (const c of sim.groundTraffic) move(c, '_hVer', terrain, sim.terrainVersion);
+  for (const c of sim.civilians) move(c, '_hVer', terrain, sim.terrainVersion);
+}
+
 export const serializationMethods = {
   /** Capture an in-memory playback keyframe (see `SimKeyframe`). */
   captureKeyframe(this: Simulation): SimKeyframe {
+    const steps = this.captureKeyframeSteps();
+    for (;;) {
+      const step = steps.next();
+      if (step.done) return step.value;
+    }
+  },
+
+  /**
+   * The same capture in pieces, so playback can spread it over frames. The simulation must not
+   * step between the first piece and the last.
+   */
+  *captureKeyframeSteps(this: Simulation): Generator<void, SimKeyframe> {
+    this.pathfinder.clearOldSearches();
     let copies = keyframeBufferCopies.get(this);
     if (!copies) {
       copies = new WeakMap();
@@ -799,13 +840,26 @@ export const serializationMethods = {
     const graph: Record<string, unknown> = {};
     const memo = new Map<unknown, unknown>([[this, graph]]);
     const self = this as unknown as Record<string, unknown>;
-    for (const k of Object.keys(self)) graph[k] = cloneSimGraph(self[k], memo, { skip, copyBuffer, reuse });
+    const opts = { skip, copyBuffer, reuse };
+    for (const k of Object.keys(self)) {
+      // The AI teams and the map hold most of the state: copy their parts one at a time first.
+      if (k === 'aiControllers' || k === 'map') {
+        for (const part of Object.values((self[k] as object | null) || {})) {
+          cloneSimGraph(part, memo, opts);
+          yield;
+        }
+      }
+      graph[k] = cloneSimGraph(self[k], memo, opts);
+      yield;
+    }
     const campaign = captureSimCampaignState(this as unknown as CampaignCheckpointSimLike);
     return {
       kind: 'sim-keyframe',
       tick: this.tick,
       graph,
       fogMemory: cloneSimGraph(exportFogMemory(this)),
+      crystalTiles: this.crystalSim?.capturePublishedTiles() ?? null,
+      unitGrid: captureUnitGrid(this),
       transients,
       ...(campaign ? { campaign } : {}),
     };
@@ -864,16 +918,7 @@ export const serializationMethods = {
     delete self._ambientMaskSimRef;
 
     // Reset and rebuild transient spatial hashes and caches skipped by captureKeyframe.
-    if (Array.isArray(this._unitGridCells)) {
-      for (let i = 0; i < this._unitGridCells.length; i++) {
-        this._unitGridCells[i].length = 0;
-        this._unitGridGroundCells[i].length = 0;
-        this._unitGridAirCells[i].length = 0;
-      }
-      this._unitGridDirtyCells.length = 0;
-    }
-    this._unitGridBuiltTick = -1;
-    this._rebuildUnitSpatialGrid();
+    restoreUnitGrid(this, kf.unitGrid);
 
     if (Array.isArray(this._bldGridCells)) {
       for (let i = 0; i < this._bldGridCells.length; i++) {
@@ -924,6 +969,7 @@ export const serializationMethods = {
 
     // Render caches compare these counters by value; move every one past both timelines.
     const bump = Math.max(prevVersion, readVersionMax(collectVersionHolders(this))) + 1;
+    const { _influenceVersion: influence, terrainVersion: terrain } = this;
     for (const h of collectVersionHolders(this)) {
       for (const k of Object.keys(h)) {
         if (/version$/i.test(k) && typeof h[k] === 'number') h[k] = bump;
@@ -931,12 +977,13 @@ export const serializationMethods = {
     }
     this.fog?.syncTexData?.();
     for (const f of (this.teamFogs || []) as Array<{ syncTexData?: () => void } | null>) f?.syncTexData?.();
-    this.crystalSim?.rebuildRenderData?.();
+    if (kf.crystalTiles) this.crystalSim?.rebuildRestoredRenderData(kf.crystalTiles);
     publishInfluenceField(this);
     self.propsDirty = true;
     self._minimapDirty = true;
     this.terrainFullDirty = true;
     this._mergeTerrainDirtyBounds(0, MAP_SIZE - 1, 0, MAP_SIZE - 1);
+    keepSimCachesValid(this, influence, terrain);
     return true;
   },
 
