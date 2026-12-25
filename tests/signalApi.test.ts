@@ -879,6 +879,31 @@ test('A guest whose host restarted leaves the old link behind, and gives up when
   }
 });
 
+test('A stranger whose refusal got lost hears it again within seconds, though the host polls slowly', async () => {
+  const m = await startMatch(1);
+  const stranger = m.makeRoom();
+  try {
+    let refusedAt = 0;
+    let gaveUpAt = 0;
+    stranger.onPeerLeft = () => (gaveUpAt = Date.now());
+    const internals = (room: P2PRoom) => room as unknown as { _removePeer: (id: string, reason: string) => void };
+    m.host.onPeerJoined = () =>
+      setTimeout(() => {
+        refusedAt ||= Date.now();
+        internals(m.host)._removePeer(stranger.localPeerId, 'match_in_progress');
+        internals(stranger)._removePeer(m.host.localPeerId, 'channel_error');
+      }, 500);
+    await stranger.joinRoom(m.roomCode, 'Stranger');
+    await m.run(40_000);
+    assert.ok(refusedAt && gaveUpAt, 'refused, and gave up');
+    assert.ok(gaveUpAt - refusedAt < 6000, `${gaveUpAt - refusedAt} ms`);
+    assert.equal(m.host.getPeers().length, 1, 'the seated guest is untouched');
+  } finally {
+    stranger.close();
+    m.end();
+  }
+});
+
 test('The host polls slowly while every seat of this match is healthy, and fast for a minute after a loss', async () => {
   const m = await startMatch(1, { pingIntervalMs: 5000 });
   const pollsIn = async (ms: number) => {

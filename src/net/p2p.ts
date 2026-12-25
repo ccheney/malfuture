@@ -3429,6 +3429,10 @@ export class P2PRoom {
       if (this.role === 'guest') this._cancelReplacement();
       else this._dropReplacement(peerId);
     }
+    if (this.role === 'host' && reason === 'match_in_progress') {
+      // The refusal can get lost on a slow link. The guest then asks once more, and should not wait long.
+      this._scheduleSignalHostPoll(this._sessionEpoch, SIGNAL_HOST_POLL_MATCH_MS);
+    }
     const isTransientDrop =
       isGuestHostDrop &&
       !isIntentionalClose &&
