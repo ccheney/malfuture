@@ -774,6 +774,21 @@ test('A guest that cannot reach signalling keeps its old connection and tries ag
   }
 });
 
+test('A channel reported open twice keeps its link', async () => {
+  const m = await startMatch(1);
+  try {
+    const { _peers } = m.host as unknown as { _peers: Map<string, { dc: { onopen: () => void } }> };
+    m.guests[0].sendToHost({ ...HELD_MESSAGE, n: 1 });
+    m.host.broadcast({ ...HELD_MESSAGE, n: 1 });
+    for (const peer of _peers.values()) peer.dc.onopen();
+    setPathDead(m.paths[0], true);
+    await m.run(8000);
+    assert.deepEqual(m.events, ['resumed']);
+  } finally {
+    m.end();
+  }
+});
+
 test('A guest that cannot fetch the answer to its offer keeps the offer', async () => {
   let pollsFail = false;
   const m = await startMatch(1, { offline: (action) => pollsFail && action === 'poll_answer' });

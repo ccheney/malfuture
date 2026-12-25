@@ -2180,7 +2180,8 @@ export class P2PRoom {
         if (this.role === 'host') return;
         this._moveToReplacement(peer);
       }
-      if (this._peers.get(peer.peerId) === peer) this._openPeer(peer);
+      // A browser can hand over a channel that is open already, and report it open again after that.
+      if (this._peers.get(peer.peerId) === peer && !peer.open) this._openPeer(peer);
     };
 
     dc.onopen = handleOpen;
