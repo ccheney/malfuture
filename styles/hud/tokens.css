@@ -470,6 +470,11 @@ body[data-perf-level]:not([data-perf-level='0'])
   animation: stripe 1s linear infinite;
 }
 
+/* The stripe holds still with the picture, and rests while the lobby covers it. */
+body:is(.is-picture-held, .in-lobby) .flow {
+  animation-play-state: paused;
+}
+
 .comic-btn,
 .bt {
   display: inline-flex;
