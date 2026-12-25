@@ -3,6 +3,9 @@ export const MAX_CONCURRENT_AUDIO_LOADS = 6;
 export const AUDIBLE_LEVEL = 0.005;
 const RETRY_FIRST_MS = 1200;
 const RETRY_MAX_MS = 15000;
+/** A request that has sent nothing for this long is given up and asked for again. */
+const SILENT_REQUEST_MS = 30000;
+const PROBE_MS = 10000;
 
 /** The connection or the server failed, so the file may still be there. A missing file is not this. */
 export class AudioConnectionError extends Error {}
@@ -12,16 +15,39 @@ export function audioRetryDelayMs(n: number): number {
   return Math.min(RETRY_MAX_MS, RETRY_FIRST_MS * 2 ** n);
 }
 
+/** A busy or failing server, or a firewall check: the file may be there next time. */
 function mayRecover(status: number): boolean {
-  return status >= 500 || status === 408 || status === 429;
+  return status >= 500 || status === 403 || status === 408 || status === 429;
+}
+
+/** Fetch a whole file, giving up once nothing has arrived for a while: a dead connection need not report an error. */
+async function readFile(url: string): Promise<{ status: number; bytes: ArrayBuffer | null }> {
+  const abort = new AbortController();
+  const giveUp = (): void => abort.abort();
+  let timer = setTimeout(giveUp, SILENT_REQUEST_MS);
+  try {
+    const res = await fetch(url, { signal: abort.signal });
+    if (!res.ok) return { status: res.status, bytes: null };
+    const reader = res.body?.getReader();
+    if (!reader) return { status: res.status, bytes: await res.arrayBuffer() };
+    const parts: Uint8Array<ArrayBuffer>[] = [];
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return { status: res.status, bytes: await new Blob(parts).arrayBuffer() };
+      parts.push(value);
+      clearTimeout(timer);
+      timer = setTimeout(giveUp, SILENT_REQUEST_MS);
+    }
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 /** The file's bytes, or null when the server says there is no such file. Throws AudioConnectionError. */
 export async function fetchAudioFile(url: string): Promise<ArrayBuffer | null> {
   try {
-    const res = await fetch(url);
-    if (res.ok) return await res.arrayBuffer();
-    if (!mayRecover(res.status)) return null;
+    const { status, bytes } = await readFile(url);
+    if (bytes || !mayRecover(status)) return bytes;
   } catch {
     // Fall through: no answer, or the connection dropped halfway through the file.
   }
@@ -31,16 +57,21 @@ export async function fetchAudioFile(url: string): Promise<ArrayBuffer | null> {
 /** Media elements report a missing file and a dead connection with the same error; ask the server which it was. */
 export async function probeAudioFile(url: string): Promise<'found' | 'missing' | 'unreachable'> {
   if (typeof fetch !== 'function') return 'missing';
+  const abort = new AbortController();
+  const timer = setTimeout(() => abort.abort(), PROBE_MS);
   try {
-    const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
-    if (res.ok) return 'found';
-    return mayRecover(res.status) ? 'unreachable' : 'missing';
+    const res = await fetch(url, { method: 'HEAD', cache: 'no-store', signal: abort.signal });
+    if (mayRecover(res.status)) return 'unreachable';
+    return res.status === 404 || res.status === 410 ? 'missing' : 'found';
   } catch {
     return 'unreachable';
+  } finally {
+    clearTimeout(timer);
   }
 }
 
 interface AudioLoadJob {
+  key?: string;
   priority: number;
   load: () => Promise<void>;
   tries: number;
@@ -65,9 +96,15 @@ export class AudioLoadQueue {
     this._isWanted = isWanted;
   }
 
-  add(priority: number, load: () => Promise<void>): void {
-    this._jobs.push({ priority, load, tries: 0, notBefore: 0 });
+  add(priority: number, load: () => Promise<void>, key?: string): void {
+    this._jobs.push({ key, priority, load, tries: 0, notBefore: 0 });
     this.drain();
+  }
+
+  /** Something wanted to play `key` and could not: its first file still waiting goes to the front. */
+  hurry(key: string): void {
+    const job = this._jobs.find((j) => j.key === key);
+    if (job) job.priority = -1;
   }
 
   drain(): void {
