@@ -465,7 +465,7 @@
   line-height: 1;
 }
 
-/* Automatic Thermal & Performance Governor Pill (#11) */
+/* Automatic Performance Governor Pill (#11) */
 #hud-perf-pill,
 .perf-governor-pill {
   display: inline-flex;
