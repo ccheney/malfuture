@@ -1502,6 +1502,7 @@ async function main(): Promise<void> {
   let cachedCanvasCssW = 0;
   let cachedCanvasCssH = 0;
   let lastSyncDprCap = -1;
+  let lastFrameCostKey = '';
   let lastAppliedReliefLevel = -1;
   let lastAppliedReliefDprCap: number | null = -1;
   let lastAppliedReliefDprScale = -1;
@@ -2857,6 +2858,7 @@ async function main(): Promise<void> {
   const initMatchMapPresentation = (resolvedPlayerFaction: string, behindLobby = false) => {
     if (!sim) return;
     renderer?.initMap(sim.map);
+    perfGovernor.forgetTrials();
     minimap.invalidateTerrain();
     hud.setFactionTheme(resolvedPlayerFaction);
     audio.setLocalFaction?.(resolvedPlayerFaction);
@@ -7131,6 +7133,12 @@ async function main(): Promise<void> {
     lastSyncDprCap = dpr;
     const w = Math.max(1, Math.round(wRaw));
     const h = Math.max(1, Math.round(hRaw));
+    const { quality, outlines, shadows, bloom, rayTracing, hdrEnabled } = settings;
+    const frameCostKey = [w, h, baseDpr, quality, outlines, shadows, bloom, rayTracing, hdrEnabled].join();
+    if (frameCostKey !== lastFrameCostKey) {
+      lastFrameCostKey = frameCostKey;
+      perfGovernor.forgetTrials();
+    }
     const pw = Math.max(1, Math.round(w * dpr));
     const ph = Math.max(1, Math.round(h * dpr));
     if (gameCanvas.width !== pw || gameCanvas.height !== ph) {
