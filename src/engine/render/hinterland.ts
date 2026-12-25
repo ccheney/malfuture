@@ -2,12 +2,16 @@ import { siteContext } from './siteContext.js';
 import { BIOME, hash2D, valueNoise2D } from '../../game/map/constants.js';
 import { maglevClearance } from '../../game/map/maglevClearance.js';
 import { TILE_SIZE, clamp } from '../math.js';
-import { woodlandTypes, understoryTypes } from '../../assets/environment/woodlands.js';
-import { cropTypes, ruralTypes } from '../../assets/environment/farmland.js';
-import { relicTypes } from '../../assets/environment/reclamation.js';
-import { frontierTypes } from '../../assets/environment/frontier.js';
-import { roadsideTypes } from '../../assets/environment/roadside.js';
-import { traceTypes } from '../../assets/environment/traces.js';
+import {
+  cropTypes,
+  frontierTypes,
+  relicTypes,
+  roadsideTypes,
+  ruralTypes,
+  traceTypes,
+  understoryTypes,
+  woodlandTypes,
+} from '../../assets/environment/tables.js';
 import { getLandscapePlan, type LandscapePlan } from './landscapePlan.js';
 import type { PropInstanceLike, RenderMapLike } from './programsAndBuffers.js';
 

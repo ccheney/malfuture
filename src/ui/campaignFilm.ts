@@ -23,7 +23,11 @@ let screenHost:
 
 // A single GL context owns both the field and the film. Moving the canvas
 // inside the active player also works in a top-layer native menu dialog.
-export function installCampaignFilm(renderer: ComicRenderer, canvas: HTMLCanvasElement) {
+export function installCampaignFilm(
+  renderer: ComicRenderer,
+  canvas: HTMLCanvasElement,
+  loadCampaignModels: () => Promise<void>
+) {
   const field = canvas.parentElement!;
   const anchor = canvas.nextSibling;
   let production: Production | undefined;
@@ -31,8 +35,8 @@ export function installCampaignFilm(renderer: ComicRenderer, canvas: HTMLCanvasE
   let current: Request | undefined;
   let failed = false;
   function warm() {
-    return (loading ??= import('../engine/render/story/production.js')
-      .then(({ Production }) => {
+    return (loading ??= Promise.all([import('../engine/render/story/production.js'), loadCampaignModels()])
+      .then(([{ Production }]) => {
         production = new Production(renderer);
       })
       .catch((error: unknown) => {

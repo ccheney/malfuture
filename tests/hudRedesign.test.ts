@@ -1751,7 +1751,7 @@ test('lobby stage: every open path covers the canvas before the splash or debrie
   // Boot: raised under the splash before complete() starts its fade.
   const raiseAt = main.indexOf('dialogs.lobbyStage.raise();');
   const completeAt = main.indexOf(
-    'await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted });'
+    'await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted, until: underSplash });'
   );
   assert.ok(raiseAt > 0 && completeAt > raiseAt, 'the stage is raised before the splash fades');
   const dialogs = read('src', 'ui', 'dialogs.ts');

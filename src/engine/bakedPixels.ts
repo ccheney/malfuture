@@ -1,5 +1,5 @@
 import { pixelPainters, type BakedName } from './pixelPainters.js';
-import { workAhead } from './workAhead.js';
+import { earlyWorker, workAhead } from './workAhead.js';
 
 const baked = new Map<BakedName, Uint8Array>();
 
@@ -13,7 +13,7 @@ export function bakedPixels(name: BakedName): Uint8Array {
 /** Draw every texture in a worker. Whatever it cannot deliver is drawn on the main thread when needed. */
 export function bakePixelsAhead(): () => Promise<void> {
   const drawn = workAhead<[BakedName, Uint8Array][]>(
-    () => new Worker(new URL('./bakeWorker.ts', import.meta.url), { type: 'module' })
+    () => earlyWorker('bakeWorker') ?? new Worker(new URL('./bakeWorker.ts', import.meta.url), { type: 'module' })
   );
   return async () => {
     for (const [name, pixels] of (await drawn()) ?? []) if (!baked.has(name)) baked.set(name, pixels);

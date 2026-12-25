@@ -1,7 +1,8 @@
 import { randomBytes } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { relative, resolve, sep } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { defineConfig } from 'vite-plus';
+import { earlyWorkerScript } from './src/engine/workAhead.js';
 import { localizeHtmlDocument, localizeManifest } from './src/i18n/buildHtml.js';
 import { SUPPORTED_LOCALES, type MessageCatalog, type SupportedLocale } from './src/i18n/types.js';
 import { CAMPAIGN_ENABLED } from './src/ui/campaignAvailability.js';
@@ -163,6 +164,74 @@ function copyStaticRuntimeAssets(buildId: string, bundleLocale: SupportedLocale 
   };
 }
 
+/** Campaign files that only the campaign uses. Models, signs and render passes also serve other maps. */
+const CAMPAIGN_FILE = /\/src\/(?:(?:game|game\/map|engine)\/campaign\/|ui\/(?:campaign|frontCampaign|pentadOpening))/;
+
+/** Lets a build drop every campaign file nothing asks for. See `CAMPAIGN_INCLUDED`. */
+const withoutCampaign = CAMPAIGN_ENABLED
+  ? true
+  : { moduleSideEffects: (id: string) => (CAMPAIGN_FILE.test(id.replaceAll('\\', '/')) ? false : undefined) };
+
+/** The scenery tables as plain data, so the page does not carry the code that sculpts the scenery. */
+export function writeOutTables() {
+  return {
+    name: 'write-out-tables',
+    apply: 'build' as const,
+    async load(id: string) {
+      if (!id.replaceAll('\\', '/').endsWith('/src/assets/environment/tables.ts')) return null;
+      const tables = await import('./src/assets/environment/tables.js');
+      return Object.entries(tables)
+        .map(([name, value]) => {
+          const text = value instanceof Set ? `new Set(${JSON.stringify([...value])})` : JSON.stringify(value);
+          return `export const ${name} = ${text};\n`;
+        })
+        .join('');
+    },
+  };
+}
+
+/** Workers that run code the page also runs. The two share one file, so the page's visitor downloads it once. */
+const SHARING_WORKER = /new URL\('(\.\/(?:mapWorker|openingMapWorker))\.ts', import\.meta\.url\)/g;
+
+/** Builds those workers together with the page. Vite would give each a second copy of the shared code. */
+export function shareCodeWithWorkers() {
+  return {
+    name: 'share-code-with-workers',
+    apply: 'build' as const,
+    enforce: 'pre' as const,
+    transform(this: { emitFile(file: { type: 'chunk'; id: string }): string }, code: string, importer: string) {
+      const shared = code.replaceAll(SHARING_WORKER, (_, path: string) => {
+        const file = this.emitFile({ type: 'chunk', id: resolve(dirname(importer), `${path}.ts`) });
+        return `import.meta.ROLLDOWN_FILE_URL_${file}`;
+      });
+      return shared === code ? null : { code: shared, map: null };
+    },
+  };
+}
+
+/** Has the page start these workers itself, so they work while the main script downloads. */
+const EARLY_WORKERS = ['modelWorker', 'openingMapWorker', 'bakeWorker'];
+
+export function startWorkersEarly() {
+  return {
+    name: 'start-workers-early',
+    transformIndexHtml: {
+      order: 'post' as const,
+      handler(_html: string, { bundle }: { bundle?: object }) {
+        if (!bundle) return [];
+        const addresses = EARLY_WORKERS.map((name) => {
+          const built = Object.keys(bundle).find((file) => new RegExp(`(^|/)${name}-[^/]*\\.js$`).test(file));
+          if (!built) throw new Error(`The build has no ${name} for the page to start`);
+          return [name, `./${built}`];
+        });
+        const children = earlyWorkerScript(Object.fromEntries(addresses));
+        // After the stylesheets, which the first picture waits for.
+        return [{ tag: 'script', children, injectTo: 'head' as const }];
+      },
+    },
+  };
+}
+
 /** Runtime UI/3D frameworks banned to preserve zero runtime deps and the custom WebGL2/DOM engine. */
 const BANNED_FRAMEWORK_PATHS = [
   { name: 'react', message: 'Zero-runtime-dependency direct DOM UI only.' },
@@ -195,7 +264,10 @@ export default defineConfig(({ command }) => {
       __MALFUTURE_BUILD_ID__: JSON.stringify(buildId),
       __MALFUTURE_BUNDLE_LOCALE__: JSON.stringify(bundleLocale ?? ''),
       __MALFUTURE_VERSION__: JSON.stringify(appVersion),
+      // Nobody can open the campaign yet, so a build need not carry it.
+      'globalThis.__MALFUTURE_NO_CAMPAIGN__': command === 'build' && !CAMPAIGN_ENABLED,
     },
+    worker: { rolldownOptions: { treeshake: withoutCampaign } },
     build: {
       target: 'es2025',
       outDir: 'dist',
@@ -204,6 +276,7 @@ export default defineConfig(({ command }) => {
       // One request per language. Loading ten independent JSON chunks made a
       // single interrupted request drop the entire locale on a cold start.
       rolldownOptions: {
+        treeshake: withoutCampaign,
         output: {
           codeSplitting: {
             groups: SUPPORTED_LOCALES.map((locale) => ({
@@ -214,7 +287,13 @@ export default defineConfig(({ command }) => {
         },
       },
     },
-    plugins: [pruneNonBundledLocales(bundleLocale), copyStaticRuntimeAssets(buildId, bundleLocale, desktop)],
+    plugins: [
+      pruneNonBundledLocales(bundleLocale),
+      copyStaticRuntimeAssets(buildId, bundleLocale, desktop),
+      startWorkersEarly(),
+      shareCodeWithWorkers(),
+      writeOutTables(),
+    ],
     fmt: {
       singleQuote: true,
       semi: true,

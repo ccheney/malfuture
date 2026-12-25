@@ -312,7 +312,7 @@ function resolveTeamSpawns(sim: Simulation): Array<{ tx: number; tz: number } | 
 
 export const environmentAndFogMethods = {
   _initStartingForces(this: Simulation): void {
-    if (initCampaignStartingForces(this)) return;
+    if (!globalThis.__MALFUTURE_NO_CAMPAIGN__ && initCampaignStartingForces(this)) return;
     const spawns = this.map.spawns || [];
     const teamSpawns = resolveTeamSpawns(this);
     const centerTile = MAP_SIZE * 0.5;

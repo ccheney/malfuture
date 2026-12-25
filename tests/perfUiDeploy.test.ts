@@ -4,6 +4,7 @@ import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
 import { FogOfWar } from '../src/game/fogOfWar.js';
 import { InputController } from '../src/game/input.js';
 import { BIOME, generateMap } from '../src/game/mapGen.js';
+import { keptMap, lobbyMap, mapKey } from '../src/game/matchMap.js';
 import { createBiomeAdjacency, hasAdjacentBiome, type ProceduralMapOptions } from '../src/game/map/constants.js';
 import { buildTerrainMesh } from '../src/game/map/terrainMesh.js';
 import {
@@ -499,7 +500,7 @@ test('Issue #227 Pillar 4: graphOnly lobby cards, Dijkstra cost reuse, createBio
   assert.deepEqual(dProcGraph.districts, dProcFull.districts, 'procedural graphOnly districts match');
   assert.ok(dProcGraph.links.length > 0, 'procedural graphOnly has road links');
 
-  // 2. DialogsController._buildCardGraph leaves _previewMapCache empty and _getCachedPreviewMap caches hits
+  // 2. DialogsController._buildCardGraph keeps no whole map, and lobbyMap returns the one it keeps
   const restoreDoc = overrideGlobals({
     document: {
       createElement: () => ({ width: 0, height: 0, getContext: () => null }),
@@ -508,18 +509,14 @@ test('Issue #227 Pillar 4: graphOnly lobby cards, Dijkstra cost reuse, createBio
   try {
     const proto = DialogsController.prototype;
     const mockLobby = {
-      _previewMapCache: new Map(),
       _cardGraphCache: new Map(),
       _peekCardGraph: proto._peekCardGraph,
       _buildCardGraph: proto._buildCardGraph,
-      _getCachedPreviewMap: proto._getCachedPreviewMap,
     };
     const g1 = mockLobby._buildCardGraph('rustbasin', 'wasteland');
-    assert.equal(mockLobby._previewMapCache.size, 0, '_buildCardGraph keeps _previewMapCache empty');
+    assert.equal(keptMap(mapKey('rustbasin')), undefined, '_buildCardGraph keeps no whole map');
     assert.ok(g1.data.links.length > 0 && g1.data.bases.length >= 2);
-    const p1 = mockLobby._getCachedPreviewMap('rustbasin');
-    const p2 = mockLobby._getCachedPreviewMap('rustbasin');
-    assert.equal(p1, p2, '_getCachedPreviewMap returns exact cached preview map instance');
+    assert.equal(lobbyMap('rustbasin'), lobbyMap('rustbasin'), 'lobbyMap returns the map it keeps');
   } finally {
     restoreDoc();
   }

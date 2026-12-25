@@ -397,7 +397,7 @@ export class FrontMenuController {
     this.btnContinueDiscard = byId('btn-discard-autosave') as HTMLButtonElement | null;
     this.modeList = byId('front-mode-list');
     this.btnMultiplayer = byId('btn-front-multiplayer') as HTMLButtonElement | null;
-    const campaignEnabled = callbacks.campaignEnabled ?? CAMPAIGN_ENABLED;
+    const campaignEnabled = !globalThis.__MALFUTURE_NO_CAMPAIGN__ && (callbacks.campaignEnabled ?? CAMPAIGN_ENABLED);
     this.btnCampaign = campaignEnabled ? this._ensureCampaignRow() : null;
     this.campaignDesk =
       campaignEnabled && this.root && typeof document !== 'undefined'

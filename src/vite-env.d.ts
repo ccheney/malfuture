@@ -176,3 +176,5 @@ declare var ResizeObserver: typeof window extends { ResizeObserver: infer R } ? 
 declare const __MALFUTURE_BUILD_ID__: string | undefined;
 declare const __MALFUTURE_BUNDLE_LOCALE__: string | undefined;
 declare const __MALFUTURE_VERSION__: string | undefined;
+/** True in builds made while `CAMPAIGN_ENABLED` is false. Code behind it is left out of them. */
+declare var __MALFUTURE_NO_CAMPAIGN__: boolean | undefined;

@@ -6,6 +6,7 @@ import { MAP_SIZE, TILE_SIZE } from '../src/engine/math.js';
 import { MAPS, MAP_CATALOG, getSelectableMapPlayerCounts } from '../src/game/config.js';
 import { PROCEDURAL_MAP_THEMES } from '../src/game/map/mapThemes.js';
 import { generateMap } from '../src/game/mapGen.js';
+import { keptMap, lobbyMap, mapKey } from '../src/game/matchMap.js';
 import {
   SOUNDTRACK_CATALOG,
   MusicEngine,
@@ -528,7 +529,6 @@ test('Phase 6 (#109): Lobby map cards cache previewOnly worldGraph diagrams and 
           { colorIndex: 1, faction: 'glassbone', allianceTeam: 2, isHuman: false },
         ],
       },
-      _previewMapCache: new Map<string, unknown>(),
       _cardGraphCache: new Map<string, { data?: { links?: unknown[]; bases: unknown[] } }>(),
       _cardQueue: [] as Array<{ mapId: string; theme?: string }>,
       _cardIdleHandle: null as unknown,
@@ -537,13 +537,11 @@ test('Phase 6 (#109): Lobby map cards cache previewOnly worldGraph diagrams and 
       _notifyMpHostConfig: () => {},
       onUiClick: () => {},
     }) as {
-      _previewMapCache: Map<string, unknown>;
       _cardGraphCache: Map<string, { data?: { links?: unknown[]; bases: unknown[] } }>;
       _cardQueue: Array<{ mapId: string; theme?: string }>;
       _cancelCardQueue: typeof proto._cancelCardQueue;
       _drawCardGraph: typeof proto._drawCardGraph;
       _buildCardGraph: typeof proto._buildCardGraph;
-      _getCachedPreviewMap: (id: string) => unknown;
     };
     const drainCards = () => {
       const jobs = mockLobbySelf._cardQueue.slice();
@@ -561,7 +559,13 @@ test('Phase 6 (#109): Lobby map cards cache previewOnly worldGraph diagrams and 
     assert.equal(mockLobbySelf._cardGraphCache.size, 0);
     drainCards();
     assert.equal(mockLobbySelf._cardGraphCache.size, twoPlayerMaps.length);
-    assert.equal(mockLobbySelf._previewMapCache.size, 0, 'Cards keep the graph only, never whole maps');
+    for (const { id } of twoPlayerMaps) {
+      assert.equal(
+        keptMap(mapKey(id, undefined, { players: 2 })),
+        undefined,
+        'Cards keep the graph only, never whole maps'
+      );
+    }
 
     for (const mapMeta of twoPlayerMaps) {
       const cached =
@@ -594,7 +598,7 @@ test('Phase 6 (#109): Lobby map cards cache previewOnly worldGraph diagrams and 
       'Pre-match boot splash must draw zero worldGraph overlay when no map graph is active'
     );
 
-    const rustPreview = mockLobbySelf._getCachedPreviewMap('rustbasin');
+    const rustPreview = lobbyMap('rustbasin');
     const rustTheme = resolveMapTheme('rustbasin', 'wasteland');
     splash.setMatchContext({
       mapId: 'rustbasin',

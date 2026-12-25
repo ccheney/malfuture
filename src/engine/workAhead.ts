@@ -1,13 +1,30 @@
 /** A worker's first message: its script has loaded and the work has begun. */
 export const WORK_STARTED = 'started';
 
+/** A worker the page started before its own code had loaded, and what it has said since. */
+type EarlyWorker = Worker & { said?: (MessageEvent | ErrorEvent)[] };
+
+/** A script for the page's head that starts the workers at these addresses for `earlyWorker` to take. */
+export const earlyWorkerScript = (addresses: Record<string, string>): string =>
+  `window.earlyWorkers={};for(const[n,a]of Object.entries(${JSON.stringify(addresses)}))` +
+  `try{const w=earlyWorkers[n]=new Worker(a,{type:'module'});` +
+  `w.said=[];w.onmessage=w.onerror=e=>w.said.push(e)}catch{}`;
+
+/** A worker the page started, for the first to ask. The dev server's page starts none. */
+export function earlyWorker(name: string): Worker | undefined {
+  const { earlyWorkers } = globalThis as { earlyWorkers?: Record<string, Worker> };
+  const worker = earlyWorkers?.[name];
+  delete earlyWorkers?.[name];
+  return worker;
+}
+
 /**
  * Do some of the page's work in a worker while the main thread does something else. The function
- * returned waits for the result. It gives null when the worker is missing, broken, too slow or not
- * even loaded yet, so the caller can do the work itself.
+ * returned waits for the result. It gives null when the worker is missing, broken or too slow, so the
+ * caller can do the work itself. A worker whose script is still loading then gets `loadMs` in all.
  */
-export function workAhead<T>(start: () => Worker, limitMs = 4000): () => Promise<T | null> {
-  let worker: Worker;
+export function workAhead<T>(start: () => Worker, limitMs = 4000, loadMs = 0): () => Promise<T | null> {
+  let worker: EarlyWorker;
   try {
     worker = start();
   } catch {
@@ -26,9 +43,12 @@ export function workAhead<T>(start: () => Worker, limitMs = 4000): () => Promise
     if (data === WORK_STARTED) started = true;
     else finish(data as T);
   };
+  for (const event of worker.said ?? []) {
+    if (event.type === 'message') worker.onmessage(event as MessageEvent);
+    else worker.onerror(event as ErrorEvent);
+  }
   return () => {
-    if (started) setTimeout(() => finish(null), limitMs);
-    else finish(null);
+    setTimeout(() => finish(null), started ? limitMs : loadMs);
     return result;
   };
 }

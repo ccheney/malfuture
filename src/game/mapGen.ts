@@ -221,7 +221,7 @@ export function generateMap(
     return generateProceduralMap(opts);
   }
 
-  const campaignSpec = getCampaignMapSpec(mapId);
+  const campaignSpec = globalThis.__MALFUTURE_NO_CAMPAIGN__ ? null : getCampaignMapSpec(mapId);
   if (campaignSpec) {
     const explicitSeed = customSeed && typeof customSeed === 'object' ? undefined : customSeed;
     return loadCampaignMap(campaignSpec, { seed: explicitSeed ?? extraOpts?.seed });
