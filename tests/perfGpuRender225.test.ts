@@ -5,6 +5,7 @@ import {
   NON_SHADOW_PROP_TYPES,
   isShadowCastingProp,
   programsAndBuffersMethods,
+  tracedLightScale,
 } from '../src/engine/render/programsAndBuffers.js';
 import { buildCpuModels } from '../src/assets/models.js';
 import { getUniformLocations, setStaticSampler } from '../src/engine/gl.js';
@@ -485,6 +486,36 @@ test('Item 2: R11F_G11F_B10F HDR target selection, lazy bloom/RTGI FBOs, composi
   assert.match(RT_BLUR_FS, /for\s*\(\s*int i = 1;\s*i <= 2;\s*i\+\+\)/);
   const texSizeMatches = RT_BLUR_FS.match(/textureSize\s*\(/g) ?? [];
   assert.equal(texSizeMatches.length, 1, 'textureSize must be hoisted outside the bilateral filter loop');
+});
+
+test('traced lighting is a quarter of the canvas, from 270 rows to 540, and bloom stays at half', () => {
+  type RtCtx = ThisParameterType<typeof programsAndBuffersMethods._ensureRtgiTargets>;
+  const sizes = [
+    // canvas, traced lighting
+    [640, 360, 320, 180],
+    [960, 540, 480, 270],
+    [1440, 810, 480, 270],
+    [1632, 918, 480, 270],
+    [1920, 1080, 480, 270],
+    [2560, 1440, 640, 360],
+    [3840, 2160, 960, 540],
+    [5120, 2880, 960, 540],
+    [2160, 3840, 303, 540],
+    [1, 1, 1, 1],
+  ];
+  for (const [width, height, w, h] of sizes) {
+    const { gl } = createMockGl();
+    const ctx = { gl, gbuffer: { width, height, floatHdr: false }, bloom: null, rtgi: null } as unknown as RtCtx;
+    const rt = programsAndBuffersMethods._ensureRtgiTargets.call(ctx);
+    assert.deepEqual([rt?.width, rt?.height], [w, h], `traced lighting on a ${width}x${height} canvas`);
+    const bloom = programsAndBuffersMethods._ensureBloomTargets.call(ctx);
+    assert.deepEqual([bloom?.width, bloom?.height], [Math.max(1, width >> 1), Math.max(1, height >> 1)]);
+  }
+  for (let rows = 1; rows <= 5000; rows++) {
+    const scale = tracedLightScale(rows);
+    assert.ok(scale > 0 && scale <= 0.5, `${rows} rows`);
+    assert.ok(rows > 2160 || scale >= 0.25, `${rows} rows: never coarser than a quarter up to 4K`);
+  }
 });
 
 test('Item 3: instanced Expansion/Wave2, single-pass collect, Z-row water cull, Aegis CULL_FACE + winding & miniature cars', () => {
