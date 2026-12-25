@@ -668,11 +668,19 @@ async function main(): Promise<void> {
   window.addEventListener('keydown', unlockAudio, { capture: true });
   window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
   window.addEventListener('click', unlockAudio, { capture: true });
+  // Off in the settings and in a hidden tab: nothing can be heard, so stop rendering sound until the
+  // tab is back in front or the player turns something on. A hidden tab with sound on plays as before.
+  const syncAudioSleep = () => {
+    const asleep = document.visibilityState === 'hidden' && audio.isSilent() && music.isSilent();
+    audio.setAsleep(asleep);
+    music.setAsleep(asleep);
+  };
   window.addEventListener('online', () => {
     audio.retryLoads();
     music.retryLoads();
   });
   document.addEventListener('visibilitychange', () => {
+    syncAudioSleep();
     if (document.visibilityState !== 'visible') return;
     if (!music.unlocked) {
       music.tryAutoplay(() => bootSplashRef?.syncAudio?.(music.getState()));
@@ -1695,6 +1703,7 @@ async function main(): Promise<void> {
     music.setVolume(settings.musicVol);
     music.setMuted(uiState.musicMuted);
     music.setSuppressed(Boolean(campaignSession?.isActive()));
+    syncAudioSleep();
     campaignSession?.syncAudioSettings({
       master: settings.masterVol,
       music: settings.musicVol,

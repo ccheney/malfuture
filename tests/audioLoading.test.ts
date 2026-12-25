@@ -395,6 +395,7 @@ test('music that gives way to other music still loads, so it comes back in place
   music.setContext({ mapId: 'rustbasin', mode: 'ambient' });
   assert.equal(trackLoads(), 2);
   assert.equal(music.getState().effectivelyMuted, true);
+  assert.equal(music.isSilent(), false, 'the other music may be playing');
   music.setSuppressed(false);
   assert.equal(trackLoads(), 2);
 });
@@ -454,4 +455,26 @@ test('a track the server does not have is written off and the music moves on, fo
   } finally {
     for (const id of gone) TRACK_MAP[id].available = true;
   }
+});
+
+test('asleep, the context and the decks stop and stay stopped; awake, both run on', async () => {
+  const music = new MusicEngine();
+  const audio = new AudioEngine({ music });
+  audio.unlock();
+  music.unlock();
+  const ctx = audio.ctx as unknown as FakeContext;
+  const deck = decks().find((d) => d.src)!;
+  audio.setMuted(true);
+  music.setMuted(true);
+  assert.ok(audio.isSilent() && music.isSilent());
+  for (const engine of [audio, music]) engine.setAsleep(true);
+  audio.resumeContext();
+  await settle();
+  assert.equal(ctx.state, 'suspended');
+  assert.equal(deck.paused, true);
+  for (const engine of [audio, music]) engine.setAsleep(false);
+  await settle();
+  assert.equal(ctx.state, 'running');
+  assert.equal(deck.paused, false);
+  assert.equal(trackLoads(), 1);
 });

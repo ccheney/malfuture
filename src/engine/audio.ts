@@ -1222,6 +1222,7 @@ export class AudioEngine {
   private _driveCurveCache: Map<number, Float32Array<ArrayBuffer>>;
   /** Every effect, voice and ambience file loads through here, and only while effects are audible. */
   private readonly _loads = new AudioLoadQueue(() => Boolean(this.ctx) && this._effectsAudible());
+  private _asleep = false;
   private _voicePreloadedFactions: Set<string>;
   muted: boolean;
   captionsEnabled: boolean;
@@ -1344,7 +1345,7 @@ export class AudioEngine {
    */
   resumeContext(): void {
     const ctx = this.ctx;
-    if (!ctx) return;
+    if (!ctx || this._asleep) return;
     const state = String(ctx.state);
     if (state === 'running' || state === 'closed') return;
     let pending: Promise<void> | undefined;
@@ -1361,6 +1362,17 @@ export class AudioEngine {
   /** The browser says the connection is back: ask again now for whatever failed. */
   retryLoads(): void {
     this._loads.retryNow();
+  }
+
+  /** Stop the shared context while nobody can hear it (see syncAudioSleep in main.ts), and start it again. */
+  setAsleep(asleep: boolean): void {
+    if (this._asleep === asleep) return;
+    this._asleep = asleep;
+    const ctx = this.ctx;
+    if (!ctx || String(ctx.state) === 'closed') return;
+    // Woken before it has finished suspending, the context still reports 'running', so always ask.
+    const settled = asleep ? ctx.suspend() : ctx.resume().then(() => this._onContextRunning());
+    settled.catch(() => {});
   }
 
   private _onContextRunning(): void {
@@ -2735,6 +2747,11 @@ export class AudioEngine {
 
   isMuted(): boolean {
     return this.muted;
+  }
+
+  /** Off by the player's settings, so nothing here could be heard. */
+  isSilent(): boolean {
+    return !this._effectsAudible();
   }
 
   /** Disable the announcer only. The HUD handles notifications without waiting for a voice slot. */

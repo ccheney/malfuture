@@ -79,7 +79,7 @@ The tool measures separate direct and reflected stereo pairs in the spatial grap
 
 Nothing loads for a channel the player has turned off, by mute, by its own volume or by master volume. Effects, voices and ambience are one channel and music is the other. Turning a channel on loads it then, with synthesized effects standing in until the recordings arrive. Muted captions take their timing from `src/engine/voiceClipLengths.json`. Run `node tools/measure-voice-clips.mjs` after changing a recording.
 
-A lost connection or a server error is retried, first after 1.2 s and at most 15 s apart, and at once when the browser reports that it is back online. A file the server does not have is not asked for again.
+A lost connection or a server error is retried, first after 1.2 s and at most 15 s apart, and at once when the browser reports that it is back online. A file the server does not have is not asked for again. In a hidden tab with both channels off, the audio context and the music stop until the tab returns or a channel is turned on.
 
 ## Load checks
 

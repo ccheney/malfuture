@@ -1583,6 +1583,7 @@ export class MusicEngine {
   private _loadSeq: number;
   /** True when the current track was not loaded because nobody could hear it. */
   private _loadDeferred: boolean;
+  private _resumeOnWake: boolean;
   private _consecutiveErrors: number;
   private _connectionFailures: number;
   private _trackReloads: number;
@@ -1654,6 +1655,7 @@ export class MusicEngine {
 
     this._loadSeq = 0;
     this._loadDeferred = false;
+    this._resumeOnWake = false;
     this._consecutiveErrors = 0;
     this._connectionFailures = 0;
     this._trackReloads = 0;
@@ -2462,6 +2464,11 @@ export class MusicEngine {
     return !this.muted && this.volume > AUDIBLE_LEVEL && this.masterVolume > AUDIBLE_LEVEL;
   }
 
+  /** Off by the player's settings, so nothing here could be heard. */
+  isSilent(): boolean {
+    return !this._isWanted();
+  }
+
   /** Leave the current track unloaded, and stop the one it replaces, until the player turns music on. */
   private _deferLoad(): void {
     this._clearErrorRetryTimer();
@@ -2482,6 +2489,19 @@ export class MusicEngine {
     this._fade.active = false;
     this._decks[this._fade.fromIdx].pause();
     this._applyDeckVolumes();
+  }
+
+  /** Hold the decks while nobody can hear them (see syncAudioSleep in main.ts), and let them run on after. */
+  setAsleep(asleep: boolean): void {
+    const deck = this._decks[this._activeIdx];
+    if (asleep) {
+      this._stopFade();
+      this._resumeOnWake ||= !deck.paused;
+      deck.pause();
+    } else if (this._resumeOnWake) {
+      this._resumeOnWake = false;
+      if (!this._loadDeferred && deck.paused) this._safePlay(deck);
+    }
   }
 
   update(rawDt: number): void {
