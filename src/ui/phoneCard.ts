@@ -4,7 +4,7 @@
 export const PHONE_CARD_QUERY = '(max-width: 960px), (pointer: coarse) and (max-height: 540px)';
 
 export interface PhoneCard {
-  /** Resolves once the visitor gets the game: at once, or when the window outgrows the card, or to watch a replay. */
+  /** Resolves once the visitor gets the game: at once, or when the window outgrows the card, or for a replay link. */
   wanted: Promise<void>;
   /** The visitor chose to watch a replay on this screen. */
   spectating: boolean;
@@ -65,6 +65,9 @@ export function openPhoneCard(query: string): PhoneCard {
     const watch = document.getElementById('mobile-spectate-btn');
     if (!watch || !new URLSearchParams(search).get('replay')) return;
     watch.hidden = false;
+    // A visitor with such a link came to watch, so the game loads behind the card once that is complete.
+    if (document.readyState === 'complete') want();
+    else addEventListener('load', want);
     watch.addEventListener('click', () => {
       if (card.game) return card.game.spectate();
       card.spectating = true;

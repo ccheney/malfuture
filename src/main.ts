@@ -2789,6 +2789,11 @@ async function main(): Promise<void> {
             setPaused(true);
           }
           syncReplayBarUi();
+        })
+        .catch((error: unknown) => {
+          // Leaves the player with a paused replay and not with one that seeks for ever.
+          if (activeSeekToken === token) observerHud.cb.onCancelSeek?.();
+          throw error;
         });
     },
     onCancelSeek: () => {
@@ -3995,6 +4000,7 @@ async function main(): Promise<void> {
       onVersionNotice: (replayVersion, currentVersion) => {
         observerHud?.showVersionMismatch(replayVersion, currentVersion);
       },
+      onReplayAgain: (tick) => observerHud.cb.onSeekTick?.(tick),
       onEnded: () => {
         syncReplayBarUi();
         syncWakeLockWanted();

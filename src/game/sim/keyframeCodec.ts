@@ -408,5 +408,9 @@ export function decodeKeyframe(bytes: Uint8Array<ArrayBuffer>, base: KeyframeBas
         throw new Error('Damaged replay keyframe');
     }
   };
-  return read() as SimKeyframe;
+  const keyframe = read() as SimKeyframe;
+  if (op !== 16 + head[0] + head[1] || num !== op + head[2] || bulk !== bytes.length) {
+    throw new Error('Damaged replay keyframe');
+  }
+  return keyframe;
 }
