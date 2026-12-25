@@ -2,6 +2,7 @@
  * Full simulation save-state serialization and restoration.
  */
 
+import { copyObject } from './copyObject.js';
 import { movementHeight } from './movementHeight.js';
 import { copySupportState, applySupportState, copyDrone, type SupportState } from './supportState.js';
 import { exportFogMemory, importFogMemory, type FogMemorySnapshot } from '../fogMemory.js';
@@ -580,10 +581,12 @@ export function cloneSimGraph<T>(
       memo.set(v, c);
       return c;
     }
-    const c = Object.create(Object.getPrototypeOf(v)) as Record<string, unknown>;
+    const c = copyObject(v as Record<string, unknown>);
     memo.set(v, c);
-    const src = v as Record<string, unknown>;
-    for (const k of Object.keys(src)) c[k] = walk(src[k]);
+    for (const k of Object.keys(c)) {
+      const x = c[k];
+      if (x !== null && typeof x === 'object') c[k] = walk(x);
+    }
     return c;
   };
   return walk(value) as T;
