@@ -696,6 +696,13 @@
   color: var(--muted-txt);
 }
 
+/* The lost signal has gone black and the debrief is up: nobody sees these run. */
+body.is-debrief-settled #holo-comms-panel,
+body.is-debrief-settled #holo-comms-panel::after,
+body.is-debrief-settled #defeat-signal-loss-overlay::before {
+  animation-play-state: paused;
+}
+
 @keyframes defeatSignalCurtain {
   0% {
     background: rgba(24, 6, 10, 0.12);

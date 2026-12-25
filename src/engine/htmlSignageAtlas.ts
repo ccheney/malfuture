@@ -20,6 +20,7 @@ import { isSolarpunkMap } from '../assets/palette.js';
 import { t } from '../i18n/format.js';
 import {
   allocateAtlasTextureStorage,
+  announceAtlasChange,
   createAtlasCanvas,
   createMipmappedAtlasTexture,
   deleteAtlasTexture,
@@ -1731,6 +1732,7 @@ export class HtmlSignageAtlas {
           }
         }
         this._dirty = true;
+        announceAtlasChange(this.canvas);
       };
       img.onerror = () => {
         this._posterImages.set(url, null);
