@@ -6,7 +6,7 @@
  */
 
 import { bindMeshEdges, deleteMeshEdges, reserveMeshEdges } from './meshEdges.js';
-import { fillLater, StoredMesh } from './meshStore.js';
+import { fillLater, readsMesh, StoredMesh } from './meshStore.js';
 
 export const VERTEX_STRIDE_FLOATS = 14;
 export const VERTEX_STRIDE_BYTES = VERTEX_STRIDE_FLOATS * 4;
@@ -953,16 +953,22 @@ function createIndexedVao(
   return { vao, vbo, ebo };
 }
 
-/** Handles for a library mesh. `fillMesh` gives its buffers their contents when it is first drawn. */
+/** Point the bound vertex array at a model's vertices. Leaves ARRAY_BUFFER changed. */
+export function bindMeshVertices(gl: WebGL2RenderingContext, vbo: WebGLBuffer | null): void {
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  bindVertexLayout(gl);
+  bindMeshEdges(gl, vbo);
+  readsMesh(gl, vbo);
+}
+
+/** Handles for a library mesh. Its buffers get their contents when it is first drawn. */
 export function uploadStoredMesh(gl: WebGL2RenderingContext, stored: StoredMesh): GpuMesh {
   const vao = gl.createVertexArray();
   const vbo = gl.createBuffer();
   const ebo = gl.createBuffer();
-  if (vbo) fillLater(vbo, { stored, ebo, edges: reserveMeshEdges(gl, vbo) });
+  if (vbo) fillLater(gl, vbo, { stored, ebo, edges: reserveMeshEdges(gl, vbo) });
   gl.bindVertexArray(vao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-  bindVertexLayout(gl);
-  bindMeshEdges(gl, vbo);
+  bindMeshVertices(gl, vbo);
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
   gl.bindVertexArray(null);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);

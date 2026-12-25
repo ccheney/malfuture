@@ -167,29 +167,73 @@ const unfilled = new WeakMap<WebGLBuffer, Unfilled>();
 /** Those a match is likely to draw soon, the most urgent last. */
 const wanted = new WeakMap<WebGL2RenderingContext, WebGLBuffer[]>();
 
-export function fillLater(vbo: WebGLBuffer, mesh: Unfilled): void {
-  unfilled.set(vbo, mesh);
+interface Bound {
+  vao: WebGLVertexArrayObject | null;
+  /** The unfilled mesh it reads. */
+  empty: WebGLBuffer | undefined;
 }
 
+/** The unfilled mesh a vertex array reads. */
+const readBy = new WeakMap<WebGLVertexArrayObject, WebGLBuffer>();
+/** What each context has bound. */
+const bound = new WeakMap<WebGL2RenderingContext, Bound>();
+
 /**
- * Give a stored mesh its graphics memory. Call it before every draw, ahead of binding the vertex array:
- * it leaves none bound when it uploads.
+ * Fill meshes inside the draw calls themselves, so that no drawing code has to remember it. Costs one
+ * comparison per draw and one lookup per bound vertex array.
  */
+function fillAtDraw(gl: WebGL2RenderingContext): void {
+  const now: Bound = { vao: null, empty: undefined };
+  bound.set(gl, now);
+  const { bindVertexArray, drawElements, drawElementsInstanced } = gl;
+  const fill = () => {
+    if (now.vao) readBy.delete(now.vao);
+    fillMesh(gl, now.empty);
+    now.empty = undefined;
+  };
+  gl.bindVertexArray = (vao) => {
+    now.vao = vao;
+    now.empty = vao ? readBy.get(vao) : undefined;
+    bindVertexArray.call(gl, vao);
+  };
+  gl.drawElements = (mode, count, type, offset) => {
+    if (now.empty) fill();
+    drawElements.call(gl, mode, count, type, offset);
+  };
+  gl.drawElementsInstanced = (mode, count, type, offset, instances) => {
+    if (now.empty) fill();
+    drawElementsInstanced.call(gl, mode, count, type, offset, instances);
+  };
+}
+
+export function fillLater(gl: WebGL2RenderingContext, vbo: WebGLBuffer, mesh: Unfilled): void {
+  unfilled.set(vbo, mesh);
+  if (!bound.has(gl)) fillAtDraw(gl);
+}
+
+/** Note that the bound vertex array reads this mesh. Everything that builds one must call it. */
+export function readsMesh(gl: WebGL2RenderingContext, vbo: WebGLBuffer | null | undefined): void {
+  const now = bound.get(gl);
+  if (!now?.vao || !vbo || !unfilled.has(vbo)) return;
+  now.empty = vbo;
+  readBy.set(now.vao, vbo);
+}
+
+/** Give a stored mesh its graphics memory now. Leaves every binding that drawing uses as it was. */
 export function fillMesh(gl: WebGL2RenderingContext, vbo: WebGLBuffer | null | undefined): void {
   const mesh = vbo ? unfilled.get(vbo) : undefined;
   if (!vbo || !mesh) return;
   unfilled.delete(vbo);
   const { vertices, indices } = mesh.stored.read();
   const edges = computeEdgeDistances(vertices, indices);
-  gl.bindVertexArray(null);
-  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
-  gl.bufferData(gl.ARRAY_BUFFER, vertices, gl.STATIC_DRAW);
-  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.edges);
-  gl.bufferData(gl.ARRAY_BUFFER, edges, gl.STATIC_DRAW);
-  gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ebo);
-  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, indices, gl.STATIC_DRAW);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+  const upload = (buffer: WebGLBuffer | null, data: ArrayBufferView<ArrayBuffer>) => {
+    gl.bindBuffer(gl.COPY_WRITE_BUFFER, buffer);
+    gl.bufferData(gl.COPY_WRITE_BUFFER, data, gl.STATIC_DRAW);
+  };
+  upload(vbo, vertices as Float32Array<ArrayBuffer>);
+  upload(mesh.edges, edges as Uint16Array<ArrayBuffer>);
+  upload(mesh.ebo, indices as Uint32Array<ArrayBuffer>);
+  gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
   release(edges);
   if (!mesh.stored.packed) return;
   release(vertices);

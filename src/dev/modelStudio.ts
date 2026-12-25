@@ -1,6 +1,6 @@
 import { Mat4, Vec3 } from '../engine/math.js';
 import { acquireProgram, createTexture2D, VERTEX_STRIDE_FLOATS } from '../engine/gl.js';
-import { fillMesh, meshData } from '../engine/meshStore.js';
+import { meshData } from '../engine/meshStore.js';
 import type { ComicRenderer } from '../engine/renderer.js';
 import { poseUnitIconPart } from '../engine/render/iconBaker.js';
 import { frameViews } from '../engine/render/propCulling.js';
@@ -269,7 +269,6 @@ export function createModelStudio(r: ComicRenderer) {
       const sample = model.list[0];
       const matrix = sample._partMats![0]!;
       const part = sample.model.parts[0];
-      fillMesh(gl, part.vbo);
       gl.bindVertexArray(part.vao);
       gl.vertexAttrib4f(5, matrix[12], matrix[13], matrix[14], matrix[0]);
       gl.vertexAttrib4f(6, 0, 0.28, model.crystal, sample.objectId);

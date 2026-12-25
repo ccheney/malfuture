@@ -1,9 +1,8 @@
 /** Split a building's authored geometry into rigid assemblies. Flat shading gives
  * every triangle its own vertices, so weld by position only for connectivity.
  * The draw buffers still use every original vertex, normal, UV and material. */
-import { bindVertexLayout, VERTEX_STRIDE_FLOATS as STRIDE } from '../gl.js';
-import { bindMeshEdges } from '../meshEdges.js';
-import { fillMesh, meshData, type MeshData } from '../meshStore.js';
+import { bindMeshVertices, VERTEX_STRIDE_FLOATS as STRIDE } from '../gl.js';
+import { meshData, type MeshData } from '../meshStore.js';
 import type { MeshBounds, ModelPartLike, RendererContext } from './programsAndBuffers.js';
 
 interface Island extends MeshBounds {
@@ -148,16 +147,13 @@ export function meshSections(ctx: RendererContext, part: ModelPartLike): MeshSec
   const sections: MeshSection[] = [];
   const groups = partitionPart(part);
   const gl = ctx.gl;
-  if (gl) fillMesh(gl, part.vbo);
   for (const b of groups) {
     let mesh = part;
     if (groups.length > 1 && part.vbo && gl) {
       const vao = gl.createVertexArray();
       const ebo = gl.createBuffer();
       gl.bindVertexArray(vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);
-      bindVertexLayout(gl);
-      bindMeshEdges(gl, part.vbo);
+      bindMeshVertices(gl, part.vbo);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(b.triangles), gl.STATIC_DRAW);
       gl.bindVertexArray(null);

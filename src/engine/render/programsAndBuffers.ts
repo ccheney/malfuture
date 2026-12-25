@@ -28,13 +28,12 @@ import { SOLARPUNK_LIGHT_EMITTERS, SOLARPUNK_NON_SHADOW_PROP_TYPES } from '../..
 import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
-  bindVertexLayout,
+  bindMeshVertices,
   uploadMesh,
   createTexture2D,
   createFramebuffer,
   type CpuMeshInput,
 } from '../gl.js';
-import { bindMeshEdges } from '../meshEdges.js';
 import { wantMesh, type StoredMesh } from '../meshStore.js';
 import { disposeEdgeSmoothing } from './edgeSmoothing.js';
 import { disposeSmokeVolume } from './smokeVolume.js';
@@ -2296,9 +2295,7 @@ export const programsAndBuffersMethods = {
 
     if (mesh.vbo) {
       wantMesh(gl, mesh.vbo);
-      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
-      bindVertexLayout(gl);
-      bindMeshEdges(gl, mesh.vbo);
+      bindMeshVertices(gl, mesh.vbo);
     }
 
     if (mesh.ebo) {

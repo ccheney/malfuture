@@ -9,7 +9,6 @@ import { campaignFieldIdentity } from '../../game/campaign/runtime/fieldIdentity
 import { prepareBreakups, resetStructureDebris, UNOWNED_COLORS } from './structuralDebris.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
 import { groundLift } from '../../game/sim/movementHeight.js';
-import { fillMesh } from '../meshStore.js';
 import { visibleHitFlash } from './hitFlash.js';
 import { disposeMeshSections } from './fractureMesh.js';
 import {
@@ -2047,7 +2046,6 @@ export const entityPassMethods = {
           }
           if (u.uObjectId) gl.uniform1f(u.uObjectId, entry.item.objectId);
           if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, entry.worldMat);
-          fillMesh(gl, entry.part.vbo);
           gl.bindVertexArray(entry.part.vao);
           gl.drawElementsInstanced(gl.TRIANGLES, entry.part.indexCount, gl.UNSIGNED_INT, 0, 8);
           this._stats.drawCalls++;
@@ -2072,7 +2070,6 @@ export const entityPassMethods = {
 
       forEachRenderablePartMat(this, item, time, sim, (part, worldMat) => {
         if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, worldMat);
-        fillMesh(gl, part.vbo);
         gl.bindVertexArray(part.vao);
         gl.drawElementsInstanced(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0, 8);
         this._stats.drawCalls++;
