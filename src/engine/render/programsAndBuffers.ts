@@ -28,13 +28,13 @@ import { SOLARPUNK_LIGHT_EMITTERS, SOLARPUNK_NON_SHADOW_PROP_TYPES } from '../..
 import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
-  bindVertexLayout,
+  bindMeshVertices,
   uploadMesh,
   createTexture2D,
   createFramebuffer,
   type CpuMeshInput,
 } from '../gl.js';
-import { bindMeshEdges } from '../meshEdges.js';
+import { wantMesh, type StoredMesh } from '../meshStore.js';
 import { disposeEdgeSmoothing } from './edgeSmoothing.js';
 import { disposeSmokeVolume } from './smokeVolume.js';
 
@@ -167,6 +167,7 @@ export interface UploadedMeshLike {
   indexCount: number;
   vertexCount?: number;
   indexType?: number;
+  stored?: StoredMesh;
   vertices?: Float32Array | number[] | null;
   indices?: Uint32Array | number[] | null;
   bounds?: MeshBounds | null;
@@ -194,6 +195,7 @@ export interface ModelPartLike {
   _parentIndex?: number;
   _batchGeometry?: UploadedMeshLike;
   bounds?: MeshBounds | null;
+  stored?: StoredMesh;
   vertices?: Float32Array | number[] | null;
   indices?: Uint32Array | number[] | null;
   mesh?: UploadedMeshLike | null;
@@ -2308,9 +2310,8 @@ export const programsAndBuffersMethods = {
     gl.bindVertexArray(instVao);
 
     if (mesh.vbo) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
-      bindVertexLayout(gl);
-      bindMeshEdges(gl, mesh.vbo);
+      wantMesh(gl, mesh.vbo);
+      bindMeshVertices(gl, mesh.vbo);
     }
 
     if (mesh.ebo) {

@@ -6,8 +6,8 @@
  * shares their packing and VAO layouts, with a single buffer across passes.
  */
 
-import { VERTEX_STRIDE_BYTES, bindVertexLayout } from '../gl.js';
-import { bindMeshEdges } from '../meshEdges.js';
+import { VERTEX_STRIDE_BYTES, bindMeshVertices } from '../gl.js';
+import { readsMesh } from '../meshStore.js';
 
 export const PROP_INSTANCE_STRIDE_BYTES = 8 * Float32Array.BYTES_PER_ELEMENT;
 export const ENTITY_GBUF_STRIDE_FLOATS = 36;
@@ -209,11 +209,10 @@ export function createPartInstanceVao(
 ): WebGLVertexArrayObject | null {
   const vao = gl.createVertexArray();
   gl.bindVertexArray(vao);
-  gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo ?? null);
-  if (layout === 'surface') {
-    bindVertexLayout(gl);
-    bindMeshEdges(gl, part.vbo);
-  } else {
+  if (layout === 'surface') bindMeshVertices(gl, part.vbo ?? null);
+  else {
+    gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo ?? null);
+    readsMesh(gl, part.vbo);
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 3, gl.FLOAT, false, part.positionStrideBytes ?? VERTEX_STRIDE_BYTES, 0);
   }

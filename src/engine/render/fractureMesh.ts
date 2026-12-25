@@ -1,8 +1,8 @@
 /** Split a building's authored geometry into rigid assemblies. Flat shading gives
  * every triangle its own vertices, so weld by position only for connectivity.
  * The draw buffers still use every original vertex, normal, UV and material. */
-import { bindVertexLayout, VERTEX_STRIDE_FLOATS as STRIDE } from '../gl.js';
-import { bindMeshEdges } from '../meshEdges.js';
+import { bindMeshVertices, VERTEX_STRIDE_FLOATS as STRIDE } from '../gl.js';
+import { meshData, type MeshData } from '../meshStore.js';
 import type { MeshBounds, ModelPartLike, RendererContext } from './programsAndBuffers.js';
 
 interface Island extends MeshBounds {
@@ -46,9 +46,7 @@ function finish(b: Island): void {
     d = b.maxZ - b.minZ;
   b.mass = w * d + (w + d) * h;
 }
-function collect(b: Island, part: ModelPartLike, tri: number): void {
-  const verts = part.vertices!,
-    ids = part.indices!;
+function collect(b: Island, { vertices: verts, indices: ids }: MeshData, tri: number): void {
   for (let v = tri; v < tri + 3; v++) {
     const idx = ids[v];
     b.triangles.push(idx);
@@ -66,14 +64,14 @@ function collect(b: Island, part: ModelPartLike, tri: number): void {
 }
 
 export function partitionPart(part: ModelPartLike): Island[] {
-  const verts = part.vertices,
-    indices = part.indices;
+  const { vertices: verts, indices } = meshData(part);
   if (!verts || !indices?.length) return [];
+  const mesh = { vertices: verts, indices };
   // Dishes, turbines, cranes, doors and other animated parts leave as complete mechanisms.
   const split = part.role === 'body' || !part.role || part.role.startsWith('tier') || part.role.startsWith('onlyTier');
   if (!split) {
     const b = emptyIsland();
-    for (let i = 0; i < indices.length; i += 3) collect(b, part, i);
+    for (let i = 0; i < indices.length; i += 3) collect(b, mesh, i);
     finish(b);
     return [b];
   }
@@ -107,7 +105,7 @@ export function partitionPart(part: ModelPartLike): Island[] {
       b = emptyIsland();
       parts.set(id, b);
     }
-    collect(b, part, i * 3);
+    collect(b, mesh, i * 3);
   }
   const sorted = Array.from(parts.values());
   for (const b of sorted) finish(b);
@@ -155,9 +153,7 @@ export function meshSections(ctx: RendererContext, part: ModelPartLike): MeshSec
       const vao = gl.createVertexArray();
       const ebo = gl.createBuffer();
       gl.bindVertexArray(vao);
-      gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);
-      bindVertexLayout(gl);
-      bindMeshEdges(gl, part.vbo);
+      bindMeshVertices(gl, part.vbo);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
       gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(b.triangles), gl.STATIC_DRAW);
       gl.bindVertexArray(null);
