@@ -3088,7 +3088,7 @@ test('Snapshot sync fidelity: every snapshot a guest rebuilds from deltas equals
   });
   const clone = <T>(o: T): T => JSON.parse(JSON.stringify(o)) as T;
   // Everything applyNetSnapshot reads; events and sequence numbers travel separately.
-  const SKIP = new Set(['events', 'netSeq', 'serverTime', 'eventSeq', 'lastEventSeq', 'audioEventSeq']);
+  const SKIP = new Set(['events', 'eventsAfter', 'netSeq', 'serverTime', 'eventSeq', 'lastEventSeq', 'audioEventSeq']);
   const ROWS = [
     'units',
     'buildings',

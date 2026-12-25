@@ -73,6 +73,7 @@ import {
   type BufferedNetSnapshot,
   type NetDeltaSnapshot,
 } from '../game/sim/netCommands.js';
+import { isInNetWorldState, netEventLife } from '../game/sim/netWorldSync.js';
 import {
   CAMPAIGN_NET_COMMAND_LIST,
   CAMPAIGN_NET_COMMANDS,
@@ -107,6 +108,10 @@ export const KEYFRAME_THROTTLE_MS = 400;
 export const KEYFRAME_REQUEST_SPACING_MS = 250;
 /** Guest: how long it waits for a requested keyframe before asking again. */
 export const KEYFRAME_REREQUEST_MS = 1_000;
+/** A guest that missed a broadcast gets no effects or combat sounds older than this. */
+const PASSING_EVENT_MS = 500;
+/** Nor alerts and announcements older than this: map pings last up to 8 s. */
+const NOTICE_EVENT_MS = 8_000;
 export const MAX_PLAYERS = 6;
 export const MAX_CHAT_HISTORY = 100;
 /** The intro length is the agreed-start timeout (#108): a peer that never reports ready does not block the start. */
@@ -1122,6 +1127,8 @@ export class NetSession {
   _hostSnapshotHistory: Map<number, NetSnapshot>;
   /** Host: what each guest's link has carried. Dropped when the guest leaves or rejoins. */
   _snapshotLinks: Map<string, SnapshotLink>;
+  /** Host: which events the broadcasts of the last seconds covered, oldest first. */
+  _broadcastEventMarks: Array<{ at: number; eventSeq: number }>;
   /** Host: mid-match peers refused for MATCH_IN_PROGRESS; never sent snapshots or allowed to chat. */
   _rejectedMidMatchPeers: Set<string>;
   /** Host: human seats handed to AI on mid-match drop, eligible for reclamation on reconnect. */
@@ -1243,6 +1250,7 @@ export class NetSession {
     this._cmdSeq = 0;
     this._hostSnapshotHistory = new Map();
     this._snapshotLinks = new Map();
+    this._broadcastEventMarks = [];
     this._rejectedMidMatchPeers = new Set();
     this._disconnectedMatchSeats = new Map();
     this._lastMatchStartWire = null;
@@ -1324,6 +1332,7 @@ export class NetSession {
   _resetSnapshotSyncState(): void {
     this._hostSnapshotHistory.clear();
     this._snapshotLinks.clear();
+    this._broadcastEventMarks.length = 0;
     this._guestFullSnapshots.clear();
     this._guestAwaitingKeyframe = false;
     this._guestKeyframeRequestedAt = 0;
@@ -3065,8 +3074,10 @@ export class NetSession {
         ...(baseline ? diffNetSnapshot(fullSnap, baseline) : fullSnap),
         netSeq,
         serverTime: now,
-        events: (fullSnap.events || []).filter((e) => ((e as { seq?: number } | null)?.seq ?? 0) > group.eventsAfter),
+        eventsAfter: group.eventsAfter,
+        events: this._eventsForGroup(fullSnap, group.eventsAfter, now),
       };
+      if (fullSnap.world && group.eventsAfter >= fullSnap.world.after) delete packet.world;
       // Recorded before the send: an in-process guest answers from inside it.
       const unsent = new Map<string, SnapshotLink>();
       for (const pid of group.peers) {
@@ -3106,6 +3117,7 @@ export class NetSession {
       }
       if (delivery) statBytes = Math.max(statBytes, delivery.bytes);
     }
+    this._broadcastEventMarks.push({ at: now, eventSeq: this._lastEventSeq });
     // Keep the newest snapshot and each guest's baseline: at most one more than there are guests.
     const inUse = new Set([netSeq]);
     for (const link of this._snapshotLinks.values()) inUse.add(link.sentSeq);
@@ -3133,6 +3145,37 @@ export class NetSession {
       this.stats.lastSnapshotBytes = statBytes;
     }
     return sentCount > 0;
+  }
+
+  /** Host: the newest event that an earlier broadcast at least `ageMs` ago already covered. */
+  _eventSeqBefore(now: number, ageMs: number): number {
+    const marks = this._broadcastEventMarks;
+    for (let i = marks.length - 1; i >= 0; i--) if (now - marks[i].at >= ageMs) return marks[i].eventSeq;
+    return 0;
+  }
+
+  /**
+   * Host: the events a guest still needs after `after`. A guest that kept up gets every one. One that missed
+   * a broadcast does not get the effects and sounds of a moment long gone.
+   */
+  _eventsForGroup(snap: NetSnapshot, after: number, now: number): NonNullable<NetSnapshot['events']> {
+    const passing = this._eventSeqBefore(now, PASSING_EVENT_MS);
+    const notices = this._eventSeqBefore(now, NOTICE_EVENT_MS);
+    const marks = this._broadcastEventMarks;
+    while (marks.length > 1 && now - marks[1].at >= NOTICE_EVENT_MS) marks.shift();
+    const inWorldState = Boolean(snap.world && after < snap.world.after);
+    const events: NonNullable<NetSnapshot['events']> = [];
+    for (const ev of snap.events ?? []) {
+      const seq = typeof ev?.seq === 'number' ? ev.seq : 0;
+      if (seq <= after || (inWorldState && isInNetWorldState(ev))) continue;
+      if (seq <= passing) {
+        const life = netEventLife(ev);
+        if (life === 'passing' || (life === 'notice' && seq <= notices)) continue;
+      }
+      // Rejoining guests find old ruins in ruins instead of watching them all fall at once.
+      events.push(ev.k === 'prop' && seq <= notices ? { ...ev, instant: true } : ev);
+    }
+    return events;
   }
 
   // =========================================================================
@@ -4109,45 +4152,32 @@ export class NetSession {
 
         let resolvedSnap: NetSnapshot = snap;
         const deltaSnap = snap as NetDeltaSnapshot;
-        if (deltaSnap.delta) {
-          const baseSeq = typeof deltaSnap.baseNetSeq === 'number' ? deltaSnap.baseNetSeq : -1;
-          const baseSnap = baseSeq > 0 ? this._guestFullSnapshots.get(baseSeq) : undefined;
-          let minEv = Infinity;
-          if (Array.isArray(deltaSnap.events)) {
-            for (let ei = 0; ei < deltaSnap.events.length; ei++) {
-              const eseq = (deltaSnap.events[ei] as { seq?: number } | null)?.seq;
-              if (typeof eseq === 'number' && eseq < minEv) minEv = eseq;
-            }
+        const baseSnap = deltaSnap.delta ? this._guestFullSnapshots.get(Number(deltaSnap.baseNetSeq)) : undefined;
+        // The packet resumes after an event this guest never got, and brings no state to make up for it.
+        // Nothing follows the final snapshot, so that one is taken as it is.
+        const missedEvents = !snap.world && !snap.gameOver && Number(snap.eventsAfter) > this._guestEventSeq;
+        // After one refused delta every delta is refused until the keyframe: applying a later one would skip
+        // the refused snapshot's events.
+        if (
+          missedEvents ||
+          (deltaSnap.delta &&
+            (this._guestAwaitingKeyframe || !baseSnap || baseSnap.mapgenVersion !== snap.mapgenVersion))
+        ) {
+          const requestMs = Date.now();
+          if (!this._guestAwaitingKeyframe || requestMs - this._guestKeyframeRequestedAt >= KEYFRAME_REREQUEST_MS) {
+            this._guestAwaitingKeyframe = true;
+            this._guestKeyframeRequestedAt = requestMs;
+            this.room.sendToHost({
+              t: 'snap_ack',
+              netSeq: this._lastAppliedNetSeq,
+              eventSeq: this._guestEventSeq,
+              needKeyframe: true,
+            });
           }
-          const snapEvSeq = typeof deltaSnap.eventSeq === 'number' ? deltaSnap.eventSeq : 0;
-          const missedEvents =
-            (snapEvSeq > this._guestEventSeq && minEv === Infinity) ||
-            (minEv !== Infinity && minEv > this._guestEventSeq + 1);
-          // After one refused delta every delta is refused until the keyframe: applying a later one
-          // would skip the refused snapshot's events.
-          if (
-            this._guestAwaitingKeyframe ||
-            !baseSnap ||
-            baseSnap.mapgenVersion !== snap.mapgenVersion ||
-            missedEvents
-          ) {
-            const requestMs = Date.now();
-            if (!this._guestAwaitingKeyframe || requestMs - this._guestKeyframeRequestedAt >= KEYFRAME_REREQUEST_MS) {
-              this._guestAwaitingKeyframe = true;
-              this._guestKeyframeRequestedAt = requestMs;
-              this.room.sendToHost({
-                t: 'snap_ack',
-                netSeq: this._lastAppliedNetSeq,
-                eventSeq: this._guestEventSeq,
-                needKeyframe: true,
-              });
-            }
-            return;
-          }
-          resolvedSnap = reconstructFullNetSnapshot(baseSnap, deltaSnap);
-        } else {
-          this._guestAwaitingKeyframe = false;
+          return;
         }
+        if (baseSnap) resolvedSnap = reconstructFullNetSnapshot(baseSnap, deltaSnap);
+        else this._guestAwaitingKeyframe = false;
         if (typeof resolvedSnap.eventSeq === 'number' && resolvedSnap.eventSeq > this._guestEventSeq) {
           this._guestEventSeq = resolvedSnap.eventSeq;
         }

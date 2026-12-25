@@ -2,15 +2,9 @@
  * Authoritative multiplayer net command execution, snapshot packing, and client interpolation step.
  */
 
+import { netEventsAfter, packNetWorldState } from './netWorldSync.js';
 import { clamp, lerp, lerpAngle } from '../../engine/math.js';
-import {
-  SIM_DT,
-  BASE_ALLOY_STORAGE,
-  BUILDINGS,
-  FACILITY_TIERS,
-  RECOIL_DECAY,
-  UNITS,
-} from '../config.js';
+import { SIM_DT, BASE_ALLOY_STORAGE, BUILDINGS, FACILITY_TIERS, RECOIL_DECAY, UNITS } from '../config.js';
 import { coreDelayAllowed, executeCoreDelay } from '../coreDelay.js';
 import { canDecommissionLeviathan } from './commandCore.js';
 import { canTargetHeavyDrone } from './logisticsTriage.js';
@@ -25,7 +19,7 @@ import {
   type NetSnapshot,
   type NetTeamSnapshot,
 } from '../types.js';
-import type { SimBuildingState, SimNetEvent, SimUnitState, Simulation } from '../simulation.js';
+import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
 import { serializeWaypoints } from './commands.js';
 import { packAirlift } from './airlift.js';
 import { inDropshipRange, readyToLoad } from './airliftRules.js';
@@ -477,15 +471,6 @@ export function deepEqualJson(a: unknown, b: unknown): boolean {
   return true;
 }
 
-function unacknowledgedEvents(history: SimNetEvent[], after: number): SimNetEvent[] {
-  // Events are appended in sequence order. Script setup can discard events
-  // without rewinding the sequence, so count actual entries across gaps.
-  let start = history.length;
-  if (start && (history[0].seq ?? 0) > after) return history.slice();
-  while (start > 0 && (history[start - 1].seq ?? 0) > after) start--;
-  return history.slice(start);
-}
-
 function diffEntityRows(
   rows: unknown[][],
   baseRows: unknown[][] | undefined
@@ -837,6 +822,7 @@ export function diffNetSnapshot(full: NetSnapshot, baseline: NetSnapshot): NetSn
     salvageNodes: salvageDiff.entries,
     scrapFields: scrapDiff.entries,
     events: full.events,
+    ...(full.world ? { world: full.world } : {}),
   };
 
   if (unitDiff.removed.length > 0) deltaSnap.removedUnits = unitDiff.removed;
@@ -1016,6 +1002,7 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
         ? { campaign: baseExt.campaign }
         : {}),
     events: deltaSnap.events || [],
+    ...(deltaSnap.world ? { world: deltaSnap.world } : {}),
   };
   return fullRebuilt;
 }
@@ -2357,7 +2344,7 @@ export const netCommandsMethods = {
       ...(vr.kind ? { kind: vr.kind } : {}),
     }));
 
-    const events = unacknowledgedEvents(this._netEvents, minEventSeq);
+    const events = netEventsAfter(this, minEventSeq);
 
     const fSim = this as unknown as FactionNetSimHost;
     const slagPools: unknown[][] = Array.isArray(fSim.slagPools)
@@ -2471,6 +2458,7 @@ export const netCommandsMethods = {
       craterMines,
       ...(campaign ? { campaign } : {}),
       events,
+      ...(minEventSeq < this._netWorldSeq ? { world: packNetWorldState(this) } : {}),
     };
     return isFullSnapshotOf(baseline, mapgenVersion) ? diffNetSnapshot(fullSnap, baseline) : fullSnap;
   },

@@ -60,6 +60,7 @@ interface Guest {
   applied: Array<{ netSeq: number; snap: NetSnapshot }>;
   frames: NetDeltaSnapshot[];
   refusals: number;
+  sim: Simulation | null;
 }
 
 function makeRig(sim: Simulation, ids: string[], bytesPerTick = Infinity, latencyTicks = 1) {
@@ -108,6 +109,7 @@ function makeRig(sim: Simulation, ids: string[], bytesPerTick = Infinity, latenc
       applied: [],
       frames: [],
       refusals: 0,
+      sim: null,
       net: null as unknown as NetSession,
     };
     guest.net = new NetSession({
@@ -123,7 +125,10 @@ function makeRig(sim: Simulation, ids: string[], bytesPerTick = Infinity, latenc
           return true;
         },
       },
-      onSnapshot: (snap) => guest.applied.push({ netSeq: must(snap.netSeq), snap }),
+      onSnapshot: (snap) => {
+        guest.applied.push({ netSeq: must(snap.netSeq), snap });
+        if (guest.sim) assert.equal(guest.sim.applyNetSnapshot(snap), true);
+      },
     });
     guest.net.role = 'guest';
     guest.net.inMatch = true;
@@ -237,4 +242,142 @@ test('guests on one baseline share one encoding', () => {
     rig.frame();
   }
   assert.equal(rig.encodes() - encodes, rig.host._snapshotSeq - sent);
+});
+
+type Lasting = ReturnType<typeof lastingState>;
+
+/** Everything on the map and in the records that snapshots only describe through events. */
+function lastingState(sim: Simulation) {
+  const { cornerHeights, craterDepth } = sim.map;
+  return {
+    corners: must(cornerHeights).slice(),
+    scorch: must(craterDepth).slice(),
+    props: sim.destructibleProps.map((p) => (p.state === 'intact' ? 0 : 1)),
+    craters: sim.craters.map((c) => ({ ...c })),
+    rubble: sim.rubblePiles.map((r) => ({ ...r })),
+    wreckage: sim.wreckage.map((w) => ({ ...w })),
+    losses: sim._recentLosses.map((l) => ({ ...l })),
+  };
+}
+
+/** Compare with a tolerance for the values the wire rounds. */
+function assertClose(actual: Lasting, expected: Lasting, tolerance: number): void {
+  assert.deepEqual(actual.props, expected.props);
+  assert.deepEqual(actual.losses, expected.losses);
+  for (const key of ['corners', 'scorch'] as const) {
+    let worst = 0;
+    for (let i = 0; i < expected[key].length; i++) {
+      worst = Math.max(worst, Math.abs(actual[key][i] - expected[key][i]));
+    }
+    assert.ok(worst <= tolerance, `${key} differ by ${worst}`);
+  }
+  for (const key of ['craters', 'rubble', 'wreckage'] as const) {
+    assert.equal(actual[key].length, expected[key].length, key);
+    expected[key].forEach((row, i) => {
+      for (const [field, value] of Object.entries(row)) {
+        const got = (actual[key][i] as unknown as Record<string, unknown>)[field];
+        if (typeof value === 'number') assert.ok(Math.abs(Number(got) - value) <= 0.06, `${key} ${i} ${field}`);
+        else assert.equal(got, value);
+      }
+    });
+  }
+}
+
+const guestSim = () => new Simulation({ mapId: 'quadrant_megaplex', isNetClient: true, enableAI: false, localTeam: 1 });
+
+/** A match with far more shooting than the host's history of recent events holds. */
+function bombard(sim: Simulation, t: number, craters = t % 3 === 0 ? 1 : 0): void {
+  for (let i = 0; i < 12; i++) {
+    sim.pushEffect({ type: 'explosion', x: 50 + i, z: 50, y: 0, life: 1, maxLife: 1 });
+  }
+  for (let i = 0; i < craters; i++) sim.createCrater(40 + ((t * 7 + i * 31) % 110), 40 + ((t * 13) % 110), 3, 0.8);
+  const prop = t % 5 === 0 ? sim.destructibleProps.find((p) => p.state === 'intact' && p.propId! % 3 === 0) : null;
+  if (prop) sim._collapseProp(prop);
+  if (t % 40 === 0) sim._pushWreckage(60 + (t % 50), 60, 1, 0);
+}
+
+for (const [name, stalled] of [
+  ['a few seconds', 80],
+  ['most of a minute', 1000],
+] as const) {
+  test(`a guest that missed ${name} of heavy fighting has the same map as one that missed nothing`, () => {
+    const sim = busySim();
+    const rig = makeRig(sim, ['steady', 'stalled']);
+    const steady = must(rig.guests.get('steady'));
+    const late = must(rig.guests.get('stalled'));
+    steady.sim = guestSim();
+    late.sim = guestSim();
+    for (let t = 0; t < stalled + 200; t++) {
+      late.down.full = t > 100 && t < 100 + stalled;
+      if (stalled < 100 || t < stalled) bombard(sim, t, stalled > 100 ? 5 : undefined);
+      sim.step(0.05);
+      rig.frame();
+    }
+    rig.drain();
+    assert.equal(late.refusals, 0, 'missed events never cost a keyframe');
+    assert.ok(late.frames.slice(20).every((f) => f.delta));
+    const resumed = must(late.frames.find((f) => f.tick > 100 + stalled));
+    const kinds = new Set((resumed.events ?? []).map((e) => e.k));
+    if (stalled < 100) {
+      assert.ok(kinds.has('crater') && kinds.has('prop'), 'craters and props it missed are in the next update');
+      assert.equal(resumed.world, undefined);
+      const craters = must(resumed.events).filter((e) => e.k === 'crater').length;
+      const fx = must(resumed.events).filter((e) => e.k === 'fx').length;
+      assert.ok(fx < craters * 20, `effects older than half a second are dropped (${fx})`);
+      assert.deepEqual(lastingState(late.sim), lastingState(steady.sim));
+    } else {
+      assert.ok(resumed.world, 'the host no longer keeps those events and sends the state instead');
+      assertClose(lastingState(late.sim), lastingState(sim), 0.0051);
+    }
+  });
+}
+
+test('a guest that rejoins with a new game gets the craters, ruins and destroyed props of the whole match', () => {
+  const sim = busySim();
+  const rig = makeRig(sim, ['steady', 'leaver']);
+  must(rig.guests.get('steady')).sim = guestSim();
+  must(rig.guests.get('leaver')).sim = guestSim();
+  for (let t = 0; t < 700; t++) {
+    if (t === 600) {
+      const back = rig.join('leaver');
+      back.sim = guestSim();
+    }
+    bombard(sim, t);
+    sim.step(0.05);
+    rig.frame();
+  }
+  rig.drain();
+  const back = must(rig.guests.get('leaver'));
+  assert.equal(back.refusals, 0);
+  assert.deepEqual(lastingState(must(back.sim)), lastingState(must(must(rig.guests.get('steady')).sim)));
+  assert.ok(must(back.sim).destructibleProps.filter((p) => p.state !== 'intact').length > 50);
+});
+
+test('the state sent in place of old events rebuilds the map to within a centimetre, and damaged input cannot break it', () => {
+  const sim = busySim();
+  for (let t = 0; t < 900; t++) {
+    bombard(sim, t, 5);
+    sim.step(0.05);
+  }
+  const snap = sim.packNetSnapshot(0);
+  assert.ok(snap.world, 'a guest from the start needs the state');
+  const bytes = must(encodeBinarySnapshot(snap));
+  assert.ok(bytes.length < 200_000, `state and snapshot stay small (${bytes.length})`);
+  const received = must(decodeBinarySnapshot(bytes));
+  received.events = [];
+  const guest = guestSim();
+  // Marks of an earlier visit to the match are replaced, not added to.
+  guest.createCrater(90, 90, 4, 1);
+  assert.equal(guest.applyNetSnapshot(received), true);
+  assertClose(lastingState(guest), lastingState(sim), 0.0051);
+  assert.equal(sim.packNetSnapshot(sim._netEventSeq).world, undefined, 'a guest that kept up does not');
+
+  const bad = [null, 7, 'x', {}, [null], [[-1, 5]], [[1e9, 5]], [[0.5, 3]], [['a', null]], [[0, 1e308, null, 'z']]];
+  for (const value of bad) {
+    const damaged: Record<string, unknown> = {};
+    for (const key of Object.keys(must(snap.world))) damaged[key] = value;
+    assert.equal(guest.applyNetSnapshot({ ...received, world: damaged as unknown as NetSnapshot['world'] }), true);
+    assert.ok(must(guest.map.cornerHeights).every(Number.isFinite));
+    assert.ok(must(guest.map.craterDepth).every((v) => v >= 0 && v <= 1));
+  }
 });

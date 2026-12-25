@@ -138,6 +138,7 @@ import {
   type ScrapCrateEntry,
   type SlagPoolEntry,
 } from './sim/factionMechanics.js';
+import { recordNetEvent } from './sim/netWorldSync.js';
 import { createAiControllersForSim, snapshotUnitPrevPose, stepDronePrevAndDecay } from './sim/simHelpers.js';
 import { stepCampaignMissionRuntime } from './sim/campaignMissionRuntime.js';
 
@@ -1553,6 +1554,10 @@ export class Simulation {
   localTeam: number;
   playerTeam: number;
   _netEvents: SimNetEvent[];
+  /** Host: events older than `_netEvents` that a guest must not miss. */
+  _keptNetEvents: SimNetEvent[];
+  /** Host: newest lasting event no longer kept. Guests further behind get the world state. */
+  _netWorldSeq: number;
   _netEventSeq: number;
   _lastAppliedEventSeq: number;
   _netFogAccum: number;
@@ -2095,6 +2100,8 @@ export class Simulation {
       Number.isFinite(startingCredits) && startingCredits >= 0 ? Math.round(startingCredits) : STARTING_CREDITS;
     this._recentLosses = [];
     this._netEvents = [];
+    this._keptNetEvents = [];
+    this._netWorldSeq = 0;
     this._netEventSeq = 0;
     this._lastAppliedEventSeq = 0;
     this._netFogAccum = 0;
@@ -2377,11 +2384,7 @@ export class Simulation {
 
   _recordNetEvent(ev: SimNetEvent | null): void {
     if (this.isNetClient || !ev) return;
-    ev.seq = ++this._netEventSeq;
-    this._netEvents.push(ev);
-    if (this._netEvents.length > 1000) {
-      this._netEvents.shift();
-    }
+    recordNetEvent(this, ev);
   }
 
   _recordEntityLoss(
