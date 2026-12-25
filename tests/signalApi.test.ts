@@ -4,6 +4,7 @@ import {
   createMemorySignalStore,
   createSignalHandler,
   createUpstashSignalStore,
+  SIGNAL_RATE_LIMIT_MAX,
   validateDataChannelSdp,
   type SignalRequest,
   type SignalResponse,
@@ -391,35 +392,44 @@ test('P2PRoom connects 6 simultaneous guests to 1 Host cleanly via first-party /
   }
 });
 
-/** Just enough of the Upstash REST API for the signal store. */
-function createFakeUpstash(): typeof fetch {
+/** Just enough of the Upstash REST API for the signal store. `log` gets every command, one list per request. */
+function createFakeUpstash(log: string[][] = []): typeof fetch {
   const strings = new Map<string, string>();
   const hashes = new Map<string, Map<string, string>>();
+  const expiry = new Map<string, number>();
+  const forget = (key: string) => {
+    strings.delete(key);
+    hashes.delete(key);
+    expiry.delete(key);
+  };
   const run = (cmd: string[]): unknown => {
     const [name, key, ...args] = cmd;
+    if (Date.now() >= (expiry.get(key) ?? Infinity)) forget(key);
     const hash = hashes.get(key) ?? new Map<string, string>();
     switch (name) {
       case 'GET':
         return strings.get(key) ?? null;
       case 'SET':
         strings.set(key, args[0]);
+        expiry.set(key, Date.now() + Number(args[2]) * 1000);
         return 'OK';
       case 'INCR':
         strings.set(key, String(Number(strings.get(key) || 0) + 1));
         return Number(strings.get(key));
       case 'EXPIRE':
+        if (args[1] === 'NX' && expiry.has(key)) return 0;
+        expiry.set(key, Date.now() + Number(args[0]) * 1000);
         return 1;
       case 'DEL':
-        strings.delete(key);
-        hashes.delete(key);
+        forget(key);
         return 1;
       case 'HSET':
         hashes.set(key, hash.set(args[0], args[1]));
         return 1;
       case 'HDEL':
         return args.filter((field) => hash.delete(field)).length;
-      case 'HKEYS':
-        return [...hash.keys()];
+      case 'HGET':
+        return hash.get(args[0]) ?? null;
       case 'HGETALL':
         return [...hash].flat();
       default:
@@ -428,6 +438,7 @@ function createFakeUpstash(): typeof fetch {
   };
   return (async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
+    log.push((url.endsWith('/pipeline') ? body : [body]).map((cmd: string[]) => cmd[0]));
     const reply = url.endsWith('/pipeline')
       ? body.map((cmd: string[]) => ({ result: run(cmd) }))
       : { result: run(body) };
@@ -501,6 +512,168 @@ for (const [name, createStore] of STORES) {
     }
   });
 }
+
+for (const [name, createStore] of STORES) {
+  test(`${name} store: polls keep a room open, offers pass after a minute, and a guest cannot revive a room`, async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal('fetch', createFakeUpstash());
+    try {
+      const store = createStore();
+      const handler = createSignalHandler({ store });
+      const room = { roomCode: generateRoomCode(), hostSecret: 'ab'.repeat(16) };
+      const poll = () => invokeSignal(handler, { action: 'poll', ...room, ackOffers: [] });
+      const offer = (peerId = generatePeerId()) =>
+        invokeSignal(handler, {
+          action: 'offer',
+          roomCode: room.roomCode,
+          peerId,
+          offerId: 'S:late',
+          offer: { type: 'offer', sdp: VALID_DC_SDP },
+        });
+      await invokeSignal(handler, { action: 'host', ...room, peerId: generatePeerId() });
+      for (let i = 0; i < 60; i++) {
+        await vi.advanceTimersByTimeAsync(20_000);
+        assert.equal((await poll()).status, 200, `open after ${(i + 1) * 20} s`);
+      }
+
+      for (let i = 0; i < 6; i++) await offer();
+      assert.equal((await offer()).status, 429);
+      await vi.advanceTimersByTimeAsync(61_000);
+      assert.equal((await offer()).status, 200, 'old offers do not fill the room');
+      assert.equal(((await poll()).json.offers as unknown[]).length, 1);
+
+      // The host is gone. Its guest goes on asking.
+      const guest = generatePeerId();
+      for (let i = 0; i < 12; i++) {
+        await vi.advanceTimersByTimeAsync(25_000);
+        await offer(guest);
+      }
+      assert.equal((await offer(guest)).status, 404);
+      const record = { peerId: guest, offerId: 'S:race', sdp: VALID_DC_SDP, createdAt: Date.now() };
+      await store.putOffer(room.roomCode, record, 6, 60);
+      assert.equal(await store.readRoom(room.roomCode), null, 'an offer alone makes no room');
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
+}
+
+test('an open lobby costs one store command per poll and one short write a minute', async () => {
+  vi.useFakeTimers();
+  const log: string[][] = [];
+  vi.stubGlobal('fetch', createFakeUpstash(log));
+  const signalFetch = createSignalFetch(createSignalHandler({ store: STORES[1][1]() }));
+  const host = new P2PRoom({ enableBroadcastChannel: false, enableTrackers: false, enableSignal: true, signalFetch });
+  const commandsIn = async (ms: number) => {
+    log.length = 0;
+    await vi.advanceTimersByTimeAsync(ms);
+    return log.flat().length;
+  };
+  try {
+    await host.hostRoom('Host');
+    await commandsIn(5000);
+    const visible = await commandsIn(600_000);
+    assert.ok(visible >= 460 && visible <= 485, `${visible} commands in 10 minutes`);
+    assert.ok(log.every((trip) => ['HGETALL', 'HSET EXPIRE'].includes(trip.join(' '))));
+
+    vi.stubGlobal('document', { hidden: true });
+    const stillFast = await commandsIn(290_000);
+    assert.ok(stillFast >= 220, 'a host who has just switched to a chat window is found as fast');
+    await commandsIn(20_000);
+    const hidden = await commandsIn(600_000);
+    assert.ok(hidden >= 195 && hidden <= 225, `${hidden} commands in 10 hidden minutes`);
+    vi.stubGlobal('document', { hidden: false });
+    await commandsIn(5000);
+    assert.ok((await commandsIn(60_000)) >= 45, 'fast again once the page is back');
+  } finally {
+    host.close();
+    vi.unstubAllGlobals();
+    vi.useRealTimers();
+  }
+});
+
+test('a guest never waits longer than before, whenever it comes', async () => {
+  vi.useFakeTimers();
+  const signalFetch = createSignalFetch(createSignalHandler({ store: createMemorySignalStore() }));
+  const opts = { enableBroadcastChannel: false, enableTrackers: false, enableSignal: true, signalFetch };
+  const createPeerConnection = createMockPeerConnections() as never;
+  const waits: number[] = [];
+  try {
+    for (let i = 0; i < 30; i++) {
+      const host = new P2PRoom({ ...opts, createPeerConnection });
+      const guest = new P2PRoom({ ...opts, createPeerConnection });
+      const info = await host.hostRoom('Host');
+      assert.ok(info);
+      await vi.advanceTimersByTimeAsync(4000 + i * 50);
+      const askedAt = Date.now();
+      let joinedAt = 0;
+      guest.onPeerJoined = () => (joinedAt = Date.now());
+      await guest.joinRoom(info.roomCode, 'Guest');
+      while (!joinedAt && Date.now() - askedAt < 5000) await vi.advanceTimersByTimeAsync(10);
+      waits.push(joinedAt - askedAt);
+      host.close();
+      guest.close();
+    }
+    // Before: up to 1000 ms for the host and 750 ms for the guest.
+    assert.ok(Math.max(...waits) <= 1800, `${Math.max(...waits)} ms`);
+    assert.ok(waits.reduce((a, b) => a + b) / waits.length <= 1000, `${waits}`);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a guest whose question got no reply asks again after 2 s, not after the 8 s timeout', async () => {
+  const server = createSignalFetch(createSignalHandler({ store: createMemorySignalStore() }));
+  let hung = 0;
+  const signalFetch = ((url: string, init: RequestInit) => {
+    const { action } = JSON.parse(String(init.body));
+    return action === 'poll_answer' && ++hung === 1 ? new Promise(() => {}) : server(url, init);
+  }) as unknown as typeof fetch;
+  const createPeerConnection = createMockPeerConnections() as never;
+  const opts = { enableBroadcastChannel: false, enableTrackers: false, enableSignal: true, signalFetch };
+  const host = new P2PRoom({ ...opts, createPeerConnection });
+  const guest = new P2PRoom({ ...opts, createPeerConnection });
+  let joined = 0;
+  guest.onPeerJoined = () => joined++;
+  vi.useFakeTimers();
+  try {
+    const info = await host.hostRoom('Host');
+    assert.ok(info);
+    await guest.joinRoom(info.roomCode, 'Guest');
+    await vi.advanceTimersByTimeAsync(3000);
+    assert.equal(joined, 1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    assert.equal(joined, 1);
+  } finally {
+    host.close();
+    guest.close();
+    vi.useRealTimers();
+  }
+});
+
+test('polls with the right secret are not counted; guesses are, and then cost the store nothing', async () => {
+  const log: string[][] = [];
+  vi.stubGlobal('fetch', createFakeUpstash(log));
+  try {
+    const handler = createSignalHandler({ store: STORES[1][1]() });
+    const room = { roomCode: generateRoomCode(), hostSecret: 'ab'.repeat(16) };
+    const poll = (hostSecret: string, ip: string) =>
+      invokeSignal(handler, { action: 'poll', ...room, hostSecret, ackOffers: [] }, { 'x-forwarded-for': ip });
+    await invokeSignal(handler, { action: 'host', ...room, peerId: generatePeerId() });
+    for (let i = 0; i < SIGNAL_RATE_LIMIT_MAX + 10; i++)
+      assert.equal((await poll(room.hostSecret, '10.0.0.1')).status, 200);
+    const guess = () => poll('cd'.repeat(16), '10.0.0.2');
+    for (let i = 0; i < SIGNAL_RATE_LIMIT_MAX; i++) assert.equal((await guess()).status, 403);
+    assert.equal((await guess()).status, 429);
+    log.length = 0;
+    assert.equal((await guess()).status, 429);
+    assert.equal(log.length, 0);
+    assert.equal((await poll(room.hostSecret, '10.0.0.1')).status, 200, 'others are not affected');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
 
 test('a v1.9.2 host is told to update and never gets an offer twice', async () => {
   const handler = createSignalHandler({ store: createMemorySignalStore() });
@@ -630,7 +803,7 @@ for (const [name, matches] of LOST_MESSAGES) {
       await vi.advanceTimersByTimeAsync(7000);
       assert.equal(lost, 1);
       assert.deepEqual(events, ['joined']);
-      assert.deepEqual(await store.readOffers(info.roomCode, []), [], 'Every offer was acknowledged');
+      assert.deepEqual((await store.readRoom(info.roomCode))?.offers, [], 'Every offer was acknowledged');
     } finally {
       host.close();
       guest.close();

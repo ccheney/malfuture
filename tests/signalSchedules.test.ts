@@ -74,6 +74,8 @@ function createFakeRedis() {
       }
       case 'HKEYS':
         return [...hash.keys()];
+      case 'HGET':
+        return hash.get(args[0]) ?? null;
       case 'HGETALL':
         return [...hash].flat();
       case 'HEXISTS':
