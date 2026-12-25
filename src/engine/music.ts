@@ -1545,7 +1545,17 @@ export function resolveIntroStinger(mapId?: string, themeMusic?: string): MapInt
 const MAX_RECENT_PER_MOOD = 6;
 /** Fresh loads of one track the server does have, before the music moves on to another. */
 const MAX_TRACK_RELOADS = 2;
+/** Music that should be playing but has not moved or loaded anything for this long is started again. */
+const STUCK_SEC = 20;
+/** After four tracks in a row have failed, how long until the music tries once more. */
+const GIVEN_UP_SEC = 300;
 let _memoryRecentTracks: string[] = [];
+
+/** Changes whenever a deck plays or loads something. */
+function trackProgress(deck: HTMLAudioElement): number {
+  const { buffered } = deck;
+  return (deck.currentTime || 0) + (buffered?.length ? buffered.end(buffered.length - 1) : 0);
+}
 
 export class MusicEngine {
   volume: number;
@@ -1589,6 +1599,8 @@ export class MusicEngine {
   private _trackReloads: number;
   private _errorRetryTimer: ReturnType<typeof setTimeout> | null;
   private _retryTrack: (() => void) | null;
+  private _stuckSec: number;
+  private _progress: number;
   private _decks: [MusicDeckAudio, MusicDeckAudio];
   private _activeIdx: number;
   private _fade: CrossfadeState;
@@ -1661,6 +1673,8 @@ export class MusicEngine {
     this._trackReloads = 0;
     this._errorRetryTimer = null;
     this._retryTrack = null;
+    this._stuckSec = 0;
+    this._progress = 0;
 
     this._decks = [this._createDeck(0), this._createDeck(1)];
     this._activeIdx = 0;
@@ -1909,6 +1923,7 @@ export class MusicEngine {
     const seq = this._loadSeq;
     const trackId = deck._expectedTrackId ?? '';
     const stoppedAt = deck.currentTime || 0;
+    const progress = trackProgress(deck);
     const retry = async (): Promise<void> => {
       this._clearErrorRetryTimer();
       if (this._loadSeq !== seq || trackId !== this._currentTrackId) return;
@@ -1918,6 +1933,8 @@ export class MusicEngine {
       }
       const file = errCode === 3 ? 'broken' : await probeAudioFile(resolveAssetUrl(TRACK_MAP[trackId].url));
       if (this._loadSeq !== seq) return;
+      // A deck that was only stuck, not broken, may have moved on by itself.
+      if (!deck.error && trackProgress(deck) !== progress) return;
       if (file === 'unreachable') {
         this._connectionFailures++;
         this._recoverTrack(deck, errCode);
@@ -2192,7 +2209,9 @@ export class MusicEngine {
       onStateChange?.(this.getState());
       return Promise.resolve(false);
     }
-    if (deck.dataset?.trackId !== track.id || !deck.src) this._loadDeck(deck, track.id);
+    if (deck.dataset?.trackId !== track.id || !deck.src || this._loadDeferred || deck.error) {
+      this._loadDeck(deck, track.id);
+    }
     this._setDeckLevel(deck, this._computeTargetMusicVolume(), true);
 
     if (this.isEffectivelyMuted()) {
@@ -2208,12 +2227,14 @@ export class MusicEngine {
           .then(() => {
             this.unlocked = true;
             this._pendingStart = false;
+            // The track may have been changed while this one was starting.
+            if (track.id !== this._currentTrackId) this._playTrackOnAlternateDeck(this._currentTrackId, true);
             onStateChange?.(this.getState());
             return true;
           })
           .catch(() => {
-            this.unlocked = false;
-            this._pendingStart = true;
+            // A key press may have started the music while this was waiting for the file.
+            if (!this.unlocked) this._pendingStart = true;
             onStateChange?.(this.getState());
             return false;
           });
@@ -2237,7 +2258,7 @@ export class MusicEngine {
     if (this._pendingStart) {
       this._pendingStart = false;
       const deck = this._decks[this._activeIdx];
-      if (deck && deck.dataset?.trackId === this._currentTrackId && deck.src) {
+      if (deck && deck.dataset?.trackId === this._currentTrackId && deck.src && !this._loadDeferred && !deck.error) {
         this._applyDeckVolumes();
         this._safePlay(deck);
       } else {
@@ -2562,6 +2583,8 @@ export class MusicEngine {
       this._applyDeckVolumes();
     }
 
+    this._watchForStuckTrack(dt);
+
     // Proactive seamless loop / rotation before track ends
     const activeDeck = this._decks[this._activeIdx];
     if (
@@ -2580,6 +2603,35 @@ export class MusicEngine {
       activeDeck.currentTime >= activeDeck.duration - (this.crossfadeSec + 0.6)
     ) {
       this._advanceTrack(false);
+    }
+  }
+
+  /**
+   * Safety net: a dead connection does not always raise an error, and a track can stop for reasons nobody
+   * reported. While the player should hear music, a track that neither moves nor loads is recovered.
+   */
+  private _watchForStuckTrack(dt: number): void {
+    const deck = this._decks[this._activeIdx];
+    const stopped = deck.paused && !deck.ended && !deck.error;
+    const running = !this._webAudioConnected || this._webAudioCtx?.state === 'running';
+    const ours = this.unlocked && !this._pendingStart && !this._loadDeferred && this._isWanted();
+    const progress = trackProgress(deck);
+    if (progress !== this._progress || stopped || !running || !ours || this._errorRetryTimer !== null) {
+      this._progress = progress;
+      this._stuckSec = 0;
+      return;
+    }
+    this._stuckSec += dt;
+    const givenUp = this._consecutiveErrors > 3;
+    if (this._stuckSec < (givenUp ? GIVEN_UP_SEC : STUCK_SEC)) return;
+    this._stuckSec = 0;
+    if (deck.ended) {
+      this._advanceTrack(false);
+    } else if (givenUp) {
+      this._consecutiveErrors = 0;
+      this._ensureValidTrack(false);
+    } else {
+      this._recoverTrack(deck, deck.error?.code);
     }
   }
 
@@ -2739,7 +2791,8 @@ export class MusicEngine {
       if (p && typeof p.catch === 'function') {
         p.catch((err: unknown) => {
           const errName = err instanceof Error ? err.name : (err as { name?: string } | null)?.name;
-          if (errName === 'AbortError') return;
+          // A later call may have been allowed, in a key press, before this refusal arrived.
+          if (errName === 'AbortError' || !deck.paused) return;
           if (!err || errName === 'NotAllowedError') {
             this.unlocked = false;
             this._pendingStart = true;

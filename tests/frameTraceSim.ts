@@ -24,6 +24,8 @@ export interface FrameTrace {
   strictVsync?: boolean;
   /** No frames are delivered from the first to the second time. */
   hidden?: readonly [number, number];
+  /** The browser rounds its clock down to this many milliseconds. */
+  clockMs?: number;
   seed?: number;
 }
 
@@ -32,6 +34,8 @@ export interface FrameTraceResult {
   steps: Array<[number, number]>;
   /** Share of the time spent in seconds that showed fewer than 55 frames (or 92% of a slower display). */
   slowShare: number;
+  /** Average frames per second. */
+  fps: number;
   /** Average share of the full-quality pixels that was drawn. */
   pixels: number;
   levelAt: (sec: number) => number;
@@ -62,7 +66,9 @@ export function runFrameTrace(
   let windowMs = 0;
   let windowFrames = 0;
   let totalMs = 0;
+  let frames = 0;
   let prevSec = 0;
+  let prevStamp = 0;
   const target = Math.min(55, 0.92 * (trace.hz ?? 60));
   while (now < trace.seconds * 1000) {
     const sec = now / 1000;
@@ -84,9 +90,12 @@ export function runFrameTrace(
     if (away) shown = ready = trace.hidden![1] * 1000;
     const dt = shown - now;
     now = shown;
-    gov.recordFrameMs(dt, now);
+    const stamp = trace.clockMs ? Math.floor(now / trace.clockMs + 1e-6) * trace.clockMs : now;
+    gov.recordFrameMs(stamp - prevStamp, stamp);
+    prevStamp = stamp;
     if (!away) {
       totalMs += dt;
+      frames++;
       pixelMs += dt * PIXEL_SHARE[level];
       windowMs += dt;
       windowFrames++;
@@ -106,6 +115,7 @@ export function runFrameTrace(
   return {
     steps,
     slowShare: slowMs / totalMs,
+    fps: (1000 * frames) / totalMs,
     pixels: pixelMs / totalMs,
     levelAt: (sec) => steps.reduce((at, [t, l]) => (t <= sec ? l : at), 0),
   };

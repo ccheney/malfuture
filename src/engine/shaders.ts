@@ -34,6 +34,8 @@ import edgeSmoothingFs from './shaders/edgeSmoothing.frag?raw';
 import rtGiFs from './shaders/rtGi.frag?raw';
 import rtBlurFs from './shaders/rtBlur.frag?raw';
 import compositeFs from './shaders/composite.frag?raw';
+import smokeMarch from './shaders/smokeMarch.glsl?raw';
+import smokeVolumeFs from './shaders/smokeVolume.frag?raw';
 import spaceSky from './shaders/spaceSky.glsl?raw';
 import fxOverlayVs from './shaders/fxOverlay.vert?raw';
 import groundMarkers from './shaders/groundMarkers.glsl?raw';
@@ -97,7 +99,13 @@ export const BLOOM_BLUR_FS: string = bloomBlurFs;
 export const EDGE_SMOOTHING_FS: string = edgeSmoothingFs;
 export const RT_GI_FS: string = withCommonLighting(rtGiFs);
 export const RT_BLUR_FS: string = rtBlurFs;
-export const COMPOSITE_FS: string = withCommonLighting(compositeFs).replace('// @include ./spaceSky.glsl', spaceSky);
+export const SMOKE_VOLUME_FS: string = withCommonLighting(smokeVolumeFs).replace(
+  '// @include ./smokeMarch.glsl',
+  smokeMarch
+);
+export const COMPOSITE_FS: string = withCommonLighting(compositeFs)
+  .replace('// @include ./spaceSky.glsl', spaceSky)
+  .replace('// @include ./smokeMarch.glsl', smokeMarch);
 export const FX_OVERLAY_VS: string = withCommonLighting(fxOverlayVs);
 export const FX_OVERLAY_FS: string = withCommonLighting(fxOverlayFs)
   .replace('// @include ./groundMarkers.glsl', groundMarkers)

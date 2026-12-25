@@ -1659,16 +1659,21 @@ export class AudioEngine {
       const list: AudioBuffer[] = [];
       this.samples.set(key, list);
       const priority = CORE_PRELOAD_KEYS.has(key) ? 0 : 1;
-      for (const url of entry.urls) {
+      for (const [take, url] of entry.urls.entries()) {
         // Procedural synthesis stands in for a sample that is missing or not here yet.
-        this._loads.add(priority, async () => {
-          const arr = await fetchAudioFile(resolveAssetUrl(url));
-          const buf = arr && this.ctx ? await this.ctx.decodeAudioData(arr) : null;
-          if (!buf) return;
-          const take = measureTake(key, buf);
-          if (take) this._takes.set(buf, take);
-          list.push(buf);
-        });
+        this._loads.add(
+          // One take of every sound first, then the variations.
+          priority + (take ? 0.5 : 0),
+          async () => {
+            const arr = await fetchAudioFile(resolveAssetUrl(url));
+            const buf = arr && this.ctx ? await this.ctx.decodeAudioData(arr) : null;
+            if (!buf) return;
+            const measured = measureTake(key, buf);
+            if (measured) this._takes.set(buf, measured);
+            list.push(buf);
+          },
+          key
+        );
       }
     }
   }
@@ -1930,6 +1935,7 @@ export class AudioEngine {
       }
       const { key, id, x, z, elevation } = motor;
       const buffer = this.samples.get(key)?.[0];
+      if (!buffer) this._loads.hurry(key);
       if (!buffer || this._totalActiveVoices >= this.getEffectiveMaxGlobalVoices() - 2) continue;
       const world = this._world.locate(this.listener, {
         x,
@@ -2516,6 +2522,7 @@ export class AudioEngine {
   ): 'played' | 'missing' | 'blocked' {
     this._currentSynthStopFns = null;
     const list = this.samples.get(key);
+    if (list?.length === 0) this._loads.hurry(key);
     if (!list || list.length === 0 || !this.ctx || this.ctx.state !== 'running') {
       return 'missing';
     }

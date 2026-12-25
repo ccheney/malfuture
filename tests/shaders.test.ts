@@ -55,7 +55,7 @@ import { ARCHETYPE_THEMES, PRESET_MAP_THEMES } from '../src/game/map/mapThemes.j
 
 test('Every exported shader string starts with #version 300 es and has no unresolved @include', () => {
   const entries = Object.entries(shaderExports);
-  assert.equal(entries.length, 34, `Expected 34 shader exports, got ${entries.length}`);
+  assert.equal(entries.length, 35, `Expected 35 shader exports, got ${entries.length}`);
 
   for (const [name, source] of entries) {
     assert.equal(typeof source, 'string', `${name} must be a string`);
@@ -64,9 +64,9 @@ test('Every exported shader string starts with #version 300 es and has no unreso
   }
 });
 
-test('All 33 GLSL shader files compile and validate cleanly for WebGL2 in under 1000ms', async () => {
+test('All 34 GLSL shader files compile and validate cleanly for WebGL2 in under 1000ms', async () => {
   const result = await compileAllShaders();
-  assert.equal(result.count, 33, `Expected 33 shader files, found ${result.count}`);
+  assert.equal(result.count, 34, `Expected 34 shader files, found ${result.count}`);
   assert.equal(
     result.errors.length,
     0,

@@ -257,10 +257,14 @@ test('snapshot events honor older acknowledgements, history overflow and sequenc
   assert.deepEqual(sim.packNetSnapshot().events, []);
   for (let i = 0; i < 1100; i++) {
     if (i === 700) sim._netEvents.length -= 7;
+    // Old effects are forgotten, old destroyed props are not.
+    if (i % 10 === 0) sim._recordNetEvent({ k: 'fx' });
     sim._recordNetEvent({ k: 'prop', propId: i });
   }
-  const snapshots = sim._netEvents.slice();
-  assert.equal(snapshots.length, 1000);
+  assert.equal(sim._netEvents.length, 1000);
+  const snapshots = [...sim._keptNetEvents, ...sim._netEvents];
+  assert.equal(snapshots.filter((ev) => ev.k === 'prop').length, 1093);
+  assert.equal(snapshots[0].k, 'prop');
   const full = sim.packNetSnapshot();
   assert.notEqual(full.events, sim._netEvents);
   for (const ack of [0, 93, 94, 240.5, 693, 695, 700, 701, 1099, 1100, 1101, NaN]) {
