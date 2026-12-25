@@ -476,11 +476,12 @@ export function initTerrainRelief(ctx: RendererContext, map: RenderMapLike | nul
   uploaded.set(ctx, { span, offsets, vao, vbo, wind: waterWind(map?.seed ?? 0) });
 }
 const identity = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+/** Draw what lies below the board. The world rim program must be bound. */
+export function drawUnderworld(ctx: RendererContext) {
+  drawFramedVesper(ctx);
+  if (resolveHorizonPassPlan(ctx.map).passes.drawWorldRim) drawWorldRim(ctx);
+}
 export function drawTerrainRelief(ctx: RendererContext, shadow = false) {
-  if (!shadow) drawFramedVesper(ctx);
-  if (!shadow && resolveHorizonPassPlan(ctx.map).passes.drawWorldRim) {
-    drawWorldRim(ctx);
-  }
   const data = uploaded.get(ctx);
   if (!data) return;
   const { span, offsets, vao } = data;

@@ -20,6 +20,7 @@ import terrainCelVs from './shaders/terrainCel.vert?raw';
 import worldRim from './shaders/worldRim.glsl?raw';
 import terrainMaterial from './shaders/terrainMaterial.glsl?raw';
 import terrainCelFs from './shaders/terrainCel.frag?raw';
+import worldRimFs from './shaders/worldRim.frag?raw';
 import meshCelVs from './shaders/meshCel.vert?raw';
 import meshCelFs from './shaders/meshCel.frag?raw';
 import meshCelInstancedVs from './shaders/meshCelInstanced.vert?raw';
@@ -80,7 +81,11 @@ export const SHADOW_DEPTH_FS: string = shadowDepthFs;
 export const SHADOW_INSTANCED_VS: string = shadowInstancedVs;
 export const SHADOW_MATRIX_INSTANCED_VS: string = shadowMatrixInstancedVs;
 export const TERRAIN_CEL_VS: string = withCommonLighting(terrainCelVs);
-export const TERRAIN_CEL_FS: string = withCommonLighting(terrainCelFs)
+export const TERRAIN_CEL_FS: string = withCommonLighting(terrainCelFs).replace(
+  '// @include ./terrainMaterial.glsl',
+  terrainMaterial
+);
+export const WORLD_RIM_FS: string = withCommonLighting(worldRimFs)
   .replace('// @include ./terrainMaterial.glsl', terrainMaterial)
   .replace('// @include ./worldRim.glsl', worldRim);
 export const MESH_CEL_VS: string = withCommonLighting(meshCelVs);

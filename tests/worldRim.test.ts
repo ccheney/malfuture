@@ -2,10 +2,12 @@ import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { Camera } from '../src/engine/camera.js';
 import { WORLD_SIZE } from '../src/engine/math.js';
-import { buildHomeworld, CITY_SPHERE } from '../src/engine/render/homeworld.js';
+import { buildHomeworld, buildIntactVesper, CITY_SPHERE } from '../src/engine/render/homeworld.js';
 import { framePentad, pentadShot } from '../src/engine/render/pentadCamera.js';
 import { liftedHomeworldOrigin, pentadLiftPose, setPentadLift } from '../src/engine/render/pentadLift.js';
-import { buildWorldRim } from '../src/engine/render/worldRim.js';
+import { buildWorldRim, drawWorldRim, initWorldRim } from '../src/engine/render/worldRim.js';
+import type { RendererContext } from '../src/engine/render/programsAndBuffers.js';
+import { terrainPassMethods } from '../src/engine/render/terrainPass.js';
 import { VERTEX_STRIDE_FLOATS } from '../src/engine/gl.js';
 import { BIOME } from '../src/game/map/constants.js';
 
@@ -156,4 +158,68 @@ test('the planet splits along deep branching faults and leaves the interior clea
       assert.equal(vertices[vertex + 13], vertices[first + 13]);
     }
   }
+});
+
+test('every vertex below the board carries the negative flag its program expects', () => {
+  const biomes = new Uint8Array(64 * 64).fill(BIOME.WATER);
+  const rim = buildWorldRim({ seed: 91347, biomes }, 64, null, [0.35, 0.32, 0.28]).mesh;
+  for (const { vertices } of [rim, buildHomeworld(128), buildIntactVesper()]) {
+    let highest = -Infinity;
+    for (let i = 11; i < vertices.length; i += VERTEX_STRIDE_FLOATS) highest = Math.max(highest, vertices[i]);
+    assert.ok(highest <= -1, `flag ${highest}`);
+  }
+});
+
+function rimScene(viewProj: Float32Array) {
+  const log: string[] = [];
+  const gl = new Proxy({} as Record<string, unknown>, {
+    get(target, key: string) {
+      if (key in target) return target[key];
+      if (/^[A-Z]/.test(key)) return key.length;
+      if (key.startsWith('create')) return () => ({});
+      if (key === 'useProgram') return (p: { name: string }) => log.push(p.name);
+      if (key.startsWith('draw')) return () => log.push('draw');
+      return () => undefined;
+    },
+  });
+  const size = 8;
+  const program = (name: string) => ({ name, _uniforms: {} });
+  const ctx = {
+    gl,
+    programs: { terrainCel: program('ground'), worldRim: program('rim') },
+    mapSize: size,
+    terrainMesh: { vao: {}, indexCount: size * size * 6 },
+    procTex: {},
+    _stats: { drawCalls: 0, triangles: 0 },
+    // The view stays inside the map, so the planet below it is hidden.
+    _ambientCullBounds: { minX: 4, maxX: 9, minZ: 4, maxZ: 9 },
+    _uboSyncedCam: { viewProj, eye: [8, 20, 8] },
+    _bindCommonLightingUniforms() {},
+    _applyTerrainPlacementUniforms() {},
+  } as unknown as RendererContext;
+  initWorldRim(ctx, { cornerHeights: new Float32Array((size + 1) ** 2) }, [0.35, 0.32, 0.28]);
+  return { ctx, log };
+}
+
+test('the rim draws in the first frame even out of sight, so its pipeline is not built in the middle of a match', () => {
+  // Everything on the map lies outside this view.
+  const away = new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1e6, 0, 0, 1]);
+  const { ctx, log } = rimScene(away);
+  drawWorldRim(ctx);
+  assert.ok(log.includes('draw'));
+  log.length = 0;
+  drawWorldRim(ctx);
+  assert.equal(log.length, 0);
+  // A restored context has new programs.
+  ctx.programs = { ...ctx.programs, worldRim: { _uniforms: {} } } as unknown as RendererContext['programs'];
+  drawWorldRim(ctx);
+  assert.ok(log.includes('draw'));
+});
+
+test('the ground pass draws the rim with its own program and hands the ground program back', () => {
+  const { ctx, log } = rimScene(new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]));
+  terrainPassMethods._drawTerrainGBuffer.call(ctx, null, ctx._uboSyncedCam as never, 0, null);
+  assert.deepEqual(log.slice(0, 3), ['ground', 'draw', 'rim']);
+  assert.equal(log[3], 'draw');
+  assert.equal(log.at(-1), 'ground');
 });
