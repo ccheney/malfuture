@@ -195,8 +195,10 @@ async function runInPage(origins, chosen, { load, blocks, passes, check, checkFr
       gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, buffer);
       images.push(buffer);
       gl.bindFramebuffer(gl.FRAMEBUFFER, renderer.gbuffer.fbo);
-      for (let i = 0; i < 3; i++) {
-        gl.readBuffer(gl.COLOR_ATTACHMENT0 + i);
+      for (const texture of [renderer.gbuffer.rt0, renderer.gbuffer.rt1, renderer.gbuffer.rt2]) {
+        // Two builds may attach the same targets in another order.
+        const at = [0, 1, 2].find((i) => gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) === texture);
+        gl.readBuffer(gl.COLOR_ATTACHMENT0 + at);
         const byte = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE) === gl.UNSIGNED_BYTE;
         const image = byte ? new Uint8Array(buffer.length) : new Float32Array(buffer.length);
         gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, byte ? gl.UNSIGNED_BYTE : gl.FLOAT, image);

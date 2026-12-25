@@ -84,7 +84,7 @@ test('On Direct3D every shader with several targets is drawn once for each set o
     [
       [mesh, [10, 11, 12]],
       [signage, [10, 11, 12]],
-      [signage, [10, 0, 12]],
+      [signage, [0, 11, 12]],
     ]
   );
   assert.deepEqual(draws[0].units, [0, 1], 'two sampler types never share a unit in a draw');

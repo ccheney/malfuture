@@ -23,8 +23,8 @@ uniform sampler2D depthMap;
 uniform float floorY;
 uniform vec3 paper;
 uniform bool matte;
-layout(location=0) out vec4 color;
-layout(location=1) out vec4 normal;
+layout(location=0) out vec4 normal;
+layout(location=1) out vec4 color;
 layout(location=2) out vec4 glow;
 void main(){
   vec2 p = vUv - 0.5;

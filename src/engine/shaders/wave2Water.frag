@@ -16,8 +16,8 @@ uniform vec2 uWakeDirections[24];
 
 // @include ./commonLighting.glsl
 
-layout(location = 0) out vec4 outColor;
-layout(location = 1) out vec4 outNormalDepthId;
+layout(location = 0) out vec4 outNormalDepthId;
+layout(location = 1) out vec4 outColor;
 layout(location = 2) out vec4 outEmissive;
 
 // An idle unit sends out little rings. A moving hull parts the surface at

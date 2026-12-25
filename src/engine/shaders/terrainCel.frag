@@ -30,8 +30,8 @@ uniform vec4 uIntroPowerWave;
 // @include ./commonLighting.glsl
 // @include ./terrainMaterial.glsl
 
-layout(location = 0) out vec4 outColor;
-layout(location = 1) out vec4 outNormalDepthId;
+layout(location = 0) out vec4 outNormalDepthId;
+layout(location = 1) out vec4 outColor;
 layout(location = 2) out vec4 outEmissive;
 
 // Night weight of the baked light map. At 1.0 the worst night review shots ran 1.79x master's mean
