@@ -1489,6 +1489,8 @@ export function validateAndNormalizeReplay(raw: unknown): ReplayData {
 
 /** Time a frame of normal playback gives to a keyframe being captured. */
 const CAPTURE_SLICE_MS = 6;
+/** Once a frame has spent this long on ticks, it runs only those that real time needs. */
+const FAST_PLAYBACK_MS = 20;
 /** Playback takes the extra keyframes near the playhead while one costs no more than this. */
 const CHEAP_CAPTURE_MS = 60;
 /** A seek leaves keyframes every `NEAR_INTERVAL_TICKS` over the last ticks before its target. */
@@ -1770,6 +1772,8 @@ export class PlaybackController {
   setSpeed(speed: number): number {
     const num = Number(speed);
     this.speed = (VALID_PLAYBACK_SPEEDS as readonly number[]).includes(num) ? num : 1;
+    // Ticks still owed at the old speed would run in a burst at the new one.
+    this.accumulator %= this.stepDt;
     return this.speed;
   }
 
@@ -2020,8 +2024,11 @@ export class PlaybackController {
     if (!this.playing || this.paused || this.ended || this.seeking) return [];
     if (!Number.isFinite(frameDt) || frameDt <= 0) return [];
 
-    this.accumulator += Math.min(frameDt, 0.25) * this.speed;
+    const dt = Math.min(frameDt, 0.25);
+    this.accumulator += dt * this.speed;
     const stepped: PlaybackStepResult[] = [];
+    const start = performance.now();
+    const realTimeTicks = Math.ceil(dt / this.stepDt);
     // Keyframes close together make going back a few seconds quick. Fast playback and slow machines
     // have no time to spare for them between ticks.
     const interval =
@@ -2035,6 +2042,11 @@ export class PlaybackController {
     ) {
       this.accumulator = Math.max(0, this.accumulator - this.stepDt);
       stepped.push(this._executeTick(sim, true, interval));
+      if (stepped.length >= realTimeTicks && performance.now() - start >= FAST_PLAYBACK_MS) {
+        // The rest waits for the next frames. A computer that never catches up plays slower than asked.
+        this.accumulator = Math.min(this.accumulator, 0.25 * this.speed);
+        break;
+      }
     }
     if (this._startOver) {
       if (this.onReplayAgain) this.onReplayAgain(this.currentTick);
