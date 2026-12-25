@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createUpstashClient, handleOptionsPreflight, readStreamBuffer } from './_http.js';
-import { sanitizeReplayText as sanitizeText } from '../src/game/replayManager.js';
+import { sanitizeReplayText as sanitizeText } from '../src/game/replayText.js';
 import {
   PqcError,
   exportPublicBundle,
