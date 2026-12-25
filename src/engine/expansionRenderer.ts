@@ -50,7 +50,7 @@ import {
   getRememberedVault,
   getRememberedWaystation,
 } from '../game/fogMemory.js';
-import { uploadMesh, destroyMesh, type GpuMesh } from './gl.js';
+import { uploadMesh } from './gl.js';
 import * as SubRender from './render/subRendererCommon.js';
 import { SubRendererBase, type SubRendererProgramSpec } from './render/subRendererCommon.js';
 import { resolveBridgeGeometry } from '../game/map/bridgeGeometry.js';
@@ -463,7 +463,6 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
   private _maglevTrackCache: {
     key: string;
     model: NormalizedExpansionModel;
-    gpuMesh: GpuMesh;
   } | null;
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -490,7 +489,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     const rawRoute = sim?.worldMechanics?.maglevRoute || sim?.maglevRoute || sim?.map?.maglevRoute || [];
     if (!Array.isArray(rawRoute) || rawRoute.length < 2) {
       if (this._maglevTrackCache) {
-        destroyMesh(gl, this._maglevTrackCache.gpuMesh);
+        this._releaseModel(gl, this._maglevTrackCache.model);
         this._maglevTrackCache = null;
       }
       return null;
@@ -522,7 +521,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
     }
 
     if (this._maglevTrackCache) {
-      destroyMesh(gl, this._maglevTrackCache.gpuMesh);
+      this._releaseModel(gl, this._maglevTrackCache.model);
       this._maglevTrackCache = null;
     }
 
@@ -681,7 +680,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
         },
       ],
     };
-    this._maglevTrackCache = { key, model, gpuMesh };
+    this._maglevTrackCache = { key, model };
     return model;
   }
 
@@ -2942,7 +2941,7 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
   dispose(freeGpu = true): void {
     const canFree = this._disposeBase(this.gl, freeGpu);
     if (this._maglevTrackCache) {
-      if (canFree && this.gl) destroyMesh(this.gl, this._maglevTrackCache.gpuMesh);
+      if (canFree && this.gl) this._releaseModel(this.gl, this._maglevTrackCache.model);
       this._maglevTrackCache = null;
     }
     this.models = {};

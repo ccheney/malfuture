@@ -137,6 +137,7 @@ export interface FrontMenuCallbacks {
   onHostOnline: (mode: LobbyGameMode) => void;
   onOpenMultiplayer: () => void;
   onGuidedSkirmish: (faction: FactionId) => void;
+  onTutorialFaction?: (faction: FactionId) => void;
   onOpenSettings: () => void;
   onOpenCampaign?: () => void;
   onLaunchCampaign?: (request: CampaignLaunchRequest) => void | Promise<void>;
@@ -432,7 +433,10 @@ export class FrontMenuController {
 
     const picker = byId('front-tutorial-picker');
     this._picker = picker ? new TutorialFactionPicker(picker) : null;
-    picker?.addEventListener('change', () => this.renderBrief());
+    picker?.addEventListener('change', () => {
+      this.renderBrief();
+      if (this._picker) this._cb.onTutorialFaction?.(this._picker.faction);
+    });
     this._tutorialRow = byId('btn-front-tutorial') as HTMLButtonElement | null;
     if (this._tutorialRow) {
       const featured = shouldFeatureTutorial();

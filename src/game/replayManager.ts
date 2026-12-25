@@ -33,6 +33,13 @@ import {
   type SuperweaponRaceConfig,
 } from './types.js';
 import { versionMismatchError } from './versionRefusal.js';
+import {
+  KEYFRAME_INTERVAL_TICKS,
+  MAX_PLAYBACK_KEYFRAMES,
+  NEAR_INTERVAL_TICKS,
+  ReplayKeyframes,
+  isSimKeyframe,
+} from './replayKeyframes.js';
 import type { SimKeyframe } from './sim/serialization.js';
 import type { SimRepairDrone } from './simulation.js';
 import { computeSimCampaignHash, type CampaignCheckpointSimLike } from './campaign/checkpoints.js';
@@ -74,15 +81,7 @@ export function replaySimVersionDiffers(header: { simVersion?: unknown } | null 
 }
 export const REPLAY_TICK_RATE = 20;
 export const REPLAY_SIM_DT = SIM_DT;
-export const KEYFRAME_INTERVAL_TICKS = 600; // 30s at 20 Hz
-/**
- * Most keyframes a playback keeps in memory. Keyframes share every buffer and object that did not
- * change since the previous one; measured on four-team quadrant_megaplex at 12 minutes, the first
- * keyframe holds about 8 MB of heap and each later one about 3.5 MB, so 12 keyframes hold about
- * 45 MB. Past this budget older keyframes are thinned (the one closest to its predecessor goes
- * first); tick 0 and the newest keyframe always stay. A seek then fast-forwards a little further.
- */
-export const MAX_PLAYBACK_KEYFRAMES = 12;
+export { KEYFRAME_INTERVAL_TICKS, MAX_PLAYBACK_KEYFRAMES };
 export const VALID_PLAYBACK_SPEEDS = Object.freeze([0.5, 1, 2, 4, 8] as const);
 
 export type ReplayEventType =
@@ -250,14 +249,9 @@ export interface ReplaySimLike extends SimulationLike {
   restoreState?: (snap: Record<string, unknown>) => boolean;
   /** Whole-sim in-memory keyframe, including AI controller state and every team's fog. */
   captureKeyframe?: () => SimKeyframe;
+  /** The same capture in pieces; the sim must not step before the last one. */
+  captureKeyframeSteps?: () => Generator<void, SimKeyframe>;
   restoreKeyframe?: (kf: SimKeyframe) => boolean;
-}
-
-/** A playback keyframe: a whole-sim keyframe when the sim supports it, else a serialized snapshot. */
-export type PlaybackKeyframe = SimKeyframe | Record<string, unknown>;
-
-function isSimKeyframe(kf: PlaybackKeyframe): kf is SimKeyframe {
-  return (kf as SimKeyframe).kind === 'sim-keyframe';
 }
 
 export interface CheckpointMismatchInfo {
@@ -1518,6 +1512,25 @@ export function validateAndNormalizeReplay(raw: unknown): ReplayData {
   };
 }
 
+/** Time a frame of normal playback gives to a keyframe being captured. */
+const CAPTURE_SLICE_MS = 6;
+/** Playback takes the extra keyframes near the playhead while one costs no more than this. */
+const CHEAP_CAPTURE_MS = 60;
+/** A seek leaves keyframes every `NEAR_INTERVAL_TICKS` over the last ticks before its target. */
+const SEEK_TAIL_TICKS = 1000;
+
+/** Let the browser draw and handle input. `setTimeout(0)` would idle 4 ms or more each time. */
+function nextTask(): Promise<void> {
+  return new Promise((resolve) => {
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      port1.close();
+      resolve();
+    };
+    port2.postMessage(null);
+  });
+}
+
 export class PlaybackController {
   replay: ReplayData;
   sim: ReplaySimLike | null;
@@ -1533,7 +1546,11 @@ export class PlaybackController {
   speed: number;
   _commandsByTick: Map<number, ReplayCommandEntry[]>;
   _checkpointsByTick: Map<number, string>;
-  _keyframes: Map<number, PlaybackKeyframe>;
+  _keyframes: ReplayKeyframes;
+  /** The keyframe of the current tick while its capture is spread over frames. */
+  _capture: { tick: number; steps: Generator<void, SimKeyframe>; spentMs: number } | null;
+  /** What the last spread capture cost in all. */
+  _captureMs: number;
   _mismatchNotified: boolean;
   diverged: boolean;
   /** Tick of the first checkpoint mismatch, or -1. */
@@ -1542,6 +1559,8 @@ export class PlaybackController {
   seeking: boolean;
   /** Destination tick of the active seek, or -1 when idle. */
   seekTargetTick: number;
+  /** Number of the newest seek; an older one that is still waiting stops when it sees another. */
+  _seekId: number;
   currentTick: number;
   accumulator: number;
   playing: boolean;
@@ -1584,12 +1603,15 @@ export class PlaybackController {
       this._checkpointsByTick.set(cp.tick, cp.hash);
     }
 
-    this._keyframes = new Map();
+    this._keyframes = new ReplayKeyframes(() => this.currentTick, this.maxKeyframes);
+    this._capture = null;
+    this._captureMs = 0;
     this._mismatchNotified = false;
     this.diverged = false;
     this.divergedAtTick = -1;
     this.seeking = false;
     this.seekTargetTick = -1;
+    this._seekId = 0;
     this.currentTick = 0;
     this.accumulator = 0;
     this.playing = Boolean(options.autoPlay);
@@ -1614,42 +1636,61 @@ export class PlaybackController {
     if (this._keyframes.has(tick)) return true;
     try {
       if (typeof sim.captureKeyframe === 'function') {
-        this._keyframes.set(tick, sim.captureKeyframe());
+        this._keyframes.add(tick, sim.captureKeyframe());
       } else if (typeof sim.serializeState === 'function') {
         // Fallback for sim-likes without whole-sim keyframes: the save snapshot. It does not carry
         // AI controller state, so a seek from it can differ when AI teams play.
-        this._keyframes.set(tick, cloneValue(sim.serializeState()));
+        this._keyframes.add(tick, cloneValue(sim.serializeState()));
       } else {
         return false;
       }
-      this._thinKeyframes();
       return true;
     } catch {
       return false;
     }
   }
 
-  /** Keep at most `maxKeyframes`: drop the keyframe closest to its predecessor (never 0 or the newest). */
-  _thinKeyframes(): void {
-    while (this._keyframes.size > this.maxKeyframes) {
-      const ticks = [...this._keyframes.keys()].sort((a, b) => a - b);
-      let dropIdx = -1;
-      let bestGap = Infinity;
-      for (let i = 1; i < ticks.length - 1; i++) {
-        if (ticks[i] === 0) continue;
-        const gap = ticks[i + 1] - ticks[i - 1];
-        if (gap < bestGap) {
-          bestGap = gap;
-          dropIdx = i;
-        }
-      }
-      if (dropIdx < 0) return;
-      this._keyframes.delete(ticks[dropIdx]);
+  /** Start the keyframe of `tick`, the tick the sim is at. `_continueCapture` does the work. */
+  _beginCapture(tick: number, sim: ReplaySimLike | null): void {
+    if (!sim || this._keyframes.has(tick)) return;
+    if (typeof sim.captureKeyframeSteps !== 'function') {
+      this.captureKeyframe(tick, sim);
+      return;
     }
+    this._capture = { tick, steps: sim.captureKeyframeSteps(), spentMs: 0 };
   }
 
-  _restoreKeyframe(tick: number, sim: ReplaySimLike): boolean {
-    const kf = this._keyframes.get(tick);
+  /** Start a keyframe of the current tick unless one shortly before it does as well. */
+  _captureNear(sim: ReplaySimLike | null): void {
+    if (this.currentTick - this._keyframes.lastBefore(this.currentTick) < NEAR_INTERVAL_TICKS / 2) return;
+    this._beginCapture(this.currentTick, sim);
+  }
+
+  /** Go on with a started capture for about `budgetMs`. True when none is left to finish. */
+  _continueCapture(budgetMs = Infinity): boolean {
+    const capture = this._capture;
+    if (!capture) return true;
+    const start = performance.now();
+    let spent = 0;
+    try {
+      while (spent < budgetMs) {
+        const step = capture.steps.next();
+        spent = performance.now() - start;
+        if (!step.done) continue;
+        this._capture = null;
+        this._captureMs = capture.spentMs + spent;
+        this._keyframes.add(capture.tick, step.value);
+        return true;
+      }
+    } catch {
+      this._capture = null;
+      return true;
+    }
+    capture.spentMs += spent;
+    return false;
+  }
+
+  _restoreKeyframe(tick: number, sim: ReplaySimLike, kf = this._keyframes.get(tick)): boolean {
     if (!kf) return false;
     let ok = false;
     if (isSimKeyframe(kf)) {
@@ -1688,6 +1729,14 @@ export class PlaybackController {
         currentSimVersion: REPLAY_SIM_VERSION,
       });
     }
+  }
+
+  /** Playback is over: frees the keyframes. */
+  dispose(): void {
+    this.stop();
+    this._seekId++;
+    this._capture = null;
+    this._keyframes.dispose();
   }
 
   setSpeed(speed: number): number {
@@ -1736,6 +1785,7 @@ export class PlaybackController {
     this.diverged = false;
     this.divergedAtTick = -1;
     this._mismatchNotified = false;
+    this._capture = null;
     if (sim) {
       this.sim = sim;
       if (!this._restoreKeyframe(0, sim)) {
@@ -1763,6 +1813,7 @@ export class PlaybackController {
     checkCheckpoints: boolean,
     keyframeInterval = KEYFRAME_INTERVAL_TICKS
   ): PlaybackStepResult {
+    this._continueCapture();
     const tick = this.currentTick;
     if (tick === 0 && !this._keyframes.has(0)) {
       this.captureKeyframe(0, sim);
@@ -1788,9 +1839,7 @@ export class PlaybackController {
     const nextTick = tick + 1;
     this.currentTick = nextTick;
 
-    if (keyframeInterval > 0 && nextTick > 0 && nextTick % keyframeInterval === 0 && !this._keyframes.has(nextTick)) {
-      this.captureKeyframe(nextTick, sim);
-    }
+    if (nextTick % keyframeInterval === 0) this._beginCapture(nextTick, sim);
 
     if (checkCheckpoints) {
       this._checkCheckpoint(nextTick, sim);
@@ -1813,7 +1862,9 @@ export class PlaybackController {
     if (this.ended) {
       return { tick: this.currentTick, commands: [], ended: true };
     }
-    return this._executeTick(sim, true);
+    const result = this._executeTick(sim, true);
+    this._continueCapture();
+    return result;
   }
 
   stepTicks(count: number, sim: ReplaySimLike | null = this.sim): PlaybackStepResult[] {
@@ -1825,27 +1876,23 @@ export class PlaybackController {
     return out;
   }
 
-  _prepareSeek(targetTick: number, sim: ReplaySimLike | null): number {
+  /** Clamps and announces the target of a seek. */
+  _startSeek(targetTick: number, sim: ReplaySimLike | null): number {
     const clampedTarget = Math.max(0, Math.min(this.totalTicks, Math.floor(Number(targetTick) || 0)));
     if (sim) this.sim = sim;
-    const activeSim = sim || this.sim;
-
-    // Nearest keyframe at or before the target. Going back always restores one; going forward
-    // restores one only when it is ahead of where playback already is.
-    let bestKfTick = -1;
-    for (const kfTick of this._keyframes.keys()) {
-      if (kfTick <= clampedTarget && kfTick > bestKfTick) bestKfTick = kfTick;
-    }
-    if (activeSim && bestKfTick >= 0) {
-      if (clampedTarget < this.currentTick || bestKfTick > this.currentTick) {
-        this._restoreKeyframe(bestKfTick, activeSim);
-      }
-    }
-
+    this._capture = null;
     this.accumulator = 0;
     this.ended = false;
     this.seekTargetTick = clampedTarget;
     return clampedTarget;
+  }
+
+  /**
+   * Whether to seek from the keyframe of `tick`. Going back always restores one; going forward
+   * restores one only when it is ahead of where playback already is.
+   */
+  _seeksFrom(tick: number, clampedTarget: number): boolean {
+    return tick >= 0 && (clampedTarget < this.currentTick || tick > this.currentTick);
   }
 
   _finishSeek(): number {
@@ -1857,16 +1904,21 @@ export class PlaybackController {
   }
 
   /**
-   * Synchronous seek using cached keyframes + deterministic fast-forward.
+   * Synchronous seek using cached keyframes + deterministic fast-forward. Unpacking a keyframe
+   * takes a while, so this one starts from the last that is not packed.
    */
   seekToTick(targetTick: number, sim: ReplaySimLike | null = this.sim): number {
+    this._seekId++;
     this.seeking = true;
     try {
-      const clampedTarget = this._prepareSeek(targetTick, sim);
+      const clampedTarget = this._startSeek(targetTick, sim);
       const activeSim = sim || this.sim;
+      const from = this._keyframes.lastBefore(clampedTarget, true);
+      if (activeSim && this._seeksFrom(from, clampedTarget)) this._restoreKeyframe(from, activeSim);
       while (this.currentTick < clampedTarget) {
         this._executeTick(activeSim, true);
       }
+      this._continueCapture();
     } finally {
       this.seeking = false;
       this.seekTargetTick = -1;
@@ -1884,46 +1936,43 @@ export class PlaybackController {
   ): Promise<number> {
     const chunkSize = Math.max(10, Math.floor(opts.chunkSize ?? 120));
     const maxChunkMs = Number(opts.maxChunkMs) > 0 ? Number(opts.maxChunkMs) : 0;
-    const maxTicksPerChunk = Math.max(chunkSize, 1200);
+    const id = ++this._seekId;
+    const stopped = () => Boolean(opts.signal?.cancelled) || id !== this._seekId;
     this.seeking = true;
     try {
-      const clampedTarget = this._prepareSeek(targetTick, sim);
+      const clampedTarget = this._startSeek(targetTick, sim);
       const activeSim = sim || this.sim;
-      const span = Math.max(0, clampedTarget - this.currentTick);
-      // Long fast-forwards thin intermediate keyframe captures to avoid cloning dozens of
-      // snapshots that _thinKeyframes() would immediately discard.
-      const kfInterval =
-        span > KEYFRAME_INTERVAL_TICKS * this.maxKeyframes
-          ? Math.max(
-              KEYFRAME_INTERVAL_TICKS,
-              Math.ceil(span / Math.max(2, this.maxKeyframes - 2) / KEYFRAME_INTERVAL_TICKS) * KEYFRAME_INTERVAL_TICKS
-            )
-          : KEYFRAME_INTERVAL_TICKS;
-
-      while (this.currentTick < clampedTarget) {
-        if (opts.signal?.cancelled) return this.currentTick;
-        const chunkStart = maxChunkMs > 0 && typeof performance !== 'undefined' ? performance.now() : 0;
-        const minLimit = Math.min(clampedTarget, this.currentTick + chunkSize);
-        const hardLimit = Math.min(clampedTarget, this.currentTick + maxTicksPerChunk);
-        while (this.currentTick < minLimit) {
-          this._executeTick(activeSim, true, kfInterval);
-        }
-        if (maxChunkMs > 0 && typeof performance !== 'undefined') {
-          while (this.currentTick < hardLimit && performance.now() - chunkStart < maxChunkMs) {
-            this._executeTick(activeSim, true, kfInterval);
-          }
-        }
-        opts.onProgress?.(this.currentTick, clampedTarget);
-        if (this.currentTick < clampedTarget) {
-          await new Promise<void>((resolve) => setTimeout(resolve, 0));
-        }
+      for (;;) {
+        const from = this._keyframes.lastBefore(clampedTarget);
+        if (!activeSim || !this._seeksFrom(from, clampedTarget)) break;
+        const keyframe = await this._keyframes.load(from);
+        if (stopped()) return this.currentTick;
+        if (!keyframe) continue;
+        this._restoreKeyframe(from, activeSim, keyframe);
+        break;
       }
-      if (!opts.signal?.cancelled && clampedTarget > 0 && !this._keyframes.has(clampedTarget)) {
-        this.captureKeyframe(clampedTarget, activeSim);
+      if (this.currentTick === clampedTarget) this._captureNear(activeSim);
+      while (this.currentTick < clampedTarget || this._capture) {
+        if (stopped()) return this.currentTick;
+        const chunkStart = performance.now();
+        const leftMs = () => (maxChunkMs > 0 ? maxChunkMs - (performance.now() - chunkStart) : Infinity);
+        let ticks = 0;
+        do {
+          if (!this._continueCapture(leftMs()) || this.currentTick >= clampedTarget) break;
+          this._executeTick(activeSim, true);
+          ticks++;
+          const left = clampedTarget - this.currentTick;
+          if (left <= SEEK_TAIL_TICKS && left % NEAR_INTERVAL_TICKS === 0) this._captureNear(activeSim);
+        } while (maxChunkMs > 0 ? leftMs() > 0 : ticks < chunkSize);
+        opts.onProgress?.(this.currentTick, clampedTarget);
+        if (this.currentTick < clampedTarget || this._capture) await nextTask();
       }
     } finally {
-      this.seeking = false;
-      this.seekTargetTick = -1;
+      // A newer seek owns these by now.
+      if (id === this._seekId) {
+        this.seeking = false;
+        this.seekTargetTick = -1;
+      }
     }
     return this._finishSeek();
   }
@@ -1934,11 +1983,16 @@ export class PlaybackController {
 
     this.accumulator += Math.min(frameDt, 0.25) * this.speed;
     const stepped: PlaybackStepResult[] = [];
+    // Keyframes close together make going back a few seconds quick. Fast playback and slow machines
+    // have no time to spare for them between ticks.
+    const interval =
+      this.speed <= 2 && this._captureMs <= CHEAP_CAPTURE_MS ? NEAR_INTERVAL_TICKS : KEYFRAME_INTERVAL_TICKS;
     const maxTicksPerFrame = Math.max(32, Math.ceil((0.25 * this.speed) / this.stepDt) + 4);
     while (this.accumulator + 1e-9 >= this.stepDt && !this.ended && stepped.length < maxTicksPerFrame) {
       this.accumulator = Math.max(0, this.accumulator - this.stepDt);
-      stepped.push(this.stepTick(sim));
+      stepped.push(this._executeTick(sim, true, interval));
     }
+    this._continueCapture(CAPTURE_SLICE_MS);
     return stepped;
   }
 
@@ -2172,6 +2226,7 @@ export class ReplayManager {
   }
 
   loadReplay(replayData: unknown, options: PlaybackOptions = {}): PlaybackController {
+    this.playback?.dispose();
     this.playback = new PlaybackController(replayData, options);
     return this.playback;
   }
@@ -2201,7 +2256,7 @@ export class ReplayManager {
   }
 
   stopPlayback(): void {
-    this.playback?.stop();
+    this.playback?.dispose();
     this.playback = null;
   }
 }

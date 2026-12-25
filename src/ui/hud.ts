@@ -10142,7 +10142,9 @@ export class HUDController {
     uiState: Record<string, any>,
     timeSec = 0,
     cachedCssW = 0,
-    cachedCssH = 0
+    cachedCssH = 0,
+    // Order markers are stamped with the real clock and play in a paused match too.
+    markerTimeSec = timeSec
   ): void {
     const canvas = this.overlayCanvas;
     const ctx = this.overlayCtx;
@@ -10167,7 +10169,7 @@ export class HUDController {
       this._drawWaypointAndPatrolPaths(ctx, sim, uiState, viewProj, w, h);
       if (sim.legends?.active) drawLegendSignals(ctx, sim.legends, sim.localTeam ?? -1, viewProj, w, h);
       this._drawEntityOverlays(ctx, sim, uiState, viewProj, w, h);
-      this._drawOrderMarkers(ctx, uiState, viewProj, w, h, timeSec);
+      this._drawOrderMarkers(ctx, uiState, viewProj, w, h, markerTimeSec);
       this._drawDoomsdayStrikeReticles(ctx, sim, uiState, viewProj, w, h, timeSec);
       this._drawFtueObjectiveCue(ctx, sim, uiState, viewProj, w, h, timeSec);
       this._drawCampaignObjectivePins(ctx, sim, uiState, viewProj, w, h, timeSec);

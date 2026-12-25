@@ -227,6 +227,8 @@ export class ComicRenderer {
   gl: WebGL2RenderingContext;
   _initOptions: ComicRendererOptions;
   _contextLost: boolean;
+  /** Mesh corners are still filling in, a few per drawing. A held picture must keep drawing until they are done. */
+  catchingUp = false;
   hasFloatRT1: boolean;
   width: number;
   height: number;
@@ -1286,6 +1288,8 @@ export class ComicRenderer {
     time: number,
     camBounds: CullBounds
   ): void {
+    // Also with live signs off, so that a lower quality setting still shrinks the texture.
+    this.signagePass?.corpAtlas?.update(this.perfRelief?.level ?? 0);
     if (
       !this.liveSignageEnabled ||
       !this.signageAtlas ||
@@ -1461,7 +1465,7 @@ export class ComicRenderer {
     if (this._contextLost || !this._shadersReady || !this.programs?.composite) {
       return;
     }
-    drainMeshEdges(this.gl);
+    this.catchingUp = drainMeshEdges(this.gl) > 0;
     this._stats.drawCalls = 0;
     this._stats.triangles = 0;
     this._stats.fxVertices = 0;

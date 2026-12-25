@@ -299,19 +299,43 @@ test('api/ helper prefix convention, static asset filter, and og-video size budg
   assert.ok(ogVideoSize < 5 * 1024 * 1024, `assets/og-video.mp4 must stay under 5 MB (got ${ogVideoSize} bytes)`);
 });
 
-test('campaign broadcast pictures ship exactly when players can open the campaign', () => {
+test('campaign media ship exactly when players can open the campaign, and no other file depends on it', () => {
   const assetsDir = join(ROOT, 'assets');
-  const picture = join(assetsDir, 'campaign/broadcasts/example.webp');
-  for (const desktop of [false, true]) {
-    assert.equal(shouldCopyStaticAsset(picture, assetsDir, null, desktop, false), false);
-    assert.equal(shouldCopyStaticAsset(picture, assetsDir, null, desktop, true), true);
-    // Only the pictures are held back.
-    assert.equal(
-      shouldCopyStaticAsset(join(assetsDir, 'sfx/campaign/pentad_arrival.mp3'), assetsDir, null, desktop, false),
-      true
+  const files = readdirSync(assetsDir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile())
+    .map((entry) => join(entry.parentPath, entry.name));
+  const inCampaignFolder = (file: string) => relative(assetsDir, file).split(sep).slice(0, -1).includes('campaign');
+  // Notes on where the media came from never ship.
+  const campaign = files.filter((file) => inCampaignFolder(file) && !file.endsWith('provenance.json'));
+  for (const folder of [
+    'campaign/broadcasts',
+    'campaign/gallery',
+    'music/campaign',
+    'sfx/campaign',
+    'sfx/voices/en/campaign',
+  ]) {
+    assert.ok(
+      campaign.some((file) => file.startsWith(join(assetsDir, folder) + sep)),
+      `assets/${folder} has files`
     );
   }
-  // Vercel rejects uploads over 1 GB, and these pictures take the web upload past that.
+  for (const desktop of [false, true]) {
+    const ships = (file: string, enabled: boolean) => shouldCopyStaticAsset(file, assetsDir, null, desktop, enabled);
+    assert.deepEqual(
+      files.filter((file) => ships(file, true) && !ships(file, false)),
+      campaign
+    );
+    assert.deepEqual(
+      files.filter((file) => ships(file, false) && !ships(file, true)),
+      []
+    );
+    // A new language's campaign voices follow the same rule, and so do the folders themselves.
+    for (const path of ['sfx/voices/ja/campaign/example.mp3', 'sfx/campaign', 'campaign']) {
+      assert.equal(ships(join(assetsDir, path), false), false, path);
+      assert.equal(ships(join(assetsDir, path), true), true, path);
+    }
+  }
+  // Vercel rejects uploads over 1 GB, and the broadcast pictures take the web upload past that.
   const ignored = readFileSync(join(ROOT, '.vercelignore'), 'utf8').split('\n');
   assert.equal(ignored.includes('assets/campaign/broadcasts'), !CAMPAIGN_ENABLED);
 });

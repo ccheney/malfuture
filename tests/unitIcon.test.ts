@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { test } from 'vite-plus/test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { test, vi } from 'vite-plus/test';
 import { Mat4, projectToScreen } from '../src/engine/math.js';
 import { MeshBuilder, VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
 import { entityPassMethods } from '../src/engine/render/entityPass.js';
@@ -191,8 +193,82 @@ test('icons baked in idle moments: they match, arrive once, and are finished or 
     soon.finishFactionIcons();
     idle(9);
     assert.equal(shown.length, 2);
+
+    // Icons for a faction picked in the lobby: made ready for the match, and never shown before it.
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    const settle = () => vi.advanceTimersByTime(400);
+    const lobby = makeRenderer();
+    lobby.bakeFactionIconsWhenIdle('chitin');
+    assert.equal(waiting.length, 0, 'not before the pick has settled');
+    settle();
+    idle(2);
+    lobby.bakeFactionIconsWhenIdle('chitin');
+    settle();
+    assert.equal(waiting.length, 1, 'picked again: the work begun goes on');
+    lobby.finishFactionIcons();
+    assert.deepEqual(lobby._iconCache, {}, 'nothing waits for icons that are not shown');
+    idle(9);
+    assert.deepEqual([lobby.reads, waiting.length], [1, 0]);
+    assert.deepEqual(lobby.bakeFactionIcons('chitin'), expected);
+    assert.equal(lobby.reads, 1, 'the match has nothing left to do');
+
+    const flicking = makeRenderer();
+    for (const faction of ['chitin', 'aurelia', 'chitin', 'aurelia']) {
+      flicking.bakeFactionIconsWhenIdle(faction);
+      vi.advanceTimersByTime(300);
+      idle(99);
+      assert.equal(flicking.reads, 0, 'nothing is baked on the way past');
+    }
+    settle();
+    idle(99);
+    idle(99);
+    assert.deepEqual(Object.keys(flicking._iconCache), ['aurelia'], 'only the last pick is baked');
+    assert.deepEqual([flicking.reads, waiting.length], [1, 0]);
+
+    // The icons to be shown come first, then the pick that was made meanwhile.
+    const opening = makeRenderer();
+    opening.bakeFactionIconsWhenIdle('chitin', (icons) => shown.push(icons));
+    opening.bakeFactionIconsWhenIdle('aurelia');
+    idle(9);
+    assert.equal(shown.length, 3);
+    assert.deepEqual(Object.keys(opening._iconCache), ['chitin']);
+    settle();
+    idle(9);
+    assert.deepEqual(Object.keys(opening._iconCache), ['chitin', 'aurelia']);
+    assert.equal(shown.length, 3);
+
+    // Back to the match without a deploy.
+    const resumed = makeRenderer();
+    resumed.bakeFactionIconsWhenIdle('chitin');
+    settle();
+    idle(2);
+    resumed.dropIdleIcons();
+    idle(9);
+    assert.deepEqual([Object.keys(resumed._iconCache), waiting.length], [[], 0]);
+    resumed.bakeFactionIconsWhenIdle('chitin', (icons) => shown.push(icons));
+    resumed.bakeFactionIconsWhenIdle('aurelia');
+    resumed.dropIdleIcons();
+    idle(9);
+    settle();
+    idle(9);
+    assert.equal(shown.length, 4);
+    assert.deepEqual(Object.keys(resumed._iconCache), ['chitin']);
   } finally {
+    vi.useRealTimers();
     globalThis.document = previous.document;
     globalThis.requestIdleCallback = previous.idle;
+  }
+});
+
+test('the lobby readies the icons of the commander chosen, wherever the choice is made', () => {
+  const main = readFileSync(resolve(import.meta.dirname, '../src/main.ts'), 'utf8');
+  for (const wiring of [
+    /kind: 'lobby-open',[^}]*\}\);\n\s*readyLobbyIcons\(\);/,
+    /onFactionPreview: \(faction: string\) => \{[^}]*readyLobbyIcons\(faction\);/,
+    /onTutorialFaction: readyLobbyIcons,/,
+    /if \(dialogs\.skirmishDialog\?\.open\) readyLobbyIcons\(\);/,
+    /onPauseChange: [^\n]*\n\s*if \(!paused\) renderer\?\.dropIdleIcons\(\);/,
+  ]) {
+    assert.match(main, wiring);
   }
 });

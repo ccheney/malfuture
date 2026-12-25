@@ -258,6 +258,7 @@ export class PerfGovernor {
   private _PerformanceObserverCtor: PerformanceObserverConstructorLike | null;
   private _enabled: boolean;
   private _destroyed: boolean;
+  private _held = false;
   private _level!: ReliefLevel;
   private _pressureState!: PressureState;
   private _hasPressureSample!: boolean;
@@ -350,6 +351,19 @@ export class PerfGovernor {
     if (this._snapshotKey() !== prevSnapshot) {
       this._emitChange();
     }
+  }
+
+  /**
+   * Hold the current level while the picture stands still. Frames that are not drawn say nothing
+   * about how fast drawing is, so they must neither raise the relief nor count as recovery.
+   */
+  setHeld(held: boolean): void {
+    if (this._destroyed || held === this._held) return;
+    this._held = held;
+    this._forgetFrames();
+    this._calmSinceMs = null;
+    this._clearEscalationsAbove(0);
+    this._clearTimer();
   }
 
   /**
@@ -603,10 +617,14 @@ export class PerfGovernor {
     }
     // A loading frame, a suspended tab or a switch back to RAF starts a new
     // series. CPU pressure persists independently until its observer changes it.
+    this._forgetFrames();
+    this._clearEscalationsAbove(pressureToDemand(this._pressureState));
+  }
+
+  private _forgetFrames(): void {
     this._hasFrameSample = false;
     this._emaFrameMs = 0;
     this._lastFrameSampleMs = -Infinity;
-    this._clearEscalationsAbove(pressureToDemand(this._pressureState));
   }
 
   private _clearEscalationsAbove(level: ReliefLevel): void {
@@ -627,7 +645,7 @@ export class PerfGovernor {
   }
 
   private _evaluate(now: number, newFrame = false): boolean {
-    if (this._destroyed || !this._enabled) return false;
+    if (this._destroyed || !this._enabled || this._held) return false;
 
     const prevKey = this._snapshotKey();
     const pressureDemand = this._hasPressureSample ? pressureToDemand(this._pressureState) : 0;

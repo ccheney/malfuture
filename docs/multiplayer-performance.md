@@ -66,6 +66,8 @@ The game encodes the already quantized network snapshot. A compact hundredth is 
 
 The transport hello identifies the required snapshot format. A missing or different version closes the connection in the lobby. The host serializes each group sharing a baseline once and reuses the binary frames for all of its guests. Control messages, game commands, lobby state, chat and replay transfers retain their existing formats. Only a guest accepts binary snapshots from its host.
 
+Format 3 leaves the snapshot bytes alone and adds a message count to the transport ping. When a match connection goes silent for two seconds, the guest sets up a second one through signalling and keeps the first until the second opens. The host's hello gives each guest a random link key. The guest's first message on a new connection names that key and the number of messages it has received, the host answers with its own count, and both sides send again what the other missed. The guest keeps its seat, and the host sends it a keyframe. If the old connection speaks first, the new one is dropped.
+
 Binary messages are at most 16 KiB including an eight-byte header. The header contains the magic number, version, part index and total payload length. The ordered channel allows one partial snapshot per connection. A new first part replaces an interrupted transfer. The existing send-buffer limit applies before any part is queued. The sender skips invalid or oversized snapshots without queuing any fragments. Missing parts and unknown versions cannot complete a snapshot.
 
 ## Reproduction
