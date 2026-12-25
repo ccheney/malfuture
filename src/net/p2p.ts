@@ -3447,7 +3447,8 @@ export class P2PRoom {
     }
 
     if (isGuestHostDrop) {
-      if (this._reconnecting && !wasJoined) {
+      // An answer can lead nowhere, for example when the host has given up that connection. Then ask again.
+      if (!wasJoined && (this._reconnecting || (peer.transport === 'signal' && !isIntentionalClose))) {
         if (!isIntentionalClose && !this._signalGuestOffer && this._canUseSignal(this._joinEnableTrackers)) {
           this._startSignal(this._sessionEpoch);
         }
