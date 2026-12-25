@@ -13,7 +13,7 @@ import {
   verifyPublicBundleSignature,
 } from '../api/_pqc.js';
 import { MatchmakerClient } from '../src/net/matchmaker.js';
-import { decapsulateFromPeer, encapsulateForPeer } from '../src/net/pqc.js';
+import { decapsulateFromPeer, encapsulateForPeer, generateHostKemKeyPair } from '../src/net/pqc.js';
 import { invokeApiHandler, type InvokeApiOptions, must } from './simBatchHelpers.js';
 
 type MatchmakerHandler = ReturnType<typeof createMatchmakerHandler>;
@@ -238,6 +238,68 @@ test('Upstash store executes expected Redis REST commands including NX nonce con
   }
 });
 
+test('Upstash listing pages past expired codes, stays bounded, and prunes them so Quick Match joins a live room', async () => {
+  const live = new Set<string>();
+  let index: string[] = [];
+  let calls: string[][] = [];
+  const origFetch = globalThis.fetch;
+  globalThis.fetch = async (_url, init) => {
+    const cmd = JSON.parse(String(init?.body)) as string[];
+    calls.push(cmd);
+    let result: unknown = null;
+    if (cmd[0] === 'SMEMBERS') result = index;
+    if (cmd[0] === 'MGET') {
+      result = cmd.slice(1).map((key) => {
+        const code = key.replace('mm:room:', '');
+        return live.has(code) ? JSON.stringify({ code, hostName: 'Host', players: 1, maxPlayers: 2 }) : null;
+      });
+    }
+    if (cmd[0] === 'SREM') {
+      const gone = new Set(cmd.slice(2));
+      index = index.filter((code) => !gone.has(code));
+    }
+    return new Response(JSON.stringify({ result }), { status: 200 });
+  };
+  const count = (name: string) => calls.filter((c) => c[0] === name).length;
+  const codes = (prefix: string, n: number) => Array.from({ length: n }, (_, i) => `${prefix}-${i}`);
+
+  try {
+    const store = createUpstashStore('https://upstash.example.com/', 'tok-123');
+    const handler = createMatchmakerHandler({ store });
+
+    // One live room behind 150 expired codes
+    live.add('MALF-LVVE');
+    index = [...codes('OLD', 150), 'MALF-LVVE'];
+    const joined = await invokeHandler(handler, { method: 'POST', body: { action: 'quickmatch' } });
+    assert.equal(joined.data.mode, 'join');
+    assert.equal(joined.data.roomCode, 'MALF-LVVE');
+    assert.equal(count('MGET'), 3);
+    assert.equal(count('SREM'), 1);
+    assert.deepEqual(index, ['MALF-LVVE']);
+
+    // A huge backlog reads at most 600 codes per listing and shrinks each time
+    calls = [];
+    index = codes('OLD', 2000);
+    assert.equal((await store.listRooms()).length, 0);
+    assert.equal(count('MGET'), 10);
+    assert.equal(index.length, 1400);
+
+    // With enough live rooms one page is all it reads
+    calls = [];
+    index = codes('NEW', 200);
+    for (const code of index) live.add(code);
+    assert.equal((await store.listRooms()).length, 60);
+    assert.equal(count('MGET'), 1);
+    assert.equal(count('SREM'), 0);
+
+    // A partly expired first page does not raise the 60-room cap
+    index = ['OLD-0', ...codes('NEW', 200)];
+    assert.equal((await store.listRooms()).length, 60);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});
+
 test('PQC discovery, PKCS8 deterministic keyring persistence, signed plaintext responses & pqc:false fallback', async () => {
   // Static PKCS8 keyring persistence produces deterministic keyId
   const kem = crypto.generateKeyPairSync('ml-kem-768');
@@ -379,7 +441,7 @@ test('PQC envelopes: hybrid X25519-ML-KEM-768 and pure ML-KEM-768 round-trips, t
   assert.equal(bigRes.status, 413);
 });
 
-test('ML-DSA host auth: registration with PQC keys, room pqc metadata, signed heartbeat/close, tamper/stale/replay rejection', async () => {
+test('ML-DSA host auth: registration with a signing key, rooms listed without it, signed heartbeat/close, tamper/stale/replay rejection', async () => {
   let fakeNow = 1_700_000_000_000;
   const handler = createMatchmakerHandler({
     store: createMemoryStore(() => fakeNow),
@@ -387,11 +449,9 @@ test('ML-DSA host auth: registration with PQC keys, room pqc metadata, signed he
   });
 
   const hostDsa = crypto.generateKeyPairSync('ml-dsa-65');
-  const hostKem = crypto.generateKeyPairSync('ml-kem-768');
   const otherDsa = crypto.generateKeyPairSync('ml-dsa-65');
 
   const hostPqcPublicKey = toBase64Url(hostDsa.publicKey.export({ type: 'spki', format: 'der' }));
-  const hostKemPublicKey = toBase64Url(hostKem.publicKey.export({ type: 'spki', format: 'der' }));
 
   const regRes = await invokeHandler(handler, {
     method: 'POST',
@@ -403,16 +463,33 @@ test('ML-DSA host auth: registration with PQC keys, room pqc metadata, signed he
       maxPlayers: 4,
       hostPqcPublicKey,
       hostPqcAlg: 'ML-DSA-65',
-      hostKemPublicKey,
-      hostKemAlg: 'ML-KEM-768',
     },
   });
   assert.equal(regRes.status, 200);
-  assert.equal(regRes.data.room.pqc.kemAlg, 'ML-KEM-768');
-  assert.equal(regRes.data.room.pqc.kemPublicKey, hostKemPublicKey);
-  assert.equal(regRes.data.room.pqc.dsaAlg, 'ML-DSA-65');
-  assert.equal(regRes.data.room.pqc.dsaPublicKey, hostPqcPublicKey);
-  assert.equal(regRes.data.room.hostSecret, undefined);
+  const publicRoom = {
+    code: 'MALF-PQ99',
+    hostName: 'QuantumHost',
+    players: 1,
+    maxPlayers: 4,
+    mapId: 'rustbasin',
+    mapName: 'Rustbasin Gulch',
+    gameMode: 'skirmish',
+    createdAt: fakeNow,
+  };
+  assert.deepEqual(regRes.data.room, publicRoom);
+
+  // Neither the polled list nor Quick Match sends the multi-kilobyte signing key
+  for (const req of [
+    { method: 'GET', url: '/api/matchmake' },
+    { method: 'GET', url: '/api/matchmake?sign=1' },
+    { method: 'POST', body: { action: 'list' } },
+  ]) {
+    const listRes = await invokeHandler(handler, req);
+    assert.deepEqual(listRes.data.rooms, [publicRoom]);
+  }
+  const joinRes = await invokeHandler(handler, { method: 'POST', body: { action: 'quickmatch' } });
+  assert.equal(joinRes.data.mode, 'join');
+  assert.deepEqual(joinRes.data.room, publicRoom);
 
   // Signed heartbeat WITHOUT hostSecret succeeds
   const hbAuth = signHostPqcAuth(
@@ -537,12 +614,12 @@ test('End-to-end MatchmakerClient (WebCrypto) <-> api/matchmake.ts (Node crypto)
     assert.equal(state.pqcActive, true);
     assert.equal(state.pqcAlg, 'X25519-ML-KEM-768');
     assert.equal(state.pqcKeyId, activeKeyring.keyId);
-    assert.ok(qRes.room?.pqc?.kemPublicKey, 'Public room advertises host ML-KEM-768 key');
+    const stored = await store.getRoom(String(qRes.roomCode));
+    assert.equal(stored?.hostPqcPublicKey, client.getHostPqcIdentity()?.publicKey);
 
     // Peer-to-peer ML-KEM encapsulation -> host decapsulation round-trip
-    const peerEnc = await encapsulateForPeer(qRes.room.pqc.kemPublicKey, 'ML-KEM-768');
-    const hostKem = client.getHostKemKeyPair();
-    assert.ok(hostKem);
+    const hostKem = await generateHostKemKeyPair('ML-KEM-768');
+    const peerEnc = await encapsulateForPeer(hostKem.publicKey, 'ML-KEM-768');
     const hostDecap = await decapsulateFromPeer(hostKem.privateKey, peerEnc.ciphertext, 'ML-KEM-768');
     assert.equal(Buffer.from(peerEnc.sharedKey).equals(Buffer.from(hostDecap)), true);
 
@@ -579,6 +656,26 @@ test('End-to-end MatchmakerClient (WebCrypto) <-> api/matchmake.ts (Node crypto)
   } finally {
     globalThis.fetch = origFetch;
   }
+});
+
+test('MatchmakerClient sends the host signing key and no other key when it hosts and on each heartbeat', async () => {
+  const handler = createMatchmakerHandler({ store: createMemoryStore(), pqc: false });
+  await withCapturedMatchmakerFetch(handler, async (sentBodies) => {
+    const client = new MatchmakerClient({ heartbeatIntervalMs: 60_000 });
+    await client.quickMatch({ callsign: 'KeyHost', desiredPlayers: 2 });
+    assert.equal((await client._sendHeartbeat())?.listed, true);
+    assert.deepEqual(
+      sentBodies.map((b) => b.action),
+      ['quickmatch', 'heartbeat']
+    );
+    for (const body of sentBodies) {
+      assert.deepEqual(
+        Object.keys(body).filter((k) => k.endsWith('PublicKey')),
+        ['hostPqcPublicKey']
+      );
+    }
+    await client.closeRoom();
+  });
 });
 
 test('Matchmaker allows players: 0 for Spectator Host open lobbies on register and heartbeat', async () => {

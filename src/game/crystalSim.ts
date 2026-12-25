@@ -188,6 +188,12 @@ interface CrystalIndex {
 
 const crystalIndices = new WeakMap<CrystalSim, CrystalIndex>();
 
+export interface PublishedCrystalTiles {
+  tiles: Int32Array;
+  rows: Uint16Array;
+  dirty: boolean;
+}
+
 function crystalIndex(cs: CrystalSim): CrystalIndex {
   let index = crystalIndices.get(cs);
   if (
@@ -492,10 +498,11 @@ export class CrystalSim {
       const jitterZ = (tileHash(tx, tz, 71) - 0.5) * 0.5;
       wx = (tx + 0.5) * TILE_SIZE + jitterX;
       const wz = (tz + 0.5) * TILE_SIZE + jitterZ;
-      const wy = this.map.getHeightAtWorld(wx, wz);
       this._crystalWorldX[idx] = wx;
-      this._crystalWorldY[idx] = wy;
       this._crystalWorldZ[idx] = wz;
+      // Read the height at the rounded position, as after a terrain change below: a replay keyframe
+      // drops these caches, and the height must come out the same whichever way it is filled in.
+      this._crystalWorldY[idx] = this.map.getHeightAtWorld(this._crystalWorldX[idx], this._crystalWorldZ[idx]);
     } else if (Number.isNaN(this._crystalWorldY[idx])) {
       this._crystalWorldY[idx] = this.map.getHeightAtWorld(wx, this._crystalWorldZ[idx]);
     }
@@ -664,6 +671,32 @@ export class CrystalSim {
 
   rebuildRenderData(): void {
     this._publishCrystalTiles(indexCrystalTiles(this));
+  }
+
+  /** The tile list and row counts of the last rebuild, which `updateCrystalSim` reads until the next. */
+  capturePublishedTiles(): PublishedCrystalTiles {
+    return {
+      tiles: this.activeCrystalTiles.slice(0, this.activeCrystalCount),
+      rows: this._rowActiveCounts.slice(),
+      dirty: this._dirty,
+    };
+  }
+
+  /**
+   * Rebuild the render data of a restored replay keyframe without moving the simulation on. A
+   * rebuild also refreshes the tile list and clears crystals and roots under paving. Continuous
+   * play reads the values from before that until its own next rebuild, so put them back.
+   */
+  rebuildRestoredRenderData(published: PublishedCrystalTiles): void {
+    const layers = [this.amount, this.amountFrac, this.variant, this.growthScale, this.roots, this.loose];
+    const before = layers.map((layer) => layer.slice());
+    this.rebuildRenderData();
+    layers.forEach((layer, i) => layer.set(before[i]));
+    while (this.activeCrystalTiles.length < published.tiles.length) this._growCrystalStreams();
+    this.activeCrystalTiles.set(published.tiles);
+    this.activeCrystalCount = published.tiles.length;
+    this._rowActiveCounts.set(published.rows);
+    this._dirty = published.dirty;
   }
 
   /** A harvest can change the instance sizes without changing any visible root bytes. */

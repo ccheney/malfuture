@@ -63,6 +63,10 @@ export function installCampaignFilm(
     get available() {
       return !failed;
     },
+    /** A film is asked for, so the frame loop must keep offering it frames. */
+    get showing() {
+      return Boolean(current);
+    },
     warm,
     prepare(track: BroadcastRecording, shots: readonly StoryShot[], first: number) {
       if (first < 0 || first >= shots.length) return;

@@ -17,6 +17,7 @@ import {
 import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
 import { keepTrying } from './engine/pageLoader.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
+import { FrameHold, wakeOnEvents } from './engine/frameHold.js';
 import { WakeLockManager } from './engine/wakeLock.js';
 import { blastCue, collectBattleActivity } from './engine/acoustics/battle.js';
 import { CombatClusters } from './engine/acoustics/clusters.js';
@@ -173,10 +174,10 @@ import {
 } from './ui/hud.js';
 import { alertToastOptions, unannouncedCoreCue, type AlertToastOptions } from './ui/alertStack.js';
 import { MinimapController, minimapViewOptions, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
+import { NewSeedRematch } from './ui/newSeedRematch.js';
 import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
 import {
   DialogsController,
-  buildNewSeedRematchOptions,
   canOfferSoloRematch,
   getReplayPovLabel,
   getReplayProgress,
@@ -644,6 +645,8 @@ async function main(): Promise<void> {
   // whatever the SFX mute says.
   function resumeAudioOnGesture(): void {
     audio.resumeContext();
+    // Music turned on after the first unlock starts then, and the browser may ask for a gesture again.
+    if (music._pendingStart) music.unlock();
   }
   function unlockAudio(): void {
     audio.unlock();
@@ -668,7 +671,19 @@ async function main(): Promise<void> {
   window.addEventListener('keydown', unlockAudio, { capture: true });
   window.addEventListener('touchstart', unlockAudio, { capture: true, passive: true });
   window.addEventListener('click', unlockAudio, { capture: true });
+  // Off in the settings and in a hidden tab: nothing can be heard, so stop rendering sound until the
+  // tab is back in front or the player turns something on. A hidden tab with sound on plays as before.
+  const syncAudioSleep = () => {
+    const asleep = document.visibilityState === 'hidden' && audio.isSilent() && music.isSilent();
+    audio.setAsleep(asleep);
+    music.setAsleep(asleep);
+  };
+  window.addEventListener('online', () => {
+    audio.retryLoads();
+    music.retryLoads();
+  });
   document.addEventListener('visibilitychange', () => {
+    syncAudioSleep();
     if (document.visibilityState !== 'visible') return;
     if (!music.unlocked) {
       music.tryAutoplay(() => bootSplashRef?.syncAudio?.(music.getState()));
@@ -893,8 +908,10 @@ async function main(): Promise<void> {
     return netSession.sendCommandAwaitAck(cmd, payload);
   };
 
+  const frameHold = new FrameHold();
   let campaignSession: CampaignSessionController | null = null;
   const dispatchCommand = (cmd: string, payload: Record<string, unknown> = {}): boolean => {
+    frameHold.wake();
     if (sim?.isCinematicLocked?.()) {
       return true;
     }
@@ -1354,7 +1371,7 @@ async function main(): Promise<void> {
     if (!pentad) return;
     pentad.dispose();
     pentad = null;
-    music.setMuted(uiState.musicMuted);
+    music.setSuppressed(false);
   };
 
   const finishMatchIntro = (skipped: boolean): boolean => {
@@ -1675,6 +1692,7 @@ async function main(): Promise<void> {
       ...mergeSettingsPatch(settings, patch),
       simSpeed: (patch.simSpeed ?? settings.simSpeed) === 2 ? 2 : 1,
     };
+    frameHold.wake();
     applyAccessibilitySettings();
     uiState.muted = Boolean(settings.sfxMuted);
     uiState.musicMuted = Boolean(settings.musicMuted);
@@ -1689,7 +1707,9 @@ async function main(): Promise<void> {
     ambience.setMuted(uiState.muted);
     music.setMasterVolume(settings.masterVol);
     music.setVolume(settings.musicVol);
-    music.setMuted(Boolean(campaignSession?.isActive()) || uiState.musicMuted);
+    music.setMuted(uiState.musicMuted);
+    music.setSuppressed(Boolean(campaignSession?.isActive()));
+    syncAudioSleep();
     campaignSession?.syncAudioSettings({
       master: settings.masterVol,
       music: settings.musicVol,
@@ -2856,6 +2876,11 @@ async function main(): Promise<void> {
     dialogs.setFactionIcons?.(icons);
   };
 
+  /** Get the icons of the commander chosen in the lobby ready before the match. */
+  const readyLobbyIcons = (faction = dialogs._getLocalSlotFaction()) => {
+    if (faction && Object.hasOwn(FACTIONS, faction)) renderer?.bakeFactionIconsWhenIdle(faction);
+  };
+
   const initMatchMapPresentation = (resolvedPlayerFaction: string, behindLobby = false) => {
     if (!sim) return;
     renderer?.initMap(sim.map);
@@ -2874,7 +2899,10 @@ async function main(): Promise<void> {
     }
   };
 
+  const newSeedRematch = new NewSeedRematch();
+
   const resetPerMatchRuntimeState = () => {
+    newSeedRematch.drop();
     uiState.selectedIds = [];
     uiState.mode = 'normal';
     uiState.placement = { active: false, type: null, tx: 0, tz: 0, valid: false };
@@ -3553,7 +3581,7 @@ async function main(): Promise<void> {
       immediate: Boolean(opts.immediateAudio),
     };
     if (pentad) {
-      music.setMuted(true);
+      music.setSuppressed(true);
       music.setContext({ ...matchMusicContext, mode: 'ambient' });
     } else if (introPadsMusic) {
       // Stripped-back pad from the map's own beatless slot until the music opens at 7.5 s
@@ -4829,7 +4857,7 @@ async function main(): Promise<void> {
         setPaused(paused);
       },
       setSkirmishMusicSuppressed: (suppressed: boolean) => {
-        music.setMuted(suppressed || uiState.musicMuted);
+        music.setSuppressed(suppressed);
       },
       setHorizonState: (horizonState) => {
         if (sim) {
@@ -4895,6 +4923,7 @@ async function main(): Promise<void> {
         playbackActive: Boolean(replayManager.playback),
         playbackEnded: Boolean(replayManager.playback?.ended),
       });
+      readyLobbyIcons();
     },
     onResumeAutosave: () => {
       unlockAudio();
@@ -4977,7 +5006,8 @@ async function main(): Promise<void> {
       syncWebMcp();
       syncWakeLockWanted();
     },
-    onEndgameClose: () => {
+    onEndgameClose: (choice) => {
+      if (choice !== 'new-seed') newSeedRematch.drop();
       holoComms.resetDefeatOverlay?.();
       audio.resetMixAfterDefeat?.();
       localAi.releaseSessions?.();
@@ -5149,7 +5179,7 @@ async function main(): Promise<void> {
       const online = netSession.isOnline();
       leaveActiveMultiplayerForSolo();
       clearAutosave();
-      const rematchOpts = buildNewSeedRematchOptions({ ...currentMatchOpts, ...opts });
+      const rematchOpts = newSeedRematch.take({ ...currentMatchOpts, ...opts });
       dialogs.setSkirmishOptions(rematchOpts);
       if (!online) rememberSkirmishSetup('newSeedRematch', true);
       startSkirmish({ ...rematchOpts, startPaused: false });
@@ -5396,8 +5426,11 @@ async function main(): Promise<void> {
     onFactionPreview: (faction: string) => {
       unlockAudio();
       music.previewFaction(faction);
+      readyLobbyIcons(faction);
     },
+    onTutorialFaction: readyLobbyIcons,
     onPauseChange: (paused: boolean) => {
+      if (!paused) renderer?.dropIdleIcons();
       if (!netSession.isOnline()) {
         setPaused(paused);
       }
@@ -5441,6 +5474,7 @@ async function main(): Promise<void> {
       matchmaker.syncRoom(computeMatchmakerLobbyMeta(lobbyState));
     }
     dialogs.syncMultiplayerState?.(buildUiNetState(lobbyState));
+    if (dialogs.skirmishDialog?.open) readyLobbyIcons();
     updateHudNetStatus();
     syncWebMcp();
   };
@@ -5557,6 +5591,9 @@ async function main(): Promise<void> {
     const name = peerName || t('uiFront.main.playerFallback', { n: slotIdx + 1 }, `Player ${slotIdx + 1}`);
     hudRef?.showToast?.(t('uiFront.main.peerReconnected', { name }, `${name} reconnected — back in command`), 4000);
     updateHudNetStatus();
+  };
+  netSession.onPeerResumedInGame = () => {
+    if (sim) netSession.broadcastSnapshot(sim as unknown as SimulationLike, { force: true });
   };
   netSession.onHostDisconnected = (reason?: string, code?: NetKickCode) => {
     const locReason = code ? formatNetKickReason(code, reason) : reason || '';
@@ -6947,6 +6984,7 @@ async function main(): Promise<void> {
     getSim: () => sim as unknown as WebMcpSimLike | null,
     getLocalTeam,
     dispatchCommand: (cmd, payload, opts) => {
+      frameHold.wake();
       if (isObserving()) {
         return { ok: false, error: 'Observer mode: commands are disabled' };
       }
@@ -7199,6 +7237,7 @@ async function main(): Promise<void> {
   }
 
   let loopStarted = false;
+  wakeOnEvents(frameHold, gameCanvas, () => Boolean(dialogsRef?.isAnyModalOpen?.()));
 
   // Browser navigation guard & lifecycle auto-save hooks
   window.addEventListener('beforeunload', (e) => {
@@ -8327,6 +8366,8 @@ async function main(): Promise<void> {
   // Main Animation & Fixed-Timestep Loop
   // Frame time of the last multiplayer HUD status refresh (UI only, never read by the sim)
   let lastNetStatusRefreshAt = -1;
+  // What the minimap and overlay were last drawn for under the opaque lobby stage
+  let coveredSim: Simulation | null = null;
   ensureFrameLoop = () => {
     if (loopStarted) return;
     loopStarted = true;
@@ -9022,6 +9063,9 @@ async function main(): Promise<void> {
         });
         if (signoff) audio.playAnnouncement?.(signoff, localFaction);
         dialogs.openEndgame(endgamePayload);
+        if (dialogs.btnEndgameNewSeed?.hidden === false && !currentFront()) {
+          newSeedRematch.prepare({ ...currentMatchOpts, ...dialogs.getSkirmishOptions() });
+        }
         updateNotice?.syncVisibility();
         const allTrackedPlaces = new Set([...placeKillsByName.keys(), ...placeLossesByName.keys()]);
         const placeKillCounts = [...allTrackedPlaces]
@@ -9073,11 +9117,54 @@ async function main(): Promise<void> {
       }
     }
 
+    const wasFrozen = frameHold.frozen;
+    const wasDebriefSettled = frameHold.debriefSettled;
+    const drawFrame = frameHold.step({
+      now,
+      paused: uiState.paused,
+      debriefOpen: Boolean(sim?.gameOver && dialogs?.endgameDialog?.open),
+      live:
+        netSession.isOnline() ||
+        Boolean(activeSeekToken) ||
+        Boolean(campaignFilm?.showing) ||
+        (import.meta.env.DEV && devReviewActive),
+      animating: uiState.orderMarkers.length > 0 || uiState.marquee.active || Boolean(renderer?.catchingUp),
+      view: camera.viewProj,
+      state: [
+        sim,
+        sim?.tick,
+        uiState.paused,
+        uiState.mode,
+        uiState.placement.active,
+        uiState.selectedMapObject,
+        uiState.selectedIds.length,
+        ...uiState.selectedIds,
+        dialogsRef?.isAnyModalOpen?.(),
+        isObserving(),
+        povTeam,
+        renderer?.ignoreFog,
+        renderer?._shadersReady,
+        relief.level,
+        gameCanvas!.width,
+        gameCanvas!.height,
+        cachedCanvasCssW,
+        cachedCanvasCssH,
+        window.devicePixelRatio,
+      ],
+    });
+    const covered = Boolean(dialogs?.lobbyStage?.covering);
+    // The lobby is where relief recovers between matches, so it stays on the record.
+    perfGovernor.setHeld(frameHold.frozen && !covered);
+    if (frameHold.frozen !== wasFrozen) document.body.classList.toggle('is-picture-held', frameHold.frozen);
+    if (frameHold.debriefSettled !== wasDebriefSettled) {
+      document.body.classList.toggle('is-debrief-settled', frameHold.debriefSettled);
+    }
+
     const renderT0 = performance.now();
     if (sim) {
       // Observers with a fog POV render through a view of the sim; everyone else renders the sim.
       const renderSim = getRenderSim() || sim;
-      const timeSec = import.meta.env.DEV && devReviewActive ? REVIEW_FIXED_TIME_SEC : now * 0.001;
+      const timeSec = import.meta.env.DEV && devReviewActive ? REVIEW_FIXED_TIME_SEC : frameHold.timeSec(now);
       const simTick = sim.tick ?? -1;
       const tickChanged = simTick !== lastFrameSimTick;
       if (tickChanged) {
@@ -9163,9 +9250,9 @@ async function main(): Promise<void> {
       ) {
         refreshSectorNewsTicker(sim, timeSec);
       }
-      if (renderer && (simTick !== lastSignageExtractTick || timeSec - lastSignageExtractSec >= 0.1)) {
+      if (drawFrame && renderer && (simTick !== lastSignageExtractTick || now * 0.001 - lastSignageExtractSec >= 0.1)) {
         lastSignageExtractTick = simTick;
-        lastSignageExtractSec = timeSec;
+        lastSignageExtractSec = now * 0.001;
         const signageState = extractSignageStateFromSim(
           renderSim,
           renderer._envUniforms,
@@ -9190,7 +9277,10 @@ async function main(): Promise<void> {
       }
       // While seeking or showing the story, both the battlefield and its
       // minimap are hidden. Only the active view owns the WebGL canvas.
-      if (!activeSeekToken && !campaignFilm?.render()) {
+      // Drawn once for each new match, so the minimap is ready when the stage lifts.
+      const drawMaps = drawFrame && (!covered || coveredSim !== sim);
+      coveredSim = covered ? sim : null;
+      if (drawFrame && !activeSeekToken && !campaignFilm?.render()) {
         // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
         if (!dialogs?.lobbyStage?.covering) {
           renderer?.render(
@@ -9201,12 +9291,14 @@ async function main(): Promise<void> {
             alpha
           );
         }
-        minimap.render(
-          renderSim as unknown as MinimapSimLike,
-          camera as unknown as MinimapCameraLike,
-          sim.time ?? timeSec,
-          minimapViewOptions(isObserving(), povTeam, Boolean(renderer?.ignoreFog))
-        );
+        if (drawMaps) {
+          minimap.render(
+            renderSim as unknown as MinimapSimLike,
+            camera as unknown as MinimapCameraLike,
+            sim.time ?? timeSec,
+            minimapViewOptions(isObserving(), povTeam, Boolean(renderer?.ignoreFog))
+          );
+        }
       }
       uiState.observerPovTeam = isObserving() ? povTeam : null;
       (uiState as Record<string, unknown>).ignoreFog = Boolean(renderer?.ignoreFog);
@@ -9220,7 +9312,7 @@ async function main(): Promise<void> {
       (metrics as Record<string, unknown>).audioTelemetry = uiState.showDebug
         ? (audio.getAudioTelemetry?.() ?? null)
         : null;
-      hud.update(renderSim as unknown as HudSimLike, uiState, metrics, getHudMusicState());
+      if (drawFrame) hud.update(renderSim as unknown as HudSimLike, uiState, metrics, getHudMusicState());
       legendHud.sync(
         sim,
         getLocalTeam(),
@@ -9247,16 +9339,19 @@ async function main(): Promise<void> {
       } else if (lastObserverHudSig) {
         lastObserverHudSig = '';
       }
-      hud.renderOverlay(
-        renderSim as unknown as HudSimLike,
-        camera,
-        uiState,
-        timeSec,
-        cachedCanvasCssW,
-        cachedCanvasCssH
-      );
+      if (drawMaps) {
+        hud.renderOverlay(
+          renderSim as unknown as HudSimLike,
+          camera,
+          uiState,
+          timeSec,
+          cachedCanvasCssW,
+          cachedCanvasCssH,
+          now * 0.001
+        );
+      }
     }
-    metrics.renderMs = performance.now() - renderT0;
+    if (drawFrame) metrics.renderMs = performance.now() - renderT0;
   }
 
   // Stage 4: Initialize background match & city glow map

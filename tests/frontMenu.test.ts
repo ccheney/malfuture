@@ -240,9 +240,11 @@ describe('Issue #288: View host, entry points and main menu', () => {
     for (const faction of PLAYABLE_FACTIONS) {
       const dom = installMenuHarness();
       try {
+        const picks: string[] = [];
         const launched: CapturedDeployConfig[] = [];
         const dialogs = new DialogsController({
           onGuidedSkirmish: (cfg) => launched.push(cfg as CapturedDeployConfig),
+          onTutorialFaction: (picked) => picks.push(picked),
         });
         dialogs.openSkirmish();
         const choice = dom
@@ -251,6 +253,7 @@ describe('Issue #288: View host, entry points and main menu', () => {
           .find((input) => input.value === faction)!;
         choice.checked = true;
         choice.dispatchEvent({ type: 'change', target: choice });
+        assert.deepEqual(picks, [faction]);
         tips.add(dom.get('faction-tip').textContent);
         assert.equal(dom.mockLocalStorage.getItem(TUTORIAL_SPOTLIGHT_KEY), null);
         dom.get('btn-front-start-tutorial').click();

@@ -53,9 +53,6 @@ const PAD_YAW = LAUNCHPAD_STACK.padYaw;
 const ARM_CLOSE_ARMED = 0.15;
 const ARM_CLOSE_READY = 0.35;
 
-/** Transient per-simulation rate-limit timestamps for spatial active-work building cues (never persisted). */
-const _activeWorkCueTimers = new WeakMap<Simulation, Map<string, number>>();
-
 function canEmitActiveWorkCue(
   sim: Simulation,
   buildingKey: string,
@@ -64,11 +61,7 @@ function canEmitActiveWorkCue(
   teamCooldownSec: number,
   initialDelaySec: number
 ): boolean {
-  let map = _activeWorkCueTimers.get(sim);
-  if (!map) {
-    map = new Map<string, number>();
-    _activeWorkCueTimers.set(sim, map);
-  }
+  const map = sim._activeWorkCueTimers;
   const now = sim.time;
   const lastTeam = map.get(teamKey);
   if (lastTeam !== undefined && lastTeam <= now && now - lastTeam < teamCooldownSec) {

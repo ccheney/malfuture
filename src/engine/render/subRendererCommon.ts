@@ -26,6 +26,7 @@ import {
   flushGbufPartBatches,
   flushShadowPartBatches,
   getOrCreateSharedPartBatch,
+  releaseSharedPartBatch,
   ENTITY_GBUF_STRIDE_FLOATS,
   ENTITY_SHADOW_STRIDE_FLOATS,
   packMat4Rows3x4,
@@ -1723,6 +1724,17 @@ export abstract class SubRendererBase<
       computeNormalMat3,
       stats,
     });
+  }
+
+  /** Free a model that was built for one map, along with the batches and pooled draw items that still hold it. */
+  protected _releaseModel(gl: WebGL2RenderingContext, model: SubRendererModel<P>): void {
+    for (const part of model.parts) {
+      releaseSharedPartBatch(gl, this._partBatches, part as unknown as BP);
+      destroyMesh(gl, part);
+    }
+    for (const item of this._drawItemsPool) {
+      if (item?.model === model) item.model = { ...model, parts: [] };
+    }
   }
 
   protected _disposeBase(gl: WebGL2RenderingContext | null, freeGpu: boolean, extraOwnedMeshes?: GpuMesh[]): boolean {

@@ -32,6 +32,36 @@ function createTrackedClassList(initial = '') {
   return cl;
 }
 
+test('order markers age by the real clock while the picture clock of a paused match stands still', () => {
+  const restoreWin = overrideGlobals({ window: { devicePixelRatio: 1 } });
+  try {
+    const hud = Object.create(HUDController.prototype) as HUDController;
+    const ctx = createFakeCanvasCtx();
+    Object.assign(hud, { overlayCanvas: { width: 1280, height: 720 }, overlayCtx: ctx, _projScratch: {} });
+    for (const name of [
+      '_drawMapObjectOverlay',
+      '_drawHarvesterTethers',
+      '_drawWaypointAndPatrolPaths',
+      '_drawEntityOverlays',
+      '_drawDoomsdayStrikeReticles',
+      '_drawFtueObjectiveCue',
+      '_drawCampaignObjectivePins',
+      '_drawFloatingPopups',
+    ]) {
+      Object.assign(hud, { [name]: () => {} });
+    }
+    const uiState = { orderMarkers: [{ kind: 'move', wx: 0, wz: 0, bornAt: 100 }] };
+    const camera = { viewProj: new Float32Array(16) };
+    // The picture stopped at 40 s; the marker was placed at 100 s on the real clock.
+    hud.renderOverlay({} as never, camera, uiState, 40, 1280, 720, 100.5);
+    assert.equal(uiState.orderMarkers.length, 1);
+    hud.renderOverlay({} as never, camera, uiState, 40, 1280, 720, 101);
+    assert.equal(uiState.orderMarkers.length, 0, 'a marker that never ends would keep a paused match drawing');
+  } finally {
+    restoreWin();
+  }
+});
+
 test('Issue #227 Pillar 1: HUD.renderOverlay and InputController._getCanvasRect avoid per-frame layout reads', () => {
   let overlayClientReads = 0;
   const mockCtx = {

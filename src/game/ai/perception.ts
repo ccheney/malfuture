@@ -42,6 +42,7 @@ import {
   LEVIATHAN_DAMAGE_MULT,
 } from '../strategySystem.js';
 import { forEachMapTile, isAllyTeamFor, isEnemyTeamFor } from './aiHelpers.js';
+import type { WonderAttempt } from './wonderCapture.js';
 import { countBuildingThreat, countUnitThreat, EnemyIntel, type CounterIntel } from './enemyIntel.js';
 import { BattleMemory, type BattleOpening } from './battleOpenings.js';
 
@@ -94,6 +95,8 @@ export interface AIFogLike {
 }
 
 export interface AITeamState extends Partial<TeamState> {
+  /** The local commander's own note on capturing a hostile Wonder. Replay keyframes carry it. */
+  _wonderAttempt?: WonderAttempt;
   factionId?: string;
   defeated?: boolean;
   credits?: number;

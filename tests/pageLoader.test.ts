@@ -313,7 +313,7 @@ test('later parts: every script and language file the game loads later is asked 
       assert.match(source.slice(index, index + line.length), /keepTrying\(\(\) => import\(/, `${file}: ${line}`);
     }
   }
-  assert.equal(found, 3);
+  assert.equal(found, 4);
   const languages = sources['../src/i18n/index.ts'];
   assert.match(languages, /keepTrying\(loader\)/);
   assert.match(languages, /keepTrying\(localeJsonLoaders\[k\]\)/);

@@ -266,6 +266,7 @@ export interface SignageFakeElement {
   removeChild: (child: SignageFakeElement) => SignageFakeElement;
   addEventListener: (type: string, fn: (ev: SignagePaintEventLike) => void) => void;
   removeEventListener: (type: string, fn: (ev: SignagePaintEventLike) => void) => void;
+  dispatch: (type: string, ev?: SignagePaintEventLike) => void;
   dispatchPaint: (ev?: SignagePaintEventLike) => void;
   getContext: () => CanvasRenderingContext2D;
   requestPaint?: () => void;
@@ -361,8 +362,11 @@ export function createSignageDomHost(): {
         const idx = arr.indexOf(fn);
         if (idx >= 0) arr.splice(idx, 1);
       },
+      dispatch(type, ev = {}) {
+        for (const fn of listeners.get(type) || []) fn(ev);
+      },
       dispatchPaint(ev = {}) {
-        for (const fn of listeners.get('paint') || []) fn(ev);
+        el.dispatch('paint', ev);
       },
       getContext: () => ctx2d,
     };
