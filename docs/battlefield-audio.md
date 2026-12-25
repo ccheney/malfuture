@@ -75,6 +75,12 @@ The tool measures separate direct and reflected stereo pairs in the spatial grap
 | Middle | 148 ms | 166 ms | +2.4 dB | −30.9 dBFS |
 | Far | 414 ms | 432 ms | −5.3 dB | −32.2 dBFS |
 
+## Loading
+
+Nothing loads for a channel the player has turned off, by mute, by its own volume or by master volume. Effects, voices and ambience are one channel and music is the other. Turning a channel on loads it then, with synthesized effects standing in until the recordings arrive. Muted captions take their timing from `src/engine/voiceClipLengths.json`. Run `node tools/measure-voice-clips.mjs` after changing a recording.
+
+A lost connection or a server error is retried, first after 1.2 s and at most 15 s apart, and at once when the browser reports that it is back online. A file the server does not have is not asked for again. In a hidden tab with both channels off, the audio context and the music stop until the tab returns or a channel is turned on.
+
 ## Load checks
 
 Run `node tools/measure-battle-audio.mjs` for a live Chrome stress test. It moves 400 additional units through a camera pan, offers 50 simultaneous volleys to the mixer, records the cost of selection and scheduling, and checks that the voices and spatial routes drain. Counts are measured before critical UI feedback, which has its own exceptions. An unsupported underrun counter is reported as null.
