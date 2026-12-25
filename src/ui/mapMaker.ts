@@ -36,6 +36,13 @@ export class MapMaker {
     return true;
   }
 
+  /** Stop the worker, along with whatever it is making. */
+  close(): void {
+    this.worker?.terminate();
+    this.worker = null;
+    this.making = this.next = null;
+  }
+
   private open(): void {
     try {
       this.worker = this.start();
@@ -44,10 +51,8 @@ export class MapMaker {
       return;
     }
     this.worker.onerror = () => {
-      this.worker?.terminate();
-      this.worker = null;
+      this.close();
       this.broken = true;
-      this.making = this.next = null;
       this.done(null);
     };
     this.worker.onmessage = ({ data }: MessageEvent<MadeMap>) => {

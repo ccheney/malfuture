@@ -8,7 +8,7 @@ function orbitalResults() {
   const events: string[] = [];
   const exportReplay = dom.reg('btn-endgame-export-replay', 'button');
   const dialogs = new DialogsController({
-    onEndgameClose: () => events.push('close'),
+    onEndgameClose: (choice) => events.push(choice ? `close:${choice}` : 'close'),
     onExportReplay: () => events.push('export'),
     onNewSeedRematch: () => events.push('next'),
     onReplay: () => events.push('again'),
@@ -69,7 +69,15 @@ for (const victory of [true, false]) {
       dialog.close('new-seed');
       dialogs.openEndgame(payload);
       dialog.close('replay');
-      assert.deepEqual(events, ['export', 'close', 'desk', 'close', 'next', 'close', 'again']);
+      assert.deepEqual(events, [
+        'export',
+        'close:command-desk',
+        'desk',
+        'close:new-seed',
+        'next',
+        'close:replay',
+        'again',
+      ]);
     } finally {
       dom.restore();
     }
