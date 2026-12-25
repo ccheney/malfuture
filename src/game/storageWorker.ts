@@ -720,6 +720,10 @@ async function dispatchWorkerMessage(msg: WorkerMessageInput) {
       return handleListReplays();
     case 'deleteReplay':
       return handleDeleteReplay(msg.replayId);
+    case 'gzip':
+      return { ok: true, bytes: (await gzipBytes(msg.bytes || new Uint8Array(0))).bytes };
+    case 'gunzip':
+      return { ok: true, bytes: await gunzipBytes(msg.bytes || new Uint8Array(0)) };
     default:
       return { ok: false, error: `Unknown storageWorker action: ${String(action)}` };
   }

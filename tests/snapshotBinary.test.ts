@@ -235,7 +235,7 @@ test('binary-only rooms reject guest snapshot input and respect whole-snapshot b
   const ids = ['modern'];
   const snap = fixture();
   assert.equal(modern.dc.binaryType, 'arraybuffer');
-  assert.equal(modern.hello.snapshotCodec, 2);
+  assert.equal(modern.hello.snapshotCodec, 3);
   assert.deepEqual(host.sendSnapshotGroup(ids, snap).delivered, ids);
   const binary = modern.writes[0];
   assert.ok(binary instanceof ArrayBuffer);

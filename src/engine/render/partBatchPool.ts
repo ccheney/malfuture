@@ -430,6 +430,25 @@ export function setStandardAlphaBlend(gl: WebGL2RenderingContext): void {
   }
 }
 
+function deletePartBatch(gl: WebGL2RenderingContext, batch: SharedPartBatch): void {
+  if (batch.gbufVao) gl.deleteVertexArray(batch.gbufVao);
+  if (batch.gbufVbo) gl.deleteBuffer(batch.gbufVbo);
+  if (batch.shadowVao) gl.deleteVertexArray(batch.shadowVao);
+  if (batch.shadowVbo) gl.deleteBuffer(batch.shadowVbo);
+}
+
+/** Drop one part before its mesh is deleted. The batch's vertex arrays would keep the mesh's buffers alive. */
+export function releaseSharedPartBatch<P extends BatchablePart>(
+  gl: WebGL2RenderingContext,
+  map: Map<P, SharedPartBatch<P>>,
+  part: P
+): void {
+  const batch = map.get(part);
+  if (!batch) return;
+  if (!gl.isContextLost?.()) deletePartBatch(gl, batch);
+  map.delete(part);
+}
+
 export function disposeSharedPartBatches<P extends BatchablePart>(
   gl: WebGL2RenderingContext | null | undefined,
   map: Map<P, SharedPartBatch<P>> | null | undefined,
@@ -438,12 +457,7 @@ export function disposeSharedPartBatches<P extends BatchablePart>(
   if (!map) return;
   const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
   if (canFree && gl) {
-    for (const batch of map.values()) {
-      if (batch.gbufVao) gl.deleteVertexArray(batch.gbufVao);
-      if (batch.gbufVbo) gl.deleteBuffer(batch.gbufVbo);
-      if (batch.shadowVao) gl.deleteVertexArray(batch.shadowVao);
-      if (batch.shadowVbo) gl.deleteBuffer(batch.shadowVbo);
-    }
+    for (const batch of map.values()) deletePartBatch(gl, batch);
   }
   map.clear();
 }

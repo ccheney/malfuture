@@ -44,6 +44,7 @@
   "html.splash.factionAurelia": "奥蕾莉亚执政团",
   "html.splash.factionRustborn": "锈裔游帮",
   "html.splash.stageInit": "正在初始化战术显控台",
+  "html.splash.reconnecting": "连接已断开 — 正在重新连接",
   "html.splash.intelTag": "情报",
   "html.splash.defaultTip": "维萃斯晶矿储量有限 — 尽早向争夺激烈的电弧与星焰矿田扩张。",
   "html.splash.startCommand": "接入指挥",

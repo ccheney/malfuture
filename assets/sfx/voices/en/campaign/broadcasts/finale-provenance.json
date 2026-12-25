@@ -2657,7 +2657,7 @@
       "integratedLufs": -17.48,
       "truePeakDbfs": -3.47,
       "narratorEffect": "foundry",
-      "audioSha256": "9ecbf9558733ee9aca8b6a1b0a4f3daafcf7ef2c63f2d312e7e18c7b1ddeb85f"
+      "audioSha256": "4bc5e7e7254eeb96e366be4ac58414a62d96cbfd1078bf0f42e8693317802a1d"
     },
     {
       "file": "glassbone/last-mile.mp3",
@@ -2674,7 +2674,7 @@
       "integratedLufs": -17.55,
       "truePeakDbfs": -3.3,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "d9efd7906da7e5e594c46ce54d79d7f3aad280ee520fee55ea1ec95c7b3726b9"
+      "audioSha256": "2758749af91db97caf995122e6bea05f5111d4b2ea2baf29b5d93185f27cdc55"
     },
     {
       "file": "chitin/last-mile.mp3",
@@ -2691,7 +2691,7 @@
       "integratedLufs": -17.58,
       "truePeakDbfs": -3.37,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "68956e62ceb7ac6c3b53513e0d841b81c355b9e26621ac204ce59d633c8e7256"
+      "audioSha256": "5ffcdfc63856f5130fee50b6856655eb27e4196f433f1d3acd5ebaaca345a968"
     },
     {
       "file": "aurelia/last-mile.mp3",
@@ -2708,7 +2708,7 @@
       "integratedLufs": -17.47,
       "truePeakDbfs": -2.66,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "1a4982c0cd6c658f2cefae28b7f3c2caf5ea18937450f3bfda925af60e5119d5"
+      "audioSha256": "fdce5b318707b9c7f79b755e666b18594b7f7dd3f837fed5294973674d8fe8e3"
     },
     {
       "file": "rustborn/last-mile.mp3",
@@ -2725,7 +2725,7 @@
       "integratedLufs": -17.64,
       "truePeakDbfs": -3.39,
       "narratorEffect": "cab-radio",
-      "audioSha256": "ccc0004f30d927c9b68b7227df25dc94dd50ea8d85bf106f897d6e807a8fad7f"
+      "audioSha256": "95f2d855634d11904f62c541889b64cd0a6828fdbc467e57accbb9e5c2c66577"
     },
     {
       "file": "ironbloom/yard-1.mp3",
@@ -2737,7 +2737,7 @@
       "integratedLufs": -17.65,
       "truePeakDbfs": -3.7,
       "narratorEffect": "foundry",
-      "audioSha256": "daa46aa3c0afc7a6a5815d334026c2d51b9f4624de7f3d61ef25629cb67dfc39"
+      "audioSha256": "4f7999a5fa09388811beccb4fc66d59326087eee8c62e387487b311c7b29bf96"
     },
     {
       "file": "glassbone/yard-1.mp3",
@@ -2749,7 +2749,7 @@
       "integratedLufs": -17.73,
       "truePeakDbfs": -3.79,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "1c91d90f46f9a72b194a4cc4f9109920feb4868b1fd6a56eaf8e8ad4ced3ddd3"
+      "audioSha256": "2617b91cfedb2a23d057d16b385c64683732ad1399dd1ef96408fc0c0686da82"
     },
     {
       "file": "chitin/yard-1.mp3",
@@ -2761,7 +2761,7 @@
       "integratedLufs": -17.57,
       "truePeakDbfs": -3.56,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "5ad884c55d8d8749d0174237fbf5b329f55758605ea752061dd57422274f5553"
+      "audioSha256": "92666460119af57e6913aed7a0bcfc020fed789d6ffb1dbc89b475378bf6fa0d"
     },
     {
       "file": "aurelia/yard-1.mp3",
@@ -2773,7 +2773,7 @@
       "integratedLufs": -17.72,
       "truePeakDbfs": -2.97,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "5eb2f8d99a4bf1ee68fdd9f9f8648f50af8d7ad88c1d7956aebbc1edbdde3a65"
+      "audioSha256": "b8fa161840a80f3627137e47f9a0bea52a86b116280ff74fe55f82916bb958a9"
     },
     {
       "file": "rustborn/yard-1.mp3",
@@ -2785,7 +2785,7 @@
       "integratedLufs": -17.63,
       "truePeakDbfs": -3.47,
       "narratorEffect": "cab-radio",
-      "audioSha256": "b4a1dcd9dd9c89ad5d12a678f8e0d1f46e7cb1bcaec9d04fe87c7bf0ac6e3836"
+      "audioSha256": "7430bf25ccb0ac7e4cfb39f71a92b9c9926c733b509c6d9b54e501ad74f6c941"
     },
     {
       "file": "ironbloom/yard-2.mp3",
@@ -2801,7 +2801,7 @@
       "integratedLufs": -17.63,
       "truePeakDbfs": -3.63,
       "narratorEffect": "foundry",
-      "audioSha256": "e7abdf64ceeca3b9067137237664cdf24541095805dcab9293700df0c01b2b5d"
+      "audioSha256": "97ddd0d11abb180adec9ace9c649a1a6c666fbd1707df3e51c545329d408a02a"
     },
     {
       "file": "glassbone/yard-2.mp3",
@@ -2817,7 +2817,7 @@
       "integratedLufs": -17.66,
       "truePeakDbfs": -3.75,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "f9982cf212fc8b076cb2d2ced7008ddb0c30e67f062097e4e7856042e38c5c75"
+      "audioSha256": "8d9ccf5f30d87073d07a645d0e81b3638fd21c0581c3c050be6382ee7c91fbd3"
     },
     {
       "file": "chitin/yard-2.mp3",
@@ -2833,7 +2833,7 @@
       "integratedLufs": -17.73,
       "truePeakDbfs": -3.32,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "180c317c103caa188ed9390f7c1244c453d9e831f21fc4df370ebd86739058a5"
+      "audioSha256": "726ad4b43cbe827efc662afc107933c0cc92792ffc313625a6b12c5281e75a40"
     },
     {
       "file": "aurelia/yard-2.mp3",
@@ -2849,7 +2849,7 @@
       "integratedLufs": -17.6,
       "truePeakDbfs": -3.68,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "61422081146443b3bde8a4f088827ab9cacb079a48aab6ff7bd721e04f4717c5"
+      "audioSha256": "b97c933e2f376fd8f1dfdf12c00b7bd2f6a5139e1e893339ae054a89787c1863"
     },
     {
       "file": "rustborn/yard-2.mp3",
@@ -2865,7 +2865,7 @@
       "integratedLufs": -17.55,
       "truePeakDbfs": -3.47,
       "narratorEffect": "cab-radio",
-      "audioSha256": "2381968304466d5124828ad2d1a26a063e9e3807350d00a93ea0dd2eb98ee28d"
+      "audioSha256": "daf6e78f4e2f93895e665df2f7913f33fc1d5b47e680deac499f3f98c85ed271"
     },
     {
       "file": "ironbloom/yard-3.mp3",
@@ -2877,7 +2877,7 @@
       "integratedLufs": -17.65,
       "truePeakDbfs": -3.37,
       "narratorEffect": "foundry",
-      "audioSha256": "b4c92c9bbcd88f84b86c275fb9de2dd8132d585a823b6ea695daedce23c38f02"
+      "audioSha256": "91cd304ae8ac909a5cae24da24e5b2a0efa966aea5a3f8b3e6004311c353683f"
     },
     {
       "file": "glassbone/yard-3.mp3",
@@ -2889,7 +2889,7 @@
       "integratedLufs": -17.52,
       "truePeakDbfs": -3.54,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "616dbc766ea4a640f9eac7e619e157e35846a1039c6d17ea26315590bfdb2f28"
+      "audioSha256": "d7ccec45a152a80e43bafb2b8c0aaae13b1ae8e12a8452ce8774979c5a97bb89"
     },
     {
       "file": "chitin/yard-3.mp3",
@@ -2901,7 +2901,7 @@
       "integratedLufs": -17.55,
       "truePeakDbfs": -3.77,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "4da5e2775604f671ae786201a2a645420ba371d1c10191c1d95c71bbb2297c5a"
+      "audioSha256": "0e287509635fa8cd5aefac5daa66abb673f3437356fb41f947bb75d01014ea3a"
     },
     {
       "file": "aurelia/yard-3.mp3",
@@ -2913,7 +2913,7 @@
       "integratedLufs": -17.72,
       "truePeakDbfs": -3.5,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "7468c24221e8bc3fd2c8c5e4aa32cce4e0479d1ac9be7a7ed7cacf038f833386"
+      "audioSha256": "36f604c4ec067d5fbc117f59cb62ebbd5148637bf7692f2940e5f908cd202c1c"
     },
     {
       "file": "rustborn/yard-3.mp3",
@@ -2925,7 +2925,7 @@
       "integratedLufs": -17.71,
       "truePeakDbfs": -3.62,
       "narratorEffect": "cab-radio",
-      "audioSha256": "f05e62bea0d878c42ca67a8042ca337f213dc932c61bea54caa4ca5d336a01e7"
+      "audioSha256": "b01df02699f0a296ac9043cb5f8cb214d8fe35e95b5c6768de9db46f21fc0f0c"
     },
     {
       "file": "ironbloom/yard-4.mp3",
@@ -2937,7 +2937,7 @@
       "integratedLufs": -17.49,
       "truePeakDbfs": -3.55,
       "narratorEffect": "foundry",
-      "audioSha256": "b46ce98fe01b095d9401d1e7bc0be2076d79389780d39232b6de0d9a8ba5b19a"
+      "audioSha256": "4481827523fd5a3dfa1215f37cc2758cb436131e1bb9bb743bc1d82d6ee817e7"
     },
     {
       "file": "glassbone/yard-4.mp3",
@@ -2949,7 +2949,7 @@
       "integratedLufs": -17.66,
       "truePeakDbfs": -3.65,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "6f4c37b1ab0d7cd83fecf046ec377c84833af23eb13e6ec628c646c80bc87736"
+      "audioSha256": "9a1d1a177cb9551ccc7ba98ca4ef856ed61bb9f2ad25684c931d9c22450943f4"
     },
     {
       "file": "chitin/yard-4.mp3",
@@ -2961,7 +2961,7 @@
       "integratedLufs": -17.62,
       "truePeakDbfs": -3.55,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "ee548563d6f59320606f28eade5165ad6f89efa489f4f2f6a6eaa389c51ba1e5"
+      "audioSha256": "559e418d22813c08d5c0f579cba2503a2d77103dd8f1908c55a785284b298f9c"
     },
     {
       "file": "aurelia/yard-4.mp3",
@@ -2973,7 +2973,7 @@
       "integratedLufs": -17.55,
       "truePeakDbfs": -3.52,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "e00b6b3fc07f59c33d79f40755d3ef14c1f5d932d9f665e9988238457738d12a"
+      "audioSha256": "3b48085380920388e303a24fb526a744b9a2292817cd7ce855524f0ee5b11865"
     },
     {
       "file": "rustborn/yard-4.mp3",
@@ -2985,7 +2985,7 @@
       "integratedLufs": -17.56,
       "truePeakDbfs": -3.44,
       "narratorEffect": "cab-radio",
-      "audioSha256": "82c53c9f175cb8891f6d02f82c7452bac642f65ebf5945ed7d8a0c087ef17841"
+      "audioSha256": "25df6e5fd5ffaf7a84630a4fcdee59466157885134e950df49b74155461d673f"
     },
     {
       "file": "ironbloom/yard-5.mp3",
@@ -2997,7 +2997,7 @@
       "integratedLufs": -17.57,
       "truePeakDbfs": -3.42,
       "narratorEffect": "foundry",
-      "audioSha256": "f299c6d202e0b92de0de39b8e638b258a168bffb0842741f1f1d76906ad7aa06"
+      "audioSha256": "3aaedca40be7e649da41dc16e2864618d0f4520ff4dde3ae1ca7a564ab29051a"
     },
     {
       "file": "glassbone/yard-5.mp3",
@@ -3009,7 +3009,7 @@
       "integratedLufs": -17.54,
       "truePeakDbfs": -3.69,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "b8a58f8823f7372988849dc89411222b059c767a69f7de4344b66a25deda1674"
+      "audioSha256": "367358945b1137f118b32a121a142a65b53ce094fda57d3deaf8058f4038ce4e"
     },
     {
       "file": "chitin/yard-5.mp3",
@@ -3021,7 +3021,7 @@
       "integratedLufs": -17.53,
       "truePeakDbfs": -3.81,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "c4d769168b95681b16371019a8f2b48706973b1e5a617a8bbc4cab2fa5ff52f2"
+      "audioSha256": "c1069ea0dfdaa017c71dbbd7beeca39d1b05e415e356d1336ccd67261a0be504"
     },
     {
       "file": "aurelia/yard-5.mp3",
@@ -3033,7 +3033,7 @@
       "integratedLufs": -17.69,
       "truePeakDbfs": -2.56,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "c75c93e595cd813f2324d3e794d91420ac51eaaff29d75cc1a9138b2fd195945"
+      "audioSha256": "ebd7cb0d5d9357f8312a1ea1befc45c7c8437fa98df1e985ae5171cf6d303411"
     },
     {
       "file": "rustborn/yard-5.mp3",
@@ -3045,7 +3045,7 @@
       "integratedLufs": -17.59,
       "truePeakDbfs": -3.51,
       "narratorEffect": "cab-radio",
-      "audioSha256": "65ee9bfc5ad96bd823b0bd1316c33f4f19870cf3232c5e469249ad53baaf036a"
+      "audioSha256": "afd6a401a84112d849d321df5b81066c4f66de70a7b74fa1259c140e3cff0302"
     },
     {
       "file": "ironbloom/yard-6.mp3",
@@ -3057,7 +3057,7 @@
       "integratedLufs": -17.5,
       "truePeakDbfs": -2.73,
       "narratorEffect": "foundry",
-      "audioSha256": "8328bd69b8627021309cada560ca023764001e20c6e03af38467e93b17f17217"
+      "audioSha256": "c0667d536aeee1487c768ac497f88be78e0ac1fcd230d6203252736da210b280"
     },
     {
       "file": "glassbone/yard-6.mp3",
@@ -3069,7 +3069,7 @@
       "integratedLufs": -17.58,
       "truePeakDbfs": -3.62,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "6df771ad305e6d18a1a942cda8ffe4a2100ffae3257b59b2edb53183e02d78bd"
+      "audioSha256": "07f0891f1a6692aee8e509472375ad1f129144f20255b739ed7ba80ad40c8e10"
     },
     {
       "file": "chitin/yard-6.mp3",
@@ -3081,7 +3081,7 @@
       "integratedLufs": -17.49,
       "truePeakDbfs": -3.62,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "d3ea1993f7d5594f6dfa8c0f9e84fad6a718692f46a1f189e055a3b5ea26a25e"
+      "audioSha256": "f104a92dc6f4280cb691400b7561815510a9513248203046d4b0ba238edb04ac"
     },
     {
       "file": "aurelia/yard-6.mp3",
@@ -3093,7 +3093,7 @@
       "integratedLufs": -17.46,
       "truePeakDbfs": -3.46,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "58b93ad96f82fbaab248c1cedd7b037b42853d3c6199507f413746e2c98d9b1b"
+      "audioSha256": "0653e3801fb5088f385e05b426974a9fd0d6284eb9beef57be04a5baed097216"
     },
     {
       "file": "rustborn/yard-6.mp3",
@@ -3105,7 +3105,7 @@
       "integratedLufs": -17.55,
       "truePeakDbfs": -3.34,
       "narratorEffect": "cab-radio",
-      "audioSha256": "20e7e39642b62196033448d0a3c65fda7ebbf56bd449522b341702b71cfeccb8"
+      "audioSha256": "6d74b1fcfeadba6823a891053f30523e31b3efa6de169b034979f18be6fb7242"
     },
     {
       "file": "ironbloom/landing-ironbloom.mp3",
@@ -3117,7 +3117,7 @@
       "integratedLufs": -17.67,
       "truePeakDbfs": -3.46,
       "narratorEffect": "foundry",
-      "audioSha256": "dae4a42adb62a15db7716dc80563fddb2ce84feee092cf413ac6ab9bd9e1aa5b"
+      "audioSha256": "ec9d710b63cd7777e91499c97354864872faf77222135c5ffe65d6cc3953a8f7"
     },
     {
       "file": "ironbloom/lift-ironbloom-0.mp3",
@@ -3129,7 +3129,7 @@
       "integratedLufs": -17.59,
       "truePeakDbfs": -3.87,
       "narratorEffect": "foundry",
-      "audioSha256": "12c7788ea47bc5ae06384cbce1f0cfc94a1a1cbc6d5385fa95eecab802730111"
+      "audioSha256": "89dd62a0c1bd705f5c0d012c8323123bc52149c53f867ee85a3a3f0e9a9a46d5"
     },
     {
       "file": "ironbloom/lift-ironbloom-1.mp3",
@@ -3141,7 +3141,7 @@
       "integratedLufs": -17.5,
       "truePeakDbfs": -3.83,
       "narratorEffect": "foundry",
-      "audioSha256": "0ecb239f755abd4948c33b4a81199254d6220ef1780fb9eab89a8ada3e8dc1d8"
+      "audioSha256": "e36aa79a4f8bb138765da1810fbc6142ae3ff6339c0536b4973d8ea3b882be4d"
     },
     {
       "file": "glassbone/landing-glassbone.mp3",
@@ -3153,7 +3153,7 @@
       "integratedLufs": -17.75,
       "truePeakDbfs": -3.58,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "0db0622074ec142080d020f391c2f8135ae6663fe2246135a17401e39779ee7e"
+      "audioSha256": "1c307397501e6c7fc1705b3905037718d5197445bba177814ebd5623db40ce09"
     },
     {
       "file": "glassbone/lift-glassbone-0.mp3",
@@ -3165,7 +3165,7 @@
       "integratedLufs": -17.53,
       "truePeakDbfs": -3.51,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "e3ad8d0d9fb127884f61d8f126a2c3b922d0d93982481a370145768a4d80e902"
+      "audioSha256": "82dfeb3ac4306802c5935ac1ce29e2f7380b8b8dbb8ba79652cf8283285d2248"
     },
     {
       "file": "glassbone/lift-glassbone-1.mp3",
@@ -3177,7 +3177,7 @@
       "integratedLufs": -17.54,
       "truePeakDbfs": -3.56,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "dc316af444d123368b176da1a17a19f9d589eb0e9921fee9c31bbbbeec12e3f0"
+      "audioSha256": "e8d3aa376905f7ff9153b2be2cfb3b12bda9f3dae9b24e32db537c00810f42dd"
     },
     {
       "file": "chitin/landing-chitin.mp3",
@@ -3189,7 +3189,7 @@
       "integratedLufs": -17.44,
       "truePeakDbfs": -3.8,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "7ef38aa5bfbf28243fdb1cefde32ea3cdc517cd0d0b47a7c024672ded3713b14"
+      "audioSha256": "617eab3f8568a1a5abeb2b19a1e417fe68d64747ddb3e7de3f16139b206f3b64"
     },
     {
       "file": "chitin/lift-chitin-0.mp3",
@@ -3201,7 +3201,7 @@
       "integratedLufs": -17.68,
       "truePeakDbfs": -3.95,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "b3938ce7d0f73205b5e8efca4a63950476c41922fbcf75ffdba315de5f6a54f2"
+      "audioSha256": "e60b3608c7c6cf5235c7e0a5b5c8c4dfa2a8c28535fd474bd8777cd7081800d9"
     },
     {
       "file": "chitin/lift-chitin-1.mp3",
@@ -3213,7 +3213,7 @@
       "integratedLufs": -17.69,
       "truePeakDbfs": -3.45,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "ae6bf267f75820337b8243811ff21dc56d82b384f17f3123e54b8a1da482b325"
+      "audioSha256": "4be9cf09cb9ab8c5bbcd92e925d279545f3c35e913905f1a62150511fa7ef7dd"
     },
     {
       "file": "aurelia/landing-aurelia.mp3",
@@ -3225,7 +3225,7 @@
       "integratedLufs": -17.59,
       "truePeakDbfs": -3.59,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "13639a309870d24b7c4b3507a990f50580917ae5029ab58d1cbeb2b8939cd96d"
+      "audioSha256": "85f641c6aaa5aad57558066c1025c3f31c42eb8f0c0caa008285c5545e4d88f9"
     },
     {
       "file": "aurelia/lift-aurelia-0.mp3",
@@ -3237,7 +3237,7 @@
       "integratedLufs": -17.67,
       "truePeakDbfs": -3.41,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "a16dbd4e7822addae4cf5b1d4237d0c52071dd2d52383123aa16a72849b97301"
+      "audioSha256": "a686f9f579ff9a618ad649a46202b138ef5d3d98fcab7c89d28710c98d9a3509"
     },
     {
       "file": "aurelia/lift-aurelia-1.mp3",
@@ -3249,7 +3249,7 @@
       "integratedLufs": -17.53,
       "truePeakDbfs": -2.99,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "b64be05ea0ae8e852b500e6bc03bc852c4ca121049c6d2ede5f5924b0a5396e5"
+      "audioSha256": "cacdbb920c16fe2898c61b9ab24248f76cd439bb372b96407ab1c089ee4d49d0"
     },
     {
       "file": "rustborn/landing-rustborn.mp3",
@@ -3261,7 +3261,7 @@
       "integratedLufs": -17.64,
       "truePeakDbfs": -3.27,
       "narratorEffect": "cab-radio",
-      "audioSha256": "a090aa09623c8d4fbf2b51f11e5c35b01cc86317f6175c472eb0d6d7fd58138a"
+      "audioSha256": "20abd60e7ebfb4c895dccf505fc7d303f4280416bd8f62168e0dc6ff282dc98d"
     },
     {
       "file": "rustborn/lift-rustborn-0.mp3",
@@ -3273,7 +3273,7 @@
       "integratedLufs": -17.72,
       "truePeakDbfs": -3.83,
       "narratorEffect": "cab-radio",
-      "audioSha256": "2764f1c73c1a890d7df66db61b96f7fc4ec0603b806702f1c57948e42f3b38d1"
+      "audioSha256": "2137c0dcab0a72d9cda29ef5c32c296b2ff10364c63e2bfceddc6aadb8dcf113"
     },
     {
       "file": "rustborn/lift-rustborn-1.mp3",
@@ -3285,7 +3285,7 @@
       "integratedLufs": -17.65,
       "truePeakDbfs": -3.56,
       "narratorEffect": "cab-radio",
-      "audioSha256": "77f03297d4dd52f6cd8900a74e27fc480fb4fbb8e2bcd72ca93c32e1bcb892de"
+      "audioSha256": "a4f808a89272044b7d2a3e1e759828b334623e6436c5e1663c2ff7d776ff0975"
     },
     {
       "file": "ironbloom/view.mp3",
@@ -3297,7 +3297,7 @@
       "integratedLufs": -17.56,
       "truePeakDbfs": -3.32,
       "narratorEffect": "foundry",
-      "audioSha256": "6866167d3bba2922e0357f632967280df19d2551600730b31c0186e05211f0a3"
+      "audioSha256": "d19cf1cf21ae201d08c0276909243dd272de654ef0d53bc6e26664ed3fe82c27"
     },
     {
       "file": "glassbone/view.mp3",
@@ -3309,7 +3309,7 @@
       "integratedLufs": -17.68,
       "truePeakDbfs": -3.56,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "a61f5bcac33b681166f4e36bf984f5b9f6b23c3c262f5d436fbe1c4aeaaf0fcc"
+      "audioSha256": "adc75a5c6777838d26dd06fe301ac2ff07bd0c68a8e7316300d09ab3520f3a60"
     },
     {
       "file": "chitin/view.mp3",
@@ -3321,7 +3321,7 @@
       "integratedLufs": -17.66,
       "truePeakDbfs": -3.63,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "64d55adc0fe2c138f4fa1dffe3368be9b3e0de6d47d65649a84d6a32d19d7afe"
+      "audioSha256": "f8f43bfe396eb183db46b970d5a7380e0275fef2779c111371187218884f221b"
     },
     {
       "file": "aurelia/view.mp3",
@@ -3333,7 +3333,7 @@
       "integratedLufs": -17.52,
       "truePeakDbfs": -3.47,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "79f142c9bead1fc4610dce29ebe7c3c4ff51efd438989977b6c1d534fc249829"
+      "audioSha256": "704630863233de8bb0b5d88e6016c8cf157221ad61748f6e839d7beed4eb81ea"
     },
     {
       "file": "rustborn/view.mp3",
@@ -3345,7 +3345,7 @@
       "integratedLufs": -17.59,
       "truePeakDbfs": -3.53,
       "narratorEffect": "cab-radio",
-      "audioSha256": "4542fe0c8b06d6acc415f0eb5e2967257cb949ef65ef286581ffd382184e52b7"
+      "audioSha256": "b8069f15508ea3500c5f290dd20d8deb176987bd50d650a0c5d94193d6d9987b"
     },
     {
       "file": "ironbloom/after-pool.mp3",
@@ -3361,7 +3361,7 @@
       "integratedLufs": -17.5,
       "truePeakDbfs": -2.89,
       "narratorEffect": "foundry",
-      "audioSha256": "6b7156c08c87a39026fc53a867425efee0878fec39fd4c1038b8857117a89ea4"
+      "audioSha256": "6a0af9f25645b1575acd163ba966d620e725f618ff333111bf5d088d0791beda"
     },
     {
       "file": "glassbone/after-pool.mp3",
@@ -3377,7 +3377,7 @@
       "integratedLufs": -17.63,
       "truePeakDbfs": -3.52,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "62f3dcc615481efcdd13e6212fee27e177de9a51da3e1f37110a12d653237bfb"
+      "audioSha256": "aa8ad8f89dfb41495beab190d5a724e163d3610f4a19437ef9068ee0f5c1cc30"
     },
     {
       "file": "chitin/after-pool.mp3",
@@ -3393,7 +3393,7 @@
       "integratedLufs": -17.61,
       "truePeakDbfs": -3.34,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "8f48044faf6d754b3d42cc4545ac6b2b52b453e5f2910b610c9aa7f935ac6c2e"
+      "audioSha256": "033cb2ac38517f037156440720ed425ef24e18fb4e1b2f402b87adeddc7be428"
     },
     {
       "file": "aurelia/after-pool.mp3",
@@ -3409,7 +3409,7 @@
       "integratedLufs": -17.54,
       "truePeakDbfs": -3.63,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "53f3255abc2a5a097bf26c5b38cd4fd17384622405a6b9fa9363892f9948f2b5"
+      "audioSha256": "5166330624ba65f212fe682ce2e98829195f8a016e2734308f9785b6c51a38dc"
     },
     {
       "file": "rustborn/after-pool.mp3",
@@ -3425,7 +3425,7 @@
       "integratedLufs": -17.71,
       "truePeakDbfs": -3.36,
       "narratorEffect": "cab-radio",
-      "audioSha256": "338967bc520055dd0f77e9c3cb020efdc2100a441415b8cc5be3f554666590d8"
+      "audioSha256": "a0c0ca10c8ada65840fbb6d042bc9baf7ea90d6069c2f7474825ee6daa51c78f"
     },
     {
       "file": "ironbloom/after-hospital.mp3",
@@ -3437,7 +3437,7 @@
       "integratedLufs": -17.55,
       "truePeakDbfs": -3.48,
       "narratorEffect": "foundry",
-      "audioSha256": "76e89fb5cb8025a5cb915c4ec8e8c6a827260fa54c2558bfed5bacb0bc7f7b22"
+      "audioSha256": "254639d496beac2a404063e35357f0ad821bbfb694ade4306e84b37636624449"
     },
     {
       "file": "glassbone/after-hospital.mp3",
@@ -3449,7 +3449,7 @@
       "integratedLufs": -17.56,
       "truePeakDbfs": -3.56,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "8ff87ea541806f57e3936110090b55bc5fdc69d794037cdcf013d4eca70ff5ca"
+      "audioSha256": "28a73ef73a9564f7ecb54978352f1fe49653b70930c06d0033864f80aea40949"
     },
     {
       "file": "chitin/after-hospital.mp3",
@@ -3461,7 +3461,7 @@
       "integratedLufs": -17.57,
       "truePeakDbfs": -3.48,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "bca454a7e6df2745e39c158543782217a87b42e7070d1a5005c3223ac243af41"
+      "audioSha256": "820ec6c7f1d95914aaaca0ccb7054343fe3e822579bfbffe09b70b082d733dd1"
     },
     {
       "file": "aurelia/after-hospital.mp3",
@@ -3473,7 +3473,7 @@
       "integratedLufs": -17.58,
       "truePeakDbfs": -3.57,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "0273d09590d570ddcd30c7414cdf75242b446e0c7ec9791d96500da70608fe21"
+      "audioSha256": "7e80b52b6d5345241b327208529ccda08ab1ca88fbb79c843d8572d9beca6c23"
     },
     {
       "file": "rustborn/after-hospital.mp3",
@@ -3485,7 +3485,7 @@
       "integratedLufs": -17.58,
       "truePeakDbfs": -3.55,
       "narratorEffect": "cab-radio",
-      "audioSha256": "cf068fa6d4524cbd2d3a141dd9ecd5eb305badcf2366ea3326fbc73d97ee3bd0"
+      "audioSha256": "a38e703fe871adc11500e3742d96897faae74dbb1ee05b591d353ebebf845df1"
     },
     {
       "file": "ironbloom/after-ironbloom.mp3",
@@ -3499,7 +3499,7 @@
       "integratedLufs": -17.47,
       "truePeakDbfs": -3.42,
       "narratorEffect": "foundry",
-      "audioSha256": "12bde58f0de4bee41516922a2b99993e10196679fa34af178167a6cfee86a2d9"
+      "audioSha256": "c4409f1cfd0edfe9dde1a7c972226f92b45b23bb11be4adb874777d5e0c71287"
     },
     {
       "file": "ironbloom/after-ironbloom-lost.mp3",
@@ -3513,7 +3513,7 @@
       "integratedLufs": -17.47,
       "truePeakDbfs": -3.46,
       "narratorEffect": "foundry",
-      "audioSha256": "bb3463604948d183fd824ea06fb7bcd9294b0ab43455052af0618fade8832089"
+      "audioSha256": "5d2badcda884983b0c36a9cca2d16f41d45850a5be2e40f927311c006bd4382b"
     },
     {
       "file": "glassbone/after-glassbone.mp3",
@@ -3527,7 +3527,7 @@
       "integratedLufs": -17.61,
       "truePeakDbfs": -3.63,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "09bb9a0caace76d3766111bf5921c8764cbff25a7a0d0ef68d75827c31c4fac8"
+      "audioSha256": "1c3d26e47461a8728e310c4c0829fb0a50e0f0d880d5fef137effb7a4a2d5ae9"
     },
     {
       "file": "glassbone/after-glassbone-silent.mp3",
@@ -3541,7 +3541,7 @@
       "integratedLufs": -17.61,
       "truePeakDbfs": -3.56,
       "narratorEffect": "glass-harmony",
-      "audioSha256": "acf9fe90b54109e493f14df0eaa43a249227159ccafe8f9480f064edcb837859"
+      "audioSha256": "e2e487620dc90f234dfaf5a4839f69ccb78e7b6ed1594df206fe563b80ee849d"
     },
     {
       "file": "chitin/after-chitin.mp3",
@@ -3555,7 +3555,7 @@
       "integratedLufs": -17.55,
       "truePeakDbfs": -3.65,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "c9adca0416a4974b64a0374a73ac76d6ddc1802e3f54d6a863a3a75292a87299"
+      "audioSha256": "bedfe8cc1789b3b01de32d53c0152789668be29ec0a89d73cdb38dfd55cbd233"
     },
     {
       "file": "chitin/after-chitin-nursery.mp3",
@@ -3569,7 +3569,7 @@
       "integratedLufs": -17.52,
       "truePeakDbfs": -3.68,
       "narratorEffect": "chitin-chorus",
-      "audioSha256": "760eaf0ec92bbd5d2fd9afa2de4310ac485e59fc76ef8287990b599a8caebe58"
+      "audioSha256": "687fc1a7b9810c601bc82d42a15ecafa9e428339fa488e4002a060e7caa2b1f2"
     },
     {
       "file": "aurelia/after-aurelia.mp3",
@@ -3596,7 +3596,7 @@
       "integratedLufs": -17.52,
       "truePeakDbfs": -3.01,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "3fd9631d5b9accef8bfa68f60ae93a7fd72557876f0a3b056884204338d0c8d1"
+      "audioSha256": "8bb5e57fe70ac14d472982f0343106f0c03b7d19fa513e85184395064b99a03a"
     },
     {
       "file": "aurelia/after-aurelia-children.mp3",
@@ -3623,7 +3623,7 @@
       "integratedLufs": -17.52,
       "truePeakDbfs": -2.38,
       "narratorEffect": "throat-mic-choir",
-      "audioSha256": "62420d7c46fb773aa26aeb5ea86b3a26bf56bbca7818dd7d95d15712f86daef2"
+      "audioSha256": "d48434c7a2dfd066ea6a14f3236f564005d0693c4ab44f44b6a04453e2e05a4a"
     },
     {
       "file": "rustborn/after-rustborn.mp3",
@@ -3639,7 +3639,7 @@
       "integratedLufs": -17.71,
       "truePeakDbfs": -3.55,
       "narratorEffect": "cab-radio",
-      "audioSha256": "b8c0f4078fcc31801898ddfef3cca97eeeb10fe6212fa78e39cf5626d9b48a37"
+      "audioSha256": "ceb33e993ae2427a9a83c2ed93d42229e27310b62b3d0baa4853678f38e7bd56"
     },
     {
       "file": "rustborn/after-rustborn-school.mp3",
@@ -3655,7 +3655,7 @@
       "integratedLufs": -17.68,
       "truePeakDbfs": -3.48,
       "narratorEffect": "cab-radio",
-      "audioSha256": "8f0ddfa906374da7b825766523bb3387f90508ec909a74c65eb450d54088d920"
+      "audioSha256": "2d338bdf0b2552e0ed1bd6fb86d97fe2862910d31be51158e8d5d219f15336fd"
     }
   ]
 }

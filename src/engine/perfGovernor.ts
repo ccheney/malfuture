@@ -280,6 +280,7 @@ export class PerfGovernor {
   private _PerformanceObserverCtor: PerformanceObserverConstructorLike | null;
   private _enabled: boolean;
   private _destroyed: boolean;
+  private _held = false;
   private _level!: ReliefLevel;
   private _pressureState!: PressureState;
   private _hasPressureSample!: boolean;
@@ -386,6 +387,21 @@ export class PerfGovernor {
     if (this._snapshotKey() !== prevSnapshot) {
       this._emitChange();
     }
+  }
+
+  /**
+   * Hold the current level while the picture stands still. Frames that are not drawn say nothing
+   * about how fast drawing is, so they must neither raise the relief nor count as recovery.
+   */
+  setHeld(held: boolean): void {
+    if (this._destroyed || held === this._held) return;
+    this._held = held;
+    this._forgetFrames();
+    this._calmSinceMs = null;
+    this._clearEscalationsAbove(0);
+    this._restartPace();
+    // The time on hold does not count towards the trial of a raised level.
+    if (!held && this._raised) this._raised.atMs = this._now();
   }
 
   /**
@@ -654,12 +670,16 @@ export class PerfGovernor {
     }
     // A loading frame, a suspended tab or a switch back to RAF starts a new
     // series: the gap counts as neither slow nor calm.
-    this._hasFrameSample = false;
-    this._emaFrameMs = 0;
-    this._lastFrameSampleMs = -Infinity;
+    this._forgetFrames();
     this._calmSinceMs = null;
     this._clearEscalationsAbove(0);
     this._restartPace();
+  }
+
+  private _forgetFrames(): void {
+    this._hasFrameSample = false;
+    this._emaFrameMs = 0;
+    this._lastFrameSampleMs = -Infinity;
   }
 
   private _restartPace(): void {
@@ -778,6 +798,7 @@ export class PerfGovernor {
   }
 
   private _evaluate(now: number, newPace: boolean): void {
+    if (this._held) return;
     const prevKey = this._snapshotKey();
     if (!newPace || !this._judgeLastStep(now)) this._followDemand(now);
     if (this._snapshotKey() !== prevKey) this._emitChange();

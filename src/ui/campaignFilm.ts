@@ -1,3 +1,4 @@
+import { keepTrying } from '../engine/pageLoader.js';
 import type { ComicRenderer } from '../engine/renderer.js';
 import type { Production } from '../engine/render/story/production.js';
 import type { StoryShot } from '../engine/render/story/compose.js';
@@ -35,7 +36,10 @@ export function installCampaignFilm(
   let current: Request | undefined;
   let failed = false;
   function warm() {
-    return (loading ??= Promise.all([import('../engine/render/story/production.js'), loadCampaignModels()])
+    return (loading ??= Promise.all([
+      keepTrying(() => import('../engine/render/story/production.js')),
+      loadCampaignModels(),
+    ])
       .then(([{ Production }]) => {
         production = new Production(renderer);
       })
@@ -58,6 +62,10 @@ export function installCampaignFilm(
   const host = {
     get available() {
       return !failed;
+    },
+    /** A film is asked for, so the frame loop must keep offering it frames. */
+    get showing() {
+      return Boolean(current);
     },
     warm,
     prepare(track: BroadcastRecording, shots: readonly StoryShot[], first: number) {
