@@ -4,7 +4,7 @@
  * 20 Hz Simulation + AI, InputController, HUD, Minimap, and native <dialog> modals.
  */
 import { createGL, uploadMesh, type CpuMeshInput } from './engine/gl.js';
-import { ComicRenderer, type RenderCameraLike } from './engine/renderer.js';
+import { ComicRenderer, startRendererPrograms, type RenderCameraLike } from './engine/renderer.js';
 import { setImpactFrameReducedMotion } from './engine/render/postProcess.js';
 import { setRenderFxSeeking } from './engine/render/particlePool.js';
 import {
@@ -74,7 +74,8 @@ import {
   type CameraGlideState,
   type OpeningGlideMapLike,
 } from './engine/cameraGlide.js';
-import { createModelLibrary } from './assets/models.js';
+import { buildModelsAhead, createCampaignScenery, createModelLibrary } from './assets/models.js';
+import { bakePixelsAhead } from './engine/bakedPixels.js';
 import { normalizeColorblindMode, setActiveColorblindMode } from './assets/palette.js';
 import {
   SIM_DT,
@@ -403,6 +404,10 @@ interface MatchOpts extends PartialModeConfigFields {
   immediateAudio?: boolean;
   forceFtue?: boolean;
   campaignMap?: CampaignGameMap | null;
+  /** This match's own map, when it was generated ahead of the start. */
+  readyMap?: ReturnType<typeof generateMap> | null;
+  /** The match only runs behind the lobby, so its build icons can wait for an idle moment. */
+  behindLobby?: boolean;
   campaignScenario?: CampaignScenarioRuntimeDef | null;
   enableAI?: boolean;
   [key: string]: unknown;
@@ -556,6 +561,8 @@ const nextFrame = (): Promise<void> =>
 const spectatorBypass = new SpectatorBypass();
 
 async function main(): Promise<void> {
+  const modelsBuilt = buildModelsAhead();
+  const pixelsBaked = bakePixelsAhead();
   await initI18n().catch(() => {});
   const gameCanvas = document.getElementById('game-canvas') as HTMLCanvasElement | null;
   const overlayCanvas = document.getElementById('ui-overlay') as HTMLCanvasElement | null;
@@ -1798,17 +1805,11 @@ async function main(): Promise<void> {
   await storage.init().catch(() => {});
   await storage.loadCampaignProfiles({ markInterruptedRuns: false, persistRecovery: false }).catch(() => {});
   const gl = createGL(gameCanvas);
-
-  bootSplash.setStage(34, t('uiFront.main.boot.forgingArsenal', undefined, 'FORGING PROCEDURAL 3D ARSENAL'));
-  await nextFrame();
-  const models = createModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, uploadMeshWithBounds);
-
-  bootSplash.setStage(48, t('uiFront.main.boot.inkingVisuals', undefined, 'INKING COMIC VISUALS & NEON LIGHT'));
-  await nextFrame();
-  renderer = await ComicRenderer.createAsync(gameCanvas, models as unknown as ModelLibraryLike, {
-    hdrEnabled: settings.hdrEnabled,
-    liveSignageEnabled: settings.liveSignageEnabled,
+  // The driver compiles these while the models are built.
+  let inking = false;
+  const programs = startRendererPrograms(gl, {
     onProgress: ({ completed, total, ratio }) => {
+      if (!inking) return;
       const pct = 48 + Math.round((ratio ?? completed / Math.max(1, total)) * 34);
       bootSplash.setStage(
         pct,
@@ -1819,7 +1820,32 @@ async function main(): Promise<void> {
         )
       );
     },
+  }).catch(() => null);
+
+  bootSplash.setStage(34, t('uiFront.main.boot.forgingArsenal', undefined, 'FORGING PROCEDURAL 3D ARSENAL'));
+  await nextFrame();
+  // The worker is still building models. Make the opening match's map in the meantime.
+  const openingMap = replayParam ? null : generateMap(currentMatchOpts.mapId, undefined, currentMatchOpts.procedural);
+  const models = createModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, uploadMeshWithBounds, {
+    campaign: false,
+    built: await modelsBuilt(),
   });
+
+  bootSplash.setStage(48, t('uiFront.main.boot.inkingVisuals', undefined, 'INKING COMIC VISUALS & NEON LIGHT'));
+  await nextFrame();
+  inking = true;
+  await pixelsBaked();
+  renderer = await ComicRenderer.createAsync(
+    gameCanvas,
+    models as unknown as ModelLibraryLike,
+    {
+      hdrEnabled: settings.hdrEnabled,
+      liveSignageEnabled: settings.liveSignageEnabled,
+      campaignScenery: () =>
+        createCampaignScenery(gl, uploadMeshWithBounds) as unknown as NonNullable<ModelLibraryLike['props']>,
+    },
+    programs
+  );
   const campaignFilm = installCampaignFilm(renderer, gameCanvas);
   applySettings();
 
@@ -2331,6 +2357,7 @@ async function main(): Promise<void> {
   };
 
   const openTechTree = (focusNodeId?: string) => {
+    renderer?.finishFactionIcons();
     dialogs.openTechTree(sim as unknown as SimulationLike | null, {
       currentlyPaused: uiState.paused,
       focusNodeId: focusNodeId || null,
@@ -2813,7 +2840,12 @@ async function main(): Promise<void> {
     dialogsRef?.syncMultiplayerState?.(buildUiNetState());
   };
 
-  const initMatchMapPresentation = (resolvedPlayerFaction: string) => {
+  const showFactionIcons = (icons: Record<string, string>) => {
+    hud.setFactionIcons?.(icons);
+    dialogs.setFactionIcons?.(icons);
+  };
+
+  const initMatchMapPresentation = (resolvedPlayerFaction: string, behindLobby = false) => {
     if (!sim) return;
     renderer?.initMap(sim.map);
     minimap.invalidateTerrain();
@@ -2822,12 +2854,10 @@ async function main(): Promise<void> {
     audio.resetMixAfterDefeat?.();
     ambience.reset();
     holoComms.preloadPortrait(resolvedPlayerFaction);
+    if (behindLobby) return;
     try {
       const bakedIcons = renderer?.bakeFactionIcons?.(resolvedPlayerFaction);
-      if (bakedIcons) {
-        hud.setFactionIcons?.(bakedIcons);
-        dialogs.setFactionIcons?.(bakedIcons);
-      }
+      if (bakedIcons) showFactionIcons(bakedIcons);
     } catch (err) {
       console.warn('Icon bake failed:', err);
     }
@@ -3096,7 +3126,8 @@ async function main(): Promise<void> {
               : getSelectableMapPlayerCounts(mapId) && rawSlots && rawSlots.length >= 2
                 ? { players: rawSlots.length }
                 : undefined);
-    const map = opts.campaignMap ?? generateMap(mapId, mapSeed, mapGenOpts);
+    const map = opts.campaignMap ?? opts.readyMap ?? generateMap(mapId, mapSeed, mapGenOpts);
+    if (!opts.campaignMap) dialogs.adoptPreviewMap(map, mapGenOpts?.players);
     const {
       map: _ignoredMapName,
       campaignMap: _ignoredCampaignMap,
@@ -3120,7 +3151,7 @@ async function main(): Promise<void> {
 
     const resolvedLocalTeam = sim.localTeam ?? sim.playerTeam ?? localTeam;
     const resolvedPlayerFaction = sim.teams?.[resolvedLocalTeam]?.faction || playerFaction;
-    initMatchMapPresentation(resolvedPlayerFaction);
+    initMatchMapPresentation(resolvedPlayerFaction, opts.behindLobby);
     updateHudNetStatus();
 
     resetPerMatchRuntimeState();
@@ -4950,6 +4981,7 @@ async function main(): Promise<void> {
       } else if (action === 'saves') {
         await openSavesDialogWithState(priorPaused);
       } else if (action === 'tech') {
+        renderer?.finishFactionIcons();
         dialogs.openTechTree(sim as unknown as Parameters<typeof dialogs.openTechTree>[0], {
           currentlyPaused: priorPaused,
         });
@@ -9273,7 +9305,7 @@ async function main(): Promise<void> {
     }
     bootSplash.syncAudio(music.getState());
   } else if (!externalMatchStarted) {
-    startSkirmish({ ...currentMatchOpts, startPaused: true });
+    startSkirmish({ ...currentMatchOpts, startPaused: true, readyMap: openingMap, behindLobby: true });
     dialogs.hasActiveMatch = false;
     syncWebMcp();
     updateNotice.syncVisibility();
@@ -9306,6 +9338,7 @@ async function main(): Promise<void> {
     // Raise the lobby stage under the splash before it can fade: the splash then crossfades onto
     // the lobby key art, never onto the battlefield behind it.
     dialogs.lobbyStage.raise();
+    renderer.bakeFactionIconsWhenIdle(currentMatchOpts.playerFaction || 'ironbloom', showFactionIcons);
   }
   if (!deepLinkReplayHandled) {
     await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted });

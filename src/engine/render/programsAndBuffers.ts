@@ -97,6 +97,7 @@ import { ICON_STUDIO_VS, ICON_STUDIO_FS } from './iconBaker.js';
 import { DEAD_COLOR_STYLE } from '../../game/map/constants.js';
 import type { TextureChanges } from '../../game/sim/textureChanges.js';
 import { nextMapRect, uploadMapRect } from './mapTextureUpload.js';
+import type { IconJob } from './iconBaker.js';
 import { isRenderReducedMotion } from './postProcess.js';
 
 export type GLContextLike = WebGL2RenderingContext;
@@ -537,6 +538,7 @@ export interface RendererSharedIconFields {
   _iconProgram: ProgramLike | null;
   _iconCanvas: HTMLCanvasElement | null;
   _iconPixels: Uint8Array | null;
+  _iconJob: IconJob | null;
   _stats: RenderStats;
 }
 
@@ -2062,6 +2064,149 @@ function syncFogDisplayFromTexData(
   }
 }
 
+const computeBoundsFromParts = (parts: ModelPartLike[]): MeshBounds | null => {
+  let minX = Infinity,
+    minY = Infinity,
+    minZ = Infinity;
+  let maxX = -Infinity,
+    maxY = -Infinity,
+    maxZ = -Infinity;
+  const pivotByRole = new Map<string, [number, number, number] | number[]>();
+  for (const p of parts) {
+    if (p && p.role) pivotByRole.set(p.role, p.pivot || [0, 0, 0]);
+  }
+  for (const p of parts) {
+    if (!p) continue;
+    const pv = p.pivot || [0, 0, 0];
+    const ppv = p.parent ? pivotByRole.get(p.parent) || [0, 0, 0] : [0, 0, 0];
+    const ox = pv[0] + ppv[0];
+    const oy = pv[1] + ppv[1];
+    const oz = pv[2] + ppv[2];
+    const pb = p.bounds || p.mesh?.bounds;
+    if (pb) {
+      if (pb.minX + ox < minX) minX = pb.minX + ox;
+      if (pb.maxX + ox > maxX) maxX = pb.maxX + ox;
+      if (pb.minY + oy < minY) minY = pb.minY + oy;
+      if (pb.maxY + oy > maxY) maxY = pb.maxY + oy;
+      if (pb.minZ + oz < minZ) minZ = pb.minZ + oz;
+      if (pb.maxZ + oz > maxZ) maxZ = pb.maxZ + oz;
+      continue;
+    }
+    const verts = p.vertices || p.mesh?.vertices;
+    if (!verts || verts.length < VERTEX_STRIDE_FLOATS) continue;
+    const vb = computeVertexBounds(verts, VERTEX_STRIDE_FLOATS, ox, oy, oz);
+    if (vb) {
+      if (vb.minX < minX) minX = vb.minX;
+      if (vb.maxX > maxX) maxX = vb.maxX;
+      if (vb.minY < minY) minY = vb.minY;
+      if (vb.maxY > maxY) maxY = vb.maxY;
+      if (vb.minZ < minZ) minZ = vb.minZ;
+      if (vb.maxZ > maxZ) maxZ = vb.maxZ;
+    }
+  }
+  if (!Number.isFinite(minX)) return null;
+  return { minX, minY, minZ, maxX, maxY, maxZ };
+};
+
+const resolveParentRefs = (parts: ModelPartLike[]): void => {
+  const byRole = new Map<string, number>();
+  for (let i = 0; i < parts.length; i++) {
+    const pr = parts[i];
+    if (pr && pr.role) byRole.set(pr.role, i);
+  }
+  for (let i = 0; i < parts.length; i++) {
+    const pr = parts[i];
+    if (pr) {
+      const parentIndex = pr.parent ? (byRole.get(pr.parent) ?? -1) : -1;
+      pr._parentPart = parentIndex >= 0 ? parts[parentIndex] : null;
+      // Only direct links to earlier roots can reuse a pose without walking
+      // a chain or changing the depth limit on malformed rigs.
+      pr._parentIndex = parentIndex < i && !pr._parentPart?.parent ? parentIndex : -1;
+    }
+  }
+};
+
+const isDrive = ({ role }: ModelPartLike): boolean =>
+  Boolean(role?.startsWith('drive')) ||
+  role === 'turbine' ||
+  role === 'turbine2' ||
+  role === 'kilnDrum' ||
+  role === 'crusher' ||
+  role === 'workUnit' ||
+  role === 'workDroid' ||
+  role === 'workAir';
+
+const finishModel = (item: ModelEntryLike, parts: ModelPartLike[]): ModelEntryLike => {
+  resolveParentRefs(parts);
+  return { ...item, parts, hasDrive: parts.some(isDrive), bounds: item.bounds || computeBoundsFromParts(parts) };
+};
+
+/** Upload any part that is still raw, link parts to their parents and measure the whole. */
+export function normalizeModel(
+  gl: WebGL2RenderingContext,
+  item: ModelEntryLike | null | undefined
+): ModelEntryLike | null {
+  if (!item) return null;
+  if (Array.isArray(item.parts)) {
+    const parts = item.parts.map((part): ModelPartLike => {
+      const base = part.mesh ? { ...part, ...part.mesh } : part;
+      const uploaded: ModelPartLike =
+        base.vao || !base.vertices || !base.indices
+          ? (base as ModelPartLike)
+          : ({ ...base, ...uploadMesh(gl, base as CpuMeshInput) } as ModelPartLike);
+      if (!uploaded.vertices && base.vertices) uploaded.vertices = base.vertices;
+      if (!uploaded.indices && base.indices) uploaded.indices = base.indices;
+      return uploaded;
+    });
+    return finishModel(item, parts);
+  }
+  if (item.parts && typeof item.parts === 'object') {
+    const order: Record<string, number> = {
+      body: 0,
+      turret: 1,
+      barrel: 2,
+      scoop: 3,
+      cargo: 4,
+      radar: 5,
+      crane: 6,
+      ring: 7,
+      beacon: 8,
+      crystal: 9,
+      legL: 10,
+      legR: 11,
+      rotor: 12,
+    };
+    const entries = Object.entries(item.parts).sort((a, b) => (order[a[0]] ?? 99) - (order[b[0]] ?? 99));
+    const parts = entries.map(([role, part]): ModelPartLike => {
+      const rawMesh = (part.mesh || part) as UploadedMeshLike;
+      const uploaded: UploadedMeshLike =
+        rawMesh.vao || !rawMesh.vertices || !rawMesh.indices
+          ? rawMesh
+          : (uploadMesh(gl, rawMesh as CpuMeshInput) as UploadedMeshLike);
+      return {
+        ...uploaded,
+        vertices: rawMesh.vertices || uploaded.vertices || null,
+        indices: rawMesh.indices || uploaded.indices || null,
+        _batchGeometry: uploaded,
+        role,
+        pivot: part.pivot || [0, 0, 0],
+        parent: part.parent || null,
+        minTier: part.minTier,
+        maxTier: part.maxTier,
+        footContact: part.footContact,
+        wheelRadius: part.wheelRadius,
+        retract: part.retract,
+        feedPath: part.feedPath,
+      };
+    });
+    return finishModel(item, parts);
+  }
+  if (!item.vao && item.vertices && item.indices) {
+    return { ...item, ...uploadMesh(gl, { vertices: item.vertices, indices: item.indices }) };
+  }
+  return item;
+}
+
 export const programsAndBuffersMethods = {
   /**
    * Register/upload modelLibrary meshes (accepts either pre-uploaded VAOs or raw vertex/index arrays).
@@ -2072,145 +2217,7 @@ export const programsAndBuffersMethods = {
     this._iconCache = {};
     if (!modelLibrary) return;
 
-    const computeBoundsFromParts = (parts: ModelPartLike[]): MeshBounds | null => {
-      let minX = Infinity,
-        minY = Infinity,
-        minZ = Infinity;
-      let maxX = -Infinity,
-        maxY = -Infinity,
-        maxZ = -Infinity;
-      const pivotByRole = new Map<string, [number, number, number] | number[]>();
-      for (const p of parts) {
-        if (p && p.role) pivotByRole.set(p.role, p.pivot || [0, 0, 0]);
-      }
-      for (const p of parts) {
-        if (!p) continue;
-        const pv = p.pivot || [0, 0, 0];
-        const ppv = p.parent ? pivotByRole.get(p.parent) || [0, 0, 0] : [0, 0, 0];
-        const ox = pv[0] + ppv[0];
-        const oy = pv[1] + ppv[1];
-        const oz = pv[2] + ppv[2];
-        const pb = p.bounds || p.mesh?.bounds;
-        if (pb) {
-          if (pb.minX + ox < minX) minX = pb.minX + ox;
-          if (pb.maxX + ox > maxX) maxX = pb.maxX + ox;
-          if (pb.minY + oy < minY) minY = pb.minY + oy;
-          if (pb.maxY + oy > maxY) maxY = pb.maxY + oy;
-          if (pb.minZ + oz < minZ) minZ = pb.minZ + oz;
-          if (pb.maxZ + oz > maxZ) maxZ = pb.maxZ + oz;
-          continue;
-        }
-        const verts = p.vertices || p.mesh?.vertices;
-        if (!verts || verts.length < VERTEX_STRIDE_FLOATS) continue;
-        const vb = computeVertexBounds(verts, VERTEX_STRIDE_FLOATS, ox, oy, oz);
-        if (vb) {
-          if (vb.minX < minX) minX = vb.minX;
-          if (vb.maxX > maxX) maxX = vb.maxX;
-          if (vb.minY < minY) minY = vb.minY;
-          if (vb.maxY > maxY) maxY = vb.maxY;
-          if (vb.minZ < minZ) minZ = vb.minZ;
-          if (vb.maxZ > maxZ) maxZ = vb.maxZ;
-        }
-      }
-      if (!Number.isFinite(minX)) return null;
-      return { minX, minY, minZ, maxX, maxY, maxZ };
-    };
-
-    const resolveParentRefs = (parts: ModelPartLike[]): void => {
-      const byRole = new Map<string, number>();
-      for (let i = 0; i < parts.length; i++) {
-        const pr = parts[i];
-        if (pr && pr.role) byRole.set(pr.role, i);
-      }
-      for (let i = 0; i < parts.length; i++) {
-        const pr = parts[i];
-        if (pr) {
-          const parentIndex = pr.parent ? (byRole.get(pr.parent) ?? -1) : -1;
-          pr._parentPart = parentIndex >= 0 ? parts[parentIndex] : null;
-          // Only direct links to earlier roots can reuse a pose without walking
-          // a chain or changing the depth limit on malformed rigs.
-          pr._parentIndex = parentIndex < i && !pr._parentPart?.parent ? parentIndex : -1;
-        }
-      }
-    };
-
-    const isDrive = ({ role }: ModelPartLike): boolean =>
-      Boolean(role?.startsWith('drive')) ||
-      role === 'turbine' ||
-      role === 'turbine2' ||
-      role === 'kilnDrum' ||
-      role === 'crusher' ||
-      role === 'workUnit' ||
-      role === 'workDroid' ||
-      role === 'workAir';
-
-    const finishModel = (item: ModelEntryLike, parts: ModelPartLike[]): ModelEntryLike => {
-      resolveParentRefs(parts);
-      return { ...item, parts, hasDrive: parts.some(isDrive), bounds: item.bounds || computeBoundsFromParts(parts) };
-    };
-
-    const normalizeParts = (item: ModelEntryLike | null | undefined): ModelEntryLike | null => {
-      if (!item) return null;
-      if (Array.isArray(item.parts)) {
-        const parts = item.parts.map((part): ModelPartLike => {
-          const base = part.mesh ? { ...part, ...part.mesh } : part;
-          const uploaded: ModelPartLike =
-            base.vao || !base.vertices || !base.indices
-              ? (base as ModelPartLike)
-              : ({ ...base, ...uploadMesh(this.gl, base as CpuMeshInput) } as ModelPartLike);
-          if (!uploaded.vertices && base.vertices) uploaded.vertices = base.vertices;
-          if (!uploaded.indices && base.indices) uploaded.indices = base.indices;
-          return uploaded;
-        });
-        return finishModel(item, parts);
-      }
-      if (item.parts && typeof item.parts === 'object') {
-        const order: Record<string, number> = {
-          body: 0,
-          turret: 1,
-          barrel: 2,
-          scoop: 3,
-          cargo: 4,
-          radar: 5,
-          crane: 6,
-          ring: 7,
-          beacon: 8,
-          crystal: 9,
-          legL: 10,
-          legR: 11,
-          rotor: 12,
-        };
-        const entries = Object.entries(item.parts).sort((a, b) => (order[a[0]] ?? 99) - (order[b[0]] ?? 99));
-        const parts = entries.map(([role, part]): ModelPartLike => {
-          const rawMesh = (part.mesh || part) as UploadedMeshLike;
-          const uploaded: UploadedMeshLike =
-            rawMesh.vao || !rawMesh.vertices || !rawMesh.indices
-              ? rawMesh
-              : (uploadMesh(this.gl, rawMesh as CpuMeshInput) as UploadedMeshLike);
-          return {
-            ...uploaded,
-            vertices: rawMesh.vertices || uploaded.vertices || null,
-            indices: rawMesh.indices || uploaded.indices || null,
-            _batchGeometry: uploaded,
-            role,
-            pivot: part.pivot || [0, 0, 0],
-            parent: part.parent || null,
-            minTier: part.minTier,
-            maxTier: part.maxTier,
-            footContact: part.footContact,
-            wheelRadius: part.wheelRadius,
-            retract: part.retract,
-            feedPath: part.feedPath,
-          };
-        });
-        return finishModel(item, parts);
-      }
-      if (!item.vao && item.vertices && item.indices) {
-        return { ...item, ...uploadMesh(this.gl, { vertices: item.vertices, indices: item.indices }) };
-      }
-      return item;
-    };
-
+    const normalizeParts = (item: ModelEntryLike | null | undefined) => normalizeModel(this.gl, item);
     const mergedModels: Record<string, ModelEntryLike | null> = { ...(modelLibrary.models || {}) };
     for (const groupKey of ['buildings', 'units'] as const) {
       const group = modelLibrary[groupKey];

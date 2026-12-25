@@ -65,7 +65,7 @@ import {
   type KeybindActionId,
   type KeybindMap,
 } from '../game/input.js';
-import { generateMap, BIOME } from '../game/mapGen.js';
+import { generateMap, resolveMapSeed, BIOME } from '../game/mapGen.js';
 import { MAP_SIZE } from '../engine/math.js';
 import {
   drawWorldGraphDiagram,
@@ -1472,7 +1472,21 @@ export interface DialogsControllerOptions {
   ) => void;
 }
 
-type GeneratedMapPreview = ReturnType<typeof generateMap>;
+/** What the lobby draws of a map. The cache keeps no more than this from a match's own map. */
+type GeneratedMapPreview = Pick<
+  ReturnType<typeof generateMap>,
+  | 'size'
+  | 'biomes'
+  | 'heights'
+  | 'moisture'
+  | 'initialCrystals'
+  | 'salvageNodes'
+  | 'spawns'
+  | 'worldGraph'
+  | 'mapTheme'
+  | 'proceduralConfig'
+  | 'breachPortals'
+>;
 
 /** What a lobby card draws: places, links and bases only, never the generated map itself. */
 interface LobbyCardGraph {
@@ -1492,6 +1506,15 @@ interface LobbyCardJob {
 
 /** Whole generated maps kept for the large lobby preview (typed arrays included); oldest dropped first. */
 const PREVIEW_MAP_CACHE_LIMIT = 4;
+
+function cachePreviewMap(cache: Map<string, GeneratedMapPreview>, key: string, previewMap: GeneratedMapPreview): void {
+  while (cache.size >= PREVIEW_MAP_CACHE_LIMIT) {
+    const oldest = cache.keys().next().value;
+    if (oldest === undefined) break;
+    cache.delete(oldest);
+  }
+  cache.set(key, previewMap);
+}
 
 const scheduleLobbyIdle = (cb: () => void): number => {
   const w = typeof window !== 'undefined' ? (window as Window & typeof globalThis) : null;
@@ -2953,7 +2976,8 @@ export class DialogsController {
     this._bindHelpControls();
     this._bindCommandMenuControls();
     this._installClosedByFallback();
-    this._renderLobbyAll();
+    // openSkirmish draws the preview before the lobby shows.
+    this._renderLobbyAll(false);
   }
 
   _isSiegeMode(): boolean {
@@ -5959,13 +5983,33 @@ export class DialogsController {
               : { previewOnly: true }
           );
 
-    while (this._previewMapCache.size >= PREVIEW_MAP_CACHE_LIMIT) {
-      const oldest = this._previewMapCache.keys().next().value;
-      if (oldest === undefined) break;
-      this._previewMapCache.delete(oldest);
-    }
-    this._previewMapCache.set(cacheKey, previewMap);
+    cachePreviewMap(this._previewMapCache, cacheKey, previewMap);
     return previewMap;
+  }
+
+  /**
+   * Use a match's map as the lobby preview, so the same map is not generated twice.
+   * The two are the same only for a preset made with its own seed and player count.
+   * The match goes on changing its ground, so that is copied.
+   */
+  adoptPreviewMap(map: ReturnType<typeof generateMap>, players = MAPS[map.id]?.players): void {
+    const { isMulti, previewKey } = resolveMultiCountMapMeta(this, map.id);
+    if (isMulti || map.id === 'procedural') return;
+    if (map.seed !== resolveMapSeed(map.id) || players !== MAPS[map.id]?.players) return;
+    if (this._previewMapCache.has(previewKey)) return;
+    cachePreviewMap(this._previewMapCache, previewKey, {
+      size: map.size,
+      biomes: map.biomes.slice(),
+      heights: map.heights.slice(),
+      moisture: map.moisture.slice(),
+      initialCrystals: map.initialCrystals.map((crystal) => ({ ...crystal })),
+      salvageNodes: map.salvageNodes?.map((node) => ({ ...node })),
+      spawns: map.spawns,
+      worldGraph: map.worldGraph,
+      mapTheme: map.mapTheme,
+      proceduralConfig: map.proceduralConfig,
+      breachPortals: map.breachPortals,
+    });
   }
 
   /** Card graph for a preset: from the cache, from a preview map already generated, or null if not built yet. */

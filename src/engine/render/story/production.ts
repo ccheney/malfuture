@@ -27,6 +27,7 @@ export class Production {
   private previousHorizon: ComicRenderer['horizonStateOverride'] = null;
   constructor(renderer: ComicRenderer) {
     this.renderer = renderer;
+    renderer.loadCampaignScenery();
     this.company = new StoryCompany(renderer.gl, renderer.modelLibrary!, storyModels());
   }
 

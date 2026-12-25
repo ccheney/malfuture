@@ -118,3 +118,81 @@ test('icon ink falls behind the nearer part and leaves the background clear', ()
     [200, 255],
   ]);
 });
+
+test('icons baked in idle moments: they match, arrive once, and are finished or dropped when a match needs them', () => {
+  const box = new MeshBuilder().addBox(0, 0, 0, 0.5, 0.5, 0.5).build();
+  const model = { parts: [{ role: 'body', vao: {}, vertices: box.vertices, indexCount: box.indices.length }] };
+  const units = { harvester: model, scout: model, tank: model };
+  const makeRenderer = () => {
+    const gl = createProxySignageGl();
+    const renderer = {
+      ...entityPassMethods,
+      ...iconBakerMethods,
+      reads: 0,
+      gl: Object.assign(gl, { readPixels: () => void renderer.reads++ }),
+      modelLibrary: { unitsByFaction: { chitin: units, aurelia: units } },
+      programs: { iconStudio: { _uniforms: {} } },
+      _iconCache: {},
+      _normalMat: new Float32Array(9),
+    };
+    return renderer as unknown as RendererContext & typeof iconBakerMethods & { reads: number };
+  };
+
+  const previous = { document: globalThis.document, idle: globalThis.requestIdleCallback };
+  let waiting: IdleRequestCallback[] = [];
+  /** One idle moment with room for `steps` pieces of work. */
+  const idle = (steps = 1) => {
+    const due = waiting;
+    waiting = [];
+    for (const callback of due) callback({ didTimeout: false, timeRemaining: () => (--steps > 0 ? 40 : 0) });
+  };
+  let images = 0;
+  globalThis.requestIdleCallback = (callback) => waiting.push(callback);
+  globalThis.document = {
+    createElement: () => ({ getContext: createProxyCanvas2dCtx, toDataURL: () => `image ${images++ % 3}` }),
+  } as unknown as Document;
+  try {
+    const expected = makeRenderer().bakeFactionIcons('chitin');
+    assert.deepEqual(Object.keys(expected).sort(), ['harvester', 'scout', 'tank']);
+
+    const alone = makeRenderer();
+    const shown: unknown[] = [];
+    alone.bakeFactionIconsWhenIdle('chitin', (icons) => shown.push(icons));
+    assert.equal(alone.reads, 0, 'nothing happens until the page is idle');
+    idle();
+    idle();
+    assert.equal(shown.length, 0);
+    idle(9);
+    assert.deepEqual(shown, [expected]);
+    idle(9);
+    assert.equal(shown.length, 1);
+    assert.equal(waiting.length, 0, 'it stops asking for idle time');
+    assert.equal(alone.bakeFactionIcons('chitin'), shown[0]);
+    assert.equal(alone.reads, 1);
+
+    const match = makeRenderer();
+    match.bakeFactionIconsWhenIdle('chitin', () => assert.fail('the match shows its own icons'));
+    idle(2);
+    assert.deepEqual(match.bakeFactionIcons('chitin'), expected);
+    assert.equal(match.reads, 1, 'the match finishes the work already begun');
+    idle(9);
+
+    const other = makeRenderer();
+    other.bakeFactionIconsWhenIdle('chitin', () => assert.fail('nobody wants these any more'));
+    idle(2);
+    assert.deepEqual(Object.keys(other.bakeFactionIcons('aurelia')).sort(), Object.keys(expected).sort());
+    idle(9);
+    assert.equal(waiting.length, 0);
+
+    const soon = makeRenderer();
+    soon.bakeFactionIconsWhenIdle('chitin', (icons) => shown.push(icons));
+    soon.finishFactionIcons();
+    assert.deepEqual(shown[1], expected);
+    soon.finishFactionIcons();
+    idle(9);
+    assert.equal(shown.length, 2);
+  } finally {
+    globalThis.document = previous.document;
+    globalThis.requestIdleCallback = previous.idle;
+  }
+});

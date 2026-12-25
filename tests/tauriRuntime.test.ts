@@ -679,6 +679,9 @@ test('detectDesktopDownloadTarget resolves the shared installer for each OS and 
       platform: 'macOS',
       getHighEntropyValues: async () => ({ platform: 'macOS', architecture: 'arm', bitness: '64' }),
     },
+    get webglRenderer() {
+      return assert.fail('the browser named the processor');
+    },
   });
   assert.deepEqual(macArm, buildDesktopDownloadTarget('macos-arm64'));
   assert.equal(macArm?.platform, 'macos');

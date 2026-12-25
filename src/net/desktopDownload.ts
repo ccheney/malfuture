@@ -170,11 +170,11 @@ function probeWebglRenderer(): string | null {
   }
 }
 
-function resolveMacTarget(archHint: string, webglRenderer: string | null): 'macos-arm64' | 'macos-x64' {
+function resolveMacTarget(archHint: string, webglRenderer: () => string | null): 'macos-arm64' | 'macos-x64' {
   const arch = archHint.toLowerCase();
   if (arch.includes('arm') || arch.includes('aarch64')) return 'macos-arm64';
   if (arch.includes('x86') || arch.includes('amd64') || arch.includes('intel')) return 'macos-x64';
-  const renderer = (webglRenderer || '').toLowerCase();
+  const renderer = (webglRenderer() || '').toLowerCase();
   if (renderer.includes('apple m') || renderer.includes('apple gpu')) return 'macos-arm64';
   if (/\b(?:intel|amd|radeon|nvidia|geforce)\b/.test(renderer)) return 'macos-x64';
   // Default modern macOS builds to Apple Silicon when high-entropy hints and GPU strings are masked.
@@ -220,7 +220,8 @@ export async function detectDesktopDownloadTarget(env: DesktopDetectEnv = {}): P
   const combinedPlatform = `${hiPlatform} ${navPlatform} ${userAgent}`.toLowerCase();
 
   if (/\b(?:macos|mac os|macintosh|macintel|darwin)\b/.test(combinedPlatform)) {
-    const renderer = env.webglRenderer !== undefined ? env.webglRenderer : probeWebglRenderer();
+    // A probe makes a whole WebGL context, so ask only when the browser does not name the processor.
+    const renderer = () => (env.webglRenderer !== undefined ? env.webglRenderer : probeWebglRenderer());
     return buildDesktopDownloadTarget(resolveMacTarget(hiArch, renderer));
   }
 

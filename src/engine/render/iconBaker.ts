@@ -233,14 +233,72 @@ export interface IconEntry {
   model: { parts: ModelPartLike[]; bounds?: MeshBounds | null };
 }
 
+type Icons = Record<string, string>;
+type IconSteps = Generator<void, Icons, void>;
+
+/** Icons being baked in idle moments. */
+export interface IconJob {
+  faction: string;
+  steps: IconSteps;
+  done: (icons: Icons) => void;
+}
+
+function finish(steps: IconSteps): Icons {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
 export const iconBakerMethods = {
   /**
    * Live 3D Cel-Shaded Isometric Icon Baker (cached per modelLibrary & faction).
    * Renders the faction's buildings and units into a single atlas of 192x192 tiles
    * with one synchronous readPixels stall, then adds each icon's backdrop.
    */
-  bakeFactionIcons(this: RendererContext, faction = 'ironbloom'): Record<string, string> {
+  bakeFactionIcons(this: RendererContext, faction = 'ironbloom'): Icons {
     const fac = faction || 'ironbloom';
+    // An unfinished job works in the same canvases. Finish it if it is the one wanted, or drop it.
+    const job = this._iconJob;
+    this._iconJob = null;
+    return finish(job?.faction === fac ? job.steps : iconBakerMethods._factionIconSteps.call(this, fac));
+  },
+
+  /** Bake a faction's icons in idle moments. `finishFactionIcons` completes them at once. */
+  bakeFactionIconsWhenIdle(this: RendererContext, faction: string, done: IconJob['done']): void {
+    const job: IconJob = { faction, steps: iconBakerMethods._factionIconSteps.call(this, faction), done };
+    this._iconJob = job;
+    const wait = (work: (deadline?: IdleDeadline) => void) => {
+      if (typeof requestIdleCallback === 'function') requestIdleCallback(work);
+      else setTimeout(work, 16);
+    };
+    const work = (deadline?: IdleDeadline) => {
+      try {
+        do {
+          if (this._iconJob !== job) return;
+          const step = job.steps.next();
+          if (step.done) {
+            this._iconJob = null;
+            done(step.value);
+          }
+        } while (deadline && deadline.timeRemaining() > 4);
+        wait(work);
+      } catch (err) {
+        this._iconJob = null;
+        console.warn('Icon bake failed:', err);
+      }
+    };
+    wait(work);
+  },
+
+  /** Something is about to show the icons that are still being baked. */
+  finishFactionIcons(this: RendererContext): void {
+    const job = this._iconJob;
+    if (!job) return;
+    this._iconJob = null;
+    job.done(finish(job.steps));
+  },
+
+  *_factionIconSteps(this: RendererContext, fac: string): IconSteps {
     if (this._iconCache[fac]) {
       return this._iconCache[fac];
     }
@@ -275,7 +333,7 @@ export const iconBakerMethods = {
       return {};
     }
 
-    const result = iconBakerMethods.bakeModelIcons.call(this, fac, entries);
+    const result = yield* iconBakerMethods._modelIconSteps.call(this, fac, entries);
     this._iconCache[fac] = result;
     if (modelLib && typeof modelLib === 'object') {
       let shared = SHARED_FACTION_ICON_CACHE.get(modelLib);
@@ -288,7 +346,12 @@ export const iconBakerMethods = {
     return result;
   },
 
-  bakeModelIcons(this: RendererContext, fac: string, entries: IconEntry[]): Record<string, string> {
+  bakeModelIcons(this: RendererContext, fac: string, entries: IconEntry[]): Icons {
+    iconBakerMethods.finishFactionIcons.call(this);
+    return finish(iconBakerMethods._modelIconSteps.call(this, fac, entries));
+  },
+
+  *_modelIconSteps(this: RendererContext, fac: string, entries: IconEntry[]): IconSteps {
     const gl = this.gl;
     const ATLAS_COLS = 6;
     const ATLAS_ROWS = Math.max(5, Math.ceil(entries.length / ATLAS_COLS));
@@ -351,6 +414,7 @@ export const iconBakerMethods = {
     for (const { model } of entries) {
       for (const part of model?.parts ?? []) finishMeshEdges(gl, part.vbo ?? part.mesh?.vbo);
     }
+    yield;
 
     // Save full GL state before mutating any bindings or flags
     const prevProgram = gl.getParameter(gl.CURRENT_PROGRAM) as WebGLProgram | null;
@@ -570,6 +634,7 @@ export const iconBakerMethods = {
     const dst = tmpImg.data;
     const rowBytes = ICON_SIZE * 4;
     for (let i = 0; i < entries.length; i++) {
+      yield;
       const colIdx = i % ATLAS_COLS;
       const rowIdx = Math.floor(i / ATLAS_COLS);
       const vx = colIdx * ICON_SIZE;
