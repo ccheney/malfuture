@@ -1028,6 +1028,8 @@ export class AmbienceAudioEngine {
   private _sharedMaster: boolean;
   private _enqueueLoad: ((priority: number, task: () => Promise<void>) => void) | null;
   private _preparedMap: AmbienceMapLike | null;
+  /** Compressed, by URL: a bed that was let go comes back without asking the server again. */
+  private readonly _files = new Map<string, ArrayBuffer>();
   private _selectAccumSec: number;
   private _lastTargets: AmbienceCandidate[];
   private _lastSceneKey: unknown;
@@ -1199,7 +1201,10 @@ export class AmbienceAudioEngine {
     this._loadingUrls.add(url);
     const task = async (): Promise<void> => {
       try {
-        const buf = await fetchAudioFile(resolveAssetUrl(url));
+        const file = this._files.get(url) ?? (await fetchAudioFile(resolveAssetUrl(url)));
+        if (file) this._files.set(url, file);
+        // Decoding takes the bytes away from their owner, so it gets a copy.
+        const buf = file?.slice(0);
         const decoded = buf && this.ctx ? await this.ctx.decodeAudioData(buf) : null;
         if (decoded) onDecoded(decoded);
         else this._failedUrls.add(url);
@@ -1234,11 +1239,17 @@ export class AmbienceAudioEngine {
     });
   }
 
-  /** Queue the beds this map can play, once per map. */
+  /** Queue the beds this map can play, once per map, and let go of the ones it cannot (8 MB each). */
   private _prepareMap(map: AmbienceMapLike | null): void {
     if (!map || map === this._preparedMap || !this._isAudible()) return;
     this._preparedMap = map;
-    for (const bed of collectMapAmbienceBeds(map)) this._loadBedSample(bed);
+    const beds = new Set(collectMapAmbienceBeds(map));
+    for (const bed of this._loadedSampleBeds) {
+      if (beds.has(bed)) continue;
+      this._loadedSampleBeds.delete(bed);
+      this._bedBuffers.delete(bed);
+    }
+    for (const bed of beds) this._loadBedSample(bed);
   }
 
   private _getOrCreateBedBuffer(bed: AmbienceBedId): AudioBuffer | null {
