@@ -1935,7 +1935,7 @@ export class PlaybackController {
     return out;
   }
 
-  /** Clamps and announces the target of a seek. */
+  /** Clamps and announces the target of a seek, and starts the match over when it has to. */
   _startSeek(targetTick: number, sim: ReplaySimLike | null): number {
     const clampedTarget = Math.max(0, Math.min(this.totalTicks, Math.floor(Number(targetTick) || 0)));
     if (sim) this.sim = sim;
@@ -1943,6 +1943,7 @@ export class PlaybackController {
     this.accumulator = 0;
     this.ended = false;
     this.seekTargetTick = clampedTarget;
+    if (this.sim && this._startOver) this._beginAgain(this.sim);
     return clampedTarget;
   }
 
@@ -1971,8 +1972,7 @@ export class PlaybackController {
     this.seeking = true;
     try {
       const clampedTarget = this._startSeek(targetTick, sim);
-      const activeSim = sim || this.sim;
-      if (activeSim && this._startOver) this._beginAgain(activeSim);
+      const activeSim = this.sim;
       for (;;) {
         const from = this._keyframes.lastBefore(clampedTarget, true);
         if (!activeSim || !this._seeksFrom(from, clampedTarget)) break;
@@ -2006,8 +2006,7 @@ export class PlaybackController {
     this.seeking = true;
     try {
       const clampedTarget = this._startSeek(targetTick, sim);
-      const activeSim = sim || this.sim;
-      if (activeSim && this._startOver) this._beginAgain(activeSim);
+      const activeSim = this.sim;
       for (;;) {
         const from = this._keyframes.lastBefore(clampedTarget);
         if (!activeSim || !this._seeksFrom(from, clampedTarget)) break;
