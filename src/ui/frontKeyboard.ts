@@ -157,7 +157,10 @@ export function bindRovingGroup(container: HTMLElement | null, opts: BindRovingG
         nextItem.click?.();
       }
       // Ensure roving tabindex stays aligned after any re-render caused by activation.
-      syncRovingTabindex(container, opts.itemSelector, isSelected);
+      const selected = syncRovingTabindex(container, opts.itemSelector, isSelected);
+      // A re-render also takes the focused item off the page, so its replacement gets the focus back.
+      const focused = document.activeElement;
+      if (!focused || focused === document.body) selected?.focus?.();
     }
   });
 }

@@ -6586,8 +6586,8 @@ export class DialogsController {
 
     const doc = this.lobbyRosterList.ownerDocument || document;
     const teamList = Array.from({ length: Math.max(2, count) }, (_, idx) => idx + 1);
-    this.frontRoom?.parkCallsignInput?.();
-    this.lobbyRosterList.replaceChildren();
+    this.frontRoom?.startRoster(this.lobbyRosterList, localTeam >= 0 && localTeam < count);
+    const rows: HTMLElement[] = [];
     if (this.lobbyRosterList.dataset) {
       this.lobbyRosterList.dataset.count = String(count);
     }
@@ -6800,8 +6800,10 @@ export class DialogsController {
       }
 
       row.append(bar, num, idCell, factionCell, teamCell, rightCell);
-      this.lobbyRosterList.appendChild(row);
+      rows.push(row);
     }
+    if (this.frontRoom) this.frontRoom.finishRoster(this.lobbyRosterList, rows, rows[localTeam]);
+    else this.lobbyRosterList.replaceChildren(...rows);
   }
 
   private _chooseSoloFaction(index: number, faction: string): void {
