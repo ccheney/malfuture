@@ -12,6 +12,7 @@ import {
 import { createUpstashClient } from '../api/_http.js';
 import { PeerLink, SilenceMeter } from '../src/net/peerLink.js';
 import { DEFAULT_TRACKERS, P2PRoom, generatePeerId, generateRoomCode } from '../src/net/p2p.js';
+import { snapshotFrames } from '../src/net/snapshotFrames.js';
 
 const VALID_DC_SDP = [
   'v=0',
@@ -737,6 +738,56 @@ test('A dead path is replaced in seconds: the guests keep their seats and no mes
     } finally {
       m.end();
     }
+  }
+});
+
+test('Snapshots on a replacement connection refer to nothing sent on the old one', async () => {
+  const m = await startMatch(1);
+  try {
+    const [guest] = m.guests;
+    const id = guest.localPeerId;
+    const peerOf = (room: P2PRoom) =>
+      [
+        ...(
+          room as unknown as { _peers: Map<string, Parameters<P2PRoom['_handleChannelMessage']>[0]> }
+        )._peers.values(),
+      ][0];
+    const got: unknown[] = [];
+    guest.onMessage = (_id, msg) => got.push((msg as { snap: { tick: number } | null }).snap?.tick);
+    // The second needs several frames. The path dies after the first of them.
+    const pad = Array.from({ length: 9000 }, (_, i) => Math.sin(i));
+    const snapshot = (tick: number) =>
+      ({
+        delta: true,
+        tick,
+        time: tick,
+        units: [pad.slice(0, tick === 2 ? 9000 : 500)],
+        teams: [],
+        buildings: [],
+      }) as never;
+    const send = (tick: number) => assert.deepEqual(m.host.sendSnapshotGroup([id], snapshot(tick)).delivered, [id]);
+    send(1);
+    await m.run(100);
+    assert.deepEqual(got, [1]);
+    const old = peerOf(guest);
+    const partial = snapshotFrames(new Uint8Array(40_000))!;
+    guest._handleChannelMessage(old, partial[0].buffer);
+    setPathDead(m.paths[0], true);
+    send(2);
+    while (!m.events.includes('resumed')) await m.run(50);
+    const now = peerOf(guest);
+    assert.notEqual(now, old);
+    assert.equal(peerOf(m.host).lastSnapshot, undefined);
+    assert.equal(now.lastSnapshot, undefined);
+    // The rest of the interrupted snapshot completes nothing here.
+    guest._handleChannelMessage(now, partial[1].buffer);
+    guest._handleChannelMessage(now, partial[2].buffer);
+    send(3);
+    send(4);
+    await m.run(100);
+    assert.deepEqual(got, [1, 3, 4]);
+  } finally {
+    m.end();
   }
 });
 
