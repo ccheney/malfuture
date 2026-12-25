@@ -71,8 +71,9 @@ export const REPLAY_VERSION = 2;
  * 2.14.0: Armored repair drones, command fields, installed Cores and support formations.
  * 2.15.0: Rebalanced unit population and AI Yard expansion.
  * 2.16.0: Orbiting logistics flights and collateral damage from ground bursts.
+ * 2.17.0: Units ordered together share the search for their way.
  */
-export const REPLAY_SIM_VERSION = '2.16.0';
+export const REPLAY_SIM_VERSION = '2.17.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {

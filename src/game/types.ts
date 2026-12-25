@@ -1683,7 +1683,14 @@ export type FindPathWorldFn = (
   sz: number,
   tx: number,
   tz: number,
-  opts?: { teamAlliance?: number; teamId?: number; movementClass?: string; allowPartial?: boolean }
+  opts?: {
+    teamAlliance?: number;
+    teamId?: number;
+    movementClass?: string;
+    allowPartial?: boolean;
+    shared?: boolean;
+    landmarks?: number[];
+  }
 ) => Array<{ x: number; z: number }>;
 
 export interface PartialModeConfigFields {
