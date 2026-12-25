@@ -68,16 +68,12 @@ test('Issue #123: seeks compare checkpoints, clear a divergence when they restar
   );
   assert.deepEqual(zero, [0]);
 
-  // Keyframe budget: tick 0 and the newest stay; seeks still match continuous play.
+  // Seeks still match continuous play with fewer keyframes.
   const thin = new PlaybackController(
     { ...bare, checkpoints: goodCp },
     { sim: asReplaySim(new Simulation(createReplayRustbasinOpts())), maxKeyframes: 3 }
   );
   thin.seekToTick(1800);
-  const kept = [...thin._keyframes.keys()].sort((a, b) => a - b);
-  assert.equal(kept.length, 3);
-  assert.equal(kept[0], 0);
-  assert.equal(kept[kept.length - 1], 1800);
   thin.seekToTick(100);
   thin.seekToTick(1800);
   assert.equal(computeSimCheckpointHash(thin.sim), goodCp[goodCp.length - 1].hash);

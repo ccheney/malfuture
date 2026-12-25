@@ -799,6 +799,18 @@ function keepSimCachesValid(sim: Simulation, influence: number, terrain: number)
 export const serializationMethods = {
   /** Capture an in-memory playback keyframe (see `SimKeyframe`). */
   captureKeyframe(this: Simulation): SimKeyframe {
+    const steps = this.captureKeyframeSteps();
+    for (;;) {
+      const step = steps.next();
+      if (step.done) return step.value;
+    }
+  },
+
+  /**
+   * The same capture in pieces, so playback can spread it over frames. The simulation must not
+   * step between the first piece and the last.
+   */
+  *captureKeyframeSteps(this: Simulation): Generator<void, SimKeyframe> {
     let copies = keyframeBufferCopies.get(this);
     if (!copies) {
       copies = new WeakMap();
@@ -827,7 +839,18 @@ export const serializationMethods = {
     const graph: Record<string, unknown> = {};
     const memo = new Map<unknown, unknown>([[this, graph]]);
     const self = this as unknown as Record<string, unknown>;
-    for (const k of Object.keys(self)) graph[k] = cloneSimGraph(self[k], memo, { skip, copyBuffer, reuse });
+    const opts = { skip, copyBuffer, reuse };
+    for (const k of Object.keys(self)) {
+      // The AI teams and the map hold most of the state: copy their parts one at a time first.
+      if (k === 'aiControllers' || k === 'map') {
+        for (const part of Object.values((self[k] as object | null) || {})) {
+          cloneSimGraph(part, memo, opts);
+          yield;
+        }
+      }
+      graph[k] = cloneSimGraph(self[k], memo, opts);
+      yield;
+    }
     const campaign = captureSimCampaignState(this as unknown as CampaignCheckpointSimLike);
     return {
       kind: 'sim-keyframe',
