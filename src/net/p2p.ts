@@ -15,6 +15,7 @@ import { versionMismatchError } from '../game/versionRefusal.js';
 import type { NetSnapshot } from '../game/types.js';
 import { PEER_SILENT_MS, PeerLink, SilenceMeter, WATCH_INTERVAL_MS } from './peerLink.js';
 import { encodeBinarySnapshot, decodeBinarySnapshot } from './snapshotBinary.js';
+import { packSnapshotBytes, unpackSnapshotBytes } from './snapshotPacking.js';
 import {
   CHANNEL_MAX_BUFFERED_BYTES,
   SNAPSHOT_CODEC_VERSION,
@@ -228,6 +229,8 @@ export interface P2PRoomOptions {
 
 interface PeerRecord {
   snapshotAssembler?: SnapshotAssembler;
+  /** Encoded bytes of the last snapshot sent or received on this channel. The next one refers to them. */
+  lastSnapshot?: Uint8Array;
   peerId: string;
   pc: PeerConnectionLike;
   dc: DataChannelLike | null;
@@ -1037,33 +1040,41 @@ export class P2PRoom {
     return this._sendFrame(peer, serializedFrame, opts);
   }
 
-  /** Encode each baseline group once and reuse its binary frames for every recipient. */
+  /** Encode each baseline group once and reuse its binary frames for recipients that got the same last snapshot. */
   sendSnapshotGroup(ids: string[], snap: NetSnapshot, opts?: SendFrameOptions): { delivered: string[]; bytes: number } {
     const delivered: string[] = [];
     if (this.role !== 'host' || ids.length === 0) return { delivered, bytes: 0 };
     const encoded = encodeBinarySnapshot(snap);
-    const frames = encoded && snapshotFrames(encoded);
-    if (!frames) return { delivered, bytes: 0 };
-
-    const bytes = frames.reduce((n, part) => n + part.byteLength, 0);
+    if (!encoded) return { delivered, bytes: 0 };
+    // A full snapshot stands alone, so that it can repair a guest whose stream broke.
+    const standalone = !(snap as { delta?: boolean }).delta;
+    const packed = new Map<Uint8Array | undefined, { frames: Uint8Array<ArrayBuffer>[]; bytes: number }>();
+    let largest = 0;
     for (const id of ids) {
       const peer = this._peers.get(id);
       const dc = peer?.dc;
       if (!peer?.open || !dc || dc.readyState !== 'open') continue;
       const buffered = dc.bufferedAmount || 0;
-      if (
-        buffered + bytes > CHANNEL_MAX_BUFFERED_BYTES ||
-        (buffered > 0 && buffered >= (opts?.maxBufferedBytes ?? CHANNEL_MAX_BUFFERED_BYTES))
-      )
-        continue;
+      if (buffered > 0 && buffered >= (opts?.maxBufferedBytes ?? CHANNEL_MAX_BUFFERED_BYTES)) continue;
+      const previous = standalone ? undefined : peer.lastSnapshot;
+      let message = packed.get(previous);
+      if (!message) {
+        const frames = snapshotFrames(packSnapshotBytes(encoded, previous)) ?? [];
+        message = { frames, bytes: frames.reduce((n, part) => n + part.byteLength, 0) };
+        packed.set(previous, message);
+      }
+      if (!message.bytes || buffered + message.bytes > CHANNEL_MAX_BUFFERED_BYTES) continue;
+      largest = Math.max(largest, message.bytes);
       try {
-        for (const frame of frames) dc.send(frame.buffer);
+        for (const frame of message.frames) dc.send(frame.buffer);
+        // Not after a failed send: the guest then still holds the one before.
+        peer.lastSnapshot = encoded;
         delivered.push(id);
       } catch (err) {
         this._emitSendError(err, Boolean(opts?.silentOnBackpressure));
       }
     }
-    return { delivered, bytes };
+    return { delivered, bytes: largest };
   }
 
   /**
@@ -2172,6 +2183,7 @@ export class P2PRoom {
     peer.dc = dc;
     dc.binaryType = 'arraybuffer';
     peer.snapshotAssembler = undefined;
+    peer.lastSnapshot = undefined;
 
     const handleOpen = () => {
       if (epoch !== this._sessionEpoch) return;
@@ -2579,12 +2591,14 @@ export class P2PRoom {
   _handleChannelMessage(peer: PeerRecord, raw: unknown, fromChunks = false): void {
     if (raw instanceof ArrayBuffer) {
       if (this.role !== 'guest' || peer.peerId !== this.hostPeerId || peer.role !== 'host') return;
-      const bytes = peer.snapshotAssembler?.push(raw);
+      const packed = peer.snapshotAssembler?.push(raw);
+      if (!packed) return;
+      const bytes = unpackSnapshotBytes(packed, peer.lastSnapshot);
       const snap = bytes && decodeBinarySnapshot(bytes);
-      if (snap) {
-        this._reconnectAttempted = false;
-        this.onMessage(peer.peerId, { t: 'snap', snap });
-      }
+      peer.lastSnapshot = snap ? bytes : undefined;
+      if (snap) this._reconnectAttempted = false;
+      // null: damaged. The game asks for a full snapshot.
+      this.onMessage(peer.peerId, { t: 'snap', snap });
       return;
     }
     let parsed: unknown;
