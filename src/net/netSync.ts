@@ -649,10 +649,11 @@ export interface NetRoomLike {
   disconnectPeer?: (peerId: string, reason?: string) => boolean;
   reconnect?: () => boolean;
   getStatus?: () => Record<string, unknown>;
-  setInMatch?: (inMatch: boolean) => void;
+  setInMatch?: (inMatch: boolean, guestSeats?: number) => void;
   close?: () => void;
   onPeerJoined?: ((peer: NetRoomPeer) => void) | null;
   onPeerLeft?: ((peerId: string, reason?: string) => void) | null;
+  onPeerResumed?: ((peerId: string) => void) | null;
   onMessage?: ((peerId: string, msg: Record<string, unknown>) => void) | null;
   onStatusChange?: (() => void) | null;
   onError?: ((err: unknown) => void) | null;
@@ -676,6 +677,7 @@ export interface NetSessionOptions {
   onMatchEnd?: (info: NetMatchEndPayload) => void;
   onPeerDisconnectedInGame?: (slotIndex: number, peerName: string, peerId: string) => void;
   onPeerReconnectedInGame?: (slotIndex: number, peerName: string, peerId: string) => void;
+  onPeerResumedInGame?: () => void;
   onHostDisconnected?: (reason: string, code?: NetKickCode) => void;
   onStatusChange?: (status: NetSessionStatus) => void;
   onError?: (err: Error) => void;
@@ -1058,6 +1060,8 @@ export class NetSession {
   onMatchEnd: (info: NetMatchEndPayload) => void;
   onPeerDisconnectedInGame: (slotIndex: number, peerName: string, peerId: string) => void;
   onPeerReconnectedInGame: (slotIndex: number, peerName: string, peerId: string) => void;
+  /** Host: a guest kept its seat but missed snapshots, and a paused or finished match sends no more. */
+  onPeerResumedInGame: () => void;
   onHostDisconnected: (reason: string, code?: NetKickCode) => void;
   lastKickCode: NetKickCode | null;
   onStatusChange: (status: NetSessionStatus) => void;
@@ -1182,6 +1186,7 @@ export class NetSession {
     this.onMatchEnd = opts.onMatchEnd || (() => {});
     this.onPeerDisconnectedInGame = opts.onPeerDisconnectedInGame || (() => {});
     this.onPeerReconnectedInGame = opts.onPeerReconnectedInGame || (() => {});
+    this.onPeerResumedInGame = opts.onPeerResumedInGame || (() => {});
     this.onHostDisconnected = opts.onHostDisconnected || (() => {});
     this.lastKickCode = null;
     this.onStatusChange = opts.onStatusChange || (() => {});
@@ -2512,7 +2517,10 @@ export class NetSession {
     }));
 
     this.inMatch = true;
-    this.room.setInMatch?.(true);
+    this.room.setInMatch?.(
+      true,
+      activeSlots.filter((s) => s.type === 'human' && s.peerId && s.peerId !== this.localPeerId).length
+    );
     this.localTeam = this.isSpectatorHost ? -1 : 0;
     this._disconnectedMatchSeats.clear();
     this._rejectedMidMatchPeers.clear();
@@ -3163,6 +3171,13 @@ export class NetSession {
         this._handleHostDisconnected(reason);
       }
       this._emitStatus();
+    };
+
+    this.room.onPeerResumed = (peerId: string) => {
+      if (this.role !== 'host' || !this.inMatch) return;
+      // Snapshots on the old connection are lost. What the guest acked still holds, so no event is missed.
+      this._peerNeedsKeyframe.add(peerId);
+      this.onPeerResumedInGame();
     };
 
     this.room.onMessage = (peerId: string, msg: Record<string, unknown>) => {

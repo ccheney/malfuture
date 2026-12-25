@@ -10,6 +10,7 @@ import {
   type SignalStore,
 } from '../api/signal.js';
 import { createUpstashClient } from '../api/_http.js';
+import { PeerLink, SilenceMeter } from '../src/net/peerLink.js';
 import { DEFAULT_TRACKERS, P2PRoom, generatePeerId, generateRoomCode } from '../src/net/p2p.js';
 
 const VALID_DC_SDP = [
@@ -229,8 +230,19 @@ function createSignalFetch(handler: ReturnType<typeof createSignalHandler>, lose
   }) as unknown as typeof fetch;
 }
 
+/** One network path between a guest and the host. While `dead`, it holds the messages back. */
+interface MockPath {
+  dead: boolean;
+  held: Array<() => void>;
+}
+
+function setPathDead(path: MockPath, dead: boolean): void {
+  path.dead = dead;
+  if (!dead) for (const deliver of path.held.splice(0)) deliver();
+}
+
 /** Paired RTCPeerConnection/DataChannel stubs that open once the guest applies the host's answer. */
-function createMockPeerConnections() {
+function createMockPeerConnections(paths: MockPath[] = [], live = new Set<unknown>()) {
   interface MockDc {
     onopen: (() => void) | null;
     onmessage: ((ev: { data: string }) => void) | null;
@@ -253,10 +265,13 @@ function createMockPeerConnections() {
         onclose: null as (() => void) | null,
         onerror: null as (() => void) | null,
         _peer: null as unknown as { readyState: string; onmessage: ((ev: { data: string }) => void) | null },
+        _path: { dead: false, held: [] } as MockPath,
         send(data: string) {
-          if (dc._peer && dc._peer.readyState === 'open') {
-            dc._peer.onmessage?.({ data });
-          }
+          const deliver = () => {
+            if (dc._peer && dc._peer.readyState === 'open') dc._peer.onmessage?.({ data });
+          };
+          if (dc._path.dead) dc._path.held.push(deliver);
+          else deliver();
         },
         close() {
           dc.readyState = 'closed';
@@ -306,12 +321,17 @@ function createMockPeerConnections() {
           pair.peerDc = hostDc;
           (pair.guestDc as ReturnType<typeof makeDc>)._peer = hostDc;
           hostDc._peer = pair.guestDc;
+          hostDc._path = (pair.guestDc as ReturnType<typeof makeDc>)._path;
+          paths.push(hostDc._path);
           pc.ondatachannel?.({ channel: hostDc });
         }
         return { type: 'answer', sdp: `${VALID_DC_SDP}\r\na=malf-tag:${remoteOfferTag}` };
       },
-      close() {},
+      close() {
+        live.delete(pc);
+      },
     };
+    live.add(pc);
     return pc;
   };
   return makeMockPC;
@@ -617,3 +637,221 @@ for (const [name, matches] of LOST_MESSAGES) {
     }
   });
 }
+
+const HELD_MESSAGE = { t: 'cmd', n: 0 };
+
+/** A running match over the mock signalling server and mock connections, on a fake clock. */
+async function startMatch(guestCount: number, opts: { offline?: () => boolean; pingIntervalMs?: number } = {}) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  const calls: Record<string, number> = {};
+  const paths: MockPath[] = [];
+  const live = new Set<unknown>();
+  const signalFetch = createSignalFetch(createSignalHandler({ store: createMemorySignalStore() }), (action) => {
+    calls[action] = (calls[action] || 0) + 1;
+    return opts.offline?.() ?? false;
+  });
+  const createPeerConnection = createMockPeerConnections(paths, live) as never;
+  const makeRoom = () =>
+    new P2PRoom({
+      enableBroadcastChannel: false,
+      enableTrackers: false,
+      enableSignal: true,
+      pingIntervalMs: opts.pingIntervalMs,
+      signalFetch,
+      createPeerConnection,
+    });
+  const run = async (ms: number) => {
+    for (let t = 0; t < ms; t += 50) {
+      await vi.advanceTimersByTimeAsync(50);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+
+  const host = makeRoom();
+  const events: string[] = [];
+  const received: Array<[string, unknown]> = [];
+  host.onPeerJoined = (p) => events.push(`joined ${p.callsign}`);
+  host.onPeerLeft = (_id, reason) => events.push(`left ${reason}`);
+  host.onPeerResumed = () => events.push('resumed');
+  host.onMessage = (id, msg) => received.push([id, (msg as { n: number }).n]);
+  const info = await host.hostRoom('Host');
+  assert.ok(info);
+  const guests = Array.from({ length: guestCount }, makeRoom);
+  for (const g of guests) await g.joinRoom(info.roomCode, 'Guest');
+  await run(4000);
+  assert.equal(host.getPeers().length, guestCount);
+  host.setInMatch(true, guestCount);
+  for (const g of guests) g.setInMatch(true);
+  events.length = 0;
+  return {
+    host,
+    guests,
+    paths,
+    live,
+    calls,
+    events,
+    received,
+    run,
+    makeRoom,
+    roomCode: info.roomCode,
+    end() {
+      for (const room of [host, ...guests]) room.close();
+      vi.useRealTimers();
+    },
+  };
+}
+
+test('A dead path is replaced in seconds: the guests keep their seats and no message is lost or repeated', async () => {
+  for (const count of [1, 5]) {
+    const m = await startMatch(count);
+    try {
+      await m.run(3000);
+      const toGuest: unknown[][] = m.guests.map(() => []);
+      m.guests.forEach((g, i) => (g.onMessage = (_id, msg) => toGuest[i].push((msg as { n: number }).n)));
+      for (const path of m.paths.slice()) setPathDead(path, true);
+      for (let n = 1; n <= 14; n++) {
+        for (const g of m.guests) assert.equal(g.sendToHost({ ...HELD_MESSAGE, n }), true);
+        // Message 3 needs several chunks.
+        m.host.broadcast({ ...HELD_MESSAGE, n, pad: 'x'.repeat(n === 3 ? 40_000 : 0) });
+        await m.run(500);
+      }
+      const all = Array.from({ length: 14 }, (_, i) => i + 1);
+      assert.deepEqual(m.events, Array(count).fill('resumed'), 'nobody left and nobody joined again');
+      for (const [i, g] of m.guests.entries()) {
+        assert.deepEqual(
+          m.received.filter(([id]) => id === g.localPeerId).map(([, n]) => n),
+          all
+        );
+        assert.deepEqual(toGuest[i], all);
+        assert.equal(g.isReconnecting(), false);
+      }
+      assert.equal(m.host.getPeers().length, count);
+      assert.equal(m.live.size, count * 2, 'the old connections are closed');
+      assert.equal(m.calls.offer, count * 2, 'one new offer per guest');
+    } finally {
+      m.end();
+    }
+  }
+});
+
+test('A path that comes back before the replacement opens is kept, and the replacement leaves nothing behind', async () => {
+  const m = await startMatch(1);
+  try {
+    setPathDead(m.paths[0], true);
+    m.guests[0].sendToHost({ ...HELD_MESSAGE, n: 1 });
+    while (!m.calls.offer || m.calls.offer < 2) await m.run(50);
+    setPathDead(m.paths[0], false);
+    await m.run(20_000);
+    assert.deepEqual(m.events, []);
+    assert.deepEqual(m.received, [[m.guests[0].localPeerId, 1]]);
+    assert.equal(m.live.size, 2);
+    const offers = m.calls.offer;
+    await m.run(20_000);
+    assert.equal(m.calls.offer, offers, 'no more offers on a healthy path');
+  } finally {
+    m.end();
+  }
+});
+
+test('A guest that cannot reach signalling keeps its old connection and tries again', async () => {
+  let offline = false;
+  const m = await startMatch(1, { offline: () => offline });
+  try {
+    offline = true;
+    setPathDead(m.paths[0], true);
+    await m.run(9000);
+    assert.deepEqual(m.events, []);
+    assert.equal(m.guests[0].isReconnecting(), false);
+    offline = false;
+    await m.run(6000);
+    assert.deepEqual(m.events, ['resumed']);
+    assert.equal(m.live.size, 2);
+  } finally {
+    m.end();
+  }
+});
+
+test('A stranger who copies the peer id of a connected guest does not get the seat', async () => {
+  const m = await startMatch(1);
+  const thief = m.makeRoom();
+  try {
+    await thief.joinRoom(m.roomCode, 'Thief', { peerId: m.guests[0].localPeerId });
+    (thief as unknown as { _hostLink: PeerLink })._hostLink = new PeerLink('a guess');
+    // The server hands an answer to whoever names the peer id, so the thief gets as far as an open channel.
+    await m.run(25_000);
+    assert.ok(m.paths.length > 1);
+    assert.deepEqual(m.events, []);
+    m.guests[0].sendToHost({ ...HELD_MESSAGE, n: 7 });
+    assert.deepEqual(m.received, [[m.guests[0].localPeerId, 7]]);
+  } finally {
+    thief.close();
+    m.end();
+  }
+});
+
+test('A guest whose seat is gone joins again instead of resuming', async () => {
+  const m = await startMatch(1);
+  try {
+    let joined = 0;
+    m.guests[0].onPeerJoined = () => joined++;
+    setPathDead(m.paths[0], true);
+    (m.host as unknown as { _removePeer: (id: string, reason: string) => void })._removePeer(
+      m.guests[0].localPeerId,
+      'timeout'
+    );
+    await m.run(6000);
+    assert.deepEqual(m.events, ['left timeout', 'joined Guest']);
+    assert.equal(joined, 1, 'the session introduces itself to the host again');
+    m.guests[0].sendToHost({ ...HELD_MESSAGE, n: 1 });
+    assert.deepEqual(m.received, [[m.guests[0].localPeerId, 1]]);
+  } finally {
+    m.end();
+  }
+});
+
+test('The host polls slowly while every seat of this match is healthy, and fast for a minute after a loss', async () => {
+  const m = await startMatch(1, { pingIntervalMs: 5000 });
+  const pollsIn = async (ms: number) => {
+    const before = m.calls.poll;
+    await m.run(ms);
+    return m.calls.poll - before;
+  };
+  try {
+    await m.run(1000);
+    assert.equal(await pollsIn(200_000), 10, 'a match with only pings on the wire stays quiet');
+    assert.equal(m.calls.offer, 1);
+    m.guests[0].close();
+    await m.run(1000);
+    const fast = await pollsIn(50_000);
+    assert.ok(fast >= 45 && fast <= 50, `${fast} polls in 50 s`);
+    await m.run(15_000);
+    const slow = await pollsIn(40_000);
+    assert.ok(slow >= 9 && slow <= 10, `${slow} polls in 40 s`);
+  } finally {
+    m.end();
+  }
+});
+
+test('Silence counts only while the page runs', () => {
+  const meter = new SilenceMeter();
+  meter.tick(1, 500);
+  meter.tick(1, 60_000);
+  assert.equal(meter.silent, false, 'one late timer is not a silent peer');
+  assert.equal(meter.tick(2, 500), false);
+  const probes = [500, 500, 500, 500].map((ms) => meter.tick(2, ms));
+  assert.deepEqual(probes, [false, true, false, false]);
+  assert.equal(meter.silent, true);
+  meter.tick(3, 500);
+  assert.equal(meter.silent, false);
+});
+
+test('A link accepts only a count that fits what was sent', () => {
+  const link = new PeerLink('key');
+  for (const frame of ['a', 'b', 'c']) link.push(frame);
+  assert.equal(link.ack(1), true);
+  assert.deepEqual(link.pending(), ['b', 'c']);
+  for (const bad of [0, 4, 1.5, '2', undefined]) assert.equal(link.ack(bad), false);
+  assert.deepEqual(link.pending(), ['b', 'c']);
+  assert.equal(link.ack(3), true);
+  assert.deepEqual(link.pending(), []);
+});

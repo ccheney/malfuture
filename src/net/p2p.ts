@@ -13,6 +13,7 @@
 import { t } from '../i18n/format.js';
 import { versionMismatchError } from '../game/versionRefusal.js';
 import type { NetSnapshot } from '../game/types.js';
+import { PeerLink, SilenceMeter, WATCH_INTERVAL_MS } from './peerLink.js';
 import { encodeBinarySnapshot, decodeBinarySnapshot } from './snapshotBinary.js';
 import {
   CHANNEL_MAX_BUFFERED_BYTES,
@@ -34,6 +35,9 @@ export const DEFAULT_TRACKERS: readonly string[] = Object.freeze([]);
 const SIGNAL_HOST_POLL_LOBBY_MS = 1000;
 const SIGNAL_HOST_POLL_MATCH_MS = 4000;
 const SIGNAL_HOST_POLL_FULL_MS = 20000;
+const SIGNAL_HOST_POLL_LOST_MS = 1000;
+/** How long the host polls fast for a lost guest. Longer than a guest keeps trying by itself. */
+const LOST_SEAT_FAST_POLL_MS = 60000;
 const SIGNAL_GUEST_POLL_MS = 750;
 const SIGNAL_GUEST_OFFER_TTL_MS = 25000;
 /** Covers a cold function on a slow 3G link, and leaves time to try again inside the 25 s reconnect limit. */
@@ -61,6 +65,10 @@ const TRACKER_ICE_TIMEOUT_MS = 2200;
 const TRACKER_OFFER_TTL_MS = 90000;
 const DEFAULT_RECONNECT_TIMEOUT_MS = 25000;
 const RECONNECT_TRACKER_RETRY_MS = 5000;
+/** A replacement connection that has not opened by now was made for a network that is gone: try another. */
+const REPLACEMENT_TIMEOUT_MS = 10000;
+/** The host waits longer, because the guest decides when to try again. */
+const HOST_REPLACEMENT_TIMEOUT_MS = 15000;
 const BACKPRESSURE_ERROR_THROTTLE_MS = 5000;
 
 export interface SendFrameOptions {
@@ -211,6 +219,7 @@ export interface P2PRoomOptions {
   createBroadcastChannel?: (name: string) => BroadcastChannelLike;
   onPeerJoined?: (peer: P2PPeerSnapshot) => void;
   onPeerLeft?: (peerId: string, reason: string) => void;
+  onPeerResumed?: (peerId: string) => void;
   onMessage?: (peerId: string, payload: unknown) => void;
   onStatusChange?: (status: P2PRoomStatus) => void;
   onReconnectFailed?: (info: { reason: string; roomCode?: string }) => void;
@@ -239,6 +248,12 @@ interface PeerRecord {
   snapNegotiated: boolean;
   rttMs: number | null;
   pendingIce: unknown[];
+  link: PeerLink;
+  silence: SilenceMeter;
+  /** Guest: open, but the host has not said yet whether the old link goes on. */
+  resuming: boolean;
+  /** Guest: the silent connection this one replaced, closed once the host has moved over too. */
+  retired: PeerRecord | null;
   trackerOfferDir?: 'H' | 'G';
 }
 
@@ -596,6 +611,21 @@ function sanitizeCallsign(raw: unknown): string {
   return clean || 'Commander';
 }
 
+interface HelloFrame {
+  __p2p?: unknown;
+  link?: unknown;
+  got?: unknown;
+}
+
+function parseHello(raw: unknown): HelloFrame | null {
+  try {
+    const frame = JSON.parse(String(raw)) as HelloFrame | null;
+    return frame?.__p2p === 'hello' ? frame : null;
+  } catch {
+    return null;
+  }
+}
+
 export function safeEmitStatus<T>(cb: (status: T) => void, status: T): void {
   try {
     cb(status);
@@ -634,6 +664,8 @@ export class P2PRoom {
   private _createBroadcastChannel: (name: string) => BroadcastChannelLike;
   onPeerJoined: (peer: P2PPeerSnapshot) => void;
   onPeerLeft: (peerId: string, reason: string) => void;
+  /** Host: a guest moved to a new connection and missed no messages, only snapshots. */
+  onPeerResumed: (peerId: string) => void;
   onMessage: (peerId: string, payload: unknown) => void;
   onStatusChange: (status: P2PRoomStatus) => void;
   onReconnectFailed: (info: { reason: string; roomCode?: string }) => void;
@@ -658,6 +690,18 @@ export class P2PRoom {
   private _matchLoadGraceUntil: number;
   private _joinEnableTrackers: boolean;
   private _peers: Map<string, PeerRecord>;
+  /** Connections being set up while the silent one in `_peers` stays in place, by peer. */
+  private _replacements: Map<string, PeerRecord>;
+  /** Guest: a replacement connection is on its way. */
+  private _replacing: boolean;
+  /** Guest: the link to the host, kept while a lost connection is made again. */
+  private _hostLink: PeerLink | null;
+  private _watchTimer: ReturnType<typeof setInterval> | null;
+  private _watchedAt: number;
+  /** Host: guests seated in the running match. */
+  private _guestSeats: number;
+  private _healthySeats: number;
+  private _seatLostAt: number;
   private _pendingTrackerOffers: Map<string, PendingOfferRecord>;
   private _pendingManualOffers: Map<string, PendingOfferRecord>;
   private _chunkBuffers: Map<string, ChunkBufferEntry>;
@@ -677,6 +721,8 @@ export class P2PRoom {
   private _signalUnackedOffers: Array<{ peerId: string; offerId: string }>;
   /** Offers already taken up, because the server repeats an offer until it is acknowledged. */
   private _signalHandledOffers: Set<string>;
+  /** Goes up when signalling stops, so an offer still being made knows it is no longer wanted. */
+  private _signalAttempt: number;
   private _signalState: 'idle' | 'connecting' | 'open' | 'error';
   private _signalPollTimer: ReturnType<typeof setTimeout> | null;
   private _signalGuestOffer: { pc: PeerConnectionLike; dc: DataChannelLike; offerId: string; createdAt: number } | null;
@@ -720,6 +766,7 @@ export class P2PRoom {
     // Public event callbacks
     this.onPeerJoined = opts.onPeerJoined || (() => {});
     this.onPeerLeft = opts.onPeerLeft || (() => {});
+    this.onPeerResumed = opts.onPeerResumed || (() => {});
     this.onMessage = opts.onMessage || (() => {});
     this.onStatusChange = opts.onStatusChange || (() => {});
     this.onReconnectFailed = opts.onReconnectFailed || (() => {});
@@ -748,6 +795,14 @@ export class P2PRoom {
 
     // Active & pending WebRTC state
     this._peers = new Map(); // remotePeerId -> PeerRecord
+    this._replacements = new Map(); // remotePeerId -> PeerRecord
+    this._replacing = false;
+    this._hostLink = null;
+    this._watchTimer = null;
+    this._watchedAt = 0;
+    this._guestSeats = 0;
+    this._healthySeats = 0;
+    this._seatLostAt = 0;
     this._pendingTrackerOffers = new Map(); // offerId -> { pc, dc, createdAt }
     this._pendingManualOffers = new Map(); // manualId -> { pc, dc, createdAt }
     this._chunkBuffers = new Map(); // `${peerId}:${chunkId}` -> { parts, received, total, createdAt }
@@ -765,6 +820,7 @@ export class P2PRoom {
     this._signalRoomSecret = null;
     this._signalUnackedOffers = [];
     this._signalHandledOffers = new Set();
+    this._signalAttempt = 0;
     this._signalState = 'idle';
     this._signalPollTimer = null;
     this._signalGuestOffer = null;
@@ -772,8 +828,12 @@ export class P2PRoom {
     this._lastBackpressureErrorAt = 0;
   }
 
-  setInMatch(inMatch: boolean): void {
+  /** The host passes how many guests hold a seat in the match. */
+  setInMatch(inMatch: boolean, guestSeats = this.maxPeers): void {
     const next = Boolean(inMatch);
+    this._guestSeats = guestSeats;
+    this._healthySeats = guestSeats;
+    this._seatLostAt = 0;
     if (next && !this.inMatch) {
       const now = Date.now();
       this._matchLoadGraceUntil = now + MATCH_LOAD_GRACE_MS;
@@ -1058,10 +1118,7 @@ export class P2PRoom {
       this._startHeartbeat();
     }
     // Clear any stale half-open peer handles before reconnecting
-    for (const peer of this._peers.values()) {
-      this._disposePeerHandles(peer);
-    }
-    this._peers.clear();
+    this._disposeAllPeers();
     this._startGuestReconnect(this.hostPeerId || 'host', 'manual_reconnect');
     return true;
   }
@@ -1373,6 +1430,7 @@ export class P2PRoom {
     this._lastDisconnectReason = null;
     this._matchLoadGraceUntil = 0;
     this.inMatch = false;
+    this._hostLink = null;
     this._sessionEpoch++;
 
     if (this._reconnectTimer) {
@@ -1387,6 +1445,10 @@ export class P2PRoom {
       clearInterval(this._pingTimer);
       this._pingTimer = null;
     }
+    if (this._watchTimer) {
+      clearInterval(this._watchTimer);
+      this._watchTimer = null;
+    }
     if (this._bcJoinTimer) {
       clearInterval(this._bcJoinTimer);
       this._bcJoinTimer = null;
@@ -1399,9 +1461,8 @@ export class P2PRoom {
           peer.dc.send(JSON.stringify({ __p2p: 'bye', reason: 'room_closed' }));
         } catch {}
       }
-      this._disposePeerHandles(peer);
     }
-    this._peers.clear();
+    this._disposeAllPeers();
 
     // Close pending manual offers (pending tracker offers are closed by _leaveAndCloseTrackers below)
     for (const pending of this._pendingManualOffers.values()) {
@@ -2024,6 +2085,7 @@ export class P2PRoom {
       localSdp = '',
       remoteSdp = '',
       trackerOfferDir,
+      replaces = false,
     }: {
       pc: PeerConnectionLike;
       dc: DataChannelLike | null;
@@ -2035,6 +2097,8 @@ export class P2PRoom {
       localSdp?: string;
       remoteSdp?: string;
       trackerOfferDir?: 'H' | 'G';
+      /** Set the connection up next to the current one, which stays in place. */
+      replaces?: boolean;
     }
   ): PeerRecord {
     const epoch = this._sessionEpoch;
@@ -2061,9 +2125,13 @@ export class P2PRoom {
       snapNegotiated: false,
       rttMs: null,
       pendingIce: [],
+      link: new PeerLink(),
+      silence: new SilenceMeter(),
+      resuming: false,
+      retired: null,
       ...(trackerOfferDir ? { trackerOfferDir } : {}),
     };
-    this._peers.set(peerId, peer);
+    (replaces ? this._replacements : this._peers).set(peerId, peer);
     this._updatePeerSnapTelemetry(peer);
 
     if (pc) {
@@ -2071,14 +2139,14 @@ export class P2PRoom {
         if (epoch !== this._sessionEpoch) return;
         const st = pc.connectionState;
         if (st === 'failed' || st === 'closed') {
-          this._removePeer(peerId, `pc_${st}`);
+          this._loseConnection(peer, `pc_${st}`);
         }
       };
       pc.oniceconnectionstatechange = () => {
         if (epoch !== this._sessionEpoch) return;
         const st = pc.iceConnectionState;
         if (st === 'failed' || st === 'closed') {
-          this._removePeer(peerId, `ice_${st}`);
+          this._loseConnection(peer, `ice_${st}`);
         }
       };
     }
@@ -2107,94 +2175,275 @@ export class P2PRoom {
 
     const handleOpen = () => {
       if (epoch !== this._sessionEpoch) return;
-      if (this._peers.get(peer.peerId) !== peer) return;
-      const openedAt = Date.now();
-      peer.open = true;
-      peer.connectedAt = openedAt;
-      peer.lastSeen = openedAt;
-      if (peer.dataChannelOpenMs == null) {
-        const startTs = peer.handshakeStartedAt ?? peer.offerCreatedAt ?? openedAt;
-        peer.dataChannelOpenMs = Math.max(0, openedAt - startTs);
+      if (this._replacements.get(peer.peerId) === peer) {
+        // The guest decides when to move. Its first message on this connection tells the host.
+        if (this.role === 'host') return;
+        this._moveToReplacement(peer);
       }
-      this._updatePeerSnapTelemetry(peer);
-
-      if (this.role === 'guest') {
-        this.state = 'connected';
-        this._reconnecting = false;
-        this._reconnectState = 'idle';
-        if (this._reconnectTimer) {
-          clearTimeout(this._reconnectTimer);
-          this._reconnectTimer = null;
-        }
-        if (this._reconnectAnnounceTimer) {
-          clearInterval(this._reconnectAnnounceTimer);
-          this._reconnectAnnounceTimer = null;
-        }
-        if (this._bcJoinTimer) {
-          clearInterval(this._bcJoinTimer);
-          this._bcJoinTimer = null;
-        }
-      }
-
-      // Send immediate transport hello + initial ping
-      this._sendRaw(peer, {
-        __p2p: 'hello',
-        snapshotCodec: SNAPSHOT_CODEC_VERSION,
-        peerId: this.localPeerId,
-        callsign: this.callsign,
-        role: this.role,
-      });
-      this._sendRaw(peer, {
-        __p2p: 'ping',
-        seq: ++this._pingSeq,
-        ts: Date.now(),
-      });
-
-      if (!peer.joinedEmitted) {
-        peer.joinedEmitted = true;
-        // Once a Guest has an open DataChannel to the Host, leave the WebTorrent tracker swarm
-        // immediately so trackers stop routing new H:/G: offers to already-connected guests.
-        if (this.role === 'guest') {
-          this._leaveAndCloseTrackers();
-          this._stopSignal(false);
-        }
-        this._emitStatus();
-        this.onPeerJoined({
-          peerId: peer.peerId,
-          callsign: peer.callsign,
-          role: peer.role,
-          rttMs: peer.rttMs,
-          connectedAt: peer.connectedAt,
-          transport: peer.transport,
-          dataChannelOpenMs: peer.dataChannelOpenMs,
-          snapNegotiated: Boolean(peer.snapNegotiated),
-        });
-      }
+      if (this._peers.get(peer.peerId) === peer) this._openPeer(peer);
     };
 
     dc.onopen = handleOpen;
     dc.onmessage = (ev) => {
       if (epoch !== this._sessionEpoch) return;
+      const rawData = ev && 'data' in ev ? ev.data : ev;
+      if (this._replacements.get(peer.peerId) === peer) this._acceptReplacement(peer, rawData);
       if (this._peers.get(peer.peerId) !== peer) return;
       peer.lastSeen = Date.now();
-      const rawData = ev && 'data' in ev ? ev.data : ev;
+      if (this._replacing) this._cancelReplacement(); // the old path is back
       this._handleChannelMessage(peer, rawData);
     };
     dc.onclose = () => {
       if (epoch !== this._sessionEpoch) return;
-      this._removePeer(peer.peerId, 'channel_closed');
+      this._loseConnection(peer, 'channel_closed');
     };
     dc.onerror = () => {
       if (epoch !== this._sessionEpoch) return;
       // Channel error usually triggers close; remove only if already closed
       if (dc.readyState === 'closed') {
-        this._removePeer(peer.peerId, 'channel_error');
+        this._loseConnection(peer, 'channel_error');
       }
     };
 
     if (dc.readyState === 'open') {
       handleOpen();
     }
+  }
+
+  /** The peer's data channel is open: greet the other side and report the peer. */
+  _openPeer(peer: PeerRecord): void {
+    const openedAt = Date.now();
+    peer.open = true;
+    peer.connectedAt = openedAt;
+    peer.lastSeen = openedAt;
+    if (peer.dataChannelOpenMs == null) {
+      const startTs = peer.handshakeStartedAt ?? peer.offerCreatedAt ?? openedAt;
+      peer.dataChannelOpenMs = Math.max(0, openedAt - startTs);
+    }
+    this._updatePeerSnapTelemetry(peer);
+
+    if (this.role === 'guest') {
+      this.state = 'connected';
+      this._reconnecting = false;
+      this._reconnectState = 'idle';
+      if (this._reconnectTimer) {
+        clearTimeout(this._reconnectTimer);
+        this._reconnectTimer = null;
+      }
+      if (this._reconnectAnnounceTimer) {
+        clearInterval(this._reconnectAnnounceTimer);
+        this._reconnectAnnounceTimer = null;
+      }
+      if (this._bcJoinTimer) {
+        clearInterval(this._bcJoinTimer);
+        this._bcJoinTimer = null;
+      }
+      // Once a Guest has an open DataChannel to the Host, leave the WebTorrent tracker swarm
+      // immediately so trackers stop routing new H:/G: offers to already-connected guests.
+      this._leaveAndCloseTrackers();
+      this._stopSignal(false);
+      if (this._hostLink) {
+        peer.link = this._hostLink;
+        peer.resuming = true;
+      }
+    } else {
+      peer.link = new PeerLink(randomFromAlphabet(24, PEER_ID_ALPHABET));
+    }
+
+    this._greetPeer(peer, this.role === 'host' ? { link: peer.link.key } : {});
+    if (peer.resuming) this._emitStatus();
+    else this._emitPeerJoined(peer);
+  }
+
+  /** Send the transport hello, then a first ping. */
+  _greetPeer(peer: PeerRecord, extra: Record<string, unknown>): void {
+    this._sendRaw(peer, {
+      __p2p: 'hello',
+      snapshotCodec: SNAPSHOT_CODEC_VERSION,
+      peerId: this.localPeerId,
+      callsign: this.callsign,
+      role: this.role,
+      ...(peer.resuming ? { link: peer.link.key, got: peer.link.got } : extra),
+    });
+    this._sendPing(peer);
+  }
+
+  _sendPing(peer: PeerRecord): void {
+    this._sendRaw(peer, { __p2p: 'ping', seq: ++this._pingSeq, ts: Date.now(), got: peer.link?.got });
+  }
+
+  _emitPeerJoined(peer: PeerRecord): void {
+    if (peer.joinedEmitted) return;
+    peer.joinedEmitted = true;
+    this._emitStatus();
+    this.onPeerJoined({
+      peerId: peer.peerId,
+      callsign: peer.callsign,
+      role: peer.role,
+      rttMs: peer.rttMs,
+      connectedAt: peer.connectedAt,
+      transport: peer.transport,
+      dataChannelOpenMs: peer.dataChannelOpenMs,
+      snapNegotiated: Boolean(peer.snapNegotiated),
+    });
+  }
+
+  // =========================================================================
+  // Replacement Connections: the old one stays until the new one works
+  // =========================================================================
+
+  /** Twice a second: look for silent peers. */
+  _watchPeers(): void {
+    const now = Date.now();
+    const elapsed = now - this._watchedAt;
+    this._watchedAt = now;
+
+    const maxAge = this.role === 'host' ? HOST_REPLACEMENT_TIMEOUT_MS : REPLACEMENT_TIMEOUT_MS;
+    for (const peer of [...this._replacements.values()]) {
+      if (now - peer.connectedAt > maxAge) this._loseConnection(peer, 'replacement_timeout');
+    }
+    if (this._reconnecting && this.hostPeerId) {
+      const peer = this._peers.get(this.hostPeerId);
+      if (peer && !peer.open && peer.transport === 'signal' && now - peer.connectedAt > REPLACEMENT_TIMEOUT_MS) {
+        this._removePeer(peer.peerId, 'replacement_timeout');
+      }
+    }
+    if (!this.inMatch) return;
+
+    let healthy = 0;
+    for (const peer of this._peers.values()) {
+      if (!peer.open || !peer.silence) continue;
+      if (peer.silence.tick(peer.lastSeen, elapsed)) this._sendPing(peer);
+      if (!peer.silence.silent) healthy++;
+      else if (this.role === 'guest') this._startReplacement();
+    }
+    if (this.role === 'host') this._trackSeats(healthy, now);
+  }
+
+  /** Host: a guest that lost its path can only come back through signalling, so look there often. */
+  _trackSeats(healthy: number, now: number): void {
+    if (healthy < Math.min(this._healthySeats, this._guestSeats)) {
+      this._seatLostAt = now;
+      // Without a timer a poll is already on its way, and the next one follows at the fast rate.
+      if (this._signalPollTimer) this._triggerSignalHostPollNow(this._sessionEpoch);
+    }
+    this._healthySeats = healthy;
+  }
+
+  _startReplacement(): void {
+    if (this._replacing || !this._canUseSignal(this._joinEnableTrackers)) return;
+    this._replacing = true;
+    void this._startSignalGuest(this._sessionEpoch);
+  }
+
+  _cancelReplacement(): void {
+    this._replacing = false;
+    this._stopSignal(false);
+    for (const peerId of [...this._replacements.keys()]) this._dropReplacement(peerId);
+  }
+
+  _dropReplacement(peerId: string): void {
+    const peer = this._replacements.get(peerId);
+    this._replacements.delete(peerId);
+    this._disposePeerHandles(peer);
+  }
+
+  /** Guest: the replacement opened and the old connection is still silent. */
+  _moveToReplacement(peer: PeerRecord): void {
+    const old = this._peers.get(peer.peerId);
+    this._replacing = false;
+    this._replacements.delete(peer.peerId);
+    this._clearChunks(peer.peerId);
+    if (old) {
+      // Closing it now could reach the host before the hello and cost the guest its seat.
+      this._detachPeerHandles(old);
+      peer.retired = old;
+      peer.rttMs = old.rttMs;
+      peer.callsign = old.callsign;
+    }
+    this._peers.set(peer.peerId, peer);
+  }
+
+  /** Host: the first message on a replacement. Only the guest that knows the link's key takes over its seat. */
+  _acceptReplacement(peer: PeerRecord, raw: unknown): void {
+    const { peerId } = peer;
+    const hello = parseHello(raw);
+    const old = this._peers.get(peerId);
+    const resumes = Boolean(
+      old?.joinedEmitted && old.link?.key && hello?.link === old.link.key && old.link.ack(hello.got)
+    );
+    if (!hello || (old && !resumes && !this._canSupersedeStalePeer(old))) {
+      this._dropReplacement(peerId);
+      return;
+    }
+    if (!old || !resumes) {
+      if (old) this._supersedeStalePeer(peerId, 'reconnecting_peer');
+      if (this._activeOrConnectingPeerCount() >= this.maxPeers) {
+        this._dropReplacement(peerId);
+        return;
+      }
+      this._replacements.delete(peerId);
+      this._peers.set(peerId, peer);
+      this._openPeer(peer);
+      return;
+    }
+
+    this._replacements.delete(peerId);
+    this._clearChunks(peerId);
+    this._disposePeerHandles(old);
+    this._peers.set(peerId, peer);
+    peer.open = true;
+    peer.joinedEmitted = true;
+    peer.connectedAt = Date.now();
+    peer.callsign = old.callsign;
+    peer.rttMs = old.rttMs;
+    peer.link = old.link;
+    this._greetPeer(peer, { link: peer.link.key, got: peer.link.got });
+    this._resendPending(peer);
+    this._emitStatus();
+    this.onPeerResumed(peerId);
+  }
+
+  /** Guest: the host's hello says whether the old link goes on or a new one starts. */
+  _settleHostLink(peer: PeerRecord, hello: HelloFrame): void {
+    this._disposePeerHandles(peer.retired);
+    peer.retired = null;
+    const resumed = peer.resuming && hello.link === peer.link.key && peer.link.ack(hello.got);
+    const refused = peer.resuming && !resumed;
+    if (refused) peer.link = new PeerLink();
+    peer.resuming = false;
+    peer.link.key = String(hello.link || '');
+    this._hostLink = peer.link;
+    if (resumed) {
+      peer.joinedEmitted = true;
+      this._resendPending(peer);
+      this._emitStatus();
+    } else if (refused) {
+      this._emitPeerJoined(peer);
+    }
+  }
+
+  _resendPending(peer: PeerRecord): void {
+    for (const frame of peer.link.pending()) this._transmitFrame(peer, frame);
+  }
+
+  /** A connection failed. Only the peer's current one takes the peer with it. */
+  _loseConnection(peer: PeerRecord, reason: string): void {
+    if (this._peers.get(peer.peerId) === peer) {
+      this._removePeer(peer.peerId, reason);
+    } else if (this._replacements.get(peer.peerId) === peer) {
+      this._dropReplacement(peer.peerId);
+      this._replacing = false;
+    }
+  }
+
+  _isCurrentOrReplacement(peer: PeerRecord | null): boolean {
+    return peer !== null && (this._peers.get(peer.peerId) === peer || this._replacements.get(peer.peerId) === peer);
+  }
+
+  /** Guest: the host is connected and no replacement for that connection is wanted. */
+  _isHostLinkUp(): boolean {
+    return !this._replacing && Boolean(this.hostPeerId && this._peers.get(this.hostPeerId)?.open);
   }
 
   _isQueueFullError(err: unknown): boolean {
@@ -2250,7 +2499,14 @@ export class P2PRoom {
         return false;
       }
     }
+    // While resuming, the host's hello decides from where the link's messages go out.
+    const sent = peer.resuming || this._transmitFrame(peer, serialized, opts);
+    if (sent) peer.link?.push(serialized);
+    return sent;
+  }
 
+  _transmitFrame(peer: PeerRecord, serialized: string, opts?: SendFrameOptions): boolean {
+    if (!peer.dc) return false;
     const buffered =
       typeof peer.dc.bufferedAmount === 'number' && Number.isFinite(peer.dc.bufferedAmount)
         ? peer.dc.bufferedAmount
@@ -2313,7 +2569,7 @@ export class P2PRoom {
     return frames;
   }
 
-  _handleChannelMessage(peer: PeerRecord, raw: unknown): void {
+  _handleChannelMessage(peer: PeerRecord, raw: unknown, fromChunks = false): void {
     if (raw instanceof ArrayBuffer) {
       if (this.role !== 'guest' || peer.peerId !== this.hostPeerId || peer.role !== 'host') return;
       const bytes = peer.snapshotAssembler?.push(raw);
@@ -2334,6 +2590,8 @@ export class P2PRoom {
     const frame = parsed as Record<string, unknown>;
 
     if (frame.__p2p === 'chunk') {
+      // The last chunk counts as the message, also when an earlier one was dropped as stale.
+      if (peer.link && frame.idx === Number(frame.total) - 1) peer.link.got++;
       const key = `${peer.peerId}:${String(frame.id)}`;
       let entry = this._chunkBuffers.get(key);
       if (!entry) {
@@ -2366,7 +2624,7 @@ export class P2PRoom {
       }
       if (entry.received === entry.total) {
         this._chunkBuffers.delete(key);
-        this._handleChannelMessage(peer, entry.parts.join(''));
+        this._handleChannelMessage(peer, entry.parts.join(''), true);
       }
       return;
     }
@@ -2383,10 +2641,12 @@ export class P2PRoom {
       if (frame.callsign) {
         peer.callsign = sanitizeCallsign(frame.callsign);
       }
+      if (this.role === 'guest') this._settleHostLink(peer, frame);
       return;
     }
 
     if (frame.__p2p === 'ping') {
+      peer.link?.ack(frame.got);
       this._sendRaw(peer, { __p2p: 'pong', seq: frame.seq, ts: frame.ts });
       return;
     }
@@ -2404,6 +2664,7 @@ export class P2PRoom {
     }
 
     if (frame.__p2p === 'app') {
+      if (peer.link && !fromChunks) peer.link.got++;
       if (this.role === 'guest') this._reconnectAttempted = false;
       this.onMessage(peer.peerId, frame.payload);
       return;
@@ -2415,6 +2676,9 @@ export class P2PRoom {
 
   _startHeartbeat(): void {
     if (this._pingTimer) clearInterval(this._pingTimer);
+    if (this._watchTimer) clearInterval(this._watchTimer);
+    this._watchedAt = Date.now();
+    this._watchTimer = setInterval(() => this._watchPeers(), WATCH_INTERVAL_MS);
     this._pingTimer = setInterval(() => {
       const now = Date.now();
 
@@ -2442,11 +2706,7 @@ export class P2PRoom {
           timedOut.push(peer.peerId);
           continue;
         }
-        this._sendRaw(peer, {
-          __p2p: 'ping',
-          seq: ++this._pingSeq,
-          ts: now,
-        });
+        this._sendPing(peer);
       }
 
       for (const peerId of timedOut) {
@@ -2563,6 +2823,7 @@ export class P2PRoom {
   }
 
   _stopSignal(notifyHostClose: boolean): void {
+    this._signalAttempt++;
     if (this._signalPollTimer) {
       clearTimeout(this._signalPollTimer);
       this._signalPollTimer = null;
@@ -2630,18 +2891,20 @@ export class P2PRoom {
     void this._pollSignalHost(epoch);
   }
 
+  _signalHostPollDelay(): number {
+    if (!this.inMatch) {
+      const hasOpenSlot = this._activeOrConnectingPeerCount() < this.maxPeers;
+      return hasOpenSlot ? SIGNAL_HOST_POLL_LOBBY_MS : SIGNAL_HOST_POLL_FULL_MS;
+    }
+    if (this._healthySeats >= this._guestSeats) return SIGNAL_HOST_POLL_FULL_MS;
+    const justLost = Date.now() - this._seatLostAt < LOST_SEAT_FAST_POLL_MS;
+    return justLost ? SIGNAL_HOST_POLL_LOST_MS : SIGNAL_HOST_POLL_MATCH_MS;
+  }
+
   _scheduleSignalHostPoll(epoch: number, delayMs?: number): void {
     if (epoch !== this._sessionEpoch || this.role !== 'host' || !this._signalHostSecret) return;
     if (this._signalPollTimer) clearTimeout(this._signalPollTimer);
-    const hasOpenSlot = this._activeOrConnectingPeerCount() < this.maxPeers;
-    const wait =
-      typeof delayMs === 'number'
-        ? delayMs
-        : hasOpenSlot
-          ? this.inMatch
-            ? SIGNAL_HOST_POLL_MATCH_MS
-            : SIGNAL_HOST_POLL_LOBBY_MS
-          : SIGNAL_HOST_POLL_FULL_MS;
+    const wait = delayMs ?? this._signalHostPollDelay();
     this._signalPollTimer = setTimeout(() => {
       this._signalPollTimer = null;
       void this._pollSignalHost(epoch);
@@ -2702,9 +2965,9 @@ export class P2PRoom {
   async _answerRemoteOffer(
     remotePeerId: string,
     remoteOffer: RTCSessionDescriptionInit,
-    opts: { transport: string; epoch: number; trackerOfferDir?: 'H' | 'G' }
+    opts: { transport: string; epoch: number; trackerOfferDir?: 'H' | 'G'; replaces?: boolean }
   ): Promise<string | null> {
-    const { transport, epoch, trackerOfferDir } = opts;
+    const { transport, epoch, trackerOfferDir, replaces } = opts;
     let peer: PeerRecord | null = null;
     let pc: PeerConnectionLike | null = null;
     try {
@@ -2719,39 +2982,40 @@ export class P2PRoom {
         role: this.role === 'host' ? 'guest' : 'host',
         callsign: 'Commander',
         transport,
+        replaces,
         ...(trackerOfferDir ? { trackerOfferDir } : {}),
         offerCreatedAt,
         handshakeStartedAt: offerCreatedAt,
         remoteSdp: remoteOffer?.sdp || '',
       });
       pc.ondatachannel = (ev) => {
-        if (epoch !== this._sessionEpoch || this._peers.get(remotePeerId) !== peer) return;
+        if (epoch !== this._sessionEpoch || !this._isCurrentOrReplacement(peer)) return;
         if (ev?.channel && peer) this._attachDataChannel(peer, ev.channel);
       };
       await pc.setRemoteDescription(remoteOffer);
-      if (epoch !== this._sessionEpoch || this._peers.get(remotePeerId) !== peer) {
+      if (epoch !== this._sessionEpoch || !this._isCurrentOrReplacement(peer)) {
         try {
           pc.close();
         } catch {}
         return null;
       }
       const answer = await pc.createAnswer();
-      if (epoch !== this._sessionEpoch || this._peers.get(remotePeerId) !== peer) {
+      if (epoch !== this._sessionEpoch || !this._isCurrentOrReplacement(peer)) {
         try {
           pc.close();
         } catch {}
         return null;
       }
       await pc.setLocalDescription(answer);
-      if (epoch !== this._sessionEpoch || this._peers.get(remotePeerId) !== peer) {
+      if (epoch !== this._sessionEpoch || !this._isCurrentOrReplacement(peer)) {
         try {
           pc.close();
         } catch {}
         return null;
       }
       await waitForIceGathering(pc, TRACKER_ICE_TIMEOUT_MS);
-      if (epoch !== this._sessionEpoch || this._peers.get(remotePeerId) !== peer) {
-        if (this._peers.get(remotePeerId) !== peer) {
+      if (epoch !== this._sessionEpoch || !this._isCurrentOrReplacement(peer)) {
+        if (!this._isCurrentOrReplacement(peer)) {
           try {
             pc.close();
           } catch {}
@@ -2764,8 +3028,8 @@ export class P2PRoom {
       this._updatePeerSnapTelemetry(peer);
       return localSdp;
     } catch {
-      if (peer && this._peers.get(remotePeerId) === peer) {
-        this._removePeer(remotePeerId, `${transport}_offer_failed`);
+      if (peer && this._isCurrentOrReplacement(peer)) {
+        this._loseConnection(peer, `${transport}_offer_failed`);
       } else if (pc) {
         try {
           pc.close();
@@ -2791,19 +3055,23 @@ export class P2PRoom {
       const [oldest] = this._signalHandledOffers;
       this._signalHandledOffers.delete(oldest);
     }
-    if (!this._prepareHostSeatForPeer(remotePeerId)) return;
+    // A seated guest keeps its connection until it speaks on the new one.
+    const replaces = Boolean(this._peers.get(remotePeerId)?.joinedEmitted);
+    this._dropReplacement(remotePeerId);
+    if (!replaces && !this._prepareHostSeatForPeer(remotePeerId)) return;
     const remoteSdp = `${rawSdp.replace(/\r?\n/g, '\r\n')}\r\n`;
 
     const localSdp = await this._answerRemoteOffer(
       remotePeerId,
       { type: 'offer', sdp: remoteSdp },
-      { transport: 'signal', epoch }
+      { transport: 'signal', epoch, replaces }
     );
     // Sending the same answer twice is harmless, and without it the guest waits for its offer to expire.
     for (let attempt = 0; attempt < 2; attempt++) {
       if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, SIGNAL_ANSWER_RETRY_MS));
       if (!localSdp || epoch !== this._sessionEpoch || !this._signalHostSecret) return;
-      if (this._peers.get(remotePeerId)?.localSdp !== localSdp) return; // a newer offer took over
+      const latest = this._replacements.get(remotePeerId) ?? this._peers.get(remotePeerId);
+      if (latest?.localSdp !== localSdp) return; // a newer offer took over
       const res = await this._signalPost({
         action: 'answer',
         roomCode: this.roomCode,
@@ -2818,8 +3086,9 @@ export class P2PRoom {
 
   async _startSignalGuest(epoch: number): Promise<void> {
     if (epoch !== this._sessionEpoch || this.role !== 'guest') return;
-    if (this.hostPeerId && this._peers.get(this.hostPeerId)?.open) return;
+    if (this._isHostLinkUp()) return;
 
+    const attempt = ++this._signalAttempt;
     this._signalState = 'connecting';
     this._emitStatus();
 
@@ -2832,11 +3101,7 @@ export class P2PRoom {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
       await waitForIceGathering(pc, TRACKER_ICE_TIMEOUT_MS);
-      if (
-        epoch !== this._sessionEpoch ||
-        this.role !== 'guest' ||
-        (this.hostPeerId && this._peers.get(this.hostPeerId)?.open)
-      ) {
+      if (epoch !== this._sessionEpoch || attempt !== this._signalAttempt || this._isHostLinkUp()) {
         try {
           dc.close();
         } catch {}
@@ -2864,11 +3129,7 @@ export class P2PRoom {
         this._stopSignal(false);
         this._signalPollTimer = setTimeout(
           () => {
-            if (
-              epoch === this._sessionEpoch &&
-              this.role === 'guest' &&
-              !(this.hostPeerId && this._peers.get(this.hostPeerId)?.open)
-            ) {
+            if (epoch === this._sessionEpoch && this.role === 'guest' && !this._isHostLinkUp()) {
               void this._startSignalGuest(epoch);
             }
           },
@@ -2889,12 +3150,13 @@ export class P2PRoom {
       try {
         pc?.close();
       } catch {}
+      if (attempt === this._signalAttempt) this._replacing = false;
     }
   }
 
   async _pollSignalGuestAnswer(epoch: number, offerId: string): Promise<void> {
     if (epoch !== this._sessionEpoch || this.role !== 'guest') return;
-    if (this.hostPeerId && this._peers.get(this.hostPeerId)?.open) {
+    if (this._isHostLinkUp()) {
       this._stopSignal(false);
       return;
     }
@@ -2926,17 +3188,20 @@ export class P2PRoom {
         handshakeStartedAt: nowMs,
         localSdp: pending.pc.localDescription?.sdp || '',
         remoteSdp: ansSdp,
+        replaces: this._replacing && this._peers.has(hostPeerId),
       });
       this._attachDataChannel(peer, pending.dc);
       try {
         await pending.pc.setRemoteDescription({ type: 'answer', sdp: ansSdp });
       } catch {
-        this._removePeer(hostPeerId, 'signal_answer_failed');
+        this._loseConnection(peer, 'signal_answer_failed');
       }
       return;
     }
 
-    if (Date.now() - pending.createdAt > SIGNAL_GUEST_OFFER_TTL_MS) {
+    // In a match the host looks for a lost guest every second, so an unanswered offer went astray.
+    const offerTtlMs = this._replacing || this._reconnecting ? REPLACEMENT_TIMEOUT_MS : SIGNAL_GUEST_OFFER_TTL_MS;
+    if (Date.now() - pending.createdAt > offerTtlMs) {
       // Offer expired without answer — rotate a fresh offer
       this._stopSignal(false);
       void this._startSignalGuest(epoch);
@@ -2948,25 +3213,45 @@ export class P2PRoom {
     }, SIGNAL_GUEST_POLL_MS);
   }
 
-  _disposePeerHandles(peer: PeerRecord | null | undefined): void {
-    if (!peer) return;
+  _detachPeerHandles(peer: PeerRecord): void {
     if (peer.dc) {
       peer.dc.onopen = null;
       peer.dc.onmessage = null;
       peer.dc.onclose = null;
       peer.dc.onerror = null;
-      try {
-        peer.dc.close();
-      } catch {}
     }
     if (peer.pc) {
       peer.pc.ondatachannel = null;
       peer.pc.onicecandidate = null;
       peer.pc.onconnectionstatechange = null;
       peer.pc.oniceconnectionstatechange = null;
-      try {
-        peer.pc.close();
-      } catch {}
+    }
+  }
+
+  _disposePeerHandles(peer: PeerRecord | null | undefined): void {
+    if (!peer) return;
+    this._disposePeerHandles(peer.retired);
+    this._detachPeerHandles(peer);
+    try {
+      peer.dc?.close();
+    } catch {}
+    try {
+      peer.pc?.close();
+    } catch {}
+  }
+
+  _disposeAllPeers(): void {
+    for (const peer of this._peers.values()) this._disposePeerHandles(peer);
+    for (const peer of this._replacements.values()) this._disposePeerHandles(peer);
+    this._peers.clear();
+    this._replacements.clear();
+    this._replacing = false;
+  }
+
+  _clearChunks(peerId: string): void {
+    const chunkPrefix = `${peerId}:`;
+    for (const key of this._chunkBuffers.keys()) {
+      if (key.startsWith(chunkPrefix)) this._chunkBuffers.delete(key);
     }
   }
 
@@ -3049,7 +3334,14 @@ export class P2PRoom {
       }
     }
 
-    if (canSignal) {
+    // A replacement already on its way becomes the reconnect attempt.
+    const replacement = this._replacements.get(prevHostPeerId);
+    this._replacing = false;
+    if (replacement) {
+      this._replacements.delete(prevHostPeerId);
+      this._peers.set(prevHostPeerId, replacement);
+      this.hostPeerId = prevHostPeerId;
+    } else if (canSignal && !this._signalGuestOffer) {
       this._startSignal(epoch);
     }
 
@@ -3092,6 +3384,7 @@ export class P2PRoom {
       this._reconnectAnnounceTimer = null;
     }
     this._reconnecting = false;
+    this._hostLink = null;
     this._reconnectState = 'failed';
     this._lastDisconnectReason = reason || this._lastDisconnectReason || 'disconnected';
     this.state = 'closed';
@@ -3110,10 +3403,7 @@ export class P2PRoom {
   }
 
   _removePeer(peerId: string, reason = 'disconnected'): void {
-    const chunkPrefix = `${peerId}:`;
-    for (const key of this._chunkBuffers.keys()) {
-      if (key.startsWith(chunkPrefix)) this._chunkBuffers.delete(key);
-    }
+    this._clearChunks(peerId);
     const peer = this._peers.get(peerId);
     if (!peer) return;
     this._peers.delete(peerId);
@@ -3128,10 +3418,15 @@ export class P2PRoom {
       reason === 'match_in_progress' ||
       reason === 'snapshot_version_mismatch' ||
       reason === 'closed';
+    const wasJoined = peer.joinedEmitted || peer.resuming;
+    if (isIntentionalClose) {
+      if (this.role === 'guest') this._cancelReplacement();
+      else this._dropReplacement(peerId);
+    }
     const isTransientDrop =
       isGuestHostDrop &&
       !isIntentionalClose &&
-      peer.joinedEmitted &&
+      wasJoined &&
       !this._reconnectAttempted &&
       !this._reconnecting &&
       Boolean(this.roomCode);
@@ -3142,7 +3437,10 @@ export class P2PRoom {
     }
 
     if (isGuestHostDrop) {
-      if (this._reconnecting && !peer.joinedEmitted) {
+      if (this._reconnecting && !wasJoined) {
+        if (!isIntentionalClose && !this._signalGuestOffer && this._canUseSignal(this._joinEnableTrackers)) {
+          this._startSignal(this._sessionEpoch);
+        }
         return;
       }
       if (this._reconnecting) {
@@ -3152,7 +3450,7 @@ export class P2PRoom {
       this.state = 'closed';
     }
 
-    if (peer.joinedEmitted) {
+    if (wasJoined) {
       this._emitStatus();
       this.onPeerLeft(peerId, reason);
     }
