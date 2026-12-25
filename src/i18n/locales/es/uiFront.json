@@ -895,6 +895,7 @@
   "uiFront.settings.voice.ready": "LOCAL LISTO",
   "uiFront.settings.voice.unavailable": "NO DISPONIBLE",
   "uiFront.settings.voice.unsupported": "NO COMPATIBLE",
+  "uiFront.settings.graphicsChipSoftware": "Ninguno: dibujado por software ({name})",
   "uiFront.setup.val.doomsday-cap.1": "1",
   "uiFront.setup.val.doomsday-cap.2": "2",
   "uiFront.setup.val.doomsday-cap.unlimited": "ILIMITADO",

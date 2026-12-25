@@ -677,6 +677,7 @@
   "html.settings.hdr": "TRUE HDR & P3 DISPLAY",
   "html.settings.liveSignage": "LIVE CYBERPUNK SIGNAGE",
   "html.settings.perfGovernor": "AUTO-TUNE PERF GOVERNOR",
+  "html.settings.graphicsChip": "GRAPHICS CHIP",
   "html.settings.dayNight": "DAY / NIGHT CYCLE",
   "html.settings.weather": "DYNAMIC WEATHER",
   "html.settings.keybindsAria": "Key Remapping",

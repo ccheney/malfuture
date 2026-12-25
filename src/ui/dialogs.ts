@@ -73,6 +73,7 @@ import { drawWorldGraphDiagram } from './worldGraphDiagram.js';
 import { EMBLEM_SVGS } from './hud.js';
 import { ExpansionHud, EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
 import { attachFallbackTooltip } from './popoverHelpers.js';
+import { graphicsChipLabel } from './graphicsChipLabel.js';
 import { normalizeMatchIntroMode, type MatchIntroMode } from './introSettings.js';
 import { isFirstTimeFtuePlayer, loadFtueState } from './ftueCoach.js';
 import {
@@ -2070,6 +2071,8 @@ export class DialogsController {
   setCursorLight: HTMLInputElement | null;
   setHdr: HTMLInputElement | null;
   setHdrStatusEl: HTMLElement | null;
+  /** What the browser calls the graphics chip, asked for when the settings open. */
+  rendererName?: () => string;
   setLiveSignage: HTMLInputElement | null;
   setPerfGovernor: HTMLInputElement | null;
   setWakeLock: HTMLInputElement | null;
@@ -7578,9 +7581,18 @@ export class DialogsController {
     }
     this.applySettingsToUI(settings);
     this.syncFtueUi();
+    this._syncGraphicsChip();
     this._markDialogOpened?.(this.settingsDialog);
     this.settingsDialog.showModal();
     this.onPauseChange(true);
+  }
+
+  _syncGraphicsChip(): void {
+    const text = graphicsChipLabel(this.rendererName?.() ?? '');
+    const row = document.getElementById('set-graphics-chip-row');
+    const value = document.getElementById('set-graphics-chip');
+    if (value) value.textContent = text;
+    if (row) row.hidden = !text;
   }
 
   setHdrStatus(hdrStatus?: HdrStatus | null): void {
