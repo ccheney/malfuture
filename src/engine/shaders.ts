@@ -20,6 +20,7 @@ import terrainCelVs from './shaders/terrainCel.vert?raw';
 import worldRim from './shaders/worldRim.glsl?raw';
 import terrainMaterial from './shaders/terrainMaterial.glsl?raw';
 import terrainCelFs from './shaders/terrainCel.frag?raw';
+import worldRimFs from './shaders/worldRim.frag?raw';
 import meshCelVs from './shaders/meshCel.vert?raw';
 import meshCelFs from './shaders/meshCel.frag?raw';
 import meshCelInstancedVs from './shaders/meshCelInstanced.vert?raw';
@@ -34,6 +35,8 @@ import edgeSmoothingFs from './shaders/edgeSmoothing.frag?raw';
 import rtGiFs from './shaders/rtGi.frag?raw';
 import rtBlurFs from './shaders/rtBlur.frag?raw';
 import compositeFs from './shaders/composite.frag?raw';
+import smokeMarch from './shaders/smokeMarch.glsl?raw';
+import smokeVolumeFs from './shaders/smokeVolume.frag?raw';
 import spaceSky from './shaders/spaceSky.glsl?raw';
 import fxOverlayVs from './shaders/fxOverlay.vert?raw';
 import groundMarkers from './shaders/groundMarkers.glsl?raw';
@@ -78,7 +81,11 @@ export const SHADOW_DEPTH_FS: string = shadowDepthFs;
 export const SHADOW_INSTANCED_VS: string = shadowInstancedVs;
 export const SHADOW_MATRIX_INSTANCED_VS: string = shadowMatrixInstancedVs;
 export const TERRAIN_CEL_VS: string = withCommonLighting(terrainCelVs);
-export const TERRAIN_CEL_FS: string = withCommonLighting(terrainCelFs)
+export const TERRAIN_CEL_FS: string = withCommonLighting(terrainCelFs).replace(
+  '// @include ./terrainMaterial.glsl',
+  terrainMaterial
+);
+export const WORLD_RIM_FS: string = withCommonLighting(worldRimFs)
   .replace('// @include ./terrainMaterial.glsl', terrainMaterial)
   .replace('// @include ./worldRim.glsl', worldRim);
 export const MESH_CEL_VS: string = withCommonLighting(meshCelVs);
@@ -97,7 +104,13 @@ export const BLOOM_BLUR_FS: string = bloomBlurFs;
 export const EDGE_SMOOTHING_FS: string = edgeSmoothingFs;
 export const RT_GI_FS: string = withCommonLighting(rtGiFs);
 export const RT_BLUR_FS: string = rtBlurFs;
-export const COMPOSITE_FS: string = withCommonLighting(compositeFs).replace('// @include ./spaceSky.glsl', spaceSky);
+export const SMOKE_VOLUME_FS: string = withCommonLighting(smokeVolumeFs).replace(
+  '// @include ./smokeMarch.glsl',
+  smokeMarch
+);
+export const COMPOSITE_FS: string = withCommonLighting(compositeFs)
+  .replace('// @include ./spaceSky.glsl', spaceSky)
+  .replace('// @include ./smokeMarch.glsl', smokeMarch);
 export const FX_OVERLAY_VS: string = withCommonLighting(fxOverlayVs);
 export const FX_OVERLAY_FS: string = withCommonLighting(fxOverlayFs)
   .replace('// @include ./groundMarkers.glsl', groundMarkers)

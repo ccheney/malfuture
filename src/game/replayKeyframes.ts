@@ -31,7 +31,14 @@ const MAX_PACKED_BYTES = 72e6;
 const PACK_SLICE_MS = 3;
 const PACK_PAUSE_MS = 16;
 
+/** How long a worker may take to answer. After that the page does the work itself. */
+const WORKER_TIMEOUT_MS = 3000;
+
 interface Entry {
+  /** `hash` of the match at that tick, to check a restore against. */
+  hash: string;
+  /** Checksum of the bytes before compression. */
+  sum: number;
   /** The keyframe as objects, until it is packed. */
   full: PlaybackKeyframe | null;
   packed: Uint8Array<ArrayBuffer> | null;
@@ -39,6 +46,15 @@ interface Entry {
 
 export function isSimKeyframe(kf: PlaybackKeyframe | null | undefined): kf is SimKeyframe {
   return kf?.kind === 'sim-keyframe';
+}
+
+/** Any flipped, missing or added byte changes it. */
+function checksum(bytes: Uint8Array): number {
+  const words = new Int32Array(bytes.buffer, bytes.byteOffset, bytes.length >> 2);
+  let h = bytes.length;
+  for (let i = 0; i < words.length; i++) h = Math.imul(h ^ words[i], 0x01000193);
+  for (let i = words.length * 4; i < bytes.length; i++) h = Math.imul(h ^ bytes[i], 0x01000193);
+  return h;
 }
 
 type GzipReply = { id: number; ok: boolean; bytes?: Uint8Array<ArrayBuffer>; error?: string };
@@ -54,17 +70,18 @@ class GzipWorker {
   /** `gzip` takes `bytes` away from the caller. */
   async run(action: 'gzip' | 'gunzip', bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> {
     if (this.stopped) throw new Error('Replay playback is over');
-    if (this.failed || typeof Worker === 'undefined') {
-      return action === 'gzip' ? (await gzipBytes(bytes)).bytes : gunzipBytes(bytes);
+    const worker = this.start();
+    if (worker) {
+      const id = ++this.lastId;
+      const reply = await new Promise<GzipReply>((resolve) => {
+        this.waiting.set(id, resolve);
+        setTimeout(() => this.waiting.has(id) && this.fail('Storage worker does not answer'), WORKER_TIMEOUT_MS);
+        worker.postMessage({ id, action, bytes }, action === 'gzip' ? [bytes.buffer] : []);
+      });
+      if (reply.ok && reply.bytes) return reply.bytes;
+      if (action === 'gzip' || this.stopped) throw new Error(reply.error || `${action} failed`);
     }
-    const worker = (this.worker ??= this.start());
-    const id = ++this.lastId;
-    const reply = await new Promise<GzipReply>((resolve) => {
-      this.waiting.set(id, resolve);
-      worker.postMessage({ id, action, bytes }, action === 'gzip' ? [bytes.buffer] : []);
-    });
-    if (!reply.ok || !reply.bytes) throw new Error(reply.error || `${action} failed`);
-    return reply.bytes;
+    return action === 'gzip' ? (await gzipBytes(bytes)).bytes : gunzipBytes(bytes);
   }
 
   stop(): void {
@@ -72,17 +89,26 @@ class GzipWorker {
     this.end('Replay playback is over');
   }
 
-  private start(): Worker {
-    const worker = new Worker(new URL('./storageWorker.ts', import.meta.url), { type: 'module' });
-    worker.onmessage = ({ data }: MessageEvent<GzipReply>) => {
+  /** The worker, or null when this browser cannot run one. */
+  private start(): Worker | null {
+    if (this.worker || this.failed || typeof Worker === 'undefined') return this.worker;
+    try {
+      this.worker = new Worker(new URL('./storageWorker.ts', import.meta.url), { type: 'module' });
+    } catch {
+      this.failed = true;
+      return null;
+    }
+    this.worker.onmessage = ({ data }: MessageEvent<GzipReply>) => {
       this.waiting.get(data.id)?.(data);
       this.waiting.delete(data.id);
     };
-    worker.onerror = () => {
-      this.failed = true;
-      this.end('Storage worker failed');
-    };
-    return worker;
+    this.worker.onerror = () => this.fail('Storage worker failed');
+    return this.worker;
+  }
+
+  private fail(error: string): void {
+    this.failed = true;
+    this.end(error);
   }
 
   private end(error: string): void {
@@ -129,11 +155,18 @@ export class ReplayKeyframes {
     const entry = this.byTick.get(tick);
     if (!entry?.packed || !this.base) return this.get(tick);
     try {
-      return decodeKeyframe(await this.gzip.run('gunzip', entry.packed), this.base);
+      const bytes = await this.gzip.run('gunzip', entry.packed);
+      if (checksum(bytes) !== entry.sum) throw new Error('Damaged replay keyframe');
+      return decodeKeyframe(bytes, this.base);
     } catch {
       this.byTick.delete(tick);
       return undefined;
     }
+  }
+
+  /** Hash of the match when the keyframe was made. */
+  hash(tick: number): string {
+    return this.byTick.get(tick)?.hash ?? '';
   }
 
   delete(tick: number): boolean {
@@ -147,8 +180,8 @@ export class ReplayKeyframes {
     return best;
   }
 
-  add(tick: number, keyframe: PlaybackKeyframe): void {
-    this.byTick.set(tick, { full: keyframe, packed: null });
+  add(tick: number, keyframe: PlaybackKeyframe, hash = ''): void {
+    this.byTick.set(tick, { hash, sum: 0, full: keyframe, packed: null });
     this.thin();
     void this.pack();
   }
@@ -211,8 +244,10 @@ export class ReplayKeyframes {
         this.base ??= await inSlices(indexKeyframeBase(first));
         const bytes = await inSlices(encodeKeyframe(entry.full as SimKeyframe, this.base));
         if (this.disposed) return;
+        const sum = checksum(bytes);
         const packed = await this.gzip.run('gzip', bytes);
         if (this.byTick.get(tick) !== entry) continue;
+        entry.sum = sum;
         entry.packed = packed;
         entry.full = null;
         this.thin();

@@ -20,7 +20,7 @@ async function checkDepth() {
   const sim = new Simulation({ mapId: 'rustbasin', seed: 1337, weatherEnabled: false, enableAI: false });
   renderer.initMap(sim.map);
   // Keep the orbit mesh separate so we can read the exact same frame on
-  // either side of its draw. The renderer has bound the terrain program.
+  // either side of its draw.
   releaseHomeworld(renderer, true);
   const orbit = Object.create(renderer);
   prepareHomeworld(orbit, renderer.mapWorldSize, sim.map, [0.67, 0.39, 0.24]);
@@ -39,6 +39,7 @@ async function checkDepth() {
       return pixels;
     };
     const before = read();
+    gl.useProgram(renderer.programs.worldRim);
     drawHomeworld(orbit);
     const after = read();
     let sky = 0,

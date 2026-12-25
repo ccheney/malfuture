@@ -13,7 +13,7 @@ import { DISCOVERY_STINGERS, MAP_INTRO_STINGERS, TRACK_MAP } from '../src/engine
 import { portraitUrl } from '../src/ui/holoPortrait.js';
 import { LOBBY_SCENES, lobbySceneSources } from '../src/ui/lobbyStage.js';
 import { UpdateNoticeController } from '../src/ui/updateNotice.js';
-import { hashAssets, stampAssetVersions } from '../vite.config.js';
+import { hashAssets, keptVersions, stampAssetVersions } from '../vite.config.js';
 
 const ROOT = dirname(import.meta.dirname);
 const ASSETS = join(ROOT, 'assets');
@@ -88,9 +88,23 @@ test('a changed file gets a new version and every other file keeps its own', () 
 
     write('music/a.mp3', 'new take');
     write('sfx/voices/en/chitin/bye.mp3', 'en/chitinBYE');
+    // Files that a computer leaves in a folder do not count.
+    write('sfx/voices/en/aurelia/.DS_Store', 'left by the Finder');
     const after = hashAssets(dir);
     const changed = Object.keys(after).filter((key) => after[key] !== before[key]);
     assert.deepEqual(changed, ['music/a.mp3', 'sfx/voices/en/chitin']);
+
+    // A page from either release, asking the other for its own version, gets an answer the browser may not keep.
+    for (const [page, server] of [
+      [before, after],
+      [after, before],
+    ]) {
+      const kept = keptVersions(server);
+      const refused = Object.keys(page).filter(
+        (key) => !new RegExp(kept[`/assets/${key.split('/')[0]}/(.*)`]).test(page[key])
+      );
+      assert.deepEqual(refused, changed);
+    }
 
     // A copy of the same files elsewhere, as on a build machine, gets the same versions.
     cpSync(dir, copy, { recursive: true });
@@ -126,6 +140,19 @@ test('a web build versions every sound, track and picture the game loads by name
   assert.ok(addresses.length > 2200);
   for (const address of [...addresses.map(resolveAssetUrl), portraitUrl('chitin')])
     assert.equal(cacheControl(address), 'public, max-age=31536000, immutable', address);
+});
+
+test('vercel.json keeps exactly the versions of the files in this checkout', () => {
+  const { headers } = JSON.parse(readFileSync(join(ROOT, 'vercel.json'), 'utf8')) as { headers: HeaderRule[] };
+  const listed = headers.filter((rule) => rule.has).map((rule) => [rule.source, rule.has?.[0].value]);
+  const expected = keptVersions(hashAssets(ASSETS));
+  assert.deepEqual(
+    Object.fromEntries(listed),
+    expected,
+    'Run "bun run assets:versions" after changing a file in assets/'
+  );
+  for (const value of Object.values(expected)) assert.ok(value.length <= 4096, 'Vercel refuses a longer condition');
+  assert.equal(cacheControl('/assets/music/acid-harbor.mp3?v=AAAAAA'), null, 'a version from another release');
 });
 
 test('no address without a version is ever cached for good', () => {

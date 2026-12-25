@@ -460,7 +460,7 @@ export function frameVesper(camera: object, pose: PlanetPose | null, origin: rea
 
 export function drawFramedVesper(ctx: RendererContext) {
   const view = ctx._uboSyncedCam && framedPlanets.get(ctx._uboSyncedCam);
-  const uniforms = ctx.programs?.terrainCel?._uniforms;
+  const uniforms = ctx.programs?.worldRim?._uniforms;
   if (!view || !uniforms?.uVesperPose) return;
   // After the Lift, frame the real map shell. Its distant, drifting
   // debris must not cross in front of characters at the window.
@@ -566,9 +566,9 @@ export function drawHomeworld(ctx: RendererContext, lift: PentadLift | null = nu
   const first = exposed ? 0 : w.firstParticle;
   const count = w.mesh.indexCount - first;
   const gl = ctx.gl;
-  const origin = ctx.programs?.terrainCel?._uniforms.uHomeworldOrigin;
+  const origin = ctx.programs?.worldRim?._uniforms.uHomeworldOrigin;
   if (origin) gl.uniform3fv(origin, position);
-  const tint = ctx.programs?.terrainCel?._uniforms.uHomeworldStone;
+  const tint = ctx.programs?.worldRim?._uniforms.uHomeworldStone;
   if (tint) gl.uniform3fv(tint, w.tint);
   gl.bindVertexArray(w.mesh.vao);
   gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);

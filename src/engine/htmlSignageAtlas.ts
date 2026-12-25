@@ -20,6 +20,7 @@ import { isSolarpunkMap } from '../assets/palette.js';
 import { t } from '../i18n/format.js';
 import { resolveAssetUrl } from './assetUrl.js';
 import {
+  AtlasRectUploader,
   allocateAtlasTextureStorage,
   announceAtlasChange,
   createAtlasCanvas,
@@ -1129,8 +1130,7 @@ export class HtmlSignageAtlas {
   private _boundOnPaint: ((ev?: Event & { changedElements?: unknown[] }) => void) | null;
   private _fallbackCanvas: HTMLCanvasElement | OffscreenCanvas | null;
   private _fallbackCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
-  private _scratchCanvas: HTMLCanvasElement | OffscreenCanvas | null;
-  private _scratchCtx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D | null;
+  private _rectUploader: AtlasRectUploader;
   private _posterImages: Map<string, HTMLImageElement | null>;
   private _slotPosterUrls: string[];
 
@@ -1174,8 +1174,7 @@ export class HtmlSignageAtlas {
 
     this._fallbackCanvas = null;
     this._fallbackCtx = null;
-    this._scratchCanvas = null;
-    this._scratchCtx = null;
+    this._rectUploader = new AtlasRectUploader();
     this._posterImages = new Map();
     this._slotPosterUrls = new Array<string>(SIGNAGE_SLOTS.length).fill('');
 
@@ -1452,8 +1451,6 @@ export class HtmlSignageAtlas {
     this._ensureTextureSize(false);
     this._fallbackCanvas = createAtlasCanvas(this.width, this.height);
     this._fallbackCtx = this._fallbackCanvas ? this._fallbackCanvas.getContext('2d') : null;
-    this._scratchCanvas = createAtlasCanvas(this.width, 256);
-    this._scratchCtx = this._scratchCanvas ? this._scratchCanvas.getContext('2d') : null;
   }
 
   private _teardownDomBackend(): void {
@@ -2919,33 +2916,9 @@ export class HtmlSignageAtlas {
     if (dirtyIndices.length === 0) return;
 
     gl.bindTexture(gl.TEXTURE_2D, this.texture);
-    const canSubRectUpload =
-      typeof gl.pixelStorei === 'function' &&
-      gl.UNPACK_ROW_LENGTH !== undefined &&
-      gl.UNPACK_SKIP_PIXELS !== undefined &&
-      gl.UNPACK_SKIP_ROWS !== undefined;
     if (dirtyIndices.length === SIGNAGE_SLOTS.length) {
       gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this._fallbackCanvas);
-    } else if (canSubRectUpload && dirtyIndices.length <= 2) {
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, this.width);
-      for (let dIdx = 0; dIdx < dirtyIndices.length; dIdx++) {
-        const s = SIGNAGE_SLOTS[dirtyIndices[dIdx]];
-        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, s.x);
-        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, s.y);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, s.x, s.y, s.w, s.h, gl.RGBA, gl.UNSIGNED_BYTE, this._fallbackCanvas);
-      }
-      gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
-      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
-      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-    } else if (dirtyIndices.length <= 2 && this._scratchCanvas && this._scratchCtx) {
-      for (const idx of dirtyIndices) {
-        const s = SIGNAGE_SLOTS[idx];
-        if (this._scratchCanvas.width !== s.w) this._scratchCanvas.width = s.w;
-        if (this._scratchCanvas.height !== s.h) this._scratchCanvas.height = s.h;
-        this._scratchCtx.drawImage(this._fallbackCanvas, s.x, s.y, s.w, s.h, 0, 0, s.w, s.h);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, s.x, s.y, gl.RGBA, gl.UNSIGNED_BYTE, this._scratchCanvas);
-      }
-    } else if (canSubRectUpload || (this._scratchCanvas && this._scratchCtx)) {
+    } else if (!this._rectUploader.upload(gl, this._fallbackCanvas, SIGNAGE_SLOTS, dirtyIndices)) {
       // Batch contiguous dirty horizontal row spans
       const intervals = dirtyIndices
         .map((idx) => ({ y0: SIGNAGE_SLOTS[idx].y, y1: SIGNAGE_SLOTS[idx].y + SIGNAGE_SLOTS[idx].h }))
@@ -2963,7 +2936,7 @@ export class HtmlSignageAtlas {
         const bandH = band.y1 - band.y0;
         if (band.y0 === 0 && bandH === this.height) {
           gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this._fallbackCanvas);
-        } else if (canSubRectUpload) {
+        } else {
           gl.pixelStorei(gl.UNPACK_ROW_LENGTH, this.width);
           gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
           gl.pixelStorei(gl.UNPACK_SKIP_ROWS, band.y0);
@@ -2981,15 +2954,8 @@ export class HtmlSignageAtlas {
           gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
           gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
           gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
-        } else if (this._scratchCanvas && this._scratchCtx) {
-          if (this._scratchCanvas.width !== this.width) this._scratchCanvas.width = this.width;
-          if (this._scratchCanvas.height !== bandH) this._scratchCanvas.height = bandH;
-          this._scratchCtx.drawImage(this._fallbackCanvas, 0, band.y0, this.width, bandH, 0, 0, this.width, bandH);
-          gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, band.y0, gl.RGBA, gl.UNSIGNED_BYTE, this._scratchCanvas);
         }
       }
-    } else {
-      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, this._fallbackCanvas);
     }
 
     if (typeof gl.generateMipmap === 'function') {
@@ -3004,7 +2970,6 @@ export class HtmlSignageAtlas {
     this.texture = null;
     this._fallbackCanvas = null;
     this._fallbackCtx = null;
-    this._scratchCanvas = null;
-    this._scratchCtx = null;
+    this._rectUploader.dispose();
   }
 }

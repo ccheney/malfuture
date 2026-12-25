@@ -5,6 +5,7 @@ import { afterEach, beforeEach, test, vi } from 'vite-plus/test';
 import { keepTrying, pageLoaderScript } from '../src/engine/pageLoader.js';
 import { earlyWorkerScript } from '../src/engine/workAhead.js';
 import { localizeHtmlDocument } from '../src/i18n/buildHtml.js';
+import { StorageManager } from '../src/game/storageManager.js';
 import { SUPPORTED_LOCALES, type MessageCatalog } from '../src/i18n/types.js';
 import { phoneCardScript } from '../src/ui/phoneCard.js';
 import { loadPagePatiently } from '../vite.config.js';
@@ -45,10 +46,12 @@ function openPage(
     reloads: 0,
     release: 'old',
     online: true,
+    blocked: false,
     whole: true,
     bodyless: false,
     readyState: 'loading',
     versions: 0,
+    answerMs: 0,
     history: {
       state,
       replaceState(next: unknown) {
@@ -63,7 +66,7 @@ function openPage(
     },
     window: { phoneCard: { wanted: gamePromise } } as {
       phoneCard: unknown;
-      pageLoader?: { started: boolean; lineBack: () => Promise<void> };
+      pageLoader?: { started: boolean; lineBack: () => Promise<boolean> };
     },
   };
   const element = (tag: string): Tag => ({
@@ -108,10 +111,23 @@ function openPage(
     history: page.history,
     location: { href: 'https://malfuture.com/?lang=de', reload: () => page.reloads++ },
     addEventListener: document.addEventListener,
-    fetch: async (url: URL) => {
+    AbortSignal: {
+      timeout(ms: number) {
+        const limit = new AbortController();
+        setTimeout(() => limit.abort(), ms);
+        return limit.signal;
+      },
+    },
+    fetch: async (url: URL, { signal }: { signal: AbortSignal }) => {
       assert.equal(url.href, 'https://malfuture.com/version.json');
       page.versions++;
-      if (!page.online) throw new TypeError('Failed to fetch');
+      if (!page.online || page.blocked) throw new TypeError('Failed to fetch');
+      if (page.answerMs) {
+        await new Promise((resolve, reject) => {
+          setTimeout(resolve, page.answerMs);
+          signal.addEventListener('abort', reject);
+        });
+      }
       return { json: async () => ({ buildId: page.release }) };
     },
   };
@@ -210,7 +226,7 @@ test('page loader: a main script or an import that fails is asked for until it a
 test('page loader: without its styles the page shows the message alone, and the game does not start', async () => {
   const page = openPage({ [STYLE]: 2 });
   page.parsed();
-  await vi.advanceTimersByTimeAsync(700);
+  await vi.advanceTimersByTimeAsync(1000);
   assert.match(page.head.find(({ tag }) => tag === 'style')?.textContent ?? '', /body\{visibility:hidden/);
   assert.match(page.head.find(({ tag }) => tag === 'style')?.textContent ?? '', /#mobile-gate\{display:none\}/);
   assert.ok(page.message());
@@ -239,13 +255,77 @@ test('page loader: a release that removes the files gets a new page once, never 
   assert.ok(count(second, MAIN) > 4, 'it goes on asking');
 });
 
+test('page loader: two servers that disagree about the newest release get three new pages, not one after another', async () => {
+  let state: unknown = null;
+  let reloads = 0;
+  for (let visit = 0; visit < 12; visit++) {
+    const page = openPage({ [MAIN]: Infinity }, state);
+    page.release = `release ${visit}`;
+    page.parsed();
+    await vi.advanceTimersByTimeAsync(5000);
+    reloads += page.reloads;
+    state = page.history.state;
+  }
+  assert.equal(reloads, 3);
+});
+
+test('page loader: the game starts although the question for the version is blocked', async () => {
+  const page = openPage({ [DEP]: 1, [MAIN]: 2 });
+  page.blocked = true;
+  page.parsed();
+  await vi.advanceTimersByTimeAsync(90_000);
+  assert.equal(page.window.pageLoader!.started, true);
+});
+
+test('page loader: the game starts without the styles when only they never arrive', async () => {
+  const page = openPage({ [STYLE]: Infinity });
+  page.parsed();
+  await vi.advanceTimersByTimeAsync(60_000);
+  assert.equal(count(page, MAIN), 1);
+  assert.ok(!page.head.some(({ tag }) => tag === 'style'));
+  assert.equal(page.message(), false);
+
+  const offline = openPage({ [STYLE]: Infinity });
+  offline.online = false;
+  offline.parsed();
+  await vi.advanceTimersByTimeAsync(600_000);
+  assert.equal(count(offline, MAIN), 0, 'a line that is down is no reason to give up the styles');
+  assert.ok(offline.message());
+  assert.ok(offline.head.some(({ tag }) => tag === 'style'));
+});
+
+test('page loader: one failed try, or a slow line, does not say that the connection is lost', async () => {
+  const page = openPage({ [MAIN]: 1 });
+  page.parsed();
+  const told: boolean[] = [];
+  for (let ms = 0; ms < 5000; ms += 50) {
+    await vi.advanceTimersByTimeAsync(50);
+    told.push(page.message());
+  }
+  assert.equal(page.window.pageLoader!.started, true);
+  assert.ok(!told.includes(true));
+
+  const slow = openPage({}, null, true);
+  slow.answerMs = 20_000;
+  slow.parsed();
+  await vi.advanceTimersByTimeAsync(120_000);
+  assert.equal(slow.message(), false);
+});
+
 test('page loader: a page that was itself cut off is fetched again', async () => {
   const ended = openPage();
   ended.whole = false;
   ended.parsed();
   await vi.advanceTimersByTimeAsync(5000);
-  assert.equal(count(ended, MAIN), 0);
   assert.equal(ended.reloads, 1);
+  assert.equal(count(ended, MAIN), 0, 'the game does not start on a page that is about to go');
+
+  const extension = openPage({}, ended.history.state);
+  extension.whole = false;
+  extension.parsed();
+  await vi.advanceTimersByTimeAsync(5000);
+  assert.equal(extension.reloads, 0);
+  assert.equal(count(extension, MAIN), 1, 'some browser extensions remove the last element');
 
   const waiting = openPage();
   await vi.advanceTimersByTimeAsync(25_000);
@@ -258,13 +338,13 @@ test('page loader: it notices a line that went silent without closing', async ()
   await vi.advanceTimersByTimeAsync(9000);
   assert.equal(page.message(), false);
   page.online = false;
-  await vi.advanceTimersByTimeAsync(1500);
+  await vi.advanceTimersByTimeAsync(2500);
   assert.ok(page.versions > 0);
   assert.ok(page.message());
 });
 
 test('early worker: one that did not arrive is started again, unless the game starts its own by then', async () => {
-  const run = async (started: boolean) => {
+  const run = async (started: boolean, failures = 1) => {
     const workers: { onerror?: (event: unknown) => void }[] = [];
     let back = () => {};
     const pageLoader = { started: false, lineBack: () => new Promise<void>((done) => (back = done)) };
@@ -280,10 +360,16 @@ test('early worker: one that did not arrive is started again, unless the game st
     pageLoader.started = started;
     back();
     await vi.advanceTimersByTimeAsync(1);
+    for (let failed = 1; failed < failures; failed++) {
+      workers.at(-1)!.onerror?.({ type: 'error' });
+      back();
+      await vi.advanceTimersByTimeAsync(1);
+    }
     return workers.length;
   };
   assert.equal(await run(false), 2);
   assert.equal(await run(true), 1);
+  assert.equal(await run(false, 9), 4, 'something blocks workers here');
 });
 
 test('later parts: they are asked for again when the line is back, and given up when that does not help', async () => {
@@ -294,13 +380,54 @@ test('later parts: they are asked for again when the line is back, and given up 
   };
   await assert.rejects(keepTrying(load(1)), /Failed to fetch/, 'the dev server has no loader');
   let waits = 0;
-  (globalThis as { pageLoader?: unknown }).pageLoader = { lineBack: async () => void waits++ };
+  let answers = true;
+  (globalThis as { pageLoader?: unknown }).pageLoader = { lineBack: async () => (waits++, answers) };
   calls = 0;
   assert.equal(await keepTrying(load(3)), 'part');
   assert.equal(waits, 3);
   calls = 0;
   await assert.rejects(keepTrying(load(Infinity), 4), /Failed to fetch/);
   assert.equal(calls, 4);
+  calls = 0;
+  answers = false;
+  await assert.rejects(keepTrying(load(Infinity), 2), /Failed to fetch/);
+  assert.equal(calls, 5, 'nobody waits for ever where the question is blocked');
+});
+
+test('saved games: a worker that is only slow, or not allowed, is not tried a second time', async () => {
+  let made = 0;
+  let behave = (_worker: EventTarget) => {};
+  class FakeWorker extends EventTarget {
+    constructor() {
+      super();
+      made++;
+      behave(this);
+    }
+    postMessage() {}
+    terminate() {}
+  }
+  vi.stubGlobal('Worker', FakeWorker);
+  vi.stubGlobal('navigator', { storage: { getDirectory: async () => ({}) } });
+  (globalThis as { pageLoader?: unknown }).pageLoader = { lineBack: async () => true };
+  const start = async (how: typeof behave) => {
+    made = 0;
+    behave = how;
+    const storage = new StorageManager({ indexedDB: null, localStorage: null });
+    const ready = storage.init();
+    await vi.advanceTimersByTimeAsync(9000);
+    return [made, (await ready).backend];
+  };
+  try {
+    assert.deepEqual(await start(() => {}), [1, 'memory']);
+    const forbid = () => {
+      throw new Error('denied');
+    };
+    assert.deepEqual(await start(forbid), [1, 'memory']);
+    const lose = (worker: EventTarget) => void setTimeout(() => worker.dispatchEvent(new Event('error')), 5);
+    assert.deepEqual(await start(lose), [2, 'memory'], 'its script did not arrive');
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 test('later parts: every script and language file the game loads later is asked for again', () => {
@@ -336,7 +463,12 @@ test('built page: the loader comes before the files it looks after, and lists ea
   assert.doesNotMatch(built, /<script type="module"/);
   assert.doesNotMatch(built, /modulepreload" cross/, 'a phone would download it');
   const files = { scripts: ['./assets/base-d4.js', DEP, MAIN], style: STYLE, buildId: 'b7' };
-  assert.ok(built.includes(`<script>${phoneCardScript()};${pageLoaderScript(files)}</script>`));
+  assert.ok(built.includes(`try{${phoneCardScript()};${pageLoaderScript(files)}}catch`));
+  const head: { src: string }[] = [];
+  const document = { createElement: () => ({}), head: { append: (tag: { src: string }) => head.push(tag) } };
+  const script = /<script>(.*?)<\/script>/s.exec(built)![1];
+  new Function('document', 'matchMedia', 'console', script)(document, undefined, { error() {} });
+  assert.deepEqual(head, [{ type: 'module', crossOrigin: '', src: MAIN }], 'a broken loader leaves a plain page');
   assert.match(localizeHtmlDocument(built, 'de', {}, { rootRelativeAssets: true }), /"\/assets\/index-b2\.js"\]/);
   assert.equal(handler(html, {}), html, 'the dev server serves the main script itself');
   assert.throws(() => handler('', { bundle }), /no main script/);

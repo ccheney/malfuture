@@ -18,6 +18,7 @@ import { computeSimCheckpointHash } from '../src/game/replayManager.js';
 import { reconstructFullNetSnapshot } from '../src/game/sim/netCommands.js';
 import { NetSession, SNAPSHOT_HISTORY_SIZE, SNAPSHOT_INTERVAL_MS } from '../src/net/netSync.js';
 import { encodeBinarySnapshot, decodeBinarySnapshot } from '../src/net/snapshotBinary.js';
+import { packSnapshotBytes, unpackSnapshotBytes } from '../src/net/snapshotPacking.js';
 import { snapshotFrames, SnapshotAssembler } from '../src/net/snapshotFrames.js';
 
 const { values, positionals: args } = parseArgs({
@@ -57,6 +58,7 @@ const config = { ...matchConfig(players, mapId, offline), seed };
 const samples = new Map();
 const wireHash = createHash('sha256');
 const assembler = new SnapshotAssembler();
+let lastBytes;
 const record = (key, start) => {
   const elapsed = performance.now() - start;
   if (!samples.has(key)) samples.set(key, []);
@@ -124,13 +126,15 @@ function sendSnapshot(arrivalMs) {
   let incoming;
   if (binary) {
     const bytes = encodeBinarySnapshot(packet);
-    const frames = bytes && snapshotFrames(bytes);
+    const frames = bytes && snapshotFrames(packSnapshotBytes(bytes, packet.delta ? lastBytes : undefined));
     if (!frames) throw new Error('Failed to frame snapshot');
     record('encode', wireStart);
     const decodeStart = performance.now();
     let received;
     for (const frame of frames) received = assembler.push(frame.buffer);
+    received &&= unpackSnapshotBytes(received, packet.delta ? lastBytes : undefined);
     incoming = received && decodeBinarySnapshot(received);
+    lastBytes = bytes;
     if (!incoming) throw new Error('Failed to decode snapshot');
     record('decode', decodeStart);
     for (const frame of frames) {

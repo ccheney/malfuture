@@ -281,8 +281,13 @@ test('all 5 dynamic world feature classes enforce advance warnings, per-class co
   const shedSample = shedBand.tiles[Math.floor(shedBand.tiles.length / 2)];
   assert.equal(map.walkGrid[tileIdx(shedSample.tx, shedSample.tz)], 0);
   assert.equal(engine.isTilePassableForClass(shedSample.tx, shedSample.tz, 'infantry'), false);
+  const shedTerrain = map.biomes[tileIdx(shedSample.tx, shedSample.tz)];
+  const announced = cacheInvalidations;
   engine.triggerFeatureTransition('feat-shed', 'open_passage');
   assert.equal(engine.getFeatureState('feat-shed')?.state, 'warning_latch');
+  // Only the terrain type changes here. Remembered routes depend on it, so the pathfinder must hear of it.
+  assert.notEqual(map.biomes[tileIdx(shedSample.tx, shedSample.tz)], shedTerrain);
+  assert.ok(cacheInvalidations > announced, 'a change of terrain type alone was not announced');
   assert.equal(map.walkGrid[tileIdx(shedSample.tx, shedSample.tz)], 0, 'Shed must stay closed during latch warning');
   engine.stepTicks(4); // 200 ms -> commits open_passage
   assert.equal(engine.getFeatureState('feat-shed')?.state, 'open_passage');

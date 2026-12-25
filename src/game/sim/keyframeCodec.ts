@@ -9,6 +9,7 @@
  * can stop at any value and go on in a later frame.
  */
 
+import { copyObject } from './copyObject.js';
 import type { SimKeyframe } from './serialization.js';
 
 type AnyObject = Record<string, unknown>;
@@ -18,8 +19,10 @@ export interface KeyframeBase {
   readonly keyframe: SimKeyframe;
   readonly ids: Map<unknown, number>;
   readonly list: unknown[];
+  readonly shapeIds: Map<string, number>;
+  /** An object for each prototype and list of fields, which decoding copies and fills in. */
+  readonly shapes: AnyObject[];
   readonly protoIds: Map<object | null, number>;
-  readonly protos: Array<object | null>;
 }
 
 /** Values a task handles between two chances to stop. Around half a millisecond. */
@@ -62,7 +65,14 @@ type AnyView = InstanceType<(typeof VIEWS)[number]>;
 
 /** Numbers every value of the tick-0 keyframe. A generator, so a slow machine can spread it out. */
 export function* indexKeyframeBase(keyframe: SimKeyframe): Generator<void, KeyframeBase> {
-  const base: KeyframeBase = { keyframe, ids: new Map(), list: [], protoIds: new Map(), protos: [] };
+  const base: KeyframeBase = {
+    keyframe,
+    ids: new Map(),
+    list: [],
+    shapeIds: new Map(),
+    shapes: [],
+    protoIds: new Map(),
+  };
   const stack: unknown[] = [keyframe];
   let steps = 0;
   while (stack.length > 0) {
@@ -84,6 +94,13 @@ function keep(base: KeyframeBase, v: unknown): number {
   base.ids.set(v, id);
   base.list.push(v);
   return id;
+}
+
+/** Keeps numbers and the like, so that V8 stores the fields of a copy the way the original does. */
+function withoutObjects(v: AnyObject): AnyObject {
+  const out = copyObject(v);
+  for (const k of Object.keys(out)) if (typeof out[k] === 'object') out[k] = null;
+  return out;
 }
 
 class ByteWriter {
@@ -162,8 +179,6 @@ export function* encodeKeyframe(keyframe: SimKeyframe, base: KeyframeBase): Gene
   const floats = new ByteWriter();
   const bulk = new ByteWriter();
   const strings = new Map<string, number>();
-  const shapes = new Map<string, number>();
-  const shapeList: number[][] = [];
   const earlier = new Map<unknown, number>();
   const f64 = new Float64Array(1);
   const f64Bytes = new Uint8Array(f64.buffer);
@@ -178,15 +193,12 @@ export function* encodeKeyframe(keyframe: SimKeyframe, base: KeyframeBase): Gene
   const shapeId = (v: object, keys: string[]): number => {
     const proto = Object.getPrototypeOf(v) as object | null;
     let protoId = base.protoIds.get(proto);
-    if (protoId === undefined) {
-      base.protoIds.set(proto, (protoId = base.protos.length));
-      base.protos.push(proto);
-    }
+    if (protoId === undefined) base.protoIds.set(proto, (protoId = base.protoIds.size));
     const name = `${protoId}|${keys.join('\0')}`;
-    let id = shapes.get(name);
+    let id = base.shapeIds.get(name);
     if (id === undefined) {
-      shapes.set(name, (id = shapeList.length));
-      shapeList.push([protoId, ...keys.map(stringId)]);
+      base.shapeIds.set(name, (id = base.shapes.length));
+      base.shapes.push(withoutObjects(v as AnyObject));
     }
     return id;
   };
@@ -297,7 +309,7 @@ export function* encodeKeyframe(keyframe: SimKeyframe, base: KeyframeBase): Gene
     }
   }
 
-  const names = new TextEncoder().encode(JSON.stringify({ strings: [...strings.keys()], shapes: shapeList }));
+  const names = new TextEncoder().encode(JSON.stringify([...strings.keys()]));
   const head = new Uint32Array([names.length, ops.length, floats.length, bulk.length]);
   const out = new Uint8Array(head.byteLength + names.length + ops.length + floats.length + bulk.length);
   let at = 0;
@@ -317,10 +329,7 @@ export function decodeKeyframe(bytes: Uint8Array<ArrayBuffer>, base: KeyframeBas
   let op = 16 + head[0];
   let num = op + head[1];
   let bulk = num + head[2];
-  const { strings, shapes } = JSON.parse(new TextDecoder().decode(bytes.subarray(16, op))) as {
-    strings: string[];
-    shapes: number[][];
-  };
+  const strings = JSON.parse(new TextDecoder().decode(bytes.subarray(16, op))) as string[];
   const floats = new DataView(bytes.buffer, bytes.byteOffset);
   const earlier: unknown[] = [];
   const count = (): number => {
@@ -381,10 +390,9 @@ export function decodeKeyframe(bytes: Uint8Array<ArrayBuffer>, base: KeyframeBas
         return out;
       }
       case TAG.object: {
-        const shape = shapes[count()];
-        const out = Object.create(base.protos[shape[0]]) as AnyObject;
+        const out = copyObject(base.shapes[count()]);
         earlier.push(out);
-        for (let i = 1; i < shape.length; i++) out[strings[shape[i]]] = read();
+        for (const k of Object.keys(out)) out[k] = read();
         return out;
       }
       case TAG.view: {
@@ -408,5 +416,9 @@ export function decodeKeyframe(bytes: Uint8Array<ArrayBuffer>, base: KeyframeBas
         throw new Error('Damaged replay keyframe');
     }
   };
-  return read() as SimKeyframe;
+  const keyframe = read() as SimKeyframe;
+  if (op !== 16 + head[0] + head[1] || num !== op + head[2] || bulk !== bytes.length) {
+    throw new Error('Damaged replay keyframe');
+  }
+  return keyframe;
 }

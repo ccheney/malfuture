@@ -36,6 +36,7 @@ import {
 } from '../gl.js';
 import { bindMeshEdges } from '../meshEdges.js';
 import { disposeEdgeSmoothing } from './edgeSmoothing.js';
+import { disposeSmokeVolume } from './smokeVolume.js';
 
 export function computeVertexBounds(
   verts: ArrayLike<number>,
@@ -70,6 +71,7 @@ import {
   SHADOW_MATRIX_INSTANCED_VS,
   TERRAIN_CEL_VS,
   TERRAIN_CEL_FS,
+  WORLD_RIM_FS,
   MESH_CEL_VS,
   MESH_CEL_FS,
   MESH_CEL_INSTANCED_VS,
@@ -83,6 +85,7 @@ import {
   EDGE_SMOOTHING_FS,
   RT_GI_FS,
   RT_BLUR_FS,
+  SMOKE_VOLUME_FS,
   COMPOSITE_FS,
   FX_OVERLAY_VS,
   FX_OVERLAY_FS,
@@ -120,6 +123,7 @@ export interface RendererProgramMap {
   shadowInstanced?: ProgramLike;
   shadowMatrixInstanced?: ProgramLike;
   terrainCel?: ProgramLike;
+  worldRim?: ProgramLike;
   meshCel?: ProgramLike;
   meshCelInstanced?: ProgramLike;
   propInstanced?: ProgramLike;
@@ -128,6 +132,7 @@ export interface RendererProgramMap {
   edgeSmoothing?: ProgramLike;
   rtGi?: ProgramLike;
   rtBlur?: ProgramLike;
+  smokeVolume?: ProgramLike;
   composite?: ProgramLike;
   fxOverlay?: ProgramLike;
   unitOutline?: ProgramLike;
@@ -1830,6 +1835,7 @@ export function getRendererProgramSpecs(): RendererProgramSpec[] {
     { key: 'shadowInstanced', vs: SHADOW_INSTANCED_VS, fs: SHADOW_DEPTH_FS },
     { key: 'shadowMatrixInstanced', vs: SHADOW_MATRIX_INSTANCED_VS, fs: SHADOW_DEPTH_FS },
     { key: 'terrainCel', vs: TERRAIN_CEL_VS, fs: TERRAIN_CEL_FS },
+    { key: 'worldRim', vs: TERRAIN_CEL_VS, fs: WORLD_RIM_FS },
     { key: 'meshCel', vs: MESH_CEL_VS, fs: MESH_CEL_FS },
     { key: 'meshCelInstanced', vs: MESH_CEL_INSTANCED_VS, fs: MESH_CEL_INSTANCED_FS },
     { key: 'propInstanced', vs: PROP_INSTANCED_VS, fs: PROP_INSTANCED_FS },
@@ -1837,6 +1843,7 @@ export function getRendererProgramSpecs(): RendererProgramSpec[] {
     { key: 'bloomBlur', vs: FULLSCREEN_VS, fs: BLOOM_BLUR_FS },
     { key: 'rtGi', vs: FULLSCREEN_VS, fs: RT_GI_FS },
     { key: 'rtBlur', vs: FULLSCREEN_VS, fs: RT_BLUR_FS },
+    { key: 'smokeVolume', vs: FULLSCREEN_VS, fs: SMOKE_VOLUME_FS },
     { key: 'composite', vs: FULLSCREEN_VS, fs: COMPOSITE_FS },
     { key: 'edgeSmoothing', vs: FULLSCREEN_VS, fs: EDGE_SMOOTHING_FS },
     { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS },
@@ -2372,6 +2379,7 @@ export const programsAndBuffersMethods = {
     }
     this._disposeBloomTargets?.(freeGpu);
     this._disposeRtgiTargets?.(freeGpu);
+    disposeSmokeVolume(this, freeGpu);
     disposeEdgeSmoothing(this, freeGpu);
   },
 
