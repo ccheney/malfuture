@@ -172,15 +172,27 @@ const withoutCampaign = CAMPAIGN_ENABLED
   ? true
   : { moduleSideEffects: (id: string) => (CAMPAIGN_FILE.test(id.replaceAll('\\', '/')) ? false : undefined) };
 
-/** The scenery tables as plain data, so the page does not carry the code that sculpts the scenery. */
+/**
+ * Files whose values a build works out and writes in as plain data.
+ * - The scenery tables, so the page does not carry the code that sculpts the scenery.
+ * - The graphs on the map browser's cards, so the page does not generate every map to draw them.
+ */
+const WRITTEN_OUT: Record<string, () => Promise<object>> = {
+  '/src/assets/environment/tables.ts': () => import('./src/assets/environment/tables.js'),
+  '/src/ui/presetCardGraphs.ts': async () => ({
+    presetCardGraphs: (await import('./src/ui/mapCardGraph.js')).makePresetCardGraphs(),
+  }),
+};
+
 export function writeOutTables() {
   return {
     name: 'write-out-tables',
     apply: 'build' as const,
     async load(id: string) {
-      if (!id.replaceAll('\\', '/').endsWith('/src/assets/environment/tables.ts')) return null;
-      const tables = await import('./src/assets/environment/tables.js');
-      return Object.entries(tables)
+      const path = id.replaceAll('\\', '/');
+      const file = Object.keys(WRITTEN_OUT).find((file) => path.endsWith(file));
+      if (!file) return null;
+      return Object.entries(await WRITTEN_OUT[file]())
         .map(([name, value]) => {
           const text = value instanceof Set ? `new Set(${JSON.stringify([...value])})` : JSON.stringify(value);
           return `export const ${name} = ${text};\n`;
