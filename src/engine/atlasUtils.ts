@@ -20,6 +20,13 @@ export interface DrawableWebGL2Context extends WebGL2RenderingContext {
   ) => void;
 }
 
+/** Sent to the game canvas when a late image changed an atlas outside a frame, so a held picture is drawn again. */
+export const ATLAS_CHANGED_EVENT = 'atlaschanged';
+
+export function announceAtlasChange(canvas: EventTarget | null | undefined): void {
+  if (typeof Event === 'function') canvas?.dispatchEvent?.(new Event(ATLAS_CHANGED_EVENT));
+}
+
 export function createAtlasCanvas(w: number, h: number): HTMLCanvasElement | OffscreenCanvas | null {
   if (typeof document !== 'undefined') {
     const c = document.createElement('canvas');

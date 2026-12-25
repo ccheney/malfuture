@@ -27,6 +27,7 @@
 import { resolveAssetUrl } from './assetUrl.js';
 import {
   allocateAtlasTextureStorage,
+  announceAtlasChange,
   computeScaledAtlasDimensions,
   createAtlasCanvas,
   createDrawableAtlasRoot,
@@ -1159,6 +1160,7 @@ export class CorpBillboardAtlas {
 
     uploadFallbackCanvasRects(gl, this.texture, this._fallbackCanvas, this._texWidth, this._fallbackSlots, dirty, 6);
     this.lastUploadedSlots = dirty;
+    announceAtlasChange(this.canvas);
   }
 
   private _initFallbackCanvas(): void {

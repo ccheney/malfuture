@@ -142,3 +142,30 @@ test('direct frame pacing supersedes loading stalls and ignores duplicate long f
     assert.equal(gov.getReliefState().source, 'frame-time');
   });
 });
+
+test('a held picture keeps the relief level: idle frames neither raise it nor count as recovery', () => {
+  exercise((gov, longFrame) => {
+    const play = (ms: number, frames: number) => {
+      for (let i = 0; i < frames; i++) {
+        vi.advanceTimersByTime(ms);
+        gov.recordFrameMs(ms);
+      }
+    };
+    play(40, 150);
+    assert.equal(gov.getReliefState().level, 2);
+    gov.setHeld(true);
+    play(16, 2000);
+    longFrame(300);
+    gov.recordPressureState('nominal');
+    vi.advanceTimersByTime(60_000);
+    assert.equal(gov.getReliefState().level, 2);
+    gov.setHeld(false);
+    gov.recordFrameMs(40);
+    assert.equal(gov.getReliefState().avgFrameMs, 40);
+    // Recovery starts from here: the time spent held is not calm time.
+    play(16, 300);
+    assert.equal(gov.getReliefState().level, 2);
+    play(16, 400);
+    assert.equal(gov.getReliefState().level, 1);
+  });
+});

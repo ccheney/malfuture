@@ -16,6 +16,7 @@ import {
 } from './engine/render/programsAndBuffers.js';
 import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
+import { FrameHold, wakeOnEvents } from './engine/frameHold.js';
 import { WakeLockManager } from './engine/wakeLock.js';
 import { blastCue, collectBattleActivity } from './engine/acoustics/battle.js';
 import { CombatClusters } from './engine/acoustics/clusters.js';
@@ -891,8 +892,10 @@ async function main(): Promise<void> {
     return netSession.sendCommandAwaitAck(cmd, payload);
   };
 
+  const frameHold = new FrameHold();
   let campaignSession: CampaignSessionController | null = null;
   const dispatchCommand = (cmd: string, payload: Record<string, unknown> = {}): boolean => {
+    frameHold.wake();
     if (sim?.isCinematicLocked?.()) {
       return true;
     }
@@ -1673,6 +1676,7 @@ async function main(): Promise<void> {
       ...mergeSettingsPatch(settings, patch),
       simSpeed: (patch.simSpeed ?? settings.simSpeed) === 2 ? 2 : 1,
     };
+    frameHold.wake();
     applyAccessibilitySettings();
     uiState.muted = Boolean(settings.sfxMuted);
     uiState.musicMuted = Boolean(settings.musicMuted);
@@ -6945,6 +6949,7 @@ async function main(): Promise<void> {
     getSim: () => sim as unknown as WebMcpSimLike | null,
     getLocalTeam,
     dispatchCommand: (cmd, payload, opts) => {
+      frameHold.wake();
       if (isObserving()) {
         return { ok: false, error: 'Observer mode: commands are disabled' };
       }
@@ -7197,6 +7202,7 @@ async function main(): Promise<void> {
   }
 
   let loopStarted = false;
+  wakeOnEvents(frameHold, gameCanvas, () => Boolean(dialogsRef?.isAnyModalOpen?.()));
 
   // Browser navigation guard & lifecycle auto-save hooks
   window.addEventListener('beforeunload', (e) => {
@@ -8325,6 +8331,8 @@ async function main(): Promise<void> {
   // Main Animation & Fixed-Timestep Loop
   // Frame time of the last multiplayer HUD status refresh (UI only, never read by the sim)
   let lastNetStatusRefreshAt = -1;
+  // What the minimap and overlay were last drawn for under the opaque lobby stage
+  let coveredSim: Simulation | null = null;
   ensureFrameLoop = () => {
     if (loopStarted) return;
     loopStarted = true;
@@ -9071,11 +9079,54 @@ async function main(): Promise<void> {
       }
     }
 
+    const wasFrozen = frameHold.frozen;
+    const wasDebriefSettled = frameHold.debriefSettled;
+    const drawFrame = frameHold.step({
+      now,
+      paused: uiState.paused,
+      debriefOpen: Boolean(sim?.gameOver && dialogs?.endgameDialog?.open),
+      live:
+        netSession.isOnline() ||
+        Boolean(activeSeekToken) ||
+        Boolean(campaignFilm?.showing) ||
+        (import.meta.env.DEV && devReviewActive),
+      animating: uiState.orderMarkers.length > 0 || uiState.marquee.active || Boolean(renderer?.catchingUp),
+      view: camera.viewProj,
+      state: [
+        sim,
+        sim?.tick,
+        uiState.paused,
+        uiState.mode,
+        uiState.placement.active,
+        uiState.selectedMapObject,
+        uiState.selectedIds.length,
+        ...uiState.selectedIds,
+        dialogsRef?.isAnyModalOpen?.(),
+        isObserving(),
+        povTeam,
+        renderer?.ignoreFog,
+        renderer?._shadersReady,
+        relief.level,
+        gameCanvas!.width,
+        gameCanvas!.height,
+        cachedCanvasCssW,
+        cachedCanvasCssH,
+        window.devicePixelRatio,
+      ],
+    });
+    const covered = Boolean(dialogs?.lobbyStage?.covering);
+    // The lobby is where relief recovers between matches, so it stays on the record.
+    perfGovernor.setHeld(frameHold.frozen && !covered);
+    if (frameHold.frozen !== wasFrozen) document.body.classList.toggle('is-picture-held', frameHold.frozen);
+    if (frameHold.debriefSettled !== wasDebriefSettled) {
+      document.body.classList.toggle('is-debrief-settled', frameHold.debriefSettled);
+    }
+
     const renderT0 = performance.now();
     if (sim) {
       // Observers with a fog POV render through a view of the sim; everyone else renders the sim.
       const renderSim = getRenderSim() || sim;
-      const timeSec = import.meta.env.DEV && devReviewActive ? REVIEW_FIXED_TIME_SEC : now * 0.001;
+      const timeSec = import.meta.env.DEV && devReviewActive ? REVIEW_FIXED_TIME_SEC : frameHold.timeSec(now);
       const simTick = sim.tick ?? -1;
       const tickChanged = simTick !== lastFrameSimTick;
       if (tickChanged) {
@@ -9161,9 +9212,9 @@ async function main(): Promise<void> {
       ) {
         refreshSectorNewsTicker(sim, timeSec);
       }
-      if (renderer && (simTick !== lastSignageExtractTick || timeSec - lastSignageExtractSec >= 0.1)) {
+      if (drawFrame && renderer && (simTick !== lastSignageExtractTick || now * 0.001 - lastSignageExtractSec >= 0.1)) {
         lastSignageExtractTick = simTick;
-        lastSignageExtractSec = timeSec;
+        lastSignageExtractSec = now * 0.001;
         const signageState = extractSignageStateFromSim(
           renderSim,
           renderer._envUniforms,
@@ -9188,7 +9239,10 @@ async function main(): Promise<void> {
       }
       // While seeking or showing the story, both the battlefield and its
       // minimap are hidden. Only the active view owns the WebGL canvas.
-      if (!activeSeekToken && !campaignFilm?.render()) {
+      // Drawn once for each new match, so the minimap is ready when the stage lifts.
+      const drawMaps = drawFrame && (!covered || coveredSim !== sim);
+      coveredSim = covered ? sim : null;
+      if (drawFrame && !activeSeekToken && !campaignFilm?.render()) {
         // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
         if (!dialogs?.lobbyStage?.covering) {
           renderer?.render(
@@ -9199,12 +9253,14 @@ async function main(): Promise<void> {
             alpha
           );
         }
-        minimap.render(
-          renderSim as unknown as MinimapSimLike,
-          camera as unknown as MinimapCameraLike,
-          sim.time ?? timeSec,
-          minimapViewOptions(isObserving(), povTeam, Boolean(renderer?.ignoreFog))
-        );
+        if (drawMaps) {
+          minimap.render(
+            renderSim as unknown as MinimapSimLike,
+            camera as unknown as MinimapCameraLike,
+            sim.time ?? timeSec,
+            minimapViewOptions(isObserving(), povTeam, Boolean(renderer?.ignoreFog))
+          );
+        }
       }
       uiState.observerPovTeam = isObserving() ? povTeam : null;
       (uiState as Record<string, unknown>).ignoreFog = Boolean(renderer?.ignoreFog);
@@ -9218,7 +9274,7 @@ async function main(): Promise<void> {
       (metrics as Record<string, unknown>).audioTelemetry = uiState.showDebug
         ? (audio.getAudioTelemetry?.() ?? null)
         : null;
-      hud.update(renderSim as unknown as HudSimLike, uiState, metrics, getHudMusicState());
+      if (drawFrame) hud.update(renderSim as unknown as HudSimLike, uiState, metrics, getHudMusicState());
       legendHud.sync(
         sim,
         getLocalTeam(),
@@ -9245,16 +9301,19 @@ async function main(): Promise<void> {
       } else if (lastObserverHudSig) {
         lastObserverHudSig = '';
       }
-      hud.renderOverlay(
-        renderSim as unknown as HudSimLike,
-        camera,
-        uiState,
-        timeSec,
-        cachedCanvasCssW,
-        cachedCanvasCssH
-      );
+      if (drawMaps) {
+        hud.renderOverlay(
+          renderSim as unknown as HudSimLike,
+          camera,
+          uiState,
+          timeSec,
+          cachedCanvasCssW,
+          cachedCanvasCssH,
+          now * 0.001
+        );
+      }
     }
-    metrics.renderMs = performance.now() - renderT0;
+    if (drawFrame) metrics.renderMs = performance.now() - renderT0;
   }
 
   // Stage 4: Initialize background match & city glow map

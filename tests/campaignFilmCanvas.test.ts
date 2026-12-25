@@ -36,7 +36,9 @@ it('warms the cast during gameplay, borrows the canvas for the film and restores
     expect(host.render()).toBe(false);
     expect(canvas.parentNode).toBe(field);
     const track = sceneTrack('ironbloom-01');
+    expect(host.showing).toBe(false);
     player.show(track, 0, 'ironbloom');
+    expect(host.showing).toBe(true);
     expect(host.render()).toBe(true);
     expect(canvas.parentNode).toBe(player.layer);
     expect(player.layer.querySelector('img')).toBeNull();
@@ -45,6 +47,7 @@ it('warms the cast during gameplay, borrows the canvas for the film and restores
     player.clear();
     await host.warm();
     expect(start).not.toHaveBeenCalled();
+    expect(host.showing).toBe(false);
     expect(host.render()).toBe(false);
     expect(log.release).toHaveBeenCalledOnce();
     expect(canvas.parentNode).toBe(field);
