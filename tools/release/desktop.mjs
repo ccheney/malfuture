@@ -14,6 +14,11 @@ export const platforms = {
   'linux-x64': ['linux-x86_64', '.AppImage', '.deb', '.rpm'],
 };
 
+// Made after the packages, from the release before. A release is complete without them.
+export const smallUpdates = Object.keys(platforms)
+  .filter((platform) => platform.startsWith('macos-'))
+  .map((platform) => 'MALFUTURE-' + platform + '.small-update');
+
 export function schedule() {
   const targets = Object.keys(platforms).map((platform) => ({ platform }));
   return {
@@ -84,10 +89,11 @@ function expectedPackages() {
 function checksums(files) {
   const sums = new Map();
   const expected = expectedPackages();
+  const optional = new Set(smallUpdates);
   for (const file of files.filter((f) => f.endsWith('.sha256'))) {
     for (const line of read(file).trim().split(/\r?\n/)) {
       const match = /^([0-9a-f]{64}) [ *](\S+)$/.exec(line);
-      if (!match || !expected.delete(match[2])) throw new Error('Bad or duplicate checksum in ' + file);
+      if (!match || !(expected.delete(match[2]) || optional.delete(match[2]))) throw new Error('Bad or duplicate checksum in ' + file);
       sums.set(match[2], match[1]);
     }
   }
@@ -111,10 +117,23 @@ export function verifyAssets(sums, assets, allowIndex = false) {
   if (missing.size) throw new Error('Missing draft assets: ' + [...missing].join(', '));
 }
 
-export function assemble(staged, output, tag, repository, assets) {
+/** Leave out small updates that an earlier attempt left in the draft or that did not arrive whole. */
+export function keepGoodSmallUpdates(sums, assets, discard) {
+  const uploaded = assets.filter((asset) => smallUpdates.includes(asset.name));
+  const bad = uploaded.filter(
+    (asset) => asset.state !== 'uploaded' || asset.digest !== 'sha256:' + sums.get(asset.name)
+  );
+  for (const asset of bad) discard(asset);
+  for (const name of smallUpdates) {
+    if (!uploaded.some((asset) => asset.name === name && !bad.includes(asset))) sums.delete(name);
+  }
+  return assets.filter((asset) => !bad.includes(asset));
+}
+
+export function assemble(staged, output, tag, repository, assets, discard) {
   const files = readdirSync(staged, { recursive: true }).map((f) => join(staged, f));
   const sums = checksums(files);
-  verifyAssets(sums, assets, true);
+  verifyAssets(sums, keepGoodSmallUpdates(sums, assets, discard), true);
   const updates = new Map();
   for (const path of files.filter((f) => f.endsWith('.meta.json'))) {
     const meta = JSON.parse(read(path));
@@ -184,7 +203,11 @@ function publish() {
   };
   verifyDraft();
   const dir = 'release-index';
-  const sums = assemble('receipts', dir, tag, repo, assets());
+  const discard = (asset) => {
+    console.log('Publishing without ' + asset.name);
+    api('releases/assets/' + asset.id, '-X', 'DELETE');
+  };
+  const sums = assemble('receipts', dir, tag, repo, assets(), discard);
   gh('release', 'upload', tag, '--repo', repo, '--clobber', ...readdirSync(dir).map((f) => join(dir, f)));
   verifyDraft();
   verifyAssets(sums, assets());

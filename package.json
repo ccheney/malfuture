@@ -16,7 +16,7 @@
     "format:check": "vp fmt --check",
     "test": "vp test --reporter=agent",
     "verify:sim": "vp test --reporter=agent",
-    "verify:release": "node --test tools/release/desktop.test.mjs",
+    "verify:release": "node --test tools/release/desktop.test.mjs tools/release/small-update.test.mjs",
     "verify:shaders": "bun tools/verify-shaders.mjs",
     "verify:build": "vp build",
     "cpd": "jscpd --summary",

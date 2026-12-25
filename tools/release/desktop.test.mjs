@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
 import { signedBundle, verifyBundleSignature } from './signed-bundle.mjs';
-import { assemble, locales, releaseTag, schedule, verifyAssets } from './desktop.mjs';
+import { assemble, locales, releaseTag, schedule, smallUpdates, verifyAssets } from './desktop.mjs';
 
 test('each installer is assigned to one worker, with distinct artifact names', () => {
   const { native, mac } = schedule();
@@ -102,6 +102,29 @@ test('full receipt assembly checks every installer, signature, updater URL and d
   for (const patch of [{ size: 0 }, { state: 'starter' }, { digest: 'sha256:bad' }]) {
     assert.throws(() => verifyAssets(sums, [{ ...all[0], ...patch }, ...all.slice(1)]), /corrupt/);
   }
+
+  // Small updates are optional: good ones are published, others are taken out of the draft.
+  const [arm, intel] = smallUpdates;
+  const small = (name, digest = sha(name), state = 'uploaded') => ({ name, state, size: 9, digest: 'sha256:' + digest });
+  const withSmall = (receipts, uploads) => {
+    writeFileSync(receipt, [...data, ...receipts.map((name) => sha(name) + '  ' + name)].join('\n'));
+    const discarded = [];
+    const discard = (asset) => discarded.push(asset.name);
+    const published = assemble(dir, output, 'v1.3.0', 'example/game', [...assets, ...uploads], discard);
+    assert.deepEqual(manifest().platforms, before);
+    return [smallUpdates.filter((name) => published.has(name)), discarded];
+  };
+  const before = manifest().platforms;
+  assert.deepEqual(withSmall([arm, intel], [small(arm), small(intel)]), [[arm, intel], []]);
+  assert.deepEqual(withSmall([arm], [small(arm)]), [[arm], []]);
+  assert.deepEqual(withSmall([arm, intel], [small(arm)]), [[arm], []]);
+  assert.deepEqual(withSmall([], [small(arm)]), [[], [arm]]);
+  assert.deepEqual(withSmall([arm, intel], [small(arm, 'bad'), small(intel)]), [[intel], [arm]]);
+  assert.deepEqual(withSmall([arm], [small(arm, sha(arm), 'starter')]), [[], [arm]]);
+  assert.throws(() => withSmall(['MALFUTURE-linux-x64.small-update'], []), /Bad or duplicate/);
+  assert.throws(() => withSmall([arm, arm], []), /Bad or duplicate/);
+  writeFileSync(receipt, data.join('\n'));
+
   const damaged = join(dir, 'windows-x64.meta.json');
   const row = JSON.parse(readFileSync(damaged, 'utf8'));
   writeFileSync(damaged, JSON.stringify({ ...row, signature: 'wrong' }));
