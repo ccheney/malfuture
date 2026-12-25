@@ -3143,6 +3143,7 @@ export class DialogsController {
           e.stopPropagation();
         }
       });
+      document.addEventListener('visibilitychange', () => this._syncOpenLobbiesPolling());
       skirmishDialog.addEventListener('close', () => {
         if (this._shouldIgnoreSuppressedClose(skirmishDialog)) return;
         this._stopOpenLobbiesPolling();
@@ -4358,6 +4359,7 @@ export class DialogsController {
 
   _syncOpenLobbiesPolling(): void {
     const shouldPoll = Boolean(
+      !document.hidden &&
       this.skirmishDialog?.open &&
       this._lobbyMode === 'multiplayer' &&
       (this.mpState.role || 'offline') === 'offline' &&

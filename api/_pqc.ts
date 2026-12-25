@@ -671,18 +671,6 @@ export function validateDsaPublicKey(
   });
 }
 
-export function validateKemPublicKey(
-  publicKeyB64: unknown,
-  algRaw: unknown
-): { alg: PqcKemAlgorithm; publicKey: string } {
-  return validateSpkiPublicKey(publicKeyB64, algRaw, {
-    defaultAlg: DEFAULT_PQC_KEM_ALGORITHM,
-    isValidAlg: isPqcKemAlgorithm,
-    algFamily: 'ML-KEM',
-    fieldName: 'hostKemPublicKey',
-  });
-}
-
 export function buildHostAuthMessage(action: string, roomCode: string, timestamp: number, nonce: string): Buffer {
   return Buffer.from(`malfuture-host-auth-v1:${action}:${roomCode}:${timestamp}:${nonce}`, 'utf8');
 }
