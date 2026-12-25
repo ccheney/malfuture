@@ -10,7 +10,6 @@ import {
   FACILITY_TIERS,
   RECOIL_DECAY,
   UNITS,
-  normalizeGauntletConfig,
 } from '../config.js';
 import { coreDelayAllowed, executeCoreDelay } from '../coreDelay.js';
 import { canDecommissionLeviathan } from './commandCore.js';
@@ -411,7 +410,13 @@ interface NetVersionedSubsystem {
 
 const subsystemPackVersionMap = new WeakMap<object, { sys: NetVersionedSubsystem; ver: number }>();
 
-function packVersionedSubsystem(sys: NetVersionedSubsystem | null | undefined): Record<string, unknown> | null {
+function packVersionedSubsystem(
+  sys: NetVersionedSubsystem | null | undefined,
+  previous?: Record<string, unknown> | null
+): Record<string, unknown> | null {
+  const tag = previous ? subsystemPackVersionMap.get(previous) : undefined;
+  if (previous && tag && tag.sys === sys && typeof sys?._netVer === 'number' && tag.ver === sys._netVer)
+    return previous;
   const packed = sys?.packNet?.() || null;
   if (packed && typeof packed === 'object' && sys && typeof sys._netVer === 'number') {
     subsystemPackVersionMap.set(packed, { sys, ver: sys._netVer });
@@ -746,6 +751,127 @@ function trimBuildingOptionalTail(row: unknown[]): void {
   if (row.length === baseLen + 1 && row[baseLen] == null) {
     row.pop();
   }
+}
+
+function isFullSnapshotOf(
+  snap: NetSnapshot | null | undefined,
+  mapgenVersion: number | undefined
+): snap is NetSnapshot {
+  return Boolean(
+    snap && typeof snap === 'object' && !(snap as NetDeltaSnapshot).delta && snap.mapgenVersion === mapgenVersion
+  );
+}
+
+// Fields a delta carries whole, only when they differ from the baseline.
+const WHOLE_FIELDS = [
+  'orbitalSats',
+  'orbitalSat',
+  'structuralBreakups',
+  'reconZones',
+  'visionReveals',
+  'dayNight',
+  'weather',
+  'mutators',
+  'siegeConfig',
+  'monolithSiegeConfig',
+  'nomadicConfig',
+  'superweaponConfig',
+  'gauntletConfig',
+  'monolithSiege',
+  'nomadic',
+  'doomsday',
+  'tacticalGauntlet',
+  'legends',
+  'relics',
+  'caches',
+  'worldMechanics',
+  'disasters',
+  'sleepers',
+  'hazards',
+  'strategy',
+  'waveSurvival',
+  'slagPools',
+  'photonicLinks',
+  'scrapCrates',
+  'craterMines',
+  'campaign',
+] as const;
+/** Fields an older baseline may lack, meaning an empty list. */
+const LIST_FIELDS: ReadonlySet<string> = new Set([
+  'visionReveals',
+  'slagPools',
+  'photonicLinks',
+  'scrapCrates',
+  'craterMines',
+]);
+const NO_ROWS: readonly unknown[] = [];
+
+/** Delta that turns the full snapshot `baseline` into the full snapshot `full` (`reconstructFullNetSnapshot`). */
+export function diffNetSnapshot(full: NetSnapshot, baseline: NetSnapshot): NetSnapshot {
+  const f = full as NetSnapshot & NetFactionSnapshotFields & NetCampaignSnapshotFields;
+  const unitDiff = diffEntityRows(full.units, baseline.units);
+  const bldDiff = diffEntityRows(full.buildings, baseline.buildings);
+  const swarmDiff = diffEntityRows(full.activeSwarms ?? [], baseline.activeSwarms);
+  const rdDiff = diffEntityRows(full.repairDrones ?? [], baseline.repairDrones);
+  const urdDiff = diffEntityRows(full.unitRepairDrones ?? [], baseline.unitRepairDrones);
+  const salvageDiff = diffEntityRows(full.salvageNodes ?? [], baseline.salvageNodes);
+  const scrapDiff = diffEntityRows(full.scrapFields ?? [], baseline.scrapFields);
+
+  const deltaSnap: NetDeltaSnapshot = {
+    mapgenVersion: full.mapgenVersion,
+    delta: true,
+    baseNetSeq: baseline.netSeq ?? 0,
+    eventSeq: full.eventSeq,
+    tick: full.tick,
+    time: full.time,
+    winner: full.winner,
+    winningTeam: full.winningTeam,
+    winningAlliance: full.winningAlliance,
+    gameOver: full.gameOver,
+    teams: diffTeams(full.teams, baseline.teams),
+    units: unitDiff.entries,
+    buildings: bldDiff.entries,
+    activeSwarms: swarmDiff.entries,
+    repairDrones: rdDiff.entries,
+    unitRepairDrones: urdDiff.entries,
+    salvageNodes: salvageDiff.entries,
+    scrapFields: scrapDiff.entries,
+    events: full.events,
+  };
+
+  if (unitDiff.removed.length > 0) deltaSnap.removedUnits = unitDiff.removed;
+  if (bldDiff.removed.length > 0) deltaSnap.removedBuildings = bldDiff.removed;
+  if (swarmDiff.removed.length > 0) deltaSnap.removedSwarms = swarmDiff.removed;
+  if (rdDiff.removed.length > 0) deltaSnap.removedRepairDrones = rdDiff.removed;
+  if (urdDiff.removed.length > 0) deltaSnap.removedUnitRepairDrones = urdDiff.removed;
+  if (scrapDiff.removed.length > 0) deltaSnap.removedScrapFields = scrapDiff.removed;
+  if (salvageDiff.removed.length > 0) deltaSnap.removedSalvageNodes = salvageDiff.removed;
+
+  const { crystals } = full;
+  const baseCrystals = baseline.crystals;
+  if (crystals && (!baseCrystals || !Array.isArray(baseCrystals.tiles))) {
+    deltaSnap.crystals = crystals;
+  } else if (crystals && baseCrystals) {
+    const sameReserves = deepEqualJson(crystals.seepReserves, baseCrystals.seepReserves);
+    if (crystals.version !== baseCrystals.version || !sameReserves) {
+      const crystalDiff = diffEntityRows(crystals.tiles, baseCrystals.tiles);
+      const cDelta: NetCrystalDelta = { version: crystals.version, tiles: crystalDiff.entries };
+      if (crystalDiff.removed.length > 0) cDelta.removedTiles = crystalDiff.removed;
+      if (!sameReserves) cDelta.seepReserves = crystals.seepReserves;
+      deltaSnap.crystals = cDelta;
+    }
+  }
+
+  const base = baseline as unknown as Record<string, unknown>;
+  const out = deltaSnap as unknown as Record<string, unknown>;
+  for (let i = 0; i < WHOLE_FIELDS.length; i++) {
+    const key = WHOLE_FIELDS[i];
+    const value = f[key] ?? null;
+    if (!deepEqualJson(value, base[key] ?? (LIST_FIELDS.has(key) ? NO_ROWS : null))) out[key] = value;
+  }
+  if (full.gameMode !== (baseline.gameMode || 'skirmish')) deltaSnap.gameMode = full.gameMode;
+  if (full.victoryReason !== baseline.victoryReason) deltaSnap.victoryReason = full.victoryReason;
+  return deltaSnap as unknown as NetSnapshot;
 }
 
 /**
@@ -1900,7 +2026,16 @@ export const netCommandsMethods = {
     }
   },
 
-  packNetSnapshot(this: Simulation, lastEventSeq: number | boolean = 0, baseline?: NetSnapshot | null): NetSnapshot {
+  /**
+   * Pack the state for guests: a delta when `baseline` is a full snapshot of this map, else a full snapshot.
+   * `previous` is an earlier full snapshot whose unchanged parts may be reused instead of packed again.
+   */
+  packNetSnapshot(
+    this: Simulation,
+    lastEventSeq: number | boolean = 0,
+    baseline?: NetSnapshot | null,
+    previous: NetSnapshot | null | undefined = baseline
+  ): NetSnapshot {
     const minEventSeq = typeof lastEventSeq === 'number' && Number.isFinite(lastEventSeq) ? lastEventSeq : 0;
     const teams = this.teams.map((t, idx) => ({
       id: t.id,
@@ -2278,232 +2413,66 @@ export const netCommandsMethods = {
 
     const mapgenVersion = this.map?.mapgenVersion ?? MAPGEN_VERSION;
     const campaign = captureSimCampaignState(this as unknown as CampaignCheckpointSimLike, { includeLogs: false });
-    const validBaseline =
-      baseline &&
-      typeof baseline === 'object' &&
-      !(baseline as NetDeltaSnapshot).delta &&
-      baseline.mapgenVersion === mapgenVersion;
-    const crystals = this.crystalSim?.packNet?.(validBaseline ? baseline.crystals?.tiles : undefined) || null;
+    const reuse = isFullSnapshotOf(previous, mapgenVersion) ? previous : null;
+    const crystals = this.crystalSim?.packNet?.(reuse?.crystals?.tiles) || null;
 
-    if (!validBaseline) {
-      const fullSnap: NetSnapshot & NetFactionSnapshotFields & NetCampaignSnapshotFields = {
-        mapgenVersion,
-        eventSeq: this._netEventSeq,
-        tick: this.tick,
-        time: r2(this.time),
-        startingCredits: this.startingCredits,
-        winner: this.winner,
-        winningTeam: this.winningTeam ?? null,
-        winningAlliance: this.winningAlliance ?? null,
-        gameOver: Boolean(this.gameOver),
-        teams,
-        units,
-        buildings,
-        activeSwarms,
-        repairDrones,
-        unitRepairDrones,
-        salvageNodes,
-        scrapFields,
-        crystals,
-        orbitalSats,
-        orbitalSat,
-        structuralBreakups,
-        reconZones,
-        visionReveals,
-        dayNight: this.dayNight
-          ? {
-              enabled: this.dayNight.enabled,
-              timeOfDay: r2(this.dayNight.timeOfDay),
-              cycleDurationSec: this.dayNight.cycleDurationSec,
-              forceNight: Boolean(this.dayNight.forceNight),
-            }
-          : null,
-        weather: this.weather ? { ...this.weather } : null,
-        ...packModeConfigFields(this),
-        monolithSiege: packVersionedSubsystem(this.monolithSiege as NetVersionedSubsystem),
-        nomadic: packVersionedSubsystem(this.nomadic as NetVersionedSubsystem),
-        doomsday: packVersionedSubsystem(this.doomsday as NetVersionedSubsystem),
-        tacticalGauntlet: packVersionedSubsystem(this.tacticalGauntlet as NetVersionedSubsystem),
-        legends: this.legends.serialize(),
-        relics: packVersionedSubsystem(this.relics as NetVersionedSubsystem),
-        caches: packVersionedSubsystem(this.caches as NetVersionedSubsystem),
-        worldMechanics: packVersionedSubsystem(this.worldMechanics as NetVersionedSubsystem),
-        disasters: packVersionedSubsystem(this.disasters as NetVersionedSubsystem),
-        sleepers: packVersionedSubsystem(this.sleepers as NetVersionedSubsystem),
-        hazards: packVersionedSubsystem(this.hazards as NetVersionedSubsystem),
-        strategy: packVersionedSubsystem(this.strategy as NetVersionedSubsystem),
-        waveSurvival: this.waveSurvival ? packVersionedSubsystem(this.waveSurvival as NetVersionedSubsystem) : null,
-        slagPools,
-        photonicLinks,
-        scrapCrates,
-        craterMines,
-        ...(campaign ? { campaign } : {}),
-        events,
-      };
-      return fullSnap;
-    }
-
-    const dayNightSnap = this.dayNight
-      ? {
-          enabled: this.dayNight.enabled,
-          timeOfDay: r2(this.dayNight.timeOfDay),
-          cycleDurationSec: this.dayNight.cycleDurationSec,
-          forceNight: Boolean(this.dayNight.forceNight),
-        }
-      : null;
-    const weatherSnap = this.weather ? { ...this.weather } : null;
-    const mutatorsSnap = this.mutators ? { ...this.mutators } : null;
-    const gameModeSnap = this.gameMode || 'skirmish';
-    const siegeConfigSnap = this.siegeConfig ? { ...this.siegeConfig } : null;
-    const monolithSiegeConfigSnap = this.monolithSiegeConfig ? { ...this.monolithSiegeConfig } : null;
-    const nomadicConfigSnap = this.nomadicConfig ? { ...this.nomadicConfig } : null;
-    const superweaponConfigSnap = this.superweaponConfig ? { ...this.superweaponConfig } : null;
-    const gauntletConfigSnap = this.gauntletConfig ? normalizeGauntletConfig(this.gauntletConfig) : null;
-    const victoryReasonSnap = this.victoryReason || null;
-
-    const unitDiff = diffEntityRows(units, baseline.units);
-    const bldDiff = diffEntityRows(buildings, baseline.buildings);
-    const swarmDiff = diffEntityRows(activeSwarms, baseline.activeSwarms);
-    const rdDiff = diffEntityRows(repairDrones, baseline.repairDrones);
-    const urdDiff = diffEntityRows(unitRepairDrones, baseline.unitRepairDrones);
-    const salvageDiff = diffEntityRows(salvageNodes, baseline.salvageNodes);
-    const scrapDiff = diffEntityRows(scrapFields, baseline.scrapFields);
-
-    const deltaSnap: NetDeltaSnapshot = {
+    const fullSnap: NetSnapshot & NetFactionSnapshotFields & NetCampaignSnapshotFields = {
       mapgenVersion,
-      delta: true,
-      baseNetSeq: baseline.netSeq ?? 0,
       eventSeq: this._netEventSeq,
       tick: this.tick,
       time: r2(this.time),
+      startingCredits: this.startingCredits,
       winner: this.winner,
       winningTeam: this.winningTeam ?? null,
       winningAlliance: this.winningAlliance ?? null,
       gameOver: Boolean(this.gameOver),
-      teams: diffTeams(teams, baseline.teams),
-      units: unitDiff.entries,
-      buildings: bldDiff.entries,
-      activeSwarms: swarmDiff.entries,
-      repairDrones: rdDiff.entries,
-      unitRepairDrones: urdDiff.entries,
-      salvageNodes: salvageDiff.entries,
-      scrapFields: scrapDiff.entries,
+      teams,
+      units,
+      buildings,
+      activeSwarms,
+      repairDrones,
+      unitRepairDrones,
+      salvageNodes,
+      scrapFields,
+      crystals,
+      orbitalSats,
+      orbitalSat,
+      structuralBreakups,
+      reconZones,
+      visionReveals,
+      dayNight: this.dayNight
+        ? {
+            enabled: this.dayNight.enabled,
+            timeOfDay: r2(this.dayNight.timeOfDay),
+            cycleDurationSec: this.dayNight.cycleDurationSec,
+            forceNight: Boolean(this.dayNight.forceNight),
+          }
+        : null,
+      weather: this.weather ? { ...this.weather } : null,
+      ...packModeConfigFields(this),
+      monolithSiege: packVersionedSubsystem(this.monolithSiege as NetVersionedSubsystem, reuse?.monolithSiege),
+      nomadic: packVersionedSubsystem(this.nomadic as NetVersionedSubsystem, reuse?.nomadic),
+      doomsday: packVersionedSubsystem(this.doomsday as NetVersionedSubsystem, reuse?.doomsday),
+      tacticalGauntlet: packVersionedSubsystem(this.tacticalGauntlet as NetVersionedSubsystem, reuse?.tacticalGauntlet),
+      legends: this.legends.serialize(),
+      relics: packVersionedSubsystem(this.relics as NetVersionedSubsystem, reuse?.relics),
+      caches: packVersionedSubsystem(this.caches as NetVersionedSubsystem, reuse?.caches),
+      worldMechanics: packVersionedSubsystem(this.worldMechanics as NetVersionedSubsystem, reuse?.worldMechanics),
+      disasters: packVersionedSubsystem(this.disasters as NetVersionedSubsystem, reuse?.disasters),
+      sleepers: packVersionedSubsystem(this.sleepers as NetVersionedSubsystem, reuse?.sleepers),
+      hazards: packVersionedSubsystem(this.hazards as NetVersionedSubsystem, reuse?.hazards),
+      strategy: packVersionedSubsystem(this.strategy as NetVersionedSubsystem, reuse?.strategy),
+      waveSurvival: this.waveSurvival
+        ? packVersionedSubsystem(this.waveSurvival as NetVersionedSubsystem, reuse?.waveSurvival)
+        : null,
+      slagPools,
+      photonicLinks,
+      scrapCrates,
+      craterMines,
+      ...(campaign ? { campaign } : {}),
       events,
     };
-
-    if (unitDiff.removed.length > 0) deltaSnap.removedUnits = unitDiff.removed;
-    if (bldDiff.removed.length > 0) deltaSnap.removedBuildings = bldDiff.removed;
-    if (swarmDiff.removed.length > 0) deltaSnap.removedSwarms = swarmDiff.removed;
-    if (rdDiff.removed.length > 0) deltaSnap.removedRepairDrones = rdDiff.removed;
-    if (urdDiff.removed.length > 0) deltaSnap.removedUnitRepairDrones = urdDiff.removed;
-    if (scrapDiff.removed.length > 0) deltaSnap.removedScrapFields = scrapDiff.removed;
-    if (salvageDiff.removed.length > 0) deltaSnap.removedSalvageNodes = salvageDiff.removed;
-
-    if (crystals && (!baseline.crystals || !Array.isArray(baseline.crystals.tiles))) {
-      deltaSnap.crystals = crystals;
-    } else if (
-      crystals &&
-      baseline.crystals &&
-      (crystals.version !== baseline.crystals.version ||
-        !deepEqualJson(crystals.seepReserves, baseline.crystals.seepReserves))
-    ) {
-      const crystalDiff = diffEntityRows(crystals.tiles, baseline.crystals.tiles);
-      const cDelta: NetCrystalDelta = {
-        version: crystals.version,
-        tiles: crystalDiff.entries,
-      };
-      if (crystalDiff.removed.length > 0) cDelta.removedTiles = crystalDiff.removed;
-      if (!deepEqualJson(crystals.seepReserves, baseline.crystals.seepReserves)) {
-        cDelta.seepReserves = crystals.seepReserves;
-      }
-      deltaSnap.crystals = cDelta;
-    }
-
-    if (!deepEqualJson(orbitalSats, baseline.orbitalSats)) deltaSnap.orbitalSats = orbitalSats;
-    if (!deepEqualJson(orbitalSat, baseline.orbitalSat)) deltaSnap.orbitalSat = orbitalSat;
-    if (!deepEqualJson(structuralBreakups, baseline.structuralBreakups))
-      deltaSnap.structuralBreakups = structuralBreakups;
-    if (!deepEqualJson(reconZones, baseline.reconZones)) deltaSnap.reconZones = reconZones;
-    if (!deepEqualJson(visionReveals, baseline.visionReveals ?? [])) deltaSnap.visionReveals = visionReveals;
-    if (!deepEqualJson(dayNightSnap, baseline.dayNight)) deltaSnap.dayNight = dayNightSnap;
-    if (!deepEqualJson(weatherSnap, baseline.weather)) deltaSnap.weather = weatherSnap;
-    if (!deepEqualJson(mutatorsSnap, baseline.mutators)) deltaSnap.mutators = mutatorsSnap;
-    if (gameModeSnap !== (baseline.gameMode || 'skirmish')) deltaSnap.gameMode = gameModeSnap;
-    if (!deepEqualJson(siegeConfigSnap, baseline.siegeConfig ?? null)) deltaSnap.siegeConfig = siegeConfigSnap;
-    if (!deepEqualJson(monolithSiegeConfigSnap, baseline.monolithSiegeConfig ?? null)) {
-      deltaSnap.monolithSiegeConfig = monolithSiegeConfigSnap;
-    }
-    if (!deepEqualJson(nomadicConfigSnap, baseline.nomadicConfig ?? null)) {
-      deltaSnap.nomadicConfig = nomadicConfigSnap;
-    }
-    if (!deepEqualJson(superweaponConfigSnap, baseline.superweaponConfig ?? null)) {
-      deltaSnap.superweaponConfig = superweaponConfigSnap;
-    }
-    if (!deepEqualJson(gauntletConfigSnap, baseline.gauntletConfig ?? null)) {
-      deltaSnap.gauntletConfig = gauntletConfigSnap;
-    }
-    if (victoryReasonSnap !== baseline.victoryReason) deltaSnap.victoryReason = victoryReasonSnap;
-
-    const diffVersionedSubsystem = (
-      sys: NetVersionedSubsystem | null | undefined,
-      baseVal: Record<string, unknown> | null | undefined
-    ): Record<string, unknown> | null | undefined => {
-      const tag = baseVal && typeof baseVal === 'object' ? subsystemPackVersionMap.get(baseVal) : undefined;
-      if (tag && tag.sys === sys && typeof sys?._netVer === 'number' && tag.ver === sys._netVer) {
-        return undefined;
-      }
-      const curVal = packVersionedSubsystem(sys);
-      if (!deepEqualJson(curVal, baseVal)) return curVal;
-      return undefined;
-    };
-
-    if (this.legends.active || baseline.legends) deltaSnap.legends = this.legends.serialize();
-    const relicsDelta = diffVersionedSubsystem(this.relics as NetVersionedSubsystem, baseline.relics);
-    if (relicsDelta !== undefined) deltaSnap.relics = relicsDelta;
-    const cachesDelta = diffVersionedSubsystem(this.caches as NetVersionedSubsystem, baseline.caches);
-    if (cachesDelta !== undefined) deltaSnap.caches = cachesDelta;
-    const worldMechDelta = diffVersionedSubsystem(
-      this.worldMechanics as NetVersionedSubsystem,
-      baseline.worldMechanics
-    );
-    if (worldMechDelta !== undefined) deltaSnap.worldMechanics = worldMechDelta;
-    const disastersDelta = diffVersionedSubsystem(this.disasters as NetVersionedSubsystem, baseline.disasters);
-    if (disastersDelta !== undefined) deltaSnap.disasters = disastersDelta;
-    const sleepersDelta = diffVersionedSubsystem(this.sleepers as NetVersionedSubsystem, baseline.sleepers);
-    if (sleepersDelta !== undefined) deltaSnap.sleepers = sleepersDelta;
-    const hazardsDelta = diffVersionedSubsystem(this.hazards as NetVersionedSubsystem, baseline.hazards);
-    if (hazardsDelta !== undefined) deltaSnap.hazards = hazardsDelta;
-    const strategyDelta = diffVersionedSubsystem(this.strategy as NetVersionedSubsystem, baseline.strategy);
-    if (strategyDelta !== undefined) deltaSnap.strategy = strategyDelta;
-    const monolithSiegeDelta = diffVersionedSubsystem(
-      this.monolithSiege as NetVersionedSubsystem,
-      baseline.monolithSiege
-    );
-    if (monolithSiegeDelta !== undefined) deltaSnap.monolithSiege = monolithSiegeDelta;
-    if (this.waveSurvival) {
-      const waveDelta = diffVersionedSubsystem(this.waveSurvival as NetVersionedSubsystem, baseline.waveSurvival);
-      if (waveDelta !== undefined) deltaSnap.waveSurvival = waveDelta;
-    } else if (baseline.waveSurvival) {
-      deltaSnap.waveSurvival = null;
-    }
-    const nomadicDelta = diffVersionedSubsystem(this.nomadic as NetVersionedSubsystem, baseline.nomadic);
-    if (nomadicDelta !== undefined) deltaSnap.nomadic = nomadicDelta;
-    const doomsdayDelta = diffVersionedSubsystem(this.doomsday as NetVersionedSubsystem, baseline.doomsday);
-    if (doomsdayDelta !== undefined) deltaSnap.doomsday = doomsdayDelta;
-    const gauntletDelta = diffVersionedSubsystem(
-      this.tacticalGauntlet as NetVersionedSubsystem,
-      baseline.tacticalGauntlet
-    );
-    if (gauntletDelta !== undefined) deltaSnap.tacticalGauntlet = gauntletDelta;
-
-    const baseExt = baseline as NetSnapshot & NetFactionSnapshotFields & NetCampaignSnapshotFields;
-    if (!deepEqualJson(slagPools, baseExt.slagPools ?? [])) deltaSnap.slagPools = slagPools;
-    if (!deepEqualJson(photonicLinks, baseExt.photonicLinks ?? [])) deltaSnap.photonicLinks = photonicLinks;
-    if (!deepEqualJson(scrapCrates, baseExt.scrapCrates ?? [])) deltaSnap.scrapCrates = scrapCrates;
-    if (!deepEqualJson(craterMines, baseExt.craterMines ?? [])) deltaSnap.craterMines = craterMines;
-    if (!deepEqualJson(campaign, baseExt.campaign ?? null)) deltaSnap.campaign = campaign;
-
-    return deltaSnap as unknown as NetSnapshot;
+    return isFullSnapshotOf(baseline, mapgenVersion) ? diffNetSnapshot(fullSnap, baseline) : fullSnap;
   },
 
   stepNetClient(this: Simulation, dt = SIM_DT, snapshotBuffer?: readonly BufferedNetSnapshot[]): void {
