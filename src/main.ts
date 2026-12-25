@@ -2185,7 +2185,7 @@ async function main(): Promise<void> {
         seed: Math.floor((activeSim.time ?? nowTimeSec) / 18),
       })
       .then((res) => {
-        if (res?.headline) {
+        if (sim === activeSim && res?.headline) {
           sectorNewsHeadline = res.headline;
         }
       })
@@ -2455,10 +2455,11 @@ async function main(): Promise<void> {
     { bypassCooldown = false }: { bypassCooldown?: boolean } = {}
   ) => {
     if (!settings.localAiEnabled) return;
+    const activeSim = sim;
     const fac = faction || sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom';
     void localAi.generateFactionBanter({ faction: fac, event, context, bypassCooldown }).then((res) => {
       if (!res?.text) return;
-      if (!sim || sim.gameOver || dialogsRef?.isAnyModalOpen?.()) return;
+      if (!sim || sim !== activeSim || sim.gameOver || dialogsRef?.isAnyModalOpen?.()) return;
       const resolvedFaction = (res.faction || fac) as FactionId;
       const callsign = FACTION_AI_PERSONAS[resolvedFaction]?.callsign || 'COMMAND';
       holoComms.showTransmission({
