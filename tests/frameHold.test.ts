@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vite-plus/test';
 import {
   DEBRIEF_GRACE_MS,
@@ -183,11 +184,13 @@ describe('wakeOnEvents', () => {
         target.dispatchEvent(new Event(type));
         return frame();
       };
-      for (const type of ['pointermove', 'pointerdown', 'wheel', 'keydown', 'input', 'change', 'resize']) {
-        expect(wakes(win, type), type).toBe(true);
+      const pointer = ['pointermove', 'pointerdown', 'pointerup', 'pointercancel', 'pointerout'];
+      const mouse = ['click', 'dblclick', 'contextmenu', 'wheel'];
+      const rest = ['keydown', 'keyup', 'input', 'change', 'focus', 'blur', 'resize', 'pageshow', 'message'];
+      for (const type of [...pointer, ...mouse, ...rest]) expect(wakes(win, type), type).toBe(true);
+      for (const type of ['visibilitychange', 'fullscreenchange', 'pointerlockchange']) {
+        expect(wakes(doc, type), type).toBe(true);
       }
-      expect(wakes(doc, 'visibilitychange')).toBe(true);
-      expect(wakes(doc, 'fullscreenchange')).toBe(true);
       for (const type of ['webglcontextrestored', 'paint', 'atlaschanged']) {
         expect(wakes(canvas, type), type).toBe(true);
       }
@@ -196,6 +199,17 @@ describe('wakeOnEvents', () => {
       expect(wakes(win, 'pointerdown')).toBe(true);
     } finally {
       Object.assign(globalThis, saved);
+    }
+  });
+});
+
+describe('the frame loop', () => {
+  it('hands the hold what changes without an event: a track that starts late in a pause, and the relief level', () => {
+    const main = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+    const from = main.indexOf('frameHold.step({');
+    const watched = main.slice(from, main.indexOf('});', from));
+    for (const value of ['musicShown?.title', 'musicShown?.mode', 'relief.level', 'camera.viewProj', 'sim?.tick']) {
+      expect(watched, value).toContain(value);
     }
   });
 });
