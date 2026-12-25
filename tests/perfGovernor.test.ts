@@ -221,7 +221,8 @@ test('a raised level that ends in an emergency also counts as a failed try', () 
     // Frames this slow raise the alarm before two paces are complete.
     assert.equal(play(900, 5.5), 4);
     assert.equal(play(16, 70), 2, 'the wait grows from 27 to 81 seconds');
-    assert.equal(play(16, 20), 1);
+    assert.equal(play(16, 10), 1, 'then level 1 is tried again');
+    assert.equal(play(16, 11), 0, 'and once it held for nine seconds, the next step is an ordinary one');
   });
 });
 
