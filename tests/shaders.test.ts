@@ -55,7 +55,7 @@ import { ARCHETYPE_THEMES, PRESET_MAP_THEMES } from '../src/game/map/mapThemes.j
 
 test('Every exported shader string starts with #version 300 es and has no unresolved @include', () => {
   const entries = Object.entries(shaderExports);
-  assert.equal(entries.length, 34, `Expected 34 shader exports, got ${entries.length}`);
+  assert.equal(entries.length, 35, `Expected 35 shader exports, got ${entries.length}`);
 
   for (const [name, source] of entries) {
     assert.equal(typeof source, 'string', `${name} must be a string`);
@@ -64,9 +64,9 @@ test('Every exported shader string starts with #version 300 es and has no unreso
   }
 });
 
-test('All 33 GLSL shader files compile and validate cleanly for WebGL2 in under 1000ms', async () => {
+test('All 34 GLSL shader files compile and validate cleanly for WebGL2 in under 1000ms', async () => {
   const result = await compileAllShaders();
-  assert.equal(result.count, 33, `Expected 33 shader files, found ${result.count}`);
+  assert.equal(result.count, 34, `Expected 34 shader files, found ${result.count}`);
   assert.equal(
     result.errors.length,
     0,
@@ -917,27 +917,33 @@ test('#221: Bloom texelSize/unit Rákos passes, half-res GBuffer offset, HDR sub
   assert.ok(maxRowDiff <= 8, `panelInkTex top/bottom alpha seam too large: ${maxRowDiff}`);
 });
 
-test('terrainCel.frag keeps all screen-space derivatives in uniform control flow (Apple M5 / Metal 4 AGX safety)', () => {
-  const { TERRAIN_CEL_FS } = shaderExports;
+test('the ground and rim shaders keep all screen-space derivatives in uniform control flow (Apple M5 / Metal 4 AGX safety)', () => {
   const stripComments = (src: string) => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
-  const code = stripComments(TERRAIN_CEL_FS);
-  const mainStart = code.indexOf('void main()');
-  assert.ok(mainStart > 0, 'terrainCel.frag must define void main()');
+  const { TERRAIN_CEL_FS, WORLD_RIM_FS } = shaderExports;
+  for (const [name, source] of Object.entries({ TERRAIN_CEL_FS, WORLD_RIM_FS })) {
+    const code = stripComments(source);
+    const mainStart = code.indexOf('void main()');
+    assert.ok(mainStart > 0, `${name} must define void main()`);
+    const derivative = /\b(dFdx|dFdy|fwidth)\s*\(/;
+    assert.equal(
+      derivative.test(code.slice(0, mainStart)),
+      false,
+      `Helper functions included by ${name} (such as shadeHomeworld/shadeWorldRim) must not call dFdx/dFdy/fwidth inside divergent branches`
+    );
+    const mainBody = code.slice(mainStart);
+    const firstBranch = mainBody.search(/\bif\s*\(/);
+    assert.ok(firstBranch > 0, `${name} main() should contain branches`);
+    assert.equal(
+      derivative.test(mainBody.slice(firstBranch)),
+      false,
+      `${name} must hoist all dFdx/dFdy/fwidth calls above the first branch in main()`
+    );
+  }
+});
 
-  const beforeMain = code.slice(0, mainStart);
-  assert.equal(
-    /\b(dFdx|dFdy|fwidth)\s*\(/.test(beforeMain),
-    false,
-    'Helper functions included by terrainCel.frag (such as shadeHomeworld/shadeWorldRim) must not call dFdx/dFdy/fwidth inside divergent branches'
-  );
-
-  const mainBody = code.slice(mainStart);
-  const firstBranch = mainBody.search(/\bif\s*\(/);
-  assert.ok(firstBranch > 0, 'terrainCel.frag main() should contain branches');
-  const afterFirstBranch = mainBody.slice(firstBranch);
-  assert.equal(
-    /\b(dFdx|dFdy|fwidth)\s*\(/.test(afterFirstBranch),
-    false,
-    'terrainCel.frag must hoist all dFdx/dFdy/fwidth calls above the first branch in main()'
-  );
+test('the ground and the world below it are separate programs, since Metal cannot build them as one in Firefox', () => {
+  const { TERRAIN_CEL_FS, WORLD_RIM_FS } = shaderExports;
+  assert.equal(/shadeWorldRim|shadeHomeworld/.test(TERRAIN_CEL_FS), false);
+  assert.ok(/shadeWorldRim/.test(WORLD_RIM_FS) && /shadeHomeworld/.test(WORLD_RIM_FS));
+  assert.equal(/seepSurface\(vWorldPos|uDecalMapTex/.test(WORLD_RIM_FS), false);
 });

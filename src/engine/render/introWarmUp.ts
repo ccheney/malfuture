@@ -97,7 +97,7 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
       drawShadowProg(progs.shadowMatrixInstanced, true);
     }
 
-    // 2. MRT G-Buffer crystal PSO (matching _drawGBufferPass state)
+    // 2. MRT G-Buffer crystal and world rim PSOs (matching _drawGBufferPass state)
     const crystalProg = progs.crystalInstanced;
     if (crystalProg && renderer.gbuffer?.fbo) {
       bindInstanceColumns(gl, 'prop', PROP_INSTANCE_STRIDE_BYTES);
@@ -110,6 +110,11 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
       renderer._bindCommonLightingUniforms?.(crystalProg, camera, 0);
       if (typeof gl.drawElementsInstanced === 'function') {
         gl.drawElementsInstanced(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0, 1);
+      }
+      // A campaign map hides the rim, but its story can cut to the planet.
+      if (progs.worldRim) {
+        gl.useProgram(progs.worldRim);
+        gl.drawElements(gl.TRIANGLES, 3, gl.UNSIGNED_INT, 0);
       }
     }
 
