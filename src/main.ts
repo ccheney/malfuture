@@ -9127,6 +9127,8 @@ async function main(): Promise<void> {
 
     const wasFrozen = frameHold.frozen;
     const wasDebriefSettled = frameHold.debriefSettled;
+    // The next track starts whenever its file is ready, also in a pause.
+    const musicShown = getHudMusicState();
     const drawFrame = frameHold.step({
       now,
       paused: uiState.paused,
@@ -9153,6 +9155,8 @@ async function main(): Promise<void> {
         renderer?.ignoreFog,
         renderer?._shadersReady,
         relief.level,
+        musicShown?.title,
+        musicShown?.mode,
         gameCanvas!.width,
         gameCanvas!.height,
         cachedCanvasCssW,
@@ -9320,7 +9324,7 @@ async function main(): Promise<void> {
       (metrics as Record<string, unknown>).audioTelemetry = uiState.showDebug
         ? (audio.getAudioTelemetry?.() ?? null)
         : null;
-      if (drawFrame) hud.update(renderSim as unknown as HudSimLike, uiState, metrics, getHudMusicState());
+      if (drawFrame) hud.update(renderSim as unknown as HudSimLike, uiState, metrics, musicShown);
       legendHud.sync(
         sim,
         getLocalTeam(),

@@ -161,6 +161,73 @@ function simulate(trace: FrameTrace) {
 
 const RATES = [50, 60, 90, 120, 144];
 
+/** Plays a trace with pauses at random moments. While paused, frames arrive at an idle or a struggling pace. */
+function simulateWithPauses(trace: FrameTrace, seed: number) {
+  const noise = seededNoise(seed);
+  let clock = 0;
+  let pausedMs = 0;
+  let nextPauseAt = 5000 + noise() * 60_000;
+  let changes = 0;
+  const gov = new PerfGovernor({ autoStart: false, now: () => clock });
+  const pause = () => {
+    const level = gov.getReliefState().level;
+    const idleMs = [8.3, 16.7, 60, 200][Math.floor(noise() * 4)];
+    const end = clock + [500, 3000, 20_000, 120_000][Math.floor(noise() * 4)];
+    gov.setHeld(true);
+    while (clock < end) {
+      clock += idleMs;
+      pausedMs += idleMs;
+      gov.recordFrameMs(idleMs, clock);
+      if (gov.getReliefState().level !== level) changes++;
+    }
+    gov.setHeld(false);
+    if (gov.getReliefState().level !== level) changes++;
+  };
+  const run = runFrameTrace(
+    {
+      getReliefState: () => gov.getReliefState(),
+      recordPressureState: (state, now = 0) => gov.recordPressureState(state, now + pausedMs),
+      recordFrameMs: (ms, now = 0) => {
+        clock = now + pausedMs;
+        gov.recordFrameMs(ms, clock);
+        if (now < nextPauseAt) return;
+        pause();
+        nextPauseAt = now + 2000 + noise() * 60_000;
+      },
+    },
+    trace
+  );
+  gov.destroy();
+  return { ...run, changes };
+}
+
+function seededNoise(seed: number) {
+  return () => {
+    seed = (seed * 48271) % 2147483647;
+    return seed / 2147483647;
+  };
+}
+
+test('pauses at random moments never change the level, and play stays as smooth as without them', () => {
+  const seeds = 60;
+  let extraSlow = 0;
+  for (let seed = 1; seed <= seeds; seed++) {
+    const noise = seededNoise(seed * 7919);
+    const [before, after] = [4 + noise() * 60, 4 + noise() * 60];
+    const trace: FrameTrace = {
+      seconds: 300,
+      hz: RATES[seed % RATES.length],
+      gpu: (s) => (s < 120 ? before : after),
+      seed,
+    };
+    const paused = simulateWithPauses(trace, seed + 1000);
+    assert.equal(paused.changes, 0, `seed ${seed}: ${before.toFixed(1)} then ${after.toFixed(1)} ms at ${trace.hz} Hz`);
+    extraSlow += paused.slowShare - simulate(trace).slowShare;
+  }
+  // One match can go either way, because a pause shifts the moment of the next try. The average must not.
+  assert.ok(extraSlow / seeds < 0.03, `${((100 * extraSlow) / seeds).toFixed(1)}% more slow play`);
+});
+
 test('a busy CPU leaves the quality alone while frames arrive on time, on every display rate', () => {
   for (const hz of RATES) {
     for (const pressure of ['serious', 'critical'] as const) {
