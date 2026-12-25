@@ -157,7 +157,8 @@ test('early worker: the built page starts its workers after its stylesheets, in 
   const bundle = Object.fromEntries(['assets/index-a1.js', ...files].map((file) => [file, {}]));
   const [tag] = handler('', { bundle });
   const addresses = names.map((name) => [name, `./assets/${name}-b2.js`]);
-  assert.equal(tag.children, earlyWorkerScript(Object.fromEntries(addresses)));
+  const script = earlyWorkerScript(Object.fromEntries(addresses));
+  assert.equal(tag.children, `phoneCard.wanted.then(()=>{${script}})`, 'a phone that gets the card starts none');
   assert.equal(tag.injectTo, 'head');
   for (const name of names) {
     const taker = new RegExp(`earlyWorker\\('${name}'\\) \\?\\?\\s+new Worker\\(new URL\\('\\./${name}\\.ts'`);
