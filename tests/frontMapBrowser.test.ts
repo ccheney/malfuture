@@ -736,6 +736,54 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
     assert.deepEqual(pictures[2], pictures[0]);
   });
 
+  test('the card graphs make way for the lobby background, unless a small map needs one first', async () => {
+    const built = await builtCardGraphs();
+    /** A lobby whose background picture has not arrived. */
+    const openLobby = async () => {
+      const download = vi.fn(() => Promise.resolve(built));
+      const { close } = await answerDownloadWith(download);
+      for (const filler of ['a', 'b', 'c', 'd']) keepMap(filler, {} as never);
+      const dialogs = new DialogsController();
+      const scene = Promise.withResolvers<void>();
+      dialogs.lobbyStage.img = { complete: false, decode: () => scene.promise } as unknown as HTMLImageElement;
+      void dialogs.loadPresetCardsAfterScene();
+      await vi.advanceTimersByTimeAsync(1000);
+      assert.equal(download.mock.calls.length, 0, 'the picture goes first');
+      return { dialogs, download, scene, close };
+    };
+    const downloads = async (lobby: Awaited<ReturnType<typeof openLobby>>, act: () => void, waitMs = 0) => {
+      try {
+        act();
+        await vi.advanceTimersByTimeAsync(waitMs);
+        await vi.waitFor(() => assert.equal(lobby.download.mock.calls.length, 1));
+      } finally {
+        lobby.close();
+      }
+    };
+
+    for (const arrives of [true, false]) {
+      const lobby = await openLobby();
+      await downloads(lobby, () => (arrives ? lobby.scene.resolve() : lobby.scene.reject(new Error('gone'))));
+    }
+    // The picture never comes.
+    const lobby = await openLobby();
+    await vi.advanceTimersByTimeAsync(2900);
+    assert.equal(lobby.download.mock.calls.length, 0);
+    await downloads(lobby, () => {}, 100);
+
+    // The player points at a mode first. The line is slow, so its small map does not wait for the download.
+    const early = await openLobby();
+    early.download.mockReturnValue(new Promise(() => {}));
+    try {
+      const { made } = smallMap(early.dialogs, 'triad_foundry');
+      await vi.advanceTimersByTimeAsync(16);
+      assert.deepEqual(made, ['triad_foundry']);
+      await vi.waitFor(() => assert.equal(early.download.mock.calls.length, 1));
+    } finally {
+      early.close();
+    }
+  });
+
   test('the page downloads the card graphs with the lobby, not with the game', () => {
     const sources = import.meta.glob<string>('../src/**/*.ts', { eager: true, query: '?raw', import: 'default' });
     const users = Object.entries(sources).filter(([, code]) => /['"][^'"]*\/presetCardGraphs\.js['"]/.test(code));
@@ -744,6 +792,6 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
       ['../src/ui/dialogs.ts']
     );
     assert.doesNotMatch(users[0][1], /from '[^']*presetCardGraphs\.js'/);
-    assert.match(sources['../src/main.ts'], /lobbyStage\.raise\(\);\s+void dialogs\.loadPresetCards\(\);/);
+    assert.match(sources['../src/main.ts'], /lobbyStage\.raise\(\);\s+void dialogs\.loadPresetCardsAfterScene\(\);/);
   });
 });

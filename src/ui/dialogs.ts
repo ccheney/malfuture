@@ -1483,8 +1483,10 @@ interface LobbyCardJob {
   baseColors: string[];
 }
 
-/** How long after it asked for the graphs the build made the page starts making its own. */
+/** How long after the lobby is up, or a card first asked, the page starts making graphs the build made too. */
 const PRESET_CARDS_WAIT_MS = 400;
+/** Longest the download of those graphs makes way for the lobby's background picture. */
+const LOBBY_SCENE_FIRST_MS = 4000;
 
 interface PreviewProcOpts {
   players: number;
@@ -2172,6 +2174,7 @@ export class DialogsController {
   _cardGraphCache: Map<string, MapCardGraph>;
   _presetCards?: Readonly<Record<string, MapCardGraph>>;
   _presetCardsLoading?: Promise<void>;
+  _presetCardsWait?: Promise<void>;
   _cardQueue: LobbyCardJob[];
   _cardIdleHandle: number | null;
   _previewOffscreen: HTMLCanvasElement | null;
@@ -5974,6 +5977,16 @@ export class DialogsController {
     }
   }
 
+  /** Get the graphs once the lobby's background picture is there. A card that needs one earlier asks at once. */
+  loadPresetCardsAfterScene(): Promise<void> {
+    void this._waitForPresetCards();
+    return this.lobbyStage.whenReady(LOBBY_SCENE_FIRST_MS).then(() => this.loadPresetCards());
+  }
+
+  _waitForPresetCards(): Promise<void> {
+    return (this._presetCardsWait ??= new Promise((resolve) => setTimeout(resolve, PRESET_CARDS_WAIT_MS)));
+  }
+
   /** Get the graphs the build made, once. Resolves when they are here, or when a card should not wait any longer. */
   loadPresetCards(): Promise<void> {
     return (this._presetCardsLoading ??= this._fetchPresetCards());
@@ -5991,7 +6004,7 @@ export class DialogsController {
         });
       })
       .catch(() => {}); // The page makes them instead.
-    return Promise.race([load, new Promise<void>((resolve) => setTimeout(resolve, PRESET_CARDS_WAIT_MS))]);
+    return Promise.race([load, this._waitForPresetCards()]);
   }
 
   /** Draw queued cards one per idle callback, so opening a tab never generates every map at once. */

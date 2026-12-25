@@ -9497,7 +9497,7 @@ async function main(): Promise<void> {
       // Raise the lobby stage under the splash before it can fade: the splash then crossfades onto
       // the lobby key art, never onto the battlefield behind it.
       dialogs.lobbyStage.raise();
-      void dialogs.loadPresetCards();
+      void dialogs.loadPresetCardsAfterScene();
       renderer?.bakeFactionIconsWhenIdle(currentMatchOpts.playerFaction || 'ironbloom', showFactionIcons);
     }
   })();
