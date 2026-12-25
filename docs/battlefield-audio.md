@@ -77,9 +77,11 @@ The tool measures separate direct and reflected stereo pairs in the spatial grap
 
 ## Loading
 
-Nothing loads for a channel the player has turned off, by mute, by its own volume or by master volume. Effects, voices and ambience are one channel and music is the other. Turning a channel on loads it then, with synthesized effects standing in until the recordings arrive. Muted captions take their timing from `src/engine/voiceClipLengths.json`. Run `node tools/measure-voice-clips.mjs` after changing a recording.
+Nothing loads for a channel the player has turned off, by mute, by its own volume or by master volume. Effects, voices and ambience are one channel and music is the other. Turning a channel on loads it then, with synthesized effects standing in until the recordings arrive. One take of every sound loads before the variations, and a sound the game wanted to play and did not have goes to the front. Muted captions take their timing from `src/engine/voiceClipLengths.json`. Run `node tools/measure-voice-clips.mjs` after changing a recording.
 
-A lost connection or a server error is retried, first after 1.2 s and at most 15 s apart, and at once when the browser reports that it is back online. A file the server does not have is not asked for again. In a hidden tab with both channels off, the audio context and the music stop until the tab returns or a channel is turned on.
+A lost connection or a server error is retried, first after 1.2 s and at most 15 s apart, and at once when the browser reports that it is back online. A request that has sent nothing for 30 s is given up and asked for again. A file the server does not have is not asked for again. Music that should be playing but has neither moved nor loaded for 20 s is started again. In a hidden tab with both channels off, the audio context and the music stop until the tab returns or a channel is turned on.
+
+`tests/audioLoading.test.ts` runs random mixes of mutes, sliders, outages, hidden tabs, maps, factions and languages, then checks that every channel plays. `AUDIO_ROUNDS=4000` runs more of them, and `AUDIO_FIRST` picks the first round, so a failing round can be repeated.
 
 ## Load checks
 
