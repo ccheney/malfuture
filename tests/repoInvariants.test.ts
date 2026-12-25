@@ -299,6 +299,39 @@ test('api/ helper prefix convention, static asset filter, and og-video size budg
   assert.ok(ogVideoSize < 5 * 1024 * 1024, `assets/og-video.mp4 must stay under 5 MB (got ${ogVideoSize} bytes)`);
 });
 
+test('server functions load only the small shared files they use, never the game', () => {
+  // A function reads all of these before its first answer. Add a file only if it does not import the game.
+  const shared = [
+    'src/game/replayText.ts',
+    'src/i18n/negotiate.ts',
+    'src/i18n/types.ts',
+    'src/net/pqcShared.ts',
+    'src/ui/domUtils.ts',
+  ];
+  // `import type` is erased when a function is built. Every other import, also `import { type A }`, loads the file.
+  const importRe =
+    /^(?:import|export)\s+(?!type\s)(?:[^'"`;]*?\sfrom\s+)?['"](\.[^'"]+)['"]|\bimport\(\s*['"](\.[^'"]+)['"]/gm;
+  const reached = new Set<string>();
+  const extra: string[] = [];
+  const visit = (name: string, from: string) => {
+    if (reached.has(name)) return;
+    reached.add(name);
+    if (!name.startsWith('api/') && !shared.includes(name)) {
+      extra.push(`${from} -> ${name}`);
+      return;
+    }
+    for (const m of readFileSync(join(ROOT, name), 'utf8').matchAll(importRe)) {
+      const file = resolve(ROOT, name, '..', (m[1] ?? m[2]).replace(/\.js$/, '.ts'));
+      visit(relative(ROOT, file).split(sep).join('/'), name);
+    }
+  };
+  for (const file of readdirSync(join(ROOT, 'api'))) {
+    if (file.endsWith('.ts') && !file.startsWith('_')) visit(`api/${file}`, '');
+  }
+  assert.deepEqual(extra, [], 'these imports make a function load more than it needs');
+  assert.deepEqual([...reached].filter((name) => !name.startsWith('api/')).sort(), shared, 'the list has no leftovers');
+});
+
 test('campaign media ship exactly when players can open the campaign, and no other file depends on it', () => {
   const assetsDir = join(ROOT, 'assets');
   const files = readdirSync(assetsDir, { recursive: true, withFileTypes: true })
