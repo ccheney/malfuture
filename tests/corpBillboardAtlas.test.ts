@@ -22,6 +22,7 @@ import {
   SignagePass,
   collectVisibleSignageQuads,
 } from '../src/engine/render/signagePass.js';
+import { HtmlSignageAtlas, SIGNAGE_SLOTS } from '../src/engine/htmlSignageAtlas.js';
 import { ComicRenderer } from '../src/engine/renderer.js';
 import { createProxySignageGl, createSignageDomHost, createSignageMockGl } from './mapRenderBatchHelpers.js';
 
@@ -443,4 +444,191 @@ test('SignagePass routes building and highway billboards across ALL maps (includ
   assert.ok(pass.corpAtlas instanceof CorpBillboardAtlas);
   pass.dispose(true);
   assert.equal(pass.corpAtlas, null);
+});
+
+interface FakeCanvas {
+  width: number;
+  height: number;
+  /** The sources of `drawImage`, with their arguments. */
+  draws: unknown[][];
+}
+
+/** A browser without HTML-in-canvas, with helpers for its frames, images and canvases. */
+function createFallbackHost() {
+  const frames: Array<() => void> = [];
+  const images: Array<{ onload: () => void; onerror: () => void; complete: boolean; naturalWidth: number }> = [];
+  const canvases: FakeCanvas[] = [];
+  const createElement = () => {
+    const canvas: FakeCanvas = { width: 0, height: 0, draws: [] };
+    const ctx = new Proxy({} as Record<string, unknown>, {
+      get: (_t, prop) => {
+        if (prop === 'canvas') return canvas;
+        return (...args: unknown[]) => prop === 'drawImage' && canvas.draws.push(args);
+      },
+      set: () => true,
+    });
+    canvases.push(canvas);
+    return Object.assign(canvas, { getContext: () => ctx });
+  };
+  vi.stubGlobal('document', { createElement });
+  vi.stubGlobal('window', { devicePixelRatio: 1 });
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => frames.push(cb));
+  vi.stubGlobal(
+    'Image',
+    class {
+      complete = false;
+      naturalWidth = 0;
+      constructor() {
+        images.push(this as unknown as (typeof images)[number]);
+      }
+    }
+  );
+  return {
+    gl: createSignageMockGl(),
+    images,
+    canvases,
+    load(idx: number) {
+      Object.assign(images[idx], { complete: true, naturalWidth: 512 });
+      images[idx].onload();
+    },
+    frame: () => frames.splice(0).forEach((cb) => cb()),
+    waiting: () => frames.length,
+  };
+}
+
+/** `[x, y, width, height]` of an upload of a whole canvas. */
+const uploadedRect = (call: unknown[]) => {
+  assert.equal(call.length, 7, 'The canvas must be as small as the upload');
+  const source = call[6] as FakeCanvas;
+  return [call[2], call[3], source.width, source.height];
+};
+
+test('without HTML-in-canvas, logos that arrive together are drawn one a frame, each through a canvas of its own size', () => {
+  try {
+    const host = createFallbackHost();
+    const { gl, images, canvases, frame, load } = host;
+    const events = new EventTarget();
+    let announced = 0;
+    events.addEventListener('atlaschanged', () => announced++);
+    const atlas = new CorpBillboardAtlas(gl, events as unknown as HTMLCanvasElement);
+    const [big] = canvases;
+    assert.deepEqual(gl.texSubImageCalls.map(uploadedRect), [[0, 0, 4096, 4096]], 'All text cards come first');
+    const mipmaps = gl.mipmapCount;
+
+    images[3].onerror();
+    images.forEach((_, idx) => idx !== 3 && idx !== 71 && load(idx));
+    for (let n = 1; n <= 70; n++) {
+      frame();
+      const idx = n <= 3 ? n - 1 : n;
+      const slot = CORP_SLOTS[idx];
+      assert.equal(gl.texSubImageCalls.length, 1 + n);
+      assert.deepEqual(uploadedRect(gl.texSubImageCalls[n]), [slot.x * 2, slot.y * 2, 680, 340]);
+      assert.equal(big.draws[n - 1][0], images[idx]);
+      assert.deepEqual(atlas.lastUploadedSlots, [idx]);
+    }
+    assert.equal(announced, 70, 'A held picture is drawn again after each logo');
+    assert.equal(host.waiting(), 0);
+    assert.equal(big.width, 4096, 'One logo is still on its way');
+
+    load(71);
+    frame();
+    assert.equal(gl.texSubImageCalls.length, 72);
+    assert.equal(big.width, 0, 'The canvas gives its memory back after the last logo');
+    assert.equal(canvases.length, 2);
+    assert.equal(gl.mipmapCount - mipmaps, 71, 'Distant signs change with each logo too');
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('logos still waiting are left alone when the graphics context is lost or the atlas is closed', () => {
+  try {
+    for (const stop of ['lost', 'closed']) {
+      const { gl, images, frame, load, waiting } = createFallbackHost();
+      const atlas = new CorpBillboardAtlas(gl, null);
+      images.forEach((_, idx) => load(idx));
+      frame();
+      const before = gl.texSubImageCalls.length;
+      if (stop === 'lost') gl.isContextLost = () => true;
+      atlas.dispose(stop === 'closed');
+      for (let i = 0; i < 3; i++) frame();
+      assert.equal(gl.texSubImageCalls.length, before);
+      assert.equal(waiting(), 0);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('without HTML-in-canvas, a few changed signs go up through small canvases, and many in one piece', () => {
+  try {
+    const { gl, canvases } = createFallbackHost();
+    const atlas = new HtmlSignageAtlas(gl, null);
+    let now = 0;
+    const update = () => {
+      gl.texSubImageCalls.length = 0;
+      (atlas as unknown as { _dirty: boolean })._dirty = true;
+      atlas.update(null, null, 1, (now += 1000));
+      return gl.texSubImageCalls;
+    };
+    assert.deepEqual(update().map(uploadedRect), [[0, 0, 2048, 2048]]);
+    assert.equal(update().length, 0);
+
+    const changed = [0, 4, 8, 12, 22, 31];
+    for (let round = 0; round < 2; round++) {
+      changed.forEach((idx) => (atlas.slotSignatures[idx] = ''));
+      const rects = changed.map((idx) => [
+        SIGNAGE_SLOTS[idx].x,
+        SIGNAGE_SLOTS[idx].y,
+        SIGNAGE_SLOTS[idx].w,
+        SIGNAGE_SLOTS[idx].h,
+      ]);
+      assert.deepEqual(update().map(uploadedRect), rects);
+      const copies = canvases.slice(1).flatMap((canvas) => canvas.draws.splice(0));
+      assert.deepEqual(
+        copies.map((args) => args.slice(1, 5)).sort(),
+        [...rects].sort(),
+        'Each sign is copied from its own place'
+      );
+      assert.equal(canvases.length, 1 + 5, 'One canvas for each size of sign, used again');
+    }
+
+    // Another language or theme changes every sign.
+    atlas.setTheme('solarpunk');
+    assert.deepEqual(update().map(uploadedRect), [[0, 0, 2048, 2048]]);
+    atlas.slotSignatures.fill('', 0, 9);
+    assert.deepEqual(
+      update().map((call) => call.slice(2, 6)),
+      [[0, 0, 2048, 768]]
+    );
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('with HTML-in-canvas the signs and billboards make no canvas of their own', () => {
+  const { document, makeEl } = createSignageDomHost();
+  const tags: string[] = [];
+  vi.stubGlobal('document', {
+    ...document,
+    createElement: (tag: string) => (tags.push(tag), document.createElement(tag)),
+  });
+  vi.stubGlobal('window', { devicePixelRatio: 1 });
+  try {
+    for (const Atlas of [CorpBillboardAtlas, HtmlSignageAtlas]) {
+      const canvas = makeEl('canvas');
+      canvas.requestPaint = () => {};
+      const gl = createSignageMockGl({ withElementUpload: true });
+      const atlas = new Atlas(gl, canvas as unknown as HTMLCanvasElement);
+      atlas.update(null as never);
+      canvas.dispatchPaint();
+      assert.equal(atlas.useHtmlInCanvas, true);
+      assert.ok(gl.texElementCalls.length > 0);
+      assert.equal(gl.texSubImageCalls.length, 0);
+    }
+    assert.ok(tags.includes('div'));
+    assert.equal(tags.includes('canvas'), false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
