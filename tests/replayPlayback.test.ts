@@ -1,7 +1,7 @@
 // Replay v2 playback (#123): seek checkpoints and keyframe thinning, AI takeover playback, version
 // mismatch reporting, the match summary and load-time bounds. Split from storageReplay.test.js so
 // each file stays under a minute; the 4800-tick AI rewind test stays there.
-import { test } from 'vite-plus/test';
+import { test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -549,4 +549,41 @@ test('A rewind keeps the prop objects the renderer holds, so a prop destroyed la
   assert.equal(scaleOf(1), 0, 'a prop destroyed after the rewind is drawn at scale 0');
   assert.equal(liveB, b, 'the sim destroyed the object the batch holds');
   assert.equal(scaleOf(0), builtA, 'the other prop stays drawn');
+});
+
+test('A replay held back at 8x plays the same match', () => {
+  const opts = () => ({
+    mapId: 'rustbasin',
+    seed: 5,
+    enableAI: true,
+    localTeam: -1,
+    slots: [{ faction: 'ironbloom' }, { faction: 'chitin' }],
+  });
+  const live = new Simulation(opts());
+  const recorder = new ReplayManager();
+  recorder.startRecording({ mapId: 'rustbasin', seed: 5, localTeam: -1 });
+  for (let tick = 1; tick <= 600; tick++) {
+    live.step(SIM_DT);
+    if (tick % 20 === 0) recorder.recordCheckpoint(tick, computeCheckpointHash(live));
+  }
+  const mismatches: unknown[] = [];
+  const pb = new PlaybackController(recorder.stopRecording(600), {
+    sim: asReplaySim(new Simulation(opts())),
+    onCheckpointMismatch: (i) => mismatches.push(i),
+    autoPlay: true,
+    speed: 8,
+  });
+  assert.equal(pb.replay.checkpoints?.length, 30);
+  let now = 0;
+  const clock = vi.spyOn(performance, 'now').mockImplementation(() => (now += 3));
+  try {
+    let most = 0;
+    while (!pb.ended) most = Math.max(most, pb.update(0.2).length);
+    assert.ok(most > 0 && most < 32, `${most} of 32 ticks in a frame`);
+  } finally {
+    clock.mockRestore();
+  }
+  assert.equal(pb.currentTick, 600);
+  assert.equal(computeSimCheckpointHash(pb.sim), computeCheckpointHash(live));
+  assert.deepEqual(mismatches, []);
 });
