@@ -1,4 +1,5 @@
 import type { SpatialListener } from '../audio.js';
+import { decodedTake, type Clip } from '../packedClips.js';
 import { BattleEnvelope, type BattleActivity } from './battle.js';
 
 type Layer = 'battle_rumble' | 'battle_reports';
@@ -15,7 +16,7 @@ export class BattleBeds {
   pressure = 0;
   private readonly ctx: BaseAudioContext;
   private readonly output: AudioNode;
-  private readonly samples: Map<string, AudioBuffer[]>;
+  private readonly samples: Map<string, Clip[]>;
   private readonly fallback: AudioBuffer;
   private envelope = new BattleEnvelope();
   private readonly loops = new Map<Layer, Loop>();
@@ -24,7 +25,7 @@ export class BattleBeds {
   private z = 0;
   private until = -Infinity;
 
-  constructor(ctx: BaseAudioContext, output: AudioNode, samples: Map<string, AudioBuffer[]>, fallback: AudioBuffer) {
+  constructor(ctx: BaseAudioContext, output: AudioNode, samples: Map<string, Clip[]>, fallback: AudioBuffer) {
     this.ctx = ctx;
     this.output = output;
     this.samples = samples;
@@ -92,7 +93,7 @@ export class BattleBeds {
 
   private start(key: Layer, now: number): Loop {
     const ctx = this.ctx;
-    const buffer = this.samples.get(key)?.[0] ?? this.fallback;
+    const buffer = decodedTake(this.samples.get(key)) ?? this.fallback;
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.loop = true;

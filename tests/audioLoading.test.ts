@@ -13,27 +13,11 @@ import {
 import { AmbienceAudioEngine, collectMapAmbienceBeds } from '../src/engine/ambienceAudio.js';
 import { MusicEngine, TRACK_MAP } from '../src/engine/music.js';
 import { SUPPORTED_LOCALES } from '../src/i18n/types.js';
+import { anyNode, viewOf } from './audioBatchHelpers.js';
 import { mp3DurationSeconds } from './helpers.js';
 import { overrideGlobals } from './uiBatchHelpers.js';
 
 const EFFECTS = Object.values(SFX_MANIFEST).reduce((n, entry) => n + entry.urls.length, 0);
-
-/** Any node: every property is another node, and every call returns one. */
-function anyNode(): unknown {
-  const props = new Map<string | symbol, unknown>();
-  return new Proxy(() => {}, {
-    get(_t, key) {
-      if (key === Symbol.toPrimitive) return () => 0;
-      if (!props.has(key)) props.set(key, anyNode());
-      return props.get(key);
-    },
-    set(_t, key, value) {
-      props.set(key, value);
-      return true;
-    },
-    apply: () => anyNode(),
-  });
-}
 
 class FakeContext {
   state = 'running';
@@ -198,11 +182,6 @@ test('muting during the preload stops it, and quick toggling asks for each file 
   await settle();
   assert.equal(audio.getLoadedSampleCount(), EFFECTS);
   assert.equal(new Set(requests).size, requests.length);
-});
-
-const viewOf = (sound: string) => ({
-  map: { mapTheme: { ambience: 'wind_dust' }, ambientEmitters: [{ x: 9, z: 9, kind: 'mist', sound }] },
-  camera: { targetX: 180, targetZ: 180, height: 40, yaw: 0 },
 });
 
 test('ambience beds load for the map on screen once effects are on', async () => {

@@ -299,6 +299,9 @@ interface Rim {
   skin: Float32Array;
 }
 const rims = new WeakMap<RendererContext, Rim>();
+// Programs that have drawn. A driver builds the pipeline at the first draw, so that draw belongs to the
+// first frame of the match and not to the first look over the edge.
+const drawn = new WeakSet<object>();
 
 export function releaseWorldRim(ctx: RendererContext, dispose: boolean) {
   const old = rims.get(ctx);
@@ -369,8 +372,11 @@ export function drawWorldRim(ctx: RendererContext) {
   if (matrix) rim.planes.update(matrix);
   const gl = ctx.gl;
   const lift = pentadLiftPose(ctx, ctx._uboSyncedCam?.eye[1] ?? 0);
-  const uniform = lift && ctx.programs?.terrainCel?._uniforms.uPentadLift;
+  const uniform = lift && ctx.programs?.worldRim?._uniforms.uPentadLift;
   if (uniform) gl.uniform2f(uniform, lift.progress, lift.weight);
+  const program = ctx.programs?.worldRim;
+  const firstDraw = Boolean(program && !drawn.has(program));
+  if (program) drawn.add(program);
   let first = -1,
     last = 0;
   // Merge adjacent visible chunks into one submission per continuous span.
@@ -379,7 +385,10 @@ export function drawWorldRim(ctx: RendererContext) {
     // The islands can trail the rising shelf well outside their static bounds.
     if (
       group &&
-      (lift?.progress || !matrix || rim.planes.intersects(group.x, group.altitude ?? -8, group.z, group.radius ?? 23))
+      (firstDraw ||
+        lift?.progress ||
+        !matrix ||
+        rim.planes.intersects(group.x, group.altitude ?? -8, group.z, group.radius ?? 23))
     ) {
       if (first < 0) {
         if (ctx._terrainVerts && rim.version !== ctx._lastTerrainVersion) syncCaps(ctx, rim, ctx._terrainVerts);
