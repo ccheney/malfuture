@@ -251,6 +251,42 @@ function resolveRelicActiveEffects(
   return effects;
 }
 
+/** Everything a card reads that is the same for the whole team. */
+function getTeamModifiers(sim: SimulationLike, team: number) {
+  const ts = sim.teams?.[team];
+  const factionId = ts?.faction || 'ironbloom';
+  const faction: FactionDef =
+    typeof sim.getFaction === 'function' ? sim.getFaction(team) : FACTIONS[factionId] || FACTIONS.ironbloom;
+  return {
+    ts,
+    research: ts?.research instanceof Set ? ts.research : new Set(Array.isArray(ts?.research) ? ts.research : []),
+    factionId,
+    faction,
+    relicBonuses: sim.relics?.getTeamBonuses?.(team) || null,
+    stratDir: sim.strategy?.getDirectiveBonuses?.(team) || null,
+    stratDoc: sim.strategy?.getDoctrineBonuses?.(team) || null,
+    blueprintBuff: sim.strategy?.getBlueprintBuff?.(team) || null,
+    wonderBonus: sim.strategy?.getWonderBonuses?.(team) || null,
+  };
+}
+
+/** The squad summary shows this many buff chips. */
+const GROUP_BUFF_LIMIT = 6;
+
+/** What a multi-selection adds up while `inspectEntity` walks its members. */
+interface GroupTally {
+  dps: number;
+  armed: number;
+  speed: number;
+  mobile: number;
+  /** Null until a member reports power. */
+  power: number | null;
+  /** The chips to show, by label, in the order they were first met. */
+  buffs: Map<string, EntityStatBadge>;
+  /** Per team: its modifiers, and the keys of the buffs its members already brought. */
+  teams: Map<number, { modifiers: ReturnType<typeof getTeamModifiers>; seen: Set<string> }>;
+}
+
 /**
  * Computes full live inspector data for a single unit or building:
  * `{ name, role, description, maxHp, baseHp, hpDelta, stats, buffs }`.
@@ -262,10 +298,23 @@ export function getEntityInspectorData(
   if (!sim || !entity) {
     return { role: '', description: '', maxHp: 0, baseHp: 0, hpDelta: 0, stats: [], buffs: [] };
   }
+  return inspectEntity(sim, entity, null);
+}
 
+/**
+ * The one place that works out an entity's numbers and buffs, for its own card and for a squad summary.
+ * With a `group`, the DPS, speed and power go to the tally, the result carries only buffs the group has
+ * not met yet, and the text of rows and trait or debuff chips is never built (`stats?.`, `pushNote?.`).
+ */
+function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTally | null): EntityInspectorData {
   const hero = sim.legends?.owner(entity.id);
   if (hero && entity.kind === 'unit') {
     const { maxHp, speed, sight } = entity;
+    if (group) {
+      // The card's text, read back: a decimal comma ends the number.
+      group.speed += parseFloat(formatNumber(speed)) || 0;
+      group.mobile++;
+    }
     const row = (id: string, label: string, value: string): EntityStatRow => ({
       id,
       label,
@@ -288,11 +337,14 @@ export function getEntityInspectorData(
     };
   }
   const team = entity.team ?? 0;
-  const ts = sim.teams?.[team];
-  const research = ts?.research instanceof Set ? ts.research : new Set(Array.isArray(ts?.research) ? ts.research : []);
-  const factionId = ts?.faction || 'ironbloom';
-  const faction: FactionDef =
-    typeof sim.getFaction === 'function' ? sim.getFaction(team) : FACTIONS[factionId] || FACTIONS.ironbloom;
+  let shared = group?.teams.get(team);
+  if (!shared) {
+    shared = { modifiers: getTeamModifiers(sim, team), seen: new Set() };
+    group?.teams.set(team, shared);
+  }
+  const { seen } = shared;
+  const { ts, research, factionId, faction, relicBonuses, stratDir, stratDoc, blueprintBuff, wonderBonus } =
+    shared.modifiers;
 
   const isBuilding = entity.kind === 'building' || Boolean(BUILDINGS[entity.type] && !UNITS[entity.type]);
   const buildingEntity = isBuilding ? (entity as BuildingState) : null;
@@ -317,9 +369,6 @@ export function getEntityInspectorData(
     };
   }
 
-  const relicBonuses = sim.relics?.getTeamBonuses?.(team) || null;
-  const stratDir = sim.strategy?.getDirectiveBonuses?.(team) || null;
-  const stratDoc = sim.strategy?.getDoctrineBonuses?.(team) || null;
   const stratAdj = buildingEntity ? sim.strategy?.getAdjacencyBonus?.(buildingEntity) || null : null;
   // Do not expose a hidden command source through an enemy's modifiers or recipient count.
   const viewer = sim.localTeam ?? sim.playerTeam ?? 0;
@@ -328,17 +377,26 @@ export function getEntityInspectorData(
     unitEntity && (ownView || sim.isAllyTeam?.(team, viewer))
       ? sim.strategy?.getLeviathanAura?.(unitEntity) || null
       : null;
-  const blueprintBuff = sim.strategy?.getBlueprintBuff?.(team) || null;
-  const wonderBonus = sim.strategy?.getWonderBonuses?.(team) || null;
   const lockedDown = Boolean(buildingEntity && sim.strategy?.isBuildingLockedDown?.(buildingEntity));
 
   const buffs: EntityStatBadge[] = [];
-  const stats: EntityStatRow[] = [];
+  const stats: EntityStatRow[] | null = group ? null : [];
+  const pushNote = group ? null : pushBadge;
+  /**
+   * Whether to build this buff's chip. A card builds all of them; a group builds each once per team, up to
+   * the number it shows. `key` must name everything the label depends on besides the team.
+   */
+  const wantsBuff = (key: string): boolean => {
+    if (!group) return true;
+    if (group.buffs.size >= GROUP_BUFF_LIMIT || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  };
 
   // Role tag
   const isFogGhost = Boolean(buildingEntity && (buildingEntity as { _isFogGhost?: boolean })._isFogGhost);
   let role = '';
-  if (buildingEntity && buildingDef) {
+  if (stats && buildingEntity && buildingDef) {
     const tierTxt =
       entity.type === 'yard'
         ? `T${clamp(Math.round(buildingEntity.yardTier || 1), 1, 4)}`
@@ -371,7 +429,7 @@ export function getEntityInspectorData(
         : getRoleTagLabel('structure', factionId);
       role = `${tierTxt} ${catLabel}`;
     }
-  } else if (unitDef) {
+  } else if (stats && unitDef) {
     const moveTxt = unitDef.flying
       ? getRoleTagLabel('air', factionId)
       : unitDef.isLeviathan
@@ -391,7 +449,7 @@ export function getEntityInspectorData(
     if (entity.type === 'yard') {
       const yTier = clamp(Math.round(buildingEntity.yardTier || 1), 1, 4);
       const tierTitle = getYardTierName(yTier, factionId);
-      stats.push({
+      stats?.push({
         id: 'yardtier',
         label: t('uiHud.stats.label.yardTier', undefined, 'YARD TIER'),
         value: `T${yTier}/4`,
@@ -401,7 +459,7 @@ export function getEntityInspectorData(
       });
     } else if (entity.type === 'wonder') {
       const wStage = clamp(Math.round(buildingEntity.wonderStage || 1), 1, 3);
-      stats.push({
+      stats?.push({
         id: 'wonderstage',
         label: t('uiHud.stats.label.stage', undefined, 'STAGE'),
         value: `${wStage}/3`,
@@ -411,7 +469,7 @@ export function getEntityInspectorData(
     }
     const ghostProg = typeof buildingEntity.buildProgress === 'number' ? clamp(buildingEntity.buildProgress, 0, 1) : 1;
     if (ghostProg < 0.999) {
-      stats.push({
+      stats?.push({
         id: 'buildprog',
         label: t('uiHud.inspector.lastSeen', undefined, 'LAST SEEN'),
         value: `${Math.round(ghostProg * 100)}%`,
@@ -425,7 +483,7 @@ export function getEntityInspectorData(
       maxHp: ghostBaseHp,
       baseHp: ghostBaseHp,
       hpDelta: 0,
-      stats,
+      stats: stats ?? [],
       buffs: [],
     };
   }
@@ -441,7 +499,7 @@ export function getEntityInspectorData(
   const baseHp = Math.round(def.hp || entity.maxHp || 100);
   const maxHp = Math.round(entity.maxHp || baseHp);
   const hpDelta = maxHp - baseHp;
-  if (hpDelta !== 0) {
+  if (stats && hpDelta !== 0) {
     const sign = hpDelta > 0 ? '+' : '';
     const title = chitinAcidSurgeBonus
       ? t(
@@ -454,7 +512,7 @@ export function getEntityInspectorData(
           { base: baseHp, delta: `${sign}${hpDelta}` },
           `Base ${baseHp} HP (${sign}${hpDelta} from active modifiers)`
         );
-    stats.push({
+    stats?.push({
       id: 'maxhp',
       label: t('uiHud.stats.label.maxHp', undefined, 'MAX HP'),
       value: `${maxHp}`,
@@ -469,7 +527,7 @@ export function getEntityInspectorData(
     entity.type !== 'aegis_dome' ? Math.round(Number((entity as { maxShieldHp?: number }).maxShieldHp ?? 0)) : 0;
   if (personalMaxShield > 0) {
     const personalCurShield = Math.max(0, Math.round(Number((entity as { shieldHp?: number }).shieldHp ?? 0)));
-    stats.push({
+    stats?.push({
       id: 'shield',
       label: t('uiHud.stats.label.shield', undefined, 'SHIELD'),
       value: `${personalCurShield}/${personalMaxShield}`,
@@ -484,59 +542,59 @@ export function getEntityInspectorData(
   }
 
   // Faction passive modifiers applicable to this entity
-  const facNotes: string[] = [];
+  const facNotes: string[] | null = group ? null : [];
   let facPrimaryIcon: BonusIconKind = 'trait';
   const entityHpMult = isBuilding ? (faction.buildingHpMult ?? faction.hpMult ?? 1) : (faction.hpMult ?? 1);
   if (entityHpMult !== 1) {
     const pct = Math.round((entityHpMult - 1) * 100);
-    facNotes.push(
+    facNotes?.push(
       t('uiHud.stats.facNote.hp', { delta: `${pct > 0 ? '+' : ''}${pct}` }, `${pct > 0 ? '+' : ''}${pct}% HP`)
     );
     facPrimaryIcon = 'shield';
   }
   if (isBuilding && entity.type === 'aegis_dome' && (faction.buildingShieldMult ?? 1) !== 1) {
     const pct = Math.round(((faction.buildingShieldMult ?? 1) - 1) * 100);
-    facNotes.push(
+    facNotes?.push(
       t('uiHud.stats.facNote.shield', { delta: `${pct > 0 ? '+' : ''}${pct}` }, `${pct > 0 ? '+' : ''}${pct}% Shield`)
     );
     facPrimaryIcon = 'shield';
   }
   if ((faction.damageMult ?? 1) !== 1 && (def.weapon || entity.weapon)) {
     const pct = Math.round((faction.damageMult - 1) * 100);
-    facNotes.push(
+    facNotes?.push(
       t('uiHud.stats.facNote.dmg', { delta: `${pct > 0 ? '+' : ''}${pct}` }, `${pct > 0 ? '+' : ''}${pct}% DMG`)
     );
     if (facPrimaryIcon === 'trait') facPrimaryIcon = 'damage';
   }
   if (!isBuilding && (faction.speedMult ?? 1) !== 1) {
     const pct = Math.round((faction.speedMult - 1) * 100);
-    facNotes.push(
+    facNotes?.push(
       t('uiHud.stats.facNote.spd', { delta: `${pct > 0 ? '+' : ''}${pct}` }, `${pct > 0 ? '+' : ''}${pct}% SPD`)
     );
     if (facPrimaryIcon === 'trait') facPrimaryIcon = 'speed';
   }
   if (buildingDef && buildingDef.power > 0 && (faction.powerOutputMult ?? 1) !== 1) {
     const pct = Math.round(((faction.powerOutputMult ?? 1) - 1) * 100);
-    facNotes.push(
+    facNotes?.push(
       t('uiHud.stats.facNote.power', { delta: `${pct > 0 ? '+' : ''}${pct}` }, `${pct > 0 ? '+' : ''}${pct}% Power`)
     );
     if (facPrimaryIcon === 'trait') facPrimaryIcon = 'emp';
   }
   if (buildingDef && (buildingDef.trains || entity.type === 'yard') && (faction.buildSpeedMult ?? 1) !== 1) {
     const pct = Math.round((faction.buildSpeedMult - 1) * 100);
-    facNotes.push(
+    facNotes?.push(
       t('uiHud.stats.facNote.prod', { delta: `${pct > 0 ? '+' : ''}${pct}` }, `${pct > 0 ? '+' : ''}${pct}% Prod`)
     );
     if (facPrimaryIcon === 'trait') facPrimaryIcon = 'speed';
   }
   if (faction.vitrixImmune && !isBuilding) {
-    facNotes.push(t('uiHud.stats.facNote.vitrixImmune', undefined, 'Vitrix Immune'));
+    facNotes?.push(t('uiHud.stats.facNote.vitrixImmune', undefined, 'Vitrix Immune'));
     if (facPrimaryIcon === 'trait') facPrimaryIcon = 'yield';
   }
-  if (facNotes.length > 0) {
+  if (facNotes?.length) {
     const facShort = getLocalizedFactionShort(factionId);
     const facTitle = getLocalizedFactionDesc(factionId) || getLocalizedFactionName(factionId);
-    pushBadge(
+    pushNote?.(
       buffs,
       {
         label: `${facShort}: ${facNotes.join(' · ')}`,
@@ -548,7 +606,13 @@ export function getEntityInspectorData(
   }
 
   // Research chips applicable to this entity
-  if (!isBuilding && entity.type !== 'harvester' && entity.type !== 'salvager' && research.has('upg_armor_hp')) {
+  if (
+    !isBuilding &&
+    entity.type !== 'harvester' &&
+    entity.type !== 'salvager' &&
+    research.has('upg_armor_hp') &&
+    wantsBuff('armorHp')
+  ) {
     const name = getDefName(RESEARCH.upg_armor_hp, factionId);
     pushBadge(
       buffs,
@@ -560,7 +624,7 @@ export function getEntityInspectorData(
       'shield'
     );
   }
-  if ((def.weapon || entity.weapon) && research.has('upg_voltaic_ammo')) {
+  if ((def.weapon || entity.weapon) && research.has('upg_voltaic_ammo') && wantsBuff('voltaicAmmo')) {
     const name = getDefName(RESEARCH.upg_voltaic_ammo, factionId);
     pushBadge(
       buffs,
@@ -572,7 +636,7 @@ export function getEntityInspectorData(
       'damage'
     );
   }
-  if ((def.weapon || entity.weapon) && research.has('upg_ai_telemetry')) {
+  if ((def.weapon || entity.weapon) && research.has('upg_ai_telemetry') && wantsBuff('aiTelemetry')) {
     const name = getDefName(RESEARCH.upg_ai_telemetry, factionId);
     pushBadge(
       buffs,
@@ -584,7 +648,7 @@ export function getEntityInspectorData(
       'speed'
     );
   }
-  if (research.has('upg_sensors')) {
+  if (research.has('upg_sensors') && wantsBuff('sensors')) {
     const name = getDefName(RESEARCH.upg_sensors, factionId);
     pushBadge(
       buffs,
@@ -596,9 +660,9 @@ export function getEntityInspectorData(
       'optics'
     );
   }
-  if (research.has('upg_sat_optics')) {
+  const armed = Boolean(def.weapon || entity.weapon);
+  if (research.has('upg_sat_optics') && wantsBuff(armed ? 'satOpticsArmed' : 'satOptics')) {
     const name = getDefShort(RESEARCH.upg_sat_optics, factionId);
-    const armed = Boolean(def.weapon || entity.weapon);
     pushBadge(
       buffs,
       {
@@ -611,7 +675,13 @@ export function getEntityInspectorData(
       'optics'
     );
   }
-  if (unitEntity && unitEntity.category === 'droid' && !faction.vitrixImmune && research.has('upg_rad_shield')) {
+  if (
+    unitEntity &&
+    unitEntity.category === 'droid' &&
+    !faction.vitrixImmune &&
+    research.has('upg_rad_shield') &&
+    wantsBuff('radShield')
+  ) {
     const name = getDefName(RESEARCH.upg_rad_shield, factionId);
     pushBadge(
       buffs,
@@ -623,7 +693,12 @@ export function getEntityInspectorData(
       'hazard'
     );
   }
-  if (!isBuilding && (entity.type === 'harvester' || entity.type === 'salvager') && research.has('upg_harv_boost')) {
+  if (
+    !isBuilding &&
+    (entity.type === 'harvester' || entity.type === 'salvager') &&
+    research.has('upg_harv_boost') &&
+    wantsBuff('harvBoost')
+  ) {
     const name = getDefName(RESEARCH.upg_harv_boost, factionId);
     pushBadge(
       buffs,
@@ -635,7 +710,12 @@ export function getEntityInspectorData(
       'yield'
     );
   }
-  if (isBuilding && entity.type === 'refinery' && research.has('upg_crystal_cracking')) {
+  if (
+    isBuilding &&
+    entity.type === 'refinery' &&
+    research.has('upg_crystal_cracking') &&
+    wantsBuff('crystalCracking')
+  ) {
     const name = getDefName(RESEARCH.upg_crystal_cracking, factionId);
     pushBadge(
       buffs,
@@ -647,7 +727,7 @@ export function getEntityInspectorData(
       'yield'
     );
   }
-  if (isBuilding && entity.type === 'extractor' && research.has('upg_scrap_smelting')) {
+  if (isBuilding && entity.type === 'extractor' && research.has('upg_scrap_smelting') && wantsBuff('scrapSmelting')) {
     const name = getDefName(RESEARCH.upg_scrap_smelting, factionId);
     pushBadge(
       buffs,
@@ -664,7 +744,8 @@ export function getEntityInspectorData(
       entity.type === 'extractor' ||
       entity.type === 'harvester' ||
       entity.type === 'salvager') &&
-    research.has('upg_logistics_net')
+    research.has('upg_logistics_net') &&
+    wantsBuff('logisticsNet')
   ) {
     const name = getDefName(RESEARCH.upg_logistics_net, factionId);
     pushBadge(
@@ -681,7 +762,8 @@ export function getEntityInspectorData(
     buildingDef &&
     buildingDef.power > 0 &&
     (entity.type === 'yard' || entity.type === 'power') &&
-    research.has('upg_power_grid')
+    research.has('upg_power_grid') &&
+    wantsBuff('powerGrid')
   ) {
     const name = getDefName(RESEARCH.upg_power_grid, factionId);
     pushBadge(
@@ -694,7 +776,7 @@ export function getEntityInspectorData(
       'emp'
     );
   }
-  if (isBuilding && entity.type === 'obelisk' && research.has('upg_power_grid')) {
+  if (isBuilding && entity.type === 'obelisk' && research.has('upg_power_grid') && wantsBuff('powerGridObelisk')) {
     const name = getDefShort(RESEARCH.upg_power_grid, factionId);
     const obelisk = getDefShort(BUILDINGS.obelisk, factionId);
     pushBadge(
@@ -707,7 +789,7 @@ export function getEntityInspectorData(
       'speed'
     );
   }
-  if ((entity.type === 'hive' || entity.type === 'swarmer') && research.has('upg_swarm_ai')) {
+  if ((entity.type === 'hive' || entity.type === 'swarmer') && research.has('upg_swarm_ai') && wantsBuff('swarmAi')) {
     const name = getDefName(RESEARCH.upg_swarm_ai, factionId);
     pushBadge(
       buffs,
@@ -723,7 +805,7 @@ export function getEntityInspectorData(
     const curD = unitEntity.selfRepairDrones ?? unitEntity.selfRepairDronesMax ?? 0;
     const maxD = unitEntity.selfRepairDronesMax ?? curD;
     if (curD <= 0) {
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: t('uiHud.stats.badge.repairDronesOffline', { max: maxD }, `Repair Drones 0/${maxD} · Offline`),
@@ -736,7 +818,7 @@ export function getEntityInspectorData(
         },
         'repair'
       );
-    } else {
+    } else if ((stats || unitEntity.selfRepairActive) && wantsBuff(`repairDrones:${curD}/${maxD}`)) {
       pushBadge(
         buffs,
         {
@@ -759,7 +841,7 @@ export function getEntityInspectorData(
       );
     }
   }
-  if (buildingEntity && buildingDef?.isWall) {
+  if (buildingEntity && buildingDef?.isWall && wantsBuff(`wall:${buildingEntity.wallTier}`)) {
     const wTier = buildingEntity.wallTier || 1;
     if (wTier >= 3) {
       const name = getDefName(RESEARCH.upg_wall_t3, factionId);
@@ -788,7 +870,7 @@ export function getEntityInspectorData(
 
   if (unitEntity && (unitEntity.type === 'logistics' || unitDef?.isLeviathan)) {
     const radius = unitDef?.commandAuraRadius ?? LOGISTICS.radius;
-    stats.push({
+    stats?.push({
       id: 'supportRange',
       label: t('uiHud.stats.label.range', undefined, 'RANGE'),
       value: t('uiHud.info.unit.tiles', { value: radius / TILE_SIZE }, '{value} TILES'),
@@ -796,23 +878,23 @@ export function getEntityInspectorData(
       delta: '',
     });
     if (unitEntity.type === 'logistics') {
-      stats.push({
+      stats?.push({
         id: 'repair',
         label: t('uiHud.info.stat.repair', undefined, 'REPAIR'),
         value: `${LOGISTICS.droneCount} × ${LOGISTICS.healRate}/s`,
         state: 'normal',
         delta: '',
       });
-    } else if (ownView) {
+    } else if (stats && ownView) {
       const count = boostedBy(sim, unitEntity);
-      stats.push({
+      stats?.push({
         id: 'boosted',
         label: t('uiHud.support.boosted', undefined, 'BOOSTED'),
         value: String(count),
         state: count ? 'buff' : 'normal',
         delta: '',
       });
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: unitEntity.hasRelicId
@@ -826,6 +908,7 @@ export function getEntityInspectorData(
   }
 
   // Weapon / Combat stats
+  const behindWall = unitEntity ? Boolean(sim.isUnitBehindFriendlyWall?.(unitEntity)) : false;
   const baseW = def.weapon || entity.weapon;
   const curW = entity.weapon || def.weapon;
   if (baseW && curW) {
@@ -857,7 +940,7 @@ export function getEntityInspectorData(
     const baseShotDmg = Math.round(baseW.damage);
     const dmgDelta = effShotDmg - baseShotDmg;
     const shotLabel = salvoCount > 1 ? `${effShotDmg}×${salvoCount}` : `${effShotDmg}`;
-    stats.push({
+    stats?.push({
       id: 'dmg',
       label: t('uiHud.stats.label.dmg', undefined, 'DMG'),
       value: shotLabel,
@@ -870,7 +953,7 @@ export function getEntityInspectorData(
       ),
     });
     if (hazAccMult < 0.99) {
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.badge.steamCloud', undefined, 'Steam Cloud (-45% DMG)'), kind: 'debuff' },
         'hazard'
@@ -902,8 +985,12 @@ export function getEntityInspectorData(
         ? 0
         : round1(((effShotDmg * salvoCount * swarmSalvoScale) / effCd) * empRateMult * powerRateMult);
     const baseDps = round1((baseShotDmg * (baseW.salvoCount || 1)) / Math.max(0.05, baseW.cooldown || 1));
+    if (group) {
+      group.dps += effDps || 0;
+      group.armed++;
+    }
     const dpsDelta = effDps - baseDps;
-    stats.push({
+    stats?.push({
       id: 'dps',
       label: t('uiHud.stats.label.dps', undefined, 'DPS'),
       value: `${effDps}/s`,
@@ -917,7 +1004,6 @@ export function getEntityInspectorData(
     });
 
     const docRangeMult = stratDoc?.rangeMult ?? 1.0;
-    const behindWall = unitEntity ? Boolean(sim.isUnitBehindFriendlyWall?.(unitEntity)) : false;
     const anchoredRangeMult = unitEntity?.anchored ? 1.35 : 1.0;
     const disasterRangeMult = curW.projectile === 'swarm' ? (sim.disasters?.getSortieRangeMult?.(entity) ?? 1.0) : 1.0;
     const effRange = round1(
@@ -933,7 +1019,7 @@ export function getEntityInspectorData(
     const minRange = round1(
       Number((curW as { minRange?: number }).minRange ?? (baseW as { minRange?: number }).minRange ?? 0)
     );
-    stats.push({
+    stats?.push({
       id: 'range',
       label: t('uiHud.stats.label.range', undefined, 'RANGE'),
       value: minRange > 0 ? `${minRange}–${effRange}u` : `${effRange}u`,
@@ -951,7 +1037,7 @@ export function getEntityInspectorData(
 
     // Concise weapon trait tags
     if (minRange > 0) {
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: t('uiHud.stats.trait.minRange', { min: minRange }, `Min Range ${minRange}u`),
@@ -966,7 +1052,7 @@ export function getEntityInspectorData(
       );
     }
     if (curW.canHitAir) {
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: curW.airOnly
@@ -982,7 +1068,7 @@ export function getEntityInspectorData(
     }
     if ((curW.bonusVsVehicle || 1) > 1) {
       const pct = Math.round(((curW.bonusVsVehicle ?? 1) - 1) * 100);
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.trait.vsArmor', { pct }, `+${pct}% vs Armor`), kind: 'trait' },
         'damage'
@@ -994,7 +1080,7 @@ export function getEntityInspectorData(
     if (bonusVsSiege > 1) {
       const mult = Number(bonusVsSiege.toFixed(2));
       const pct = Math.round((bonusVsSiege - 1) * 100);
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: t('uiHud.stats.trait.vsSiege', { mult }, `×${mult} vs Siege`),
@@ -1006,7 +1092,7 @@ export function getEntityInspectorData(
     }
     if ((curW.bonusVsBuilding || 1) > 1) {
       const pct = Math.round(((curW.bonusVsBuilding ?? 1) - 1) * 100);
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.trait.vsBuildings', { pct }, `+${pct}% vs Bldgs`), kind: 'trait' },
         'damage'
@@ -1014,11 +1100,11 @@ export function getEntityInspectorData(
     }
     if ((curW.bonusVsAir || 1) > 1) {
       const pct = Math.round(((curW.bonusVsAir ?? 1) - 1) * 100);
-      pushBadge(buffs, { label: t('uiHud.stats.trait.vsAir', { pct }, `+${pct}% vs Air`), kind: 'trait' }, 'damage');
+      pushNote?.(buffs, { label: t('uiHud.stats.trait.vsAir', { pct }, `+${pct}% vs Air`), kind: 'trait' }, 'damage');
     }
     if ((curW.bonusVsDroid || 1) > 1) {
       const pct = Math.round(((curW.bonusVsDroid ?? 1) - 1) * 100);
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.trait.vsDroids', { pct }, `+${pct}% vs Droids`), kind: 'trait' },
         'damage'
@@ -1028,14 +1114,14 @@ export function getEntityInspectorData(
       const siegeSplash = unitEntity?.type === 'siege' ? (relicBonuses?.siegeSplashBonus ?? 0) : 0;
       const swarmSplashMult = curW.projectile === 'swarm' && hasSwarmUpgrade ? 1.3 : 1.0;
       const effSplash = round1((curW.splash + siegeSplash) * swarmSplashMult);
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.trait.splash', { radius: effSplash }, `Splash ${effSplash}u`), kind: 'trait' },
         'damage'
       );
     }
     if (curW.empDuration) {
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: t('uiHud.stats.trait.empStun', { sec: curW.empDuration }, `EMP Stun ${curW.empDuration}s`),
@@ -1045,7 +1131,7 @@ export function getEntityInspectorData(
       );
     }
     if (curW.interceptsSwarms) {
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.trait.interceptsSwarms', undefined, 'Intercepts Swarms'), kind: 'trait' },
         'shield'
@@ -1053,7 +1139,7 @@ export function getEntityInspectorData(
     }
     if ((curW.prismSplitCount ?? 0) > 0) {
       const splitCount = curW.prismSplitCount ?? 0;
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: t('uiHud.stats.trait.prismSplit', { count: splitCount }, `Prism Split ×${splitCount}`),
@@ -1063,7 +1149,7 @@ export function getEntityInspectorData(
       );
     }
     if (curW.piercingLine) {
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.trait.piercingLine', undefined, 'Line-Piercing'), kind: 'trait' },
         'damage'
@@ -1071,7 +1157,7 @@ export function getEntityInspectorData(
     }
     if ((curW.corrosiveStacks ?? 0) > 0) {
       const corrosiveStacks = curW.corrosiveStacks ?? 0;
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: t('uiHud.stats.trait.corrosive', { stacks: corrosiveStacks }, `Corrosive ×${corrosiveStacks}`),
@@ -1081,11 +1167,15 @@ export function getEntityInspectorData(
       );
     }
     if (curW.fireOnMove) {
-      pushBadge(buffs, { label: t('uiHud.stats.trait.fireOnMove', undefined, 'Fire on Move'), kind: 'trait' }, 'speed');
+      pushNote?.(
+        buffs,
+        { label: t('uiHud.stats.trait.fireOnMove', undefined, 'Fire on Move'), kind: 'trait' },
+        'speed'
+      );
     }
     if ((curW.burnDps ?? 0) > 0) {
       const burnDps = curW.burnDps ?? 0;
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.trait.incendiary', { dps: burnDps }, `Incendiary ${burnDps}/s`), kind: 'trait' },
         'hazard'
@@ -1117,8 +1207,12 @@ export function getEntityInspectorData(
         harpoonMult *
         anchorMult
     );
+    if (group) {
+      group.speed += effSpeed || 0;
+      group.mobile++;
+    }
     const spdDelta = effSpeed - baseSpeed;
-    stats.push({
+    stats?.push({
       id: 'speed',
       label: t('uiHud.stats.label.speed', undefined, 'SPEED'),
       value: `${effSpeed}`,
@@ -1128,7 +1222,7 @@ export function getEntityInspectorData(
     });
 
     if (unitEntity.hasRelicId && !unitDef.isLeviathan) {
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: t('uiHud.stats.badge.relicCarrier', undefined, 'Relic Carrier (-35% SPD)'),
@@ -1144,7 +1238,7 @@ export function getEntityInspectorData(
     }
     if (terMult < 0.99) {
       const pct = Math.round((1 - terMult) * 100);
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.badge.terrainSlow', { pct }, `Terrain Slow (-${pct}% SPD)`), kind: 'debuff' },
         'hazard'
@@ -1152,7 +1246,7 @@ export function getEntityInspectorData(
     }
     if (craterMult < 0.95) {
       const pct = Math.round((1 - craterMult) * 100);
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.badge.craterRoughness', { pct }, `Crater Roughness (-${pct}% SPD)`), kind: 'debuff' },
         'hazard'
@@ -1160,7 +1254,7 @@ export function getEntityInspectorData(
     }
     if (disMult < 0.99) {
       const pct = Math.round((1 - disMult) * 100);
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.badge.ionTurbulence', { pct }, `Ion Turbulence (-${pct}% SPD)`), kind: 'debuff' },
         'hazard'
@@ -1175,8 +1269,8 @@ export function getEntityInspectorData(
       const tier = buildingEntity.wallTier || 1;
       incomingMult *= 0.7 * (tier >= 3 ? 0.68 : tier === 2 ? 0.8 : 1.0);
     }
-    if (lockedDown) {
-      incomingMult *= 0.4;
+    if (lockedDown) incomingMult *= 0.4;
+    if (lockedDown && wantsBuff('lockdown')) {
       pushBadge(
         buffs,
         {
@@ -1191,8 +1285,8 @@ export function getEntityInspectorData(
       incomingMult /= stratAdj?.bastionArmorMult ?? 1.0;
     }
   } else if (unitEntity) {
-    if (sim.isUnitBehindFriendlyWall?.(unitEntity)) {
-      incomingMult *= 0.7;
+    if (behindWall) incomingMult *= 0.7;
+    if (behindWall && wantsBuff('wallCover')) {
       pushBadge(
         buffs,
         {
@@ -1208,8 +1302,10 @@ export function getEntityInspectorData(
       : getCoverDamageMultiplier(sim as Parameters<typeof getCoverDamageMultiplier>[0], unitEntity);
     if (coverMult < 0.999) {
       // Does not stack with wall cover: the stronger of the two applies
-      incomingMult *= coverFieldMultiplierAfterWall(coverMult, Boolean(sim.isUnitBehindFriendlyWall?.(unitEntity)));
-      const coverDrPct = Math.round((1 - coverMult) * 100);
+      incomingMult *= coverFieldMultiplierAfterWall(coverMult, behindWall);
+    }
+    const coverDrPct = Math.round((1 - coverMult) * 100);
+    if (coverMult < 0.999 && wantsBuff(`cover:${coverDrPct}`)) {
       pushBadge(
         buffs,
         {
@@ -1225,8 +1321,8 @@ export function getEntityInspectorData(
     }
     if ((relicBonuses?.armorMult ?? 1.0) > 1.0) incomingMult /= relicBonuses?.armorMult ?? 1.0;
     if ((stratDoc?.armorMult ?? 1.0) > 1.0) incomingMult /= stratDoc?.armorMult ?? 1.0;
-    if ((leviAura?.armorMult ?? 1.0) > 1.0) {
-      incomingMult /= leviAura?.armorMult ?? 1.0;
+    if ((leviAura?.armorMult ?? 1.0) > 1.0) incomingMult /= leviAura?.armorMult ?? 1.0;
+    if ((leviAura?.armorMult ?? 1.0) > 1.0 && wantsBuff(`leviathanAura:${leviAura?.sourceId}`)) {
       const source = typeof leviAura?.sourceId === 'number' ? sim.unitById?.get(leviAura.sourceId) : undefined;
       const leviName = titleCaseShort(
         getDefShort(UNITS.leviathan, source ? (sim.teams?.[source.team]?.faction ?? factionId) : factionId)
@@ -1247,7 +1343,7 @@ export function getEntityInspectorData(
   }
   const drPct = Math.round((1 - incomingMult) * 100);
   if (drPct > 0) {
-    stats.push({
+    stats?.push({
       id: 'armor',
       label: t('uiHud.stats.label.armorDr', undefined, 'ARMOR DR'),
       value: `${drPct}%`,
@@ -1261,7 +1357,7 @@ export function getEntityInspectorData(
   if (buildingEntity && buildingDef) {
     if (buildingDef.power) {
       if (buildingEntity.poweredOff) {
-        stats.push({
+        stats?.push({
           id: 'power',
           label: t('uiHud.stats.label.power', undefined, 'POWER'),
           value: t('uiHud.stats.value.off', undefined, 'OFF'),
@@ -1269,7 +1365,7 @@ export function getEntityInspectorData(
           state: 'debuff',
           title: t('uiHud.stats.powerOffTitle', undefined, 'Manually powered down'),
         });
-        pushBadge(
+        pushNote?.(
           buffs,
           { label: t('uiHud.stats.badge.poweredOff', undefined, 'Powered Off'), kind: 'debuff', tone: 'power' },
           'emp'
@@ -1284,8 +1380,9 @@ export function getEntityInspectorData(
             ? YARD_TIERS?.[clamp(Math.round(buildingEntity.yardTier || 1), 1, 4)]?.powerBonus || 0
             : 0;
         const effPow = Math.round((buildingDef.power + yardTierBonus) * gridMult * facPowMult) + adjPow;
+        if (group && Number.isFinite(effPow)) group.power = (group.power ?? 0) + effPow;
         const powDelta = effPow - buildingDef.power;
-        stats.push({
+        stats?.push({
           id: 'power',
           label: t('uiHud.stats.label.power', undefined, 'POWER'),
           value: `+${effPow}⚡`,
@@ -1299,7 +1396,8 @@ export function getEntityInspectorData(
             ? getFacilityPowerDelta(entity.type, buildingEntity.yardTier || 1)
             : 0;
         const effDraw = buildingDef.power + facPowerDelta;
-        stats.push({
+        if (group && Number.isFinite(effDraw)) group.power = (group.power ?? 0) + effDraw;
+        stats?.push({
           id: 'power',
           label: t('uiHud.stats.label.power', undefined, 'POWER'),
           value: `${effDraw}⚡`,
@@ -1317,7 +1415,7 @@ export function getEntityInspectorData(
       }
     }
 
-    if (buildingDef.trains || entity.type === 'yard') {
+    if (stats && (buildingDef.trains || entity.type === 'yard')) {
       const logBoost = sim.strategy?.getLogisticsBoost?.(team) ?? 1.0;
       const wonderProdMult = wonderBonus?.prodSpeedMult ?? 1.0;
       const prodMult =
@@ -1331,7 +1429,7 @@ export function getEntityInspectorData(
         (ts?.lowPower ? 0.5 : 1.0);
       const prodPct = Math.round(prodMult * 100);
       const prodDelta = prodPct - 100;
-      stats.push({
+      stats?.push({
         id: 'prod',
         label: t('uiHud.stats.label.prodSpd', undefined, 'PROD SPD'),
         value: `${prodPct}%`,
@@ -1343,13 +1441,13 @@ export function getEntityInspectorData(
       });
     }
 
-    if (entity.type === 'yard') {
+    if (stats && entity.type === 'yard') {
       const yardTier = clamp(Math.round(buildingEntity.yardTier || 1), 1, 4);
       const tierDef = YARD_TIERS?.[yardTier] || YARD_TIERS?.[1];
       const tierTitle = getYardTierName(yardTier, factionId);
       const yardName = getDefName(BUILDINGS.yard, factionId);
       const popCap = tierDef?.popCap ?? (yardTier >= 4 ? 280 : yardTier === 3 ? 200 : yardTier === 2 ? 130 : 75);
-      stats.push({
+      stats?.push({
         id: 'yardtier',
         label: t('uiHud.stats.label.yardTier', undefined, 'YARD TIER'),
         value: `T${yardTier}/4`,
@@ -1361,7 +1459,7 @@ export function getEntityInspectorData(
           `${tierTitle} (Tier ${yardTier} of 4)`
         ),
       });
-      stats.push({
+      stats?.push({
         id: 'popcap',
         label: t('uiHud.stats.label.popCap', undefined, 'POP CAP'),
         value: t('uiHud.stats.value.popCap', { cap: popCap }, `+${popCap} POP`),
@@ -1375,7 +1473,7 @@ export function getEntityInspectorData(
       });
     }
 
-    if (entity.type === 'refinery' || entity.type === 'extractor') {
+    if (stats && (entity.type === 'refinery' || entity.type === 'extractor')) {
       const isRef = entity.type === 'refinery';
       const tier = clamp(Math.round(buildingEntity.yardTier || 1), 1, 3);
       const tierSpec = FACILITY_TIERS[entity.type][tier] || FACILITY_TIERS[entity.type][1];
@@ -1393,7 +1491,7 @@ export function getEntityInspectorData(
       const hopperDelta = hopperCap - tierSpec.rawCap;
       const purityMult = isRef ? (ts?.vtxPurityMult ?? 1.0) : (ts?.scrapPurityMult ?? 1.0);
 
-      stats.push({
+      stats?.push({
         id: 'factier',
         label: t('uiHud.stats.label.tier', undefined, 'TIER'),
         value: `T${tier}/3`,
@@ -1401,7 +1499,7 @@ export function getEntityInspectorData(
         state: tier > 1 ? 'buff' : 'normal',
         title: t('uiHud.stats.facilityTierTitle', { name: tierSpecName, tier }, `${tierSpecName} (Tier ${tier} of 3)`),
       });
-      stats.push({
+      stats?.push({
         id: 'process',
         label: t('uiHud.stats.label.process', undefined, 'PROCESS'),
         value: `+${isRef ? (Number.isInteger(effRate) ? effRate : effRate.toFixed(1)) : effRate.toFixed(1)}/s`,
@@ -1419,7 +1517,7 @@ export function getEntityInspectorData(
               `Effective Scrap smelting cap (base +${baseRate}/s at T${tier})`
             ),
       });
-      stats.push({
+      stats?.push({
         id: 'sloteff',
         label: t('uiHud.stats.label.slotEff', undefined, 'SLOT EFF'),
         value: `${slotPct}%`,
@@ -1431,7 +1529,7 @@ export function getEntityInspectorData(
           `Facility rank #${rank} (highest-tier facilities claim top efficiency slots first)`
         ),
       });
-      stats.push({
+      stats?.push({
         id: 'hopper',
         label: t('uiHud.stats.label.hopper', undefined, 'HOPPER'),
         value: isRef
@@ -1445,7 +1543,7 @@ export function getEntityInspectorData(
       });
       if (purityMult > 1.005) {
         const purityPct = Math.round(purityMult * 100);
-        stats.push({
+        stats?.push({
           id: 'purity',
           label: t('uiHud.stats.label.purity', undefined, 'PURITY'),
           value: `${purityPct}%`,
@@ -1471,7 +1569,7 @@ export function getEntityInspectorData(
             )
           );
         }
-        stats.push({
+        stats?.push({
           id: 'smelt',
           label: t('uiHud.stats.label.smelt', undefined, 'SMELT'),
           value: `+${SMELTER_ALLOY_PER_SEC}/s`,
@@ -1493,7 +1591,7 @@ export function getEntityInspectorData(
       const yieldMult = (relicBonuses?.yieldMult ?? 1.0) * logBoost * doomsdayMult * (ts?.lowPower ? 0.5 : 1.0);
       const effVtx = round1(buildingDef.creditsPerSec * yieldMult);
       const vDelta = effVtx - buildingDef.creditsPerSec;
-      stats.push({
+      stats?.push({
         id: 'credits_trickle',
         label: t('uiHud.stats.label.vtx', undefined, 'VTX'),
         value: `+$${effVtx}/s`,
@@ -1506,7 +1604,7 @@ export function getEntityInspectorData(
         ),
       });
     }
-    if (buildingDef.alloyRate && entity.type !== 'extractor') {
+    if (stats && buildingDef.alloyRate && entity.type !== 'extractor') {
       const logBoost = sim.strategy?.getLogisticsBoost?.(team) ?? 1.0;
       const doomsdayMult =
         (sim as { doomsday?: { getEconomyYieldMult?: () => number } | null })?.doomsday?.getEconomyYieldMult?.() ?? 1.0;
@@ -1532,7 +1630,7 @@ export function getEntityInspectorData(
       const siloT2 = entity.type === 'silo' && (buildingEntity.yardTier || 1) >= 2;
       const cap = siloT2 ? SILO_TIER2_UPGRADE.silo.storage : buildingDef.storage;
       const capDelta = cap - buildingDef.storage;
-      stats.push({
+      stats?.push({
         id: 'storage',
         label: t('uiHud.stats.label.vtxCap', undefined, 'VTX CAP'),
         value: `+$${cap}`,
@@ -1551,7 +1649,7 @@ export function getEntityInspectorData(
       const siloT2 = entity.type === 'alloysilo' && (buildingEntity.yardTier || 1) >= 2;
       const cap = siloT2 ? SILO_TIER2_UPGRADE.alloysilo.alloyStorage : buildingDef.alloyStorage;
       const capDelta = cap - buildingDef.alloyStorage;
-      stats.push({
+      stats?.push({
         id: 'alloycap',
         label: t('uiHud.stats.label.alloyCap', undefined, 'ALLOY CAP'),
         value: `+${cap}`,
@@ -1567,7 +1665,7 @@ export function getEntityInspectorData(
       });
     }
     if (entity.type === 'repairbay') {
-      stats.push({
+      stats?.push({
         id: 'heal',
         label: t('uiHud.stats.label.heal', undefined, 'HEAL'),
         value: `${buildingDef.healRate || 26}/s`,
@@ -1590,7 +1688,7 @@ export function getEntityInspectorData(
         )
       );
       const shCur = Math.round(buildingEntity.shieldHp ?? shMax);
-      stats.push({
+      stats?.push({
         id: 'shield',
         label: t('uiHud.stats.label.domeShld', undefined, 'DOME SHLD'),
         value: `${shCur}/${shMax}`,
@@ -1613,7 +1711,7 @@ export function getEntityInspectorData(
         st === 'launching' && mPhase && STARSHIP_PHASE_LABELS[mPhase]
           ? STARSHIP_PHASE_LABELS[mPhase]
           : stageLabels[st] || st.toUpperCase();
-      stats.push({
+      stats?.push({
         id: 'launchpad_stage',
         label: t('uiHud.stats.label.gantry', undefined, 'GANTRY'),
         value: phaseTxt,
@@ -1621,7 +1719,7 @@ export function getEntityInspectorData(
         state: st === 'ready_to_launch' || st === 'launching' ? 'buff' : 'normal',
       });
       const flights = Number(buildingEntity.flightCount) || 0;
-      if (flights > 0) {
+      if (flights > 0 && wantsBuff(`flights:${flights}`)) {
         pushBadge(
           buffs,
           {
@@ -1644,7 +1742,7 @@ export function getEntityInspectorData(
         );
       }
     }
-    if (stratAdj?.tags?.includes('power_district')) {
+    if (stratAdj?.tags?.includes('power_district') && wantsBuff(`powerDistrict:${stratAdj.powerBonus}`)) {
       const powerBonus = stratAdj.powerBonus ?? 0;
       pushBadge(
         buffs,
@@ -1656,7 +1754,7 @@ export function getEntityInspectorData(
         'emp'
       );
     }
-    if (stratAdj?.tags?.includes('powered_hub')) {
+    if (stratAdj?.tags?.includes('powered_hub') && wantsBuff(`gridAdjacent:${stratAdj.prodSpeedMult}`)) {
       const pct = Math.round(((stratAdj.prodSpeedMult ?? 1) - 1) * 100);
       pushBadge(
         buffs,
@@ -1671,41 +1769,45 @@ export function getEntityInspectorData(
     if (stratAdj?.wallBastionBonus) {
       const rofPct = Math.round(((stratAdj.bastionFireRateMult ?? 1) - 1) * 100);
       const armPct = Math.round(((stratAdj.bastionArmorMult ?? 1) - 1) * 100);
-      pushBadge(
-        buffs,
-        {
-          label: t(
-            'uiHud.stats.badge.wallBastion',
-            { rofPct, armPct },
-            `Wall Bastion (+${rofPct}% ROF · +${armPct}% Armor)`
-          ),
-          kind: 'buff',
-          tone: 'cover',
-          title: t('uiHud.stats.badge.wallBastionTitle', undefined, 'Protected by adjacent fortress wall'),
-        },
-        'shield'
-      );
+      if (wantsBuff(`wallBastion:${rofPct}:${armPct}`)) {
+        pushBadge(
+          buffs,
+          {
+            label: t(
+              'uiHud.stats.badge.wallBastion',
+              { rofPct, armPct },
+              `Wall Bastion (+${rofPct}% ROF · +${armPct}% Armor)`
+            ),
+            kind: 'buff',
+            tone: 'cover',
+            title: t('uiHud.stats.badge.wallBastionTitle', undefined, 'Protected by adjacent fortress wall'),
+          },
+          'shield'
+        );
+      }
     } else if (stratAdj?.tags?.includes('relay_boost')) {
       const rofPct = Math.round(((stratAdj.bastionFireRateMult ?? 1.15) - 1) * 100);
-      pushBadge(
-        buffs,
-        {
-          label: t('uiHud.stats.badge.relayBoost', { pct: rofPct }, `Relay Boost (+${rofPct}% ROF)`),
-          kind: 'buff',
-          title: t('uiHud.stats.badge.relayBoostTitle', undefined, 'Boosted by adjacent Grid Relay Pylon'),
-        },
-        'speed'
-      );
+      if (wantsBuff(`relayBoost:${rofPct}`)) {
+        pushBadge(
+          buffs,
+          {
+            label: t('uiHud.stats.badge.relayBoost', { pct: rofPct }, `Relay Boost (+${rofPct}% ROF)`),
+            kind: 'buff',
+            title: t('uiHud.stats.badge.relayBoostTitle', undefined, 'Boosted by adjacent Grid Relay Pylon'),
+          },
+          'speed'
+        );
+      }
     }
   }
 
   // Harvester economy stats
-  if (unitEntity && unitDef && entity.type === 'harvester') {
+  if (stats && unitEntity && unitDef && entity.type === 'harvester') {
     const harvestMult = faction.harvestMult ?? faction.harvestRateMult ?? 1.0;
     const baseHarvestRate = unitDef.harvestRate ?? 1.8;
     const effRate = round1((unitEntity.harvestRate ?? baseHarvestRate) * harvestMult);
     const rateDelta = effRate - (unitDef.harvestRate || effRate);
-    stats.push({
+    stats?.push({
       id: 'harvest',
       label: t('uiHud.stats.label.harvest', undefined, 'HARVEST'),
       value: `${effRate}/s`,
@@ -1720,7 +1822,7 @@ export function getEntityInspectorData(
     const baseCargoCap = unitDef.cargoCapacity ?? 35;
     const effCap = Math.round(unitEntity.cargoCapacity ?? baseCargoCap);
     const capDelta = effCap - (unitDef.cargoCapacity || effCap);
-    stats.push({
+    stats?.push({
       id: 'cargo',
       label: t('uiHud.stats.label.capacity', undefined, 'CAPACITY'),
       value: `${effCap}`,
@@ -1731,11 +1833,11 @@ export function getEntityInspectorData(
   }
 
   // Salvager economy stats
-  if (unitEntity && unitDef && (entity.type === 'salvager' || unitDef.isSalvager)) {
+  if (stats && unitEntity && unitDef && (entity.type === 'salvager' || unitDef.isSalvager)) {
     const baseRate = unitDef.gatherRate ?? 4.0;
     const effRate = round1(unitEntity.gatherRate ?? baseRate);
     const rateDelta = effRate - baseRate;
-    stats.push({
+    stats?.push({
       id: 'salvage',
       label: t('uiHud.stats.label.salvage', undefined, 'SALVAGE'),
       value: `${effRate.toFixed(1)}/s`,
@@ -1750,7 +1852,7 @@ export function getEntityInspectorData(
     const baseCap = unitDef.cargoCap ?? unitDef.cargoCapacity ?? 32;
     const effCap = Math.round(unitEntity.cargoCap ?? unitEntity.cargoCapacity ?? baseCap);
     const capDelta = effCap - baseCap;
-    stats.push({
+    stats?.push({
       id: 'cargocap',
       label: t('uiHud.stats.label.cargoCap', undefined, 'CARGO CAP'),
       value: `${effCap}`,
@@ -1761,9 +1863,9 @@ export function getEntityInspectorData(
   }
 
   // Unit Population Cost
-  if (unitEntity && unitDef) {
+  if (stats && unitEntity && unitDef) {
     const popCost = formatNumber(unitEntity.popCost ?? unitDef.popCost ?? 1);
-    stats.push({
+    stats?.push({
       id: 'popcost',
       label: t('uiHud.stats.label.popCost', undefined, 'POP COST'),
       value: popCost,
@@ -1783,7 +1885,7 @@ export function getEntityInspectorData(
     if (baseUnitRegen > 0) {
       regenPerSec = round1(baseUnitRegen * unitRegenMult);
     }
-    if ((unitEntity.vetRank || 0) > 0 && vet) {
+    if ((unitEntity.vetRank || 0) > 0 && vet && wantsBuff(`veterancy:${unitEntity.vetRank}`)) {
       const rankPct = Math.round(((vet.dmgMult || 1) - 1) * 100);
       const rankName = getVetRankName(unitEntity.vetRank || 0, factionId);
       pushBadge(
@@ -1804,9 +1906,9 @@ export function getEntityInspectorData(
     }
     const vetRank = Math.max(0, Math.min(2, Math.round(unitEntity.vetRank || 0)));
     const vetXp = Math.max(0, Math.round(Number((unitEntity as { vetXp?: number }).vetXp ?? 0)));
-    if (baseW || vetRank > 0 || vetXp > 0) {
+    if (stats && (baseW || vetRank > 0 || vetXp > 0)) {
       if (vetRank >= 2) {
-        stats.push({
+        stats?.push({
           id: 'vetxp',
           label: t('uiHud.stats.label.veterancy', undefined, 'VETERANCY'),
           value: t('uiHud.stats.value.maxRank', undefined, 'MAX RANK'),
@@ -1824,7 +1926,7 @@ export function getEntityInspectorData(
         const xpMult =
           typeof nextSpec?.xpMult === 'number' && nextSpec.xpMult > 0 ? nextSpec.xpMult : nextRank === 1 ? 4.0 : 10.0;
         const threshold = Math.round(Math.max(100, baseHp) * xpMult);
-        stats.push({
+        stats?.push({
           id: 'vetxp',
           label: t('uiHud.stats.label.veterancy', undefined, 'VETERANCY'),
           value: t(
@@ -1848,7 +1950,7 @@ export function getEntityInspectorData(
     regenPerSec = round1(Math.min(28.0, baseWallRegen * wallRegenMult));
   }
   if (regenPerSec > 0) {
-    stats.push({
+    stats?.push({
       id: 'regen',
       label: t('uiHud.stats.label.regen', undefined, 'REGEN'),
       value: `+${regenPerSec}/s`,
@@ -1867,7 +1969,7 @@ export function getEntityInspectorData(
     const radVal = Math.round((unitEntity.radResist ?? unitDef.radResist ?? 0) * 100);
     const baseRad = Math.round((unitDef.radResist ?? 0) * 100);
     const rDelta = radVal - baseRad;
-    stats.push({
+    stats?.push({
       id: 'radshld',
       label: t('uiHud.stats.label.radShld', undefined, 'RAD SHLD'),
       value: `${radVal}%`,
@@ -1882,7 +1984,7 @@ export function getEntityInspectorData(
   const effSight = Math.round(entity.sight ?? baseSight);
   if (baseSight > 0 || effSight > 0) {
     const sightDelta = effSight - baseSight;
-    stats.push({
+    stats?.push({
       id: 'sight',
       label: t('uiHud.stats.label.sight', undefined, 'SIGHT'),
       value: `${effSight}T`,
@@ -1896,13 +1998,17 @@ export function getEntityInspectorData(
   if (unitEntity) {
     const st = String(unitEntity.state || '').toUpperCase();
     if (HARVEST_STATES.has(st)) {
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.badge.harvesting', undefined, 'Harvesting'), kind: 'trait', tone: 'harvest' },
         'yield'
       );
     } else if (st === 'IDLE') {
-      pushBadge(buffs, { label: t('uiHud.stats.badge.idle', undefined, 'Idle'), kind: 'trait', tone: 'idle' }, 'trait');
+      pushNote?.(
+        buffs,
+        { label: t('uiHud.stats.badge.idle', undefined, 'Idle'), kind: 'trait', tone: 'idle' },
+        'trait'
+      );
     }
   } else if (
     buildingEntity &&
@@ -1911,7 +2017,7 @@ export function getEntityInspectorData(
     ts?.lowPower &&
     !buildingEntity.poweredOff
   ) {
-    pushBadge(
+    pushNote?.(
       buffs,
       { label: t('uiHud.stats.badge.lowPower', undefined, 'Low Power (-50% Speed)'), kind: 'debuff', tone: 'power' },
       'emp'
@@ -1921,7 +2027,7 @@ export function getEntityInspectorData(
   // Unit movement/utility traits & active team macro buffs
   if (unitEntity && unitDef) {
     if (unitDef.flying) {
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: t('uiHud.stats.trait.airborne', undefined, 'Airborne'),
@@ -1931,7 +2037,7 @@ export function getEntityInspectorData(
         'speed'
       );
     } else if (unitDef.maglev) {
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: t('uiHud.stats.trait.maglevHover', undefined, 'Maglev Hover'),
@@ -1941,7 +2047,7 @@ export function getEntityInspectorData(
         'speed'
       );
     } else if (unitDef.movementClass === 'hover' || unitDef.canCrossWater || unitEntity.canCrossWater) {
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: t('uiHud.stats.trait.hover', undefined, 'Hover'),
@@ -1952,7 +2058,7 @@ export function getEntityInspectorData(
       );
     }
     if (unitDef.isEngineer) {
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.trait.captureRepair', undefined, 'Capture & Repair'), kind: 'trait' },
         'repair'
@@ -1962,10 +2068,10 @@ export function getEntityInspectorData(
       Boolean(unitEntity.cloaked || unitEntity.stealthed) &&
       !((unitEntity.firingRevealTimer ?? 0) > 0) &&
       !((unitEntity.exposedTimer ?? 0) > 0);
-    if (isCloakedActive) {
+    if (isCloakedActive && wantsBuff('cloaked')) {
       pushBadge(buffs, { label: t('uiHud.stats.badge.cloaked', undefined, 'CLOAKED'), kind: 'buff' }, 'optics');
     }
-    if (unitEntity.anchored) {
+    if (unitEntity.anchored && wantsBuff('anchored')) {
       pushBadge(
         buffs,
         {
@@ -1976,15 +2082,15 @@ export function getEntityInspectorData(
         'damage'
       );
     }
-    if ((unitEntity.scrapTier ?? 0) >= 1) {
-      const tier = Math.min(2, Math.floor(unitEntity.scrapTier ?? 1));
+    const scrapTier = Math.min(2, Math.floor(unitEntity.scrapTier ?? 0));
+    if (scrapTier >= 1 && wantsBuff(`scrapTier:${scrapTier}`)) {
       pushBadge(
         buffs,
         {
-          label: t('uiHud.stats.badge.scrapTier', { tier }, `SCRAP T${tier}`),
+          label: t('uiHud.stats.badge.scrapTier', { tier: scrapTier }, `SCRAP T${scrapTier}`),
           kind: 'buff',
           title:
-            tier >= 2
+            scrapTier >= 2
               ? t('uiHud.stats.badge.scrapT2Title', undefined, '+30% HP, +25% DMG, Nitro-Core blast')
               : t('uiHud.stats.badge.scrapT1Title', undefined, '+15% HP, +15% ROF'),
         },
@@ -1992,7 +2098,7 @@ export function getEntityInspectorData(
       );
     }
     if ((unitEntity.harpoonedTimer ?? 0) > 0) {
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: t('uiHud.stats.badge.harpooned', undefined, 'HARPOONED'),
@@ -2002,22 +2108,26 @@ export function getEntityInspectorData(
         'hazard'
       );
     }
-    if ((unitEntity.morphProgress ?? 0) > 0) {
-      const pct = Math.round(clamp(unitEntity.morphProgress ?? 0, 0, 1) * 100);
-      pushBadge(buffs, { label: t('uiHud.stats.badge.morph', { pct }, `MORPH ${pct}%`), kind: 'buff' }, 'aura');
+    const morphPct = Math.round(clamp(unitEntity.morphProgress ?? 0, 0, 1) * 100);
+    if ((unitEntity.morphProgress ?? 0) > 0 && wantsBuff(`morph:${morphPct}`)) {
+      pushBadge(
+        buffs,
+        { label: t('uiHud.stats.badge.morph', { pct: morphPct }, `MORPH ${morphPct}%`), kind: 'buff' },
+        'aura'
+      );
     }
     if (unitEntity.packedBuildingType) {
       const bDef = BUILDINGS[unitEntity.packedBuildingType];
       const packedName = bDef
         ? getDefShort(bDef, factionId).toUpperCase()
         : unitEntity.packedBuildingType.toUpperCase();
-      pushBadge(
+      pushNote?.(
         buffs,
         { label: t('uiHud.stats.badge.packed', { name: packedName }, `PACKED ${packedName}`), kind: 'trait' },
         'trait'
       );
     }
-    if (chitinAcidSurgeBonus) {
+    if (chitinAcidSurgeBonus && wantsBuff('acidSurge')) {
       pushBadge(
         buffs,
         {
@@ -2039,7 +2149,7 @@ export function getEntityInspectorData(
         !unitEntity.pathBlockedReason
           ? formatPathBlockedReason(unitEntity.pathBlockedReason)
           : unitEntity.pathBlockedReason;
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: blockedLabel,
@@ -2061,7 +2171,7 @@ export function getEntityInspectorData(
       0,
       Math.min(2, Math.round(Number(buildingEntity.furnaceStacks ?? stratAdj?.furnaceStacks ?? 0)))
     );
-    if (fStacks >= 1) {
+    if (fStacks >= 1 && wantsBuff(`furnace:${fStacks}`)) {
       pushBadge(
         buffs,
         {
@@ -2076,7 +2186,7 @@ export function getEntityInspectorData(
       );
     }
     const hTier = Math.max(0, Math.round(Number(buildingEntity.harmonicTier ?? 0)));
-    if (hTier >= 1) {
+    if (hTier >= 1 && wantsBuff(`harmonic:${hTier}`)) {
       pushBadge(
         buffs,
         {
@@ -2088,7 +2198,7 @@ export function getEntityInspectorData(
       );
     }
     const siphonPow = Math.round(Number(buildingEntity.siphonPower ?? 0));
-    if (siphonPow > 0) {
+    if (siphonPow > 0 && wantsBuff(`siphon:${siphonPow}`)) {
       pushBadge(
         buffs,
         {
@@ -2100,7 +2210,7 @@ export function getEntityInspectorData(
       );
     }
     if ((buildingEntity.freezeTimer ?? 0) > 0) {
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: t('uiHud.stats.badge.frozen', undefined, 'FROZEN -25%'),
@@ -2111,7 +2221,7 @@ export function getEntityInspectorData(
       );
     }
     if ((buildingEntity.armorFractureTimer ?? 0) > 0) {
-      pushBadge(
+      pushNote?.(
         buffs,
         {
           label: t('uiHud.stats.badge.fractured', undefined, 'FRACTURED'),
@@ -2128,7 +2238,7 @@ export function getEntityInspectorData(
   if (bileStacks > 0) {
     const pct = bileStacks * 12;
     const dps = bileStacks * 6;
-    pushBadge(
+    pushNote?.(
       buffs,
       {
         label: t('uiHud.stats.badge.bile', { pct }, `BILE -${pct}%`),
@@ -2150,7 +2260,7 @@ export function getEntityInspectorData(
     );
   }
   if (Number((entity as { bountyTimer?: number }).bountyTimer ?? 0) > 0) {
-    pushBadge(
+    pushNote?.(
       buffs,
       {
         label: t('uiHud.stats.badge.bounty', undefined, 'BOUNTY'),
@@ -2161,7 +2271,7 @@ export function getEntityInspectorData(
     );
   }
   if (Number((entity as { thermalMarkTimer?: number }).thermalMarkTimer ?? 0) > 0) {
-    pushBadge(
+    pushNote?.(
       buffs,
       {
         label: t('uiHud.stats.badge.thermal', undefined, 'THERMAL'),
@@ -2172,7 +2282,7 @@ export function getEntityInspectorData(
     );
   }
   if (Number((entity as { preyMarkTimer?: number }).preyMarkTimer ?? 0) > 0) {
-    pushBadge(
+    pushNote?.(
       buffs,
       {
         label: t('uiHud.stats.badge.prey', undefined, 'PREY'),
@@ -2183,14 +2293,17 @@ export function getEntityInspectorData(
     );
   }
 
-  const relicEffects = resolveRelicActiveEffects(relicBonuses, factionId);
-  const relicEffectLabels = relicEffects.map((e) => e.label);
   const socketedRelics = buildingEntity
     ? (sim.relics?.relics || sim.relics?.cores || []).filter((r) => r && r.socketBuildingId === buildingEntity.id)
     : [];
   const socketedCount = socketedRelics.length || (buildingEntity ? buildingEntity.socketedCores || 0 : 0);
 
-  if (buildingEntity && socketedCount > 0) {
+  const housesCores = socketedCount > 0;
+  const teamVault = !housesCores && relicBonuses !== null && relicBonuses.tier > 0;
+  const wantsRelics = housesCores ? wantsBuff(`cores:${socketedCount}`) : teamVault && wantsBuff('relicVault');
+  const relicEffects = wantsRelics ? resolveRelicActiveEffects(relicBonuses, factionId) : [];
+  const relicEffectLabels = relicEffects.map((e) => e.label);
+  if (housesCores && wantsRelics) {
     const housingLabel =
       socketedCount === 1
         ? t(
@@ -2238,7 +2351,7 @@ export function getEntityInspectorData(
         relicEffects[i].icon
       );
     }
-  } else if (relicBonuses && relicBonuses.tier > 0) {
+  } else if (relicBonuses && wantsRelics) {
     // One short chip: the team-wide bonuses are in its tooltip and the core vault panel, so the
     // inspector never carries a line wider than the card.
     const cCount = relicBonuses.coreCount;
@@ -2269,7 +2382,7 @@ export function getEntityInspectorData(
     pushBadge(buffs, { label, kind: 'buff', title }, 'aura');
   }
   const dirId = stratDir?.activeId ?? stratDir?.id;
-  if (dirId) {
+  if (dirId && wantsBuff('directive')) {
     const dirLore = getDirectiveText(String(dirId), factionId);
     const dirName = dirLore.name !== String(dirId) ? dirLore.name : stratDir?.label || stratDir?.name || String(dirId);
     pushBadge(
@@ -2279,7 +2392,7 @@ export function getEntityInspectorData(
     );
   }
   const docId = stratDoc?.doctrineId ?? stratDoc?.id;
-  if (docId) {
+  if (docId && wantsBuff('doctrine')) {
     const docName = t(`lore.doctrine.${docId}.name`, undefined, stratDoc?.label || stratDoc?.name || String(docId));
     pushBadge(
       buffs,
@@ -2289,7 +2402,8 @@ export function getEntityInspectorData(
   }
   if (
     wonderBonus?.active &&
-    (unitEntity || entity.type === 'wonder' || buildingDef?.trains || entity.type === 'yard')
+    (unitEntity || entity.type === 'wonder' || buildingDef?.trains || entity.type === 'yard') &&
+    wantsBuff('sovereignty')
   ) {
     pushBadge(
       buffs,
@@ -2297,8 +2411,13 @@ export function getEntityInspectorData(
       'aura'
     );
   }
-  if (unitEntity && (unitEntity.overshield ?? 0) > 0 && (unitEntity.overshieldTimer ?? 0) > 0) {
-    const shld = Math.round(unitEntity.overshield!);
+  const shld = Math.round(unitEntity?.overshield ?? 0);
+  if (
+    unitEntity &&
+    (unitEntity.overshield ?? 0) > 0 &&
+    (unitEntity.overshieldTimer ?? 0) > 0 &&
+    wantsBuff(`overshield:${shld}`)
+  ) {
     pushBadge(
       buffs,
       {
@@ -2309,7 +2428,7 @@ export function getEntityInspectorData(
     );
   }
   if ((entity.empTimer || 0) > 0.05) {
-    pushBadge(
+    pushNote?.(
       buffs,
       {
         label: t('uiHud.stats.badge.empDisrupted', undefined, 'EMP Disrupted (-65% SPD · Weapons Offline)'),
@@ -2320,6 +2439,7 @@ export function getEntityInspectorData(
     );
   }
 
+  if (!stats) return { role, description: '', maxHp, baseHp, hpDelta, stats: [], buffs };
   const description = getDefDesc(def, factionId) || def.desc || '';
   const repair = unitDef?.isEngineer
     ? sapperRepairDetails()
@@ -2349,56 +2469,38 @@ export function getMultiSelectionSummary(
     return { description: '', stats: [], buffs: [] };
   }
 
-  let totalDps = 0;
-  let armedCount = 0;
-  let speedSum = 0;
-  let unitCount = 0;
+  const group: GroupTally = {
+    dps: 0,
+    armed: 0,
+    speed: 0,
+    mobile: 0,
+    power: null,
+    buffs: new Map(),
+    teams: new Map(),
+  };
   let population = 0;
-  let netPower = 0;
-  let hasPower = false;
-  const buffMap = new Map<string, EntityStatBadge>();
-
-  for (let i = 0; i < entities.length; i++) {
-    const e = entities[i];
+  for (const e of entities) {
     if (e.kind === 'unit') population += e.popCost ?? UNITS[e.type]?.popCost ?? 1;
-    const info = getEntityInspectorData(sim, e);
-    for (const s of info.stats) {
-      if (s.id === 'dps') {
-        totalDps += parseFloat(s.value) || 0;
-        armedCount++;
-      } else if (s.id === 'speed') {
-        speedSum += parseFloat(s.value) || 0;
-        unitCount++;
-      } else if (s.id === 'power') {
-        const parsedPow = parseFloat(s.value);
-        if (Number.isFinite(parsedPow)) {
-          netPower += parsedPow;
-          hasPower = true;
-        }
-      }
-    }
-    for (const b of info.buffs) {
-      if (b.kind === 'buff' && !buffMap.has(b.label)) {
-        buffMap.set(b.label, b);
-      }
+    for (const b of inspectEntity(sim, e, group).buffs) {
+      if (!group.buffs.has(b.label)) group.buffs.set(b.label, b);
     }
   }
 
   const stats: EntityStatRow[] = [];
-  if (armedCount > 0) {
+  if (group.armed > 0) {
     stats.push({
       id: 'totdps',
       label: t('uiHud.stats.label.squadDps', undefined, 'SQUAD DPS'),
-      value: `${round1(totalDps)}/s`,
+      value: `${round1(group.dps)}/s`,
       delta: '',
       state: 'normal',
     });
   }
-  if (!isBuilding && unitCount > 0) {
+  if (!isBuilding && group.mobile > 0) {
     stats.push({
       id: 'avgspd',
       label: t('uiHud.stats.label.avgSpeed', undefined, 'AVG SPEED'),
-      value: `${round1(speedSum / unitCount)}`,
+      value: `${round1(group.speed / group.mobile)}`,
       delta: '',
       state: 'normal',
     });
@@ -2412,14 +2514,14 @@ export function getMultiSelectionSummary(
       state: 'normal',
     });
   }
-  if (isBuilding && hasPower) {
-    const sign = netPower > 0 ? '+' : '';
+  if (isBuilding && group.power !== null) {
+    const sign = group.power > 0 ? '+' : '';
     stats.push({
       id: 'netpwr',
       label: t('uiHud.stats.label.netPower', undefined, 'NET POWER'),
-      value: `${sign}${Math.round(netPower)}⚡`,
+      value: `${sign}${Math.round(group.power)}⚡`,
       delta: '',
-      state: netPower >= 0 ? 'buff' : 'debuff',
+      state: group.power >= 0 ? 'buff' : 'debuff',
     });
   }
   stats.push({
@@ -2433,7 +2535,7 @@ export function getMultiSelectionSummary(
   return {
     description: '',
     stats,
-    buffs: Array.from(buffMap.values()).slice(0, 6),
+    buffs: Array.from(group.buffs.values()).slice(0, GROUP_BUFF_LIMIT),
   };
 }
 
