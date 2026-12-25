@@ -36,6 +36,10 @@ const SIGNAL_HOST_POLL_MATCH_MS = 4000;
 const SIGNAL_HOST_POLL_FULL_MS = 20000;
 const SIGNAL_GUEST_POLL_MS = 750;
 const SIGNAL_GUEST_OFFER_TTL_MS = 25000;
+/** Covers a cold function on a slow 3G link, and leaves time to try again inside the 25 s reconnect limit. */
+const SIGNAL_REQUEST_TIMEOUT_MS = 8000;
+const SIGNAL_ANSWER_RETRY_MS = 500;
+const SIGNAL_HANDLED_OFFERS_MAX = 64;
 
 export const DEFAULT_ICE_SERVERS: readonly RTCIceServer[] = Object.freeze([
   { urls: 'stun:stun.l.google.com:19302' },
@@ -667,6 +671,12 @@ export class P2PRoom {
   private _bcJoinTimer: ReturnType<typeof setInterval> | null;
   private _trackerSockets: Map<string, TrackerSocketEntry>;
   private _signalHostSecret: string | null;
+  /** The secret this host registers its room with. The same on every try, so a lost reply does no harm. */
+  private _signalRoomSecret: string | null;
+  /** Offers of the last poll reply. The server keeps them until the next poll names them. */
+  private _signalUnackedOffers: Array<{ peerId: string; offerId: string }>;
+  /** Offers already taken up, because the server repeats an offer until it is acknowledged. */
+  private _signalHandledOffers: Set<string>;
   private _signalState: 'idle' | 'connecting' | 'open' | 'error';
   private _signalPollTimer: ReturnType<typeof setTimeout> | null;
   private _signalGuestOffer: { pc: PeerConnectionLike; dc: DataChannelLike; offerId: string; createdAt: number } | null;
@@ -752,6 +762,9 @@ export class P2PRoom {
     this._bcJoinTimer = null;
     this._trackerSockets = new Map(); // url -> { ws, state, intervalSec, reconnectTimer, announceTimer }
     this._signalHostSecret = null;
+    this._signalRoomSecret = null;
+    this._signalUnackedOffers = [];
+    this._signalHandledOffers = new Set();
     this._signalState = 'idle';
     this._signalPollTimer = null;
     this._signalGuestOffer = null;
@@ -2499,8 +2512,29 @@ export class P2PRoom {
 
   async _signalPost(body: Record<string, unknown>): Promise<Record<string, unknown> | null> {
     if (!this._signalFetch) return null;
+    const abort = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The desktop app's fetch ignores the abort signal, so the timeout also ends the wait itself.
+    const timedOut = new Promise<null>((resolve) => {
+      timer = setTimeout(() => {
+        resolve(null);
+        abort.abort();
+      }, SIGNAL_REQUEST_TIMEOUT_MS);
+    });
     try {
-      const resp = await this._signalFetch(this.signalUrl, {
+      return await Promise.race([this._signalRequest(this._signalFetch, body, abort.signal), timedOut]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  async _signalRequest(
+    signalFetch: typeof fetch,
+    body: Record<string, unknown>,
+    signal: AbortSignal
+  ): Promise<Record<string, unknown> | null> {
+    try {
+      const resp = await signalFetch(this.signalUrl, {
         method: 'POST',
         credentials: 'same-origin',
         headers: {
@@ -2508,6 +2542,7 @@ export class P2PRoom {
           'X-Malfuture-Signal': '1',
         },
         body: JSON.stringify(body),
+        signal,
       });
       const json = (await resp.json().catch(() => null)) as Record<string, unknown> | null;
       if (!json || typeof json !== 'object') return null;
@@ -2549,6 +2584,8 @@ export class P2PRoom {
     }
     if (notifyHostClose) {
       this._signalHostSecret = null;
+      this._signalRoomSecret = null;
+      this._signalUnackedOffers = [];
     }
     this._signalState = 'idle';
   }
@@ -2558,17 +2595,18 @@ export class P2PRoom {
     this._signalState = 'connecting';
     this._emitStatus();
 
+    const hostSecret = (this._signalRoomSecret ??= randomFromAlphabet(32, '0123456789abcdef'));
     const res = await this._signalPost({
       action: 'host',
       roomCode: this.roomCode,
       peerId: this.localPeerId,
       maxPeers: this.maxPeers,
-      ...(this._signalHostSecret ? { hostSecret: this._signalHostSecret } : {}),
+      hostSecret,
     });
     if (epoch !== this._sessionEpoch || this.role !== 'host') return;
 
-    if (res?.ok && typeof res.hostSecret === 'string') {
-      this._signalHostSecret = res.hostSecret;
+    if (res?.ok) {
+      this._signalHostSecret = hostSecret;
       this._signalState = 'open';
       this._emitStatus();
       this._scheduleSignalHostPoll(epoch, SIGNAL_HOST_POLL_LOBBY_MS);
@@ -2617,6 +2655,7 @@ export class P2PRoom {
       roomCode: this.roomCode,
       hostSecret: this._signalHostSecret,
       maxPeers: this.maxPeers,
+      ackOffers: this._signalUnackedOffers,
     });
     if (epoch !== this._sessionEpoch || this.role !== 'host') return;
 
@@ -2642,6 +2681,7 @@ export class P2PRoom {
     const offers = Array.isArray(res.offers)
       ? (res.offers as Array<{ peerId: string; offerId: string; sdp: string }>)
       : [];
+    this._signalUnackedOffers = offers.map((o) => ({ peerId: o?.peerId, offerId: o?.offerId }));
     if (offers.length > 0) {
       await Promise.all(offers.map((o) => this._handleSignalGuestOffer(o, epoch)));
     }
@@ -2744,6 +2784,13 @@ export class P2PRoom {
     const offerId = String(incoming?.offerId || '');
     const rawSdp = String(incoming?.sdp || '').trim();
     if (!remotePeerId || !offerId || !rawSdp || remotePeerId === this.localPeerId) return;
+    const offerKey = `${remotePeerId}:${offerId}`;
+    if (this._signalHandledOffers.has(offerKey)) return;
+    this._signalHandledOffers.add(offerKey);
+    if (this._signalHandledOffers.size > SIGNAL_HANDLED_OFFERS_MAX) {
+      const [oldest] = this._signalHandledOffers;
+      this._signalHandledOffers.delete(oldest);
+    }
     if (!this._prepareHostSeatForPeer(remotePeerId)) return;
     const remoteSdp = `${rawSdp.replace(/\r?\n/g, '\r\n')}\r\n`;
 
@@ -2752,15 +2799,21 @@ export class P2PRoom {
       { type: 'offer', sdp: remoteSdp },
       { transport: 'signal', epoch }
     );
-    if (!localSdp || epoch !== this._sessionEpoch || !this._signalHostSecret) return;
-    await this._signalPost({
-      action: 'answer',
-      roomCode: this.roomCode,
-      hostSecret: this._signalHostSecret,
-      toPeerId: remotePeerId,
-      offerId,
-      answer: { type: 'answer', sdp: localSdp },
-    });
+    // Sending the same answer twice is harmless, and without it the guest waits for its offer to expire.
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, SIGNAL_ANSWER_RETRY_MS));
+      if (!localSdp || epoch !== this._sessionEpoch || !this._signalHostSecret) return;
+      if (this._peers.get(remotePeerId)?.localSdp !== localSdp) return; // a newer offer took over
+      const res = await this._signalPost({
+        action: 'answer',
+        roomCode: this.roomCode,
+        hostSecret: this._signalHostSecret,
+        toPeerId: remotePeerId,
+        offerId,
+        answer: { type: 'answer', sdp: localSdp },
+      });
+      if (res && Number(res._httpStatus) < 500) return;
+    }
   }
 
   async _startSignalGuest(epoch: number): Promise<void> {
