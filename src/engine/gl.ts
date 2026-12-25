@@ -1191,3 +1191,14 @@ export function createFramebuffer(
 
   return fbo;
 }
+
+/** Free a render target. Objects of a lost context are gone already. */
+export function deleteRenderTarget(
+  gl: WebGL2RenderingContext,
+  fbo: WebGLFramebuffer | null,
+  textures: (WebGLTexture | null)[]
+): void {
+  if (gl.isContextLost?.()) return;
+  gl.deleteFramebuffer(fbo);
+  for (const texture of textures) gl.deleteTexture(texture);
+}
