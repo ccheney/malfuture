@@ -551,6 +551,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(state)
         .setup(|app| {
+            graphics::open_windows(app)?;
             if let Some(win) = app.get_webview_window("main") {
                 let locale = detect_system_locale();
                 let _ = win.set_title(localized_window_title(locale));
