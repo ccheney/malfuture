@@ -809,6 +809,30 @@ test('A guest whose seat is gone joins again instead of resuming', async () => {
   }
 });
 
+test('A guest that the host keeps refusing gives up instead of reconnecting for ever', async () => {
+  const m = await startMatch(1);
+  try {
+    const [guest] = m.guests;
+    let gaveUp = 0;
+    guest.onPeerLeft = () => gaveUp++;
+    const host = m.host as unknown as { _removePeer: (id: string, reason: string) => void };
+    const channelLost = guest as unknown as { _removePeer: (id: string, reason: string) => void };
+    // Closing a channel drops what is still in it, so on a slow link the goodbye never arrives.
+    const refuse = () => {
+      host._removePeer(guest.localPeerId, 'match_in_progress');
+      channelLost._removePeer(m.host.localPeerId, 'channel_error');
+    };
+    m.host.onPeerJoined = () => setTimeout(refuse, 500);
+    refuse();
+    await m.run(60_000);
+    assert.equal(gaveUp, 1);
+    assert.equal(guest.isReconnecting(), false);
+    assert.equal(m.calls.offer, 2, 'one try after the first refusal');
+  } finally {
+    m.end();
+  }
+});
+
 test('The host polls slowly while every seat of this match is healthy, and fast for a minute after a loss', async () => {
   const m = await startMatch(1, { pingIntervalMs: 5000 });
   const pollsIn = async (ms: number) => {

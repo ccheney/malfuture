@@ -2415,6 +2415,8 @@ export class P2PRoom {
     peer.link.key = String(hello.link || '');
     this._hostLink = peer.link;
     if (resumed) {
+      // Otherwise only a session message shows that the host let the guest back in: it may still refuse it.
+      this._reconnectAttempted = false;
       peer.joinedEmitted = true;
       this._resendPending(peer);
       this._emitStatus();
@@ -2654,7 +2656,6 @@ export class P2PRoom {
     if (frame.__p2p === 'pong') {
       const rtt = Math.max(0, Date.now() - Number(frame.ts || Date.now()));
       peer.rttMs = peer.rttMs == null ? rtt : Math.round(peer.rttMs * 0.65 + rtt * 0.35);
-      if (this.role === 'guest') this._reconnectAttempted = false;
       return;
     }
 
