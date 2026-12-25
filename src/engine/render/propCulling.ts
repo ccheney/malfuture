@@ -1,4 +1,5 @@
 import { VERTEX_STRIDE_FLOATS } from '../gl.js';
+import { meshData } from '../meshStore.js';
 import type { ModelPartLike, PropBatch, RendererContext } from './programsAndBuffers.js';
 
 /** An upright cylinder around a model's origin. It holds the model at any yaw, with y measured from the origin. */
@@ -17,7 +18,7 @@ export function propColumn(parts: ModelPartLike[], heightScale: number): PropCol
   let low = Infinity;
   let high = -Infinity;
   for (const part of parts) {
-    const v = part.vertices ?? part.mesh?.vertices;
+    const v = meshData(part).vertices;
     if (!v?.length || v.length % VERTEX_STRIDE_FLOATS) return undefined;
     for (let i = 0; i < v.length; i += VERTEX_STRIDE_FLOATS) {
       const x = v[i],

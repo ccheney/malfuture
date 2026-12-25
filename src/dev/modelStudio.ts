@@ -1,5 +1,6 @@
 import { Mat4, Vec3 } from '../engine/math.js';
 import { acquireProgram, createTexture2D, VERTEX_STRIDE_FLOATS } from '../engine/gl.js';
+import { meshData } from '../engine/meshStore.js';
 import type { ComicRenderer } from '../engine/renderer.js';
 import { poseUnitIconPart } from '../engine/render/iconBaker.js';
 import { frameViews } from '../engine/render/propCulling.js';
@@ -101,7 +102,7 @@ export function prepareModel(
     const m = Mat4.create();
     if (isBuilding) renderer._computePartMatrix(m, root, part, entity, true, 0.35, null, parts, null, null, false);
     else poseUnitIconPart(m, part, parts);
-    const verts = part.vertices ?? part.mesh?.vertices;
+    const verts = meshData(part).vertices;
     if (!verts) return null;
     triangles += part.indexCount / 3;
     for (let i = 0; i < verts.length; i += VERTEX_STRIDE_FLOATS) {
@@ -148,7 +149,7 @@ export function prepareModel(
   // A bounding sphere fits at every azimuth, including diagonal views of square buildings.
   let radius2 = 0;
   poses.forEach((m, p) => {
-    const verts = parts[p].vertices ?? parts[p].mesh?.vertices;
+    const verts = meshData(parts[p]).vertices;
     if (!m || !verts) return;
     for (let i = 0; i < verts.length; i += VERTEX_STRIDE_FLOATS) {
       let r2 = 0;
