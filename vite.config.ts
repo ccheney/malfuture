@@ -24,7 +24,8 @@ function resolveBundleLocale(): SupportedLocale | null {
  * - When `bundleLocale` is set (slim per-locale Tauri desktop builds), non-target voice locale
  *   folders (`assets/sfx/voices/<other>/`) and non-target OG cards (`assets/og/og-image-<other>.png`)
  *   are excluded so desktop installers only carry the selected language's audio and artwork.
- * - The campaign's broadcast pictures (about 480 MB) ship only once players can open the campaign.
+ * - Everything in a `campaign` folder (pictures, music, sounds, voices) ships only once players can
+ *   open the campaign. Nothing else in the game plays or shows those files.
  */
 export function shouldCopyStaticAsset(
   src: string,
@@ -37,7 +38,7 @@ export function shouldCopyStaticAsset(
   const name = parts[parts.length - 1].toLowerCase();
   if (parts[0] === 'fonts' && name.endsWith('.woff2')) return false;
   if (parts.length > 1 && PNG_SOURCE_DIRS.includes(parts[0]) && name.endsWith('.png')) return false;
-  if (!campaignEnabled && parts[0] === 'campaign' && parts[1] === 'broadcasts') return false;
+  if (!campaignEnabled && parts.includes('campaign')) return false;
   // Social preview images belong to the website. Desktop still needs all voices.
   if (desktop && parts[0] === 'og') return false;
   if (bundleLocale) {

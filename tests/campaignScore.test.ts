@@ -620,11 +620,15 @@ test('browser, share-link /r/:id, and offline desktop builds resolve local URLs 
     assert.equal(resolveCampaignScoreUrl('ironbloom-hall-march'), './assets/music/campaign/ironbloom-hall-march.mp3');
     assert.equal(resolveCampaignScoreUrl('quiet-foundry'), './assets/music/quiet-foundry.mp3');
 
-    // 6. vite.config.ts copies every campaign score MP3 into dist/assets/ for both web and slim Tauri builds
+    // 6. Once the campaign is open, vite.config.ts copies every score MP3 into dist/assets/ for both web and slim Tauri builds
     for (const tr of CAMPAIGN_SCORE_TRACKS) {
       const abs = join(assetsDir, `music/campaign/${tr.id}.mp3`);
-      assert.equal(shouldCopyStaticAsset(abs, assetsDir, null), true, `Web build must copy ${tr.id}.mp3`);
-      assert.equal(shouldCopyStaticAsset(abs, assetsDir, 'en'), true, `Slim Tauri build must copy ${tr.id}.mp3`);
+      assert.equal(shouldCopyStaticAsset(abs, assetsDir, null, false, true), true, `Web build must copy ${tr.id}.mp3`);
+      assert.equal(
+        shouldCopyStaticAsset(abs, assetsDir, 'en', false, true),
+        true,
+        `Slim Tauri build must copy ${tr.id}.mp3`
+      );
     }
   } finally {
     setAssetRoot(prevRoot);

@@ -375,8 +375,8 @@ describe('Campaign Qualification — Web & Offline Desktop (#412)', () => {
       const fullPath = resolve(ROOT_DIR, relPath);
       assert.equal(existsSync(fullPath), true, `Missing packaged score MP3: ${relPath}`);
       assert.ok(statSync(fullPath).size > 100_000, `Unexpectedly small score MP3: ${relPath}`);
-      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, null), true);
-      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'ja'), true);
+      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, null, false, true), true);
+      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'ja', false, true), true);
     }
 
     // 45 SFX, ambience & chime tracks
@@ -387,8 +387,8 @@ describe('Campaign Qualification — Web & Offline Desktop (#412)', () => {
       const fullPath = resolve(ROOT_DIR, relPath);
       assert.equal(existsSync(fullPath), true, `Missing packaged SFX MP3: ${relPath}`);
       assert.ok(statSync(fullPath).size > 20_000, `Unexpectedly small SFX MP3: ${relPath}`);
-      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, null), true);
-      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'de'), true);
+      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, null, false, true), true);
+      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'de', false, true), true);
     }
 
     // 75 Voice MP3s: copied for web & en desktop, pruned cleanly for non-en slim desktop
@@ -399,9 +399,9 @@ describe('Campaign Qualification — Web & Offline Desktop (#412)', () => {
       const fullPath = resolve(ROOT_DIR, relPath);
       assert.equal(existsSync(fullPath), true, `Missing packaged voice MP3: ${relPath}`);
       assert.ok(statSync(fullPath).size > 10_000, `Unexpectedly small voice MP3: ${relPath}`);
-      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, null), true);
-      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'en'), true);
-      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'ja'), false);
+      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, null, false, true), true);
+      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'en', false, true), true);
+      assert.equal(shouldCopyStaticAsset(fullPath, ASSETS_DIR, 'ja', false, true), false);
     }
 
     // 3 Provenance manifests
