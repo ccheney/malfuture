@@ -23,7 +23,13 @@ import {
   normalizeGameModeId,
 } from './config.js';
 import { CONTESTED_SCRAP_ALLOY, STARTER_SCRAP_ALLOY, generateMap, resolveMapSeed } from './mapGen.js';
-import { createCrystalSim, updateCrystalSim, type CrystalSeepNode, type CrystalSimLike } from './crystalSim.js';
+import {
+  createCrystalSim,
+  updateCrystalSim,
+  type CrystalSeepNode,
+  type CrystalSimLike,
+  type PublishedCrystalTiles,
+} from './crystalSim.js';
 import { Pathfinder } from './pathfinding.js';
 import { FogOfWar } from './fogOfWar.js';
 import { AIController } from './ai.js';
@@ -1137,6 +1143,8 @@ export interface SimCrystalSim {
     ignoreRoot?: boolean
   ) => boolean;
   rebuildRenderData: () => void;
+  capturePublishedTiles: () => PublishedCrystalTiles;
+  rebuildRestoredRenderData: (published: PublishedCrystalTiles) => void;
   getTileCrystalWorldPos: (tx: number, tz: number) => { x: number; y: number; z: number };
   harvestTile: (tx: number, tz: number, want: number) => { harvested: number; value: number; variant: number };
   [key: string]: unknown;
@@ -1645,6 +1653,10 @@ export class Simulation {
   _onlineTrainersBuf: SimBuildingState[];
   _repairDroneTargetCounts: Map<number | string, number>;
   _strTargetCache: Map<string, SimTarget>;
+  /** When each team last played a factory or droid bay rollout cue. Kept in replay keyframes, not in saves. */
+  _rolloutCueTimers: Map<number, number>;
+  /** The same for the work sounds of buildings, by building and by team. */
+  _activeWorkCueTimers: Map<string, number>;
   _infSourcesCache: Array<
     { tick: number; infVer: number; salvageHash: number; sources: InfluenceSource[] } | undefined
   >;
@@ -2189,6 +2201,8 @@ export class Simulation {
     this._onlineTrainersBuf = [];
     this._repairDroneTargetCounts = new Map();
     this._strTargetCache = new Map();
+    this._rolloutCueTimers = new Map();
+    this._activeWorkCueTimers = new Map();
     this._infSourcesCache = new Array(8);
     this._exitApronGrid = new Uint8Array(MAP_SIZE * MAP_SIZE);
     this._exitApronBuiltVer = -1;

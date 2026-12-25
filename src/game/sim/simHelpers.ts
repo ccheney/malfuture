@@ -147,6 +147,43 @@ export function forEachSpatialUnitInRadius(
   return forEachSpatialUnitInBox(sim, wx - searchR, wx + searchR, wz - searchR, wz + searchR, grid, visitor);
 }
 
+/**
+ * The unit grid as numbers for a replay keyframe: cell, unit count, then unit ids (`~id` when in
+ * the air). The grid holds the positions from the middle of the last tick, and commands that run
+ * before the next tick search it, so building a new one from the final positions is not the same.
+ */
+export function captureUnitGrid(sim: Simulation): Int32Array {
+  const out: number[] = [];
+  for (const cell of sim._unitGridDirtyCells) {
+    const units = sim._unitGridCells[cell];
+    const air = sim._unitGridAirCells[cell];
+    out.push(cell, units.length);
+    for (const u of units) out.push(air.includes(u) ? ~u.id : u.id);
+  }
+  return Int32Array.from(out);
+}
+
+export function restoreUnitGrid(sim: Simulation, saved: Int32Array): void {
+  const { _unitGridCells: all, _unitGridGroundCells: ground, _unitGridAirCells: air } = sim;
+  for (const cells of [all, ground, air]) for (const cell of cells) cell.length = 0;
+  sim._unitGridDirtyCells.length = 0;
+  const teams = new Uint8Array(all.length);
+  unitGridTeamMasks.set(all, teams);
+  for (let i = 0; i < saved.length;) {
+    const cell = saved[i++];
+    sim._unitGridDirtyCells.push(cell);
+    for (let left = saved[i++]; left > 0; left--) {
+      const id = saved[i++];
+      // A unit that died after the grid was built is gone, and every search skips the dead.
+      const unit = sim.unitById.get(id < 0 ? ~id : id);
+      if (!unit) continue;
+      teams[cell] |= unitTeamBit(unit.team) || 0xff;
+      all[cell].push(unit);
+      (id < 0 ? air : ground)[cell].push(unit);
+    }
+  }
+}
+
 // Each slot points to the first occupied cell at or after it in row order.
 // Rebuild with the building grid, including on keyframe restore. The sentinel
 // lets a query finish a row without touching any of its trailing empty cells.
