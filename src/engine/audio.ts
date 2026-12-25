@@ -34,6 +34,7 @@ import {
 import { WAVE2_SFX_MANIFEST, WAVE2_FACTION_AUDIO_PROFILES, playWave2SynthFallback } from './wave2Audio.js';
 import { createProceduralNoiseBuffer, getWindowAudioContextCtor } from './synthAudio.js';
 import { AUDIBLE_LEVEL, AudioConnectionError, AudioLoadQueue, fetchAudioFile } from './audioLoading.js';
+import { decodedTake, headOf, PackedClip, PackedClips, staysDecoded, type Clip } from './packedClips.js';
 import voiceClipLengths from './voiceClipLengths.json';
 
 export interface SfxManifestEntry {
@@ -1139,7 +1140,8 @@ export class AudioEngine {
     return this._voicePlaying || this._voiceQueue.length > 0;
   }
   private _world?: WorldMixer;
-  private readonly _takes = new WeakMap<AudioBuffer, Take>();
+  private readonly _takes = new WeakMap<Clip, Take>();
+  private readonly _packed = new PackedClips();
   private _battle?: BattleBeds;
   private _ambienceInput?: BiquadFilterNode;
   private _musicPresence?: BiquadFilterNode;
@@ -1169,7 +1171,7 @@ export class AudioEngine {
   localFaction: string;
   private voiceLocale: SupportedLocale;
   private _musicEngine: MusicEngineDuckTarget | null;
-  samples: Map<string, AudioBuffer[]>;
+  samples: Map<string, Clip[]>;
   private _samplesStarted: boolean;
   private _lastVariantIdx: Map<string, number>;
   private _activeVoices: Map<string, Set<object>>;
@@ -1195,9 +1197,9 @@ export class AudioEngine {
   private _sfxDuckFactor: number;
   private _defeatMixActive: boolean;
   private _announcementListeners: Set<(payload: AnnouncementEvent) => void>;
-  private _voiceBuffers: Map<string, AudioBuffer>;
-  private _voiceVariants: Map<string, AudioBuffer[]>;
-  private _voiceLoading: Map<string, Promise<AudioBuffer | null>>;
+  private _voiceBuffers: Map<string, Clip>;
+  private _voiceVariants: Map<string, Clip[]>;
+  private _voiceLoading: Map<string, Promise<Clip | null>>;
   private _voicesDisabled = false;
   private _voiceQueue: QueuedAnnouncement[];
   private _voicePlaying: boolean;
@@ -1656,18 +1658,21 @@ export class AudioEngine {
     if (!this.ctx || typeof fetch !== 'function' || this._samplesStarted) return;
     this._samplesStarted = true;
     for (const [key, entry] of Object.entries(SFX_MANIFEST)) {
-      const list: AudioBuffer[] = [];
+      const list: Clip[] = [];
       this.samples.set(key, list);
       const priority = CORE_PRELOAD_KEYS.has(key) ? 0 : 1;
       for (const url of entry.urls) {
         // Procedural synthesis stands in for a sample that is missing or not here yet.
         this._loads.add(priority, async () => {
           const arr = await fetchAudioFile(resolveAssetUrl(url));
-          const buf = arr && this.ctx ? await this.ctx.decodeAudioData(arr) : null;
+          if (!arr || !this.ctx) return;
+          const file = arr.slice(0);
+          const buf = await this.ctx.decodeAudioData(arr);
           if (!buf) return;
           const take = measureTake(key, buf);
-          if (take) this._takes.set(buf, take);
-          list.push(buf);
+          const clip = staysDecoded(key, buf) ? buf : new PackedClip(file, buf.duration, headOf(this.ctx, buf, take));
+          if (take) this._takes.set(clip, take);
+          list.push(clip);
         });
       }
     }
@@ -1691,7 +1696,7 @@ export class AudioEngine {
     fac: string,
     fileCue: string,
     locale: SupportedLocale = this.voiceLocale
-  ): Promise<AudioBuffer | null> {
+  ): Promise<Clip | null> {
     const candidates = getVoiceFallbackUrls(locale, fac, fileCue);
     for (const relUrl of candidates) {
       if (this._voicesDisabled) return null;
@@ -1699,7 +1704,9 @@ export class AudioEngine {
         const arr = await fetchAudioFile(resolveAssetUrl(relUrl));
         if (!arr) continue;
         if (!this.ctx) return null;
-        return await this.ctx.decodeAudioData(arr);
+        const file = arr.slice(0);
+        const buf = await this.ctx.decodeAudioData(arr);
+        return buf && new PackedClip(file, buf.duration, headOf(this.ctx, buf));
       } catch (err) {
         if (err instanceof AudioConnectionError) throw err;
         // Continue to next locale/faction fallback candidate
@@ -1713,11 +1720,11 @@ export class AudioEngine {
     faction: string,
     cue: string,
     locale: SupportedLocale = this.voiceLocale
-  ): Promise<AudioBuffer | null> {
+  ): Promise<Clip | null> {
     return this._requestVoiceBuffer(faction, cue, locale).catch(() => null);
   }
 
-  private _requestVoiceBuffer(faction: string, cue: string, locale: SupportedLocale): Promise<AudioBuffer | null> {
+  private _requestVoiceBuffer(faction: string, cue: string, locale: SupportedLocale): Promise<Clip | null> {
     const fac = normalizeFaction(faction, this.localFaction);
     const loc = normalizeVoiceLocale(locale);
     const cacheKey = `${loc}/${fac}/${cue}`;
@@ -1752,6 +1759,10 @@ export class AudioEngine {
       .finally(() => this._voiceLoading.delete(cacheKey));
     this._voiceLoading.set(cacheKey, p);
     return p;
+  }
+
+  private _decoded(key: string): AudioBuffer | undefined {
+    return decodedTake(this.samples.get(key));
   }
 
   getLoadedSampleCount(): number {
@@ -1929,7 +1940,7 @@ export class AudioEngine {
         continue;
       }
       const { key, id, x, z, elevation } = motor;
-      const buffer = this.samples.get(key)?.[0];
+      const buffer = this._decoded(key);
       if (!buffer || this._totalActiveVoices >= this.getEffectiveMaxGlobalVoices() - 2) continue;
       const world = this._world.locate(this.listener, {
         x,
@@ -2526,13 +2537,13 @@ export class AudioEngine {
       return 'blocked';
     }
 
-    const idx = this._pickVariant(key, list);
-    const buf = list[idx];
-    if (!buf) return 'missing';
+    const clip = list[this._pickVariant(key, list)];
+    if (!clip) return 'missing';
     this._commitAdmission(admission);
+    const { buffer, rest } = this._packed.begin(clip);
 
     const src = this.ctx.createBufferSource();
-    src.buffer = buf;
+    src.buffer = buffer;
 
     const facPitch = faction ? this._factionPitch(faction) : 1.0;
     const jitSpan = rateJitter !== null ? rateJitter : (cfg?.jitter ?? 0.04);
@@ -2548,7 +2559,7 @@ export class AudioEngine {
       src.playbackRate.setValueAtTime(detuneFactor * doppler(-speed * 0.8), startTime);
       src.playbackRate.linearRampToValueAtTime(detuneFactor * doppler(speed), startTime + 0.27);
     }
-    const take = this._takes.get(buf);
+    const take = this._takes.get(clip);
     const level = peak * (take?.gain ?? 1);
     gNode.gain.setValueAtTime(take?.offset ? 0 : level, startTime);
     if (take) {
@@ -2628,14 +2639,15 @@ export class AudioEngine {
     );
     if (take) src.start(startTime, take.offset, take.duration);
     else src.start(startTime);
+    if (rest) this._packed.join(this.ctx, rest, src, gNode, startTime, take);
     if (
       world &&
       (key === 'explosion_big' || key === 'crystal_detonate' || key === 'orbital_impact' || key === 'bridge_collapse')
     ) {
-      this._world?.addPerspective('horizon', world, this.samples.get('horizon')?.[0], startTime, SFX_MANIFEST.horizon);
+      this._world?.addPerspective('horizon', world, this._decoded('horizon'), startTime, SFX_MANIFEST.horizon);
     }
     if (world && (key === 'shot_shell' || key === 'shot_mortar' || key === 'explosion_big')) {
-      this._world?.addPerspective('canyon', world, this.samples.get('canyon')?.[0], startTime, SFX_MANIFEST.canyon);
+      this._world?.addPerspective('canyon', world, this._decoded('canyon'), startTime, SFX_MANIFEST.canyon);
     }
     return 'played';
   }
@@ -3342,7 +3354,8 @@ export class AudioEngine {
     faction: string,
     stopAt: number,
     targetOut?: AudioNode | null,
-    locale: SupportedLocale = this.voiceLocale
+    locale: SupportedLocale = this.voiceLocale,
+    speech: AudioNode = src
   ): () => void {
     const ctx = this.ctx!;
     const fac = normalizeFaction(faction, this.localFaction);
@@ -3368,7 +3381,7 @@ export class AudioEngine {
       lp.frequency.value = cfg.lpFreq ?? 3000;
       lp.Q.value = 1.1;
 
-      src.connect(hp);
+      speech.connect(hp);
       hp.connect(lp);
 
       // Ring modulator (62 Hz / 48 Hz sawtooth carrier)
@@ -3432,7 +3445,7 @@ export class AudioEngine {
         subLp.frequency.value = Math.max(80, cfg.subHarmonicFreq * 4);
         const subGain = ctx.createGain();
         subGain.gain.value = cfg.subHarmonicGain;
-        src.connect(subLp);
+        speech.connect(subLp);
         subLp.connect(subGain);
         subGain.connect(outGain);
         cleanupNodes.push(subLp, subGain);
@@ -3454,7 +3467,7 @@ export class AudioEngine {
       shelf.frequency.value = cfg.shelfFreq ?? 3000;
       shelf.gain.value = cfg.shelfGain ?? 4.0;
 
-      src.connect(hp);
+      speech.connect(hp);
       hp.connect(shelf);
 
       // Dual-carrier harmonic ring-mod (130 Hz + 260 Hz sine)
@@ -3496,7 +3509,7 @@ export class AudioEngine {
       // LEVEL 3: Chitin Deep Biomechanical Hive Vocoder (Heavy Alien Chorus)
       // Pitch 0.84x + heavy dual-carrier ring-mod (38 Hz + 94 Hz, ~68% wet)
       // + dual resonant bio-formants (460 Hz & 1.45 kHz) + stereo detuned chorus echoes (16 ms & 24 ms)
-      const modSum = this._buildMultiCarrierRingMod(ctx, src, cfg, t0, oscs, cleanupNodes);
+      const modSum = this._buildMultiCarrierRingMod(ctx, speech, cfg, t0, oscs, cleanupNodes);
 
       // Dual resonant bio-formants (460 Hz & 1.45 kHz)
       const formants = cfg.formants ?? [];
@@ -4110,7 +4123,10 @@ export class AudioEngine {
           variants && variants.length > 1 ? variants[this._pickVariant(`voice_${cacheKey}`, variants)] || buf : buf;
 
         const src = this.ctx!.createBufferSource();
-        src.buffer = chosenBuf;
+        const { buffer, rest } = this._packed.begin(chosenBuf);
+        src.buffer = buffer;
+        const speech = this.ctx!.createGain();
+        src.connect(speech);
         const baseVocoder = FACTION_AUDIO_PROFILES[next.faction]?.vocoder;
         const rate = baseVocoder ? tuneVocoderForLocale(baseVocoder, activeLocale).playbackRate : 1.0;
         const playDur = chosenBuf.duration / Math.max(0.5, rate);
@@ -4135,7 +4151,7 @@ export class AudioEngine {
         const masterVoiceOut = this.voiceGain || this.sfxGain;
         if (masterVoiceOut) env.connect(masterVoiceOut);
 
-        const cleanup = this._buildRoboticVocoderChain(src, next.faction, stopAt, env, activeLocale);
+        const cleanup = this._buildRoboticVocoderChain(src, next.faction, stopAt, env, activeLocale, speech);
         this._activeVoiceSource = src;
         this._activeVoiceEnvelope = env;
         this._activeVoiceCleanup = cleanup;
@@ -4166,6 +4182,7 @@ export class AudioEngine {
 
         src.onended = onDone;
         src.start(startAt);
+        if (rest) this._packed.join(this.ctx!, rest, src, speech, startAt);
 
         // Safety fallback in case browser skips onended
         this._voiceSafetyTimer = setTimeout(onDone, Math.ceil((totalDur + 0.35) * 1000));
