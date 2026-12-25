@@ -466,6 +466,11 @@ export class ShaderRegistry {
     return this._bySource.get(vsSrc)?.get(fsSrc)?.program || null;
   }
 
+  /** Every linked program with its fragment source. */
+  linked(): { program: WebGLProgram; fsSrc: string }[] {
+    return Array.from(this._byProgram, ([program, { fsSrc }]) => ({ program, fsSrc }));
+  }
+
   has(vsSrc: string, fsSrc: string): boolean {
     return Boolean(this._bySource.get(vsSrc)?.has(fsSrc));
   }

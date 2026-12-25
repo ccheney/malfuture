@@ -677,6 +677,7 @@ const OWN_VERTEX_ARRAYS: Record<string, number> = {
   'src/engine/render/fxInstances.ts': 1,
   'src/engine/render/introWarmUp.ts': 1,
   'src/engine/render/story/water.ts': 1,
+  'src/engine/render/targetBuilds.ts': 1,
   'src/engine/render/terrainRelief.ts': 1,
 };
 
