@@ -1,8 +1,8 @@
 # Hill climbing performance without changing the picture
 
-This study starts at `418e9959` (v1.9.0). It covers how to choose, measure and accept a change, then what 39 experiments found. The [first study](performance.md) and the [simulation experiments](performance-hill-climb.md) describe earlier gains that are already in that revision.
+This study starts at `418e9959` (v1.9.0). It covers how to choose, measure and accept a change, then what 47 experiments found. The [first study](performance.md) and the [simulation experiments](performance-hill-climb.md) describe earlier gains that are already in that revision.
 
-Eighteen changes were kept, one of them a repair to an earlier change. Twenty-one were dropped. In a sustained battle of about 500 units, the average main-thread frame fell from 5.56 to 4.69 ms and the slowest 5% of frames start at 8.8 ms instead of 11.5 ms. The final screen and the three G-buffer images are byte-identical to v1.9.0 in twelve scenes over 120 frames each. The thirteenth scene loses its graphics context on purpose, and v1.9.0 draws it wrongly.
+Twenty-five changes were kept, one of them a repair to an earlier change. Twenty-two were dropped. The page is ready to play in 1.0 second instead of 2.0. In a sustained battle of about 500 units, the average main-thread frame fell from 5.56 to 4.69 ms and the slowest 5% of frames start at 8.8 ms instead of 11.5 ms. The final screen and the three G-buffer images are byte-identical to v1.9.0 in twelve scenes over 120 frames each. The thirteenth scene loses its graphics context on purpose, and v1.9.0 draws it wrongly. The final code was compared again over 20 frames. One of 11 runs of the `relief` scene had two colour values off by at most 2 out of 255 in one frame. The other ten were identical, and the cause was not found.
 
 All timings come from one Apple M5 Max with Node 24.22.1, Bun 1.4.5 and headless Chrome on ANGLE Metal. Other GPUs were not measured.
 
@@ -86,11 +86,23 @@ Median wall time per frame over six page loads. The change is the median within 
 
 `base`, `close`, `heliosBase` and `rustClose` did not change measurably. Their intervals include zero.
 
+### Page load
+
+Production build served from the same machine, six pairs of fresh browsers, against v1.9.1.
+
+| | v1.9.1 | Now |
+| --- | ---: | ---: |
+| Ready to deploy, ms | 2,043 | 1,001 (−51%) |
+| Long tasks until then, ms | 1,749 | 492 (−72%) |
+| GPU buffers, MB | 315 | 245 |
+
+Neither timing overlapped between the two versions in any run. The page now does one thing while a worker does another: it generates the opening match's map while the worker builds the models. The worker script adds 1.5 MB to a 9.3 MB download. On a connection too slow for it to arrive in time, the page builds the models itself, as before.
+
 ### Match start
 
 Working out the ink lines for all 3,133 models took 132 ms, spread over the opening frames. It now takes 64 ms. Creating the map still takes about 300 ms.
 
-Building those models when the page loads fell from 662–700 ms to 572–583 ms, and every model is byte-identical. That change came last, after the timings above were taken. It does not run during a match.
+Building those models when the page loads fell from 662–700 ms to 572–583 ms, and every model is byte-identical. The match timings above were taken before that change, which does not run during a match.
 
 ## What was kept
 
@@ -110,6 +122,13 @@ Building those models when the page loads fell from 662–700 ms to 572–583 ms
 | 31 | Work out per-frame constants once for unit motion | −50 µs per frame in `fronts` |
 | 36 | Find ink lines with edge lists and reused arrays | 132 → 64 ms at match start |
 | 39 | Weld model corners by number instead of by text key, and use plain square roots for texture lengths | 12–17% less time building models at page load |
+| 40 | Build and upload campaign scenery with the first campaign map or film | Model library 527 → 417 ms, 70 MB fewer GPU buffers |
+| 41 | Start compiling shaders before building the models | Ready 1,987 → 1,921 ms |
+| 42 | Draw the fixed textures in a worker | Ready 1,919 → 1,538 ms |
+| 43 | Show the opening match's map as the lobby preview instead of generating it again | Ready 1,554 → 1,482 ms |
+| 44 | Build the models in a worker | Ready 1,446 → 1,404 ms, long tasks 1,134 → 588 ms |
+| 45 | Generate the opening map while that worker runs | Ready 1,448 → 1,207 ms |
+| 46 | Bake the opening match's icons while the loading screen waits for a click | Ready 1,156 → 1,002 ms |
 
 The countdown bar now moves by transform, so its edge can sit a fraction of a pixel from where it did. It is the only intended change to the HUD's appearance.
 
@@ -136,6 +155,7 @@ The countdown bar now moves by transform, so its edge can sit a fraction of a pi
 | 35 | Avoid a font change that forces a style pass | The same work moves to later in the frame |
 | 37 | Reuse searches during map generation | 42 of 48 are different |
 | 38 | Grow vertex buffers in larger steps | Tie across six policies, 514–525 ms |
+| 47 | Split the models across two workers | Ready 3% sooner, but long tasks after it grew by as much |
 
 Experiments 8, 24 and 30 may help other GPUs. Merged passes and shared corners target hardware with less bandwidth or vertex throughput than this one. Measure there before trying them again.
 
@@ -145,6 +165,7 @@ Experiments 8, 24 and 30 may help other GPUs. Merged passes and shared corners t
 - **Break the code to test the tests.** Each new test was run against deliberate faults. A fault that goes unnoticed means a missing case or redundant code.
 - **Less work can be slower.** Experiments 18 and 28 did fewer operations and lost. The simple loop was already easy for the processor or shader compiler.
 - **Watch for work that only moves.** A function can look expensive because it triggers work the frame needs anyway. Judge by the whole frame.
+- **Compare every case before reusing a result.** Experiment 43 looked safe on the default map. A comparison of all 36 maps at each player count found four that generate differently when a match asks for another number of players.
 - **Shader edits can change rounding.** Moving arithmetic across a branch changed one value by one step in experiment 15. Keeping it inside the branch fixed it.
 - **Run pixel checks in a browser of their own.** After heavy use, this GPU can flip a few values between two copies of the same build. Repeat with the same code on both sides before blaming a change.
 
