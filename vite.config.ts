@@ -290,6 +290,7 @@ export function hashAssets(assetsDir: string): Record<string, string> {
   const versions: Record<string, string> = {};
   const visit = (dir: string) => {
     const entries = readdirSync(resolve(assetsDir, dir), { withFileTypes: true })
+      .filter((entry) => !entry.name.startsWith('.'))
       .map((entry) => ({ path: `${dir}/${entry.name}`, folder: entry.isDirectory() }))
       .filter(({ path }) => !path.endsWith('/campaign') && shouldCopyStaticAsset(resolve(assetsDir, path), assetsDir))
       .sort((a, b) => (a.path < b.path ? -1 : 1));
@@ -307,6 +308,20 @@ export function hashAssets(assetsDir: string): Record<string, string> {
   };
   for (const dir of VERSIONED_DIRS) visit(dir);
   return versions;
+}
+
+/**
+ * For each folder, the versions `vercel.json` lets browsers keep: only this release's own. A page from another
+ * release may ask for its version of a file and get ours, which must not be kept under that version.
+ * `bun run assets:versions` writes them there.
+ */
+export function keptVersions(versions: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(
+    VERSIONED_DIRS.map((dir) => {
+      const own = Object.keys(versions).filter((path) => path.startsWith(`${dir}/`));
+      return [`/assets/${dir}/(.*)`, `^(?:${[...new Set(own.map((path) => versions[path]))].join('|')})$`];
+    })
+  );
 }
 
 /** Fills in `src/engine/assetVersions.ts` for the website. Desktop files are local, so they need no versions. */

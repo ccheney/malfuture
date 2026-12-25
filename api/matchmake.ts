@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createUpstashClient, handleOptionsPreflight, readStreamBuffer } from './_http.js';
-import { sanitizeReplayText as sanitizeText } from '../src/game/replayManager.js';
+import { sanitizeReplayText as sanitizeText } from '../src/game/replayText.js';
 import {
   PqcError,
   exportPublicBundle,
@@ -34,6 +34,12 @@ const NONCE_KEY_PREFIX = 'mm:nonce:';
 const LIST_PAGE_SIZE = 60;
 // Bounds one listing to 600 index codes when many of them belong to expired rooms
 const LIST_MAX_PAGES = 10;
+const NO_STORE = 'no-store, no-cache, must-revalidate';
+// Vercel's CDN answers the plain room list for 3 s and removes `s-maxage` before the browser sees it.
+// It must be this one header: the CDN never stores a reply whose `Cache-Control` says `no-store`,
+// whatever `CDN-Cache-Control` says. No `stale-while-revalidate`: somebody alone on the screen asks
+// every 6 s and would then always see the list from the time before.
+const PLAIN_LIST_CACHE = 'public, max-age=0, s-maxage=3';
 
 export interface MatchmakerRequest extends IncomingMessage {
   body?: unknown;
@@ -279,9 +285,14 @@ export function createUpstashStore(url: string, token: string): MatchmakerStore 
   };
 }
 
-function sendJson(res: MatchmakerResponse, statusCode: number, payload: Record<string, unknown>): void {
+function sendJson(
+  res: MatchmakerResponse,
+  statusCode: number,
+  payload: Record<string, unknown>,
+  cacheControl = NO_STORE
+): void {
   res.statusCode = statusCode;
-  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate');
+  res.setHeader('Cache-Control', cacheControl);
   res.setHeader('Content-Type', 'application/json; charset=utf-8');
   res.end(JSON.stringify(payload));
 }
@@ -322,6 +333,17 @@ function sortOpenRooms(rooms: RoomRecord[]): RoomRecord[] {
       if (pd !== 0) return pd;
       return Number(a.createdAt || 0) - Number(b.createdAt || 0);
     });
+}
+
+/** A GET with no query, credentials or body: everybody gets the same answer. */
+function isPlainListRequest(req: MatchmakerRequest): boolean {
+  return (
+    String(req.method || 'GET').toUpperCase() === 'GET' &&
+    !req.url?.includes('?') &&
+    Object.keys(req.query ?? {}).length === 0 &&
+    !req.headers.authorization &&
+    !Number(req.headers['content-length'])
+  );
 }
 
 function getQueryFlag(req: MatchmakerRequest, name: string): boolean {
@@ -789,7 +811,8 @@ export function createMatchmakerHandler(opts: MatchmakerHandlerOptions = {}): Ma
         return;
       }
 
-      sendJson(res, result.statusCode, result.payload);
+      const cacheable = result.statusCode === 200 && isPlainListRequest(req);
+      sendJson(res, result.statusCode, result.payload, cacheable ? PLAIN_LIST_CACHE : NO_STORE);
     } catch (err) {
       if (err instanceof PqcError) {
         sendJson(res, err.statusCode, { ok: false, error: err.message, code: err.code });

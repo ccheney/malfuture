@@ -1,6 +1,6 @@
 import { createGunzip } from 'node:zlib';
-import { createUpstashClient } from './_http.js';
-import { validateReplayTeamEntries } from '../src/game/replayManager.js';
+import { createUpstashClient, resolveUpstashEnv } from './_http.js';
+import { validateReplayTeamEntries } from '../src/game/replayText.js';
 
 export const DEFAULT_REPLAY_TTL_SEC = 7_776_000; // 90 days
 export const MAX_COMPRESSED_BYTES = 512 * 1024; // 512 KB
@@ -147,13 +147,6 @@ export function coerceReplayMeta(raw: unknown): ReplayMeta | null {
     expiresAt: typeof m.expiresAt === 'number' && Number.isFinite(m.expiresAt) ? m.expiresAt : null,
     permanent: m.permanent === true,
   };
-}
-
-export function resolveUpstashEnv(): { url: string; token: string } | null {
-  const url = process.env.UPSTASH_REDIS_REST_URL || process.env.KV_REST_API_URL || '';
-  const token = process.env.UPSTASH_REDIS_REST_TOKEN || process.env.KV_REST_API_TOKEN || '';
-  if (!url || !token) return null;
-  return { url, token };
 }
 
 export function createMemoryStore(nowFn: () => number = Date.now): ReplayStore {
