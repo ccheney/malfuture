@@ -62,13 +62,17 @@ export interface UpstashClient {
   redisPipeline: (commands: unknown[][]) => Promise<unknown[]>;
 }
 
+/** Longest wait for one store reply. Replay uploads send up to about 700 KB. */
+export const UPSTASH_TIMEOUT_MS = 10_000;
+
 export function createUpstashClient(
   url: string,
   token: string,
-  opts: { pipelineErrorPrefix?: string } = {}
+  opts: { pipelineErrorPrefix?: string; timeoutMs?: number } = {}
 ): UpstashClient {
   const baseUrl = String(url || '').replace(/\/+$/, '');
   const pipelineErrorPrefix = opts.pipelineErrorPrefix || 'Upstash pipeline error';
+  const timeoutMs = opts.timeoutMs ?? UPSTASH_TIMEOUT_MS;
   const headers = {
     Authorization: `Bearer ${token}`,
     'Content-Type': 'application/json',
@@ -79,6 +83,7 @@ export function createUpstashClient(
       method: 'POST',
       headers,
       body: JSON.stringify(args),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!resp.ok) {
       throw new Error(`Upstash HTTP ${resp.status}`);
@@ -95,6 +100,7 @@ export function createUpstashClient(
       method: 'POST',
       headers,
       body: JSON.stringify(commands),
+      signal: AbortSignal.timeout(timeoutMs),
     });
     if (!resp.ok) {
       throw new Error(`Upstash pipeline HTTP ${resp.status}`);

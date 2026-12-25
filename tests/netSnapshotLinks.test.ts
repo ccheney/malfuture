@@ -20,6 +20,8 @@ class Link {
   private inFlight: Array<{ at: number; packet: Packet }> = [];
   /** The browser reports a full send buffer. */
   full = false;
+  /** The network path is gone, but neither side knows yet. */
+  dead = false;
   bytesPerTick: number;
   latencyTicks: number;
   constructor(bytesPerTick: number, latencyTicks: number) {
@@ -35,6 +37,7 @@ class Link {
 
   /** Drain one tick of budget and return the packets that arrive now, in order. */
   tick(now: number): Packet[] {
+    if (this.dead) return [];
     let budget = this.bytesPerTick;
     while (this.queue.length && budget > 0) {
       const head = this.queue[0];
@@ -68,6 +71,7 @@ interface Guest {
 function makeRig(sim: Simulation, ids: string[], bytesPerTick = Infinity, latencyTicks = 1) {
   const guests = new Map<string, Guest>();
   let encodes = 0;
+  let now = 0;
   const send = (id: string, packet: Packet) => {
     must(guests.get(id)).down.push(packet);
     return true;
@@ -102,6 +106,10 @@ function makeRig(sim: Simulation, ids: string[], bytesPerTick = Infinity, latenc
   host.role = 'host';
   host.inMatch = true;
   host.mapgenVersion = sim.map.mapgenVersion ?? MAPGEN_VERSION;
+  // As main.ts does.
+  host.onPeerResumedInGame = () => {
+    host.broadcastSnapshot(asSimLike(sim), { force: true, now: 100_000 + now * TICK_MS });
+  };
 
   const join = (id: string) => {
     const guest: Guest = {
@@ -143,7 +151,6 @@ function makeRig(sim: Simulation, ids: string[], bytesPerTick = Infinity, latenc
   };
   for (const id of ids) join(id);
 
-  let now = 0;
   const deliver = () => {
     now++;
     for (const g of guests.values()) {
@@ -162,6 +169,20 @@ function makeRig(sim: Simulation, ids: string[], bytesPerTick = Infinity, latenc
     guests,
     join,
     encodes: () => encodes,
+    /** The guest's path dies. */
+    cut: (id: string) => {
+      const g = must(guests.get(id));
+      g.down.dead = g.up.dead = true;
+    },
+    /** It moves to a new connection. Its messages, old acks too, are sent again there. Snapshots are not. */
+    move: (id: string, full = false) => {
+      const g = must(guests.get(id));
+      g.down = new Link(bytesPerTick, latencyTicks);
+      g.down.full = full;
+      g.up.dead = false;
+      hostRoom.onPeerResumed?.(id);
+    },
+    deliver,
     /** One host frame: broadcast on the usual clock, then move the links. */
     frame: () => {
       host.broadcastSnapshot(asSimLike(sim), { now: 100_000 + now * TICK_MS });
@@ -434,3 +455,55 @@ test('a guest whose full snapshot is lost gets another one', () => {
     wall.mockRestore();
   }
 });
+
+for (const state of ['running', 'paused', 'over'] as const) {
+  test(`a guest that moves to a new connection has the host's game, with the match ${state}`, () => {
+    const sim = busySim();
+    const rig = makeRig(sim, ['steady', 'mover'], Infinity, 3);
+    const steady = must(rig.guests.get('steady'));
+    const mover = must(rig.guests.get('mover'));
+    steady.sim = guestSim();
+    mover.sim = guestSim();
+    const play = (from: number, to: number) => {
+      for (let t = from; t < to; t++) {
+        bombard(sim, t);
+        sim.step(0.05);
+        rig.frame();
+      }
+    };
+    play(0, 200);
+    rig.cut('mover');
+    play(200, 245);
+    if (state === 'over') {
+      sim.gameOver = true;
+      rig.frame();
+      assert.equal(rig.host._finalSnapshotSent, true);
+    }
+    const seen = mover.frames.length;
+    const lost = rig.host._snapshotSeq - must(mover.applied.at(-1)).netSeq;
+    assert.ok(lost > 10, `${lost} snapshots lost`);
+    // While the messages sent again fill the buffer, the old acks arrive before a snapshot can go out.
+    rig.move('mover', state === 'running');
+    // A paused or finished match has no more frames.
+    if (state === 'running') {
+      play(245, 255);
+      mover.down.full = false;
+      play(255, 300);
+    }
+    rig.drain();
+
+    const frames = mover.frames.slice(seen);
+    assert.ok(!frames[0].delta, 'starts from a full snapshot');
+    assert.ok(
+      must(frames[0].events).some((e) => e.k === 'crater'),
+      'with the events lost in the move'
+    );
+    assert.equal(mover.refusals, 0, 'no delta builds on a lost snapshot');
+    if (state === 'running') assert.ok(must(frames.at(-1)).delta, 'and goes on with deltas');
+    assert.deepEqual(lastingState(must(mover.sim)), lastingState(must(steady.sim)));
+    const last = must(mover.applied.at(-1));
+    assert.equal(last.netSeq, rig.host._snapshotSeq);
+    assert.deepEqual(stateOf(last.snap), stateOf(sim.packNetSnapshot(0)));
+    assert.equal(must(mover.sim).gameOver, state === 'over');
+  });
+}

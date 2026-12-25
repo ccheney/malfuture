@@ -1,13 +1,18 @@
-import { test } from 'vite-plus/test';
+import { test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {
   createMemorySignalStore,
   createSignalHandler,
+  createUpstashSignalStore,
   validateDataChannelSdp,
   type SignalRequest,
   type SignalResponse,
+  type SignalStore,
 } from '../api/signal.js';
+import { createUpstashClient } from '../api/_http.js';
+import { PeerLink, SilenceMeter } from '../src/net/peerLink.js';
 import { DEFAULT_TRACKERS, P2PRoom, generatePeerId, generateRoomCode } from '../src/net/p2p.js';
+import { snapshotFrames } from '../src/net/snapshotFrames.js';
 
 const VALID_DC_SDP = [
   'v=0',
@@ -113,12 +118,16 @@ test('api/signal enforces Origin, Fetch Metadata, header, roomCode, peerId, and 
   assert.equal(noRoom.status, 404);
 
   // 4. Host registers room; hijack without secret is rejected (409)
-  const hostRes = await invokeSignal(handler, { action: 'host', roomCode, peerId: hostPeer, maxPeers: 6 });
+  const hostSecret = 'ab'.repeat(16);
+  const hosted = { action: 'host', roomCode, peerId: hostPeer, maxPeers: 6 };
+  const hostRes = await invokeSignal(handler, { ...hosted, hostSecret });
   assert.equal(hostRes.status, 200);
-  const hostSecret = String(hostRes.json.hostSecret);
-  assert.match(hostSecret, /^[0-9a-f]{32}$/);
 
-  const hijackRes = await invokeSignal(handler, { action: 'host', roomCode, peerId: generatePeerId(), maxPeers: 6 });
+  const hijackRes = await invokeSignal(handler, {
+    ...hosted,
+    peerId: generatePeerId(),
+    hostSecret: 'cd'.repeat(16),
+  });
   assert.equal(hijackRes.status, 409, 'Room hijacking without hostSecret blocked');
 
   // 5. Audio/Video SDPs rejected; DataChannel-only SDP accepted & preserves RFC 4566 trailing \r\n
@@ -158,13 +167,16 @@ test('api/signal enforces Origin, Fetch Metadata, header, roomCode, peerId, and 
   });
   assert.equal(seventh.status, 429, '7th pending guest offer rejected');
 
-  // 7. Unauthorized poll fails (403); authorized Host drains all 6 offers atomically
-  assert.equal((await invokeSignal(handler, { action: 'poll', roomCode, hostSecret: '0'.repeat(32) })).status, 403);
-  const drained = await invokeSignal(handler, { action: 'poll', roomCode, hostSecret });
+  // 7. Unauthorized poll fails (403); authorized Host reads all 6 offers
+  assert.equal(
+    (await invokeSignal(handler, { action: 'poll', roomCode, hostSecret: '0'.repeat(32), ackOffers: [] })).status,
+    403
+  );
+  const drained = await invokeSignal(handler, { action: 'poll', roomCode, hostSecret, ackOffers: [] });
   assert.equal(drained.status, 200);
   assert.equal((drained.json.offers as unknown[]).length, 6);
 
-  // 8. Host posts answer -> guest retrieves once -> second poll returns null
+  // 8. Host posts answer -> guest can read it again if the reply was lost
   const firstOffer = (drained.json.offers as Array<{ peerId: string; offerId: string }>)[0];
   const ansPost = await invokeSignal(handler, {
     action: 'answer',
@@ -192,26 +204,46 @@ test('api/signal enforces Origin, Fetch Metadata, header, roomCode, peerId, and 
     peerId: firstOffer.peerId,
     offerId: firstOffer.offerId,
   });
-  assert.equal(take2.json.answer, null, 'Answer consumed atomically');
+  assert.deepEqual(take2.json, take1.json, 'A lost answer reply can be asked for again');
+  const otherOffer = await invokeSignal(handler, {
+    action: 'poll_answer',
+    roomCode,
+    peerId: firstOffer.peerId,
+    offerId: 'S:notmine123',
+  });
+  assert.equal(otherOffer.json.answer, null, 'The answer belongs to one offer');
 });
 
-test('P2PRoom connects 6 simultaneous guests to 1 Host cleanly via first-party /api/signal', async () => {
-  const store = createMemorySignalStore();
-  const handler = createSignalHandler({ store, allowLocalhost: false, allowVercelPreviews: false });
+type SignalFault = (action: string, json: Record<string, unknown>) => boolean;
 
-  // In-memory mock fetch routed directly to api/signal handler
-  const mockSignalFetch = (async (_url: string, init?: RequestInit) => {
+/** Mock fetch routed to the api/signal handler. `loseReply` drops a reply after the server handled the request. */
+function createSignalFetch(handler: ReturnType<typeof createSignalHandler>, loseReply?: SignalFault): typeof fetch {
+  return (async (_url: string, init?: RequestInit) => {
     const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
     const hdrs = (init?.headers || {}) as Record<string, string>;
     const { status, json } = await invokeSignal(handler, body, hdrs);
+    if (loseReply?.(String(body.action), json)) throw new TypeError('Failed to fetch');
     return {
       ok: status >= 200 && status < 300,
       status,
       json: async () => json,
     } as unknown as Response;
   }) as unknown as typeof fetch;
+}
 
-  // Deterministic in-memory paired RTCPeerConnection/DataChannel stub
+/** One network path between a guest and the host. While `dead`, it holds the messages back. */
+interface MockPath {
+  dead: boolean;
+  held: Array<() => void>;
+}
+
+function setPathDead(path: MockPath, dead: boolean): void {
+  path.dead = dead;
+  if (!dead) for (const deliver of path.held.splice(0)) deliver();
+}
+
+/** Paired RTCPeerConnection/DataChannel stubs that open once the guest applies the host's answer. */
+function createMockPeerConnections(paths: MockPath[] = [], live = new Set<unknown>()) {
   interface MockDc {
     onopen: (() => void) | null;
     onmessage: ((ev: { data: string }) => void) | null;
@@ -234,10 +266,13 @@ test('P2PRoom connects 6 simultaneous guests to 1 Host cleanly via first-party /
         onclose: null as (() => void) | null,
         onerror: null as (() => void) | null,
         _peer: null as unknown as { readyState: string; onmessage: ((ev: { data: string }) => void) | null },
+        _path: { dead: false, held: [] } as MockPath,
         send(data: string) {
-          if (dc._peer && dc._peer.readyState === 'open') {
-            dc._peer.onmessage?.({ data });
-          }
+          const deliver = () => {
+            if (dc._peer && dc._peer.readyState === 'open') dc._peer.onmessage?.({ data });
+          };
+          if (dc._path.dead) dc._path.held.push(deliver);
+          else deliver();
         },
         close() {
           dc.readyState = 'closed';
@@ -287,14 +322,28 @@ test('P2PRoom connects 6 simultaneous guests to 1 Host cleanly via first-party /
           pair.peerDc = hostDc;
           (pair.guestDc as ReturnType<typeof makeDc>)._peer = hostDc;
           hostDc._peer = pair.guestDc;
+          hostDc._path = (pair.guestDc as ReturnType<typeof makeDc>)._path;
+          paths.push(hostDc._path);
           pc.ondatachannel?.({ channel: hostDc });
         }
         return { type: 'answer', sdp: `${VALID_DC_SDP}\r\na=malf-tag:${remoteOfferTag}` };
       },
-      close() {},
+      close() {
+        live.delete(pc);
+      },
     };
+    live.add(pc);
     return pc;
   };
+  return makeMockPC;
+}
+
+test('P2PRoom connects 6 simultaneous guests to 1 Host cleanly via first-party /api/signal', async () => {
+  const store = createMemorySignalStore();
+  const handler = createSignalHandler({ store, allowLocalhost: false, allowVercelPreviews: false });
+
+  const mockSignalFetch = createSignalFetch(handler);
+  const makeMockPC = createMockPeerConnections();
 
   const host = new P2PRoom({
     maxPeers: 6,
@@ -340,4 +389,590 @@ test('P2PRoom connects 6 simultaneous guests to 1 Host cleanly via first-party /
     host.close();
     for (const g of guests) g.close();
   }
+});
+
+/** Just enough of the Upstash REST API for the signal store. */
+function createFakeUpstash(): typeof fetch {
+  const strings = new Map<string, string>();
+  const hashes = new Map<string, Map<string, string>>();
+  const run = (cmd: string[]): unknown => {
+    const [name, key, ...args] = cmd;
+    const hash = hashes.get(key) ?? new Map<string, string>();
+    switch (name) {
+      case 'GET':
+        return strings.get(key) ?? null;
+      case 'SET':
+        strings.set(key, args[0]);
+        return 'OK';
+      case 'INCR':
+        strings.set(key, String(Number(strings.get(key) || 0) + 1));
+        return Number(strings.get(key));
+      case 'EXPIRE':
+        return 1;
+      case 'DEL':
+        strings.delete(key);
+        hashes.delete(key);
+        return 1;
+      case 'HSET':
+        hashes.set(key, hash.set(args[0], args[1]));
+        return 1;
+      case 'HDEL':
+        return args.filter((field) => hash.delete(field)).length;
+      case 'HKEYS':
+        return [...hash.keys()];
+      case 'HGETALL':
+        return [...hash].flat();
+      default:
+        throw new Error(`Unexpected command ${name}`);
+    }
+  };
+  return (async (url: string, init: RequestInit) => {
+    const body = JSON.parse(String(init.body));
+    const reply = url.endsWith('/pipeline')
+      ? body.map((cmd: string[]) => ({ result: run(cmd) }))
+      : { result: run(body) };
+    return new Response(JSON.stringify(reply));
+  }) as unknown as typeof fetch;
+}
+
+const STORES: Array<[string, () => SignalStore]> = [
+  ['memory', () => createMemorySignalStore()],
+  ['Upstash', () => createUpstashSignalStore('https://store.example', 'token')],
+];
+
+for (const [name, createStore] of STORES) {
+  test(`${name} store keeps an offer until the host names it, and only then`, async () => {
+    vi.stubGlobal('fetch', createFakeUpstash());
+    try {
+      const handler = createSignalHandler({ store: createStore() });
+      const roomCode = generateRoomCode();
+      const guest = generatePeerId();
+      const hostSecret = 'ab'.repeat(16);
+      const hosted = { action: 'host', roomCode, peerId: generatePeerId(), hostSecret };
+      assert.equal((await invokeSignal(handler, hosted)).status, 200);
+      assert.equal((await invokeSignal(handler, hosted)).status, 200, 'The host can register again');
+      const stolen = await invokeSignal(handler, { ...hosted, hostSecret: 'cd'.repeat(16) });
+      assert.equal(stolen.status, 409, 'Another secret cannot take the room');
+
+      const offer = (offerId: string, peerId = guest) =>
+        invokeSignal(handler, {
+          action: 'offer',
+          roomCode,
+          peerId,
+          offerId,
+          offer: { type: 'offer', sdp: VALID_DC_SDP },
+        });
+      const poll = async (ackOffers: unknown[]) => {
+        const { json } = await invokeSignal(handler, { action: 'poll', roomCode, hostSecret, ackOffers });
+        return (json.offers as Array<{ offerId: string }>).map((o) => o.offerId);
+      };
+      const ack = (offerId: string) => [{ peerId: guest, offerId }];
+
+      await offer('S:first');
+      assert.deepEqual(await poll([]), ['S:first']);
+      assert.deepEqual(await poll([null, 7, { peerId: guest }]), ['S:first'], 'Repeated until named');
+
+      // A newer offer lands between the poll and its acknowledgement.
+      await offer('S:second');
+      assert.deepEqual(await poll(ack('S:first')), ['S:second'], 'The newer offer survives');
+      assert.deepEqual(await poll(ack('S:second')), []);
+      assert.deepEqual(await poll([]), [], 'A named offer is gone');
+
+      // Offers waiting for an acknowledgement count once per peer towards the cap.
+      for (let i = 0; i < 6; i++) await offer(`S:cap${i}aa`, i === 0 ? guest : generatePeerId());
+      assert.equal((await offer('S:capagain')).status, 200, 'A peer may replace its own offer');
+      assert.equal((await offer('S:cap7aaa', generatePeerId())).status, 429);
+      assert.equal((await poll(ack('S:capagain'))).length, 5);
+      assert.equal((await offer('S:cap7aaa', generatePeerId())).status, 200, 'Acknowledging makes room');
+
+      await invokeSignal(handler, { action: 'close', roomCode, hostSecret });
+      await invokeSignal(handler, hosted);
+      assert.deepEqual(await poll([]), [], 'Closing the room drops its offers');
+
+      const answered = { action: 'answer', roomCode, hostSecret, toPeerId: guest, offerId: 'S:mine' };
+      await invokeSignal(handler, { ...answered, answer: { type: 'answer', sdp: VALID_DC_SDP } });
+      const read = async (offerId: string) =>
+        (await invokeSignal(handler, { action: 'poll_answer', roomCode, peerId: guest, offerId })).json.answer;
+      assert.equal(await read('S:other'), null);
+      assert.ok(await read('S:mine'));
+      assert.ok(await read('S:mine'), 'A lost answer reply can be asked for again');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+}
+
+test('a v1.9.2 host is told to update and never gets an offer twice', async () => {
+  const handler = createSignalHandler({ store: createMemorySignalStore() });
+  const roomCode = generateRoomCode();
+  const hostSecret = 'ab'.repeat(16);
+  const oldHost = await invokeSignal(handler, { action: 'host', roomCode, peerId: generatePeerId() });
+  assert.deepEqual([oldHost.status, oldHost.json.code], [426, 'UPDATE_REQUIRED']);
+  // Its room may already be open when the new server goes live.
+  await invokeSignal(handler, { action: 'host', roomCode, peerId: generatePeerId(), hostSecret });
+  const oldPoll = await invokeSignal(handler, { action: 'poll', roomCode, hostSecret });
+  assert.deepEqual([oldPoll.status, oldPoll.json.code], [426, 'UPDATE_REQUIRED']);
+});
+
+test('api/signal answers 500 when the rate-limit check fails', async () => {
+  const store = createMemorySignalStore();
+  store.checkRateLimit = async () => {
+    throw new Error('store down');
+  };
+  const res = await invokeSignal(createSignalHandler({ store }), { action: 'host', roomCode: generateRoomCode() });
+  assert.equal(res.status, 500);
+});
+
+test('a store call that never answers fails after its timeout', async () => {
+  vi.stubGlobal('fetch', (_url: string, init: RequestInit) => {
+    const { signal } = init;
+    if (!signal) throw new Error('This request could wait forever');
+    return new Promise((_resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason));
+    });
+  });
+  try {
+    const client = createUpstashClient('https://store.example', 'token', { timeoutMs: 20 });
+    await assert.rejects(client.redisCmd(['GET', 'k']), { name: 'TimeoutError' });
+    await assert.rejects(client.redisPipeline([['GET', 'k']]), { name: 'TimeoutError' });
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+test('a signalling request that never answers ends after 8 s, even if fetch ignores the abort', async () => {
+  vi.useFakeTimers();
+  try {
+    const room = new P2PRoom({ signalFetch: (() => new Promise(() => {})) as unknown as typeof fetch });
+    let result: unknown = 'waiting';
+    void room._signalPost({ action: 'poll' }).then((r) => (result = r));
+    await vi.advanceTimersByTimeAsync(7900);
+    assert.equal(result, 'waiting');
+    await vi.advanceTimersByTimeAsync(200);
+    assert.equal(result, null);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test('a host answers a repeated offer once', async () => {
+  const signalFetch = createSignalFetch(createSignalHandler({ store: createMemorySignalStore() }));
+  const makePeerConnection = createMockPeerConnections();
+  let hostConnections = 0;
+  const opts = { enableBroadcastChannel: false, enableTrackers: false, enableSignal: true, signalFetch };
+  const host = new P2PRoom({
+    ...opts,
+    createPeerConnection: (() => {
+      hostConnections++;
+      return makePeerConnection();
+    }) as never,
+  });
+  const guest = new P2PRoom({ ...opts, createPeerConnection: makePeerConnection as never });
+  vi.useFakeTimers();
+  try {
+    const info = await host.hostRoom('Host');
+    assert.ok(info);
+    await guest.joinRoom(info.roomCode, 'Guest');
+    await vi.advanceTimersByTimeAsync(100);
+    // Two overlapping polls both read the offer before either acknowledges it.
+    host.setMaxPeers(2);
+    host.setMaxPeers(6);
+    host.setMaxPeers(2);
+    host.setMaxPeers(6);
+    await vi.advanceTimersByTimeAsync(3000);
+    assert.equal(hostConnections, 1);
+    assert.equal(host.getStatus().peerCount, guest.getStatus().peerCount);
+  } finally {
+    host.close();
+    guest.close();
+    vi.useRealTimers();
+  }
+});
+
+const LOST_MESSAGES: Array<[string, SignalFault]> = [
+  ['host registration reply', (action) => action === 'host'],
+  ['host poll reply', (action, json) => action === 'poll' && (json.offers as unknown[])?.length > 0],
+  ['host answer request', (action) => action === 'answer request'],
+  ['host answer reply', (action) => action === 'answer'],
+  ['guest offer reply', (action) => action === 'offer'],
+  ['guest poll reply', (action, json) => action === 'poll_answer' && Boolean(json.answer)],
+];
+
+for (const [name, matches] of LOST_MESSAGES) {
+  test(`a guest still joins, once, when a ${name} is lost`, async () => {
+    let lost = 0;
+    const store = createMemorySignalStore();
+    const server = createSignalFetch(createSignalHandler({ store }), (action, json) => {
+      return lost === 0 && matches(action, json) && ++lost > 0;
+    });
+    const signalFetch = (async (url: string, init: RequestInit) => {
+      const { action } = JSON.parse(String(init.body));
+      if (lost === 0 && matches(`${action} request`, {}) && ++lost > 0) throw new TypeError('Failed to fetch');
+      return server(url, init);
+    }) as unknown as typeof fetch;
+    const opts = {
+      enableBroadcastChannel: false,
+      enableTrackers: false,
+      enableSignal: true,
+      signalFetch,
+      createPeerConnection: createMockPeerConnections() as never,
+    };
+    const host = new P2PRoom(opts);
+    const guest = new P2PRoom(opts);
+    const events: string[] = [];
+    host.onPeerJoined = () => events.push('joined');
+    host.onPeerLeft = () => events.push('left');
+    vi.useFakeTimers();
+    try {
+      const info = await host.hostRoom('Host');
+      assert.ok(info);
+      await guest.joinRoom(info.roomCode, 'Guest');
+      await vi.advanceTimersByTimeAsync(7000);
+      assert.equal(lost, 1);
+      assert.deepEqual(events, ['joined']);
+      assert.deepEqual(await store.readOffers(info.roomCode, []), [], 'Every offer was acknowledged');
+    } finally {
+      host.close();
+      guest.close();
+      vi.useRealTimers();
+    }
+  });
+}
+
+const HELD_MESSAGE = { t: 'cmd', n: 0 };
+
+/** A running match over the mock signalling server and mock connections, on a fake clock. */
+async function startMatch(guestCount: number, opts: { offline?: () => boolean; pingIntervalMs?: number } = {}) {
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'] });
+  const calls: Record<string, number> = {};
+  const paths: MockPath[] = [];
+  const live = new Set<unknown>();
+  const signalFetch = createSignalFetch(createSignalHandler({ store: createMemorySignalStore() }), (action) => {
+    calls[action] = (calls[action] || 0) + 1;
+    return opts.offline?.() ?? false;
+  });
+  const createPeerConnection = createMockPeerConnections(paths, live) as never;
+  const makeRoom = () =>
+    new P2PRoom({
+      enableBroadcastChannel: false,
+      enableTrackers: false,
+      enableSignal: true,
+      pingIntervalMs: opts.pingIntervalMs,
+      signalFetch,
+      createPeerConnection,
+    });
+  const run = async (ms: number) => {
+    for (let t = 0; t < ms; t += 50) {
+      await vi.advanceTimersByTimeAsync(50);
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  };
+
+  const host = makeRoom();
+  const events: string[] = [];
+  const received: Array<[string, unknown]> = [];
+  host.onPeerJoined = (p) => events.push(`joined ${p.callsign}`);
+  host.onPeerLeft = (_id, reason) => events.push(`left ${reason}`);
+  host.onPeerResumed = () => events.push('resumed');
+  host.onMessage = (id, msg) => received.push([id, (msg as { n: number }).n]);
+  const info = await host.hostRoom('Host');
+  assert.ok(info);
+  const guests = Array.from({ length: guestCount }, makeRoom);
+  for (const g of guests) await g.joinRoom(info.roomCode, 'Guest');
+  await run(4000);
+  assert.equal(host.getPeers().length, guestCount);
+  host.setInMatch(true, guestCount);
+  for (const g of guests) g.setInMatch(true);
+  events.length = 0;
+  return {
+    host,
+    guests,
+    paths,
+    live,
+    calls,
+    events,
+    received,
+    run,
+    makeRoom,
+    roomCode: info.roomCode,
+    end() {
+      for (const room of [host, ...guests]) room.close();
+      vi.useRealTimers();
+    },
+  };
+}
+
+test('A dead path is replaced in seconds: the guests keep their seats and no message is lost or repeated', async () => {
+  for (const count of [1, 5]) {
+    const m = await startMatch(count);
+    try {
+      await m.run(3000);
+      const toGuest: unknown[][] = m.guests.map(() => []);
+      m.guests.forEach((g, i) => (g.onMessage = (_id, msg) => toGuest[i].push((msg as { n: number }).n)));
+      for (const path of m.paths.slice()) setPathDead(path, true);
+      for (let n = 1; n <= 14; n++) {
+        for (const g of m.guests) assert.equal(g.sendToHost({ ...HELD_MESSAGE, n }), true);
+        // Message 3 needs several chunks.
+        m.host.broadcast({ ...HELD_MESSAGE, n, pad: 'x'.repeat(n === 3 ? 40_000 : 0) });
+        await m.run(500);
+      }
+      const all = Array.from({ length: 14 }, (_, i) => i + 1);
+      assert.deepEqual(m.events, Array(count).fill('resumed'), 'nobody left and nobody joined again');
+      for (const [i, g] of m.guests.entries()) {
+        assert.deepEqual(
+          m.received.filter(([id]) => id === g.localPeerId).map(([, n]) => n),
+          all
+        );
+        assert.deepEqual(toGuest[i], all);
+        assert.equal(g.isReconnecting(), false);
+      }
+      assert.equal(m.host.getPeers().length, count);
+      assert.equal(m.live.size, count * 2, 'the old connections are closed');
+      assert.equal(m.calls.offer, count * 2, 'one new offer per guest');
+    } finally {
+      m.end();
+    }
+  }
+});
+
+test('Snapshots on a replacement connection refer to nothing sent on the old one', async () => {
+  const m = await startMatch(1);
+  try {
+    const [guest] = m.guests;
+    const id = guest.localPeerId;
+    const peerOf = (room: P2PRoom) =>
+      [
+        ...(
+          room as unknown as { _peers: Map<string, Parameters<P2PRoom['_handleChannelMessage']>[0]> }
+        )._peers.values(),
+      ][0];
+    const got: unknown[] = [];
+    guest.onMessage = (_id, msg) => got.push((msg as { snap: { tick: number } | null }).snap?.tick);
+    // The second needs several frames. The path dies after the first of them.
+    const pad = Array.from({ length: 9000 }, (_, i) => Math.sin(i));
+    const snapshot = (tick: number) =>
+      ({
+        delta: true,
+        tick,
+        time: tick,
+        units: [pad.slice(0, tick === 2 ? 9000 : 500)],
+        teams: [],
+        buildings: [],
+      }) as never;
+    const send = (tick: number) => assert.deepEqual(m.host.sendSnapshotGroup([id], snapshot(tick)).delivered, [id]);
+    send(1);
+    await m.run(100);
+    assert.deepEqual(got, [1]);
+    const old = peerOf(guest);
+    const partial = snapshotFrames(new Uint8Array(40_000))!;
+    guest._handleChannelMessage(old, partial[0].buffer);
+    setPathDead(m.paths[0], true);
+    send(2);
+    while (!m.events.includes('resumed')) await m.run(50);
+    const now = peerOf(guest);
+    assert.notEqual(now, old);
+    assert.equal(peerOf(m.host).lastSnapshot, undefined);
+    assert.equal(now.lastSnapshot, undefined);
+    // The rest of the interrupted snapshot completes nothing here.
+    guest._handleChannelMessage(now, partial[1].buffer);
+    guest._handleChannelMessage(now, partial[2].buffer);
+    send(3);
+    send(4);
+    await m.run(100);
+    assert.deepEqual(got, [1, 3, 4]);
+  } finally {
+    m.end();
+  }
+});
+
+test('A path that comes back before the replacement opens is kept, and the replacement leaves nothing behind', async () => {
+  const m = await startMatch(1);
+  try {
+    setPathDead(m.paths[0], true);
+    m.guests[0].sendToHost({ ...HELD_MESSAGE, n: 1 });
+    while (!m.calls.offer || m.calls.offer < 2) await m.run(50);
+    setPathDead(m.paths[0], false);
+    await m.run(20_000);
+    assert.deepEqual(m.events, []);
+    assert.deepEqual(m.received, [[m.guests[0].localPeerId, 1]]);
+    assert.equal(m.live.size, 2);
+    const offers = m.calls.offer;
+    await m.run(20_000);
+    assert.equal(m.calls.offer, offers, 'no more offers on a healthy path');
+  } finally {
+    m.end();
+  }
+});
+
+test('A guest that cannot reach signalling keeps its old connection and tries again', async () => {
+  let offline = false;
+  const m = await startMatch(1, { offline: () => offline });
+  try {
+    offline = true;
+    setPathDead(m.paths[0], true);
+    await m.run(9000);
+    assert.deepEqual(m.events, []);
+    assert.equal(m.guests[0].isReconnecting(), false);
+    offline = false;
+    await m.run(6000);
+    assert.deepEqual(m.events, ['resumed']);
+    assert.equal(m.live.size, 2);
+  } finally {
+    m.end();
+  }
+});
+
+test('A stranger who copies the peer id of a connected guest does not get the seat', async () => {
+  const m = await startMatch(1);
+  const thief = m.makeRoom();
+  try {
+    await thief.joinRoom(m.roomCode, 'Thief', { peerId: m.guests[0].localPeerId });
+    (thief as unknown as { _hostLink: PeerLink })._hostLink = new PeerLink('a guess');
+    // The server hands an answer to whoever names the peer id, so the thief gets as far as an open channel.
+    await m.run(25_000);
+    assert.ok(m.paths.length > 1);
+    assert.deepEqual(m.events, []);
+    m.guests[0].sendToHost({ ...HELD_MESSAGE, n: 7 });
+    assert.deepEqual(m.received, [[m.guests[0].localPeerId, 7]]);
+  } finally {
+    thief.close();
+    m.end();
+  }
+});
+
+test('A guest whose seat is gone joins again instead of resuming', async () => {
+  const m = await startMatch(1);
+  try {
+    let joined = 0;
+    m.guests[0].onPeerJoined = () => joined++;
+    setPathDead(m.paths[0], true);
+    (m.host as unknown as { _removePeer: (id: string, reason: string) => void })._removePeer(
+      m.guests[0].localPeerId,
+      'timeout'
+    );
+    await m.run(6000);
+    assert.deepEqual(m.events, ['left timeout', 'joined Guest']);
+    assert.equal(joined, 1, 'the session introduces itself to the host again');
+    m.guests[0].sendToHost({ ...HELD_MESSAGE, n: 1 });
+    assert.deepEqual(m.received, [[m.guests[0].localPeerId, 1]]);
+  } finally {
+    m.end();
+  }
+});
+
+test('A guest that the host keeps refusing gives up instead of reconnecting for ever', async () => {
+  const m = await startMatch(1);
+  try {
+    const [guest] = m.guests;
+    let gaveUp = 0;
+    guest.onPeerLeft = () => gaveUp++;
+    const host = m.host as unknown as { _removePeer: (id: string, reason: string) => void };
+    const channelLost = guest as unknown as { _removePeer: (id: string, reason: string) => void };
+    // Closing a channel drops what is still in it, so on a slow link the goodbye never arrives.
+    const refuse = () => {
+      host._removePeer(guest.localPeerId, 'match_in_progress');
+      channelLost._removePeer(m.host.localPeerId, 'channel_error');
+    };
+    m.host.onPeerJoined = () => setTimeout(refuse, 500);
+    refuse();
+    await m.run(60_000);
+    assert.equal(gaveUp, 1);
+    assert.equal(guest.isReconnecting(), false);
+    assert.equal(m.calls.offer, 2, 'one try after the first refusal');
+  } finally {
+    m.end();
+  }
+});
+
+test('A guest whose host restarted leaves the old link behind, and gives up when the new host refuses it', async () => {
+  for (const refuses of [false, true]) {
+    const m = await startMatch(1);
+    const next = m.makeRoom();
+    try {
+      const [guest] = m.guests;
+      const events: string[] = [];
+      guest.onPeerJoined = () => events.push('joined');
+      guest.onPeerLeft = () => events.push('gave up');
+      const guestRoom = guest as unknown as { _removePeer: (id: string, reason: string) => void };
+      const nextRoom = next as unknown as { _removePeer: (id: string, reason: string) => void };
+      const oldHostId = m.host.localPeerId;
+      // The host's page dies: no goodbye gets through, and it opens the same room again.
+      setPathDead(m.paths[0], true);
+      m.host.close();
+      await next.hostRoom('Host', { roomCode: m.roomCode });
+      next.onPeerJoined = (peer) => {
+        // The session answers a guest it lets in, and the first refusals of a slow link get lost.
+        if (!refuses) next.send(peer.peerId, { t: 'lobby_state' });
+        else
+          setTimeout(() => {
+            nextRoom._removePeer(peer.peerId, 'match_in_progress');
+            guestRoom._removePeer(next.localPeerId, 'channel_error');
+          }, 500);
+      };
+      await m.run(16_000);
+      assert.deepEqual(
+        guest.getPeers().map((p) => p.peerId),
+        [oldHostId],
+        'the old connection stays until the browser gives up on it'
+      );
+      guestRoom._removePeer(oldHostId, 'pc_failed');
+      await m.run(40_000);
+      assert.deepEqual(events, refuses ? ['joined', 'gave up'] : ['joined']);
+      assert.deepEqual(
+        guest.getPeers().map((p) => p.peerId),
+        refuses ? [] : [next.localPeerId]
+      );
+      assert.equal(guest.isReconnecting(), false);
+    } finally {
+      next.close();
+      m.end();
+    }
+  }
+});
+
+test('The host polls slowly while every seat of this match is healthy, and fast for a minute after a loss', async () => {
+  const m = await startMatch(1, { pingIntervalMs: 5000 });
+  const pollsIn = async (ms: number) => {
+    const before = m.calls.poll;
+    await m.run(ms);
+    return m.calls.poll - before;
+  };
+  try {
+    await m.run(1000);
+    assert.equal(await pollsIn(200_000), 10, 'a match with only pings on the wire stays quiet');
+    assert.equal(m.calls.offer, 1);
+    m.guests[0].close();
+    await m.run(1000);
+    const fast = await pollsIn(50_000);
+    assert.ok(fast >= 45 && fast <= 50, `${fast} polls in 50 s`);
+    await m.run(15_000);
+    const slow = await pollsIn(40_000);
+    assert.ok(slow >= 9 && slow <= 10, `${slow} polls in 40 s`);
+  } finally {
+    m.end();
+  }
+});
+
+test('Silence counts only while the page runs', () => {
+  const meter = new SilenceMeter();
+  meter.tick(1, 500);
+  meter.tick(1, 60_000);
+  assert.equal(meter.silent, false, 'one late timer is not a silent peer');
+  assert.equal(meter.tick(2, 500), false);
+  const probes = [500, 500, 500, 500].map((ms) => meter.tick(2, ms));
+  assert.deepEqual(probes, [false, true, false, false]);
+  assert.equal(meter.silent, true);
+  meter.tick(3, 500);
+  assert.equal(meter.silent, false);
+});
+
+test('A link accepts only a count that fits what was sent', () => {
+  const link = new PeerLink('key');
+  for (const frame of ['a', 'b', 'c']) link.push(frame);
+  assert.equal(link.ack(1), true);
+  assert.deepEqual(link.pending(), ['b', 'c']);
+  for (const bad of [0, 4, 1.5, '2', undefined]) assert.equal(link.ack(bad), false);
+  assert.deepEqual(link.pending(), ['b', 'c']);
+  assert.equal(link.ack(3), true);
+  assert.deepEqual(link.pending(), []);
 });

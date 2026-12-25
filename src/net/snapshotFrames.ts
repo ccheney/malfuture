@@ -1,6 +1,8 @@
 export const CHANNEL_MAX_BUFFERED_BYTES = 1024 * 1024;
 // V2 rooms require clients that understand logistics flights, Core orders and unarmed command hulls.
-// V3 packs each snapshot against the one before it (snapshotPacking.ts) and says where its events resume.
+// V3 packs each snapshot against the one before it on its connection (snapshotPacking.ts) and says where its
+// events resume. V3 peers also count each other's messages, so that a replacement connection can go on where
+// the last one stopped.
 export const SNAPSHOT_CODEC_VERSION = 3;
 
 // Ordered RTC messages. Index zero starts a new snapshot, including after

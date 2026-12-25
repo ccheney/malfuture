@@ -5556,6 +5556,9 @@ async function main(): Promise<void> {
     hudRef?.showToast?.(t('uiFront.main.peerReconnected', { name }, `${name} reconnected — back in command`), 4000);
     updateHudNetStatus();
   };
+  netSession.onPeerResumedInGame = () => {
+    if (sim) netSession.broadcastSnapshot(sim as unknown as SimulationLike, { force: true });
+  };
   netSession.onHostDisconnected = (reason?: string, code?: NetKickCode) => {
     const locReason = code ? formatNetKickReason(code, reason) : reason || '';
     hudRef?.showToast?.(
