@@ -33,6 +33,7 @@ export const DATA_CHANNEL_LABEL = 'malfuture';
 export const DEFAULT_SIGNAL_URL = '/api/signal';
 /** Third-party WebTorrent trackers are disabled by default; first-party `/api/signal` handles signaling. */
 export const DEFAULT_TRACKERS: readonly string[] = Object.freeze([]);
+/** Until the server names another interval with `lobbyPollMs`. */
 const SIGNAL_HOST_POLL_LOBBY_MS = 1000;
 const SIGNAL_HOST_POLL_MATCH_MS = 4000;
 const SIGNAL_HOST_POLL_FULL_MS = 20000;
@@ -40,6 +41,11 @@ const SIGNAL_HOST_POLL_LOST_MS = 1000;
 /** How long the host polls fast for a lost guest. Longer than a guest keeps trying by itself. */
 const LOST_SEAT_FAST_POLL_MS = 60000;
 const SIGNAL_GUEST_POLL_MS = 750;
+/** For a new offer. The guest's short wait makes up for the host's longer one. */
+const SIGNAL_GUEST_FAST_POLL_MS = 150;
+const SIGNAL_GUEST_FAST_POLL_FOR_MS = 3000;
+/** Asking twice is harmless, so a request that got lost does not hold up the next one. */
+const SIGNAL_GUEST_POLL_OVERDUE_MS = 2000;
 const SIGNAL_GUEST_OFFER_TTL_MS = 25000;
 /** Covers a cold function on a slow 3G link, and leaves time to try again inside the 25 s reconnect limit. */
 const SIGNAL_REQUEST_TIMEOUT_MS = 8000;
@@ -728,6 +734,9 @@ export class P2PRoom {
   private _signalAttempt: number;
   private _signalState: 'idle' | 'connecting' | 'open' | 'error';
   private _signalPollTimer: ReturnType<typeof setTimeout> | null;
+  private _signalLobbyPollMs: number;
+  /** Host: since when the page is hidden and no offer came. 0 while it is visible. */
+  private _signalHiddenSince: number;
   private _signalGuestOffer: { pc: PeerConnectionLike; dc: DataChannelLike; offerId: string; createdAt: number } | null;
   private _pingTimer: ReturnType<typeof setInterval> | null;
   private _lastBackpressureErrorAt: number;
@@ -826,6 +835,8 @@ export class P2PRoom {
     this._signalAttempt = 0;
     this._signalState = 'idle';
     this._signalPollTimer = null;
+    this._signalLobbyPollMs = SIGNAL_HOST_POLL_LOBBY_MS;
+    this._signalHiddenSince = 0;
     this._signalGuestOffer = null;
     this._pingTimer = null;
     this._lastBackpressureErrorAt = 0;
@@ -2914,7 +2925,7 @@ export class P2PRoom {
   _signalHostPollDelay(): number {
     if (!this.inMatch) {
       const hasOpenSlot = this._activeOrConnectingPeerCount() < this.maxPeers;
-      return hasOpenSlot ? SIGNAL_HOST_POLL_LOBBY_MS : SIGNAL_HOST_POLL_FULL_MS;
+      return hasOpenSlot ? this._signalLobbyPollMs : SIGNAL_HOST_POLL_FULL_MS;
     }
     if (this._healthySeats >= this._guestSeats) return SIGNAL_HOST_POLL_FULL_MS;
     const justLost = Date.now() - this._seatLostAt < LOST_SEAT_FAST_POLL_MS;
@@ -2933,12 +2944,15 @@ export class P2PRoom {
 
   async _pollSignalHost(epoch: number): Promise<void> {
     if (epoch !== this._sessionEpoch || this.role !== 'host' || !this._signalHostSecret) return;
+    const askedAt = Date.now();
+    this._signalHiddenSince = globalThis.document?.hidden ? this._signalHiddenSince || askedAt : 0;
     const res = await this._signalPost({
       action: 'poll',
       roomCode: this.roomCode,
       hostSecret: this._signalHostSecret,
       maxPeers: this.maxPeers,
       ackOffers: this._signalUnackedOffers,
+      hiddenSec: this._signalHiddenSince && Math.floor((askedAt - this._signalHiddenSince) / 1000),
     });
     if (epoch !== this._sessionEpoch || this.role !== 'host') return;
 
@@ -2965,7 +2979,9 @@ export class P2PRoom {
       ? (res.offers as Array<{ peerId: string; offerId: string; sdp: string }>)
       : [];
     this._signalUnackedOffers = offers.map((o) => ({ peerId: o?.peerId, offerId: o?.offerId }));
+    this._signalLobbyPollMs = Math.max(500, Math.min(20000, Number(res.lobbyPollMs) || SIGNAL_HOST_POLL_LOBBY_MS));
     if (offers.length > 0) {
+      this._signalHiddenSince = 0;
       await Promise.all(offers.map((o) => this._handleSignalGuestOffer(o, epoch)));
     }
     if (epoch === this._sessionEpoch && this.role === 'host') {
@@ -3160,9 +3176,7 @@ export class P2PRoom {
 
       this._signalState = 'open';
       this._emitStatus();
-      this._signalPollTimer = setTimeout(() => {
-        void this._pollSignalGuestAnswer(epoch, offerId);
-      }, SIGNAL_GUEST_POLL_MS);
+      this._scheduleSignalGuestPoll(epoch, offerId, SIGNAL_GUEST_FAST_POLL_MS);
     } catch {
       try {
         dc?.close();
@@ -3174,6 +3188,13 @@ export class P2PRoom {
     }
   }
 
+  _scheduleSignalGuestPoll(epoch: number, offerId: string, wait: number): void {
+    if (this._signalPollTimer) clearTimeout(this._signalPollTimer);
+    this._signalPollTimer = setTimeout(() => {
+      void this._pollSignalGuestAnswer(epoch, offerId);
+    }, wait);
+  }
+
   async _pollSignalGuestAnswer(epoch: number, offerId: string): Promise<void> {
     if (epoch !== this._sessionEpoch || this.role !== 'guest') return;
     if (this._isHostLinkUp()) {
@@ -3183,6 +3204,7 @@ export class P2PRoom {
     const pending = this._signalGuestOffer;
     if (!pending || pending.offerId !== offerId) return;
 
+    this._scheduleSignalGuestPoll(epoch, offerId, SIGNAL_GUEST_POLL_OVERDUE_MS);
     const res = await this._signalPost({
       action: 'poll_answer',
       roomCode: this.roomCode,
@@ -3201,6 +3223,8 @@ export class P2PRoom {
         return;
       }
       this._signalGuestOffer = null;
+      if (this._signalPollTimer) clearTimeout(this._signalPollTimer);
+      this._signalPollTimer = null;
       this.hostPeerId = hostPeerId;
       const nowMs = Date.now();
       const peer = this._registerPeer(hostPeerId, {
@@ -3235,9 +3259,8 @@ export class P2PRoom {
       return;
     }
 
-    this._signalPollTimer = setTimeout(() => {
-      void this._pollSignalGuestAnswer(epoch, offerId);
-    }, SIGNAL_GUEST_POLL_MS);
+    const fresh = Date.now() - pending.createdAt < SIGNAL_GUEST_FAST_POLL_FOR_MS;
+    this._scheduleSignalGuestPoll(epoch, offerId, fresh ? SIGNAL_GUEST_FAST_POLL_MS : SIGNAL_GUEST_POLL_MS);
   }
 
   _detachPeerHandles(peer: PeerRecord): void {

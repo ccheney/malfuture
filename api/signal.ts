@@ -11,7 +11,8 @@
  *  3. Host-must-exist & 32-hex `hostSecret` timing-safe auth (guests cannot create rooms
  *     or hijack an active host; max 6 pending offers per room).
  *  4. DataChannel-only SDP inspection (<= 12 KB, requires `m=application`, rejects `m=audio`/`m=video`).
- *  5. Per-IP sliding-window rate limits + short TTLs (rooms 5m, offers/answers 60s).
+ *  5. Per-IP sliding-window rate limits + short TTLs (rooms 5m, offers/answers 60s). A poll with the right
+ *     `hostSecret` is not counted: it costs the store one read, as much as counting it would.
  */
 
 import crypto from 'node:crypto';
@@ -25,6 +26,8 @@ const HOST_SECRET_RE = /^[0-9a-f]{32}$/;
 const OFFER_ID_RE = /^[A-Za-z0-9:_-]{4,40}$/;
 
 export const SIGNAL_ROOM_TTL_SEC = 300; // 5 minutes without host heartbeat
+/** A poll writes the room again only when the last write is this old, so a silent host is gone after 4 to 5 minutes. */
+export const SIGNAL_ROOM_REFRESH_SEC = 60;
 export const SIGNAL_OFFER_TTL_SEC = 60;
 export const SIGNAL_ANSWER_TTL_SEC = 60;
 export const SIGNAL_MAX_BODY_BYTES = 20_480;
@@ -33,6 +36,18 @@ export const SIGNAL_MAX_PEERS = 6;
 export const SIGNAL_RATE_LIMIT_MAX = 1200; // requests / 60s per IP (comfortably handles host + 6 local/NAT players)
 export const SIGNAL_HOST_RATE_LIMIT_MAX = 30; // new rooms / 60s per IP
 export const SIGNAL_RATE_WINDOW_SEC = 60;
+/** How long a server instance refuses an address over the limit without asking the store again. */
+const RATE_REFUSAL_MS = 5000;
+/**
+ * When the host of a lobby with a free seat asks again. The guest asks every 150 ms (before: 750 ms, with a
+ * host that asked every second), so a join takes no longer on average.
+ */
+export const SIGNAL_LOBBY_POLL_MS = 1300;
+/** Right after an offer: friends often arrive together. */
+export const SIGNAL_LOBBY_BUSY_POLL_MS = 1000;
+/** The host's page has been hidden for a while and nobody came. */
+export const SIGNAL_LOBBY_HIDDEN_POLL_MS = 3000;
+export const SIGNAL_LOBBY_HIDDEN_AFTER_SEC = 300;
 /** Shorter than the client's own request timeout, so a hung store call still gets an answer. */
 export const SIGNAL_STORE_TIMEOUT_MS = 3000;
 
@@ -78,8 +93,9 @@ export interface SignalStore {
   putRoom: (room: SignalRoomRecord, ttlSec: number) => Promise<void>;
   deleteRoom: (roomCode: string) => Promise<void>;
   putOffer: (roomCode: string, offer: SignalOfferRecord, maxOffers: number, ttlSec: number) => Promise<'ok' | 'full'>;
-  /** Deletes only the acknowledged offers and returns the rest, which stay until acknowledged. */
-  readOffers: (roomCode: string, acked: SignalOfferRef[]) => Promise<SignalOfferRecord[]>;
+  /** The room with its waiting offers. Reading deletes nothing: an offer stays until the host names it. */
+  readRoom: (roomCode: string) => Promise<{ room: SignalRoomRecord; offers: SignalOfferRecord[] } | null>;
+  dropOffers: (roomCode: string, offers: SignalOfferRef[]) => Promise<void>;
   putAnswer: (roomCode: string, toPeerId: string, answer: SignalAnswerRecord, ttlSec: number) => Promise<void>;
   /** The answer stays until its TTL, so the guest can ask again if the reply is lost. */
   getAnswer: (roomCode: string, peerId: string, offerId: string) => Promise<SignalAnswerRecord | null>;
@@ -233,13 +249,16 @@ export function createMemorySignalStore(nowFn: () => number = Date.now): SignalS
       bucket.exp = now + Math.max(1, ttlSec) * 1000;
       return 'ok';
     },
-    async readOffers(roomCode, acked) {
+    async readRoom(roomCode) {
+      const room = await this.getRoom(roomCode);
       const bucket = offers.get(roomCode);
-      if (!bucket || nowFn() >= bucket.exp) return [];
-      for (const { peerId, offerId } of acked) {
-        if (bucket.map.get(peerId)?.offerId === offerId) bucket.map.delete(peerId);
+      return room && { room, offers: bucket && nowFn() < bucket.exp ? [...bucket.map.values()] : [] };
+    },
+    async dropOffers(roomCode, refs) {
+      const waiting = offers.get(roomCode)?.map;
+      for (const { peerId, offerId } of refs) {
+        if (waiting?.get(peerId)?.offerId === offerId) waiting.delete(peerId);
       }
-      return Array.from(bucket.map.values());
     },
     async putAnswer(roomCode, toPeerId, answer, ttlSec) {
       const key = `${roomCode}:${toPeerId}:${answer.offerId}`;
@@ -268,38 +287,49 @@ export function createMemorySignalStore(nowFn: () => number = Date.now): SignalS
 }
 
 /** Upstash returns HGETALL as `[field, value, ...]`; an object is accepted too. */
-function parseOfferHash(raw: unknown): SignalOfferRecord[] {
-  const values = Array.isArray(raw)
-    ? raw.filter((_, i) => i % 2 === 1)
-    : raw && typeof raw === 'object'
-      ? Object.values(raw as Record<string, unknown>)
-      : [];
-  const list: SignalOfferRecord[] = [];
-  for (const val of values) {
-    if (typeof val !== 'string') continue;
+function parseHash(raw: unknown): Map<string, unknown> {
+  const hash = new Map<string, unknown>();
+  const pairs = Array.isArray(raw)
+    ? raw.flatMap((field, i) => (i % 2 === 0 ? [[field, raw[i + 1]]] : []))
+    : Object.entries(raw && typeof raw === 'object' ? raw : {});
+  for (const [field, value] of pairs) {
     try {
-      list.push(JSON.parse(val) as SignalOfferRecord);
+      hash.set(String(field), JSON.parse(String(value)));
     } catch {}
   }
-  return list;
+  return hash;
 }
 
 export function createUpstashSignalStore(url: string, token: string): SignalStore {
-  const { redisCmd, redisPipeline } = createUpstashClient(url, token, {
+  const { redisCmd, redisPipeline, redisTogether } = createUpstashClient(url, token, {
     pipelineErrorPrefix: 'Upstash signal pipeline error',
     timeoutMs: SIGNAL_STORE_TIMEOUT_MS,
   });
-  const roomKey = (code: string) => `sig:room:${code}`;
-  const offersKey = (code: string) => `sig:offers:${code}`;
+  // One hash holds the room and its offers, so a host poll is a single command.
+  const lobbyKey = (code: string) => `sig:lobby:${code}`;
+  const ROOM_FIELD = 'room';
   // One hash field per offer, so an acknowledgement can never delete a newer offer from the same peer.
   const offerField = (ref: SignalOfferRef) => `${ref.peerId}:${ref.offerId}`;
   // One key per offer, so a late answer to an old offer cannot hide the answer to the new one.
   const ansKey = (code: string, peerId: string, offerId: string) => `sig:ans:${code}:${peerId}:${offerId}`;
   const rlKey = (k: string) => `sig:rl:${k}`;
 
+  /** Offers past their time are left out and deleted, because the hash lives as long as the room. */
+  async function readLobby(roomCode: string) {
+    const key = lobbyKey(roomCode);
+    const hash = parseHash(await redisCmd(['HGETALL', key]));
+    const room = (hash.get(ROOM_FIELD) as SignalRoomRecord | undefined) ?? null;
+    hash.delete(ROOM_FIELD);
+    const offers = [...hash.values()] as SignalOfferRecord[];
+    const oldest = Date.now() - SIGNAL_OFFER_TTL_SEC * 1000;
+    const expired = offers.filter((o) => o.createdAt <= oldest);
+    if (expired.length > 0) await redisCmd(['HDEL', key, ...expired.map(offerField)]);
+    return { room, offers: offers.filter((o) => o.createdAt > oldest) };
+  }
+
   return {
     async getRoom(roomCode) {
-      const raw = await redisCmd(['GET', roomKey(roomCode)]);
+      const raw = await redisTogether(['HGET', lobbyKey(roomCode), ROOM_FIELD]);
       if (typeof raw !== 'string' || !raw) return null;
       try {
         return JSON.parse(raw) as SignalRoomRecord;
@@ -308,45 +338,38 @@ export function createUpstashSignalStore(url: string, token: string): SignalStor
       }
     },
     async putRoom(room, ttlSec) {
-      await redisCmd([
-        'SET',
-        roomKey(room.roomCode),
-        JSON.stringify(room),
-        'EX',
-        String(Math.max(1, Math.round(ttlSec))),
+      const key = lobbyKey(room.roomCode);
+      await redisPipeline([
+        ['HSET', key, ROOM_FIELD, JSON.stringify(room)],
+        ['EXPIRE', key, String(Math.max(1, Math.round(ttlSec)))],
       ]);
     },
     async deleteRoom(roomCode) {
-      await redisPipeline([
-        ['DEL', roomKey(roomCode)],
-        ['DEL', offersKey(roomCode)],
-      ]);
+      await redisCmd(['DEL', lobbyKey(roomCode)]);
     },
     async putOffer(roomCode, offer, maxOffers, ttlSec) {
-      const oKey = offersKey(roomCode);
-      const raw = await redisCmd(['HKEYS', oKey]);
-      const fields = Array.isArray(raw) ? raw.map(String) : [];
-      const peerOf = (field: string) => field.split(':', 1)[0];
-      const peers = new Set(fields.map(peerOf));
+      const key = lobbyKey(roomCode);
+      const { offers } = await readLobby(roomCode);
+      const peers = new Set(offers.map((o) => o.peerId));
       if (!peers.has(offer.peerId) && peers.size >= maxOffers) {
         return 'full';
       }
-      const field = offerField(offer);
-      const replaced = fields.filter((f) => f !== field && peerOf(f) === offer.peerId);
+      const replaced = offers.filter((o) => o.peerId === offer.peerId && o.offerId !== offer.offerId);
       await redisPipeline([
-        ...(replaced.length > 0 ? [['HDEL', oKey, ...replaced]] : []),
-        ['HSET', oKey, field, JSON.stringify(offer)],
-        ['EXPIRE', oKey, String(Math.max(1, Math.round(ttlSec)))],
+        ...(replaced.length > 0 ? [['HDEL', key, ...replaced.map(offerField)]] : []),
+        // Stamped with the clock that readLobby compares it to.
+        ['HSET', key, offerField(offer), JSON.stringify({ ...offer, createdAt: Date.now() })],
+        // Only the host keeps the room alive. This counts when the room went away in the meantime.
+        ['EXPIRE', key, String(Math.max(1, Math.round(ttlSec))), 'NX'],
       ]);
       return 'ok';
     },
-    async readOffers(roomCode, acked) {
-      const oKey = offersKey(roomCode);
-      const results = await redisPipeline([
-        ...(acked.length > 0 ? [['HDEL', oKey, ...acked.map(offerField)]] : []),
-        ['HGETALL', oKey],
-      ]);
-      return parseOfferHash(results[results.length - 1]);
+    async readRoom(roomCode) {
+      const { room, offers } = await readLobby(roomCode);
+      return room && { room, offers };
+    },
+    async dropOffers(roomCode, refs) {
+      await redisCmd(['HDEL', lobbyKey(roomCode), ...refs.map(offerField)]);
     },
     async putAnswer(roomCode, toPeerId, answer, ttlSec) {
       await redisCmd([
@@ -358,7 +381,7 @@ export function createUpstashSignalStore(url: string, token: string): SignalStor
       ]);
     },
     async getAnswer(roomCode, peerId, offerId) {
-      const raw = await redisCmd(['GET', ansKey(roomCode, peerId, offerId)]);
+      const raw = await redisTogether(['GET', ansKey(roomCode, peerId, offerId)]);
       if (typeof raw !== 'string' || !raw) return null;
       try {
         return JSON.parse(raw) as SignalAnswerRecord;
@@ -369,7 +392,7 @@ export function createUpstashSignalStore(url: string, token: string): SignalStor
     async checkRateLimit(key, max, windowSec) {
       // A new key for every window: a lost EXPIRE then leaves a small key behind, but never a lasting ban.
       const rKey = rlKey(`${key}:${Math.floor(Date.now() / (Math.max(1, windowSec) * 1000))}`);
-      const count = Number((await redisCmd(['INCR', rKey])) || 0);
+      const count = Number((await redisTogether(['INCR', rKey])) || 0);
       if (count <= 2) {
         await redisCmd(['EXPIRE', rKey, String(Math.max(1, Math.round(windowSec)))]);
       }
@@ -415,6 +438,15 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
     requireHeader: opts.requireHeader !== false,
   };
 
+  /** Addresses the store has just found over the limit. */
+  const refusedUntil = new Map<string, number>();
+  async function isAllowed(store: SignalStore, ipHash: string): Promise<boolean> {
+    if (await store.checkRateLimit(`ip:${ipHash}`, SIGNAL_RATE_LIMIT_MAX, SIGNAL_RATE_WINDOW_SEC)) return true;
+    if (refusedUntil.size >= 1000) refusedUntil.clear();
+    refusedUntil.set(ipHash, now() + RATE_REFUSAL_MS);
+    return false;
+  }
+
   let defaultStore: SignalStore | null = opts.store ?? null;
   function resolveStore(): SignalStore | null {
     if (defaultStore) return defaultStore;
@@ -424,17 +456,15 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
     return defaultStore;
   }
 
-  async function requireAuthorizedHostRoom(
-    store: SignalStore,
-    roomCode: string,
+  function requireAuthorizedHostRoom(
+    room: SignalRoomRecord | null | undefined,
     hostSecret: string,
     res: SignalResponse
-  ): Promise<SignalRoomRecord | null> {
+  ): SignalRoomRecord | null {
     if (!HOST_SECRET_RE.test(hostSecret)) {
       sendJson(res, 403, { ok: false, error: 'Invalid hostSecret', code: 'INVALID_HOST_SECRET' });
       return null;
     }
-    const room = await store.getRoom(roomCode);
     if (!room || !secretsEqual(hostSecret, room.hostSecret)) {
       sendJson(res, 403, { ok: false, error: 'Unauthorized or expired room', code: 'UNAUTHORIZED_ROOM' });
       return null;
@@ -463,11 +493,8 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
 
     try {
       const ipHash = hashClientIp(req);
-      const allowed = await store.checkRateLimit(`ip:${ipHash}`, SIGNAL_RATE_LIMIT_MAX, SIGNAL_RATE_WINDOW_SEC);
-      if (!allowed) {
-        sendJson(res, 429, { ok: false, error: 'Rate limit exceeded', code: 'RATE_LIMITED' });
-        return;
-      }
+      const refuse = () => sendJson(res, 429, { ok: false, error: 'Rate limit exceeded', code: 'RATE_LIMITED' });
+      if ((refusedUntil.get(ipHash) ?? 0) > now()) return refuse();
 
       let body: Record<string, unknown>;
       try {
@@ -489,6 +516,22 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
         return;
       }
 
+      let knownRoom: SignalRoomRecord | null = null;
+      let knownAnswer: SignalAnswerRecord | null = null;
+      if (action !== 'poll') {
+        const [peerId, offerId] = [body.peerId, body.offerId].map((id) => (typeof id === 'string' ? id.trim() : ''));
+        const wantsAnswer = action === 'poll_answer' && PEER_ID_RE.test(peerId) && OFFER_ID_RE.test(offerId);
+        // Asked together, so the reads travel with the rate limit check.
+        const [allowed, room, answer] = await Promise.all([
+          isAllowed(store, ipHash),
+          store.getRoom(roomCode),
+          wantsAnswer ? store.getAnswer(roomCode, peerId, offerId) : null,
+        ]);
+        if (!allowed) return refuse();
+        knownRoom = room;
+        knownAnswer = answer;
+      }
+
       if (action === 'host') {
         const peerId = typeof body.peerId === 'string' ? body.peerId.trim() : '';
         if (!PEER_ID_RE.test(peerId)) {
@@ -502,7 +545,7 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
           return;
         }
         const maxPeers = clampMaxPeers(body.maxPeers);
-        const existing = await store.getRoom(roomCode);
+        const existing = knownRoom;
         if (existing) {
           if (!secretsEqual(hostSecret, existing.hostSecret)) {
             sendJson(res, 409, { ok: false, error: 'Room code already hosted by another peer', code: 'ROOM_TAKEN' });
@@ -543,12 +586,24 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
           return;
         }
         const hostSecret = typeof body.hostSecret === 'string' ? body.hostSecret.trim() : '';
-        const room = await requireAuthorizedHostRoom(store, roomCode, hostSecret, res);
-        if (!room) return;
+        const lobby = await store.readRoom(roomCode);
+        const authorized = secretsEqual(hostSecret, lobby?.room.hostSecret);
+        if (!authorized && !(await isAllowed(store, ipHash))) return refuse();
+        const room = requireAuthorizedHostRoom(lobby?.room, hostSecret, res);
+        if (!room || !lobby) return;
         const nextMax = body.maxPeers !== undefined ? clampMaxPeers(body.maxPeers) : room.maxPeers;
-        await store.putRoom({ ...room, maxPeers: nextMax, updatedAt: now() }, SIGNAL_ROOM_TTL_SEC);
-        const offers = await store.readOffers(roomCode, parseOfferAcks(body.ackOffers));
-        sendJson(res, 200, { ok: true, roomCode, offers });
+        if (nextMax !== room.maxPeers || Math.abs(now() - room.updatedAt) >= SIGNAL_ROOM_REFRESH_SEC * 1000) {
+          await store.putRoom({ ...room, maxPeers: nextMax, updatedAt: now() }, SIGNAL_ROOM_TTL_SEC);
+        }
+        const acks = parseOfferAcks(body.ackOffers);
+        const isAcked = (o: SignalOfferRef) => acks.some((a) => a.peerId === o.peerId && a.offerId === o.offerId);
+        const acked = lobby.offers.filter(isAcked);
+        if (acked.length > 0) await store.dropOffers(roomCode, acked);
+        const offers = lobby.offers.filter((o) => !isAcked(o));
+        const hidden = Number(body.hiddenSec) >= SIGNAL_LOBBY_HIDDEN_AFTER_SEC;
+        const quietPollMs = hidden ? SIGNAL_LOBBY_HIDDEN_POLL_MS : SIGNAL_LOBBY_POLL_MS;
+        const lobbyPollMs = offers.length > 0 ? SIGNAL_LOBBY_BUSY_POLL_MS : quietPollMs;
+        sendJson(res, 200, { ok: true, roomCode, offers, lobbyPollMs });
         return;
       }
 
@@ -560,7 +615,7 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
           sendJson(res, 400, { ok: false, error: 'Invalid answer parameters' });
           return;
         }
-        const room = await requireAuthorizedHostRoom(store, roomCode, hostSecret, res);
+        const room = requireAuthorizedHostRoom(knownRoom, hostSecret, res);
         if (!room) return;
         const ansObj = body.answer as { type?: unknown; sdp?: unknown } | null;
         if (!ansObj || ansObj.type !== 'answer') {
@@ -589,7 +644,7 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
           sendJson(res, 400, { ok: false, error: 'Invalid guest offer parameters' });
           return;
         }
-        const room = await store.getRoom(roomCode);
+        const room = knownRoom;
         if (!room) {
           sendJson(res, 404, { ok: false, error: 'Room not found or expired', code: 'ROOM_NOT_FOUND' });
           return;
@@ -629,7 +684,7 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
           sendJson(res, 400, { ok: false, error: 'Invalid poll_answer parameters' });
           return;
         }
-        const ans = await store.getAnswer(roomCode, peerId, offerId);
+        const ans = knownAnswer;
         if (ans) {
           sendJson(res, 200, {
             ok: true,
@@ -639,14 +694,13 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
           });
           return;
         }
-        const room = await store.getRoom(roomCode);
-        sendJson(res, 200, { ok: true, answer: null, roomActive: Boolean(room) });
+        sendJson(res, 200, { ok: true, answer: null, roomActive: Boolean(knownRoom) });
         return;
       }
 
       if (action === 'close') {
         const hostSecret = typeof body.hostSecret === 'string' ? body.hostSecret.trim() : '';
-        const room = await requireAuthorizedHostRoom(store, roomCode, hostSecret, res);
+        const room = requireAuthorizedHostRoom(knownRoom, hostSecret, res);
         if (!room) return;
         await store.deleteRoom(roomCode);
         sendJson(res, 200, { ok: true });
