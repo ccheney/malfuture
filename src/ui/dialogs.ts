@@ -1422,6 +1422,7 @@ export interface DialogsControllerOptions {
   onReplayCoach?: () => void;
   onUiClick?: () => void;
   onFactionPreview?: (factionId: string) => void;
+  onTutorialFaction?: (factionId: string) => void;
   onSettingsChange?: (patch: DialogsSettingsState) => void;
   onTestSfx?: () => void;
   onNextTrack?: () => void;
@@ -1464,7 +1465,8 @@ export interface DialogsControllerOptions {
   onToggleChatTranslation?: (enabled: boolean) => void;
   onModalOpen?: () => void;
   onModalClose?: () => void;
-  onEndgameClose?: () => void;
+  /** The end screen closed on `choice`, the value of the button pressed. */
+  onEndgameClose?: (choice?: string) => void;
   onCommandMenuAction?: (
     action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish' | 'restart_chapter' | 'campaign_desk'
   ) => void;
@@ -1860,7 +1862,7 @@ export class DialogsController {
   onToggleChatTranslation: (enabled: boolean) => void;
   onModalOpen: () => void;
   onModalClose: () => void;
-  onEndgameClose: () => void;
+  onEndgameClose: (choice?: string) => void;
 
   skirmishDialog: HTMLDialogElement | null;
   lobbyStage: LobbyStage;
@@ -2210,6 +2212,7 @@ export class DialogsController {
     onReplayCoach,
     onUiClick,
     onFactionPreview,
+    onTutorialFaction,
     onSettingsChange,
     onTestSfx,
     onNextTrack,
@@ -2738,6 +2741,7 @@ export class DialogsController {
         this.setFrontView('multiplayer');
         this._syncOpenLobbiesPolling();
       },
+      onTutorialFaction,
       onGuidedSkirmish: (faction) => {
         this.onUiClick();
         if (this.mpState.role === 'offline') this.setLobbyMode('solo');
@@ -3518,7 +3522,7 @@ export class DialogsController {
         endgameDialog.returnValue = '';
         const commandDesk = this._endgameCommandDesk;
         this._endgameCommandDesk = undefined;
-        this.onEndgameClose();
+        this.onEndgameClose(rv);
         this.onUiClick();
         if (rv === 'replay' && this._endgameCanRematch) {
           this.onReplay(this.getSkirmishOptions());

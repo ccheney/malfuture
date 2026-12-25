@@ -172,10 +172,10 @@ import {
 } from './ui/hud.js';
 import { alertToastOptions, unannouncedCoreCue, type AlertToastOptions } from './ui/alertStack.js';
 import { MinimapController, minimapViewOptions, type MinimapCameraLike, type MinimapSimLike } from './ui/minimap.js';
+import { NewSeedRematch } from './ui/newSeedRematch.js';
 import { ObserverHud, computeAutoDirectorTarget } from './ui/observerHud.js';
 import {
   DialogsController,
-  buildNewSeedRematchOptions,
   canOfferSoloRematch,
   getReplayPovLabel,
   getReplayProgress,
@@ -2874,6 +2874,11 @@ async function main(): Promise<void> {
     dialogs.setFactionIcons?.(icons);
   };
 
+  /** Get the icons of the commander chosen in the lobby ready before the match. */
+  const readyLobbyIcons = (faction = dialogs._getLocalSlotFaction()) => {
+    if (faction && Object.hasOwn(FACTIONS, faction)) renderer?.bakeFactionIconsWhenIdle(faction);
+  };
+
   const initMatchMapPresentation = (resolvedPlayerFaction: string, behindLobby = false) => {
     if (!sim) return;
     renderer?.initMap(sim.map);
@@ -2892,7 +2897,10 @@ async function main(): Promise<void> {
     }
   };
 
+  const newSeedRematch = new NewSeedRematch();
+
   const resetPerMatchRuntimeState = () => {
+    newSeedRematch.drop();
     uiState.selectedIds = [];
     uiState.mode = 'normal';
     uiState.placement = { active: false, type: null, tx: 0, tz: 0, valid: false };
@@ -4913,6 +4921,7 @@ async function main(): Promise<void> {
         playbackActive: Boolean(replayManager.playback),
         playbackEnded: Boolean(replayManager.playback?.ended),
       });
+      readyLobbyIcons();
     },
     onResumeAutosave: () => {
       unlockAudio();
@@ -4995,7 +5004,8 @@ async function main(): Promise<void> {
       syncWebMcp();
       syncWakeLockWanted();
     },
-    onEndgameClose: () => {
+    onEndgameClose: (choice) => {
+      if (choice !== 'new-seed') newSeedRematch.drop();
       holoComms.resetDefeatOverlay?.();
       audio.resetMixAfterDefeat?.();
       localAi.releaseSessions?.();
@@ -5167,7 +5177,7 @@ async function main(): Promise<void> {
       const online = netSession.isOnline();
       leaveActiveMultiplayerForSolo();
       clearAutosave();
-      const rematchOpts = buildNewSeedRematchOptions({ ...currentMatchOpts, ...opts });
+      const rematchOpts = newSeedRematch.take({ ...currentMatchOpts, ...opts });
       dialogs.setSkirmishOptions(rematchOpts);
       if (!online) rememberSkirmishSetup('newSeedRematch', true);
       startSkirmish({ ...rematchOpts, startPaused: false });
@@ -5414,8 +5424,11 @@ async function main(): Promise<void> {
     onFactionPreview: (faction: string) => {
       unlockAudio();
       music.previewFaction(faction);
+      readyLobbyIcons(faction);
     },
+    onTutorialFaction: readyLobbyIcons,
     onPauseChange: (paused: boolean) => {
+      if (!paused) renderer?.dropIdleIcons();
       if (!netSession.isOnline()) {
         setPaused(paused);
       }
@@ -5459,6 +5472,7 @@ async function main(): Promise<void> {
       matchmaker.syncRoom(computeMatchmakerLobbyMeta(lobbyState));
     }
     dialogs.syncMultiplayerState?.(buildUiNetState(lobbyState));
+    if (dialogs.skirmishDialog?.open) readyLobbyIcons();
     updateHudNetStatus();
     syncWebMcp();
   };
@@ -9047,6 +9061,9 @@ async function main(): Promise<void> {
         });
         if (signoff) audio.playAnnouncement?.(signoff, localFaction);
         dialogs.openEndgame(endgamePayload);
+        if (dialogs.btnEndgameNewSeed?.hidden === false && !currentFront()) {
+          newSeedRematch.prepare({ ...currentMatchOpts, ...dialogs.getSkirmishOptions() });
+        }
         updateNotice?.syncVisibility();
         const allTrackedPlaces = new Set([...placeKillsByName.keys(), ...placeLossesByName.keys()]);
         const placeKillCounts = [...allTrackedPlaces]
