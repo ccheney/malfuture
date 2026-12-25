@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, vi } from 'vite-plus/test';
 import { PerfGovernor, type PerformanceObserverConstructorLike } from '../src/engine/perfGovernor.js';
+import { runFrameTrace, type FrameTrace } from './frameTraceSim.js';
 
 function exercise(run: (gov: PerfGovernor, longFrame: (ms: number) => void) => void) {
   vi.useFakeTimers();
@@ -67,7 +68,12 @@ test('isolated long frames cannot accumulate across gaps, but sustained fallback
     assert.equal(gov.getReliefState().level, 4);
     assert.equal(gov.getReliefState().source, 'long-animation-frame');
     gov.recordFrameMs(16);
-    vi.advanceTimersByTime(9000);
+    vi.advanceTimersByTime(60_000);
+    assert.equal(gov.getReliefState().level, 4, 'silence is not evidence that the machine recovered');
+    for (let t = 0; t <= 9100; t += 16) {
+      vi.advanceTimersByTime(16);
+      gov.recordFrameMs(16);
+    }
     assert.equal(gov.getReliefState().level, 3);
   });
 });
@@ -86,40 +92,14 @@ test('visible rendering near one FPS still receives emergency relief on the next
   });
 });
 
-test('compute pressure stays authoritative without frames and cannot promote a stale frame spike', () => {
+test('compute pressure without slow frames never lowers quality, and cannot promote a stale frame spike', () => {
   exercise((gov, longFrame) => {
     longFrame(130);
     vi.advanceTimersByTime(2500);
     gov.recordPressureState('critical');
-    vi.advanceTimersByTime(2900);
+    vi.advanceTimersByTime(60_000);
     assert.equal(gov.getReliefState().level, 0);
-    vi.advanceTimersByTime(100);
-    assert.equal(gov.getReliefState().level, 2);
-    assert.equal(gov.getReliefState().source, 'pressure-observer');
-    gov.recordPressureState('nominal');
-    vi.advanceTimersByTime(18000);
-    assert.equal(gov.getReliefState().level, 0);
-  });
-});
-
-test('unusable or sparse frame samples cannot delay sustained CPU pressure relief', () => {
-  exercise((gov, longFrame) => {
-    gov.recordPressureState('serious');
-    longFrame(130);
-    vi.advanceTimersByTime(2000);
-    gov.recordFrameMs(2000);
-    vi.advanceTimersByTime(1999);
-    gov.recordFrameMs(16);
-    assert.equal(gov.getReliefState().level, 0);
-    vi.advanceTimersByTime(1);
-    assert.equal(gov.getReliefState().level, 1);
-    gov.recordPressureState('critical');
-    vi.advanceTimersByTime(2999);
-    gov.recordFrameMs(16);
-    assert.equal(gov.getReliefState().level, 1);
-    vi.advanceTimersByTime(1);
-    assert.equal(gov.getReliefState().level, 2);
-    assert.equal(gov.getReliefState().source, 'pressure-observer');
+    assert.equal(gov.getReliefState().pressureState, 'critical');
   });
 });
 
@@ -141,4 +121,198 @@ test('direct frame pacing supersedes loading stalls and ignores duplicate long f
     assert.equal(gov.getReliefState().level, 4);
     assert.equal(gov.getReliefState().source, 'frame-time');
   });
+});
+
+test('a held picture keeps the relief level: idle frames neither raise it nor count as recovery', () => {
+  exercise((gov, longFrame) => {
+    const play = (ms: number, frames: number) => {
+      for (let i = 0; i < frames; i++) {
+        vi.advanceTimersByTime(ms);
+        gov.recordFrameMs(ms);
+      }
+    };
+    play(40, 100);
+    assert.equal(gov.getReliefState().level, 2);
+    gov.setHeld(true);
+    play(16, 2000);
+    longFrame(300);
+    gov.recordPressureState('nominal');
+    vi.advanceTimersByTime(60_000);
+    assert.equal(gov.getReliefState().level, 2);
+    gov.setHeld(false);
+    gov.recordFrameMs(40);
+    assert.equal(gov.getReliefState().avgFrameMs, 40);
+    // Recovery starts from here: the time spent held is not calm time.
+    play(16, 300);
+    assert.equal(gov.getReliefState().level, 2);
+    play(16, 400);
+    assert.equal(gov.getReliefState().level, 1);
+  });
+});
+
+function simulate(trace: FrameTrace) {
+  const gov = new PerfGovernor({ autoStart: false });
+  try {
+    return { ...runFrameTrace(gov, trace), state: gov.getReliefState() };
+  } finally {
+    gov.destroy();
+  }
+}
+
+const RATES = [50, 60, 90, 120, 144];
+
+test('a busy CPU leaves the quality alone while frames arrive on time, on every display rate', () => {
+  for (const hz of RATES) {
+    for (const pressure of ['serious', 'critical'] as const) {
+      const stall = (sec: number, prev: number) => (Math.floor(sec / 8) !== Math.floor(prev / 8) ? 200 : 0);
+      const run = simulate({ seconds: 120, hz, pressure: () => pressure, stall });
+      assert.deepEqual(run.steps, [], `${hz} Hz, ${pressure}`);
+      assert.equal(run.state.pressureState, pressure);
+    }
+  }
+});
+
+test('a busy CPU with slow frames lowers quality within five seconds, straight to level 2 when critical', () => {
+  const start = 20;
+  const run = simulate({ seconds: 40, gpu: (s) => (s < start ? 8 : 24), pressure: () => 'critical' });
+  assert.equal(run.steps[0][1], 2);
+  assert.ok(run.steps[0][0] - start <= 5, `reacted after ${run.steps[0][0] - start} s`);
+});
+
+test('a real slowdown is answered as fast as before', () => {
+  for (const [gpu, level] of [
+    [28, 1],
+    [40, 2],
+    [60, 2],
+    [90, 3],
+  ]) {
+    const run = simulate({ seconds: 25, gpu: (s) => (s < 20 ? 8 : gpu) });
+    assert.equal(run.levelAt(24.3), level, `${gpu} ms: ${JSON.stringify(run.steps)}`);
+  }
+});
+
+test('a GPU that is too slow for level 1 settles at level 2 and retries level 1 ever more rarely', () => {
+  for (const strictVsync of [false, true]) {
+    for (const hz of strictVsync ? [60, 120] : [60, 90, 120, 144]) {
+      const run = simulate({ seconds: 900, hz, gpu: () => 32, strictVsync });
+      const tries = run.steps.filter(([, level]) => level === 1).map(([t]) => t);
+      const gaps = tries.slice(2).map((t, i) => t - tries[i + 1]);
+      assert.ok(run.slowShare < 0.05, `${hz} Hz: slow ${run.slowShare}`);
+      assert.ok(run.steps.every(([t, level]) => t < 5 || level > 0));
+      assert.ok(gaps[0] > 25 && gaps[1] > 75, `gaps ${gaps}`);
+      assert.ok(
+        gaps.slice(2).every((gap) => gap > 175 && gap < 200),
+        `bounded: ${gaps}`
+      );
+      assert.equal(run.state.level, 2);
+      for (const [t, level] of run.steps) {
+        if (level === 1 && t > 5) assert.equal(run.levelAt(t + 3), 2, `the failed try at ${t} s ends within 3 s`);
+      }
+    }
+  }
+});
+
+test('a GPU that is too slow at every level settles instead of cycling through them', () => {
+  const run = simulate({ seconds: 200, gpu: () => 130 });
+  assert.ok(run.steps.length <= 7, JSON.stringify(run.steps));
+});
+
+function withPlay(run: (play: (ms: number, seconds: number) => number, gov: PerfGovernor) => void) {
+  const gov = new PerfGovernor({ autoStart: false });
+  let now = 0;
+  try {
+    run((ms, seconds) => {
+      for (const end = now + seconds * 1000; now < end;) {
+        now += ms;
+        gov.recordFrameMs(ms, now);
+      }
+      return gov.getReliefState().level;
+    }, gov);
+  } finally {
+    gov.destroy();
+  }
+}
+
+test('level 1 at 48 frames a second is still slow on a 60 Hz display when level 2 can hold 60', () => {
+  const run = simulate({ seconds: 300, gpu: () => 26.5 });
+  assert.ok(run.slowShare < 0.08, `slow ${run.slowShare}`);
+  assert.equal(run.levelAt(12), 2, JSON.stringify(run.steps));
+});
+
+test('a raised level that ends in an emergency also counts as a failed try', () => {
+  withPlay((play) => {
+    assert.equal(play(40, 4), 2);
+    assert.equal(play(16, 10), 1);
+    assert.equal(play(30, 3), 2);
+    assert.equal(play(16, 27.15), 1);
+    // Frames this slow raise the alarm before two paces are complete.
+    assert.equal(play(900, 5.5), 4);
+    assert.equal(play(16, 70), 2, 'the wait grows from 27 to 81 seconds');
+    assert.equal(play(16, 10), 1, 'then level 1 is tried again');
+    assert.equal(play(16, 11), 0, 'and once it held for nine seconds, the next step is an ordinary one');
+  });
+});
+
+test('the failed level is tried again at once after a resize, a setting or a new match', () => {
+  withPlay((play, gov) => {
+    assert.equal(play(40, 4), 2);
+    assert.equal(play(16, 10), 1);
+    assert.equal(play(30, 3), 2);
+    assert.equal(play(16, 20), 2, 'waits longer than the usual nine seconds');
+    gov.forgetTrials();
+    assert.equal(gov.getReliefState().level, 2, 'forgetting does not change the picture by itself');
+    assert.equal(play(16, 10), 1);
+    assert.equal(play(16, 11), 0);
+  });
+});
+
+test('quality returns soon after the scene gets light, and the display shows it was not needed', () => {
+  // At 120 Hz the working level is seen to get much faster, so the long wait is dropped.
+  const run = simulate({ seconds: 200, hz: 120, gpu: (s) => (s < 140 ? 34 : 6) });
+  assert.equal(run.levelAt(139), 2);
+  assert.ok(run.steps.some(([t, level]) => level === 0 && t < 170));
+});
+
+test('relief that does not speed up the frames is given back: 30 Hz displays, frame caps and a slow CPU', () => {
+  const cases: FrameTrace[] = [
+    { seconds: 600, hz: 30 },
+    { seconds: 600, hz: 30, pressure: () => 'critical' },
+    { seconds: 600, cpu: () => 28 },
+    { seconds: 600, cpu: () => 45, pressure: () => 'critical' },
+  ];
+  for (const trace of cases) {
+    const run = simulate(trace);
+    assert.equal(run.state.level, 0, JSON.stringify(run.steps));
+    assert.ok(run.steps.length <= 3 && run.steps.at(-1)![0] < 13, JSON.stringify(run.steps));
+  }
+});
+
+test('a changing scene cannot make the level flap', () => {
+  for (const every of [20, 40, 120]) {
+    const wave = (sec: number) => (sec % every < every / 2 ? 0 : 1);
+    for (const trace of [
+      { gpu: (s: number) => 12 + 18 * wave(s) },
+      { cpu: (s: number) => 5 + 35 * wave(s), pressure: () => 'critical' as const },
+    ]) {
+      const run = simulate({ seconds: 600, ...trace });
+      assert.ok(run.steps.length <= 25, `every ${every} s: ${JSON.stringify(run.steps)}`);
+    }
+  }
+});
+
+test('time in a hidden tab is neither slow nor calm', () => {
+  const run = simulate({ seconds: 330, gpu: () => 32, hidden: [100, 300] });
+  assert.equal(run.levelAt(99), 2);
+  assert.equal(run.levelAt(305), 2);
+  const calm = simulate({ seconds: 320, hidden: [100, 300], pressure: () => 'critical' });
+  assert.deepEqual(calm.steps, []);
+});
+
+test('after a slow load full quality is back even if a frame stalls now and then', () => {
+  for (const hz of RATES) {
+    const stall = (sec: number, prev: number) => (Math.floor(sec / 5) !== Math.floor(prev / 5) ? 50 : 0);
+    const run = simulate({ seconds: 60, hz, gpu: (s) => (s < 6 ? 40 : 5), stall });
+    assert.equal(run.steps[0][1], 2);
+    assert.equal(run.levelAt(35), 0, `${hz} Hz ${JSON.stringify(run.steps)}`);
+  }
 });

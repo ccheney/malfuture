@@ -14,6 +14,7 @@
  */
 
 import { resolveAssetUrl } from './assetUrl.js';
+import { AUDIBLE_LEVEL, AudioConnectionError, fetchAudioFile } from './audioLoading.js';
 import { WORLD_SIZE, clamp } from './math.js';
 import { computeSpatialParams, type SpatialListener, type SpatialParams } from './audio.js';
 import { getWindowAudioContextCtor } from './synthAudio.js';
@@ -1184,30 +1185,30 @@ export class AmbienceAudioEngine {
     }
   }
 
-  /** Fetch and decode one file, through the shared load queue when there is one. */
+  private _isAudible(): boolean {
+    return !this.muted && this.volume > AUDIBLE_LEVEL && this.masterVolume > AUDIBLE_LEVEL;
+  }
+
+  /**
+   * Fetch and decode one file, through the shared load queue when there is one. The queue tries again
+   * after a lost connection; without it, or when the file is missing or broken, the synth bed stays.
+   */
   private _loadSample(url: string, priority: number, onDecoded: (decoded: AudioBuffer) => void): void {
-    if (!url || !this.ctx || this._loadingUrls.has(url) || this._failedUrls.has(url)) return;
+    if (!url || !this.ctx || !this._isAudible() || this._loadingUrls.has(url) || this._failedUrls.has(url)) return;
     if (typeof fetch !== 'function' || typeof this.ctx.decodeAudioData !== 'function') return;
     this._loadingUrls.add(url);
-    const task = (): Promise<void> =>
-      fetch(resolveAssetUrl(url))
-        .then((res) => {
-          if (!res || !res.ok) throw new Error(`HTTP ${res?.status ?? 0}`);
-          return res.arrayBuffer();
-        })
-        .then((buf) => {
-          if (!this.ctx || typeof this.ctx.decodeAudioData !== 'function') return null;
-          return this.ctx.decodeAudioData(buf);
-        })
-        .then((decoded) => {
-          if (decoded) onDecoded(decoded);
-        })
-        .catch(() => {
-          this._failedUrls.add(url);
-        })
-        .finally(() => {
-          this._loadingUrls.delete(url);
-        });
+    const task = async (): Promise<void> => {
+      try {
+        const buf = await fetchAudioFile(resolveAssetUrl(url));
+        const decoded = buf && this.ctx ? await this.ctx.decodeAudioData(buf) : null;
+        if (decoded) onDecoded(decoded);
+        else this._failedUrls.add(url);
+      } catch (err) {
+        if (this._enqueueLoad && err instanceof AudioConnectionError) throw err;
+        this._failedUrls.add(url);
+      }
+      this._loadingUrls.delete(url);
+    };
     if (this._enqueueLoad) this._enqueueLoad(priority, task);
     else void task();
   }
@@ -1235,7 +1236,7 @@ export class AmbienceAudioEngine {
 
   /** Queue the beds this map can play, once per map. */
   private _prepareMap(map: AmbienceMapLike | null): void {
-    if (!map || map === this._preparedMap) return;
+    if (!map || map === this._preparedMap || !this._isAudible()) return;
     this._preparedMap = map;
     for (const bed of collectMapAmbienceBeds(map)) this._loadBedSample(bed);
   }
@@ -1652,7 +1653,7 @@ export class AmbienceAudioEngine {
 
   private _stepOneShotTimers(candidates: readonly AmbienceCandidate[], mapSeed: number | string | undefined): void {
     this._pruneExpiredOneShots();
-    if (!this.ctx || this.muted || this.volume <= 0.005 || this.masterVolume <= 0.005) return;
+    if (!this.ctx || !this._isAudible()) return;
 
     for (let i = 0; i < candidates.length; i++) {
       const cand = candidates[i];

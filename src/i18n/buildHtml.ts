@@ -97,6 +97,11 @@ export function localizeHtmlDocument(
     }
   );
 
+  // The page shows this when the script that carries the translations has not arrived.
+  out = out.replace(/(<span id="boot-reconnect"[^>]*>)([^<]*)/, (_m, open: string, text: string) => {
+    return open + escapeHtmlText(msg(catalog, 'html.splash.reconnecting', text));
+  });
+
   // Manifest href
   if (opts.manifestHref) {
     out = out.replace(/(<link\s+rel="manifest"\s+href=")([^"]*)(")/i, `$1${escapeHtmlAttr(opts.manifestHref)}$3`);

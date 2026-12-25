@@ -11,12 +11,10 @@ import {
   sealPqcResponseEnvelope,
   signPqcResponsePayload,
   validateDsaPublicKey,
-  validateKemPublicKey,
   verifyHostPqcAuth,
 } from './_pqc.js';
 import type {
   PqcDsaAlgorithm,
-  PqcKemAlgorithm,
   PqcPublicKeyBundle,
   PqcServerKeyring,
   PqcServerKeyringOptions,
@@ -33,6 +31,9 @@ const MAX_HOST_NAME_LEN = 28; // matches the 28-character callsign limit
 const INDEX_KEY = 'mm:index';
 const ROOM_KEY_PREFIX = 'mm:room:';
 const NONCE_KEY_PREFIX = 'mm:nonce:';
+const LIST_PAGE_SIZE = 60;
+// Bounds one listing to 600 index codes when many of them belong to expired rooms
+const LIST_MAX_PAGES = 10;
 
 export interface MatchmakerRequest extends IncomingMessage {
   body?: unknown;
@@ -40,13 +41,6 @@ export interface MatchmakerRequest extends IncomingMessage {
 }
 
 export type MatchmakerResponse = ServerResponse;
-
-export interface RoomPqcInfo {
-  kemAlg?: PqcKemAlgorithm;
-  kemPublicKey?: string;
-  dsaAlg?: PqcDsaAlgorithm;
-  dsaPublicKey?: string;
-}
 
 export interface RoomRecord {
   code: string;
@@ -60,8 +54,6 @@ export interface RoomRecord {
   createdAt: number;
   hostPqcPublicKey?: string;
   hostPqcAlg?: PqcDsaAlgorithm;
-  hostKemPublicKey?: string;
-  hostKemAlg?: PqcKemAlgorithm;
 }
 
 export interface PublicRoomRecord {
@@ -73,7 +65,6 @@ export interface PublicRoomRecord {
   mapName: string;
   gameMode: string;
   createdAt: number;
-  pqc?: RoomPqcInfo;
 }
 
 export interface MatchmakerStore {
@@ -156,7 +147,7 @@ function secretsEqual(a: unknown, b: unknown): boolean {
 }
 
 export function sanitizePublicRoom(room: RoomRecord): PublicRoomRecord {
-  const out: PublicRoomRecord = {
+  return {
     code: room.code,
     hostName: room.hostName,
     players: room.players,
@@ -166,19 +157,6 @@ export function sanitizePublicRoom(room: RoomRecord): PublicRoomRecord {
     gameMode: sanitizeText(room.gameMode, 32, 'skirmish'),
     createdAt: room.createdAt,
   };
-  if (room.hostKemPublicKey || room.hostPqcPublicKey) {
-    const pqc: RoomPqcInfo = {};
-    if (room.hostKemPublicKey) {
-      pqc.kemAlg = room.hostKemAlg;
-      pqc.kemPublicKey = room.hostKemPublicKey;
-    }
-    if (room.hostPqcPublicKey) {
-      pqc.dsaAlg = room.hostPqcAlg;
-      pqc.dsaPublicKey = room.hostPqcPublicKey;
-    }
-    out.pqc = pqc;
-  }
-  return out;
 }
 
 export function createMemoryStore(nowFn: () => number = Date.now): MatchmakerStore {
@@ -241,32 +219,35 @@ export function createUpstashStore(url: string, token: string): MatchmakerStore 
     async listRooms(): Promise<RoomRecord[]> {
       const members = await redisCmd(['SMEMBERS', INDEX_KEY]);
       if (!Array.isArray(members) || members.length === 0) return [];
-      const codes = members.slice(0, 60).map((m) => String(m));
-      const keys = codes.map((c) => roomKey(c));
-      const values = await redisCmd(['MGET', ...keys]);
       const valid: RoomRecord[] = [];
       const staleCodes: string[] = [];
-      for (let i = 0; i < codes.length; i++) {
-        const raw = Array.isArray(values) ? values[i] : null;
-        if (!raw) {
-          staleCodes.push(codes[i]);
-          continue;
-        }
-        try {
-          const parsed = (typeof raw === 'string' ? JSON.parse(raw) : raw) as RoomRecord | null;
-          if (parsed && parsed.code) {
-            valid.push(parsed);
-          } else {
+      for (let page = 0; page < LIST_MAX_PAGES && valid.length < LIST_PAGE_SIZE; page++) {
+        const start = page * LIST_PAGE_SIZE;
+        const codes = members.slice(start, start + LIST_PAGE_SIZE).map((m) => String(m));
+        if (codes.length === 0) break;
+        const values = await redisCmd(['MGET', ...codes.map((c) => roomKey(c))]);
+        for (let i = 0; i < codes.length; i++) {
+          const raw = Array.isArray(values) ? values[i] : null;
+          if (!raw) {
+            staleCodes.push(codes[i]);
+            continue;
+          }
+          try {
+            const parsed = (typeof raw === 'string' ? JSON.parse(raw) : raw) as RoomRecord | null;
+            if (parsed && parsed.code) {
+              valid.push(parsed);
+            } else {
+              staleCodes.push(codes[i]);
+            }
+          } catch {
             staleCodes.push(codes[i]);
           }
-        } catch {
-          staleCodes.push(codes[i]);
         }
       }
       if (staleCodes.length > 0) {
         await redisCmd(['SREM', INDEX_KEY, ...staleCodes]).catch(() => {});
       }
-      return valid;
+      return valid.slice(0, LIST_PAGE_SIZE);
     },
     async getRoom(code: string): Promise<RoomRecord | null> {
       const raw = await redisCmd(['GET', roomKey(code)]);
@@ -365,13 +346,9 @@ function extractRoomPqcKeys(
 ): {
   hostPqcPublicKey?: string;
   hostPqcAlg?: PqcDsaAlgorithm;
-  hostKemPublicKey?: string;
-  hostKemAlg?: PqcKemAlgorithm;
 } {
   let hostPqcPublicKey = existing?.hostPqcPublicKey;
   let hostPqcAlg = existing?.hostPqcAlg;
-  let hostKemPublicKey = existing?.hostKemPublicKey;
-  let hostKemAlg = existing?.hostKemAlg;
 
   if (body.hostPqcPublicKey !== undefined && body.hostPqcPublicKey !== null && body.hostPqcPublicKey !== '') {
     const validated = validateDsaPublicKey(body.hostPqcPublicKey, body.hostPqcAlg ?? existing?.hostPqcAlg);
@@ -379,15 +356,8 @@ function extractRoomPqcKeys(
     hostPqcAlg = validated.alg;
   }
 
-  if (body.hostKemPublicKey !== undefined && body.hostKemPublicKey !== null && body.hostKemPublicKey !== '') {
-    const validated = validateKemPublicKey(body.hostKemPublicKey, body.hostKemAlg ?? existing?.hostKemAlg);
-    hostKemPublicKey = validated.publicKey;
-    hostKemAlg = validated.alg;
-  }
-
   return {
     ...(hostPqcPublicKey ? { hostPqcPublicKey, hostPqcAlg } : {}),
-    ...(hostKemPublicKey ? { hostKemPublicKey, hostKemAlg } : {}),
   };
 }
 

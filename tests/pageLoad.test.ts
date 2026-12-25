@@ -19,6 +19,8 @@ import viteConfig, { shareCodeWithWorkers, startWorkersEarly, writeOutTables } f
 type Reply = (data: unknown) => void;
 
 const src = resolve(import.meta.dirname, '../src');
+/** A path to a picture, song, sound or voice in one of the campaign's folders. */
+const CAMPAIGN_MEDIA = /['"`](?:\.\/)?assets\/(?:[^'"`\s]*\/)?campaign\//;
 const sources = import.meta.glob<string>('../src/**/*.ts', { eager: true, query: '?raw', import: 'default' });
 
 /** A worker that behaves as `run` says, once the page has had time to listen. */
@@ -155,7 +157,8 @@ test('early worker: the built page starts its workers after its stylesheets, in 
   const bundle = Object.fromEntries(['assets/index-a1.js', ...files].map((file) => [file, {}]));
   const [tag] = handler('', { bundle });
   const addresses = names.map((name) => [name, `./assets/${name}-b2.js`]);
-  assert.equal(tag.children, earlyWorkerScript(Object.fromEntries(addresses)));
+  const script = earlyWorkerScript(Object.fromEntries(addresses));
+  assert.equal(tag.children, `phoneCard.wanted.then(()=>{${script}})`, 'a phone that gets the card starts none');
   assert.equal(tag.injectTo, 'head');
   for (const name of names) {
     const taker = new RegExp(`earlyWorker\\('${name}'\\) \\?\\?\\s+new Worker\\(new URL\\('\\./${name}\\.ts'`);
@@ -323,6 +326,10 @@ test('campaign: builds leave it out until players can open it, and nothing else 
       assert.equal(verdict(file), false, file);
     for (const file of ['assets/campaign/liveSigns.ts', 'engine/render/campaignCutaways.ts', 'game/simulation.ts'])
       assert.equal(verdict(file), undefined, `${file} also serves skirmish maps`);
+    // Builds also leave out the campaign's media, so only code they leave out may ask for it.
+    const asking = Object.keys(sources).filter((file) => CAMPAIGN_MEDIA.test(sources[file]));
+    assert.ok(asking.length > 5);
+    for (const file of asking) assert.equal(verdict(file.replace('../src/', '')), false, file);
   }
 });
 

@@ -65,15 +65,11 @@ import {
   type KeybindActionId,
   type KeybindMap,
 } from '../game/input.js';
-import { generateMap, BIOME } from '../game/mapGen.js';
+import { BIOME } from '../game/mapGen.js';
 import { keepMap, keptMap, lobbyMap, mapKey, type MapData, type MapRequest } from '../game/matchMap.js';
 import { MAP_SIZE } from '../engine/math.js';
-import {
-  drawWorldGraphDiagram,
-  extractWorldGraphDiagramData,
-  resolveThemeAccentColor,
-  type WorldGraphDiagramData,
-} from './worldGraphDiagram.js';
+import { cardGraphKey, cardGraphOf, makeCardGraph, type MapCardGraph } from './mapCardGraph.js';
+import { drawWorldGraphDiagram } from './worldGraphDiagram.js';
 import { EMBLEM_SVGS } from './hud.js';
 import { ExpansionHud, EXPANSION_MUTATOR_DEFAULTS, type ExpansionMutators } from './expansionHud.js';
 import { attachFallbackTooltip } from './popoverHelpers.js';
@@ -135,6 +131,7 @@ import {
   setMonolithSlotRole,
   swapMonolithSlotRoles,
 } from '../net/netSync.js';
+import { keepTrying } from '../engine/pageLoader.js';
 import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js';
@@ -1426,6 +1423,7 @@ export interface DialogsControllerOptions {
   onReplayCoach?: () => void;
   onUiClick?: () => void;
   onFactionPreview?: (factionId: string) => void;
+  onTutorialFaction?: (factionId: string) => void;
   onSettingsChange?: (patch: DialogsSettingsState) => void;
   onTestSfx?: () => void;
   onNextTrack?: () => void;
@@ -1468,16 +1466,11 @@ export interface DialogsControllerOptions {
   onToggleChatTranslation?: (enabled: boolean) => void;
   onModalOpen?: () => void;
   onModalClose?: () => void;
-  onEndgameClose?: () => void;
+  /** The end screen closed on `choice`, the value of the button pressed. */
+  onEndgameClose?: (choice?: string) => void;
   onCommandMenuAction?: (
     action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish' | 'restart_chapter' | 'campaign_desk'
   ) => void;
-}
-
-/** What a lobby card draws: places, links and bases only, never the generated map itself. */
-interface LobbyCardGraph {
-  data: WorldGraphDiagramData;
-  accentColor: string;
 }
 
 interface LobbyCardJob {
@@ -1489,6 +1482,9 @@ interface LobbyCardJob {
   thumb: HTMLElement;
   baseColors: string[];
 }
+
+/** How long new cards wait for the graphs the build made before the page starts making its own. */
+const PRESET_CARDS_WAIT_MS = 1000;
 
 interface PreviewProcOpts {
   players: number;
@@ -1867,7 +1863,7 @@ export class DialogsController {
   onToggleChatTranslation: (enabled: boolean) => void;
   onModalOpen: () => void;
   onModalClose: () => void;
-  onEndgameClose: () => void;
+  onEndgameClose: (choice?: string) => void;
 
   skirmishDialog: HTMLDialogElement | null;
   lobbyStage: LobbyStage;
@@ -2173,7 +2169,9 @@ export class DialogsController {
   _mapMaker?: MapMaker;
   /** Canvases that still show an older map, and how to draw each once a map arrives. */
   _previewWaiting: Map<HTMLCanvasElement, () => void>;
-  _cardGraphCache: Map<string, LobbyCardGraph>;
+  _cardGraphCache: Map<string, MapCardGraph>;
+  _presetCards?: Readonly<Record<string, MapCardGraph>>;
+  _presetCardsLoading?: Promise<void>;
   _cardQueue: LobbyCardJob[];
   _cardIdleHandle: number | null;
   _previewOffscreen: HTMLCanvasElement | null;
@@ -2215,6 +2213,7 @@ export class DialogsController {
     onReplayCoach,
     onUiClick,
     onFactionPreview,
+    onTutorialFaction,
     onSettingsChange,
     onTestSfx,
     onNextTrack,
@@ -2743,6 +2742,7 @@ export class DialogsController {
         this.setFrontView('multiplayer');
         this._syncOpenLobbiesPolling();
       },
+      onTutorialFaction,
       onGuidedSkirmish: (faction) => {
         this.onUiClick();
         if (this.mpState.role === 'offline') this.setLobbyMode('solo');
@@ -3148,6 +3148,7 @@ export class DialogsController {
           e.stopPropagation();
         }
       });
+      document.addEventListener('visibilitychange', () => this._syncOpenLobbiesPolling());
       skirmishDialog.addEventListener('close', () => {
         if (this._shouldIgnoreSuppressedClose(skirmishDialog)) return;
         this._stopOpenLobbiesPolling();
@@ -3522,7 +3523,7 @@ export class DialogsController {
         endgameDialog.returnValue = '';
         const commandDesk = this._endgameCommandDesk;
         this._endgameCommandDesk = undefined;
-        this.onEndgameClose();
+        this.onEndgameClose(rv);
         this.onUiClick();
         if (rv === 'replay' && this._endgameCanRematch) {
           this.onReplay(this.getSkirmishOptions());
@@ -4363,6 +4364,7 @@ export class DialogsController {
 
   _syncOpenLobbiesPolling(): void {
     const shouldPoll = Boolean(
+      !document.hidden &&
       this.skirmishDialog?.open &&
       this._lobbyMode === 'multiplayer' &&
       (this.mpState.role || 'offline') === 'offline' &&
@@ -4511,7 +4513,7 @@ export class DialogsController {
     const meta = MAPS[mapId];
     if (!meta) return;
     const baseColors = this.lobbyState.slots.slice(0, 6).map((s) => getTeamColor(s.colorIndex).primaryHex);
-    const draw = (graph: LobbyCardGraph): void => {
+    const draw = (graph: MapCardGraph): void => {
       const ctx = canvas.getContext?.('2d');
       if (!ctx) return;
       drawWorldGraphDiagram(ctx, graph.data, {
@@ -5924,42 +5926,29 @@ export class DialogsController {
     return resolveMultiCountMapMeta(this, mapId, playersOverride);
   }
 
-  /** Card graph for a preset: from the cache, from a preview map already generated, or null if not built yet. */
-  _peekCardGraph(mapId: string, theme: string, playersOverride?: number): LobbyCardGraph | null {
+  /** Card graph for a preset: from the cache, a preview map already generated, or the build. Null if there is none yet. */
+  _peekCardGraph(mapId: string, theme: string, playersOverride?: number): MapCardGraph | null {
     const { graphKey } = resolveMultiCountMapMeta(this, mapId, playersOverride);
     const hit = this._cardGraphCache.get(graphKey);
     if (hit) return hit;
     const previewMap = keptMap(mapKey(...previewRequest(this, mapId, undefined, playersOverride)));
-    if (!previewMap) return null;
-    const graph: LobbyCardGraph = {
-      data: extractWorldGraphDiagramData(previewMap),
-      accentColor: resolveThemeAccentColor(previewMap.mapTheme || theme),
-    };
+    const graph = previewMap ? cardGraphOf(previewMap, theme) : this._presetCards?.[graphKey];
+    if (!graph) return null;
     this._cardGraphCache.set(graphKey, graph);
     return graph;
   }
 
   /** Build one card graph (generates the preset's graphOnly preview once, keeps only the graph). */
-  _buildCardGraph(mapId: string, theme: string, playersOverride?: number): LobbyCardGraph {
+  _buildCardGraph(mapId: string, theme: string, playersOverride?: number): MapCardGraph {
     const peeked = this._peekCardGraph(mapId, theme, playersOverride);
     if (peeked) return peeked;
-    const { isMulti, players, siegeSplit, graphKey } = resolveMultiCountMapMeta(this, mapId, playersOverride);
-    const previewMap = generateMap(
-      mapId,
-      undefined,
-      isMulti && players
-        ? { previewOnly: true, graphOnly: true, players, ...(siegeSplit ? { siegeSplit } : {}) }
-        : { previewOnly: true, graphOnly: true }
-    );
-    const graph: LobbyCardGraph = {
-      data: extractWorldGraphDiagramData(previewMap),
-      accentColor: resolveThemeAccentColor(previewMap.mapTheme || theme),
-    };
+    const { players, siegeSplit, graphKey } = resolveMultiCountMapMeta(this, mapId, playersOverride);
+    const graph = makeCardGraph(mapId, theme, players, siegeSplit);
     this._cardGraphCache.set(graphKey, graph);
     return graph;
   }
 
-  _drawCardGraph(job: LobbyCardJob, graph: LobbyCardGraph): void {
+  _drawCardGraph(job: LobbyCardJob, graph: MapCardGraph): void {
     const ctx = job.canvas.getContext?.('2d');
     if (ctx) {
       drawWorldGraphDiagram(ctx, graph.data, {
@@ -5983,8 +5972,29 @@ export class DialogsController {
     }
   }
 
+  /** Get the graphs the build made, and draw the waiting cards that have one, however late they come. */
+  _loadPresetCards(): Promise<void> {
+    const load = keepTrying(() => import('./presetCardGraphs.js'))
+      .then(({ presetCardGraphs }) => {
+        this._presetCards = presetCardGraphs;
+        this._cardQueue = this._cardQueue.filter((job) => {
+          const graph = this._peekCardGraph(job.mapId, job.theme, job.players);
+          if (graph) this._drawCardGraph(job, graph);
+          return !graph;
+        });
+      })
+      .catch(() => {}); // The page makes them instead.
+    return Promise.race([load, new Promise<void>((resolve) => setTimeout(resolve, PRESET_CARDS_WAIT_MS))]);
+  }
+
   /** Draw queued cards one per idle callback, so opening a tab never generates every map at once. */
   _pumpCardQueue(): void {
+    if (this._cardQueue.length === 0) return;
+    this._presetCardsLoading ??= this._loadPresetCards();
+    void this._presetCardsLoading.then(() => this._drawNextCard());
+  }
+
+  _drawNextCard(): void {
     if (this._cardIdleHandle !== null || this._cardQueue.length === 0) return;
     this._cardIdleHandle = scheduleLobbyIdle(() => {
       this._cardIdleHandle = null;
@@ -5996,7 +6006,7 @@ export class DialogsController {
           job.thumb.classList.remove('is-pending');
         }
       }
-      this._pumpCardQueue();
+      this._drawNextCard();
     });
   }
 
@@ -10413,8 +10423,7 @@ function resolveMultiCountMapMeta(
       ? deriveMonolithSiegeSplit(self.lobbyState.slots, players)
       : undefined;
   const isMulti = isSurvival || isNomad || isSiegeMap || isGauntletMap || isGenericMulti;
-  const graphKey = isMulti && players ? `${mapId}:${players}${siegeSplit ? `:${siegeSplit}` : ''}` : mapId;
-  return { isMulti, players, siegeSplit, graphKey };
+  return { isMulti, players, siegeSplit, graphKey: cardGraphKey(mapId, players, siegeSplit) };
 }
 
 function createRosterRowShell(

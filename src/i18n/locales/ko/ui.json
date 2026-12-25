@@ -44,6 +44,7 @@
   "html.splash.factionAurelia": "아우렐리아",
   "html.splash.factionRustborn": "녹핏줄",
   "html.splash.stageInit": "전술 디스플레이 초기화 중",
+  "html.splash.reconnecting": "연결 끊김 — 재접속 중",
   "html.splash.intelTag": "첩보",
   "html.splash.defaultTip": "비트릭스 광맥은 유한합니다 — 초반부터 분쟁 구역의 볼타익과 스타파이어 지대로 확장하세요.",
   "html.splash.startCommand": "지휘 개시",

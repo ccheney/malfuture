@@ -7,11 +7,8 @@ import type { VisibleEnemyLike } from './squadCommander.js';
 
 type Point = { x: number; z: number };
 type Assault = Passage & { targetBuildingId: number };
-type Attempt = { targetId: number; runnerId?: number; goal?: Point | null; committed?: boolean };
-
-// A production order and its subsequent mission share one allowance per
-// active Wonder. Keep this bookkeeping private to the local commander.
-const attempts = new WeakMap<AITeamState, Attempt>();
+/** A production order and its subsequent mission share one allowance per active Wonder. */
+export type WonderAttempt = { targetId: number; runnerId?: number; goal?: Point | null; committed?: boolean };
 const distance = (a: Point, b: Point) => Math.hypot(a.x - b.x, a.z - b.z);
 
 /** A cached goal can outlive the clock or be overtaken by an earlier win. */
@@ -72,7 +69,7 @@ export function canPrepareSapper(
   units: readonly AIUnitState[],
   buildings: readonly AIBuildingState[]
 ): boolean {
-  if (attempts.get(ts)?.targetId === assault.targetBuildingId || ts.lowPower) return false;
+  if (ts._wonderAttempt?.targetId === assault.targetBuildingId || ts.lowPower) return false;
   const yard = buildings.find((b) => b.team === team && b.type === 'yard' && b.hp > 0 && !b.packing);
   let gathering = 0,
     advancing = 0;
@@ -86,7 +83,7 @@ export function canPrepareSapper(
 }
 
 export function noteSapperOrder(ts: AITeamState, buildingId: number): void {
-  attempts.set(ts, { targetId: buildingId });
+  ts._wonderAttempt = { targetId: buildingId };
 }
 
 /** Follow nearby friendly troops until the breach is in sight. Direct
@@ -101,7 +98,7 @@ export function sendWonderSapper(
   crisis?: AICrisisState | null
 ): AIUnitState | undefined {
   const assault = wonderAssault(sim, team, crisis);
-  const prior = attempts.get(ts);
+  const prior = ts._wonderAttempt;
   if (prior && prior.targetId !== assault?.targetBuildingId) {
     const runner = sappers.find((u) => u.id === prior.runnerId);
     if (
@@ -114,7 +111,7 @@ export function sendWonderSapper(
   }
   if (!assault) return;
   const id = assault.targetBuildingId;
-  const task: Attempt = prior?.targetId === id ? prior : { targetId: id };
+  const task: WonderAttempt = prior?.targetId === id ? prior : { targetId: id };
   const site = visible.find(
     (b) => b.id === id && b.team === assault.enemyTeam && b.type === 'wonder' && (b.hp ?? 0) > 0
   );
@@ -134,7 +131,7 @@ export function sendWonderSapper(
       continue;
     if (u.state === 'ENGINEER_ACTION') {
       if (u.engineerTargetId !== id) continue;
-      if (!task.committed) attempts.set(ts, { targetId: id, runnerId: u.id, committed: true });
+      if (!task.committed) ts._wonderAttempt = { targetId: id, runnerId: u.id, committed: true };
       return u;
     }
     if (task.runnerId != null && task.runnerId !== u.id) continue;
@@ -173,7 +170,7 @@ export function sendWonderSapper(
     return runner;
   }
   task.runnerId = runner.id;
-  attempts.set(ts, task);
+  ts._wonderAttempt = task;
   if (site && best <= 40 && atSite >= 3) {
     if (sim.issueEngineerAction?.([runner.id], site.id)) task.committed = true;
   } else if (leadDistance < best) {

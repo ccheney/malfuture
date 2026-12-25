@@ -226,12 +226,29 @@ interface ExhaustedSearch {
   closest: number;
 }
 
-interface WorldRoute {
-  teamAlliance?: number;
-  teamId?: number;
-  movementClass?: string;
-  tiles: TileCoord[];
+// What one kind of mover may do on the current grid. Bits 0-7 of each tile
+// mark the legal steps out of it, in NB_DX order; MOVES_KNOWN marks a tile
+// that was already worked out.
+interface Mover {
+  teamAlliance: number;
+  teamId: number;
+  moveCode: number;
+  moves: Uint16Array;
 }
+
+// Results that hold until the grid changes. Every edit to the terrain codes,
+// tile heights, walkable ground, buildings, gates, props, bridges or alliances
+// must call invalidateReachabilityCache before the next search.
+interface GridResults {
+  stale: boolean;
+  movers: Mover[];
+  routes: Map<number, TileCoord[]>;
+}
+
+const MOVES_KNOWN = 256;
+const MAX_MOVERS = 32;
+const MAX_ROUTES = 8192;
+const MAX_ROUTE_TILES = 64;
 
 function routeTileIndex({ tx, tz }: TileCoord): number {
   // Match findPath's normalization even for maps that return unclamped tiles.
@@ -239,7 +256,7 @@ function routeTileIndex({ tx, tz }: TileCoord): number {
 }
 
 const exhaustedSearches = new WeakMap<Pathfinder, ExhaustedSearch>();
-const worldRoutes = new WeakMap<Pathfinder, Map<number, WorldRoute>>();
+const gridResults = new WeakMap<Pathfinder, GridResults>();
 const nearestSearches = new WeakMap<Pathfinder, { visited: Uint8Array; queue: Int32Array; stamp: number }>();
 
 // Blocked starts and destinations are common in group orders. Retain one
@@ -322,13 +339,33 @@ export class Pathfinder {
     );
   }
 
+  /**
+   * Zero what searches before the last one left in the scratch buffers. No search reads it again,
+   * and a replay keyframe packs smaller without it.
+   */
+  clearOldSearches(): void {
+    const open = this._stamp - 1;
+    for (let i = 0; i < this._visitStamp.length; i++) {
+      if (this._visitStamp[i] >= open) continue;
+      this._visitStamp[i] = 0;
+      this._gScore[i] = 0;
+      this._cameFrom[i] = 0;
+    }
+  }
+
   /** Supply the live roster after bridge destruction, repairs or restore. */
   invalidateReachabilityCache(crossings?: CrossingRoster): void {
     if (crossings) this._crossings = compileBridgeNavigation(crossings, NB_DX, NB_DZ);
     this._gridVersion = (this._gridVersion + 1) >>> 0;
     if (this._gridVersion === 0) this._gridVersion = 1;
+    this.forgetSearches();
+  }
+
+  /** Drop every remembered result without counting as a grid edit, for a replay seek. */
+  forgetSearches(): void {
     exhaustedSearches.delete(this);
-    worldRoutes.delete(this);
+    const results = gridResults.get(this);
+    if (results) results.stale = true;
   }
 
   updateBuildingObstacles(buildings: BuildingState[] | null | undefined, teams: TeamState[] | null = null): void {
@@ -1003,12 +1040,9 @@ export class Pathfinder {
     let closestIdx = startIdx;
     let closestH = octileHeuristic(sx, sz, gx, gz);
 
-    // Only ground routes pay ford costs or test elevation. A ramp at
-    // either end bypasses the limit, as in _canStepBetweenFast.
+    // Only ground routes pay ford costs.
     const biomes = moveCode === 0 ? this.map.biomes : undefined;
-    const heights = biomes ? this.map.heights : undefined;
-    const bridgeEdges = moveCode === 0 ? this._crossings?.edges : undefined;
-    const crossingTiles = this._crossings?.tiles;
+    const moves = this.moverFor(resolvedOpts).moves;
     let probeAfter = partialBound < 0 ? 48 : -1;
     while (heap.size > 0) {
       if (--probeAfter === 0 && this.sealedGoal(startIdx, goalIdx, teamAlliance, moveCode, teamId)) {
@@ -1046,57 +1080,23 @@ export class Pathfinder {
       const cx = curIdx % MAP_SIZE;
       const cz = (curIdx - cx) / MAP_SIZE;
       const curG = this._gScore[curIdx];
-      const checkHeight = heights && biomes && biomes[curIdx] !== RAMP;
-      const height = checkHeight ? heights[curIdx] : 0;
-      const blocked = bridgeEdges ? bridgeEdges[curIdx] : 0;
-      let cardinalOk = 0;
+      let legal = moves[curIdx];
+      if (legal === 0) moves[curIdx] = legal = this.legalMoves(curIdx, resolvedOpts) | MOVES_KNOWN;
 
       for (let i = 0; i < 8; i++) {
-        if (blocked & (1 << i)) continue;
-        if (i >= 4) {
-          const req = NB_DIAG_REQ[i];
-          if ((cardinalOk & req) !== req) continue;
-        }
-        const nx = cx + NB_DX[i];
-        const nz = cz + NB_DZ[i];
-        if (i < 4 && (nx < 0 || nx >= MAP_SIZE || nz < 0 || nz >= MAP_SIZE)) continue;
-
+        if ((legal & (1 << i)) === 0) continue;
         const nIdx = curIdx + NB_INDEX[i];
         const state = this._visitStamp[nIdx];
-        if (i >= 4 && state === closed) continue;
-
-        // Every tile already opened during this search is walkable for the
-        // same team and movement class. Height clearance still depends on the edge.
-        const opened = state >= open;
-        if (!opened && !this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
-        // A non-finite height fails the same positive step test as line of sight.
-        if (
-          checkHeight &&
-          biomes[nIdx] !== RAMP &&
-          !(Math.abs(heights[nIdx] - height) <= GROUND_STEP_THRESHOLD) &&
-          !(crossingTiles && crossingTiles[nIdx] & crossingTiles[curIdx] & BRIDGE_DECK)
-        )
-          continue;
-        if (i < 4) {
-          cardinalOk |= 1 << i;
-          if (state === closed) continue;
-        } else if (
-          heights &&
-          biomes &&
-          (!canClimb(biomes, heights, curIdx + NB_DX[i], nIdx, crossingTiles) ||
-            !canClimb(biomes, heights, nIdx - NB_DX[i], nIdx, crossingTiles))
-        ) {
-          continue;
-        }
+        if (state === closed) continue;
 
         const cost = NB_COST[i];
         const stepCost = biomes && biomes[nIdx] === FORD ? cost * 1.25 : cost;
         const tentativeG = curG + stepCost;
-        if (!opened || tentativeG < this._gScore[nIdx]) {
+        if (state < open || tentativeG < this._gScore[nIdx]) {
           this._cameFrom[nIdx] = curIdx;
           this._gScore[nIdx] = tentativeG;
           this._visitStamp[nIdx] = open;
-          const h = octileHeuristic(nx, nz, gx, gz);
+          const h = octileHeuristic(cx + NB_DX[i], cz + NB_DZ[i], gx, gz);
           if (h < closestH) {
             closestH = h;
             closestIdx = nIdx;
@@ -1122,6 +1122,68 @@ export class Pathfinder {
       if (!allowPartial) return [];
     }
     return this._tracePath(startIdx, found ? goalIdx : closestIdx, smooth, resolvedOpts);
+  }
+
+  private currentResults(): GridResults {
+    let results = gridResults.get(this);
+    if (!results) {
+      results = { stale: false, movers: [], routes: new Map() };
+      gridResults.set(this, results);
+    } else if (results.stale) {
+      // Buildings often change several times between searches. Clear once.
+      results.stale = false;
+      for (const mover of results.movers) mover.moves.fill(0);
+      results.routes.clear();
+    }
+    return results;
+  }
+
+  private moverFor({ teamAlliance, teamId, moveCode }: ResolvedPathOptions): Mover {
+    const { movers, routes } = this.currentResults();
+    for (const m of movers) {
+      if (m.teamId === teamId && m.moveCode === moveCode && m.teamAlliance === teamAlliance) return m;
+    }
+    if (movers.length >= MAX_MOVERS) {
+      // Routes are filed under their mover's position in the list.
+      movers.length = 0;
+      routes.clear();
+    }
+    const mover = { teamAlliance, teamId, moveCode, moves: new Uint16Array(MAP_SIZE * MAP_SIZE) };
+    movers.push(mover);
+    return mover;
+  }
+
+  /** The legal steps out of one tile, as a bit per direction in NB_DX order. */
+  private legalMoves(idx: number, { teamAlliance, teamId, moveCode }: ResolvedPathOptions): number {
+    // Only ground routes test elevation. A ramp at either end bypasses the
+    // limit, as in _canStepBetweenFast.
+    const biomes = moveCode === 0 ? this.map.biomes : undefined;
+    const heights = biomes ? this.map.heights : undefined;
+    const crossingTiles = this._crossings?.tiles;
+    const blocked = (moveCode === 0 && this._crossings?.edges[idx]) || 0;
+    const x = idx % MAP_SIZE;
+    const z = (idx - x) / MAP_SIZE;
+    let legal = 0;
+    for (let i = 0; i < 8; i++) {
+      if (blocked & (1 << i)) continue;
+      const req = NB_DIAG_REQ[i];
+      if ((legal & req) !== req) continue;
+      if (!this._isTileWalkableFast(x + NB_DX[i], z + NB_DZ[i], teamAlliance, moveCode, teamId)) continue;
+      const next = idx + NB_INDEX[i];
+      if (biomes && heights) {
+        if (!canClimb(biomes, heights, idx, next, crossingTiles)) continue;
+        // The first two legs of a diagonal are the cardinal steps already
+        // required above. These are the other two.
+        if (
+          i >= 4 &&
+          (!canClimb(biomes, heights, idx + NB_DX[i], next, crossingTiles) ||
+            !canClimb(biomes, heights, next - NB_DX[i], next, crossingTiles))
+        )
+          continue;
+      }
+      legal |= 1 << i;
+    }
+    return legal;
   }
 
   private _tracePath(
@@ -1204,32 +1266,24 @@ export class Pathfinder {
   // Only the world API owns its tile arrays. Units consume and mutate
   // their own waypoints, including the exact destination within a tile.
   private worldRoute(start: TileCoord, goal: TileCoord, options: PathOptions): TileCoord[] {
-    if (typeof options !== 'object' || options.allowPartial || options.smooth === false) {
+    const resolved = resolvePathOptions(options);
+    if (typeof options !== 'object' || options.smooth === false || resolved.moveCode === 2) {
       return this.findPath(start.tx, start.tz, goal.tx, goal.tz, options);
     }
-    const key = routeTileIndex(start) * (MAP_SIZE * MAP_SIZE) + routeTileIndex(goal);
-    let routes = worldRoutes.get(this);
-    const cached = routes?.get(key);
-    const { teamId, teamAlliance, movementClass } = options;
-    if (
-      cached &&
-      cached.teamId === teamId &&
-      cached.teamAlliance === teamAlliance &&
-      cached.movementClass === movementClass
-    ) {
-      return cached.tiles;
-    }
-    const search = this._stamp;
+    const mover = this.moverFor(resolved);
+    const { movers, routes } = this.currentResults();
+    const key =
+      (routeTileIndex(start) * (MAP_SIZE * MAP_SIZE) + routeTileIndex(goal)) * (MAX_MOVERS * 2) +
+      movers.indexOf(mover) * 2 +
+      Number(!!options.allowPartial);
+    const known = routes.get(key);
+    if (known) return known;
     const tiles = this.findPath(start.tx, start.tz, goal.tx, goal.tz, options);
-    // Only successful A* searches merit an entry. Keep direct segments
-    // out of the cache and bound retained waypoint storage on winding maps.
-    if (this._stamp !== search && tiles.length > 0 && tiles.length <= 64) {
-      if (!routes) {
-        routes = new Map();
-        worldRoutes.set(this, routes);
-      }
-      if (routes.size >= 128) routes.clear();
-      routes.set(key, { teamId, teamAlliance, movementClass, tiles });
+    // Keep failed searches too: a blocked army asks again every few ticks.
+    // Bound retained waypoint storage on winding maps.
+    if (tiles.length <= MAX_ROUTE_TILES) {
+      if (routes.size >= MAX_ROUTES) routes.clear();
+      routes.set(key, tiles);
     }
     return tiles;
   }
