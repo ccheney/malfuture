@@ -273,6 +273,11 @@ export interface PlaybackOptions {
    * again whenever a divergence warning clears, so the version notice is back on screen.
    */
   onVersionNotice?: (replaySimVersion: string, currentSimVersion: string) => void;
+  /**
+   * Playback stopped at `tick` because the match no longer fits the recording there, and a keyframe
+   * may be why. A seek to `tick` plays it again from the start.
+   */
+  onReplayAgain?: (tick: number) => void;
   onEnded?: () => void;
   speed?: number;
   /** Override MAX_PLAYBACK_KEYFRAMES (tests). */
@@ -1518,6 +1523,8 @@ const CAPTURE_SLICE_MS = 6;
 const CHEAP_CAPTURE_MS = 60;
 /** A seek leaves keyframes every `NEAR_INTERVAL_TICKS` over the last ticks before its target. */
 const SEEK_TAIL_TICKS = 1000;
+/** What the time limit of a chunk grows to during the first two seconds of a seek. */
+const MAX_SEEK_CHUNK_MS = 100;
 
 /** Let the browser draw and handle input. `setTimeout(0)` would idle 4 ms or more each time. */
 function nextTask(): Promise<void> {
@@ -1538,6 +1545,7 @@ export class PlaybackController {
   onCheckpointMismatch: ((info: CheckpointMismatchInfo) => void) | null;
   onDivergenceCleared: (() => void) | null;
   onVersionNotice: ((replaySimVersion: string, currentSimVersion: string) => void) | null;
+  onReplayAgain: ((tick: number) => void) | null;
   onEnded: (() => void) | null;
   tickRate: number;
   maxKeyframes: number;
@@ -1548,9 +1556,17 @@ export class PlaybackController {
   _checkpointsByTick: Map<number, string>;
   _keyframes: ReplayKeyframes;
   /** The keyframe of the current tick while its capture is spread over frames. */
-  _capture: { tick: number; steps: Generator<void, SimKeyframe>; spentMs: number } | null;
+  _capture: { tick: number; steps: Generator<void, SimKeyframe>; hash: string; spentMs: number } | null;
   /** What the last spread capture cost in all. */
   _captureMs: number;
+  /** The match goes on from a keyframe after tick 0, so a mismatch may be the keyframe's fault. */
+  _fromKeyframe: boolean;
+  /** Such a mismatch showed up. The next seek starts over from tick 0. */
+  _startOver: boolean;
+  /** Keyframes after tick 0 changed the match, so playback makes and uses no more of them. */
+  _keyframesOff: boolean;
+  /** First checkpoint the match missed without the help of a keyframe. */
+  _realMismatchTick: number;
   _mismatchNotified: boolean;
   diverged: boolean;
   /** Tick of the first checkpoint mismatch, or -1. */
@@ -1575,6 +1591,7 @@ export class PlaybackController {
       typeof options.onCheckpointMismatch === 'function' ? options.onCheckpointMismatch : null;
     this.onDivergenceCleared = typeof options.onDivergenceCleared === 'function' ? options.onDivergenceCleared : null;
     this.onVersionNotice = typeof options.onVersionNotice === 'function' ? options.onVersionNotice : null;
+    this.onReplayAgain = typeof options.onReplayAgain === 'function' ? options.onReplayAgain : null;
     this.onEnded = typeof options.onEnded === 'function' ? options.onEnded : null;
     this.maxKeyframes = Math.max(
       2,
@@ -1606,6 +1623,10 @@ export class PlaybackController {
     this._keyframes = new ReplayKeyframes(() => this.currentTick, this.maxKeyframes);
     this._capture = null;
     this._captureMs = 0;
+    this._fromKeyframe = false;
+    this._startOver = false;
+    this._keyframesOff = false;
+    this._realMismatchTick = Infinity;
     this._mismatchNotified = false;
     this.diverged = false;
     this.divergedAtTick = -1;
@@ -1636,7 +1657,7 @@ export class PlaybackController {
     if (this._keyframes.has(tick)) return true;
     try {
       if (typeof sim.captureKeyframe === 'function') {
-        this._keyframes.add(tick, sim.captureKeyframe());
+        this._keyframes.add(tick, sim.captureKeyframe(), computeSimCheckpointHash(sim));
       } else if (typeof sim.serializeState === 'function') {
         // Fallback for sim-likes without whole-sim keyframes: the save snapshot. It does not carry
         // AI controller state, so a seek from it can differ when AI teams play.
@@ -1652,12 +1673,12 @@ export class PlaybackController {
 
   /** Start the keyframe of `tick`, the tick the sim is at. `_continueCapture` does the work. */
   _beginCapture(tick: number, sim: ReplaySimLike | null): void {
-    if (!sim || this._keyframes.has(tick)) return;
+    if (!sim || this._keyframesOff || this._keyframes.has(tick)) return;
     if (typeof sim.captureKeyframeSteps !== 'function') {
       this.captureKeyframe(tick, sim);
       return;
     }
-    this._capture = { tick, steps: sim.captureKeyframeSteps(), spentMs: 0 };
+    this._capture = { tick, steps: sim.captureKeyframeSteps(), hash: computeSimCheckpointHash(sim), spentMs: 0 };
   }
 
   /** Start a keyframe of the current tick unless one shortly before it does as well. */
@@ -1679,7 +1700,7 @@ export class PlaybackController {
         if (!step.done) continue;
         this._capture = null;
         this._captureMs = capture.spentMs + spent;
-        this._keyframes.add(capture.tick, step.value);
+        this._keyframes.add(capture.tick, step.value, capture.hash);
         return true;
       }
     } catch {
@@ -1690,16 +1711,37 @@ export class PlaybackController {
     return false;
   }
 
-  _restoreKeyframe(tick: number, sim: ReplaySimLike, kf = this._keyframes.get(tick)): boolean {
+  /**
+   * False when the match is not at `tick` afterwards. A keyframe that does not restore the match it
+   * was made of is dropped, and the match is back at tick 0.
+   */
+  _restoreKeyframe(
+    tick: number,
+    sim: ReplaySimLike,
+    kf = this._keyframes.get(tick),
+    hash = this._keyframes.hash(tick)
+  ): boolean {
     if (!kf) return false;
     let ok = false;
-    if (isSimKeyframe(kf)) {
-      ok = typeof sim.restoreKeyframe === 'function' ? sim.restoreKeyframe(kf) !== false : false;
-    } else if (typeof sim.restoreState === 'function') {
-      ok = sim.restoreState(cloneValue(kf)) !== false;
+    try {
+      if (isSimKeyframe(kf)) {
+        ok = typeof sim.restoreKeyframe === 'function' ? sim.restoreKeyframe(kf) !== false : false;
+        ok &&= computeSimCheckpointHash(sim) === hash;
+      } else if (typeof sim.restoreState === 'function') {
+        ok = sim.restoreState(cloneValue(kf)) !== false;
+      }
+    } catch {
+      ok = false;
     }
-    if (!ok) return false;
+    if (!ok) {
+      if (tick > 0) {
+        this._keyframes.delete(tick);
+        this._restoreKeyframe(0, sim);
+      }
+      return false;
+    }
     this.currentTick = tick;
+    this._fromKeyframe = tick > 0;
     // Restarting before the first mismatch: the re-simulated ticks are checked again.
     if (this.diverged && tick < this.divergedAtTick) {
       this.diverged = false;
@@ -1711,12 +1753,28 @@ export class PlaybackController {
     return true;
   }
 
+  /** Back to tick 0 and on without other keyframes: one of them seems to have changed the match. */
+  _beginAgain(sim: ReplaySimLike): void {
+    this._startOver = false;
+    this._keyframesOff = true;
+    this._capture = null;
+    this.ended = false;
+    for (const tick of [...this._keyframes.keys()]) if (tick > 0) this._keyframes.delete(tick);
+    if (!this._restoreKeyframe(0, sim)) throw new Error('The replay cannot go back to its start');
+  }
+
   _checkCheckpoint(tick: number, sim: ReplaySimLike | null): void {
     if (!sim || this.diverged) return;
     const expected = this._checkpointsByTick.get(tick);
     if (!expected) return;
     const actual = computeSimCheckpointHash(sim);
     if (actual === expected) return;
+    if (this._fromKeyframe && tick < this._realMismatchTick) {
+      this._startOver = true;
+      return;
+    }
+    this._realMismatchTick = Math.min(tick, this._realMismatchTick);
+    this._keyframesOff = false;
     this.diverged = true;
     this.divergedAtTick = tick;
     if (!this._mismatchNotified) {
@@ -1786,6 +1844,7 @@ export class PlaybackController {
     this.divergedAtTick = -1;
     this._mismatchNotified = false;
     this._capture = null;
+    this._startOver = false;
     if (sim) {
       this.sim = sim;
       if (!this._restoreKeyframe(0, sim)) {
@@ -1845,7 +1904,7 @@ export class PlaybackController {
       this._checkCheckpoint(nextTick, sim);
     }
 
-    if (this.totalTicks > 0 && this.currentTick >= this.totalTicks) {
+    if (this.totalTicks > 0 && this.currentTick >= this.totalTicks && !this._startOver) {
       this.ended = true;
       this.playing = false;
       this.onEnded?.();
@@ -1913,10 +1972,16 @@ export class PlaybackController {
     try {
       const clampedTarget = this._startSeek(targetTick, sim);
       const activeSim = sim || this.sim;
-      const from = this._keyframes.lastBefore(clampedTarget, true);
-      if (activeSim && this._seeksFrom(from, clampedTarget)) this._restoreKeyframe(from, activeSim);
+      if (activeSim && this._startOver) this._beginAgain(activeSim);
+      for (;;) {
+        const from = this._keyframes.lastBefore(clampedTarget, true);
+        if (!activeSim || !this._seeksFrom(from, clampedTarget)) break;
+        if (this._restoreKeyframe(from, activeSim)) break;
+        if (from === 0) throw new Error('The replay cannot go back to its start');
+      }
       while (this.currentTick < clampedTarget) {
         this._executeTick(activeSim, true);
+        if (activeSim && this._startOver) this._beginAgain(activeSim);
       }
       this._continueCapture();
     } finally {
@@ -1942,24 +2007,29 @@ export class PlaybackController {
     try {
       const clampedTarget = this._startSeek(targetTick, sim);
       const activeSim = sim || this.sim;
+      if (activeSim && this._startOver) this._beginAgain(activeSim);
       for (;;) {
         const from = this._keyframes.lastBefore(clampedTarget);
         if (!activeSim || !this._seeksFrom(from, clampedTarget)) break;
+        const hash = this._keyframes.hash(from);
         const keyframe = await this._keyframes.load(from);
         if (stopped()) return this.currentTick;
-        if (!keyframe) continue;
-        this._restoreKeyframe(from, activeSim, keyframe);
-        break;
+        if (this._restoreKeyframe(from, activeSim, keyframe, hash)) break;
+        if (from === 0) throw new Error('The replay cannot go back to its start');
       }
       if (this.currentTick === clampedTarget) this._captureNear(activeSim);
+      const seekStart = performance.now();
       while (this.currentTick < clampedTarget || this._capture) {
         if (stopped()) return this.currentTick;
         const chunkStart = performance.now();
-        const leftMs = () => (maxChunkMs > 0 ? maxChunkMs - (performance.now() - chunkStart) : Infinity);
+        // A long seek draws fewer frames, for they are part of the wait.
+        const chunkMs = Math.max(maxChunkMs, Math.min((chunkStart - seekStart) / 20, MAX_SEEK_CHUNK_MS));
+        const leftMs = () => (maxChunkMs > 0 ? chunkMs - (performance.now() - chunkStart) : Infinity);
         let ticks = 0;
         do {
           if (!this._continueCapture(leftMs()) || this.currentTick >= clampedTarget) break;
           this._executeTick(activeSim, true);
+          if (activeSim && this._startOver) this._beginAgain(activeSim);
           ticks++;
           const left = clampedTarget - this.currentTick;
           if (left <= SEEK_TAIL_TICKS && left % NEAR_INTERVAL_TICKS === 0) this._captureNear(activeSim);
@@ -1988,9 +2058,19 @@ export class PlaybackController {
     const interval =
       this.speed <= 2 && this._captureMs <= CHEAP_CAPTURE_MS ? NEAR_INTERVAL_TICKS : KEYFRAME_INTERVAL_TICKS;
     const maxTicksPerFrame = Math.max(32, Math.ceil((0.25 * this.speed) / this.stepDt) + 4);
-    while (this.accumulator + 1e-9 >= this.stepDt && !this.ended && stepped.length < maxTicksPerFrame) {
+    while (
+      this.accumulator + 1e-9 >= this.stepDt &&
+      !this.ended &&
+      !this._startOver &&
+      stepped.length < maxTicksPerFrame
+    ) {
       this.accumulator = Math.max(0, this.accumulator - this.stepDt);
       stepped.push(this._executeTick(sim, true, interval));
+    }
+    if (this._startOver) {
+      if (this.onReplayAgain) this.onReplayAgain(this.currentTick);
+      else void this.seekToTickAsync(this.currentTick, sim);
+      return stepped;
     }
     this._continueCapture(CAPTURE_SLICE_MS);
     return stepped;
