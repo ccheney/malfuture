@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
 import { defineConfig } from 'vite-plus';
+import { pageLoaderScript } from './src/engine/pageLoader.js';
 import { earlyWorkerScript } from './src/engine/workAhead.js';
 import { localizeHtmlDocument, localizeManifest } from './src/i18n/buildHtml.js';
 import { SUPPORTED_LOCALES, type MessageCatalog, type SupportedLocale } from './src/i18n/types.js';
@@ -224,6 +225,32 @@ export function shareCodeWithWorkers() {
   };
 }
 
+/** Has the built page fetch the main script through a loader that asks again for whatever does not arrive. */
+export function loadPagePatiently(buildId: string) {
+  return {
+    name: 'load-page-patiently',
+    transformIndexHtml: {
+      order: 'post' as const,
+      handler(html: string, { bundle }: { bundle?: Record<string, { imports?: string[] }> }) {
+        if (!bundle) return html;
+        const main = /<script type="module" crossorigin src="\.\/([^"]+)"><\/script>/.exec(html);
+        const style = /<link rel="stylesheet" crossorigin href="([^"]+)">/.exec(html);
+        if (!main || !style) throw new Error('The build has no main script or stylesheet for the page to load');
+        const scripts = new Set<string>();
+        const add = (file: string) => {
+          for (const imported of bundle[file]?.imports ?? []) if (!scripts.has(`./${imported}`)) add(imported);
+          scripts.add(`./${file}`);
+        };
+        add(main[1]);
+        const loader = pageLoaderScript({ scripts: [...scripts], style: style[1], buildId });
+        // The loader comes before the first file it has to look after.
+        const tags = `<script>${loader}</script>\n  <link rel="modulepreload" crossorigin href="./${main[1]}">`;
+        return html.replace(main[0], () => tags);
+      },
+    },
+  };
+}
+
 /** Has the page start these workers itself, so they work while the main script downloads. */
 const EARLY_WORKERS = ['modelWorker', 'openingMapWorker', 'bakeWorker'];
 
@@ -347,6 +374,7 @@ export default defineConfig(({ command }) => {
     plugins: [
       pruneNonBundledLocales(bundleLocale),
       copyStaticRuntimeAssets(buildId, bundleLocale, desktop),
+      loadPagePatiently(buildId),
       startWorkersEarly(),
       shareCodeWithWorkers(),
       writeOutTables(),

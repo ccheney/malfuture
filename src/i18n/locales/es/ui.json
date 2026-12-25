@@ -44,6 +44,7 @@
   "html.splash.factionAurelia": "AURELIA",
   "html.splash.factionRustborn": "ÓXIDO",
   "html.splash.stageInit": "INICIALIZANDO PANTALLA TÁCTICA",
+  "html.splash.reconnecting": "CONEXIÓN PERDIDA — RECONECTANDO",
   "html.splash.intelTag": "INTEL",
   "html.splash.defaultTip": "Las vetas de Vitrix son finitas: expande pronto hacia campos disputados de Vitrix Voltaico y Fuego Estelar.",
   "html.splash.startCommand": "INICIAR MANDO",

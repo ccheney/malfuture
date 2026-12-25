@@ -6,6 +6,7 @@
  * - Zero runtime npm dependencies
  */
 
+import { keepTrying } from '../engine/pageLoader.js';
 import { legendRoster } from './legendRoster.js';
 import {
   SAVE_SLOT_IDS,
@@ -330,7 +331,7 @@ export class StorageManager {
 
       if (canUseWorker) {
         try {
-          const ok = await this._startWorker();
+          const ok = await keepTrying(() => this._startWorker(), 2);
           if (ok) {
             this._backend = 'opfs-worker';
           }

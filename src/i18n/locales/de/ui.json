@@ -44,6 +44,7 @@
   "html.splash.factionAurelia": "AURELIA",
   "html.splash.factionRustborn": "ROSTBLUT",
   "html.splash.stageInit": "TAKTIK-ANZEIGE WIRD INITIALISIERT",
+  "html.splash.reconnecting": "VERBINDUNG UNTERBROCHEN — WIRD WIEDERHERGESTELLT",
   "html.splash.intelTag": "AUFKLÄRUNG",
   "html.splash.defaultTip": "Vitrix-Kristalladern sind endlich — expandiere früh zu umkämpften Voltaik- & Sternenfeuer-Feldern.",
   "html.splash.startCommand": "KOMMANDO STARTEN",

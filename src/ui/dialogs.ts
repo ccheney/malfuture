@@ -131,6 +131,7 @@ import {
   setMonolithSlotRole,
   swapMonolithSlotRoles,
 } from '../net/netSync.js';
+import { keepTrying } from '../engine/pageLoader.js';
 import { getAssetRoot } from '../engine/assetUrl.js';
 import type { HdrStatus } from '../engine/renderer.js';
 import { endLobbyEntrance, LobbyStage, playLobbyEntrance } from './lobbyStage.js';
@@ -5973,7 +5974,7 @@ export class DialogsController {
 
   /** Get the graphs the build made, and draw the waiting cards that have one, however late they come. */
   _loadPresetCards(): Promise<void> {
-    const load = import('./presetCardGraphs.js')
+    const load = keepTrying(() => import('./presetCardGraphs.js'))
       .then(({ presetCardGraphs }) => {
         this._presetCards = presetCardGraphs;
         this._cardQueue = this._cardQueue.filter((job) => {

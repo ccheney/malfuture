@@ -44,6 +44,7 @@
   "html.splash.factionAurelia": "アウレリア",
   "html.splash.factionRustborn": "錆裔",
   "html.splash.stageInit": "戦術ディスプレイ初期化中",
+  "html.splash.reconnecting": "接続が切れました — 再接続中",
   "html.splash.intelTag": "戦術情報",
   "html.splash.defaultTip": "ヴィトリクス結晶鉱脈は有限 — 早期に展開し、電弧ヴィトリクスや星炎の係争鉱脈を奪え。",
   "html.splash.startCommand": "指揮開始",
