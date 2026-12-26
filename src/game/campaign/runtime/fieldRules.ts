@@ -1,6 +1,10 @@
 import type { CampaignRuntimeObjectiveDef } from './types.js';
 import type { SurveyGridCoord } from '../types.js';
 
+export function objectiveCoordVisitedFlag(objectiveId: string, coord: SurveyGridCoord): string {
+  return `obj:${objectiveId}:coord:${coord}`;
+}
+
 interface Watch {
   readonly posts: readonly SurveyGridCoord[];
   readonly needed: number;
