@@ -94,6 +94,24 @@ test('an ion storm copies only the modified weapon and does not change other mat
   assert.equal(first.weapon?.range, weapon.range);
 });
 
+test('a replay seek shares frozen weapons across reinforcements and isolates private overrides', () => {
+  const sim = game();
+  const original = must(sim.spawnUnit(0, 'tank', 50, 50));
+  const modified = must(sim.spawnUnit(0, 'tank', 55, 50));
+  const shared = must(original.weapon);
+  const custom = { ...shared, range: shared.range + 2 };
+  modified.weapon = custom;
+  const frame = sim.captureKeyframe();
+  custom.range = 0;
+  assert.ok(sim.restoreKeyframe(frame));
+  const fresh = must(sim.spawnUnit(0, 'tank', 56, 50));
+  assert.equal(must(sim.unitById.get(original.id)).weapon, shared);
+  assert.equal(fresh.weapon, shared);
+  const privateWeapon = must(must(sim.unitById.get(modified.id)).weapon);
+  assert.notEqual(privateWeapon, shared);
+  assert.equal(privateWeapon.range, shared.range + 2);
+});
+
 test('worker memory and active effects survive saves, replay seeks and binary guest snapshots by value', () => {
   const host = game(),
     guest = game(true),
