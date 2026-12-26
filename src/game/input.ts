@@ -1762,268 +1762,8 @@ export class InputController {
         opts
       );
     }
-
-    this.canvas.addEventListener(
-      'pointerdown',
-      (e) => {
-        if ((e.metaKey || e.altKey || e.ctrlKey) && this.keysDown.size > 0) {
-          this._clearHeldPanKeys();
-        }
-        if (this._isBlocked()) {
-          this.releaseLocks();
-          return;
-        }
-        if (typeof document !== 'undefined' && document.activeElement && document.activeElement.tagName === 'BUTTON') {
-          (document.activeElement as HTMLElement).blur?.();
-        }
-        this.audio?.unlock?.();
-        this.pointerInside = true;
-        this._updatePointerPos(e, true);
-
-        if (this.nativeRtsControls && this._isFullscreenActive()) {
-          if (!this._keyboardLocked) {
-            void this.acquireKeyboardLock();
-          }
-          if (this.edgeScrollEnabled && !this.isPointerLocked()) {
-            void this.requestConfinedPointer();
-          }
-        }
-
-        // Route pointer-locked virtual cursor clicks cleanly onto HUD & minimap without dropping pointer lock
-        if (this.isPointerLocked() && !this._midDragging && !this._leftDown && !this._wallPainting) {
-          const { el: domTarget, vx, vy } = this._getHudElementAtVirtualCursor();
-          if (domTarget) {
-            if (isTextInputElement(domTarget) || domTarget.tagName === 'SELECT') {
-              this.releaseLocks();
-              domTarget.focus?.();
-              return;
-            }
-            const minimapCanvas =
-              domTarget.id === 'minimap-canvas'
-                ? domTarget
-                : (domTarget.closest?.('#minimap-canvas') as HTMLElement | null);
-            if (minimapCanvas && (e.button === 0 || e.button === 2)) {
-              if (e.button === 0) {
-                this._lockedMinimapDragging = true;
-                this._lockedMinimapEl = minimapCanvas;
-              }
-              if (typeof PointerEvent === 'function' && typeof minimapCanvas.dispatchEvent === 'function') {
-                minimapCanvas.dispatchEvent(
-                  new PointerEvent('pointerdown', {
-                    bubbles: true,
-                    cancelable: true,
-                    button: e.button,
-                    buttons: e.button === 0 ? 1 : 2,
-                    clientX: vx,
-                    clientY: vy,
-                    shiftKey: e.shiftKey,
-                    ctrlKey: e.ctrlKey,
-                    altKey: e.altKey,
-                    pointerId: e.pointerId,
-                    pointerType: 'mouse',
-                  })
-                );
-              }
-              return;
-            }
-            if (e.button === 2) {
-              const ctxTarget =
-                (domTarget.closest?.(
-                  'button, [role="button"], .build-card, .hudv2-build-card'
-                ) as HTMLElement | null) || domTarget;
-              if (typeof MouseEvent === 'function' && typeof ctxTarget.dispatchEvent === 'function') {
-                ctxTarget.dispatchEvent(
-                  new MouseEvent('contextmenu', {
-                    bubbles: true,
-                    cancelable: true,
-                    button: 2,
-                    clientX: vx,
-                    clientY: vy,
-                    shiftKey: e.shiftKey,
-                  })
-                );
-              }
-              return;
-            }
-            if (e.button === 0) {
-              const interactive = domTarget.closest?.(LOCKED_CLICK_FORWARD_SELECTOR) as HTMLElement | null;
-              if (interactive) {
-                if (interactive.tagName === 'INPUT' && (interactive as HTMLInputElement).type === 'range') {
-                  // A synthetic click does not move a slider: set it from the virtual cursor instead.
-                  setRangeFromClientX(interactive as HTMLInputElement, vx);
-                  return;
-                }
-                if (isTextInputElement(interactive) || interactive.tagName === 'SELECT') {
-                  this.releaseLocks();
-                  interactive.focus?.();
-                  return;
-                }
-                if (interactive.tagName === 'INPUT' || interactive.tagName === 'LABEL') {
-                  interactive.click?.();
-                } else if (typeof MouseEvent === 'function' && typeof interactive.dispatchEvent === 'function') {
-                  interactive.dispatchEvent(
-                    new MouseEvent('click', {
-                      bubbles: true,
-                      cancelable: true,
-                      button: 0,
-                      clientX: vx,
-                      clientY: vy,
-                      shiftKey: e.shiftKey,
-                      ctrlKey: e.ctrlKey,
-                      altKey: e.altKey,
-                    })
-                  );
-                } else {
-                  interactive.click?.();
-                }
-              }
-            }
-            return;
-          }
-        }
-
-        if (e.button === 1 || (e.button === 0 && e.altKey)) {
-          this._midDragging = true;
-          this._midLastX = e.clientX;
-          this._midLastY = e.clientY;
-          this.canvas.setPointerCapture?.(e.pointerId);
-          return;
-        }
-
-        if (e.button === 0 && e.ctrlKey && !e.altKey && !e.metaKey) {
-          this._handleRightClick({ shiftKey: e.shiftKey, ctrlKey: false });
-        } else if (e.button === 0) {
-          this._handleLeftDown(e);
-        } else if (e.button === 2) {
-          this._handleRightClick(e);
-        }
-      },
-      opts
-    );
-
-    this.canvas.addEventListener(
-      'pointermove',
-      (e) => {
-        if (this._isBlocked()) {
-          this.pointerInside = false;
-          this.releaseLocks();
-          return;
-        }
-
-        if (this._midDragging) {
-          const locked = this.isPointerLocked();
-          if (!locked) {
-            this._sampleUnlockedMovementScale(e);
-            this._updatePointerPos(e);
-          }
-          const scale = locked ? this._getLockedMovementScale(e) : 1.0;
-          const rawDx = Number.isFinite(e.movementX) && locked ? e.movementX * scale : e.clientX - this._midLastX;
-          const rawDy = Number.isFinite(e.movementY) && locked ? e.movementY * scale : e.clientY - this._midLastY;
-          const dx = locked && e.isTrusted && Math.abs(rawDx) > 500 ? 0 : rawDx;
-          const dy = locked && e.isTrusted && Math.abs(rawDy) > 500 ? 0 : rawDy;
-          this._midLastX = e.clientX;
-          this._midLastY = e.clientY;
-          this._panByScreenDelta(dx, dy);
-          return;
-        }
-
-        const locked = this.isPointerLocked();
-        if (!locked) {
-          this._sampleUnlockedMovementScale(e);
-          this._pointerOverHud = false;
-        }
-        this._updatePointerPos(e);
-        this.pointerInside = true;
-        if (locked) {
-          if (!this.edgeScrollEnabled) {
-            this.releasePointerLock();
-          } else {
-            this._syncVirtualCursorState(false);
-            const rect = this._getCanvasRect();
-            const vx = rect.left + this.pointerClientX;
-            const vy = rect.top + this.pointerClientY;
-            if (this._lockedMinimapDragging && this._lockedMinimapEl) {
-              if (typeof PointerEvent === 'function' && typeof this._lockedMinimapEl.dispatchEvent === 'function') {
-                this._lockedMinimapEl.dispatchEvent(
-                  new PointerEvent('pointermove', {
-                    bubbles: true,
-                    cancelable: true,
-                    buttons: 1,
-                    clientX: vx,
-                    clientY: vy,
-                    pointerType: 'mouse',
-                  })
-                );
-              }
-              return;
-            }
-            if (!this._leftDown && !this._wallPainting) {
-              const nowLockedMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-              if (!e.isTrusted || !this._lastLockedHudCheckAt || nowLockedMs - this._lastLockedHudCheckAt >= 16) {
-                this._lockedHoverDirty = false;
-                const overHud = this._syncLockedHudHover(vx, vy);
-                this._pointerOverHud = overHud;
-                this._lastLockedHudResult = overHud;
-                this._lastLockedHudCheckAt = nowLockedMs;
-              } else {
-                this._lockedHoverDirty = true;
-              }
-              if (this._pointerOverHud) {
-                this.uiState.hoveredMapObject = null;
-                if (this.uiState.hoverPropId != null) {
-                  this._clearPropHover();
-                }
-                return;
-              }
-            }
-          }
-        } else if (this._isFullscreenRtsCursorActive()) {
-          this._syncVirtualCursorState(false);
-        }
-
-        if (this._leftDown && !this.uiState.placement.active && this.uiState.mode === 'normal') {
-          this._pinBoxToGround();
-          const dist = Math.hypot(this.pointerClientX - this._leftStartX, this.pointerClientY - this._leftStartY);
-          if (dist > 10) {
-            this.uiState.marquee.active = true;
-            this.uiState.marquee.x1 = this.pointerClientX;
-            this.uiState.marquee.y1 = this.pointerClientY;
-          }
-        }
-
-        const nowHoverMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        if (this.uiState.placement.active) {
-          if (!e.isTrusted || !this._lastPointerWorkAt || nowHoverMs - this._lastPointerWorkAt >= 16) {
-            this._lastPointerWorkAt = nowHoverMs;
-            this._moveHoverDirty = false;
-            this._updatePlacementPreview();
-          } else {
-            this._moveHoverDirty = true;
-          }
-          if (this._wallPainting) {
-            this._updateWallDragLine();
-          }
-          this.uiState.hoveredMapObject = null;
-        } else if (this.uiState.mode === 'attackMove') {
-          if (!e.isTrusted || !this._lastPointerWorkAt || nowHoverMs - this._lastPointerWorkAt >= 16) {
-            this._lastPointerWorkAt = nowHoverMs;
-            this._moveHoverDirty = false;
-            this._updateAttackMoveHover();
-          } else {
-            this._moveHoverDirty = true;
-          }
-          this.uiState.hoveredMapObject = null;
-        } else {
-          if (this.uiState.hoverPropId != null) {
-            this._clearPropHover();
-          }
-          this._mapHoverActive = true;
-          this._mapHoverQueued = true;
-          this._refreshMapHover(nowHoverMs);
-        }
-      },
-      opts
-    );
+    this._bindPointerStart(opts);
+    this._bindPointerMove(opts);
 
     const endPointer = (e: PointerEvent) => {
       const isCancel = e.type === 'pointercancel';
@@ -2133,7 +1873,124 @@ export class InputController {
       },
       nonPassiveOpts
     );
+    this._bindKeyboard(nonPassiveOpts, captureOpts, opts);
+    this._bindFocus(opts);
+  }
 
+  private _bindFocus(opts: AddEventListenerOptions | undefined): void {
+    if (typeof document !== 'undefined') {
+      document.addEventListener(
+        'visibilitychange',
+        () => {
+          if (document.hidden) {
+            this.resetInputState();
+            this.releaseLocks();
+          } else {
+            void this.syncPlatformLocks();
+          }
+        },
+        opts
+      );
+
+      document.addEventListener(
+        'fullscreenchange',
+        () => {
+          this._invalidateCanvasRect();
+          this.keysDown.clear();
+          this._ctrlShortcutSawPan = false;
+          if (this._isFullscreenActive() && this.nativeRtsControls && !this._isBlocked() && !document.hidden) {
+            void this.acquireKeyboardLock();
+            if (this.edgeScrollEnabled && !this.isPointerLocked()) {
+              void this.requestConfinedPointer();
+            }
+            this._syncVirtualCursorState();
+          } else {
+            this.releaseLocks();
+          }
+          this.onLockChange?.();
+        },
+        opts
+      );
+
+      document.addEventListener(
+        'pointerlockchange',
+        () => {
+          this._invalidateCanvasRect();
+          this.keysDown.clear();
+          this._ctrlShortcutSawPan = false;
+          this._lastUnlockedClientX = Number.NaN;
+          this._lastUnlockedClientY = Number.NaN;
+          if (document.pointerLockElement === this.canvas) {
+            if (!this.nativeRtsControls || !this.edgeScrollEnabled || this._isBlocked() || document.hidden) {
+              this.releasePointerLock();
+              return;
+            }
+            const lockRect = this._getCanvasRect();
+            const w = lockRect.width || 1;
+            const h = lockRect.height || 1;
+            this._pointerLocked = true;
+            this.pointerInside = true;
+            if (!Number.isFinite(this.pointerClientX) || this.pointerClientX <= 0) {
+              this.pointerClientX = w * 0.5;
+            } else {
+              this.pointerClientX = clamp(this.pointerClientX, 0, Math.max(0, w - 1));
+            }
+            if (!Number.isFinite(this.pointerClientY) || this.pointerClientY <= 0) {
+              this.pointerClientY = h * 0.5;
+            } else {
+              this.pointerClientY = clamp(this.pointerClientY, 0, Math.max(0, h - 1));
+            }
+            this._syncVirtualCursorState();
+          } else {
+            this._pointerLocked = false;
+            this._lockedMinimapDragging = false;
+            this._lockedMinimapEl = null;
+            this._clearLockedHudHover();
+            this._syncVirtualCursorState();
+          }
+        },
+        opts
+      );
+
+      document.addEventListener(
+        'pointerlockerror',
+        () => {
+          this._pointerLocked = false;
+          this._syncVirtualCursorState();
+        },
+        opts
+      );
+
+      document.addEventListener(
+        'focusin',
+        (e) => {
+          const target = e.target ?? document.activeElement;
+          if (isTextInputElement(target)) {
+            this.keysDown.clear();
+            this.releaseLocks();
+          }
+        },
+        opts
+      );
+
+      document.addEventListener(
+        'focusout',
+        (e) => {
+          const nextTarget = (e as FocusEvent).relatedTarget;
+          if (!isTextInputElement(nextTarget) && !this._isBlocked()) {
+            void this.syncPlatformLocks();
+          }
+        },
+        opts
+      );
+    }
+  }
+
+  private _bindKeyboard(
+    nonPassiveOpts: AddEventListenerOptions,
+    captureOpts: AddEventListenerOptions | true,
+    opts: AddEventListenerOptions | undefined
+  ): void {
     if (typeof window !== 'undefined') {
       // Ironclad guard against Chrome/macOS two-finger horizontal swipe Back/Forward navigation
       window.addEventListener(
@@ -2276,113 +2133,272 @@ export class InputController {
         opts
       );
     }
+  }
 
-    if (typeof document !== 'undefined') {
-      document.addEventListener(
-        'visibilitychange',
-        () => {
-          if (document.hidden) {
-            this.resetInputState();
-            this.releaseLocks();
-          } else {
-            void this.syncPlatformLocks();
+  private _bindPointerMove(opts: AddEventListenerOptions | undefined): void {
+    this.canvas.addEventListener(
+      'pointermove',
+      (e) => {
+        if (this._isBlocked()) {
+          this.pointerInside = false;
+          this.releaseLocks();
+          return;
+        }
+
+        if (this._midDragging) {
+          const locked = this.isPointerLocked();
+          if (!locked) {
+            this._sampleUnlockedMovementScale(e);
+            this._updatePointerPos(e);
           }
-        },
-        opts
-      );
+          const scale = locked ? this._getLockedMovementScale(e) : 1.0;
+          const rawDx = Number.isFinite(e.movementX) && locked ? e.movementX * scale : e.clientX - this._midLastX;
+          const rawDy = Number.isFinite(e.movementY) && locked ? e.movementY * scale : e.clientY - this._midLastY;
+          const dx = locked && e.isTrusted && Math.abs(rawDx) > 500 ? 0 : rawDx;
+          const dy = locked && e.isTrusted && Math.abs(rawDy) > 500 ? 0 : rawDy;
+          this._midLastX = e.clientX;
+          this._midLastY = e.clientY;
+          this._panByScreenDelta(dx, dy);
+          return;
+        }
 
-      document.addEventListener(
-        'fullscreenchange',
-        () => {
-          this._invalidateCanvasRect();
-          this.keysDown.clear();
-          this._ctrlShortcutSawPan = false;
-          if (this._isFullscreenActive() && this.nativeRtsControls && !this._isBlocked() && !document.hidden) {
-            void this.acquireKeyboardLock();
-            if (this.edgeScrollEnabled && !this.isPointerLocked()) {
-              void this.requestConfinedPointer();
-            }
-            this._syncVirtualCursorState();
+        const locked = this.isPointerLocked();
+        if (!locked) {
+          this._sampleUnlockedMovementScale(e);
+          this._pointerOverHud = false;
+        }
+        this._updatePointerPos(e);
+        this.pointerInside = true;
+        if (locked) {
+          if (!this.edgeScrollEnabled) {
+            this.releasePointerLock();
           } else {
-            this.releaseLocks();
-          }
-          this.onLockChange?.();
-        },
-        opts
-      );
-
-      document.addEventListener(
-        'pointerlockchange',
-        () => {
-          this._invalidateCanvasRect();
-          this.keysDown.clear();
-          this._ctrlShortcutSawPan = false;
-          this._lastUnlockedClientX = Number.NaN;
-          this._lastUnlockedClientY = Number.NaN;
-          if (document.pointerLockElement === this.canvas) {
-            if (!this.nativeRtsControls || !this.edgeScrollEnabled || this._isBlocked() || document.hidden) {
-              this.releasePointerLock();
+            this._syncVirtualCursorState(false);
+            const rect = this._getCanvasRect();
+            const vx = rect.left + this.pointerClientX;
+            const vy = rect.top + this.pointerClientY;
+            if (this._lockedMinimapDragging && this._lockedMinimapEl) {
+              if (typeof PointerEvent === 'function' && typeof this._lockedMinimapEl.dispatchEvent === 'function') {
+                this._lockedMinimapEl.dispatchEvent(
+                  new PointerEvent('pointermove', {
+                    bubbles: true,
+                    cancelable: true,
+                    buttons: 1,
+                    clientX: vx,
+                    clientY: vy,
+                    pointerType: 'mouse',
+                  })
+                );
+              }
               return;
             }
-            const lockRect = this._getCanvasRect();
-            const w = lockRect.width || 1;
-            const h = lockRect.height || 1;
-            this._pointerLocked = true;
-            this.pointerInside = true;
-            if (!Number.isFinite(this.pointerClientX) || this.pointerClientX <= 0) {
-              this.pointerClientX = w * 0.5;
-            } else {
-              this.pointerClientX = clamp(this.pointerClientX, 0, Math.max(0, w - 1));
+            if (!this._leftDown && !this._wallPainting) {
+              const nowLockedMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+              if (!e.isTrusted || !this._lastLockedHudCheckAt || nowLockedMs - this._lastLockedHudCheckAt >= 16) {
+                this._lockedHoverDirty = false;
+                const overHud = this._syncLockedHudHover(vx, vy);
+                this._pointerOverHud = overHud;
+                this._lastLockedHudResult = overHud;
+                this._lastLockedHudCheckAt = nowLockedMs;
+              } else {
+                this._lockedHoverDirty = true;
+              }
+              if (this._pointerOverHud) {
+                this.uiState.hoveredMapObject = null;
+                if (this.uiState.hoverPropId != null) {
+                  this._clearPropHover();
+                }
+                return;
+              }
             }
-            if (!Number.isFinite(this.pointerClientY) || this.pointerClientY <= 0) {
-              this.pointerClientY = h * 0.5;
-            } else {
-              this.pointerClientY = clamp(this.pointerClientY, 0, Math.max(0, h - 1));
-            }
-            this._syncVirtualCursorState();
+          }
+        } else if (this._isFullscreenRtsCursorActive()) {
+          this._syncVirtualCursorState(false);
+        }
+
+        if (this._leftDown && !this.uiState.placement.active && this.uiState.mode === 'normal') {
+          this._pinBoxToGround();
+          const dist = Math.hypot(this.pointerClientX - this._leftStartX, this.pointerClientY - this._leftStartY);
+          if (dist > 10) {
+            this.uiState.marquee.active = true;
+            this.uiState.marquee.x1 = this.pointerClientX;
+            this.uiState.marquee.y1 = this.pointerClientY;
+          }
+        }
+
+        const nowHoverMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        if (this.uiState.placement.active) {
+          if (!e.isTrusted || !this._lastPointerWorkAt || nowHoverMs - this._lastPointerWorkAt >= 16) {
+            this._lastPointerWorkAt = nowHoverMs;
+            this._moveHoverDirty = false;
+            this._updatePlacementPreview();
           } else {
-            this._pointerLocked = false;
-            this._lockedMinimapDragging = false;
-            this._lockedMinimapEl = null;
-            this._clearLockedHudHover();
-            this._syncVirtualCursorState();
+            this._moveHoverDirty = true;
           }
-        },
-        opts
-      );
-
-      document.addEventListener(
-        'pointerlockerror',
-        () => {
-          this._pointerLocked = false;
-          this._syncVirtualCursorState();
-        },
-        opts
-      );
-
-      document.addEventListener(
-        'focusin',
-        (e) => {
-          const target = e.target ?? document.activeElement;
-          if (isTextInputElement(target)) {
-            this.keysDown.clear();
-            this.releaseLocks();
+          if (this._wallPainting) {
+            this._updateWallDragLine();
           }
-        },
-        opts
-      );
-
-      document.addEventListener(
-        'focusout',
-        (e) => {
-          const nextTarget = (e as FocusEvent).relatedTarget;
-          if (!isTextInputElement(nextTarget) && !this._isBlocked()) {
-            void this.syncPlatformLocks();
+          this.uiState.hoveredMapObject = null;
+        } else if (this.uiState.mode === 'attackMove') {
+          if (!e.isTrusted || !this._lastPointerWorkAt || nowHoverMs - this._lastPointerWorkAt >= 16) {
+            this._lastPointerWorkAt = nowHoverMs;
+            this._moveHoverDirty = false;
+            this._updateAttackMoveHover();
+          } else {
+            this._moveHoverDirty = true;
           }
-        },
-        opts
-      );
-    }
+          this.uiState.hoveredMapObject = null;
+        } else {
+          if (this.uiState.hoverPropId != null) {
+            this._clearPropHover();
+          }
+          this._mapHoverActive = true;
+          this._mapHoverQueued = true;
+          this._refreshMapHover(nowHoverMs);
+        }
+      },
+      opts
+    );
+  }
+
+  private _bindPointerStart(opts: AddEventListenerOptions | undefined): void {
+    this.canvas.addEventListener(
+      'pointerdown',
+      (e) => {
+        if ((e.metaKey || e.altKey || e.ctrlKey) && this.keysDown.size > 0) {
+          this._clearHeldPanKeys();
+        }
+        if (this._isBlocked()) {
+          this.releaseLocks();
+          return;
+        }
+        if (typeof document !== 'undefined' && document.activeElement && document.activeElement.tagName === 'BUTTON') {
+          (document.activeElement as HTMLElement).blur?.();
+        }
+        this.audio?.unlock?.();
+        this.pointerInside = true;
+        this._updatePointerPos(e, true);
+
+        if (this.nativeRtsControls && this._isFullscreenActive()) {
+          if (!this._keyboardLocked) {
+            void this.acquireKeyboardLock();
+          }
+          if (this.edgeScrollEnabled && !this.isPointerLocked()) {
+            void this.requestConfinedPointer();
+          }
+        }
+
+        // Route pointer-locked virtual cursor clicks cleanly onto HUD & minimap without dropping pointer lock
+        if (this.isPointerLocked() && !this._midDragging && !this._leftDown && !this._wallPainting) {
+          const { el: domTarget, vx, vy } = this._getHudElementAtVirtualCursor();
+          if (domTarget) {
+            if (isTextInputElement(domTarget) || domTarget.tagName === 'SELECT') {
+              this.releaseLocks();
+              domTarget.focus?.();
+              return;
+            }
+            const minimapCanvas =
+              domTarget.id === 'minimap-canvas'
+                ? domTarget
+                : (domTarget.closest?.('#minimap-canvas') as HTMLElement | null);
+            if (minimapCanvas && (e.button === 0 || e.button === 2)) {
+              if (e.button === 0) {
+                this._lockedMinimapDragging = true;
+                this._lockedMinimapEl = minimapCanvas;
+              }
+              if (typeof PointerEvent === 'function' && typeof minimapCanvas.dispatchEvent === 'function') {
+                minimapCanvas.dispatchEvent(
+                  new PointerEvent('pointerdown', {
+                    bubbles: true,
+                    cancelable: true,
+                    button: e.button,
+                    buttons: e.button === 0 ? 1 : 2,
+                    clientX: vx,
+                    clientY: vy,
+                    shiftKey: e.shiftKey,
+                    ctrlKey: e.ctrlKey,
+                    altKey: e.altKey,
+                    pointerId: e.pointerId,
+                    pointerType: 'mouse',
+                  })
+                );
+              }
+              return;
+            }
+            if (e.button === 2) {
+              const ctxTarget =
+                (domTarget.closest?.(
+                  'button, [role="button"], .build-card, .hudv2-build-card'
+                ) as HTMLElement | null) || domTarget;
+              if (typeof MouseEvent === 'function' && typeof ctxTarget.dispatchEvent === 'function') {
+                ctxTarget.dispatchEvent(
+                  new MouseEvent('contextmenu', {
+                    bubbles: true,
+                    cancelable: true,
+                    button: 2,
+                    clientX: vx,
+                    clientY: vy,
+                    shiftKey: e.shiftKey,
+                  })
+                );
+              }
+              return;
+            }
+            if (e.button === 0) {
+              const interactive = domTarget.closest?.(LOCKED_CLICK_FORWARD_SELECTOR) as HTMLElement | null;
+              if (interactive) {
+                if (interactive.tagName === 'INPUT' && (interactive as HTMLInputElement).type === 'range') {
+                  // A synthetic click does not move a slider: set it from the virtual cursor instead.
+                  setRangeFromClientX(interactive as HTMLInputElement, vx);
+                  return;
+                }
+                if (isTextInputElement(interactive) || interactive.tagName === 'SELECT') {
+                  this.releaseLocks();
+                  interactive.focus?.();
+                  return;
+                }
+                if (interactive.tagName === 'INPUT' || interactive.tagName === 'LABEL') {
+                  interactive.click?.();
+                } else if (typeof MouseEvent === 'function' && typeof interactive.dispatchEvent === 'function') {
+                  interactive.dispatchEvent(
+                    new MouseEvent('click', {
+                      bubbles: true,
+                      cancelable: true,
+                      button: 0,
+                      clientX: vx,
+                      clientY: vy,
+                      shiftKey: e.shiftKey,
+                      ctrlKey: e.ctrlKey,
+                      altKey: e.altKey,
+                    })
+                  );
+                } else {
+                  interactive.click?.();
+                }
+              }
+            }
+            return;
+          }
+        }
+
+        if (e.button === 1 || (e.button === 0 && e.altKey)) {
+          this._midDragging = true;
+          this._midLastX = e.clientX;
+          this._midLastY = e.clientY;
+          this.canvas.setPointerCapture?.(e.pointerId);
+          return;
+        }
+
+        if (e.button === 0 && e.ctrlKey && !e.altKey && !e.metaKey) {
+          this._handleRightClick({ shiftKey: e.shiftKey, ctrlKey: false });
+        } else if (e.button === 0) {
+          this._handleLeftDown(e);
+        } else if (e.button === 2) {
+          this._handleRightClick(e);
+        }
+      },
+      opts
+    );
   }
 
   _sampleUnlockedMovementScale(e: {
@@ -3475,135 +3491,7 @@ export class InputController {
       ? null
       : this._pickBuildingAtScreen(sim, this.pointerClientX, this.pointerClientY, (b) => isEnemy(b.team));
     const enemy = enemyUnit || enemyBuilding;
-
-    if (enemy) {
-      if (enemyBuilding?._isFogGhost) {
-        const gx = enemyBuilding.x ?? enemyBuilding.wx ?? 0;
-        const gz = enemyBuilding.z ?? enemyBuilding.wz ?? 0;
-        const combatIds = selectedUnits
-          .filter((u) => {
-            const weapon = u.weapon ?? UNITS[u.type]?.weapon;
-            return weapon && canAttackLayer(weapon, false);
-          })
-          .map((u) => u.id);
-        if (combatIds.length > 0) {
-          if (!this._dispatch('move', { unitIds: combatIds, wx: gx, wz: gz, attackMove: true, queue })) {
-            sim.issueMove?.(combatIds, gx, gz, { attackMove: true, queue });
-          }
-        }
-        if (engIds.length > 0) {
-          const engMoveIds = engIds.filter((id) => !combatIds.includes(id));
-          if (engMoveIds.length > 0) {
-            if (!this._dispatch('move', { unitIds: engMoveIds, wx: gx, wz: gz, attackMove: false, queue })) {
-              sim.issueMove?.(engMoveIds, gx, gz, { attackMove: false, queue });
-            }
-          }
-        }
-        if (combatIds.length === 0 && engIds.length === 0) {
-          this._playAudioOrClick('playError');
-          return;
-        }
-        this._pushMarker(gx, gz, 'attack');
-        this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
-        return;
-      }
-      if (enemyBuilding && engIds.length > 0) {
-        if (
-          !this._dispatch('attackTarget', {
-            unitIds: engIds,
-            targetId: enemyBuilding.id,
-            engineerAction: 'capture',
-            queue,
-          })
-        ) {
-          if (typeof sim.issueEngineerAction === 'function') {
-            sim.issueEngineerAction(engIds, enemyBuilding.id, { queue });
-          } else {
-            sim.issueMove?.(engIds, enemyBuilding.x, enemyBuilding.z, {
-              targetId: enemyBuilding.id,
-              engineerAction: 'capture',
-              queue,
-            });
-          }
-        }
-      }
-      const combatIds = selectedUnits
-        .filter((u) => {
-          const weapon = u.weapon ?? UNITS[u.type]?.weapon;
-          return weapon && canAttackLayer(weapon, enemyUnit?.flying);
-        })
-        .map((u) => u.id);
-      if (combatIds.length > 0) {
-        if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: enemy.id, queue })) {
-          sim.issueAttack?.(combatIds, enemy.id, { queue });
-        }
-      } else if (!enemyBuilding || engIds.length === 0) {
-        this._playAudioOrClick('playError');
-        return;
-      }
-      this._pushMarker(enemy.x, enemy.z, 'attack');
-      this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
-      return;
-    }
-
-    // Right-clicking an own carrier transfers control to it as the squad boards.
-    if (selectedUnits.some((u) => u.category === 'droid')) {
-      const ship = this._pickUnitAtScreen(
-        sim,
-        this.pointerClientX,
-        this.pointerClientY,
-        (u) => u.team === playerTeam && u.type === 'dropship'
-      );
-      if (ship) {
-        const unitIds = selectedUnits.filter((u) => canBoardDropship(u, ship)).map((u) => u.id);
-        const order = { unitIds, dropshipId: ship.id };
-        if (
-          !unitIds.length ||
-          !(this._dispatch('loadDropship', order) || sim.executeNetCommand?.(playerTeam, 'loadDropship', order))
-        ) {
-          this._playAudioOrClick('playError');
-          return;
-        }
-        this.uiState.selectedIds = [ship.id];
-        this._pushMarker(ship.x, ship.z, 'rally');
-        this._playAudioOrClick('playOrder', 'move', this._getLocalFaction(sim));
-        return;
-      }
-    }
-
-    // 1b. Check friendly damaged building if Sapper Droid (engineer) is selected -> Engineer Repair
-    if (engIds.length > 0) {
-      const damagedAllyB = this._pickBuildingAtScreen(
-        sim,
-        this.pointerClientX,
-        this.pointerClientY,
-        (b) =>
-          b.team === playerTeam && b.hp < (b.maxHp || (BUILDINGS as Record<string, BuildingDef>)[b.type]?.hp || b.hp)
-      );
-      if (damagedAllyB) {
-        if (
-          !this._dispatch('attackTarget', {
-            unitIds: engIds,
-            targetId: damagedAllyB.id,
-            engineerAction: 'repair',
-            queue,
-          })
-        ) {
-          if (typeof sim.issueEngineerAction === 'function') {
-            sim.issueEngineerAction(engIds, damagedAllyB.id, { queue });
-          } else {
-            sim.issueMove?.(engIds, damagedAllyB.x, damagedAllyB.z, {
-              targetId: damagedAllyB.id,
-              engineerAction: 'repair',
-              queue,
-            });
-          }
-        }
-        this._pushMarker(damagedAllyB.x ?? 0, damagedAllyB.z ?? 0, 'harvest');
-        this._playAudioOrClick('playOrder', 'move', this._getLocalFaction(sim));
-        return;
-      }
-    }
+    if (this._orderTarget(enemy, enemyBuilding, selectedUnits, queue, sim, engIds, enemyUnit, playerTeam)) return;
 
     // 2. Check friendly Refinery if Harvester is selected -> Return Cargo
     const harvIds = selectedUnits.filter((u) => u.type === 'harvester').map((u) => u.id);
@@ -3690,7 +3578,20 @@ export class InputController {
 
     const world = this.screenToWorld(this.pointerClientX, this.pointerClientY);
     if (!world) return;
+    this._orderGround(sim, world, selectedUnits, playerTeam, isEnemy, queue, engIds, harvIds, e);
+  }
 
+  private _orderGround(
+    sim: InputSimLike,
+    world: { wx: number; wy: number; wz: number },
+    selectedUnits: InputUnitLike[],
+    playerTeam: number,
+    isEnemy: (t: number) => boolean,
+    queue: boolean,
+    engIds: number[],
+    harvIds: number[],
+    e: { shiftKey?: boolean; ctrlKey?: boolean }
+  ): void {
     // 2b. Wave 1 expansion right-click interactions: Singularity Core, Garrisons, Destroyed Bridges, Landmarks, Vault Guards
     if (sim.relics?.relics) {
       const groundRelic = sim.relics.relics.find(
@@ -3895,6 +3796,147 @@ export class InputController {
     }
     this._pushMarker(world.wx, world.wz, attackMove ? 'attack' : queue ? 'patrol' : 'move');
     this._playAudioOrClick('playOrder', attackMove ? 'attack' : 'move', this._getLocalFaction(sim));
+  }
+
+  private _orderTarget(
+    enemy: InputUnitLike | InputBuildingLike | SimRepairDrone | null,
+    enemyBuilding: InputBuildingLike | null,
+    selectedUnits: InputUnitLike[],
+    queue: boolean,
+    sim: InputSimLike,
+    engIds: number[],
+    enemyUnit: InputUnitLike | SimRepairDrone | null,
+    playerTeam: number
+  ): boolean {
+    if (enemy) {
+      if (enemyBuilding?._isFogGhost) {
+        const gx = enemyBuilding.x ?? enemyBuilding.wx ?? 0;
+        const gz = enemyBuilding.z ?? enemyBuilding.wz ?? 0;
+        const combatIds = selectedUnits
+          .filter((u) => {
+            const weapon = u.weapon ?? UNITS[u.type]?.weapon;
+            return weapon && canAttackLayer(weapon, false);
+          })
+          .map((u) => u.id);
+        if (combatIds.length > 0) {
+          if (!this._dispatch('move', { unitIds: combatIds, wx: gx, wz: gz, attackMove: true, queue })) {
+            sim.issueMove?.(combatIds, gx, gz, { attackMove: true, queue });
+          }
+        }
+        if (engIds.length > 0) {
+          const engMoveIds = engIds.filter((id) => !combatIds.includes(id));
+          if (engMoveIds.length > 0) {
+            if (!this._dispatch('move', { unitIds: engMoveIds, wx: gx, wz: gz, attackMove: false, queue })) {
+              sim.issueMove?.(engMoveIds, gx, gz, { attackMove: false, queue });
+            }
+          }
+        }
+        if (combatIds.length === 0 && engIds.length === 0) {
+          this._playAudioOrClick('playError');
+          return true;
+        }
+        this._pushMarker(gx, gz, 'attack');
+        this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
+        return true;
+      }
+      if (enemyBuilding && engIds.length > 0) {
+        if (
+          !this._dispatch('attackTarget', {
+            unitIds: engIds,
+            targetId: enemyBuilding.id,
+            engineerAction: 'capture',
+            queue,
+          })
+        ) {
+          if (typeof sim.issueEngineerAction === 'function') {
+            sim.issueEngineerAction(engIds, enemyBuilding.id, { queue });
+          } else {
+            sim.issueMove?.(engIds, enemyBuilding.x, enemyBuilding.z, {
+              targetId: enemyBuilding.id,
+              engineerAction: 'capture',
+              queue,
+            });
+          }
+        }
+      }
+      const combatIds = selectedUnits
+        .filter((u) => {
+          const weapon = u.weapon ?? UNITS[u.type]?.weapon;
+          return weapon && canAttackLayer(weapon, enemyUnit?.flying);
+        })
+        .map((u) => u.id);
+      if (combatIds.length > 0) {
+        if (!this._dispatch('attackTarget', { unitIds: combatIds, targetId: enemy.id, queue })) {
+          sim.issueAttack?.(combatIds, enemy.id, { queue });
+        }
+      } else if (!enemyBuilding || engIds.length === 0) {
+        this._playAudioOrClick('playError');
+        return true;
+      }
+      this._pushMarker(enemy.x, enemy.z, 'attack');
+      this._playAudioOrClick('playOrder', 'attack', this._getLocalFaction(sim));
+      return true;
+    }
+
+    // Right-clicking an own carrier transfers control to it as the squad boards.
+    if (selectedUnits.some((u) => u.category === 'droid')) {
+      const ship = this._pickUnitAtScreen(
+        sim,
+        this.pointerClientX,
+        this.pointerClientY,
+        (u) => u.team === playerTeam && u.type === 'dropship'
+      );
+      if (ship) {
+        const unitIds = selectedUnits.filter((u) => canBoardDropship(u, ship)).map((u) => u.id);
+        const order = { unitIds, dropshipId: ship.id };
+        if (
+          !unitIds.length ||
+          !(this._dispatch('loadDropship', order) || sim.executeNetCommand?.(playerTeam, 'loadDropship', order))
+        ) {
+          this._playAudioOrClick('playError');
+          return true;
+        }
+        this.uiState.selectedIds = [ship.id];
+        this._pushMarker(ship.x, ship.z, 'rally');
+        this._playAudioOrClick('playOrder', 'move', this._getLocalFaction(sim));
+        return true;
+      }
+    }
+
+    // 1b. Check friendly damaged building if Sapper Droid (engineer) is selected -> Engineer Repair
+    if (engIds.length > 0) {
+      const damagedAllyB = this._pickBuildingAtScreen(
+        sim,
+        this.pointerClientX,
+        this.pointerClientY,
+        (b) =>
+          b.team === playerTeam && b.hp < (b.maxHp || (BUILDINGS as Record<string, BuildingDef>)[b.type]?.hp || b.hp)
+      );
+      if (damagedAllyB) {
+        if (
+          !this._dispatch('attackTarget', {
+            unitIds: engIds,
+            targetId: damagedAllyB.id,
+            engineerAction: 'repair',
+            queue,
+          })
+        ) {
+          if (typeof sim.issueEngineerAction === 'function') {
+            sim.issueEngineerAction(engIds, damagedAllyB.id, { queue });
+          } else {
+            sim.issueMove?.(engIds, damagedAllyB.x, damagedAllyB.z, {
+              targetId: damagedAllyB.id,
+              engineerAction: 'repair',
+              queue,
+            });
+          }
+        }
+        this._pushMarker(damagedAllyB.x ?? 0, damagedAllyB.z ?? 0, 'harvest');
+        this._playAudioOrClick('playOrder', 'move', this._getLocalFaction(sim));
+        return true;
+      }
+    }
+    return false;
   }
 
   _findScrapFieldNearWorld(sim: InputSimLike, wx: number, wz: number, team: number) {

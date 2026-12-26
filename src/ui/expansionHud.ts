@@ -1753,61 +1753,7 @@ export class ExpansionHud extends CachedDomController {
         );
       }
     }
-
-    // Live active bonus icon chips inside #relic-vault-strip when coreCount >= 1 (full text on hover)
-    const activeEffectItems = this._resolveVaultActiveEffectItems(bonuses, localFaction, effectiveOwned);
-    if (this.vaultActiveSummaryEl) {
-      const showSummary = effectiveOwned >= 1 && activeEffectItems.length > 0;
-      this._setHidden('vaultSummaryHidden', this.vaultActiveSummaryEl, !showSummary);
-      if (showSummary) {
-        const effKey = activeEffectItems.map((e) => e.label).join('|');
-        if (this._domCache.vaultSummaryKey !== effKey) {
-          this._domCache.vaultSummaryKey = effKey;
-          for (const cleanup of this._vaultSummaryTooltipCleanups) cleanup();
-          this._vaultSummaryTooltipCleanups = [];
-          this.vaultActiveSummaryEl.replaceChildren();
-          const tooltipPopover = typeof document !== 'undefined' ? document.getElementById('build-info-card') : null;
-          const activeBonusDesc = t('uiHud.vault.activeBonusTooltip', undefined, 'Core Vault active bonus');
-          for (let i = 0; i < activeEffectItems.length; i++) {
-            const { label, icon } = activeEffectItems[i];
-            const chip = document.createElement('button');
-            chip.type = 'button';
-            chip.className = 'relic-active-chip';
-            chip.dataset.label = label;
-            chip.dataset.tooltip = label;
-            chip.setAttribute('aria-label', label);
-            if (icon) {
-              chip.innerHTML = getBonusIconSvg(label, undefined, 'buff', icon);
-            } else {
-              chip.innerHTML = getBonusIconSvg(label, undefined, 'buff');
-            }
-            if (tooltipPopover) {
-              const cleanup = attachFallbackTooltip(
-                chip,
-                tooltipPopover,
-                (_trigger, popover) => {
-                  presentInfoCard(popover, 'simple');
-                  popover.dataset.tone = 'warn';
-                  popover.replaceChildren();
-                  const hdr = document.createElement('div');
-                  hdr.className = 'hud-tip-title';
-                  hdr.textContent = label;
-                  const body = document.createElement('div');
-                  body.className = 'hud-tip-body';
-                  body.textContent = activeBonusDesc;
-                  popover.append(hdr, body);
-                },
-                { placement: 'top', gap: 8 }
-              );
-              this._vaultSummaryTooltipCleanups.push(cleanup);
-            } else {
-              chip.title = label;
-            }
-            this.vaultActiveSummaryEl.appendChild(chip);
-          }
-        }
-      }
-    }
+    this._renderVaultSummary(bonuses, localFaction, effectiveOwned);
 
     // Prepare Core Vault Breakdown Popover data
     const bldgCounts = new Map();
@@ -1903,6 +1849,63 @@ export class ExpansionHud extends CachedDomController {
           this.skyDropTimerEl,
           isTargetMode ? targetLbl : isReady ? readyLbl : `${Math.ceil(skyDropCd)}s`
         );
+      }
+    }
+  }
+
+  private _renderVaultSummary(bonuses: any, localFaction: any, effectiveOwned: any): void {
+    // Live active bonus icon chips inside #relic-vault-strip when coreCount >= 1 (full text on hover)
+    const activeEffectItems = this._resolveVaultActiveEffectItems(bonuses, localFaction, effectiveOwned);
+    if (this.vaultActiveSummaryEl) {
+      const showSummary = effectiveOwned >= 1 && activeEffectItems.length > 0;
+      this._setHidden('vaultSummaryHidden', this.vaultActiveSummaryEl, !showSummary);
+      if (showSummary) {
+        const effKey = activeEffectItems.map((e) => e.label).join('|');
+        if (this._domCache.vaultSummaryKey !== effKey) {
+          this._domCache.vaultSummaryKey = effKey;
+          for (const cleanup of this._vaultSummaryTooltipCleanups) cleanup();
+          this._vaultSummaryTooltipCleanups = [];
+          this.vaultActiveSummaryEl.replaceChildren();
+          const tooltipPopover = typeof document !== 'undefined' ? document.getElementById('build-info-card') : null;
+          const activeBonusDesc = t('uiHud.vault.activeBonusTooltip', undefined, 'Core Vault active bonus');
+          for (let i = 0; i < activeEffectItems.length; i++) {
+            const { label, icon } = activeEffectItems[i];
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'relic-active-chip';
+            chip.dataset.label = label;
+            chip.dataset.tooltip = label;
+            chip.setAttribute('aria-label', label);
+            if (icon) {
+              chip.innerHTML = getBonusIconSvg(label, undefined, 'buff', icon);
+            } else {
+              chip.innerHTML = getBonusIconSvg(label, undefined, 'buff');
+            }
+            if (tooltipPopover) {
+              const cleanup = attachFallbackTooltip(
+                chip,
+                tooltipPopover,
+                (_trigger, popover) => {
+                  presentInfoCard(popover, 'simple');
+                  popover.dataset.tone = 'warn';
+                  popover.replaceChildren();
+                  const hdr = document.createElement('div');
+                  hdr.className = 'hud-tip-title';
+                  hdr.textContent = label;
+                  const body = document.createElement('div');
+                  body.className = 'hud-tip-body';
+                  body.textContent = activeBonusDesc;
+                  popover.append(hdr, body);
+                },
+                { placement: 'top', gap: 8 }
+              );
+              this._vaultSummaryTooltipCleanups.push(cleanup);
+            } else {
+              chip.title = label;
+            }
+            this.vaultActiveSummaryEl.appendChild(chip);
+          }
+        }
       }
     }
   }
