@@ -54,12 +54,12 @@ void main() {
     float thick = exp(-HAZE_FALL * clamp(p.y, -2.0, HAZE_TOP));
     whole += thick;
     vec2 at = clamp(p.xz * invMap, 0.002, 0.998);
-    float known = uIgnoreFog > 0.5 ? 1.0 : smoothstep(0.30, 0.72, texture(uFogTex, at).r);
+    float known = uIgnoreFog > 0.5 ? 1.0 : smoothstep(0.30, 0.72, textureLod(uFogTex, at, 0.0).r);
     if (known < 0.01) continue;
     vec3 drift = vec3(p.xz * 0.021 - vec2(0.012, 0.007) * uTime, p.y * 0.05 - uTime * 0.004);
-    vec4 cloud = texture(uSmokeNoise3D, drift);
+    vec4 cloud = textureLod(uSmokeNoise3D, drift, 0.0);
     float d = thick * known * mix(0.35, 1.65, smoothstep(0.25, 0.80, cloud.r * 0.7 + cloud.g * 0.3));
-    vec3 city = texture(uCityGlowTex, at).rgb;
+    vec3 city = textureLod(uCityGlowTex, at, 0.0).rgb;
     city = city / (vec3(1.0) + city * 0.7) * (uWeatherNight * exp(-max(p.y, 0.0) * 0.22) * 0.75);
     light += (sky + uSunColor * (beam * sunAt(p) * mix(0.22, 0.62, day)) + city) * d;
     mass += d;
