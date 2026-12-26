@@ -49,20 +49,20 @@
 }
 
 /* Clear top-right Diplomacy toggle (28px tall at top: 68px, right: 312px) in 3P-6P matches. */
-#app:has(> .hudv2-diplomacy-drawer:not([hidden])) #holo-comms-panel,
-#app:has(> .hudv2-diplomacy-drawer:not([hidden])) .holo-comms-panel {
+#app.diplomacy-visible #holo-comms-panel,
+#app.diplomacy-visible .holo-comms-panel {
   top: 104px;
 }
 
 /* Clear Doomsday countdown stack (296px wide at right: 312px) or Ascendance Victory banner (368px wide at right: 312px). */
-#app:has(> .doomsday-stack:not([hidden])) #holo-comms-panel,
-#app:has(> .doomsday-stack:not([hidden])) .holo-comms-panel {
+#app.doomsday-visible #holo-comms-panel,
+#app.doomsday-visible .holo-comms-panel {
   right: 620px;
   top: 68px;
 }
 
-#app:has(> #ascendance-banner:not([hidden])) #holo-comms-panel,
-#app:has(> #ascendance-banner:not([hidden])) .holo-comms-panel {
+#app.ascendance-visible #holo-comms-panel,
+#app.ascendance-visible .holo-comms-panel {
   right: 692px;
   top: 68px;
 }

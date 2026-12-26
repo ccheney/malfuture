@@ -1,3 +1,4 @@
+import { uiById } from './deferredDom.js';
 import { listenerOptions } from './lifetime.js';
 /**
  * Main Menu view (`src/ui/frontMenu.ts`).
@@ -387,8 +388,7 @@ export class FrontMenuController {
 
   constructor(callbacks: FrontMenuCallbacks) {
     this._cb = callbacks;
-    const byId = (id: string): HTMLElement | null =>
-      typeof document !== 'undefined' ? document.getElementById(id) : null;
+    const byId = (id: string): HTMLElement | null => (typeof document !== 'undefined' ? uiById(id) : null);
 
     this.root = byId('front-menu');
     this.continueBox = byId('front-continue');
@@ -519,7 +519,7 @@ export class FrontMenuController {
 
   private _detectLiveDomCampaignRuntime(): ContinueCampaignRuntimeLike | null {
     if (typeof document === 'undefined') return null;
-    const hudEl = document.getElementById('campaign-hud-root');
+    const hudEl = uiById('campaign-hud-root');
     if (!hudEl) return null;
     const domCommand = hudEl.getAttribute('data-command') || undefined;
     const domTitle = hudEl.querySelector?.('.chud-rail-title')?.textContent?.trim() || undefined;
@@ -777,7 +777,7 @@ export class FrontMenuController {
   private _ensureCampaignRow(): HTMLButtonElement | null {
     if (typeof document === 'undefined') return null;
     const existing =
-      (document.getElementById('btn-front-campaign') as HTMLButtonElement | null) ??
+      (uiById('btn-front-campaign') as HTMLButtonElement | null) ??
       this.root?.querySelector<HTMLButtonElement>('#btn-front-campaign') ??
       null;
     if (existing) return existing;
@@ -848,7 +848,7 @@ export class FrontMenuController {
   private _ensureCampaignBriefButton(): HTMLButtonElement | null {
     if (typeof document === 'undefined' || !this.briefPanel) return null;
     const existing =
-      (document.getElementById('btn-front-open-campaign') as HTMLButtonElement | null) ??
+      (uiById('btn-front-open-campaign') as HTMLButtonElement | null) ??
       this.briefPanel.querySelector<HTMLButtonElement>('#btn-front-open-campaign') ??
       null;
     if (existing) return existing;

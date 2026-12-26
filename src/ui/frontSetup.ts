@@ -1,3 +1,4 @@
+import { uiById } from './deferredDom.js';
 import { listenerOptions } from './lifetime.js';
 /**
  * Match Setup frame, mode tabs, mode header, and Rules column (`src/ui/frontSetup.ts`).
@@ -234,8 +235,7 @@ export class FrontSetupController {
 
   constructor(callbacks: FrontSetupCallbacks) {
     this._cb = callbacks;
-    const byId = (id: string): HTMLElement | null =>
-      typeof document !== 'undefined' ? document.getElementById(id) : null;
+    const byId = (id: string): HTMLElement | null => (typeof document !== 'undefined' ? uiById(id) : null);
 
     this.root = byId('match-setup');
     this.modeTablist = byId('lobby-gamemode-toggle');
@@ -394,12 +394,12 @@ export class FrontSetupController {
   syncRulesValues(mode: LobbyGameMode, ctx: LobbyBriefContext, startingCredits: number): void {
     if (typeof document === 'undefined') return;
     for (const field of MODE_SETTING_FIELDS[mode]) {
-      const valEl = document.getElementById(`${field}-val`);
+      const valEl = uiById(`${field}-val`);
       if (!valEl) continue;
       const val = getModeSettingValue(field, ctx);
       valEl.textContent = formatModeSettingChosenLabel(field, val);
     }
-    const creditsVal = document.getElementById('lobby-credits-val');
+    const creditsVal = uiById('lobby-credits-val');
     if (creditsVal) {
       creditsVal.textContent = formatCredits(Number(startingCredits || 1500));
     }

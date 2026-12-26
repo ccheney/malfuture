@@ -1,3 +1,4 @@
+import { uiById } from './deferredDom.js';
 import { listenerOptions } from './lifetime.js';
 /**
  * Front-end Multiplayer view controller (`src/ui/frontMultiplayer.ts`).
@@ -215,8 +216,7 @@ export class FrontMultiplayerController {
 
   constructor(callbacks: FrontMultiplayerCallbacks) {
     this._cb = callbacks;
-    const byId = (id: string): HTMLElement | null =>
-      typeof document !== 'undefined' ? document.getElementById(id) : null;
+    const byId = (id: string): HTMLElement | null => (typeof document !== 'undefined' ? uiById(id) : null);
 
     this.root = byId('front-multiplayer');
     this.btnBack = byId('btn-mp-back') as HTMLButtonElement | null;

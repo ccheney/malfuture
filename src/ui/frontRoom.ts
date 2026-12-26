@@ -1,3 +1,4 @@
+import { uiById } from './deferredDom.js';
 import { listenerOptions } from './lifetime.js';
 /**
  * Multiplayer Room Setup controller and formatting helpers (`src/ui/frontRoom.ts`).
@@ -339,8 +340,7 @@ export class FrontRoomController {
 
   constructor(callbacks: FrontRoomCallbacks) {
     this._cb = callbacks;
-    const byId = (id: string): HTMLElement | null =>
-      typeof document !== 'undefined' ? document.getElementById(id) : null;
+    const byId = (id: string): HTMLElement | null => (typeof document !== 'undefined' ? uiById(id) : null);
 
     this.matchSetup = byId('match-setup');
     this.mpBar = byId('mp-bar');

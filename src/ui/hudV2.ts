@@ -2748,6 +2748,7 @@ export class HudV2 extends CachedDomController {
     const others = teams.filter((t, idx) => t && t.isHuman && (t.id ?? idx) !== playerTeam);
     const hideDrawer = isObserver || !team?.isHuman || !isDiplomacyAvailable(sim) || others.length === 0;
     this._setHidden('diploDrawerHide', this.diplomacyEl, hideDrawer);
+    this.diplomacyEl?.parentElement?.classList?.toggle('diplomacy-visible', !hideDrawer);
     if (hideDrawer) return;
 
     const totalPlayers = others.length + 1;

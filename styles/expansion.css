@@ -674,15 +674,15 @@
   max-width: min(368px, calc(var(--ui-vw, 100vw) - 640px));
 }
 
-#app:has(> #ascendance-banner:not([hidden])) {
+#app.ascendance-visible {
   --below-ascendance: calc(80px + var(--ascendance-height, 142px));
 }
 
-#app:has(> .hudv2-diplomacy-drawer:not([hidden])):has(> #ascendance-banner:not([hidden])) {
+#app.diplomacy-visible.ascendance-visible {
   --below-ascendance: calc(116px + var(--ascendance-height, 142px));
 }
 
-#app:has(> .hudv2-diplomacy-drawer:not([hidden])) > #ascendance-banner {
+#app.diplomacy-visible > #ascendance-banner {
   top: 104px;
 }
 

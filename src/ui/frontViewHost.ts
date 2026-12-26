@@ -1,3 +1,4 @@
+import { uiById, mountView } from './deferredDom.js';
 /**
  * Front-end view host (`src/ui/frontViewHost.ts`).
  *
@@ -36,8 +37,7 @@ export class FrontViewHost {
 
   constructor(dialog: HTMLElement | null) {
     this.dialog = dialog;
-    const byId = (id: string): HTMLElement | null =>
-      typeof document !== 'undefined' ? document.getElementById(id) : null;
+    const byId = (id: string): HTMLElement | null => (typeof document !== 'undefined' ? uiById(id) : null);
 
     this.views = {
       menu: byId('front-menu'),
@@ -69,6 +69,7 @@ export class FrontViewHost {
 
   showView(view: FrontViewId = 'menu'): FrontViewId {
     const next = normalizeFrontView(view);
+    mountView(next);
     this._currentView = next;
 
     if (this.dialog?.dataset) {

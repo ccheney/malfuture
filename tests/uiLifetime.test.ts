@@ -88,3 +88,30 @@ test('the shared HUD card invalidates stale content when moving across presenter
   assert.equal(presentInfoCard(card, 'directive'), true);
   assert.equal(presentInfoCard(card, 'build'), true);
 });
+
+test('the active menu mounts fewer than half the authored nodes and translation targets before first use', async () => {
+  const { readFileSync } = await import('node:fs');
+  const html = readFileSync('index.html', 'utf8');
+  const active = html.replace(/<template data-ui-template="[^"]+">[\s\S]*?<\/template>/g, '<template></template>');
+  for (const pattern of [/<[a-z]/g, /data-i18n/g]) {
+    const count = (s: string) => s.match(pattern)?.length || 0;
+    assert.ok(count(active) * 2 < count(html));
+  }
+  assert.ok(active.includes('id="front-menu"'));
+  for (const id of [
+    'match-setup',
+    'front-maps',
+    'front-multiplayer',
+    'help-dialog',
+    'tech-dialog',
+    'settings-dialog',
+    'endgame-dialog',
+    'saves-dialog',
+    'gauntlet-objectives-pill',
+    'monolith-siege-pill',
+    'nomadic-caravan-pill',
+    'wave-tracker-pill',
+  ]) {
+    assert.ok(html.includes('id="' + id + '"') && !active.includes('id="' + id + '"'), id);
+  }
+});

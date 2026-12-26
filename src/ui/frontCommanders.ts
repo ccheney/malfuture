@@ -1,3 +1,4 @@
+import { uiById } from './deferredDom.js';
 import { listenerOptions } from './lifetime.js';
 /**
  * Commanders column controller and roster helpers (`src/ui/frontCommanders.ts`).
@@ -559,8 +560,7 @@ export class FrontCommandersController {
 
   constructor(callbacks: FrontCommandersCallbacks) {
     this._cb = callbacks;
-    const byId = (id: string): HTMLElement | null =>
-      typeof document !== 'undefined' ? document.getElementById(id) : null;
+    const byId = (id: string): HTMLElement | null => (typeof document !== 'undefined' ? uiById(id) : null);
 
     this.mapPlayerCountsEl = byId('lobby-map-player-counts');
     this.rosterCountEl = byId('lobby-roster-count');

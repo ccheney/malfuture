@@ -1,3 +1,4 @@
+import { uiById, uiQuery, uiQueryAll, mountView } from './deferredDom.js';
 import { disposeDom, listenerOptions, ownCleanup } from './lifetime.js';
 /**
  * Native <dialog> controller for the Custom Skirmish & Procedural Map Lobby,
@@ -2333,171 +2334,169 @@ export class DialogsController {
     this.onEndgameClose = onEndgameClose || (() => {});
 
     // Skirmish & Custom Match Lobby refs
-    this.skirmishDialog = document.getElementById('skirmish-dialog') as HTMLDialogElement | null;
-    this.lobbyStage = new LobbyStage(document.getElementById('lobby-stage'));
-    this.matchSetup = document.getElementById('match-setup');
-    this.skirmishForm = document.getElementById('skirmish-form') as HTMLFormElement | null;
-    this.btnSetupBack = document.getElementById('btn-setup-back') as HTMLButtonElement | null;
-    this.btnMapsBack = document.getElementById('btn-maps-back') as HTMLButtonElement | null;
-    this.btnResumeSkirmish = document.getElementById('btn-resume-skirmish') as HTMLButtonElement | null;
-    this.btnDeploySkirmish = document.getElementById('btn-deploy-skirmish') as HTMLButtonElement | null;
-    this.btnGuidedSkirmish = document.getElementById('btn-guided-skirmish') as HTMLButtonElement | null;
-    this.btnEndgameNewSeed = document.getElementById('btn-endgame-new-seed') as HTMLButtonElement | null;
-    this.btnEndgameSwapSides = document.getElementById('btn-endgame-swap-sides') as HTMLButtonElement | null;
-    this.btnEndgameContinueEndless = document.getElementById(
-      'btn-endgame-continue-endless'
-    ) as HTMLButtonElement | null;
-    this.btnEndgamePlayAgain = document.getElementById('btn-endgame-play-again') as HTMLButtonElement | null;
-    this.btnEndgameNextOperation = document.getElementById('btn-endgame-next-operation') as HTMLButtonElement | null;
-    this.lobbyHistoryBadge = document.getElementById('lobby-history-badge');
-    this.btnLobbySettings = document.getElementById('btn-lobby-settings') as HTMLButtonElement | null;
-    this.btnLobbySaves = document.getElementById('btn-lobby-saves') as HTMLButtonElement | null;
-    this.btnLobbyHelp = document.getElementById('btn-lobby-help') as HTMLButtonElement | null;
+    this.skirmishDialog = uiById('skirmish-dialog') as HTMLDialogElement | null;
+    this.lobbyStage = new LobbyStage(uiById('lobby-stage'));
+    this.matchSetup = uiById('match-setup');
+    this.skirmishForm = uiById('skirmish-form') as HTMLFormElement | null;
+    this.btnSetupBack = uiById('btn-setup-back') as HTMLButtonElement | null;
+    this.btnMapsBack = uiById('btn-maps-back') as HTMLButtonElement | null;
+    this.btnResumeSkirmish = uiById('btn-resume-skirmish') as HTMLButtonElement | null;
+    this.btnDeploySkirmish = uiById('btn-deploy-skirmish') as HTMLButtonElement | null;
+    this.btnGuidedSkirmish = uiById('btn-guided-skirmish') as HTMLButtonElement | null;
+    this.btnEndgameNewSeed = uiById('btn-endgame-new-seed') as HTMLButtonElement | null;
+    this.btnEndgameSwapSides = uiById('btn-endgame-swap-sides') as HTMLButtonElement | null;
+    this.btnEndgameContinueEndless = uiById('btn-endgame-continue-endless') as HTMLButtonElement | null;
+    this.btnEndgamePlayAgain = uiById('btn-endgame-play-again') as HTMLButtonElement | null;
+    this.btnEndgameNextOperation = uiById('btn-endgame-next-operation') as HTMLButtonElement | null;
+    this.lobbyHistoryBadge = uiById('lobby-history-badge');
+    this.btnLobbySettings = uiById('btn-lobby-settings') as HTMLButtonElement | null;
+    this.btnLobbySaves = uiById('btn-lobby-saves') as HTMLButtonElement | null;
+    this.btnLobbyHelp = uiById('btn-lobby-help') as HTMLButtonElement | null;
 
-    this.lobbySubtitle = document.getElementById('lobby-subtitle');
-    this.lobbyGamemodeToggle = document.getElementById('lobby-gamemode-toggle');
-    this.lobbyTheaterPanel = document.querySelector<HTMLElement>('.lobby-theater-panel');
-    this.lobbyOptionsPanel = document.querySelector<HTMLElement>('.lobby-options-panel');
-    this.lobbySiegePanel = document.getElementById('lobby-siege-panel');
-    this.siegeVariantGroup = document.getElementById('siege-variant-group');
-    this.siegeDifficultyGroup = document.getElementById('siege-difficulty-group');
-    this.siegeDefeatGroup = document.getElementById('siege-defeat-group');
-    this.lobbySiegeIncludeWrap = document.getElementById('lobby-siege-include-wrap');
-    this.lobbySiegeIncludeSkirmish = document.getElementById('lobby-siege-include-skirmish') as HTMLInputElement | null;
-    this.lobbyDoomsdayPanel = document.getElementById('lobby-doomsday-panel');
-    this.lobbyDoomsdayHint = document.getElementById('lobby-doomsday-hint');
-    this.doomsdayCapGroup = document.getElementById('doomsday-cap-group');
-    this.doomsdayPaceGroup = document.getElementById('doomsday-pace-group');
-    this.doomsdayWonderGroup = document.getElementById('doomsday-wonder-group');
-    this.lobbyNomadicPanel = document.getElementById('lobby-nomadic-panel');
-    this.lobbyNomadicHint = document.getElementById('lobby-nomadic-hint');
-    this.nomadicDepletionGroup = document.getElementById('nomadic-depletion-group');
-    this.nomadicSuddenDeathGroup = document.getElementById('nomadic-sudden-death-group');
-    this.nomadicCapGroup = document.getElementById('nomadic-cap-group');
-    this.lobbyMonolithPanel = document.getElementById('lobby-monolith-panel');
-    this.lobbyMonolithHint = document.getElementById('lobby-monolith-hint');
-    this.monolithRoleGroup = document.getElementById('monolith-role-group');
-    this.btnMonolithSwapSides = document.getElementById('btn-monolith-swap-sides') as HTMLButtonElement | null;
-    this.monolithDurationGroup = document.getElementById('monolith-duration-group');
-    this.monolithTierGroup = document.getElementById('monolith-tier-group');
-    this.lobbyGauntletPanel = document.getElementById('lobby-gauntlet-panel');
-    this.lobbyGauntletHint = document.getElementById('lobby-gauntlet-hint');
-    this.gauntletOperationGroup = document.getElementById('gauntlet-operation-group');
-    this.gauntletLoadoutGroup = document.getElementById('gauntlet-loadout-group');
-    this.gauntletDifficultyGroup = document.getElementById('gauntlet-difficulty-group');
-    this.gauntletCoopGroup = document.getElementById('gauntlet-coop-group');
-    this.lobbyModeBrief = document.getElementById('lobby-mode-brief');
-    this.lobbyModeTagline = document.getElementById('lobby-mode-tagline');
-    this.lobbyModeBriefWin = document.getElementById('lobby-mode-brief-win');
-    this.lobbyModeBriefLose = document.getElementById('lobby-mode-brief-lose');
+    this.lobbySubtitle = uiById('lobby-subtitle');
+    this.lobbyGamemodeToggle = uiById('lobby-gamemode-toggle');
+    this.lobbyTheaterPanel = uiQuery<HTMLElement>('.lobby-theater-panel');
+    this.lobbyOptionsPanel = uiQuery<HTMLElement>('.lobby-options-panel');
+    this.lobbySiegePanel = uiById('lobby-siege-panel');
+    this.siegeVariantGroup = uiById('siege-variant-group');
+    this.siegeDifficultyGroup = uiById('siege-difficulty-group');
+    this.siegeDefeatGroup = uiById('siege-defeat-group');
+    this.lobbySiegeIncludeWrap = uiById('lobby-siege-include-wrap');
+    this.lobbySiegeIncludeSkirmish = uiById('lobby-siege-include-skirmish') as HTMLInputElement | null;
+    this.lobbyDoomsdayPanel = uiById('lobby-doomsday-panel');
+    this.lobbyDoomsdayHint = uiById('lobby-doomsday-hint');
+    this.doomsdayCapGroup = uiById('doomsday-cap-group');
+    this.doomsdayPaceGroup = uiById('doomsday-pace-group');
+    this.doomsdayWonderGroup = uiById('doomsday-wonder-group');
+    this.lobbyNomadicPanel = uiById('lobby-nomadic-panel');
+    this.lobbyNomadicHint = uiById('lobby-nomadic-hint');
+    this.nomadicDepletionGroup = uiById('nomadic-depletion-group');
+    this.nomadicSuddenDeathGroup = uiById('nomadic-sudden-death-group');
+    this.nomadicCapGroup = uiById('nomadic-cap-group');
+    this.lobbyMonolithPanel = uiById('lobby-monolith-panel');
+    this.lobbyMonolithHint = uiById('lobby-monolith-hint');
+    this.monolithRoleGroup = uiById('monolith-role-group');
+    this.btnMonolithSwapSides = uiById('btn-monolith-swap-sides') as HTMLButtonElement | null;
+    this.monolithDurationGroup = uiById('monolith-duration-group');
+    this.monolithTierGroup = uiById('monolith-tier-group');
+    this.lobbyGauntletPanel = uiById('lobby-gauntlet-panel');
+    this.lobbyGauntletHint = uiById('lobby-gauntlet-hint');
+    this.gauntletOperationGroup = uiById('gauntlet-operation-group');
+    this.gauntletLoadoutGroup = uiById('gauntlet-loadout-group');
+    this.gauntletDifficultyGroup = uiById('gauntlet-difficulty-group');
+    this.gauntletCoopGroup = uiById('gauntlet-coop-group');
+    this.lobbyModeBrief = uiById('lobby-mode-brief');
+    this.lobbyModeTagline = uiById('lobby-mode-tagline');
+    this.lobbyModeBriefWin = uiById('lobby-mode-brief-win');
+    this.lobbyModeBriefLose = uiById('lobby-mode-brief-lose');
     this._modeSettingPreview = null;
-    this.tabMapSurvival = document.getElementById('tab-map-survival');
-    this.tabMapGauntlet = document.getElementById('tab-map-gauntlet');
+    this.tabMapSurvival = uiById('tab-map-survival');
+    this.tabMapGauntlet = uiById('tab-map-gauntlet');
 
-    this.autosaveBanner = document.getElementById('autosave-banner');
-    this.autosaveBannerText = document.getElementById('autosave-banner-text');
-    this.btnResumeAutosave = document.getElementById('btn-resume-autosave') as HTMLButtonElement | null;
-    this.btnDiscardAutosave = document.getElementById('btn-discard-autosave') as HTMLButtonElement | null;
+    this.autosaveBanner = uiById('autosave-banner');
+    this.autosaveBannerText = uiById('autosave-banner-text');
+    this.btnResumeAutosave = uiById('btn-resume-autosave') as HTMLButtonElement | null;
+    this.btnDiscardAutosave = uiById('btn-discard-autosave') as HTMLButtonElement | null;
 
     // Multiplayer (P2P) refs
-    this.mpBar = document.getElementById('mp-bar');
-    this.mpLiveBar = document.getElementById('mp-live-bar');
-    this.mpCallsignInput = document.getElementById('mp-callsign') as HTMLInputElement | null;
-    this.mpCallsignLiveInput = document.getElementById('mp-callsign-live') as HTMLInputElement | null;
-    this.mpRoomInput = document.getElementById('mp-room-input') as HTMLInputElement | null;
-    this.btnMpJoin = document.getElementById('btn-mp-join') as HTMLButtonElement | null;
-    this.btnMpPublicToggle = document.getElementById('btn-mp-public-toggle') as HTMLButtonElement | null;
-    this.btnMpSpectatorHost = document.getElementById('btn-mp-spectator-host') as HTMLButtonElement | null;
-    this.btnMpSdpToggleLive = document.getElementById('btn-mp-sdp-toggle-live') as HTMLButtonElement | null;
-    this.mpSdpDrawer = document.getElementById('mp-sdp-drawer');
-    this.mpRoomCodeBadge = document.getElementById('mp-room-code-badge');
-    this.btnMpCopyCode = document.getElementById('btn-mp-copy-code') as HTMLButtonElement | null;
-    this.btnMpCopyLink = document.getElementById('btn-mp-copy-link') as HTMLButtonElement | null;
-    this.mpStatusPill = document.getElementById('mp-status-pill');
-    this.mpSnapBadge = document.getElementById('mp-snap-badge');
-    this.btnMpLeave = document.getElementById('btn-mp-leave') as HTMLButtonElement | null;
-    this.btnMpManualOffer = document.getElementById('btn-mp-manual-offer') as HTMLButtonElement | null;
-    this.mpManualOfferOut = document.getElementById('mp-manual-offer-out') as HTMLTextAreaElement | null;
-    this.mpManualOfferIn = document.getElementById('mp-manual-offer-in') as HTMLTextAreaElement | null;
-    this.btnMpManualAccept = document.getElementById('btn-mp-manual-accept') as HTMLButtonElement | null;
-    this.mpManualAnswerOut = document.getElementById('mp-manual-answer-out') as HTMLTextAreaElement | null;
-    this.mpManualAnswerIn = document.getElementById('mp-manual-answer-in') as HTMLTextAreaElement | null;
-    this.btnMpManualComplete = document.getElementById('btn-mp-manual-complete') as HTMLButtonElement | null;
-    this.mpChatPanel = document.getElementById('mp-chat-panel');
-    this.mpChatLog = document.getElementById('mp-chat-log');
-    this.mpChatInput = document.getElementById('mp-chat-input') as HTMLInputElement | null;
-    this.btnMpChatSend = document.getElementById('btn-mp-chat-send') as HTMLButtonElement | null;
-    this.btnMpChatTranslate = document.getElementById('btn-mp-chat-translate') as HTMLButtonElement | null;
+    this.mpBar = uiById('mp-bar');
+    this.mpLiveBar = uiById('mp-live-bar');
+    this.mpCallsignInput = uiById('mp-callsign') as HTMLInputElement | null;
+    this.mpCallsignLiveInput = uiById('mp-callsign-live') as HTMLInputElement | null;
+    this.mpRoomInput = uiById('mp-room-input') as HTMLInputElement | null;
+    this.btnMpJoin = uiById('btn-mp-join') as HTMLButtonElement | null;
+    this.btnMpPublicToggle = uiById('btn-mp-public-toggle') as HTMLButtonElement | null;
+    this.btnMpSpectatorHost = uiById('btn-mp-spectator-host') as HTMLButtonElement | null;
+    this.btnMpSdpToggleLive = uiById('btn-mp-sdp-toggle-live') as HTMLButtonElement | null;
+    this.mpSdpDrawer = uiById('mp-sdp-drawer');
+    this.mpRoomCodeBadge = uiById('mp-room-code-badge');
+    this.btnMpCopyCode = uiById('btn-mp-copy-code') as HTMLButtonElement | null;
+    this.btnMpCopyLink = uiById('btn-mp-copy-link') as HTMLButtonElement | null;
+    this.mpStatusPill = uiById('mp-status-pill');
+    this.mpSnapBadge = uiById('mp-snap-badge');
+    this.btnMpLeave = uiById('btn-mp-leave') as HTMLButtonElement | null;
+    this.btnMpManualOffer = uiById('btn-mp-manual-offer') as HTMLButtonElement | null;
+    this.mpManualOfferOut = uiById('mp-manual-offer-out') as HTMLTextAreaElement | null;
+    this.mpManualOfferIn = uiById('mp-manual-offer-in') as HTMLTextAreaElement | null;
+    this.btnMpManualAccept = uiById('btn-mp-manual-accept') as HTMLButtonElement | null;
+    this.mpManualAnswerOut = uiById('mp-manual-answer-out') as HTMLTextAreaElement | null;
+    this.mpManualAnswerIn = uiById('mp-manual-answer-in') as HTMLTextAreaElement | null;
+    this.btnMpManualComplete = uiById('btn-mp-manual-complete') as HTMLButtonElement | null;
+    this.mpChatPanel = uiById('mp-chat-panel');
+    this.mpChatLog = uiById('mp-chat-log');
+    this.mpChatInput = uiById('mp-chat-input') as HTMLInputElement | null;
+    this.btnMpChatSend = uiById('btn-mp-chat-send') as HTMLButtonElement | null;
+    this.btnMpChatTranslate = uiById('btn-mp-chat-translate') as HTMLButtonElement | null;
     this._chatShowTranslated = true;
-    this.mpGuestWaitLabel = document.getElementById('mp-guest-wait-label');
-    this.btnMpReady = document.getElementById('btn-mp-ready') as HTMLButtonElement | null;
-    this.btnMpLaunch = document.getElementById('btn-mp-launch') as HTMLButtonElement | null;
+    this.mpGuestWaitLabel = uiById('mp-guest-wait-label');
+    this.btnMpReady = uiById('btn-mp-ready') as HTMLButtonElement | null;
+    this.btnMpLaunch = uiById('btn-mp-launch') as HTMLButtonElement | null;
     this.frontRoom = null;
 
-    this.lobbySummaryPill = document.getElementById('lobby-summary-pill');
-    this.lobbyLeftTabs = document.getElementById('lobby-left-tabs');
-    this.lobbySetupPane = document.getElementById('lobby-setup-pane');
-    this.lobbyMutatorsPane = document.getElementById('lobby-mutators-pane');
-    this.lobbyMapTabs = document.getElementById('lobby-map-tabs');
-    this.lobbyPrebuiltPanel = document.getElementById('lobby-prebuilt-panel');
-    this.lobbyProceduralPanel = document.getElementById('lobby-procedural-panel');
-    this.lobbyMapCards = document.getElementById('lobby-map-cards');
-    this.lobbyPreviewCanvas = document.getElementById('lobby-map-preview') as HTMLCanvasElement | null;
-    this.lobbyPreviewBadge = document.getElementById('lobby-preview-badge');
-    this.lobbyPreviewName = document.getElementById('lobby-preview-name');
-    this.lobbyPreviewTag = document.getElementById('lobby-preview-tag');
-    this.lobbyPreviewDesc = document.getElementById('lobby-preview-desc');
-    this.lobbyPreviewSpecs = document.getElementById('lobby-preview-specs');
+    this.lobbySummaryPill = uiById('lobby-summary-pill');
+    this.lobbyLeftTabs = uiById('lobby-left-tabs');
+    this.lobbySetupPane = uiById('lobby-setup-pane');
+    this.lobbyMutatorsPane = uiById('lobby-mutators-pane');
+    this.lobbyMapTabs = uiById('lobby-map-tabs');
+    this.lobbyPrebuiltPanel = uiById('lobby-prebuilt-panel');
+    this.lobbyProceduralPanel = uiById('lobby-procedural-panel');
+    this.lobbyMapCards = uiById('lobby-map-cards');
+    this.lobbyPreviewCanvas = uiById('lobby-map-preview') as HTMLCanvasElement | null;
+    this.lobbyPreviewBadge = uiById('lobby-preview-badge');
+    this.lobbyPreviewName = uiById('lobby-preview-name');
+    this.lobbyPreviewTag = uiById('lobby-preview-tag');
+    this.lobbyPreviewDesc = uiById('lobby-preview-desc');
+    this.lobbyPreviewSpecs = uiById('lobby-preview-specs');
 
-    this.procPlayersGroup = document.getElementById('proc-players-group');
-    this.procTheme = document.getElementById('proc-theme') as HTMLSelectElement | null;
-    this.procResources = document.getElementById('proc-resources') as HTMLSelectElement | null;
-    this.procUrban = document.getElementById('proc-urban') as HTMLSelectElement | null;
-    this.procWater = document.getElementById('proc-water') as HTMLSelectElement | null;
-    this.procSeed = document.getElementById('proc-seed') as HTMLInputElement | null;
-    this.btnProcRandomize = document.getElementById('btn-proc-randomize') as HTMLButtonElement | null;
+    this.procPlayersGroup = uiById('proc-players-group');
+    this.procTheme = uiById('proc-theme') as HTMLSelectElement | null;
+    this.procResources = uiById('proc-resources') as HTMLSelectElement | null;
+    this.procUrban = uiById('proc-urban') as HTMLSelectElement | null;
+    this.procWater = uiById('proc-water') as HTMLSelectElement | null;
+    this.procSeed = uiById('proc-seed') as HTMLInputElement | null;
+    this.btnProcRandomize = uiById('btn-proc-randomize') as HTMLButtonElement | null;
 
-    this.lobbyRosterCount = document.getElementById('lobby-roster-count');
-    this.lobbyTeamPresets = document.getElementById('lobby-team-presets');
-    this.lobbyRosterList = document.getElementById('lobby-roster-list');
-    this.lobbyFactionBrief = document.getElementById('lobby-faction-brief');
-    this.lobbyCreditsGroup = document.getElementById('lobby-credits-group');
+    this.lobbyRosterCount = uiById('lobby-roster-count');
+    this.lobbyTeamPresets = uiById('lobby-team-presets');
+    this.lobbyRosterList = uiById('lobby-roster-list');
+    this.lobbyFactionBrief = uiById('lobby-faction-brief');
+    this.lobbyCreditsGroup = uiById('lobby-credits-group');
 
     // Other Modals
-    this.helpDialog = document.getElementById('help-dialog') as HTMLDialogElement | null;
-    this.helpHotkeyFilter = document.getElementById('help-hotkey-filter') as HTMLInputElement | null;
-    this.helpHotkeyCount = document.getElementById('help-hotkey-count');
-    this.helpHotkeyCats = document.getElementById('help-hotkey-cats');
-    this.helpHotkeyRows = document.getElementById('help-hotkey-rows');
-    this.helpHotkeyEmpty = document.getElementById('help-hotkey-empty');
+    this.helpDialog = uiById('help-dialog') as HTMLDialogElement | null;
+    this.helpHotkeyFilter = uiById('help-hotkey-filter') as HTMLInputElement | null;
+    this.helpHotkeyCount = uiById('help-hotkey-count');
+    this.helpHotkeyCats = uiById('help-hotkey-cats');
+    this.helpHotkeyRows = uiById('help-hotkey-rows');
+    this.helpHotkeyEmpty = uiById('help-hotkey-empty');
     this._helpCategory = 'ALL';
     this._helpQuery = '';
     this._helpFaction = 'ironbloom';
-    this.techDialog = document.getElementById('tech-dialog') as HTMLDialogElement | null;
-    this.techTreeViewport = document.getElementById('tech-tree-viewport');
-    this.techTreeContainer = document.getElementById('tech-tree-container');
-    this.techInspector = document.getElementById('tech-inspector');
-    this.techNodeTooltip = document.getElementById('tech-node-tooltip');
-    this.techFilterBar = document.getElementById('tech-filter-bar');
+    this.techDialog = uiById('tech-dialog') as HTMLDialogElement | null;
+    this.techTreeViewport = uiById('tech-tree-viewport');
+    this.techTreeContainer = uiById('tech-tree-container');
+    this.techInspector = uiById('tech-inspector');
+    this.techNodeTooltip = uiById('tech-node-tooltip');
+    this.techFilterBar = uiById('tech-filter-bar');
     this._techFilter = 'all';
     this._techSelectedId = 'yard';
     this._techTooltipCleanups = [];
     this._factionIcons = null;
-    this.settingsDialog = document.getElementById('settings-dialog') as HTMLDialogElement | null;
-    this.commandMenuDialog = document.getElementById('command-menu-dialog') as HTMLDialogElement | null;
-    this.commandMenuKicker = document.getElementById('command-menu-kicker');
-    this.commandMenuFooter = document.getElementById('command-menu-footer');
-    this.btnCmdResume = document.getElementById('btn-cmd-resume') as HTMLButtonElement | null;
-    this.btnCmdSettings = document.getElementById('btn-cmd-settings') as HTMLButtonElement | null;
-    this.btnCmdSaves = document.getElementById('btn-cmd-saves') as HTMLButtonElement | null;
-    this.btnCmdTech = document.getElementById('btn-cmd-tech') as HTMLButtonElement | null;
-    this.btnCmdManual = document.getElementById('btn-cmd-manual') as HTMLButtonElement | null;
-    this.btnCmdRestartChapter = document.getElementById('btn-cmd-restart-chapter') as HTMLButtonElement | null;
-    this.btnCmdSkirmish = document.getElementById('btn-cmd-skirmish') as HTMLButtonElement | null;
-    this.btnMenuSurrender = document.getElementById('btn-surrender') as HTMLButtonElement | null;
-    this.btnMenuSurrenderLabel = document.getElementById('btn-surrender-label');
-    this.btnMenuSurrenderHint = document.getElementById('btn-surrender-hint');
-    this.btnCmdQuit = document.getElementById('btn-quit-desktop') as HTMLButtonElement | null;
+    this.settingsDialog = uiById('settings-dialog') as HTMLDialogElement | null;
+    this.commandMenuDialog = uiById('command-menu-dialog') as HTMLDialogElement | null;
+    this.commandMenuKicker = uiById('command-menu-kicker');
+    this.commandMenuFooter = uiById('command-menu-footer');
+    this.btnCmdResume = uiById('btn-cmd-resume') as HTMLButtonElement | null;
+    this.btnCmdSettings = uiById('btn-cmd-settings') as HTMLButtonElement | null;
+    this.btnCmdSaves = uiById('btn-cmd-saves') as HTMLButtonElement | null;
+    this.btnCmdTech = uiById('btn-cmd-tech') as HTMLButtonElement | null;
+    this.btnCmdManual = uiById('btn-cmd-manual') as HTMLButtonElement | null;
+    this.btnCmdRestartChapter = uiById('btn-cmd-restart-chapter') as HTMLButtonElement | null;
+    this.btnCmdSkirmish = uiById('btn-cmd-skirmish') as HTMLButtonElement | null;
+    this.btnMenuSurrender = uiById('btn-surrender') as HTMLButtonElement | null;
+    this.btnMenuSurrenderLabel = uiById('btn-surrender-label');
+    this.btnMenuSurrenderHint = uiById('btn-surrender-hint');
+    this.btnCmdQuit = uiById('btn-quit-desktop') as HTMLButtonElement | null;
     this._commandMenuReturnFocus = null;
     this._wasOnlineCommandMenu = false;
     this._surrenderCtrl = createTwoStepSurrenderController({
@@ -2513,120 +2512,120 @@ export class DialogsController {
       },
     });
 
-    this.setMasterVol = document.getElementById('set-master-vol') as HTMLInputElement | null;
-    this.valMasterVol = document.getElementById('val-master-vol');
-    this.setSfxVol = document.getElementById('set-sfx-vol') as HTMLInputElement | null;
-    this.valSfxVol = document.getElementById('val-sfx-vol');
-    this.setMusicVol = document.getElementById('set-music-vol') as HTMLInputElement | null;
-    this.valMusicVol = document.getElementById('val-music-vol');
-    this.setPanSpeed = document.getElementById('set-pan-speed') as HTMLInputElement | null;
-    this.valPanSpeed = document.getElementById('val-pan-speed');
-    this.setSfxMute = document.getElementById('set-sfx-mute') as HTMLInputElement | null;
-    this.setMusicMute = document.getElementById('set-music-mute') as HTMLInputElement | null;
-    this.setVoicesDisabled = document.getElementById('set-voices-disabled') as HTMLInputElement | null;
-    this.setEdgeScroll = document.getElementById('set-edge-scroll') as HTMLInputElement | null;
-    this.setShowDebug = document.getElementById('set-show-debug') as HTMLInputElement | null;
-    this.setSimSpeed = document.getElementById('set-sim-speed') as HTMLButtonElement | null;
-    this.setQualityGroup = document.getElementById('set-quality');
-    this.setOutlines = document.getElementById('set-outlines') as HTMLInputElement | null;
-    this.setShadows = document.getElementById('set-shadows') as HTMLInputElement | null;
-    this.setBloom = document.getElementById('set-bloom') as HTMLInputElement | null;
-    this.setRayTracing = document.getElementById('set-raytracing') as HTMLInputElement | null;
-    this.setCursorLight = document.getElementById('set-cursor-light') as HTMLInputElement | null;
-    this.setHdr = document.getElementById('set-hdr') as HTMLInputElement | null;
-    this.setHdrStatusEl = document.getElementById('set-hdr-status');
-    this.setLiveSignage = document.getElementById('set-live-signage') as HTMLInputElement | null;
-    this.setPerfGovernor = document.getElementById('set-perf-governor') as HTMLInputElement | null;
-    this.setWakeLock = document.getElementById('set-wake-lock') as HTMLInputElement | null;
-    this.setWakeLockNote = document.getElementById('set-wake-lock-note');
-    this.setNativeRts = document.getElementById('set-native-rts') as HTMLInputElement | null;
-    this.btnFullscreenRts = document.getElementById('btn-fullscreen-rts') as HTMLButtonElement | null;
+    this.setMasterVol = uiById('set-master-vol') as HTMLInputElement | null;
+    this.valMasterVol = uiById('val-master-vol');
+    this.setSfxVol = uiById('set-sfx-vol') as HTMLInputElement | null;
+    this.valSfxVol = uiById('val-sfx-vol');
+    this.setMusicVol = uiById('set-music-vol') as HTMLInputElement | null;
+    this.valMusicVol = uiById('val-music-vol');
+    this.setPanSpeed = uiById('set-pan-speed') as HTMLInputElement | null;
+    this.valPanSpeed = uiById('val-pan-speed');
+    this.setSfxMute = uiById('set-sfx-mute') as HTMLInputElement | null;
+    this.setMusicMute = uiById('set-music-mute') as HTMLInputElement | null;
+    this.setVoicesDisabled = uiById('set-voices-disabled') as HTMLInputElement | null;
+    this.setEdgeScroll = uiById('set-edge-scroll') as HTMLInputElement | null;
+    this.setShowDebug = uiById('set-show-debug') as HTMLInputElement | null;
+    this.setSimSpeed = uiById('set-sim-speed') as HTMLButtonElement | null;
+    this.setQualityGroup = uiById('set-quality');
+    this.setOutlines = uiById('set-outlines') as HTMLInputElement | null;
+    this.setShadows = uiById('set-shadows') as HTMLInputElement | null;
+    this.setBloom = uiById('set-bloom') as HTMLInputElement | null;
+    this.setRayTracing = uiById('set-raytracing') as HTMLInputElement | null;
+    this.setCursorLight = uiById('set-cursor-light') as HTMLInputElement | null;
+    this.setHdr = uiById('set-hdr') as HTMLInputElement | null;
+    this.setHdrStatusEl = uiById('set-hdr-status');
+    this.setLiveSignage = uiById('set-live-signage') as HTMLInputElement | null;
+    this.setPerfGovernor = uiById('set-perf-governor') as HTMLInputElement | null;
+    this.setWakeLock = uiById('set-wake-lock') as HTMLInputElement | null;
+    this.setWakeLockNote = uiById('set-wake-lock-note');
+    this.setNativeRts = uiById('set-native-rts') as HTMLInputElement | null;
+    this.btnFullscreenRts = uiById('btn-fullscreen-rts') as HTMLButtonElement | null;
     if (this.btnFullscreenRts && isTauriRuntime()) {
       this.btnFullscreenRts.hidden = true;
     }
-    this.nativeRtsStatus = document.getElementById('native-rts-status');
-    this.setVoiceCmd = document.getElementById('set-voice-cmd') as HTMLInputElement | null;
-    this.btnInstallVoicePack = document.getElementById('btn-install-voice-pack') as HTMLButtonElement | null;
-    this.voicePackStatus = document.getElementById('voice-pack-status');
-    this.setWebmcp = document.getElementById('set-webmcp') as HTMLInputElement | null;
-    this.setLocalAi = document.getElementById('set-local-ai') as HTMLInputElement | null;
-    this.btnDownloadLocalAi = document.getElementById('btn-download-local-ai') as HTMLButtonElement | null;
-    this.localAiStatus = document.getElementById('local-ai-status');
-    this.setDayNight = document.getElementById('set-day-night') as HTMLInputElement | null;
-    this.setWeather = document.getElementById('set-weather') as HTMLInputElement | null;
-    this.setMatchIntro = document.getElementById('set-match-intro') as HTMLSelectElement | null;
-    this.setResetCamera = document.getElementById('set-reset-camera') as HTMLInputElement | null;
-    this.setFtueStatus = document.getElementById('set-ftue-status');
-    this.btnReplayCoach = document.getElementById('btn-replay-coach') as HTMLButtonElement | null;
-    this.setColorblindMode = document.getElementById('set-colorblind-mode') as HTMLSelectElement | null;
-    this.setCaptions = document.getElementById('set-captions') as HTMLInputElement | null;
-    this.setSoundCaptions = document.getElementById('set-sound-captions') as HTMLInputElement | null;
-    this.setReducedMotion = document.getElementById('set-reduced-motion') as HTMLSelectElement | null;
-    this.setHudScale = document.getElementById('set-hud-scale') as HTMLInputElement | null;
-    this.valHudScale = document.getElementById('val-hud-scale');
-    this.btnResetKeybinds = document.getElementById('btn-reset-keybinds') as HTMLButtonElement | null;
-    this.settingsKeybindsList = document.getElementById('settings-keybinds-list');
-    this.settingsKeybindStatus = document.getElementById('settings-keybind-status');
+    this.nativeRtsStatus = uiById('native-rts-status');
+    this.setVoiceCmd = uiById('set-voice-cmd') as HTMLInputElement | null;
+    this.btnInstallVoicePack = uiById('btn-install-voice-pack') as HTMLButtonElement | null;
+    this.voicePackStatus = uiById('voice-pack-status');
+    this.setWebmcp = uiById('set-webmcp') as HTMLInputElement | null;
+    this.setLocalAi = uiById('set-local-ai') as HTMLInputElement | null;
+    this.btnDownloadLocalAi = uiById('btn-download-local-ai') as HTMLButtonElement | null;
+    this.localAiStatus = uiById('local-ai-status');
+    this.setDayNight = uiById('set-day-night') as HTMLInputElement | null;
+    this.setWeather = uiById('set-weather') as HTMLInputElement | null;
+    this.setMatchIntro = uiById('set-match-intro') as HTMLSelectElement | null;
+    this.setResetCamera = uiById('set-reset-camera') as HTMLInputElement | null;
+    this.setFtueStatus = uiById('set-ftue-status');
+    this.btnReplayCoach = uiById('btn-replay-coach') as HTMLButtonElement | null;
+    this.setColorblindMode = uiById('set-colorblind-mode') as HTMLSelectElement | null;
+    this.setCaptions = uiById('set-captions') as HTMLInputElement | null;
+    this.setSoundCaptions = uiById('set-sound-captions') as HTMLInputElement | null;
+    this.setReducedMotion = uiById('set-reduced-motion') as HTMLSelectElement | null;
+    this.setHudScale = uiById('set-hud-scale') as HTMLInputElement | null;
+    this.valHudScale = uiById('val-hud-scale');
+    this.btnResetKeybinds = uiById('btn-reset-keybinds') as HTMLButtonElement | null;
+    this.settingsKeybindsList = uiById('settings-keybinds-list');
+    this.settingsKeybindStatus = uiById('settings-keybind-status');
 
     // Mirrored Menu Screen Controls
-    this.menuMasterVol = document.getElementById('menu-master-vol') as HTMLInputElement | null;
-    this.menuValMasterVol = document.getElementById('menu-val-master-vol');
-    this.menuSfxVol = document.getElementById('menu-sfx-vol') as HTMLInputElement | null;
-    this.menuValSfxVol = document.getElementById('menu-val-sfx-vol');
-    this.menuMusicVol = document.getElementById('menu-music-vol') as HTMLInputElement | null;
-    this.menuValMusicVol = document.getElementById('menu-val-music-vol');
-    this.menuQualityGroup = document.getElementById('menu-quality');
-    this.menuOutlines = document.getElementById('menu-outlines') as HTMLInputElement | null;
-    this.menuShadows = document.getElementById('menu-shadows') as HTMLInputElement | null;
-    this.menuBloom = document.getElementById('menu-bloom') as HTMLInputElement | null;
+    this.menuMasterVol = uiById('menu-master-vol') as HTMLInputElement | null;
+    this.menuValMasterVol = uiById('menu-val-master-vol');
+    this.menuSfxVol = uiById('menu-sfx-vol') as HTMLInputElement | null;
+    this.menuValSfxVol = uiById('menu-val-sfx-vol');
+    this.menuMusicVol = uiById('menu-music-vol') as HTMLInputElement | null;
+    this.menuValMusicVol = uiById('menu-val-music-vol');
+    this.menuQualityGroup = uiById('menu-quality');
+    this.menuOutlines = uiById('menu-outlines') as HTMLInputElement | null;
+    this.menuShadows = uiById('menu-shadows') as HTMLInputElement | null;
+    this.menuBloom = uiById('menu-bloom') as HTMLInputElement | null;
 
-    this.btnTestSfx = document.getElementById('btn-test-sfx') as HTMLButtonElement | null;
-    this.btnSettingsNextTrack = document.getElementById('btn-settings-next-track') as HTMLButtonElement | null;
-    this.btnSettingsReset = document.getElementById('btn-settings-reset') as HTMLButtonElement | null;
+    this.btnTestSfx = uiById('btn-test-sfx') as HTMLButtonElement | null;
+    this.btnSettingsNextTrack = uiById('btn-settings-next-track') as HTMLButtonElement | null;
+    this.btnSettingsReset = uiById('btn-settings-reset') as HTMLButtonElement | null;
 
-    this.endgameDialog = document.getElementById('endgame-dialog') as HTMLDialogElement | null;
-    this.endgameKicker = document.getElementById('endgame-kicker');
-    this.endgameTitle = document.getElementById('endgame-title');
-    this.endgameSubtitle = document.getElementById('endgame-subtitle');
-    this.endgameStats = document.getElementById('endgame-stats');
-    this.endgameSiegeCoop = document.getElementById('endgame-siege-coop');
-    this.endgameSiegeCoopRows = document.getElementById('endgame-siege-coop-rows');
-    this.endgameDebrief = document.getElementById('endgame-debrief');
-    this.endgameDebriefGrade = document.getElementById('endgame-debrief-grade');
-    this.endgameDebriefHeadline = document.getElementById('endgame-debrief-headline');
-    this.endgameDebriefTurning = document.getElementById('endgame-debrief-turning');
-    this.endgameDebriefLists = document.getElementById('endgame-debrief-lists');
-    this.endgameDebriefSignoff = document.getElementById('endgame-debrief-signoff');
-    this.btnEndgameExportReplay = document.getElementById('btn-endgame-export-replay') as HTMLButtonElement | null;
-    this.btnEndgamePublishReplay = document.getElementById('btn-endgame-publish-replay') as HTMLButtonElement | null;
-    this.endgamePublishPanel = document.getElementById('endgame-publish-panel');
-    this.endgamePublishTitle = document.getElementById('endgame-publish-title') as HTMLInputElement | null;
-    this.btnEndgamePublishConfirm = document.getElementById('btn-endgame-publish-confirm') as HTMLButtonElement | null;
-    this.endgamePublishStatus = document.getElementById('endgame-publish-status');
-    this.endgamePublishResult = document.getElementById('endgame-publish-result');
-    this.endgamePublishUrl = document.getElementById('endgame-publish-url') as HTMLInputElement | null;
-    this.btnEndgameCopyUrl = document.getElementById('btn-endgame-copy-url') as HTMLButtonElement | null;
-    this.endgamePublishOpen = document.getElementById('endgame-publish-open') as HTMLAnchorElement | null;
+    this.endgameDialog = uiById('endgame-dialog') as HTMLDialogElement | null;
+    this.endgameKicker = uiById('endgame-kicker');
+    this.endgameTitle = uiById('endgame-title');
+    this.endgameSubtitle = uiById('endgame-subtitle');
+    this.endgameStats = uiById('endgame-stats');
+    this.endgameSiegeCoop = uiById('endgame-siege-coop');
+    this.endgameSiegeCoopRows = uiById('endgame-siege-coop-rows');
+    this.endgameDebrief = uiById('endgame-debrief');
+    this.endgameDebriefGrade = uiById('endgame-debrief-grade');
+    this.endgameDebriefHeadline = uiById('endgame-debrief-headline');
+    this.endgameDebriefTurning = uiById('endgame-debrief-turning');
+    this.endgameDebriefLists = uiById('endgame-debrief-lists');
+    this.endgameDebriefSignoff = uiById('endgame-debrief-signoff');
+    this.btnEndgameExportReplay = uiById('btn-endgame-export-replay') as HTMLButtonElement | null;
+    this.btnEndgamePublishReplay = uiById('btn-endgame-publish-replay') as HTMLButtonElement | null;
+    this.endgamePublishPanel = uiById('endgame-publish-panel');
+    this.endgamePublishTitle = uiById('endgame-publish-title') as HTMLInputElement | null;
+    this.btnEndgamePublishConfirm = uiById('btn-endgame-publish-confirm') as HTMLButtonElement | null;
+    this.endgamePublishStatus = uiById('endgame-publish-status');
+    this.endgamePublishResult = uiById('endgame-publish-result');
+    this.endgamePublishUrl = uiById('endgame-publish-url') as HTMLInputElement | null;
+    this.btnEndgameCopyUrl = uiById('btn-endgame-copy-url') as HTMLButtonElement | null;
+    this.endgamePublishOpen = uiById('endgame-publish-open') as HTMLAnchorElement | null;
 
-    this.savesDialog = document.getElementById('saves-dialog') as HTMLDialogElement | null;
-    this.savesBackendKicker = document.getElementById('saves-backend-kicker');
-    this.saveSlotNameInput = document.getElementById('save-slot-name-input') as HTMLInputElement | null;
-    this.saveSlotsList = document.getElementById('save-slots-list');
-    this.btnReplayExport = document.getElementById('btn-replay-export') as HTMLButtonElement | null;
-    this.btnReplayPublishCurrent = document.getElementById('btn-replay-publish-current') as HTMLButtonElement | null;
-    this.savesPublishPanel = document.getElementById('saves-publish-panel');
-    this.savesPublishTitle = document.getElementById('saves-publish-title') as HTMLInputElement | null;
-    this.btnSavesPublishConfirm = document.getElementById('btn-saves-publish-confirm') as HTMLButtonElement | null;
-    this.savesPublishStatus = document.getElementById('saves-publish-status');
-    this.savesPublishResult = document.getElementById('saves-publish-result');
-    this.savesPublishUrl = document.getElementById('saves-publish-url') as HTMLInputElement | null;
-    this.btnSavesCopyUrl = document.getElementById('btn-saves-copy-url') as HTMLButtonElement | null;
-    this.savesPublishOpen = document.getElementById('saves-publish-open') as HTMLAnchorElement | null;
-    this.btnReplayImport = document.getElementById('btn-replay-import') as HTMLButtonElement | null;
-    this.replayFileInput = document.getElementById('replay-file-input') as HTMLInputElement | null;
-    this.savesReplaySpeedGroup = document.getElementById('saves-replay-speed-group');
-    this.savesReplayStatus = document.getElementById('saves-replay-status');
-    this.replayArchiveList = document.getElementById('replay-archive-list');
+    this.savesDialog = uiById('saves-dialog') as HTMLDialogElement | null;
+    this.savesBackendKicker = uiById('saves-backend-kicker');
+    this.saveSlotNameInput = uiById('save-slot-name-input') as HTMLInputElement | null;
+    this.saveSlotsList = uiById('save-slots-list');
+    this.btnReplayExport = uiById('btn-replay-export') as HTMLButtonElement | null;
+    this.btnReplayPublishCurrent = uiById('btn-replay-publish-current') as HTMLButtonElement | null;
+    this.savesPublishPanel = uiById('saves-publish-panel');
+    this.savesPublishTitle = uiById('saves-publish-title') as HTMLInputElement | null;
+    this.btnSavesPublishConfirm = uiById('btn-saves-publish-confirm') as HTMLButtonElement | null;
+    this.savesPublishStatus = uiById('saves-publish-status');
+    this.savesPublishResult = uiById('saves-publish-result');
+    this.savesPublishUrl = uiById('saves-publish-url') as HTMLInputElement | null;
+    this.btnSavesCopyUrl = uiById('btn-saves-copy-url') as HTMLButtonElement | null;
+    this.savesPublishOpen = uiById('saves-publish-open') as HTMLAnchorElement | null;
+    this.btnReplayImport = uiById('btn-replay-import') as HTMLButtonElement | null;
+    this.replayFileInput = uiById('replay-file-input') as HTMLInputElement | null;
+    this.savesReplaySpeedGroup = uiById('saves-replay-speed-group');
+    this.savesReplayStatus = uiById('saves-replay-status');
+    this.replayArchiveList = uiById('replay-archive-list');
 
     this.hasActiveMatch = false;
     this._wasPausedBeforeModal = false;
@@ -2708,7 +2707,7 @@ export class DialogsController {
       })),
     };
 
-    this.lobbyMutatorsHost = typeof document !== 'undefined' ? document.getElementById('lobby-mutators-host') : null;
+    this.lobbyMutatorsHost = typeof document !== 'undefined' ? uiById('lobby-mutators-host') : null;
     this._mutatorHud = new ExpansionHud();
     if (this.lobbyMutatorsHost) {
       this._mutatorHud.mount({
@@ -3353,7 +3352,7 @@ export class DialogsController {
       );
     }
     bindSlider(this.setHudScale, this.valHudScale, 'hudScale');
-    document.getElementById('btn-classic-keybinds')?.addEventListener(
+    uiById('btn-classic-keybinds')?.addEventListener(
       'click',
       () => {
         this._cancelKeybindCapture();
@@ -3407,7 +3406,7 @@ export class DialogsController {
     bindQualityGroup(this.setQualityGroup);
     bindQualityGroup(this.menuQualityGroup);
 
-    const simSpeedGroup = typeof document !== 'undefined' ? document.getElementById('set-sim-speed-group') : null;
+    const simSpeedGroup = typeof document !== 'undefined' ? uiById('set-sim-speed-group') : null;
     if (simSpeedGroup) {
       for (const btn of simSpeedGroup.querySelectorAll<HTMLButtonElement>('.seg-speed-btn')) {
         btn.addEventListener(
@@ -3547,7 +3546,7 @@ export class DialogsController {
 
     const savesDialog = this.savesDialog;
     if (savesDialog) {
-      const dropZoneEl = document.getElementById('saves-drop-zone');
+      const dropZoneEl = uiById('saves-drop-zone');
       const setDropHintState = (active: boolean): void => {
         dropZoneEl?.classList.toggle('is-drag-over', active);
       };
@@ -6073,7 +6072,7 @@ export class DialogsController {
     if (typeof document === 'undefined') return;
     const ctx = this._getModeBriefContext();
     for (const field of MODE_SETTING_FIELDS[mode]) {
-      const el = document.getElementById(`${field}-desc`);
+      const el = uiById(`${field}-desc`);
       if (!el) continue;
       const selected = getModeSettingValue(field, ctx);
       const preview = this._modeSettingPreview?.field === field ? this._modeSettingPreview.value : null;
@@ -6218,7 +6217,7 @@ export class DialogsController {
         btn.tabIndex = active ? 0 : -1;
       }
       syncRovingTabindex(this.gauntletCoopGroup, '[data-gauntlet-players]');
-      const descEl = typeof document !== 'undefined' ? document.getElementById('gauntlet-players-desc') : null;
+      const descEl = typeof document !== 'undefined' ? uiById('gauntlet-players-desc') : null;
       if (descEl) {
         descEl.textContent = describeModeSetting('gauntlet-players', String(playerCount), this._getModeBriefContext());
       }
@@ -7845,7 +7844,7 @@ export class DialogsController {
 
   _installSwitchFallback(): void {
     if ('switch' in HTMLInputElement.prototype) return;
-    for (const el of document.querySelectorAll<HTMLInputElement>('.pf-switch')) {
+    for (const el of uiQueryAll<HTMLInputElement>('.pf-switch')) {
       el.classList.add('pf-switch-fallback');
       el.setAttribute('role', 'switch');
       el.setAttribute('aria-checked', String(Boolean(el.checked)));
@@ -7936,7 +7935,7 @@ export class DialogsController {
       this.setSimSpeed.textContent = `${settings.simSpeed}×`;
     }
     if (typeof document !== 'undefined' && settings.simSpeed != null) {
-      const simSpeedGroup = document.getElementById('set-sim-speed-group');
+      const simSpeedGroup = uiById('set-sim-speed-group');
       if (simSpeedGroup) {
         for (const btn of simSpeedGroup.querySelectorAll<HTMLButtonElement>('.seg-speed-btn')) {
           const active = Number(btn.dataset.simSpeed || 1) === Number(settings.simSpeed);
@@ -7975,6 +7974,7 @@ export class DialogsController {
   }
 
   openSettings(settings: DialogsSettingsState = {}, { currentlyPaused = false } = {}): void {
+    mountView('settings');
     if (!this.settingsDialog || this.settingsDialog.open) return;
     if (!this.skirmishDialog?.open) {
       this._wasPausedBeforeModal = currentlyPaused;
@@ -7989,8 +7989,8 @@ export class DialogsController {
 
   _syncGraphicsChip(): void {
     const text = graphicsChipLabel(this.rendererName?.() ?? '');
-    const row = document.getElementById('set-graphics-chip-row');
-    const value = document.getElementById('set-graphics-chip');
+    const row = uiById('set-graphics-chip-row');
+    const value = uiById('set-graphics-chip');
     if (value) value.textContent = text;
     if (row) row.hidden = !text;
   }
@@ -8087,7 +8087,7 @@ export class DialogsController {
       return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
     };
 
-    for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog[closedby="any"]')) {
+    for (const dialog of uiQueryAll<HTMLDialogElement>('dialog[closedby="any"]')) {
       let pressedOutside = false;
       dialog.addEventListener(
         'pointerdown',
@@ -8764,10 +8764,11 @@ export class DialogsController {
     /** True on early campaign chapters before research unlocks. */
     hideTechTree?: boolean;
   } = {}): void {
+    mountView('command-menu');
     if (!this.commandMenuDialog || this.commandMenuDialog.open) return;
     const opener = document.activeElement;
     this._commandMenuReturnFocus =
-      opener instanceof HTMLElement && opener !== document.body ? opener : document.getElementById('btn-menu');
+      opener instanceof HTMLElement && opener !== document.body ? opener : uiById('btn-menu');
     this._wasOnlineCommandMenu = Boolean(isOnline || menuOnly);
     if (!isOnline && !menuOnly) {
       this._wasPausedBeforeModal = currentlyPaused;
@@ -8871,20 +8872,20 @@ export class DialogsController {
         ['btn-cmd-tech', 'techTree'],
       ];
       for (const [id, action] of cmdMap) {
-        const badge = document.querySelector<HTMLElement>(`#${id} .k`);
+        const badge = uiQuery<HTMLElement>(`#${id} .k`);
         if (badge) badge.textContent = formatKeyCodeLabel(this._keybinds[action]);
       }
-      const resumeKey = document.querySelector<HTMLElement>('#btn-cmd-resume .k');
+      const resumeKey = uiQuery<HTMLElement>('#btn-cmd-resume .k');
       if (resumeKey) resumeKey.textContent = formatKeyCodeLabel(this._keybinds.pauseAlt);
-      const techCloseKey = document.querySelector<HTMLElement>('#tech-dialog .dh-esc');
+      const techCloseKey = uiQuery<HTMLElement>('#tech-dialog .dh-esc');
       if (techCloseKey) techCloseKey.textContent = formatKeyCodeLabel(this._keybinds.techTree);
-      const btnSettings = document.getElementById('btn-settings');
+      const btnSettings = uiById('btn-settings');
       if (btnSettings) btnSettings.setAttribute('data-tip-keys', formatKeyCodeLabel(this._keybinds.settings));
-      const btnMute = document.getElementById('btn-mute');
+      const btnMute = uiById('btn-mute');
       if (btnMute) btnMute.setAttribute('data-tip-keys', formatKeyCodeLabel(this._keybinds.muteSfx));
-      const btnMusic = document.getElementById('btn-music');
+      const btnMusic = uiById('btn-music');
       if (btnMusic) btnMusic.setAttribute('data-tip-keys', formatKeyCodeLabel(this._keybinds.muteMusic));
-      const btnPause = document.getElementById('btn-pause');
+      const btnPause = uiById('btn-pause');
       if (btnPause) {
         btnPause.setAttribute(
           'data-tip-keys',
@@ -9094,6 +9095,7 @@ export class DialogsController {
     currentlyPaused = false,
     factionId = null,
   }: { currentlyPaused?: boolean; factionId?: string | null } = {}): void {
+    mountView('help');
     if (!this.helpDialog || this.helpDialog.open) return;
     if (!this.skirmishDialog?.open) {
       this._wasPausedBeforeModal = currentlyPaused;
@@ -9329,6 +9331,7 @@ export class DialogsController {
     sim: (SimulationLike & Record<string, any>) | null | undefined,
     { currentlyPaused = false, focusNodeId = null }: { currentlyPaused?: boolean; focusNodeId?: string | null } = {}
   ): void {
+    mountView('tech');
     if (!this.techDialog || this.techDialog.open) return;
     this._wasPausedBeforeModal = currentlyPaused;
     if (focusNodeId) {
@@ -9409,7 +9412,7 @@ export class DialogsController {
         ? 'ironbloom'
         : (this.skirmishConfig?.playerFaction as string | undefined)) ||
       'ironbloom';
-    const techTitleEl = document.getElementById('tech-title');
+    const techTitleEl = uiById('tech-title');
     if (techTitleEl) {
       const fShort = FACTIONS[activeFaction]
         ? getLocalizedFactionShort(activeFaction, FACTIONS[activeFaction].shortName)
@@ -9681,7 +9684,7 @@ export class DialogsController {
           ${canAct ? `<button type="button" id="btn-tech-act" class="bt pr dialog-btn primary tech-act-btn">${actLabel}</button>` : ''}
         </div>
       `;
-      const actBtn = document.getElementById('btn-tech-act');
+      const actBtn = uiById('btn-tech-act');
       if (actBtn) {
         actBtn.addEventListener('click', () => this.onTechAction(kind, n.id), listenerOptions(this));
       }
@@ -9894,11 +9897,11 @@ export class DialogsController {
       nodeEls.set(n.id, btn);
     }
 
-    const allFilterBtn = document.querySelector<HTMLButtonElement>('#tech-filter-bar [data-filter="all"]');
+    const allFilterBtn = uiQuery<HTMLButtonElement>('#tech-filter-bar [data-filter="all"]');
     if (allFilterBtn) {
       allFilterBtn.textContent = t('uiFront.tech.filterAllCount', { count: nodeMap.size }, `ALL (${nodeMap.size})`);
     }
-    const footerCountsEl = document.getElementById('tech-footer-counts');
+    const footerCountsEl = uiById('tech-footer-counts');
     if (footerCountsEl) {
       let ownedCount = 0;
       let activeCount = 0;
@@ -9962,6 +9965,7 @@ export class DialogsController {
     defaultReplayTitle?: string;
     orbitalFront?: { nextMapName: string; dispatch: string; onCommandDesk: () => void };
   }): void {
+    mountView('endgame');
     if (!this.endgameDialog || this.endgameDialog.open) return;
 
     const isSiege = gameMode === 'siege_protocol' || Boolean(siegeStats);
@@ -9979,15 +9983,15 @@ export class DialogsController {
     if (this.endgameDebrief) {
       this.endgameDebrief.hidden = true;
     }
-    const gradeColEl = document.getElementById('endgame-grade-col');
+    const gradeColEl = uiById('endgame-grade-col');
     if (gradeColEl) {
       gradeColEl.dataset.grade = '';
     }
-    const gradeLetterEl = document.getElementById('endgame-grade-letter');
+    const gradeLetterEl = uiById('endgame-grade-letter');
     if (gradeLetterEl) {
       gradeLetterEl.textContent = '—';
     }
-    const gradeScaleEl = document.getElementById('endgame-grade-scale');
+    const gradeScaleEl = uiById('endgame-grade-scale');
     if (gradeScaleEl) {
       for (const el of gradeScaleEl.querySelectorAll('.gs')) {
         el.classList.remove('on');
@@ -10103,7 +10107,7 @@ export class DialogsController {
               : t('uiFront.endgame.sub.defeat', undefined, 'ALL FRIENDLY STRUCTURES DESTROYED'));
     }
 
-    const heroTeamsEl = document.getElementById('endgame-hero-teams');
+    const heroTeamsEl = uiById('endgame-hero-teams');
     if (heroTeamsEl) {
       heroTeamsEl.replaceChildren();
       const teamList = Array.isArray(teams) ? teams : [];
@@ -10298,18 +10302,18 @@ export class DialogsController {
         `GRADE ${grade} · ${srcTag}`
       );
     }
-    const gradeColEl = document.getElementById('endgame-grade-col');
+    const gradeColEl = uiById('endgame-grade-col');
     if (gradeColEl) {
       gradeColEl.dataset.grade = grade;
       gradeColEl
         .querySelector('.gr')
         ?.setAttribute('aria-label', t('uiFront.endgame.gradeAria', { grade }, `Tactical grade ${grade}`));
     }
-    const gradeLetterEl = document.getElementById('endgame-grade-letter');
+    const gradeLetterEl = uiById('endgame-grade-letter');
     if (gradeLetterEl) {
       gradeLetterEl.textContent = grade;
     }
-    const gradeScaleEl = document.getElementById('endgame-grade-scale');
+    const gradeScaleEl = uiById('endgame-grade-scale');
     if (gradeScaleEl) {
       for (const el of gradeScaleEl.querySelectorAll<HTMLElement>('.gs')) {
         el.classList.toggle('on', el.dataset.grade === grade);
@@ -10356,6 +10360,7 @@ export class DialogsController {
   }
 
   openSavesDialog(data: SavesDialogData = {}, { currentlyPaused = false } = {}): void {
+    mountView('saves');
     if (!this.savesDialog) return;
     if (!this.skirmishDialog?.open) {
       this._wasPausedBeforeModal = currentlyPaused;
@@ -10387,7 +10392,7 @@ export class DialogsController {
     const visibleSlots = (Array.isArray(slots) ? slots : []).filter((s) => s && s.slotId !== 'autosave');
     const usedSlots = visibleSlots.filter((s) => s.occupied).length;
     const totalSlots = Math.max(visibleSlots.length, 5);
-    const usedEl = document.getElementById('saves-used-count');
+    const usedEl = uiById('saves-used-count');
     if (usedEl) {
       usedEl.textContent = t(
         'uiFront.saves.usedCount',
@@ -10395,7 +10400,7 @@ export class DialogsController {
         `${usedSlots} / ${totalSlots} USED`
       );
     }
-    const footerSummaryEl = document.getElementById('saves-footer-summary');
+    const footerSummaryEl = uiById('saves-footer-summary');
     if (footerSummaryEl) {
       const replayCount = Array.isArray(replays) ? replays.length : 0;
       footerSummaryEl.textContent = t(

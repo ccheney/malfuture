@@ -62,6 +62,12 @@
 }
 
 :root {
+  /* Local stacking order. Native dialog and popover top layers remain browser-owned. */
+  --z-hud: 20;
+  --z-popover: 65;
+  --z-splash: 9000;
+  --z-modal: calc(var(--z-splash) + 1);
+  --z-cursor: calc(var(--z-modal) + 1);
   --ink: #070b11;
   --void: #05080d;
   --glass-bg: rgba(10, 15, 23, 0.88);

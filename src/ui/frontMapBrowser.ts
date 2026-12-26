@@ -1,3 +1,4 @@
+import { uiById, uiQuery } from './deferredDom.js';
 import { listenerOptions } from './lifetime.js';
 /**
  * Battlefield column & full-screen Map Browser (`src/ui/frontMapBrowser.ts`).
@@ -453,10 +454,9 @@ export class FrontMapBrowserController {
 
   constructor(callbacks: FrontMapBrowserCallbacks) {
     this._cb = callbacks;
-    const byId = (id: string): HTMLElement | null =>
-      typeof document !== 'undefined' ? document.getElementById(id) : null;
+    const byId = (id: string): HTMLElement | null => (typeof document !== 'undefined' ? uiById(id) : null);
 
-    this.colRoot = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.fs-col-battlefield') : null;
+    this.colRoot = typeof document !== 'undefined' ? uiQuery<HTMLElement>('.fs-col-battlefield') : null;
     this.mapPosEl = byId('lobby-map-pos');
     this.btnMapPrev = byId('btn-map-prev') as HTMLButtonElement | null;
     this.btnChangeMap = byId('btn-change-map') as HTMLButtonElement | null;

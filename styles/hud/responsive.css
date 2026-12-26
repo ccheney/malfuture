@@ -519,20 +519,20 @@
   }
 
   /* If Doomsday stack or Ascendance Victory banner is also present on narrow screens, place Holo-Comms neatly below it. */
-  :where(:root:not([data-ui-auto-scale])) #app:has(> .doomsday-stack:not([hidden])) #holo-comms-panel,
-  :where(:root[data-ui-narrow-w='true']) #app:has(> .doomsday-stack:not([hidden])) #holo-comms-panel {
+  :where(:root:not([data-ui-auto-scale])) #app.doomsday-visible #holo-comms-panel,
+  :where(:root[data-ui-narrow-w='true']) #app.doomsday-visible #holo-comms-panel {
     right: 312px;
     top: 236px;
   }
 
-  :where(:root:not([data-ui-auto-scale])) #app:has(> #ascendance-banner:not([hidden])) #holo-comms-panel,
-  :where(:root[data-ui-narrow-w='true']) #app:has(> #ascendance-banner:not([hidden])) #holo-comms-panel {
+  :where(:root:not([data-ui-auto-scale])) #app.ascendance-visible #holo-comms-panel,
+  :where(:root[data-ui-narrow-w='true']) #app.ascendance-visible #holo-comms-panel {
     right: 312px;
     top: var(--below-ascendance, 228px);
   }
 
-  :where(:root:not([data-ui-auto-scale])) #app:has(> #ascendance-banner:not([hidden])):has(> .doomsday-stack:not([hidden])) #holo-comms-panel,
-  :where(:root[data-ui-narrow-w='true']) #app:has(> #ascendance-banner:not([hidden])):has(> .doomsday-stack:not([hidden])) #holo-comms-panel {
+  :where(:root:not([data-ui-auto-scale])) #app.ascendance-visible.doomsday-visible #holo-comms-panel,
+  :where(:root[data-ui-narrow-w='true']) #app.ascendance-visible.doomsday-visible #holo-comms-panel {
     right: 312px;
     top: calc(var(--below-ascendance, 228px) + 140px);
   }
@@ -1123,7 +1123,7 @@
   html:not(.spectate-bypass) .mobile-gate {
     position: fixed;
     inset: 0;
-    z-index: 9500;
+    z-index: var(--z-modal);
     display: flex;
     align-items: flex-start;
     justify-content: center;

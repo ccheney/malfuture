@@ -1,3 +1,4 @@
+import { uiById, mountView } from './deferredDom.js';
 import { hudInfoCard, presenting, presentInfoCard } from './hud/infoCard.js';
 import { disposeDom, listenerOptions, ownCleanup, ownObserver } from './lifetime.js';
 import { getActiveUiScale } from './uiScale.js';
@@ -3044,99 +3045,99 @@ export class HUDController {
     this.envPillEl = document.getElementById('env-status-pill');
     this.envIconEl = document.getElementById('env-status-icon');
     this.envTextEl = document.getElementById('env-status-text');
-    this.waveTrackerPillEl = document.getElementById('wave-tracker-pill');
-    this.waveNumEl = document.getElementById('wave-tracker-num');
-    this.wavePhaseEl = document.getElementById('wave-tracker-phase');
-    this.waveTimerEl = document.getElementById('wave-tracker-timer');
-    this.waveProgressEl = document.getElementById('wave-tracker-progress');
-    this.waveFillEl = document.getElementById('wave-tracker-fill');
-    this.waveHostilesEl = document.getElementById('wave-tracker-hostiles');
-    this.waveEventEl = document.getElementById('wave-tracker-event');
-    this.waveScoreEl = document.getElementById('wave-tracker-score');
-    this.waveTelegraphBannerEl = document.getElementById('wave-telegraph-banner');
-    this.waveTelegraphThreatEl = document.getElementById('wave-telegraph-threat');
-    this.waveTelegraphPortalsEl = document.getElementById('wave-telegraph-portals');
-    this.waveTelegraphCompEl = document.getElementById('wave-telegraph-comp');
-    this.doomsdayStackEl = document.getElementById('doomsday-stack');
-    this.doomsdayAlertEl = document.getElementById('doomsday-stack-alert');
-    this.doomsdayRowsEl = document.getElementById('doomsday-stack-rows');
+    this.waveTrackerPillEl = uiById('wave-tracker-pill');
+    this.waveNumEl = uiById('wave-tracker-num');
+    this.wavePhaseEl = uiById('wave-tracker-phase');
+    this.waveTimerEl = uiById('wave-tracker-timer');
+    this.waveProgressEl = uiById('wave-tracker-progress');
+    this.waveFillEl = uiById('wave-tracker-fill');
+    this.waveHostilesEl = uiById('wave-tracker-hostiles');
+    this.waveEventEl = uiById('wave-tracker-event');
+    this.waveScoreEl = uiById('wave-tracker-score');
+    this.waveTelegraphBannerEl = uiById('wave-telegraph-banner');
+    this.waveTelegraphThreatEl = uiById('wave-telegraph-threat');
+    this.waveTelegraphPortalsEl = uiById('wave-telegraph-portals');
+    this.waveTelegraphCompEl = uiById('wave-telegraph-comp');
+    this.doomsdayStackEl = uiById('doomsday-stack');
+    this.doomsdayAlertEl = uiById('doomsday-stack-alert');
+    this.doomsdayRowsEl = uiById('doomsday-stack-rows');
     this._doomsdayRowPool = [];
-    this.nomadicPillEl = document.getElementById('nomadic-caravan-pill');
-    this.nomadicStatusEl = document.getElementById('nomadic-caravan-status');
-    this.nomadicFootprintEl = document.getElementById('nomadic-caravan-footprint');
-    this.nomadicActionBtn = document.getElementById('nomadic-action-btn') as HTMLButtonElement | null;
-    this.nomadicActionKeyEl = document.getElementById('nomadic-action-key');
-    this.nomadicActionLabelEl = document.getElementById('nomadic-action-label');
+    this.nomadicPillEl = uiById('nomadic-caravan-pill');
+    this.nomadicStatusEl = uiById('nomadic-caravan-status');
+    this.nomadicFootprintEl = uiById('nomadic-caravan-footprint');
+    this.nomadicActionBtn = uiById('nomadic-action-btn') as HTMLButtonElement | null;
+    this.nomadicActionKeyEl = uiById('nomadic-action-key');
+    this.nomadicActionLabelEl = uiById('nomadic-action-label');
     reserveButtonLabels(
       this.nomadicActionLabelEl,
       t('uiHud.nomadic.actionPack', undefined, 'PACK'),
       t('uiHud.nomadic.actionJump', undefined, 'JUMP'),
       t('uiHud.nomadic.actionLost', undefined, 'LOST')
     );
-    this.nomadicIntegrityBarEl = document.getElementById('nomadic-integrity-bar');
-    this.nomadicIntegrityFillEl = document.getElementById('nomadic-integrity-fill');
-    this.nomadicIntegrityTextEl = document.getElementById('nomadic-integrity-text');
-    this.nomadicReserveBarEl = document.getElementById('nomadic-reserve-bar');
-    this.nomadicReserveFillEl = document.getElementById('nomadic-reserve-fill');
-    this.nomadicReserveTextEl = document.getElementById('nomadic-reserve-text');
+    this.nomadicIntegrityBarEl = uiById('nomadic-integrity-bar');
+    this.nomadicIntegrityFillEl = uiById('nomadic-integrity-fill');
+    this.nomadicIntegrityTextEl = uiById('nomadic-integrity-text');
+    this.nomadicReserveBarEl = uiById('nomadic-reserve-bar');
+    this.nomadicReserveFillEl = uiById('nomadic-reserve-fill');
+    this.nomadicReserveTextEl = uiById('nomadic-reserve-text');
     this._nomadicLocalPeakByAnchor = new Map();
     this._nomadicLastView = null;
-    this.monolithPillEl = document.getElementById('monolith-siege-pill');
-    this.monolithRoleBadgeEl = document.getElementById('monolith-role-badge');
-    this.monolithPhaseBadgeEl = document.getElementById('monolith-phase-badge');
-    this.monolithClockTimerEl = document.getElementById('monolith-clock-timer');
-    this.monolithClockProgressEl = document.getElementById('monolith-clock-progress');
-    this.monolithClockFillEl = document.getElementById('monolith-clock-fill');
-    this.monolithOuterBarEl = document.getElementById('monolith-outer-bar');
-    this.monolithOuterFillEl = document.getElementById('monolith-outer-fill');
-    this.monolithOuterTextEl = document.getElementById('monolith-outer-text');
-    this.monolithKeepBarEl = document.getElementById('monolith-keep-bar');
-    this.monolithKeepFillEl = document.getElementById('monolith-keep-fill');
-    this.monolithKeepTextEl = document.getElementById('monolith-keep-text');
+    this.monolithPillEl = uiById('monolith-siege-pill');
+    this.monolithRoleBadgeEl = uiById('monolith-role-badge');
+    this.monolithPhaseBadgeEl = uiById('monolith-phase-badge');
+    this.monolithClockTimerEl = uiById('monolith-clock-timer');
+    this.monolithClockProgressEl = uiById('monolith-clock-progress');
+    this.monolithClockFillEl = uiById('monolith-clock-fill');
+    this.monolithOuterBarEl = uiById('monolith-outer-bar');
+    this.monolithOuterFillEl = uiById('monolith-outer-fill');
+    this.monolithOuterTextEl = uiById('monolith-outer-text');
+    this.monolithKeepBarEl = uiById('monolith-keep-bar');
+    this.monolithKeepFillEl = uiById('monolith-keep-fill');
+    this.monolithKeepTextEl = uiById('monolith-keep-text');
     this._monolithLastView = null;
-    this.gauntletObjPillEl = document.getElementById('gauntlet-objectives-pill');
-    this.gauntletOpBadgeEl = document.getElementById('gauntlet-op-badge');
-    this.gauntletMedalBadgeEl = document.getElementById('gauntlet-medal-badge');
-    this.gauntletSkydropBadgeEl = document.getElementById('gauntlet-skydrop-badge');
-    this.gauntletClockTimerEl = document.getElementById('gauntlet-clock-timer');
-    this.gauntletObjListEl = document.getElementById('gauntlet-objectives-list');
-    this.gauntletCheckpointsEl = document.getElementById('gauntlet-checkpoints-row');
-    this.gauntletSquadPanelEl = document.getElementById('gauntlet-squad-panel');
-    this.gauntletSquadCountEl = document.getElementById('gauntlet-squad-count');
-    this.btnGauntletSelectAll = document.getElementById('btn-gauntlet-select-all') as HTMLButtonElement | null;
-    this.gauntletSquadListEl = document.getElementById('gauntlet-squad-list');
+    this.gauntletObjPillEl = uiById('gauntlet-objectives-pill');
+    this.gauntletOpBadgeEl = uiById('gauntlet-op-badge');
+    this.gauntletMedalBadgeEl = uiById('gauntlet-medal-badge');
+    this.gauntletSkydropBadgeEl = uiById('gauntlet-skydrop-badge');
+    this.gauntletClockTimerEl = uiById('gauntlet-clock-timer');
+    this.gauntletObjListEl = uiById('gauntlet-objectives-list');
+    this.gauntletCheckpointsEl = uiById('gauntlet-checkpoints-row');
+    this.gauntletSquadPanelEl = uiById('gauntlet-squad-panel');
+    this.gauntletSquadCountEl = uiById('gauntlet-squad-count');
+    this.btnGauntletSelectAll = uiById('btn-gauntlet-select-all') as HTMLButtonElement | null;
+    this.gauntletSquadListEl = uiById('gauntlet-squad-list');
     this.buildTabsEl = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.build-tabs') : null;
     this.sidebarFooterEl =
       typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.sidebar-footer') : null;
-    this.powersBarEl = document.getElementById('powers-bar');
+    this.powersBarEl = uiById('powers-bar');
     this.ribbonResourcesEl =
       typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.ribbon-resources') : null;
     this._gauntletObjPool = [];
     this._gauntletCheckpointPool = [];
     this._gauntletSquadPool = [];
     this._gauntletLastView = null;
-    this.btnTech = document.getElementById('btn-tech') as HTMLButtonElement | null;
-    this.btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement | null;
-    this.btnPause = document.getElementById('btn-pause') as HTMLButtonElement | null;
-    this.btnMute = document.getElementById('btn-mute') as HTMLButtonElement | null;
-    this.btnMusic = document.getElementById('btn-music') as HTMLButtonElement | null;
-    this.btnMusicNext = document.getElementById('btn-music-next') as HTMLButtonElement | null;
-    this.btnMusicPicker = document.getElementById('btn-music-picker') as HTMLButtonElement | null;
-    this.musicModeBadge = document.getElementById('music-mode-badge');
-    this.musicTrackTitle = document.getElementById('music-title');
-    this.musicJukeboxPopover = document.getElementById('music-jukebox-popover');
-    this.musicJukeboxCount = document.getElementById('music-jukebox-count');
-    this.musicJukeboxModeBtn = document.getElementById('btn-music-mode-toggle') as HTMLButtonElement | null;
-    this.musicJukeboxEq = document.getElementById('music-jukebox-eq');
-    this.musicJukeboxNowTitle = document.getElementById('music-jukebox-now-title');
-    this.musicJukeboxNowTag = document.getElementById('music-jukebox-now-tag');
-    this.btnJukeboxPrev = document.getElementById('btn-jukebox-prev') as HTMLButtonElement | null;
-    this.btnJukeboxPlay = document.getElementById('btn-jukebox-play') as HTMLButtonElement | null;
-    this.btnJukeboxNext = document.getElementById('btn-jukebox-next') as HTMLButtonElement | null;
-    this.musicJukeboxVol = document.getElementById('music-jukebox-vol') as HTMLInputElement | null;
-    this.musicJukeboxVolPct = document.getElementById('music-jukebox-vol-pct');
-    this.musicJukeboxTabs = document.getElementById('music-jukebox-tabs');
-    this.musicJukeboxList = document.getElementById('music-jukebox-list');
+    this.btnTech = uiById('btn-tech') as HTMLButtonElement | null;
+    this.btnSpeed = uiById('btn-speed') as HTMLButtonElement | null;
+    this.btnPause = uiById('btn-pause') as HTMLButtonElement | null;
+    this.btnMute = uiById('btn-mute') as HTMLButtonElement | null;
+    this.btnMusic = uiById('btn-music') as HTMLButtonElement | null;
+    this.btnMusicNext = uiById('btn-music-next') as HTMLButtonElement | null;
+    this.btnMusicPicker = uiById('btn-music-picker') as HTMLButtonElement | null;
+    this.musicModeBadge = uiById('music-mode-badge');
+    this.musicTrackTitle = uiById('music-title');
+    this.musicJukeboxPopover = uiById('music-jukebox-popover');
+    this.musicJukeboxCount = uiById('music-jukebox-count');
+    this.musicJukeboxModeBtn = uiById('btn-music-mode-toggle') as HTMLButtonElement | null;
+    this.musicJukeboxEq = uiById('music-jukebox-eq');
+    this.musicJukeboxNowTitle = uiById('music-jukebox-now-title');
+    this.musicJukeboxNowTag = uiById('music-jukebox-now-tag');
+    this.btnJukeboxPrev = uiById('btn-jukebox-prev') as HTMLButtonElement | null;
+    this.btnJukeboxPlay = uiById('btn-jukebox-play') as HTMLButtonElement | null;
+    this.btnJukeboxNext = uiById('btn-jukebox-next') as HTMLButtonElement | null;
+    this.musicJukeboxVol = uiById('music-jukebox-vol') as HTMLInputElement | null;
+    this.musicJukeboxVolPct = uiById('music-jukebox-vol-pct');
+    this.musicJukeboxTabs = uiById('music-jukebox-tabs');
+    this.musicJukeboxList = uiById('music-jukebox-list');
     this._musicCatalog =
       Array.isArray(callbacks?.musicCatalog) && callbacks.musicCatalog.length > 0
         ? callbacks.musicCatalog.filter((t) => t && t.mood === 'ambient')
@@ -3144,22 +3145,22 @@ export class HUDController {
     this._jukeboxOpen = false;
     this._jukeboxFilter = 'all';
     this._lastActiveTrackId = null;
-    this.btnSettings = document.getElementById('btn-settings') as HTMLButtonElement | null;
-    this.btnHelp = document.getElementById('btn-help') as HTMLButtonElement | null;
-    this.btnMenu = document.getElementById('btn-menu') as HTMLButtonElement | null;
+    this.btnSettings = uiById('btn-settings') as HTMLButtonElement | null;
+    this.btnHelp = uiById('btn-help') as HTMLButtonElement | null;
+    this.btnMenu = uiById('btn-menu') as HTMLButtonElement | null;
 
-    this.btnPowerEmp = document.getElementById('btn-power-emp') as HTMLButtonElement | null;
-    this.powerEmpStatus = document.getElementById('power-emp-status');
-    this.btnPowerRecon = document.getElementById('btn-power-recon') as HTMLButtonElement | null;
-    this.powerReconStatus = document.getElementById('power-recon-status');
-    this.btnPowerCatalyst = document.getElementById('btn-power-catalyst') as HTMLButtonElement | null;
-    this.powerCatalystStatus = document.getElementById('power-catalyst-status');
+    this.btnPowerEmp = uiById('btn-power-emp') as HTMLButtonElement | null;
+    this.powerEmpStatus = uiById('power-emp-status');
+    this.btnPowerRecon = uiById('btn-power-recon') as HTMLButtonElement | null;
+    this.powerReconStatus = uiById('power-recon-status');
+    this.btnPowerCatalyst = uiById('btn-power-catalyst') as HTMLButtonElement | null;
+    this.powerCatalystStatus = uiById('power-catalyst-status');
 
-    this.modeBanner = document.getElementById('mode-banner');
-    this.modeBannerIconEl = document.getElementById('mode-banner-icon');
-    this.modeBannerText = document.getElementById('mode-banner-text');
-    this.pauseBanner = document.getElementById('pause-banner');
-    this.placementTagEl = document.getElementById('placement-validity-tag');
+    this.modeBanner = uiById('mode-banner');
+    this.modeBannerIconEl = uiById('mode-banner-icon');
+    this.modeBannerText = uiById('mode-banner-text');
+    this.pauseBanner = uiById('pause-banner');
+    this.placementTagEl = uiById('placement-validity-tag');
     this.alertJumpEl = document.getElementById('alert-jump-lbl');
     this.alertKeyEl = document.getElementById('alert-keycap');
     this._pointerX = 480;
@@ -4955,7 +4956,16 @@ export class HUDController {
     this._rebuildTabGrid(tab);
   }
 
+  private _pendingGridBuild: string | null = null;
+
   _rebuildTabGrid(tab: string): void {
+    // The paused background match behind the menu needs no production cards or tooltip triggers.
+    const body = typeof document === 'undefined' ? null : document.body?.classList;
+    if (body?.contains?.('is-booting') || body?.contains?.('in-lobby')) {
+      this._pendingGridBuild = tab;
+      return;
+    }
+    this._pendingGridBuild = null;
     const simTeamIdx = this._lastSim ? (this._lastSim.localTeam ?? this._lastSim.playerTeam ?? 0) : 0;
     const activeFactionId =
       (simTeamIdx >= 0 ? this._lastSim?.teams?.[simTeamIdx]?.faction : null) || this._activeFaction || 'ironbloom';
@@ -5355,6 +5365,7 @@ export class HUDController {
   ): void {
     if (!sim) return;
     this._lastSim = sim;
+    if (this._pendingGridBuild) this._rebuildTabGrid(this._pendingGridBuild);
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const selIds = uiState.selectedIds as number[] | undefined;
     const rosterKey =
@@ -6491,6 +6502,7 @@ export class HUDController {
     const view = getGauntletHudViewState(sim, playerTeam, selectedIds, ignoreFog);
     this._gauntletLastView = view;
 
+    if (view.visible) mountView('gauntlet-objectives');
     this._setHidden('gauntletObjHidden', this.gauntletObjPillEl, !view.visible);
     this._setHidden('gauntletSquadHidden', this.gauntletSquadPanelEl, !view.visible);
     if (!view.visible) return;
@@ -6713,6 +6725,7 @@ export class HUDController {
     const ignoreFog = Boolean(uiState.ignoreFog || playerTeam < 0);
     const view = getMonolithSiegeViewState(sim, playerTeam, ignoreFog);
     this._monolithLastView = view;
+    if (view.visible) mountView('monolith-siege');
     this._setHidden('monolithPillHidden', pill, !view.visible);
     if (!view.visible) return;
 
@@ -6795,6 +6808,7 @@ export class HUDController {
     const view =
       peak > provisional.reserveBaseline ? getNomadicCaravanViewState(sim, playerTeam, ignoreFog, peak) : provisional;
     this._nomadicLastView = view;
+    if (view.visible) mountView('nomadic-caravan');
     this._setHidden('nomadicPillHidden', pill, !view.visible);
     if (!view.visible) return;
 
@@ -6905,6 +6919,7 @@ export class HUDController {
     const ignoreFog = Boolean(uiState.ignoreFog || playerTeam < 0);
     const view = getDoomsdayStackViewState(sim, playerTeam, ignoreFog, this.readOnlyMode || playerTeam < 0);
     this._setHidden('doomsdayStackHidden', stackEl, !view.visible);
+    this.doomsdayStackEl?.parentElement?.classList?.toggle('doomsday-visible', view.visible);
     if (!view.visible) return;
 
     if (this.doomsdayAlertEl) {
@@ -7115,6 +7130,7 @@ export class HUDController {
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const ignoreFog = Boolean(uiState.ignoreFog || playerTeam < 0);
     const view = getWaveTrackerViewState(sim, playerTeam, ignoreFog);
+    if (view.visible) mountView('wave-tracker');
     this._setHidden('waveTrackerPill', pill, !view.visible);
     if (!view.visible) return;
 

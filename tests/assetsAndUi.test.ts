@@ -1965,7 +1965,7 @@ test('HUD hover cards pass pointer events through, sunbeams gate on weather/nigh
   const tokensCss = fs.readFileSync(path.resolve('styles/hud/tokens.css'), 'utf8');
   const holoCss = fs.readFileSync(path.resolve('styles/hud/holoComms.css'), 'utf8');
   assert.ok(html.includes('id="cataclysm-cinematic-overlay"'));
-  assert.ok(html.includes('id="virtual-cursor-overlay"') && html.includes('z-index:10000'));
+  assert.ok(html.includes('id="virtual-cursor-overlay"') && html.includes('z-index:var(--z-cursor)'));
   assert.match(expCss, /\.cataclysm-cinematic-overlay\s*\{[\s\S]*pointer-events:\s*none;/);
   assert.match(tokensCss, /body\.rts-fullscreen-cursor\s*,/);
   assert.match(holoCss, /#holo-comms-panel[\s\S]*top:\s*68px;[\s\S]*right:\s*312px;/);

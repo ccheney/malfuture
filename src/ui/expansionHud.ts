@@ -2032,6 +2032,7 @@ export class ExpansionHud extends CachedDomController {
     this.coreDelays.sync('siege_clock', sim, playerTeam, playable && sim.gameMode === 'monolith_siege');
     const anyAsc = showRelicAsc || showSacredAsc || showWonderAsc;
     this._setHidden('ascHidden', this.ascendanceEl, !anyAsc);
+    this.ascendanceEl?.parentElement?.classList?.toggle('ascendance-visible', anyAsc);
     if (!anyAsc) return;
 
     const toneFor = (holderTeam: number, holderAll: number | null): 'is-neutral' | 'is-friendly' | 'is-enemy' => {
