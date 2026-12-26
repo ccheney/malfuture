@@ -1,3 +1,4 @@
+import { resolveElimination } from './sim/victory.js';
 /**
  * Authoritative 20 Hz Deterministic RTS Simulation Engine for MALFUTURE.
  * Pure ES module with zero DOM/WebGL dependencies.
@@ -3098,74 +3099,7 @@ export class Simulation {
       }
     });
 
-    const lt = this.localTeam ?? 0;
-    let humanCount = 0;
-    let anyAlive = false;
-    let firstAlive: SimTeamState | null = null;
-    let anyAliveEnemy = false;
-    let firstAliveEnemy: SimTeamState | null = null;
-    // The match ends for an observer when every surviving team is allied with every other. Read the
-    // live stance (diplomacy between humans can ally or split teams), not the lobby alliance id.
-    let aliveCount = 0;
-    let allAliveAllied = true;
-    const aliveTeams = this._victoryAliveTeams;
-
-    for (let t = 0; t < teamCount; t++) {
-      const ts = this.teams[t];
-      if (!ts) continue;
-      if (ts.isHuman) humanCount++;
-      if (ts.defeated) continue;
-      anyAlive = true;
-      if (!firstAlive) firstAlive = ts;
-      for (let a = 0; allAliveAllied && a < aliveCount; a++) {
-        if (!this.isAllyTeam(aliveTeams[a], t)) allAliveAllied = false;
-      }
-      aliveTeams[aliveCount++] = t;
-      if (t !== lt && !this.isAllyTeam(lt, t)) {
-        anyAliveEnemy = true;
-        if (!firstAliveEnemy) firstAliveEnemy = ts;
-      }
-    }
-
-    if (!anyAlive || !firstAlive) {
-      this.gameOver = true;
-      this.winner = -1;
-      this.winningTeam = -1;
-      this.winningAlliance = -1;
-    } else if (lt < 0) {
-      if (allAliveAllied) {
-        this.gameOver = true;
-        this.winner = teamCount === 2 ? firstAlive.id : (firstAlive.allianceTeam ?? firstAlive.id);
-        this.winningTeam = firstAlive.id;
-        this.winningAlliance = firstAlive.allianceTeam ?? firstAlive.id + 1;
-      }
-    } else if (allAliveAllied) {
-      this.gameOver = true;
-      const winTeam = this.isAllyTeam(lt, firstAlive.id) ? lt : firstAlive.id;
-      const winTeamObj = this.teams[winTeam] || firstAlive;
-      this.winningTeam = winTeam;
-      this.winningAlliance = winTeamObj.allianceTeam ?? winTeam + 1;
-      if (this.isAllyTeam(lt, firstAlive.id)) {
-        this.winner = lt;
-      } else {
-        this.winner = teamCount === 2 ? firstAlive.id : (firstAlive.allianceTeam ?? firstAlive.id);
-      }
-    } else if (humanCount <= 1 && this.teams[lt]?.defeated) {
-      this.gameOver = true;
-      const winTeamObj = firstAliveEnemy || firstAlive;
-      this.winningTeam = winTeamObj.id;
-      this.winningAlliance = winTeamObj.allianceTeam ?? winTeamObj.id + 1;
-      if (firstAliveEnemy) {
-        this.winner = teamCount === 2 ? firstAliveEnemy.id : (firstAliveEnemy.allianceTeam ?? firstAliveEnemy.id);
-      } else {
-        this.winner = teamCount === 2 ? firstAlive.id : (firstAlive.allianceTeam ?? firstAlive.id);
-      }
-    } else if (!anyAliveEnemy) {
-      this.gameOver = true;
-      this.winner = lt;
-      this.winningTeam = lt;
-      this.winningAlliance = this.teams[lt]?.allianceTeam ?? lt + 1;
-    }
+    resolveElimination(this, teamCount);
     if (this.gameOver && anyNewSuddenDeath && !this.victoryReason) {
       this.victoryReason = 'sudden_death_mcv';
     }

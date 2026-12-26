@@ -626,7 +626,7 @@ interface WinnerSimLike {
  * `sim.winner` alone is ambiguous: it holds a team id in a two-team match or when the local team
  * won, and an alliance id otherwise. Objective victories (relic, wonder, sacred resonator) name
  * their alliance on the system that ended the match; an elimination is won by the one alliance
- * left standing; when a lone human is beaten with several alliances alive, by the alliance
+ * left standing; for older recordings explicitly naming a winner with multiple survivors, by the alliance
  * `sim.winner` names; and when the local team is still standing with only allies left (a pact can
  * ally teams of different alliances), by the local team and its allies, since `sim.winner` then
  * holds the local team id. Read once at game over on the main thread, never inside a step.

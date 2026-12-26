@@ -1,3 +1,4 @@
+import { offerSoloDefeat, SoloDefeatDialog } from './ui/soloDefeat.js';
 /**
  * MALFUTURE Application Entry Point.
  * Bootstraps WebGL2, ComicRenderer, procedural 3D models, AudioEngine, Camera,
@@ -777,6 +778,7 @@ async function main(): Promise<void> {
   let lastYardNotice = -Infinity;
   let hadLocalYard = false;
   let defeatSequencePending = false;
+  const soloDefeat = new SoloDefeatDialog();
   let defeatedObserverActive = false;
   let currentReplaySpeed = 1;
   const getLocalTeam = (): number => sim?.localTeam ?? sim?.playerTeam ?? 0;
@@ -1802,6 +1804,7 @@ async function main(): Promise<void> {
   let startReplayPlayback: (replayData: ReplayData, opts?: { pausedForBriefing?: boolean }) => void = () => {};
 
   const togglePause = () => {
+    if (soloDefeat.open) return;
     if (replayManager.playback) {
       const pb = replayManager.playback;
       if (pb.ended) {
@@ -2830,32 +2833,6 @@ async function main(): Promise<void> {
     },
   });
 
-  const syncDefeatedObserverMode = () => {
-    if (!sim || replayManager.playback || defeatedObserverActive) return;
-    if (!shouldEnterDefeatedObserver(sim)) return;
-    defeatedObserverActive = true;
-    hadLocalYard = false;
-    holoComms.clearYardDamage();
-    hud?.setReadOnly?.(true);
-    input?.setReadOnly?.(true);
-    input?._abortWallPainting?.();
-    uiState.placement.active = false;
-    uiState.placement.type = null;
-    uiState.mode = 'normal';
-    uiState.selectedIds = [];
-    uiState.selectedMapObject = null;
-    povTeam = -1;
-    replayPovMode = 'observer';
-    if (renderer) renderer.ignoreFog = true;
-    observerHud?.enter('live', 'observer');
-    syncReplayPovOptions();
-    const obsView = (getRenderSim() || sim) as unknown as HudSimLike;
-    siegeCueTracker.seedFromSim(obsView);
-    doomsdayCueTracker.seedFromSim(obsView);
-    hudRef?.showToast?.(t('uiFront.main.defeatedObserverMode', undefined, 'Eliminated — Observer mode active'), 3600);
-    syncWebMcp();
-  };
-
   let lastFinalizedReplay: ReplayData | null = null;
   let lastFinalizedReplayBytes: Uint8Array | null = null;
 
@@ -3174,6 +3151,7 @@ async function main(): Promise<void> {
       ...simMatchOpts
     } = matchConfig as MatchOpts;
     const activeCampaignScenario = opts.campaignScenario ?? campaignScenario ?? null;
+    soloDefeat.dispose();
     sim = new Simulation(map as unknown as Simulation['map'], {
       ...simMatchOpts,
       dayNightEnabled: simDayNightEnabled,
@@ -3747,6 +3725,7 @@ async function main(): Promise<void> {
     const map = matchMap(mapId, mapSeed, restoreMapOpts);
 
     const { map: _ignoredCfgMap, ...simCfg } = cfg;
+    soloDefeat.dispose();
     sim = new Simulation(map, {
       ...simCfg,
       mapId,
@@ -4668,20 +4647,6 @@ async function main(): Promise<void> {
     }
   };
 
-  const handleSurrender = () => {
-    if (!sim || !observerGate.canSurrender(Boolean(sim.gameOver))) return;
-    const localTeam = getLocalTeam();
-    if (!dispatchCommand('surrender', {})) {
-      sim.surrenderTeam?.(localTeam);
-      syncDefeatedObserverMode();
-    }
-    if (netSession.isOnline()) {
-      netSession.sendChat?.(t('uiFront.main.surrenderChat', undefined, 'I surrender!'), 'all');
-    }
-    hudRef?.showToast?.(t('uiFront.main.surrenderedToast', undefined, 'You surrendered the match.'), 2800);
-    audio.playClick();
-  };
-
   const refreshOpenLobbies = async () => {
     const res = await matchmaker.listRooms();
     cachedOpenLobbies = Array.isArray(res.rooms)
@@ -4838,6 +4803,88 @@ async function main(): Promise<void> {
         })()
       : currentMatchOpts;
     startSkirmish({ ...baseOpts, ...opts, startPaused: false });
+  };
+
+  const syncDefeatedObserverMode = (spectate = false) => {
+    if (!sim || replayManager.playback || defeatedObserverActive) return;
+    if (!shouldEnterDefeatedObserver(sim)) return;
+    if (!spectate && offerSoloDefeat(sim, currentMatchWasMultiplayer || netSession.isOnline())) {
+      if (soloDefeat.open) return;
+      const lost = sim;
+      const player = lost.teams[lost.localTeam];
+      setPaused(true);
+      clearAutosave();
+      input?.releaseLocks?.();
+      hudRef?.setReadOnly?.(true);
+      inputRef?.setReadOnly?.(true);
+      if (!matchHistoryRecorded) {
+        matchHistoryRecorded = true;
+        recordMatchResult({
+          victory: false,
+          faction: player.faction,
+          difficulty: lost.teams.find((v) => !v.isHuman)?.difficulty || currentMatchOpts.difficulty || 'normal',
+        });
+        dialogs.syncMatchHistoryBadge?.();
+      }
+      soloDefeat.show((choice) => {
+        if (sim !== lost) return;
+        if (choice === 'spectate') {
+          syncDefeatedObserverMode(true);
+          setPaused(false);
+          return;
+        }
+        if (replayManager.isRecording())
+          lastFinalizedReplay = replayManager.stopRecording(lost.tick, buildReplaySummary(lost));
+        dialogs.hasActiveMatch = false;
+        accumulator = 0;
+        sim = null;
+        if (choice === 'restart') launchSoloRematch();
+        else {
+          observerHud.exit();
+          music.setContext({ mode: 'menu', matchOver: false });
+          document.body?.classList?.add('in-lobby');
+          dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings, view: 'menu' });
+          syncWebMcp();
+          syncWakeLockWanted();
+        }
+      });
+      return;
+    }
+    defeatedObserverActive = true;
+    hadLocalYard = false;
+    holoComms.clearYardDamage();
+    hud?.setReadOnly?.(true);
+    input?.setReadOnly?.(true);
+    input?._abortWallPainting?.();
+    uiState.placement.active = false;
+    uiState.placement.type = null;
+    uiState.mode = 'normal';
+    uiState.selectedIds = [];
+    uiState.selectedMapObject = null;
+    povTeam = -1;
+    replayPovMode = 'observer';
+    if (renderer) renderer.ignoreFog = true;
+    observerHud?.enter('live', 'observer');
+    syncReplayPovOptions();
+    const obsView = (getRenderSim() || sim) as unknown as HudSimLike;
+    siegeCueTracker.seedFromSim(obsView);
+    doomsdayCueTracker.seedFromSim(obsView);
+    hudRef?.showToast?.(t('uiFront.main.defeatedObserverMode', undefined, 'Eliminated — Observer mode active'), 3600);
+    syncWebMcp();
+  };
+
+  const handleSurrender = () => {
+    if (!sim || !observerGate.canSurrender(Boolean(sim.gameOver))) return;
+    const localTeam = getLocalTeam();
+    if (!dispatchCommand('surrender', {})) {
+      sim.surrenderTeam?.(localTeam);
+      syncDefeatedObserverMode();
+    }
+    if (netSession.isOnline()) {
+      netSession.sendChat?.(t('uiFront.main.surrenderChat', undefined, 'I surrender!'), 'all');
+    }
+    hudRef?.showToast?.(t('uiFront.main.surrenderedToast', undefined, 'You surrendered the match.'), 2800);
+    audio.playClick();
   };
 
   const showCampaignDesk = async (commandId?: OrbitalFront['command']) => {
