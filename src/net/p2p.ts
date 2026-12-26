@@ -10,6 +10,8 @@
  * Topology: Host-Star (up to 6 players total: 1 Host + 5 Guests).
  */
 
+import { detectWebCryptoPqcSupport, generateHostPqcIdentity, signHostAction, type PqcHostIdentity } from './pqc.js';
+import { signalAuthAction } from './pqcShared.js';
 import { t } from '../i18n/format.js';
 import { versionMismatchError } from '../game/versionRefusal.js';
 import type { NetSnapshot } from '../game/types.js';
@@ -275,6 +277,8 @@ interface PendingOfferRecord {
 }
 
 interface ChunkBufferEntry {
+  peerId: string;
+  bytes: number;
   parts: string[];
   received: number;
   total: number;
@@ -723,6 +727,11 @@ export class P2PRoom {
   private _bcReady: boolean;
   private _bcJoinTimer: ReturnType<typeof setInterval> | null;
   private _trackerSockets: Map<string, TrackerSocketEntry>;
+  private _signalIdentity?: PqcHostIdentity;
+  private _seatProofs: string[] = [];
+  seatProof(slot: number): string | undefined {
+    return this._seatProofs[slot];
+  }
   private _signalHostSecret: string | null;
   /** The secret this host registers its room with. The same on every try, so a lost reply does no harm. */
   private _signalRoomSecret: string | null;
@@ -947,6 +956,21 @@ export class P2PRoom {
     this.localPeerId = opts.peerId || generatePeerId();
     this.hostPeerId = this.localPeerId;
 
+    // A scoped host identity signs signaling requests and private slot capabilities.
+    // Pre-sign before opening the room so match launch can remain synchronous.
+    if ((await detectWebCryptoPqcSupport()).mlDsa65) {
+      const identity = await generateHostPqcIdentity();
+      const proofs = await Promise.all(
+        Array.from({ length: MAX_GUEST_PEERS + 1 }, async (_, slot) => {
+          const auth = await signHostAction(identity, 'seat-v1:' + slot, requestedCode);
+          return [auth.timestamp, auth.nonce, auth.signature].join('.');
+        })
+      );
+      if (epoch !== this._sessionEpoch) return null;
+      this._signalIdentity = identity;
+      this._seatProofs = proofs;
+    }
+    if (epoch !== this._sessionEpoch) return null;
     return this._activateRoomSession(epoch, opts.enableTrackers);
   }
 
@@ -2622,40 +2646,56 @@ export class P2PRoom {
     const frame = parsed as Record<string, unknown>;
 
     if (frame.__p2p === 'chunk') {
-      // The last chunk counts as the message, also when an earlier one was dropped as stale.
-      if (peer.link && frame.idx === Number(frame.total) - 1) peer.link.got++;
-      const key = `${peer.peerId}:${String(frame.id)}`;
+      const { id, idx, total, data } = frame;
+      if (
+        fromChunks ||
+        typeof id !== 'number' ||
+        !Number.isSafeInteger(id) ||
+        typeof total !== 'number' ||
+        !Number.isInteger(total) ||
+        total < 1 ||
+        total > 256 ||
+        typeof idx !== 'number' ||
+        !Number.isInteger(idx) ||
+        idx < 0 ||
+        idx >= total ||
+        typeof data !== 'string' ||
+        data.length > CHUNK_THRESHOLD_CHARS
+      )
+        return;
+      const key = `${peer.peerId}:${id}`;
       let entry = this._chunkBuffers.get(key);
-      if (!entry) {
-        if (
-          typeof frame.total !== 'number' ||
-          !Number.isInteger(frame.total) ||
-          frame.total <= 0 ||
-          frame.total > 256
-        ) {
-          return;
+      if (entry && (entry.total !== total || entry.parts[idx] !== undefined)) return;
+      let open = 0;
+      let bytes = 0;
+      for (const buf of this._chunkBuffers.values()) {
+        if (buf.peerId === peer.peerId) {
+          open++;
+          bytes += buf.bytes;
         }
+      }
+      const added = new TextEncoder().encode(data).length;
+      if ((!entry && open >= 8) || bytes + added > 512 * 1024) {
+        this.disconnectPeer(peer.peerId, 'chunk_limit');
+        return;
+      }
+      if (!entry) {
         entry = {
-          parts: new Array<string>(frame.total),
+          peerId: peer.peerId,
+          bytes: 0,
+          parts: new Array<string>(total),
           received: 0,
-          total: frame.total,
+          total,
           createdAt: Date.now(),
         };
         this._chunkBuffers.set(key, entry);
       }
-      if (
-        Number.isInteger(frame.idx) &&
-        (frame.idx as number) >= 0 &&
-        (frame.idx as number) < entry.total &&
-        entry.parts[frame.idx as number] === undefined &&
-        typeof frame.data === 'string' &&
-        frame.data.length <= CHUNK_THRESHOLD_CHARS
-      ) {
-        entry.parts[frame.idx as number] = frame.data;
-        entry.received++;
-      }
+      entry.parts[idx] = data;
+      entry.bytes += added;
+      entry.received++;
       if (entry.received === entry.total) {
         this._chunkBuffers.delete(key);
+        if (peer.link) peer.link.got++;
         this._handleChannelMessage(peer, entry.parts.join(''), true);
       }
       return;
@@ -2825,6 +2865,11 @@ export class P2PRoom {
     signal: AbortSignal
   ): Promise<Record<string, unknown> | null> {
     try {
+      const identity = this._signalIdentity;
+      if (identity && body.hostSecret) {
+        const pqcAuth = await signHostAction(identity, signalAuthAction(body), String(body.roomCode));
+        body = { ...body, pqcAuth, ...(body.action === 'host' ? { hostPqcPublicKey: identity.publicKey } : {}) };
+      }
       const resp = await signalFetch(this.signalUrl, {
         method: 'POST',
         credentials: 'same-origin',
@@ -2877,6 +2922,8 @@ export class P2PRoom {
     if (notifyHostClose) {
       this._signalHostSecret = null;
       this._signalRoomSecret = null;
+      this._signalIdentity = undefined;
+      this._seatProofs = [];
       this._signalUnackedOffers = [];
     }
     this._signalState = 'idle';

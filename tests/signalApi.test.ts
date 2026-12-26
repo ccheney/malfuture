@@ -15,6 +15,19 @@ import { PeerLink, SilenceMeter } from '../src/net/peerLink.js';
 import { DEFAULT_TRACKERS, P2PRoom, generatePeerId, generateRoomCode } from '../src/net/p2p.js';
 import { snapshotFrames } from '../src/net/snapshotFrames.js';
 
+// The virtual-clock transport fixtures model browsers without ML-DSA. Native
+// crypto jobs run on a real worker pool outside the fake timer scheduler.
+vi.mock(import('../src/net/pqc.js'), async (original) => ({
+  ...(await original()),
+  detectWebCryptoPqcSupport: vi.fn(async () => ({
+    supported: false,
+    mlDsa65: false,
+    mlKem768: false,
+    x25519: false,
+    hybridKem: false,
+  })),
+}));
+
 const VALID_DC_SDP = [
   'v=0',
   'o=- 123456 2 IN IP4 127.0.0.1',
@@ -1312,4 +1325,83 @@ test('A link that holds more than a new connection can take no longer goes on', 
   link.push('x'.repeat(400_000));
   assert.equal(link.ack(0), false);
   assert.equal(link.ack(1), true, 'the other side got the first one');
+});
+
+test('signal pins a host key, signs SDP and consumes each signed mutation only once', async () => {
+  const { isNativePqcSupported, signHostPqcAuth } = await import('../api/_pqc.js');
+  if (!isNativePqcSupported()) return;
+  const { generateKeyPairSync } = await import('node:crypto');
+  const { signalAuthAction } = await import('../src/net/pqcShared.js');
+  const key = generateKeyPairSync('ml-dsa-65');
+  const hostPqcPublicKey = key.publicKey.export({ format: 'der', type: 'spki' }).toString('base64url');
+  const store = createMemorySignalStore();
+  const handler = createSignalHandler({ store });
+  const roomCode = generateRoomCode();
+  const base = { roomCode, hostSecret: 'f'.repeat(32) };
+  const signed = (body: Record<string, unknown>) => ({
+    ...body,
+    pqcAuth: signHostPqcAuth(key.privateKey, 'ML-DSA-65', signalAuthAction(body), roomCode),
+  });
+  const host = { ...base, hostPqcPublicKey, action: 'host', peerId: generatePeerId() };
+  assert.equal((await invokeSignal(handler, host)).status, 403);
+  const register = signed(host);
+  assert.equal((await invokeSignal(handler, register)).status, 200);
+  assert.equal((await invokeSignal(handler, register)).json.code, 'PQC_AUTH_REPLAY');
+  assert.equal((await invokeSignal(handler, { ...host, hostPqcPublicKey: undefined })).status, 403);
+  const poll = { ...base, action: 'poll', ackOffers: [] };
+  assert.equal((await invokeSignal(handler, poll)).status, 403);
+  assert.equal((await invokeSignal(handler, signed(poll))).status, 200);
+  const answer = signed({
+    ...base,
+    action: 'answer',
+    toPeerId: generatePeerId(),
+    offerId: 'offer1',
+    answer: { type: 'answer', sdp: VALID_DC_SDP },
+  });
+  assert.equal((await invokeSignal(handler, { ...answer, toPeerId: generatePeerId() })).status, 403);
+  assert.equal(
+    (await invokeSignal(handler, { ...answer, answer: { type: 'answer', sdp: VALID_DC_SDP + 'x' } })).status,
+    403
+  );
+  assert.equal((await invokeSignal(handler, answer)).status, 200);
+  const close = { ...base, action: 'close' };
+  assert.equal((await invokeSignal(handler, close)).status, 403);
+  assert.equal((await invokeSignal(handler, signed(close))).status, 200);
+});
+
+test('per-peer chunk buffers reject excess open IDs and oversized incomplete messages', () => {
+  const room = new P2PRoom();
+  const peer = { peerId: 'guest' } as Parameters<P2PRoom['_handleChannelMessage']>[0];
+  const disconnect = vi.spyOn(room, 'disconnectPeer').mockReturnValue(true);
+  const chunk = (id: number, idx: number, data: string) =>
+    room._handleChannelMessage(peer, { __p2p: 'chunk', id, idx, total: 99, data });
+  for (let i = 1; i <= 8; i++) chunk(i, 0, 'X');
+  assert.equal(disconnect.mock.calls.length, 0);
+  chunk(9, 0, 'X');
+  assert.equal(disconnect.mock.calls.length, 1);
+  assert.equal(room['_chunkBuffers'].size, 8);
+  for (let i = 1; i <= 32; i++) chunk(1, i, 'a'.repeat(16384));
+  assert.equal(disconnect.mock.calls.length, 2);
+  disconnect.mockRestore();
+  room.close();
+});
+
+test('WebCrypto room host signs registration and distinct seat claims when supported', async () => {
+  const pqc = await vi.importActual<typeof import('../src/net/pqc.js')>('../src/net/pqc.js');
+  const caps = await pqc.detectWebCryptoPqcSupport();
+  if (!caps.mlDsa65) return;
+  const { detectWebCryptoPqcSupport } = await import('../src/net/pqc.js');
+  vi.mocked(detectWebCryptoPqcSupport).mockResolvedValueOnce(caps);
+  const store = createMemorySignalStore();
+  const signalFetch = createSignalFetch(createSignalHandler({ store }));
+  const host = new P2PRoom({ enableBroadcastChannel: false, enableTrackers: false, enableSignal: true, signalFetch });
+  try {
+    const info = await host.hostRoom('Host');
+    assert.ok(info);
+    assert.ok(host.seatProof(0));
+    assert.notEqual(host.seatProof(0), host.seatProof(1));
+    await vi.waitFor(async () => assert.ok((await store.getRoom(info.roomCode))?.hostPqcPublicKey));
+  } finally {
+    host.close();
+  }
 });

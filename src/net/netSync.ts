@@ -10,6 +10,7 @@
  *   - Disconnect resilience (Guest mid-match disconnect -> Normal AI takeover; Host disconnect -> clean notice)
  */
 
+import { CommandBudget, GuestSeat, issueSeatToken, type SeatStorage } from './seat.js';
 import { LEGENDS, type LegendRoster, type LegendSeats } from '../game/legendRoster.js';
 import { decodeBase64, encodeBase64 } from '../game/storageManager.js';
 import {
@@ -410,6 +411,7 @@ export interface LobbySlot {
 }
 
 export interface LobbyState {
+  allowAgents?: boolean;
   mapgenVersion: number;
   roomCode: string;
   mapId: string;
@@ -443,6 +445,7 @@ export interface LobbySlotInput {
 }
 
 export interface SharedMatchConfigFields {
+  allowAgents?: boolean;
   mapId?: string;
   procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
   mutators?: Partial<LobbyMutators> & Record<string, unknown>;
@@ -575,6 +578,7 @@ export interface MatchConfigInput extends SharedMatchConfigFields {
 }
 
 export interface ResolvedMatchConfig {
+  allowAgents?: boolean;
   legendSeats?: LegendSeats;
   mapgenVersion?: number;
   mapId: string;
@@ -623,6 +627,7 @@ export interface NetIntroStartPayload {
 }
 
 export interface NetRoomLike {
+  seatProof?(slot: number): string | undefined;
   localPeerId?: string;
   roomCode?: string;
   peers?: Map<string, NetRoomPeer>;
@@ -663,6 +668,7 @@ export interface NetRoomLike {
 }
 
 export interface NetSessionOptions {
+  seatStorage?: SeatStorage;
   localLegends?: () => LegendRoster;
   mapgenVersion?: number;
   snapshotIntervalMs?: number;
@@ -1091,6 +1097,9 @@ function cleanLedger(data: unknown): LegendRoster {
   return result;
 }
 export class NetSession {
+  private readonly seatTokens = new Map<number, string>();
+  private readonly commandBudgets = new Map<number, CommandBudget>();
+  private readonly guestSeat: GuestSeat;
   localLegends: () => LegendRoster = () => ({});
   private readonly guestLegends = new Map<string, LegendRoster>();
   mapgenVersion: number;
@@ -1208,6 +1217,7 @@ export class NetSession {
   stats: NetSessionStats;
 
   constructor(opts: NetSessionOptions = {}) {
+    this.guestSeat = new GuestSeat(opts.seatStorage);
     if (opts.localLegends) this.localLegends = opts.localLegends;
     this.mapgenVersion =
       typeof opts.mapgenVersion === 'number' && Number.isFinite(opts.mapgenVersion)
@@ -1718,6 +1728,8 @@ export class NetSession {
     this._commandOutcomes.clear();
     this._commandRequestIndex.clear();
     this._hostRequestOutcomes.clear();
+    this.seatTokens.clear();
+    this.commandBudgets.clear();
     this._peerLastAckAt.clear();
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
@@ -1827,6 +1839,7 @@ export class NetSession {
       nomadicConfig,
       gauntletConfig,
       isSpectatorHost: spectatorHost,
+      allowAgents: false,
       hostName: this.callsign,
       slots,
     };
@@ -1910,6 +1923,7 @@ export class NetSession {
     if (this.role !== 'host' || !this.lobbyState) return false;
     if (this.inMatch) return false;
 
+    if (patch.allowAgents !== undefined) this.lobbyState.allowAgents = patch.allowAgents === true;
     if (patch.mapId !== undefined) {
       this.lobbyState.mapId = String(patch.mapId || 'rustbasin');
     }
@@ -2531,6 +2545,7 @@ export class NetSession {
       seed: mapSeed,
       slots: activeSlots,
       multiplayer: true,
+      allowAgents: this.lobbyState.allowAgents === true,
       roomCode: this.roomCode,
     };
 
@@ -2557,6 +2572,8 @@ export class NetSession {
     this._disconnectedMatchSeats.clear();
     this._rejectedMidMatchPeers.clear();
     this._hostRequestOutcomes.clear();
+    this.seatTokens.clear();
+    this.commandBudgets.clear();
     this._peerLastAckAt.clear();
     this._resetReplayDelivery();
     this._resetMatchEnd();
@@ -2576,6 +2593,12 @@ export class NetSession {
       isSpectatorHost: this.isSpectatorHost,
     };
     this._lastMatchStartWire = cloneJson(wirePayload);
+    for (const [peerId, slot] of this._peerToSlot) {
+      if (peerId === this.localPeerId) continue;
+      const seatToken = issueSeatToken(this.room.seatProof?.(slot));
+      this.seatTokens.set(slot, seatToken);
+      this.room.send(peerId, { t: 'seat', roomCode: this.roomCode, seatToken });
+    }
     this.room.broadcast(wirePayload);
 
     const localPayload: NetMatchStartPayload = {
@@ -3222,6 +3245,7 @@ export class NetSession {
         // Immediately introduce ourselves to Host with map generator version
         this.room.sendToHost({
           t: 'hello',
+          seatToken: this.guestSeat.load(this.roomCode || ''),
           legends: this.localLegends(),
           name: this.callsign,
           mapgenVersion: this.mapgenVersion,
@@ -3565,54 +3589,24 @@ export class NetSession {
     }
 
     if (this.inMatch) {
-      // Check whether this peer is reclaiming a disconnected human seat (either auto-reconnect
-      // keeping the same peerId, a manual rejoin matching the disconnected commander's callsign,
-      // OR a fast reload/rejoin arriving before the host's 25s peer timeout drops the old handle).
+      // Neither a callsign nor a peer ID authenticates a new transport. Only the
+      // private capability from this match authorizes either kind of replacement.
       let reclaimed: DisconnectedMatchSeat | null = null;
       let replacedOldPeerId: string | null = null;
-      for (const seat of this._disconnectedMatchSeats.values()) {
-        if (seat.prevPeerId === peerId) {
-          reclaimed = seat;
-          break;
-        }
-      }
-      if (!reclaimed) {
-        const lower = cleanName.toLowerCase();
-        for (const seat of this._disconnectedMatchSeats.values()) {
-          if (seat.name.toLowerCase() === lower) {
-            reclaimed = seat;
-            break;
+      for (const [slotIndex, token] of this.seatTokens) {
+        if (token !== msg.seatToken) continue;
+        reclaimed = this._disconnectedMatchSeats.get(slotIndex) ?? null;
+        if (!reclaimed) {
+          const slot = this.lobbyState.slots[slotIndex];
+          if (slot?.type === 'human' && slot.peerId) {
+            reclaimed = { slotIndex, name: slot.name, prevPeerId: slot.peerId, disconnectedAt: Date.now() };
+            if (slot.peerId !== peerId) replacedOldPeerId = slot.peerId;
           }
         }
+        break;
       }
-      if (!reclaimed) {
-        // Check active human slots: either same peerId re-handshaking, or same callsign reloading
-        // before the old dead DataChannel timed out on the host.
-        const minIdx = this._minGuestSlotIndex();
-        const lower = cleanName.toLowerCase();
-        for (let i = minIdx; i < this.lobbyState.slots.length; i++) {
-          const slot = this.lobbyState.slots[i];
-          if (!slot || slot.type !== 'human') continue;
-          if (slot.peerId === peerId) {
-            reclaimed = { slotIndex: slot.slotIndex, name: slot.name, prevPeerId: peerId, disconnectedAt: Date.now() };
-            break;
-          }
-          if (slot.name.toLowerCase() === lower) {
-            const prevPid = slot.peerId;
-            // Allow same-callsign takeover when the old peer is gone or belongs to a reloaded session.
-            reclaimed = {
-              slotIndex: slot.slotIndex,
-              name: slot.name,
-              prevPeerId: prevPid || peerId,
-              disconnectedAt: Date.now(),
-            };
-            if (prevPid && prevPid !== peerId) {
-              replacedOldPeerId = prevPid;
-            }
-            break;
-          }
-        }
-      }
+      // A redundant hello on an established channel cannot switch or revoke its seat.
+      if (this._peerToSlot.has(peerId) && this._peerToSlot.get(peerId) !== reclaimed?.slotIndex) return;
 
       if (reclaimed && this._lastMatchStartWire) {
         if (replacedOldPeerId) {
@@ -3683,8 +3677,8 @@ export class NetSession {
       this._snapshotLinks.delete(peerId);
       this.room.send(peerId, {
         t: 'error',
-        code: 'MATCH_IN_PROGRESS',
-        message: 'Match is already in progress',
+        code: 'SEAT_TOKEN_REQUIRED',
+        message: 'This match requires the original seat token.',
       });
       this.room.disconnectPeer?.(peerId, 'match_in_progress');
       return;
@@ -3833,6 +3827,12 @@ export class NetSession {
       }
     }
 
+    const budget = this.commandBudgets.get(slotIndex) ?? new CommandBudget();
+    this.commandBudgets.set(slotIndex, budget);
+    if (!budget.take(cmd)) {
+      sendReject('RATE_LIMITED');
+      return;
+    }
     this.stats.commandsReceived++;
     const rawPayload = msg.payload && typeof msg.payload === 'object' ? (msg.payload as Record<string, unknown>) : {};
     const sanitized = sanitizeGuestCommandPayload(cmd as SupportedNetCommandName, rawPayload);
@@ -3917,6 +3917,17 @@ export class NetSession {
 
   _handleGuestIncoming(_peerId: string, msg: Record<string, unknown>): void {
     switch (msg.t) {
+      case 'seat': {
+        if (
+          this.roomCode &&
+          this.roomCode === msg.roomCode &&
+          typeof msg.seatToken === 'string' &&
+          msg.seatToken.length <= 8192
+        ) {
+          this.guestSeat.save(this.roomCode, msg.seatToken);
+        }
+        break;
+      }
       case 'lobby_state': {
         if (!msg.state || typeof msg.state !== 'object') return;
         const incomingState = msg.state as LobbyState;
@@ -4037,6 +4048,7 @@ export class NetSession {
             nomadicConfig: incomingCfg.nomadicConfig ?? null,
             gauntletConfig: incomingCfg.gauntletConfig ?? null,
             isSpectatorHost: Boolean(msg.isSpectatorHost),
+            allowAgents: incomingCfg.allowAgents === true,
             hostName: incomingCfg.slots[0]?.name || 'Host',
             slots: incomingCfg.slots.map((s, idx) => ({
               slotIndex: s.slotIndex ?? idx,
@@ -4305,7 +4317,7 @@ export class NetSession {
           this._refuseHostVersion(msg.mapgenVersion);
           break;
         }
-        if (msg.code === 'MATCH_IN_PROGRESS') {
+        if (msg.code === 'MATCH_IN_PROGRESS' || msg.code === 'SEAT_TOKEN_REQUIRED') {
           this._matchRejected = true;
         }
         this._emitError(new Error(errMsg));
@@ -4336,6 +4348,8 @@ export class NetSession {
     this._commandOutcomes.clear();
     this._commandRequestIndex.clear();
     this._hostRequestOutcomes.clear();
+    this.seatTokens.clear();
+    this.commandBudgets.clear();
     this._peerLastAckAt.clear();
     const msg = reason || 'Host disconnected';
     this.postSystemChat(`Connection lost: ${msg}`);

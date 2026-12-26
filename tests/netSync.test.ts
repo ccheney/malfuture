@@ -3836,6 +3836,19 @@ test('In-match P2PRoom auto-reconnect + manual reconnect(), mid-match seat recla
   // Guest cannot issue host-only humanReclaim
   assert.equal(SUPPORTED_COMMAND_LIST.includes('humanReclaim'), false);
 
+  const token = peerInbox.get('peer-grok-1')?.find((m) => m.t === 'seat')?.seatToken;
+  assert.ok(typeof token === 'string' && token.length >= 32);
+  assert.equal(JSON.stringify(hostNet.lobbyState).includes(token), false);
+  for (const [id, seatToken] of [
+    ['fake-a', undefined],
+    ['fake-b', 'wrong'],
+  ] as const) {
+    hostRoom.onMessage?.(id, { t: 'hello', name: 'Grok', mapgenVersion: hostNet.mapgenVersion, seatToken });
+    assert.equal(disconnectedReasons.get(id), 'match_in_progress');
+    assert.equal(disconnectedReasons.has('peer-grok-1'), false);
+    assert.equal(hostNet._peerToSlot.get('peer-grok-1'), 1);
+  }
+
   // Grok disconnects mid-match -> AI takes over Slot 1
   activePeers.delete('peer-grok-1');
   hostRoom.onPeerLeft?.('peer-grok-1', 'timeout');
@@ -3853,8 +3866,8 @@ test('In-match P2PRoom auto-reconnect + manual reconnect(), mid-match seat recla
   });
   assert.equal(disconnectedReasons.get('stranger-99'), 'match_in_progress');
   assert.ok(
-    (peerInbox.get('stranger-99') || []).some((m) => m.t === 'error' && m.code === 'MATCH_IN_PROGRESS'),
-    'stranger receives MATCH_IN_PROGRESS error'
+    (peerInbox.get('stranger-99') || []).some((m) => m.t === 'error' && m.code === 'SEAT_TOKEN_REQUIRED'),
+    'stranger receives SEAT_TOKEN_REQUIRED error'
   );
   const chatCountBefore = hostNet.chatHistory.length;
   hostRoom.onMessage?.('stranger-99', { t: 'chat', text: 'ghost spam', scope: 'all' });
@@ -3879,6 +3892,7 @@ test('In-match P2PRoom auto-reconnect + manual reconnect(), mid-match seat recla
   hostRoom.onPeerJoined?.({ peerId: 'peer-grok-2', callsign: 'Grok' });
   hostRoom.onMessage?.('peer-grok-2', {
     t: 'hello',
+    seatToken: token,
     name: 'Grok',
     mapgenVersion: hostNet.mapgenVersion,
   });
@@ -3933,4 +3947,44 @@ test('In-match P2PRoom auto-reconnect + manual reconnect(), mid-match seat recla
   const cmdBefore = hostNet.stats.commandsReceived;
   assert.equal(grokNet.sendCommand('move', { unitIds: [], x: 10, z: 10 }), true);
   assert.equal(hostNet.stats.commandsReceived, cmdBefore + 1);
+});
+
+test('host limits command work by seat, with an independent expensive-action budget', () => {
+  let accepted = 0;
+  let refused = 0;
+  const room = makeFakeRoom('host', {
+    send(_pid, msg) {
+      if (msg.reason === 'RATE_LIMITED') refused++;
+    },
+  });
+  const host = new NetSession({
+    room: asRoomOption(room),
+    onCommand: () => {
+      accepted++;
+      return true;
+    },
+  });
+  host.role = 'host';
+  host.inMatch = true;
+  host._peerToSlot.set('one', 1);
+  host._peerToSlot.set('two', 2);
+  const move = { t: 'cmd', cmd: 'move', ack: true, seq: 1, payload: { unitIds: [1], x: 5, z: 5 } };
+  for (let i = 0; i < 24; i++) host._handleGuestCommand('one', move);
+  assert.equal(accepted, 20);
+  assert.equal(refused, 4);
+  host._handleGuestCommand('two', move);
+  assert.equal(accepted, 21);
+});
+
+test('online AI agent use is opt-in for each lobby and immutable at match launch', () => {
+  const host = new NetSession({ room: asRoomOption(makeFakeRoom('host')) });
+  host.role = 'host';
+  host.localPeerId = 'host';
+  host.lobbyState = host._buildInitialLobbyState({ allowAgents: true, playerCount: 2 });
+  assert.equal(host.lobbyState.allowAgents, false);
+  assert.equal(host.updateLobbyConfig({ allowAgents: true }), true);
+  const result = host.launchMatch({ allowAgents: false });
+  assert.ok(result);
+  assert.equal(result.matchConfig.allowAgents, true);
+  assert.equal(host.updateLobbyConfig({ allowAgents: false }), false);
 });

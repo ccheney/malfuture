@@ -334,6 +334,7 @@
   "html.lobby.mp.publicBtn": "ОТКРЫТАЯ",
   "html.lobby.mp.privateTitle": "Приватная комната (вход только по коду)",
   "html.lobby.mp.privateBtn": "ПРИВАТНАЯ",
+  "html.lobby.mp.agentsLabel": "РАЗРЕШИТЬ ИИ-АГЕНТОВ",
   "html.lobby.mp.hostObserverLabel": "ХОСТ-НАБЛЮДАТЕЛЬ",
   "html.lobby.mp.hostObserverTitle": "Создать матч, не занимая игровой слот",
   "html.lobby.mp.hostObserverAria": "Хост в режиме наблюдателя",

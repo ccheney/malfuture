@@ -260,6 +260,7 @@ export interface FrontRoomCallbacks {
   getPublicMode: () => boolean;
   onTogglePublicLobby: () => void;
   onToggleSpectatorHost: () => void;
+  onToggleAgents?: () => void;
   onToggleSdpDrawer: () => void;
   onLeaveRoom: () => void;
   onSendChat: (text: string) => void;
@@ -286,6 +287,7 @@ export interface SyncRoomChromeOptions {
   publicMode: boolean;
   publicListed: boolean;
   isSpectatorHost: boolean;
+  allowAgents?: boolean;
   slots: readonly LobbySlotConfig[];
   localTeam: number;
   /** Lobby game mode; Tactical Gauntlet cannot launch without a human commander. */
@@ -308,6 +310,7 @@ export class FrontRoomController {
   btnMpPrivateToggle: HTMLButtonElement | null;
   mpSpectatorHostLabel: HTMLElement | null;
   btnMpSpectatorHost: HTMLButtonElement | null;
+  btnMpAgents: HTMLButtonElement | null;
   btnMpSdpToggleLive: HTMLButtonElement | null;
   btnMpLeave: HTMLButtonElement | null;
   mpCallsignLiveDock: HTMLElement | null;
@@ -352,6 +355,7 @@ export class FrontRoomController {
     this.btnMpPublicToggle = byId('btn-mp-public-toggle') as HTMLButtonElement | null;
     this.btnMpPrivateToggle = byId('btn-mp-private-toggle') as HTMLButtonElement | null;
     this.mpSpectatorHostLabel = byId('mp-spectator-host-label');
+    this.btnMpAgents = byId('btn-mp-agents') as HTMLButtonElement | null;
     this.btnMpSpectatorHost = byId('btn-mp-spectator-host') as HTMLButtonElement | null;
     this.btnMpSdpToggleLive = byId('btn-mp-sdp-toggle-live') as HTMLButtonElement | null;
     this.btnMpLeave = byId('btn-mp-leave') as HTMLButtonElement | null;
@@ -460,6 +464,10 @@ export class FrontRoomController {
       },
     });
 
+    this.btnMpAgents?.addEventListener('click', () => {
+      this._cb.onUiClick?.();
+      this._cb.onToggleAgents?.();
+    });
     this.btnMpSpectatorHost?.addEventListener('click', () => {
       this._cb.onUiClick?.();
       this._cb.onToggleSpectatorHost();
@@ -696,6 +704,12 @@ export class FrontRoomController {
       }
     }
 
+    if (this.btnMpAgents) {
+      this.btnMpAgents.disabled = !isHost;
+      this.btnMpAgents.classList.toggle('on', opts.allowAgents === true);
+      this.btnMpAgents.classList.toggle('is-public', opts.allowAgents === true);
+      this.btnMpAgents.setAttribute('aria-checked', String(opts.allowAgents === true));
+    }
     if (this.mpSpectatorHostLabel) this.mpSpectatorHostLabel.hidden = !isHost;
     if (this.btnMpSpectatorHost) {
       this.btnMpSpectatorHost.hidden = !isHost;

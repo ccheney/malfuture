@@ -334,6 +334,7 @@
   "html.lobby.mp.publicBtn": "PÚBLICA",
   "html.lobby.mp.privateTitle": "Sala privada (solo con código)",
   "html.lobby.mp.privateBtn": "PRIVADA",
+  "html.lobby.mp.agentsLabel": "PERMITIR AGENTES DE IA",
   "html.lobby.mp.hostObserverLabel": "ANFITRIÓN OBSERVADOR",
   "html.lobby.mp.hostObserverTitle": "Alojar partida sin ocupar una plaza de jugador",
   "html.lobby.mp.hostObserverAria": "Alojar como observador",
