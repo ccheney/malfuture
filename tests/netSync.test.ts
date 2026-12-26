@@ -3971,6 +3971,13 @@ test('Host acknowledges only applied attacks and gives no information about unse
   };
   s.issueMove(u.id, x + 10, z);
   s.issueMove(u.id, x + 12, z, { queue: true });
+  const manualOrders: Array<number | readonly number[]> = [];
+  const strategy = must(s.strategy);
+  const noteManual = strategy.noteManualTowOrder!.bind(strategy);
+  strategy.noteManualTowOrder = (ids) => {
+    manualOrders.push(ids);
+    noteManual(ids);
+  };
   const before = JSON.stringify(u);
   const stale = await ack(99000);
   assert.equal(stale.status, 'rejected');
@@ -3979,10 +3986,12 @@ test('Host acknowledges only applied attacks and gives no information about unse
     assert.equal(refused.status, 'rejected');
     assert.equal(refused.reason, stale.reason);
   }
+  assert.deepEqual(manualOrders, [], 'refused attacks must not cancel towing or patrols');
   assert.equal(JSON.stringify(u), before);
   hidden.stealthed = false;
   const rigUnit = must(s.spawnUnit(1, 'harvester', x + 5, z + 2));
   assert.equal((await ack(hidden.id, [rigUnit.id, u.id], true)).status, 'applied');
+  assert.deepEqual(manualOrders, [u.id], 'only the capable attacker relinquishes its prior assignment');
   assert.equal((u.waypoints?.at(-1) as { kind?: string })?.kind, 'attack');
   assert.equal((await ack(hidden.id)).status, 'applied');
   assert.equal(u.attackTargetId, hidden.id);
