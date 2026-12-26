@@ -289,6 +289,7 @@ function makeGuestNetBridge(guestSim: Simulation, guestNet: NetSession) {
     getSim: () => guestSim,
     getLocalTeam: () => 1,
     isOnline: () => true,
+    hostAllowsAgents: () => true,
     dispatchCommand: (cmd: string, payload: Record<string, unknown>) =>
       guestNet.sendCommandAwaitAck(cmd, payload).then(ackToDispatchResult),
   });
@@ -965,6 +966,7 @@ test('#167 5.1: guest chat goes through the host; history pages on a local seq a
     getSim: () => guestSim,
     getLocalTeam: () => 1,
     isOnline: () => true,
+    hostAllowsAgents: () => true,
     now: () => clock,
     sendChat: (text: string, scope: string) => guestNet.sendChat(text, scope),
   });
@@ -1482,8 +1484,8 @@ test('WebMcpBridge transitions cleanly from home to match and from home to lobby
 });
 
 test('main.ts boot warm-up clears hasActiveMatch and passes homeActions + homeOpen to WebMCP', () => {
-  const mainSrc = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
-  const bootWarmupIdx = mainSrc.lastIndexOf('startSkirmish({ ...currentMatchOpts, startPaused: true });');
+  const mainSrc = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'src', 'app', 'mount.ts'), 'utf8');
+  const bootWarmupIdx = mainSrc.lastIndexOf('startSkirmish({ ...live.currentMatchOpts, startPaused: true });');
   assert.ok(bootWarmupIdx >= 0, 'boot warm-up startSkirmish call exists');
   const afterWarmup = mainSrc.slice(bootWarmupIdx, bootWarmupIdx + 300);
   assert.match(afterWarmup, /dialogs\.hasActiveMatch\s*=\s*false;/);
@@ -1528,5 +1530,40 @@ test('WebMCP exposes Core costs and routes fleet retirement through a single own
   assert.ok(result.ok, JSON.stringify(result));
   assert.equal(dispatched[0].cmd, 'decommissionLeviathan');
   assert.equal(dispatched[0].payload.unitId, command.id);
+  bridge.destroy();
+});
+
+test('Agent tools and retained registrations check host consent again on every online order', async () => {
+  const { loadAgentFor } = await import('../src/net/agentPolicy.js');
+  assert.equal(loadAgentFor(true, false, null, null), false);
+  assert.equal(loadAgentFor(false, true, {}, {}), false);
+  assert.equal(loadAgentFor(true, true, null, null), true);
+  assert.equal(loadAgentFor(true, false, null, {}), true);
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 1337, enableAI: false });
+  const u = sim.units.find((u) => u.team === 0);
+  assert.ok(u);
+  const args = { unitIds: [u.id], order: 'move', x: 90, z: 100 };
+  let allowed = false;
+  let sent = 0;
+  const { bridge, call } = makeBridge({
+    getSim: () => sim,
+    getLocalTeam: () => 0,
+    isOnline: () => true,
+    hostAllowsAgents: () => allowed,
+    dispatchCommand: () => {
+      sent++;
+      return { ok: true };
+    },
+  });
+  bridge.syncMatchState({ inMatch: true });
+  assert.equal((await bridge.invokeTool('issue_unit_order', args)).ok, false);
+  assert.equal((await call('issue_unit_order', args)).ok, false);
+  assert.equal(sent, 0);
+  allowed = true;
+  const result = await bridge.invokeTool('issue_unit_order', args);
+  assert.equal(result.ok, true, JSON.stringify(result));
+  allowed = false;
+  assert.equal((await call('issue_unit_order', args)).ok, false);
+  assert.equal(sent, 1);
   bridge.destroy();
 });

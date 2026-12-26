@@ -173,27 +173,36 @@ export class AICommander implements AIControllerState {
     const ts = this.sim.teams?.[this.team];
     if (!ts || ts.defeated) return;
 
-    // Automatic pickup follows unit movement. Redirect before the next
-    // movement tick, even between tactical decisions or during opening grace.
-    this.squads.secureCarriers();
     this._elapsed += dt;
     if (this._elapsed <= 1e-9) return;
 
-    // Layer 1 (0.5s): Strict Fog-of-War & decaying belief snapshot (cached between 0.5s updates)
-    const refreshed = this.perception.update(dt);
+    // In large matches stagger expensive passes, not just seats. Preserve
+    // tactical deadlines and let deferred layers accrue their clock debt.
+    // A new seat samples, maps and scores before issuing its first orders.
+    const stagger = (this.sim.teams?.length ?? 0) > 2;
+    const tactical =
+      stagger &&
+      this.brain._hasEvaluated &&
+      this._elapsed >= this.openingDelaySec &&
+      this.thinkTimer + dt >= this.thinkInterval;
+    if (tactical) this.perception.timer += dt;
+    const refreshed = tactical ? null : this.perception.update(dt);
     const snap = refreshed || this.perception.getSnapshot();
     this.observedThreats = snap.observedThreats;
 
-    // Layer 2 (1.0s): 36x36 spatial influence fields
-    this.influenceMap.update(this.sim, this.team, snap);
-
-    // Layer 3 (1.5s): Utility goal evaluation & high-level strategic powers (no diplomacy: humans only)
-    const brainState = this.brain.evaluate(this.sim, snap, this.influenceMap, dt);
+    const mapped = !tactical && (!stagger || !refreshed) && this.influenceMap.update(this.sim, this.team, snap);
+    const deferBrain = stagger && (tactical || refreshed || mapped);
+    if (deferBrain) this.brain.advanceClock(dt);
+    const brainState = deferBrain ? this.brain.lastGoal : this.brain.evaluate(this.sim, snap, this.influenceMap, dt);
     this.personalityId = this.brain.personalityId;
     this.lastGoal = brainState;
 
     this._strategicTimer += dt;
-    if (this._elapsed >= this.openingDelaySec && this._strategicTimer >= this.brain.evalInterval) {
+    if (
+      this.brain._hasEvaluated &&
+      this._elapsed >= this.openingDelaySec &&
+      this._strategicTimer >= this.brain.evalInterval
+    ) {
       this._strategicTimer = 0;
       this.brain.executeStrategicDecisions(this.sim, snap, brainState);
     }
@@ -212,11 +221,13 @@ export class AICommander implements AIControllerState {
     }
 
     // Layers 4 & 5: Throttled macro/economy & tactical squad execution
+    if (stagger && !tactical && this.thinkTimer >= this.thinkInterval) return;
     this.thinkTimer += dt;
     if (this.thinkTimer < this.thinkInterval) return;
     const stepDt = this.thinkTimer;
     this.thinkTimer = 0;
 
+    this.squads.secureCarriers();
     this._updateNomadicMigration(snap, brainState);
     brainState.migrationPhase = this.migrationPhase;
     brainState.relocationTarget = this._relocationTarget

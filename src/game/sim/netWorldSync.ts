@@ -5,9 +5,9 @@
 
 import { MAP_SIZE, clamp } from '../../engine/math.js';
 import type { NetWorldState } from '../types.js';
-import type { SimNetEvent, SimProp, Simulation } from '../simulation.js';
+import type { SimNetEvent, Simulation } from '../simulation.js';
 import { rememberEventAudience } from './netVisibility.js';
-import { publishPropChange } from './propChanges.js';
+import { destroyPropNow } from './propState.js';
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
 
 /** Newest events of every kind the host keeps. */
@@ -190,21 +190,6 @@ export function packNetWorldState(sim: Simulation): NetWorldState {
     ]),
     losses: sim._recentLosses.map((l) => [l.kind, l.id, l.type, l.team, l.x, l.z, l.killerTeam, l.tick]),
   };
-}
-
-/** Guest: remove a prop without its collapse. */
-export function destroyPropNow(sim: Simulation, prop: SimProp): void {
-  prop.state = 'destroyed';
-  prop.collapseProgress = 1;
-  prop.collapsed = true;
-  prop.hp = 0;
-  prop.scale = 0.0;
-  prop.blocksPath = false;
-  sim.pathfinder.clearPropTiles(prop.blockedTiles);
-  sim._unlockDemolishedTiles(prop.blockedTiles);
-  sim._crystalObstructDirty = true;
-  publishPropChange(sim, prop);
-  sim.propsDirty = true;
 }
 
 /** The rows of a list from the wire that start with `numbers` finite numbers (null counts as 0). */

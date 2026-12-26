@@ -14,9 +14,9 @@ test('every registered effect asset ships, and literal simulation cues have a pl
     assert.ok(entry.urls.length, cue);
     for (const url of entry.urls) assert.ok(existsSync(join(root, url)), url);
   }
-  const source = readFileSync(join(root, 'src/main.ts'), 'utf8');
+  const source = readFileSync(join(root, 'src/app/audioBridge.ts'), 'utf8');
   const dispatcher = source.slice(
-    source.indexOf('const dispatchAudioCues'),
+    source.indexOf('function dispatchAudioCues'),
     source.indexOf('const sharedCueCallbacks')
   );
   const game = join(root, 'src/game');
@@ -108,10 +108,10 @@ test('movement follows visible acceleration once for a nearby group and stays qu
   tank.x += 1;
   scout.x += 1;
   tick(false);
-  tank.cloaked = scout.cloaked = true;
+  tank.stealthed = scout.stealthed = true;
   tick(true);
   assert.deepEqual(played, []);
-  tank.cloaked = scout.cloaked = false;
+  tank.stealthed = scout.stealthed = false;
   tank.x += 1;
   scout.x += 1;
   tick(true);

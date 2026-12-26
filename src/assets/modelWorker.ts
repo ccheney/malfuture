@@ -1,3 +1,4 @@
+import { keepTrying } from '../engine/pageLoader.js';
 /** Builds the model library away from the main thread. See `buildModelsAhead`. */
 import { WORK_STARTED } from '../engine/workAhead.js';
 import { loadModelLibrary } from './modelGlb.js';
@@ -6,7 +7,7 @@ self.postMessage(WORK_STARTED);
 async function load() {
   const models = import.meta.env.PROD
     ? await loadModelLibrary()
-    : (await import('./models.js')).buildCpuModels({ campaign: false });
+    : (await keepTrying(() => import('./models.js'))).buildCpuModels({ campaign: false });
   const buffers = new Set<ArrayBuffer>();
   const collect = (value: unknown): void => {
     if (!value || typeof value !== 'object') return;

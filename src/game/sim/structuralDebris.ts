@@ -10,7 +10,7 @@ import type { StructuralBreakup } from '../types.js';
 export const BREAKUP_SECONDS = 2.55;
 
 function isScenery(source: SimBuildingState | SimProp): source is SimProp {
-  return typeof source.propId === 'number';
+  return 'propId' in source;
 }
 
 export function beginUnitBreakup(sim: Simulation, u: SimUnitState, finish: Finish, attackerTeam?: number): void {
@@ -30,8 +30,7 @@ export function beginUnitBreakup(sim: Simulation, u: SimUnitState, finish: Finis
     vetRank: u.vetRank,
     flying: u.flying,
     concealed: Boolean(
-      (u.cloaked || u.stealthed || u.concealed || u.inSteamCloud || u.inStealthPark) &&
-      !(u.exposedTimer || u.firingRevealTimer)
+      (u.stealthed || u.concealed || u.inSteamCloud || u.inStealthPark) && !(u.exposedTimer || u.firingRevealTimer)
     ),
     scale: 1,
     span: u.radius,

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
-import { Simulation } from '../src/game/simulation.js';
+import { Simulation, type SimulationOptions } from '../src/game/simulation.js';
 import { LEGENDS, legendRoster } from '../src/game/legendRoster.js';
 import type { FactionId } from '../src/game/types.js';
 import {
@@ -14,10 +14,10 @@ import {
   serializeCampaignProfileEnvelope,
 } from '../src/game/campaign/profileMigrations.js';
 import { sanitizeGuestCommandPayload } from '../src/net/netSync.js';
-import { must, relicsOf, createDirectHostGuestLobby, connectGuestSimulation } from './simBatchHelpers.js';
+import { must, relicsOf, strat, createDirectHostGuestLobby, connectGuestSimulation } from './simBatchHelpers.js';
 const opts = { mapId: 'rustbasin', seed: 18019, enableAI: false };
-function setup(faction: FactionId = 'ironbloom') {
-  const sim = new Simulation({ ...opts, playerFaction: faction, legendSeats: { 0: { [faction]: 'first' } } });
+function setup(faction: FactionId = 'ironbloom', options: SimulationOptions = opts) {
+  const sim = new Simulation({ ...options, playerFaction: faction, legendSeats: { 0: { [faction]: 'first' } } });
   const l = must(sim.legends.get(0));
   const u = must(sim.unitById.get(l.id));
   const b = must(sim.legends.yard(0));
@@ -234,11 +234,19 @@ test('guest unlocks belong to the resolved seat and the host switch defaults off
   }
 });
 test('the binary transport preserves active channels and applied upgrades on a remote client', () => {
-  const { sim, r, act, tick } = setup('glassbone');
-  const remote = new Simulation({ ...opts, localTeam: 1, isNetClient: true });
+  const multiplayer = {
+    ...opts,
+    mapId: 'hex_crossing',
+    slots: ['glassbone', 'chitin', 'aurelia'].map((faction, i) => ({ faction, isHuman: true, allianceTeam: i + 1 })),
+  };
+  const { sim, r, act, tick } = setup('glassbone', multiplayer);
+  const remote = new Simulation({ ...multiplayer, localTeam: 1, isNetClient: true });
   const { sync } = connectGuestSimulation(sim, remote);
   assert.ok(act(3));
   sim.tick += 5;
+  sync();
+  assert.ok(!remote.legends.get(0), 'enemy channels stay private');
+  assert.ok(strat(sim).setDiplomacy(0, 1, 'ally', { force: true }));
   sync();
   assert.equal(remote.legends.get(0)?.channel?.kind, 'awaken');
   tick(20);

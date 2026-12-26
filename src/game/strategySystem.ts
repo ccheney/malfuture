@@ -22,6 +22,7 @@ import { hullField, debitHull, HULL_LOAD, towPosition } from './sim/hulkSalvage.
 import { popupText, type PopupText } from './simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
 import {
+  FACTION_MECHANICS_CONSTANTS,
   BUILDINGS,
   FACTIONS,
   REPAIR_CONFIG,
@@ -260,7 +261,10 @@ export interface InfluenceSource {
   buildingId: number;
 }
 
-export interface StrategyTeamLike extends Omit<TeamState, 'alloyStorageCap' | 'storageCap' | 'alloy' | 'credits'> {
+export interface StrategyTeamLike extends Omit<
+  TeamState,
+  'alloyStorageCap' | 'storageCap' | 'alloy' | 'credits' | 'allianceTeam' | 'defeated' | 'lowPower'
+> {
   credits: number;
   alloy?: number;
   alloyStorageCap?: number;
@@ -269,10 +273,12 @@ export interface StrategyTeamLike extends Omit<TeamState, 'alloyStorageCap' | 's
   defeated?: boolean;
   lowPower?: boolean;
   faction: string;
-  [key: string]: unknown;
 }
 
-export interface StrategyBuildingLike extends Omit<BuildingState, 'tx' | 'tz' | 'w' | 'h' | 'buildProgress'> {
+export interface StrategyBuildingLike extends Omit<
+  BuildingState,
+  'tx' | 'tz' | 'w' | 'h' | 'buildProgress' | 'y' | 'poweredOff' | 'empTimer'
+> {
   id: number;
   type: string;
   team: number;
@@ -297,7 +303,6 @@ export interface StrategyBuildingLike extends Omit<BuildingState, 'tx' | 'tz' | 
   sabotageTimer?: number;
   wonderStage?: number;
   furnaceStacks?: number;
-  [key: string]: unknown;
 }
 
 export interface StrategyUnitLike extends Omit<
@@ -322,7 +327,6 @@ export interface StrategyUnitLike extends Omit<
   harpoonedById?: number | null;
   _deadHandled?: boolean;
   isLeviathan?: boolean;
-  [key: string]: unknown;
 }
 
 export interface StrategyWreckLike {
@@ -1111,7 +1115,7 @@ export class StrategySystem {
     let bastionFireRateMult = 1.0;
     let bastionArmorMult = 1.0;
     let wallBastionBonus = false;
-    const furnaceStacks = Math.min(2, furnacePowerNeighbors);
+    const furnaceStacks = Math.min(FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceMaxStacks, furnacePowerNeighbors);
 
     if (building.type === 'power' && hubNeighbors > 0) {
       const capped = Math.min(3, hubNeighbors);
@@ -1136,11 +1140,17 @@ export class StrategySystem {
     }
     if (furnaceStacks > 0) {
       if (POWER_ADJACENCY_TARGETS.has(building.type)) {
-        const furnaceProdMult = furnaceStacks >= 2 ? 1.35 : 1.2;
+        const furnaceProdMult =
+          furnaceStacks >= 2
+            ? FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier2ProductionMult
+            : FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier1ProductionMult;
         prodSpeedMult = Math.max(prodSpeedMult, furnaceProdMult);
       }
       if (TURRET_TYPES.has(building.type)) {
-        bastionFireRateMult *= furnaceStacks >= 2 ? 1.25 : 1.15;
+        bastionFireRateMult *=
+          furnaceStacks >= 2
+            ? FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier2RateMult
+            : FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier1RateMult;
       }
       tags.push('furnace_overpressure');
     }
@@ -1421,7 +1431,6 @@ export class StrategySystem {
 
       b.shieldHp = dome.shieldHp;
       b.maxShieldHp = dome.maxShieldHp;
-      b.shieldMaxHp = dome.maxShieldHp;
     }
 
     for (const id of this.shieldDomes.keys()) {
@@ -2045,7 +2054,15 @@ export class StrategySystem {
       }
 
       let towed: StrategyUnitLike | null = null;
-      let targetObj: { id: number; x?: number; z?: number; y?: number; [key: string]: unknown } | null = null;
+      let targetObj: {
+        id: number;
+        x?: number;
+        z?: number;
+        y?: number;
+        hp?: number;
+        empTimer?: number;
+        _deadHandled?: boolean;
+      } | null = null;
       if (tow.targetKind === 'unit') {
         const tCand = uMap ? uMap.get(tow.targetId) : units.find((u) => u && u.id === tow.targetId);
         towed = tCand && tCand.hp > 0 ? tCand : null;
@@ -3075,7 +3092,6 @@ export class StrategySystem {
       if (sd) {
         b.shieldHp = sd.shieldHp;
         b.maxShieldHp = sd.maxShieldHp;
-        b.shieldMaxHp = sd.maxShieldHp;
       }
       const ld = this.lockdowns[b.id];
       if (ld && ld.timer > 0) {
@@ -3222,7 +3238,6 @@ export class StrategySystem {
         if (b) {
           b.shieldHp = row[2];
           b.maxShieldHp = row[3];
-          b.shieldMaxHp = row[3];
         }
       }
     }

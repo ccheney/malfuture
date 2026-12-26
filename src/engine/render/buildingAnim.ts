@@ -148,7 +148,7 @@ export function getBuildingTrainProgress(
     for (let i = 0; i < q.length; i++) {
       const item = q[i];
       if (!item) continue;
-      const trainer = (item.type ? UNITS[item.type]?.trainer : undefined) || 'factory';
+      const trainer = (item.type ? UNITS[item.type]?.trainedAt : undefined) || 'factory';
       if (trainer === bType) {
         const bt = numVal(item.buildTime, 0);
         return bt > 0 ? clamp(numVal(item.progress, 0) / bt, 0, 1) : 0;
@@ -945,7 +945,7 @@ export function computeBuildingPartTransform(
     if (poweredOff) {
       out.ty = -0.18;
     } else {
-      const maxSh = Math.max(1, numVal(entity.maxShieldHp ?? entity.shieldMaxHp, 100));
+      const maxSh = Math.max(1, numVal(entity.maxShieldHp, 100));
       const shFrac = entity.shieldHp !== undefined ? clamp(numVal(entity.shieldHp, 0) / maxSh, 0, 1) : 1.0;
       out.ty = shFrac * 0.12 + Math.sin(time * 2.6 + pylonIdx * 1.57 + seed) * 0.05;
     }
@@ -958,7 +958,7 @@ export function computeBuildingPartTransform(
       out.sy = 0.75;
       out.sz = 0.75;
     } else {
-      const maxSh = Math.max(1, numVal(entity.maxShieldHp ?? entity.shieldMaxHp, 100));
+      const maxSh = Math.max(1, numVal(entity.maxShieldHp, 100));
       const shFrac = entity.shieldHp !== undefined ? clamp(numVal(entity.shieldHp, 0) / maxSh, 0, 1) : 1.0;
       out.ry = time * (1.0 + shFrac * 2.0) * powerFactor;
       out.ty = Math.sin(time * 2.4 + seed) * 0.12 + shFrac * 0.12;

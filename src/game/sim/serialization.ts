@@ -1,14 +1,16 @@
-import { applyPropStates, packPropStates } from './propState.js';
+import { SAVE_VERSION } from './saveVersion.js';
+import { applyPropStates, finishPropCollapse, packPropStates } from './propState.js';
 import { applyFields, copyFields, unitFields, buildingFields, teamCooldowns, type EffectState } from './fieldSchema.js';
 /**
  * Full simulation save-state serialization and restoration.
  */
 
+import { restorePathRequests, savePathRequests } from './pathRequests.js';
 import { copyObject } from './copyObject.js';
 import { movementHeight } from './movementHeight.js';
 import { copySupportState, applySupportState, copyDrone, type SupportState } from './supportState.js';
 import { exportFogMemory, importFogMemory, type FogMemorySnapshot } from '../fogMemory.js';
-import { restoreCommanderOrders, saveCommanderOrders, type SavedCommanderOrder } from '../ai/savedOrders.js';
+import { restoreCommanders, saveCommanders, type SavedCommander } from '../ai/commanderState.js';
 import { TILE_SIZE, MAP_SIZE, clamp } from '../../engine/math.js';
 import {
   BASE_STORAGE,
@@ -116,6 +118,12 @@ interface SavedTeamState extends SavedTeamProcessingFields {
   research?: string[];
   readyBuilding?: string | null;
   readyBuildingFree?: boolean;
+  trainerRoundRobin?: Record<string, number>;
+  readyFromAI?: boolean;
+  readyPaidCredits?: number;
+  readyPaidAlloy?: number;
+  alloyIncome?: number;
+  alloyDrain?: number;
   activeBuild?: SimQueueItem | null;
   queues?: {
     building?: SimQueueItem[];
@@ -132,6 +140,9 @@ interface SavedTeamState extends SavedTeamProcessingFields {
 }
 
 interface SavedBuildingState extends EffectState<typeof buildingFields> {
+  temporal?: Partial<
+    Pick<Simulation['buildings'][number], '_prevHp' | '_cultivateAccum' | 'processingActive' | 'shieldRegenDelay'>
+  >;
   id: number;
   type: string;
   team: number;
@@ -206,7 +217,6 @@ type SavedFactionUnitFields = Partial<
     | 'corrosionTimer'
     | 'anchored'
     | 'anchorProgress'
-    | 'cloaked'
     | 'stealthed'
     | 'cloakTimer'
     | 'leapCooldown'
@@ -233,6 +243,24 @@ type SavedFactionUnitFields = Partial<
 
 interface SavedUnitState extends SavedFactionUnitFields, EffectState<typeof unitFields> {
   support?: SupportState;
+  temporal?: Partial<
+    Pick<
+      Simulation['units'][number],
+      | '_prevHp'
+      | '_pendingGarrisonId'
+      | '_bioHealTimer'
+      | '_lastArrivedTick'
+      | '_blockedSec'
+      | '_blockedRepathAt'
+      | '_lastHitTick'
+      | '_lastHitType'
+      | '_lastHitDirX'
+      | '_lastHitDirZ'
+      | 'sparkTimer'
+      | 'pounceCooldown'
+      | 'shieldRegenDelay'
+    >
+  >;
   airlift?: AirliftState;
   popCost?: number;
   id: number;
@@ -279,6 +307,7 @@ interface SavedUnitState extends SavedFactionUnitFields, EffectState<typeof unit
   vx?: number;
   vz?: number;
   stuckTimer?: number;
+  blockedGridCurrent?: boolean;
   pathBlocked?: boolean;
   pathBlockedReason?: string;
   lastDistToWaypoint?: number;
@@ -294,7 +323,6 @@ interface SavedUnitState extends SavedFactionUnitFields, EffectState<typeof unit
   guardAnchor?: GuardPost | null;
   engagedTargetId?: number | null;
   attackPropId?: number | null;
-  xp?: number;
   firingRevealTimer?: number;
   cryoChillTimer?: number;
   exposedTimer?: number;
@@ -317,7 +345,7 @@ interface SavedCrater {
   depth?: number;
 }
 
-export const SAVE_VERSION = 2;
+export { SAVE_VERSION };
 
 /**
  * Pure check of a saved simulation snapshot (`serializeState()` output). Throws a plain,
@@ -373,7 +401,9 @@ interface SavedSnapshot extends MatchModeAndSystemFields {
   teams?: SavedTeamState[];
   buildings?: SavedBuildingState[];
   units?: SavedUnitState[];
-  commanderOrders?: SavedCommanderOrder[];
+  commanders?: SavedCommander[];
+  pathRequests?: ReturnType<typeof savePathRequests>;
+  recentLosses?: Simulation['_recentLosses'];
   projectiles?: SimProjectile[];
   activeSwarms?: SimActiveSwarm[];
   repairDrones?: SimRepairDrone[];
@@ -1029,6 +1059,12 @@ export const serializationMethods = {
       research: Array.from(t.research || []),
       readyBuilding: t.readyBuilding || null,
       readyBuildingFree: Boolean(t.readyBuildingFree),
+      trainerRoundRobin: { ...t._trainerRoundRobin },
+      readyFromAI: t._readyFromAI,
+      readyPaidCredits: t._readyPaidCredits,
+      readyPaidAlloy: t._readyPaidAlloy,
+      alloyIncome: t.alloyIncome,
+      alloyDrain: t.alloyDrain,
       activeBuild: t.queues?.building?.[0] ? { ...t.queues.building[0] } : null,
       queues: {
         building: (t.queues?.building || []).map((q) => ({ ...q })),
@@ -1049,6 +1085,12 @@ export const serializationMethods = {
         type: b.type,
         team: b.team,
         tx: b.tx,
+        temporal: {
+          _prevHp: b._prevHp,
+          _cultivateAccum: b._cultivateAccum,
+          processingActive: b.processingActive,
+          shieldRegenDelay: b.shieldRegenDelay,
+        },
         tz: b.tz,
         hp: b.hp,
         maxHp: b.maxHp,
@@ -1095,7 +1137,7 @@ export const serializationMethods = {
         deployHpRatio: b._deployHpRatio ?? null,
         rallyCustomized: Boolean(b.rallyCustomized),
         shieldHp: b.shieldHp !== undefined ? b.shieldHp : undefined,
-        maxShieldHp: b.maxShieldHp !== undefined ? b.maxShieldHp : b.shieldMaxHp,
+        maxShieldHp: b.maxShieldHp,
         empTimer: b.empTimer || 0,
         sleeperState: b.sleeperState,
         stealthed: b.stealthed,
@@ -1115,6 +1157,21 @@ export const serializationMethods = {
       units.push({
         ...(airlift ? { airlift } : {}),
         support: copySupportState(u),
+        temporal: {
+          _prevHp: u._prevHp,
+          _pendingGarrisonId: u._pendingGarrisonId,
+          _bioHealTimer: u._bioHealTimer,
+          _lastArrivedTick: u._lastArrivedTick,
+          _blockedSec: u._blockedSec,
+          _blockedRepathAt: u._blockedRepathAt,
+          _lastHitTick: u._lastHitTick,
+          _lastHitType: u._lastHitType,
+          _lastHitDirX: u._lastHitDirX,
+          _lastHitDirZ: u._lastHitDirZ,
+          sparkTimer: u.sparkTimer,
+          pounceCooldown: u.pounceCooldown,
+          shieldRegenDelay: u.shieldRegenDelay,
+        },
         popCost: u.popCost,
         id: u.id,
         type: u.type,
@@ -1154,15 +1211,16 @@ export const serializationMethods = {
         yardTier: u.yardTier || 1,
         moveTarget: u.moveGoal ? { x: u.moveGoal.x, z: u.moveGoal.z } : null,
         waypoints: serializeWaypoints(u.waypoints),
-        path: Array.isArray(u.path) && u.path.length > 0 ? u.path.map((pt) => ({ x: pt.x, z: pt.z })) : undefined,
+        path: Array.isArray(u.path) ? u.path.map((pt) => ({ x: pt.x, z: pt.z })) : undefined,
         harvestAccum: u.harvestAccum || 0,
         unloadTimer: u.unloadTimer || 0,
         vx: u.vx || 0,
         vz: u.vz || 0,
         stuckTimer: u.stuckTimer || 0,
+        blockedGridCurrent: u._blockedGridVer === this.pathfinder._gridVersion,
         ...(u.pathBlocked ? { pathBlocked: true } : {}),
         ...(u.pathBlockedReason ? { pathBlockedReason: u.pathBlockedReason } : {}),
-        lastDistToWaypoint: Number.isFinite(u.lastDistToWaypoint) ? u.lastDistToWaypoint : 0,
+        lastDistToWaypoint: Number.isFinite(u.lastDistToWaypoint) ? u.lastDistToWaypoint : undefined,
         cooldown: u.cooldown || 0,
         patrolPoints:
           Array.isArray(u.patrolPoints) && u.patrolPoints.length > 0
@@ -1178,7 +1236,6 @@ export const serializationMethods = {
         guardAnchor: u.guardAnchor ? { ...u.guardAnchor } : null,
         engagedTargetId: typeof u._engagedTargetId === 'number' ? u._engagedTargetId : null,
         attackPropId: u.attackPropId ?? null,
-        xp: (u.xp as number) || 0,
         firingRevealTimer: u.firingRevealTimer || 0,
         cryoChillTimer: (u.cryoChillTimer as number) || 0,
         exposedTimer: (u.exposedTimer as number) || 0,
@@ -1193,7 +1250,6 @@ export const serializationMethods = {
           ? { anchorTarget: Boolean((u as { anchorTarget?: boolean }).anchorTarget) }
           : {}),
         ...(u.anchorProgress !== undefined ? { anchorProgress: u.anchorProgress } : {}),
-        ...(u.cloaked !== undefined ? { cloaked: Boolean(u.cloaked) } : {}),
         ...(u.stealthed !== undefined ? { stealthed: Boolean(u.stealthed) } : {}),
         ...(u.cloakTimer !== undefined ? { cloakTimer: u.cloakTimer } : {}),
         ...(u.harpoonedById !== undefined ? { harpoonedById: u.harpoonedById } : {}),
@@ -1234,14 +1290,9 @@ export const serializationMethods = {
       }
     }
 
-    let bytes = new Uint8Array(this.fog.grid.length);
-    const encodeFogGrid = (grid: Uint8Array): string => {
-      if (bytes.length !== grid.length) bytes = new Uint8Array(grid.length);
-      for (let i = 0; i < grid.length; i++) {
-        bytes[i] = grid[i] > 0 ? 1 : 0;
-      }
-      return encodeBase64(bytes);
-    };
+    // Retain both live and explored values. A fresh reveal changes the
+    // commander's observations between scheduled perception passes.
+    const encodeFogGrid = encodeBase64;
     const explored = encodeFogGrid(this.fog.grid);
     const teamFogsExplored = (this.teamFogs || []).map((tf) =>
       tf?.grid === this.fog.grid ? explored : tf?.grid ? encodeFogGrid(tf.grid) : ''
@@ -1262,7 +1313,9 @@ export const serializationMethods = {
       teams,
       buildings,
       units,
-      commanderOrders: saveCommanderOrders(this),
+      commanders: saveCommanders(this),
+      pathRequests: savePathRequests(this),
+      recentLosses: this._recentLosses.map((loss) => ({ ...loss })),
       ...(this.projectiles.length > 0 ? { projectiles: this.projectiles.map((p) => ({ ...p })) } : {}),
       activeSwarms: this.activeSwarms.map((s) => ({ ...s })),
       repairDrones: this.repairDrones.map(copyDrone),
@@ -1417,6 +1470,10 @@ export const serializationMethods = {
         ts.research = new Set(Array.isArray(st.research) ? st.research : []);
         ts.readyBuilding = st.readyBuilding || null;
         ts.readyBuildingFree = Boolean(st.readyBuildingFree);
+        ts._trainerRoundRobin = { ...st.trainerRoundRobin };
+        ts._readyFromAI = st.readyFromAI;
+        ts._readyPaidCredits = st.readyPaidCredits;
+        ts._readyPaidAlloy = st.readyPaidAlloy;
         if (st.queues) {
           ts.queues = {
             building: (st.queues.building || []).map((q) => ({ ...q })),
@@ -1476,13 +1533,7 @@ export const serializationMethods = {
       const p = this.destructibleProps[i];
       if (!p) continue;
       if (destroyedSet.has(p.propId)) {
-        p.state = 'destroyed';
-        p.collapsed = true;
-        p.collapseT = 1.0;
-        p.collapseProgress = 1.0;
-        p.hp = 0;
-        p.scale = 0.0;
-        p.blocksPath = false;
+        finishPropCollapse(p);
         this._unlockDemolishedTiles(p.blockedTiles);
       } else {
         p.state = 'intact';
@@ -1638,7 +1689,10 @@ export const serializationMethods = {
           repairing: Boolean(sb.repairing),
           selfRepairCooldown: sb.selfRepairCooldown || 0,
           selfRepairActive: Boolean(sb.selfRepairActive),
-          _prevHp: sb.hp,
+          _prevHp: sb.temporal?._prevHp ?? sb.hp,
+          _cultivateAccum: sb.temporal?._cultivateAccum,
+          processingActive: sb.temporal?.processingActive,
+          shieldRegenDelay: sb.temporal?.shieldRegenDelay,
           dispatchCooldown: sb.dispatchCooldown || 0,
           unloading: false,
           sparkTimer: 0,
@@ -1653,7 +1707,6 @@ export const serializationMethods = {
             : {}),
           shieldHp: sb.shieldHp,
           maxShieldHp: sb.maxShieldHp,
-          shieldMaxHp: sb.maxShieldHp,
           sleeperState: sb.sleeperState,
           stealthed: sb.stealthed,
           ambushShotsRemaining: sb.ambushShotsRemaining,
@@ -1685,7 +1738,7 @@ export const serializationMethods = {
         u.id = su.id;
         u.x = su.x;
         u.z = su.z;
-        u.y = movementHeight(this, u, u.x, u.z);
+        u.y = su.y ?? movementHeight(this, u, u.x, u.z);
         u.prevX = u.x;
         u.prevZ = u.z;
         u.yaw = su.yaw || 0;
@@ -1705,7 +1758,19 @@ export const serializationMethods = {
         if (su.selfRepairDronesMax !== undefined) u.selfRepairDronesMax = su.selfRepairDronesMax;
         if (su.selfRepairDrones !== undefined) u.selfRepairDrones = su.selfRepairDrones;
         applySupportState(u, su.support);
-        u._prevHp = u.hp;
+        u._prevHp = su.temporal?._prevHp ?? u.hp;
+        u._pendingGarrisonId = su.temporal?._pendingGarrisonId;
+        u._bioHealTimer = su.temporal?._bioHealTimer;
+        u._lastArrivedTick = su.temporal?._lastArrivedTick;
+        u._blockedSec = su.temporal?._blockedSec;
+        u._blockedRepathAt = su.temporal?._blockedRepathAt;
+        u._lastHitTick = su.temporal?._lastHitTick;
+        u._lastHitType = su.temporal?._lastHitType;
+        u._lastHitDirX = su.temporal?._lastHitDirX;
+        u._lastHitDirZ = su.temporal?._lastHitDirZ;
+        u.sparkTimer = su.temporal?.sparkTimer ?? 0;
+        u.pounceCooldown = su.temporal?.pounceCooldown;
+        u.shieldRegenDelay = su.temporal?.shieldRegenDelay;
         u.cargo = su.cargo || 0;
         u.cargoValue = su.cargoValue || 0;
         u.cargoViridian = su.cargoViridian || 0;
@@ -1780,7 +1845,6 @@ export const serializationMethods = {
             : null;
         u._engagedTargetId = typeof su.engagedTargetId === 'number' ? su.engagedTargetId : null;
         u.attackPropId = su.attackPropId ?? null;
-        if (typeof su.xp === 'number' && Number.isFinite(su.xp)) u.xp = su.xp;
         if (typeof su.firingRevealTimer === 'number' && Number.isFinite(su.firingRevealTimer)) {
           u.firingRevealTimer = su.firingRevealTimer;
         }
@@ -1810,7 +1874,6 @@ export const serializationMethods = {
         if (typeof su.anchorProgress === 'number' && Number.isFinite(su.anchorProgress)) {
           u.anchorProgress = su.anchorProgress;
         }
-        if (su.cloaked !== undefined) u.cloaked = Boolean(su.cloaked);
         if (su.stealthed !== undefined) u.stealthed = Boolean(su.stealthed);
         if (typeof su.cloakTimer === 'number' && Number.isFinite(su.cloakTimer)) u.cloakTimer = su.cloakTimer;
         if (su.harpoonedById !== undefined) {
@@ -1972,9 +2035,8 @@ export const serializationMethods = {
     this.fog.reset();
     const expBytes = decodeBytes(snap.explored);
     if (expBytes && expBytes.length === this.fog.grid.length) {
-      for (let i = 0; i < expBytes.length; i++) {
-        if (expBytes[i]) this.fog.grid[i] = 1; // FOG_EXPLORED
-      }
+      this.fog.grid.set(expBytes);
+      this.fog.syncTexData();
     }
 
     if (Array.isArray(snap.reconZones)) {
@@ -2018,9 +2080,8 @@ export const serializationMethods = {
       const b64 = teamFogsExplored?.[ti];
       const bytes = b64 ? decodeBytes(b64) : null;
       if (bytes && bytes.length === tf.grid.length) {
-        for (let i = 0; i < bytes.length; i++) {
-          if (bytes[i]) tf.grid[i] = 1; // FOG_EXPLORED
-        }
+        tf.grid.set(bytes);
+        tf.syncTexData();
       }
     }
 
@@ -2123,19 +2184,32 @@ export const serializationMethods = {
       applySimCampaignState(this as unknown as CampaignCheckpointSimLike, snap.campaign);
     }
     this.pathfinder?.invalidateReachabilityCache?.();
-    this._updateFog();
+    for (const saved of snap.units ?? []) {
+      if (!saved.blockedGridCurrent) continue;
+      const u = this.unitById.get(saved.id);
+      if (u) u._blockedGridVer = this.pathfinder._gridVersion;
+    }
+    if (!expBytes) this._updateFog();
     for (let ti = 0; ti < this.teamFogs.length; ti++) {
-      if (ti === lt) continue;
-      this.updateTeamFog(ti);
+      if (ti !== lt && !teamFogsExplored?.[ti]) this.updateTeamFog(ti);
     }
 
     this.terrainFullDirty = true;
     this._mergeTerrainDirtyBounds(0, MAP_SIZE - 1, 0, MAP_SIZE - 1);
     this._updateWallConnections();
     this.recalculateEconomy();
+    // These are measured rates from the previous tick, read by production AI.
+    snap.teams?.forEach((record, i) => {
+      const team = this.teams[i];
+      if (!team) return;
+      if (record.alloyIncome !== undefined) team.alloyIncome = record.alloyIncome;
+      if (record.alloyDrain !== undefined) team.alloyDrain = record.alloyDrain;
+    });
     this._rebuildInfluenceField();
     this._rebuildEntityIndexMaps();
-    restoreCommanderOrders(this, snap.commanderOrders);
+    this._recentLosses = (snap.recentLosses ?? []).map((loss) => ({ ...loss }));
+    restoreCommanders(this, snap.commanders);
+    restorePathRequests(this, snap.pathRequests);
     this._rebuildDiplomacyMatrices();
     this._rebuildUnitSpatialGrid();
     this._checkVictory();

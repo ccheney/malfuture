@@ -103,7 +103,7 @@ test('the alert sound finds the viewer alert behind a newer alert from another t
 test('a relic theft cue names the thief and the robbed team', () => {
   const src = readFileSync(join(ROOT, 'src/game/relicSystem.ts'), 'utf8');
   assert.match(src, /_emitAudio\('relic_stolen', \{[^}]*team: sapper\.team,[^}]*victimTeam: building\.team/);
-  const main = readFileSync(join(ROOT, 'src/main.ts'), 'utf8');
+  const main = readFileSync(join(ROOT, 'src/app/audioBridge.ts'), 'utf8');
   assert.match(main, /case 'relic_stolen':[\s\S]{0,300}?heatCombat\(2\.2, true, combatCue\(ev, wx, wz\)\)/);
   const robbed = { team: 1, victimTeam: 0 };
   assert.equal(shouldCombatCueHeatMusic(robbed, fogged), true, 'theft from the viewer counts in the fog');
@@ -231,11 +231,15 @@ test('battle music heat goes through the team gate', () => {
     const lines = readFileSync(file, 'utf8').split('\n');
     lines.forEach((line, i) => {
       if (!/\bnotifyCombat\(/.test(line)) return;
-      if (rel === 'src/main.ts' && /shouldCombatCueHeatMusic\(cue, musicView\)\) music\.notifyCombat\(/.test(line))
+      if (
+        rel === 'src/app/audioBridge.ts' &&
+        /shouldCombatCueHeatMusic\(cue, musicView\)\) music\.notifyCombat\(/.test(line)
+      )
         return;
-      if (rel === 'src/main.ts' && /triggerBattleMusic/.test(lines.slice(Math.max(0, i - 4), i + 1).join('\n'))) return;
+      if (rel === 'src/app/mount.ts' && /triggerBattleMusic/.test(lines.slice(Math.max(0, i - 4), i + 1).join('\n')))
+        return;
       offenders.push(`${rel}:${i + 1}: ${line.trim()}`);
     });
   }
-  assert.deepEqual(offenders, [], 'call notifyCombat only through heatCombat in src/main.ts');
+  assert.deepEqual(offenders, [], 'call notifyCombat only through heatCombat in src/app/audioBridge.ts');
 });

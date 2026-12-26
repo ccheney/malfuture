@@ -138,7 +138,6 @@ test('each gathering rig carries a load from the working edge to the crusher, th
         state: type === 'salvager' ? 'GATHER_SCRAP' : 'HARVESTING',
         cargo: 12,
         cargoCapacity: 24,
-        cargoCap: 24,
       };
       const pose = sampleUnitPose({}, u, 0, 0, 0, 1, 0, '', false);
       const sm = getUnitSecondaryMotion(u);

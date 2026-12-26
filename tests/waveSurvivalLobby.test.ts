@@ -1,6 +1,5 @@
+import { appSource } from './appSource.js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vite-plus/test';
 import { SIEGE_PROTOCOL_CONFIG, SURVIVAL_MAPS, getMapsForMode } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
@@ -429,11 +428,11 @@ describe('Issue #186: Siege Protocol lobby, co-op roster & survival map cards', 
     expect((opts.siegeConfig as SiegeConfig | undefined)?.variant).toBe('holdout_20');
   });
 
-  it('wires Siege launch and endgame personal-best mapId cleanly in src/main.ts', () => {
-    const mainSrc = readFileSync(join(process.cwd(), 'src/main.ts'), 'utf8');
+  it('wires Siege launch and endgame personal-best mapId cleanly in src/app/mount.ts', () => {
+    const mainSrc = appSource;
     expect(mainSrc).toContain('SURVIVAL_MAP_BY_ID');
     expect(mainSrc).toContain('normalizeSiegeConfig');
     expect(mainSrc).toContain('opts.slots.length >= 1');
-    expect(mainSrc).toContain("finishedSim.map?.id || currentMatchOpts.mapId || 'bastion_caldera'");
+    expect(mainSrc).toContain("finishedSim.map?.id || live.currentMatchOpts.mapId || 'bastion_caldera'");
   });
 });

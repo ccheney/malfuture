@@ -1,4 +1,5 @@
 import {
+  COMBAT_RULES,
   AI_DIFFICULTIES,
   BUILDINGS,
   FACTIONS,
@@ -70,7 +71,7 @@ function trainingLane(
   const infantry = trainer === 'droidbay';
   const queue = infantry ? ts.queues?.droid : ts.queues?.vehicle;
   for (const q of queue ?? []) {
-    if (!infantry && (resolveUnitDef(q.type, ts.faction)?.trainer ?? 'factory') !== trainer) continue;
+    if (!infantry && (resolveUnitDef(q.type, ts.faction)?.trainedAt ?? 'factory') !== trainer) continue;
     work += Math.max(0, q.buildTime - q.progress);
     cursor++;
   }
@@ -243,7 +244,9 @@ export function canSupportHeist(
 function travelSeconds(order: CounterPlan, start: Point, ts: AITeamState, def: UnitDef): number {
   if (!order.target) return 0;
   const distance = Math.hypot(start.x - order.target.x, start.z - order.target.z);
-  const reach = (def.weapon?.range ?? 0) * (ts.research?.has('upg_sat_optics') ? 1.2 : 1) + (order.targetRadius ?? 0);
+  const reach =
+    (def.weapon?.range ?? 0) * (ts.research?.has('upg_sat_optics') ? COMBAT_RULES.research.opticsRangeMult : 1) +
+    (order.targetRadius ?? 0);
   const speed = def.speed * (FACTIONS[ts.faction ?? 'ironbloom']?.speedMult ?? 1);
   // Allow for the same ground detours and arrival margin as the assault.
   return (Math.max(0, distance - reach) * (def.flying ? 1 : 1.25)) / speed + 5;
@@ -268,7 +271,7 @@ export function reinforcementWindow(
   const flight = trainingLane('helipad', ts, buildings, strategy);
   const droids = trainingLane('droidbay', ts, buildings, strategy);
   return (def) => {
-    const row = def.category === 'droid' ? droids : def.trainer === 'helipad' ? flight : foundry;
+    const row = def.category === 'droid' ? droids : def.trainedAt === 'helipad' ? flight : foundry;
     if (!row.next || !rate) return -Infinity;
     return (
       order.assaultSeconds - (row.work + def.buildTime) / (row.count * rate) - travelSeconds(order, row.next, ts, def)

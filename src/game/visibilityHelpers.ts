@@ -11,7 +11,6 @@ export interface VisibilityUnitLike {
   inStealthPark?: boolean;
   inSteamCloud?: boolean;
   stealthed?: boolean;
-  cloaked?: boolean;
   concealed?: boolean;
   firingRevealTimer?: number;
   exposedTimer?: number;
@@ -94,7 +93,7 @@ export function isEnemyUnitConcealedToViewer(
   if (ignoreFog || !unit || viewerTeam < 0) return false;
   if (isFriendlyViewer(sim, viewerTeam, unit.team)) return false;
   if ((unit.firingRevealTimer ?? 0) > 0 || (unit.exposedTimer ?? 0) > 0) return false;
-  if (unit.cloaked || unit.stealthed || unit.concealed) return true;
+  if (unit.stealthed || unit.concealed) return true;
   if (typeof sim?.hazards?.isUnitConcealed === 'function' && sim.hazards.isUnitConcealed(unit, viewerTeam)) {
     return true;
   }

@@ -1,3 +1,4 @@
+import { appSource } from './appSource.js';
 import { test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -1490,7 +1491,7 @@ test('player-facing text names no build tech, but keeps the post-quantum callout
 
   const { BOOT_TACTICAL_TIPS } = await import('../src/ui/bootSplash.js');
   for (const tip of BOOT_TACTICAL_TIPS) assert.ok(!tech.test(tip), `boot tip names build tech: ${tip}`);
-  const main = readRepoFile('src/main.ts');
+  const main = appSource;
   for (const m of main.matchAll(/bootSplash\.setStage\(\d+, '([^']*)'\)/g)) {
     assert.ok(!tech.test(m[1]), `boot stage names build tech: ${m[1]}`);
   }
@@ -4509,7 +4510,7 @@ test('Issue #125: the population-cap alert and popup name the team yard', () => 
 });
 
 test('Issue #125: no generic yard, silo, harvester or superweapon text is left in the in-match HUD sources', () => {
-  const main = readRepoFile('src', 'main.ts');
+  const main = appSource;
   for (const generic of ['HARVESTER UNDER ATTACK', 'SILOS NEEDED', 'SUPERWEAPON READY']) {
     assert.ok(!main.includes(generic), `main.ts toasts do not hardcode ${generic}`);
   }
@@ -4983,7 +4984,7 @@ test('Observer mode hides the player HUD by real ids and keeps the minimap and s
     .readdirSync(stylesDir, { recursive: true })
     .filter((f) => String(f).endsWith('.css'))
     .map((f) => path.join(stylesDir, String(f)));
-  const hudSrc = ['src/ui', 'src/main.ts']
+  const hudSrc = ['src/ui', 'src/app/mount.ts']
     .flatMap((p) => {
       const abs = path.resolve(p);
       if (!fs.statSync(abs).isDirectory()) return [abs];
@@ -5146,7 +5147,7 @@ test('The phone gate stands aside while the spectate bypass is active (#123)', (
   const responsive = blockOf(fs.readFileSync(path.resolve('styles/hud/responsive.css'), 'utf8'));
   assert.match(responsive, /html:not\(\.spectate-bypass\) #app,[\s\S]*?display: none !important;/);
 
-  const main = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const main = appSource;
   const sync = main.slice(main.indexOf('const syncGateState = '));
   assert.match(
     sync.slice(0, 400),
@@ -5181,9 +5182,9 @@ test('Minimap keeps the local team fog in a normal match; only an observer gets 
   // A live spectator has no team of its own.
   assert.equal(resolveMinimapFogView({ localTeam: -1 }, minimapViewOptions(false, -1, false)).ignoreFog, true);
   // The frame loop builds the options with the helper, from the observer state.
-  const main = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const main = appSource;
   const call = main.slice(main.indexOf('minimap.render('), main.indexOf('minimap.render(') + 400);
-  assert.match(call, /minimapViewOptions\(isObserving\(\), povTeam, Boolean\(renderer\?\.ignoreFog\)\)/);
+  assert.match(call, /minimapViewOptions\(isObserving\(\), live\.povTeam, Boolean\(live\.renderer\?\.ignoreFog\)\)/);
   assert.doesNotMatch(call, /povTeam:\s*isObserving\(\)\s*\?\s*povTeam\s*:\s*-1/);
 });
 

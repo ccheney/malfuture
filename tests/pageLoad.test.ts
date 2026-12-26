@@ -14,7 +14,7 @@ import type { UserConfig } from 'vite-plus';
 import { BootSplashController } from '../src/ui/bootSplash.js';
 import { CAMPAIGN_ENABLED } from '../src/ui/campaignAvailability.js';
 import { createFakeElement } from './testDom.js';
-import viteConfig, { shareCodeWithWorkers, startWorkersEarly, writeOutTables } from '../vite.config.js';
+import viteConfig, { skirmishBundle, shareCodeWithWorkers, startWorkersEarly, writeOutTables } from '../vite.config.js';
 
 type Reply = (data: unknown) => void;
 
@@ -447,13 +447,13 @@ test('splash: hidden work never waits for a start button that will not come', as
 });
 
 test('agent interface: a request that comes before it has loaded waits for it', () => {
-  const main = sources['../src/main.ts'];
-  const bridge = main.slice(main.indexOf("addEventListener('message'"));
-  const waits = bridge.indexOf('await agentLoaded');
+  const main = sources['../src/app/mount.ts'];
+  const bridge = main.slice(main.search(/addEventListener\(\s*'message'/));
+  const waits = bridge.indexOf('await requestAgent(true)');
   assert.ok(waits > 0 && waits < bridge.indexOf("'malfuture:agent:list'"));
   assert.match(
     main,
-    /agentLoaded = bootSplash\.offered\.then\(async \(\) => \{[\s\S]{0,80}import\('\.\/net\/webmcp\.js'\)/
+    /loadingAgent \?\?= bootSplash\.offered\s*\.then\(async \(\) => \{[\s\S]{0,260}import\('\.\.\/net\/webmcp\.js'\)/
   );
 });
 
@@ -467,4 +467,31 @@ test('uploaded texture pixels are released and regenerate on the next request', 
   assert.notEqual(before, again);
   assert.deepEqual(again, before);
   releaseBakedPixels();
+});
+
+test('disabled campaign rejects authored logic, translated missions and styles at build time', () => {
+  const plugin = skirmishBundle();
+  for (const id of [
+    '/src/game/campaign/catalog.ts',
+    '/src/i18n/locales/en/campaign.json',
+    '/src/game/sim/operations/index.ts',
+  ]) {
+    assert.throws(
+      () => plugin.generateBundle({}, { game: { type: 'chunk', modules: { [id]: { renderedLength: 1 } } } }),
+      /Unexpected campaign module/
+    );
+  }
+  assert.throws(
+    () => plugin.generateBundle({}, { style: { type: 'asset', source: '.campaign-hud-root .job-trail {}' } }),
+    /Campaign stylesheet/
+  );
+  assert.doesNotMatch(plugin.load(resolve(import.meta.dirname, '../styles/hud.css'))!, /hud\/campaign/);
+  assert.match(
+    plugin.transform(sources['../src/i18n/index.ts'], '/src/i18n/index.ts')!,
+    /!\.\/locales\/\*\/campaign\.json/
+  );
+  plugin.generateBundle(
+    {},
+    { game: { type: 'chunk', modules: { '/src/game/skirmishRoster.ts': { renderedLength: 1337 } } } }
+  );
 });

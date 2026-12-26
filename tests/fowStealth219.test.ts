@@ -500,7 +500,7 @@ test('Issue #219 (4): Minimap, HUD lenses, Input picking/orders & Combat drop co
         sleeperState: 'armed',
       },
     ],
-    units: [{ id: 2, team: 1, type: 'tank', x: 50, z: 50, hp: 100, cloaked: true }],
+    units: [{ id: 2, team: 1, type: 'tank', x: 50, z: 50, hp: 100, stealthed: true }],
     reconZones: [{ team: 0, x: 40, z: 40, radius: 20, life: 5 }],
     orbitalSats: [
       {
@@ -549,7 +549,7 @@ test('Issue #219 (4): Minimap, HUD lenses, Input picking/orders & Combat drop co
   const sim = new Simulation();
   sim.localTeam = 0;
   const enemyHiddenUnit = must(sim.spawnUnit(1, 'tank', 40, 40));
-  enemyHiddenUnit.cloaked = true;
+  enemyHiddenUnit.stealthed = true;
   const enemySleeper = sim.placeBuilding(1, 'sleeper', 12, 12, { free: true, instant: true });
   if (enemySleeper) {
     enemySleeper.sleeperState = 'armed';

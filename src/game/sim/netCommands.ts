@@ -1028,7 +1028,6 @@ function packUnitStatus(u: SimUnitState, defaultPopCost: number | undefined): Re
   if (u.anchored) (fields ??= {}).an = 1;
   if (u.anchorTarget) (fields ??= {}).at = 1;
   if ((u.anchorProgress ?? 0) > 0) (fields ??= {}).ap = r2(u.anchorProgress);
-  if (u.cloaked) (fields ??= {}).cl = 1;
   if (u.stealthed) (fields ??= {}).sl = 1;
   if ((u.cloakTimer ?? 0) > 0) (fields ??= {}).clk = r1(u.cloakTimer);
   if ((u.firingRevealTimer ?? 0) > 0) (fields ??= {}).fr = r1(u.firingRevealTimer);
@@ -2086,7 +2085,7 @@ export const netCommandsMethods = {
             let first: (typeof q)[number] | null = null;
             for (let qi = 0; qi < q.length; qi++) {
               const item = q[qi];
-              const trainer = UNITS[item.type]?.trainer || 'factory';
+              const trainer = UNITS[item.type]?.trainedAt || 'factory';
               if (trainer === b.type) {
                 if (!first) first = item;
                 qLen++;
@@ -2697,7 +2696,6 @@ export const netCommandsMethods = {
     }
 
     this._updateCollapsingProps(stepDt);
-    this._updateAmbientCity(stepDt);
     this._updateVisualQueues(stepDt);
     this._updateAlertPings(stepDt);
     this._decayVisionReveals(stepDt);

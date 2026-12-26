@@ -135,8 +135,8 @@ test('paid projects and a later vault refresh existing guest workers and sight b
     assert.equal(copy.unitById.get(harvester.id)?.cargoCapacity, baseCapacity + 15);
     const crawler = copy.unitById.get(salvager.id)!;
     assert.equal(crawler.cargoCapacity, salvager.cargoCapacity);
-    assert.equal(crawler.cargoCap, salvager.cargoCap);
-    assert.equal(crawler.gatherRate, salvager.gatherRate);
+    assert.equal(crawler.cargoCapacity, salvager.cargoCapacity);
+    assert.equal(crawler.harvestRate, salvager.harvestRate);
   }
   assert.ok(guest.applyNetSnapshot(baseline));
   assert.equal(guestWorker.cargoCapacity, baseCapacity);

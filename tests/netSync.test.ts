@@ -1,3 +1,4 @@
+import { appSource } from './appSource.js';
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { MAP_SIZE, TILE_SIZE, SeededRNG } from '../src/engine/math.js';
@@ -43,8 +44,6 @@ import {
 } from '../src/game/sim/netSnapshotApply.js';
 import type { FactionId } from '../src/game/types.js';
 import { commandFailureText } from '../src/net/webmcp.js';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   asSimLike,
   cachesOf,
@@ -1035,8 +1034,8 @@ test('A save whose inner snapshot version disagrees is refused before the runnin
   assert.equal(JSON.stringify(running.serializeState()), before);
 
   // main.ts validates the payload before it builds the new Simulation.
-  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
-  const restoreFn = mainSrc.slice(mainSrc.indexOf('const restoreSavedPayload'));
+  const mainSrc = appSource;
+  const restoreFn = mainSrc.slice(mainSrc.indexOf('function restoreSavedPayload'));
   const validateAt = restoreFn.indexOf('validateSavedMatchPayload(saved');
   const swapAt = restoreFn.indexOf('sim = new Simulation(');
   assert.ok(
@@ -1243,7 +1242,7 @@ test('A preset never reads procedural.seed: skirmish, generateMap and launchMatc
 
   // main.ts resolves seeds itself before building the Simulation, so check it never hands a
   // procedural seed to resolveMapSeed as the explicit (second) argument for a map that may be a preset.
-  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   const seedCalls = [...mainSrc.matchAll(/resolveMapSeed\(([^;]*?)\)(?=[,;\n])/g)].map((m) => m[1]);
   assert.ok(seedCalls.length >= 4, 'main.ts seed calls found');
   for (const args of seedCalls) {
@@ -3964,7 +3963,7 @@ test('Host acknowledges only applied attacks and gives no information about unse
   const u = must(s.spawnUnit(1, 'droid', x + 5, z));
   const air = must(s.spawnUnit(0, 'gunship', x + 6, z));
   const hidden = must(s.spawnUnit(0, 'scout', x + 7, z));
-  hidden.cloaked = true;
+  hidden.stealthed = true;
   const ack = async (targetId: number, unitIds = [u.id], queue = false) => {
     const sent = guest.sendCommandAwaitAck('attackTarget', { unitIds, targetId, queue });
     rig.flush();
@@ -3981,7 +3980,7 @@ test('Host acknowledges only applied attacks and gives no information about unse
     assert.equal(refused.reason, stale.reason);
   }
   assert.equal(JSON.stringify(u), before);
-  hidden.cloaked = false;
+  hidden.stealthed = false;
   const rigUnit = must(s.spawnUnit(1, 'harvester', x + 5, z + 2));
   assert.equal((await ack(hidden.id, [rigUnit.id, u.id], true)).status, 'applied');
   assert.equal((u.waypoints?.at(-1) as { kind?: string })?.kind, 'attack');

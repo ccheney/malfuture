@@ -13,7 +13,7 @@ import { SIM_DT } from '../src/game/config.js';
 import { generateMap } from '../src/game/mapGen.js';
 import { Simulation } from '../src/game/simulation.js';
 
-const MAIN_SRC = readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+const MAIN_SRC = readFileSync(new URL('../src/app/frameLoop.ts', import.meta.url), 'utf8');
 
 function makeSim(gameMode: 'siege_protocol' | 'skirmish', seed = 2026): Simulation {
   const map = generateMap('quadrant_megaplex', seed);
@@ -218,14 +218,14 @@ test('takeover pose pins the camera against player input, paused or not', () => 
 });
 
 test('main.ts drives the takeover after input and keeps player locks in a camera-only takeover', () => {
-  assert.match(MAIN_SRC, /const activeCin = resolveDisasterCameraTakeover\(sim\?\.disasters,/);
+  assert.match(MAIN_SRC, /const activeCin = resolveDisasterCameraTakeover\(live\.sim\?\.disasters,/);
   assert.match(
     MAIN_SRC,
-    /input\.update\(rawDt\);\s*if \(activeCin\) \{[\s\S]{0,400}stepDisasterCameraPose\(disasterCameraPose, activeCin, camera, rawDt, takeoverRunning\)/
+    /live\.input\.update\(rawDt\);\s*if \(activeCin\) \{[\s\S]{0,400}stepDisasterCameraPose\(live\.disasterCameraPose, activeCin, camera, rawDt, takeoverRunning\)/
   );
   assert.match(
     MAIN_SRC,
-    /if \(activeCin\.mode === 'cinematic'\) \{\s*input\.releaseLocks\?\.\(\);\s*input\.resetInputState\?\.\(\);/
+    /if \(activeCin\.mode === 'cinematic'\) \{\s*live\.input\.releaseLocks\?\.\(\);\s*live\.input\.resetInputState\?\.\(\);/
   );
   assert.doesNotMatch(
     MAIN_SRC,

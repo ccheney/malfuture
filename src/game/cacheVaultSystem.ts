@@ -807,7 +807,6 @@ export class CacheVaultSystem {
             const unitBaseHp = resolveUnitDef(u.type, fac)?.hp ?? UNITS[u.type]?.hp ?? 300;
             const nextThreshold = getUnitVetXpThreshold(unitBaseHp, nextRank);
             const xpGain = nextRank > curRank ? Math.ceil(nextThreshold * 0.5) : 0;
-            u.xp = ((u.xp as number) || 0) + 100;
             if (xpGain > 0) {
               u.vetXp = (u.vetXp || 0) + xpGain;
               if (typeof sim._checkVeterancy === 'function') {

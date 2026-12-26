@@ -1,3 +1,4 @@
+import { appSource } from './appSource.js';
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {
@@ -2018,21 +2019,23 @@ test('Positional cues: gunfire in fog stays silent; observers with full vision h
 
   // main.ts: the weapon and legacy shot cases ask the gate first, and no impact frame is triggered from the
   // audio stream any more (the fog-gated particle path owns impact frames).
-  const fs = await import('node:fs');
-  const main = fs.readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
+  const main = appSource;
   const weapon = main.slice(main.indexOf("case 'weapon':"), main.indexOf("case 'explosion': {"));
   assert.match(weapon, /if \(!cueVisible\(wx, wz\)\) break;/);
   const shot = main.slice(main.indexOf("case 'shot':"), main.indexOf('audio.playShot('));
   assert.match(shot, /if \(!cueVisible\(evX, evZ\)\) break;/);
   assert.equal(main.includes('triggerRenderImpactFrame'), false);
   assert.match(main, /isPositionalCueVisible\(cueView, cueIgnoreFog, x, z\)/);
-  assert.match(main, /const cueView = getRenderSim\(\) \|\| sim;/);
+  assert.match(main, /const cueView = getRenderSim\(\) \|\| live\.sim;/);
   // Reduced motion reaches the renderer, and Auto mode follows the OS preference live.
-  assert.match(main, /if \(renderer\) setImpactFrameReducedMotion\(renderer, effectiveReducedMotion\);/);
-  assert.match(main, /matchMedia\('\(prefers-reduced-motion: reduce\)'\)[\s\S]{0,200}addEventListener\?\.\('change'/);
+  assert.match(main, /if \(live\.renderer\) setImpactFrameReducedMotion\(live\.renderer, effectiveReducedMotion\);/);
+  assert.match(
+    main,
+    /matchMedia\('\(prefers-reduced-motion: reduce\)'\)[\s\S]{0,200}addEventListener\?\.\(\s*'change'/
+  );
   // Replay seeks hold render effects and release them with the sim, so skipped time bursts nothing.
-  assert.match(main, /setRenderFxSeeking\(renderer, true\);/);
-  assert.match(main, /setRenderFxSeeking\(renderer, false, sim as unknown as RenderSimulationLike\);/);
+  assert.match(main, /setRenderFxSeeking\(live\.renderer, true\);/);
+  assert.match(main, /setRenderFxSeeking\(live\.renderer, false, live\.sim as unknown as RenderSimulationLike\);/);
 });
 
 test('#221: context restore uploads each shared model mesh once & freeGpu=false, and dispose frees unique buffers once', async () => {
@@ -2375,7 +2378,6 @@ test('#221: 3D colorblind palette & cache invalidation, reduced-motion impact fr
   const { RTSCamera } = await import('../src/engine/camera.js');
   const { InputController } = await import('../src/game/input.js');
   const { Mat4 } = await import('../src/engine/math.js');
-  const fs = await import('node:fs');
 
   const prevCb = getActiveColorblindMode();
   try {
@@ -2432,8 +2434,8 @@ test('#221: 3D colorblind palette & cache invalidation, reduced-motion impact fr
   }
 
   // main.ts passes real reducedMotion to triggerRenderImpactFrame and calls setImpactFrameReducedMotion
-  const mainSrc = fs.readFileSync(new URL('../src/main.ts', import.meta.url), 'utf8');
-  assert.match(mainSrc, /setImpactFrameReducedMotion\(renderer,/);
+  const mainSrc = appSource;
+  assert.match(mainSrc, /setImpactFrameReducedMotion\(live\.renderer,/);
   assert.doesNotMatch(mainSrc, /triggerRenderImpactFrame\([^\n]*,\s*false\s*\)/);
 
   // Wave2Renderer derives velocity from tick-stepped position deltas without dropping across sub-tick frames
@@ -2972,7 +2974,7 @@ test('Sat-Scan shares the fog tile centre, rounds ion-storm range and gates live
     hp: 100,
     x: field.x + dx,
     z: field.z,
-    cloaked: dx === 3,
+    stealthed: dx === 3,
   }));
   renderer._pushRadarContactPings({ localTeam: 0, units }, field.x, field.z, field.radius, 0, cam);
   assert.deepEqual(drawn, [1, 46], 'Only the visible, non-cloaked enemy in range pings');

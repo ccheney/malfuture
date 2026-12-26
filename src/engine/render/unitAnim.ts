@@ -31,7 +31,7 @@ export function isCollecting(u: RenderEntityData): boolean {
 export function cargoFraction(u: RenderEntityData): number {
   const cap =
     u.type === 'salvager'
-      ? u.cargoCap || UNITS.salvager.cargoCap || 32
+      ? u.cargoCapacity || UNITS.salvager.cargoCapacity || 32
       : u.cargoCapacity || UNITS.harvester.cargoCapacity || 35;
   return clamp((u.cargo ?? 0) / Math.max(1, cap), 0, 1);
 }

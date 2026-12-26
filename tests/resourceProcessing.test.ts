@@ -528,8 +528,8 @@ test('all 4 economy research techs apply exact worker, processing cap, purity, h
   const { harv, salvager } = getTeamWorkers(sim, 0);
   const baseHarvCap = harv.cargoCapacity;
   const baseHarvRate = harv.harvestRate;
-  const baseSalvCap = salvager.cargoCap ?? salvager.cargoCapacity;
-  const baseSalvRate = salvager.gatherRate ?? 4.0;
+  const baseSalvCap = salvager.cargoCapacity;
+  const baseSalvRate = salvager.harvestRate ?? 4.0;
 
   // 1) upg_harv_boost: boosts BOTH Harvesters and Salvagers (+35% rate, +15 cargo) via research completion.
   assert.equal(sim.queueResearch(0, 'upg_harv_boost'), true);
@@ -537,17 +537,13 @@ test('all 4 economy research techs apply exact worker, processing cap, purity, h
   assert.equal(ts.research.has('upg_harv_boost'), true);
   assert.equal(harv.cargoCapacity, baseHarvCap + 15, 'upg_harv_boost adds +15 cargo to Harvesters');
   approx(harv.harvestRate, baseHarvRate * 1.35, 0.05, 'upg_harv_boost adds +35% gather rate to Harvesters');
-  assert.equal(
-    salvager.cargoCap ?? salvager.cargoCapacity,
-    baseSalvCap + 15,
-    'upg_harv_boost adds +15 cargo to Salvagers'
-  );
-  approx(salvager.gatherRate ?? 0, baseSalvRate * 1.35, 0.05, 'upg_harv_boost adds +35% gather rate to Salvagers');
+  assert.equal(salvager.cargoCapacity, baseSalvCap + 15, 'upg_harv_boost adds +15 cargo to Salvagers');
+  approx(salvager.harvestRate ?? 0, baseSalvRate * 1.35, 0.05, 'upg_harv_boost adds +35% gather rate to Salvagers');
 
   // Newly spawned Salvager also inherits upg_harv_boost.
   const spawnedSalv = must(sim.spawnUnit(0, 'salvager', salvager.x + 2, salvager.z));
-  assert.equal(spawnedSalv.cargoCap ?? spawnedSalv.cargoCapacity, (UNITS.salvager.cargoCap ?? 32) + 15);
-  approx(spawnedSalv.gatherRate ?? 0, (UNITS.salvager.gatherRate ?? 4.0) * 1.35, 0.05);
+  assert.equal(spawnedSalv.cargoCapacity, (UNITS.salvager.cargoCapacity ?? 32) + 15);
+  approx(spawnedSalv.harvestRate ?? 0, (UNITS.salvager.harvestRate ?? 4.0) * 1.35, 0.05);
 
   // 2) upg_crystal_cracking: +25% Refinery cap & +15% Crystal Purity.
   const vtxCapBeforeCrack = ts.vtxProcessCap;

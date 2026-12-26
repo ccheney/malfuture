@@ -8,9 +8,8 @@
  */
 
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
-import { UNITS, resolveUnitDef } from '../config.js';
+import { COMBAT_RULES, FACTION_MECHANICS_CONSTANTS, UNITS, resolveUnitDef } from '../config.js';
 import { CRYSTAL_VIRIDIAN } from '../crystalSim.js';
-import { FACTION_MECHANICS_CONSTANTS } from '../sim/factionMechanics.js';
 import type { FactionVisibleEnemy } from './factionPowers.js';
 import type { AIInfluenceMap } from './influenceMap.js';
 import type {
@@ -63,7 +62,7 @@ export interface FactionTacticsContext {
   perceptionSnap?: Partial<AIPerceptionSnapshot> | null;
   influenceMap?: AIInfluenceMap | null;
   home: { x: number; z: number };
-  retreatingUnitIds?: ReadonlySet<number>;
+  retreatingUnitIds?: Pick<ReadonlySet<number>, 'has'>;
   reservedUnitIds?: ReadonlySet<number>;
   state?: FactionTacticsState;
   nomadicMigrating?: boolean;
@@ -112,7 +111,7 @@ function isCompletedOnline(b: AIBuildingState): boolean {
   return b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff;
 }
 
-function isAvailableCombat(u: AIUnitState, retreating: ReadonlySet<number>): boolean {
+function isAvailableCombat(u: AIUnitState, retreating: Pick<ReadonlySet<number>, 'has'>): boolean {
   return (
     u.hp > 0 &&
     !u.garrisonedIn &&
@@ -427,7 +426,7 @@ export function computeRustbornForwardStagePoint(ctx: {
 function runIronbloomTactics(
   ctx: FactionTacticsContext,
   st: FactionTacticsState,
-  retreating: ReadonlySet<number>,
+  retreating: Pick<ReadonlySet<number>, 'has'>,
   reserved: ReadonlySet<number>,
   now: number,
   actions: string[]
@@ -436,7 +435,7 @@ function runIronbloomTactics(
 
   // Only deploy for a target the spotters can still see. A remembered
   // building outside current vision can otherwise pin a siege unit forever.
-  const optics = teamState.research?.has('upg_sat_optics') ? 1.2 : 1;
+  const optics = teamState.research?.has('upg_sat_optics') ? COMBAT_RULES.research.opticsRangeMult : 1;
   const reach = (UNITS.siege.weapon?.range ?? 21) * FACTION_MECHANICS_CONSTANTS.ironbloom.siegeAnchorRangeMult * optics;
   const siegeTargets: Array<{ x: number; z: number }> = [
     ...visibleUnits.filter((e) => !e.flying && !e.isDecoy),
@@ -515,7 +514,7 @@ function runIronbloomTactics(
 function runGlassboneTactics(
   ctx: FactionTacticsContext,
   st: FactionTacticsState,
-  retreating: ReadonlySet<number>,
+  retreating: Pick<ReadonlySet<number>, 'has'>,
   reserved: ReadonlySet<number>,
   now: number,
   actions: string[]
@@ -615,7 +614,7 @@ function runGlassboneTactics(
 function runChitinTactics(
   ctx: FactionTacticsContext,
   st: FactionTacticsState,
-  retreating: ReadonlySet<number>,
+  retreating: Pick<ReadonlySet<number>, 'has'>,
   now: number,
   actions: string[]
 ): void {
@@ -740,7 +739,7 @@ function resolveShieldPullbackPoint(
 function runAureliaTactics(
   ctx: FactionTacticsContext,
   st: FactionTacticsState,
-  retreating: ReadonlySet<number>,
+  retreating: Pick<ReadonlySet<number>, 'has'>,
   now: number,
   actions: string[]
 ): void {
@@ -793,7 +792,7 @@ function runAureliaTactics(
 function routeRustbornScrapPickups(
   ctx: FactionTacticsContext,
   st: FactionTacticsState,
-  retreating: ReadonlySet<number>,
+  retreating: Pick<ReadonlySet<number>, 'has'>,
   now: number,
   actions: string[]
 ): void {
@@ -837,7 +836,7 @@ function routeRustbornScrapPickups(
 function runRustbornTactics(
   ctx: FactionTacticsContext,
   st: FactionTacticsState,
-  retreating: ReadonlySet<number>,
+  retreating: Pick<ReadonlySet<number>, 'has'>,
   now: number,
   actions: string[]
 ): void {

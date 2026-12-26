@@ -293,7 +293,7 @@ describe('Issue #208: Doomsday Protocol lobby ruleset controls, setup store & ma
       expect(html).toContain('id="doomsday-pace-group"');
       expect(html).toContain('id="doomsday-wonder-group"');
 
-      const mainSrc = readFileSync(join(process.cwd(), 'src/main.ts'), 'utf8');
+      const mainSrc = readFileSync(join(process.cwd(), 'src/app/matchLifecycle.ts'), 'utf8');
       expect(mainSrc).toContain('normalizeSuperweaponRaceConfig');
       expect(mainSrc).toContain("opts.superweaponConfig ? 'superweapon_race'");
     } finally {

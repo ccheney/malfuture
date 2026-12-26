@@ -792,6 +792,8 @@ function findLiveBuildingById(
 }
 
 interface StealthTargetLike extends VisibilityUnitLike {
+  /** Campaign contacts may have a scripted cloak independent of a unit's stealth. */
+  readonly cloaked?: boolean;
   readonly entityId?: number | string;
   readonly behindClosedShutter?: boolean;
   readonly sleeperState?: string;

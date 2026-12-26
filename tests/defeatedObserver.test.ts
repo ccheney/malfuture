@@ -240,12 +240,12 @@ test('4-player multiplayer elimination unlocks guest and host observer mode and 
 });
 
 test('main.ts wires defeated multiplayer observer mode and live observer MENU handling', () => {
-  const mainSrc = readFileSync(resolve('src/main.ts'), 'utf8');
-  assert.match(mainSrc, /defeatedObserver:\s*defeatedObserverActive/);
-  assert.match(mainSrc, /if \(!shouldEnterDefeatedObserver\(sim\)\) return;/);
-  assert.match(mainSrc, /if \(renderer\) renderer\.ignoreFog = true;/);
+  const mainSrc = readFileSync(resolve('src/app/mount.ts'), 'utf8');
+  assert.match(mainSrc, /defeatedObserver:\s*live\.defeatedObserverActive/);
+  assert.match(mainSrc, /if \(!shouldEnterDefeatedObserver\(live\.sim\)\) return;/);
+  assert.match(mainSrc, /if \(live\.renderer\) live\.renderer\.ignoreFog = true;/);
   assert.match(mainSrc, /observerHud\?\.enter\('live', 'observer'\);/);
-  assert.match(mainSrc, /if \(observerHud\.mode === 'live' && !replayManager\.playback\)/);
+  assert.match(mainSrc, /if \(live\.observerHud\.mode === 'live' && !replayManager\.playback\)/);
   assert.match(mainSrc, /syncDefeatedObserverMode\(\);/);
 });
 

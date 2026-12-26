@@ -862,6 +862,11 @@ export function getVisibleGauntletMarkers(
 }
 
 export class MinimapController {
+  private readonly lifetime = new AbortController();
+  dispose() {
+    this.lifetime.abort();
+  }
+
   canvas: HTMLCanvasElement;
   ctx: CanvasRenderingContext2D | null;
   onPanCamera: (wx: number, wz: number) => void;
@@ -979,56 +984,69 @@ export class MinimapController {
   }
 
   _bindEvents(): void {
-    this.canvas.addEventListener('contextmenu', (e: MouseEvent) => e.preventDefault());
+    const { signal } = this.lifetime;
+    this.canvas.addEventListener('contextmenu', (e: MouseEvent) => e.preventDefault(), { signal });
 
-    this.canvas.addEventListener('pointerdown', (e: PointerEvent) => {
-      if (e.button === 0) {
+    this.canvas.addEventListener(
+      'pointerdown',
+      (e: PointerEvent) => {
+        if (e.button === 0) {
+          const { wx, wz } = this._eventToWorld(e);
+          if (this.isAttackMoveMode()) {
+            this.onIssueMove(wx, wz, Boolean(e.shiftKey), true);
+            return;
+          }
+          this._draggingLeft = true;
+          try {
+            this.canvas.setPointerCapture?.(e.pointerId);
+          } catch {
+            // Synthetic pointer-locked clicks may not have an active browser pointerId
+          }
+          this.onPanCamera(wx, wz);
+        } else if (e.button === 2) {
+          const { wx, wz } = this._eventToWorld(e);
+          const attackMove = Boolean(e.ctrlKey) || this.isAttackMoveMode();
+          this.onIssueMove(wx, wz, Boolean(e.shiftKey), attackMove);
+        }
+      },
+      { signal }
+    );
+
+    this.canvas.addEventListener(
+      'pointermove',
+      (e: PointerEvent) => {
         const { wx, wz } = this._eventToWorld(e);
-        if (this.isAttackMoveMode()) {
-          this.onIssueMove(wx, wz, Boolean(e.shiftKey), true);
+        if (this._draggingLeft) {
+          this.onPanCamera(wx, wz);
           return;
         }
-        this._draggingLeft = true;
-        try {
-          this.canvas.setPointerCapture?.(e.pointerId);
-        } catch {
-          // Synthetic pointer-locked clicks may not have an active browser pointerId
+        if (this._lastRenderSim?.gameMode === 'siege_protocol') {
+          const hit = hitTestBreachPortal(this._lastRenderSim, wx, wz);
+          const nextTitle = hit
+            ? formatBreachPortalTooltip(this._lastRenderSim, hit, this._lastRenderTeam, this._lastRenderIgnoreFog)
+            : '';
+          if (nextTitle !== this._lastPortalTitle) {
+            this._lastPortalTitle = nextTitle;
+            this.canvas.title = nextTitle;
+          }
+        } else if (this._lastPortalTitle) {
+          this._lastPortalTitle = '';
+          this.canvas.title = '';
         }
-        this.onPanCamera(wx, wz);
-      } else if (e.button === 2) {
-        const { wx, wz } = this._eventToWorld(e);
-        const attackMove = Boolean(e.ctrlKey) || this.isAttackMoveMode();
-        this.onIssueMove(wx, wz, Boolean(e.shiftKey), attackMove);
-      }
-    });
+      },
+      { signal }
+    );
 
-    this.canvas.addEventListener('pointermove', (e: PointerEvent) => {
-      const { wx, wz } = this._eventToWorld(e);
-      if (this._draggingLeft) {
-        this.onPanCamera(wx, wz);
-        return;
-      }
-      if (this._lastRenderSim?.gameMode === 'siege_protocol') {
-        const hit = hitTestBreachPortal(this._lastRenderSim, wx, wz);
-        const nextTitle = hit
-          ? formatBreachPortalTooltip(this._lastRenderSim, hit, this._lastRenderTeam, this._lastRenderIgnoreFog)
-          : '';
-        if (nextTitle !== this._lastPortalTitle) {
-          this._lastPortalTitle = nextTitle;
-          this.canvas.title = nextTitle;
+    this.canvas.addEventListener(
+      'pointerleave',
+      () => {
+        if (this._lastPortalTitle) {
+          this._lastPortalTitle = '';
+          this.canvas.title = '';
         }
-      } else if (this._lastPortalTitle) {
-        this._lastPortalTitle = '';
-        this.canvas.title = '';
-      }
-    });
-
-    this.canvas.addEventListener('pointerleave', () => {
-      if (this._lastPortalTitle) {
-        this._lastPortalTitle = '';
-        this.canvas.title = '';
-      }
-    });
+      },
+      { signal }
+    );
 
     const endDrag = (e: PointerEvent) => {
       if (this._draggingLeft) {
@@ -1042,8 +1060,8 @@ export class MinimapController {
         }
       }
     };
-    this.canvas.addEventListener('pointerup', endDrag);
-    this.canvas.addEventListener('pointercancel', endDrag);
+    this.canvas.addEventListener('pointerup', endDrag, { signal });
+    this.canvas.addEventListener('pointercancel', endDrag, { signal });
   }
 
   _eventToWorld(e: { clientX: number; clientY: number }): { wx: number; wz: number } {
@@ -2844,7 +2862,7 @@ export class MinimapController {
     const redHex = stdColors ? '#ff4757' : sem.enemyHex;
     const amberHex = stdColors ? '#f5b93b' : sem.warningHex;
     const reducedMotion = isReducedMotionPreferred();
-    const blastWorldRadius = POWERS.catalyst_strike?.radius ?? 7.5;
+    const blastWorldRadius = (POWERS.catalyst_strike?.radiusTiles ?? 3.75) * TILE_SIZE;
     const pr = Math.max(6, (blastWorldRadius / WORLD_SIZE) * W);
 
     for (let i = 0; i < strikes.length; i++) {

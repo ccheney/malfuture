@@ -80,19 +80,20 @@ test('shared snapshots resolve only allied repair crews, even when a stance chan
   const { wonder, sapper } = workshop(sim, 0);
   assert.ok(sim.issueEngineerAction([sapper.id], wonder.id));
   const { sync } = connectGuestSimulation(sim, client);
-  const remote = must(client.unitById.get(sapper.id));
-  const site = must(client.buildingById.get(wonder.id));
-  assert.equal(fogOf(client).isWorldVisible(site.x, site.z), false);
-  assert.equal(remote.engineerTargetId, null);
-  assert.equal(hasWonderCrew(client, site), false);
+  assert.equal(fogOf(client).isWorldVisible(wonder.x, wonder.z), false);
+  assert.equal(client.unitById.has(sapper.id), false);
+  assert.equal(client.buildingById.has(wonder.id), false);
 
   assert.ok(strat(sim).setDiplomacy(0, 1, 'ally', { force: true }));
   sync();
+  const remote = must(client.unitById.get(sapper.id));
+  const site = must(client.buildingById.get(wonder.id));
   assert.equal(remote.engineerTargetId, wonder.id);
   assert.equal(hasWonderCrew(client, site), true);
 
   assert.ok(strat(sim).setDiplomacy(0, 1, 'war', { force: true }));
   sync();
-  assert.equal(remote.engineerTargetId, null);
+  assert.equal(client.unitById.has(sapper.id), false);
+  assert.equal(client.buildingById.has(wonder.id), false);
   assert.equal(hasWonderCrew(client, site), false);
 });
