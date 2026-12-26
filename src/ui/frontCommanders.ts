@@ -1,3 +1,4 @@
+import { listenerOptions } from './lifetime.js';
 /**
  * Commanders column controller and roster helpers (`src/ui/frontCommanders.ts`).
  *
@@ -575,15 +576,19 @@ export class FrontCommandersController {
   private _bindEvents(): void {
     if (this._bound || !this.mapPlayerCountsEl) return;
     this._bound = true;
-    this.mapPlayerCountsEl.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-map-players]');
-      if (!btn || btn.disabled) return;
-      const count = Number(btn.dataset.mapPlayers);
-      if (!Number.isFinite(count) || count < 2) return;
-      this._cb.onSelectMapPlayerCount(count);
-      this._cb.onUiClick?.();
-    });
-    bindRovingGroup(this.mapPlayerCountsEl, { itemSelector: '[data-map-players]' });
+    this.mapPlayerCountsEl.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-map-players]');
+        if (!btn || btn.disabled) return;
+        const count = Number(btn.dataset.mapPlayers);
+        if (!Number.isFinite(count) || count < 2) return;
+        this._cb.onSelectMapPlayerCount(count);
+        this._cb.onUiClick?.();
+      },
+      listenerOptions(this)
+    );
+    bindRovingGroup(this.mapPlayerCountsEl, { itemSelector: '[data-map-players]' }, listenerOptions(this));
   }
 
   syncHeaderControls(opts: {

@@ -470,7 +470,7 @@ test('command menu: six items that each open their surface, focus ring, Esc open
     assert.ok(dialogs.includes(`navTo('${action}')`), `${action} item navigates`);
     assert.ok(read('src', 'main.ts').includes(`action === '${action}'`), `main.ts opens ${action}`);
   }
-  assert.match(dialogs, /this\.btnCmdResume\?\.addEventListener\('click', \(\) => \{\s*dialog\.close\('resume'\)/);
+  assert.match(dialogs, /this\.btnCmdResume\?\.addEventListener\(\s*'click',\s*\(\) => \{\s*dialog\.close\('resume'\)/);
   assert.match(read('styles', 'hud', 'modals.css'), /\.mi:focus-visible \{[^}]*inset 0 0 0 2px/);
   assert.match(read('styles', 'hud', 'commandDock.css'), /\.build-tab:focus-visible \{[^}]*inset 0 0 0 2px/);
   // Esc with nothing selected or pending opens the menu.
@@ -1806,7 +1806,7 @@ test('lobby stage: every open path covers the canvas before the splash or debrie
   // CHANGE SETUP raises on the submit, before the queued close event opens the lobby.
   assert.match(
     dialogs,
-    /endgameDialog\.addEventListener\('submit'[\s\S]*?submitter\?\.value === 'setup'\) this\.lobbyStage\.raise\(\)/
+    /endgameDialog\.addEventListener\(\s*'submit'[\s\S]*?submitter\?\.value === 'setup'\) this\.lobbyStage\.raise\(\)/
   );
   // A close lowers the stage only if nothing reopened the lobby since.
   assert.match(

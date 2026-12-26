@@ -1,3 +1,4 @@
+import { listenerOptions } from './lifetime.js';
 /**
  * Front-end Multiplayer view controller (`src/ui/frontMultiplayer.ts`).
  *
@@ -455,10 +456,14 @@ export class FrontMultiplayerController {
       joinBtn.className = 'bt mp-row-join';
       joinBtn.textContent = t('uiFront.mp.joinBtn', undefined, 'JOIN');
       joinBtn.setAttribute('aria-label', rowData.ariaLabel);
-      joinBtn.addEventListener('click', () => {
-        this._cb.onUiClick?.();
-        this._cb.onJoinByCode(rowData.roomCode, this.getCallsign());
-      });
+      joinBtn.addEventListener(
+        'click',
+        () => {
+          this._cb.onUiClick?.();
+          this._cb.onJoinByCode(rowData.roomCode, this.getCallsign());
+        },
+        listenerOptions(this)
+      );
 
       row.append(thumb, hostEl, modeEl, mapEl, slotsWrap, ageEl, joinBtn);
       this.openLobbiesList.appendChild(row);
@@ -469,88 +474,128 @@ export class FrontMultiplayerController {
     if (this._bound) return;
     this._bound = true;
 
-    this.btnBack?.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this._cb.onBack();
-    });
-
-    this.root?.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        e.stopPropagation();
+    this.btnBack?.addEventListener(
+      'click',
+      () => {
         this._cb.onUiClick?.();
-        if (this._cb.isSdpOpen?.(e.target as HTMLElement | null)) {
-          this._cb.onCloseSdp?.();
-          this.btnSdpToggle?.focus?.();
+        this._cb.onBack();
+      },
+      listenerOptions(this)
+    );
+
+    this.root?.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          this._cb.onUiClick?.();
+          if (this._cb.isSdpOpen?.(e.target as HTMLElement | null)) {
+            this._cb.onCloseSdp?.();
+            this.btnSdpToggle?.focus?.();
+            return;
+          }
+          if (this._cb.onCommandMenu) this._cb.onCommandMenu();
+          else this._cb.onBack();
+        }
+      },
+      listenerOptions(this)
+    );
+
+    this.qmSizeGroup?.addEventListener(
+      'click',
+      (e: Event) => {
+        const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-qm-size]');
+        if (!btn || btn.dataset.qmSize === undefined) return;
+        this._cb.onUiClick?.();
+        this.setQuickMatchSize(Number(btn.dataset.qmSize));
+      },
+      listenerOptions(this)
+    );
+    bindRovingGroup(this.qmSizeGroup, { itemSelector: '[data-qm-size]' }, listenerOptions(this));
+
+    this.btnQuickMatch?.addEventListener(
+      'click',
+      async () => {
+        const btn = this.btnQuickMatch;
+        if (!btn || btn.disabled) return;
+        this._cb.onUiClick?.();
+        const prevLabel = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = t('uiFront.mp.searching', undefined, 'SEARCHING…');
+        try {
+          await this._cb.onQuickMatch(this.getCallsign(), this._quickMatchSize);
+        } finally {
+          btn.disabled = false;
+          btn.textContent = prevLabel;
+        }
+      },
+      listenerOptions(this)
+    );
+
+    this.btnHost?.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this._cb.onHostPrivate(this.getCallsign());
+      },
+      listenerOptions(this)
+    );
+
+    this.btnJoin?.addEventListener(
+      'click',
+      () => {
+        const rawCode = (this.roomInput?.value || '').trim().toUpperCase();
+        if (!rawCode) {
+          this.roomInput?.focus();
           return;
         }
-        if (this._cb.onCommandMenu) this._cb.onCommandMenu();
-        else this._cb.onBack();
-      }
-    });
+        this._cb.onUiClick?.();
+        this._cb.onJoinByCode(rawCode, this.getCallsign());
+      },
+      listenerOptions(this)
+    );
 
-    this.qmSizeGroup?.addEventListener('click', (e: Event) => {
-      const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-qm-size]');
-      if (!btn || btn.dataset.qmSize === undefined) return;
-      this._cb.onUiClick?.();
-      this.setQuickMatchSize(Number(btn.dataset.qmSize));
-    });
-    bindRovingGroup(this.qmSizeGroup, { itemSelector: '[data-qm-size]' });
+    this.roomInput?.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          this.btnJoin?.click();
+        }
+      },
+      listenerOptions(this)
+    );
 
-    this.btnQuickMatch?.addEventListener('click', async () => {
-      const btn = this.btnQuickMatch;
-      if (!btn || btn.disabled) return;
-      this._cb.onUiClick?.();
-      const prevLabel = btn.textContent;
-      btn.disabled = true;
-      btn.textContent = t('uiFront.mp.searching', undefined, 'SEARCHING…');
-      try {
-        await this._cb.onQuickMatch(this.getCallsign(), this._quickMatchSize);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = prevLabel;
-      }
-    });
+    this.btnSdpToggle?.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this._cb.onToggleManualLink();
+      },
+      listenerOptions(this)
+    );
 
-    this.btnHost?.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this._cb.onHostPrivate(this.getCallsign());
-    });
+    this.modeFiltersGroup?.addEventListener(
+      'click',
+      (e: Event) => {
+        const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-mode-filter]');
+        const mode = btn?.dataset?.modeFilter as MpModeFilter | undefined;
+        if (!mode) return;
+        this._cb.onUiClick?.();
+        this.setModeFilter(mode);
+      },
+      listenerOptions(this)
+    );
+    bindRovingGroup(this.modeFiltersGroup, { itemSelector: '[data-mode-filter]' }, listenerOptions(this));
 
-    this.btnJoin?.addEventListener('click', () => {
-      const rawCode = (this.roomInput?.value || '').trim().toUpperCase();
-      if (!rawCode) {
-        this.roomInput?.focus();
-        return;
-      }
-      this._cb.onUiClick?.();
-      this._cb.onJoinByCode(rawCode, this.getCallsign());
-    });
-
-    this.roomInput?.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        this.btnJoin?.click();
-      }
-    });
-
-    this.btnSdpToggle?.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this._cb.onToggleManualLink();
-    });
-
-    this.modeFiltersGroup?.addEventListener('click', (e: Event) => {
-      const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-mode-filter]');
-      const mode = btn?.dataset?.modeFilter as MpModeFilter | undefined;
-      if (!mode) return;
-      this._cb.onUiClick?.();
-      this.setModeFilter(mode);
-    });
-    bindRovingGroup(this.modeFiltersGroup, { itemSelector: '[data-mode-filter]' });
-
-    this.btnRefreshLobbies?.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this._cb.onRefreshLobbies();
-    });
+    this.btnRefreshLobbies?.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this._cb.onRefreshLobbies();
+      },
+      listenerOptions(this)
+    );
   }
 }

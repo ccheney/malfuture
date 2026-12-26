@@ -1,3 +1,4 @@
+import { disposeDom, listenerOptions, ownCleanup } from './lifetime.js';
 /**
  * Native <dialog> controller for the Custom Skirmish & Procedural Map Lobby,
  * Field Manual, Interactive Node-Graph Tech Tree, System Settings, and Endgame Debrief.
@@ -3137,114 +3138,146 @@ export class DialogsController {
             else if (handleFrontViewEscape(event)) event.stopPropagation();
           }
         },
-        true
+        listenerOptions(this, true)
       );
-      skirmishDialog.addEventListener('cancel', (e: Event) => {
-        handleFrontViewEscape(e);
-      });
-      skirmishDialog.addEventListener('keydown', (e: KeyboardEvent) => {
-        if (e.key !== 'Escape' || e.defaultPrevented || !skirmishDialog.open) return;
-        if (e.repeat) {
-          e.preventDefault();
-          return;
-        }
-        if (
-          this.helpDialog?.open ||
-          this.techDialog?.open ||
-          this.settingsDialog?.open ||
-          this.savesDialog?.open ||
-          this.endgameDialog?.open ||
-          this.commandMenuDialog?.open
-        ) {
-          return;
-        }
-        if (handleFrontViewEscape(e)) {
-          e.stopPropagation();
-        }
-      });
-      document.addEventListener('visibilitychange', () => this._syncOpenLobbiesPolling());
-      skirmishDialog.addEventListener('close', () => {
-        if (this._shouldIgnoreSuppressedClose(skirmishDialog)) return;
-        this._stopOpenLobbiesPolling();
-        this._isPauseMenu = false;
-        // The close event is a queued task: a path that reopened the lobby since keeps its stage and entrance.
-        if (!skirmishDialog.open) {
-          endLobbyEntrance(skirmishDialog);
-          this.lobbyStage.lower();
-        }
-        const rv = skirmishDialog.returnValue;
-        skirmishDialog.returnValue = '';
-        if (rv === 'deploy') {
-          this.hasActiveMatch = true;
-          this.onUiClick();
-          const cfg = this.getSkirmishOptions();
-          this.onDeploy(cfg);
-        } else if (rv === 'guided') {
-          this.hasActiveMatch = true;
-          this.onUiClick();
-          // Same options object the deploy branch sends; the lobby keeps the player's setup.
-          const cfg = withFirstMatchCoach(this.getSkirmishOptions());
-          this.onGuidedSkirmish(cfg);
-        } else {
-          this.onPauseChange(this._wasPausedBeforeModal);
-        }
-        if (!this.isAnyModalOpen()) {
-          this.onModalClose();
-        }
-      });
+      skirmishDialog.addEventListener(
+        'cancel',
+        (e: Event) => {
+          handleFrontViewEscape(e);
+        },
+        listenerOptions(this)
+      );
+      skirmishDialog.addEventListener(
+        'keydown',
+        (e: KeyboardEvent) => {
+          if (e.key !== 'Escape' || e.defaultPrevented || !skirmishDialog.open) return;
+          if (e.repeat) {
+            e.preventDefault();
+            return;
+          }
+          if (
+            this.helpDialog?.open ||
+            this.techDialog?.open ||
+            this.settingsDialog?.open ||
+            this.savesDialog?.open ||
+            this.endgameDialog?.open ||
+            this.commandMenuDialog?.open
+          ) {
+            return;
+          }
+          if (handleFrontViewEscape(e)) {
+            e.stopPropagation();
+          }
+        },
+        listenerOptions(this)
+      );
+      document.addEventListener('visibilitychange', () => this._syncOpenLobbiesPolling(), listenerOptions(this));
+      skirmishDialog.addEventListener(
+        'close',
+        () => {
+          if (this._shouldIgnoreSuppressedClose(skirmishDialog)) return;
+          this._stopOpenLobbiesPolling();
+          this._isPauseMenu = false;
+          // The close event is a queued task: a path that reopened the lobby since keeps its stage and entrance.
+          if (!skirmishDialog.open) {
+            endLobbyEntrance(skirmishDialog);
+            this.lobbyStage.lower();
+          }
+          const rv = skirmishDialog.returnValue;
+          skirmishDialog.returnValue = '';
+          if (rv === 'deploy') {
+            this.hasActiveMatch = true;
+            this.onUiClick();
+            const cfg = this.getSkirmishOptions();
+            this.onDeploy(cfg);
+          } else if (rv === 'guided') {
+            this.hasActiveMatch = true;
+            this.onUiClick();
+            // Same options object the deploy branch sends; the lobby keeps the player's setup.
+            const cfg = withFirstMatchCoach(this.getSkirmishOptions());
+            this.onGuidedSkirmish(cfg);
+          } else {
+            this.onPauseChange(this._wasPausedBeforeModal);
+          }
+          if (!this.isAnyModalOpen()) {
+            this.onModalClose();
+          }
+        },
+        listenerOptions(this)
+      );
     }
 
     const helpDialog = this.helpDialog;
     if (helpDialog) {
-      helpDialog.addEventListener('close', () => {
-        if (this._shouldIgnoreSuppressedClose(helpDialog)) return;
-        helpDialog.returnValue = '';
-        this.onUiClick();
-        if (!this.isAnyModalOpen()) {
-          this.onPauseChange(this._wasPausedBeforeModal);
-          this.onModalClose();
-        }
-      });
+      helpDialog.addEventListener(
+        'close',
+        () => {
+          if (this._shouldIgnoreSuppressedClose(helpDialog)) return;
+          helpDialog.returnValue = '';
+          this.onUiClick();
+          if (!this.isAnyModalOpen()) {
+            this.onPauseChange(this._wasPausedBeforeModal);
+            this.onModalClose();
+          }
+        },
+        listenerOptions(this)
+      );
     }
 
     const techDialog = this.techDialog;
     if (techDialog) {
-      techDialog.addEventListener('close', () => {
-        if (this._shouldIgnoreSuppressedClose(techDialog)) return;
-        techDialog.returnValue = '';
-        this.onUiClick();
-        if (!this.isAnyModalOpen()) {
-          this.onPauseChange(this._wasPausedBeforeModal);
-          this.onModalClose();
-        }
-      });
+      techDialog.addEventListener(
+        'close',
+        () => {
+          if (this._shouldIgnoreSuppressedClose(techDialog)) return;
+          techDialog.returnValue = '';
+          this.onUiClick();
+          if (!this.isAnyModalOpen()) {
+            this.onPauseChange(this._wasPausedBeforeModal);
+            this.onModalClose();
+          }
+        },
+        listenerOptions(this)
+      );
     }
 
     const settingsDialog = this.settingsDialog;
     if (settingsDialog) {
-      bindSettingsTabs(settingsDialog, () => {
-        if (this._capturingKeybindAction) this._cancelKeybindCapture();
-        this.onUiClick();
-      });
-      settingsDialog.addEventListener('close', () => {
-        if (this._shouldIgnoreSuppressedClose(settingsDialog)) return;
-        this._cancelKeybindCapture();
-        settingsDialog.returnValue = '';
-        this.onUiClick();
-        if (!this.isAnyModalOpen()) {
-          this.onPauseChange(this._wasPausedBeforeModal);
-          this.onModalClose();
-        }
-      });
+      bindSettingsTabs(
+        settingsDialog,
+        () => {
+          if (this._capturingKeybindAction) this._cancelKeybindCapture();
+          this.onUiClick();
+        },
+        listenerOptions(this)
+      );
+      settingsDialog.addEventListener(
+        'close',
+        () => {
+          if (this._shouldIgnoreSuppressedClose(settingsDialog)) return;
+          this._cancelKeybindCapture();
+          settingsDialog.returnValue = '';
+          this.onUiClick();
+          if (!this.isAnyModalOpen()) {
+            this.onPauseChange(this._wasPausedBeforeModal);
+            this.onModalClose();
+          }
+        },
+        listenerOptions(this)
+      );
     }
 
     const bindSlider = (el: HTMLInputElement | null, outEl: HTMLElement | null, key: string): void => {
       if (!el) return;
       this._syncSlider(el, outEl);
-      el.addEventListener('input', () => {
-        this._syncSlider(el, outEl);
-        this.onSettingsChange({ [key]: Number(el.value) / 100 });
-      });
+      el.addEventListener(
+        'input',
+        () => {
+          this._syncSlider(el, outEl);
+          this.onSettingsChange({ [key]: Number(el.value) / 100 });
+        },
+        listenerOptions(this)
+      );
     };
     bindSlider(this.setMasterVol, this.valMasterVol, 'masterVol');
     bindSlider(this.setSfxVol, this.valSfxVol, 'sfxVol');
@@ -3256,12 +3289,16 @@ export class DialogsController {
 
     const bindSwitch = (el: HTMLInputElement | null, key: string): void => {
       if (!el) return;
-      el.addEventListener('change', () => {
-        if (el.getAttribute('role') === 'switch') {
-          el.setAttribute('aria-checked', String(Boolean(el.checked)));
-        }
-        this.onSettingsChange({ [key]: Boolean(el.checked) });
-      });
+      el.addEventListener(
+        'change',
+        () => {
+          if (el.getAttribute('role') === 'switch') {
+            el.setAttribute('aria-checked', String(Boolean(el.checked)));
+          }
+          this.onSettingsChange({ [key]: Boolean(el.checked) });
+        },
+        listenerOptions(this)
+      );
     };
     bindSwitch(this.setSfxMute, 'sfxMuted');
     bindSwitch(this.setMusicMute, 'musicMuted');
@@ -3284,49 +3321,69 @@ export class DialogsController {
     bindSwitch(this.setDayNight, 'dayNightEnabled');
     bindSwitch(this.setWeather, 'weatherEnabled');
     if (this.setMatchIntro) {
-      this.setMatchIntro.addEventListener('change', () => {
-        this.onSettingsChange({ matchIntroMode: normalizeMatchIntroMode(this.setMatchIntro?.value) });
-      });
+      this.setMatchIntro.addEventListener(
+        'change',
+        () => {
+          this.onSettingsChange({ matchIntroMode: normalizeMatchIntroMode(this.setMatchIntro?.value) });
+        },
+        listenerOptions(this)
+      );
     }
     bindSwitch(this.setResetCamera, 'resetCameraAtStart');
     if (this.setColorblindMode) {
-      this.setColorblindMode.addEventListener('change', () => {
-        this.onUiClick();
-        this.onSettingsChange({ colorblindMode: normalizeColorblindMode(this.setColorblindMode?.value) });
-      });
+      this.setColorblindMode.addEventListener(
+        'change',
+        () => {
+          this.onUiClick();
+          this.onSettingsChange({ colorblindMode: normalizeColorblindMode(this.setColorblindMode?.value) });
+        },
+        listenerOptions(this)
+      );
     }
     bindSwitch(this.setCaptions, 'captionsEnabled');
     bindSwitch(this.setSoundCaptions, 'soundCaptionsEnabled');
     if (this.setReducedMotion) {
-      this.setReducedMotion.addEventListener('change', () => {
-        this.onUiClick();
-        this.onSettingsChange({ reducedMotionMode: normalizeReducedMotionMode(this.setReducedMotion?.value) });
-      });
+      this.setReducedMotion.addEventListener(
+        'change',
+        () => {
+          this.onUiClick();
+          this.onSettingsChange({ reducedMotionMode: normalizeReducedMotionMode(this.setReducedMotion?.value) });
+        },
+        listenerOptions(this)
+      );
     }
     bindSlider(this.setHudScale, this.valHudScale, 'hudScale');
-    document.getElementById('btn-classic-keybinds')?.addEventListener('click', () => {
-      this._cancelKeybindCapture();
-      this.onUiClick();
-      const { map } = resolveKeybindCollision({ ...DEFAULT_KEYBINDS }, 'attackMove', 'KeyA');
-      this.setKeybinds(map);
-      if (this.settingsKeybindStatus)
-        this.settingsKeybindStatus.textContent = t('uiHud.keybind.classic', undefined, 'RTS CLASSIC');
-      this.onSettingsChange({ keybinds: map });
-    });
-    this.btnResetKeybinds?.addEventListener('click', () => {
-      this._cancelKeybindCapture();
-      this.onUiClick();
-      const reset = { ...DEFAULT_KEYBINDS };
-      this.setKeybinds(reset);
-      if (this.settingsKeybindStatus) {
-        this.settingsKeybindStatus.textContent = t(
-          'uiFront.settings.keybindsRestored',
-          undefined,
-          'Default keybinds restored.'
-        );
-      }
-      this.onSettingsChange({ keybinds: reset });
-    });
+    document.getElementById('btn-classic-keybinds')?.addEventListener(
+      'click',
+      () => {
+        this._cancelKeybindCapture();
+        this.onUiClick();
+        const { map } = resolveKeybindCollision({ ...DEFAULT_KEYBINDS }, 'attackMove', 'KeyA');
+        this.setKeybinds(map);
+        if (this.settingsKeybindStatus)
+          this.settingsKeybindStatus.textContent = t('uiHud.keybind.classic', undefined, 'RTS CLASSIC');
+        this.onSettingsChange({ keybinds: map });
+      },
+      listenerOptions(this)
+    );
+    this.btnResetKeybinds?.addEventListener(
+      'click',
+      () => {
+        this._cancelKeybindCapture();
+        this.onUiClick();
+        const reset = { ...DEFAULT_KEYBINDS };
+        this.setKeybinds(reset);
+        if (this.settingsKeybindStatus) {
+          this.settingsKeybindStatus.textContent = t(
+            'uiFront.settings.keybindsRestored',
+            undefined,
+            'Default keybinds restored.'
+          );
+        }
+        this.onSettingsChange({ keybinds: reset });
+      },
+      listenerOptions(this)
+    );
     this._renderKeybindRows();
     bindSwitch(this.menuOutlines, 'outlines');
     bindSwitch(this.menuShadows, 'shadows');
@@ -3335,12 +3392,16 @@ export class DialogsController {
     const bindQualityGroup = (group: HTMLElement | null): void => {
       if (!group) return;
       for (const btn of group.querySelectorAll<HTMLElement>('.quality-btn')) {
-        btn.addEventListener('click', () => {
-          const q = btn.dataset.quality;
-          if (!q) return;
-          this.onUiClick();
-          this.onSettingsChange({ quality: q });
-        });
+        btn.addEventListener(
+          'click',
+          () => {
+            const q = btn.dataset.quality;
+            if (!q) return;
+            this.onUiClick();
+            this.onSettingsChange({ quality: q });
+          },
+          listenerOptions(this)
+        );
       }
     };
     bindQualityGroup(this.setQualityGroup);
@@ -3349,84 +3410,140 @@ export class DialogsController {
     const simSpeedGroup = typeof document !== 'undefined' ? document.getElementById('set-sim-speed-group') : null;
     if (simSpeedGroup) {
       for (const btn of simSpeedGroup.querySelectorAll<HTMLButtonElement>('.seg-speed-btn')) {
-        btn.addEventListener('click', () => {
-          const targetSpd = Number(btn.dataset.simSpeed || 1);
-          this.onUiClick();
-          if (typeof this.onSettingsChange === 'function') {
-            this.onSettingsChange({ simSpeed: targetSpd });
-          }
-        });
+        btn.addEventListener(
+          'click',
+          () => {
+            const targetSpd = Number(btn.dataset.simSpeed || 1);
+            this.onUiClick();
+            if (typeof this.onSettingsChange === 'function') {
+              this.onSettingsChange({ simSpeed: targetSpd });
+            }
+          },
+          listenerOptions(this)
+        );
       }
     }
-    this.setSimSpeed?.addEventListener('click', () => {
-      this.onCycleSpeed();
-    });
-    this.btnGuidedSkirmish?.addEventListener('click', () => {
-      this.onUiClick();
-      this.skirmishDialog?.close('guided');
-    });
-    this.btnReplayCoach?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onReplayCoach();
-      this.syncFtueUi();
-    });
-    this.btnTestSfx?.addEventListener('click', () => {
-      this.onTestSfx();
-    });
-    this.btnSettingsNextTrack?.addEventListener('click', () => {
-      this.onNextTrack();
-    });
-    this.btnSettingsReset?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onResetSettings();
-    });
-    this.btnDownloadLocalAi?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onDownloadLocalAi();
-    });
-    this.btnInstallVoicePack?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onInstallVoicePack();
-    });
-    this.btnFullscreenRts?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onToggleFullscreen();
-    });
-    this.btnEndgameExportReplay?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onExportReplay();
-    });
-    this.btnEndgamePublishReplay?.addEventListener('click', () => {
-      this.onUiClick();
-      if (this.endgamePublishPanel) {
-        this.endgamePublishPanel.hidden = false;
-        this.endgamePublishTitle?.focus();
-      }
-      if (this.endgamePublishResult) this.endgamePublishResult.hidden = true;
-      if (this.endgamePublishStatus) {
-        this.endgamePublishStatus.textContent = t(
-          'uiFront.publish.editAndUploadEndgame',
-          undefined,
-          'Edit match title and click Upload & Copy Link.'
-        );
-      }
-    });
-    this.btnEndgamePublishConfirm?.addEventListener('click', () => {
-      this.onUiClick();
-      const title = (this.endgamePublishTitle?.value || '').trim();
-      void this.onPublishReplay('current', title, 'endgame');
-    });
-    this.btnEndgameCopyUrl?.addEventListener('click', () => {
-      this.onUiClick();
-      const url = this.endgamePublishUrl?.value || '';
-      if (url) {
-        void this._copyTextToClipboard(
-          url,
-          this.endgamePublishStatus,
-          t('uiFront.publish.linkCopied', undefined, 'Link copied to clipboard!')
-        );
-      }
-    });
+    this.setSimSpeed?.addEventListener(
+      'click',
+      () => {
+        this.onCycleSpeed();
+      },
+      listenerOptions(this)
+    );
+    this.btnGuidedSkirmish?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this.skirmishDialog?.close('guided');
+      },
+      listenerOptions(this)
+    );
+    this.btnReplayCoach?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this.onReplayCoach();
+        this.syncFtueUi();
+      },
+      listenerOptions(this)
+    );
+    this.btnTestSfx?.addEventListener(
+      'click',
+      () => {
+        this.onTestSfx();
+      },
+      listenerOptions(this)
+    );
+    this.btnSettingsNextTrack?.addEventListener(
+      'click',
+      () => {
+        this.onNextTrack();
+      },
+      listenerOptions(this)
+    );
+    this.btnSettingsReset?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this.onResetSettings();
+      },
+      listenerOptions(this)
+    );
+    this.btnDownloadLocalAi?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this.onDownloadLocalAi();
+      },
+      listenerOptions(this)
+    );
+    this.btnInstallVoicePack?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this.onInstallVoicePack();
+      },
+      listenerOptions(this)
+    );
+    this.btnFullscreenRts?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this.onToggleFullscreen();
+      },
+      listenerOptions(this)
+    );
+    this.btnEndgameExportReplay?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this.onExportReplay();
+      },
+      listenerOptions(this)
+    );
+    this.btnEndgamePublishReplay?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        if (this.endgamePublishPanel) {
+          this.endgamePublishPanel.hidden = false;
+          this.endgamePublishTitle?.focus();
+        }
+        if (this.endgamePublishResult) this.endgamePublishResult.hidden = true;
+        if (this.endgamePublishStatus) {
+          this.endgamePublishStatus.textContent = t(
+            'uiFront.publish.editAndUploadEndgame',
+            undefined,
+            'Edit match title and click Upload & Copy Link.'
+          );
+        }
+      },
+      listenerOptions(this)
+    );
+    this.btnEndgamePublishConfirm?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        const title = (this.endgamePublishTitle?.value || '').trim();
+        void this.onPublishReplay('current', title, 'endgame');
+      },
+      listenerOptions(this)
+    );
+    this.btnEndgameCopyUrl?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        const url = this.endgamePublishUrl?.value || '';
+        if (url) {
+          void this._copyTextToClipboard(
+            url,
+            this.endgamePublishStatus,
+            t('uiFront.publish.linkCopied', undefined, 'Link copied to clipboard!')
+          );
+        }
+      },
+      listenerOptions(this)
+    );
 
     const savesDialog = this.savesDialog;
     if (savesDialog) {
@@ -3434,142 +3551,198 @@ export class DialogsController {
       const setDropHintState = (active: boolean): void => {
         dropZoneEl?.classList.toggle('is-drag-over', active);
       };
-      savesDialog.addEventListener('close', () => {
-        if (this._shouldIgnoreSuppressedClose(savesDialog)) return;
-        savesDialog.returnValue = '';
-        setDropHintState(false);
-        this.onUiClick();
-        if (!this.isAnyModalOpen()) {
-          this.onPauseChange(this._wasPausedBeforeModal);
-          this.onModalClose();
-        }
-      });
+      savesDialog.addEventListener(
+        'close',
+        () => {
+          if (this._shouldIgnoreSuppressedClose(savesDialog)) return;
+          savesDialog.returnValue = '';
+          setDropHintState(false);
+          this.onUiClick();
+          if (!this.isAnyModalOpen()) {
+            this.onPauseChange(this._wasPausedBeforeModal);
+            this.onModalClose();
+          }
+        },
+        listenerOptions(this)
+      );
 
       let dragDepth = 0;
       const resetDropVisual = (): void => {
         dragDepth = 0;
         setDropHintState(false);
       };
-      savesDialog.addEventListener('dragenter', (e: DragEvent) => {
-        if (!e.dataTransfer?.types?.includes('Files')) return;
-        e.preventDefault();
-        dragDepth++;
-        setDropHintState(true);
-      });
-      savesDialog.addEventListener('dragover', (e: DragEvent) => {
-        if (!e.dataTransfer?.types?.includes('Files')) return;
-        e.preventDefault();
-        if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
-      });
-      savesDialog.addEventListener('dragleave', () => {
-        dragDepth = Math.max(0, dragDepth - 1);
-        if (dragDepth === 0) resetDropVisual();
-      });
-      savesDialog.addEventListener('drop', (e: DragEvent) => {
-        const file = e.dataTransfer?.files?.[0] || null;
-        if (!file) {
+      savesDialog.addEventListener(
+        'dragenter',
+        (e: DragEvent) => {
+          if (!e.dataTransfer?.types?.includes('Files')) return;
+          e.preventDefault();
+          dragDepth++;
+          setDropHintState(true);
+        },
+        listenerOptions(this)
+      );
+      savesDialog.addEventListener(
+        'dragover',
+        (e: DragEvent) => {
+          if (!e.dataTransfer?.types?.includes('Files')) return;
+          e.preventDefault();
+          if (e.dataTransfer) e.dataTransfer.dropEffect = 'copy';
+        },
+        listenerOptions(this)
+      );
+      savesDialog.addEventListener(
+        'dragleave',
+        () => {
+          dragDepth = Math.max(0, dragDepth - 1);
+          if (dragDepth === 0) resetDropVisual();
+        },
+        listenerOptions(this)
+      );
+      savesDialog.addEventListener(
+        'drop',
+        (e: DragEvent) => {
+          const file = e.dataTransfer?.files?.[0] || null;
+          if (!file) {
+            resetDropVisual();
+            return;
+          }
+          e.preventDefault();
           resetDropVisual();
-          return;
-        }
-        e.preventDefault();
-        resetDropVisual();
-        this.onUiClick();
-        this.onImportReplay(file);
-      });
+          this.onUiClick();
+          this.onImportReplay(file);
+        },
+        listenerOptions(this)
+      );
     }
-    this.btnReplayExport?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onExportReplay();
-    });
-    this.btnReplayPublishCurrent?.addEventListener('click', () => {
-      this.onUiClick();
-      this._savesPublishTargetSource = 'current';
-      if (this.savesPublishPanel) this.savesPublishPanel.hidden = false;
-      if (this.savesPublishResult) this.savesPublishResult.hidden = true;
-      if (this.savesPublishStatus) {
-        this.savesPublishStatus.textContent = t(
-          'uiFront.publish.editAndUploadSaves',
-          undefined,
-          'Edit title and click Upload & Copy.'
-        );
-      }
-      this.savesPublishTitle?.focus();
-    });
-    this.btnSavesPublishConfirm?.addEventListener('click', () => {
-      this.onUiClick();
-      const title = (this.savesPublishTitle?.value || '').trim();
-      void this.onPublishReplay(this._savesPublishTargetSource || 'current', title, 'saves');
-    });
-    this.btnSavesCopyUrl?.addEventListener('click', () => {
-      this.onUiClick();
-      const url = this.savesPublishUrl?.value || '';
-      if (url) {
-        void this._copyTextToClipboard(
-          url,
-          this.savesPublishStatus,
-          t('uiFront.publish.linkCopied', undefined, 'Link copied to clipboard!')
-        );
-      }
-    });
-    this.btnReplayImport?.addEventListener('click', () => {
-      this.onUiClick();
-      this.replayFileInput?.click();
-    });
-    this.replayFileInput?.addEventListener('change', () => {
-      const file = this.replayFileInput?.files?.[0] || null;
-      if (this.replayFileInput) this.replayFileInput.value = '';
-      if (file) {
-        this.onImportReplay(file);
-      }
-    });
-    if (this.savesReplaySpeedGroup) {
-      this.savesReplaySpeedGroup.addEventListener('click', (e: MouseEvent) => {
-        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-replay-speed]');
-        if (!btn) return;
-        const speed = Number(btn.dataset.replaySpeed) || 1;
+    this.btnReplayExport?.addEventListener(
+      'click',
+      () => {
         this.onUiClick();
-        this.onReplaySpeedChange(speed);
-      });
+        this.onExportReplay();
+      },
+      listenerOptions(this)
+    );
+    this.btnReplayPublishCurrent?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this._savesPublishTargetSource = 'current';
+        if (this.savesPublishPanel) this.savesPublishPanel.hidden = false;
+        if (this.savesPublishResult) this.savesPublishResult.hidden = true;
+        if (this.savesPublishStatus) {
+          this.savesPublishStatus.textContent = t(
+            'uiFront.publish.editAndUploadSaves',
+            undefined,
+            'Edit title and click Upload & Copy.'
+          );
+        }
+        this.savesPublishTitle?.focus();
+      },
+      listenerOptions(this)
+    );
+    this.btnSavesPublishConfirm?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        const title = (this.savesPublishTitle?.value || '').trim();
+        void this.onPublishReplay(this._savesPublishTargetSource || 'current', title, 'saves');
+      },
+      listenerOptions(this)
+    );
+    this.btnSavesCopyUrl?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        const url = this.savesPublishUrl?.value || '';
+        if (url) {
+          void this._copyTextToClipboard(
+            url,
+            this.savesPublishStatus,
+            t('uiFront.publish.linkCopied', undefined, 'Link copied to clipboard!')
+          );
+        }
+      },
+      listenerOptions(this)
+    );
+    this.btnReplayImport?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this.replayFileInput?.click();
+      },
+      listenerOptions(this)
+    );
+    this.replayFileInput?.addEventListener(
+      'change',
+      () => {
+        const file = this.replayFileInput?.files?.[0] || null;
+        if (this.replayFileInput) this.replayFileInput.value = '';
+        if (file) {
+          this.onImportReplay(file);
+        }
+      },
+      listenerOptions(this)
+    );
+    if (this.savesReplaySpeedGroup) {
+      this.savesReplaySpeedGroup.addEventListener(
+        'click',
+        (e: MouseEvent) => {
+          const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-replay-speed]');
+          if (!btn) return;
+          const speed = Number(btn.dataset.replaySpeed) || 1;
+          this.onUiClick();
+          this.onReplaySpeedChange(speed);
+        },
+        listenerOptions(this)
+      );
     }
 
     const endgameDialog = this.endgameDialog;
     if (endgameDialog) {
       // CHANGE SETUP: cover the battlefield on the submit itself. The close event that opens the
       // lobby is a queued task, so a frame could paint between the debrief closing and the lobby.
-      endgameDialog.addEventListener('submit', (e) => {
-        const submitter = (e as SubmitEvent).submitter as HTMLButtonElement | null;
-        if (submitter?.value === 'setup') this.lobbyStage.raise();
-      });
-      endgameDialog.addEventListener('close', () => {
-        if (this._shouldIgnoreSuppressedClose(endgameDialog)) return;
-        const rv = endgameDialog.returnValue;
-        endgameDialog.returnValue = '';
-        const commandDesk = this._endgameCommandDesk;
-        this._endgameCommandDesk = undefined;
-        this.onEndgameClose(rv);
-        this.onUiClick();
-        if (rv === 'replay' && this._endgameCanRematch) {
-          this.onReplay(this.getSkirmishOptions());
-        } else if (rv === 'new-seed' && this._endgameCanRematch) {
-          this.onNewSeedRematch(this.getSkirmishOptions());
-        } else if (rv === 'command-desk' && commandDesk) {
-          commandDesk();
-        } else if (rv === 'swap-sides' && this._endgameCanSwapSides) {
-          const swapped = buildSwapSidesRematchOptions(this.getSkirmishOptions());
-          this.setSkirmishOptions(swapped);
-          this.onSwapSidesRematch(swapped);
-        } else if (rv === 'continue-endless' && this._endgameCanContinueEndless) {
-          this.onContinueEndless();
-        } else if (rv === 'next-operation' && this._endgameCanNextOperation && this._endgameNextOperationId) {
-          const nextOpts = buildNextGauntletOperationOptions(this.getSkirmishOptions(), this._endgameNextOperationId);
-          this.setSkirmishOptions(nextOpts);
-          this.onNextOperation(nextOpts);
-        } else if (rv === 'setup') {
-          this.openSkirmish({ isPauseMenu: false, view: 'setup' });
-        } else if (!this.isAnyModalOpen()) {
-          this.onModalClose();
-        }
-      });
+      endgameDialog.addEventListener(
+        'submit',
+        (e) => {
+          const submitter = (e as SubmitEvent).submitter as HTMLButtonElement | null;
+          if (submitter?.value === 'setup') this.lobbyStage.raise();
+        },
+        listenerOptions(this)
+      );
+      endgameDialog.addEventListener(
+        'close',
+        () => {
+          if (this._shouldIgnoreSuppressedClose(endgameDialog)) return;
+          const rv = endgameDialog.returnValue;
+          endgameDialog.returnValue = '';
+          const commandDesk = this._endgameCommandDesk;
+          this._endgameCommandDesk = undefined;
+          this.onEndgameClose(rv);
+          this.onUiClick();
+          if (rv === 'replay' && this._endgameCanRematch) {
+            this.onReplay(this.getSkirmishOptions());
+          } else if (rv === 'new-seed' && this._endgameCanRematch) {
+            this.onNewSeedRematch(this.getSkirmishOptions());
+          } else if (rv === 'command-desk' && commandDesk) {
+            commandDesk();
+          } else if (rv === 'swap-sides' && this._endgameCanSwapSides) {
+            const swapped = buildSwapSidesRematchOptions(this.getSkirmishOptions());
+            this.setSkirmishOptions(swapped);
+            this.onSwapSidesRematch(swapped);
+          } else if (rv === 'continue-endless' && this._endgameCanContinueEndless) {
+            this.onContinueEndless();
+          } else if (rv === 'next-operation' && this._endgameCanNextOperation && this._endgameNextOperationId) {
+            const nextOpts = buildNextGauntletOperationOptions(this.getSkirmishOptions(), this._endgameNextOperationId);
+            this.setSkirmishOptions(nextOpts);
+            this.onNextOperation(nextOpts);
+          } else if (rv === 'setup') {
+            this.openSkirmish({ isPauseMenu: false, view: 'setup' });
+          } else if (!this.isAnyModalOpen()) {
+            this.onModalClose();
+          }
+        },
+        listenerOptions(this)
+      );
     }
   }
 
@@ -3591,46 +3764,62 @@ export class DialogsController {
       this.lobbyNomadicPanel,
     ]) {
       if (!panel || typeof panel.addEventListener !== 'function') continue;
-      panel.addEventListener('pointerover', (e: Event) => setModeSettingPreview(optionUnder(e)));
-      panel.addEventListener('pointerleave', () => setModeSettingPreview(null));
-      panel.addEventListener('focusin', (e: Event) => setModeSettingPreview(optionUnder(e)));
-      panel.addEventListener('focusout', () => setModeSettingPreview(null));
+      panel.addEventListener('pointerover', (e: Event) => setModeSettingPreview(optionUnder(e)), listenerOptions(this));
+      panel.addEventListener('pointerleave', () => setModeSettingPreview(null), listenerOptions(this));
+      panel.addEventListener('focusin', (e: Event) => setModeSettingPreview(optionUnder(e)), listenerOptions(this));
+      panel.addEventListener('focusout', () => setModeSettingPreview(null), listenerOptions(this));
     }
 
     // Left column tabs: Commanders & Rules vs Tactical Mutators
     const lobbyLeftTabs = this.lobbyLeftTabs;
     if (lobbyLeftTabs) {
       const getLeftTabs = (): HTMLElement[] => [...lobbyLeftTabs.querySelectorAll<HTMLElement>('[role="tab"]')];
-      lobbyLeftTabs.addEventListener('click', (e: MouseEvent) => {
-        const tab = (e.target as HTMLElement | null)?.closest<HTMLElement>('[role="tab"]');
-        if (!tab) return;
-        this._selectLeftTab(tab.dataset.leftTab || 'setup');
-        this.onUiClick();
-      });
-      lobbyLeftTabs.addEventListener('keydown', (e: KeyboardEvent) => {
-        handleRovingTabKeydown(e, getLeftTabs(), (tab) => {
+      lobbyLeftTabs.addEventListener(
+        'click',
+        (e: MouseEvent) => {
+          const tab = (e.target as HTMLElement | null)?.closest<HTMLElement>('[role="tab"]');
+          if (!tab) return;
           this._selectLeftTab(tab.dataset.leftTab || 'setup');
           this.onUiClick();
-        });
-      });
+        },
+        listenerOptions(this)
+      );
+      lobbyLeftTabs.addEventListener(
+        'keydown',
+        (e: KeyboardEvent) => {
+          handleRovingTabKeydown(e, getLeftTabs(), (tab) => {
+            this._selectLeftTab(tab.dataset.leftTab || 'setup');
+            this.onUiClick();
+          });
+        },
+        listenerOptions(this)
+      );
     }
 
     // Category tablist (click + arrow-key roving focus per WAI-ARIA / modern-web-guidance tabs)
     const lobbyMapTabs = this.lobbyMapTabs;
     if (lobbyMapTabs) {
       const getTabs = (): HTMLElement[] => [...lobbyMapTabs.querySelectorAll<HTMLElement>('[role="tab"]')];
-      lobbyMapTabs.addEventListener('click', (e: MouseEvent) => {
-        const tab = (e.target as HTMLElement | null)?.closest<HTMLElement>('[role="tab"]');
-        if (!tab) return;
-        this._selectMapCategory(tab.dataset.category || '2');
-        this.onUiClick();
-      });
-      lobbyMapTabs.addEventListener('keydown', (e: KeyboardEvent) => {
-        handleRovingTabKeydown(e, getTabs(), (tab) => {
+      lobbyMapTabs.addEventListener(
+        'click',
+        (e: MouseEvent) => {
+          const tab = (e.target as HTMLElement | null)?.closest<HTMLElement>('[role="tab"]');
+          if (!tab) return;
           this._selectMapCategory(tab.dataset.category || '2');
           this.onUiClick();
-        });
-      });
+        },
+        listenerOptions(this)
+      );
+      lobbyMapTabs.addEventListener(
+        'keydown',
+        (e: KeyboardEvent) => {
+          handleRovingTabKeydown(e, getTabs(), (tab) => {
+            this._selectMapCategory(tab.dataset.category || '2');
+            this.onUiClick();
+          });
+        },
+        listenerOptions(this)
+      );
     }
 
     const commitProceduralChange = ({
@@ -3650,26 +3839,30 @@ export class DialogsController {
 
     // Procedural player count segmented buttons (debounced preview redraw)
     if (this.procPlayersGroup) {
-      this.procPlayersGroup.addEventListener('click', (e: MouseEvent) => {
-        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-players]');
-        if (!btn) return;
-        const rawP = Number(btn.dataset.players);
-        if (![2, 3, 4, 5, 6].includes(rawP)) return;
-        const p = this._isSiegeMode() ? Math.min(4, rawP) : rawP;
-        this.lobbyState.procedural.players = p;
-        if (this._isSiegeMode()) {
-          const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
-          this.lobbyState.siegePlayers = Math.max(minP, Math.min(4, p));
-        }
-        this._resetTeamsToFFA(p);
-        commitProceduralChange({
-          syncBrowser: false,
-          afterSync: () => {
-            this._renderProceduralControls();
-            this._renderRoster();
-          },
-        });
-      });
+      this.procPlayersGroup.addEventListener(
+        'click',
+        (e: MouseEvent) => {
+          const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-players]');
+          if (!btn) return;
+          const rawP = Number(btn.dataset.players);
+          if (![2, 3, 4, 5, 6].includes(rawP)) return;
+          const p = this._isSiegeMode() ? Math.min(4, rawP) : rawP;
+          this.lobbyState.procedural.players = p;
+          if (this._isSiegeMode()) {
+            const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+            this.lobbyState.siegePlayers = Math.max(minP, Math.min(4, p));
+          }
+          this._resetTeamsToFFA(p);
+          commitProceduralChange({
+            syncBrowser: false,
+            afterSync: () => {
+              this._renderProceduralControls();
+              this._renderRoster();
+            },
+          });
+        },
+        listenerOptions(this)
+      );
     }
 
     // Procedural selects & seed input (40ms debounce for buttery 60 FPS scrubbing)
@@ -3678,10 +3871,14 @@ export class DialogsController {
       key: 'theme' | 'resources' | 'urbanDensity' | 'waterLevel'
     ): void => {
       if (!el) return;
-      el.addEventListener('change', () => {
-        this.lobbyState.procedural[key] = el.value;
-        commitProceduralChange();
-      });
+      el.addEventListener(
+        'change',
+        () => {
+          this.lobbyState.procedural[key] = el.value;
+          commitProceduralChange();
+        },
+        listenerOptions(this)
+      );
     };
     onProcSelect(this.procTheme, 'theme');
     onProcSelect(this.procResources, 'resources');
@@ -3690,37 +3887,49 @@ export class DialogsController {
 
     const procSeed = this.procSeed;
     if (procSeed) {
-      procSeed.addEventListener('input', () => {
-        this.lobbyState.procedural.seedText = procSeed.value;
-        this.lobbyState.procedural.seed = parseSeedValue(procSeed.value);
-        commitProceduralChange({ playClick: false });
-      });
+      procSeed.addEventListener(
+        'input',
+        () => {
+          this.lobbyState.procedural.seedText = procSeed.value;
+          this.lobbyState.procedural.seed = parseSeedValue(procSeed.value);
+          commitProceduralChange({ playClick: false });
+        },
+        listenerOptions(this)
+      );
     }
 
     if (this.btnProcRandomize) {
-      this.btnProcRandomize.addEventListener('click', () => {
-        const nextSeed = 10000 + Math.floor(Math.random() * 899999);
-        this.lobbyState.procedural.seed = nextSeed;
-        this.lobbyState.procedural.seedText = String(nextSeed);
-        if (this.procSeed) this.procSeed.value = String(nextSeed);
-        commitProceduralChange();
-      });
+      this.btnProcRandomize.addEventListener(
+        'click',
+        () => {
+          const nextSeed = 10000 + Math.floor(Math.random() * 899999);
+          this.lobbyState.procedural.seed = nextSeed;
+          this.lobbyState.procedural.seedText = String(nextSeed);
+          if (this.procSeed) this.procSeed.value = String(nextSeed);
+          commitProceduralChange();
+        },
+        listenerOptions(this)
+      );
     }
 
     // Starting credits segmented buttons
     if (this.lobbyCreditsGroup) {
-      this.lobbyCreditsGroup.addEventListener('click', (e: MouseEvent) => {
-        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
-        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-credits]');
-        if (!btn) return;
-        const credits = Number(btn.dataset.credits);
-        if (!Number.isFinite(credits) || credits <= 0) return;
-        this.lobbyState.startingCredits = credits;
-        this._renderCreditsGroup();
-        this._renderSummaryPill();
-        this._notifyMpHostConfig();
-        this.onUiClick();
-      });
+      this.lobbyCreditsGroup.addEventListener(
+        'click',
+        (e: MouseEvent) => {
+          if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+          const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-credits]');
+          if (!btn) return;
+          const credits = Number(btn.dataset.credits);
+          if (!Number.isFinite(credits) || credits <= 0) return;
+          this.lobbyState.startingCredits = credits;
+          this._renderCreditsGroup();
+          this._renderSummaryPill();
+          this._notifyMpHostConfig();
+          this.onUiClick();
+        },
+        listenerOptions(this)
+      );
     }
 
     const handleGauntletPlayersBtn = (btn: HTMLElement): void => {
@@ -3733,108 +3942,116 @@ export class DialogsController {
 
     // Team quick presets & Siege defender / Gauntlet commander count selector
     if (this.lobbyTeamPresets) {
-      this.lobbyTeamPresets.addEventListener('click', (e: MouseEvent) => {
-        const gauntletBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-players]');
-        if (gauntletBtn) {
-          handleGauntletPlayersBtn(gauntletBtn);
-          return;
-        }
-        const siegeBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-players]');
-        if (siegeBtn) {
-          if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
-          const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
-          const mapMax =
-            !this.lobbyState.procedural.enabled &&
-            this.lobbyState.mapId !== 'procedural' &&
-            !SURVIVAL_MAP_BY_ID[this.lobbyState.mapId]
-              ? MAPS[this.lobbyState.mapId]?.players || 4
-              : 4;
-          const nextCount = Math.max(minP, Math.min(4, mapMax, Number(siegeBtn.dataset.siegePlayers) || minP));
-          this._setSiegeDefenderCount(nextCount);
-          this.onUiClick();
-          return;
-        }
-        const monolithPresetBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-monolith-preset]');
-        if (monolithPresetBtn) {
-          if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
-          const count = this._getActivePlayerCount();
-          const preset = monolithPresetBtn.dataset.monolithPreset || '';
-          if (preset === 'swap') {
-            swapMonolithSlotRoles(this.lobbyState.slots, count);
-          } else if (preset === '2v2' && count >= 4) {
-            for (let i = 0; i < count; i++) {
-              this.lobbyState.slots[i].siegeRole = i < 2 ? 'defender' : 'attacker';
-            }
-            normalizeMonolithSlotRoles(this.lobbyState.slots, count);
-          } else if (preset === '1v3' || preset === '1v2' || preset === '1v1') {
-            for (let i = 0; i < count; i++) {
-              this.lobbyState.slots[i].siegeRole = i === 0 ? 'defender' : 'attacker';
-            }
-            normalizeMonolithSlotRoles(this.lobbyState.slots, count);
-          } else if (preset === '2v1' && count >= 3) {
-            for (let i = 0; i < count; i++) {
-              this.lobbyState.slots[i].siegeRole = i < 2 ? 'defender' : 'attacker';
-            }
-            normalizeMonolithSlotRoles(this.lobbyState.slots, count);
+      this.lobbyTeamPresets.addEventListener(
+        'click',
+        (e: MouseEvent) => {
+          const gauntletBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-players]');
+          if (gauntletBtn) {
+            handleGauntletPlayersBtn(gauntletBtn);
+            return;
           }
-          if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
+          const siegeBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-players]');
+          if (siegeBtn) {
+            if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+            const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+            const mapMax =
+              !this.lobbyState.procedural.enabled &&
+              this.lobbyState.mapId !== 'procedural' &&
+              !SURVIVAL_MAP_BY_ID[this.lobbyState.mapId]
+                ? MAPS[this.lobbyState.mapId]?.players || 4
+                : 4;
+            const nextCount = Math.max(minP, Math.min(4, mapMax, Number(siegeBtn.dataset.siegePlayers) || minP));
+            this._setSiegeDefenderCount(nextCount);
+            this.onUiClick();
+            return;
+          }
+          const monolithPresetBtn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-monolith-preset]');
+          if (monolithPresetBtn) {
+            if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+            const count = this._getActivePlayerCount();
+            const preset = monolithPresetBtn.dataset.monolithPreset || '';
             if (preset === 'swap') {
-              this.onMultiplayerLobbyConfigChange({ swapMonolithSides: true });
-            } else {
-              this.onMultiplayerLobbyConfigChange({
-                monolithSlotRoles: this.lobbyState.slots
-                  .slice(0, count)
-                  .map((s) => (s.siegeRole === 'defender' ? 'defender' : 'attacker')),
-              });
+              swapMonolithSlotRoles(this.lobbyState.slots, count);
+            } else if (preset === '2v2' && count >= 4) {
+              for (let i = 0; i < count; i++) {
+                this.lobbyState.slots[i].siegeRole = i < 2 ? 'defender' : 'attacker';
+              }
+              normalizeMonolithSlotRoles(this.lobbyState.slots, count);
+            } else if (preset === '1v3' || preset === '1v2' || preset === '1v1') {
+              for (let i = 0; i < count; i++) {
+                this.lobbyState.slots[i].siegeRole = i === 0 ? 'defender' : 'attacker';
+              }
+              normalizeMonolithSlotRoles(this.lobbyState.slots, count);
+            } else if (preset === '2v1' && count >= 3) {
+              for (let i = 0; i < count; i++) {
+                this.lobbyState.slots[i].siegeRole = i < 2 ? 'defender' : 'attacker';
+              }
+              normalizeMonolithSlotRoles(this.lobbyState.slots, count);
+            }
+            if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
+              if (preset === 'swap') {
+                this.onMultiplayerLobbyConfigChange({ swapMonolithSides: true });
+              } else {
+                this.onMultiplayerLobbyConfigChange({
+                  monolithSlotRoles: this.lobbyState.slots
+                    .slice(0, count)
+                    .map((s) => (s.siegeRole === 'defender' ? 'defender' : 'attacker')),
+                });
+              }
+            }
+            this._renderMonolithPanel();
+            this._renderRoster();
+            this._renderMapPreview();
+            this._renderSummaryPill();
+            this.onUiClick();
+            return;
+          }
+          const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-preset]');
+          if (!btn) return;
+          if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+          const preset = btn.dataset.preset;
+          const count = this._getActivePlayerCount();
+          this._applyTeamPreset(preset, count);
+          if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
+            for (let i = 0; i < count; i++) {
+              this.onMultiplayerHostSlotChange(i, { allianceTeam: this.lobbyState.slots[i].allianceTeam });
             }
           }
-          this._renderMonolithPanel();
           this._renderRoster();
           this._renderMapPreview();
           this._renderSummaryPill();
           this.onUiClick();
-          return;
-        }
-        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-preset]');
-        if (!btn) return;
-        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
-        const preset = btn.dataset.preset;
-        const count = this._getActivePlayerCount();
-        this._applyTeamPreset(preset, count);
-        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
-          for (let i = 0; i < count; i++) {
-            this.onMultiplayerHostSlotChange(i, { allianceTeam: this.lobbyState.slots[i].allianceTeam });
-          }
-        }
-        this._renderRoster();
-        this._renderMapPreview();
-        this._renderSummaryPill();
-        this.onUiClick();
-      });
+        },
+        listenerOptions(this)
+      );
     }
 
     // Top-level Game Mode selector (Skirmish | Siege Protocol | Monolith Siege | Doomsday Protocol | Nomadic Protocol | Tactical Gauntlet)
     if (this.lobbyGamemodeToggle) {
-      this.lobbyGamemodeToggle.addEventListener('click', (e: MouseEvent) => {
-        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
-        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-game-mode]');
-        if (!btn) return;
-        const rawMode = btn.dataset.gameMode;
-        const nextMode =
-          rawMode === 'siege_protocol'
-            ? 'siege_protocol'
-            : rawMode === 'monolith_siege'
-              ? 'monolith_siege'
-              : rawMode === 'superweapon_race'
-                ? 'superweapon_race'
-                : rawMode === 'nomadic_mcv'
-                  ? 'nomadic_mcv'
-                  : rawMode === 'tactical_gauntlet'
-                    ? 'tactical_gauntlet'
-                    : 'skirmish';
-        this._selectGameMode(nextMode);
-        this.onUiClick();
-      });
+      this.lobbyGamemodeToggle.addEventListener(
+        'click',
+        (e: MouseEvent) => {
+          if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+          const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-game-mode]');
+          if (!btn) return;
+          const rawMode = btn.dataset.gameMode;
+          const nextMode =
+            rawMode === 'siege_protocol'
+              ? 'siege_protocol'
+              : rawMode === 'monolith_siege'
+                ? 'monolith_siege'
+                : rawMode === 'superweapon_race'
+                  ? 'superweapon_race'
+                  : rawMode === 'nomadic_mcv'
+                    ? 'nomadic_mcv'
+                    : rawMode === 'tactical_gauntlet'
+                      ? 'tactical_gauntlet'
+                      : 'skirmish';
+          this._selectGameMode(nextMode);
+          this.onUiClick();
+        },
+        listenerOptions(this)
+      );
     }
 
     // Monolith Siege Settings Panel (Role Assignment + Swap Sides, Siege Duration, Citadel Tier)
@@ -3849,55 +4066,72 @@ export class DialogsController {
       this._notifyMpHostConfig();
       this.onUiClick();
     };
-    this.btnMonolithSwapSides?.addEventListener('click', () => {
-      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
-      const count = this._getActivePlayerCount();
-      swapMonolithSlotRoles(this.lobbyState.slots, count);
-      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
-        this.onMultiplayerLobbyConfigChange({ swapMonolithSides: true });
-      }
-      this._renderMonolithPanel();
-      this._renderRoster();
-      this._renderMapPreview();
-      this._renderSummaryPill();
-      this.onUiClick();
-    });
-    this.monolithRoleGroup?.addEventListener('click', (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null;
-      const count = this._getActivePlayerCount();
-      const roleBtn = target?.closest<HTMLElement>('[data-monolith-role]');
-      if (!roleBtn?.dataset.monolithRole) return;
-      const wantRole: SiegeRole = roleBtn.dataset.monolithRole === 'attacker' ? 'attacker' : 'defender';
-      const isMp = this._lobbyMode === 'multiplayer' && (this.mpState.role === 'host' || this.mpState.role === 'guest');
-      const localIdx = isMp && this.mpState.localTeam >= 0 ? this.mpState.localTeam : 0;
-      if (isMp && this.mpState.role === 'guest') {
-        this.onMultiplayerMySlotChange({ siegeRole: wantRole });
+    this.btnMonolithSwapSides?.addEventListener(
+      'click',
+      () => {
+        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+        const count = this._getActivePlayerCount();
+        swapMonolithSlotRoles(this.lobbyState.slots, count);
+        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'host') {
+          this.onMultiplayerLobbyConfigChange({ swapMonolithSides: true });
+        }
+        this._renderMonolithPanel();
+        this._renderRoster();
+        this._renderMapPreview();
+        this._renderSummaryPill();
         this.onUiClick();
-        return;
-      }
-      setMonolithSlotRole(this.lobbyState.slots, localIdx, wantRole, count);
-      if (isMp && this.mpState.role === 'host') {
-        this.onMultiplayerHostSlotChange(localIdx, { siegeRole: wantRole });
-      }
-      this._renderMonolithPanel();
-      this._renderRoster();
-      this._renderMapPreview();
-      this._renderSummaryPill();
-      this.onUiClick();
-    });
-    this.monolithDurationGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-monolith-duration]');
-      if (!btn?.dataset.monolithDuration) return;
-      const siegeDurationSec = Number(btn.dataset.monolithDuration) as MonolithSiegeDurationSec;
-      if (![900, 1200, 1500].includes(siegeDurationSec)) return;
-      updateMonolithCfg({ siegeDurationSec });
-    });
-    this.monolithTierGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-monolith-tier]');
-      if (!btn?.dataset.monolithTier) return;
-      const citadelTier: CitadelTier = btn.dataset.monolithTier === 'fortified' ? 'fortified' : 'standard';
-      updateMonolithCfg({ citadelTier });
-    });
+      },
+      listenerOptions(this)
+    );
+    this.monolithRoleGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const target = e.target as HTMLElement | null;
+        const count = this._getActivePlayerCount();
+        const roleBtn = target?.closest<HTMLElement>('[data-monolith-role]');
+        if (!roleBtn?.dataset.monolithRole) return;
+        const wantRole: SiegeRole = roleBtn.dataset.monolithRole === 'attacker' ? 'attacker' : 'defender';
+        const isMp =
+          this._lobbyMode === 'multiplayer' && (this.mpState.role === 'host' || this.mpState.role === 'guest');
+        const localIdx = isMp && this.mpState.localTeam >= 0 ? this.mpState.localTeam : 0;
+        if (isMp && this.mpState.role === 'guest') {
+          this.onMultiplayerMySlotChange({ siegeRole: wantRole });
+          this.onUiClick();
+          return;
+        }
+        setMonolithSlotRole(this.lobbyState.slots, localIdx, wantRole, count);
+        if (isMp && this.mpState.role === 'host') {
+          this.onMultiplayerHostSlotChange(localIdx, { siegeRole: wantRole });
+        }
+        this._renderMonolithPanel();
+        this._renderRoster();
+        this._renderMapPreview();
+        this._renderSummaryPill();
+        this.onUiClick();
+      },
+      listenerOptions(this)
+    );
+    this.monolithDurationGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-monolith-duration]');
+        if (!btn?.dataset.monolithDuration) return;
+        const siegeDurationSec = Number(btn.dataset.monolithDuration) as MonolithSiegeDurationSec;
+        if (![900, 1200, 1500].includes(siegeDurationSec)) return;
+        updateMonolithCfg({ siegeDurationSec });
+      },
+      listenerOptions(this)
+    );
+    this.monolithTierGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-monolith-tier]');
+        if (!btn?.dataset.monolithTier) return;
+        const citadelTier: CitadelTier = btn.dataset.monolithTier === 'fortified' ? 'fortified' : 'standard';
+        updateMonolithCfg({ citadelTier });
+      },
+      listenerOptions(this)
+    );
 
     // Nomadic Protocol Settings Panel (Depletion Rate, Sudden Death MCV, Footprint Cap)
     const updateNomadicCfg = (patch: Partial<NomadicConfig>): void => {
@@ -3911,25 +4145,37 @@ export class DialogsController {
       this._notifyMpHostConfig();
       this.onUiClick();
     };
-    this.nomadicDepletionGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-nomadic-depletion]');
-      if (!btn?.dataset.nomadicDepletion) return;
-      const depletionRate: NomadicDepletionRate = btn.dataset.nomadicDepletion === 'extreme' ? 'extreme' : 'fast';
-      updateNomadicCfg({ depletionRate });
-    });
-    this.nomadicSuddenDeathGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-nomadic-sudden-death]');
-      if (!btn?.dataset.nomadicSuddenDeath) return;
-      const suddenDeathMcv = btn.dataset.nomadicSuddenDeath !== 'off';
-      updateNomadicCfg({ suddenDeathMcv });
-    });
-    this.nomadicCapGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-nomadic-cap]');
-      if (!btn?.dataset.nomadicCap) return;
-      const buildingCap = Number(btn.dataset.nomadicCap);
-      if (!Number.isFinite(buildingCap)) return;
-      updateNomadicCfg({ buildingCap });
-    });
+    this.nomadicDepletionGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-nomadic-depletion]');
+        if (!btn?.dataset.nomadicDepletion) return;
+        const depletionRate: NomadicDepletionRate = btn.dataset.nomadicDepletion === 'extreme' ? 'extreme' : 'fast';
+        updateNomadicCfg({ depletionRate });
+      },
+      listenerOptions(this)
+    );
+    this.nomadicSuddenDeathGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-nomadic-sudden-death]');
+        if (!btn?.dataset.nomadicSuddenDeath) return;
+        const suddenDeathMcv = btn.dataset.nomadicSuddenDeath !== 'off';
+        updateNomadicCfg({ suddenDeathMcv });
+      },
+      listenerOptions(this)
+    );
+    this.nomadicCapGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-nomadic-cap]');
+        if (!btn?.dataset.nomadicCap) return;
+        const buildingCap = Number(btn.dataset.nomadicCap);
+        if (!Number.isFinite(buildingCap)) return;
+        updateNomadicCfg({ buildingCap });
+      },
+      listenerOptions(this)
+    );
 
     // Doomsday Protocol Settings Panel (Catalyst Cap, Economy Pace, Wonder Countdown)
     const updateDoomsdayCfg = (patch: Partial<SuperweaponRaceConfig>): void => {
@@ -3943,26 +4189,38 @@ export class DialogsController {
       this._notifyMpHostConfig();
       this.onUiClick();
     };
-    this.doomsdayCapGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-doomsday-cap]');
-      if (!btn?.dataset.doomsdayCap) return;
-      const rawCap = btn.dataset.doomsdayCap;
-      const catalystCap: SuperweaponCatalystCap = rawCap === 'unlimited' ? 'unlimited' : rawCap === '1' ? 1 : 2;
-      updateDoomsdayCfg({ catalystCap });
-    });
-    this.doomsdayPaceGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-doomsday-pace]');
-      if (!btn?.dataset.doomsdayPace) return;
-      const economyPace: SuperweaponEconomyPace = btn.dataset.doomsdayPace === 'overdrive' ? 'overdrive' : 'fast';
-      updateDoomsdayCfg({ economyPace });
-    });
-    this.doomsdayWonderGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-doomsday-wonder]');
-      if (!btn?.dataset.doomsdayWonder) return;
-      const wonderCountdownSec = Number(btn.dataset.doomsdayWonder);
-      if (!Number.isFinite(wonderCountdownSec)) return;
-      updateDoomsdayCfg({ wonderCountdownSec });
-    });
+    this.doomsdayCapGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-doomsday-cap]');
+        if (!btn?.dataset.doomsdayCap) return;
+        const rawCap = btn.dataset.doomsdayCap;
+        const catalystCap: SuperweaponCatalystCap = rawCap === 'unlimited' ? 'unlimited' : rawCap === '1' ? 1 : 2;
+        updateDoomsdayCfg({ catalystCap });
+      },
+      listenerOptions(this)
+    );
+    this.doomsdayPaceGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-doomsday-pace]');
+        if (!btn?.dataset.doomsdayPace) return;
+        const economyPace: SuperweaponEconomyPace = btn.dataset.doomsdayPace === 'overdrive' ? 'overdrive' : 'fast';
+        updateDoomsdayCfg({ economyPace });
+      },
+      listenerOptions(this)
+    );
+    this.doomsdayWonderGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-doomsday-wonder]');
+        if (!btn?.dataset.doomsdayWonder) return;
+        const wonderCountdownSec = Number(btn.dataset.doomsdayWonder);
+        if (!Number.isFinite(wonderCountdownSec)) return;
+        updateDoomsdayCfg({ wonderCountdownSec });
+      },
+      listenerOptions(this)
+    );
 
     // Tactical Gauntlet Settings Panel (Operation, Strike Loadout, Difficulty, 1P/2P Co-op)
     const updateGauntletCfg = (patch: Partial<GauntletConfig>, refreshCards = false): void => {
@@ -3985,26 +4243,42 @@ export class DialogsController {
       this._notifyMpHostConfig();
       this.onUiClick();
     };
-    this.gauntletOperationGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-operation]');
-      if (!btn?.dataset.gauntletOperation) return;
-      updateGauntletCfg({ operationId: btn.dataset.gauntletOperation as GauntletOperationId }, true);
-    });
-    this.gauntletLoadoutGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-loadout]');
-      if (!btn?.dataset.gauntletLoadout) return;
-      updateGauntletCfg({ loadout: btn.dataset.gauntletLoadout as GauntletLoadoutId }, false);
-    });
-    this.gauntletDifficultyGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-difficulty]');
-      if (!btn?.dataset.gauntletDifficulty) return;
-      updateGauntletCfg({ difficulty: btn.dataset.gauntletDifficulty as GauntletDifficulty }, false);
-    });
-    this.gauntletCoopGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-players]');
-      if (!btn?.dataset.gauntletPlayers) return;
-      handleGauntletPlayersBtn(btn);
-    });
+    this.gauntletOperationGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-operation]');
+        if (!btn?.dataset.gauntletOperation) return;
+        updateGauntletCfg({ operationId: btn.dataset.gauntletOperation as GauntletOperationId }, true);
+      },
+      listenerOptions(this)
+    );
+    this.gauntletLoadoutGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-loadout]');
+        if (!btn?.dataset.gauntletLoadout) return;
+        updateGauntletCfg({ loadout: btn.dataset.gauntletLoadout as GauntletLoadoutId }, false);
+      },
+      listenerOptions(this)
+    );
+    this.gauntletDifficultyGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-difficulty]');
+        if (!btn?.dataset.gauntletDifficulty) return;
+        updateGauntletCfg({ difficulty: btn.dataset.gauntletDifficulty as GauntletDifficulty }, false);
+      },
+      listenerOptions(this)
+    );
+    this.gauntletCoopGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-gauntlet-players]');
+        if (!btn?.dataset.gauntletPlayers) return;
+        handleGauntletPlayersBtn(btn);
+      },
+      listenerOptions(this)
+    );
 
     // Siege Protocol Settings Panel (Variant, Difficulty, Defeat Rule)
     const updateSiegeCfg = (patch: Partial<SiegeConfig>, refreshCards = false): void => {
@@ -4020,28 +4294,44 @@ export class DialogsController {
       this._notifyMpHostConfig();
       this.onUiClick();
     };
-    this.siegeVariantGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-variant]');
-      if (!btn?.dataset.siegeVariant) return;
-      updateSiegeCfg({ variant: btn.dataset.siegeVariant as SiegeVariant }, true);
-    });
-    this.siegeDifficultyGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-difficulty]');
-      if (!btn?.dataset.siegeDifficulty) return;
-      updateSiegeCfg({ difficulty: btn.dataset.siegeDifficulty as SiegeDifficulty }, true);
-    });
-    this.siegeDefeatGroup?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-defeat]');
-      if (!btn?.dataset.siegeDefeat) return;
-      updateSiegeCfg({ defeatRule: btn.dataset.siegeDefeat as SiegeDefeatRule }, false);
-    });
+    this.siegeVariantGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-variant]');
+        if (!btn?.dataset.siegeVariant) return;
+        updateSiegeCfg({ variant: btn.dataset.siegeVariant as SiegeVariant }, true);
+      },
+      listenerOptions(this)
+    );
+    this.siegeDifficultyGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-difficulty]');
+        if (!btn?.dataset.siegeDifficulty) return;
+        updateSiegeCfg({ difficulty: btn.dataset.siegeDifficulty as SiegeDifficulty }, true);
+      },
+      listenerOptions(this)
+    );
+    this.siegeDefeatGroup?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-siege-defeat]');
+        if (!btn?.dataset.siegeDefeat) return;
+        updateSiegeCfg({ defeatRule: btn.dataset.siegeDefeat as SiegeDefeatRule }, false);
+      },
+      listenerOptions(this)
+    );
 
     // Siege Protocol "Include Skirmish Maps" toggle
-    this.lobbySiegeIncludeSkirmish?.addEventListener('change', () => {
-      if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
-      this._setIncludeSkirmishMaps(Boolean(this.lobbySiegeIncludeSkirmish?.checked));
-      this.onUiClick();
-    });
+    this.lobbySiegeIncludeSkirmish?.addEventListener(
+      'change',
+      () => {
+        if (this._lobbyMode === 'multiplayer' && this.mpState.role === 'guest') return;
+        this._setIncludeSkirmishMaps(Boolean(this.lobbySiegeIncludeSkirmish?.checked));
+        this.onUiClick();
+      },
+      listenerOptions(this)
+    );
 
     // Roving tabindex + ArrowLeft/ArrowRight/Home/End across all Match Setup & Map Browser segmented groups
     for (const group of [
@@ -4065,56 +4355,84 @@ export class DialogsController {
       this.siegeDifficultyGroup,
       this.siegeDefeatGroup,
     ]) {
-      bindRovingGroup(group, { itemSelector: 'button' });
+      bindRovingGroup(group, { itemSelector: 'button' }, listenerOptions(this));
     }
 
     // Lobby Settings, Saves & Field Manual buttons (stacked native <dialog> modals)
-    this.btnLobbySettings?.addEventListener('click', () => {
-      this.onUiClick();
-      this.openCommandMenu({ menuOnly: true });
-    });
-
-    this.btnLobbySaves?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onOpenSaves();
-    });
-
-    this.btnLobbyHelp?.addEventListener('click', () => {
-      this.onUiClick();
-      this.openHelp({ currentlyPaused: true });
-    });
-
-    this.btnResumeAutosave?.addEventListener('click', () => {
-      if (this._isPauseMenu && this.hasActiveMatch) {
+    this.btnLobbySettings?.addEventListener(
+      'click',
+      () => {
         this.onUiClick();
-        this.skirmishDialog?.close('cancel');
-        return;
-      }
-      this.hasActiveMatch = true;
-      this.onUiClick();
-      this.onResumeAutosave();
-    });
+        this.openCommandMenu({ menuOnly: true });
+      },
+      listenerOptions(this)
+    );
 
-    this.btnDiscardAutosave?.addEventListener('click', () => {
-      this.onUiClick();
-      this.setAutosaveInfo(null);
-      this.onDiscardAutosave();
-    });
+    this.btnLobbySaves?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this.onOpenSaves();
+      },
+      listenerOptions(this)
+    );
 
-    this.btnSetupBack?.addEventListener('click', () => {
-      this.onUiClick();
-      if (this.mpState.role === 'offline') this.setLobbyMode('solo');
-      this.setFrontView('menu');
-    });
+    this.btnLobbyHelp?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this.openHelp({ currentlyPaused: true });
+      },
+      listenerOptions(this)
+    );
 
-    this.btnMapsBack?.addEventListener('click', () => {
-      this.onUiClick();
-      if (this.frontMapBrowser) {
-        this.frontMapBrowser.cancel();
-      } else {
-        this.setFrontView('setup');
-      }
-    });
+    this.btnResumeAutosave?.addEventListener(
+      'click',
+      () => {
+        if (this._isPauseMenu && this.hasActiveMatch) {
+          this.onUiClick();
+          this.skirmishDialog?.close('cancel');
+          return;
+        }
+        this.hasActiveMatch = true;
+        this.onUiClick();
+        this.onResumeAutosave();
+      },
+      listenerOptions(this)
+    );
+
+    this.btnDiscardAutosave?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this.setAutosaveInfo(null);
+        this.onDiscardAutosave();
+      },
+      listenerOptions(this)
+    );
+
+    this.btnSetupBack?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        if (this.mpState.role === 'offline') this.setLobbyMode('solo');
+        this.setFrontView('menu');
+      },
+      listenerOptions(this)
+    );
+
+    this.btnMapsBack?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        if (this.frontMapBrowser) {
+          this.frontMapBrowser.cancel();
+        } else {
+          this.setFrontView('setup');
+        }
+      },
+      listenerOptions(this)
+    );
 
     // Multiplayer Host / Join / Leave / Copy / SDP / Chat / Launch / Ready / Live Callsign
     const saveCallsign = (name: string): void => {
@@ -4137,6 +4455,9 @@ export class DialogsController {
     const getCallsign = (): string =>
       (this.mpCallsignInput?.value || this.mpCallsignLiveInput?.value || 'Commander').trim() || 'Commander';
     let liveCallsignTimer: ReturnType<typeof setTimeout> | null = null;
+    ownCleanup(this, () => {
+      if (liveCallsignTimer) clearTimeout(liveCallsignTimer);
+    });
     const commitCallsign = (
       raw: string,
       { normalizeInput = false, sendLive = false }: { normalizeInput?: boolean; sendLive?: boolean } = {}
@@ -4162,70 +4483,110 @@ export class DialogsController {
     };
 
     const mpCallsignInput = this.mpCallsignInput;
-    mpCallsignInput?.addEventListener('input', () => {
-      const val = mpCallsignInput.value;
-      const trimmed = val.trim().slice(0, 18);
-      if (this.mpCallsignLiveInput && this.mpCallsignLiveInput !== document.activeElement) {
-        this.mpCallsignLiveInput.value = val;
-      }
-      if (trimmed) saveCallsign(trimmed);
-    });
-    mpCallsignInput?.addEventListener('change', () => {
-      const clean = commitCallsign(mpCallsignInput.value, { normalizeInput: true });
-      mpCallsignInput.value = clean;
-    });
-    mpCallsignInput?.addEventListener('blur', () => {
-      const clean = commitCallsign(mpCallsignInput.value, { normalizeInput: true });
-      mpCallsignInput.value = clean;
-    });
+    mpCallsignInput?.addEventListener(
+      'input',
+      () => {
+        const val = mpCallsignInput.value;
+        const trimmed = val.trim().slice(0, 18);
+        if (this.mpCallsignLiveInput && this.mpCallsignLiveInput !== document.activeElement) {
+          this.mpCallsignLiveInput.value = val;
+        }
+        if (trimmed) saveCallsign(trimmed);
+      },
+      listenerOptions(this)
+    );
+    mpCallsignInput?.addEventListener(
+      'change',
+      () => {
+        const clean = commitCallsign(mpCallsignInput.value, { normalizeInput: true });
+        mpCallsignInput.value = clean;
+      },
+      listenerOptions(this)
+    );
+    mpCallsignInput?.addEventListener(
+      'blur',
+      () => {
+        const clean = commitCallsign(mpCallsignInput.value, { normalizeInput: true });
+        mpCallsignInput.value = clean;
+      },
+      listenerOptions(this)
+    );
 
     const mpCallsignLiveInput = this.mpCallsignLiveInput;
-    mpCallsignLiveInput?.addEventListener('input', () => {
-      const val = mpCallsignLiveInput.value;
-      const trimmed = val.trim().slice(0, 18);
-      if (trimmed) {
-        saveCallsign(trimmed);
-        if (this.mpCallsignInput && this.mpCallsignInput !== document.activeElement) {
-          this.mpCallsignInput.value = trimmed;
+    mpCallsignLiveInput?.addEventListener(
+      'input',
+      () => {
+        const val = mpCallsignLiveInput.value;
+        const trimmed = val.trim().slice(0, 18);
+        if (trimmed) {
+          saveCallsign(trimmed);
+          if (this.mpCallsignInput && this.mpCallsignInput !== document.activeElement) {
+            this.mpCallsignInput.value = trimmed;
+          }
         }
-      }
-      if (liveCallsignTimer !== null) clearTimeout(liveCallsignTimer);
-      liveCallsignTimer = setTimeout(() => {
-        if (val.trim()) commitCallsign(val, { normalizeInput: false, sendLive: true });
-      }, 220);
-    });
-    mpCallsignLiveInput?.addEventListener('change', () => {
-      if (liveCallsignTimer !== null) clearTimeout(liveCallsignTimer);
-      commitCallsign(mpCallsignLiveInput.value, { normalizeInput: true, sendLive: true });
-    });
-    mpCallsignLiveInput?.addEventListener('blur', () => {
-      if (liveCallsignTimer !== null) clearTimeout(liveCallsignTimer);
-      commitCallsign(mpCallsignLiveInput.value, { normalizeInput: true, sendLive: true });
-    });
-    mpCallsignLiveInput?.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
+        if (liveCallsignTimer !== null) clearTimeout(liveCallsignTimer);
+        liveCallsignTimer = setTimeout(() => {
+          if (val.trim()) commitCallsign(val, { normalizeInput: false, sendLive: true });
+        }, 220);
+      },
+      listenerOptions(this)
+    );
+    mpCallsignLiveInput?.addEventListener(
+      'change',
+      () => {
         if (liveCallsignTimer !== null) clearTimeout(liveCallsignTimer);
         commitCallsign(mpCallsignLiveInput.value, { normalizeInput: true, sendLive: true });
-        mpCallsignLiveInput.blur();
-      }
-    });
-    this.btnMpManualOffer?.addEventListener('click', () => {
-      this.onUiClick();
-      this.onManualCreateOffer(getCallsign());
-    });
-    this.btnMpManualAccept?.addEventListener('click', () => {
-      const tok = (this.mpManualOfferIn?.value || '').trim();
-      if (!tok) return;
-      this.onUiClick();
-      this.onManualAcceptOffer(tok, getCallsign());
-    });
-    this.btnMpManualComplete?.addEventListener('click', () => {
-      const tok = (this.mpManualAnswerIn?.value || '').trim();
-      if (!tok) return;
-      this.onUiClick();
-      this.onManualCompleteAnswer(tok);
-    });
+      },
+      listenerOptions(this)
+    );
+    mpCallsignLiveInput?.addEventListener(
+      'blur',
+      () => {
+        if (liveCallsignTimer !== null) clearTimeout(liveCallsignTimer);
+        commitCallsign(mpCallsignLiveInput.value, { normalizeInput: true, sendLive: true });
+      },
+      listenerOptions(this)
+    );
+    mpCallsignLiveInput?.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          if (liveCallsignTimer !== null) clearTimeout(liveCallsignTimer);
+          commitCallsign(mpCallsignLiveInput.value, { normalizeInput: true, sendLive: true });
+          mpCallsignLiveInput.blur();
+        }
+      },
+      listenerOptions(this)
+    );
+    this.btnMpManualOffer?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this.onManualCreateOffer(getCallsign());
+      },
+      listenerOptions(this)
+    );
+    this.btnMpManualAccept?.addEventListener(
+      'click',
+      () => {
+        const tok = (this.mpManualOfferIn?.value || '').trim();
+        if (!tok) return;
+        this.onUiClick();
+        this.onManualAcceptOffer(tok, getCallsign());
+      },
+      listenerOptions(this)
+    );
+    this.btnMpManualComplete?.addEventListener(
+      'click',
+      () => {
+        const tok = (this.mpManualAnswerIn?.value || '').trim();
+        if (!tok) return;
+        this.onUiClick();
+        this.onManualCompleteAnswer(tok);
+      },
+      listenerOptions(this)
+    );
   }
 
   _buildMpLobbyConfig() {
@@ -6150,25 +6511,32 @@ export class DialogsController {
       btn.appendChild(thumb);
       btn.appendChild(top);
 
-      btn.addEventListener('click', () => {
-        this.lobbyState.mapId = m.id;
-        this.lobbyState.procedural.enabled = false;
-        if (this._isSiegeMode() && !SURVIVAL_MAP_BY_ID[m.id]) {
-          const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
-          const mapMax = m.players || 4;
-          this.lobbyState.siegePlayers = Math.max(minP, Math.min(mapMax, Number(this.lobbyState.siegePlayers) || minP));
-        }
-        if (this._isGauntletMode() && GAUNTLET_MAP_BY_ID[m.id]) {
-          this.lobbyState.gauntletConfig = normalizeGauntletConfig({
-            ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
-            operationId: m.id as GauntletOperationId,
-          });
-          this._renderGauntletPanel();
-        }
-        this._renderLobbyAll();
-        this._notifyMpHostConfig();
-        this.onUiClick();
-      });
+      btn.addEventListener(
+        'click',
+        () => {
+          this.lobbyState.mapId = m.id;
+          this.lobbyState.procedural.enabled = false;
+          if (this._isSiegeMode() && !SURVIVAL_MAP_BY_ID[m.id]) {
+            const minP = this._lobbyMode === 'multiplayer' ? 2 : 1;
+            const mapMax = m.players || 4;
+            this.lobbyState.siegePlayers = Math.max(
+              minP,
+              Math.min(mapMax, Number(this.lobbyState.siegePlayers) || minP)
+            );
+          }
+          if (this._isGauntletMode() && GAUNTLET_MAP_BY_ID[m.id]) {
+            this.lobbyState.gauntletConfig = normalizeGauntletConfig({
+              ...(this.lobbyState.gauntletConfig || TACTICAL_GAUNTLET_CONFIG.defaults),
+              operationId: m.id as GauntletOperationId,
+            });
+            this._renderGauntletPanel();
+          }
+          this._renderLobbyAll();
+          this._notifyMpHostConfig();
+          this.onUiClick();
+        },
+        listenerOptions(this)
+      );
       this.lobbyMapCards.appendChild(btn);
     }
     this._pumpCardQueue();
@@ -6397,13 +6765,17 @@ export class DialogsController {
       who.className = 'fc-who';
       who.setAttribute('aria-controls', 'lobby-faction-brief');
       who.setAttribute('aria-pressed', String(i === this._briefSlot));
-      who.addEventListener('click', () => {
-        this._briefSlot = i;
-        for (const item of this.lobbyRosterList?.querySelectorAll('button.fc-who') ?? [])
-          item.setAttribute('aria-pressed', String(item === who));
-        this._renderFactionBrief();
-        this.onUiClick();
-      });
+      who.addEventListener(
+        'click',
+        () => {
+          this._briefSlot = i;
+          for (const item of this.lobbyRosterList?.querySelectorAll('button.fc-who') ?? [])
+            item.setAttribute('aria-pressed', String(item === who));
+          this._renderFactionBrief();
+          this.onUiClick();
+        },
+        listenerOptions(this)
+      );
       const nameEl = doc.createElement('b');
       nameEl.className = 'lobby-slot-title';
       nameEl.textContent = slot.isHuman
@@ -6659,14 +7031,18 @@ export class DialogsController {
             callsignInput.value = slot.name || 'Commander';
           }
         };
-        callsignInput.addEventListener('change', commitCallsign);
-        callsignInput.addEventListener('keydown', (e: KeyboardEvent) => {
-          if (e.key === 'Enter') {
-            e.preventDefault();
-            commitCallsign();
-            callsignInput.blur?.();
-          }
-        });
+        callsignInput.addEventListener('change', commitCallsign, listenerOptions(this));
+        callsignInput.addEventListener(
+          'keydown',
+          (e: KeyboardEvent) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commitCallsign();
+              callsignInput.blur?.();
+            }
+          },
+          listenerOptions(this)
+        );
         const sub = doc.createElement('small');
         sub.className = 'lobby-slot-sub';
         sub.textContent = subText;
@@ -6783,10 +7159,14 @@ export class DialogsController {
           t('uiFront.room.readyUp', undefined, 'READY UP')
         );
         rdyBtn.setAttribute('aria-pressed', String(Boolean(slot.ready)));
-        rdyBtn.addEventListener('click', () => {
-          this.onUiClick();
-          this.onMultiplayerMySlotChange({ ready: !slot.ready });
-        });
+        rdyBtn.addEventListener(
+          'click',
+          () => {
+            this.onUiClick();
+            this.onMultiplayerMySlotChange({ ready: !slot.ready });
+          },
+          listenerOptions(this)
+        );
         rightCell = rdyBtn;
       } else if (isHumanPeer) {
         const rdyBadge = doc.createElement('span');
@@ -7709,14 +8089,22 @@ export class DialogsController {
 
     for (const dialog of document.querySelectorAll<HTMLDialogElement>('dialog[closedby="any"]')) {
       let pressedOutside = false;
-      dialog.addEventListener('pointerdown', (e) => {
-        pressedOutside = isOutside(e, dialog);
-      });
-      dialog.addEventListener('pointerup', (e) => {
-        if (pressedOutside && isOutside(e, dialog)) {
-          dialog.close('');
-        }
-      });
+      dialog.addEventListener(
+        'pointerdown',
+        (e) => {
+          pressedOutside = isOutside(e, dialog);
+        },
+        listenerOptions(this)
+      );
+      dialog.addEventListener(
+        'pointerup',
+        (e) => {
+          if (pressedOutside && isOutside(e, dialog)) {
+            dialog.close('');
+          }
+        },
+        listenerOptions(this)
+      );
     }
   }
 
@@ -8239,26 +8627,30 @@ export class DialogsController {
     const dialog = this.commandMenuDialog;
     if (!dialog) return;
 
-    dialog.addEventListener('close', () => {
-      if (this._shouldIgnoreSuppressedClose(dialog)) return;
-      const rv = dialog.returnValue;
-      dialog.returnValue = '';
-      this._surrenderCtrl.cancel();
-      this.onUiClick();
-      if (rv !== 'nav' && !this.isAnyModalOpen()) {
-        if (!this._wasOnlineCommandMenu) {
-          this.onPauseChange(this._wasPausedBeforeModal);
+    dialog.addEventListener(
+      'close',
+      () => {
+        if (this._shouldIgnoreSuppressedClose(dialog)) return;
+        const rv = dialog.returnValue;
+        dialog.returnValue = '';
+        this._surrenderCtrl.cancel();
+        this.onUiClick();
+        if (rv !== 'nav' && !this.isAnyModalOpen()) {
+          if (!this._wasOnlineCommandMenu) {
+            this.onPauseChange(this._wasPausedBeforeModal);
+          }
+          this.onModalClose();
+          const ret = this._commandMenuReturnFocus;
+          this._commandMenuReturnFocus = null;
+          if (rv !== 'surrender' && ret && ret.isConnected && typeof ret.focus === 'function') {
+            ret.focus();
+          }
+        } else if (rv !== 'nav') {
+          this._commandMenuReturnFocus = null;
         }
-        this.onModalClose();
-        const ret = this._commandMenuReturnFocus;
-        this._commandMenuReturnFocus = null;
-        if (rv !== 'surrender' && ret && ret.isConnected && typeof ret.focus === 'function') {
-          ret.focus();
-        }
-      } else if (rv !== 'nav') {
-        this._commandMenuReturnFocus = null;
-      }
-    });
+      },
+      listenerOptions(this)
+    );
 
     // A surface opened from the menu hands focus back to MENU (the menu's opener) when it closes (#143).
     document.addEventListener(
@@ -8270,30 +8662,38 @@ export class DialogsController {
         this._commandMenuReturnFocus = null;
         if (ret.isConnected && typeof ret.focus === 'function') ret.focus();
       },
-      true
+      listenerOptions(this, true)
     );
 
-    dialog.addEventListener('keydown', (event) => {
-      if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
-      const action =
-        event.code === this._keybinds.pauseAlt && event.code !== 'Space'
-          ? this.btnCmdResume
-          : event.code === this._keybinds.settings
-            ? this.btnCmdSettings
-            : event.code === this._keybinds.techTree
-              ? this.btnCmdTech
-              : event.code === 'F1'
-                ? this.btnCmdManual
-                : null;
-      if (!action || action.hidden) return;
-      event.preventDefault();
-      event.stopPropagation();
-      if (!event.repeat) action.click();
-    });
+    dialog.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.defaultPrevented || event.altKey || event.metaKey || event.ctrlKey || event.shiftKey) return;
+        const action =
+          event.code === this._keybinds.pauseAlt && event.code !== 'Space'
+            ? this.btnCmdResume
+            : event.code === this._keybinds.settings
+              ? this.btnCmdSettings
+              : event.code === this._keybinds.techTree
+                ? this.btnCmdTech
+                : event.code === 'F1'
+                  ? this.btnCmdManual
+                  : null;
+        if (!action || action.hidden) return;
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) action.click();
+      },
+      listenerOptions(this)
+    );
 
-    this.btnCmdResume?.addEventListener('click', () => {
-      dialog.close('resume');
-    });
+    this.btnCmdResume?.addEventListener(
+      'click',
+      () => {
+        dialog.close('resume');
+      },
+      listenerOptions(this)
+    );
 
     const navTo = (
       action: 'settings' | 'saves' | 'tech' | 'manual' | 'skirmish' | 'restart_chapter' | 'campaign_desk'
@@ -8308,25 +8708,37 @@ export class DialogsController {
       this.onCommandMenuAction(action);
     };
 
-    this.btnCmdSettings?.addEventListener('click', () => navTo('settings'));
-    this.btnCmdSaves?.addEventListener('click', () => navTo('saves'));
-    this.btnCmdTech?.addEventListener('click', () => navTo('tech'));
-    this.btnCmdManual?.addEventListener('click', () => navTo('manual'));
-    this.btnCmdRestartChapter?.addEventListener('click', () => navTo('restart_chapter'));
-    this.btnCmdSkirmish?.addEventListener('click', () => {
-      if (this.btnCmdSkirmish?.dataset.campaignMode === 'true') navTo('campaign_desk');
-      else navTo('skirmish');
-    });
+    this.btnCmdSettings?.addEventListener('click', () => navTo('settings'), listenerOptions(this));
+    this.btnCmdSaves?.addEventListener('click', () => navTo('saves'), listenerOptions(this));
+    this.btnCmdTech?.addEventListener('click', () => navTo('tech'), listenerOptions(this));
+    this.btnCmdManual?.addEventListener('click', () => navTo('manual'), listenerOptions(this));
+    this.btnCmdRestartChapter?.addEventListener('click', () => navTo('restart_chapter'), listenerOptions(this));
+    this.btnCmdSkirmish?.addEventListener(
+      'click',
+      () => {
+        if (this.btnCmdSkirmish?.dataset.campaignMode === 'true') navTo('campaign_desk');
+        else navTo('skirmish');
+      },
+      listenerOptions(this)
+    );
 
-    this.btnMenuSurrender?.addEventListener('click', () => {
-      this.onUiClick();
-      this._surrenderCtrl.trigger();
-    });
+    this.btnMenuSurrender?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        this._surrenderCtrl.trigger();
+      },
+      listenerOptions(this)
+    );
 
-    this.btnCmdQuit?.addEventListener('click', () => {
-      this.onUiClick();
-      void quitTauriApp();
-    });
+    this.btnCmdQuit?.addEventListener(
+      'click',
+      () => {
+        this.onUiClick();
+        void quitTauriApp();
+      },
+      listenerOptions(this)
+    );
   }
 
   openCommandMenu({
@@ -8419,25 +8831,33 @@ export class DialogsController {
 
   _bindHelpControls(): void {
     if (this.helpHotkeyFilter) {
-      this.helpHotkeyFilter.addEventListener('input', () => {
-        this._helpQuery = this.helpHotkeyFilter?.value || '';
-        this._renderHelpHotkeys();
-      });
+      this.helpHotkeyFilter.addEventListener(
+        'input',
+        () => {
+          this._helpQuery = this.helpHotkeyFilter?.value || '';
+          this._renderHelpHotkeys();
+        },
+        listenerOptions(this)
+      );
     }
     if (this.helpHotkeyCats) {
-      this.helpHotkeyCats.addEventListener('click', (e: MouseEvent) => {
-        const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-cat]');
-        if (!btn) return;
-        this._helpCategory = btn.dataset.cat || 'ALL';
-        for (const el of this.helpHotkeyCats?.querySelectorAll<HTMLButtonElement>('[data-cat]') || []) {
-          const active = el === btn;
-          el.classList.toggle('on', active);
-          el.classList.toggle('active', active);
-          el.setAttribute('aria-pressed', String(active));
-        }
-        this._renderHelpHotkeys();
-        this.onUiClick();
-      });
+      this.helpHotkeyCats.addEventListener(
+        'click',
+        (e: MouseEvent) => {
+          const btn = (e.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-cat]');
+          if (!btn) return;
+          this._helpCategory = btn.dataset.cat || 'ALL';
+          for (const el of this.helpHotkeyCats?.querySelectorAll<HTMLButtonElement>('[data-cat]') || []) {
+            const active = el === btn;
+            el.classList.toggle('on', active);
+            el.classList.toggle('active', active);
+            el.setAttribute('aria-pressed', String(active));
+          }
+          this._renderHelpHotkeys();
+          this.onUiClick();
+        },
+        listenerOptions(this)
+      );
     }
     this._renderHelpHotkeys();
   }
@@ -8575,7 +8995,7 @@ export class DialogsController {
       this.onSettingsChange({ keybinds: { ...next } });
     };
     this._onKeybindCaptureKeyDown = onKeyDown;
-    window.addEventListener('keydown', onKeyDown, true);
+    window.addEventListener('keydown', onKeyDown, listenerOptions(this, true));
   }
 
   /**
@@ -8606,10 +9026,14 @@ export class DialogsController {
         btn.type = 'button';
         btn.className = 'bt setting-keybind-btn';
         btn.dataset.action = actionId;
-        btn.addEventListener('click', () => {
-          this.onUiClick();
-          this._startKeybindCapture(actionId);
-        });
+        btn.addEventListener(
+          'click',
+          () => {
+            this.onUiClick();
+            this._startKeybindCapture(actionId);
+          },
+          listenerOptions(this)
+        );
 
         row.append(info, btn);
         host.appendChild(row);
@@ -8829,19 +9253,23 @@ export class DialogsController {
   _bindTechGraphControls(): void {
     const techFilterBar = this.techFilterBar;
     if (techFilterBar) {
-      techFilterBar.addEventListener('click', (e: MouseEvent) => {
-        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('.tech-filter-btn');
-        if (!btn) return;
-        this._techFilter = btn.dataset.filter || 'all';
-        for (const b of techFilterBar.querySelectorAll('.tech-filter-btn')) {
-          const active = b === btn;
-          b.classList.toggle('active', active);
-          b.classList.toggle('on', active);
-          b.setAttribute('aria-pressed', String(active));
-        }
-        this._applyTechFilter();
-        this.onUiClick();
-      });
+      techFilterBar.addEventListener(
+        'click',
+        (e: MouseEvent) => {
+          const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('.tech-filter-btn');
+          if (!btn) return;
+          this._techFilter = btn.dataset.filter || 'all';
+          for (const b of techFilterBar.querySelectorAll('.tech-filter-btn')) {
+            const active = b === btn;
+            b.classList.toggle('active', active);
+            b.classList.toggle('on', active);
+            b.setAttribute('aria-pressed', String(active));
+          }
+          this._applyTechFilter();
+          this.onUiClick();
+        },
+        listenerOptions(this)
+      );
     }
 
     const viewport = this.techTreeViewport;
@@ -8851,27 +9279,35 @@ export class DialogsController {
       let startY = 0;
       let scrollL = 0;
       let scrollT = 0;
-      viewport.addEventListener('pointerdown', (e: PointerEvent) => {
-        if (e.button !== 0 || (e.target as HTMLElement | null)?.closest('.tech-graph-node')) return;
-        dragging = true;
-        startX = e.clientX;
-        startY = e.clientY;
-        scrollL = viewport.scrollLeft;
-        scrollT = viewport.scrollTop;
-        viewport.classList.add('is-panning');
-        viewport.setPointerCapture?.(e.pointerId);
-      });
-      viewport.addEventListener('pointermove', (e: PointerEvent) => {
-        if (!dragging) return;
-        viewport.scrollLeft = scrollL - (e.clientX - startX);
-        viewport.scrollTop = scrollT - (e.clientY - startY);
-      });
+      viewport.addEventListener(
+        'pointerdown',
+        (e: PointerEvent) => {
+          if (e.button !== 0 || (e.target as HTMLElement | null)?.closest('.tech-graph-node')) return;
+          dragging = true;
+          startX = e.clientX;
+          startY = e.clientY;
+          scrollL = viewport.scrollLeft;
+          scrollT = viewport.scrollTop;
+          viewport.classList.add('is-panning');
+          viewport.setPointerCapture?.(e.pointerId);
+        },
+        listenerOptions(this)
+      );
+      viewport.addEventListener(
+        'pointermove',
+        (e: PointerEvent) => {
+          if (!dragging) return;
+          viewport.scrollLeft = scrollL - (e.clientX - startX);
+          viewport.scrollTop = scrollT - (e.clientY - startY);
+        },
+        listenerOptions(this)
+      );
       const stopPan = (): void => {
         dragging = false;
         viewport.classList.remove('is-panning');
       };
-      viewport.addEventListener('pointerup', stopPan);
-      viewport.addEventListener('pointercancel', stopPan);
+      viewport.addEventListener('pointerup', stopPan, listenerOptions(this));
+      viewport.addEventListener('pointercancel', stopPan, listenerOptions(this));
     }
   }
 
@@ -9247,7 +9683,7 @@ export class DialogsController {
       `;
       const actBtn = document.getElementById('btn-tech-act');
       if (actBtn) {
-        actBtn.addEventListener('click', () => this.onTechAction(kind, n.id));
+        actBtn.addEventListener('click', () => this.onTechAction(kind, n.id), listenerOptions(this));
       }
     };
 
@@ -9373,17 +9809,25 @@ export class DialogsController {
 
       btn.append(icon, info);
 
-      btn.addEventListener('mouseenter', () => setFocusNode(n.id));
-      btn.addEventListener('focus', () => setFocusNode(n.id));
-      btn.addEventListener('mouseleave', () => {
-        if (this._techSelectedId) setFocusNode(this._techSelectedId);
-        else setFocusNode(null);
-      });
-      btn.addEventListener('click', () => {
-        this._techSelectedId = n.id;
-        setFocusNode(n.id);
-        this.onUiClick();
-      });
+      btn.addEventListener('mouseenter', () => setFocusNode(n.id), listenerOptions(this));
+      btn.addEventListener('focus', () => setFocusNode(n.id), listenerOptions(this));
+      btn.addEventListener(
+        'mouseleave',
+        () => {
+          if (this._techSelectedId) setFocusNode(this._techSelectedId);
+          else setFocusNode(null);
+        },
+        listenerOptions(this)
+      );
+      btn.addEventListener(
+        'click',
+        () => {
+          this._techSelectedId = n.id;
+          setFocusNode(n.id);
+          this.onUiClick();
+        },
+        listenerOptions(this)
+      );
 
       if (this.techNodeTooltip) {
         const tooltipPop = this.techNodeTooltip;
@@ -10024,22 +10468,30 @@ export class DialogsController {
         saveBtn.className = 'bt';
         saveBtn.textContent = t('uiFront.saves.saveBtn', undefined, 'SAVE');
         saveBtn.disabled = !hasActiveMatch;
-        saveBtn.addEventListener('click', () => {
-          this.onUiClick();
-          const customName = (this.saveSlotNameInput?.value || '').trim();
-          if (this.saveSlotNameInput) this.saveSlotNameInput.value = '';
-          this.onSaveSlot(slot.slotId, customName || undefined);
-        });
+        saveBtn.addEventListener(
+          'click',
+          () => {
+            this.onUiClick();
+            const customName = (this.saveSlotNameInput?.value || '').trim();
+            if (this.saveSlotNameInput) this.saveSlotNameInput.value = '';
+            this.onSaveSlot(slot.slotId, customName || undefined);
+          },
+          listenerOptions(this)
+        );
 
         const loadBtn = document.createElement('button');
         loadBtn.type = 'button';
         loadBtn.className = `bt ${slot.occupied ? '' : 'lk'}`.trim();
         loadBtn.textContent = t('uiFront.saves.loadBtn', undefined, 'LOAD');
         loadBtn.disabled = !slot.occupied;
-        loadBtn.addEventListener('click', () => {
-          this.onUiClick();
-          this.onLoadSlot(slot.slotId);
-        });
+        loadBtn.addEventListener(
+          'click',
+          () => {
+            this.onUiClick();
+            this.onLoadSlot(slot.slotId);
+          },
+          listenerOptions(this)
+        );
 
         const delBtn = document.createElement('button');
         delBtn.type = 'button';
@@ -10049,10 +10501,14 @@ export class DialogsController {
         delBtn.title = t('uiFront.saves.deleteSlotTitle', undefined, 'Delete Save Slot');
         delBtn.setAttribute('aria-label', t('uiFront.saves.deleteSlotAria', undefined, 'Delete save slot'));
         delBtn.disabled = !slot.occupied;
-        delBtn.addEventListener('click', () => {
-          this.onUiClick();
-          this.onDeleteSlot(slot.slotId);
-        });
+        delBtn.addEventListener(
+          'click',
+          () => {
+            this.onUiClick();
+            this.onDeleteSlot(slot.slotId);
+          },
+          listenerOptions(this)
+        );
 
         actions.append(saveBtn, loadBtn, delBtn);
         row.append(num, thumb, info);
@@ -10165,34 +10621,42 @@ export class DialogsController {
           const playSpan = document.createElement('span');
           playSpan.textContent = t('uiFront.saves.playBtn', undefined, 'PLAY');
           playBtn.appendChild(playSpan);
-          playBtn.addEventListener('click', () => {
-            this.onUiClick();
-            this.onPlayStoredReplay(rep.replayId);
-          });
+          playBtn.addEventListener(
+            'click',
+            () => {
+              this.onUiClick();
+              this.onPlayStoredReplay(rep.replayId);
+            },
+            listenerOptions(this)
+          );
 
           const pubBtn = document.createElement('button');
           pubBtn.type = 'button';
           pubBtn.className = 'bt';
           pubBtn.textContent = t('uiFront.saves.publishBtn', undefined, 'PUBLISH');
-          pubBtn.addEventListener('click', () => {
-            this.onUiClick();
-            this._savesPublishTargetSource = rep.replayId;
-            if (this.savesPublishPanel) this.savesPublishPanel.hidden = false;
-            if (this.savesPublishResult) this.savesPublishResult.hidden = true;
-            if (this.savesPublishTitle) {
-              this.savesPublishTitle.value = String(
-                rep.mapName || rep.replayId || t('uiFront.saves.defaultPublishTitle', undefined, 'MALFUTURE Replay')
-              );
-            }
-            if (this.savesPublishStatus) {
-              this.savesPublishStatus.textContent = t(
-                'uiFront.publish.editAndUploadSaves',
-                undefined,
-                'Edit title and click Upload & Copy.'
-              );
-            }
-            this.savesPublishTitle?.focus();
-          });
+          pubBtn.addEventListener(
+            'click',
+            () => {
+              this.onUiClick();
+              this._savesPublishTargetSource = rep.replayId;
+              if (this.savesPublishPanel) this.savesPublishPanel.hidden = false;
+              if (this.savesPublishResult) this.savesPublishResult.hidden = true;
+              if (this.savesPublishTitle) {
+                this.savesPublishTitle.value = String(
+                  rep.mapName || rep.replayId || t('uiFront.saves.defaultPublishTitle', undefined, 'MALFUTURE Replay')
+                );
+              }
+              if (this.savesPublishStatus) {
+                this.savesPublishStatus.textContent = t(
+                  'uiFront.publish.editAndUploadSaves',
+                  undefined,
+                  'Edit title and click Upload & Copy.'
+                );
+              }
+              this.savesPublishTitle?.focus();
+            },
+            listenerOptions(this)
+          );
 
           const delBtn = document.createElement('button');
           delBtn.type = 'button';
@@ -10200,10 +10664,14 @@ export class DialogsController {
           delBtn.innerHTML =
             '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M6.5 4.5v-2h3v2M4.5 4.5l.5 9h6l.5-9M7 7v4M9 7v4"/></svg>';
           delBtn.setAttribute('aria-label', t('uiFront.saves.deleteReplayAria', undefined, 'Delete replay archive'));
-          delBtn.addEventListener('click', () => {
-            this.onUiClick();
-            this.onDeleteStoredReplay(rep.replayId);
-          });
+          delBtn.addEventListener(
+            'click',
+            () => {
+              this.onUiClick();
+              this.onDeleteStoredReplay(rep.replayId);
+            },
+            listenerOptions(this)
+          );
 
           actions.append(playBtn, pubBtn, delBtn);
           row.append(icon, info, actions);
@@ -10365,6 +10833,27 @@ export class DialogsController {
     if (!this.isAnyModalOpen()) {
       this.onModalClose();
     }
+  }
+
+  dispose(): void {
+    disposeDom(this);
+    for (const owner of [
+      this.frontMenu?.campaignDesk,
+      this.frontMenu,
+      this.frontMapBrowser,
+      this.frontMultiplayer,
+      this.frontSetup,
+      this.frontCommanders,
+      this.frontRoom,
+      this.lobbyStage,
+    ])
+      disposeDom(owner);
+    this._mutatorHud?.dispose();
+    for (const detach of this._techTooltipCleanups.splice(0)) detach();
+    if (this._previewDebounceTimer) clearTimeout(this._previewDebounceTimer);
+    if (this._openLobbiesTimer) clearInterval(this._openLobbiesTimer);
+    this._capturingKeybindAction = null;
+    this._onKeybindCaptureKeyDown = null;
   }
 }
 

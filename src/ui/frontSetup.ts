@@ -1,3 +1,4 @@
+import { listenerOptions } from './lifetime.js';
 /**
  * Match Setup frame, mode tabs, mode header, and Rules column (`src/ui/frontSetup.ts`).
  *
@@ -277,21 +278,25 @@ export class FrontSetupController {
     if (this._bound || !this.modeTablist) return;
     this._bound = true;
 
-    this.modeTablist.addEventListener('keydown', (e: KeyboardEvent) => {
-      const tabs = [...(this.modeTablist?.querySelectorAll<HTMLElement>('[data-game-mode]') || [])];
-      handleRovingTabKeydown(
-        e,
-        tabs,
-        (nextTab) => {
-          const mode = normalizeSetupMode(nextTab.dataset.gameMode);
-          if (FRONT_MENU_MODES.includes(mode)) {
-            this._cb.onSelectMode(mode);
-            this._cb.onUiClick?.();
-          }
-        },
-        { skipDisabled: true }
-      );
-    });
+    this.modeTablist.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        const tabs = [...(this.modeTablist?.querySelectorAll<HTMLElement>('[data-game-mode]') || [])];
+        handleRovingTabKeydown(
+          e,
+          tabs,
+          (nextTab) => {
+            const mode = normalizeSetupMode(nextTab.dataset.gameMode);
+            if (FRONT_MENU_MODES.includes(mode)) {
+              this._cb.onSelectMode(mode);
+              this._cb.onUiClick?.();
+            }
+          },
+          { skipDisabled: true }
+        );
+      },
+      listenerOptions(this)
+    );
   }
 
   syncModeChrome(
