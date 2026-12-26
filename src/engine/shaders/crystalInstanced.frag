@@ -82,6 +82,28 @@ void main() {
   float rim = pow(max(clamp(1.0 - abs(dot(viewN, V)), 0.0, 1.0), 1e-5), 2.4);
   shardCol = mix(shardCol, coreCol, rim * (0.28 + isStarfire * 0.22));
 
+  // Light goes into a crystal and wanders before it leaves. Thin tips and edges let the sun straight through,
+  // and flaws inside catch it, bent by the face the eye looks through.
+  vec3 eye = safeNormalize(uCameraPos - vWorldPos);
+  float facing = min(abs(dot(N, eye)), 1.0);
+  float thick = mix(1.25, 0.35, hGrad) * mix(0.45, 1.0, facing);
+  float sunlit = sampleShadowPCF(vWorldPos, N, max(dot(N, L), 0.0));
+  float behind = pow(clamp(dot(eye, -safeNormalize(L + N * 0.45)) * 0.5 + 0.5, 0.0, 1.0), 2.0);
+  vec3 through = exp(-thick * (vec3(1.25) - midCol));
+  shardCol += through * midCol * midCol * (behind * mix(0.20, 0.62, sunlit) * (1.0 - 0.7 * uWeatherNight));
+  vec3 bent = refract(-eye, N, 0.64);
+  float flaw = abs(sin(dot(bent, vec3(7.0, 4.3, 5.9)) + vLocalY * 5.2 + vPhase * 9.7));
+  flaw = (1.0 - smoothstep(0.03, 0.16, flaw)) * facing;
+  shardCol = mix(shardCol, coreCol, flaw * 0.34);
+
+  // Every face is polished: a little sky on it, and one hard spark where it meets the sun.
+  float polish = pow(1.0 - facing, 3.0);
+  shardCol = mix(shardCol, skyMirror(reflect(-eye, N), 0.05), 0.26 * polish);
+  // By day the glow inside is lost in the sunlight, so the gem's own colour carries it.
+  shardCol += midCol * midCol * (0.20 * (1.0 - uWeatherNight));
+  float spark = smoothstep(0.955, 0.985, dot(N, safeNormalize(L + eye))) * sunlit;
+  shardCol += uSunColor * (spark * 0.16);
+
   float starShimmer = 0.5 + 0.5 * sin(uTime * 5.2 + vPhase * 6.283 + dot(N, vec3(3.1, 4.7, 2.3)));
   shardCol = mix(shardCol, starCore, isStarfire * starShimmer * 0.34);
 
@@ -93,18 +115,14 @@ void main() {
   vec3 fogCloudCol = fogMasks.x < 0.999 ? sampleFogCloud(vWorldPos, cloudEmissive) : vec3(0.0);
   vec3 litColor = mix(fogCloudCol, mistShard, fogMasks.x);
 
-  float glowStrength = mix(mix(0.76, 1.08, isVoltaic), 1.38, isStarfire);
-  vec3 glow = mix(midCol * 0.42, coreCol * 0.82, stepHigh * 0.6 + rim * 0.4) * glowStrength * pulse * fogMasks.x * fogFloor;
+  float glowStrength = mix(mix(1.12, 1.30, isVoltaic), 1.52, isStarfire);
+  vec3 glow = mix(midCol * 0.42, coreCol * 0.82, stepHigh * 0.6 + rim * 0.4) * glowStrength * mix(1.45, 1.0, uWeatherNight) * pulse * fogMasks.x * fogFloor;
+  glow += (coreCol * (flaw * 0.40 * pulse) + uSunColor * (spark * 0.7)) * fogMasks.x * fogMasks.y;
   glow += cloudEmissive * (1.0 - fogMasks.x);
 
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
   litColor /= maxLit;
-  if (uHdrEnabled < 0.5) {
-    float maxGlow = max(1.0, max(glow.r, max(glow.g, glow.b)));
-    glow /= maxGlow;
-  } else {
-    glow = clamp(glow, vec3(0.0), vec3(2.6));
-  }
+  glow = capGlow(glow);
 
   outColor = vec4(litColor, 1.0);
   outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, vObjectId, fogMasks.x);

@@ -37,6 +37,9 @@ import {
 import { wantMesh, type StoredMesh } from '../meshStore.js';
 import { disposeEdgeSmoothing } from './edgeSmoothing.js';
 import { disposeSmokeVolume } from './smokeVolume.js';
+import { disposeScreenLight } from './screenLight.js';
+import type { ScreenOutput } from './screenOutput.js';
+import { createBloomChain, deleteBloomChain, type BloomChain } from './bloomChain.js';
 
 export function computeVertexBounds(
   verts: ArrayLike<number>,
@@ -81,7 +84,11 @@ import {
   CRYSTAL_INSTANCED_VS,
   CRYSTAL_INSTANCED_FS,
   FULLSCREEN_VS,
-  BLOOM_BLUR_FS,
+  AMBIENT_OCCLUSION_FS,
+  ATMOSPHERE_FS,
+  BLOOM_DOWN_FS,
+  BLOOM_UP_FS,
+  REFLECTIONS_FS,
   EDGE_SMOOTHING_FS,
   RT_GI_FS,
   RT_BLUR_FS,
@@ -128,7 +135,11 @@ export interface RendererProgramMap {
   meshCelInstanced?: ProgramLike;
   propInstanced?: ProgramLike;
   crystalInstanced?: ProgramLike;
-  bloomBlur?: ProgramLike;
+  bloomDown?: ProgramLike;
+  bloomUp?: ProgramLike;
+  ambientOcclusion?: ProgramLike;
+  reflections?: ProgramLike;
+  atmosphere?: ProgramLike;
   edgeSmoothing?: ProgramLike;
   rtGi?: ProgramLike;
   rtBlur?: ProgramLike;
@@ -1307,6 +1318,7 @@ export interface RendererContext
   hdrEnabled: boolean;
   hdrActive: boolean;
   hdrPeak: number;
+  screenOutput?: ScreenOutput;
   hdrColorSpace: string;
   cursorLightEnabled: boolean;
   _cursorLight: CursorLightState;
@@ -1379,7 +1391,7 @@ export interface RendererContext
   shadowDepthTex: WebGLTexture | null;
   shadowFbo: WebGLFramebuffer | null;
   gbuffer: GBufferTargets | null;
-  bloom: PingPongTargets | null;
+  bloom: BloomChain | null;
   sunDir: Float32Array;
   sunColor: Float32Array;
   skyAmbient: Float32Array;
@@ -1407,8 +1419,8 @@ export interface RendererContext
   _uboSyncedTime?: number;
   _uboSyncedCam?: CameraLike | null;
   _uboSyncedIgnoreFog?: boolean;
-  _uboSyncedHdr?: boolean;
-  _uboSyncedHdrP3?: boolean;
+  _uboSyncedRange?: number;
+  _uboSyncedGlowCeiling?: number;
   _uboSyncedDisableSsr?: boolean;
   _introPowerWave?: Float32Array;
   _introWavePath?: Float32Array;
@@ -1456,7 +1468,7 @@ export interface RendererContext
   _initCommonLightingUbo?: () => void;
   _syncCommonLightingUbo?: (camera: CameraLike | null | undefined, time: number) => boolean;
   _bindCommonLightingUniforms: (program: ProgramLike, camera: CameraLike, time: number) => void;
-  _ensureBloomTargets?: () => PingPongTargets | null;
+  _ensureBloomTargets?: () => BloomChain | null;
   _ensureRtgiTargets?: () => PingPongTargets | null;
   _disposeBloomTargets?: (freeGpu?: boolean) => void;
   _disposeRtgiTargets?: (freeGpu?: boolean) => void;
@@ -1842,7 +1854,11 @@ export function getRendererProgramSpecs(): RendererProgramSpec[] {
     { key: 'meshCelInstanced', vs: MESH_CEL_INSTANCED_VS, fs: MESH_CEL_INSTANCED_FS },
     { key: 'propInstanced', vs: PROP_INSTANCED_VS, fs: PROP_INSTANCED_FS },
     { key: 'crystalInstanced', vs: CRYSTAL_INSTANCED_VS, fs: CRYSTAL_INSTANCED_FS },
-    { key: 'bloomBlur', vs: FULLSCREEN_VS, fs: BLOOM_BLUR_FS },
+    { key: 'bloomDown', vs: FULLSCREEN_VS, fs: BLOOM_DOWN_FS },
+    { key: 'bloomUp', vs: FULLSCREEN_VS, fs: BLOOM_UP_FS },
+    { key: 'ambientOcclusion', vs: FULLSCREEN_VS, fs: AMBIENT_OCCLUSION_FS },
+    { key: 'reflections', vs: FULLSCREEN_VS, fs: REFLECTIONS_FS },
+    { key: 'atmosphere', vs: FULLSCREEN_VS, fs: ATMOSPHERE_FS },
     { key: 'rtGi', vs: FULLSCREEN_VS, fs: RT_GI_FS },
     { key: 'rtBlur', vs: FULLSCREEN_VS, fs: RT_BLUR_FS },
     { key: 'smokeVolume', vs: FULLSCREEN_VS, fs: SMOKE_VOLUME_FS },
@@ -1985,19 +2001,20 @@ export function tracedLightScale(canvasRows: number): number {
   return Math.min(0.5, clamp(canvasRows / 4, 270, 540) / canvasRows);
 }
 
-function createHdrPingPongTargets(
-  ctx: RendererContext,
-  clampToEdge: boolean,
-  scaleFor: (canvasRows: number) => number = () => 0.5
-): PingPongTargets {
+/**
+ * Whether glow is kept in float targets, where a lamp may be brighter than white paper. Every screen gains from
+ * that: HDR shows it as it is, and on any other the tone curve has something to roll off.
+ */
+function holdsBrightLight(ctx: RendererContext): boolean {
+  return Boolean(ctx.graphics?.quality !== 'low' && ctx.gl._caps?.colorBufferFloat);
+}
+
+function createHdrPingPongTargets(ctx: RendererContext, scaleFor: (canvasRows: number) => number): PingPongTargets {
   const gl = ctx.gl;
   const w = Math.max(1, ctx.gbuffer?.width ?? ctx.width ?? 1);
   const h = Math.max(1, ctx.gbuffer?.height ?? ctx.height ?? 1);
   const scale = scaleFor(h);
-  const useHdrFloat = Boolean(
-    ctx.gbuffer?.floatHdr ??
-    (ctx.graphics?.quality !== 'low' && ctx.hdrActive && gl._caps?.colorBufferFloat && gl._caps?.floatLinear)
-  );
+  const useHdrFloat = Boolean(ctx.gbuffer?.floatHdr ?? holdsBrightLight(ctx));
   const bw = Math.max(1, Math.floor(w * scale));
   const bh = Math.max(1, Math.floor(h * scale));
   const useR11f = Boolean(useHdrFloat && typeof gl.R11F_G11F_B10F === 'number' && typeof gl.RGB === 'number');
@@ -2010,11 +2027,8 @@ function createHdrPingPongTargets(
     : useHdrFloat
       ? gl.HALF_FLOAT
       : gl.UNSIGNED_BYTE;
-  const texOpts = clampToEdge
-    ? { minFilter: gl.LINEAR, magFilter: gl.LINEAR, wrapS: gl.CLAMP_TO_EDGE, wrapT: gl.CLAMP_TO_EDGE }
-    : { minFilter: gl.LINEAR, magFilter: gl.LINEAR };
-  const texA = createTexture2D(gl, bw, bh, intFmt, fmt, type, null, texOpts);
-  const texB = createTexture2D(gl, bw, bh, intFmt, fmt, type, null, texOpts);
+  const texA = createTexture2D(gl, bw, bh, intFmt, fmt, type);
+  const texB = createTexture2D(gl, bw, bh, intFmt, fmt, type);
   const fboA = createFramebuffer(gl, { colorAttachments: [texA] });
   const fboB = createFramebuffer(gl, { colorAttachments: [texB] });
   return { fboA, fboB, texA, texB, width: bw, height: bh };
@@ -2353,15 +2367,8 @@ export const programsAndBuffersMethods = {
   _disposeBloomTargets(this: RendererContext, freeGpu = true): void {
     const gl = this.gl;
     const canFree = Boolean(freeGpu && gl && !gl.isContextLost?.());
-    if (this.bloom) {
-      if (canFree) {
-        gl.deleteFramebuffer(this.bloom.fboA);
-        gl.deleteFramebuffer(this.bloom.fboB);
-        gl.deleteTexture(this.bloom.texA);
-        gl.deleteTexture(this.bloom.texB);
-      }
-      this.bloom = null;
-    }
+    if (this.bloom && canFree) deleteBloomChain(this, this.bloom);
+    this.bloom = null;
   },
 
   _disposeRtgiTargets(this: RendererContext, freeGpu = true): void {
@@ -2394,18 +2401,18 @@ export const programsAndBuffersMethods = {
     this._disposeBloomTargets?.(freeGpu);
     this._disposeRtgiTargets?.(freeGpu);
     disposeSmokeVolume(this, freeGpu);
+    disposeScreenLight(this, freeGpu);
     disposeEdgeSmoothing(this, freeGpu);
   },
 
-  _ensureBloomTargets(this: RendererContext): PingPongTargets | null {
-    if (this.bloom) return this.bloom;
-    this.bloom = createHdrPingPongTargets(this, false);
+  _ensureBloomTargets(this: RendererContext): BloomChain | null {
+    this.bloom ??= createBloomChain(this);
     return this.bloom;
   },
 
   _ensureRtgiTargets(this: RendererContext): PingPongTargets | null {
     if (this.rtgi) return this.rtgi;
-    this.rtgi = createHdrPingPongTargets(this, true, tracedLightScale);
+    this.rtgi = createHdrPingPongTargets(this, tracedLightScale);
     return this.rtgi;
   },
 
@@ -2413,27 +2420,23 @@ export const programsAndBuffersMethods = {
     const gl = this.gl;
     this._disposeRenderTargets();
 
-    // Preserve floating-point headroom across MRT emissive, bloom & RT-GI when HDR is active,
-    // using 4-byte R11F_G11F_B10F for alpha-free HDR targets (rt0, bloom, rtgi) while enforcing
-    // RGBA8 across all render targets on low quality.
+    // Paint never goes above white, but it is lit in smooth shades that show as bands in 8 bits, so it gets 10.
+    // Glow gets a float target. Low quality keeps 8 bits everywhere.
     const isLowQuality = this.graphics?.quality === 'low';
-    const useHdrFloat = Boolean(!isLowQuality && this.hdrActive && gl._caps?.colorBufferFloat && gl._caps?.floatLinear);
+    const useHdrFloat = holdsBrightLight(this);
     const useFloatRt1 = Boolean(!isLowQuality && this.hasFloatRT1);
-    const useR11f = Boolean(useHdrFloat && typeof gl.R11F_G11F_B10F === 'number' && typeof gl.RGB === 'number');
-    const rgbHdrIntFmt = useR11f ? gl.R11F_G11F_B10F : useHdrFloat ? gl.RGBA16F : gl.RGBA8;
-    const rgbHdrFmt = useR11f ? gl.RGB : gl.RGBA;
-    const rgbHdrType = useR11f
-      ? typeof gl.UNSIGNED_INT_10F_11F_11F_REV === 'number'
-        ? gl.UNSIGNED_INT_10F_11F_11F_REV
-        : gl.HALF_FLOAT
-      : useHdrFloat
-        ? gl.HALF_FLOAT
-        : gl.UNSIGNED_BYTE;
+    const deepPaint = !isLowQuality && typeof gl.RGB10_A2 === 'number';
 
-    const rt0 = createTexture2D(gl, w, h, rgbHdrIntFmt, rgbHdrFmt, rgbHdrType, null, {
-      minFilter: gl.LINEAR,
-      magFilter: gl.LINEAR,
-    });
+    const rt0 = createTexture2D(
+      gl,
+      w,
+      h,
+      deepPaint ? gl.RGB10_A2 : gl.RGBA8,
+      gl.RGBA,
+      deepPaint ? gl.UNSIGNED_INT_2_10_10_10_REV : gl.UNSIGNED_BYTE,
+      null,
+      { minFilter: gl.LINEAR, magFilter: gl.LINEAR }
+    );
 
     // RT1: RGBA16F when EXT_color_buffer_float is available (and not low quality), else clean RGBA8 fallback
     const rt1 = useFloatRt1

@@ -254,7 +254,6 @@ export interface SignageDrawOptions extends SignageWorldContextOptions {
   camera?: CameraLike | null;
   staticProps?: PropInstanceLike[];
   bindCommonLightingUniforms?: ((program: ProgramLike, camera: CameraLike, time: number) => void) | null;
-  hdrEnabled?: boolean;
   stats?: RenderStats | null;
 }
 
@@ -1594,7 +1593,6 @@ export class SignagePass {
     isBuildingExplored = null,
     sampleTerrainHeight = null,
     bindCommonLightingUniforms,
-    hdrEnabled = false,
     stats = null,
   }: SignageDrawOptions): void {
     const gl = this.gl;
@@ -1681,7 +1679,6 @@ export class SignagePass {
     gl.bindTexture(gl.TEXTURE_2D, resolvedCorpAtlas?.texture ?? atlas.texture);
     setStaticSampler(gl2, program, 'uCorpSignageTex', u.uCorpSignageTex, 13);
     if (u.uDeadSignBrightness) gl.uniform1f(u.uDeadSignBrightness, 0.22);
-    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrEnabled ? 1.0 : 0.0);
 
     gl.enable(gl.DEPTH_TEST);
     gl.depthFunc(gl.LEQUAL);

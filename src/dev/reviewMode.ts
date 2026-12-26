@@ -100,7 +100,7 @@ export function setReviewHudHidden(hidden: boolean): void {
   const style = document.createElement('style');
   style.id = REVIEW_HUD_STYLE_ID;
   style.textContent = `
-    #app > :not(#game-canvas),
+    #app > :not(#game-canvas, .hdr-canvas),
     #boot-splash,
     dialog {
       display: none !important;

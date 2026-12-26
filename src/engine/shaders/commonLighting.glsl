@@ -8,6 +8,12 @@ uniform sampler2D uCityGlowTex;
 
 const vec2 SHADOW_TEXEL = vec2(1.0 / 2048.0);
 
+// What a shader knows about the surface under this pixel. These values leave the paint as it was drawn.
+vec3 gRelief = vec3(0.0);  // lean of the carved normal away from the mesh normal, in world space
+float gRough = 0.72;       // 0 is polished, 1 is chalk
+float gThin = 0.0;         // light that passes through, for leaves, snow and wax
+vec3 gGlint = vec3(0.0);   // highlights brighter than paper, for the bloom and an HDR display to pick up
+
 float sampleShadowPCF(vec3 worldPos, vec3 worldNormal, float ndotl) {
   if (uShadowEnabled < 0.5) return 1.0;
   // The ground receives the shadow map but does not cast into it. Applying the
@@ -31,22 +37,69 @@ float sampleShadowPCF(vec3 worldPos, vec3 worldNormal, float ndotl) {
     return 1.0;
   }
 
-  // Quadratic weights reconstruct sub-texel motion with the same nine reads.
-  // The weight reaching zero on either edge prevents stepping as the kernel moves.
-  vec2 f = fract(uvDepth.xy / SHADOW_TEXEL) - 0.5;
+  // A shadow is crisp where it meets its caster and softens with the drop between them. One 5x5 block
+  // gives both edges: the inner 3x3 for the crisp one, all of it for the soft one. Quadratic weights
+  // reach zero at the rim of either kernel, so the edge never steps as the light moves.
+  vec2 at = uvDepth.xy / SHADOW_TEXEL;
+  vec2 f = fract(at) - 0.5;
+  vec2 texel = (floor(at) + 0.5) * SHADOW_TEXEL;
+  float reach = uvDepth.z - bias;
+  // Every read is written out. The same filter as a loop added 1.4 ms to a battle frame on an M5 Max.
+#define GAP(x, y) (reach - textureLod(uShadowMap, texel + vec2(x, y) * SHADOW_TEXEL, 0.0).r)
+  // A checkerboard first, which no post or cable can slip through. Where all of it agrees the pixel is
+  // plainly lit or plainly dark, and the other squares are not read.
+  vec3 gapA = vec3(GAP(-2.0, -2.0), GAP(0.0, -2.0), GAP(2.0, -2.0));
+  vec2 gapB = vec2(GAP(-1.0, -1.0), GAP(1.0, -1.0));
+  vec3 gapC = vec3(GAP(-2.0, 0.0), GAP(0.0, 0.0), GAP(2.0, 0.0));
+  vec2 gapD = vec2(GAP(-1.0, 1.0), GAP(1.0, 1.0));
+  vec3 gapE = vec3(GAP(-2.0, 2.0), GAP(0.0, 2.0), GAP(2.0, 2.0));
+  const vec3 one = vec3(1.0);
+  vec3 a = step(gapA, vec3(0.0));
+  vec2 b = step(gapB, vec2(0.0));
+  vec3 c = step(gapC, vec3(0.0));
+  vec2 d = step(gapD, vec2(0.0));
+  vec3 e = step(gapE, vec3(0.0));
+  float lit = dot(a + c + e, one) + dot(b + d, one.xy);
+  if (lit > 12.5) return 1.0;
+  if (lit < 0.5) return 0.0;
+
+  vec2 gapF = vec2(GAP(-1.0, -2.0), GAP(1.0, -2.0));
+  vec3 gapG = vec3(GAP(-2.0, -1.0), GAP(0.0, -1.0), GAP(2.0, -1.0));
+  vec2 gapH = vec2(GAP(-1.0, 0.0), GAP(1.0, 0.0));
+  vec3 gapI = vec3(GAP(-2.0, 1.0), GAP(0.0, 1.0), GAP(2.0, 1.0));
+  vec2 gapJ = vec2(GAP(-1.0, 2.0), GAP(1.0, 2.0));
+#undef GAP
+  vec2 g = step(gapF, vec2(0.0));
+  vec3 h = step(gapG, vec3(0.0));
+  vec2 i = step(gapH, vec2(0.0));
+  vec3 j = step(gapI, vec3(0.0));
+  vec2 k = step(gapJ, vec2(0.0));
+  float blockers = 25.0 - lit - dot(h + j, one) - dot(g + i + k, one.xy);
+  float drop = dot(max(gapA, 0.0) + max(gapC, 0.0) + max(gapE, 0.0) + max(gapG, 0.0) + max(gapI, 0.0), one)
+    + dot(max(gapB, 0.0) + max(gapD, 0.0) + max(gapF, 0.0) + max(gapH, 0.0) + max(gapJ, 0.0), one.xy);
+
   vec2 left = 0.5 * (0.5 - f) * (0.5 - f);
   vec2 right = 0.5 * (0.5 + f) * (0.5 + f);
-  vec2 middle = 0.75 - f*f;
-  vec3 wx = vec3(left.x, middle.x, right.x);
-  vec3 wy = vec3(left.y, middle.y, right.y);
-  float shadow = 0.0;
-  for (int y = -1; y <= 1; y++) {
-    for (int x = -1; x <= 1; x++) {
-      float closest = texture(uShadowMap, uvDepth.xy + vec2(float(x), float(y)) * SHADOW_TEXEL).r;
-      shadow += step(uvDepth.z - bias, closest) * wx[x+1] * wy[y+1];
-    }
-  }
-  return shadow;
+  vec2 middle = 0.75 - f * f;
+  float crisp = left.y * (left.x * b.x + middle.x * h.y + right.x * b.y)
+    + middle.y * (left.x * i.x + middle.x * c.y + right.x * i.y)
+    + right.y * (left.x * d.x + middle.x * j.y + right.x * d.y);
+
+  vec3 evenX = max(1.0 - (vec3(-2.0, 0.0, 2.0) - f.x) * (vec3(-2.0, 0.0, 2.0) - f.x) * 0.148, 0.0);
+  vec3 evenY = max(1.0 - (vec3(-2.0, 0.0, 2.0) - f.y) * (vec3(-2.0, 0.0, 2.0) - f.y) * 0.148, 0.0);
+  vec2 oddX = 1.0 - (vec2(-1.0, 1.0) - f.x) * (vec2(-1.0, 1.0) - f.x) * 0.148;
+  vec2 oddY = 1.0 - (vec2(-1.0, 1.0) - f.y) * (vec2(-1.0, 1.0) - f.y) * 0.148;
+  evenX *= evenX;
+  evenY *= evenY;
+  oddX *= oddX;
+  oddY *= oddY;
+  float soft = evenY.x * (dot(a, evenX) + dot(g, oddX)) + oddY.x * (dot(b, oddX) + dot(h, evenX))
+    + evenY.y * (dot(c, evenX) + dot(i, oddX)) + oddY.y * (dot(d, oddX) + dot(j, evenX))
+    + evenY.z * (dot(e, evenX) + dot(k, oddX));
+  float whole = (dot(evenX, one) + dot(oddX, one.xy)) * (dot(evenY, one) + dot(oddY, one.xy));
+
+  float spread = smoothstep(0.002, 0.022, drop / max(blockers, 1.0));
+  return mix(crisp, soft / whole, spread);
 }
 
 float sampleShadowPCF(vec3 worldPos, vec3 worldNormal) {
@@ -225,6 +278,17 @@ float sampleTriplanarPanelInk(vec3 localPos, vec3 localNormal, out float brushVa
   return sX.r * wTri.x + sY.r * wTri.y + sZ.r * wTri.z;
 }
 
+// The sky a polished surface would show: haze at the horizon, open sky above, ground below, and the glow
+// around the sun. Rough surfaces see a blurred version of it.
+vec3 skyMirror(vec3 ray, float rough) {
+  float blur = 0.12 + 0.55 * rough;
+  vec3 low = mix(uHazeColor, uSunColor, 0.30) * mix(0.96, 0.60, uWeatherNight);
+  vec3 sky = mix(low, uSkyAmbient * 1.15, smoothstep(0.05, 0.75, ray.y));
+  sky = mix(uShadowTint * 0.9, sky, smoothstep(-blur, blur, ray.y));
+  float near = max(dot(ray, uSunDir), 0.0);
+  return sky + uSunColor * (0.42 * pow(near, mix(24.0, 5.0, rough)) * (1.0 - 0.6 * uWeatherNight));
+}
+
 vec3 computeComicLighting(
   vec3 albedo,
   vec3 worldPos,
@@ -235,6 +299,7 @@ vec3 computeComicLighting(
   out float outShadow,
   float storyMode
 ) {
+  gGlint = vec3(0.0);
   vec3 N = safeNormalize(worldNormal);
   vec3 L = uSunDir;
   vec3 V = safeNormalize(uCameraPos - worldPos);
@@ -268,6 +333,19 @@ vec3 computeComicLighting(
   float inShadow = 1.0 - shadow;
   color = mix(color, darkTone * 1.08, inShadow * mix(0.72, 0.30, storyMode));
 
+  // Carved relief leans every facet of the skin toward or away from the light. The cel bands stay where
+  // the shape puts them, and the relief shades the paint inside each band.
+  vec3 carvedN = safeNormalize(N + gRelief);
+  float carved = (dot(carvedN, L) - ndotl) * mix(0.30, 1.0, shadow) + (carvedN.y - N.y) * 0.22;
+  color *= 1.0 + clamp(carved * 1.25, -0.42, 0.46);
+
+  // Leaves, snow and wax let light through. The side turned from the sun glows instead of going grey.
+  if (gThin > 0.001) {
+    float through = clamp(0.35 - ndotl * 0.65, 0.0, 1.0) * mix(0.35, 1.0, shadow);
+    vec3 warm = albedo * mix(vec3(1.0), albedo / max(max(albedo.r, max(albedo.g, albedo.b)), 0.05), 0.6);
+    color += warm * uSunColor * (through * gThin);
+  }
+
   // World-projected comic cross-hatching in shadowed bands (skip in story close-ups to avoid face soot & floor moire)
   if (storyMode < 0.5) {
     vec2 hatchUv = worldPos.xz * 0.16 + vec2(worldPos.y * 0.16, -worldPos.y * 0.16);
@@ -285,22 +363,41 @@ vec3 computeComicLighting(
   }
 
 #ifndef GROUND_RECEIVER
-  // Sky light from behind the subject gives each shaded side its own flat tone, plus a hard rim.
+  // Sky light from behind the subject gives each shaded side its own flat tone, plus a rim that grows
+  // with the angle of view. At night the rim takes the colour of the nearest signs.
   if (storyMode < 0.5) {
     vec3 back = safeNormalize(vec3(-L.x, 0.30, -L.z));
     float turned = smoothstep(0.30, 0.38, dot(N, back)) * (1.0 - highBand * shadow);
     color += albedo * uSkyAmbient * (0.42 * turned);
-    float graze = 1.0 - max(dot(N, V), 0.0);
-    float rim = smoothstep(0.66, 0.72, graze) * smoothstep(-0.05, 0.25, N.y + turned * 0.4);
-    color += (albedo * 0.5 + 0.10) * uSkyAmbient * (rim * 0.55);
+    float graze = 1.0 - max(dot(carvedN, V), 0.0);
+    float rim = smoothstep(0.52, 0.94, graze) * smoothstep(-0.05, 0.25, N.y + turned * 0.4);
+    float sunward = smoothstep(-0.2, 0.7, dot(N.xz, L.xz)) * shadow;
+    vec3 rimLight = mix(uSkyAmbient, uSkyAmbient * 0.4 + uSunColor * 0.8, sunward);
+    if (uWeatherNight > 0.05) {
+      vec3 signs = textureLod(uCityGlowTex, clamp(worldPos.xz / max(uMapWorldSize, 1.0), 0.002, 0.998), 0.0).rgb;
+      rimLight += signs / (vec3(1.0) + signs * 0.65) * (0.85 * uWeatherNight * preFogMasks.y);
+    }
+    color += (albedo * 0.5 + 0.12) * rimLight * (rim * 0.72);
   }
 #endif
 
-  // Stepped metallic/comic specular highlight
-  if (specHatch > 0.15) {
+  // Roughness decides how a surface answers the sun and sky: chalk spreads the light until nothing shows,
+  // polish gathers it into a small hot spot and mirrors the horizon at a shallow angle.
+  float gloss = 1.0 - gRough;
+  if (storyMode < 0.5 && gloss * (0.25 + specHatch) > 0.06) {
     vec3 H = safeNormalize(L + V);
-    float specStep = smoothstep(0.84, 0.88, max(dot(N, H), 0.0)) * shadow * specHatch;
-    color += uSunColor * specStep * 0.38;
+    float facing = max(dot(carvedN, H), 0.0);
+    float body = smoothstep(0.84, 0.88, max(dot(N, H), 0.0)) * step(0.15, specHatch) * specHatch;
+    float spot = exp2((facing - 1.0) * mix(16.0, 520.0, gloss * gloss)) * gloss * gloss * (0.30 + specHatch);
+    vec3 sunlit = uSunColor * shadow;
+    color += sunlit * (body * mix(0.14, 0.42, gloss) + min(spot * 1.6, 0.65));
+    gGlint = sunlit * (max(spot - 0.32, 0.0) * 1.1 * preFogMasks.x * preFogMasks.y);
+    float fresnel = pow(clamp(1.0 - max(dot(carvedN, V), 0.0), 0.0, 1.0), 4.0);
+    float mirror = gloss * (0.10 + 0.24 * specHatch + 0.75 * fresnel);
+    color = mix(color, skyMirror(reflect(-V, carvedN), gRough) * mix(vec3(1.0), albedo * 1.5, 0.45), clamp(mirror, 0.0, 0.6));
+  } else if (storyMode > 0.5 && specHatch > 0.15) {
+    vec3 H = safeNormalize(L + V);
+    color += uSunColor * (smoothstep(0.84, 0.88, max(dot(N, H), 0.0)) * shadow * specHatch * 0.38);
   }
 
   // Up to 24 dynamic point lights (crystals, explosions, buildings, street lamps, neon plazas)
@@ -318,7 +415,7 @@ vec3 computeComicLighting(
       float att = 1.0 - (d / rad);
       att = att * att;
       vec3 pDir = toLight * invD;
-      float pNdotL = clamp(dot(N, pDir) * 0.7 + 0.3, 0.12, 1.0);
+      float pNdotL = clamp(dot(carvedN, pDir) * 0.7 + 0.3, 0.12, 1.0);
       float celLight = smoothstep(0.15, 0.45, pNdotL) * 0.55 + 0.45;
       pointAccum += colInt.rgb * (colInt.w * att * celLight);
     }

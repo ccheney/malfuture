@@ -199,9 +199,25 @@ async function runInPage(origins, chosen, { load, blocks, passes, check, checkFr
         // Two builds may attach the same targets in another order.
         const at = [0, 1, 2].find((i) => gl.getFramebufferAttachmentParameter(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0 + i, gl.FRAMEBUFFER_ATTACHMENT_OBJECT_NAME) === texture);
         gl.readBuffer(gl.COLOR_ATTACHMENT0 + at);
-        const byte = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE) === gl.UNSIGNED_BYTE;
+        const type = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE);
+        if (type === gl.UNSIGNED_INT_2_10_10_10_REV) {
+          // Ten bits a channel in one word. Take it apart so that a difference is a count of steps.
+          const words = new Uint32Array(buffer.length / 4);
+          gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, type, words);
+          const image = new Uint16Array(buffer.length);
+          for (let j = 0; j < words.length; j++) {
+            const word = words[j];
+            image[j * 4] = word & 1023;
+            image[j * 4 + 1] = (word >>> 10) & 1023;
+            image[j * 4 + 2] = (word >>> 20) & 1023;
+            image[j * 4 + 3] = word >>> 30;
+          }
+          images.push(image);
+          continue;
+        }
+        const byte = type === gl.UNSIGNED_BYTE;
         const image = byte ? new Uint8Array(buffer.length) : new Float32Array(buffer.length);
-        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, byte ? gl.UNSIGNED_BYTE : gl.FLOAT, image);
+        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, byte ? type : gl.FLOAT, image);
         images.push(byte ? image : new Uint32Array(image.buffer));
       }
       gl.readBuffer(gl.COLOR_ATTACHMENT0);

@@ -193,10 +193,11 @@ async function runInPage(mapId, { stress, advance, battlefronts, profile, images
       const images = [];
       for (let i = 0; i < 3; i++) {
         gl.readBuffer(gl.COLOR_ATTACHMENT0 + i);
-        const byte = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE) === gl.UNSIGNED_BYTE;
-        const Image = byte ? Uint8Array : Float32Array;
-        const pixels = new Image(canvas.width * canvas.height * 4);
-        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, byte ? gl.UNSIGNED_BYTE : gl.FLOAT, pixels);
+        const type = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE);
+        const packed = type === gl.UNSIGNED_INT_2_10_10_10_REV;
+        const Image = packed ? Uint32Array : type === gl.UNSIGNED_BYTE ? Uint8Array : Float32Array;
+        const pixels = new Image(canvas.width * canvas.height * (packed ? 1 : 4));
+        gl.readPixels(0, 0, canvas.width, canvas.height, gl.RGBA, Image === Float32Array ? gl.FLOAT : type, pixels);
         images.push(new Uint8Array(pixels.buffer));
       }
       gl.readBuffer(gl.COLOR_ATTACHMENT0);

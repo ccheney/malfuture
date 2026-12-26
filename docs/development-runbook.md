@@ -11,7 +11,7 @@ This runbook covers local development, verification gates, architecture overview
 | `src/main.ts` | Application boot, game loop, settings, autosave, and `window.__MALFUTURE__` bridge |
 | `src/game/` | 20 Hz simulation facade (`simulation.ts`), `sim/` modules, map generator (`map/`), Cognitive AI (`ai/`), mode directors, input, replays, voice commander |
 | `src/i18n/` | Zero-dependency i18n engine, 8 launch locales (`en`, `zh-CN`, `ru`, `de`, `es`, `ko`, `ja`, `uk`), CLDR plurals, voice grammars, build-time HTML localizer |
-| `src/engine/` | WebGL2 MRT renderer facade (`renderer.ts`), `render/` pass modules, 32 GLSL ES 3.00 shaders (`shaders/`), camera, audio/vocoder, music, perf governor |
+| `src/engine/` | WebGL2 MRT renderer facade (`renderer.ts`), `render/` pass modules, 39 GLSL ES 3.00 shaders (`shaders/`), camera, audio/vocoder, music, perf governor |
 | `src/assets/` | Procedural 3D building, unit, and city prop geometry plus faction palettes |
 | `src/ui/` | Direct-DOM HUD, lobby setup, map browser, tech tree, minimap, dialogs, update notices, keybind store |
 | `src/net/` | WebRTC P2P transport, SNAP/snapshot sync, matchmaking client, browser WebCrypto PQC, Tauri bridge, WebMCP bridge |
@@ -60,7 +60,7 @@ Run `bun run sandbox` to start a loopback-only dev server and open the editor. W
 | `bun run typecheck` | Run `vp check --no-fmt --no-lint` across `src/`, `api/`, `tests/`, `middleware.ts`, and `vite.config.ts` |
 | `bun run lint` | Lint with `vp lint` (Oxlint) |
 | `bun run format` / `bun run format:check` | Format or verify formatting with `vp fmt` (Oxfmt) |
-| `bun run verify:shaders` | Compile and validate all 32 GLSL ES 3.00 shaders offline with `@moreplease/glslang` |
+| `bun run verify:shaders` | Compile and validate all 39 GLSL ES 3.00 shaders offline with `@moreplease/glslang` |
 | `bun run cpd` | Detect copy-paste duplication with `jscpd` (`ai` reporter, `.jscpd.json`) |
 | `bun run test` | Run all TypeScript Vite+ test suites in `tests/` (`vp test --reporter=agent`) |
 | `bun run build` / `bun run preview` | Build production web bundle into `dist/` (including `dist/_i18n/<locale>/`) and preview locally |

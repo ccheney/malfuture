@@ -134,7 +134,6 @@ export interface Wave2RendererHost {
   mapWorldSize?: number;
   hdrActive?: boolean;
   hdrColorSpace?: string;
-  hdrPeak?: number;
   ignoreFog?: boolean;
   inkColor?: Wave2RgbColor | null;
   _lightViewProj?: Float32Array;
@@ -3528,7 +3527,6 @@ export class Wave2Renderer extends SubRendererBase<
       if (u.uView) gl.uniformMatrix4fv(u.uView, false, camera?.view || this._identityMat);
       if (u.uCameraPos) gl.uniform3fv(u.uCameraPos, camera?.eye || this._fallbackCamera.eye);
       if (u.uTime) gl.uniform1f(u.uTime, time);
-      SubRender.bindHdrModeUniforms(gl, u, this.renderer);
     }
 
     gl.enable(gl.CULL_FACE);
@@ -3582,7 +3580,6 @@ export class Wave2Renderer extends SubRendererBase<
         if (u.uView) gl.uniformMatrix4fv(u.uView, false, view || this._identityMat);
         if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
         if (u.uTime) gl.uniform1f(u.uTime, time);
-        SubRender.bindHdrModeUniforms(gl, u, this.renderer);
         const mapWorldSize = this.renderer?.mapWorldSize || MAP_SIZE * TILE_SIZE;
         if (u.uMapWorldSize) gl.uniform1f(u.uMapWorldSize, mapWorldSize);
         if (u.uIgnoreFog) gl.uniform1f(u.uIgnoreFog, this.renderer?.fogTex && !this.renderer?.ignoreFog ? 0.0 : 1.0);

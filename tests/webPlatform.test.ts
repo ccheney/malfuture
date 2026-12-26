@@ -1358,7 +1358,7 @@ test('HtmlSignageAtlas falls back to Canvas2D, extracts disaster/prop-HP state; 
 
     assert.match(COMPOSITE_FS, /layout\s*\(\s*std140\s*\)\s*uniform\s+CommonLighting/);
     assert.match(COMPOSITE_FS, /#define\s+uHdrEnabled\b/);
-    assert.match(COMPOSITE_FS, /uniform\s+float\s+uHdrPeak/);
+    assert.match(COMPOSITE_FS, /uniform\s+vec2\s+uFilmStock/);
     assert.match(COMPOSITE_FS, /#define\s+uHdrP3\b/);
 
     // 3. ShaderRegistry deduplication + compileProgramsAsync (KHR_parallel_shader_compile + fallback)

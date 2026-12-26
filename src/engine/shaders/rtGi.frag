@@ -264,9 +264,5 @@ void main() {
   }
 
   vec3 totalRT = (indirectGI * mix(0.62, 1.12, uWeatherNight) + ssrAccum + cursorRT) * 0.5;
-  if (uHdrEnabled > 0.5) {
-    outColor = vec4(clamp(totalRT, vec3(0.0), vec3(2.6)), 1.0);
-  } else {
-    outColor = vec4(clamp(totalRT, 0.0, 1.0), 1.0);
-  }
+  outColor = vec4(capGlow(totalRT), 1.0);
 }

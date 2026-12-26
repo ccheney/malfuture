@@ -1342,8 +1342,6 @@ export const fxPassMethods = {
     gl.viewport(0, 0, this.gbuffer.width, this.gbuffer.height);
     gl.useProgram(prog);
     this._bindCommonLightingUniforms(prog, camera, time);
-    const u = prog._uniforms;
-    if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
 
     gl.drawBuffers?.([gl.NONE, gl.COLOR_ATTACHMENT1, gl.COLOR_ATTACHMENT2]);
     gl.enable(gl.DEPTH_TEST);

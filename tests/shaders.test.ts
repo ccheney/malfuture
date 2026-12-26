@@ -55,7 +55,7 @@ import { ARCHETYPE_THEMES, PRESET_MAP_THEMES } from '../src/game/map/mapThemes.j
 
 test('Every exported shader string starts with #version 300 es and has no unresolved @include', () => {
   const entries = Object.entries(shaderExports);
-  assert.equal(entries.length, 36, `Expected 36 shader exports, got ${entries.length}`);
+  assert.equal(entries.length, 40, `Expected 40 shader exports, got ${entries.length}`);
 
   for (const [name, source] of entries) {
     assert.equal(typeof source, 'string', `${name} must be a string`);
@@ -64,9 +64,9 @@ test('Every exported shader string starts with #version 300 es and has no unreso
   }
 });
 
-test('All 35 GLSL shader files compile and validate cleanly for WebGL2 in under 1000ms', async () => {
+test('All 39 GLSL shader files compile and validate cleanly for WebGL2 in under 1000ms', async () => {
   const result = await compileAllShaders();
-  assert.equal(result.count, 35, `Expected 35 shader files, found ${result.count}`);
+  assert.equal(result.count, 39, `Expected 39 shader files, found ${result.count}`);
   assert.equal(
     result.errors.length,
     0,
@@ -617,7 +617,7 @@ async function runPassAgainstShader(
     gl,
     programs: { composite: prog, rtGi: prog, rtBlur: { _uniforms: {} } },
     gbuffer: { rt0: 'rt0', rt1: 'rt1', rt2: 'rt2', width: 640, height: 360 },
-    bloom: { texB: 'bloomB' },
+    bloom: { levels: [{ tex: 'bloom' }] },
     rtgi: { texA: 'rtA', texB: 'rtB', fboA: 'fboA', fboB: 'fboB', width: 160, height: 90 },
     quad: { vao: 'quad' },
     width: 640,
@@ -735,18 +735,18 @@ test('Height-field RTGI (#113): 384x384 RG8 height encoding, dynamic building sy
   assert.deepEqual(rt.uniforms.get('uResolution'), [320, 180]);
 });
 
-test('#221: Bloom texelSize/unit Rákos passes, half-res GBuffer offset, HDR sub-1.0 math, SDR sRGB, light-view snap & panelInkTex periodicity', async () => {
+test('#221: Bloom chain, half-res GBuffer offset, HDR sub-1.0 math, SDR sRGB, light-view snap & panelInkTex periodicity', async () => {
   const { postProcessMethods } = await import('../src/engine/render/postProcess.js');
   const { configureHdrDrawingBuffer } = await import('../src/engine/gl.js');
   const { createProceduralTextures } = await import('../src/engine/proceduralTextures.js');
   const { Mat4 } = await import('../src/engine/math.js');
 
-  // 1. _drawBloomPass Pass 1 samples full-res gb.rt2 with gb texel size; Pass 2..4 use half-res bloom texel size and unit directions
-  const draws: Array<{ tex: unknown; texelSize: [number, number] | null; direction: [number, number] | null }> = [];
-  let curTexel: [number, number] | null = null;
-  let curDir: [number, number] | null = null;
-  let curTex: unknown = null;
-  const bloomU = { uTexelSize: 'uTexelSize', uDirection: 'uDirection', uTex: 'uTex' };
+  // 1. The bloom chain halves the glow step by step, then adds every size back into the next larger one
+  const draws: Array<{ tex: unknown; texelSize: number[] | null; into: unknown; fromPaint: number | null }> = [];
+  let texelSize: number[] | null = null;
+  let tex: unknown = null;
+  let into: unknown = null;
+  let fromPaint: number | null = null;
   const bloomGl = new Proxy(
     {},
     {
@@ -755,38 +755,46 @@ test('#221: Bloom texelSize/unit Rákos passes, half-res GBuffer offset, HDR sub
         if (prop === 'TEXTURE0') return 0;
         if (/^[A-Z0-9_]+$/.test(prop)) return prop;
         return (...a: unknown[]) => {
-          if (prop === 'bindTexture') curTex = a[1];
-          if (prop === 'uniform2f' && a[0] === 'uTexelSize') curTexel = [a[1] as number, a[2] as number];
-          if (prop === 'uniform2f' && a[0] === 'uDirection') curDir = [a[1] as number, a[2] as number];
-          if (prop === 'drawArrays') {
-            draws.push({ tex: curTex, texelSize: curTexel, direction: curDir });
-          }
+          if (prop === 'bindTexture') tex = a[1];
+          if (prop === 'bindFramebuffer') into = a[1];
+          if (prop === 'uniform2f') texelSize = a.slice(1) as number[];
+          if (prop === 'uniform1f' && a[0] === 'uFromPaint') fromPaint = a[1] as number;
+          if (prop === 'drawArrays') draws.push({ tex, texelSize, into, fromPaint });
         };
       },
     }
   );
+  const level = (n: number) => ({ fbo: `fbo${n}`, tex: `tex${n}`, width: 640 >> n, height: 360 >> n });
+  const bloomStats = { drawCalls: 0, triangles: 0 };
   postProcessMethods._drawBloomPass.call({
     gl: bloomGl,
-    programs: { bloomBlur: { _uniforms: bloomU } },
+    programs: {
+      bloomDown: { _uniforms: { uTexelSize: 'uTexelSize', uTex: 'uTex', uFromPaint: 'uFromPaint' } },
+      bloomUp: { _uniforms: { uTexelSize: 'uTexelSize', uTex: 'uTex', uSpread: 'uSpread' } },
+    },
     gbuffer: { width: 1280, height: 720, rt2: 'gbRt2' },
-    bloom: { width: 640, height: 360, fboA: 'fboA', fboB: 'fboB', texA: 'texA', texB: 'texB' },
+    bloom: { width: 640, height: 360, levels: [level(0), level(1), level(2)] },
     quad: { vao: 'quad' },
-    _stats: { drawCalls: 0, triangles: 0 },
+    _stats: bloomStats,
   } as unknown as ThisParameterType<typeof postProcessMethods._drawBloomPass>);
-  assert.equal(draws.length, 4);
-  assert.equal(draws[0].tex, 'gbRt2');
-  assert.ok(Math.abs(draws[0].texelSize![0] - 1 / 1280) < 1e-7 && Math.abs(draws[0].texelSize![1] - 1 / 720) < 1e-7);
-  assert.ok(Math.abs(draws[1].texelSize![0] - 1 / 640) < 1e-7 && Math.abs(draws[1].texelSize![1] - 1 / 360) < 1e-7);
   assert.deepEqual(
-    draws.map((d) => d.direction),
+    draws.map((d) => [d.tex, d.into]),
     [
-      [1, 0],
-      [0, 1],
-      [1, 0],
-      [0, 1],
-    ],
-    'Rákos bilinear bloom passes must keep unit directions (no 1.5 offset)'
+      ['gbRt2', 'fbo0'],
+      ['tex0', 'fbo1'],
+      ['tex1', 'fbo2'],
+      ['tex2', 'fbo1'],
+      ['tex1', 'fbo0'],
+    ]
   );
+  assert.deepEqual(draws[0].texelSize, [1 / 1280, 1 / 720]);
+  assert.deepEqual(draws[1].texelSize, [1 / 640, 1 / 360]);
+  assert.deepEqual(
+    draws.slice(0, 3).map((d) => d.fromPaint),
+    [1, 0, 0],
+    'only the first step reads paint, the rest already hold light'
+  );
+  assert.equal(bloomStats.drawCalls, 5);
 
   // 2. Half-res RT-GI/RT-Blur G-buffer center offset & shader safeguards
   assert.match(shaderExports.RT_GI_FS, /sampleGBufferNormalDepthId\(/);
@@ -794,10 +802,8 @@ test('#221: Bloom texelSize/unit Rákos passes, half-res GBuffer offset, HDR sub
   assert.match(shaderExports.RT_BLUR_FS, /sampleGBufferNormalDepthId\(/);
   assert.match(shaderExports.RT_BLUR_FS, /0\.5\s*\*\s*invSz/);
   assert.match(shaderExports.MESH_CEL_FS, /uvDepth\.z\s*<=\s*0\.001/);
-  assert.match(shaderExports.COMPOSITE_FS, /vec3 baseClamp = clamp\(sdrBase, 0\.0, 1\.0\);/);
-  assert.match(shaderExports.COMPOSITE_FS, /vec3 totalSrgb = baseClamp \+ rawEmit;/);
-  assert.match(shaderExports.COMPOSITE_FS, /srgbToLinear\(holdHue\(totalSrgb\)\)/);
-  assert.match(shaderExports.COMPOSITE_FS, /vec3 holdHue\(vec3 c\) \{[^}]*if \(peak <= 1\.0\) return c;/);
+  assert.match(shaderExports.COMPOSITE_FS, /vec3 paint = clamp\(vividPaint\(inked\), 0\.0, 1\.0\);/);
+  assert.match(shaderExports.COMPOSITE_FS, /lightOverPaint\(srgbToLinear\(paint\), light, uFilmStock\)/);
   assert.match(shaderExports.COMPOSITE_FS, /pow\(max\(\(x \+ 0\.055\) \/ 1\.055, vec3\(1e-5\)\), vec3\(2\.4\)\)/);
   assert.match(shaderExports.COMPOSITE_FS, /0\.2126,\s*0\.7152,\s*0\.0722/);
   assert.match(shaderExports.MESH_CEL_FS, /0\.2126,\s*0\.7152,\s*0\.0722/);
