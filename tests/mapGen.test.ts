@@ -1,3 +1,4 @@
+import { cityFrame } from '../src/game/sim/cityPresentation.js';
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE } from '../src/engine/math.js';
@@ -542,19 +543,25 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
     assertAllFinite([c.x, c.y, c.z, c.yaw, c.vx, c.vz, c.scale], 'civilians');
   }
 
-  const hoverSnap = sim.hoverTraffic.map((h) => [h.x, h.z]);
-  const groundSnap = sim.groundTraffic.map((g) => [g.x, g.z]);
-  const civSnap = sim.civilians.map((c) => [c.x, c.z]);
+  const original = sim.hoverTraffic[0].x;
+  const city = cityFrame(sim, sim);
+  assert.notEqual(city.hoverTraffic, sim.hoverTraffic);
+  const hoverSnap = city.hoverTraffic.map((h) => [h.x, h.z]);
+  const groundSnap = city.groundTraffic.map((g) => [g.x, g.z]);
+  const civSnap = city.civilians.map((c) => [c.x, c.z]);
 
-  for (let i = 0; i < 20; i++) sim.step(SIM_DT);
+  for (let i = 0; i < 20; i++) {
+    sim.step(SIM_DT);
+    cityFrame(sim, sim);
+  }
 
-  const hoverMoved = sim.hoverTraffic.filter(
+  const hoverMoved = city.hoverTraffic.filter(
     (h, i) => Math.hypot(h.x - hoverSnap[i][0], h.z - hoverSnap[i][1]) > 1.0
   ).length;
-  const groundMoved = sim.groundTraffic.filter(
+  const groundMoved = city.groundTraffic.filter(
     (g, i) => g.alive && Math.hypot(g.x - groundSnap[i][0], g.z - groundSnap[i][1]) > 0.25
   ).length;
-  const civMoved = sim.civilians.filter((c, i) => Math.hypot(c.x - civSnap[i][0], c.z - civSnap[i][1]) > 0.25).length;
+  const civMoved = city.civilians.filter((c, i) => Math.hypot(c.x - civSnap[i][0], c.z - civSnap[i][1]) > 0.25).length;
   assert.ok(hoverMoved >= 400, `Hover traffic must move (moved=${hoverMoved})`);
   assert.ok(groundMoved >= 150, `Ground traffic must move along roads (moved=${groundMoved})`);
   assert.ok(civMoved >= 150, `Civilians must stroll along sidewalks (moved=${civMoved})`);
@@ -563,7 +570,7 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
   let testCiv = null;
   let escDx = -1;
   let escDz = 0;
-  for (const c of sim.civilians) {
+  for (const c of city.civilians) {
     if (c.panicking) continue;
     for (const [dx, dz] of [
       [-1, 0],
@@ -605,7 +612,11 @@ test('Dynamic terrain craters, crater slowdown vs Gunships, material-specific bl
   assert.equal(testCiv!.panicking, true, 'Nearby explosion must trigger civilian panic');
   assert.ok(testCiv!.panicTimer > 3.0, 'Panicked civilian must have active panicTimer');
   const distBeforeSprint = Math.hypot(testCiv!.x - blastX, testCiv!.z - blastZ);
-  for (let i = 0; i < 25; i++) sim.step(SIM_DT);
+  for (let i = 0; i < 25; i++) {
+    sim.step(SIM_DT);
+    cityFrame(sim, sim);
+  }
+  assert.equal(sim.hoverTraffic[0].x, original);
   const distAfterSprint = Math.hypot(testCiv!.x - blastX, testCiv!.z - blastZ);
   assert.ok(
     distAfterSprint > distBeforeSprint + 1.2,

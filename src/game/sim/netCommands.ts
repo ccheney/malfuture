@@ -2697,7 +2697,6 @@ export const netCommandsMethods = {
     }
 
     this._updateCollapsingProps(stepDt);
-    this._updateAmbientCity(stepDt);
     this._updateVisualQueues(stepDt);
     this._updateAlertPings(stepDt);
     this._decayVisionReveals(stepDt);

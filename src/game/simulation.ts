@@ -511,7 +511,6 @@ export class Simulation {
       this._updateActiveSwarms(stepDt);
       this._updateRepairDrones(stepDt);
       this._updateUnitRepairDrones(stepDt);
-      this._updateAmbientCity(stepDt);
       this._ensureCrystalObstructGrid();
       updateCrystalSim(this as unknown as CrystalSimLike, stepDt);
       this.legends.update(stepDt);
