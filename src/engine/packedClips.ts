@@ -48,6 +48,14 @@ export class PackedClips {
   private readonly _recent = new Map<PackedClip, AudioBuffer>();
   private readonly _opening = new Map<PackedClip, Promise<AudioBuffer | null>>();
   private _bytes = 0;
+  private readonly _lifetime = new AbortController();
+
+  dispose(): void {
+    this._lifetime.abort();
+    this._recent.clear();
+    this._opening.clear();
+    this._bytes = 0;
+  }
 
   ready(clip: PackedClip): AudioBuffer | null {
     const buffer = this._recent.get(clip);
@@ -95,7 +103,7 @@ export class PackedClips {
       if (!headOnly) leaveHead();
     };
     void this.open(ctx, clip).then((buffer) => {
-      if (headOnly) return;
+      if (headOnly || this._lifetime.signal.aborted) return;
       const at = Math.max(ctx.currentTime, start) + 0.005;
       const position = (at - start) * rate;
       if (!buffer || position >= duration) {
@@ -120,6 +128,7 @@ export class PackedClips {
 
   /** The decoded clip, or null when it cannot be had in time. Asking twice decodes once. */
   open(ctx: BaseAudioContext, clip: PackedClip): Promise<AudioBuffer | null> {
+    if (this._lifetime.signal.aborted) return Promise.resolve(null);
     const ready = this.ready(clip);
     if (ready) return Promise.resolve(ready);
     const opening = this._opening.get(clip);
@@ -131,18 +140,23 @@ export class PackedClips {
 
   private async _decode(ctx: BaseAudioContext, clip: PackedClip): Promise<AudioBuffer | null> {
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let cancel: () => void;
     const tooLate = new Promise<null>((resolve) => {
-      timer = setTimeout(resolve, DECODE_LIMIT_MS, null);
+      cancel = () => resolve(null);
+      this._lifetime.signal.addEventListener('abort', cancel, { once: true });
+      timer = setTimeout(cancel, DECODE_LIMIT_MS);
     });
     try {
       // Decoding takes the bytes away from their owner, so it gets a copy.
       const buffer = await Promise.race([ctx.decodeAudioData(clip.bytes.slice(0)), tooLate]);
+      if (this._lifetime.signal.aborted) return null;
       if (buffer) this._keep(clip, buffer);
       return buffer;
     } catch {
       return null;
     } finally {
       clearTimeout(timer);
+      this._lifetime.signal.removeEventListener('abort', cancel!);
     }
   }
 

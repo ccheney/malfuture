@@ -3725,7 +3725,6 @@ test('Issue #222: Web Audio nodes disconnect onended without leaks and track tru
     const ai = audioInternals(audio);
     audio.unlock();
     assert.ok(ai.ctx);
-    const baseline = activeConnections;
     const buf = ai.ctx.createBuffer(1, 256, 48000) as unknown as AudioBuffer;
     ai.samples.set('explosion_small', [buf]);
     ai._noiseBuffer = buf;
@@ -3739,6 +3738,10 @@ test('Issue #222: Web Audio nodes disconnect onended without leaks and track tru
       }
     };
 
+    // The comms chirp oscillators are shared for the lifetime of this context.
+    ai._playVoiceChirp('ironbloom');
+    flushEnded();
+    const baseline = activeConnections;
     for (let i = 0; i < 40; i++) {
       ai._playSample('explosion_small', { gain: 0.4, pan: 0.25 });
       audio.playStaticBurst(0.05, 0.2);
@@ -4319,4 +4322,144 @@ test('a motor stays alive across a fresh position and fades on the audio clock i
     assert.equal(voices(), 0);
     assert.equal(audio.getAudioTelemetry().spatial?.objects, 0);
   });
+});
+
+test('#475: twenty announcements after warming five faction buses create no more DSP or carrier nodes', async () => {
+  const h = setupVoiceTestAudio({ clipSec: 0.12 });
+  try {
+    const factions = ['ironbloom', 'rustborn', 'chitin', 'aurelia', 'glassbone'];
+    const play = async (faction: string) => {
+      h.audio.clearAnnouncements({ stopActive: true, fadeOutSec: 0, resetCooldowns: true });
+      h.ai._voiceBuffers.set(
+        h.audio.getLocale() + '/' + faction + '/ion_storm',
+        h.setClip('ion_storm', 0.12) as unknown as AudioBuffer
+      );
+      assert.ok(h.audio.playAnnouncement('ion_storm', faction));
+      await h.tick(0.38);
+    };
+    for (const faction of factions) await play(faction);
+    assert.equal(h.starts.length, 5);
+    const shapers = vi.spyOn(h.ctx, 'createWaveShaper');
+    const delays = vi.spyOn(h.ctx, 'createDelay');
+    const carriers = vi.spyOn(h.ctx, 'createOscillator');
+    for (let i = 0; i < 20; i++) await play(factions[i % 5]);
+    assert.equal(h.starts.length, 25);
+    for (const spy of [shapers, delays, carriers]) assert.equal(spy.mock.calls.length, 0);
+    const close = vi.fn(async () => {});
+    Object.assign(h.ctx, { close });
+    assert.ok(h.audio.playAnnouncement('defeat_signoff', 'ironbloom'));
+    await h.tick(0.01);
+    h.audio.clearAnnouncements({ fadeOutSec: 0.4 });
+    h.audio.dispose();
+    h.audio.dispose();
+    assert.equal(h.ai._voiceBuffers.size + h.ai._voiceVariants.size + h.ai.samples.size, 0);
+    assert.equal(close.mock.calls.length, 1);
+    assert.equal(h.audio.unlock(), false);
+    assert.equal(h.audio.playAnnouncement('ion_storm'), false);
+    await h.tick(0.01);
+    assert.equal(vi.getTimerCount(), 0);
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('#475: telemetry prunes an expired procedural fallback in a quiet scene', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    h.audio.playClick();
+    assert.equal(h.audio.getTelemetry().activeVoices, 1);
+    await h.tick(0.5);
+    assert.equal(h.audio.getTelemetry().activeVoices, 0);
+    assert.equal(h.ai._synthExpiries.size, 0);
+    h.audio.dispose();
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('#475: locale and faction switches evict both takes together and retain a recently played cue', async () => {
+  const h = setupVoiceTestAudio();
+  try {
+    await h.tick(0.1);
+    h.ai._voiceBuffers.clear();
+    h.ai._voiceVariants.clear();
+    vi.spyOn(h.ai, '_fetchDecodeVoice').mockResolvedValue(h.ctx.createBuffer(1, 256, 48000) as unknown as AudioBuffer);
+    for (const locale of ['en', 'ja'] as const) {
+      for (const cue of VOICE_CUES) await h.ai._loadVoiceBuffer('aurelia', cue, locale);
+    }
+    const key = (i: number) => 'en/aurelia/' + VOICE_CUES[i];
+    await h.ai._loadVoiceBuffer('aurelia', VOICE_CUES[0], 'en');
+    await h.ai._loadVoiceBuffer('aurelia', VOICE_CUES[0], 'ko');
+    for (const cache of [h.ai._voiceBuffers, h.ai._voiceVariants]) {
+      assert.equal(cache.size, 2 * VOICE_CUES.length);
+      assert.ok(cache.has(key(0)));
+      assert.equal(cache.has(key(1)), false);
+    }
+    h.audio.dispose();
+  } finally {
+    h.cleanup();
+  }
+});
+
+test('#475: music disposal stops both decks and timers without closing the shared audio context', () => {
+  vi.useFakeTimers();
+  try {
+    withUnlockedMusicBus(({ music, audio }) => {
+      const close = vi.fn(async () => {});
+      Object.assign(audio.ctx!, { close });
+      const decks = musicInternals(music)._decks;
+      const disconnected = decks.map((deck) => vi.spyOn(deck._gainNode, 'disconnect'));
+      music.setVoiceDucking(true, { holdMs: 500 });
+      music.dispose();
+      music.dispose();
+      assert.equal(close.mock.calls.length, 0);
+      assert.ok(decks.every((deck) => deck.paused));
+      assert.ok(disconnected.every((spy) => spy.mock.calls.length === 1));
+      assert.equal(musicInternals(music)._webAudioConnected, false);
+      music.unlock();
+      assert.equal(music.unlocked, false);
+      audio.dispose();
+      assert.equal(close.mock.calls.length, 1);
+    });
+  } finally {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  }
+});
+
+test('#475: global reverb shares open space with world sounds, reduced acoustics disconnects city reflections', () => {
+  const Base = createMockAudioContextClass();
+  let live = 0;
+  class MeteredContext extends Base {
+    override createConvolver() {
+      const node = super.createConvolver();
+      const connected = new Set<unknown>();
+      node.connect = (dest: unknown) => {
+        if (!connected.size) live++;
+        connected.add(dest);
+        return node;
+      };
+      node.disconnect = () => {
+        if (connected.size) live--;
+        connected.clear();
+      };
+      return node;
+    }
+  }
+  const restore = installMockAudioGlobals(MeteredContext);
+  try {
+    const audio = new AudioEngine();
+    audio.unlock();
+    assert.equal(live, 1);
+    audio.setListener(8, 8);
+    audio.playExplosion(false, 10, 10);
+    assert.equal(live, 2);
+    audioInternals(audio).ctx!.playbackStats = { fallbackFramesEvents: 1 };
+    audio.pollPlaybackStats(true);
+    assert.equal(live, 1);
+    audio.dispose();
+    assert.equal(live, 0);
+  } finally {
+    restore();
+  }
 });
