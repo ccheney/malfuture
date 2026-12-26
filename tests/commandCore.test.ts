@@ -209,7 +209,7 @@ test('only the owner may decommission beside a completed socket, with no loss cr
 });
 
 test('reserved and installed Cores survive saves and binary guest snapshots', () => {
-  const { sim, bank, order } = factory();
+  const { sim, bank, order } = factory(true, 1);
   const core = bank(0);
   assert.ok(order());
   const restore = () => {
@@ -220,9 +220,9 @@ test('reserved and installed Cores survive saves and binary guest snapshots', ()
   const client = new Simulation({ ...options, localTeam: 1, isNetClient: true });
   const { sync } = connectGuestSimulation(sim, client);
   for (const clone of [restore(), client]) {
-    assert.equal(clone.teams[0].queues.vehicle[0].commandCoreId, core.id, clone === client ? 'guest' : 'save');
-    assert.equal(clone.getPopUsage(0).queued, 0);
-    assert.equal(commandCoreOffer(clone, 0).coreId, null);
+    assert.equal(clone.teams[1].queues.vehicle[0].commandCoreId, core.id, clone === client ? 'guest' : 'save');
+    assert.equal(clone.getPopUsage(1).queued, 0);
+    assert.equal(commandCoreOffer(clone, 1).coreId, null);
   }
   const unit = deploy(sim);
   sim.step();
@@ -233,7 +233,7 @@ test('reserved and installed Cores survive saves and binary guest snapshots', ()
     assert.equal(copy.popCost, 0);
     assert.equal(copy.relicSpeedMult, 1);
     assert.ok(Math.abs(copy.speed - unit.speed) < 0.01);
-    assert.equal(relicsOf(clone).getTeamCoreCount(0), 0);
+    assert.equal(relicsOf(clone).getTeamCoreCount(1), 0);
   }
 });
 
