@@ -16,6 +16,8 @@ use url::Url;
 
 mod graphics;
 mod pqc;
+#[cfg(target_os = "macos")]
+mod small_update;
 
 const DEFAULT_API_BASE: &str = "https://malfuture.com";
 const ALLOWED_API_PATHS: &[&str] = &["/api/matchmake", "/api/signal", "/api/replays"];
@@ -355,6 +357,39 @@ async fn check_for_update(
     }
 }
 
+/// Progress callbacks for one download, counted from zero.
+fn report_progress(window: &WebviewWindow) -> (impl FnMut(usize, Option<u64>), impl FnOnce()) {
+    let downloaded = Arc::new(AtomicU64::new(0));
+    let downloaded_for_chunk = Arc::clone(&downloaded);
+    let win_for_chunk = window.clone();
+    let win_for_done = window.clone();
+    (
+        move |chunk_length: usize, content_length: Option<u64>| {
+            let next = downloaded_for_chunk.fetch_add(chunk_length as u64, Ordering::Relaxed)
+                + chunk_length as u64;
+            let _ = win_for_chunk.emit(
+                UPDATE_PROGRESS_EVENT,
+                UpdateProgressPayload {
+                    phase: "downloading",
+                    downloaded: next,
+                    total: content_length,
+                },
+            );
+        },
+        move || {
+            let total = downloaded.load(Ordering::Relaxed);
+            let _ = win_for_done.emit(
+                UPDATE_PROGRESS_EVENT,
+                UpdateProgressPayload {
+                    phase: "installing",
+                    downloaded: total,
+                    total: Some(total),
+                },
+            );
+        },
+    )
+}
+
 #[tauri::command]
 async fn install_update(
     app: AppHandle,
@@ -382,38 +417,22 @@ async fn install_update(
         }
     };
 
-    let downloaded = Arc::new(AtomicU64::new(0));
-    let downloaded_for_chunk = Arc::clone(&downloaded);
-    let win_for_chunk = window.clone();
-    let win_for_done = window.clone();
+    #[cfg(target_os = "macos")]
+    {
+        let (on_chunk, on_finish) = report_progress(&window);
+        match small_update::install(&app, &update, on_chunk, on_finish).await {
+            Ok(()) => app.restart(),
+            Err(small_update::Failure::Stop(err)) => {
+                return Err(format!("Update install failed: {err}"))
+            }
+            Err(small_update::Failure::UseFullPackage(err)) => {
+                eprintln!("Small update not used, downloading the full package: {err}")
+            }
+        }
+    }
 
-    let result = update
-        .download_and_install(
-            move |chunk_length, content_length| {
-                let next = downloaded_for_chunk.fetch_add(chunk_length as u64, Ordering::Relaxed)
-                    + chunk_length as u64;
-                let _ = win_for_chunk.emit(
-                    UPDATE_PROGRESS_EVENT,
-                    UpdateProgressPayload {
-                        phase: "downloading",
-                        downloaded: next,
-                        total: content_length,
-                    },
-                );
-            },
-            move || {
-                let total = downloaded.load(Ordering::Relaxed);
-                let _ = win_for_done.emit(
-                    UPDATE_PROGRESS_EVENT,
-                    UpdateProgressPayload {
-                        phase: "installing",
-                        downloaded: total,
-                        total: Some(total),
-                    },
-                );
-            },
-        )
-        .await;
+    let (on_chunk, on_finish) = report_progress(&window);
+    let result = update.download_and_install(on_chunk, on_finish).await;
 
     if let Err(err) = result {
         return Err(format!("Update install failed: {err}"));

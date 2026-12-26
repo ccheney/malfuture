@@ -181,6 +181,26 @@ jobs:
             spctl --assess --type open --context context:primary-signature --verbose=4 "$DMG_PATH"
           fi
 
+      # Optional. When this fails, players download the full package as before.
+      - name: Make the small update from the previous release
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        timeout-minutes: 10
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          previous="$RUNNER_TEMP/previous-release"
+          mkdir -p "$previous"
+          trap 'rm -rf "$previous"' EXIT
+          name="MALFUTURE-$PLATFORM_KEY"
+          gh release download --repo "$GITHUB_REPOSITORY" --pattern "$name.app.tar.gz" --dir "$previous"
+          node tools/release/small-update.mjs "$previous/$name.app.tar.gz" \
+            "staged-release/$PLATFORM_KEY/$name.app.tar.gz" "staged-release/$PLATFORM_KEY/$name.small-update"
+
       - name: Cleanup Apple signing material
         if: always() && runner.os == 'macOS'
         run: |
