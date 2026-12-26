@@ -1,3 +1,4 @@
+import { activeCity } from './cityPresentation.js';
 /**
  * Ambient urban traffic (hover & ground lanes) and pedestrian civilian simulation.
  */
@@ -674,6 +675,8 @@ export const cityAmbientMethods = {
   },
 
   _alertCivilians(this: Simulation, wx: number, wz: number, radius = 18): void {
+    const city = activeCity(this);
+    if (city) return city._alertCivilians(wx, wz, radius);
     if (!Number.isFinite(wx) || !Number.isFinite(wz) || this.civilians.length === 0) return;
     const r2 = radius * radius;
     for (let i = 0; i < this.civilians.length; i++) {
@@ -704,6 +707,8 @@ export const cityAmbientMethods = {
     dmg: number,
     team?: number
   ): void {
+    const city = activeCity(this);
+    if (city) return city._damageGroundTrafficInRadius(wx, wz, radius, dmg, team);
     if (dmg < 15 || this.groundTraffic.length === 0) return;
     const hitR = radius + 0.9;
     const hitR2 = hitR * hitR;

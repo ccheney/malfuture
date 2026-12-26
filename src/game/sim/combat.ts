@@ -569,7 +569,8 @@ export const combatMethods = {
     const cx = clamp(Math.floor(x * invCell), 0, dim - 1);
     const cz = clamp(Math.floor(z * invCell), 0, dim - 1);
     const size = this._unitGridCellSize;
-    const reach = rA + neighborReach + 0.35 + extraPad + 1e-6;
+    const lookAhead = isFlying ? 0 : 3.5;
+    const reach = rA + neighborReach + 0.35 + extraPad + 1e-6 + lookAhead;
     const first = cx > 0 && x - cx * size <= reach ? cx - 1 : cx;
     const last = cx < dim - 1 && (cx + 1) * size - x <= reach ? cx + 1 : cx;
     const startRow = cz > 0 && z - cz * size <= reach ? cz - 1 : cz;
@@ -582,9 +583,31 @@ export const combatMethods = {
           if (other === unit || other.hp <= 0) continue;
           const dx = x - other.x;
           const minDist = rA + (other.radius || 0.5) + 0.35 + extraPad;
-          if (Math.abs(dx) >= minDist) continue;
+          if (Math.abs(dx) >= minDist + lookAhead) continue;
           const dz = z - other.z;
-          accumulateSeparationPush(acc, unit.id, dx, dz, dx * dx + dz * dz, minDist, strength);
+          const distSq = dx * dx + dz * dz;
+          if (distSq < minDist * minDist) {
+            accumulateSeparationPush(acc, unit.id, dx, dz, distSq, minDist, strength);
+            continue;
+          }
+          // Project the closest approach over the next half-second. Both
+          // movers slide to their right. An idle ally yields a larger share.
+          if (isFlying || unit.team !== other.team || Math.abs(dz) >= minDist + lookAhead) continue;
+          const vx = (unit.vx || 0) - (other.vx || 0),
+            vz = (unit.vz || 0) - (other.vz || 0);
+          const closing = -(dx * vx + dz * vz);
+          const speedSq = vx * vx + vz * vz;
+          if (closing <= 0 || speedSq < 0.04) continue;
+          const t = Math.min(0.5, closing / speedSq);
+          const px = dx + t * vx,
+            pz = dz + t * vz;
+          const overlap = minDist * minDist - px * px - pz * pz;
+          if (overlap <= 0) continue;
+          const side = px * vz - pz * vx;
+          const share = unit.state === 'IDLE' ? 1.3 : other.state === 'IDLE' ? 0.35 : 0.72;
+          const slide = ((side < -0.01 ? -1 : 1) * share * overlap) / (minDist * minDist * Math.sqrt(speedSq));
+          acc.sx += vz * slide;
+          acc.sz -= vx * slide;
         }
       }
     }
@@ -936,7 +959,7 @@ export const combatMethods = {
       }
 
       if (getBuildingEdgeDist(u.x, u.z, target) > SAPPER_REACH) {
-        if (u.path.length === 0 || this.tick % 15 === 0) {
+        if (u.path.length === 0 || (this.tick + u.id) % 15 === 0) {
           u.path = this._computePathForUnit(u, target.x, target.z);
         }
         this._followPath(u, dt);
@@ -1112,7 +1135,7 @@ export const combatMethods = {
           u.turretYaw = lerpAngle(u.turretYaw, targetYaw, clamp(u.turnRate * 2.0 * dt, 0, 1));
           return;
         }
-        if (u.path.length === 0 || this.tick % 10 === 0) {
+        if (u.path.length === 0 || (this.tick + u.id) % 10 === 0) {
           u.path = this._computePathForUnit(u, prop.x, prop.z);
         }
         this._followPath(u, dt);
@@ -1255,7 +1278,7 @@ export const combatMethods = {
           const desiredDist = minWeaponRange + 2.5;
           const alliance = this._getAlliance(u.team);
           const moveCode = u.flying ? 2 : u.maglev || u.movementClass === 'hover' || u.canCrossWater ? 1 : 0;
-          if (u.path.length === 0 || this.tick % 10 === 0) {
+          if (u.path.length === 0 || (this.tick + u.id) % 10 === 0) {
             const angles = [0, 0.7, -0.7, 1.35, -1.35];
             let retreatPath: Array<{ x: number; z: number }> = [];
             for (let ai = 0; ai < angles.length; ai++) {
@@ -1267,7 +1290,7 @@ export const combatMethods = {
               const rz = clamp(target.z + dirZ * desiredDist, 2.0, WORLD_SIZE - 2.0);
               if (u.flying || this.pathfinder.isWorldWalkableFast(rx, rz, alliance, moveCode, u.team)) {
                 retreatPath = this._computePathForUnit(u, rx, rz);
-                if (retreatPath.length > 0) break;
+                break;
               }
             }
             u.path = retreatPath;
@@ -1308,7 +1331,7 @@ export const combatMethods = {
         // the one best line every half second makes it arrive weaker.
         const marching = army && dist > MARCH_DIST && u.path.length > 0;
         const settled = marching && (u.stuckTimer || 0) < 0.5;
-        if (u.path.length === 0 || (settled ? (this.tick + u.id) % MARCH_TICKS === 0 : this.tick % 10 === 0)) {
+        if (u.path.length === 0 || (settled ? (this.tick + u.id) % MARCH_TICKS === 0 : (this.tick + u.id) % 10 === 0)) {
           u.path = this._computePathForUnit(u, target.x, target.z, army && !marching);
         }
         this._followPath(u, dt);
@@ -1392,6 +1415,7 @@ export const combatMethods = {
       return false;
     }
     if (!u.path || u.path.length === 0) {
+      if (this.pathRequests?.pending.has(u.id)) return false;
       u.vx = 0;
       u.vz = 0;
       u.roll *= Math.exp(-dt * 8);
@@ -1539,7 +1563,7 @@ export const combatMethods = {
         const edz = ew.z - u.z;
         const ed = Math.hypot(edx, edz);
         const escStep = Math.max(stepDist, 2.5 * dt);
-        if (ed <= escStep || (u.stuckTimer || 0) >= 0.5) {
+        if (ed <= escStep) {
           u.x = ew.x;
           u.z = ew.z;
         } else {

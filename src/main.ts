@@ -1,3 +1,4 @@
+import { cityFrame } from './game/sim/cityPresentation.js';
 import { loadAgentFor, agentOrdersAllowed } from './net/agentPolicy.js';
 import { offerSoloDefeat, SoloDefeatDialog } from './ui/soloDefeat.js';
 /**
@@ -9371,7 +9372,7 @@ async function main(): Promise<void> {
         // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
         if (!dialogs?.lobbyStage?.covering) {
           renderer?.render(
-            pentad?.scenery ?? (renderSim as unknown as RenderSimulationLike),
+            pentad?.scenery ?? (cityFrame(sim, renderSim) as unknown as RenderSimulationLike),
             camera as unknown as RenderCameraLike,
             renderUiStateObj as unknown as RenderUiStateLike,
             timeSec,

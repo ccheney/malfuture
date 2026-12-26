@@ -600,10 +600,9 @@ const GRID_WRITES: Record<string, string[]> = {
   'src/game/sim/propsAndCraters.ts': ['this.map.heights[idx] = (h00 + h10 + h01 + h11) * 0.25;'],
   // restoreState calls updatePropObstacles and updateBuildingObstacles, and announces at its end
   'src/game/sim/serialization.ts': ['this.pathfinder.buildingGrid.fill(0);'],
-  // the constructor, and _rebuildDiplomacyMatrices, which announces at its end
+  // Construction and _rebuildDiplomacyMatrices, which announces at its end
+  'src/game/sim/setup.ts': ['this._allyMatrix = new Uint8Array(64);', 'this.pathfinder.allyMatrix = this._allyMatrix;'],
   'src/game/simulation.ts': [
-    'this._allyMatrix = new Uint8Array(64);',
-    'this.pathfinder.allyMatrix = this._allyMatrix;',
     'this._allyMatrix.fill(0);',
     'this._allyMatrix[idx] = 1;',
     "this._allyMatrix[idx] = diplo.stance === 'ally' ? 1 : 0;",

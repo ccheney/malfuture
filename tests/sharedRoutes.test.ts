@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
+import { beginNavigationTick } from '../src/game/sim/pathRequests.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE } from '../src/engine/math.js';
 import { MAP_CATALOG, SIM_DT } from '../src/game/config.js';
 import { BIOME } from '../src/game/mapGen.js';
@@ -201,11 +202,22 @@ test('one click sends a whole army without a search per unit', () => {
   const goals = new Set<number>();
   mover['field'] = (goal: number) => (rounds++, goals.add(goal), aim(goal));
   sim.issueMove(ids, target.x, target.z);
-  assert.ok(sim.unitById.get(ids[0])!.path.length > 1);
+  const drain = () => {
+    // Exercise only the scheduled searches. Advancing combat here would
+    // include unrelated worker routes in the search counter.
+    for (let n = 0; sim.pathRequests.pending.size && n < 10; n++) {
+      sim.tick++;
+      beginNavigationTick(sim);
+    }
+    assert.equal(sim.pathRequests.pending.size, 0);
+    assert.ok(ids.every((id) => sim.unitById.get(id)!.path.length > 1));
+  };
+  drain();
   assert.ok(rounds >= 90, `${rounds}`);
   assert.ok(goals.size <= 24, `${goals.size} searches for a move`);
   goals.clear();
   sim.issueAttack(ids, target.id);
+  drain();
   assert.ok(goals.size > 0 && goals.size <= 8, `${goals.size} searches for an attack`);
   assert.equal(pf._stamp, own, 'nobody searches alone');
 });

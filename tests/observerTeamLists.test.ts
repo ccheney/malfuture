@@ -118,7 +118,7 @@ test('drone trails for a team view filter the units once per pass, and a hidden 
   assert.ok(!glows.includes(carriers[4].x));
 });
 
-test('a team view never keeps a list: every read shows the match as it is now', () => {
+test('a team view invalidates cached membership on a same-tick change', () => {
   const sim = match();
   const pov = createPovSimView(sim, VIEWER);
   const { view } = pov;
@@ -193,13 +193,16 @@ test('a jump in a replay and a new match show their own units at once', () => {
   assert.ok(nextView.units.length > 0 && nextView.units.every((u) => next.units.includes(u)));
 });
 
-test('a reader may sort, empty or keep the list it was given', () => {
+test('a frame reuses read-only rosters and consumers can sort their own copy', () => {
   const sim = match();
   const { view } = createPovSimView(sim, VIEWER);
   const raw = sim.units.slice();
   const kept = view.units;
-  view.units.reverse();
-  view.units.length = 0;
+  assert.equal(kept, view.units);
+  assert.equal(view.buildings, view.buildings);
+  assert.throws(() => view.units.reverse(), TypeError);
+  const sorted = view.units.slice().reverse();
+  sorted.length = 0;
   assert.deepEqual(kept, raw, 'nothing is cloaked here, so the team sees every unit');
   assert.deepEqual(view.units, raw);
   assert.deepEqual(sim.units, raw);
