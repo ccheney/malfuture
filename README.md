@@ -14,7 +14,7 @@ Five armies, one match, no cuts. [See what happens when](docs/trailers/README.md
 
 ## Cinematic Trailer — Nobody Looked Up
 
-https://github.com/user-attachments/assets/adc4679e-b9b0-4c60-8334-6e2cca9521aa
+https://github.com/user-attachments/assets/9247c16a-d78d-4987-8510-90bed3ee07b6
 
 ## Download the Desktop App
 
