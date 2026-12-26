@@ -74,17 +74,26 @@ export function checkEveryRoute(sim: Simulation, Finder = Pathfinder, sample = 1
           asked.clear();
           stats.edits++;
         }
-        const again = options?.landmarks ? { ...options, landmarks: options.landmarks.slice() } : options;
+        // Work counters are outputs. Give the reference search a private
+        // copy so it cannot accidentally correct a stale live path budget.
+        const again = options && {
+          ...options,
+          landmarks: options.landmarks?.slice(),
+          work: options.work && { ...options.work },
+        };
         const route = cached.call(pf, x0, z0, x1, z1, options);
         const a = pf.map.worldToTile(x0, z0);
         const b = pf.map.worldToTile(x1, z1);
-        const key = JSON.stringify([a, b, options]);
+        // Repeated start/goal requests can have different node allowances
+        // within a tick. Verify each one against its own exact allowance.
+        const key = JSON.stringify([a, b, options && { ...options, work: undefined }]);
         const repeat = asked.has(key);
         // A shared route also reads distances that earlier orders worked out.
         if (repeat || options?.shared || stats.searches % sample === 0) {
           const expected = fresh.findPathWorld(x0, z0, x1, z1, again);
           assert.deepEqual(route, expected, `tick ${sim.tick}: ${x0},${z0} to ${x1},${z1} ${JSON.stringify(options)}`);
           assert.deepEqual(options?.landmarks, again?.landmarks);
+          assert.deepEqual(options?.work, again?.work);
         }
         stats.searches++;
         if (repeat) stats.repeats++;
