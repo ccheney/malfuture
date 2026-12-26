@@ -806,7 +806,7 @@ export const buildingsAndPowersMethods = {
 
       const cd = this.getPowerFullCooldown(team, 'emp_shockwave');
       ts.powerCooldowns.emp_shockwave = cd;
-      const radius = def.radius || 10.5;
+      const radius = (def.radiusTiles ?? 5.25) * TILE_SIZE;
       const baseDmg = def.damage || 85;
       const empDur = def.empDuration || 5.0;
       const gy = this.map.getHeightAtWorld(gx, gz);
@@ -917,7 +917,7 @@ export const buildingsAndPowersMethods = {
     launcher: SimBuildingState | null = null
   ): boolean {
     const def = POWERS.catalyst_strike;
-    const radius = def?.radius ?? 7.5;
+    const radius = (def?.radiusTiles ?? 3.75) * TILE_SIZE;
     const baseDmg = def?.damage ?? 800;
     const gy = this.map.getHeightAtWorld(gx, gz);
     const attacker = launcher ?? { team, kind: 'building', type: 'superweapon', kills: 0 };
@@ -1686,7 +1686,7 @@ export const buildingsAndPowersMethods = {
           b.constructing = false;
           if (hasDeployRatio) {
             b.hp = Math.max(25, Math.round(b.maxHp * clamp(deployRatio, 0.1, 1.0)));
-            delete b._deployHpRatio;
+            b._deployHpRatio = undefined;
           }
           const def = BUILDINGS[b.type];
           if (b.type === 'sleeper') {

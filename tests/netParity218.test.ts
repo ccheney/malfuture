@@ -612,7 +612,7 @@ test('#218 Item 4: serializeState/restoreState preserves relic carrier order, cr
   tank.empTimer = 2.5;
   tank.guardAnchor = { x: yard.x + 8, z: yard.z + 2 };
   tank.attackPropId = 555;
-  tank.xp = 120;
+  tank.vetXp = 120;
   tank.firingRevealTimer = 1.4;
   tank.cryoChillTimer = 3.2;
   tank.exposedTimer = 4.1;
@@ -685,7 +685,7 @@ test('#218 Item 4: serializeState/restoreState preserves relic carrier order, cr
   assert.equal(restoredTank.empTimer, 2.5);
   assert.deepEqual(restoredTank.guardAnchor, { x: yard.x + 8, z: yard.z + 2 });
   assert.equal(restoredTank.attackPropId, 555);
-  assert.equal(restoredTank.xp, 120);
+  assert.equal(restoredTank.vetXp, 120);
   assert.equal(restoredTank.firingRevealTimer, 1.4);
   assert.equal(restoredTank.cryoChillTimer, 3.2);
   assert.equal(restoredTank.exposedTimer, 4.1);

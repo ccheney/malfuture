@@ -261,7 +261,10 @@ export interface InfluenceSource {
   buildingId: number;
 }
 
-export interface StrategyTeamLike extends Omit<TeamState, 'alloyStorageCap' | 'storageCap' | 'alloy' | 'credits'> {
+export interface StrategyTeamLike extends Omit<
+  TeamState,
+  'alloyStorageCap' | 'storageCap' | 'alloy' | 'credits' | 'allianceTeam' | 'defeated' | 'lowPower'
+> {
   credits: number;
   alloy?: number;
   alloyStorageCap?: number;
@@ -270,10 +273,12 @@ export interface StrategyTeamLike extends Omit<TeamState, 'alloyStorageCap' | 's
   defeated?: boolean;
   lowPower?: boolean;
   faction: string;
-  [key: string]: unknown;
 }
 
-export interface StrategyBuildingLike extends Omit<BuildingState, 'tx' | 'tz' | 'w' | 'h' | 'buildProgress'> {
+export interface StrategyBuildingLike extends Omit<
+  BuildingState,
+  'tx' | 'tz' | 'w' | 'h' | 'buildProgress' | 'y' | 'poweredOff' | 'empTimer'
+> {
   id: number;
   type: string;
   team: number;
@@ -298,7 +303,6 @@ export interface StrategyBuildingLike extends Omit<BuildingState, 'tx' | 'tz' | 
   sabotageTimer?: number;
   wonderStage?: number;
   furnaceStacks?: number;
-  [key: string]: unknown;
 }
 
 export interface StrategyUnitLike extends Omit<
@@ -323,7 +327,6 @@ export interface StrategyUnitLike extends Omit<
   harpoonedById?: number | null;
   _deadHandled?: boolean;
   isLeviathan?: boolean;
-  [key: string]: unknown;
 }
 
 export interface StrategyWreckLike {
@@ -1428,7 +1431,6 @@ export class StrategySystem {
 
       b.shieldHp = dome.shieldHp;
       b.maxShieldHp = dome.maxShieldHp;
-      b.shieldMaxHp = dome.maxShieldHp;
     }
 
     for (const id of this.shieldDomes.keys()) {
@@ -2052,7 +2054,15 @@ export class StrategySystem {
       }
 
       let towed: StrategyUnitLike | null = null;
-      let targetObj: { id: number; x?: number; z?: number; y?: number; [key: string]: unknown } | null = null;
+      let targetObj: {
+        id: number;
+        x?: number;
+        z?: number;
+        y?: number;
+        hp?: number;
+        empTimer?: number;
+        _deadHandled?: boolean;
+      } | null = null;
       if (tow.targetKind === 'unit') {
         const tCand = uMap ? uMap.get(tow.targetId) : units.find((u) => u && u.id === tow.targetId);
         towed = tCand && tCand.hp > 0 ? tCand : null;
@@ -3082,7 +3092,6 @@ export class StrategySystem {
       if (sd) {
         b.shieldHp = sd.shieldHp;
         b.maxShieldHp = sd.maxShieldHp;
-        b.shieldMaxHp = sd.maxShieldHp;
       }
       const ld = this.lockdowns[b.id];
       if (ld && ld.timer > 0) {
@@ -3229,7 +3238,6 @@ export class StrategySystem {
         if (b) {
           b.shieldHp = row[2];
           b.maxShieldHp = row[3];
-          b.shieldMaxHp = row[3];
         }
       }
     }

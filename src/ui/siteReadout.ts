@@ -310,9 +310,9 @@ export function siteReadout(
       detail = barText + '   ' + howToUse;
       progress = info.barRatio;
       benefit = text('deposit', 'A crawler hauls up to {n} Scrap per trip to an extractor or yard for processing.', {
-        n: UNITS.salvager.cargoCap ?? 32,
+        n: UNITS.salvager.cargoCapacity ?? 32,
       });
-      ringBadge = t('uiHud.stats.salvageTitle', { base: UNITS.salvager.gatherRate ?? 4 }, 'Raw Scrap · 4/s');
+      ringBadge = t('uiHud.stats.salvageTitle', { base: UNITS.salvager.harvestRate ?? 4 }, 'Raw Scrap · 4/s');
       break;
     }
     case 'vitrix_crystal': {

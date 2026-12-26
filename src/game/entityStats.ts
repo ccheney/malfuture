@@ -1689,11 +1689,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
     if (entity.type === 'aegis_dome') {
       const domeShieldMult = (faction.buildingShieldMult ?? 1.0) * (stratDoc?.shieldMult ?? 1.0);
       const shMax = Math.round(
-        Number(
-          buildingEntity.maxShieldHp ??
-            buildingEntity.shieldMaxHp ??
-            Math.round((buildingDef.shieldHp ?? 1400) * domeShieldMult)
-        )
+        Number(buildingEntity.maxShieldHp ?? Math.round((buildingDef.shieldHp ?? 1400) * domeShieldMult))
       );
       const shCur = Math.round(buildingEntity.shieldHp ?? shMax);
       stats?.push({
@@ -1842,8 +1838,8 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
 
   // Salvager economy stats
   if (stats && unitEntity && unitDef && (entity.type === 'salvager' || unitDef.isSalvager)) {
-    const baseRate = unitDef.gatherRate ?? 4.0;
-    const effRate = round1(unitEntity.gatherRate ?? baseRate);
+    const baseRate = unitDef.harvestRate ?? 4.0;
+    const effRate = round1(unitEntity.harvestRate ?? baseRate);
     const rateDelta = effRate - baseRate;
     stats?.push({
       id: 'salvage',
@@ -1857,8 +1853,8 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
         `Raw Scrap extraction rate (base ${baseRate.toFixed(1)}/s)`
       ),
     });
-    const baseCap = unitDef.cargoCap ?? unitDef.cargoCapacity ?? 32;
-    const effCap = Math.round(unitEntity.cargoCap ?? unitEntity.cargoCapacity ?? baseCap);
+    const baseCap = unitDef.cargoCapacity ?? 32;
+    const effCap = Math.round(unitEntity.cargoCapacity ?? baseCap);
     const capDelta = effCap - baseCap;
     stats?.push({
       id: 'cargocap',
@@ -2073,7 +2069,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
       );
     }
     const isCloakedActive =
-      Boolean(unitEntity.cloaked || unitEntity.stealthed) &&
+      Boolean(unitEntity.stealthed) &&
       !((unitEntity.firingRevealTimer ?? 0) > 0) &&
       !((unitEntity.exposedTimer ?? 0) > 0);
     if (isCloakedActive && wantsBuff('cloaked')) {

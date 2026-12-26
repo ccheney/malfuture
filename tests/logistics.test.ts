@@ -74,10 +74,10 @@ test('rig reserves one lock per ally then transfers the spare under visible focu
     enemy._engagedTargetId = tank.id;
     enemy.state = 'ATTACKING';
   }
-  enemies[2].cloaked = true;
+  enemies[2].stealthed = true;
   step(2);
   assert.equal(locks(tank.id), 1);
-  enemies[2].cloaked = false;
+  enemies[2].stealthed = false;
   step(2);
   assert.equal(locks(tank.id), 2);
   assert.equal(locks(scout.id), 1);

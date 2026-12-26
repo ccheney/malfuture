@@ -230,7 +230,7 @@ export function evaluateDoomsdayCatalystStrike(
 ): DoomsdayStrikePlan | null {
   if (readyCannons <= 0 || knownBuildings.length === 0) return null;
 
-  const strikeRadius = POWERS.catalyst_strike?.radius ?? 7.5;
+  const strikeRadius = (POWERS.catalyst_strike?.radiusTiles ?? 3.75) * TILE_SIZE;
   const baseDmg = POWERS.catalyst_strike?.damage ?? 800;
   const domeRadius = AEGIS_SHIELD_RADIUS;
   const domeRadiusSq = domeRadius * domeRadius;

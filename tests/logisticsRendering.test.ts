@@ -109,7 +109,7 @@ test('heavy drone links cannot point into fog or expose a concealed patient', ()
   const sim = scene('chitin');
   for (const hidden of ['drone', 'patient', 'cloak']) {
     const { ctx, calls } = view((x) => hidden === 'cloak' || x < (hidden === 'patient' ? 46 : 43));
-    Object.assign(sim.units[1], { cloaked: hidden === 'cloak' });
+    Object.assign(sim.units[1], { stealthed: hidden === 'cloak' });
     const frame = prepareHeavyFlight(ctx, sim, 1, bounds);
     assert.equal(frame?.count ?? 0, hidden === 'drone' ? 0 : 1);
     drawHeavyLinks(ctx, sim, camera);
@@ -192,8 +192,8 @@ test('command fields have five distinct rims, non-stacking marks and no leaked c
     draw();
     assert.equal(calls.filter((c) => c.tag === 'quad').length, 1);
     calls.length = 0;
-    Object.assign(sim.units![0], { cloaked: true });
-    Object.assign(sim.units![1], { cloaked: true });
+    Object.assign(sim.units![0], { stealthed: true });
+    Object.assign(sim.units![1], { stealthed: true });
     draw();
     assert.equal(calls.length, 0);
   }

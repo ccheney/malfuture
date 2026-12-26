@@ -126,7 +126,6 @@ export interface FactionFxUnitLike extends RenderEntityData {
   corrosionTimer?: number;
   anchored?: boolean;
   anchorProgress?: number;
-  cloaked?: boolean;
   concealed?: boolean;
   inStealthPark?: boolean;
   inSteamCloud?: boolean;
@@ -159,7 +158,6 @@ export interface FactionFxBuildingLike extends RenderEntityData {
 export interface FactionFxTeamLike {
   faction?: string;
   allianceTeam?: number;
-  [key: string]: unknown;
 }
 
 export interface FactionFxSimLike {
@@ -540,7 +538,7 @@ export function getFactionUnitAlpha(
 
   const revealed = numVal(unit.firingRevealTimer, 0) > 0 || numVal(unit.exposedTimer, 0) > 0;
   const rawStealthed =
-    !revealed && Boolean(unit.stealthed || unit.cloaked || unit.concealed || unit.inStealthPark || unit.inSteamCloud);
+    !revealed && Boolean(unit.stealthed || unit.concealed || unit.inStealthPark || unit.inSteamCloud);
 
   if (isObserver || isFriendly) {
     if (rawStealthed) return FACTION_FX_CONSTANTS.CLOAK_FRIENDLY_ALPHA;

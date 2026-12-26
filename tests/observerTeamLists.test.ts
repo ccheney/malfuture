@@ -61,7 +61,7 @@ test('population for a team view leaves out a cloaked enemy, and counts it again
   const ghost = sim.spawnUnit(ENEMY, 'tank', 60, 60)!;
   const cost = view.getPopUsage(ENEMY).used - before;
   assert.ok(cost > 0);
-  ghost.cloaked = true;
+  ghost.stealthed = true;
   assert.equal(view.getPopUsage(ENEMY).used, before);
   assert.equal(sim.getPopUsage(ENEMY).used, before + cost);
   ghost.exposedTimer = 1;
@@ -113,7 +113,7 @@ test('drone trails for a team view filter the units once per pass, and a hidden 
     1
   );
   assert.equal(draw(), carriers.length, 'every carrier in sight glows where its drones dock');
-  carriers[4].cloaked = true;
+  carriers[4].stealthed = true;
   assert.equal(draw(), carriers.length - 1);
   assert.ok(!glows.includes(carriers[4].x));
 });
@@ -134,7 +134,7 @@ test('a team view invalidates cached membership on a same-tick change', () => {
   assert.ok(sees(mine.id) && sees(foe.id));
 
   // Cloaked and revealed between two reads of one frame, on the same tick and with the same list length.
-  foe.cloaked = true;
+  foe.stealthed = true;
   assert.equal(sees(foe.id), false);
   foe.firingRevealTimer = 1;
   assert.equal(sees(foe.id), true);
@@ -174,9 +174,9 @@ test('a jump in a replay and a new match show their own units at once', () => {
   const sim = match();
   const views = new PovViewCache<Simulation>();
   const foe = sim.spawnUnit(ENEMY, 'tank', 64, 60)!;
-  foe.cloaked = true;
+  foe.stealthed = true;
   const hidden = sim.captureKeyframe();
-  foe.cloaked = false;
+  foe.stealthed = false;
   const { view } = views.get(sim, VIEWER);
   assert.ok(view.units.some((u) => u.id === foe.id));
   const { length } = sim.units;

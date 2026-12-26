@@ -3038,7 +3038,7 @@ export function applyFactionCatalystEffect(
   const faction = getTeamFaction(sim, team);
   if (!sim) return { faction, hits: 0 };
 
-  const radius = def?.radius ?? 7.5;
+  const radius = (def?.radiusTiles ?? 3.75) * TILE_SIZE;
   const attacker = { team, kind: 'building', type: 'superweapon', kills: 0 };
   const buildings = sim.buildings || [];
   let hits = 0;

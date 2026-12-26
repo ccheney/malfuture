@@ -227,7 +227,7 @@ function playCommandEndToEnd(commandId: CampaignCommandId): void {
     expect(countSkirmishClutter(map), `${mission.id} skirmish clutter`).toBe(0);
     expect(countInPlayCampaignProps(map), `${mission.id} 3D district set-dressing`).toBeGreaterThanOrEqual(40);
     expect(scenarioDef.discoveries?.length ?? 0, `${mission.id} authored field discoveries`).toBeGreaterThan(0);
-    expect(sim.teams[0].upkeepRate ?? 0, `${mission.id} upkeep disabled`).toBe(0);
+    expect(sim.teams[0].upkeepPerMinute ?? 0, `${mission.id} upkeep disabled`).toBe(0);
     expect(isCampaignDetachmentSelectionMode(sim), `${mission.id} detachment mode`).toBe(detachmentOnly);
 
     const startMarkers = collectCampaignWorldMarkers(rt, map);

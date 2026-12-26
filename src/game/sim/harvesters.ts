@@ -862,8 +862,7 @@ export const harvesterMethods = {
         if (this.time >= exp) u.badScrapCooldown.delete(k);
       }
     }
-    const cap = u.cargoCap || u.cargoCapacity || 32;
-    u.cargoCap = cap;
+    const cap = u.cargoCapacity || 32;
     u.cargoCapacity = cap;
 
     if (followWorkerOrder(this, u, dt, cap)) return;
@@ -982,8 +981,8 @@ export const harvesterMethods = {
 
       turnWorkerTowardAndScoop(u, field.x, field.z, dt);
 
-      const gatherRate = u.gatherRate || UNITS.salvager?.gatherRate || 4.0;
-      u.harvestAccum += gatherRate * dt;
+      const harvestRate = u.harvestRate || UNITS.salvager?.harvestRate || 4.0;
+      u.harvestAccum += harvestRate * dt;
       if (u.harvestAccum >= 1.0) {
         const want = Math.min(Math.floor(u.harvestAccum), cap - u.cargo, Math.floor(field.amount));
         if (want > 0) {

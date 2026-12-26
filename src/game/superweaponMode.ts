@@ -12,7 +12,7 @@
  *  - Deterministic Save/Restore and Host-Authoritative NetSync (`_netVer`)
  */
 
-import { SeededRNG, clamp } from '../engine/math.js';
+import { SeededRNG, TILE_SIZE, clamp } from '../engine/math.js';
 import {
   countLiveTeamBuildings,
   forEachLiveEntity,
@@ -303,7 +303,7 @@ export class SuperweaponModeSystem {
     if (this.sim.isAllyTeam?.(viewerTeam, strike.team)) return true;
     const fog = this.sim.getTeamFog?.(viewerTeam);
     if (fog?.isWorldExplored?.(strike.x, strike.z)) return true;
-    const warnRadius = (POWERS.catalyst_strike?.radius ?? 7.5) + 8.0;
+    const warnRadius = (POWERS.catalyst_strike?.radiusTiles ?? 3.75) * TILE_SIZE + 8.0;
     const warnSq = warnRadius * warnRadius;
     const isAllyNearStrike = (
       list: ReadonlyArray<{ hp: number; team: number; x: number; z: number } | null | undefined>

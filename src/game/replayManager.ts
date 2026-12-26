@@ -211,7 +211,7 @@ export interface ReplayHeaderInput extends PartialModeConfigFields {
   timeOfDay?: number;
   procedural?: Record<string, unknown> | null;
   matchConfig?: Record<string, unknown>;
-  teams?: Array<Record<string, unknown>>;
+  teams?: Array<Partial<import('./types.js').TeamState>>;
   localTeam?: number;
   mutators?: Record<string, unknown> | null;
   startingCredits?: number;
@@ -881,21 +881,10 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
       feedInt(Math.floor((t.upkeepShortfallSec ?? 0) * 1000));
     }
     feedInt(t.defeated ? 1 : 0);
-    feedInt(typeof t.popCap === 'number' ? t.popCap : 0);
-    const tExt = t as typeof t & {
-      powerProduced?: number;
-      powerConsumed?: number;
-      rawVtx?: number;
-      rawScrap?: number;
-    };
-    feedInt(Math.round((tExt.rawVtx ?? 0) * 10));
-    feedInt(Math.round((tExt.rawScrap ?? 0) * 10));
-    feedInt(
-      typeof tExt.powerProduced === 'number' ? tExt.powerProduced : typeof t.powerIn === 'number' ? t.powerIn : 0
-    );
-    feedInt(
-      typeof tExt.powerConsumed === 'number' ? tExt.powerConsumed : typeof t.powerOut === 'number' ? t.powerOut : 0
-    );
+    feedInt(Math.round((t.rawVtx ?? 0) * 10));
+    feedInt(Math.round((t.rawScrap ?? 0) * 10));
+    feedInt(t.powerProduced ?? 0);
+    feedInt(t.powerConsumed ?? 0);
   }
 
   const units = Array.isArray(sim.units)

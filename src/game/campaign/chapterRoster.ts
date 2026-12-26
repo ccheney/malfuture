@@ -332,7 +332,7 @@ export function createCampaignChapterRosterFromPlans(
       const def = resolveUnitDef(id, commandId);
       if (!def || !isAllowedForFaction(def, commandId) || !isAllowedByCampaignRestriction(id, commandId)) continue;
       allowedUnits.add(id);
-      const trainer = def.trainer || (def.category === 'droid' ? 'droidbay' : 'factory');
+      const trainer = def.trainedAt || (def.category === 'droid' ? 'droidbay' : 'factory');
       if (allowedBuildings.has(trainer) && hasAllEarnedPrereqs(def.prereq, allowedBuildings, allowedResearch)) {
         allowedTrainableUnits.add(id);
       }
@@ -1211,13 +1211,13 @@ export function formatCampaignSafeDescription(
         (id) =>
           policy.allowedTrainableUnits.has(id) &&
           UNITS[id]?.category === 'vehicle' &&
-          (UNITS[id]?.trainer || 'factory') === 'factory'
+          (UNITS[id]?.trainedAt || 'factory') === 'factory'
       ).map((id) => names.getUnitName(id));
       return earned.length > 0 ? `Assembles ${joinNaturalList(earned)}.` : 'Vehicle production facility.';
     }
     if (defId === 'helipad') {
       const earned = UNIT_ORDER.filter(
-        (id) => policy.allowedTrainableUnits.has(id) && UNITS[id]?.trainer === 'helipad'
+        (id) => policy.allowedTrainableUnits.has(id) && UNITS[id]?.trainedAt === 'helipad'
       ).map((id) => names.getUnitName(id));
       return earned.length > 0 ? `Flight deck for ${joinNaturalList(earned)}.` : 'Aircraft flight deck.';
     }

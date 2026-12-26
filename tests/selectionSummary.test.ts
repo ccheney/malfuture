@@ -143,7 +143,7 @@ test('it also holds for every unit and building type in every faction, with upgr
           scrapTier: Math.floor(next() * 3),
           empTimer: maybe(next() * 3) ?? 0,
           anchored: maybe(true, 0.1),
-          cloaked: maybe(true, 0.1),
+          stealthed: maybe(true, 0.1),
           inSteamCloud: maybe(true),
           harpoonedTimer: maybe(1, 0.1),
           morphProgress: maybe(next(), 0.1),

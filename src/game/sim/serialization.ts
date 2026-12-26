@@ -217,7 +217,6 @@ type SavedFactionUnitFields = Partial<
     | 'corrosionTimer'
     | 'anchored'
     | 'anchorProgress'
-    | 'cloaked'
     | 'stealthed'
     | 'cloakTimer'
     | 'leapCooldown'
@@ -324,7 +323,6 @@ interface SavedUnitState extends SavedFactionUnitFields, EffectState<typeof unit
   guardAnchor?: GuardPost | null;
   engagedTargetId?: number | null;
   attackPropId?: number | null;
-  xp?: number;
   firingRevealTimer?: number;
   cryoChillTimer?: number;
   exposedTimer?: number;
@@ -1139,7 +1137,7 @@ export const serializationMethods = {
         deployHpRatio: b._deployHpRatio ?? null,
         rallyCustomized: Boolean(b.rallyCustomized),
         shieldHp: b.shieldHp !== undefined ? b.shieldHp : undefined,
-        maxShieldHp: b.maxShieldHp !== undefined ? b.maxShieldHp : b.shieldMaxHp,
+        maxShieldHp: b.maxShieldHp,
         empTimer: b.empTimer || 0,
         sleeperState: b.sleeperState,
         stealthed: b.stealthed,
@@ -1238,7 +1236,6 @@ export const serializationMethods = {
         guardAnchor: u.guardAnchor ? { ...u.guardAnchor } : null,
         engagedTargetId: typeof u._engagedTargetId === 'number' ? u._engagedTargetId : null,
         attackPropId: u.attackPropId ?? null,
-        xp: (u.xp as number) || 0,
         firingRevealTimer: u.firingRevealTimer || 0,
         cryoChillTimer: (u.cryoChillTimer as number) || 0,
         exposedTimer: (u.exposedTimer as number) || 0,
@@ -1253,7 +1250,6 @@ export const serializationMethods = {
           ? { anchorTarget: Boolean((u as { anchorTarget?: boolean }).anchorTarget) }
           : {}),
         ...(u.anchorProgress !== undefined ? { anchorProgress: u.anchorProgress } : {}),
-        ...(u.cloaked !== undefined ? { cloaked: Boolean(u.cloaked) } : {}),
         ...(u.stealthed !== undefined ? { stealthed: Boolean(u.stealthed) } : {}),
         ...(u.cloakTimer !== undefined ? { cloakTimer: u.cloakTimer } : {}),
         ...(u.harpoonedById !== undefined ? { harpoonedById: u.harpoonedById } : {}),
@@ -1711,7 +1707,6 @@ export const serializationMethods = {
             : {}),
           shieldHp: sb.shieldHp,
           maxShieldHp: sb.maxShieldHp,
-          shieldMaxHp: sb.maxShieldHp,
           sleeperState: sb.sleeperState,
           stealthed: sb.stealthed,
           ambushShotsRemaining: sb.ambushShotsRemaining,
@@ -1850,7 +1845,6 @@ export const serializationMethods = {
             : null;
         u._engagedTargetId = typeof su.engagedTargetId === 'number' ? su.engagedTargetId : null;
         u.attackPropId = su.attackPropId ?? null;
-        if (typeof su.xp === 'number' && Number.isFinite(su.xp)) u.xp = su.xp;
         if (typeof su.firingRevealTimer === 'number' && Number.isFinite(su.firingRevealTimer)) {
           u.firingRevealTimer = su.firingRevealTimer;
         }
@@ -1880,7 +1874,6 @@ export const serializationMethods = {
         if (typeof su.anchorProgress === 'number' && Number.isFinite(su.anchorProgress)) {
           u.anchorProgress = su.anchorProgress;
         }
-        if (su.cloaked !== undefined) u.cloaked = Boolean(su.cloaked);
         if (su.stealthed !== undefined) u.stealthed = Boolean(su.stealthed);
         if (typeof su.cloakTimer === 'number' && Number.isFinite(su.cloakTimer)) u.cloakTimer = su.cloakTimer;
         if (su.harpoonedById !== undefined) {

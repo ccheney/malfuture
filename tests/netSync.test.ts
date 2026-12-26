@@ -3963,7 +3963,7 @@ test('Host acknowledges only applied attacks and gives no information about unse
   const u = must(s.spawnUnit(1, 'droid', x + 5, z));
   const air = must(s.spawnUnit(0, 'gunship', x + 6, z));
   const hidden = must(s.spawnUnit(0, 'scout', x + 7, z));
-  hidden.cloaked = true;
+  hidden.stealthed = true;
   const ack = async (targetId: number, unitIds = [u.id], queue = false) => {
     const sent = guest.sendCommandAwaitAck('attackTarget', { unitIds, targetId, queue });
     rig.flush();
@@ -3980,7 +3980,7 @@ test('Host acknowledges only applied attacks and gives no information about unse
     assert.equal(refused.reason, stale.reason);
   }
   assert.equal(JSON.stringify(u), before);
-  hidden.cloaked = false;
+  hidden.stealthed = false;
   const rigUnit = must(s.spawnUnit(1, 'harvester', x + 5, z + 2));
   assert.equal((await ack(hidden.id, [rigUnit.id, u.id], true)).status, 'applied');
   assert.equal((u.waypoints?.at(-1) as { kind?: string })?.kind, 'attack');

@@ -1582,7 +1582,6 @@ describe('Issue #410 · Acceptance Check 3: Paired hidden-state tests and existi
 
       // 3. Unseen stealthed unit (cloaked enemy inside allied sight radius, differs HP/pos between A and B)
       const stealthedUnit = sim.spawnUnit(1, 'scout', VISIBLE_POS.x + (isB ? 3 : 2), VISIBLE_POS.z + 2)!;
-      stealthedUnit.cloaked = true;
       stealthedUnit.stealthed = true;
       stealthedUnit.hp = isB ? 45 : 90;
 

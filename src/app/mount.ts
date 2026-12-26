@@ -4709,7 +4709,7 @@ async function mountGame(app: GameApp) {
       const team = live.sim.teams[localTeam];
       if (!team) return;
       if (kind === 'research') {
-        const rq = team.queues?.research || team.researchQueue || [];
+        const rq = team.queues.research;
         for (let i = rq.length - 1; i >= 0; i--) {
           const entry = rq[i] as { type?: string; id?: string } | string;
           const entryType = typeof entry === 'string' ? entry : entry.type || entry.id || entry;

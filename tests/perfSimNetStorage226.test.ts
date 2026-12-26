@@ -259,8 +259,8 @@ test('#226 Item 3: micro-drone counter, deferred _crystalObstructDirty, trainer 
 
   // 3c. Trainer production without .filter() allocation + mid-tick spawnUnit spatial cell insertion
   sim.teams[0].credits = 20000;
-  sim.teams[0].powerGen = 100;
-  sim.teams[0].powerUse = 10;
+  sim.teams[0].powerProduced = 100;
+  sim.teams[0].powerConsumed = 10;
   sim.teams[0].lowPower = false;
   const pwr = placeNearSpawn(sim, 0, 'power', { free: true, instant: true });
   const rax = placeNearSpawn(sim, 0, 'droidbay', { free: true, instant: true });
