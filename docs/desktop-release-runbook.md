@@ -14,7 +14,7 @@ Pushing a `v*` tag starts [Release (Web + Desktop)](../.github/workflows/desktop
 
 Windows and Linux start alongside the Studio. Only the Studio compiles Mac executables. It runs Tauri with `--no-bundle` and sends a single lossless Zstandard archive. A 1 GiB window lets adjacent executables share identical embedded media. The two Mac jobs extract only their files, check the SHA-256 hashes and architectures, then run `tauri bundle`. Apple Developer ID signing, app and DMG notarization, stapling, Gatekeeper checks and updater signing stay on hosted runners. The release workflow passes no signing keys to the Studio.
 
-Each packaging job uploads directly to the same draft and passes only checksums and updater metadata to the publisher. The publisher checks the complete set of 14 packages and signatures against GitHub's [release asset digests](https://docs.github.com/en/rest/releases/assets), validates four platform entries, creates nine manifests and `SHA256SUMS.txt`, and checks all 24 assets before publishing. The publisher never needs to download or re-upload the installers. A successful publication retains the existing latest-release-only rotation policy. Old Git tags remain. Temporary Actions artifacts are deleted after success or expire after one day.
+Each packaging job uploads directly to the same draft and passes only checksums and updater metadata to the publisher. The publisher checks the complete set of 14 packages and signatures against GitHub's [release asset digests](https://docs.github.com/en/rest/releases/assets), validates four platform entries, creates nine manifests and `SHA256SUMS.txt`, and checks all 24 assets, plus the small Mac updates that exist, before publishing. The publisher never needs to download or re-upload the installers. A successful publication retains the existing latest-release-only rotation policy. Old Git tags remain. Temporary Actions artifacts are deleted after success or expire after one day.
 
 The schedule and release checks live in [desktop.mjs](../tools/release/desktop.mjs). Use `bun run verify:release` to test the worker allocation, job guard, manifests, checksums and failure cases locally. Run `actionlint` from the repository root with ShellCheck installed to validate both workflows.
 
@@ -68,7 +68,21 @@ The shared updater endpoint is `https://github.com/ccheney/malfuture/releases/la
 3. Whenever the window regains focus or returns to a non-gameplay screen (rate-limited to once every 30 seconds).
 4. Never during an active match or replay playback.
 
-When `latest.json` advertises a version newer than the running binary and the Ed25519 signature matches `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`, the app surfaces the `UPDATE vX.Y.Z READY` chip. Clicking `UPDATE` downloads the signed archive, verifies the signature, swaps the bundle, and restarts the app.
+When `latest.json` advertises a version newer than the running binary and the Ed25519 signature matches `plugins.updater.pubkey` in `src-tauri/tauri.conf.json`, the app surfaces the `UPDATE vX.Y.Z READY` chip. Clicking `UPDATE` downloads the signed archive (on a Mac, first [a small update](#small-mac-updates)), verifies the signature, swaps the bundle, and restarts the app.
+
+### Small Mac updates
+
+Nearly all of a package is media that the previous release already had. Each Mac packaging job therefore also makes `MALFUTURE-macos-<arch>.small-update` with [small-update.mjs](../tools/release/small-update.mjs), about 10 MB instead of 490 MB. It downloads the package of the latest public release, finds the media that both packages contain, and stores the rest: code, scripts, new media and the Apple signature.
+
+The app ([small_update.rs](../src-tauri/src/small_update.rs)) looks for that file beside the package named in `latest.json`. It finds the unchanged media in its own bundle by content, so an app that is several releases behind can use the same file while it has all of that media. It rebuilds the package as gzip without compression, because compressed output differs between gzip libraries. The job signs that exact form with the updater key and the version. The app hands the rebuilt package to `tauri-plugin-updater`, which checks the signature with the public key in the app before it replaces anything.
+
+The small update is optional on both sides:
+
+- The packaging step may fail. The release is then published without the file. It makes no file either when the file would be larger than 64 MB.
+- The publisher removes a small update from the draft when it is damaged or left over from an earlier attempt.
+- The app downloads the full package when the file is missing, damaged or cut off, when its own bundle lacks some of the media, when the disk is full, or when the signature does not match. It writes the reason to standard error.
+
+`latest.json` does not mention the small update, so older apps are not affected. Windows and Linux always download the full package.
 
 ## TL;DR happy path
 
