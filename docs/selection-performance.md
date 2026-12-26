@@ -23,10 +23,14 @@ Run `node tools/measure-gameplay.mjs selection --frames 120 --quality low` for e
 
 | Preset | Target FPS | FPS | Frame median ms | p95 ms | Callback CPU | Sampled MB/frame | Render | Cleared |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| Low | 30 | 59.01 | 16.7 | 16.8 | 7.39 | 3.00 | 4.91 | 3.03 |
-| Medium | 60 | 59.50 | 16.7 | 16.8 | 7.57 | 3.15 | 5.10 | 3.19 |
-| High | 120 | 59.50 | 16.7 | 16.7 | 7.69 | 2.97 | 5.19 | 3.25 |
+| Low | 30 | 60.00 | 16.7 | 16.7 | 8.17 | 3.83 | 5.56 | 3.31 |
+| Medium | 60 | 60.00 | 16.7 | 16.7 | 10.19 | 3.84 | 7.03 | 3.96 |
+| High | 120 | 60.00 | 16.7 | 16.7 | 9.89 | 3.89 | 6.70 | 3.92 |
 
-These are three graphics presets on one Apple M5 Max CPU/GPU running Chrome 159 headless through ANGLE Metal at 1920×1080, 1×, 60 Hz. The environment caps presentations at 60 Hz. Entry and midrange hardware and a 120 Hz display require separate qualification. Medium fell 0.5 FPS below target. The 120 FPS target remains unverified.
+These measurements use the three presets on one Apple M5 Max CPU/GPU running Chrome 159 headless through ANGLE Metal at 1920×1080, 1×, 60 Hz. The display path caps presentations at 60 Hz. Low and medium met their respective frame budgets here. Entry and midrange devices still require physical qualification. High fell short by 60 FPS. Its mean CPU callback alone exceeded the 8.33 ms target, so a faster display may still miss 120 FPS.
 
-All nine runs began sampling at tick 21 with 479 of the 500 units still active, finished at tick 61 with 402 active and returned replay checkpoint `5031273e` with no winner yet. The selected cohort stayed at 200 in each measured run and at zero in the controls. These results cover the spatial index change in isolation, before the separate GPU pipeline changes.
+## Gameplay parity
+
+The selection scenario skips the 3.2 second opening camera glide, restores the original motion settings before warm-up and checks that the camera stays on the battle. A Chrome screenshot confirmed the highlighted squad, range outline, live battle, minimap, production cards and group inspector at that position. Disabling selection removed 2.25–3.07 ms per frame from mean render time in these runs. That difference includes rings, overlays and HUD work. The isolated CPU measurements above measure the outline separately.
+
+In all nine runs on game code at `f8ac60a3`, seed 31781, sampling began at tick 21 with 479 of the 500 units active. Each run finished at tick 61 with 445 active units, replay checkpoint `48cdc889`, and no winner yet. Selection was 200 in the selected and allocation runs and zero in the controls. The six teams’ credits, Alloy, remaining unit HP and order counts matched exactly. At that tick 94 units were attacking, 65 moving, one attack-moving, six heading for Vitrix and 279 idle. This checks the measured battle window through tick 61. The benchmark prints the per-team figures and winner for comparison on other hardware.
