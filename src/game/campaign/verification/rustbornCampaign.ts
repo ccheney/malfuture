@@ -1,3 +1,4 @@
+import { SAVE_VERSION } from '../../sim/saveVersion.js';
 /**
  * Deterministic End-to-End Rustborn Nomads ("House on Wheels") Campaign Verifier (Issue #408).
  *
@@ -1870,7 +1871,12 @@ function createRustbornCheckpointHarness(mission: CampaignMissionDef) {
   const engine = new CampaignScenarioEngine(scenarioDef, { seed: 40807, difficulty: 'standard' });
   let curTick = 0;
   let cmdSeq = 1;
-  let savedBlob: Record<string, unknown> = { v: 1, mapgenVersion: 1, tick: 0, teams: [{ id: 0, defeated: false }] };
+  let savedBlob: Record<string, unknown> = {
+    v: SAVE_VERSION,
+    mapgenVersion: 1,
+    tick: 0,
+    teams: [{ id: 0, defeated: false }],
+  };
   const sim: CampaignCheckpointSimLike = {
     tick: 0,
     time: 0,

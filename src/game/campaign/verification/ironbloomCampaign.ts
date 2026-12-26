@@ -1,3 +1,4 @@
+import { SAVE_VERSION } from '../../sim/saveVersion.js';
 /**
  * Deterministic End-to-End Ironbloom Syndicate Campaign Verifier (GitHub Issue #404).
  *
@@ -1439,7 +1440,7 @@ function buildLiveCheckpointSimForMission(mission: CampaignMissionDef): {
   let simTick = 0;
   let seq = 1;
   let simStateSnap: Record<string, unknown> = {
-    v: 1,
+    v: SAVE_VERSION,
     mapgenVersion: 1,
     tick: 0,
     teams: [{ id: 0, defeated: false, surrendered: false }],

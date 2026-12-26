@@ -1,3 +1,4 @@
+import { SAVE_VERSION } from '../../sim/saveVersion.js';
 /**
  * Aurelia Directorate ("The Return Dividend") full-campaign verification suite (#407).
  *
@@ -1436,7 +1437,7 @@ function buildAurelia08CheckpointSim(): {
     buildings: [{ id: 1, type: 'yard', team: 0, x: 10, z: 40, hp: 2000, maxHp: 2000, complete: true }],
     campaignRuntime: engine,
     serializeState: () => ({
-      v: 1,
+      v: SAVE_VERSION,
       mapgenVersion: 1,
       tick: sim.tick ?? 0,
       savedAlloy: sim.teams?.[0]?.alloy ?? savedAlloy,
@@ -1789,7 +1790,7 @@ export function compareAureliaDay11To12FinaleHandoff(
     tick: 10,
     time: 0.5,
     campaignRuntime: dummyEngine,
-    serializeState: () => ({ v: 1, mapgenVersion: 1, tick: 10, teams: [{ id: 0, defeated: false }] }),
+    serializeState: () => ({ v: SAVE_VERSION, mapgenVersion: 1, tick: 10, teams: [{ id: 0, defeated: false }] }),
     restoreState: () => true,
   };
   let dockCpStore = createCampaignCheckpointStore();

@@ -1,3 +1,4 @@
+import { SAVE_VERSION } from '../src/game/sim/saveVersion.js';
 import assert from 'node:assert/strict';
 import { describe, test } from 'vite-plus/test';
 import { CAMPAIGN_AUDIO_CUE_MAP } from '../src/engine/campaign/audioCueSheet.js';
@@ -147,7 +148,7 @@ function createLastLiftCheckpointSim(commandId: CampaignCommandId): CampaignChec
     tick: 120,
     time: 6.0,
     campaignRuntime: runtime,
-    serializeState: () => ({ v: 1, mapgenVersion: 1, tick: 120, teams: [{ id: 0, defeated: false }] }),
+    serializeState: () => ({ v: SAVE_VERSION, mapgenVersion: 1, tick: 120, teams: [{ id: 0, defeated: false }] }),
     restoreState: () => true,
   };
 }
