@@ -1,3 +1,4 @@
+import { SAVE_VERSION } from '../../sim/saveVersion.js';
 /**
  * End-to-End Glassbone Collective Campaign Verifier (#405).
  *
@@ -1192,7 +1193,7 @@ function createCheckpointHostSim(
     buildings: [],
     campaignRuntime: engine,
     serializeState: () => ({
-      v: 1,
+      v: SAVE_VERSION,
       mapgenVersion: 1,
       tick: sim.tick ?? 0,
       time: sim.time ?? 0,

@@ -191,9 +191,19 @@ export function detectWebCryptoPqcSupport(): Promise<PqcRuntimeCapabilities> {
   cachedCapabilitiesPromise = (async () => {
     try {
       const subtle = globalThis.crypto?.subtle as unknown as PqcSubtleCrypto | undefined;
+      // Signaling and seat recovery only require ML-DSA. Matchmaking
+      // envelopes additionally require KEM, which can ship independently.
+      let mlDsa65 = false;
+      if (typeof subtle?.generateKey === 'function') {
+        try {
+          const kp = (await subtle.generateKey({ name: 'ML-DSA-65' }, false, ['sign', 'verify'])) as CryptoKeyPair;
+          mlDsa65 = Boolean(kp?.publicKey && kp?.privateKey);
+        } catch {
+          // An unsupported browser can still delegate to the native provider.
+        }
+      }
       if (subtle && typeof subtle.encapsulateBits === 'function' && typeof subtle.decapsulateBits === 'function') {
         let mlKem768 = false;
-        let mlDsa65 = false;
         let x25519 = false;
 
         try {
@@ -204,13 +214,6 @@ export function detectWebCryptoPqcSupport(): Promise<PqcRuntimeCapabilities> {
           mlKem768 = Boolean(kp?.publicKey && kp?.privateKey);
         } catch {
           mlKem768 = false;
-        }
-
-        try {
-          const kp = (await subtle.generateKey({ name: 'ML-DSA-65' }, false, ['sign', 'verify'])) as CryptoKeyPair;
-          mlDsa65 = Boolean(kp?.publicKey && kp?.privateKey);
-        } catch {
-          mlDsa65 = false;
         }
 
         try {
@@ -250,8 +253,8 @@ export function detectWebCryptoPqcSupport(): Promise<PqcRuntimeCapabilities> {
         }
       }
 
-      activePqcBackend = 'none';
-      return { supported: false, mlKem768: false, mlDsa65: false, x25519: false, hybridKem: false };
+      activePqcBackend = mlDsa65 ? 'webcrypto' : 'none';
+      return { supported: false, mlKem768: false, mlDsa65, x25519: false, hybridKem: false };
     } catch {
       activePqcBackend = 'none';
       return { supported: false, mlKem768: false, mlDsa65: false, x25519: false, hybridKem: false };

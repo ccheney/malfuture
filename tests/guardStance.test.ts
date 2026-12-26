@@ -197,7 +197,7 @@ test('An Aggressive unit finishes a long fight before it marches on', () => {
   const sim = openLane();
   const tank = must(sim.spawnUnit(0, 'tank', 60, LANE_Z));
   // Aurelia's tanks fire on the move, so they drive on while they shoot.
-  must(tank.weapon).fireOnMove = true;
+  tank.weapon = { ...must(tank.weapon), fireOnMove: true };
   sim.setUnitStance([tank.id], 'aggressive');
   const tough = spawnBait(sim, 84, LANE_Z + 14);
   sim.issueMove([tank.id], 190, LANE_Z, { attackMove: true });

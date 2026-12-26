@@ -159,7 +159,7 @@ test('Issue #123: an AI takeover after a disconnect is recorded and plays back t
 });
 
 test('Issue #123: replays recorded under older simulation rules are reported as a version mismatch', () => {
-  assert.equal(REPLAY_SIM_VERSION, '2.18.0', 'player units guard their post');
+  assert.equal(REPLAY_SIM_VERSION, '2.19.0', 'deterministic movement and combat rules');
   assert.equal(replaySimVersionDiffers({ simVersion: '2.17.0' }), true);
   assert.equal(replaySimVersionDiffers({ simVersion: '2.16.0' }), true);
   assert.equal(replaySimVersionDiffers({ simVersion: '2.15.0' }), true);
@@ -296,6 +296,28 @@ test('Issue #123: the replay summary records the winning alliance and its teams,
   );
   const back = validateAndNormalizeReplay(JSON.parse(JSON.stringify(data)));
   assert.deepEqual(must(back.summary).winningTeams, [0, 1]);
+});
+
+test('#481: an older simulation version cannot override replay format and map refusals', async () => {
+  const manager = new ReplayManager();
+  const recorded = recordBareRustbasinReplay(10);
+  const compatible = { ...recorded, header: { ...recorded.header, simVersion: '1.9.0' } };
+  const notices: string[] = [];
+  const options = { onVersionNotice: (old: string) => notices.push(old) };
+  const refused = /This replay was recorded on an older version of the game/;
+  for (const [patch, reason] of [
+    [{ format: 'other' }, /Unsupported replay format/],
+    [{ v: recorded.v - 1 }, refused],
+    [{ mapgenVersion: recorded.mapgenVersion - 1 }, refused],
+  ] as const) {
+    const invalid = { ...compatible, ...patch };
+    await assert.rejects(manager.importReplayData(JSON.stringify(invalid)), reason);
+    assert.throws(() => manager.loadReplay(invalid, options), reason);
+  }
+  assert.deepEqual(notices, []);
+  const bytes = await manager.exportReplayBytes(compatible);
+  manager.loadReplay(await manager.importReplayData(bytes), options);
+  assert.deepEqual(notices, ['1.9.0']);
 });
 
 test('Issue #123: loading a replay checks team count, command count and string fields', () => {
@@ -531,7 +553,7 @@ test('A rewind keeps the prop objects the renderer holds, so a prop destroyed la
 
   // Destroy, then rewind: the prop is drawn again at its built scale.
   sim.damageProp(a, 1e6, null);
-  for (let i = 0; i < 80; i++) sim.update(SIM_DT);
+  for (let i = 0; i < 80; i++) sim.step(SIM_DT);
   assert.equal(a.state, 'destroyed');
   sync();
   assert.equal(scaleOf(0), 0, 'a destroyed prop is drawn at scale 0');
@@ -547,7 +569,7 @@ test('A rewind keeps the prop objects the renderer holds, so a prop destroyed la
   // Rewind, then destroy: the held object is the one the sim destroys.
   const liveB = must(sim.destructibleProps.find((p) => p.propId === b.propId));
   sim.damageProp(liveB, 1e6, null);
-  for (let i = 0; i < 80; i++) sim.update(SIM_DT);
+  for (let i = 0; i < 80; i++) sim.step(SIM_DT);
   sync();
   assert.equal(scaleOf(1), 0, 'a prop destroyed after the rewind is drawn at scale 0');
   assert.equal(liveB, b, 'the sim destroyed the object the batch holds');

@@ -1,3 +1,5 @@
+import { uiById } from './deferredDom.js';
+import { listenerOptions } from './lifetime.js';
 /**
  * Main Menu view (`src/ui/frontMenu.ts`).
  *
@@ -386,8 +388,7 @@ export class FrontMenuController {
 
   constructor(callbacks: FrontMenuCallbacks) {
     this._cb = callbacks;
-    const byId = (id: string): HTMLElement | null =>
-      typeof document !== 'undefined' ? document.getElementById(id) : null;
+    const byId = (id: string): HTMLElement | null => (typeof document !== 'undefined' ? uiById(id) : null);
 
     this.root = byId('front-menu');
     this.continueBox = byId('front-continue');
@@ -433,10 +434,14 @@ export class FrontMenuController {
 
     const picker = byId('front-tutorial-picker');
     this._picker = picker ? new TutorialFactionPicker(picker) : null;
-    picker?.addEventListener('change', () => {
-      this.renderBrief();
-      if (this._picker) this._cb.onTutorialFaction?.(this._picker.faction);
-    });
+    picker?.addEventListener(
+      'change',
+      () => {
+        this.renderBrief();
+        if (this._picker) this._cb.onTutorialFaction?.(this._picker.faction);
+      },
+      listenerOptions(this)
+    );
     this._tutorialRow = byId('btn-front-tutorial') as HTMLButtonElement | null;
     if (this._tutorialRow) {
       const featured = shouldFeatureTutorial();
@@ -514,7 +519,7 @@ export class FrontMenuController {
 
   private _detectLiveDomCampaignRuntime(): ContinueCampaignRuntimeLike | null {
     if (typeof document === 'undefined') return null;
-    const hudEl = document.getElementById('campaign-hud-root');
+    const hudEl = uiById('campaign-hud-root');
     if (!hudEl) return null;
     const domCommand = hudEl.getAttribute('data-command') || undefined;
     const domTitle = hudEl.querySelector?.('.chud-rail-title')?.textContent?.trim() || undefined;
@@ -772,7 +777,7 @@ export class FrontMenuController {
   private _ensureCampaignRow(): HTMLButtonElement | null {
     if (typeof document === 'undefined') return null;
     const existing =
-      (document.getElementById('btn-front-campaign') as HTMLButtonElement | null) ??
+      (uiById('btn-front-campaign') as HTMLButtonElement | null) ??
       this.root?.querySelector<HTMLButtonElement>('#btn-front-campaign') ??
       null;
     if (existing) return existing;
@@ -843,7 +848,7 @@ export class FrontMenuController {
   private _ensureCampaignBriefButton(): HTMLButtonElement | null {
     if (typeof document === 'undefined' || !this.briefPanel) return null;
     const existing =
-      (document.getElementById('btn-front-open-campaign') as HTMLButtonElement | null) ??
+      (uiById('btn-front-open-campaign') as HTMLButtonElement | null) ??
       this.briefPanel.querySelector<HTMLButtonElement>('#btn-front-open-campaign') ??
       null;
     if (existing) return existing;
@@ -895,103 +900,157 @@ export class FrontMenuController {
         const mode = pickFromEvent(e);
         if (mode) this.setSelectedMode(mode);
       };
-      this.modeList.addEventListener('pointerover', (e) => {
-        if (!this._choosingFaction) preview(e);
-      });
-      this.briefPanel?.addEventListener('pointerenter', () => {
-        this._choosingFaction = false;
-      });
-      this.modeList.addEventListener('focusin', preview);
-      this.modeList.addEventListener('click', (e: Event) => {
-        const mode = pickFromEvent(e);
-        if (!mode) return;
-        if (mode === 'guided') this._chooseFaction();
-        else {
-          this.setSelectedMode(mode);
-          this._cb.onOpenSetup(mode);
-        }
-      });
+      this.modeList.addEventListener(
+        'pointerover',
+        (e) => {
+          if (!this._choosingFaction) preview(e);
+        },
+        listenerOptions(this)
+      );
+      this.briefPanel?.addEventListener(
+        'pointerenter',
+        () => {
+          this._choosingFaction = false;
+        },
+        listenerOptions(this)
+      );
+      this.modeList.addEventListener('focusin', preview, listenerOptions(this));
+      this.modeList.addEventListener(
+        'click',
+        (e: Event) => {
+          const mode = pickFromEvent(e);
+          if (!mode) return;
+          if (mode === 'guided') this._chooseFaction();
+          else {
+            this.setSelectedMode(mode);
+            this._cb.onOpenSetup(mode);
+          }
+        },
+        listenerOptions(this)
+      );
     }
 
     const navRoot = this.root?.querySelector<HTMLElement>('.fm-ml');
-    navRoot?.addEventListener('keydown', (e: KeyboardEvent) => {
-      const items = [...navRoot.querySelectorAll<HTMLButtonElement>('.fm-mr')].filter((b) => !b.hidden && !b.disabled);
-      const active = typeof document !== 'undefined' ? (document.activeElement as HTMLButtonElement | null) : null;
-      const idx = items.indexOf(active as HTMLButtonElement);
-      if (e.key === 'Enter' && active && items.includes(active)) {
-        e.preventDefault();
-        active.click();
-        return;
-      }
-      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
-      if (items.length === 0) return;
-      e.preventDefault();
-      let nextIdx = 0;
-      if (e.key === 'Home') nextIdx = 0;
-      else if (e.key === 'End') nextIdx = items.length - 1;
-      else {
-        const base = idx >= 0 ? idx : 0;
-        const delta = e.key === 'ArrowDown' ? 1 : -1;
-        nextIdx = (base + delta + items.length) % items.length;
-      }
-      const next = items[nextIdx];
-      if (!next) return;
-      next.focus?.();
-      if (next === this.btnCampaign || next.id === 'btn-front-campaign') {
-        this.setSelectedMode('campaign');
-      } else {
-        const nextMode = next.dataset?.frontMode;
-        if (nextMode === 'guided' || isLobbyGameMode(nextMode)) {
-          this.setSelectedMode(nextMode);
+    navRoot?.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        const items = [...navRoot.querySelectorAll<HTMLButtonElement>('.fm-mr')].filter(
+          (b) => !b.hidden && !b.disabled
+        );
+        const active = typeof document !== 'undefined' ? (document.activeElement as HTMLButtonElement | null) : null;
+        const idx = items.indexOf(active as HTMLButtonElement);
+        if (e.key === 'Enter' && active && items.includes(active)) {
+          e.preventDefault();
+          active.click();
+          return;
         }
-      }
-    });
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End') return;
+        if (items.length === 0) return;
+        e.preventDefault();
+        let nextIdx = 0;
+        if (e.key === 'Home') nextIdx = 0;
+        else if (e.key === 'End') nextIdx = items.length - 1;
+        else {
+          const base = idx >= 0 ? idx : 0;
+          const delta = e.key === 'ArrowDown' ? 1 : -1;
+          nextIdx = (base + delta + items.length) % items.length;
+        }
+        const next = items[nextIdx];
+        if (!next) return;
+        next.focus?.();
+        if (next === this.btnCampaign || next.id === 'btn-front-campaign') {
+          this.setSelectedMode('campaign');
+        } else {
+          const nextMode = next.dataset?.frontMode;
+          if (nextMode === 'guided' || isLobbyGameMode(nextMode)) {
+            this.setSelectedMode(nextMode);
+          }
+        }
+      },
+      listenerOptions(this)
+    );
 
-    this.btnMatchSetup?.addEventListener('click', () => {
-      if (this._selectedMode === 'campaign') {
+    this.btnMatchSetup?.addEventListener(
+      'click',
+      () => {
+        if (this._selectedMode === 'campaign') {
+          void this.openCampaign(this.btnCampaign);
+        } else if (this._selectedMode !== 'guided') {
+          this._cb.onOpenSetup(this._selectedMode);
+        }
+      },
+      listenerOptions(this)
+    );
+    this.root?.querySelector('#btn-front-start-tutorial')?.addEventListener(
+      'click',
+      () => {
+        if (this._picker && this._selectedMode === 'guided') this._cb.onGuidedSkirmish(this._picker.faction);
+      },
+      listenerOptions(this)
+    );
+
+    this.btnHostOnline?.addEventListener(
+      'click',
+      () => {
+        if (this._selectedMode !== 'guided' && this._selectedMode !== 'campaign') {
+          this._cb.onHostOnline(this._selectedMode);
+        }
+      },
+      listenerOptions(this)
+    );
+
+    this.btnOpenCampaignBrief?.addEventListener(
+      'click',
+      () => {
         void this.openCampaign(this.btnCampaign);
-      } else if (this._selectedMode !== 'guided') {
-        this._cb.onOpenSetup(this._selectedMode);
-      }
-    });
-    this.root?.querySelector('#btn-front-start-tutorial')?.addEventListener('click', () => {
-      if (this._picker && this._selectedMode === 'guided') this._cb.onGuidedSkirmish(this._picker.faction);
-    });
-
-    this.btnHostOnline?.addEventListener('click', () => {
-      if (this._selectedMode !== 'guided' && this._selectedMode !== 'campaign') {
-        this._cb.onHostOnline(this._selectedMode);
-      }
-    });
-
-    this.btnOpenCampaignBrief?.addEventListener('click', () => {
-      void this.openCampaign(this.btnCampaign);
-    });
+      },
+      listenerOptions(this)
+    );
 
     const previewCampaign = () => {
       if (!this._choosingFaction) this.setSelectedMode('campaign');
     };
-    this.btnCampaign?.addEventListener('pointerover', previewCampaign);
-    this.btnCampaign?.addEventListener('pointerenter', previewCampaign);
-    this.btnCampaign?.addEventListener('focus', () => {
-      this.setSelectedMode('campaign');
-    });
-    this.btnCampaign?.addEventListener('focusin', () => {
-      this.setSelectedMode('campaign');
-    });
+    this.btnCampaign?.addEventListener('pointerover', previewCampaign, listenerOptions(this));
+    this.btnCampaign?.addEventListener('pointerenter', previewCampaign, listenerOptions(this));
+    this.btnCampaign?.addEventListener(
+      'focus',
+      () => {
+        this.setSelectedMode('campaign');
+      },
+      listenerOptions(this)
+    );
+    this.btnCampaign?.addEventListener(
+      'focusin',
+      () => {
+        this.setSelectedMode('campaign');
+      },
+      listenerOptions(this)
+    );
 
-    this.btnCampaign?.addEventListener('click', () => {
-      void this.openCampaign(this.btnCampaign);
-    });
+    this.btnCampaign?.addEventListener(
+      'click',
+      () => {
+        void this.openCampaign(this.btnCampaign);
+      },
+      listenerOptions(this)
+    );
 
-    this.btnMultiplayer?.addEventListener('click', () => {
-      this._cb.onOpenMultiplayer();
-    });
+    this.btnMultiplayer?.addEventListener(
+      'click',
+      () => {
+        this._cb.onOpenMultiplayer();
+      },
+      listenerOptions(this)
+    );
 
-    this.btnGuidedSkirmish?.addEventListener('click', () => this._chooseFaction());
+    this.btnGuidedSkirmish?.addEventListener('click', () => this._chooseFaction(), listenerOptions(this));
 
-    this.btnSettings?.addEventListener('click', () => {
-      this._cb.onOpenSettings();
-    });
+    this.btnSettings?.addEventListener(
+      'click',
+      () => {
+        this._cb.onOpenSettings();
+      },
+      listenerOptions(this)
+    );
   }
 }

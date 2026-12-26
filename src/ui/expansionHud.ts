@@ -1,3 +1,5 @@
+import { presentInfoCard } from './hud/infoCard.js';
+import { firstBinding, disposeDom, listenerOptions, ownCleanup, ownObserver } from './lifetime.js';
 /**
  * Expansion HUD & Lobby Mutators Controller.
  * Manages:
@@ -673,35 +675,44 @@ export class ExpansionHud extends CachedDomController {
         this.vaultToggleBtn.setAttribute('popovertarget', 'relic-vault-popover');
       }
 
-      if (!this.vaultEl.dataset.popoverBound) {
-        this.vaultEl.dataset.popoverBound = '1';
-        this.vaultEl.addEventListener('click', (e: MouseEvent) => {
-          const target = e.target as Element | null;
-          if (target?.closest?.('#expansion-calldowns')) return;
-          const hitNativeBtn =
-            target?.closest?.('#relic-vault-toggle-btn') &&
-            this.vaultToggleBtn?.hasAttribute('popovertarget') &&
-            supportsNativePopover(this.vaultPopoverEl);
-          this.cb.onUiClick?.();
-          if (hitNativeBtn) return;
-          e.stopPropagation();
-          this._toggleVaultPopover();
-        });
+      if (firstBinding(this, this.vaultEl, 'popoverBound')) {
+        this.vaultEl.addEventListener(
+          'click',
+          (e: MouseEvent) => {
+            const target = e.target as Element | null;
+            if (target?.closest?.('#expansion-calldowns')) return;
+            const hitNativeBtn =
+              target?.closest?.('#relic-vault-toggle-btn') &&
+              this.vaultToggleBtn?.hasAttribute('popovertarget') &&
+              supportsNativePopover(this.vaultPopoverEl);
+            this.cb.onUiClick?.();
+            if (hitNativeBtn) return;
+            e.stopPropagation();
+            this._toggleVaultPopover();
+          },
+          listenerOptions(this)
+        );
       }
 
-      if (this.btnDropBunker && !this.btnDropBunker.dataset.bound) {
-        this.btnDropBunker.dataset.bound = '1';
-        this.btnDropBunker.addEventListener('click', () => {
-          this.cb.onUiClick?.();
-          this.cb.onCallDropBunker?.();
-        });
+      if (this.btnDropBunker && firstBinding(this, this.btnDropBunker, 'bound')) {
+        this.btnDropBunker.addEventListener(
+          'click',
+          () => {
+            this.cb.onUiClick?.();
+            this.cb.onCallDropBunker?.();
+          },
+          listenerOptions(this)
+        );
       }
-      if (this.btnSkyDrop && !this.btnSkyDrop.dataset.bound) {
-        this.btnSkyDrop.dataset.bound = '1';
-        this.btnSkyDrop.addEventListener('click', () => {
-          this.cb.onUiClick?.();
-          this.cb.onCallSkyDrop?.();
-        });
+      if (this.btnSkyDrop && firstBinding(this, this.btnSkyDrop, 'bound')) {
+        this.btnSkyDrop.addEventListener(
+          'click',
+          () => {
+            this.cb.onUiClick?.();
+            this.cb.onCallSkyDrop?.();
+          },
+          listenerOptions(this)
+        );
       }
     }
 
@@ -724,13 +735,12 @@ export class ExpansionHud extends CachedDomController {
 
       this.vaultPopoverEl.setAttribute('popover', 'auto');
       this.vaultPopoverEl.removeAttribute('hidden');
-      installSafariHintGuard(document);
+      ownCleanup(this, installSafariHintGuard(document));
 
-      if (!this.vaultPopoverEl.dataset.bound) {
-        this.vaultPopoverEl.dataset.bound = '1';
+      if (firstBinding(this, this.vaultPopoverEl, 'bound')) {
         this.vaultEl.removeAttribute('aria-expanded');
         if (this.vaultToggleBtn) {
-          wirePopoverAria(this.vaultToggleBtn, this.vaultPopoverEl, { kind: 'dialog' });
+          ownCleanup(this, wirePopoverAria(this.vaultToggleBtn, this.vaultPopoverEl, { kind: 'dialog' }));
         }
 
         this.vaultPopoverEl.addEventListener(
@@ -746,7 +756,7 @@ export class ExpansionHud extends CachedDomController {
               }
             }
           },
-          { capture: true }
+          listenerOptions(this, { capture: true })
         );
 
         this.vaultPopoverEl.addEventListener(
@@ -760,25 +770,33 @@ export class ExpansionHud extends CachedDomController {
               this._renderVaultPopover(this._lastVaultPopoverData);
             }
           },
-          { capture: true }
+          listenerOptions(this, { capture: true })
         );
 
         if (!supportsNativePopover(this.vaultPopoverEl)) {
-          document.addEventListener('click', (e: MouseEvent) => {
-            if (!this._vaultPopoverOpen) return;
-            if (
-              e.target instanceof Node &&
-              (this.vaultEl?.contains(e.target) || this.vaultPopoverEl?.contains(e.target))
-            ) {
-              return;
-            }
-            this._setVaultPopoverOpen(false);
-          });
-          document.addEventListener('keydown', (e: KeyboardEvent) => {
-            if (e.key === 'Escape' && this._vaultPopoverOpen) {
+          document.addEventListener(
+            'click',
+            (e: MouseEvent) => {
+              if (!this._vaultPopoverOpen) return;
+              if (
+                e.target instanceof Node &&
+                (this.vaultEl?.contains(e.target) || this.vaultPopoverEl?.contains(e.target))
+              ) {
+                return;
+              }
               this._setVaultPopoverOpen(false);
-            }
-          });
+            },
+            listenerOptions(this)
+          );
+          document.addEventListener(
+            'keydown',
+            (e: KeyboardEvent) => {
+              if (e.key === 'Escape' && this._vaultPopoverOpen) {
+                this._setVaultPopoverOpen(false);
+              }
+            },
+            listenerOptions(this)
+          );
         }
       }
     }
@@ -1079,14 +1097,17 @@ export class ExpansionHud extends CachedDomController {
       this.cataclysmJumpBtn = this.cataclysmEl.querySelector('#cataclysm-jump-btn');
       this.cataclysmBarFill = this.cataclysmEl.querySelector('#cataclysm-bar-fill');
 
-      if (this.cataclysmJumpBtn && !this.cataclysmJumpBtn.dataset.bound) {
-        this.cataclysmJumpBtn.dataset.bound = '1';
-        this.cataclysmJumpBtn.addEventListener('click', () => {
-          this.cb.onUiClick?.();
-          if (this._lastCataclysmTarget) {
-            this.cb.onJumpToTarget?.(this._lastCataclysmTarget);
-          }
-        });
+      if (this.cataclysmJumpBtn && firstBinding(this, this.cataclysmJumpBtn, 'bound')) {
+        this.cataclysmJumpBtn.addEventListener(
+          'click',
+          () => {
+            this.cb.onUiClick?.();
+            if (this._lastCataclysmTarget) {
+              this.cb.onJumpToTarget?.(this._lastCataclysmTarget);
+            }
+          },
+          listenerOptions(this)
+        );
       }
     }
 
@@ -1185,9 +1206,14 @@ export class ExpansionHud extends CachedDomController {
         // Other alerts stack below the visible clocks. Measure only when
         // rows appear, wrap, or gain a Core action, never in the frame loop.
         if (typeof ResizeObserver !== 'undefined') {
-          new ResizeObserver(() => {
-            if (!el.hidden) el.parentElement?.style.setProperty('--ascendance-height', `${el.offsetHeight}px`);
-          }).observe(el);
+          ownObserver(
+            this,
+            new ResizeObserver(([entry]) => {
+              const height = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentRect.height;
+              if (!el.hidden && height !== undefined)
+                el.parentElement?.style.setProperty('--ascendance-height', `${height}px`);
+            })
+          ).observe(el);
         }
       }
 
@@ -1239,18 +1265,21 @@ export class ExpansionHud extends CachedDomController {
       }
       this.anchorsCountEl = this.anchorsEl.querySelector('#owned-anchors-count');
       this.anchorsListEl = this.anchorsEl.querySelector('#owned-anchors-list');
-      if (this.anchorsListEl && !this.anchorsListEl.dataset.boundAnchorClick) {
-        this.anchorsListEl.dataset.boundAnchorClick = '1';
-        this.anchorsListEl.addEventListener('click', (e: MouseEvent) => {
-          const btn = (e.target as Element | null)?.closest?.('.owned-anchor-chip') as HTMLButtonElement | null;
-          if (!btn) return;
-          const x = Number(btn.dataset.x);
-          const z = Number(btn.dataset.z);
-          if (Number.isFinite(x) && Number.isFinite(z)) {
-            this.cb.onUiClick?.();
-            this.cb.onJumpToTarget?.({ x, z });
-          }
-        });
+      if (this.anchorsListEl && firstBinding(this, this.anchorsListEl, 'boundAnchorClick')) {
+        this.anchorsListEl.addEventListener(
+          'click',
+          (e: MouseEvent) => {
+            const btn = (e.target as Element | null)?.closest?.('.owned-anchor-chip') as HTMLButtonElement | null;
+            if (!btn) return;
+            const x = Number(btn.dataset.x);
+            const z = Number(btn.dataset.z);
+            if (Number.isFinite(x) && Number.isFinite(z)) {
+              this.cb.onUiClick?.();
+              this.cb.onJumpToTarget?.({ x, z });
+            }
+          },
+          listenerOptions(this)
+        );
       }
     }
 
@@ -1504,10 +1533,10 @@ export class ExpansionHud extends CachedDomController {
       }
     };
 
-    container.addEventListener('change', onChangeEvt);
-    container.addEventListener('click', onClickEvt);
+    container.addEventListener('change', onChangeEvt, listenerOptions(this));
+    container.addEventListener('click', onClickEvt, listenerOptions(this));
     for (const grp of container.querySelectorAll<HTMLElement>('.mutator-seg-group')) {
-      bindRovingGroup(grp, { itemSelector: '.mutator-seg-btn' });
+      bindRovingGroup(grp, { itemSelector: '.mutator-seg-btn' }, listenerOptions(this));
     }
     this._boundMutatorHandlers.set(container, { onChangeEvt, onClickEvt });
   }
@@ -1724,61 +1753,7 @@ export class ExpansionHud extends CachedDomController {
         );
       }
     }
-
-    // Live active bonus icon chips inside #relic-vault-strip when coreCount >= 1 (full text on hover)
-    const activeEffectItems = this._resolveVaultActiveEffectItems(bonuses, localFaction, effectiveOwned);
-    if (this.vaultActiveSummaryEl) {
-      const showSummary = effectiveOwned >= 1 && activeEffectItems.length > 0;
-      this._setHidden('vaultSummaryHidden', this.vaultActiveSummaryEl, !showSummary);
-      if (showSummary) {
-        const effKey = activeEffectItems.map((e) => e.label).join('|');
-        if (this._domCache.vaultSummaryKey !== effKey) {
-          this._domCache.vaultSummaryKey = effKey;
-          for (const cleanup of this._vaultSummaryTooltipCleanups) cleanup();
-          this._vaultSummaryTooltipCleanups = [];
-          this.vaultActiveSummaryEl.replaceChildren();
-          const tooltipPopover =
-            typeof document !== 'undefined' ? document.getElementById('hud-tooltip-popover') : null;
-          const activeBonusDesc = t('uiHud.vault.activeBonusTooltip', undefined, 'Core Vault active bonus');
-          for (let i = 0; i < activeEffectItems.length; i++) {
-            const { label, icon } = activeEffectItems[i];
-            const chip = document.createElement('button');
-            chip.type = 'button';
-            chip.className = 'relic-active-chip';
-            chip.dataset.label = label;
-            chip.dataset.tooltip = label;
-            chip.setAttribute('aria-label', label);
-            if (icon) {
-              chip.innerHTML = getBonusIconSvg(label, undefined, 'buff', icon);
-            } else {
-              chip.innerHTML = getBonusIconSvg(label, undefined, 'buff');
-            }
-            if (tooltipPopover) {
-              const cleanup = attachFallbackTooltip(
-                chip,
-                tooltipPopover,
-                (_trigger, popover) => {
-                  popover.dataset.tone = 'warn';
-                  popover.replaceChildren();
-                  const hdr = document.createElement('div');
-                  hdr.className = 'hud-tip-title';
-                  hdr.textContent = label;
-                  const body = document.createElement('div');
-                  body.className = 'hud-tip-body';
-                  body.textContent = activeBonusDesc;
-                  popover.append(hdr, body);
-                },
-                { placement: 'top', gap: 8 }
-              );
-              this._vaultSummaryTooltipCleanups.push(cleanup);
-            } else {
-              chip.title = label;
-            }
-            this.vaultActiveSummaryEl.appendChild(chip);
-          }
-        }
-      }
-    }
+    this._renderVaultSummary(bonuses, localFaction, effectiveOwned);
 
     // Prepare Core Vault Breakdown Popover data
     const bldgCounts = new Map();
@@ -1874,6 +1849,63 @@ export class ExpansionHud extends CachedDomController {
           this.skyDropTimerEl,
           isTargetMode ? targetLbl : isReady ? readyLbl : `${Math.ceil(skyDropCd)}s`
         );
+      }
+    }
+  }
+
+  private _renderVaultSummary(bonuses: any, localFaction: any, effectiveOwned: any): void {
+    // Live active bonus icon chips inside #relic-vault-strip when coreCount >= 1 (full text on hover)
+    const activeEffectItems = this._resolveVaultActiveEffectItems(bonuses, localFaction, effectiveOwned);
+    if (this.vaultActiveSummaryEl) {
+      const showSummary = effectiveOwned >= 1 && activeEffectItems.length > 0;
+      this._setHidden('vaultSummaryHidden', this.vaultActiveSummaryEl, !showSummary);
+      if (showSummary) {
+        const effKey = activeEffectItems.map((e) => e.label).join('|');
+        if (this._domCache.vaultSummaryKey !== effKey) {
+          this._domCache.vaultSummaryKey = effKey;
+          for (const cleanup of this._vaultSummaryTooltipCleanups) cleanup();
+          this._vaultSummaryTooltipCleanups = [];
+          this.vaultActiveSummaryEl.replaceChildren();
+          const tooltipPopover = typeof document !== 'undefined' ? document.getElementById('build-info-card') : null;
+          const activeBonusDesc = t('uiHud.vault.activeBonusTooltip', undefined, 'Core Vault active bonus');
+          for (let i = 0; i < activeEffectItems.length; i++) {
+            const { label, icon } = activeEffectItems[i];
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = 'relic-active-chip';
+            chip.dataset.label = label;
+            chip.dataset.tooltip = label;
+            chip.setAttribute('aria-label', label);
+            if (icon) {
+              chip.innerHTML = getBonusIconSvg(label, undefined, 'buff', icon);
+            } else {
+              chip.innerHTML = getBonusIconSvg(label, undefined, 'buff');
+            }
+            if (tooltipPopover) {
+              const cleanup = attachFallbackTooltip(
+                chip,
+                tooltipPopover,
+                (_trigger, popover) => {
+                  presentInfoCard(popover, 'simple');
+                  popover.dataset.tone = 'warn';
+                  popover.replaceChildren();
+                  const hdr = document.createElement('div');
+                  hdr.className = 'hud-tip-title';
+                  hdr.textContent = label;
+                  const body = document.createElement('div');
+                  body.className = 'hud-tip-body';
+                  body.textContent = activeBonusDesc;
+                  popover.append(hdr, body);
+                },
+                { placement: 'top', gap: 8 }
+              );
+              this._vaultSummaryTooltipCleanups.push(cleanup);
+            } else {
+              chip.title = label;
+            }
+            this.vaultActiveSummaryEl.appendChild(chip);
+          }
+        }
       }
     }
   }
@@ -2003,6 +2035,7 @@ export class ExpansionHud extends CachedDomController {
     this.coreDelays.sync('siege_clock', sim, playerTeam, playable && sim.gameMode === 'monolith_siege');
     const anyAsc = showRelicAsc || showSacredAsc || showWonderAsc;
     this._setHidden('ascHidden', this.ascendanceEl, !anyAsc);
+    this.ascendanceEl?.parentElement?.classList?.toggle('ascendance-visible', anyAsc);
     if (!anyAsc) return;
 
     const toneFor = (holderTeam: number, holderAll: number | null): 'is-neutral' | 'is-friendly' | 'is-enemy' => {
@@ -2452,5 +2485,10 @@ export class ExpansionHud extends CachedDomController {
         return hint;
       }
     );
+  }
+
+  dispose(): void {
+    disposeDom(this);
+    for (const detach of this._vaultSummaryTooltipCleanups.splice(0)) detach();
   }
 }

@@ -16,6 +16,8 @@
  */
 
 import crypto from 'node:crypto';
+import { signalAuthAction } from '../src/net/pqcShared.js';
+import { PqcError, pqcErrorResponse, validateDsaPublicKey, verifyHostPqcAuth } from './_pqc.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createUpstashClient, handleOptionsPreflight, readStreamBuffer, resolveUpstashEnv } from './_http.js';
 
@@ -63,6 +65,7 @@ export interface SignalRequest extends IncomingMessage {
 export type SignalResponse = ServerResponse;
 
 export interface SignalRoomRecord {
+  hostPqcPublicKey?: string;
   roomCode: string;
   hostPeerId: string;
   hostSecret: string;
@@ -89,6 +92,9 @@ export interface SignalAnswerRecord {
 export type SignalOfferRef = Pick<SignalOfferRecord, 'peerId' | 'offerId'>;
 
 export interface SignalStore {
+  /** Signature freshness and nonce expiry must use one clock across server instances. */
+  authTimeMs: () => Promise<number>;
+  consumeNonce: (key: string, ttl: number) => Promise<boolean>;
   getRoom: (roomCode: string) => Promise<SignalRoomRecord | null>;
   putRoom: (room: SignalRoomRecord, ttlSec: number) => Promise<void>;
   deleteRoom: (roomCode: string) => Promise<void>;
@@ -218,8 +224,19 @@ export function createMemorySignalStore(nowFn: () => number = Date.now): SignalS
   const offers = new Map<string, { map: Map<string, SignalOfferRecord>; exp: number }>();
   const answers = new Map<string, { data: SignalAnswerRecord; exp: number }>();
   const rateLimits = new Map<string, { count: number; exp: number }>();
+  const nonces = new Map<string, number>();
 
   return {
+    async authTimeMs() {
+      return nowFn();
+    },
+    async consumeNonce(key, ttl) {
+      const now = nowFn();
+      for (const [nonce, expiry] of nonces) if (expiry <= now) nonces.delete(nonce);
+      if (nonces.has(key)) return false;
+      nonces.set(key, now + ttl * 1000);
+      return true;
+    },
     async getRoom(roomCode) {
       const e = rooms.get(roomCode);
       if (!e || nowFn() >= e.exp) {
@@ -328,6 +345,24 @@ export function createUpstashSignalStore(url: string, token: string): SignalStor
   }
 
   return {
+    async authTimeMs() {
+      const result = await redisCmd(['TIME']);
+      if (!Array.isArray(result) || result.length !== 2) throw new Error('Missing signal store time');
+      const seconds = Number(result[0]);
+      const micros = Number(result[1]);
+      if (
+        !Number.isSafeInteger(seconds) ||
+        seconds <= 0 ||
+        !Number.isInteger(micros) ||
+        micros < 0 ||
+        micros >= 1_000_000
+      )
+        throw new Error('Invalid signal store time');
+      return seconds * 1000 + Math.floor(micros / 1000);
+    },
+    async consumeNonce(key, ttl) {
+      return (await redisCmd(['SET', 'sig:nonce:' + key, '1', 'EX', String(ttl), 'NX'])) === 'OK';
+    },
     async getRoom(roomCode) {
       const raw = await redisTogether(['HGET', lobbyKey(roomCode), ROOM_FIELD]);
       if (typeof raw !== 'string' || !raw) return null;
@@ -532,6 +567,19 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
         knownAnswer = answer;
       }
 
+      const verifyHost = async (key?: string) => {
+        if (!key) return; // Legacy WebCrypto hosts use the existing random secret over HTTPS.
+        await verifyHostPqcAuth({
+          auth: body.pqcAuth,
+          action: signalAuthAction(body),
+          roomCode,
+          expectedPublicKey: key,
+          expectedAlg: 'ML-DSA-65',
+          consumeNonce: (nonce, ttl) => store.consumeNonce(nonce, ttl),
+          nowMs: await store.authTimeMs(),
+        });
+      };
+
       if (action === 'host') {
         const peerId = typeof body.peerId === 'string' ? body.peerId.trim() : '';
         if (!PEER_ID_RE.test(peerId)) {
@@ -551,6 +599,10 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
             sendJson(res, 409, { ok: false, error: 'Room code already hosted by another peer', code: 'ROOM_TAKEN' });
             return;
           }
+          if (existing.hostPqcPublicKey !== body.hostPqcPublicKey) {
+            throw new PqcError('Room signing identity changed', 403, 'PQC_KEY_MISMATCH');
+          }
+          await verifyHost(existing.hostPqcPublicKey);
           const updated: SignalRoomRecord = {
             ...existing,
             hostPeerId: peerId,
@@ -570,9 +622,14 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
           sendJson(res, 429, { ok: false, error: 'Too many rooms created from this IP', code: 'RATE_LIMITED' });
           return;
         }
+        const hostPqcPublicKey =
+          body.hostPqcPublicKey !== undefined || body.pqcAuth !== undefined
+            ? validateDsaPublicKey(body.hostPqcPublicKey, 'ML-DSA-65').publicKey
+            : undefined;
+        await verifyHost(hostPqcPublicKey);
         const ts = now();
         await store.putRoom(
-          { roomCode, hostPeerId: peerId, hostSecret, maxPeers, createdAt: ts, updatedAt: ts },
+          { roomCode, hostPeerId: peerId, hostSecret, hostPqcPublicKey, maxPeers, createdAt: ts, updatedAt: ts },
           SIGNAL_ROOM_TTL_SEC
         );
         sendJson(res, 200, { ok: true, roomCode, maxPeers, ttlSec: SIGNAL_ROOM_TTL_SEC });
@@ -591,6 +648,7 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
         if (!authorized && !(await isAllowed(store, ipHash))) return refuse();
         const room = requireAuthorizedHostRoom(lobby?.room, hostSecret, res);
         if (!room || !lobby) return;
+        await verifyHost(room.hostPqcPublicKey);
         const nextMax = body.maxPeers !== undefined ? clampMaxPeers(body.maxPeers) : room.maxPeers;
         if (nextMax !== room.maxPeers || Math.abs(now() - room.updatedAt) >= SIGNAL_ROOM_REFRESH_SEC * 1000) {
           await store.putRoom({ ...room, maxPeers: nextMax, updatedAt: now() }, SIGNAL_ROOM_TTL_SEC);
@@ -617,6 +675,7 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
         }
         const room = requireAuthorizedHostRoom(knownRoom, hostSecret, res);
         if (!room) return;
+        await verifyHost(room.hostPqcPublicKey);
         const ansObj = body.answer as { type?: unknown; sdp?: unknown } | null;
         if (!ansObj || ansObj.type !== 'answer') {
           sendJson(res, 400, { ok: false, error: 'Expected WebRTC answer object' });
@@ -702,6 +761,7 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
         const hostSecret = typeof body.hostSecret === 'string' ? body.hostSecret.trim() : '';
         const room = requireAuthorizedHostRoom(knownRoom, hostSecret, res);
         if (!room) return;
+        await verifyHost(room.hostPqcPublicKey);
         await store.deleteRoom(roomCode);
         sendJson(res, 200, { ok: true });
         return;
@@ -709,8 +769,8 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
 
       sendJson(res, 400, { ok: false, error: `Unknown signal action "${action}"` });
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Signaling error';
-      sendJson(res, 500, { ok: false, error: msg });
+      const { statusCode, payload } = pqcErrorResponse(err, 'Signaling error');
+      sendJson(res, statusCode, payload);
     }
   };
 

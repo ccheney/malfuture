@@ -1,3 +1,5 @@
+import { asReplaySim, computeCheckpointHash, must } from './simBatchHelpers.js';
+import { ReplayManager, PlaybackController, REPLAY_SIM_VERSION } from '../src/game/replayManager.js';
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
 import { Simulation } from '../src/game/simulation.js';
@@ -311,4 +313,107 @@ test('Drone positions stay in motion through the start and end of the firing win
       }
     }
   }
+});
+
+test('Swarm spark density leaves both sorties and the next gameplay roll identical', () => {
+  function run(suppress: boolean) {
+    const sim = new Simulation({ mapId: 'rustbasin', seed: 1337, enableAI: false });
+    const carrier = sim.spawnUnit(0, 'swarmer', 60, 80)!;
+    const tank = sim.spawnUnit(1, 'tank', 72, 80)!;
+    const losses = [];
+    for (let i = 0; i < 2; i++) {
+      sim._fireWeapon(carrier, carrier.weapon!, tank);
+      const swarm = sim.activeSwarms[0];
+      if (!i && suppress) swarm.sparkTimer = 10;
+      for (let j = 0; j < 100 && sim.activeSwarms.length; j++) sim._updateActiveSwarms(SIM_DT);
+      assert.equal(sim.activeSwarms.length, 0);
+      losses.push(swarm.targetLost);
+    }
+    return { losses, reserve: carrier.droneReserve, hp: tank.hp, roll: sim.rng.next() };
+  }
+  assert.deepEqual(run(true), run(false));
+});
+
+test('Two recorded sorties replay with identical combat rolls under different spark schedules', () => {
+  const options = { mapId: 'rustbasin', seed: 1337, enableAI: false };
+  function start() {
+    const sim = new Simulation(options);
+    const carrier = must(sim.spawnUnit(0, 'swarmer', 60, 80));
+    const tank = must(sim.spawnUnit(1, 'tank', 72, 80));
+    tank.empTimer = 100;
+    const hp = tank.hp;
+    const flights = new Map<number, Simulation['activeSwarms'][number]>();
+    const sparks: number[] = [];
+    const emit = sim.pushEffect.bind(sim);
+    sim.pushEffect = (effect) => {
+      if (effect?.type === 'impact' && effect.blastProfile === 'cyber_droid') sparks.push(sim.tick);
+      return emit(effect);
+    };
+    function run(step: () => void, timing: 'normal' | 'dense' | 'none' | 'offset') {
+      for (let n = 0; n < 160; n++) {
+        for (const swarm of sim.activeSwarms) {
+          if (timing === 'dense') swarm.sparkTimer = 0;
+          if (timing === 'none') swarm.sparkTimer = 10;
+          if (timing === 'offset') swarm.sparkTimer = (swarm.lostSoFar ?? 0) % 2 === 0 ? 10 : 0;
+        }
+        step();
+        for (const swarm of sim.activeSwarms) flights.set(swarm.id, swarm);
+        if (flights.size === 2 && !sim.activeSwarms.length) break;
+      }
+      assert.equal(flights.size, 2);
+      assert.equal(carrier.droneDeployed, 0);
+      const losses = [...flights.values()].map((f) => f.targetLost);
+      assert.ok(losses.every((n) => n != null && n > 0));
+      assert.ok(tank.hp < hp);
+      return {
+        losses,
+        damage: hp - tank.hp,
+        reserve: carrier.droneReserve,
+        tick: sim.tick,
+        hash: computeCheckpointHash(sim),
+        next: sim.rng.next(),
+      };
+    }
+    return { sim, run, carrier, tank, sparks };
+  }
+
+  const live = start();
+  const recorder = new ReplayManager();
+  recorder.startRecording({ ...options, teams: live.sim.teams });
+  const order = { unitIds: [live.carrier.id], targetId: live.tank.id };
+  assert.ok(live.sim.executeNetCommand(0, 'attackTarget', order));
+  recorder.recordCommand(0, 0, 'attackTarget', order);
+  const outcome = live.run(() => {
+    live.sim.step();
+    recorder.advanceTick(live.sim.tick);
+    if (live.sim.tick % 10 === 0) recorder.recordCheckpoint(live.sim.tick, computeCheckpointHash(live.sim));
+  }, 'normal');
+  const replay = recorder.stopRecording(live.sim.tick);
+  assert.equal(replay.header.simVersion, REPLAY_SIM_VERSION);
+  assert.ok(live.sparks.length > 0);
+  for (const timing of ['none', 'dense', 'offset'] as const) {
+    const watched = start();
+    const playback = new PlaybackController(replay, {
+      sim: asReplaySim(watched.sim),
+      onVersionNotice: () => assert.fail('same-version replay rejected'),
+      onCheckpointMismatch: ({ tick }) => assert.fail('combat diverged at tick ' + tick),
+    });
+    assert.deepEqual(
+      watched.run(() => playback.stepTick(), timing),
+      outcome
+    );
+    assert.ok(playback.getState().ended);
+    if (timing === 'none') assert.equal(watched.sparks.length, 0);
+    if (timing === 'dense') assert.ok(watched.sparks.length > live.sparks.length);
+    if (timing === 'offset') assert.ok(watched.sparks.length > 0 && watched.sparks[0] !== live.sparks[0]);
+  }
+  const notices: string[] = [];
+  new PlaybackController(
+    { ...replay, header: { ...replay.header, simVersion: '1.0.0' } },
+    {
+      sim: asReplaySim(start().sim),
+      onVersionNotice: (recorded, current) => notices.push(recorded + ' -> ' + current),
+    }
+  );
+  assert.deepEqual(notices, ['1.0.0 -> ' + REPLAY_SIM_VERSION]);
 });

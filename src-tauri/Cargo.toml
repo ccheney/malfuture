@@ -1,6 +1,6 @@
 [package]
 name = "malfuture"
-version = "1.9.10"
+version = "1.9.11"
 description = "MALFUTURE — Free Cyberpunk Real-Time Strategy Game"
 authors = ["Chris Cheney"]
 edition = "2021"

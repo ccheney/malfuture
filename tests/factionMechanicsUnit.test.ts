@@ -625,7 +625,7 @@ describe('3. Chitin Covenant mechanics', () => {
     stepChitinCombatPassives(sim, 2.3);
     assert.equal(tank.type, 'siege');
     assert.equal(tank.morphProgress, 0);
-    assert.equal(tank.morphTarget, null);
+    assert.equal(tank.morphTargetType, null);
   });
 
   test('spawnChitinDeathSporelings and digestChitinBiomass', () => {
@@ -928,7 +928,7 @@ describe('6. 15 Asymmetric Commander Powers (Recon, EMP, Catalyst x 5 factions)'
     // Ironbloom: 520 slag-hammer + -40% wall armor fracture + 4 Voltaic vents
     const ib = createMockSim(['ironbloom', 'glassbone']);
     const enemyWall = addBuilding(ib, { id: 1, type: 'wall', team: 1, x: 60, z: 60, hp: 1000, maxHp: 1000 });
-    const ibRes = applyFactionCatalystEffect(ib, 0, 60, 60, { radius: 7.5, damage: 420 });
+    const ibRes = applyFactionCatalystEffect(ib, 0, 60, 60, { radiusTiles: 3.75, damage: 420 });
     assert.equal(ibRes.seededVents, 4);
     assert.equal(enemyWall.armorFractureReduction, 0.4);
     assert.ok(enemyWall.hp < 500, 'Slag-hammer deals 520+ fractured damage');
@@ -943,7 +943,7 @@ describe('6. 15 Asymmetric Commander Powers (Recon, EMP, Catalyst x 5 factions)'
     addBuilding(gb, { id: 10, type: 'yard', team: 0, x: 20, z: 60 });
     const onLine = addUnit(gb, { id: 11, type: 'tank', team: 1, x: 70, z: 60, hp: 600, maxHp: 600 });
     const offLine = addUnit(gb, { id: 12, type: 'tank', team: 1, x: 60, z: 70, hp: 600, maxHp: 600 });
-    const gbRes = applyFactionCatalystEffect(gb, 0, 60, 60, { radius: 7.5, damage: 420 });
+    const gbRes = applyFactionCatalystEffect(gb, 0, 60, 60, { radiusTiles: 3.75, damage: 420 });
     assert.equal(gbRes.hits, 1);
     assert.equal(onLine.hp, 180);
     assert.equal(offLine.hp, 600);
@@ -952,7 +952,7 @@ describe('6. 15 Asymmetric Commander Powers (Recon, EMP, Catalyst x 5 factions)'
     // Chitin: Vitrix crystal bed terraforming + 6 volatile broodling bursts
     const ch = createMockSim(['chitin', 'ironbloom']);
     const chEnemy = addUnit(ch, { id: 20, type: 'tank', team: 1, x: 64, z: 60, hp: 600, maxHp: 600 });
-    const chRes = applyFactionCatalystEffect(ch, 0, 60, 60, { radius: 7.5, damage: 420 });
+    const chRes = applyFactionCatalystEffect(ch, 0, 60, 60, { radiusTiles: 3.75, damage: 420 });
     assert.ok(chRes.hits >= 1);
     assert.ok(chEnemy.hp < 600);
     assert.ok((chEnemy.corrosionStacks ?? 0) >= 1);
@@ -967,7 +967,7 @@ describe('6. 15 Asymmetric Commander Powers (Recon, EMP, Catalyst x 5 factions)'
     const tank = addUnit(au, { id: 32, type: 'tank', team: 1, x: 60, z: 58, hp: 600, maxHp: 600 });
     const droid = addUnit(au, { id: 33, type: 'droid', team: 1, x: 61, z: 61, hp: 145, maxHp: 145 });
     const lanceDmg = FACTION_MECHANICS_CONSTANTS.aurelia.catalystLanceDamage;
-    const auRes = applyFactionCatalystEffect(au, 0, 60, 60, { radius: 7.5, damage: 800 });
+    const auRes = applyFactionCatalystEffect(au, 0, 60, 60, { radiusTiles: 3.75, damage: 800 });
     assert.equal(auRes.lancesFired, 3);
     assert.equal(levi.hp, 2000 - lanceDmg);
     assert.equal(rail.hp, 740 - lanceDmg);
@@ -977,7 +977,7 @@ describe('6. 15 Asymmetric Commander Powers (Recon, EMP, Catalyst x 5 factions)'
     // Rustborn: 14-shell staggered cluster barrage + crater mines
     const rb = createMockSim(['rustborn', 'ironbloom']);
     const rbEnemy = addUnit(rb, { id: 40, type: 'tank', team: 1, x: 60, z: 60, hp: 600, maxHp: 600 });
-    const rbRes = applyFactionCatalystEffect(rb, 0, 60, 60, { radius: 7.5, damage: 420 });
+    const rbRes = applyFactionCatalystEffect(rb, 0, 60, 60, { radiusTiles: 3.75, damage: 420 });
     assert.equal(rbRes.shellsFired, 14);
     assert.equal(rbRes.minesPlaced, 6);
     assert.ok(rbEnemy.hp < 600);

@@ -14,6 +14,7 @@
  *    Sleeper spring triggers, Compound Lockdowns, Commander Powers, and Leviathan aura escorts.
  */
 
+import { RoleSet, RoleMap, type UnitRoles } from './unitRoles.js';
 import { isSupportVehicle } from '../sim/supportOrders.js';
 import { WORLD_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { UNITS, POWERS } from '../config.js';
@@ -229,7 +230,7 @@ export function evaluateDoomsdayCatalystStrike(
 ): DoomsdayStrikePlan | null {
   if (readyCannons <= 0 || knownBuildings.length === 0) return null;
 
-  const strikeRadius = POWERS.catalyst_strike?.radius ?? 7.5;
+  const strikeRadius = (POWERS.catalyst_strike?.radiusTiles ?? 3.75) * TILE_SIZE;
   const baseDmg = POWERS.catalyst_strike?.damage ?? 800;
   const domeRadius = AEGIS_SHIELD_RADIUS;
   const domeRadiusSq = domeRadius * domeRadius;
@@ -614,28 +615,29 @@ export class AISquadCommander {
   doomsdayRaidCooldown: number;
   morphCooldown: number;
   stagingTicks: number;
+  readonly unitRoleById: UnitRoles = new Map();
   lastWaveIds: Set<number>;
-  scoutingUnitIds: Set<number>;
+  scoutingUnitIds: RoleSet;
   scoutTargets: Map<number, ScoutTarget>;
-  activeDefendingIds: Set<number>;
-  sallyUnitIds: Set<number>;
-  retreatingUnitIds: Set<number>;
-  relayCaptureAssignments: Map<number, number>;
-  sacredCaptureAssignments: Map<number, number | string>;
+  activeDefendingIds: RoleSet;
+  sallyUnitIds: RoleSet;
+  retreatingUnitIds: RoleSet;
+  relayCaptureAssignments: RoleMap<number>;
+  sacredCaptureAssignments: RoleMap<number | string>;
   private readonly _sacredRetryAt = new Map<number | string, number>();
-  waystationCaptureAssignments: Map<number, number | string>;
-  landmarkCaptureAssignments: Map<number, number | string>;
-  garrisonAssignments: Map<number, number | string>;
-  chokeAssignments: Map<number, ChokeAssignment>;
-  relicAssignments: Map<number, RelicAssignment>;
+  waystationCaptureAssignments: RoleMap<number | string>;
+  landmarkCaptureAssignments: RoleMap<number | string>;
+  garrisonAssignments: RoleMap<number | string>;
+  chokeAssignments: RoleMap<ChokeAssignment>;
+  relicAssignments: RoleMap<RelicAssignment>;
   private readonly _coreRuns = new CoreRunHistory();
-  vaultRaidAssignments: Map<number, VaultRaidAssignment>;
-  flankAssignments: Map<number, FlankAssignment>;
+  vaultRaidAssignments: RoleMap<VaultRaidAssignment>;
+  flankAssignments: RoleMap<FlankAssignment>;
   ambushUnitIds: Set<number>;
   coverUnitIds: Set<number>;
-  leviathanEscortIds: Map<number, number>;
-  mcvEscortIds: Set<number>;
-  mcvInterceptIds: Set<number>;
+  leviathanEscortIds: RoleMap<number>;
+  mcvEscortIds: RoleSet;
+  mcvInterceptIds: RoleSet;
   kitingCooldowns: Map<number, number>;
   scrapRouteCooldowns: Map<number, number>;
   relayAvoidUntil: Map<number, number>;
@@ -681,25 +683,25 @@ export class AISquadCommander {
     this.stagingTicks = 0;
     this.lastWaveIds = new Set();
 
-    this.scoutingUnitIds = new Set();
+    this.scoutingUnitIds = new RoleSet(this.unitRoleById, 'allowScouting');
     this.scoutTargets = new Map();
-    this.activeDefendingIds = new Set();
-    this.sallyUnitIds = new Set();
-    this.retreatingUnitIds = new Set();
-    this.relayCaptureAssignments = new Map();
-    this.sacredCaptureAssignments = new Map();
-    this.waystationCaptureAssignments = new Map();
-    this.landmarkCaptureAssignments = new Map();
-    this.garrisonAssignments = new Map();
-    this.chokeAssignments = new Map();
-    this.relicAssignments = new Map();
-    this.vaultRaidAssignments = new Map();
-    this.flankAssignments = new Map();
+    this.activeDefendingIds = new RoleSet(this.unitRoleById, 'allowDefending');
+    this.sallyUnitIds = new RoleSet(this.unitRoleById, 'allowSally');
+    this.retreatingUnitIds = new RoleSet(this.unitRoleById, 'retreat');
+    this.relayCaptureAssignments = new RoleMap(this.unitRoleById, 'allowRelay');
+    this.sacredCaptureAssignments = new RoleMap(this.unitRoleById, 'allowSacred');
+    this.waystationCaptureAssignments = new RoleMap(this.unitRoleById, 'allowWaystation');
+    this.landmarkCaptureAssignments = new RoleMap(this.unitRoleById, 'allowLandmark');
+    this.garrisonAssignments = new RoleMap(this.unitRoleById, 'allowGarrison');
+    this.chokeAssignments = new RoleMap(this.unitRoleById, 'allowChoke');
+    this.relicAssignments = new RoleMap(this.unitRoleById, 'allowRelic');
+    this.vaultRaidAssignments = new RoleMap(this.unitRoleById, 'allowVault');
+    this.flankAssignments = new RoleMap(this.unitRoleById, 'allowFlank');
     this.ambushUnitIds = new Set();
     this.coverUnitIds = new Set();
-    this.leviathanEscortIds = new Map();
-    this.mcvEscortIds = new Set();
-    this.mcvInterceptIds = new Set();
+    this.leviathanEscortIds = new RoleMap(this.unitRoleById, 'allowEscort');
+    this.mcvEscortIds = new RoleSet(this.unitRoleById, 'allowMcvEscort');
+    this.mcvInterceptIds = new RoleSet(this.unitRoleById, 'allowMcvIntercept');
     this.kitingCooldowns = new Map();
     this.scrapRouteCooldowns = new Map();
     this.relayAvoidUntil = new Map();
@@ -824,7 +826,7 @@ export class AISquadCommander {
   }
 
   _reconcileCaptureSquad<TId>(
-    assignments: Map<number, TId>,
+    assignments: RoleMap<TId>,
     target: { id: TId; x: number; z: number },
     unitPool: AIUnitState[],
     desiredCount: number,
@@ -1004,22 +1006,9 @@ export class AISquadCommander {
   }
 
   _isUnitReserved(unitId: number, options: ReserveCheckOptions = {}): boolean {
-    if (this.retreatingUnitIds.has(unitId)) return true;
-    if (!options.allowDefending && this.activeDefendingIds.has(unitId)) return true;
-    if (!options.allowSally && this.sallyUnitIds.has(unitId)) return true;
-    if (!options.allowScouting && this.scoutingUnitIds.has(unitId)) return true;
-    if (!options.allowRelay && this.relayCaptureAssignments.has(unitId)) return true;
-    if (!options.allowSacred && this.sacredCaptureAssignments.has(unitId)) return true;
-    if (!options.allowWaystation && this.waystationCaptureAssignments.has(unitId)) return true;
-    if (!options.allowLandmark && this.landmarkCaptureAssignments.has(unitId)) return true;
-    if (!options.allowGarrison && this.garrisonAssignments.has(unitId)) return true;
-    if (!options.allowChoke && this.chokeAssignments.has(unitId)) return true;
-    if (!options.allowRelic && this.relicAssignments.has(unitId)) return true;
-    if (!options.allowVault && this.vaultRaidAssignments.has(unitId)) return true;
-    if (!options.allowFlank && this.flankAssignments.has(unitId)) return true;
-    if (!options.allowEscort && this.leviathanEscortIds.has(unitId)) return true;
-    if (!options.allowMcvEscort && this.mcvEscortIds.has(unitId)) return true;
-    if (!options.allowMcvIntercept && this.mcvInterceptIds.has(unitId)) return true;
+    const roles = this.unitRoleById.get(unitId);
+    if (!roles) return false;
+    for (const role of roles.keys()) if (role === 'retreat' || !options[role]) return true;
     return false;
   }
 
@@ -1291,231 +1280,30 @@ export class AISquadCommander {
     influenceMap: AIInfluenceMap | null = null,
     brainState: AIBrainState | null = null
   ): void {
-    if (!this.sim || this.sim.gameOver || !Number.isFinite(dt) || dt <= 0) return;
-    const teamState = this.sim.teams?.[this.team];
-    if (!teamState || teamState.defeated) return;
+    const prepareSquads = this._prepareSquads(dt, perceptionSnap, influenceMap, brainState);
 
-    this.waveTimer += dt;
-    this.scoutTimer += dt;
-    this.relayRetryCooldown = Math.max(0, this.relayRetryCooldown - dt);
-    this.vaultCooldown = Math.max(0, this.vaultCooldown - dt);
-    this.flankCooldown = Math.max(0, this.flankCooldown - dt);
-    this.sapperCooldown = Math.max(0, this.sapperCooldown - dt);
-    this.doomsdayRaidCooldown = Math.max(0, this.doomsdayRaidCooldown - dt);
-    this.morphCooldown = Math.max(0, this.morphCooldown - dt);
+    if (!prepareSquads) return;
 
-    const myBuildings = this._myBuildingsBuf;
-    myBuildings.length = 0;
-    const rawBlds = Array.isArray(perceptionSnap?.myBuildings) ? perceptionSnap.myBuildings : this.sim.buildings || [];
-    for (let i = 0; i < rawBlds.length; i++) {
-      const b = rawBlds[i];
-      if (b && b.hp > 0 && b.team === this.team) myBuildings.push(b);
-    }
+    const protectObjectives = this._protectObjectives(prepareSquads);
 
-    let myUnits = this._myUnitsBuf;
-    myUnits.length = 0;
-    const rawUnits = Array.isArray(perceptionSnap?.myUnits) ? perceptionSnap.myUnits : this.sim.units || [];
-    for (let i = 0; i < rawUnits.length; i++) {
-      const u = rawUnits[i];
-      if (u && u.hp > 0 && u.team === this.team && !u.garrisonedIn) myUnits.push(u);
-    }
+    this._defendAndRepair(protectObjectives);
 
-    if (myBuildings.length === 0 && myUnits.length === 0) return;
-
-    const fog = this._getFog(perceptionSnap);
-    const home = this._getHomeAnchor(myBuildings);
-    const visible = this._collectVisibleEnemies(fog, perceptionSnap);
-
-    this._pruneState(myUnits, myBuildings, visible.units, perceptionSnap);
-
-    const siegeCtx = perceptionSnap?.siegeContext ?? getMonolithSiegeContext(this.sim, this.team);
-
-    // Separate the support line before assigning jobs. In particular, an
-    // installed Core must never trigger collection or return-to-vault orders.
-    const support = myUnits.filter((u) => isSupportVehicle(u.type) && !u.isDecoy);
-    if (support.length) myUnits = myUnits.filter((u) => !isSupportVehicle(u.type));
-
-    // 0. Tactical Gauntlet co-op AI ally mode adapter (zero-base RTT objectives)
-    if (this.sim?.gameMode === 'tactical_gauntlet' || perceptionSnap?.gauntletIntel?.active) {
-      runTacticalGauntletAllyStep(this.sim, this.team, myUnits, perceptionSnap);
-      followColumns(this.sim, support, myUnits, myBuildings, home, this.lastWaveIds, this.retreatingUnitIds);
-      return;
-    }
-
-    const factionId = teamState.faction || teamState.factionId || 'ironbloom';
-    const winning = friendlyCountdown(this.sim, this.team);
-    const crisisState = winning
-      ? createIdleCrisisState()
-      : (brainState?.crisisState ??
-        evaluateCrisisState(this.sim, this.team, perceptionSnap, (ot) => this._isEnemy(ot), this.difficulty));
-    this._activeCrisisState = crisisState;
-    const passage = passageObjective(this.sim, this.team, crisisState);
-    // Field maneuvers and powers follow the same rules as automatic fire.
-    const advancing = passage && myUnits.some((u) => marchingToObjective(u, passage));
-    const fieldContacts = advancing
-      ? this._columnContacts(visible, passage)
-      : passage
-        ? { units: this._postContacts(visible.units, myBuildings, passage), buildings: visible.buildings }
-        : visible;
-
-    const crisisMobilizing = Number.isFinite(crisisState.timeLeft);
-    const siegeProto = getSiegeProtocolDirective(this.sim, this.team, perceptionSnap);
-
-    // A carrier can be a scout, an engineer, or a soldier in a moving column.
-    // Keep the small retrieval party out of every other order pool, including
-    // faction maneuvers, patrols, hazard dodges, and crisis recalls.
-    this._handleRelicReturnAndIntercept(myBuildings, myUnits, visible.units, perceptionSnap);
-    this._handleRelicPickup(myUnits, myBuildings, perceptionSnap, home, crisisMobilizing || !!winning);
-    if (this.relicAssignments.size) {
-      myUnits = myUnits.filter((u) => u.hasRelicId == null && !this.relicAssignments.has(u.id));
-    }
-
-    // 1. Immediate survival: Orbital crash evacuation (wx/wz), Doomsday strike Lockdown/scatter, Ion Storm / Acid Surge
-    const mobile = support.length ? myUnits.concat(support) : myUnits;
-    const crash = handleOrbitalCrashEvacuation(this.sim, mobile, influenceMap);
-    const strikes = handleDoomsdayIncomingStrikes(
-      this.sim,
-      this.team,
-      myBuildings,
-      mobile,
-      perceptionSnap?.doomsdayIntel?.incomingThreatStrikes
-    );
-    const disasterRes = handleDisasterAdaptations(this.sim, this.team, factionId, mobile, perceptionSnap, influenceMap);
-
-    // 1b. Crisis mobilization recall (runs BEFORE defense, cover, flanking, and garrisons so side tasks never starve the assault)
-    if (crisisMobilizing) {
-      this.relayCaptureAssignments.clear();
-      this.waystationCaptureAssignments.clear();
-      this.landmarkCaptureAssignments.clear();
-      this.vaultRaidAssignments.clear();
-      this.flankAssignments.clear();
-      this.ambushUnitIds.clear();
-      this.coverUnitIds.clear();
-      if (crisisState.kind !== 'sacred') this.sacredCaptureAssignments.clear();
-      if (crisisState.stage === 'desperation') {
-        this.activeDefendingIds.clear();
-        this.retreatingUnitIds.clear();
-      }
-      handleGarrisonEjectAndFilter(this.sim, this.team, myUnits, perceptionSnap, crisisState.stage);
-    }
-
-    // 3. Repair retreat micro on Hard/Brutal/Unfair (suppressed during urgent countdown crisis)
-    if (crisisState.suppressRetreatMicro) {
-      this.retreatingUnitIds.clear();
-    } else {
-      this._handleRetreatMicro(myBuildings, myUnits, siegeCtx);
-    }
-
-    // 3b. Nomadic Protocol: MCV Escort (combat + towrig), Sudden Death MCV recall/defense, and enemy MCV interception
-    this._handleNomadicMcvProtectionAndEscort(myBuildings, myUnits, visible.units, perceptionSnap, brainState);
-
-    // First cover the objective that will end the match. Units already
-    // evacuating a blast or returning a core keep their orders.
-    let protection: ReturnType<typeof defendObjectives> | undefined;
-    const worksite = !winning && !crisisMobilizing ? ownWonderSite(this.sim, this.team, myBuildings, null) : undefined;
-    if (winning || crisisMobilizing || worksite) {
-      const evacuating = new Set([
-        ...crash.evacuatedIds,
-        ...strikes.scatteredUnitIds,
-        ...disasterRes.evacuatedAcidUnitIds,
-        ...disasterRes.recalledAirIds,
-      ]);
-      if (evacuating.size) myUnits = myUnits.filter((u) => !evacuating.has(u.id));
-    }
-    if (worksite && !finalCoreVault(this.sim, this.team, perceptionSnap)) {
-      const worker = guardWonder(this.sim, this.team, worksite, myUnits);
-      if (worker) {
-        this._releaseUnitFromNonCriticalRoles(worker.id);
-        myUnits = myUnits.filter((u) => u !== worker);
-      }
-    }
-    if (winning) {
-      if (winning.kind === 'sacred') {
-        // Keep the ground sentries inside each circle. The mobile force
-        // handles attacks on the approaches without vacating the sites.
-        this._handleSacredSites(teamState, myUnits, visible.units, perceptionSnap, influenceMap, null, home);
-      }
-      const sites = friendlyObjectives(this.sim, this.team, winning, perceptionSnap, myBuildings);
-      const guards = myUnits.filter(
-        (u) =>
-          u.hasRelicId == null &&
-          u.boardTargetId == null &&
-          !u.isDecoy &&
-          !u.morphing &&
-          (isCombatUnit(u) || u.type === 'engineer' || u.type === 'interceptor') &&
-          !this.mcvEscortIds.has(u.id) &&
-          !this.retreatingUnitIds.has(u.id) &&
-          (winning.kind !== 'sacred' || !this.sacredCaptureAssignments.has(u.id))
-      );
-      protection = defendObjectives(this.sim, this.team, winning, sites, guards, visible.units, perceptionSnap);
-      for (const id of protection.guards) {
-        this._releaseUnitFromNonCriticalRoles(id);
-        this.activeDefendingIds.delete(id);
-        this.lastWaveIds.delete(id);
-        this.sallyUnitIds.delete(id);
-      }
-      const reserved = protection.guards;
-      myUnits = myUnits.filter(
-        (u) => !reserved.has(u.id) && (winning.kind !== 'sacred' || !this.sacredCaptureAssignments.has(u.id))
-      );
-    }
-
-    // 4. Base defense, harvester protection & Monolith Defender / Siege Protocol staging
-    this._handleDefense(
-      myBuildings,
-      myUnits,
-      visible.units,
-      perceptionSnap,
-      influenceMap,
-      home,
-      siegeCtx,
-      crisisState,
-      siegeProto.active ? siegeProto.defenseAnchors : null
-    );
-    if (protection) for (const id of protection.guards) this.activeDefendingIds.add(id);
-
-    // 4b. Nomadic Protocol: intercept spotted enemy MCVs in transit (strictly FoW-gated)
-    this._handleNomadicMcvIntercept(myUnits, visible.units, perceptionSnap, brainState);
-
-    // 4c. Interactive map plays (Street Transformer EMP ambush, Maglev derail, Decoy flee, GeoVent dodge, Stealth sweep)
-    const mapPlays = handleInteractiveMapPlays(this.sim, this.team, myUnits, perceptionSnap, home, (ot) =>
-      this._isEnemy(ot)
-    );
-    this._stealthSweepTarget = mapPlays.stealthSweepTarget;
-
-    // 5. Sleeper spring, Compound Lockdown & Faction-Aware Commander Powers (all 15 variants)
-    this._handleTacticalAbilitiesAndPowers(
-      teamState,
-      myBuildings,
-      fieldContacts.units,
-      fog,
-      perceptionSnap,
-      home,
-      visible.buildings,
-      protection ? this._myUnitsBuf : myUnits,
-      crisisState,
-      protection?.rally
-    );
-
-    // 5b. Faction-specific tactical micro across all 5 factions (Ironbloom, Glassbone, Chitin, Aurelia, Rustborn)
-    this._handleFactionTactics(
+    const {
       teamState,
       myBuildings,
       myUnits,
-      fieldContacts,
       fog,
-      perceptionSnap,
-      influenceMap,
       home,
-      brainState
-    );
-
-    // 6. Tow-Rigs: tow nearby wrecks / stunned vehicles / hulks back to Refinery (+ Rustborn live harpoon)
-    this._handleTowRigs(myBuildings, myUnits, fog, influenceMap, perceptionSnap, teamState, visible.units);
-
-    // 7. Sappers: repair critical buildings, Core Heist, hack bridges, seal cryo leaks, capture landmarks, sabotage factories
-    this._handleSappers(teamState, myBuildings, myUnits, perceptionSnap, influenceMap, home, crisisState);
-
+      visible,
+      support,
+      winning,
+      crisisState,
+      crisisMobilizing,
+      siegeProto,
+      crash,
+      strikes,
+      disasterRes,
+    } = protectObjectives;
     // Individual objectives each want a few units. With six players their
     // combined demand can consume every reinforcement before a wave forms.
     // Keep scouts, current assignments and the first relay active while a
@@ -1665,6 +1453,296 @@ export class AISquadCommander {
         isReserved: (id) => this._isUnitReserved(id),
       });
     }
+  }
+
+  private _prepareSquads(
+    dt: number,
+    perceptionSnap: Partial<AIPerceptionSnapshot> | null = null,
+    influenceMap: AIInfluenceMap | null = null,
+    brainState: AIBrainState | null = null
+  ) {
+    if (!this.sim || this.sim.gameOver || !Number.isFinite(dt) || dt <= 0) return;
+    const teamState = this.sim.teams?.[this.team];
+    if (!teamState || teamState.defeated) return;
+
+    this.waveTimer += dt;
+    this.scoutTimer += dt;
+    this.relayRetryCooldown = Math.max(0, this.relayRetryCooldown - dt);
+    this.vaultCooldown = Math.max(0, this.vaultCooldown - dt);
+    this.flankCooldown = Math.max(0, this.flankCooldown - dt);
+    this.sapperCooldown = Math.max(0, this.sapperCooldown - dt);
+    this.doomsdayRaidCooldown = Math.max(0, this.doomsdayRaidCooldown - dt);
+    this.morphCooldown = Math.max(0, this.morphCooldown - dt);
+
+    const myBuildings = this._myBuildingsBuf;
+    myBuildings.length = 0;
+    const rawBlds = Array.isArray(perceptionSnap?.myBuildings) ? perceptionSnap.myBuildings : this.sim.buildings || [];
+    for (let i = 0; i < rawBlds.length; i++) {
+      const b = rawBlds[i];
+      if (b && b.hp > 0 && b.team === this.team) myBuildings.push(b);
+    }
+
+    let myUnits = this._myUnitsBuf;
+    myUnits.length = 0;
+    const rawUnits = Array.isArray(perceptionSnap?.myUnits) ? perceptionSnap.myUnits : this.sim.units || [];
+    for (let i = 0; i < rawUnits.length; i++) {
+      const u = rawUnits[i];
+      if (u && u.hp > 0 && u.team === this.team && !u.garrisonedIn) myUnits.push(u);
+    }
+
+    if (myBuildings.length === 0 && myUnits.length === 0) return;
+
+    const fog = this._getFog(perceptionSnap);
+    const home = this._getHomeAnchor(myBuildings);
+    const visible = this._collectVisibleEnemies(fog, perceptionSnap);
+
+    this._pruneState(myUnits, myBuildings, visible.units, perceptionSnap);
+
+    const siegeCtx = perceptionSnap?.siegeContext ?? getMonolithSiegeContext(this.sim, this.team);
+
+    // Separate the support line before assigning jobs. In particular, an
+    // installed Core must never trigger collection or return-to-vault orders.
+    const support = myUnits.filter((u) => isSupportVehicle(u.type) && !u.isDecoy);
+    if (support.length) myUnits = myUnits.filter((u) => !isSupportVehicle(u.type));
+
+    // 0. Tactical Gauntlet co-op AI ally mode adapter (zero-base RTT objectives)
+    if (this.sim?.gameMode === 'tactical_gauntlet' || perceptionSnap?.gauntletIntel?.active) {
+      runTacticalGauntletAllyStep(this.sim, this.team, myUnits, perceptionSnap);
+      followColumns(this.sim, support, myUnits, myBuildings, home, this.lastWaveIds, this.retreatingUnitIds);
+      return;
+    }
+
+    const factionId = teamState.faction || teamState.factionId || 'ironbloom';
+    const winning = friendlyCountdown(this.sim, this.team);
+    const crisisState = winning
+      ? createIdleCrisisState()
+      : (brainState?.crisisState ??
+        evaluateCrisisState(this.sim, this.team, perceptionSnap, (ot) => this._isEnemy(ot), this.difficulty));
+    this._activeCrisisState = crisisState;
+    const passage = passageObjective(this.sim, this.team, crisisState);
+    // Field maneuvers and powers follow the same rules as automatic fire.
+    const advancing = passage && myUnits.some((u) => marchingToObjective(u, passage));
+    const fieldContacts = advancing
+      ? this._columnContacts(visible, passage)
+      : passage
+        ? { units: this._postContacts(visible.units, myBuildings, passage), buildings: visible.buildings }
+        : visible;
+
+    const crisisMobilizing = Number.isFinite(crisisState.timeLeft);
+    const siegeProto = getSiegeProtocolDirective(this.sim, this.team, perceptionSnap);
+    return {
+      perceptionSnap,
+      influenceMap,
+      brainState,
+      teamState,
+      myBuildings,
+      myUnits,
+      fog,
+      home,
+      visible,
+      siegeCtx,
+      support,
+      factionId,
+      winning,
+      crisisState,
+      fieldContacts,
+      crisisMobilizing,
+      siegeProto,
+    };
+  }
+
+  private _protectObjectives(input: Extract<ReturnType<AISquadCommander['_prepareSquads']>, object>) {
+    let {
+      perceptionSnap,
+      influenceMap,
+      brainState,
+      teamState,
+      myBuildings,
+      myUnits,
+      home,
+      visible,
+      siegeCtx,
+      support,
+      factionId,
+      winning,
+      crisisState,
+      crisisMobilizing,
+    } = input;
+
+    // A carrier can be a scout, an engineer, or a soldier in a moving column.
+    // Keep the small retrieval party out of every other order pool, including
+    // faction maneuvers, patrols, hazard dodges, and crisis recalls.
+    this._handleRelicReturnAndIntercept(myBuildings, myUnits, visible.units, perceptionSnap);
+    this._handleRelicPickup(myUnits, myBuildings, perceptionSnap, home, crisisMobilizing || !!winning);
+    if (this.relicAssignments.size) {
+      myUnits = myUnits.filter((u) => u.hasRelicId == null && !this.relicAssignments.has(u.id));
+    }
+
+    // 1. Immediate survival: Orbital crash evacuation (wx/wz), Doomsday strike Lockdown/scatter, Ion Storm / Acid Surge
+    const mobile = support.length ? myUnits.concat(support) : myUnits;
+    const crash = handleOrbitalCrashEvacuation(this.sim, mobile, influenceMap);
+    const strikes = handleDoomsdayIncomingStrikes(
+      this.sim,
+      this.team,
+      myBuildings,
+      mobile,
+      perceptionSnap?.doomsdayIntel?.incomingThreatStrikes
+    );
+    const disasterRes = handleDisasterAdaptations(this.sim, this.team, factionId, mobile, perceptionSnap, influenceMap);
+
+    // 1b. Crisis mobilization recall (runs BEFORE defense, cover, flanking, and garrisons so side tasks never starve the assault)
+    if (crisisMobilizing) {
+      this.relayCaptureAssignments.clear();
+      this.waystationCaptureAssignments.clear();
+      this.landmarkCaptureAssignments.clear();
+      this.vaultRaidAssignments.clear();
+      this.flankAssignments.clear();
+      this.ambushUnitIds.clear();
+      this.coverUnitIds.clear();
+      if (crisisState.kind !== 'sacred') this.sacredCaptureAssignments.clear();
+      if (crisisState.stage === 'desperation') {
+        this.activeDefendingIds.clear();
+        this.retreatingUnitIds.clear();
+      }
+      handleGarrisonEjectAndFilter(this.sim, this.team, myUnits, perceptionSnap, crisisState.stage);
+    }
+
+    // 3. Repair retreat micro on Hard/Brutal/Unfair (suppressed during urgent countdown crisis)
+    if (crisisState.suppressRetreatMicro) {
+      this.retreatingUnitIds.clear();
+    } else {
+      this._handleRetreatMicro(myBuildings, myUnits, siegeCtx);
+    }
+
+    // 3b. Nomadic Protocol: MCV Escort (combat + towrig), Sudden Death MCV recall/defense, and enemy MCV interception
+    this._handleNomadicMcvProtectionAndEscort(myBuildings, myUnits, visible.units, perceptionSnap, brainState);
+
+    // First cover the objective that will end the match. Units already
+    // evacuating a blast or returning a core keep their orders.
+    let protection: ReturnType<typeof defendObjectives> | undefined;
+    const worksite = !winning && !crisisMobilizing ? ownWonderSite(this.sim, this.team, myBuildings, null) : undefined;
+    if (winning || crisisMobilizing || worksite) {
+      const evacuating = new Set([
+        ...crash.evacuatedIds,
+        ...strikes.scatteredUnitIds,
+        ...disasterRes.evacuatedAcidUnitIds,
+        ...disasterRes.recalledAirIds,
+      ]);
+      if (evacuating.size) myUnits = myUnits.filter((u) => !evacuating.has(u.id));
+    }
+    if (worksite && !finalCoreVault(this.sim, this.team, perceptionSnap)) {
+      const worker = guardWonder(this.sim, this.team, worksite, myUnits);
+      if (worker) {
+        this._releaseUnitFromNonCriticalRoles(worker.id);
+        myUnits = myUnits.filter((u) => u !== worker);
+      }
+    }
+    if (winning) {
+      if (winning.kind === 'sacred') {
+        // Keep the ground sentries inside each circle. The mobile force
+        // handles attacks on the approaches without vacating the sites.
+        this._handleSacredSites(teamState, myUnits, visible.units, perceptionSnap, influenceMap, null, home);
+      }
+      const sites = friendlyObjectives(this.sim, this.team, winning, perceptionSnap, myBuildings);
+      const guards = myUnits.filter(
+        (u) =>
+          u.hasRelicId == null &&
+          u.boardTargetId == null &&
+          !u.isDecoy &&
+          !u.morphing &&
+          (isCombatUnit(u) || u.type === 'engineer' || u.type === 'interceptor') &&
+          !this.mcvEscortIds.has(u.id) &&
+          !this.retreatingUnitIds.has(u.id) &&
+          (winning.kind !== 'sacred' || !this.sacredCaptureAssignments.has(u.id))
+      );
+      protection = defendObjectives(this.sim, this.team, winning, sites, guards, visible.units, perceptionSnap);
+      for (const id of protection.guards) {
+        this._releaseUnitFromNonCriticalRoles(id);
+        this.activeDefendingIds.delete(id);
+        this.lastWaveIds.delete(id);
+        this.sallyUnitIds.delete(id);
+      }
+      const reserved = protection.guards;
+      myUnits = myUnits.filter(
+        (u) => !reserved.has(u.id) && (winning.kind !== 'sacred' || !this.sacredCaptureAssignments.has(u.id))
+      );
+    }
+
+    return { ...input, crash, strikes, disasterRes, protection, myUnits };
+  }
+
+  private _defendAndRepair(input: Extract<ReturnType<AISquadCommander['_protectObjectives']>, object>) {
+    const {
+      perceptionSnap,
+      influenceMap,
+      brainState,
+      teamState,
+      myBuildings,
+      myUnits,
+      fog,
+      home,
+      visible,
+      siegeCtx,
+      crisisState,
+      fieldContacts,
+      siegeProto,
+      protection,
+    } = input;
+    // 4. Base defense, harvester protection & Monolith Defender / Siege Protocol staging
+    this._handleDefense(
+      myBuildings,
+      myUnits,
+      visible.units,
+      perceptionSnap,
+      influenceMap,
+      home,
+      siegeCtx,
+      crisisState,
+      siegeProto.active ? siegeProto.defenseAnchors : null
+    );
+    if (protection) for (const id of protection.guards) this.activeDefendingIds.add(id);
+
+    // 4b. Nomadic Protocol: intercept spotted enemy MCVs in transit (strictly FoW-gated)
+    this._handleNomadicMcvIntercept(myUnits, visible.units, perceptionSnap, brainState);
+
+    // 4c. Interactive map plays (Street Transformer EMP ambush, Maglev derail, Decoy flee, GeoVent dodge, Stealth sweep)
+    const mapPlays = handleInteractiveMapPlays(this.sim, this.team, myUnits, perceptionSnap, home, (ot) =>
+      this._isEnemy(ot)
+    );
+    this._stealthSweepTarget = mapPlays.stealthSweepTarget;
+
+    // 5. Sleeper spring, Compound Lockdown & Faction-Aware Commander Powers (all 15 variants)
+    this._handleTacticalAbilitiesAndPowers(
+      teamState,
+      myBuildings,
+      fieldContacts.units,
+      fog,
+      perceptionSnap,
+      home,
+      visible.buildings,
+      protection ? this._myUnitsBuf : myUnits,
+      crisisState,
+      protection?.rally
+    );
+
+    // 5b. Faction-specific tactical micro across all 5 factions (Ironbloom, Glassbone, Chitin, Aurelia, Rustborn)
+    this._handleFactionTactics(
+      teamState,
+      myBuildings,
+      myUnits,
+      fieldContacts,
+      fog,
+      perceptionSnap,
+      influenceMap,
+      home,
+      brainState
+    );
+
+    // 6. Tow-Rigs: tow nearby wrecks / stunned vehicles / hulks back to Refinery (+ Rustborn live harpoon)
+    this._handleTowRigs(myBuildings, myUnits, fog, influenceMap, perceptionSnap, teamState, visible.units);
+
+    // 7. Sappers: repair critical buildings, Core Heist, hack bridges, seal cryo leaks, capture landmarks, sabotage factories
+    this._handleSappers(teamState, myBuildings, myUnits, perceptionSnap, influenceMap, home, crisisState);
   }
 
   _handleOrbitalEvacuation(myUnits: AIUnitState[]): void {
@@ -2318,7 +2396,89 @@ export class AISquadCommander {
     });
   }
 
-  _handleDefense(
+  _handleDefense(...args: Parameters<AISquadCommander['_assessThreat']>): void {
+    const assessThreat = this._assessThreat(...args);
+
+    if (!assessThreat) return;
+
+    const {
+      myUnits,
+      crisisState,
+      crisisMobilizing,
+      skirmish,
+      battery,
+      threat,
+      attackerPower,
+      canStrikeBattery,
+      defenders,
+    } = assessThreat;
+    // During crisis mobilization, cap home screening to maxDefenseFraction (nearest units) so the main assault is never starved
+    let selectedDefenders = defenders;
+    if (skirmish) {
+      // A scout at an outpost or a worker taking fire only needs a local response.
+      // A large armored breach can draw in the entire reserve and nearby reinforcements.
+      const { x, z } = threat;
+      defenders.sort((a, b) => distSq2D(a.x, a.z, x, z) - distSq2D(b.x, b.z, x, z));
+      const budget = Math.max(threat.id == null ? 5 : 2, attackerPower * 1.4);
+      let power = 0;
+      let strikers = 0;
+      selectedDefenders = [];
+      for (const unit of defenders) {
+        const canStrike = canStrikeBattery(unit);
+        if (selectedDefenders.length >= 2 && power >= budget) {
+          if (!battery || strikers >= 2) break;
+          if (!canStrike) continue;
+        }
+        selectedDefenders.push(unit);
+        if (canStrike) strikers++;
+        power += computeUnitThreatValue(unit, UNITS[unit.type]);
+        this._releaseUnitFromNonCriticalRoles(unit.id);
+        this.lastWaveIds.delete(unit.id);
+      }
+    } else if (crisisMobilizing && crisisState) {
+      const totalCombat = myUnits.filter((u) => isCombatUnit(u) && u.hasRelicId == null).length;
+      const cap = Math.max(0, Math.floor(totalCombat * crisisState.maxDefenseFraction));
+      if (cap <= 0) {
+        this.activeDefendingIds.clear();
+        return;
+      }
+      if (defenders.length > cap) {
+        defenders.sort((a, b) => dist2D(a.x, a.z, threat!.x, threat!.z) - dist2D(b.x, b.z, threat!.x, threat!.z));
+        selectedDefenders = defenders.slice(0, cap);
+      }
+      this.activeDefendingIds.clear();
+    }
+    for (let i = 0; i < selectedDefenders.length; i++) {
+      this.activeDefendingIds.add(selectedDefenders[i].id);
+      this.ambushUnitIds.delete(selectedDefenders[i].id);
+    }
+
+    // Approach the location of distant raids. A direct order follows a moving
+    // unit around every corner, even after it has left the threatened area.
+    const attack: number[] = [];
+    const strike: number[] = [];
+    const approach: number[] = [];
+    for (const u of selectedDefenders) {
+      // Let the ground screen engage the front rank. Only commit local
+      // gunships to an exposed battery inside the normal pursuit leash.
+      if (battery && canStrikeBattery(u)) {
+        if (u.attackTargetId !== battery.id) strike.push(u.id);
+      } else if (threat.id != null && (!skirmish || distSq2D(u.x, u.z, threat.x, threat.z) <= 35 * 35)) {
+        if (u.attackTargetId !== threat.id) attack.push(u.id);
+      } else if (
+        u.state === 'IDLE' ||
+        !u.moveGoal ||
+        distSq2D(u.moveGoal.x, u.moveGoal.z, threat.x, threat.z) > 8 * 8
+      ) {
+        approach.push(u.id);
+      }
+    }
+    if (attack.length && threat.id != null) this.sim.issueAttack?.(attack, threat.id);
+    if (strike.length && battery) this.sim.issueAttack?.(strike, battery.id);
+    if (approach.length) this.sim.issueMove?.(approach, threat.x, threat.z, { attackMove: approach.length >= 4 });
+  }
+
+  private _assessThreat(
     myBuildings: AIBuildingState[],
     myUnits: AIUnitState[],
     visibleUnits: VisibleEnemyLike[],
@@ -2328,7 +2488,7 @@ export class AISquadCommander {
     siegeCtx?: MonolithSiegeContext | null,
     crisisState?: AICrisisState | null,
     portalDefenseAnchors?: ReadonlyArray<{ x: number; z: number }> | null
-  ): void {
+  ) {
     const crisisMobilizing = crisisState?.stage === 'mobilize' || crisisState?.stage === 'desperation';
     if (crisisState?.stage === 'desperation' || (crisisState && crisisState.maxDefenseFraction <= 0)) {
       this.activeDefendingIds.clear();
@@ -2522,70 +2682,17 @@ export class AISquadCommander {
     if (skirmish) this.activeDefendingIds.clear();
     if (defenders.length === 0) return;
 
-    // During crisis mobilization, cap home screening to maxDefenseFraction (nearest units) so the main assault is never starved
-    let selectedDefenders = defenders;
-    if (skirmish) {
-      // A scout at an outpost or a worker taking fire only needs a local response.
-      // A large armored breach can draw in the entire reserve and nearby reinforcements.
-      const { x, z } = threat;
-      defenders.sort((a, b) => distSq2D(a.x, a.z, x, z) - distSq2D(b.x, b.z, x, z));
-      const budget = Math.max(threat.id == null ? 5 : 2, attackerPower * 1.4);
-      let power = 0;
-      let strikers = 0;
-      selectedDefenders = [];
-      for (const unit of defenders) {
-        const canStrike = canStrikeBattery(unit);
-        if (selectedDefenders.length >= 2 && power >= budget) {
-          if (!battery || strikers >= 2) break;
-          if (!canStrike) continue;
-        }
-        selectedDefenders.push(unit);
-        if (canStrike) strikers++;
-        power += computeUnitThreatValue(unit, UNITS[unit.type]);
-        this._releaseUnitFromNonCriticalRoles(unit.id);
-        this.lastWaveIds.delete(unit.id);
-      }
-    } else if (crisisMobilizing && crisisState) {
-      const totalCombat = myUnits.filter((u) => isCombatUnit(u) && u.hasRelicId == null).length;
-      const cap = Math.max(0, Math.floor(totalCombat * crisisState.maxDefenseFraction));
-      if (cap <= 0) {
-        this.activeDefendingIds.clear();
-        return;
-      }
-      if (defenders.length > cap) {
-        defenders.sort((a, b) => dist2D(a.x, a.z, threat!.x, threat!.z) - dist2D(b.x, b.z, threat!.x, threat!.z));
-        selectedDefenders = defenders.slice(0, cap);
-      }
-      this.activeDefendingIds.clear();
-    }
-    for (let i = 0; i < selectedDefenders.length; i++) {
-      this.activeDefendingIds.add(selectedDefenders[i].id);
-      this.ambushUnitIds.delete(selectedDefenders[i].id);
-    }
-
-    // Approach the location of distant raids. A direct order follows a moving
-    // unit around every corner, even after it has left the threatened area.
-    const attack: number[] = [];
-    const strike: number[] = [];
-    const approach: number[] = [];
-    for (const u of selectedDefenders) {
-      // Let the ground screen engage the front rank. Only commit local
-      // gunships to an exposed battery inside the normal pursuit leash.
-      if (battery && canStrikeBattery(u)) {
-        if (u.attackTargetId !== battery.id) strike.push(u.id);
-      } else if (threat.id != null && (!skirmish || distSq2D(u.x, u.z, threat.x, threat.z) <= 35 * 35)) {
-        if (u.attackTargetId !== threat.id) attack.push(u.id);
-      } else if (
-        u.state === 'IDLE' ||
-        !u.moveGoal ||
-        distSq2D(u.moveGoal.x, u.moveGoal.z, threat.x, threat.z) > 8 * 8
-      ) {
-        approach.push(u.id);
-      }
-    }
-    if (attack.length && threat.id != null) this.sim.issueAttack?.(attack, threat.id);
-    if (strike.length && battery) this.sim.issueAttack?.(strike, battery.id);
-    if (approach.length) this.sim.issueMove?.(approach, threat.x, threat.z, { attackMove: approach.length >= 4 });
+    return {
+      myUnits,
+      crisisState,
+      crisisMobilizing,
+      skirmish,
+      battery,
+      threat,
+      attackerPower,
+      canStrikeBattery,
+      defenders,
+    };
   }
 
   _handleTacticalAbilitiesAndPowers(
@@ -2600,59 +2707,7 @@ export class AISquadCommander {
     crisisState?: AICrisisState | null,
     defensiveDrop?: { x: number; z: number } | null
   ): void {
-    const siegeCtx = perceptionSnap?.siegeContext ?? getMonolithSiegeContext(this.sim, this.team);
-    const siegeRole = siegeCtx?.role ?? null;
-
-    // 1. Compound Lockdown only during active combat / imminent assault / Citadel breach
-    if (this.sim.strategy) {
-      const now = this.sim.time || 0;
-      const dmgEvents = perceptionSnap?.recentDamageEvents;
-      const activeBreach = siegeRole === 'defender' && siegeCtx != null && siegeCtx.breachPhase !== 'intact';
-      for (let i = 0; i < myBuildings.length; i++) {
-        const b = myBuildings[i];
-        const isLockable =
-          CRITICAL_LOCKDOWN_TYPES.has(b.type) ||
-          (siegeRole === 'defender' && DEFENDER_BREACH_LOCKDOWN_TYPES.has(b.type));
-        if (!isLockable || (b.buildProgress ?? 1.0) < 1.0) continue;
-        if (this.sim.strategy.isBuildingLockedDown?.(b.id as never)) continue;
-        const enemyClose = visibleUnits.some((e) => dist2D(e.x, e.z, b.x, b.z) <= (activeBreach ? 16.0 : 13.5));
-        const recentlyHit =
-          (b.selfRepairCooldown || 0) > 2.5 ||
-          (b.hitFlash || 0) > 0.15 ||
-          Boolean(dmgEvents?.some((ev) => ev && ev.entityId === b.id && now - ev.time <= 4.0));
-        if (enemyClose || (b.hp < b.maxHp * 0.92 && recentlyHit)) {
-          this.sim.executeNetCommand?.(this.team, 'triggerLockdown', { buildingId: b.id });
-        }
-      }
-    }
-
-    // 2. Manual Sleeper spring when 2+ enemies or high-value armor sit inside blast radius
-    const sleepers = this.sim.sleepers?.sleepers || [];
-    for (let i = 0; i < sleepers.length; i++) {
-      const s = sleepers[i];
-      if (!s || s.team !== this.team || s.state !== 'armed') continue;
-      const r = (s.blastRadius || 9.0) * 0.85;
-      let count = 0;
-      let highVal = false;
-      for (let ui = 0; ui < visibleUnits.length; ui++) {
-        const e = visibleUnits[ui];
-        if (dist2D(e.x, e.z, s.x, s.z) <= r) {
-          count++;
-          if (
-            e.type === 'tank' ||
-            e.type === 'siege' ||
-            e.type === 'railgun' ||
-            isSupportVehicle(e.type) ||
-            e.type === 'flamer'
-          ) {
-            highVal = true;
-          }
-        }
-      }
-      if (count >= 2 || (count >= 1 && highVal)) {
-        this.sim.executeNetCommand?.(this.team, 'springSleeper', { sleeperId: s.id });
-      }
-    }
+    this._localAbilities(myBuildings, visibleUnits, perceptionSnap);
 
     if (!this.usesPowers || !teamState.powerCooldowns) return;
 
@@ -2836,6 +2891,66 @@ export class AISquadCommander {
       };
       if (!this.sim.executeNetCommand?.(this.team, 'triggerDropBunker', { x: dropPos.x, z: dropPos.z })) {
         this.sim.relics?.triggerDropBunker?.(this.team, dropPos.x, dropPos.z);
+      }
+    }
+  }
+
+  private _localAbilities(
+    myBuildings: AIBuildingState[],
+    visibleUnits: VisibleEnemyLike[],
+    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined
+  ): void {
+    const siegeCtx = perceptionSnap?.siegeContext ?? getMonolithSiegeContext(this.sim, this.team);
+    const siegeRole = siegeCtx?.role ?? null;
+
+    // 1. Compound Lockdown only during active combat / imminent assault / Citadel breach
+    if (this.sim.strategy) {
+      const now = this.sim.time || 0;
+      const dmgEvents = perceptionSnap?.recentDamageEvents;
+      const activeBreach = siegeRole === 'defender' && siegeCtx != null && siegeCtx.breachPhase !== 'intact';
+      for (let i = 0; i < myBuildings.length; i++) {
+        const b = myBuildings[i];
+        const isLockable =
+          CRITICAL_LOCKDOWN_TYPES.has(b.type) ||
+          (siegeRole === 'defender' && DEFENDER_BREACH_LOCKDOWN_TYPES.has(b.type));
+        if (!isLockable || (b.buildProgress ?? 1.0) < 1.0) continue;
+        if (this.sim.strategy.isBuildingLockedDown?.(b.id as never)) continue;
+        const enemyClose = visibleUnits.some((e) => dist2D(e.x, e.z, b.x, b.z) <= (activeBreach ? 16.0 : 13.5));
+        const recentlyHit =
+          (b.selfRepairCooldown || 0) > 2.5 ||
+          (b.hitFlash || 0) > 0.15 ||
+          Boolean(dmgEvents?.some((ev) => ev && ev.entityId === b.id && now - ev.time <= 4.0));
+        if (enemyClose || (b.hp < b.maxHp * 0.92 && recentlyHit)) {
+          this.sim.executeNetCommand?.(this.team, 'triggerLockdown', { buildingId: b.id });
+        }
+      }
+    }
+
+    // 2. Manual Sleeper spring when 2+ enemies or high-value armor sit inside blast radius
+    const sleepers = this.sim.sleepers?.sleepers || [];
+    for (let i = 0; i < sleepers.length; i++) {
+      const s = sleepers[i];
+      if (!s || s.team !== this.team || s.state !== 'armed') continue;
+      const r = (s.blastRadius || 9.0) * 0.85;
+      let count = 0;
+      let highVal = false;
+      for (let ui = 0; ui < visibleUnits.length; ui++) {
+        const e = visibleUnits[ui];
+        if (dist2D(e.x, e.z, s.x, s.z) <= r) {
+          count++;
+          if (
+            e.type === 'tank' ||
+            e.type === 'siege' ||
+            e.type === 'railgun' ||
+            isSupportVehicle(e.type) ||
+            e.type === 'flamer'
+          ) {
+            highVal = true;
+          }
+        }
+      }
+      if (count >= 2 || (count >= 1 && highVal)) {
+        this.sim.executeNetCommand?.(this.team, 'springSleeper', { sleeperId: s.id });
       }
     }
   }
@@ -3174,65 +3289,31 @@ export class AISquadCommander {
     return { runner, buildingId: target.buildingId };
   }
 
-  _handleSappers(
-    teamState: AITeamState,
-    myBuildings: AIBuildingState[],
-    myUnits: AIUnitState[],
-    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
-    influenceMap: AIInfluenceMap | null | undefined,
-    home: { x: number; z: number },
-    crisisState?: AICrisisState | null
-  ): void {
-    const sappers = myUnits.filter(
-      (u) => (u.isEngineer || u.type === 'engineer') && u.hasRelicId == null && !this.retreatingUnitIds.has(u.id)
-    );
-    if (sappers.length === 0) return;
+  _handleSappers(...args: Parameters<AISquadCommander['_sapperTargets']>): void {
+    const sapperTargets = this._sapperTargets(...args);
 
-    const { sceneRulesOn, lowPowerUrgency, needsRecon } = this._getLandmarkUrgency(teamState, perceptionSnap);
-    const bridgesOn = this.sim.mutators?.bridges !== false;
+    if (!sapperTargets) return;
 
-    const siegeCtx = perceptionSnap?.siegeContext ?? getMonolithSiegeContext(this.sim, this.team);
-    const siegeRole = siegeCtx?.role ?? null;
-    const isDefender = siegeRole === 'defender';
-    const isAttacker = siegeRole === 'attacker';
-
-    const repairTargets = myBuildings
-      .filter(
-        (b) =>
-          b.type !== 'wonder' &&
-          b.hp < b.maxHp * (isDefender ? 0.9 : 0.85) &&
-          (b.buildProgress ?? 1.0) >= 1.0 &&
-          (CRITICAL_LOCKDOWN_TYPES.has(b.type) || DEFENDER_BREACH_LOCKDOWN_TYPES.has(b.type))
-      )
-      .sort((a, b) => {
-        const coreA = CRITICAL_LOCKDOWN_TYPES.has(a.type) ? 0 : 0.2;
-        const coreB = CRITICAL_LOCKDOWN_TYPES.has(b.type) ? 0 : 0.2;
-        return a.hp / a.maxHp + coreA - (b.hp / b.maxHp + coreB);
-      });
-
-    const brokenBridges: KnownBridge[] = bridgesOn
-      ? (perceptionSnap?.knownBridges || []).filter((br) => br && br.state === 'destroyed')
-      : [];
-    const unownedLandmarks: KnownLandmark[] = (perceptionSnap?.knownLandmarks || []).filter(
-      (lm) => lm && lm.owner !== this.team && (sceneRulesOn || !isNewSceneRuleItem('techLandmark', lm))
-    );
-    const unsealedLeaks: KnownCryoLeak[] = sceneRulesOn
-      ? (perceptionSnap?.knownCryoLeaks || []).filter(
-          (c) => c && !c.sealed && this._doesCryoLeakAffectRoute(c, home, myBuildings, myUnits, perceptionSnap)
-        )
-      : [];
-    const stealing = this._sendCoreSapper(sappers, myUnits, perceptionSnap, influenceMap, crisisState);
-    const capturing =
-      this.difficulty === 'easy'
-        ? undefined
-        : sendWonderSapper(this.sim, this.team, teamState, sappers, myUnits, this._visibleBuildingsBuf, crisisState);
-    if (capturing) this._releaseUnitFromNonCriticalRoles(capturing.id);
-    const contacts = toArray(perceptionSnap?.knownEnemyBuildings);
-    // Do not send the other Sappers to sabotage or capture the same vault.
-    const knownEnemyBlds = stealing ? contacts.filter((b) => b.id !== stealing.buildingId) : contacts;
-    const enemyProdBuildings = knownEnemyBlds.filter((b) => SABOTAGE_TARGETS.has(b.type));
-    const captureCandidates = isAttacker ? knownEnemyBlds.filter((b) => CITADEL_CAPTURE_TARGETS.has(b.type)) : [];
-
+    const {
+      myUnits,
+      perceptionSnap,
+      influenceMap,
+      home,
+      sappers,
+      lowPowerUrgency,
+      needsRecon,
+      isDefender,
+      isAttacker,
+      repairTargets,
+      brokenBridges,
+      unownedLandmarks,
+      unsealedLeaks,
+      stealing,
+      capturing,
+      knownEnemyBlds,
+      enemyProdBuildings,
+      captureCandidates,
+    } = sapperTargets;
     for (let i = 0; i < sappers.length; i++) {
       const sapper = sappers[i];
       if (sapper === stealing?.runner || sapper === capturing || sapper.state === 'ENGINEER_ACTION') continue;
@@ -3432,6 +3513,87 @@ export class AISquadCommander {
         }
       }
     }
+  }
+
+  private _sapperTargets(
+    teamState: AITeamState,
+    myBuildings: AIBuildingState[],
+    myUnits: AIUnitState[],
+    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
+    influenceMap: AIInfluenceMap | null | undefined,
+    home: { x: number; z: number },
+    crisisState?: AICrisisState | null
+  ) {
+    const sappers = myUnits.filter(
+      (u) => (u.isEngineer || u.type === 'engineer') && u.hasRelicId == null && !this.retreatingUnitIds.has(u.id)
+    );
+    if (sappers.length === 0) return;
+
+    const { sceneRulesOn, lowPowerUrgency, needsRecon } = this._getLandmarkUrgency(teamState, perceptionSnap);
+    const bridgesOn = this.sim.mutators?.bridges !== false;
+
+    const siegeCtx = perceptionSnap?.siegeContext ?? getMonolithSiegeContext(this.sim, this.team);
+    const siegeRole = siegeCtx?.role ?? null;
+    const isDefender = siegeRole === 'defender';
+    const isAttacker = siegeRole === 'attacker';
+
+    const repairTargets = myBuildings
+      .filter(
+        (b) =>
+          b.type !== 'wonder' &&
+          b.hp < b.maxHp * (isDefender ? 0.9 : 0.85) &&
+          (b.buildProgress ?? 1.0) >= 1.0 &&
+          (CRITICAL_LOCKDOWN_TYPES.has(b.type) || DEFENDER_BREACH_LOCKDOWN_TYPES.has(b.type))
+      )
+      .sort((a, b) => {
+        const coreA = CRITICAL_LOCKDOWN_TYPES.has(a.type) ? 0 : 0.2;
+        const coreB = CRITICAL_LOCKDOWN_TYPES.has(b.type) ? 0 : 0.2;
+        return a.hp / a.maxHp + coreA - (b.hp / b.maxHp + coreB);
+      });
+
+    const brokenBridges: KnownBridge[] = bridgesOn
+      ? (perceptionSnap?.knownBridges || []).filter((br) => br && br.state === 'destroyed')
+      : [];
+    const unownedLandmarks: KnownLandmark[] = (perceptionSnap?.knownLandmarks || []).filter(
+      (lm) => lm && lm.owner !== this.team && (sceneRulesOn || !isNewSceneRuleItem('techLandmark', lm))
+    );
+    const unsealedLeaks: KnownCryoLeak[] = sceneRulesOn
+      ? (perceptionSnap?.knownCryoLeaks || []).filter(
+          (c) => c && !c.sealed && this._doesCryoLeakAffectRoute(c, home, myBuildings, myUnits, perceptionSnap)
+        )
+      : [];
+    const stealing = this._sendCoreSapper(sappers, myUnits, perceptionSnap, influenceMap, crisisState);
+    const capturing =
+      this.difficulty === 'easy'
+        ? undefined
+        : sendWonderSapper(this.sim, this.team, teamState, sappers, myUnits, this._visibleBuildingsBuf, crisisState);
+    if (capturing) this._releaseUnitFromNonCriticalRoles(capturing.id);
+    const contacts = toArray(perceptionSnap?.knownEnemyBuildings);
+    // Do not send the other Sappers to sabotage or capture the same vault.
+    const knownEnemyBlds = stealing ? contacts.filter((b) => b.id !== stealing.buildingId) : contacts;
+    const enemyProdBuildings = knownEnemyBlds.filter((b) => SABOTAGE_TARGETS.has(b.type));
+    const captureCandidates = isAttacker ? knownEnemyBlds.filter((b) => CITADEL_CAPTURE_TARGETS.has(b.type)) : [];
+
+    return {
+      myUnits,
+      perceptionSnap,
+      influenceMap,
+      home,
+      sappers,
+      lowPowerUrgency,
+      needsRecon,
+      isDefender,
+      isAttacker,
+      repairTargets,
+      brokenBridges,
+      unownedLandmarks,
+      unsealedLeaks,
+      stealing,
+      capturing,
+      knownEnemyBlds,
+      enemyProdBuildings,
+      captureCandidates,
+    };
   }
 
   _ensureExploreLandmarks(homeX: number, homeZ: number): ExploreLandmark[] {
@@ -5000,7 +5162,172 @@ export class AISquadCommander {
     this._dispatchFlankRaid(flankers, target, waypoint, 0, knownCounterBattery[0]?.id);
   }
 
-  _handleAttackWaves(
+  _handleAttackWaves(...args: Parameters<AISquadCommander['_waveSchedule']>): void {
+    const waveSchedule = this._waveSchedule(...args);
+
+    if (!waveSchedule) return;
+    const { perceptionSnap, influenceMap, home } = waveSchedule;
+
+    const musterColumn = this._musterColumn(waveSchedule);
+
+    if (!musterColumn) return;
+
+    const assaultTarget = this._assaultTarget(musterColumn);
+
+    if (!assaultTarget) return;
+
+    const {
+      siegeCtx,
+      siegeRole,
+      crisis,
+      timedAssault,
+      crisisMobilizing,
+      allInPush,
+      visibleSite,
+      squad,
+      cx,
+      cz,
+      objective,
+      target,
+      knownUnits,
+      knownBuildings,
+    } = assaultTarget;
+    this.waveTimer = 0;
+    const stanceResetIds: number[] = [];
+    for (let i = 0; i < squad.length; i++) {
+      this.ambushUnitIds.delete(squad[i].id);
+      this.coverUnitIds.delete(squad[i].id);
+      this.lastWaveIds.add(squad[i].id);
+      if (squad[i].stance && squad[i].stance !== 'aggressive') stanceResetIds.push(squad[i].id);
+    }
+    if (stanceResetIds.length > 0) {
+      this.sim.executeNetCommand?.(this.team, 'setStance', { unitIds: stanceResetIds, stance: 'aggressive' });
+    }
+
+    // Keep firing en route. Units that reach firing distance take a
+    // direct order from the focus pass on this same decision.
+    if (visibleSite && distSq2D(cx, cz, target.x, target.z) <= 50 * 50) {
+      this.sim.issueMove?.(
+        squad.map((u) => u.id),
+        target.x,
+        target.z,
+        { attackMove: false }
+      );
+      return;
+    }
+    // Other modes retain their direct close-range mobilization orders.
+    if (
+      crisisMobilizing &&
+      !timedAssault &&
+      typeof target.id === 'number' &&
+      dist2D(cx, cz, target.x, target.z) <= 24.0 &&
+      this._visibleBuildingsBuf.some((vb) => vb.id === target!.id)
+    ) {
+      this.sim.issueAttack?.(
+        squad.map((u) => u.id),
+        target.id
+      );
+      return;
+    }
+
+    // A normal move lets the formation fire in passing without chasing
+    // every scout or neutral guard along the route. Switch to attack-move
+    // just outside the last known base so the entire column engages there.
+    const crisisAssault = allInPush && !siegeCtx && (!this.sim.gameMode || this.sim.gameMode === 'skirmish');
+    if ((objective || crisisAssault) && distSq2D(cx, cz, target.x, target.z) > 50 * 50) {
+      const distance = dist2D(cx, cz, target.x, target.z);
+      const detour =
+        crisisAssault && crisis?.targetBuildingId != null && (crisis.kind === 'wonder' || crisis.kind === 'relic')
+          ? influenceMap?.findCountdownApproach?.({ x: cx, z: cz }, target, crisis!.timeLeft)
+          : null;
+      const entry = detour ?? {
+        x: target.x + ((cx - target.x) * 29) / distance,
+        z: target.z + ((cz - target.z) * 29) / distance,
+      };
+      const ids = squad.map((u) => u.id);
+      const bend = timedAssault && influenceMap?.findMarchDetour?.({ x: cx, z: cz }, entry, crisis!.timeLeft);
+      if (bend) this.sim.issueMove?.(ids, bend.x, bend.z, { attackMove: false });
+      this.sim.issueMove?.(ids, entry.x, entry.z, { attackMove: false, ...(bend && { queue: true }) });
+      this.sim.issueMove?.(ids, target.x, target.z, { attackMove: !visibleSite, queue: true });
+      return;
+    }
+    // Split fast flanker/air wing onto flank corridor if both wings are large enough (zero-trickle)
+    const flankWing = squad.filter((u) => FLANK_HUNTER_TYPES.has(u.type));
+    const mainWing = squad.filter((u) => !FLANK_HUNTER_TYPES.has(u.type));
+    if (
+      flankWing.length >= (siegeRole === 'attacker' ? 3 : 4) &&
+      mainWing.length >= (siegeRole === 'attacker' ? 5 : 6)
+    ) {
+      const counterBatteryTarget =
+        knownBuildings.find(
+          (b) =>
+            b.type === 'artillery' &&
+            (!objective || distSq2D(b.x, b.z, objective.target.x, objective.target.z) < 46 * 46)
+        ) ||
+        knownUnits.find(
+          (u) =>
+            (u.type === 'siege' || u.type === 'railgun') &&
+            (!objective || distSq2D(u.x, u.z, objective.target.x, objective.target.z) < 46 * 46)
+        );
+      const backlineTarget =
+        counterBatteryTarget ||
+        (siegeRole === 'attacker'
+          ? knownBuildings.find(
+              (b) =>
+                b.type === 'repairbay' ||
+                b.type === 'power' ||
+                b.type === 'refinery' ||
+                b.type === 'extractor' ||
+                b.type === 'yard'
+            ) || target
+          : target);
+      const flankPt = this._findWaterOrFlankWaypoint(home, backlineTarget, influenceMap, perceptionSnap);
+      const flankIds = flankWing.map((u) => u.id);
+      if (flankPt) {
+        this.sim.issueMove?.(flankIds, flankPt.x, flankPt.z, { attackMove: false });
+        this.sim.issueMove?.(flankIds, backlineTarget.x, backlineTarget.z, { attackMove: true, queue: true });
+      } else {
+        this.sim.issueMove?.(flankIds, backlineTarget.x, backlineTarget.z, { attackMove: true });
+      }
+      this.sim.issueMove?.(
+        mainWing.map((u) => u.id),
+        target.x,
+        target.z,
+        { attackMove: true }
+      );
+    } else {
+      let infantryCount = 0;
+      for (let i = 0; i < squad.length; i++) {
+        const u = squad[i];
+        if ((u.category === 'droid' || UNITS[u.type]?.category === 'droid') && !u.flying && !u.isAir) {
+          infantryCount++;
+        }
+      }
+      const preferCover = this.sim?.mutators?.sceneRules !== false && infantryCount >= squad.length * 0.5;
+      // An infantry wave stages through a known field near the target when there is one
+      const coverStage = preferCover
+        ? pickAttackCoverField(toArray(perceptionSnap?.knownCoverFields), target, { x: cx, z: cz })
+        : null;
+      const entry = coverStage ?? influenceMap?.findBestAttackEntry?.(target.x, target.z, false, preferCover);
+      const route = dist2D(cx, cz, target.x, target.z);
+      const travel = entry ? dist2D(cx, cz, entry.x, entry.z) : 0;
+      const approach = entry ? dist2D(entry.x, entry.z, target.x, target.z) : 0;
+      if (entry && approach > 10 && travel > 14 && (!objective || travel + approach <= route * 1.1 + 4)) {
+        const allIds = squad.map((u) => u.id);
+        this.sim.issueMove?.(allIds, entry.x, entry.z, { attackMove: true });
+        this.sim.issueMove?.(allIds, target.x, target.z, { attackMove: true, queue: true });
+      } else {
+        this.sim.issueMove?.(
+          squad.map((u) => u.id),
+          target.x,
+          target.z,
+          { attackMove: true }
+        );
+      }
+    }
+  }
+
+  private _waveSchedule(
     teamState: AITeamState,
     myUnits: AIUnitState[],
     fog: AIFogLike | null,
@@ -5009,7 +5336,7 @@ export class AISquadCommander {
     brainState: AIBrainState | null | undefined,
     home: { x: number; z: number },
     crisisState?: AICrisisState | null
-  ): void {
+  ) {
     if (this._isProtectingCountdown()) {
       this.waveTimer = 0;
       return;
@@ -5159,11 +5486,59 @@ export class AISquadCommander {
       }
     }
 
+    return {
+      teamState,
+      fog,
+      perceptionSnap,
+      influenceMap,
+      brainState,
+      home,
+      siegeCtx,
+      siegeRole,
+      crisis,
+      crisisStage,
+      timedAssault,
+      crisisMobilizing,
+      allInPush,
+      timerTarget,
+      effectiveCooldown,
+      now,
+      isHighAggroDiff,
+      skirmish,
+      targetWaveSize,
+      readyUnits,
+      visibleSite,
+      redirectWave,
+      activeWaveCount,
+    };
+  }
+
+  private _musterColumn(input: Extract<ReturnType<AISquadCommander['_waveSchedule']>, object>) {
+    let {
+      teamState,
+      perceptionSnap,
+      home,
+      siegeRole,
+      crisis,
+      timedAssault,
+      crisisMobilizing,
+      allInPush,
+      timerTarget,
+      effectiveCooldown,
+      now,
+      isHighAggroDiff,
+      skirmish,
+      targetWaveSize,
+      readyUnits,
+      redirectWave,
+      activeWaveCount,
+    } = input;
     const crisisPolicy = crisis
       ? computeCrisisWavePolicy(crisis, targetWaveSize, readyUnits.length, this.difficulty)
       : null;
     if (
       timedAssault &&
+      crisis &&
       !planTimedAssault(
         this.sim,
         this.team,
@@ -5326,6 +5701,26 @@ export class AISquadCommander {
     }
     this.stagingTicks = 0;
 
+    return { ...input, knownEnemyBuildings, squad, cx, cz, objective };
+  }
+
+  private _assaultTarget(input: Extract<ReturnType<AISquadCommander['_musterColumn']>, object>) {
+    const {
+      fog,
+      perceptionSnap,
+      brainState,
+      home,
+      siegeCtx,
+      siegeRole,
+      crisis,
+      crisisStage,
+      allInPush,
+      timerTarget,
+      knownEnemyBuildings,
+      cx,
+      cz,
+      objective,
+    } = input;
     // Select legitimate FoW-bounded target (prioritize active enemy countdown contest targets during crisis)
     let target: { id?: number | string; x: number; z: number } | null = null;
     const knownUnits = toArray(perceptionSnap?.knownEnemyUnits);
@@ -5462,139 +5857,7 @@ export class AISquadCommander {
 
     if (!target) return;
 
-    this.waveTimer = 0;
-    const stanceResetIds: number[] = [];
-    for (let i = 0; i < squad.length; i++) {
-      this.ambushUnitIds.delete(squad[i].id);
-      this.coverUnitIds.delete(squad[i].id);
-      this.lastWaveIds.add(squad[i].id);
-      if (squad[i].stance && squad[i].stance !== 'aggressive') stanceResetIds.push(squad[i].id);
-    }
-    if (stanceResetIds.length > 0) {
-      this.sim.executeNetCommand?.(this.team, 'setStance', { unitIds: stanceResetIds, stance: 'aggressive' });
-    }
-
-    // Keep firing en route. Units that reach firing distance take a
-    // direct order from the focus pass on this same decision.
-    if (visibleSite && distSq2D(cx, cz, target.x, target.z) <= 50 * 50) {
-      this.sim.issueMove?.(
-        squad.map((u) => u.id),
-        target.x,
-        target.z,
-        { attackMove: false }
-      );
-      return;
-    }
-    // Other modes retain their direct close-range mobilization orders.
-    if (
-      crisisMobilizing &&
-      !timedAssault &&
-      typeof target.id === 'number' &&
-      dist2D(cx, cz, target.x, target.z) <= 24.0 &&
-      this._visibleBuildingsBuf.some((vb) => vb.id === target!.id)
-    ) {
-      this.sim.issueAttack?.(
-        squad.map((u) => u.id),
-        target.id
-      );
-      return;
-    }
-
-    // A normal move lets the formation fire in passing without chasing
-    // every scout or neutral guard along the route. Switch to attack-move
-    // just outside the last known base so the entire column engages there.
-    const crisisAssault = allInPush && !siegeCtx && (!this.sim.gameMode || this.sim.gameMode === 'skirmish');
-    if ((objective || crisisAssault) && distSq2D(cx, cz, target.x, target.z) > 50 * 50) {
-      const distance = dist2D(cx, cz, target.x, target.z);
-      const detour =
-        crisisAssault && crisis?.targetBuildingId != null && (crisis.kind === 'wonder' || crisis.kind === 'relic')
-          ? influenceMap?.findCountdownApproach?.({ x: cx, z: cz }, target, crisis.timeLeft)
-          : null;
-      const entry = detour ?? {
-        x: target.x + ((cx - target.x) * 29) / distance,
-        z: target.z + ((cz - target.z) * 29) / distance,
-      };
-      const ids = squad.map((u) => u.id);
-      const bend = timedAssault && influenceMap?.findMarchDetour?.({ x: cx, z: cz }, entry, crisis.timeLeft);
-      if (bend) this.sim.issueMove?.(ids, bend.x, bend.z, { attackMove: false });
-      this.sim.issueMove?.(ids, entry.x, entry.z, { attackMove: false, ...(bend && { queue: true }) });
-      this.sim.issueMove?.(ids, target.x, target.z, { attackMove: !visibleSite, queue: true });
-      return;
-    }
-    // Split fast flanker/air wing onto flank corridor if both wings are large enough (zero-trickle)
-    const flankWing = squad.filter((u) => FLANK_HUNTER_TYPES.has(u.type));
-    const mainWing = squad.filter((u) => !FLANK_HUNTER_TYPES.has(u.type));
-    if (
-      flankWing.length >= (siegeRole === 'attacker' ? 3 : 4) &&
-      mainWing.length >= (siegeRole === 'attacker' ? 5 : 6)
-    ) {
-      const counterBatteryTarget =
-        knownBuildings.find(
-          (b) =>
-            b.type === 'artillery' &&
-            (!objective || distSq2D(b.x, b.z, objective.target.x, objective.target.z) < 46 * 46)
-        ) ||
-        knownUnits.find(
-          (u) =>
-            (u.type === 'siege' || u.type === 'railgun') &&
-            (!objective || distSq2D(u.x, u.z, objective.target.x, objective.target.z) < 46 * 46)
-        );
-      const backlineTarget =
-        counterBatteryTarget ||
-        (siegeRole === 'attacker'
-          ? knownBuildings.find(
-              (b) =>
-                b.type === 'repairbay' ||
-                b.type === 'power' ||
-                b.type === 'refinery' ||
-                b.type === 'extractor' ||
-                b.type === 'yard'
-            ) || target
-          : target);
-      const flankPt = this._findWaterOrFlankWaypoint(home, backlineTarget, influenceMap, perceptionSnap);
-      const flankIds = flankWing.map((u) => u.id);
-      if (flankPt) {
-        this.sim.issueMove?.(flankIds, flankPt.x, flankPt.z, { attackMove: false });
-        this.sim.issueMove?.(flankIds, backlineTarget.x, backlineTarget.z, { attackMove: true, queue: true });
-      } else {
-        this.sim.issueMove?.(flankIds, backlineTarget.x, backlineTarget.z, { attackMove: true });
-      }
-      this.sim.issueMove?.(
-        mainWing.map((u) => u.id),
-        target.x,
-        target.z,
-        { attackMove: true }
-      );
-    } else {
-      let infantryCount = 0;
-      for (let i = 0; i < squad.length; i++) {
-        const u = squad[i];
-        if ((u.category === 'droid' || UNITS[u.type]?.category === 'droid') && !u.flying && !u.isAir) {
-          infantryCount++;
-        }
-      }
-      const preferCover = this.sim?.mutators?.sceneRules !== false && infantryCount >= squad.length * 0.5;
-      // An infantry wave stages through a known field near the target when there is one
-      const coverStage = preferCover
-        ? pickAttackCoverField(toArray(perceptionSnap?.knownCoverFields), target, { x: cx, z: cz })
-        : null;
-      const entry = coverStage ?? influenceMap?.findBestAttackEntry?.(target.x, target.z, false, preferCover);
-      const route = dist2D(cx, cz, target.x, target.z);
-      const travel = entry ? dist2D(cx, cz, entry.x, entry.z) : 0;
-      const approach = entry ? dist2D(entry.x, entry.z, target.x, target.z) : 0;
-      if (entry && approach > 10 && travel > 14 && (!objective || travel + approach <= route * 1.1 + 4)) {
-        const allIds = squad.map((u) => u.id);
-        this.sim.issueMove?.(allIds, entry.x, entry.z, { attackMove: true });
-        this.sim.issueMove?.(allIds, target.x, target.z, { attackMove: true, queue: true });
-      } else {
-        this.sim.issueMove?.(
-          squad.map((u) => u.id),
-          target.x,
-          target.z,
-          { attackMove: true }
-        );
-      }
-    }
+    return { ...input, target, knownUnits, knownBuildings };
   }
 
   _scoreTargetPriority(

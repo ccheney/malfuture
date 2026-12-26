@@ -240,6 +240,7 @@ test('#301: NetSession reclaims seat on fast same-callsign reload, restores lobb
   const hostNet = new NetSession({ room: hostRoom, callsign: 'Host' });
   await hostNet.host('Host', { mapId: 'rustbasin', playerCount: 2 });
 
+  const tab = new Map<string, string>();
   const makeGuest = (peerId: string): NetSession => {
     const guestRoom: NetRoomLike = {
       localPeerId: peerId,
@@ -255,7 +256,16 @@ test('#301: NetSession reclaims seat on fast same-callsign reload, restores lobb
       },
       joinRoom: async (code: string) => ({ roomCode: code, peerId }),
     };
-    return new NetSession({ room: guestRoom, callsign: 'Grok' });
+    return new NetSession({
+      room: guestRoom,
+      callsign: 'Grok',
+      seatStorage: {
+        getItem: (key) => tab.get(key) ?? null,
+        setItem: (key, value) => {
+          tab.set(key, value);
+        },
+      },
+    });
   };
 
   const guest1 = makeGuest('peer-old');
@@ -279,6 +289,11 @@ test('#301: NetSession reclaims seat on fast same-callsign reload, restores lobb
   // Flush intro hold so commands run immediately
   hostNet._announceIntroStart('all_ready', 0);
 
+  assert.equal(tab.size, 1);
+  assert.equal(
+    hostSent.some(({ peerId, msg }) => peerId === '*' && JSON.stringify(msg).includes('seatToken')),
+    false
+  );
   // Fast reload: guest2 joins with a NEW peerId and same callsign "Grok" BEFORE guest1 timed out!
   const guest2 = makeGuest('peer-reloaded');
   activeGuestNet = guest2;
@@ -411,6 +426,7 @@ test('#301: WebMCP discovers navigator.modelContext, exposes Singularity Cores, 
 
   const dispatched: Array<{ cmd: string; payload: AnyRec; opts?: Record<string, unknown> }> = [];
   let reconnected = false;
+  let allowAgents = false;
   let lastCallsign = 'Commander';
   let lastSettings = { quality: 'high', sfxMuted: false, musicMuted: false };
   const outcomeStore = new Map<number, { seq: number; status: 'applied'; requestId: string }>([
@@ -423,6 +439,7 @@ test('#301: WebMCP discovers navigator.modelContext, exposes Singularity Cores, 
       getSim: () => sim as unknown as WebMcpSimLike,
       getLocalTeam: () => 0,
       isOnline: () => true,
+      hostAllowsAgents: () => allowAgents,
       getSessionInfo: () => ({
         role: 'guest',
         roomCode: 'MALF-9999',
@@ -526,6 +543,14 @@ test('#301: WebMCP discovers navigator.modelContext, exposes Singularity Cores, 
     assert.ok(Array.isArray(objRes.scoutFrontiers) && objRes.scoutFrontiers.length > 0);
     assert.ok(objRes.relics.some((r: AnyRec) => r.id === 77 && r.actionHint.includes('pickupRelic')));
 
+    const refused = await invokeToolAny(bridge, 'issue_unit_order', {
+      unitIds: [scout.id],
+      order: 'pickupRelic',
+      relicId: 77,
+    });
+    assert.equal(refused.ok, false);
+    assert.equal(dispatched.length, 0, 'without host consent no online order reaches the match');
+    allowAgents = true;
     // pickupRelic order via issue_unit_order succeeds for exposed ground core
     const pickupRes = await invokeToolAny(bridge, 'issue_unit_order', {
       unitIds: [scout.id],

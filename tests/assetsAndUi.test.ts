@@ -1,3 +1,5 @@
+import { uiSources } from './uiSource.js';
+import { appSource } from './appSource.js';
 import { test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -1490,7 +1492,7 @@ test('player-facing text names no build tech, but keeps the post-quantum callout
 
   const { BOOT_TACTICAL_TIPS } = await import('../src/ui/bootSplash.js');
   for (const tip of BOOT_TACTICAL_TIPS) assert.ok(!tech.test(tip), `boot tip names build tech: ${tip}`);
-  const main = readRepoFile('src/main.ts');
+  const main = appSource;
   for (const m of main.matchAll(/bootSplash\.setStage\(\d+, '([^']*)'\)/g)) {
     assert.ok(!tech.test(m[1]), `boot stage names build tech: ${m[1]}`);
   }
@@ -1965,7 +1967,7 @@ test('HUD hover cards pass pointer events through, sunbeams gate on weather/nigh
   const tokensCss = fs.readFileSync(path.resolve('styles/hud/tokens.css'), 'utf8');
   const holoCss = fs.readFileSync(path.resolve('styles/hud/holoComms.css'), 'utf8');
   assert.ok(html.includes('id="cataclysm-cinematic-overlay"'));
-  assert.ok(html.includes('id="virtual-cursor-overlay"') && html.includes('z-index:10000'));
+  assert.ok(html.includes('id="virtual-cursor-overlay"') && html.includes('z-index:var(--z-cursor)'));
   assert.match(expCss, /\.cataclysm-cinematic-overlay\s*\{[\s\S]*pointer-events:\s*none;/);
   assert.match(tokensCss, /body\.rts-fullscreen-cursor\s*,/);
   assert.match(holoCss, /#holo-comms-panel[\s\S]*top:\s*68px;[\s\S]*right:\s*312px;/);
@@ -2321,7 +2323,7 @@ test('CommonLighting UBO uploads once per frame and entity G-buffer, shadow, and
   assert.equal(instancedDraws[0].primcount, 3, 'G-buffer must instance all 3 units in 1 draw call');
   assert.equal(instancedDraws[1].primcount, 3, 'Shadow pass must instance all 3 units in 1 draw call');
   assert.equal(instancedDraws[2].primcount, 24, 'Zoom outlines must instance 3 units * 8 dirs = 24 in 1 draw call');
-  assert.equal(divisors.get(13), 1, 'G-buffer instance attributes use divisor = 1');
+  assert.equal(divisors.get(12), 1, 'G-buffer instance attributes use divisor = 1');
   assert.equal(divisors.get(8), 8, 'Zoom outline instance attributes use divisor = 8');
   assert.equal(depthMaskState, true, '_drawUnitZoomOutlines must restore depthMask(true)');
   assert.equal(blendEnabled, false, '_drawUnitZoomOutlines must disable BLEND on exit');
@@ -3617,8 +3619,8 @@ test('HUD Redesign (#130-#145): self-hosted fonts, tokens, 5-col lens strip, car
     label: '',
     toastDetail: '',
   });
-  const hudTs = fs.readFileSync(path.join(rootDir, 'src/ui/hud.ts'), 'utf8');
-  const dialogsTs = fs.readFileSync(path.join(rootDir, 'src/ui/dialogs.ts'), 'utf8');
+  const hudTs = uiSources('hud');
+  const dialogsTs = uiSources('dialogs');
   assert.match(hudTs, /placingPill\.textContent\s*=\s*['"]PLACING['"]/);
   assert.equal(
     /placingPill\.textContent\s*=\s*['"]READY['"]/.test(hudTs),
@@ -4509,7 +4511,7 @@ test('Issue #125: the population-cap alert and popup name the team yard', () => 
 });
 
 test('Issue #125: no generic yard, silo, harvester or superweapon text is left in the in-match HUD sources', () => {
-  const main = readRepoFile('src', 'main.ts');
+  const main = appSource;
   for (const generic of ['HARVESTER UNDER ATTACK', 'SILOS NEEDED', 'SUPERWEAPON READY']) {
     assert.ok(!main.includes(generic), `main.ts toasts do not hardcode ${generic}`);
   }
@@ -4522,8 +4524,8 @@ test('Issue #125: no generic yard, silo, harvester or superweapon text is left i
   ]) {
     assert.ok(!holo.includes(generic), `holoComms.ts does not hardcode ${generic}`);
   }
-  assert.ok(!readRepoFile('src', 'game', 'input.ts').includes('Construction Yard cannot be sold'));
-  assert.ok(!readRepoFile('src', 'ui', 'hud.ts').includes('via Construction Yard Tiers'));
+  assert.ok(!uiSources('input').includes('Construction Yard cannot be sold'));
+  assert.ok(!uiSources('hud').includes('via Construction Yard Tiers'));
   assert.ok(!readRepoFile('index.html').includes('EMP / Sat-Scan / Catalyst</dd>'));
 });
 
@@ -4971,7 +4973,7 @@ test('The invite link opens the room from the app root, even after a shared repl
     'https://malfuture.com/?room=ABCD',
     'with no captured root, the site root'
   );
-  const src = fs.readFileSync(path.resolve('src/ui/dialogs.ts'), 'utf8');
+  const src = uiSources('dialogs');
   assert.match(src, /buildRoomInviteUrl\(this\.mpState\.roomCode, getAssetRoot\(\), window\.location\.href\)/);
   assert.doesNotMatch(src, /location\.pathname\}\?room=/);
 });
@@ -4983,7 +4985,7 @@ test('Observer mode hides the player HUD by real ids and keeps the minimap and s
     .readdirSync(stylesDir, { recursive: true })
     .filter((f) => String(f).endsWith('.css'))
     .map((f) => path.join(stylesDir, String(f)));
-  const hudSrc = ['src/ui', 'src/main.ts']
+  const hudSrc = ['src/ui', 'src/app/mount.ts']
     .flatMap((p) => {
       const abs = path.resolve(p);
       if (!fs.statSync(abs).isDirectory()) return [abs];
@@ -5146,7 +5148,7 @@ test('The phone gate stands aside while the spectate bypass is active (#123)', (
   const responsive = blockOf(fs.readFileSync(path.resolve('styles/hud/responsive.css'), 'utf8'));
   assert.match(responsive, /html:not\(\.spectate-bypass\) #app,[\s\S]*?display: none !important;/);
 
-  const main = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const main = appSource;
   const sync = main.slice(main.indexOf('const syncGateState = '));
   assert.match(
     sync.slice(0, 400),
@@ -5181,9 +5183,9 @@ test('Minimap keeps the local team fog in a normal match; only an observer gets 
   // A live spectator has no team of its own.
   assert.equal(resolveMinimapFogView({ localTeam: -1 }, minimapViewOptions(false, -1, false)).ignoreFog, true);
   // The frame loop builds the options with the helper, from the observer state.
-  const main = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const main = appSource;
   const call = main.slice(main.indexOf('minimap.render('), main.indexOf('minimap.render(') + 400);
-  assert.match(call, /minimapViewOptions\(isObserving\(\), povTeam, Boolean\(renderer\?\.ignoreFog\)\)/);
+  assert.match(call, /minimapViewOptions\(isObserving\(\), live\.povTeam, Boolean\(live\.renderer\?\.ignoreFog\)\)/);
   assert.doesNotMatch(call, /povTeam:\s*isObserving\(\)\s*\?\s*povTeam\s*:\s*-1/);
 });
 

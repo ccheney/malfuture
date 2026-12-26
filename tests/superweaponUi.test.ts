@@ -1,3 +1,5 @@
+import { uiSources } from './uiSource.js';
+import { appSource } from './appSource.js';
 // Doomsday Protocol presentation layer (#206): global countdown stack HUD,
 // strict FoW camera-jump gating, 2.5s Catalyst Strike windup reticles on minimap & 2D overlay,
 // merged alert chips (doomsday_built, doomsday_ready, doomsday_launch, wonder_stage),
@@ -243,7 +245,7 @@ test('Doomsday Countdown Stack stays hidden outside superweapon_race and formats
   }
 
   // Verify HUD creates #doomsday-stack lazily on #app and topbar.css rules exist including reduced-motion
-  const hudSrc = read('src', 'ui', 'hud.ts');
+  const hudSrc = uiSources('hud');
   assert.match(hudSrc, /aside\.id = 'doomsday-stack'/);
   const topbarCss = read('styles', 'hud', 'topbar.css');
   assert.match(topbarCss, /\.doomsday-stack/);
@@ -662,7 +664,7 @@ test('Alert Stack merges doomsday_built/ready/launch/wonder_stage and DoomsdayCu
     assert.equal(replayEvents.length, 0);
 
     // Verify main.ts hooks DoomsdayCueTracker
-    const mainSrc = read('src', 'main.ts');
+    const mainSrc = appSource;
     assert.match(mainSrc, /new DoomsdayCueTracker\(\)/);
     assert.match(mainSrc, /doomsdayCueTracker\.update\(/);
 

@@ -1072,3 +1072,18 @@ dialog::backdrop {
 .endgame-continue-btn:hover {
   background: linear-gradient(180deg, rgba(158, 255, 56, 0.36) 0%, rgba(68, 160, 32, 0.48) 100%);
 }
+
+#solo-defeat {
+  width: min(28rem, 95vw);
+}
+#solo-defeat .dialog-chrome {
+  padding: 1.6rem;
+  text-align: center;
+}
+#solo-defeat .dialog-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.6rem;
+  margin-top: 1.3rem;
+}

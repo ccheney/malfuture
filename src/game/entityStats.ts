@@ -11,6 +11,8 @@ import type { Simulation } from './simulation.js';
 import { LEGENDS } from './legendRoster.js';
 import { upkeepFactor } from './sim/upkeep.js';
 import {
+  COMBAT_RULES,
+  FACTION_MECHANICS_CONSTANTS,
   BUILDINGS,
   CHITIN_ACID_SURGE_HP_MULT,
   FACILITY_TIERS,
@@ -914,13 +916,14 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
   if (baseW && curW) {
     const salvoCount = curW.salvoCount || 1;
     const vetDmgMult = unitEntity ? VETERANCY[unitEntity.vetRank || 0]?.dmgMult || 1.0 : 1.0;
-    const ammoMult = research.has('upg_voltaic_ammo') ? 1.25 : 1.0;
+    const ammoMult = research.has('upg_voltaic_ammo') ? COMBAT_RULES.research.voltaicAmmoMult : 1.0;
     const relicDefDmgMult = isBuilding ? (relicBonuses?.defenseDamageMult ?? 1.0) : 1.0;
     const docDmgMult = stratDoc?.damageMult ?? 1.0;
     const leviDmgMult = leviAura?.damageMult ?? 1.0;
     const bpDmgMult = blueprintBuff?.damageMult ?? 1.0;
     const wonderDmgMult = unitEntity ? (wonderBonus?.damageMult ?? 1.0) : 1.0;
-    const scrapDmgMult = unitEntity && (unitEntity.scrapTier ?? 0) >= 2 ? 1.25 : 1.0;
+    const scrapDmgMult =
+      unitEntity && (unitEntity.scrapTier ?? 0) >= 2 ? FACTION_MECHANICS_CONSTANTS.rustborn.scrapTier2DmgMult : 1.0;
     const hazAccMult = unitEntity
       ? (sim.hazards?.getAccuracyMult?.(unitEntity) ?? (unitEntity.inSteamCloud ? 0.55 : 1.0))
       : 1.0;
@@ -960,10 +963,14 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
       );
     }
 
-    const obeliskRateMult = isBuilding && entity.type === 'obelisk' && research.has('upg_power_grid') ? 1.2 : 1.0;
-    const aiRateMult = research.has('upg_ai_telemetry') ? 1.2 : 1.0;
+    const obeliskRateMult =
+      isBuilding && entity.type === 'obelisk' && research.has('upg_power_grid')
+        ? COMBAT_RULES.research.obeliskRateMult
+        : 1.0;
+    const aiRateMult = research.has('upg_ai_telemetry') ? COMBAT_RULES.research.telemetryRateMult : 1.0;
     const relicDefRateMult = isBuilding ? (relicBonuses?.defenseFireRateMult ?? 1.0) : 1.0;
-    const scrapRateMult = unitEntity && (unitEntity.scrapTier ?? 0) >= 1 ? 1.15 : 1.0;
+    const scrapRateMult =
+      unitEntity && (unitEntity.scrapTier ?? 0) >= 1 ? FACTION_MECHANICS_CONSTANTS.rustborn.scrapTier1RofMult : 1.0;
     const stratRateMult = (stratDir?.rofMult ?? 1.0) * (stratAdj?.bastionFireRateMult ?? 1.0);
     const totalRateMult = maintenance * obeliskRateMult * aiRateMult * relicDefRateMult * scrapRateMult * stratRateMult;
     const effCd = Math.max(0.05, (curW.cooldown || 1) / totalRateMult);
@@ -1008,9 +1015,9 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
     const disasterRangeMult = curW.projectile === 'swarm' ? (sim.disasters?.getSortieRangeMult?.(entity) ?? 1.0) : 1.0;
     const effRange = round1(
       curW.range *
-        (research.has('upg_sat_optics') ? 1.2 : 1.0) *
+        (research.has('upg_sat_optics') ? COMBAT_RULES.research.opticsRangeMult : 1.0) *
         docRangeMult *
-        (behindWall ? 1.15 : 1.0) *
+        (behindWall ? COMBAT_RULES.wall.rangeMult : 1.0) *
         anchoredRangeMult *
         disasterRangeMult
     );
@@ -1192,7 +1199,8 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
     const terMult = sim.hazards?.getTerrainSpeedMult?.(unitEntity) ?? 1.0;
     const docSpdMult = stratDoc?.speedMult ?? 1.0;
     const dirSpdMult = stratDir?.speedMult ?? 1.0;
-    const harpoonMult = (unitEntity.harpoonedTimer ?? 0) > 0 ? 0.4 : 1.0;
+    const harpoonMult =
+      (unitEntity.harpoonedTimer ?? 0) > 0 ? FACTION_MECHANICS_CONSTANTS.rustborn.harpoonSlowMult : 1.0;
     const anchorMult = unitEntity.anchored || (unitEntity.morphProgress ?? 0) > 0 ? 0 : 1.0;
     const curBase = unitEntity.speed ?? baseSpeed * (faction.speedMult ?? 1.0);
     const effSpeed = round1(
@@ -1269,7 +1277,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
       const tier = buildingEntity.wallTier || 1;
       incomingMult *= 0.7 * (tier >= 3 ? 0.68 : tier === 2 ? 0.8 : 1.0);
     }
-    if (lockedDown) incomingMult *= 0.4;
+    if (lockedDown) incomingMult *= COMBAT_RULES.structure.lockdownMult;
     if (lockedDown && wantsBuff('lockdown')) {
       pushBadge(
         buffs,
@@ -1681,11 +1689,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
     if (entity.type === 'aegis_dome') {
       const domeShieldMult = (faction.buildingShieldMult ?? 1.0) * (stratDoc?.shieldMult ?? 1.0);
       const shMax = Math.round(
-        Number(
-          buildingEntity.maxShieldHp ??
-            buildingEntity.shieldMaxHp ??
-            Math.round((buildingDef.shieldHp ?? 1400) * domeShieldMult)
-        )
+        Number(buildingEntity.maxShieldHp ?? Math.round((buildingDef.shieldHp ?? 1400) * domeShieldMult))
       );
       const shCur = Math.round(buildingEntity.shieldHp ?? shMax);
       stats?.push({
@@ -1834,8 +1838,8 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
 
   // Salvager economy stats
   if (stats && unitEntity && unitDef && (entity.type === 'salvager' || unitDef.isSalvager)) {
-    const baseRate = unitDef.gatherRate ?? 4.0;
-    const effRate = round1(unitEntity.gatherRate ?? baseRate);
+    const baseRate = unitDef.harvestRate ?? 4.0;
+    const effRate = round1(unitEntity.harvestRate ?? baseRate);
     const rateDelta = effRate - baseRate;
     stats?.push({
       id: 'salvage',
@@ -1849,8 +1853,8 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
         `Raw Scrap extraction rate (base ${baseRate.toFixed(1)}/s)`
       ),
     });
-    const baseCap = unitDef.cargoCap ?? unitDef.cargoCapacity ?? 32;
-    const effCap = Math.round(unitEntity.cargoCap ?? unitEntity.cargoCapacity ?? baseCap);
+    const baseCap = unitDef.cargoCapacity ?? 32;
+    const effCap = Math.round(unitEntity.cargoCapacity ?? baseCap);
     const capDelta = effCap - baseCap;
     stats?.push({
       id: 'cargocap',
@@ -2065,7 +2069,7 @@ function inspectEntity(sim: SimulationLike, entity: EntityLike, group: GroupTall
       );
     }
     const isCloakedActive =
-      Boolean(unitEntity.cloaked || unitEntity.stealthed) &&
+      Boolean(unitEntity.stealthed) &&
       !((unitEntity.firingRevealTimer ?? 0) > 0) &&
       !((unitEntity.exposedTimer ?? 0) > 0);
     if (isCloakedActive && wantsBuff('cloaked')) {

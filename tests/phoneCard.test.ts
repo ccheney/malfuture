@@ -142,7 +142,7 @@ test('phone card: page, styles and game agree on who gets it, and it fetches a s
   const [narrow, flat] = PHONE_CARD_QUERY.split(', ');
   assert.ok(html.includes(`href="./assets/loading-bg.jpg" media="not (${narrow} or (${flat}))"`));
   assert.match(html, /<img class="boot-bg-img"[^>]* loading="lazy"/);
-  const main = read('src/main.ts');
+  const main = read('src/app/mount.ts');
   assert.match(main, /matchMedia\(PHONE_CARD_QUERY\)/);
   assert.match(main, /if \(phoneCard\.spectating\) spectatorBypass\.start\(\);\s*else syncGateState\(mq\.matches\);/);
 

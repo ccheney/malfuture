@@ -1,3 +1,4 @@
+import { uiSources } from './uiSource.js';
 import { describe, test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { getTeamColor } from '../src/assets/palette.js';
@@ -238,10 +239,7 @@ describe('Issue #286: Front-end room setup with room bar, ready states and lobby
     const setupCss = readRepoFile('styles', 'hud', 'frontSetup.css');
 
     assert.ok(!html.includes('id="mp-offline-hint"'), '#mp-offline-hint removed from index.html');
-    assert.ok(
-      !readRepoFile('src', 'ui', 'dialogs.ts').includes('mpOfflineHint'),
-      'mpOfflineHint removed from dialogs.ts'
-    );
+    assert.ok(!uiSources('dialogs').includes('mpOfflineHint'), 'mpOfflineHint removed from dialogs.ts');
 
     for (const id of [
       'mp-bar',

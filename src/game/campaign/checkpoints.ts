@@ -5,6 +5,7 @@
  * Pure deterministic module: zero DOM, storage, fs, net, engine, ui, i18n, RNG, or wall-clock calls.
  */
 
+import { SAVE_VERSION } from '../sim/saveVersion.js';
 import {
   CAMPAIGN_ENDING_ID,
   DEFAULT_CHECKPOINT_PRESERVED_FIELDS,
@@ -899,7 +900,7 @@ export function verifyCampaignCheckpointBundle(
   }
 
   if (
-    payload.simState.v !== 1 ||
+    payload.simState.v !== SAVE_VERSION ||
     typeof payload.simState.mapgenVersion !== 'number' ||
     !Number.isFinite(payload.simState.mapgenVersion) ||
     !Array.isArray(payload.simState.teams)

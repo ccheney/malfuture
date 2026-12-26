@@ -1,3 +1,4 @@
+import { createFakeRedis } from './signalRedis.js';
 import { test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { Readable } from 'node:stream';
@@ -34,59 +35,6 @@ function createRandom(seed: number) {
   return { next, chance: (p: number) => next() < p, between: (a: number, b: number) => a + next() * (b - a) };
 }
 type Random = ReturnType<typeof createRandom>;
-
-/** The Upstash REST commands the store uses, with their expiry. */
-function createFakeRedis() {
-  const data = new Map<string, { value: string | Map<string, string>; exp: number }>();
-  const live = (key: string) => {
-    const e = data.get(key);
-    if (e && Date.now() >= e.exp) data.delete(key);
-    return data.get(key);
-  };
-  return (cmd: string[]): unknown => {
-    const [name, key, ...args] = cmd;
-    const entry = live(key);
-    const hash = entry?.value instanceof Map ? entry.value : new Map<string, string>();
-    switch (name) {
-      case 'GET':
-        return (entry?.value as string) ?? null;
-      case 'SET':
-        data.set(key, { value: args[0], exp: args[1] === 'EX' ? Date.now() + Number(args[2]) * 1000 : Infinity });
-        return 'OK';
-      case 'INCR': {
-        const n = Number(entry?.value || 0) + 1;
-        data.set(key, { value: String(n), exp: entry?.exp ?? Infinity });
-        return n;
-      }
-      case 'EXPIRE':
-        if (entry && !(args[1] === 'NX' && entry.exp < Infinity)) entry.exp = Date.now() + Number(args[0]) * 1000;
-        return entry ? 1 : 0;
-      case 'DEL':
-        return data.delete(key) ? 1 : 0;
-      case 'HSET':
-        hash.set(args[0], args[1]);
-        data.set(key, { value: hash, exp: entry?.exp ?? Infinity });
-        return 1;
-      case 'HDEL': {
-        const n = args.filter((field) => hash.delete(field)).length;
-        if (hash.size === 0) data.delete(key);
-        return n;
-      }
-      case 'HKEYS':
-        return [...hash.keys()];
-      case 'HGET':
-        return hash.get(args[0]) ?? null;
-      case 'HGETALL':
-        return [...hash].flat();
-      case 'HEXISTS':
-        return hash.has(args[0]) ? 1 : 0;
-      case 'HLEN':
-        return hash.size;
-      default:
-        throw new Error(`Unexpected command ${name}`);
-    }
-  };
-}
 
 /** Peer connections that only open when both ends of one exact offer and answer are still there. */
 function createPeerConnections(rnd: Random) {

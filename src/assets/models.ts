@@ -1,3 +1,4 @@
+import { packUnitMesh } from './units/meshPacking.js';
 /**
  * Procedural 3D model library for MALFUTURE (Moebius / Ligne-Claire Cyberpunk RTS).
  * All player structures come from the native-scale faction catalogs.
@@ -95,7 +96,7 @@ export interface MeshBounds {
 
 export interface CpuMesh {
   vertices: Float32Array;
-  indices: Uint32Array;
+  indices: Uint16Array | Uint32Array;
   vertexCount: number;
   triangleCount: number;
   bounds?: MeshBounds;
@@ -642,7 +643,7 @@ export function buildCpuModels({ campaign = true } = {}): ModelLibrary<CpuMesh> 
 
   const environment = createEnvironment(buildWave7CityProps({ MeshBuilder, M, makePart, makeModel }));
 
-  return {
+  const library: ModelLibrary<CpuMesh> = {
     buildings: {
       ...buildingsByFaction.ironbloom,
       salvageNode,
@@ -673,6 +674,25 @@ export function buildCpuModels({ campaign = true } = {}): ModelLibrary<CpuMesh> 
     },
     wave2: buildWave2Features(),
   };
+  compactModels(library);
+  return library;
+}
+
+function compactModels(library: unknown): void {
+  const visited = new Set<object>();
+  function compact(value: unknown): void {
+    if (!value || typeof value !== 'object' || ArrayBuffer.isView(value) || visited.has(value)) return;
+    visited.add(value);
+    if ('vertices' in value && 'indices' in value) {
+      const mesh = value as CpuMesh;
+      packUnitMesh(mesh, true);
+      if (mesh.vertexCount <= 65535 && mesh.indices instanceof Uint32Array)
+        mesh.indices = new Uint16Array(mesh.indices);
+      return;
+    }
+    for (const child of Object.values(value)) compact(child);
+  }
+  compact(library);
 }
 
 /** Everything `createModelLibrary` leaves out when it is asked for no campaign models. */
@@ -680,7 +700,9 @@ export function createCampaignScenery<TGpuMesh = unknown, TGl = WebGL2RenderingC
   gl: TGl,
   uploadMeshFn: UploadMesh<TGpuMesh, TGl>
 ): ModelMap<TGpuMesh> {
-  return modelUploader(gl, uploadMeshFn).uploadCategory(buildCampaignScenery());
+  const scenery = buildCampaignScenery();
+  compactModels(scenery);
+  return modelUploader(gl, uploadMeshFn).uploadCategory(scenery);
 }
 
 export function createModelLibrary<TGpuMesh = unknown, TGl = WebGL2RenderingContext>(

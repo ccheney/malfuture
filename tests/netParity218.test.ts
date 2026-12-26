@@ -230,10 +230,12 @@ test('#218 Item 2: guest detects missed delta events via eventSeq gap and recove
   };
   hostSim.wreckage.push(clone(initialWreck));
   guestSim.wreckage.push(clone(initialWreck));
-  hostSim.createCrater(25, 25, 2.5, 0.55);
+  // The terrain fixture must be inside the recipient's authorized vision.
+  const scout = hostSim.units.find((u) => u.team === 1)!;
+  hostSim.createCrater(scout.x, scout.z, 2.5, 0.55);
   hostSim.wreckage.pop();
   hostSim.wreckageVersion++;
-  hostSim._recordNetEvent({ k: 'removeWreck', id: 901 });
+  hostSim._recordNetEvent({ k: 'removeWreck', id: 901, x: scout.x, z: scout.z });
 
   hostNet.broadcastSnapshot(asSimLike(hostSim), { force: true, now: 1100 });
   hostFrames.pop(); // simulate packet drop of frame 2 (carrying events 1 and 2)
@@ -610,7 +612,7 @@ test('#218 Item 4: serializeState/restoreState preserves relic carrier order, cr
   tank.empTimer = 2.5;
   tank.guardAnchor = { x: yard.x + 8, z: yard.z + 2 };
   tank.attackPropId = 555;
-  tank.xp = 120;
+  tank.vetXp = 120;
   tank.firingRevealTimer = 1.4;
   tank.cryoChillTimer = 3.2;
   tank.exposedTimer = 4.1;
@@ -683,7 +685,7 @@ test('#218 Item 4: serializeState/restoreState preserves relic carrier order, cr
   assert.equal(restoredTank.empTimer, 2.5);
   assert.deepEqual(restoredTank.guardAnchor, { x: yard.x + 8, z: yard.z + 2 });
   assert.equal(restoredTank.attackPropId, 555);
-  assert.equal(restoredTank.xp, 120);
+  assert.equal(restoredTank.vetXp, 120);
   assert.equal(restoredTank.firingRevealTimer, 1.4);
   assert.equal(restoredTank.cryoChillTimer, 3.2);
   assert.equal(restoredTank.exposedTimer, 4.1);

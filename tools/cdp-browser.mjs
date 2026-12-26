@@ -141,12 +141,14 @@ export class CdpClient {
   }
 }
 
-export async function launchChromeCdp(chromePath, width, height, profilePrefix = 'malfuture-cdp-') {
+export async function launchChromeCdp(chromePath, width, height, profilePrefix = 'malfuture-cdp-', { uncapped = false } = {}) {
   const userDataDir = await fs.mkdtemp(path.join(os.tmpdir(), profilePrefix));
   const proc = spawn(
     chromePath,
     [
       '--headless=new',
+      // Opt-in throughput diagnosis only. Normal runs follow the browser's presentation cadence.
+      ...(uncapped ? ['--disable-frame-rate-limit', '--disable-gpu-vsync'] : []),
       '--remote-debugging-port=0',
       `--user-data-dir=${userDataDir}`,
       `--window-size=${width},${height}`,

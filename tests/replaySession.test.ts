@@ -1,10 +1,9 @@
+import { appSource } from './appSource.js';
 // Replay decisions the main loop delegates (#123): the environment lock while recording, the
 // timeline events recorded each tick, the summary winner, the event drain after a seek, the endgame
 // signoff and the version notice at load. Each test fails when its fix is undone.
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import { SIM_DT } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
 import { ReplayManager, PlaybackController, REPLAY_SIM_VERSION } from '../src/game/replayManager.js';
@@ -240,16 +239,16 @@ test('Issue #123: a replay from another simulation version shows its notice at l
 });
 
 test('Issue #123: main.ts runs these decisions through the shared helpers', () => {
-  const mainSrc = fs.readFileSync(path.resolve('src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   for (const call of [
-    'applyEnvironmentSettings(sim, settings, getReplayRecorderState())',
-    'runEnvironmentOverride(sim, getReplayRecorderState(), () => sim?.setWeather?.(',
-    'runEnvironmentOverride(sim, getReplayRecorderState(), () => sim?.setTimeOfDay?.(',
+    'applyEnvironmentSettings(live.sim, live.settings, getReplayRecorderState())',
+    'runEnvironmentOverride(live.sim, getReplayRecorderState(), () => live.sim?.setWeather?.(',
+    'runEnvironmentOverride(live.sim, getReplayRecorderState(), () => live.sim?.setTimeOfDay?.(',
     'handOffSlotToAi(',
     'replayEvents.collect(',
     'replayEvents.reset()',
     'buildReplaySummary(finishedSim',
-    'discardSimEventQueue(sim',
+    'discardSimEventQueue(live.sim',
     'endgameSignoffCue({',
     'onVersionNotice: (',
     'netSession.answerReplayRequests(peerIds, bytes, meta)',
@@ -263,17 +262,18 @@ test('Issue #123: main.ts runs these decisions through the shared helpers', () =
     mainSrc.indexOf('pb.play();', mainSrc.indexOf('.seekToTickAsync(targetTick'))
   );
   assert.ok(settle.length > 0, 'the seek handler exists');
+  assert.match(settle, /if \(token\.cancelled\) return;\s*finishReplaySeek\(\);/);
   assert.match(
-    settle,
-    /if \(token\.cancelled\) return;[\s\S]*discardPendingSimEvents\(\);[\s\S]*audio\.clearAnnouncements\?\.\(/
+    mainSrc,
+    /const finishReplaySeek = \(\) => \{[^}]*discardPendingSimEvents\(\);[\s\S]*audio\.clearAnnouncements\?\.\(/
   );
   assert.match(
     mainSrc,
-    /replayManager\.updatePlayback\([^)]*\);\s*if \(activeSeekToken\) \{\s*discardPendingSimEvents\(\);/
+    /replayManager\.updatePlayback\([^)]*\);\s*if \(live\.activeSeekToken\) \{\s*discardPendingSimEvents\(\);/
   );
   assert.match(
     mainSrc,
-    /const discardPendingSimEvents = \(\) => \{\s*if \(!sim\) return;\s*lastAudioSeq = discardSimEventQueue\(/
+    /const discardPendingSimEvents = \(\) => \{\s*if \(!live\.sim\) return;\s*live\.lastAudioSeq = discardSimEventQueue\(/
   );
   // The endgame sign-off hears the real playback and viewer state, not constants.
   assert.match(
@@ -286,7 +286,7 @@ test('Issue #123: main.ts runs these decisions through the shared helpers', () =
     assert.match(
       mainSrc,
       new RegExp(
-        `${cb}: \\(\\) => \\{\\s*if \\(!sim \\|\\| replayManager\\.playback \\|\\| isObserving\\(\\)\\) return;`
+        `${cb}: \\(\\) => \\{\\s*if \\(!live\\.sim \\|\\| replayManager\\.playback \\|\\| isObserving\\(\\)\\) return;`
       ),
       `${cb} refuses playback and viewers`
     );

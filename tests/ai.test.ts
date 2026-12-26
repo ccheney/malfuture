@@ -667,7 +667,7 @@ test('Wave 3 Layer 5 AISquadCommander: zero-trickle waves, capped scouts, <32%->
     imap.update(sim, 1, snap, true);
     cmd.update(1.0, snap, imap, makeBrain('captureObjectives'));
     assert.ok(
-      cmd.relayCaptureAssignments.size >= 1 || (capScout.path?.length ?? 0) > 0 || capScout.moveTarget,
+      cmd.relayCaptureAssignments.size >= 1 || (capScout.path?.length ?? 0) > 0 || capScout.moveGoal,
       'AISquadCommander assigns unit to capture neutral Salvage Relay'
     );
   }

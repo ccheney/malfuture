@@ -119,7 +119,7 @@ test('opening map: the page plays the one the worker made while it loaded', asyn
     worker.onmessage?.({ data: { ...map, props: [] } } as MessageEvent);
     await made();
     // What the page asks for as it opens.
-    const main = readFileSync(resolve(import.meta.dirname, '../src/main.ts'), 'utf8');
+    const main = readFileSync(resolve(import.meta.dirname, '../src/app/mount.ts'), 'utf8');
     assert.match(main, /mapId: OPENING_MAP,\n[^}]*procedural: \{\n\s*enabled: false,\n\s*players: 2,/);
     const asked = matchMap(OPENING_MAP, undefined, { players: 2, theme: 'megacity', seed: 77 });
     assert.equal(asked.props.length, 0, 'a copy of what the worker sent');

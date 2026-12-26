@@ -334,6 +334,7 @@
   "html.lobby.mp.publicBtn": "ПУБЛІЧНА",
   "html.lobby.mp.privateTitle": "Приватна кімната (лише за кодом запрошення)",
   "html.lobby.mp.privateBtn": "ПРИВАТНА",
+  "html.lobby.mp.agentsLabel": "ДОЗВОЛИТИ ШІ-АГЕНТІВ",
   "html.lobby.mp.hostObserverLabel": "ХОСТ ЯК СПОСТЕРІГАЧ",
   "html.lobby.mp.hostObserverTitle": "Вести кімнату без зайняття слота гравця",
   "html.lobby.mp.hostObserverAria": "Хост як спостерігач",

@@ -2,6 +2,7 @@
  * Harvester and Salvager state machines, crystal/scrap targeting, and dropoff pathfinding recovery.
  */
 
+import { queryRoute, navigationBusy } from './pathRequests.js';
 import { SCRAP_SPARK } from './effectAudio.js';
 import { debitHull } from './hulkSalvage.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../../engine/math.js';
@@ -121,6 +122,7 @@ function assignDropoffRouteOrFallback(
   dt: number,
   detailKey: string
 ): boolean {
+  if (navigationBusy(sim)) return false;
   let route = sim._findReachableDropoffPath(u, primary, preferredDock);
   if (!route) {
     for (let bi = 0; bi < sim.buildings.length; bi++) {
@@ -262,11 +264,7 @@ function routeHarvesterToWorld(
   wx: number,
   wz: number
 ): Array<{ x: number; z: number }> {
-  return sim.pathfinder.findPathWorld(u.x, u.z, wx, wz, {
-    teamAlliance: sim._getAlliance(u.team),
-    teamId: u.team,
-    movementClass: getHarvesterMoveClass(u),
-  });
+  return queryRoute(sim, u, wx, wz)?.path ?? [];
 }
 
 function countSiblingHarvesterClaims(
@@ -346,12 +344,7 @@ export const harvesterMethods = {
       if (start.tx === t.tx && start.tz === t.tz) {
         return { path: [{ x: wx, z: wz }], dest: { x: wx, z: wz } };
       }
-      const path = this.pathfinder.findPathWorld(u.x, u.z, wx, wz, {
-        teamAlliance,
-        teamId: u.team,
-        movementClass: moveClass,
-        allowPartial: false,
-      });
+      const path = queryRoute(this, u, wx, wz)?.path ?? [];
       return path.length > 0 ? { path, dest: { x: wx, z: wz } } : null;
     };
 
@@ -385,9 +378,11 @@ export const harvesterMethods = {
   },
 
   _updateHarvester(this: Simulation, u: SimUnitState, dt: number): void {
-    if (u.badCrystalCooldown.size > 0) {
-      for (const [k, exp] of u.badCrystalCooldown.entries()) {
-        if (this.time >= exp) u.badCrystalCooldown.delete(k);
+    const crystalCooldown = u.harvester?.badCrystalCooldown;
+    if (!crystalCooldown) return;
+    if (crystalCooldown.size > 0) {
+      for (const [k, exp] of crystalCooldown.entries()) {
+        if (this.time >= exp) crystalCooldown.delete(k);
       }
     }
 
@@ -417,37 +412,20 @@ export const harvesterMethods = {
           u.stuckTimer = 0;
           return;
         }
-        const moveClass = getHarvesterMoveClass(u);
-        let path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
-          teamAlliance: this._getAlliance(u.team),
-          teamId: u.team,
-          movementClass: moveClass,
-          allowPartial: false,
-        });
-        if (path.length === 0 && harvRange > 2.0) {
-          const partial = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
-            teamAlliance: this._getAlliance(u.team),
-            teamId: u.team,
-            movementClass: moveClass,
-            allowPartial: true,
-          });
-          if (partial.length > 0) {
-            const end = partial[partial.length - 1];
-            if (Math.hypot(end.x - w.x, end.z - w.z) <= harvRange) {
-              path = partial;
-            }
-          }
-        }
+        const result = queryRoute(this, u, w.x, w.z, harvRange > 2);
+        if (!result) return;
+        const end = result.path.at(-1);
+        const path = result.work.partial && end && Math.hypot(end.x - w.x, end.z - w.z) > harvRange ? [] : result.path;
         if (path.length > 0) {
           this._clearWorkerPathBlocked(u);
           u.path = path;
           u.state = HARV_STATE.MOVE_TO_CRYSTAL;
           u.stuckTimer = 0;
         } else {
-          u.badCrystalCooldown.set(target.tz * MAP_SIZE + target.tx, this.time + 5.0);
+          crystalCooldown.set(target.tz * MAP_SIZE + target.tx, this.time + 5.0);
           recordWorkerSeekFailure(this, u, dt, 'no_path', 'worker.harvesterTrappedVitrix');
         }
-      } else if (u.badCrystalCooldown.size > 0) {
+      } else if (crystalCooldown.size > 0) {
         u._blockedSec = (u._blockedSec || 0) + dt;
         if (u._blockedSec >= 1.2) {
           this._reportWorkerPathBlocked(u, 'no_path', 'worker.harvesterTrappedVitrix');
@@ -489,7 +467,7 @@ export const harvesterMethods = {
         if (Math.hypot(w.x - u.x, w.z - u.z) <= fallbackDist) {
           u.state = HARV_STATE.HARVESTING;
         } else {
-          u.badCrystalCooldown.set(tz * MAP_SIZE + tx, this.time + 5.0);
+          crystalCooldown.set(tz * MAP_SIZE + tx, this.time + 5.0);
           if (!this._advanceWaypointOrPatrol(u)) {
             u.state = HARV_STATE.SEEK_CRYSTAL;
           }
@@ -680,7 +658,7 @@ export const harvesterMethods = {
         if (route) {
           this._clearWorkerPathBlocked(u);
           u.path = route.path;
-        } else {
+        } else if (!navigationBusy(this)) {
           u.path = [];
           this._reportWorkerPathBlocked(u, 'blocked', 'worker.harvesterBlockedRefinery');
         }
@@ -738,6 +716,8 @@ export const harvesterMethods = {
   },
 
   _findBestCrystalForHarvester(this: Simulation, u: SimUnitState): { tx: number; tz: number } | null {
+    const crystalCooldown = u.harvester?.badCrystalCooldown;
+    if (!crystalCooldown) return null;
     const ref = this._findNearestRefinery(u);
     const rx = ref ? ref.x : u.x;
     const rz = ref ? ref.z : u.z;
@@ -771,7 +751,7 @@ export const harvesterMethods = {
         const dAnchor = Math.hypot(tx - anchor.tx, tz - anchor.tz);
         if (dAnchor <= HARVEST_ANCHOR_RADIUS_TILES) {
           anyTileInAnchorRadius = true;
-          if (!u.badCrystalCooldown.has(idx)) {
+          if (!crystalCooldown.has(idx)) {
             const anchorScore = dAnchor * 2.5 - variantBonus * 0.5 - amtFrac * 2.0 + contentionPenalty;
             if (anchorScore < anchorBestScore) {
               anchorBestScore = anchorScore;
@@ -781,7 +761,7 @@ export const harvesterMethods = {
         }
       }
 
-      if (u.badCrystalCooldown.has(idx)) return;
+      if (crystalCooldown.has(idx)) return;
 
       const wx = (tx + 0.5) * TILE_SIZE;
       const wz = (tz + 0.5) * TILE_SIZE;
@@ -820,6 +800,8 @@ export const harvesterMethods = {
   },
 
   _findAdjacentCrystal(this: Simulation, u: SimUnitState): { tx: number; tz: number } | null {
+    const crystalCooldown = u.harvester?.badCrystalCooldown;
+    if (!crystalCooldown) return null;
     const { tx: cx, tz: cz } = this.map.worldToTile(u.x, u.z);
     const cs = this.crystalSim;
     let best: { tx: number; tz: number } | null = null;
@@ -830,7 +812,7 @@ export const harvesterMethods = {
         const tz = cz + dz;
         if (!this._isHarvestableCrystalTile(tx, tz)) continue;
         const idx = tz * MAP_SIZE + tx;
-        if (u.badCrystalCooldown.has(idx)) continue;
+        if (crystalCooldown.has(idx)) continue;
         const d = Math.hypot(dx, dz);
         const variant = cs.variant[idx];
         const variantBias = variant === CRYSTAL_STARFIRE ? 1.2 : variant === CRYSTAL_VOLTAIC ? 0.6 : 0;
@@ -880,14 +862,14 @@ export const harvesterMethods = {
   },
 
   _updateSalvager(this: Simulation, u: SimUnitState, dt: number): void {
-    if (!u.badScrapCooldown) u.badScrapCooldown = new Map();
-    if (u.badScrapCooldown.size > 0) {
-      for (const [k, exp] of u.badScrapCooldown.entries()) {
-        if (this.time >= exp) u.badScrapCooldown.delete(k);
+    const scrapCooldown = u.harvester?.badScrapCooldown;
+    if (!scrapCooldown) return;
+    if (scrapCooldown.size > 0) {
+      for (const [k, exp] of scrapCooldown.entries()) {
+        if (this.time >= exp) scrapCooldown.delete(k);
       }
     }
-    const cap = u.cargoCap || u.cargoCapacity || 32;
-    u.cargoCap = cap;
+    const cap = u.cargoCapacity || 32;
     u.cargoCapacity = cap;
 
     if (followWorkerOrder(this, u, dt, cap)) return;
@@ -905,12 +887,9 @@ export const harvesterMethods = {
       const target = this._findBestScrapForSalvager(u);
       if (target) {
         u.targetScrapId = target.id;
-        const path = this.pathfinder.findPathWorld(u.x, u.z, target.x, target.z, {
-          teamAlliance: this._getAlliance(u.team),
-          teamId: u.team,
-          movementClass: getHarvesterMoveClass(u),
-          allowPartial: false,
-        });
+        const candidate = queryRoute(this, u, target.x, target.z);
+        if (!candidate) return;
+        const path = candidate.path;
         if (
           path.length > 0 ||
           (Math.hypot(target.x - u.x, target.z - u.z) <= 2.4 && this._canGatherScrapFromHere(u, target))
@@ -920,7 +899,7 @@ export const harvesterMethods = {
           u.state = SALVAGER_STATE.MOVE_TO_SCRAP;
           u.stuckTimer = 0;
         } else {
-          u.badScrapCooldown.set(target.id, this.time + 5.0);
+          scrapCooldown.set(target.id, this.time + 5.0);
           recordWorkerSeekFailure(this, u, dt, 'no_path', 'worker.salvagerTrappedScrap');
         }
       } else if (u.cargo > 0) {
@@ -928,7 +907,7 @@ export const harvesterMethods = {
         u.targetSmelterId = null;
         u.state = SALVAGER_STATE.RETURN_SMELTER;
         u.path = [];
-      } else if (u.badScrapCooldown.size > 0) {
+      } else if (scrapCooldown.size > 0) {
         u._blockedSec = (u._blockedSec || 0) + dt;
         if (u._blockedSec >= 1.2) {
           this._reportWorkerPathBlocked(u, 'no_path', 'worker.salvagerTrappedScrap');
@@ -965,7 +944,7 @@ export const harvesterMethods = {
           u.path = [];
           u.state = SALVAGER_STATE.GATHER_SCRAP;
         } else {
-          u.badScrapCooldown.set(field.id, this.time + 5.0);
+          scrapCooldown.set(field.id, this.time + 5.0);
           u.targetScrapId = null;
           if (!this._advanceWaypointOrPatrol(u)) {
             u.state = SALVAGER_STATE.SEEK_SCRAP;
@@ -1009,8 +988,8 @@ export const harvesterMethods = {
 
       turnWorkerTowardAndScoop(u, field.x, field.z, dt);
 
-      const gatherRate = u.gatherRate || UNITS.salvager?.gatherRate || 4.0;
-      u.harvestAccum += gatherRate * dt;
+      const harvestRate = u.harvestRate || UNITS.salvager?.harvestRate || 4.0;
+      u.harvestAccum += harvestRate * dt;
       if (u.harvestAccum >= 1.0) {
         const want = Math.min(Math.floor(u.harvestAccum), cap - u.cargo, Math.floor(field.amount));
         if (want > 0) {
@@ -1110,7 +1089,7 @@ export const harvesterMethods = {
         if (route) {
           this._clearWorkerPathBlocked(u);
           u.path = route.path;
-        } else {
+        } else if (!navigationBusy(this)) {
           u.path = [];
           this._reportWorkerPathBlocked(u, 'blocked', 'worker.salvagerBlockedSmelter');
         }
@@ -1175,6 +1154,8 @@ export const harvesterMethods = {
   },
 
   _findBestScrapForSalvager(this: Simulation, u: SimUnitState): SimScrapField | null {
+    const scrapCooldown = u.harvester?.badScrapCooldown;
+    if (!scrapCooldown) return null;
     const drop = this._findNearestAlloyDropoff(u);
     const rx = drop ? drop.x : u.x;
     const rz = drop ? drop.z : u.z;
@@ -1186,7 +1167,7 @@ export const harvesterMethods = {
     for (let i = 0; i < fields.length; i++) {
       const sf = fields[i];
       if (!sf || sf.amount <= 0) continue;
-      if (u.badScrapCooldown?.has(sf.id)) continue;
+      if (scrapCooldown?.has(sf.id)) continue;
       const dUnit = Math.hypot(sf.x - u.x, sf.z - u.z);
       const dDrop = Math.hypot(sf.x - rx, sf.z - rz);
       const score = dUnit * 0.7 + dDrop * 0.65 - (sf.isWreckagePile ? 4.0 : 0);

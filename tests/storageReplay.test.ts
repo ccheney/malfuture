@@ -480,7 +480,7 @@ test('Version refusals share one plain wording, and an incompatible autosave is 
   assert.match(err.detail, /map generator version 1, expected 2/, 'The console detail keeps the numbers');
 
   // main.ts drops an incompatible autosave and shows the notice once, after the boot banner is set.
-  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/app/mount.ts'), 'utf8');
   assert.match(mainSrc, /if \(!pendingAutosaveRefusal \|\| autosaveRefusalShown\) return;/);
   assert.match(mainSrc, /dialogs\.setAutosaveInfo\?\.\(bootAutosave\);\s*notifyAutosaveRefused\(\);/);
   assert.match(mainSrc, /dialogsRef\?\.setAutosaveNotice\?\.\(message\);/);
@@ -1258,21 +1258,25 @@ test('Skirmish Setup: only solo launches write it, and the stored setup stays ou
   );
 
   // main.ts: only Deploy, Guided, PLAY AGAIN and NEW SEED REMATCH save; the boot restore follows the boot match
-  const main = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
+  const main = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'src', 'app', 'mount.ts'), 'utf8');
   const calls = [...main.matchAll(/rememberSkirmishSetup\(([^)]*)\)/g)].map((m) => m[1]);
   assert.deepEqual(
     calls.sort(),
     ["'newSeedRematch', true", "'playAgain', true", "opts.forceFtue ? 'guided' : 'deploy'"].sort()
   );
   assert.equal([...main.matchAll(/saveSkirmishSetup\(/g)].length, 1);
-  const startBody = main.slice(
-    main.indexOf('const startSkirmish = (opts: MatchOpts = {}) => {'),
-    main.indexOf('const simDayNightEnabled')
+  const lifecycle = fs.readFileSync(path.resolve('src/app/matchLifecycle.ts'), 'utf8');
+  const startBody = lifecycle.slice(
+    lifecycle.indexOf('export function startSkirmish'),
+    lifecycle.indexOf('export function restoreSavedPayload')
   );
+  assert.ok(startBody.includes('new Simulation('));
   assert.doesNotMatch(startBody, /SkirmishSetup/);
-  const bootMatch = main.lastIndexOf('startSkirmish({ ...currentMatchOpts, startPaused: true });');
+  const bootMatch = main.lastIndexOf('startSkirmish({ ...live.currentMatchOpts, startPaused: true });');
   const restoreAt = main.indexOf('dialogs.setSkirmishOptions(skirmishSetupToOptions(storedSetup))');
-  const lobbyOpen = main.lastIndexOf('dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings });');
+  const lobbyOpen = main.lastIndexOf(
+    'dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings: live.settings });'
+  );
   assert.ok(
     bootMatch > 0 && restoreAt > bootMatch && lobbyOpen > restoreAt,
     'restore runs after the boot match, before the lobby opens'

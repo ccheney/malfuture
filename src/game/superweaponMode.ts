@@ -12,7 +12,7 @@
  *  - Deterministic Save/Restore and Host-Authoritative NetSync (`_netVer`)
  */
 
-import { SeededRNG, clamp } from '../engine/math.js';
+import { SeededRNG, TILE_SIZE, clamp } from '../engine/math.js';
 import {
   countLiveTeamBuildings,
   forEachLiveEntity,
@@ -123,6 +123,8 @@ export class SuperweaponModeSystem {
   bootstrapped: boolean;
   _netVer: number;
   private _lastNetSignature: string;
+  // Guests receive public objective status independently of the visible building roster.
+  private publicTelemetry?: Pick<DoomsdayTelemetryState, 'teams' | 'pendingStrikes'>;
 
   constructor(sim: Simulation, options: { skipInit?: boolean } = {}) {
     this.sim = sim;
@@ -301,7 +303,7 @@ export class SuperweaponModeSystem {
     if (this.sim.isAllyTeam?.(viewerTeam, strike.team)) return true;
     const fog = this.sim.getTeamFog?.(viewerTeam);
     if (fog?.isWorldExplored?.(strike.x, strike.z)) return true;
-    const warnRadius = (POWERS.catalyst_strike?.radius ?? 7.5) + 8.0;
+    const warnRadius = (POWERS.catalyst_strike?.radiusTiles ?? 3.75) * TILE_SIZE + 8.0;
     const warnSq = warnRadius * warnRadius;
     const isAllyNearStrike = (
       list: ReadonlyArray<{ hp: number; team: number; x: number; z: number } | null | undefined>
@@ -968,8 +970,8 @@ export class SuperweaponModeSystem {
       strikeWindupSec: windupSec,
       elapsedSec: Math.round(this.elapsedSec * 100) / 100,
       globalTelemetry: this.config.globalTelemetry,
-      teams: teamTelemetry,
-      pendingStrikes,
+      teams: this.publicTelemetry?.teams ?? teamTelemetry,
+      pendingStrikes: this.publicTelemetry?.pendingStrikes ?? pendingStrikes,
       wonderVictory,
       announcements,
     };
@@ -1004,6 +1006,7 @@ export class SuperweaponModeSystem {
 
   restore(data: Record<string, unknown> | null | undefined): boolean {
     if (!isPlainRecord(data)) return false;
+    this.publicTelemetry = this.sim.isNetClient ? (data.publicTelemetry as typeof this.publicTelemetry) : undefined;
     this.active = resolveModeActiveFlag(data, this.sim.gameMode, 'superweapon_race');
     restoreModeRngState(this.rng, data.rngState);
     this.config = normalizeSuperweaponRaceConfig(
@@ -1143,6 +1146,7 @@ export class SuperweaponModeSystem {
 
   applyNet(data: Record<string, unknown> | null | undefined): boolean {
     if (!isPlainRecord(data)) return false;
+    this.publicTelemetry = this.sim.isNetClient ? (data.publicTelemetry as typeof this.publicTelemetry) : undefined;
     this.active = resolveModeActiveFlag(data, this.sim.gameMode, 'superweapon_race');
     if (data.config && typeof data.config === 'object') {
       this.config = normalizeSuperweaponRaceConfig(data.config as Partial<SuperweaponRaceConfig>);

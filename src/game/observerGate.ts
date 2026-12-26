@@ -17,6 +17,8 @@ import { FogOfWar } from './fogOfWar.js';
 import { syncFogMemory } from './fogMemory.js';
 import {
   isEnemyUnitConcealedToViewer,
+  isEnemySleeperHiddenToViewer,
+  type VisibilityBuildingLike,
   isPhotonicLinkVisibleToViewer,
   isScrapCrateVisibleToViewer,
   type VisibilityPhotonicLinkLike,
@@ -225,6 +227,7 @@ interface PovFogLike {
 }
 
 export interface PovSimSource {
+  tick?: number;
   teams?: ArrayLike<unknown> | null;
   teamFogs?: ArrayLike<PovFogLike | null | undefined> | null;
   map?: { size?: number } | null;
@@ -256,6 +259,32 @@ export function createPovSimView<T extends object>(sim: T, team: number): PovSim
   const visSim = sim as unknown as VisibilitySimLike;
   const isUnitVisibleInPov = (u: unknown): boolean =>
     !isEnemyUnitConcealedToViewer(u as VisibilityUnitLike | null | undefined, visSim, team, false);
+
+  // A cloak, ownership change or keyframe can replace a visible item
+  // without advancing the clock. Revalidate membership before reusing it.
+  const roster = (visible: (entity: unknown) => boolean) => {
+    let priorTick: number | undefined;
+    let prior: readonly unknown[] | undefined;
+    return (raw: unknown[]) => {
+      if (prior && priorTick === src.tick) {
+        let at = 0;
+        let same = true;
+        for (let i = 0; i < raw.length; i++)
+          if (visible(raw[i]) && prior[at++] !== raw[i]) {
+            same = false;
+            break;
+          }
+        if (same && at === prior.length) return prior;
+      }
+      priorTick = src.tick;
+      prior = Object.freeze(raw.filter(visible));
+      return prior;
+    };
+  };
+  const unitsForView = roster(isUnitVisibleInPov);
+  const buildingsForView = roster(
+    (b) => !isEnemySleeperHiddenToViewer(b as VisibilityBuildingLike, visSim, team, false)
+  );
 
   let wrappedUnitMapSource: Map<unknown, unknown> | null = null;
   let wrappedUnitMapProxy: Map<unknown, unknown> | null = null;
@@ -315,10 +344,10 @@ export function createPovSimView<T extends object>(sim: T, team: number): PovSim
     get(target, prop, receiver) {
       if (prop === 'localTeam' || prop === 'playerTeam') return team;
       if (prop === 'fog') return renderFog;
-      if (prop === 'units') {
+      if (prop === 'units' || prop === 'buildings') {
         const raw = Reflect.get(target, prop, receiver);
         if (!Array.isArray(raw)) return raw;
-        return raw.filter((u) => isUnitVisibleInPov(u));
+        return prop === 'units' ? unitsForView(raw) : buildingsForView(raw);
       }
       if (prop === 'unitById') {
         const raw = Reflect.get(target, prop, receiver);
@@ -344,6 +373,7 @@ export function createPovSimView<T extends object>(sim: T, team: number): PovSim
         prop === 'playerTeam' ||
         prop === 'fog' ||
         prop === 'units' ||
+        prop === 'buildings' ||
         prop === 'photonicLinks' ||
         prop === 'scrapCrates'
       ) {

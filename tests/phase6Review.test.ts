@@ -1,3 +1,4 @@
+import { appSource } from './appSource.js';
 // Phase 6 review fixes (#103 to #111): skip guard, HUD inert and live title, intro decision order, multiplayer
 // hold and command queue, stinger hand-over, continuous glide and frame footprint, wave and day-start grade.
 // Everything here runs on small hand-made inputs; per-preset measurements are taken elsewhere.
@@ -341,7 +342,7 @@ test('Intro input guard: keys, clicks, the wheel and Escape are held while the i
 });
 
 test('main.ts: no input path ends the intro or moves the camera during the opening (#152)', () => {
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   assert.ok(mainSrc.includes('installMatchIntroInputGuard(window'), 'the input-only guard is installed');
   assert.ok(!mainSrc.includes('installMatchIntroSkipGuard('), 'the skipping guard is not installed');
 
@@ -354,12 +355,12 @@ test('main.ts: no input path ends the intro or moves the camera during the openi
   // The pointer, wheel and key listener leaves the intro running
   const start = mainSrc.indexOf('const interruptGlideOnUserInput =');
   const body = mainSrc.slice(start, mainSrc.indexOf('};', start));
-  assert.ok(start > 0 && body.includes('if (activeIntro || introSession.introPlaying) return;'));
+  assert.ok(start > 0 && body.includes('if (live.activeIntro || introSession.introPlaying) return;'));
   assert.ok(!body.includes('skipMatchIntro'), 'input never calls skipMatchIntro');
 
   // Jumps, the minimap, observer and tool camera moves all wait for the opening move
   assert.ok(
-    /const isOpeningCameraHeld = \(\): boolean =>\s*Boolean\(activeIntro\) \|\| introSession\.introPlaying \|\| isCameraGlideLocked\(cameraGlide\);/.test(
+    /const isOpeningCameraHeld = \(\): boolean =>\s*Boolean\(live\.activeIntro\) \|\| introSession\.introPlaying \|\| isCameraGlideLocked\(live\.cameraGlide\);/.test(
       mainSrc
     )
   );
@@ -396,8 +397,8 @@ test('Saved zoom: the frame the intro ends in, and scripted moves, are never rec
   assert.equal(nextTrackedZoomHeight(null, 48), null);
   assert.equal(nextTrackedZoomHeight(48, 48.1), null, 'jitter under the threshold is ignored');
   assert.equal(nextTrackedZoomHeight(48, 33.6), 33.6, 'a real player zoom is tracked');
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
-  assert.ok(mainSrc.includes('nextTrackedZoomHeight(zoomTrackerBaseline'), 'main.ts uses the tracked-zoom step');
+  const mainSrc = appSource;
+  assert.ok(mainSrc.includes('nextTrackedZoomHeight(live.zoomTrackerBaseline'), 'main.ts uses the tracked-zoom step');
   assert.ok(/zoomTrackerIdle =[\s\S]{0,200}cameraTourPath/.test(mainSrc), 'a tour is excluded from the zoom tracker');
 });
 
@@ -503,7 +504,7 @@ test('Intro decision: "never" and an already visited map win over reduced motion
     'reduced_motion',
     'a due intro under reduced motion becomes the cut-and-fade title'
   );
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   assert.ok(mainSrc.includes("const isReducedMotionIntro = introDecision.reason === 'reduced_motion';"));
 });
 
@@ -523,9 +524,9 @@ test('Hold: the frame loop and the step helper share one predicate (#108)', () =
   });
   session.skip(1);
   assert.equal(isSimClockHeld(session), false);
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   assert.ok(
-    /\} else if \(isSimClockHeld\(introSession\)\) \{\s*accumulator = 0;\s*\} else if \(netSession\.isGuest\(\)\)/.test(
+    /\} else if \(isSimClockHeld\(introSession\)\) \{\s*live\.accumulator = 0;\s*\} else if \(netSession\.isGuest\(\)\)/.test(
       mainSrc
     ),
     'the production branch holds host, guest and offline on the same predicate'
@@ -579,7 +580,7 @@ test('Multiplayer hold: a guest who skips and orders, and the host, change nothi
   assert.equal(applied.length, 3);
 
   // HUD orders the host gives itself go through the session while it holds, so they wait too
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   const dispatch = mainSrc.slice(mainSrc.indexOf('const dispatchCommand = '), mainSrc.indexOf('const buildUiNetState'));
   assert.match(
     dispatch,
@@ -648,7 +649,7 @@ test('Multiplayer hold: a guest is marked ready only when its ready message was 
 });
 
 test('Multiplayer start writes no simulation clock from the wire (#108)', () => {
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   const handler = mainSrc.slice(mainSrc.indexOf('netSession.onIntroStart ='), mainSrc.indexOf('minimap = new'));
   assert.equal(/sim\.tick\s*=/.test(handler), false);
   assert.equal(/sim\.time\s*=/.test(handler), false);
@@ -810,7 +811,7 @@ test('Stingers: preloaded once, a failed play releases the duck, a skip fades, a
     { failPlay: true }
   );
 
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   const finish = mainSrc.slice(
     mainSrc.indexOf('const finishMatchIntro ='),
     mainSrc.indexOf('const completeMatchIntro =')
@@ -1025,7 +1026,7 @@ test('Day-start grade: dark from the first frame, holds through the wave, releas
   assert.equal(gradeIntroNight(0.2, 0), 0.2);
   assert.equal(gradeIntroNight(0, 1), 1);
 
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   const finish = mainSrc.slice(
     mainSrc.indexOf('const finishMatchIntro ='),
     mainSrc.indexOf('const completeMatchIntro =')
@@ -1036,7 +1037,7 @@ test('Day-start grade: dark from the first frame, holds through the wave, releas
     mainSrc.indexOf('const resetMatchIntro =') + 600
   );
   assert.ok(reset.includes('renderer?.setIntroDayGrade?.(0);'), 'a new match or a loaded save clears the grade');
-  const restore = mainSrc.slice(mainSrc.indexOf('const restoreSavedPayload ='));
+  const restore = mainSrc.slice(mainSrc.indexOf('function restoreSavedPayload'));
   assert.ok(restore.slice(0, 3000).includes('resetMatchIntro();'), 'loading a save drops any intro state');
   // Render only: the grade feeds the renderer's night blend and never the simulation
   const lighting = fs.readFileSync(path.join(ROOT, 'src/engine/render/lighting.ts'), 'utf8');
@@ -1075,7 +1076,7 @@ test('Intro decision: a viewer with no team (spectating host, replay) never gets
   );
   assert.equal(shouldPlayMatchIntro({ mapId: 'rustbasin', settings: always, isReplay: true }).reason, 'replay');
   assert.equal(shouldPlayMatchIntro({ mapId: 'rustbasin', settings: always, reducedMotion: false }).play, true);
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   assert.ok(mainSrc.includes('isObserver: !(resolvedLocalTeam >= 0),'), 'startSkirmish passes the local team');
 });
 
@@ -1129,7 +1130,7 @@ test('Discovery cues wait while the intro stinger still rings (#92, #106)', () =
 });
 
 test('A lobby deploy shows the loading screen and holds the intro until it fades (#109)', () => {
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   const deploy = mainSrc.slice(
     mainSrc.indexOf('const handleDeployMatch ='),
     mainSrc.indexOf('consumeSelectionSwaps =')
@@ -1157,7 +1158,7 @@ test('A lobby deploy shows the loading screen and holds the intro until it fades
   assert.ok(reveal.indexOf('bootSplash.complete({ waitForStart: false })') > releaseAt);
 
   // While the screen is up the intro clock does not run; no input ends the intro at any point (#152)
-  assert.ok(mainSrc.includes('} else if (activeIntro && !loadingScreenHoldsIntro && !uiState.paused'));
+  assert.ok(mainSrc.includes('} else if (live.activeIntro && !live.loadingScreenHoldsIntro && !uiState.paused'));
   assert.ok(mainSrc.includes('installMatchIntroInputGuard(window'));
 });
 
@@ -1218,7 +1219,7 @@ test('a match start with no intro glides onto the base instead of placing the ca
 
   // main.ts: that branch starts the camera at the glide's start and hands it a locked opening glide that
   // ends on the pose resolveMatchCameraPose picked, so it cannot fall back to placing the camera on the base.
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   assert.ok(mainSrc.includes('const playOpeningGlide = shouldPlayOpeningGlide(introDecision'));
   const branch = openingGlideBranch(mainSrc);
   assert.ok(branch.includes('resolveOpeningGlideStart('), 'the camera starts at the glide start');
@@ -1286,9 +1287,9 @@ test('clicks, drags, the wheel and keys do not end the no-intro opening glide ea
 
   // main.ts: the input handler and the jump keys go through the unforced cancel, which a locked glide
   // refuses; only a loaded save forces it.
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   assert.ok(
-    /const cancelCameraGlide = \(force = false\) => \{[\s\S]{0,700}canCancelCameraGlide\(cameraGlide, force\)/.test(
+    /const cancelCameraGlide = \(force = false\) => \{[\s\S]{0,700}canCancelCameraGlide\(live\.cameraGlide, force\)/.test(
       mainSrc
     )
   );

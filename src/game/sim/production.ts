@@ -9,6 +9,7 @@ import {
   retireCommandVehicle,
   validCommandCore,
 } from './commandCore.js';
+import { createDropship, createHarvester, liveUnit, unitPrototype } from './unitComponents.js';
 import { LOGISTICS } from './logisticsConfig.js';
 import { movementHeight } from './movementHeight.js';
 import { popupText } from '../simTextKeys.js';
@@ -53,6 +54,25 @@ function initializeUnitStatus(unit: SimUnitState): void {
   // layouts for units in the same hot loops. Keep undefined until first use:
   // zero/false would change the first-tick and snapshot fallback behavior.
   unit._simIdx = undefined;
+  unit.logisticsCooldown = undefined;
+  unit.logisticsRebuild = undefined;
+  unit.logisticsDry = undefined;
+  unit.supportOrder = undefined;
+  unit.recentHullDamage = undefined;
+  unit.yardTier = undefined;
+  unit._nextBlockedAlertAt = undefined;
+  unit._deadHandled = undefined;
+  unit._acidSurgePreMaxHp = undefined;
+  unit._preStormRange = undefined;
+  unit._preStormSpeed = undefined;
+  unit._preStormHoverHeight = undefined;
+  unit._ionSpeedApplied = undefined;
+  unit._ionRangeApplied = undefined;
+  unit.ionGrounded = undefined;
+  unit.hoverJitter = undefined;
+  unit.takingAcidSurge = undefined;
+  unit.blindFlashTimer = undefined;
+
   unit._pendingGarrisonId = undefined;
   unit._bioHealTimer = undefined;
   unit._activeMicroDrones = undefined;
@@ -100,36 +120,9 @@ function initializeUnitStatus(unit: SimUnitState): void {
   unit.anchorTarget = undefined;
   unit.anchored = undefined;
   unit.anchorProgress = undefined;
-  unit.cloaked = undefined;
   unit.exposedTimer = undefined;
-  unit.harpoonCooldown = undefined;
-  unit.harpoonedTimer = undefined;
-  unit.harpoonedById = undefined;
-  unit.xp = undefined;
-  unit.preyHuntTimer = undefined;
-  unit.preySpeedMult = undefined;
-  unit.orbitalMirrorTimer = undefined;
-  unit.orbitalMirrorDmgMult = undefined;
-  unit.orbitalMirrorRangeMult = undefined;
-  unit.thermalMarkMult = undefined;
-  unit.bountyMarkTeam = undefined;
-  unit.bountyTimer = undefined;
-  unit.thermalMarkTimer = undefined;
-  unit.preyMarkTimer = undefined;
-  unit.burnTimer = undefined;
-  unit.burnDps = undefined;
-  unit.morphTargetType = undefined;
-  unit.morphProgress = undefined;
   unit.packedBuildingType = undefined;
-  unit.mirageDecoyCooldown = undefined;
-  unit.isDecoy = undefined;
-  unit.decoyTimer = undefined;
-  unit.decoyOwnerId = undefined;
-  unit.isBroodling = undefined;
-  unit.broodlingTimer = undefined;
   unit.scrapTier = undefined;
-  unit.corrosionStacks = undefined;
-  unit.corrosionTimer = undefined;
   unit._baseMaxHp = undefined;
   unit.scrapRofMult = undefined;
   unit.scrapDmgMult = undefined;
@@ -345,14 +338,14 @@ export const productionMethods = {
 
     const def = resolveUnitDef(type, ts.faction);
     if (!def || def.category !== category || !isAllowedForFaction(def, ts.faction)) return { code: 'UNKNOWN_TYPE' };
-    const trainerType = def.trainer || (category === 'droid' ? 'droidbay' : 'factory');
+    const trainerType = def.trainedAt || (category === 'droid' ? 'droidbay' : 'factory');
     const trainerCount = Math.max(1, this._countOnlineTrainers(team, trainerType));
     const maxQueue = Math.min(30, 5 * trainerCount);
     let laneCount = 0;
     const catQueue = ts.queues[category] || [];
     if (category === 'vehicle') {
       for (let i = 0; i < catQueue.length; i++) {
-        const qTrainer = resolveUnitDef(catQueue[i].type, ts.faction)?.trainer || 'factory';
+        const qTrainer = resolveUnitDef(catQueue[i].type, ts.faction)?.trainedAt || 'factory';
         if (qTrainer === trainerType) laneCount++;
       }
     } else {
@@ -649,9 +642,8 @@ export const productionMethods = {
       u.cargoCapacity = (def.cargoCapacity ?? 0) + (harvBoost ? 15 : 0);
     } else if (u.type === 'salvager' || u.isSalvager) {
       const harvBoost = ts.research.has('upg_harv_boost');
-      u.gatherRate = (def.gatherRate ?? 0) * (harvBoost ? 1.35 : 1.0);
-      const boostedCap = (def.cargoCap ?? def.cargoCapacity ?? 32) + (harvBoost ? 15 : 0);
-      u.cargoCap = boostedCap;
+      u.harvestRate = (def.harvestRate ?? 0) * (harvBoost ? 1.35 : 1.0);
+      const boostedCap = (def.cargoCapacity ?? 32) + (harvBoost ? 15 : 0);
       u.cargoCapacity = boostedCap;
     }
   },
@@ -881,7 +873,7 @@ export const productionMethods = {
         let activeIdx = -1;
         for (let qi = 0; qi < q.length; qi++) {
           const uDef = resolveUnitDef(q[qi].type, ts.faction);
-          const needTrainer = uDef?.trainer || (cat === 'droid' ? 'droidbay' : 'factory');
+          const needTrainer = uDef?.trainedAt || (cat === 'droid' ? 'droidbay' : 'factory');
           if (needTrainer === trainerType) {
             activeIdx = qi;
             break;
@@ -894,7 +886,7 @@ export const productionMethods = {
         for (let qi = activeIdx; qi < q.length; qi++) {
           if (!isMcvType(q[qi].type)) continue;
           const needTrainer =
-            resolveUnitDef(q[qi].type, ts.faction)?.trainer || (cat === 'droid' ? 'droidbay' : 'factory');
+            resolveUnitDef(q[qi].type, ts.faction)?.trainedAt || (cat === 'droid' ? 'droidbay' : 'factory');
           if (needTrainer === trainerType) {
             mcvIdx = qi;
             break;
@@ -912,7 +904,10 @@ export const productionMethods = {
           const adj = this.strategy?.getAdjacencyBonus?.(tr);
           let trMult = adj?.prodSpeedMult ?? 1.0;
           if (ts.faction === 'ironbloom' && trMult === 1.0 && (tr.furnaceStacks ?? 0) > 0) {
-            trMult *= tr.furnaceStacks! >= 2 ? 1.35 : 1.2;
+            trMult *=
+              tr.furnaceStacks! >= 2
+                ? FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier2ProductionMult
+                : FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier1ProductionMult;
           }
           const trFreezeMult =
             (tr.freezeTimer ?? 0) > 0 ? FACTION_MECHANICS_CONSTANTS.aurelia.regulatoryFreezeQueueMult : teamFreezeMult;
@@ -1075,7 +1070,19 @@ export const productionMethods = {
     const selfRepairDronesMax = getUnitSelfRepairDroneCount(def);
     const hp = initialDouble(maxHp);
 
-    const unit: SimUnitState = {
+    const unit = liveUnit({
+      __proto__: unitPrototype,
+      harvester:
+        type === 'harvester' || isSalvager
+          ? createHarvester(
+              def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : 0,
+              def.harvestRate ? def.harvestRate * (harvBoost ? 1.35 : 1) : 0,
+              def.unloadTime ?? (isSalvager ? 2.6 : 3)
+            )
+          : null,
+      airlift: type === 'dropship' ? createDropship() : null,
+      factionFx: null,
+      logisticsSlots: type === 'logistics' ? Array<number>(LOGISTICS.droneCount).fill(LOGISTICS.droneHp) : undefined,
       id: returning?.id ?? this.nextEntityId++,
       kind: 'unit',
       type,
@@ -1114,7 +1121,7 @@ export const productionMethods = {
       radius: def.radius,
       sight: def.sight + sightBonus,
       radResist,
-      weapon: def.weapon && type !== 'leviathan' && type !== 'logistics' ? { ...def.weapon } : null,
+      weapon: def.weapon && type !== 'leviathan' && type !== 'logistics' ? def.weapon : null,
       cooldown: DOUBLE_ZERO,
       recoil: DOUBLE_ZERO,
       walkPhase: returning?.walkPhase ?? this.rng.range(0, Math.PI * 2),
@@ -1145,50 +1152,15 @@ export const productionMethods = {
 
       // Harvester & Salvager fields
       isSalvager,
-      cargoCapacity: def.cargoCapacity
-        ? def.cargoCapacity + (harvBoost ? 15 : 0)
-        : def.cargoCap
-          ? def.cargoCap + (harvBoost ? 15 : 0)
-          : 0,
-      cargoCap: def.cargoCap
-        ? def.cargoCap + (harvBoost ? 15 : 0)
-        : def.cargoCapacity
-          ? def.cargoCapacity + (harvBoost ? 15 : 0)
-          : 0,
-      harvestRate: def.harvestRate ? def.harvestRate * (harvBoost ? 1.35 : 1.0) : 0,
-      gatherRate: def.gatherRate ? def.gatherRate * (harvBoost ? 1.35 : 1.0) : 0,
-      unloadTime: def.unloadTime || (isSalvager ? 2.6 : 3.0),
       selfRepair: def.selfRepair || 0,
       selfRepairCooldown: DOUBLE_ZERO,
       selfRepairActive: false,
       selfRepairDrones: selfRepairDronesMax,
       selfRepairDronesMax,
       _prevHp: hp,
-      cargo: 0,
-      cargoValue: 0,
-      cargoViridian: 0,
-      cargoVoltaic: 0,
-      cargoStarfire: undefined,
-      cargoVariant: 0,
-      harvestAccum: 0,
-      scoopPhase: 0,
       sparkTimer: 0,
-      unloadTimer: 0,
-      targetCrystal: null,
-      harvestAnchor: null,
-      targetRefineryId: null,
-      badCrystalCooldown: new Map(),
-      targetScrapId: null,
-      targetSmelterId: null,
-      badScrapCooldown: new Map(),
-    };
+    });
     initializeUnitStatus(unit);
-    if (type === 'logistics') unit.logisticsSlots = Array<number>(LOGISTICS.droneCount).fill(LOGISTICS.droneHp);
-
-    if (type === 'dropship') {
-      unit.passengerCount = 0;
-      unit.liftCooldown = 0;
-    }
 
     // Aurelia Directorate personal Aegis shield initialization
     initPersonalAegisShield(this as unknown as FactionMechanicsSimLike, unit);
@@ -1273,16 +1245,24 @@ export const productionMethods = {
         }
       }
     }
-    for (const arr of [this.beams, this.effects, this.popups, this.alerts, this.lights]) {
-      for (let i = arr.length - 1; i >= 0; i--) {
-        arr[i].life -= dt;
-        if (arr[i].life <= 0) {
-          arr.splice(i, 1);
-        }
-      }
-    }
+    expire(this.beams, dt);
+    expire(this.effects, dt);
+    expire(this.popups, dt);
+    expire(this.alerts, dt);
+    expire(this.lights, dt);
     for (let i = 0; i < this.popups.length; i++) {
       this.popups[i].y += dt * 1.4;
     }
   },
 };
+
+// Stable compaction keeps the draw order of translucent effects.
+function expire<T extends { life: number }>(items: T[], dt: number) {
+  let kept = 0;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    item.life -= dt;
+    if (item.life > 0) items[kept++] = item;
+  }
+  items.length = kept;
+}

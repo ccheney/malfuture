@@ -2,9 +2,11 @@
  * Building updates, power toggling, tactical commander powers, and orbital satellite lanes.
  */
 
+import { allowsImpact } from './targetRules.js';
 import { popupText, type PopupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
 import {
+  COMBAT_RULES,
   REPAIR_CONFIG,
   BUILDINGS,
   FACILITY_TIERS,
@@ -805,7 +807,7 @@ export const buildingsAndPowersMethods = {
 
       const cd = this.getPowerFullCooldown(team, 'emp_shockwave');
       ts.powerCooldowns.emp_shockwave = cd;
-      const radius = def.radius || 10.5;
+      const radius = (def.radiusTiles ?? 5.25) * TILE_SIZE;
       const baseDmg = def.damage || 85;
       const empDur = def.empDuration || 5.0;
       const gy = this.map.getHeightAtWorld(gx, gz);
@@ -916,7 +918,7 @@ export const buildingsAndPowersMethods = {
     launcher: SimBuildingState | null = null
   ): boolean {
     const def = POWERS.catalyst_strike;
-    const radius = def?.radius ?? 7.5;
+    const radius = (def?.radiusTiles ?? 3.75) * TILE_SIZE;
     const baseDmg = def?.damage ?? 800;
     const gy = this.map.getHeightAtWorld(gx, gz);
     const attacker = launcher ?? { team, kind: 'building', type: 'superweapon', kills: 0 };
@@ -1685,7 +1687,7 @@ export const buildingsAndPowersMethods = {
           b.constructing = false;
           if (hasDeployRatio) {
             b.hp = Math.max(25, Math.round(b.maxHp * clamp(deployRatio, 0.1, 1.0)));
-            delete b._deployHpRatio;
+            b._deployHpRatio = undefined;
           }
           const def = BUILDINGS[b.type];
           if (b.type === 'sleeper') {
@@ -2165,8 +2167,9 @@ export const buildingsAndPowersMethods = {
         }
 
         const empRate = (b.empTimer || 0) > 0 ? 0.35 : 1.0;
-        const obeliskMult = b.type === 'obelisk' && ts.research.has('upg_power_grid') ? 1.2 : 1.0;
-        const aiRateMult = ts.research.has('upg_ai_telemetry') ? 1.2 : 1.0;
+        const obeliskMult =
+          b.type === 'obelisk' && ts.research.has('upg_power_grid') ? COMBAT_RULES.research.obeliskRateMult : 1.0;
+        const aiRateMult = ts.research.has('upg_ai_telemetry') ? COMBAT_RULES.research.telemetryRateMult : 1.0;
         const relicDefRate = this.relics?.getTeamBonuses?.(b.team)?.defenseFireRateMult ?? 1.0;
         const stratDir = this.strategy?.getDirectiveBonuses?.(b.team);
         const stratAdj = this.strategy?.getAdjacencyBonus?.(b);
@@ -2192,7 +2195,10 @@ export const buildingsAndPowersMethods = {
             ) ||
             this.projectiles.find(
               (p) =>
-                p && this.isEnemyTeam(b.team, p.team) && p.interceptable && Math.hypot(p.x - b.x, p.z - b.z) <= effRange
+                p &&
+                p.interceptable &&
+                allowsImpact(this, p, p.team, b.team) &&
+                Math.hypot(p.x - b.x, p.z - b.z) <= effRange
             );
         }
 

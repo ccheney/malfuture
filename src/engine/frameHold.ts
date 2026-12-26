@@ -131,9 +131,14 @@ const WAKE_EVENTS = [
 ] as const;
 
 /** Wakes the hold on input, window, tab, font and canvas events. */
-export function wakeOnEvents(hold: FrameHold, canvas: HTMLCanvasElement, isModalOpen: () => boolean): void {
+export function wakeOnEvents(
+  hold: FrameHold,
+  canvas: HTMLCanvasElement,
+  isModalOpen: () => boolean,
+  signal?: AbortSignal
+): void {
   const wake = () => hold.wake();
-  const options = { capture: true, passive: true };
+  const options = { capture: true, passive: true, signal };
   for (const type of WAKE_EVENTS) window.addEventListener(type, wake, options);
   // Behind a dialog the pointer neither hovers nor drags anything on the battlefield.
   window.addEventListener(
@@ -146,7 +151,8 @@ export function wakeOnEvents(hold: FrameHold, canvas: HTMLCanvasElement, isModal
   for (const type of ['visibilitychange', 'fullscreenchange', 'pointerlockchange']) {
     document.addEventListener(type, wake, options);
   }
-  document.fonts?.addEventListener?.('loadingdone', wake);
+  document.fonts?.addEventListener?.('loadingdone', wake, { signal });
   // 'paint' and ATLAS_CHANGED_EVENT: live signs and posters that finished after the last drawing.
-  for (const type of ['webglcontextrestored', 'paint', ATLAS_CHANGED_EVENT]) canvas.addEventListener(type, wake);
+  for (const type of ['webglcontextrestored', 'paint', ATLAS_CHANGED_EVENT])
+    canvas.addEventListener(type, wake, { signal });
 }

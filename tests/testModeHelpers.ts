@@ -157,7 +157,7 @@ export function createRustbasinRewindSim(ticks = 20): Simulation {
       { faction: 'glassbone', isHuman: false },
     ],
   });
-  for (let i = 0; i < ticks; i++) sim.update(SIM_DT);
+  for (let i = 0; i < ticks; i++) sim.step(SIM_DT);
   return sim;
 }
 

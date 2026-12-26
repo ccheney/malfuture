@@ -1,3 +1,4 @@
+import { appSource } from './appSource.js';
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { MAP_SIZE, TILE_SIZE, SeededRNG } from '../src/engine/math.js';
@@ -43,8 +44,6 @@ import {
 } from '../src/game/sim/netSnapshotApply.js';
 import type { FactionId } from '../src/game/types.js';
 import { commandFailureText } from '../src/net/webmcp.js';
-import fs from 'node:fs';
-import path from 'node:path';
 import {
   asSimLike,
   cachesOf,
@@ -137,7 +136,7 @@ function roomOf(net: NetSession): TestRoom {
 }
 
 function asRoomOption(room: TestRoom): NetSessionOptions['room'] {
-  return room as unknown as NetSessionOptions['room'];
+  return Object.assign(room, { isObserver: () => true }) as unknown as NetSessionOptions['room'];
 }
 
 function makeTwoHumanRustbasinPair(
@@ -285,7 +284,7 @@ test('Match serializeState() and restoreState() round-trip preserves buildings, 
   for (let i = 0; i < 35; i++) simA.step(SIM_DT);
 
   const snap = simA.serializeState();
-  assert.equal(snap.v, 1);
+  assert.equal(snap.v, 2);
   assert.equal(snap.mapgenVersion, MAPGEN_VERSION);
   const jsonStr = JSON.stringify(snap);
   assert.ok(jsonStr.length > 500 && jsonStr.length < 500_000, `Compact JSON snapshot (${jsonStr.length} bytes)`);
@@ -1035,8 +1034,8 @@ test('A save whose inner snapshot version disagrees is refused before the runnin
   assert.equal(JSON.stringify(running.serializeState()), before);
 
   // main.ts validates the payload before it builds the new Simulation.
-  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
-  const restoreFn = mainSrc.slice(mainSrc.indexOf('const restoreSavedPayload'));
+  const mainSrc = appSource;
+  const restoreFn = mainSrc.slice(mainSrc.indexOf('function restoreSavedPayload'));
   const validateAt = restoreFn.indexOf('validateSavedMatchPayload(saved');
   const swapAt = restoreFn.indexOf('sim = new Simulation(');
   assert.ok(
@@ -1243,7 +1242,7 @@ test('A preset never reads procedural.seed: skirmish, generateMap and launchMatc
 
   // main.ts resolves seeds itself before building the Simulation, so check it never hands a
   // procedural seed to resolveMapSeed as the explicit (second) argument for a map that may be a preset.
-  const mainSrc = fs.readFileSync(path.resolve(process.cwd(), 'src/main.ts'), 'utf8');
+  const mainSrc = appSource;
   const seedCalls = [...mainSrc.matchAll(/resolveMapSeed\(([^;]*?)\)(?=[,;\n])/g)].map((m) => m[1]);
   assert.ok(seedCalls.length >= 4, 'main.ts seed calls found');
   for (const args of seedCalls) {
@@ -2522,6 +2521,7 @@ test('Issue #172: jitter-buffer interpolation smoothly advances guest sim.time, 
   const unitXs = [gUnit.x];
   for (let f = 0; f < 8; f++) {
     guestSim.stepNetClient(0.016, guestNet.getSnapshotBuffer());
+    assert.equal(gUnit.x, gUnit._netX, 'jitter interpolation must not be chased a second time');
     times.push(guestSim.time);
     unitXs.push(gUnit.x);
   }
@@ -2632,6 +2632,7 @@ test('Issue #173: shared binary snapshot per broadcast, chunking over 16KB, base
   attachFakeP2PPeer(p2pHost, 'g1', mkDc(sentByPeer.g1));
   attachFakeP2PPeer(p2pHost, 'g2', mkDc(sentByPeer.g2));
 
+  Object.assign(p2pHost, { isObserver: () => true });
   const hostNet = new NetSession({ room: p2pHost as unknown as NetSessionOptions['room'], callsign: 'Host' });
   hostNet.role = 'host';
   hostNet.inMatch = true;
@@ -3836,6 +3837,19 @@ test('In-match P2PRoom auto-reconnect + manual reconnect(), mid-match seat recla
   // Guest cannot issue host-only humanReclaim
   assert.equal(SUPPORTED_COMMAND_LIST.includes('humanReclaim'), false);
 
+  const token = peerInbox.get('peer-grok-1')?.find((m) => m.t === 'seat')?.seatToken;
+  assert.ok(typeof token === 'string' && token.length >= 32);
+  assert.equal(JSON.stringify(hostNet.lobbyState).includes(token), false);
+  for (const [id, seatToken] of [
+    ['fake-a', undefined],
+    ['fake-b', 'wrong'],
+  ] as const) {
+    hostRoom.onMessage?.(id, { t: 'hello', name: 'Grok', mapgenVersion: hostNet.mapgenVersion, seatToken });
+    assert.equal(disconnectedReasons.get(id), 'match_in_progress');
+    assert.equal(disconnectedReasons.has('peer-grok-1'), false);
+    assert.equal(hostNet._peerToSlot.get('peer-grok-1'), 1);
+  }
+
   // Grok disconnects mid-match -> AI takes over Slot 1
   activePeers.delete('peer-grok-1');
   hostRoom.onPeerLeft?.('peer-grok-1', 'timeout');
@@ -3853,8 +3867,8 @@ test('In-match P2PRoom auto-reconnect + manual reconnect(), mid-match seat recla
   });
   assert.equal(disconnectedReasons.get('stranger-99'), 'match_in_progress');
   assert.ok(
-    (peerInbox.get('stranger-99') || []).some((m) => m.t === 'error' && m.code === 'MATCH_IN_PROGRESS'),
-    'stranger receives MATCH_IN_PROGRESS error'
+    (peerInbox.get('stranger-99') || []).some((m) => m.t === 'error' && m.code === 'SEAT_TOKEN_REQUIRED'),
+    'stranger receives SEAT_TOKEN_REQUIRED error'
   );
   const chatCountBefore = hostNet.chatHistory.length;
   hostRoom.onMessage?.('stranger-99', { t: 'chat', text: 'ghost spam', scope: 'all' });
@@ -3879,6 +3893,7 @@ test('In-match P2PRoom auto-reconnect + manual reconnect(), mid-match seat recla
   hostRoom.onPeerJoined?.({ peerId: 'peer-grok-2', callsign: 'Grok' });
   hostRoom.onMessage?.('peer-grok-2', {
     t: 'hello',
+    seatToken: token,
     name: 'Grok',
     mapgenVersion: hostNet.mapgenVersion,
   });
@@ -3933,4 +3948,93 @@ test('In-match P2PRoom auto-reconnect + manual reconnect(), mid-match seat recla
   const cmdBefore = hostNet.stats.commandsReceived;
   assert.equal(grokNet.sendCommand('move', { unitIds: [], x: 10, z: 10 }), true);
   assert.equal(hostNet.stats.commandsReceived, cmdBefore + 1);
+});
+
+test('Host acknowledges only applied attacks and gives no information about unseen targets', async () => {
+  const { hostSim: s } = makeQueueGuest();
+  const rig = makeClonedNetRig(s);
+  rig.host._peerToSlot.set('g1', 1);
+  rig.host.onCommand = (t, cmd, payload) =>
+    s.executeNetCommand(t, cmd, payload) || { ok: false, reason: s.getNetCommandFailureReason(t, cmd, payload) };
+  const guest = must(rig.guestNets.get('g1'));
+  guest.localTeam = 1;
+  const yard = must(s.buildings.find((b) => b.team === 1 && b.type === 'yard'));
+  const { x, z } = yard;
+  const u = must(s.spawnUnit(1, 'droid', x + 5, z));
+  const air = must(s.spawnUnit(0, 'gunship', x + 6, z));
+  const hidden = must(s.spawnUnit(0, 'scout', x + 7, z));
+  hidden.stealthed = true;
+  const ack = async (targetId: number, unitIds = [u.id], queue = false) => {
+    const sent = guest.sendCommandAwaitAck('attackTarget', { unitIds, targetId, queue });
+    rig.flush();
+    return await sent;
+  };
+  s.issueMove(u.id, x + 10, z);
+  s.issueMove(u.id, x + 12, z, { queue: true });
+  const manualOrders: Array<number | readonly number[]> = [];
+  const strategy = must(s.strategy);
+  const noteManual = strategy.noteManualTowOrder!.bind(strategy);
+  strategy.noteManualTowOrder = (ids) => {
+    manualOrders.push(ids);
+    noteManual(ids);
+  };
+  const before = JSON.stringify(u);
+  const stale = await ack(99000);
+  assert.equal(stale.status, 'rejected');
+  for (const id of [air.id, hidden.id, must(s.buildings.find((b) => b.team === 0)).id]) {
+    const refused = await ack(id);
+    assert.equal(refused.status, 'rejected');
+    assert.equal(refused.reason, stale.reason);
+  }
+  assert.deepEqual(manualOrders, [], 'refused attacks must not cancel towing or patrols');
+  assert.equal(JSON.stringify(u), before);
+  hidden.stealthed = false;
+  const rigUnit = must(s.spawnUnit(1, 'harvester', x + 5, z + 2));
+  assert.equal((await ack(hidden.id, [rigUnit.id, u.id], true)).status, 'applied');
+  assert.deepEqual(manualOrders, [u.id], 'only the capable attacker relinquishes its prior assignment');
+  assert.equal((u.waypoints?.at(-1) as { kind?: string })?.kind, 'attack');
+  assert.equal((await ack(hidden.id)).status, 'applied');
+  assert.equal(u.attackTargetId, hidden.id);
+  const eng = must(s.spawnUnit(1, 'engineer', x + 5, z));
+  assert.equal((await ack(yard.id, [eng.id])).status, 'applied');
+  assert.equal(eng.engineerTargetId, yard.id);
+});
+test('host limits command work by seat, with an independent expensive-action budget', () => {
+  let accepted = 0;
+  let refused = 0;
+  const room = makeFakeRoom('host', {
+    send(_pid, msg) {
+      if (msg.reason === 'RATE_LIMITED') refused++;
+    },
+  });
+  const host = new NetSession({
+    room: asRoomOption(room),
+    onCommand: () => {
+      accepted++;
+      return true;
+    },
+  });
+  host.role = 'host';
+  host.inMatch = true;
+  host._peerToSlot.set('one', 1);
+  host._peerToSlot.set('two', 2);
+  const move = { t: 'cmd', cmd: 'move', ack: true, seq: 1, payload: { unitIds: [1], x: 5, z: 5 } };
+  for (let i = 0; i < 24; i++) host._handleGuestCommand('one', move);
+  assert.equal(accepted, 20);
+  assert.equal(refused, 4);
+  host._handleGuestCommand('two', move);
+  assert.equal(accepted, 21);
+});
+
+test('online AI agent use is opt-in for each lobby and immutable at match launch', () => {
+  const host = new NetSession({ room: asRoomOption(makeFakeRoom('host')) });
+  host.role = 'host';
+  host.localPeerId = 'host';
+  host.lobbyState = host._buildInitialLobbyState({ allowAgents: true, playerCount: 2 });
+  assert.equal(host.lobbyState.allowAgents, false);
+  assert.equal(host.updateLobbyConfig({ allowAgents: true }), true);
+  const result = host.launchMatch({ allowAgents: false });
+  assert.ok(result);
+  assert.equal(result.matchConfig.allowAgents, true);
+  assert.equal(host.updateLobbyConfig({ allowAgents: false }), false);
 });

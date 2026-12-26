@@ -44,12 +44,23 @@ export interface WorldCoord {
   z: number;
 }
 
+export interface PathWork {
+  limit: number;
+  expanded: number;
+  partial: boolean;
+  interrupted?: boolean;
+  reserveField?: (goal: number) => boolean;
+}
 export interface PathOptions {
+  work?: PathWork;
   teamAlliance?: number;
   teamId?: number;
   movementClass?: MovementClass | string;
   smooth?: boolean;
   allowPartial?: boolean;
+  clearance?: 1 | 2 | 3;
+  /** Internal search footprint, including explored alternatives to the chosen route. */
+  exploredBounds?: TileBounds;
   /** Share the search with everybody bound for the same tile. */
   shared?: boolean;
   /**
@@ -85,7 +96,7 @@ function normalizeMovementClass(movementClass: string | undefined): MovementClas
 function resolvePathOptions(
   teamAllianceOrOptions: PathOptionInput = -1,
   movementClassArg: string = 'ground'
-): { teamAlliance: number; teamId: number; movementClass: MovementClass; moveCode: number } {
+): { teamAlliance: number; teamId: number; movementClass: MovementClass; moveCode: number; clearance?: 1 | 2 | 3 } {
   let teamAlliance = -1;
   let teamId = -1;
   let movementClass: MovementClass;
@@ -100,7 +111,8 @@ function resolvePathOptions(
     movementClass = normalizeMovementClass(movementClassArg);
   }
   const moveCode = movementClass === 'air' ? 2 : movementClass === 'hover' ? 1 : 0;
-  return { teamAlliance, teamId, movementClass, moveCode };
+  const clearance = typeof teamAllianceOrOptions === 'object' ? teamAllianceOrOptions?.clearance : undefined;
+  return { teamAlliance, teamId, movementClass, moveCode, clearance };
 }
 
 type ResolvedPathOptions = ReturnType<typeof resolvePathOptions>;
@@ -224,6 +236,7 @@ export function octileHeuristic(ax: number, az: number, bx: number, bz: number):
 // A failed search visits a closed set: no path from *any* visited tile
 // can leave that set. Keep one proof per pathfinder, outside save/replay state.
 interface ExhaustedSearch {
+  clearance?: 1 | 2 | 3;
   visited: Uint8Array;
   teamAlliance: number;
   teamId: number;
@@ -238,6 +251,7 @@ interface ExhaustedSearch {
 // mark the legal steps out of it, in NB_DX order; MOVES_KNOWN marks a tile
 // that was already worked out.
 interface Mover {
+  clearance?: 1 | 2 | 3;
   teamAlliance: number;
   teamId: number;
   moveCode: number;
@@ -251,9 +265,34 @@ interface Mover {
 interface GridResults {
   stale: boolean;
   movers: Mover[];
-  routes: Map<number, TileCoord[]>;
+  routes: Map<number, { tiles: TileCoord[]; bounds: TileBounds | null }>;
   fields: GoalField[];
 }
+
+export interface TileBounds {
+  minTx: number;
+  maxTx: number;
+  minTz: number;
+  maxTz: number;
+  groundOnly?: boolean;
+}
+
+function includeTile(bounds: TileBounds, index: number): void {
+  const x = index % MAP_SIZE,
+    z = Math.floor(index / MAP_SIZE);
+  if (x < bounds.minTx) bounds.minTx = x;
+  if (z < bounds.minTz) bounds.minTz = z;
+  if (x > bounds.maxTx) bounds.maxTx = x;
+  if (z > bounds.maxTz) bounds.maxTz = z;
+}
+
+function emptyBounds(): TileBounds {
+  return { minTx: MAP_SIZE, maxTx: -1, minTz: MAP_SIZE, maxTz: -1 };
+}
+
+// Bulk obstacle rebuilds happen on construction, death and ownership changes.
+// Compare just the three occupancy channels, then repair each affected mover.
+const previousObstacles = new WeakMap<Pathfinder, Uint8Array>();
 
 const MOVES_KNOWN = 256;
 const MAX_MOVERS = 32;
@@ -364,11 +403,48 @@ export class Pathfinder {
   }
 
   /** Supply the live roster after bridge destruction, repairs or restore. */
-  invalidateReachabilityCache(crossings?: CrossingRoster): void {
-    if (crossings) this._crossings = compileBridgeNavigation(crossings, NB_DX, NB_DZ);
+  invalidateReachabilityCache(edit?: CrossingRoster | TileBounds): void {
     this._gridVersion = (this._gridVersion + 1) >>> 0;
     if (this._gridVersion === 0) this._gridVersion = 1;
-    this.forgetSearches();
+    if (!edit || !('minTx' in edit)) {
+      if (edit) this._crossings = compileBridgeNavigation(edit, NB_DX, NB_DZ);
+      this.forgetSearches();
+      return;
+    }
+    const results = gridResults.get(this);
+    exhaustedSearches.delete(this);
+    if (!results || results.stale) return;
+    // A changed tile can alter all eight neighbours' legal steps. Larger
+    // hulls inspect a second ring when testing the destination's clearance.
+    for (const mover of results.movers) {
+      if (edit.groundOnly && mover.moveCode !== 0) continue;
+      const pad = mover.clearance && mover.clearance > 1 ? 2 : 1;
+      const minX = Math.max(0, edit.minTx - pad),
+        maxX = Math.min(MAP_SIZE - 1, edit.maxTx + pad);
+      const minZ = Math.max(0, edit.minTz - pad),
+        maxZ = Math.min(MAP_SIZE - 1, edit.maxTz + pad);
+      if (mover.shared) mover.shared.invalidate(minX, minZ, maxX, maxZ);
+      for (let z = minZ; z <= maxZ; z++)
+        for (let x = minX; x <= maxX; x++) {
+          const idx = z * MAP_SIZE + x;
+          mover.moves[idx] = mover.shared
+            ? MOVES_KNOWN |
+              (this._isTileWalkableFast(x, z, mover.teamAlliance, mover.moveCode, mover.teamId, mover.clearance)
+                ? this.legalMoves(idx, mover)
+                : 0)
+            : 0;
+        }
+    }
+    for (const [key, entry] of results.routes) {
+      const mover = results.movers[Math.floor(key / 4) % MAX_MOVERS];
+      if (edit.groundOnly && mover.moveCode !== 0) continue;
+      const b = entry.bounds;
+      if (
+        !b ||
+        !(b.maxTx < edit.minTx - 2 || b.minTx > edit.maxTx + 2 || b.maxTz < edit.minTz - 2 || b.minTz > edit.maxTz + 2)
+      )
+        results.routes.delete(key);
+    }
   }
 
   /** Drop every remembered result without counting as a grid edit, for a replay seek. */
@@ -379,11 +455,19 @@ export class Pathfinder {
   }
 
   updateBuildingObstacles(buildings: BuildingState[] | null | undefined, teams: TeamState[] | null = null): void {
-    this.invalidateReachabilityCache();
+    let before = previousObstacles.get(this);
+    if (!before) {
+      before = new Uint8Array(this.buildingGrid.length * 3);
+      previousObstacles.set(this, before);
+    }
+    const count = this.buildingGrid.length;
+    before.set(this.buildingGrid);
+    before.set(this.gateTeamGrid, count);
+    before.set(this.gateOwnerGrid, 2 * count);
     this.buildingGrid.fill(0);
     this.gateTeamGrid.fill(-1);
     this.gateOwnerGrid.fill(-1);
-    if (!buildings) return;
+    buildings ??= [];
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (!b || b.hp <= 0) continue;
@@ -403,14 +487,24 @@ export class Pathfinder {
         }
         continue;
       }
-      this.setBuildingFootprint(b.tx, b.tz, b.w, b.h, 1);
+      this.writeFootprint(b.tx, b.tz, b.w, b.h, 1);
     }
+    const bounds = emptyBounds();
+    for (let idx = 0; idx < count; idx++) {
+      if (
+        before[idx] !== this.buildingGrid[idx] ||
+        before[idx + count] !== (this.gateTeamGrid[idx] & 255) ||
+        before[idx + 2 * count] !== (this.gateOwnerGrid[idx] & 255)
+      )
+        includeTile(bounds, idx);
+    }
+    if (bounds.maxTx >= 0) this.invalidateReachabilityCache(bounds);
   }
 
   updatePropObstacles(props: PropObstacleLike[] | null | undefined): void {
-    this.invalidateReachabilityCache();
+    const prior = this.propGrid.slice();
     this.propGrid.fill(0);
-    if (!props) return;
+    props ??= [];
     for (let i = 0; i < props.length; i++) {
       const p = props[i];
       if (!p || p.state === 'destroyed' || !p.blocksPath || !Array.isArray(p.blockedTiles)) continue;
@@ -422,22 +516,31 @@ export class Pathfinder {
         }
       }
     }
+    const bounds = emptyBounds();
+    for (let idx = 0; idx < prior.length; idx++) if (prior[idx] !== this.propGrid[idx]) includeTile(bounds, idx);
+    if (bounds.maxTx >= 0) this.invalidateReachabilityCache(bounds);
   }
 
   clearPropTiles(tiles: Array<number | TileCoord> | null | undefined): void {
     if (!Array.isArray(tiles)) return;
-    this.invalidateReachabilityCache();
+    const bounds = emptyBounds();
     for (let i = 0; i < tiles.length; i++) {
       const t: number | TileCoord = tiles[i];
       const idx = typeof t === 'number' ? t : t && typeof t.tz === 'number' ? t.tz * MAP_SIZE + t.tx : -1;
       if (idx >= 0 && idx < this.propGrid.length) {
         this.propGrid[idx] = 0;
+        includeTile(bounds, idx);
       }
     }
+    if (bounds.maxTx >= 0) this.invalidateReachabilityCache(bounds);
   }
 
   setBuildingFootprint(tx: number, tz: number, w: number, h: number, blocked: number | boolean = 1): void {
-    this.invalidateReachabilityCache();
+    this.writeFootprint(tx, tz, w, h, blocked);
+    this.invalidateReachabilityCache({ minTx: tx, minTz: tz, maxTx: tx + w - 1, maxTz: tz + h - 1 });
+  }
+
+  private writeFootprint(tx: number, tz: number, w: number, h: number, blocked: number | boolean): void {
     for (let dz = 0; dz < h; dz++) {
       for (let dx = 0; dx < w; dx++) {
         const x = tx + dx;
@@ -456,7 +559,27 @@ export class Pathfinder {
     return this.map.biomes[tz * MAP_SIZE + tx];
   }
 
-  _isTileWalkableFast(tx: number, tz: number, teamAlliance: number, moveCode: number, teamId = -1): boolean {
+  _isTileWalkableFast(
+    tx: number,
+    tz: number,
+    teamAlliance: number,
+    moveCode: number,
+    teamId = -1,
+    clearance = 1
+  ): boolean {
+    if (!this.openTile(tx, tz, teamAlliance, moveCode, teamId)) return false;
+    if (clearance <= 1 || moveCode === 2) return true;
+    const across =
+      this.openTile(tx - 1, tz, teamAlliance, moveCode, teamId) ||
+      this.openTile(tx + 1, tz, teamAlliance, moveCode, teamId);
+    const along =
+      this.openTile(tx, tz - 1, teamAlliance, moveCode, teamId) ||
+      this.openTile(tx, tz + 1, teamAlliance, moveCode, teamId);
+    // Medium hulls need an exit. Heavy hulls need lateral room on both axes.
+    return clearance === 2 ? across || along : across && along;
+  }
+
+  private openTile(tx: number, tz: number, teamAlliance: number, moveCode: number, teamId: number): boolean {
     if (tx < 0 || tx >= MAP_SIZE || tz < 0 || tz >= MAP_SIZE) return false;
     if (moveCode === 2) return true;
 
@@ -529,8 +652,8 @@ export class Pathfinder {
     teamAllianceOrOptions: PathOptionInput = -1,
     movementClassArg: string = 'ground'
   ): boolean {
-    const { teamAlliance, teamId, moveCode } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
-    return this._isTileWalkableFast(tx, tz, teamAlliance, moveCode, teamId);
+    const { teamAlliance, teamId, moveCode, clearance } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
+    return this._isTileWalkableFast(tx, tz, teamAlliance, moveCode, teamId, clearance);
   }
 
   isWorldWalkableFast(wx: number, wz: number, teamAlliance: number, moveCode: number, teamId = -1): boolean {
@@ -666,9 +789,12 @@ export class Pathfinder {
   ): TileCoord | null {
     const cx = clamp(tx, 0, MAP_SIZE - 1);
     const cz = clamp(tz, 0, MAP_SIZE - 1);
-    const { teamAlliance, teamId, movementClass } = resolvePathOptions(teamAllianceOrOptions, movementClassArg);
+    const { teamAlliance, teamId, movementClass, clearance } = resolvePathOptions(
+      teamAllianceOrOptions,
+      movementClassArg
+    );
     const moveCode = movementClass === 'air' ? 2 : movementClass === 'hover' ? 1 : 0;
-    if (this._isTileWalkableFast(cx, cz, teamAlliance, moveCode, teamId)) return { tx: cx, tz: cz };
+    if (this._isTileWalkableFast(cx, cz, teamAlliance, moveCode, teamId, clearance)) return { tx: cx, tz: cz };
 
     const biomes = this.map?.biomes;
     const heights = this.map?.heights;
@@ -735,7 +861,7 @@ export class Pathfinder {
             }
             visited[nIdx] = stamp;
             queue[tail++] = nIdx;
-            if (this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) {
+            if (this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId, clearance)) {
               const score = scoreCandidate(nx, nz);
               if (score < bestScore) {
                 bestScore = score;
@@ -758,7 +884,7 @@ export class Pathfinder {
           if (Math.abs(dx) !== r && Math.abs(dz) !== r) continue;
           const nx = cx + dx;
           const nz = cz + dz;
-          if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) continue;
+          if (!this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId, clearance)) continue;
           const score = scoreCandidate(nx, nz);
           if (score < bestScore) {
             bestScore = score;
@@ -824,7 +950,11 @@ export class Pathfinder {
 
     // Smoothing probes overlap the just-finished search. Every tile it
     // opened is walkable, but heights, fords and corners still need checks.
-    if (!(visited[current] >= open) && !this._isTileWalkableFast(cx, cz, teamAlliance, moveCode, teamId)) return false;
+    if (
+      !(visited[current] >= open) &&
+      !this._isTileWalkableFast(cx, cz, teamAlliance, moveCode, teamId, options.clearance)
+    )
+      return false;
     if (noFords && noFords[current] === FORD) return false;
     // A narrow diagonal deck can be only two tiles wide. Bresenham's
     // conservative side samples would reject turns the wheels never take.
@@ -854,14 +984,20 @@ export class Pathfinder {
       const nz = stepZ ? cz + sz : cz;
       const next = nz * MAP_SIZE + nx;
 
-      if (!(visited[next] >= open) && !this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId)) return false;
+      if (
+        !(visited[next] >= open) &&
+        !this._isTileWalkableFast(nx, nz, teamAlliance, moveCode, teamId, options.clearance)
+      )
+        return false;
       if (noFords && noFords[next] === FORD) return false;
       if (stepX && stepZ) {
         const a = cz * MAP_SIZE + nx;
         const b = nz * MAP_SIZE + cx;
         if (
-          (!(visited[a] >= open) && !this._isTileWalkableFast(nx, cz, teamAlliance, moveCode, teamId)) ||
-          (!(visited[b] >= open) && !this._isTileWalkableFast(cx, nz, teamAlliance, moveCode, teamId)) ||
+          (!(visited[a] >= open) &&
+            !this._isTileWalkableFast(nx, cz, teamAlliance, moveCode, teamId, options.clearance)) ||
+          (!(visited[b] >= open) &&
+            !this._isTileWalkableFast(cx, nz, teamAlliance, moveCode, teamId, options.clearance)) ||
           (noFords && (noFords[a] === FORD || noFords[b] === FORD))
         )
           return false;
@@ -985,14 +1121,14 @@ export class Pathfinder {
       ];
     }
 
-    if (!this._isTileWalkableFast(sx, sz, teamAlliance, moveCode, teamId)) {
+    if (!this._isTileWalkableFast(sx, sz, teamAlliance, moveCode, teamId, resolvedOpts.clearance)) {
       const nearestStart = this.findNearestWalkable(sx, sz, 6, gx, gz, resolvedOpts);
       if (!nearestStart) return [];
       sx = nearestStart.tx;
       sz = nearestStart.tz;
     }
 
-    if (!this._isTileWalkableFast(gx, gz, teamAlliance, moveCode, teamId)) {
+    if (!this._isTileWalkableFast(gx, gz, teamAlliance, moveCode, teamId, resolvedOpts.clearance)) {
       const nearestGoal = this.findNearestWalkable(gx, gz, 14, sx, sz, resolvedOpts);
       if (!nearestGoal) return [];
       gx = nearestGoal.tx;
@@ -1006,7 +1142,13 @@ export class Pathfinder {
     const startIdx = sz * MAP_SIZE + sx;
     const goalIdx = gz * MAP_SIZE + gx;
     if (smooth && (options.shared || options.landmarks)) {
-      const tiles = this.sharedRoutes(resolvedOpts).route(startIdx, goalIdx, options.landmarks ?? [], allowPartial);
+      const tiles = this.sharedRoutes(resolvedOpts).route(
+        startIdx,
+        goalIdx,
+        options.landmarks ?? [],
+        allowPartial,
+        options.work?.reserveField
+      );
       if (tiles) return tiles.map((idx) => ({ tx: idx % MAP_SIZE, tz: Math.floor(idx / MAP_SIZE) }));
     }
     // Smoothing probes the whole segment first. If it passes even the
@@ -1018,13 +1160,14 @@ export class Pathfinder {
         { tx: gx, tz: gz },
       ];
     }
-    const prior = exhaustedSearches.get(this);
+    const prior = options.work ? undefined : exhaustedSearches.get(this);
     let partialBound = -1;
     if (
       prior &&
       prior.teamAlliance === teamAlliance &&
       prior.teamId === teamId &&
       prior.moveCode === moveCode &&
+      prior.clearance === resolvedOpts.clearance &&
       prior.visited[startIdx] &&
       !prior.visited[goalIdx]
     ) {
@@ -1097,8 +1240,29 @@ export class Pathfinder {
       if (this._visitStamp[curIdx] === closed) continue;
       this._visitStamp[curIdx] = closed;
 
+      if (options.work) {
+        if (options.work.expanded >= options.work.limit) {
+          // Very long detours can exceed a full forward-search allowance.
+          // A reserved reverse field can finish without repeating that A*.
+          if (!options.shared && options.work.reserveField?.(goalIdx)) {
+            const route = this.sharedRoutes(resolvedOpts).route(
+              startIdx,
+              goalIdx,
+              [],
+              false,
+              options.work.reserveField
+            );
+            if (route) return route.map((idx) => ({ tx: idx % MAP_SIZE, tz: Math.floor(idx / MAP_SIZE) }));
+          }
+          options.work.interrupted = true;
+          options.work.partial = true;
+          return allowPartial ? this._tracePath(startIdx, closestIdx, smooth, resolvedOpts) : [];
+        }
+        options.work.expanded++;
+      }
       const cx = curIdx % MAP_SIZE;
       const cz = (curIdx - cx) / MAP_SIZE;
+      if (options.exploredBounds) includeTile(options.exploredBounds, curIdx);
       const curG = this._gScore[curIdx];
       let legal = moves[curIdx];
       if (legal === 0) moves[curIdx] = legal = this.legalMoves(curIdx, resolvedOpts) | MOVES_KNOWN;
@@ -1134,6 +1298,7 @@ export class Pathfinder {
         teamAlliance,
         teamId,
         moveCode,
+        clearance: resolvedOpts.clearance,
         stamp: closed,
         start: startIdx,
         goal: goalIdx,
@@ -1161,23 +1326,32 @@ export class Pathfinder {
     return results;
   }
 
-  private moverFor({ teamAlliance, teamId, moveCode }: ResolvedPathOptions): Mover {
+  private moverFor({ teamAlliance, teamId, moveCode, clearance }: ResolvedPathOptions): Mover {
+    // Small and medium hulls have identical outgoing edges. A medium
+    // hull only rejects isolated starts and goals, before route lookup.
+    clearance = clearance === 3 ? 3 : 1;
     const { movers, routes } = this.currentResults();
     for (const m of movers) {
-      if (m.teamId === teamId && m.moveCode === moveCode && m.teamAlliance === teamAlliance) return m;
+      if (
+        m.teamId === teamId &&
+        m.moveCode === moveCode &&
+        m.teamAlliance === teamAlliance &&
+        (m.clearance ?? 1) === (clearance ?? 1)
+      )
+        return m;
     }
     if (movers.length >= MAX_MOVERS) {
       // Routes are filed under their mover's position in the list.
       movers.length = 0;
       routes.clear();
     }
-    const mover = { teamAlliance, teamId, moveCode, moves: new Uint16Array(MAP_SIZE * MAP_SIZE) };
+    const mover = { teamAlliance, teamId, moveCode, clearance, moves: new Uint16Array(MAP_SIZE * MAP_SIZE) };
     movers.push(mover);
     return mover;
   }
 
   /** The legal steps out of one tile, as a bit per direction in NB_DX order. */
-  private legalMoves(idx: number, { teamAlliance, teamId, moveCode }: ResolvedPathOptions): number {
+  private legalMoves(idx: number, { teamAlliance, teamId, moveCode, clearance }: Mover | ResolvedPathOptions): number {
     // Only ground routes test elevation. A ramp at either end bypasses the
     // limit, as in _canStepBetweenFast.
     const biomes = moveCode === 0 ? this.map.biomes : undefined;
@@ -1191,10 +1365,13 @@ export class Pathfinder {
       if (blocked & (1 << i)) continue;
       const req = NB_DIAG_REQ[i];
       if ((legal & req) !== req) continue;
-      if (!this._isTileWalkableFast(x + NB_DX[i], z + NB_DZ[i], teamAlliance, moveCode, teamId)) continue;
+      if (!this._isTileWalkableFast(x + NB_DX[i], z + NB_DZ[i], teamAlliance, moveCode, teamId, clearance)) continue;
       const next = idx + NB_INDEX[i];
       if (biomes && heights) {
-        if (!canClimb(biomes, heights, idx, next, crossingTiles)) continue;
+        // Diagonals use the same four cardinal slopes as canClimbCorner
+        // and fillMoves. A fifth, end-to-end slope test would disagree
+        // with the cached board on stepped terrain and ramps.
+        if (i < 4 && !canClimb(biomes, heights, idx, next, crossingTiles)) continue;
         // The first two legs of a diagonal are the cardinal steps already
         // required above. These are the other two.
         if (
@@ -1294,7 +1471,9 @@ export class Pathfinder {
     const open = new Uint8Array(tiles);
     for (let idx = 0; idx < tiles; idx++) {
       const x = idx % MAP_SIZE;
-      open[idx] = Number(this._isTileWalkableFast(x, (idx - x) / MAP_SIZE, teamAlliance, moveCode, teamId));
+      open[idx] = Number(
+        this._isTileWalkableFast(x, (idx - x) / MAP_SIZE, teamAlliance, moveCode, teamId, options.clearance)
+      );
     }
     // Whether the slope to the next tile along x (1) and z (2) can be driven.
     const slopes = new Uint8Array(tiles).fill(3);
@@ -1351,6 +1530,11 @@ export class Pathfinder {
    * Returns world-space waypoints [{x, z}, ...] omitting the start tile.
    */
   findPathWorld(wx0: number, wz0: number, wx1: number, wz1: number, options: PathOptions = {}): WorldCoord[] {
+    if (options.work) {
+      options.work.expanded = 0;
+      options.work.partial = false;
+      options.work.interrupted = false;
+    }
     const start = this.map.worldToTile(wx0, wz0);
     const goal = this.map.worldToTile(wx1, wz1);
     const resolved = resolvePathOptions(options);
@@ -1380,6 +1564,12 @@ export class Pathfinder {
     // exact world segment would otherwise clip a rail, shore or obstacle.
     const first = tilePath[0];
     const last = tilePath[tilePath.length - 1];
+    if (
+      options.work &&
+      (last.tx !== goal.tx || last.tz !== goal.tz) &&
+      this._isTileWalkableFast(goal.tx, goal.tz, teamAlliance, moveCode, teamId, resolved.clearance)
+    )
+      options.work.partial = true;
     const center = this.map.tileToWorld(last.tx, last.tz);
     const direct =
       last.tx === goal.tx && last.tz === goal.tz && this.isWorldWalkableFast(wx1, wz1, teamAlliance, moveCode, teamId);
@@ -1419,7 +1609,13 @@ export class Pathfinder {
   // their own waypoints, including the exact destination within a tile.
   private worldRoute(start: TileCoord, goal: TileCoord, options: PathOptions): TileCoord[] {
     const resolved = resolvePathOptions(options);
-    if (typeof options !== 'object' || options.smooth === false || resolved.moveCode === 2 || options.landmarks) {
+    if (
+      typeof options !== 'object' ||
+      options.smooth === false ||
+      resolved.moveCode === 2 ||
+      options.landmarks ||
+      options.work
+    ) {
       return this.findPath(start.tx, start.tz, goal.tx, goal.tz, options);
     }
     const mover = this.moverFor(resolved);
@@ -1430,13 +1626,24 @@ export class Pathfinder {
       Number(!!options.shared) * 2 +
       Number(!!options.allowPartial);
     const known = routes.get(key);
-    if (known) return known;
-    const tiles = this.findPath(start.tx, start.tz, goal.tx, goal.tz, options);
+    if (known) return known.tiles;
+    const bounds = emptyBounds();
+    includeTile(bounds, routeTileIndex(start));
+    includeTile(bounds, routeTileIndex(goal));
+    const tiles = this.findPath(start.tx, start.tz, goal.tx, goal.tz, { ...options, exploredBounds: bounds });
     // Keep failed searches too: a blocked army asks again every few ticks.
     // Bound retained waypoint storage on winding maps.
     if (tiles.length <= MAX_ROUTE_TILES) {
       if (routes.size >= MAX_ROUTES) routes.clear();
-      routes.set(key, tiles);
+      // Detached shores, snapped endpoints and shared fields can depend
+      // on cells outside an A* frontier. Shared fields track their own extent.
+      const exact =
+        tiles.length &&
+        tiles[0].tx === start.tx &&
+        tiles[0].tz === start.tz &&
+        tiles.at(-1)?.tx === goal.tx &&
+        tiles.at(-1)?.tz === goal.tz;
+      routes.set(key, { tiles, bounds: exact && !options.shared ? bounds : null });
     }
     return tiles;
   }

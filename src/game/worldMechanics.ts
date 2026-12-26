@@ -291,6 +291,7 @@ export interface WorldMechanicsSimLike extends Omit<SimulationLike, 'map' | 'fog
     tileToWorld?: (tx: number, tz: number) => { x: number; z: number };
   };
   pathfinder?: WorldPathfinderLike | null;
+  _updateFog?(): void;
   fog?:
     | (NonNullable<SimulationLike['fog']> & {
         revealCircle?: (cx: number, cz: number, r: number) => void;
@@ -932,6 +933,8 @@ export class WorldMechanics {
       this.sim?.recalculateEconomy?.();
     }
 
+    // Persist the new owner's radar coverage even if they save before the next vision tick.
+    if (lmCfg && 'radarRadiusTiles' in lmCfg) this.sim?._updateFog?.();
     const capture = landmarkCaptureText(target.type);
     this._emitPopup(capture, target.x, target.z, team, '#3ef7ff');
     this._emitAudio('tech_captured', { x: target.x, z: target.z, team, landmarkType: target.type });

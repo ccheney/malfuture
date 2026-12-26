@@ -54,7 +54,7 @@ export function nextCombatPurchase(plan: ArmyPlan): CombatPurchase | null {
     if (population > plan.population) return;
     const { credits, alloy } = plan.cost(def);
     if (credits > plan.credits || alloy > plan.alloy) return;
-    const lane = def.category === 'droid' ? 'droid' : def.trainer === 'helipad' ? 'helipad' : 'vehicle';
+    const lane = def.category === 'droid' ? 'droid' : def.trainedAt === 'helipad' ? 'helipad' : 'vehicle';
     purchase = { type, lane, credits, alloy, population };
     largestGap = gap;
   }

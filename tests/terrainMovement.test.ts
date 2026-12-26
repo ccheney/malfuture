@@ -324,3 +324,15 @@ test('a Chitin tank that morphs in place gains rail-tank movement on the host, a
     assert.equal(unit.weapon?.projectile, 'rail');
   }
 });
+
+test('formation steps round motion before the next separation pass (#481)', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 1337, enableAI: false });
+  const gunship = must(sim.spawnUnit(0, 'gunship', 61, 73));
+  gunship.path = [{ x: 87, z: 102 }];
+  const { x, z } = gunship;
+  for (let i = 0; i < 3; i++) {
+    sim._followPath(gunship, 0.05);
+    for (const value of [gunship.x, gunship.z]) assert.equal(value, Math.round(value * 1e8) / 1e8);
+  }
+  assert.ok(gunship.x > x && gunship.z > z);
+});

@@ -118,7 +118,7 @@ export function applyUiScaleToDocument(
 export function getActiveUiScale(
   doc: Document | null | undefined = typeof document !== 'undefined' ? document : null
 ): number {
-  const raw = doc?.documentElement?.style?.getPropertyValue('--hud-scale');
+  const raw = doc?.documentElement?.style?.getPropertyValue?.('--hud-scale');
   const parsed = raw ? Number.parseFloat(raw) : NaN;
   return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
 }

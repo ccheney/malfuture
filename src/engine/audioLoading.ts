@@ -21,9 +21,11 @@ function mayRecover(status: number): boolean {
 }
 
 /** Fetch a whole file, giving up once nothing has arrived for a while: a dead connection need not report an error. */
-async function readFile(url: string): Promise<{ status: number; bytes: ArrayBuffer | null }> {
+async function readFile(url: string, lifetime?: AbortSignal): Promise<{ status: number; bytes: ArrayBuffer | null }> {
   const abort = new AbortController();
   const giveUp = (): void => abort.abort();
+  lifetime?.throwIfAborted();
+  lifetime?.addEventListener('abort', giveUp, { once: true });
   let timer = setTimeout(giveUp, SILENT_REQUEST_MS);
   try {
     const res = await fetch(url, { signal: abort.signal });
@@ -39,14 +41,15 @@ async function readFile(url: string): Promise<{ status: number; bytes: ArrayBuff
       timer = setTimeout(giveUp, SILENT_REQUEST_MS);
     }
   } finally {
+    lifetime?.removeEventListener('abort', giveUp);
     clearTimeout(timer);
   }
 }
 
 /** The file's bytes, or null when the server says there is no such file. Throws AudioConnectionError. */
-export async function fetchAudioFile(url: string): Promise<ArrayBuffer | null> {
+export async function fetchAudioFile(url: string, lifetime?: AbortSignal): Promise<ArrayBuffer | null> {
   try {
-    const { status, bytes } = await readFile(url);
+    const { status, bytes } = await readFile(url, lifetime);
     if (bytes || !mayRecover(status)) return bytes;
   } catch {
     // Fall through: no answer, or the connection dropped halfway through the file.
@@ -55,10 +58,16 @@ export async function fetchAudioFile(url: string): Promise<ArrayBuffer | null> {
 }
 
 /** Media elements report a missing file and a dead connection with the same error; ask the server which it was. */
-export async function probeAudioFile(url: string): Promise<'found' | 'missing' | 'unreachable'> {
+export async function probeAudioFile(
+  url: string,
+  lifetime?: AbortSignal
+): Promise<'found' | 'missing' | 'unreachable'> {
   if (typeof fetch !== 'function') return 'missing';
   const abort = new AbortController();
-  const timer = setTimeout(() => abort.abort(), PROBE_MS);
+  if (lifetime?.aborted) return 'unreachable';
+  const giveUp = (): void => abort.abort();
+  lifetime?.addEventListener('abort', giveUp, { once: true });
+  const timer = setTimeout(giveUp, PROBE_MS);
   try {
     const res = await fetch(url, { method: 'HEAD', cache: 'no-store', signal: abort.signal });
     if (mayRecover(res.status)) return 'unreachable';
@@ -66,6 +75,7 @@ export async function probeAudioFile(url: string): Promise<'found' | 'missing' |
   } catch {
     return 'unreachable';
   } finally {
+    lifetime?.removeEventListener('abort', giveUp);
     clearTimeout(timer);
   }
 }
@@ -84,6 +94,7 @@ interface AudioLoadJob {
  * down the queue sends one request at a time, further and further apart, until one gets an answer.
  */
 export class AudioLoadQueue {
+  private _disposed = false;
   private _jobs: AudioLoadJob[] = [];
   private _inFlight = 0;
   private _failures = 0;
@@ -96,7 +107,15 @@ export class AudioLoadQueue {
     this._isWanted = isWanted;
   }
 
+  dispose(): void {
+    this._disposed = true;
+    if (this._timer !== null) clearTimeout(this._timer);
+    this._timer = null;
+    this._jobs.length = 0;
+  }
+
   add(priority: number, load: () => Promise<void>, key?: string): void {
+    if (this._disposed) return;
     this._jobs.push({ key, priority, load, tries: 0, notBefore: 0 });
     this.drain();
   }
@@ -155,6 +174,7 @@ export class AudioLoadQueue {
       failed = err instanceof AudioConnectionError;
     }
     this._inFlight--;
+    if (this._disposed) return;
     if (failed) {
       const now = performance.now();
       // Requests that were in flight together fail together: that is one failure, not six.

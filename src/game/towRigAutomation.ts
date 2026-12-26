@@ -121,11 +121,10 @@ interface TowAutoUnit {
   maxHp?: number;
   weapon?: { range?: number } | null;
   attackTargetId?: unknown;
-  _engagedTargetId?: number | null;
+  _engagedTargetId?: number | string | null;
   waypoints?: unknown[];
   patrolPoints?: unknown[];
   pathBlocked?: boolean;
-  [key: string]: unknown;
 }
 
 interface TowAutoBuilding {

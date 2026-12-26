@@ -244,7 +244,7 @@ test('binary-only rooms reject guest snapshot input and respect whole-snapshot b
   const ids = ['modern'];
   const snap = fixture();
   assert.equal(modern.dc.binaryType, 'arraybuffer');
-  assert.equal(modern.hello.snapshotCodec, 4);
+  assert.equal(modern.hello.snapshotCodec, 5);
   assert.deepEqual(host.sendSnapshotGroup(ids, snap).delivered, ids);
   const binary = modern.writes[0];
   assert.ok(binary instanceof ArrayBuffer);
@@ -281,7 +281,7 @@ test('binary-only rooms reject guest snapshot input and respect whole-snapshot b
   assert.equal(host.sendSnapshotGroup(ids, { ...snap, units: [['x'.repeat(CHANNEL_MAX_BUFFERED_BYTES)]] }).bytes, 0);
 });
 
-test('a snapshot refers to the one before it on its own channel, and a damaged one costs a full snapshot', () => {
+test('snapshots use explicit per-peer compression dictionaries and recover from packet loss', () => {
   const host = new P2PRoom({});
   host.role = 'host';
   const received = new Map<string, unknown[]>();
@@ -296,20 +296,21 @@ test('a snapshot refers to the one before it on its own channel, and a damaged o
     dc.onmessage?.({ data: JSON.stringify(out.hello) });
     const pump = (damage = false) => {
       for (const data of out.writes.splice(0)) {
-        if (damage) new Uint8Array(data as ArrayBuffer)[9] ^= 1;
+        if (damage) new Uint8Array(data as ArrayBuffer)[17] ^= 1;
         dc.onmessage?.({ data });
       }
     };
     return { ...out, id, pump };
   });
   const [a, b] = links;
-  const delta = (netSeq: number): NetSnapshot => ({ ...fixture(), netSeq, delta: true }) as NetSnapshot;
+  const delta = (netSeq: number): NetSnapshot =>
+    ({ ...fixture(), netSeq, baseNetSeq: netSeq >= 6 ? 6 : 1, delta: true }) as NetSnapshot;
   const plain = (snap: NetSnapshot): unknown => JSON.parse(JSON.stringify(snap));
 
   const first = host.sendSnapshotGroup(['a', 'b'], delta(1));
   const second = host.sendSnapshotGroup(['a'], delta(2));
   assert.ok(second.bytes < first.bytes / 3, `${second.bytes} of ${first.bytes} bytes`);
-  // b missed one, so the same snapshot travels in two forms.
+  // b missed one. Both peers can still decode against acknowledged snapshot one.
   host.sendSnapshotGroup(['a', 'b'], delta(3));
   for (const link of links) link.pump();
   assert.deepEqual(received.get('a'), [1, 2, 3].map(delta).map(plain));
@@ -332,7 +333,7 @@ test('a snapshot refers to the one before it on its own channel, and a damaged o
   b.pump(true);
   host.sendSnapshotGroup(['b'], delta(5));
   b.pump();
-  assert.deepEqual(received.get('b')?.slice(-2), [null, null]);
+  assert.deepEqual(received.get('b')?.slice(-2), [null, plain(delta(5))]);
   host.sendSnapshotGroup(['b'], { ...fixture(), netSeq: 6 });
   host.sendSnapshotGroup(['b'], delta(7));
   b.pump();
@@ -342,4 +343,41 @@ test('a snapshot refers to the one before it on its own channel, and a damaged o
   assert.ok(b.peer.lastSnapshot);
   host._attachDataChannel(b.peer, b.dc);
   assert.equal(b.peer.lastSnapshot, undefined);
+});
+
+test('a dedicated unreliable channel reassembles interleaved out-of-order snapshots without blocking control', () => {
+  const host = new P2PRoom();
+  host.role = 'host';
+  const sender = channel(host, 'remote', 'guest');
+  sender.dc.label = 'malfuture';
+  const frames: Array<string | ArrayBuffer> = [];
+  sender.peer.pc.createDataChannel = (label, opts) => {
+    assert.equal(label, 'malfuture-snap');
+    assert.deepEqual(opts, { ordered: false, maxRetransmits: 0 });
+    return { ...sender.dc, label, send: (data) => frames.push(data) };
+  };
+  const received: number[] = [];
+  const guest = new P2PRoom({ onMessage: (_, msg) => received.push((msg as { snap: NetSnapshot }).snap.netSeq!) });
+  guest.role = 'guest';
+  guest.hostPeerId = 'host';
+  const receiver = channel(guest, 'host', 'host');
+  sender.dc.onmessage?.({ data: JSON.stringify(receiver.hello) });
+  receiver.dc.onmessage?.({ data: JSON.stringify(sender.hello) });
+  const rx = { ...receiver.dc, label: 'malfuture-snap' };
+  receiver.peer.pc.ondatachannel?.({ channel: rx });
+  const send = (netSeq: number) => {
+    host.sendSnapshotGroup(['remote'], { ...fixture(), netSeq, units: [[noise(53000)]] });
+    return frames.splice(0);
+  };
+  const lost = send(1);
+  const newer = send(2);
+  assert.ok(lost.length > 2);
+  assert.equal(sender.writes.length, 0);
+  host.send('remote', { t: 'cmd_ack' });
+  host.send('remote', { t: 'replay_chunk' });
+  assert.equal(sender.writes.length, 2);
+  for (const data of [lost[0], newer[2], ...newer.reverse()]) rx.onmessage?.({ data });
+  assert.deepEqual(received, [2]);
+  host.close();
+  guest.close();
 });

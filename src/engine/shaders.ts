@@ -21,6 +21,7 @@ import worldRim from './shaders/worldRim.glsl?raw';
 import terrainMaterial from './shaders/terrainMaterial.glsl?raw';
 import terrainCelFs from './shaders/terrainCel.frag?raw';
 import worldRimFs from './shaders/worldRim.frag?raw';
+import meshCelBody from './shaders/meshCelBody.glsl?raw';
 import meshCelVs from './shaders/meshCel.vert?raw';
 import meshCelFs from './shaders/meshCel.frag?raw';
 import meshCelInstancedVs from './shaders/meshCelInstanced.vert?raw';
@@ -63,6 +64,7 @@ import celEffects from './shaders/celEffects.glsl?raw';
 import cataclysm from './shaders/cataclysm.glsl?raw';
 import blast from './shaders/blast.glsl?raw';
 import fxOverlayFs from './shaders/fxOverlay.frag?raw';
+import unitOutlineScreen from './shaders/unitOutlineScreen.frag?raw';
 import unitOutlineVs from './shaders/unitOutline.vert?raw';
 import unitOutlineFs from './shaders/unitOutline.frag?raw';
 import unitOutlineInstancedVs from './shaders/unitOutlineInstanced.vert?raw';
@@ -79,6 +81,7 @@ const resolvedCommonLighting = commonLighting.replace('// @include ./commonUbo.g
 
 function withCommonLighting(src: string): string {
   return src
+    .replace('// @include ./meshCelBody.glsl', meshCelBody)
     .replace('// @include ./lampCadence.glsl', lampCadence)
     .replace('// @include ./buildingLight.glsl', buildingLight)
     .replace('// @include ./surfaceDetail.glsl', surfaceDetail)
@@ -142,6 +145,7 @@ export const FX_OVERLAY_FS: string = withCommonLighting(fxOverlayFs)
   .replace('// @include ./satScan.glsl', satScan)
   .replace('// @include ./unitStatus.glsl', unitStatus)
   .replace('// @include ./combat.glsl', combat);
+export const UNIT_OUTLINE_SCREEN_FS = withCommonLighting(unitOutlineScreen);
 export const UNIT_OUTLINE_VS: string = withCommonLighting(unitOutlineVs);
 export const UNIT_OUTLINE_FS: string = withCommonLighting(unitOutlineFs);
 export const UNIT_OUTLINE_INSTANCED_VS: string = withCommonLighting(unitOutlineInstancedVs);

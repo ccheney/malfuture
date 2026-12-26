@@ -1,3 +1,4 @@
+import { SAVE_VERSION } from '../../sim/saveVersion.js';
 /**
  * End-to-End Chitin Covenant Campaign Verifier ("A Private Sunrise" — Issue #406).
  *
@@ -1679,7 +1680,7 @@ function createCheckpointMockSim(engine: CampaignScenarioEngine): CampaignCheckp
     buildings: [],
     campaignRuntime: engine,
     serializeState: () => ({
-      v: 1,
+      v: SAVE_VERSION,
       mapgenVersion: 1,
       tick: storedTick,
       teams: [{ id: 0, defeated: false, surrendered: false, credits: storedCredits, alloy: 1750 }],

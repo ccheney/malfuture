@@ -12,15 +12,16 @@ type Paint = Mat | ((band: number, side: number) => Mat);
 export function soften(m: MeshBuilder, degrees = 38): MeshBuilder {
   const v = m._verts;
   const limit = Math.cos((degrees * Math.PI) / 180);
-  const faces = m.vertexCount / 3;
-  const area = new Float64Array(faces);
+  const faces = m.triangleCount;
+  const area = new Float64Array(m.vertexCount);
   for (let f = 0; f < faces; f++) {
-    const a = f * 3 * VERTEX_STRIDE,
-      b = a + VERTEX_STRIDE,
-      c = b + VERTEX_STRIDE;
+    const a = m._indices[f * 3] * VERTEX_STRIDE,
+      b = m._indices[f * 3 + 1] * VERTEX_STRIDE,
+      c = m._indices[f * 3 + 2] * VERTEX_STRIDE;
     const [ux, uy, uz] = [v[b] - v[a], v[b + 1] - v[a + 1], v[b + 2] - v[a + 2]];
     const [wx, wy, wz] = [v[c] - v[a], v[c + 1] - v[a + 1], v[c + 2] - v[a + 2]];
-    area[f] = Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx);
+    const weight = Math.hypot(uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx);
+    for (let k = 0; k < 3; k++) area[m._indices[f * 3 + k]] += weight;
   }
   const flat = v.slice();
   forEachWeldedCorner(flat, 4096, (corners, count) => {
@@ -30,7 +31,7 @@ export function soften(m: MeshBuilder, degrees = 38): MeshBuilder {
       for (let d = 0; d < count; d++) {
         const n = corners[d] + 3;
         if (flat[at + 3] * flat[n] + flat[at + 4] * flat[n + 1] + flat[at + 5] * flat[n + 2] < limit) continue;
-        const weight = area[Math.floor(n / VERTEX_STRIDE / 3)];
+        const weight = area[Math.floor(n / VERTEX_STRIDE)];
         sx += flat[n] * weight;
         sy += flat[n + 1] * weight;
         sz += flat[n + 2] * weight;

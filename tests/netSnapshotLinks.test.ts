@@ -78,6 +78,7 @@ function makeRig(sim: Simulation, ids: string[], bytesPerTick = Infinity, latenc
   };
   const hostRoom: NetRoomLike = {
     localPeerId: 'host',
+    isObserver: () => true,
     getPeers: () => [...guests.keys()].map((peerId) => ({ peerId, callsign: peerId })),
     getRttMs: () => 20,
     send: (id, msg) => send(id, structuredClone(msg)),
@@ -507,3 +508,27 @@ for (const state of ['running', 'paused', 'over'] as const) {
     assert.equal(must(mover.sim).gameOver, state === 'over');
   });
 }
+
+test('an unacknowledged packet cannot become an unordered delta or event baseline', () => {
+  const sim = busySim();
+  const rig = makeRig(sim, ['player']);
+  rig.host.room.unorderedSnapshots = true;
+  const guest = must(rig.guests.get('player'));
+  const send = (now: number) => rig.host.broadcastSnapshot(asSimLike(sim), { force: true, now });
+  send(1000);
+  rig.drain();
+  assert.equal(guest.applied.length, 1);
+  sim.step();
+  const first = guest.applied[0];
+  sim._netEvents.push({ k: 'crater', x: 5, z: 8, seq: ++sim._netEventSeq });
+  send(1100);
+  guest.down = new Link(Infinity, 1); // Drop every fragment of this datagram.
+  sim.step();
+  send(1200);
+  rig.drain();
+  const next = must(guest.frames.at(-1));
+  assert.equal(next.baseNetSeq, first.netSeq);
+  assert.equal(next.eventsAfter, first.snap.eventSeq);
+  assert.ok(next.events?.some((event) => event.k === 'crater'));
+  assert.equal(guest.refusals, 0);
+});

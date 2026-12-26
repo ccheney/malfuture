@@ -71,8 +71,15 @@ export function loadPage({ scripts, style, buildId }: PageFiles): void {
     for (let left = 3; left && !answered; left--) {
       pause = Math.min(pause * 2, 8000);
       await new Promise((resolve) => {
-        setTimeout(resolve, pause);
-        addEventListener('online', resolve, { once: true });
+        const once = new AbortController();
+        let timer: ReturnType<typeof setTimeout>;
+        const resume = () => {
+          clearTimeout(timer);
+          once.abort();
+          resolve(undefined);
+        };
+        timer = setTimeout(resume, pause);
+        addEventListener('online', resume, { once: true, signal: once.signal });
       });
       try {
         const current = await askVersion(10_000);
@@ -114,7 +121,9 @@ export function loadPage({ scripts, style, buildId }: PageFiles): void {
     if (answered && !--styleTries) endStyle();
   };
   const styled = new Promise<void>((resolve) => {
+    const listeners = new AbortController();
     endStyle = () => {
+      listeners.abort();
       styleArrived = true;
       pause = 250;
       bare?.remove();
@@ -127,8 +136,8 @@ export function loadPage({ scripts, style, buildId }: PageFiles): void {
       if (type === 'error') void retryStyle();
       else endStyle();
     };
-    document.addEventListener('load', hear, true);
-    document.addEventListener('error', hear, true);
+    document.addEventListener('load', hear, { capture: true, signal: listeners.signal });
+    document.addEventListener('error', hear, { capture: true, signal: listeners.signal });
   });
 
   const run = (address: string) =>
@@ -141,7 +150,7 @@ export function loadPage({ scripts, style, buildId }: PageFiles): void {
       };
       document.head.append(script);
     });
-  const parsed = new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve));
+  const parsed = new Promise((resolve) => document.addEventListener('DOMContentLoaded', resolve, { once: true }));
   let wanted = false;
   const loadGame = async () => {
     wanted = true;

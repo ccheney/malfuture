@@ -22,6 +22,7 @@ import { hullField, debitHull, HULL_LOAD, towPosition } from './sim/hulkSalvage.
 import { popupText, type PopupText } from './simTextKeys.js';
 import { TILE_SIZE, WORLD_SIZE, clamp, lerp } from '../engine/math.js';
 import {
+  FACTION_MECHANICS_CONSTANTS,
   BUILDINGS,
   FACTIONS,
   REPAIR_CONFIG,
@@ -260,7 +261,10 @@ export interface InfluenceSource {
   buildingId: number;
 }
 
-export interface StrategyTeamLike extends Omit<TeamState, 'alloyStorageCap' | 'storageCap' | 'alloy' | 'credits'> {
+export interface StrategyTeamLike extends Omit<
+  TeamState,
+  'alloyStorageCap' | 'storageCap' | 'alloy' | 'credits' | 'allianceTeam' | 'defeated' | 'lowPower'
+> {
   credits: number;
   alloy?: number;
   alloyStorageCap?: number;
@@ -269,10 +273,12 @@ export interface StrategyTeamLike extends Omit<TeamState, 'alloyStorageCap' | 's
   defeated?: boolean;
   lowPower?: boolean;
   faction: string;
-  [key: string]: unknown;
 }
 
-export interface StrategyBuildingLike extends Omit<BuildingState, 'tx' | 'tz' | 'w' | 'h' | 'buildProgress'> {
+export interface StrategyBuildingLike extends Omit<
+  BuildingState,
+  'tx' | 'tz' | 'w' | 'h' | 'buildProgress' | 'y' | 'poweredOff' | 'empTimer'
+> {
   id: number;
   type: string;
   team: number;
@@ -297,7 +303,6 @@ export interface StrategyBuildingLike extends Omit<BuildingState, 'tx' | 'tz' | 
   sabotageTimer?: number;
   wonderStage?: number;
   furnaceStacks?: number;
-  [key: string]: unknown;
 }
 
 export interface StrategyUnitLike extends Omit<
@@ -322,7 +327,6 @@ export interface StrategyUnitLike extends Omit<
   harpoonedById?: number | null;
   _deadHandled?: boolean;
   isLeviathan?: boolean;
-  [key: string]: unknown;
 }
 
 export interface StrategyWreckLike {
@@ -888,6 +892,10 @@ export class StrategySystem {
   _levSyncLen: number;
   _domeSyncTick: number;
   _domeSyncLen: number;
+  private readonly domeCandidates: StrategyUnitLike[] = [];
+  private readonly nodesByTeam = new Map<number, StrategyBuildingLike[]>();
+  private readonly activeLogisticsBuildings = new Map<number, StrategyBuildingLike>();
+  private readonly aliveDomeIds = new Set<number>();
   _rechargedUnitIds: Set<number>;
   _furnaceSyncInfVer: number;
   _netVer: number;
@@ -1107,7 +1115,7 @@ export class StrategySystem {
     let bastionFireRateMult = 1.0;
     let bastionArmorMult = 1.0;
     let wallBastionBonus = false;
-    const furnaceStacks = Math.min(2, furnacePowerNeighbors);
+    const furnaceStacks = Math.min(FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceMaxStacks, furnacePowerNeighbors);
 
     if (building.type === 'power' && hubNeighbors > 0) {
       const capped = Math.min(3, hubNeighbors);
@@ -1132,11 +1140,17 @@ export class StrategySystem {
     }
     if (furnaceStacks > 0) {
       if (POWER_ADJACENCY_TARGETS.has(building.type)) {
-        const furnaceProdMult = furnaceStacks >= 2 ? 1.35 : 1.2;
+        const furnaceProdMult =
+          furnaceStacks >= 2
+            ? FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier2ProductionMult
+            : FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier1ProductionMult;
         prodSpeedMult = Math.max(prodSpeedMult, furnaceProdMult);
       }
       if (TURRET_TYPES.has(building.type)) {
-        bastionFireRateMult *= furnaceStacks >= 2 ? 1.25 : 1.15;
+        bastionFireRateMult *=
+          furnaceStacks >= 2
+            ? FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier2RateMult
+            : FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier1RateMult;
       }
       tags.push('furnace_overpressure');
     }
@@ -1205,8 +1219,10 @@ export class StrategySystem {
     const teams = sim?.teams || [];
     const buildings = sim?.buildings || [];
 
-    const nodesByTeam = new Map<number, StrategyBuildingLike[]>();
-    const bldById = new Map<number, StrategyBuildingLike>();
+    const nodesByTeam = this.nodesByTeam;
+    for (const list of nodesByTeam.values()) list.length = 0;
+    const bldById = this.activeLogisticsBuildings;
+    bldById.clear();
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
@@ -1323,10 +1339,10 @@ export class StrategySystem {
 
   _syncShieldDomes(dt: number): void {
     const buildings = this.sim?.buildings || [];
-    const units = this.sim?.units || [];
     this._domeSyncTick = (this.sim?.tick as number | undefined) ?? -1;
     this._domeSyncLen = buildings.length;
-    const aliveDomeIds = new Set<number>();
+    const aliveDomeIds = this.aliveDomeIds;
+    aliveDomeIds.clear();
     this._rechargedUnitIds.clear();
     const shieldRadSq = AEGIS_SHIELD_RADIUS * AEGIS_SHIELD_RADIUS;
 
@@ -1384,6 +1400,17 @@ export class StrategySystem {
       // Aurelia Celestial Aegis Projector also recharges nearby friendly units' personal shieldHp (+12/s)
       if (dt > 0 && online && facId === 'aurelia') {
         const unitRegen = AEGIS_UNIT_SHIELD_RECHARGE_RATE * relicShieldMult * dt;
+        const sim = this.sim as StrategySimLike & {
+          _querySpatialUnits?: (
+            x: number,
+            z: number,
+            r: number,
+            air: boolean,
+            out: StrategyUnitLike[]
+          ) => StrategyUnitLike[];
+        };
+        const units =
+          sim._querySpatialUnits?.(b.x, b.z, AEGIS_SHIELD_RADIUS, true, this.domeCandidates) ?? sim.units ?? [];
         for (let ui = 0; ui < units.length; ui++) {
           const u = units[ui];
           if (!u || u.hp <= 0 || u.garrisonedIn) continue;
@@ -1404,7 +1431,6 @@ export class StrategySystem {
 
       b.shieldHp = dome.shieldHp;
       b.maxShieldHp = dome.maxShieldHp;
-      b.shieldMaxHp = dome.maxShieldHp;
     }
 
     for (const id of this.shieldDomes.keys()) {
@@ -2028,7 +2054,15 @@ export class StrategySystem {
       }
 
       let towed: StrategyUnitLike | null = null;
-      let targetObj: { id: number; x?: number; z?: number; y?: number; [key: string]: unknown } | null = null;
+      let targetObj: {
+        id: number;
+        x?: number;
+        z?: number;
+        y?: number;
+        hp?: number;
+        empTimer?: number;
+        _deadHandled?: boolean;
+      } | null = null;
       if (tow.targetKind === 'unit') {
         const tCand = uMap ? uMap.get(tow.targetId) : units.find((u) => u && u.id === tow.targetId);
         towed = tCand && tCand.hp > 0 ? tCand : null;
@@ -2128,7 +2162,7 @@ export class StrategySystem {
           if (idx >= 0) {
             sim.wreckage.splice(idx, 1);
             if (sim.wreckageVersion !== undefined) sim.wreckageVersion++;
-            sim._recordNetEvent?.({ k: 'removeWreck', id: targetObj.id });
+            sim._recordNetEvent?.({ k: 'removeWreck', id: targetObj.id, x: targetObj.x, z: targetObj.z });
           }
         }
 
@@ -3058,7 +3092,6 @@ export class StrategySystem {
       if (sd) {
         b.shieldHp = sd.shieldHp;
         b.maxShieldHp = sd.maxShieldHp;
-        b.shieldMaxHp = sd.maxShieldHp;
       }
       const ld = this.lockdowns[b.id];
       if (ld && ld.timer > 0) {
@@ -3205,7 +3238,6 @@ export class StrategySystem {
         if (b) {
           b.shieldHp = row[2];
           b.maxShieldHp = row[3];
-          b.shieldMaxHp = row[3];
         }
       }
     }

@@ -373,18 +373,27 @@ let externalLinkHandlerInstalled = false;
  */
 export function installTauriExternalLinkHandler(
   doc: Document | null = typeof document !== 'undefined' ? document : null
-): void {
-  if (externalLinkHandlerInstalled || !doc || !isTauriRuntime()) return;
+): () => void {
+  if (externalLinkHandlerInstalled || !doc || !isTauriRuntime()) return () => {};
+  const abort = new AbortController();
   externalLinkHandlerInstalled = true;
-  doc.addEventListener('click', (ev) => {
-    const target = ev.target as Element | null;
-    const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null;
-    if (!anchor) return;
-    const rawHref = anchor.getAttribute('href') || '';
-    if (!/^https?:\/\//i.test(rawHref)) return;
-    const opensExternally = anchor.target === '_blank' || !isLocalDesktopOrigin(rawHref);
-    if (!opensExternally) return;
-    ev.preventDefault();
-    void openExternalUrlInTauri(rawHref).catch(() => {});
-  });
+  doc.addEventListener(
+    'click',
+    (ev) => {
+      const target = ev.target as Element | null;
+      const anchor = target?.closest?.('a[href]') as HTMLAnchorElement | null;
+      if (!anchor) return;
+      const rawHref = anchor.getAttribute('href') || '';
+      if (!/^https?:\/\//i.test(rawHref)) return;
+      const opensExternally = anchor.target === '_blank' || !isLocalDesktopOrigin(rawHref);
+      if (!opensExternally) return;
+      ev.preventDefault();
+      void openExternalUrlInTauri(rawHref).catch(() => {});
+    },
+    { signal: abort.signal }
+  );
+  return () => {
+    abort.abort();
+    externalLinkHandlerInstalled = false;
+  };
 }

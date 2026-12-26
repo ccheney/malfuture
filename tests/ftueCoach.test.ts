@@ -1,3 +1,4 @@
+import { uiSources } from './uiSource.js';
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {
@@ -487,10 +488,10 @@ test('Guided Skirmish launches the lobby setup unchanged with the coach forced o
   assert.equal('forceFtue' in deployOpts, false);
 
   // The guided close branch never writes a curated setup back over the lobby
-  const src = readRepoFile('src', 'ui', 'dialogs.ts');
+  const src = uiSources('dialogs');
   const branch = src.slice(
     src.indexOf("rv === 'guided'"),
-    src.indexOf('this.onPauseChange(this._wasPausedBeforeModal)')
+    src.indexOf('this.onPauseChange(this._wasPausedBeforeModal)', src.indexOf("rv === 'guided'"))
   );
   assert.match(branch, /withFirstMatchCoach\(this\.getSkirmishOptions\(\)\)/);
   assert.doesNotMatch(branch, /setSkirmishOptions/);
@@ -636,7 +637,7 @@ test('Coach status lines are terse verb + name, never panel or key instructions 
   }
   const coachSrc = readRepoFile('src', 'ui', 'ftueCoach.ts');
   assert.doesNotMatch(coachSrc, /on the right sidebar|Finish the enemy/);
-  const hudSrc = readRepoFile('src', 'ui', 'hud.ts');
+  const hudSrc = uiSources('hud');
   const cue = hudSrc.slice(hudSrc.indexOf('_drawFtueObjectiveCue('), hudSrc.indexOf('_drawMapObjectOverlay('));
   assert.doesNotMatch(cue, /fillText|ATK-MOVE/, 'the world cue draws no text board');
 });
@@ -648,9 +649,9 @@ test('Endgame solo rematch buttons hide after online, replay and observer matche
   assert.equal(canOfferSoloRematch({ replayPlayback: true }), false);
   assert.equal(canOfferSoloRematch({ observer: true }), false);
 
-  const main = readRepoFile('src', 'main.ts');
+  const main = readRepoFile('src', 'app', 'frameLoop.ts');
   assert.match(main, /canRematch: canOfferSoloRematch\(\{/);
-  const dialogsSrc = readRepoFile('src', 'ui', 'dialogs.ts');
+  const dialogsSrc = uiSources('dialogs');
   assert.match(dialogsSrc, /btnEndgameNewSeed\.hidden = !canRematch/);
   assert.match(dialogsSrc, /btnEndgamePlayAgain\.hidden = !canRematch/);
   assert.match(dialogsSrc, /rv === 'replay' && this\._endgameCanRematch/);

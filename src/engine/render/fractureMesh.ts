@@ -155,10 +155,21 @@ export function meshSections(ctx: RendererContext, part: ModelPartLike): MeshSec
       gl.bindVertexArray(vao);
       bindMeshVertices(gl, part.vbo);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
-      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(b.triangles), gl.STATIC_DRAW);
+      const short = b.triangles.every((i) => i < 65535);
+      gl.bufferData(
+        gl.ELEMENT_ARRAY_BUFFER,
+        short ? new Uint16Array(b.triangles) : new Uint32Array(b.triangles),
+        gl.STATIC_DRAW
+      );
       gl.bindVertexArray(null);
       gl.bindBuffer(gl.ARRAY_BUFFER, null);
-      mesh = { vao, vbo: part.vbo, ebo, indexCount: b.triangles.length, indexType: gl.UNSIGNED_INT };
+      mesh = {
+        vao,
+        vbo: part.vbo,
+        ebo,
+        indexCount: b.triangles.length,
+        indexType: short ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT,
+      };
     }
     const anchored =
       part.role === 'body' &&

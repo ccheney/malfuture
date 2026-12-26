@@ -108,12 +108,11 @@ function buildSunkenHarborFixture(opts: FixtureOptions = {}) {
   const friendlySkimmer = must(sim.spawnUnit(0, 'skimmer', VISIBLE_TILE_POS.x + 4, VISIBLE_TILE_POS.z));
   const rivalPos = opts.rivalPos ?? RUMOR_POS;
   const rivalUnit = must(sim.spawnUnit(1, 'skimmer', rivalPos.x, rivalPos.z));
-  if (opts.rivalStealthed) rivalUnit.cloaked = true;
+  if (opts.rivalStealthed) rivalUnit.stealthed = true;
 
   let stealthedScout: ReturnType<Simulation['spawnUnit']> = null;
   if (opts.includeStealthedUnit !== false) {
     stealthedScout = must(sim.spawnUnit(1, 'scout', VISIBLE_TILE_POS.x + 2, VISIBLE_TILE_POS.z + 2));
-    stealthedScout.cloaked = true;
     stealthedScout.stealthed = true;
   }
 
@@ -740,7 +739,7 @@ describe('Campaign Knowledge Gate (#332)', () => {
     // Even if the rival is actually sitting at D4 while CLOAKED, stealth still prevents confirming it!
     rivalUnit.x = RUMOR_POS.x;
     rivalUnit.z = RUMOR_POS.z;
-    rivalUnit.cloaked = true;
+    rivalUnit.stealthed = true;
     const stealthedWorld: CampaignKnowledgeWorld = {
       ...world,
       contacts: world.contacts.map((c) =>

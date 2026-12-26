@@ -58,7 +58,7 @@ test('#217 Aurelia buildingHpMult & buildingShieldMult and Rustborn unitCostMult
   assert.ok(auDome);
   sim.strategy.update(0.1);
   assert.equal(auDome.maxShieldHp, Math.round(3200 * 1.15));
-  assert.equal(auDome.shieldMaxHp, Math.round(3200 * 1.15));
+  assert.equal(auDome.maxShieldHp, Math.round(3200 * 1.15));
 
   // Team 2 = Rustborn (unitCostMult: 0.88, costMult: 1.0, wreckRecoveryMult: 1.25)
   assert.equal(sim.getEffectiveCost(2, 1000, 'unit'), 880);

@@ -1,3 +1,4 @@
+import { SAVE_VERSION } from '../../sim/saveVersion.js';
 /**
  * End-to-End Deterministic Beginner Journey Rehearsal for Ironbloom First Shift (Issue #401).
  *
@@ -849,7 +850,7 @@ function createPureCheckpointSimHarness(
     campaignRuntime: engine,
     serializeState() {
       return {
-        v: 1,
+        v: SAVE_VERSION,
         mapgenVersion: 1,
         tick: sim.tick,
         time: sim.time,

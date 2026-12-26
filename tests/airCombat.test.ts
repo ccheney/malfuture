@@ -46,9 +46,9 @@ test('A powered battery ignores ground troops, hovercraft and structures, then i
   assert.equal(sim.projectiles.length, 0);
   const air = sim.spawnUnit(1, 'dropship', sam.x + 13, sam.z)!;
   sim._rebuildUnitSpatialGrid();
-  air.cloaked = true;
+  air.stealthed = true;
   assert.equal(sim._findBestTarget(sam.x, sam.z, 0, 19, sam.weapon), null);
-  air.cloaked = false;
+  air.stealthed = false;
   for (let i = 0; i < 25 && !sim.projectiles.length; i++) sim._updateBuildings(SIM_DT);
   assert.equal(sim.projectiles[0]?.targetId, air.id);
   sim._updateProjectiles(1);

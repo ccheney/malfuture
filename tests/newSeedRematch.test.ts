@@ -1,6 +1,5 @@
+import { appSource } from './appSource.js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { test } from 'vite-plus/test';
 import { resolveSkirmishSeed } from '../src/game/map/constants.js';
@@ -135,7 +134,7 @@ test('new seed: a map nobody plays is not kept, and pushes out none that is', ()
   assert.notEqual(rematch.take(SETUP).seed, request[1]);
   assert.ok(ids.every((id) => keptMap(id)));
 
-  const main = readFileSync(resolve(import.meta.dirname, '../src/main.ts'), 'utf8');
+  const main = appSource;
   assert.match(main, /resetPerMatchRuntimeState = \(\) => \{\n\s*newSeedRematch\.drop\(\);/);
   assert.match(main, /if \(choice !== 'new-seed'\) newSeedRematch\.drop\(\);/);
   assert.match(main, /hidden === false && !currentFront\(\)\) \{\n\s*newSeedRematch\.prepare\(/);

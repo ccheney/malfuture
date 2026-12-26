@@ -1,3 +1,5 @@
+import { hudInfoCard, presenting, presentInfoCard } from './hud/infoCard.js';
+import { firstBinding, listenerOptions, ownCleanup, disposeDom } from './lifetime.js';
 /**
  * HUD 2.0 & Tactical UI Controller.
  * Manages:
@@ -1201,14 +1203,10 @@ export class HudV2 extends CachedDomController {
   readonly alertModel = new AlertStackModel();
   private _toastCards = new Map<number, ToastCardRefs>();
   marketBarEl: HTMLElement | null;
-  vtxRateEl: HTMLElement | null;
   /** Last VTX income estimate per minute, read by the ribbon. */
   lastVtxPerMin = 0;
-  alloyRateEl: HTMLElement | null;
   marketPriceEl: HTMLElement | null;
   marketTrendEl: HTMLElement | null;
-  vtxBalEl: HTMLElement | null;
-  alloyBalEl: HTMLElement | null;
   buySubEl: HTMLElement | null;
   sellSubEl: HTMLElement | null;
   btnBuyAlloy: HTMLButtonElement | null;
@@ -1279,12 +1277,8 @@ export class HudV2 extends CachedDomController {
 
     // DOM elements
     this.marketBarEl = null;
-    this.vtxRateEl = null;
-    this.alloyRateEl = null;
     this.marketPriceEl = null;
     this.marketTrendEl = null;
-    this.vtxBalEl = null;
-    this.alloyBalEl = null;
     this.buySubEl = null;
     this.sellSubEl = null;
     this.btnBuyAlloy = null;
@@ -1440,18 +1434,6 @@ export class HudV2 extends CachedDomController {
             <span id="hudv2-mkt-trend" class="nm hudv2-market-trend flat">—</span>
             <span class="lb hudv2-mkt-per">${t('uiHud.market.per100Alloy', undefined, 'PER 100 ALLOY')}</span>
           </div>
-          <div class="hudv2-rates-row">
-            <div id="hudv2-vtx-rate-card" class="hudv2-rate-pill vtx" title="${t('uiHud.market.vtxRateTip', undefined, 'Estimated Vitrix income per minute')}">
-              <span class="lb hudv2-rate-tag">${t('uiHud.resource.vtx', undefined, 'VTX')}</span>
-              <span id="hudv2-vtx-rate" class="nm hudv2-rate-delta">+0/m</span>
-              <span id="hudv2-mkt-vtx-bal" class="nm hudv2-rate-bal">0</span>
-            </div>
-            <div id="hudv2-alloy-rate-card" class="hudv2-rate-pill alloy" title="${t('uiHud.market.alloyRateTip', undefined, 'Net Salvage Alloy income per minute')}">
-              <span class="lb hudv2-rate-tag">${t('uiHud.resource.aly', undefined, 'ALY')}</span>
-              <span id="hudv2-alloy-rate" class="nm hudv2-rate-delta">+0/m</span>
-              <span id="hudv2-mkt-alloy-bal" class="nm hudv2-rate-bal">0</span>
-            </div>
-          </div>
           <div class="hudv2-market-actions">
             <button type="button" id="hudv2-buy-alloy" class="bt hudv2-mkt-btn buy" title="${t('uiHud.market.buy100TipDefault', undefined, 'Buy 100 Alloy with VTX')}">
               <span>${t('uiHud.market.buy100', undefined, 'BUY 100')}</span>
@@ -1466,57 +1448,61 @@ export class HudV2 extends CachedDomController {
         this.marketBarEl = el;
       }
 
-      this.vtxRateEl = this.marketBarEl.querySelector('#hudv2-vtx-rate');
-      this.alloyRateEl = this.marketBarEl.querySelector('#hudv2-alloy-rate');
       this.marketPriceEl = this.marketBarEl.querySelector('#hudv2-mkt-val');
       this.marketTrendEl = this.marketBarEl.querySelector('#hudv2-mkt-trend');
-      this.vtxBalEl = this.marketBarEl.querySelector('#hudv2-mkt-vtx-bal');
-      this.alloyBalEl = this.marketBarEl.querySelector('#hudv2-mkt-alloy-bal');
       this.buySubEl = this.marketBarEl.querySelector('#hudv2-buy-sub');
       this.sellSubEl = this.marketBarEl.querySelector('#hudv2-sell-sub');
       this.btnBuyAlloy = this.marketBarEl.querySelector('#hudv2-buy-alloy');
       this.btnSellAlloy = this.marketBarEl.querySelector('#hudv2-sell-alloy');
 
-      if (this.btnBuyAlloy && !this.btnBuyAlloy.dataset.bound) {
-        this.btnBuyAlloy.dataset.bound = '1';
-        this.btnBuyAlloy.addEventListener('click', () => {
-          this.cb.onUiClick?.();
-          this._buyHundredAlloy();
-        });
+      if (this.btnBuyAlloy && firstBinding(this, this.btnBuyAlloy, 'bound')) {
+        this.btnBuyAlloy.addEventListener(
+          'click',
+          () => {
+            this.cb.onUiClick?.();
+            this._buyHundredAlloy();
+          },
+          listenerOptions(this)
+        );
       }
-      if (this.btnSellAlloy && !this.btnSellAlloy.dataset.bound) {
-        this.btnSellAlloy.dataset.bound = '1';
-        this.btnSellAlloy.addEventListener('click', () => {
-          this.cb.onUiClick?.();
-          this.cb.onTradeMarket?.('sell_alloy', 100);
-        });
+      if (this.btnSellAlloy && firstBinding(this, this.btnSellAlloy, 'bound')) {
+        this.btnSellAlloy.addEventListener(
+          'click',
+          () => {
+            this.cb.onUiClick?.();
+            this.cb.onTradeMarket?.('sell_alloy', 100);
+          },
+          listenerOptions(this)
+        );
       }
 
       const marketBar = this.marketBarEl;
-      if (anchorBtn && !anchorBtn.dataset.mktBound) {
-        anchorBtn.dataset.mktBound = '1';
+      if (anchorBtn && firstBinding(this, anchorBtn, 'mktBound')) {
         anchorBtn.setAttribute('popovertarget', 'hudv2-market-bar');
-        wirePopoverAria(anchorBtn, marketBar, { kind: 'dialog' });
-        anchorBtn.addEventListener('click', (e: MouseEvent) => {
-          if (anchorBtn.hasAttribute('popovertarget') && supportsNativePopover(marketBar)) {
-            return;
-          }
-          e.stopPropagation();
-          this._marketOpen = !this._marketOpen;
-          if (this._marketOpen) {
-            openPopover(marketBar, anchorBtn);
-            if (!supportsAnchorPositioning()) {
-              positionAnchoredFallback(anchorBtn, marketBar, { placement: 'bottom-start', gap: 6 });
+        ownCleanup(this, wirePopoverAria(anchorBtn, marketBar, { kind: 'dialog' }));
+        anchorBtn.addEventListener(
+          'click',
+          (e: MouseEvent) => {
+            if (anchorBtn.hasAttribute('popovertarget') && supportsNativePopover(marketBar)) {
+              return;
             }
-          } else {
-            closePopover(marketBar);
-          }
-          anchorBtn.setAttribute('aria-expanded', String(this._marketOpen));
-        });
+            e.stopPropagation();
+            this._marketOpen = !this._marketOpen;
+            if (this._marketOpen) {
+              openPopover(marketBar, anchorBtn);
+              if (!supportsAnchorPositioning()) {
+                positionAnchoredFallback(anchorBtn, marketBar, { placement: 'bottom-start', gap: 6 });
+              }
+            } else {
+              closePopover(marketBar);
+            }
+            anchorBtn.setAttribute('aria-expanded', String(this._marketOpen));
+          },
+          listenerOptions(this)
+        );
       }
 
-      if (!marketBar.dataset.popoverBound) {
-        marketBar.dataset.popoverBound = '1';
+      if (firstBinding(this, marketBar, 'popoverBound')) {
         marketBar.addEventListener(
           'beforetoggle',
           (e: Event) => {
@@ -1525,7 +1511,7 @@ export class HudV2 extends CachedDomController {
               positionAnchoredFallback(anchorBtn, marketBar, { placement: 'bottom-start', gap: 6 });
             }
           },
-          { capture: true }
+          listenerOptions(this, { capture: true })
         );
         marketBar.addEventListener(
           'toggle',
@@ -1533,7 +1519,7 @@ export class HudV2 extends CachedDomController {
             const te = e as ToggleEvent;
             this._marketOpen = te.newState ? te.newState === 'open' : isPopoverOpen(marketBar);
           },
-          { capture: true }
+          listenerOptions(this, { capture: true })
         );
       }
     }
@@ -1568,12 +1554,15 @@ export class HudV2 extends CachedDomController {
 
       this.lensButtons = Array.from(this.lensStripEl.querySelectorAll<HTMLButtonElement>('.hudv2-lens-btn'));
       for (const btn of this.lensButtons) {
-        if (btn.dataset.bound) continue;
-        btn.dataset.bound = '1';
-        btn.addEventListener('click', () => {
-          this.cb.onUiClick?.();
-          this.setLens(btn.dataset.lens || 'standard');
-        });
+        if (!firstBinding(this, btn, 'bound')) continue;
+        btn.addEventListener(
+          'click',
+          () => {
+            this.cb.onUiClick?.();
+            this.setLens(btn.dataset.lens || 'standard');
+          },
+          listenerOptions(this)
+        );
       }
     }
 
@@ -1590,25 +1579,9 @@ export class HudV2 extends CachedDomController {
 
   _ensureInfoCard(host: HTMLElement | null): void {
     if (typeof document === 'undefined') return;
-    installSafariHintGuard(document);
+    ownCleanup(this, installSafariHintGuard(document));
     installAnchoredContainerQueries(document);
-    if (!this.infoCardEl) {
-      const existing = document.getElementById('hudv2-info-card');
-      if (existing) {
-        this.infoCardEl = existing;
-      } else {
-        const card = document.createElement('aside');
-        card.id = 'hudv2-info-card';
-        card.className = 'comic-panel build-info-card hudv2-info-card';
-        card.setAttribute('popover', 'hint');
-        card.setAttribute('role', 'tooltip');
-        card.setAttribute('aria-hidden', 'true');
-        this.infoCardEl = card;
-      }
-    }
-    if (host && this.infoCardEl.parentElement !== host) {
-      host.appendChild(this.infoCardEl);
-    }
+    this.infoCardEl ??= hudInfoCard(host);
   }
 
   _renderDirectiveTooltip(edictId: string): void {
@@ -1700,7 +1673,7 @@ export class HudV2 extends CachedDomController {
     }
 
     const dirTipKey = `${meta.id}:${fac}:${badgeText}:${footerText}:${progressHtml}`;
-    if (this._domCache.lastDirTipKey === dirTipKey) return;
+    if (!presentInfoCard(card, 'directive') && this._domCache.lastDirTipKey === dirTipKey) return;
     this._domCache.lastDirTipKey = dirTipKey;
     card.innerHTML = `
       <div class="info-card-head">
@@ -1730,7 +1703,7 @@ export class HudV2 extends CachedDomController {
     const card = this.infoCardEl;
     if (!card) return;
     const docTipKey = `${title}:${badge}:${desc}:${note}`;
-    if (this._domCache.lastDocTipKey === docTipKey) return;
+    if (!presentInfoCard(card, 'doctrine') && this._domCache.lastDocTipKey === docTipKey) return;
     this._domCache.lastDocTipKey = docTipKey;
     card.innerHTML = `
       <div class="info-card-head">
@@ -1828,14 +1801,17 @@ export class HudV2 extends CachedDomController {
           timerEl: btn.querySelector('.hudv2-directive-timer'),
           fillEl: btn.querySelector('.hudv2-directive-fill'),
         });
-        if (!btn.dataset.bound) {
-          btn.dataset.bound = '1';
+        if (firstBinding(this, btn, 'bound')) {
           btn.removeAttribute('title');
-          btn.addEventListener('click', () => {
-            if (btn.getAttribute('aria-disabled') === 'true') return;
-            this.cb.onUiClick?.();
-            this.cb.onActivateDirective?.(id);
-          });
+          btn.addEventListener(
+            'click',
+            () => {
+              if (btn.getAttribute('aria-disabled') === 'true') return;
+              this.cb.onUiClick?.();
+              this.cb.onActivateDirective?.(id);
+            },
+            listenerOptions(this)
+          );
         }
         if (this.infoCardEl) {
           const cleanup = attachFallbackTooltip(
@@ -1888,12 +1864,15 @@ export class HudV2 extends CachedDomController {
       );
 
       for (const item of this.squadButtons) {
-        if (item.btn.dataset.bound) continue;
-        item.btn.dataset.bound = '1';
-        item.btn.addEventListener('click', () => {
-          this.cb.onUiClick?.();
-          this.cb.onSelectGroup?.(item.num);
-        });
+        if (!firstBinding(this, item.btn, 'bound')) continue;
+        item.btn.addEventListener(
+          'click',
+          () => {
+            this.cb.onUiClick?.();
+            this.cb.onSelectGroup?.(item.num);
+          },
+          listenerOptions(this)
+        );
       }
     }
 
@@ -1953,14 +1932,17 @@ export class HudV2 extends CachedDomController {
       this.diploSelfNameEl = this.diplomacyEl.querySelector('#hudv2-diplo-self-name');
       this.diploListEl = this.diplomacyEl.querySelector('#hudv2-diplo-list');
 
-      if (this.diploToggleBtn && !this.diploToggleBtn.dataset.bound) {
-        this.diploToggleBtn.dataset.bound = '1';
-        this.diploToggleBtn.addEventListener('click', () => {
-          this.cb.onUiClick?.();
-          this._diplomacyOpen = !this._diplomacyOpen;
-          this._setAttr('diploExp', this.diploToggleBtn, 'aria-expanded', this._diplomacyOpen);
-          this._setHidden('diploBodyHidden', this.diploBodyEl, !this._diplomacyOpen);
-        });
+      if (this.diploToggleBtn && firstBinding(this, this.diploToggleBtn, 'bound')) {
+        this.diploToggleBtn.addEventListener(
+          'click',
+          () => {
+            this.cb.onUiClick?.();
+            this._diplomacyOpen = !this._diplomacyOpen;
+            this._setAttr('diploExp', this.diploToggleBtn, 'aria-expanded', this._diplomacyOpen);
+            this._setHidden('diploBodyHidden', this.diploBodyEl, !this._diplomacyOpen);
+          },
+          listenerOptions(this)
+        );
       }
     }
 
@@ -2065,15 +2047,19 @@ export class HudV2 extends CachedDomController {
       refs = { card, titleEl, countEl, keyEl, drainEl, timer: null, leaving: false };
       this._toastCards.set(chip.id, refs);
       const id = chip.id;
-      card.addEventListener('click', () => {
-        // A placed chip jumps to its own place and stays while its alert lasts; others dismiss.
-        const c = this.alertModel.chips.find((x) => x.id === id);
-        if (c && c.x != null && c.z != null && this.cb.onJumpToAlertAt) {
-          this.cb.onJumpToAlertAt(c.x, c.z);
-          return;
-        }
-        this._dismissToast(id);
-      });
+      card.addEventListener(
+        'click',
+        () => {
+          // A placed chip jumps to its own place and stays while its alert lasts; others dismiss.
+          const c = this.alertModel.chips.find((x) => x.id === id);
+          if (c && c.x != null && c.z != null && this.cb.onJumpToAlertAt) {
+            this.cb.onJumpToAlertAt(c.x, c.z);
+            return;
+          }
+          this._dismissToast(id);
+        },
+        listenerOptions(this)
+      );
       this.toastStackEl.appendChild(card);
     } else {
       this._restartToastDrain(refs);
@@ -2263,7 +2249,11 @@ export class HudV2 extends CachedDomController {
     this._updateDirectivesAndDoctrines(sim, playerTeam, team, strat, summary);
     this._updateSquadTabs(sim, playerTeam, uiState);
     this._updateDiplomacyDrawer(sim, playerTeam, team, strat, summary, uiState);
-    if (this.infoCardEl && isPopoverOpen(this.infoCardEl)) {
+    if (
+      this.infoCardEl &&
+      (presenting(this.infoCardEl, 'directive') || presenting(this.infoCardEl, 'doctrine')) &&
+      isPopoverOpen(this.infoCardEl)
+    ) {
       refreshActiveTooltip(this.infoCardEl);
     }
   }
@@ -2359,25 +2349,10 @@ export class HudV2 extends CachedDomController {
       this._setHidden('marketBarHide', this.marketBarEl, false);
     }
 
-    const vtxPerMin = this._estimateVtxPerMin(sim, team, summary);
-    const alloyNetPerSec =
-      summary?.alloyPerMin != null
-        ? Number(summary.alloyPerMin) / 60
-        : Number(team.alloyIncome ?? 0) - Number(team.alloyDrain ?? 0);
-    const alloyPerMin = alloyNetPerSec * 60;
-
-    this._setText('vtxRate', this.vtxRateEl, formatRatePerMin(vtxPerMin));
-    this._setText('alloyRate', this.alloyRateEl, formatRatePerMin(alloyPerMin));
-    // The ribbon's #ribbon-vtx-rate has one writer, HUDController, which reads this figure (#131).
-    this.lastVtxPerMin = vtxPerMin;
-    const alloyCard = this.marketBarEl.querySelector<HTMLElement>('#hudv2-alloy-rate-card');
-    this._setClass('alloyRateCls', alloyCard, `hudv2-rate-pill alloy${alloyPerMin < -0.5 ? ' is-negative' : ''}`);
-
+    // Resource totals and rates are owned by the ribbon. This panel only quotes the exchange.
+    this.lastVtxPerMin = this._estimateVtxPerMin(sim, team, summary);
     const credits = Math.floor(Number(team.credits ?? 0));
     const alloy = Math.floor(Number(team.alloy ?? 0));
-    const alloyCap = Math.max(1, Math.floor(Number(team.alloyStorageCap ?? 600)));
-    this._setText('mktVtxBal', this.vtxBalEl, formatInteger(credits));
-    this._setText('mktAlloyBal', this.alloyBalEl, `${alloy}/${alloyCap}`);
 
     const rawPrice = Number(strat?.marketPrice ?? summary?.marketPrice ?? 320);
     const cost100 = rawPrice > 0 && rawPrice < 40 ? Math.round(rawPrice * 100) : Math.max(50, Math.round(rawPrice));
@@ -2659,10 +2634,14 @@ export class HudV2 extends CachedDomController {
             doc.name || canonicalDoc?.name || doc.short || doc.id.toUpperCase()
           );
           btn.title = docTip;
-          btn.addEventListener('click', () => {
-            this.cb.onUiClick?.();
-            this.cb.onChooseDoctrine?.(doc.id);
-          });
+          btn.addEventListener(
+            'click',
+            () => {
+              this.cb.onUiClick?.();
+              this.cb.onChooseDoctrine?.(doc.id);
+            },
+            listenerOptions(this)
+          );
           if (this.infoCardEl) {
             const cleanup = attachFallbackTooltip(
               btn,
@@ -2769,6 +2748,7 @@ export class HudV2 extends CachedDomController {
     const others = teams.filter((t, idx) => t && t.isHuman && (t.id ?? idx) !== playerTeam);
     const hideDrawer = isObserver || !team?.isHuman || !isDiplomacyAvailable(sim) || others.length === 0;
     this._setHidden('diploDrawerHide', this.diplomacyEl, hideDrawer);
+    this.diplomacyEl?.parentElement?.classList?.toggle('diplomacy-visible', !hideDrawer);
     if (hideDrawer) return;
 
     const totalPlayers = others.length + 1;
@@ -2843,16 +2823,24 @@ export class HudV2 extends CachedDomController {
 
         const stanceBtns = Array.from(row.querySelectorAll<HTMLButtonElement>('.hudv2-stance-btn'));
         for (const sb of stanceBtns) {
-          sb.addEventListener('click', () => {
-            this.cb.onUiClick?.();
-            this.cb.onSetDiplomacy?.(targetId, sb.dataset.stance || 'war');
-          });
+          sb.addEventListener(
+            'click',
+            () => {
+              this.cb.onUiClick?.();
+              this.cb.onSetDiplomacy?.(targetId, sb.dataset.stance || 'war');
+            },
+            listenerOptions(this)
+          );
         }
         const bountyBtn = row.querySelector<HTMLButtonElement>('.hudv2-bounty-btn');
-        bountyBtn?.addEventListener('click', () => {
-          this.cb.onUiClick?.();
-          this.cb.onPostBounty?.(targetId, 300);
-        });
+        bountyBtn?.addEventListener(
+          'click',
+          () => {
+            this.cb.onUiClick?.();
+            this.cb.onPostBounty?.(targetId, 300);
+          },
+          listenerOptions(this)
+        );
 
         this._diploRowMap.set(targetId, {
           row,
@@ -3242,6 +3230,7 @@ export class HudV2 extends CachedDomController {
   }
 
   dispose(): void {
+    disposeDom(this);
     for (const timer of this._toastTimers) {
       clearTimeout(timer);
     }

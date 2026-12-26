@@ -21,7 +21,7 @@ out vec3 vViewNormal;
 out vec2 vUv;
 out vec3 vColor;
 out vec3 vFlags;
-out vec3 vCorners;
+out vec4 vCorners;
 
 void main() {
   vec4 worldPos = uModel * vec4(aPos, 1.0);
@@ -37,7 +37,7 @@ void main() {
   vUv = aUv;
   vColor = aColor;
   vFlags = aFlags;
-  vCorners = aCorners.xyz;
+  vCorners = aCorners.xyz == vec3(0.0) && aCorners.w == 1.0 ? vec4(0.0) : aCorners;
 
   gl_Position = uViewProj * worldPos;
 }

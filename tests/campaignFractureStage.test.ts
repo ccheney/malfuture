@@ -1,3 +1,4 @@
+import { SAVE_VERSION } from '../src/game/sim/saveVersion.js';
 import assert from 'node:assert/strict';
 import { describe, test } from 'vite-plus/test';
 import { CAMPAIGN_AUDIO_CUE_MAP } from '../src/engine/campaign/audioCueSheet.js';
@@ -99,7 +100,7 @@ function createMinimalCheckpointSim(commandId: CampaignCommandId): CampaignCheck
     buildings: [],
     campaignRuntime: engine,
     serializeState: () => ({
-      v: 1,
+      v: SAVE_VERSION,
       mapgenVersion: 1,
       tick: 42,
       teams: [{ id: 0, defeated: false, surrendered: false }],

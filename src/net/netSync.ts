@@ -10,6 +10,10 @@
  *   - Disconnect resilience (Guest mid-match disconnect -> Normal AI takeover; Host disconnect -> clean notice)
  */
 
+import { projectSnapshot, snapshotAudience } from '../game/sim/netVisibility.js';
+import type { Simulation } from '../game/simulation.js';
+import { SNAPSHOT_WINDOW } from './snapshotFrames.js';
+import { CommandBudget, GuestSeat, issueSeatToken, type SeatStorage } from './seat.js';
 import { LEGENDS, type LegendRoster, type LegendSeats } from '../game/legendRoster.js';
 import { decodeBase64, encodeBase64 } from '../game/storageManager.js';
 import {
@@ -101,7 +105,7 @@ export type { NetCommand, NetCommandName, NetSnapshot, SimulationLike };
 
 export const SNAPSHOT_INTERVAL_MS = 80; // ~12.5 Hz
 /** Full snapshots a guest keeps. Deltas build on the last one sent, so older ones are only slack. */
-export const SNAPSHOT_HISTORY_SIZE = 4;
+export const SNAPSHOT_HISTORY_SIZE = SNAPSHOT_WINDOW;
 /** Minimum spacing between unrequested repeat keyframes sent to the same unacked/lagging guest. */
 export const KEYFRAME_THROTTLE_MS = 400;
 /** Minimum spacing between keyframes a guest can request, so a hostile one cannot make the host pack them nonstop. */
@@ -410,6 +414,7 @@ export interface LobbySlot {
 }
 
 export interface LobbyState {
+  allowAgents?: boolean;
   mapgenVersion: number;
   roomCode: string;
   mapId: string;
@@ -443,6 +448,7 @@ export interface LobbySlotInput {
 }
 
 export interface SharedMatchConfigFields {
+  allowAgents?: boolean;
   mapId?: string;
   procedural?: Partial<LobbyProceduralConfig> & Record<string, unknown>;
   mutators?: Partial<LobbyMutators> & Record<string, unknown>;
@@ -575,6 +581,7 @@ export interface MatchConfigInput extends SharedMatchConfigFields {
 }
 
 export interface ResolvedMatchConfig {
+  allowAgents?: boolean;
   legendSeats?: LegendSeats;
   mapgenVersion?: number;
   mapId: string;
@@ -623,6 +630,10 @@ export interface NetIntroStartPayload {
 }
 
 export interface NetRoomLike {
+  /** Trusted room adapter permission for a read-only seat. P2P has no such guest role. */
+  isObserver?: (peerId: string) => boolean;
+  unorderedSnapshots?: boolean;
+  seatProof?(slot: number): string | undefined;
   localPeerId?: string;
   roomCode?: string;
   peers?: Map<string, NetRoomPeer>;
@@ -663,6 +674,7 @@ export interface NetRoomLike {
 }
 
 export interface NetSessionOptions {
+  seatStorage?: SeatStorage;
   localLegends?: () => LegendRoster;
   mapgenVersion?: number;
   snapshotIntervalMs?: number;
@@ -1045,6 +1057,7 @@ interface ReplayTxJob {
  * A move to a replacement connection breaks that promise, so it starts again there.
  */
 interface SnapshotLink {
+  audience?: number;
   /** Highest netSeq acknowledged; 0 until the first ack, and again once the guest refuses a delta or moves. */
   ackedSeq: number;
   /** Newest event the guest has acknowledged. */
@@ -1076,6 +1089,7 @@ const NEW_SNAPSHOT_LINK: Readonly<SnapshotLink> = {
 
 /** Guests that take the same bytes: same baseline (0 for a keyframe) and same last event. */
 interface SnapshotGroup {
+  audience: number;
   peers: string[];
   baseSeq: number;
   eventsAfter: number;
@@ -1091,6 +1105,9 @@ function cleanLedger(data: unknown): LegendRoster {
   return result;
 }
 export class NetSession {
+  private readonly seatTokens = new Map<number, string>();
+  private readonly commandBudgets = new Map<number, CommandBudget>();
+  private readonly guestSeat: GuestSeat;
   localLegends: () => LegendRoster = () => ({});
   private readonly guestLegends = new Map<string, LegendRoster>();
   mapgenVersion: number;
@@ -1136,6 +1153,7 @@ export class NetSession {
   _cmdSeq: number;
   /** Host: full snapshots still needed as delta baselines, by netSeq: the newest and the last one sent to each guest. */
   _hostSnapshotHistory: Map<number, NetSnapshot>;
+  private readonly viewHistory = new Map<number, Map<number, NetSnapshot>>();
   /** Host: what each guest's link has carried. Dropped when the guest leaves or rejoins. */
   _snapshotLinks: Map<string, SnapshotLink>;
   /** Host: which events the broadcasts of the last seconds covered, oldest first. */
@@ -1208,6 +1226,7 @@ export class NetSession {
   stats: NetSessionStats;
 
   constructor(opts: NetSessionOptions = {}) {
+    this.guestSeat = new GuestSeat(opts.seatStorage);
     if (opts.localLegends) this.localLegends = opts.localLegends;
     this.mapgenVersion =
       typeof opts.mapgenVersion === 'number' && Number.isFinite(opts.mapgenVersion)
@@ -1343,6 +1362,7 @@ export class NetSession {
 
   _resetSnapshotSyncState(): void {
     this._hostSnapshotHistory.clear();
+    this.viewHistory.clear();
     this._snapshotLinks.clear();
     this._broadcastEventMarks.length = 0;
     this._guestFullSnapshots.clear();
@@ -1714,11 +1734,7 @@ export class NetSession {
     this._resetMatchEnd();
     this._hostLost = false;
     this._matchRejected = false;
-    this._settlePendingAcks();
-    this._commandOutcomes.clear();
-    this._commandRequestIndex.clear();
-    this._hostRequestOutcomes.clear();
-    this._peerLastAckAt.clear();
+    this.resetCommandSession();
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
@@ -1827,6 +1843,7 @@ export class NetSession {
       nomadicConfig,
       gauntletConfig,
       isSpectatorHost: spectatorHost,
+      allowAgents: false,
       hostName: this.callsign,
       slots,
     };
@@ -1910,6 +1927,7 @@ export class NetSession {
     if (this.role !== 'host' || !this.lobbyState) return false;
     if (this.inMatch) return false;
 
+    if (patch.allowAgents !== undefined) this.lobbyState.allowAgents = patch.allowAgents === true;
     if (patch.mapId !== undefined) {
       this.lobbyState.mapId = String(patch.mapId || 'rustbasin');
     }
@@ -2531,6 +2549,7 @@ export class NetSession {
       seed: mapSeed,
       slots: activeSlots,
       multiplayer: true,
+      allowAgents: this.lobbyState.allowAgents === true,
       roomCode: this.roomCode,
     };
 
@@ -2556,8 +2575,7 @@ export class NetSession {
     this.localTeam = this.isSpectatorHost ? -1 : 0;
     this._disconnectedMatchSeats.clear();
     this._rejectedMidMatchPeers.clear();
-    this._hostRequestOutcomes.clear();
-    this._peerLastAckAt.clear();
+    this.resetHostCommands();
     this._resetReplayDelivery();
     this._resetMatchEnd();
     this._lastEventSeq = 0;
@@ -2576,6 +2594,12 @@ export class NetSession {
       isSpectatorHost: this.isSpectatorHost,
     };
     this._lastMatchStartWire = cloneJson(wirePayload);
+    for (const [peerId, slot] of this._peerToSlot) {
+      if (peerId === this.localPeerId) continue;
+      const seatToken = issueSeatToken(this.room.seatProof?.(slot));
+      this.seatTokens.set(slot, seatToken);
+      this.room.send(peerId, { t: 'seat', roomCode: this.roomCode, seatToken });
+    }
     this.room.broadcast(wirePayload);
 
     const localPayload: NetMatchStartPayload = {
@@ -2959,6 +2983,20 @@ export class NetSession {
     waiter.resolve(enriched);
   }
 
+  private resetHostCommands(): void {
+    this._hostRequestOutcomes.clear();
+    this.seatTokens.clear();
+    this.commandBudgets.clear();
+    this._peerLastAckAt.clear();
+  }
+
+  private resetCommandSession(): void {
+    this._settlePendingAcks();
+    this._commandOutcomes.clear();
+    this._commandRequestIndex.clear();
+    this.resetHostCommands();
+  }
+
   /** Resolve every unanswered command as `sent` (the session is leaving or lost its host). */
   _settlePendingAcks(): void {
     for (const [seq, waiter] of [...this._pendingAcks.entries()]) {
@@ -3011,7 +3049,7 @@ export class NetSession {
       return false;
     }
 
-    // Each guest's delta builds on the last snapshot sent to it. Guests on the same baseline share one
+    // Unordered snapshots build only on acknowledged baselines. Guests on the same baseline share one
     // encoding. A guest gets a keyframe until it acknowledges one, and after it refuses a delta. The final
     // snapshot is always a keyframe, because the host stops broadcasting after it and a refused delta
     // would never be repaired.
@@ -3021,16 +3059,33 @@ export class NetSession {
     for (let i = 0; i < eligiblePeers.length; i++) {
       const pid = eligiblePeers[i].peerId;
       if (!pid) continue;
-      const link = this._snapshotLinks.get(pid);
-      const eventsAfter = link?.sentEventSeq ?? 0;
+      const slot = this._peerToSlot.get(pid);
+      const audience =
+        slot == null ? (this.room.isObserver?.(pid) ? -1 : 0) : snapshotAudience(sim as unknown as Simulation, slot);
+      if (!audience) continue;
+      let link = this._snapshotLinks.get(pid);
+      if (link && link.audience !== audience) {
+        // Never diff, compress or reconstruct against a more privileged view.
+        link = {
+          ...NEW_SNAPSHOT_LINK,
+          audience,
+          lostSeq: link.sentSeq,
+          ackedEventSeq: link.ackedEventSeq,
+          sentEventSeq: link.ackedEventSeq,
+        };
+        this._snapshotLinks.set(pid, link);
+      }
+      const unordered = this.room.unorderedSnapshots === true;
+      const eventsAfter = (unordered ? link?.ackedEventSeq : link?.sentEventSeq) ?? 0;
+      const candidate = (unordered ? link?.ackedSeq : link?.sentSeq) ?? 0;
       let baseSeq = 0;
       if (
         link &&
         !isFinal &&
         link.ackedSeq > 0 &&
-        this._hostSnapshotHistory.get(link.sentSeq)?.mapgenVersion === expectedMapgen
+        this.viewHistory.get(candidate)?.get(audience)?.mapgenVersion === expectedMapgen
       ) {
-        baseSeq = link.sentSeq;
+        baseSeq = candidate;
       } else if (link && !force) {
         const wait = now - link.keyframeAt;
         // Repeat keyframes wait while the previous bytes sit undrained in the guest's send buffer.
@@ -3043,10 +3098,10 @@ export class NetSession {
         }
       }
       if (eventsAfter < minEventSeq) minEventSeq = eventsAfter;
-      const key = `${baseSeq}:${eventsAfter}`;
+      const key = `${audience}:${baseSeq}:${eventsAfter}`;
       const group = groups.get(key);
       if (group) group.peers.push(pid);
-      else groups.set(key, { peers: [pid], baseSeq, eventsAfter });
+      else groups.set(key, { peers: [pid], baseSeq, eventsAfter, audience });
     }
     if (groups.size === 0 && !force) {
       this._lastSnapshotSentAt = now;
@@ -3083,14 +3138,18 @@ export class NetSession {
       groups.size === 1 &&
       this._rejectedMidMatchPeers.size === 0 &&
       [...groups.values()][0].peers.length === connectedPeers.length;
+    const views = new Map<number, NetSnapshot>();
+    this.viewHistory.set(netSeq, views);
     for (const group of groups.values()) {
-      const baseline = this._hostSnapshotHistory.get(group.baseSeq);
+      const baseline = this.viewHistory.get(group.baseSeq)?.get(group.audience);
+      const view = views.get(group.audience) ?? projectSnapshot(sim as unknown as Simulation, fullSnap, group.audience);
+      views.set(group.audience, view);
       const packet: NetSnapshot = {
-        ...(baseline ? diffNetSnapshot(fullSnap, baseline) : fullSnap),
+        ...(baseline ? diffNetSnapshot(view, baseline) : view),
         netSeq,
         serverTime: now,
         eventsAfter: group.eventsAfter,
-        events: this._eventsForGroup(fullSnap, group.eventsAfter, now),
+        events: this._eventsForGroup(view, group.eventsAfter, now),
       };
       if (fullSnap.world && group.eventsAfter >= fullSnap.world.after) delete packet.world;
       // Recorded before the send: an in-process guest answers from inside it.
@@ -3100,6 +3159,7 @@ export class NetSession {
         unsent.set(pid, link);
         this._snapshotLinks.set(pid, {
           ...link,
+          audience: group.audience,
           sentSeq: netSeq,
           sentEventSeq: this._lastEventSeq,
           ...(baseline
@@ -3137,9 +3197,11 @@ export class NetSession {
     const inUse = new Set([netSeq]);
     for (const link of this._snapshotLinks.values()) inUse.add(link.sentSeq);
     for (const seq of this._hostSnapshotHistory.keys()) {
-      if (!inUse.has(seq)) this._hostSnapshotHistory.delete(seq);
+      if (this.room.unorderedSnapshots ? seq <= netSeq - SNAPSHOT_WINDOW : !inUse.has(seq))
+        this._hostSnapshotHistory.delete(seq);
     }
 
+    for (const seq of this.viewHistory.keys()) if (!this._hostSnapshotHistory.has(seq)) this.viewHistory.delete(seq);
     if (isFinal) {
       this._finalSnapshotSent = true;
       const end: NetMatchEndPayload = {
@@ -3222,6 +3284,7 @@ export class NetSession {
         // Immediately introduce ourselves to Host with map generator version
         this.room.sendToHost({
           t: 'hello',
+          seatToken: this.guestSeat.load(this.roomCode || ''),
           legends: this.localLegends(),
           name: this.callsign,
           mapgenVersion: this.mapgenVersion,
@@ -3515,6 +3578,7 @@ export class NetSession {
       }
       // Deltas stop until it acknowledges a keyframe, which re-sends every event it missed.
       link.ackedSeq = 0;
+      if (this.room.unorderedSnapshots) link.lostSeq = link.sentSeq;
       link.needsKeyframe = true;
       link.sentEventSeq = Math.min(link.sentEventSeq, eventSeq);
       return;
@@ -3525,7 +3589,8 @@ export class NetSession {
       link.ackedEventSeq = Math.max(link.ackedEventSeq, Math.min(seqOf(msg.eventSeq), this._lastEventSeq));
       // An ack from before a move is sent again after it, and says nothing about the snapshots lost since.
       if (netSeq <= link.lostSeq) return;
-      // Both directions are ordered: an ack that follows a keyframe request answers a later keyframe.
+      // A delayed ack for a delta must not cancel a pending keyframe.
+      if (this.room.unorderedSnapshots && link.needsKeyframe) return;
       link.ackedSeq = Math.max(link.ackedSeq, netSeq);
       link.needsKeyframe = false;
     }
@@ -3565,54 +3630,24 @@ export class NetSession {
     }
 
     if (this.inMatch) {
-      // Check whether this peer is reclaiming a disconnected human seat (either auto-reconnect
-      // keeping the same peerId, a manual rejoin matching the disconnected commander's callsign,
-      // OR a fast reload/rejoin arriving before the host's 25s peer timeout drops the old handle).
+      // Neither a callsign nor a peer ID authenticates a new transport. Only the
+      // private capability from this match authorizes either kind of replacement.
       let reclaimed: DisconnectedMatchSeat | null = null;
       let replacedOldPeerId: string | null = null;
-      for (const seat of this._disconnectedMatchSeats.values()) {
-        if (seat.prevPeerId === peerId) {
-          reclaimed = seat;
-          break;
-        }
-      }
-      if (!reclaimed) {
-        const lower = cleanName.toLowerCase();
-        for (const seat of this._disconnectedMatchSeats.values()) {
-          if (seat.name.toLowerCase() === lower) {
-            reclaimed = seat;
-            break;
+      for (const [slotIndex, token] of this.seatTokens) {
+        if (token !== msg.seatToken) continue;
+        reclaimed = this._disconnectedMatchSeats.get(slotIndex) ?? null;
+        if (!reclaimed) {
+          const slot = this.lobbyState.slots[slotIndex];
+          if (slot?.type === 'human' && slot.peerId) {
+            reclaimed = { slotIndex, name: slot.name, prevPeerId: slot.peerId, disconnectedAt: Date.now() };
+            if (slot.peerId !== peerId) replacedOldPeerId = slot.peerId;
           }
         }
+        break;
       }
-      if (!reclaimed) {
-        // Check active human slots: either same peerId re-handshaking, or same callsign reloading
-        // before the old dead DataChannel timed out on the host.
-        const minIdx = this._minGuestSlotIndex();
-        const lower = cleanName.toLowerCase();
-        for (let i = minIdx; i < this.lobbyState.slots.length; i++) {
-          const slot = this.lobbyState.slots[i];
-          if (!slot || slot.type !== 'human') continue;
-          if (slot.peerId === peerId) {
-            reclaimed = { slotIndex: slot.slotIndex, name: slot.name, prevPeerId: peerId, disconnectedAt: Date.now() };
-            break;
-          }
-          if (slot.name.toLowerCase() === lower) {
-            const prevPid = slot.peerId;
-            // Allow same-callsign takeover when the old peer is gone or belongs to a reloaded session.
-            reclaimed = {
-              slotIndex: slot.slotIndex,
-              name: slot.name,
-              prevPeerId: prevPid || peerId,
-              disconnectedAt: Date.now(),
-            };
-            if (prevPid && prevPid !== peerId) {
-              replacedOldPeerId = prevPid;
-            }
-            break;
-          }
-        }
-      }
+      // A redundant hello on an established channel cannot switch or revoke its seat.
+      if (this._peerToSlot.has(peerId) && this._peerToSlot.get(peerId) !== reclaimed?.slotIndex) return;
 
       if (reclaimed && this._lastMatchStartWire) {
         if (replacedOldPeerId) {
@@ -3683,8 +3718,8 @@ export class NetSession {
       this._snapshotLinks.delete(peerId);
       this.room.send(peerId, {
         t: 'error',
-        code: 'MATCH_IN_PROGRESS',
-        message: 'Match is already in progress',
+        code: 'SEAT_TOKEN_REQUIRED',
+        message: 'This match requires the original seat token.',
       });
       this.room.disconnectPeer?.(peerId, 'match_in_progress');
       return;
@@ -3833,6 +3868,12 @@ export class NetSession {
       }
     }
 
+    const budget = this.commandBudgets.get(slotIndex) ?? new CommandBudget();
+    this.commandBudgets.set(slotIndex, budget);
+    if (!budget.take(cmd)) {
+      sendReject('RATE_LIMITED');
+      return;
+    }
     this.stats.commandsReceived++;
     const rawPayload = msg.payload && typeof msg.payload === 'object' ? (msg.payload as Record<string, unknown>) : {};
     const sanitized = sanitizeGuestCommandPayload(cmd as SupportedNetCommandName, rawPayload);
@@ -3917,6 +3958,17 @@ export class NetSession {
 
   _handleGuestIncoming(_peerId: string, msg: Record<string, unknown>): void {
     switch (msg.t) {
+      case 'seat': {
+        if (
+          this.roomCode &&
+          this.roomCode === msg.roomCode &&
+          typeof msg.seatToken === 'string' &&
+          msg.seatToken.length <= 8192
+        ) {
+          this.guestSeat.save(this.roomCode, msg.seatToken);
+        }
+        break;
+      }
       case 'lobby_state': {
         if (!msg.state || typeof msg.state !== 'object') return;
         const incomingState = msg.state as LobbyState;
@@ -4037,6 +4089,7 @@ export class NetSession {
             nomadicConfig: incomingCfg.nomadicConfig ?? null,
             gauntletConfig: incomingCfg.gauntletConfig ?? null,
             isSpectatorHost: Boolean(msg.isSpectatorHost),
+            allowAgents: incomingCfg.allowAgents === true,
             hostName: incomingCfg.slots[0]?.name || 'Host',
             slots: incomingCfg.slots.map((s, idx) => ({
               slotIndex: s.slotIndex ?? idx,
@@ -4305,7 +4358,7 @@ export class NetSession {
           this._refuseHostVersion(msg.mapgenVersion);
           break;
         }
-        if (msg.code === 'MATCH_IN_PROGRESS') {
+        if (msg.code === 'MATCH_IN_PROGRESS' || msg.code === 'SEAT_TOKEN_REQUIRED') {
           this._matchRejected = true;
         }
         this._emitError(new Error(errMsg));
@@ -4332,11 +4385,7 @@ export class NetSession {
   _handleHostDisconnected(reason?: string, code?: NetKickCode): void {
     if (this.role !== 'guest') return;
     this._hostLost = true;
-    this._settlePendingAcks();
-    this._commandOutcomes.clear();
-    this._commandRequestIndex.clear();
-    this._hostRequestOutcomes.clear();
-    this._peerLastAckAt.clear();
+    this.resetCommandSession();
     const msg = reason || 'Host disconnected';
     this.postSystemChat(`Connection lost: ${msg}`);
     this.onHostDisconnected(msg, code);

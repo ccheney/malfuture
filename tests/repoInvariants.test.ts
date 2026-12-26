@@ -600,10 +600,9 @@ const GRID_WRITES: Record<string, string[]> = {
   'src/game/sim/propsAndCraters.ts': ['this.map.heights[idx] = (h00 + h10 + h01 + h11) * 0.25;'],
   // restoreState calls updatePropObstacles and updateBuildingObstacles, and announces at its end
   'src/game/sim/serialization.ts': ['this.pathfinder.buildingGrid.fill(0);'],
-  // the constructor, and _rebuildDiplomacyMatrices, which announces at its end
+  // Construction and _rebuildDiplomacyMatrices, which announces at its end
+  'src/game/sim/setup.ts': ['this._allyMatrix = new Uint8Array(64);', 'this.pathfinder.allyMatrix = this._allyMatrix;'],
   'src/game/simulation.ts': [
-    'this._allyMatrix = new Uint8Array(64);',
-    'this.pathfinder.allyMatrix = this._allyMatrix;',
     'this._allyMatrix.fill(0);',
     'this._allyMatrix[idx] = 1;',
     "this._allyMatrix[idx] = diplo.stance === 'ally' ? 1 : 0;",
@@ -669,8 +668,7 @@ test('only the known places change the grids that remembered routes depend on', 
   assert.deepEqual(found, GRID_WRITES);
 });
 
-// A model has no graphics memory until it is drawn. The draw call fills it if the vertex array was built
-// with bindMeshVertices or readsMesh. These build vertex arrays over data of their own instead:
+// Shared mesh vertex arrays use the library layout. These vertex arrays own their own data:
 const OWN_VERTEX_ARRAYS: Record<string, number> = {
   // The full upload and the fullscreen quad
   'src/engine/gl.ts': 2,
@@ -686,11 +684,11 @@ function ownVertexArrays(source: string): number {
   const builders = source.split(/\.createVertexArray\(/).slice(1);
   return builders.filter((after) => {
     const code = after.split('\n').slice(0, 14).join('\n');
-    return !/\b(?:bindMeshVertices|readsMesh)\(/.test(code);
+    return !/\bbindMeshVertices\(/.test(code);
   }).length;
 }
 
-test('every vertex array that reads a model lets the draw call fill it', () => {
+test('model vertex arrays use the shared layout and leave GL entry points intact', () => {
   assert.equal(ownVertexArrays('const v = gl.createVertexArray();\ngl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);'), 1);
   assert.equal(ownVertexArrays('const v = gl.createVertexArray();\nbindMeshVertices(gl, part.vbo);'), 0);
   const found: Record<string, number> = {};
@@ -702,8 +700,8 @@ test('every vertex array that reads a model lets the draw call fill it', () => {
     if (own) found[name] = own;
     assert.doesNotMatch(
       source,
-      /\.drawRangeElements\(|multi_draw/i,
-      `${name}: meshStore.ts does not fill models there`
+      /gl\.(?:bindVertexArray|drawElements|drawElementsInstanced)\s*=(?!=)/,
+      `${name}: never intercept WebGL methods`
     );
   }
   assert.deepEqual(
@@ -711,4 +709,24 @@ test('every vertex array that reads a model lets the draw call fill it', () => {
     OWN_VERTEX_ARRAYS,
     'A new vertex array: call bindMeshVertices if it reads a model, or list it here if it has its own data'
   );
+});
+
+test('public entry points keep their domain modules and size limits', () => {
+  const limits = [
+    ['src/main.ts', 80, ['./app/gameApp.js', './app/mount.js']],
+    ['src/ui/hud.ts', 80, ['./hud/controller.js']],
+    ['src/ui/dialogs.ts', 80, ['./dialogs/controller.js']],
+    ['src/game/input.ts', 80, ['./input/controller.js']],
+    ['src/game/simulation.ts', 1000, ['./sim/setup.js', './sim/outcomes.js', './sim/stateTypes.js']],
+    ['src/engine/audio.ts', 3000, ['./audio/synth.js', './audio/vocoder.js']],
+  ] as const;
+  for (const [entry, limit, modules] of limits) {
+    const contents = readFileSync(join(ROOT, entry), 'utf8').trimEnd();
+    const lines = contents.split('\n').length;
+    assert.ok(lines <= limit, `${entry} has ${lines} lines. Keep domain logic in its modules (limit ${limit}).`);
+    for (const module of modules)
+      assert.ok(contents.includes(`from '${module}'`), `${entry} must delegate to ${module}`);
+    if (limit === 80 && entry !== 'src/main.ts')
+      assert.doesNotMatch(contents, /^(?:export )?(?:async )?(?:function|class|const|let)\s/m, entry);
+  }
 });

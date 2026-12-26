@@ -1,3 +1,4 @@
+import { uiSources } from './uiSource.js';
 import { describe, test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { PLAYABLE_FACTIONS, getMapsForMode } from '../src/game/config.js';
@@ -491,7 +492,7 @@ describe('Issue #288: View host, entry points and main menu', () => {
     assert.equal(saved.clock, '01:20');
     assert.equal(pause.canDiscard, false);
 
-    const dialogsSrc = readRepoFile('src', 'ui', 'dialogs.ts');
+    const dialogsSrc = uiSources('dialogs');
     assert.match(dialogsSrc, /rv === 'setup'\) \{\s*this\.openSkirmish\(\{ isPauseMenu: false, view: 'setup' \}\)/);
     assert.match(dialogsSrc, /openMultiplayerJoin[\s\S]*?view: 'setup'/);
   });

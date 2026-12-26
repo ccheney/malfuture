@@ -92,7 +92,8 @@ export class WorldMixer {
   private listener?: SpatialListener;
   private weather?: AcousticWeather;
   private readonly open: AudioNode;
-  private readonly city: AudioNode;
+  private readonly output: AudioNode;
+  private city?: AudioNode;
   pressure = 0;
   private shed = 0;
   private heads = 0;
@@ -103,7 +104,20 @@ export class WorldMixer {
     this.ctx = ctx;
     this.early = new EchoBank(ctx, output);
     this.open = reflectionBus(ctx, output, false);
-    this.city = reflectionBus(ctx, output, true);
+    this.output = output;
+  }
+
+  connectReverb(send: AudioNode): void {
+    send.connect(this.open);
+  }
+
+  dispose(): void {
+    for (const [sound, route] of this.routes) this.close(sound, route);
+    this.early.reset();
+    this.open.disconnect();
+    this.city?.disconnect();
+    this.city = undefined;
+    this.gains.length = this.panners.length = 0;
   }
 
   get stats() {
@@ -116,9 +130,18 @@ export class WorldMixer {
     };
   }
 
+  setShed(shed: number): void {
+    this.shed = shed;
+    if (shed && this.city) {
+      for (const route of this.routes.values()) route.hard?.disconnect();
+      this.city.disconnect();
+      this.city = undefined;
+    }
+  }
+
   update(view: AcousticView | null, fullVision: boolean, ear: SpatialListener, shed: number) {
     const now = this.ctx.currentTime;
-    this.shed = shed;
+    this.setShed(shed);
     this.listener = ear;
     this.weather = view?.weather;
     const reset = this.field.begin(view, fullVision, ear, now, shed);
@@ -245,7 +268,7 @@ export class WorldMixer {
       if (!this.shed) {
         r.hard = this.gains.pop() ?? ctx.createGain();
         input.connect(r.hard);
-        r.hard.connect(this.city);
+        r.hard.connect((this.city ??= reflectionBus(ctx, this.output, true)));
       }
     }
     if (

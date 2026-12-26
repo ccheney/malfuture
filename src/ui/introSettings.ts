@@ -439,18 +439,21 @@ export function advanceHeldSimulation(
   rawDt: number,
   simDt: number,
   simSpeed = 1,
-  onTickStepped?: () => void
+  onTickStepped?: () => void,
+  maxSubSteps = simSpeed >= 2 ? 6 : 4
 ): AdvanceHeldSimulationResult {
   if (isSimClockHeld(introSession)) {
     return { steppedTicks: 0, accumulator: 0 };
   }
-  let nextAcc = accumulator + rawDt * simSpeed;
+  if (!(simDt > 0) || !Number.isFinite(simDt)) return { steppedTicks: 0, accumulator: 0 };
+  const limit = Number.isFinite(maxSubSteps) ? Math.max(1, Math.floor(maxSubSteps)) : 4;
+  let nextAcc = Math.max(0, accumulator + rawDt * simSpeed) || 0;
   let steppedTicks = 0;
-  while (nextAcc >= simDt) {
+  while (nextAcc >= simDt && steppedTicks < limit) {
     sim.step(simDt);
     onTickStepped?.();
     nextAcc -= simDt;
     steppedTicks++;
   }
-  return { steppedTicks, accumulator: nextAcc };
+  return { steppedTicks, accumulator: Math.min(nextAcc, simDt) };
 }

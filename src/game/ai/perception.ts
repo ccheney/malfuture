@@ -112,6 +112,7 @@ export interface AITeamState extends Partial<TeamState> {
 }
 
 export interface AIUnitState extends Partial<UnitState> {
+  isAir?: boolean;
   id: number;
   type: string;
   team: number;
@@ -153,7 +154,6 @@ export interface AIBuildingState extends Partial<BuildingState> {
   empTimer?: number;
   shieldHp?: number;
   maxShieldHp?: number;
-  shieldMaxHp?: number;
   selfRepairCooldown?: number;
   hitFlash?: number;
 }
@@ -1776,9 +1776,7 @@ export class AIPerception {
       const maxHp = b.maxHp || def?.hp || b.hp;
       const domeRec = b.type === 'aegis_dome' ? this.sim.strategy?.shieldDomes?.get?.(b.id) : undefined;
       const maxShieldHp =
-        b.type === 'aegis_dome'
-          ? (domeRec?.maxShieldHp ?? b.maxShieldHp ?? b.shieldMaxHp ?? AEGIS_SHIELD_MAX_HP)
-          : undefined;
+        b.type === 'aegis_dome' ? (domeRec?.maxShieldHp ?? b.maxShieldHp ?? AEGIS_SHIELD_MAX_HP) : undefined;
       const shieldHpEst =
         b.type === 'aegis_dome'
           ? (b.buildProgress ?? 1.0) < 1.0
@@ -2078,7 +2076,7 @@ export class AIPerception {
       if (!pos) return;
       if (Math.hypot(pos.x - home.x, pos.z - home.z) < 24) return;
       if (myBuildings.some((b) => Math.hypot(b.x - pos.x, b.z - pos.z) < 20)) return;
-      if (isWorldExp(fog, pos.x, pos.z)) return;
+      if (isWorldVis(fog, pos.x, pos.z) || isWorldExp(fog, pos.x, pos.z)) return;
 
       let unitHintBoost = 0;
       for (const u of this.knownEnemyUnits.values()) {
@@ -2111,7 +2109,8 @@ export class AIPerception {
       }
     } else {
       for (let i = 0; i < spawns.length; i++) {
-        if (i === this.team || this.isAlly(i)) continue;
+        // Slots are private. Our home and scouted tiles are already excluded by geometry and vision.
+        if (i === this.team) continue;
         // Score likelihood using static geometry (mirror symmetry + distance + known unit direction hints)
         tryAddUnvisitedSpawn(spawns[i], i, (pos, unitHintBoost) => {
           const mirrorDist = Math.hypot(pos.x - mirrorX, pos.z - mirrorZ);
@@ -2279,10 +2278,8 @@ export class AIPerception {
     for (let i = 0; i < caches.length; i++) {
       const c = caches[i];
       if (!c || c.collected) continue;
+      if (!isWorldVis(fog, c.x, c.z)) continue;
       activeCacheIds.add(c.id);
-      const isVis = isWorldVis(fog, c.x, c.z);
-      const isExp = isWorldExp(fog, c.x, c.z);
-      if (!isVis && !isExp) continue;
 
       this._cacheMap.set(c.id, {
         id: c.id,
@@ -2681,8 +2678,8 @@ export class AIPerception {
       const cd = cargoDrops[i];
       if (!cd || cd.collected) continue;
       const key = cd.id ?? i + 1;
+      if (!isWorldVis(fog, cd.x, cd.z)) continue;
       activeDropIds.add(key);
-      if (!isWorldVis(fog, cd.x, cd.z) && !isWorldExp(fog, cd.x, cd.z)) continue;
       this._cargoDropMap.set(key, {
         id: key,
         x: cd.x,
@@ -2707,12 +2704,9 @@ export class AIPerception {
       const sx = sf.x ?? ((sf.tx ?? 0) + 0.5) * TILE_SIZE;
       const sz = sf.z ?? ((sf.tz ?? 0) + 0.5) * TILE_SIZE;
       const key = sf.id ?? `${sf.tx ?? Math.floor(sx / TILE_SIZE)}:${sf.tz ?? Math.floor(sz / TILE_SIZE)}`;
+      if (!isWorldVis(fog, sx, sz)) continue;
       activeScrapKeys.add(key);
-      const isVis = isWorldVis(fog, sx, sz);
-      const isExp = isWorldExp(fog, sx, sz);
-      if (!isVis && !isExp) continue;
 
-      const prev = this._scrapFieldMap.get(key);
       const sfMax = typeof sf.maxAmount === 'number' && Number.isFinite(sf.maxAmount) ? sf.maxAmount : (sf.amount ?? 0);
       const prevBase = this._scrapBaselines.get(key);
       this._scrapBaselines.set(key, {
@@ -2726,7 +2720,7 @@ export class AIPerception {
         tz: sf.tz ?? Math.floor(sz / TILE_SIZE),
         x: sx,
         z: sz,
-        amount: isVis ? (sf.amount ?? 0) : (prev?.amount ?? sf.amount ?? 0),
+        amount: sf.amount ?? 0,
         lastSeen: now,
       });
     }
@@ -2743,8 +2737,8 @@ export class AIPerception {
     for (let i = 0; i < wreckage.length; i++) {
       const w = wreckage[i];
       if (!w) continue;
+      if (!isWorldVis(fog, w.x, w.z)) continue;
       activeWreckIds.add(w.id);
-      if (!isWorldVis(fog, w.x, w.z) && !isWorldExp(fog, w.x, w.z)) continue;
       this._wreckageMap.set(w.id, { id: w.id, x: w.x, z: w.z, lastSeen: now });
     }
     for (const [id, rec] of this._wreckageMap.entries()) {
@@ -2759,16 +2753,13 @@ export class AIPerception {
     for (let i = 0; i < crashedHulks.length; i++) {
       const h = crashedHulks[i];
       if (!h) continue;
+      if (!isWorldVis(fog, h.x, h.z)) continue;
       activeHulkIds.add(h.id);
-      const isVis = isWorldVis(fog, h.x, h.z);
-      const isExp = isWorldExp(fog, h.x, h.z);
-      if (!isVis && !isExp) continue;
-      const prev = this._crashedHulkMap.get(h.id);
       this._crashedHulkMap.set(h.id, {
         id: h.id,
         x: h.x,
         z: h.z,
-        scrapped: isVis ? Boolean(h.scrapped) : Boolean(prev?.scrapped),
+        scrapped: Boolean(h.scrapped),
         lastSeen: now,
       });
     }

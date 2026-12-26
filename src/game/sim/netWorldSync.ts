@@ -5,8 +5,9 @@
 
 import { MAP_SIZE, clamp } from '../../engine/math.js';
 import type { NetWorldState } from '../types.js';
-import type { SimNetEvent, SimProp, Simulation } from '../simulation.js';
-import { publishPropChange } from './propChanges.js';
+import type { SimNetEvent, Simulation } from '../simulation.js';
+import { rememberEventAudience } from './netVisibility.js';
+import { destroyPropNow } from './propState.js';
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
 
 /** Newest events of every kind the host keeps. */
@@ -76,6 +77,7 @@ export function isInNetWorldState(ev: { k?: unknown }): boolean {
 /** Host: add an event. Passing effects are forgotten first. */
 export function recordNetEvent(sim: Simulation, ev: SimNetEvent): void {
   ev.seq = ++sim._netEventSeq;
+  rememberEventAudience(sim, ev);
   sim._netEvents.push(ev);
   if (sim._netEvents.length <= RECENT_EVENTS) return;
   const old = sim._netEvents.shift()!;
@@ -155,7 +157,7 @@ export function packNetWorldState(sim: Simulation): NetWorldState {
   const props: number[] = [];
   let last = 0;
   for (let i = 0; i < sim.destructibleProps.length; i++) {
-    if (sim.destructibleProps[i].state === 'intact') continue;
+    if (sim.destructibleProps[i].state !== 'destroyed') continue;
     props.push(i - last);
     last = i;
   }
@@ -188,19 +190,6 @@ export function packNetWorldState(sim: Simulation): NetWorldState {
     ]),
     losses: sim._recentLosses.map((l) => [l.kind, l.id, l.type, l.team, l.x, l.z, l.killerTeam, l.tick]),
   };
-}
-
-/** Guest: remove a prop without its collapse. */
-export function destroyPropNow(sim: Simulation, prop: SimProp): void {
-  prop.state = 'destroyed';
-  prop.hp = 0;
-  prop.scale = 0.0;
-  prop.blocksPath = false;
-  sim.pathfinder.clearPropTiles(prop.blockedTiles);
-  sim._unlockDemolishedTiles(prop.blockedTiles);
-  sim._crystalObstructDirty = true;
-  publishPropChange(sim, prop);
-  sim.propsDirty = true;
 }
 
 /** The rows of a list from the wire that start with `numbers` finite numbers (null counts as 0). */
@@ -242,7 +231,7 @@ export function applyNetWorldState(sim: Simulation, world: NetWorldState): void 
     for (const gap of world.props) {
       at += Number(gap);
       const prop = sim.destructibleProps[at];
-      if (prop?.state === 'intact') destroyPropNow(sim, prop);
+      if (prop && prop.state !== 'destroyed') destroyPropNow(sim, prop);
     }
   }
 

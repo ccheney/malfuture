@@ -997,14 +997,11 @@ export interface UnitDef {
   factionOverrides?: Partial<Record<FactionId, UnitDefOverride>>;
   isEngineer?: boolean;
   cargoCapacity?: number;
-  cargoCap?: number;
   harvestRate?: number;
-  gatherRate?: number;
   unloadTime?: number;
   selfRepair?: number;
   isSalvager?: boolean;
   trainedAt?: string;
-  trainer?: string;
   isMcv?: boolean;
   flying?: boolean;
   hoverHeight?: number;
@@ -1047,7 +1044,6 @@ export interface PowerDef {
   cooldown: number;
   reducedCooldown?: number;
   radiusTiles?: number;
-  radius?: number;
   duration?: number;
   damage?: number;
   empDuration?: number;
@@ -1229,7 +1225,6 @@ export interface TeamState {
     vehicle: ProductionQueueItem[];
     research: ProductionQueueItem[];
   };
-  [key: string]: unknown;
 }
 
 /** Infantry carried off the battlefield. Orders, location and live combat references stay behind. */
@@ -1258,6 +1253,55 @@ export interface GuardPost {
 }
 
 export interface UnitState {
+  dead?: boolean;
+  _ionRangeApplied?: boolean;
+  inStealthPark?: boolean;
+  inCryoLeak?: boolean;
+  isNeutralGuard?: boolean;
+  isStealth?: boolean;
+  anchorTarget?: boolean;
+  canBoardTransport?: boolean;
+  concealed?: boolean;
+  morphing?: boolean;
+  relicExposed?: boolean;
+  stealthBlocked?: boolean;
+  takingAcidSurge?: boolean;
+  _ionSpeedApplied?: boolean;
+  hover?: boolean;
+  ionGrounded?: boolean;
+  isLeviathan?: boolean;
+  isMcv?: boolean;
+  selected?: boolean;
+  wx?: number;
+  wz?: number;
+  hitFlash?: number;
+  selfRepairCooldown?: number;
+  droneSortieSize?: number;
+  _preStormRange?: number;
+  _lastHitDirX?: number;
+  _lastHitDirZ?: number;
+  _lastHitTick?: number;
+  _baseSpeedBeforeRelic?: number;
+  _bioHealTimer?: number;
+  _preStormHoverHeight?: number;
+  _preStormSpeed?: number;
+  pounceCooldown?: number;
+  relicSpeedMult?: number;
+  shieldHitFlash?: number;
+  prevX?: number;
+  prevZ?: number;
+  windRoll?: number;
+  yardTier?: number;
+  hoverJitter?: number;
+  armorFractureTimer?: number;
+  armorFractureReduction?: number;
+  freezeTimer?: number;
+  faction?: string;
+  _lastHitType?: string;
+  garrisonedIn?: number | string | null;
+  attackTargetId?: number | string | null;
+  engineerTargetId?: number | null;
+  path?: Array<{ x: number; z: number }>;
   id: number;
   kind: 'unit';
   type: string;
@@ -1291,7 +1335,6 @@ export interface UnitState {
   stance: string;
   cargo: number;
   cargoCapacity: number;
-  cargoCap: number;
   boardTargetId?: number;
   passengers?: AirPassenger[];
   passengerCount?: number;
@@ -1299,7 +1342,6 @@ export interface UnitState {
   dropTarget?: { x: number; z: number };
   liftCooldown?: number;
   harvestRate: number;
-  gatherRate: number;
   popCost?: number;
   isSalvager?: boolean;
   hasRelicId?: number | null;
@@ -1309,7 +1351,6 @@ export interface UnitState {
   logisticsDry?: number;
   recentHullDamage?: number[];
   supportOrder?: { escortIds: number[]; x: number; z: number };
-  cloaked?: boolean;
   stealthed?: boolean;
   pathBlocked?: boolean;
   pathBlockedReason?: string;
@@ -1329,7 +1370,6 @@ export interface UnitState {
   towingTargetId?: number | null;
   towingTargetKind?: string | null;
   cargoStarfire?: number;
-  xp?: number;
   firingRevealTimer?: number;
   cryoChillTimer?: number;
   exposedTimer?: number;
@@ -1365,10 +1405,33 @@ export interface UnitState {
   decoyOwnerId?: number | null;
   isBroodling?: boolean;
   broodlingTimer?: number;
-  [key: string]: unknown;
 }
 
 export interface BuildingState {
+  dead?: boolean;
+  _ionRangeApplied?: boolean;
+  powerDisabled?: boolean;
+  sleeperBattery?: number;
+  shieldHitFlash?: number;
+  unloading?: boolean;
+  wx?: number;
+  wz?: number;
+  hitFlash?: number;
+  selfRepairCooldown?: number;
+  droneSortieSize?: number;
+  _preStormRange?: number;
+  _lastHitDirX?: number;
+  _lastHitDirZ?: number;
+  _lastHitTick?: number;
+  yaw?: number;
+  recoil?: number;
+  _cultivateAccum?: number;
+  shieldRegenDelay?: number;
+  preyMarkTimer?: number;
+  cooldown?: number;
+  faction?: string;
+  _lastHitType?: string;
+  flying?: false;
   id: number;
   kind: 'building';
   type: string;
@@ -1410,7 +1473,6 @@ export interface BuildingState {
   packProgress?: number;
   shieldHp?: number;
   maxShieldHp?: number;
-  shieldMaxHp?: number;
   lockedDown?: boolean;
   lockdownTimer?: number;
   lockdownArmorMult?: number;
@@ -1437,7 +1499,6 @@ export interface BuildingState {
   siphonPower?: number;
   freezeTimer?: number;
   armorFractureTimer?: number;
-  [key: string]: unknown;
 }
 
 export interface RelicTeamBonuses {
@@ -1696,6 +1757,8 @@ export type FindPathWorldFn = (
     teamId?: number;
     movementClass?: string;
     allowPartial?: boolean;
+    clearance?: 1 | 2 | 3;
+    work?: import('./pathfinding.js').PathWork;
     shared?: boolean;
     landmarks?: number[];
   }
@@ -1799,6 +1862,7 @@ export interface SimVisionReveal {
   kind?: 'fire' | 'death';
 }
 
+export type PropStateRow = [id: number, hp: number, collapseProgress: number, blocked: 0 | 1];
 export interface NetSnapshot extends MatchModeAndSystemFields {
   mapgenVersion?: number;
   netSeq?: number;
@@ -1835,6 +1899,7 @@ export interface NetSnapshot extends MatchModeAndSystemFields {
   eventsAfter?: number;
   /** Present when the host no longer keeps every event since `eventsAfter`. */
   world?: NetWorldState;
+  propStates?: PropStateRow[];
 }
 
 /** What events have done to the map and the match records, for a guest that missed too many of them. */

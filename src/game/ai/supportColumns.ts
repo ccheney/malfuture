@@ -28,7 +28,7 @@ export function followColumns(
   buildings: AIBuildingState[],
   home: Point,
   wave: ReadonlySet<number>,
-  retreating: ReadonlySet<number>
+  retreating: Pick<ReadonlySet<number>, 'has'>
 ): void {
   if (!support.length) return;
   const force = allies.filter(

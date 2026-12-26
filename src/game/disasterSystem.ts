@@ -1457,7 +1457,7 @@ export class DisasterSystem {
 
         if (u.type === 'swarmer' && u.weapon && !u._ionRangeApplied) {
           u._preStormRange = u.weapon.range;
-          u.weapon.range = u.weapon.range * 0.65; // -35% sortie range
+          u.weapon = { ...u.weapon, range: u.weapon.range * 0.65 }; // -35% sortie range
           u._ionRangeApplied = true;
         }
       }
@@ -1469,7 +1469,7 @@ export class DisasterSystem {
         if (!b || b.hp <= 0) continue;
         if (b.type === 'hive' && b.weapon && !b._ionRangeApplied) {
           b._preStormRange = b.weapon.range;
-          b.weapon.range = b.weapon.range * 0.65; // -35% sortie range
+          b.weapon = { ...b.weapon, range: b.weapon.range * 0.65 }; // -35% sortie range
           b._ionRangeApplied = true;
         }
       }
@@ -1491,17 +1491,17 @@ export class DisasterSystem {
             if (typeof u._preStormHoverHeight === 'number' && Number.isFinite(u._preStormHoverHeight)) {
               u.hoverHeight = u._preStormHoverHeight;
             }
-            delete u._preStormSpeed;
-            delete u._preStormHoverHeight;
-            delete u._ionSpeedApplied;
+            u._preStormSpeed = undefined;
+            u._preStormHoverHeight = undefined;
+            u._ionSpeedApplied = undefined;
             u.ionGrounded = false;
             u.hoverJitter = 0;
           }
           if (u._ionRangeApplied && u.weapon) {
             if (typeof u._preStormRange === 'number' && Number.isFinite(u._preStormRange))
-              u.weapon.range = u._preStormRange;
-            delete u._preStormRange;
-            delete u._ionRangeApplied;
+              u.weapon = { ...u.weapon, range: u._preStormRange };
+            u._preStormRange = undefined;
+            u._ionRangeApplied = undefined;
           }
         }
       }
@@ -1511,9 +1511,9 @@ export class DisasterSystem {
           if (!b) continue;
           if (b._ionRangeApplied && b.weapon) {
             if (typeof b._preStormRange === 'number' && Number.isFinite(b._preStormRange))
-              b.weapon.range = b._preStormRange;
-            delete b._preStormRange;
-            delete b._ionRangeApplied;
+              b.weapon = { ...b.weapon, range: b._preStormRange };
+            b._preStormRange = undefined;
+            b._ionRangeApplied = undefined;
           }
         }
       }
@@ -1943,7 +1943,7 @@ export class DisasterSystem {
           }
         } else if (uExt._acidSurgePreMaxHp !== undefined) {
           const restoredMax = uExt._acidSurgePreMaxHp;
-          delete uExt._acidSurgePreMaxHp;
+          uExt._acidSurgePreMaxHp = undefined;
           u.maxHp = restoredMax;
           if (u.hp > restoredMax) u.hp = restoredMax;
         }

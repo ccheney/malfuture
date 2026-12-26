@@ -1,3 +1,4 @@
+import { releaseBakedPixels } from './bakedPixels.js';
 /**
  * ComicRenderer — Zero-dependency WebGL2 MRT + Shadow Map + Bloom + Sobel Ink Pipeline.
  *
@@ -289,6 +290,7 @@ export class ComicRenderer {
   _commonLightingUbo: WebGLBuffer | null;
   _commonLightingData: Float32Array;
   _frameRenderSeq: number;
+  _distantModels = false;
   _selectedIds: Set<number> | null;
   _timeOfficeClock?: import('./render/timeOfficeClock.js').TimeOfficeClock;
   _commonTexturesBoundSeq: number;
@@ -1490,6 +1492,7 @@ export class ComicRenderer {
     if (this._contextLost || !this._shadersReady || !this.programs?.composite) {
       return;
     }
+    releaseBakedPixels();
     wantMatchModels(this, sim);
     this.catchingUp = fillWanted(this.gl) > 0;
     this._stats.drawCalls = 0;
@@ -1546,6 +1549,7 @@ export class ComicRenderer {
     this._stats.crystalInstances = this.crystalInstCount;
     this._stats.pointLights = this._pointLightCount;
 
+    this._distantModels = (camera.height ?? camera.eye?.[1] ?? 48) > 46;
     const drawList = this._buildRenderables(sim, time, alpha, camBounds, shadowBounds);
     this._applyFactionRenderables(drawList, sim, time, camBounds, shadowBounds);
     this.wave2Renderer?.update?.(sim, time, uiState?.paused ? 0 : dt);
@@ -1995,7 +1999,7 @@ export function createPreviewRenderer(
                 yaw: 0,
                 state: options.state || 'idle',
                 cargo: 20,
-                cargoCap: 35,
+                cargoCapacity: 35,
                 walkPhase: time * 5.0,
                 moving: Boolean(options.moving),
                 flying: isFlying,

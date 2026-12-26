@@ -91,14 +91,14 @@ function renderer(sourceIndexType = 5123) {
     const divisor = program === 'outline' ? 8 : 1;
     const positions: number[] = [];
     const ids: number[] = [];
-    const slots = program === 'shadow' ? 3 : program === 'outline' ? 4 : 9;
+    const slots = program === 'shadow' ? 3 : program === 'outline' ? 4 : 8;
     for (let i = 0; i < slots; i++) {
       const a: Attribute = attrs[5 + i];
       assert.equal(a.divisor, divisor);
       assert.equal(a.buffer, attrs[5].buffer);
-      if (program === 'shadow') assert.ok(a.stride === 12 || a.stride === 40);
-      else assert.equal(a.stride, 40);
-      assert.equal(a.offset, program === 'outline' && i === 3 ? 36 : 4 * i);
+      if (program === 'shadow') assert.ok(a.stride === 12 || a.stride === 36);
+      else assert.equal(a.stride, 36);
+      assert.equal(a.offset, program === 'outline' && i === 3 ? 32 : 4 * i);
     }
     for (let i = 0; i < count; i += divisor) {
       const read = (slot: number, component: number) => {
@@ -307,14 +307,13 @@ test('one upload supplies all three passes with exact transforms, surface attrib
     [2, 5, 8, 2],
     [3, 6, 9, 3],
     [...colors.primary, 1 / 256],
-    [...colors.secondary, 0.25],
-    [...colors.accent, 1.5],
-    [1, 1, 1, 0.75],
+    [255 + 191 * 256, 64 * 256 + 255 * 65536, 0.25, 1.5],
     [1, 0.84, 0.25, 0],
+    [1, 1, 1, 0.75],
     [0.25, 0.72, 3, 0.125],
     [0.39, 0.78, 0, 1 / 256],
   ];
-  assert.deepEqual(uploads[0].slice(0, 40), new Float32Array(expected.flat()));
+  assert.deepEqual(uploads[0].slice(0, 36), new Float32Array(expected.flat()));
   assert.deepEqual(
     draws.map((d) => [d.pass, d.count, d.positions]),
     [
@@ -341,9 +340,9 @@ test('only cargo gets the load tint, and reusing material storage clears the pre
   frame([harvester, structure]);
   const rows = uploads[0];
   assert.deepEqual(rows.slice(24, 27), new Float32Array([1, 0.41, 0.19]));
-  assert.deepEqual(rows.slice(40 + 24, 40 + 27), new Float32Array([1, 1, 1]));
-  assert.deepEqual(rows.slice(80 + 12, 80 + 15), new Float32Array([1, 0, 0]));
-  assert.deepEqual(rows.slice(80 + 36, 80 + 40), new Float32Array([0, 0, 0, structure.objectId]));
+  assert.deepEqual(rows.slice(36 + 24, 36 + 27), new Float32Array([1, 1, 1]));
+  assert.deepEqual(rows.slice(72 + 12, 72 + 15), new Float32Array([1, 0, 0]));
+  assert.deepEqual(rows.slice(72 + 32, 72 + 36), new Float32Array([0, 0, 0, structure.objectId]));
   harvester.entity.type = 'salvager';
   frame([harvester, structure]);
   assert.deepEqual(uploads[0].slice(24, 27), new Float32Array([1, 1, 1]));
@@ -405,7 +404,7 @@ test('mixed visibility preserves the first geometry and row order independently 
   );
   assert.deepEqual(
     uploads.map((data) => data.length),
-    [3 * 12, 2 * 12, 3 * 40, 2 * 40],
+    [3 * 12, 2 * 12, 3 * 36, 2 * 36],
     'both outlines reuse camera data, including the shorter prefix of mesh B'
   );
   list[0].inCamera = true;
@@ -459,7 +458,7 @@ test('pooled renderables drop enemies leaving vision, even on frames with no sha
     draws.map((d) => d.positions),
     [[3], [3]]
   );
-  assert.equal(uploads[0].length, 40);
+  assert.equal(uploads[0].length, 36);
   units.pop();
   frame(build());
   assert.equal(draws.length, 0);
@@ -541,7 +540,7 @@ test('instance transfers skip identical rows, replace a middle range and survive
   frame(list);
   assert.deepEqual(
     uploads.map((data) => data.length),
-    [2 * 40]
+    [2 * 36]
   );
   for (const draw of draws) assert.deepEqual(draw.positions, [1, 21, 22, 4]);
   list[1].wx = 31;
@@ -569,7 +568,7 @@ test('instance transfers skip identical rows, replace a middle range and survive
   );
   assert.deepEqual(
     uploads.map((data) => data.length),
-    [3 * 12, 2 * 40]
+    [3 * 12, 2 * 36]
   );
   frame(list);
   assert.equal(uploads.length, 0);
@@ -591,12 +590,12 @@ test('storage grows for a busy frame, then uploads only live records and release
     draws[2].positions,
     list.map((o) => o.wx)
   );
-  assert.equal(uploads[0].length, 65 * 40);
+  assert.equal(uploads[0].length, 65 * 36);
   list.length = 1;
   list[0].wx = 55;
   frame(list);
   assert.deepEqual(draws[0].positions, [55]);
-  assert.equal(uploads[0].length, 40);
+  assert.equal(uploads[0].length, 36);
   assert.equal(allocations.length, 2);
   entityPassMethods._disposeEntityPartBatches.call(ctx);
   entityPassMethods._disposeEntityPartBatches.call(ctx);
@@ -667,4 +666,26 @@ test('a changed list or repeated pass rebuilds the stream even when the frame co
     draws.map((d) => d.positions),
     [[1], [2], [3], [1], [4]]
   );
+});
+
+test('one fullscreen outline draw handles every visible unit without replaying mesh geometry', () => {
+  const { ctx, frame, draws } = renderer();
+  let fullscreen = 0;
+  Object.assign(ctx, { quad: { vao: {} } });
+  Object.assign(ctx.programs, { unitOutlineScreen: { name: 'screen', _uniforms: {} } });
+  Object.assign(ctx.gl, {
+    drawArrays(_mode: number, _start: number, count: number) {
+      assert.equal(count, 6);
+      fullscreen++;
+    },
+  });
+  const body = mesh();
+  frame(Array.from({ length: 300 }, (_, i) => item((i % 254) + 1, body)));
+  assert.equal(fullscreen, 1);
+  assert.equal(
+    draws.some((d) => d.pass === 'outline'),
+    false
+  );
+  frame([item(1, body)], true, 36);
+  assert.equal(fullscreen, 1);
 });

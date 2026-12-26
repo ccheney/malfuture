@@ -9,7 +9,7 @@ in vec3 vViewPos;
 in vec3 vViewNormal;
 in vec3 vColor;
 in vec3 vFlags;
-in vec3 vCorners;
+in vec4 vCorners;
 in float vBlinkMode;
 flat in float vBeaconPhase;
 in float vSeed;

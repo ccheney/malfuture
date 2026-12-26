@@ -1,3 +1,5 @@
+import { applyHarvest, type HarvestState } from './harvestState.js';
+import { applyFields, copyFields, unitFields, buildingFields } from './fieldSchema.js';
 /** Apply guest rosters in two hot loops, preserving entity identity and packet order. */
 import { TILE_SIZE, clamp } from '../../engine/math.js';
 import {
@@ -10,6 +12,7 @@ import {
 } from '../config.js';
 import type { NetSnapshot } from '../types.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
+import { guestVisibleSince } from './netVisibility.js';
 import { restoreWaypoints } from './commands.js';
 import { applySupportState, type SupportState } from './supportState.js';
 import { applyChitinForm } from './factionMechanics.js';
@@ -150,7 +153,8 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
       if (u) {
         // A row reappearing after an airlift is not a newly trained unit. The host already
         // included any actual production in its stats before reconciliation.
-        if (snap.teams?.[team]?.stats) sim.stats[team].unitsBuilt--;
+        if (sim.stats[team]) sim.stats[team].unitsBuilt--;
+        if (snap.netSeq) guestVisibleSince.set(u, snap.netSeq);
         u.id = id;
         u.x = x;
         u.y = y;
@@ -211,6 +215,10 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
       if (u.type === 'dropship' || u.boardTargetId != null || row[34]) {
         restoreAirlift(u, row[34] as AirliftState | undefined);
       }
+      applyFields(unitFields, u, ufm, true);
+      applyHarvest(u.harvester, ufm?.worker as HarvestState | undefined);
+      u.bountyMarkTeam = typeof ufm?.bm === 'number' ? ufm.bm : null;
+      u.morphing = Boolean(ufm?.mo);
       if (typeof ufm?.pc === 'number') u.popCost = ufm.pc;
       applySupportState(u, ufm?.support as SupportState | undefined);
       if (ufm) {
@@ -219,12 +227,9 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
         u.shieldRegenDelay = typeof ufm.srd === 'number' ? ufm.srd : 0;
         u.takingRad = Boolean(ufm.rad);
         u.scrapTier = typeof ufm.st === 'number' ? ufm.st : 0;
-        u.corrosionStacks = typeof ufm.cs === 'number' ? ufm.cs : 0;
-        u.corrosionTimer = typeof ufm.ct === 'number' ? ufm.ct : 0;
         u.anchored = Boolean(ufm.an);
         u.anchorTarget = ufm.at !== undefined ? Boolean(ufm.at) : Boolean(ufm.an);
         u.anchorProgress = typeof ufm.ap === 'number' ? ufm.ap : 0;
-        u.cloaked = Boolean(ufm.cl);
         u.stealthed = Boolean(ufm.sl);
         u.cloakTimer = typeof ufm.clk === 'number' ? ufm.clk : 0;
         // Shots reset the replicated reveal countdown. Reconstruct a kick
@@ -235,15 +240,7 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
         }
         u.firingRevealTimer = reveal;
         u.exposedTimer = typeof ufm.ex === 'number' ? ufm.ex : 0;
-        u.leapCooldown = typeof ufm.lc === 'number' ? ufm.lc : 0;
-        u.harpoonCooldown = typeof ufm.hc === 'number' ? ufm.hc : 0;
-        u.harpoonedTimer = typeof ufm.ht === 'number' ? ufm.ht : 0;
         u.harpoonedById = typeof ufm.hb === 'number' ? ufm.hb : null;
-        u.bountyTimer = typeof ufm.bt === 'number' ? ufm.bt : 0;
-        u.thermalMarkTimer = typeof ufm.tm === 'number' ? ufm.tm : 0;
-        u.preyMarkTimer = typeof ufm.pm === 'number' ? ufm.pm : 0;
-        u.burnTimer = typeof ufm.br === 'number' ? ufm.br : 0;
-        u.burnDps = typeof ufm.bd === 'number' ? ufm.bd : 0;
         u.morphTargetType = typeof ufm.mt === 'string' ? ufm.mt : null;
         u.morphProgress = typeof ufm.mp === 'number' ? ufm.mp : 0;
         u.packedBuildingType = ufm.pb === 'factory' || ufm.pb === 'droidbay' ? ufm.pb : null;
@@ -261,25 +258,14 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
         u.shieldRegenDelay = 0;
         u.takingRad = false;
         u.scrapTier = 0;
-        u.corrosionStacks = 0;
-        u.corrosionTimer = 0;
         u.anchored = false;
         u.anchorTarget = false;
         u.anchorProgress = 0;
-        u.cloaked = false;
         u.stealthed = false;
         u.cloakTimer = 0;
         u.firingRevealTimer = 0;
         u.exposedTimer = 0;
-        u.leapCooldown = 0;
-        u.harpoonCooldown = 0;
-        u.harpoonedTimer = 0;
         u.harpoonedById = null;
-        u.bountyTimer = 0;
-        u.thermalMarkTimer = 0;
-        u.preyMarkTimer = 0;
-        u.burnTimer = 0;
-        u.burnDps = 0;
         u.morphTargetType = null;
         u.morphProgress = 0;
         u.packedBuildingType = null;
@@ -374,9 +360,6 @@ export function reconcileGuestBuildings(sim: Simulation, snap: NetSnapshot, loca
     const furnaceStacks = typeof bfm?.fs === 'number' ? bfm.fs : 0;
     const harmonicTier = typeof bfm?.ht === 'number' ? bfm.ht : 0;
     const siphonPower = typeof bfm?.sp === 'number' ? bfm.sp : 0;
-    const freezeTimer = typeof bfm?.ft === 'number' ? bfm.ft : 0;
-    const armorFractureTimer = typeof bfm?.af === 'number' ? bfm.af : 0;
-
     roster?.seen.add(id);
     const existing = (roster ? roster.byId.get(id) : sim.buildings[i]) as
       | (SimBuildingState & NetBuildingInterpFields)
@@ -443,8 +426,7 @@ export function reconcileGuestBuildings(sim: Simulation, snap: NetSnapshot, loca
       existing.furnaceStacks = furnaceStacks;
       existing.harmonicTier = harmonicTier;
       existing.siphonPower = siphonPower;
-      existing.freezeTimer = freezeTimer;
-      existing.armorFractureTimer = armorFractureTimer;
+      applyFields(buildingFields, existing, bfm, true);
       if (type === 'refinery' || type === 'extractor') {
         existing.processingActive = deriveGuestProcessingActive(
           type,
@@ -546,8 +528,7 @@ export function reconcileGuestBuildings(sim: Simulation, snap: NetSnapshot, loca
         furnaceStacks,
         harmonicTier,
         siphonPower,
-        freezeTimer,
-        armorFractureTimer,
+        ...copyFields(buildingFields, bfm, true),
         ...(type === 'refinery' || type === 'extractor'
           ? { processingActive: deriveGuestProcessingActive(type, poweredOff, packing, buildProgress, ts) }
           : {}),

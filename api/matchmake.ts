@@ -4,6 +4,7 @@ import { createUpstashClient, handleOptionsPreflight, readStreamBuffer } from '.
 import { sanitizeReplayText as sanitizeText } from '../src/game/replayText.js';
 import {
   PqcError,
+  pqcErrorResponse,
   exportPublicBundle,
   isNativePqcSupported,
   loadOrCreateServerKeyring,
@@ -814,12 +815,8 @@ export function createMatchmakerHandler(opts: MatchmakerHandlerOptions = {}): Ma
       const cacheable = result.statusCode === 200 && isPlainListRequest(req);
       sendJson(res, result.statusCode, result.payload, cacheable ? PLAIN_LIST_CACHE : NO_STORE);
     } catch (err) {
-      if (err instanceof PqcError) {
-        sendJson(res, err.statusCode, { ok: false, error: err.message, code: err.code });
-        return;
-      }
-      const msg = err instanceof Error ? err.message : 'Matchmaker error';
-      sendJson(res, 500, { ok: false, error: msg });
+      const { statusCode, payload } = pqcErrorResponse(err, 'Matchmaker error');
+      sendJson(res, statusCode, payload);
     }
   };
 

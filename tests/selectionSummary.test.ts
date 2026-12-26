@@ -95,7 +95,7 @@ test('a squad summary equals its members’ cards added up, all through AI match
       for (const team of [0, 1])
         for (let k = 0; k < 4; k++) sim.spawnUnit(team, type, at.x + 14 + n * 3, at.z + 14 + team * 12 + k * 3);
     for (let tick = 1; tick <= 600; tick++) {
-      sim.update(0.05);
+      sim.step(0.05);
       if (tick % 60) continue;
       const view = asSimLike(sim);
       for (const viewer of [0, 1, -1]) {
@@ -143,7 +143,7 @@ test('it also holds for every unit and building type in every faction, with upgr
           scrapTier: Math.floor(next() * 3),
           empTimer: maybe(next() * 3) ?? 0,
           anchored: maybe(true, 0.1),
-          cloaked: maybe(true, 0.1),
+          stealthed: maybe(true, 0.1),
           inSteamCloud: maybe(true),
           harpoonedTimer: maybe(1, 0.1),
           morphProgress: maybe(next(), 0.1),

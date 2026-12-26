@@ -119,3 +119,21 @@ export function isSignedResponseMetadataValid(
     Math.abs(nowMs - sig.timestamp) <= MAX_SIGNED_RESPONSE_SKEW_MS
   );
 }
+
+/** Bind the host signature to all signaling inputs, including the DTLS fingerprint in the SDP. */
+export function signalAuthAction(body: Record<string, unknown>): string {
+  return (
+    'signal-v1:' +
+    JSON.stringify([
+      body.action,
+      body.hostSecret,
+      body.peerId,
+      body.maxPeers,
+      body.toPeerId,
+      body.offerId,
+      body.answer,
+      body.ackOffers,
+      body.hiddenSec,
+    ])
+  );
+}

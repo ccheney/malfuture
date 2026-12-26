@@ -789,9 +789,12 @@ describe('Issue #284: Battlefield column and full-screen map browser', () => {
     const users = Object.entries(sources).filter(([, code]) => /['"][^'"]*\/presetCardGraphs\.js['"]/.test(code));
     assert.deepEqual(
       users.map(([file]) => file),
-      ['../src/ui/dialogs.ts']
+      ['../src/ui/dialogs/controller.ts']
     );
     assert.doesNotMatch(users[0][1], /from '[^']*presetCardGraphs\.js'/);
-    assert.match(sources['../src/main.ts'], /lobbyStage\.raise\(\);\s+void dialogs\.loadPresetCardsAfterScene\(\);/);
+    assert.match(
+      sources['../src/app/mount.ts'],
+      /lobbyStage\.raise\(\);\s+void live\.dialogs\.loadPresetCardsAfterScene\(\);/
+    );
   });
 });

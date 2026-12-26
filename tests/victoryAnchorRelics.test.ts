@@ -143,7 +143,7 @@ test('Ironbloom siege battery: group unanchor unifies mixed states, separates st
   }
 });
 
-test('HUD anchor button updates live selection targets without stale closures and KeyG unanchors mixed selections', () => {
+test('HUD anchor button updates live selection targets without stale closures and the Siege Anchor hotkey unanchors mixed selections', () => {
   const sim = new Simulation({
     mapId: 'rustbasin',
     seed: 6160,
@@ -196,7 +196,7 @@ test('HUD anchor button updates live selection targets without stale closures an
   assert.equal(s1.anchored, false);
   assert.equal(s2.anchored, false);
 
-  // Re-anchor via KeyG hotkey while mixed group [s1, s2, scout] is selected
+  // Re-anchor via the Siege Anchor hotkey hotkey while mixed group [s1, s2, scout] is selected
   const input = Object.create(InputController.prototype) as InputController;
   input.readOnly = false;
   input.uiState = { selectedIds: [s1.id, s2.id, scout.id], mode: 'normal' } as never;

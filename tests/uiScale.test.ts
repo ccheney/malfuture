@@ -1,3 +1,4 @@
+import { uiSources } from './uiSource.js';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -140,14 +141,14 @@ test('Mobile desktop-redirect gate hides #lobby-stage, stacks above it, and susp
   assert.match(responsive, /html:not\(\.spectate-bypass\) #lobby-stage,/);
   assert.match(
     responsive,
-    /html:not\(\.spectate-bypass\) \.mobile-gate \{\s*position: fixed;\s*inset: 0;\s*z-index: 9500;/
+    /html:not\(\.spectate-bypass\) \.mobile-gate \{\s*position: fixed;\s*inset: 0;\s*z-index: var\(--z-modal\);/
   );
 
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/app/mount.ts'), 'utf8');
   assert.match(mainSrc, /suspendOpenModalsForGate/);
   assert.match(mainSrc, /restoreSuspendedModal/);
   assert.match(mainSrc, /d\.dataset\.gateSuspended = 'true'/);
 
-  const dialogsSrc = fs.readFileSync(path.join(ROOT, 'src/ui/dialogs.ts'), 'utf8');
+  const dialogsSrc = uiSources('dialogs');
   assert.match(dialogsSrc, /dialog\.dataset\?\.gateSuspended === 'true'/);
 });

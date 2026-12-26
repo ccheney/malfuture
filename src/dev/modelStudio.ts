@@ -1,6 +1,6 @@
 import { Mat4, Vec3 } from '../engine/math.js';
 import { acquireProgram, createTexture2D, VERTEX_STRIDE_FLOATS } from '../engine/gl.js';
-import { meshData } from '../engine/meshStore.js';
+import { fillMesh, meshData } from '../engine/meshStore.js';
 import type { ComicRenderer } from '../engine/renderer.js';
 import { poseUnitIconPart } from '../engine/render/iconBaker.js';
 import { frameViews } from '../engine/render/propCulling.js';
@@ -19,7 +19,7 @@ precision highp float;
 in vec2 vUv;
 uniform mat4 invVP, lightVP;
 uniform vec3 eye;
-uniform sampler2D depthMap;
+uniform highp sampler2DShadow depthMap;
 uniform float floorY;
 uniform vec3 paper;
 uniform bool matte;
@@ -40,7 +40,7 @@ void main(){
   vec3 uv=proj.xyz/proj.w*.5+.5;
   float shade=0.;
   for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++)
-    shade+=step(texture(depthMap,uv.xy+vec2(i,j)/1152.).r+.0003,uv.z)/9.;
+    shade+=(1.-texture(depthMap,vec3(uv.xy+vec2(i,j)/1152.,uv.z-.0003)))/9.;
   if(t>0. && ray.y<0. && r<13.){
     vec3 ground=bg*.91+vec3(.02,.06,.07)*stripe+vec3(.06)*smoothstep(.93,.99,grid);
     ground*=1.-.4*exp(-r*r*.17)-.46*shade;
@@ -269,10 +269,11 @@ export function createModelStudio(r: ComicRenderer) {
       const sample = model.list[0];
       const matrix = sample._partMats![0]!;
       const part = sample.model.parts[0];
+      fillMesh(gl, part.vbo);
       gl.bindVertexArray(part.vao);
       gl.vertexAttrib4f(5, matrix[12], matrix[13], matrix[14], matrix[0]);
       gl.vertexAttrib4f(6, 0, 0.28, model.crystal, sample.objectId);
-      gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+      gl.drawElements(gl.TRIANGLES, part.indexCount, part.indexType || gl.UNSIGNED_INT, 0);
     } else r._drawEntitiesGBuffer(model.list, null, camera, 0);
     gl.bindVertexArray(null);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);

@@ -1,3 +1,4 @@
+import { fillMesh } from '../meshStore.js';
 /** Pack each visible part once. All passes use the same transform, but
  * their subsets and the first occurrence of each geometry can differ. */
 import {
@@ -16,7 +17,7 @@ export const SURFACE = 2;
 export const OUTLINE = 4;
 export type EntityPass = typeof SHADOW | typeof SURFACE | typeof OUTLINE;
 
-// Three affine rows, six surface attributes, then the lifted team colour and ID.
+// Three affine rows, five surface attributes, then the lifted team colour and ID.
 export const ENTITY_INSTANCE_FLOATS = ENTITY_GBUF_STRIDE_FLOATS + 4;
 const STRIDE_BYTES = ENTITY_INSTANCE_FLOATS * Float32Array.BYTES_PER_ELEMENT;
 const INITIAL_CAPACITY = 4;
@@ -116,12 +117,13 @@ export class EntityPartBatch {
     this.residentCount = count;
   }
 
-  draw(gl: WebGL2RenderingContext, pass: EntityPass, frame: EntityFrame): number {
+  draw(gl: WebGL2RenderingContext, pass: EntityPass, frame: EntityFrame, distant = false): number {
     // Equal lists share one upload. Different caster and camera lists would
     // overwrite the same live buffer twice. Only send transforms to depth.
     const compactShadow = pass === SHADOW && (this.common & (SHADOW | SURFACE)) !== (SHADOW | SURFACE);
     if (!(this.residentPasses & pass)) this.upload(gl, pass, frame, compactShadow);
     let count = this.residentCount;
+    fillMesh(gl, this.part.vbo);
     let type = this.part.indexType || gl.UNSIGNED_INT;
     if (pass === OUTLINE) {
       if (this.outlineMesh === undefined) this.outlineMesh = uploadPartPositions(gl, this.part);
@@ -145,8 +147,10 @@ export class EntityPartBatch {
         this.surface = createPartInstanceVao(gl, this.part, this.shared.buffer, STRIDE_BYTES, 'surface');
       else gl.bindVertexArray(this.surface);
     }
-    gl.drawElementsInstanced(gl.TRIANGLES, this.part.indexCount, type, 0, count);
-    return (this.part.indexCount / 3) * count;
+    const indexCount =
+      distant && pass !== OUTLINE ? (this.part.lodCount ?? this.part.indexCount) : this.part.indexCount;
+    gl.drawElementsInstanced(gl.TRIANGLES, indexCount, type, 0, count);
+    return (indexCount / 3) * count;
   }
 
   dispose(gl: WebGL2RenderingContext): void {
@@ -233,7 +237,7 @@ export class EntityFrame {
     const stats = ctx._stats;
     for (let i = 0; i < batches.length; i++) {
       if (!(batches[i].passes & pass)) continue;
-      const triangles = batches[i].draw(gl, pass, this);
+      const triangles = batches[i].draw(gl, pass, this, ctx._distantModels);
       if (stats) {
         stats.drawCalls++;
         stats.triangles += triangles;

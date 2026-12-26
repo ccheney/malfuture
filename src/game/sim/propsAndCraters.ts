@@ -1,3 +1,4 @@
+import { updateCollapsePose, finishPropCollapse } from './propState.js';
 /**
  * Destructible city props, crystal obstruction, terrain craters, rubble/wreckage buffers, and collateral AoE.
  */
@@ -584,10 +585,7 @@ export const propsAndCratersMethods = {
       }
       prop.collapseProgress = Math.min(1.0, prop.collapseProgress + dt / 1.35);
       const p = prop.collapseProgress;
-      const scale = prop.baseScale || 1.0;
-      prop.y = prop.baseY - p * p * (6.2 * scale);
-      prop.yaw =
-        (prop.baseYaw ?? prop.yaw) + Math.sin(p * Math.PI * 14.0 + (prop.propId || 0)) * 0.045 * (1.0 - p * 0.4);
+      updateCollapsePose(prop);
 
       if (p >= 0.6 && prop.blocksPath) {
         prop.blocksPath = false;
@@ -601,9 +599,7 @@ export const propsAndCratersMethods = {
         // Static batches already hid the prop when it started collapsing.
         // Motion reads the live pose. Refresh baked lights on destruction.
         publishPropChange(this, prop);
-        prop.state = 'destroyed';
-        prop.scale = 0.0;
-        prop.blocksPath = false;
+        finishPropCollapse(prop);
         this.pathfinder.clearPropTiles(prop.blockedTiles);
         this._unlockDemolishedTiles(prop.blockedTiles);
         this._collapsingProps.splice(i, 1);
@@ -684,7 +680,7 @@ export const propsAndCratersMethods = {
       this._mergeTerrainDirtyBounds(minTx - 1, maxTx + 1, minTz - 1, maxTz + 1);
     }
 
-    this.pathfinder?.invalidateReachabilityCache?.();
+    this.pathfinder?.invalidateReachabilityCache?.({ minTx, minTz, maxTx, maxTz, groundOnly: true });
     // Rebuilding terrain after a save or a delayed network delivery must
     // preserve the original heat age, without replaying impact sounds.
     const time = typeof impactTime === 'number' && Number.isFinite(impactTime) ? impactTime : this.time;
