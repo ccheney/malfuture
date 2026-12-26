@@ -1,23 +1,34 @@
-# Break the Line
+# Trailers
 
-[Download the match replay](./Break-the-Line.malfreplay?raw=true) and choose **Import .malfreplay** under **Battlefield Replays**. Choose Ironbloom to see the fog of war from the trailer, or switch to Glassbone to see the counterattack take shape.
+Both trailers were made from [MALFUTURE v1.9.11](https://github.com/ccheney/malfuture/releases/tag/v1.9.11). The game simulates and draws everything in the world. The camera moves, motion blur, titles and sound mix were added for the trailers.
 
-The minute-long gameplay trailer follows one 14-minute, 4-second skirmish on Blackout Megaplex in [MALFUTURE v1.5.1](https://github.com/ccheney/malfuture/releases/tag/v1.5.1). Ironbloom used automated player commands against the built-in Glassbone AI on Easy. Each side started with 7,500 credits on seed 229, with relic and sacred victory disabled.
+## One Take
 
-The opening jumps ahead to the perimeter fight. The edit cuts between real-time passages, sometimes hiding the HUD. Camera moves, the color grade, titles and sound mix are part of the edit. The game handled construction, movement, combat and destruction.
+[Watch the gameplay trailer](https://github.com/user-attachments/assets/6001d68d-dbe9-4ce2-a054-b8e1ee877ca0)
+
+The gameplay trailer is one unbroken camera move through one 14-minute stretch of a skirmish on Pentad Concourse. All five factions are played by the built-in AI on Brutal, each starting with 7,500 credits. The map seed is 42, and both caches and disasters are set to Chaos.
+
+There are no cuts, but time doesn't run evenly. The clock in the corner shows the match time and how fast it is passing: up to 47× between events, and slower than real time for the crash.
 
 | Trailer | Match | What to look for |
 | --- | --- | --- |
-| 0:00 | 12:03 | Glassbone's prism defenses catch the first tanks at the perimeter. |
-| 0:07 | 0:06 | Ironbloom places its War Foundry just north of the yard. |
-| 0:12 | 1:02 | The first tank rolls out. |
-| 0:16 | 6:54 | The first column leaves the base. |
-| 0:24 | 9:28 | Tanks engage the defenders on the road. |
-| 0:28 | 9:58 | Reinforcements meet resistance in the city center. |
-| 0:31 | 11:49 | The army regroups near the elevated tracks. |
-| 0:38 | 12:07 | The column breaks through to the base. |
-| 0:45 | 12:27 | Glassbone loses its construction yard. |
-| 0:48 | 12:53 | Glassbone strikes back at Ironbloom's refineries. |
-| 0:52 | 13:05 | More of Glassbone's production buildings fall. |
+| 0:00 | 0:00 | Ironbloom builds its base, seen through the in-game HUD. |
+| 0:09 | 2:58 | The camera drops to street level inside the Ironbloom base. |
+| 0:14 | 4:33 | Rain moves in over the megacity towers. |
+| 0:21 | 6:22 | A dreadnought falls out of orbit. It hits the city at 0:28. |
+| 0:33 | 7:50 | Aurelia's base, just before its launchpad fires. |
+| 0:48 | 8:23 | The launch tower catches the returning booster. |
+| 0:52 | 9:38 | Chitin swarms Ironbloom's refinery. |
+| 1:00 | 10:28 | Chitin's hives, across the map. |
+| 1:03 | 11:42 | Rustborn fights over a refinery. |
+| 1:07 | 11:54 | Glassbone's base. |
+| 1:12 | 12:43 | A meteor shower lands in the streets. |
+| 1:20 | 12:59 | The camera pulls back until all five bases are in view. |
 
-The replay continues through Ironbloom's victory at 14:04. All 29 recorded checkpoints matched on playback in v1.5.1.
+## Nobody Looked Up
+
+[Watch the cinematic trailer](https://github.com/user-attachments/assets/adc4679e-b9b0-4c60-8334-6e2cca9521aa)
+
+Five commanders report that their superweapons are ready, one second before a dreadnought lands on all of them.
+
+This one is staged. Five armies were placed around a crossroads with extra health and told to attack. The disasters, the strikes and the closing salvage convoy were set off on cue. The fighting, the explosions and the wreck come from the simulation. The counter in the corner is the simulation's own clock, slowed to about 1/50 speed while it hangs.

@@ -6,15 +6,15 @@
 
 [Play instantly in your browser at malfuture.com](https://malfuture.com)
 
-## Gameplay Trailer — Break the Line
+## Gameplay Trailer — One Take
 
-https://github.com/user-attachments/assets/3d877060-8c3f-4485-aea8-4bd634417a6e
+https://github.com/user-attachments/assets/6001d68d-dbe9-4ce2-a054-b8e1ee877ca0
 
-[Watch the full match in-game](docs/trailers/README.md)
+Five armies, one match, no cuts. [See what happens when](docs/trailers/README.md)
 
-## Cinematic Trailer — The Last District
+## Cinematic Trailer — Nobody Looked Up
 
-https://github.com/user-attachments/assets/ee32fac2-d61b-40af-9cb3-5a8ad30ccce4
+https://github.com/user-attachments/assets/adc4679e-b9b0-4c60-8334-6e2cca9521aa
 
 ## Download the Desktop App
 
