@@ -66,7 +66,7 @@ export function restorePathRequests(sim: Simulation, saved?: ReturnType<typeof s
 }
 
 export function hullClearance(unit: SimUnitState): 1 | 2 | 3 {
-  if (unit.type === 'leviathan' || unit.radius > 1) return 3;
+  if (unit.type === 'leviathan' || unit.radius >= 1.2) return 3;
   return unit.radius >= 0.8 ? 2 : 1;
 }
 
