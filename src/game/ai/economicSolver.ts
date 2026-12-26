@@ -1987,28 +1987,8 @@ export class AIEconomicSolver {
   // Rate-Aware Building Queue Selection
   // -------------------------------------------------------------------------
 
-  chooseNextBuilding(
-    teamState: AITeamState | null | undefined,
-    myBuildings: AIBuildingState[],
-    myUnits: AIUnitState[],
-    perceptionSnap: Partial<AIPerceptionSnapshot> | null = null,
-    influenceMap: AIInfluenceMap | null = null,
-    brainState: AIBrainState | null = null,
-    forQueue = false,
-    productionReserve: SavingTarget | null = null,
-    counters = assessCounters(this.sim, this.team, perceptionSnap, brainState, this.usesCounters, myBuildings)
-  ): BuildingPlan | null {
-    const buildingInventory = this._buildingInventory(
-      teamState,
-      myBuildings,
-      myUnits,
-      perceptionSnap,
-      influenceMap,
-      brainState,
-      forQueue,
-      productionReserve,
-      counters
-    );
+  chooseNextBuilding(...args: Parameters<AIEconomicSolver['_buildingInventory']>): BuildingPlan | null {
+    const buildingInventory = this._buildingInventory(...args);
 
     if (!buildingInventory) return null;
 
@@ -3587,24 +3567,8 @@ export class AIEconomicSolver {
   // Counter-Unit Composition Matrix
   // -------------------------------------------------------------------------
 
-  chooseNextUnit(
-    category: 'vehicle' | 'helipad' | 'droid' | string,
-    teamState: AITeamState | null | undefined,
-    myBuildings: AIBuildingState[],
-    myUnits: AIUnitState[],
-    perceptionSnap: Partial<AIPerceptionSnapshot> | null = null,
-    brainState: AIBrainState | null = null,
-    counters = assessCounters(this.sim, this.team, perceptionSnap, brainState, this.usesCounters, myBuildings)
-  ): string | null {
-    const unitRoster = this._unitRoster(
-      category,
-      teamState,
-      myBuildings,
-      myUnits,
-      perceptionSnap,
-      brainState,
-      counters
-    );
+  chooseNextUnit(...args: Parameters<AIEconomicSolver['_unitRoster']>): string | null {
+    const unitRoster = this._unitRoster(...args);
 
     if (!unitRoster) return null;
 
@@ -3620,6 +3584,7 @@ export class AIEconomicSolver {
 
     if (typeof trainingPriorities === 'string') return trainingPriorities;
 
+    const [category] = args;
     const lanes = { helipad: this._aircraft, vehicle: this._vehicle, droid: this._infantry };
     if (category !== 'helipad' && category !== 'vehicle' && category !== 'droid') return null;
     return lanes[category].call(this, trainingPriorities);
@@ -5395,29 +5360,15 @@ export class AIEconomicSolver {
 
   private _planUpgrades(input: Extract<ReturnType<AIEconomicSolver['_prepareProduction']>, { sim: object }>) {
     const {
-      perceptionSnap,
-      brainState,
       sim,
       ts,
       myBuildings,
       myUnits,
       counters,
-      easy,
       crisisMobilizing,
       migratingHold,
-      isDefenderRole,
       hasFactory,
-      refCountNow,
-      harvesters,
-      combatCount,
-      coreCount,
-      workforce,
       urgentDefense,
-      repelRaid,
-      reserveWorker,
-      hasTech,
-      hireSapper,
-      reserveRig,
       recovery,
       productionReserve,
     } = input;
@@ -5442,10 +5393,10 @@ export class AIEconomicSolver {
     } else {
       const established =
         this._countBuildings(myBuildings, 'factory') >= 2 &&
-        harvesters >= 2 &&
-        refCountNow >= 2 &&
-        !reserveWorker &&
-        coreCount > 0;
+        input.harvesters >= 2 &&
+        input.refCountNow >= 2 &&
+        !input.reserveWorker &&
+        input.coreCount > 0;
       const canInvest =
         established &&
         this.maxFactories >= 2 &&
@@ -5454,8 +5405,9 @@ export class AIEconomicSolver {
         !ts.lowPower &&
         !recovery &&
         !myBuildings.some((b) => b.upgradingTier);
-      const developing = canInvest && hasTech && coreCount >= 2;
-      const atForceLimit = hasFactory && !urgentDefense && !reserveWorker && combatCount >= this.maxCombatUnits;
+      const developing = canInvest && input.hasTech && input.coreCount >= 2;
+      const atForceLimit =
+        hasFactory && !urgentDefense && !input.reserveWorker && input.combatCount >= this.maxCombatUnits;
       const yard = planYardUpgrade(sim, this.team, myBuildings, developing, !!recovery, atForceLimit);
       const yardResult =
         yard &&
@@ -5466,10 +5418,10 @@ export class AIEconomicSolver {
       if (
         !yard &&
         hasFactory &&
-        !isDefenderRole &&
+        !input.isDefenderRole &&
         !urgentDefense &&
-        canDivertForExpansion(counters, perceptionSnap?.underAttack) &&
-        !workforce.replace &&
+        canDivertForExpansion(counters, input.perceptionSnap?.underAttack) &&
+        !input.workforce.replace &&
         !recovery &&
         capacityPlan(sim, myBuildings, myUnits, ts).expand
       ) {
@@ -5485,7 +5437,7 @@ export class AIEconomicSolver {
       }
 
       const savingCoreMacro = Boolean(
-        !easy &&
+        !input.easy &&
         this._savingForBuilding &&
         (this._savingForBuilding.type === 'factory' ||
           this._savingForBuilding.type === 'refinery' ||
@@ -5493,18 +5445,33 @@ export class AIEconomicSolver {
           this._savingForBuilding.type === 'power' ||
           this._savingForBuilding.type === 'extractor')
       );
-      if (!recovery && !this._savingForYard && !urgentDefense && !repelRaid && (!savingCoreMacro || established)) {
+      if (
+        !recovery &&
+        !this._savingForYard &&
+        !urgentDefense &&
+        !input.repelRaid &&
+        (!savingCoreMacro || established)
+      ) {
         const result = this._tryUpgradeFacilities(
           ts,
           myBuildings,
           myUnits,
-          coreCount === 0 || reserveWorker || hireSapper || reserveRig ? productionReserve : null,
+          input.coreCount === 0 || input.reserveWorker || input.hireSapper || input.reserveRig
+            ? productionReserve
+            : null,
           canInvest && !yardResult && !productionReserve
         );
         if (typeof result === 'object') savingUpgrade = result;
       }
 
-      if (!recovery && !this._savingForYard && !savingUpgrade && !urgentDefense && !repelRaid && !savingCoreMacro) {
+      if (
+        !recovery &&
+        !this._savingForYard &&
+        !savingUpgrade &&
+        !urgentDefense &&
+        !input.repelRaid &&
+        !savingCoreMacro
+      ) {
         const result = this._tryUpgradeSilos(ts, myBuildings, myUnits, productionReserve, developing && !yardResult);
         if (typeof result === 'object') savingUpgrade = result;
       }
@@ -5517,7 +5484,7 @@ export class AIEconomicSolver {
         !productionReserve &&
         this._hasBuilding(myBuildings, 'wonder', true)
       ) {
-        savingUpgrade = planSkirmishWonder(sim, this.team, ts, myBuildings, myUnits, brainState);
+        savingUpgrade = planSkirmishWonder(sim, this.team, ts, myBuildings, myUnits, input.brainState);
       }
     }
 
