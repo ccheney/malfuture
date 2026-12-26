@@ -132,6 +132,7 @@ const economy = [
   '_savingForResearch',
   '_savingForYard',
   '_plannedSpot',
+  '_nextProbe',
   '_unitProdTimer',
   '_preFactoryDroidsQueued',
   '_lastEarnedSample',
