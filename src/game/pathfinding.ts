@@ -44,7 +44,15 @@ export interface WorldCoord {
   z: number;
 }
 
+export interface PathWork {
+  limit: number;
+  expanded: number;
+  partial: boolean;
+  interrupted?: boolean;
+  reserveField?: (goal: number) => boolean;
+}
 export interface PathOptions {
+  work?: PathWork;
   teamAlliance?: number;
   teamId?: number;
   movementClass?: MovementClass | string;
@@ -1134,7 +1142,13 @@ export class Pathfinder {
     const startIdx = sz * MAP_SIZE + sx;
     const goalIdx = gz * MAP_SIZE + gx;
     if (smooth && (options.shared || options.landmarks)) {
-      const tiles = this.sharedRoutes(resolvedOpts).route(startIdx, goalIdx, options.landmarks ?? [], allowPartial);
+      const tiles = this.sharedRoutes(resolvedOpts).route(
+        startIdx,
+        goalIdx,
+        options.landmarks ?? [],
+        allowPartial,
+        options.work?.reserveField
+      );
       if (tiles) return tiles.map((idx) => ({ tx: idx % MAP_SIZE, tz: Math.floor(idx / MAP_SIZE) }));
     }
     // Smoothing probes the whole segment first. If it passes even the
@@ -1146,7 +1160,7 @@ export class Pathfinder {
         { tx: gx, tz: gz },
       ];
     }
-    const prior = exhaustedSearches.get(this);
+    const prior = options.work ? undefined : exhaustedSearches.get(this);
     let partialBound = -1;
     if (
       prior &&
@@ -1226,6 +1240,26 @@ export class Pathfinder {
       if (this._visitStamp[curIdx] === closed) continue;
       this._visitStamp[curIdx] = closed;
 
+      if (options.work) {
+        if (options.work.expanded >= options.work.limit) {
+          // Very long detours can exceed a full forward-search allowance.
+          // A reserved reverse field can finish without repeating that A*.
+          if (!options.shared && options.work.reserveField?.(goalIdx)) {
+            const route = this.sharedRoutes(resolvedOpts).route(
+              startIdx,
+              goalIdx,
+              [],
+              false,
+              options.work.reserveField
+            );
+            if (route) return route.map((idx) => ({ tx: idx % MAP_SIZE, tz: Math.floor(idx / MAP_SIZE) }));
+          }
+          options.work.interrupted = true;
+          options.work.partial = true;
+          return allowPartial ? this._tracePath(startIdx, closestIdx, smooth, resolvedOpts) : [];
+        }
+        options.work.expanded++;
+      }
       const cx = curIdx % MAP_SIZE;
       const cz = (curIdx - cx) / MAP_SIZE;
       if (options.exploredBounds) includeTile(options.exploredBounds, curIdx);
@@ -1293,6 +1327,9 @@ export class Pathfinder {
   }
 
   private moverFor({ teamAlliance, teamId, moveCode, clearance }: ResolvedPathOptions): Mover {
+    // Small and medium hulls have identical outgoing edges. A medium
+    // hull only rejects isolated starts and goals, before route lookup.
+    clearance = clearance === 3 ? 3 : 1;
     const { movers, routes } = this.currentResults();
     for (const m of movers) {
       if (
@@ -1490,6 +1527,11 @@ export class Pathfinder {
    * Returns world-space waypoints [{x, z}, ...] omitting the start tile.
    */
   findPathWorld(wx0: number, wz0: number, wx1: number, wz1: number, options: PathOptions = {}): WorldCoord[] {
+    if (options.work) {
+      options.work.expanded = 0;
+      options.work.partial = false;
+      options.work.interrupted = false;
+    }
     const start = this.map.worldToTile(wx0, wz0);
     const goal = this.map.worldToTile(wx1, wz1);
     const resolved = resolvePathOptions(options);
@@ -1519,6 +1561,12 @@ export class Pathfinder {
     // exact world segment would otherwise clip a rail, shore or obstacle.
     const first = tilePath[0];
     const last = tilePath[tilePath.length - 1];
+    if (
+      options.work &&
+      (last.tx !== goal.tx || last.tz !== goal.tz) &&
+      this._isTileWalkableFast(goal.tx, goal.tz, teamAlliance, moveCode, teamId, resolved.clearance)
+    )
+      options.work.partial = true;
     const center = this.map.tileToWorld(last.tx, last.tz);
     const direct =
       last.tx === goal.tx && last.tz === goal.tz && this.isWorldWalkableFast(wx1, wz1, teamAlliance, moveCode, teamId);
@@ -1558,7 +1606,13 @@ export class Pathfinder {
   // their own waypoints, including the exact destination within a tile.
   private worldRoute(start: TileCoord, goal: TileCoord, options: PathOptions): TileCoord[] {
     const resolved = resolvePathOptions(options);
-    if (typeof options !== 'object' || options.smooth === false || resolved.moveCode === 2 || options.landmarks) {
+    if (
+      typeof options !== 'object' ||
+      options.smooth === false ||
+      resolved.moveCode === 2 ||
+      options.landmarks ||
+      options.work
+    ) {
       return this.findPath(start.tx, start.tz, goal.tx, goal.tz, options);
     }
     const mover = this.moverFor(resolved);

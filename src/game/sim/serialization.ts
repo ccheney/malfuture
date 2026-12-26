@@ -2,6 +2,7 @@
  * Full simulation save-state serialization and restoration.
  */
 
+import { restorePathRequests, savePathRequests } from './pathRequests.js';
 import { copyObject } from './copyObject.js';
 import { movementHeight } from './movementHeight.js';
 import { copySupportState, applySupportState, copyDrone, type SupportState } from './supportState.js';
@@ -400,6 +401,7 @@ interface SavedSnapshot extends MatchModeAndSystemFields {
   buildings?: SavedBuildingState[];
   units?: SavedUnitState[];
   commanders?: SavedCommander[];
+  pathRequests?: ReturnType<typeof savePathRequests>;
   recentLosses?: Simulation['_recentLosses'];
   projectiles?: SimProjectile[];
   activeSwarms?: SimActiveSwarm[];
@@ -1322,6 +1324,7 @@ export const serializationMethods = {
       buildings,
       units,
       commanders: saveCommanders(this),
+      pathRequests: savePathRequests(this),
       recentLosses: this._recentLosses.map((loss) => ({ ...loss })),
       ...(this.projectiles.length > 0 ? { projectiles: this.projectiles.map((p) => ({ ...p })) } : {}),
       activeSwarms: this.activeSwarms.map((s) => ({ ...s })),
@@ -2253,6 +2256,7 @@ export const serializationMethods = {
     this._rebuildEntityIndexMaps();
     this._recentLosses = (snap.recentLosses ?? []).map((loss) => ({ ...loss }));
     restoreCommanders(this, snap.commanders);
+    restorePathRequests(this, snap.pathRequests);
     this._rebuildDiplomacyMatrices();
     this._rebuildUnitSpatialGrid();
     this._checkVictory();

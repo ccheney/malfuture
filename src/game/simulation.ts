@@ -30,6 +30,7 @@ import {
   type CrystalSimLike,
   type PublishedCrystalTiles,
 } from './crystalSim.js';
+import { createPathRequests, beginNavigationTick } from './sim/pathRequests.js';
 import { Pathfinder } from './pathfinding.js';
 import { FogOfWar } from './fogOfWar.js';
 import { AIController } from './ai.js';
@@ -1170,19 +1171,21 @@ export interface SimPathfinder {
     z0: number,
     x1: number,
     z1: number,
-    teamAllianceOrOptions?: number | { teamAlliance?: number; teamId?: number; movementClass?: string },
+    teamAllianceOrOptions?:
+      | number
+      | { teamAlliance?: number; teamId?: number; movementClass?: string; clearance?: 1 | 2 | 3 },
     movementClassArg?: string
   ) => boolean;
   isTileWalkable: (
     tx: number,
     tz: number,
-    teamAlliance?: number | { teamAlliance?: number; teamId?: number; movementClass?: string },
+    teamAlliance?: number | { teamAlliance?: number; teamId?: number; movementClass?: string; clearance?: 1 | 2 | 3 },
     movementClass?: string
   ) => boolean;
   isWorldWalkable: (
     wx: number,
     wz: number,
-    opts?: number | { teamAlliance?: number; teamId?: number; movementClass?: string }
+    opts?: number | { teamAlliance?: number; teamId?: number; movementClass?: string; clearance?: 1 | 2 | 3 }
   ) => boolean;
   findNearestWalkable: (
     tx: number,
@@ -1190,7 +1193,7 @@ export interface SimPathfinder {
     maxRadius?: number,
     avoidTx?: number,
     avoidTz?: number,
-    teamAlliance?: number | { teamAlliance?: number; teamId?: number; movementClass?: string },
+    teamAlliance?: number | { teamAlliance?: number; teamId?: number; movementClass?: string; clearance?: 1 | 2 | 3 },
     movementClass?: string
   ) => { tx: number; tz: number } | null;
   findPathWorld: FindPathWorldFn;
@@ -1551,6 +1554,7 @@ export class Simulation {
   map: SimMap;
   crystalSim: SimCrystalSim;
   pathfinder: SimPathfinder;
+  pathRequests = createPathRequests();
   fog: SimFog;
   teamFogs: SimFog[];
   dayNight: SimDayNight;
@@ -2776,6 +2780,7 @@ export class Simulation {
     for (let t = 0; t < this.teams.length; t++) {
       if (this.teams[t]) this.teams[t].alloyDrain = 0;
     }
+    beginNavigationTick(this);
     this._updateEnvironment(stepDt);
 
     // Tick commander power cooldowns and active recon zones

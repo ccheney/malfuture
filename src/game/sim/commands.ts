@@ -13,6 +13,7 @@ import { inDropshipRange } from './airliftRules.js';
 import { canAttackLayer } from './airCombat.js';
 import { isSupportVehicle, supportFormation, readSupportOrder } from './supportOrders.js';
 import { canTargetHeavyDrone } from './logisticsTriage.js';
+import { requestPath, hullClearance } from './pathRequests.js';
 import { groundMoveCode } from './movementHeight.js';
 import {
   assignHarvesterCrystalPath,
@@ -160,41 +161,18 @@ export const commandsMethods = {
     tx: number,
     tz: number,
     shared = false,
-    landmarks?: number[]
+    landmarks?: number[],
+    priority?: number
   ): Array<{ x: number; z: number }> {
-    if (u.flying) {
-      u.pathBlocked = false;
-      u.pathBlockedReason = undefined;
-      return [{ x: tx, z: tz }];
-    }
-    const alliance = this._getAlliance(u.team);
-    const movementClass = groundMoveCode(u) ? 'hover' : 'ground';
-    const path = this.pathfinder.findPathWorld(u.x, u.z, tx, tz, {
-      teamAlliance: alliance,
-      teamId: u.team,
-      movementClass,
+    return requestPath(
+      this,
+      u,
+      tx,
+      tz,
       shared,
-      landmarks: shared ? landmarks : undefined,
-    });
-    if (path.length > 0) {
-      u.pathBlocked = false;
-      u.pathBlockedReason = undefined;
-      return path;
-    }
-    if (Math.hypot(tx - u.x, tz - u.z) > 1.5) {
-      u.pathBlocked = true;
-      u.pathBlockedReason = 'no_path';
-    }
-    // A walkable goal may be on a disconnected shore. Advance only as
-    // far as a real path reaches, never directly toward an isolated tile.
-    return this.pathfinder.findPathWorld(u.x, u.z, tx, tz, {
-      teamAlliance: alliance,
-      teamId: u.team,
-      movementClass,
-      allowPartial: true,
-      shared,
-      landmarks: shared ? landmarks : undefined,
-    });
+      landmarks,
+      priority ?? (u.type === 'harvester' || u.type === 'salvager' ? 2 : 1)
+    );
   },
 
   setUnitStance(this: Simulation, unitIds: number | number[], stance: string): boolean {
@@ -243,11 +221,29 @@ export const commandsMethods = {
     const cols = Math.ceil(Math.sqrt(unitsToOrder.length));
     const support = attackMove ? supportFormation(unitsToOrder, gx, gz, queue) : undefined;
     const spacing = 1.9;
+    let fx = 0,
+      fz = 0;
+    for (const unit of unitsToOrder) {
+      fx += gx - unit.x;
+      fz += gz - unit.z;
+    }
+    const length = Math.sqrt(fx * fx + fz * fz);
+    if (length > 0.001) {
+      fx /= length;
+      fz /= length;
+    } else {
+      fx = 0;
+      fz = 1;
+    }
     const rows = Math.ceil(unitsToOrder.length / cols);
-    const place = (row: number, col: number) => ({
-      x: clamp(gx + (col - (cols - 1) * 0.5) * spacing, 1.5, WORLD_SIZE - 1.5),
-      z: clamp(gz + (row - (rows - 1) * 0.5) * spacing, 1.5, WORLD_SIZE - 1.5),
-    });
+    const place = (row: number, col: number) => {
+      const across = (col - (cols - 1) * 0.5) * spacing;
+      const along = (row - (rows - 1) * 0.5) * spacing;
+      return {
+        x: clamp(gx + across * fz + along * fx, 1.5, WORLD_SIZE - 1.5),
+        z: clamp(gz - across * fx + along * fz, 1.5, WORLD_SIZE - 1.5),
+      };
+    };
     // Ways into a large formation pass near its closest corner, and the farthest one tells how short
     // they can be. So the order starts by searching from those two.
     const landmarks: number[] = [];
@@ -267,7 +263,27 @@ export const commandsMethods = {
       const u = unitsToOrder[i];
       if (attackMove && u.stance === 'hold' && isSupportVehicle(u.type)) continue;
       const order = support?.get(u.id);
-      const { x: tx, z: tz } = place(Math.floor(i / cols), i % cols);
+      let { x: tx, z: tz } = place(Math.floor(i / cols), i % cols);
+      if (!u.flying && unitsToOrder.length > 1) {
+        const slot = this.map.worldToTile(tx, tz);
+        const movement = {
+          teamAlliance: this._getAlliance(u.team),
+          teamId: u.team,
+          movementClass: groundMoveCode(u) ? 'hover' : 'ground',
+          clearance: hullClearance(u),
+        };
+        if (!this.pathfinder.isTileWalkable(slot.tx, slot.tz, movement)) {
+          const nearest = this.pathfinder.findNearestWalkable(
+            slot.tx,
+            slot.tz,
+            6,
+            u.x / TILE_SIZE,
+            u.z / TILE_SIZE,
+            movement
+          );
+          if (nearest) ({ x: tx, z: tz } = this.map.tileToWorld(nearest.tx, nearest.tz));
+        }
+      }
       if (u.liftOrigin && !inDropshipRange(u, tx, tz)) continue;
 
       const isBusy = isUnitBusyForQueue(u);
@@ -277,7 +293,7 @@ export const commandsMethods = {
         u.waypoints.push(wp);
         u.patrolPoints = [];
       } else {
-        startUnitMove(u, tx, tz, order ? [] : this._computePathForUnit(u, tx, tz, army, landmarks), attackMove);
+        startUnitMove(u, tx, tz, order ? [] : this._computePathForUnit(u, tx, tz, army, landmarks, 0), attackMove);
         if (order) {
           u.supportOrder = order;
           u.moveGoal = null;
@@ -414,7 +430,7 @@ export const commandsMethods = {
       resetUnitCombatOrders(u);
       u.attackTargetId = target.id;
       u.state = 'ATTACKING';
-      u.path = this._computePathForUnit(u, target.x, target.z, army);
+      u.path = this._computePathForUnit(u, target.x, target.z, army, undefined, 0);
     });
   },
 
@@ -613,6 +629,7 @@ export const commandsMethods = {
   issueStop(this: Simulation, unitIds: number | number[]): void {
     this.strategy?.noteManualTowOrder?.(unitIds);
     forEachLivingUnit(this, unitIds, (u) => {
+      this.pathRequests.pending.delete(u.id);
       u.path = [];
       resetUnitCombatOrders(u);
       u.moveGoal = null;

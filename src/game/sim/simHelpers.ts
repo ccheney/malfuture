@@ -3,6 +3,7 @@
  * drone step decay, and mode/AI initialization across src/game/sim/ and simulation.ts.
  */
 
+import { requestPath } from './pathRequests.js';
 import { MAP_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, normalizeGauntletConfig } from '../config.js';
 import { BIOME } from '../mapGen.js';
@@ -481,10 +482,7 @@ export function assignHarvesterCrystalPath(
   if (setMoveGoal) {
     u.moveGoal = { x: w.x, z: w.z };
   }
-  u.path = sim.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
-    teamAlliance: sim._getAlliance(u.team),
-    teamId: u.team,
-  });
+  u.path = requestPath(sim, u, w.x, w.z, false, undefined, 0);
 }
 
 export function forEachAoeBuilding(
