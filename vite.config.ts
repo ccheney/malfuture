@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
@@ -456,6 +457,17 @@ export default defineConfig(({ command }) => {
       startWorkersEarly(),
       shareCodeWithWorkers(),
       writeOutTables(),
+      {
+        name: 'bake-model-library',
+        apply: 'build',
+        closeBundle() {
+          execFileSync(
+            'bun',
+            [resolve(import.meta.dirname, 'tools/bake-models.ts'), resolve(import.meta.dirname, 'dist/assets')],
+            { stdio: 'inherit' }
+          );
+        },
+      },
       stampAssetVersions(resolve(import.meta.dirname, 'assets'), desktop || Boolean(bundleLocale)),
     ],
     fmt: {

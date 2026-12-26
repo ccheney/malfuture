@@ -307,14 +307,15 @@ export function uploadFallbackCanvasRects(
   sourceCanvas: HTMLCanvasElement | OffscreenCanvas,
   uploader: AtlasRectUploader,
   slots: readonly AtlasRect[],
-  dirtyIndices: readonly number[]
+  dirtyIndices: readonly number[],
+  updateMips = true
 ): void {
   if (!dirtyIndices.length || gl.isContextLost?.()) return;
   gl.bindTexture(gl.TEXTURE_2D, texture);
   if (!uploader.upload(gl, sourceCanvas, slots, dirtyIndices)) {
     gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, sourceCanvas);
   }
-  if (typeof gl.generateMipmap === 'function') {
+  if (updateMips && typeof gl.generateMipmap === 'function') {
     gl.generateMipmap(gl.TEXTURE_2D);
   }
   gl.bindTexture(gl.TEXTURE_2D, null);

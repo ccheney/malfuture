@@ -242,7 +242,14 @@ export function buildWorldRim(map: RenderMapLike, size: number, terrain: Float32
       stone(basalt, 0.76 + r * 0.23),
     ];
     starts[k] = m.vertexCount * VERTEX_STRIDE_FLOATS;
-    for (let j = 0; j < layers.length; j++) m.addQuad(a[j], b[j], b[j + 1], a[j + 1], layers[j]);
+    for (let j = 0; j < layers.length; j++) {
+      if (j >= 3) m.addQuad(a[j], b[j], b[j + 1], a[j + 1], layers[j]);
+      else {
+        // The deformable seam below is patched as six independent corners per row.
+        m.addTriangle(a[j], b[j], b[j + 1], null, null, null, layers[j]);
+        m.addTriangle(a[j], b[j + 1], a[j + 1], null, null, null, layers[j]);
+      }
+    }
     m.addTriangle(a[7], b[7], bottom, null, null, null, layers[6]);
 
     const shelf = plateReach(Math.floor(k / size), (i + 0.5) / size, 2 * centre);
@@ -287,6 +294,7 @@ export function buildWorldRim(map: RenderMapLike, size: number, terrain: Float32
 }
 
 interface Rim {
+  indexType: number;
   vao: WebGLVertexArrayObject | null;
   vbo: WebGLBuffer | null;
   ebo: WebGLBuffer | null;
@@ -314,8 +322,9 @@ export function initWorldRim(ctx: RendererContext, map: RenderMapLike, pigment: 
   if (!ctx.terrainMesh || !size || !map.cornerHeights || map.cornerHeights.length < (size + 1) ** 2) return;
   prepareHomeworld(ctx, size * TILE_SIZE, map, pigment);
   const { mesh, ranges, heights, source, starts, skin } = buildWorldRim(map, size, ctx._terrainVerts, pigment);
-  const { vao, vbo, ebo } = uploadMesh(ctx.gl, mesh);
+  const { vao, vbo, ebo, indexType } = uploadMesh(ctx.gl, mesh);
   rims.set(ctx, {
+    indexType,
     vao,
     vbo,
     ebo,
@@ -397,7 +406,7 @@ export function drawWorldRim(ctx: RendererContext) {
       }
       last = group.end;
     } else if (first >= 0) {
-      gl.drawElements(gl.TRIANGLES, last - first, gl.UNSIGNED_INT, first * 4);
+      gl.drawElements(gl.TRIANGLES, last - first, rim.indexType, first * (rim.indexType === gl.UNSIGNED_SHORT ? 2 : 4));
       ctx._stats.drawCalls++;
       ctx._stats.triangles += (last - first) / 3;
       first = -1;

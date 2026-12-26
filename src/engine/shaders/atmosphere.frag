@@ -7,7 +7,7 @@ precision mediump sampler3D;
 // Light in the haze: sunbeams between towers, the glow of the streets at night, and a halo around every lamp.
 in vec2 vUv;
 
-uniform sampler2D uShadowMap;
+uniform highp sampler2DShadow uShadowMap;
 uniform sampler2D uFogTex;
 uniform sampler2D uCityGlowTex;
 uniform sampler3D uSmokeNoise3D;
@@ -24,7 +24,7 @@ float sunAt(vec3 p) {
   if (uShadowEnabled < 0.5) return 1.0;
   vec3 at = (uLightViewProj * vec4(p, 1.0)).xyz * 0.5 + 0.5;
   if (any(lessThan(at, vec3(0.002))) || any(greaterThan(at, vec3(0.998)))) return 1.0;
-  return step(at.z - 0.0012, textureLod(uShadowMap, at.xy, 0.0).r);
+  return texture(uShadowMap, vec3(at.xy, at.z - 0.0012));
 }
 
 void main() {

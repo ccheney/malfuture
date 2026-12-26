@@ -456,3 +456,15 @@ test('agent interface: a request that comes before it has loaded waits for it', 
     /loadingAgent \?\?= bootSplash\.offered\s*\.then\(async \(\) => \{[\s\S]{0,180}import\('\.\/net\/webmcp\.js'\)/
   );
 });
+
+test('uploaded texture pixels are released and regenerate on the next request', async () => {
+  const { retainedPixelBytes, releaseBakedPixels, bakedPixels } = await import('../src/engine/bakedPixels.js');
+  const before = bakedPixels('panelInk');
+  assert.ok(retainedPixelBytes() >= before.byteLength);
+  releaseBakedPixels();
+  assert.equal(retainedPixelBytes(), 0);
+  const again = bakedPixels('panelInk');
+  assert.notEqual(before, again);
+  assert.deepEqual(again, before);
+  releaseBakedPixels();
+});

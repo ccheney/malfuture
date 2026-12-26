@@ -1,3 +1,4 @@
+import { fillMesh } from '../meshStore.js';
 /**
  * Entity model lookup, articulated part animation (turrets, barrels, harvester scoops,
  * crane/radar/gate animation), renderable list building, and G-Buffer entity & MRT pass.
@@ -277,7 +278,7 @@ function bindMeshCelItemUniforms(
   sim: RenderSimulationLike | null | undefined,
   cache: MeshCelUniformCache
 ): void {
-  if (u.uObjectId) gl.uniform1f(u.uObjectId, item.objectId);
+  if (u.uObjectId) gl.uniform1f(u.uObjectId, surfaceId(ctx, item));
   if (u.uFracture) gl.uniform2f(u.uFracture, item.finish ?? 0, item.fractureAge ?? 0);
   if (item.factionColors !== cache.lastFactionColors) {
     cache.lastFactionColors = item.factionColors;
@@ -412,6 +413,19 @@ function outlineColor(
     : item.factionColors.primary;
 }
 
+const outlinePalette = new Float32Array(16 * 3);
+function outlineSlot(ctx: RendererContext, item: RenderableItem): number {
+  return (numVal(item.entity.team, 0) & 7) + (isEntitySelected(item.entity, ctx._selectedIds) ? 8 : 0);
+}
+
+// Keep the weathering seed in the fractional part. The integer identifies a palette
+// entry only for units, so overlapping props and the 255th entity cannot acquire halos.
+function surfaceId(ctx: RendererContext, item: RenderableItem): number {
+  return ctx.programs.unitOutlineScreen && !item.isBuilding && typeof item.entity.team === 'number'
+    ? 1 + outlineSlot(ctx, item) + item.objectId
+    : item.objectId;
+}
+
 function forEachOutlineUnit(
   ctx: RendererContext,
   sim: RenderSimulationLike | null | undefined,
@@ -467,7 +481,7 @@ function prepareEntityFrame(
         material,
         0,
         fc.primary,
-        item.objectId,
+        surfaceId(ctx, item),
         fc.secondary,
         item.hitFlash,
         fc.accent,
@@ -2027,7 +2041,8 @@ export const entityPassMethods = {
     const oiProg = this.programs.unitOutlineInstanced;
     const canInstanceOutlines = Boolean(oiProg && canUseHardwareInstancing(gl));
     const prog = this.programs.unitOutline;
-    if (!canInstanceOutlines && !prog) return;
+    const screen = this.programs.unitOutlineScreen;
+    if (!screen && !canInstanceOutlines && !prog) return;
 
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, this.width, this.height);
@@ -2041,6 +2056,30 @@ export const entityPassMethods = {
     const radiusPx = lerp(0.55, 2.85, zoomT) * dpr;
     const radNdcX = (radiusPx * 2.0) / Math.max(1, this.width);
     const radNdcY = (radiusPx * 2.0) / Math.max(1, this.height);
+
+    if (screen) {
+      const uniforms = bindUnitOutlineProgram(this, gl, screen, camera, time, radNdcX, radNdcY);
+      gl.activeTexture(gl.TEXTURE1);
+      gl.bindTexture(gl.TEXTURE_2D, this.gbuffer.rt0);
+      setStaticSampler(gl, screen, 'uColorTex', uniforms.uColorTex, 1);
+      outlinePalette.fill(0);
+      forEachOutlineUnit(this, sim, drawList, (item, r, g, b) => {
+        const i = outlineSlot(this, item) * 3;
+        outlinePalette[i] = r;
+        outlinePalette[i + 1] = g;
+        outlinePalette[i + 2] = b;
+      });
+      if (uniforms.uOutlinePalette) gl.uniform3fv(uniforms.uOutlinePalette, outlinePalette);
+      gl.bindVertexArray(this.quad.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, 6);
+      this._stats.drawCalls++;
+      this._stats.triangles += 2;
+      gl.bindVertexArray(null);
+      gl.disable(gl.BLEND);
+      gl.depthMask(true);
+      gl.enable(gl.CULL_FACE);
+      return;
+    }
 
     if (canInstanceOutlines && oiProg) {
       bindUnitOutlineProgram(this, gl, oiProg, camera, time, radNdcX, radNdcY);
@@ -2058,8 +2097,9 @@ export const entityPassMethods = {
           }
           if (u.uObjectId) gl.uniform1f(u.uObjectId, entry.item.objectId);
           if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, entry.worldMat);
+          fillMesh(gl, entry.part.vbo);
           gl.bindVertexArray(entry.part.vao);
-          gl.drawElementsInstanced(gl.TRIANGLES, entry.part.indexCount, gl.UNSIGNED_INT, 0, 8);
+          gl.drawElementsInstanced(gl.TRIANGLES, entry.part.indexCount, entry.part.indexType || gl.UNSIGNED_INT, 0, 8);
           this._stats.drawCalls++;
           this._stats.triangles += (entry.part.indexCount / 3) * 8;
         }
@@ -2082,8 +2122,9 @@ export const entityPassMethods = {
 
       forEachRenderablePartMat(this, item, time, sim, (part, worldMat) => {
         if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, worldMat);
+        fillMesh(gl, part.vbo);
         gl.bindVertexArray(part.vao);
-        gl.drawElementsInstanced(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0, 8);
+        gl.drawElementsInstanced(gl.TRIANGLES, part.indexCount, part.indexType || gl.UNSIGNED_INT, 0, 8);
         this._stats.drawCalls++;
         this._stats.triangles += (part.indexCount / 3) * 8;
       });

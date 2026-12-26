@@ -2321,7 +2321,7 @@ test('CommonLighting UBO uploads once per frame and entity G-buffer, shadow, and
   assert.equal(instancedDraws[0].primcount, 3, 'G-buffer must instance all 3 units in 1 draw call');
   assert.equal(instancedDraws[1].primcount, 3, 'Shadow pass must instance all 3 units in 1 draw call');
   assert.equal(instancedDraws[2].primcount, 24, 'Zoom outlines must instance 3 units * 8 dirs = 24 in 1 draw call');
-  assert.equal(divisors.get(13), 1, 'G-buffer instance attributes use divisor = 1');
+  assert.equal(divisors.get(12), 1, 'G-buffer instance attributes use divisor = 1');
   assert.equal(divisors.get(8), 8, 'Zoom outline instance attributes use divisor = 8');
   assert.equal(depthMaskState, true, '_drawUnitZoomOutlines must restore depthMask(true)');
   assert.equal(blendEnabled, false, '_drawUnitZoomOutlines must disable BLEND on exit');

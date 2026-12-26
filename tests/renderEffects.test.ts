@@ -73,7 +73,7 @@ test('mesh growth and merges preserve double precision, winding and independent 
   const saved = part.build();
   part.markSpinRange(0, 2, 3, 4);
   for (let i = 0; i < 13; i++) part.addBox(i, 2, 3, 1, 1, 1);
-  assert.equal(part.vertexCount, 3 + 13 * 36);
+  assert.equal(part.vertexCount, 3 + 13 * 24);
   assert.equal(part._verts.length, part.vertexCount * VERTEX_STRIDE);
   assert.equal(saved.vertices.length, 3 * VERTEX_STRIDE);
   assert.equal(saved.vertices[12], 0);
@@ -87,7 +87,11 @@ test('mesh growth and merges preserve double precision, winding and independent 
   assert.equal(vertices.length, base * 2 * VERTEX_STRIDE);
   assert.equal(vertices[VERTEX_STRIDE], 1);
   assert.equal(vertices[(base + 1) * VERTEX_STRIDE], -1);
-  assert.deepEqual(Array.from(indices.slice(base, base + 3)), [base, base + 2, base + 1]);
+  assert.deepEqual(Array.from(indices.slice(part._indices.length, part._indices.length + 3)), [
+    base,
+    base + 2,
+    base + 1,
+  ]);
   assert.equal(vertices[12], 20);
   assert.equal(vertices[6], 3);
   assert.equal(vertices[7], 4);
@@ -2071,7 +2075,8 @@ test('#221: context restore uploads each shared model mesh once & freeGpu=false,
   const meshB = uploadMesh(fakeGl, { vertices: verts, indices: new Uint16Array([0, 1, 2]) });
   // The renderer keeps parts as copies that point back at the mesh they share.
   const copyA = { ...meshA, role: 'turret', _batchGeometry: meshA };
-  assert.deepEqual(meshA.stored?.read(), { vertices: verts, indices }, 'a stored mesh keeps its CPU geometry');
+  assert.deepEqual(meshA.stored?.read().vertices, verts);
+  assert.deepEqual(meshA.stored?.read().indices, new Uint16Array(indices), 'a stored mesh keeps its CPU geometry');
 
   const modelLibrary = {
     buildings: { yard: { parts: [meshA] } },

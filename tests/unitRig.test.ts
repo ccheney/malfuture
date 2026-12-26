@@ -444,6 +444,7 @@ test('vertex packing preserves the exact indexed attribute stream, including har
     wing = new MeshBuilder();
   wing.addBox(1, 1, 1, 1, 1, 1, { emissive: 0.5, factionMask: 1 });
   mb.merge(wing);
+  mb.merge(wing); // A repeated panel survives the builder and exercises the whole-mesh weld.
   mb.merge(wing, 0, 0, 0, 0, 0, 0, -1, 1, 1);
   const mesh = mb.build(),
     source = mesh.vertices.slice(),

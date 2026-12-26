@@ -598,8 +598,9 @@ export const iconBakerMethods = {
           const partWorld = poses[p];
           gl.uniformMatrix4fv(u.uModel, false, partWorld);
           gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(partWorld));
+          fillMesh(gl, part.vbo ?? part.mesh?.vbo);
           gl.bindVertexArray(part.vao);
-          gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+          gl.drawElements(gl.TRIANGLES, part.indexCount, part.indexType || part.mesh?.indexType || gl.UNSIGNED_INT, 0);
         }
       }
 

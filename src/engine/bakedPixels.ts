@@ -4,7 +4,7 @@ import { earlyWorker, workAhead } from './workAhead.js';
 
 const baked = new Map<BakedName, Uint8Array>();
 
-/** The pixels of one texture, drawn now unless the worker has them ready. Kept for a lost WebGL context. */
+/** The pixels of one texture, drawn now unless the worker has them ready. An empty cache regenerates the same image after context loss. */
 export function bakedPixels(name: BakedName): Uint8Array {
   let pixels = baked.get(name);
   if (!pixels) baked.set(name, (pixels = pixelPainters[name]()));
@@ -53,4 +53,17 @@ export function carveReliefAhead(): void {
     carving = null;
     return carveNow();
   });
+}
+
+/** The driver owns the uploaded data. Keep no painter buffers between frames.
+ * A pending relief job owns its own worker copy and may still finish later. */
+export function releaseBakedPixels(): void {
+  if (baked.size) baked.clear();
+  relief = null;
+}
+
+export function retainedPixelBytes(): number {
+  let sum = relief?.byteLength ?? 0;
+  for (const pixels of baked.values()) sum += pixels.byteLength;
+  return sum;
 }

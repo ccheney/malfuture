@@ -171,10 +171,18 @@ test('story shields use the live Aegis mesh at their authored height, without a 
     disable() {},
     cullFace() {},
     bindVertexArray() {},
-    uniformMatrix4fv(_name: string, _transpose: boolean, matrix: Float32Array) {
-      model.push(...matrix);
+    createBuffer() {
+      return {};
     },
-    drawElements() {},
+    bindBuffer() {},
+    bufferData() {},
+    enableVertexAttribArray() {},
+    vertexAttribPointer() {},
+    vertexAttribDivisor() {},
+    bufferSubData(_target: number, _offset: number, data: Float32Array, start: number, count: number) {
+      model.push(...data.subarray(start, start + count));
+    },
+    drawElementsInstanced() {},
   } as unknown as WebGL2RenderingContext;
   const wave = new Wave2Renderer(gl, { deferPrograms: true });
   wave.programs.wave2HexDome = { _uniforms: { uModel: 'model' } } as unknown as WebGLProgram;
@@ -182,10 +190,10 @@ test('story shields use the live Aegis mesh at their authored height, without a 
   const city = Object.freeze({ time: 0 });
   setStoryEffects(city, [{ ...cue('shield'), size: 3 }], origin, 1);
   wave._drawAegisHexDomes(city, null, null, 1);
-  assert.deepEqual(model.slice(12, 15), [102, 6.5, 80]);
-  assert.equal(model[0], 3);
+  assert.deepEqual(model.slice(0, 3), [102, 6.5, 80]);
+  assert.equal(model[3], 3);
   wave._drawAegisHexDomes({}, null, null, 1);
-  assert.equal(model.length, 16);
+  assert.equal(model.length, 10);
 });
 
 test('localized rain can fall from a pipe onto a raised surface or behind the cast', () => {

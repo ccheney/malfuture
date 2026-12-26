@@ -41,7 +41,7 @@ const float STEP_T2[5] = float[5](0.0169, 0.1089, 0.2809, 0.5329, 0.8649);
 const float STEP_FALLOFF[5] = float[5](0.939655, 0.707303, 0.483696, 0.330576, 0.233284);
 
 float ignHash(vec2 p) {
-  // Temporal frame-phase offset (Jimenez 2014) breaks up half-res SSGI/SSR jitter across frames
+  // Temporal frame-phase offset (Jimenez 2014) breaks up half-res SSGI jitter across frames
   float phase = mod(floor(uTime * 60.0), 64.0);
   vec2 tp = p + vec2(5.588238, 11.411762) * phase;
   return fract(52.9829189 * fract(dot(tp, vec2(0.06711056, 0.00583715))));
@@ -176,26 +176,8 @@ void main() {
   vec3 centerAlbedo = texture(uColorTex, vUv).rgb;
   indirectGI *= mix(vec3(0.30), centerAlbedo * 1.25, 0.62);
 
-  // Localized emissive-only puddle shimmer (no solid mirror reflections on dry asphalt/concrete)
+  // Reflections are resolved once by reflections.frag. The cursor still uses surface wetness.
   float surfaceReflect = isTerrain > 0.5 ? texture(uEmissiveTex, vUv).a : 0.0;
-  vec3 ssrAccum = vec3(0.0);
-  if (isTerrain > 0.5 && surfaceReflect > 0.04 && viewN.y > 0.25) {
-    vec2 ssrDir = safeNormalize2(vec2(viewN.x * 0.42, 0.85));
-    for (int k = 1; k <= 5; k++) {
-      float kt = float(k) / 5.0;
-      float jitter = (ignHash(floor(gl_FragCoord.xy) + vec2(float(k) * 7.3, float(k) * 13.7)) - 0.5) * 3.5;
-      vec2 rUv = vUv + ssrDir * ((6.0 + kt * 26.0 + jitter) * invRes);
-      if (rUv.x < 0.002 || rUv.x > 0.998 || rUv.y < 0.002 || rUv.y > 0.998) continue;
-      vec4 rg = sampleGBufferNormalDepthId(rUv);
-      if (rg.w > 0.002 && rg.z <= centerD + 0.045) {
-        vec3 rEmit = texture(uEmissiveTex, rUv).rgb;
-        float rw = (1.0 - kt * 0.72) * exp(-abs(rg.z - centerD) * 18.0);
-        ssrAccum += rEmit * rw;
-      }
-    }
-    ssrAccum = (ssrAccum / 3.8) * surfaceReflect * (0.28 + uWeatherNight * 0.26) * (1.0 - uWeatherSnow * 0.85);
-  }
-
   // Ray-traced cursor flashlight occlusion, indirect bounce GI, wet-puddle shimmer & volumetric glow
   vec3 cursorRT = vec3(0.0);
   if (uCursorLightScreen.w > 0.005) {
@@ -263,6 +245,6 @@ void main() {
     }
   }
 
-  vec3 totalRT = (indirectGI * mix(0.62, 1.12, uWeatherNight) + ssrAccum + cursorRT) * 0.5;
+  vec3 totalRT = (indirectGI * mix(0.62, 1.12, uWeatherNight) + cursorRT) * 0.5;
   outColor = vec4(capGlow(totalRT), 1.0);
 }

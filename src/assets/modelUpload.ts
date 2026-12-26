@@ -49,7 +49,7 @@ export function modelUploader<TGpuMesh, TGl>(gl: TGl, uploadMeshFn: UploadMesh<T
 export function buildModelsAhead(): () => Promise<ModelLibrary<CpuMesh> | null> {
   return workAhead(
     () => earlyWorker('modelWorker') ?? new Worker(new URL('./modelWorker.ts', import.meta.url), { type: 'module' }),
-    undefined,
+    import.meta.env.PROD ? 30_000 : undefined,
     30_000
   );
 }

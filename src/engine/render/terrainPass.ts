@@ -924,12 +924,12 @@ export const terrainPassMethods = {
       const tzMax = clamp(Math.ceil(b.maxZ / TILE_SIZE) + 3, 0, size - 1);
       const rowIndices = size * 6;
       const drawCount = (tzMax - tzMin + 1) * rowIndices;
-      const offsetBytes = tzMin * rowIndices * 4;
-      gl.drawElements(gl.TRIANGLES, drawCount, gl.UNSIGNED_INT, offsetBytes);
+      const offsetBytes = tzMin * rowIndices * (this.terrainMesh.indexType === gl.UNSIGNED_SHORT ? 2 : 4);
+      gl.drawElements(gl.TRIANGLES, drawCount, this.terrainMesh.indexType || gl.UNSIGNED_INT, offsetBytes);
       this._stats.drawCalls++;
       this._stats.triangles += drawCount / 3;
     } else {
-      gl.drawElements(gl.TRIANGLES, this.terrainMesh.indexCount, gl.UNSIGNED_INT, 0);
+      gl.drawElements(gl.TRIANGLES, this.terrainMesh.indexCount, this.terrainMesh.indexType || gl.UNSIGNED_INT, 0);
       this._stats.drawCalls++;
       this._stats.triangles += this.terrainMesh.indexCount / 3;
     }

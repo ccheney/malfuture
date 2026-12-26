@@ -1056,7 +1056,7 @@ export function drawLivingSurfacePass(
   if (su.uMapWorldSize) gl.uniform1f(su.uMapWorldSize, ctx.mapWorldSize);
 
   gl.bindVertexArray(state.skirtMesh.vao);
-  gl.drawElements(gl.TRIANGLES, state.skirtMesh.indexCount, gl.UNSIGNED_INT, 0);
+  gl.drawElements(gl.TRIANGLES, state.skirtMesh.indexCount, state.skirtMesh.indexType || gl.UNSIGNED_INT, 0);
   ctx._stats.drawCalls++;
   ctx._stats.triangles += state.skirtMesh.indexCount / 3;
 
