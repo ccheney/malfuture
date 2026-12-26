@@ -4,7 +4,7 @@ Both trailers were made from [MALFUTURE v1.9.11](https://github.com/ccheney/malf
 
 ## One Take
 
-[Watch the gameplay trailer](https://github.com/user-attachments/assets/6001d68d-dbe9-4ce2-a054-b8e1ee877ca0)
+[Watch the gameplay trailer](../../README.md#gameplay-trailer--one-take)
 
 The gameplay trailer is one unbroken camera move through one 14-minute stretch of a skirmish on Pentad Concourse. All five factions are played by the built-in AI on Brutal, each starting with 7,500 credits. The map seed is 42, and both caches and disasters are set to Chaos.
 
@@ -27,7 +27,7 @@ There are no cuts, but time doesn't run evenly. The clock in the corner shows th
 
 ## Nobody Looked Up
 
-[Watch the cinematic trailer](https://github.com/user-attachments/assets/adc4679e-b9b0-4c60-8334-6e2cca9521aa)
+[Watch the cinematic trailer](../../README.md#cinematic-trailer--nobody-looked-up)
 
 Five commanders report that their superweapons are ready, one second before a dreadnought lands on all of them.
 
