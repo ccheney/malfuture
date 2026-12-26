@@ -48,9 +48,14 @@ function createFakeRedis() {
     const entry = live(key);
     const hash = entry?.value instanceof Map ? entry.value : new Map<string, string>();
     switch (name) {
+      case 'TIME': {
+        const now = Date.now();
+        return [String(Math.floor(now / 1000)), String((now % 1000) * 1000)];
+      }
       case 'GET':
         return (entry?.value as string) ?? null;
       case 'SET':
+        if (args.includes('NX') && entry) return null;
         data.set(key, { value: args[0], exp: args[1] === 'EX' ? Date.now() + Number(args[2]) * 1000 : Infinity });
         return 'OK';
       case 'INCR': {

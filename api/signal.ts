@@ -92,6 +92,8 @@ export interface SignalAnswerRecord {
 export type SignalOfferRef = Pick<SignalOfferRecord, 'peerId' | 'offerId'>;
 
 export interface SignalStore {
+  /** Signature freshness and nonce expiry must use one clock across server instances. */
+  authTimeMs: () => Promise<number>;
   consumeNonce: (key: string, ttl: number) => Promise<boolean>;
   getRoom: (roomCode: string) => Promise<SignalRoomRecord | null>;
   putRoom: (room: SignalRoomRecord, ttlSec: number) => Promise<void>;
@@ -225,6 +227,9 @@ export function createMemorySignalStore(nowFn: () => number = Date.now): SignalS
   const nonces = new Map<string, number>();
 
   return {
+    async authTimeMs() {
+      return nowFn();
+    },
     async consumeNonce(key, ttl) {
       const now = nowFn();
       for (const [nonce, expiry] of nonces) if (expiry <= now) nonces.delete(nonce);
@@ -340,6 +345,21 @@ export function createUpstashSignalStore(url: string, token: string): SignalStor
   }
 
   return {
+    async authTimeMs() {
+      const result = await redisCmd(['TIME']);
+      if (!Array.isArray(result) || result.length !== 2) throw new Error('Missing signal store time');
+      const seconds = Number(result[0]);
+      const micros = Number(result[1]);
+      if (
+        !Number.isSafeInteger(seconds) ||
+        seconds <= 0 ||
+        !Number.isInteger(micros) ||
+        micros < 0 ||
+        micros >= 1_000_000
+      )
+        throw new Error('Invalid signal store time');
+      return seconds * 1000 + Math.floor(micros / 1000);
+    },
     async consumeNonce(key, ttl) {
       return (await redisCmd(['SET', 'sig:nonce:' + key, '1', 'EX', String(ttl), 'NX'])) === 'OK';
     },
@@ -556,7 +576,7 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
           expectedPublicKey: key,
           expectedAlg: 'ML-DSA-65',
           consumeNonce: (nonce, ttl) => store.consumeNonce(nonce, ttl),
-          nowMs: now(),
+          nowMs: await store.authTimeMs(),
         });
       };
 
