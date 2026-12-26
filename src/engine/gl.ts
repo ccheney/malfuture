@@ -6,7 +6,7 @@
  */
 
 import { bindMeshEdges, deleteMeshEdges, reserveMeshEdges } from './meshEdges.js';
-import { fillLater, readsMesh, StoredMesh } from './meshStore.js';
+import { fillLater, StoredMesh } from './meshStore.js';
 
 export const VERTEX_STRIDE_FLOATS = 14;
 export const VERTEX_STRIDE_BYTES = VERTEX_STRIDE_FLOATS * 4;
@@ -963,7 +963,6 @@ export function bindMeshVertices(gl: WebGL2RenderingContext, vbo: WebGLBuffer | 
   gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
   bindVertexLayout(gl);
   bindMeshEdges(gl, vbo);
-  readsMesh(gl, vbo);
 }
 
 /** Handles for a library mesh. Its buffers get their contents when it is first drawn. */
@@ -1060,15 +1059,15 @@ export function createDynamicBuffer(
       gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
       if (vertexCount > maxVertices) {
         maxVertices = Math.max(vertexCount, maxVertices * 2);
-        gl.bufferData(gl.ARRAY_BUFFER, maxVertices * VERTEX_STRIDE_BYTES, gl.DYNAMIC_DRAW);
       }
+      gl.bufferData(gl.ARRAY_BUFFER, maxVertices * VERTEX_STRIDE_BYTES, gl.STREAM_DRAW);
       if (floatCount > 0) gl.bufferSubData(gl.ARRAY_BUFFER, 0, vertices, 0, floatCount);
 
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
       if (indexCount > maxIndices) {
         maxIndices = Math.max(indexCount, maxIndices * 2);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, maxIndices * 4, gl.DYNAMIC_DRAW);
       }
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, maxIndices * 4, gl.STREAM_DRAW);
       if (indexCount > 0) gl.bufferSubData(gl.ELEMENT_ARRAY_BUFFER, 0, indices, 0, indexCount);
 
       gl.bindBuffer(gl.ARRAY_BUFFER, null);

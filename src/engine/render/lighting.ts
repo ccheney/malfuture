@@ -1493,6 +1493,7 @@ export const lightingMethods = {
       d.set(this._pointLightColor, 184);
 
       gl.bindBuffer(gl.UNIFORM_BUFFER, ubo);
+      gl.bufferData(gl.UNIFORM_BUFFER, d.byteLength, gl.STREAM_DRAW);
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, d);
       gl.bindBuffer(gl.UNIFORM_BUFFER, null);
       gl.bindBufferBase(gl.UNIFORM_BUFFER, COMMON_LIGHTING_UBO_BINDING, ubo);

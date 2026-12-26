@@ -669,8 +669,7 @@ test('only the known places change the grids that remembered routes depend on', 
   assert.deepEqual(found, GRID_WRITES);
 });
 
-// A model has no graphics memory until it is drawn. The draw call fills it if the vertex array was built
-// with bindMeshVertices or readsMesh. These build vertex arrays over data of their own instead:
+// Shared mesh vertex arrays use the library layout. These vertex arrays own their own data:
 const OWN_VERTEX_ARRAYS: Record<string, number> = {
   // The full upload and the fullscreen quad
   'src/engine/gl.ts': 2,
@@ -686,11 +685,11 @@ function ownVertexArrays(source: string): number {
   const builders = source.split(/\.createVertexArray\(/).slice(1);
   return builders.filter((after) => {
     const code = after.split('\n').slice(0, 14).join('\n');
-    return !/\b(?:bindMeshVertices|readsMesh)\(/.test(code);
+    return !/\bbindMeshVertices\(/.test(code);
   }).length;
 }
 
-test('every vertex array that reads a model lets the draw call fill it', () => {
+test('model vertex arrays use the shared layout and leave GL entry points intact', () => {
   assert.equal(ownVertexArrays('const v = gl.createVertexArray();\ngl.bindBuffer(gl.ARRAY_BUFFER, part.vbo);'), 1);
   assert.equal(ownVertexArrays('const v = gl.createVertexArray();\nbindMeshVertices(gl, part.vbo);'), 0);
   const found: Record<string, number> = {};
@@ -702,8 +701,8 @@ test('every vertex array that reads a model lets the draw call fill it', () => {
     if (own) found[name] = own;
     assert.doesNotMatch(
       source,
-      /\.drawRangeElements\(|multi_draw/i,
-      `${name}: meshStore.ts does not fill models there`
+      /gl\.(?:bindVertexArray|drawElements|drawElementsInstanced)\s*=(?!=)/,
+      `${name}: never intercept WebGL methods`
     );
   }
   assert.deepEqual(

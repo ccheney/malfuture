@@ -86,7 +86,11 @@ class CrystalStream {
     if (count > this.written) end = this.written = count;
     if (end > start) {
       gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-      uploadBufferSlice(gl, data, end - start, start);
+      if (typeof gl.STREAM_DRAW === 'number') {
+        gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.STREAM_DRAW);
+        uploadBufferSlice(gl, data, count);
+        this.written = count;
+      } else uploadBufferSlice(gl, data, end - start, start);
     }
     return count / STRIDE;
   }

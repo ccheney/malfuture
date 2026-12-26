@@ -1422,9 +1422,7 @@ export class HtmlSignageAtlas {
               drawableGl.texElementSubImage2D?.(this.gl.TEXTURE_2D, 0, dstX, dstY, tile.el);
               this.lastUploadedSlots.push(idx);
             }
-            if (typeof this.gl.generateMipmap === 'function') {
-              this.gl.generateMipmap(this.gl.TEXTURE_2D);
-            }
+            this.gl.texParameteri(this.gl.TEXTURE_2D, this.gl.TEXTURE_MIN_FILTER, this.gl.LINEAR);
             this.gl.bindTexture(this.gl.TEXTURE_2D, null);
           } catch {
             // Gracefully downgrade to Canvas2D fallback if runtime texElementSubImage2D rejects
@@ -1639,7 +1637,7 @@ export class HtmlSignageAtlas {
 
   /**
    * Update signage state from sim & throttle GPU atlas repaint/upload to ~12.5 Hz.
-   * Only uploads dirty slots via `gl.texSubImage2D` and regenerates mipmaps when >=1 slot uploaded.
+   * Only uploads dirty slots via `gl.texSubImage2D` and uses linear filtering on the live texture.
    */
   update(
     sim: unknown,
@@ -2958,9 +2956,7 @@ export class HtmlSignageAtlas {
       }
     }
 
-    if (typeof gl.generateMipmap === 'function') {
-      gl.generateMipmap(gl.TEXTURE_2D);
-    }
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.bindTexture(gl.TEXTURE_2D, null);
   }
 

@@ -10,10 +10,8 @@ in float vLinearDepth;
 
 uniform sampler2D uDepthTex;
 uniform vec2 uResolution;
-uniform vec3 uColor;
-uniform float uShieldRatio;
-uniform float uHitPulse;
-uniform float uPersonal;
+flat in vec4 vColorRatio;
+flat in vec2 vPulsePersonal;
 uniform float uStill;
 uniform float uSkipDepthTest;
 
@@ -30,6 +28,10 @@ float hexEdgeDist(vec2 p) {
 }
 
 void main() {
+  vec3 uColor = vColorRatio.rgb;
+  float uShieldRatio = vColorRatio.w;
+  float uHitPulse = vPulsePersonal.x;
+  float uPersonal = vPulsePersonal.y;
   vec2 screenUv = gl_FragCoord.xy / max(uResolution, vec2(1.0));
   float sceneDepth = texture(uDepthTex, screenUv).z;
   if (uSkipDepthTest < 0.5 && vLinearDepth > sceneDepth + 0.004) {

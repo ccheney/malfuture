@@ -1,3 +1,4 @@
+import { fillMesh } from '../meshStore.js';
 /** Pack each visible part once. All passes use the same transform, but
  * their subsets and the first occurrence of each geometry can differ. */
 import {
@@ -16,7 +17,7 @@ export const SURFACE = 2;
 export const OUTLINE = 4;
 export type EntityPass = typeof SHADOW | typeof SURFACE | typeof OUTLINE;
 
-// Three affine rows, six surface attributes, then the lifted team colour and ID.
+// Three affine rows, five surface attributes, then the lifted team colour and ID.
 export const ENTITY_INSTANCE_FLOATS = ENTITY_GBUF_STRIDE_FLOATS + 4;
 const STRIDE_BYTES = ENTITY_INSTANCE_FLOATS * Float32Array.BYTES_PER_ELEMENT;
 const INITIAL_CAPACITY = 4;
@@ -122,6 +123,7 @@ export class EntityPartBatch {
     const compactShadow = pass === SHADOW && (this.common & (SHADOW | SURFACE)) !== (SHADOW | SURFACE);
     if (!(this.residentPasses & pass)) this.upload(gl, pass, frame, compactShadow);
     let count = this.residentCount;
+    fillMesh(gl, this.part.vbo);
     let type = this.part.indexType || gl.UNSIGNED_INT;
     if (pass === OUTLINE) {
       if (this.outlineMesh === undefined) this.outlineMesh = uploadPartPositions(gl, this.part);

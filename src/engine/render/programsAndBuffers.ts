@@ -96,6 +96,7 @@ import {
   COMPOSITE_FS,
   FX_OVERLAY_VS,
   FX_OVERLAY_FS,
+  UNIT_OUTLINE_SCREEN_FS,
   UNIT_OUTLINE_VS,
   UNIT_OUTLINE_FS,
   UNIT_OUTLINE_INSTANCED_VS,
@@ -146,6 +147,7 @@ export interface RendererProgramMap {
   smokeVolume?: ProgramLike;
   composite?: ProgramLike;
   fxOverlay?: ProgramLike;
+  unitOutlineScreen?: ProgramLike;
   unitOutline?: ProgramLike;
   unitOutlineInstanced?: ProgramLike;
   signage?: ProgramLike;
@@ -1867,6 +1869,7 @@ export function getRendererProgramSpecs(): RendererProgramSpec[] {
     { key: 'composite', vs: FULLSCREEN_VS, fs: COMPOSITE_FS },
     { key: 'edgeSmoothing', vs: FULLSCREEN_VS, fs: EDGE_SMOOTHING_FS },
     { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS },
+    { key: 'unitOutlineScreen', vs: FULLSCREEN_VS, fs: UNIT_OUTLINE_SCREEN_FS },
     { key: 'unitOutline', vs: UNIT_OUTLINE_VS, fs: UNIT_OUTLINE_FS },
     { key: 'unitOutlineInstanced', vs: UNIT_OUTLINE_INSTANCED_VS, fs: UNIT_OUTLINE_INSTANCED_FS },
     { key: 'signage', vs: SIGNAGE_VS, fs: SIGNAGE_FS },
@@ -2354,8 +2357,9 @@ export const programsAndBuffersMethods = {
       gl.UNSIGNED_INT,
       null,
       {
-        minFilter: gl.NEAREST,
-        magFilter: gl.NEAREST,
+        compareMode: gl.COMPARE_REF_TO_TEXTURE,
+        minFilter: gl.LINEAR,
+        magFilter: gl.LINEAR,
         wrapS: gl.CLAMP_TO_EDGE,
         wrapT: gl.CLAMP_TO_EDGE,
       }

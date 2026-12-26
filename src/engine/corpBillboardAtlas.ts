@@ -1221,7 +1221,15 @@ export class CorpBillboardAtlas {
       ctx.fillStyle = '#020306';
       ctx.fillRect(slot.x, slot.y, slot.w, slot.h);
       ctx.drawImage(img, slot.x, slot.y, slot.w, slot.h);
-      uploadFallbackCanvasRects(gl, this.texture, this._fallbackCanvas, this._rectUploader, this._fallbackSlots, [idx]);
+      uploadFallbackCanvasRects(
+        gl,
+        this.texture,
+        this._fallbackCanvas,
+        this._rectUploader,
+        this._fallbackSlots,
+        [idx],
+        false
+      );
       this.lastUploadedSlots = [idx];
       announceAtlasChange(this.canvas);
     }
@@ -1232,11 +1240,21 @@ export class CorpBillboardAtlas {
   private _settleFallbackLogo(slotIdx: number): void {
     this._fallbackImages.set(slotIdx, null);
     if (Array.from(this._fallbackImages.values()).some((img) => img)) return;
+    generateTextureMipmapsSafe(this.gl, this.texture);
+    this._filterFallback(this.gl.LINEAR_MIPMAP_LINEAR);
     // Safari holds on to the memory of a canvas until its size is 0.
     if (this._fallbackCanvas) this._fallbackCanvas.width = this._fallbackCanvas.height = 0;
     this._fallbackCanvas = null;
     this._fallbackCtx = null;
     this._rectUploader.dispose();
+  }
+
+  private _filterFallback(filter: number): void {
+    const gl = this.gl;
+    if (!this.texture || gl.isContextLost?.()) return;
+    gl.bindTexture(gl.TEXTURE_2D, this.texture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, filter);
+    gl.bindTexture(gl.TEXTURE_2D, null);
   }
 
   private _initFallbackCanvas(): void {
@@ -1280,6 +1298,7 @@ export class CorpBillboardAtlas {
     }
 
     if (typeof Image === 'undefined') return;
+    this._filterFallback(this.gl.LINEAR);
     CORP_BILLBOARD_LOGOS.forEach((meta, idx) => {
       try {
         const img = new Image();

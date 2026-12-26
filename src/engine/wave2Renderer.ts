@@ -735,6 +735,8 @@ export class Wave2Renderer extends SubRendererBase<
   _wakeDirections: Float32Array;
   _wakeCount: number;
   _domeMesh: GpuMesh | null;
+  private domeInstances: WebGLBuffer | null = null;
+  private domeData = new Float32Array(160);
   _catenaries: Wave2Catenary[];
   _lastCatenaryMapRef: unknown;
   _tracks: Wave2TrackMark[];
@@ -3533,18 +3535,43 @@ export class Wave2Renderer extends SubRendererBase<
     gl.cullFace(gl.BACK);
     gl.bindVertexArray(this._domeMesh.vao);
     if (u.uStill) gl.uniform1f(u.uStill, isRenderReducedMotion(this.renderer) ? 1 : 0);
+    if (!this.domeInstances) {
+      this.domeInstances = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, this.domeInstances);
+      for (let column = 0; column < 3; column++) {
+        const attrib = 5 + column;
+        gl.enableVertexAttribArray(attrib);
+        gl.vertexAttribPointer(attrib, column === 2 ? 2 : 4, gl.FLOAT, false, 40, column * 16);
+        gl.vertexAttribDivisor(attrib, 1);
+      }
+    } else gl.bindBuffer(gl.ARRAY_BUFFER, this.domeInstances);
+    if (this.domeData.length < domes.length * 10) this.domeData = new Float32Array(domes.length * 20);
+    const data = this.domeData;
     for (let i = 0; i < domes.length; i++) {
-      if (u.uPersonal && (i === 0 || i === firstPersonal)) gl.uniform1f(u.uPersonal, i >= firstPersonal ? 1 : 0);
       const d = domes[i];
-      Mat4.fromTRS(this._modelMat, d.wx, d.wy, d.wz, 0, 0, 0, d.radius, d.radius * 0.85, d.radius);
-      if (u.uModel) gl.uniformMatrix4fv(u.uModel, false, this._modelMat);
-      if (u.uNormalMat) gl.uniformMatrix3fv(u.uNormalMat, false, this._computeNormalMat3(this._modelMat));
-      if (u.uColor) gl.uniform3fv(u.uColor, d.color);
-      if (u.uShieldRatio) gl.uniform1f(u.uShieldRatio, d.ratio);
-      if (u.uHitPulse) gl.uniform1f(u.uHitPulse, d.hitPulse);
-      gl.drawElements(gl.TRIANGLES, this._domeMesh.indexCount, gl.UNSIGNED_INT, 0);
-      SubRender.recordDrawElementStats(this.renderer?._stats, this._domeMesh.indexCount);
+      const at = i * 10;
+      data[at] = d.wx;
+      data[at + 1] = d.wy;
+      data[at + 2] = d.wz;
+      data[at + 3] = d.radius;
+      data[at + 4] = d.color[0];
+      data[at + 5] = d.color[1];
+      data[at + 6] = d.color[2];
+      data[at + 7] = d.ratio;
+      data[at + 8] = d.hitPulse;
+      data[at + 9] = i >= firstPersonal ? 1 : 0;
     }
+    gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.STREAM_DRAW);
+    gl.bufferSubData(gl.ARRAY_BUFFER, 0, data, 0, domes.length * 10);
+    gl.drawElementsInstanced(
+      gl.TRIANGLES,
+      this._domeMesh.indexCount,
+      this._domeMesh.indexType || gl.UNSIGNED_INT,
+      0,
+      domes.length
+    );
+    SubRender.recordDrawElementStats(this.renderer?._stats, this._domeMesh.indexCount * domes.length);
+    gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindVertexArray(null);
     gl.disable(gl.CULL_FACE);
   }
@@ -3668,6 +3695,8 @@ export class Wave2Renderer extends SubRendererBase<
     this._waterRowIndexCount = null;
     this._lastMapRef = null;
     this._lastMapSeed = null;
+    if (canFree && this.gl && this.domeInstances) this.gl.deleteBuffer(this.domeInstances);
+    this.domeInstances = null;
     this._domeMesh = null;
     this._tracks.length = 0;
     this._particles.length = 0;

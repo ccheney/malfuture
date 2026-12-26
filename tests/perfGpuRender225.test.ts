@@ -677,6 +677,7 @@ test('Item 3: instanced Expansion/Wave2, single-pass collect, Z-row water cull, 
   calls.disable.length = 0;
   calls.cullFace.length = 0;
   calls.drawElements.length = 0;
+  calls.drawInstanced.length = 0;
   w2._drawAegisHexDomes(
     w2Sim,
     new Float32Array(16),
@@ -688,7 +689,8 @@ test('Item 3: instanced Expansion/Wave2, single-pass collect, Z-row water cull, 
   assert.ok(calls.enable.includes(gl.CULL_FACE));
   assert.ok(calls.cullFace.includes(gl.BACK));
   assert.ok(calls.disable.includes(gl.CULL_FACE));
-  assert.equal(calls.drawElements.length, 1);
+  assert.equal(calls.drawElements.length, 0);
+  assert.equal(calls.drawInstanced.length, 1);
 
   // parkedCar classification & miniature car triangle counts
   assert.equal(NON_SHADOW_PROP_TYPES.has('parkedCar'), true);
@@ -1169,7 +1171,7 @@ test('Item 5: introWarmUp draws PSOs cleanly & iconBaker renders a single atlas 
   // Props, compact and shared transforms, crystals, outlines, then the two FX passes.
   assert.deepEqual(
     draws.map(([stride]) => stride),
-    [32, 48, 160, 32, 160, 84, 84]
+    [32, 48, 144, 32, 144, 84, 84]
   );
   assert.ok(draws.every(([, write]) => write));
   assert.deepEqual(

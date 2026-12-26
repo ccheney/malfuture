@@ -1,3 +1,4 @@
+import { fillMesh } from '../meshStore.js';
 /**
  * Shared sub-renderer infrastructure, instanced shadow/G-Buffer pass helpers,
  * dynamic FX overlay primitives, normal matrix computation, and pooled particle
@@ -609,6 +610,7 @@ export function drawFallbackPartMesh(
   part: Omit<BatchablePart, 'indexCount'> & { indexCount?: number },
   stats: SubRendererStatsLike | null | undefined
 ): void {
+  fillMesh(gl, part.vbo);
   gl.bindVertexArray(part.vao ?? null);
   const count = part.indexCount || 0;
   gl.drawElements(gl.TRIANGLES, count, part.indexType || gl.UNSIGNED_INT, 0);
