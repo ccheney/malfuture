@@ -83,9 +83,13 @@ function installClock(live) {
 async function startMatch([mapId, players, extra, fronts, selection], seed, sustain, quality, clear) {
   const { matchConfig, deployArmies, deployBattlefronts } = await import('/tools/bench/scenarios.mjs');
   const api = window.__MALFUTURE__;
-  api.applySettings({ quality, perfGovernorEnabled: window.playTest.live });
+  // The 3.2-second opening glide otherwise overrides jumpCamera during sampling.
+  // Skip the glide only at startup. Keep normal graphics and motion for the measured battle.
+  const motion = api.getSettings().reducedMotionMode;
+  api.applySettings({ quality, perfGovernorEnabled: window.playTest.live, ...(selection ? { reducedMotionMode: 'on' } : {}) });
   api.startSkirmish({ ...matchConfig(players, mapId, !fronts), seed, localTeam: fronts ? 2 : 0 });
   api.skipIntro();
+  if (selection) api.applySettings({ reducedMotionMode: motion });
   const sim = api.getSim();
   if (sim.teams.length !== players || sim.map.seed !== seed) throw new Error('Unexpected match configuration');
   if (selection) {
@@ -139,12 +143,15 @@ async function startMatch([mapId, players, extra, fronts, selection], seed, sust
   await window.playTest.run(65);
   if (api.getStateSummary().paused || sim.gameOver || api.getIntroState().active) throw new Error('Inactive match');
   if(!selection) return { tick: sim.tick, units };
+  if (api.getSettings().quality !== quality) throw Error('Unexpected quality preset');
+  const { camX, camZ } = api.getMetrics();
+  if (!(Math.hypot(camX - 192, camZ - 192) < 1)) throw Error('Camera drifted away from the army ' + [camX, camZ]);
   const ids = api.getStateSummary().selectedIds;
   if(ids.length!==(clear?0:200)||ids.some(id=>sim.unitById.get(id)?.type!=='droid')) throw Error('Selection mismatch '+ids.length);
   const gl = document.createElement('canvas').getContext('webgl2');
   const info = gl.getExtension('WEBGL_debug_renderer_info');
   const gpu = info && gl.getParameter(info.UNMASKED_RENDERER_WEBGL);
-  return {tick:sim.tick,units:sim.units.length,selected:ids.length,quality,gpu,width:innerWidth,height:innerHeight,dpr:devicePixelRatio};
+  return {tick:sim.tick,units:sim.units.length,selected:ids.length,camX,camZ,quality,gpu,width:innerWidth,height:innerHeight,dpr:devicePixelRatio};
 }
 
 function distribution(values) {
@@ -281,8 +288,23 @@ async function main() {
     const end = await cdp.eval(`(async () => {
       const { computeSimCheckpointHash } = await import('/src/game/replayManager.ts');
       const sim = window.__MALFUTURE__.getSim();
-      return { tick: sim.tick, units: sim.units.length, replay: computeSimCheckpointHash(sim), load: window.playTest.load, selected: window.__MALFUTURE__.getStateSummary().selectedIds.length, winner: sim.winner };
+      const {camX, camZ} = window.__MALFUTURE__.getMetrics();
+      return {
+        tick: sim.tick, units: sim.units.length, replay: computeSimCheckpointHash(sim),
+        load: window.playTest.load, selected: window.__MALFUTURE__.getStateSummary().selectedIds.length,
+        winner: sim.winner, camX, camZ,
+        resources: sim.teams.map(t => [t.credits, t.alloy]),
+        remainingHp: sim.teams.map((t, id) => sim.units.filter(u => u.team === id).reduce((sum,u) => sum + u.hp, 0)),
+        orders: sim.units.reduce((counts, u) => {
+          const key = u.order?.type ?? u.state;
+          counts[key] = (counts[key] || 0) + 1;
+          return counts;
+        }, {}),
+      };
     })()`);
+    if (scenario === 'selection' && !(Math.hypot(end.camX - 192, end.camZ - 192) < 1)) {
+      throw new Error('Measured frames ended outside the battle');
+    }
     const fixedMismatch = !values.live && (end.tick !== start.tick + frames / 3 || rows.some((row) => row[3] !== 0));
     if (fixedMismatch || rows.length !== frames || end.tick <= start.tick) {
       throw new Error('Unexpected simulation progress or graphics relief');
