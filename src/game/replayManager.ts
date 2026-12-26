@@ -1,3 +1,4 @@
+import { hashFields, unitFields, buildingFields, teamCooldowns } from './sim/fieldSchema.js';
 /**
  * Deterministic 20 Hz Match Recorder, Gzipped `.malfreplay` v2 Exporter/Importer,
  * Deterministic Checkpoint Verifier, Keyframe-Backed Seeking, and 0.5x–8x PlaybackController.
@@ -812,6 +813,7 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
   };
   type DelayClock = { active?: boolean; team?: number; timeLeft?: number; buildingId?: number | null };
   const simAny = sim as ReplaySimLike & {
+    projectiles?: { attackerId?: number; hostileTeams?: number; targetId?: number | string | null; damage: number }[];
     nextId?: number;
     repairDrones?: SimRepairDrone[];
     relics?: { sacrifices?: number[]; replenishAt?: number } | null;
@@ -820,11 +822,25 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     salvageNodes?: Array<{ id?: number; remaining?: number; amount?: number }>;
     craters?: Array<unknown>;
     wreckage?: Array<unknown>;
-    destructibleProps?: Array<unknown>;
+    destructibleProps?: {
+      propId: number;
+      hp: number;
+      maxHp: number;
+      state: string;
+      collapseProgress: number;
+      blocksPath: boolean;
+    }[];
+    scrapFields?: { id: number; amount: number }[];
     crystalSim?: { variant?: Uint8Array; grid?: Uint8Array; amount?: ArrayLike<number> } | null;
   };
   feedInt(sim.tick ?? 0);
   feedInt(simAny.nextId ?? 0);
+  for (const p of simAny.projectiles ?? []) {
+    feedInt(p.attackerId ?? 0);
+    feedInt(p.hostileTeams ?? 0);
+    feedInt(typeof p.targetId === 'number' ? p.targetId : 0);
+    feedInt(p.damage * 1000);
+  }
 
   // Keep earlier recordings comparable until the first Core is spent.
   const { sacrifices = [], replenishAt = 0 } = simAny.relics ?? {};
@@ -849,6 +865,7 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     const t = teams[i];
     if (!t) continue;
     feedInt(t.id ?? i);
+    hashFields(teamCooldowns, (t as { powerCooldowns?: object }).powerCooldowns, feedInt);
     feedInt(t.credits ?? 0);
     feedInt(t.alloy ?? 0);
     for (const item of t.queues?.vehicle ?? []) {
@@ -892,6 +909,7 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
     const u = units[i];
     feedInt(u.id ?? 0);
     feedInt(u.team ?? 0);
+    hashFields(unitFields, u, feedInt);
     feedStr(u.type);
     feedInt(Math.round(u.hp ?? 0));
     feedInt(Math.round((u.x ?? 0) * 10));
@@ -955,6 +973,7 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
   feedInt(buildings.length);
   for (let i = 0; i < buildings.length; i++) {
     const b = buildings[i];
+    hashFields(buildingFields, b, feedInt);
     feedInt(b.id ?? 0);
     feedInt(b.team ?? 0);
     feedStr(b.type);
@@ -981,6 +1000,23 @@ export function computeSimCheckpointHash(sim: ReplaySimLike | null | undefined):
   feedInt(Array.isArray(simAny.craters) ? simAny.craters.length : 0);
   feedInt(Array.isArray(simAny.wreckage) ? simAny.wreckage.length : 0);
   feedInt(Array.isArray(simAny.destructibleProps) ? simAny.destructibleProps.length : 0);
+  const changed = (simAny.destructibleProps ?? [])
+    .filter((p) => p && (p.hp !== p.maxHp || p.state !== 'intact'))
+    .sort((a, b) => a.propId - b.propId);
+  feedInt(changed.length);
+  for (const p of changed) {
+    feedInt(p.propId);
+    feedStr(p.state);
+    feedInt(p.hp * 1000);
+    feedInt(p.collapseProgress * 1e6);
+    feedInt(p.blocksPath ? 1 : 0);
+  }
+  const piles = (simAny.scrapFields ?? []).slice().sort((a, b) => a.id - b.id);
+  feedInt(piles.length);
+  for (const f of piles) {
+    feedInt(f.id);
+    feedInt((f.amount ?? 0) * 1000);
+  }
   const cVariant = simAny.crystalSim?.variant ?? simAny.crystalSim?.grid;
   const cAmt = simAny.crystalSim?.amount;
   if (cVariant && typeof cVariant.length === 'number') {

@@ -1799,6 +1799,7 @@ export interface SimVisionReveal {
   kind?: 'fire' | 'death';
 }
 
+export type PropStateRow = [id: number, hp: number, collapseProgress: number, blocked: 0 | 1];
 export interface NetSnapshot extends MatchModeAndSystemFields {
   mapgenVersion?: number;
   netSeq?: number;
@@ -1835,6 +1836,7 @@ export interface NetSnapshot extends MatchModeAndSystemFields {
   eventsAfter?: number;
   /** Present when the host no longer keeps every event since `eventsAfter`. */
   world?: NetWorldState;
+  propStates?: PropStateRow[];
 }
 
 /** What events have done to the map and the match records, for a guest that missed too many of them. */

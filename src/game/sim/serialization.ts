@@ -1,3 +1,5 @@
+import { applyPropStates, packPropStates } from './propState.js';
+import { applyFields, copyFields, unitFields, buildingFields, teamCooldowns, type EffectState } from './fieldSchema.js';
 /**
  * Full simulation save-state serialization and restoration.
  */
@@ -129,7 +131,7 @@ interface SavedTeamState extends SavedTeamProcessingFields {
   stats?: Partial<SimStats>;
 }
 
-interface SavedBuildingState {
+interface SavedBuildingState extends EffectState<typeof buildingFields> {
   id: number;
   type: string;
   team: number;
@@ -229,7 +231,7 @@ type SavedFactionUnitFields = Partial<
   >
 > & { anchorTarget?: boolean };
 
-interface SavedUnitState extends SavedFactionUnitFields {
+interface SavedUnitState extends SavedFactionUnitFields, EffectState<typeof unitFields> {
   support?: SupportState;
   airlift?: AirliftState;
   popCost?: number;
@@ -315,7 +317,7 @@ interface SavedCrater {
   depth?: number;
 }
 
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 /**
  * Pure check of a saved simulation snapshot (`serializeState()` output). Throws a plain,
@@ -382,6 +384,7 @@ interface SavedSnapshot extends MatchModeAndSystemFields {
   seepReserves?: number[];
   seepMaxReserves?: number[];
   destroyedPropIds?: number[];
+  propStates?: ReturnType<typeof packPropStates>;
   structuralBreakups?: Simulation['structuralBreakups'];
   rubblePiles?: SimRubblePile[];
   wreckage?: SimWreckage[];
@@ -1033,7 +1036,7 @@ export const serializationMethods = {
         vehicle: (t.queues?.vehicle || []).map((q) => ({ ...q })),
         research: (t.queues?.research || []).map((q) => ({ ...q })),
       },
-      powerCooldowns: { ...(t.powerCooldowns || {}) },
+      powerCooldowns: copyFields(teamCooldowns, t.powerCooldowns),
       stats: { ...(this.stats[idx] || {}) },
     }));
 
@@ -1100,8 +1103,7 @@ export const serializationMethods = {
         ...(b.furnaceStacks !== undefined ? { furnaceStacks: b.furnaceStacks } : {}),
         ...(b.harmonicTier !== undefined ? { harmonicTier: b.harmonicTier } : {}),
         ...(b.siphonPower !== undefined ? { siphonPower: b.siphonPower } : {}),
-        ...(b.freezeTimer !== undefined ? { freezeTimer: b.freezeTimer } : {}),
-        ...(b.armorFractureTimer !== undefined ? { armorFractureTimer: b.armorFractureTimer } : {}),
+        ...copyFields(buildingFields, b),
       });
     }
 
@@ -1180,13 +1182,12 @@ export const serializationMethods = {
         firingRevealTimer: u.firingRevealTimer || 0,
         cryoChillTimer: (u.cryoChillTimer as number) || 0,
         exposedTimer: (u.exposedTimer as number) || 0,
+        ...copyFields(unitFields, u),
         ...(u.shieldHp !== undefined ? { shieldHp: u.shieldHp } : {}),
         ...(u.maxShieldHp !== undefined ? { maxShieldHp: u.maxShieldHp } : {}),
         ...(u.shieldRegenDelay !== undefined ? { shieldRegenDelay: u.shieldRegenDelay } : {}),
         ...(u.takingRad ? { takingRad: true } : {}),
         ...(u.scrapTier !== undefined ? { scrapTier: u.scrapTier } : {}),
-        ...(u.corrosionStacks !== undefined ? { corrosionStacks: u.corrosionStacks } : {}),
-        ...(u.corrosionTimer !== undefined ? { corrosionTimer: u.corrosionTimer } : {}),
         ...(u.anchored !== undefined ? { anchored: Boolean(u.anchored) } : {}),
         ...((u as { anchorTarget?: boolean }).anchorTarget !== undefined
           ? { anchorTarget: Boolean((u as { anchorTarget?: boolean }).anchorTarget) }
@@ -1195,15 +1196,7 @@ export const serializationMethods = {
         ...(u.cloaked !== undefined ? { cloaked: Boolean(u.cloaked) } : {}),
         ...(u.stealthed !== undefined ? { stealthed: Boolean(u.stealthed) } : {}),
         ...(u.cloakTimer !== undefined ? { cloakTimer: u.cloakTimer } : {}),
-        ...(u.leapCooldown !== undefined ? { leapCooldown: u.leapCooldown } : {}),
-        ...(u.harpoonCooldown !== undefined ? { harpoonCooldown: u.harpoonCooldown } : {}),
-        ...(u.harpoonedTimer !== undefined ? { harpoonedTimer: u.harpoonedTimer } : {}),
         ...(u.harpoonedById !== undefined ? { harpoonedById: u.harpoonedById } : {}),
-        ...(u.bountyTimer !== undefined ? { bountyTimer: u.bountyTimer } : {}),
-        ...(u.thermalMarkTimer !== undefined ? { thermalMarkTimer: u.thermalMarkTimer } : {}),
-        ...(u.preyMarkTimer !== undefined ? { preyMarkTimer: u.preyMarkTimer } : {}),
-        ...(u.burnTimer !== undefined ? { burnTimer: u.burnTimer } : {}),
-        ...(u.burnDps !== undefined ? { burnDps: u.burnDps } : {}),
         ...(u.morphTargetType !== undefined ? { morphTargetType: u.morphTargetType } : {}),
         ...(u.morphProgress !== undefined ? { morphProgress: u.morphProgress } : {}),
         ...(u.packedBuildingType !== undefined ? { packedBuildingType: u.packedBuildingType } : {}),
@@ -1227,7 +1220,7 @@ export const serializationMethods = {
     const destroyedPropIds: number[] = [];
     for (let i = 0; i < this.destructibleProps.length; i++) {
       const p = this.destructibleProps[i];
-      if (p && p.state !== 'intact') {
+      if (p && p.state === 'destroyed') {
         destroyedPropIds.push(p.propId);
       }
     }
@@ -1280,6 +1273,7 @@ export const serializationMethods = {
       seepReserves: (this.map?.seepNodes || []).map((n) => n.reserve ?? 0),
       seepMaxReserves: (this.map?.seepNodes || []).map((n) => n.maxReserve ?? n.reserve ?? 0),
       destroyedPropIds,
+      propStates: packPropStates(this),
       structuralBreakups: this.structuralBreakups.map((b) => ({ ...b })),
       rubblePiles: this.rubblePiles.map((r) => ({ ...r })),
       wreckage: this.wreckage.map((w) => ({ ...w })),
@@ -1434,11 +1428,7 @@ export const serializationMethods = {
           ts.queues.building = [{ ...st.activeBuild }];
         }
         if (st.powerCooldowns) {
-          ts.powerCooldowns = {
-            recon_sweep: st.powerCooldowns.recon_sweep || 0,
-            emp_shockwave: st.powerCooldowns.emp_shockwave || 0,
-            catalyst_strike: st.powerCooldowns.catalyst_strike || 0,
-          };
+          ts.powerCooldowns = copyFields(teamCooldowns, st.powerCooldowns);
         }
         return ts;
       });
@@ -1506,6 +1496,7 @@ export const serializationMethods = {
         p.blocksPath = !p.passable;
       }
     }
+    applyPropStates(this, snap.propStates ?? []);
     this.pathfinder.updatePropObstacles(this.destructibleProps);
     this._rebuildCrystalObstructGrid();
     this._scrubObstructedCrystals();
@@ -1675,12 +1666,7 @@ export const serializationMethods = {
           ...(typeof sb.siphonPower === 'number' && Number.isFinite(sb.siphonPower)
             ? { siphonPower: sb.siphonPower }
             : {}),
-          ...(typeof sb.freezeTimer === 'number' && Number.isFinite(sb.freezeTimer)
-            ? { freezeTimer: sb.freezeTimer }
-            : {}),
-          ...(typeof sb.armorFractureTimer === 'number' && Number.isFinite(sb.armorFractureTimer)
-            ? { armorFractureTimer: sb.armorFractureTimer }
-            : {}),
+          ...copyFields(buildingFields, sb),
         };
         this.buildings.push(building);
         if (sb.id >= maxId) maxId = sb.id + 1;
@@ -1807,6 +1793,7 @@ export const serializationMethods = {
         if (typeof su.patrolIndex === 'number' && Number.isFinite(su.patrolIndex)) {
           u.patrolIndex = su.patrolIndex;
         }
+        applyFields(unitFields, u, su);
         if (typeof su.shieldHp === 'number' && Number.isFinite(su.shieldHp)) u.shieldHp = su.shieldHp;
         if (typeof su.maxShieldHp === 'number' && Number.isFinite(su.maxShieldHp)) u.maxShieldHp = su.maxShieldHp;
         if (typeof su.shieldRegenDelay === 'number' && Number.isFinite(su.shieldRegenDelay)) {
@@ -1814,12 +1801,6 @@ export const serializationMethods = {
         }
         u.takingRad = Boolean(su.takingRad);
         if (typeof su.scrapTier === 'number' && Number.isFinite(su.scrapTier)) u.scrapTier = su.scrapTier;
-        if (typeof su.corrosionStacks === 'number' && Number.isFinite(su.corrosionStacks)) {
-          u.corrosionStacks = su.corrosionStacks;
-        }
-        if (typeof su.corrosionTimer === 'number' && Number.isFinite(su.corrosionTimer)) {
-          u.corrosionTimer = su.corrosionTimer;
-        }
         if (su.anchored !== undefined) u.anchored = Boolean(su.anchored);
         if (su.anchorTarget !== undefined) {
           (u as { anchorTarget?: boolean }).anchorTarget = Boolean(su.anchorTarget);
@@ -1832,26 +1813,10 @@ export const serializationMethods = {
         if (su.cloaked !== undefined) u.cloaked = Boolean(su.cloaked);
         if (su.stealthed !== undefined) u.stealthed = Boolean(su.stealthed);
         if (typeof su.cloakTimer === 'number' && Number.isFinite(su.cloakTimer)) u.cloakTimer = su.cloakTimer;
-        if (typeof su.leapCooldown === 'number' && Number.isFinite(su.leapCooldown)) u.leapCooldown = su.leapCooldown;
-        if (typeof su.harpoonCooldown === 'number' && Number.isFinite(su.harpoonCooldown)) {
-          u.harpoonCooldown = su.harpoonCooldown;
-        }
-        if (typeof su.harpoonedTimer === 'number' && Number.isFinite(su.harpoonedTimer)) {
-          u.harpoonedTimer = su.harpoonedTimer;
-        }
         if (su.harpoonedById !== undefined) {
           u.harpoonedById =
             typeof su.harpoonedById === 'number' && Number.isFinite(su.harpoonedById) ? su.harpoonedById : null;
         }
-        if (typeof su.bountyTimer === 'number' && Number.isFinite(su.bountyTimer)) u.bountyTimer = su.bountyTimer;
-        if (typeof su.thermalMarkTimer === 'number' && Number.isFinite(su.thermalMarkTimer)) {
-          u.thermalMarkTimer = su.thermalMarkTimer;
-        }
-        if (typeof su.preyMarkTimer === 'number' && Number.isFinite(su.preyMarkTimer)) {
-          u.preyMarkTimer = su.preyMarkTimer;
-        }
-        if (typeof su.burnTimer === 'number' && Number.isFinite(su.burnTimer)) u.burnTimer = su.burnTimer;
-        if (typeof su.burnDps === 'number' && Number.isFinite(su.burnDps)) u.burnDps = su.burnDps;
         if (su.morphTargetType !== undefined) {
           u.morphTargetType = typeof su.morphTargetType === 'string' ? su.morphTargetType : null;
           (u as { morphTarget?: string | null }).morphTarget = u.morphTargetType;

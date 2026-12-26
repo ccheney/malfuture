@@ -1,3 +1,5 @@
+import { applyPropStates } from './propState.js';
+import { applyFields, teamCooldowns } from './fieldSchema.js';
 /**
  * Network client snapshot application and entity reconciliation.
  */
@@ -404,17 +406,7 @@ export const netSnapshotApplyMethods = {
                 : ts.queues.research,
           };
         }
-        if (st.powerCooldowns) {
-          if (st.powerCooldowns.recon_sweep !== undefined) {
-            ts.powerCooldowns.recon_sweep = st.powerCooldowns.recon_sweep || 0;
-          }
-          if (st.powerCooldowns.emp_shockwave !== undefined) {
-            ts.powerCooldowns.emp_shockwave = st.powerCooldowns.emp_shockwave || 0;
-          }
-          if (st.powerCooldowns.catalyst_strike !== undefined) {
-            ts.powerCooldowns.catalyst_strike = st.powerCooldowns.catalyst_strike || 0;
-          }
-        }
+        if (st.powerCooldowns) applyFields(teamCooldowns, ts.powerCooldowns, st.powerCooldowns);
         if (st.stats && this.stats[i]) {
           Object.assign(this.stats[i], st.stats);
         }
@@ -1237,6 +1229,7 @@ export const netSnapshotApplyMethods = {
       }
     }
 
+    if (snap.propStates) applyPropStates(this, snap.propStates, true);
     this._ensureCrystalObstructGrid();
     this._rebuildDiplomacyMatrices();
     if (sappers) resolveGuestRepairTargets(this, sappers);

@@ -285,7 +285,7 @@ test('Match serializeState() and restoreState() round-trip preserves buildings, 
   for (let i = 0; i < 35; i++) simA.step(SIM_DT);
 
   const snap = simA.serializeState();
-  assert.equal(snap.v, 1);
+  assert.equal(snap.v, 2);
   assert.equal(snap.mapgenVersion, MAPGEN_VERSION);
   const jsonStr = JSON.stringify(snap);
   assert.ok(jsonStr.length > 500 && jsonStr.length < 500_000, `Compact JSON snapshot (${jsonStr.length} bytes)`);

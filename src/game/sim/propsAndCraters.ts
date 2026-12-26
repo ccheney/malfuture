@@ -1,3 +1,4 @@
+import { updateCollapsePose } from './propState.js';
 /**
  * Destructible city props, crystal obstruction, terrain craters, rubble/wreckage buffers, and collateral AoE.
  */
@@ -584,10 +585,7 @@ export const propsAndCratersMethods = {
       }
       prop.collapseProgress = Math.min(1.0, prop.collapseProgress + dt / 1.35);
       const p = prop.collapseProgress;
-      const scale = prop.baseScale || 1.0;
-      prop.y = prop.baseY - p * p * (6.2 * scale);
-      prop.yaw =
-        (prop.baseYaw ?? prop.yaw) + Math.sin(p * Math.PI * 14.0 + (prop.propId || 0)) * 0.045 * (1.0 - p * 0.4);
+      updateCollapsePose(prop);
 
       if (p >= 0.6 && prop.blocksPath) {
         prop.blocksPath = false;

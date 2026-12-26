@@ -155,7 +155,7 @@ export function packNetWorldState(sim: Simulation): NetWorldState {
   const props: number[] = [];
   let last = 0;
   for (let i = 0; i < sim.destructibleProps.length; i++) {
-    if (sim.destructibleProps[i].state === 'intact') continue;
+    if (sim.destructibleProps[i].state !== 'destroyed') continue;
     props.push(i - last);
     last = i;
   }
@@ -193,6 +193,8 @@ export function packNetWorldState(sim: Simulation): NetWorldState {
 /** Guest: remove a prop without its collapse. */
 export function destroyPropNow(sim: Simulation, prop: SimProp): void {
   prop.state = 'destroyed';
+  prop.collapseProgress = 1;
+  prop.collapsed = true;
   prop.hp = 0;
   prop.scale = 0.0;
   prop.blocksPath = false;
@@ -242,7 +244,7 @@ export function applyNetWorldState(sim: Simulation, world: NetWorldState): void 
     for (const gap of world.props) {
       at += Number(gap);
       const prop = sim.destructibleProps[at];
-      if (prop?.state === 'intact') destroyPropNow(sim, prop);
+      if (prop && prop.state !== 'destroyed') destroyPropNow(sim, prop);
     }
   }
 
