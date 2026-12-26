@@ -1,3 +1,4 @@
+import { createFakeRedis } from './signalRedis.js';
 import { test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import {
@@ -407,53 +408,7 @@ test('P2PRoom connects 6 simultaneous guests to 1 Host cleanly via first-party /
 
 /** Just enough of the Upstash REST API for the signal store. `log` gets every command, one list per request. */
 function createFakeUpstash(log: string[][] = []): typeof fetch {
-  const strings = new Map<string, string>();
-  const hashes = new Map<string, Map<string, string>>();
-  const expiry = new Map<string, number>();
-  const forget = (key: string) => {
-    strings.delete(key);
-    hashes.delete(key);
-    expiry.delete(key);
-  };
-  const run = (cmd: string[]): unknown => {
-    const [name, key, ...args] = cmd;
-    if (Date.now() >= (expiry.get(key) ?? Infinity)) forget(key);
-    const hash = hashes.get(key) ?? new Map<string, string>();
-    switch (name) {
-      case 'TIME': {
-        const now = Date.now();
-        return [String(Math.floor(now / 1000)), String((now % 1000) * 1000)];
-      }
-      case 'GET':
-        return strings.get(key) ?? null;
-      case 'SET':
-        if (args.includes('NX') && strings.has(key)) return null;
-        strings.set(key, args[0]);
-        expiry.set(key, Date.now() + Number(args[2]) * 1000);
-        return 'OK';
-      case 'INCR':
-        strings.set(key, String(Number(strings.get(key) || 0) + 1));
-        return Number(strings.get(key));
-      case 'EXPIRE':
-        if (args[1] === 'NX' && expiry.has(key)) return 0;
-        expiry.set(key, Date.now() + Number(args[0]) * 1000);
-        return 1;
-      case 'DEL':
-        forget(key);
-        return 1;
-      case 'HSET':
-        hashes.set(key, hash.set(args[0], args[1]));
-        return 1;
-      case 'HDEL':
-        return args.filter((field) => hash.delete(field)).length;
-      case 'HGET':
-        return hash.get(args[0]) ?? null;
-      case 'HGETALL':
-        return [...hash].flat();
-      default:
-        throw new Error(`Unexpected command ${name}`);
-    }
-  };
+  const run = createFakeRedis();
   return (async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body));
     log.push((url.endsWith('/pipeline') ? body : [body]).map((cmd: string[]) => cmd[0]));

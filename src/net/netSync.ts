@@ -1734,13 +1734,7 @@ export class NetSession {
     this._resetMatchEnd();
     this._hostLost = false;
     this._matchRejected = false;
-    this._settlePendingAcks();
-    this._commandOutcomes.clear();
-    this._commandRequestIndex.clear();
-    this._hostRequestOutcomes.clear();
-    this.seatTokens.clear();
-    this.commandBudgets.clear();
-    this._peerLastAckAt.clear();
+    this.resetCommandSession();
     this._lastEventSeq = 0;
     this._lastSnapshotSentAt = 0;
     this._snapshotSeq = 0;
@@ -2581,10 +2575,7 @@ export class NetSession {
     this.localTeam = this.isSpectatorHost ? -1 : 0;
     this._disconnectedMatchSeats.clear();
     this._rejectedMidMatchPeers.clear();
-    this._hostRequestOutcomes.clear();
-    this.seatTokens.clear();
-    this.commandBudgets.clear();
-    this._peerLastAckAt.clear();
+    this.resetHostCommands();
     this._resetReplayDelivery();
     this._resetMatchEnd();
     this._lastEventSeq = 0;
@@ -2990,6 +2981,20 @@ export class NetSession {
     this._pendingAcks.delete(ack.seq);
     clearTimeout(waiter.timer);
     waiter.resolve(enriched);
+  }
+
+  private resetHostCommands(): void {
+    this._hostRequestOutcomes.clear();
+    this.seatTokens.clear();
+    this.commandBudgets.clear();
+    this._peerLastAckAt.clear();
+  }
+
+  private resetCommandSession(): void {
+    this._settlePendingAcks();
+    this._commandOutcomes.clear();
+    this._commandRequestIndex.clear();
+    this.resetHostCommands();
   }
 
   /** Resolve every unanswered command as `sent` (the session is leaving or lost its host). */
@@ -4380,13 +4385,7 @@ export class NetSession {
   _handleHostDisconnected(reason?: string, code?: NetKickCode): void {
     if (this.role !== 'guest') return;
     this._hostLost = true;
-    this._settlePendingAcks();
-    this._commandOutcomes.clear();
-    this._commandRequestIndex.clear();
-    this._hostRequestOutcomes.clear();
-    this.seatTokens.clear();
-    this.commandBudgets.clear();
-    this._peerLastAckAt.clear();
+    this.resetCommandSession();
     const msg = reason || 'Host disconnected';
     this.postSystemChat(`Connection lost: ${msg}`);
     this.onHostDisconnected(msg, code);
