@@ -1,13 +1,15 @@
+import { packPropStates } from './propState.js';
+import { packFields, copyFields, unitFields, buildingFields, teamCooldowns } from './fieldSchema.js';
 /**
  * Authoritative multiplayer net command execution, snapshot packing, and client interpolation step.
  */
 
+import { baselineMatchesAudience, guestVisibleSince, projectSnapshot, snapshotAudience } from './netVisibility.js';
 import { netEventsAfter, packNetWorldState } from './netWorldSync.js';
 import { clamp, lerp, lerpAngle } from '../../engine/math.js';
 import { SIM_DT, BASE_ALLOY_STORAGE, BUILDINGS, FACILITY_TIERS, RECOIL_DECAY, UNITS } from '../config.js';
 import { coreDelayAllowed, executeCoreDelay } from '../coreDelay.js';
 import { canDecommissionLeviathan } from './commandCore.js';
-import { canTargetHeavyDrone } from './logisticsTriage.js';
 import { copySupportState, droneStatus } from './supportState.js';
 import { availableWonderSapper } from './structureRepair.js';
 import {
@@ -589,8 +591,8 @@ function diffTeams(teams: NetTeamSnapshot[], baseTeams: NetTeamSnapshot[] | unde
     const queueKeys: Array<keyof NetTeamSnapshot['queues']> = ['building', 'droid', 'vehicle', 'research'];
     for (let k = 0; k < queueKeys.length; k++) {
       const qk = queueKeys[k];
-      if (!deepEqualJson(t.queues[qk], bt.queues?.[qk])) {
-        queuePatch[qk] = t.queues[qk];
+      if (!deepEqualJson(t.queues?.[qk], bt.queues?.[qk])) {
+        queuePatch[qk] = t.queues?.[qk];
         queuesChanged = true;
       }
     }
@@ -822,6 +824,7 @@ export function diffNetSnapshot(full: NetSnapshot, baseline: NetSnapshot): NetSn
     salvageNodes: salvageDiff.entries,
     scrapFields: scrapDiff.entries,
     events: full.events,
+    propStates: full.propStates,
     ...(full.world ? { world: full.world } : {}),
   };
 
@@ -1002,6 +1005,7 @@ export function reconstructFullNetSnapshot(baseSnap: NetSnapshot, deltaSnap: Net
         ? { campaign: baseExt.campaign }
         : {}),
     events: deltaSnap.events || [],
+    propStates: deltaSnap.propStates,
     ...(deltaSnap.world ? { world: deltaSnap.world } : {}),
   };
   return fullRebuilt;
@@ -1011,7 +1015,7 @@ const r1 = (n: number | undefined): number => Math.round((n || 0) * 10) / 10;
 const r2 = (n: number | undefined): number => Math.round((n || 0) * 100) / 100;
 
 function packUnitStatus(u: SimUnitState, defaultPopCost: number | undefined): Record<string, unknown> | null {
-  let fields: Record<string, unknown> | null = null;
+  let fields: Record<string, unknown> | null = packFields(unitFields, u) ?? null;
   const support = copySupportState(u);
   if (support) (fields ??= {}).support = support;
   if ((u.maxShieldHp ?? 0) > 0) {
@@ -1021,8 +1025,6 @@ function packUnitStatus(u: SimUnitState, defaultPopCost: number | undefined): Re
   if ((u.shieldRegenDelay ?? 0) > 0) (fields ??= {}).srd = r1(u.shieldRegenDelay);
   if (u.takingRad) (fields ??= {}).rad = 1;
   if ((u.scrapTier ?? 0) > 0) (fields ??= {}).st = u.scrapTier;
-  if ((u.corrosionStacks ?? 0) > 0) (fields ??= {}).cs = u.corrosionStacks;
-  if ((u.corrosionTimer ?? 0) > 0) (fields ??= {}).ct = r1(u.corrosionTimer);
   if (u.anchored) (fields ??= {}).an = 1;
   if (u.anchorTarget) (fields ??= {}).at = 1;
   if ((u.anchorProgress ?? 0) > 0) (fields ??= {}).ap = r2(u.anchorProgress);
@@ -1031,15 +1033,7 @@ function packUnitStatus(u: SimUnitState, defaultPopCost: number | undefined): Re
   if ((u.cloakTimer ?? 0) > 0) (fields ??= {}).clk = r1(u.cloakTimer);
   if ((u.firingRevealTimer ?? 0) > 0) (fields ??= {}).fr = r1(u.firingRevealTimer);
   if ((u.exposedTimer ?? 0) > 0) (fields ??= {}).ex = r1(u.exposedTimer);
-  if ((u.leapCooldown ?? 0) > 0) (fields ??= {}).lc = r1(u.leapCooldown);
-  if ((u.harpoonCooldown ?? 0) > 0) (fields ??= {}).hc = r1(u.harpoonCooldown);
-  if ((u.harpoonedTimer ?? 0) > 0) (fields ??= {}).ht = r1(u.harpoonedTimer);
   if (typeof u.harpoonedById === 'number' && Number.isFinite(u.harpoonedById)) (fields ??= {}).hb = u.harpoonedById;
-  if ((u.bountyTimer ?? 0) > 0) (fields ??= {}).bt = r1(u.bountyTimer);
-  if ((u.thermalMarkTimer ?? 0) > 0) (fields ??= {}).tm = r1(u.thermalMarkTimer);
-  if ((u.preyMarkTimer ?? 0) > 0) (fields ??= {}).pm = r1(u.preyMarkTimer);
-  if ((u.burnTimer ?? 0) > 0) (fields ??= {}).br = r1(u.burnTimer);
-  if ((u.burnDps ?? 0) > 0) (fields ??= {}).bd = r1(u.burnDps);
   if (typeof u.morphTargetType === 'string' && u.morphTargetType) (fields ??= {}).mt = u.morphTargetType;
   if ((u.morphProgress ?? 0) > 0) (fields ??= {}).mp = r2(u.morphProgress);
   if (typeof u.packedBuildingType === 'string' && u.packedBuildingType) (fields ??= {}).pb = u.packedBuildingType;
@@ -1404,14 +1398,7 @@ export const netCommandsMethods = {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
         const targetId = p.targetId ?? p.id;
         if (ids.length === 0 || (typeof targetId !== 'number' && typeof targetId !== 'string')) return false;
-        const drone = typeof targetId === 'number' ? this.repairDroneById.get(targetId) : null;
-        if (
-          drone?.ownerUnitId != null &&
-          (!canTargetHeavyDrone(this, team, drone) || !ids.some((id) => this.unitById.get(id)?.weapon?.canHitAir))
-        )
-          return false;
-        this.issueAttack(ids, targetId, { queue: Boolean(p.queue) });
-        return true;
+        return this.issueAttack(ids, targetId, { queue: Boolean(p.queue), requireSight: true }) > 0;
       }
 
       case 'attackProp': {
@@ -2021,7 +2008,8 @@ export const netCommandsMethods = {
     this: Simulation,
     lastEventSeq: number | boolean = 0,
     baseline?: NetSnapshot | null,
-    previous: NetSnapshot | null | undefined = baseline
+    previous: NetSnapshot | null | undefined = baseline,
+    viewerTeam?: number
   ): NetSnapshot {
     const minEventSeq = typeof lastEventSeq === 'number' && Number.isFinite(lastEventSeq) ? lastEventSeq : 0;
     const teams = this.teams.map((t, idx) => ({
@@ -2079,11 +2067,7 @@ export const netCommandsMethods = {
           buildTime: q.buildTime,
         })),
       },
-      powerCooldowns: {
-        recon_sweep: r1(t.powerCooldowns?.recon_sweep),
-        emp_shockwave: r1(t.powerCooldowns?.emp_shockwave),
-        catalyst_strike: r1(t.powerCooldowns?.catalyst_strike),
-      },
+      powerCooldowns: copyFields(teamCooldowns, t.powerCooldowns),
       stats: { ...(this.stats[idx] || {}) },
     }));
 
@@ -2151,12 +2135,10 @@ export const netCommandsMethods = {
         bRow.push(b.flightCount || 0, r2(b.catchCarriageY ?? 2.2), r2(b.catchArmClose ?? 0.25), b.missionPhase || '');
       }
       // Faction status follows the optional launchpad columns at index 28 or 32.
-      let bfm: Record<string, unknown> | undefined;
+      let bfm = packFields(buildingFields, b);
       if ((b.furnaceStacks ?? 0) > 0) (bfm ??= {}).fs = b.furnaceStacks;
       if ((b.harmonicTier ?? 0) > 0) (bfm ??= {}).ht = b.harmonicTier;
       if ((b.siphonPower ?? 0) > 0) (bfm ??= {}).sp = Math.round(b.siphonPower ?? 0);
-      if ((b.freezeTimer ?? 0) > 0) (bfm ??= {}).ft = r1(b.freezeTimer);
-      if ((b.armorFractureTimer ?? 0) > 0) (bfm ??= {}).af = r1(b.armorFractureTimer);
       if (bfm) bRow.push(bfm);
       buildings.push(bRow);
     }
@@ -2421,6 +2403,7 @@ export const netCommandsMethods = {
       unitRepairDrones,
       salvageNodes,
       scrapFields,
+      propStates: packPropStates(this),
       crystals,
       orbitalSats,
       orbitalSat,
@@ -2460,6 +2443,13 @@ export const netCommandsMethods = {
       events,
       ...(minEventSeq < this._netWorldSeq ? { world: packNetWorldState(this) } : {}),
     };
+    if (viewerTeam != null) {
+      const mask = snapshotAudience(this, viewerTeam);
+      const view = projectSnapshot(this, fullSnap, mask);
+      return isFullSnapshotOf(baseline, mapgenVersion) && baselineMatchesAudience(baseline, mask)
+        ? diffNetSnapshot(view, baseline)
+        : view;
+    }
     return isFullSnapshotOf(baseline, mapgenVersion) ? diffNetSnapshot(fullSnap, baseline) : fullSnap;
   },
 
@@ -2471,6 +2461,7 @@ export const netCommandsMethods = {
     let idx0: SnapshotEntityIndex | null = null;
     let idx1: SnapshotEntityIndex | null = null;
     let bufferFrac = 1;
+    let oldestSeq = 0;
     let hasJitterPair = false;
 
     if (Array.isArray(snapshotBuffer) && snapshotBuffer.length >= 2) {
@@ -2510,6 +2501,7 @@ export const netCommandsMethods = {
       }
       const span = s1.simTime - s0.simTime;
       bufferFrac = span > 1e-6 ? clamp((this.time - s0.simTime) / span, 0, 1) : 1;
+      oldestSeq = s0.snap.netSeq ?? 0;
       idx0 = getSnapshotIndex(s0.snap);
       idx1 = getSnapshotIndex(s1.snap);
       hasJitterPair = true;
@@ -2522,7 +2514,8 @@ export const netCommandsMethods = {
       }
     }
 
-    const alpha = Math.min(1.0, stepDt * (hasJitterPair ? 24.0 : 14.0));
+    // Playout already interpolated the two samples. Decay only isolated corrections.
+    const alpha = hasJitterPair ? 1 : Math.min(1.0, stepDt * 14.0);
     const recoilDecay = Math.exp(-stepDt * RECOIL_DECAY);
 
     for (let i = 0; i < this.units.length; i++) {
@@ -2532,7 +2525,7 @@ export const netCommandsMethods = {
       if (hasJitterPair && idx0 && idx1) {
         const r0 = idx0.units.get(u.id);
         const r1 = idx1.units.get(u.id);
-        if (r0 && r1) {
+        if (r0 && r1 && oldestSeq >= (guestVisibleSince.get(u) ?? 0)) {
           const x0 = r0[3] as number;
           const y0 = r0[4] as number;
           const z0 = r0[5] as number;
@@ -2704,7 +2697,6 @@ export const netCommandsMethods = {
     }
 
     this._updateCollapsingProps(stepDt);
-    this._updateAmbientCity(stepDt);
     this._updateVisualQueues(stepDt);
     this._updateAlertPings(stepDt);
     this._decayVisionReveals(stepDt);

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve, sep } from 'node:path';
@@ -170,7 +171,61 @@ function copyStaticRuntimeAssets(buildId: string, bundleLocale: SupportedLocale 
 }
 
 /** Campaign files that only the campaign uses. Models, signs and render passes also serve other maps. */
-const CAMPAIGN_FILE = /\/src\/(?:(?:game|game\/map|engine)\/campaign\/|ui\/(?:campaign|frontCampaign|pentadOpening))/;
+const CAMPAIGN_FILE =
+  /\/src\/(?:game\/(?:campaign\/|map\/campaign\/|sim\/(?:campaign|operations\/))|engine\/(?:campaign\/|render\/story\/)|ui\/(?:campaign(?!Availability)|frontCampaign|pentadOpening)|i18n\/(?:campaignTranscripts|locales\/[^/]+\/campaign\.json))/;
+
+// Redirect the production import boundary before transformation. The editor,
+// unit tests and enabled builds keep the full authoring graph.
+export function skirmishBundle() {
+  return {
+    name: 'skirmish-bundle',
+    enforce: 'pre' as const,
+    resolveId(spec: string, importer?: string) {
+      if (
+        !importer ||
+        !spec.startsWith('.') ||
+        CAMPAIGN_FILE.test(importer.replaceAll('\\', '/')) ||
+        importer.includes('/src/assets/campaign/')
+      )
+        return;
+      const path = resolve(dirname(importer), spec).replaceAll('\\', '/');
+      if (
+        /\/src\/(?:game\/(?:campaign\/|map\/campaign\/(?:index|loader)|sim\/campaignMissionRuntime)|engine\/render\/story\/(?:roles|water|effects)|i18n\/campaignTranscripts)/.test(
+          path
+        )
+      ) {
+        return resolve(import.meta.dirname, 'src/game/skirmishHooks.ts');
+      }
+    },
+    load(id: string) {
+      const path = id.replaceAll('\\', '/');
+      if (path.endsWith('/styles/hud.css'))
+        return readFileSync(id, 'utf8').replace(/^@import ['"]\.\/hud\/campaign.*$/gm, '');
+    },
+    transform(code: string, id: string) {
+      if (!id.replaceAll('\\', '/').endsWith('/src/i18n/index.ts')) return;
+      return code.replace("'./locales/*/*.json'", "['./locales/*/*.json','!./locales/*/campaign.json']");
+    },
+    generateBundle(_: unknown, bundle: Record<string, unknown>) {
+      for (const item of Object.values(bundle) as {
+        type: string;
+        modules?: Record<string, { renderedLength: number }>;
+        source?: unknown;
+      }[]) {
+        if (item.type === 'chunk')
+          for (const [id, mod] of Object.entries(item.modules ?? {}))
+            if (CAMPAIGN_FILE.test(id.replaceAll('\\', '/')) && mod.renderedLength)
+              throw new Error('Unexpected campaign module in skirmish build ' + id);
+        if (
+          item.type === 'asset' &&
+          typeof item.source === 'string' &&
+          item.source.includes('.campaign-hud-root .job-trail')
+        )
+          throw new Error('Campaign stylesheet in skirmish build');
+      }
+    },
+  };
+}
 
 /** Lets a build drop every campaign file nothing asks for. See `CAMPAIGN_INCLUDED`. */
 const withoutCampaign = CAMPAIGN_ENABLED
@@ -395,12 +450,24 @@ export default defineConfig(({ command }) => {
       },
     },
     plugins: [
+      ...(!CAMPAIGN_ENABLED && command === 'build' ? [skirmishBundle()] : []),
       pruneNonBundledLocales(bundleLocale),
       copyStaticRuntimeAssets(buildId, bundleLocale, desktop),
       loadPagePatiently(buildId),
       startWorkersEarly(),
       shareCodeWithWorkers(),
       writeOutTables(),
+      {
+        name: 'bake-model-library',
+        apply: 'build',
+        closeBundle() {
+          execFileSync(
+            'bun',
+            [resolve(import.meta.dirname, 'tools/bake-models.ts'), resolve(import.meta.dirname, 'dist/assets')],
+            { stdio: 'inherit' }
+          );
+        },
+      },
       stampAssetVersions(resolve(import.meta.dirname, 'assets'), desktop || Boolean(bundleLocale)),
     ],
     fmt: {

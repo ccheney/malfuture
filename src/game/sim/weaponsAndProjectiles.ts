@@ -1,3 +1,4 @@
+import { allowsImpact, hostileTarget, hostileTeamsAtLaunch } from './targetRules.js';
 /**
  * Weapon firing, projectile flight/interception, and projectile detonation.
  */
@@ -240,7 +241,7 @@ export const weaponsAndProjectilesMethods = {
   },
 
   _fireWeapon(this: Simulation, attacker: SimUnitState | SimBuildingState, weapon: WeaponDef, target: SimTarget): void {
-    if (!canTargetHeavyDrone(this, attacker.team, target)) return;
+    if (!hostileTarget(this, attacker.team, target) || !canTargetHeavyDrone(this, attacker.team, target)) return;
     if (weapon.airOnly && !target.flying) return;
     // Finite drone magazine check BEFORE triggering cooldown or muzzle flash
     if (weapon.projectile === 'swarm') {
@@ -689,6 +690,7 @@ export const weaponsAndProjectilesMethods = {
         (attacker.type === 'tank' && Boolean(stratDoc?.tankSlagPools)));
 
     const projEntry: SimProjectile & { bonusVsSiege?: number } = {
+      hostileTeams: hostileTeamsAtLaunch(this, attacker.team),
       type: effWeapon.projectile,
       projectile: effWeapon.projectile,
       attackerType: attacker.type,
@@ -745,6 +747,7 @@ export const weaponsAndProjectilesMethods = {
       const r2 = (n: number): number => Math.round(n * 100) / 100;
       this._recordNetEvent({
         k: 'proj',
+        hostileTeams: projEntry.hostileTeams,
         attackerType: airSource,
         // The guest draws the flash on the visible shooter's animated barrel.
         id: attacker.kind === 'unit' ? attacker.id : undefined,
@@ -800,8 +803,8 @@ export const weaponsAndProjectilesMethods = {
     if (
       target &&
       target.hp > 0 &&
-      canTargetHeavyDrone(this, p.team, target) &&
-      !(target.kind === 'building' && this.isAllyTeam(p.team, target.team))
+      allowsImpact(this, p, p.team, target.team) &&
+      canTargetHeavyDrone(this, p.team, target, true)
     ) {
       const d = Math.hypot(target.x - p.tx, target.z - p.tz);
       if (d <= 2.2) {
@@ -843,7 +846,7 @@ export const weaponsAndProjectilesMethods = {
       this._interceptProjectilesInRadius(p.tx, p.tz, empR + 1.5, p.team, empDur);
       ensureUnitSpatialGrid(this);
       forEachSpatialUnitInRadius(this, p.tx, p.tz, empR + 2.5, this._unitGridCells, (u) => {
-        if (!u || u.hp <= 0 || !this.isEnemyTeam(p.team, u.team)) return;
+        if (!u || u.hp <= 0 || !allowsImpact(this, p, p.team, u.team)) return;
         const lim = empR + (u.radius || 0.5);
         const dx = u.x - p.tx;
         const dz = u.z - p.tz;
@@ -852,7 +855,7 @@ export const weaponsAndProjectilesMethods = {
         }
       });
       forEachSpatialBuildingInRadius(this, p.tx, p.tz, empR + 4.0, (b) => {
-        if (b.hp <= 0 || !this.isEnemyTeam(p.team, b.team)) return;
+        if (b.hp <= 0 || !allowsImpact(this, p, p.team, b.team)) return;
         const lim = empR + Math.max(b.w, b.h) * 0.6;
         const dx = b.x - p.tx;
         const dz = b.z - p.tz;

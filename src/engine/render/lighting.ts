@@ -1493,6 +1493,7 @@ export const lightingMethods = {
       d.set(this._pointLightColor, 184);
 
       gl.bindBuffer(gl.UNIFORM_BUFFER, ubo);
+      gl.bufferData(gl.UNIFORM_BUFFER, d.byteLength, gl.STREAM_DRAW);
       gl.bufferSubData(gl.UNIFORM_BUFFER, 0, d);
       gl.bindBuffer(gl.UNIFORM_BUFFER, null);
       gl.bindBufferBase(gl.UNIFORM_BUFFER, COMMON_LIGHTING_UBO_BINDING, ubo);
@@ -1677,7 +1678,7 @@ export const lightingMethods = {
         if (iProg._uniforms.uPropHeightScale) {
           gl.uniform1f(iProg._uniforms.uPropHeightScale, batch.heightScale ?? 1.0);
         }
-        drawInstancedPartList(gl, batch.parts, drawCount, this._stats);
+        drawInstancedPartList(gl, batch.parts, drawCount, this._stats, this._distantModels);
       }
 
       if (allowExtraShadows) {
@@ -1685,7 +1686,7 @@ export const lightingMethods = {
         for (const key of ['hoverCar', 'groundCar'] as const) {
           const batch = this._ambientBatches[key];
           if (!batch || !batch.castShadow || batch.count <= 0) continue;
-          drawInstancedPartList(gl, batch.parts, batch.count, this._stats);
+          drawInstancedPartList(gl, batch.parts, batch.count, this._stats, this._distantModels);
         }
       }
     }

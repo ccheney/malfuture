@@ -1,3 +1,4 @@
+import { advanceHeldSimulation } from '../../ui/introSettings.js';
 import { RTSCamera } from '../../engine/camera.js';
 import { createGL } from '../../engine/gl.js';
 import { WORLD_SIZE } from '../../engine/math.js';
@@ -166,13 +167,22 @@ export async function boot() {
     true
   );
   const marquee = el('marquee');
+  let accumulator = 0;
   let then = performance.now();
   function frame(now: number) {
     const dt = Math.min((now - then) / 1000, 0.15);
     then = now;
     input.update(dt);
     camera.update(dt);
-    if (running) sim.update(dt * parseFloat(speed.value));
+    if (running)
+      accumulator = advanceHeldSimulation(
+        { simClockHeld: false },
+        sim,
+        accumulator,
+        dt,
+        SIM_DT,
+        parseFloat(speed.value)
+      ).accumulator;
     sim.drainAudioEvents();
     ui.orderMarkers.length = 0;
     const tool = palette.tool;
@@ -200,7 +210,7 @@ export async function boot() {
         placement: brush && box ? { ...box, type: brush.type, valid: sim.canStamp(brush, box) } : null,
       },
       now / 1000,
-      running ? sim.accumulator / SIM_DT : 1
+      running ? accumulator / SIM_DT : 1
     );
     if (!overview)
       minimap.render(sim as unknown as MinimapSimLike, camera as unknown as MinimapCameraLike, sim.time, {

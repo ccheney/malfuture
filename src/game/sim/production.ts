@@ -1273,16 +1273,24 @@ export const productionMethods = {
         }
       }
     }
-    for (const arr of [this.beams, this.effects, this.popups, this.alerts, this.lights]) {
-      for (let i = arr.length - 1; i >= 0; i--) {
-        arr[i].life -= dt;
-        if (arr[i].life <= 0) {
-          arr.splice(i, 1);
-        }
-      }
-    }
+    expire(this.beams, dt);
+    expire(this.effects, dt);
+    expire(this.popups, dt);
+    expire(this.alerts, dt);
+    expire(this.lights, dt);
     for (let i = 0; i < this.popups.length; i++) {
       this.popups[i].y += dt * 1.4;
     }
   },
 };
+
+// Stable compaction keeps the draw order of translucent effects.
+function expire<T extends { life: number }>(items: T[], dt: number) {
+  let kept = 0;
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    item.life -= dt;
+    if (item.life > 0) items[kept++] = item;
+  }
+  items.length = kept;
+}

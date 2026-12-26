@@ -500,22 +500,23 @@ export class SleeperSystem extends WorldSystemBase<SleeperSimLike> {
     return { ok: true, sleeper: s, hitCount, totalDamage };
   }
 
+  private readonly fallbackBuildings = new Map<number, BuildingState>();
   update(dt: number): void {
     if (!Number.isFinite(dt) || dt <= 0) return;
     const sim = this.sim;
     const buildings = sim?.buildings || [];
 
-    // Auto-register completed sleeper buildings
-    const bldById = new Map<number, BuildingState>();
-    for (let i = 0; i < buildings.length; i++) {
-      const b = buildings[i];
-      if (!b) continue;
-      bldById.set(b.id, b);
-      if (b.type === 'sleeper' && b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0) {
-        const has = this.sleepers.some((s) => s.buildingId === b.id);
-        if (!has) {
+    // Production and placement register sleepers at completion. Lightweight
+    // scenario hosts without an entity index still need discovery.
+    let bldById = sim?.buildingById as Map<number, BuildingState> | undefined;
+    if (!bldById) {
+      bldById = this.fallbackBuildings;
+      bldById.clear();
+      for (const b of buildings) {
+        if (!b) continue;
+        bldById.set(b.id, b);
+        if (b.type === 'sleeper' && b.hp > 0 && (b.buildProgress ?? 1) >= 1 && !this.getSleeperState(b.id))
           this.registerSleeper(b);
-        }
       }
     }
 

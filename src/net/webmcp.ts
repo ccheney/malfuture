@@ -81,7 +81,7 @@ import {
   type CampaignKnowledgeWorld,
   type CampaignWebMcpObservation,
 } from '../game/campaign/knowledgeGate.js';
-import { auditMap } from '../game/map/mapAudit.js';
+import { agentOrdersAllowed } from './agentPolicy.js';
 import { TILE_SIZE, MAP_SIZE, clamp, compassDirectionFromDelta } from '../engine/math.js';
 import { CAMERA_DEFAULTS } from '../engine/camera.js';
 import { buildPlaceTourPath, type CameraPath, type CameraPose } from '../engine/cameraPath.js';
@@ -790,6 +790,7 @@ export interface WebMcpBridgeOptions {
   isPaused?: () => boolean;
   paused?: boolean;
   isOnline?: () => boolean;
+  hostAllowsAgents?: () => boolean;
   isReplay?: () => boolean;
   /** True while the local user observes (replay playback or spectator host): every command is refused. */
   isObserving?: () => boolean;
@@ -2493,6 +2494,7 @@ export class WebMcpBridge {
   private _togglePause: (() => boolean | void) | null;
   private _isPaused: () => boolean;
   private _isOnline: () => boolean;
+  private readonly hostAllowsAgents: () => boolean;
   private _isReplay: () => boolean;
   private _isObserving: () => boolean;
   private _ignoreFog: () => boolean;
@@ -2558,6 +2560,7 @@ export class WebMcpBridge {
     this._setPaused = typeof opts.setPaused === 'function' ? opts.setPaused : null;
     this._togglePause = typeof opts.togglePause === 'function' ? opts.togglePause : null;
     this._isPaused = typeof opts.isPaused === 'function' ? opts.isPaused : () => Boolean(opts.paused);
+    this.hostAllowsAgents = opts.hostAllowsAgents ?? (() => false);
     this._isOnline = typeof opts.isOnline === 'function' ? opts.isOnline : () => false;
     this._isReplay = typeof opts.isReplay === 'function' ? opts.isReplay : () => false;
     this._isObserving = typeof opts.isObserving === 'function' ? opts.isObserving : () => false;
@@ -3068,6 +3071,9 @@ export class WebMcpBridge {
     actionSummary: string,
     opts?: { requestId?: string }
   ): RunCommandResult | Promise<RunCommandResult> {
+    if (!this._enabled || !agentOrdersAllowed(this._isOnline(), this.hostAllowsAgents())) {
+      return { ok: false, error: 'Agent commands disabled for this match' };
+    }
     if (!SUPPORTED_COMMANDS.has(cmd)) {
       return { ok: false, error: `Unsupported command "${cmd}"` };
     }
@@ -3350,6 +3356,15 @@ export class WebMcpBridge {
     return {
       ...def,
       execute: async (rawInput: Record<string, unknown>) => {
+        // Check when invoked as tools can outlive a lobby or be retained by a caller.
+        if (
+          !this._enabled ||
+          (this._phase === 'match' &&
+            !def.annotations?.readOnlyHint &&
+            !agentOrdersAllowed(this._isOnline(), this.hostAllowsAgents()))
+        ) {
+          return JSON.stringify({ ok: false, error: 'Agent commands disabled for this match' });
+        }
         const validation = validateSchemaInput(def.inputSchema, rawInput);
         if (!validation.valid) {
           return JSON.stringify({ ok: false, error: validation.error });
@@ -6911,9 +6926,10 @@ export class WebMcpBridge {
           inputSchema: { type: 'object', properties: {}, additionalProperties: false },
           annotations: { readOnlyHint: true },
         },
-        () => {
+        async () => {
           const { sim } = requireActiveSim();
           if (!sim.map) throw new Error('Active simulation has no map data');
+          const { auditMap } = await import('../game/map/mapAudit.js');
           const report = auditMap(sim.map as unknown as MapDataFields);
           return { ok: true, ...report };
         }

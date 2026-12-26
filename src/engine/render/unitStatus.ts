@@ -41,7 +41,7 @@ export function emitStatusVeils(
   const heat = (entity.thermalMarkTimer ?? 0) > 0 || (entity.burnTimer ?? 0) > 0;
   const prey = (entity.preyMarkTimer ?? 0) > 0;
   const emp = (entity.empTimer ?? 0) > 0;
-  const rad = Boolean(entity.takingRad || entity.irradiated);
+  const rad = Boolean(entity.takingRad);
   const morph = entity.morphProgress ?? 0;
   const acid = entity.corrosionStacks ?? 0;
   const count =

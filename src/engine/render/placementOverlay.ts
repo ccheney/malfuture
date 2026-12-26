@@ -321,8 +321,9 @@ export const placementOverlayMethods = {
       inView.push({ entity: b, x: bx, z: bz });
 
       // Rally line for Droid Assembly / War Foundry
-      const rallyX = optNum(b.rallyX);
-      const rallyZ = optNum(b.rallyZ);
+      const rally = b.rallyPoint as { x: number; z: number } | null;
+      const rallyX = optNum(rally?.x);
+      const rallyZ = optNum(rally?.z);
       if ((friendly || this.ignoreFog) && rallyX !== undefined && rallyZ !== undefined) {
         const ry = this.sampleTerrainHeight(rallyX, rallyZ) + 0.1;
         const segments = 10;

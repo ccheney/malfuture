@@ -1,5 +1,6 @@
+import { modelBuffer, MODEL_STRIDE } from '../modelVertex.js';
 /**
- * Shared WebGL2 instanced mesh-part batcher for `meshCelInstanced` (36 floats/instance)
+ * Shared WebGL2 instanced mesh-part batcher for `meshCelInstanced` (32 floats/instance)
  * and `shadowMatrixInstanced` (12 floats/instance).
  *
  * Expansion and wave renderers use separate slots. The main entity renderer
@@ -7,10 +8,10 @@
  */
 
 import { VERTEX_STRIDE_BYTES, bindMeshVertices } from '../gl.js';
-import { readsMesh } from '../meshStore.js';
+import { fillMesh } from '../meshStore.js';
 
 export const PROP_INSTANCE_STRIDE_BYTES = 8 * Float32Array.BYTES_PER_ELEMENT;
-export const ENTITY_GBUF_STRIDE_FLOATS = 36;
+export const ENTITY_GBUF_STRIDE_FLOATS = 32;
 export const ENTITY_GBUF_STRIDE_BYTES = ENTITY_GBUF_STRIDE_FLOATS * 4;
 export const ENTITY_SHADOW_STRIDE_FLOATS = 12;
 export const ENTITY_SHADOW_STRIDE_BYTES = ENTITY_SHADOW_STRIDE_FLOATS * 4;
@@ -22,6 +23,7 @@ export interface BatchablePart {
   ebo?: WebGLBuffer | null;
   indexCount: number;
   indexType?: number;
+  lodCount?: number;
   positionStrideBytes?: number;
 }
 
@@ -76,7 +78,7 @@ export class InstanceBuffer {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
       previous = this.resident = new Uint32Array(capacity);
       this.written = 0;
-      gl.bufferData(gl.ARRAY_BUFFER, previous.byteLength, gl.DYNAMIC_DRAW);
+      gl.bufferData(gl.ARRAY_BUFFER, previous.byteLength, gl.STREAM_DRAW);
     } else {
       // Compare packed bits, including signed zero. A shortened list needs
       // only a different draw count if its entire prefix is still resident.
@@ -89,6 +91,13 @@ export class InstanceBuffer {
       start -= start % stride;
       end = Math.ceil(end / stride) * stride;
       gl.bindBuffer(gl.ARRAY_BUFFER, this.buffer);
+      // Orphan the live store before rewriting it. A discarded store has no resident prefix.
+      if (typeof gl.STREAM_DRAW === 'number') {
+        gl.bufferData(gl.ARRAY_BUFFER, previous.byteLength, gl.STREAM_DRAW);
+        start = 0;
+        end = floats;
+        this.written = 0;
+      }
     }
     // Native copies pay off above a few rows. Reuse the view while the span
     // and backing storage match, including when packing from shared scratch.
@@ -180,7 +189,7 @@ const SHADOW_SLOT_SPEC: PartSlotSpec = {
   layout: 'shadow',
 };
 
-const INSTANCE_COLUMNS = { prop: 2, shadow: 3, outline: 4, surface: 9 };
+const INSTANCE_COLUMNS = { prop: 2, shadow: 3, outline: 4, surface: 8 };
 
 /** Set the columns of the bound instance buffer for both live and warmup draws.
  * Outline rows end with the lifted team colour and ID after the surface data. */
@@ -212,9 +221,15 @@ export function createPartInstanceVao(
   if (layout === 'surface') bindMeshVertices(gl, part.vbo ?? null);
   else {
     gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo ?? null);
-    readsMesh(gl, part.vbo);
     gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, part.positionStrideBytes ?? VERTEX_STRIDE_BYTES, 0);
+    gl.vertexAttribPointer(
+      0,
+      3,
+      gl.FLOAT,
+      false,
+      part.positionStrideBytes ?? (modelBuffer(part.vbo) ? MODEL_STRIDE : VERTEX_STRIDE_BYTES),
+      0
+    );
   }
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.ebo ?? null);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -234,7 +249,7 @@ function ensurePartSlotStorage<P extends BatchablePart>(
     const data = new Float32Array(cap * spec.strideFloats);
 
     const vao = createPartInstanceVao(gl, batch.part, vbo, spec.strideBytes, spec.layout);
-    gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.STREAM_DRAW);
     gl.bindVertexArray(null);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
@@ -256,7 +271,7 @@ function ensurePartSlotStorage<P extends BatchablePart>(
       nextData.set(curData.subarray(0, curCount * spec.strideFloats));
     }
     gl.bindBuffer(gl.ARRAY_BUFFER, batch[spec.vboKey]);
-    gl.bufferData(gl.ARRAY_BUFFER, nextData.byteLength, gl.DYNAMIC_DRAW);
+    gl.bufferData(gl.ARRAY_BUFFER, nextData.byteLength, gl.STREAM_DRAW);
     gl.bindBuffer(gl.ARRAY_BUFFER, null);
     batch[spec.dataKey] = nextData;
     batch[spec.capKey] = nextCap;
@@ -326,26 +341,29 @@ export function packPartMaterial(
   data[o + 1] = pCol[1] ?? 1.0;
   data[o + 2] = pCol[2] ?? 1.0;
   data[o + 3] = objectId;
-  data[o + 4] = sCol[0] ?? 1.0;
-  data[o + 5] = sCol[1] ?? 1.0;
-  data[o + 6] = sCol[2] ?? 1.0;
-  data[o + 7] = hitFlash;
-  data[o + 8] = aCol[0] ?? 1.0;
-  data[o + 9] = aCol[1] ?? 1.0;
-  data[o + 10] = aCol[2] ?? 1.0;
-  data[o + 11] = emissiveBoost;
+  data[o + 4] = packSrgb(sCol);
+  data[o + 5] = packSrgb(aCol);
+  data[o + 6] = hitFlash;
+  data[o + 7] = emissiveBoost;
+  data[o + 8] = trimR;
+  data[o + 9] = trimG;
+  data[o + 10] = trimB;
+  data[o + 11] = vetRank;
   data[o + 12] = tintR;
   data[o + 13] = tintG;
   data[o + 14] = tintB;
   data[o + 15] = buildProgress;
-  data[o + 16] = trimR;
-  data[o + 17] = trimG;
-  data[o + 18] = trimB;
-  data[o + 19] = vetRank;
-  data[o + 20] = snowAmt;
-  data[o + 21] = stealthFade;
-  data[o + 22] = finish;
-  data[o + 23] = fractureAge;
+  data[o + 16] = snowAmt;
+  data[o + 17] = stealthFade;
+  data[o + 18] = finish;
+  data[o + 19] = fractureAge;
+}
+
+// Faction swatches come from RGB8 palettes. All 24 bits fit exactly in a float.
+function packSrgb(rgb: RgbColorLike): number {
+  return (
+    Math.round((rgb[0] ?? 1) * 255) + Math.round((rgb[1] ?? 1) * 255) * 256 + Math.round((rgb[2] ?? 1) * 255) * 65536
+  );
 }
 
 function flushPartSlotBatches<P extends BatchablePart>(
@@ -361,6 +379,8 @@ function flushPartSlotBatches<P extends BatchablePart>(
     const data = batch[spec.dataKey];
     if (count <= 0 || !data) continue;
     gl.bindBuffer(gl.ARRAY_BUFFER, batch[spec.vboKey]);
+    fillMesh(gl, batch.part.vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.STREAM_DRAW);
     uploadBufferSlice(gl, data, count * spec.strideFloats);
     gl.bindVertexArray(batch[spec.vaoKey]);
     gl.drawElementsInstanced(gl.TRIANGLES, batch.part.indexCount, batch.part.indexType || gl.UNSIGNED_INT, 0, count);
@@ -392,28 +412,32 @@ export function flushGbufPartBatches<P extends BatchablePart>(
 
 export function drawInstancedPartList(
   gl: WebGL2RenderingContext,
-  parts: ReadonlyArray<{ vao: WebGLVertexArrayObject | null; mesh: { indexCount: number } }>,
+  parts: ReadonlyArray<{ vao: WebGLVertexArrayObject | null; mesh: BatchablePart }>,
   drawCount: number,
-  stats?: { drawCalls: number; triangles: number } | null
+  stats?: { drawCalls: number; triangles: number } | null,
+  distant = false
 ): void {
   for (let p = 0; p < parts.length; p++) {
     const part = parts[p];
+    fillMesh(gl, part.mesh.vbo);
     gl.bindVertexArray(part.vao);
-    gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, gl.UNSIGNED_INT, 0, drawCount);
+    const indexCount = distant ? (part.mesh.lodCount ?? part.mesh.indexCount) : part.mesh.indexCount;
+    gl.drawElementsInstanced(gl.TRIANGLES, indexCount, part.mesh.indexType || gl.UNSIGNED_INT, 0, drawCount);
     if (stats) {
       stats.drawCalls++;
-      stats.triangles += (part.mesh.indexCount / 3) * drawCount;
+      stats.triangles += (indexCount / 3) * drawCount;
     }
   }
 }
 
 export function drawSinglePartMesh(
   gl: WebGL2RenderingContext,
-  part: { vao?: WebGLVertexArrayObject | null; indexCount: number },
+  part: BatchablePart,
   stats?: { drawCalls: number; triangles: number } | null
 ): void {
+  fillMesh(gl, part.vbo);
   gl.bindVertexArray(part.vao ?? null);
-  gl.drawElements(gl.TRIANGLES, part.indexCount, gl.UNSIGNED_INT, 0);
+  gl.drawElements(gl.TRIANGLES, part.indexCount, part.indexType || gl.UNSIGNED_INT, 0);
   if (stats) {
     stats.drawCalls++;
     stats.triangles += part.indexCount / 3;

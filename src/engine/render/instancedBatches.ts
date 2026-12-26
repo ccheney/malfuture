@@ -1,3 +1,4 @@
+import { fillMesh } from '../meshStore.js';
 /**
  * Hardware-instanced static environment props (spatial 8x8 chunk culling),
  * ambient traffic & civilians, persistent rubble/wreckage debris,
@@ -162,6 +163,7 @@ function packVisibleInstancedList<T extends { x?: number; y?: number; z?: number
   batch.count = count;
   if (count > 0) {
     gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, data.byteLength, gl.STREAM_DRAW);
     uploadBufferSlice(gl, data, count * 8);
     return true;
   }
@@ -514,7 +516,10 @@ export const instancedBatchesMethods = {
       if (changed && batch.visibleCount > 0) {
         const { uploadStart, uploadEnd } = batch.visibility!;
         gl.bindBuffer(gl.ARRAY_BUFFER, batch.vbo);
-        uploadBufferSlice(gl, batch.instData, uploadEnd - uploadStart, uploadStart);
+        if (typeof gl.STREAM_DRAW === 'number') {
+          gl.bufferData(gl.ARRAY_BUFFER, batch.instData.byteLength, gl.STREAM_DRAW);
+          uploadBufferSlice(gl, batch.instData, batch.visibleCount * 8);
+        } else uploadBufferSlice(gl, batch.instData, uploadEnd - uploadStart, uploadStart);
         boundAny = true;
       }
     }
@@ -839,20 +844,20 @@ export const instancedBatchesMethods = {
         if (pProg._uniforms.uPropHeightScale) {
           gl.uniform1f(pProg._uniforms.uPropHeightScale, batch.heightScale ?? 1.0);
         }
-        drawInstancedPartList(gl, batch.parts, drawCount, this._stats);
+        drawInstancedPartList(gl, batch.parts, drawCount, this._stats, this._distantModels);
       }
 
       if (pProg._uniforms.uPropHeightScale) gl.uniform1f(pProg._uniforms.uPropHeightScale, 1.0);
       for (const key of ['hoverCar', 'groundCar', 'civilian'] as const) {
         const batch = this._ambientBatches[key];
         if (!batch || batch.count <= 0) continue;
-        drawInstancedPartList(gl, batch.parts, batch.count, this._stats);
+        drawInstancedPartList(gl, batch.parts, batch.count, this._stats, this._distantModels);
       }
 
       for (const key of ['rubbleMound', 'unitWreck'] as const) {
         const batch = this._debrisBatches[key];
         if (!batch || batch.count <= 0) continue;
-        drawInstancedPartList(gl, batch.parts, batch.count, this._stats);
+        drawInstancedPartList(gl, batch.parts, batch.count, this._stats, this._distantModels);
       }
     }
 
@@ -872,8 +877,9 @@ export const instancedBatchesMethods = {
           this._bindCommonLightingUniforms(cProg, camera, time);
           boundProgram = true;
         }
+        fillMesh(gl, mesh.vbo);
         gl.bindVertexArray(instVao);
-        gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, gl.UNSIGNED_INT, 0, instCount);
+        gl.drawElementsInstanced(gl.TRIANGLES, mesh.indexCount, mesh.indexType || gl.UNSIGNED_INT, 0, instCount);
         this._stats.drawCalls++;
         this._stats.triangles += (mesh.indexCount / 3) * instCount;
       };

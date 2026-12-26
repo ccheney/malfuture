@@ -22,7 +22,7 @@ function length3(x: number, y: number, z: number): number {
  * Four normalized shorts per vertex: one minus the distance to each side of the triangle, over RANGE.
  * Interpolation keeps the distances exact across the face.
  */
-export function computeEdgeDistances(vertices: Float32Array, indices: Uint32Array): Uint16Array {
+export function computeEdgeDistances(vertices: Float32Array, indices: Uint16Array | Uint32Array): Uint16Array {
   const count = Math.floor(vertices.length / VERTEX_STRIDE);
   const corners = indices.length - (indices.length % 3);
   const out = new Uint16Array(count * 4);
@@ -62,10 +62,43 @@ export function computeEdgeDistances(vertices: Float32Array, indices: Uint32Arra
       side[base + s] = e;
     }
   }
+  // The two shared corners of an indexed quad need consistent interpolants on
+  // both triangles. Give each outer side one channel, omitting the diagonal.
+  const panel = new Uint32Array(4);
+  const channels = new Uint32Array(4);
+  const distance = (a: number, b: number, c: number) => {
+    const x = vertices[b] - vertices[a],
+      y = vertices[b + 1] - vertices[a + 1],
+      z = vertices[b + 2] - vertices[a + 2];
+    const u = vertices[c] - vertices[a],
+      v = vertices[c + 1] - vertices[a + 1],
+      w = vertices[c + 2] - vertices[a + 2];
+    const height = length3(y * w - z * v, z * u - x * w, x * v - y * u) / Math.max(length3(x, y, z), 1e-6);
+    return Math.round((1 - Math.min(RANGE, height) / RANGE) * 65535);
+  };
   for (let base = 0; base < corners; base += 3) {
     const i0 = indices[base];
     const i1 = indices[base + 1];
     const i2 = indices[base + 2];
+    if (base + 5 < corners && indices[base + 3] === i0 && (indices[base + 4] === i2 || indices[base + 5] === i1)) {
+      const flip = indices[base + 4] !== i2;
+      panel[0] = i0;
+      panel[1] = flip ? i2 : i1;
+      panel[2] = flip ? i1 : i2;
+      panel[3] = indices[base + (flip ? 4 : 5)];
+      channels[0] = base + (flip ? 1 : 2);
+      channels[1] = base;
+      channels[2] = base + 3;
+      channels[3] = base + (flip ? 4 : 5);
+      for (let k = 0; k < 4; k++) {
+        if (kind[side[channels[k]]] === 1) continue;
+        const a = panel[k] * VERTEX_STRIDE,
+          b = panel[(k + 1) & 3] * VERTEX_STRIDE;
+        for (let j = 0; j < 4; j++) out[panel[j] * 4 + k] = distance(a, b, panel[j] * VERTEX_STRIDE);
+      }
+      base += 3;
+      continue;
+    }
     const p0 = i0 * VERTEX_STRIDE;
     const p1 = i1 * VERTEX_STRIDE;
     const p2 = i2 * VERTEX_STRIDE;

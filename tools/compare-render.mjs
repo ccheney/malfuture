@@ -1,5 +1,5 @@
 /**
- * node tools/compare-render.mjs <before checkout> [--scenes base,battle] [--loads 6] [--blocks 8] [--passes] [--check] [--check-frames 120] [--holdout] [--json]
+ * node tools/compare-render.mjs <before checkout> [--scenes base,battle] [--loads 6] [--blocks 8] [--passes] [--check] [--check-frames 120] [--holdout] [--json] [--screenshots directory]
  * Compare the renderer in another checkout against this one, inside a single page.
  *
  * Each build gets its own module graph, WebGL context and seeded simulation. Both draw
@@ -19,6 +19,8 @@
  * frame. Use the plain run to accept or reject a change. --holdout uses scenes kept out of tuning.
  * Pass this checkout as its own "before" to measure the noise floor.
  */
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { runInPairedPages, runToolMain } from './cdp-browser.mjs';
 import { median, summarizeLoads } from './bench/pairs.mjs';
@@ -45,7 +47,7 @@ const holdout = {
   restored: { map: 'helios_commons', height: 58, yaw: 215, center: true, fronts: true, seed: 11, loseContext: true },
 };
 
-async function runInPage(origins, chosen, { load, blocks, passes, check, checkFrames }) {
+async function runInPage(origins, chosen, { load, blocks, passes, check, checkFrames, screenshots }) {
   const realNow = performance.now.bind(performance);
   const realDate = Date.now;
   let virtual = 1000;
@@ -260,6 +262,27 @@ async function runInPage(origins, chosen, { load, blocks, passes, check, checkFr
       if (compare) {
         const b = after.pixels();
         row.checked++;
+        if (screenshots && i+6 >= checkFrames) {
+          let error = 0, conspicuous = 0;
+          for(let j=0;j<a[0].length;j+=4) {
+            const dr=Math.abs(a[0][j]-b[0][j]), dg=Math.abs(a[0][j+1]-b[0][j+1]), db=Math.abs(a[0][j+2]-b[0][j+2]);
+            error+=dr+dg+db;
+            if(Math.max(dr,dg,db)>16) conspicuous++;
+          }
+          row.meanRgbError=error/(a[0].length*0.75);
+          row.pixelFractionOver16=conspicuous/(a[0].length/4);
+          row.images=[a[0],b[0]].map(rgba=>{
+            const canvas=document.createElement('canvas');
+            canvas.width=before.canvas.width;
+            canvas.height=before.canvas.height;
+            const ctx=canvas.getContext('2d');
+            const pixels=ctx.createImageData(canvas.width,canvas.height);
+            const stride=canvas.width*4;
+            for(let y=0;y<canvas.height;y++) pixels.data.set(rgba.subarray(y*stride,(y+1)*stride),(canvas.height-1-y)*stride);
+            ctx.putImageData(pixels,0,0);
+            return canvas.toDataURL().split(',')[1];
+          });
+        }
         layers.forEach((layer, k) => {
           let count = 0;
           let largest = 0;
@@ -362,6 +385,7 @@ runToolMain(async () => {
       passes: { type: 'boolean', default: false },
       check: { type: 'boolean', default: false },
       holdout: { type: 'boolean', default: false },
+      screenshots: { type: 'string' },
       json: { type: 'boolean', default: false },
     },
   });
@@ -373,7 +397,7 @@ runToolMain(async () => {
   const chosen = Object.fromEntries(names.map((name) => [name, all[name]]));
   const timed = values.check ? 0 : values.passes ? 1 : Number(values.loads);
   const [pixels, ...loads] = await runInPairedPages(runInPage, positionals[0], [
-    [chosen, { load: 0, check: true, checkFrames: Number(values['check-frames']) }],
+    [chosen, { load: 0, check: true, screenshots: Boolean(values.screenshots), checkFrames: Number(values['check-frames']) }],
     ...Array.from({ length: timed }, (_, load) => [
       chosen, { load, blocks: Number(values.blocks), passes: values.passes, check: false, checkFrames: 12 },
     ]),
@@ -383,6 +407,13 @@ runToolMain(async () => {
   for (const name of names) {
     const rows = loads.map((data) => data.results[name]);
     const row = { ...rows[0], ...pixels.results[name] };
+    if(row.images) {
+      await mkdir(values.screenshots, {recursive:true});
+      for(const [i, image] of row.images.entries()) {
+        await writeFile(join(values.screenshots, name + (i === 0 ? '-before.png' : '-after.png')), Buffer.from(image,'base64'));
+      }
+      delete row.images;
+    }
     if (Object.keys(row.differences).length) changed = true;
     const summary = row.measured && Object.fromEntries(['wall', 'cpu', 'gpu'].map((key) => [key,
       summarizeLoads(rows.map(({ measured }) => ({ before: measured.before[key], after: measured.after[key] })))]));

@@ -55,7 +55,7 @@ import { ARCHETYPE_THEMES, PRESET_MAP_THEMES } from '../src/game/map/mapThemes.j
 
 test('Every exported shader string starts with #version 300 es and has no unresolved @include', () => {
   const entries = Object.entries(shaderExports);
-  assert.equal(entries.length, 40, `Expected 40 shader exports, got ${entries.length}`);
+  assert.equal(entries.length, 41, `Expected 41 shader exports, got ${entries.length}`);
 
   for (const [name, source] of entries) {
     assert.equal(typeof source, 'string', `${name} must be a string`);
@@ -64,9 +64,9 @@ test('Every exported shader string starts with #version 300 es and has no unreso
   }
 });
 
-test('All 39 GLSL shader files compile and validate cleanly for WebGL2 in under 1000ms', async () => {
+test('All 40 GLSL shader files compile and validate cleanly for WebGL2 in under 1000ms', async () => {
   const result = await compileAllShaders();
-  assert.equal(result.count, 39, `Expected 39 shader files, found ${result.count}`);
+  assert.equal(result.count, 40, `Expected 40 shader files, found ${result.count}`);
   assert.equal(
     result.errors.length,
     0,
@@ -954,4 +954,12 @@ test('the ground and the world below it are separate programs, since Metal canno
   assert.equal(/shadeWorldRim|shadeHomeworld/.test(TERRAIN_CEL_FS), false);
   assert.ok(/shadeWorldRim/.test(WORLD_RIM_FS) && /shadeHomeworld/.test(WORLD_RIM_FS));
   assert.equal(/seepSurface\(vWorldPos|uDecalMapTex/.test(WORLD_RIM_FS), false);
+});
+
+test('instanced cel fits conservative WebGL2 attribute and varying budgets', () => {
+  const vertex = shaderExports.MESH_CEL_INSTANCED_VS;
+  assert.ok((vertex.match(/^layout\(location.* in /gm) ?? []).length <= 13);
+  assert.ok((vertex.match(/^(flat )?out vec/gm) ?? []).length <= 13);
+  assert.match(shaderExports.MESH_CEL_FS, /sampler2DShadow uShadowMap/);
+  assert.match(shaderExports.MESH_CEL_INSTANCED_FS, /#define INSTANCED/);
 });

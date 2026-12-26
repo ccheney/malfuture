@@ -262,7 +262,16 @@ describe('Nomadic Protocol E2E, Multi-Relocation Soak & WebMCP Readouts (#204)',
     // Sync full P2P snapshot and verify guest WebMCP readout mid-pack
     hostNet.broadcastSnapshot(asNetSim(hSim), { force: true, now: 1000 });
     assert.equal(gSim.gameMode, 'nomadic_mcv');
-    assert.deepEqual(gSim.nomadic.getState(), hSim.nomadic.getState());
+    const hostState = hSim.nomadic.getState();
+    const guestState = gSim.nomadic.getState();
+    assert.deepEqual(guestState, {
+      ...hostState,
+      teamStats: {
+        ...hostState.teamStats,
+        0: { ...hostState.teamStats[0], buildings: 0, nonWallBuildings: 0, yards: 0 },
+      },
+    });
+    assert.ok(!gSim.buildings.some((b) => b.id === yard0.id), 'the concealed yard stays off the wire');
 
     const guestMcp = makeGuestOnlineWebMcp(gSim, { localTeam: 1, lastSnapshotAt: 1000, rttMs: 15, now: 1050 });
     const gStatus = await guestMcp.call('get_match_status');

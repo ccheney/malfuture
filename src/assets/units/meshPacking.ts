@@ -6,10 +6,18 @@ import type { CpuMesh } from '../models.js';
  * Weld bit-identical vertices only. Sharing positions across different normals,
  * UVs or paint would round off the inked edges and break team-color seams.
  */
-export function packUnitMesh(mesh: CpuMesh): void {
+export function packUnitMesh(mesh: CpuMesh, triplanar = false): void {
   const { vertices, indices, vertexCount } = mesh;
   if (vertexCount < 6) return;
   const bits = new Uint32Array(vertices.buffer, vertices.byteOffset, vertices.length);
+  // Triplanar shaders derive UVs from position. Keep the original UV bits for
+  // animated parts whose pivots live there, and preserve all paint/normal seams.
+  const keys = triplanar ? bits.slice() : bits;
+  if (triplanar)
+    for (let i = 0; i < vertices.length; i += VERTEX_STRIDE) {
+      if (vertices[i + 12] < 9.5) keys[i + 6] = keys[i + 7] = 0;
+      for (let k = 0; k < 6; k++) keys[i + k] = Math.round(vertices[i + k] * (k < 3 ? 1e6 : 1e5));
+    }
   const table = new Uint32Array(1 << Math.ceil(Math.log2(vertexCount * 2)));
   const mask = table.length - 1;
   const remap = new Uint32Array(vertexCount);
@@ -17,18 +25,22 @@ export function packUnitMesh(mesh: CpuMesh): void {
   for (let i = 0; i < vertexCount; i++) {
     const start = i * VERTEX_STRIDE;
     let hash = 0;
-    for (let j = 0; j < VERTEX_STRIDE; j++) hash = Math.imul(hash ^ bits[start + j], 16777619);
+    for (let j = 0; j < VERTEX_STRIDE; j++) hash = Math.imul(hash ^ keys[start + j], 16777619);
     let slot = (hash ^ (hash >>> 16)) & mask;
     while (table[slot]) {
       const offset = (table[slot] - 1) * VERTEX_STRIDE;
       let k = 0;
-      while (k < VERTEX_STRIDE && bits[start + k] === bits[offset + k]) k++;
+      while (k < VERTEX_STRIDE && keys[start + k] === keys[offset + k]) k++;
       if (k === VERTEX_STRIDE) break;
       slot = (slot + 1) & mask;
     }
     if (!table[slot]) {
       const dest = count * VERTEX_STRIDE;
-      if (dest !== start) for (let j = 0; j < VERTEX_STRIDE; j++) bits[dest + j] = bits[start + j];
+      if (dest !== start)
+        for (let j = 0; j < VERTEX_STRIDE; j++) {
+          bits[dest + j] = bits[start + j];
+          if (triplanar) keys[dest + j] = keys[start + j];
+        }
       table[slot] = ++count;
     }
     remap[i] = table[slot] - 1;
@@ -39,7 +51,7 @@ export function packUnitMesh(mesh: CpuMesh): void {
   mesh.vertices = vertices.slice(0, count * VERTEX_STRIDE);
 }
 
-function equalBuffer(a: Uint32Array, b: Uint32Array): boolean {
+function equalBuffer(a: Uint32Array | Uint16Array, b: Uint32Array | Uint16Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
   return true;

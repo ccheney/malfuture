@@ -334,6 +334,7 @@
   "html.lobby.mp.publicBtn": "공개",
   "html.lobby.mp.privateTitle": "비공개 방 (초대 코드로만 입장)",
   "html.lobby.mp.privateBtn": "비공개",
+  "html.lobby.mp.agentsLabel": "AI 에이전트 허용",
   "html.lobby.mp.hostObserverLabel": "관전자로 호스팅",
   "html.lobby.mp.hostObserverTitle": "플레이어 슬롯을 차지하지 않고 호스팅",
   "html.lobby.mp.hostObserverAria": "관전자로 호스팅",

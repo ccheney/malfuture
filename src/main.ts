@@ -1,3 +1,6 @@
+import { cityFrame } from './game/sim/cityPresentation.js';
+import { loadAgentFor, agentOrdersAllowed } from './net/agentPolicy.js';
+import { offerSoloDefeat, SoloDefeatDialog } from './ui/soloDefeat.js';
 /**
  * MALFUTURE Application Entry Point.
  * Bootstraps WebGL2, ComicRenderer, procedural 3D models, AudioEngine, Camera,
@@ -117,7 +120,7 @@ import { resolveSkirmishSeed } from './game/map/constants.js';
 import { commandCoreOffer, queuedPopulation } from './game/sim/commandCore.js';
 import { acceptsStance } from './ui/supportHud.js';
 import { LEGACY_BUS_CUES } from './game/sim/economy.js';
-import { Simulation, validateSavedMatchPayload, type SimBuildingState, type SimUnitState } from './game/simulation.js';
+import { Simulation, validateSavedMatchPayload, type SimUnitState } from './game/simulation.js';
 import {
   dropOptimisticQueueEntry,
   isOptimisticQueueEntry,
@@ -618,10 +621,14 @@ async function main(): Promise<void> {
       );
     },
   }).catch(() => null);
-  // The builders are a large script that only the worker needs, unless it failed or a campaign opens.
+  // Production uses the same binary meshes when a worker is unavailable.
   const loadBuilders = () => keepTrying(() => import('./assets/models.js'));
   const modelsUploaded = (async () => {
-    const built = (await modelsBuilt()) ?? (await loadBuilders()).buildCpuModels({ campaign: false });
+    const built =
+      (await modelsBuilt()) ??
+      (globalThis.__MALFUTURE_NO_CAMPAIGN__
+        ? await keepTrying(async () => (await import('./assets/modelGlb.js')).loadModelLibrary())
+        : (await loadBuilders()).buildCpuModels({ campaign: false }));
     return uploadModelLibrary<UploadedMeshLike, WebGL2RenderingContext>(gl, uploadMeshWithBounds, built);
   })();
 
@@ -777,6 +784,7 @@ async function main(): Promise<void> {
   let lastYardNotice = -Infinity;
   let hadLocalYard = false;
   let defeatSequencePending = false;
+  const soloDefeat = new SoloDefeatDialog();
   let defeatedObserverActive = false;
   let currentReplaySpeed = 1;
   const getLocalTeam = (): number => sim?.localTeam ?? sim?.playerTeam ?? 0;
@@ -906,6 +914,7 @@ async function main(): Promise<void> {
   };
 
   const frameHold = new FrameHold();
+  const frameState: unknown[] = [];
   let campaignSession: CampaignSessionController | null = null;
   const dispatchCommand = (cmd: string, payload: Record<string, unknown> = {}): boolean => {
     frameHold.wake();
@@ -1138,6 +1147,8 @@ async function main(): Promise<void> {
   const wakeLock = new WakeLockManager({ enabled: settings.wakeLockEnabled });
   const localAi = new LocalAiManager({ enabled: settings.localAiEnabled });
   let webMcp: WebMcpBridge | null = null;
+  let requestAgent: (explicit: boolean) => Promise<void> = async () => {};
+  const hostAllowsAgents = () => netSession.lobbyState?.allowAgents === true;
   let updateNotice: UpdateNoticeController | null = null;
   let cachedOpenLobbies: HomeOpenLobbyEntry[] = [];
   let voiceCommander: VoiceCommander | null = null;
@@ -1742,6 +1753,7 @@ async function main(): Promise<void> {
     void wakeLock.setEnabled(settings.wakeLockEnabled);
     localAi.setEnabled(settings.localAiEnabled);
     webMcp?.setEnabled(settings.webmcpEnabled);
+    if (patch.webmcpEnabled === true && !webMcp) void requestAgent(true);
     if (webMcp) {
       dialogsRef?.setWebMcpStatus?.({
         enabled: webMcp.isEnabled(),
@@ -1802,6 +1814,7 @@ async function main(): Promise<void> {
   let startReplayPlayback: (replayData: ReplayData, opts?: { pausedForBriefing?: boolean }) => void = () => {};
 
   const togglePause = () => {
+    if (soloDefeat.open) return;
     if (replayManager.playback) {
       const pb = replayManager.playback;
       if (pb.ended) {
@@ -1857,7 +1870,8 @@ async function main(): Promise<void> {
   bootSplash.setStage(16, t('uiFront.main.boot.displayStorage', undefined, 'INITIALIZING DISPLAY & SAVE STORAGE'));
   await nextFrame();
   await storageReady;
-  await storage.loadCampaignProfiles({ markInterruptedRuns: false, persistRecovery: false }).catch(() => {});
+  if (!globalThis.__MALFUTURE_NO_CAMPAIGN__)
+    await storage.loadCampaignProfiles({ markInterruptedRuns: false, persistRecovery: false }).catch(() => {});
   bootSplash.setStage(34, t('uiFront.main.boot.forgingArsenal', undefined, 'FORGING PROCEDURAL 3D ARSENAL'));
   await nextFrame();
   await openingMapMade();
@@ -1865,7 +1879,7 @@ async function main(): Promise<void> {
   const models = await modelsUploaded;
   let builders: Awaited<ReturnType<typeof loadBuilders>> | undefined;
   const loadCampaignModels = async () => {
-    builders ??= await loadBuilders();
+    if (!globalThis.__MALFUTURE_NO_CAMPAIGN__) builders ??= await loadBuilders();
   };
 
   bootSplash.setStage(48, t('uiFront.main.boot.inkingVisuals', undefined, 'INKING COMIC VISUALS & NEON LIGHT'));
@@ -1884,11 +1898,13 @@ async function main(): Promise<void> {
         dialogsRef?.setHdrStatus?.(renderer?.getHdrStatus?.());
       },
       liveSignageEnabled: settings.liveSignageEnabled,
-      campaignScenery: () => {
-        const scenery = builders!.createCampaignScenery(gl, uploadMeshWithBounds);
-        packModelsWhenIdle(scenery);
-        return scenery as unknown as NonNullable<ModelLibraryLike['props']>;
-      },
+      campaignScenery: globalThis.__MALFUTURE_NO_CAMPAIGN__
+        ? undefined
+        : () => {
+            const scenery = builders!.createCampaignScenery(gl, uploadMeshWithBounds);
+            packModelsWhenIdle(scenery);
+            return scenery as unknown as NonNullable<ModelLibraryLike['props']>;
+          },
     },
     programs
   );
@@ -2830,32 +2846,6 @@ async function main(): Promise<void> {
     },
   });
 
-  const syncDefeatedObserverMode = () => {
-    if (!sim || replayManager.playback || defeatedObserverActive) return;
-    if (!shouldEnterDefeatedObserver(sim)) return;
-    defeatedObserverActive = true;
-    hadLocalYard = false;
-    holoComms.clearYardDamage();
-    hud?.setReadOnly?.(true);
-    input?.setReadOnly?.(true);
-    input?._abortWallPainting?.();
-    uiState.placement.active = false;
-    uiState.placement.type = null;
-    uiState.mode = 'normal';
-    uiState.selectedIds = [];
-    uiState.selectedMapObject = null;
-    povTeam = -1;
-    replayPovMode = 'observer';
-    if (renderer) renderer.ignoreFog = true;
-    observerHud?.enter('live', 'observer');
-    syncReplayPovOptions();
-    const obsView = (getRenderSim() || sim) as unknown as HudSimLike;
-    siegeCueTracker.seedFromSim(obsView);
-    doomsdayCueTracker.seedFromSim(obsView);
-    hudRef?.showToast?.(t('uiFront.main.defeatedObserverMode', undefined, 'Eliminated — Observer mode active'), 3600);
-    syncWebMcp();
-  };
-
   let lastFinalizedReplay: ReplayData | null = null;
   let lastFinalizedReplayBytes: Uint8Array | null = null;
 
@@ -3174,6 +3164,7 @@ async function main(): Promise<void> {
       ...simMatchOpts
     } = matchConfig as MatchOpts;
     const activeCampaignScenario = opts.campaignScenario ?? campaignScenario ?? null;
+    soloDefeat.dispose();
     sim = new Simulation(map as unknown as Simulation['map'], {
       ...simMatchOpts,
       dayNightEnabled: simDayNightEnabled,
@@ -3747,6 +3738,7 @@ async function main(): Promise<void> {
     const map = matchMap(mapId, mapSeed, restoreMapOpts);
 
     const { map: _ignoredCfgMap, ...simCfg } = cfg;
+    soloDefeat.dispose();
     sim = new Simulation(map, {
       ...simCfg,
       mapId,
@@ -4668,20 +4660,6 @@ async function main(): Promise<void> {
     }
   };
 
-  const handleSurrender = () => {
-    if (!sim || !observerGate.canSurrender(Boolean(sim.gameOver))) return;
-    const localTeam = getLocalTeam();
-    if (!dispatchCommand('surrender', {})) {
-      sim.surrenderTeam?.(localTeam);
-      syncDefeatedObserverMode();
-    }
-    if (netSession.isOnline()) {
-      netSession.sendChat?.(t('uiFront.main.surrenderChat', undefined, 'I surrender!'), 'all');
-    }
-    hudRef?.showToast?.(t('uiFront.main.surrenderedToast', undefined, 'You surrendered the match.'), 2800);
-    audio.playClick();
-  };
-
   const refreshOpenLobbies = async () => {
     const res = await matchmaker.listRooms();
     cachedOpenLobbies = Array.isArray(res.rooms)
@@ -4838,6 +4816,88 @@ async function main(): Promise<void> {
         })()
       : currentMatchOpts;
     startSkirmish({ ...baseOpts, ...opts, startPaused: false });
+  };
+
+  const syncDefeatedObserverMode = (spectate = false) => {
+    if (!sim || replayManager.playback || defeatedObserverActive) return;
+    if (!shouldEnterDefeatedObserver(sim)) return;
+    if (!spectate && offerSoloDefeat(sim, currentMatchWasMultiplayer || netSession.isOnline())) {
+      if (soloDefeat.open) return;
+      const lost = sim;
+      const player = lost.teams[lost.localTeam];
+      setPaused(true);
+      clearAutosave();
+      input?.releaseLocks?.();
+      hudRef?.setReadOnly?.(true);
+      inputRef?.setReadOnly?.(true);
+      if (!matchHistoryRecorded) {
+        matchHistoryRecorded = true;
+        recordMatchResult({
+          victory: false,
+          faction: player.faction,
+          difficulty: lost.teams.find((v) => !v.isHuman)?.difficulty || currentMatchOpts.difficulty || 'normal',
+        });
+        dialogs.syncMatchHistoryBadge?.();
+      }
+      soloDefeat.show((choice) => {
+        if (sim !== lost) return;
+        if (choice === 'spectate') {
+          syncDefeatedObserverMode(true);
+          setPaused(false);
+          return;
+        }
+        if (replayManager.isRecording())
+          lastFinalizedReplay = replayManager.stopRecording(lost.tick, buildReplaySummary(lost));
+        dialogs.hasActiveMatch = false;
+        accumulator = 0;
+        sim = null;
+        if (choice === 'restart') launchSoloRematch();
+        else {
+          observerHud.exit();
+          music.setContext({ mode: 'menu', matchOver: false });
+          document.body?.classList?.add('in-lobby');
+          dialogs.openSkirmish({ isPauseMenu: false, currentlyPaused: true, settings, view: 'menu' });
+          syncWebMcp();
+          syncWakeLockWanted();
+        }
+      });
+      return;
+    }
+    defeatedObserverActive = true;
+    hadLocalYard = false;
+    holoComms.clearYardDamage();
+    hud?.setReadOnly?.(true);
+    input?.setReadOnly?.(true);
+    input?._abortWallPainting?.();
+    uiState.placement.active = false;
+    uiState.placement.type = null;
+    uiState.mode = 'normal';
+    uiState.selectedIds = [];
+    uiState.selectedMapObject = null;
+    povTeam = -1;
+    replayPovMode = 'observer';
+    if (renderer) renderer.ignoreFog = true;
+    observerHud?.enter('live', 'observer');
+    syncReplayPovOptions();
+    const obsView = (getRenderSim() || sim) as unknown as HudSimLike;
+    siegeCueTracker.seedFromSim(obsView);
+    doomsdayCueTracker.seedFromSim(obsView);
+    hudRef?.showToast?.(t('uiFront.main.defeatedObserverMode', undefined, 'Eliminated — Observer mode active'), 3600);
+    syncWebMcp();
+  };
+
+  const handleSurrender = () => {
+    if (!sim || !observerGate.canSurrender(Boolean(sim.gameOver))) return;
+    const localTeam = getLocalTeam();
+    if (!dispatchCommand('surrender', {})) {
+      sim.surrenderTeam?.(localTeam);
+      syncDefeatedObserverMode();
+    }
+    if (netSession.isOnline()) {
+      netSession.sendChat?.(t('uiFront.main.surrenderChat', undefined, 'I surrender!'), 'all');
+    }
+    hudRef?.showToast?.(t('uiFront.main.surrenderedToast', undefined, 'You surrendered the match.'), 2800);
+    audio.playClick();
   };
 
   const showCampaignDesk = async (commandId?: OrbitalFront['command']) => {
@@ -6987,11 +7047,14 @@ async function main(): Promise<void> {
   const webMcpOptions: WebMcpBridgeOptions = {
     getSim: () => sim as unknown as WebMcpSimLike | null,
     getLocalTeam,
+    hostAllowsAgents,
     dispatchCommand: (cmd, payload, opts) => {
       frameHold.wake();
       if (isObserving()) {
         return { ok: false, error: 'Observer mode: commands are disabled' };
       }
+      if (!settings.webmcpEnabled || !agentOrdersAllowed(netSession.isOnline(), hostAllowsAgents()))
+        return { ok: false, error: 'Agent commands disabled for this match' };
       if (netSession.isGuest()) {
         // Resolves with the host's answer: applied, rejected (with a reason), held, or sent (no answer).
         return netSession
@@ -7089,12 +7152,24 @@ async function main(): Promise<void> {
     waitForPhase: (targets, timeoutMs) => waitForUnifiedPhase(targets, timeoutMs, 15_000),
     homeActions,
   };
-  // A large script that nobody needs in order to press start.
-  const agentLoaded = bootSplash.offered.then(async () => {
-    const { WebMcpBridge } = await keepTrying(() => import('./net/webmcp.js'));
-    webMcp = new WebMcpBridge({ ...webMcpOptions, enabled: settings.webmcpEnabled });
-    syncWebMcp();
-  });
+  let loadingAgent: Promise<void> | undefined;
+  requestAgent = async (explicit) => {
+    if (webMcp || !loadAgentFor(settings.webmcpEnabled, explicit, navigator.modelContext, document.modelContext))
+      return;
+    loadingAgent ??= bootSplash.offered
+      .then(async () => {
+        if (!settings.webmcpEnabled) return;
+        const { WebMcpBridge } = await keepTrying(() => import('./net/webmcp.js'));
+        if (!settings.webmcpEnabled) return;
+        webMcp = new WebMcpBridge({ ...webMcpOptions, enabled: true });
+        syncWebMcp();
+      })
+      .finally(() => {
+        loadingAgent = undefined;
+      });
+    await loadingAgent;
+  };
+  void requestAgent(new URLSearchParams(location.search).get('agent') === '1');
   updateNotice = new UpdateNoticeController({ isNonGameplayScreen, getActiveModalHost });
   syncWebMcp();
   updateNotice.start();
@@ -7340,6 +7415,7 @@ async function main(): Promise<void> {
     if (document.visibilityState === 'hidden' && sim && !sim.gameOver && sim.winner == null && dialogs.hasActiveMatch) {
       saveAutosave();
     }
+    accumulator = 0;
     syncHostBackgroundTicker();
     if (document.visibilityState === 'visible') {
       prevTime = performance.now();
@@ -8104,8 +8180,11 @@ async function main(): Promise<void> {
       return webMcp ? webMcp.getModelContextSource() : 'none';
     },
     listTools: () => (webMcp ? webMcp.listTools() : []),
-    invoke: (tool: string, args: Record<string, unknown> = {}) =>
-      webMcp ? webMcp.invokeTool(tool, args) : Promise.resolve({ ok: false, error: 'Agent bridge not ready' }),
+    invoke: async (tool: string, args: Record<string, unknown> = {}) => {
+      if (!settings.webmcpEnabled) return { ok: false, error: 'Agent bridge disabled' };
+      await requestAgent(true);
+      return webMcp ? webMcp.invokeTool(tool, args) : { ok: false, error: 'Agent bridge not ready' };
+    },
     getPhase: () => (webMcp ? webMcp.getUnifiedPhase() : 'home'),
     getSessionStatus: () => (webMcp ? webMcp.getSessionSnapshot() : { ok: false, error: 'Agent bridge not ready' }),
     waitForPhase: (targetPhase: string | string[], timeoutMs = 30_000) => {
@@ -8356,7 +8435,8 @@ async function main(): Promise<void> {
         window.postMessage({ type: 'malfuture:agent:result', id: reqId, ...payload }, window.location.origin);
       } catch {}
     };
-    await agentLoaded.catch(() => {});
+    if (!/^malfuture:agent:(list|status|call)$/.test(data.type)) return;
+    await requestAgent(true).catch(() => {});
     if (data.type === 'malfuture:agent:list') {
       reply({ ok: true, tools: window.__MALFUTURE__?.agent?.listTools() ?? [] });
     } else if (data.type === 'malfuture:agent:status') {
@@ -9132,6 +9212,32 @@ async function main(): Promise<void> {
     const wasDebriefSettled = frameHold.debriefSettled;
     // The next track starts whenever its file is ready, also in a pause.
     const musicShown = getHudMusicState();
+    // Only frozen pictures need a change signature. Reuse the same
+    // storage even for large selections and compare ids without hashing.
+    if (uiState.paused || sim?.gameOver) {
+      frameState[0] = sim;
+      frameState[1] = sim?.tick;
+      frameState[2] = uiState.paused;
+      frameState[3] = uiState.mode;
+      frameState[4] = uiState.placement.active;
+      frameState[5] = uiState.selectedMapObject;
+      frameState[6] = uiState.selectedIds.length;
+      frameState[7] = dialogsRef?.isAnyModalOpen?.();
+      frameState[8] = isObserving();
+      frameState[9] = povTeam;
+      frameState[10] = renderer?.ignoreFog;
+      frameState[11] = renderer?._shadersReady;
+      frameState[12] = relief.level;
+      frameState[13] = musicShown?.title;
+      frameState[14] = musicShown?.mode;
+      frameState[15] = gameCanvas!.width;
+      frameState[16] = gameCanvas!.height;
+      frameState[17] = cachedCanvasCssW;
+      frameState[18] = cachedCanvasCssH;
+      frameState[19] = window.devicePixelRatio;
+      frameState.length = 20 + uiState.selectedIds.length;
+      for (let i = 0; i < uiState.selectedIds.length; i++) frameState[20 + i] = uiState.selectedIds[i];
+    }
     const drawFrame = frameHold.step({
       now,
       paused: uiState.paused,
@@ -9143,29 +9249,7 @@ async function main(): Promise<void> {
         (import.meta.env.DEV && devReviewActive),
       animating: uiState.orderMarkers.length > 0 || uiState.marquee.active || Boolean(renderer?.catchingUp),
       view: camera.viewProj,
-      state: [
-        sim,
-        sim?.tick,
-        uiState.paused,
-        uiState.mode,
-        uiState.placement.active,
-        uiState.selectedMapObject,
-        uiState.selectedIds.length,
-        ...uiState.selectedIds,
-        dialogsRef?.isAnyModalOpen?.(),
-        isObserving(),
-        povTeam,
-        renderer?.ignoreFog,
-        renderer?._shadersReady,
-        relief.level,
-        musicShown?.title,
-        musicShown?.mode,
-        gameCanvas!.width,
-        gameCanvas!.height,
-        cachedCanvasCssW,
-        cachedCanvasCssH,
-        window.devicePixelRatio,
-      ],
+      state: frameState,
     });
     const covered = Boolean(dialogs?.lobbyStage?.covering);
     // The lobby is where relief recovers between matches, so it stays on the record.
@@ -9186,18 +9270,6 @@ async function main(): Promise<void> {
       if (tickChanged) {
         lastFrameSimTick = simTick;
         recordPlaceCombatStats(sim, getLocalTeam());
-        // Sync render-friendly radiation/rally aliases only when sim advances (20 Hz)
-        for (let i = 0; i < sim.units.length; i++) {
-          const u = sim.units[i] as SimUnitState & { irradiated?: boolean };
-          u.irradiated = Boolean(u.takingRad);
-        }
-        for (let i = 0; i < sim.buildings.length; i++) {
-          const b = sim.buildings[i] as SimBuildingState & { rallyX?: number; rallyZ?: number };
-          if (b.rallyPoint) {
-            b.rallyX = b.rallyPoint.x;
-            b.rallyZ = b.rallyPoint.z;
-          }
-        }
       }
 
       const modalOpen = Boolean(dialogsRef?.isAnyModalOpen?.());
@@ -9300,7 +9372,7 @@ async function main(): Promise<void> {
         // The opaque lobby stage hides the canvas: skip the 3D pass so the lobby entrance keeps the GPU.
         if (!dialogs?.lobbyStage?.covering) {
           renderer?.render(
-            pentad?.scenery ?? (renderSim as unknown as RenderSimulationLike),
+            pentad?.scenery ?? (cityFrame(sim, renderSim) as unknown as RenderSimulationLike),
             camera as unknown as RenderCameraLike,
             renderUiStateObj as unknown as RenderUiStateLike,
             timeSec,

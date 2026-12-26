@@ -620,7 +620,7 @@ test('without HTML-in-canvas, logos that arrive together are drawn one a frame, 
     assert.equal(gl.texSubImageCalls.length, 72);
     assert.equal(big.width, 0, 'The canvas gives its memory back after the last logo');
     assert.equal(canvases.length, 2);
-    assert.equal(gl.mipmapCount - mipmaps, 71, 'Distant signs change with each logo too');
+    assert.equal(gl.mipmapCount - mipmaps, 1, 'Distant signs refresh together when every logo has settled');
   } finally {
     vi.unstubAllGlobals();
   }

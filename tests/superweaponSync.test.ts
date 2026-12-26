@@ -547,6 +547,13 @@ test('Issue #208: 2P, 4P, and 6P P2P lobby, match_start, full/delta snapshots, a
 
     // Once Guest 1 scouts Host's superweapon tile, coordinates reveal on Guest 1
     g1Sim.fog.revealCircle(sw0.tx + 2, sw0.tz + 2, 6);
+    assert.equal(
+      g1Sim.doomsday.getState(g1Sim.localTeam).teams[0].cannons[0].revealed,
+      false,
+      'client-only sight cannot unmask the launcher'
+    );
+    activeHostSim.getTeamFog(1).revealCircle(sw0.tx + 2, sw0.tz + 2, 6);
+    hostNet.broadcastSnapshot(asNetSim(activeHostSim), { force: true, now: 3100 });
     const g1Scouted = g1Sim.doomsday.getState(g1Sim.localTeam);
     assert.equal(g1Scouted.teams[0].cannons[0].revealed, true);
     assert.equal(g1Scouted.teams[0].cannons[0].x, sw0.x);

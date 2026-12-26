@@ -169,7 +169,7 @@ test('sampled street traffic keeps the original world visibility and bridge surf
   };
   const batch = { maxCount: 2, count: 0, instData: new Float32Array(16), vbo: {} };
   const ctx = {
-    gl: { bindBuffer() {}, bufferSubData() {} },
+    gl: { bindBuffer() {}, bufferData() {}, bufferSubData() {} },
     _ambientBatches: { groundCar: batch },
     _computeAmbientCullBounds: () => ({ minX: 0, maxX: 55, minZ: 0, maxZ: 55 }),
     _isWorldVisible: (viewer: unknown, _x: number, z: number) => viewer === world && z < 37,

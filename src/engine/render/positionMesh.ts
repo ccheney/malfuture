@@ -9,7 +9,11 @@ export const POSITION_STRIDE_BYTES = 3 * Float32Array.BYTES_PER_ELEMENT;
 export function packPartPositions(part: Pick<ModelPartLike, 'vertices' | 'indices' | 'indexCount' | 'stored'>) {
   const { indexCount } = part;
   const { vertices, indices } = meshData(part);
-  if (!(vertices instanceof Float32Array) || !(indices instanceof Uint32Array) || indices.length !== indexCount)
+  if (
+    !(vertices instanceof Float32Array) ||
+    !(indices instanceof Uint32Array || indices instanceof Uint16Array) ||
+    indices.length !== indexCount
+  )
     return null;
   const count = vertices.length / VERTEX_STRIDE_FLOATS;
   // WebGL 2 reserves index 65535 for primitive restart.

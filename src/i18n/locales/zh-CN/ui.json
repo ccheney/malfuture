@@ -334,6 +334,7 @@
   "html.lobby.mp.publicBtn": "公开",
   "html.lobby.mp.privateTitle": "私密房间（仅凭邀请码加入）",
   "html.lobby.mp.privateBtn": "私密",
+  "html.lobby.mp.agentsLabel": "允许 AI 智能体",
   "html.lobby.mp.hostObserverLabel": "房主观战",
   "html.lobby.mp.hostObserverTitle": "作为观战者建房，不占用玩家席位",
   "html.lobby.mp.hostObserverAria": "作为观战者建房",

@@ -1,6 +1,6 @@
 // @include ./commonUbo.glsl
 
-uniform sampler2D uShadowMap;
+uniform highp sampler2DShadow uShadowMap;
 uniform sampler2D uHatchTex;
 uniform sampler2D uFogTex;
 uniform sampler2D uPanelInkTex;
@@ -37,69 +37,15 @@ float sampleShadowPCF(vec3 worldPos, vec3 worldNormal, float ndotl) {
     return 1.0;
   }
 
-  // A shadow is crisp where it meets its caster and softens with the drop between them. One 5x5 block
-  // gives both edges: the inner 3x3 for the crisp one, all of it for the soft one. Quadratic weights
-  // reach zero at the rim of either kernel, so the edge never steps as the light moves.
-  vec2 at = uvDepth.xy / SHADOW_TEXEL;
-  vec2 f = fract(at) - 0.5;
-  vec2 texel = (floor(at) + 0.5) * SHADOW_TEXEL;
+  // Nine bilinear comparison reads cover a five-texel footprint. Weight the centre to
+  // keep narrow antennae legible while smoothing the outermost texels.
   float reach = uvDepth.z - bias;
-  // Every read is written out. The same filter as a loop added 1.4 ms to a battle frame on an M5 Max.
-#define GAP(x, y) (reach - textureLod(uShadowMap, texel + vec2(x, y) * SHADOW_TEXEL, 0.0).r)
-  // A checkerboard first, which no post or cable can slip through. Where all of it agrees the pixel is
-  // plainly lit or plainly dark, and the other squares are not read.
-  vec3 gapA = vec3(GAP(-2.0, -2.0), GAP(0.0, -2.0), GAP(2.0, -2.0));
-  vec2 gapB = vec2(GAP(-1.0, -1.0), GAP(1.0, -1.0));
-  vec3 gapC = vec3(GAP(-2.0, 0.0), GAP(0.0, 0.0), GAP(2.0, 0.0));
-  vec2 gapD = vec2(GAP(-1.0, 1.0), GAP(1.0, 1.0));
-  vec3 gapE = vec3(GAP(-2.0, 2.0), GAP(0.0, 2.0), GAP(2.0, 2.0));
-  const vec3 one = vec3(1.0);
-  vec3 a = step(gapA, vec3(0.0));
-  vec2 b = step(gapB, vec2(0.0));
-  vec3 c = step(gapC, vec3(0.0));
-  vec2 d = step(gapD, vec2(0.0));
-  vec3 e = step(gapE, vec3(0.0));
-  float lit = dot(a + c + e, one) + dot(b + d, one.xy);
-  if (lit > 12.5) return 1.0;
-  if (lit < 0.5) return 0.0;
-
-  vec2 gapF = vec2(GAP(-1.0, -2.0), GAP(1.0, -2.0));
-  vec3 gapG = vec3(GAP(-2.0, -1.0), GAP(0.0, -1.0), GAP(2.0, -1.0));
-  vec2 gapH = vec2(GAP(-1.0, 0.0), GAP(1.0, 0.0));
-  vec3 gapI = vec3(GAP(-2.0, 1.0), GAP(0.0, 1.0), GAP(2.0, 1.0));
-  vec2 gapJ = vec2(GAP(-1.0, 2.0), GAP(1.0, 2.0));
-#undef GAP
-  vec2 g = step(gapF, vec2(0.0));
-  vec3 h = step(gapG, vec3(0.0));
-  vec2 i = step(gapH, vec2(0.0));
-  vec3 j = step(gapI, vec3(0.0));
-  vec2 k = step(gapJ, vec2(0.0));
-  float blockers = 25.0 - lit - dot(h + j, one) - dot(g + i + k, one.xy);
-  float drop = dot(max(gapA, 0.0) + max(gapC, 0.0) + max(gapE, 0.0) + max(gapG, 0.0) + max(gapI, 0.0), one)
-    + dot(max(gapB, 0.0) + max(gapD, 0.0) + max(gapF, 0.0) + max(gapH, 0.0) + max(gapJ, 0.0), one.xy);
-
-  vec2 left = 0.5 * (0.5 - f) * (0.5 - f);
-  vec2 right = 0.5 * (0.5 + f) * (0.5 + f);
-  vec2 middle = 0.75 - f * f;
-  float crisp = left.y * (left.x * b.x + middle.x * h.y + right.x * b.y)
-    + middle.y * (left.x * i.x + middle.x * c.y + right.x * i.y)
-    + right.y * (left.x * d.x + middle.x * j.y + right.x * d.y);
-
-  vec3 evenX = max(1.0 - (vec3(-2.0, 0.0, 2.0) - f.x) * (vec3(-2.0, 0.0, 2.0) - f.x) * 0.148, 0.0);
-  vec3 evenY = max(1.0 - (vec3(-2.0, 0.0, 2.0) - f.y) * (vec3(-2.0, 0.0, 2.0) - f.y) * 0.148, 0.0);
-  vec2 oddX = 1.0 - (vec2(-1.0, 1.0) - f.x) * (vec2(-1.0, 1.0) - f.x) * 0.148;
-  vec2 oddY = 1.0 - (vec2(-1.0, 1.0) - f.y) * (vec2(-1.0, 1.0) - f.y) * 0.148;
-  evenX *= evenX;
-  evenY *= evenY;
-  oddX *= oddX;
-  oddY *= oddY;
-  float soft = evenY.x * (dot(a, evenX) + dot(g, oddX)) + oddY.x * (dot(b, oddX) + dot(h, evenX))
-    + evenY.y * (dot(c, evenX) + dot(i, oddX)) + oddY.y * (dot(d, oddX) + dot(j, evenX))
-    + evenY.z * (dot(e, evenX) + dot(k, oddX));
-  float whole = (dot(evenX, one) + dot(oddX, one.xy)) * (dot(evenY, one) + dot(oddY, one.xy));
-
-  float spread = smoothstep(0.002, 0.022, drop / max(blockers, 1.0));
-  return mix(crisp, soft / whole, spread);
+#define PCF(x, y) texture(uShadowMap, vec3(uvDepth.xy + vec2(x, y) * SHADOW_TEXEL, reach))
+  float center = PCF(0.0, 0.0);
+  float sides = PCF(-1.5, 0.0) + PCF(1.5, 0.0) + PCF(0.0, -1.5) + PCF(0.0, 1.5);
+  float corners = PCF(-1.5, -1.5) + PCF(1.5, -1.5) + PCF(-1.5, 1.5) + PCF(1.5, 1.5);
+#undef PCF
+  return (center * 9.0 + sides * 3.0 + corners) / 25.0;
 }
 
 float sampleShadowPCF(vec3 worldPos, vec3 worldNormal) {

@@ -1,9 +1,10 @@
+import { drawWeaponRanges, type RangeSource } from '../src/engine/render/weaponRange.js';
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { PALETTE } from '../src/assets/palette.js';
 import { placementOverlayMethods } from '../src/engine/render/placementOverlay.js';
 import { TILE_SIZE } from '../src/engine/math.js';
-import { BUILDINGS, SIM_DT } from '../src/game/config.js';
+import { BUILDINGS, SIM_DT, UNITS } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
 import { must } from './simBatchHelpers.js';
 
@@ -114,4 +115,67 @@ test('an armed structure shows its reach before you place it, as it will be once
     const built = must(upgraded.placeBuilding(0, type, 60, 60, { free: true, instant: true, ignoreInfluence: true }));
     near(shown, upgraded._getEffectiveRange(0, must(built.weapon), built));
   }
+});
+
+test('indexed ranges emit the same segments as exhaustive coverage across motion, fog, clipping and minimum range', () => {
+  const sources: RangeSource[] = Array.from({ length: 90 }, (_, i) => ({
+    x: (i % 10) * (i % 3 === 0 ? 19 : 5),
+    z: Math.floor(i / 10) * 5,
+    entity: { type: 'droid', team: 0, weapon: { ...UNITS.droid.weapon!, range: 5 + (i % 6), minRange: i % 4 } },
+  }));
+  let reveal = 7;
+  const known = (x: number, z: number) => x + z > reveal;
+  const sim = { localTeam: 0, fog: { isWorldExplored: known } };
+  const bounds = { minX: 5, maxX: 100, minZ: 1, maxZ: 38 };
+  const lines: number[][] = [];
+  const ctx = {
+    sampleTerrainHeight: (x: number, z: number) => x - z,
+    _pushGroundLine: (...args: unknown[]) => {
+      if (args[7] !== PALETTE.ink) lines.push(args.slice(0, 6) as number[]);
+    },
+  };
+  const check = () => {
+    lines.length = 0;
+    drawWeaponRanges(
+      ctx as unknown as Parameters<typeof drawWeaponRanges>[0],
+      sim as unknown as Parameters<typeof drawWeaponRanges>[1],
+      sources,
+      bounds
+    );
+    const reference: number[][] = [];
+    for (const src of sources) {
+      const w = src.entity.weapon as NonNullable<typeof UNITS.droid.weapon>;
+      for (const r of [w.range, w.minRange ?? 0]) {
+        if (r <= 0) continue;
+        const n = Math.max(32, Math.min(160, Math.round((2 * Math.PI * r) / 1.2)));
+        for (let i = 0; i < n; i += r === w.minRange ? 2 : 1) {
+          const a = (i / n) * (2 * Math.PI),
+            b = ((i + 1) / n) * (2 * Math.PI);
+          const x = src.x + r * Math.cos((a + b) / 2),
+            z = src.z + r * Math.sin((a + b) / 2);
+          if (!known(x, z) || x < 3 || x > 102 || z < -1 || z > 40) continue;
+          if (
+            sources.some((s) => {
+              const d = Math.hypot(x - s.x, z - s.z);
+              const other = s.entity.weapon as typeof w;
+              return s !== src && d < other.range - 0.05 && d > (other.minRange ?? 0) + 0.05;
+            })
+          )
+            continue;
+          const ax = src.x + r * Math.cos(a),
+            az = src.z + r * Math.sin(a);
+          const bx = src.x + r * Math.cos(b),
+            bz = src.z + r * Math.sin(b);
+          reference.push([ax, ax - az + 0.12, az, bx, bx - bz + 0.12, bz]);
+        }
+      }
+    }
+    assert.ok(reference.length);
+    assert.deepEqual(lines, reference);
+  };
+  check();
+  reveal = 40;
+  sources[8].x += 10;
+  sources.length = 37;
+  check();
 });

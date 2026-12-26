@@ -2,7 +2,7 @@
  * Procedural flat-shaded 3D mesh builder for MALFUTURE WebGL2 comic renderer.
  * Vertex layout (14 floats):
  *   [px, py, pz, nx, ny, nz, u, v, r, g, b, emissive, specHatch, factionMask]
- * Indices: Uint32Array, CCW outward winding, zero degenerate triangles.
+ * Indices: Uint16Array or Uint32Array, CCW outward winding, zero degenerate triangles.
  */
 
 import { SeededRNG } from './math.js';
@@ -75,7 +75,7 @@ export interface MergeTransformOpts {
 
 export interface BuiltMesh {
   vertices: Float32Array;
-  indices: Uint32Array;
+  indices: Uint16Array | Uint32Array;
   vertexCount: number;
   triangleCount: number;
 }
@@ -87,7 +87,7 @@ export interface MergeSourceLike {
   indices?: ArrayLike<number>;
 }
 
-const EMPTY_VERTICES = new Float64Array(0);
+const EMPTY_VERTICES = new Float32Array(0);
 const ORIGIN_UV: MeshVec2 = [0, 0];
 const X_UV: MeshVec2 = [1, 0];
 const Y_UV: MeshVec2 = [0, 1];
@@ -157,18 +157,18 @@ function primitiveTransforms(cx: number, cy: number, cz: number, opts: MeshBuild
 }
 
 export class MeshBuilder {
-  private storage = EMPTY_VERTICES;
+  private storage: Float32Array | Float64Array = EMPTY_VERTICES;
   _indices: number[] = [];
   _vertexCount = 0;
 
-  // Transforms can consume completed builders before GPU conversion. Keep
-  // double precision until build() and expose only initialized vertices.
-  get _verts(): Float64Array {
+  // Expose only initialized rows to transforms that operate before build().
+  get _verts(): Float32Array | Float64Array {
     return this.storage.subarray(0, this._vertexCount * VERTEX_STRIDE);
   }
 
   private reserve(count: number): void {
-    const next = new Float64Array(Math.max(72 * VERTEX_STRIDE, this.storage.length * 2, count * VERTEX_STRIDE));
+    const Format = this.storage instanceof Float64Array ? Float64Array : Float32Array;
+    const next = new Format(Math.max(72 * VERTEX_STRIDE, this.storage.length * 2, count * VERTEX_STRIDE));
     next.set(this.storage);
     this.storage = next;
   }
@@ -182,7 +182,7 @@ export class MeshBuilder {
   }
 
   private writeVertex(
-    verts: Float64Array,
+    verts: Float32Array | Float64Array,
     off: number,
     p: MeshVec3,
     uv: MeshVec2,
@@ -260,6 +260,23 @@ export class MeshBuilder {
       }
     }
 
+    // Authoring tools can merge very distant geometry back into local space.
+    // Keep sub-unit differences there without doubling storage for the normal library.
+    if (
+      this.storage instanceof Float32Array &&
+      Math.max(
+        Math.abs(a[0]),
+        Math.abs(a[1]),
+        Math.abs(a[2]),
+        Math.abs(b[0]),
+        Math.abs(b[1]),
+        Math.abs(b[2]),
+        Math.abs(c[0]),
+        Math.abs(c[1]),
+        Math.abs(c[2])
+      ) >= 1048576
+    )
+      this.storage = new Float64Array(this.storage);
     const first = this._vertexCount;
     this._vertexCount += 3;
     if (this._vertexCount * VERTEX_STRIDE > this.storage.length) this.reserve(this._vertexCount);
@@ -317,8 +334,38 @@ export class MeshBuilder {
       }
     }
 
+    const first = this._vertexCount;
     this.addTriangle(p0, q1, p2, uv0, u1, uv2, opts, null);
-    this.addTriangle(p0, p2, q3, uv0, uv2, u3, opts, null);
+    const ax = p2[0] - p0[0],
+      ay = p2[1] - p0[1],
+      az = p2[2] - p0[2];
+    const bx = q3[0] - p0[0],
+      by = q3[1] - p0[1],
+      bz = q3[2] - p0[2];
+    const nx = ay * bz - az * by,
+      ny = az * bx - ax * bz,
+      nz = ax * by - ay * bx;
+    const length = Math.hypot(nx, ny, nz);
+    if (length < 1e-7) return;
+    const offset = first * VERTEX_STRIDE;
+    const v = this.storage;
+    // A folded or collapsed face still has distinct flat normals.
+    if (
+      first === this._vertexCount ||
+      v[offset + 3] * nx + v[offset + 4] * ny + v[offset + 5] * nz < length * 0.99999
+    ) {
+      this.addTriangle(p0, p2, q3, uv0, uv2, u3, opts, null);
+      return;
+    }
+    const at = this._vertexCount++ * VERTEX_STRIDE;
+    if (this._vertexCount * VERTEX_STRIDE > this.storage.length) this.reserve(this._vertexCount);
+    this.storage.copyWithin(at, offset, offset + VERTEX_STRIDE);
+    this.storage[at] = q3[0];
+    this.storage[at + 1] = q3[1];
+    this.storage[at + 2] = q3[2];
+    this.storage[at + 6] = u3[0];
+    this.storage[at + 7] = u3[1];
+    this._indices.push(first, first + 2, first + 3);
   }
 
   addBox(cx: number, cy: number, cz: number, w: number, h: number, d: number, opts: MeshBuildOpts = {}): this {
@@ -475,20 +522,28 @@ export class MeshBuilder {
       }
     }
 
-    if (capTop && rTop > 1e-5) {
-      const outUp = xformDir(0, 1, 0);
+    // Planar caps share a centre and one radial UV per rim position. Use one
+    // normal for the entire fan to avoid spurious seams from tiny rounding errors.
+    const cap = (ring: MeshVec3[], center: MeshVec3, up: number) => {
+      const normal = xformDir(0, up, 0);
+      const uv: MeshVec2[] = ring.map((_, i) => {
+        const angle = angleOffset + (i / n) * Math.PI * 2;
+        return [0.5 + Math.cos(angle) * 0.5, 0.5 + Math.sin(angle) * 0.5];
+      });
+      const from = this._vertexCount;
       for (let i = 0; i < n; i++) {
         const j = (i + 1) % n;
-        this.addTriangle(topCenter, topRing[j], topRing[i], [0.5, 0.5], [1, 0.5], [0.5, 1], opts, outUp);
+        this.addTriangle(center, ring[i], ring[j], [0.5, 0.5], uv[i], uv[j], opts, normal);
       }
-    }
-    if (capBottom && rBot > 1e-5) {
-      const outDown = xformDir(0, -1, 0);
-      for (let i = 0; i < n; i++) {
-        const j = (i + 1) % n;
-        this.addTriangle(botCenter, botRing[i], botRing[j], [0.5, 0.5], [1, 0.5], [0.5, 1], opts, outDown);
+      const first = from * VERTEX_STRIDE;
+      for (let k = first + VERTEX_STRIDE; k < this._vertexCount * VERTEX_STRIDE; k += VERTEX_STRIDE) {
+        this.storage[k + 3] = this.storage[first + 3];
+        this.storage[k + 4] = this.storage[first + 4];
+        this.storage[k + 5] = this.storage[first + 5];
       }
-    }
+    };
+    if (capTop && rTop > 1e-5) cap(topRing, topCenter, 1);
+    if (capBottom && rBot > 1e-5) cap(botRing, botCenter, -1);
     return this;
   }
 
@@ -940,7 +995,7 @@ export class MeshBuilder {
   build(): BuiltMesh {
     return {
       vertices: new Float32Array(this._verts),
-      indices: new Uint32Array(this._indices),
+      indices: this._vertexCount <= 65535 ? new Uint16Array(this._indices) : new Uint32Array(this._indices),
       vertexCount: this._vertexCount,
       triangleCount: (this._indices.length / 3) | 0,
     };
