@@ -1,3 +1,5 @@
+import { uiById, uiQuery } from './deferredDom.js';
+import { listenerOptions } from './lifetime.js';
 /**
  * Battlefield column & full-screen Map Browser (`src/ui/frontMapBrowser.ts`).
  *
@@ -452,10 +454,9 @@ export class FrontMapBrowserController {
 
   constructor(callbacks: FrontMapBrowserCallbacks) {
     this._cb = callbacks;
-    const byId = (id: string): HTMLElement | null =>
-      typeof document !== 'undefined' ? document.getElementById(id) : null;
+    const byId = (id: string): HTMLElement | null => (typeof document !== 'undefined' ? uiById(id) : null);
 
-    this.colRoot = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.fs-col-battlefield') : null;
+    this.colRoot = typeof document !== 'undefined' ? uiQuery<HTMLElement>('.fs-col-battlefield') : null;
     this.mapPosEl = byId('lobby-map-pos');
     this.btnMapPrev = byId('btn-map-prev') as HTMLButtonElement | null;
     this.btnChangeMap = byId('btn-change-map') as HTMLButtonElement | null;
@@ -511,41 +512,65 @@ export class FrontMapBrowserController {
     if (this._bound) return;
     this._bound = true;
 
-    this.btnMapPrev?.addEventListener('click', () => {
-      if (this._cb.isGuestReadonly()) return;
-      this.stepMap(-1);
-    });
+    this.btnMapPrev?.addEventListener(
+      'click',
+      () => {
+        if (this._cb.isGuestReadonly()) return;
+        this.stepMap(-1);
+      },
+      listenerOptions(this)
+    );
 
-    this.btnMapNext?.addEventListener('click', () => {
-      if (this._cb.isGuestReadonly()) return;
-      this.stepMap(1);
-    });
+    this.btnMapNext?.addEventListener(
+      'click',
+      () => {
+        if (this._cb.isGuestReadonly()) return;
+        this.stepMap(1);
+      },
+      listenerOptions(this)
+    );
 
-    this.btnChangeMap?.addEventListener('click', () => {
-      if (this._cb.isGuestReadonly()) return;
-      this._cb.onUiClick?.();
-      this._cb.onOpenBrowserView();
-    });
+    this.btnChangeMap?.addEventListener(
+      'click',
+      () => {
+        if (this._cb.isGuestReadonly()) return;
+        this._cb.onUiClick?.();
+        this._cb.onOpenBrowserView();
+      },
+      listenerOptions(this)
+    );
 
-    this.playerFiltersEl?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-player-filter]');
-      if (!btn?.dataset.playerFilter) return;
-      this._playerFilter = btn.dataset.playerFilter;
-      this.renderBrowser();
-      this._cb.onUiClick?.();
-    });
+    this.playerFiltersEl?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-player-filter]');
+        if (!btn?.dataset.playerFilter) return;
+        this._playerFilter = btn.dataset.playerFilter;
+        this.renderBrowser();
+        this._cb.onUiClick?.();
+      },
+      listenerOptions(this)
+    );
 
-    this.biomeFiltersEl?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-biome-filter]');
-      if (!btn?.dataset.biomeFilter) return;
-      this._biomeFilter = btn.dataset.biomeFilter;
-      this.renderBrowser();
-      this._cb.onUiClick?.();
-    });
+    this.biomeFiltersEl?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-biome-filter]');
+        if (!btn?.dataset.biomeFilter) return;
+        this._biomeFilter = btn.dataset.biomeFilter;
+        this.renderBrowser();
+        this._cb.onUiClick?.();
+      },
+      listenerOptions(this)
+    );
 
-    this.btnConfirmEl?.addEventListener('click', () => {
-      this.commit();
-    });
+    this.btnConfirmEl?.addEventListener(
+      'click',
+      () => {
+        this.commit();
+      },
+      listenerOptions(this)
+    );
 
     const bindSegGroup = (
       groupEl: HTMLElement | null,
@@ -553,15 +578,19 @@ export class FrontMapBrowserController {
       selectEl: HTMLSelectElement | null,
       key: 'theme' | 'resources' | 'urbanDensity' | 'waterLevel'
     ): void => {
-      groupEl?.addEventListener('click', (e: MouseEvent) => {
-        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>(`[${attr}]`);
-        const val = btn?.getAttribute(attr);
-        if (!val) return;
-        if (selectEl) selectEl.value = val;
-        this._cb.setProceduralState({ [key]: val } as Partial<ProceduralDraftState>, true);
-        this.syncProceduralControls(this._cb.getProceduralState());
-        this._cb.onUiClick?.();
-      });
+      groupEl?.addEventListener(
+        'click',
+        (e: MouseEvent) => {
+          const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>(`[${attr}]`);
+          const val = btn?.getAttribute(attr);
+          if (!val) return;
+          if (selectEl) selectEl.value = val;
+          this._cb.setProceduralState({ [key]: val } as Partial<ProceduralDraftState>, true);
+          this.syncProceduralControls(this._cb.getProceduralState());
+          this._cb.onUiClick?.();
+        },
+        listenerOptions(this)
+      );
     };
 
     bindSegGroup(this.procThemeGroupEl, 'data-proc-theme', this.procThemeSelect, 'theme');
@@ -569,13 +598,17 @@ export class FrontMapBrowserController {
     bindSegGroup(this.procUrbanGroupEl, 'data-proc-urban', this.procUrbanSelect, 'urbanDensity');
     bindSegGroup(this.procWaterGroupEl, 'data-proc-water', this.procWaterSelect, 'waterLevel');
 
-    bindRovingGroup(this.playerFiltersEl, { itemSelector: '[data-player-filter]' });
-    bindRovingGroup(this.biomeFiltersEl, { itemSelector: '[data-biome-filter]' });
-    bindRovingGroup(this.procThemeGroupEl, { itemSelector: '[data-proc-theme]', orientation: 'both' });
-    bindRovingGroup(this.procResourcesGroupEl, { itemSelector: '[data-proc-resources]' });
-    bindRovingGroup(this.procUrbanGroupEl, { itemSelector: '[data-proc-urban]' });
-    bindRovingGroup(this.procWaterGroupEl, { itemSelector: '[data-proc-water]' });
-    bindRovingGroup(this.cardsGridEl, { itemSelector: '[data-map-id]', orientation: 'both' });
+    bindRovingGroup(this.playerFiltersEl, { itemSelector: '[data-player-filter]' }, listenerOptions(this));
+    bindRovingGroup(this.biomeFiltersEl, { itemSelector: '[data-biome-filter]' }, listenerOptions(this));
+    bindRovingGroup(
+      this.procThemeGroupEl,
+      { itemSelector: '[data-proc-theme]', orientation: 'both' },
+      listenerOptions(this)
+    );
+    bindRovingGroup(this.procResourcesGroupEl, { itemSelector: '[data-proc-resources]' }, listenerOptions(this));
+    bindRovingGroup(this.procUrbanGroupEl, { itemSelector: '[data-proc-urban]' }, listenerOptions(this));
+    bindRovingGroup(this.procWaterGroupEl, { itemSelector: '[data-proc-water]' }, listenerOptions(this));
+    bindRovingGroup(this.cardsGridEl, { itemSelector: '[data-map-id]', orientation: 'both' }, listenerOptions(this));
   }
 
   getCurrentPool(): ModeMapPool {
@@ -784,10 +817,14 @@ export class FrontMapBrowserController {
         t('uiFront.maps.customSeedTitle', undefined, 'CUSTOM SEED'),
         t('uiFront.maps.customSeedSub', undefined, 'SEEDED GENERATOR')
       );
-      customBtn.addEventListener('click', () => {
-        this.selectDraftMap('procedural');
-        this._cb.onUiClick?.();
-      });
+      customBtn.addEventListener(
+        'click',
+        () => {
+          this.selectDraftMap('procedural');
+          this._cb.onUiClick?.();
+        },
+        listenerOptions(this)
+      );
       this.cardsGridEl.appendChild(customBtn);
     }
 
@@ -844,14 +881,22 @@ export class FrontMapBrowserController {
         getLocalizedMapName(m.id, m.name),
         getLocalizedThemeName(m.theme, THEME_LABELS[m.theme] || titleCase(m.theme))
       );
-      btn.addEventListener('click', () => {
-        this.selectDraftMap(m.id);
-        this._cb.onUiClick?.();
-      });
-      btn.addEventListener('dblclick', () => {
-        this._draftMapId = m.id;
-        this.commit();
-      });
+      btn.addEventListener(
+        'click',
+        () => {
+          this.selectDraftMap(m.id);
+          this._cb.onUiClick?.();
+        },
+        listenerOptions(this)
+      );
+      btn.addEventListener(
+        'dblclick',
+        () => {
+          this._draftMapId = m.id;
+          this.commit();
+        },
+        listenerOptions(this)
+      );
       this.cardsGridEl.appendChild(btn);
 
       this._cb.queueCardThumbnail({

@@ -1,3 +1,7 @@
+import { uiById, mountView } from './deferredDom.js';
+import { hudInfoCard, presenting, presentInfoCard } from './hud/infoCard.js';
+import { disposeDom, listenerOptions, ownCleanup, ownObserver } from './lifetime.js';
+import { getActiveUiScale } from './uiScale.js';
 /**
  * HUD Controller + 2D Comic Overlay Renderer (#ui-overlay).
  * Manages the 260px Command Sidebar, Vertical Power Meter, Production Cards with custom SVGs,
@@ -2662,7 +2666,7 @@ export function updatePerfGovernorPill(
   }
 
   if (typeof document !== 'undefined') {
-    refreshActiveTooltip(document.getElementById('hud-tooltip-popover'));
+    refreshActiveTooltip(document.getElementById('build-info-card'));
   }
   return el;
 }
@@ -2888,7 +2892,6 @@ export class HUDController {
   alloyStorageTextEl: HTMLElement | null;
   lowPowerBanner: HTMLElement | null;
   buildInfoCard: HTMLElement | null;
-  hudTooltipPopover: HTMLElement | null;
   perfPillEl: HTMLElement | null;
   _activeInfoTrigger: HTMLElement | null;
   _activeInfoMeta: { kind: string; def: HudEntityDef; key?: string } | null;
@@ -3042,99 +3045,99 @@ export class HUDController {
     this.envPillEl = document.getElementById('env-status-pill');
     this.envIconEl = document.getElementById('env-status-icon');
     this.envTextEl = document.getElementById('env-status-text');
-    this.waveTrackerPillEl = document.getElementById('wave-tracker-pill');
-    this.waveNumEl = document.getElementById('wave-tracker-num');
-    this.wavePhaseEl = document.getElementById('wave-tracker-phase');
-    this.waveTimerEl = document.getElementById('wave-tracker-timer');
-    this.waveProgressEl = document.getElementById('wave-tracker-progress');
-    this.waveFillEl = document.getElementById('wave-tracker-fill');
-    this.waveHostilesEl = document.getElementById('wave-tracker-hostiles');
-    this.waveEventEl = document.getElementById('wave-tracker-event');
-    this.waveScoreEl = document.getElementById('wave-tracker-score');
-    this.waveTelegraphBannerEl = document.getElementById('wave-telegraph-banner');
-    this.waveTelegraphThreatEl = document.getElementById('wave-telegraph-threat');
-    this.waveTelegraphPortalsEl = document.getElementById('wave-telegraph-portals');
-    this.waveTelegraphCompEl = document.getElementById('wave-telegraph-comp');
-    this.doomsdayStackEl = document.getElementById('doomsday-stack');
-    this.doomsdayAlertEl = document.getElementById('doomsday-stack-alert');
-    this.doomsdayRowsEl = document.getElementById('doomsday-stack-rows');
+    this.waveTrackerPillEl = uiById('wave-tracker-pill');
+    this.waveNumEl = uiById('wave-tracker-num');
+    this.wavePhaseEl = uiById('wave-tracker-phase');
+    this.waveTimerEl = uiById('wave-tracker-timer');
+    this.waveProgressEl = uiById('wave-tracker-progress');
+    this.waveFillEl = uiById('wave-tracker-fill');
+    this.waveHostilesEl = uiById('wave-tracker-hostiles');
+    this.waveEventEl = uiById('wave-tracker-event');
+    this.waveScoreEl = uiById('wave-tracker-score');
+    this.waveTelegraphBannerEl = uiById('wave-telegraph-banner');
+    this.waveTelegraphThreatEl = uiById('wave-telegraph-threat');
+    this.waveTelegraphPortalsEl = uiById('wave-telegraph-portals');
+    this.waveTelegraphCompEl = uiById('wave-telegraph-comp');
+    this.doomsdayStackEl = uiById('doomsday-stack');
+    this.doomsdayAlertEl = uiById('doomsday-stack-alert');
+    this.doomsdayRowsEl = uiById('doomsday-stack-rows');
     this._doomsdayRowPool = [];
-    this.nomadicPillEl = document.getElementById('nomadic-caravan-pill');
-    this.nomadicStatusEl = document.getElementById('nomadic-caravan-status');
-    this.nomadicFootprintEl = document.getElementById('nomadic-caravan-footprint');
-    this.nomadicActionBtn = document.getElementById('nomadic-action-btn') as HTMLButtonElement | null;
-    this.nomadicActionKeyEl = document.getElementById('nomadic-action-key');
-    this.nomadicActionLabelEl = document.getElementById('nomadic-action-label');
+    this.nomadicPillEl = uiById('nomadic-caravan-pill');
+    this.nomadicStatusEl = uiById('nomadic-caravan-status');
+    this.nomadicFootprintEl = uiById('nomadic-caravan-footprint');
+    this.nomadicActionBtn = uiById('nomadic-action-btn') as HTMLButtonElement | null;
+    this.nomadicActionKeyEl = uiById('nomadic-action-key');
+    this.nomadicActionLabelEl = uiById('nomadic-action-label');
     reserveButtonLabels(
       this.nomadicActionLabelEl,
       t('uiHud.nomadic.actionPack', undefined, 'PACK'),
       t('uiHud.nomadic.actionJump', undefined, 'JUMP'),
       t('uiHud.nomadic.actionLost', undefined, 'LOST')
     );
-    this.nomadicIntegrityBarEl = document.getElementById('nomadic-integrity-bar');
-    this.nomadicIntegrityFillEl = document.getElementById('nomadic-integrity-fill');
-    this.nomadicIntegrityTextEl = document.getElementById('nomadic-integrity-text');
-    this.nomadicReserveBarEl = document.getElementById('nomadic-reserve-bar');
-    this.nomadicReserveFillEl = document.getElementById('nomadic-reserve-fill');
-    this.nomadicReserveTextEl = document.getElementById('nomadic-reserve-text');
+    this.nomadicIntegrityBarEl = uiById('nomadic-integrity-bar');
+    this.nomadicIntegrityFillEl = uiById('nomadic-integrity-fill');
+    this.nomadicIntegrityTextEl = uiById('nomadic-integrity-text');
+    this.nomadicReserveBarEl = uiById('nomadic-reserve-bar');
+    this.nomadicReserveFillEl = uiById('nomadic-reserve-fill');
+    this.nomadicReserveTextEl = uiById('nomadic-reserve-text');
     this._nomadicLocalPeakByAnchor = new Map();
     this._nomadicLastView = null;
-    this.monolithPillEl = document.getElementById('monolith-siege-pill');
-    this.monolithRoleBadgeEl = document.getElementById('monolith-role-badge');
-    this.monolithPhaseBadgeEl = document.getElementById('monolith-phase-badge');
-    this.monolithClockTimerEl = document.getElementById('monolith-clock-timer');
-    this.monolithClockProgressEl = document.getElementById('monolith-clock-progress');
-    this.monolithClockFillEl = document.getElementById('monolith-clock-fill');
-    this.monolithOuterBarEl = document.getElementById('monolith-outer-bar');
-    this.monolithOuterFillEl = document.getElementById('monolith-outer-fill');
-    this.monolithOuterTextEl = document.getElementById('monolith-outer-text');
-    this.monolithKeepBarEl = document.getElementById('monolith-keep-bar');
-    this.monolithKeepFillEl = document.getElementById('monolith-keep-fill');
-    this.monolithKeepTextEl = document.getElementById('monolith-keep-text');
+    this.monolithPillEl = uiById('monolith-siege-pill');
+    this.monolithRoleBadgeEl = uiById('monolith-role-badge');
+    this.monolithPhaseBadgeEl = uiById('monolith-phase-badge');
+    this.monolithClockTimerEl = uiById('monolith-clock-timer');
+    this.monolithClockProgressEl = uiById('monolith-clock-progress');
+    this.monolithClockFillEl = uiById('monolith-clock-fill');
+    this.monolithOuterBarEl = uiById('monolith-outer-bar');
+    this.monolithOuterFillEl = uiById('monolith-outer-fill');
+    this.monolithOuterTextEl = uiById('monolith-outer-text');
+    this.monolithKeepBarEl = uiById('monolith-keep-bar');
+    this.monolithKeepFillEl = uiById('monolith-keep-fill');
+    this.monolithKeepTextEl = uiById('monolith-keep-text');
     this._monolithLastView = null;
-    this.gauntletObjPillEl = document.getElementById('gauntlet-objectives-pill');
-    this.gauntletOpBadgeEl = document.getElementById('gauntlet-op-badge');
-    this.gauntletMedalBadgeEl = document.getElementById('gauntlet-medal-badge');
-    this.gauntletSkydropBadgeEl = document.getElementById('gauntlet-skydrop-badge');
-    this.gauntletClockTimerEl = document.getElementById('gauntlet-clock-timer');
-    this.gauntletObjListEl = document.getElementById('gauntlet-objectives-list');
-    this.gauntletCheckpointsEl = document.getElementById('gauntlet-checkpoints-row');
-    this.gauntletSquadPanelEl = document.getElementById('gauntlet-squad-panel');
-    this.gauntletSquadCountEl = document.getElementById('gauntlet-squad-count');
-    this.btnGauntletSelectAll = document.getElementById('btn-gauntlet-select-all') as HTMLButtonElement | null;
-    this.gauntletSquadListEl = document.getElementById('gauntlet-squad-list');
+    this.gauntletObjPillEl = uiById('gauntlet-objectives-pill');
+    this.gauntletOpBadgeEl = uiById('gauntlet-op-badge');
+    this.gauntletMedalBadgeEl = uiById('gauntlet-medal-badge');
+    this.gauntletSkydropBadgeEl = uiById('gauntlet-skydrop-badge');
+    this.gauntletClockTimerEl = uiById('gauntlet-clock-timer');
+    this.gauntletObjListEl = uiById('gauntlet-objectives-list');
+    this.gauntletCheckpointsEl = uiById('gauntlet-checkpoints-row');
+    this.gauntletSquadPanelEl = uiById('gauntlet-squad-panel');
+    this.gauntletSquadCountEl = uiById('gauntlet-squad-count');
+    this.btnGauntletSelectAll = uiById('btn-gauntlet-select-all') as HTMLButtonElement | null;
+    this.gauntletSquadListEl = uiById('gauntlet-squad-list');
     this.buildTabsEl = typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.build-tabs') : null;
     this.sidebarFooterEl =
       typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.sidebar-footer') : null;
-    this.powersBarEl = document.getElementById('powers-bar');
+    this.powersBarEl = uiById('powers-bar');
     this.ribbonResourcesEl =
       typeof document !== 'undefined' ? document.querySelector<HTMLElement>('.ribbon-resources') : null;
     this._gauntletObjPool = [];
     this._gauntletCheckpointPool = [];
     this._gauntletSquadPool = [];
     this._gauntletLastView = null;
-    this.btnTech = document.getElementById('btn-tech') as HTMLButtonElement | null;
-    this.btnSpeed = document.getElementById('btn-speed') as HTMLButtonElement | null;
-    this.btnPause = document.getElementById('btn-pause') as HTMLButtonElement | null;
-    this.btnMute = document.getElementById('btn-mute') as HTMLButtonElement | null;
-    this.btnMusic = document.getElementById('btn-music') as HTMLButtonElement | null;
-    this.btnMusicNext = document.getElementById('btn-music-next') as HTMLButtonElement | null;
-    this.btnMusicPicker = document.getElementById('btn-music-picker') as HTMLButtonElement | null;
-    this.musicModeBadge = document.getElementById('music-mode-badge');
-    this.musicTrackTitle = document.getElementById('music-title');
-    this.musicJukeboxPopover = document.getElementById('music-jukebox-popover');
-    this.musicJukeboxCount = document.getElementById('music-jukebox-count');
-    this.musicJukeboxModeBtn = document.getElementById('btn-music-mode-toggle') as HTMLButtonElement | null;
-    this.musicJukeboxEq = document.getElementById('music-jukebox-eq');
-    this.musicJukeboxNowTitle = document.getElementById('music-jukebox-now-title');
-    this.musicJukeboxNowTag = document.getElementById('music-jukebox-now-tag');
-    this.btnJukeboxPrev = document.getElementById('btn-jukebox-prev') as HTMLButtonElement | null;
-    this.btnJukeboxPlay = document.getElementById('btn-jukebox-play') as HTMLButtonElement | null;
-    this.btnJukeboxNext = document.getElementById('btn-jukebox-next') as HTMLButtonElement | null;
-    this.musicJukeboxVol = document.getElementById('music-jukebox-vol') as HTMLInputElement | null;
-    this.musicJukeboxVolPct = document.getElementById('music-jukebox-vol-pct');
-    this.musicJukeboxTabs = document.getElementById('music-jukebox-tabs');
-    this.musicJukeboxList = document.getElementById('music-jukebox-list');
+    this.btnTech = uiById('btn-tech') as HTMLButtonElement | null;
+    this.btnSpeed = uiById('btn-speed') as HTMLButtonElement | null;
+    this.btnPause = uiById('btn-pause') as HTMLButtonElement | null;
+    this.btnMute = uiById('btn-mute') as HTMLButtonElement | null;
+    this.btnMusic = uiById('btn-music') as HTMLButtonElement | null;
+    this.btnMusicNext = uiById('btn-music-next') as HTMLButtonElement | null;
+    this.btnMusicPicker = uiById('btn-music-picker') as HTMLButtonElement | null;
+    this.musicModeBadge = uiById('music-mode-badge');
+    this.musicTrackTitle = uiById('music-title');
+    this.musicJukeboxPopover = uiById('music-jukebox-popover');
+    this.musicJukeboxCount = uiById('music-jukebox-count');
+    this.musicJukeboxModeBtn = uiById('btn-music-mode-toggle') as HTMLButtonElement | null;
+    this.musicJukeboxEq = uiById('music-jukebox-eq');
+    this.musicJukeboxNowTitle = uiById('music-jukebox-now-title');
+    this.musicJukeboxNowTag = uiById('music-jukebox-now-tag');
+    this.btnJukeboxPrev = uiById('btn-jukebox-prev') as HTMLButtonElement | null;
+    this.btnJukeboxPlay = uiById('btn-jukebox-play') as HTMLButtonElement | null;
+    this.btnJukeboxNext = uiById('btn-jukebox-next') as HTMLButtonElement | null;
+    this.musicJukeboxVol = uiById('music-jukebox-vol') as HTMLInputElement | null;
+    this.musicJukeboxVolPct = uiById('music-jukebox-vol-pct');
+    this.musicJukeboxTabs = uiById('music-jukebox-tabs');
+    this.musicJukeboxList = uiById('music-jukebox-list');
     this._musicCatalog =
       Array.isArray(callbacks?.musicCatalog) && callbacks.musicCatalog.length > 0
         ? callbacks.musicCatalog.filter((t) => t && t.mood === 'ambient')
@@ -3142,22 +3145,22 @@ export class HUDController {
     this._jukeboxOpen = false;
     this._jukeboxFilter = 'all';
     this._lastActiveTrackId = null;
-    this.btnSettings = document.getElementById('btn-settings') as HTMLButtonElement | null;
-    this.btnHelp = document.getElementById('btn-help') as HTMLButtonElement | null;
-    this.btnMenu = document.getElementById('btn-menu') as HTMLButtonElement | null;
+    this.btnSettings = uiById('btn-settings') as HTMLButtonElement | null;
+    this.btnHelp = uiById('btn-help') as HTMLButtonElement | null;
+    this.btnMenu = uiById('btn-menu') as HTMLButtonElement | null;
 
-    this.btnPowerEmp = document.getElementById('btn-power-emp') as HTMLButtonElement | null;
-    this.powerEmpStatus = document.getElementById('power-emp-status');
-    this.btnPowerRecon = document.getElementById('btn-power-recon') as HTMLButtonElement | null;
-    this.powerReconStatus = document.getElementById('power-recon-status');
-    this.btnPowerCatalyst = document.getElementById('btn-power-catalyst') as HTMLButtonElement | null;
-    this.powerCatalystStatus = document.getElementById('power-catalyst-status');
+    this.btnPowerEmp = uiById('btn-power-emp') as HTMLButtonElement | null;
+    this.powerEmpStatus = uiById('power-emp-status');
+    this.btnPowerRecon = uiById('btn-power-recon') as HTMLButtonElement | null;
+    this.powerReconStatus = uiById('power-recon-status');
+    this.btnPowerCatalyst = uiById('btn-power-catalyst') as HTMLButtonElement | null;
+    this.powerCatalystStatus = uiById('power-catalyst-status');
 
-    this.modeBanner = document.getElementById('mode-banner');
-    this.modeBannerIconEl = document.getElementById('mode-banner-icon');
-    this.modeBannerText = document.getElementById('mode-banner-text');
-    this.pauseBanner = document.getElementById('pause-banner');
-    this.placementTagEl = document.getElementById('placement-validity-tag');
+    this.modeBanner = uiById('mode-banner');
+    this.modeBannerIconEl = uiById('mode-banner-icon');
+    this.modeBannerText = uiById('mode-banner-text');
+    this.pauseBanner = uiById('pause-banner');
+    this.placementTagEl = uiById('placement-validity-tag');
     this.alertJumpEl = document.getElementById('alert-jump-lbl');
     this.alertKeyEl = document.getElementById('alert-keycap');
     this._pointerX = 480;
@@ -3169,7 +3172,7 @@ export class HUDController {
           this._pointerX = e.clientX;
           this._pointerY = e.clientY;
         },
-        { passive: true }
+        listenerOptions(this, { passive: true })
       );
     }
 
@@ -3196,8 +3199,7 @@ export class HUDController {
     this.alloyStorageFillEl = document.getElementById('alloy-storage-fill');
     this.alloyStorageTextEl = document.getElementById('alloy-storage-text');
     this.lowPowerBanner = document.getElementById('low-power-banner');
-    this.buildInfoCard = document.getElementById('build-info-card');
-    this.hudTooltipPopover = this._ensureHudTooltipPopover();
+    this.buildInfoCard = hudInfoCard(this.appEl);
     this.perfPillEl = this._ensurePerfGovernorPill();
     this._activeInfoTrigger = null;
     this._activeInfoMeta = null;
@@ -3330,7 +3332,7 @@ export class HUDController {
       },
     });
     if (typeof document !== 'undefined') {
-      installSafariHintGuard(document);
+      ownCleanup(this, installSafariHintGuard(document));
       this.expansionHud.mount({});
       this.hudV2.mount({});
     }
@@ -3341,24 +3343,6 @@ export class HUDController {
     this._bindEvents();
     this._bindNativePopovers();
     this._rebuildTabGrid('structures');
-  }
-
-  _ensureHudTooltipPopover(): HTMLElement | null {
-    if (typeof document === 'undefined') return null;
-    let el = document.getElementById('hud-tooltip-popover');
-    if (!el) {
-      el = document.createElement('aside');
-      el.id = 'hud-tooltip-popover';
-      el.className = 'comic-panel hud-tooltip-popover';
-      el.setAttribute('popover', 'hint');
-      el.setAttribute('role', 'tooltip');
-      el.setAttribute('aria-hidden', 'true');
-      (this.appEl || document.body)?.appendChild(el);
-    } else {
-      if (!el.hasAttribute('popover')) el.setAttribute('popover', 'hint');
-      if (!el.hasAttribute('role')) el.setAttribute('role', 'tooltip');
-    }
-    return el;
   }
 
   _ensurePerfGovernorPill(): HTMLButtonElement | null {
@@ -3426,11 +3410,15 @@ export class HUDController {
       btn.className = 'comic-btn cmd-btn cmd-danger';
       btn.hidden = true;
       btn.textContent = t('uiHud.inspector.cancelConstruction', undefined, 'CANCEL CONSTRUCTION (75% REFUND)');
-      btn.addEventListener('click', () => {
-        if (this._selectedUnfinishedIds.length > 0) {
-          this.cb.onCancelConstruction?.([...this._selectedUnfinishedIds]);
-        }
-      });
+      btn.addEventListener(
+        'click',
+        () => {
+          if (this._selectedUnfinishedIds.length > 0) {
+            this.cb.onCancelConstruction?.([...this._selectedUnfinishedIds]);
+          }
+        },
+        listenerOptions(this)
+      );
       cmdBar.appendChild(btn);
       this.cmdCancelConstruction = btn;
     } else {
@@ -3523,10 +3511,14 @@ export class HUDController {
       // so offline and AI matches never show it.
       reconnectBtn.style.cssText =
         'display:none;cursor:pointer;margin-left:4px;padding:2px 8px;border:1px solid rgba(126,249,255,0.65);background:rgba(12,30,44,0.92);color:#7ef9ff;font-weight:700;letter-spacing:0.06em;';
-      reconnectBtn.addEventListener('click', () => {
-        this.cb.onUiClick?.();
-        this.cb.onReconnect?.();
-      });
+      reconnectBtn.addEventListener(
+        'click',
+        () => {
+          this.cb.onUiClick?.();
+          this.cb.onReconnect?.();
+        },
+        listenerOptions(this)
+      );
       strip.appendChild(reconnectBtn);
       this._mpReconnectBtn = reconnectBtn;
     }
@@ -3593,16 +3585,20 @@ export class HUDController {
         'cursor:pointer',
         'flex:0 0 auto',
       ].join(';');
-      scopeBtn.addEventListener('click', () => {
-        this._chatScope = this._chatScope === 'all' ? 'ally' : 'all';
-        scopeBtn.textContent =
-          this._chatScope === 'ally'
-            ? t('uiHud.chat.scopeAlly', undefined, 'ALLY')
-            : t('uiHud.chat.scopeAll', undefined, 'ALL');
-        scopeBtn.style.color = this._chatScope === 'ally' ? '#8bff54' : '#7ef9ff';
-        scopeBtn.style.borderColor = this._chatScope === 'ally' ? 'rgba(139,255,84,0.6)' : 'rgba(44,246,255,0.5)';
-        this._chatInput?.focus();
-      });
+      scopeBtn.addEventListener(
+        'click',
+        () => {
+          this._chatScope = this._chatScope === 'all' ? 'ally' : 'all';
+          scopeBtn.textContent =
+            this._chatScope === 'ally'
+              ? t('uiHud.chat.scopeAlly', undefined, 'ALLY')
+              : t('uiHud.chat.scopeAll', undefined, 'ALL');
+          scopeBtn.style.color = this._chatScope === 'ally' ? '#8bff54' : '#7ef9ff';
+          scopeBtn.style.borderColor = this._chatScope === 'ally' ? 'rgba(139,255,84,0.6)' : 'rgba(44,246,255,0.5)';
+          this._chatInput?.focus();
+        },
+        listenerOptions(this)
+      );
 
       const input = document.createElement('input');
       input.type = 'text';
@@ -3620,23 +3616,31 @@ export class HUDController {
         'font:600 12px/1.3 system-ui,-apple-system,sans-serif',
       ].join(';');
 
-      input.addEventListener('keydown', (e) => {
-        e.stopPropagation();
-        if (e.key === 'Escape') {
-          e.preventDefault();
-          this.closeChatInput();
-        }
-      });
+      input.addEventListener(
+        'keydown',
+        (e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            this.closeChatInput();
+          }
+        },
+        listenerOptions(this)
+      );
 
-      form.addEventListener('submit', (e) => {
-        e.preventDefault();
-        const text = input.value.trim();
-        input.value = '';
-        if (text) {
-          this.cb.onSendChat?.(text, this._chatScope);
-        }
-        this.closeChatInput();
-      });
+      form.addEventListener(
+        'submit',
+        (e) => {
+          e.preventDefault();
+          const text = input.value.trim();
+          input.value = '';
+          if (text) {
+            this.cb.onSendChat?.(text, this._chatScope);
+          }
+          this.closeChatInput();
+        },
+        listenerOptions(this)
+      );
 
       form.append(scopeBtn, input);
       root.append(feed, form);
@@ -3741,13 +3745,17 @@ export class HUDController {
         ? t('uiHud.chat.transTipTranslated', { src, tgt }, `Translated (${src}→${tgt}) · Click for Original`)
         : t('uiHud.chat.transTipOriginal', { src, tgt }, `Original (${src}) · Click for Translated (${src}→${tgt})`);
       pill.textContent = showTrans ? `[${src}→${tgt}]` : t('uiHud.chat.transOrigPill', { src }, `[ORIG ${src}]`);
-      pill.addEventListener('click', (e: MouseEvent) => {
-        e.stopPropagation();
-        line.dataset.showTranslated = line.dataset.showTranslated === '0' ? '1' : '0';
-        this._renderHudChatLine(line);
-        this._fitChatFeed();
-        this._scheduleChatFade();
-      });
+      pill.addEventListener(
+        'click',
+        (e: MouseEvent) => {
+          e.stopPropagation();
+          line.dataset.showTranslated = line.dataset.showTranslated === '0' ? '1' : '0';
+          this._renderHudChatLine(line);
+          this._fitChatFeed();
+          this._scheduleChatFade();
+        },
+        listenerOptions(this)
+      );
       line.appendChild(pill);
     }
   }
@@ -3932,12 +3940,14 @@ export class HUDController {
     const card = this.inspectorCard;
     if (card && typeof ResizeObserver !== 'undefined') {
       const root = document.documentElement;
-      new ResizeObserver(() => {
-        const cardZoom =
-          typeof getComputedStyle === 'function' ? Number.parseFloat(getComputedStyle(card).zoom) || 1 : 1;
-        const h = card.hidden ? 0 : Math.ceil(card.getBoundingClientRect().height / cardZoom);
-        root.style.setProperty('--inspector-card-h', `${h}px`);
-      }).observe(card);
+      ownObserver(
+        this,
+        new ResizeObserver(() => {
+          const cardZoom = getActiveUiScale();
+          const h = card.hidden ? 0 : Math.ceil(card.getBoundingClientRect().height / cardZoom);
+          root.style.setProperty('--inspector-card-h', `${h}px`);
+        })
+      ).observe(card);
     }
   }
 
@@ -3963,13 +3973,13 @@ export class HUDController {
       const t = column.getBoundingClientRect();
       if (t.height > 0 && c.right + 8 > t.left && c.left < t.right && c.top < t.bottom && c.bottom > t.top) {
         // `top` is scaled by the column's own zoom (--hud-scale), so convert back from viewport px.
-        const zoom = Number.parseFloat(getComputedStyle(column).zoom) || 1;
+        const zoom = getActiveUiScale();
         column.style.top = `${Math.ceil((c.bottom + 8) / zoom)}px`;
       }
       if (intel) {
         const ir = intel.getBoundingClientRect();
         if (ir.height > 0 && c.bottom + 6 > ir.top && c.left < ir.right && c.right > ir.left) {
-          const izoom = Number.parseFloat(getComputedStyle(intel).zoom) || 1;
+          const izoom = getActiveUiScale();
           intel.style.top = `${Math.ceil((c.bottom + 8) / izoom)}px`;
         }
       }
@@ -3978,119 +3988,182 @@ export class HUDController {
         chudRail.style.removeProperty('top');
         const rr = chudRail.getBoundingClientRect();
         if (rr.height > 0 && c.bottom + 6 > rr.top && c.left < rr.right && c.right > rr.left) {
-          const rzoom = Number.parseFloat(getComputedStyle(chudRail).zoom) || 1;
+          const rzoom = getActiveUiScale();
           chudRail.style.top = `${Math.ceil((c.bottom + 8) / rzoom)}px`;
         }
       }
     };
-    const ro = new ResizeObserver(fit);
+    const ro = ownObserver(this, new ResizeObserver(fit));
     ro.observe(chips);
     ro.observe(column);
     if (intel) ro.observe(intel);
-    window.addEventListener('resize', fit);
+    window.addEventListener('resize', fit, listenerOptions(this));
     // A new --hud-scale (Settings, mid-match) zooms the column without resizing what the
     // ResizeObserver watches, so fit again once the new scale has laid out.
     if (typeof MutationObserver !== 'undefined' && document.documentElement) {
+      let scheduled = 0;
+      ownCleanup(this, () => {
+        if (scheduled) cancelAnimationFrame(scheduled);
+      });
       let lastScale = document.documentElement.style.getPropertyValue('--hud-scale');
-      new MutationObserver(() => {
-        const scale = document.documentElement.style.getPropertyValue('--hud-scale');
-        if (scale === lastScale) return;
-        lastScale = scale;
-        requestAnimationFrame(fit);
-      }).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
+      ownObserver(
+        this,
+        new MutationObserver(() => {
+          const scale = document.documentElement.style.getPropertyValue('--hud-scale');
+          if (scale === lastScale) return;
+          lastScale = scale;
+          if (!scheduled)
+            scheduled = requestAnimationFrame(() => {
+              scheduled = 0;
+              fit();
+            });
+        })
+      ).observe(document.documentElement, { attributes: true, attributeFilter: ['style'] });
     }
   }
 
   _bindEvents(): void {
     // Build tabs
     for (const btn of document.querySelectorAll<HTMLElement>('.build-tab')) {
-      btn.addEventListener('click', () => {
-        const tab = btn.dataset.tab;
-        if (!tab) return;
-        this.setTab(tab);
-        this.cb.onUiClick?.();
-      });
+      btn.addEventListener(
+        'click',
+        () => {
+          const tab = btn.dataset.tab;
+          if (!tab) return;
+          this.setTab(tab);
+          this.cb.onUiClick?.();
+        },
+        listenerOptions(this)
+      );
     }
 
-    this.alertBtn?.addEventListener('click', () => {
-      this.cb.onJumpToAlert?.();
-    });
-    this.btnHome?.addEventListener('click', () => this.cb.onJumpHome?.());
-    this.btnHarv?.addEventListener('click', () => this.cb.onJumpToHarvester?.());
-    this.btnSalv?.addEventListener('click', () => this.cb.onJumpToSalvager?.());
-    this.btnArmy?.addEventListener('click', () => this.cb.onSelectAllArmy?.());
-    this.btnTech?.addEventListener('click', () => this.cb.onOpenTechTree?.());
-    this.btnSettings?.addEventListener('click', () => this.cb.onOpenSettings?.());
-    this.btnSpeed?.addEventListener('click', () => this.cb.onCycleSpeed?.());
-    this.btnPause?.addEventListener('click', () => this.cb.onTogglePause?.());
-    this.btnMute?.addEventListener('click', () => this.cb.onToggleMute?.());
-    this.btnMusic?.addEventListener('click', () => this.cb.onToggleMusic?.());
-    this.btnMusicNext?.addEventListener('click', () => this.cb.onNextTrack?.());
-    this.btnMusicPicker?.addEventListener('click', (e: MouseEvent) => {
-      if (this.btnMusicPicker?.hasAttribute('popovertarget') && supportsNativePopover(this.musicJukeboxPopover)) {
-        return;
-      }
-      e.stopPropagation();
-      this._setJukeboxOpen(!this._jukeboxOpen);
-    });
-    this.musicJukeboxModeBtn?.addEventListener('click', (e: MouseEvent) => {
-      e.stopPropagation();
-      const nextManual = !this._domCache.musicManualMode;
-      this.cb.onSetMusicManualMode?.(nextManual);
-    });
-    this.btnJukeboxPrev?.addEventListener('click', (e: MouseEvent) => {
-      e.stopPropagation();
-      this.cb.onPrevTrack?.();
-    });
-    this.btnJukeboxPlay?.addEventListener('click', (e: MouseEvent) => {
-      e.stopPropagation();
-      this.cb.onToggleMusic?.();
-    });
-    this.btnJukeboxNext?.addEventListener('click', (e: MouseEvent) => {
-      e.stopPropagation();
-      this.cb.onNextTrack?.();
-    });
-    this.musicJukeboxVol?.addEventListener('input', () => {
-      const val = Math.max(0, Math.min(100, Number(this.musicJukeboxVol?.value || 0)));
-      this.musicJukeboxVol?.style.setProperty('--v', `${val}%`);
-      if (this.musicJukeboxVolPct) {
-        this.musicJukeboxVolPct.textContent = `${Math.round(val)}%`;
-      }
-      this.cb.onMusicVolumeChange?.(val / 100);
-    });
+    this.alertBtn?.addEventListener(
+      'click',
+      () => {
+        this.cb.onJumpToAlert?.();
+      },
+      listenerOptions(this)
+    );
+    this.btnHome?.addEventListener('click', () => this.cb.onJumpHome?.(), listenerOptions(this));
+    this.btnHarv?.addEventListener('click', () => this.cb.onJumpToHarvester?.(), listenerOptions(this));
+    this.btnSalv?.addEventListener('click', () => this.cb.onJumpToSalvager?.(), listenerOptions(this));
+    this.btnArmy?.addEventListener('click', () => this.cb.onSelectAllArmy?.(), listenerOptions(this));
+    this.btnTech?.addEventListener('click', () => this.cb.onOpenTechTree?.(), listenerOptions(this));
+    this.btnSettings?.addEventListener('click', () => this.cb.onOpenSettings?.(), listenerOptions(this));
+    this.btnSpeed?.addEventListener('click', () => this.cb.onCycleSpeed?.(), listenerOptions(this));
+    this.btnPause?.addEventListener('click', () => this.cb.onTogglePause?.(), listenerOptions(this));
+    this.btnMute?.addEventListener('click', () => this.cb.onToggleMute?.(), listenerOptions(this));
+    this.btnMusic?.addEventListener('click', () => this.cb.onToggleMusic?.(), listenerOptions(this));
+    this.btnMusicNext?.addEventListener('click', () => this.cb.onNextTrack?.(), listenerOptions(this));
+    this.btnMusicPicker?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        if (this.btnMusicPicker?.hasAttribute('popovertarget') && supportsNativePopover(this.musicJukeboxPopover)) {
+          return;
+        }
+        e.stopPropagation();
+        this._setJukeboxOpen(!this._jukeboxOpen);
+      },
+      listenerOptions(this)
+    );
+    this.musicJukeboxModeBtn?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        e.stopPropagation();
+        const nextManual = !this._domCache.musicManualMode;
+        this.cb.onSetMusicManualMode?.(nextManual);
+      },
+      listenerOptions(this)
+    );
+    this.btnJukeboxPrev?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        e.stopPropagation();
+        this.cb.onPrevTrack?.();
+      },
+      listenerOptions(this)
+    );
+    this.btnJukeboxPlay?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        e.stopPropagation();
+        this.cb.onToggleMusic?.();
+      },
+      listenerOptions(this)
+    );
+    this.btnJukeboxNext?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        e.stopPropagation();
+        this.cb.onNextTrack?.();
+      },
+      listenerOptions(this)
+    );
+    this.musicJukeboxVol?.addEventListener(
+      'input',
+      () => {
+        const val = Math.max(0, Math.min(100, Number(this.musicJukeboxVol?.value || 0)));
+        this.musicJukeboxVol?.style.setProperty('--v', `${val}%`);
+        if (this.musicJukeboxVolPct) {
+          this.musicJukeboxVolPct.textContent = `${Math.round(val)}%`;
+        }
+        this.cb.onMusicVolumeChange?.(val / 100);
+      },
+      listenerOptions(this)
+    );
     const musicJukeboxTabs = this.musicJukeboxTabs;
-    musicJukeboxTabs?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-mood]');
-      if (!btn) return;
-      this._jukeboxFilter = btn.dataset.mood || 'all';
-      for (const tab of musicJukeboxTabs.querySelectorAll<HTMLElement>('[data-mood]')) {
-        const active = tab.dataset.mood === this._jukeboxFilter;
-        tab.classList.toggle('is-active', active);
-        tab.classList.toggle('on', active);
-        tab.setAttribute('aria-selected', String(active));
-      }
-      this._renderJukeboxList();
-    });
-    this.btnHelp?.addEventListener('click', () => this.cb.onOpenHelp?.());
-    this.btnMenu?.addEventListener('click', () => this.cb.onOpenMenu?.());
-    this.doomsdayRowsEl?.addEventListener('click', (e: MouseEvent) => {
-      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
-        '.doomsday-chip[data-revealed="true"], .doomsday-row-team[data-revealed="true"], .doomsday-row[data-revealed="true"]'
-      );
-      if (target) {
-        this.handleDoomsdayTargetClick(target);
-      }
-    });
-    this.nomadicActionBtn?.addEventListener('click', (e: MouseEvent) => {
-      e.stopPropagation();
-      this.handleNomadicActionClick();
-    });
-    this.nomadicPillEl?.addEventListener('click', () => {
-      this.handleNomadicPillJump();
-    });
-    this.monolithPillEl?.addEventListener('click', () => {
-      this.handleMonolithPillJump();
-    });
+    musicJukeboxTabs?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-mood]');
+        if (!btn) return;
+        this._jukeboxFilter = btn.dataset.mood || 'all';
+        for (const tab of musicJukeboxTabs.querySelectorAll<HTMLElement>('[data-mood]')) {
+          const active = tab.dataset.mood === this._jukeboxFilter;
+          tab.classList.toggle('is-active', active);
+          tab.classList.toggle('on', active);
+          tab.setAttribute('aria-selected', String(active));
+        }
+        this._renderJukeboxList();
+      },
+      listenerOptions(this)
+    );
+    this.btnHelp?.addEventListener('click', () => this.cb.onOpenHelp?.(), listenerOptions(this));
+    this.btnMenu?.addEventListener('click', () => this.cb.onOpenMenu?.(), listenerOptions(this));
+    this.doomsdayRowsEl?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+          '.doomsday-chip[data-revealed="true"], .doomsday-row-team[data-revealed="true"], .doomsday-row[data-revealed="true"]'
+        );
+        if (target) {
+          this.handleDoomsdayTargetClick(target);
+        }
+      },
+      listenerOptions(this)
+    );
+    this.nomadicActionBtn?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        e.stopPropagation();
+        this.handleNomadicActionClick();
+      },
+      listenerOptions(this)
+    );
+    this.nomadicPillEl?.addEventListener(
+      'click',
+      () => {
+        this.handleNomadicPillJump();
+      },
+      listenerOptions(this)
+    );
+    this.monolithPillEl?.addEventListener(
+      'click',
+      () => {
+        this.handleMonolithPillJump();
+      },
+      listenerOptions(this)
+    );
     const onJumpCoordClick = (e: MouseEvent) => {
       const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-jump-x]');
       if (!btn) return;
@@ -4101,47 +4174,69 @@ export class HUDController {
         this.cb.onJumpToTarget?.({ x, z });
       }
     };
-    this.gauntletObjListEl?.addEventListener('click', onJumpCoordClick);
-    this.gauntletCheckpointsEl?.addEventListener('click', onJumpCoordClick);
-    this.gauntletSquadListEl?.addEventListener('click', (e: MouseEvent) => {
-      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-unit-id]');
-      if (!btn) return;
-      const uid = Number(btn.dataset.unitId);
-      if (Number.isFinite(uid)) {
-        this.handleGauntletSquadUnitClick(uid);
-      }
-    });
-    this.btnGauntletSelectAll?.addEventListener('click', () => {
-      this.cb.onUiClick?.();
-      this.cb.onSelectAllArmy?.();
-    });
-
-    this.btnPowerEmp?.addEventListener('click', () => this._handlePowerClick('emp_shockwave', this.btnPowerEmp));
-    this.btnPowerRecon?.addEventListener('click', () => this._handlePowerClick('recon_sweep', this.btnPowerRecon));
-    this.btnPowerCatalyst?.addEventListener('click', () =>
-      this._handlePowerClick('catalyst_strike', this.btnPowerCatalyst)
+    this.gauntletObjListEl?.addEventListener('click', onJumpCoordClick, listenerOptions(this));
+    this.gauntletCheckpointsEl?.addEventListener('click', onJumpCoordClick, listenerOptions(this));
+    this.gauntletSquadListEl?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>('[data-unit-id]');
+        if (!btn) return;
+        const uid = Number(btn.dataset.unitId);
+        if (Number.isFinite(uid)) {
+          this.handleGauntletSquadUnitClick(uid);
+        }
+      },
+      listenerOptions(this)
+    );
+    this.btnGauntletSelectAll?.addEventListener(
+      'click',
+      () => {
+        this.cb.onUiClick?.();
+        this.cb.onSelectAllArmy?.();
+      },
+      listenerOptions(this)
     );
 
-    this.btnRepair?.addEventListener('click', () => this.cb.onToggleRepairMode?.());
-    this.btnSell?.addEventListener('click', () => this.cb.onToggleSellMode?.());
-    this.btnCancelBuild?.addEventListener('click', () => this.cb.onCancelActiveQueue?.());
+    this.btnPowerEmp?.addEventListener(
+      'click',
+      () => this._handlePowerClick('emp_shockwave', this.btnPowerEmp),
+      listenerOptions(this)
+    );
+    this.btnPowerRecon?.addEventListener(
+      'click',
+      () => this._handlePowerClick('recon_sweep', this.btnPowerRecon),
+      listenerOptions(this)
+    );
+    this.btnPowerCatalyst?.addEventListener(
+      'click',
+      () => this._handlePowerClick('catalyst_strike', this.btnPowerCatalyst),
+      listenerOptions(this)
+    );
 
-    this.cmdAttackMove?.addEventListener('click', () => this.cb.onCommandAttackMove?.());
-    this.cmdPatrol?.addEventListener('click', () => this.cb.onCommandPatrol?.());
-    this.cmdStop?.addEventListener('click', () => this.cb.onCommandStop?.());
-    this.cmdPackYard?.addEventListener('click', () => this.cb.onPackYard?.());
-    this.cmdDeployMcv?.addEventListener('click', () => this.cb.onDeployMcv?.());
+    this.btnRepair?.addEventListener('click', () => this.cb.onToggleRepairMode?.(), listenerOptions(this));
+    this.btnSell?.addEventListener('click', () => this.cb.onToggleSellMode?.(), listenerOptions(this));
+    this.btnCancelBuild?.addEventListener('click', () => this.cb.onCancelActiveQueue?.(), listenerOptions(this));
+
+    this.cmdAttackMove?.addEventListener('click', () => this.cb.onCommandAttackMove?.(), listenerOptions(this));
+    this.cmdPatrol?.addEventListener('click', () => this.cb.onCommandPatrol?.(), listenerOptions(this));
+    this.cmdStop?.addEventListener('click', () => this.cb.onCommandStop?.(), listenerOptions(this));
+    this.cmdPackYard?.addEventListener('click', () => this.cb.onPackYard?.(), listenerOptions(this));
+    this.cmdDeployMcv?.addEventListener('click', () => this.cb.onDeployMcv?.(), listenerOptions(this));
     for (const btn of this.stanceBtns) {
-      btn.addEventListener('click', () => {
-        const stance = btn.dataset.stance;
-        if (stance) this.cb.onCommandStance?.(stance);
-      });
+      btn.addEventListener(
+        'click',
+        () => {
+          const stance = btn.dataset.stance;
+          if (stance) this.cb.onCommandStance?.(stance);
+        },
+        listenerOptions(this)
+      );
     }
-    this.cmdReturn?.addEventListener('click', () => this.cb.onCommandReturnCargo?.());
-    this.cmdRally?.addEventListener('click', () => this.cb.onCommandRallyMode?.());
-    this.cmdRepair?.addEventListener('click', () => this.cb.onCommandRepair?.());
-    this.cmdSell?.addEventListener('click', () => this.cb.onCommandSell?.());
-    this.cmdPowerToggle?.addEventListener('click', () => this.cb.onCommandPowerToggle?.());
+    this.cmdReturn?.addEventListener('click', () => this.cb.onCommandReturnCargo?.(), listenerOptions(this));
+    this.cmdRally?.addEventListener('click', () => this.cb.onCommandRallyMode?.(), listenerOptions(this));
+    this.cmdRepair?.addEventListener('click', () => this.cb.onCommandRepair?.(), listenerOptions(this));
+    this.cmdSell?.addEventListener('click', () => this.cb.onCommandSell?.(), listenerOptions(this));
+    this.cmdPowerToggle?.addEventListener('click', () => this.cb.onCommandPowerToggle?.(), listenerOptions(this));
   }
 
   _bindNativePopovers(): void {
@@ -4154,7 +4249,7 @@ export class HUDController {
       jukeboxPopover.removeAttribute('hidden');
       if (this.btnMusicPicker) {
         this.btnMusicPicker.setAttribute('popovertarget', 'music-jukebox-popover');
-        wirePopoverAria(this.btnMusicPicker, jukeboxPopover, { kind: 'dialog' });
+        ownCleanup(this, wirePopoverAria(this.btnMusicPicker, jukeboxPopover, { kind: 'dialog' }));
       }
       jukeboxPopover.addEventListener(
         'beforetoggle',
@@ -4170,7 +4265,7 @@ export class HUDController {
             }
           }
         },
-        { capture: true }
+        listenerOptions(this, { capture: true })
       );
       jukeboxPopover.addEventListener(
         'toggle',
@@ -4182,23 +4277,31 @@ export class HUDController {
             this._renderJukeboxList();
           }
         },
-        { capture: true }
+        listenerOptions(this, { capture: true })
       );
 
       if (!supportsNativePopover(jukeboxPopover)) {
-        document.addEventListener('click', (e: MouseEvent) => {
-          if (!this._jukeboxOpen) return;
-          const target = e.target as Node | null;
-          if ((target && jukeboxPopover.contains(target)) || (target && this.btnMusicPicker?.contains(target))) {
-            return;
-          }
-          this._setJukeboxOpen(false);
-        });
-        document.addEventListener('keydown', (e: KeyboardEvent) => {
-          if (e.key === 'Escape' && this._jukeboxOpen) {
+        document.addEventListener(
+          'click',
+          (e: MouseEvent) => {
+            if (!this._jukeboxOpen) return;
+            const target = e.target as Node | null;
+            if ((target && jukeboxPopover.contains(target)) || (target && this.btnMusicPicker?.contains(target))) {
+              return;
+            }
             this._setJukeboxOpen(false);
-          }
-        });
+          },
+          listenerOptions(this)
+        );
+        document.addEventListener(
+          'keydown',
+          (e: KeyboardEvent) => {
+            if (e.key === 'Escape' && this._jukeboxOpen) {
+              this._setJukeboxOpen(false);
+            }
+          },
+          listenerOptions(this)
+        );
       }
     }
 
@@ -4218,7 +4321,7 @@ export class HUDController {
             this._activeInfoMeta = null;
           }
         },
-        { capture: true }
+        listenerOptions(this, { capture: true })
       );
 
       const dockEntries: Array<{ btn: HTMLElement | null; kind: string; def: HudEntityDef; key?: string }> = [
@@ -4305,39 +4408,45 @@ export class HUDController {
       }
     }
 
-    // 3. Performance Governor pill (`#hud-perf-pill`) tooltip via `#hud-tooltip-popover`
-    if (this.perfPillEl && this.hudTooltipPopover) {
-      attachFallbackTooltip(
-        this.perfPillEl,
-        this.hudTooltipPopover,
-        (trigger, popover) => {
-          const tip =
-            trigger.dataset.tooltip ||
-            t('uiHud.perf.nominalTooltip', undefined, 'System load nominal — full graphics settings active.');
-          const lvl = Number(trigger.dataset.level || 0);
-          const title =
-            lvl > 0
-              ? autoTuneLabel(Number(document.body.dataset.perfLevel || lvl))
-              : t('uiHud.perf.governorTitle', undefined, 'PERFORMANCE GOVERNOR');
-          this._renderSimpleTooltip(popover, title, tip, lvl >= 2 ? 'crit' : lvl === 1 ? 'warn' : 'info');
-        },
-        { placement: 'bottom', gap: 8 }
+    // 3. Performance Governor pill (`#hud-perf-pill`) tooltip via `#build-info-card`
+    if (this.perfPillEl && this.buildInfoCard) {
+      ownCleanup(
+        this,
+        attachFallbackTooltip(
+          this.perfPillEl,
+          this.buildInfoCard,
+          (trigger, popover) => {
+            const tip =
+              trigger.dataset.tooltip ||
+              t('uiHud.perf.nominalTooltip', undefined, 'System load nominal — full graphics settings active.');
+            const lvl = Number(trigger.dataset.level || 0);
+            const title =
+              lvl > 0
+                ? autoTuneLabel(Number(document.body.dataset.perfLevel || lvl))
+                : t('uiHud.perf.governorTitle', undefined, 'PERFORMANCE GOVERNOR');
+            this._renderSimpleTooltip(popover, title, tip, lvl >= 2 ? 'crit' : lvl === 1 ? 'warn' : 'info');
+          },
+          { placement: 'bottom', gap: 8 }
+        )
       );
     }
 
     // 4. Ribbon controls and resource modules: the tooltip plate replaces native `title`.
     //    Each trigger carries `data-tip`, an optional `data-tip-detail` (live values) and
     //    `data-tip-keys` (rendered as keycaps, never as a sentence).
-    if (this.hudTooltipPopover) {
+    if (this.buildInfoCard) {
       for (const el of document.querySelectorAll<HTMLElement>('#tactical-strip [data-tip]')) {
-        attachFallbackTooltip(
-          el,
-          this.hudTooltipPopover,
-          (trigger, popover) => {
-            const tip = getRibbonTip(trigger.dataset);
-            this._renderSimpleTooltip(popover, tip.title, tip.detail, 'info', tip.keys);
-          },
-          { placement: 'bottom', gap: 8 }
+        ownCleanup(
+          this,
+          attachFallbackTooltip(
+            el,
+            this.buildInfoCard,
+            (trigger, popover) => {
+              const tip = getRibbonTip(trigger.dataset);
+              this._renderSimpleTooltip(popover, tip.title, tip.detail, 'info', tip.keys);
+            },
+            { placement: 'bottom', gap: 8 }
+          )
         );
       }
     }
@@ -4351,6 +4460,7 @@ export class HUDController {
     keys: readonly string[] = []
   ): void {
     if (!popoverEl) return;
+    presentInfoCard(popoverEl, 'simple');
     popoverEl.dataset.tone = tone;
     popoverEl.replaceChildren();
     const hdr = document.createElement('div');
@@ -4846,7 +4956,16 @@ export class HUDController {
     this._rebuildTabGrid(tab);
   }
 
+  private _pendingGridBuild: string | null = null;
+
   _rebuildTabGrid(tab: string): void {
+    // The paused background match behind the menu needs no production cards or tooltip triggers.
+    const body = typeof document === 'undefined' ? null : document.body?.classList;
+    if (body?.contains?.('is-booting') || body?.contains?.('in-lobby')) {
+      this._pendingGridBuild = tab;
+      return;
+    }
+    this._pendingGridBuild = null;
     const simTeamIdx = this._lastSim ? (this._lastSim.localTeam ?? this._lastSim.playerTeam ?? 0) : 0;
     const activeFactionId =
       (simTeamIdx >= 0 ? this._lastSim?.teams?.[simTeamIdx]?.faction : null) || this._activeFaction || 'ironbloom';
@@ -4941,25 +5060,29 @@ export class HUDController {
       t('uiHud.prod.availableFirstOn', undefined, 'AVAILABLE FIRST: ON'),
       t('uiHud.prod.compactLocked', undefined, 'COMPACT LOCKED')
     );
-    compactBtn.addEventListener('click', () => {
-      this._compactLockedCats = !this._compactLockedCats;
-      try {
-        if (typeof window !== 'undefined') {
-          window.localStorage?.setItem('malfuture_compact_locked_v1', this._compactLockedCats ? '1' : '0');
+    compactBtn.addEventListener(
+      'click',
+      () => {
+        this._compactLockedCats = !this._compactLockedCats;
+        try {
+          if (typeof window !== 'undefined') {
+            window.localStorage?.setItem('malfuture_compact_locked_v1', this._compactLockedCats ? '1' : '0');
+          }
+        } catch {
+          // Ignore storage failures
         }
-      } catch {
-        // Ignore storage failures
-      }
-      this._expandedLockedCats.clear();
-      this._builtTab = null;
-      this._rebuildTabGrid(this.activeTab);
-      if (this._lastSim) {
-        const pTeam = this._lastSim.localTeam ?? this._lastSim.playerTeam ?? 0;
-        const tObj = this._lastSim.teams?.[pTeam] || {};
-        this._updateProductionCards(this._lastSim, tObj, {});
-      }
-      this.cb.onUiClick?.();
-    });
+        this._expandedLockedCats.clear();
+        this._builtTab = null;
+        this._rebuildTabGrid(this.activeTab);
+        if (this._lastSim) {
+          const pTeam = this._lastSim.localTeam ?? this._lastSim.playerTeam ?? 0;
+          const tObj = this._lastSim.teams?.[pTeam] || {};
+          this._updateProductionCards(this._lastSim, tObj, {});
+        }
+        this.cb.onUiClick?.();
+      },
+      listenerOptions(this)
+    );
     this._compactToggleBtn = compactBtn;
     toolbar.appendChild(compactBtn);
     this.productionGrid.appendChild(toolbar);
@@ -5008,33 +5131,37 @@ export class HUDController {
       badge.hidden = !allLocked;
       if (allLocked) badge.textContent = t('uiHud.prod.locked', undefined, 'LOCKED');
       hdr.append(chevSpan, titleSpan, badge, countSpan);
-      hdr.addEventListener('click', () => {
-        const currentlyCollapsed = hdr.classList.contains('is-collapsed');
-        const nextCollapsed = !currentlyCollapsed;
-        if (hdr.classList.contains('is-all-locked') && this._compactLockedCats) {
-          if (nextCollapsed) this._expandedLockedCats.delete(catKey);
-          else this._expandedLockedCats.add(catKey);
-        }
-        if (nextCollapsed) this._collapsedCats.add(catKey);
-        else this._collapsedCats.delete(catKey);
-        hdr.classList.toggle('is-collapsed', nextCollapsed);
-        hdr.setAttribute('aria-expanded', String(!nextCollapsed));
-        if (this.productionGrid) {
-          for (const card of this.productionGrid.querySelectorAll<HTMLElement>('.prod-card')) {
-            if (card.dataset.catKey === catKey) {
-              card.classList.toggle('is-cat-collapsed', nextCollapsed);
+      hdr.addEventListener(
+        'click',
+        () => {
+          const currentlyCollapsed = hdr.classList.contains('is-collapsed');
+          const nextCollapsed = !currentlyCollapsed;
+          if (hdr.classList.contains('is-all-locked') && this._compactLockedCats) {
+            if (nextCollapsed) this._expandedLockedCats.delete(catKey);
+            else this._expandedLockedCats.add(catKey);
+          }
+          if (nextCollapsed) this._collapsedCats.add(catKey);
+          else this._collapsedCats.delete(catKey);
+          hdr.classList.toggle('is-collapsed', nextCollapsed);
+          hdr.setAttribute('aria-expanded', String(!nextCollapsed));
+          if (this.productionGrid) {
+            for (const card of this.productionGrid.querySelectorAll<HTMLElement>('.prod-card')) {
+              if (card.dataset.catKey === catKey) {
+                card.classList.toggle('is-cat-collapsed', nextCollapsed);
+              }
             }
           }
-        }
-        try {
-          if (typeof window !== 'undefined') {
-            window.localStorage?.setItem('malfuture_collapsed_cats_v1', JSON.stringify([...this._collapsedCats]));
+          try {
+            if (typeof window !== 'undefined') {
+              window.localStorage?.setItem('malfuture_collapsed_cats_v1', JSON.stringify([...this._collapsedCats]));
+            }
+          } catch {
+            // Ignore storage failures
           }
-        } catch {
-          // Ignore storage failures
-        }
-        this.cb.onUiClick?.();
-      });
+          this.cb.onUiClick?.();
+        },
+        listenerOptions(this)
+      );
       this._catHeaders.set(catKey, badge);
       this.productionGrid.appendChild(hdr);
 
@@ -5159,17 +5286,25 @@ export class HUDController {
         meta.append(costEl, alloyEl);
         btn.append(thumb, nameEl, meta);
 
-        btn.addEventListener('click', (e) => {
-          if (btn.classList.contains('lk') && this._lastSim) {
-            this._guideMissingPrerequisite(this._lastSim, kind, def.id, def.prereq || []);
-            return;
-          }
-          this.cb.onProductionClick?.(kind, def.id, e);
-        });
-        btn.addEventListener('contextmenu', (e) => {
-          e.preventDefault();
-          this.cb.onProductionRightClick?.(kind, def.id);
-        });
+        btn.addEventListener(
+          'click',
+          (e) => {
+            if (btn.classList.contains('lk') && this._lastSim) {
+              this._guideMissingPrerequisite(this._lastSim, kind, def.id, def.prereq || []);
+              return;
+            }
+            this.cb.onProductionClick?.(kind, def.id, e);
+          },
+          listenerOptions(this)
+        );
+        btn.addEventListener(
+          'contextmenu',
+          (e) => {
+            e.preventDefault();
+            this.cb.onProductionRightClick?.(kind, def.id);
+          },
+          listenerOptions(this)
+        );
         if (this.buildInfoCard) {
           const cleanup = attachFallbackTooltip(
             btn,
@@ -5230,6 +5365,7 @@ export class HUDController {
   ): void {
     if (!sim) return;
     this._lastSim = sim;
+    if (this._pendingGridBuild) this._rebuildTabGrid(this._pendingGridBuild);
     const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const selIds = uiState.selectedIds as number[] | undefined;
     const rosterKey =
@@ -5237,7 +5373,12 @@ export class HUDController {
         ?.key ?? '';
     const selKey = `${selIds?.length || 0}:${selIds?.[0] ?? ''}:${uiState.selectedMapObject?.id ?? ''}:${uiState.mode || ''}:${uiState.placement?.active ? uiState.placement.type : ''}:${uiState.paused ? 1 : 0}:${uiState.simSpeed || 1}:${uiState.muted ? 1 : 0}:${uiState.musicMuted ? 1 : 0}:${rosterKey}`;
     const tick = sim.tick;
-    const infoOpen = Boolean(this._activeInfoTrigger && this._activeInfoMeta && isPopoverOpen(this.buildInfoCard));
+    const infoOpen = Boolean(
+      this._activeInfoTrigger &&
+      this._activeInfoMeta &&
+      presenting(this.buildInfoCard, 'build') &&
+      isPopoverOpen(this.buildInfoCard)
+    );
     if (!infoOpen) {
       this._lastBuildInfoKey = '';
       this._buildInfoVtxChip = null;
@@ -5326,6 +5467,7 @@ export class HUDController {
   ): void {
     const card = this.buildInfoCard;
     if (!card || !def) return;
+    if (presentInfoCard(card, 'build')) this._lastBuildInfoKey = '';
     if (kind === 'dock') {
       const playerTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
       const factionId = sim?.teams?.[playerTeam]?.faction || this._activeFaction || 'ironbloom';
@@ -6357,6 +6499,7 @@ export class HUDController {
     const view = getGauntletHudViewState(sim, playerTeam, selectedIds, ignoreFog);
     this._gauntletLastView = view;
 
+    if (view.visible) mountView('gauntlet-objectives');
     this._setHidden('gauntletObjHidden', this.gauntletObjPillEl, !view.visible);
     this._setHidden('gauntletSquadHidden', this.gauntletSquadPanelEl, !view.visible);
     if (!view.visible) return;
@@ -6579,6 +6722,7 @@ export class HUDController {
     const ignoreFog = Boolean(uiState.ignoreFog || playerTeam < 0);
     const view = getMonolithSiegeViewState(sim, playerTeam, ignoreFog);
     this._monolithLastView = view;
+    if (view.visible) mountView('monolith-siege');
     this._setHidden('monolithPillHidden', pill, !view.visible);
     if (!view.visible) return;
 
@@ -6661,6 +6805,7 @@ export class HUDController {
     const view =
       peak > provisional.reserveBaseline ? getNomadicCaravanViewState(sim, playerTeam, ignoreFog, peak) : provisional;
     this._nomadicLastView = view;
+    if (view.visible) mountView('nomadic-caravan');
     this._setHidden('nomadicPillHidden', pill, !view.visible);
     if (!view.visible) return;
 
@@ -6748,12 +6893,16 @@ export class HUDController {
     this.doomsdayStackEl = aside;
     this.doomsdayAlertEl = alert;
     this.doomsdayRowsEl = rows;
-    rows.addEventListener('click', (e: MouseEvent) => {
-      const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
-        '.doomsday-chip[data-revealed="true"], .doomsday-row[data-revealed="true"]'
-      );
-      if (target) this.handleDoomsdayTargetClick(target);
-    });
+    rows.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const target = (e.target as HTMLElement | null)?.closest<HTMLElement>(
+          '.doomsday-chip[data-revealed="true"], .doomsday-row[data-revealed="true"]'
+        );
+        if (target) this.handleDoomsdayTargetClick(target);
+      },
+      listenerOptions(this)
+    );
   }
 
   _updateDoomsdayStack(sim: HudSimLike, uiState: Record<string, any> = {}): void {
@@ -6767,6 +6916,7 @@ export class HUDController {
     const ignoreFog = Boolean(uiState.ignoreFog || playerTeam < 0);
     const view = getDoomsdayStackViewState(sim, playerTeam, ignoreFog, this.readOnlyMode || playerTeam < 0);
     this._setHidden('doomsdayStackHidden', stackEl, !view.visible);
+    this.doomsdayStackEl?.parentElement?.classList?.toggle('doomsday-visible', view.visible);
     if (!view.visible) return;
 
     if (this.doomsdayAlertEl) {
@@ -6977,6 +7127,7 @@ export class HUDController {
     const playerTeam = sim.localTeam ?? sim.playerTeam ?? 0;
     const ignoreFog = Boolean(uiState.ignoreFog || playerTeam < 0);
     const view = getWaveTrackerViewState(sim, playerTeam, ignoreFog);
+    if (view.visible) mountView('wave-tracker');
     this._setHidden('waveTrackerPill', pill, !view.visible);
     if (!view.visible) return;
 
@@ -7099,10 +7250,14 @@ export class HUDController {
 
       row.title = `${locTitle} — ${locTag} (${tr.bpm || 0} BPM)`;
       row.append(num, left, meta);
-      row.addEventListener('click', (e) => {
-        e.stopPropagation();
-        this.cb.onSelectTrack?.(tr.id);
-      });
+      row.addEventListener(
+        'click',
+        (e) => {
+          e.stopPropagation();
+          this.cb.onSelectTrack?.(tr.id);
+        },
+        listenerOptions(this)
+      );
       this.musicJukeboxList.appendChild(row);
     }
   }
@@ -7213,7 +7368,7 @@ export class HUDController {
       if (this._domCache.vtxTip !== vtxTip) {
         this._domCache.vtxTip = vtxTip;
         this.resVtxModEl.dataset.tipDetail = vtxTip;
-        if (this.resVtxModEl.classList.contains('interest-source')) refreshActiveTooltip(this.hudTooltipPopover);
+        if (this.resVtxModEl.classList.contains('interest-source')) refreshActiveTooltip(this.buildInfoCard);
       }
     }
     const fullLabel = t('uiHud.econ.full', undefined, 'FULL');
@@ -7344,7 +7499,7 @@ export class HUDController {
           this._domCache.popTip = popTip;
           this.popRowEl.dataset.tipDetail = popTip;
           this.popRowEl.setAttribute('aria-label', popTip);
-          if (this.popRowEl.classList.contains('interest-source')) refreshActiveTooltip(this.hudTooltipPopover);
+          if (this.popRowEl.classList.contains('interest-source')) refreshActiveTooltip(this.buildInfoCard);
         }
       }
     }
@@ -7916,10 +8071,7 @@ export class HUDController {
         const py = uiState.virtualCursor?.active ? Number(uiState.virtualCursor.y || 0) : this._pointerY;
         const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
         const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
-        const tagZoom =
-          typeof getComputedStyle === 'function'
-            ? Number.parseFloat(getComputedStyle(this.placementTagEl).zoom) || 1
-            : 1;
+        const tagZoom = getActiveUiScale();
         const tx = clamp(Math.round(px + 18), 16, Math.max(16, vw - Math.round(190 * tagZoom)));
         const ty = clamp(Math.round(py + 18), Math.round(68 * tagZoom), Math.max(68, vh - Math.round(40 * tagZoom)));
         this.placementTagEl.style.transform = `translate3d(${Math.round(tx / tagZoom)}px, ${Math.round(ty / tagZoom)}px, 0)`;
@@ -8478,10 +8630,10 @@ export class HUDController {
               chip.innerHTML = getBonusIconSvg(b.label, b.tone, b.kind);
             }
             chip.dataset.tooltip = b.title || b.label;
-            if (this.hudTooltipPopover) {
+            if (this.buildInfoCard) {
               const cleanup = attachFallbackTooltip(
                 chip,
-                this.hudTooltipPopover,
+                this.buildInfoCard,
                 (_trigger, popover) => {
                   const tone = b.kind === 'debuff' ? 'crit' : b.kind === 'buff' ? 'buff' : 'info';
                   this._renderSimpleTooltip(popover, b.label, b.title || '', tone);
@@ -9021,7 +9173,7 @@ export class HUDController {
               bt.style.borderColor = '#2be8ff';
             }
             if (a.title) bt.title = a.title;
-            bt.addEventListener('click', () => this._expActionHandlers.get(a.id)?.());
+            bt.addEventListener('click', () => this._expActionHandlers.get(a.id)?.(), listenerOptions(this));
             this._expActionsEl.appendChild(bt);
           }
           if (activeYardCtrl) {
@@ -9251,8 +9403,10 @@ export class HUDController {
                     'Construct permanent Super Heavy + Starship stack with Mechazilla recovery'
                   )
                 : formatRequiresResources(activeLaunchpadCtrl.cost, activeLaunchpadCtrl.alloy);
-              bt.addEventListener('click', () =>
-                this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'build_rocket')
+              bt.addEventListener(
+                'click',
+                () => this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'build_rocket'),
+                listenerOptions(this)
               );
               this._expActionsEl.appendChild(bt);
             } else if (
@@ -9295,8 +9449,10 @@ export class HUDController {
                     `Load ${LAUNCHPAD_CONFIG.satCount} Starshield recon satellites into Starship payload bay`
                   )
                 : formatRequiresResources(activeLaunchpadCtrl.cost, activeLaunchpadCtrl.alloy);
-              bt.addEventListener('click', () =>
-                this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'build_sat')
+              bt.addEventListener(
+                'click',
+                () => this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'build_sat'),
+                listenerOptions(this)
               );
               this._expActionsEl.appendChild(bt);
             } else if (activeLaunchpadCtrl.stage === 'ready_to_launch') {
@@ -9333,7 +9489,11 @@ export class HUDController {
                     'Launch Starship into LEO to deploy Starshield and catch both stages via Mechazilla'
                   )
                 : formatRequiresResources(activeLaunchpadCtrl.cost, activeLaunchpadCtrl.alloy);
-              bt.addEventListener('click', () => this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'launch'));
+              bt.addEventListener(
+                'click',
+                () => this.cb.onLaunchpadAction?.(activeLaunchpadCtrl.buildingId, 'launch'),
+                listenerOptions(this)
+              );
               this._expActionsEl.appendChild(bt);
             }
           }
@@ -9517,7 +9677,7 @@ export class HUDController {
       if (siegeUnits.length > 0) {
         const anyAnchored = siegeUnits.some((u) => Boolean(u.anchored || u.anchorTarget === true));
         const unitIds = siegeUnits.map((u) => u.id);
-        const anchorKey = formatKeyCodeLabel(this._keybinds?.attackMove || DEFAULT_KEYBINDS.attackMove);
+        const anchorKey = formatKeyCodeLabel(this._keybinds?.siegeAnchor || DEFAULT_KEYBINDS.siegeAnchor);
         actions.push({
           id: 'faction-toggle-anchor',
           label: anyAnchored
@@ -9576,7 +9736,7 @@ export class HUDController {
         actions.push({
           id: 'faction-morph-purge',
           label: t('uiHud.factionAction.morphLabel', { target: purgeShort }, `MORPH ${purgeShort}`),
-          keyHint: 'M',
+          keyHint: formatKeyCodeLabel(this._keybinds?.morph || DEFAULT_KEYBINDS.morph),
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
           title:
@@ -9607,7 +9767,7 @@ export class HUDController {
           actions.push({
             id: 'faction-morph-siege',
             label: t('uiHud.factionAction.morphLabel', { target: siegeShort }, `MORPH ${siegeShort}`),
-            keyHint: railEarned ? null : 'M',
+            keyHint: railEarned ? null : formatKeyCodeLabel(this._keybinds?.morph || DEFAULT_KEYBINDS.morph),
             className: 'comic-btn cmd-btn faction-action-btn',
             tone: 'cyan',
             title:
@@ -9632,7 +9792,7 @@ export class HUDController {
           actions.push({
             id: 'faction-morph-railgun',
             label: t('uiHud.factionAction.morphLabel', { target: railShort }, `MORPH ${railShort}`),
-            keyHint: 'M',
+            keyHint: formatKeyCodeLabel(this._keybinds?.morph || DEFAULT_KEYBINDS.morph),
             className: 'comic-btn cmd-btn faction-action-btn',
             tone: 'cyan',
             title:
@@ -9666,7 +9826,7 @@ export class HUDController {
         actions.push({
           id: 'faction-pack-facility',
           label: t('uiHud.factionAction.packRig', undefined, 'PACK RIG'),
-          keyHint: 'U',
+          keyHint: formatKeyCodeLabel(this._keybinds?.packFacility || DEFAULT_KEYBINDS.packFacility),
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
           title: t(
@@ -9690,7 +9850,7 @@ export class HUDController {
         actions.push({
           id: 'faction-deploy-trailer',
           label: t('uiHud.factionAction.deploy', undefined, 'DEPLOY'),
-          keyHint: 'U',
+          keyHint: formatKeyCodeLabel(this._keybinds?.packFacility || DEFAULT_KEYBINDS.packFacility),
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
           title: t('uiHud.factionAction.deployTooltip', { name: deployName }, `Deploy ${deployName}`),
@@ -9883,14 +10043,18 @@ export class HUDController {
         button.type = 'button';
         button.className = 'comic-btn cmd-btn exp-action exp-eject';
         button.textContent = t('uiHud.expInspector.ejectGarrison', undefined, 'EJECT GARRISON');
-        button.addEventListener('click', () => {
-          if (
-            !this.readOnlyMode &&
-            uiState.selectedMapObject?.kind === 'garrison' &&
-            uiState.selectedMapObject.id === info.id
-          )
-            eject?.(info.id);
-        });
+        button.addEventListener(
+          'click',
+          () => {
+            if (
+              !this.readOnlyMode &&
+              uiState.selectedMapObject?.kind === 'garrison' &&
+              uiState.selectedMapObject.id === info.id
+            )
+              eject?.(info.id);
+          },
+          listenerOptions(this)
+        );
         this._expActionsEl.appendChild(button);
       }
     }
@@ -9996,7 +10160,7 @@ export class HUDController {
       bt.append(titleSp, costSp);
       bt.disabled = spec.disabled;
       bt.title = spec.tooltip;
-      bt.addEventListener('click', spec.onClick);
+      bt.addEventListener('click', spec.onClick, listenerOptions(this));
       host.appendChild(bt);
     } else if (spec.mode === 'upgrading') {
       const { wrap, statusBox, lbl, fill } = this._createUpgradeProgressBox(spec.labelText, spec.pct);
@@ -10005,7 +10169,7 @@ export class HUDController {
       cancelBtn.className = 'comic-btn cmd-btn danger yard-cancel-btn';
       cancelBtn.textContent = t('uiHud.upgrade.cancelBtn', undefined, 'CANCEL UPGRADE');
       cancelBtn.title = spec.cancelTooltip;
-      cancelBtn.addEventListener('click', spec.onCancel);
+      cancelBtn.addEventListener('click', spec.onCancel, listenerOptions(this));
       wrap.append(statusBox, cancelBtn);
       host.appendChild(wrap);
       this._yardProgLabelEl = lbl;
@@ -11466,5 +11630,16 @@ export class HUDController {
     };
     if (sel) focus(sel, true);
     if (hov && (!sel || hov.kind !== sel.kind || hov.id !== sel.id)) focus(hov, false);
+  }
+
+  dispose(): void {
+    disposeDom(this);
+    this.expansionHud?.dispose();
+    this.hudV2?.dispose();
+    for (const hooks of [this._cardTooltipCleanups, this._dockTooltipCleanups, this._buffTooltipCleanups]) {
+      for (const detach of hooks.splice(0)) detach();
+    }
+    if (this._chatFadeTimer) clearTimeout(this._chatFadeTimer);
+    if (this._prereqHighlightTimer) clearTimeout(this._prereqHighlightTimer);
   }
 }

@@ -189,3 +189,32 @@ test('the pointer does not give away an enemy in the fog', () => {
   input._isWorldVisible = () => false;
   assert.equal(pointer(106, 100), 'move');
 });
+
+test('orders, audio and faction actions dispatch independently after rebinding', () => {
+  const { input } = table();
+  const pressed: string[] = [];
+  const mark = (label: string) => () => {
+    pressed.push(label);
+    return true;
+  };
+  Object.assign(input, {
+    _tryChitinMorphHotkey: mark('morph'),
+    _tryToggleIronbloomAnchor: mark('siegeAnchor'),
+    _tryRustbornPackOrDeploy: mark('packFacility'),
+    onToggleMute: mark('mute'),
+    onPackOrDeploy: mark('pack'),
+    hasCombatSelection: () => {
+      pressed.push('attackMove');
+      return false;
+    },
+  });
+  input.setKeybinds(
+    { morph: 'Quote', packFacility: 'Slash', siegeAnchor: 'Backspace', attackMove: 'KeyA', panLeft: 'KeyG' },
+    false
+  );
+  for (const code of ['KeyM', 'KeyU', 'KeyG', 'KeyA', 'Quote', 'Slash', 'Backspace']) {
+    input._onKeyDown({ code } as KeyboardEvent);
+  }
+  assert.deepEqual(pressed, ['mute', 'pack', 'attackMove', 'morph', 'packFacility', 'siegeAnchor']);
+  input.destroy();
+});

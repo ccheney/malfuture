@@ -295,7 +295,7 @@
   left: 12px;
   top: 68px;
   max-width: min(560px, calc(var(--ui-vw, 100vw) - 644px));
-  z-index: 20;
+  z-index: var(--z-hud);
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1246,7 +1246,7 @@
 
 .hud-tooltip-popover {
   position: fixed;
-  z-index: 65;
+  z-index: var(--z-popover);
   width: max-content;
   max-width: min(300px, calc(var(--ui-vw, 100vw) - 24px));
   padding: 7px 11px;
@@ -1894,11 +1894,11 @@
   display: none;
 }
 
-#app:has(> .hudv2-diplomacy-drawer:not([hidden])) .doomsday-stack {
+#app.diplomacy-visible .doomsday-stack {
   top: 104px;
 }
 
-#app:has(> #ascendance-banner:not([hidden])) .doomsday-stack {
+#app.ascendance-visible .doomsday-stack {
   top: var(--below-ascendance, 228px);
 }
 

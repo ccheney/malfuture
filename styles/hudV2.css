@@ -92,60 +92,6 @@
   color: var(--muted-txt);
 }
 
-.hudv2-rates-row {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.hudv2-rate-pill {
-  display: flex;
-  align-items: baseline;
-  gap: 6px;
-  padding: 7px 10px;
-  background: rgba(132, 190, 228, 0.08);
-  border: 1px solid rgba(132, 190, 228, 0.2);
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.hudv2-rate-tag {
-  font-family: var(--font-display);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-}
-
-.hudv2-rate-pill.vtx .hudv2-rate-tag {
-  color: var(--voltaic);
-}
-
-.hudv2-rate-pill.alloy .hudv2-rate-tag {
-  color: var(--amber);
-}
-
-.hudv2-rate-delta {
-  font-size: 10px;
-  color: var(--lime);
-}
-
-.hudv2-rate-pill.is-negative .hudv2-rate-delta {
-  color: #ff8a78;
-}
-
-.hudv2-rate-bal {
-  margin-left: auto;
-  font-size: 15px;
-  font-weight: 700;
-  color: var(--chalk);
-}
-
-.hudv2-rate-cap {
-  font-size: 10px;
-  color: var(--muted-txt);
-}
-
 .hudv2-market-actions {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

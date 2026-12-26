@@ -1,3 +1,4 @@
+import { listenerOptions, disposeDom } from './lifetime.js';
 /**
  * Native Popover API, Interest Invokers (`interestfor`), CSS Anchor Positioning
  * feature detection, Safari `popover="hint"` guard, WCAG 1.4.13 / 3.2.1 ARIA
@@ -766,42 +767,58 @@ export function attachFallbackTooltip(
     };
 
     if (supportsInterestFor()) {
-      popoverEl.addEventListener('interest', (event: Event) => {
-        const source = (event as Event & { source?: HTMLElement | null }).source;
-        if (!source) return;
-        const triggerEntry = ctrl.triggers.get(source);
-        if (ctrl.activeTrigger && ctrl.activeTrigger !== source) {
-          ctrl.activeTrigger.classList.remove('interest-source');
-        }
-        ctrl.activeTrigger = source;
-        ctrl.activeIsNative = true;
-        source.classList.add('interest-source');
-        ctrl.isOpen = true;
-        applyContentAndPosition(source, triggerEntry);
-      });
-      popoverEl.addEventListener('loseinterest', clearOpenPopoverState);
+      popoverEl.addEventListener(
+        'interest',
+        (event: Event) => {
+          const source = (event as Event & { source?: HTMLElement | null }).source;
+          if (!source) return;
+          const triggerEntry = ctrl.triggers.get(source);
+          if (ctrl.activeTrigger && ctrl.activeTrigger !== source) {
+            ctrl.activeTrigger.classList.remove('interest-source');
+          }
+          ctrl.activeTrigger = source;
+          ctrl.activeIsNative = true;
+          source.classList.add('interest-source');
+          ctrl.isOpen = true;
+          applyContentAndPosition(source, triggerEntry);
+        },
+        listenerOptions(ctrl)
+      );
+      popoverEl.addEventListener('loseinterest', clearOpenPopoverState, listenerOptions(ctrl));
     }
 
-    popoverEl.addEventListener('pointerenter', () => {
-      if (ctrl.activeIsNative) return;
-      if (ctrl.hideTimer) {
-        clearTimeout(ctrl.hideTimer);
-        ctrl.hideTimer = null;
-      }
-    });
-    popoverEl.addEventListener('pointerleave', () => {
-      if (ctrl.activeIsNative) return;
-      if (ctrl.activeTrigger && !ctrl.activeIsNative) {
-        scheduleHide();
-      }
-    });
-    if (typeof document !== 'undefined') {
-      document.addEventListener('keydown', (event: KeyboardEvent) => {
+    popoverEl.addEventListener(
+      'pointerenter',
+      () => {
         if (ctrl.activeIsNative) return;
-        if (event.key === 'Escape' && (ctrl.isOpen || isPopoverOpen(popoverEl))) {
-          hideNow();
+        if (ctrl.hideTimer) {
+          clearTimeout(ctrl.hideTimer);
+          ctrl.hideTimer = null;
         }
-      });
+      },
+      listenerOptions(ctrl)
+    );
+    popoverEl.addEventListener(
+      'pointerleave',
+      () => {
+        if (ctrl.activeIsNative) return;
+        if (ctrl.activeTrigger && !ctrl.activeIsNative) {
+          scheduleHide();
+        }
+      },
+      listenerOptions(ctrl)
+    );
+    if (typeof document !== 'undefined') {
+      document.addEventListener(
+        'keydown',
+        (event: KeyboardEvent) => {
+          if (ctrl.activeIsNative) return;
+          if (event.key === 'Escape' && (ctrl.isOpen || isPopoverOpen(popoverEl))) {
+            hideNow();
+          }
+        },
+        listenerOptions(ctrl)
+      );
     }
 
     popoverEl.addEventListener(
@@ -820,7 +837,7 @@ export function attachFallbackTooltip(
           positionAnchoredFallback(source, popoverEl, triggerEntry?.options);
         }
       },
-      { capture: true }
+      listenerOptions(ctrl, { capture: true })
     );
 
     popoverEl.addEventListener(
@@ -832,7 +849,7 @@ export function attachFallbackTooltip(
           clearOpenPopoverState();
         }
       },
-      { capture: true }
+      listenerOptions(ctrl, { capture: true })
     );
   }
 
@@ -890,6 +907,10 @@ export function attachFallbackTooltip(
     }
     triggerEl.classList.remove('interest-source');
     ctrl.triggers.delete(triggerEl);
+    if (!ctrl.triggers.size) {
+      disposeDom(ctrl);
+      _hoverControllers.delete(popoverEl);
+    }
     if (ctrl.activeTrigger === triggerEl) {
       hideNow();
     }

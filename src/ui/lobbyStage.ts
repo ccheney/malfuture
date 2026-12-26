@@ -1,3 +1,4 @@
+import { listenerOptions } from './lifetime.js';
 /**
  * Lobby stage: the full-bleed key-art layer behind the Skirmish Setup dialog, and the holo-panel
  * entrance that plays when the dialog opens.
@@ -130,10 +131,14 @@ export class LobbyStage {
     // Start loading the first opening's scene while the boot splash is still up.
     this._sceneIndex = readLobbySceneIndex(storage);
     if (this.img) applySources(this.img, this._sceneIndex);
-    this.root?.addEventListener('animationend', (e) => {
-      if (e.target !== this.root) return;
-      if ((LOBBY_STAGE_LOWER_ANIMATIONS as readonly string[]).includes(e.animationName)) this._finishLower();
-    });
+    this.root?.addEventListener(
+      'animationend',
+      (e) => {
+        if (e.target !== this.root) return;
+        if ((LOBBY_STAGE_LOWER_ANIMATIONS as readonly string[]).includes(e.animationName)) this._finishLower();
+      },
+      listenerOptions(this)
+    );
   }
 
   /** True while the opaque stage hides the game canvas, so the frame loop can skip the 3D pass. */
@@ -201,8 +206,8 @@ export class LobbyStage {
       setTimeout(finish, timeoutMs);
       if (typeof img.decode === 'function') img.decode().then(finish, finish);
       else {
-        img.addEventListener('load', finish, { once: true });
-        img.addEventListener('error', finish, { once: true });
+        img.addEventListener('load', finish, listenerOptions(this, { once: true }));
+        img.addEventListener('error', finish, listenerOptions(this, { once: true }));
       }
     });
   }

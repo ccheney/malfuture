@@ -1,3 +1,4 @@
+import { listenerOptions } from './lifetime.js';
 /**
  * Campaign Command Desk (`src/ui/frontCampaign.ts`).
  *
@@ -1336,19 +1337,27 @@ export class FrontCampaignController {
     this.btnCampaign.type = this.btnStories.type = 'button';
     this.btnCampaign.setAttribute('aria-controls', 'campaign-command-detail');
     this.btnStories.setAttribute('aria-controls', 'campaign-stories');
-    this.btnCampaign.addEventListener('click', () => this.showStories(false));
-    this.btnStories.addEventListener('click', () => this.showStories(true));
+    this.btnCampaign.addEventListener('click', () => this.showStories(false), listenerOptions(this));
+    this.btnStories.addEventListener('click', () => this.showStories(true), listenerOptions(this));
     this.btnPrologue = makeEl(doc, 'button', 'bt fcmp-prologue');
     this.btnPrologue.type = 'button';
-    this.btnPrologue.addEventListener('click', () => this.watchReading([], this.btnPrologue, 'continue'));
+    this.btnPrologue.addEventListener(
+      'click',
+      () => this.watchReading([], this.btnPrologue, 'continue'),
+      listenerOptions(this)
+    );
     reserveButtonLabels(this.btnPrologue, 'Play prologue', 'Continue prologue', 'Replay prologue');
     barRight.append(this.btnPrologue, this.btnCampaign, this.btnStories);
-    bindRovingGroup(barRight, {
-      itemSelector: '.fcmp-mode',
-      orientation: 'horizontal',
-      activateOnMove: true,
-      isSelected: (el) => el.getAttribute('aria-pressed') === 'true',
-    });
+    bindRovingGroup(
+      barRight,
+      {
+        itemSelector: '.fcmp-mode',
+        orientation: 'horizontal',
+        activateOnMove: true,
+        isSelected: (el) => el.getAttribute('aria-pressed') === 'true',
+      },
+      listenerOptions(this)
+    );
     this.stories = createCampaignStories(doc, (scene, origin) => this.watchStory(scene, origin));
     bar.append(barLeft, barRight);
 
@@ -2629,185 +2638,277 @@ export class FrontCampaignController {
   }
 
   private _bindEvents(): void {
-    this.btnBack.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this.close({ restoreFocus: true });
-    });
+    this.btnBack.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this.close({ restoreFocus: true });
+      },
+      listenerOptions(this)
+    );
 
-    this.btnDismissNotice.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this._noticeDismissed = true;
-      this.render();
-      this.focusSelectedCommandCard();
-    });
+    this.btnDismissNotice.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this._noticeDismissed = true;
+        this.render();
+        this.focusSelectedCommandCard();
+      },
+      listenerOptions(this)
+    );
 
-    this.commandRail.addEventListener('click', (e: Event) => {
-      const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-campaign-command]');
-      const cid = btn?.dataset?.campaignCommand;
-      if (!cid || !isCampaignCommandId(cid)) return;
-      this._cb.onUiClick?.();
-      this.selectCommand(cid, { focusCard: true });
-    });
-
-    this.commandRail.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key === 'Enter' || e.key === ' ') {
+    this.commandRail.addEventListener(
+      'click',
+      (e: Event) => {
         const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-campaign-command]');
         const cid = btn?.dataset?.campaignCommand;
-        if (cid && isCampaignCommandId(cid)) {
-          e.preventDefault();
-          this._cb.onUiClick?.();
-          this.selectCommand(cid);
-          this.focusCommandAction();
-        }
-      }
-    });
-
-    bindRovingGroup(this.commandRail, {
-      itemSelector: '[data-campaign-command]',
-      orientation: 'both',
-      activateOnMove: true,
-      onActivate: (el) => {
-        const cid = el.dataset?.campaignCommand;
-        if (cid && isCampaignCommandId(cid)) {
-          this.selectCommand(cid, { focusCard: true });
-        }
-      },
-      isSelected: (el) => el.dataset?.campaignCommand === this._selectedCommandId,
-    });
-
-    this.diffGroup.addEventListener('click', (e: Event) => {
-      const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-campaign-difficulty]');
-      const diff = btn?.dataset?.campaignDifficulty as CampaignDifficultyId | undefined;
-      if (!diff || !CAMPAIGN_DIFFICULTY_ORDER.includes(diff)) return;
-      this._cb.onUiClick?.();
-      void this.setDifficulty(diff);
-    });
-
-    bindRovingGroup(this.diffGroup, {
-      itemSelector: '[data-campaign-difficulty]',
-      orientation: 'horizontal',
-      activateOnMove: true,
-      onActivate: (el) => {
-        const diff = el.dataset?.campaignDifficulty as CampaignDifficultyId | undefined;
-        if (diff && CAMPAIGN_DIFFICULTY_ORDER.includes(diff)) {
-          void this.setDifficulty(diff);
-        }
-      },
-      isSelected: (el) => el.dataset?.campaignDifficulty === this._viewModel.selectedCommand.difficulty,
-    });
-
-    this.btnPrimary.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      const launch = this._viewModel.selectedCommand.primaryAction.launch;
-      if (this._prologueWrite) {
-        void this._prologueWrite.then(() => {
-          if (this.isOpen && !this._stopStory && this._selectedCommandId === launch.commandId)
-            void this._cb.onLaunch?.(launch);
-        });
-      } else void this._cb.onLaunch?.(launch);
-    });
-
-    this.btnCleanRestart.addEventListener('click', () => {
-      const clean = this._viewModel.selectedCommand.primaryAction.cleanRestartLaunch;
-      if (!clean) return;
-      this._cb.onUiClick?.();
-      void this._cb.onLaunch?.(clean);
-    });
-
-    this.btnPentad.addEventListener('click', () => {
-      const launch = this._viewModel.selectedCommand.pentadLaunch;
-      if (!launch) return;
-      this._cb.onUiClick?.();
-      void this._cb.onLaunch?.(launch);
-    });
-
-    this.btnArchive.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this.openArchiveDrawer();
-    });
-
-    this.btnHomeVisit.addEventListener('click', () => {
-      const visit = this._viewModel.selectedCommand.availableHomeVisit;
-      if (!visit) return;
-      this._cb.onUiClick?.();
-      void this._cb.onLaunch?.(visit.launch);
-    });
-
-    this.btnDeclineHomeVisit.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      void this.declineAvailableHomeVisit();
-    });
-
-    this.btnViewManifest.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this.toggleManifestModal();
-    });
-
-    this.btnCloseManifest.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this.toggleManifestModal(false);
-    });
-
-    this.btnReplayToggle.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this.toggleReplayDrawer();
-    });
-
-    this.replayList.addEventListener('click', (e: Event) => {
-      const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-campaign-replay-target]');
-      const targetId = btn?.dataset?.campaignReplayTarget;
-      if (!targetId) return;
-      const entry = this._viewModel.selectedCommand.replayEntries.find((item) => item.id === targetId);
-      if (!entry) return;
-      this._cb.onUiClick?.();
-      void this._cb.onLaunch?.(entry.launch);
-    });
-
-    bindRovingGroup(this.replayList, {
-      itemSelector: '[data-campaign-replay-target]',
-      orientation: 'vertical',
-      activateOnMove: false,
-    });
-
-    this.btnReset.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this.requestResetConfirmation();
-    });
-
-    this.btnResetCancel.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this.cancelResetConfirmation();
-    });
-
-    this.btnResetConfirm.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      void this.confirmCommandReset();
-    });
-
-    bindRovingGroup(this.resetConfirmActions, {
-      itemSelector: 'button',
-      orientation: 'horizontal',
-      activateOnMove: false,
-    });
-
-    this.root.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key === 'Escape' || e.key === 'BrowserBack' || e.key === 'GoBack') {
-        e.preventDefault();
-        e.stopPropagation();
+        if (!cid || !isCampaignCommandId(cid)) return;
         this._cb.onUiClick?.();
-        this.handleBackAction();
-        return;
-      }
-      if (e.key === 'Backspace') {
-        const tag = String((e.target as HTMLElement | null)?.tagName || '').toUpperCase();
-        if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+        this.selectCommand(cid, { focusCard: true });
+      },
+      listenerOptions(this)
+    );
+
+    this.commandRail.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-campaign-command]');
+          const cid = btn?.dataset?.campaignCommand;
+          if (cid && isCampaignCommandId(cid)) {
+            e.preventDefault();
+            this._cb.onUiClick?.();
+            this.selectCommand(cid);
+            this.focusCommandAction();
+          }
+        }
+      },
+      listenerOptions(this)
+    );
+
+    bindRovingGroup(
+      this.commandRail,
+      {
+        itemSelector: '[data-campaign-command]',
+        orientation: 'both',
+        activateOnMove: true,
+        onActivate: (el) => {
+          const cid = el.dataset?.campaignCommand;
+          if (cid && isCampaignCommandId(cid)) {
+            this.selectCommand(cid, { focusCard: true });
+          }
+        },
+        isSelected: (el) => el.dataset?.campaignCommand === this._selectedCommandId,
+      },
+      listenerOptions(this)
+    );
+
+    this.diffGroup.addEventListener(
+      'click',
+      (e: Event) => {
+        const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-campaign-difficulty]');
+        const diff = btn?.dataset?.campaignDifficulty as CampaignDifficultyId | undefined;
+        if (!diff || !CAMPAIGN_DIFFICULTY_ORDER.includes(diff)) return;
+        this._cb.onUiClick?.();
+        void this.setDifficulty(diff);
+      },
+      listenerOptions(this)
+    );
+
+    bindRovingGroup(
+      this.diffGroup,
+      {
+        itemSelector: '[data-campaign-difficulty]',
+        orientation: 'horizontal',
+        activateOnMove: true,
+        onActivate: (el) => {
+          const diff = el.dataset?.campaignDifficulty as CampaignDifficultyId | undefined;
+          if (diff && CAMPAIGN_DIFFICULTY_ORDER.includes(diff)) {
+            void this.setDifficulty(diff);
+          }
+        },
+        isSelected: (el) => el.dataset?.campaignDifficulty === this._viewModel.selectedCommand.difficulty,
+      },
+      listenerOptions(this)
+    );
+
+    this.btnPrimary.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        const launch = this._viewModel.selectedCommand.primaryAction.launch;
+        if (this._prologueWrite) {
+          void this._prologueWrite.then(() => {
+            if (this.isOpen && !this._stopStory && this._selectedCommandId === launch.commandId)
+              void this._cb.onLaunch?.(launch);
+          });
+        } else void this._cb.onLaunch?.(launch);
+      },
+      listenerOptions(this)
+    );
+
+    this.btnCleanRestart.addEventListener(
+      'click',
+      () => {
+        const clean = this._viewModel.selectedCommand.primaryAction.cleanRestartLaunch;
+        if (!clean) return;
+        this._cb.onUiClick?.();
+        void this._cb.onLaunch?.(clean);
+      },
+      listenerOptions(this)
+    );
+
+    this.btnPentad.addEventListener(
+      'click',
+      () => {
+        const launch = this._viewModel.selectedCommand.pentadLaunch;
+        if (!launch) return;
+        this._cb.onUiClick?.();
+        void this._cb.onLaunch?.(launch);
+      },
+      listenerOptions(this)
+    );
+
+    this.btnArchive.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this.openArchiveDrawer();
+      },
+      listenerOptions(this)
+    );
+
+    this.btnHomeVisit.addEventListener(
+      'click',
+      () => {
+        const visit = this._viewModel.selectedCommand.availableHomeVisit;
+        if (!visit) return;
+        this._cb.onUiClick?.();
+        void this._cb.onLaunch?.(visit.launch);
+      },
+      listenerOptions(this)
+    );
+
+    this.btnDeclineHomeVisit.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        void this.declineAvailableHomeVisit();
+      },
+      listenerOptions(this)
+    );
+
+    this.btnViewManifest.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this.toggleManifestModal();
+      },
+      listenerOptions(this)
+    );
+
+    this.btnCloseManifest.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this.toggleManifestModal(false);
+      },
+      listenerOptions(this)
+    );
+
+    this.btnReplayToggle.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this.toggleReplayDrawer();
+      },
+      listenerOptions(this)
+    );
+
+    this.replayList.addEventListener(
+      'click',
+      (e: Event) => {
+        const btn = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-campaign-replay-target]');
+        const targetId = btn?.dataset?.campaignReplayTarget;
+        if (!targetId) return;
+        const entry = this._viewModel.selectedCommand.replayEntries.find((item) => item.id === targetId);
+        if (!entry) return;
+        this._cb.onUiClick?.();
+        void this._cb.onLaunch?.(entry.launch);
+      },
+      listenerOptions(this)
+    );
+
+    bindRovingGroup(
+      this.replayList,
+      {
+        itemSelector: '[data-campaign-replay-target]',
+        orientation: 'vertical',
+        activateOnMove: false,
+      },
+      listenerOptions(this)
+    );
+
+    this.btnReset.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this.requestResetConfirmation();
+      },
+      listenerOptions(this)
+    );
+
+    this.btnResetCancel.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this.cancelResetConfirmation();
+      },
+      listenerOptions(this)
+    );
+
+    this.btnResetConfirm.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        void this.confirmCommandReset();
+      },
+      listenerOptions(this)
+    );
+
+    bindRovingGroup(
+      this.resetConfirmActions,
+      {
+        itemSelector: 'button',
+        orientation: 'horizontal',
+        activateOnMove: false,
+      },
+      listenerOptions(this)
+    );
+
+    this.root.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        if (e.key === 'Escape' || e.key === 'BrowserBack' || e.key === 'GoBack') {
           e.preventDefault();
           e.stopPropagation();
           this._cb.onUiClick?.();
           this.handleBackAction();
+          return;
         }
-      }
-    });
+        if (e.key === 'Backspace') {
+          const tag = String((e.target as HTMLElement | null)?.tagName || '').toUpperCase();
+          if (tag !== 'INPUT' && tag !== 'TEXTAREA') {
+            e.preventDefault();
+            e.stopPropagation();
+            this._cb.onUiClick?.();
+            this.handleBackAction();
+          }
+        }
+      },
+      listenerOptions(this)
+    );
   }
 
   private _startGamepadLoop(): void {

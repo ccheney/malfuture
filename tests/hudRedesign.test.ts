@@ -471,7 +471,7 @@ test('command menu: six items that each open their surface, focus ring, Esc open
     assert.ok(dialogs.includes(`navTo('${action}')`), `${action} item navigates`);
     assert.ok(appSource.includes(`action === '${action}'`), `main.ts opens ${action}`);
   }
-  assert.match(dialogs, /this\.btnCmdResume\?\.addEventListener\('click', \(\) => \{\s*dialog\.close\('resume'\)/);
+  assert.match(dialogs, /this\.btnCmdResume\?\.addEventListener\(\s*'click',\s*\(\) => \{\s*dialog\.close\('resume'\)/);
   assert.match(read('styles', 'hud', 'modals.css'), /\.mi:focus-visible \{[^}]*inset 0 0 0 2px/);
   assert.match(read('styles', 'hud', 'commandDock.css'), /\.build-tab:focus-visible \{[^}]*inset 0 0 0 2px/);
   // Esc with nothing selected or pending opens the menu.
@@ -1191,7 +1191,11 @@ test('accessibility keybinds: defaults, persistence, reserved keys, and collisio
   const { store } = storage;
 
   assert.equal(isValidBindableKeyCode('Escape'), false);
-  assert.equal(isValidBindableKeyCode('KeyW'), false);
+  assert.equal(isValidBindableKeyCode('KeyW'), true);
+  const { map: classic, swappedWith: pan } = resolveKeybindCollision({ ...DEFAULT_KEYBINDS }, 'attackMove', 'KeyA');
+  assert.equal(pan, 'panLeft');
+  assert.equal(classic.panLeft, 'KeyG');
+  assert.equal(new Set(Object.values(classic)).size, Object.keys(classic).length);
   assert.equal(isValidBindableKeyCode('F1'), false);
   assert.equal(isValidBindableKeyCode('KeyJ'), true);
 
@@ -1803,7 +1807,7 @@ test('lobby stage: every open path covers the canvas before the splash or debrie
   // CHANGE SETUP raises on the submit, before the queued close event opens the lobby.
   assert.match(
     dialogs,
-    /endgameDialog\.addEventListener\('submit'[\s\S]*?submitter\?\.value === 'setup'\) this\.lobbyStage\.raise\(\)/
+    /endgameDialog\.addEventListener\(\s*'submit'[\s\S]*?submitter\?\.value === 'setup'\) this\.lobbyStage\.raise\(\)/
   );
   // A close lowers the stage only if nothing reopened the lobby since.
   assert.match(
@@ -2486,6 +2490,9 @@ test('placement label follows the pointer without rewriting unchanged attributes
   const hidden: boolean[] = [];
   const validity: string[] = [];
   const placementTagEl = {
+    get offsetHeight(): number {
+      throw Error('placement label must not measure height');
+    },
     style: { transform: '' },
     set hidden(value: boolean) {
       hidden.push(value);
@@ -2506,7 +2513,22 @@ test('placement label follows the pointer without rewriting unchanged attributes
   hud._updateCursorAndModeBanner({ placement });
   const first = placementTagEl.style.transform;
   hud._pointerX += 50;
-  hud._updateCursorAndModeBanner({ placement });
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle');
+  let reads = 0;
+  try {
+    Object.defineProperty(globalThis, 'getComputedStyle', {
+      configurable: true,
+      value: () => {
+        reads++;
+        return { zoom: '1' };
+      },
+    });
+    hud._updateCursorAndModeBanner({ placement });
+    assert.equal(reads, 0);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'getComputedStyle', original);
+    else Reflect.deleteProperty(globalThis, 'getComputedStyle');
+  }
   assert.notEqual(placementTagEl.style.transform, first);
   placement.valid = false;
   hud._updateCursorAndModeBanner({ placement });

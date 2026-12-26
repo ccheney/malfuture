@@ -105,64 +105,74 @@ function findItemContaining(
  * Attaches roving-tabindex arrow-key (`Home`/`End` included) navigation to a segmented group
  * or tablist container. Safe to call repeatedly; binds at most once per container element.
  */
-export function bindRovingGroup(container: HTMLElement | null, opts: BindRovingGroupOptions): void {
+export function bindRovingGroup(
+  container: HTMLElement | null,
+  opts: BindRovingGroupOptions,
+  listeners?: AddEventListenerOptions
+): void {
   if (!container || typeof container.addEventListener !== 'function') return;
   if (boundRovingContainers.has(container)) return;
+  if (listeners?.signal?.aborted) return;
   boundRovingContainers.add(container);
+  listeners?.signal?.addEventListener('abort', () => boundRovingContainers.delete(container), { once: true });
 
   const orientation = opts.orientation ?? 'horizontal';
   const activateOnMove = opts.activateOnMove ?? true;
   const isSelected = opts.isSelected ?? defaultIsSelected;
 
-  container.addEventListener('keydown', (e: KeyboardEvent) => {
-    const key = e.key;
-    const isPrev =
-      (orientation !== 'vertical' && key === 'ArrowLeft') || (orientation !== 'horizontal' && key === 'ArrowUp');
-    const isNext =
-      (orientation !== 'vertical' && key === 'ArrowRight') || (orientation !== 'horizontal' && key === 'ArrowDown');
-    const isHome = key === 'Home';
-    const isEnd = key === 'End';
-    if (!isPrev && !isNext && !isHome && !isEnd) return;
+  container.addEventListener(
+    'keydown',
+    (e: KeyboardEvent) => {
+      const key = e.key;
+      const isPrev =
+        (orientation !== 'vertical' && key === 'ArrowLeft') || (orientation !== 'horizontal' && key === 'ArrowUp');
+      const isNext =
+        (orientation !== 'vertical' && key === 'ArrowRight') || (orientation !== 'horizontal' && key === 'ArrowDown');
+      const isHome = key === 'Home';
+      const isEnd = key === 'End';
+      if (!isPrev && !isNext && !isHome && !isEnd) return;
 
-    const allItems = [...container.querySelectorAll<HTMLElement>(opts.itemSelector)];
-    const items = allItems.filter((el) => !isElementHidden(el, container) && !isElementDisabled(el));
-    if (items.length === 0) return;
+      const allItems = [...container.querySelectorAll<HTMLElement>(opts.itemSelector)];
+      const items = allItems.filter((el) => !isElementHidden(el, container) && !isElementDisabled(el));
+      if (items.length === 0) return;
 
-    const activeEl = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
-    const currentItem = findItemContaining(items, activeEl, container);
-    if (!currentItem) return;
+      const activeEl = typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+      const currentItem = findItemContaining(items, activeEl, container);
+      if (!currentItem) return;
 
-    const idx = items.indexOf(currentItem);
-    if (idx < 0) return;
+      const idx = items.indexOf(currentItem);
+      if (idx < 0) return;
 
-    let nextIdx = idx;
-    if (isNext) nextIdx = (idx + 1) % items.length;
-    else if (isPrev) nextIdx = (idx - 1 + items.length) % items.length;
-    else if (isHome) nextIdx = 0;
-    else if (isEnd) nextIdx = items.length - 1;
+      let nextIdx = idx;
+      if (isNext) nextIdx = (idx + 1) % items.length;
+      else if (isPrev) nextIdx = (idx - 1 + items.length) % items.length;
+      else if (isHome) nextIdx = 0;
+      else if (isEnd) nextIdx = items.length - 1;
 
-    const nextItem = items[nextIdx];
-    if (!nextItem) return;
+      const nextItem = items[nextIdx];
+      if (!nextItem) return;
 
-    e.preventDefault();
-    for (const el of allItems) {
-      el.tabIndex = el === nextItem ? 0 : -1;
-    }
-    nextItem.focus?.();
-
-    if (activateOnMove) {
-      if (opts.onActivate) {
-        opts.onActivate(nextItem);
-      } else {
-        nextItem.click?.();
+      e.preventDefault();
+      for (const el of allItems) {
+        el.tabIndex = el === nextItem ? 0 : -1;
       }
-      // Ensure roving tabindex stays aligned after any re-render caused by activation.
-      const selected = syncRovingTabindex(container, opts.itemSelector, isSelected);
-      // A re-render also takes the focused item off the page, so its replacement gets the focus back.
-      const focused = document.activeElement;
-      if (!focused || focused === document.body) selected?.focus?.();
-    }
-  });
+      nextItem.focus?.();
+
+      if (activateOnMove) {
+        if (opts.onActivate) {
+          opts.onActivate(nextItem);
+        } else {
+          nextItem.click?.();
+        }
+        // Ensure roving tabindex stays aligned after any re-render caused by activation.
+        const selected = syncRovingTabindex(container, opts.itemSelector, isSelected);
+        // A re-render also takes the focused item off the page, so its replacement gets the focus back.
+        const focused = document.activeElement;
+        if (!focused || focused === document.body) selected?.focus?.();
+      }
+    },
+    listeners
+  );
 }
 
 function isFocusableControl(el: HTMLElement, root: HTMLElement): boolean {

@@ -245,7 +245,7 @@
   <div id="app">
     <canvas id="game-canvas" content="drawable"></canvas>
     <canvas id="ui-overlay"></canvas>
-    <div id="virtual-cursor-overlay" class="virtual-cursor-overlay" hidden aria-hidden="true" style="position:fixed;left:0;top:0;width:24px;height:24px;margin:-12px 0 0 -12px;pointer-events:none;z-index:10000;border:1.5px solid #2cf6ff;border-radius:50%;box-shadow:0 0 8px rgba(44,246,255,0.55);display:none;will-change:transform;contain:layout style;"><span style="position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#a8ff4a;border-radius:50%;"></span></div>
+    <div id="virtual-cursor-overlay" class="virtual-cursor-overlay" hidden aria-hidden="true" style="position:fixed;left:0;top:0;width:24px;height:24px;margin:-12px 0 0 -12px;pointer-events:none;z-index:var(--z-cursor);border:1.5px solid #2cf6ff;border-radius:50%;box-shadow:0 0 8px rgba(44,246,255,0.55);display:none;will-change:transform;contain:layout style;"><span style="position:absolute;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;background:#a8ff4a;border-radius:50%;"></span></div>
     <aside id="holo-comms-panel" class="pl holo-comms-panel" role="status" aria-live="polite" aria-label="Tactical Holo-Comms" data-i18n-aria="html.hud.holoCommsAria"></aside>
     <div id="cataclysm-cinematic-overlay" class="cataclysm-cinematic-overlay" hidden aria-hidden="true">
       <div class="cataclysm-cinema-bar cataclysm-cinema-bar-top"></div>
@@ -446,6 +446,7 @@
     <!-- Top-Center Mode & Pause Banners (#136); alerts and LOW POWER live in #alert-stack -->
     <div id="top-left-hud" class="top-left-hud">
       <!-- Siege Protocol Topbar Wave Tracker Pill & Telegraph Banner (#188) -->
+      <template data-ui-template="wave-tracker">
       <section id="wave-tracker-pill" class="pl wave-tracker-pill" hidden aria-label="Siege Protocol Wave Tracker" data-i18n-aria="html.hud.wave.regionAria">
         <div class="wave-tracker-head">
           <span id="wave-tracker-num" class="nm wave-tracker-num" data-i18n="html.hud.wave.waveInitial">WAVE 0</span>
@@ -468,8 +469,10 @@
           <div id="wave-telegraph-comp" class="nm wave-telegraph-comp"></div>
         </div>
       </section>
+      </template>
 
       <!-- Nomadic Protocol Topbar Caravan Integrity & Local Reserve Pill (#203) -->
+      <template data-ui-template="nomadic-caravan">
       <section id="nomadic-caravan-pill" class="pl nomadic-caravan-pill" hidden aria-label="Nomadic Protocol Caravan Telemetry" data-i18n-aria="html.hud.nomadic.regionAria" data-status="settled" data-reserve-tone="ok">
         <div class="nomadic-caravan-head">
           <span id="nomadic-caravan-status" class="nm nomadic-caravan-status" data-i18n="html.hud.nomadic.statusInitial">YARD T1</span>
@@ -496,8 +499,10 @@
           </div>
         </div>
       </section>
+      </template>
 
       <!-- Monolith Siege Topbar Siege Clock & Citadel Integrity Pill (#198) -->
+      <template data-ui-template="monolith-siege">
       <section id="monolith-siege-pill" class="pl monolith-siege-pill" hidden aria-label="Monolith Siege Clock &amp; Citadel Integrity" data-i18n-aria="html.hud.monolith.regionAria" data-phase="intact" data-role="defender">
         <div class="monolith-siege-head">
           <span id="monolith-role-badge" class="ch monolith-role-badge" data-i18n="html.hud.monolith.defender">DEFENDER</span>
@@ -524,8 +529,10 @@
           </div>
         </div>
       </section>
+      </template>
 
       <!-- Tactical Gauntlet Objectives & Medal Pace Pill (#213) -->
+      <template data-ui-template="gauntlet-objectives">
       <section id="gauntlet-objectives-pill" class="pl gauntlet-objectives-pill" hidden aria-label="Tactical Gauntlet Objectives" data-i18n-aria="html.hud.gauntlet.regionAria" data-medal="gold">
         <div class="gauntlet-obj-head">
           <span id="gauntlet-op-badge" class="ch gauntlet-op-badge" data-i18n="html.hud.gauntlet.opDefault">BLACKOUT</span>
@@ -536,6 +543,7 @@
         <div id="gauntlet-objectives-list" class="gauntlet-objectives-list" role="list"></div>
         <div id="gauntlet-checkpoints-row" class="gauntlet-checkpoints-row" hidden aria-label="Operation Checkpoints" data-i18n-aria="html.hud.gauntlet.checkpointsAria"></div>
       </section>
+      </template>
 
       <!-- In-Match Pause Status Banner -->
       <div id="pause-banner" class="pl pause-banner" hidden role="status" aria-live="polite">
@@ -1015,6 +1023,7 @@
       </section>
     </section>
 
+    <template data-ui-template="setup">
     <div id="match-setup" class="front-setup" data-front-view="setup" hidden>
       <div class="fs-veil" aria-hidden="true"></div>
       <header class="fs-tb">
@@ -1366,6 +1375,8 @@
         </footer>
       </form>
     </div>
+    </template>
+    <template data-ui-template="maps">
     <section id="front-maps" class="fm-subview maps-view" data-front-view="maps" hidden aria-label="Map Browser" data-i18n-aria="html.lobby.maps.aria">
       <div class="maps-veil" aria-hidden="true"></div>
       <header class="maps-tb">
@@ -1486,6 +1497,8 @@
         </div>
       </div>
     </section>
+    </template>
+    <template data-ui-template="multiplayer">
     <section id="front-multiplayer" class="fm-subview mp-view" data-front-view="multiplayer" hidden aria-label="Multiplayer" data-i18n-aria="html.lobby.mp.viewAria">
       <div class="mp-veil" aria-hidden="true"></div>
       <header class="mp-topbar">
@@ -1562,6 +1575,7 @@
         </section>
       </div>
     </section>
+    </template>
     <div class="lobby-fx lobby-fx-over" aria-hidden="true">
       <span class="lobby-fx-ignite"></span>
       <span class="lobby-fx-edge lobby-fx-edge-top"></span>
@@ -1573,6 +1587,7 @@
   </dialog>
 
   <!-- Field Manual / Help Modal (#140) -->
+  <template data-ui-template="help">
   <dialog id="help-dialog" class="comic-dialog pl dialog-plate help-dialog" closedby="any" aria-labelledby="help-title">
     <div class="dialog-chrome">
       <header class="dh dialog-banner compact">
@@ -1684,8 +1699,10 @@
       </footer>
     </div>
   </dialog>
+  </template>
 
   <!-- Interactive Node-Graph Tech Tree Modal (#139) -->
+  <template data-ui-template="tech">
   <dialog id="tech-dialog" class="comic-dialog pl dialog-plate tech-dialog" closedby="any" aria-labelledby="tech-title">
     <div class="dialog-chrome">
       <header class="dh dialog-banner compact">
@@ -1735,8 +1752,10 @@
       </footer>
     </div>
   </dialog>
+  </template>
 
   <!-- Global Audio & Game Settings Modal (#138) -->
+  <template data-ui-template="settings">
   <dialog id="settings-dialog" class="comic-dialog pl dialog-plate settings-dialog" closedby="any" aria-labelledby="settings-title">
     <div class="dialog-chrome">
       <header class="dh dialog-banner compact">
@@ -1998,6 +2017,7 @@
             <div class="settings-keybinds-head">
               <div class="sh" data-i18n="html.settings.secKeybinds">KEYBINDINGS</div>
               <span id="settings-keybind-status" class="nm settings-keybinds-status" role="status" aria-live="polite" data-i18n="html.settings.keybindHint">CLICK A KEY TO REBIND</span>
+              <button type="button" id="btn-classic-keybinds" class="bt strip-btn" data-i18n="uiHud.keybind.classic">RTS CLASSIC</button>
               <button type="button" id="btn-reset-keybinds" class="bt strip-btn" data-i18n="html.settings.resetKeysBtn">RESET KEYS</button>
             </div>
             <div id="settings-keybinds-list" class="settings-keybinds-grid"></div>
@@ -2014,8 +2034,10 @@
       </div>
     </div>
   </dialog>
+  </template>
 
   <!-- Command Menu Modal (#143) -->
+  <template data-ui-template="command-menu">
   <dialog id="command-menu-dialog" class="comic-dialog pl dialog-plate command-menu-dialog" closedby="any" aria-labelledby="command-menu-title">
     <div class="dialog-chrome">
       <header class="dh dialog-banner compact">
@@ -2074,8 +2096,10 @@
       </footer>
     </div>
   </dialog>
+  </template>
 
   <!-- Endgame Debrief Modal (#142) -->
+  <template data-ui-template="endgame">
   <dialog id="endgame-dialog" class="comic-dialog pl dialog-plate endgame-dialog" data-outcome="victory" aria-labelledby="endgame-title">
     <div class="dialog-chrome">
       <header class="endgame-hero">
@@ -2156,8 +2180,10 @@
       </footer>
     </div>
   </dialog>
+  </template>
 
   <!-- Multi-Slot Saves & 20 Hz .malfreplay Archive Modal (#141) -->
+  <template data-ui-template="saves">
   <dialog id="saves-dialog" class="comic-dialog pl dialog-plate saves-dialog" closedby="any" aria-labelledby="saves-title">
     <div class="dialog-chrome">
       <header class="dh dialog-banner compact">
@@ -2246,6 +2272,7 @@
       </footer>
     </div>
   </dialog>
+  </template>
 
   <noscript>
     <main style="max-width:680px;margin:48px auto;padding:24px;font-family:system-ui,sans-serif;color:#eef3fa;background:#0d141f;border:2px solid #2cf6ff;">

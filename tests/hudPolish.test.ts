@@ -420,7 +420,7 @@ test('status chip clearance fits again when --hud-scale changes', () => {
   const body = src.slice(src.indexOf('_initStatusChipsClearance(): void {'), src.indexOf('_bindEvents(): void {'));
   assert.match(body, /new MutationObserver\(/);
   assert.match(body, /getPropertyValue\('--hud-scale'\)/);
-  assert.match(body, /requestAnimationFrame\(fit\)/);
+  assert.match(body, /requestAnimationFrame\([\s\S]*?fit\(\);/);
   assert.match(body, /attributeFilter: \['style'\]/);
 });
 
@@ -449,8 +449,8 @@ test('building inspector buttons, observer panels, and holo-comms match sharp an
     /top:\s*68px;\s*right:\s*312px;\s*bottom:\s*auto;/,
     'holo-comms aligns top-right beside minimap'
   );
-  assert.match(holoCss, /#app:has\(>\s*\.hudv2-diplomacy-drawer:not\(\[hidden\]\)\)\s*#holo-comms-panel/);
-  assert.match(holoCss, /#app:has\(>\s*\.doomsday-stack:not\(\[hidden\]\)\)\s*#holo-comms-panel/);
+  assert.match(holoCss, /#app\.diplomacy-visible\s*#holo-comms-panel/);
+  assert.match(holoCss, /#app\.doomsday-visible\s*#holo-comms-panel/);
 
   const topbarCss = read('styles', 'hud', 'topbar.css');
   assert.doesNotMatch(topbarCss, /var\(--ink-muted\)/, 'no undefined --ink-muted references remain');

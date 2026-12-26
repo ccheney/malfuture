@@ -1,3 +1,5 @@
+import { uiById } from './deferredDom.js';
+import { listenerOptions } from './lifetime.js';
 /**
  * Multiplayer Room Setup controller and formatting helpers (`src/ui/frontRoom.ts`).
  *
@@ -338,8 +340,7 @@ export class FrontRoomController {
 
   constructor(callbacks: FrontRoomCallbacks) {
     this._cb = callbacks;
-    const byId = (id: string): HTMLElement | null =>
-      typeof document !== 'undefined' ? document.getElementById(id) : null;
+    const byId = (id: string): HTMLElement | null => (typeof document !== 'undefined' ? uiById(id) : null);
 
     this.matchSetup = byId('match-setup');
     this.mpBar = byId('mp-bar');
@@ -423,65 +424,101 @@ export class FrontRoomController {
       this._cb.onUiClick?.();
       this._copyText(code, this.btnMpCopyCode, t('uiFront.room.copyCode', undefined, 'COPY CODE'));
     };
-    this.mpRoomCodeBadge?.addEventListener('click', copyRoomCode);
-    this.btnMpCopyCode?.addEventListener('click', copyRoomCode);
+    this.mpRoomCodeBadge?.addEventListener('click', copyRoomCode, listenerOptions(this));
+    this.btnMpCopyCode?.addEventListener('click', copyRoomCode, listenerOptions(this));
 
-    this.btnMpCopyLink?.addEventListener('click', () => {
-      const code = this._cb.getRoomCode();
-      if (!code) return;
-      const url = this._cb.getInviteUrl(code);
-      this._cb.onUiClick?.();
-      this._copyText(url, this.btnMpCopyLink, t('uiFront.room.copyInviteLink', undefined, 'COPY INVITE LINK'));
-    });
+    this.btnMpCopyLink?.addEventListener(
+      'click',
+      () => {
+        const code = this._cb.getRoomCode();
+        if (!code) return;
+        const url = this._cb.getInviteUrl(code);
+        this._cb.onUiClick?.();
+        this._copyText(url, this.btnMpCopyLink, t('uiFront.room.copyInviteLink', undefined, 'COPY INVITE LINK'));
+      },
+      listenerOptions(this)
+    );
 
-    this.btnMpPublicToggle?.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      if (this.btnMpPrivateToggle && this._cb.getPublicMode()) return;
-      this._cb.onTogglePublicLobby();
-    });
+    this.btnMpPublicToggle?.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        if (this.btnMpPrivateToggle && this._cb.getPublicMode()) return;
+        this._cb.onTogglePublicLobby();
+      },
+      listenerOptions(this)
+    );
 
-    this.btnMpPrivateToggle?.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      if (!this._cb.getPublicMode()) return;
-      this._cb.onTogglePublicLobby();
-    });
-    bindRovingGroup(this.mpPublicGroup, { itemSelector: 'button' });
+    this.btnMpPrivateToggle?.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        if (!this._cb.getPublicMode()) return;
+        this._cb.onTogglePublicLobby();
+      },
+      listenerOptions(this)
+    );
+    bindRovingGroup(this.mpPublicGroup, { itemSelector: 'button' }, listenerOptions(this));
 
-    this.rosterCommsTabs?.addEventListener('click', (e: MouseEvent) => {
-      const tab = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-roster-tab]');
-      const panel =
-        tab?.dataset?.rosterTab === 'comms' ? 'comms' : tab?.dataset?.rosterTab === 'roster' ? 'roster' : null;
-      if (!panel) return;
-      this.setCompactPanel(panel);
-      this._cb.onUiClick?.();
-    });
-    bindRovingGroup(this.rosterCommsTabs, {
-      itemSelector: '[data-roster-tab]',
-      onActivate: (el) => {
-        const panel = el.dataset?.rosterTab === 'comms' ? 'comms' : 'roster';
+    this.rosterCommsTabs?.addEventListener(
+      'click',
+      (e: MouseEvent) => {
+        const tab = (e.target as HTMLElement | null)?.closest?.<HTMLElement>('[data-roster-tab]');
+        const panel =
+          tab?.dataset?.rosterTab === 'comms' ? 'comms' : tab?.dataset?.rosterTab === 'roster' ? 'roster' : null;
+        if (!panel) return;
         this.setCompactPanel(panel);
         this._cb.onUiClick?.();
       },
-    });
+      listenerOptions(this)
+    );
+    bindRovingGroup(
+      this.rosterCommsTabs,
+      {
+        itemSelector: '[data-roster-tab]',
+        onActivate: (el) => {
+          const panel = el.dataset?.rosterTab === 'comms' ? 'comms' : 'roster';
+          this.setCompactPanel(panel);
+          this._cb.onUiClick?.();
+        },
+      },
+      listenerOptions(this)
+    );
 
-    this.btnMpAgents?.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this._cb.onToggleAgents?.();
-    });
-    this.btnMpSpectatorHost?.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this._cb.onToggleSpectatorHost();
-    });
+    this.btnMpAgents?.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this._cb.onToggleAgents?.();
+      },
+      listenerOptions(this)
+    );
+    this.btnMpSpectatorHost?.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this._cb.onToggleSpectatorHost();
+      },
+      listenerOptions(this)
+    );
 
-    this.btnMpSdpToggleLive?.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this._cb.onToggleSdpDrawer();
-    });
+    this.btnMpSdpToggleLive?.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this._cb.onToggleSdpDrawer();
+      },
+      listenerOptions(this)
+    );
 
-    this.btnMpLeave?.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this._cb.onLeaveRoom();
-    });
+    this.btnMpLeave?.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this._cb.onLeaveRoom();
+      },
+      listenerOptions(this)
+    );
 
     const submitChat = (): void => {
       const text = (this.mpChatInput?.value || '').trim();
@@ -490,32 +527,48 @@ export class FrontRoomController {
       this._cb.onSendChat(text);
     };
 
-    this.btnMpChatSend?.addEventListener('click', submitChat);
-    this.mpChatInput?.addEventListener('keydown', (e: KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        e.preventDefault();
-        submitChat();
-      }
-    });
+    this.btnMpChatSend?.addEventListener('click', submitChat, listenerOptions(this));
+    this.mpChatInput?.addEventListener(
+      'keydown',
+      (e: KeyboardEvent) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          submitChat();
+        }
+      },
+      listenerOptions(this)
+    );
 
-    this.btnMpChatTranslate?.addEventListener('click', () => {
-      this.showTranslated = !this.showTranslated;
-      this._syncTranslateSwitch();
-      this.refreshChatLines();
-      this._cb.onToggleChatTranslation(this.showTranslated);
-      this._cb.onUiClick?.();
-    });
+    this.btnMpChatTranslate?.addEventListener(
+      'click',
+      () => {
+        this.showTranslated = !this.showTranslated;
+        this._syncTranslateSwitch();
+        this.refreshChatLines();
+        this._cb.onToggleChatTranslation(this.showTranslated);
+        this._cb.onUiClick?.();
+      },
+      listenerOptions(this)
+    );
 
-    this.btnMpReady?.addEventListener('click', () => {
-      this._cb.onUiClick?.();
-      this._cb.onToggleReady();
-    });
+    this.btnMpReady?.addEventListener(
+      'click',
+      () => {
+        this._cb.onUiClick?.();
+        this._cb.onToggleReady();
+      },
+      listenerOptions(this)
+    );
 
-    this.btnMpLaunch?.addEventListener('click', () => {
-      if (this.btnMpLaunch?.disabled) return;
-      this._cb.onUiClick?.();
-      this._cb.onLaunchMatch();
-    });
+    this.btnMpLaunch?.addEventListener(
+      'click',
+      () => {
+        if (this.btnMpLaunch?.disabled) return;
+        this._cb.onUiClick?.();
+        this._cb.onLaunchMatch();
+      },
+      listenerOptions(this)
+    );
   }
 
   private _syncTranslateSwitch(): void {
