@@ -21,6 +21,7 @@ import { packSnapshotBytes, unpackSnapshotBytes } from './snapshotPacking.js';
 import {
   CHANNEL_MAX_BUFFERED_BYTES,
   SNAPSHOT_CODEC_VERSION,
+  SNAPSHOT_WINDOW,
   SnapshotAssembler,
   snapshotFrames,
 } from './snapshotFrames.js';
@@ -31,6 +32,7 @@ export const ROOM_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 export const SIGNAL_NAMESPACE = 'malfuture-p2p-v1:';
 export const BC_PREFIX = 'malfuture-p2p-signal:';
 export const DATA_CHANNEL_LABEL = 'malfuture';
+export const SNAPSHOT_CHANNEL_LABEL = 'malfuture-snap';
 
 export const DEFAULT_SIGNAL_URL = '/api/signal';
 /** Third-party WebTorrent trackers are disabled by default; first-party `/api/signal` handles signaling. */
@@ -158,6 +160,7 @@ export interface P2PRoomStatus {
 }
 
 export interface DataChannelLike {
+  label?: string;
   binaryType?: BinaryType;
   readyState: string;
   bufferedAmount?: number;
@@ -178,7 +181,7 @@ export interface PeerConnectionLike {
   signalingState?: string;
   localDescription?: { type?: RTCSdpType | string; sdp?: string } | null;
   remoteDescription?: { type?: RTCSdpType | string; sdp?: string } | null;
-  createDataChannel: (label: string, options?: { ordered?: boolean }) => DataChannelLike;
+  createDataChannel: (label: string, options?: { ordered?: boolean; maxRetransmits?: number }) => DataChannelLike;
   createOffer: () => Promise<RTCSessionDescriptionInit>;
   createAnswer: () => Promise<RTCSessionDescriptionInit>;
   setLocalDescription: (desc: RTCSessionDescriptionInit) => Promise<void>;
@@ -237,7 +240,8 @@ export interface P2PRoomOptions {
 
 interface PeerRecord {
   snapshotAssembler?: SnapshotAssembler;
-  /** Encoded bytes of the last snapshot sent or received on this channel. The next one refers to them. */
+  snapshotDc?: DataChannelLike;
+  dictionaries?: Map<number, Uint8Array>;
   lastSnapshot?: Uint8Array;
   peerId: string;
   pc: PeerConnectionLike;
@@ -266,6 +270,13 @@ interface PeerRecord {
   /** Guest: the silent connection this one replaced, closed once the host has moved over too. */
   retired: PeerRecord | null;
   trackerOfferDir?: 'H' | 'G';
+}
+
+function rememberSnapshot(peer: PeerRecord, seq: number, bytes: Uint8Array) {
+  peer.lastSnapshot = bytes;
+  const history = (peer.dictionaries ??= new Map());
+  history.set(seq, bytes);
+  if (history.size > SNAPSHOT_WINDOW) history.delete(history.keys().next().value!);
 }
 
 interface PendingOfferRecord {
@@ -1075,6 +1086,8 @@ export class P2PRoom {
     return this._sendFrame(peer, serializedFrame, opts);
   }
 
+  readonly unorderedSnapshots = true;
+
   /** Encode each baseline group once and reuse its binary frames for recipients that got the same last snapshot. */
   sendSnapshotGroup(ids: string[], snap: NetSnapshot, opts?: SendFrameOptions): { delivered: string[]; bytes: number } {
     const delivered: string[] = [];
@@ -1082,19 +1095,27 @@ export class P2PRoom {
     const encoded = encodeBinarySnapshot(snap);
     if (!encoded) return { delivered, bytes: 0 };
     // A full snapshot stands alone, so that it can repair a guest whose stream broke.
-    const standalone = !(snap as { delta?: boolean }).delta;
+    const delta = snap as { delta?: boolean; baseNetSeq?: number };
+    const baseSeq = delta.delta ? (delta.baseNetSeq ?? 0) : 0;
     const packed = new Map<Uint8Array | undefined, { frames: Uint8Array<ArrayBuffer>[]; bytes: number }>();
     let largest = 0;
     for (const id of ids) {
       const peer = this._peers.get(id);
-      const dc = peer?.dc;
+      // A final packet must arrive even when the host has stopped ticking.
+      const dc = !snap.gameOver && peer?.snapshotDc?.readyState === 'open' ? peer.snapshotDc : peer?.dc;
       if (!peer?.open || !dc || dc.readyState !== 'open') continue;
       const buffered = dc.bufferedAmount || 0;
       if (buffered > 0 && buffered >= (opts?.maxBufferedBytes ?? CHANNEL_MAX_BUFFERED_BYTES)) continue;
-      const previous = standalone ? undefined : peer.lastSnapshot;
+      const previous = baseSeq ? peer.dictionaries?.get(baseSeq) : undefined;
       let message = packed.get(previous);
       if (!message) {
-        const frames = snapshotFrames(packSnapshotBytes(encoded, previous)) ?? [];
+        const frames =
+          snapshotFrames(
+            packSnapshotBytes(encoded, previous),
+            SNAPSHOT_CODEC_VERSION,
+            snap.netSeq,
+            previous ? baseSeq : 0
+          ) ?? [];
         message = { frames, bytes: frames.reduce((n, part) => n + part.byteLength, 0) };
         packed.set(previous, message);
       }
@@ -1103,7 +1124,7 @@ export class P2PRoom {
       try {
         for (const frame of message.frames) dc.send(frame.buffer);
         // Not after a failed send: the guest then still holds the one before.
-        peer.lastSnapshot = encoded;
+        rememberSnapshot(peer, snap.netSeq ?? 0, encoded);
         delivered.push(id);
       } catch (err) {
         this._emitSendError(err, Boolean(opts?.silentOnBackpressure));
@@ -2219,6 +2240,25 @@ export class P2PRoom {
     dc.binaryType = 'arraybuffer';
     peer.snapshotAssembler = undefined;
     peer.lastSnapshot = undefined;
+    peer.dictionaries = undefined;
+    // Once the ordered channel exists, only accept the host's secondary
+    // snapshot stream. A second channel cannot displace the control path.
+    peer.pc.ondatachannel = ({ channel }) => {
+      if (
+        !channel ||
+        epoch !== this._sessionEpoch ||
+        this.role !== 'guest' ||
+        channel.label !== SNAPSHOT_CHANNEL_LABEL ||
+        peer.snapshotDc?.readyState === 'open'
+      )
+        return;
+      peer.snapshotDc = channel;
+      channel.binaryType = 'arraybuffer';
+      channel.onmessage = ({ data }) => {
+        if (data instanceof ArrayBuffer && peer.snapshotDc === channel && this._peers.get(peer.peerId) === peer)
+          this._handleChannelMessage(peer, data);
+      };
+    };
 
     const handleOpen = () => {
       if (epoch !== this._sessionEpoch) return;
@@ -2626,11 +2666,14 @@ export class P2PRoom {
   _handleChannelMessage(peer: PeerRecord, raw: unknown, fromChunks = false): void {
     if (raw instanceof ArrayBuffer) {
       if (this.role !== 'guest' || peer.peerId !== this.hostPeerId || peer.role !== 'host') return;
-      const packed = peer.snapshotAssembler?.push(raw);
-      if (!packed) return;
-      const bytes = unpackSnapshotBytes(packed, peer.lastSnapshot);
-      const snap = bytes && decodeBinarySnapshot(bytes);
-      peer.lastSnapshot = snap ? bytes : undefined;
+      const assembler = peer.snapshotAssembler;
+      const packed = assembler?.push(raw);
+      if (!packed || !assembler) return;
+      const dictionary = assembler.dictionarySeq ? peer.dictionaries?.get(assembler.dictionarySeq) : undefined;
+      const bytes = unpackSnapshotBytes(packed, dictionary);
+      const decoded = bytes && decodeBinarySnapshot(bytes);
+      const snap = decoded && (decoded.netSeq ?? 0) === assembler.seq ? decoded : null;
+      if (snap && bytes) rememberSnapshot(peer, assembler.seq, bytes);
       if (snap) this._reconnectAttempted = false;
       // null: damaged. The game asks for a full snapshot.
       this.onMessage(peer.peerId, { t: 'snap', snap });
@@ -2710,6 +2753,15 @@ export class P2PRoom {
         return;
       }
       if (this.role === 'guest') peer.snapshotAssembler = new SnapshotAssembler();
+      else if (!peer.snapshotDc && peer.dc?.label === DATA_CHANNEL_LABEL) {
+        // DCEP opens this stream over the existing SCTP association on every
+        // signaling path, including manual offers and resumed links.
+        try {
+          peer.snapshotDc = peer.pc.createDataChannel(SNAPSHOT_CHANNEL_LABEL, { ordered: false, maxRetransmits: 0 });
+        } catch {
+          // Keep the reliable path if this runtime cannot open a second stream.
+        }
+      }
       if (frame.callsign) {
         peer.callsign = sanitizeCallsign(frame.callsign);
       }
@@ -3311,6 +3363,7 @@ export class P2PRoom {
   }
 
   _detachPeerHandles(peer: PeerRecord): void {
+    if (peer.snapshotDc) peer.snapshotDc.onmessage = null;
     if (peer.dc) {
       peer.dc.onopen = null;
       peer.dc.onmessage = null;

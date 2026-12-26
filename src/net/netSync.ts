@@ -10,6 +10,7 @@
  *   - Disconnect resilience (Guest mid-match disconnect -> Normal AI takeover; Host disconnect -> clean notice)
  */
 
+import { SNAPSHOT_WINDOW } from './snapshotFrames.js';
 import { CommandBudget, GuestSeat, issueSeatToken, type SeatStorage } from './seat.js';
 import { LEGENDS, type LegendRoster, type LegendSeats } from '../game/legendRoster.js';
 import { decodeBase64, encodeBase64 } from '../game/storageManager.js';
@@ -102,7 +103,7 @@ export type { NetCommand, NetCommandName, NetSnapshot, SimulationLike };
 
 export const SNAPSHOT_INTERVAL_MS = 80; // ~12.5 Hz
 /** Full snapshots a guest keeps. Deltas build on the last one sent, so older ones are only slack. */
-export const SNAPSHOT_HISTORY_SIZE = 4;
+export const SNAPSHOT_HISTORY_SIZE = SNAPSHOT_WINDOW;
 /** Minimum spacing between unrequested repeat keyframes sent to the same unacked/lagging guest. */
 export const KEYFRAME_THROTTLE_MS = 400;
 /** Minimum spacing between keyframes a guest can request, so a hostile one cannot make the host pack them nonstop. */
@@ -627,6 +628,7 @@ export interface NetIntroStartPayload {
 }
 
 export interface NetRoomLike {
+  unorderedSnapshots?: boolean;
   seatProof?(slot: number): string | undefined;
   localPeerId?: string;
   roomCode?: string;
@@ -3034,7 +3036,7 @@ export class NetSession {
       return false;
     }
 
-    // Each guest's delta builds on the last snapshot sent to it. Guests on the same baseline share one
+    // Unordered snapshots build only on acknowledged baselines. Guests on the same baseline share one
     // encoding. A guest gets a keyframe until it acknowledges one, and after it refuses a delta. The final
     // snapshot is always a keyframe, because the host stops broadcasting after it and a refused delta
     // would never be repaired.
@@ -3045,15 +3047,17 @@ export class NetSession {
       const pid = eligiblePeers[i].peerId;
       if (!pid) continue;
       const link = this._snapshotLinks.get(pid);
-      const eventsAfter = link?.sentEventSeq ?? 0;
+      const unordered = this.room.unorderedSnapshots === true;
+      const eventsAfter = (unordered ? link?.ackedEventSeq : link?.sentEventSeq) ?? 0;
+      const candidate = (unordered ? link?.ackedSeq : link?.sentSeq) ?? 0;
       let baseSeq = 0;
       if (
         link &&
         !isFinal &&
         link.ackedSeq > 0 &&
-        this._hostSnapshotHistory.get(link.sentSeq)?.mapgenVersion === expectedMapgen
+        this._hostSnapshotHistory.get(candidate)?.mapgenVersion === expectedMapgen
       ) {
-        baseSeq = link.sentSeq;
+        baseSeq = candidate;
       } else if (link && !force) {
         const wait = now - link.keyframeAt;
         // Repeat keyframes wait while the previous bytes sit undrained in the guest's send buffer.
@@ -3160,7 +3164,8 @@ export class NetSession {
     const inUse = new Set([netSeq]);
     for (const link of this._snapshotLinks.values()) inUse.add(link.sentSeq);
     for (const seq of this._hostSnapshotHistory.keys()) {
-      if (!inUse.has(seq)) this._hostSnapshotHistory.delete(seq);
+      if (this.room.unorderedSnapshots ? seq <= netSeq - SNAPSHOT_WINDOW : !inUse.has(seq))
+        this._hostSnapshotHistory.delete(seq);
     }
 
     if (isFinal) {
@@ -3539,6 +3544,7 @@ export class NetSession {
       }
       // Deltas stop until it acknowledges a keyframe, which re-sends every event it missed.
       link.ackedSeq = 0;
+      if (this.room.unorderedSnapshots) link.lostSeq = link.sentSeq;
       link.needsKeyframe = true;
       link.sentEventSeq = Math.min(link.sentEventSeq, eventSeq);
       return;
@@ -3549,7 +3555,8 @@ export class NetSession {
       link.ackedEventSeq = Math.max(link.ackedEventSeq, Math.min(seqOf(msg.eventSeq), this._lastEventSeq));
       // An ack from before a move is sent again after it, and says nothing about the snapshots lost since.
       if (netSeq <= link.lostSeq) return;
-      // Both directions are ordered: an ack that follows a keyframe request answers a later keyframe.
+      // A delayed ack for a delta must not cancel a pending keyframe.
+      if (this.room.unorderedSnapshots && link.needsKeyframe) return;
       link.ackedSeq = Math.max(link.ackedSeq, netSeq);
       link.needsKeyframe = false;
     }

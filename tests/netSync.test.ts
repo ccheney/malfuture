@@ -2522,6 +2522,7 @@ test('Issue #172: jitter-buffer interpolation smoothly advances guest sim.time, 
   const unitXs = [gUnit.x];
   for (let f = 0; f < 8; f++) {
     guestSim.stepNetClient(0.016, guestNet.getSnapshotBuffer());
+    assert.equal(gUnit.x, gUnit._netX, 'jitter interpolation must not be chased a second time');
     times.push(guestSim.time);
     unitXs.push(gUnit.x);
   }

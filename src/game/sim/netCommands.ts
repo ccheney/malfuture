@@ -2522,7 +2522,8 @@ export const netCommandsMethods = {
       }
     }
 
-    const alpha = Math.min(1.0, stepDt * (hasJitterPair ? 24.0 : 14.0));
+    // Playout already interpolated the two samples. Decay only isolated corrections.
+    const alpha = hasJitterPair ? 1 : Math.min(1.0, stepDt * 14.0);
     const recoilDecay = Math.exp(-stepDt * RECOIL_DECAY);
 
     for (let i = 0; i < this.units.length; i++) {
