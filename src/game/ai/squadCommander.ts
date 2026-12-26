@@ -14,6 +14,7 @@
  *    Sleeper spring triggers, Compound Lockdowns, Commander Powers, and Leviathan aura escorts.
  */
 
+import { RoleSet, RoleMap, type UnitRoles } from './unitRoles.js';
 import { isSupportVehicle } from '../sim/supportOrders.js';
 import { WORLD_SIZE, TILE_SIZE, clamp } from '../../engine/math.js';
 import { UNITS, POWERS } from '../config.js';
@@ -614,28 +615,29 @@ export class AISquadCommander {
   doomsdayRaidCooldown: number;
   morphCooldown: number;
   stagingTicks: number;
+  readonly unitRoleById: UnitRoles = new Map();
   lastWaveIds: Set<number>;
-  scoutingUnitIds: Set<number>;
+  scoutingUnitIds: RoleSet;
   scoutTargets: Map<number, ScoutTarget>;
-  activeDefendingIds: Set<number>;
-  sallyUnitIds: Set<number>;
-  retreatingUnitIds: Set<number>;
-  relayCaptureAssignments: Map<number, number>;
-  sacredCaptureAssignments: Map<number, number | string>;
+  activeDefendingIds: RoleSet;
+  sallyUnitIds: RoleSet;
+  retreatingUnitIds: RoleSet;
+  relayCaptureAssignments: RoleMap<number>;
+  sacredCaptureAssignments: RoleMap<number | string>;
   private readonly _sacredRetryAt = new Map<number | string, number>();
-  waystationCaptureAssignments: Map<number, number | string>;
-  landmarkCaptureAssignments: Map<number, number | string>;
-  garrisonAssignments: Map<number, number | string>;
-  chokeAssignments: Map<number, ChokeAssignment>;
-  relicAssignments: Map<number, RelicAssignment>;
+  waystationCaptureAssignments: RoleMap<number | string>;
+  landmarkCaptureAssignments: RoleMap<number | string>;
+  garrisonAssignments: RoleMap<number | string>;
+  chokeAssignments: RoleMap<ChokeAssignment>;
+  relicAssignments: RoleMap<RelicAssignment>;
   private readonly _coreRuns = new CoreRunHistory();
-  vaultRaidAssignments: Map<number, VaultRaidAssignment>;
-  flankAssignments: Map<number, FlankAssignment>;
+  vaultRaidAssignments: RoleMap<VaultRaidAssignment>;
+  flankAssignments: RoleMap<FlankAssignment>;
   ambushUnitIds: Set<number>;
   coverUnitIds: Set<number>;
-  leviathanEscortIds: Map<number, number>;
-  mcvEscortIds: Set<number>;
-  mcvInterceptIds: Set<number>;
+  leviathanEscortIds: RoleMap<number>;
+  mcvEscortIds: RoleSet;
+  mcvInterceptIds: RoleSet;
   kitingCooldowns: Map<number, number>;
   scrapRouteCooldowns: Map<number, number>;
   relayAvoidUntil: Map<number, number>;
@@ -681,25 +683,25 @@ export class AISquadCommander {
     this.stagingTicks = 0;
     this.lastWaveIds = new Set();
 
-    this.scoutingUnitIds = new Set();
+    this.scoutingUnitIds = new RoleSet(this.unitRoleById, 'allowScouting');
     this.scoutTargets = new Map();
-    this.activeDefendingIds = new Set();
-    this.sallyUnitIds = new Set();
-    this.retreatingUnitIds = new Set();
-    this.relayCaptureAssignments = new Map();
-    this.sacredCaptureAssignments = new Map();
-    this.waystationCaptureAssignments = new Map();
-    this.landmarkCaptureAssignments = new Map();
-    this.garrisonAssignments = new Map();
-    this.chokeAssignments = new Map();
-    this.relicAssignments = new Map();
-    this.vaultRaidAssignments = new Map();
-    this.flankAssignments = new Map();
+    this.activeDefendingIds = new RoleSet(this.unitRoleById, 'allowDefending');
+    this.sallyUnitIds = new RoleSet(this.unitRoleById, 'allowSally');
+    this.retreatingUnitIds = new RoleSet(this.unitRoleById, 'retreat');
+    this.relayCaptureAssignments = new RoleMap(this.unitRoleById, 'allowRelay');
+    this.sacredCaptureAssignments = new RoleMap(this.unitRoleById, 'allowSacred');
+    this.waystationCaptureAssignments = new RoleMap(this.unitRoleById, 'allowWaystation');
+    this.landmarkCaptureAssignments = new RoleMap(this.unitRoleById, 'allowLandmark');
+    this.garrisonAssignments = new RoleMap(this.unitRoleById, 'allowGarrison');
+    this.chokeAssignments = new RoleMap(this.unitRoleById, 'allowChoke');
+    this.relicAssignments = new RoleMap(this.unitRoleById, 'allowRelic');
+    this.vaultRaidAssignments = new RoleMap(this.unitRoleById, 'allowVault');
+    this.flankAssignments = new RoleMap(this.unitRoleById, 'allowFlank');
     this.ambushUnitIds = new Set();
     this.coverUnitIds = new Set();
-    this.leviathanEscortIds = new Map();
-    this.mcvEscortIds = new Set();
-    this.mcvInterceptIds = new Set();
+    this.leviathanEscortIds = new RoleMap(this.unitRoleById, 'allowEscort');
+    this.mcvEscortIds = new RoleSet(this.unitRoleById, 'allowMcvEscort');
+    this.mcvInterceptIds = new RoleSet(this.unitRoleById, 'allowMcvIntercept');
     this.kitingCooldowns = new Map();
     this.scrapRouteCooldowns = new Map();
     this.relayAvoidUntil = new Map();
@@ -824,7 +826,7 @@ export class AISquadCommander {
   }
 
   _reconcileCaptureSquad<TId>(
-    assignments: Map<number, TId>,
+    assignments: RoleMap<TId>,
     target: { id: TId; x: number; z: number },
     unitPool: AIUnitState[],
     desiredCount: number,
@@ -1004,22 +1006,9 @@ export class AISquadCommander {
   }
 
   _isUnitReserved(unitId: number, options: ReserveCheckOptions = {}): boolean {
-    if (this.retreatingUnitIds.has(unitId)) return true;
-    if (!options.allowDefending && this.activeDefendingIds.has(unitId)) return true;
-    if (!options.allowSally && this.sallyUnitIds.has(unitId)) return true;
-    if (!options.allowScouting && this.scoutingUnitIds.has(unitId)) return true;
-    if (!options.allowRelay && this.relayCaptureAssignments.has(unitId)) return true;
-    if (!options.allowSacred && this.sacredCaptureAssignments.has(unitId)) return true;
-    if (!options.allowWaystation && this.waystationCaptureAssignments.has(unitId)) return true;
-    if (!options.allowLandmark && this.landmarkCaptureAssignments.has(unitId)) return true;
-    if (!options.allowGarrison && this.garrisonAssignments.has(unitId)) return true;
-    if (!options.allowChoke && this.chokeAssignments.has(unitId)) return true;
-    if (!options.allowRelic && this.relicAssignments.has(unitId)) return true;
-    if (!options.allowVault && this.vaultRaidAssignments.has(unitId)) return true;
-    if (!options.allowFlank && this.flankAssignments.has(unitId)) return true;
-    if (!options.allowEscort && this.leviathanEscortIds.has(unitId)) return true;
-    if (!options.allowMcvEscort && this.mcvEscortIds.has(unitId)) return true;
-    if (!options.allowMcvIntercept && this.mcvInterceptIds.has(unitId)) return true;
+    const roles = this.unitRoleById.get(unitId);
+    if (!roles) return false;
+    for (const role of roles.keys()) if (role === 'retreat' || !options[role]) return true;
     return false;
   }
 

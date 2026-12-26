@@ -149,28 +149,13 @@ const tactics = [
   'doomsdayRaidCooldown',
   'morphCooldown',
   'stagingTicks',
+  'unitRoleById',
   'lastWaveIds',
-  'scoutingUnitIds',
   'scoutTargets',
-  'activeDefendingIds',
-  'sallyUnitIds',
-  'retreatingUnitIds',
-  'relayCaptureAssignments',
-  'sacredCaptureAssignments',
   '_sacredRetryAt',
-  'waystationCaptureAssignments',
-  'landmarkCaptureAssignments',
-  'garrisonAssignments',
-  'chokeAssignments',
-  'relicAssignments',
   '_coreRuns',
-  'vaultRaidAssignments',
-  'flankAssignments',
   'ambushUnitIds',
   'coverUnitIds',
-  'leviathanEscortIds',
-  'mcvEscortIds',
-  'mcvInterceptIds',
   'kitingCooldowns',
   'scrapRouteCooldowns',
   'relayAvoidUntil',
@@ -215,7 +200,13 @@ function decode(value: unknown, existing?: unknown): unknown {
   const data = value as Fields;
   if (data.$missing === true) return undefined;
   if (typeof data.$number === 'string') return Number(data.$number);
-  if (Array.isArray(data.$map)) return new Map(data.$map.map(([key, v]) => [key, decode(v)]));
+  if (Array.isArray(data.$map)) {
+    // Mission views hold the unit-role registry by reference.
+    const map = existing instanceof Map ? existing : new Map();
+    map.clear();
+    for (const [key, v] of data.$map) map.set(key, decode(v));
+    return map;
+  }
   if (Array.isArray(data.$set)) return new Set(data.$set.map((v) => decode(v)));
   if (Array.isArray(data.$pairs) && (existing instanceof Int16Array || existing instanceof Uint16Array)) {
     existing.fill(existing instanceof Int16Array ? -1 : 0);
@@ -299,6 +290,9 @@ export function restoreCommanders(sim: Simulation, states: SavedCommander[] = []
     restoreFields(ai.brain, state.strategy, strategy);
     restoreFields(ai.economy, state.economy, economy);
     restoreFields(ai.squads, state.tactics, tactics);
+    for (const [id, roles] of ai.squads.unitRoleById) {
+      if (!(roles instanceof Map) || sim.unitById.get(id)?.team !== ai.team) ai.squads.unitRoleById.delete(id);
+    }
 
     for (const id of state.units) {
       const unit = sim.unitById.get(id);

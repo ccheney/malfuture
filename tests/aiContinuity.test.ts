@@ -189,3 +189,22 @@ test('older save formats are refused instead of silently restarting AI clocks', 
   const save = sim.serializeState();
   assert.throws(() => sim.restoreState({ ...save, v: 0 }), /version/i);
 });
+
+test('overlapping tactical reservations share one registry across releases and reloads', () => {
+  const sim = new Simulation(duel);
+  const squads = aiOf(sim, 0).squads;
+  const id = sim.units.find((u) => u.team === 1)!.id;
+  squads.retreatingUnitIds.add(id);
+  squads.scoutingUnitIds.add(id);
+  squads.relayCaptureAssignments.set(id, 81);
+  assert.equal(squads.unitRoleById.size, 1);
+  assert.equal(squads._isUnitReserved(id, { allowScouting: true, allowRelay: true }), true);
+  const restored = aiOf(reload(sim, duel), 0).squads;
+  restored.retreatingUnitIds.delete(id);
+  assert.equal(restored._isUnitReserved(id, { allowScouting: true, allowRelay: true }), false);
+  assert.equal(restored._isUnitReserved(id, { allowScouting: true }), true);
+  assert.equal(restored.relayCaptureAssignments.get(id), 81);
+  restored._releaseUnitFromNonCriticalRoles(id);
+  assert.equal(restored.unitRoleById.has(id), false);
+  assert.equal(squads._isUnitReserved(id), true);
+});
