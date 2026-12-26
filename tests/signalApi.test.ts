@@ -420,9 +420,14 @@ function createFakeUpstash(log: string[][] = []): typeof fetch {
     if (Date.now() >= (expiry.get(key) ?? Infinity)) forget(key);
     const hash = hashes.get(key) ?? new Map<string, string>();
     switch (name) {
+      case 'TIME': {
+        const now = Date.now();
+        return [String(Math.floor(now / 1000)), String((now % 1000) * 1000)];
+      }
       case 'GET':
         return strings.get(key) ?? null;
       case 'SET':
+        if (args.includes('NX') && strings.has(key)) return null;
         strings.set(key, args[0]);
         expiry.set(key, Date.now() + Number(args[2]) * 1000);
         return 'OK';
@@ -1338,9 +1343,9 @@ test('signal pins a host key, signs SDP and consumes each signed mutation only o
   const handler = createSignalHandler({ store });
   const roomCode = generateRoomCode();
   const base = { roomCode, hostSecret: 'f'.repeat(32) };
-  const signed = (body: Record<string, unknown>) => ({
+  const signed = (body: Record<string, unknown>, at = Date.now()) => ({
     ...body,
-    pqcAuth: signHostPqcAuth(key.privateKey, 'ML-DSA-65', signalAuthAction(body), roomCode),
+    pqcAuth: signHostPqcAuth(key.privateKey, 'ML-DSA-65', signalAuthAction(body), roomCode, at),
   });
   const host = { ...base, hostPqcPublicKey, action: 'host', peerId: generatePeerId() };
   assert.equal((await invokeSignal(handler, host)).status, 403);
@@ -1350,7 +1355,11 @@ test('signal pins a host key, signs SDP and consumes each signed mutation only o
   assert.equal((await invokeSignal(handler, { ...host, hostPqcPublicKey: undefined })).status, 403);
   const poll = { ...base, action: 'poll', ackOffers: [] };
   assert.equal((await invokeSignal(handler, poll)).status, 403);
-  assert.equal((await invokeSignal(handler, signed(poll))).status, 200);
+  const skewed = createSignalHandler({ store, now: () => Date.now() - 300_000 });
+  const fresh = signed(poll);
+  assert.equal((await invokeSignal(skewed, fresh)).status, 200);
+  assert.equal((await invokeSignal(handler, fresh)).json.code, 'PQC_AUTH_REPLAY');
+  assert.equal((await invokeSignal(skewed, signed(poll, Date.now() - 300_000))).json.code, 'PQC_AUTH_STALE');
   const answer = signed({
     ...base,
     action: 'answer',

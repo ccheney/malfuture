@@ -94,8 +94,9 @@ test('building status follows the last launchpad field and disappears when clear
   pad.armorFractureTimer = 2.18;
   const updated = reconstructFullNetSnapshot(base, sim.packNetSnapshot(0, base));
   const [a, b] = must(updated.buildings);
-  assert.deepEqual(a, [...first, { ft: 1.2 }]);
-  assert.deepEqual(b, [...second, { fs: 2, ht: 1, sp: 4, af: 2.2 }]);
+  // Effect timers retain full precision through their final active tick.
+  assert.deepEqual(a, [...first, { ft: 1.23 }]);
+  assert.deepEqual(b, [...second, { fs: 2, ht: 1, sp: 4, af: 2.18 }]);
   assert.deepEqual(updated.buildings, sim.packNetSnapshot().buildings);
 
   yard.freezeTimer = 0;
