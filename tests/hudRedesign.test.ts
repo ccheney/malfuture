@@ -1,3 +1,4 @@
+import { appSource } from './appSource.js';
 // HUD redesign (#129, #130-#145): behaviour of the restyled HUD surfaces.
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
@@ -145,9 +146,9 @@ test('the ribbon VTX rate returns to the income after storage stops being full (
 });
 
 test('Settings offers only the simulation speeds applySettings keeps (#138)', () => {
-  const main = read('src', 'main.ts');
+  const main = appSource;
   // applySettings keeps 2 and turns every other value into 1.
-  assert.match(main, /simSpeed: \(patch\.simSpeed \?\? settings\.simSpeed\) === 2 \? 2 : 1/);
+  assert.match(main, /simSpeed: \(patch\.simSpeed \?\? live\.settings\.simSpeed\) === 2 \? 2 : 1/);
   const supported = new Set([1, 2]);
   const offered = [...read('index.html').matchAll(/data-sim-speed="(\d+)"/g)].map((m) => Number(m[1]));
   assert.deepEqual(offered, [1, 2]);
@@ -163,7 +164,7 @@ test('Settings has no unsaved-changes counter: changes apply and save live (#138
   assert.ok(!dialogs.includes('bumpSettingsDirty'), 'no counter that only counts up');
   assert.ok(!dialogs.includes('UNSAVED CHANGE'));
   // applySettings saves every change.
-  const main = read('src', 'main.ts');
+  const main = appSource;
   const apply = main.slice(main.indexOf('const applySettings'), main.indexOf('const applySettings') + 6000);
   assert.match(apply, /saveSettings\(\);/);
 });
@@ -195,7 +196,7 @@ test('debrief rows: the local team is YOU, other humans by callsign, every team 
   assert.match(block, /chip\.textContent = row\.label/);
   assert.ok(!block.includes('innerHTML'));
   // main.ts passes the local team and the callsigns.
-  const main = read('src', 'main.ts');
+  const main = appSource;
   assert.match(main, /localTeam,\n\s*teams: \(finishedSim\.teams/);
   assert.match(main, /callsign: t\.isHuman \? endgameCallsigns\[t\.id\]/);
 });
@@ -258,7 +259,7 @@ test('funds toasts name the item and both shortfalls, from the cost the sim char
   const sf = computeBuildShortfall(eff.vtx, eff.alloy, 500, 20);
   assert.equal(formatFundsToastDetail('Brood Forge', sf), 'Brood Forge is short $350 and 65 Alloy.');
 
-  const main = read('src', 'main.ts');
+  const main = appSource;
   assert.equal((main.match(/pushFundsToast\('(building|unit|research)'/g) || []).length, 3, 'one per kind');
   assert.ok(!main.includes('hud.showToast?.(detail'), 'the structure shortfall is shown once');
   const hud = read('src', 'ui', 'hud.ts');
@@ -302,7 +303,7 @@ test('surrender: one two-step control in the menu, hidden during replay playback
   assert.equal((html.match(/id="btn-[a-z-]*surrender"/g) || []).length, 1, 'only #btn-surrender remains');
   assert.ok(!html.includes('btn-lobby-surrender'));
   assert.ok(!read('src', 'ui', 'dialogs.ts').includes('btnLobbySurrender'));
-  assert.match(read('src', 'main.ts'), /canSurrender: !replayManager\.playback/);
+  assert.match(appSource, /canSurrender: !replayManager\.playback/);
 });
 
 test('build cards: one state per card from the classifier, each with its CSS look (#133)', async () => {
@@ -383,7 +384,7 @@ test("inspector: today's critical threshold, notes as descriptions, toned chips,
   // Structure actions.
   const html = read('index.html');
   assert.ok(html.includes('id="cmd-repair"') && html.includes('id="cmd-sell"'));
-  const main = read('src', 'main.ts');
+  const main = appSource;
   assert.match(main, /onCommandRepair: \(\) =>/);
   assert.match(main, /onCommandSell: \(\) =>/);
 });
@@ -446,7 +447,7 @@ test('with on-device AI off the debrief uses the offline grade and text (#142)',
   });
   assert.match(d.tacticalGrade, /^[SABCD]/);
   assert.equal(d.source, 'fallback');
-  const main = read('src', 'main.ts');
+  const main = appSource;
   assert.match(main, /dialogs\.setEndgameDebrief\(\{ \.\.\.buildDeterministicOrbitalDebrief\(debriefSummary\) \}/);
 });
 
@@ -468,7 +469,7 @@ test('command menu: six items that each open their surface, focus ring, Esc open
   const dialogs = read('src', 'ui', 'dialogs.ts');
   for (const action of ['settings', 'saves', 'tech', 'manual', 'skirmish']) {
     assert.ok(dialogs.includes(`navTo('${action}')`), `${action} item navigates`);
-    assert.ok(read('src', 'main.ts').includes(`action === '${action}'`), `main.ts opens ${action}`);
+    assert.ok(appSource.includes(`action === '${action}'`), `main.ts opens ${action}`);
   }
   assert.match(dialogs, /this\.btnCmdResume\?\.addEventListener\('click', \(\) => \{\s*dialog\.close\('resume'\)/);
   assert.match(read('styles', 'hud', 'modals.css'), /\.mi:focus-visible \{[^}]*inset 0 0 0 2px/);
@@ -716,9 +717,9 @@ test('saves and replay bar: no drop sentence or placeholder, SAVED chip, progres
   assert.equal(getReplayPovLabel(0, 'ironbloom', 0), 'YOU · IRONBLOOM SYNDICATE');
   assert.match(getReplayPovLabel(1, 'glassbone', 0), /^P2 · [A-Z ]+$/);
   assert.equal(getReplayPovLabel('observer', undefined, 0), 'OBSERVER · ALL MAP');
-  const main = read('src', 'main.ts');
+  const main = appSource;
   assert.ok(!main.includes('(FoW)'));
-  const povKeys = main.slice(main.indexOf("replayPovListbox.addEventListener('keydown'"));
+  const povKeys = main.slice(main.search(/replayPovListbox\.addEventListener\(\s*'keydown'/));
   assert.match(povKeys.slice(0, 1600), /e\.key === 'Escape'\) \{[^}]*e\.stopPropagation\(\);/);
   assert.match(povKeys.slice(0, 1800), /e\.key === 'Tab'\) \{[^}]*closeReplayPovMenu\(\);/);
   assert.match(main, /opt\.textContent = getReplayPovLabel\(i, teams\[i\]\?\.faction, youTeam\);/);
@@ -847,7 +848,7 @@ test('the opening camera glide always reaches the base, whatever the player does
   assert.equal(isCameraGlideLocked(back), false);
 
   // The match start makes the locked glide, and every user camera jump checks the lock first.
-  const main = read('src', 'main.ts');
+  const main = appSource;
   assert.match(main, /createCameraGlide\([^;]*OPENING_GLIDE_DURATION_SEC,\s*true\s*\)/);
   assert.match(main, /createCameraGlide\([^;]*CINEMATIC_RETURN_GLIDE_DURATION_SEC,\s*false\s*\)/);
   assert.match(
@@ -1659,7 +1660,7 @@ test('alert stack: the HUD merges chips, keeps the LOW POWER reminder out, and m
   hud.showToast('⚡ GRID BROWNOUT', 2800, { family: 'power', severity: 0 });
   assert.equal(pushed.length, 1);
 
-  const main = read('src', 'main.ts');
+  const main = appSource;
   assert.match(
     main,
     /hud\.showToast\?\.\(toastMsg, ev\.pingKind \? 4200 : 2800, alertToastOptions\(ev\.cue, ev\.pingKind, wx, wz\)\);/
@@ -1669,7 +1670,7 @@ test('alert stack: the HUD merges chips, keeps the LOW POWER reminder out, and m
   assert.match(read('src', 'ui', 'hudV2.ts'), /this\.cb\.onJumpToAlertAt\(c\.x, c\.z\);\s*return;/);
   assert.match(
     main,
-    /const ping = typeof sim\.getLatestAlertPing === 'function' \? sim\.getLatestAlertPing\(\) : null;/
+    /const ping = typeof live\.sim\.getLatestAlertPing === 'function' \? live\.sim\.getLatestAlertPing\(\) : null;/
   );
 });
 
@@ -1783,11 +1784,11 @@ test('lobby entrance: only transform, opacity and clip-path animate', () => {
 });
 
 test('lobby stage: every open path covers the canvas before the splash or debrief can reveal it', () => {
-  const main = read('src', 'main.ts');
+  const main = appSource;
   // Boot: raised under the splash before complete() starts its fade.
   const raiseAt = main.indexOf('dialogs.lobbyStage.raise();');
   const completeAt = main.indexOf(
-    'await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted, until: underSplash });'
+    'await bootSplash.complete({ instant: Boolean(joinParam) || live.externalMatchStarted, until: underSplash });'
   );
   assert.ok(raiseAt > 0 && completeAt > raiseAt, 'the stage is raised before the splash fades');
   const dialogs = read('src', 'ui', 'dialogs.ts');
@@ -1839,7 +1840,7 @@ test('lobby stage: a match start lowers the stage even when the lobby never open
   const closeAll = dialogs.slice(dialogs.indexOf('\n  closeAll(): void {'));
   assert.match(closeAll, /if \(!this\.skirmishDialog\?\.open\) this\.lobbyStage\?\.lower\(\);/);
   // The frame loop skips the 3D pass only while the stage covers the canvas.
-  assert.match(read('src', 'main.ts'), /if \(!dialogs\?\.lobbyStage\?\.covering\) \{\s*renderer\?\.render\(/);
+  assert.match(appSource, /if \(!live\.dialogs\?\.lobbyStage\?\.covering\) \{\s*live\.renderer\?\.render\(/);
 });
 
 test('Settings dropdowns keep a fixed width so their row labels stay readable', () => {
@@ -2011,7 +2012,7 @@ test('Settings persistence: voices default on and their switch leaves sound, cap
 
 test('Settings persistence: every Settings control and hotkey writes a real settings key through applySettings', () => {
   const dialogsSrc = read('src', 'ui', 'dialogs.ts');
-  const mainSrc = read('src', 'main.ts');
+  const mainSrc = appSource;
   const known = new Set(Object.keys(DEFAULT_SETTINGS));
   const bound = [...dialogsSrc.matchAll(/bind(?:Switch|Slider)\(this\.\w+,(?:\s*this\.\w+,)?\s*'(\w+)'\)/g)].map(
     (m) => m[1]
@@ -2036,7 +2037,7 @@ test('Settings persistence: every Settings control and hotkey writes a real sett
   );
   assert.match(mainSrc, /new BootSplashController\(\{[^}]*onToggleMute: toggleMusicMute/);
   assert.match(mainSrc, /onMusicVolumeChange: \(vol: number\) => applySettings\(\{ musicVol: vol \}\)/);
-  assert.match(mainSrc, /const saveSettings = \(\) => saveStoredSettings\(settings, savedCameraHeight\)/);
+  assert.match(mainSrc, /const saveSettings = \(\) => saveStoredSettings\(live\.settings, live\.savedCameraHeight\)/);
   assert.match(mainSrc, /const loadSettings = \(\): MainSettings => loadStoredSettings\(\)/);
 });
 
@@ -2660,7 +2661,7 @@ test('Reduced Motion On ends the lobby entrance and stops the drift; Off wins ov
   assert.equal(reducedMotionDataset('off', true), 'false');
   assert.equal(reducedMotionDataset('auto', true), 'true');
   assert.equal(reducedMotionDataset('auto', false), 'auto');
-  assert.match(read('src', 'main.ts'), /dataset\.reducedMotion = reducedMotionDataset\(/);
+  assert.match(appSource, /dataset\.reducedMotion = reducedMotionDataset\(/);
 
   // Every rule in an OS reduced-motion block steps aside when the in-game setting is Off.
   const offGate = ":where(:root:not([data-reduced-motion='false']))";
@@ -2825,9 +2826,12 @@ test('settings changes push keybinds only when the map changed, once per receive
   assert.equal(sync({ ...map, stop: 'KeyJ', springSleeper: 'KeyZ' }, [hud, dialogs], push), 2);
   assert.equal(saved.length, 2);
 
-  const main = read('src', 'main.ts');
+  const main = appSource;
   const body = main.slice(main.indexOf('const applyAccessibilitySettings'), main.indexOf('const mergeSettingsPatch'));
-  assert.match(body, /syncKeybinds\(settings\.keybinds, \[ftueCoach, inputRef, hudRef, dialogsRef\]/);
+  assert.match(
+    body,
+    /syncKeybinds\(live\.settings\.keybinds, \[ftueCoach, live\.inputRef, live\.hudRef, live\.dialogsRef\]/
+  );
   assert.doesNotMatch(body, /hudRef\?\.setKeybinds|dialogsRef\?\.setKeybinds|saveKeybindMap\(/);
 });
 
@@ -3485,8 +3489,11 @@ test('HUD VTX/min estimator tracks large boosted harvester deposits (>= 450) and
 });
 
 test('jumpToAlert prioritizes live pings and fresh viewer alerts over expired _lastAlertPing and skips (0, 0)', () => {
-  const main = read('src', 'main.ts');
-  assert.match(main, /const hasLivePing = Array\.isArray\(sim\.alertPings\) && sim\.alertPings\.length > 0;/);
+  const main = appSource;
+  assert.match(
+    main,
+    /const hasLivePing = Array\.isArray\(live\.sim\.alertPings\) && live\.sim\.alertPings\.length > 0;/
+  );
   assert.match(main, /const freshAlert = findViewerAlert\(10\.0\);/);
   assert.match(main, /\(a\.x === 0 && a\.z === 0\)/);
 });

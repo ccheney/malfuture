@@ -1484,8 +1484,8 @@ test('WebMcpBridge transitions cleanly from home to match and from home to lobby
 });
 
 test('main.ts boot warm-up clears hasActiveMatch and passes homeActions + homeOpen to WebMCP', () => {
-  const mainSrc = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
-  const bootWarmupIdx = mainSrc.lastIndexOf('startSkirmish({ ...currentMatchOpts, startPaused: true });');
+  const mainSrc = fs.readFileSync(path.resolve(import.meta.dirname, '..', 'src', 'app', 'mount.ts'), 'utf8');
+  const bootWarmupIdx = mainSrc.lastIndexOf('startSkirmish({ ...live.currentMatchOpts, startPaused: true });');
   assert.ok(bootWarmupIdx >= 0, 'boot warm-up startSkirmish call exists');
   const afterWarmup = mainSrc.slice(bootWarmupIdx, bootWarmupIdx + 300);
   assert.match(afterWarmup, /dialogs\.hasActiveMatch\s*=\s*false;/);

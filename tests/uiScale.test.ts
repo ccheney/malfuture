@@ -143,7 +143,7 @@ test('Mobile desktop-redirect gate hides #lobby-stage, stacks above it, and susp
     /html:not\(\.spectate-bypass\) \.mobile-gate \{\s*position: fixed;\s*inset: 0;\s*z-index: 9500;/
   );
 
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/app/mount.ts'), 'utf8');
   assert.match(mainSrc, /suspendOpenModalsForGate/);
   assert.match(mainSrc, /restoreSuspendedModal/);
   assert.match(mainSrc, /d\.dataset\.gateSuspended = 'true'/);

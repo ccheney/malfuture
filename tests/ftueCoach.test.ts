@@ -648,7 +648,7 @@ test('Endgame solo rematch buttons hide after online, replay and observer matche
   assert.equal(canOfferSoloRematch({ replayPlayback: true }), false);
   assert.equal(canOfferSoloRematch({ observer: true }), false);
 
-  const main = readRepoFile('src', 'main.ts');
+  const main = readRepoFile('src', 'app', 'frameLoop.ts');
   assert.match(main, /canRematch: canOfferSoloRematch\(\{/);
   const dialogsSrc = readRepoFile('src', 'ui', 'dialogs.ts');
   assert.match(dialogsSrc, /btnEndgameNewSeed\.hidden = !canRematch/);

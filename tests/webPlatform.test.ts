@@ -1,3 +1,4 @@
+import { appSource } from './appSource.js';
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -3042,14 +3043,14 @@ test('Observer gate: replay viewers and spectating hosts cannot surrender (#123)
   assert.equal(gate.canSurrender(false), false, 'a client with no team cannot surrender');
 
   // The surrender handler asks the gate before it surrenders, toasts or sends the chat line.
-  const mainSrc = readRepoFile('src', 'main.ts');
+  const mainSrc = appSource;
   const body = mainSrc.slice(mainSrc.indexOf('const handleSurrender = () => {'));
   const guard = body.indexOf('observerGate.canSurrender(');
   assert.ok(guard > 0 && guard < body.indexOf('surrenderTeam'), 'the gate is asked first');
   // The command menu's two-step surrender is offered only when the gate allows it.
   assert.match(
     mainSrc,
-    /canSurrender: !replayManager\.playback && observerGate\.canSurrender\(Boolean\(sim\?\.gameOver\)\)/
+    /canSurrender: !replayManager\.playback && observerGate\.canSurrender\(Boolean\(live\.sim\?\.gameOver\)\)/
   );
 });
 
@@ -3222,17 +3223,17 @@ test('Observer gate: replay playback and spectator hosts refuse every local comm
   }
 
   // 6. main.ts: every local command entry point asks the gate first.
-  const mainSrc = readRepoFile('src', 'main.ts');
+  const mainSrc = appSource;
   const entry = (re: RegExp) => {
     const m = mainSrc.match(re);
     assert.ok(m && m.index !== undefined, `entry point ${re} exists`);
-    return mainSrc.slice(m.index, m.index + 400);
+    return mainSrc.slice(m.index, m.index + 850);
   };
   assert.match(entry(/const dispatchCommand = \(/), /isObserving\(\)/);
-  assert.match(entry(/const triggerProductionClick = \(/), /isObserving\(\)/);
+  assert.match(entry(/function triggerProductionClick\(/), /isObserving\(\)/);
   assert.match(entry(/const activatePower = \(/), /isObserving\(\)/);
   assert.match(entry(/const runPlayerCommand = \(/), /isObserving\(\)/);
-  assert.match(entry(/const handleVoiceCommand = \(/), /isObserving\(\)/);
+  assert.match(entry(/function handleVoiceCommand\(/), /isObserving\(\)/);
   assert.match(entry(/onIssueMove: \(/), /isObserving\(\)/);
   assert.match(entry(/const webMcpOptions: WebMcpBridgeOptions = \{/), /isObserving\(\)/);
   assert.match(entry(/webMcp = new WebMcpBridge\(/), /^webMcp = new WebMcpBridge\(\{ \.\.\.webMcpOptions,/);
@@ -3310,7 +3311,7 @@ test('Issue #123: the mobile spectate bypass covers spectating only; every way i
   assert.deepEqual(opened, [true, false]);
 
   // main.ts routes the lobby, restores and match starts through the helper, and the gate shows the notice.
-  const mainSrc = readRepoFile('src', 'main.ts');
+  const mainSrc = appSource;
   assert.match(mainSrc, /onLobbyOpen: \(\{ isPauseMenu \}\) => \{\s*spectatorBypass\.handle\(\{\s*kind: 'lobby-open'/);
   assert.match(mainSrc, /spectatorBypass\.handle\(\{ kind: 'restore-save' \}\)/);
   assert.match(mainSrc, /spectatorBypass\.handle\(\{ kind: 'start-match', isReplay: Boolean\(opts\.isReplay\) \}\)/);

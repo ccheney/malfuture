@@ -242,11 +242,11 @@ test('Phase 6 Acceptance [3/5]: Time from skip input to camera & HUD control < 1
   overlay.dispose();
 
   // 3. Verify main.ts holds input during the intro without letting it end the intro (#152)
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/app/mount.ts'), 'utf8');
   // The guard itself is driven with real events in tests/phase6Review.test.js
   assert.ok(
     mainSrc.includes('installMatchIntroInputGuard(window'),
-    'src/main.ts must install the capture-phase intro input guard on window'
+    'src/app/mount.ts must install the capture-phase intro input guard on window'
   );
   assert.equal(
     shouldPlayMatchIntro({

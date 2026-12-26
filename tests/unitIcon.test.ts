@@ -1,6 +1,5 @@
+import { appSource } from './appSource.js';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
 import { test, vi } from 'vite-plus/test';
 import { Mat4, projectToScreen } from '../src/engine/math.js';
 import { MeshBuilder, VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
@@ -261,13 +260,13 @@ test('icons baked in idle moments: they match, arrive once, and are finished or 
 });
 
 test('the lobby readies the icons of the commander chosen, wherever the choice is made', () => {
-  const main = readFileSync(resolve(import.meta.dirname, '../src/main.ts'), 'utf8');
+  const main = appSource;
   for (const wiring of [
     /kind: 'lobby-open',[^}]*\}\);\n\s*readyLobbyIcons\(\);/,
     /onFactionPreview: \(faction: string\) => \{[^}]*readyLobbyIcons\(faction\);/,
     /onTutorialFaction: readyLobbyIcons,/,
-    /if \(dialogs\.skirmishDialog\?\.open\) readyLobbyIcons\(\);/,
-    /onPauseChange: [^\n]*\n\s*if \(!paused\) renderer\?\.dropIdleIcons\(\);/,
+    /if \(live\.dialogs\.skirmishDialog\?\.open\) readyLobbyIcons\(\);/,
+    /onPauseChange: [^\n]*\n\s*if \(!paused\) live\.renderer\?\.dropIdleIcons\(\);/,
   ]) {
     assert.match(main, wiring);
   }

@@ -1,3 +1,4 @@
+import { appSource } from './appSource.js';
 import { test, vi } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
@@ -3797,7 +3798,7 @@ test('Issue #222: silent cues reconnected, discovery stinger fixed, MusicEngine 
   assert.equal(audioEvents[0]?.kind, 'wreckage_fire', 'DisasterSystem wreckage tick must emit wreckage_fire');
 
   // 3. main.ts dispatches sleeper_sprung, cryo_flash_boil, cryo_sealed, cache_drop, salvage_scrapped & yard_lost
-  const mainSrc = fs.readFileSync(path.join(import.meta.dirname, '..', 'src', 'main.ts'), 'utf8');
+  const mainSrc = appSource;
   for (const cue of [
     'sleeper_sprung',
     'cryo_flash_boil',

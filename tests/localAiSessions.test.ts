@@ -153,7 +153,7 @@ test('a cancelled request does not open a plain session for the finished match',
 });
 
 test('answers that a release sets free do not reach the next match', () => {
-  const main = readRepoFile('src/main.ts');
-  expect(main).toMatch(/if \(sim === activeSim && res\?\.headline\)/);
-  expect(main).toMatch(/if \(!sim \|\| sim !== activeSim \|\| sim\.gameOver/);
+  const main = readRepoFile('src/app/mount.ts');
+  expect(main).toMatch(/if \(live\.sim === activeSim && res\?\.headline\)/);
+  expect(main).toMatch(/if \(!live\.sim \|\| live\.sim !== activeSim \|\| live\.sim\.gameOver/);
 });

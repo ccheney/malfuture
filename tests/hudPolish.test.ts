@@ -229,9 +229,13 @@ test('ARMY and F2 include the fighting line and both mobile support roles', () =
   assert.equal(isSalvagerDockUnit({ type: 'engineer', hp: 120 }), false);
 
   assert.match(read('src', 'ui', 'hud.ts'), /if \(isHarvesterDockUnit\(u\)\) harvCount\+\+/);
-  assert.match(read('src', 'main.ts'), /isHarvesterDockUnit\(u\)/, 'Harvester button/I hotkey cycles towrigs too');
+  assert.match(
+    read('src', 'app', 'mount.ts'),
+    /isHarvesterDockUnit\(u\)/,
+    'Harvester button/I hotkey cycles towrigs too'
+  );
   assert.match(read('src', 'ui', 'hud.ts'), /else if \(isArmyUnit\(u, gameMode\)\) armyCount\+\+/);
-  assert.match(read('src', 'main.ts'), /isArmyUnit\(u, gameMode\)/, 'F2 select uses the same rule');
+  assert.match(read('src', 'app', 'mount.ts'), /isArmyUnit\(u, gameMode\)/, 'F2 select uses the same rule');
 });
 
 test('Inspector and Core Vault bonus chips render compact SVG icons with full text on hover', () => {

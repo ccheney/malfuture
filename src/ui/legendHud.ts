@@ -53,6 +53,12 @@ type Controls = {
 const countdown = (at: number, time: number) => Math.max(0, Math.ceil(at - time));
 
 export class LegendHud {
+  private readonly lifetime = new AbortController();
+  dispose() {
+    this.lifetime.abort();
+    this.root.remove();
+  }
+
   private root = document.createElement('section');
   private simulation: Simulation | null = null;
   private hero: Legend | undefined;
@@ -70,10 +76,14 @@ export class LegendHud {
     this.root.className = 'legend-console pl';
     this.root.hidden = true;
     document.getElementById('top-left-hud')?.prepend(this.root);
-    this.root.addEventListener('click', (e) => {
-      const button = (e.target as Element).closest<HTMLButtonElement>('button');
-      if (button && this.enabled) this.click(Number(button.dataset.action));
-    });
+    this.root.addEventListener(
+      'click',
+      (e) => {
+        const button = (e.target as Element).closest<HTMLButtonElement>('button');
+        if (button && this.enabled) this.click(Number(button.dataset.action));
+      },
+      { signal: this.lifetime.signal }
+    );
     window.addEventListener(
       'keydown',
       (e) => {
@@ -94,7 +104,7 @@ export class LegendHud {
         e.preventDefault();
         e.stopImmediatePropagation();
       },
-      true
+      { capture: true, signal: this.lifetime.signal }
     );
     canvas.addEventListener(
       'pointerdown',
@@ -108,7 +118,7 @@ export class LegendHud {
         const point = controls.pick(e);
         if (point && !controls.dispatch({ action: a, ...point })) controls.toast('No valid target in range');
       },
-      true
+      { capture: true, signal: this.lifetime.signal }
     );
   }
   private cancel() {

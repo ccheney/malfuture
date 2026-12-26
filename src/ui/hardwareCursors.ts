@@ -465,8 +465,10 @@ export function scheduleHardwareCursorRefresh(): void {
  * drag/contextmenu completion, dialog close, and canvas re-entry listeners so the
  * custom hardware RTS reticle never stays stuck as the default OS cursor.
  */
-export function installHardwareRtsCursorRefresh(): void {
-  if (refreshListenersInstalled || typeof window === 'undefined' || typeof document === 'undefined') return;
+export function installHardwareRtsCursorRefresh(): () => void {
+  if (refreshListenersInstalled || typeof window === 'undefined' || typeof document === 'undefined') return () => {};
+  const abort = new AbortController();
+  const { signal } = abort;
   refreshListenersInstalled = true;
 
   const trigger = () => scheduleHardwareCursorRefresh();
@@ -478,43 +480,47 @@ export function installHardwareRtsCursorRefresh(): void {
     refreshHardwareRtsCursor();
   };
 
-  window.addEventListener('focus', trigger);
-  window.addEventListener('blur', armPointerRefresh);
-  window.addEventListener('resize', trigger);
-  window.addEventListener('pageshow', trigger);
-  document.addEventListener('fullscreenchange', trigger);
-  document.addEventListener('pointerlockchange', trigger);
-  document.addEventListener('visibilitychange', () => {
-    if (!document.hidden) trigger();
-    else armPointerRefresh();
-  });
+  window.addEventListener('focus', trigger, { signal });
+  window.addEventListener('blur', armPointerRefresh, { signal });
+  window.addEventListener('resize', trigger, { signal });
+  window.addEventListener('pageshow', trigger, { signal });
+  document.addEventListener('fullscreenchange', trigger, { signal });
+  document.addEventListener('pointerlockchange', trigger, { signal });
+  document.addEventListener(
+    'visibilitychange',
+    () => {
+      if (!document.hidden) trigger();
+      else armPointerRefresh();
+    },
+    { signal }
+  );
   document.addEventListener(
     'close',
     (ev) => {
       const target = ev.target as { tagName?: string } | null;
       if (target?.tagName === 'DIALOG') trigger();
     },
-    true
+    { capture: true, signal }
   );
 
   // macOS fullscreen menu bar / Dock / second-display crossings trigger pointerleave/enter
   // on the root document without firing focus or resize.
   const rootEl = document.documentElement;
-  rootEl?.addEventListener('pointerleave', armPointerRefresh, { passive: true });
-  rootEl?.addEventListener('mouseleave', armPointerRefresh, { passive: true });
-  rootEl?.addEventListener('pointerenter', onViewportEnter, { passive: true });
-  rootEl?.addEventListener('mouseenter', onViewportEnter, { passive: true });
+  rootEl?.addEventListener('pointerleave', armPointerRefresh, { passive: true, signal });
+  rootEl?.addEventListener('mouseleave', armPointerRefresh, { passive: true, signal });
+  rootEl?.addEventListener('pointerenter', onViewportEnter, { passive: true, signal });
+  rootEl?.addEventListener('mouseenter', onViewportEnter, { passive: true, signal });
 
   // Box-select drag completion, right-click contextmenu, and keyboard activity can all
   // prompt macOS AppKit to reset NSCursor behind WebKit's cache.
-  window.addEventListener('pointerup', armPointerRefresh, { capture: true, passive: true });
-  window.addEventListener('contextmenu', armPointerRefresh, { passive: true });
-  window.addEventListener('keydown', armPointerRefresh, { passive: true });
+  window.addEventListener('pointerup', armPointerRefresh, { capture: true, passive: true, signal });
+  window.addEventListener('contextmenu', armPointerRefresh, { passive: true, signal });
+  window.addEventListener('keydown', armPointerRefresh, { passive: true, signal });
 
   // Moving off HUD buttons/minimap back onto the battlefield canvas — or off interactive
   // controls back onto Tauri lobby/dialog surfaces — rebinds immediately.
   const canvasEl = document.getElementById('game-canvas');
-  canvasEl?.addEventListener('pointerenter', () => refreshHardwareRtsCursor(), { passive: true });
+  canvasEl?.addEventListener('pointerenter', () => refreshHardwareRtsCursor(), { passive: true, signal });
   const INTERACTIVE_CURSOR_SELECTOR =
     'button, a, input, select, textarea, [role="button"], [role="tab"], .minimap-wrap';
   let wasOverInteractive = false;
@@ -530,7 +536,7 @@ export function installHardwareRtsCursorRefresh(): void {
       }
       wasOverInteractive = isInteractive;
     },
-    { passive: true }
+    { passive: true, signal }
   );
 
   const onPointerMove = () => {
@@ -541,6 +547,10 @@ export function installHardwareRtsCursorRefresh(): void {
     pendingPointerRefresh = false;
     refreshHardwareRtsCursor();
   };
-  window.addEventListener('pointerenter', onViewportEnter, { passive: true });
-  window.addEventListener('pointermove', onPointerMove, { passive: true });
+  window.addEventListener('pointerenter', onViewportEnter, { passive: true, signal });
+  window.addEventListener('pointermove', onPointerMove, { passive: true, signal });
+  return () => {
+    abort.abort();
+    refreshListenersInstalled = false;
+  };
 }

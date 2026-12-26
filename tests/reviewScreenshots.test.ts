@@ -159,7 +159,7 @@ test('parseReviewUrlParams and applyReviewPoseToCamera behave deterministically'
 });
 
 test('Dev review URL hook and API are strictly gated behind import.meta.env.DEV in main.ts', () => {
-  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/main.ts'), 'utf8');
+  const mainSrc = fs.readFileSync(path.join(ROOT, 'src/app/mount.ts'), 'utf8');
   assert.ok(
     mainSrc.includes('import.meta.env.DEV ? parseReviewUrlParams'),
     'URL param parsing must be gated behind import.meta.env.DEV'
