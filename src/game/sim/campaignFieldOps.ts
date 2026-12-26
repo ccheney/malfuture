@@ -1,8 +1,13 @@
 import type { CampaignGameMap } from '../map/campaign/types.js';
 import type { Simulation, SimUnitState } from '../simulation.js';
 import type { CampaignRuntimeObjectiveDef, CampaignRuntimeStateSnapshot } from '../campaign/runtime/types.js';
-import { FOUNDRY_RAIDS, CORE_PLATES, DELIVERY_LABELS, WATCHES } from '../campaign/runtime/fieldRules.js';
-import { objectiveCoordVisitedFlag } from '../campaign/runtime/liveMissionBuilder.js';
+import {
+  objectiveCoordVisitedFlag,
+  FOUNDRY_RAIDS,
+  CORE_PLATES,
+  DELIVERY_LABELS,
+  WATCHES,
+} from '../campaign/runtime/fieldRules.js';
 import type { SurveyGridCoord } from '../campaign/types.js';
 import { UNITS } from '../config.js';
 
