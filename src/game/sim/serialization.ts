@@ -1,4 +1,4 @@
-import { applyPropStates, packPropStates } from './propState.js';
+import { applyPropStates, finishPropCollapse, packPropStates } from './propState.js';
 import { applyFields, copyFields, unitFields, buildingFields, teamCooldowns, type EffectState } from './fieldSchema.js';
 /**
  * Full simulation save-state serialization and restoration.
@@ -1536,13 +1536,7 @@ export const serializationMethods = {
       const p = this.destructibleProps[i];
       if (!p) continue;
       if (destroyedSet.has(p.propId)) {
-        p.state = 'destroyed';
-        p.collapsed = true;
-        p.collapseT = 1.0;
-        p.collapseProgress = 1.0;
-        p.hp = 0;
-        p.scale = 0.0;
-        p.blocksPath = false;
+        finishPropCollapse(p);
         this._unlockDemolishedTiles(p.blockedTiles);
       } else {
         p.state = 'intact';

@@ -2,7 +2,7 @@
  * Build influence fields, exit aprons, wall tiers/connections, crystal clearing, and building placement validation.
  */
 
-import { publishPropChange } from './propChanges.js';
+import { destroyPropNow } from './propState.js';
 import { groundMoveCode, movementHeight } from './movementHeight.js';
 import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
@@ -687,14 +687,8 @@ export const placementMethods = {
       if (!inWorldBox && !overlapsFootprintTile) return;
 
       const wasUrbanBuilding = isUrbanBuildingProp(p);
-      p.state = 'destroyed';
-      p.hp = 0;
-      p.scale = 0.0;
-      p.blocksPath = false;
-      this.pathfinder.clearPropTiles(p.blockedTiles);
-      this._unlockDemolishedTiles(p.blockedTiles);
+      destroyPropNow(this, p);
       crushedAnyProp = true;
-      publishPropChange(this, p);
       this._recordNetEvent({ k: 'prop', propId: p.propId, instant: true });
       if (wasUrbanBuilding) {
         urbanSalvageCount++;

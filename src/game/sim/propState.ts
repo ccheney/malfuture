@@ -1,7 +1,26 @@
 import type { Simulation, SimProp } from '../simulation.js';
 import type { PropStateRow } from '../types.js';
-import { destroyPropNow } from './netWorldSync.js';
 import { publishPropChange } from './propChanges.js';
+
+/** Crushed and fallen props have the same terminal state in live play, snapshots and saves. */
+export function finishPropCollapse(prop: SimProp): void {
+  prop.state = 'destroyed';
+  prop.collapseProgress = 1;
+  prop.collapsed = true;
+  prop.collapseT = 1;
+  prop.hp = 0;
+  prop.scale = 0.0;
+  prop.blocksPath = false;
+}
+
+export function destroyPropNow(sim: Simulation, prop: SimProp): void {
+  finishPropCollapse(prop);
+  sim.pathfinder.clearPropTiles(prop.blockedTiles);
+  sim._unlockDemolishedTiles(prop.blockedTiles);
+  sim._crystalObstructDirty = true;
+  publishPropChange(sim, prop);
+  sim.propsDirty = true;
+}
 
 // Stable ids survive map enumeration changes. Preserve the live collapse list's
 // order since simultaneous drops consume ids in reverse order.
