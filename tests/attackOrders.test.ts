@@ -5,8 +5,9 @@ import { placeNearSpawn } from './helpers.js';
 import { ReplayManager, PlaybackController } from '../src/game/replayManager.js';
 import { SIM_DT } from '../src/game/config.js';
 import { asReplaySim, computeCheckpointHash, createDirectHostGuestLobby, must, strat } from './simBatchHelpers.js';
+import { decodeBinarySnapshot, encodeBinarySnapshot } from '../src/net/snapshotBinary.js';
 
-function battle() {
+function battle(isNetClient = false) {
   const slots = Array.from({ length: 6 }, (_, i) => ({
     slotIndex: i,
     isHuman: true,
@@ -15,7 +16,7 @@ function battle() {
     allianceTeam: i + 1,
     colorIndex: i,
   }));
-  return new Simulation({ mapId: 'helios_commons', seed: 1337, enableAI: false, slots });
+  return new Simulation({ mapId: 'helios_commons', seed: 1337, enableAI: false, slots, isNetClient });
 }
 function setStance(s: Simulation, stance: string, targetTeam = 1) {
   assert.ok(s.executeNetCommand(0, 'setDiplomacy', { targetTeam, stance }));
@@ -202,4 +203,49 @@ test('Guest missile, queued attack and follow-up move replay across both peace t
     assert.deepEqual(watched.result(), live.result());
     assert.ok(playback.getState().ended);
   }
+});
+
+test('An allied yard accepts repairs from the engineer alone in a mixed order', () => {
+  const sim = battle();
+  setStance(sim, 'ally');
+  const yard = must(sim.buildings.find((b) => b.team === 1 && b.type === 'yard'));
+  yard.hp -= 100;
+  sim.teams[0].alloy = 200;
+  const hp = yard.hp;
+  const engineer = must(sim.spawnUnit(0, 'engineer', yard.x + 4, yard.z));
+  const escort = must(sim.spawnUnit(0, 'tank', yard.x + 6, yard.z));
+  assert.ok(sim.executeNetCommand(0, 'attackTarget', { unitIds: [engineer.id, escort.id], targetId: yard.id }));
+  assert.equal(engineer.engineerTargetId, yard.id);
+  assert.equal(escort.attackTargetId, null);
+  for (let i = 0; i < 20; i++) sim.step();
+  assert.ok(yard.hp > hp);
+  assert.equal(yard.team, 1);
+});
+
+test('A guest displays the wartime missile once and learns its damage from the host after peace', () => {
+  const { sim, shooter, target } = missileScenario();
+  const guest = battle(true);
+  const start = sim._netEventSeq;
+  sim._fireWeapon(shooter, must(shooter.weapon), target);
+  const mask = must(sim.projectiles[0].hostileTeams);
+  assert.ok(mask & (1 << target.team));
+  setStance(sim, 'ally');
+  const packet = (seq: number) => must(decodeBinarySnapshot(must(encodeBinarySnapshot(sim.packNetSnapshot(seq)))));
+  const launched = packet(start);
+  assert.ok(guest.applyNetSnapshot(launched, 100));
+  assert.ok(guest.applyNetSnapshot(launched, 101));
+  assert.deepEqual(
+    guest.projectiles.map((shot) => [shot.hostileTeams, shot.damage]),
+    [[mask, 0]]
+  );
+  const hp = must(guest.unitById.get(target.id)).hp;
+  for (let i = 0; i < 24; i++) guest.stepNetClient(SIM_DT);
+  assert.equal(guest.projectiles.length, 0);
+  assert.equal(must(guest.unitById.get(target.id)).hp, hp);
+  const seq = sim._netEventSeq;
+  sim._updateProjectiles(1);
+  assert.ok(target.hp < hp);
+  assert.ok(guest.applyNetSnapshot(packet(seq), 1400));
+  for (let i = 0; i < 24; i++) guest.stepNetClient(SIM_DT);
+  assert.equal(must(guest.unitById.get(target.id)).hp, Math.round(target.hp));
 });
