@@ -6,7 +6,7 @@
 - **Verifier module**: `src/game/campaign/verification/rustbornCampaign.ts`
 - **Unified content barrel**: `src/game/campaign/content/rustborn/index.ts`
 - **Automated suite**: `tests/campaignVerifyRustborn408.test.ts`
-- **Canonical deterministic suite hash**: `a2cf4d732cbab402` (byte-identical across repeated runs)
+- **Canonical deterministic suite hash**: `2c951de1efbd74ac` (byte-identical across repeated runs)
 
 ---
 
@@ -73,7 +73,7 @@ Canonical continuity audit hash: `7294b6b925e86310` (**6 / 6** continuity thread
 
 ## 3. Saved Failure, Earlier Replay, Current Resume & Joint Command Handoff Comparison
 
-Canonical recovery & handoff hash: `16b57a61e43e0163`.
+The recovery fixture uses save format 2. Its canonical recovery and handoff hash is `ff195abab6b35ed4`.
 
 ### 3.1 Mid-Campaign Failure (`rustborn-07`) → Earlier Replay (`rustborn-03`) → Resume
 1. Played Chapters 1–6 + Visits 1–2 cleanly on a real `CampaignProfileStore` with side-job rewards recorded.

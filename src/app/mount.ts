@@ -6806,6 +6806,7 @@ export function initApp(app: GameApp) {
   const mobileSpectateBtn = document.getElementById('mobile-spectate-btn');
   const mobileGateNotice = document.getElementById('mobile-gate-notice');
   const phoneCard = takePhoneCard();
+  app.own(() => phoneCard.dispose?.());
   phoneCard.game = {
     say: (key, english) => t(key, undefined, english),
     spectate: () => spectatorBypass.start(),
