@@ -79,6 +79,11 @@ function fakeGl() {
     },
     vertexAttribPointer: (index: number) => vao.attributes.set(index, targets.get(constant('ARRAY_BUFFER')) ?? null),
     vertexAttribIPointer: (index: number) => vao.attributes.set(index, targets.get(constant('ARRAY_BUFFER')) ?? null),
+    drawArrays() {
+      if (state.pass !== 'outline') return;
+      draws.push(state.pass);
+      for (const buffer of vao.attributes.values()) if (!buffer || !held.has(buffer)) state.empty.push(state.pass);
+    },
     drawElements: draw,
     drawElementsInstanced: draw,
     getExtension: () => null,
@@ -166,6 +171,11 @@ test('no pass draws from a buffer that was never given data', () => {
   ])
     draw(prepareModel(renderer, renderer[kind]('tank', 'chitin') as never, 'tank', 'chitin', category), view);
   assert.deepEqual(state.empty, []);
-  for (const pass of ['shadow', 'surface', 'outline', 'icons', 'studio'])
+  assert.equal(
+    state.draws.filter((pass) => pass === 'outline').length,
+    2,
+    'one fullscreen outline for each zoomed-out battle'
+  );
+  for (const pass of ['shadow', 'surface', 'icons', 'studio'])
     assert.ok(state.draws.filter((name) => name === pass).length > 5, `${pass} was not drawn`);
 });

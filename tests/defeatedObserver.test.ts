@@ -248,3 +248,36 @@ test('main.ts wires defeated multiplayer observer mode and live observer MENU ha
   assert.match(mainSrc, /if \(observerHud\.mode === 'live' && !replayManager\.playback\)/);
   assert.match(mainSrc, /syncDefeatedObserverMode\(\);/);
 });
+
+test('Solo elimination has a local defeat before a global result regardless of rival slot order', async () => {
+  const { offerSoloDefeat } = await import('../src/ui/soloDefeat.js');
+  const { buildReplaySummary } = await import('../src/game/replaySession.js');
+  for (const surrendered of [true, false]) {
+    const slots = make4pSlots().map((s, i) => ({ ...s, isHuman: i === 0 }));
+    if (!surrendered) [slots[1], slots[3]] = [slots[3], slots[1]];
+    const sim = new Simulation({ mapId: 'helios_commons', seed: 1337, slots });
+    if (surrendered) assert.ok(sim.executeNetCommand(0, 'surrender', {}));
+    else {
+      for (const u of sim.units) if (u.team === 0) u.hp = 0;
+      for (const b of sim.buildings) if (b.team === 0) b.hp = 0;
+    }
+    sim.step();
+    assert.equal(sim.gameOver, false);
+    assert.equal(offerSoloDefeat(sim, false), true);
+    assert.equal(offerSoloDefeat(sim, true), false);
+    assert.equal(sim.surrenderTeam(0), false);
+    const summary = buildReplaySummary(sim);
+    assert.equal(summary.winner, null);
+    assert.deepEqual(summary.winningTeams, []);
+    assert.equal(summary.teams[0].defeated, true);
+    const start = sim.tick;
+    for (let i = 0; i < 50; i++) sim.step();
+    assert.equal(sim.tick, start + 50);
+    assert.ok(sim.surrenderTeam(1));
+    assert.equal(sim.gameOver, false);
+    assert.ok(sim.surrenderTeam(2));
+    assert.equal(sim.gameOver, true);
+    assert.equal(offerSoloDefeat(sim, false), false);
+    assert.deepEqual(buildReplaySummary(sim).winningTeams, [3]);
+  }
+});

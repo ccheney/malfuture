@@ -96,6 +96,7 @@ import {
   COMPOSITE_FS,
   FX_OVERLAY_VS,
   FX_OVERLAY_FS,
+  UNIT_OUTLINE_SCREEN_FS,
   UNIT_OUTLINE_VS,
   UNIT_OUTLINE_FS,
   UNIT_OUTLINE_INSTANCED_VS,
@@ -146,6 +147,7 @@ export interface RendererProgramMap {
   smokeVolume?: ProgramLike;
   composite?: ProgramLike;
   fxOverlay?: ProgramLike;
+  unitOutlineScreen?: ProgramLike;
   unitOutline?: ProgramLike;
   unitOutlineInstanced?: ProgramLike;
   signage?: ProgramLike;
@@ -178,9 +180,10 @@ export interface UploadedMeshLike {
   indexCount: number;
   vertexCount?: number;
   indexType?: number;
+  lodCount?: number;
   stored?: StoredMesh;
   vertices?: Float32Array | number[] | null;
-  indices?: Uint32Array | number[] | null;
+  indices?: Uint16Array | Uint32Array | number[] | null;
   bounds?: MeshBounds | null;
   parts?: ModelPartLike[];
   mesh?: UploadedMeshLike | null;
@@ -193,6 +196,7 @@ export interface ModelPartLike {
   indexCount: number;
   vertexCount?: number;
   indexType?: number;
+  lodCount?: number;
   role?: string;
   minTier?: number;
   maxTier?: number;
@@ -208,7 +212,7 @@ export interface ModelPartLike {
   bounds?: MeshBounds | null;
   stored?: StoredMesh;
   vertices?: Float32Array | number[] | null;
-  indices?: Uint32Array | number[] | null;
+  indices?: Uint16Array | Uint32Array | number[] | null;
   mesh?: UploadedMeshLike | null;
 }
 
@@ -223,7 +227,7 @@ export interface ModelEntryLike {
   ebo?: WebGLBuffer | null;
   indexCount?: number;
   vertices?: Float32Array | number[] | null;
-  indices?: Uint32Array | number[] | null;
+  indices?: Uint16Array | Uint32Array | number[] | null;
   mesh?: UploadedMeshLike | null;
   smokeAnchors?: Array<[number, number, number] | [number, number, number, number]>;
   nativeScale?: boolean;
@@ -889,7 +893,7 @@ export interface RenderMapLike {
     ebo?: WebGLBuffer | null;
     indexCount?: number;
     vertices?: Float32Array | number[];
-    indices?: Uint32Array | number[];
+    indices?: Uint16Array | Uint32Array | number[];
   };
   getHeightAt?: (wx: number, wz: number) => number;
   getHeightAtWorld?: (wx: number, wz: number) => number;
@@ -1413,6 +1417,7 @@ export interface RendererContext
   _commonLightingUbo?: WebGLBuffer | null;
   _commonLightingData?: Float32Array;
   _frameRenderSeq?: number;
+  _distantModels?: boolean;
   /** The units and buildings selected in this frame. */
   _selectedIds?: Set<number> | null;
   _timeOfficeClock?: import('./timeOfficeClock.js').TimeOfficeClock;
@@ -1867,6 +1872,7 @@ export function getRendererProgramSpecs(): RendererProgramSpec[] {
     { key: 'composite', vs: FULLSCREEN_VS, fs: COMPOSITE_FS },
     { key: 'edgeSmoothing', vs: FULLSCREEN_VS, fs: EDGE_SMOOTHING_FS },
     { key: 'fxOverlay', vs: FX_OVERLAY_VS, fs: FX_OVERLAY_FS },
+    { key: 'unitOutlineScreen', vs: FULLSCREEN_VS, fs: UNIT_OUTLINE_SCREEN_FS },
     { key: 'unitOutline', vs: UNIT_OUTLINE_VS, fs: UNIT_OUTLINE_FS },
     { key: 'unitOutlineInstanced', vs: UNIT_OUTLINE_INSTANCED_VS, fs: UNIT_OUTLINE_INSTANCED_FS },
     { key: 'signage', vs: SIGNAGE_VS, fs: SIGNAGE_FS },
@@ -2354,8 +2360,9 @@ export const programsAndBuffersMethods = {
       gl.UNSIGNED_INT,
       null,
       {
-        minFilter: gl.NEAREST,
-        magFilter: gl.NEAREST,
+        compareMode: gl.COMPARE_REF_TO_TEXTURE,
+        minFilter: gl.LINEAR,
+        magFilter: gl.LINEAR,
         wrapS: gl.CLAMP_TO_EDGE,
         wrapT: gl.CLAMP_TO_EDGE,
       }

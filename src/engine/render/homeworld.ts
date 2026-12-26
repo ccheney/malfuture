@@ -478,7 +478,7 @@ export function drawFramedVesper(ctx: RendererContext) {
   gl.uniformMatrix4fv(uniforms.uVesperPose, false, view.matrix);
   gl.uniform3fv(uniforms.uHomeworldStone, world?.tint ?? slate);
   gl.bindVertexArray(mesh.vao);
-  gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, 0);
+  gl.drawElements(gl.TRIANGLES, count, mesh.indexType || gl.UNSIGNED_INT, 0);
   gl.uniformMatrix4fv(uniforms.uVesperPose, false, noPlanet);
   ctx._stats.drawCalls++;
   ctx._stats.triangles += count / 3;
@@ -571,7 +571,7 @@ export function drawHomeworld(ctx: RendererContext, lift: PentadLift | null = nu
   const tint = ctx.programs?.worldRim?._uniforms.uHomeworldStone;
   if (tint) gl.uniform3fv(tint, w.tint);
   gl.bindVertexArray(w.mesh.vao);
-  gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
+  gl.drawElements(gl.TRIANGLES, count, w.mesh.indexType, first * (w.mesh.indexType === gl.UNSIGNED_SHORT ? 2 : 4));
   ctx._stats.drawCalls++;
   ctx._stats.triangles += count / 3;
 }

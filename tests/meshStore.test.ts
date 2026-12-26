@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { afterEach, test, vi } from 'vite-plus/test';
 import { buildCpuModels } from '../src/assets/models.js';
 import { destroyMesh, uploadMesh, uploadStoredMesh } from '../src/engine/gl.js';
-import { VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
+import { MODEL_STRIDE, packVertices } from '../src/engine/modelVertex.js';
+import { MeshBuilder, VERTEX_STRIDE } from '../src/engine/meshBuilder.js';
 import { computeEdgeDistances } from '../src/engine/meshEdges.js';
 import {
   dropWanted,
@@ -21,7 +22,7 @@ import { propColumn } from '../src/engine/render/propCulling.js';
 
 interface Mesh {
   vertices: Float32Array;
-  indices: Uint32Array;
+  indices: Uint16Array | Uint32Array;
 }
 
 function libraryMeshes(): Mesh[] {
@@ -35,7 +36,8 @@ function libraryMeshes(): Mesh[] {
   return [...meshes];
 }
 
-const words = (list: Float32Array | Uint32Array) => Buffer.from(list.buffer, list.byteOffset, list.byteLength);
+const words = (list: Float32Array | Uint16Array | Uint32Array) =>
+  Buffer.from(list.buffer, list.byteOffset, list.byteLength);
 const same = (a: Mesh, b: Mesh) =>
   words(a.vertices).equals(words(b.vertices)) && words(a.indices).equals(words(b.indices));
 
@@ -51,6 +53,8 @@ function fakeGl() {
     for (const buffer of vao.buffers) assert.ok(held.has(buffer), 'drawn from an empty buffer');
   };
   const calls: Record<string, unknown> = {
+    UNSIGNED_SHORT: 5123,
+    UNSIGNED_INT: 5125,
     ARRAY_BUFFER: 'array',
     ELEMENT_ARRAY_BUFFER: 'elements',
     createVertexArray: () => {
@@ -78,7 +82,7 @@ function fakeGl() {
 
 const panel = (): Mesh => ({
   vertices: Float32Array.from({ length: 6 * VERTEX_STRIDE }, (_, i) => (i % 5) / 3),
-  indices: Uint32Array.of(0, 1, 2, 3, 4, 5),
+  indices: Uint16Array.of(0, 1, 2, 3, 4, 5),
 });
 
 afterEach(() => {
@@ -89,9 +93,18 @@ afterEach(() => {
 test('every model of the library comes back from its packed form bit for bit, in a quarter of the space', () => {
   const meshes = libraryMeshes();
   assert.ok(meshes.length > 2000);
+  const { gl } = fakeGl();
+  let vertices = 0,
+    triangles = 0;
   let full = 0;
   let packed = 0;
   for (const mesh of meshes) {
+    const count = mesh.vertices.length / VERTEX_STRIDE;
+    vertices += count;
+    triangles += mesh.indices.length / 3;
+    const gpu = uploadMesh(gl, mesh, { edges: true });
+    assert.equal(gpu.indexType, count <= 65535 ? gl.UNSIGNED_SHORT : gl.UNSIGNED_INT);
+    if (count <= 65535) assert.ok(mesh.indices instanceof Uint16Array);
     full += mesh.vertices.byteLength + mesh.indices.byteLength;
     const stored = new StoredMesh(structuredClone(mesh));
     stored.pack();
@@ -101,6 +114,7 @@ test('every model of the library comes back from its packed form bit for bit, in
     assert.ok(same(stored.read(), mesh));
     for (const list of [...inside.values, ...inside.ids, inside.indices]) packed += list?.byteLength ?? 0;
   }
+  assert.ok(vertices / triangles <= 2);
   assert.ok(packed < full / 4, `${packed} of ${full} bytes`);
 });
 
@@ -137,7 +151,8 @@ test('a stored mesh uploads once, whole, when it is first drawn', () => {
   assert.equal(uploads(), 0);
   assert.equal(mesh.vertices, undefined);
   drawSinglePartMesh(gl, mesh);
-  assert.ok(same({ vertices: held.get(mesh.vbo) as Float32Array, indices: held.get(mesh.ebo) as Uint32Array }, cpu));
+  assert.deepEqual(held.get(mesh.vbo), packVertices(cpu.vertices));
+  assert.deepEqual(held.get(mesh.ebo), cpu.indices);
   assert.deepEqual([...held.values()][1], computeEdgeDistances(cpu.vertices, cpu.indices));
   drawSinglePartMesh(gl, mesh);
   assert.equal(uploads(), 3);
@@ -188,9 +203,8 @@ test('after a lost context a stored mesh waits for its first draw again, in ever
   reuploadModelMeshes(gl, { yard: { parts: [mesh, copy] } });
   assert.ok(mesh.vbo && mesh.vbo === copy.vbo && !held.has(mesh.vbo));
   drawSinglePartMesh(gl, copy);
-  assert.ok(
-    same({ vertices: held.get(mesh.vbo) as Float32Array, indices: held.get(mesh.ebo) as Uint32Array }, panel())
-  );
+  assert.deepEqual(held.get(mesh.vbo), packVertices(panel().vertices));
+  assert.deepEqual(held.get(mesh.ebo), panel().indices);
 });
 
 test('a browser that cannot free memory on demand keeps the full lists', async () => {
@@ -256,4 +270,20 @@ test('packing waits for idle moments, and finishes without them', () => {
   packWhenIdle([late]);
   vi.runAllTimers();
   assert.ok(late.packed, 'packed in a browser without idle callbacks');
+});
+
+test('quad shares both diagonal endpoints and large meshes retain wide indices', () => {
+  const model = new MeshBuilder();
+  model.addQuad([0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0]);
+  const face = model.build();
+  assert.equal(face.vertexCount, 4);
+  assert.deepEqual(face.indices, Uint16Array.of(0, 1, 2, 0, 2, 3));
+  assert.equal(packVertices(face.vertices).byteLength, 4 * MODEL_STRIDE);
+  assert.ok(MODEL_STRIDE <= 32);
+  const { gl } = fakeGl();
+  assert.equal(
+    uploadMesh(gl, { vertices: new Float32Array(65536 * VERTEX_STRIDE), indices: Uint32Array.of(0, 65534, 65535) })
+      .indexType,
+    gl.UNSIGNED_INT
+  );
 });

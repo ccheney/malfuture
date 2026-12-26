@@ -89,12 +89,17 @@ export function inReach(sim: Simulation, rig: SimUnitState, patient: Patient): b
 }
 
 /** Explicit orders, automatic AA, and in-flight tracking all lose the same lock in fog. */
-export function canTargetHeavyDrone(sim: Simulation, team: number, target: SimTarget): boolean {
+export function canTargetHeavyDrone(
+  sim: Simulation,
+  team: number,
+  target: SimTarget,
+  hostileAtLaunch?: boolean
+): boolean {
   return (
     target.kind !== 'repair_drone' ||
     target.ownerUnitId == null ||
     (target.hp > 0 &&
-      sim.isEnemyTeam(team, target.team) &&
+      (hostileAtLaunch ?? sim.isEnemyTeam(team, target.team)) &&
       Boolean(sim.getTeamFog(team)?.isWorldVisible?.(target.x, target.z)))
   );
 }

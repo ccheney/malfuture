@@ -7712,6 +7712,8 @@ export class DialogsController {
   }
 
   isAnyModalOpen(): boolean {
+    if (typeof document !== 'undefined' && document.getElementById?.('solo-defeat')?.hasAttribute?.('open'))
+      return true;
     return Boolean(
       (this.skirmishDialog && this.skirmishDialog.open) ||
       (this.helpDialog && this.helpDialog.open) ||

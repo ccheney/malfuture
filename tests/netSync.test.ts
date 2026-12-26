@@ -285,7 +285,7 @@ test('Match serializeState() and restoreState() round-trip preserves buildings, 
   for (let i = 0; i < 35; i++) simA.step(SIM_DT);
 
   const snap = simA.serializeState();
-  assert.equal(snap.v, 1);
+  assert.equal(snap.v, 2);
   assert.equal(snap.mapgenVersion, MAPGEN_VERSION);
   const jsonStr = JSON.stringify(snap);
   assert.ok(jsonStr.length > 500 && jsonStr.length < 500_000, `Compact JSON snapshot (${jsonStr.length} bytes)`);
@@ -3951,6 +3951,46 @@ test('In-match P2PRoom auto-reconnect + manual reconnect(), mid-match seat recla
   assert.equal(hostNet.stats.commandsReceived, cmdBefore + 1);
 });
 
+test('Host acknowledges only applied attacks and gives no information about unseen targets', async () => {
+  const { hostSim: s } = makeQueueGuest();
+  const rig = makeClonedNetRig(s);
+  rig.host._peerToSlot.set('g1', 1);
+  rig.host.onCommand = (t, cmd, payload) =>
+    s.executeNetCommand(t, cmd, payload) || { ok: false, reason: s.getNetCommandFailureReason(t, cmd, payload) };
+  const guest = must(rig.guestNets.get('g1'));
+  guest.localTeam = 1;
+  const yard = must(s.buildings.find((b) => b.team === 1 && b.type === 'yard'));
+  const { x, z } = yard;
+  const u = must(s.spawnUnit(1, 'droid', x + 5, z));
+  const air = must(s.spawnUnit(0, 'gunship', x + 6, z));
+  const hidden = must(s.spawnUnit(0, 'scout', x + 7, z));
+  hidden.cloaked = true;
+  const ack = async (targetId: number, unitIds = [u.id], queue = false) => {
+    const sent = guest.sendCommandAwaitAck('attackTarget', { unitIds, targetId, queue });
+    rig.flush();
+    return await sent;
+  };
+  s.issueMove(u.id, x + 10, z);
+  s.issueMove(u.id, x + 12, z, { queue: true });
+  const before = JSON.stringify(u);
+  const stale = await ack(99000);
+  assert.equal(stale.status, 'rejected');
+  for (const id of [air.id, hidden.id, must(s.buildings.find((b) => b.team === 0)).id]) {
+    const refused = await ack(id);
+    assert.equal(refused.status, 'rejected');
+    assert.equal(refused.reason, stale.reason);
+  }
+  assert.equal(JSON.stringify(u), before);
+  hidden.cloaked = false;
+  const rigUnit = must(s.spawnUnit(1, 'harvester', x + 5, z + 2));
+  assert.equal((await ack(hidden.id, [rigUnit.id, u.id], true)).status, 'applied');
+  assert.equal((u.waypoints?.at(-1) as { kind?: string })?.kind, 'attack');
+  assert.equal((await ack(hidden.id)).status, 'applied');
+  assert.equal(u.attackTargetId, hidden.id);
+  const eng = must(s.spawnUnit(1, 'engineer', x + 5, z));
+  assert.equal((await ack(yard.id, [eng.id])).status, 'applied');
+  assert.equal(eng.engineerTargetId, yard.id);
+});
 test('host limits command work by seat, with an independent expensive-action budget', () => {
   let accepted = 0;
   let refused = 0;

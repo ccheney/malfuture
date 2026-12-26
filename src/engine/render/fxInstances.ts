@@ -220,7 +220,10 @@ export class FxQuadBatch extends InstancedQuadBatch {
     // A missed draw, different stream or buffer growth breaks residency.
     const first =
       this.lastData === quads.data && this.lastFrame === quads.frame - 1 ? Math.min(this.lastCount, quads.retained) : 0;
-    uploadBufferSlice(gl, quads.data, (quads.count - first) * FX_QUAD_FLOATS, first * FX_QUAD_FLOATS);
+    if (first < quads.count && typeof gl.STREAM_DRAW === 'number') {
+      gl.bufferData(gl.ARRAY_BUFFER, this.capacity, gl.STREAM_DRAW);
+      uploadBufferSlice(gl, quads.data, quads.count * FX_QUAD_FLOATS);
+    } else uploadBufferSlice(gl, quads.data, (quads.count - first) * FX_QUAD_FLOATS, first * FX_QUAD_FLOATS);
     this.lastData = quads.data;
     this.lastFrame = quads.frame;
     this.lastCount = quads.count;

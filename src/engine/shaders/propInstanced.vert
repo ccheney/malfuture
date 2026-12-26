@@ -22,7 +22,7 @@ out vec3 vViewPos;
 out vec3 vViewNormal;
 out vec3 vColor;
 out vec3 vFlags;
-out vec3 vCorners;
+out vec4 vCorners;
 out float vBlinkMode;
 flat out float vBeaconPhase;
 out float vSeed;
@@ -206,7 +206,7 @@ void main() {
 
   vColor = resolvedColor;
   vFlags = vec3(rawEmissive, rawSpecHatch, aFlags.z);
-  vCorners = aCorners.xyz;
+  vCorners = aCorners.xyz == vec3(0.0) && aCorners.w == 1.0 ? vec4(0.0) : aCorners;
   vBlinkMode = blinkMode;
   // Beacon blink phase from the instance origin; fxPass beaconBlinkPhase() gives sprite halos the same value.
   vBeaconPhase = fract(iPosScale.x * 0.173 + iPosScale.z * 0.127);

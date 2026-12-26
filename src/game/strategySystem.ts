@@ -888,6 +888,10 @@ export class StrategySystem {
   _levSyncLen: number;
   _domeSyncTick: number;
   _domeSyncLen: number;
+  private readonly domeCandidates: StrategyUnitLike[] = [];
+  private readonly nodesByTeam = new Map<number, StrategyBuildingLike[]>();
+  private readonly activeLogisticsBuildings = new Map<number, StrategyBuildingLike>();
+  private readonly aliveDomeIds = new Set<number>();
   _rechargedUnitIds: Set<number>;
   _furnaceSyncInfVer: number;
   _netVer: number;
@@ -1205,8 +1209,10 @@ export class StrategySystem {
     const teams = sim?.teams || [];
     const buildings = sim?.buildings || [];
 
-    const nodesByTeam = new Map<number, StrategyBuildingLike[]>();
-    const bldById = new Map<number, StrategyBuildingLike>();
+    const nodesByTeam = this.nodesByTeam;
+    for (const list of nodesByTeam.values()) list.length = 0;
+    const bldById = this.activeLogisticsBuildings;
+    bldById.clear();
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i];
       if (!b || b.hp <= 0 || (b.buildProgress ?? 1.0) < 1.0) continue;
@@ -1323,10 +1329,10 @@ export class StrategySystem {
 
   _syncShieldDomes(dt: number): void {
     const buildings = this.sim?.buildings || [];
-    const units = this.sim?.units || [];
     this._domeSyncTick = (this.sim?.tick as number | undefined) ?? -1;
     this._domeSyncLen = buildings.length;
-    const aliveDomeIds = new Set<number>();
+    const aliveDomeIds = this.aliveDomeIds;
+    aliveDomeIds.clear();
     this._rechargedUnitIds.clear();
     const shieldRadSq = AEGIS_SHIELD_RADIUS * AEGIS_SHIELD_RADIUS;
 
@@ -1384,6 +1390,17 @@ export class StrategySystem {
       // Aurelia Celestial Aegis Projector also recharges nearby friendly units' personal shieldHp (+12/s)
       if (dt > 0 && online && facId === 'aurelia') {
         const unitRegen = AEGIS_UNIT_SHIELD_RECHARGE_RATE * relicShieldMult * dt;
+        const sim = this.sim as StrategySimLike & {
+          _querySpatialUnits?: (
+            x: number,
+            z: number,
+            r: number,
+            air: boolean,
+            out: StrategyUnitLike[]
+          ) => StrategyUnitLike[];
+        };
+        const units =
+          sim._querySpatialUnits?.(b.x, b.z, AEGIS_SHIELD_RADIUS, true, this.domeCandidates) ?? sim.units ?? [];
         for (let ui = 0; ui < units.length; ui++) {
           const u = units[ui];
           if (!u || u.hp <= 0 || u.garrisonedIn) continue;

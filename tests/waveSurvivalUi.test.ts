@@ -696,7 +696,7 @@ test('Siege Endgame Debrief persists NEW BEST, formats co-op breakdown, and tran
 
   // Stepping forward stays alive in Endless mode and advances cleanly
   for (let i = 0; i < 40; i++) {
-    sim.update(1 / 20);
+    sim.step(1 / 20);
   }
   assert.equal(sim.gameOver, false);
   assert.equal(ws.getSnapshot().targetWaves, null);
