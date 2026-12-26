@@ -273,7 +273,7 @@ export const combatDamageMethods = {
         const dx = u.x - wx;
         const dz = u.z - wz;
         if (dx * dx + dz * dz <= lim * lim) {
-          const d = Math.hypot(dx, dz);
+          const d = Math.sqrt(dx * dx + dz * dz);
           const falloff = 1.0 - 0.5 * clamp(d / lim, 0, 1);
           this._applyWeaponDamage(u, splashDmg * falloff, weaponInfo, attacker);
         }
@@ -514,7 +514,9 @@ export const combatDamageMethods = {
     const prevHp = unit.hp;
     if (this.legends?.active) finalAmount = this.legends.intercept(unit, attacker, finalAmount);
     if (finalAmount > 0) this.legends?.hurt(unit);
-    unit.hp -= finalAmount;
+    // Round only at the damage boundary. Sub-nanopoint variation from terrain
+    // and angular falloff must not affect a later lethal hit.
+    unit.hp = Math.round((unit.hp - finalAmount) * 1e9) / 1e9;
     noteHullDamage(this, unit, finalAmount);
     const realUnitDamage = Math.min(prevHp, finalAmount) + shieldAbsorbed;
     if (realUnitDamage > 0 && !unit.isDecoy && !meta.isRadiation) {

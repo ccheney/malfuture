@@ -1465,7 +1465,9 @@ export const combatMethods = {
     const wp = u.path[0];
     const dx = wp.x - u.x;
     const dz = wp.z - u.z;
-    const dist = Math.hypot(dx, dz);
+    // World deltas are bounded. Fixed evaluation order prevents engine-specific
+    // hypot rounding accumulating through separation in crowded formations.
+    const dist = Math.sqrt(dx * dx + dz * dz);
 
     const alliance = this._getAlliance(u.team);
     const moveCode = u.flying ? 2 : groundMoveCode(u);
