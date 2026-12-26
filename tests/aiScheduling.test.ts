@@ -40,3 +40,18 @@ test('single-opponent skirmishes keep immediate first perception', () => {
   ai.update(SIM_DT);
   assert.equal(ai.perception._lastPerceiveTime, SIM_DT);
 });
+
+test('core recovery respects both opening delay and tactical cadence', () => {
+  const sim = new Simulation({ mapId: 'rustbasin', seed: 1337, difficulty: 'normal' });
+  const ai = aiOf(sim, 0);
+  const decisions: number[] = [];
+  const secure = ai.squads.secureCarriers.bind(ai.squads);
+  ai.squads.secureCarriers = () => {
+    decisions.push(sim.tick);
+    secure();
+  };
+  for (let i = 0; i < 240; i++) sim.step(SIM_DT);
+  assert.equal(decisions.length, 4);
+  assert.ok(decisions[0] * SIM_DT >= ai.openingDelaySec);
+  for (let i = 1; i < decisions.length; i++) assert.ok((decisions[i] - decisions[i - 1]) * SIM_DT >= ai.thinkInterval);
+});

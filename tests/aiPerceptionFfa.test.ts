@@ -42,3 +42,63 @@ test('enemy collectors do not lock down the army but attacks on a friendly crawl
   ai.sim.time = 6;
   assert.equal(ai.perceive()?.underAttack, false);
 });
+
+test('dynamic drops need live sight and stay frozen until their location is seen again', () => {
+  let visible = false;
+  const at = { id: 1, x: 90, z: 90 };
+  const sim = {
+    time: 5,
+    fog: { isWorldVisible: () => visible, isWorldExplored: () => true },
+    caches: { caches: [at, { ...at, id: 2, isDropPod: true }] },
+    worldMechanics: { maglev: { cargoDrops: [at] } },
+    scrapFields: [{ ...at, amount: 40 }],
+    wreckage: [at],
+    disasters: { crashedHulks: [at] },
+  };
+  const ai = new AIPerception(sim, 0);
+  const survey = () => {
+    const snap = ai.perceive(true)!;
+    return [snap.knownCaches, snap.knownCargoDrops, snap.knownScrapFields, snap.knownWreckage, snap.knownCrashedHulks];
+  };
+  const empty = [[], [], [], [], []];
+  assert.deepEqual(survey(), empty);
+  visible = true;
+  const seen = survey();
+  assert.deepEqual(
+    seen.map((s) => s.length),
+    [2, 1, 1, 1, 1]
+  );
+  visible = false;
+  sim.time++;
+  sim.scrapFields[0].amount = 10;
+  sim.caches.caches.length =
+    sim.worldMechanics.maglev.cargoDrops.length =
+    sim.wreckage.length =
+    sim.disasters.crashedHulks.length =
+      0;
+  assert.deepEqual(survey(), seen);
+  sim.scrapFields.length = 0;
+  assert.deepEqual(survey(), seen);
+  visible = true;
+  assert.deepEqual(survey(), empty);
+});
+
+test('alliance metadata cannot identify unexplored spawn locations', () => {
+  const ai = new AIPerception(
+    {
+      fog: { isWorldVisible: () => false, isWorldExplored: () => false },
+      buildings: [yard],
+      map: {
+        spawns: [
+          { tx: 10, tz: 10 },
+          { tx: 90, tz: 90 },
+          { tx: 165, tz: 165 },
+        ],
+      },
+      teams: [{ allianceTeam: 1 }, { allianceTeam: 1 }, { allianceTeam: 2 }],
+    },
+    0
+  );
+  const candidates = ai.perceive()!.inferredEnemySpawns;
+  assert.deepEqual(candidates.map((s) => s.spawnIndex).sort(), [1, 2]);
+});

@@ -173,9 +173,6 @@ export class AICommander implements AIControllerState {
     const ts = this.sim.teams?.[this.team];
     if (!ts || ts.defeated) return;
 
-    // Automatic pickup follows unit movement. Redirect before the next
-    // movement tick, even between tactical decisions or during opening grace.
-    this.squads.secureCarriers();
     this._elapsed += dt;
     if (this._elapsed <= 1e-9) return;
 
@@ -217,6 +214,7 @@ export class AICommander implements AIControllerState {
     const stepDt = this.thinkTimer;
     this.thinkTimer = 0;
 
+    this.squads.secureCarriers();
     this._updateNomadicMigration(snap, brainState);
     brainState.migrationPhase = this.migrationPhase;
     brainState.relocationTarget = this._relocationTarget

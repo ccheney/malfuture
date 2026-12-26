@@ -29,10 +29,15 @@ function encounter(type: string, difficulty: 'easy' | 'hard' | 'brutal' = 'hard'
   return { sim, ai, home, enemy, unit, core, escort, finish };
 }
 
-test('automatic pickup replaces a march into the enemy base and its queued attack on the very next tick', () => {
+test('automatic pickup replaces a march into the enemy base and its queued attack at the next scheduled decision', () => {
   for (const difficulty of ['easy', 'hard'] as const) {
     const { sim, ai, home, enemy, unit, core, finish } = encounter('scout', difficulty);
+    ai._elapsed = ai.openingDelaySec;
     ai.thinkTimer = 0;
+    const nextDecision = () => {
+      do sim.step(SIM_DT);
+      while (ai.thinkTimer > 0);
+    };
     ai.squads.lastWaveIds.add(unit.id);
     ai.squads.retreatingUnitIds.add(unit.id);
     sim.step(SIM_DT);
@@ -41,7 +46,7 @@ test('automatic pickup replaces a march into the enemy base and its queued attac
     assert.equal(unit.waypoints.length, 1);
     assert.ok(unit.moveGoal && getBuildingEdgeDist(unit.moveGoal.x, unit.moveGoal.z, home) > 100);
 
-    sim.step(SIM_DT);
+    nextDecision();
     const goal = unit.moveGoal;
     assert.ok(goal && getBuildingEdgeDist(goal.x, goal.z, home) <= 4.5);
     assert.equal(unit.waypoints.length, 0);
@@ -51,7 +56,7 @@ test('automatic pickup replaces a march into the enemy base and its queued attac
     for (let i = 0; i < 20; i++) sim.step(SIM_DT);
     assert.equal(unit.moveGoal, goal, 'a valid return route is not restarted on every update');
     sim.issueMove(unit.id, enemy.x, enemy.z);
-    sim.step(SIM_DT);
+    nextDecision();
     assert.ok(unit.moveGoal && getBuildingEdgeDist(unit.moveGoal.x, unit.moveGoal.z, home) <= 4.5);
     finish();
   }
