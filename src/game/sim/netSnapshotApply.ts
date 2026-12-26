@@ -1,4 +1,4 @@
-import { applyPropStates } from './propState.js';
+import { applyPropStates, destroyPropNow } from './propState.js';
 import { applyFields, teamCooldowns } from './fieldSchema.js';
 /**
  * Network client snapshot application and entity reconciliation.
@@ -37,7 +37,7 @@ import type {
   SimWaveSurvivalSystem,
   Simulation,
 } from '../simulation.js';
-import { applyNetWorldState, destroyPropNow } from './netWorldSync.js';
+import { applyNetWorldState } from './netWorldSync.js';
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
 import {
   reconcileGuestUnits,

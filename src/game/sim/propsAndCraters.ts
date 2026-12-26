@@ -1,4 +1,4 @@
-import { updateCollapsePose } from './propState.js';
+import { updateCollapsePose, finishPropCollapse } from './propState.js';
 /**
  * Destructible city props, crystal obstruction, terrain craters, rubble/wreckage buffers, and collateral AoE.
  */
@@ -599,9 +599,7 @@ export const propsAndCratersMethods = {
         // Static batches already hid the prop when it started collapsing.
         // Motion reads the live pose. Refresh baked lights on destruction.
         publishPropChange(this, prop);
-        prop.state = 'destroyed';
-        prop.scale = 0.0;
-        prop.blocksPath = false;
+        finishPropCollapse(prop);
         this.pathfinder.clearPropTiles(prop.blockedTiles);
         this._unlockDemolishedTiles(prop.blockedTiles);
         this._collapsingProps.splice(i, 1);
