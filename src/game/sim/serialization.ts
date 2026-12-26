@@ -18,6 +18,7 @@ import {
   BASE_ALLOY_STORAGE,
   BUILDINGS,
   resolveBuildingDef,
+  resolveUnitDef,
   normalizeMonolithSiegeConfig,
   normalizeNomadicConfig,
   normalizeSuperweaponRaceConfig,
@@ -484,6 +485,8 @@ export interface SimKeyframe {
   readonly unitGrid: Int32Array;
   /** Path of each value left out -> the marker that stands for it in `graph`. */
   readonly transients: Readonly<Record<string, object>>;
+  /** Weapon objects kept by reference on capture, and re-interned after unpacking. */
+  readonly unitWeapons: ReadonlyArray<{ type: string; faction: string; weapon: object }>;
   readonly campaign?: SerializedCampaignSimState | null;
 }
 
@@ -874,6 +877,16 @@ export const serializationMethods = {
       skip.set(owner[key], marker);
       transients[path] = marker;
     }
+    // Spawns after a seek must share the same frozen weapon as earlier units.
+    // A storm or a mission can replace a unit's weapon with a private copy.
+    const unitWeapons: SimKeyframe['unitWeapons'][number][] = [];
+    for (const { type, team, weapon } of this.units) {
+      if (!weapon || skip.has(weapon)) continue;
+      const faction = this.teams[team]?.faction ?? '';
+      if (weapon !== resolveUnitDef(type, faction)?.weapon) continue;
+      skip.set(weapon, weapon);
+      unitWeapons.push({ type, faction, weapon });
+    }
     let reuse = keyframeObjectCopies.get(this);
     if (!reuse) {
       reuse = new WeakMap();
@@ -903,6 +916,7 @@ export const serializationMethods = {
       crystalTiles: this.crystalSim?.capturePublishedTiles() ?? null,
       unitGrid: captureUnitGrid(this),
       transients,
+      unitWeapons,
       ...(campaign ? { campaign } : {}),
     };
   },
@@ -924,6 +938,11 @@ export const serializationMethods = {
     // Values left out of the keyframe resolve to the live ones, wherever they are referenced.
     for (const [path, marker] of Object.entries(kf.transients || {})) {
       if (liveTransients.has(path)) memo.set(marker, liveTransients.get(path));
+    }
+
+    for (const { type, faction, weapon } of kf.unitWeapons) {
+      const definition = resolveUnitDef(type, faction)?.weapon;
+      if (definition) memo.set(weapon, definition);
     }
 
     // The map first, in place, so every other holder resolves to the live map and its arrays.
