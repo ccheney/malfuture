@@ -1,3 +1,12 @@
+import { unrestrictedRoster } from './skirmishRoster.js';
+import type { CampaignRosterSimLike } from './campaign/chapterRoster.js';
+export function getCampaignHudRosterView(
+  sim: CampaignRosterSimLike | null | undefined,
+  team: number,
+  factionId?: string | null
+) {
+  return unrestrictedRoster(factionId || sim?.teams?.[team]?.faction || 'ironbloom', sim?.mutators?.wonders === false);
+}
 /**
  * Production bindings for a build without authored missions. Keep the normal
  * skirmish command checks, visibility gates and budgets in their own systems.
@@ -43,7 +52,6 @@ export {
   absent as captureSimCampaignState,
   absent as computeSimCampaignHash,
   absent as findCampaignLiftOption,
-  absent as getCampaignHudRosterView,
   absent as getCampaignChapterRosterForTeam,
   absent as getCampaignNetCommandFailureReason,
   absent as getCampaignBuildingFailureReason,
