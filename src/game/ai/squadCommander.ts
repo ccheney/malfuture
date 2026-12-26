@@ -2396,32 +2396,22 @@ export class AISquadCommander {
     });
   }
 
-  _handleDefense(
-    myBuildings: AIBuildingState[],
-    myUnits: AIUnitState[],
-    visibleUnits: VisibleEnemyLike[],
-    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
-    influenceMap: AIInfluenceMap | null | undefined,
-    home: { x: number; z: number },
-    siegeCtx?: MonolithSiegeContext | null,
-    crisisState?: AICrisisState | null,
-    portalDefenseAnchors?: ReadonlyArray<{ x: number; z: number }> | null
-  ): void {
-    const assessThreat = this._assessThreat(
-      myBuildings,
-      myUnits,
-      visibleUnits,
-      perceptionSnap,
-      influenceMap,
-      home,
-      siegeCtx,
-      crisisState,
-      portalDefenseAnchors
-    );
+  _handleDefense(...args: Parameters<AISquadCommander['_assessThreat']>): void {
+    const assessThreat = this._assessThreat(...args);
 
     if (!assessThreat) return;
 
-    const { crisisMobilizing, skirmish, battery, threat, attackerPower, canStrikeBattery, defenders } = assessThreat;
+    const {
+      myUnits,
+      crisisState,
+      crisisMobilizing,
+      skirmish,
+      battery,
+      threat,
+      attackerPower,
+      canStrikeBattery,
+      defenders,
+    } = assessThreat;
     // During crisis mobilization, cap home screening to maxDefenseFraction (nearest units) so the main assault is never starved
     let selectedDefenders = defenders;
     if (skirmish) {
@@ -2717,20 +2707,7 @@ export class AISquadCommander {
     crisisState?: AICrisisState | null,
     defensiveDrop?: { x: number; z: number } | null
   ): void {
-    const localAbilities = this._localAbilities(
-      teamState,
-      myBuildings,
-      visibleUnits,
-      fog,
-      perceptionSnap,
-      home,
-      visibleBuildings,
-      myUnits,
-      crisisState,
-      defensiveDrop
-    );
-
-    if (!localAbilities) return;
+    this._localAbilities(myBuildings, visibleUnits, perceptionSnap);
 
     if (!this.usesPowers || !teamState.powerCooldowns) return;
 
@@ -2919,17 +2896,10 @@ export class AISquadCommander {
   }
 
   private _localAbilities(
-    teamState: AITeamState,
     myBuildings: AIBuildingState[],
     visibleUnits: VisibleEnemyLike[],
-    fog: AIFogLike | null,
-    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
-    home: { x: number; z: number },
-    visibleBuildings: VisibleEnemyLike[] = this._visibleBuildingsBuf,
-    myUnits: AIUnitState[] = this._myUnitsBuf,
-    crisisState?: AICrisisState | null,
-    defensiveDrop?: { x: number; z: number } | null
-  ) {
+    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined
+  ): void {
     const siegeCtx = perceptionSnap?.siegeContext ?? getMonolithSiegeContext(this.sim, this.team);
     const siegeRole = siegeCtx?.role ?? null;
 
@@ -2983,19 +2953,6 @@ export class AISquadCommander {
         this.sim.executeNetCommand?.(this.team, 'springSleeper', { sleeperId: s.id });
       }
     }
-
-    return {
-      teamState,
-      myBuildings,
-      visibleUnits,
-      fog,
-      perceptionSnap,
-      home,
-      visibleBuildings,
-      myUnits,
-      crisisState,
-      defensiveDrop,
-    };
   }
 
   _handleFactionTactics(
@@ -3332,28 +3289,16 @@ export class AISquadCommander {
     return { runner, buildingId: target.buildingId };
   }
 
-  _handleSappers(
-    teamState: AITeamState,
-    myBuildings: AIBuildingState[],
-    myUnits: AIUnitState[],
-    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
-    influenceMap: AIInfluenceMap | null | undefined,
-    home: { x: number; z: number },
-    crisisState?: AICrisisState | null
-  ): void {
-    const sapperTargets = this._sapperTargets(
-      teamState,
-      myBuildings,
-      myUnits,
-      perceptionSnap,
-      influenceMap,
-      home,
-      crisisState
-    );
+  _handleSappers(...args: Parameters<AISquadCommander['_sapperTargets']>): void {
+    const sapperTargets = this._sapperTargets(...args);
 
     if (!sapperTargets) return;
 
     const {
+      myUnits,
+      perceptionSnap,
+      influenceMap,
+      home,
       sappers,
       lowPowerUrgency,
       needsRecon,
@@ -5217,28 +5162,11 @@ export class AISquadCommander {
     this._dispatchFlankRaid(flankers, target, waypoint, 0, knownCounterBattery[0]?.id);
   }
 
-  _handleAttackWaves(
-    teamState: AITeamState,
-    myUnits: AIUnitState[],
-    fog: AIFogLike | null,
-    perceptionSnap: Partial<AIPerceptionSnapshot> | null | undefined,
-    influenceMap: AIInfluenceMap | null | undefined,
-    brainState: AIBrainState | null | undefined,
-    home: { x: number; z: number },
-    crisisState?: AICrisisState | null
-  ): void {
-    const waveSchedule = this._waveSchedule(
-      teamState,
-      myUnits,
-      fog,
-      perceptionSnap,
-      influenceMap,
-      brainState,
-      home,
-      crisisState
-    );
+  _handleAttackWaves(...args: Parameters<AISquadCommander['_waveSchedule']>): void {
+    const waveSchedule = this._waveSchedule(...args);
 
     if (!waveSchedule) return;
+    const { perceptionSnap, influenceMap, home } = waveSchedule;
 
     const musterColumn = this._musterColumn(waveSchedule);
 
