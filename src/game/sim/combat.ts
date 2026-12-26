@@ -24,7 +24,16 @@ import {
 } from '../ai/countdownPassage.js';
 import { popupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
-import { EMP_FIRE_THRESHOLD, RECOIL_DECAY, REPAIR_CONFIG, BUILDINGS, UNITS, VETERANCY } from '../config.js';
+import {
+  COMBAT_RULES,
+  FACTION_MECHANICS_CONSTANTS,
+  EMP_FIRE_THRESHOLD,
+  RECOIL_DECAY,
+  REPAIR_CONFIG,
+  BUILDINGS,
+  UNITS,
+  VETERANCY,
+} from '../config.js';
 import type { CoverField, WeaponDef } from '../types.js';
 import type { SimBuildingState, SimTarget, SimUnitState, Simulation } from '../simulation.js';
 import { ARMY_SIZE, type ExtendedWaypoint } from './commands.js';
@@ -135,7 +144,10 @@ function getTargetEngagementRange(
   effWeaponRange: number
 ): { dist: number; targetRadius: number; effectiveRange: number } {
   const dist = Math.hypot(target.x - u.x, target.z - u.z);
-  const targetRadius = target.kind === 'building' ? Math.max(target.w ?? 1, target.h ?? 1) * 0.8 : target.radius || 0.5;
+  const targetRadius =
+    target.kind === 'building'
+      ? Math.max(target.w ?? 1, target.h ?? 1) * COMBAT_RULES.attack.buildingRadiusMult
+      : target.radius || 0.5;
   return { dist, targetRadius, effectiveRange: effWeaponRange + targetRadius };
 }
 
@@ -317,7 +329,7 @@ const MARCH_DIST = 24 * TILE_SIZE;
 const MARCH_TICKS = 100;
 
 /** Damage multiplier behind a friendly fortress wall (applied in `damageUnit`). */
-export const WALL_COVER_DAMAGE_MULT = 0.7;
+export const WALL_COVER_DAMAGE_MULT = COMBAT_RULES.wall.coverMult;
 
 /**
  * Extra multiplier a cover field adds on top of wall cover. Field cover and wall cover do not
@@ -598,7 +610,10 @@ export const combatMethods = {
 
       u.cooldown = Math.max(
         0,
-        u.cooldown - dt * upkeepFactor(this.teams[u.team]?.upkeepShortfallSec) * ((u.empTimer || 0) > 0 ? 0.35 : 1.0)
+        u.cooldown -
+          dt *
+            upkeepFactor(this.teams[u.team]?.upkeepShortfallSec) *
+            ((u.empTimer || 0) > 0 ? COMBAT_RULES.status.empCooldownRateMult : 1.0)
       );
       u.recoil *= recoilDecay;
       if ((u.blindFlashTimer ?? 0) > 0) {
@@ -1354,7 +1369,9 @@ export const combatMethods = {
     const dist = Math.hypot(target.x - u.x, target.z - u.z);
     const minRange = u.weapon.minRange ?? 0;
     const targetRadius =
-      target.kind === 'building' ? Math.max(target.w ?? 1, target.h ?? 1) * 0.8 : target.radius || 0.5;
+      target.kind === 'building'
+        ? Math.max(target.w ?? 1, target.h ?? 1) * COMBAT_RULES.attack.buildingRadiusMult
+        : target.radius || 0.5;
     const effRange = this._getEffectiveRange(u.team, u.weapon, u);
     if (
       dist >= minRange &&
@@ -1426,12 +1443,16 @@ export const combatMethods = {
     const angVel = angleDiff(prevYaw, u.yaw) / dt;
     u.roll = clamp(angVel * 0.15, -0.18, 0.18);
 
-    const empSpeedMult = (u.empTimer || 0) > 0 ? 0.35 : 1.0;
+    const empSpeedMult = (u.empTimer || 0) > 0 ? COMBAT_RULES.status.empSpeedMult : 1.0;
     let craterSpeedMult = 1.0;
     if (!u.flying && this.map.craterDepth) {
       const craterVal = this.map.craterDepth[tileCoord(u.z) * MAP_SIZE + tileCoord(u.x)] || 0;
-      if (craterVal > 0.12) {
-        craterSpeedMult = clamp(1.0 - craterVal * 0.45, 0.52, 1.0);
+      if (craterVal > COMBAT_RULES.movement.craterThreshold) {
+        craterSpeedMult = clamp(
+          1.0 - craterVal * COMBAT_RULES.movement.craterSpeedPenalty,
+          COMBAT_RULES.movement.minCraterSpeedMult,
+          1.0
+        );
       }
     }
     const disasterSpeedMult = this.disasters?.getUnitSpeedMult?.(u) ?? 1.0;
@@ -1440,12 +1461,25 @@ export const combatMethods = {
     const docSpeedMult = docBonus?.speedMult ?? 1.0;
     const dirSpeedMult = this.strategy?.getDirectiveBonuses?.(u.team)?.speedMult ?? 1.0;
     const harpoonSpeedMult =
-      this.strategy?.getHarpoonSpeedMult?.(u) ?? ((u.harpoonedTimer ?? 0) > 0 ? (u.harpoonSlowMult ?? 0.4) : 1.0);
+      this.strategy?.getHarpoonSpeedMult?.(u) ??
+      ((u.harpoonedTimer ?? 0) > 0 ? (u.harpoonSlowMult ?? FACTION_MECHANICS_CONSTANTS.rustborn.harpoonSlowMult) : 1.0);
     const preySpeedMult = getPreyChaseSpeedMult(u);
-    const slagSlowMult = (u.slagSlowTimer ?? 0) > 0 ? (u.slagSlowMult ?? 0.75) : 1.0;
-    const magneticSlowMult = (u.magneticSlowTimer ?? 0) > 0 ? (u.magneticSlowMult ?? 0.5) : 1.0;
+    const slagSlowMult =
+      (u.slagSlowTimer ?? 0) > 0 ? (u.slagSlowMult ?? FACTION_MECHANICS_CONSTANTS.ironbloom.slagSlowMult) : 1.0;
+    const magneticSlowMult =
+      (u.magneticSlowTimer ?? 0) > 0
+        ? (u.magneticSlowMult ?? FACTION_MECHANICS_CONSTANTS.ironbloom.magneticSlowMult)
+        : 1.0;
     const scrapTier = u.scrapTier ?? 0;
-    const scrapSpeedMult = scrapTier >= 2 ? (docBonus?.nitroCharge ? 1.25 : 1.1) : scrapTier >= 1 ? 1.05 : 1.0;
+    const rustborn = FACTION_MECHANICS_CONSTANTS.rustborn;
+    const scrapSpeedMult =
+      scrapTier >= 2
+        ? docBonus?.nitroCharge
+          ? rustborn.nitroChargeSpeedMult
+          : rustborn.scrapTier2SpeedMult
+        : scrapTier >= 1
+          ? rustborn.scrapTier1SpeedMult
+          : 1.0;
     const stepDist = Math.min(
       dist,
       columnSpeed(this, u) *
@@ -1681,18 +1715,19 @@ export const combatMethods = {
     if (!weapon) return 0;
     const ts = this.teams[team];
     const docRangeMult = this.strategy?.getDoctrineBonuses?.(team)?.rangeMult ?? 1.0;
-    let r = weapon.range * (ts?.research?.has('upg_sat_optics') ? 1.2 : 1.0) * docRangeMult;
+    let r =
+      weapon.range * (ts?.research?.has('upg_sat_optics') ? COMBAT_RULES.research.opticsRangeMult : 1.0) * docRangeMult;
     if (attacker && attacker.kind === 'unit') {
       if (attacker.type === 'siege') r *= getSiegeAnchorModifiers(attacker).rangeMult;
       if (this.isUnitBehindFriendlyWall(attacker)) {
-        r *= 1.15;
+        r *= COMBAT_RULES.wall.rangeMult;
       }
     }
     if (attacker && (attacker.orbitalMirrorTimer ?? 0) > 0) {
-      r *= attacker.orbitalMirrorRangeMult ?? 1.15;
+      r *= attacker.orbitalMirrorRangeMult ?? FACTION_MECHANICS_CONSTANTS.glassbone.orbitalMirrorRangeMult;
     }
     if (attacker && (attacker.blindFlashTimer ?? 0) > 0) {
-      r *= 0.55;
+      r *= COMBAT_RULES.status.blindFlashRangeMult;
     }
     if (weapon?.projectile === 'swarm' && this.disasters) {
       r *= this.disasters.getSortieRangeMult(attacker || attackerFallbackPos(this, team));
@@ -1734,7 +1769,7 @@ function findSecondaryTarget(
     let bestBldIdx = Infinity;
     forEachSpatialBuildingInRadius(sim, x, z, maxRange + 5.5, (b, i) => {
       if (b.hp <= 0 || b._deadHandled || !sim.isEnemyTeam(team, b.team)) return;
-      const bRadius = Math.max(b.w, b.h) * 0.8;
+      const bRadius = Math.max(b.w, b.h) * COMBAT_RULES.attack.buildingRadiusMult;
       const lim = maxRange + bRadius;
       const dx = b.x - x;
       const dz = b.z - z;

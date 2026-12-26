@@ -5,6 +5,7 @@
 import { popupText, type PopupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
 import {
+  COMBAT_RULES,
   REPAIR_CONFIG,
   BUILDINGS,
   FACILITY_TIERS,
@@ -2165,8 +2166,9 @@ export const buildingsAndPowersMethods = {
         }
 
         const empRate = (b.empTimer || 0) > 0 ? 0.35 : 1.0;
-        const obeliskMult = b.type === 'obelisk' && ts.research.has('upg_power_grid') ? 1.2 : 1.0;
-        const aiRateMult = ts.research.has('upg_ai_telemetry') ? 1.2 : 1.0;
+        const obeliskMult =
+          b.type === 'obelisk' && ts.research.has('upg_power_grid') ? COMBAT_RULES.research.obeliskRateMult : 1.0;
+        const aiRateMult = ts.research.has('upg_ai_telemetry') ? COMBAT_RULES.research.telemetryRateMult : 1.0;
         const relicDefRate = this.relics?.getTeamBonuses?.(b.team)?.defenseFireRateMult ?? 1.0;
         const stratDir = this.strategy?.getDirectiveBonuses?.(b.team);
         const stratAdj = this.strategy?.getAdjacencyBonus?.(b);

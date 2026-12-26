@@ -1,0 +1,78 @@
+{
+  "structure": {
+    "smallArmsMult": 0.25,
+    "rocketMult": 0.35,
+    "directArmorMult": 0.55,
+    "breacherMult": 0.85,
+    "lockdownMult": 0.4
+  },
+  "wall": {
+    "coverMult": 0.7,
+    "rangeMult": 1.15,
+    "siegeMult": 1.25,
+    "lightMult": 0.25,
+    "directMult": 0.55,
+    "tier2Mult": 0.8,
+    "tier3Mult": 0.68,
+    "fracturedMult": 1.4
+  },
+  "movement": {
+    "craterThreshold": 0.12,
+    "craterSpeedPenalty": 0.45,
+    "minCraterSpeedMult": 0.52
+  },
+  "status": {
+    "empFireThreshold": 1.5,
+    "empCooldownRateMult": 0.35,
+    "empSpeedMult": 0.35,
+    "empBuildingDurationMult": 0.7,
+    "empDroneDamage": 120,
+    "blindFlashDamageMult": 0.55,
+    "blindFlashRangeMult": 0.55,
+    "defaultBurnSec": 4,
+    "defaultEmpPulseSec": 3.5,
+    "defaultEmpImpactSec": 3
+  },
+  "research": {
+    "opticsRangeMult": 1.2,
+    "obeliskRateMult": 1.2,
+    "telemetryRateMult": 1.2,
+    "voltaicAmmoMult": 1.25,
+    "swarmSpeedMult": 1.3,
+    "swarmSplashMult": 1.3,
+    "swarmBonusCount": 6
+  },
+  "attack": {
+    "firingRevealSec": 2,
+    "revealRadius": 4,
+    "revealDurationSec": 3,
+    "defaultAmbushMult": 1.5,
+    "minimumSortie": 6,
+    "emptyMagazineRetrySec": 0.25,
+    "buildingRadiusMult": 0.8,
+    "droneCollateralMult": 0.45
+  },
+  "splash": {
+    "projectileMult": 0.75,
+    "unitFalloff": 0.5,
+    "garrisonFalloff": 0.4,
+    "bridgeMult": 0.55,
+    "chokeMult": 0.85,
+    "propMult": 0.9,
+    "crystalPropMult": 1.4,
+    "explosivePropMult": 0.55,
+    "lightPropMult": 0.5,
+    "artilleryCrystalMult": 1.25
+  },
+  "rail": {
+    "chainMult": 0.65,
+    "propMult": 0.75,
+    "splashMult": 0.55,
+    "crystalMult": 1.15
+  },
+  "prism": {
+    "chainMult": 0.65,
+    "propMult": 0.7,
+    "splashMult": 0.5
+  }
+}

@@ -912,7 +912,10 @@ export const productionMethods = {
           const adj = this.strategy?.getAdjacencyBonus?.(tr);
           let trMult = adj?.prodSpeedMult ?? 1.0;
           if (ts.faction === 'ironbloom' && trMult === 1.0 && (tr.furnaceStacks ?? 0) > 0) {
-            trMult *= tr.furnaceStacks! >= 2 ? 1.35 : 1.2;
+            trMult *=
+              tr.furnaceStacks! >= 2
+                ? FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier2ProductionMult
+                : FACTION_MECHANICS_CONSTANTS.ironbloom.furnaceTier1ProductionMult;
           }
           const trFreezeMult =
             (tr.freezeTimer ?? 0) > 0 ? FACTION_MECHANICS_CONSTANTS.aurelia.regulatoryFreezeQueueMult : teamFreezeMult;
