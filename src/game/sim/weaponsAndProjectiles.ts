@@ -182,7 +182,8 @@ export const weaponsAndProjectilesMethods = {
     let killed = 0;
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
       const p = this.projectiles[i];
-      if (!p || !this.isEnemyTeam(friendlyTeam, p.team) || !p.interceptable) continue;
+      // A truce cannot disarm the pylon against a missile that can still hit it.
+      if (!p || !p.interceptable || !allowsImpact(this, p, p.team, friendlyTeam)) continue;
       if (Math.hypot(p.x - wx, p.z - wz) <= radius) {
         this.pushEffect({
           type: 'emp_zap',
