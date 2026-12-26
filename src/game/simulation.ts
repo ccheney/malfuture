@@ -63,6 +63,7 @@ import type {
   FindPathWorldFn,
   GameModeId,
   GauntletConfig,
+  GuardPost,
   LeviathanAuraBonuses,
   MapTheme,
   DestructionKind,
@@ -146,6 +147,7 @@ import {
 } from './sim/factionMechanics.js';
 import { recordNetEvent } from './sim/netWorldSync.js';
 import { createAiControllersForSim, snapshotUnitPrevPose, stepDronePrevAndDecay } from './sim/simHelpers.js';
+import { handOverStances } from './sim/pursuit.js';
 import { stepCampaignMissionRuntime } from './sim/campaignMissionRuntime.js';
 
 export interface SimQueueItem extends ProductionQueueItem {
@@ -249,7 +251,7 @@ export interface SimUnitState extends UnitState, SimUnitFactionStatus {
   droneSortieSize: number;
   droneLossMin: number;
   droneLossMax: number;
-  guardAnchor: { x: number; z: number } | null;
+  guardAnchor: GuardPost | null;
   path: Array<{ x: number; z: number }>;
   waypoints: SimWaypoint[];
   patrolPoints: Array<{ x: number; z: number }>;
@@ -2381,6 +2383,7 @@ export class Simulation {
     ts.isHuman = false;
     ts.isAI = true;
     ts.difficulty = Object.hasOwn(AI_DIFFICULTIES, difficulty) ? difficulty : 'normal';
+    handOverStances(this.units, teamIndex, ts);
     // The team leaves diplomacy: its stances go back to what the lobby set.
     this.strategy?.resetAiStances?.();
     const existing = this.aiControllers.find((c) => c && c.team === teamIndex);
@@ -2396,6 +2399,7 @@ export class Simulation {
     if (!ts) return false;
     ts.isHuman = true;
     ts.isAI = false;
+    handOverStances(this.units, teamIndex, ts);
     this.aiControllers = this.aiControllers.filter((c) => !c || c.team !== teamIndex);
     this.ai = this.aiControllers[0] || null;
     return true;

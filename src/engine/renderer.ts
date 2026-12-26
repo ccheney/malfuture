@@ -289,6 +289,7 @@ export class ComicRenderer {
   _commonLightingUbo: WebGLBuffer | null;
   _commonLightingData: Float32Array;
   _frameRenderSeq: number;
+  _selectedIds: Set<number> | null;
   _timeOfficeClock?: import('./render/timeOfficeClock.js').TimeOfficeClock;
   _commonTexturesBoundSeq: number;
   _uboSyncedSeq: number;
@@ -511,6 +512,7 @@ export class ComicRenderer {
     this._commonLightingUbo = null;
     this._commonLightingData = new Float32Array(COMMON_LIGHTING_UBO_FLOATS);
     this._frameRenderSeq = 0;
+    this._selectedIds = null;
     this._commonTexturesBoundSeq = 0;
     this._uboSyncedSeq = -1;
     this._uboSyncedTime = Number.NaN;
@@ -1549,6 +1551,7 @@ export class ComicRenderer {
     this.wave2Renderer?.update?.(sim, time, uiState?.paused ? 0 : dt);
     this._frameRenderSeq = ((this._frameRenderSeq || 0) + 1) | 0;
     if (this._frameRenderSeq === 0) this._frameRenderSeq = 1;
+    this._selectedIds = uiState?.selectedIds ?? null;
 
     let drawShadows = false;
     if (this.graphics.shadows) {

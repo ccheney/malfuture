@@ -328,6 +328,7 @@ export function resetUnitCombatOrders(u: SimUnitState): void {
   u.attackTargetId = null;
   u.attackPropId = null;
   u.attackMove = false;
+  u.guardAnchor = null;
 }
 
 /** Commit a planned path, including a ground unit's reachable endpoint for a blocked destination. */
@@ -346,7 +347,6 @@ export function startUnitMove(
   u.attackMove = attackMove;
   u._engagedTargetId = null;
   u.state = attackMove ? 'ATTACK_MOVE' : 'MOVING';
-  u.guardAnchor = u.stance === 'guard' ? { x: tx, z: tz } : null;
   u.stuckTimer = 0;
 }
 

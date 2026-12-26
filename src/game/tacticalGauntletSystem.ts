@@ -316,6 +316,14 @@ export function isHarvesterDockUnit(
   return t === 'harvester' || t === 'towrig' || Boolean(unit.isTowRig) || Boolean(UNITS[t]?.isTowRig);
 }
 
+/** The scrap collectors the SALVAGE dock button counts and Shift + the harvester key cycles. */
+export function isSalvagerDockUnit(
+  unit: { type?: string; hp?: number; dead?: boolean; isSalvager?: boolean } | null | undefined
+): boolean {
+  if (!unit || unit.dead || (unit.hp ?? 0) <= 0) return false;
+  return unit.type === 'salvager' || Boolean(unit.isSalvager);
+}
+
 export function evaluateGauntletMedal(params: {
   completionTimeSec: number;
   squadAlive: number;

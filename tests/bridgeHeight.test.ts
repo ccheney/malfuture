@@ -16,6 +16,7 @@ import { exportFogMemory, syncFogMemory } from '../src/game/fogMemory.js';
 import { movementHeight } from '../src/game/sim/movementHeight.js';
 import { entityPassMethods } from '../src/engine/render/entityPass.js';
 import { placementOverlayMethods } from '../src/engine/render/placementOverlay.js';
+import { SELECTION_RING } from '../src/engine/render/selectionMark.js';
 import { visibleBridgeSurface } from '../src/engine/render/bridgeSurface.js';
 import { composeNeighborhoods } from '../src/engine/render/neighborhoods.js';
 import { instancedBatchesMethods } from '../src/engine/render/instancedBatches.js';
@@ -219,18 +220,16 @@ test('interpolated models, shadows and selection use the same deck without movin
     selected: true,
   });
   const sim = { localTeam: 0, worldMechanics: { bridges: [br] }, units: [u] };
-  let bracketY = NaN,
+  let ringY: number[] = [],
     shadowY = NaN;
   const ctx = {
     _getUnitModel: () => ({ parts: [] }),
     sampleTerrainHeight: () => -0.4,
     _isFriendlyTeam: () => true,
     _getEntityTeamColors: () => ({}),
-    _pushSelectionBrackets: (_x: number, cy: number) => {
-      bracketY = cy;
-    },
-    _pushFxQuadRaw: (_x: number, cy: number) => {
-      shadowY = cy;
+    _pushFxQuadRaw: (...quad: number[]) => {
+      if (quad[17] === SELECTION_RING) ringY = [quad[1], quad[4], quad[7], quad[10]];
+      else shadowY = quad[1];
     },
   } as unknown as RendererContext;
   const item = entityPassMethods._buildRenderables.call(ctx, sim, 1, 0.5)[0];
@@ -242,7 +241,8 @@ test('interpolated models, shadows and selection use the same deck without movin
     minZ: 0,
     maxZ: 60,
   });
-  near(bracketY, y);
+  assert.equal(ringY.length, 4);
+  for (const corner of ringY) near(corner, y + 0.09);
   near(shadowY, y + 0.03);
   assert.equal(u.y, 0);
 });

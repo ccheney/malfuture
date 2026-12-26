@@ -394,6 +394,7 @@ describe('Campaign chapter roster enforcement (#333)', () => {
       assert.equal(dom.get('btn-tech').hidden, true);
       assert.equal(dom.get('btn-home').hidden, true);
       assert.equal(dom.get('btn-harv').hidden, true);
+      assert.equal(dom.get('btn-salv').hidden, true);
       assert.equal(dom.query('.sidebar-footer').hidden, true);
       assert.equal(dom.get('hudv2-market-bar').hidden, true);
       assert.equal(dom.get('hudv2-command-bar').hidden, true);

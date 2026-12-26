@@ -164,10 +164,13 @@ void main() {
   float reach = billow ? mod(emissive + 0.01, 64.0) : wash ? 1.3 : 0.0;
   float sceneDepth = 2.0;
   if (vSkipDepth < 0.5) {
-    sceneDepth = texelFetch(uDepthTex, ivec2(gl_FragCoord.xy * vec2(textureSize(uDepthTex, 0)) / uResolution), 0).z;
+    vec4 scene = texelFetch(uDepthTex, ivec2(gl_FragCoord.xy * vec2(textureSize(uDepthTex, 0)) / uResolution), 0);
+    sceneDepth = scene.z;
     if (vLinearDepth > sceneDepth + 0.0045 + reach / 160.0) {
       discard;
     }
+    // The slack is for uneven ground. A selection ring must not climb the tracks of the unit that stands in it.
+    if (mode > 36.5 && mode < 37.5 && scene.w > 0.001 && vLinearDepth > sceneDepth) discard;
   }
 
   vec3 col = vColor * (1.0 + (billow ? 0.0 : emissive * 0.65));
@@ -601,6 +604,20 @@ void main() {
     col = mix(blended, highlightCol, clamp(motes * 0.85 + tendril1 * 0.34, 0.0, 0.88))
       * (1.0 + emissive * 0.48 + motes * 0.38);
     alpha *= shape;
+  } else if (mode >= 36.5 && mode < 37.5) {
+    // Mode 37: selection ring (render/selectionMark.ts). Bright paint between two dark edges stands out on
+    // grass, sand, snow and asphalt alike. The strokes never get thinner than a pixel or so when zoomed out.
+    vec2 p = vUv * 2.0 - 1.0;
+    float r = length(p);
+    float px = length(p * gPx) / max(r, 1e-3);
+    float d = abs(r - 0.8);
+    float line = max(0.065, px * 1.1);
+    float edge = line + max(0.05, px);
+    float paint = 1.0 - smoothstep(line - px * 0.5, line + px * 0.5, d);
+    float ink = 1.0 - smoothstep(edge - px * 0.5, edge + px * 0.5, d);
+    float fill = 0.17 * (1.0 - smoothstep(0.78, 0.82, r));
+    col = mix(mix(col, FX_INK, ink), col, paint);
+    alpha *= max(fill, ink * mix(0.72, 1.0, paint));
   } else if (mode >= 17.5) {
     // Modes 18+: per-type site marking painted on the ground (see render/siteMarkings.ts).
     // paramZ = layer * 2 + emphasis (layer 0 paint, 1 owner inlay, 2 capture bar); paramY = variant or progress.

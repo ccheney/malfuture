@@ -193,7 +193,6 @@ function disembark(sim: Simulation, ship: SimUnitState, target: Point): boolean 
     u.vetXp = p.vetXp;
     u.popCost = p.popCost;
     u.stance = p.stance;
-    u.guardAnchor = u.stance === 'guard' ? pos : null;
     u.cooldown = p.cooldown;
     u.hp = p.hp;
     u.maxHp = p.maxHp;

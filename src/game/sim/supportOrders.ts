@@ -82,7 +82,6 @@ export function stepSupportOrder(sim: Simulation, u: SimUnitState, dt: number): 
       ) {
         u.moveGoal = { x, z };
         u.path = sim._computePathForUnit(u, x, z);
-        if (u.stance === 'guard') u.guardAnchor = { x, z };
       }
       if (u.path.length) {
         sim._followPath(u, dt);

@@ -835,7 +835,6 @@
   "uiHud.siegeCue.waveNeutralizedTitle": "OLEADA {wave} NEUTRALIZADA",
   "uiHud.squads.ariaGroup": "Pestañas de grupos de control",
   "uiHud.squads.ariaItem": "Grupo de control {n}",
-  "uiHud.squads.label": "GRUPOS",
   "uiHud.starship.phase.booster_catch": "CAPTURA PROPULSOR",
   "uiHud.starship.phase.booster_return": "RETORNO PROPULSOR",
   "uiHud.starship.phase.liftoff": "DESPEGUE",

@@ -835,7 +835,6 @@
   "uiHud.siegeCue.waveNeutralizedTitle": "第 {wave} 波已歼灭",
   "uiHud.squads.ariaGroup": "编队控制栏",
   "uiHud.squads.ariaItem": "{n} 号编队",
-  "uiHud.squads.label": "编队",
   "uiHud.starship.phase.booster_catch": "助推级捕捉",
   "uiHud.starship.phase.booster_return": "助推级返航",
   "uiHud.starship.phase.liftoff": "点火升空",

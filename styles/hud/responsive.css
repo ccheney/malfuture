@@ -24,10 +24,6 @@
   width: clamp(96px, calc(var(--ui-vw, 100vw) - 1272px), 148px);
 }
 
-:root[data-ui-compact-w='true'] .tactical-dock .hudv2-squad-label {
-  display: none;
-}
-
 :root[data-ui-compact-h='true'] .hud-intel-column {
   max-height: calc(var(--ui-vh, 100vh) - 110px - var(--inspector-card-h, 222px));
 }
@@ -73,18 +69,6 @@
   :where(:root:not([data-ui-auto-scale])) .music-picker-btn,
   :where(:root[data-ui-compact-w='true']) .music-picker-btn {
     width: clamp(96px, calc(var(--ui-vw, 100vw) - 1272px), 148px);
-  }
-
-  :where(:root:not([data-ui-auto-scale])) .tactical-dock .hudv2-squad-label,
-  :where(:root[data-ui-compact-w='true']) .tactical-dock .hudv2-squad-label {
-    display: none;
-  }
-
-  :where(:root:not([data-ui-auto-scale])) .tactical-dock .hudv2-squad-tab,
-  :where(:root[data-ui-compact-w='true']) .tactical-dock .hudv2-squad-tab,
-  :where(:root:not([data-ui-auto-scale])) .tactical-dock .dock-btn,
-  :where(:root[data-ui-compact-w='true']) .tactical-dock .dock-btn {
-    padding: 0 4px;
   }
 
   /* Front-end views (1280-1420 px wide) */

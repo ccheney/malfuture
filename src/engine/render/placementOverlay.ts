@@ -1,6 +1,6 @@
 /**
  * Building placement footprint grid, blocked exit apron boxes, influence zone contours,
- * selection brackets, rally lines, and unit status auras.
+ * selection rings and brackets, rally lines, and unit status auras.
  */
 
 import { TILE_SIZE, MAP_SIZE, lerp } from '../math.js';
@@ -15,6 +15,8 @@ import {
   type VisibilityUnitLike,
 } from '../../game/visibilityHelpers.js';
 import { STATUS } from './unitStatus.js';
+import { isEntitySelected, pushSelectionRing, selectionColor } from './selectionMark.js';
+import { drawPlacementRange, drawWeaponRanges, type RangeSource } from './weaponRange.js';
 import { visibleBridgeSurface } from './bridgeSurface.js';
 import { groundLift } from '../../game/sim/movementHeight.js';
 import { isRenderReducedMotion } from './postProcess.js';
@@ -263,13 +265,16 @@ export const placementOverlayMethods = {
     const { minX: fxMinX, maxX: fxMaxX, minZ: fxMinZ, maxZ: fxMaxZ } = fxBounds;
     const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
 
+    // Selected units and buildings the viewer can see right now. Filled below, where each one passes the fog checks.
+    const inView: RangeSource[] = [];
+
     // 1. Selection brackets (ref_hud_vfx.png corner bracket style) & Rally lines
     const checkFogEnemy = !this.ignoreFog && localTeam >= 0;
     let drawnEnemyBuildingIds: Set<number> | null = null;
     for (let i = 0; i < buildings.length; i++) {
       const b = buildings[i] as RenderEntityData | undefined;
       if (!b || !isLiveEntity(b)) continue;
-      const isSelected = Boolean(b.selected || (selectedSet && b.id !== undefined && selectedSet.has(b.id)));
+      const isSelected = isEntitySelected(b, selectedSet);
       // No per-building ground quad: the model plinth, the sun shadow and the height-field contact AO in
       // terrainCel.frag already ground every building, and the old radial quad showed about 3% at the footprint edge.
       if (!isSelected) continue;
@@ -312,8 +317,8 @@ export const placementOverlayMethods = {
       const bw = bwHalf + 0.25;
       const bd = bdHalf + 0.25;
       const selFx = getPalette().fx; // Standard mode: PALETTE.fx; colour-vision modes: their friend/foe colours
-      const bCol = bTeam === localTeam ? selFx.selectGreen : friendly ? selFx.harvestCyan : selFx.attackRed;
-      this._pushSelectionBrackets(bx, by, bz, bw, bd, bCol, 0.96);
+      this._pushSelectionBrackets(bx, by, bz, bw, bd, selectionColor(this, sim, bTeam), 0.96);
+      inView.push({ entity: b, x: bx, z: bz });
 
       // Rally line for Droid Assembly / War Foundry
       const rallyX = optNum(b.rallyX);
@@ -392,7 +397,7 @@ export const placementOverlayMethods = {
       const uZVal = numVal(u.z, 0);
       const ux = lerp(numVal(u.prevX, uXVal), uXVal, alpha);
       const uz = lerp(numVal(u.prevZ, uZVal), uZVal, alpha);
-      const isSelected = Boolean(u.selected || (selectedSet && u.id !== undefined && selectedSet.has(u.id)));
+      const isSelected = isEntitySelected(u, selectedSet);
       if (!isSelected && (ux < fxMinX || ux > fxMaxX || uz < fxMinZ || uz > fxMaxZ)) continue;
       const uTeam = numVal(u.team, 0);
       const isFriendly = this._isFriendlyTeam(sim, uTeam);
@@ -414,7 +419,6 @@ export const placementOverlayMethods = {
       const deck = bridgeY?.(ux, uz, terrainY, groundLift(u) > 0);
       const groundY = deck ?? terrainY;
       const isFlying = Boolean(u.flying || unitDef?.flying);
-      const uy = isFlying || deck !== undefined ? groundY : (optNum(u.y) ?? groundY);
       const rawRad = u.radius ?? unitDef?.radius ?? 0.65;
       const rad = rawRad * getUnitVisualScale(uType) + 0.2;
 
@@ -483,20 +487,12 @@ export const placementOverlayMethods = {
       }
 
       if (isSelected) {
-        const localTeam = sim?.localTeam ?? sim?.playerTeam ?? 0;
-        const selFx = getPalette().fx; // Standard mode: PALETTE.fx; colour-vision modes: their friend/foe colours
-        const col =
-          uTeam === localTeam
-            ? uType === 'harvester'
-              ? selFx.harvestCyan
-              : selFx.selectGreen
-            : isFriendly
-              ? selFx.harvestCyan
-              : selFx.attackRed;
-        this._pushSelectionBrackets(ux, uy, uz, rad, rad, col, 0.95);
+        pushSelectionRing(this, ux, uz, rad, selectionColor(this, sim, uTeam), deck);
+        inView.push({ entity: u, x: ux, z: uz });
         // Queued move and patrol paths are drawn once, by the HUD overlay (getOrderPathPoints in src/ui/hud.ts).
       }
     }
+    if (sim && inView.length > 0) drawWeaponRanges(this, sim, inView, fxBounds);
   },
 
   _pushPlacementOverlay(
@@ -618,11 +614,13 @@ export const placementOverlayMethods = {
       }
     }
 
+    const cx = (placement.tx + pw * 0.5) * TILE_SIZE;
+    const cz = (placement.tz + ph * 0.5) * TILE_SIZE;
+    if (sim) drawPlacementRange(this, sim, placement.type, cx, cz);
+
     // Ghost Expansion Preview Ring showing how much NEW territory this structure will add
     const infRadTiles = ('influenceRadius' in def ? def.influenceRadius : 0) || 0;
     if (infRadTiles > 0) {
-      const cx = (placement.tx + pw * 0.5) * TILE_SIZE;
-      const cz = (placement.tz + ph * 0.5) * TILE_SIZE;
       const r = infRadTiles * TILE_SIZE;
       const ringCol = placement.valid ? (sem ? sem.allyRgb : PALETTE.fx.harvestCyan) : badCol;
       const ringAlpha = placement.valid ? 0.72 : 0.42;

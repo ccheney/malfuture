@@ -661,7 +661,6 @@ test('layout: settings status is a short state, the inspector has no fixed heigh
   assert.match(narrow, /\.inspector-card \{\s*width: 420px;\s*\}/);
   assert.doesNotMatch(narrow, /\.inspector-emblem-wrap/);
   assert.match(inspector, /\.inspector-emblem-wrap \{[^}]*width: 56px;\s*height: 56px;/);
-  assert.match(narrow, /\.tactical-dock \.hudv2-squad-label \{\s*display: none;/);
   assert.match(read('styles', 'hud', 'topbar.css'), /flex: 0 1 140px;\s*\/\*[^*]*\*\/\s*min-width: max-content;/);
 });
 
@@ -2543,6 +2542,42 @@ test('floating text sets up the canvas once and only for visible popups', () => 
   );
 });
 
+test('a damaged unit you did not select gets a slim bar; only the selection gets the framed one', () => {
+  const hud = Object.create(HUDController.prototype);
+  hud._projScratch = { x: 0, y: 0, ndcZ: 0, visible: true };
+  hud._overlaySelectedSet = new Set();
+  const sim = {
+    localTeam: 0,
+    teams: [{ faction: 'ironbloom' }, { faction: 'glassbone' }],
+    units: [
+      { id: 1, team: 0, type: 'tank', hp: 60, maxHp: 100, x: 10, z: 10 },
+      { id: 2, team: 0, type: 'harvester', hp: 60, maxHp: 100, x: 30, z: 10 },
+      { id: 3, team: 1, type: 'tank', hp: 60, maxHp: 100, x: 50, z: 10 },
+    ],
+    buildings: [],
+    repairDrones: [],
+  };
+  // Every unit's rectangles, by which third of the row they are in: frame (selected only), bed, fill.
+  const bars = (selectedIds: number[]) => {
+    const ctx = makeRecordingCtx();
+    hud._drawEntityOverlays(ctx, sim, { selectedIds }, flatViewProj(), 800, 600);
+    const rects = ctx.ops.filter((o) => o.op === 'fillRect');
+    return [440, 520, 600].map((cx) => rects.filter((o) => Math.abs((o.x ?? 0) + (o.w ?? 0) / 2 - cx) < 30));
+  };
+  const green = getSemanticPalette('normal').friendlyHex;
+  const [tank, hauler, enemy] = bars([1]);
+  assert.equal(tank.length, 3);
+  assert.deepEqual([tank[0].style, tank[0].w, tank[0].h], [green, 32, 10], 'a frame in the selection colour');
+  assert.equal(tank[2].h, 4);
+  assert.equal(hauler.length, 2, 'no frame on a hauler outside the selection');
+  assert.equal(hauler[1].h, 2);
+  assert.equal(enemy[1].h, 4, 'enemy bars keep their size: you aim by them');
+
+  const [, chosenHauler] = bars([2]);
+  assert.equal(chosenHauler[0].style, green, 'a selected hauler looks as selected as a tank');
+  assert.equal(chosenHauler[2].h, 4);
+});
+
 test('Standard mode draws the HUD overlay colours from before the colour-vision work', () => {
   const hud = Object.create(HUDController.prototype);
   hud._projScratch = { x: 0, y: 0, ndcZ: 0, visible: true };
@@ -3329,6 +3364,7 @@ test('Issue #223: InputController pointercancel/Escape wall abort, KeyZ non-comb
     window: { addEventListener() {}, removeEventListener() {} },
     document: { documentElement: { addEventListener() {} }, addEventListener() {} },
   });
+  const cycled: string[] = [];
   try {
     type InputOpts = ConstructorParameters<typeof InputController>[1];
     const ic = new InputController(fakeCanvas as unknown as HTMLCanvasElement, {
@@ -3336,6 +3372,8 @@ test('Issue #223: InputController pointercancel/Escape wall abort, KeyZ non-comb
       getSim: () => fakeSim as unknown as ReturnType<InputOpts['getSim']>,
       uiState,
       nativeRtsControls: true,
+      onJumpToHarvester: () => cycled.push('hauler'),
+      onJumpToSalvager: () => cycled.push('crawler'),
     });
     let committed = 0;
     const icAny = ic as unknown as {
@@ -3358,6 +3396,13 @@ test('Issue #223: InputController pointercancel/Escape wall abort, KeyZ non-comb
     assert.equal(committed, 0, 'pointercancel must not commit wall purchases');
     assert.equal(icAny._wallPainting, false);
     assert.equal(uiState.placement.lineTiles, null);
+
+    // I cycles the haulers and Shift+I the salvage crawlers, on whichever key the player bound.
+    const press = (code: string, shiftKey: boolean) =>
+      icAny._onKeyDown({ code, metaKey: false, ctrlKey: false, altKey: false, shiftKey });
+    press('KeyI', false);
+    press('KeyI', true);
+    assert.deepEqual(cycled, ['hauler', 'crawler']);
 
     // KeyZ stops harvester & engineer (non-combat units)
     icAny._onKeyDown({ code: 'KeyZ', metaKey: false, ctrlKey: false, altKey: false, shiftKey: false });

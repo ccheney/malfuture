@@ -73,6 +73,7 @@ import {
   type VisibilityUnitLike,
 } from '../../game/visibilityHelpers.js';
 import { isRenderReducedMotion } from './postProcess.js';
+import { isEntitySelected, selectionColor } from './selectionMark.js';
 import {
   getUnitSecondaryMotion,
   getUnitVeterancyStyle,
@@ -400,14 +401,27 @@ function writeOutlineColor(
   out[offset + 2] = clamp((col[2] ?? 1) * lift, 0, 1.2);
 }
 
+/** A selected unit wears the selection colour. The rest keep their team colour. */
+function outlineColor(
+  ctx: RendererContext,
+  sim: RenderSimulationLike | null | undefined,
+  item: RenderableItem
+): readonly [number, number, number] | number[] {
+  return isEntitySelected(item.entity, ctx._selectedIds)
+    ? selectionColor(ctx, sim, numVal(item.entity.team, 0))
+    : item.factionColors.primary;
+}
+
 function forEachOutlineUnit(
+  ctx: RendererContext,
+  sim: RenderSimulationLike | null | undefined,
   drawList: RenderableItem[],
   visit: (item: RenderableItem, r: number, g: number, b: number) => void
 ): void {
   for (let i = 0; i < drawList.length; i++) {
     const item = drawList[i];
     if (!item.inCamera || item.isBuilding || typeof item.entity?.team !== 'number') continue;
-    writeOutlineColor(item.factionColors.primary, outlineScratch, 0);
+    writeOutlineColor(outlineColor(ctx, sim, item), outlineScratch, 0);
     visit(item, outlineScratch[0], outlineScratch[1], outlineScratch[2]);
   }
 }
@@ -472,7 +486,7 @@ function prepareEntityFrame(
         item.fractureAge
       );
       const outline = material.length - 4;
-      if (outlined) writeOutlineColor(fc.primary, material, outline);
+      if (outlined) writeOutlineColor(outlineColor(ctx, sim, item), material, outline);
       else material[outline] = material[outline + 1] = material[outline + 2] = 0;
       material[outline + 3] = item.objectId;
     }
@@ -2039,7 +2053,7 @@ export const entityPassMethods = {
         for (let f = 0; f < frame.outlineFallback.length; f++) {
           const entry = frame.outlineFallback[f];
           if (u.uOutlineColor) {
-            writeOutlineColor(entry.item.factionColors.primary, outlineScratch, 0);
+            writeOutlineColor(outlineColor(this, sim, entry.item), outlineScratch, 0);
             gl.uniform3f(u.uOutlineColor, outlineScratch[0], outlineScratch[1], outlineScratch[2]);
           }
           if (u.uObjectId) gl.uniform1f(u.uObjectId, entry.item.objectId);
@@ -2062,7 +2076,7 @@ export const entityPassMethods = {
     if (!prog) return;
     const u = bindUnitOutlineProgram(this, gl, prog, camera, time, radNdcX, radNdcY);
 
-    forEachOutlineUnit(drawList, (item, r, g, b) => {
+    forEachOutlineUnit(this, sim, drawList, (item, r, g, b) => {
       if (u.uOutlineColor) gl.uniform3f(u.uOutlineColor, r, g, b);
       if (u.uObjectId) gl.uniform1f(u.uObjectId, item.objectId);
 

@@ -263,6 +263,7 @@ describe('Tactical Gauntlet UI, Lobby, HUD & Sync (#213)', () => {
       assert.equal(dom.get('powers-bar').hidden, true);
       assert.equal(dom.get('btn-home').hidden, true);
       assert.equal(dom.get('btn-harv').hidden, true);
+      assert.equal(dom.get('btn-salv').hidden, true);
       assert.equal(dom.query('.ribbon-resources').hidden, true);
       assert.equal(dom.get('gauntlet-objectives-pill').hidden, false);
       assert.equal(dom.get('gauntlet-squad-panel').hidden, false);

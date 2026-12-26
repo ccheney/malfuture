@@ -73,8 +73,10 @@ export const REPLAY_VERSION = 2;
  * 2.15.0: Rebalanced unit population and AI Yard expansion.
  * 2.16.0: Orbiting logistics flights and collateral damage from ground bursts.
  * 2.17.0: Units ordered together share the search for their way.
+ * 2.18.0: Human teams' units start in Guard, chase only what is in sight of their post and return to it.
+ * An attack-move goes on to its goal after each kill.
  */
-export const REPLAY_SIM_VERSION = '2.17.0';
+export const REPLAY_SIM_VERSION = '2.18.0';
 
 /** True when a replay was recorded under different simulation rules than this build runs. */
 export function replaySimVersionDiffers(header: { simVersion?: unknown } | null | undefined): boolean {

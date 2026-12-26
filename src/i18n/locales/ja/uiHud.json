@@ -835,7 +835,6 @@
   "uiHud.siegeCue.waveNeutralizedTitle": "WAVE {wave} 無力化完了",
   "uiHud.squads.ariaGroup": "部隊グループタブ",
   "uiHud.squads.ariaItem": "部隊グループ {n}",
-  "uiHud.squads.label": "部隊",
   "uiHud.starship.phase.booster_catch": "ブースター捕捉",
   "uiHud.starship.phase.booster_return": "ブースター帰還",
   "uiHud.starship.phase.liftoff": "リフトオフ",
