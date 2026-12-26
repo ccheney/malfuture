@@ -180,9 +180,10 @@ export interface UploadedMeshLike {
   indexCount: number;
   vertexCount?: number;
   indexType?: number;
+  lodCount?: number;
   stored?: StoredMesh;
   vertices?: Float32Array | number[] | null;
-  indices?: Uint32Array | number[] | null;
+  indices?: Uint16Array | Uint32Array | number[] | null;
   bounds?: MeshBounds | null;
   parts?: ModelPartLike[];
   mesh?: UploadedMeshLike | null;
@@ -195,6 +196,7 @@ export interface ModelPartLike {
   indexCount: number;
   vertexCount?: number;
   indexType?: number;
+  lodCount?: number;
   role?: string;
   minTier?: number;
   maxTier?: number;
@@ -210,7 +212,7 @@ export interface ModelPartLike {
   bounds?: MeshBounds | null;
   stored?: StoredMesh;
   vertices?: Float32Array | number[] | null;
-  indices?: Uint32Array | number[] | null;
+  indices?: Uint16Array | Uint32Array | number[] | null;
   mesh?: UploadedMeshLike | null;
 }
 
@@ -225,7 +227,7 @@ export interface ModelEntryLike {
   ebo?: WebGLBuffer | null;
   indexCount?: number;
   vertices?: Float32Array | number[] | null;
-  indices?: Uint32Array | number[] | null;
+  indices?: Uint16Array | Uint32Array | number[] | null;
   mesh?: UploadedMeshLike | null;
   smokeAnchors?: Array<[number, number, number] | [number, number, number, number]>;
   nativeScale?: boolean;
@@ -891,7 +893,7 @@ export interface RenderMapLike {
     ebo?: WebGLBuffer | null;
     indexCount?: number;
     vertices?: Float32Array | number[];
-    indices?: Uint32Array | number[];
+    indices?: Uint16Array | Uint32Array | number[];
   };
   getHeightAt?: (wx: number, wz: number) => number;
   getHeightAtWorld?: (wx: number, wz: number) => number;
@@ -1415,6 +1417,7 @@ export interface RendererContext
   _commonLightingUbo?: WebGLBuffer | null;
   _commonLightingData?: Float32Array;
   _frameRenderSeq?: number;
+  _distantModels?: boolean;
   /** The units and buildings selected in this frame. */
   _selectedIds?: Set<number> | null;
   _timeOfficeClock?: import('./timeOfficeClock.js').TimeOfficeClock;

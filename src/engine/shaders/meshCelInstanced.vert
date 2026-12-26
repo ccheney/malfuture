@@ -24,7 +24,7 @@ out vec3 vLocalNormal;
 out vec3 vWorldNormal;
 out vec3 vColor;
 out vec3 vFlags;
-out vec3 vCorners;
+out vec4 vCorners;
 flat out vec4 vFacPrimary_ObjId;
 flat out vec4 vFacSecondary_HitFlash;
 flat out vec4 vFacAccent_Emissive;
@@ -58,7 +58,7 @@ void main() {
   vWorldNormal = worldN;
   vColor = aColor;
   vFlags = aFlags;
-  vCorners = aCorners.xyz;
+  vCorners = aCorners.xyz == vec3(0.0) && aCorners.w == 1.0 ? vec4(0.0) : aCorners;
   vFacPrimary_ObjId = iFacPrimary_ObjId;
   vFacSecondary_HitFlash = vec4(swatch(iPalette_Flash_Emissive.x), iPalette_Flash_Emissive.z);
   vFacAccent_Emissive = vec4(swatch(iPalette_Flash_Emissive.y), iPalette_Flash_Emissive.w);

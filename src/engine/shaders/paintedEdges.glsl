@@ -3,9 +3,9 @@
 // as having no corners.
 const float EDGE_RANGE = 16.0;
 
-float cornerDistance(vec3 corners) {
-  vec3 d = EDGE_RANGE * (1.0 - corners);
-  return min(d.x, min(d.y, d.z));
+float cornerDistance(vec4 corners) {
+  vec4 d = EDGE_RANGE * (1.0 - corners);
+  return min(min(d.x,d.w), min(d.y, d.z));
 }
 
 // 1 once a model is so far off that its parts are only pixels wide. The compositor thins its ink by it.

@@ -1,3 +1,4 @@
+import { type BakedGeometry, type ModelIndices, packVertices, unpackVertices, MODEL_STRIDE } from './modelVertex.js';
 /**
  * The model library's geometry, kept small. A match draws under half of the models, so a stored mesh
  * takes graphics memory only once it is wanted. The page's own copy stays, for that moment and for a
@@ -14,7 +15,8 @@ type Ids = Uint8Array | Uint16Array | Uint32Array;
 
 export interface MeshData {
   vertices: Float32Array;
-  indices: Uint32Array;
+  indices: ModelIndices;
+  baked?: BakedGeometry;
 }
 
 interface PackedMesh {
@@ -22,7 +24,8 @@ interface PackedMesh {
   values: Uint32Array[];
   ids: Ids[];
   /** Null when the triangles simply use the vertices in order. */
-  indices: Ids | null;
+  indices: Uint8Array | null;
+  short: boolean;
 }
 
 /** Browsers from before 2024 cannot free a list's memory on demand. */
@@ -64,6 +67,59 @@ function distinctRuns(words: Uint32Array, count: number, offset: number, size: n
   return [runs, new (idsFor(first.length) as Uint32ArrayConstructor)(ids.subarray(0, count))];
 }
 
+// Most references are to the preceding few corners. Code 0 is a shared quad,
+// 1..254 a signed delta, and 255 an absolute index (also for large terrain).
+function packIndices(indices: ModelIndices): Uint8Array {
+  const out = new Uint8Array(indices.length * 5);
+  let at = 0,
+    prev = -1;
+  for (let i = 0; i < indices.length; i++) {
+    const v = indices[i];
+    if (
+      v === prev + 1 &&
+      indices[i + 1] === v + 1 &&
+      indices[i + 2] === v + 2 &&
+      indices[i + 3] === v &&
+      indices[i + 4] === v + 2 &&
+      indices[i + 5] === v + 3
+    ) {
+      out[at++] = 0;
+      prev = v + 3;
+      i += 5;
+      continue;
+    }
+    const code = v - prev + 127;
+    if (code > 0 && code < 255) out[at++] = code;
+    else {
+      out[at++] = 255;
+      for (let j = 0; j < 32; j += 8) out[at++] = v >>> j;
+    }
+    prev = v;
+  }
+  return out.slice(0, at);
+}
+
+function unpackIndices(from: Uint8Array, to: ModelIndices): void {
+  let at = 0,
+    prev = -1;
+  for (let i = 0; i < from.length; i++) {
+    const code = from[i];
+    if (code === 0) {
+      to[at++] = prev + 1;
+      to[at++] = prev + 2;
+      to[at++] = prev + 3;
+      to[at++] = prev + 1;
+      to[at++] = prev + 3;
+      to[at++] = prev + 4;
+      prev += 4;
+    } else {
+      prev =
+        code === 255 ? (from[++i] | (from[++i] << 8) | (from[++i] << 16) | (from[++i] << 24)) >>> 0 : prev + code - 127;
+      to[at++] = prev;
+    }
+  }
+}
+
 function packMesh({ vertices, indices }: MeshData): PackedMesh {
   const count = vertices.length / VERTEX_STRIDE;
   const words = new Uint32Array(vertices.buffer, vertices.byteOffset, vertices.length);
@@ -73,10 +129,10 @@ function packMesh({ vertices, indices }: MeshData): PackedMesh {
     [values[g], ids[g]] = distinctRuns(words, count, offset, GROUPS[g]);
   let inOrder = true;
   for (let i = 0; inOrder && i < indices.length; i++) inOrder = indices[i] === i;
-  return { values, ids, indices: inOrder ? null : new (idsFor(count) as Uint32ArrayConstructor)(indices) };
+  return { values, ids, short: indices instanceof Uint16Array, indices: inOrder ? null : packIndices(indices) };
 }
 
-function unpackMesh({ values, ids, indices }: PackedMesh, indexCount: number): MeshData {
+function unpackMesh({ values, ids, indices, short }: PackedMesh, indexCount: number): MeshData {
   const count = ids[0].length;
   const words = new Uint32Array(count * VERTEX_STRIDE);
   for (let g = 0, offset = 0; g < GROUPS.length; offset += GROUPS[g++]) {
@@ -86,7 +142,9 @@ function unpackMesh({ values, ids, indices }: PackedMesh, indexCount: number): M
     for (let i = 0, at = offset; i < count; i++, at += VERTEX_STRIDE)
       for (let k = 0, v = id[i] * size; k < size; k++) words[at + k] = from[v + k];
   }
-  const all = indices ? new Uint32Array(indices) : new Uint32Array(indexCount);
+  const Index = short ? Uint16Array : Uint32Array;
+  const all = new Index(indexCount);
+  if (indices) unpackIndices(indices, all);
   if (!indices) for (let i = 0; i < indexCount; i++) all[i] = i;
   return { vertices: new Float32Array(words.buffer), indices: all };
 }
@@ -99,7 +157,9 @@ export class StoredMesh {
 
   constructor(data: MeshData) {
     this.data = data;
-    this.vertexCount = Math.floor(data.vertices.length / VERTEX_STRIDE);
+    this.vertexCount = data.baked
+      ? data.baked.packed.length / MODEL_STRIDE
+      : Math.floor(data.vertices.length / VERTEX_STRIDE);
     this.indexCount = data.indices.length;
   }
 
@@ -108,9 +168,20 @@ export class StoredMesh {
     return 'values' in this.data;
   }
 
-  /** The full vertex and index lists, bit for bit. Do not keep or change them. */
+  get baked(): BakedGeometry | undefined {
+    return 'values' in this.data ? undefined : this.data.baked;
+  }
+
+  /** Baked buffers can share a GLB allocation. Never transfer or release a sub-view. */
+  get sourceIndices(): ModelIndices | undefined {
+    return 'values' in this.data ? undefined : this.data.indices;
+  }
+
+  /** Decode only for CPU jobs such as debris partitioning. Do not retain these lists. */
   read(): MeshData {
-    return 'values' in this.data ? unpackMesh(this.data, this.indexCount) : this.data;
+    if ('values' in this.data) return unpackMesh(this.data, this.indexCount);
+    if (this.data.baked) return { vertices: unpackVertices(this.data.baked.packed), indices: this.data.indices };
+    return this.data;
   }
 
   /**
@@ -120,7 +191,7 @@ export class StoredMesh {
    */
   pack(): void {
     const { data } = this;
-    if (!canRelease || 'values' in data || data.vertices.length % VERTEX_STRIDE) return;
+    if (!canRelease || 'values' in data || data.baked || data.vertices.length % VERTEX_STRIDE) return;
     this.data = packMesh(data);
     release(data.vertices);
     release(data.indices);
@@ -178,15 +249,28 @@ export function fillMesh(gl: WebGL2RenderingContext, vbo: WebGLBuffer | null | u
   const mesh = vbo ? unfilled.get(vbo) : undefined;
   if (!vbo || !mesh) return;
   unfilled.delete(vbo);
-  const { vertices, indices } = mesh.stored.read();
-  const edges = computeEdgeDistances(vertices, indices);
+
   const upload = (buffer: WebGLBuffer | null, data: ArrayBufferView<ArrayBuffer>) => {
     gl.bindBuffer(gl.COPY_WRITE_BUFFER, buffer);
     gl.bufferData(gl.COPY_WRITE_BUFFER, data, gl.STATIC_DRAW);
   };
-  upload(vbo, vertices as Float32Array<ArrayBuffer>);
+  const baked = mesh.stored.baked;
+  if (baked) {
+    upload(vbo, baked.packed as Uint8Array<ArrayBuffer>);
+    upload(mesh.edges, baked.edges as Uint16Array<ArrayBuffer>);
+    upload(mesh.ebo, mesh.stored.sourceIndices! as Uint16Array<ArrayBuffer>);
+    gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
+    return;
+  }
+  const { vertices, indices } = mesh.stored.read();
+  const edges = computeEdgeDistances(vertices, indices);
+  const packed = packVertices(vertices);
+  upload(vbo, packed as Uint8Array<ArrayBuffer>);
+  release(packed);
   upload(mesh.edges, edges as Uint16Array<ArrayBuffer>);
-  upload(mesh.ebo, indices as Uint32Array<ArrayBuffer>);
+  const short = mesh.stored.vertexCount <= 65535;
+  const elements = short && indices instanceof Uint32Array ? new Uint16Array(indices) : indices;
+  upload(mesh.ebo, elements as Uint16Array<ArrayBuffer>);
   gl.bindBuffer(gl.COPY_WRITE_BUFFER, null);
   release(edges);
   if (!mesh.stored.packed) return;

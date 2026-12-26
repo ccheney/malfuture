@@ -1,3 +1,4 @@
+import { modelBuffer, MODEL_STRIDE } from '../modelVertex.js';
 /**
  * Shared WebGL2 instanced mesh-part batcher for `meshCelInstanced` (32 floats/instance)
  * and `shadowMatrixInstanced` (12 floats/instance).
@@ -22,6 +23,7 @@ export interface BatchablePart {
   ebo?: WebGLBuffer | null;
   indexCount: number;
   indexType?: number;
+  lodCount?: number;
   positionStrideBytes?: number;
 }
 
@@ -220,7 +222,14 @@ export function createPartInstanceVao(
   else {
     gl.bindBuffer(gl.ARRAY_BUFFER, part.vbo ?? null);
     gl.enableVertexAttribArray(0);
-    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, part.positionStrideBytes ?? VERTEX_STRIDE_BYTES, 0);
+    gl.vertexAttribPointer(
+      0,
+      3,
+      gl.FLOAT,
+      false,
+      part.positionStrideBytes ?? (modelBuffer(part.vbo) ? MODEL_STRIDE : VERTEX_STRIDE_BYTES),
+      0
+    );
   }
   gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, part.ebo ?? null);
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
@@ -405,16 +414,18 @@ export function drawInstancedPartList(
   gl: WebGL2RenderingContext,
   parts: ReadonlyArray<{ vao: WebGLVertexArrayObject | null; mesh: BatchablePart }>,
   drawCount: number,
-  stats?: { drawCalls: number; triangles: number } | null
+  stats?: { drawCalls: number; triangles: number } | null,
+  distant = false
 ): void {
   for (let p = 0; p < parts.length; p++) {
     const part = parts[p];
     fillMesh(gl, part.mesh.vbo);
     gl.bindVertexArray(part.vao);
-    gl.drawElementsInstanced(gl.TRIANGLES, part.mesh.indexCount, part.mesh.indexType || gl.UNSIGNED_INT, 0, drawCount);
+    const indexCount = distant ? (part.mesh.lodCount ?? part.mesh.indexCount) : part.mesh.indexCount;
+    gl.drawElementsInstanced(gl.TRIANGLES, indexCount, part.mesh.indexType || gl.UNSIGNED_INT, 0, drawCount);
     if (stats) {
       stats.drawCalls++;
-      stats.triangles += (part.mesh.indexCount / 3) * drawCount;
+      stats.triangles += (indexCount / 3) * drawCount;
     }
   }
 }

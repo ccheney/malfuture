@@ -844,20 +844,20 @@ export const instancedBatchesMethods = {
         if (pProg._uniforms.uPropHeightScale) {
           gl.uniform1f(pProg._uniforms.uPropHeightScale, batch.heightScale ?? 1.0);
         }
-        drawInstancedPartList(gl, batch.parts, drawCount, this._stats);
+        drawInstancedPartList(gl, batch.parts, drawCount, this._stats, this._distantModels);
       }
 
       if (pProg._uniforms.uPropHeightScale) gl.uniform1f(pProg._uniforms.uPropHeightScale, 1.0);
       for (const key of ['hoverCar', 'groundCar', 'civilian'] as const) {
         const batch = this._ambientBatches[key];
         if (!batch || batch.count <= 0) continue;
-        drawInstancedPartList(gl, batch.parts, batch.count, this._stats);
+        drawInstancedPartList(gl, batch.parts, batch.count, this._stats, this._distantModels);
       }
 
       for (const key of ['rubbleMound', 'unitWreck'] as const) {
         const batch = this._debrisBatches[key];
         if (!batch || batch.count <= 0) continue;
-        drawInstancedPartList(gl, batch.parts, batch.count, this._stats);
+        drawInstancedPartList(gl, batch.parts, batch.count, this._stats, this._distantModels);
       }
     }
 

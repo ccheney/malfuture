@@ -667,10 +667,10 @@ test('Item 3: instanced Expansion/Wave2, single-pass collect, Z-row water cull, 
     1.0
   );
   assert.equal(calls.drawInstanced[0].instances, 1);
-  // Water draw: tz=5 row only (6 indices starting at byte offset 6*4=24) out of 12 total
+  // Water draw: tz=5 row only (6 indices starting at byte offset 6*2=12) out of 12 total
   assert.equal(calls.drawElements.length, 1);
   assert.equal(calls.drawElements[0].count, 6);
-  assert.equal(calls.drawElements[0].offset, 24);
+  assert.equal(calls.drawElements[0].offset, 12);
 
   // Aegis hex dome CULL_FACE
   calls.enable.length = 0;

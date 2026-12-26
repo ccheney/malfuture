@@ -2338,7 +2338,12 @@ export class Wave2Renderer extends SubRendererBase<
           gl.polygonOffset(-1.0, -2.0);
           if (water && drawCount > 0) {
             gl.bindVertexArray(water.vao);
-            gl.drawElements(gl.TRIANGLES, drawCount, gl.UNSIGNED_INT, firstIndex * 4);
+            gl.drawElements(
+              gl.TRIANGLES,
+              drawCount,
+              water.indexType,
+              firstIndex * (water.indexType === gl.UNSIGNED_SHORT ? 2 : 4)
+            );
             SubRender.recordDrawElementStats(this.renderer?._stats, drawCount);
           }
           if (stage) drawStoryWater(stage, gl, wu, sim.map?.seed ?? 0, this.renderer?._stats);

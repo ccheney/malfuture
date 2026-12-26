@@ -7,7 +7,7 @@ in vec3 vLocalNormal;
 in vec3 vWorldNormal;
 in vec3 vColor;
 in vec3 vFlags;
-in vec3 vCorners;
+in vec4 vCorners;
 flat in vec4 vFacPrimary_ObjId;
 flat in vec4 vFacSecondary_HitFlash;
 flat in vec4 vFacAccent_Emissive;
@@ -25,7 +25,7 @@ in vec3 vViewNormal;
 in vec2 vUv;
 in vec3 vColor;
 in vec3 vFlags;
-in vec3 vCorners;
+in vec4 vCorners;
 
 uniform float uObjectId;
 uniform vec3 uFactionPrimary;
