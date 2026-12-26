@@ -4,6 +4,8 @@
  * Run the actual skirmish loop including live signage, the HUD, minimap and effects.
  * By default, give the main callback 60 Hz timestamps for repeatable simulation progress.
  * --live keeps native RAF timing and automatic graphics relief. Match outcomes may vary.
+ * Add --uncapped to --live for a throughput diagnostic without Chrome frame limiting or GPU vsync.
+ * wallFrameMs measures intervals between actual callback entries, including browser scheduling delay.
  * --sustain tops up the three fronts every five game seconds as troops are lost.
  * --allocations samples allocations (including reclaimed objects) in a separate run.
  * --profile samples the measured frames and lists the functions with the most self time.
@@ -33,7 +35,7 @@ const scenarios = {
 function installClock(live) {
   localStorage.setItem('malfuture.introSettings.v1', JSON.stringify({ matchIntroMode: 'never' }));
   const raf = window.requestAnimationFrame.bind(window);
-  let timestamp, remaining, done, wall;
+  let timestamp, remaining, done, wall, previousEntry;
   const rows = [];
   const changes = [];
   window.playTest = {
@@ -54,6 +56,9 @@ function installClock(live) {
   window.requestAnimationFrame = (callback) => {
     if (callback.name !== 'frame') return raf(callback);
     return raf((now) => {
+      const entry = performance.now();
+      const entryInterval = entry - (previousEntry ?? entry);
+      previousEntry = entry;
       if (remaining === undefined) {
         timestamp = now;
         return callback(now);
@@ -74,7 +79,7 @@ function installClock(live) {
         const { level, source, pressureState, avgFrameMs } = relief;
         changes.push({ frame: rows.length, level, source, pressureState, avgFrameMs });
       }
-      rows.push([duration, metrics.simMs, metrics.renderMs, relief?.level, timestamp - previous, injectedMs, elapsed]);
+      rows.push([duration, metrics.simMs, metrics.renderMs, relief?.level, timestamp - previous, injectedMs, elapsed, entryInterval]);
       if (--remaining === 0) done();
     });
   };
@@ -230,6 +235,7 @@ async function main() {
       frames: { type: 'string', default: '390' },
       seed: { type: 'string', default: '31781' },
       live: { type: 'boolean', default: false },
+      uncapped: { type: 'boolean', default: false },
       sustain: { type: 'boolean', default: false },
       allocations: { type: 'boolean', default:false },
       profile: { type: 'boolean', default: false },
@@ -237,6 +243,7 @@ async function main() {
     },
   });
   const [scenario = 'battle'] = positionals;
+  if (values.uncapped && !values.live) throw new Error('--uncapped requires --live');
   if (!['low','medium','high'].includes(values.quality)) throw Error('Choose low, medium or high');
   if (values.sustain && scenario !== 'fronts') throw new Error('--sustain requires fronts');
   if (positionals.length > 1 || !Object.hasOwn(scenarios, scenario)) throw new Error('Choose duel, city, battle, ring, fronts or selection');
@@ -249,7 +256,7 @@ async function main() {
   const vite = await startViteDevServer(await getFreePort());
   let chrome;
   try {
-    chrome = await launchChromeCdp(chromePath, 1920, 1080, 'malfuture-gameplay-');
+    chrome = await launchChromeCdp(chromePath, 1920, 1080, 'malfuture-gameplay-', { uncapped: values.uncapped });
     const { cdp } = chrome;
     await cdp.send('Page.addScriptToEvaluateOnNewDocument', { source: '(' + installClock.toString() + ')(' + values.live + ')' });
     await openGame(cdp, vite.url);
@@ -309,10 +316,14 @@ async function main() {
     if (fixedMismatch || rows.length !== frames || end.tick <= start.tick) {
       throw new Error('Unexpected simulation progress or graphics relief');
     }
+    // The first interval crosses CDP boundaries. Compare the browser's frame timestamps
+    // to elapsed wall time between callback entries, regardless of the game clock.
+    const wallFrameMs = distribution(rows.slice(1).map(row => row[7]));
     console.log(JSON.stringify({
       scenario, seed, frames, start, end, userAgent: chrome.userAgent,
+      live: values.live, uncapped: values.uncapped, wallFrameMs, wallFps: 1000 / wallFrameMs.mean,
       ...(scenario === 'selection' && {
-        // Wall-clock presentation intervals are independent of the virtual simulation clock.
+        // Chrome's original rAF timestamps are independent of the virtual simulation clock.
         actualFrameMs: distribution(rows.slice(1).map(row=>row[6])),
         fps: 1000/distribution(rows.slice(1).map(row=>row[6])).mean,
         sampledBytesPerFrame,
