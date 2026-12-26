@@ -1368,7 +1368,10 @@ export class Pathfinder {
       if (!this._isTileWalkableFast(x + NB_DX[i], z + NB_DZ[i], teamAlliance, moveCode, teamId, clearance)) continue;
       const next = idx + NB_INDEX[i];
       if (biomes && heights) {
-        if (!canClimb(biomes, heights, idx, next, crossingTiles)) continue;
+        // Diagonals use the same four cardinal slopes as canClimbCorner
+        // and fillMoves. A fifth, end-to-end slope test would disagree
+        // with the cached board on stepped terrain and ramps.
+        if (i < 4 && !canClimb(biomes, heights, idx, next, crossingTiles)) continue;
         // The first two legs of a diagonal are the cardinal steps already
         // required above. These are the other two.
         if (
