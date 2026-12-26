@@ -1001,6 +1001,7 @@ export const netSnapshotApplyMethods = {
           const projEntry: SimProjectile = {
             type: pKind,
             projectile: pKind,
+            hostileTeams: ev.hostileTeams,
             attackerType: ev.attackerType,
             team: ev.team ?? 0,
             attackerId: 0,

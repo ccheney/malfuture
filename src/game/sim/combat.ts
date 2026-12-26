@@ -29,19 +29,13 @@ import type { CoverField, WeaponDef } from '../types.js';
 import type { SimBuildingState, SimTarget, SimUnitState, Simulation } from '../simulation.js';
 import { ARMY_SIZE, type ExtendedWaypoint } from './commands.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
-import { canAttackLayer } from './airCombat.js';
+import { canActorSeeTarget, canDirectAttack } from './targetRules.js';
 import { getPreyChaseSpeedMult, getSiegeAnchorModifiers } from './factionMechanics.js';
 import { isUnitInCombatForSelfRepair } from './repairDrones.js';
 import { stepSupportOrder } from './supportOrders.js';
 import { canTargetHeavyDrone } from './logisticsTriage.js';
 import { acquireRange } from './pursuit.js';
 import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
-import {
-  BUILDING_LOS_EYE_OFFSET,
-  UNIT_LOS_EYE_OFFSET,
-  computeObserverSightTiles,
-  hasTerrainLineOfSight,
-} from '../fogOfWar.js';
 import { accumulateSeparationPush } from '../pathfinding.js';
 import {
   assignHarvesterCrystalPath,
@@ -53,88 +47,6 @@ import {
   unitGridTeamMasks,
   unitTeamBit,
 } from './simHelpers.js';
-
-function isTargetVisibleInFog(
-  teamFog:
-    | { isWorldVisible?: (wx: number, wz: number) => boolean; isVisible?: (tx: number, tz: number) => boolean }
-    | null
-    | undefined,
-  target: { x: number; z: number; kind?: string; tx?: number; tz?: number; w?: number; h?: number }
-): boolean {
-  if (!teamFog) return false;
-  if (teamFog.isWorldVisible?.(target.x, target.z)) return true;
-  if (
-    target.kind === 'building' &&
-    typeof target.tx === 'number' &&
-    typeof target.tz === 'number' &&
-    teamFog.isVisible
-  ) {
-    const tx0 = target.tx;
-    const tz0 = target.tz;
-    const tx1 = tx0 + Math.max(1, target.w ?? 1) - 1;
-    const tz1 = tz0 + Math.max(1, target.h ?? 1) - 1;
-    return (
-      teamFog.isVisible(tx0, tz0) ||
-      teamFog.isVisible(tx1, tz0) ||
-      teamFog.isVisible(tx0, tz1) ||
-      teamFog.isVisible(tx1, tz1)
-    );
-  }
-  return false;
-}
-
-/**
- * Vision-gated target visibility check (team FoW + unobstructed direct self-sight fallback).
- * Preserves all existing stealth/concealment gates while preventing blind firing into shroud
- * or uphill across blocking cliffs without a spotter.
- */
-function canActorSeeTarget(
-  sim: Simulation,
-  team: number,
-  x: number,
-  z: number,
-  target: {
-    x: number;
-    z: number;
-    kind?: string;
-    tx?: number;
-    tz?: number;
-    w?: number;
-    h?: number;
-    radius?: number;
-    flying?: boolean;
-  },
-  actor?: SimUnitState | SimBuildingState
-): boolean {
-  if (sim.teams?.[team]?.isWaveDirector) return true;
-  const teamFog = sim.getTeamFog?.(team) ?? sim.teamFogs?.[team] ?? (team === (sim.localTeam ?? 0) ? sim.fog : null);
-  if (!sim.fog && !teamFog) return true;
-  if (isTargetVisibleInFog(teamFog, target)) return true;
-  const ox = actor ? actor.x : x;
-  const oz = actor ? actor.z : z;
-  const isFlying = Boolean(actor && actor.kind === 'unit' && actor.flying);
-  const baseSight = actor
-    ? actor.sight || (actor.kind === 'building' ? BUILDINGS[actor.type]?.sight : UNITS[actor.type]?.sight) || 12
-    : 12;
-  const effSightTiles = computeObserverSightTiles(
-    baseSight,
-    sim.map,
-    ox / TILE_SIZE,
-    oz / TILE_SIZE,
-    isFlying,
-    actor?.sightJamTimer,
-    actor?.sightJamMult
-  );
-  const targetRadius =
-    target.kind === 'building' ? Math.max(target.w ?? 1, target.h ?? 1) * TILE_SIZE * 0.5 : target.radius || 0.5;
-  const maxSightWorld = effSightTiles * TILE_SIZE + targetRadius;
-  const dx = target.x - ox;
-  const dz = target.z - oz;
-  if (dx * dx + dz * dz > maxSightWorld * maxSightWorld) return false;
-  if (isFlying || target.flying || !sim.map?.heights) return true;
-  const eyeOffset = actor?.kind === 'building' ? BUILDING_LOS_EYE_OFFSET : UNIT_LOS_EYE_OFFSET;
-  return hasTerrainLineOfSight(sim.map, ox, oz, target.x, target.z, { eyeOffset });
-}
 
 function ignorePassingColumn(
   sim: Simulation,
@@ -896,16 +808,14 @@ export const combatMethods = {
           u.stuckTimer = 0;
           return true;
         }
-        if (target.kind === 'building' && this.isAllyTeam(u.team, target.team)) continue;
-        if (!u.weapon || !canAttackLayer(u.weapon, target.flying)) {
-          continue;
-        }
+        if (!canDirectAttack(this, u, target)) continue;
+        const goal = target.kind === 'unit' && !canActorSeeTarget(this, u.team, u.x, u.z, target, u) ? nextWp : target;
         u.engineerTargetId = null;
         u.attackPropId = null;
         u.attackTargetId = target.id;
         u.attackMove = false;
-        u.moveGoal = { x: target.x, z: target.z };
-        u.path = this._computePathForUnit(u, target.x, target.z);
+        u.moveGoal = { x: goal.x, z: goal.z };
+        u.path = this._computePathForUnit(u, goal.x, goal.z);
         u.state = 'ATTACKING';
         u.stuckTimer = 0;
         return true;
@@ -1228,28 +1138,37 @@ export const combatMethods = {
 
     // 1. Validate explicit attack target
     let target = u.attackTargetId ? this.findEntityById(u.attackTargetId) : null;
-    const targetConcealed =
-      target &&
-      typeof target.team === 'number' &&
-      this.isEnemyTeam(u.team, target.team) &&
-      (target.kind === 'unit'
-        ? isEnemyUnitConcealedToViewer(target, this, u.team, false)
-        : target.kind === 'building'
-          ? isEnemySleeperHiddenToViewer(target, this, u.team, false)
-          : false);
-    // A Sapper may have captured the building while the column was moving.
-    // Its ID is unchanged and the structure can still have full health.
-    if (
-      target &&
-      (target.hp <= 0 ||
-        !weapon ||
-        !canAttackLayer(weapon, target.flying) ||
-        !canTargetHeavyDrone(this, u.team, target) ||
-        targetConcealed ||
-        (target.kind === 'building' && this.isAllyTeam(u.team, target.team)))
-    ) {
+    if (u.attackTargetId != null && (!target || !canDirectAttack(this, u, target))) {
       u.attackTargetId = null;
+      if (u.state === 'ATTACKING') {
+        u.path = [];
+        u.moveGoal = null;
+      }
       target = null;
+    }
+
+    // Reuse the order's persisted moveGoal as the last confirmed sighting.
+    // Never compute a steering or aiming vector from a hidden mobile target.
+    if (target && target.kind === 'unit' && u.state === 'ATTACKING') {
+      if (canActorSeeTarget(this, u.team, u.x, u.z, target, u)) {
+        if (!u.moveGoal) u.moveGoal = { x: target.x, z: target.z };
+        else {
+          u.moveGoal.x = target.x;
+          u.moveGoal.z = target.z;
+        }
+      } else {
+        const last = u.moveGoal;
+        if (last && !isAnchored && stance !== 'hold') {
+          if (u._engagedTargetId != null || !u.path.length) u.path = this._computePathForUnit(u, last.x, last.z);
+          u._engagedTargetId = null;
+          u.turretYaw = lerpAngle(u.turretYaw, Math.atan2(last.x - u.x, last.z - u.z), clamp(u.turnRate * dt, 0, 1));
+          if (!this._followPath(u, dt)) return;
+        }
+        u.attackTargetId = null;
+        u.moveGoal = null;
+        u.path = [];
+        target = null;
+      }
     }
 
     // 2. Auto-acquire enemy when IDLE or ATTACK_MOVE based on stance

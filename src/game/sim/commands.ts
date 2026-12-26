@@ -6,13 +6,12 @@ import { popupText } from '../simTextKeys.js';
 import { MAP_SIZE, TILE_SIZE, WORLD_SIZE, clamp } from '../../engine/math.js';
 import { BUILDINGS, UNITS } from '../config.js';
 import type { SimBuildingState, SimScrapField, SimUnitState, SimWaypoint, Simulation } from '../simulation.js';
-import { isEnemySleeperHiddenToViewer, isEnemyUnitConcealedToViewer } from '../visibilityHelpers.js';
+import { isEnemySleeperHiddenToViewer } from '../visibilityHelpers.js';
 import { HARV_STATE, SALVAGER_STATE } from './harvesters.js';
 import { airliftMethods } from './airlift.js';
 import { inDropshipRange } from './airliftRules.js';
-import { canAttackLayer } from './airCombat.js';
+import { canActorSeeTarget, canDirectAttack } from './targetRules.js';
 import { isSupportVehicle, supportFormation, readSupportOrder } from './supportOrders.js';
-import { canTargetHeavyDrone } from './logisticsTriage.js';
 import { groundMoveCode } from './movementHeight.js';
 import {
   assignHarvesterCrystalPath,
@@ -380,42 +379,38 @@ export const commandsMethods = {
     this: Simulation,
     unitIds: number | number[],
     targetId: number | string,
-    options: { queue?: boolean } = {}
-  ): void {
-    const queue = Boolean(options?.queue);
+    options: { queue?: boolean; requireSight?: boolean } = {}
+  ): number {
+    const queue = Boolean(options.queue);
     const target = this.findEntityById(targetId);
-    if (!target || target.hp <= 0) return;
-    this.strategy?.noteManualTowOrder?.(unitIds);
+    if (!target || target.hp <= 0) return 0;
     const army = Array.isArray(unitIds) && unitIds.length >= ARMY_SIZE;
-
+    let accepted = 0;
     forEachLivingUnit(this, unitIds, (u) => {
+      if (
+        options.requireSight &&
+        (target.team == null || !this.isAllyTeam(u.team, target.team)) &&
+        !canActorSeeTarget(this, u.team, u.x, u.z, target, u)
+      )
+        return;
       if (u.isEngineer && target.kind === 'building') {
-        this.issueEngineerAction([u.id], target.id, { queue });
+        if (this.issueEngineerAction(u.id, target.id, { queue })) accepted++;
         return;
       }
-      if (target.kind === 'building' && this.isAllyTeam(u.team, target.team)) return;
-      if (!u.weapon || !canAttackLayer(u.weapon, target.flying)) return;
-      if (!canTargetHeavyDrone(this, u.team, target)) return;
-      if (typeof target.team === 'number' && this.isEnemyTeam(u.team, target.team)) {
-        const concealed =
-          target.kind === 'unit'
-            ? isEnemyUnitConcealedToViewer(target, this, u.team, false)
-            : target.kind === 'building'
-              ? isEnemySleeperHiddenToViewer(target, this, u.team, false)
-              : false;
-        if (concealed) return;
-      }
-
+      if (!canDirectAttack(this, u, target)) return;
+      accepted++;
+      this.strategy?.noteManualTowOrder?.(u.id);
       if (queue && isUnitBusyForQueue(u)) {
         enqueueAttackWaypoint(u, target);
         return;
       }
-
       resetUnitCombatOrders(u);
       u.attackTargetId = target.id;
       u.state = 'ATTACKING';
+      u.moveGoal = { x: target.x, z: target.z };
       u.path = this._computePathForUnit(u, target.x, target.z, army);
     });
+    return accepted;
   },
 
   issueHarvest(

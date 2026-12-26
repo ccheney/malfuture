@@ -7,7 +7,6 @@ import { clamp, lerp, lerpAngle } from '../../engine/math.js';
 import { SIM_DT, BASE_ALLOY_STORAGE, BUILDINGS, FACILITY_TIERS, RECOIL_DECAY, UNITS } from '../config.js';
 import { coreDelayAllowed, executeCoreDelay } from '../coreDelay.js';
 import { canDecommissionLeviathan } from './commandCore.js';
-import { canTargetHeavyDrone } from './logisticsTriage.js';
 import { copySupportState, droneStatus } from './supportState.js';
 import { availableWonderSapper } from './structureRepair.js';
 import {
@@ -1404,14 +1403,7 @@ export const netCommandsMethods = {
         const ids = ownUnitIds(p.unitIds ?? p.ids);
         const targetId = p.targetId ?? p.id;
         if (ids.length === 0 || (typeof targetId !== 'number' && typeof targetId !== 'string')) return false;
-        const drone = typeof targetId === 'number' ? this.repairDroneById.get(targetId) : null;
-        if (
-          drone?.ownerUnitId != null &&
-          (!canTargetHeavyDrone(this, team, drone) || !ids.some((id) => this.unitById.get(id)?.weapon?.canHitAir))
-        )
-          return false;
-        this.issueAttack(ids, targetId, { queue: Boolean(p.queue) });
-        return true;
+        return this.issueAttack(ids, targetId, { queue: Boolean(p.queue), requireSight: true }) > 0;
       }
 
       case 'attackProp': {

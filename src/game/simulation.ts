@@ -497,6 +497,7 @@ export interface SimActiveSwarm {
 }
 
 export interface SimProjectile {
+  hostileTeams?: number;
   type: string;
   projectile?: string;
   attackerType?: string;
@@ -872,6 +873,7 @@ export interface SimNetEvent {
   dur?: number;
   r?: number;
   tid?: number;
+  hostileTeams?: number;
   kind?: string;
   x0?: number;
   y0?: number;

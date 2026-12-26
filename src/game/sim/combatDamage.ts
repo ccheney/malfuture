@@ -1,3 +1,4 @@
+import { allowsImpact } from './targetRules.js';
 /**
  * Weapon damage resolution, splash damage, unit/building destruction, crystal bursts, and wreckage scrap drops.
  */
@@ -268,7 +269,7 @@ export const combatDamageMethods = {
       for (let i = 0; i < matchedUnits.length; i++) {
         const u = matchedUnits[i];
         if (!u || u.hp <= 0 || u.id === excludeId || (airOnly && !u.flying)) continue;
-        if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, u.team)) continue;
+        if (!allowsImpact(this, weaponInfo, attackerTeam, u.team)) continue;
         const lim = radius + u.radius;
         const dx = u.x - wx;
         const dz = u.z - wz;
@@ -284,7 +285,7 @@ export const combatDamageMethods = {
 
     if (!airOnly) {
       forEachAoeBuilding(this, wx, wz, radius + 5.0, excludeId, (b) => {
-        if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, b.team)) return;
+        if (!allowsImpact(this, weaponInfo, attackerTeam, b.team)) return;
         const lim = radius + Math.max(b.w, b.h);
         const falloff = applyRadiusFalloff(b.x - wx, b.z - wz, lim);
         if (falloff !== null) {
@@ -307,7 +308,7 @@ export const combatDamageMethods = {
         const dr = this.repairDrones[i];
         if (!dr || dr.hp <= 0 || dr.id === excludeId) continue;
         if (!canHitAir && (!fragments || dr.ownerUnitId == null || airOnly)) continue;
-        if (source >= 0 && !this.isEnemyTeam(source, dr.team)) continue;
+        if (!allowsImpact(this, weaponInfo, source, dr.team)) continue;
         const d = Math.hypot(dr.x - wx, dr.z - wz);
         if (d <= radius + (dr.radius || 0.45)) {
           const falloff = 1.0 - 0.5 * clamp(d / (radius + (dr.radius || 0.45)), 0, 1);
@@ -319,7 +320,7 @@ export const combatDamageMethods = {
       for (let i = 0; i < this.unitRepairDrones.length; i++) {
         const dr = this.unitRepairDrones[i];
         if (!dr || dr.hp <= 0 || dr.id === excludeId) continue;
-        if (attackerTeam >= 0 && !this.isEnemyTeam(attackerTeam, dr.team)) continue;
+        if (!allowsImpact(this, weaponInfo, attackerTeam, dr.team)) continue;
         const d = Math.hypot(dr.x - wx, dr.z - wz);
         if (d <= radius + (dr.radius || 0.22)) {
           const falloff = 1.0 - 0.5 * clamp(d / (radius + (dr.radius || 0.22)), 0, 1);
@@ -350,7 +351,7 @@ export const combatDamageMethods = {
       for (let i = 0; i < this.worldMechanics.garrisons.length; i++) {
         const g = this.worldMechanics.garrisons[i];
         if (!g || g.destroyed || !g.occupants?.length) continue;
-        if (attackerTeam >= 0 && g.owner >= 0 && !this.isEnemyTeam(attackerTeam, g.owner)) continue;
+        if (!allowsImpact(this, weaponInfo, attackerTeam, g.owner)) continue;
         const d = Math.hypot(g.x - wx, g.z - wz);
         if (d <= radius + (g.radius || 2.2)) {
           const garMult =
