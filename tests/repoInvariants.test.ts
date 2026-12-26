@@ -373,6 +373,21 @@ test('campaign media ship exactly when players can open the campaign, and no oth
   assert.equal(ignored.includes('assets/campaign/broadcasts'), !CAMPAIGN_ENABLED);
 });
 
+test('web deployment includes the model baker and its mesh simplifier', () => {
+  const ignored = readFileSync(join(ROOT, '.vercelignore'), 'utf8').split('\n');
+  const config = readFileSync(join(ROOT, 'vite.config.ts'), 'utf8');
+  const baker = 'build-tools/bake-models.ts';
+  assert.ok(config.includes(`'${baker}'`));
+  for (const source of [baker, 'build-tools/model-lod.ts']) {
+    assert.ok(statSync(join(ROOT, source)).isFile());
+    assert.equal(
+      ignored.some((rule) => rule && (source === rule || source.startsWith(rule + '/'))),
+      false,
+      source
+    );
+  }
+});
+
 test('Vercel redirects, /r/:id rewrite, Chrome Origin-Trial headers, and commented index.html meta slots', () => {
   const vercel = JSON.parse(readFileSync(join(ROOT, 'vercel.json'), 'utf8')) as {
     rewrites: Array<{ source: string; destination: string }>;

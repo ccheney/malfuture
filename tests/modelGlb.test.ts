@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vite-plus/test';
-import { encodeModelGlb } from '../tools/bake-models.js';
+import { encodeModelGlb } from '../build-tools/bake-models.js';
 import { decodeModelGlb } from '../src/assets/modelGlb.js';
 import { MeshBuilder } from '../src/engine/meshBuilder.js';
 import { computeEdgeDistances } from '../src/engine/meshEdges.js';

@@ -463,7 +463,7 @@ export default defineConfig(({ command }) => {
         closeBundle() {
           execFileSync(
             'bun',
-            [resolve(import.meta.dirname, 'tools/bake-models.ts'), resolve(import.meta.dirname, 'dist/assets')],
+            [resolve(import.meta.dirname, 'build-tools/bake-models.ts'), resolve(import.meta.dirname, 'dist/assets')],
             { stdio: 'inherit' }
           );
         },

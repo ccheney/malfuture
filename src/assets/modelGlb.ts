@@ -1,4 +1,4 @@
-/** Decoder for the narrow glTF 2.0 profile emitted by tools/bake-models.ts.
+/** Decoder for the narrow glTF 2.0 profile emitted by build-tools/bake-models.ts.
  * Accessors point into the transferred BIN chunk. Keep one copy for restoring
  * the graphics context and decode full float rows only for CPU consumers. */
 import { MODEL_STRIDE, type BakedGeometry } from '../engine/modelVertex.js';
