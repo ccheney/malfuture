@@ -1,7 +1,10 @@
 import { test } from 'vite-plus/test';
 import assert from 'node:assert/strict';
 import { Simulation } from '../src/game/simulation.js';
-import { must, strat } from './simBatchHelpers.js';
+import { placeNearSpawn } from './helpers.js';
+import { ReplayManager, PlaybackController } from '../src/game/replayManager.js';
+import { SIM_DT } from '../src/game/config.js';
+import { asReplaySim, computeCheckpointHash, createDirectHostGuestLobby, must, strat } from './simBatchHelpers.js';
 
 function battle() {
   const slots = Array.from({ length: 6 }, (_, i) => ({
@@ -101,4 +104,102 @@ test('Missiles and splash carry launch diplomacy across a lost launcher and a mi
   assert.deepEqual(flight('truce'), control);
   assert.deepEqual(flight('ally'), control);
   assert.deepEqual(flight('ally', true), [0, 0]);
+});
+
+for (const stance of ['ally', 'truce']) {
+  test('A pylon intercepts the hostile missile after ' + stance + ' without hitting the former enemy', () => {
+    const sim = battle();
+    const pylon = must(placeNearSpawn(sim, 0, 'emptower'));
+    const shooter = must(sim.spawnUnit(1, 'rocket', pylon.x + 8, pylon.z));
+    const target = must(sim.spawnUnit(0, 'tank', pylon.x + 4, pylon.z));
+    const initial = [shooter.hp, target.hp];
+    sim._fireWeapon(shooter, must(shooter.weapon), target);
+    assert.equal(sim.projectiles.length, 1);
+    setStance(sim, stance);
+    sim.teams[0].lowPower = false;
+    pylon.lowPower = false;
+    pylon.cooldown = 0;
+    sim._updateBuildings(SIM_DT);
+    assert.equal(sim.projectiles.length, 0, 'EMP intercepted the missile');
+    for (let i = 0; i < 20; i++) sim._updateProjectiles(SIM_DT);
+    assert.deepEqual([shooter.hp, target.hp], initial);
+    assert.equal(shooter.empTimer, 0);
+  });
+}
+
+function missileScenario() {
+  const sim = battle();
+  const { x, z } = must(sim.buildings.find((b) => b.team === 1 && b.type === 'yard'));
+  const shooter = must(sim.spawnUnit(1, 'rocket', x + 8, z));
+  // A fixed light target avoids turning a heavy hull's directional armor when the shooter moves.
+  const target = must(sim.spawnUnit(0, 'droid', x + 14, z));
+  target.empTimer = 100;
+  const initial = target.hp;
+  const shots: number[] = [];
+  const fire = sim._fireWeapon.bind(sim);
+  sim._fireWeapon = (who, weapon, victim) => {
+    if (who === shooter && victim === target) shots.push(sim.tick);
+    return fire(who, weapon, victim);
+  };
+  const order = { unitIds: [shooter.id], targetId: target.id };
+  const move = { unitIds: [shooter.id], x: x + 8, z: z + 12, queue: true };
+  const result = () => ({
+    shots,
+    damage: initial - target.hp,
+    hash: computeCheckpointHash(sim),
+    x: shooter.x,
+    z: shooter.z,
+  });
+  return { sim, shooter, target, order, move, result };
+}
+
+test('Guest missile, queued attack and follow-up move replay across both peace transitions', () => {
+  const war = missileScenario();
+  assert.ok(war.sim.executeNetCommand(1, 'attackTarget', war.order));
+  war.sim.step();
+  assert.equal(war.sim.projectiles.length, 1);
+  for (let i = 0; i < 30 && war.sim.projectiles.length; i++) war.sim.step();
+  assert.equal(war.result().shots.length, 1);
+  assert.ok(war.result().damage > 0);
+  for (const stance of ['ally', 'truce']) {
+    const live = missileScenario();
+    const { sim, shooter, order, move } = live;
+    const fromZ = shooter.z;
+    const recorder = new ReplayManager();
+    recorder.startRecording({ mapId: 'helios_commons', seed: 1337, teams: sim.teams });
+    const { hostSession: host, guestSession: guest } = createDirectHostGuestLobby();
+    host.inMatch = guest.inMatch = true;
+    host._introStartAnnounced = guest._introStartAnnounced = true;
+    const received: boolean[] = [];
+    host.onCommand = (team, cmd, payload) => {
+      const applied = sim.executeNetCommand(team, cmd, payload);
+      received.push(applied);
+      if (applied) recorder.recordCommand(sim.tick, team, cmd, payload);
+      return applied;
+    };
+    assert.ok(guest.sendCommand('attackTarget', order));
+    assert.ok(guest.sendCommand('attackTarget', { ...order, queue: true }));
+    assert.ok(guest.sendCommand('move', move));
+    sim.step();
+    assert.equal(sim.projectiles.length, 1);
+    recorder.recordCheckpoint(sim.tick, computeCheckpointHash(sim));
+    assert.ok(host.sendCommand('setDiplomacy', { targetTeam: 1, stance }));
+    assert.ok(guest.sendCommand('attackTarget', { ...order, queue: true }));
+    assert.deepEqual(received, [true, true, true, true, false]);
+    for (let i = 0; i < 60; i++) sim.step();
+    assert.deepEqual(live.result().shots, war.result().shots);
+    assert.equal(live.result().damage, war.result().damage);
+    assert.equal(shooter.attackTargetId, null);
+    assert.ok(shooter.z > fromZ + 1, 'the queued move ran after the lock was cleared');
+    recorder.recordCheckpoint(sim.tick, computeCheckpointHash(sim));
+    const replay = recorder.stopRecording(sim.tick);
+    const watched = missileScenario();
+    const playback = new PlaybackController(replay, {
+      sim: asReplaySim(watched.sim),
+      onCheckpointMismatch: ({ tick }) => assert.fail('missile replay diverged at tick ' + tick),
+    });
+    playback.stepTicks(sim.tick);
+    assert.deepEqual(watched.result(), live.result());
+    assert.ok(playback.getState().ended);
+  }
 });

@@ -2,6 +2,7 @@
  * Building updates, power toggling, tactical commander powers, and orbital satellite lanes.
  */
 
+import { allowsImpact } from './targetRules.js';
 import { popupText, type PopupText } from '../simTextKeys.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerp, angleDiff, lerpAngle } from '../../engine/math.js';
 import {
@@ -2194,7 +2195,10 @@ export const buildingsAndPowersMethods = {
             ) ||
             this.projectiles.find(
               (p) =>
-                p && this.isEnemyTeam(b.team, p.team) && p.interceptable && Math.hypot(p.x - b.x, p.z - b.z) <= effRange
+                p &&
+                p.interceptable &&
+                allowsImpact(this, p, p.team, b.team) &&
+                Math.hypot(p.x - b.x, p.z - b.z) <= effRange
             );
         }
 
