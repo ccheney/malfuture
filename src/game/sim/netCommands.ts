@@ -4,6 +4,7 @@ import { packFields, copyFields, unitFields, buildingFields, teamCooldowns } fro
  * Authoritative multiplayer net command execution, snapshot packing, and client interpolation step.
  */
 
+import { baselineMatchesAudience, guestVisibleSince, projectSnapshot, snapshotAudience } from './netVisibility.js';
 import { netEventsAfter, packNetWorldState } from './netWorldSync.js';
 import { clamp, lerp, lerpAngle } from '../../engine/math.js';
 import { SIM_DT, BASE_ALLOY_STORAGE, BUILDINGS, FACILITY_TIERS, RECOIL_DECAY, UNITS } from '../config.js';
@@ -590,8 +591,8 @@ function diffTeams(teams: NetTeamSnapshot[], baseTeams: NetTeamSnapshot[] | unde
     const queueKeys: Array<keyof NetTeamSnapshot['queues']> = ['building', 'droid', 'vehicle', 'research'];
     for (let k = 0; k < queueKeys.length; k++) {
       const qk = queueKeys[k];
-      if (!deepEqualJson(t.queues[qk], bt.queues?.[qk])) {
-        queuePatch[qk] = t.queues[qk];
+      if (!deepEqualJson(t.queues?.[qk], bt.queues?.[qk])) {
+        queuePatch[qk] = t.queues?.[qk];
         queuesChanged = true;
       }
     }
@@ -2007,7 +2008,8 @@ export const netCommandsMethods = {
     this: Simulation,
     lastEventSeq: number | boolean = 0,
     baseline?: NetSnapshot | null,
-    previous: NetSnapshot | null | undefined = baseline
+    previous: NetSnapshot | null | undefined = baseline,
+    viewerTeam?: number
   ): NetSnapshot {
     const minEventSeq = typeof lastEventSeq === 'number' && Number.isFinite(lastEventSeq) ? lastEventSeq : 0;
     const teams = this.teams.map((t, idx) => ({
@@ -2441,6 +2443,13 @@ export const netCommandsMethods = {
       events,
       ...(minEventSeq < this._netWorldSeq ? { world: packNetWorldState(this) } : {}),
     };
+    if (viewerTeam != null) {
+      const mask = snapshotAudience(this, viewerTeam);
+      const view = projectSnapshot(this, fullSnap, mask);
+      return isFullSnapshotOf(baseline, mapgenVersion) && baselineMatchesAudience(baseline, mask)
+        ? diffNetSnapshot(view, baseline)
+        : view;
+    }
     return isFullSnapshotOf(baseline, mapgenVersion) ? diffNetSnapshot(fullSnap, baseline) : fullSnap;
   },
 
@@ -2452,6 +2461,7 @@ export const netCommandsMethods = {
     let idx0: SnapshotEntityIndex | null = null;
     let idx1: SnapshotEntityIndex | null = null;
     let bufferFrac = 1;
+    let oldestSeq = 0;
     let hasJitterPair = false;
 
     if (Array.isArray(snapshotBuffer) && snapshotBuffer.length >= 2) {
@@ -2491,6 +2501,7 @@ export const netCommandsMethods = {
       }
       const span = s1.simTime - s0.simTime;
       bufferFrac = span > 1e-6 ? clamp((this.time - s0.simTime) / span, 0, 1) : 1;
+      oldestSeq = s0.snap.netSeq ?? 0;
       idx0 = getSnapshotIndex(s0.snap);
       idx1 = getSnapshotIndex(s1.snap);
       hasJitterPair = true;
@@ -2503,7 +2514,8 @@ export const netCommandsMethods = {
       }
     }
 
-    const alpha = Math.min(1.0, stepDt * (hasJitterPair ? 24.0 : 14.0));
+    // Playout already interpolated the two samples. Decay only isolated corrections.
+    const alpha = hasJitterPair ? 1 : Math.min(1.0, stepDt * 14.0);
     const recoilDecay = Math.exp(-stepDt * RECOIL_DECAY);
 
     for (let i = 0; i < this.units.length; i++) {
@@ -2513,7 +2525,7 @@ export const netCommandsMethods = {
       if (hasJitterPair && idx0 && idx1) {
         const r0 = idx0.units.get(u.id);
         const r1 = idx1.units.get(u.id);
-        if (r0 && r1) {
+        if (r0 && r1 && oldestSeq >= (guestVisibleSince.get(u) ?? 0)) {
           const x0 = r0[3] as number;
           const y0 = r0[4] as number;
           const z0 = r0[5] as number;

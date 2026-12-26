@@ -240,6 +240,7 @@ test('#301: NetSession reclaims seat on fast same-callsign reload, restores lobb
   const hostNet = new NetSession({ room: hostRoom, callsign: 'Host' });
   await hostNet.host('Host', { mapId: 'rustbasin', playerCount: 2 });
 
+  const tab = new Map<string, string>();
   const makeGuest = (peerId: string): NetSession => {
     const guestRoom: NetRoomLike = {
       localPeerId: peerId,
@@ -255,7 +256,16 @@ test('#301: NetSession reclaims seat on fast same-callsign reload, restores lobb
       },
       joinRoom: async (code: string) => ({ roomCode: code, peerId }),
     };
-    return new NetSession({ room: guestRoom, callsign: 'Grok' });
+    return new NetSession({
+      room: guestRoom,
+      callsign: 'Grok',
+      seatStorage: {
+        getItem: (key) => tab.get(key) ?? null,
+        setItem: (key, value) => {
+          tab.set(key, value);
+        },
+      },
+    });
   };
 
   const guest1 = makeGuest('peer-old');
@@ -279,6 +289,11 @@ test('#301: NetSession reclaims seat on fast same-callsign reload, restores lobb
   // Flush intro hold so commands run immediately
   hostNet._announceIntroStart('all_ready', 0);
 
+  assert.equal(tab.size, 1);
+  assert.equal(
+    hostSent.some(({ peerId, msg }) => peerId === '*' && JSON.stringify(msg).includes('seatToken')),
+    false
+  );
   // Fast reload: guest2 joins with a NEW peerId and same callsign "Grok" BEFORE guest1 timed out!
   const guest2 = makeGuest('peer-reloaded');
   activeGuestNet = guest2;

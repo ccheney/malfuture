@@ -334,6 +334,7 @@
   "html.lobby.mp.publicBtn": "ÖFFENTLICH",
   "html.lobby.mp.privateTitle": "Privater Raum (nur per Einladungscode)",
   "html.lobby.mp.privateBtn": "PRIVAT",
+  "html.lobby.mp.agentsLabel": "KI-AGENTEN ERLAUBEN",
   "html.lobby.mp.hostObserverLabel": "ALS BEOBACHTER HOSTEN",
   "html.lobby.mp.hostObserverTitle": "Hosten, ohne einen Spielerplatz zu belegen",
   "html.lobby.mp.hostObserverAria": "Als Beobachter hosten",
