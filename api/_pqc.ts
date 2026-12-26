@@ -93,6 +93,13 @@ export class PqcError extends Error {
   }
 }
 
+export function pqcErrorResponse(err: unknown, fallback: string) {
+  if (err instanceof PqcError) {
+    return { statusCode: err.statusCode, payload: { ok: false, error: err.message, code: err.code } };
+  }
+  return { statusCode: 500, payload: { ok: false, error: err instanceof Error ? err.message : fallback } };
+}
+
 export function toBase64Url(buf: Buffer | Uint8Array): string {
   return Buffer.from(buf).toString('base64url');
 }

@@ -17,7 +17,7 @@
 
 import crypto from 'node:crypto';
 import { signalAuthAction } from '../src/net/pqcShared.js';
-import { PqcError, validateDsaPublicKey, verifyHostPqcAuth } from './_pqc.js';
+import { PqcError, pqcErrorResponse, validateDsaPublicKey, verifyHostPqcAuth } from './_pqc.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { createUpstashClient, handleOptionsPreflight, readStreamBuffer, resolveUpstashEnv } from './_http.js';
 
@@ -769,12 +769,8 @@ export function createSignalHandler(opts: SignalHandlerOptions = {}): SignalHand
 
       sendJson(res, 400, { ok: false, error: `Unknown signal action "${action}"` });
     } catch (err) {
-      if (err instanceof PqcError) {
-        sendJson(res, err.statusCode, { ok: false, error: err.message, code: err.code });
-        return;
-      }
-      const msg = err instanceof Error ? err.message : 'Signaling error';
-      sendJson(res, 500, { ok: false, error: msg });
+      const { statusCode, payload } = pqcErrorResponse(err, 'Signaling error');
+      sendJson(res, statusCode, payload);
     }
   };
 
