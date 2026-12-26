@@ -77,6 +77,7 @@ function createMockGl(overrides: Record<string, unknown> = {}) {
   };
   const targetObj: Record<string, unknown> = {
     R11F_G11F_B10F: 0x8c3a,
+    RGB10_A2: 0x8059,
     RGBA16F: 0x881a,
     RGBA8: 0x8058,
     RGBA: 0x1908,
@@ -172,6 +173,7 @@ function createMockGl(overrides: Record<string, unknown> = {}) {
     },
     uniform1f: () => {},
     uniform2f: () => {},
+    uniform2fv: () => {},
     uniform3f: () => {},
     uniform3fv: () => {},
     uniform4f: () => {},
@@ -403,7 +405,7 @@ test('Item 1: crystal gather uses camBounds only & prop VBO packs camVisible bef
   assert.equal(calls.drawInstanced[1].instances, 1);
 });
 
-test('Item 2: R11F_G11F_B10F HDR target selection, lazy bloom/RTGI FBOs, composite fallback & 5-tap rtBlur', () => {
+test('Item 2: RGB10_A2 paint, R11F_G11F_B10F light targets, lazy bloom/RTGI FBOs, composite fallback & 5-tap rtBlur', () => {
   const { gl, calls } = createMockGl();
   const ctx = {
     gl,
@@ -431,9 +433,7 @@ test('Item 2: R11F_G11F_B10F HDR target selection, lazy bloom/RTGI FBOs, composi
           uWeatherNight: 'wn',
           uDisasterReentry: 'dr',
           uIonStorm: 'is',
-          uHdrEnabled: 'he',
-          uHdrPeak: 'hp',
-          uHdrP3: 'hp3',
+          uFilmStock: 'fs',
         },
       },
     },
@@ -457,7 +457,7 @@ test('Item 2: R11F_G11F_B10F HDR target selection, lazy bloom/RTGI FBOs, composi
   programsAndBuffersMethods._initRenderTargets.call(ctx as unknown as RtCtx, 1280, 720);
   assert.equal(ctx.bloom, null, 'disabled bloom must skip FBO allocation at init');
   assert.equal(ctx.rtgi, null, 'disabled rayTracing must skip FBO allocation at init');
-  assert.equal(calls.texImage2D[0].intFmt, gl.R11F_G11F_B10F, 'gb.rt0 must use R11F_G11F_B10F');
+  assert.equal(calls.texImage2D[0].intFmt, gl.RGB10_A2, 'gb.rt0 holds paint, which needs fine steps and no range');
   assert.equal(calls.texImage2D[1].intFmt, gl.RGBA16F, 'gb.rt1 must remain RGBA16F');
   assert.equal(calls.texImage2D[2].intFmt, gl.RGBA16F, 'gb.rt2 must remain RGBA16F');
 
@@ -466,7 +466,8 @@ test('Item 2: R11F_G11F_B10F HDR target selection, lazy bloom/RTGI FBOs, composi
   ctx._ensureBloomTargets.call(ctx as unknown as RtCtx);
   ctx._ensureRtgiTargets.call(ctx as unknown as RtCtx);
   assert.ok(ctx.bloom && ctx.rtgi);
-  assert.equal(calls.texImage2D.length, 4);
+  // Bloom from 640x360 down to 20x11, and two textures for traced light.
+  assert.equal(calls.texImage2D.length, 6 + 2);
   for (const t of calls.texImage2D) {
     assert.equal(t.intFmt, gl.R11F_G11F_B10F);
   }

@@ -21,26 +21,21 @@ uniform float uBloomStrength;
 uniform float uOutlineStrength;
 uniform float uImpactLightning;
 uniform float uRayTraceStrength;
-uniform float uHdrPeak;
+uniform vec2 uFilmStock; // the display curve for this screen's range
 uniform float uStoryMode;
+uniform sampler2D uOcclusionTex;
+uniform sampler2D uReflectionTex;
+uniform sampler2D uAtmosphereTex;
+uniform float uOcclusionStrength;
+uniform float uReflectionStrength;
+uniform float uHazeDensity;
 
 // @include ./spaceSky.glsl
 
 out vec4 outColor;
 
-// Linear Rec.709 (sRGB) -> Linear Display P3 (D65)
-const mat3 SRGB_TO_P3 = mat3(
-  0.8224621, 0.0331941, 0.0170827,
-  0.1775380, 0.9668058, 0.0723974,
-  0.0000000, 0.0000000, 0.9105199
-);
-
-vec3 srgbToLinear(vec3 c) {
-  vec3 x = max(c, vec3(0.0));
-  vec3 lo = x / 12.92;
-  vec3 hi = pow(max((x + 0.055) / 1.055, vec3(1e-5)), vec3(2.4));
-  return mix(lo, hi, step(vec3(0.04045), x));
-}
+// @include ./displayLight.glsl
+// @include ./atmosphere.glsl
 
 vec3 decodeNormal(vec2 enc) {
   vec2 xy = enc * 2.0 - 1.0;
@@ -52,15 +47,8 @@ vec3 decodeNormal(vec2 enc) {
 vec3 vividPaint(vec3 c) {
   float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
   float spread = max(c.r, max(c.g, c.b)) - min(c.r, min(c.g, c.b));
-  float gain = 0.30 * (1.0 - smoothstep(0.25, 0.75, spread)) * smoothstep(0.03, 0.20, luma);
+  float gain = 0.40 * (1.0 - smoothstep(0.30, 0.85, spread)) * smoothstep(0.03, 0.20, luma);
   return max(luma + (c - luma) * (1.0 + gain), vec3(0.0));
-}
-
-// Light past full brightness pales toward white slowly, where clipping each channel would bleach it.
-vec3 holdHue(vec3 c) {
-  float peak = max(c.r, max(c.g, c.b));
-  if (peak <= 1.0) return c;
-  return mix(c / peak, vec3(1.0), 0.55 * (1.0 - 1.0 / peak));
 }
 
 float ignNoise(vec2 p) {
@@ -118,8 +106,8 @@ void evaluateVolumetricFog(
   float centerDepth,
   float inkEdge,
   inout vec3 inked,
-  inout vec3 emissiveAdd,
-  inout vec3 rtAdd
+  inout vec3 glow,
+  inout vec3 light
 ) {
   vec3 rayDir;
   float tGround;
@@ -131,9 +119,9 @@ void evaluateVolumetricFog(
   float fAtHit = texture(uFogTex, clamp(hitPos.xz * invMap, 0.001, 0.999)).r;
 
   vec4 lit;
-  vec4 glow;
-  if (uSmokeTexel < 1 || !upscaleSmoke(centerDepth, lit, glow)) {
-    marchSmoke(screenUv, centerDepth, ignNoise(gl_FragCoord.xy), 24, lit, glow);
+  vec4 smokeGlow;
+  if (uSmokeTexel < 1 || !upscaleSmoke(centerDepth, lit, smokeGlow)) {
+    marchSmoke(screenUv, centerDepth, ignNoise(gl_FragCoord.xy), 24, lit, smokeGlow);
   }
   if (lit.a > 0.9999 && fAtHit > 0.56) return;
 
@@ -146,8 +134,8 @@ void evaluateVolumetricFog(
   float nightScale = mix(0.64, 1.12, uWeatherNight);
   vec3 accum = lit.rgb;
   float trans = lit.a;
-  vec3 cityGlowAccum = glow.rgb;
-  float maxClearPulse = glow.a;
+  vec3 cityGlowAccum = smokeGlow.rgb;
+  float maxClearPulse = smokeGlow.a;
   float hitShroud = 1.0 - smoothstep(0.06, 0.38, fAtHit);
   float smokeCov = 1.0 - trans;
   if (uDisasterReentry > 0.001) {
@@ -194,9 +182,9 @@ void evaluateVolumetricFog(
     inked = mix(inked, uInkColor * 0.75, clamp(cliffOutlineVis, 0.0, 0.70));
   }
 
-  emissiveAdd = emissiveAdd * effTrans + cityGlowAccum * (effectiveCov / max(smokeCov, 0.001))
-              + hitCityNeon * (nightScale * 0.24 * gapLight);
-  rtAdd *= effTrans;
+  glow = glow * effTrans + cityGlowAccum * (effectiveCov / max(smokeCov, 0.001))
+       + hitCityNeon * (nightScale * 0.24 * gapLight);
+  light *= effTrans;
 }
 
 void main() {
@@ -204,6 +192,7 @@ void main() {
   vec4 center = texture(uNormalDepthIdTex, vUv);
   float centerDepth = center.z;
   float centerId = center.w;
+  vec4 emissive = texture(uEmissiveTex, vUv);
   // Only the G-buffer clear can have both encoded normal components this low.
   bool space = center.x + center.y < 0.125;
 
@@ -229,7 +218,9 @@ void main() {
     // Sobel depth gradient
     float gxD = -sTL.z - 2.0 * sML.z - sBL.z + sTR.z + 2.0 * sMR.z + sBR.z;
     float gyD = -sTL.z - 2.0 * sTC.z - sTR.z + sBL.z + 2.0 * sBC.z + sBR.z;
-    float depthGrad = abs(gxD) + abs(gyD);
+    // Low quality stores distance in 8 bits. The step from one value to the next is no edge.
+    float rounding = uGlowCeiling < 1.5 ? 6.0 / 255.0 : 0.0;
+    float depthGrad = max(abs(gxD) + abs(gyD) - rounding, 0.0);
 
     // Sobel view-normal gradient
     vec3 nTL = decodeNormal(sTL.xy);
@@ -285,13 +276,29 @@ void main() {
     inner *= mix(1.0, 0.36, shrink);
     // Models store how small their parts are on screen. Inking parts only pixels wide would leave
     // a small unit as a black smudge.
-    inner *= 1.0 - 0.8 * texture(uEmissiveTex, vUv).a * (1.0 - isTerrain) * (1.0 - story);
+    inner *= 1.0 - 0.8 * emissive.a * (1.0 - isTerrain) * (1.0 - story);
     edge = max(idEdge, inner);
     edge = clamp(edge, 0.0, mix(0.94, 0.80, story)) * uOutlineStrength;
     lineInk = mix(mix(baseColor * 0.20, uInkColor, 0.35), uInkColor, max(idEdge, max(isTerrain, story)));
   }
 
   vec3 inked = mix(baseColor, lineInk, edge);
+  // Painted glow, and light that already is light. They meet the paint at the very end.
+  vec3 glow = emissive.rgb * mix(1.0, 0.45, edge);
+  vec3 light = vec3(0.0);
+
+  // Corners and the foot of every wall sink toward the ink instead of plain grey.
+  if (!space && uOcclusionStrength > 0.001) {
+    float closed = (1.0 - texture(uOcclusionTex, vUv).r) * uOcclusionStrength;
+    inked *= mix(vec3(1.0), mix(uShadowTint, uInkColor, 0.35), closed);
+  }
+
+  // Wet ground and open water carry the picture of what stands behind them.
+  if (uReflectionStrength > 0.001 && centerId < 0.002) {
+    vec4 mirror = texture(uReflectionTex, vUv) * uReflectionStrength;
+    inked = inked * (1.0 - mirror.a) + min(mirror.rgb, vec3(mirror.a));
+    glow = glow * (1.0 - 0.5 * mirror.a) + max(mirror.rgb - mirror.a, vec3(0.0));
+  }
 
   // Subtle theme sky/horizon haze on inked base BEFORE emissive/bloom/RTGI so night neon stays crisp
   float zoomFade = 1.0 - smoothstep(54.0, 102.0, max(uCameraHeight, 18.0)) * 0.68;
@@ -305,22 +312,33 @@ void main() {
     inked = mix(inked, themeSkyCol, aerialMist);
   }
 
-  // Selective bloom + Screen-Space Ray-Traced Neon GI & Reflections over inked cel scene
-  vec3 bloom = uBloomStrength > 0.001 ? texture(uBloomTex, vUv).rgb * uBloomStrength : vec3(0.0);
-  vec3 sharpEmissive = texture(uEmissiveTex, vUv).rgb * 0.24;
-  vec3 emissiveAdd = (bloom + sharpEmissive) * mix(1.0, 0.45, edge);
-  vec3 rtAdd = vec3(0.0);
+  // Haze over the low ground, thin enough to read every unit through it
+  if (!space && uHazeDensity > 0.0001) {
+    vec4 farWorld = uInvViewProj * vec4(vUv * 2.0 - 1.0, 1.0, 1.0);
+    vec3 rayDir = safeNormalize(farWorld.xyz / max(abs(farWorld.w), 1e-5) - uCameraPos);
+    vec4 air = texture(uAtmosphereTex, vUv);
+    float thick = uHazeDensity * hazeDepth(rayDir, uCameraPos.y + rayDir.y * centerDepth * 160.0);
+    float through = exp(-thick * air.a);
+    inked = inked * through + air.rgb * ((1.0 - through) / max(air.a, 0.02));
+    glow *= mix(1.0, through, 0.5);
+  }
+
+  // Bloom is light spread by the lens, and traced light is light bounced off the paint around it.
+  // Next to daylight a lamp's halo is faint, and it never greys the ink.
+  if (uBloomStrength > 0.001) {
+    light += texture(uBloomTex, vUv).rgb * (uBloomStrength * mix(uStoryMode > 0.5 ? 0.85 : 0.40, 1.0, uWeatherNight) * mix(1.0, 0.42, edge));
+  }
   if (uRayTraceStrength > 0.01) {
-    vec3 rtSample = texture(uRayTraceTex, vUv).rgb * 2.0;
-    float giBoost = uRayTraceStrength * mix(0.42, 0.76, uWeatherNight) * mix(1.0, 0.28, edge);
-    rtAdd = rtSample * giBoost;
+    vec3 bounced = texture(uRayTraceTex, vUv).rgb * (2.0 * uRayTraceStrength * mix(0.42, 0.76, uWeatherNight) * mix(1.0, 0.28, edge));
+    // Bounced light is dim. The square alone would lose it against the paint it falls on.
+    light += glowLight(bounced) + bounced * 0.30;
   }
   float totalLightning = uWeatherLightning + uImpactLightning;
-  vec3 lightningAdd = totalLightning > 0.01 ? vec3(0.75, 0.85, 1.0) * (totalLightning * 0.14) : vec3(0.0);
+  if (totalLightning > 0.01) light += glowLight(vec3(0.75, 0.85, 1.0) * (totalLightning * 0.14));
 
   // True 3D Volumetric Fog-of-War Smoke Raymarch against scene depth (wraps buildings, cliffs & cities in 3D!)
   if (!space && uVolFogActive > 0.5 && uIgnoreFog < 0.5) {
-    evaluateVolumetricFog(vUv, centerDepth, edge, inked, emissiveAdd, rtAdd);
+    evaluateVolumetricFog(vUv, centerDepth, edge, inked, glow, light);
   }
 
   // Subtle comic vignette factor
@@ -328,78 +346,37 @@ void main() {
   float vig = dot(vigUv * vec2(0.88, 1.0), vigUv * vec2(0.88, 1.0));
   float vigMask = smoothstep(0.55, 1.65, vig) * 0.20;
 
-  if (uHdrEnabled > 0.5) {
-    // Keep cel-shaded albedo & ink anchored in [0, 1] SDR paper white
-    vec3 sdrBase = inked;
-    if (uDisasterReentry > 0.001) {
-      float rAmt = clamp(uDisasterReentry * 0.42, 0.0, 0.55);
-      sdrBase = mix(sdrBase, sdrBase * vec3(1.16, 0.84, 0.68) + vec3(0.08, 0.025, 0.01), rAmt);
-    }
-    if (uIonStorm > 0.001) {
-      float iAmt = clamp(uIonStorm * 0.42, 0.0, 0.55);
-      sdrBase = mix(sdrBase, sdrBase * vec3(0.82, 0.84, 1.16) + vec3(0.03, 0.02, 0.09), iAmt);
-    }
-    sdrBase = vividPaint(sdrBase);
-    vec3 baseClamp = clamp(sdrBase, 0.0, 1.0);
-    vec3 sCurve = baseClamp * baseClamp * (3.0 - 2.0 * baseClamp);
-    baseClamp = mix(baseClamp, sCurve, 0.14);
-    baseClamp *= mix(vec3(1.0), vec3(1.015, 1.004, 0.982), smoothstep(0.25, 0.85, dot(baseClamp, vec3(0.2126, 0.7152, 0.0722))));
-    baseClamp = mix(baseClamp, uInkColor, vigMask);
-
-    // Convert combined sRGB signal in [0, 1] via piecewise IEC sRGB so sub-1.0 bloom tails and RT-GI
-    // preserve exact SDR parity, and map >1.0 excess into HDR headroom without core blowout.
-    float peak = max(1.2, uHdrPeak);
-    vec3 rawEmit = max(vec3(0.0), emissiveAdd + rtAdd + lightningAdd) * (1.0 - vigMask * 0.7);
-    vec3 totalSrgb = baseClamp + rawEmit;
-    vec3 sdrPart = srgbToLinear(holdHue(totalSrgb));
-    float hdrExcess = max(max(totalSrgb.r, max(totalSrgb.g, totalSrgb.b)) - 1.0, 0.0);
-    vec3 combined = sdrPart * (1.0 + hdrExcess * (1.0 + (peak - 1.0) * 0.65));
-
-    // C1-smooth hue-preserving headroom rolloff above 1.0 up to uHdrPeak (zero hue clipping)
-    float lum = dot(combined, vec3(0.2126, 0.7152, 0.0722));
-    vec3 hdrCol = combined;
-    if (lum > 1.0) {
-      float headroom = max(0.2, peak - 1.0);
-      float excess = lum - 1.0;
-      float mappedLum = 1.0 + headroom * (excess / (excess + headroom));
-      hdrCol = combined * (mappedLum / max(lum, 0.0001));
-    }
-
-    if (uHdrP3 > 0.5) {
-      hdrCol = max(vec3(0.0), SRGB_TO_P3 * hdrCol);
-    }
-    outColor = vec4(hdrCol, 1.0);
-    return;
-  }
-
-  vec3 finalCol = inked + emissiveAdd;
-  if (uRayTraceStrength > 0.01) {
-    finalCol += rtAdd;
-    finalCol = finalCol / (vec3(1.0) + max(vec3(0.0), finalCol - vec3(0.85)) * 0.35);
-  }
-  if (totalLightning > 0.01) {
-    finalCol += lightningAdd;
-  }
   if (uDisasterReentry > 0.001) {
     float rAmt = clamp(uDisasterReentry * 0.42, 0.0, 0.55);
-    finalCol = mix(finalCol, finalCol * vec3(1.16, 0.84, 0.68) + vec3(0.08, 0.025, 0.01), rAmt);
+    inked = mix(inked, inked * vec3(1.16, 0.84, 0.68) + vec3(0.08, 0.025, 0.01), rAmt);
   }
   if (uIonStorm > 0.001) {
     float iAmt = clamp(uIonStorm * 0.42, 0.0, 0.55);
-    finalCol = mix(finalCol, finalCol * vec3(0.82, 0.84, 1.16) + vec3(0.03, 0.02, 0.09), iAmt);
+    inked = mix(inked, inked * vec3(0.82, 0.84, 1.16) + vec3(0.03, 0.02, 0.09), iAmt);
   }
 
-  finalCol = vividPaint(holdHue(finalCol));
+  // Finish the paint in display colours: fuller hues, a touch of contrast, warm paper, vignette.
+  vec3 paint = clamp(vividPaint(inked), 0.0, 1.0);
+  paint = clamp(paint * 1.035, 0.0, 1.0);
+  paint = mix(paint, paint * paint * (3.0 - 2.0 * paint), 0.27);
+  paint *= mix(vec3(1.0), vec3(1.015, 1.004, 0.982), smoothstep(0.25, 0.85, dot(paint, vec3(0.2126, 0.7152, 0.0722))));
+  paint = clamp(mix(paint, uInkColor, vigMask), 0.0, 1.0);
 
-  // Subtle warm Moebius comic paper tone & crisp S-curve contrast
-  vec3 sCurve = finalCol * finalCol * (3.0 - 2.0 * finalCol);
-  finalCol = mix(finalCol, sCurve, 0.14);
-  finalCol *= mix(vec3(1.0), vec3(1.015, 1.004, 0.982), smoothstep(0.25, 0.85, dot(finalCol, vec3(0.2126, 0.7152, 0.0722))));
+  // By day the paint around a tinted window is bright, and the square alone would leave the glass dull.
+  light = (light + glowLight(glow) * mix(0.92, 0.62, uWeatherNight) + glow * (0.34 * (1.0 - uWeatherNight))) * (1.0 - vigMask * 0.7);
+  vec3 shown = lightOverPaint(srgbToLinear(paint), light, uFilmStock);
 
-  // Subtle comic vignette
-  finalCol = mix(finalCol, uInkColor, vigMask);
+  if (uHdrEnabled > 0.5) {
+    // A wide-gamut screen can show purer neon than sRGB holds. Paint keeps its exact colour, light may use the rest.
+    if (uHdrP3 > 0.5) {
+      float lamp = clamp(max(light.r, max(light.g, light.b)) * 0.4, 0.0, 1.0);
+      shown = max(mix(SRGB_TO_P3 * shown, shown, 0.65 * lamp), vec3(0.0));
+    }
+    outColor = vec4(shown, 1.0);
+    return;
+  }
 
   // Subtle triangular-PDF IGN dither before 8-bit SDR quantization to eliminate bloom & horizon mist banding
-  finalCol += vec3(ignTriangularDither(gl_FragCoord.xy) * (0.85 / 255.0));
+  vec3 finalCol = linearToSrgb(shown) + vec3(ignTriangularDither(gl_FragCoord.xy) * (0.85 / 255.0));
   outColor = vec4(clamp(finalCol, 0.0, 1.0), 1.0);
 }

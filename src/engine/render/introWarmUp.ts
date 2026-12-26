@@ -135,8 +135,6 @@ function warmUpDeferredPsos(renderer: ComicRenderer, camera: RenderCameraLike): 
         if (u.uView) gl.uniformMatrix4fv(u.uView, false, camera.view);
         if (u.uCameraPos && camera.eye) gl.uniform3fv(u.uCameraPos, camera.eye);
         if (u.uTime) gl.uniform1f(u.uTime, 0);
-        if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, renderer.hdrActive ? 1.0 : 0.0);
-        if (u.uHdrP3) gl.uniform1f(u.uHdrP3, renderer.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
       }
     };
 

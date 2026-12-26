@@ -7,6 +7,7 @@
  *   RT2 (RGBA8)                    : Selective emissive glow (crystals, neon, beacons, obelisks, acid seeps)
  */
 
+import type { BloomChain } from './render/bloomChain.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, Mat4, Vec3 } from './math.js';
 import { dropWanted, fillWanted } from './meshStore.js';
 import { PALETTE } from '../assets/palette.js';
@@ -59,7 +60,6 @@ import {
   type PerfReliefOptions,
   type CameraLike,
   type GBufferTargets,
-  type PingPongTargets,
   type CullBounds,
   type EnvUniforms,
   type PropInstanceLike,
@@ -112,6 +112,14 @@ import {
 import { postProcessMethods } from './render/postProcess.js';
 import { iconBakerMethods } from './render/iconBaker.js';
 import { SignagePass } from './render/signagePass.js';
+import {
+  closeScreenOutput,
+  createScreenOutput,
+  presentFrame,
+  hasFullRange,
+  syncScreenOutput,
+  type ScreenOutput,
+} from './render/screenOutput.js';
 import { warmUpMatchRenderer } from './render/introWarmUp.js';
 import { buildForTargetsWhile } from './render/targetBuilds.js';
 import { INTRO_WAVE_PATH_MAX_POINTS } from './introTimeline.js';
@@ -130,6 +138,10 @@ import {
 export interface ComicRendererOptions extends CompileProgramsAsyncOptions {
   hdrEnabled?: boolean;
   hdrPeak?: number;
+  /** Lay a second canvas over this one where the browser needs it to show HDR. For the game itself, not previews. */
+  hdrOverlay?: boolean;
+  /** The HDR status may read differently now, and a held picture needs a few new frames. */
+  onHdrChange?: () => void;
   liveSignageEnabled?: boolean;
   cursorLightEnabled?: boolean;
   deferShaders?: boolean;
@@ -157,6 +169,8 @@ export interface ShaderCompileStats {
 export interface HdrStatus {
   hdrEnabled: boolean;
   hdrActive: boolean;
+  /** Light above paper white really reaches the screen. */
+  fullRange: boolean;
   colorSpace: string;
   hdrPeak: number;
   displayColorCaps: DisplayColorCaps;
@@ -200,6 +214,8 @@ type ComicRendererMixins = typeof programsAndBuffersMethods &
   typeof iconBakerMethods;
 
 const MAX_POINT_LIGHTS = 24;
+/** Two stops above paper white. Most HDR screens can show that much, and the film curve uses all of it. */
+const HDR_PEAK = 4;
 
 export interface ComicRenderer
   extends ComicRendererMixins, RendererSharedCrystalFields, RendererSharedMatrixFields, RendererSharedIconFields {}
@@ -239,6 +255,8 @@ export class ComicRenderer {
   hdrPeak: number;
   displayColorCaps: DisplayColorCaps;
   hdrActive: boolean;
+  hdrOverlay: boolean;
+  screenOutput: ScreenOutput;
   hdrColorSpace: string;
   _unwatchColorCaps: (() => void) | null;
   perfRelief: RendererPerfReliefOptions;
@@ -277,8 +295,8 @@ export class ComicRenderer {
   _uboSyncedTime: number;
   _uboSyncedCam: CameraLike | null;
   _uboSyncedIgnoreFog: boolean;
-  _uboSyncedHdr: boolean;
-  _uboSyncedHdrP3: boolean;
+  _uboSyncedRange: number;
+  _uboSyncedGlowCeiling: number;
   _uboSyncedDisableSsr: boolean;
   _introPowerWave: Float32Array;
   _introWavePath: Float32Array;
@@ -331,7 +349,7 @@ export class ComicRenderer {
   shadowDepthTex: WebGLTexture | null = null;
   shadowFbo: WebGLFramebuffer | null = null;
   gbuffer: GBufferTargets | null;
-  bloom: PingPongTargets | null;
+  bloom: BloomChain | null;
   map: RenderMapLike | null;
   horizonStateOverride: HorizonStateId | null;
   terrainMesh: UploadedMeshLike | null;
@@ -404,9 +422,11 @@ export class ComicRenderer {
 
     // Issue #9: True HDR & Wide-Gamut display capability tracking
     this.hdrEnabled = options.hdrEnabled !== undefined ? Boolean(options.hdrEnabled) : true;
-    this.hdrPeak = options.hdrPeak !== undefined && Number.isFinite(options.hdrPeak) ? options.hdrPeak : 2.6;
+    this.hdrPeak = options.hdrPeak !== undefined && Number.isFinite(options.hdrPeak) ? options.hdrPeak : HDR_PEAK;
     this.displayColorCaps = detectDisplayColorCaps();
     this.hdrActive = false;
+    this.hdrOverlay = Boolean(options.hdrOverlay);
+    this.screenOutput = createScreenOutput(options.onHdrChange);
     this.hdrColorSpace = 'srgb';
     this._configureHdrBuffer(this.width, this.height, false);
     this._unwatchColorCaps = watchDisplayColorCaps((caps) => {
@@ -496,8 +516,8 @@ export class ComicRenderer {
     this._uboSyncedTime = Number.NaN;
     this._uboSyncedCam = null;
     this._uboSyncedIgnoreFog = false;
-    this._uboSyncedHdr = false;
-    this._uboSyncedHdrP3 = false;
+    this._uboSyncedRange = 0;
+    this._uboSyncedGlowCeiling = 0;
     this._uboSyncedDisableSsr = false;
     this._introPowerWave = new Float32Array(4);
     this._introWavePath = new Float32Array(INTRO_WAVE_PATH_MAX_POINTS * 4);
@@ -616,7 +636,6 @@ export class ComicRenderer {
       isBuildingExplored: this._boundIsBuildingExplored,
       sampleTerrainHeight: this._boundSampleTerrainHeight,
       bindCommonLightingUniforms: this._boundBindCommonLightingUniforms,
-      hdrEnabled: false,
       stats: null,
     };
 
@@ -755,6 +774,7 @@ export class ComicRenderer {
     if (reinitTargets && (prevActive !== this.hdrActive || prevSpace !== this.hdrColorSpace)) {
       this._initRenderTargets(this.width, this.height);
     }
+    syncScreenOutput(this, this.hdrOverlay);
     return res;
   }
 
@@ -768,6 +788,7 @@ export class ComicRenderer {
     return {
       hdrEnabled: this.hdrEnabled,
       hdrActive: this.hdrActive,
+      fullRange: this.hdrActive && hasFullRange(this.screenOutput),
       colorSpace: this.hdrColorSpace,
       hdrPeak: this.hdrPeak,
       displayColorCaps: { ...this.displayColorCaps },
@@ -1324,7 +1345,6 @@ export class ComicRenderer {
         sampleTerrainHeight: this._boundSampleTerrainHeight || this.sampleTerrainHeight?.bind(this),
         bindCommonLightingUniforms:
           this._boundBindCommonLightingUniforms || this._bindCommonLightingUniforms?.bind(this),
-        hdrEnabled: false,
         stats: null,
       });
     opts.program = this.programs.signage;
@@ -1337,7 +1357,6 @@ export class ComicRenderer {
     opts.buildings = sim?.buildings ?? [];
     opts.camBounds = camBounds;
     opts.ignoreFog = this.ignoreFog;
-    opts.hdrEnabled = this.hdrActive;
     opts.stats = this._stats;
     // The governor's own level decides the wayfinding atlas resolution (#94: half size from level 2).
     opts.perfLevel = this.perfRelief?.level ?? 0;
@@ -1613,6 +1632,7 @@ export class ComicRenderer {
       sim,
       time
     );
+    presentFrame(this.screenOutput);
   }
 
   setHorizonState(state: HorizonStateId | null): void {
@@ -1636,6 +1656,7 @@ export class ComicRenderer {
     this._compileAbort = null;
     this._unwatchColorCaps?.();
     this._unwatchColorCaps = null;
+    closeScreenOutput(this.screenOutput);
     if (this.canvas) {
       this.canvas.removeEventListener?.('webglcontextlost', this._onContextLost);
       this.canvas.removeEventListener?.('webglcontextrestored', this._onContextRestored);

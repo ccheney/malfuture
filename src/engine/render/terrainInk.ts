@@ -28,9 +28,9 @@ const N = TERRAIN_INK_SIZE;
 const MASK = N - 1;
 const TAU = Math.PI * 2;
 
-type Field = (x: number, y: number) => number;
+export type Field = (x: number, y: number) => number;
 
-class Plate {
+export class Plate {
   readonly data = new Uint8Array(N * N * 4);
   readonly rng: SeededRNG;
   constructor(seed: number, fill: readonly [number, number, number, number]) {
@@ -192,7 +192,7 @@ interface Shape {
 type Cut = readonly [number, number, number];
 
 /** Periodic value noise. `period` is a power of two and counts lattice cells across the tile. */
-function lattice(rng: SeededRNG, period: number, size = N): Field {
+export function lattice(rng: SeededRNG, period: number, size = N): Field {
   const grid = new Float32Array(period * period);
   for (let i = 0; i < grid.length; i++) grid[i] = rng.next();
   const k = period - 1,

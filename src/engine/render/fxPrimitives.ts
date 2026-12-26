@@ -1591,8 +1591,6 @@ export const fxPrimitivesMethods = {
       gl.uniformMatrix4fv(u.uView, false, camera.view);
       gl.uniform3fv(u.uInkColor, this.inkColor);
       if (u.uTime) gl.uniform1f(u.uTime, time);
-      if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
-      if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
     }
 
     if (u.uFxNoise && this.procTex?.noiseTex) {

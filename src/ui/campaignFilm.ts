@@ -1,3 +1,4 @@
+import { uncoverGameCanvas } from '../engine/render/screenOutput.js';
 import { keepTrying } from '../engine/pageLoader.js';
 import type { ComicRenderer } from '../engine/renderer.js';
 import type { Production } from '../engine/render/story/production.js';
@@ -49,7 +50,10 @@ export function installCampaignFilm(
       }));
   }
   function leave() {
-    if (canvas.parentElement !== field) field.insertBefore(canvas, anchor?.parentNode === field ? anchor : null);
+    if (canvas.parentElement !== field) {
+      uncoverGameCanvas(renderer.screenOutput);
+      field.insertBefore(canvas, anchor?.parentNode === field ? anchor : null);
+    }
     production?.release();
   }
   canvas.addEventListener('webglcontextrestored', () => {

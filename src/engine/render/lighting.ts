@@ -3,6 +3,7 @@
  * directional shadow map frustum, common lighting uniform binding, and shadow depth pass.
  */
 
+import { screenRange } from './filmCurve.js';
 import { drawTerrainRelief } from './terrainRelief.js';
 import { destructionColor } from './destruction.js';
 import { getBuildingTrainProgress, getEffectiveBuildingTier } from './buildingAnim.js';
@@ -1407,8 +1408,8 @@ export const lightingMethods = {
     }
 
     const seq = this._frameRenderSeq || 0;
-    const hdr = Boolean(this.hdrActive);
-    const hdrP3 = Boolean(hdr && this.hdrColorSpace === 'display-p3-linear');
+    const range = screenRange(this);
+    const glowCeiling = this.gbuffer?.floatHdr ? 4 : 1;
     const disableSsr = this.perfRelief?.enableWetCurbSsr === false;
     const ignoreFog = Boolean(this.ignoreFog);
     const spHolder = this as { _solarpunkMode?: boolean; _uboSyncedSolarpunk?: boolean };
@@ -1420,8 +1421,8 @@ export const lightingMethods = {
       this._uboSyncedCam !== (camera ?? null) ||
       this._uboSyncedTime !== time ||
       this._uboSyncedIgnoreFog !== ignoreFog ||
-      this._uboSyncedHdr !== hdr ||
-      this._uboSyncedHdrP3 !== hdrP3 ||
+      this._uboSyncedRange !== range ||
+      this._uboSyncedGlowCeiling !== glowCeiling ||
       this._uboSyncedDisableSsr !== disableSsr ||
       spHolder._uboSyncedSolarpunk !== solarpunk;
 
@@ -1481,9 +1482,9 @@ export const lightingMethods = {
       d[80] = this._envUniforms.disasterReentry || 0;
       d[81] = this._envUniforms.ionStorm || 0;
       d[82] = this._envUniforms.acidLevelOffset || 0;
-      d[83] = hdr ? 1.0 : 0.0;
+      d[83] = glowCeiling;
 
-      d[84] = hdrP3 ? 1.0 : 0.0;
+      d[84] = range;
       d[85] = disableSsr ? 1.0 : 0.0;
       d[86] = this._pointLightCount;
       d[87] = solarpunk ? 1.0 : 0.0;
@@ -1500,8 +1501,8 @@ export const lightingMethods = {
       this._uboSyncedCam = camera ?? null;
       this._uboSyncedTime = time;
       this._uboSyncedIgnoreFog = ignoreFog;
-      this._uboSyncedHdr = hdr;
-      this._uboSyncedHdrP3 = hdrP3;
+      this._uboSyncedRange = range;
+      this._uboSyncedGlowCeiling = glowCeiling;
       this._uboSyncedDisableSsr = disableSsr;
       spHolder._uboSyncedSolarpunk = solarpunk;
     }
@@ -1539,8 +1540,6 @@ export const lightingMethods = {
       if (u.uDisasterReentry) gl.uniform1f(u.uDisasterReentry, this._envUniforms.disasterReentry || 0);
       if (u.uIonStorm) gl.uniform1f(u.uIonStorm, this._envUniforms.ionStorm || 0);
       if (u.uAcidLevelOffset) gl.uniform1f(u.uAcidLevelOffset, this._envUniforms.acidLevelOffset || 0);
-      if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
-      if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
       if (u.uDisableWetCurbSsr) {
         gl.uniform1f(u.uDisableWetCurbSsr, this.perfRelief?.enableWetCurbSsr === false ? 1.0 : 0.0);
       }
@@ -1575,6 +1574,10 @@ export const lightingMethods = {
         gl.activeTexture(gl.TEXTURE10);
         gl.bindTexture(gl.TEXTURE_2D, this.cityGlowTex);
       }
+      if (this.procTex.terrainDetailTex) {
+        gl.activeTexture(gl.TEXTURE15);
+        gl.bindTexture(gl.TEXTURE_2D_ARRAY, this.procTex.terrainDetailTex);
+      }
     }
     if (bindSamplers) {
       if (u.uShadowMap) gl.uniform1i(u.uShadowMap, 0);
@@ -1582,6 +1585,7 @@ export const lightingMethods = {
       if (u.uFogTex) gl.uniform1i(u.uFogTex, 2);
       if (u.uPanelInkTex) gl.uniform1i(u.uPanelInkTex, 3);
       if (this.cityGlowTex && u.uCityGlowTex) gl.uniform1i(u.uCityGlowTex, 10);
+      if (u.uTerrainDetail) gl.uniform1i(u.uTerrainDetail, 15);
     }
     if (uboActive && !program._commonSamplersBound) {
       program._commonSamplersBound = true;

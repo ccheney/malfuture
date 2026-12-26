@@ -17,7 +17,7 @@ body.is-booting #game-canvas {
 
 /* Hide all #app HUD chrome while booting or in pre-match lobby so raw HUD never flashes */
 body.is-booting #app > *:not(#game-canvas),
-body.in-lobby #app > *:not(#game-canvas) {
+body.in-lobby #app > *:not(#game-canvas, .hdr-canvas) {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
