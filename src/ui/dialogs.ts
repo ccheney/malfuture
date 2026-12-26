@@ -3304,6 +3304,15 @@ export class DialogsController {
       });
     }
     bindSlider(this.setHudScale, this.valHudScale, 'hudScale');
+    document.getElementById('btn-classic-keybinds')?.addEventListener('click', () => {
+      this._cancelKeybindCapture();
+      this.onUiClick();
+      const { map } = resolveKeybindCollision({ ...DEFAULT_KEYBINDS }, 'attackMove', 'KeyA');
+      this.setKeybinds(map);
+      if (this.settingsKeybindStatus)
+        this.settingsKeybindStatus.textContent = t('uiHud.keybind.classic', undefined, 'RTS CLASSIC');
+      this.onSettingsChange({ keybinds: map });
+    });
     this.btnResetKeybinds?.addEventListener('click', () => {
       this._cancelKeybindCapture();
       this.onUiClick();

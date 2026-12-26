@@ -1190,7 +1190,11 @@ test('accessibility keybinds: defaults, persistence, reserved keys, and collisio
   const { store } = storage;
 
   assert.equal(isValidBindableKeyCode('Escape'), false);
-  assert.equal(isValidBindableKeyCode('KeyW'), false);
+  assert.equal(isValidBindableKeyCode('KeyW'), true);
+  const { map: classic, swappedWith: pan } = resolveKeybindCollision({ ...DEFAULT_KEYBINDS }, 'attackMove', 'KeyA');
+  assert.equal(pan, 'panLeft');
+  assert.equal(classic.panLeft, 'KeyG');
+  assert.equal(new Set(Object.values(classic)).size, Object.keys(classic).length);
   assert.equal(isValidBindableKeyCode('F1'), false);
   assert.equal(isValidBindableKeyCode('KeyJ'), true);
 
@@ -2485,6 +2489,9 @@ test('placement label follows the pointer without rewriting unchanged attributes
   const hidden: boolean[] = [];
   const validity: string[] = [];
   const placementTagEl = {
+    get offsetHeight(): number {
+      throw Error('placement label must not measure height');
+    },
     style: { transform: '' },
     set hidden(value: boolean) {
       hidden.push(value);
@@ -2505,7 +2512,22 @@ test('placement label follows the pointer without rewriting unchanged attributes
   hud._updateCursorAndModeBanner({ placement });
   const first = placementTagEl.style.transform;
   hud._pointerX += 50;
-  hud._updateCursorAndModeBanner({ placement });
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'getComputedStyle');
+  let reads = 0;
+  try {
+    Object.defineProperty(globalThis, 'getComputedStyle', {
+      configurable: true,
+      value: () => {
+        reads++;
+        return { zoom: '1' };
+      },
+    });
+    hud._updateCursorAndModeBanner({ placement });
+    assert.equal(reads, 0);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'getComputedStyle', original);
+    else Reflect.deleteProperty(globalThis, 'getComputedStyle');
+  }
   assert.notEqual(placementTagEl.style.transform, first);
   placement.valid = false;
   hud._updateCursorAndModeBanner({ placement });

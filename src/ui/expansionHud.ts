@@ -1185,8 +1185,10 @@ export class ExpansionHud extends CachedDomController {
         // Other alerts stack below the visible clocks. Measure only when
         // rows appear, wrap, or gain a Core action, never in the frame loop.
         if (typeof ResizeObserver !== 'undefined') {
-          new ResizeObserver(() => {
-            if (!el.hidden) el.parentElement?.style.setProperty('--ascendance-height', `${el.offsetHeight}px`);
+          new ResizeObserver(([entry]) => {
+            const height = entry?.borderBoxSize?.[0]?.blockSize ?? entry?.contentRect.height;
+            if (!el.hidden && height !== undefined)
+              el.parentElement?.style.setProperty('--ascendance-height', `${height}px`);
           }).observe(el);
         }
       }

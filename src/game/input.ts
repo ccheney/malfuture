@@ -375,7 +375,14 @@ export type KeybindActionId =
   | 'compoundLockdown'
   | 'advanceWonder'
   | 'sabotageFactory'
-  | 'voicePtt';
+  | 'voicePtt'
+  | 'morph'
+  | 'siegeAnchor'
+  | 'packFacility'
+  | 'panUp'
+  | 'panLeft'
+  | 'panDown'
+  | 'panRight';
 
 export type KeybindMap = Record<KeybindActionId, string>;
 
@@ -433,6 +440,13 @@ export const KEYBIND_ACTION_META: readonly KeybindActionMeta[] = Object.freeze([
   defineKeybindMeta('toggleDebug', 'Telemetry Overlay', 'SYSTEM', 'Semicolon'),
   defineKeybindMeta('chat', 'Toggle Chat', 'SYSTEM', 'Enter'),
   defineKeybindMeta('voicePtt', 'Voice Push-to-Talk', 'SYSTEM', 'Backquote'),
+  defineKeybindMeta('morph', 'Morph', 'ORDERS', 'Minus'),
+  defineKeybindMeta('siegeAnchor', 'Siege Anchor', 'ORDERS', 'Equal'),
+  defineKeybindMeta('packFacility', 'Pack / Deploy Facility', 'ORDERS', 'Backslash'),
+  defineKeybindMeta('panUp', 'Pan Up', 'CAMERA', 'KeyW'),
+  defineKeybindMeta('panLeft', 'Pan Left', 'CAMERA', 'KeyA'),
+  defineKeybindMeta('panDown', 'Pan Down', 'CAMERA', 'KeyS'),
+  defineKeybindMeta('panRight', 'Pan Right', 'CAMERA', 'KeyD'),
 ] as const);
 
 export const DEFAULT_KEYBINDS: Readonly<KeybindMap> = Object.freeze(
@@ -458,10 +472,6 @@ const RESERVED_KEY_CODES = new Set([
   'ArrowDown',
   'ArrowLeft',
   'ArrowRight',
-  'KeyW',
-  'KeyA',
-  'KeyS',
-  'KeyD',
   'Digit1',
   'Digit2',
   'Digit3',
@@ -724,7 +734,6 @@ export function saveKeybindMap(map: Partial<KeybindMap>, storage?: KeybindStorag
 const META_CODES = new Set(['MetaLeft', 'MetaRight', 'OSLeft', 'OSRight']);
 const ALT_CODES = new Set(['AltLeft', 'AltRight']);
 const CTRL_CODES = new Set(['ControlLeft', 'ControlRight']);
-const PAN_CODES = new Set(['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
 const PAN_KEY_TO_CODE: Readonly<Record<string, string>> = Object.freeze({
   w: 'KeyW',
   a: 'KeyA',
@@ -823,6 +832,7 @@ export class InputController {
   onCursorChange: ((cursor: VirtualCursorState) => void) | null;
   nativeRtsControls: boolean;
   keybinds: KeybindMap;
+  private readonly _panCodes = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight']);
   private _codeToAction: Map<string, KeybindActionId>;
   keysDown: Set<string>;
   private _edgeScrollEnabled: boolean;
@@ -963,10 +973,10 @@ export class InputController {
     this.onLockChange = typeof onLockChange === 'function' ? onLockChange : null;
 
     this.keybinds = keybinds ? normalizeKeybindMap(keybinds) : loadKeybindMap();
+    this.keysDown = new Set();
     this._codeToAction = new Map();
     this._rebuildKeybindLookup();
     this.nativeRtsControls = nativeRtsControls !== undefined ? Boolean(nativeRtsControls) : true;
-    this.keysDown = new Set();
     this._edgeScrollEnabled = edgeScrollEnabled !== undefined ? Boolean(edgeScrollEnabled) : true;
     this.panSpeedMult = 1.0;
     this.pointerClientX = 0;
@@ -1588,7 +1598,7 @@ export class InputController {
   }
 
   private _clearHeldPanKeys(): void {
-    for (const code of PAN_CODES) {
+    for (const code of this._panCodes) {
       this.keysDown.delete(code);
     }
     this._panKeyRepeated.clear();
@@ -2172,7 +2182,7 @@ export class InputController {
       window.addEventListener(
         'keydown',
         (e: KeyboardEvent) => {
-          if (!PAN_CODES.has(e.code)) return;
+          if (!this._panCodes.has(e.code)) return;
           if (e.metaKey || e.ctrlKey || e.altKey || isComposingOrDeadKey(e)) return;
           if (this._isBlocked() || isTextInputElement(e.target) || this._isTextInputFocused()) return;
           if (typeof document !== 'undefined' && document.activeElement?.tagName === 'BUTTON') {
@@ -4288,7 +4298,7 @@ export class InputController {
           this._panKeySoloSinceDown.delete(heldPan);
         }
       }
-      if (PAN_CODES.has(e.code)) {
+      if (this._panCodes.has(e.code)) {
         e.preventDefault?.();
         if (!this.isPointerLocked()) {
           this._edgeScrollSuppressedByKeys = true;
@@ -4398,10 +4408,10 @@ export class InputController {
       case 'yawReset':
         this.camera.resetYaw?.();
         break;
+      case 'siegeAnchor':
+        this._tryToggleIronbloomAnchor(sim);
+        break;
       case 'attackMove':
-        if (this._tryToggleIronbloomAnchor(sim)) {
-          break;
-        }
         if (this.hasCombatSelection(sim)) {
           this.uiState.mode = this.uiState.mode === 'attackMove' ? 'normal' : 'attackMove';
           if (this.uiState.mode === 'attackMove') this._updateAttackMoveHover();
@@ -4460,10 +4470,11 @@ export class InputController {
         this.releaseLocks();
         this.onOpenTechTree();
         break;
+      case 'packFacility':
+        this._tryRustbornPackOrDeploy(sim);
+        break;
       case 'packDeploy':
-        if (!this._tryRustbornPackOrDeploy(sim)) {
-          this.onPackOrDeploy?.();
-        }
+        this.onPackOrDeploy?.();
         break;
       case 'settings':
         this.releaseLocks();
@@ -4482,10 +4493,11 @@ export class InputController {
       case 'pause':
         this.onTogglePause();
         break;
+      case 'morph':
+        this._tryChitinMorphHotkey(sim);
+        break;
       case 'muteSfx':
-        if (!this._tryChitinMorphHotkey(sim)) {
-          this.onToggleMute();
-        }
+        this.onToggleMute();
         break;
       case 'muteMusic':
         this.onToggleMusic();
@@ -4653,6 +4665,12 @@ export class InputController {
   }
 
   private _rebuildKeybindLookup(): void {
+    this._clearHeldPanKeys();
+    this._panCodes.clear();
+    for (const dir of ['Left', 'Right', 'Up', 'Down'] as const) {
+      this._panCodes.add('Arrow' + dir);
+      this._panCodes.add(this.keybinds[`pan${dir}`]);
+    }
     this._codeToAction.clear();
     for (const meta of KEYBIND_ACTION_META) {
       const code = this.keybinds[meta.id];
@@ -4987,10 +5005,10 @@ export class InputController {
 
     let forward = 0;
     let right = 0;
-    if (this.keysDown.has('KeyW') || this.keysDown.has('ArrowUp')) forward += 1;
-    if (this.keysDown.has('KeyS') || this.keysDown.has('ArrowDown')) forward -= 1;
-    if (this.keysDown.has('KeyD') || this.keysDown.has('ArrowRight')) right += 1;
-    if (this.keysDown.has('KeyA') || this.keysDown.has('ArrowLeft')) right -= 1;
+    if (this.keysDown.has(this.keybinds.panUp) || this.keysDown.has('ArrowUp')) forward += 1;
+    if (this.keysDown.has(this.keybinds.panDown) || this.keysDown.has('ArrowDown')) forward -= 1;
+    if (this.keysDown.has(this.keybinds.panRight) || this.keysDown.has('ArrowRight')) right += 1;
+    if (this.keysDown.has(this.keybinds.panLeft) || this.keysDown.has('ArrowLeft')) right -= 1;
 
     const activeTag = typeof document !== 'undefined' ? document.activeElement?.tagName : '';
     const typingInField = activeTag === 'INPUT' || activeTag === 'TEXTAREA' || activeTag === 'SELECT';

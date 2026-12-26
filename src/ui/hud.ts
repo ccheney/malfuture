@@ -1,3 +1,4 @@
+import { getActiveUiScale } from './uiScale.js';
 /**
  * HUD Controller + 2D Comic Overlay Renderer (#ui-overlay).
  * Manages the 260px Command Sidebar, Vertical Power Meter, Production Cards with custom SVGs,
@@ -3933,8 +3934,7 @@ export class HUDController {
     if (card && typeof ResizeObserver !== 'undefined') {
       const root = document.documentElement;
       new ResizeObserver(() => {
-        const cardZoom =
-          typeof getComputedStyle === 'function' ? Number.parseFloat(getComputedStyle(card).zoom) || 1 : 1;
+        const cardZoom = getActiveUiScale();
         const h = card.hidden ? 0 : Math.ceil(card.getBoundingClientRect().height / cardZoom);
         root.style.setProperty('--inspector-card-h', `${h}px`);
       }).observe(card);
@@ -3963,13 +3963,13 @@ export class HUDController {
       const t = column.getBoundingClientRect();
       if (t.height > 0 && c.right + 8 > t.left && c.left < t.right && c.top < t.bottom && c.bottom > t.top) {
         // `top` is scaled by the column's own zoom (--hud-scale), so convert back from viewport px.
-        const zoom = Number.parseFloat(getComputedStyle(column).zoom) || 1;
+        const zoom = getActiveUiScale();
         column.style.top = `${Math.ceil((c.bottom + 8) / zoom)}px`;
       }
       if (intel) {
         const ir = intel.getBoundingClientRect();
         if (ir.height > 0 && c.bottom + 6 > ir.top && c.left < ir.right && c.right > ir.left) {
-          const izoom = Number.parseFloat(getComputedStyle(intel).zoom) || 1;
+          const izoom = getActiveUiScale();
           intel.style.top = `${Math.ceil((c.bottom + 8) / izoom)}px`;
         }
       }
@@ -3978,7 +3978,7 @@ export class HUDController {
         chudRail.style.removeProperty('top');
         const rr = chudRail.getBoundingClientRect();
         if (rr.height > 0 && c.bottom + 6 > rr.top && c.left < rr.right && c.right > rr.left) {
-          const rzoom = Number.parseFloat(getComputedStyle(chudRail).zoom) || 1;
+          const rzoom = getActiveUiScale();
           chudRail.style.top = `${Math.ceil((c.bottom + 8) / rzoom)}px`;
         }
       }
@@ -7919,10 +7919,7 @@ export class HUDController {
         const py = uiState.virtualCursor?.active ? Number(uiState.virtualCursor.y || 0) : this._pointerY;
         const vw = typeof window !== 'undefined' ? window.innerWidth : 1440;
         const vh = typeof window !== 'undefined' ? window.innerHeight : 900;
-        const tagZoom =
-          typeof getComputedStyle === 'function'
-            ? Number.parseFloat(getComputedStyle(this.placementTagEl).zoom) || 1
-            : 1;
+        const tagZoom = getActiveUiScale();
         const tx = clamp(Math.round(px + 18), 16, Math.max(16, vw - Math.round(190 * tagZoom)));
         const ty = clamp(Math.round(py + 18), Math.round(68 * tagZoom), Math.max(68, vh - Math.round(40 * tagZoom)));
         this.placementTagEl.style.transform = `translate3d(${Math.round(tx / tagZoom)}px, ${Math.round(ty / tagZoom)}px, 0)`;
@@ -9520,7 +9517,7 @@ export class HUDController {
       if (siegeUnits.length > 0) {
         const anyAnchored = siegeUnits.some((u) => Boolean(u.anchored || u.anchorTarget === true));
         const unitIds = siegeUnits.map((u) => u.id);
-        const anchorKey = formatKeyCodeLabel(this._keybinds?.attackMove || DEFAULT_KEYBINDS.attackMove);
+        const anchorKey = formatKeyCodeLabel(this._keybinds?.siegeAnchor || DEFAULT_KEYBINDS.siegeAnchor);
         actions.push({
           id: 'faction-toggle-anchor',
           label: anyAnchored
@@ -9579,7 +9576,7 @@ export class HUDController {
         actions.push({
           id: 'faction-morph-purge',
           label: t('uiHud.factionAction.morphLabel', { target: purgeShort }, `MORPH ${purgeShort}`),
-          keyHint: 'M',
+          keyHint: formatKeyCodeLabel(this._keybinds?.morph || DEFAULT_KEYBINDS.morph),
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
           title:
@@ -9610,7 +9607,7 @@ export class HUDController {
           actions.push({
             id: 'faction-morph-siege',
             label: t('uiHud.factionAction.morphLabel', { target: siegeShort }, `MORPH ${siegeShort}`),
-            keyHint: railEarned ? null : 'M',
+            keyHint: railEarned ? null : formatKeyCodeLabel(this._keybinds?.morph || DEFAULT_KEYBINDS.morph),
             className: 'comic-btn cmd-btn faction-action-btn',
             tone: 'cyan',
             title:
@@ -9635,7 +9632,7 @@ export class HUDController {
           actions.push({
             id: 'faction-morph-railgun',
             label: t('uiHud.factionAction.morphLabel', { target: railShort }, `MORPH ${railShort}`),
-            keyHint: 'M',
+            keyHint: formatKeyCodeLabel(this._keybinds?.morph || DEFAULT_KEYBINDS.morph),
             className: 'comic-btn cmd-btn faction-action-btn',
             tone: 'cyan',
             title:
@@ -9669,7 +9666,7 @@ export class HUDController {
         actions.push({
           id: 'faction-pack-facility',
           label: t('uiHud.factionAction.packRig', undefined, 'PACK RIG'),
-          keyHint: 'U',
+          keyHint: formatKeyCodeLabel(this._keybinds?.packFacility || DEFAULT_KEYBINDS.packFacility),
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
           title: t(
@@ -9693,7 +9690,7 @@ export class HUDController {
         actions.push({
           id: 'faction-deploy-trailer',
           label: t('uiHud.factionAction.deploy', undefined, 'DEPLOY'),
-          keyHint: 'U',
+          keyHint: formatKeyCodeLabel(this._keybinds?.packFacility || DEFAULT_KEYBINDS.packFacility),
           className: 'comic-btn cmd-btn faction-action-btn',
           tone: 'cyan',
           title: t('uiHud.factionAction.deployTooltip', { name: deployName }, `Deploy ${deployName}`),
