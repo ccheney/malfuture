@@ -7601,9 +7601,9 @@ export class DialogsController {
       this.setHdrStatusEl.textContent = t('uiFront.settings.hdr.sdr', undefined, 'SDR Display');
       return;
     }
-    if (hdrStatus.hdrActive && (hdrStatus.colorSpace === 'display-p3-linear' || hdrStatus.displayColorCaps?.p3Gamut)) {
+    if (hdrStatus.fullRange && (hdrStatus.colorSpace === 'display-p3-linear' || hdrStatus.displayColorCaps?.p3Gamut)) {
       this.setHdrStatusEl.textContent = t('uiFront.settings.hdr.hdrP3', undefined, 'HDR P3 Active');
-    } else if (hdrStatus.hdrActive) {
+    } else if (hdrStatus.fullRange) {
       this.setHdrStatusEl.textContent = t('uiFront.settings.hdr.hdrActive', undefined, 'HDR Active');
     } else if (hdrStatus.displayColorCaps?.p3Gamut) {
       this.setHdrStatusEl.textContent = t('uiFront.settings.hdr.wideP3', undefined, 'Wide-Gamut P3');

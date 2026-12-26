@@ -80,7 +80,7 @@ import {
 } from './engine/cameraGlide.js';
 import { buildModelsAhead, uploadModelLibrary } from './assets/modelUpload.js';
 import { makeOpeningMapAhead } from './ui/openingMap.js';
-import { bakePixelsAhead } from './engine/bakedPixels.js';
+import { bakePixelsAhead, carveReliefAhead } from './engine/bakedPixels.js';
 import { normalizeColorblindMode, setActiveColorblindMode } from './assets/palette.js';
 import {
   SIM_DT,
@@ -1877,11 +1877,17 @@ async function main(): Promise<void> {
   await nextFrame();
   inking = true;
   await pixelsBaked();
+  carveReliefAhead();
   renderer = await ComicRenderer.createAsync(
     gameCanvas,
     models as unknown as ModelLibraryLike,
     {
       hdrEnabled: settings.hdrEnabled,
+      hdrOverlay: true,
+      onHdrChange: () => {
+        frameHold.wake();
+        dialogsRef?.setHdrStatus?.(renderer?.getHdrStatus?.());
+      },
       liveSignageEnabled: settings.liveSignageEnabled,
       campaignScenery: () => {
         const scenery = builders!.createCampaignScenery(gl, uploadMeshWithBounds);

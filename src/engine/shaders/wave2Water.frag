@@ -15,6 +15,7 @@ uniform vec4 uWakePoints[24]; // world xz, radius, speed weight
 uniform vec2 uWakeDirections[24];
 
 // @include ./commonLighting.glsl
+// @include ./caustics.glsl
 
 layout(location = 0) out vec4 outNormalDepthId;
 layout(location = 1) out vec4 outColor;
@@ -167,8 +168,38 @@ void main() {
   waterCol = mix(waterCol, uInkColor, open * 0.85 * (1.0 - smoothstep(0.03 + pixel * 0.3, 0.04 + pixel * 0.7, strand)));
 
   vec3 N = safeNormalize(vWorldNormal);
-  vec3 H = safeNormalize(uSunDir + safeNormalize(uCameraPos - vWorldPos));
+  vec3 V = safeNormalize(uCameraPos - vWorldPos);
+  vec3 H = safeNormalize(uSunDir + V);
   float shadow = sampleShadowPCF(vWorldPos, N, max(dot(N, uSunDir), 0.0));
+  float sky = 1.0 - uWeatherNight;
+
+  // Ripples too small for the mesh lean the mirror a little, more in a storm and in a gust.
+  vec2 lean = vec2(chop.x - 0.5, ripple - 0.5) * (0.20 + 0.16 * gust + 0.12 * storm) * (1.0 - 0.5 * shore);
+  vec3 rippled = safeNormalize(N + vec3(lean.x, 0.0, lean.y));
+
+  // Where the bottom shows, the waves above throw a net of light on it.
+  float bottom = (1.0 - 0.55 * smoothstep(0.04, 0.16, pixel)) * max(max(0.95 * smoothstep(0.30, 0.62, bar), 0.80 * shallows.y), 0.42 * shoal) * (1.0 - froth);
+  if (bottom > 0.02) {
+    float net = caustics(vWorldPos.xz + lean * 1.6, uTime) * bottom * shadow * mix(0.30, 1.0, sky) * (1.0 - 0.45 * storm);
+    waterCol += (uSunColor * 0.62 + vec3(0.02, 0.10, 0.09)) * (net * 0.27);
+    gGlint = uSunColor * vec3(0.72, 1.0, 0.92) * max(net - 0.80, 0.0) * 0.45;
+  }
+
+  // Thin crests let the sun through and glow green against the deep water behind them.
+  float toward = pow(max(dot(-V, uSunDir) * 0.5 + 0.5, 0.0), 2.0);
+  waterCol += jade * uSunColor * (shoulder * (1.0 - froth) * exposure * (0.10 + 0.34 * toward) * mix(0.35, 1.0, shadow) * sky);
+
+  // Water is clear from above and a mirror at a shallow angle. The curve is steeper here than in nature,
+  // because the camera never looks along the surface.
+  float fresnel = mix(0.03, 0.66, pow(1.0 - clamp(dot(rippled, V), 0.0, 1.0), 2.4));
+  vec3 mirror = skyMirror(reflect(-V, rippled), 0.10);
+  waterCol = mix(waterCol, mirror * vec3(0.82, 0.96, 1.04), fresnel * (1.0 - 0.85 * froth));
+  // Sparks of sun: small flecks that flash and go, and only where a ripple happens to face it.
+  float fleck = texture(uPanelInkTex, current * vec2(0.83, 0.31) + uTime * vec2(-0.31, 0.047)).b;
+  float spark = smoothstep(0.955, 0.998, dot(rippled, H)) * smoothstep(0.66, 0.74, fleck) * smoothstep(0.54, 0.66, ripple);
+  spark *= shadow * (1.0 - froth);
+  waterCol += uSunColor * (spark * 0.22);
+  gGlint += uSunColor * (spark * 0.62);
   float sun = smoothstep(0.81, 0.94, dot(N, H)) * shadow;
   waterCol *= mix(0.69, 1.03, shadow) * (1.0 - 0.24 * uWeatherNight - 0.11 * storm);
   waterCol += uSunColor * sun * (0.017 + 0.105 * glitter + 0.06 * rim);
@@ -182,6 +213,7 @@ void main() {
   vec3 waterGlow = (bio + foamCol * froth * 0.14) * fogMasks.x * mix(0.35, 1.0, fogMasks.y);
   waterGlow += cloudEmissive * (1.0 - fogMasks.x);
   outColor = vec4(clamp(waterCol, 0.0, 1.0), 1.0);
-  outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, 0.0, fogMasks.x);
-  outEmissive = vec4(waterGlow, 0.58 * fogMasks.x);
+  waterGlow += gGlint * fogMasks.x * fogMasks.y;
+  outNormalDepthId = fogMaskedNormalDepth(mat3(uView) * rippled, linDepth, vWorldPos, 0.0, fogMasks.x);
+  outEmissive = vec4(waterGlow, (0.62 - 0.46 * froth) * fogMasks.x);
 }

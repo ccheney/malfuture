@@ -1309,17 +1309,6 @@ export function beginFxOverlayBlend(gl: WebGL2RenderingContext): void {
   gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ZERO, gl.ONE);
 }
 
-export function bindHdrModeUniforms(
-  gl: WebGL2RenderingContext,
-  u: Record<string, WebGLUniformLocation | null | undefined>,
-  renderer: { hdrActive?: boolean; hdrColorSpace?: string } | null | undefined
-): void {
-  const hdrActive = Boolean(renderer?.hdrActive);
-  const hdrP3 = Boolean(hdrActive && renderer?.hdrColorSpace === 'display-p3-linear');
-  if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, hdrActive ? 1.0 : 0.0);
-  if (u.uHdrP3) gl.uniform1f(u.uHdrP3, hdrP3 ? 1.0 : 0.0);
-}
-
 export function bindDepthSamplerUnit0(
   gl: WebGL2RenderingContext,
   prog: WebGLProgram,

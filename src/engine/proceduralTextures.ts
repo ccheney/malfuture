@@ -3,8 +3,9 @@
  * Zero external image assets.
  */
 
-import { bakedPixels } from './bakedPixels.js';
+import { bakedPixels, reliefPixels } from './bakedPixels.js';
 import { makePeriodicGrid, PANEL_INK_SIZE } from './render/panelInk.js';
+import { SURFACE_ART_LAYERS } from './render/surfaceRelief.js';
 import { TERRAIN_INK_LAYERS, TERRAIN_INK_SIZE } from './render/terrainInk.js';
 import { clamp } from './math.js';
 import { applyTextureAnisotropy, createTexture2D } from './gl.js';
@@ -12,7 +13,7 @@ import { applyTextureAnisotropy, createTexture2D } from './gl.js';
 export interface ProceduralTexturePack {
   hatchTex: WebGLTexture | null;
   noiseTex: WebGLTexture | null;
-  /** Ground art, one `TEXTURE_2D_ARRAY` layer per surface (see `render/terrainInk.ts`). */
+  /** Ink plates and carved relief in one array (see `render/terrainInk.ts` and `render/surfaceRelief.ts`). */
   terrainDetailTex: WebGLTexture | null;
   panelInkTex: WebGLTexture | null;
   dispose(): void;
@@ -174,7 +175,7 @@ export function refreshMapTextureMipmaps(gl: WebGL2RenderingContext, tex: WebGLT
   gl.bindTexture(gl.TEXTURE_2D, null);
 }
 
-/** Upload the ground art as one repeating, mipmapped array. Returns null on a context without 3D uploads. */
+/** Upload the ink plates and their relief as one repeating, mipmapped array. Returns null on a context without 3D uploads. */
 function createTerrainInkTexture(gl: WebGL2RenderingContext): WebGLTexture | null {
   if (typeof gl.texImage3D !== 'function' || !gl.TEXTURE_2D_ARRAY) return null;
   const tex = gl.createTexture();
@@ -190,8 +191,21 @@ function createTerrainInkTexture(gl: WebGL2RenderingContext): WebGLTexture | nul
   if (aniso) {
     gl.texParameterf(target, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, gl._caps?.maxAnisotropy ?? 1));
   }
-  const pixels = bakedPixels('terrainInk');
-  gl.texImage3D(target, 0, gl.RGBA8, size, size, TERRAIN_INK_LAYERS, 0, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  const fill = (from: number, layers: number, pixels: Uint8Array): void =>
+    gl.texSubImage3D(target, 0, 0, 0, from, size, size, layers, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+  gl.texImage3D(target, 0, gl.RGBA8, size, size, SURFACE_ART_LAYERS, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+  fill(0, TERRAIN_INK_LAYERS, bakedPixels('terrainInk'));
+  const reliefLayers = SURFACE_ART_LAYERS - TERRAIN_INK_LAYERS;
+  const relief = reliefPixels((pixels) => {
+    // The context may be gone by now, or the renderer that asked for this.
+    if (!gl.isTexture(tex)) return;
+    gl.bindTexture(target, tex);
+    fill(TERRAIN_INK_LAYERS, reliefLayers, pixels);
+    gl.generateMipmap(target);
+    gl.bindTexture(target, null);
+  });
+  // Middle grey is a flat, plain surface.
+  fill(TERRAIN_INK_LAYERS, reliefLayers, relief ?? new Uint8Array(size * size * 4 * reliefLayers).fill(128));
   gl.generateMipmap(target);
   gl.bindTexture(target, null);
   return tex;

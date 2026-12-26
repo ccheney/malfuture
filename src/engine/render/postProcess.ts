@@ -1,13 +1,16 @@
 /**
- * Post-processing pipeline: half-res emissive bloom blur, screen-space ray-traced
- * neon GI & bilateral denoiser, and final cel-ink Sobel composite pass.
+ * Post-processing pipeline: bloom chain, screen-space ray-traced neon GI & bilateral denoiser, corner shade,
+ * reflections and haze (screenLight.ts), and the final cel-ink Sobel composite through the film curve.
  */
 
 import { clamp, smoothstep } from '../math.js';
 import { setStaticSampler } from '../gl.js';
+import { drawBloomChain } from './bloomChain.js';
 import { beginEdgeSmoothing, finishEdgeSmoothing } from './edgeSmoothing.js';
 import { createSmokeNoise3DTexture } from './fogSmoke3D.js';
+import { filmStock, screenRange } from './filmCurve.js';
 import { pentadLiftPose } from './pentadLift.js';
+import { drawScreenLight } from './screenLight.js';
 import { drawSmokeVolume, isSmokeActive, smokeCameraHeight } from './smokeVolume.js';
 import type { CameraLike, RendererContext } from './programsAndBuffers.js';
 
@@ -82,45 +85,12 @@ export function triggerRenderImpactFrame(
   state.strength = Math.max(state.strength, safeStrength);
 }
 
+/** Share of the emitted light that the lens spreads around it. */
+const BLOOM_STRENGTH = 1.0;
+
 export const postProcessMethods = {
   _drawBloomPass(this: RendererContext): void {
-    const gl = this.gl;
-    const b = this.bloom;
-    const gb = this.gbuffer;
-    const prog = this.programs.bloomBlur;
-    if (!b || !gb || !prog) return;
-    const u = prog._uniforms;
-
-    gl.disable(gl.DEPTH_TEST);
-    gl.disable(gl.CULL_FACE);
-    gl.disable(gl.BLEND);
-    gl.useProgram(prog);
-    gl.bindVertexArray(this.quad.vao);
-
-    const runBlurPass = (fbo: WebGLFramebuffer | null, tex: WebGLTexture | null, dx: number, dy: number): void => {
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
-      gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.uniform2f(u.uDirection, dx, dy);
-      gl.drawArrays(gl.TRIANGLES, 0, 6);
-    };
-
-    // Pass 1: Horizontal RT2 -> bloomA (sample full-res gb.rt2 using gb's texel size)
-    gl.uniform2f(u.uTexelSize, 1 / gb.width, 1 / gb.height);
-    gl.viewport(0, 0, b.width, b.height);
-    gl.activeTexture(gl.TEXTURE0);
-    setStaticSampler(gl, prog, 'uTex', u.uTex, 0);
-    runBlurPass(b.fboA, gb.rt2, 1, 0);
-
-    // Pass 2-4: Half-res vertical/horizontal softening (keep unit direction so Rakos bilinear tap weights stay aligned)
-    gl.uniform2f(u.uTexelSize, 1 / b.width, 1 / b.height);
-    runBlurPass(b.fboB, b.texA, 0, 1);
-    runBlurPass(b.fboA, b.texB, 1, 0);
-    runBlurPass(b.fboB, b.texA, 0, 1);
-
-    this._stats.drawCalls += 4;
-    this._stats.triangles += 8;
-    gl.bindVertexArray(null);
-    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    if (this.bloom) drawBloomChain(this, this.bloom);
   },
 
   _drawRayTracePass(this: RendererContext, time: number, camera?: CameraLike | null): void {
@@ -181,7 +151,6 @@ export const postProcessMethods = {
       if (giU.uWeatherNight) gl.uniform1f(giU.uWeatherNight, this._envUniforms.night);
       if (giU.uWeatherWetness) gl.uniform1f(giU.uWeatherWetness, this._envUniforms.wetness);
       if (giU.uWeatherSnow) gl.uniform1f(giU.uWeatherSnow, this._envUniforms.snow);
-      if (giU.uHdrEnabled) gl.uniform1f(giU.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
     }
 
     let cUvX = 0.5;
@@ -256,6 +225,7 @@ export const postProcessMethods = {
     if (!prog || !gb) return;
     const u = prog._uniforms;
 
+    const screenLight = drawScreenLight(this, camera, time);
     const smoke = drawSmokeVolume(this, camera, time);
     const smoothing = beginEdgeSmoothing(this);
     gl.viewport(0, 0, this.width, this.height);
@@ -275,7 +245,7 @@ export const postProcessMethods = {
     setStaticSampler(gl, prog, 'uNormalDepthIdTex', u.uNormalDepthIdTex, 1);
 
     gl.activeTexture(gl.TEXTURE2);
-    gl.bindTexture(gl.TEXTURE_2D, b?.texB ?? gb.rt2);
+    gl.bindTexture(gl.TEXTURE_2D, b?.levels[0].tex ?? gb.rt2);
     setStaticSampler(gl, prog, 'uBloomTex', u.uBloomTex, 2);
 
     gl.activeTexture(gl.TEXTURE3);
@@ -335,6 +305,23 @@ export const postProcessMethods = {
       setStaticSampler(gl, prog, 'uSmokeGuideTex', u.uSmokeGuideTex, 12);
     }
 
+    const bindLight = (
+      unit: number,
+      name: string,
+      tex: WebGLTexture | null,
+      strength: string,
+      amount: number
+    ): void => {
+      if (!u[name]) return;
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, tex ?? gb.rt2);
+      setStaticSampler(gl, prog, name, u[name], unit);
+      gl.uniform1f(u[strength], tex ? amount : 0);
+    };
+    bindLight(13, 'uOcclusionTex', screenLight.occlusion, 'uOcclusionStrength', 0.62);
+    bindLight(14, 'uReflectionTex', screenLight.reflections, 'uReflectionStrength', 1);
+    bindLight(15, 'uAtmosphereTex', screenLight.atmosphere, 'uHazeDensity', screenLight.haze);
+
     gl.uniform2f(u.uResolution, this.width, this.height);
     if (u.uCameraHeight) {
       gl.uniform1f(u.uCameraHeight, smokeCameraHeight(camera));
@@ -362,8 +349,8 @@ export const postProcessMethods = {
       }
     }
 
-    const baseBloom = this.graphics.bloom && b ? 0.92 : 0.0;
-    gl.uniform1f(u.uBloomStrength, b ? baseBloom + impactPunch * 0.85 : 0.0);
+    const bloom = this.graphics.bloom && b ? BLOOM_STRENGTH + impactPunch * 0.6 : 0;
+    gl.uniform1f(u.uBloomStrength, bloom);
     if (u.uOutlineStrength) {
       const baseOutline = this.graphics.outlines ? outlineStrength : 0.0;
       gl.uniform1f(u.uOutlineStrength, baseOutline > 0 ? baseOutline + impactPunch * 0.2 : 0.0);
@@ -379,15 +366,13 @@ export const postProcessMethods = {
     }
     const rtActive = Boolean(this.graphics.rayTracing && !this.perfRelief?.disableRtGi && this.rtgi);
     if (u.uRayTraceStrength) gl.uniform1f(u.uRayTraceStrength, rtActive ? 1.0 : 0.0);
-    if (u.uHdrPeak) gl.uniform1f(u.uHdrPeak, this.hdrPeak ?? 2.6);
+    if (u.uFilmStock) gl.uniform2fv(u.uFilmStock, filmStock(Math.abs(screenRange(this))));
     if (!compUboOk) {
       gl.uniform3fv(u.uInkColor, this.inkColor);
       if (u.uHazeColor) gl.uniform3fv(u.uHazeColor, this.hazeColor);
       if (u.uWeatherNight) gl.uniform1f(u.uWeatherNight, this._envUniforms.night);
       if (u.uDisasterReentry) gl.uniform1f(u.uDisasterReentry, this._envUniforms.disasterReentry || 0);
       if (u.uIonStorm) gl.uniform1f(u.uIonStorm, this._envUniforms.ionStorm || 0);
-      if (u.uHdrEnabled) gl.uniform1f(u.uHdrEnabled, this.hdrActive ? 1.0 : 0.0);
-      if (u.uHdrP3) gl.uniform1f(u.uHdrP3, this.hdrActive && this.hdrColorSpace === 'display-p3-linear' ? 1.0 : 0.0);
     }
 
     gl.drawArrays(gl.TRIANGLES, 0, 6);

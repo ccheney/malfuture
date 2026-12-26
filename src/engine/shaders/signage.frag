@@ -116,12 +116,7 @@ void main() {
       float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
       vec3 spriteCol = mix(vColor, vec3(1.0, 0.97, 0.90), core * 0.55);
       vec3 glowCol = spriteCol * emBoost * fogVis * introWave;
-      if (uHdrEnabled < 0.5) {
-        float mg = max(1.0, max(glowCol.r, max(glowCol.g, glowCol.b)));
-        glowCol /= mg;
-      } else {
-        glowCol = clamp(glowCol, vec3(0.0), vec3(2.8));
-      }
+      glowCol = capGlow(glowCol);
       float outAlpha = clamp(shape * min(1.0, pulse * 0.95) * fogVis, 0.0, 1.0);
       float introLit = mix(1.0, clamp(introWave, 0.22, 1.35), clamp(uIntroPowerWave.w, 0.0, 1.0));
       outColor = vec4(spriteCol * min(1.35, emBoost * 0.55) * introLit * outAlpha, outAlpha);
@@ -333,12 +328,7 @@ void main() {
 
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
   litColor /= maxLit;
-  if (uHdrEnabled < 0.5) {
-    float maxGlow = max(1.0, max(outGlow.r, max(outGlow.g, outGlow.b)));
-    outGlow /= maxGlow;
-  } else {
-    outGlow = clamp(outGlow, vec3(0.0), vec3(2.4));
-  }
+  outGlow = capGlow(outGlow);
 
   vec3 viewN = safeNormalize(vViewNormal) * (gl_FrontFacing ? 1.0 : -1.0);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);

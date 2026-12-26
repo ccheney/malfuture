@@ -218,6 +218,9 @@ void main() {
   float artSpan = paved ? PAVEMENT_SPAN : grown ? TURF_SPAN : SOIL_SPAN;
   vec4 art = textureGrad(uTerrainDetail, vec3(vWorldPos.xz / artSpan, artLayer), worldDx / artSpan, worldDy / artSpan);
   float strokeAa = max(0.02, inkPixel * STROKE_SLOPE / artSpan * 0.55);
+  // The same drawing, carved: cracks sink, stones and tufts stand up.
+  vec4 cut = textureGrad(uTerrainDetail, vec3(vWorldPos.xz / artSpan, paved ? RELIEF_STONE : RELIEF_GROUND), worldDx / artSpan, worldDy / artSpan) * 2.0 - 1.0;
+  vec2 slope = grown ? cut.ba : cut.rg;
 
   vec3 natural;
   if (grown) {
@@ -571,9 +574,8 @@ void main() {
   }
   float poolGlint = 0.0;
   if (bankDistance > -0.4 && flatUrban > 0.01) {
-    // Open sky fills the pool by day. At night it is dark glass.
-    vec3 pool = mix(vec3(0.115, 0.205, 0.275), vec3(0.020, 0.038, 0.062), uWeatherNight);
-    landAlbedo = mix(landAlbedo, landAlbedo * 0.32 + pool, puddleMask);
+    // Under the water the paving is dark and a little blue. The sky on top of it is added with the light.
+    landAlbedo = mix(landAlbedo, landAlbedo * vec3(0.34, 0.42, 0.50) + vec3(0.010, 0.022, 0.032), puddleMask);
     float bankInk = 1.0 - smoothstep(0.05 + 0.07 * region.a, 0.05 + 0.07 * region.a + poolPixel * 1.5, abs(bankDistance));
     landAlbedo = mix(landAlbedo, uInkColor * 0.8, bankInk * flatUrban * 0.85);
     // The sky shows as a broken inner lip and as two or three slanted bars, all in one flat tone.
@@ -582,7 +584,7 @@ void main() {
     float bar = abs(fract((vWorldPos.x - vWorldPos.z) * 0.135 + noiseB.r * 0.10) - 0.5) * 7.4;
     float width = 0.42 * region.a + 0.10;
     bar = (1.0 - smoothstep(width, width + poolPixel, bar)) * smoothstep(0.42, 0.42 + poolPixel, bankDistance);
-    poolGlint = max(lip * mix(0.70, 0.42, uWeatherNight), bar) * puddleMask;
+    poolGlint = max(lip * 0.55, bar * 0.70) * mix(1.0, 0.45, uWeatherNight) * puddleMask;
   }
 
   // Dramatic 3D blast crater shading: dark cavity AO, charred soot halo, radial rim fractures & hot slag core
@@ -660,9 +662,18 @@ void main() {
     rootGlow = min(min(virGlow + volGlow + roadGlow, vec3(0.44)) + starGlow, vec3(0.68));
   }
 
+  // Water, snow and soot fill the relief in. Worn paving is smoother than earth, and rain polishes both.
+  float bare = 1.0 - max(puddleMask, max(waterMask, 0.72 * snowFinal));
+  gRelief = vec3(slope.x, 0.0, slope.y) * (bare * mix(0.80, 0.55, asphaltMask));
+  float wetSkin = uWeatherWetness * (1.0 - snowFinal);
+  gRough = mix(mix(0.96, 0.74 - 0.5 * (art.a - 0.5), urbanSurfaceMask), 0.34, wetSkin * mix(0.55, 1.0, urbanSurfaceMask));
+  gRough = mix(gRough, 0.96, puddleMask); // the pool gets its own mirror below
+  gThin = max(0.30 * snowFinal, grown ? 0.16 : 0.0);
+
   float landShadow;
   vec3 litLand = computeComicLighting(landAlbedo, vWorldPos, vWorldNormal, vViewPos, vFlags.y, fogMasks, landShadow);
 
+  vec2 poolLean = vec2(0.0);
   // Localized rain/nocturnal puddle specular, wet-gutter sheen & raindrop ripples
   float wetSheenDrive = max(uWeatherWetness, max(puddleMask * 0.55, gutterMask * (0.28 + uWeatherNight * 0.48)));
   if (wetSheenDrive > 0.01 && snowFinal < 0.8 && waterMask < 0.5) {
@@ -679,13 +690,20 @@ void main() {
         float rpT = fract(uTime * 0.85 + rpHash);
         float rpRing = 1.0 - smoothstep(0.02, 0.07, abs(length(rpFrac) - rpT * 0.44));
         rippleHighlight = rpRing * (1.0 - rpT) * puddleMask * uWeatherWetness * fogMasks.x;
+        poolLean = rpFrac * (rippleHighlight * sin((length(rpFrac) - rpT * 0.44) * 70.0) * 1.1);
       }
+      // A breath of wind keeps the mirror from standing still.
+      poolLean += vec2(sin(vWorldPos.z * 3.1 + uTime * 1.3), sin(vWorldPos.x * 2.7 - uTime * 1.1)) * 0.012;
+      vec3 poolN = safeNormalize(vec3(poolLean.x, 1.0, poolLean.y));
+      float poolFresnel = mix(0.20, 0.92, pow(1.0 - clamp(dot(poolN, wv), 0.0, 1.0), 1.6));
+      vec3 poolSky = skyMirror(reflect(-wv, poolN), 0.06) * mix(1.06, 0.42, uWeatherNight);
+      litLand = mix(litLand, poolSky, poolFresnel * puddleMask * fogMasks.x * mix(0.55, 1.0, fogMasks.y));
       // One flat sky tone in the glints, plus the colour of the nearest signs after dark.
       vec3 neon = textureLod(uCityGlowTex, mapUv, 0.0).rgb;
       neon = neon / (vec3(1.0) + neon * 0.65);
       float seen = fogMasks.x * mix(0.48, 1.0, fogMasks.y);
-      litLand += (uSkyAmbient * mix(0.30, 0.38, uWeatherNight) + neon * mix(0.10, 0.62, uWeatherNight)) * (poolGlint * seen);
-      litLand += (uSkyAmbient * 0.18 + neon * 0.24) * (uWeatherNight * puddleMask * seen);
+      litLand += (uSkyAmbient * mix(0.30, 0.16, uWeatherNight) + neon * mix(0.10, 0.70, uWeatherNight)) * (poolGlint * seen);
+      litLand += neon * (0.20 * uWeatherNight * puddleMask * seen);
       litLand += (uSunColor * 0.55 + vec3(0.32, 0.42, 0.54)) * (rippleHighlight * 0.13);
     }
     float gutterBankSpec = smoothstep(0.80, 0.93, specBase)
@@ -794,15 +812,19 @@ void main() {
   }
 
   float ssrEnabled = 1.0 - clamp(uDisableWetCurbSsr, 0.0, 1.0);
-  float gutterReflect = gutterMask * (0.34 + uWeatherNight * 0.34 + uWeatherWetness * 0.28);
-  float bankReflect = shoreWetMask * (1.0 - waterMask) * (0.20 + uWeatherNight * 0.18 + uWeatherWetness * 0.26);
-  float puddleReflect = puddleMask * (0.40 + uWeatherNight * 0.36 + uWeatherWetness * 0.10);
-  float curbReflect = curbLip * (0.12 + uWeatherNight * 0.14 + uWeatherWetness * 0.20);
-  float apronReflect = decalWetPad * (0.18 + uWeatherNight * 0.20 + uWeatherWetness * 0.42);
+  // Rain leaves a film on all paving. Without rain only standing water mirrors, or a dry gutter would show
+  // a sharp piece of a building and the street beside it nothing.
+  float filmReflect = urbanSurfaceMask * smoothstep(0.25, 0.9, uWeatherWetness) * (0.20 + 0.20 * asphaltMask + 0.12 * uWeatherNight);
+  float gutterReflect = max(filmReflect, gutterMask * uWeatherWetness * (0.40 + uWeatherNight * 0.22));
+  float bankReflect = shoreWetMask * (1.0 - waterMask) * uWeatherWetness * (0.26 + uWeatherNight * 0.18);
+  float puddleReflect = puddleMask * (0.62 + uWeatherNight * 0.22);
+  float curbReflect = curbLip * uWeatherWetness * (0.22 + uWeatherNight * 0.14);
+  float apronReflect = decalWetPad * uWeatherWetness * (0.42 + uWeatherNight * 0.20);
   float wetSurfaceReflect = max(max(puddleReflect, gutterReflect), max(max(bankReflect, curbReflect), apronReflect)) * (1.0 - snowFinal) * ssrEnabled;
   float terrainReflectMask = clamp(max(wetSurfaceReflect, waterMask * 0.32), 0.0, 0.90) * fogMasks.x;
   outColor = vec4(clamp(finalTerrain, 0.0, 1.0), 1.0);
   // objectId = 0.0 strictly for terrain so flat ground has zero Sobel zebra noise
-  outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, 0.0, fogMasks.x);
+  vec3 mirrorN = safeNormalize(viewN + mat3(uView) * vec3(poolLean.x, 0.0, poolLean.y) * puddleMask);
+  outNormalDepthId = fogMaskedNormalDepth(mirrorN, linDepth, vWorldPos, 0.0, fogMasks.x);
   outEmissive = vec4(finalEmissive, terrainReflectMask);
 }

@@ -19,6 +19,7 @@ flat in vec4 vVetTrim_VetRank;
 uniform vec4 uIntroPowerWave;
 
 // @include ./commonLighting.glsl
+// @include ./surfaceDetail.glsl
 
 layout(location = 0) out vec4 outNormalDepthId;
 layout(location = 1) out vec4 outColor;
@@ -29,10 +30,12 @@ flat in vec2 vFracture;
 // @include ./lampCadence.glsl
 // @include ./buildingLight.glsl
 // @include ./unitFinish.glsl
+// @include ./storyLight.glsl
 // @include ./paintedEdges.glsl
 
 void main() {
   float pixel = length(fwidth(vLocalPos_Stealth.xyz)) * 0.6;
+  SkinFrame frame = SkinFrame(dFdx(vLocalPos_Stealth.xyz), dFdy(vLocalPos_Stealth.xyz), dFdx(vWorldPos_Snow.xyz), dFdy(vWorldPos_Snow.xyz));
   vec3 vWorldPos = vWorldPos_Snow.xyz;
   float uEntitySnow = vWorldPos_Snow.w;
   vec3 vLocalPos = vLocalPos_Stealth.xyz;
@@ -85,6 +88,12 @@ void main() {
     // The tiled seams ignore the shape. Buildings keep them as faint plating.
     baseColor = mix(baseColor, uInkColor, (1.0 - panelInk) * (uVetRank < 0.0 ? 0.34 : 0.0));
   }
+  if (vFlags.x < 0.15 && uStoryKey < 0.5) {
+    // Vehicles are smaller than buildings, so their scratches are drawn smaller too.
+    bool building = uVetRank < 0.0;
+    float metal = building ? step(0.30, vFlags.y) : 1.0;
+    baseColor = weatherSkin(baseColor, vLocalPos, vLocalNormal, vWorldNormal, frame, metal, building ? 9.0 : 3.6, fract(uObjectId * 37.7));
+  }
   if (vFlags.x < 0.15)
     baseColor = paintEdges(liftBlacks(baseColor), corner, pixel, vLocalPos, vWorldNormal, smoothstep(0.12, 0.3, vFlags.y));
 
@@ -113,7 +122,7 @@ void main() {
     else litColor = mobileFinish(litColor, baseColor, vWorldNormal, vLocalPos, vWorldPos, fMask, fogMasks.y);
   }
 
-  litColor = storyFill(litColor, baseColor, viewN, length(vViewPos));
+  litColor = storyFill(litColor, baseColor, viewN, vWorldPos, length(vViewPos));
   if (uWeatherWetness > 0.01 && vFlags.x < 0.2) {
     vec3 wv = safeNormalize(uCameraPos - vWorldPos);
     vec3 wh = safeNormalize(uSunDir + wv);
@@ -161,7 +170,7 @@ void main() {
   if (vFracture.y > 0.0) shadeFracture(vFracture,vLocalPos,litColor,emissiveColor);
   float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
   float fogVis = fogMasks.x * mix(0.48, 1.0, fogMasks.y);
-  vec3 outGlow = emissiveColor * introWave * fogVis;
+  vec3 outGlow = emissiveColor * introWave * fogVis + gGlint;
   if (uVetRank >= 0.5 && fMask > 1.05) {
     vec3 vetGlowCol = uVetRank >= 1.5 ? vec3(0.86, 0.95, 1.0) : vec3(1.0, 0.82, 0.28);
     outGlow += vetGlowCol * (0.28 * fogVis);
@@ -186,12 +195,7 @@ void main() {
   // Hue-preserving normalization so bright greens never clip independently in RGBA8
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
   litColor /= maxLit;
-  if (uHdrEnabled < 0.5) {
-    float maxGlow = max(1.0, max(outGlow.r, max(outGlow.g, outGlow.b)));
-    outGlow /= maxGlow;
-  } else {
-    outGlow = clamp(outGlow, vec3(0.0), vec3(2.6));
-  }
+  outGlow = capGlow(outGlow);
 
   outColor = vec4(litColor, 1.0);
   outNormalDepthId = fogMaskedNormalDepth(viewN, linDepth, vWorldPos, uObjectId, fogMasks.x);

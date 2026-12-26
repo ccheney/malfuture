@@ -23,7 +23,7 @@ void main() {
   float id0 = c0.w;
 
   // 5-tap separable cross-bilateral filter (center + +/-1 + +/-2 texels)
-  vec3 accum = texture(uTex, vUv).rgb * 0.32;
+  vec4 accum = texture(uTex, vUv) * 0.32;
   float wSum = 0.32;
   vec2 stepUv = uTexelSize * uDirection * 1.5;
 
@@ -36,10 +36,10 @@ void main() {
       float sameSurface = 1.0 - step(0.002, abs(cs.w - id0)) * 0.65;
       float depthProx = exp(-abs(cs.z - d0) * 38.0);
       float w = baseW * sameSurface * depthProx;
-      accum += texture(uTex, suv).rgb * w;
+      accum += texture(uTex, suv) * w;
       wSum += w;
     }
   }
 
-  outColor = vec4(accum / max(wSum, 0.001), 1.0);
+  outColor = accum / max(wSum, 0.001);
 }

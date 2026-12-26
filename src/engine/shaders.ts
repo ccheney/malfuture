@@ -5,8 +5,8 @@
  *  - Mesh cel shader with triplanar panel-ink seams, faction masking, cross-hatching & hit flash
  *  - Instanced environment prop shader (trees, bushes, megacity towers, neon signs, pipes, rocks)
  *  - Instanced crystal spire shader with faceted cel highlights & selective RT2 bloom
- *  - Separable Gaussian bloom blur
- *  - Responsive Sobel ink + bloom + warm comic paper composite
+ *  - Bloom chain, ambient occlusion, reflections and lit haze, each at a fraction of the screen's size
+ *  - Responsive Sobel ink + light over warm comic paper composite, through the ACES 2.0 tone scale
  *  - Transparent FX overlay (projectiles, orbital catalyst beam, hover shadows, waypoints, placement)
  */
 
@@ -30,7 +30,15 @@ import propInstancedFs from './shaders/propInstanced.frag?raw';
 import crystalInstancedVs from './shaders/crystalInstanced.vert?raw';
 import crystalInstancedFs from './shaders/crystalInstanced.frag?raw';
 import fullscreenVs from './shaders/fullscreen.vert?raw';
-import bloomBlurFs from './shaders/bloomBlur.frag?raw';
+import bloomDownFs from './shaders/bloomDown.frag?raw';
+import bloomUpFs from './shaders/bloomUp.frag?raw';
+import caustics from './shaders/caustics.glsl?raw';
+import displayLight from './shaders/displayLight.glsl?raw';
+import screenSpace from './shaders/screenSpace.glsl?raw';
+import ambientOcclusionFs from './shaders/ambientOcclusion.frag?raw';
+import reflectionsFs from './shaders/reflections.frag?raw';
+import atmosphere from './shaders/atmosphere.glsl?raw';
+import atmosphereFs from './shaders/atmosphere.frag?raw';
 import edgeSmoothingFs from './shaders/edgeSmoothing.frag?raw';
 import rtGiFs from './shaders/rtGi.frag?raw';
 import rtBlurFs from './shaders/rtBlur.frag?raw';
@@ -44,7 +52,10 @@ import combat from './shaders/combat.glsl?raw';
 import unitStatus from './shaders/unitStatus.glsl?raw';
 import satScan from './shaders/satScan.glsl?raw';
 import lampCadence from './shaders/lampCadence.glsl?raw';
+import overlayLight from './shaders/overlayLight.glsl?raw';
 import paintedEdges from './shaders/paintedEdges.glsl?raw';
+import surfaceDetail from './shaders/surfaceDetail.glsl?raw';
+import storyLight from './shaders/storyLight.glsl?raw';
 import unitFinish from './shaders/unitFinish.glsl?raw';
 import buildingLight from './shaders/buildingLight.glsl?raw';
 import fracture from './shaders/fracture.glsl?raw';
@@ -70,8 +81,15 @@ function withCommonLighting(src: string): string {
   return src
     .replace('// @include ./lampCadence.glsl', lampCadence)
     .replace('// @include ./buildingLight.glsl', buildingLight)
+    .replace('// @include ./surfaceDetail.glsl', surfaceDetail)
     .replace('// @include ./unitFinish.glsl', unitFinish)
+    .replace('// @include ./storyLight.glsl', storyLight)
+    .replace('// @include ./caustics.glsl', caustics)
     .replace('// @include ./paintedEdges.glsl', paintedEdges)
+    .replace('// @include ./screenSpace.glsl', screenSpace)
+    .replace('// @include ./displayLight.glsl', displayLight)
+    .replace('// @include ./overlayLight.glsl', overlayLight)
+    .replace('// @include ./atmosphere.glsl', atmosphere)
     .replace('// @include ./commonLighting.glsl', `\n${resolvedCommonLighting}`)
     .replace('// @include ./commonUbo.glsl', `\n${commonUbo}`);
 }
@@ -100,7 +118,11 @@ export const PROP_INSTANCED_FS: string = withCommonLighting(propInstancedFs);
 export const CRYSTAL_INSTANCED_VS: string = withCommonLighting(crystalInstancedVs);
 export const CRYSTAL_INSTANCED_FS: string = withCommonLighting(crystalInstancedFs);
 export const FULLSCREEN_VS: string = fullscreenVs;
-export const BLOOM_BLUR_FS: string = bloomBlurFs;
+export const BLOOM_DOWN_FS: string = withCommonLighting(bloomDownFs);
+export const BLOOM_UP_FS: string = bloomUpFs;
+export const AMBIENT_OCCLUSION_FS: string = withCommonLighting(ambientOcclusionFs);
+export const REFLECTIONS_FS: string = withCommonLighting(reflectionsFs);
+export const ATMOSPHERE_FS: string = withCommonLighting(atmosphereFs);
 export const EDGE_SMOOTHING_FS: string = edgeSmoothingFs;
 export const RT_GI_FS: string = withCommonLighting(rtGiFs);
 export const RT_BLUR_FS: string = rtBlurFs;

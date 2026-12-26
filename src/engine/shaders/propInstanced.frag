@@ -22,6 +22,7 @@ flat in vec3 vNeonB;
 uniform vec4 uIntroPowerWave;
 
 // @include ./commonLighting.glsl
+// @include ./surfaceDetail.glsl
 
 layout(location = 0) out vec4 outNormalDepthId;
 layout(location = 1) out vec4 outColor;
@@ -78,6 +79,7 @@ vec3 weatherRuin(vec3 paint, vec3 local, vec3 n, float seed) {
 
 void main() {
   float pixel = length(fwidth(vLocalPos)) * 0.6;
+  SkinFrame frame = SkinFrame(dFdx(vLocalPos), dFdy(vLocalPos), dFdx(vWorldPos), dFdy(vWorldPos));
   vec2 fogMasks = sampleFogMasks(vWorldPos);
   // Keep ground clutter, trees, and low structures hidden in unexplored fog, while letting tall neutral
   // skyscrapers (y > 4.5) rise gradually out of the deep volumetric mist bed (base fully swallowed by fog).
@@ -196,6 +198,17 @@ void main() {
     if (!isDead && vStyleIdx >= -0.5 && vWorldNormal.y > 0.9 && vLocalPos.y > 0.9)
       baseColor = paintRoof(baseColor, corner, pixel, vLocalPos, seedRand);
   }
+  if (vFlags.x < 0.15 && windowMask < 0.1) {
+    bool built = vStyleIdx >= -0.5;
+    baseColor = weatherSkin(baseColor, vLocalPos, vLocalNormal, vWorldNormal, frame, step(0.30, vFlags.y), built ? 9.0 : 5.0, seedRand);
+    if (!built) {
+      // Anything greener than it is red or blue is a leaf.
+      gThin = 0.62 * smoothstep(0.0, 0.10, baseColor.g - max(baseColor.r, baseColor.b)) * (1.0 - uWeatherSnow);
+      gRough = max(gRough, 0.72);
+    }
+  } else if (windowMask < 0.1 || uWeatherNight < 0.5) {
+    gRough = 0.12; // panes
+  }
   if (vFlags.x < 0.15 && windowMask < 0.1)
     baseColor = paintEdges(baseColor, corner, pixel, vLocalPos, vWorldNormal, smoothstep(0.12, 0.3, vFlags.y));
 
@@ -253,7 +266,7 @@ void main() {
 
   float introWave = computeIntroPowerWaveScale(vWorldPos, uIntroPowerWave);
   float fogVis = fogMasks.x * mix(0.48, 1.0, fogMasks.y);
-  vec3 outGlow = emissiveColor * introWave * fogVis;
+  vec3 outGlow = emissiveColor * introWave * fogVis + gGlint;
   if (!isDead) {
     litColor = mix(litColor, outGlow, clamp(vFlags.x * 0.35, 0.0, 0.45) * fogVis);
   }
@@ -264,12 +277,7 @@ void main() {
 
   float maxLit = max(1.0, max(litColor.r, max(litColor.g, litColor.b)));
   litColor /= maxLit;
-  if (uHdrEnabled < 0.5) {
-    float maxGlow = max(1.0, max(outGlow.r, max(outGlow.g, outGlow.b)));
-    outGlow /= maxGlow;
-  } else {
-    outGlow = clamp(outGlow, vec3(0.0), vec3(2.6));
-  }
+  outGlow = capGlow(outGlow);
 
   vec3 viewN = safeNormalize(vViewNormal);
   float linDepth = clamp(length(vViewPos) / 160.0, 0.0, 1.0);

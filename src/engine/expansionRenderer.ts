@@ -96,7 +96,6 @@ export interface ExpansionRendererHost extends SubRender.FxQuadForwardTarget {
   height?: number;
   hdrActive?: boolean;
   hdrColorSpace?: string;
-  hdrPeak?: number;
   inkColor?: RgbColor | null;
   gbuffer?: { rt1?: WebGLTexture | null } | null;
   _lightViewProj?: Float32Array;
@@ -2916,7 +2915,6 @@ export class ExpansionRenderer extends SubRendererBase<NormalizedExpansionPart, 
       if (u.uView && camera?.view) gl.uniformMatrix4fv(u.uView, false, camera.view);
       if (u.uInkColor) gl.uniform3fv(u.uInkColor, this.renderer?.inkColor || PALETTE.ink);
       if (u.uTime) gl.uniform1f(u.uTime, time);
-      SubRender.bindHdrModeUniforms(gl, u, this.renderer);
     }
     if (u.uResolution) gl.uniform2f(u.uResolution, width, height);
 

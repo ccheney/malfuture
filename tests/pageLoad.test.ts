@@ -4,7 +4,7 @@ import { dirname, resolve } from 'node:path';
 import { test, vi } from 'vite-plus/test';
 import { buildCpuModels } from '../src/assets/models.js';
 import { buildModelsAhead, uploadModelLibrary } from '../src/assets/modelUpload.js';
-import { bakedPixels, bakePixelsAhead } from '../src/engine/bakedPixels.js';
+import { bakedPixels, bakePixelsAhead, carveReliefAhead, reliefPixels } from '../src/engine/bakedPixels.js';
 import { pixelPainters } from '../src/engine/pixelPainters.js';
 import { ComicRenderer } from '../src/engine/renderer.js';
 import { earlyWorker, earlyWorkerScript, WORK_STARTED, workAhead } from '../src/engine/workAhead.js';
@@ -215,6 +215,38 @@ test('baked textures: what the worker drew is used as it is, and nothing is repl
   await ready();
   assert.equal(bakedPixels('smokeNoise'), smoke);
   assert.equal(bakedPixels('panelInk'), panel);
+});
+
+test('surface relief: a renderer built while the worker carves is given the pixels later, and the next one at once', async () => {
+  const carved = new Uint8Array([4, 5, 6]);
+  const before = globalThis.Worker;
+  const asked: unknown[] = [];
+  let done = (): void => {};
+  globalThis.Worker = function () {
+    const worker = fakeWorker((reply) => {
+      done = () => reply(carved);
+    });
+    worker.postMessage = (ink: unknown) => asked.push(ink);
+    return worker;
+  } as unknown as typeof Worker;
+  carveReliefAhead();
+  carveReliefAhead();
+  globalThis.Worker = before;
+  assert.deepEqual(asked, [bakedPixels('terrainInk')]);
+  const late: Uint8Array[] = [];
+  assert.equal(
+    reliefPixels((pixels) => late.push(pixels)),
+    null
+  );
+  await turn();
+  assert.deepEqual(late, []);
+  done();
+  await turn();
+  assert.deepEqual(late, [carved]);
+  assert.equal(
+    reliefPixels(() => assert.fail('It was there already')),
+    carved
+  );
 });
 
 /** A digest that sees typed arrays, sets, maps and shared objects. */
