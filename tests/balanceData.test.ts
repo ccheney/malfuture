@@ -50,7 +50,7 @@ function validateRosterRow(row: BuildingDef | UnitDef) {
     positive(row.speed, id + '.speed');
     fraction(row.radResist, id + '.radResist');
     assert.ok(row.popCost >= 0 && Number.isInteger(row.popCost * 2), id);
-    for (const trainer of [row.trainer, row.trainedAt]) if (trainer) assert.ok(Object.hasOwn(BUILDINGS, trainer), id);
+    if (row.trainedAt) assert.ok(Object.hasOwn(BUILDINGS, row.trainedAt), id);
   } else {
     for (const size of [row.w, row.h]) assert.ok(Number.isInteger(size) && size > 0, id);
   }

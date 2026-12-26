@@ -226,7 +226,6 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
         u.anchored = Boolean(ufm.an);
         u.anchorTarget = ufm.at !== undefined ? Boolean(ufm.at) : Boolean(ufm.an);
         u.anchorProgress = typeof ufm.ap === 'number' ? ufm.ap : 0;
-        u.cloaked = Boolean(ufm.cl);
         u.stealthed = Boolean(ufm.sl);
         u.cloakTimer = typeof ufm.clk === 'number' ? ufm.clk : 0;
         // Shots reset the replicated reveal countdown. Reconstruct a kick
@@ -258,7 +257,6 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
         u.anchored = false;
         u.anchorTarget = false;
         u.anchorProgress = 0;
-        u.cloaked = false;
         u.stealthed = false;
         u.cloakTimer = 0;
         u.firingRevealTimer = 0;

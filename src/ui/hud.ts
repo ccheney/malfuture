@@ -774,7 +774,7 @@ export function getVisibleDoomsdayStrikes(
       : [];
   const out: DoomsdayTelemetryStrike[] = [];
   const fog = resolveDoomsdayTeamFog(sim, viewerTeam);
-  const warnRadius = (POWERS.catalyst_strike?.radius ?? 7.5) + 8.0;
+  const warnRadius = (POWERS.catalyst_strike?.radiusTiles ?? 3.75) * TILE_SIZE + 8.0;
   const warnSq = warnRadius * warnRadius;
 
   for (let i = 0; i < raw.length; i++) {
@@ -1577,7 +1577,7 @@ export function getGauntletHudViewState(
     const statusTags: string[] = [];
     if ((u.chillFactor || 0) > 0.08) statusTags.push(t('uiHud.gauntlet.status.chill', undefined, 'CHILL'));
     if ((u.empTimer || 0) > 0) statusTags.push(t('uiHud.gauntlet.status.emp', undefined, 'EMP'));
-    if (u.cloaked || u.stealthActive) statusTags.push(t('uiHud.gauntlet.status.cloak', undefined, 'CLOAK'));
+    if (u.stealthed || u.stealthActive) statusTags.push(t('uiHud.gauntlet.status.cloak', undefined, 'CLOAK'));
     if (u.towingId != null) statusTags.push(t('uiHud.gauntlet.status.tow', undefined, 'TOW'));
     if (u.inCoverField) statusTags.push(t('uiHud.gauntlet.status.cover', undefined, 'CVR'));
 
@@ -2226,7 +2226,7 @@ export function getProducerTab(buildingType: string): 'structures' | 'droids' | 
   if (buildingType === 'yard') return 'structures';
   for (const def of Object.values(UNITS)) {
     if (!def || (def.category !== 'droid' && def.category !== 'vehicle')) continue;
-    const trainer = def.trainer || (def.category === 'droid' ? 'droidbay' : 'factory');
+    const trainer = def.trainedAt || (def.category === 'droid' ? 'droidbay' : 'factory');
     if (trainer === buildingType) return def.category === 'droid' ? 'droids' : 'vehicles';
   }
   return null;
@@ -5408,14 +5408,10 @@ export class HUDController {
       this._buildInfoAlloyChip = null;
       const stats: Array<[string, string]> = [];
       stats.push([t('uiHud.info.stat.cooldown', undefined, 'COOLDOWN'), `${Math.round(fullCd)}s`]);
-      if (def.radiusTiles || def.radius) {
+      if (def.radiusTiles) {
         stats.push([
           t('uiHud.info.stat.radius', undefined, 'RADIUS'),
-          t(
-            'uiHud.info.unit.tiles',
-            { value: def.radiusTiles || def.radius },
-            `${def.radiusTiles || def.radius} TILES`
-          ),
+          t('uiHud.info.unit.tiles', { value: def.radiusTiles }, `${def.radiusTiles} TILES`),
         ]);
       }
       if (def.damage) stats.push([t('uiHud.info.stat.damage', undefined, 'DAMAGE'), `${def.damage}`]);
@@ -5520,13 +5516,14 @@ export class HUDController {
     if (def.alloyStorage) stats.push([t('uiHud.stats.label.alloyCap', undefined, 'ALLOY CAP'), `+${def.alloyStorage}`]);
     if (def.healRate) stats.push([t('uiHud.info.stat.repair', undefined, 'REPAIR'), `${def.healRate} HP/s`]);
     if (def.speed) stats.push([t('uiHud.stats.label.speed', undefined, 'SPEED'), `${def.speed}`]);
-    if (def.cargoCapacity) stats.push([t('uiHud.info.stat.cargo', undefined, 'CARGO'), `${def.cargoCapacity} VTX`]);
-    if (def.gatherRate)
-      stats.push([t('uiHud.stats.label.salvage', undefined, 'SALVAGE'), `${def.gatherRate.toFixed(1)}/s`]);
-    if (def.cargoCap) {
+    if (!def.isSalvager && def.cargoCapacity)
+      stats.push([t('uiHud.info.stat.cargo', undefined, 'CARGO'), `${def.cargoCapacity} VTX`]);
+    if (def.isSalvager && def.harvestRate)
+      stats.push([t('uiHud.stats.label.salvage', undefined, 'SALVAGE'), `${def.harvestRate.toFixed(1)}/s`]);
+    if (def.isSalvager && def.cargoCapacity) {
       stats.push([
         t('uiHud.stats.label.cargoCap', undefined, 'CARGO CAP'),
-        t('uiHud.info.unit.scrap', { value: def.cargoCap }, `${def.cargoCap} SCRAP`),
+        t('uiHud.info.unit.scrap', { value: def.cargoCapacity }, `${def.cargoCapacity} SCRAP`),
       ]);
     }
     if (def.sight) {
@@ -7481,7 +7478,7 @@ export class HUDController {
           const id = item.type || item.id || item;
           if (id === defId) count++;
           if (matchTrainer) {
-            const tr = UNITS[id]?.trainer || 'factory';
+            const tr = UNITS[id]?.trainedAt || 'factory';
             if (tr === matchTrainer && !firstLaneItem) firstLaneItem = item;
           }
         }
@@ -7629,7 +7626,7 @@ export class HUDController {
         }
       } else {
         const q = def.category === 'droid' ? dQueue : vQueue;
-        const trainer = def.category === 'vehicle' ? def.trainer || 'factory' : null;
+        const trainer = def.category === 'vehicle' ? def.trainedAt || 'factory' : null;
         const info = readQueueInfo(q, def.id, effBuildTime, trainer);
         pct = info.pct;
         count = info.count;
@@ -8210,7 +8207,7 @@ export class HUDController {
       );
       this._setText('inspCargoText', this.inspectorCargoText, `${Math.floor(cargo)} / ${cap}`);
     } else if (salv) {
-      const cap = Math.max(1, salv.cargoCap || salv.cargoCapacity || def?.cargoCap || 32);
+      const cap = Math.max(1, salv.cargoCapacity || def?.cargoCapacity || 32);
       const cargo = Math.max(0, salv.cargo || 0);
       this._setHidden('inspCargoHidden', this.inspectorCargoRow, false);
       this._setText('inspCargoLabel', this.inspectorCargoLabel, t('uiHud.resource.alloy', undefined, 'ALLOY'));
@@ -11274,7 +11271,7 @@ export class HUDController {
     const redHex = stdColors ? '#ff4757' : sem.enemyHex;
     const amberHex = stdColors ? '#f5b93b' : sem.warningHex;
     const reducedMotion = Boolean(uiState?.reducedMotion);
-    const blastRadius = POWERS.catalyst_strike?.radius ?? 7.5;
+    const blastRadius = (POWERS.catalyst_strike?.radiusTiles ?? 3.75) * TILE_SIZE;
     const bounds = this._getPlayfieldOverlayBounds(w, h);
     const { minX, maxX, minY, maxY } = bounds;
 

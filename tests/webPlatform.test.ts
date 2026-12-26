@@ -591,7 +591,7 @@ test('WebMcpBridge registers 16 tools with AbortController teardown, consequenti
   const fogHiddenTank = sim.spawnUnit(1, 'tank', enemyYard.x, enemyYard.z);
   const cloakedUnit = sim.spawnUnit(1, 'scout', 20 * TILE_SIZE, 20 * TILE_SIZE);
   assert.ok(fogHiddenTank && cloakedUnit);
-  cloakedUnit.cloaked = true;
+  cloakedUnit.stealthed = true;
 
   // Ensure enemyYard & fogHiddenTank are strictly in fog
   sim.fog.grid.fill(FOG_UNEXPLORED);

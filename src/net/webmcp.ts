@@ -1896,7 +1896,7 @@ export function buildVisibleSnapshot(
         const q = authoritative(sim.teams?.[b.team]?.queues?.[def.trains]);
         if (q.length > 0) {
           if (def.trains === 'vehicle') {
-            const matching = q.filter((item) => (UNITS[item.type]?.trainer || 'factory') === b.type);
+            const matching = q.filter((item) => (UNITS[item.type]?.trainedAt || 'factory') === b.type);
             queueLength = matching.length;
             if (matching[0] && matching[0].buildTime > 0) {
               trainProgress = round1(clamp(matching[0].progress / matching[0].buildTime, 0, 1));
@@ -1963,7 +1963,7 @@ export function buildVisibleSnapshot(
       popCost: u.popCost ?? UNITS[u.type]?.popCost ?? 1,
       ...telemetry,
       cargo: u.cargo ? Math.round(u.cargo) : 0,
-      cargoCapacity: u.cargoCapacity || u.cargoCap || 0,
+      cargoCapacity: u.cargoCapacity || 0,
       ...(u.type === 'dropship' && u.team === localTeam
         ? {
             airlift: {

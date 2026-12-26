@@ -29,7 +29,6 @@ const STATUS_FIELDS = [
   'shieldRegenDelay',
   'overshield',
   'overshieldTimer',
-  'cloaked',
   'stealthed',
   'cloakTimer',
   'firingRevealTimer',
@@ -59,7 +58,6 @@ const STATUS_FIELDS = [
   'freezeTimer',
   'armorFractureTimer',
   'armorFractureReduction',
-  'xp',
 ] as const;
 
 function passengerOf(u: SimUnitState): AirPassenger {
@@ -103,7 +101,7 @@ function transferEffect(sim: Simulation, ship: SimUnitState, u: SimUnitState, bo
 function board(sim: Simulation, u: SimUnitState, ship: SimUnitState): void {
   const index = sim.units.indexOf(u);
   if (index < 0) return;
-  delete u.boardTargetId;
+  u.boardTargetId = undefined;
   ship.liftOrigin ??= { x: ship.x, z: ship.z };
   ship.passengerCount = (ship.passengers ??= []).push(passengerOf(u));
   sim.units.splice(index, 1);
@@ -196,7 +194,7 @@ function disembark(sim: Simulation, ship: SimUnitState, target: Point): boolean 
     if (p.status) {
       for (const key of STATUS_FIELDS) {
         const value = p.status[key];
-        if (value !== undefined) (u as Record<string, unknown>)[key] = value;
+        if (value !== undefined) Reflect.set(u, key, value);
       }
     }
     sim._recalcUnitStats(u);
@@ -204,8 +202,8 @@ function disembark(sim: Simulation, ship: SimUnitState, target: Point): boolean 
     transferEffect(sim, ship, u, false);
   }
   ship.passengerCount = 0;
-  delete ship.passengers;
-  delete ship.liftOrigin;
+  ship.passengers = undefined;
+  ship.liftOrigin = undefined;
   ship.liftCooldown = DROPSHIP_COOLDOWN;
   ship.pathBlocked = false;
   ship.pathBlockedReason = undefined;
@@ -249,12 +247,12 @@ export function stepAirlifts(sim: Simulation, dt: number): void {
     if (u.boardTargetId != null) {
       const ship = sim.unitById.get(u.boardTargetId);
       if (!ship || !canBoardDropship(u, ship) || ship.state !== 'IDLE') {
-        delete u.boardTargetId;
+        u.boardTargetId = undefined;
       } else if (distance(ship, u) <= BOARD_DISTANCE) {
         board(sim, u, ship);
         boarded = true;
       } else if (u.state !== 'MOVING' || !u.moveGoal || distance(ship, u.moveGoal) > BOARD_DISTANCE) {
-        delete u.boardTargetId;
+        u.boardTargetId = undefined;
       }
       continue;
     }
@@ -290,9 +288,9 @@ export function losePassengers(sim: Simulation, ship: SimUnitState, attacker: Ki
     sim._recordEntityLoss('unit', p.id, p.type, ship.team, ship.x, ship.z, attacker?.team ?? null);
     recordKillCredit(sim, attacker, ship.team);
   }
-  delete ship.passengers;
-  delete ship.liftOrigin;
-  delete ship.dropTarget;
+  ship.passengers = undefined;
+  ship.liftOrigin = undefined;
+  ship.dropTarget = undefined;
   ship.passengerCount = 0;
 }
 
@@ -316,7 +314,7 @@ export function packAirlift(unit: UnitState): AirliftState | undefined {
 
 export function restoreAirlift(unit: UnitState, data: AirliftState | undefined): void {
   if (data?.boardTargetId != null) unit.boardTargetId = data.boardTargetId;
-  else if (unit.boardTargetId != null) delete unit.boardTargetId;
+  else if (unit.boardTargetId != null) unit.boardTargetId = undefined;
   if (unit.type !== 'dropship') return;
   unit.liftCooldown = data?.liftCooldown ?? 0;
   unit.passengers = data?.passengers

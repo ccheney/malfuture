@@ -321,8 +321,8 @@ export function recordLastHitInfo(
 
 export function resetUnitCombatOrders(u: SimUnitState): void {
   if (u.supportOrder) u.supportOrder = undefined;
-  if (u.boardTargetId != null) delete u.boardTargetId;
-  if (u.dropTarget) delete u.dropTarget;
+  if (u.boardTargetId != null) u.boardTargetId = undefined;
+  if (u.dropTarget) u.dropTarget = undefined;
   u.waypoints = [];
   u.patrolPoints = [];
   u.engineerTargetId = null;

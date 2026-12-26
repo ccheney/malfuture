@@ -331,7 +331,7 @@ test('Tier-2 helipad (factory + radar) and AI parallel factory + helipad vehicle
   assert.equal(BUILDINGS.helipad.tier, 2);
   assert.deepEqual(BUILDINGS.helipad.prereq, ['factory', 'radar']);
   assert.equal(UNITS.gunship.tier, 2);
-  assert.equal(UNITS.gunship.trainer, 'helipad');
+  assert.equal(UNITS.gunship.trainedAt, 'helipad');
 
   const sim = makeSim('ironbloom', 'aurelia');
   const ts = sim.teams[1];
@@ -354,8 +354,8 @@ test('Tier-2 helipad (factory + radar) and AI parallel factory + helipad vehicle
   solver.update(5.0, snap, null, null);
 
   const queuedTypes = ts.queues.vehicle.map((q) => q.type);
-  const hasFactoryUnit = queuedTypes.some((t) => (resolveUnitDef(t, ts.faction)?.trainer ?? 'factory') === 'factory');
-  const hasHelipadUnit = queuedTypes.some((t) => resolveUnitDef(t, ts.faction)?.trainer === 'helipad');
+  const hasFactoryUnit = queuedTypes.some((t) => (resolveUnitDef(t, ts.faction)?.trainedAt ?? 'factory') === 'factory');
+  const hasHelipadUnit = queuedTypes.some((t) => resolveUnitDef(t, ts.faction)?.trainedAt === 'helipad');
   assert.equal(hasFactoryUnit, true, `AI queued a factory vehicle (${queuedTypes.join(', ')})`);
   assert.equal(hasHelipadUnit, true, `AI concurrently queued a helipad gunship (${queuedTypes.join(', ')})`);
 });

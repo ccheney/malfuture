@@ -645,7 +645,7 @@ export function getUnitVeterancyStyle(unit: any): UnitVeterancyStyle {
 export function getUnitStealthFade(unit: any, sim: any = null): number {
   if (!unit) return 0;
   if ((unit.firingRevealTimer || 0) > 0 || (unit.exposedTimer || 0) > 0) return 0;
-  if (unit.inStealthPark || unit.inSteamCloud || unit.stealthed || unit.cloaked || unit.concealed) return 0.72;
+  if (unit.inStealthPark || unit.inSteamCloud || unit.stealthed || unit.concealed) return 0.72;
   const parks = sim?.map?.stealthParks || sim?.hazards?.stealthParks || sim?.stealthParks;
   if (Array.isArray(parks) && parks.length > 0 && !unit.flying) {
     const ux = unit.x ?? 0;
@@ -3425,7 +3425,7 @@ export class Wave2Renderer extends SubRendererBase<
 
       if (b.type === 'aegis_dome') {
         const shieldHp = b.shieldHp ?? b.aegisShield ?? 1400;
-        const maxShieldHp = Math.max(1, b.maxShieldHp ?? b.shieldMaxHp ?? 1400);
+        const maxShieldHp = Math.max(1, b.maxShieldHp ?? 1400);
         if (shieldHp <= 0) continue;
 
         const bx = b.x ?? ((b.tx ?? 0) + (b.w ?? 2) * 0.5) * TILE_SIZE;

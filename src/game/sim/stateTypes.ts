@@ -65,6 +65,7 @@ export interface SimQueueItem extends ProductionQueueItem {
 }
 
 export interface SimTeamState extends TeamState {
+  _wonderAttempt?: import('../ai/wonderCapture.js').WonderAttempt;
   isAI?: boolean;
   readyBuildingFree?: boolean;
   _readyFromAI?: boolean;

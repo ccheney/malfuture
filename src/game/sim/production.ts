@@ -100,12 +100,10 @@ function initializeUnitStatus(unit: SimUnitState): void {
   unit.anchorTarget = undefined;
   unit.anchored = undefined;
   unit.anchorProgress = undefined;
-  unit.cloaked = undefined;
   unit.exposedTimer = undefined;
   unit.harpoonCooldown = undefined;
   unit.harpoonedTimer = undefined;
   unit.harpoonedById = undefined;
-  unit.xp = undefined;
   unit.preyHuntTimer = undefined;
   unit.preySpeedMult = undefined;
   unit.orbitalMirrorTimer = undefined;
@@ -345,14 +343,14 @@ export const productionMethods = {
 
     const def = resolveUnitDef(type, ts.faction);
     if (!def || def.category !== category || !isAllowedForFaction(def, ts.faction)) return { code: 'UNKNOWN_TYPE' };
-    const trainerType = def.trainer || (category === 'droid' ? 'droidbay' : 'factory');
+    const trainerType = def.trainedAt || (category === 'droid' ? 'droidbay' : 'factory');
     const trainerCount = Math.max(1, this._countOnlineTrainers(team, trainerType));
     const maxQueue = Math.min(30, 5 * trainerCount);
     let laneCount = 0;
     const catQueue = ts.queues[category] || [];
     if (category === 'vehicle') {
       for (let i = 0; i < catQueue.length; i++) {
-        const qTrainer = resolveUnitDef(catQueue[i].type, ts.faction)?.trainer || 'factory';
+        const qTrainer = resolveUnitDef(catQueue[i].type, ts.faction)?.trainedAt || 'factory';
         if (qTrainer === trainerType) laneCount++;
       }
     } else {
@@ -649,9 +647,8 @@ export const productionMethods = {
       u.cargoCapacity = (def.cargoCapacity ?? 0) + (harvBoost ? 15 : 0);
     } else if (u.type === 'salvager' || u.isSalvager) {
       const harvBoost = ts.research.has('upg_harv_boost');
-      u.gatherRate = (def.gatherRate ?? 0) * (harvBoost ? 1.35 : 1.0);
-      const boostedCap = (def.cargoCap ?? def.cargoCapacity ?? 32) + (harvBoost ? 15 : 0);
-      u.cargoCap = boostedCap;
+      u.harvestRate = (def.harvestRate ?? 0) * (harvBoost ? 1.35 : 1.0);
+      const boostedCap = (def.cargoCapacity ?? 32) + (harvBoost ? 15 : 0);
       u.cargoCapacity = boostedCap;
     }
   },
@@ -881,7 +878,7 @@ export const productionMethods = {
         let activeIdx = -1;
         for (let qi = 0; qi < q.length; qi++) {
           const uDef = resolveUnitDef(q[qi].type, ts.faction);
-          const needTrainer = uDef?.trainer || (cat === 'droid' ? 'droidbay' : 'factory');
+          const needTrainer = uDef?.trainedAt || (cat === 'droid' ? 'droidbay' : 'factory');
           if (needTrainer === trainerType) {
             activeIdx = qi;
             break;
@@ -894,7 +891,7 @@ export const productionMethods = {
         for (let qi = activeIdx; qi < q.length; qi++) {
           if (!isMcvType(q[qi].type)) continue;
           const needTrainer =
-            resolveUnitDef(q[qi].type, ts.faction)?.trainer || (cat === 'droid' ? 'droidbay' : 'factory');
+            resolveUnitDef(q[qi].type, ts.faction)?.trainedAt || (cat === 'droid' ? 'droidbay' : 'factory');
           if (needTrainer === trainerType) {
             mcvIdx = qi;
             break;
@@ -1148,18 +1145,8 @@ export const productionMethods = {
 
       // Harvester & Salvager fields
       isSalvager,
-      cargoCapacity: def.cargoCapacity
-        ? def.cargoCapacity + (harvBoost ? 15 : 0)
-        : def.cargoCap
-          ? def.cargoCap + (harvBoost ? 15 : 0)
-          : 0,
-      cargoCap: def.cargoCap
-        ? def.cargoCap + (harvBoost ? 15 : 0)
-        : def.cargoCapacity
-          ? def.cargoCapacity + (harvBoost ? 15 : 0)
-          : 0,
+      cargoCapacity: def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : 0,
       harvestRate: def.harvestRate ? def.harvestRate * (harvBoost ? 1.35 : 1.0) : 0,
-      gatherRate: def.gatherRate ? def.gatherRate * (harvBoost ? 1.35 : 1.0) : 0,
       unloadTime: def.unloadTime || (isSalvager ? 2.6 : 3.0),
       selfRepair: def.selfRepair || 0,
       selfRepairCooldown: DOUBLE_ZERO,

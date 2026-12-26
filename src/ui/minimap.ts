@@ -2770,7 +2770,7 @@ export class MinimapController {
     const redHex = stdColors ? '#ff4757' : sem.enemyHex;
     const amberHex = stdColors ? '#f5b93b' : sem.warningHex;
     const reducedMotion = isReducedMotionPreferred();
-    const blastWorldRadius = POWERS.catalyst_strike?.radius ?? 7.5;
+    const blastWorldRadius = (POWERS.catalyst_strike?.radiusTiles ?? 3.75) * TILE_SIZE;
     const pr = Math.max(6, (blastWorldRadius / WORLD_SIZE) * W);
 
     for (let i = 0; i < strikes.length; i++) {

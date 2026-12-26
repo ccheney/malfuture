@@ -5147,7 +5147,7 @@ export class AIEconomicSolver {
         const q = vehQueue[qi];
         if (!q) continue;
         const qDef = resolveUnitDef(q.type, factionId) || UNITS[q.type];
-        if (qDef?.trainer === 'helipad' || q.type === 'gunship') {
+        if (qDef?.trainedAt === 'helipad' || q.type === 'gunship') {
           helipadQueuedCount++;
         } else {
           factoryQueuedCount++;

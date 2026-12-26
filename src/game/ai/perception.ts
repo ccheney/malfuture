@@ -112,6 +112,7 @@ export interface AITeamState extends Partial<TeamState> {
 }
 
 export interface AIUnitState extends Partial<UnitState> {
+  isAir?: boolean;
   id: number;
   type: string;
   team: number;
@@ -153,7 +154,6 @@ export interface AIBuildingState extends Partial<BuildingState> {
   empTimer?: number;
   shieldHp?: number;
   maxShieldHp?: number;
-  shieldMaxHp?: number;
   selfRepairCooldown?: number;
   hitFlash?: number;
 }
@@ -1776,9 +1776,7 @@ export class AIPerception {
       const maxHp = b.maxHp || def?.hp || b.hp;
       const domeRec = b.type === 'aegis_dome' ? this.sim.strategy?.shieldDomes?.get?.(b.id) : undefined;
       const maxShieldHp =
-        b.type === 'aegis_dome'
-          ? (domeRec?.maxShieldHp ?? b.maxShieldHp ?? b.shieldMaxHp ?? AEGIS_SHIELD_MAX_HP)
-          : undefined;
+        b.type === 'aegis_dome' ? (domeRec?.maxShieldHp ?? b.maxShieldHp ?? AEGIS_SHIELD_MAX_HP) : undefined;
       const shieldHpEst =
         b.type === 'aegis_dome'
           ? (b.buildProgress ?? 1.0) < 1.0

@@ -108,10 +108,10 @@ test('movement follows visible acceleration once for a nearby group and stays qu
   tank.x += 1;
   scout.x += 1;
   tick(false);
-  tank.cloaked = scout.cloaked = true;
+  tank.stealthed = scout.stealthed = true;
   tick(true);
   assert.deepEqual(played, []);
-  tank.cloaked = scout.cloaked = false;
+  tank.stealthed = scout.stealthed = false;
   tank.x += 1;
   scout.x += 1;
   tick(true);

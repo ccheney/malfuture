@@ -690,6 +690,17 @@ export interface BlastEffectLike {
 }
 
 export interface RenderEntityData {
+  packing?: boolean;
+  kind?: string;
+  weapon?: UnitState['weapon'];
+  _isFogGhost?: boolean;
+  prevVz?: number;
+  towingTargetId?: number | null;
+  rallyPoint?: BuildingState['rallyPoint'];
+  inCryoLeak?: boolean;
+  hasRelicId?: number | null;
+  garrisonedIn?: UnitState['garrisonedIn'];
+  cryoChillTimer?: number;
   id?: number;
   type?: string;
   team?: number;
@@ -746,12 +757,10 @@ export interface RenderEntityData {
   harmonicTier?: number;
   shieldHp?: number;
   maxShieldHp?: number;
-  shieldMaxHp?: number;
   cooldownRemaining?: number;
   fullCooldown?: number;
   cargo?: number;
   cargoCapacity?: number;
-  cargoCap?: number;
   cargoType?: string;
   cargoVariant?: number;
   passengerCount?: number;
@@ -784,7 +793,6 @@ export interface RenderEntityData {
   missionPhase?: string;
   vetRank?: number;
   isLeviathan?: boolean;
-  [key: string]: unknown;
 }
 
 export interface RenderableItem {

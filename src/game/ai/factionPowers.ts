@@ -191,7 +191,7 @@ function getReconWorldRadius(): number {
 }
 
 function getEmpWorldRadius(): number {
-  return POWERS.emp_shockwave?.radius ?? 10.5;
+  return (POWERS.emp_shockwave?.radiusTiles ?? 5.25) * TILE_SIZE;
 }
 
 function filterVisibleEnemies(
@@ -1077,7 +1077,7 @@ function evaluateGlassboneVectorCatalyst(env: CatalystEvalEnv): FactionCatalystP
 function evaluateAureliaLanceCatalyst(env: CatalystEvalEnv): FactionCatalystPlan | null {
   const { ctx, buildings, visUnits, activeDomes, enemyHasShieldsOrSilo, isAlly } = env;
   const C = FACTION_MECHANICS_CONSTANTS.aurelia;
-  const scanR = (POWERS.catalyst_strike?.radius ?? 7.5) * 2.4;
+  const scanR = (POWERS.catalyst_strike?.radiusTiles ?? 3.75) * TILE_SIZE * 2.4;
 
   return pickBestCatalystCandidate(env, generateCatalystCandidates(env, true), 7.5, (cx, cz) => {
     const pool: Array<{
@@ -1295,7 +1295,7 @@ export function pickFactionCatalystTarget(ctx: FactionCatalystContext): FactionC
   if (ctx.factionId === 'chitin') return evaluateChitinSporeCatalyst(env);
 
   // Ironbloom (Slag-Hammer) & Rustborn (Cluster Barrage + Crater Mines) + generic fallback
-  const strikeR = POWERS.catalyst_strike?.radius ?? 7.5;
+  const strikeR = (POWERS.catalyst_strike?.radiusTiles ?? 3.75) * TILE_SIZE;
   const baseDmg =
     ctx.factionId === 'ironbloom'
       ? FACTION_MECHANICS_CONSTANTS.ironbloom.catalystDamage

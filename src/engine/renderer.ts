@@ -1999,7 +1999,7 @@ export function createPreviewRenderer(
                 yaw: 0,
                 state: options.state || 'idle',
                 cargo: 20,
-                cargoCap: 35,
+                cargoCapacity: 35,
                 walkPhase: time * 5.0,
                 moving: Boolean(options.moving),
                 flying: isFlying,

@@ -207,9 +207,7 @@ export interface InputUnitLike extends UnitState {
   wy?: number;
   wz?: number;
   targetCrystal?: unknown;
-  path?: unknown[];
   targetScrapId?: unknown;
-  attackTargetId?: unknown;
   attackPropId?: number | null;
   waypoints?: unknown[];
 }
@@ -784,7 +782,6 @@ function isWorkerUnit(u: InputUnitLike | null | undefined): boolean {
     u.type === 'salvager' ||
     Boolean(u.isSalvager) ||
     u.type === 'towrig' ||
-    Boolean(u.isTowRig) ||
     Boolean(def?.isTowRig) ||
     u.type === 'engineer' ||
     Boolean(u.isEngineer) ||

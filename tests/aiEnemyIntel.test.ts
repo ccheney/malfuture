@@ -43,7 +43,7 @@ function scouting() {
 test('known factions alone, decoys, concealed forces and allies reveal no counter target', () => {
   const { group, structure, losses, teams, at } = scouting();
   group(1, 'leviathan', 44)[0].isDecoy = true;
-  group(2, 'tank', 46)[0].cloaked = true;
+  group(2, 'tank', 46)[0].stealthed = true;
   group(3, 'swarmer', 42)[0].stealthed = true;
   group(4, 'gunship', 40)[0].garrisonedIn = 12;
   teams[5].allianceTeam = teams[0].allianceTeam;

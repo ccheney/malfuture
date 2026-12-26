@@ -139,7 +139,7 @@ export interface OffensiveDropTarget {
 
 const DEFAULT_ORBITAL_RADIUS = 18.0;
 const ORBITAL_SAFE_MARGIN = 6.0;
-const CATALYST_DEFAULT_RADIUS = POWERS.catalyst_strike?.radius ?? 7.5;
+const CATALYST_DEFAULT_RADIUS = (POWERS.catalyst_strike?.radiusTiles ?? 3.75) * TILE_SIZE;
 const TRANSFORMER_EMP_TRIGGER_RADIUS = 9.0;
 const TRANSFORMER_SHOOTER_MAX_RANGE = 22.0;
 const MAGLEV_ENGAGE_RADIUS = 18.0;

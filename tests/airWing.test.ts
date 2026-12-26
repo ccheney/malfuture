@@ -33,7 +33,7 @@ test('Every flight deck fields a distinct escort and a costly, unarmed two-popul
     for (const craft of [fighter, carrier]) {
       assert.equal(craft.flying, true);
       assert.ok(order.includes(craft.id));
-      assert.equal(craft.trainer, 'helipad');
+      assert.equal(craft.trainedAt, 'helipad');
       names.add(getDefName(craft, faction));
     }
     assert.equal(fighter.weapon?.airOnly, true);

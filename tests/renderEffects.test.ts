@@ -2972,7 +2972,7 @@ test('Sat-Scan shares the fog tile centre, rounds ion-storm range and gates live
     hp: 100,
     x: field.x + dx,
     z: field.z,
-    cloaked: dx === 3,
+    stealthed: dx === 3,
   }));
   renderer._pushRadarContactPings({ localTeam: 0, units }, field.x, field.z, field.radius, 0, cam);
   assert.deepEqual(drawn, [1, 46], 'Only the visible, non-cloaked enemy in range pings');
