@@ -250,6 +250,7 @@ import {
 import {
   installHardwareRtsCursorRefresh,
   installHardwareRtsCursors,
+  paintVirtualCursor,
   scheduleHardwareCursorRefresh,
 } from './ui/hardwareCursors.js';
 import { HostBackgroundTicker } from './net/hostHeartbeat.js';
@@ -835,16 +836,6 @@ async function main(): Promise<void> {
 
   const appElForCursor = document.getElementById('app');
   const virtualCursorEl = document.getElementById('virtual-cursor-overlay');
-  const CURSOR_MODE_COLORS: Record<string, string> = {
-    attack: '#ff4757',
-    attackMove: '#ff6b4a',
-    place: '#8bff54',
-    harvest: '#f5c438',
-    rally: '#ffd166',
-    repair: '#48dbfb',
-    sell: '#ff9f43',
-    patrol: '#c56cf0',
-  };
   let lastVcActive: boolean | null = null;
   let lastVcMode = '';
   let lastVcX = NaN;
@@ -872,10 +863,8 @@ async function main(): Promise<void> {
       const mode = vc.mode || 'normal';
       if (mode !== lastVcMode) {
         lastVcMode = mode;
-        const borderColor = CURSOR_MODE_COLORS[mode] || '#2cf6ff';
         virtualCursorEl.dataset.mode = mode;
-        virtualCursorEl.style.borderColor = borderColor;
-        virtualCursorEl.style.boxShadow = `0 0 8px ${borderColor}88`;
+        paintVirtualCursor(virtualCursorEl, mode);
       }
       const vx = vc.x ?? 0;
       const vy = vc.y ?? 0;
@@ -2218,42 +2207,7 @@ async function main(): Promise<void> {
   const jumpToHomeYard = () => {
     const resolved = resolveLocalYardAndCancelGlide();
     if (!resolved || !sim) return;
-    const { localTeam, yard } = resolved;
-    const mcv = !yard
-      ? sim.units.find(
-          (u) => u && !u.dead && u.hp > 0 && u.team === localTeam && (u.type === 'mcv' || UNITS[u.type]?.isMcv)
-        )
-      : null;
-    const gauntletLead =
-      !yard && !mcv && sim.gameMode === 'tactical_gauntlet'
-        ? sim.units.find((u) => u && !u.dead && u.hp > 0 && u.team === localTeam && isGauntletCombatOrSpecialistUnit(u))
-        : null;
-    const spawn =
-      sim.gameMode === 'tactical_gauntlet'
-        ? sim.map?.spawns?.[0]
-        : sim.map?.spawns?.[localTeam] || sim.map?.spawns?.[0];
-    const x = yard
-      ? yard.x
-      : mcv
-        ? mcv.x
-        : gauntletLead
-          ? gauntletLead.x
-          : spawn
-            ? (spawn.tx + 0.5) * TILE_SIZE
-            : WORLD_SIZE * 0.2;
-    const z = yard
-      ? yard.z
-      : mcv
-        ? mcv.z
-        : gauntletLead
-          ? gauntletLead.z
-          : spawn
-            ? (spawn.tz + 0.5) * TILE_SIZE
-            : WORLD_SIZE * 0.8;
-    if (yard) uiState.selectedIds = [yard.id];
-    else if (mcv) uiState.selectedIds = [mcv.id];
-    else if (gauntletLead) uiState.selectedIds = [gauntletLead.id];
-    camera.jumpTo(x, z);
+    inputRef?.goHome(sim as unknown as InputSimLike);
     audio.playClick();
   };
 

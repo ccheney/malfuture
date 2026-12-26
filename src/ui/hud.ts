@@ -7763,18 +7763,10 @@ export class HUDController {
   _updateCursorAndModeBanner(uiState: Record<string, any>, sim: HudSimLike | null = null): void {
     const mode = uiState.mode || 'normal';
     const placing = Boolean(uiState.placement?.active);
-    const cursorMode = placing ? 'place' : mode;
+    const cursorMode = uiState.virtualCursor?.mode ?? (placing ? 'place' : mode);
     if (this.appEl && this._domCache.cursorMode !== cursorMode) {
-      const prevCursorMode = this._domCache.cursorMode;
       this._domCache.cursorMode = cursorMode;
-      const curDomCursor = this.appEl.dataset.cursor;
-      const isHoverOverride =
-        cursorMode === 'normal' &&
-        (prevCursorMode === undefined || prevCursorMode === 'normal') &&
-        (curDomCursor === 'harvest' || curDomCursor === 'attack');
-      if (!isHoverOverride && curDomCursor !== cursorMode) {
-        this.appEl.dataset.cursor = cursorMode;
-      }
+      this.appEl.dataset.cursor = cursorMode;
     }
 
     const repPressed = String(mode === 'repair');

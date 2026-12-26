@@ -266,7 +266,7 @@ body {
 
 #game-canvas {
   z-index: 1;
-  cursor: var(--rts-cursor-normal, crosshair);
+  cursor: var(--rts-cursor-normal, default);
   touch-action: none;
 }
 
@@ -276,6 +276,12 @@ body {
 }
 
 /* Cursor Mode Overrides (hardware-composited RTS reticle with native OS fallbacks) */
+#app[data-cursor='select'] #game-canvas {
+  cursor: var(--rts-cursor-select, pointer);
+}
+#app[data-cursor='move'] #game-canvas {
+  cursor: var(--rts-cursor-move, crosshair);
+}
 #app[data-cursor='attack'] #game-canvas,
 #app[data-cursor='recon'] #game-canvas,
 #app[data-cursor='catalyst'] #game-canvas,
@@ -315,7 +321,7 @@ html.is-tauri #match-setup,
 html.is-tauri #front-multiplayer,
 html.is-tauri #front-maps,
 html.is-tauri dialog {
-  cursor: var(--rts-cursor-normal, crosshair);
+  cursor: var(--rts-cursor-normal, default);
 }
 
 /* Native desktop app launches fullscreen with OS window controls; hide web fullscreen toggles. */

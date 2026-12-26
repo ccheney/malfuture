@@ -1208,9 +1208,9 @@ test('accessibility keybinds: defaults, persistence, reserved keys, and collisio
 
   // Dynamic manual hotkeys reflect remaps while 1-arg default remains intact
   const defaultList = getManualHotkeys('chitin');
-  assert.equal(defaultList.length, 18);
+  assert.equal(defaultList.length, 19);
   const remappedList = getManualHotkeys('ironbloom', swapped);
-  assert.equal(remappedList.length, 18);
+  assert.equal(remappedList.length, 19);
   const ordersRow = remappedList.find((e) => e.desc.startsWith('Attack-Move / Stop'));
   assert.ok(ordersRow);
   assert.equal(ordersRow.keys[0], 'Z');

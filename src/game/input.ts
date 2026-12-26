@@ -52,7 +52,31 @@ import { t } from '../i18n/format.js';
 export const LOCKED_CLICK_FORWARD_SELECTOR =
   'button, a, input, select, label, [role="button"], [tabindex], .build-card, .group-hdr, .hudv2-card, .hudv2-toast, .minimap-wrap';
 
-export type CursorMode = 'normal' | 'attack' | 'attackMove' | 'patrol' | 'place' | 'harvest' | string;
+export type CursorMode =
+  | 'normal'
+  | 'select'
+  | 'move'
+  | 'attack'
+  | 'attackMove'
+  | 'patrol'
+  | 'place'
+  | 'harvest'
+  | 'rally'
+  | 'repair'
+  | string;
+
+/** Two clicks this close in time, and in pixels on open ground, are a double-click. */
+const DOUBLE_CLICK_MS = 360;
+const DOUBLE_CLICK_PX = 8;
+/** How often the pointer looks again at what is under it. Units move while the mouse rests. */
+const HOVER_ORDER_MS = 80;
+/** Targeting modes that share a pointer with a basic order. */
+const TARGETING_CURSORS: Record<string, CursorMode> = {
+  harpoon: 'attack',
+  airlift: 'rally',
+  dropBunker: 'rally',
+  skyDrop: 'rally',
+};
 
 export interface VirtualCursorState {
   active: boolean;
@@ -843,6 +867,11 @@ export class InputController {
   _leftDown: boolean;
   _leftStartX: number;
   _leftStartY: number;
+  /** The spot on the ground where the selection box began, and the view it was seen in. */
+  _boxAnchor: { wx: number; wy: number; wz: number; view: Float32Array } | null;
+  _lastGroundClick: { at: number; x: number; y: number } | null;
+  _hoverOrder: CursorMode;
+  _hoverOrderAt: number;
   _midDragging: boolean;
   _midLastX: number;
   _midLastY: number;
@@ -949,6 +978,10 @@ export class InputController {
     this._leftDown = false;
     this._leftStartX = 0;
     this._leftStartY = 0;
+    this._boxAnchor = null;
+    this._lastGroundClick = null;
+    this._hoverOrder = 'normal';
+    this._hoverOrderAt = 0;
     this._midDragging = false;
     this._midLastX = 0;
     this._midLastY = 0;
@@ -1241,10 +1274,54 @@ export class InputController {
   _getCursorMode(): CursorMode {
     if (this.uiState?.placement?.active) return 'place';
     const mode = this.uiState?.mode || 'normal';
-    if (mode === 'attackMove' || this.uiState?.hoverPropId != null) return 'attack';
-    if (mode === 'airlift') return 'rally';
-    if (mode === 'normal' && this._isHoveringHarvestTarget()) return 'harvest';
-    return mode;
+    if (this.uiState?.hoverPropId != null) return 'attack';
+    if (mode !== 'normal') return TARGETING_CURSORS[mode] ?? mode;
+    if (this.uiState?.marquee?.active) return 'select';
+    if (this._isHoveringHarvestTarget()) return 'harvest';
+    const now = performance.now();
+    if (now - this._hoverOrderAt >= HOVER_ORDER_MS) {
+      this._hoverOrderAt = now;
+      this._hoverOrder = this._pointerOrder();
+    }
+    return this._hoverOrder;
+  }
+
+  /**
+   * What a click here would do. With units selected it names the order a right-click gives, in the order
+   * `_handleRightClick` tries them. Otherwise it tells whether there is something to select.
+   */
+  _pointerOrder(): CursorMode {
+    const sim = this.getSim();
+    if (!sim || !this.camera?.viewProj || this._pointerOverHud) return 'normal';
+    const x = this.pointerClientX;
+    const y = this.pointerClientY;
+    const team = this._getLocalTeam(sim);
+    const units = this.readOnly || team < 0 ? [] : this._getSelectedFriendlyUnits(sim);
+    const unit = this._pickUnitAtScreen(sim, x, y);
+    const building = unit ? null : this._pickBuildingAtScreen(sim, x, y);
+    const hit = unit ?? building;
+    if (!units.length) return hit || this.uiState.hoveredMapObject ? 'select' : 'normal';
+    const site = this.uiState.hoveredMapObject;
+    if (!hit) {
+      const canUse =
+        site?.kind === 'garrison'
+          ? units.some((u) => u.type === 'droid' || u.type === 'rocket')
+          : site?.kind === 'tech_landmark' && units.some((u) => u.type === 'engineer');
+      return canUse ? 'rally' : 'move';
+    }
+    if (typeof sim.isEnemyTeam === 'function' ? sim.isEnemyTeam(team, hit.team) : hit.team !== team) {
+      const canHit = units.some((u) => {
+        const weapon = u.weapon ?? UNITS[u.type]?.weapon;
+        return weapon && canAttackLayer(weapon, unit?.flying);
+      });
+      const canCapture = building && units.some((u) => u.type === 'engineer' || UNITS[u.type]?.isEngineer);
+      return canHit ? 'attack' : canCapture ? 'rally' : 'select';
+    }
+    if (hit.team !== team) return 'select';
+    if (unit) return unit.type === 'dropship' && units.some((u) => canBoardDropship(u, unit)) ? 'rally' : 'select';
+    if (building!.type === 'refinery' && units.some((u) => u.type === 'harvester')) return 'harvest';
+    const damaged = building!.hp < (building!.maxHp || BUILDINGS[building!.type]?.hp || building!.hp);
+    return damaged && units.some((u) => u.type === 'engineer' || UNITS[u.type]?.isEngineer) ? 'repair' : 'select';
   }
 
   _syncVirtualCursorState(forceMode = true): void {
@@ -1895,10 +1972,8 @@ export class InputController {
         }
 
         if (this._leftDown && !this.uiState.placement.active && this.uiState.mode === 'normal') {
-          const dist = Math.hypot(
-            this.pointerClientX - (this.uiState.marquee.x0 ?? this.pointerClientX),
-            this.pointerClientY - (this.uiState.marquee.y0 ?? this.pointerClientY)
-          );
+          this._pinBoxToGround();
+          const dist = Math.hypot(this.pointerClientX - this._leftStartX, this.pointerClientY - this._leftStartY);
           if (dist > 10) {
             this.uiState.marquee.active = true;
             this.uiState.marquee.x1 = this.pointerClientX;
@@ -3080,14 +3155,45 @@ export class InputController {
     }
 
     this._leftDown = true;
-    this._leftStartX = e.clientX;
-    this._leftStartY = e.clientY;
+    this._leftStartX = this.pointerClientX;
+    this._leftStartY = this.pointerClientY;
+    const ground = this.camera.viewProj ? this.screenToWorld(this.pointerClientX, this.pointerClientY) : null;
+    this._boxAnchor = ground ? { ...ground, view: Float32Array.from(this.camera.viewProj!) } : null;
     this.uiState.marquee.active = false;
     this.uiState.marquee.x0 = this.pointerClientX;
     this.uiState.marquee.y0 = this.pointerClientY;
     this.uiState.marquee.x1 = this.pointerClientX;
     this.uiState.marquee.y1 = this.pointerClientY;
     this.canvas.setPointerCapture?.(e.pointerId);
+  }
+
+  /** Keeps the first corner of the selection box on the ground where it began while the map scrolls. */
+  _pinBoxToGround(): void {
+    const anchor = this._boxAnchor;
+    const view = this.camera.viewProj;
+    if (!anchor || !view || anchor.view.every((v, i) => v === view[i])) return;
+    const rect = this._getCanvasRect();
+    const corner = projectToScreen(anchor.wx, anchor.wy, anchor.wz, view, rect.width || 1, rect.height || 1);
+    if (!corner) return;
+    this.uiState.marquee.x0 = corner.x;
+    this.uiState.marquee.y0 = corner.y;
+  }
+
+  /** Your units stay selected when a click or a box hits nothing, so looking around never costs you an army. */
+  _keepsUnitsSelected(): boolean {
+    const sim = this.getSim();
+    return Boolean(sim && !this.readOnly && this._getSelectedFriendlyUnits(sim).length > 0);
+  }
+
+  /** True for the second of two quick clicks on the same spot of open ground. */
+  _isGroundDoubleClick(now: number): boolean {
+    const last = this._lastGroundClick;
+    const again =
+      !!last &&
+      now - last.at < DOUBLE_CLICK_MS &&
+      Math.hypot(this.pointerClientX - last.x, this.pointerClientY - last.y) < DOUBLE_CLICK_PX;
+    this._lastGroundClick = again ? null : { at: now, x: this.pointerClientX, y: this.pointerClientY };
+    return again;
   }
 
   _finishLeftClick(e: { shiftKey?: boolean }): void {
@@ -3105,7 +3211,7 @@ export class InputController {
       hit &&
       hit.team === playerTeam &&
       hitUnit &&
-      now - this._lastClickTime < 360 &&
+      now - this._lastClickTime < DOUBLE_CLICK_MS &&
       this._lastClickEntityId === hit.id
     ) {
       // Double-click: select all visible friendly units of same type
@@ -3120,7 +3226,8 @@ export class InputController {
     this._lastClickEntityId = hit ? hit.id : null;
 
     if (!hit) {
-      if (!e.shiftKey) {
+      const again = this._isGroundDoubleClick(now);
+      if (!e.shiftKey && (again || !this._keepsUnitsSelected())) {
         const clickRect = this._getCanvasRect();
         const mapObj = pickMapObjectAtScreen(
           sim as SimulationLike,
@@ -3143,6 +3250,7 @@ export class InputController {
       return;
     }
 
+    this._lastGroundClick = null;
     this.uiState.selectedMapObject = null;
 
     if (e.shiftKey) {
@@ -3163,6 +3271,7 @@ export class InputController {
     const m = this.uiState.marquee;
     m.active = false;
     if (!sim || !this.camera.viewProj) return;
+    this._pinBoxToGround();
 
     const minX = Math.min(m.x0 ?? 0, m.x1 ?? 0);
     const maxX = Math.max(m.x0 ?? 0, m.x1 ?? 0);
@@ -3174,11 +3283,12 @@ export class InputController {
     const playerTeam = this._getLocalTeam(sim);
 
     const picked: InputUnitLike[] = [];
-    const pad = 6;
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0 || u.team !== playerTeam) continue;
       const scr = this._projectUnitToScreen(u, w, h);
       if (!scr || !scr.visible) continue;
+      // A box that touches the vehicle picks it up, not only one that reaches its centre.
+      const pad = Math.max(6, (UNITS[u.type]?.radius ?? 0.45) * 14 * this._pickZoomScale());
       if (scr.x >= minX - pad && scr.x <= maxX + pad && scr.y >= minY - pad && scr.y <= maxY + pad) {
         picked.push(u);
       }
@@ -3202,9 +3312,15 @@ export class InputController {
     } else if (maxX - minX <= 24 && maxY - minY <= 24) {
       // Treat tiny accidental click-jitter drags as a normal click so units/buildings stay easy to pick
       this._finishLeftClick({ shiftKey });
-    } else if (!shiftKey) {
+    } else if (!shiftKey && !this._keepsUnitsSelected()) {
       this.uiState.selectedIds = [];
     }
+  }
+
+  /** Units are larger on screen, and easier to hit, when the camera is low. */
+  _pickZoomScale(): number {
+    const camH = this.camera.height || this.camera.distance || CAMERA_DEFAULTS.defaultHeight;
+    return clamp(CAMERA_DEFAULTS.defaultHeight / Math.max(12, camH), 0.72, 2.0);
   }
 
   _projectUnitToScreen(u: InputUnitLike, w: number, h: number) {
@@ -3879,8 +3995,7 @@ export class InputController {
     const localTeam = this._getLocalTeam(sim);
     const visSim = sim as unknown as VisibilitySimLike;
     const world = this.screenToWorld(sx, sy);
-    const camH = this.camera.height || this.camera.distance || CAMERA_DEFAULTS.defaultHeight;
-    const zoomScale = clamp(CAMERA_DEFAULTS.defaultHeight / Math.max(12, camH), 0.72, 2.0);
+    const zoomScale = this._pickZoomScale();
     for (const u of sim.units || []) {
       if (!u || u.dead || u.hp <= 0) continue;
       if (filterFn && !filterFn(u)) continue;
@@ -4313,7 +4428,7 @@ export class InputController {
         }
         break;
       case 'homeYard':
-        this._centerOnHomeYard(sim);
+        this.goHome(sim);
         break;
       case 'harvester':
         if (e.shiftKey) this.onJumpToSalvager();
@@ -4786,8 +4901,18 @@ export class InputController {
     );
   }
 
-  _centerOnHomeYard(sim: InputSimLike | null | undefined): void {
-    if (!sim) return;
+  /** Going home to look keeps your units selected. Going again selects the yard. */
+  goHome(sim: InputSimLike | null | undefined): void {
+    const { goalTargetX: fromX = NaN, goalTargetZ: fromZ = NaN } = this.camera;
+    const home = this._centerOnHomeYard(sim);
+    if (!home) return;
+    const { goalTargetX = NaN, goalTargetZ = NaN } = this.camera;
+    const wasThere = Math.hypot(goalTargetX - fromX, goalTargetZ - fromZ) < TILE_SIZE;
+    if (wasThere || !this._keepsUnitsSelected()) this.uiState.selectedIds = [home.id];
+  }
+
+  _centerOnHomeYard(sim: InputSimLike | null | undefined): { id: number } | null {
+    if (!sim) return null;
     const playerTeam = this._getLocalTeam(sim);
     const myBuildings = (sim.buildings || []).filter((b) => b && !b.dead && b.hp > 0 && b.team === playerTeam);
     const yard = myBuildings.find((b) => b.type === 'yard') || myBuildings[0];
@@ -4809,7 +4934,7 @@ export class InputController {
         ? simMeta.map?.spawns?.[0]
         : simMeta.map?.spawns?.[playerTeam] || simMeta.map?.spawns?.[0];
     const focusTarget = yard || mcv || gauntletLead;
-    if (!focusTarget && !fallbackSpawn) return;
+    if (!focusTarget && !fallbackSpawn) return null;
     const wx = focusTarget
       ? (focusTarget.x ?? focusTarget.wx ?? WORLD_SIZE * 0.5)
       : (fallbackSpawn!.tx + 0.5) * TILE_SIZE;
@@ -4818,6 +4943,7 @@ export class InputController {
       : (fallbackSpawn!.tz + 0.5) * TILE_SIZE;
     if (typeof this.camera.jumpTo === 'function') this.camera.jumpTo(wx, wz);
     else if (typeof this.camera.focusOn === 'function') this.camera.focusOn(wx, wz);
+    return focusTarget || null;
   }
 
   update(dt: number): void {
@@ -4897,6 +5023,8 @@ export class InputController {
       const fz = -forward / len;
       this._panCameraScreen(fx * panSpeed, fz * panSpeed);
     }
+
+    if (this._leftDown) this._pinBoxToGround();
 
     if (this._lockedHoverDirty && this.isPointerLocked() && !this._leftDown && !this._wallPainting) {
       this._lockedHoverDirty = false;

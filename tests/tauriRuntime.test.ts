@@ -577,12 +577,18 @@ test('installHardwareRtsCursors emits distinct primary/alt reticle bitmaps and r
   try {
     assert.equal(installHardwareRtsCursors(), true);
     const sheet = styleNodes.get('malfuture-hw-cursors')?.textContent || '';
-    assert.match(sheet, /#game-canvas \{ cursor: url\("data:image\/png;base64,PRI\d+"\) 12 12, crosshair; \}/);
+    assert.match(sheet, /#game-canvas \{ cursor: url\("data:image\/png;base64,PRI\d+"\) 3 2, default; \}/);
     assert.match(
       sheet,
-      /html\.hw-cursor-alt #game-canvas \{ cursor: url\("data:image\/png;base64,ALT\d+"\) 12 12, crosshair; \}/
+      /html\.hw-cursor-alt #game-canvas \{ cursor: url\("data:image\/png;base64,ALT\d+"\) 3 2, default; \}/
     );
     assert.match(sheet, /#app\[data-cursor='emp_shockwave'\] #game-canvas/);
+    for (const mode of ['select', 'move']) {
+      assert.match(
+        sheet,
+        new RegExp(`#app\\[data-cursor='${mode}'\\] #game-canvas \\{ cursor: url\\([^)]+\\) 12 12, `)
+      );
+    }
     assert.match(sheet, /html\.is-tauri #skirmish-dialog/);
     assert.match(sheet, /html\.is-tauri\.hw-cursor-alt #match-setup/);
     assert.doesNotMatch(sheet, /crosshair\s*!important/);

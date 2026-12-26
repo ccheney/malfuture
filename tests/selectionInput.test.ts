@@ -1,0 +1,191 @@
+import { test } from 'vite-plus/test';
+import assert from 'node:assert/strict';
+import { Camera } from '../src/engine/camera.js';
+import { projectToScreen } from '../src/engine/math.js';
+import { InputController } from '../src/game/input.js';
+import { Simulation } from '../src/game/simulation.js';
+import { clearSyntheticTile } from './helpers.js';
+import { must } from './simBatchHelpers.js';
+
+const W = 1280;
+const H = 720;
+
+/** A match on open ground, with the mouse driven through the events of the canvas. */
+function table() {
+  const sim = new Simulation({ mapId: 'caldera', enableAI: false, weatherEnabled: false });
+  for (let tz = 30; tz <= 75; tz++) for (let tx = 30; tx <= 75; tx++) clearSyntheticTile(sim, tx, tz);
+  sim.map.heights.fill(0);
+  sim.fog = null as unknown as Simulation['fog'];
+  sim.scrapFields = [];
+  const camera = new Camera({ targetX: 100, targetZ: 100, height: 48, aspect: W / H });
+  camera.update(0.1);
+  const canvas = Object.assign(new EventTarget(), {
+    clientWidth: W,
+    clientHeight: H,
+    style: { cursor: '' },
+    getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }),
+  });
+  const uiState = {
+    selectedIds: [] as number[],
+    selectedMapObject: null as { kind: string; id: number | string } | null,
+    hoveredMapObject: null as { kind: string; id: number | string } | null,
+    mode: 'normal',
+    placement: { active: false, type: null },
+    marquee: { active: false, x0: 0, y0: 0, x1: 0, y1: 0 },
+    orderMarkers: [],
+  };
+  const input = new InputController(canvas as unknown as HTMLCanvasElement, {
+    camera: camera as never,
+    uiState: uiState as never,
+    getSim: () => sim as never,
+  });
+  const at = (x: number, z: number) => {
+    const p = must(projectToScreen(x, 0.6, z, must(camera.viewProj), W, H));
+    return { clientX: p.x, clientY: p.y };
+  };
+  const fire = (type: string, pos: { clientX: number; clientY: number }) =>
+    canvas.dispatchEvent(Object.assign(new Event(type), { button: 0, pointerId: 1, ...pos }));
+  const click = (x: number, z: number) => {
+    fire('pointerdown', at(x, z));
+    fire('pointerup', at(x, z));
+  };
+  /** Drags a box between two spots, `pad` pixels beyond each. */
+  const drag = (from: [number, number], to: [number, number], pad = 0, during = () => {}) => {
+    const start = at(...from);
+    const dir = { x: Math.sign(at(...to).clientX - start.clientX), y: Math.sign(at(...to).clientY - start.clientY) };
+    fire('pointerdown', { clientX: start.clientX - dir.x * pad, clientY: start.clientY - dir.y * pad });
+    during();
+    const end = at(...to);
+    const release = { clientX: end.clientX + dir.x * pad, clientY: end.clientY + dir.y * pad };
+    fire('pointermove', release);
+    fire('pointerup', release);
+  };
+  /** What the pointer shows over this spot. */
+  const pointer = (x: number, z: number) => {
+    fire('pointermove', at(x, z));
+    input._hoverOrderAt = -Infinity;
+    return input._getCursorMode();
+  };
+  const spawn = (team: number, type: string, x: number, z: number) => must(sim.spawnUnit(team, type, x, z));
+  return { sim, camera, uiState, input, fire, click, drag, pointer, spawn };
+}
+
+test('looking around never costs you your units', () => {
+  const { uiState, click, drag, spawn, input } = table();
+  const army = [spawn(0, 'tank', 98, 100).id, spawn(0, 'tank', 102, 100).id];
+  drag([98, 100], [102, 100], 20);
+  assert.deepEqual([...uiState.selectedIds].sort(), army);
+
+  click(112, 92);
+  assert.deepEqual([...uiState.selectedIds].sort(), army, 'a click on open ground');
+  drag([112, 88], [120, 96]);
+  assert.deepEqual([...uiState.selectedIds].sort(), army, 'an empty box');
+  click(88, 108);
+  assert.deepEqual([...uiState.selectedIds].sort(), army, 'a second click somewhere else');
+
+  input._lastGroundClick = null;
+  click(112, 92);
+  click(112, 92);
+  assert.deepEqual(uiState.selectedIds, [], 'a double-click on open ground lets them go');
+});
+
+test('going home keeps your units, and going again selects the yard', () => {
+  const { sim, camera, uiState, input, spawn } = table();
+  const yard = must(sim.buildings.find((b) => b.team === 0 && b.type === 'yard'));
+  const tank = spawn(0, 'tank', 100, 100);
+  uiState.selectedIds = [tank.id];
+  input.goHome(sim as never);
+  assert.deepEqual([camera.goalTargetX, camera.goalTargetZ], [yard.x, yard.z]);
+  assert.deepEqual(uiState.selectedIds, [tank.id]);
+  input.goHome(sim as never);
+  assert.deepEqual(uiState.selectedIds, [yard.id], 'even while the camera is still on its way');
+
+  camera.jumpTo(100, 100, true);
+  uiState.selectedIds = [];
+  input.goHome(sim as never);
+  assert.deepEqual(uiState.selectedIds, [yard.id], 'with nothing to lose, the first press selects it');
+});
+
+test('a click on open ground still closes the card of a building or an enemy', () => {
+  const { sim, uiState, click, spawn } = table();
+  const enemy = spawn(1, 'tank', 100, 100);
+  click(100, 100);
+  assert.deepEqual(uiState.selectedIds, [enemy.id]);
+  click(112, 92);
+  assert.deepEqual(uiState.selectedIds, []);
+  const turret = must(sim.placeBuilding(0, 'turret', 50, 50, { free: true, instant: true, ignoreInfluence: true }));
+  uiState.selectedIds = [turret.id];
+  click(112, 92);
+  assert.deepEqual(uiState.selectedIds, []);
+});
+
+test('the box stays on the ground where it began while the map scrolls', () => {
+  const { camera, uiState, drag, spawn } = table();
+  const near = spawn(0, 'tank', 96, 100);
+  const far = spawn(0, 'tank', 116, 100);
+  drag([96, 100], [116, 100], 20, () => {
+    camera.jumpTo(112, 100, true);
+    camera.update(0.1);
+  });
+  assert.deepEqual([...uiState.selectedIds].sort(), [near.id, far.id]);
+});
+
+test('a box that touches the side of a vehicle picks it up', () => {
+  const { uiState, input, fire, spawn } = table();
+  const tank = spawn(0, 'tank', 100, 100);
+  const centre = must(input._projectUnitToScreen(tank, W, H));
+  const box = (gap: number) => {
+    uiState.selectedIds = [];
+    fire('pointerdown', { clientX: centre.x - 80, clientY: centre.y - 30 });
+    fire('pointermove', { clientX: centre.x - gap, clientY: centre.y + 30 });
+    fire('pointerup', { clientX: centre.x - gap, clientY: centre.y + 30 });
+    return uiState.selectedIds;
+  };
+  assert.deepEqual(box(9), [tank.id]);
+  assert.deepEqual(box(40), [], 'but not one that stops short of it');
+});
+
+test('the pointer tells whether you have units selected and what they would do', () => {
+  const { sim, uiState, input, pointer, spawn } = table();
+  const tank = spawn(0, 'tank', 96, 100);
+  const hauler = spawn(0, 'harvester', 96, 108);
+  const sapper = spawn(0, 'engineer', 90, 100);
+  spawn(1, 'tank', 106, 100);
+  const refinery = must(sim.placeBuilding(0, 'refinery', 54, 44, { free: true, instant: true, ignoreInfluence: true }));
+  // The refinery comes with a hauler parked in front of it.
+  for (const u of sim.units) if (u.id > refinery.id) u.hp = 0;
+
+  assert.equal(pointer(112, 108), 'normal');
+  assert.equal(pointer(96, 100), 'select');
+  assert.equal(pointer(106, 100), 'select');
+
+  uiState.selectedIds = [tank.id];
+  assert.equal(pointer(112, 108), 'move');
+  assert.equal(pointer(106, 100), 'attack');
+  assert.equal(pointer(96, 108), 'select');
+
+  uiState.selectedIds = [hauler.id];
+  assert.equal(pointer(106, 100), 'select', 'a hauler cannot shoot');
+  assert.equal(pointer(refinery.x, refinery.z), 'harvest');
+
+  uiState.selectedIds = [sapper.id];
+  assert.equal(pointer(refinery.x, refinery.z), 'select');
+  refinery.hp -= 100;
+  assert.equal(pointer(refinery.x, refinery.z), 'repair');
+
+  sim.pickDestructibleProp = () => null;
+  uiState.mode = 'attackMove';
+  assert.equal(pointer(112, 108), 'attackMove');
+  uiState.mode = 'normal';
+  input.readOnly = true;
+  assert.equal(pointer(112, 108), 'normal', 'an observer gives no orders');
+});
+
+test('the pointer does not give away an enemy in the fog', () => {
+  const { uiState, input, pointer, spawn } = table();
+  const tank = spawn(0, 'tank', 96, 100);
+  spawn(1, 'tank', 106, 100);
+  uiState.selectedIds = [tank.id];
+  input._isWorldVisible = () => false;
+  assert.equal(pointer(106, 100), 'move');
+});

@@ -1058,6 +1058,7 @@ export const MANUAL_HOTKEYS: readonly ManualHotkeyEntry[] = [
     keys: ['Space', 'P', 'B', 'M', 'N', 'O', ';'],
     desc: 'Pause (Mutes Music) / Pause / Jump Alert / Mute SFX / Mute Music / Settings / Debug',
   },
+  { category: 'SELECT', keys: ['Double-Click', 'Esc'], desc: 'On open ground: Clear selection' },
 ];
 
 /** MANUAL_HOTKEYS with the power, unit and building names of one faction (#125, #140). */

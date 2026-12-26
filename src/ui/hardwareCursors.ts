@@ -12,6 +12,8 @@ import { isTauriRuntime } from '../net/tauriRuntime.js';
 
 export type HardwareCursorMode =
   | 'normal'
+  | 'select'
+  | 'move'
   | 'attack'
   | 'attackMove'
   | 'place'
@@ -21,17 +23,37 @@ export type HardwareCursorMode =
   | 'sell'
   | 'patrol';
 
-const CURSOR_PALETTE: Record<HardwareCursorMode, { ring: string; core: string; fallback: string }> = {
-  normal: { ring: '#2cf6ff', core: '#a8ff4a', fallback: 'crosshair' },
-  attack: { ring: '#ff4757', core: '#fff1f2', fallback: 'crosshair' },
-  attackMove: { ring: '#ff6b4a', core: '#fff1f2', fallback: 'crosshair' },
-  place: { ring: '#8bff54', core: '#eaffde', fallback: 'copy' },
-  harvest: { ring: '#f5c438', core: '#fff8d6', fallback: 'crosshair' },
-  rally: { ring: '#ffd166', core: '#fff9e6', fallback: 'crosshair' },
-  repair: { ring: '#48dbfb', core: '#e6fbff', fallback: 'cell' },
-  sell: { ring: '#ff9f43', core: '#fff3e0', fallback: 'alias' },
-  patrol: { ring: '#c56cf0', core: '#f7e8ff', fallback: 'crosshair' },
+/**
+ * arrow: nothing selected. brackets: a click selects this. chevrons: your units go here.
+ * reticle: a targeting mode or a special order. Shape and colour both change, so the pointer also reads
+ * without colour.
+ */
+type CursorGlyph = 'arrow' | 'brackets' | 'chevrons' | 'reticle';
+
+interface CursorSpec {
+  glyph: CursorGlyph;
+  ring: string;
+  core: string;
+  fallback: string;
+}
+
+const CURSOR_PALETTE: Record<HardwareCursorMode, CursorSpec> = {
+  normal: { glyph: 'arrow', ring: '#2cf6ff', core: '#eafdff', fallback: 'default' },
+  select: { glyph: 'brackets', ring: '#a8ff4a', core: '#f2ffe0', fallback: 'pointer' },
+  move: { glyph: 'chevrons', ring: '#2cf6ff', core: '#a8ff4a', fallback: 'crosshair' },
+  attack: { glyph: 'reticle', ring: '#ff4757', core: '#fff1f2', fallback: 'crosshair' },
+  attackMove: { glyph: 'chevrons', ring: '#ff6b4a', core: '#fff1f2', fallback: 'crosshair' },
+  place: { glyph: 'reticle', ring: '#8bff54', core: '#eaffde', fallback: 'copy' },
+  harvest: { glyph: 'reticle', ring: '#f5c438', core: '#fff8d6', fallback: 'crosshair' },
+  rally: { glyph: 'reticle', ring: '#ffd166', core: '#fff9e6', fallback: 'crosshair' },
+  repair: { glyph: 'reticle', ring: '#48dbfb', core: '#e6fbff', fallback: 'cell' },
+  sell: { glyph: 'reticle', ring: '#ff9f43', core: '#fff3e0', fallback: 'alias' },
+  patrol: { glyph: 'reticle', ring: '#c56cf0', core: '#f7e8ff', fallback: 'crosshair' },
 };
+
+/** The pixel that clicks: the tip of the arrow, or the middle of everything else. */
+const hotspotOf = (spec: Pick<CursorSpec, 'glyph'>): readonly [number, number] =>
+  spec.glyph === 'arrow' ? [3, 2] : [12, 12];
 
 const HW_CURSOR_STYLE_ID = 'malfuture-hw-cursors';
 const HW_CURSOR_ALT_CLASS = 'hw-cursor-alt';
@@ -50,6 +72,8 @@ const TAURI_CURSOR_SURFACES = [
 
 const ATTACK_CURSOR_MODES = ['attack', 'recon', 'catalyst', 'emp_shockwave'] as const;
 const SINGLE_CURSOR_MODES: readonly HardwareCursorMode[] = [
+  'select',
+  'move',
   'attackMove',
   'patrol',
   'harvest',
@@ -59,12 +83,133 @@ const SINGLE_CURSOR_MODES: readonly HardwareCursorMode[] = [
   'place',
 ];
 
-function renderReticlePngDataUrl(
-  ringColor: string,
-  coreColor: string,
-  scale: 1 | 2,
-  variant: 0 | 1 = 0
-): string | null {
+const HALO = 'rgba(4, 10, 18, 0.88)';
+
+/** Each inner list is one line through [x, y] points on the 24 x 24 pointer. */
+const GLYPH_LINES: Record<Exclude<CursorGlyph, 'arrow'>, ReadonlyArray<ReadonlyArray<readonly [number, number]>>> = {
+  brackets: [
+    [
+      [3, 8],
+      [3, 3],
+      [8, 3],
+    ],
+    [
+      [16, 3],
+      [21, 3],
+      [21, 8],
+    ],
+    [
+      [21, 16],
+      [21, 21],
+      [16, 21],
+    ],
+    [
+      [8, 21],
+      [3, 21],
+      [3, 16],
+    ],
+  ],
+  chevrons: [
+    [
+      [8.4, 3],
+      [12, 6.8],
+      [15.6, 3],
+    ],
+    [
+      [21, 8.4],
+      [17.2, 12],
+      [21, 15.6],
+    ],
+    [
+      [15.6, 21],
+      [12, 17.2],
+      [8.4, 21],
+    ],
+    [
+      [3, 15.6],
+      [6.8, 12],
+      [3, 8.4],
+    ],
+  ],
+  reticle: [
+    [
+      [12, 1.5],
+      [12, 5.2],
+    ],
+    [
+      [12, 18.8],
+      [12, 22.5],
+    ],
+    [
+      [1.5, 12],
+      [5.2, 12],
+    ],
+    [
+      [18.8, 12],
+      [22.5, 12],
+    ],
+  ],
+};
+const ARROW: ReadonlyArray<readonly [number, number]> = [
+  [3, 2],
+  [3, 18.4],
+  [7.3, 14.6],
+  [10.1, 21],
+  [13.2, 19.6],
+  [10.4, 13.4],
+  [16, 13.4],
+  [3, 2],
+];
+
+function traceLine(ctx: CanvasRenderingContext2D, points: ReadonlyArray<readonly [number, number]>): void {
+  ctx.beginPath();
+  points.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y)));
+}
+
+function drawCursorGlyph(ctx: CanvasRenderingContext2D, spec: CursorSpec): void {
+  if (spec.glyph === 'arrow') {
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = HALO;
+    ctx.lineWidth = 3.4;
+    traceLine(ctx, ARROW);
+    ctx.stroke();
+    ctx.fillStyle = spec.core;
+    ctx.fill();
+    ctx.strokeStyle = spec.ring;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    return;
+  }
+  // A dark halo keeps every line readable on snow, bloom and dark streets.
+  for (const [color, ringWidth, lineWidth] of [
+    [HALO, 3.2, 4],
+    [spec.ring, 1.5, spec.glyph === 'reticle' ? 1.4 : 2],
+  ] as const) {
+    ctx.strokeStyle = color;
+    if (spec.glyph === 'reticle') {
+      ctx.lineWidth = ringWidth;
+      ctx.beginPath();
+      ctx.arc(12, 12, 8.5, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.lineWidth = spec.glyph === 'reticle' && color === HALO ? 3 : lineWidth;
+    for (const line of GLYPH_LINES[spec.glyph]) {
+      traceLine(ctx, line);
+      ctx.stroke();
+    }
+  }
+  for (const [color, radius] of [
+    ['rgba(4, 10, 18, 0.9)', 2.7],
+    [spec.core, 1.7],
+  ] as const) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    ctx.arc(12, 12, radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function renderCursorPngDataUrl(spec: CursorSpec, scale: 1 | 2, variant: 0 | 1 = 0): string | null {
   if (typeof document === 'undefined' || typeof document.createElement !== 'function') return null;
   const canvas = document.createElement('canvas');
   const size = 24 * scale;
@@ -75,53 +220,7 @@ function renderReticlePngDataUrl(
 
   ctx.save();
   ctx.scale(scale, scale);
-
-  const cx = 12;
-  const cy = 12;
-  const r = 8.5;
-
-  // High-contrast dark tactical halo for readability on bright snow/bloom and dark streets
-  ctx.strokeStyle = 'rgba(4, 10, 18, 0.88)';
-  ctx.lineWidth = 3.2;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.stroke();
-
-  // Outer reticle ring with cardinal micro-ticks
-  ctx.strokeStyle = ringColor;
-  ctx.lineWidth = 1.5;
-  ctx.beginPath();
-  ctx.arc(cx, cy, r, 0, Math.PI * 2);
-  ctx.stroke();
-
-  const drawTicks = (stroke: string, width: number) => {
-    ctx.strokeStyle = stroke;
-    ctx.lineWidth = width;
-    ctx.beginPath();
-    ctx.moveTo(cx, 1.5);
-    ctx.lineTo(cx, 5.2);
-    ctx.moveTo(cx, 18.8);
-    ctx.lineTo(cx, 22.5);
-    ctx.moveTo(1.5, cy);
-    ctx.lineTo(5.2, cy);
-    ctx.moveTo(18.8, cy);
-    ctx.lineTo(22.5, cy);
-    ctx.stroke();
-  };
-  drawTicks('rgba(4, 10, 18, 0.88)', 3.0);
-  drawTicks(ringColor, 1.4);
-
-  // Center hotspot pip (exact 12,12)
-  ctx.fillStyle = 'rgba(4, 10, 18, 0.9)';
-  ctx.beginPath();
-  ctx.arc(cx, cy, 2.7, 0, Math.PI * 2);
-  ctx.fill();
-
-  ctx.fillStyle = coreColor;
-  ctx.beginPath();
-  ctx.arc(cx, cy, 1.7, 0, Math.PI * 2);
-  ctx.fill();
-
+  drawCursorGlyph(ctx, spec);
   ctx.restore();
   // Variant 1 writes a single imperceptible (alpha ~2/255) corner pixel so WebKit sees two
   // distinct CachedImage / WebCore::Cursor identities when toggling `html.hw-cursor-alt`,
@@ -158,12 +257,32 @@ export function buildHardwareCursorCssValue(
   url1x: string,
   url2x: string | null,
   fallback: string,
-  useImageSet: boolean
+  useImageSet: boolean,
+  [hotX, hotY]: readonly [number, number] = [12, 12]
 ): string {
   if (useImageSet && url2x) {
-    return `-webkit-image-set(url("${url1x}") 1x, url("${url2x}") 2x) 12 12, ${fallback}`;
+    return `-webkit-image-set(url("${url1x}") 1x, url("${url2x}") 2x) ${hotX} ${hotY}, ${fallback}`;
   }
-  return `url("${url1x}") 12 12, ${fallback}`;
+  return `url("${url1x}") ${hotX} ${hotY}, ${fallback}`;
+}
+
+const virtualCursorUrls: Record<string, string> = {};
+
+/**
+ * Fullscreen draws the pointer as an element, because the browser holds the real one. It gets the same
+ * picture as the hardware pointer. Keeps the plain ring when no picture can be made.
+ */
+export function paintVirtualCursor(el: HTMLElement, mode: string): void {
+  const known = (ATTACK_CURSOR_MODES as readonly string[]).includes(mode) ? 'attack' : mode;
+  const spec = CURSOR_PALETTE[known as HardwareCursorMode] ?? CURSOR_PALETTE.normal;
+  const url = (virtualCursorUrls[spec.glyph + spec.ring] ??= renderCursorPngDataUrl(spec, 2) ?? '');
+  const [hotX, hotY] = hotspotOf(spec);
+  el.style.borderColor = url ? 'transparent' : spec.ring;
+  el.style.boxShadow = url ? 'none' : `0 0 8px ${spec.ring}88`;
+  el.style.background = url ? `url("${url}") center / 24px 24px no-repeat border-box` : '';
+  el.style.margin = url ? `${-hotY}px 0 0 ${-hotX}px` : '-12px 0 0 -12px';
+  const pip = el.firstElementChild as HTMLElement | null;
+  if (pip) pip.hidden = Boolean(url);
 }
 
 function appendCursorRules(
@@ -247,12 +366,13 @@ export function installHardwareRtsCursors(): boolean {
   const urlsToPreload: string[] = [];
   let installed = false;
 
-  const buildVariantValue = (spec: { ring: string; core: string; fallback: string }, variant: 0 | 1): string | null => {
-    const url1x = renderReticlePngDataUrl(spec.ring, spec.core, 1, variant);
+  const buildVariantValue = (spec: CursorSpec, variant: 0 | 1): string | null => {
+    const url1x = renderCursorPngDataUrl(spec, 1, variant);
     if (!url1x) return null;
     urlsToPreload.push(url1x);
-    const url2x = allowImageSet ? renderReticlePngDataUrl(spec.ring, spec.core, 2, variant) : null;
-    const retinaCandidate = buildHardwareCursorCssValue(url1x, url2x, spec.fallback, allowImageSet);
+    const hotspot = hotspotOf(spec);
+    const url2x = allowImageSet ? renderCursorPngDataUrl(spec, 2, variant) : null;
+    const retinaCandidate = buildHardwareCursorCssValue(url1x, url2x, spec.fallback, allowImageSet, hotspot);
     const useRetina =
       allowImageSet &&
       Boolean(url2x) &&
@@ -260,7 +380,7 @@ export function installHardwareRtsCursors(): boolean {
       typeof CSS.supports === 'function' &&
       CSS.supports('cursor', retinaCandidate);
     if (useRetina && url2x) urlsToPreload.push(url2x);
-    return useRetina ? retinaCandidate : buildHardwareCursorCssValue(url1x, null, spec.fallback, false);
+    return useRetina ? retinaCandidate : buildHardwareCursorCssValue(url1x, null, spec.fallback, false, hotspot);
   };
 
   for (const mode of Object.keys(CURSOR_PALETTE) as HardwareCursorMode[]) {

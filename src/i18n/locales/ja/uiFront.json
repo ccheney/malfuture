@@ -594,6 +594,7 @@
   "uiFront.manual.hotkey.15": "ローカル音声コマンダー（プッシュ・トゥ・トーク）",
   "uiFront.manual.hotkey.16": "チャットを開く ／ メッセージ送信",
   "uiFront.manual.hotkey.17": "一時停止（BGM消音）／ 一時停止 ／ 警報移動 ／ 効果音消音 ／ BGM消音 ／ 設定 ／ デバッグ",
+  "uiFront.manual.hotkey.18": "何もない地面で：選択を解除",
   "uiFront.manual.hotkey.2": "選択への追加・除外",
   "uiFront.manual.hotkey.3": "スマート命令：移動 ／ 攻撃 ／ 制圧 ／ 採取 ／ 集合地点",
   "uiFront.manual.hotkey.4": "経由点キュー（移動 ／ 攻撃移動 ／ 哨戒 ／ 採取）",
