@@ -10,6 +10,7 @@ import {
 } from '../config.js';
 import type { NetSnapshot } from '../types.js';
 import type { SimBuildingState, SimUnitState, Simulation } from '../simulation.js';
+import { guestVisibleSince } from './netVisibility.js';
 import { restoreWaypoints } from './commands.js';
 import { applySupportState, type SupportState } from './supportState.js';
 import { applyChitinForm } from './factionMechanics.js';
@@ -150,7 +151,8 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
       if (u) {
         // A row reappearing after an airlift is not a newly trained unit. The host already
         // included any actual production in its stats before reconciliation.
-        if (snap.teams?.[team]?.stats) sim.stats[team].unitsBuilt--;
+        if (sim.stats[team]) sim.stats[team].unitsBuilt--;
+        if (snap.netSeq) guestVisibleSince.set(u, snap.netSeq);
         u.id = id;
         u.x = x;
         u.y = y;

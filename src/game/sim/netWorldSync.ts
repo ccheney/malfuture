@@ -6,6 +6,7 @@
 import { MAP_SIZE, clamp } from '../../engine/math.js';
 import type { NetWorldState } from '../types.js';
 import type { SimNetEvent, SimProp, Simulation } from '../simulation.js';
+import { rememberEventAudience } from './netVisibility.js';
 import { publishPropChange } from './propChanges.js';
 import { MAX_RUBBLE_PILES, MAX_WRECKAGE } from './propsAndCraters.js';
 
@@ -76,6 +77,7 @@ export function isInNetWorldState(ev: { k?: unknown }): boolean {
 /** Host: add an event. Passing effects are forgotten first. */
 export function recordNetEvent(sim: Simulation, ev: SimNetEvent): void {
   ev.seq = ++sim._netEventSeq;
+  rememberEventAudience(sim, ev);
   sim._netEvents.push(ev);
   if (sim._netEvents.length <= RECENT_EVENTS) return;
   const old = sim._netEvents.shift()!;

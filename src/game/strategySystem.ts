@@ -2128,7 +2128,7 @@ export class StrategySystem {
           if (idx >= 0) {
             sim.wreckage.splice(idx, 1);
             if (sim.wreckageVersion !== undefined) sim.wreckageVersion++;
-            sim._recordNetEvent?.({ k: 'removeWreck', id: targetObj.id });
+            sim._recordNetEvent?.({ k: 'removeWreck', id: targetObj.id, x: targetObj.x, z: targetObj.z });
           }
         }
 

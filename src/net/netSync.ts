@@ -10,6 +10,8 @@
  *   - Disconnect resilience (Guest mid-match disconnect -> Normal AI takeover; Host disconnect -> clean notice)
  */
 
+import { projectSnapshot, snapshotAudience } from '../game/sim/netVisibility.js';
+import type { Simulation } from '../game/simulation.js';
 import { SNAPSHOT_WINDOW } from './snapshotFrames.js';
 import { CommandBudget, GuestSeat, issueSeatToken, type SeatStorage } from './seat.js';
 import { LEGENDS, type LegendRoster, type LegendSeats } from '../game/legendRoster.js';
@@ -628,6 +630,8 @@ export interface NetIntroStartPayload {
 }
 
 export interface NetRoomLike {
+  /** Trusted room adapter permission for a read-only seat. P2P has no such guest role. */
+  isObserver?: (peerId: string) => boolean;
   unorderedSnapshots?: boolean;
   seatProof?(slot: number): string | undefined;
   localPeerId?: string;
@@ -1053,6 +1057,7 @@ interface ReplayTxJob {
  * A move to a replacement connection breaks that promise, so it starts again there.
  */
 interface SnapshotLink {
+  audience?: number;
   /** Highest netSeq acknowledged; 0 until the first ack, and again once the guest refuses a delta or moves. */
   ackedSeq: number;
   /** Newest event the guest has acknowledged. */
@@ -1084,6 +1089,7 @@ const NEW_SNAPSHOT_LINK: Readonly<SnapshotLink> = {
 
 /** Guests that take the same bytes: same baseline (0 for a keyframe) and same last event. */
 interface SnapshotGroup {
+  audience: number;
   peers: string[];
   baseSeq: number;
   eventsAfter: number;
@@ -1147,6 +1153,7 @@ export class NetSession {
   _cmdSeq: number;
   /** Host: full snapshots still needed as delta baselines, by netSeq: the newest and the last one sent to each guest. */
   _hostSnapshotHistory: Map<number, NetSnapshot>;
+  private readonly viewHistory = new Map<number, Map<number, NetSnapshot>>();
   /** Host: what each guest's link has carried. Dropped when the guest leaves or rejoins. */
   _snapshotLinks: Map<string, SnapshotLink>;
   /** Host: which events the broadcasts of the last seconds covered, oldest first. */
@@ -1355,6 +1362,7 @@ export class NetSession {
 
   _resetSnapshotSyncState(): void {
     this._hostSnapshotHistory.clear();
+    this.viewHistory.clear();
     this._snapshotLinks.clear();
     this._broadcastEventMarks.length = 0;
     this._guestFullSnapshots.clear();
@@ -3046,7 +3054,22 @@ export class NetSession {
     for (let i = 0; i < eligiblePeers.length; i++) {
       const pid = eligiblePeers[i].peerId;
       if (!pid) continue;
-      const link = this._snapshotLinks.get(pid);
+      const slot = this._peerToSlot.get(pid);
+      const audience =
+        slot == null ? (this.room.isObserver?.(pid) ? -1 : 0) : snapshotAudience(sim as unknown as Simulation, slot);
+      if (!audience) continue;
+      let link = this._snapshotLinks.get(pid);
+      if (link && link.audience !== audience) {
+        // Never diff, compress or reconstruct against a more privileged view.
+        link = {
+          ...NEW_SNAPSHOT_LINK,
+          audience,
+          lostSeq: link.sentSeq,
+          ackedEventSeq: link.ackedEventSeq,
+          sentEventSeq: link.ackedEventSeq,
+        };
+        this._snapshotLinks.set(pid, link);
+      }
       const unordered = this.room.unorderedSnapshots === true;
       const eventsAfter = (unordered ? link?.ackedEventSeq : link?.sentEventSeq) ?? 0;
       const candidate = (unordered ? link?.ackedSeq : link?.sentSeq) ?? 0;
@@ -3055,7 +3078,7 @@ export class NetSession {
         link &&
         !isFinal &&
         link.ackedSeq > 0 &&
-        this._hostSnapshotHistory.get(candidate)?.mapgenVersion === expectedMapgen
+        this.viewHistory.get(candidate)?.get(audience)?.mapgenVersion === expectedMapgen
       ) {
         baseSeq = candidate;
       } else if (link && !force) {
@@ -3070,10 +3093,10 @@ export class NetSession {
         }
       }
       if (eventsAfter < minEventSeq) minEventSeq = eventsAfter;
-      const key = `${baseSeq}:${eventsAfter}`;
+      const key = `${audience}:${baseSeq}:${eventsAfter}`;
       const group = groups.get(key);
       if (group) group.peers.push(pid);
-      else groups.set(key, { peers: [pid], baseSeq, eventsAfter });
+      else groups.set(key, { peers: [pid], baseSeq, eventsAfter, audience });
     }
     if (groups.size === 0 && !force) {
       this._lastSnapshotSentAt = now;
@@ -3110,14 +3133,18 @@ export class NetSession {
       groups.size === 1 &&
       this._rejectedMidMatchPeers.size === 0 &&
       [...groups.values()][0].peers.length === connectedPeers.length;
+    const views = new Map<number, NetSnapshot>();
+    this.viewHistory.set(netSeq, views);
     for (const group of groups.values()) {
-      const baseline = this._hostSnapshotHistory.get(group.baseSeq);
+      const baseline = this.viewHistory.get(group.baseSeq)?.get(group.audience);
+      const view = views.get(group.audience) ?? projectSnapshot(sim as unknown as Simulation, fullSnap, group.audience);
+      views.set(group.audience, view);
       const packet: NetSnapshot = {
-        ...(baseline ? diffNetSnapshot(fullSnap, baseline) : fullSnap),
+        ...(baseline ? diffNetSnapshot(view, baseline) : view),
         netSeq,
         serverTime: now,
         eventsAfter: group.eventsAfter,
-        events: this._eventsForGroup(fullSnap, group.eventsAfter, now),
+        events: this._eventsForGroup(view, group.eventsAfter, now),
       };
       if (fullSnap.world && group.eventsAfter >= fullSnap.world.after) delete packet.world;
       // Recorded before the send: an in-process guest answers from inside it.
@@ -3127,6 +3154,7 @@ export class NetSession {
         unsent.set(pid, link);
         this._snapshotLinks.set(pid, {
           ...link,
+          audience: group.audience,
           sentSeq: netSeq,
           sentEventSeq: this._lastEventSeq,
           ...(baseline
@@ -3168,6 +3196,7 @@ export class NetSession {
         this._hostSnapshotHistory.delete(seq);
     }
 
+    for (const seq of this.viewHistory.keys()) if (!this._hostSnapshotHistory.has(seq)) this.viewHistory.delete(seq);
     if (isFinal) {
       this._finalSnapshotSent = true;
       const end: NetMatchEndPayload = {

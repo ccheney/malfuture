@@ -78,6 +78,7 @@ function makeRig(sim: Simulation, ids: string[], bytesPerTick = Infinity, latenc
   };
   const hostRoom: NetRoomLike = {
     localPeerId: 'host',
+    isObserver: () => true,
     getPeers: () => [...guests.keys()].map((peerId) => ({ peerId, callsign: peerId })),
     getRttMs: () => 20,
     send: (id, msg) => send(id, structuredClone(msg)),

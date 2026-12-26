@@ -137,7 +137,7 @@ function roomOf(net: NetSession): TestRoom {
 }
 
 function asRoomOption(room: TestRoom): NetSessionOptions['room'] {
-  return room as unknown as NetSessionOptions['room'];
+  return Object.assign(room, { isObserver: () => true }) as unknown as NetSessionOptions['room'];
 }
 
 function makeTwoHumanRustbasinPair(
@@ -2633,6 +2633,7 @@ test('Issue #173: shared binary snapshot per broadcast, chunking over 16KB, base
   attachFakeP2PPeer(p2pHost, 'g1', mkDc(sentByPeer.g1));
   attachFakeP2PPeer(p2pHost, 'g2', mkDc(sentByPeer.g2));
 
+  Object.assign(p2pHost, { isObserver: () => true });
   const hostNet = new NetSession({ room: p2pHost as unknown as NetSessionOptions['room'], callsign: 'Host' });
   hostNet.role = 'host';
   hostNet.inMatch = true;

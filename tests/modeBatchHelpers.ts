@@ -761,6 +761,7 @@ export function makeModeP2PMesh(
     hostNet,
     guestNet,
     connectGuest(notifyHost = false) {
+      if (!hostNet.lobbyState) hostNet._peerToSlot.set('peer-guest', 1);
       guestNet.room.onPeerJoined?.({ peerId: 'peer-host', callsign: hostCallsign });
       if (notifyHost) {
         hostNet.room.onPeerJoined?.({ peerId: 'peer-guest', callsign: guestCallsign });
