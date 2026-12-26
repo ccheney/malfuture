@@ -161,7 +161,12 @@ test('a reloaded commander cancels its own interception when the carrier escapes
   const vault = restored.buildingById.get(enemy.id)!;
   assert.ok(relicsOf(restored).trySocket(escaped, vault));
   restored._updateFog();
-  restored.step(SIM_DT);
+  // Loading preserves the tactical clock. Release on the next scheduled decision.
+  assert.equal(commander.thinkTimer, ai.thinkTimer);
+  for (let t = 0; t <= Math.ceil(commander.thinkInterval / SIM_DT); t++) {
+    restored.step(SIM_DT);
+    if (commander.thinkTimer === 0) break;
+  }
   assert.notEqual(interceptor.attackTargetId, runner.id);
   assert.equal(commander.squads.relicAssignments.has(unit.id), false);
   const guest = new Simulation({ mapId: 'rustbasin', seed: 7170, isNetClient: true });
