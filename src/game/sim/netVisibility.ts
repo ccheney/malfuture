@@ -150,7 +150,10 @@ function projectUnit(row: Row, friendly: boolean, known: (id: unknown) => boolea
   }
   if (copy[33]) {
     const status = { ...(copy[33] as Fields) };
-    if (!friendly) delete status.support;
+    if (!friendly) {
+      delete status.support;
+      delete status.worker;
+    }
     if (!known(status.hb)) delete status.hb;
     if (!known(status.do)) delete status.do;
     copy[33] = status;

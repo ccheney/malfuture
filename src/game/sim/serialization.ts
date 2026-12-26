@@ -1,3 +1,4 @@
+import { packHarvest, applyHarvest, type HarvestState } from './harvestState.js';
 import { applyPropStates, packPropStates } from './propState.js';
 import { applyFields, copyFields, unitFields, buildingFields, teamCooldowns, type EffectState } from './fieldSchema.js';
 /**
@@ -261,6 +262,9 @@ interface SavedUnitState extends SavedFactionUnitFields, EffectState<typeof unit
     >
   >;
   airlift?: AirliftState;
+  worker?: HarvestState;
+  bountyMarkTeam?: number | null;
+  morphing?: boolean;
   popCost?: number;
   id: number;
   type: string;
@@ -1155,6 +1159,9 @@ export const serializationMethods = {
       const airlift = packAirlift(u);
       units.push({
         ...(airlift ? { airlift } : {}),
+        worker: packHarvest(u.harvester),
+        bountyMarkTeam: u.bountyMarkTeam,
+        morphing: u.morphing,
         support: copySupportState(u),
         temporal: {
           _prevHp: u._prevHp,
@@ -1245,9 +1252,7 @@ export const serializationMethods = {
         ...(u.takingRad ? { takingRad: true } : {}),
         ...(u.scrapTier !== undefined ? { scrapTier: u.scrapTier } : {}),
         ...(u.anchored !== undefined ? { anchored: Boolean(u.anchored) } : {}),
-        ...((u as { anchorTarget?: boolean }).anchorTarget !== undefined
-          ? { anchorTarget: Boolean((u as { anchorTarget?: boolean }).anchorTarget) }
-          : {}),
+        ...(u.anchorTarget !== undefined ? { anchorTarget: Boolean(u.anchorTarget) } : {}),
         ...(u.anchorProgress !== undefined ? { anchorProgress: u.anchorProgress } : {}),
         ...(u.stealthed !== undefined ? { stealthed: Boolean(u.stealthed) } : {}),
         ...(u.cloakTimer !== undefined ? { cloakTimer: u.cloakTimer } : {}),
@@ -1863,6 +1868,9 @@ export const serializationMethods = {
           u.patrolIndex = su.patrolIndex;
         }
         applyFields(unitFields, u, su);
+        applyHarvest(u.harvester, su.worker);
+        if (typeof su.bountyMarkTeam === 'number') u.bountyMarkTeam = su.bountyMarkTeam;
+        if (su.morphing) u.morphing = true;
         if (typeof su.shieldHp === 'number' && Number.isFinite(su.shieldHp)) u.shieldHp = su.shieldHp;
         if (typeof su.maxShieldHp === 'number' && Number.isFinite(su.maxShieldHp)) u.maxShieldHp = su.maxShieldHp;
         if (typeof su.shieldRegenDelay === 'number' && Number.isFinite(su.shieldRegenDelay)) {
@@ -1872,9 +1880,9 @@ export const serializationMethods = {
         if (typeof su.scrapTier === 'number' && Number.isFinite(su.scrapTier)) u.scrapTier = su.scrapTier;
         if (su.anchored !== undefined) u.anchored = Boolean(su.anchored);
         if (su.anchorTarget !== undefined) {
-          (u as { anchorTarget?: boolean }).anchorTarget = Boolean(su.anchorTarget);
+          u.anchorTarget = Boolean(su.anchorTarget);
         } else if (su.anchored) {
-          (u as { anchorTarget?: boolean }).anchorTarget = true;
+          u.anchorTarget = true;
         }
         if (typeof su.anchorProgress === 'number' && Number.isFinite(su.anchorProgress)) {
           u.anchorProgress = su.anchorProgress;
@@ -1887,12 +1895,11 @@ export const serializationMethods = {
         }
         if (su.morphTargetType !== undefined) {
           u.morphTargetType = typeof su.morphTargetType === 'string' ? su.morphTargetType : null;
-          (u as { morphTarget?: string | null }).morphTarget = u.morphTargetType;
         }
         if (typeof su.morphProgress === 'number' && Number.isFinite(su.morphProgress)) {
           u.morphProgress = su.morphProgress;
           if (su.morphProgress > 0 && u.morphTargetType) {
-            (u as { morphing?: boolean }).morphing = true;
+            u.morphing = true;
           }
         }
         if (su.packedBuildingType !== undefined) {

@@ -666,6 +666,10 @@ export const LAUNCHPAD_CONFIG = {
 
 export const UNITS: Record<string, UnitDef> = readRoster<UnitDef>(unitData, FACTIONS);
 
+// Unit weapons are shared across spawns. A temporary range modifier
+// replaces the affected unit's weapon instead of writing into this table.
+for (const def of Object.values(UNITS)) if (def.weapon) Object.freeze(def.weapon);
+
 export const UNIT_ORDER = [
   'droid',
   'rocket',

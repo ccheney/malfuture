@@ -9,6 +9,7 @@ import {
   retireCommandVehicle,
   validCommandCore,
 } from './commandCore.js';
+import { createDropship, createHarvester, liveUnit, unitPrototype } from './unitComponents.js';
 import { LOGISTICS } from './logisticsConfig.js';
 import { movementHeight } from './movementHeight.js';
 import { popupText } from '../simTextKeys.js';
@@ -53,6 +54,25 @@ function initializeUnitStatus(unit: SimUnitState): void {
   // layouts for units in the same hot loops. Keep undefined until first use:
   // zero/false would change the first-tick and snapshot fallback behavior.
   unit._simIdx = undefined;
+  unit.logisticsCooldown = undefined;
+  unit.logisticsRebuild = undefined;
+  unit.logisticsDry = undefined;
+  unit.supportOrder = undefined;
+  unit.recentHullDamage = undefined;
+  unit.yardTier = undefined;
+  unit._nextBlockedAlertAt = undefined;
+  unit._deadHandled = undefined;
+  unit._acidSurgePreMaxHp = undefined;
+  unit._preStormRange = undefined;
+  unit._preStormSpeed = undefined;
+  unit._preStormHoverHeight = undefined;
+  unit._ionSpeedApplied = undefined;
+  unit._ionRangeApplied = undefined;
+  unit.ionGrounded = undefined;
+  unit.hoverJitter = undefined;
+  unit.takingAcidSurge = undefined;
+  unit.blindFlashTimer = undefined;
+
   unit._pendingGarrisonId = undefined;
   unit._bioHealTimer = undefined;
   unit._activeMicroDrones = undefined;
@@ -101,33 +121,8 @@ function initializeUnitStatus(unit: SimUnitState): void {
   unit.anchored = undefined;
   unit.anchorProgress = undefined;
   unit.exposedTimer = undefined;
-  unit.harpoonCooldown = undefined;
-  unit.harpoonedTimer = undefined;
-  unit.harpoonedById = undefined;
-  unit.preyHuntTimer = undefined;
-  unit.preySpeedMult = undefined;
-  unit.orbitalMirrorTimer = undefined;
-  unit.orbitalMirrorDmgMult = undefined;
-  unit.orbitalMirrorRangeMult = undefined;
-  unit.thermalMarkMult = undefined;
-  unit.bountyMarkTeam = undefined;
-  unit.bountyTimer = undefined;
-  unit.thermalMarkTimer = undefined;
-  unit.preyMarkTimer = undefined;
-  unit.burnTimer = undefined;
-  unit.burnDps = undefined;
-  unit.morphTargetType = undefined;
-  unit.morphProgress = undefined;
   unit.packedBuildingType = undefined;
-  unit.mirageDecoyCooldown = undefined;
-  unit.isDecoy = undefined;
-  unit.decoyTimer = undefined;
-  unit.decoyOwnerId = undefined;
-  unit.isBroodling = undefined;
-  unit.broodlingTimer = undefined;
   unit.scrapTier = undefined;
-  unit.corrosionStacks = undefined;
-  unit.corrosionTimer = undefined;
   unit._baseMaxHp = undefined;
   unit.scrapRofMult = undefined;
   unit.scrapDmgMult = undefined;
@@ -1075,7 +1070,19 @@ export const productionMethods = {
     const selfRepairDronesMax = getUnitSelfRepairDroneCount(def);
     const hp = initialDouble(maxHp);
 
-    const unit: SimUnitState = {
+    const unit = liveUnit({
+      __proto__: unitPrototype,
+      harvester:
+        type === 'harvester' || isSalvager
+          ? createHarvester(
+              def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : 0,
+              def.harvestRate ? def.harvestRate * (harvBoost ? 1.35 : 1) : 0,
+              def.unloadTime ?? (isSalvager ? 2.6 : 3)
+            )
+          : null,
+      airlift: type === 'dropship' ? createDropship() : null,
+      factionFx: null,
+      logisticsSlots: type === 'logistics' ? Array<number>(LOGISTICS.droneCount).fill(LOGISTICS.droneHp) : undefined,
       id: returning?.id ?? this.nextEntityId++,
       kind: 'unit',
       type,
@@ -1114,7 +1121,7 @@ export const productionMethods = {
       radius: def.radius,
       sight: def.sight + sightBonus,
       radResist,
-      weapon: def.weapon && type !== 'leviathan' && type !== 'logistics' ? { ...def.weapon } : null,
+      weapon: def.weapon && type !== 'leviathan' && type !== 'logistics' ? def.weapon : null,
       cooldown: DOUBLE_ZERO,
       recoil: DOUBLE_ZERO,
       walkPhase: returning?.walkPhase ?? this.rng.range(0, Math.PI * 2),
@@ -1145,40 +1152,15 @@ export const productionMethods = {
 
       // Harvester & Salvager fields
       isSalvager,
-      cargoCapacity: def.cargoCapacity ? def.cargoCapacity + (harvBoost ? 15 : 0) : 0,
-      harvestRate: def.harvestRate ? def.harvestRate * (harvBoost ? 1.35 : 1.0) : 0,
-      unloadTime: def.unloadTime || (isSalvager ? 2.6 : 3.0),
       selfRepair: def.selfRepair || 0,
       selfRepairCooldown: DOUBLE_ZERO,
       selfRepairActive: false,
       selfRepairDrones: selfRepairDronesMax,
       selfRepairDronesMax,
       _prevHp: hp,
-      cargo: 0,
-      cargoValue: 0,
-      cargoViridian: 0,
-      cargoVoltaic: 0,
-      cargoStarfire: undefined,
-      cargoVariant: 0,
-      harvestAccum: 0,
-      scoopPhase: 0,
       sparkTimer: 0,
-      unloadTimer: 0,
-      targetCrystal: null,
-      harvestAnchor: null,
-      targetRefineryId: null,
-      badCrystalCooldown: new Map(),
-      targetScrapId: null,
-      targetSmelterId: null,
-      badScrapCooldown: new Map(),
-    };
+    });
     initializeUnitStatus(unit);
-    if (type === 'logistics') unit.logisticsSlots = Array<number>(LOGISTICS.droneCount).fill(LOGISTICS.droneHp);
-
-    if (type === 'dropship') {
-      unit.passengerCount = 0;
-      unit.liftCooldown = 0;
-    }
 
     // Aurelia Directorate personal Aegis shield initialization
     initPersonalAegisShield(this as unknown as FactionMechanicsSimLike, unit);

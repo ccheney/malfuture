@@ -1,3 +1,4 @@
+import type { HarvesterComponent, AirliftComponent, UnitFactionStatus } from './unitComponents.js';
 import type { SeededRNG } from '../../engine/math.js';
 import type { CrystalSeepNode, PublishedCrystalTiles } from '../crystalSim.js';
 import type { Pathfinder } from '../pathfinding.js';
@@ -142,6 +143,10 @@ type SimBuildingFactionStatus = Pick<
 >;
 
 export interface SimUnitState extends UnitState, SimUnitFactionStatus {
+  harvester: HarvesterComponent | null;
+  airlift: AirliftComponent | null;
+  factionFx: UnitFactionStatus | null;
+  _acidSurgePreMaxHp?: number;
   prevX: number;
   prevZ: number;
   vx: number;
@@ -193,10 +198,8 @@ export interface SimUnitState extends UnitState, SimUnitFactionStatus {
   targetCrystal: { tx: number; tz: number } | null;
   harvestAnchor: { tx: number; tz: number } | null;
   targetRefineryId: number | null;
-  badCrystalCooldown: Map<number, number>;
   targetScrapId: number | null;
   targetSmelterId: number | null;
-  badScrapCooldown: Map<number, number>;
   yardTier?: number;
   _deadHandled?: boolean;
   _pendingGarrisonId?: number | string;

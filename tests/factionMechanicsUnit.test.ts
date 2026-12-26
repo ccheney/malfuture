@@ -625,7 +625,7 @@ describe('3. Chitin Covenant mechanics', () => {
     stepChitinCombatPassives(sim, 2.3);
     assert.equal(tank.type, 'siege');
     assert.equal(tank.morphProgress, 0);
-    assert.equal(tank.morphTarget, null);
+    assert.equal(tank.morphTargetType, null);
   });
 
   test('spawnChitinDeathSporelings and digestChitinBiomass', () => {

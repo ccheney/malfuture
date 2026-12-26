@@ -86,9 +86,9 @@ test('the authoritative world stays complete while player packets omit hidden mo
   ack();
   const reveal = () => fog.revealCircle(enemy.x / 2, enemy.z / 2, 3);
   reveal();
-  enemy.stealthed = true;
+  enemy.concealed = true;
   assert.equal(found(send()), undefined);
-  enemy.stealthed = false;
+  enemy.concealed = false;
   enemy.stealthed = true;
   assert.equal(found(send()), undefined);
   enemy.stealthed = false;
