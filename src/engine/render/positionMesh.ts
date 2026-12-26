@@ -1,12 +1,14 @@
 /** The outline program reads each position eight times. Face normals,
  * UVs and colors split most procedural model vertices at material seams. */
 import { VERTEX_STRIDE_FLOATS } from '../gl.js';
+import { meshData } from '../meshStore.js';
 import type { ModelPartLike } from './programsAndBuffers.js';
 
 export const POSITION_STRIDE_BYTES = 3 * Float32Array.BYTES_PER_ELEMENT;
 
-export function packPartPositions(part: Pick<ModelPartLike, 'vertices' | 'indices' | 'indexCount'>) {
-  const { vertices, indices, indexCount } = part;
+export function packPartPositions(part: Pick<ModelPartLike, 'vertices' | 'indices' | 'indexCount' | 'stored'>) {
+  const { indexCount } = part;
+  const { vertices, indices } = meshData(part);
   if (!(vertices instanceof Float32Array) || !(indices instanceof Uint32Array) || indices.length !== indexCount)
     return null;
   const count = vertices.length / VERTEX_STRIDE_FLOATS;

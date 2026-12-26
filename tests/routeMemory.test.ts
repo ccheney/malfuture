@@ -160,15 +160,18 @@ function battle(mapId: string, players: number, options: object = {}) {
   });
 }
 
+/** An army shares its routes and seldom looks for new ones. A small group asks again every half second. */
 function sendArmy(sim: Simulation, team: number) {
   const home = must(sim.buildings.find((b) => b.team === team) ?? sim.units.find((u) => u.team === team));
-  const target = must(sim.buildings.find((b) => b.team !== team) ?? sim.units.find((u) => u.team !== team));
+  const targets = [...sim.buildings, ...sim.units].filter((e) => e.team !== team);
   const types = ['tank', 'droid', 'rocket', 'railgun', 'scout'];
-  const ids = Array.from(
-    { length: 24 },
-    (_, i) => must(sim.spawnUnit(team, types[i % types.length], home.x + (i % 6) * 2 - 5, home.z + 10 + (i >> 2))).id
-  );
-  sim.issueAttack(ids, target.id);
+  const spawn = (length: number) =>
+    Array.from(
+      { length },
+      (_, i) => must(sim.spawnUnit(team, types[i % types.length], home.x + (i % 6) * 2 - 5, home.z + 10 + (i >> 2))).id
+    );
+  sim.issueAttack(spawn(24), targets[0].id);
+  sim.issueAttack(spawn(12), targets[1].id);
 }
 
 test(

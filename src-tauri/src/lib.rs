@@ -14,6 +14,7 @@ use tauri_plugin_updater::{Update, UpdaterExt};
 use tokio::sync::Mutex;
 use url::Url;
 
+mod graphics;
 mod pqc;
 #[cfg(target_os = "macos")]
 mod small_update;
@@ -560,12 +561,16 @@ pub fn run() {
         pqc: pqc::PqcState::new(),
     };
 
+    let mut context = tauri::generate_context!();
+    graphics::prefer_fast_chip(context.config_mut());
+
     tauri::Builder::default()
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_process::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(state)
         .setup(|app| {
+            graphics::open_windows(app)?;
             if let Some(win) = app.get_webview_window("main") {
                 let locale = detect_system_locale();
                 let _ = win.set_title(localized_window_title(locale));
@@ -611,7 +616,7 @@ pub fn run() {
             pqc_kem_encapsulate,
             pqc_kem_decapsulate,
         ])
-        .run(tauri::generate_context!())
+        .run(context)
         .expect("error while running MALFUTURE desktop application");
 }
 

@@ -5,6 +5,7 @@
  */
 import { createGL, uploadMesh, type CpuMeshInput } from './engine/gl.js';
 import { ComicRenderer, startRendererPrograms, type RenderCameraLike } from './engine/renderer.js';
+import { packModelsWhenIdle } from './engine/render/modelMeshes.js';
 import { setImpactFrameReducedMotion } from './engine/render/postProcess.js';
 import { setRenderFxSeeking } from './engine/render/particlePool.js';
 import {
@@ -16,6 +17,7 @@ import {
 } from './engine/render/programsAndBuffers.js';
 import { extractSignageStateFromSim, sanitizeCallsignForSignage } from './engine/htmlSignageAtlas.js';
 import { keepTrying } from './engine/pageLoader.js';
+import { graphicsChipKind, readRendererName } from './engine/graphicsChip.js';
 import { PerfGovernor } from './engine/perfGovernor.js';
 import { FrameHold, wakeOnEvents } from './engine/frameHold.js';
 import { WakeLockManager } from './engine/wakeLock.js';
@@ -212,6 +214,7 @@ import type { NetKickCode, NetSystemChatEvent } from './game/simTextKeys.js';
 import { BootSplashController } from './ui/bootSplash.js';
 import { getTransmissionMetaForCue, HoloCommsController } from './ui/holoComms.js';
 import { FtueCoachController, resetFtueState, type FtueObjectiveTarget, type FtueSimLike } from './ui/ftueCoach.js';
+import { GraphicsNotice } from './ui/graphicsNotice.js';
 import { UpdateNoticeController } from './ui/updateNotice.js';
 import { recordMatchResult } from './ui/matchHistory.js';
 import { createMatchIntroOverlay, installMatchIntroInputGuard } from './ui/matchIntro.js';
@@ -1129,6 +1132,15 @@ async function main(): Promise<void> {
   const saveSettings = () => saveStoredSettings(settings, savedCameraHeight);
 
   const perfGovernor = new PerfGovernor({ enabled: settings.perfGovernorEnabled });
+  const graphicsNotice = new GraphicsNotice({
+    chipKind: () => graphicsChipKind(readRendererName(gl)),
+    show: (text) => {
+      const title = t('html.settings.secGraphics', undefined, 'GRAPHICS');
+      hudRef?.hudV2?.pushToast?.(title, text, 'amber', 15000);
+    },
+    windows: /Windows/.test(navigator.userAgent),
+    desktopApp: isTauriRuntime(),
+  });
   const wakeLock = new WakeLockManager({ enabled: settings.wakeLockEnabled });
   const localAi = new LocalAiManager({ enabled: settings.localAiEnabled });
   let webMcp: WebMcpBridge | null = null;
@@ -1871,8 +1883,11 @@ async function main(): Promise<void> {
     {
       hdrEnabled: settings.hdrEnabled,
       liveSignageEnabled: settings.liveSignageEnabled,
-      campaignScenery: () =>
-        builders!.createCampaignScenery(gl, uploadMeshWithBounds) as unknown as NonNullable<ModelLibraryLike['props']>,
+      campaignScenery: () => {
+        const scenery = builders!.createCampaignScenery(gl, uploadMeshWithBounds);
+        packModelsWhenIdle(scenery);
+        return scenery as unknown as NonNullable<ModelLibraryLike['props']>;
+      },
     },
     programs
   );
@@ -2170,7 +2185,7 @@ async function main(): Promise<void> {
         seed: Math.floor((activeSim.time ?? nowTimeSec) / 18),
       })
       .then((res) => {
-        if (res?.headline) {
+        if (sim === activeSim && res?.headline) {
           sectorNewsHeadline = res.headline;
         }
       })
@@ -2440,10 +2455,11 @@ async function main(): Promise<void> {
     { bypassCooldown = false }: { bypassCooldown?: boolean } = {}
   ) => {
     if (!settings.localAiEnabled) return;
+    const activeSim = sim;
     const fac = faction || sim?.teams?.[getLocalTeam()]?.faction || 'ironbloom';
     void localAi.generateFactionBanter({ faction: fac, event, context, bypassCooldown }).then((res) => {
       if (!res?.text) return;
-      if (!sim || sim.gameOver || dialogsRef?.isAnyModalOpen?.()) return;
+      if (!sim || sim !== activeSim || sim.gameOver || dialogsRef?.isAnyModalOpen?.()) return;
       const resolvedFaction = (res.faction || fac) as FactionId;
       const callsign = FACTION_AI_PERSONAS[resolvedFaction]?.callsign || 'COMMAND';
       holoComms.showTransmission({
@@ -5470,6 +5486,7 @@ async function main(): Promise<void> {
     },
   });
   dialogsRef = dialogs;
+  dialogs.rendererName = () => readRendererName(gl);
 
   // Wire NetSession lifecycle & sync events
   matchmaker.onStateChange = () => {
@@ -9173,6 +9190,7 @@ async function main(): Promise<void> {
     const covered = Boolean(dialogs?.lobbyStage?.covering);
     // The lobby is where relief recovers between matches, so it stays on the record.
     perfGovernor.setHeld(frameHold.frozen && !covered);
+    if (sim && !covered && !frameHold.frozen && !activeIntro) graphicsNotice.observe(rawFrameMs, relief.level);
     if (frameHold.frozen !== wasFrozen) document.body.classList.toggle('is-picture-held', frameHold.frozen);
     if (frameHold.debriefSettled !== wasDebriefSettled) {
       document.body.classList.toggle('is-debrief-settled', frameHold.debriefSettled);
@@ -9497,8 +9515,10 @@ async function main(): Promise<void> {
       // Raise the lobby stage under the splash before it can fade: the splash then crossfades onto
       // the lobby key art, never onto the battlefield behind it.
       dialogs.lobbyStage.raise();
+      void dialogs.loadPresetCardsAfterScene();
       renderer?.bakeFactionIconsWhenIdle(currentMatchOpts.playerFaction || 'ironbloom', showFactionIcons);
     }
+    packModelsWhenIdle(models);
   })();
   if (deepLinkReplayHandled) await underSplash;
   else await bootSplash.complete({ instant: Boolean(joinParam) || externalMatchStarted, until: underSplash });

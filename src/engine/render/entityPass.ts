@@ -1976,8 +1976,8 @@ export const entityPassMethods = {
     gl.cullFace(gl.BACK);
 
     // Clear each MRT attachment cleanly
-    gl.clearBufferfv(gl.COLOR, 0, CLEAR_COLOR_0);
-    gl.clearBufferfv(gl.COLOR, 1, CLEAR_COLOR_1);
+    gl.clearBufferfv(gl.COLOR, 0, CLEAR_COLOR_1);
+    gl.clearBufferfv(gl.COLOR, 1, CLEAR_COLOR_0);
     gl.clearBufferfv(gl.COLOR, 2, CLEAR_COLOR_2);
     gl.clearBufferfv(gl.DEPTH, 0, CLEAR_DEPTH_1);
 

@@ -5,7 +5,8 @@
  * Zero external dependencies.
  */
 
-import { bindMeshEdges, deleteMeshEdges, queueMeshEdges } from './meshEdges.js';
+import { bindMeshEdges, deleteMeshEdges, reserveMeshEdges } from './meshEdges.js';
+import { fillLater, readsMesh, StoredMesh } from './meshStore.js';
 
 export const VERTEX_STRIDE_FLOATS = 14;
 export const VERTEX_STRIDE_BYTES = VERTEX_STRIDE_FLOATS * 4;
@@ -92,6 +93,8 @@ export interface GpuMesh {
   indexType: number;
   vertices?: Float32Array;
   indices?: Uint32Array;
+  /** Holds the geometry of a library mesh, in place of `vertices` and `indices`. */
+  stored?: StoredMesh;
 }
 
 export interface DestroyableGpuMesh {
@@ -461,6 +464,11 @@ export class ShaderRegistry {
    */
   get(vsSrc: string, fsSrc: string): WebGLProgram | null {
     return this._bySource.get(vsSrc)?.get(fsSrc)?.program || null;
+  }
+
+  /** Every linked program with its fragment source. */
+  linked(): { program: WebGLProgram; fsSrc: string }[] {
+    return Array.from(this._byProgram, ([program, { fsSrc }]) => ({ program, fsSrc }));
   }
 
   has(vsSrc: string, fsSrc: string): boolean {
@@ -950,6 +958,31 @@ function createIndexedVao(
   return { vao, vbo, ebo };
 }
 
+/** Point the bound vertex array at a model's vertices. Leaves ARRAY_BUFFER changed. */
+export function bindMeshVertices(gl: WebGL2RenderingContext, vbo: WebGLBuffer | null): void {
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  bindVertexLayout(gl);
+  bindMeshEdges(gl, vbo);
+  readsMesh(gl, vbo);
+}
+
+/** Handles for a library mesh. Its buffers get their contents when it is first drawn. */
+export function uploadStoredMesh(gl: WebGL2RenderingContext, stored: StoredMesh): GpuMesh {
+  const vao = gl.createVertexArray();
+  const vbo = gl.createBuffer();
+  const ebo = gl.createBuffer();
+  if (vbo) fillLater(gl, vbo, { stored, ebo, edges: reserveMeshEdges(gl, vbo) });
+  gl.bindVertexArray(vao);
+  bindMeshVertices(gl, vbo);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+  gl.bindVertexArray(null);
+  gl.bindBuffer(gl.ARRAY_BUFFER, null);
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
+  const { vertexCount, indexCount } = stored;
+  return { vao, vbo, ebo, indexCount, vertexCount, indexType: gl.UNSIGNED_INT, stored };
+}
+
+/** With `edges`, the mesh gets inked corners and is stored until it is drawn. See `meshStore.ts`. */
 export function uploadMesh(
   gl: WebGL2RenderingContext,
   cpuMesh: CpuMeshInput,
@@ -958,17 +991,12 @@ export function uploadMesh(
   const { vertices, indices } = cpuMesh;
   const vertData = vertices instanceof Float32Array ? vertices : new Float32Array(vertices);
   const idxData = indices instanceof Uint32Array ? indices : new Uint32Array(indices);
+  if (typeof options !== 'number' && options.edges)
+    return uploadStoredMesh(gl, new StoredMesh({ vertices: vertData, indices: idxData }));
   const vboUsage = typeof options === 'number' ? options : options?.dynamic ? gl.DYNAMIC_DRAW : gl.STATIC_DRAW;
   const eboUsage = typeof options === 'number' ? options : gl.STATIC_DRAW;
 
   const { vao, vbo, ebo } = createIndexedVao(gl, vertData, vboUsage, idxData, eboUsage);
-  if (typeof options !== 'number' && options.edges) {
-    queueMeshEdges(gl, vbo, vertData, idxData);
-    gl.bindVertexArray(vao);
-    bindMeshEdges(gl, vbo);
-    gl.bindVertexArray(null);
-    gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  }
 
   return {
     vao,

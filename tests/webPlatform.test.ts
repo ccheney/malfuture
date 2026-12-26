@@ -1716,7 +1716,6 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
   assert.equal(gov.getReliefState().level, 0);
   play(26, 1);
   assert.equal(gov.getReliefState().level, 1);
-  assert.equal(gov.getReliefState().label, PERF_RELIEF_LEVELS[1].label);
   assert.equal(gov.getReliefState().dprCap, 1.25);
   assert.equal(gov.getReliefState().maxParticles, 500);
 
@@ -1749,10 +1748,10 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
     cooldownMs: 2000,
     emaAlpha: 1.0,
   });
-  nowMs += 100;
-  govBand.recordFrameMs(40, nowMs);
-  nowMs += 1100;
-  govBand.recordFrameMs(40, nowMs);
+  for (let i = 0; i < 28; i++) {
+    nowMs += 40;
+    govBand.recordFrameMs(40, nowMs);
+  }
   assert.equal(govBand.getReliefState().level, 2);
   // Drop into L1 band (between l1FrameMs 23.8 and l2FrameMs 35.7)
   for (let i = 0; i < 140; i++) {
@@ -1770,8 +1769,8 @@ test('PerfGovernor escalates/steps down with hysteresis across PressureObserver 
     seriousEscalateMs: 1000,
     cooldownMs: 2000,
   });
-  for (let i = 0; i < 20; i++) {
-    nowMs += 100;
+  for (let i = 0; i < 40; i++) {
+    nowMs += 30;
     govFallback.recordFrameMs(30, nowMs);
   }
   assert.equal(govFallback.getReliefState().level, 1);

@@ -339,7 +339,7 @@ function withPlay(run: (play: (ms: number, seconds: number) => number, gov: Perf
   }
 }
 
-test('a raised level that ends in an emergency also counts as a failed try', () => {
+test('an emergency during the trial of a raised level is answered, and undone when it ends by itself', () => {
   withPlay((play) => {
     assert.equal(play(40, 4), 2);
     assert.equal(play(16, 11), 1);
@@ -347,9 +347,7 @@ test('a raised level that ends in an emergency also counts as a failed try', () 
     assert.equal(play(16, 27.15), 1);
     // Frames this slow raise the alarm before two paces are complete.
     assert.equal(play(900, 5.5), 4);
-    assert.equal(play(16, 70), 2, 'the wait grows from 27 to 81 seconds');
-    assert.equal(play(16, 10), 1, 'then level 1 is tried again');
-    assert.equal(play(16, 11), 0, 'and once it held for nine seconds, the next step is an ordinary one');
+    assert.equal(play(16, 5), 0);
   });
 });
 
@@ -491,4 +489,148 @@ test('regular stalls do not make a level look slower than it is and start a swit
   assert.ok(busy.steps.length <= 6, JSON.stringify(busy.steps));
   const even = simulate({ seconds: 300, hz: 60, cpu: () => 31.5, gpu: () => 38.2, stall: every(3.7, 90) });
   assert.ok(even.steps.length <= 12, JSON.stringify(even.steps));
+});
+
+/** The seconds a run spent below full quality, and the lowest level. */
+function cost(run: ReturnType<typeof simulate>, seconds: number) {
+  let low = 0;
+  let worst = 0;
+  run.steps.forEach(([t, level], i) => {
+    if (level > 0) low += (run.steps[i + 1]?.[0] ?? seconds) - t;
+    worst = Math.max(worst, level);
+  });
+  return { low, worst, steps: JSON.stringify(run.steps) };
+}
+
+const EVERY_RATE = [30, 50, 60, 90, 120, 144, 240];
+
+test('relief that does not help is given back from every level, and not tried again at the same pace', () => {
+  for (const hz of EVERY_RATE) {
+    for (const ms of [45, 60, 75, 90, 130, 300, 700]) {
+      const { low, steps } = cost(simulate({ seconds: 600, hz, cpu: () => ms }), 600);
+      assert.ok(low <= 7, `${ms} ms at ${hz} Hz: reduced for ${low} s, ${steps}`);
+    }
+  }
+});
+
+test('no deeper cut is made before the last one is known to help', () => {
+  for (const ms of [62, 70, 74]) {
+    const run = simulate({ seconds: 60, cpu: (s) => (s < 3 ? 5 : ms) });
+    assert.ok(run.steps.length === 2 && run.state.level === 0, `${ms} ms: ${JSON.stringify(run.steps)}`);
+  }
+});
+
+test('a burst of shader builds costs no sharpness for long after it ends', () => {
+  for (const hz of EVERY_RATE.slice(1)) {
+    for (const ms of [250, 400, 800]) {
+      for (const length of [3, 8, 20]) {
+        const noise = seededNoise(ms + length);
+        const end = 4 + length;
+        const run = simulate({
+          seconds: 120,
+          hz,
+          stall: (s) => (s >= 4 && s < end ? ms * (0.3 + 1.4 * noise()) : 0),
+        });
+        // The shortest one can end just as the cut comes. Then the frames look as if the cut had helped.
+        assert.equal(
+          run.levelAt(end + (length > 3 ? 6 : 24)),
+          0,
+          `${ms} ms for ${length} s at ${hz} Hz: ${JSON.stringify(run.steps)}`
+        );
+        assert.equal(run.state.level, 0);
+      }
+    }
+  }
+});
+
+test('single long stalls every second or so leave the quality alone', () => {
+  for (const hz of EVERY_RATE.slice(1)) {
+    for (const [gap, ms] of [
+      [0.5, 250],
+      [1, 300],
+      [1, 700],
+      [1.5, 900],
+    ]) {
+      const stall = (s: number, prev: number) => (Math.floor(s / gap) !== Math.floor(prev / gap) ? ms : 0);
+      const run = simulate({ seconds: 200, hz, stall });
+      assert.deepEqual(run.steps, [], `${ms} ms every ${gap} s at ${hz} Hz`);
+    }
+  }
+});
+
+test('other programs that hog the computer do not leave the picture blurred', () => {
+  const noise = seededNoise(5);
+  const hog = (s: number) => (s > 5 && s < 35 ? 30 + 90 * noise() : 4);
+  const { low, steps } = cost(simulate({ seconds: 120, cpu: hog }), 120);
+  assert.ok(low <= 8, `reduced for ${low} s: ${steps}`);
+});
+
+test('a weak chip gets relief as fast and as deep as it needs, with or without a busy page thread', () => {
+  // The times and levels that the version before this one gave.
+  for (const [gpu, script, level, by] of [
+    [28, 5, 1, 4.2],
+    [40, 5, 2, 3.2],
+    [60, 5, 2, 3.2],
+    [90, 5, 3, 3.2],
+    [90, 40, 3, 3.2],
+    [130, 5, 4, 3.3],
+    [200, 50, 4, 3.4],
+    [300, 5, 4, 3.7],
+    [800, 5, 4, 4],
+  ]) {
+    for (const hz of [60, 144]) {
+      const run = simulate({ seconds: 300, hz, gpu: () => gpu, cpu: () => script });
+      const what = `${gpu} ms GPU, ${script} ms page, ${hz} Hz: ${JSON.stringify(run.steps)}`;
+      assert.ok(run.levelAt(by) >= level, what);
+      assert.ok(run.steps.every(([t, l]) => t < 5 || l > 0) || level === 1, what);
+    }
+  }
+});
+
+test('relief that seemed to help by chance is checked again even while the frames stay slow', () => {
+  // The cause gets a little weaker just after the cut, so the cut looks useful at first.
+  const run = simulate({ seconds: 120, cpu: (s) => (s < 3.3 ? 240 : 100) });
+  assert.ok(run.steps[0][1] === 4 && run.levelAt(70) === 0, JSON.stringify(run.steps));
+});
+
+test('frames while the window edge is dragged do not add up to a cut', () => {
+  withPlay((play, gov) => {
+    play(16, 5);
+    for (let i = 0; i < 100; i++) {
+      gov.forgetTrials();
+      assert.equal(play(120, 0.12), 0);
+    }
+  });
+});
+
+test('a minimised window that reports nothing and draws once a second is sharp again soon after it returns', () => {
+  for (const ms of [500, 990]) {
+    withPlay((play) => {
+      play(16.7, 10);
+      play(ms, 60);
+      assert.equal(play(16.7, 6), 0, `${ms} ms`);
+    });
+  }
+});
+
+test('on a dense display relief can make frames six times quicker, and that is not taken for a burst that ended', () => {
+  withPlay((play) => {
+    assert.equal(play(100, 4), 4);
+    assert.equal(play(16.7, 8), 4, 'full quality is not tried at once');
+    assert.equal(play(16.7, 4), 3);
+  });
+});
+
+test('uneven frames do not hold back the relief that their average asks for', () => {
+  // 39 ms a frame on average. The quick frames in between keep setting back the alarm for level 2.
+  const frames = [50, 50, 50, 50, 50, 50, 50, 50, 16.7, 16.7, 16.7, 16.7];
+  const gov = new PerfGovernor({ autoStart: false });
+  let now = 0;
+  for (let i = 0; now < 4600; i++) {
+    const ms = frames[i % frames.length];
+    now += ms;
+    gov.recordFrameMs(ms, now);
+  }
+  assert.equal(gov.getReliefState().level, 2);
+  gov.destroy();
 });

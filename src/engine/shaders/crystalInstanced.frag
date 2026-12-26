@@ -14,8 +14,8 @@ in float vLocalY;
 
 // @include ./commonLighting.glsl
 
-layout(location = 0) out vec4 outColor;
-layout(location = 1) out vec4 outNormalDepthId;
+layout(location = 0) out vec4 outNormalDepthId;
+layout(location = 1) out vec4 outColor;
 layout(location = 2) out vec4 outEmissive;
 
 void main() {

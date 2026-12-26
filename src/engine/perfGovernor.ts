@@ -1,5 +1,5 @@
 /**
- * Automatic Thermal & Performance Governor (Issue #11).
+ * Automatic Performance Governor (Issue #11).
  *
  * Only slow frames lower quality. CPU compute pressure (`PressureObserver`,
  * `cpu`) is reported but decides nothing: a machine that is busy with other
@@ -9,8 +9,8 @@
  * Every step is checked against the frame pace that came before it. That gives
  * the cost of a level, so a step up is tried only when it can be expected to
  * hold, or when the display hides how much time is left. A step up that turns
- * out slow goes back and waits longer; relief that does not speed up the
- * frames is given back.
+ * out slow goes back and waits longer; relief at level 2 or lower that does not
+ * speed up the frames is given back.
  *
  * Applies temporary relief overrides (DPR scale, particle budget, point light
  * cap, RT_GI, extra shadow cadence, ambient traffic) with hysteresis so quality
@@ -37,7 +37,6 @@ export interface PerfReliefSpec {
   readonly signageIntervalMs: number;
   readonly maxEnvLights: number;
   readonly enableWetCurbSsr: boolean;
-  readonly label: string;
 }
 
 export type PerfRelief = PerfReliefSpec;
@@ -47,7 +46,6 @@ export interface PerfReliefState extends PerfReliefSpec {
   pressureState: PressureState;
   source: ReliefSource;
   avgFrameMs: number;
-  tooltip: string;
 }
 
 export interface PressureObserverInstanceLike {
@@ -106,7 +104,6 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
     signageIntervalMs: 110,
     maxEnvLights: 14,
     enableWetCurbSsr: true,
-    label: '',
   }),
   1: Object.freeze({
     level: 1 as const,
@@ -122,7 +119,6 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
     signageIntervalMs: 180,
     maxEnvLights: 10,
     enableWetCurbSsr: true,
-    label: 'AUTO-TUNE · L1',
   }),
   2: Object.freeze({
     level: 2 as const,
@@ -138,7 +134,6 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
     signageIntervalMs: 320,
     maxEnvLights: 6,
     enableWetCurbSsr: false,
-    label: 'THERMAL RELIEF · L2',
   }),
   3: Object.freeze({
     level: 3 as const,
@@ -154,7 +149,6 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
     signageIntervalMs: 500,
     maxEnvLights: 4,
     enableWetCurbSsr: false,
-    label: 'THERMAL RELIEF · L3',
   }),
   4: Object.freeze({
     level: 4 as const,
@@ -170,7 +164,6 @@ export const PERF_RELIEF_LEVELS: Readonly<Record<ReliefLevel, PerfReliefSpec>> =
     signageIntervalMs: 800,
     maxEnvLights: 2,
     enableWetCurbSsr: false,
-    label: 'THERMAL RELIEF · L4',
   }),
 });
 
@@ -197,6 +190,8 @@ const PACE_WINDOW_MS = 1000;
 const EVEN_PACE = 0.95;
 // A pace change under 10% is noise: a step has to beat it to count as a gain or a loss.
 const PACE_MARGIN = 1.1;
+// Two levels or more cost much sharpness, so they have to gain more than chance can.
+const BIG_STEP_MARGIN = 1.25;
 // Two paces, because resizing the render targets stalls the first frames at a new level.
 const PACES_TO_JUDGE = 2;
 // A raised level that turns slow within this time never really held.
@@ -204,8 +199,22 @@ const TRIAL_MS = 30_000;
 const RETRY_FACTOR = 3;
 const MAX_RETRY_MS = 600_000;
 const CHECK_COST_MS = 60_000;
+// Frames that stay slow at a reduced level may have another cause by now: see whether the level is still needed.
+const RECHECK_MS = 30_000;
 // One level up never costs more than this; a bigger difference comes from the scene.
 const MAX_LEVEL_COST = 1.7;
+const MOST_GAIN = 3;
+// The game draws at most this many pixels per CSS pixel each way, so there a level can cut the most.
+const MAX_DPR = 2;
+// Level 3 is enough for frames up to this many times the level 4 limit.
+const L3_REACH = 4 / 3;
+const QUICK_RETURN_MS = 2000;
+// A frame this many times longer than the usual one is a stall. One or two in a pace say nothing about drawing.
+const STALL_FACTOR = 3;
+const MAX_STALLS = 2;
+const MIN_FRAMES_BESIDE_STALLS = 3;
+// A pace this much worse than the one relief could not improve is a new problem.
+const MUCH_WORSE = 1.5;
 
 // Allow for delayed callbacks. Long Animation Frames only report stalls, so a
 // longer silence between them can also mean the intervening frames were fast.
@@ -220,42 +229,6 @@ function defaultNow(): number {
 
 function isValidPressureState(state: unknown): state is PressureState {
   return state === 'nominal' || state === 'fair' || state === 'serious' || state === 'critical';
-}
-
-function formatTooltip(
-  level: ReliefLevel,
-  enabled: boolean,
-  pressureState: PressureState,
-  source: ReliefSource,
-  avgFrameMs: number
-): string {
-  if (!enabled) {
-    return 'Automatic performance governor is disabled.';
-  }
-  const spec = PERF_RELIEF_LEVELS[level] || PERF_RELIEF_LEVELS[0];
-  const fpsNote = avgFrameMs > 0 ? ` (~${Math.round(1000 / avgFrameMs)} FPS)` : '';
-  const signalNote =
-    source === 'pressure-observer'
-      ? `CPU pressure: ${pressureState}`
-      : source === 'long-animation-frame'
-        ? `frame stalls detected${fpsNote}`
-        : `frame pacing${fpsNote}`;
-
-  if (level === 0) {
-    return `System load nominal (${pressureState}) — full graphics settings active.`;
-  }
-  if (level === 1) {
-    return (
-      `High system load detected (${signalNote}) — temporarily scaled render resolution (${Math.round(spec.dprScale * 100)}%), ` +
-      `particles (${Math.round(spec.particleScale * 100)}%), and extra shadows and traffic to keep FPS smooth. ` +
-      'Restores automatically when load drops.'
-    );
-  }
-  return (
-    `Critical system load detected (${signalNote}) — temporarily scaled back render resolution (${Math.round(spec.dprScale * 100)}%), ` +
-    `particles (${Math.round(spec.particleScale * 100)}%), dynamic lights, ` +
-    'ambient traffic, and Neon RT GI to keep FPS smooth. Restores automatically when load drops.'
-  );
 }
 
 export class PerfGovernor {
@@ -292,8 +265,7 @@ export class PerfGovernor {
   private _calmSinceMs!: number | null;
   private _paceMs!: number;
   private _paceSumMs!: number;
-  private _paceFrames!: number;
-  private _paceShortestMs!: number;
+  private _paceFramesMs!: number[];
   /** The better of the last two paces, so that one stalled frame does not decide a comparison. */
   private _steadyPaceMs!: number;
   private _paceEvenness!: number;
@@ -316,10 +288,17 @@ export class PerfGovernor {
   private _levelCost!: Partial<Record<ReliefLevel, number>>;
   private _raiseWaitMs!: number;
   private _raiseAfterMs!: number;
+  /** The pace that led to the last relief. */
+  private _reliefPaceMs!: number;
+  /** The slow frames ended by themselves: full quality is tried soon, in one step. */
+  private _quickReturn!: boolean;
   /** A pace that relief did not improve: a display or CPU limit, not a GPU one. 0 when unknown. */
   private _limitPaceMs!: number;
   private _reliefWaitMs!: number;
   private _reliefAfterMs!: number;
+  /** The pace that the last relief could not improve. Unlike the limit it stays when the frames get quicker. */
+  private _unhelpedPaceMs!: number;
+  private _levelSinceMs!: number | null;
   private _pressureObserver: PressureObserverInstanceLike | null;
   private _loafObserver: PerformanceObserverInstanceLike | null;
   private _listeners: Set<(state: PerfReliefState) => void>;
@@ -402,17 +381,16 @@ export class PerfGovernor {
   setHeld(held: boolean): void {
     if (this._destroyed || held === this._held) return;
     this._held = held;
-    this._forgetFrames();
-    this._calmSinceMs = null;
-    this._clearEscalationsAbove(0);
-    this._restartPace();
+    this._startOver();
     // The time on hold does not count towards the trial of a raised level.
     if (!held && this._raised) this._raised.atMs = this._now();
   }
 
   /**
    * Forget which levels worked. Call when the cost of a frame changes for a known reason: a new
-   * match, a resize or a graphics setting. The current level stays until the frames say otherwise.
+   * match, a resize or a graphics setting. The frames so far no longer count either, so the stalls of
+   * a load or of dragging the window edge do not add up. The current level stays until new frames
+   * say otherwise.
    */
   forgetTrials(): void {
     this._raised = null;
@@ -424,7 +402,10 @@ export class PerfGovernor {
     this._limitPaceMs = 0;
     this._reliefWaitMs = this._cooldownMs;
     this._reliefAfterMs = -Infinity;
-    this._restartPace();
+    this._unhelpedPaceMs = 0;
+    this._reliefPaceMs = 0;
+    this._quickReturn = false;
+    this._startOver();
   }
 
   /**
@@ -460,7 +441,7 @@ export class PerfGovernor {
     }
     this._lastFrameSampleMs = now;
     this._frameSource = source;
-    this._evaluate(now, this._recordPace(clamped, frames));
+    this._evaluate(now, this._recordPace(dtMs, frames));
   }
 
   /**
@@ -515,8 +496,6 @@ export class PerfGovernor {
       maxEnvLights: spec.maxEnvLights,
       enableWetCurbSsr: spec.enableWetCurbSsr,
       avgFrameMs: this._hasFrameSample ? Math.round(this._emaFrameMs * 10) / 10 : 0,
-      label: spec.label,
-      tooltip: formatTooltip(spec.level, this._enabled, pressureState, source, this._emaFrameMs),
     };
   }
 
@@ -548,16 +527,8 @@ export class PerfGovernor {
     this._level = 0;
     this._pressureState = 'nominal';
     this._hasPressureSample = false;
-    this._emaFrameMs = 0;
-    this._hasFrameSample = false;
-    this._lastFrameSampleMs = -Infinity;
     this._frameSource = 'frame-time';
     this._activeReliefSource = 'none';
-    this._l1SinceMs = null;
-    this._l2SinceMs = null;
-    this._l3SinceMs = null;
-    this._l4SinceMs = null;
-    this._calmSinceMs = null;
     this.forgetTrials();
   }
 
@@ -685,24 +656,25 @@ export class PerfGovernor {
     }
     // A loading frame, a suspended tab or a switch back to RAF starts a new
     // series: the gap counts as neither slow nor calm.
-    this._forgetFrames();
-    this._calmSinceMs = null;
-    this._clearEscalationsAbove(0);
-    this._restartPace();
+    this._startOver();
   }
 
-  private _forgetFrames(): void {
+  /** Forget the frames so far, but not the level or what was learned about it. */
+  private _startOver(): void {
     this._hasFrameSample = false;
     this._emaFrameMs = 0;
     this._lastFrameSampleMs = -Infinity;
+    this._calmSinceMs = null;
+    this._levelSinceMs = null;
+    this._clearEscalationsAbove(0);
+    this._restartPace();
   }
 
   private _restartPace(): void {
     this._paceMs = 0;
     this._steadyPaceMs = 0;
     this._paceSumMs = 0;
-    this._paceFrames = 0;
-    this._paceShortestMs = Infinity;
+    this._paceFramesMs = [];
     this._paceEvenness = 1;
     this._pacesAtLevel = 0;
     this._slowPaces = 0;
@@ -710,20 +682,26 @@ export class PerfGovernor {
 
   /** Returns true when this frame completed a pace. */
   private _recordPace(dtMs: number, frames: number): boolean {
-    this._paceSumMs += dtMs * frames;
-    this._paceFrames += frames;
-    this._paceShortestMs = Math.min(this._paceShortestMs, dtMs);
+    this._paceSumMs += dtMs;
+    for (let i = 0; i < frames; i++) this._paceFramesMs.push(dtMs / frames);
     if (this._paceSumMs < PACE_WINDOW_MS) return false;
+    const usual = this._withoutStalls(this._paceFramesMs.sort((a, b) => a - b));
     const previousPaceMs = this._paceMs || Infinity;
-    this._paceMs = this._paceSumMs / this._paceFrames;
+    this._paceMs = usual.reduce((sum, ms) => sum + ms, 0) / usual.length;
     this._steadyPaceMs = Math.min(previousPaceMs, this._paceMs);
-    this._paceEvenness = this._paceShortestMs / this._paceMs;
+    this._paceEvenness = usual[0] / this._paceMs;
     this._paceSumMs = 0;
-    this._paceFrames = 0;
-    this._paceShortestMs = Infinity;
+    this._paceFramesMs = [];
     this._pacesAtLevel++;
     this._slowPaces = this._paceMs > this._slowMs(this._level) ? this._slowPaces + 1 : 0;
     return true;
+  }
+
+  private _withoutStalls(sortedMs: number[]): number[] {
+    const longestMs = sortedMs[(sortedMs.length - 1) >> 1] * STALL_FACTOR;
+    const usual = sortedMs.filter((ms) => ms <= longestMs);
+    const stalls = sortedMs.length - usual.length;
+    return stalls <= MAX_STALLS && usual.length >= MIN_FRAMES_BESIDE_STALLS ? usual : sortedMs;
   }
 
   /** The pace that is too slow for a level. The low levels are a last resort, so they hold on longer. */
@@ -734,6 +712,11 @@ export class PerfGovernor {
   /** Relief was tried at this pace and did not make it better. */
   private _isAtLimit(): boolean {
     return this._paceMs > 0 && this._paceMs <= Math.max(this._limitPaceMs, this._displayLimitMs) * PACE_MARGIN;
+  }
+
+  /** Relief did not help a moment ago, and the frames are not much worse now. */
+  private _isTooSoon(now: number): boolean {
+    return now < this._reliefAfterMs && this._paceMs < this._unhelpedPaceMs * MUCH_WORSE;
   }
 
   private _learnCost(level: ReliefLevel, paceMs: number, lowerPaceMs: number): void {
@@ -756,8 +739,12 @@ export class PerfGovernor {
 
   private _setLevel(level: ReliefLevel): void {
     this._level = level;
-    if (level === 0) this._activeReliefSource = 'none';
+    if (level === 0) {
+      this._activeReliefSource = 'none';
+      this._reliefPaceMs = 0;
+    }
     this._calmSinceMs = null;
+    this._levelSinceMs = null;
     this._restartPace();
   }
 
@@ -777,6 +764,15 @@ export class PerfGovernor {
   private _judgeLastStep(now: number): boolean {
     const slow = this._slowPaces >= PACES_TO_JUDGE;
     if (this._paceMs < this._limitPaceMs / PACE_MARGIN) this._limitPaceMs = 0;
+    // Drawing time falls with the number of pixels at best. Frames that got even quicker were slow for
+    // another reason that has ended, such as shader builds.
+    const { dprCap, dprScale } = PERF_RELIEF_LEVELS[this._level];
+    const sharpness = Math.min(dprScale, (dprCap ?? MAX_DPR) / MAX_DPR);
+    const mostGain = Math.max(MOST_GAIN, PACE_MARGIN / sharpness ** 2);
+    if (this._paceMs * mostGain <= this._reliefPaceMs) {
+      this._quickReturn = true;
+      this._reliefPaceMs = 0;
+    }
     const raised = this._raised;
     if (raised) {
       if (now - raised.atMs >= Math.max(TRIAL_MS, this._raiseWaitMs)) {
@@ -784,9 +780,9 @@ export class PerfGovernor {
         this._failedLevel = null;
         this._raiseWaitMs = this._cooldownMs;
       } else if (slow && this._steadyPaceMs > raised.paceMs * PACE_MARGIN) {
-        this._learnCost(this._level, this._steadyPaceMs, raised.paceMs);
+        if (raised.from === this._level + 1) this._learnCost(this._level, this._steadyPaceMs, raised.paceMs);
         this._rememberFailedRaise(now);
-        this._clearEscalationsAbove(0);
+        // An alarm keeps running: the level below may not be enough either.
         this._setLevel(raised.from);
         this._activeReliefSource = this._frameSource;
         return true;
@@ -798,13 +794,16 @@ export class PerfGovernor {
 
     const lowered = this._lowered;
     if (!lowered || this._pacesAtLevel < PACES_TO_JUDGE) return false;
-    if (this._steadyPaceMs * PACE_MARGIN < lowered.paceMs) {
+    const margin = this._level - lowered.from > 1 ? BIG_STEP_MARGIN : PACE_MARGIN;
+    if (this._steadyPaceMs * margin < lowered.paceMs) {
       // It helped. Level 1 may still be too slow; the next step is then judged against this pace.
-      if (lowered.from === this._level - 1) this._learnCost(lowered.from, lowered.paceMs, this._steadyPaceMs);
+      if (lowered.from === this._level - 1 && !this._quickReturn) {
+        this._learnCost(lowered.from, lowered.paceMs, this._steadyPaceMs);
+      }
       this._lowered = null;
-    } else if (this._level === 2) {
+    } else if (this._level >= 2) {
       this._lowered = null;
-      this._limitPaceMs = this._paceMs;
+      this._limitPaceMs = this._unhelpedPaceMs = Math.max(this._paceMs, lowered.paceMs);
       if (this._paceEvenness >= EVEN_PACE) this._displayLimitMs = this._paceMs;
       this._reliefWaitMs = this._longerWait(this._reliefWaitMs);
       this._reliefAfterMs = now + this._reliefWaitMs;
@@ -822,13 +821,12 @@ export class PerfGovernor {
     if (level < 1) this._l1SinceMs = null;
   }
 
-  private _computeFrameDemand(): ReliefLevel | null {
-    if (!this._hasFrameSample) return 0;
-    if (this._emaFrameMs >= this._l4FrameMs) return 4;
-    if (this._emaFrameMs >= this._l3FrameMs) return 3;
-    if (this._emaFrameMs >= this._l2FrameMs) return 2;
-    if (this._emaFrameMs >= this._l1FrameMs) return 1;
-    if (this._emaFrameMs <= this._calmFrameMs) return 0;
+  private _frameDemand(frameMs: number): ReliefLevel | null {
+    if (frameMs >= this._l4FrameMs) return 4;
+    if (frameMs >= this._l3FrameMs) return 3;
+    if (frameMs >= this._l2FrameMs) return 2;
+    if (frameMs >= this._l1FrameMs) return 1;
+    if (frameMs <= this._calmFrameMs) return 0;
     return null; // Deadband between calmFrameMs and l1FrameMs
   }
 
@@ -841,12 +839,12 @@ export class PerfGovernor {
 
   private _followDemand(now: number): void {
     const slow = this._paceMs > this._l1FrameMs;
-    const frameDemand = this._computeFrameDemand();
+    const frameDemand = this._frameDemand(this._emaFrameMs);
     const effectiveFrameDemand = frameDemand === null ? Math.min(this._level, 1) : frameDemand;
     // Slow at level 0 or 1: go one further, as far as level 2. Levels 3 and 4 are for emergencies.
-    const paceDemand = slow ? Math.min(2, this._level + 1) : 0;
-    let desiredLevel = Math.max(effectiveFrameDemand, paceDemand) as ReliefLevel;
-    if (desiredLevel <= 2 && desiredLevel > this._level && (now < this._reliefAfterMs || this._isAtLimit())) {
+    const stepDemand = slow ? Math.min(2, this._level + 1) : 0;
+    let desiredLevel = Math.max(effectiveFrameDemand, stepDemand) as ReliefLevel;
+    if (desiredLevel > this._level && (this._isTooSoon(now) || this._isAtLimit())) {
       desiredLevel = this._level;
     }
 
@@ -858,21 +856,31 @@ export class PerfGovernor {
       if (desiredLevel >= 3 && this._l3SinceMs === null) this._l3SinceMs = now;
       if (desiredLevel >= 4 && this._l4SinceMs === null) this._l4SinceMs = now;
 
-      let nextLevel: ReliefLevel = this._level;
-      if (this._l4SinceMs !== null && now - this._l4SinceMs >= this._criticalEscalateMs) {
-        nextLevel = 4;
-      } else if (this._l3SinceMs !== null && now - this._l3SinceMs >= this._criticalEscalateMs) {
-        nextLevel = 3;
-      } else if (this._l2SinceMs !== null && now - this._l2SinceMs >= this._criticalEscalateMs) {
-        nextLevel = 2;
-      } else if (this._level === 0 && this._l1SinceMs !== null && now - this._l1SinceMs >= this._seriousEscalateMs) {
+      // The last step comes first: does it help at all?
+      if (this._level >= 2 && this._lowered) return;
+      const alarmMs = this._criticalEscalateMs;
+      let nextLevel = 0;
+      if (this._l4SinceMs !== null && now - this._l4SinceMs >= alarmMs) nextLevel = 4;
+      else if (this._l3SinceMs !== null && now - this._l3SinceMs >= alarmMs) nextLevel = 3;
+      else if (this._l2SinceMs !== null && now - this._l2SinceMs >= alarmMs) nextLevel = 2;
+      else if (this._level === 0 && this._l1SinceMs !== null && now - this._l1SinceMs >= this._seriousEscalateMs) {
         nextLevel = 1;
       }
-
+      // The alarms start one after the other while the average climbs, and uneven frames set them back.
+      // Once the first one is due, the pace shows how much is needed.
+      if (nextLevel > 0) {
+        const pace = this._steadyPaceMs;
+        if (pace >= this._l4FrameMs) nextLevel = Math.max(nextLevel, pace < this._l4FrameMs * L3_REACH ? 3 : 4);
+        else if (pace >= this._l2FrameMs) nextLevel = Math.max(nextLevel, 2);
+      }
+      // Stalls raise alarms too, so the usual pace has the last word.
+      nextLevel = Math.min(nextLevel, Math.max(this._frameDemand(this._steadyPaceMs) ?? 0, stepDemand));
       if (nextLevel > this._level) {
-        this._lowered ??= { from: this._level, paceMs: this._steadyPaceMs || this._emaFrameMs };
+        this._lowered ??= { from: this._level, paceMs: this._steadyPaceMs };
         this._rememberFailedRaise(now);
-        this._setLevel(nextLevel);
+        this._reliefPaceMs = Math.max(this._reliefPaceMs, this._steadyPaceMs);
+        this._quickReturn = false;
+        this._setLevel(nextLevel as ReliefLevel);
         this._activeReliefSource = this._frameSource;
       }
       return;
@@ -881,14 +889,19 @@ export class PerfGovernor {
     // Step up one level at a time after a sustained calm cooldown.
     const calmBelowMs = [0, this._l1FrameMs, this._l2FrameMs, this._l3FrameMs, this._l4FrameMs][this._level];
     const calm = this._paceMs > 0 && (this._paceMs <= calmBelowMs || this._isAtLimit());
-    if (this._level === 0 || !calm) {
+    if (this._level === 0) {
       this._calmSinceMs = null;
       return;
     }
-    this._calmSinceMs ??= now;
-    const calmMs = now - this._calmSinceMs;
-    const next = (this._level - 1) as ReliefLevel;
-    if (calmMs < this._cooldownMs || !this._mayRaise(next, now, calmMs)) return;
+    this._levelSinceMs ??= now;
+    if (!calm) this._calmSinceMs = null;
+    else this._calmSinceMs ??= now;
+    const waitedMs = now - (this._calmSinceMs ?? this._levelSinceMs);
+    const neededMs = !calm ? RECHECK_MS : Math.min(this._cooldownMs, this._quickReturn ? QUICK_RETURN_MS : Infinity);
+    if (waitedMs < neededMs || this._paceMs === 0) return;
+    const next = (this._quickReturn ? 0 : this._level - 1) as ReliefLevel;
+    if (!this._quickReturn && !this._mayRaise(next, now, waitedMs)) return;
+    this._quickReturn = false;
     this._raised = { from: this._level, paceMs: this._steadyPaceMs || this._emaFrameMs, atMs: now };
     this._lowered = null;
     this._clearEscalationsAbove(0);

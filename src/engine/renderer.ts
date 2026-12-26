@@ -8,7 +8,7 @@
  */
 
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, Mat4, Vec3 } from './math.js';
-import { discardMeshEdges, drainMeshEdges } from './meshEdges.js';
+import { dropWanted, fillWanted } from './meshStore.js';
 import { PALETTE } from '../assets/palette.js';
 import { BUILDINGS, UNITS } from '../game/config.js';
 import { createCrystalStream } from '../game/sim/crystalInstances.js';
@@ -78,7 +78,7 @@ import { lightingMethods } from './render/lighting.js';
 import { campaignHiddenSigns } from './render/campaignCutaways.js';
 import { updateGroundCover } from './render/groundCover.js';
 import { paintLandscape, paintStreetAprons } from './render/landscapePlan.js';
-import { reuploadModelMeshes, walkModelLibraryGpuMeshes } from './render/modelMeshes.js';
+import { reuploadModelMeshes, walkModelLibraryGpuMeshes, wantMatchModels } from './render/modelMeshes.js';
 import { composeNeighborhoods } from './render/neighborhoods.js';
 import { initTerrainRelief, releaseTerrainRelief } from './render/terrainRelief.js';
 import {
@@ -113,6 +113,7 @@ import { postProcessMethods } from './render/postProcess.js';
 import { iconBakerMethods } from './render/iconBaker.js';
 import { SignagePass } from './render/signagePass.js';
 import { warmUpMatchRenderer } from './render/introWarmUp.js';
+import { buildForTargetsWhile } from './render/targetBuilds.js';
 import { INTRO_WAVE_PATH_MAX_POINTS } from './introTimeline.js';
 import {
   DECAL_ATLAS_MAX_MIP_LEVEL,
@@ -227,7 +228,7 @@ export class ComicRenderer {
   gl: WebGL2RenderingContext;
   _initOptions: ComicRendererOptions;
   _contextLost: boolean;
-  /** Mesh corners are still filling in, a few per drawing. A held picture must keep drawing until they are done. */
+  /** Models are still being uploaded, a few per drawing. A held picture must keep drawing until they are done. */
   catchingUp = false;
   hasFloatRT1: boolean;
   width: number;
@@ -710,7 +711,10 @@ export class ComicRenderer {
     const compileOpts = this._compileAbort
       ? { ...options, signal: options.signal ?? this._compileAbort.signal }
       : options;
-    const compiled = (await started) ?? (await startRendererPrograms(gl, compileOpts));
+    const compiled = await buildForTargetsWhile(
+      gl,
+      Promise.resolve(started).then((programs) => programs ?? startRendererPrograms(gl, compileOpts))
+    );
     if (compileOpts.signal?.aborted || this._contextLost) {
       return this.programs;
     }
@@ -972,7 +976,7 @@ export class ComicRenderer {
     const gl = this.gl;
     if (!gl || gl.isContextLost?.()) return;
     this._contextLost = false;
-    discardMeshEdges(gl);
+    dropWanted(gl);
 
     // Issue #9 & #15: Refresh WebGL2 capabilities (EXT_color_buffer_float, OES_texture_float_linear, KHR_parallel_shader_compile)
     refreshGLCaps(gl);
@@ -1465,7 +1469,8 @@ export class ComicRenderer {
     if (this._contextLost || !this._shadersReady || !this.programs?.composite) {
       return;
     }
-    this.catchingUp = drainMeshEdges(this.gl) > 0;
+    wantMatchModels(this, sim);
+    this.catchingUp = fillWanted(this.gl) > 0;
     this._stats.drawCalls = 0;
     this._stats.triangles = 0;
     this._stats.fxVertices = 0;

@@ -13,6 +13,7 @@ import {
 import { HudV2 } from '../src/ui/hudV2.js';
 import { BUILDINGS, getDefName } from '../src/game/config.js';
 import { Simulation } from '../src/game/simulation.js';
+import { loadLocaleCatalog, setActiveCatalog, SUPPORTED_LOCALES } from '../src/i18n/index.js';
 import { getEntityInspectorData, getMultiSelectionSummary } from '../src/game/entityStats.js';
 import { HoloCommsController } from '../src/ui/holoComms.js';
 import { DialogsController, getManualHotkeys, reducedMotionDataset } from '../src/ui/dialogs.js';
@@ -477,6 +478,42 @@ test('command menu: six items that each open their surface, focus ring, Esc open
   assert.match(input, /\} else \{\s*this\.onOpenMenu\(\);\s*\}/);
   // A surface opened from the menu returns focus to MENU when it closes.
   assert.match(dialogs, /document\.addEventListener\(\s*'close'/);
+});
+
+test('the auto-tune pill names its level in every language and blames only the frame rate', async () => {
+  const { updatePerfGovernorPill } = await import('../src/ui/hud.js');
+  const { PerfGovernor, PERF_RELIEF_LEVELS } = await import('../src/engine/perfGovernor.js');
+  const gov = new PerfGovernor();
+  const nominal = gov.getReliefState();
+  gov.destroy();
+  const { pill, restore } = installPerfGovernorMockEnv();
+  const lbl = { textContent: '' };
+  const attrs: Record<string, string> = {};
+  pill.querySelector = (sel: string) => (sel === '.perf-pill-dot' ? { className: '' } : lbl);
+  pill.setAttribute = (name?: string, value?: string) => void (attrs[name ?? ''] = value ?? '');
+  const seen = new Set<string>();
+  try {
+    for (const locale of SUPPORTED_LOCALES) {
+      const catalog = await loadLocaleCatalog(locale);
+      setActiveCatalog(locale, catalog);
+      for (const level of [1, 2, 3, 4] as const) {
+        // The state exactly as the governor reports it: it must not bring its own English words.
+        const state = { ...nominal, ...PERF_RELIEF_LEVELS[level], pressureState: 'critical' as const };
+        updatePerfGovernorPill(state, pill as unknown as HTMLElement);
+        const tooltip = String(pill.dataset.tooltip);
+        assert.equal(lbl.textContent, catalog['uiHud.perf.autoTune'].replace('{level}', String(level)));
+        assert.ok(lbl.textContent.endsWith(String(level)), `${locale}: ${lbl.textContent}`);
+        assert.ok(tooltip.includes(`DPR ×${PERF_RELIEF_LEVELS[level].dprScale.toFixed(2)}`), `${locale}: ${tooltip}`);
+        assert.doesNotMatch(`${lbl.textContent} ${tooltip}`, /[{}]|critical|thermal/i);
+        assert.equal(attrs['aria-label'], `${lbl.textContent}: ${tooltip}`);
+        if (level === 1) seen.add(tooltip);
+      }
+    }
+  } finally {
+    setActiveCatalog('en', await loadLocaleCatalog('en'));
+    restore();
+  }
+  assert.equal(seen.size, SUPPORTED_LOCALES.length, 'every language has its own tooltip');
 });
 
 test('PerfGovernor relief: the body carries levels 0 to 4 and every HUD blur drops (#145)', async () => {

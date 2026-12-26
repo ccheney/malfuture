@@ -45,7 +45,7 @@ export function makeCardGraph(
   return cardGraphOf(generateMap(mapId, undefined, { previewOnly: true, graphOnly: true, players, siegeSplit }), theme);
 }
 
-/** The graph of every card the map browser can show. Takes seconds: a build does it, see `presetCardGraphs`. */
+/** The graph of every card in the map browser and every small map in the lobby, for each number of players. Takes seconds: a build does it, see `presetCardGraphs`. */
 export function makePresetCardGraphs(): Record<string, MapCardGraph> {
   const graphs: Record<string, MapCardGraph> = {};
   const add = (mapId: string, theme: string, players?: number, split?: MonolithSiegeSplit) => {
@@ -53,10 +53,15 @@ export function makePresetCardGraphs(): Record<string, MapCardGraph> {
   };
   for (const map of MAP_CATALOG) {
     if (map.id === 'procedural') continue;
-    add(map.id, map.theme, getSelectableMapPlayerCounts(map) ? map.players : undefined);
+    for (const players of getSelectableMapPlayerCounts(map) ?? [undefined]) add(map.id, map.theme, players);
   }
-  for (const map of [...SURVIVAL_MAPS, ...NOMAD_MAPS, ...SIEGE_MAPS, ...GAUNTLET_MAPS]) {
-    add(map.id, map.theme, map.players || 4);
+  for (const [maps, fewest, most] of [
+    [SURVIVAL_MAPS, 1, 4],
+    [NOMAD_MAPS, 2, 6],
+    [SIEGE_MAPS, 2, 4],
+    [GAUNTLET_MAPS, 1, 2],
+  ] as const) {
+    for (const map of maps) for (let players = fewest; players <= most; players++) add(map.id, map.theme, players);
   }
   for (const map of SIEGE_MAPS) for (const split of SIEGE_SPLITS) add(map.id, map.theme, map.players || 4, split);
   return graphs;

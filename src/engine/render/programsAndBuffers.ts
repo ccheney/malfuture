@@ -28,13 +28,13 @@ import { SOLARPUNK_LIGHT_EMITTERS, SOLARPUNK_NON_SHADOW_PROP_TYPES } from '../..
 import {
   VERTEX_STRIDE_FLOATS,
   acquireProgram,
-  bindVertexLayout,
+  bindMeshVertices,
   uploadMesh,
   createTexture2D,
   createFramebuffer,
   type CpuMeshInput,
 } from '../gl.js';
-import { bindMeshEdges } from '../meshEdges.js';
+import { wantMesh, type StoredMesh } from '../meshStore.js';
 import { disposeEdgeSmoothing } from './edgeSmoothing.js';
 import { disposeSmokeVolume } from './smokeVolume.js';
 
@@ -167,6 +167,7 @@ export interface UploadedMeshLike {
   indexCount: number;
   vertexCount?: number;
   indexType?: number;
+  stored?: StoredMesh;
   vertices?: Float32Array | number[] | null;
   indices?: Uint32Array | number[] | null;
   bounds?: MeshBounds | null;
@@ -194,6 +195,7 @@ export interface ModelPartLike {
   _parentIndex?: number;
   _batchGeometry?: UploadedMeshLike;
   bounds?: MeshBounds | null;
+  stored?: StoredMesh;
   vertices?: Float32Array | number[] | null;
   indices?: Uint32Array | number[] | null;
   mesh?: UploadedMeshLike | null;
@@ -1975,16 +1977,29 @@ export function resolvePropCityGlow(prop: PropInstanceLike | null | undefined): 
   return { r, g, b, weight };
 }
 
-function createHalfResHdrPingPongTargets(ctx: RendererContext, clampToEdge: boolean): PingPongTargets {
+/**
+ * Share of the canvas height that traced lighting is computed at. The light is soft and blurred, so a
+ * quarter looks like a half. Small canvases keep at least 270 rows, up to half. Large ones stop at 540.
+ */
+export function tracedLightScale(canvasRows: number): number {
+  return Math.min(0.5, clamp(canvasRows / 4, 270, 540) / canvasRows);
+}
+
+function createHdrPingPongTargets(
+  ctx: RendererContext,
+  clampToEdge: boolean,
+  scaleFor: (canvasRows: number) => number = () => 0.5
+): PingPongTargets {
   const gl = ctx.gl;
   const w = Math.max(1, ctx.gbuffer?.width ?? ctx.width ?? 1);
   const h = Math.max(1, ctx.gbuffer?.height ?? ctx.height ?? 1);
+  const scale = scaleFor(h);
   const useHdrFloat = Boolean(
     ctx.gbuffer?.floatHdr ??
     (ctx.graphics?.quality !== 'low' && ctx.hdrActive && gl._caps?.colorBufferFloat && gl._caps?.floatLinear)
   );
-  const bw = Math.max(1, Math.floor(w / 2));
-  const bh = Math.max(1, Math.floor(h / 2));
+  const bw = Math.max(1, Math.floor(w * scale));
+  const bh = Math.max(1, Math.floor(h * scale));
   const useR11f = Boolean(useHdrFloat && typeof gl.R11F_G11F_B10F === 'number' && typeof gl.RGB === 'number');
   const intFmt = useR11f ? gl.R11F_G11F_B10F : useHdrFloat ? gl.RGBA16F : gl.RGBA8;
   const fmt = useR11f ? gl.RGB : gl.RGBA;
@@ -2295,9 +2310,8 @@ export const programsAndBuffersMethods = {
     gl.bindVertexArray(instVao);
 
     if (mesh.vbo) {
-      gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
-      bindVertexLayout(gl);
-      bindMeshEdges(gl, mesh.vbo);
+      wantMesh(gl, mesh.vbo);
+      bindMeshVertices(gl, mesh.vbo);
     }
 
     if (mesh.ebo) {
@@ -2385,13 +2399,13 @@ export const programsAndBuffersMethods = {
 
   _ensureBloomTargets(this: RendererContext): PingPongTargets | null {
     if (this.bloom) return this.bloom;
-    this.bloom = createHalfResHdrPingPongTargets(this, false);
+    this.bloom = createHdrPingPongTargets(this, false);
     return this.bloom;
   },
 
   _ensureRtgiTargets(this: RendererContext): PingPongTargets | null {
     if (this.rtgi) return this.rtgi;
-    this.rtgi = createHalfResHdrPingPongTargets(this, true);
+    this.rtgi = createHdrPingPongTargets(this, true, tracedLightScale);
     return this.rtgi;
   },
 
@@ -2447,8 +2461,10 @@ export const programsAndBuffersMethods = {
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
     gl.bindRenderbuffer(gl.RENDERBUFFER, null);
 
+    // Direct3D links a shader for its first output alone, and builds all of it at the first draw. The normals come
+    // first because they take the least work to build.
     const gbufferFbo = createFramebuffer(gl, {
-      colorAttachments: [rt0, rt1, rt2],
+      colorAttachments: [rt1, rt0, rt2],
       depthRenderbuffer: depthRbo,
     });
 

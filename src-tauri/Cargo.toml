@@ -1,6 +1,6 @@
 [package]
 name = "malfuture"
-version = "1.9.4"
+version = "1.9.6"
 description = "MALFUTURE — Free Cyberpunk Real-Time Strategy Game"
 authors = ["Chris Cheney"]
 edition = "2021"
@@ -37,3 +37,6 @@ brotli-decompressor = "6"
 crc32fast = "1"
 memmap2 = "0.9"
 tempfile = "3"
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common"] }

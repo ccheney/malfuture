@@ -1313,6 +1313,18 @@ export function buildDeterministicSectorHeadline(context: SectorTickerContext = 
   };
 }
 
+/**
+ * Settles like `pending`, or with null once `signal` aborts. The browser may never answer a request, and
+ * a promise it never settles keeps everything that waits on it in memory.
+ */
+function untilAborted<T>(pending: Promise<T>, signal: AbortSignal): Promise<T | null> {
+  return new Promise((resolve, reject) => {
+    if (signal.aborted) resolve(null);
+    else signal.addEventListener('abort', () => resolve(null), { once: true });
+    pending.then(resolve, reject);
+  });
+}
+
 export class LocalAiManager {
   private _enabled: boolean;
   private _banterCooldownMs: number;
@@ -1676,7 +1688,7 @@ export class LocalAiManager {
     );
   }
 
-  async _ensureReadyBaseSession(): Promise<LocalLanguageModelSession | null> {
+  async _ensureReadyBaseSession(signal?: AbortSignal): Promise<LocalLanguageModelSession | null> {
     if (this._destroyed || !this._enabled) return null;
     if (this._baseSession && this._sessionLang === this._resolvedModelLang) return this._baseSession;
     if (this._baseSessionPromise) return this._baseSessionPromise;
@@ -1698,6 +1710,7 @@ export class LocalAiManager {
       try {
         const session = await createSession({
           ...buildModelIoOptions(modelLang),
+          ...(signal ? { signal } : {}),
           initialPrompts: [{ role: 'system', content: this._getSystemPrompt() }],
         });
         if (this._destroyed || !this._enabled || gen !== this._sessionGen) {
@@ -1712,7 +1725,8 @@ export class LocalAiManager {
       } catch {
         return null;
       } finally {
-        this._baseSessionPromise = null;
+        // After a release this slot may already belong to a newer request.
+        if (gen === this._sessionGen) this._baseSessionPromise = null;
       }
     })();
 
@@ -1723,6 +1737,7 @@ export class LocalAiManager {
    * Base session for a sampling mode. Chrome takes `samplingMode` in `LanguageModel.create()` under the
    * sampling-parameters origin trial; without the token create() rejects it, and the plain base session
    * is used for that mode instead (allocated lazily only as fallback so it never idles in VRAM).
+   * Callers wait until the session opens, fails, or `releaseSessions()` ends the wait with null.
    */
   async _ensureModeSession(mode: SamplingMode): Promise<LocalLanguageModelSession | null> {
     if (this._destroyed || !this._enabled) return null;
@@ -1731,7 +1746,10 @@ export class LocalAiManager {
     const pending = this._modeSessionPromises.get(mode);
     if (pending) return pending;
     const gen = this._sessionGen;
-    const promise = (async () => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    this._activeControllers.add(controller);
+    const opening = (async () => {
       const lm = this._getLanguageModelApi();
       if (!lm || typeof lm.create !== 'function') return null;
       const avail = await this.checkAvailability();
@@ -1746,10 +1764,12 @@ export class LocalAiManager {
         session = await lm.create({
           ...buildModelIoOptions(modelLang),
           samplingMode: mode,
+          signal,
           initialPrompts: [{ role: 'system', content: this._getSystemPrompt() }],
         });
       } catch {
-        session = await this._ensureReadyBaseSession();
+        if (signal.aborted) return null;
+        session = await this._ensureReadyBaseSession(signal);
       }
       if (!session) return null;
       if (this._destroyed || !this._enabled || activeGen !== this._sessionGen) {
@@ -1764,11 +1784,15 @@ export class LocalAiManager {
       this._modeSessions.set(mode, session);
       return session;
     })();
+    // Not only create(): availability() can stay unanswered too, and it takes no signal.
+    const promise = untilAborted(opening, signal);
     this._modeSessionPromises.set(mode, promise);
     try {
       return await promise;
     } finally {
-      this._modeSessionPromises.delete(mode);
+      this._activeControllers.delete(controller);
+      // After a release this slot may already belong to a newer request.
+      if (this._modeSessionPromises.get(mode) === promise) this._modeSessionPromises.delete(mode);
     }
   }
 

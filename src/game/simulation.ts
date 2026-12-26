@@ -1649,6 +1649,8 @@ export class Simulation {
   _sepX: number;
   _sepZ: number;
   _groundUnitsBuf: SimUnitState[];
+  /** How many units chase each target. Counted again at every step. */
+  _chasersBuf: Map<number | string, number>;
   _flyingUnitsBuf: SimUnitState[];
   _aoeUnitsBuf: SimUnitState[];
   _aoeBuildingsBuf: SimBuildingState[];
@@ -2199,6 +2201,7 @@ export class Simulation {
     this._sepX = 0;
     this._sepZ = 0;
     this._groundUnitsBuf = [];
+    this._chasersBuf = new Map();
     this._flyingUnitsBuf = [];
     this._aoeUnitsBuf = [];
     this._aoeBuildingsBuf = [];
