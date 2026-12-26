@@ -421,3 +421,29 @@ test('Phase 6 Acceptance [4/5]: First simulation tick across SP hold and MP peer
   assert.equal(timeoutSessions.guest.simClockHeld, false);
   timeoutMesh.hostNet.leave();
 });
+
+test('Hitches shed excess simulation time at 1x and 2x without a growing backlog', () => {
+  for (const speed of [1, 2]) {
+    let ticks = 0;
+    const mock = { step: () => ticks++ };
+    let acc = 0;
+    for (let i = 0; i < 100; i++) {
+      const step = advanceHeldSimulation({ simClockHeld: false }, mock, acc, 0.25, SIM_DT, speed);
+      assert.equal(step.steppedTicks, speed === 2 ? 6 : 4);
+      assert.ok(step.accumulator <= SIM_DT);
+      acc = step.accumulator;
+    }
+    assert.equal(ticks, speed === 2 ? 600 : 400);
+    assert.equal(
+      advanceHeldSimulation({ simClockHeld: false }, mock, acc, 0.25, SIM_DT, speed, undefined, 2).steppedTicks,
+      2
+    );
+  }
+});
+
+test('Standard ticks stay on the integer tick clock through 20,000 steps', () => {
+  const s = new Simulation({ mapId: 'rustbasin', seed: 1337, enableAI: false });
+  for (let i = 0; i < 20000; i++) s.step();
+  assert.equal(s.tick, 20000);
+  assert.equal(s.time, 20000 * SIM_DT);
+}, 120000);

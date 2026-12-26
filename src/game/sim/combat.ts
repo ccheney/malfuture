@@ -1429,8 +1429,7 @@ export const combatMethods = {
     const empSpeedMult = (u.empTimer || 0) > 0 ? 0.35 : 1.0;
     let craterSpeedMult = 1.0;
     if (!u.flying && this.map.craterDepth) {
-      const cTile = this.map.worldToTile(u.x, u.z);
-      const craterVal = this.map.craterDepth[cTile.tz * MAP_SIZE + cTile.tx] || 0;
+      const craterVal = this.map.craterDepth[tileCoord(u.z) * MAP_SIZE + tileCoord(u.x)] || 0;
       if (craterVal > 0.12) {
         craterSpeedMult = clamp(1.0 - craterVal * 0.45, 0.52, 1.0);
       }
@@ -1467,8 +1466,10 @@ export const combatMethods = {
     );
     const dirX = dx / dist;
     const dirZ = dz / dist;
-    const nx = clamp(u.x + dirX * stepDist, 1.0, WORLD_SIZE - 1.0);
-    const nz = clamp(u.z + dirZ * stepDist, 1.0, WORLD_SIZE - 1.0);
+    // Bound tiny libm differences before separation can amplify them into
+    // different routes on another runtime.
+    const nx = Math.round(clamp(u.x + dirX * stepDist, 1.0, WORLD_SIZE - 1.0) * 1e8) / 1e8;
+    const nz = Math.round(clamp(u.z + dirZ * stepDist, 1.0, WORLD_SIZE - 1.0) * 1e8) / 1e8;
 
     if (u.flying || this.pathfinder.canMoveWorldFast(u.x, u.z, nx, nz, alliance, moveCode, u.team)) {
       u.vx = (nx - u.x) / dt;
@@ -1484,14 +1485,20 @@ export const combatMethods = {
       u.y = movementHeight(this, u, u.x, u.z);
     } else if (!this.pathfinder.isWorldWalkableFast(u.x, u.z, alliance, moveCode, u.team)) {
       // Unit is currently trapped on an unwalkable tile (e.g. inside a structure footprint): guide straight out to nearest walkable ground
-      const curTile = this.map.worldToTile(u.x, u.z);
-      const goalTile = this.map.worldToTile(wp.x, wp.z);
+
       const movementClass = moveCode === 1 ? 'hover' : 'ground';
-      const escapeTile = this.pathfinder.findNearestWalkable(curTile.tx, curTile.tz, 6, goalTile.tx, goalTile.tz, {
-        teamAlliance: alliance,
-        teamId: u.team,
-        movementClass,
-      });
+      const escapeTile = this.pathfinder.findNearestWalkable(
+        tileCoord(u.x),
+        tileCoord(u.z),
+        6,
+        tileCoord(wp.x),
+        tileCoord(wp.z),
+        {
+          teamAlliance: alliance,
+          teamId: u.team,
+          movementClass,
+        }
+      );
       if (escapeTile) {
         const ew = this.map.tileToWorld(escapeTile.tx, escapeTile.tz);
         const edx = ew.x - u.x;
@@ -1834,4 +1841,8 @@ function findSecondaryTarget(
   }
 
   return best;
+}
+
+function tileCoord(n: number) {
+  return clamp(Math.floor(n / TILE_SIZE), 0, MAP_SIZE - 1);
 }

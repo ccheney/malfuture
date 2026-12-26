@@ -1549,7 +1549,6 @@ export class Simulation {
   rng: SeededRNG;
   tick: number;
   time: number;
-  accumulator: number;
   nextEntityId: number;
   map: SimMap;
   crystalSim: SimCrystalSim;
@@ -1590,6 +1589,7 @@ export class Simulation {
   scrapFieldById: Map<number, SimScrapField>;
   _allyMatrix: Uint8Array;
   _enemyMatrix: Uint8Array;
+  _victoryAllBuildings: Int32Array;
   _victoryEssential: Int32Array;
   _victoryCoreProd: Int32Array;
   _victoryTotalUnits: Int32Array;
@@ -1809,7 +1809,6 @@ export class Simulation {
     this.rng = new SeededRNG(this.seed);
     this.tick = 0;
     this.time = 0;
-    this.accumulator = 0;
     this.nextEntityId = 1;
 
     this.map = (providedMap || generateMap(mapId, this.seed, procedural)) as SimMap;
@@ -2140,6 +2139,7 @@ export class Simulation {
     this.unitRepairDroneById = new Map();
     this.scrapFieldById = new Map();
     const vLen = Math.max(8, this.teams.length);
+    this._victoryAllBuildings = new Int32Array(vLen);
     this._victoryEssential = new Int32Array(vLen);
     this._victoryCoreProd = new Int32Array(vLen);
     this._victoryTotalUnits = new Int32Array(vLen);
@@ -2732,15 +2732,6 @@ export class Simulation {
     );
   }
 
-  update(frameDt: number): void {
-    if (!Number.isFinite(frameDt) || frameDt <= 0) return;
-    this.accumulator += Math.min(frameDt, 0.25);
-    while (this.accumulator >= SIM_DT) {
-      this.step(SIM_DT);
-      this.accumulator -= SIM_DT;
-    }
-  }
-
   step(dt = SIM_DT): void {
     const stepDt = typeof dt === 'number' && Number.isFinite(dt) && dt > 0 ? dt : SIM_DT;
     if (this.gameOver) return;
@@ -2775,7 +2766,9 @@ export class Simulation {
     stepDronePrevAndDecay(this.unitRepairDrones, stepDt, true);
 
     this.tick++;
-    this.time += stepDt;
+    // A standard step uses the integer tick as its clock. Custom scenario
+    // steps and deliberately shifted clocks keep their explicit offset.
+    this.time = stepDt === SIM_DT && this.time === (this.tick - 1) * SIM_DT ? this.tick * SIM_DT : this.time + stepDt;
     for (let t = 0; t < this.teams.length; t++) {
       if (this.teams[t]) this.teams[t].alloyDrain = 0;
     }
@@ -2939,6 +2932,7 @@ export class Simulation {
     capable: Uint8Array;
   } {
     if (this._victoryEssential.length < teamCount) {
+      this._victoryAllBuildings = new Int32Array(teamCount);
       this._victoryEssential = new Int32Array(teamCount);
       this._victoryCoreProd = new Int32Array(teamCount);
       this._victoryTotalUnits = new Int32Array(teamCount);
@@ -2949,7 +2943,8 @@ export class Simulation {
       this._victoryAliveTeams = new Uint32Array(teamCount);
     }
     const essentialCount = this._victoryEssential;
-    const allBuildingsCount = new Int32Array(teamCount);
+    const allBuildingsCount = this._victoryAllBuildings;
+    allBuildingsCount.fill(0, 0, teamCount);
     const coreProdCount = this._victoryCoreProd;
     const totalUnits = this._victoryTotalUnits;
     const mcvCount = this._victoryMcv;

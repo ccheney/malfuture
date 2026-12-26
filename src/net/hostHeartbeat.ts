@@ -48,7 +48,7 @@ export class HostBackgroundTicker {
   constructor(opts: HostBackgroundTickerOptions) {
     this._intervalMs = Math.max(20, Math.min(250, Number(opts.intervalMs) || 50));
     this._onTick = opts.onTick;
-    this._now = opts.now ?? (() => Date.now());
+    this._now = opts.now ?? (() => performance.now());
   }
 
   isRunning(): boolean {

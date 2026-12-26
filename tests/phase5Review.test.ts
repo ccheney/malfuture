@@ -1737,7 +1737,7 @@ test('signs follow a replay rewind: a sign on a prop destroyed after a keyframe 
 
   const kf = sim.captureKeyframe();
   sim.damageProp(sign, 1e6, null);
-  for (let i = 0; i < 80; i++) sim.update(SIM_DT);
+  for (let i = 0; i < 80; i++) sim.step(SIM_DT);
   assert.equal(sign.state, 'destroyed');
   assert.equal(near().length, 0, 'a destroyed prop shows no sign');
 

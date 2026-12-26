@@ -531,7 +531,7 @@ test('A rewind keeps the prop objects the renderer holds, so a prop destroyed la
 
   // Destroy, then rewind: the prop is drawn again at its built scale.
   sim.damageProp(a, 1e6, null);
-  for (let i = 0; i < 80; i++) sim.update(SIM_DT);
+  for (let i = 0; i < 80; i++) sim.step(SIM_DT);
   assert.equal(a.state, 'destroyed');
   sync();
   assert.equal(scaleOf(0), 0, 'a destroyed prop is drawn at scale 0');
@@ -547,7 +547,7 @@ test('A rewind keeps the prop objects the renderer holds, so a prop destroyed la
   // Rewind, then destroy: the held object is the one the sim destroys.
   const liveB = must(sim.destructibleProps.find((p) => p.propId === b.propId));
   sim.damageProp(liveB, 1e6, null);
-  for (let i = 0; i < 80; i++) sim.update(SIM_DT);
+  for (let i = 0; i < 80; i++) sim.step(SIM_DT);
   sync();
   assert.equal(scaleOf(1), 0, 'a prop destroyed after the rewind is drawn at scale 0');
   assert.equal(liveB, b, 'the sim destroyed the object the batch holds');

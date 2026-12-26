@@ -118,7 +118,7 @@ import { resolveSkirmishSeed } from './game/map/constants.js';
 import { commandCoreOffer, queuedPopulation } from './game/sim/commandCore.js';
 import { acceptsStance } from './ui/supportHud.js';
 import { LEGACY_BUS_CUES } from './game/sim/economy.js';
-import { Simulation, validateSavedMatchPayload, type SimBuildingState, type SimUnitState } from './game/simulation.js';
+import { Simulation, validateSavedMatchPayload, type SimUnitState } from './game/simulation.js';
 import {
   dropOptimisticQueueEntry,
   isOptimisticQueueEntry,
@@ -908,6 +908,7 @@ async function main(): Promise<void> {
   };
 
   const frameHold = new FrameHold();
+  const frameState: unknown[] = [];
   let campaignSession: CampaignSessionController | null = null;
   const dispatchCommand = (cmd: string, payload: Record<string, unknown> = {}): boolean => {
     frameHold.wake();
@@ -7387,6 +7388,7 @@ async function main(): Promise<void> {
     if (document.visibilityState === 'hidden' && sim && !sim.gameOver && sim.winner == null && dialogs.hasActiveMatch) {
       saveAutosave();
     }
+    accumulator = 0;
     syncHostBackgroundTicker();
     if (document.visibilityState === 'visible') {
       prevTime = performance.now();
@@ -9179,6 +9181,32 @@ async function main(): Promise<void> {
     const wasDebriefSettled = frameHold.debriefSettled;
     // The next track starts whenever its file is ready, also in a pause.
     const musicShown = getHudMusicState();
+    // Only frozen pictures need a change signature. Reuse the same
+    // storage even for large selections and compare ids without hashing.
+    if (uiState.paused || sim?.gameOver) {
+      frameState[0] = sim;
+      frameState[1] = sim?.tick;
+      frameState[2] = uiState.paused;
+      frameState[3] = uiState.mode;
+      frameState[4] = uiState.placement.active;
+      frameState[5] = uiState.selectedMapObject;
+      frameState[6] = uiState.selectedIds.length;
+      frameState[7] = dialogsRef?.isAnyModalOpen?.();
+      frameState[8] = isObserving();
+      frameState[9] = povTeam;
+      frameState[10] = renderer?.ignoreFog;
+      frameState[11] = renderer?._shadersReady;
+      frameState[12] = relief.level;
+      frameState[13] = musicShown?.title;
+      frameState[14] = musicShown?.mode;
+      frameState[15] = gameCanvas!.width;
+      frameState[16] = gameCanvas!.height;
+      frameState[17] = cachedCanvasCssW;
+      frameState[18] = cachedCanvasCssH;
+      frameState[19] = window.devicePixelRatio;
+      frameState.length = 20 + uiState.selectedIds.length;
+      for (let i = 0; i < uiState.selectedIds.length; i++) frameState[20 + i] = uiState.selectedIds[i];
+    }
     const drawFrame = frameHold.step({
       now,
       paused: uiState.paused,
@@ -9190,29 +9218,7 @@ async function main(): Promise<void> {
         (import.meta.env.DEV && devReviewActive),
       animating: uiState.orderMarkers.length > 0 || uiState.marquee.active || Boolean(renderer?.catchingUp),
       view: camera.viewProj,
-      state: [
-        sim,
-        sim?.tick,
-        uiState.paused,
-        uiState.mode,
-        uiState.placement.active,
-        uiState.selectedMapObject,
-        uiState.selectedIds.length,
-        ...uiState.selectedIds,
-        dialogsRef?.isAnyModalOpen?.(),
-        isObserving(),
-        povTeam,
-        renderer?.ignoreFog,
-        renderer?._shadersReady,
-        relief.level,
-        musicShown?.title,
-        musicShown?.mode,
-        gameCanvas!.width,
-        gameCanvas!.height,
-        cachedCanvasCssW,
-        cachedCanvasCssH,
-        window.devicePixelRatio,
-      ],
+      state: frameState,
     });
     const covered = Boolean(dialogs?.lobbyStage?.covering);
     // The lobby is where relief recovers between matches, so it stays on the record.
@@ -9233,18 +9239,6 @@ async function main(): Promise<void> {
       if (tickChanged) {
         lastFrameSimTick = simTick;
         recordPlaceCombatStats(sim, getLocalTeam());
-        // Sync render-friendly radiation/rally aliases only when sim advances (20 Hz)
-        for (let i = 0; i < sim.units.length; i++) {
-          const u = sim.units[i] as SimUnitState & { irradiated?: boolean };
-          u.irradiated = Boolean(u.takingRad);
-        }
-        for (let i = 0; i < sim.buildings.length; i++) {
-          const b = sim.buildings[i] as SimBuildingState & { rallyX?: number; rallyZ?: number };
-          if (b.rallyPoint) {
-            b.rallyX = b.rallyPoint.x;
-            b.rallyZ = b.rallyPoint.z;
-          }
-        }
       }
 
       const modalOpen = Boolean(dialogsRef?.isAnyModalOpen?.());
