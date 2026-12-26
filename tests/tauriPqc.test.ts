@@ -19,6 +19,8 @@ import {
   signHostAction,
   verifyServerKeyBundle,
 } from '../src/net/pqc.js';
+import { P2PRoom } from '../src/net/p2p.js';
+import { signalAuthAction } from '../src/net/pqcShared.js';
 import { BootSplashController } from '../src/ui/bootSplash.js';
 
 function withMockedRuntime(
@@ -60,6 +62,62 @@ function withMockedRuntime(
   });
 }
 
+async function verifyRoomSigning() {
+  let registration: Record<string, unknown> | undefined;
+  const room = new P2PRoom({
+    enableSignal: false,
+    enableTrackers: false,
+    enableBroadcastChannel: false,
+    signalFetch: async (_, opts) => {
+      registration = JSON.parse(String(opts?.body));
+      return Response.json({ ok: true });
+    },
+  });
+  try {
+    const info = await room.hostRoom('Host', { roomCode: 'MALF-ABCD' });
+    assert.ok(info);
+    const { roomCode, peerId } = info;
+    await room._signalPost({ action: 'host', roomCode, peerId, hostSecret: 'a'.repeat(32), maxPeers: 5 });
+    assert.ok(registration);
+    const key = registration.hostPqcPublicKey;
+    assert.ok(typeof key === 'string' && key);
+    const verify = (auth: unknown, action: string) =>
+      verifyHostPqcAuth({
+        auth,
+        action,
+        roomCode,
+        expectedPublicKey: key,
+        expectedAlg: 'ML-DSA-65',
+        consumeNonce: async () => true,
+      });
+    await verify(registration.pqcAuth, signalAuthAction(registration));
+    const proof = room.seatProof(5);
+    assert.ok(proof);
+    const [timestamp, nonce, signature] = proof.split('.');
+    const claim = { alg: 'ML-DSA-65', timestamp: Number(timestamp), nonce, signature };
+    await verify(claim, 'seat-v1:5');
+    await assert.rejects(verify(claim, 'seat-v1:4'), /invalid host PQC signature/);
+  } finally {
+    room.close();
+  }
+}
+
+test('WebCrypto can sign room handshakes and private seat proofs without a KEM provider', async () => {
+  const subtle = globalThis.crypto.subtle;
+  const signingOnly = {
+    generateKey: subtle.generateKey.bind(subtle),
+    exportKey: subtle.exportKey.bind(subtle),
+    digest: subtle.digest.bind(subtle),
+    sign: subtle.sign.bind(subtle),
+  };
+  await withMockedRuntime({ subtle: signingOnly }, async () => {
+    const caps = await detectWebCryptoPqcSupport();
+    assert.equal(caps.supported, false);
+    assert.equal(caps.mlDsa65, true);
+    await verifyRoomSigning();
+  });
+});
+
 test('PQC falls back cleanly to unsupported in non-PQC browsers (Safari/Firefox) without Tauri', async () => {
   await withMockedRuntime({ subtle: {} }, async () => {
     const caps = await detectWebCryptoPqcSupport();
@@ -86,7 +144,7 @@ test('PQC delegates transparently to Tauri Rust FIPS 203/204 IPC when WebView la
 
   await withMockedRuntime(
     {
-      subtle: {},
+      subtle: { digest: globalThis.crypto.subtle.digest.bind(globalThis.crypto.subtle) },
       invoke: async (cmd: string, rawArgs?: Record<string, unknown>) => {
         calls.push(cmd);
         if (cmd === 'pqc_capabilities') {
@@ -193,6 +251,7 @@ test('PQC delegates transparently to Tauri Rust FIPS 203/204 IPC when WebView la
         consumeNonce: async () => true,
       });
 
+      await verifyRoomSigning();
       const kemKp = await generateHostKemKeyPair('ML-KEM-768');
       const enc = await encapsulateForPeer(kemKp.publicKey, 'ML-KEM-768');
       const dec = await decapsulateFromPeer(kemKp.privateKey, enc.ciphertext, 'ML-KEM-768');

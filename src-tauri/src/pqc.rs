@@ -669,6 +669,35 @@ mod tests {
     }
 
     #[test]
+    fn native_room_signer_accepts_signal_and_seat_ipc_payloads() {
+        let state = PqcState::new();
+        let key = generate_dsa_keypair(&state, "ML-DSA-65").unwrap();
+        let wire = serde_json::to_value(&key).unwrap();
+        // The WebView constructs these domain-specific inputs and sends the
+        // native handle through the existing pqc_dsa_sign command.
+        let actions = [
+            r#"signal-v1:["poll","0123456789abcdef0123456789abcdef",null,5,null,null,null,[],0]"#,
+            "seat-v1:5",
+        ];
+        for action in actions {
+            let text = format!(
+                "malfuture-host-auth-v1:{action}:MALF-ABCD:1700000000000:nonce1234567890ab"
+            );
+            let args = serde_json::from_value(serde_json::json!({
+                "alg": wire["alg"],
+                "keyHandle": wire["keyHandle"],
+                "messageText": text,
+            }))
+            .unwrap();
+            let signature = sign_dsa(&state, args).unwrap();
+            let public_key = wire["publicKey"].as_str().unwrap();
+            assert!(verify_dsa_signature("ML-DSA-65", public_key, &text, &signature).unwrap());
+            let different_room = text.replace("MALF-ABCD", "MALF-EFGH");
+            assert!(!verify_dsa_signature("ML-DSA-65", public_key, &different_room, &signature).unwrap());
+        }
+    }
+
+    #[test]
     fn round_trips_ml_kem_768_encapsulate_and_decapsulate() {
         let state = PqcState::new();
         let kp = generate_kem_keypair(&state, "ML-KEM-768").unwrap();
