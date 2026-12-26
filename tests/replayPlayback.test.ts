@@ -298,6 +298,28 @@ test('Issue #123: the replay summary records the winning alliance and its teams,
   assert.deepEqual(must(back.summary).winningTeams, [0, 1]);
 });
 
+test('#481: an older simulation version cannot override replay format and map refusals', async () => {
+  const manager = new ReplayManager();
+  const recorded = recordBareRustbasinReplay(10);
+  const compatible = { ...recorded, header: { ...recorded.header, simVersion: '1.9.0' } };
+  const notices: string[] = [];
+  const options = { onVersionNotice: (old: string) => notices.push(old) };
+  const refused = /This replay was recorded on an older version of the game/;
+  for (const [patch, reason] of [
+    [{ format: 'other' }, /Unsupported replay format/],
+    [{ v: recorded.v - 1 }, refused],
+    [{ mapgenVersion: recorded.mapgenVersion - 1 }, refused],
+  ] as const) {
+    const invalid = { ...compatible, ...patch };
+    await assert.rejects(manager.importReplayData(JSON.stringify(invalid)), reason);
+    assert.throws(() => manager.loadReplay(invalid, options), reason);
+  }
+  assert.deepEqual(notices, []);
+  const bytes = await manager.exportReplayBytes(compatible);
+  manager.loadReplay(await manager.importReplayData(bytes), options);
+  assert.deepEqual(notices, ['1.9.0']);
+});
+
 test('Issue #123: loading a replay checks team count, command count and string fields', () => {
   const rm = new ReplayManager();
   rm.startRecording({ mapId: 'rustbasin', teams: [{ id: 0 }, { id: 1 }] });
