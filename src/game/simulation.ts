@@ -1195,7 +1195,7 @@ export interface SimPathfinder {
   ) => { tx: number; tz: number } | null;
   findPathWorld: FindPathWorldFn;
   _gridVersion?: number;
-  invalidateReachabilityCache?: () => void;
+  invalidateReachabilityCache?: Pathfinder['invalidateReachabilityCache'];
   forgetSearches?: () => void;
   [key: string]: unknown;
 }

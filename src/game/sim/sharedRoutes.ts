@@ -93,6 +93,14 @@ export class GoalField {
     return this;
   }
 
+  touches(minX: number, minZ: number, maxX: number, maxZ: number): boolean {
+    for (let z = minZ; z <= maxZ; z++)
+      for (let x = minX; x <= maxX; x++) {
+        if (this.dist[z * MAP_SIZE + x] !== UNSEEN) return true;
+      }
+    return false;
+  }
+
   /** Walking distance from a tile to the goal, or Infinity. */
   distance(tile: number): number {
     const { dist, bands, counts } = this;
@@ -232,6 +240,15 @@ export class SharedRoutes {
   constructor(ground: Ground, fields: GoalField[] = []) {
     this.ground = ground;
     this.fields = fields;
+  }
+
+  invalidate(minX: number, minZ: number, maxX: number, maxZ: number): void {
+    this.regions = undefined;
+    this.shores.clear();
+    for (let i = this.fields.length - 1; i >= 0; i--) {
+      const field = this.fields[i];
+      if (field.ground === this.ground && field.touches(minX, minZ, maxX, maxZ)) this.fields.splice(i, 1);
+    }
   }
 
   /**
