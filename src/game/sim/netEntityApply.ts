@@ -1,3 +1,4 @@
+import { applyHarvest, type HarvestState } from './harvestState.js';
 import { applyFields, copyFields, unitFields, buildingFields } from './fieldSchema.js';
 /** Apply guest rosters in two hot loops, preserving entity identity and packet order. */
 import { TILE_SIZE, clamp } from '../../engine/math.js';
@@ -215,6 +216,9 @@ export function reconcileGuestUnits(sim: Simulation, snap: NetSnapshot, localTea
         restoreAirlift(u, row[34] as AirliftState | undefined);
       }
       applyFields(unitFields, u, ufm, true);
+      applyHarvest(u.harvester, ufm?.worker as HarvestState | undefined);
+      u.bountyMarkTeam = typeof ufm?.bm === 'number' ? ufm.bm : null;
+      u.morphing = Boolean(ufm?.mo);
       if (typeof ufm?.pc === 'number') u.popCost = ufm.pc;
       applySupportState(u, ufm?.support as SupportState | undefined);
       if (ufm) {

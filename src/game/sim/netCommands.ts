@@ -1,3 +1,4 @@
+import { packHarvest } from './harvestState.js';
 import { packPropStates } from './propState.js';
 import { packFields, copyFields, unitFields, buildingFields, teamCooldowns } from './fieldSchema.js';
 /**
@@ -1018,6 +1019,9 @@ function packUnitStatus(u: SimUnitState, defaultPopCost: number | undefined): Re
   let fields: Record<string, unknown> | null = packFields(unitFields, u) ?? null;
   const support = copySupportState(u);
   if (support) (fields ??= {}).support = support;
+  if (u.harvester) (fields ??= {}).worker = packHarvest(u.harvester);
+  if (u.bountyMarkTeam != null) (fields ??= {}).bm = u.bountyMarkTeam;
+  if (u.morphing) (fields ??= {}).mo = 1;
   if ((u.maxShieldHp ?? 0) > 0) {
     (fields ??= {}).sh = r1(u.shieldHp ?? 0);
     fields.msh = r1(u.maxShieldHp);

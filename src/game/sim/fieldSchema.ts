@@ -21,6 +21,18 @@ export const unitFields = [
   ['preyMarkTimer', 'pm', 0],
   ['burnTimer', 'br', 0],
   ['burnDps', 'bd', 0],
+  ['harpoonSlowMult', 'hs', 1],
+  ['morphArmorMult', 'ma', 1],
+  ['decoyDamageMult', 'dd', 1],
+  ['thermalMarkMult', 'mm', 1],
+  ['preyHuntTimer', 'ph', 0],
+  ['preySpeedMult', 'ps', 1],
+  ['slagSlowTimer', 'sg', 0],
+  ['slagSlowMult', 'sm', 1],
+  ['magneticSlowTimer', 'mg', 0],
+  ['magneticSlowMult', 'ms', 1],
+  ['sightJamTimer', 'jt', 0],
+  ['sightJamMult', 'jm', 1],
 ] as const satisfies readonly Field<keyof SimUnitState & string>[];
 export const buildingFields = [
   ...mirror,

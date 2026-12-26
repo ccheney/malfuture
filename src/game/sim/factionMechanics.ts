@@ -158,7 +158,6 @@ export interface FactionUnitLike extends Partial<UnitState> {
   leapCooldown?: number;
   pounceCooldown?: number;
   morphTargetType?: string | null;
-  morphTarget?: string | null;
   morphProgress?: number;
   morphing?: boolean;
   morphArmorMult?: number;
@@ -1856,7 +1855,7 @@ export function applyChitinForm(u: FactionUnitLike, type: string, research?: Rea
   u.sight = def.sight + (research?.has('upg_sensors') ? 3 : 0) + (research?.has('upg_sat_optics') ? 4 : 0);
   u.radResist = FACTIONS.chitin.vitrixImmune ? 1 : def.radResist;
   u.popCost = def.popCost;
-  u.weapon = def.weapon ? { ...def.weapon } : null;
+  u.weapon = def.weapon;
   u.maglev = !!def.maglev;
   u.hoverOffset = def.hoverOffset || 0;
   u.canCrossWater = !!def.canCrossWater;
@@ -1888,7 +1887,7 @@ export function stepChitinCombatPassives(sim: FactionMechanicsSimLike, dt: numbe
     if (getTeamFaction(sim, u.team) !== 'chitin') continue;
 
     // Cocoon Morph tick
-    const morphDest = u.morphTargetType ?? u.morphTarget;
+    const morphDest = u.morphTargetType;
     if (morphDest && (u.morphing || (u.morphProgress ?? 0) > 0)) {
       u.vx = 0;
       u.vz = 0;
@@ -1908,7 +1907,6 @@ export function stepChitinCombatPassives(sim: FactionMechanicsSimLike, dt: numbe
           u.y = movementHeight(sim, u, u.x, u.z);
         }
         u.morphTargetType = null;
-        u.morphTarget = null;
         u.morphProgress = 0;
         u.morphing = false;
         u.morphArmorMult = 1.0;
@@ -2018,7 +2016,6 @@ export function startChitinMorph(
     ts.credits -= deltaCredits;
     ts.alloy = (ts.alloy ?? 0) - deltaAlloy;
     u.morphTargetType = morphType;
-    u.morphTarget = morphType;
     u.morphing = true;
     u.morphProgress = 0.001;
     u.morphArmorMult = C.morphCocoonArmorMult;
