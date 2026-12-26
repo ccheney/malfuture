@@ -1,3 +1,4 @@
+import { SAVE_VERSION } from './saveVersion.js';
 import { applyPropStates, finishPropCollapse, packPropStates } from './propState.js';
 import { applyFields, copyFields, unitFields, buildingFields, teamCooldowns, type EffectState } from './fieldSchema.js';
 /**
@@ -346,7 +347,7 @@ interface SavedCrater {
   depth?: number;
 }
 
-export const SAVE_VERSION = 2;
+export { SAVE_VERSION };
 
 /**
  * Pure check of a saved simulation snapshot (`serializeState()` output). Throws a plain,
