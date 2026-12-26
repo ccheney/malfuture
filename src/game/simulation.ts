@@ -1,3 +1,4 @@
+import { createPathRequests, beginNavigationTick } from './sim/pathRequests.js';
 import { updateUpkeep } from './sim/upkeep.js';
 import { SIM_DT, AI_DIFFICULTIES } from './config.js';
 import { updateCrystalSim, type CrystalSimLike } from './crystalSim.js';
@@ -69,6 +70,7 @@ export { SAVE_VERSION, validateSavedSnapshot, validateSavedMatchPayload } from '
 
 /** Authoritative 20 Hz simulation. The shell owns sequencing and delegates domain rules. */
 export class Simulation {
+  pathRequests = createPathRequests();
   constructor(mapOrOptions: SimMap | SimulationOptions = {}, maybeOptions: SimulationOptions | null = null) {
     initializeSimulation.call(this, mapOrOptions, maybeOptions);
   }
@@ -467,6 +469,7 @@ export class Simulation {
     stepDronePrevAndDecay(this.unitRepairDrones, stepDt, true);
 
     this.tick++;
+    beginNavigationTick(this);
     // A standard step uses the integer tick as its clock. Custom scenario
     // steps and deliberately shifted clocks keep their explicit offset.
     this.time = stepDt === SIM_DT && this.time === (this.tick - 1) * SIM_DT ? this.tick * SIM_DT : this.time + stepDt;

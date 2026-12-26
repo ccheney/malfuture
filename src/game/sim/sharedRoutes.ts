@@ -93,6 +93,14 @@ export class GoalField {
     return this;
   }
 
+  touches(minX: number, minZ: number, maxX: number, maxZ: number): boolean {
+    for (let z = minZ; z <= maxZ; z++)
+      for (let x = minX; x <= maxX; x++) {
+        if (this.dist[z * MAP_SIZE + x] !== UNSEEN) return true;
+      }
+    return false;
+  }
+
   /** Walking distance from a tile to the goal, or Infinity. */
   distance(tile: number): number {
     const { dist, bands, counts } = this;
@@ -234,13 +242,30 @@ export class SharedRoutes {
     this.fields = fields;
   }
 
+  invalidate(minX: number, minZ: number, maxX: number, maxZ: number): void {
+    this.regions = undefined;
+    this.shores.clear();
+    for (let i = this.fields.length - 1; i >= 0; i--) {
+      const field = this.fields[i];
+      if (field.ground === this.ground && field.touches(minX, minZ, maxX, maxZ)) this.fields.splice(i, 1);
+    }
+  }
+
   /**
    * The corner tiles from start to goal, both included. Empty if nothing leads there, unless a
    * partial route may stop as close as the mover can get. Null leaves the question to A*.
    */
-  route(start: number, goal: number, landmarks: number[], allowPartial: boolean): number[] | null {
-    const found = this.connect(start, goal, landmarks);
-    if (found) return found;
+  route(
+    start: number,
+    goal: number,
+    landmarks: number[],
+    allowPartial: boolean,
+    reserve?: (goal: number) => boolean
+  ): number[] | null {
+    const found = this.connect(start, goal, landmarks, reserve);
+    // The scheduled search already has a bounded A* fallback for an
+    // isolated shore. Do not also flood all connected regions.
+    if (found || reserve) return found;
     const regions = this.regionsOf();
     if (regions[start] === regions[goal]) return null;
     if (!allowPartial) return [];
@@ -248,7 +273,12 @@ export class SharedRoutes {
     return end === start ? [] : this.connect(start, end, landmarks);
   }
 
-  private connect(start: number, goal: number, landmarks: number[]): number[] | null {
+  private connect(
+    start: number,
+    goal: number,
+    landmarks: number[],
+    reserve?: (goal: number) => boolean
+  ): number[] | null {
     if (this.ground.sees(start, goal, true)) return [start, goal];
     // By way of the best landmark a unit walks no farther than `most`. No way is shorter than `least`:
     // from there it could walk on to the landmark, and that would beat the landmark's own distance.
@@ -257,6 +287,7 @@ export class SharedRoutes {
     let least = octile(start, goal);
     for (const landmark of landmarks) {
       if (octile(landmark, goal) > AROUND) continue;
+      if (reserve && !reserve(landmark)) continue;
       const other = this.field(landmark);
       const toStart = other.distance(start);
       const toGoal = other.distance(goal);
@@ -273,6 +304,7 @@ export class SharedRoutes {
       for (let i = 1; path && i < path.length; i++) walk += octile(path[i - 1], path[i]);
       if (path && walk <= least * (1 + SLACK) + SPARE) return path;
     }
+    if (reserve && !reserve(goal)) return null;
     const own = this.field(goal);
     if (own.distance(start) === Infinity) return null;
     if (landmarks.length < MAX_LANDMARKS && !landmarks.includes(goal)) landmarks.push(goal);

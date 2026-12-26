@@ -1696,6 +1696,8 @@ export type FindPathWorldFn = (
     teamId?: number;
     movementClass?: string;
     allowPartial?: boolean;
+    clearance?: 1 | 2 | 3;
+    work?: import('./pathfinding.js').PathWork;
     shared?: boolean;
     landmarks?: number[];
   }

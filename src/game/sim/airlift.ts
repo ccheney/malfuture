@@ -1,4 +1,5 @@
 /** Infantry transfers. Only the ship participates in targeting, movement and fog while airborne. */
+import { queryRoute } from './pathRequests.js';
 import { TILE_SIZE, WORLD_SIZE } from '../../engine/math.js';
 import { UNITS } from '../config.js';
 import type { SimUnitState, Simulation } from '../simulation.js';
@@ -130,11 +131,7 @@ function loadDropship(this: Simulation, team: number, unitIds: readonly number[]
     } else {
       // An unreachable rendezvous must leave existing orders intact. The ordinary move
       // fallback can end too far away to board when the ship hovers over water.
-      const path = this.pathfinder.findPathWorld(unit.x, unit.z, ship.x, ship.z, {
-        teamId: team,
-        teamAlliance: this._getAlliance(team),
-        movementClass: unit.movementClass,
-      });
+      const path = queryRoute(this, unit, ship.x, ship.z)?.path ?? [];
       if (!path.length || distance(ship, path[path.length - 1]) > BOARD_DISTANCE) continue;
       startUnitMove(unit, ship.x, ship.z, path, false);
       unit._pendingGarrisonId = undefined;

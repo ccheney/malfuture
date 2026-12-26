@@ -63,7 +63,7 @@ export interface FactionTacticsContext {
   perceptionSnap?: Partial<AIPerceptionSnapshot> | null;
   influenceMap?: AIInfluenceMap | null;
   home: { x: number; z: number };
-  retreatingUnitIds?: ReadonlySet<number>;
+  retreatingUnitIds?: Pick<ReadonlySet<number>, 'has'>;
   reservedUnitIds?: ReadonlySet<number>;
   state?: FactionTacticsState;
   nomadicMigrating?: boolean;
@@ -112,7 +112,7 @@ function isCompletedOnline(b: AIBuildingState): boolean {
   return b.hp > 0 && (b.buildProgress ?? 1.0) >= 1.0 && !b.poweredOff;
 }
 
-function isAvailableCombat(u: AIUnitState, retreating: ReadonlySet<number>): boolean {
+function isAvailableCombat(u: AIUnitState, retreating: Pick<ReadonlySet<number>, 'has'>): boolean {
   return (
     u.hp > 0 &&
     !u.garrisonedIn &&
@@ -427,7 +427,7 @@ export function computeRustbornForwardStagePoint(ctx: {
 function runIronbloomTactics(
   ctx: FactionTacticsContext,
   st: FactionTacticsState,
-  retreating: ReadonlySet<number>,
+  retreating: Pick<ReadonlySet<number>, 'has'>,
   reserved: ReadonlySet<number>,
   now: number,
   actions: string[]
@@ -515,7 +515,7 @@ function runIronbloomTactics(
 function runGlassboneTactics(
   ctx: FactionTacticsContext,
   st: FactionTacticsState,
-  retreating: ReadonlySet<number>,
+  retreating: Pick<ReadonlySet<number>, 'has'>,
   reserved: ReadonlySet<number>,
   now: number,
   actions: string[]
@@ -615,7 +615,7 @@ function runGlassboneTactics(
 function runChitinTactics(
   ctx: FactionTacticsContext,
   st: FactionTacticsState,
-  retreating: ReadonlySet<number>,
+  retreating: Pick<ReadonlySet<number>, 'has'>,
   now: number,
   actions: string[]
 ): void {
@@ -740,7 +740,7 @@ function resolveShieldPullbackPoint(
 function runAureliaTactics(
   ctx: FactionTacticsContext,
   st: FactionTacticsState,
-  retreating: ReadonlySet<number>,
+  retreating: Pick<ReadonlySet<number>, 'has'>,
   now: number,
   actions: string[]
 ): void {
@@ -793,7 +793,7 @@ function runAureliaTactics(
 function routeRustbornScrapPickups(
   ctx: FactionTacticsContext,
   st: FactionTacticsState,
-  retreating: ReadonlySet<number>,
+  retreating: Pick<ReadonlySet<number>, 'has'>,
   now: number,
   actions: string[]
 ): void {
@@ -837,7 +837,7 @@ function routeRustbornScrapPickups(
 function runRustbornTactics(
   ctx: FactionTacticsContext,
   st: FactionTacticsState,
-  retreating: ReadonlySet<number>,
+  retreating: Pick<ReadonlySet<number>, 'has'>,
   now: number,
   actions: string[]
 ): void {

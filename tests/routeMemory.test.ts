@@ -255,3 +255,43 @@ test('choosing a building site does not walk the whole base for every tile', () 
     assert.ok(reads < silos.length * 40, `${type}: ${reads} reads of ${silos.length} silos`);
   }
 });
+
+test('a distant wall keeps warmed route, mover and goal field while local edits repair them', () => {
+  const { pf } = dividedField();
+  const options = { teamAlliance: 1, teamId: 0, movementClass: 'ground' as const, moveCode: 0 };
+  const go = () => pf.findPathWorld(at(12), at(14), at(28), at(14), options);
+  const route = go();
+  const mover = pf['moverFor'](options);
+  const shared = pf['sharedRoutes'](options);
+  const field = shared['field'](14 * MAP_SIZE + 28);
+  field.distance(14 * MAP_SIZE + 12);
+  const stamp = pf._stamp;
+  const before = mover.moves.slice();
+  pf.setBuildingFootprint(166, 169, 1, 1);
+  assert.equal(mover.moves[169 * MAP_SIZE + 166] & 255, 0);
+  for (let i = 0; i < before.length; i++)
+    if (before[i] !== mover.moves[i]) {
+      assert.ok(Math.abs((i % MAP_SIZE) - 166) <= 1);
+      assert.ok(Math.abs(Math.floor(i / MAP_SIZE) - 169) <= 1);
+    }
+  assert.deepEqual(go(), route);
+  assert.equal(pf._stamp, stamp);
+  assert.equal(pf['sharedRoutes'](options), shared);
+  assert.equal(shared['field'](14 * MAP_SIZE + 28), field);
+  pf.setBuildingFootprint(166, 169, 1, 1, false);
+  assert.deepEqual(mover.moves, before);
+  assert.deepEqual(go(), route);
+  assert.equal(pf._stamp, stamp);
+  pf.setBuildingFootprint(20, 10, 1, 1);
+  assert.notDeepEqual(go(), route);
+  assert.notEqual(shared['field'](14 * MAP_SIZE + 28), field);
+});
+
+test('clearance-aware smoothing routes a heavy hull around an infantry aperture', () => {
+  const { pf } = dividedField();
+  const route = (clearance: 1 | 2 | 3) => pf.findPathWorld(at(12), at(10), at(28), at(10), { clearance });
+  assert.equal(route(1).length, 1);
+  assert.ok(route(3).some((point) => point.z >= at(40)));
+  pf.clearPropTiles([9 * MAP_SIZE + 20]);
+  assert.equal(route(3).length, 1);
+});

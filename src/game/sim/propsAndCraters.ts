@@ -682,7 +682,7 @@ export const propsAndCratersMethods = {
       this._mergeTerrainDirtyBounds(minTx - 1, maxTx + 1, minTz - 1, maxTz + 1);
     }
 
-    this.pathfinder?.invalidateReachabilityCache?.();
+    this.pathfinder?.invalidateReachabilityCache?.({ minTx, minTz, maxTx, maxTz, groundOnly: true });
     // Rebuilding terrain after a save or a delayed network delivery must
     // preserve the original heat age, without replaying impact sounds.
     const time = typeof impactTime === 'number' && Number.isFinite(impactTime) ? impactTime : this.time;

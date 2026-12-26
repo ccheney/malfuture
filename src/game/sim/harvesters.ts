@@ -2,6 +2,7 @@
  * Harvester and Salvager state machines, crystal/scrap targeting, and dropoff pathfinding recovery.
  */
 
+import { queryRoute, navigationBusy } from './pathRequests.js';
 import { SCRAP_SPARK } from './effectAudio.js';
 import { debitHull } from './hulkSalvage.js';
 import { TILE_SIZE, MAP_SIZE, WORLD_SIZE, clamp, lerpAngle } from '../../engine/math.js';
@@ -121,6 +122,7 @@ function assignDropoffRouteOrFallback(
   dt: number,
   detailKey: string
 ): boolean {
+  if (navigationBusy(sim)) return false;
   let route = sim._findReachableDropoffPath(u, primary, preferredDock);
   if (!route) {
     for (let bi = 0; bi < sim.buildings.length; bi++) {
@@ -262,11 +264,7 @@ function routeHarvesterToWorld(
   wx: number,
   wz: number
 ): Array<{ x: number; z: number }> {
-  return sim.pathfinder.findPathWorld(u.x, u.z, wx, wz, {
-    teamAlliance: sim._getAlliance(u.team),
-    teamId: u.team,
-    movementClass: getHarvesterMoveClass(u),
-  });
+  return queryRoute(sim, u, wx, wz)?.path ?? [];
 }
 
 function countSiblingHarvesterClaims(
@@ -346,12 +344,7 @@ export const harvesterMethods = {
       if (start.tx === t.tx && start.tz === t.tz) {
         return { path: [{ x: wx, z: wz }], dest: { x: wx, z: wz } };
       }
-      const path = this.pathfinder.findPathWorld(u.x, u.z, wx, wz, {
-        teamAlliance,
-        teamId: u.team,
-        movementClass: moveClass,
-        allowPartial: false,
-      });
+      const path = queryRoute(this, u, wx, wz)?.path ?? [];
       return path.length > 0 ? { path, dest: { x: wx, z: wz } } : null;
     };
 
@@ -417,27 +410,10 @@ export const harvesterMethods = {
           u.stuckTimer = 0;
           return;
         }
-        const moveClass = getHarvesterMoveClass(u);
-        let path = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
-          teamAlliance: this._getAlliance(u.team),
-          teamId: u.team,
-          movementClass: moveClass,
-          allowPartial: false,
-        });
-        if (path.length === 0 && harvRange > 2.0) {
-          const partial = this.pathfinder.findPathWorld(u.x, u.z, w.x, w.z, {
-            teamAlliance: this._getAlliance(u.team),
-            teamId: u.team,
-            movementClass: moveClass,
-            allowPartial: true,
-          });
-          if (partial.length > 0) {
-            const end = partial[partial.length - 1];
-            if (Math.hypot(end.x - w.x, end.z - w.z) <= harvRange) {
-              path = partial;
-            }
-          }
-        }
+        const result = queryRoute(this, u, w.x, w.z, harvRange > 2);
+        if (!result) return;
+        const end = result.path.at(-1);
+        const path = result.work.partial && end && Math.hypot(end.x - w.x, end.z - w.z) > harvRange ? [] : result.path;
         if (path.length > 0) {
           this._clearWorkerPathBlocked(u);
           u.path = path;
@@ -680,7 +656,7 @@ export const harvesterMethods = {
         if (route) {
           this._clearWorkerPathBlocked(u);
           u.path = route.path;
-        } else {
+        } else if (!navigationBusy(this)) {
           u.path = [];
           this._reportWorkerPathBlocked(u, 'blocked', 'worker.harvesterBlockedRefinery');
         }
@@ -905,12 +881,9 @@ export const harvesterMethods = {
       const target = this._findBestScrapForSalvager(u);
       if (target) {
         u.targetScrapId = target.id;
-        const path = this.pathfinder.findPathWorld(u.x, u.z, target.x, target.z, {
-          teamAlliance: this._getAlliance(u.team),
-          teamId: u.team,
-          movementClass: getHarvesterMoveClass(u),
-          allowPartial: false,
-        });
+        const candidate = queryRoute(this, u, target.x, target.z);
+        if (!candidate) return;
+        const path = candidate.path;
         if (
           path.length > 0 ||
           (Math.hypot(target.x - u.x, target.z - u.z) <= 2.4 && this._canGatherScrapFromHere(u, target))
@@ -1110,7 +1083,7 @@ export const harvesterMethods = {
         if (route) {
           this._clearWorkerPathBlocked(u);
           u.path = route.path;
-        } else {
+        } else if (!navigationBusy(this)) {
           u.path = [];
           this._reportWorkerPathBlocked(u, 'blocked', 'worker.salvagerBlockedSmelter');
         }

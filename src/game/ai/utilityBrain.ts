@@ -591,17 +591,22 @@ export class AIUtilityBrain {
     };
   }
 
+  advanceClock(dt: number): void {
+    const stepDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
+    this._marketCooldown = Math.max(0, this._marketCooldown - stepDt);
+    this._wonderCooldown = Math.max(0, this._wonderCooldown - stepDt);
+
+    this._evalTimer += stepDt;
+  }
+
   evaluate(
     sim: AISimulationLike | null | undefined,
     perceptionSnap: Partial<AIPerceptionSnapshot> = {},
     influenceMap: AIInfluenceMap | null = null,
     dt = 1.5
   ): AIBrainState {
+    this.advanceClock(dt);
     const stepDt = Number.isFinite(dt) && dt > 0 ? dt : 0;
-    this._marketCooldown = Math.max(0, this._marketCooldown - stepDt);
-    this._wonderCooldown = Math.max(0, this._wonderCooldown - stepDt);
-
-    this._evalTimer += stepDt;
     if (this._hasEvaluated && this._evalTimer < this.evalInterval && stepDt < this.evalInterval) {
       return this.lastGoal;
     }
